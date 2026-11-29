@@ -145,7 +145,7 @@ has no differential case.
 |---|---|---|---|
 | `0x1cac60` | `LIGHT_LIST_ADD` | `eax` cluster set or null; nine stack words; `ret 36` | `light_lists::add` |
 | `0x1cadf0` | `LIGHT_LIST_WALK` | `edi` lists, `eax` first; two stack words; `ret 8` | `light_lists::walk` |
-| `0x1cae40` | `LIGHT_LIST_REMOVE` | `edi` lists; light, head cell; `ret 8` | `light_lists::remove` |
+| `0x1cae40` | `LIGHT_LIST_REMOVE` | `edi` lists; light, head cell; `ret 8` | `light_lists::remove`; the lights row calls `engine::lights_seam::lists::remove` |
 | `0x1caed0` | `ANIMATION_RECORDS_INIT` | `eax` block; tail-calls `0x1cafc0` | `anim_records::records` |
 | `0x1cafc0` | `ANIMATION_RECORD_INIT` | `eax` block | `anim_records::record` |
 

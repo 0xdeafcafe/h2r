@@ -366,7 +366,8 @@ fn the_attach_matches_the_lifted_ef4f0() {
             body[at..at + 4].copy_from_slice(&rng.pick(&reals).to_bits().to_le_bytes());
         }
         body[0x348] = rng.next() as u8;
-        body[0x350] = rng.pick(&[0u8, 1, 2, 3]);
+        body[0x350] = rng.pick(&[0u8, 1, 2, 3, 4]);
+        body[0x351] = rng.pick(&[0u8, 2, 30, 255]);
         body[0x116..0x118].copy_from_slice(&0x418i16.to_le_bytes());
         for n in 0..3 {
             let at = 0x440 + 4 * n;
@@ -387,11 +388,11 @@ fn the_attach_matches_the_lifted_ef4f0() {
             writes.push((ptr, vector_bytes([rng.pick(&reals), rng.pick(&reals), rng.pick(&reals)])));
         }
         writes.push((CELL_AT, f(7.0)));
+        writes.push((K_ATTACH_SHORT, f(rng.pick(&[0.5f32, 4.0, 40.0]))));
+        writes.push((K_ATTACH_LONG, f(rng.pick(&[1.0f32, 8.0, 80.0]))));
         writes.push((BODY, body));
-        let found = rng.pick(&[0u32, 1]);
         let slid = rng.pick(&reals);
         let stubs = [
-            Stub::new(0x000f_42f0, 0, 0, found),
             Stub::new(0x000e_ec90, 1, 4, 0),
             Stub::new(0x000e_f070, 0, 0, 0),
             Stub { effect: Some((BODY + 0x3dc, slid.to_bits())), ..Stub::new(0x0020_53c0, 2, 8, 0) },
@@ -404,6 +405,52 @@ fn the_attach_matches_the_lifted_ef4f0() {
             stubs: &stubs,
             watch: &[(BODY, SIZE as u32), (CELL_AT, 4)],
         };
-        check_masked(&format!("ef4f0 case {n} type {kind} style {style} found {found}"), &case, &attach_entry, 0);
+        check_masked(&format!("ef4f0 case {n} type {kind} style {style}"), &case, &attach_entry, 0);
+    }
+}
+
+const MOVER_RECORD: u32 = 0x0060_c000;
+const MOVER_ELEMENT: u32 = 0x0060_c200;
+const MOVER_OUT: u32 = 0x0060_d000;
+
+/// `205510 (out: ecx, record: edx) -> al`, the out block placed where the
+/// caller says.
+fn mover_entry(cx: Cx) -> EntryFuture {
+    Box::pin(async move {
+        let (out, record) = (cx.entry().ecx, cx.entry().edx);
+        let (addr, mut body) = VehicleCalls::record(&cx, OBJECT);
+        let mut host = VehicleCalls::new(cx, addr, &body);
+        host.scratch.base = out - VECTOR;
+        let mut vector = [0.0f32; 3];
+        let moved = host.mover(&mut body, 0, record, &mut vector).await;
+        Ok(Ret::new(u32::from(moved), 0))
+    })
+}
+
+#[test]
+fn the_early_mover_matches_the_lifted_205510() {
+    let mut rng = Rng(0x0e41_1e57_0005_5510);
+    for n in 0..300 {
+        let count = rng.pick(&[0u32, 1, 3]);
+        let flags = rng.pick(&[0u8, 1, 2, 3]);
+        let mut writes = world(0);
+        writes.push((BODY, vec![0u8; SIZE]));
+        writes.push((MOVER_RECORD + 0x4c, le(count)));
+        writes.push((MOVER_RECORD + 0x50, le(MOVER_ELEMENT)));
+        let mut element = vec![0u8; 0x60];
+        element[0x3c] = flags;
+        for at in (0x48..0x60).step_by(4) {
+            element[at..at + 4].copy_from_slice(&rng.next().to_le_bytes());
+        }
+        writes.push((MOVER_ELEMENT, element));
+        let case = Case {
+            point: 0x0020_5510,
+            writes: &writes,
+            regs: Regs { ecx: MOVER_OUT, edx: MOVER_RECORD, esi: 0x3333, ..Default::default() },
+            stack: &[],
+            stubs: &[],
+            watch: &[(MOVER_OUT, 0x18)],
+        };
+        check_masked(&format!("205510 case {n} count {count} flags {flags}"), &case, &mover_entry, 0xff);
     }
 }

@@ -16,9 +16,11 @@ use crate::{ObjectRecord, ObjectTable};
 pub mod actions;
 pub mod jump;
 pub mod look;
+pub mod request;
 pub mod post;
 pub mod state;
 pub mod update;
+pub mod walk;
 
 /// A field of `object`'s body, by its offset from the body's start (a core,
 /// unit or tail offset).
@@ -99,25 +101,24 @@ pub trait BipedHost {
     /// `(object, index)` on the stack; its `al`.
     async fn action_callback(&mut self, callback: u32, object: u32, index: u32) -> bool;
 
-    /// `e6900`: `eax` the object, `edi` an eight-word request.
-    async fn request_action(&mut self, object: u32, request: [u32; 8]);
-    /// `e5930`: `eax` the object.
-    async fn timer_begin(&mut self, object: u32);
+    /// An action request's handler (`call [descriptor]`): stack: the object,
+    /// `&request` (the eight words in a block); its `al` and the request's
+    /// first word as it left it.
+    async fn request_handler(&mut self, handler: u32, object: u32, request: [u32; 8]) -> (u8, u32);
+    /// `1e54d0`: `edi` the body's `+3dc` (the movement state), stack: the
+    /// state to enter (1, 2 or 3).
+    async fn enter_state(&mut self, object: u32, state: u32);
     /// `10f430`: `eax` 2, stack: the object, the four names last first,
     /// 0, 0.
     async fn timer_notice(&mut self, object: u32, names: [u32; 4]);
     /// `bfa40`: `eax` the object, stack: 0.
     async fn timer_unwake(&mut self, object: u32);
-    /// `1faf30`: `eax` a block of the body.
-    async fn timer_state_two(&mut self, block: u32);
     /// `ba1d0`: `eax` the object, `ecx` a three-word out frame, stack: 0;
     /// the frame.
     async fn root_velocity(&mut self, object: u32) -> [u32; 3];
     /// `e4d90`: `edx` 2, stack: the object, a kind, a float.
     async fn fall_impact(&mut self, object: u32, kind: u32, weight: u32);
 
-    /// `10f820`: `eax` the object; whether the look is held.
-    async fn look_blocked(&mut self, object: u32) -> bool;
     /// `SIM_MARKER_TRANSFORMS`: `eax` the body, `ebx` a buffer whose words
     /// `+60..+6c` are `position` before and after, `ecx` 0, `esi` the node
     /// matrices, stack: the object, the marker name, 1; whether `ax` found
@@ -126,10 +127,6 @@ pub trait BipedHost {
     /// `cba50` (`UNIT_CLAMP_DIRECTION`): `eax` the object, stack: `&aim`
     /// (three words, clamped in place), 0.
     async fn look_clamp(&mut self, object: u32, aim: [u32; 3]) -> [u32; 3];
-    /// `de080`: `esi` the body's `+7c`, `edx` `&aim`, `ecx` and `edi` two
-    /// three-word frames it fills; the first two words of each.
-    async fn look_basis(&mut self, node: u32, aim: [u32; 3]) -> ([u32; 2], [u32; 2]);
-
     /// `25aad0`: `eax` the actor, `edx` the actors' data, `ecx` `&rate`,
     /// stack: `&rate`; the rate (a float) it left there.
     async fn crouch_rate(&mut self, actor: u32, actors: u32, rate: u32) -> u32;
@@ -231,8 +228,9 @@ pub trait BipedHost {
     async fn state3_move(&mut self, object: u32, record: u32, out: u32) -> bool;
     /// `e40d0`, the airborne move: stack: the object, `record`.
     async fn airborne_move(&mut self, object: u32, record: u32);
-    /// `e4450`, the walking move: stack: the object, `record`.
-    async fn walk_move(&mut self, object: u32, record: u32);
+    /// `10f340`: `eax` the object, stack: a request word, an animation name;
+    /// `al`, whether the object's animation can play it.
+    async fn animation_ready(&mut self, object: u32, request: u32, name: u32) -> bool;
     /// `113e40`: `eax` the object; `al`.
     async fn post_state(&mut self, object: u32) -> bool;
     /// `b58c0`: stack: the entity (body `+d4`), `flags`.
@@ -317,20 +315,18 @@ pub(crate) mod fake {
             self.calls.push((callback, object, index));
             self.answers[&index]
         }
-        async fn request_action(&mut self, object: u32, request: [u32; 8]) {
-            self.log.push(format!("request_action({object:#x}, {request:x?})"));
+        async fn request_handler(&mut self, handler: u32, object: u32, request: [u32; 8]) -> (u8, u32) {
+            self.log.push(format!("request_handler({handler:#x}, {object:#x}, {request:x?})"));
+            (1, request[0])
         }
-        async fn timer_begin(&mut self, object: u32) {
-            self.log.push(format!("timer_begin({object:#x})"));
+        async fn enter_state(&mut self, object: u32, state: u32) {
+            self.log.push(format!("enter_state({object:#x}, {state})"));
         }
         async fn timer_notice(&mut self, object: u32, names: [u32; 4]) {
             self.log.push(format!("timer_notice({object:#x}, {names:x?})"));
         }
         async fn timer_unwake(&mut self, object: u32) {
             self.log.push(format!("timer_unwake({object:#x})"));
-        }
-        async fn timer_state_two(&mut self, block: u32) {
-            self.log.push(format!("timer_state_two({block:#x})"));
         }
         async fn root_velocity(&mut self, object: u32) -> [u32; 3] {
             self.log.push(format!("root_velocity({object:#x})"));
@@ -339,17 +335,11 @@ pub(crate) mod fake {
         async fn fall_impact(&mut self, object: u32, kind: u32, weight: u32) {
             self.log.push(format!("fall_impact({object:#x}, {kind}, {weight:#x})"));
         }
-        async fn look_blocked(&mut self, _: u32) -> bool {
-            false
-        }
         async fn look_marker(&mut self, _: u32, _: u32, _: u32, _: u32, position: [u32; 3]) -> (bool, [u32; 3]) {
             (true, position)
         }
         async fn look_clamp(&mut self, _: u32, aim: [u32; 3]) -> [u32; 3] {
             aim
-        }
-        async fn look_basis(&mut self, _: u32, _: [u32; 3]) -> ([u32; 2], [u32; 2]) {
-            ([0; 2], [0; 2])
         }
         async fn crouch_rate(&mut self, _: u32, _: u32, rate: u32) -> u32 {
             rate
@@ -461,8 +451,9 @@ pub(crate) mod fake {
         async fn airborne_move(&mut self, object: u32, _: u32) {
             self.log.push(format!("airborne_move({object:#x})"));
         }
-        async fn walk_move(&mut self, object: u32, _: u32) {
-            self.log.push(format!("walk_move({object:#x})"));
+        async fn animation_ready(&mut self, object: u32, request: u32, name: u32) -> bool {
+            self.log.push(format!("animation_ready({object:#x}, {request:#x}, {name:#x})"));
+            false
         }
         async fn post_state(&mut self, object: u32) -> bool {
             self.log.push(format!("post_state({object:#x})"));

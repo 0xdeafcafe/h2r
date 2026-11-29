@@ -996,7 +996,6 @@ fn transcripts_in(point: &points::Point, cases: u32, table: &Table, mxcsr: Optio
                 points::OBJECTS_POST_PHYSICS.base,
                 points::OBJECT_NODE_MATRICES.base,
                 points::OBJECT_FUNCTION_VALUE.base,
-                points::UNIT_CLAMP_DIRECTION.base,
             ].contains(&owner.point.base) {
                 let declared = sim_objects::GUEST_CALL_LISTS.iter().any(|(_, calls)| calls.contains(&call.target))
                     || engine::sim_physics::OBJECT_GUEST_CALL_LISTS.iter().any(|calls| calls.contains(&call.target));
@@ -1316,7 +1315,6 @@ const FUNCTION_ROOTS: &[&points::Point] = &[
     &points::BASE_OBJECT_IMPORT,
     &points::OBJECT_CHANGE_COLORS,
     &points::UNIT_FUNCTION_IMPORT,
-    &points::UNIT_IMPORT_FRACTION,
     &points::UNIT_IMPORT_ANIMATION,
     &points::BIPED_FUNCTION_IMPORT,
     &points::VEHICLE_FUNCTION_IMPORT,
@@ -1330,9 +1328,10 @@ fn function_root(root: u32) -> bool {
     FUNCTION_ROOTS.iter().any(|p| p.base == root)
 }
 
-/// The two unit helpers take the unit in `eax`.
+/// The unit's animation helper takes the unit in `eax` (the import fraction
+/// `d1210` is a typed entry, `sim_bridge::sim_units::leaves`).
 fn object_in_eax(root: u32) -> bool {
-    root == points::UNIT_IMPORT_FRACTION.base || root == points::UNIT_IMPORT_ANIMATION.base
+    root == points::UNIT_IMPORT_ANIMATION.base
 }
 
 /// Guest functions slice 3's bodies call, and their `ret N`.
@@ -1731,7 +1730,6 @@ fn change_colors() {
 fn type_imports() {
     for point in [
         &points::UNIT_FUNCTION_IMPORT,
-        &points::UNIT_IMPORT_FRACTION,
         &points::UNIT_IMPORT_ANIMATION,
         &points::BIPED_FUNCTION_IMPORT,
         &points::VEHICLE_FUNCTION_IMPORT,
@@ -2662,6 +2660,7 @@ fn lights(g: &mut Guest, case: u32) {
         // Flags: active, linked, timed, and the two path bits.
         g.set_u16(l + 2, [0x0a, 0x02, 0x08, 0x1a, 0x00, 0x0b, 0x12, 0x0e][((i + case) % 8) as usize]).unwrap();
         word(g, l + 4, 0xe001_0001);
+        word(g, l + 0x10, u32::MAX);
         word(g, l + 0x14, 1000 - 50 * i);
         for (k, v) in [1.0f32, -2.0, 0.5].into_iter().enumerate() {
             f32w(g, l + 0x18 + 4 * k as u32, v * (i + 1) as f32);
@@ -2708,7 +2707,10 @@ fn light_entry(g: &mut Guest, root: u32, case: u32) {
 
 std::thread_local! {
     /// The lifted functions a lights root steps inline: the record update,
-    /// its modulation step and the unlink and expiry. The link `c2d00` and
+    /// its modulation step, the unlink and expiry, and the owner leaves
+    /// `b9ce0`, `b9d20`, `baf80` and `bad50` (Rust on the typed side, over the
+    /// pool's objects) and the colour curve `131d60` with `131c20`, `1318d0`
+    /// and `131a00`. The link `c2d00` and
     /// the list removal `1cae40` are callouts on both sides.
     static LIGHTS_TREE: std::cell::Cell<&'static [u32]> = const { std::cell::Cell::new(&[]) };
     /// Whether `answer` answers by [`lights_fake`].
@@ -2720,6 +2722,7 @@ std::thread_local! {
 
 /// What a lights callee is called with: the registers it reads, XMM0 and
 /// XMM1 and XMM5 and XMM7, and its stack arguments.
+#[allow(dead_code, reason = "the registers a lights callee may read; the fade curve's xmm1 is read by none")]
 struct LightsIn {
     eax: u32,
     ecx: u32,
@@ -2752,10 +2755,6 @@ fn float_of(h: u32) -> u32 {
     (((h >> 8) & 0xfff) as f32 / 4096.0).to_bits()
 }
 
-fn words_at(g: &Guest, at: u32, n: u32) -> Vec<u32> {
-    (0..n).map(|i| g.u32(at + 4 * i).unwrap()).collect()
-}
-
 /// Answer a callee of the lights: a pure function of what it reads, with
 /// its writes to memory, `eax` and XMM0 (`LIGHTS_LOG` keeps a digest of the
 /// call). A pointer argument is read through, never hashed, so the lifted
@@ -2770,78 +2769,49 @@ fn lights_fake(g: &mut Guest, target: u32, c: &LightsIn) -> Option<LightsOut> {
             word(g, a[2], float_of(h));
             h
         }
-        0xbad50 => {
-            let h = mix(&[c.eax, c.edi]);
-            for k in 0..3 {
-                word(g, c.esi + 4 * k, float_of(h.rotate_left(k * 7)));
-            }
-            h
-        }
-        0x131d60 => {
-            let mut inputs = vec![c.eax, c.xmm7];
-            inputs.extend(words_at(g, c.ebx, 3));
-            inputs.extend(words_at(g, a[0], 3));
-            inputs.extend(words_at(g, a[1], 3));
-            let h = mix(&inputs);
-            for k in 0..3 {
-                word(g, c.ecx + 4 * k, float_of(h.rotate_left(k * 5)));
-            }
-            h
-        }
-        0x17ca10 => {
-            let h = mix(&[c.eax & 0xffff, c.xmm0, c.xmm1]);
-            out.xmm0 = Some(float_of(h));
-            h
-        }
-        0x131c20 => {
-            let mut inputs = vec![c.eax, c.xmm5];
-            inputs.extend(words_at(g, c.ecx, 3));
-            inputs.extend(words_at(g, c.esi, 3));
-            let h = mix(&inputs);
-            for k in 0..3 {
-                word(g, c.edi + 4 * k, float_of(h.rotate_left(k * 3)));
-            }
-            h
-        }
-        t if t == points::OBJECT_ROOT.base => {
-            out.eax = c.ecx;
-            mix(&[c.ecx])
-        }
-        0xb9ce0 => {
-            let h = mix(&[c.ecx]);
-            out.eax = h & 1;
-            h
-        }
-        0xb9d20 => {
-            let h = mix(&[c.eax]);
-            out.eax = h & 1;
-            h
-        }
+        // The evaluator, the packed colour, the source function and the fade
+        // curve are Rust on the typed side (`engine::lights_seam::leaves`,
+        // each against its lifted body in its own differential); the
+        // lifted side answers them through the same functions, so the
+        // run compares the registers and arguments the lifted lights code
+        // calls them with, and no callout is logged.
         0x13b390 => {
-            let h = mix(&[c.edi, a[0], a[1]]);
-            out.xmm0 = Some(float_of(h));
-            h
-        }
-        0x13bc00 => {
-            let h = mix(&[c.ecx, a[0]]);
-            out.eax = h & 0x00ff_ffff;
-            h
+            let m = &*g as &dyn guest_layout::memory::GuestMemory;
+            let e = engine::lights_seam::leaves::evaluate(m, c.edi, a[0], a[1]).expect("the evaluator");
+            out.xmm0 = Some(e.value);
+            return Some(out);
         }
         0x13bb90 => {
-            let h = mix(&[c.eax, a[0], a[1]]);
-            out.xmm0 = Some(float_of(h));
-            h
+            let m = &*g as &dyn guest_layout::memory::GuestMemory;
+            out.xmm0 = Some(engine::lights_seam::leaves::source(m, c.eax, a[0], a[1]).expect("the source function"));
+            return Some(out);
+        }
+        0x13bc00 => {
+            let m = &*g as &dyn guest_layout::memory::GuestMemory;
+            out.eax = engine::lights_seam::leaves::colour(m, c.ecx, a[0]).expect("the packed colour");
+            return Some(out);
+        }
+        0x17ca10 => {
+            let m = &*g as &dyn guest_layout::memory::GuestMemory;
+            out.xmm0 = Some(engine::lights_seam::leaves::fade(m, c.eax as u16, c.xmm0).expect("the fade curve"));
+            return Some(out);
         }
         t if t == points::LIGHT_LINK.base => {
             // The link: the element's list cell.
+            // The link adds the light to no list here: its cell stays none.
             let h = mix(&[a[0]]);
-            word(g, LIGHT_DATA + (a[0] & 0xffff) * LIGHT_STRIDE + 0x10, h);
+            word(g, LIGHT_DATA + (a[0] & 0xffff) * LIGHT_STRIDE + 0x10, u32::MAX);
             h
         }
+        // The list removal is Rust on the typed side
+        // (`engine::lights_seam::lists::remove`, against its lifted body in
+        // `lights_lists_differential.rs`); the lifted side answers through it
+        // and logs nothing. No light is on a list here: the cell is none.
         0x1cae40 => {
-            let h = mix(&[c.edi, a[0]]);
-            word(g, a[1], h);
-            h
+            let first = g.u32(a[1]).unwrap();
+            engine::lights_seam::lists::remove(g, c.edi, a[0], first).expect("the lists");
+            word(g, a[1], u32::MAX);
+            return Some(out);
         }
         _ => return None,
     };
@@ -3014,9 +2984,9 @@ fn lit(point: &points::Point, cases: u32) {
     FLOATS.with(|x| x.set(false));
     // The lifted functions the root steps inline.
     let inline: &'static [u32] = if point.base == points::LIGHTS_UPDATE.base {
-        &[0xc0c80, 0xc0b00, 0xc3220, 0xc3260]
+        &[0xc0c80, 0xc0b00, 0xc3220, 0xc3260, 0xb9ce0, 0xb9d20, 0xbaf80, 0xbad50, 0x131d60, 0x131c20, 0x1318d0, 0x131a00]
     } else {
-        &[0xc0b00, 0xc3220]
+        &[0xc0b00, 0xc3220, 0xb9ce0, 0xb9d20, 0xbaf80, 0xbad50, 0x131d60, 0x131c20, 0x1318d0, 0x131a00]
     };
     for &f in inline {
         code.prime(f);
@@ -3219,13 +3189,6 @@ const SLICE_6A_CALLEES: &[(u32, u32)] = &[
 
 /// `_ftol2`: `st(0)` popped into `edx:eax`.
 const FTOL2: u32 = 0x322b0c;
-/// The direction the clamp root is given.
-const UNIT_DIRECTION: u32 = 0x0068_0000;
-/// `[body+33e]`: the unit's limits record, in its body.
-const UNIT_LIMITS: u16 = 0x1c0;
-/// `[body+346]`: the unit's record word, at `+4` from here.
-const UNIT_RECORD: u16 = 0x1f0;
-
 std::thread_local! {
     /// Whether a slice 6a root is running: its stubs answer as a unit's.
     static UNIT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -3283,143 +3246,6 @@ fn vec3(g: &mut Guest, at: u32, v: [f32; 3]) {
 fn unit_actor(g: &mut Guest, case: u32) {
     let body = g.u32(DATA + 12 * (object(case) & 0xffff) + 8).unwrap();
     word(g, body + 0x12c, [u32::MAX, 0x00e9_0000, u32::MAX, 0x00e9_0001][case as usize % 4]);
-}
-
-/// [`dress`], then the fields the slice 6a bodies branch on, varied by
-/// `case`: the definition's rates and early-out bit, the unit's
-/// directions, its limits record, its record word and held weapons.
-fn unit_dress(g: &mut Guest, case: u32) {
-    dress(g, case);
-    unit_actor(g, case);
-    let c = case as usize % 6;
-    // Aim rates `+144`, `+148`, the scale `+14c`, look rates `+150`, `+154`.
-    let rates = [
-        [0.0, 0.0, 1.0, 0.0, 0.0],
-        [0.5, 0.25, 2.0, 0.0, 0.0],
-        [0.0, 0.0, 1.0, 0.75, 0.5],
-        [1.0, 1.0, 0.5, 1.0, 1.0],
-        [0.0, 0.0, 1.0, 0.0, 0.0],
-        [0.25, 0.0, 1.0, 0.0, 0.125],
-    ][c];
-    for (i, r) in rates.into_iter().enumerate() {
-        f32w(g, DEFINITION + 0x144 + 4 * i as u32, r);
-    }
-    if case == 4 {
-        let bits = g.u32(DEFINITION + 0xbc).unwrap();
-        word(g, DEFINITION + 0xbc, bits | 1 << 10);
-    }
-    let body = g.u32(DATA + 12 * (object(case) & 0xffff) + 8).unwrap();
-    byte(g, body + 0x10a, if case == 5 { 4 } else { 0 });
-    let (s, k) = (0.3 * case as f32 + 0.2).sin_cos();
-    let v = |at: u32| body + at;
-    // Desired aim and aim, aim velocity, desired look and look, look
-    // velocity: unequal but in case 0.
-    vec3(g, v(0x15c), [k, s, 0.1]);
-    vec3(g, v(0x168), if case == 0 { [k, s, 0.1] } else { [1.0, 0.0, 0.0] });
-    vec3(g, v(0x174), [9.0, 9.0, 9.0]);
-    vec3(g, v(0x180), [k, 0.0, s]);
-    vec3(g, v(0x18c), if case == 0 { [k, 0.0, s] } else { [0.0, 1.0, 0.0] });
-    vec3(g, v(0x198), [9.0, 9.0, 9.0]);
-    byte(g, body + 0x1bc, u8::from(case % 2 == 1));
-    // The limits: bit 5 the aim's, bit 6 the look's; each a yaw and a
-    // pitch range.
-    g.set_u16(body + 0x33e, UNIT_LIMITS).unwrap();
-    let limits = body + u32::from(UNIT_LIMITS);
-    byte(g, limits, [0, 0x20, 0x40, 0x60, 0x20, 0x60][c]);
-    for (i, w) in [-0.5f32, 0.5, -0.4, 0.4, -1.0, 1.0, -0.3, 0.3].into_iter().enumerate() {
-        f32w(g, limits + 4 + 4 * i as u32, w);
-    }
-    // The idle test: the record word's bits 26 and 27, the two held
-    // weapons' indices and handles.
-    g.set_u16(body + 0x346, UNIT_RECORD).unwrap();
-    word(g, body + u32::from(UNIT_RECORD) + 4, [0, 1 << 26, 0, 1 << 27, 0, 0][c]);
-    let held = [[0xff, 0xff], [0, 0xff], [0xff, 1], [0, 1], [1, 0], [0, 1]][c];
-    byte(g, body + 0x212, held[0]);
-    byte(g, body + 0x213, held[1]);
-    word(g, body + 0x218, 0xe200_0001);
-    word(g, body + 0x21c, if case == 4 { u32::MAX } else { 0xe200_0002 });
-    // The clamp root's direction.
-    let a = 0.9 * case as f32 + 0.1;
-    for (i, w) in [a.cos(), a.sin(), 0.2 * case as f32 - 0.5].into_iter().enumerate() {
-        f32w(g, UNIT_DIRECTION + 4 * i as u32, w);
-    }
-}
-
-/// The arguments of a slice 6a root: the unit on the stack (`c6b30`,
-/// `c60c0`) or in `eax` (`cba50`, `c85c0`); the clamp's direction and
-/// look flag on the stack.
-fn unit_entry(g: &mut Guest, cpu: &mut Cpu, root: u32, case: u32) {
-    let unit = object(case);
-    if root == points::UNIT_UPDATE.base {
-        word(g, STACK + 4, unit);
-    } else {
-        cpu.gpr[0] = unit;
-    }
-    if root == points::UNIT_CLAMP_DIRECTION.base {
-        word(g, STACK + 4, UNIT_DIRECTION);
-        word(g, STACK + 8, case % 2);
-    }
-}
-
-/// [`transcripts`] of a slice 6a root over a [`unit_dress`]ed pool; the
-/// float state is compared like every root's.
-fn unit_transcripts(point: &points::Point, cases: u32) {
-    unit_transcripts_in(point, cases, &sim_objects::TABLE, None);
-}
-
-/// [`unit_transcripts`] over `table`, every run starting with `mxcsr` when
-/// given.
-fn unit_transcripts_in(point: &points::Point, cases: u32, table: &Table, mxcsr: Option<u32>) {
-    let Some((image, ram)) = image() else { return };
-    let mut code = image.original();
-    code.prime(point.base);
-    for body in table.bodies() {
-        code.prime(body.point.base);
-    }
-    assert!(code.insn(point.base).is_some(), "{}", point.name);
-    assert!(table.owns(point.base), "{} is a body", point.name);
-    FLOATS.with(|x| x.set(floats(point.base)));
-    UNIT.with(|u| u.set(true));
-    let mut h = Harness { code: &mut code, table, root: point.base, case: 0 };
-    for case in 0..cases {
-        h.case = case;
-        let fresh = || {
-            let (mut cpu, mut g) = start(ram, point.base, case);
-            unit_dress(&mut g, case);
-            unit_entry(&mut g, &mut cpu, point.base, case);
-            if let Some(mxcsr) = mxcsr {
-                cpu.mxcsr = mxcsr;
-            }
-            (cpu, g)
-        };
-        let (cpu, g) = fresh();
-        let reference = h.run(cpu, g, &|_| false);
-        let (cpu, g) = fresh();
-        let fused = h.run(cpu, g, &|_| true);
-        check(&format!("{} case {case} fused", point.name), &reference, &fused);
-        for (k, &pc) in reference.resumes.iter().enumerate() {
-            if table.at(pc).is_none() {
-                continue;
-            }
-            let (cpu, g) = fresh();
-            let into = h.run(cpu, g, &|i| i >= k);
-            check(&format!("{} case {case} lifted then Rust at {k} ({pc:#x})", point.name), &reference, &into);
-            let (cpu, g) = fresh();
-            let out = h.run(cpu, g, &|i| i < k);
-            check(&format!("{} case {case} Rust then lifted at {k} ({pc:#x})", point.name), &reference, &out);
-        }
-    }
-    UNIT.with(|u| u.set(false));
-}
-
-#[test]
-fn unit_clamp_direction() {
-    unit_transcripts(&points::UNIT_CLAMP_DIRECTION, 6);
-}
-
-#[test]
-fn unit_idle_test() {
-    unit_transcripts(&points::UNIT_IDLE_TEST, 6);
 }
 
 
@@ -4874,223 +4700,6 @@ fn slice_6c_answer(cpu: &mut Cpu, _g: &mut Guest, target: u32, n: usize, case: u
     }
 }
 
-/// The players array the player tests read (`[4e8c24]`, data at `+44`,
-/// `21c` bytes each), and the local player's record (`[4f55ec]`).
-const UNIT_PLAYERS: u32 = 0x0068_2000;
-const UNIT_LOCAL_PLAYER: u32 = 0x004f_55ec;
-/// The byte the light update tests through `[5107e8]`.
-const UNIT_PAUSED_GLOBAL: u32 = 0x0051_07e8;
-const UNIT_PAUSED: u32 = 0x0068_3000;
-/// The seat iterator the iterator roots are given.
-const UNIT_ITERATOR: u32 = 0x0068_1000;
-/// The vehicle definition's seat records (`+1cc`, `b0` bytes each).
-const UNIT_SEATS: u32 = DEFINITION + 0xc00;
-/// The dialogue block's offset from the body (`[body+342]`).
-const UNIT_DIALOGUE: u16 = 0x1000;
-/// The seated bipeds, the weapon between them, and the vehicle parent.
-const SEATED: [u32; 2] = [40, 41];
-const SEAT_WEAPON: u32 = 43;
-const UNIT_PARENT: u32 = 42;
-
-/// [`unit_dress`], then the fields the slice 6c bodies branch on, varied
-/// by `case`: player cases (`case % 4 == 1`), actor cases (`2`), vehicle
-/// cases (`0`, and `3` with the early-out bit or as a biped).
-fn unit_rest_dress(g: &mut Guest, case: u32) {
-    unit_dress(g, case);
-    let c = case as usize;
-    let f = |v: f32| v.to_bits();
-    let slot = object(case) & 0xffff;
-    let unit = handle(slot);
-    let body = g.u32(DATA + 12 * slot + 8).unwrap();
-    let kind = case % 4;
-    // The campaign but in two cases; Envy once, Assassins for the actors.
-    word(g, PHASE + 8, u32::from(case != 7 && case != 14));
-    byte(g, points::SKULLS.base, u8::from(case == 9));
-    byte(g, points::SKULLS.base + 2, u8::from(kind == 2));
-
-    // The timers (`c6740`).
-    g.set_u16(body + 0x2e8, [0, 1, 2, 1, 0, 3][c % 6]).unwrap();
-    word(g, body + 0x2e4, f(0.5));
-    g.set_u16(body + 0x2ca, [1, 0, 2, 1, 0xffff, 1, 0][c % 7]).unwrap();
-    g.set_u16(body + 0x2c8, 7).unwrap();
-    word(g, body + 0x2cc, f(0.25));
-    word(g, body + 0x2d0, 0x00e8_0001);
-    byte(g, body + 0x1f4, [0, 1, 2, 0, 1][c % 5]);
-
-    // A player, an actor, or neither.
-    word(g, body + 0x13c, if kind == 1 { 0x00eb_0001 } else { u32::MAX });
-    word(g, body + 0x12c, if kind == 2 { 0x00e9_0002 } else { u32::MAX });
-    word(g, points::PLAYERS.base, UNIT_PLAYERS);
-    word(g, UNIT_PLAYERS + 0x44, UNIT_PLAYERS + 0x100);
-    let player = UNIT_PLAYERS + 0x100 + 0x21c;
-    byte(g, player + 0xc0, [0xfe, 4][c % 2]);
-    byte(g, player + 0x88, u8::from(case == 5));
-    word(g, UNIT_LOCAL_PLAYER, UNIT_PLAYERS + 0x800);
-    // The team: in range, none, out of range, negative.
-    g.set_u16(body + 0x138, [3, 0xffff, 0x12, 5, 0x8000][c % 5]).unwrap();
-
-    // Active camouflage (`c6810`) and the light (`c50a0`): body `+134`
-    // bits 3 and 4 the camouflage's direction, 29 the light, 15 a toggle.
-    let camo = [0, 8, 0x10, 0x18][c % 4];
-    let lit = [0, 0, 1 << 29, 0, 1 << 29][c % 5];
-    word(g, body + 0x134, camo | lit | if case % 3 == 0 { 0x8000 } else { 0 });
-    word(g, body + 0x2b8, f(0.75));
-    word(g, body + 0x2b0, f([0.0, 0.99, 0.5, 0.01][(c / 4) % 4]));
-    word(g, body + 0x2b4, f([0.5, 0.0, 1.0, 0.98][(c / 3) % 4]));
-    word(g, body + 0xd4, if case % 3 == 2 { u32::MAX } else { 0x00ea_0003 });
-    byte(g, body + 0x148, [4, 0, 4, 4, 0][c % 5]);
-    word(g, body + 0x268, f([0.0, 0.01, 1.0][c % 3]));
-    word(g, body + 0x264, f([0.5, 1.0, 0.25, 0.999, 0.0][c % 5]));
-    byte(g, body + 0x2bc, [0, 1, 2][c % 3]);
-    g.set_u16(body + 0x2be, [1, 0, 2, 1][c % 4]).unwrap();
-    word(g, UNIT_PAUSED_GLOBAL, UNIT_PAUSED);
-    byte(g, UNIT_PAUSED, u8::from(case % 6 == 1));
-
-    // The team of a vehicle: two seated bipeds and a weapon in its child
-    // list, the first in a flagged seat; a vehicle parent for some.
-    let early = u16::from(case == 3) << 2;
-    let damage = g.u16(body + 0x10a).unwrap() & !4;
-    g.set_u16(body + 0x10a, damage | early).unwrap();
-    byte(g, body + 0xaa, u8::from(kind != 3 || case == 3));
-    word(g, body + 0x10, handle(SEATED[0]));
-    word(g, body + 0x0c, u32::MAX);
-    g.set_u16(body + 0x1fc, 0).unwrap();
-    let parented = case % 8 == 0;
-    word(g, body + 0x14, if parented { handle(UNIT_PARENT) } else { u32::MAX });
-    let flags = g.u32(body + 4).unwrap() & !(1 << 26);
-    word(g, body + 4, flags | u32::from(parented || case % 8 == 4) << 26);
-    let parent = RECORDS + BODY * UNIT_PARENT;
-    byte(g, parent + 0xaa, 1);
-    word(g, parent + 4, 0);
-    word(g, parent + 0x10, unit);
-    for off in [0x0c, 0x14] {
-        word(g, parent + off, u32::MAX);
-    }
-    let chain = [SEATED[0], SEAT_WEAPON, SEATED[1]];
-    for (i, &s) in chain.iter().enumerate() {
-        let b = RECORDS + BODY * s;
-        let next = chain.get(i + 1).map_or(u32::MAX, |&n| handle(n));
-        word(g, b + 0x0c, next);
-        word(g, b + 0x10, u32::MAX);
-        word(g, b + 0x14, unit);
-        byte(g, b + 0xaa, if s == SEAT_WEAPON { 2 } else { 0 });
-        word(g, b + 4, u32::from(s == SEATED[0] && case % 2 == 0) << 26);
-    }
-    g.set_u16(RECORDS + BODY * SEATED[0] + 0x1fc, 0).unwrap();
-    g.set_u16(RECORDS + BODY * SEATED[1] + 0x1fc, [1, 0xffff][c % 2]).unwrap();
-    g.set_u16(RECORDS + BODY * SEATED[0] + 0x138, 3).unwrap();
-    g.set_u16(RECORDS + BODY * SEATED[1] + 0x138, [3, 5, 0xffff][c % 3]).unwrap();
-    word(g, DEFINITION + 0x1cc, UNIT_SEATS);
-    word(g, UNIT_SEATS, 1 << 11);
-    word(g, UNIT_SEATS + 0xb0, 0);
-
-    // The dialogue block (`114c60`): its timers, the line playing or not,
-    // started or not, a sound or none; and the step at body `+208`.
-    g.set_u16(body + 0x342, UNIT_DIALOGUE).unwrap();
-    let d = body + u32::from(UNIT_DIALOGUE);
-    g.set_u16(d + 0x3c, [0, 1, 2, 1][c % 4]).unwrap();
-    g.set_u16(d + 0x3e, [0, 1, 3][c % 3]).unwrap();
-    g.set_u16(d + 0x42, [0, 2][c % 2]).unwrap();
-    g.set_u16(d + 0x40, [1, 0][c % 2]).unwrap();
-    g.set_u16(d + 0x0c, [1, 0, 1, 0xffff, 2][c % 5]).unwrap();
-    g.set_u16(d + 0x0e, 9).unwrap();
-    byte(g, d + 0x48, [0, 1, 0][c % 3]);
-    byte(g, d + 0x49, [0, 0, 1][(c / 2) % 3]);
-    byte(g, d + 0x4a, [0, 1][(c / 3) % 2]);
-    word(g, d + 0x08, 0x00ee_0004);
-    word(g, d + 0x10, if case % 5 == 2 { u32::MAX } else { 0x00ec_0001 });
-    word(g, d + 0x1c, if case % 3 == 1 { u32::MAX } else { 0x00ed_0002 });
-    g.set_u16(d + 0x4e, [0, 1, 0, 3][c % 4]).unwrap();
-    g.set_u16(d + 0x4c, [0, 1, 2, 0, 0][c % 5]).unwrap();
-    g.set_u16(d + 0x50, [0, 0, 1][c % 3]).unwrap();
-    word(g, d + 0x54, 0x00ef_0005);
-    word(g, body + 0x208, f([-2.0, 0.0, 0.3, 5.0, -0.01][c % 5]));
-}
-
-/// The arguments of a slice 6c root: the unit in `eax` (and the iterator
-/// in `ebx` for `d0620`), the iterator in `edx` for `d0690` (part way
-/// through by the case), the unit on the stack for `c6b30`, and the unit
-/// and its record on the stack for `111650`.
-fn unit_rest_entry(g: &mut Guest, cpu: &mut Cpu, root: u32, case: u32) {
-    let unit = object(case);
-    cpu.gpr[0] = unit;
-    if root == points::UNIT_UPDATE.base {
-        word(g, STACK + 4, unit);
-    }
-    if root == points::UNIT_SEATS_BEGIN.base {
-        cpu.gpr[3] = UNIT_ITERATOR;
-    }
-    if root == points::UNIT_SEATS_NEXT.base {
-        let (first, current, next) = match case % 5 {
-            0 => (unit, unit, handle(SEATED[0])),
-            1 => (unit, unit, handle(SEAT_WEAPON)),
-            2 => (unit, unit, u32::MAX),
-            3 => (unit, handle(SEATED[0]), u32::MAX),
-            _ => (unit, u32::MAX, u32::MAX),
-        };
-        word(g, UNIT_ITERATOR, first);
-        word(g, UNIT_ITERATOR + 4, current);
-        word(g, UNIT_ITERATOR + 8, next);
-        cpu.gpr[2] = UNIT_ITERATOR;
-    }
-}
-
-/// [`transcripts`] of a slice 6c root over a [`unit_rest_dress`]ed pool.
-fn unit_rest_transcripts(point: &points::Point, cases: u32) {
-    unit_rest_transcripts_in(point, cases, &sim_objects::TABLE, None);
-}
-
-/// [`unit_rest_transcripts`] over `table`, every run starting with `mxcsr`
-/// when given.
-fn unit_rest_transcripts_in(point: &points::Point, cases: u32, table: &Table, mxcsr: Option<u32>) {
-    let Some((image, ram)) = image() else { return };
-    let mut code = image.original();
-    code.prime(point.base);
-    for body in table.bodies() {
-        code.prime(body.point.base);
-    }
-    assert!(code.insn(point.base).is_some(), "{}", point.name);
-    assert!(table.owns(point.base), "{} is a body", point.name);
-    FLOATS.with(|x| x.set(floats(point.base)));
-    UNIT.with(|u| u.set(true));
-    let mut h = Harness { code: &mut code, table, root: point.base, case: 0 };
-    for case in 0..cases {
-        h.case = case;
-        let fresh = || {
-            let (mut cpu, mut g) = start(ram, point.base, case);
-            unit_rest_dress(&mut g, case);
-            unit_rest_entry(&mut g, &mut cpu, point.base, case);
-            if let Some(mxcsr) = mxcsr {
-                cpu.mxcsr = mxcsr;
-            }
-            (cpu, g)
-        };
-        let (cpu, g) = fresh();
-        let reference = h.run(cpu, g, &|_| false);
-        let (cpu, g) = fresh();
-        let fused = h.run(cpu, g, &|_| true);
-        check(&format!("{} case {case} fused", point.name), &reference, &fused);
-        for (k, &pc) in reference.resumes.iter().enumerate() {
-            if table.at(pc).is_none() {
-                continue;
-            }
-            let (cpu, g) = fresh();
-            let into = h.run(cpu, g, &|i| i >= k);
-            check(&format!("{} case {case} lifted then Rust at {k} ({pc:#x})", point.name), &reference, &into);
-            let (cpu, g) = fresh();
-            let out = h.run(cpu, g, &|i| i < k);
-            check(&format!("{} case {case} Rust then lifted at {k} ({pc:#x})", point.name), &reference, &out);
-        }
-    }
-    UNIT.with(|u| u.set(false));
-}
-
-#[test]
-fn unit_seat_iterator() {
-    unit_rest_transcripts(&points::UNIT_SEATS_BEGIN, 8);
-    unit_rest_transcripts(&points::UNIT_SEATS_NEXT, 10);
-}
-
 
 
 // Slice 7a: the part of the biped update's tree that runs as bodies (the
@@ -5348,8 +4957,8 @@ fn type_post_update_dispatch_reaches_the_biped() {
 /// The unit and multiplayer types' callbacks as the walk table runs them by
 /// default (`native_walk::TYPES`): the unit level over the slice
 /// 6a, 6b and 6c dressings, the biped and weapon roots, the item level, the
-/// projectile update (with its step) and the crate update, the unit leaves
-/// `cba50` and `111650`, and the dispatchers reaching the biped's two, the
+/// projectile update (with its step) and the crate update, the unit leaf
+/// `111650`, and the dispatchers reaching the biped's two, the
 /// vehicle and every small type, with every body outside the
 /// table a callout (the transform setters and getters, the creature's AI
 /// calls). Again under flush to zero and
@@ -5361,7 +4970,6 @@ fn walk_table_types() {
     let table: &Table = &engine::sim_objects::native_walk::TABLE;
     let outside = 0x1f80 | 0x8040;
     for mxcsr in [None, Some(outside)] {
-        unit_transcripts_in(&points::UNIT_CLAMP_DIRECTION, 6, table, mxcsr);
         BIPED.with(|b| b.set(true));
         dressed_with_in(&points::OBJECT_TYPE_UPDATE, 12, dress_biped, table, mxcsr);
         BIPED.with(|b| b.set(false));

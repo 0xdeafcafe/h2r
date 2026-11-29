@@ -56,6 +56,43 @@ pub fn inputs_live(body: &ObjectRecord, flags_1ec: u32) -> bool {
         || (flag(flags_1ec, 5) && nonzero(0x358))
 }
 
+/// `f42f0 (object: eax) -> al`: whether the attach timer is still running.
+/// The mode byte `+350` is none (zero) and the answer false, or the count
+/// byte `+351` times the clock's `step` (`[[510c54] + 4]`, in `f32`) is
+/// compared with the limit the mode names: `short` (`[4678c0]`) for modes 1
+/// and 2, `long` (`[4678bc]`) for mode 3, zero for any other. True when the
+/// limit is above it (`comiss`: NaN is false).
+pub fn attach_running(body: &ObjectRecord, step: f32, short: f32, long: f32) -> bool {
+    let mode = body.field(Off::<u8>::new(0x350));
+    if mode == 0 {
+        return false;
+    }
+    let elapsed = f32::from(body.field(Off::<u8>::new(0x351))) * step;
+    let limit = match mode {
+        1 | 2 => short,
+        3 => long,
+        _ => 0.0,
+    };
+    limit > elapsed
+}
+
+/// `205510 (ecx: out, edx: record) -> al`: the early mover's displacement.
+/// The record's dword `+4c` is a count and `+50` the address of its first
+/// element. With no count, or without bit 0 of the element's byte `+3c`,
+/// nothing is written and the answer is false. Otherwise the element's six
+/// words from `+48` are the out block's, and the answer true. `read32` and
+/// `read8` read guest memory.
+pub fn early_mover(read32: impl Fn(u32) -> u32, read8: impl Fn(u32) -> u8, record: u32) -> Option<[u32; 6]> {
+    if read32(record.wrapping_add(0x4c)) == 0 {
+        return None;
+    }
+    let element = read32(record.wrapping_add(0x50));
+    if read8(element.wrapping_add(0x3c)) & 1 == 0 {
+        return None;
+    }
+    Some(std::array::from_fn(|i| read32(element.wrapping_add(0x48 + 4 * i as u32))))
+}
+
 /// What `f6bd0` reads besides the body: the definition's contact counts
 /// and the constant, and the contact buffer's flag bytes.
 pub trait ContactFlags {
@@ -347,12 +384,64 @@ pub trait AttachHost {
     /// `ef070(object)`.
     fn ef070(&mut self, body: &mut ObjectRecord, object: u32) -> impl Future<Output = ()> + Send;
     /// `2053c0(direction, step)` with `ecx` the body's `+3dc` and `edx` the
-    /// definition's `+1f4`.
+    /// definition's `+1f4`: [`slide`] over them; the live host calls no guest function.
     fn slide(&mut self, body: &mut ObjectRecord, direction: f32, step: f32) -> impl Future<Output = ()> + Send;
 }
 
 fn set_vector(body: &mut ObjectRecord, v: [u32; 3]) {
     body.set_field(Off::<[u32; 3]>::new(0x1b0), v);
+}
+
+/// The definition's `+1f4` words `2053c0` reads: the lean's upper limit,
+/// the negative of its lower limit, and the two rates.
+pub type SlideRates = [f32; 4];
+
+/// `2053c0 (direction: stack 0, step: stack 1)`, `ecx` the lean (`+3dc`),
+/// `edx` the definition's `+1f4` ([`SlideRates`]); `ret 8`. The lean moves
+/// by the direction's size times the rates and the step: nothing for a
+/// direction of exactly zero. Both amounts are x87 products (53-bit
+/// precision) stored as `f32`: `u` with the third rate, `v` with the
+/// fourth.
+///
+/// A positive direction raises the lean: `l + v` when `-v` is not under the
+/// lean; else, under zero (or not a number), `(l / v + one) * u`, and `l + u`
+/// otherwise; capped at the first rate. Any other direction lowers it:
+/// `l - v` when the lean is not under `v`; else, over zero (or not a number),
+/// `(l / v - one) * u`, and `l - u` otherwise; floored at the negated second
+/// rate (a not-a-number lean is floored too).
+pub fn slide(lean: f32, rates: SlideRates, one: f32, direction: f32, step: f32) -> f32 {
+    if direction == 0.0 {
+        return lean;
+    }
+    let size = f64::from(direction).abs();
+    let u = (size * f64::from(rates[2]) * f64::from(step)) as f32;
+    let v = (size * f64::from(rates[3]) * f64::from(step)) as f32;
+    let mut l = lean;
+    if direction > 0.0 {
+        if 0.0 - v >= l {
+            l += v;
+        } else if !(l >= 0.0) {
+            l = ((l / v) + one) * u;
+        } else {
+            l += u;
+        }
+        if l > rates[0] {
+            l = rates[0];
+        }
+    } else {
+        if l >= v {
+            l -= v;
+        } else if !(0.0 >= l) {
+            l = ((l / v) - one) * u;
+        } else {
+            l -= u;
+        }
+        let floor = 0.0 - rates[1];
+        if !(l > floor) {
+            l = floor;
+        }
+    }
+    l
 }
 
 /// `ef4f0 (object: stack 0, cell: stack 1)`; `ret 8`: a vehicle's attach
@@ -472,4 +561,35 @@ pub async fn attach<H: AttachHost>(host: &mut H, body: &mut ObjectRecord, object
     let delta = [0, 1, 2].map(|n| f32::from_bits(words[n]) - f32::from_bits(old[n]));
     body.set_field(F3F0, delta);
     body.set_field(F3E4, words);
+}
+
+#[cfg(test)]
+mod slide_tests {
+    use super::slide;
+
+    /// The limits `1` and `0.5`, the rates `2` and `4`; a direction of `0.5`
+    /// over a step of one makes `u` 1 and `v` 2.
+    const RATES: [f32; 4] = [1.0, 0.5, 2.0, 4.0];
+
+    #[test]
+    fn a_raise_adds_the_small_rate_scales_near_the_middle_and_caps() {
+        assert_eq!(slide(-4.0, RATES, 1.0, 0.5, 1.0), -2.0, "-v is not under the lean");
+        assert_eq!(slide(-1.0, RATES, 1.0, 0.5, 1.0), 0.5, "(l / v + 1) * u under zero");
+        assert_eq!(slide(0.0, RATES, 1.0, 0.5, 1.0), 1.0, "l + u, capped at the first rate");
+        assert_eq!(slide(0.75, RATES, 1.0, 0.5, 1.0), 1.0);
+    }
+
+    #[test]
+    fn a_lowering_subtracts_scales_and_floors_at_the_negated_second_rate() {
+        assert_eq!(slide(3.0, RATES, 1.0, -0.5, 1.0), 1.0);
+        assert_eq!(slide(1.0, RATES, 1.0, -0.5, 1.0), -0.5, "(l / v - 1) * u, at the floor");
+        assert_eq!(slide(-1.0, RATES, 1.0, -0.5, 1.0), -0.5, "l - u, floored");
+    }
+
+    #[test]
+    fn no_direction_leaves_the_lean_and_a_not_a_number_lean_goes_to_the_floor_when_lowered() {
+        assert_eq!(slide(0.3, RATES, 1.0, 0.0, 1.0), 0.3);
+        assert!(slide(f32::NAN, RATES, 1.0, 0.5, 1.0).is_nan());
+        assert_eq!(slide(f32::NAN, RATES, 1.0, -0.5, 1.0), -0.5);
+    }
 }

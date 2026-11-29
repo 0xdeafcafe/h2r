@@ -1,7 +1,7 @@
 //! The unit update as typed Rust over typed guest callouts
 //! (docs/engine/sim-world-design.md, slice K1): `c6b30` and everything
 //! under it that is typed (`sim_objects::unit_update`), replacing the
-//! register-level bodies of `engine::sim_objects::{unit, unit_rest,
+//! register-level bodies of `engine::sim_objects::{unit,
 //! unit_state::seats}` that only `c6b30` called, and (`anim`, slice K2) the
 //! unit animation state `111650` that replaces `unit_anim`.
 //!
@@ -75,6 +75,7 @@ use sim_objects::{ObjectCore, ObjectRecord, ObjectTable, UnitPart};
 use crate::callouts::{Scratch, call};
 
 pub mod anim;
+pub mod leaves;
 
 /// The label of the entry.
 pub const LABEL: &str = "units: typed";
@@ -927,6 +928,7 @@ pub(crate) fn install(b: &mut Builder) {
         b.replaces_guest_at(addr, name);
     }
     anim::install(b);
+    leaves::install(b);
 }
 
 /// `c5890`'s registers: its callers (`c50a0`, `c57a0`) hold the unit in

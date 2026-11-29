@@ -25,17 +25,14 @@
 //! | Callee | In | Out |
 //! |---|---|---|
 //! | an action callback | `eax` callback, `ecx` object, stack: object, index | `al` |
-//! | `e6900` | `eax` object, `edi` `&request` (eight words) | |
-//! | `e5930` | `eax` object | |
+//! | an action handler | stack: object, `&request` (eight words) | `al`; the request |
+//! | `1e54d0` | `edi` the body's `+3dc`, stack: state | |
 //! | `10f430` | `eax` 2, stack: object, four names, 0, 0 | |
 //! | `bfa40` | `eax` object, stack: 0 | |
-//! | `1faf30` | `eax` block | |
 //! | `ba1d0` | `eax` object, `ecx` `&frame`, stack: 0 | the frame |
 //! | `e4d90` | `edx` 2, stack: object, kind, float | |
-//! | `10f820` | `eax` object | `al` |
 //! | the marker transforms | `eax` body, `ebx` `&buffer`, `cl` 0, `esi` matrices, stack: object, name, 1 | `ax`; the buffer |
 //! | `cba50` | `eax` object, stack: `&aim`, 0 | the aim |
-//! | `de080` | `esi` node, `edx` `&aim`, `ecx` `&A`, `edi` `&B` | the frames |
 //! | `25aad0` | `eax` actor, `edx` actors' data, `ecx` `&rate`, stack: `&rate` | the rate |
 //! | `e4770` | `edi` object, `esi` body, stack: object | `al` |
 //! | `badc0` | `eax` contact, stack: -1 | `eax` |
@@ -73,7 +70,8 @@
 //! | `e24f0` | stack: object, `&record`, `&out` | `al` |
 //! | `e0ef0` | stack: object | `al` |
 //! | `e3c90` | `eax` object, stack: `&record`, `&out` | `al` |
-//! | `e40d0`, `e4450` | stack: object, `&record` | |
+//! | `e40d0` | stack: object, `&record` | |
+//! | `10f340` | `eax` object, stack: request, name | `al` |
 //! | `113e40` | `eax` object | `al` |
 //! | `b58c0` | stack: entity, flags | |
 //! | `111650` | stack: object, `&record` | `al` |
@@ -105,14 +103,10 @@ pub const REPLACED: [&points::Point; 9] = [
     &points::BIPED_UPDATE,
 ];
 
-const REQUEST: u32 = 0x000e_6900;
-const TIMER_BEGIN: u32 = 0x000e_5930;
+const ENTER_STATE: u32 = 0x001e_54d0;
 const TIMER_NOTICE: u32 = 0x0010_f430;
 const TIMER_UNWAKE: u32 = 0x000b_fa40;
-const TIMER_STATE_TWO: u32 = 0x001f_af30;
 const FALL_IMPACT: u32 = 0x000e_4d90;
-const LOOK_BLOCKED: u32 = 0x0010_f820;
-const LOOK_BASIS: u32 = 0x000d_e080;
 const CROUCH_RATE: u32 = 0x0025_aad0;
 const SUPPORT_VELOCITY: u32 = 0x0010_9e00;
 const ACTOR_JUMP: u32 = 0x001f_5560;
@@ -143,7 +137,7 @@ const MOVEMENT_STEP: u32 = 0x000e_24f0;
 const STATE3_STEP: u32 = 0x000e_0ef0;
 const STATE3_MOVE: u32 = 0x000e_3c90;
 const AIRBORNE_MOVE: u32 = 0x000e_40d0;
-const WALK_MOVE: u32 = 0x000e_4450;
+const ANIMATION_READY: u32 = 0x0010_f340;
 const POST_STATE: u32 = 0x0011_3e40;
 const ENTITY_EVENT: u32 = 0x000b_58c0;
 const NORMALIZE: u32 = 0x0003_0bf0;
@@ -319,15 +313,17 @@ impl BipedHost for BipedCalls {
         let g = GuestCall::new(callback).eax(callback).ecx(object).args([object, index]);
         self.go("biped action callback", g).await.eax as u8 != 0
     }
-    async fn request_action(&mut self, object: u32, request: [u32; 8]) {
+    async fn request_handler(&mut self, handler: u32, object: u32, request: [u32; 8]) -> (u8, u32) {
         let s = self.scratch(32);
         let bytes: Vec<u8> = request.iter().flat_map(|w| w.to_le_bytes()).collect();
         self.put(s.at(0), &bytes);
-        let g = s.below(GuestCall::new(REQUEST).eax(object).edi(s.at(0)));
-        self.go("biped action request e6900", g).await;
+        let g = s.below(GuestCall::new(handler).args([object, s.at(0)]));
+        let regs = self.go("biped action request handler", g).await;
+        (regs.eax as u8, self.read32(s.at(0)))
     }
-    async fn timer_begin(&mut self, object: u32) {
-        self.go("biped timer e5930", GuestCall::new(TIMER_BEGIN).eax(object)).await;
+    async fn enter_state(&mut self, object: u32, state: u32) {
+        let body = self.body_addr(object).wrapping_add(0x3dc);
+        self.go("biped state 1e54d0", GuestCall::new(ENTER_STATE).edi(body).args([state])).await;
     }
     async fn timer_notice(&mut self, object: u32, names: [u32; 4]) {
         let args = [object, names[3], names[2], names[1], names[0], 0, 0];
@@ -335,9 +331,6 @@ impl BipedHost for BipedCalls {
     }
     async fn timer_unwake(&mut self, object: u32) {
         self.go("biped timer bfa40", GuestCall::new(TIMER_UNWAKE).eax(object).args([0])).await;
-    }
-    async fn timer_state_two(&mut self, block: u32) {
-        self.go("biped timer 1faf30", GuestCall::new(TIMER_STATE_TWO).eax(block)).await;
     }
     async fn root_velocity(&mut self, object: u32) -> [u32; 3] {
         let s = self.scratch(12);
@@ -349,9 +342,6 @@ impl BipedHost for BipedCalls {
     async fn fall_impact(&mut self, object: u32, kind: u32, weight: u32) {
         let g = GuestCall::new(FALL_IMPACT).edx(2).args([object, kind, weight]);
         self.go("biped fall impact e4d90", g).await;
-    }
-    async fn look_blocked(&mut self, object: u32) -> bool {
-        self.go("biped look gate 10f820", GuestCall::new(LOOK_BLOCKED).eax(object)).await.eax as u8 != 0
     }
     async fn look_marker(&mut self, object: u32, body: u32, matrices: u32, name: u32, position: [u32; 3]) -> (bool, [u32; 3]) {
         let s = self.scratch(0x70);
@@ -374,17 +364,6 @@ impl BipedHost for BipedCalls {
         let g = s.below(GuestCall::new(points::UNIT_CLAMP_DIRECTION.base).eax(object).args([s.at(0), 0]));
         self.go("biped look clamp cba50", g).await;
         [self.read32(s.at(0)), self.read32(s.at(4)), self.read32(s.at(8))]
-    }
-    async fn look_basis(&mut self, node: u32, aim: [u32; 3]) -> ([u32; 2], [u32; 2]) {
-        let s = self.scratch(0x30);
-        let mut bytes = [0u8; 0x30];
-        for (i, w) in aim.iter().enumerate() {
-            bytes[4 * i..4 * i + 4].copy_from_slice(&w.to_le_bytes());
-        }
-        self.put(s.at(0), &bytes);
-        let g = s.below(GuestCall::new(LOOK_BASIS).esi(node).edx(s.at(0)).ecx(s.at(0x10)).edi(s.at(0x20)));
-        self.go("biped look basis de080", g).await;
-        ([self.read32(s.at(0x10)), self.read32(s.at(0x14))], [self.read32(s.at(0x20)), self.read32(s.at(0x24))])
     }
     async fn crouch_rate(&mut self, actor: u32, actors: u32, rate: u32) -> u32 {
         let s = self.scratch(4);
@@ -535,8 +514,8 @@ impl BipedHost for BipedCalls {
     async fn airborne_move(&mut self, object: u32, record: u32) {
         self.go("biped airborne move e40d0", GuestCall::new(AIRBORNE_MOVE).args([object, record])).await;
     }
-    async fn walk_move(&mut self, object: u32, record: u32) {
-        self.go("biped walk move e4450", GuestCall::new(WALK_MOVE).args([object, record])).await;
+    async fn animation_ready(&mut self, object: u32, request: u32, name: u32) -> bool {
+        self.go("biped animation ready 10f340", GuestCall::new(ANIMATION_READY).eax(object).args([request, name])).await.eax as u8 != 0
     }
     async fn post_state(&mut self, object: u32) -> bool {
         self.go("biped post state 113e40", GuestCall::new(POST_STATE).eax(object)).await.eax as u8 != 0
@@ -616,15 +595,11 @@ pub async fn animation_state(cx: Cx) -> EntryResult {
 
 /// The guest functions the kernels call, declared so the lift keeps them.
 const CALLS: &[u32] = &[
-    REQUEST,
-    TIMER_BEGIN,
+    ENTER_STATE,
     TIMER_NOTICE,
     TIMER_UNWAKE,
-    TIMER_STATE_TWO,
     FALL_IMPACT,
     points::OBJECT_ROOT_VELOCITY.base,
-    LOOK_BLOCKED,
-    LOOK_BASIS,
     points::SIM_MARKER_TRANSFORMS.base,
     points::UNIT_CLAMP_DIRECTION.base,
     CROUCH_RATE,
@@ -665,7 +640,7 @@ const CALLS: &[u32] = &[
     STATE3_STEP,
     STATE3_MOVE,
     AIRBORNE_MOVE,
-    WALK_MOVE,
+    ANIMATION_READY,
     POST_STATE,
     ENTITY_EVENT,
     points::UNIT_ANIMATION_STATE.base,
