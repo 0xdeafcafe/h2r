@@ -61,7 +61,7 @@ async fn effects_entry(cx: Cx) -> EntryResult {
     let e = cx.entry();
     let mut args = [0u32; 8];
     for (i, a) in args.iter_mut().enumerate() {
-        *a = cx.arg(i)?;
+        *a = cx.arg(i as u32)?;
     }
     let mut rt = Rt::new(&cx, e.esp);
     impact::impact_effects(&mut rt, e.esp, e.eax, e.ecx, args).await;
