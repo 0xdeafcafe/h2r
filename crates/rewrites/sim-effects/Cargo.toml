@@ -10,6 +10,12 @@ status = "in progress"
 doc = ["engine/effects-parts.md", "engine/sim-rewrite.md"]
 
 [dependencies]
+# The effect record's layout, its `record!` and the `Mem` the pool is read through.
+guest-layout = { path = "../../hooking/guest-layout" }
+# The slot pool, section kinds and the `World` the walk's row reaches.
+sim-world.workspace = true
+# The objects store the alive test reads.
+sim-objects.workspace = true
 # The SSE adds and the x87 integer store of the object and sound arms.
 simd.workspace = true
 x87.workspace = true

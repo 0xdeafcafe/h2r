@@ -14,7 +14,10 @@
 # `World` rows of `SYSTEMS` declare whose `reads` or `writes` name it, one per
 # callee per row. Rows 19 and 21 are `World` rows with a callee each: the
 # AI's notice `0x1c9830` (reads the game store, writes the AI's) and the end
-# fade `0x188cd0` (writes the sound classes). Row 16, the lights, declares
+# fade `0x188cd0` (writes the sound classes). Row 15, the effects, declares
+# 17: the alive test's, the cull's and the delete's guest functions and the
+# event clock `0x1792b0` (`engine::effects_seam::rows`); 12 name the
+# objects, 13 the effects and 2 the RNG. Row 16, the lights, declares
 # thirteen: the link `0xc2d00` (reads lights and objects, writes lights), the
 # list removal `0x1cae40` (reads and writes lights), and six callees that
 # read objects (the owner's function value, source, root, two tests and the
@@ -25,18 +28,18 @@
 # services (`engine::frame_services`), not rows of the table.
 
 [port_rows]
-rng = 5
-objects = 9
+rng = 4
+objects = 7
 physics = 4
 anim = 3
-players = 13
+players = 12
 sound = 4
-effects = 4
+effects = 3
 ai = 4
 scripts = 4
 ext = 3
 lights = 3
-game = 9
+game = 8
 input = 6
 seats = 5
 
@@ -57,13 +60,13 @@ input = 0
 seats = 1
 
 [callout_rows]
-rng = 0
-objects = 7
+rng = 2
+objects = 19
 physics = 0
 anim = 0
 players = 0
 sound = 1
-effects = 0
+effects = 13
 ai = 1
 scripts = 0
 ext = 0

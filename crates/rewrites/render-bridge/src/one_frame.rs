@@ -93,7 +93,7 @@ fn game_views(cpu: &mut CpuAbi, ctx: &mut ExecCtx, at: u32) -> Result<TransferAb
             // The sim's tables are the guest arena as the last tick left
             // it; a frame before the first tick (the menu) or after guest
             // writes outside one reads them fresh, as the tick does.
-            cx.read(|m| sim_bridge::world::import_objects(m, &sim_bridge::world::OBJECT_TABLE));
+            cx.read(|m| sim_bridge::world::import_objects(m, &sim_bridge::world::objects()));
             cx.read(|m| sim_bridge::world::import_players(m, &sim_bridge::world::PLAYERS_STATE));
             let call = cx.write(|m| {
                 let built = vr::build(m, float, sim_locals())

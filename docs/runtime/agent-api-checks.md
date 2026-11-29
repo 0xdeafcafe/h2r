@@ -78,9 +78,7 @@ with no switch (its `switch` is empty): its
 `effects.character`, `effects.coln`, `effects.decal` and `effects.light`
 arms are `sim_effects_parts::status`'s part arms, and `effects.parts` counts
 the parts returned from Rust as `answered` and the parts the guest's arm
-ran unchecked as `declined`, then `effects.body.<entry>`, one arm per
-per-effect body (`effect_update::arm::stats`, whose `declined` adds its
-interrupted guest segments)
+ran unchecked as `declined`
 ([effects-parts.md](../engine/effects-parts.md)). A subsystem with its
 switch off reads zeros, so `clean` is false.
 

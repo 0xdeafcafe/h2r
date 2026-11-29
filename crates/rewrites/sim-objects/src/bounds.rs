@@ -12,6 +12,7 @@
 //! body instead.
 
 use crate::defs::Def;
+use crate::object_core::ObjectCore;
 use sim_core::det::Fp;
 
 /// A node matrix as the guest stores it (`34` bytes): scale, forward,
@@ -59,6 +60,38 @@ impl Bounds {
             (self.centre, self.radius)
         }
     }
+}
+
+impl Bounds {
+    /// Stores the two spheres in the body's shared part, as `bdef0` does
+    /// on every update: centre and radius at `+30`/`+3c`, the second
+    /// sphere at `+50`/`+5c`. The partition's own (`+40`, `+4c`) change
+    /// only on a relink ([`Bounds::register`]).
+    pub fn store(&self, core: &mut ObjectCore) {
+        core.set_bound_center(self.centre.map(f32::from_bits));
+        core.set_bound_radius(f32::from_bits(self.radius));
+        core.set_dynamic_center(self.second_centre.map(f32::from_bits));
+        core.set_dynamic_radius(f32::from_bits(self.second_radius));
+    }
+
+    /// Registers the sphere [`Bounds::partition`] names as the one the
+    /// partition last saw (`+40`, `+4c`).
+    pub fn register(&self, core: &mut ObjectCore) {
+        let (centre, radius) = self.partition();
+        core.set_partition_center(centre.map(f32::from_bits));
+        core.set_partition_radius(f32::from_bits(radius));
+    }
+}
+
+/// The sphere the partition last registered, as [`relink`]'s `registered`.
+pub fn registered(core: &ObjectCore) -> ([u32; 3], u32) {
+    (core.partition_center().map(f32::to_bits), core.partition_radius().to_bits())
+}
+
+/// The sphere [`Bounds::store`] last wrote, as [`relink`]'s `new` would be
+/// built from.
+pub fn stored(core: &ObjectCore) -> ([u32; 3], u32) {
+    (core.bound_center().map(f32::to_bits), core.bound_radius().to_bits())
 }
 
 /// `x` through the matrix rows: `(m_z·z + m_y·y) + m_x·x + t` per

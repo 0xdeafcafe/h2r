@@ -79,7 +79,8 @@ pub fn with_sim_owned<R>(guest: &dyn GuestMemory, f: impl FnOnce(&dyn GuestMemor
     if guest.sim_objects().is_some() {
         return f(guest);
     }
-    let objects = sim_bridge::world::lock_objects(&sim_bridge::world::OBJECT_TABLE);
+    let shared = sim_bridge::world::objects();
+    let objects = sim_bridge::world::lock_objects(&shared);
     let players = sim_bridge::world::lock_players(&sim_bridge::world::PLAYERS_STATE);
     let pool = sim_objects::PoolMem::new(&objects);
     let seats = sim_players::PlayersMem::new(&players);
@@ -94,7 +95,8 @@ pub fn with_objects_of(guest: &dyn GuestMemory, f: &mut dyn FnMut(&dyn Mem)) -> 
         f(pool);
         return true;
     }
-    let table = sim_bridge::world::lock_objects(&sim_bridge::world::OBJECT_TABLE);
+    let shared = sim_bridge::world::objects();
+    let table = sim_bridge::world::lock_objects(&shared);
     f(&sim_objects::PoolMem::new(&table));
     true
 }

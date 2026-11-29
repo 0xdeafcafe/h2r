@@ -117,6 +117,13 @@ impl Callouts<'_> {
         self.cx.entry().esp.wrapping_sub(RECORD_SIZE)
     }
 
+    /// A read of guest memory the World does not hold: the state a callee's
+    /// registers name (a tag's data, a record the render step owns). The
+    /// row's declared callees are still the only way it writes the guest.
+    pub fn guest_read<R>(&self, f: impl FnOnce(&dyn guest_layout::memory::GuestMemory) -> R) -> R {
+        self.cx.read(f)
+    }
+
     /// A guest call to `callee` with the tick record's stack room reserved;
     /// the body sets its registers and passes it to [`call`](Self::call).
     pub fn guest_call(&self, callee: &Callee) -> GuestCall {
@@ -188,7 +195,8 @@ pub trait WorldLend: Sync {
 }
 
 /// A fresh World holding the game store over the process's game state
-/// (`sim_game::GAME`), lent to each `World` row and dropped after it. It is
+/// (`sim_game::GAME`) and an empty effects store, lent to each `World` row
+/// and dropped after it. It is
 /// the lender of [`Rows::NONE`] and [`Rows::TESTS`], whose ticks have no
 /// bridge: the rows run over the game store with the defaults the guest's
 /// records give a fresh store, and the stores a row reaches by `Access` are
@@ -209,6 +217,9 @@ impl WorldLend for GameWorld {
         world
             .attach(Box::new(sim_objects::store::LightsStore(std::sync::Arc::clone(&sim_objects::store::LIGHTS))))
             .expect("a world without one takes the lights store");
+        world
+            .attach(Box::new(::sim_effects::table::EffectsStore(::sim_effects::table::Shared::default())))
+            .expect("a world without one takes the effects store");
         world
     }
 
@@ -328,8 +339,10 @@ pub const SYSTEMS: &[System] = &[
     guest(0x000b_7150, "objects_final", NONE, set(&[S::Objects])),
     // crate::tick_phases::physics_activity.
     rust(0x0022_68e0, "game_save_update", set(&[S::Players]), set(&[S::Physics])),
-    // The effect walk, crate::effects_phase (docs/engine/effects-parts.md).
-    rust(0x0017_6e40, "effects", set(&[S::Objects]), set(&[S::Effects, S::Objects, S::Rng])),
+    // The effect walk, a World row (crate::effects_seam, docs/engine/effects-parts.md):
+    // the alive test, the cull and the delete are Rust; the guest functions
+    // they call and the event clock (0x1792b0) are its callees.
+    world(0x0017_6e40, "effects", set(&[S::Objects]), set(&[S::Effects, S::Objects, S::Rng]), crate::effects_seam::rows::EFFECTS_ROW),
     // The light walk, a World row (crate::lights_seam): the record update,
     // the link and the list removal are its callouts.
     world(0x000c_1400, "lights", set(&[S::Objects]), set(&[S::Objects, S::Lights]), crate::lights_seam::rows::WALK),
@@ -635,7 +648,7 @@ pub async fn run(cx: Cx, ledger: &'static Mutex<Ledger>) -> EntryResult {
 /// is off is a guest call, counted in the ledger like any guest phase.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Bodies {
-    /// The Rust bodies ([`crate::ai_update`], [`crate::hs_update`], [`crate::effects_phase`], [`crate::post_game`],
+    /// The Rust bodies ([`crate::ai_update`], [`crate::hs_update`], [`crate::post_game`],
     /// [`crate::players_phases`], [`crate::countdown_requests`]); off only in tests, as the lifted
     /// reference.
     pub rust: bool,
@@ -918,10 +931,6 @@ pub async fn run_table(
                             crate::players_phases::first_person(&cx, RECORD_SIZE).await?;
                             false
                         }
-                        EFFECTS => {
-                            crate::effects_phase::run(&cx, RECORD_SIZE).await?;
-                            false
-                        }
                         crate::ai_update::ENTRY => {
                             crate::ai_update::run(&cx, RECORD_SIZE).await?;
                             false
@@ -1064,13 +1073,12 @@ mod tests {
     }
 
     /// With the Rust bodies on, the AI update (disabled), the scheduler
-    /// (scripts off), the effects phase and the countdown requests make no
+    /// (scripts off), the effects row and the countdown requests make no
     /// guest call of their own: the ledger has 0 for them
-    /// and 1 for every other phase, and the walk's callees run where the
-    /// phase did.
+    /// and 1 for every other phase.
     #[test]
     fn effects_phase_ledger_is_zero() {
-        use crate::effects_phase::tests::{STACK, answer, guest};
+        use crate::effects_seam::tests::{STACK, answer, guest};
         use guest_layout::entry::{self, EntryFuture, Regs};
         let mut g = guest();
         let clock = 0x0052_0100;
@@ -1121,12 +1129,12 @@ mod tests {
         assert_eq!(l.total_calls(), guest_phases() as u64);
         let targets: Vec<u32> = run.calls.iter().map(|c| c.target).collect();
         assert!(!targets.contains(&EFFECTS));
-        // The walk runs between the phases either side of it: the one
-        // before is Rust (crate::tick_phases::physics_activity), whose
-        // last guest call is its merge pass.
-        let at = targets.iter().position(|&t| t == sim_effects::walk::ALIVE).unwrap();
+        // The effects row is a World row over the lender's empty effects
+        // store: it has nothing to walk, so it calls none of its callees
+        // (`crate::effects_seam::tests` walks a populated store).
+        assert!(matches!(SYSTEMS[effects].run, Run::World(_)));
+        assert!(!targets.contains(&::sim_effects::walk::ALIVE));
         assert_eq!(SYSTEMS[effects - 1].entry, crate::tick_phases::physics_activity::ENTRY);
-        assert_eq!(targets[at - 1], crate::tick_phases::physics_activity::MERGE);
         // The row after the walk is the lights walk, a `World` row: it has
         // no guest body to call, and over the tests' empty tables it makes
         // no callout.
@@ -1246,7 +1254,7 @@ mod tests {
     }
 
     fn drive_world_row() -> Driven {
-        use crate::effects_phase::tests::{STACK, answer, guest};
+        use crate::effects_seam::tests::{STACK, answer, guest};
         use guest_layout::entry::{self, EntryFuture};
         let mut g = guest();
         let clock = 0x0052_0100;

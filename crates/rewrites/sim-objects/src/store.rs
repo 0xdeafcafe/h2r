@@ -58,6 +58,9 @@ impl Store for ObjectStore {
             *lock_objects(&self.0) = *table;
         }
     }
+    fn handle(&self) -> Option<&dyn Any> {
+        Some(&self.0)
+    }
     fn as_any_mut(&mut self) -> Option<&mut dyn Any> {
         Some(self)
     }
@@ -157,6 +160,9 @@ impl Store for LightsStore {
         if let Ok(table) = state.downcast::<LightTable>() {
             *lock_lights(&self.0) = *table;
         }
+    }
+    fn handle(&self) -> Option<&dyn Any> {
+        Some(&self.0)
     }
     fn as_any_mut(&mut self) -> Option<&mut dyn Any> {
         Some(self)

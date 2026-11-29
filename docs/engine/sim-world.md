@@ -42,6 +42,25 @@ because its guest copy is not known to agree. The bits are not state: they
 are not saved and not hashed. `ObjectTable`, `LightTable` and `EffectTable`
 pass the three calls through, and `PlayersState.players` is the pool itself.
 
+`ObjectTable::scatter_slots` writes only the given slots (header, bitmap
+word, body, allocation state), and `agrees_with` compares the table's
+allocation state with the arena's. The object writers (`b9890`, `bc300`,
+`bc280`) use them on the World's table instead of a whole-arena import and
+scatter per call ([object-update.md](object-update.md), "Table writers").
+The object memory pool's header (`[4de2ec]`) and block headers are store
+state too (`sim_objects::heap::BlockPool`, in the objects section): the
+writers allocate, free and compact blocks on the store, and the guest sees
+the headers only through a scatter (`scatter_slots` writes the changed
+blocks with the slots). A `PoolMemMut` over the table takes the writes a
+register-level body makes through guest addresses (a live slot's header, a
+live body's bytes) and refuses the allocation state and the pool's headers.
+`object_new` (`b7b40`) still addresses guest memory.
+
+`World::get::<T>()` reaches a held store by the type of the shared handle it
+keeps its state in (`Store::handle`); the objects store's handle is
+`Arc<Mutex<ObjectTable>>`, which `sim_bridge::world::objects()` takes from
+the process's World. There is no object-table static.
+
 ## The schedule's types
 
 `sim_world::schedule` holds what a tick row declares
@@ -154,10 +173,10 @@ writes no section and a save that carries one is refused as `UnknownKind`.
 | Kind | Store | Pools | Held by |
 |---|---|---|---|
 | sound | `sim_sound::instances::Sounds` ([sound-instances.md](sound-instances.md)) | instances (384), loops (128), starts (16), and the chooser | `sim_bridge::sim_sound::entries::SoundTable`, every run; the `World` holds it as `world::SoundStore` |
-| objects | `sim_objects::ObjectTable` (`crates/rewrites/sim-objects/src/table.rs`) | the objects array (capacity from the guest array, 2048 in retail), each slot a header and its body bytes | `sim_objects::store::OBJECT_TABLE`; the `World` holds it as `store::ObjectStore` |
+| objects | `sim_objects::ObjectTable` (`crates/rewrites/sim-objects/src/table.rs`) | the objects array (capacity from the guest array, 2048 in retail), each slot a header and its body bytes | `sim_objects::store::OBJECT_TABLE`; the `World` holds it as `store::ObjectStore`, and `sim_bridge::world::objects()` is its handle |
 | ext | `sim_world::ext::State` (`crates/rewrites/sim-world/src/ext`) | the rules VM and Forge records, and one copy of both per checkpoint slot | `sim_world::ext::global`; the `World` holds it as `ext::store::ExtStore`, attached by `sim_bridge::world` |
 | lights | `sim_objects::LightTable` (`crates/rewrites/sim-objects/src/lights.rs`) | the lights array (`[4e030c]`, `0x110`-byte elements), each slot the element bytes | `sim_objects::store::LIGHTS`; the `World` holds it as `store::LightsStore`, and a callout's seam imports it after a callee that writes it |
-| effects | `sim_objects::EffectTable` (`crates/rewrites/sim-objects/src/effects.rs`) | the effects array (`[4ea93c]`, `0x190`-byte elements), each slot the element bytes | `sim_bridge::world::EFFECT_TABLE`, imported with the objects; the `World` holds it as `world::EffectStore` |
+| effects | `sim_effects::EffectTable` (`crates/rewrites/sim-effects/src/table.rs`), `Effect` via `record!` | the effects array (`[4ea93c]`, `0x190`-byte elements), each slot the element bytes | the `World` holds it as `sim_effects::table::EffectsStore`; `world::effects()` is its handle, imported with the objects |
 | scripts | `sim_script::ScriptTable`, holding `hs::vm::VmState` (`crates/rewrites/sim-script/src/table.rs`) | the thread pool (`0x140` slots, salts and allocation cursor kept), each thread's frames, the global cells and the host strings | `sim_script::ScriptRuntime` updates it each tick; the `World` holds it as `sim_script::ScriptStore` |
 | players | `sim_players::PlayersState` (`crates/rewrites/sim-players`) | the players array (16 slots of `0x21c` bytes), the players' globals block (`0x130` bytes), the first-person block (`0x8330` bytes) | `sim_bridge::world::PLAYERS_STATE`; the `World` holds it as `world::PlayersStore` |
 | physics | `sim_havok::heap::Heap` (`crates/rewrites/sim-havok/src/heap.rs`) | none: one byte store, the heap at its retail addresses | `sim_bridge::world::HAVOK_HEAP`; the `World` holds it as `world::PhysicsStore` |
@@ -195,10 +214,21 @@ state. `ObjectTable::import` reads the guest array in (its `next_salt` and
 `scatter` writes the pool back to the arena (headers, bitmap, allocation
 state, bodies) for the guest readers that remain.
 
-Readers do not change. `PoolMem` shows the table as guest memory (the
-objects global, the array header, headers, bitmap, and bodies at their
-real addresses), so `sim_objects::Objects`, `sim-state`'s `objects` and
-`object` read the pool when handed `PoolMem::new(&table)`. The guest's own writers (`object_new` `b7b40`, the deletes `b83b0`
+The first `0x12c` bytes of a body are `ObjectCore`, a `record!` record
+(`sim-objects/src/object_core.rs`): `ObjectRecord::field(ObjectCore::POSITION)`
+reads one field in place, `core()` copies the record and `set_core` puts it
+back; a body shorter than the core is a named panic. The table forms of the
+readers use it: `sim_state::{table_objects, table_object}`,
+`WalkSet::gather_table`, `Bounds::store` and `register`, and the wakes of
+`sim_objects::wake_table` (`wake`, `root`, `wake_for_post`, `wake_children`;
+a link to a free slot or a parent cycle is a `WakeError`). They carry no
+memory view and no register contract. `guest_layout::Object` stays the
+view over guest memory, and a test pins the two field lists together.
+
+`PoolMem` shows the table as guest memory (the objects global, the array
+header, headers, bitmap, and bodies at their real addresses) for the
+readers that still take guest memory (`sim_objects::Objects`,
+`scene-extract`, `render-bridge`), handed `PoolMem::new(&table)`. The guest's own writers (`object_new` `b7b40`, the deletes `b83b0`
 and `b8460`, the memory collection `bf380`, the flag writes) still write the
 arena, so until each is a Rust body the table is filled by `import` and
 nothing drives it. A checkpoint is
@@ -207,7 +237,8 @@ the world's section plus the arena's machine snapshot, taken in one call
 pool in the table and the arena returns with its snapshot. Tests:
 `slots_and_salts_follow_datum_new`, `import_reads_the_arena_and_scatter_writes_it_back_bit_for_bit`,
 `the_views_read_the_pool_as_they_read_the_arena` (`sim-objects`),
-`the_object_table_reads_as_the_arena_does` (`sim-state`),
+`the_object_table_reads_as_the_arena_does` (`sim-state`, over `table_objects`),
+`the_core_names_the_fields_the_guest_layout_names`, `the_core_reads_a_body_as_the_guest_view_does` (`sim-objects`),
 `the_world_saves_the_object_table_and_restores_it_into_its_table` (`sim-bridge`).
 
 ### The players store

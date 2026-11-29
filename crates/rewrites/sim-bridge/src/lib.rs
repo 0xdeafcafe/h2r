@@ -8,7 +8,6 @@ pub mod sim_frame;
 pub mod sim_native;
 pub mod sim_effects;
 pub mod sim_effects_parts;
-pub mod effect_update;
 pub mod sim_effect_bodies;
 pub mod sim_objects;
 pub mod sim_projectile;
@@ -33,7 +32,6 @@ pub const GUEST_CALL_GROUPS: &[&[(&str, &[u32])]] = &[
     tick::GUEST_CALL_LISTS,
     sim_sound::entries::GUEST_CALL_LISTS,
     GUEST_CALL_LISTS,
-    engine::effect_update::GUEST_CALL_LISTS,
     engine::sim_anim::GUEST_CALL_LISTS,
     engine::sim_effects::GUEST_CALL_LISTS,
     engine::sim_native::GUEST_CALL_LISTS,

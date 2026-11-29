@@ -16,7 +16,7 @@
 //! film, keyframe or hash holds them).
 //!
 //! The tick still owns the fields between frames: the effect update calls
-//! `0x0003ddd0` from the tick (`engine::effect_update::alive`, step 5), an
+//! `0x0003ddd0` from the tick (`engine::effects_seam`'s alive test, step 5), an
 //! object's creation sets its `+0xcc`, a light's creation its record. A
 //! field whose tick bytes are not the ones the last frame put back was
 //! written by the tick since, and the frame starts that field from the
