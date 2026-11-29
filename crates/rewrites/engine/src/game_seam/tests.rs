@@ -269,12 +269,14 @@ fn without_an_engine_or_on_a_client_the_round_row_does_nothing() {
 #[test]
 fn state_three_changes_when_its_countdown_ends_and_marks_the_game_ranked() {
     let (run, game) = run_with(round_guest(3, 3, 1), rounds::ENTRY, 0.25, |_, _| Regs::default());
-    assert_eq!(targets(&run), [rounds::STATE_CHANGE.entry]);
-    let c = &run.calls[0];
-    assert_eq!((c.edx, c.esi, c.reserve), (Some(1), Some(G), GUEST_RESERVE + 0x30));
+    // The state change (`0x15fe50`) is the store's: the round moves to 1, so
+    // the state machine runs arm 1 (the reset, the player walk, the virtual).
+    assert_eq!(targets(&run), [rounds::ROUND_RESET.entry, rounds::NEXT_PLAYER.entry, 0x5555]);
     assert_eq!((run.guest.u32(G).unwrap() & 0x20, run.guest.u32(G + 0xc00).unwrap()), (0x20, 0));
+    assert_eq!((run.guest.u32(G + 0xc04).unwrap(), run.guest.u16(G + 0x6c).unwrap()), (1, 1));
     assert!(!sim_game::lock(&game).dirty.any(), "scattered and clean");
 }
+
 
 #[test]
 fn the_last_rounds_state_two_ends_the_round_with_one_call() {

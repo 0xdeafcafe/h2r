@@ -66,3 +66,13 @@ fn the_arms_set_the_countdown_from_the_games_rate() {
     s.began(&e);
     assert_eq!(s.played, 77);
 }
+
+#[test]
+fn a_client_does_not_move_the_round() {
+    // `0x15fe50` leaves `G+0xc04` alone on a client.
+    let mut s = State { next: 3, ..State::default() };
+    s.set_next(&Env { client: true, ..Env::default() }, 1);
+    assert_eq!(s.next, 3);
+    s.set_next(&Env::default(), 1);
+    assert_eq!(s.next, 1);
+}

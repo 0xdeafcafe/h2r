@@ -82,6 +82,14 @@ impl State {
         }
     }
 
+    /// `0x15fe50`: a machine that is not a client moves the round to `to`
+    /// (`G+0xc04`).
+    pub fn set_next(&mut self, e: &Env, to: u32) {
+        if !e.client {
+            self.next = to;
+        }
+    }
+
     /// After state 3's change: the game's flags are marked.
     pub fn mark_ranked(&mut self) {
         self.flags |= 0x20;
