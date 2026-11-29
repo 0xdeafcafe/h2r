@@ -2651,6 +2651,17 @@ points! { ALL;
     WEAPON_BARREL_EFFECT @ 0x0010_1b10: [fn(index: ecx, weapon: edx) -> eax ret 0], Hot; "docs/engine/object-update.md";
     /// The game-state test the flag leaves ask in game mode 2: `al` from the game engine globals' mode (`+180`) and word (`+22c`).
     GAME_STATE_TEST @ 0x0015_9d40: [fn() -> al ret 0], Hot; "docs/engine/object-update.md";
+    // Slice K: the barrel fire's leaves (`sim_objects::weapon_fire::leaves`).
+    /// The weapon's holder handle `+154` when its flags `+12c` bit 0 is set; none otherwise.
+    WEAPON_HELD_BY @ 0x0010_1f20: [fn(weapon: eax) -> eax ret 0], Hot; "docs/engine/object-update.md";
+    /// The weapon's owner: its parent's `+24c` (or the parent's parent's), or the parent itself; none without a unit parent.
+    WEAPON_OWNER @ 0x0010_1fb0: [fn(weapon: eax) -> eax ret 0], Hot; "docs/engine/object-update.md";
+    /// Whether the weapon's parent unit (a biped or vehicle) holds it in one of its two hands (`+212`, `+213`).
+    WEAPON_IN_HANDS @ 0x0010_1690: [fn(weapon: stack 0) -> al ret 4], Hot; "docs/engine/object-update.md";
+    /// Whether the weapon's definition has a first entry of the right shape (`+2c8` above 0, word `+6` 2, word `+18` 1); with a zero argument also the body state `+20c` 2.
+    WEAPON_ENTRY_SHAPE @ 0x0010_6400: [fn(weapon: eax, strict: stack 0) -> al ret 4], Hot; "docs/engine/object-update.md";
+    /// Whether the unit record at `edi` (a unit handle, a seat index) may fire: the unit's health and seat flags.
+    WEAPON_SEAT_TEST @ 0x0010_6320: [fn(record: edi) -> al ret 0], Hot; "docs/engine/object-update.md";
     // Slice K: the weapon group's barrel and magazine writers (`sim_objects::weapon::writers`).
     /// Sets bit 2 of the weapon's barrel's flags (`+1a8 + 34 * barrel`); `al` 1 when the barrel exists.
     WEAPON_BARREL_MARK_4 @ 0x0010_0390: [fn(weapon: eax, barrel: ecx) -> al ret 0], Hot; "docs/engine/object-update.md";

@@ -1,0 +1,99 @@
+//! The barrel fire `104150` and its callee tree as typed entries
+//! (docs/engine/lifted-to-rust-map.md, "Weapon fire"), over
+//! `sim_objects::weapon_fire`. Each is also what the lifted callers reach
+//! through the hook.
+//!
+//! | Entry | In | Out |
+//! |---|---|---|
+//! | `101f20` | `eax` weapon | `eax` the holder, or none |
+//! | `101fb0` | `eax` weapon | `eax` the owner |
+//! | `101690` | stack: weapon | `al` in its unit's hands |
+//! | `106400` | `eax` weapon; stack: strict | `eax` |
+//! | `106320` | `edi` record | `al` |
+//!
+//! The guest callees they run are the typed lookup `badc0` and the unit's
+//! `cd660` and `cbd50`.
+
+use guest_layout::Datum;
+use guest_layout::entry::{Cx, EntryFuture, EntryResult, Ret};
+use guest_layout::points;
+use hooks::Builder;
+use sim_objects::weapon_fire::{addr, leaves};
+
+use crate::sim_damage_appliers::callees::Rt;
+
+/// The label of the entries.
+pub const LABEL: &str = "weapon fire: typed";
+
+/// The points whose lifted bodies these replace.
+pub const REPLACED: [&points::Point; 5] = [
+    &points::WEAPON_HELD_BY,
+    &points::WEAPON_OWNER,
+    &points::WEAPON_IN_HANDS,
+    &points::WEAPON_ENTRY_SHAPE,
+    &points::WEAPON_SEAT_TEST,
+];
+
+/// The guest callees the entries run, declared so the lift keeps them.
+pub const GUEST_CALLS: &[u32] = &[addr::GET_TYPED, addr::UNIT_CAN_ACT, addr::UNIT_SLOT_WEAPON];
+
+/// How far below the entry's `ESP` the small kernels keep their frame.
+const SMALL_FRAME: u32 = 0x40;
+
+/// `101f20 (eax: weapon) -> eax`.
+pub async fn held_by(cx: Cx) -> EntryResult {
+    let e = cx.entry();
+    let rt = Rt::new(&cx, e.esp);
+    Ok(Ret::new(leaves::held_by(&rt, Datum(e.eax)), 0))
+}
+
+/// `101fb0 (eax: weapon) -> eax`.
+pub async fn owner(cx: Cx) -> EntryResult {
+    let e = cx.entry();
+    let mut rt = Rt::new(&cx, e.esp.wrapping_sub(SMALL_FRAME));
+    let eax = leaves::owner(&mut rt, Datum(e.eax)).await;
+    Ok(Ret::new(eax, 0))
+}
+
+/// `101690 (stack: weapon) -> al`; `ret 4`.
+pub async fn in_hands(cx: Cx) -> EntryResult {
+    let e = cx.entry();
+    let weapon = cx.arg(0)?;
+    let mut rt = Rt::new(&cx, e.esp.wrapping_sub(SMALL_FRAME));
+    let ok = leaves::in_hands(&mut rt, Datum(weapon)).await;
+    Ok(Ret::new(u32::from(ok), 4))
+}
+
+/// `106400 (eax: weapon; stack: strict byte) -> eax`; `ret 4`.
+pub async fn entry_shape(cx: Cx) -> EntryResult {
+    let e = cx.entry();
+    let strict = cx.arg(0)? as u8;
+    let rt = Rt::new(&cx, e.esp);
+    Ok(Ret::new(leaves::entry_shape(&rt, Datum(e.eax), strict), 4))
+}
+
+/// `106320 (edi: record) -> al`.
+pub async fn seat_test(cx: Cx) -> EntryResult {
+    let e = cx.entry();
+    let mut rt = Rt::new(&cx, e.esp.wrapping_sub(SMALL_FRAME));
+    let ok = leaves::seat_test(&mut rt, e.edi).await;
+    Ok(Ret::new(u32::from(ok), 0))
+}
+
+macro_rules! boxed {
+    ($f:path) => {
+        |cx: Cx| -> EntryFuture { Box::pin($f(cx)) }
+    };
+}
+
+pub(crate) fn install(b: &mut Builder) {
+    b.calls_guest_slice(GUEST_CALLS);
+    b.raw().implement_async(&points::WEAPON_HELD_BY, LABEL, boxed!(held_by)).replaces_guest();
+    b.raw().implement_async(&points::WEAPON_OWNER, LABEL, boxed!(owner)).replaces_guest();
+    b.raw().implement_async(&points::WEAPON_IN_HANDS, LABEL, boxed!(in_hands)).replaces_guest();
+    b.raw().implement_async(&points::WEAPON_ENTRY_SHAPE, LABEL, boxed!(entry_shape)).replaces_guest();
+    b.raw().implement_async(&points::WEAPON_SEAT_TEST, LABEL, boxed!(seat_test)).replaces_guest();
+}
+
+#[cfg(test)]
+mod tests;

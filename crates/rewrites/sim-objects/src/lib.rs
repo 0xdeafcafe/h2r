@@ -57,6 +57,7 @@ pub mod vehicle;
 pub mod vehicle_leaves;
 pub mod vehicle_pose;
 pub mod weapon;
+pub mod weapon_fire;
 pub mod x80;
 pub mod view;
 pub mod wake;
