@@ -103,6 +103,9 @@ Black and White buttons.
 - Start, and Escape with nothing to cancel, are the game's: they open
   its GAME MENU, whose rows are the game's own. The table's Start row
   does nothing of the session's (`Does::Game`).
+- The pad gate reads the controller assigned to Xbox port 0 and queues
+  D-pad Up on the press edge. The Forge tick consumes that action to
+  request a body swap.
 - While a screen is up, ours or the game's, the monitor takes no input:
   the pad and the keys go to the game's UI (`forge_controls::State`,
   `screen`).

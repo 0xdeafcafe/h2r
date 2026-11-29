@@ -1852,6 +1852,7 @@ mod tests {
             }
             vec![GatedPad {
                 key: (0, HostPadId(0)),
+                port: input::PortIndex::new(0),
                 pad: HostPad {
                     id: HostPadId(0),
                     name: "Player one (pad + keyboard/mouse)".into(),

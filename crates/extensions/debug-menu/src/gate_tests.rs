@@ -23,6 +23,7 @@ fn ds(buttons: &[HostButton], touch: Touchpad) -> GatedPad {
     }
     GatedPad {
         key: (1, HostPadId(7)),
+        port: input::PortIndex::new(0),
         pad: HostPad {
             id: HostPadId(7),
             name: "DualSense Wireless Controller".into(),

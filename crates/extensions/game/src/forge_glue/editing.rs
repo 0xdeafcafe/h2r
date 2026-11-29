@@ -1921,23 +1921,7 @@ impl Editor {
         if !self.busy() {
             let mut input = controls::sample();
             input.dialog = self.ui_up;
-            // D-pad Up is the body swap's, not the tool's
-            // (docs/game/forge-design-slices.md, "The monitor body").
-            let swap = if input.action == Some(Action::Toggle) && !input.dialog {
-                input.action = None;
-                self.area = None;
-                true
-            } else {
-                self.enter_at_start
-                    && self.player.is_some()
-                    && matches!(self.swap, body::Swap::Biped)
-            };
-            if swap {
-                self.enter_at_start = false;
-                if let Err(why) = self.toggle_body(memory) {
-                    self.refuse(why, tick);
-                }
-            }
+            self.apply_body_swap(tick, memory, &mut input);
             self.rotating = input.rotating && !self.ui_up;
             self.take_input(tick, input, bsp);
             let walls = bsp.and_then(|i| self.walls.get(i));
@@ -1954,6 +1938,31 @@ impl Editor {
             self.poll(tick);
         }
         self.publish(memory);
+    }
+
+    fn apply_body_swap(
+        &mut self,
+        tick: u32,
+        memory: &dyn guest_layout::GuestMemory,
+        input: &mut Input,
+    ) {
+        // D-pad Up is the body swap's, not the tool's
+        // (docs/game/forge-design-slices.md, "The monitor body").
+        let swap = if input.action == Some(Action::Toggle) && !input.dialog {
+            input.action = None;
+            self.area = None;
+            true
+        } else {
+            self.enter_at_start
+                && self.player.is_some()
+                && matches!(self.swap, body::Swap::Biped)
+        };
+        if swap {
+            self.enter_at_start = false;
+            if let Err(why) = self.toggle_body(memory) {
+                self.refuse(why, tick);
+            }
+        }
     }
 
     fn take_input(&mut self, tick: u32, input: Input, bsp: Option<usize>) {

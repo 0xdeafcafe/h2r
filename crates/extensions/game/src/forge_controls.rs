@@ -492,27 +492,42 @@ impl Gate {
             }
         }
     }
-}
-impl PadGate for Gate {
-    fn filter(&mut self, pads: &mut [GatedPad]) {
-        let mut b = lock();
+
+    fn filter_pad(&mut self, b: &mut Bridge, pads: &mut [GatedPad], now: Instant) {
+        // Backend order can change while Xbox ports stay assigned. Follow
+        // the local user's port, including the desktop's merged pad.
+        let controller = pads
+            .iter_mut()
+            .find(|pad| pad.port.is_some_and(|port| port.get() == 0));
+        let state = controller.as_ref().map(|p| p.pad.state).unwrap_or_default();
         if !b.state.active {
-            self.previous = pads
-                .first()
-                .map(|p| p.pad.state.buttons)
-                .unwrap_or_default();
+            self.previous = state.buttons;
             self.reset();
             self.area_start = false;
             return;
         }
-        // Player one is the first host pad. The desktop fallback merges
-        // physical input with the keyboard and reports it as a virtual pad.
-        let controller = pads.first_mut();
-        let state = controller.as_ref().map(|p| p.pad.state).unwrap_or_default();
-        self.controls(&mut b, state, Instant::now());
+        self.controls(b, state, now);
         if let Some(p) = controller {
             p.pad.state = handed(&b.state, self.area_start, p.pad.state);
         }
+    }
+}
+
+impl PadGate for Gate {
+    fn filter(&mut self, pads: &mut [GatedPad]) {
+        self.filter_pad(&mut lock(), pads, Instant::now());
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn test_pad_samples() -> impl FnMut(&mut [GatedPad], State) -> Input {
+    let mut gate = Gate::default();
+    let mut bridge = Bridge::default();
+    move |pads, state| {
+        let now = Instant::now();
+        bridge.publish(state);
+        gate.filter_pad(&mut bridge, pads, now);
+        bridge.sample(now)
     }
 }
 
