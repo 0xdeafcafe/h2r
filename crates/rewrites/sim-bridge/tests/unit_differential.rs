@@ -888,7 +888,11 @@ mod biped {
                 c(0xe4d90, 3, &[EDX], &[], &[]),
                 // The look update.
                 c(0x10f820, 0, &[EAX], &[], &[]),
-                c(marker, 3, &[EAX, ESI], &[], &[]),
+                // `b8d30` overwrites `eax` and `esi` before reading them,
+                // and at its second call the lifted `eax` is the first
+                // call's answer: no register is compared (as in the look
+                // update's own differential).
+                c(marker, 3, &[], &[], &[]),
                 c(clamp, 2, &[EAX], &[(0, 0)], &[(Src::Arg(0), 3)]),
                 c(0xde080, 0, &[ESI], &[], &[(Src::Reg(EDX), 3)]),
                 // What the update itself still calls. The records and out
