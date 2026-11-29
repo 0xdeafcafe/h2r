@@ -13,7 +13,9 @@ use guest_layout::entry::{EntryFn, Regs};
 const ARRAY: u32 = 0x0060_0000;
 const DATA_PTR: u32 = 0x0060_0100;
 const BODY: u32 = 0x0060_1000;
-const BODY_SIZE: usize = 0x250;
+/// Past the third magazine's record (`+244`, `0x10` bytes), whose hold words
+/// (`+250`, `+252`) the fill writes.
+const BODY_SIZE: usize = 0x254;
 const TAGS: u32 = 0x0060_2000;
 const DEF: u32 = 0x0060_2800;
 const MAGAZINES: u32 = 0x0060_3000;
@@ -90,7 +92,7 @@ fn world(s: &Scene) -> Writes {
     w
 }
 
-const WATCH: &[(u32, u32)] = &[(BODY + 0x12c, 0x11c)];
+const WATCH: &[(u32, u32)] = &[(BODY + 0x12c, 0x128)];
 
 fn stubs(count: u32, notify: u32, effect: u32, replicate: u32) -> Vec<Stub> {
     vec![
