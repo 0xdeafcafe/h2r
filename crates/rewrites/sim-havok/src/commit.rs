@@ -492,7 +492,7 @@ fn point_velocity(j: &mut Journal, sse: &mut Sse, motion: u32, point: u32, out: 
 /// `0x00315f60`, thiscall on the island, `(constraint, sizes)`: the
 /// largest of its `+0x08`, `s0` and `s1` (signed) to `+0x08`, `s1`, `s2`
 /// and `s3` added to `+0x0c`, `+0x10` and `+0x18`.
-fn island_sizes(j: &mut Journal, island: u32, s: [u32; 4]) -> Result<(), Fallback> {
+pub(crate) fn island_sizes(j: &mut Journal, island: u32, s: [u32; 4]) -> Result<(), Fallback> {
     let vt = word(j, island)?;
     if word(j, vt.wrapping_add(0x08))? != ISLAND_SIZES {
         return Err(Fallback::Island);
