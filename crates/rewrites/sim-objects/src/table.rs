@@ -458,6 +458,80 @@ impl ObjectTable {
         Ok(true)
     }
 
+    /// [`Self::import`] done in place, for a table read at an earlier time:
+    /// the array's headers and bitmap come in two bulk reads, and a slot
+    /// whose header and body are what the table holds is left alone. The
+    /// result is what a whole import would give (`resync_in_place_equals_import`),
+    /// without its allocations and per-field reads. `false` when the table
+    /// cannot stand for the guest and a whole [`Self::import`] is due: no
+    /// array, another array (data address, capacity or stride), an allocation
+    /// or a free since ([`Self::agrees_with`]), a slot whose salt or
+    /// liveness differs, or a pool that is not well formed. The table is
+    /// then in an unspecified state, to be replaced. Leaves the table
+    /// clean, as an import does.
+    pub fn resync_in_place<M: Mem + ?Sized>(&mut self, m: &M) -> Result<bool, Fault> {
+        let Some(addr) = guest_layout::global::OBJECTS.pointer(m)? else {
+            return Ok(false);
+        };
+        let array = DatumArray::at(addr);
+        let (data, bitmap) = (array.data(m)?, array.bitmap(m)?);
+        if data != self.data_addr
+            || array.maximum_count(m)?.max(0) as u32 != self.capacity()
+            || array.element_size(m)? as u32 != STRIDE
+            || !self.agrees_with(m)?
+        {
+            return Ok(false);
+        }
+        let high = self.high_water();
+        let mut headers = vec![0u8; (high * STRIDE) as usize];
+        let mut words = vec![0u8; (high.div_ceil(32) * 4) as usize];
+        if high > 0 {
+            m.read_bytes(data, &mut headers)?;
+            m.read_bytes(bitmap, &mut words)?;
+        }
+        let mut scratch = Vec::new();
+        for slot in 0..high {
+            let at = (slot * STRIDE) as usize;
+            let h = &headers[at..at + STRIDE as usize];
+            let salt = u16::from_le_bytes([h[0], h[1]]);
+            let word = u32::from_le_bytes(words[(slot >> 5) as usize * 4..][..4].try_into().unwrap());
+            let live = salt != 0 && word & (1 << (slot & 31)) != 0;
+            let Some(handle) = self.pool.handle_at(slot as u16) else {
+                if live {
+                    return Ok(false);
+                }
+                continue;
+            };
+            if !live || handle.salt() != salt {
+                return Ok(false);
+            }
+            let (flags, kind) = (h[2], h[3]);
+            let cluster = u16::from_le_bytes([h[4], h[5]]);
+            let body_size = u16::from_le_bytes([h[6], h[7]]);
+            let body_addr = u32::from_le_bytes([h[8], h[9], h[10], h[11]]);
+            scratch.clear();
+            scratch.resize(if body_addr == 0 { 0 } else { usize::from(body_size) }, 0);
+            if !scratch.is_empty() {
+                m.read_bytes(body_addr, &mut scratch)?;
+            }
+            let Some(held) = self.pool.get(handle) else { return Ok(false) };
+            if (held.flags, held.kind, held.cluster, held.body_size, held.body_addr) == (flags, kind, cluster, body_size, body_addr)
+                && held.body == scratch
+            {
+                continue;
+            }
+            let Some(slot) = self.pool.get_mut(handle) else { return Ok(false) };
+            *slot = ObjectRecord { flags, kind, cluster, body_size, body_addr, body: std::mem::take(&mut scratch) };
+        }
+        self.heap = match BlockPool::import(m) {
+            Ok(h) => h,
+            Err(HeapError::Fault(f)) => return Err(f),
+            Err(HeapError::Corrupt(_)) => return Ok(false),
+        };
+        self.clear_dirty();
+        Ok(true)
+    }
+
     /// The object in `raw`'s slot read again; `false` when the table holds
     /// none there or the guest's slot carries another salt.
     fn resync_one<M: Mem + ?Sized>(&mut self, m: &M, raw: u32) -> Result<bool, Fault> {

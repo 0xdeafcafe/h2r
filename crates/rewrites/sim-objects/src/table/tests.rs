@@ -300,3 +300,51 @@ fn resync_tree_refuses_a_table_the_guest_left_behind() {
     let empty = FlatRam::new(synth::BASE, 0x10_0000);
     assert!(!t.resync_tree(&empty, 0xef66_0004).unwrap());
 }
+
+/// An in-place resync of a table read earlier gives what a whole import of
+/// the guest gives, for guest writes to bodies and header fields anywhere in
+/// the array, and leaves the table clean.
+#[test]
+fn resync_in_place_equals_import() {
+    let mut p = counted();
+    let mut t = ObjectTable::import(&p.ram).unwrap().unwrap();
+    // Nothing changed: the same table.
+    assert!(t.resync_in_place(&p.ram).unwrap());
+    assert_eq!(t.encode(), ObjectTable::import(&p.ram).unwrap().unwrap().encode());
+    // A body in a slot no tree names, a header field, and a tree member.
+    for slot in [1u16, 3, 4] {
+        let b = p.body(slot);
+        b.set(&mut p.ram, Object::HEALTH, 0.125 * f32::from(slot)).unwrap();
+    }
+    let h = p.header(3);
+    h.set(&mut p.ram, ObjectHeader::CLUSTER, 9u16).unwrap();
+    // A table with a Rust write pending is replaced like an import does.
+    let live = t.handle_at(0).unwrap();
+    t.set_flags(live, header::ACTIVE);
+    assert!(t.is_dirty());
+    assert!(t.resync_in_place(&p.ram).unwrap());
+    let full = ObjectTable::import(&p.ram).unwrap().unwrap();
+    assert_eq!(t.encode(), full.encode());
+    assert!(t.differences(&full).is_empty());
+    assert!(!t.is_dirty());
+}
+
+/// The in-place resync refuses what a whole import is due for: an
+/// allocation or a free, a slot whose salt changed, another array, no array.
+#[test]
+fn resync_in_place_refuses_a_table_the_guest_left_behind() {
+    let p = counted();
+    let mut t = ObjectTable::import(&p.ram).unwrap().unwrap();
+    let mut q = counted();
+    q.ram.write_bytes(synth::POOL + 0x3c, &3i32.to_le_bytes()).unwrap();
+    assert!(!t.resync_in_place(&q.ram).unwrap());
+    let mut q = counted();
+    q.ram.write_bytes(synth::POOL + 0x40, &0xef68u16.to_le_bytes()).unwrap();
+    assert!(!t.resync_in_place(&q.ram).unwrap());
+    let mut q = counted();
+    let h = q.header(1);
+    h.set(&mut q.ram, ObjectHeader::SALT, 0xef70u16).unwrap();
+    assert!(!t.resync_in_place(&q.ram).unwrap());
+    let empty = FlatRam::new(synth::BASE, 0x10_0000);
+    assert!(!t.resync_in_place(&empty).unwrap());
+}
