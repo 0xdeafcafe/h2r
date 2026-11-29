@@ -61,6 +61,7 @@ fn program(gel: bool) -> LightProgram {
         input_fetch: WORLD_FETCH,
         w_buffer: true,
         shadow: [None; 4],
+        sharp_shadow: 0,
         view: crate::program::ViewGiven::game_view("light tiles test"),
     })
     .expect("translates");

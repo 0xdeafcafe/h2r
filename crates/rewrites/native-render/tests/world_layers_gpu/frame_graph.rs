@@ -654,3 +654,152 @@ mod planar {
         assert!(k[2] > 0.0 && k[0] == 0.0 && k[1] == 0.0, "z grows with height");
     }
 }
+
+/// Records what a light receiver is told of the Shadows row: whether it
+/// takes the Sharp edge, and the shadow map's size in texels.
+struct ShadowProbe {
+    seen: Arc<Mutex<Vec<(bool, Option<(u32, u32)>)>>>,
+}
+
+impl Stage for ShadowProbe {
+    fn name(&self) -> &'static str {
+        "shadow probe"
+    }
+    fn samples(&self) -> Vec<TargetRef> {
+        vec![game(9)]
+    }
+    fn record(&mut self, t: &ExternalAttachments, _: &ViewInputs) -> StageWork {
+        let map = t.sampled.first().and_then(|l| l.as_ref().map(|l| l.size));
+        self.seen.lock().unwrap().push((t.sharp_shadows, map));
+        StageWork::Encoded(ExternalEncoded { ranges: 1, draws: 0, passes: 0, commands: Box::new(|_| {}) })
+    }
+}
+
+/// The Shadows row's High draws the guest's shadow maps as tiles at
+/// `shadow_scale` with the Sharp edge: at 1x a 1024 map where Retail has
+/// 512, and at 4x the 2048 map both have (docs/graphics/graphics-options.md,
+/// "Shadows"). The scene and its other targets do not move with the row.
+#[test]
+fn shadows_high_makes_the_map_a_shadow_scale_tile_with_the_sharp_edge() {
+    use native_render::options::Shadows;
+    let Ok(ctx) = GfxContext::headless() else { return };
+    let mut renderer = Renderer::new(ctx, (640, 480));
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let at = SlotAt { slot: Slot::Outside, view: 0 };
+    let mut f = frame(vec![
+        clear([0.0, 0.0, 1.0, 1.0]),
+        FrameOp::Stage { slot: at, stage: Box::new(ShadowProbe { seen: Arc::clone(&seen) }) },
+    ]);
+    let with = |shadows| native_render::RenderOptions { shadows, ..Default::default() };
+    let retail = renderer.capture_frame_with(&mut f, (640, 480), with(Shadows::Retail));
+    let high = renderer.capture_frame_with(&mut f, (640, 480), with(Shadows::High));
+    let high_4x = renderer.capture_frame_with(&mut f, (2560, 1920), with(Shadows::High));
+    let retail_4x = renderer.capture_frame_with(&mut f, (2560, 1920), with(Shadows::Retail));
+    assert_eq!(
+        *seen.lock().unwrap(),
+        [
+            (false, Some((512, 512))),
+            (true, Some((1024, 1024))),
+            (true, Some((2048, 2048))),
+            (false, Some((2048, 2048))),
+        ]
+    );
+    assert_eq!(retail.rgba, high.rgba, "no shadow drawn: the scene's pixels do not move");
+    assert_eq!(retail_4x.rgba, high_4x.rgba);
+    assert_eq!(high.report.options.shadows, Shadows::High);
+}
+
+/// A stage only an E3 frame records, that draws `draws` times.
+struct EThree {
+    draws: usize,
+}
+
+impl Stage for EThree {
+    fn name(&self) -> &'static str {
+        "lights"
+    }
+    fn lighting_only(&self) -> Option<Lighting> {
+        Some(Lighting::E3)
+    }
+    fn record(&mut self, _: &ExternalAttachments, _: &ViewInputs) -> StageWork {
+        StageWork::Encoded(ExternalEncoded { ranges: 1, draws: self.draws, passes: 0, commands: Box::new(|_| {}) })
+    }
+}
+
+/// A frame of one game view with twenty candidate lights, the guest's
+/// five highest drawn.
+fn lit_frame(stage_draws: usize) -> Frame {
+    use frame_scene::{Light, LightCandidate, RenderCamera, ViewKey, ViewKind};
+    let camera = RenderCamera {
+        position: [0.0; 3],
+        forward: [1.0, 0.0, 0.0],
+        up: [0.0, 0.0, 1.0],
+        fov: 1.5,
+        projection_xy: None,
+        viewport: [0, 0, 480, 640],
+        near: 0.1,
+        far: 100.0,
+    };
+    let light = |k: u32| Light {
+        handle: 1 << 16 | k,
+        guest_selected: k >= 15,
+        candidate: Some(LightCandidate {
+            position: [5.0, 0.0, 0.0],
+            forward: [1.0, 0.0, 0.0],
+            up: [0.0, 0.0, 1.0],
+            colour_a: [1.0; 3],
+            colour_b: [1.0; 3],
+            intensity: 1.0,
+            bounds: ([5.0, 0.0, 0.0], 2.0),
+            owner: None,
+            definition_kind: 0,
+            volume: None,
+            view_eligible: Some(true),
+            priority: Some(1.0 + k as f32),
+            weight: 1.0,
+            gel_bitmap: None,
+            gel_shader: None,
+            constants: None,
+        }),
+        ..Default::default()
+    };
+    let mut b = SceneBuilder::default();
+    b.begin(SceneId::default());
+    b.open_view(ViewKey { kind: ViewKind::Game, player: 0, view: 0 }, camera).unwrap();
+    b.add_light_candidates((0..20).map(light).collect()).unwrap();
+    let scene = b.seal(Stamp::default()).expect("a scene");
+    let at = SlotAt { slot: Slot::Opaque, view: 0 };
+    Frame {
+        scene,
+        ops: vec![clear([0.0, 0.0, 0.0, 1.0]), FrameOp::Stage { slot: at, stage: Box::new(EThree { draws: stage_draws }) }],
+        present: Present::Guest { image: None, reference: false },
+        readback: None,
+        observe: None,
+    }
+}
+
+/// Lighting E3 is drawn: the walk chooses the sixteen highest of twenty
+/// candidates for the view (the guest drew the five highest, so eleven lie
+/// beyond it), counts the draws of the stages only an E3 frame records,
+/// and draws none of them, and reports no E3 section, under Retail. The
+/// scene and its hash are the same either way.
+#[test]
+fn e3_reports_its_choice_of_sixteen_lights_from_twenty() {
+    let Ok(ctx) = GfxContext::headless() else { return };
+    let mut renderer = Renderer::new(ctx, (640, 480));
+    let mut f = lit_frame(3);
+    let retail = renderer.capture_frame_with(&mut f, (640, 480), native_render::RenderOptions::default());
+    let e3 = native_render::RenderOptions { lighting: Lighting::E3, ..Default::default() };
+    let drawn = renderer.capture_frame_with(&mut f, (640, 480), e3);
+    assert_eq!(retail.report.e3, None);
+    assert_eq!((retail.report.stages, retail.report.draws), (0, 0), "an E3-only stage is not drawn under Retail");
+    let counts = drawn.report.e3.expect("an E3 section");
+    assert_eq!(
+        (counts.lights_lit, counts.lights_over_cap, counts.lights_beyond_guest, counts.first_person_lights),
+        (16, 4, 11, 8)
+    );
+    assert_eq!(counts.light_draws, 3);
+    assert_eq!((drawn.report.stages, drawn.report.draws), (1, 3));
+    assert_eq!(retail.scene_hash, drawn.scene_hash, "the scene does not know the lighting");
+    assert_eq!(retail.rgba, drawn.rgba);
+}

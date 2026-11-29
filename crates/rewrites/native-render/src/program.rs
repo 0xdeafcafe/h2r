@@ -392,6 +392,7 @@ fn compile_with_textures(
         input_fetch: WORLD_FETCH,
         w_buffer: true,
         shadow: [None; 4],
+        sharp_shadow: 0,
         // The world's, the layers', the fog's and the water's passes draw
         // in a game view (an editor's layers check their own mask first,
         // `layers_load::load_with`).
@@ -850,6 +851,9 @@ pub(crate) struct PassParts<'a> {
     pub w_buffer: bool,
     /// Stages that compare a frozen depth map instead of sampling colour.
     pub shadow: [Option<psh::shadow::Shadow>; 4],
+    /// The shadow stages (bit `n` for stage `n`) that compare with the
+    /// Sharp edge ([`psh::PixelOptions::sharp_shadow`]); 0 is retail's.
+    pub sharp_shadow: u8,
     /// The view constants the stage drawing the pass gives it: a program
     /// reading another panics, named ([`ViewGiven::check`]).
     pub view: ViewGiven,
@@ -941,6 +945,7 @@ fn translate_program(
         w_buffer: p.w_buffer,
         alpha_test: p.alpha_test.map(|(f, _)| alpha_func(f)),
         shadow: p.shadow,
+        sharp_shadow: p.sharp_shadow,
         ..Default::default()
     };
     let mut signed = [[false; 4]; 4];

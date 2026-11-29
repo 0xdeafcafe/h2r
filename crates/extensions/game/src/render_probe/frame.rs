@@ -9,7 +9,9 @@ use agent::compare::Rgba;
 use agent::render::private_graph::{DisplayEpoch, GraphRecording};
 use agent::render::DrawInfo;
 use agent_proto::{CaptureLighting, CaptureOptions};
-use agent_proto::frame_graph::{DisplayStats, FrameGraphStats, GpuTimes, GpuTimingStatus, StageGpuTime};
+use agent_proto::frame_graph::{
+    DisplayStats, E3Pass, E3PassName, E3Report, FrameGraphStats, GpuTimes, GpuTimingStatus, StageGpuTime,
+};
 use gfx::timing::Timing;
 use frame_scene::SceneId;
 use frame_types::TargetRef;
@@ -36,6 +38,39 @@ pub fn names(options: &RenderOptions) -> CaptureOptions {
         texture_filtering: name("texture_filtering"),
         ambient_occlusion: name("ambient_occlusion"),
     }
+}
+
+/// The E3 section of a report: what the render thread chose and the draws
+/// of the lights beyond the guest's. The passes this renderer has no
+/// separate stage for (the tiles, the sun, the marks) report no draws.
+fn e3_report(report: &FrameReport) -> Option<E3Report> {
+    let e3 = report.e3?;
+    let pass = |name, draws| E3Pass { name, draws, gpu_ns: None };
+    Some(E3Report {
+        passes: [
+            pass(E3PassName::Tiles, 0),
+            pass(E3PassName::SunTiles, 0),
+            pass(E3PassName::Sun, 0),
+            pass(E3PassName::Marks, 0),
+            pass(E3PassName::Lights, e3.light_draws),
+        ],
+        lights_lit: e3.lights_lit,
+        lights_shadowed: 0,
+        lights_over_cap: e3.lights_over_cap,
+        lights_beyond_guest: e3.lights_beyond_guest,
+        sun_tiles: 0,
+        sun_tiles_offscreen: 0,
+        sun_tiles_redrawn: 0,
+        atlas_halved: 0,
+        tiles_refused: 0,
+        cones_shadowed: 0,
+        cones_flagged_off: 0,
+        flashlight_shadowed: 0,
+        shadows_over_cap: 0,
+        cones_refused: 0,
+        cones_drawn: 0,
+        cones_kept: 0,
+    })
 }
 
 fn stats(id: SceneId, present: u64, options: RenderOptions) -> FrameGraphStats {
@@ -207,7 +242,7 @@ impl WalkObserver for Display {
         let Self { epoch, present, id, options, graph, gpu, .. } = *self;
         if let Some(mut graph) = graph {
             graph.set_gpu(gpu.clone());
-            graph.complete(scene_hash, report.render_passes, report.draws, report.submits, None);
+            graph.complete(scene_hash, report.render_passes, report.draws, report.submits, e3_report(report));
         }
         epoch.presented(DisplayStats {
             map_epoch: id.map_epoch,
@@ -216,7 +251,7 @@ impl WalkObserver for Display {
             present,
             lighting: mode(options.lighting),
             options: names(&options),
-            e3: None,
+            e3: e3_report(report),
             render_passes: report.render_passes,
             backend_draws: report.draws,
             submits: report.submits,
@@ -233,7 +268,7 @@ mod tests {
     fn a_walk_publishes_the_displayed_counters_and_an_armed_walk_records() {
         let id = SceneId { map_epoch: 2, frame: 30, tick: 7 };
         let options = RenderOptions::default();
-        let report = FrameReport { id, options, stages: 1, draws: 5, render_passes: 3, submits: 2 };
+        let report = FrameReport { id, options, stages: 1, draws: 5, render_passes: 3, submits: 2, e3: None };
         // Unarmed: counters only.
         let mut walk = observe(41)(id, options);
         assert!(!walk.recording());
@@ -244,6 +279,28 @@ mod tests {
         // The report names every row the frame was drawn with.
         assert_eq!(shown.options.named().len(), 6);
         assert_eq!(shown.options.shadows.as_deref(), Some("retail"));
+        assert_eq!(shown.e3, None, "retail reports no E3 section");
+    }
+
+    #[test]
+    fn an_e3_walk_reports_its_choice_and_the_draws_of_its_lights() {
+        use native_render::frame_graph::E3Counts;
+        let e3 = E3Counts { lights_lit: 16, lights_over_cap: 4, lights_beyond_guest: 3, first_person_lights: 8, light_draws: 5 };
+        let report = FrameReport {
+            id: SceneId::default(),
+            options: RenderOptions { lighting: Lighting::E3, ..Default::default() },
+            stages: 1,
+            draws: 5,
+            render_passes: 1,
+            submits: 1,
+            e3: Some(e3),
+        };
+        let got = e3_report(&report).unwrap();
+        assert_eq!((got.lights_lit, got.lights_over_cap, got.lights_beyond_guest), (16, 4, 3));
+        let lights = got.passes.iter().find(|p| p.name == E3PassName::Lights).unwrap();
+        assert_eq!(lights.draws, 5);
+        assert_eq!(got.passes.iter().map(|p| p.draws).sum::<u32>(), 5, "the other passes draw nothing here");
+        assert_eq!(e3_report(&FrameReport { e3: None, ..report }), None);
     }
 
     /// The names the proto checks capture options against are the

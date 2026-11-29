@@ -216,11 +216,8 @@ impl RenderOptions {
     /// The first option whose stage is not built, as the walk names it
     /// (`None` when every value is drawn).
     pub fn unbuilt(&self) -> Option<String> {
-        if self.lighting == Lighting::E3 {
-            return Some("Lighting E3: the E3 sun tiles and cone shadows, which read the guest's object shadows".into());
-        }
         let rows = [
-            ("Shadows", self.shadows != Shadows::Retail, self.shadows.name()),
+            ("Shadows", self.shadows == Shadows::Ultra, self.shadows.name()),
             ("Reflections", self.reflections == Reflections::Full, self.reflections.name()),
             ("Ambient Occlusion", self.ambient_occlusion != AmbientOcclusion::Off, self.ambient_occlusion.name()),
         ];
@@ -371,7 +368,9 @@ mod tests {
         assert!(o.unbuilt().unwrap().starts_with("Reflections full"));
         let o = RenderOptions { anti_aliasing: AntiAliasing::Edge, ..Default::default() };
         assert_eq!(o.unbuilt(), None, "Edge has its stage");
-        let o = RenderOptions { lighting: Lighting::E3, ..Default::default() };
-        assert!(o.unbuilt().unwrap().starts_with("Lighting E3"));
+        let o = RenderOptions { shadows: Shadows::Ultra, ..Default::default() };
+        assert!(o.unbuilt().unwrap().starts_with("Shadows ultra"));
+        let o = RenderOptions { lighting: Lighting::E3, shadows: Shadows::High, ..Default::default() };
+        assert_eq!(o.unbuilt(), None, "E3 and High are drawn");
     }
 }

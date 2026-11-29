@@ -481,6 +481,10 @@ pub struct ExternalAttachments {
     /// Lightmap arm permitted for this physical target. An isolated
     /// display copy or a private capture may select reconstructed pages.
     pub lighting: Lighting,
+    /// The Shadows row is High or Ultra: a receiver that compares a
+    /// light's shadow map takes the Sharp edge instead of retail's 2x2
+    /// filter (docs/graphics/graphics-options.md, "Shadows").
+    pub sharp_shadows: bool,
     pub copy: TargetCopy,
 }
 

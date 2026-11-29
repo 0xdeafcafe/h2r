@@ -68,8 +68,8 @@ pub static LIGHTING: Def = row!(
 pub static SHADOWS: Def = row!(
     "graphics.shadows",
     "Shadows",
-    "High draws the game's shadow maps larger with a sharp edge, and the flashlight casts: about 0.4 ms \
-     a frame more at 4x. Ultra lets every lamp cast, four a frame: about 0.8 ms (estimates).",
+    "High draws the game's shadow maps larger with a sharp edge: about 0.4 ms a frame more at 4x. Ultra \
+     also lets every lamp cast, four a frame: about 0.8 ms (estimates).",
     "H2_SHADOWS",
     None,
     [choice(0, "retail", "Retail"), choice(1, "high", "High"), choice(2, "ultra", "Ultra")]

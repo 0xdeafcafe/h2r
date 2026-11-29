@@ -14,6 +14,7 @@ mod first_person;
 pub(crate) mod shadow;
 
 use super::*;
+use native_render::lighting::Lighting;
 use render_bridge::native_lights::chosen::ChosenLight;
 use render_bridge::native_lights::chosen::first_person::FirstPersonPart;
 use render_bridge::native_lights::host::HostLight;
@@ -93,6 +94,7 @@ impl Glue {
         mem: &mut dyn GuestMemory,
         lights: &[frame_scene::Light],
         host_lights: &[frame_scene::Light],
+        beyond_guest: &[frame_scene::Light],
         clusters: &[u16],
         placements: &[u16],
         fpu: engine::light_constants::Fpu,
@@ -112,12 +114,55 @@ impl Glue {
             }
             let draw = render_bridge::native_lights::chosen::ready(light, false)
                 .unwrap_or_else(|| panic!("one_frame: light {:#x} constants or animated gel", light.handle));
-            let _ = scene_drawn(self.host_light(mem, &ready, Sphere::from(&draw), (clusters, placements)));
+            let _ = scene_drawn(self.host_light(mem, &ready, Sphere::from(&draw), (clusters, placements), None));
         }
         for light in host_lights {
             let draw = render_bridge::native_lights::host::constants(mem, light, fpu)
                 .expect("one_frame: host light constants");
-            let _ = scene_drawn(self.host_light(mem, &ready, Sphere::from(&draw), (clusters, placements)));
+            let _ = scene_drawn(self.host_light(mem, &ready, Sphere::from(&draw), (clusters, placements), None));
+        }
+        // E3's own lights: the lit ones the guest did not draw, unshadowed,
+        // as stages an E3 frame alone records. A light with no constants
+        // or a shader gel the guest's passes would make is not drawn.
+        for light in beyond_guest {
+            let Some(draw) = render_bridge::native_lights::chosen::ready(light, false) else { continue };
+            let _ = scene_drawn(self.host_light(
+                mem,
+                &ready,
+                Sphere::from(&draw),
+                (clusters, placements),
+                Some(Lighting::E3),
+            ));
+        }
+    }
+
+    /// E3's first-person lights over the first-person view's parts: each
+    /// a stage of an E3 frame alone after the view's own draw, over the
+    /// object parts of `view` ([`Self::lit_prepared`] with no structure).
+    pub(super) fn first_person_light_items(
+        &self,
+        mem: &mut dyn GuestMemory,
+        scene: &frame_scene::FrameScene,
+        view: &frame_scene::View,
+        lights: &[frame_scene::Light],
+    ) {
+        let Some(ready) = scene_drawn(self.ready(mem)) else { return };
+        for light in lights {
+            let Some(draw) = render_bridge::native_lights::chosen::ready(light, false) else { continue };
+            let prepared = scene_drawn(self.lit_prepared(
+                mem,
+                &ready,
+                Sphere::from(&draw),
+                (&[], &[]),
+                Some((scene, view)),
+            ));
+            if let Some(Some(prepared)) = prepared {
+                push_at(
+                    view.key.view,
+                    frame_types::Slot::Transparents,
+                    Box::new(RunPass::only(prepared, Lighting::E3)),
+                );
+            }
         }
     }
 
@@ -132,9 +177,11 @@ impl Glue {
         ready: &Arc<Ready>,
         light: Sphere<'_>,
         view: (&[u16], &[u16]),
+        only: Option<Lighting>,
     ) -> Result<(), Keep> {
-        if let Some(prepared) = self.lit_prepared(mem, ready, light, view)? {
-            push(&*mem, frame_types::Slot::Opaque, Box::new(RunPass::new(prepared)));
+        if let Some(prepared) = self.lit_prepared(mem, ready, light, view, None)? {
+            let stage = RunPass { light: prepared, only };
+            push(&*mem, frame_types::Slot::Opaque, Box::new(stage));
         }
         Ok(())
     }
@@ -147,6 +194,7 @@ impl Glue {
         ready: &Arc<Ready>,
         light: Sphere<'_>,
         (clusters, placements): (&[u16], &[u16]),
+        open: Option<(&frame_scene::FrameScene, &frame_scene::View)>,
     ) -> Result<Option<PreparedLight>, Keep> {
         let world = ready.lights.get().ok_or(Keep::NoWorld)?;
         let c = light.constants;
@@ -174,7 +222,7 @@ impl Glue {
                 Err(why) => return Err(why),
             }
         }
-        let objects: Vec<FirstPersonPart> = open_objects(light)?.into_iter().map(|(_, part)| part).collect();
+        let objects: Vec<FirstPersonPart> = open_objects(light, open)?.into_iter().map(|(_, part)| part).collect();
         if !objects.is_empty() {
             let models = self.model_lights(mem, ready)?;
             let int_input = |shader| models.instances.get(&shader).map(|(_, i)| i.ints[4] as u16);
@@ -220,7 +268,7 @@ impl Glue {
             .copied()
             .collect();
         met.sort_by_key(|d| (d.first_index, d.index_count));
-        let objects = open_objects(sphere)?;
+        let objects = open_objects(sphere, None)?;
         let owner = scene.candidate.as_ref().and_then(|c| c.owner);
         let models = if objects.is_empty() { None } else { Some(self.model_lights(mem, ready)?) };
         let rows: Vec<shadow::ObjectRow> = objects
@@ -253,7 +301,7 @@ impl Glue {
         let casters = resolve(CASTER_LAYER, &groups.casters, None)?;
         let receivers = resolve(RECEIVER_LAYER, &groups.receivers, c.gel)?;
         let opacity = resolve(OPACITY_LAYER, &groups.opacity, c.gel)?;
-        let lit = self.lit_prepared(mem, ready, sphere, (clusters, placements))?;
+        let lit = self.lit_prepared(mem, ready, sphere, (clusters, placements), None)?;
         let frozen = shadow::Frozen::default();
         let prepare = |draws: Vec<Planned>, projected: bool| -> Result<Option<PreparedLight>, Keep> {
             if draws.is_empty() {
@@ -315,11 +363,14 @@ fn view_draws<'a>(
 }
 
 /// The open view's object parts whose instance's sphere meets `light`'s,
-/// with their instance. A part that needs auxiliary depth or subparts is
-/// refused by name.
-fn open_objects(light: Sphere<'_>) -> Result<Vec<(frame_scene::InstanceKey, FirstPersonPart)>, Keep> {
-    render_bridge::scene_step::with_open(|open| {
-        let (scene, view) = open.expect("one_frame: object lights without view");
+/// with their instance; `open` is the scene and view when the caller holds
+/// the builder already (the scene step's lock is not taken again). A part
+/// that needs auxiliary depth or subparts is refused by name.
+fn open_objects(
+    light: Sphere<'_>,
+    open: Option<(&frame_scene::FrameScene, &frame_scene::View)>,
+) -> Result<Vec<(frame_scene::InstanceKey, FirstPersonPart)>, Keep> {
+    let from = |scene: &frame_scene::FrameScene, view: &frame_scene::View| {
         let mut parts = Vec::new();
         for instance in scene.instances_of(view) {
             let (centre, radius) = instance.sphere;
@@ -344,7 +395,14 @@ fn open_objects(light: Sphere<'_>) -> Result<Vec<(frame_scene::InstanceKey, Firs
             }
         }
         Ok(parts)
-    })
+    };
+    match open {
+        Some((scene, view)) => from(scene, view),
+        None => render_bridge::scene_step::with_open(|open| {
+            let (scene, view) = open.expect("one_frame: object lights without view");
+            from(scene, view)
+        }),
+    }
 }
 
 #[cfg(test)]

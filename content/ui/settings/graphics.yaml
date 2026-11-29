@@ -21,20 +21,20 @@ settings:
     number: 4608
     feed: store.graphics.lighting
     title: Lighting
-    help: Retail is the game's own lights, at no extra cost.
+    help: Retail is the game's own lights, at no extra cost. E3 lights each pixel with the 16 best lights, about 1 ms more.
     default: 0
     options:
       - { value: 0, label: "Retail" }
-      # - { value: 1, label: "E3" }  # the 16 best lights a pixel, +1 ms: later slice
+      - { value: 1, label: "E3" }
   - key: shadows
     number: 4609
     feed: store.graphics.shadows
     title: Shadows
-    help: Retail is the game's own shadow maps, at no extra cost.
+    help: Retail is the game's own shadow maps, at no extra cost. High draws them larger with a sharp edge, about 0.4 ms more.
     default: 0
     options:
       - { value: 0, label: "Retail" }
-      # - { value: 1, label: "High" }   # sharper maps, the flashlight casts, +0.4 ms: later slice
+      - { value: 1, label: "High" }
       # - { value: 2, label: "Ultra" }  # every lamp casts, +0.8 ms: later slice
   - key: reflections
     number: 4610

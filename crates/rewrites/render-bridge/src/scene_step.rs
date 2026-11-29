@@ -498,6 +498,16 @@ pub(crate) fn frame_lights(
     })
 }
 
+/// E3's lit lights the guest did not draw in the open game view
+/// ([`crate::native_lights::chosen::beyond_guest`]), chosen once the
+/// view's candidates are in the scene ([`frame_lights`]).
+pub(crate) fn beyond_guest() -> Vec<frame_scene::Light> {
+    with_step(|step| {
+        let Some((scene, view)) = step.builder.open() else { return Vec::new() };
+        crate::native_lights::chosen::beyond_guest(scene, view, step.builder.previous_views())
+    })
+}
+
 /// The game view's key of the guest view being drawn, with a view of
 /// that key in the scene: opened when it has none (a late pass with no
 /// layer 3 before it this frame). `None` when no view opens.
