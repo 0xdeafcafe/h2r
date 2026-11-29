@@ -1002,7 +1002,9 @@ mod setup_tests {
         assert_eq!(handles, [ROOT_HANDLE, CHILD_HANDLE]);
         for (_, _, sections) in &frames {
             let parts: Vec<_> = sections.iter().flat_map(|s| s.parts.iter()).collect();
-            assert!(parts.iter().all(|p| (p.part, p.shader, p.level, p.layers) == (0, 0x4141_0004, 0, 1 << 3)));
+            assert_eq!(parts.len(), 1);
+            let part = parts[0];
+            assert_eq!((part.part, part.shader, part.level, part.layers), (0, 0x4141_0004, 0, 1 << 3));
         }
         m.put_u8(OBJECT_SLOTS + 2, 0x10);
         assert!(frame_models(&m, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED).unwrap().is_empty());
