@@ -1,7 +1,7 @@
 # The game crates on wasm32
 
-Status: Partly built. `sim-core`, `sim-world`, `frame-scene`, `assets` and `font` are checked for `wasm32-unknown-unknown` by CI's wasm32 check on every push and pull request, and again before each Pages deploy; the other crates below are read, not built, for that target.
-Code: `.github/workflows/ci.yml` (job `wasm32`), `.github/workflows/pages.yml` ("Check the game crates for wasm32"), `crates/platform/audio/Cargo.toml` (feature `snapshot`), `crates/platform/assets/src/resource.rs` (`ReaderSource`). Tests: the Pages workflow's check step.
+Status: Partly built. `sim-core`, `sim-world`, `frame-scene`, `assets` and `font` are checked for `wasm32-unknown-unknown` by CI's wasm32 check on every push and pull request, and again before each Pages deploy; so is `web-runtime` without default features, and `web-runtime` with its machine (runtime, kernel, vfs) as an advisory step; the other crates below are read, not built, for that target.
+Code: `.github/workflows/ci.yml` (job `wasm32`), `crates/runtime/web-runtime` ([web-runtime.md](web-runtime.md)), `crates/runtime/snapshot/src/compress.rs` (feature `zstd`), `.github/workflows/pages.yml` ("Check the game crates for wasm32"), `crates/platform/audio/Cargo.toml` (feature `snapshot`), `crates/platform/assets/src/resource.rs` (`ReaderSource`). Tests: the Pages workflow's check step.
 Switch: none.
 
 The browser runs our Rust game built to `wasm32-unknown-unknown`, reading the
@@ -17,6 +17,7 @@ clean.
 | 3 | `sim-collision`, `tags` (checked through `assets`), `content`, `timeline`, `host-dirs`, `input` without default features | build, with run-time gaps |
 | 4 | `gfx`, `native-render`, `scene-extract` | need the web GPU path or guest-free sources |
 | web | `play-web` (wgpu 30 with its `webgpu` backend, wasm-bindgen), `h2-web`, `studio-web` | in CI's wasm32 check (`ci.yml`), not the Pages check; `play-web` is read, not yet built |
+| 5 | `runtime`, `kernel` and `snapshot` without default features, `vfs`, `hostfault`, `web-runtime` | the lifted game's runtime ([web-runtime.md](web-runtime.md)); advisory check |
 
 ## How it works
 
@@ -30,10 +31,10 @@ stop at its first file open or clock read.
 | `std::process::id` | compiles; panics | `content`, `sim-collision` |
 | `std::env::var` | compiles; always unset | `gfx`, `native-render`, `host-dirs` |
 | `thread::spawn`, `thread::sleep`, `Condvar::wait` | compile; panic | `audio::mix_thread`, `gfx::compile`, `native_render::frame_owner`, `frame_scene::mailbox` |
-| `Instant::now`, `SystemTime::now` | compile; panic | `frame_scene::display`, `timeline`, `input`, `audio::output` |
+| `Instant::now`, `SystemTime::now` | compile; panic | `frame_scene::display`, `input`, `audio::output`, `kernel::pacer`, `timeline`'s gauges; `timeline::now_ns` and `vfs::Timestamp::now` read cells the page's clock sets |
 | `Mutex`, atomics, `thread_local!`, `LazyLock` | work, one thread | everywhere |
-| `libc::mmap` and other `libc` items | do not exist: a build error | `runtime`, `hostfault`, `vfs` |
-| C sources (`zstd-sys`) | need a C compiler for wasm32: a build error here | `snapshot` |
+| `libc::mmap` and other `libc` items | do not exist: a build error unless gated | `runtime` (`Backing::Heap` off unix and Windows), `hostfault` (`Unsupported`), `vfs` (`cfg(unix)`) |
+| C sources (`zstd-sys`) | need a C compiler for wasm32: a build error here | `snapshot` (feature `zstd`, default on) |
 | `asm!`, `std::arch` | build error unless gated | `sim-core` (gated, with fallbacks) |
 
 The guest-free crates were written for one host thread on a logical clock
@@ -64,7 +65,10 @@ Per crate. "Build" is what stops `cargo check --target wasm32-unknown-unknown`;
 | `audio` | `snapshot` pulls `runtime` (`libc::mmap`) and `zstd-sys` (C); `cpal` behind `device` | `mix_thread` starts a thread; `output` reads `Instant` | `--no-default-features` drops both (`snapshot` is a feature). Output is an AudioWorklet that pulls from the mixer the worker steps |
 | `input` | `gilrs` (default) on wasm32 is web-sys (**S**); the `objc2` crates are Apple-only | `pad_hid` starts a thread; `Instant` | `--no-default-features`; a Gamepad API source the page fills once a frame |
 | `mem-watch` | none found: `libc` is `cfg(unix)`, `objc2-metal` macOS only, `backtrace` has a no-op backend | the recorder writes files; `Instant` | the recorder is off on wasm32 |
-| `timeline` | none found: the Apple and Windows clocks are gated | the other-targets clock is `Instant` | a clock import |
+| `timeline` | none found: the Apple and Windows clocks are gated | on wasm32 `now_ns` reads the cell `set_now_ns` sets; the host-sampling gauges still read `Instant` | collection off in the browser |
+| `runtime` | `libc` items gated; `window::VA_SIZE` is 0 on a 32-bit host, so there is no flat window | `hostfault` answers `Unsupported`; guest RAM is a heap block; a contended memory lock and profiling read `Instant` | the web runtime: every access through the checked helpers |
+| `kernel`, `snapshot` | `zstd-sys` with default features | `pacer` sleeps and reads `Instant` (off in the browser); a compressed section fails `Unsupported` without `zstd` | `default-features = false` |
+| `vfs` | `memmap2`'s stub off unix and Windows (**S**); `libc` and `rustix` are `cfg(unix)` | `HostBackend` and disc mapping need files and a flush thread | `MemoryBackend` for the partitions, `DiscBackend` over the page's `read_at` for D: |
 | `host-dirs` | none | every directory is unset | OPFS roots from the page |
 | `gfx` | without `gpu` (texture decoding and formats, as `assets` takes it): none found, `naga` is pure Rust; with it, `wgpu` 30's web backend is `webgpu` over web-sys and wasm-bindgen (**S**) | `context.rs` blocks on `pollster`; `compile.rs` starts compile threads; `pipeline_store` writes to disk | async device creation; pipelines compiled inline on wasm32; the pipeline cache off |
 | `native-render` | as `gfx`; `background` is `libc` on Linux only; `scene-extract` is a plain dependency, and through it `engine`'s guest offsets | `frame_owner` starts the render thread and sleeps; options from `std::env` | `gpu` on wasm32 runs on the worker's OffscreenCanvas, driven from its frame callback; options from the page. Until `scene-extract` leaves it (the crate-domains exception), the browser draws with `play-web` |
@@ -74,8 +78,10 @@ Per crate. "Build" is what stops `cargo check --target wasm32-unknown-unknown`;
 The lift pipeline builds for wasm32 so the page can lift the visitor's XBE
 ([wasm-tier.md](../lifter/wasm-tier.md)): `xbe`, `analyze`, `lift`, `ir`,
 `opt`, `emit` without its `host` feature, `wasmgen` and `wasmgen-abi`, in the
-wasm32 check. `emit::par` runs on one thread there. Out of scope for the web
-build: `kernel`, `hostfault`, `vfs`, `snapshot`, and the desktop `runtime`.
+wasm32 check. `emit::par` runs on one thread there. The lifted game runs on
+the web runtime ([web-runtime.md](web-runtime.md)): `runtime`, `kernel`,
+`vfs` and `hostfault` build for wasm32 under it. Out of scope: the native
+code tiers (clang and Cranelift) and `emit`'s `host` feature.
 
 ## Rules and limits
 
@@ -94,8 +100,9 @@ build: `kernel`, `hostfault`, `vfs`, `snapshot`, and the desktop `runtime`.
   `play/scripts/wasm.ts` still builds `h2-web` without its `boot` feature
   when the full build fails.
 - That `memmap2` 0.9 and `backtrace` 0.3 build for wasm32 without features.
-- `wgpu` 30 with WebGPU in a worker's OffscreenCanvas (`play-web`), and
-  which features `gfx` needs turned on for it.
+- That wave 5 checks clean: its CI step is advisory until it does.
+- `wgpu` 30 with WebGPU in a worker's OffscreenCanvas (`play-web`), and which features
+  `gfx` needs turned on for it.
 
 ## Related
 

@@ -82,6 +82,7 @@ follow [meta/docs-style.md](meta/docs-style.md).
 - [agent-api-render.md](runtime/agent-api-render.md): the agent API, profiling and `render.*`
 - [web-play.md](runtime/web-play.md): h2r in the browser at h2r.forbes.red (`play/`, `crates/apps/h2-web`): reading a disc in a worker, the Pages deploy, and the plan for playing in the browser
 - [web-scene.md](runtime/web-scene.md): the main menu's scene in the browser after Play (`crates/apps/play-web`): the BSP, lightmap pages and base maps from the visitor's disc on WebGPU in a worker
+- [web-runtime.md](runtime/web-runtime.md): the runtime in the browser: guest RAM in linear memory, the kernel stepped a frame at a time, the disc and saves through the page, and the seams for the wasm lifter backend and the renderer
 - [wasm32-port.md](runtime/wasm32-port.md): the game crates on `wasm32-unknown-unknown`: per crate, what stops the build and what fails at run time, and the wasm32 check that keeps the clean ones clean
 - [agent-api-render-checks.md](runtime/agent-api-render-checks.md): the agent API, FrameScene checks and residual D3D work
 - [agent-api-host.md](runtime/agent-api-host.md): the agent API, load timeline, `host.*`, lobby and `ui.*`

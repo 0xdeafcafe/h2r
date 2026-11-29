@@ -1,0 +1,210 @@
+//! The browser's storage: the visitor's disc on `\Device\CdRom0` (D:), and
+//! the hard disk's five partitions in memory, laid out as
+//! `vfs::Vfs::with_storage` lays out the host's (sizes, Partition1's
+//! `TDATA` and `UDATA` title directories). XAPI makes the drive letters
+//! itself. The page keeps the partitions between visits as one
+//! [`crate::store`] blob: [`Storage::export`] after a step that changed
+//! them, [`Storage::restore`] before the guest starts.
+
+use crate::disc::{DiscReader, DiscSource};
+use crate::store;
+use std::sync::{Arc, Mutex, MutexGuard};
+use vfs::{Backend, BasicInfo, DirectoryEntry, Metadata, MemoryBackend, Result, VolumeInfo, Vfs};
+
+/// Partition `n`'s size, as `Vfs::with_storage` gives the host's.
+pub fn partition_capacity(n: u8) -> u64 {
+    match n {
+        1 => 5 * 1024 * 1024 * 1024,
+        2 => 500 * 1024 * 1024,
+        _ => 750 * 1024 * 1024,
+    }
+}
+
+/// The device a partition is mounted on.
+pub fn partition_device(n: u8) -> String {
+    format!("\\Device\\Harddisk0\\Partition{n}")
+}
+
+/// The XDVDFS image `source` as the D: backend.
+pub fn open_disc<S: DiscSource + Send>(source: S) -> std::result::Result<vfs::DiscBackend<DiscReader<S>>, String> {
+    vfs::DiscBackend::new(DiscReader::new(source)).map_err(|e| format!("disc: {e:?}"))
+}
+
+/// The whole file at `path` on `backend` (`default.xbe` from the disc).
+pub fn read_file(backend: &mut impl Backend, path: &str) -> std::result::Result<Vec<u8>, String> {
+    let meta = backend.stat(path).map_err(|e| format!("{path}: {e:?}"))?;
+    let len = usize::try_from(meta.end_of_file).map_err(|_| format!("{path}: too large"))?;
+    let mut out = vec![0; len];
+    let mut at = 0;
+    while at < len {
+        let n = backend
+            .read_at(path, at as u64, &mut out[at..])
+            .map_err(|e| format!("{path}: {e:?}"))?;
+        if n == 0 {
+            return Err(format!("{path}: ends at {at} of {len} bytes"));
+        }
+        at += n;
+    }
+    Ok(out)
+}
+
+/// A volume the VFS and this module both hold: the VFS for the guest, this
+/// module to read the contents out for the page.
+#[derive(Clone)]
+pub struct SharedVolume(Arc<Mutex<MemoryBackend>>);
+
+impl SharedVolume {
+    fn lock(&self) -> MutexGuard<'_, MemoryBackend> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
+impl Backend for SharedVolume {
+    fn read_only(&self) -> bool {
+        self.lock().read_only()
+    }
+    fn stat(&mut self, path: &str) -> Result<Metadata> {
+        self.lock().stat(path)
+    }
+    fn read_directory(&mut self, path: &str) -> Result<Vec<DirectoryEntry>> {
+        self.lock().read_directory(path)
+    }
+    fn read_at(&mut self, path: &str, offset: u64, buffer: &mut [u8]) -> Result<usize> {
+        self.lock().read_at(path, offset, buffer)
+    }
+    fn volume_info(&mut self) -> Result<VolumeInfo> {
+        self.lock().volume_info()
+    }
+    fn create(&mut self, path: &str, directory: bool, attributes: u32) -> Result<()> {
+        self.lock().create(path, directory, attributes)
+    }
+    fn write_at(&mut self, path: &str, offset: u64, buffer: &[u8]) -> Result<usize> {
+        self.lock().write_at(path, offset, buffer)
+    }
+    fn set_len(&mut self, path: &str, size: u64) -> Result<()> {
+        self.lock().set_len(path, size)
+    }
+    fn set_basic_info(&mut self, path: &str, basic: BasicInfo) -> Result<()> {
+        self.lock().set_basic_info(path, basic)
+    }
+    fn remove(&mut self, path: &str) -> Result<()> {
+        self.lock().remove(path)
+    }
+    fn format(&mut self) -> Result<()> {
+        self.lock().format()
+    }
+}
+
+/// The five partitions, by number (index 0 is Partition1).
+pub struct Storage {
+    partitions: [SharedVolume; 5],
+}
+
+impl Storage {
+    /// Empty partitions with Partition1's title directories for `title_id`.
+    pub fn new(title_id: u32) -> std::result::Result<Self, String> {
+        let partitions = std::array::from_fn(|i| {
+            let n = i as u8 + 1;
+            SharedVolume(Arc::new(Mutex::new(MemoryBackend::new(
+                format!("Partition{n}"),
+                n.into(),
+                partition_capacity(n),
+            ))))
+        });
+        let s = Self { partitions };
+        {
+            let mut p1 = s.partitions[0].lock();
+            for base in ["TDATA", "UDATA"] {
+                for dir in [base.to_owned(), format!("{base}\\{title_id:08X}")] {
+                    p1.create(&dir, true, 0)
+                        .map_err(|e| format!("storage: {dir}: {e:?}"))?;
+                }
+            }
+            p1.take_changed();
+        }
+        Ok(s)
+    }
+
+    /// Put back what [`Storage::export`] gave a previous visit. Entries
+    /// already present (the title directories) are kept.
+    pub fn restore(&self, blob: &[u8]) -> std::result::Result<(), String> {
+        for e in store::decode(blob)? {
+            let mut volume = self.partitions[usize::from(e.partition - 1)].lock();
+            if e.data.is_none() && volume.stat(&e.path).is_ok_and(|m| m.is_directory()) {
+                continue;
+            }
+            volume
+                .restore(&e.path, e.data.as_deref())
+                .map_err(|err| format!("storage: partition {} {}: {err:?}", e.partition, e.path))?;
+        }
+        for p in &self.partitions {
+            p.lock().take_changed();
+        }
+        Ok(())
+    }
+
+    /// Whether the guest changed a partition since the last call.
+    pub fn take_changed(&self) -> bool {
+        // Every partition's flag is cleared, not just the first set one.
+        self.partitions
+            .iter()
+            .fold(false, |any, p| p.lock().take_changed() | any)
+    }
+
+    /// Every partition's contents as one blob.
+    pub fn export(&self) -> Vec<u8> {
+        let locks: Vec<_> = self.partitions.iter().map(SharedVolume::lock).collect();
+        let entries = locks.iter().enumerate().flat_map(|(i, volume)| {
+            volume
+                .entries()
+                .into_iter()
+                .map(move |(path, data)| (i as u8 + 1, path, data))
+        });
+        store::encode(entries)
+    }
+
+    /// A VFS with `disc` ([`open_disc`]) on `\Device\CdRom0` and these
+    /// partitions mounted.
+    pub fn vfs(&self, disc: impl Backend + 'static) -> std::result::Result<Vfs, String> {
+        let mut v = Vfs::new();
+        v.mount(vfs::CDROM_DEVICE, disc).map_err(|e| format!("disc: mount: {e:?}"))?;
+        for (i, p) in self.partitions.iter().enumerate() {
+            let device = partition_device(i as u8 + 1);
+            v.mount(&device, p.clone())
+                .map_err(|e| format!("{device}: mount: {e:?}"))?;
+        }
+        Ok(v)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn partitions_have_the_title_directories_and_round_trip_through_a_blob() {
+        let s = Storage::new(0x4d53_0064).unwrap();
+        assert!(!s.take_changed());
+        {
+            let mut p1 = s.partitions[0].clone();
+            assert!(p1.stat("UDATA\\4D530064").unwrap().is_directory());
+            assert!(p1.stat("TDATA\\4D530064").unwrap().is_directory());
+            p1.create("UDATA\\4D530064\\save", false, 0).unwrap();
+            p1.write_at("UDATA\\4D530064\\save", 0, b"progress").unwrap();
+            let mut p5 = s.partitions[4].clone();
+            p5.create("cache", false, 0).unwrap();
+        }
+        assert!(s.take_changed());
+        assert!(!s.take_changed());
+        let blob = s.export();
+
+        let again = Storage::new(0x4d53_0064).unwrap();
+        again.restore(&blob).unwrap();
+        assert!(!again.take_changed());
+        assert_eq!(again.export(), blob);
+        let mut buf = [0u8; 16];
+        let n = again.partitions[0].clone().read_at("UDATA\\4D530064\\save", 0, &mut buf).unwrap();
+        assert_eq!(&buf[..n], b"progress");
+        assert!(again.restore(b"junk").is_err());
+    }
+}

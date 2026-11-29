@@ -5,12 +5,18 @@ edition.workspace = true
 version.workspace = true
 license.workspace = true
 
+[features]
+default = ["zstd"]
+# Compressed sections and RAM frames (src/compress.rs). Off for the
+# browser build, which has no C compiler for zstd (docs/runtime/web-runtime.md).
+zstd = ["dep:zstd"]
+
 [dependencies]
 runtime.workspace = true
 thiserror.workspace = true
 # Already in the lock file through sse-oracle; level 1 compresses a 64 MB
 # RAM image in well under a second.
-zstd = "0.11"
+zstd = { version = "0.11", optional = true }
 crc32fast = "1"
 # The default root: the cache directory.
 host-dirs.workspace = true
