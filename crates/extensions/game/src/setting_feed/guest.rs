@@ -84,7 +84,7 @@ impl hooks::Feature for SettingHooks {
             match feed.set(number, value, &mut bytes, &store) {
                 Ok(()) => {
                     let mut mem = rt.memory();
-                    if mem.write(record, &bytes).is_err() {
+                    if mem.write(record, bytes).is_err() {
                         eprintln!("setting feed: the record at {record:#x} is unwritable");
                     }
                 }
