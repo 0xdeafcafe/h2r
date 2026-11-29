@@ -462,6 +462,13 @@ impl<M: SegmentMemory, const N: usize> Memory for Plan<'_, M, N> {
     }
 
     fn write_bytes(&mut self, addr: u32, src: &[u8], alignment: u32) -> Result<(), GuestFault> {
+        // A store slot holds four bytes: a wider store (an x87 qword, a
+        // SIMD word) logs one slot per dword, in address order.
+        if src.len() > 4 {
+            let (head, tail) = src.split_at(4);
+            self.write_bytes(addr, head, 1.min(alignment))?;
+            return self.write_bytes(addr.wrapping_add(4), tail, 1.min(alignment));
+        }
         let len = src.len() as u32;
         let Some(physical) = self.ram.checked_offset(addr, src.len(), Access::Write, alignment) else {
             // A store across two page mappings logs each page's piece.
@@ -576,6 +583,21 @@ mod tests {
         assert_eq!(plan.u16(0x10004).unwrap(), 0x44fa);
         plan.commit().unwrap();
         assert_eq!(ram.u32(0x10002).unwrap(), 0x44fa2211);
+    }
+
+    #[test]
+    fn a_qword_store_logs_two_dwords_on_a_four_byte_aligned_stack() {
+        let mut ram = Guest::new();
+        ram.map(TEXT_START, TEXT_LEN, 0x4000, Permissions::RX).unwrap();
+        ram.map(0x10000, 0x1000, 0, Permissions::RW).unwrap();
+        let mut log = Log::new();
+        let mut plan = Plan::<_, 8>::new(&mut ram, &mut log, TEXT_START, TEXT_START + TEXT_LEN).unwrap();
+        // The animation sampler stores an x87 double at a stack address
+        // that is only 4-byte aligned.
+        plan.set_u64(0x1098c, 0x1122_3344_5566_7788).unwrap();
+        assert_eq!(plan.u64(0x1098c).unwrap(), 0x1122_3344_5566_7788);
+        plan.commit().unwrap();
+        assert_eq!(ram.u64(0x1098c).unwrap(), 0x1122_3344_5566_7788);
     }
 
     #[test]
