@@ -17,6 +17,7 @@ pub mod correction;
 pub(crate) mod frame;
 pub mod globals;
 pub mod limits;
+pub mod modes;
 pub mod player;
 pub mod priority;
 pub mod rate;
