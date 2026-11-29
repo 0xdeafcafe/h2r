@@ -1,0 +1,354 @@
+# The Havok world in Rust: end state and slices
+
+Status: Design. Slice HV1 is built (the physics address space and the overflow marks); HV2 to HV12 are not.
+Code: `crates/rewrites/sim-havok/src/space.rs` (`Space`), `crates/rewrites/sim-havok/src/overflow.rs` (`used`, `open`, `close`). Tests: `the_overflow_marks_match_the_lifted_hooks` (`crates/rewrites/engine/tests/sim_havok_differential.rs`).
+Switch: none.
+
+```text
+today                                    end state
+-----                                    ---------
+row 11  Guest 0x1c3d30 (lifted shell)    row 11  World  sim_havok::step(&mut Space, ..)
+  hook 0x311100  frame replay, 2 sites     step -> collide -> islands -> pairs -> agents
+  hook 0x30fcb0  frame replay, 8 sites     plain Rust calls, no guest frame, no hook
+  ...  12 frame ports, 57 resume sites     shapes, agents, motions: enums, not vtables
+  9 answering arms, 3 compare arms         a case with no port panics by name
+heap bytes: guest memory, copied          heap bytes: the World's Space, never copied
+  into the World after each row            lifted Havok and glue: not in the image
+```
+
+Phase 5 of [sim-rewrite.md](sim-rewrite.md) ends with the Havok step, its
+library and Halo's glue as Rust that the `World`'s row 11 calls directly,
+over bytes the `World` owns. The port stays bit for bit with retail at
+30 Hz (decision 8.1), so the bytes keep retail's layout at retail's
+addresses. [sim-rewrite-havok.md](sim-rewrite-havok.md) specifies the
+kernels and their float rules; this page is the route from its hooks and
+arms to a call tree the lifter can drop. The rule that must hold: code
+ownership moves slice by slice, data ownership moves once, at the end.
+
+## Decisions this page implements
+
+| Decision | Where it lands |
+|---|---|
+| Physics is bit-exact with retail; superbounces survive; `dt` stays 1/30 s ([sim-rewrite.md](sim-rewrite.md) §8.1, §8.6) | "Float rules"; every slice's oracle is the lifted body |
+| Films and co-op lockstep agree across arm64 and x86-64 (§8.2) | "Float rules"; the cross-architecture run in "Oracles" |
+| The Havok heap is a byte store for good ([sim-world-design.md](sim-world-design.md), "Stores") | "Data ownership" |
+| Native only: no switch, no fallback arm, a gap in sim or memory panics by name | "What must go" |
+| The lifted image holds no Havok code | HV12, "What must go" |
+
+## Starting point
+
+Sizes are address spans between function starts (**E**, `h2 analyze
+--functions`). The library is `0x2d7000..0x320560` (1,391 functions,
+289 KB); the glue is 462 functions, 125 KB
+([lifted-to-rust-map.md](lifted-to-rust-map.md), "Physics glue and Havok").
+
+| Piece | Shape today | Code |
+|---|---|---|
+| Row 11 | a `Guest` row: the lifted shell `0x1c3d30` | `engine::sim_tick::SYSTEMS` |
+| Step, collide, island collide, island broadphase, two pair passes, agent pass, five world passes | 12 frame ports entered from guest code, each replaying retail's frame and returning into lifted callees at 57 resume sites | `engine/src/sim_physics/{world,island_broadphase,pair_pass,agent_pass,world_passes}.rs` |
+| Island integrate | an answering arm, with a frame replay (4 sites) for a decline | `sim_physics::ISLAND_INTEGRATE`, `parity::integrate_enter` |
+| Integrate phase, deactivation test, broadphase batch, structure polygon, convex agent, closest-feature query, add-point | answering arms: capture a prediction on a `Journal`, apply its spans, decline by reason to the lifted entry | `engine/src/sim_physics/parity.rs`, `sim-bridge/src/sim_physics.rs` |
+| Contact commit | an answering arm to the listener walk; the tail resumes lifted at 1 site | `sim_physics::contact_commit` |
+| Motion pose, motion forces, MOPP box | compare-only arms | `parity::{MOTION_POSE, MOTION_FORCES, MOPP_BOX}` |
+| Island solve, allocator (4 entries) | ports with no guest call inside; an uncovered island or route runs lifted | `sim_physics::{island_solve,alloc}` |
+| Kernels | `Journal` over `Words`, 14.0k lines | `crates/rewrites/sim-havok/src` |
+| Heap | `Heap` in the `World`, imported whole from guest memory after each row that writes physics | `sim_bridge::world::import_heap` |
+
+Still lifted with no port: the shell, pending operations, island merge,
+split and deactivation, agent creation, the BV-tree, welding and type
+`0x17` agents, the shapes' AABB virtuals, the broadphase outside its batch
+update, the contact listeners and every glue function.
+
+## Data ownership
+
+The physics store is every byte the step reads or writes that is not an
+object, a tag or the stack. **Design** unless labelled.
+
+| State | Where retail keeps it | In `Space` as | Evidence |
+|---|---|---|---|
+| The heap: pools, world, islands, bodies, motions, agents, contacts | `[base - 8, base + 0x105470)`, base at `[0x479888]`, its own virtual allocation | region `heap`, the block `Heap` holds | **E** `0x146b30`; **Code** `sim_havok::heap` |
+| Memory-system globals | `0x479888..0x4798a4`: base, mode, directory, class, borrowed and overflow pool pointers | region `globals`; `Heap::globals` grows from six words to seven | **E**: `0x147090` reads `[0x47989c]` and `[0x4798a0]` |
+| The borrowed block | `0x452e8` bytes at `[0x510c44]`, lent flag `[0x510c48]`; its pool object sits in the heap at `base + 0x105410`, its directory at the block's end | region `borrowed`, present while lent | **E** `0x146b80` |
+| The overflow block | `0x800000` bytes from the general allocator `0x12d2f0`, built on first use by `0x146e30` | region `overflow`, absent until used | **E** `0x146e30` |
+| Havok statics | memory system `[0x480118]` and its dispatcher `0x4798b0`, solver buffer object `[0x484b38]` and its bytes, solver tables `0x480c60`, monitor head and end `0x480154`, `0x480158` | region `statics`, a typed record | **E** [havok-step.md](havok-step.md) |
+| Halo's physics globals | world `[0x51e9a4]`, components `[0x51e9b8]`, activity pool `[0x51ebfc]`, the step record `[0x51eca8]`, the walk depth `[0x51ecb0]`, the overflow marks `0x55e4fc..0x55e510` | `statics` fields; components and activity are typed pools | **E** `0x1c3d30`, `0x278e60` |
+| Class records, vtables, constants | image `.data` and `.rdata` | not stored: a vtable address is an enum tag (`sim_havok::layout`) | **E** |
+| Shapes built from tags, MOPP code | tag data | read through the tag store; `StructureGeo` is the static decode | **S**: a write census of the step over tag addresses would show none |
+
+`sim_havok::space::Space` is that table as code: an ordered list of
+regions, each a guest address range over owned bytes. It implements
+`sim_havok::mem::Words`, so every kernel's `Journal` runs over it unchanged,
+and `Space::apply` stores a finished journal. An address outside every
+region is `None` to a kernel and a named panic in the row
+(`physics.space: 0x...`).
+
+| Stage | Holder of the bytes | A kernel's `Words` | Copy per tick |
+|---|---|---|---|
+| HV1 to HV11 (guest-held) | guest memory; `Heap` is a copy for save and hash | the guest (`engine::sim_physics`' adapters) | one import at the tick's exit and before a save; a seam marks the store stale instead of importing |
+| HV12 (World-held) | `Space` in the `World` | `Space` | none; a remaining lifted reader gets dirty pages scattered at its callout |
+
+The heap is 1 MB, so it moves once. While any lifted function writes it, an
+import after every row and callout costs a megabyte each, and row 11 alone
+makes hundreds of calls. HV2 makes the import lazy; HV12 deletes it.
+
+Save and hash follow the store. `World::save`'s physics section is
+`regions | per region: base, len, bytes`, and `havok.digest`'s walk
+([havok-step.md](havok-step.md), "The digest") reads `Space`. The solver
+buffer and LIFO contents are saved, since the next island's fixed
+accumulators read what the last solve left (sim-rewrite-havok.md §1).
+
+## How it works
+
+Row 11 is a `World` row. Its body drives one stage machine, and guest code
+runs only as a counted callout ([sim-world.md](sim-world.md), "World rows
+and callouts").
+
+```rust
+// sim-havok/src/step.rs
+pub enum Stage { Done, Call { callee: Callee, args: Args, then: Resume } }
+pub fn advance(space: &mut impl Words, st: &mut StepState, back: Option<Regs>) -> Stage;
+```
+
+```mermaid
+flowchart TD
+  R[row 11 body] -->|advance| S[sim_havok::step]
+  S --> C[collide: pending ops, islands forward]
+  C --> B[island broadphase: AABBs, batch update, agents made and freed]
+  C --> P[pair pass: agent per pair]
+  P --> A[agents: convex, BV-tree, welding, type 0x17]
+  A --> M[manifold, contact commit, Halo's contact callback]
+  S --> I[integrate: islands in reverse]
+  I --> D[deactivation test, deactivate, split]
+  I --> V[island solve, motions]
+  R --> G[glue: overflow marks, pressure check, bodies to objects]
+  S -.->|Stage::Call, until its slice| L[(lifted callee)]
+```
+
+A Rust frame is not a guest frame, so a lifted callee returns to the
+driver and no resume site exists. Each slice turns one level of
+`Stage::Call` into a Rust call; the lifted callees one level down become
+that slice's callouts. A hook stays installed at an entry only while
+lifted code still calls it, and is deleted with its last lifted caller.
+
+Kernels keep [sim-rewrite-havok.md](sim-rewrite-havok.md) §1's rule:
+compute on a `Journal`, commit at retail's position. A decline has no
+lifted body to run after its slice, so it is a panic naming the entry and
+the reason (`physics.agent.convex: shape 0x...`).
+
+## Slices
+
+"Ported" is kernel code in `sim-havok` that a differential test already
+holds to the lifted body. Lanes follow the map's rule of 25 KB of guest
+code per lane, less where ports exist (**S**).
+
+| Slice | Scope (entries) | Guest code | Ported | Lanes |
+|---|---|---:|---|---:|
+| **HV1** space and overflow marks | `Space`; overflow use `0x147090`; the marks `0x278e60`, `0x278e80`, `0x278eb0`, `0x278ed0` | 0.25 KB, 5 fns | built | 0 |
+| **HV2** row 11's shell | `0x1c3d30` as a `World` row: 20 call sites, 15 callees and one virtual; MXCSR and the x87 control word on the row's `Cx`; the lazy heap import; `Heap`'s seventh global | 0.5 KB, 1 fn | no | 1 |
+| **HV3** step frames | `0x311100`, `0x30fcb0`, `0x317d30`, `0x3175e0`, `0x317950`, `0x317c00`, `0x3173f0`, `0x30f6b0`, `0x30fc30`, `0x30cda0`, `0x3187a0`, `0x3188c0` as plain functions under `advance` | 3.7 KB, 12 fns | as register-level frame replays | 1 |
+| **HV4** integrate and solve, direct | `0x30fef0`, `0x316b30`, `0x316a20`, `0x318830`, `0x30ce20`, `0x30d400`; the solver `0x31c100..0x320560`; motions `0x319430..0x31b9e0`; the constraint base | 30 KB, 121 fns | yes, behind arms | 1 |
+| **HV5** island bookkeeping | pending operations, merge, split `0x30e720`, deactivate `0x30cc60`, entity and constraint removal, agent creation and release, activation, in `0x30a000..0x30fcb0` and `0x316a20..0x319110` | 15 KB in the step (**S**) of 31 KB | no | 2 |
+| **HV6** broadphase | `0x2e0000..0x2e6600`: add, remove, the batch update `0x2e0350`, pair lists, phantom overlaps | 25.5 KB, 61 fns | batch update (3.1 KB) | 1 |
+| **HV7** shapes and the MOPP box | Havok shapes `0x2dc800..0x2e0000`; Halo's shapes and structure containers `0x1ea000..0x1f0400`; the integer MOPP box `0x2ff800..0x3009b0` | 40 KB, 186 fns | support virtuals, polygon builder, MOPP box | 2 |
+| **HV8a** convex agent, direct | `0x2eeb40`, the query `0x3048a0`, add-point `0x302c70`, its cut `0x302a10`, the refresh `0x302eb0`, GJK, penetration and manifold in `0x301a00..0x30a000` | 35.6 KB, 79 fns | yes, behind arms | 1 |
+| **HV8b** level agents | BV-tree `0x2ea400..0x2ebc80`, welding `0x2f9000..0x2fc000`, type `0x17` `0x2d9a00..0x2dc800` | 29.4 KB, 183 fns | weld selection | 2 |
+| **HV8c** remaining live agents | the classes `havok.agents` reports in a match and a co-op level, from `0x2e6600..0x2f9000` and `0x2fc000..0x2ff800` | up to 80 KB; live part **S** | no | 1 to 3 |
+| **HV9** contacts and listeners | contact manager `0x319110..0x319430`, commit `0x318c10` and its tail, the listener walk `0x318320`, first point `0x30d2b0`, Halo's listeners and contact callback `0x277000..0x279800` | 11.6 KB, 62 fns | commit to the walk | 1 |
+| **HV10** glue in the tick | overflow handling `0x278f00`, bodies to objects `0x1c4260` and `0x1c4a20`, the pressure check `0x146bf0`, `0x146fd0`, the rebuild `0x1c27a0`, `0x1c2690`, the body iterator `0x2797a0` | 3.2 KB, 8 fns | no | 1 |
+| **HV11** glue outside the tick row | world build and teardown `0x1c25a0..0x1c5c00`; body builders and components `0x1ce000..0x1d8000`; biped and character `0x1e5500..0x1ea000`; entity and world API `0x311940..0x316a20`; base library `0x2d7000..0x2d9a00`; phantoms; the save and revert bracket `0x1c2b10`; `Pool<Component>`; row 14 as a `World` row | 103 KB, 528 fns | activity pool, allocator | 4 |
+| **HV12** the flip and the cut | `Space` is the truth; `import_heap` and the adapters' guest `Words` go; the lifter's band cut | 0 | n/a | 1 |
+
+```mermaid
+flowchart LR
+  HV1 --> HV2 --> HV3
+  HV3 --> HV4 & HV5 & HV6 & HV7
+  HV7 --> HV8a --> HV8b --> HV8c
+  HV8a --> HV9
+  HV4 & HV5 & HV6 & HV8c & HV9 --> HV10 --> HV11 --> HV12
+```
+
+HV4 to HV7 run as parallel lanes: each owns its own band and its own
+`sim-havok` modules. HV11 waits on the object kinds
+([sim-world-design.md](sim-world-design.md), K): 93 glue entries are
+called from object code, and each stays a hook until its caller is Rust.
+HV11 is that page's H1 and the rest are its H2.
+
+## Oracles
+
+Every slice has two: a differential test against the lifted body on
+`ir::interp`, and a run compared with the build before it. Both are exact;
+no tolerance exists.
+
+| Slice | Differential test (`engine/tests/sim_havok_differential.rs`, `differential` feature) | Compares |
+|---|---|---|
+| HV1 | `the_overflow_marks_match_the_lifted_hooks` | lifted `0x278e60` to `0x278ed0` stepping into `0x147090`, over seeded directories: all RAM, `eax` |
+| HV2 | `havok_shell_matches_lifted` | lifted `0x1c3d30` with callees stubbed and logged: callee order, operands, x87 control word and MXCSR at each call, RAM |
+| HV3 | one per frame, `step_frames_match_lifted` | lifted entry with the next level stubbed and logged; then the 12 frame replays as a second oracle before they are deleted |
+| HV4 | the existing `integrate_phases_match_the_lifted_phase`, `contact_islands_match_the_lifted_integrate`, `joint_islands_match_the_lifted_entry`, `the_integrate_phase_corpus_holds_for_600_steps`, called through `advance` | all RAM outside the dead stack, solver buffer included |
+| HV5 | `island_edits_match_lifted` | seeded worlds through merge, split, removal and deactivation with the lifted allocator live: all RAM, so heap addresses and free-list order |
+| HV6 | `broadphase_matches_lifted` | seeded add, move and remove sequences: new-pair and deleted-pair order, all RAM |
+| HV7 | `shape_bounds_match_lifted`, the existing `every_disc_surface_polygon_matches_the_lifted_builder`, `mopp_box_matches_lifted` | each shape class's virtuals; every disc structure surface; the box query's emission order |
+| HV8a to HV8c | the existing convex suites; `level_agents_match_lifted` on disc structures with seeded bodies | the agent's inline cache, the manifold, commit calls in order |
+| HV9 | `contact_commits_match_lifted` with Halo's callback live | constraint arrays, id map, component contact lists |
+| HV10, HV11 | `physics_glue_matches_lifted`, per entry | all RAM and the object stores |
+| HV12 | `the_space_runs_a_recorded_step` | a recorded tick's guest-held bytes loaded into `Space`: the step over `Space` equals the same step over guest memory |
+
+| Run check (every slice) | Bar |
+|---|---|
+| `havok.digest` and `state_hashes_v1` per tick, Lockout and Waterworks, seed 7, 1,800 ticks, against the previous build's trace (`h2 sim diff`) | no difference |
+| The same on a co-op campaign level with vehicles and ragdolls | no difference |
+| Superbounce regression ([high-framerate.md](../game/high-framerate.md) §4, [superbounce.md](../game/superbounce.md)) | the recorded bounces land on the same tick with the same velocity bits |
+| arm64 against x86-64 Linux host, same film | identical hash series |
+| Golden films from before the phase | replay hash-clean |
+
+The lifted bodies are the oracle until HV12 drops them from the game
+image. The tests keep them: `lifted::Image` lifts from the owner's XBE on
+demand and does not depend on the pruned image.
+
+## Float rules
+
+The kernels follow [sim-rewrite.md](sim-rewrite.md) §3 ("Float rules for
+every Rust sim kernel") and [sim-rewrite-havok.md](sim-rewrite-havok.md)
+§6. What this phase adds or pins:
+
+| Rule | Why | Enforced by |
+|---|---|---|
+| IEEE `f32` and `f64` add, sub, mul, div, sqrt only; no `mul_add` | correctly rounded and identical on NEON and SSE2 | `sim-havok/tests/no_mul_add.rs`, `clippy::disallowed_methods` |
+| An x87 chain is `f64` operations in retail's order with an `f32` rounding at each store | the game pins PC=53, round to nearest (sim-rewrite-havok.md §3.4) | `sim_havok::fp` |
+| `rsqrtss` (24 sites) is `simd::rsqrtss`, an integer table model; never a host estimate | host estimates differ by vendor | `sim_havok::fp`; [havok-step.md](havok-step.md), "Floats" |
+| Float order F1 to F9 is retail's: within an expression, rows in a constraint, constraints in an island, pairs, islands, allocations | Gauss-Seidel and contact order feed every later bit | sim-rewrite-havok.md §6.1 |
+| Row 11 owns the float environment: it asserts round to nearest and no flush to zero on the host once, and writes retail's control word and MXCSR on the guest CPU around a callout | the shell masks every exception before the step and clears the sticky flags after it (`0x1c3dc6`, `0x1c3deb`) | HV2 |
+| Sticky flags raised inside the step are not modelled once the step has no lifted callee | the shell clears MXCSR's flags and calls `0x3212c5` straight after the step (**S**: `0x3212c5` is `_clearfp`) | HV12 |
+| `dt` is the tick's `1/30` s from `[0x510c54] + 4`; no slice reads the frame rate | superbounces depend on the step length (decision 8.6) | `Tick::dt` |
+| No worker threads, no reordering across islands | the solver buffer carries bytes from one island to the next | this page |
+| No `HashMap` iteration, no host pointer value and no host time reaches a result | determinism across runs and machines | review |
+
+`Fast` and `Exact` (`sim_havok::fp`) stay: a kernel runs on host floats,
+and a guard miss reruns that kernel call on the `x87` and `simd` models.
+Both give the same bits on every host, so the choice is not state.
+
+## What must go
+
+The lifter keeps a function while a hook names a resume site in it, an arm
+can decline to it, a Rust module declares a call to it, or a data word
+points at it ([lift-pruning.md](../lifter/lift-pruning.md)). Each row
+below is one of those holds.
+
+| Hold | Count | Where | Goes in |
+|---|---:|---|---|
+| Frame-port resume sites | 57 | `WORLD_SITES` 2, `COLLIDE_SITES` 8, `ISLAND_SITES` 6, `island_broadphase::SITES` 12, `ADAPTIVE_SITES` 7, `PLAIN_SITES` 4, `agent_pass::SITES` 7, `MERGE_SITES` 3, the two release lists 3 each, the two listener lists 1 each | HV3 |
+| Island integrate's frame replay | 4 sites | `world::INTEGRATE_SITES`, `sim_physics::ISLAND_INTEGRATE` | HV4 |
+| Contact commit's tail | 1 site | `contact_commit::WALK_SITE` (`0x318d9b`) | HV9 |
+| Answering arms that decline to the lifted entry | 9 | `parity::{BROADPHASE, ISLAND_INTEGRATE, DEACTIVATION, INTEGRATE_PHASE, STRUCTURE_POLYGON, CONVEX_AGENT, CONVEX_QUERY, CONTACT_POINT, CONTACT_COMMIT}` | HV4, HV6, HV7, HV8a, HV9 |
+| Compare-only arms | 3 | `parity::{MOTION_POSE, MOTION_FORCES, MOPP_BOX}` and their six observers | HV4, HV7 |
+| Ports that run lifted for an uncovered case | 5 | island solve, the four allocator entries (`Controls::{Island, Memory}`) | HV4, HV11 |
+| Shadow registrations and the audit sample (one call in 64) | all | `shadow::register(.., SIM_PHYSICS, ..)`, `sim.arms`' physics rows | HV12 |
+| Declared guest calls | 10 lists | `sim_physics::GUEST_CALL_LISTS` physics entries, `tick_phases::physics_activity::GUEST_CALLS` | each slice trims its own |
+| Oracle ports at register level | 3 | `sim_physics/{havok,weld,support}.rs` with `SOLVER_SITES` 8, weld 18, support 12 (tests only) | HV4, HV8a, HV8b |
+| Vtable words in `.rdata` | 1,079 indirect sites' targets | every Havok and Halo shape, agent, motion, constraint and listener vtable | HV12 |
+
+The last row needs a lifter rule, since a data pointer is always a root. HV12
+adds a band cut to `analyze::prune`, as `keep_libraries` does for a
+library section: the bands `0x2d7000..0x320560` and the glue ranges are a
+replaced owner once every entry called from kept code is answered by a
+`replaces_guest()` hook or is gone, and words pointing into a cut band stop
+being roots. `h2 analyze --prune-report` is the proof; boot's pruned table
+stops by name on any transfer into the band.
+
+Deleted with them: `engine/src/sim_physics/{world, island_broadphase,
+pair_pass, agent_pass, world_passes, parity, answer, alloc, island_solve,
+broadphase, motion, contact_commit, contact_point, convex_agent,
+convex_query, deactivation, integrate_phase, island_integrate,
+structure_polygon}.rs`, `sim-bridge/src/sim_physics.rs`'s `install_physics`,
+`HAVOK_HEAP`'s import, the `sim.native.physics` label and the physics
+lines of `seam-ledger.toml`.
+
+## Perf target
+
+| Measure | Target | Source of the figure |
+|---|---|---|
+| Waterworks, four bots, ms per tick | at least 1.0 ms less than before the phase; 1.5 ms is the design aim | the roadmap's phase 5 exit; sim-rewrite-havok.md §4 puts the family at 2.0 ms of 14.12 ms |
+| Row 11 in `sim.ledger` | under 0.6 ms median on Waterworks (**S**: derived from the 2.0 ms ceiling less the aim) | lab Mac, `h2 lab`, three unprofiled medians |
+| Heap copies per tick | 0 after HV12; 1 from HV2 | `sim.ledger` callouts and the import counter |
+| Callouts under row 11 | 0 after HV10 | `Ledger::callouts(11)` |
+| Co-op campaign level, physics share | reported with the same method; no target until the census has a baseline | [sim-attribution.md](../perf/sim-attribution.md) |
+
+The time comes from four places: no guest dispatch at 1,079 indirect
+sites, no prediction capture and span apply around a kernel, no megabyte
+import, and the structure geometry decoded once per map. No float
+operation is saved. A slice reports its own delta; HV2 and HV3 may cost
+time (callouts replace in-guest calls) and are judged with HV4 to HV6.
+
+## Rules and limits
+
+- One writer. From HV12 only `sim-havok` writes `Space`; a glue function
+  still lifted is a callout with dirty pages scattered before it and its
+  writes imported after it.
+- Allocation order and sizes are retail's, LIFO pushes included, because
+  heap addresses are state and overflow use is behaviour (`0x278e80` flags
+  an island when the use changes).
+- The monitor stream is off: `[0x480154] >= [0x480158]`, and the shell's
+  timer object `[0x47f044]` is null (**S**: its three calls, `0x2d8910`,
+  `0x2d8890` and `0x2d8ab0`, are the monitor's). The row panics by name
+  otherwise.
+- A class with no port is a panic naming its vtable, never a guess. The
+  HV8c census decides which classes get ports.
+- The step runs outside the tick too: `0x1c2b10` steps once per save,
+  revert and rebuild ([havok-step.md](havok-step.md), "Save, revert and
+  rebuild"). HV11 calls `sim_havok::step` from the same Rust.
+- The overflow block's builder `0x146e30` times its retries with `rdtsc`.
+  The port takes the block from the host at once and keeps retail's
+  bookkeeping writes (**S**: the retry count writes nothing that persists).
+
+## Risks
+
+| Risk | Effect | Guard |
+|---|---|---|
+| A rare agent or shape class appears only in campaign | a named panic mid-level | HV8c's census over every campaign level through `havok.agents`, headless |
+| The solver buffer or LIFO bytes differ while the digest agrees | a later island's accumulator flag differs many ticks on | differential tests compare all RAM; `Space` saves scratch |
+| Heap addresses drift after one mis-sized allocation | pointers in state change; the pressure rebuild moves | HV5's test runs the lifted allocator beside `sim_havok::mem`; `heap_used` is in the digest |
+| The host float environment is not the pinned one on a new platform | bits differ across machines | the row's entry assert; the cross-architecture run |
+| The borrowed block is lent and returned around rendering | physics state depends on a render call | `Space` holds the block; the lend and return become sim events in HV11 (**S**: the render split already orders them) |
+| Glue callers in object code keep hooks alive | the cut waits on the object kinds | HV11 is ordered after K; the band cut reports each inbound entry |
+| HV2 to HV3 add callouts and slow the tick for a while | a perf regression on master | lanes land HV3 to HV6 within one wave; the ledger shows callouts under row 11 |
+| Superbounce path (type `0x17` agent, welding) is exact in tests and wrong in play | the game's signature physics changes | the superbounce regression is a gate for HV8b and HV12 |
+
+## Evidence
+
+| Fact | Label |
+|---|---|
+| `0x1c3d30`: 512 bytes; reads `dt` at `[0x510c54] + 4`; calls `0x146bf0`, `_controlfp(0x9001f, 0x8001f)`, sets MXCSR `\|= 0x1f80`, calls `0x311100`, clears MXCSR's low six bits, calls `0x3212c5`, `_controlfp(0x9001f, 0xfffff)`, `0x278f00`, `0x1c4260`, `0x146bf0`, then walks bodies through `0x2797a0` and `0x1c4a20` and the pending list at `[0x51eca8]` | **E** `h2 disasm 0x1c3d30 150` |
+| `0x147090` sums the byte count of every directory entry of the pools at `[0x47989c]` and `[0x4798a0]`: `count` at `+0x20`, entries of 8 bytes down from `base + bytes - 4` | **E** `h2 disasm 0x147090 40` |
+| `0x278e60` and `0x278eb0` store their argument and the use; `0x278e80` and `0x278ed0` clear the argument word and, when the use changed, set byte `+0xae` of their argument and `[0x55e4fc]` | **E** `h2 disasm 0x278e60 60` |
+| `0x146b80` builds the borrowed pool object at `base + 0x105410` over the block at `[0x510c44]` | **E** |
+| `0x146e30` requests `0x800000` bytes from `0x12d2f0` in a retry loop that reads `rdtsc` | **E** |
+| Resume-site and arm counts | **Code**, the files named in "What must go" |
+| Band sizes and function counts | **E** `h2 analyze --functions`, spans between starts |
+
+## Not verified
+
+- The step writes no tag address (the shapes a tag holds are read-only in
+  the step).
+- `0x3212c5` is `_clearfp`, and no reader between the step and it sees the
+  sticky flags.
+- Which agent, shape and motion classes a campaign level builds (HV8c).
+- The in-step share of HV5's bands (15 KB of 31 KB).
+- The perf targets: no slice past HV1 has run.
+- That HV1 compiles and its tests pass: the lane that wrote it did not
+  build; the coordinator's next build is the check.
+
+## Related
+
+- [sim-rewrite-havok.md](sim-rewrite-havok.md): the kernels, float trait,
+  fixed orders and fallbacks this page ends.
+- [havok-step.md](havok-step.md), [havok-collide.md](havok-collide.md),
+  [havok-integrate.md](havok-integrate.md),
+  [havok-convex.md](havok-convex.md),
+  [havok-structure.md](havok-structure.md),
+  [havok-runtime.md](havok-runtime.md): the entry contracts and layouts.
+- [sim-world-design.md](sim-world-design.md), [sim-world.md](sim-world.md):
+  the `World`, its rows, callouts and stores.
+- [lift-pruning.md](../lifter/lift-pruning.md): what keeps a function
+  lifted.
+- [superbounce.md](../game/superbounce.md): the behaviour the phase must
+  keep.

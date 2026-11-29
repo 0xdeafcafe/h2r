@@ -529,3 +529,5 @@ are updated by each slice that changes a row or a store.
 - [sim-rewrite.md](sim-rewrite.md): the float rules (section 3), threading (section 6).
 - [sim-rewrite-objects.md](sim-rewrite-objects.md): the object bodies and their guest boundary.
 - [notes/2026-11-28-sim-guest-calls.md](notes/2026-11-28-sim-guest-calls.md): every guest call the sim makes.
+- [havok-world-design.md](havok-world-design.md): slices H1 and H2 in
+  detail (its HV1 to HV12).

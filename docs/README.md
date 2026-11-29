@@ -243,6 +243,7 @@ follow [meta/docs-style.md](meta/docs-style.md).
 - [sim-tier-writes.md](engine/sim-tier-writes.md): a static census of every store the game tick can make
 - [README.md](engine/README.md): contracts for the engine functions rewritten in Rust (`crates/rewrites/engine`) and their differential tests, indexing [datum_new.md](engine/datum_new.md), [tag_get_checked.md](engine/tag_get_checked.md), [locale_string_id_find.md](engine/locale_string_id_find.md), [memory_pool.md](engine/memory_pool.md) and the HaloScript VM, [hs_vm.md](engine/hs_vm.md)
 - [shadow-exec.md](engine/shadow-exec.md): shadow execution: native ports checked against the lifted original on the states the game reaches (`shadow.*`), and the shared `lifted` crate
+- [havok-world-design.md](engine/havok-world-design.md): phase 5's end state and route: the Havok step, library and glue as Rust under the `World`'s row 11 over a `Space` of retail-layout bytes; data ownership, the twelve slices with sizes and oracles, float rules, the resume sites and arms that must go, the perf target and risks (design; slice HV1 built)
 - [havok-runtime.md](engine/havok-runtime.md): how the retail game keeps its Havok world in guest memory: world, islands, bodies, shapes, contacts, agents
 - [collision-queries.md](engine/collision-queries.md): the always-installed native collision world: entries, contract and bail reasons
 - [collision-queries-entries.md](engine/collision-queries-entries.md): the per-entry contracts of the collision queries (E, F, G, H, I, J) and the sphere pretest
