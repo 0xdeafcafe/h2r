@@ -24,7 +24,7 @@
 //! | 11 | the world's body iterator `0x2797a0`; per hit `0x1c4a20(entity)` | [`Callee::Next`], [`Callee::Sync`] |
 //! | 12 | walk depth -= 1 | the same store |
 //! | 13 | the pending list `[rec + 8]`, cursor `+0x14`, count `+0xc`: each entry's count `[e + 6]` falls; at 0 `0x279740(e)` keeps it at 1 or its virtual `[[e]](1)` destroys it; (inline) then `0x30bc40(e, &byte)` (inline: the byte is `[[e + 0x44] + 0x29]`, 0 with no component) and, when the byte is 0, `0x1c4a20(e)` | [`Callee::Destroy`], [`Callee::Sync`] |
-//! | 14 | `0x278300` (edi = record): the list's tail, which resets cursor and count | [`Callee::Tail`] |
+//! | 14 | `0x278300` (edi = record): the list's tail, which resets cursor and count (inline, the entries' counts fall as in 13) | [`Callee::Destroy`] |
 //!
 //! The step wrapper `0x311100` and the collide phase `0x30fcb0` are Rust
 //! here too (slice HV3), over the registers retail uses: the collide
@@ -141,8 +141,6 @@ pub enum Callee {
     Sync,
     /// A pending entry's virtual destructor, `[[e]]` (thiscall, `ret 4`).
     Destroy,
-    /// `0x278300`: the list's tail (`edi` = record).
-    Tail,
     /// `0x30d870`: a pair array's constructor (thiscall array, `(allocator)`).
     ArrayInit,
     /// `0x30d900`: a pair array's destructor (thiscall array).
@@ -228,7 +226,7 @@ const fn declared(entry: u32, name: &'static str, reads: StoreSet, writes: Store
 /// The callees the row declares, indexed by [`Callee`]. The step, the
 /// overflow handling and the destructor may run any Halo callback, so they
 /// read and write both stores; the sync writes the object it names.
-pub const CALLEES: [Declared; 46] = [
+pub const CALLEES: [Declared; 45] = [
     declared(0x0014_6bf0, "physics_pressure_check", PHYSICS, PHYSICS),
     declared(0x0032_12d6, "controlfp", StoreSet::EMPTY, StoreSet::EMPTY),
     declared(0x0030_ed40, "havok_pairs_merge", BOTH, BOTH),
@@ -242,7 +240,6 @@ pub const CALLEES: [Declared; 46] = [
     declared(0x001c_4a20, "entity_sync", PHYSICS, OBJECTS),
     // Not a function: the target is the entry's table's, read at the call.
     declared(0, "pending_destroy", BOTH, BOTH),
-    declared(0x0027_8300, "pending_tail", PHYSICS, PHYSICS),
     declared(0x0030_d870, "havok_array_init", PHYSICS, PHYSICS),
     declared(0x0030_d900, "havok_array_free", PHYSICS, PHYSICS),
     declared(0x002d_9160, "havok_array_reserve", PHYSICS, PHYSICS),
@@ -294,7 +291,6 @@ pub const GUEST_CALLS: &[u32] = &[
     0x001c_4260,
     0x0027_97a0,
     0x001c_4a20,
-    0x0027_8300,
     0x0030_d870,
     0x0030_d900,
     0x002d_9160,
@@ -540,6 +536,10 @@ enum Stage {
     /// The loop's test, with the record loaded again.
     Test,
     Tail { record: u32 },
+    /// `0x278300`: the next entry's count falls.
+    TailEntry { record: u32 },
+    TailNext { record: u32 },
+    TailEnd { record: u32 },
     Finished,
     /// `0x30f800` or `0x30ca30` for `object`.
     Remove { object: u32 },
@@ -2097,11 +2097,41 @@ impl Shell {
                     self.record = m.u32(STEP_RECORD)?;
                     self.stage = self.pending(m)?;
                 }
+                // `0x278300` (`edi` = the record): the entries the loop left have their counts fall as
+                // in the loop, then the cursor and count reset.
                 Stage::Tail { record } => {
+                    let cursor = m.u32(record.wrapping_add(0x14))?;
+                    let count = m.u32(record.wrapping_add(0xc))?;
+                    self.stage = if (cursor.wrapping_add(1) as i32) < count as i32 { Stage::TailEntry { record } } else { Stage::TailEnd { record } };
+                }
+                Stage::TailEntry { record } => {
+                    let cursor = m.u32(record.wrapping_add(0x14))?.wrapping_add(1);
+                    let list = m.u32(record.wrapping_add(8))?;
+                    m.set_u32(record.wrapping_add(0x14), cursor)?;
+                    let entry = m.u32(list.wrapping_add(cursor.wrapping_mul(4)))?;
+                    let refs = m.u16(entry.wrapping_add(6))?.wrapping_sub(1);
+                    m.set_u16(entry.wrapping_add(6), refs)?;
+                    self.stage = Stage::TailNext { record };
+                    if refs == 0 {
+                        if pending_kept(m, entry)? {
+                            m.set_u16(entry.wrapping_add(6), 1)?;
+                        } else {
+                            // The destructor is slot 0 of the entry's table.
+                            let table = m.u32(entry)?;
+                            let target = m.u32(table)?;
+                            return Ok(self.call(Want::new(Callee::Destroy).ecx(entry).args(&[1]).at(target)));
+                        }
+                    }
+                }
+                Stage::TailNext { record } => {
+                    let cursor = m.u32(record.wrapping_add(0x14))?;
+                    let count = m.u32(record.wrapping_add(0xc))?;
+                    self.stage = if (cursor.wrapping_add(1) as i32) < count as i32 { Stage::TailEntry { record } } else { Stage::TailEnd { record } };
+                }
+                Stage::TailEnd { record } => {
+                    m.set_u32(record.wrapping_add(0x14), u32::MAX)?;
+                    m.set_u32(record.wrapping_add(0xc), 0)?;
                     self.stage = Stage::Finished;
-                    let mut want = Want::new(Callee::Tail);
-                    want.edi = Some(record);
-                    return Ok(Next::Call(want));
                 }
                 Stage::Finished => return Ok(Next::Done),
             }
@@ -2472,7 +2502,7 @@ mod tests {
         let mut g = guest(WORLD_OBJECT);
         let calls = run(&mut g, |_, _| 0);
         let order: Vec<_> = calls.iter().map(|w| w.callee).collect();
-        assert_eq!(order, [C::Pressure, C::Control, C::Clear, C::Control, C::Overflow, C::Bodies, C::Pressure, C::Next, C::Tail]);
+        assert_eq!(order, [C::Pressure, C::Control, C::Clear, C::Control, C::Overflow, C::Bodies, C::Pressure, C::Next]);
         assert_eq!(calls[1].args, CONTROL_BEFORE);
         assert_eq!(calls[3].args, CONTROL_AFTER);
         // With no call between them, the step's `|= 0x1f80` and the clear's `&= !0x3f` ride one call.
@@ -2832,14 +2862,14 @@ mod tests {
         let calls = run(&mut g, |_, _| 0);
         let pending: Vec<_> = calls
             .iter()
-            .filter(|w| matches!(w.callee, C::Destroy | C::Sync | C::Tail))
+            .filter(|w| matches!(w.callee, C::Destroy | C::Sync))
             .collect();
         assert_eq!(
             pending.iter().map(|w| w.callee).collect::<Vec<_>>(),
             // Entry 0: count 2 to 1, flag set, no sync. Entry 1: count 0, kept
             // (count 1), flag clear, sync. Entry 2: count 0, destroyed, flag
             // clear, sync. Then the tail.
-            [C::Sync, C::Destroy, C::Sync, C::Tail]
+            [C::Sync, C::Destroy, C::Sync]
         );
         let destroy = pending.iter().find(|w| w.callee == C::Destroy).unwrap();
         assert_eq!((destroy.target, destroy.ecx, destroy.args.clone()), (0x0070_0020, Some(entries[2]), vec![1]));

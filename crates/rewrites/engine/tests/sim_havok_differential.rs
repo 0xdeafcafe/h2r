@@ -5495,7 +5495,7 @@ struct ShellCall {
 
 /// The callees the lifted shell reaches, stubbed: entry, kind, stack
 /// arguments, bytes the callee pops.
-const SH_STUBS: [(u32, ShellCallee, u32, u32); 31] = [
+const SH_STUBS: [(u32, ShellCallee, u32, u32); 30] = [
     (0x0014_6bf0, ShellCallee::Pressure, 0, 0),
     (0x0032_12d6, ShellCallee::Control, 2, 0),
     (0x0030_ed40, ShellCallee::PairsMerge, 1, 0),
@@ -5510,7 +5510,6 @@ const SH_STUBS: [(u32, ShellCallee, u32, u32); 31] = [
     (0x0027_97a0, ShellCallee::Next, 0, 0),
     (0x001c_4a20, ShellCallee::Sync, 0, 0),
     (SH_DESTRUCTOR, ShellCallee::Destroy, 1, 4),
-    (0x0027_8300, ShellCallee::Tail, 0, 0),
     // What the island passes call (they and the agent pass run lifted in the oracle).
     (0x0030_d870, ShellCallee::ArrayInit, 1, 4),
     (0x0030_d900, ShellCallee::ArrayFree, 0, 0),
@@ -5972,7 +5971,6 @@ fn sh_call(callee: ShellCallee, target: u32, ecx: u32, edi: u32, args: [u32; 3],
         ShellCallee::Listener => (call.ecx, call.a0, call.a1) = (ecx, a0, sh_norm(a1)),
         ShellCallee::Next | ShellCallee::Sync => call.ecx = sh_norm(ecx),
         ShellCallee::Destroy => (call.ecx, call.a0) = (ecx, a0),
-        ShellCallee::Tail => call.edi = edi,
         _ => {}
     }
     call
@@ -6050,7 +6048,7 @@ fn havok_shell_matches_lifted() {
     code.prime(0x0031_8700);
     // The island bookkeeping the integrate phase calls runs lifted too, and the split pass
     // (the islands here have no entity, so it only removes and destroys them).
-    for entry in [0x0030_ce20, 0x0030_cc60, 0x0031_8620, 0x0030_d400, 0x0030_d320, 0x0030_d390, 0x0030_e720, 0x0027_8e60, 0x0027_8e80, 0x0027_8eb0, 0x0027_8ed0, 0x0014_7090, 0x0030_bc40, 0x0027_9740, 0x0030_f800, 0x0030_ca30, 0x0031_80f0, 0x0031_82b0, 0x0031_5c90, 0x0030_e2c0, 0x0031_6000, 0x0030_e140, 0x0030_dc80, 0x0030_f030, 0x0030_ccd0, 0x0031_8540] {
+    for entry in [0x0030_ce20, 0x0030_cc60, 0x0031_8620, 0x0030_d400, 0x0030_d320, 0x0030_d390, 0x0030_e720, 0x0027_8e60, 0x0027_8e80, 0x0027_8eb0, 0x0027_8ed0, 0x0014_7090, 0x0030_bc40, 0x0027_9740, 0x0030_f800, 0x0030_ca30, 0x0031_80f0, 0x0031_82b0, 0x0031_5c90, 0x0030_e2c0, 0x0031_6000, 0x0030_e140, 0x0030_dc80, 0x0030_f030, 0x0030_ccd0, 0x0031_8540, 0x0027_8300] {
         code.prime(entry);
     }
     // The island passes run lifted beside the model's machines; their callees are stubbed.
