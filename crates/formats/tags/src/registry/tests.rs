@@ -84,6 +84,7 @@ fn named_definition_fields_sit_at_their_offsets() {
         let mut flat = Flat {
             leaves: Vec::new(),
             titles: BTreeMap::new(),
+            notes: BTreeMap::new(),
         };
         flatten(d, 0, "", None, "", None, &mut flat);
         for leaf in flat.leaves {
