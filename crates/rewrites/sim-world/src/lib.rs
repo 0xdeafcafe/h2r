@@ -12,11 +12,13 @@ pub mod net;
 pub mod pool;
 pub mod rng;
 pub mod save;
+pub mod schedule;
 
 pub use hash::Fnv64;
 pub use pool::{Handle, Pool, Record, StaleHandle};
 pub use rng::Rng;
 pub use save::{BUILD_STAMP, Reader, RestoreError, Writer};
+pub use schedule::{Access, StoreId, StoreSet, Tick};
 
 use std::any::Any;
 use std::cell::Cell;
@@ -78,11 +80,7 @@ impl Record for Probe {
         w.u16(self.name);
     }
     fn read(r: &mut Reader<'_>) -> Result<Self, RestoreError> {
-        Ok(Self {
-            value: r.u64()?,
-            name: r.u16()?,
-            scratch: 0,
-        })
+        Ok(Self { value: r.u64()?, name: r.u16()?, scratch: 0 })
     }
 }
 

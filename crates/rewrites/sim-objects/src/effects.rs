@@ -90,6 +90,19 @@ impl EffectTable {
     pub fn is_empty(&self) -> bool {
         self.pool.is_empty()
     }
+    /// Whether a slot changed since the table last agreed with the guest
+    /// ([`sim_world::Pool::dirty_slots`]).
+    pub fn is_dirty(&self) -> bool {
+        self.pool.is_dirty()
+    }
+    /// The slots changed since the table last agreed with the guest.
+    pub fn dirty_slots(&self) -> Vec<u16> {
+        self.pool.dirty_slots()
+    }
+    /// The table and the guest agree: after a scatter.
+    pub fn clear_dirty(&self) {
+        self.pool.clear_dirty()
+    }
     pub fn high_water(&self) -> u32 {
         self.pool.high_water()
     }
