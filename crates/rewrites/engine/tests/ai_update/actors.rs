@@ -66,6 +66,8 @@ fn actor_update_matches_lifted() {
         for i in 0..10u32 {
             let actor = DATA + i * 0x888;
             put(&mut mem, actor, &(0x8900 + i as u16).to_le_bytes());
+            // `1e46c0` passes over an actor whose byte `+9` is clear.
+            put(&mut mem, actor + 9, &[u8::from(i % 3 != 1)]);
             put(&mut mem, actor + 0xd, &[u8::from(i % 2 == 0)]);
             put(&mut mem, actor + 0x18, &(if i % 4 == 0 { u32::MAX } else { i + 20 }).to_le_bytes());
             put(&mut mem, actor + 0x1c, &(i + 40).to_le_bytes());

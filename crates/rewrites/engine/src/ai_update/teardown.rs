@@ -10,10 +10,7 @@ use super::actors::Actors;
 
 pub async fn run(cx: &Cx, reserve: u32) -> Result<(), EntryError> {
     let mut actors = cx.read(|m| Actors::start(m, m.u32(super::GLOBALS)?))?;
-    while let Some((handle, entry)) = cx.read(|m| actors.next(m))? {
-        if cx.read(|m| m.u8(entry.wrapping_add(9)))? == 0 {
-            continue;
-        }
+    while let Some((handle, _)) = cx.read(|m| actors.next(m))? {
         let index = handle & 0xffff;
         let (actor, call) = cx.read(|m| -> Result<_, MemFault> {
             let header = m.u32(ACTORS.base)?;
