@@ -68,7 +68,7 @@ pub struct Transition {
 /// `1c6470`: a clip bound to `channel`. `flags` is `edx`; the bytes are the
 /// three stack words after the name, the first two as bytes, the last as a
 /// signed byte.
-pub(crate) fn select_clip(
+pub fn select_clip(
     mem: &mut dyn GuestMemory,
     channel: u32,
     graph: u32,
@@ -102,7 +102,7 @@ pub(crate) fn select_clip(
 }
 
 /// `1c7300(esi channel)`: whether the channel may take a transition.
-pub(crate) async fn channel_ready(cx: &impl Host, below: u32, channel: u32) -> Result<bool, EntryError> {
+pub async fn channel_ready(cx: &impl Host, below: u32, channel: u32) -> Result<bool, EntryError> {
     let (handle, index, clip) = cx.read(|mem| -> Result<_, MemFault> {
         Ok((mem.u32(channel)?, mem.u16(channel.wrapping_add(6))?, mem.u32(channel.wrapping_add(4))?))
     })?;
@@ -119,7 +119,7 @@ pub(crate) async fn channel_ready(cx: &impl Host, below: u32, channel: u32) -> R
 
 /// `e6800(eax channel)` is the negation: the channel plays and has neither
 /// stopped nor ended.
-fn channel_running(mem: &dyn GuestMemory, channel: u32) -> Result<bool, MemFault> {
+pub fn channel_running(mem: &dyn GuestMemory, channel: u32) -> Result<bool, MemFault> {
     Ok(mem.u8(channel.wrapping_add(0x12))? & 1 != 0 && mem.u8(channel.wrapping_add(0x11))? & 9 == 0)
 }
 
@@ -146,7 +146,7 @@ fn span(mem: &dyn GuestMemory, element: u32) -> Result<u32, MemFault> {
 
 impl Manager {
     /// `1ccba0`: the three channels reset.
-    pub(crate) fn clear_channels(self, mem: &mut dyn GuestMemory) -> Result<(), MemFault> {
+    pub fn clear_channels(self, mem: &mut dyn GuestMemory) -> Result<(), MemFault> {
         for offset in [0, 0x20, 0x40] {
             Channel(self.0.wrapping_add(offset)).reset(mem)?;
         }
@@ -156,7 +156,7 @@ impl Manager {
     /// `1cb410`: the clip bound to `channel`, remapped when `flags` has bit
     /// 4 (`0x10`), at frame 0 (flag `4`), at speed 1 (flag `8`). `below`
     /// is the reserve of the guest call it replaces.
-    pub(crate) async fn setup_clip(
+    pub async fn setup_clip(
         self,
         cx: &impl Host,
         below: u32,
@@ -190,7 +190,7 @@ impl Manager {
     /// `1cd070`: the answer is `al`. `below` is the reserve of the guest
     /// call it replaces.
     #[allow(clippy::too_many_lines)]
-    pub(crate) async fn install_transition(
+    pub async fn install_transition(
         self,
         cx: &impl Host,
         below: u32,

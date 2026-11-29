@@ -12,7 +12,8 @@ mod transition;
 pub use dispatch::dispatch_events;
 pub use graph_lookup::{Block, Lookup, REQUEST_RESOURCE, find_record, lookup_graph_clip};
 pub use transition::{
-    FIND_OVERLAY, FIND_TRANSITION, REARM_OVERLAY, SELECT_ACTION, STATE_PREDICT, Transition,
+    FIND_OVERLAY, FIND_TRANSITION, REARM_OVERLAY, SELECT_ACTION, STATE_PREDICT, Transition, channel_ready,
+    channel_running, select_clip,
 };
 use advance::Advance;
 pub use advance::DISPATCH_EVENTS;
