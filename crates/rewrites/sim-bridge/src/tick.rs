@@ -160,6 +160,7 @@ pub const GUEST_CALL_LISTS: &[(&str, &[u32])] = &[
     ("engine::tick_phases::input_random", engine::tick_phases::input_random::GUEST_CALLS),
     ("engine::tick_phases::time_clock", engine::tick_phases::time_clock::GUEST_CALLS),
     ("engine::tick_phases::net_flag_decay", engine::tick_phases::net_flag_decay::GUEST_CALLS),
+    ("engine::tick_phases::screen_shake", engine::tick_phases::screen_shake::GUEST_CALLS),
     ("sim_bridge::unit_mouth", crate::unit_mouth::GUEST_CALLS),
 ];
 
@@ -236,6 +237,7 @@ mod tests {
                 "time_clock_13c680",
                 "net_flag_decay",
                 "first_person",
+                "screen_shake_players",
                 "countdown_requests",
             ]
         );

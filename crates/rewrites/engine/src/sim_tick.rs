@@ -103,7 +103,8 @@ pub const SYSTEMS: &[System] = &[
     rust(0x0022_5730, "net_flag_decay"),
     // The first-person block's per-user refresh, crate::players_phases.
     rust(0x0016_5dc1, "first_person"),
-    guest(0x0015_3950, "screen_shake_players"),
+    // crate::tick_phases::screen_shake.
+    rust(0x0015_3950, "screen_shake_players"),
     guest(0x0019_17b2, "hud"),
     // The countdown requests, crate::countdown_requests.
     rust(0x0016_f200, "countdown_requests"),
