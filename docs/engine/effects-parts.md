@@ -91,6 +91,14 @@ The update `0x1792b0` stays the guest's, called as a callout with the handle in 
 
 `particle_teardown_matches_lifted` runs each against the lifted function over a seeded tree of systems, locations, emitters and particles; the clear runs over the guest's datum and over the effects store.
 
+**The update's leaves** (typed, not yet called by a typed update; the update `0x1792b0` is still a callout):
+
+| Function | Kernel | What it does | Float |
+|---|---|---|---|
+| `146320` | `cone::random_in_cone` | the acceleration's direction turned about a random perpendicular (`axis x r`, `r` from the table at `0x4417f0`) by an angle drawn from `[lo, hi]` | x87 cross product, length, angle, `fsin`, `fcos` at the control word's 53 bits; SSE normalise and rotation under MXCSR `0x1f80`, retail's operand order |
+
+`random_in_cone_matches_lifted` runs it against the lifted function.
+
 **The event clock.** The update's leaves are typed over guest memory (`sim_effects::event`, entries in `sim_bridge::sim_effect_events`): the next event `0x179190` (`EFFECT_NEXT_EVENT`, effect on the stack, `ret 4`), the event start `0x1782a0` (`EFFECT_START_EVENT`, handle in `edx`, event in `di`) with its stream chooser `0x177c20`, and the particle systems' clock `0x17add0` (`EFFECT_EVENT_BEAMS`, datum in `edx`). None calls the guest. `event_leaves_match_lifted` (`engine/tests/sim_effects_differential.rs`) runs each against the lifted original; `effect_end_matches_lifted`, `effect_unlink_matches_lifted` and `change_colour_matches_lifted` do the same for `0x177610`, `0x1773a0` and `0xbad50` (the end's cases never reach the delete).
 
 The delete's salt check `0x177590` is Rust (`sim_effects::attachment::forget_effect`, over the objects store's attachment table), and so are the cull's cluster test `0x3eb20` and seen tests `0x11c050`, `0x11c080` (`sim_effects::visibility`, over the render side's globals). The alive test reads the tag table, the default colour and the render-state cache with `Callouts::guest_read`, uncounted peeks of guest data that no store holds.

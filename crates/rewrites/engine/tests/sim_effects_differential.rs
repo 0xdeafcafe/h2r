@@ -2178,3 +2178,57 @@ fn particle_teardown_matches_lifted() {
         same_memory(&a, &b, "location stamp", case);
     }
 }
+
+// ---------------------------------------------------------------------------
+// The random direction in a cone `0x146320` (`sim_effects::cone`) against
+// the lifted function: seeded axes (unit, long, zero, with a NaN), seeds and
+// angle bounds, over the image's own vector table. Retail's sine and cosine
+// land on its two stack arguments, which are dead stack after `ret 8`.
+// ---------------------------------------------------------------------------
+
+const CONE_OUT: u32 = 0x0068_d000;
+const CONE_AXIS: u32 = 0x0068_d100;
+const CONE_SEED: u32 = 0x0068_d200;
+const CONE_CASES: u32 = 256;
+
+#[test]
+fn random_in_cone_matches_lifted() {
+    let Some(image) = lifted::image::Image::get() else { return };
+    let mut code = image.original();
+    code.prime(0x0014_6320);
+    let mut rng = lifted::image::Rng(0x5eed_0014_6320);
+    let floats = [0.0f32, 1.0, -1.0, 0.5, 0.25, 3.0, -7.5, 1e-3, 100.0, 0.70710677];
+    for case in 0..CONE_CASES {
+        let mut base = image.ram.clone();
+        base.bytes.truncate(RAM);
+        let axis: [u32; 3] = match case % 8 {
+            0 => [0, 0, 0],
+            1 => [0, 0, 1.0f32.to_bits()],
+            2 => [0x7fc0_0000, 0, 1.0f32.to_bits()],
+            _ => [0; 3].map(|_| pick(&mut rng, &floats.map(f32::to_bits))),
+        };
+        for (i, v) in axis.iter().enumerate() {
+            word(&mut base, CONE_AXIS + i as u32 * 4, *v);
+        }
+        for i in 0..3 {
+            word(&mut base, CONE_OUT + i * 4, rng.u32());
+        }
+        word(&mut base, CONE_SEED, rng.u32());
+        let angles = [0.0f32, 0.1, 0.5, 1.5707964, 3.1415927, -0.3, 6.0, 1000.0];
+        let lo = pick(&mut rng, &angles.map(f32::to_bits));
+        let hi = if case % 16 == 15 { 0x7fc0_0000 } else { pick(&mut rng, &angles.map(f32::to_bits)) };
+        let junk = [rng.u32(), rng.u32(), rng.u32()];
+
+        // (eax: out, ecx: axis, edi: seed, stack: lo, hi), ret 8.
+        let (mut a, mut b) = (base.clone(), base.clone());
+        word(&mut a, STACK, EXIT);
+        word(&mut a, STACK + 4, lo);
+        word(&mut a, STACK + 8, hi);
+        let mut cpu = event_cpu(0x0014_6320, [CONE_OUT, CONE_AXIS, junk[0], junk[1], STACK, junk[2], 0x5151, CONE_SEED]);
+        run_lifted(&mut code, &mut cpu, &mut a, "cone", case);
+        assert_eq!(cpu.gpr[4], STACK + 12, "cone case {case}: ret 8");
+        assert_eq!((cpu.gpr[3], cpu.gpr[5], cpu.gpr[6], cpu.gpr[7]), (junk[1], junk[2], 0x5151, CONE_SEED), "cone case {case}: saved registers");
+        kernel_ok("cone", case, sim_effects::cone::random_in_cone(&mut View(&mut b), CONE_OUT, CONE_AXIS, CONE_SEED, lo, hi));
+        same_memory(&a, &b, "cone", case);
+    }
+}

@@ -27,6 +27,8 @@
 //!   `1794a0` with `b9ce0`) over the objects store.
 //! - [`visibility`]: the cull's cluster and seen tests over the render
 //!   side's globals.
+//! - [`cone`]: the random direction in a cone `0x146320` the update's
+//!   accelerations turn by, on the x87 model and `simd`.
 //! - [`systems`]: the effect's particle systems torn down: the clear
 //!   `0x177460`, the system delete `0x174180` and their leaves, over guest
 //!   memory and the effect's words ([`systems::Records`]).
@@ -46,6 +48,7 @@ pub mod attachment;
 pub mod bodies;
 pub mod character;
 pub mod coln;
+pub mod cone;
 pub mod damage;
 pub mod decal;
 pub mod dispatch;
