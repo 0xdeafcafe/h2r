@@ -47,6 +47,17 @@ pub mod weap;
 pub trait Host: Send {
     /// Calls the guest function at `addr` with `args`.
     fn callout<'a>(&'a mut self, addr: u32, args: &'a mut Args) -> HostFuture<'a>;
+
+    /// Reads `out.len()` bytes of guest memory at `addr`: the block a pointer argument names. An
+    /// entry that takes a pointer reads and writes through it here, as retail does.
+    fn read_mem(&mut self, addr: u32, _out: &mut [u8]) {
+        panic!("sim-ai: guest read at {addr:#x} reached with no host memory")
+    }
+
+    /// Writes `bytes` to guest memory at `addr`.
+    fn write_mem(&mut self, addr: u32, _bytes: &[u8]) {
+        panic!("sim-ai: guest write at {addr:#x} reached with no host memory")
+    }
 }
 
 /// What [`Host::callout`] returns.

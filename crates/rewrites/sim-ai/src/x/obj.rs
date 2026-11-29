@@ -40,9 +40,9 @@ pub async fn fbaf40(cx: &mut AiCx<'_>, object: impl Word) -> u32 {
     call(cx, 0xbaf40, &[(Reg::Eax, object.word())], &[]).await.eax
 }
 
-/// `baf80` (`eax` an object): the object's outermost parent.
+/// `baf80` (`ecx` an object): the object's outermost parent.
 pub async fn fbaf80(cx: &mut AiCx<'_>, object: Handle) -> u32 {
-    call(cx, 0xbaf80, &[(Reg::Eax, object.raw())], &[]).await.eax
+    call(cx, 0xbaf80, &[(Reg::Ecx, object.raw())], &[]).await.eax
 }
 
 /// `badc0` (`eax` an object, stack 0 a type mask): whether the object's type is in the mask (`eax`

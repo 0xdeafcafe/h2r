@@ -71,6 +71,8 @@ pub struct Lane2Tags {
     /// For the first zone, the element count of each of its areas' point block (`+0x20` of each
     /// `0x30`-byte element of the zone's block at `+0`); `None` when the scenario has no zone.
     zone0_point_counts: Option<Option<Vec<i32>>>,
+    /// The structure bsp's sound tables; `None` before a bsp is loaded.
+    bsp_sound: Option<BspSound>,
 }
 
 impl Lane2Tags {
@@ -156,6 +158,81 @@ impl Lane2Tags {
         match areas.get(area) {
             Some(&count) => point < count,
             None => false,
+        }
+    }
+}
+
+/// The structure bsp's sound reach tables (`sbsp+0x224` and `+0xe4`), as `249c20`, `249d60` and
+/// `249ed0` read them. Cluster pairs `a < b` are numbered row by row, `(n-1)*a - a*(a+1)/2 + b - 1`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct BspSound {
+    /// The cluster count (`+0x9c`).
+    pub clusters: i32,
+    /// The first element of the audibility block (`+0x224`, address `+0x228`); `None` when its count is 0.
+    pub fine: Option<FineAudibility>,
+    /// The coarse bytes at `+0xe8`, one a pair; `None` when the pointer is null (retail then reads page 0).
+    pub coarse: Option<Vec<u8>>,
+}
+
+/// The audibility element: the distance range (`+4`, `+8`), one deafening bit a pair (`+0x20`) and one
+/// distance byte a pair (`+0x28`).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct FineAudibility {
+    pub near: f32,
+    pub far: f32,
+    pub bits: Vec<u32>,
+    pub distance: Vec<u8>,
+}
+
+/// The index of the pair `a`, `b` (any order): `(n-1)*lo - lo*(lo+1)/2 + hi - 1`, as the compiled code
+/// computes it in 32 bits (the half rounds toward zero).
+pub fn pair_index(a: i32, b: i32, clusters: i32) -> i32 {
+    let (lo, hi) = if a <= b { (a, b) } else { (b, a) };
+    let t = lo.wrapping_add(1).wrapping_mul(lo);
+    let t = t.wrapping_sub(t >> 31) >> 1;
+    clusters.wrapping_sub(1).wrapping_mul(lo).wrapping_sub(t).wrapping_add(hi).wrapping_sub(1)
+}
+
+impl Lane2Tags {
+    /// Reads the structure bsp's sound tables at `bsp` (the address `[0x4e0348]` holds).
+    pub fn read_bsp(&mut self, src: &dyn TagBytes, bsp: u32) -> Result<(), Fault> {
+        let head = bytes(src, bsp, 0xec)?;
+        let clusters = i32_at(&head, 0x9c);
+        let pairs = (i64::from(clusters) * (i64::from(clusters) - 1) / 2).clamp(0, 0x100_0000) as usize;
+        let tail = bytes(src, bsp + 0x224, 8)?;
+        let fine = if i32_at(&tail, 0) > 0 {
+            let e = bytes(src, u32_at(&tail, 4), 0x2c)?;
+            let words = pairs.div_ceil(32);
+            let bits_at = u32_at(&e, 0x20);
+            let dist_at = u32_at(&e, 0x28);
+            let bits = if bits_at == 0 { Vec::new() } else { bytes(src, bits_at, words as u32 * 4)? };
+            let distance = if dist_at == 0 { Vec::new() } else { bytes(src, dist_at, pairs as u32)? };
+            Some(FineAudibility {
+                near: f32::from_bits(u32_at(&e, 4)),
+                far: f32::from_bits(u32_at(&e, 8)),
+                bits: bits.chunks_exact(4).map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect(),
+                distance,
+            })
+        } else {
+            None
+        };
+        let coarse_at = u32_at(&head, 0xe8);
+        let coarse = if coarse_at == 0 { None } else { bytes(src, coarse_at, pairs as u32).ok() };
+        self.bsp_sound = Some(BspSound { clusters, fine, coarse });
+        Ok(())
+    }
+
+    /// The structure bsp's sound tables, for a fixture.
+    pub fn with_bsp_sound(mut self, sound: BspSound) -> Self {
+        self.bsp_sound = Some(sound);
+        self
+    }
+
+    /// The loaded sound tables; a read before a bsp is loaded stops by name.
+    pub fn bsp_sound(&self, addr: u32) -> &BspSound {
+        match &self.bsp_sound {
+            Some(s) => s,
+            None => panic!("sim-ai: Lane2Tags::bsp_sound ({addr:#x}): no structure bsp is loaded"),
         }
     }
 }

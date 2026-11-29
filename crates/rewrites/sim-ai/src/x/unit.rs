@@ -97,3 +97,11 @@ pub async fn fe6900(cx: &mut AiCx<'_>, unit: u32, block: &mut [u32; 8]) -> bool 
     block.copy_from_slice(&mem[0].expect("the block comes back").words[..8]);
     r.eax as u8 != 0
 }
+
+/// `118e10` (`eax` a unit, `esi` a pointer to three floats, written): the unit's eye position: the
+/// marker `b8d30` finds, else the object's own `+0x30`.
+pub async fn f118e10(cx: &mut AiCx<'_>, unit: u32) -> [f32; 3] {
+    let mut mem = [Some(Mem::new(Slot::Reg(Reg::Esi), &[0; 3])), None];
+    call_mem(cx, 0x118e10, &[(Reg::Eax, unit)], &[], &mut mem).await;
+    mem[0].expect("the block comes back").to_floats::<3>()
+}

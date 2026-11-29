@@ -31,8 +31,13 @@ pub struct AiTags {
     characters: BTreeMap<u16, CharacterTag>,
     /// The scenario's AI block in the globals tag: outer `None` before one is loaded.
     ai_block: Option<Option<ScenarioAi>>,
+    /// The first element of the globals tag's block at `+0xc8` (count) and `+0xcc`: its floats at `+0x158` and
+    /// `+0x15c`; outer `None` before a globals tag is loaded, inner `None` when the count is not above zero.
+    hold: Option<Option<(f32, f32)>>,
     /// The dword at `+0xbc` of each biped, vehicle, weapon, equipment and projectile definition.
     flags_bc: BTreeMap<u16, u32>,
+    /// The float at `+0x238` of each biped and vehicle definition.
+    f238: BTreeMap<u16, f32>,
     /// The word at `+0xe6` of each projectile definition.
     limit_e6: BTreeMap<u16, i16>,
     /// The style tags by slot (`styl`, read at `+0x24` and `+0x32` through `272a00`).
@@ -86,6 +91,8 @@ pub struct CharacterTag {
     pub parent: u32,
     /// The `flags` of the first element of the block at `+0x34`; `None` for an empty block.
     pub general_flags: Option<u32>,
+    /// The float at `+8` of the same element (`1e4990`).
+    pub general_f8: Option<f32>,
     /// The block at `+0x68` (count `+0x64`).
     pub swarm: Vec<CharBlock68>,
     /// The weapon block (count `+0xcc`), with each element's key (`+8`, a weapon definition's datum).
@@ -96,17 +103,18 @@ pub struct CharacterTag {
 
 impl Default for CharacterTag {
     fn default() -> Self {
-        Self { parent: u32::MAX, general_flags: None, swarm: Vec::new(), weapons: Vec::new(), grenades: Vec::new() }
+        Self { parent: u32::MAX, general_flags: None, general_f8: None, swarm: Vec::new(), weapons: Vec::new(), grenades: Vec::new() }
     }
 }
 
-struct FirstFlags(u32);
+struct FirstFlags(u32, f32);
 
 impl Decode for FirstFlags {
     const SIZE: u32 = 0xc;
 
     fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
-        Ok(Self(u32_at(&bytes(r, at, 4)?, 0)))
+        let b = bytes(r, at, 0xc)?;
+        Ok(Self(u32_at(&b, 0), f32_at(&b, 8)))
     }
 }
 
@@ -322,8 +330,10 @@ impl AiTags {
         // `2959c0`: the globals tag's block at `+0xc8` (count) and `+0xcc`, its first element's block
         // at `+0x120` and `+0x124`, whose first element is three floats.
         let g = bytes(src, globals, 0xd0)?;
+        let mut hold = None;
         let ai_block = if i32_at(&g, 0xc8) > 0 {
-            let first = bytes(src, u32_at(&g, 0xcc), 0x128)?;
+            let first = bytes(src, u32_at(&g, 0xcc), 0x160)?;
+            hold = Some((f32_at(&first, 0x158), f32_at(&first, 0x15c)));
             if i32_at(&first, 0x120) > 0 {
                 let at = u32_at(&first, 0x124);
                 let w = bytes(src, at, 0xc)?;
@@ -338,10 +348,12 @@ impl AiTags {
         let mut vehicles = BTreeMap::new();
         let mut characters = BTreeMap::new();
         let mut flags_bc = BTreeMap::new();
+        let mut f238 = BTreeMap::new();
         let mut limit_e6 = BTreeMap::new();
         let mut styles = BTreeMap::new();
         let mut l2 = crate::tags_l2::Lane2Tags::default();
         l2.read_scenario(src, scenario)?;
+        l2.read_bsp(src, bsp)?;
         for index in 0..src.tag_count().min(0x1_0000) {
             let index = index as u16;
             let Some(loc) = src.locate(index)? else { continue };
@@ -365,6 +377,7 @@ impl AiTags {
                         CharacterTag {
                             parent: u32_at(&b, 0x8),
                             general_flags: general.first().map(|f| f.0),
+                            general_f8: general.first().map(|f| f.1),
                             swarm: block::<CharBlock68>(src, &b, 0x64)?,
                             weapons: block::<KeyedWeapon>(src, &b, 0xcc)?.into_iter().map(|w| (w.0, w.1)).collect(),
                             grenades: block::<KeyedGrenade>(src, &b, 0xdc)?.into_iter().map(|g| (g.0, g.1)).collect(),
@@ -383,6 +396,10 @@ impl AiTags {
                 let b = bytes(src, loc.address + 0xbc, 4)?;
                 flags_bc.insert(index, u32_at(&b, 0));
             }
+            if matches!(&loc.group, b"bipd" | b"vehi") {
+                let b = bytes(src, loc.address + 0x238, 4)?;
+                f238.insert(index, f32_at(&b, 0));
+            }
             if &loc.group == b"proj" {
                 let b = bytes(src, loc.address + 0xe6, 2)?;
                 limit_e6.insert(index, i16_at(&b, 0));
@@ -394,7 +411,9 @@ impl AiTags {
             vehicles,
             characters,
             ai_block: Some(ai_block),
+            hold: Some(hold),
             flags_bc,
+            f238,
             limit_e6,
             styles,
             style_palette: Some(style_palette),
@@ -420,6 +439,27 @@ impl AiTags {
     pub fn with_character(mut self, character: u32, tag: CharacterTag) -> Self {
         self.characters.insert(character as u16, tag);
         self
+    }
+
+    /// The globals tag's two floats (`None`: its block is empty), for a fixture.
+    pub fn with_hold(mut self, hold: Option<(f32, f32)>) -> Self {
+        self.hold = Some(hold);
+        self
+    }
+
+    /// `[0x4e034c]`'s first block element's floats at `+0x158` and `+0x15c` (`267550`, `2675f0`); `None` when
+    /// the block is empty.
+    pub fn hold(&self) -> Option<(f32, f32)> {
+        match self.hold {
+            Some(h) => h,
+            None => panic!("sim-ai: AiTags::hold (0x267550): no globals tag is loaded"),
+        }
+    }
+
+    /// The float at `+8` of the first element of `character`'s block at tag `+0x38`, from the nearest tag in the
+    /// parent chain with one (`1e4990`).
+    pub fn character_block_34_f8(&self, character: u32) -> Option<f32> {
+        self.character_chain(character, "character_block_34_f8", 0x1e4990).into_iter().find_map(|c| c.general_f8)
     }
 
     /// The scenario's AI block (`None`: the globals tag has none), for a fixture.
@@ -577,6 +617,20 @@ impl AiTags {
             Some(f) => *f,
             None => panic!("sim-ai: AiTags::unit_definition_flags (0x1ca2d0): tag {definition:#010x} is not a unit, item or projectile definition"),
         }
+    }
+
+    /// `[definition tag + 0x238]`: the float `2675f0` compares a seated unit with.
+    pub fn unit_definition_f238(&self, definition: u32) -> f32 {
+        match self.f238.get(&(definition as u16)) {
+            Some(f) => *f,
+            None => panic!("sim-ai: AiTags::unit_definition_f238 (0x2675f0): tag {definition:#010x} is not a biped or vehicle definition"),
+        }
+    }
+
+    /// A biped or vehicle definition's `+0x238`, for a fixture.
+    pub fn with_definition_f238(mut self, definition: u32, f: f32) -> Self {
+        self.f238.insert(definition as u16, f);
+        self
     }
 
     /// `[definition tag + 0xe6]`: the count of an item definition `1e2570` waits for in a unit's
