@@ -1670,7 +1670,18 @@ mod creature {
                 c(0x1c4b00, 2, &[EAX, EBX], &[], &[(Src::Reg(EBX), 3)]),
                 c(0x119500, 1, &[EAX, EDX], &[], &[(Src::Reg(EDX), 3)]),
                 c(0x1195c0, 0, &[EDX, EBX], &[], &[(Src::Reg(EBX), 3)]),
-                c(0x119c10, 1, &[], &[], &[]),
+                // `119c10` is Rust: its callees are the stubs.
+                c(0xbb050, 7, &[], &[], &[]),
+                c(0x1df560, 0, &[ECX, ESI], &[], &[]),
+                c(0x1696d0, 5, &[EAX, EDI], &[], &[]),
+                c(0xd66d0, 2, &[], &[], &[]),
+                c(0xd7b80, 6, &[], &[], &[(Src::Arg(0), 36)]),
+                c(0x11d180, 1, &[EAX, ESI, EBX, EDI], &[], &[(Src::Reg(EAX), 3), (Src::Arg(0), 3)]),
+                c(0xb75a0, 3, &[EAX, ECX, EDX], &[], &[(Src::Reg(ECX), 3), (Src::Reg(EDX), 3)]),
+                c(0xb93b0, 3, &[], &[], &[]),
+                c(0xb7740, 1, &[EAX, ECX, EDI], &[], &[(Src::Reg(ECX), 3)]),
+                c(0xb9b90, 1, &[DL], &[], &[]),
+                c(0xb7360, 0, &[EAX], &[], &[]),
                 c(0x11a140, 0, &[EBX], &[], &[]),
                 c(0xbba20, 0, &[EAX], &[], &[]),
                 c(0xd6bc0, 1, &[], &[], &[]),
@@ -1707,6 +1718,31 @@ mod creature {
                         ram.put(p + 4, r.next());
                         floats(ram, p + 0xc, 3, &mut r);
                         floats(ram, p + 0x18, 6, &mut r);
+                        0
+                    }
+                    // The handles it found, and how many (a signed word).
+                    0xbb050 => {
+                        for i in 0..16 {
+                            ram.put(s.args[5] + 4 * i, r.pick(&[UNIT, PARENT, UNIT]));
+                        }
+                        r.pick(&[0, 1, 2, 3, 0xffff, 0x1_0002])
+                    }
+                    0x1df560 => r.pick(&[0, 1, 1, 1]),
+                    // The out block: the kind, the distance, the fields
+                    // `119c10` copies and the object it hit.
+                    0x1696d0 => {
+                        let out = s.regs[EDI];
+                        for i in 0..0x17 {
+                            ram.put(out + 4 * i, r.next());
+                        }
+                        ram.put(out, r.pick(&[4, 4, 3]));
+                        floats(ram, out + 4, 1, &mut r);
+                        ram.put(out + 0x40, r.pick(&[UNIT, PARENT]));
+                        r.pick(&[0, 1, 1, 1])
+                    }
+                    0xb7740 | 0xb93b0 | 0xb75a0 | 0xb7360 => 0,
+                    0x11d180 => {
+                        floats(ram, s.regs[EDI], 6, &mut r);
                         0
                     }
                     0x119bc0 => r.pick(&[0, 1, 2, 0x80]),
