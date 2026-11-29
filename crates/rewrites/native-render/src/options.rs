@@ -74,6 +74,41 @@ row_values!(
     AmbientOcclusion, "H2_AO", [Off = "off", Contact = "contact"]
 );
 
+impl TextureFiltering {
+    /// The anisotropy clamp the row raises plain fetches to (`None`: the
+    /// guest's own).
+    pub fn clamp(self) -> Option<u16> {
+        match self {
+            Self::Retail => None,
+            Self::X4 => Some(4),
+            Self::X8 => Some(8),
+            Self::X16 => Some(16),
+        }
+    }
+}
+
+/// The Texture Filtering row of the frame being drawn, set by
+/// `frame_graph::walk` and read where a stage's sampler is bound
+/// (`program::Gpu`): samplers are bind-group state, so a change reaches
+/// the next bind group and creates no pipeline.
+static TEXTURE_FILTERING: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+/// Makes `value` the row the next bindings read.
+pub fn set_texture_filtering(value: TextureFiltering) {
+    TEXTURE_FILTERING.store(value as u8, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The clamp of the row now drawing.
+pub fn texture_filtering_clamp() -> Option<u16> {
+    match TEXTURE_FILTERING.load(std::sync::atomic::Ordering::Relaxed) {
+        1 => TextureFiltering::X4,
+        2 => TextureFiltering::X8,
+        3 => TextureFiltering::X16,
+        _ => TextureFiltering::Retail,
+    }
+    .clamp()
+}
+
 /// The variable of the Lighting row (`H2_LIGHTING`): its review values
 /// `relight-on` and `relight-off` stay launch values with no row.
 pub const LIGHTING_VAR: &str = "H2_LIGHTING";
@@ -187,7 +222,6 @@ impl RenderOptions {
             ("Shadows", self.shadows != Shadows::Retail, self.shadows.name()),
             ("Reflections", self.reflections != Reflections::Retail, self.reflections.name()),
             ("Anti-Aliasing", self.anti_aliasing != AntiAliasing::Off, self.anti_aliasing.name()),
-            ("Texture Filtering", self.texture_filtering != TextureFiltering::Retail, self.texture_filtering.name()),
             ("Ambient Occlusion", self.ambient_occlusion != AmbientOcclusion::Off, self.ambient_occlusion.name()),
         ];
         rows.into_iter()
@@ -314,6 +348,21 @@ mod tests {
         assert_eq!(Preset::Enhanced.options(), Some(RenderOptions::ENHANCED));
         assert_eq!(Preset::Retail.options(), Some(RenderOptions::default()));
         assert_eq!(Preset::Custom.options(), None);
+    }
+
+    #[test]
+    fn texture_filtering_is_built_and_names_its_clamp() {
+        for v in TextureFiltering::ALL {
+            let o = RenderOptions { texture_filtering: *v, ..Default::default() };
+            assert_eq!(o.unbuilt(), None, "{}", v.name());
+        }
+        let clamps: Vec<_> = TextureFiltering::ALL.iter().map(|v| v.clamp()).collect();
+        assert_eq!(clamps, [None, Some(4), Some(8), Some(16)]);
+        for v in TextureFiltering::ALL {
+            set_texture_filtering(*v);
+            assert_eq!(texture_filtering_clamp(), v.clamp());
+        }
+        set_texture_filtering(TextureFiltering::Retail);
     }
 
     #[test]
