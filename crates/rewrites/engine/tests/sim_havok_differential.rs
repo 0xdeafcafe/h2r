@@ -5470,7 +5470,8 @@ const SH_BASE: u32 = 0x0073_0000;
 const SH_TIME: u32 = SH_BASE;
 const SH_RECORD: u32 = SH_BASE + 0x100;
 const SH_LIST: u32 = SH_BASE + 0x200;
-const SH_WORLD: u32 = SH_BASE + 0x300;
+const SH_WORLD: u32 = SH_BASE + 0x4000;
+const SH_INPUT: u32 = SH_BASE + 0x4400;
 const SH_ARRAYS: [u32; 2] = [SH_BASE + 0x400, SH_BASE + 0x500];
 const SH_BODIES: u32 = SH_BASE + 0x1000;
 const SH_ENTITIES: u32 = SH_BASE + 0x2000;
@@ -5490,15 +5491,22 @@ struct ShellCall {
     edi: u32,
     a0: u32,
     a1: u32,
+    a2: u32,
     mxcsr: u32,
 }
 
 /// The callees the lifted shell reaches, stubbed: entry, kind, stack
 /// arguments, bytes the callee pops.
-const SH_STUBS: [(u32, ShellCallee, u32, u32); 12] = [
+const SH_STUBS: [(u32, ShellCallee, u32, u32); 18] = [
     (0x0014_6bf0, ShellCallee::Pressure, 0, 0),
     (0x0032_12d6, ShellCallee::Control, 2, 0),
-    (0x0031_1100, ShellCallee::Step, 1, 4),
+    (0x0030_f6b0, ShellCallee::Pending, 0, 0),
+    (0x0031_7d30, ShellCallee::IslandCollide, 2, 8),
+    (0x0031_88c0, ShellCallee::IslandListeners, 3, 0),
+    (0x0030_fc30, ShellCallee::Merges, 0, 0),
+    (0x0030_cda0, ShellCallee::Queue, 0, 0),
+    (0x0031_87a0, ShellCallee::StepListeners, 2, 0),
+    (0x0030_fef0, ShellCallee::Integrate, 1, 4),
     (0x0032_12c5, ShellCallee::Clear, 0, 0),
     (0x0027_8f00, ShellCallee::Overflow, 0, 0),
     (0x001c_4260, ShellCallee::Bodies, 0, 0),
@@ -5580,6 +5588,21 @@ fn sh_world(r: &mut Rng, mem: &mut FlatMemory) {
             }
         }
     }
+    // The collide phase's world words (docs/engine/havok-collide.md).
+    word(mem, SH_WORLD + 0xc, [0u32, 1, 2, 3, u32::MAX][r.below(5) as usize]);
+    word(mem, SH_WORLD + 0x24, [0u32, 1, 2, u32::MAX][r.below(4) as usize]);
+    word(mem, SH_WORLD + 0xac, r.below(2));
+    word(mem, SH_WORLD + 0xc4, r.u32());
+    word(mem, SH_WORLD + 0xcc, SH_INPUT);
+    word(mem, SH_WORLD + 0xf4, r.below(2));
+    word(mem, SH_WORLD + 0x100, r.below(2));
+    assert!(mem.load(SH_WORLD + 0x12c, &[r.below(2) as u8, r.below(2) as u8]));
+    random_bytes(r, mem, SH_INPUT, 0x10);
+    word(mem, SH_WORLD + 0x17c, [0u32, 1, 3, 4, 0xffff_fffe][r.below(5) as usize]);
+    word(mem, SH_WORLD + 0x180, [0.5f32, 1.0, 0.0333, -2.0, 3.0e38][r.below(5) as usize].to_bits());
+    word(mem, 0x0048_0154, 0x10 * r.below(4));
+    let head = u32::from_le_bytes(mem.bytes[0x0048_0154..0x0048_0158].try_into().unwrap());
+    word(mem, 0x0048_0158, head);
     word(mem, SH_TABLE, SH_DESTRUCTOR);
     for k in 0..8 {
         let entry = SH_ENTRIES + 0x40 * k;
@@ -5612,14 +5635,18 @@ fn sh_word(bytes: &[u8], at: u32) -> u32 {
     u32::from_le_bytes(bytes[at as usize..at as usize + 4].try_into().unwrap())
 }
 
-fn sh_call(callee: ShellCallee, target: u32, ecx: u32, edi: u32, args: [u32; 2], bytes: &[u8], mxcsr: u32) -> ShellCall {
-    let (mut call, [a0, a1]) = (ShellCall { target, ecx: 0, edi: 0, a0: 0, a1: 0, mxcsr }, args);
+fn sh_call(callee: ShellCallee, target: u32, ecx: u32, edi: u32, args: [u32; 3], bytes: &[u8], mxcsr: u32) -> ShellCall {
+    let (mut call, [a0, a1, a2]) = (ShellCall { target, ecx: 0, edi: 0, a0: 0, a1: 0, a2: 0, mxcsr }, args);
     match callee {
         ShellCallee::Control => (call.a0, call.a1) = (a0, a1),
-        ShellCallee::Step => {
+        ShellCallee::Integrate => {
             call.ecx = ecx;
             (call.a0, call.a1) = (sh_word(bytes, a0), sh_word(bytes, a0 + 4));
         }
+        ShellCallee::Pending | ShellCallee::Merges | ShellCallee::Queue => call.ecx = ecx,
+        ShellCallee::IslandCollide => (call.ecx, call.a0, call.a1) = (ecx, a0, a1),
+        ShellCallee::IslandListeners => (call.a0, call.a1, call.a2) = (a0, a1, sh_norm(a2)),
+        ShellCallee::StepListeners => (call.a0, call.a1) = (a0, sh_norm(a1)),
         ShellCallee::Next | ShellCallee::Sync => call.ecx = sh_norm(ecx),
         ShellCallee::Special => call.a0 = a0,
         ShellCallee::Flag => (call.ecx, call.a0) = (ecx, sh_norm(a0)),
@@ -5646,7 +5673,7 @@ fn sh_lifted(code: &mut lifted::Original, mem: &mut FlatMemory, mut script: Shel
         let &(target, callee, count, pop) = SH_STUBS.iter().find(|s| s.0 == cpu.eip).unwrap();
         let sp = cpu.gpr[4];
         let arg = |i: u32| sh_word(&mem.bytes, sp + 4 + 4 * i);
-        let args = [if count > 0 { arg(0) } else { 0 }, if count > 1 { arg(1) } else { 0 }];
+        let args = [if count > 0 { arg(0) } else { 0 }, if count > 1 { arg(1) } else { 0 }, if count > 2 { arg(2) } else { 0 }];
         let (ecx, edi) = (cpu.gpr[1], cpu.gpr[7]);
         log.push(sh_call(callee, target, ecx, edi, args, &mem.bytes, cpu.mxcsr));
         let reply = script.reply(callee, ecx, args[0]);
@@ -5667,7 +5694,7 @@ fn sh_model(bytes: Vec<u8>, mut script: ShellScript, mxcsr: u32) -> (Vec<ShellCa
                 if let Some((and, or)) = want.mxcsr {
                     mx = (mx & and) | or;
                 }
-                let args = [want.args.first().copied().unwrap_or(0), want.args.get(1).copied().unwrap_or(0)];
+                let args = [want.args.first().copied().unwrap_or(0), want.args.get(1).copied().unwrap_or(0), want.args.get(2).copied().unwrap_or(0)];
                 let (ecx, edi) = (want.ecx.unwrap_or(0), want.edi.unwrap_or(0));
                 log.push(sh_call(want.callee, want.target, ecx, edi, args, &port.bytes, mx));
                 let reply = script.reply(want.callee, ecx, args[0]);
@@ -5688,7 +5715,10 @@ fn havok_shell_matches_lifted() {
     let mut code = image.original();
     code.prime(shell::ENTRY);
     code.prime(0x002e_90a0);
-    let (mut walked, mut pending, mut destroyed, mut empty) = (0, 0, 0, 0);
+    // The lifted wrapper and collide phase run for real; only their callees are stubbed.
+    code.prime(0x0031_1100);
+    code.prime(0x0030_fcb0);
+    let (mut walked, mut pending, mut destroyed, mut empty, mut islands, mut listeners) = (0, 0, 0, 0, 0, 0);
     for seed in 0..512u64 {
         let mut r = Rng(0x001c_3d30_0000 + seed);
         let mut mem = base.clone();
@@ -5716,6 +5746,11 @@ fn havok_shell_matches_lifted() {
         pending += lifted_log.iter().filter(|c| c.target == 0x0027_9740).count();
         destroyed += lifted_log.iter().filter(|c| c.target == SH_DESTRUCTOR).count();
         empty += usize::from(lifted_log.is_empty());
+        islands += lifted_log.iter().filter(|c| c.target == 0x0031_7d30).count();
+        listeners += lifted_log.iter().filter(|c| c.target == 0x0031_88c0).count();
     }
-    assert!(walked > 64 && pending > 64 && destroyed > 16 && empty > 16, "{walked} syncs, {pending} pending, {destroyed} destroyed, {empty} empty");
+    assert!(
+        walked > 64 && pending > 64 && destroyed > 16 && empty > 16 && islands > 128 && listeners > 64,
+        "{walked} syncs, {pending} pending, {destroyed} destroyed, {empty} empty, {islands} island collides, {listeners} listeners"
+    );
 }

@@ -16,7 +16,7 @@
 //! | 3 | timer object `[0x47f044]` set: the monitor stream's three calls | a named panic (the monitor is off, havok-world-design.md, "Rules and limits") |
 //! | 4 | `{dt, [0x45dbc0] / dt}` on the stack (the `divss` raises its sticky flags in MXCSR); `0x146bf0` | [`Callee::Pressure`], the flags as that call's MXCSR edit |
 //! | 5 | `_controlfp(0x9001f, 0x8001f)` | [`Callee::Control`] |
-//! | 6 | MXCSR `\|= 0x1f80`; `0x311100(world, &{dt, 1/dt})` | [`Callee::Step`], [`Want::mxcsr`] |
+//! | 6 | MXCSR `\|= 0x1f80`; `0x311100(world, &{dt, 1/dt})`, which is the collide phase `0x30fcb0` then the integrate phase `0x30fef0` | the two frames below, inline; [`Want::mxcsr`] on the first call after |
 //! | 7 | MXCSR `&= !0x3f`; `0x3212c5` (`_clearfp`) | [`Callee::Clear`], the MXCSR edit on that call |
 //! | 8 | `_controlfp(0x9001f, 0xfffff)`; `0x278f00`; `0x1c4260`; `0x146bf0` | [`Callee::Control`], [`Callee::Overflow`], [`Callee::Bodies`], [`Callee::Pressure`] |
 //! | 9 | timer object set: `0x2d8ab0` | the same named panic |
@@ -25,6 +25,15 @@
 //! | 12 | walk depth -= 1 | the same store |
 //! | 13 | the pending list `[rec + 8]`, cursor `+0x14`, count `+0xc`: each entry's count `[e + 6]` falls; at 0 `0x279740(e)` keeps it at 1 or its virtual `[[e]](1)` destroys it; then `0x30bc40(e, &byte)` and, when the byte is 0, `0x1c4a20(e)` | [`Callee::Special`], [`Callee::Destroy`], [`Callee::Flag`], [`Callee::Sync`] |
 //! | 14 | `0x278300` (edi = record): the list's tail, which resets cursor and count | [`Callee::Tail`] |
+//!
+//! The step wrapper `0x311100` and the collide phase `0x30fcb0` are Rust
+//! here too (slice HV3), over the registers retail uses: the collide
+//! phase's four step terms run on [`sim_havok::fp::X87`] under the control
+//! word `_controlfp` just set, and every island collide, pending pass,
+//! merge, queue and listener it calls is a callout ([`Callee::Pending`] to
+//! [`Callee::Integrate`]). The hooks at `0x311100` and `0x30fcb0` stay
+//! installed only for the lifted save and revert bracket `0x1c2b10`, which
+//! steps once per checkpoint (HV11 deletes that caller and the hooks).
 //!
 //! The float environment is the one thing no callout carries today:
 //! the shell's `stmxcsr`, `or`, `ldmxcsr` and the `and` after the step
@@ -92,8 +101,20 @@ pub enum Callee {
     Pressure,
     /// `0x3212d6`: `_controlfp(new, mask)`.
     Control,
-    /// `0x311100`: the world step (thiscall, `ret 4`).
-    Step,
+    /// `0x30f6b0`: the pending operations pass (thiscall world).
+    Pending,
+    /// `0x317d30`: one island's collide (thiscall island, `(broadphase, input)`, `ret 8`).
+    IslandCollide,
+    /// `0x3188c0`: the island listeners (cdecl `(world, island, step)`).
+    IslandListeners,
+    /// `0x30fc30`: the pending merges (thiscall world).
+    Merges,
+    /// `0x30cda0`: the operation queue (thiscall world).
+    Queue,
+    /// `0x3187a0`: the step listeners (cdecl `(world, step)`).
+    StepListeners,
+    /// `0x30fef0`: the integrate phase (thiscall world, `ret 4`).
+    Integrate,
     /// `0x3212c5`: `_clearfp`.
     Clear,
     /// `0x278f00`: Halo's overflow handling.
@@ -125,10 +146,16 @@ const fn declared(entry: u32, name: &'static str, reads: StoreSet, writes: Store
 /// The callees the row declares, indexed by [`Callee`]. The step, the
 /// overflow handling and the destructor may run any Halo callback, so they
 /// read and write both stores; the sync writes the object it names.
-pub const CALLEES: [Declared; 12] = [
+pub const CALLEES: [Declared; 18] = [
     declared(0x0014_6bf0, "physics_pressure_check", PHYSICS, PHYSICS),
     declared(0x0032_12d6, "controlfp", StoreSet::EMPTY, StoreSet::EMPTY),
-    declared(0x0031_1100, "havok_world_step", BOTH, BOTH),
+    declared(0x0030_f6b0, "havok_pending_pass", BOTH, BOTH),
+    declared(0x0031_7d30, "havok_island_collide", BOTH, BOTH),
+    declared(0x0031_88c0, "havok_island_listeners", BOTH, BOTH),
+    declared(0x0030_fc30, "havok_pending_merges", BOTH, BOTH),
+    declared(0x0030_cda0, "havok_operation_queue", BOTH, BOTH),
+    declared(0x0031_87a0, "havok_step_listeners", BOTH, BOTH),
+    declared(0x0030_fef0, "havok_integrate_phase", BOTH, BOTH),
     declared(0x0032_12c5, "clearfp", StoreSet::EMPTY, StoreSet::EMPTY),
     declared(0x0027_8f00, "physics_overflow", BOTH, BOTH),
     declared(0x001c_4260, "bodies_to_objects", PHYSICS, BOTH),
@@ -145,7 +172,13 @@ pub const CALLEES: [Declared; 12] = [
 pub const GUEST_CALLS: &[u32] = &[
     0x0014_6bf0,
     0x0032_12d6,
-    0x0031_1100,
+    0x0030_f6b0,
+    0x0031_7d30,
+    0x0031_88c0,
+    0x0030_fc30,
+    0x0030_cda0,
+    0x0031_87a0,
+    0x0030_fef0,
     0x0032_12c5,
     0x0027_8f00,
     0x001c_4260,
@@ -214,6 +247,21 @@ enum Stage {
     Start,
     Control,
     Step,
+    /// The first pending pass returned.
+    CollideIslands,
+    /// Island `i`'s collide is next.
+    IslandCall { i: u32 },
+    /// Island `i`'s collide returned.
+    IslandReturned { i: u32 },
+    /// Island `i`'s listeners returned.
+    ListenersReturned { i: u32 },
+    /// The islands are done: the lock bytes and the second pending pass.
+    AfterIslands,
+    Merges,
+    Queue,
+    LastPending,
+    StepListeners,
+    Integrate,
     Clear,
     ControlAfter,
     Overflow,
@@ -250,12 +298,16 @@ pub struct Shell {
     stage: Stage,
     world: u32,
     record: u32,
+    /// The physics world the step runs, `[0x51e9a4]`.
+    step_world: u32,
+    /// The MXCSR edit the step's first call carries.
+    edit: Option<(u32, u32)>,
 }
 
 impl Shell {
     /// A shell whose locals ([`FRAME`] bytes) are at `block`.
     pub fn new(block: u32) -> Self {
-        Shell { block, stage: Stage::Start, world: 0, record: 0 }
+        Shell { block, stage: Stage::Start, world: 0, record: 0, step_world: 0, edit: None }
     }
 
     /// The next call, or [`Next::Done`]. `eax` is the last call's return
@@ -296,11 +348,99 @@ impl Shell {
                     return Ok(Next::Call(Want::new(Callee::Control).args(&CONTROL_BEFORE)));
                 }
                 Stage::Step => {
+                    // `0x311100`, then `0x30fcb0`'s entry.
                     let world = m.u32(WORLD)?;
+                    self.step_world = world;
+                    self.edit = Some((u32::MAX, MXCSR_MASKS));
+                    stream_off(m, "at the collide phase's entry")?;
+                    collide_terms(m, world, self.block.wrapping_add(STEP_ARGS))?;
+                    let pending = m.u32(world.wrapping_add(W_PENDING))?;
+                    m.set_u8(world.wrapping_add(W_LOCK), 1)?;
+                    self.stage = Stage::CollideIslands;
+                    if pending as i32 > 0 {
+                        return Ok(self.call(Want::new(Callee::Pending).ecx(world)));
+                    }
+                }
+                Stage::CollideIslands => {
+                    let w = self.step_world;
+                    let count = m.u32(w.wrapping_add(W_ISLAND_COUNT))?;
+                    m.set_u8(w.wrapping_add(W_COLLIDING), 1)?;
+                    self.stage = if count as i32 <= 0 { Stage::AfterIslands } else { Stage::IslandCall { i: 0 } };
+                }
+                Stage::IslandCall { i } => {
+                    let w = self.step_world;
+                    let broadphase = m.u32(w.wrapping_add(W_BROADPHASE))?;
+                    let islands = m.u32(w.wrapping_add(W_ISLANDS))?;
+                    let island = m.u32(islands.wrapping_add(i.wrapping_mul(4)))?;
+                    self.stage = Stage::IslandReturned { i };
+                    let want = Want::new(Callee::IslandCollide).ecx(island).args(&[broadphase, w.wrapping_add(W_INPUT)]);
+                    return Ok(self.call(want));
+                }
+                Stage::IslandReturned { i } => {
+                    let w = self.step_world;
+                    if m.u32(w.wrapping_add(W_ISLAND_LISTENERS))? == 0 {
+                        self.stage = self.next_island(m, i)?;
+                        continue;
+                    }
+                    stream_off(m, "before the island listeners")?;
+                    let islands = m.u32(w.wrapping_add(W_ISLANDS))?;
+                    m.set_u8(w.wrapping_add(W_COLLIDING), 0)?;
+                    let island = m.u32(islands.wrapping_add(i.wrapping_mul(4)))?;
+                    self.stage = Stage::ListenersReturned { i };
+                    let step = self.block.wrapping_add(STEP_ARGS);
+                    return Ok(self.call(Want::new(Callee::IslandListeners).args(&[w, island, step])));
+                }
+                Stage::ListenersReturned { i } => {
+                    let w = self.step_world;
+                    m.set_u8(w.wrapping_add(W_COLLIDING), 1)?;
+                    stream_off(m, "after the island listeners")?;
+                    self.stage = self.next_island(m, i)?;
+                }
+                Stage::AfterIslands => {
+                    let w = self.step_world;
+                    let pending = m.u32(w.wrapping_add(W_PENDING))?;
+                    m.set_u8(w.wrapping_add(W_COLLIDING), 0)?;
+                    m.set_u8(w.wrapping_add(W_LOCK), 0)?;
+                    self.stage = Stage::Merges;
+                    if pending as i32 > 0 {
+                        return Ok(self.call(Want::new(Callee::Pending).ecx(w)));
+                    }
+                }
+                Stage::Merges => {
+                    let w = self.step_world;
+                    self.stage = Stage::Queue;
+                    if m.u32(w.wrapping_add(W_MERGES))? != 0 {
+                        return Ok(self.call(Want::new(Callee::Merges).ecx(w)));
+                    }
+                }
+                Stage::Queue => {
+                    let w = self.step_world;
+                    self.stage = Stage::LastPending;
+                    if m.u32(w.wrapping_add(W_QUEUE))? != 0 {
+                        return Ok(self.call(Want::new(Callee::Queue).ecx(w)));
+                    }
+                }
+                Stage::LastPending => {
+                    let w = self.step_world;
+                    self.stage = Stage::StepListeners;
+                    if m.u32(w.wrapping_add(W_PENDING))? as i32 > 0 {
+                        return Ok(self.call(Want::new(Callee::Pending).ecx(w)));
+                    }
+                }
+                Stage::StepListeners => {
+                    let w = self.step_world;
+                    stream_off(m, "before the step listeners")?;
+                    self.stage = Stage::Integrate;
+                    let step = self.block.wrapping_add(STEP_ARGS);
+                    return Ok(self.call(Want::new(Callee::StepListeners).args(&[w, step])));
+                }
+                Stage::Integrate => {
+                    let w = self.step_world;
+                    // `0x30feba`: the collide phase returns into the wrapper.
+                    stream_off(m, "at the collide phase's exit")?;
                     self.stage = Stage::Clear;
-                    let mut want = Want::new(Callee::Step).ecx(world).args(&[self.block.wrapping_add(STEP_ARGS)]);
-                    want.mxcsr = Some((u32::MAX, MXCSR_MASKS));
-                    return Ok(Next::Call(want));
+                    let step = self.block.wrapping_add(STEP_ARGS);
+                    return Ok(self.call(Want::new(Callee::Integrate).ecx(w).args(&[step])));
                 }
                 Stage::Clear => {
                     self.stage = Stage::ControlAfter;
@@ -420,6 +560,21 @@ impl Shell {
         }
     }
 
+    /// A call, carrying the MXCSR edit the step owes its first one.
+    fn call(&mut self, mut want: Want) -> Next {
+        if want.mxcsr.is_none() {
+            want.mxcsr = self.edit.take();
+        }
+        Next::Call(want)
+    }
+
+    /// `0x30fe31`: the island count is read again after every island.
+    fn next_island(&self, m: &dyn GuestMemory, i: u32) -> Result<Stage, MemFault> {
+        let i = i.wrapping_add(1);
+        let count = m.u32(self.step_world.wrapping_add(W_ISLAND_COUNT))?;
+        Ok(if (i as i32) < count as i32 { Stage::IslandCall { i } } else { Stage::AfterIslands })
+    }
+
     /// The loop's test: another entry while the cursor, advanced, is below
     /// the count (both signed), else the tail.
     fn pending(&self, m: &dyn GuestMemory) -> Result<Stage, MemFault> {
@@ -427,6 +582,84 @@ impl Shell {
         let count = m.u32(self.record.wrapping_add(0xc))?;
         Ok(if (cursor.wrapping_add(1) as i32) < count as i32 { Stage::Entry } else { Stage::Tail { record: self.record } })
     }
+}
+
+/// The world words the collide phase reads and writes
+/// (docs/engine/havok-collide.md).
+const W_ISLANDS: u32 = 0x08;
+const W_ISLAND_COUNT: u32 = 0x0c;
+const W_PENDING: u32 = 0x24;
+const W_ISLAND_LISTENERS: u32 = 0xac;
+const W_BROADPHASE: u32 = 0xc4;
+const W_INPUT_SOURCE: u32 = 0xcc;
+const W_MERGES: u32 = 0xf4;
+const W_QUEUE: u32 = 0x100;
+const W_LOCK: u32 = 0x12c;
+const W_COLLIDING: u32 = 0x12d;
+const W_INPUT: u32 = 0x140;
+const W_STEP: u32 = 0x150;
+const W_SCALED_DT: u32 = 0x170;
+const W_SCALED_RATE: u32 = 0x174;
+const W_ITERATIONS: u32 = 0x17c;
+const W_SCALE: u32 = 0x180;
+const W_SCALED_DT_COPY: u32 = 0x198;
+const W_SCALED_RATE_COPY: u32 = 0x19c;
+const W_ITERATION_DT: u32 = 0x1a0;
+const W_RATE_TERM: u32 = 0x1a4;
+/// The step functions' timer stream: on while `head < end`, and each step
+/// function would then append a record.
+pub const STREAM_HEAD: u32 = 0x0048_0154;
+pub const STREAM_END: u32 = 0x0048_0158;
+/// The x87 control word `_controlfp(0x9001f, 0x8001f)` leaves: 53-bit
+/// precision, round to nearest, every exception masked.
+pub const X87_CONTROL: u16 = 0x027f;
+
+/// `cmp [head], [end]; jb`: a live stream is a gap, named.
+fn stream_off(m: &dyn GuestMemory, when: &str) -> Result<(), MemFault> {
+    let (head, end) = (m.u32(STREAM_HEAD)?, m.u32(STREAM_END)?);
+    assert!(head >= end, "physics.step: the timer stream is on ({head:#x} < {end:#x}) {when}; its records have no port");
+    Ok(())
+}
+
+/// `0x0030fce2..0x0030fd76`: the step copy, the input copy and the four
+/// step terms, in retail's order of loads and stores. The x87 runs at
+/// [`X87_CONTROL`]: each operand is a binary32 widened to binary64 (or an
+/// integer), each product is rounded to 53 bits, and each term is stored
+/// as binary32, as retail's `fld`, `fmul`, `fild` and `fstp m32` do.
+/// `step` holds `{dt, 1 / dt}`.
+fn collide_terms(m: &mut dyn GuestMemory, w: u32, step: u32) -> Result<(), MemFault> {
+    let at = |off: u32| w.wrapping_add(off);
+    let source = m.u32(at(W_INPUT_SOURCE))?;
+    let dt = m.u32(step)?;
+    let rate = m.u32(step.wrapping_add(4))?;
+    m.set_u32(at(W_STEP), dt)?;
+    m.set_u32(at(W_STEP + 4), rate)?;
+    for i in 0..3 {
+        let v = m.u32(source.wrapping_add(4 * i))?;
+        m.set_u32(at(W_INPUT + 4 * i), v)?;
+    }
+    let v = m.u32(source.wrapping_add(0xc))?;
+    m.set_u32(at(W_INPUT + 0xc), v)?;
+
+    let mut x = sim_havok::fp::X87::new(X87_CONTROL);
+    let wide = |bits: u32| f64::from(f32::from_bits(bits)).to_bits();
+    let mut mul = |a: u64, b: u64| -> u32 {
+        let r = x.mul(a, b).unwrap_or_else(|| panic!("physics.step: an x87 fault in a collide term ({a:#x} * {b:#x})"));
+        (f64::from_bits(r) as f32).to_bits()
+    };
+    let scale = m.u32(at(W_SCALE))?;
+    let iterations = f64::from(m.u32(at(W_ITERATIONS))? as i32).to_bits();
+    let scaled_dt = mul(wide(dt), wide(scale));
+    m.set_u32(at(W_SCALED_DT), scaled_dt)?;
+    let scaled_rate = mul(iterations, wide(rate));
+    m.set_u32(at(W_SCALED_RATE), scaled_rate)?;
+    m.set_u32(at(W_SCALED_DT_COPY), scaled_dt)?;
+    m.set_u32(at(W_SCALED_RATE_COPY), scaled_rate)?;
+    let iteration_dt = mul(iterations, wide(scaled_dt));
+    m.set_u32(at(W_ITERATION_DT), iteration_dt)?;
+    let rate_term = mul(wide(scale), wide(scaled_rate));
+    m.set_u32(at(W_RATE_TERM), rate_term)?;
+    Ok(())
 }
 
 /// The monitor stream is off: a live timer object is a gap, named.
@@ -472,12 +705,14 @@ mod tests {
 
     fn guest(world: u32) -> FakeGuest {
         let mut g = FakeGuest::new();
-        for page in [0x0051_e000, 0x0051_0000, 0x0047_f000, 0x0046_1000, 0x0045_d000, BLOCK, REC, TIME_RECORD, WORLD_OBJECT] {
+        for page in [0x0051_e000, 0x0051_0000, 0x0047_f000, 0x0046_1000, 0x0045_d000, 0x0048_0000, BLOCK, REC, TIME_RECORD, WORLD_OBJECT] {
             g.map(page, 0x1000);
         }
         g.put_u32(WORLD, world).put_u32(TIME, TIME_RECORD).put_f32(TIME_RECORD + 4, 0.25).put_f32(ONE, 1.0);
         g.put_u32(STEP_RECORD, REC).put_u32(REC + 0xc, 0).put_u32(REC + 0x14, u32::MAX);
         g.put_u8(MONITOR_BYTE, 0x55).put_u16(WALK_DEPTH, 7);
+        // The timer stream is off; the world's input record is its own page's tail.
+        g.put_u32(STREAM_HEAD, 0x10).put_u32(STREAM_END, 0x10).put_u32(WORLD_OBJECT + W_INPUT_SOURCE, WORLD_OBJECT + 0x800);
         g
     }
 
@@ -508,10 +743,10 @@ mod tests {
         let mut g = guest(WORLD_OBJECT);
         let calls = run(&mut g, |_, _| 0);
         let order: Vec<_> = calls.iter().map(|w| w.callee).collect();
-        assert_eq!(order, [C::Pressure, C::Control, C::Step, C::Clear, C::Control, C::Overflow, C::Bodies, C::Pressure, C::Next, C::Tail]);
+        assert_eq!(order, [C::Pressure, C::Control, C::Integrate, C::Clear, C::Control, C::Overflow, C::Bodies, C::Pressure, C::Next, C::Tail]);
         assert_eq!(calls[1].args, CONTROL_BEFORE);
         assert_eq!(calls[4].args, CONTROL_AFTER);
-        assert_eq!((calls[2].ecx, calls[2].target, calls[2].mxcsr), (Some(WORLD_OBJECT), 0x0031_1100, Some((u32::MAX, 0x1f80))));
+        assert_eq!((calls[2].ecx, calls[2].target, calls[2].mxcsr), (Some(WORLD_OBJECT), 0x0030_fef0, Some((u32::MAX, 0x1f80))));
         assert_eq!(calls[3].mxcsr, Some((!0x3f, 0)));
         assert_eq!(calls.iter().filter(|w| w.mxcsr.is_some()).count(), 2, "only the step and the clear edit MXCSR");
         assert_eq!(calls[9].edi, Some(REC));
@@ -519,6 +754,51 @@ mod tests {
         assert_eq!(calls[2].args, [BLOCK + STEP_ARGS]);
         assert_eq!((g.f32(BLOCK).unwrap(), g.f32(BLOCK + 4).unwrap()), (0.25, 4.0));
         assert_eq!((g.u8(MONITOR_BYTE).unwrap(), g.u8(REC + 0x18).unwrap(), g.u16(WALK_DEPTH).unwrap()), (0, 0, 7));
+    }
+
+    #[test]
+    fn the_collide_phase_calls_its_passes_in_retails_order() {
+        let mut g = guest(WORLD_OBJECT);
+        let w = WORLD_OBJECT;
+        let (islands, a, b) = (w + 0x400, 0x0060_3500, 0x0060_3600);
+        let input = w + 0x800;
+        g.put_u32(w + W_ISLANDS, islands).put_u32(islands, a).put_u32(islands + 4, b);
+        g.put_u32(w + W_ISLAND_COUNT, 2).put_u32(w + W_PENDING, 3).put_u32(w + W_ISLAND_LISTENERS, 1);
+        g.put_u32(w + W_BROADPHASE, 0xb0b0).put_u32(w + W_MERGES, 1).put_u32(w + W_QUEUE, 1);
+        g.put_u32(w + W_ITERATIONS, 4).put_f32(w + W_SCALE, 0.5);
+        g.put_u32(input, 1).put_u32(input + 4, 2).put_u32(input + 8, 3).put_u32(input + 0xc, 4);
+        let calls = run(&mut g, |_, _| 0);
+        let order: Vec<_> = calls.iter().map(|c| c.callee).take_while(|c| *c != C::Clear).skip(2).collect();
+        assert_eq!(
+            order,
+            [
+                C::Pending, C::IslandCollide, C::IslandListeners, C::IslandCollide, C::IslandListeners, C::Pending, C::Merges, C::Queue,
+                C::Pending, C::StepListeners, C::Integrate,
+            ]
+        );
+        let at = |n: usize| &calls[2 + n];
+        assert_eq!(at(0).mxcsr, Some((u32::MAX, 0x1f80)), "the first call after the control word carries the edit");
+        assert_eq!(calls.iter().filter(|c| c.mxcsr.is_some()).count(), 2);
+        assert_eq!((at(1).ecx, at(1).args.clone()), (Some(a), vec![0xb0b0, w + W_INPUT]));
+        assert_eq!(at(2).args, [w, a, BLOCK + STEP_ARGS]);
+        assert_eq!((at(3).ecx, at(4).args.clone()), (Some(b), vec![w, b, BLOCK + STEP_ARGS]));
+        assert_eq!(at(9).args, [w, BLOCK + STEP_ARGS]);
+        // The step and input copies and the four terms: dt 0.25, 4 iterations, scale 0.5.
+        let f = |off: u32| g.f32(w + off).unwrap();
+        assert_eq!((f(W_STEP), f(W_STEP + 4)), (0.25, 4.0));
+        assert_eq!((g.u32(w + W_INPUT).unwrap(), g.u32(w + W_INPUT + 0xc).unwrap()), (1, 4));
+        assert_eq!((f(W_SCALED_DT), f(W_SCALED_RATE), f(W_ITERATION_DT), f(W_RATE_TERM)), (0.125, 16.0, 0.5, 8.0));
+        assert_eq!((f(W_SCALED_DT_COPY), f(W_SCALED_RATE_COPY)), (0.125, 16.0));
+        // The lock bytes are released and the collide byte is clear.
+        assert_eq!((g.u8(w + W_LOCK).unwrap(), g.u8(w + W_COLLIDING).unwrap()), (0, 0));
+    }
+
+    #[test]
+    #[should_panic(expected = "physics.step: the timer stream is on")]
+    fn a_live_timer_stream_stops_the_step_by_name() {
+        let mut g = guest(WORLD_OBJECT);
+        g.put_u32(STREAM_HEAD, 0).put_u32(STREAM_END, 0x10);
+        run(&mut g, |_, _| 0);
     }
 
     #[test]

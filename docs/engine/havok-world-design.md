@@ -1,6 +1,6 @@
 # The Havok world in Rust: end state and slices
 
-Status: Design. Slices HV1 (the physics address space and the overflow marks) and HV2 (row 11's shell) are built; HV3 to HV12 are not.
+Status: Design. Slices HV1 (the physics address space and the overflow marks) and HV2 (row 11's shell) are built; HV3 is built for its first two frames (the step wrapper and the collide phase); the other ten frames and HV4 to HV12 are not.
 Code: `crates/rewrites/sim-havok/src/space.rs` (`Space`), `crates/rewrites/sim-havok/src/overflow.rs` (`used`, `open`, `close`), `crates/rewrites/engine/src/havok_shell.rs` (`Shell`, `ROW`). Tests: `the_overflow_marks_match_the_lifted_hooks`, `havok_shell_matches_lifted` (`crates/rewrites/engine/tests/sim_havok_differential.rs`), the unit tests in `havok_shell.rs`.
 Switch: none.
 
@@ -146,7 +146,7 @@ code per lane, less where ports exist (**S**).
 |---|---|---:|---|---:|
 | **HV1** space and overflow marks | `Space`; overflow use `0x147090`; the marks `0x278e60`, `0x278e80`, `0x278eb0`, `0x278ed0` | 0.25 KB, 5 fns | built | 0 |
 | **HV2** row 11's shell | `0x1c3d30` as a `World` row: 20 call sites, 12 callees (one a virtual); the MXCSR edit on a call (`GuestCall::mxcsr`); the x87 control word set by the lifted `_controlfp` the shell calls; the heap imported once when the row leaves (`import_callout` skips `Physics`) | 0.5 KB, 1 fn | built | 0 |
-| **HV3** step frames | `0x311100`, `0x30fcb0`, `0x317d30`, `0x3175e0`, `0x317950`, `0x317c00`, `0x3173f0`, `0x30f6b0`, `0x30fc30`, `0x30cda0`, `0x3187a0`, `0x3188c0` as plain functions under `advance` | 3.7 KB, 12 fns | as register-level frame replays | 1 |
+| **HV3** step frames (built: `0x311100` and `0x30fcb0`, in `engine::havok_shell`; their hooks stay while the lifted checkpoint bracket `0x1c2b10` calls `0x311100`, until HV11) | `0x311100`, `0x30fcb0`, `0x317d30`, `0x3175e0`, `0x317950`, `0x317c00`, `0x3173f0`, `0x30f6b0`, `0x30fc30`, `0x30cda0`, `0x3187a0`, `0x3188c0` as plain functions under `advance` | 3.7 KB, 12 fns | as register-level frame replays | 1 |
 | **HV4** integrate and solve, direct | `0x30fef0`, `0x316b30`, `0x316a20`, `0x318830`, `0x30ce20`, `0x30d400`; the solver `0x31c100..0x320560`; motions `0x319430..0x31b9e0`; the constraint base | 30 KB, 121 fns | yes, behind arms | 1 |
 | **HV5** island bookkeeping | pending operations, merge, split `0x30e720`, deactivate `0x30cc60`, entity and constraint removal, agent creation and release, activation, in `0x30a000..0x30fcb0` and `0x316a20..0x319110` | 15 KB in the step (**S**) of 31 KB | no | 2 |
 | **HV6** broadphase | `0x2e0000..0x2e6600`: add, remove, the batch update `0x2e0350`, pair lists, phantom overlaps | 25.5 KB, 61 fns | batch update (3.1 KB) | 1 |
@@ -184,7 +184,7 @@ no tolerance exists.
 |---|---|---|
 | HV1 | `the_overflow_marks_match_the_lifted_hooks` | lifted `0x278e60` to `0x278ed0` stepping into `0x147090`, over seeded directories: all RAM, `eax` |
 | HV2 | `havok_shell_matches_lifted` | lifted `0x1c3d30` with callees stubbed and logged: callee order, operands, x87 control word and MXCSR at each call, RAM |
-| HV3 | one per frame, `step_frames_match_lifted` | lifted entry with the next level stubbed and logged; then the 12 frame replays as a second oracle before they are deleted |
+| HV3 | `havok_shell_matches_lifted` (the wrapper and the collide phase run lifted beside the model, their callees stubbed); one per remaining frame, `step_frames_match_lifted` | lifted entry with the next level stubbed and logged; then the 12 frame replays as a second oracle before they are deleted |
 | HV4 | the existing `integrate_phases_match_the_lifted_phase`, `contact_islands_match_the_lifted_integrate`, `joint_islands_match_the_lifted_entry`, `the_integrate_phase_corpus_holds_for_600_steps`, called through `advance` | all RAM outside the dead stack, solver buffer included |
 | HV5 | `island_edits_match_lifted` | seeded worlds through merge, split, removal and deactivation with the lifted allocator live: all RAM, so heap addresses and free-list order |
 | HV6 | `broadphase_matches_lifted` | seeded add, move and remove sequences: new-pair and deleted-pair order, all RAM |
