@@ -852,7 +852,7 @@ mod players {
     /// lookups and the manager's initialiser, bind and track lookup are Rust
     /// on our side and run lifted on the other; what the manager still calls
     /// is listed by address.
-    pub const SLOT: [Leaf; 8] = [
+    pub const SLOT: [Leaf; 7] = [
         Leaf(fp::STATE_EVENT, "", 3, 12),
         Leaf(fp::CHANNEL_EVENT, "a", 3, 12),
         Leaf(fp::TAG_EVENT, "", 1, 4), // edi is 0 in its low word; the high word is stale
@@ -860,7 +860,6 @@ mod players {
         Leaf(0x1dbc80, "a", 8, 32),
         Leaf(0x1cb3b0, "is", 1, 4),
         Leaf(0x1daea0, "d", 1, 4),
-        Leaf(0x1c69b0, "s", 0, 0),
     ];
 
     #[test]
@@ -902,7 +901,7 @@ mod players {
     /// up. The slot clear `168311`, the seat id `166561`, the channel reset
     /// `1c63f0` and the slot's last step `16840e` are Rust on our side and
     /// run lifted on the other.
-    pub const FINISH: [Leaf; 11] = [
+    pub const FINISH: [Leaf; 10] = [
         Leaf(0x1cb5f0, "a", 4, 16),
         Leaf(fin::SLOT_EVENT, "", 2, 8),
         Leaf(0x1dbc80, "a", 8, 32),
@@ -910,7 +909,6 @@ mod players {
         Leaf(0x1cb3b0, "is", 1, 4),
         Leaf(0x1daea0, "d", 1, 4),
         Leaf(fin::FMOD, "ff", 0, 0),
-        Leaf(0x1c69b0, "s", 0, 0),
         Leaf(fp::CHANNEL_EVENT, "a", 3, 12),
         Leaf(fin::POSE, "", 2, 8),
         Leaf(fp::TAG_EVENT, "", 1, 4),
@@ -1235,6 +1233,91 @@ mod players {
         assert_eq!(ours, lifted_calls, "{why}: the leaves' calls");
         same_ram(mem, &run.guest, why);
         ours.len()
+    }
+
+    #[test]
+    fn first_person_channel_event_mask_matches_lifted() {
+        use engine::animation_manager::{CHANNEL_EVENT_MASK, Channel, RESOLVE_ELEMENT};
+
+        let Some(ram) = image_ram() else { return };
+        let image = lifted::image::Image::get().expect("image");
+        const CHANNEL: u32 = 0x0070_0000;
+        const ELEMENT: u32 = 0x0070_1000;
+        const EVENTS: u32 = 0x0070_2000;
+        const TAGS: u32 = 0x0070_3000;
+        for (case, (bound, speed, current, count)) in [
+            (false, 1.0f32, 2.0f32, 6u32),
+            (true, 1.0, 2.0, 6),
+            (true, -1.0, 2.0, 6),
+            (true, 1.0, 9.0, 3),
+            (true, -1.0, -3.0, 6),
+            (true, 1.0, f32::NAN, 6),
+            (true, 1.0, 2.0, 0),
+        ].into_iter().enumerate() {
+            let mut mem = ram.clone();
+            let clip = if bound { 0x0001_ffffu32 } else { u32::MAX };
+            put(&mut mem, 0x004e_3b44, &TAGS.to_le_bytes());
+            put(&mut mem, TAGS + 8, &ELEMENT.to_le_bytes());
+            put(&mut mem, CHANNEL + 4, &clip.to_le_bytes());
+            put(&mut mem, CHANNEL + 0x16, &0xffffu16.to_le_bytes());
+            put(&mut mem, CHANNEL + 0x18, &speed.to_le_bytes());
+            put(&mut mem, CHANNEL + 0x1c, &current.to_le_bytes());
+            put(&mut mem, ELEMENT + 0x14, &7i16.to_le_bytes());
+            put(&mut mem, ELEMENT + 0x4c, &count.to_le_bytes());
+            put(&mut mem, ELEMENT + 0x50, &EVENTS.to_le_bytes());
+            for (i, frame) in [-2i16, 0, 2, 5, 8, 9].into_iter().enumerate() {
+                let address = EVENTS + 4 * i as u32;
+                put(&mut mem, address, &[[0, 1, 2, 17, 32, 5][i], 0]);
+                put(&mut mem, address + 2, &frame.to_le_bytes());
+            }
+            put(&mut mem, STACK, &EXIT.to_le_bytes());
+            let mut guest = FakeGuest::new();
+            guest.put(0, &mem.bytes);
+            let run = entry::testing::run(
+                &|cx| Box::pin(async move {
+                    Channel(CHANNEL).update_event_mask(&cx, 0).await?;
+                    Ok(entry::Ret::new(0, 0))
+                }),
+                guest,
+                Regs { esp: STACK, ..Default::default() },
+                |call, _| {
+                    assert_eq!(call.target, RESOLVE_ELEMENT);
+                    assert_eq!(call.edx, Some(ELEMENT));
+                    assert_eq!(call.args.as_slice(), &[clip]);
+                    Regs { eax: ELEMENT, ..Default::default() }
+                },
+            );
+            assert!(run.result.is_ok(), "{:?}", run.result);
+
+            let mut code = image.original();
+            code.prime(CHANNEL_EVENT_MASK);
+            let mut cpu = Cpu {
+                gpr: [0, 0, 0, 0, STACK, 0, CHANNEL, 0],
+                eip: CHANNEL_EVENT_MASK,
+                eflags: 0x2,
+                mxcsr: 0x1f80,
+                ..Default::default()
+            };
+            let mut calls = 0;
+            for _ in 0..1000 {
+                match lifted::code::step(&mut code, &mut cpu, &mut mem).unwrap() {
+                    Flow::Call { target: RESOLVE_ELEMENT, continuation } => {
+                        assert_eq!(cpu.gpr[2], ELEMENT);
+                        let sp = cpu.gpr[4];
+                        assert_eq!(mem.read_u32(sp + 4).unwrap(), clip);
+                        cpu.gpr[0] = ELEMENT;
+                        cpu.gpr[4] = sp + 8;
+                        cpu.eip = continuation;
+                        calls += 1;
+                    }
+                    Flow::Return { target: EXIT } => break,
+                    _ => {}
+                }
+            }
+            assert_eq!(cpu.eip, EXIT, "event mask case {case}");
+            assert_eq!(calls, run.calls.len());
+            same_ram(&mem, &run.guest, &format!("event mask case {case}"));
+        }
     }
 
     #[test]

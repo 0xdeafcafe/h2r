@@ -42,10 +42,10 @@
 #
 # The seats' rows 26 to 29 are `World` rows (slice S1b): the screen shake and
 # the countdown requests declare no callee; the HUD, row 28, declares four
-# (`engine::players_phases::hud`) and first person, row 26, 12 that touch
+# (`engine::players_phases::hud`) and first person, row 26, 11 that touch
 # stores and the CRT `fmod` that touches none (`engine::players_phases::row`),
 # each reading the players and the objects and writing the players and the
-# seats: 16 lines in each of the three.
+# seats: 15 lines in each of the three.
 
 [port_rows]
 rng = 2
@@ -81,10 +81,10 @@ seats = 0
 
 [callout_rows]
 rng = 31
-objects = 71
+objects = 70
 physics = 1
 anim = 1
-players = 49
+players = 48
 sound = 2
 effects = 11
 ai = 3
@@ -93,4 +93,4 @@ ext = 3
 lights = 3
 game = 21
 input = 2
-seats = 16
+seats = 15

@@ -260,7 +260,7 @@ call, so no other sim group finishes before it.
 | Folds | rows 1, 2, 18 and 26 to 29; the 31 callees of `engine::players_seam` become functions of `sim_players`; the record apply `0x683a0` becomes `sim_players::apply_input` |
 | Seams closed | the players store's 33 callout lines and 9 port lines; the seats' 5 |
 | Built | rows 1, 2, 18 are `World` rows ([sim-world.md](sim-world.md)). Rows 27 to 29 (screen shake, HUD, countdown requests) are `World` rows too: the HUD's four callees are declared callouts that pass `ebx` the record and `esi` the user; the seats' store is guest memory reached through the callout handle until a typed `Seats` store holds it. The ledger: port lines objects 4, players 6, game 3, seats 3; callout lines objects 59, players 37, seats 4 |
-| Open | row 26 (`first_person`, a `World` row over 13 declared guest callouts for the animation manager, events, pose and `fmod`; its local-player input and blend track use `sim_players::seats::first_person`), the control update `0x185be0`, the action builder `0x186ab0` and the aim targets (`0x1a4900`, `0x1a4c00`, `0x1a5370`) are register-level seats of `engine::sim_seats`, not yet typed rows |
+| Open | row 26 (`first_person`, a `World` row over 12 declared guest callouts for the animation manager, events, pose and `fmod`; its local-player input and blend track use `sim_players::seats::first_person`), the control update `0x185be0`, the action builder `0x186ab0` and the aim targets (`0x1a4900`, `0x1a4c00`, `0x1a5370`) are register-level seats of `engine::sim_seats`, not yet typed rows |
 | Not ported | the retail update record (`TickInput` replaces it); profile and controller sign-in; XPP |
 
 ### Game engine and modes

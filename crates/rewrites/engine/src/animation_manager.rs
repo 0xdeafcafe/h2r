@@ -9,7 +9,7 @@ mod advance;
 use advance::Advance;
 pub use advance::DISPATCH_EVENTS;
 
-use sim_anim::manager_channels::{BlendSide, BlendTimer, ChannelStatus, ClipRef, Playback, clip_duration};
+use sim_anim::manager_channels::{BlendSide, BlendTimer, ChannelStatus, ClipRef, EventWindow, Playback, clip_duration};
 
 const ONE: u32 = 0x45dbc0;
 pub const RESOLVE_ELEMENT: u32 = 0x1daea0;
@@ -129,12 +129,42 @@ impl Channel {
             }
             Ok(())
         })?;
-        cx.call(
-            GuestCall::new(CHANNEL_EVENT_MASK)
-                .reserve(below)
-                .esi(self.0),
-        )
-        .await?;
+        self.update_event_mask(cx, below).await
+    }
+
+    /// Recompute the pending event mask from the active clip's frame events.
+    pub async fn update_event_mask(self, cx: &impl Host, below: u32) -> Result<(), EntryError> {
+        cx.write(|memory| memory.set_u16(self.at(0x16), 0))?;
+        let Some(element) = self.element(cx, below.wrapping_add(16)).await? else {
+            return Ok(());
+        };
+        cx.write(|memory| self.scan_frame_events(memory, element))?;
+        Ok(())
+    }
+
+    fn scan_frame_events(self, memory: &mut dyn GuestMemory, element: u32) -> Result<(), MemFault> {
+        let mut mxcsr = 0x1f80;
+        let speed = memory.u32(self.at(0x18))?;
+        let current = memory.u32(self.at(0x1c))?;
+        let limit = if simd::comiss(&mut mxcsr, speed, 0).expect("masked SSE") == 0 {
+            let count = memory.u16(element.wrapping_add(0x14))? as i16;
+            let frames = sim_core::det::from_int(i32::from(count));
+            simd::addss(&mut mxcsr, frames.into(), memory.u32(ONE)?).expect("masked SSE") as u32
+        } else {
+            0
+        };
+        let window = EventWindow::new(current, limit, &mut mxcsr);
+        let count = memory.u32(element.wrapping_add(0x4c))? as i32;
+        for i in 0..count {
+            let table = memory.u32(element.wrapping_add(0x50))?;
+            let event = table.wrapping_add((i as u32).wrapping_mul(4));
+            let frame = memory.u16(event.wrapping_add(2))? as i16;
+            if window.contains(frame, &mut mxcsr) {
+                let event_bit = 1u32 << (memory.u8(event)? & 31);
+                let mask = self.at(0x16);
+                memory.set_u16(mask, memory.u16(mask)? | event_bit as u16)?;
+            }
+        }
         Ok(())
     }
 
@@ -316,7 +346,6 @@ pub(crate) const INSTALL_TRANSITION: u32 = 0x1cd070;
 /// call. Their callers' lists leave these out.
 pub const GUEST_CALLS: &[u32] = &[
     RESOLVE_ELEMENT,
-    CHANNEL_EVENT_MASK,
     LOOKUP_GRAPH_CLIP,
     REMAP_CLIP,
     INSTALL_TRANSITION,

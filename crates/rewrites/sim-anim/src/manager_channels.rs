@@ -94,6 +94,30 @@ impl EventEndpoints {
     }
 }
 
+/// The event scan runs between the current frame and the direction's
+/// endpoint. The endpoint equal to the current frame is excluded.
+pub struct EventWindow {
+    start: u32,
+    end: u32,
+    endpoints: EventEndpoints,
+}
+
+impl EventWindow {
+    pub fn new(current: u32, limit: u32, mxcsr: &mut u32) -> Self {
+        let forward = simd::comiss(mxcsr, current, limit).expect("masked SSE") == 0;
+        let (start, end) = if forward { (limit, current) } else { (current, limit) };
+        let comparison = simd::ucomiss(mxcsr, start, current).expect("masked SSE");
+        Self { start, end, endpoints: EventEndpoints::from_current_frame_comparison(comparison) }
+    }
+
+    pub fn contains(&self, frame: i16, mxcsr: &mut u32) -> bool {
+        let frame = sim_core::det::from_int(i32::from(frame));
+        let low = simd::comiss(mxcsr, frame, self.start).expect("masked SSE");
+        self.endpoints.past_start(low)
+            && self.endpoints.before_end(simd::comiss(mxcsr, self.end, frame).expect("masked SSE"))
+    }
+}
+
 /// Runtime status, separate from the playback configuration.
 #[derive(Clone, Copy, Debug)]
 pub struct ChannelStatus(pub u8);
