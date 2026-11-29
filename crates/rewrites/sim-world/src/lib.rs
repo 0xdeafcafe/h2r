@@ -5,8 +5,10 @@
 //! Float rules are `sim-core`'s: `clippy.toml` bans `mul_add`.
 #![deny(clippy::disallowed_methods)]
 
+pub mod cache;
 pub mod ext;
 pub mod hash;
+pub mod net;
 pub mod pool;
 pub mod rng;
 pub mod save;
