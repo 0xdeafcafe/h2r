@@ -69,7 +69,7 @@ fn cleanup(target: u32) -> u32 {
         // The pickup scan's candidate.
         0x0015_0e30 => 8,
         // The action builder's and the interaction search's callees.
-        0x0012_be90 | 0x000c_85c0
+        0x000c_85c0
         | 0x000c_8960 | 0x0037_3b6a => 0,
         0x0014_8fff => 4,
         0x0018_7510 | 0x0015_1110 | 0x0015_1780 | 0x0015_16c0 | 0x0015_1430
@@ -98,7 +98,6 @@ fn answer(target: u32, boundary: u32, case: u32) -> Answer {
             0x0014_de70 => 2,
             // The builder's dialog and block tests: blocked one case in three.
             0x0014_8fff => u32::from(case % 3 == 0),
-            0x0012_be90 => 0,
             0x000c_85c0 => u32::from(case % 5 != 4),
             0x000c_8960 => [0xffff, 1][case as usize % 2],
             // The interaction query's count, at most the fixture's seven.
@@ -159,7 +158,7 @@ fn segment(code: &mut lifted::Original, cpu: &mut Cpu, mem: &mut FlatMemory) -> 
                 if matches!((target, continuation),
                     (0x001a_6d30, 0x001a_5003) | (0x000b_af40, 0x001a_49d4)
                         | (0x0015_5760, 0x001a_490f | 0x0018_6d2f))
-                    || matches!(target, 0x0014_d040 | 0x000c_fe40 | 0x000c_dff0)
+                    || matches!(target, 0x0014_d040 | 0x000c_fe40 | 0x000c_dff0 | 0x0012_be90)
                     || sim_seats::leaf::Leaf::ALL.iter().any(|l| l.target() == target) =>
             {
                 inside_leaf += 1;
@@ -883,6 +882,13 @@ fn build_fixture(m: &mut FlatMemory, _: &mut Cpu, case: u32) {
     word(m, camera + 0xc, callback);
     float(m, camera + 4, if case == 4 { f32::NAN } else { 0.0 });
     byte_at(m, 0x0051_ec10, u8::from(case == 5));
+    byte_at(m, 0x004e_d39d, u8::from(case == 7));
+    byte_at(m, 0x0054_7f73, u8::from(case == 4));
+    for flag in [0x0054_7f6e, 0x0054_7f6f, 0x0054_7f72, 0x0054_7f70, 0x0054_7f71, 0x0054_7f76] {
+        byte_at(m, flag, 0);
+    }
+    word(m, 0x004e_6470, if case == 8 { 1 } else { u32::MAX });
+    word(m, 0x004e_64a0, u32::from(case == 11));
     word(m, SETTINGS, PHASE);
     word(m, PHASE + 0xf4, RECORDS + 0x2800);
     half_at(m, RECORDS + 0x2800 + 0x6e, 3);

@@ -292,12 +292,7 @@ fn advance_master(m: &mut dyn GuestMemory, g: u32, elapsed_ms: i32, seconds: f32
 
 /// `0x12be90`: a script-side transition still holds the cinematic fade.
 fn cinematic_barrier(m: &dyn GuestMemory) -> Result<bool, MemFault> {
-    for flag in [0x004e_d39d, 0x0054_7f73, 0x0054_7f6e, 0x0054_7f6f, 0x0054_7f72, 0x0054_7f70, 0x0054_7f71, 0x0054_7f76] {
-        if m.u8(flag)? != 0 {
-            return Ok(true);
-        }
-    }
-    Ok(m.u32(0x004e_6470)? as i32 > 0 || m.u32(0x004e_64a0)? as i32 > 0)
+    engine::sim_seats::input::cinematic_barrier(|a| m.u8(a), |a| m.u32(a))
 }
 
 fn advance_classes(m: &mut dyn GuestMemory, states: u32, seconds: f32) -> Result<(), MemFault> {

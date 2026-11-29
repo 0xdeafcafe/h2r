@@ -44,7 +44,6 @@ use x87::abi::{arith_op, unary_op};
 
 pub const GUEST_CALLS: &[u32] = &[
     DIALOG_TEST,
-    INPUT_BLOCKED,
     FMOD,
     CONTROL_UPDATE,
     WEAPON_SELECT,
@@ -57,7 +56,7 @@ pub const GUEST_CALLS: &[u32] = &[
 pub const BUILD: u32 = 0x0018_6ab0;
 /// The return sites of the body's calls, sorted.
 pub const SITES: &[u32] = &[
-    0x186b1b, 0x186b24, 0x186b2b, 0x186c05, 0x186d4a,
+    0x186b1b, 0x186b24, 0x186c05, 0x186d4a,
     0x186d70, 0x186e03, 0x186f0f, 0x186feb, 0x187002,
 ];
 const TEXT: std::ops::Range<u32> = BUILD..0x0018_709b;
@@ -65,7 +64,6 @@ const TEXT: std::ops::Range<u32> = BUILD..0x0018_709b;
 /// The callees, in the body's order.
 pub const CONTROL_UPDATE: u32 = super::look::UPDATE;
 pub const DIALOG_TEST: u32 = 0x0014_8fff;
-pub const INPUT_BLOCKED: u32 = 0x0012_be90;
 pub const WEAPON_SELECT: u32 = 0x000c_deb0;
 pub const ZOOM_ALLOWED: u32 = 0x000c_85c0;
 pub const ZOOM_NEXT: u32 = 0x000c_8960;
@@ -181,9 +179,12 @@ fn step(c: &mut CpuAbi, m: &mut impl Memory, pc: u32) -> Result {
         }
         0x186b24 => {
             c.edx = byte(c.edx, c.eax as u8);
-            m.call(c, INPUT_BLOCKED, 0x186b2b)
+            let cinematic = super::input::cinematic_barrier(|a| m.u8(a), |a| m.u32(a))?;
+            push(c, m, 0x186b2b)?;
+            c.esp = sp;
+            c.eax = byte(c.eax, u8::from(cinematic));
+            blocked(c, m, sp)
         }
-        0x186b2b => blocked(c, m, sp),
         0x186c05 => {
             c.ebx = m.u32(OBJECT_HEADER)?;
             m.set_u8(at(c.ebp, 0x2a), c.eax as u8)?;
