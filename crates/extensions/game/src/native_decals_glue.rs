@@ -242,8 +242,8 @@ impl MapData {
             .position(|&s| s == PACKED_SEMANTIC)
             .filter(|&r| (1..16).contains(&r))
             .ok_or("its program 0 reads no register of the packed semantic")?;
-        // The game view gives the matrix rows, the viewport scale, the
-        // packing scale and the fog ramps `c[12..17]`
+        // The game view gives the matrix rows, the viewport, the packing
+        // scale, the camera's position and the fog ramps `c[12..17]`
         // ([`program::GAME_VIEW_GIVEN`]); a program reading any other
         // register would draw from a value nobody gives.
         if let Some(why) = program::ungiven_view_read(&microcode, &program::GAME_VIEW_GIVEN) {
