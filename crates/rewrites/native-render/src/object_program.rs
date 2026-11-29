@@ -270,8 +270,178 @@ pub fn object_layer_pass(
     object_pass_with(pass, imp, properties, microcode, provided, fetch, false, true)
 }
 
+/// [`compile_object_pass`] once per distinct input: a map's models repeat
+/// the same shader implementations over the same vertex programs, and the
+/// loader compiled each again per model (and per camouflage shader per
+/// model), refusals included. Equal inputs give an equal result, so the
+/// first compile serves the rest ([`PassMemo`]).
 #[allow(clippy::too_many_arguments)]
 fn object_pass_with(
+    pass: map::TagId,
+    imp: &ResolvedImplementation,
+    properties: &[AnimatedProperty],
+    microcode: &[u8],
+    provided: u16,
+    fetch: [shaders::vsh::InputFetch; 16],
+    lightmap: bool,
+    blends: bool,
+) -> Result<ObjectPass, String> {
+    let key = PassInputs { pass, imp, properties, microcode, provided, fetch, lightmap, blends };
+    PASS_MEMO.get_or_compile(&key, || {
+        compile_object_pass(pass, imp, properties, microcode, provided, fetch, lightmap, blends)
+    })
+}
+
+/// Everything [`compile_object_pass`] reads.
+#[derive(Clone, Copy)]
+struct PassInputs<'a> {
+    pass: map::TagId,
+    imp: &'a ResolvedImplementation,
+    properties: &'a [AnimatedProperty],
+    microcode: &'a [u8],
+    provided: u16,
+    fetch: [shaders::vsh::InputFetch; 16],
+    lightmap: bool,
+    blends: bool,
+}
+
+impl PassInputs<'_> {
+    fn hash(&self) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        (self.pass, self.imp.index, self.imp.vertex_shader, self.properties.len()).hash(&mut h);
+        self.imp.pixel_shader.hash(&mut h);
+        (self.microcode, self.provided, self.fetch, self.lightmap, self.blends).hash(&mut h);
+        h.finish()
+    }
+}
+
+/// [`PassInputs`] kept.
+struct OwnedPassInputs {
+    pass: map::TagId,
+    imp: ResolvedImplementation,
+    properties: Vec<AnimatedProperty>,
+    microcode: Vec<u8>,
+    provided: u16,
+    fetch: [shaders::vsh::InputFetch; 16],
+    lightmap: bool,
+    blends: bool,
+}
+
+impl OwnedPassInputs {
+    fn is(&self, k: &PassInputs<'_>) -> bool {
+        self.pass == k.pass
+            && self.provided == k.provided
+            && self.fetch == k.fetch
+            && self.lightmap == k.lightmap
+            && self.blends == k.blends
+            && self.microcode == k.microcode
+            && self.properties == k.properties
+            && self.imp == *k.imp
+    }
+}
+
+type MemoEntries = std::collections::HashMap<u64, Vec<(OwnedPassInputs, Result<ObjectPass, String>)>>;
+
+/// The compiled object passes of this process's loads, by input. The load
+/// that made them empties it ([`clear_pass_memo`]), so a map's results do
+/// not outlive its load.
+pub struct PassMemo {
+    entries: std::sync::Mutex<Option<MemoEntries>>,
+    hits: std::sync::atomic::AtomicU64,
+    misses: std::sync::atomic::AtomicU64,
+}
+
+/// Past this many results the memo starts again: a bound, not a working
+/// size (a multiplayer map's distinct passes are a few thousand).
+const PASS_MEMO_LIMIT: usize = 20_000;
+
+impl PassMemo {
+    pub const fn new() -> Self {
+        Self {
+            entries: std::sync::Mutex::new(None),
+            hits: std::sync::atomic::AtomicU64::new(0),
+            misses: std::sync::atomic::AtomicU64::new(0),
+        }
+    }
+
+    fn get_or_compile(
+        &self,
+        key: &PassInputs<'_>,
+        compile: impl FnOnce() -> Result<ObjectPass, String>,
+    ) -> Result<ObjectPass, String> {
+        use std::sync::atomic::Ordering::Relaxed;
+        let hash = key.hash();
+        {
+            let guard = self.entries.lock().unwrap_or_else(|e| e.into_inner());
+            let found = guard.as_ref().and_then(|m| m.get(&hash)).and_then(|b| b.iter().find(|(k, _)| k.is(key)));
+            if let Some((_, result)) = found {
+                self.hits.fetch_add(1, Relaxed);
+                return result.clone();
+            }
+        }
+        // Compiled outside the lock: loads on other threads (the first
+        // person's) are not held behind this one.
+        self.misses.fetch_add(1, Relaxed);
+        let result = compile();
+        let mut guard = self.entries.lock().unwrap_or_else(|e| e.into_inner());
+        let map = guard.get_or_insert_with(Default::default);
+        if map.values().map(Vec::len).sum::<usize>() >= PASS_MEMO_LIMIT {
+            map.clear();
+        }
+        let bucket = map.entry(hash).or_default();
+        if !bucket.iter().any(|(k, _)| k.is(key)) {
+            let owned = OwnedPassInputs {
+                pass: key.pass,
+                imp: key.imp.clone(),
+                properties: key.properties.to_vec(),
+                microcode: key.microcode.to_vec(),
+                provided: key.provided,
+                fetch: key.fetch,
+                lightmap: key.lightmap,
+                blends: key.blends,
+            };
+            bucket.push((owned, result.clone()));
+        }
+        result
+    }
+
+    /// Forgets every result (the counters stay).
+    pub fn clear(&self) {
+        *self.entries.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
+
+    /// Compiles made and compiles served from the memo.
+    pub fn counts(&self) -> (u64, u64) {
+        use std::sync::atomic::Ordering::Relaxed;
+        (self.misses.load(Relaxed), self.hits.load(Relaxed))
+    }
+}
+
+impl Default for PassMemo {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+static PASS_MEMO: PassMemo = PassMemo::new();
+
+/// Empties the process's object pass memo: called as a map's object load
+/// starts and ends.
+pub fn clear_pass_memo() {
+    PASS_MEMO.clear();
+}
+
+/// The memo's counters, named as `render.scene` lists them:
+/// `native_object_pass_compiled` (compiles made) and
+/// `native_object_pass_reused` (compiles avoided).
+pub fn pass_memo_counters() -> impl Iterator<Item = (&'static str, u64)> {
+    let (compiled, reused) = PASS_MEMO.counts();
+    [("native_object_pass_compiled", compiled), ("native_object_pass_reused", reused)].into_iter()
+}
+
+#[allow(clippy::too_many_arguments)]
+fn compile_object_pass(
     pass: map::TagId,
     imp: &ResolvedImplementation,
     properties: &[AnimatedProperty],
@@ -1912,4 +2082,49 @@ pub(crate) mod tests {
         assert!(e.contains("default texture"), "{e}");
     }
 
+
+    /// A map's models repeat the same implementation over the same vertex
+    /// program: the second compile of equal inputs is the first's result
+    /// and compiles nothing, a refusal included; a different input
+    /// compiles on its own.
+    #[test]
+    fn equal_pass_inputs_compile_once_per_load() {
+        let memo = PassMemo::new();
+        let fetch = [shaders::vsh::InputFetch::Float; 16];
+        let (imp, code, tag) = (lit(), rigid_program(), map::TagId(0xe000_0001));
+        let made = std::cell::Cell::new(0);
+        let compile = |provided: u16| {
+            let key = PassInputs {
+                pass: tag, imp: &imp, properties: &[], microcode: &code, provided, fetch, lightmap: true, blends: false,
+            };
+            memo.get_or_compile(&key, || {
+                made.set(made.get() + 1);
+                compile_object_pass(tag, &imp, &[], &code, provided, fetch, true, false)
+            })
+        };
+        let first = compile(WORLD).unwrap();
+        let again = compile(WORLD).unwrap();
+        assert_eq!(first.program.wgsl, again.program.wgsl);
+        assert_eq!(first.words, again.words);
+        // Other registers supplied: its own compile.
+        let _ = compile(WORLD & !1);
+        let _ = compile(WORLD & !1);
+        assert_eq!(made.get(), 2);
+        assert_eq!(memo.counts(), (2, 2));
+        // A refusal is kept too.
+        let refused = |memo: &PassMemo, made: &mut u32| {
+            let mut bad = lit();
+            bad.vertex_shader = None;
+            let microcode = [0u8; 4];
+            let k = PassInputs { pass: tag, imp: &bad, properties: &[], microcode: &microcode, provided: 0, fetch, lightmap: true, blends: false };
+            memo.get_or_compile(&k, || { *made += 1; Err("refused".into()) })
+        };
+        let mut n = 0;
+        assert_eq!(refused(&memo, &mut n).unwrap_err(), "refused");
+        assert_eq!(refused(&memo, &mut n).unwrap_err(), "refused");
+        assert_eq!(n, 1);
+        memo.clear();
+        let _ = compile(WORLD);
+        assert_eq!(made.get(), 3, "a cleared memo compiles again");
+    }
 }

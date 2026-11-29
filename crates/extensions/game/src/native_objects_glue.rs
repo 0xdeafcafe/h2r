@@ -1637,6 +1637,15 @@ pub(crate) fn draws_write_depth_stencil<'a>(draws: impl IntoIterator<Item = &'a 
     })
 }
 
+/// Empties the object pass memo when the load ends, however it ends.
+struct MemoGuard;
+
+impl Drop for MemoGuard {
+    fn drop(&mut self) {
+        native_render::object_program::clear_pass_memo();
+    }
+}
+
 /// Visit every object definition in the mounted tag index, including
 /// definitions whose first instance will spawn after activation.
 fn load_objects(
@@ -1656,6 +1665,10 @@ fn load_objects(
     };
     let _timer = timeline::setup::Stage::Objects.worker();
     let _scope = mem_watch::scope("native.objects.load");
+    // The load's compiled passes are shared by its models and dropped with
+    // it (`object_program::PassMemo`).
+    native_render::object_program::clear_pass_memo();
+    let _memo = MemoGuard;
     let retire = match native_map::retire_queue() {
         Ok(queue) => queue,
         Err(error) => {
@@ -1966,6 +1979,18 @@ fn override_materials(o: &mut Opened) -> Vec<HashMap<u16, LitMaterial>> {
         logging::info!(target: "native_objects", "{} shaders with camouflage passes compile over every model's parts", found.len());
     }
     found
+}
+
+/// Logs, once per implementation and reason, a taken material's
+/// implementation that did not build. A material index is local to its
+/// model, so the same refusal came once per model of a map (a map load's
+/// log repeated the `c[29]` lines by the hundred).
+fn log_implementation_refusal(material: u16, implementation: usize, why: &str) {
+    static SEEN: Mutex<Option<HashSet<(usize, String)>>> = Mutex::new(None);
+    let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
+    if seen.get_or_insert_with(HashSet::new).insert((implementation, why.to_owned())) {
+        logging::warn!(target: "native_objects", "material {material} implementation {implementation} not built: {why} (each reason logged once)");
+    }
 }
 
 /// Logs, once per shader and layer, why an override shader's passes
@@ -2290,7 +2315,7 @@ fn lit_parts(o: &mut Opened, geo: &RenderModelGeometry, materials: &HashMap<u16,
     // A taken material that lost an implementation: a record picking it
     // is a logged gap (`frame.rs`), so the reason is named here.
     for (material, implementation, why) in &build.implementation_refused {
-        eprintln!("native-objects: material {material} implementation {implementation} not built: {why}");
+        log_implementation_refusal(*material, *implementation, why);
     }
     // A record can override any drawn part, including one whose own
     // material has no base pass.
