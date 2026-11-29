@@ -21,6 +21,7 @@ pub mod base_hud;
 pub mod census;
 pub mod engine_object;
 pub mod feature;
+pub mod firefight;
 pub mod gate;
 pub mod guest;
 pub mod header;

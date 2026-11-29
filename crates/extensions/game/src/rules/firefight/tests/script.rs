@@ -2,22 +2,21 @@
 //! the fake world plays is replayed through a fresh script over what it
 //! observed, and gives the same commands.
 
-mod common;
-
+use crate::rules::firefight::{FirefightHost, GameState, PlayerSeen, ZoneSeen};
 use std::collections::BTreeSet;
 
-use common::*;
-use firefight::director::{Kill, PlayerSeen, ZoneSeen};
-use firefight::{
-    Command, Count, Def, Difficulty, Drop, Observed, Outcome, Refusal, ScriptDirector, Settings,
+use super::common::*;
+use ::firefight::director::{Kill};
+use ::firefight::{
+    Command, Count, Def, Difficulty, Drop, Outcome, Refusal, Settings,
     Side, Skull, SquadSpec, builtin,
 };
-use rules::vm::RulesExt;
+use ::rules::vm::RulesExt;
 
 /// Feeds one observed sequence to a fresh script and returns the commands
 /// with their tick. A script error fails the replay.
-fn replay(def: &Def, settings: &Settings, observed: &[Observed]) -> Vec<(u32, Command)> {
-    let mut script = ScriptDirector::new(def.clone(), settings.clone()).unwrap();
+fn replay(def: &Def, settings: &Settings, observed: &[GameState]) -> Vec<(u32, Command)> {
+    let mut script = FirefightHost::start(def.clone(), settings.clone()).unwrap();
     let mut log = Vec::new();
     for (tick, seen) in observed.iter().enumerate() {
         let tick = tick as u32;
@@ -42,7 +41,7 @@ fn check(
     limit: u32,
     script: impl FnMut(u32, &mut World),
 ) -> Run {
-    let mut director = ScriptDirector::new(def.clone(), settings.clone()).unwrap();
+    let mut director = FirefightHost::start(def.clone(), settings.clone()).unwrap();
     let mut world = World::new(players, zones);
     let run = run(&mut director, &mut world, limit, script, |_, _, _, _, _| {});
     assert_eq!(replay(def, settings, &run.observed), run.commands);
@@ -88,11 +87,11 @@ fn everyone_dead_finishes_lost_and_then_nothing() {
         }
     });
     assert_eq!(run.outcome, Some(Outcome::Lost));
-    let mut script = ScriptDirector::new(def, settings(1)).unwrap();
+    let mut script = FirefightHost::start(def, settings(1)).unwrap();
     for (tick, seen) in run.observed.iter().enumerate() {
         script.step(tick as u32, seen);
     }
-    assert!(script.step(5, &Observed::default()).is_empty());
+    assert!(script.step(5, &GameState::default()).is_empty());
 }
 
 #[test]
@@ -325,7 +324,7 @@ fn resumed_script_state_replays_the_same_commands() {
     let (def, original) = random_match(9, |_, _, _, _, _| {});
     let settings = settings(9);
     let split = original.observed.len() / 2;
-    let mut script = ScriptDirector::new(def.clone(), settings.clone()).unwrap();
+    let mut script = FirefightHost::start(def.clone(), settings.clone()).unwrap();
     let mut commands = Vec::new();
     for (tick, seen) in original.observed[..split].iter().enumerate() {
         let tick = tick as u32;
@@ -333,7 +332,7 @@ fn resumed_script_state_replays_the_same_commands() {
     }
     let bytes = script.ext().encode();
     let ext = RulesExt::decode(&bytes).unwrap();
-    let mut resumed = ScriptDirector::resume(def, &settings, ext).unwrap();
+    let mut resumed = FirefightHost::resume(def, &settings, ext).unwrap();
     assert_eq!(resumed.state(), script.state());
     for (tick, seen) in original.observed.iter().enumerate().skip(split) {
         let tick = tick as u32;
@@ -405,7 +404,7 @@ fn two_team_ends_replay_the_same_commands() {
                 if tick == 4 {
                     world.players.insert(players - 1, false);
                 }
-                for slot in 0..firefight::director::SQUAD_SLOTS {
+                for slot in 0..::firefight::director::SQUAD_SLOTS {
                     if world.squads[slot].0 > 0 && tick - world.squads[slot].1 == 3 {
                         world.kill_squad(slot, killer);
                     }
@@ -566,9 +565,9 @@ fn allies_count_toward_the_actor_cap() {
     // The same set under a cap of five is refused: the wave and its allies
     // do not fit together.
     def.caps.live_actors_by_players = vec![(4, 5)];
-    let kit = firefight::Limits::new(["elite", "marine"]);
+    let kit = ::firefight::Limits::new(["elite", "marine"]);
     assert!(matches!(
-        firefight::validate(&def, &kit),
+        ::firefight::validate(&def, &kit),
         Err(Refusal::WaveOverCap { actors: 6, cap: 5, .. })
     ));
 }
@@ -638,7 +637,7 @@ fn ally_rules_give_the_same_commands() {
     for seed in 0..16u64 {
         let players = 1 + (seed % 4) as u8;
         let def = ally_def(2);
-        let mut director = ScriptDirector::new(def.clone(), settings(seed)).unwrap();
+        let mut director = FirefightHost::start(def.clone(), settings(seed)).unwrap();
         let mut world = World::new(players, eight_zones());
         let cap = director.cap(players);
         let run = run(
@@ -662,7 +661,7 @@ fn ally_rules_give_the_same_commands() {
         for round in &mut def.rounds {
             round.allies = vec![ally_squad("marine", 0, 2, 2), ally_squad("marine", 0, 1, 1)];
         }
-        let mut director = ScriptDirector::new(def.clone(), settings(seed)).unwrap();
+        let mut director = FirefightHost::start(def.clone(), settings(seed)).unwrap();
         let mut world = World::new(2 + (seed % 5) as u8, eight_zones());
         let mut sides = BTreeSet::new();
         let run = run(
@@ -672,7 +671,7 @@ fn ally_rules_give_the_same_commands() {
             random_script(seed),
             |_, director, _, _, _| {
                 for slot in director.state().slots {
-                    if let firefight::director::Slot::Placed { ally: true, target, .. } = slot {
+                    if let ::firefight::director::Slot::Placed { ally: true, target, .. } = slot {
                         sides.insert(target);
                     }
                 }
@@ -702,7 +701,7 @@ fn an_ally_placement_is_followed_by_the_team_it_serves() {
 #[test]
 fn state_reports_allies_apart_from_enemies() {
     let def = ally_def(1);
-    let mut director = ScriptDirector::new(def, settings(3)).unwrap();
+    let mut director = FirefightHost::start(def, settings(3)).unwrap();
     let mut world = World::new(3, two_zones());
     let (mut apart, mut most_allies, mut most_enemies) = (false, 0, 0);
     run(

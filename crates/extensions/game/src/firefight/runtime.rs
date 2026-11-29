@@ -500,7 +500,7 @@ impl Game for GuestGame<'_> {
     }
     /// As [`Game::set_lives`]: the engine keeps no team pool, so a team's is
     /// the director's, which spends it on that team's respawns and holds
-    /// them at 0 (`ScriptDirector::set_team_pool`).
+    /// them at 0 (`FirefightHost::set_team_pool`).
     fn set_team_lives(&mut self, _team: u8, _pool: u16) -> anyhow::Result<()> {
         Ok(())
     }
@@ -1887,7 +1887,7 @@ fn pods_state(game: &Match) -> wire::Pods {
     }
 }
 
-fn director(d: &::firefight::ScriptDirector, game: &Match) -> wire::Director {
+fn director(d: &crate::rules::firefight::FirefightHost, game: &Match) -> wire::Director {
     let s = d.state();
     let (phase, phase_tick) = phase_name(s.phase);
     let teams = usize::from(d.def().teams).clamp(1, MAX_TEAMS);

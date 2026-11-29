@@ -2,14 +2,13 @@
 //! clear at a new set, set skulls that arrive at sets 2 to 4 and stay;
 //! drops by zone role; and the script's commands over a replay.
 
-mod common;
-
+use crate::rules::firefight::{FirefightHost, GameState};
 use std::collections::BTreeSet;
 
-use common::*;
-use firefight::director::ZoneSeen;
-use firefight::{
-    Command, Count, Def, Drop, Observed, Outcome, ScriptDirector, SetRules, Settings, Skull,
+use super::common::*;
+use crate::rules::firefight::ZoneSeen;
+use ::firefight::{
+    Command, Count, Def, Drop, Outcome, SetRules, Settings, Skull,
     ZoneRole, builtin,
 };
 
@@ -36,7 +35,7 @@ fn endless_def() -> Def {
 }
 
 fn play(def: &Def, settings: &Settings, limit: u32, players: u8, zones: Vec<ZoneSeen>) -> Run {
-    let mut director = ScriptDirector::new(def.clone(), settings.clone()).unwrap();
+    let mut director = FirefightHost::start(def.clone(), settings.clone()).unwrap();
     let mut world = World::new(players, zones);
     run(&mut director, &mut world, limit, kill_at_age_three, |_, _, _, _, _| {})
 }
@@ -260,7 +259,7 @@ fn an_endless_game_only_ends_lost() {
     // With no lives, the only player dies in the second set's fighting.
     let mut empty = def.clone();
     empty.lives.pool_start = 0;
-    let mut director = ScriptDirector::new(empty, settings(1)).unwrap();
+    let mut director = FirefightHost::start(empty, settings(1)).unwrap();
     let mut world = World::new(1, two_zones());
     let lost = run(
         &mut director,
@@ -281,8 +280,8 @@ fn an_endless_game_only_ends_lost() {
     );
 }
 
-fn replay(def: &Def, settings: &Settings, observed: &[Observed]) -> Vec<(u32, Command)> {
-    let mut script = ScriptDirector::new(def.clone(), settings.clone()).unwrap();
+fn replay(def: &Def, settings: &Settings, observed: &[GameState]) -> Vec<(u32, Command)> {
+    let mut script = FirefightHost::start(def.clone(), settings.clone()).unwrap();
     let mut log = Vec::new();
     for (tick, seen) in observed.iter().enumerate() {
         let tick = tick as u32;
@@ -308,7 +307,7 @@ fn sets_give_the_same_commands() {
     let endless = builtin::definitions().into_iter().find(|def| def.set.endless).unwrap();
     assert_eq!(endless.name, "Endless");
     let quick = quick_builtins().into_iter().find(|def| def.name == "Endless").unwrap();
-    let mut director = ScriptDirector::new(quick.clone(), settings(5)).unwrap();
+    let mut director = FirefightHost::start(quick.clone(), settings(5)).unwrap();
     let mut world = World::new(3, eight_zones());
     let run = run(&mut director, &mut world, 40_000, random_script(5), |_, _, _, _, _| {});
     assert_eq!(replay(&quick, &settings(5), &run.observed), run.commands);
@@ -318,12 +317,12 @@ fn sets_give_the_same_commands() {
 fn a_role_no_zone_carries_is_refused_by_name() {
     let mut def = small_def(1, true);
     def.rounds[0].waves[1].squads[0].drop = Drop::Role(ZoneRole::Heavy);
-    let kit = firefight::Limits::new(["elite"]);
-    firefight::validate(&def, &kit).unwrap();
+    let kit = ::firefight::Limits::new(["elite"]);
+    ::firefight::validate(&def, &kit).unwrap();
     let line_only = kit.with_zone_roles(ZoneRole::Line.bit() | ZoneRole::Flank.bit());
     assert_eq!(
-        firefight::validate(&def, &line_only),
-        Err(firefight::Refusal::Invalid {
+        ::firefight::validate(&def, &line_only),
+        Err(::firefight::Refusal::Invalid {
             field: "drop",
             reason: "a squad's zone role is carried by no zone of the kit",
         })

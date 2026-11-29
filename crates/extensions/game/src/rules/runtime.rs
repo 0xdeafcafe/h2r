@@ -827,6 +827,20 @@ fn save(r: &mut Running, store: &mut dyn Store) -> Result<(), String> {
 }
 
 impl Runtime {
+    /// Firefight's start: the director's VM, built from the match's
+    /// definition (`::firefight::script::load`) and settings. A Firefight
+    /// record starts on the script index like any other, but its script is
+    /// the definition's, not a blob the record names, so the Firefight
+    /// feature starts it here, once the kit has admitted the definition
+    /// (`crate::firefight::host::Host::start`), and steps it
+    /// (`FirefightHost::step`).
+    pub fn start_firefight(
+        def: ::firefight::Def,
+        settings: ::firefight::Settings,
+    ) -> Result<super::firefight::FirefightHost, ::firefight::ScriptRefusal> {
+        super::firefight::FirefightHost::start(def, settings)
+    }
+
     pub fn new(store: Box<dyn Store>, fetch: Box<Fetch>) -> Self {
         Self {
             status: Status::Idle("no game has started"),
@@ -1101,7 +1115,9 @@ impl Runtime {
             }
             Mode::None => return self.unscripted(guest::unscripted(m, engine)),
             // On the script index too (`super::record::move_onto_script_index`):
-            // its director is the Firefight feature's, and no retail rules run.
+            // its director is the definition's script, started by
+            // [`Runtime::start_firefight`] when the Firefight feature admits
+            // the map's kit, and no retail rules run.
             Mode::Firefight => {
                 self.status = Status::Idle("the record names Firefight, which its own feature runs");
                 return "rules: idle: the record names Firefight".into();

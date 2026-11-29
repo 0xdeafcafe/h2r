@@ -3,12 +3,12 @@
 //! seeded random matches.
 #![allow(dead_code)]
 
+use crate::rules::firefight::{FirefightHost, GameState, PlayerSeen, ShipSeen, ZoneSeen};
 use std::collections::{BTreeMap, BTreeSet};
 
-use firefight::director::{Kill, PlayerSeen, SQUAD_SLOTS, ShipSeen, ZoneSeen};
-use firefight::{
-    Caps, Command, Count, Def, Difficulty, DifficultyMultipliers, Drop, FORMAT, Lives, Observed,
-    Outcome, PlayerKill, Round, Scoring, SetRules, ScriptDirector, Side, Skull, SquadSpec, Wave, builtin,
+use ::firefight::director::{Kill, SQUAD_SLOTS};
+use ::firefight::{
+    Caps, Command, Count, Def, Difficulty, DifficultyMultipliers, Drop, FORMAT, Lives, Outcome, PlayerKill, Round, Scoring, SetRules, Side, Skull, SquadSpec, Wave, builtin,
 };
 
 /// One round of five one-actor waves, two ticks apart, with Famine on.
@@ -77,8 +77,8 @@ pub fn pair_def(pool: u16, shared: bool) -> Def {
     def
 }
 
-pub fn settings(seed: u64) -> firefight::Settings {
-    firefight::Settings {
+pub fn settings(seed: u64) -> ::firefight::Settings {
+    ::firefight::Settings {
         seed,
         difficulty: Difficulty::Legendary,
         skulls: BTreeSet::new(),
@@ -105,7 +105,7 @@ pub struct World {
     /// The kit's drop ship and the zones with a path: none by default.
     pub ship: ShipSeen,
     /// The kit's drop pods: none by default.
-    pub pods: firefight::director::PodsSeen,
+    pub pods: crate::rules::firefight::PodsSeen,
 }
 
 impl World {
@@ -179,8 +179,8 @@ impl World {
         self.squads.iter().map(|&(alive, _)| alive).sum()
     }
 
-    pub fn observe(&mut self) -> Observed {
-        Observed {
+    pub fn observe(&mut self) -> GameState {
+        GameState {
             players: self
                 .players
                 .iter()
@@ -215,7 +215,7 @@ pub fn zone(seen: bool, distance: u32) -> ZoneSeen {
         seen,
         distance,
         team_distance: [distance; 2],
-        roles: firefight::ALL_ZONE_ROLES,
+        roles: ::firefight::ALL_ZONE_ROLES,
     }
 }
 
@@ -225,16 +225,16 @@ pub fn two_zones() -> Vec<ZoneSeen> {
 
 pub struct Run {
     pub commands: Vec<(u32, Command)>,
-    pub observed: Vec<Observed>,
+    pub observed: Vec<GameState>,
     pub outcome: Option<Outcome>,
 }
 
 pub fn run(
-    director: &mut ScriptDirector,
+    director: &mut FirefightHost,
     world: &mut World,
     limit: u32,
     mut script: impl FnMut(u32, &mut World),
-    mut check: impl FnMut(u32, &ScriptDirector, &World, &Observed, &[Command]),
+    mut check: impl FnMut(u32, &FirefightHost, &World, &GameState, &[Command]),
 ) -> Run {
     let mut commands = Vec::new();
     let mut observed = Vec::new();
@@ -334,11 +334,11 @@ pub fn eight_zones() -> Vec<ZoneSeen> {
 
 pub fn random_match(
     index: u64,
-    check: impl FnMut(u32, &ScriptDirector, &World, &Observed, &[Command]),
+    check: impl FnMut(u32, &FirefightHost, &World, &GameState, &[Command]),
 ) -> (Def, Run) {
     let def = quick_builtins()[(index % 4) as usize].clone();
     let players = (index % 16) as u8 + 1;
-    let mut director = ScriptDirector::new(def.clone(), settings(index)).unwrap();
+    let mut director = FirefightHost::start(def.clone(), settings(index)).unwrap();
     let mut world = World::new(players, eight_zones());
     let run = run(
         &mut director,

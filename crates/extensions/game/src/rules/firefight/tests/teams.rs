@@ -2,11 +2,10 @@
 //! teams, the end when a team runs out of lives or the last round is
 //! cleared, and squads sent at both teams.
 
-mod common;
-
-use common::*;
-use firefight::director::SQUAD_SLOTS;
-use firefight::{Command, Count, Def, Outcome, ScoreReason, ScriptDirector};
+use crate::rules::firefight::{FirefightHost};
+use super::common::*;
+use ::firefight::director::SQUAD_SLOTS;
+use ::firefight::{Command, Count, Def, Outcome, ScoreReason};
 
 /// Every squad dies `killer`'s way three ticks after it appears.
 fn clear_at_age_three(killer: Option<u8>) -> impl FnMut(u32, &mut World) {
@@ -24,8 +23,8 @@ fn play(
     players: u8,
     limit: u32,
     script: impl FnMut(u32, &mut World),
-) -> (ScriptDirector, Run) {
-    let mut director = ScriptDirector::new(def, settings(1)).unwrap();
+) -> (FirefightHost, Run) {
+    let mut director = FirefightHost::start(def, settings(1)).unwrap();
     let mut world = World::new(players, two_zones());
     let run = run(&mut director, &mut world, limit, script, |_, _, _, _, _| {});
     (director, run)
@@ -65,7 +64,7 @@ fn two_teams_start_with_a_pool_each_and_spend_their_own() {
 /// it was given.
 #[test]
 fn a_team_pool_set_from_outside_is_the_one_its_respawns_spend() {
-    let mut director = ScriptDirector::new(pair_def(3, true), settings(1)).unwrap();
+    let mut director = FirefightHost::start(pair_def(3, true), settings(1)).unwrap();
     let mut world = World::new(2, two_zones());
     let mut commands = Vec::new();
     for tick in 0..8 {
@@ -109,19 +108,19 @@ fn a_team_pool_set_from_outside_is_the_one_its_respawns_spend() {
 /// one team.
 #[test]
 fn pools_set_from_outside_are_refused_where_the_match_keeps_none() {
-    let mut two = ScriptDirector::new(pair_def(3, true), settings(1)).unwrap();
+    let mut two = FirefightHost::start(pair_def(3, true), settings(1)).unwrap();
     assert!(two.set_team_pool(2, 1).is_err(), "no third player team");
     assert!(two.set_lives(None, 1).is_err(), "two teams: a team's pool");
     assert!(two.set_lives(Some(0), 1).is_err(), "shared lives");
     assert_eq!(two.state().pools, [3, 3]);
 
-    let mut one = ScriptDirector::new(small_def(3, true), settings(1)).unwrap();
+    let mut one = FirefightHost::start(small_def(3, true), settings(1)).unwrap();
     assert!(one.set_team_pool(1, 1).is_err(), "one team");
     one.set_lives(None, 0).unwrap();
     one.set_team_pool(0, 2).unwrap();
     assert_eq!(one.state().pools[0], 2);
 
-    let mut own = ScriptDirector::new(pair_def(3, false), settings(1)).unwrap();
+    let mut own = FirefightHost::start(pair_def(3, false), settings(1)).unwrap();
     assert!(own.set_team_pool(0, 1).is_err(), "each player's own lives");
     assert!(own.set_lives(Some(0), 7).is_err(), "not seen yet");
     let mut world = World::new(2, two_zones());
@@ -342,8 +341,8 @@ fn the_team_fewer_actors_press_gets_the_next_squad() {
 
 #[test]
 fn a_squad_drops_on_its_target_teams_side() {
-    let side = |zones: Vec<firefight::director::ZoneSeen>| {
-        let mut director = ScriptDirector::new(four_squads(), settings(1)).unwrap();
+    let side = |zones: Vec<crate::rules::firefight::ZoneSeen>| {
+        let mut director = FirefightHost::start(four_squads(), settings(1)).unwrap();
         let mut world = World::new(4, zones);
         run(&mut director, &mut world, 4, |_, _| {}, |_, _, _, _, _| {})
             .commands
@@ -379,7 +378,7 @@ fn one_team_sends_no_target_and_no_team_lives() {
         let (def, run) = random_match(index, |_, director, _, _, _| {
             assert!(director.state().slots.iter().all(|slot| !matches!(
                 slot,
-                firefight::director::Slot::Placed { target: 1, .. }
+                ::firefight::director::Slot::Placed { target: 1, .. }
             )));
         });
         assert_eq!(def.teams, 1);

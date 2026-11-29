@@ -115,7 +115,8 @@ engines' hooks, observers and bot readers that parse per-engine globals
 ## Firefight, AI and bounces
 
 **Firefight runs as a script.** `content/modes/rules/firefight.rules`
-owns waves, rounds, lives, skulls and scoring. `firefight::ScriptDirector`
+owns waves, rounds, lives, skulls and scoring. `FirefightHost`
+(`crates/extensions/game/src/rules/firefight.rs`) runs it; `firefight::script::load`
 (`crates/formats/firefight/src/script.rs`) supplies the validated
 `firefight::Def` as a module of constant tables and tuning, then steps
 the compiled script each tick. The script and wave set determine the

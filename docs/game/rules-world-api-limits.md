@@ -6,7 +6,7 @@ Firefight and Superbounce as scripts, splitting a script, security, performance 
 
 [rules-world-modes.md](rules-world-modes.md) lists what each mode needs
 from this API. `content/modes/rules/firefight.rules` holds the Firefight
-director. `firefight::ScriptDirector` loads it with the selected wave
+director. `firefight::script::load` loads it and `FirefightHost` runs it with the selected wave
 set's tables and preserves the host's `Command` stream. The Superbounce script keeps
 the medal chain's count and scores on the host's physics events and
 matches the Rust chain (`crates/extensions/game/src/superbounce_chain.rs`)
