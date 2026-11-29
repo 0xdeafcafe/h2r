@@ -93,6 +93,8 @@ struct Step {
     presentation: Option<PresentViews>,
     /// The tick of the scene sealed last.
     tick: Option<u32>,
+    /// The outside menu draws on its own cadence with no simulation tick.
+    menu: bool,
     /// The open view's clusters and world state are read: at its base
     /// layer 3, which its layer 1 can precede.
     based: bool,
@@ -217,6 +219,7 @@ fn begin_step(step: &mut Step, m: &Ro<'_>) {
     step.sequence = step.sequence.wrapping_add(1);
     step.builder.begin(id(m));
     step.shadow_open = false;
+    step.menu = false;
 }
 
 /// `render_views`' entry: a new scene. `present` samples the image the
@@ -268,10 +271,11 @@ fn set_game_clear(builder: &mut SceneBuilder, key: ViewKey, clear: Option<[f32; 
 }
 
 /// Append an overlay camera without gathering a BSP or inheriting a world layer.
-pub(crate) fn overlay_view(mem: &dyn GuestMemory, rgba: [f32; 4]) {
+pub(crate) fn overlay_view(mem: &dyn GuestMemory, rgba: [f32; 4], menu: bool) {
     let cam = extract::camera(&Ro(mem)).expect("one_frame: unreadable menu camera");
     let key = ViewKey { kind: ViewKind::Alternate, player: u8::MAX, view: 0 };
     with_step(|step| {
+        step.menu = menu;
         step.builder.set_clear_colour(rgba).expect("one_frame: menu scene is closed");
         step.builder.open_view(key, cam).expect("one_frame: menu scene is closed");
     });
@@ -798,6 +802,7 @@ fn publish(with_sim_effects: bool) {
         let scene = step.builder.seal(Stamp {
             published: Some(Instant::now()),
             ticks_run,
+            menu: step.menu,
         })?;
         step.tick = Some(tick);
         // Publish under the same lock that retires the open and sealed scenes.

@@ -756,8 +756,8 @@ mod tests {
             .unwrap();
         b.push_part(d, 0, item(9), 3, &rows(9, 4.0)).unwrap();
         b.seal(Stamp {
-            published: None,
             ticks_run: 1,
+            ..Stamp::default()
         })
         .unwrap()
     }

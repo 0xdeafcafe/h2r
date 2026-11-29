@@ -597,6 +597,7 @@ mod tests {
         b.seal(Stamp {
             published: Some(std::time::Instant::now()),
             ticks_run: 1,
+            ..Stamp::default()
         })
         .unwrap()
     }

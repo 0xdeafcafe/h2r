@@ -12,7 +12,7 @@
 use std::sync::mpsc;
 use std::time::Instant;
 
-use frame_scene::mailbox::Receiver;
+use frame_scene::mailbox::{Receiver, Wait};
 use gfx::present_camera::{self, Present};
 
 use crate::frame_graph::display_rate::{Display, IdleTurn, Kept};
@@ -125,7 +125,11 @@ impl FrameOwner {
             IdleTurn::Drawn(marks) => {
                 self.show(marks, true);
             }
-            IdleTurn::Wait(at) => std::thread::sleep(at.saturating_duration_since(Instant::now())),
+            IdleTurn::Wait(at) => match self.frames.take_until(at) {
+                Wait::Scene(frame) => self.swap(frame),
+                Wait::Deadline => {}
+                Wait::Closed => return false,
+            },
             IdleTurn::Stop => match self.frames.take() {
                 Some(frame) => self.swap(frame),
                 None => return false,

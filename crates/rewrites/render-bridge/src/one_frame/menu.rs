@@ -31,7 +31,14 @@ fn copy_camera(m: &mut dyn GuestMemory, from: u32, to: u32) -> Result<(), MemFau
     m.write(to, &bytes)
 }
 
-fn open(m: &mut dyn GuestMemory, camera: u32, colour: u32, stack: u32, fpu: Fpu) -> Result<(), MemFault> {
+fn open(
+    m: &mut dyn GuestMemory,
+    camera: u32,
+    colour: u32,
+    stack: u32,
+    fpu: Fpu,
+    menu: bool,
+) -> Result<(), MemFault> {
     crate::scene_step::begin(m, None);
     let rgba =
         crate::view_setup::clear_rgba(m, colour).expect("one_frame: unreadable menu clear colour");
@@ -43,7 +50,7 @@ fn open(m: &mut dyn GuestMemory, camera: u32, colour: u32, stack: u32, fpu: Fpu)
     m.read(colour, &mut rgb)?;
     m.write(context + 0xc, &rgb)?;
     super::alternate::display_camera(m, camera, stack, fpu)?;
-    crate::scene_step::overlay_view(m, rgba);
+    crate::scene_step::overlay_view(m, rgba, menu);
     Ok(())
 }
 
@@ -66,7 +73,8 @@ async fn outside(cx: Cx, fpu: Fpu) -> Result<Ret, EntryError> {
     super::upkeep::menu_begin(&cx, 1).await?;
     cx.write(|m| {
         let colour = m.u32(0x0046_8718)?;
-        open(m, scratch, colour, cx.entry().esp, fpu)
+        let menu = m.u32(LOADING)? == 0;
+        open(m, scratch, colour, cx.entry().esp, fpu, menu)
     })?;
     if cx.read(|m| m.u32(MOVIE))? != 0 {
         cx.call(GuestCall::new(MOVIE_TICK)).await?;
@@ -137,7 +145,7 @@ async fn loop_view(cx: Cx, fpu: Fpu, animation: Arc<Mutex<CopyAnimation>>) -> Re
             0 => m.u32(0x0046_8718)?,
             ptr => ptr,
         };
-        open(m, camera, colour, camera, fpu)
+        open(m, camera, colour, camera, fpu, false)
     })?;
     loading::note_loop();
     match callback {

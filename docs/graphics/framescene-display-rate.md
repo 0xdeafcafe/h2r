@@ -1,7 +1,7 @@
 # FrameScene slices 7 to 10: outside frames, display rate, typed stages, deletion
 
 Status: Partly built. Slice 8's blend, pacer and display-rate loop are built; slices 7, 9 and 10 are design. Slices 7 to 10 of [framescene.md](framescene.md) (section 10); the rules for 60 and 120 fps are section 7 there.
-Code: `crates/rewrites/frame-scene/src/{blend,pace,display}.rs`, `crates/rewrites/native-render/src/frame_graph/display_rate.rs`, `crates/platform/d3d/src/{scene_sink/retarget.rs,threaded/owner}`, `crates/platform/gfx/src/raster.rs`.
+Code: `crates/rewrites/frame-scene/src/{blend,pace,display}.rs`, `crates/rewrites/native-render/src/frame_graph/display_rate.rs`, `crates/rewrites/native-render/src/frame_owner.rs`, `crates/platform/gfx/src/raster.rs`.
 
 | Slice | State | What |
 |---|---|---|
@@ -30,7 +30,7 @@ flowchart LR
 
 **`frame-scene::blend`** (pure, `crates/rewrites/frame-scene/src/blend.rs`).
 
-- `plan(a, b, due)` gives `Plan::Newest` (B's own values: `alpha >= 1`, `ticks_run == 0`, a cut, another map epoch, no stamp, or a gap over `MAX_GAP`, 45 ms) or `Plan::Blend(alpha)`.
+- `plan(a, b, due)` gives `Plan::Newest` (B's own values at `alpha >= 1`, on a pause or load, on a cut or menu transition, across map epochs, or for missing, unordered or more than 45 ms apart publish stamps) or `Plan::Blend(alpha)`.
 - `blend(a, b, alpha)` returns `Blended`: cameras parallel to `B.views`, node matrices to `B.nodes`, palette rows to `B.rows` and light candidates to `B.lights`, with `BlendCounts`.
 - It follows section 7's table for cameras, instances, parts and lights: positions and scales linear, rotations by shortest-path slerp. A row that is sheared, mirrored or moved over `MAX_MOVE` (5 units) keeps B's value, as does a teleported, unmatched, re-modelled or re-noded instance.
 - The first person view's nodes and rows blend in camera space and return through the blended camera.
@@ -41,15 +41,17 @@ flowchart LR
 |---|---|
 | `frame-scene::pace` | the pacer: rate, schedule, headroom cap |
 | `frame-scene::display::DisplayLoop` | what to draw at a Swap and between; alpha from publish stamps |
-| `d3d::scene_sink::Retarget` | rewrites the view rows of carried draws and indexed typed stages from the blended camera |
-| `d3d::threaded::owner::DisplayRate` | the render thread's idle turns |
+| `native_render::FrameOwner` | waits on the scene mailbox until a new scene or the next display slot |
 | `native_render::frame_graph::display_rate` | the draws; `render.stats`' `display_rate` |
 
 `graphics.fps` drives it; there is no switch and no D3D-side interpolation. Each display frame is presented with synthetic present metadata, so the window projects the world marks with the cameras the frame drew ([high-framerate.md](../game/high-framerate.md), "World marks on made frames"). Above 1x a frame with fixed-size attachments beside the display grid draws them at their own size on fresh targets (`d3d::scaled::private_scene::MixedPrivatePass::into_image`), with no sun tile. The owner and the loop draw on any grid from 1x to `MAX_SCALE` on each axis, whole or fractional (below).
 
+The grid starts at the scene's publish stamp and keeps its phase when
+the owner picks up the scene late. A zero-tick scene can start a blend
+when both scenes are from the outside menu. See [Display frames from two scenes](../game/high-framerate.md#7-display-frames-from-two-scenes).
+
 ### To write
 
-- Object palette rows, node matrices and lights from `Blended` on the carried and typed draws (objects are drawn at `B`).
 - Visible-cluster unions.
 - Shadow re-rendering from blended casters.
 - Typed stages other than the indexed world, object and transparent passes.
@@ -59,7 +61,7 @@ flowchart LR
 ### Tests
 
 - Blend: identity at 0 and 1 (bitwise at 1), slerp against known rotations, every snap rule, unmatched and re-ordered instances.
-- Pacer (`frame-scene/src/pace.rs`). The loop (`frame-scene/src/display.rs`): 30 fps, the first scene, 60 and 120 fps sequences, cuts and gaps, resets, the headroom cap.
+- Pacer and display loop in `frame-scene` cover delayed pickup, 60 and 120 fps schedules, zero-tick menu scenes, cuts and gaps, resets and the render budget.
 - The render thread's idle turns and the guest image a draw sees (`d3d` `threaded/owner/tests/display_rate.rs`). The marks' metadata (`d3d` `present_camera`, `native-render` `frame_graph::display_rate`).
 - A display frame on mixed-size targets at 2x against the private capture (`native-render` `a_scaled_display_frame_draws_mixed_size_attachments`). Retargeting (`d3d` `tests/scene_camera.rs`).
 - Fractional grids: `gfx` `raster` (`level`, `replayable`), an owned frame at 3/2 by 5/4 and a refused minifying grid (`native-render` `a_fractional_grid_owns_the_frame_on_its_rounded_targets`), display frames at that grid with and without a fixed-size auxiliary (`a_fractional_display_frame_draws_each_level_on_its_grid`).
