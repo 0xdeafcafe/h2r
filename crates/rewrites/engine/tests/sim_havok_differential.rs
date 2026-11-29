@@ -5451,6 +5451,10 @@ const SH_LISTENER: u32 = SH_BASE + 0xfe00;
 const SH_LISTENER1: u32 = SH_BASE + 0xfe80;
 /// The virtual the islands' table names, slot 1: a constraint leaves.
 const SH_CLEAVE: u32 = SH_BASE + 0xfd80;
+/// The body's virtual, slot 5 of the shared table: the bytes an entity holds.
+const SH_EBYTES: u32 = SH_BASE + 0xfc80;
+/// The island's virtual, slot 4: its amount changes.
+const SH_ADJUST: u32 = SH_BASE + 0xfc00;
 /// The deactivation case: islands, entities and listeners, the items to deactivate
 /// first, and the entities to release with their arrays.
 const SH_DEACT: u32 = SH_BASE + 0x8000;
@@ -5485,14 +5489,15 @@ struct ShellCall {
 
 /// The callees the lifted shell reaches, stubbed: entry, kind, stack
 /// arguments, bytes the callee pops.
-const SH_STUBS: [(u32, ShellCallee, u32, u32); 30] = [
+const SH_STUBS: [(u32, ShellCallee, u32, u32); 31] = [
     (0x0014_6bf0, ShellCallee::Pressure, 0, 0),
     (0x0032_12d6, ShellCallee::Control, 2, 0),
     (0x0030_f030, ShellCallee::Merge, 2, 8),
     (SH_LISTENER, ShellCallee::Listener, 2, 8),
     (0x0030_e140, ShellCallee::RemoveBroadphase, 1, 4),
-    (0x0030_e2c0, ShellCallee::RemoveIsland, 1, 4),
     (SH_CLEAVE, ShellCallee::ConstraintLeave, 1, 4),
+    (SH_EBYTES, ShellCallee::EntityBytes, 0, 0),
+    (SH_ADJUST, ShellCallee::IslandAdjust, 1, 4),
     (0x0032_12c5, ShellCallee::Clear, 0, 0),
     (0x0027_8f00, ShellCallee::Overflow, 0, 0),
     (0x001c_4260, ShellCallee::Bodies, 0, 0),
@@ -5647,20 +5652,32 @@ fn sh_world(r: &mut Rng, mem: &mut FlatMemory) {
     }
     // Islands a removed constraint's entities are in: the table's slot 1 is the leave stub.
     word(mem, SH_TABLE + 4, SH_CLEAVE);
+    word(mem, SH_TABLE + 0x10, SH_ADJUST);
+    word(mem, SH_TABLE + 0x14, SH_EBYTES);
     for j in 0..3 {
         let island = SH_PAIRS + 0xa00 + 0x40 * j;
         word(mem, island, SH_TABLE);
-        word(mem, island + 0x24, [u32::MAX, 0, 5][r.below(3) as usize]);
+        word(mem, island + 0x24, [u32::MAX, 0, 1, 2][r.below(4) as usize]);
+        assert!(mem.load(island + 0x29, &[r.below(2) as u8]));
+        // The entities the island holds (the removed ones among them) and their count.
+        let ents = SH_PAIRS + 0xd00 + 0x10 * j;
+        word(mem, island + 0x3c, ents);
+        word(mem, island + 0x40, [0u32, 1, 1, 2, 3][r.below(5) as usize]);
+        for e in 0..4 {
+            word(mem, ents + 4 * e, SH_PAIRS + 0x600 + 0x100 * r.below(4));
+        }
     }
     for k in 0..4 {
         let (object, constraint, entity) = (SH_PAIRS + 0x600 + 0x100 * k, SH_PAIRS + 0x300 + 0x40 * k, SH_PAIRS + 0x400 + 0x40 * k);
-        let entity2 = SH_PAIRS + 0xb00 + 0x80 * k;
+        let entity2 = SH_PAIRS + 0xe00 + 0x40 * k;
         let island = |r: &mut Rng| SH_PAIRS + 0xa00 + 0x40 * r.below(3);
         word(mem, SH_PAIRS + 0x40 + 4 * k, SH_PAIRS + 0x600 + 0x100 * r.below(4));
         word(mem, SH_PAIRS + 0x60 + 4 * k, SH_PAIRS + 0x300 + 0x40 * r.below(4));
         word(mem, object, SH_TABLE);
         word(mem, constraint, SH_TABLE);
-        word(mem, object + 0x44, [0u32, 0x10][r.below(2) as usize]);
+        word(mem, object + 0x44, if r.below(3) == 0 { 0 } else { island(r) });
+        word(mem, object + 0x3c, SH_BODIES + 0x100 * r.below(6));
+        word(mem, object + 0x58, r.below(4));
         for (n, (list, count)) in [(0x7c, 0x80), (0x88, 0x8c), (0x94, 0x98)].into_iter().enumerate() {
             let array = SH_LISTENERS + 0xb00 + 0x20 * (3 * k + n as u32);
             word(mem, object + list, array);
@@ -5876,7 +5893,8 @@ fn sh_call(callee: ShellCallee, target: u32, ecx: u32, edi: u32, args: [u32; 3],
         ShellCallee::Test => (call.ecx, call.a0, call.a1) = (ecx, sh_norm(a0), sh_norm(a1)),
         ShellCallee::IslandIntegrate => (call.ecx, call.a0) = (ecx, a0),
         ShellCallee::Merge => (call.ecx, call.a0, call.a1) = (ecx, a0, a1),
-        ShellCallee::RemoveBroadphase | ShellCallee::RemoveIsland | ShellCallee::ConstraintLeave => (call.ecx, call.a0) = (sh_norm(ecx), a0),
+        ShellCallee::RemoveBroadphase | ShellCallee::ConstraintLeave | ShellCallee::IslandAdjust => (call.ecx, call.a0) = (sh_norm(ecx), a0),
+        ShellCallee::EntityBytes => call.ecx = ecx,
         // The island passes' callees: stack-held arrays and frames folded to one value.
         ShellCallee::ArrayInit | ShellCallee::ScratchInit | ShellCallee::PointsInit => (call.ecx, call.a0) = (sh_norm(ecx), a0),
         ShellCallee::ArrayFree | ShellCallee::ScratchFree | ShellCallee::PointsFree => call.ecx = sh_norm(ecx),
@@ -5964,7 +5982,7 @@ fn havok_shell_matches_lifted() {
     code.prime(0x0031_8700);
     // The island bookkeeping the integrate phase calls runs lifted too, and the split pass
     // (the islands here have no entity, so it only removes and destroys them).
-    for entry in [0x0030_ce20, 0x0030_cc60, 0x0031_8620, 0x0030_d400, 0x0030_d320, 0x0030_d390, 0x0030_e720, 0x0027_8e60, 0x0027_8e80, 0x0027_8eb0, 0x0027_8ed0, 0x0014_7090, 0x0030_bc40, 0x0027_9740, 0x0030_f800, 0x0030_ca30, 0x0031_80f0, 0x0031_82b0, 0x0031_5c90] {
+    for entry in [0x0030_ce20, 0x0030_cc60, 0x0031_8620, 0x0030_d400, 0x0030_d320, 0x0030_d390, 0x0030_e720, 0x0027_8e60, 0x0027_8e80, 0x0027_8eb0, 0x0027_8ed0, 0x0014_7090, 0x0030_bc40, 0x0027_9740, 0x0030_f800, 0x0030_ca30, 0x0031_80f0, 0x0031_82b0, 0x0031_5c90, 0x0030_e2c0, 0x0031_6000] {
         code.prime(entry);
     }
     // The island passes run lifted beside the model's machines; their callees are stubbed.
@@ -6003,7 +6021,7 @@ fn havok_shell_matches_lifted() {
         flagged += usize::from(mem.bytes[0x0055_e4fc] != 0);
         listeners += lifted_log.iter().filter(|c| c.target == SH_LISTENER).count();
         merged += lifted_log.iter().filter(|c| c.target == 0x0030_f030).count();
-        removed += lifted_log.iter().filter(|c| c.target == 0x0030_e140 || c.target == 0x0030_e2c0 || c.target == SH_CLEAVE).count();
+        removed += lifted_log.iter().filter(|c| c.target == 0x0030_e140 || c.target == SH_ADJUST || c.target == SH_CLEAVE).count();
         grown += lifted_log.iter().filter(|c| c.target == 0x002d_91d0).count();
         heard += lifted_log.iter().filter(|c| c.target == SH_LISTENER1).count();
     }
@@ -6190,7 +6208,7 @@ fn havok_bracket_matches_lifted() {
     code.prime(0x0031_8830);
     code.prime(0x0031_8700);
     // The island bookkeeping the integrate phase calls runs lifted too.
-    for entry in [0x0030_ce20, 0x0030_cc60, 0x0031_8620, 0x0030_d400, 0x0030_d320, 0x0030_d390, 0x0030_e720, 0x0027_8e60, 0x0027_8e80, 0x0027_8eb0, 0x0027_8ed0, 0x0014_7090, 0x0030_bc40, 0x0027_9740, 0x0030_f800, 0x0030_ca30, 0x0031_80f0, 0x0031_82b0, 0x0031_5c90] {
+    for entry in [0x0030_ce20, 0x0030_cc60, 0x0031_8620, 0x0030_d400, 0x0030_d320, 0x0030_d390, 0x0030_e720, 0x0027_8e60, 0x0027_8e80, 0x0027_8eb0, 0x0027_8ed0, 0x0014_7090, 0x0030_bc40, 0x0027_9740, 0x0030_f800, 0x0030_ca30, 0x0031_80f0, 0x0031_82b0, 0x0031_5c90, 0x0030_e2c0, 0x0031_6000] {
         code.prime(entry);
     }
     for pass in [0x0031_75e0, 0x0031_73f0, 0x0031_7950, 0x0031_7c00] {
