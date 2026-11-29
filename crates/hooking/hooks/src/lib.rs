@@ -334,6 +334,9 @@ pub struct Hook {
     /// Told the point's address when the installed chain holds other
     /// hooks besides this implementation ([`HookRef::when_shared`]).
     pub(crate) when_shared: Option<SharedFn>,
+    /// Where the feature's builder declared the hook (the `file:line` the
+    /// builder's call site records; `h2 ghidra export`).
+    pub source: &'static std::panic::Location<'static>,
 }
 
 /// What an implementation runs when other hooks share its point
@@ -698,6 +701,7 @@ impl<'r> Builder<'r> {
         self.switches
     }
     /// A callback in the native frame, ordered with the other features at this place.
+    #[track_caller]
     pub fn render_row(
         &mut self, at: render_rows::At, kind: Kind, label: &'static str,
         run: impl Fn(&Runtime, &mut render_rows::Records) + Send + Sync + 'static,
@@ -773,6 +777,7 @@ impl<'r> Builder<'r> {
         Ok(addr)
     }
 
+    #[track_caller]
     fn push(&mut self, point: &'static Point, run: Run, label: &'static str) -> HookRef<'_> {
         self.hooks.push(Hook {
             feature: self.feature,
@@ -787,6 +792,7 @@ impl<'r> Builder<'r> {
             generated_sites: &[],
             replaces_guest: false,
             when_shared: None,
+            source: std::panic::Location::caller(),
         });
         HookRef(self.hooks.last_mut().expect("just pushed"))
     }
@@ -797,10 +803,12 @@ impl<'r> Builder<'r> {
 pub struct Tick<'b, 'r>(&'b mut Builder<'r>);
 
 impl<'b> Tick<'b, '_> {
+    #[track_caller]
     fn push(self, at: At, run: tick::RowRun, label: &'static str) -> HookRef<'b> {
         self.0.push(&points::GAME_TICK, Run::Tick(at, run), label)
     }
     /// A read-only row at the tick's start.
+    #[track_caller]
     pub fn observe_before(
         self,
         label: &'static str,
@@ -809,6 +817,7 @@ impl<'b> Tick<'b, '_> {
         self.push(At::Start, tick::RowRun::ObserveBefore(Arc::new(f)), label)
     }
     /// A mutating row at the tick's start; it may answer the tick.
+    #[track_caller]
     pub fn before(
         self,
         label: &'static str,
@@ -817,6 +826,7 @@ impl<'b> Tick<'b, '_> {
         self.push(At::Start, tick::RowRun::Before(Arc::new(f)), label)
     }
     /// A mutating row at the tick's end.
+    #[track_caller]
     pub fn after(
         self,
         label: &'static str,
@@ -825,6 +835,7 @@ impl<'b> Tick<'b, '_> {
         self.push(At::End, tick::RowRun::After(Arc::new(f)), label)
     }
     /// A read-only row at the tick's end.
+    #[track_caller]
     pub fn observe_after(
         self,
         label: &'static str,
@@ -841,6 +852,7 @@ pub const ENTRY_STRIDE: u32 = 0x10;
 pub struct Raw<'b, 'r>(&'b mut Builder<'r>);
 
 impl<'b> Raw<'b, '_> {
+    #[track_caller]
     pub fn observe_before(
         self,
         point: &'static Point,
@@ -849,6 +861,7 @@ impl<'b> Raw<'b, '_> {
     ) -> HookRef<'b> {
         self.0.push(point, Run::ObserveBefore(Arc::new(f)), label)
     }
+    #[track_caller]
     pub fn observe_after(
         self,
         point: &'static Point,
@@ -857,6 +870,7 @@ impl<'b> Raw<'b, '_> {
     ) -> HookRef<'b> {
         self.0.push(point, Run::ObserveAfter(Arc::new(f)), label)
     }
+    #[track_caller]
     pub fn before(
         self,
         point: &'static Point,
@@ -865,6 +879,7 @@ impl<'b> Raw<'b, '_> {
     ) -> HookRef<'b> {
         self.0.push(point, Run::Before(Arc::new(f)), label)
     }
+    #[track_caller]
     pub fn after(
         self,
         point: &'static Point,
@@ -873,6 +888,7 @@ impl<'b> Raw<'b, '_> {
     ) -> HookRef<'b> {
         self.0.push(point, Run::After(Arc::new(f)), label)
     }
+    #[track_caller]
     pub fn implement(
         self,
         point: &'static Point,
@@ -886,6 +902,7 @@ impl<'b> Raw<'b, '_> {
     }
     /// The tick driver: an async entry over the tick's rows. `f` gets the
     /// entry's `Cx` and a [`TickHost`] to run the rows at their places.
+    #[track_caller]
     pub fn implement_tick(
         self,
         point: &'static Point,
@@ -903,6 +920,7 @@ impl<'b> Raw<'b, '_> {
     }
     /// An implementation as an async entry ([`entry`]): the body may await
     /// guest calls.
+    #[track_caller]
     pub fn implement_async(
         self,
         point: &'static Point,

@@ -1,5 +1,5 @@
 //! Compare our function starts with another tool's (Ghidra's export from
-//! scripts/ghidra/ExportFunctions.java). Neither side is ground truth; the
+//! scripts/ghidra-scripts/ExportFunctions.java). Neither side is ground truth; the
 //! disagreements are where to look.
 
 use std::collections::{BTreeMap, BTreeSet};

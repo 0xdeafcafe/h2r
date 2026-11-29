@@ -37,6 +37,8 @@ pub struct Row {
     pub feature: &'static str,
     pub at: At,
     pub label: &'static str,
+    /// Where the builder declared the row.
+    pub source: &'static std::panic::Location<'static>,
     pub(crate) run: Arc<Callback>,
 }
 

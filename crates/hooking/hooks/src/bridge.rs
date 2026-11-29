@@ -15,6 +15,7 @@ pub struct Frame<'b, 'r>(pub(crate) &'b mut Builder<'r>);
 impl<'b> Frame<'b, '_> {
     /// After each simulated tick (`game_tick` returned; the tick count has
     /// moved).
+    #[track_caller]
     pub fn on_tick(
         self,
         label: &'static str,
@@ -30,6 +31,7 @@ pub struct Game<'b, 'r>(pub(crate) &'b mut Builder<'r>);
 impl<'b> Game<'b, '_> {
     /// A game started: activation returned success (AL non-zero), so the
     /// map and its first BSP are in and the game globals hold the options.
+    #[track_caller]
     pub fn on_start(
         self,
         label: &'static str,
@@ -45,6 +47,7 @@ impl<'b> Game<'b, '_> {
 
     /// The game-end path returned (the end latch may or may not be set:
     /// read it).
+    #[track_caller]
     pub fn on_end(
         self,
         label: &'static str,

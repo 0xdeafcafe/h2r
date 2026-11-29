@@ -125,12 +125,14 @@ pub struct Row {
     pub label: &'static str,
     pub at: At,
     pub run: RowRun,
+    /// Where the builder declared the row.
+    pub source: &'static std::panic::Location<'static>,
 }
 
 impl Row {
     pub(crate) fn of(h: &Hook) -> Option<Row> {
         match &h.run {
-            crate::Run::Tick(at, run) => Some(Row { feature: h.feature, label: h.label, at: *at, run: run.clone() }),
+            crate::Run::Tick(at, run) => Some(Row { feature: h.feature, label: h.label, at: *at, run: run.clone(), source: h.source }),
             _ => None,
         }
     }

@@ -311,6 +311,7 @@ fn place_locale(
                         generated_sites: &[],
                         replaces_guest: false,
                         when_shared: None,
+                        source: std::panic::Location::caller(),
                     },
                 ));
                 "served by the locale bridge".to_owned()
@@ -410,7 +411,7 @@ pub(crate) fn build(
             Ok(sorted) => {
                 for h in sorted {
                     if let crate::Run::Render(_, _, run) = h.run {
-                        render_rows.push(crate::render_rows::Row { feature: h.feature, at, label: h.label, run });
+                        render_rows.push(crate::render_rows::Row { feature: h.feature, at, label: h.label, source: h.source, run });
                     }
                 }
             }
