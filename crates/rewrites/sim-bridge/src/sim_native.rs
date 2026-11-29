@@ -1,7 +1,7 @@
 //! Independently selectable simulation replacements for the base Xbox image.
 use hooks::{BuildError, Builder, Feature, Manifest, SnapshotPolicy};
 use engine::sim_anim::manager;
-use engine::sim_collision::{Bail, Entry};
+use sim_collision::{Bail, Entry};
 use guest_layout::points;
 use engine::sim_native as sim;
 use runtime::{CpuAbi, ExecCtx, Guest, GuestFault, TransferAbi};
@@ -126,7 +126,7 @@ impl Feature for SimNative {
         // invalidate them.
         b.snapshot(SnapshotPolicy::section(Vec::new, move |_, _| {
             engine::sim_anim::invalidate();
-            engine::sim_collision::invalidate();
+            sim_collision::invalidate();
             Ok(())
         }));
         Ok(())
@@ -440,39 +440,39 @@ pub const COLLISION: &str = "sim.native.collision";
 type CollisionBody = fn(
     &mut CpuAbi,
     &mut Guest,
-    &engine::sim_collision::CollisionWorld,
+    &sim_collision::CollisionWorld,
 ) -> Result<Option<TransferAbi>, GuestFault>;
 
 const COLLISION_ENTRIES: [(&points::Point, Entry, CollisionBody); 9] = [
     (
         &points::COLLISION_POINT_TO_LEAF,
         Entry::PointToLeaf,
-        engine::sim_collision::point_to_leaf,
+        sim_collision::bsp::abi::point_to_leaf,
     ),
     (
         &points::COLLISION_LOCATION,
         Entry::Location,
-        engine::sim_collision::location,
+        sim_collision::bsp::abi::location,
     ),
     (
         &points::COLLISION_VECTOR_TEST,
         Entry::VectorTest,
-        engine::sim_collision::vector_parity::dispatch_vector,
+        sim_collision::bsp::abi::parity::dispatch_vector,
     ),
     (
         &points::COLLISION_BSP_SEGMENT,
         Entry::VectorContext,
-        engine::sim_collision::vector_parity::dispatch_context,
+        sim_collision::bsp::abi::parity::dispatch_context,
     ),
     (
         &points::COLLISION_INSTANCE_TRACE,
         Entry::InstanceTrace,
-        engine::sim_collision::instance::trace,
+        sim_collision::queries::abi::trace,
     ),
     (
         &points::COLLISION_MOPP_BOX,
         Entry::MoppBox,
-        engine::sim_collision::mopp_box,
+        sim_collision::mopp::abi::mopp_box,
     ),
     (
         &points::COLLISION_CLUSTER_FLOOD,
@@ -482,12 +482,12 @@ const COLLISION_ENTRIES: [(&points::Point, Entry, CollisionBody); 9] = [
     (
         &points::SIM_COLLISION_QUERY,
         Entry::Query,
-        engine::sim_collision::query::query,
+        sim_collision::queries::abi::query::query,
     ),
     (
         &points::COLLISION_GEOMETRY_TEST,
         Entry::ObjectSphere,
-        engine::sim_collision::object_sphere_pretest,
+        sim_collision::queries::abi::object_sphere_pretest,
     ),
 ];
 
@@ -495,9 +495,9 @@ const COLLISION_ENTRIES: [(&points::Point, Entry, CollisionBody); 9] = [
 fn cluster_flood(
     c: &mut CpuAbi,
     g: &mut Guest,
-    world: &engine::sim_collision::CollisionWorld,
+    world: &sim_collision::CollisionWorld,
 ) -> Result<Option<TransferAbi>, GuestFault> {
-    engine::sim_collision::spatial::dispatch(Entry::ClusterFlood, c, g, world)
+    sim_collision::clusters::abi::spatial::dispatch(Entry::ClusterFlood, c, g, world)
 }
 
 /// Entries an image's plan may lack.
@@ -529,7 +529,7 @@ fn collision_unhandled(entry: Entry, why: Bail, cpu: &CpuAbi) -> ! {
         )
     }
     if why == Bail::Data
-        && let Some(cause) = engine::sim_collision::take_data_cause()
+        && let Some(cause) = sim_collision::take_data_cause()
     {
         unimplemented!("collision: {}: data ({cause})", entry.name())
     }
@@ -545,19 +545,19 @@ fn install_collision(b: &mut Builder) {
                 if addr != point.base {
                     unimplemented!("collision: {}: entered at {addr:#x}, not {:#x}", entry.name(), point.base);
                 }
-                let world: &'static engine::sim_collision::CollisionWorld = &engine::sim_collision::WORLD;
+                let world: &'static sim_collision::CollisionWorld = &sim_collision::WORLD;
                 world.observe_environment(entry, cpu.mxcsr, cpu.x87.control);
                 let mut mem = ctx.memory();
                 if !sim::supported(cpu) {
                     world.record::<()>(entry, &Err(Bail::Env));
                     collision_unhandled(entry, Bail::Env, cpu);
                 }
-                let _ = engine::sim_collision::take_bail();
+                let _ = sim_collision::take_bail();
                 if let Some(transfer) = body(cpu, &mut mem, world)? {
                     return Ok(transfer);
                 }
                 // A body that does not answer has recorded why.
-                match engine::sim_collision::take_bail() {
+                match sim_collision::take_bail() {
                     Some((_, why)) => collision_unhandled(entry, why, cpu),
                     None => unimplemented!("collision: {}: declined with no cause", entry.name()),
                 }
@@ -571,16 +571,16 @@ fn install_collision(b: &mut Builder) {
     }
     for (point, label) in COLLISION_INVALIDATE {
         b.raw()
-            .observe_before(point, label, |_| engine::sim_collision::invalidate());
+            .observe_before(point, label, |_| sim_collision::invalidate());
     }
 }
 
 /// Entry I, `0x301800`: the walk and every terminal's callbacks in Rust
-/// ([`engine::sim_collision::mopp_ray::CollectorCast::run`]), then `ret 0x14`
+/// ([`sim_collision::mopp::abi::CollectorCast::run`]), then `ret 0x14`
 /// with the caller's callee-saved registers. It makes no guest call: a
 /// callback with no port is `unimplemented!` naming its address.
 fn mopp_ray(cpu: &mut CpuAbi, ctx: &mut ExecCtx, addr: u32) -> Result<TransferAbi, GuestFault> {
-    use engine::sim_collision::{WORLD, mopp_ray::CollectorCast};
+    use sim_collision::{WORLD, mopp::abi::CollectorCast};
     if addr != points::COLLISION_MOPP_RAY.base {
         unimplemented!("collision: mopp_ray: entered at {addr:#x}");
     }
@@ -947,7 +947,7 @@ mod tests {
             ..CpuAbi::default()
         };
         cpu.x87.control = 0x017f; // Reserved PC; rejected before any memory access.
-        let before = engine::sim_collision::stats();
+        let before = sim_collision::stats();
         let entries = COLLISION_ENTRIES
             .iter()
             .map(|&(point, entry, _)| (point, entry))
@@ -967,7 +967,7 @@ mod tests {
                 "{message}"
             );
         }
-        let after = engine::sim_collision::stats();
+        let after = sim_collision::stats();
         for (_, entry) in entries {
             let old = &before.entries[entry as usize];
             let new = &after.entries[entry as usize];

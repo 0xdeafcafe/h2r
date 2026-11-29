@@ -2,13 +2,12 @@
 //! object references, the instanced-geometry trace and the volume query.
 //! The exit state (registers, spills, flags) does not depend on the caller;
 //! the return goes to the word at ESP.
-use super::{CollisionMemory, Read, finish, preflight::Outputs};
-use crate::sim_native::add_flags;
+use crate::bsp::abi::{Read, finish};
+use crate::glue::add_flags;
+use crate::preflight::{CollisionMemory, Outputs};
+use crate::queries::sphere::{Sphere, SphereOffset, Sweep};
+use crate::{Bail, CollisionWorld, Entry, GuestRead};
 use runtime::{CpuAbi, GuestFault, TransferAbi};
-use sim_collision::{
-    Bail, CollisionWorld, Entry, GuestRead,
-    sphere::{Sphere, SphereOffset, Sweep},
-};
 use sim_core::det::{self, Fp};
 
 const FRAME_BYTES: u32 = 12;
@@ -117,4 +116,3 @@ pub fn object_sphere_pretest(
 }
 
 #[cfg(test)]
-mod tests;

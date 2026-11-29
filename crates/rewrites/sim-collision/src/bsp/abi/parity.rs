@@ -4,14 +4,14 @@
 //! as expected bytes, the differential tests' oracle against the lifted
 //! entry.
 use super::{
-    Bail, CollisionMemory, CollisionWorld, Plan, Read,
+    Plan, Read,
     crossing::{self, Exit},
-    layout::{context, record},
     plan_context, plan_vector,
 };
+use crate::layout::{context, record};
+use crate::preflight::CollisionMemory;
+use crate::{Bail, CollisionWorld, Entry, GuestRead};
 use runtime::{CpuAbi, Guest, GuestFault, TransferAbi};
-use sim_collision::Entry;
-use sim_collision::GuestRead;
 
 pub struct Prediction {
     addr: u32,
@@ -210,11 +210,11 @@ mod tests {
         };
         cpu.x87.control = 0x027f;
         cpu.x87.tag = 0xffff;
-        g.set_u32(addr, super::super::layout::CONTEXT_RECURSIVE_RETURN)
+        g.set_u32(addr, crate::layout::CONTEXT_RECURSIVE_RETURN)
             .unwrap();
-        let _ = sim_collision::take_bail();
+        let _ = crate::take_bail();
         assert!(dispatch_context(&mut cpu, &mut g, &world).unwrap().is_none());
-        assert_eq!(sim_collision::take_bail(), Some((Entry::VectorContext, Bail::Fault)));
+        assert_eq!(crate::take_bail(), Some((Entry::VectorContext, Bail::Fault)));
     }
 
     #[test]

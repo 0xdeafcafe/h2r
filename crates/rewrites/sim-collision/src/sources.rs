@@ -1,12 +1,10 @@
 //! A generation for the bytes the BSP decoder reads. One physical page
 //! subscription covers all cached BSPs and the projection constants. It
 //! observes writes through any guest mapping of those bytes.
-use super::{Read, layout};
+use crate::bsp::abi::Read;
+use crate::bsp::{Bsp, HEADER_BYTES, block};
+use crate::{Bail, layout};
 use runtime::{Guest, WatchId};
-use sim_collision::{
-    Bail, Bsp,
-    bsp::{HEADER_BYTES, block},
-};
 use std::collections::{HashMap, HashSet};
 use std::sync::{LazyLock, Mutex};
 
@@ -128,7 +126,7 @@ impl MoppSources {
         let s = self.active.as_mut().expect("mopp subscription installed");
         let previous = s.codes.get(&code).copied();
         if previous.is_none_or(|(_, generation)| generation != self.generation) {
-            let header = sim_collision::mopp::Header::read(&Read(&*g, (0, 0)), code)?;
+            let header = crate::mopp::Header::read(&Read(&*g, (0, 0)), code)?;
             let watched = previous.map_or(0, |(size, _)| size);
             if header.size > watched {
                 g.watch_virtual_read(s.id, code, header.size as usize)
@@ -163,18 +161,16 @@ pub(super) fn revision(g: &mut Guest, addr: u32) -> Result<(u64, u64), Bail> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::sim_collision::{location, point_to_leaf};
+    use crate::bsp::abi::{location, point_to_leaf};
+    use crate::bsp::NONE;
+    use crate::synth::{Builder, SOLID, leaf};
+    use crate::{CollisionWorld, Entry};
     use runtime::{CpuAbi, guest::Permissions};
-    use sim_collision::{
-        CollisionWorld, Entry,
-        bsp::NONE,
-        synth::{Builder, SOLID, leaf},
-    };
     use sim_core::Epoch;
 
     #[test]
     fn growing_a_mopp_watches_its_new_tail_even_after_another_query() {
-        use sim_collision::mopp::{HEADER_BYTES, SIZE};
+        use crate::mopp::{HEADER_BYTES, SIZE};
         let code = 0x10000;
         let other = code + 0x2000;
         let alias = 0x20000;

@@ -91,14 +91,14 @@ fn level(pathfinding: u32) -> Guest {
     pair(&mut g, SBSP_AT + sbsp::COLLISION, 1, ELEMENT);
     pair(&mut g, SBSP_AT + sbsp::LEAVES, 1, LEAF_CLUSTERS_AT);
     pair(&mut g, SBSP_AT + sbsp::PATHFINDING, pathfinding, META + 0x900);
-    g.set_u32(engine::sim_collision::layout::ACTIVE_STRUCTURE, SBSP_AT).unwrap();
+    g.set_u32(sim_collision::layout::ACTIVE_STRUCTURE, SBSP_AT).unwrap();
     g
 }
 
 /// [`level`] with no structure active, as while another BSP is loaded.
 fn inactive_level(pathfinding: u32) -> Guest {
     let mut g = level(pathfinding);
-    g.set_u32(engine::sim_collision::layout::ACTIVE_STRUCTURE, 0).unwrap();
+    g.set_u32(sim_collision::layout::ACTIVE_STRUCTURE, 0).unwrap();
     g
 }
 
@@ -241,7 +241,7 @@ impl Game {
             mxcsr: 0x1fa0,
             ..CpuAbi::default()
         };
-        let ran = engine::sim_collision::point_to_leaf(&mut c, &mut *g, &engine::sim_collision::WORLD).unwrap();
+        let ran = sim_collision::bsp::abi::point_to_leaf(&mut c, &mut *g, &sim_collision::WORLD).unwrap();
         assert!(ran.is_some(), "the native point query declined");
         c.eax
     }
@@ -498,7 +498,7 @@ fn listen(agent: &Agent) -> Arc<Mutex<Vec<StructureCommit>>> {
 fn structure_listeners_hear_each_commit_once_with_its_bsp() {
     // The structure is the active one.
     let mut g = level(0);
-    g.set_u32(engine::sim_collision::layout::ACTIVE_STRUCTURE, SBSP_AT).unwrap();
+    g.set_u32(sim_collision::layout::ACTIVE_STRUCTURE, SBSP_AT).unwrap();
     let mut game = Game::new(g, agent_proto::sim::SessionKind::Local, true);
     let heard = listen(&game.agent);
 

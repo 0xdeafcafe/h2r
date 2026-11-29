@@ -92,8 +92,6 @@ pub mod ui_model;
 #[cfg(feature = "runtime-glue")]
 pub mod sim_anim;
 #[cfg(feature = "runtime-glue")]
-pub mod sim_collision;
-#[cfg(feature = "runtime-glue")]
 pub mod sim_effects;
 #[cfg(feature = "runtime-glue")]
 pub mod sim_native;

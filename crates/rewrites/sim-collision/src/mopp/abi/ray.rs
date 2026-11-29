@@ -12,13 +12,13 @@ mod collector;
 pub use collector::CollectorCast;
 use collector::Setup;
 
-use super::Read;
-use super::layout::{self, mopp_ray as l};
-use super::preflight::CollisionMemory;
+use crate::bsp::abi::Read;
+use crate::layout::{self, mopp_ray as l};
+use crate::mopp::Tree;
+use crate::mopp::ray::{Constants, Precision, Ray, RayWalk, Vec4};
+use crate::preflight::CollisionMemory;
+use crate::{Bail, CollisionWorld, GuestRead};
 use runtime::CpuAbi;
-use sim_collision::mopp::Tree;
-use sim_collision::mopp::ray::{Constants, Precision, Ray, RayWalk, Vec4};
-use sim_collision::{Bail, CollisionWorld, GuestRead};
 use sim_core::det;
 use std::sync::Arc;
 
@@ -92,7 +92,7 @@ fn prepare(
     // Decline if forwarding through an overlap would change their values.
     let aligned = sp.checked_sub(4).ok_or(Bail::Fault)? & !15;
     let call_sp = aligned.checked_sub(0x60).ok_or(Bail::Fault)?;
-    let outputs = super::preflight::Outputs::new(g, sp, sp - call_sp, [(vm, 0x68)])?;
+    let outputs = crate::preflight::Outputs::new(g, sp, sp - call_sp, [(vm, 0x68)])?;
     for (at, len) in [
         tree.span(),
         (input, 0x28),

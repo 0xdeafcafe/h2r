@@ -140,7 +140,7 @@ pub mod addr {
     /// The loaded structure BSP's index (`i16`, -1 for none), which
     /// `BSP_SWITCH` sets and `STRUCTURE_BSP_ACTIVATE` copies into the game
     /// globals.
-    pub const LOADED_STRUCTURE_BSP: u32 = engine::sim_collision::layout::BSP_INDEX;
+    pub const LOADED_STRUCTURE_BSP: u32 = sim_collision::layout::BSP_INDEX;
     /// The game globals' active structure BSP index (`i16`).
     pub const GAME_GLOBALS_ACTIVE_BSP: u32 = 0x2;
     /// `unit_add_weapon` modes (module doc).

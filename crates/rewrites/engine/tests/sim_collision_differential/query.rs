@@ -209,7 +209,7 @@ fn query_reaches_model_and_instance_walks_and_compares_their_marks() {
                         super::instance::populate_instance_cluster(&mut m, 2.);
                         put_vector(&mut m, START, [3., 3., 2.]);
                         put_vector(&mut m, DELTA, [0., 4., 0.]);
-                        (3, engine::sim_collision::instance::MARK_BASE)
+                        (3, adapter::instance::MARK_BASE)
                     };
                     let cpu = CpuAbi {
                         esp: STACK,

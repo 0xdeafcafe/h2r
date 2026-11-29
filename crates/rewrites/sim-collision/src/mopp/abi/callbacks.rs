@@ -35,13 +35,13 @@
 //! ([`GuestCall::esp`]), because the nested walk and its callbacks read
 //! them there.
 use super::CollectorCast;
-use crate::sim_collision::queries::instance::{self, Query};
-use crate::sim_collision::{CollisionMemory, layout};
-use crate::sim_native::Memory;
+use crate::glue::Memory;
+use crate::mopp::ray::Precision;
+use crate::preflight::CollisionMemory;
+use crate::queries::abi::instance::{self, Query};
+use crate::{Bail, CollisionWorld, data_bail, layout};
 use guest_layout::entry::GuestCall;
 use runtime::CpuAbi;
-use sim_collision::{Bail, CollisionWorld, data_bail};
-use sim_collision::mopp::ray::Precision;
 use sim_core::det::{Fp, St, X87};
 use sim_havok::mem::{Journal, Words};
 use sim_havok::structure::{self, Args, Fallback};

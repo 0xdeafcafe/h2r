@@ -25,6 +25,8 @@ serde_json.workspace = true
 runtime.workspace = true
 hooks = { path = "../../hooking/hooks", default-features = false }
 engine = { path = "../../rewrites/engine", features = ["runtime-glue"] }
+# The collision world and its ABI bodies (collision.*, hot collision sync).
+sim-collision = { workspace = true, features = ["runtime-glue"] }
 # Typed guest views (src/sim/state.rs).
 guest-layout = { path = "../../hooking/guest-layout" }
 # The simulation's typed object views (src/sim/objects.rs, `sim.objects`).

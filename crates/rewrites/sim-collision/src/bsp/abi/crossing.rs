@@ -4,12 +4,13 @@
 //! volatile registers and every frame byte the lifted body leaves. It is
 //! compared at the lifted return first and answers only after a clean run
 //! (docs/engine/collision-queries.md, "Crossing exits").
-use super::{CollisionMemory, Plan, Read, finish, layout, xmm0};
-use crate::sim_native::add_flags;
+use super::{Plan, Read, finish, xmm0};
+use crate::bsp::segment::{LEAF_LIST, Step, context as ctx};
+use crate::bsp::{LEAF, NONE};
+use crate::glue::add_flags;
+use crate::preflight::CollisionMemory;
+use crate::{Bail, GuestRead, layout};
 use runtime::{CpuAbi, GuestFault, TransferAbi};
-use sim_collision::bsp::segment::{LEAF_LIST, Step, context as ctx};
-use sim_collision::bsp::{LEAF, NONE};
-use sim_collision::{Bail, GuestRead};
 use sim_core::det;
 use std::cmp::Ordering;
 
@@ -411,10 +412,10 @@ pub fn vector_context(
 
 #[cfg(test)]
 mod tests {
-    use super::super::{CollisionWorld, layout, vector_parity};
+    use super::super::parity as vector_parity;
+    use crate::synth::{self, Builder};
+    use crate::{CollisionWorld, Entry, layout};
     use runtime::{CpuAbi, Guest, guest::Permissions};
-    use sim_collision::synth::{self, Builder};
-    use sim_collision::Entry;
     use sim_core::Epoch;
 
     const DATA: u32 = 0x10_000;

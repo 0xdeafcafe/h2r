@@ -1,10 +1,11 @@
 //! Entries A and B. A terminal node supplies the volatile register results
 //! as well as the leaf. Both frames are small enough to replay in full.
-use super::{CollisionMemory, Read, consts, finish, layout, preflight::Outputs};
-use crate::sim_native::{logic_flags, sub_flags};
+use super::{Read, consts, finish};
+use crate::bsp::{NONE, point::PointResult};
+use crate::glue::{logic_flags, sub_flags};
+use crate::preflight::{CollisionMemory, Outputs};
+use crate::{Bail, CollisionWorld, Entry, GuestRead, layout};
 use runtime::{CpuAbi, GuestFault, TransferAbi};
-use sim_collision::bsp::{NONE, point::PointResult};
-use sim_collision::{Bail, CollisionWorld, Entry, GuestRead};
 use sim_core::det::{self, Fp};
 
 fn walk<const N: usize>(

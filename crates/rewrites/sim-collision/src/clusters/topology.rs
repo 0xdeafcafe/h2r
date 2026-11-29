@@ -1,9 +1,9 @@
 //! A version for the active structure's portal graph. One physical write
 //! subscription covers every span the decode read and the projection
 //! table, so an edit through any guest mapping retires the version.
-use super::layout;
+use super::structure::TableVersion;
+use crate::{TopologyKey, layout};
 use runtime::{Guest, WatchId};
-use sim_collision::{TopologyKey, structure::TableVersion};
 use std::sync::Mutex;
 
 const OWNER: &str = "collision-portal-topology";

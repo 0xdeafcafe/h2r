@@ -18,6 +18,8 @@ hooks = { path = "../../hooking/hooks" }
 runtime.workspace = true
 # The ports the installs place (engine::sim_native, engine::sim_physics).
 engine = { path = "../engine", features = ["runtime-glue"] }
+# The collision entries' ABI bodies (install_collision in sim_native.rs).
+sim-collision = { workspace = true, features = ["runtime-glue"] }
 guest-layout = { path = "../../hooking/guest-layout" }
 # The extension records the checkpoint hooks move (sim_ext.rs).
 # The Havok heap the World holds as its physics store (world.rs).

@@ -21,9 +21,18 @@
 
 pub mod bsp;
 pub mod clusters;
+#[cfg(feature = "runtime-glue")]
+pub mod glue;
+pub mod layout;
 pub mod mem;
 pub mod mopp;
+#[cfg(feature = "runtime-glue")]
+pub mod preflight;
 pub mod queries;
+#[cfg(feature = "runtime-glue")]
+pub mod source_audit;
+#[cfg(feature = "runtime-glue")]
+pub mod sources;
 mod store;
 mod world;
 
@@ -35,8 +44,8 @@ pub use bsp::{Bsp, Consts};
 pub use clusters::{Flood, FloodQuery, Topology, TopologyKey, Visit, VisitQuery};
 pub use mem::{Fault, GuestRead};
 pub use world::{
-    CollisionWorld, Entry, EntryStats, RayParity, SourceFingerprint, Stats,
-    VectorParity, take_bail,
+    CollisionWorld, EPOCH, Entry, EntryStats, RayParity, SourceFingerprint, Stats,
+    VectorParity, WORLD, invalidate, stats, take_bail,
 };
 
 thread_local! {

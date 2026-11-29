@@ -32,7 +32,7 @@
 //! applied motion could not be shown to leave the guest's registers.
 
 use super::{broadphase, contact_commit, contact_point, convex_agent, convex_query, deactivation, integrate_phase, island_integrate, motion, structure_polygon};
-use crate::sim_collision::mopp_box;
+use sim_collision::mopp::abi::boxq as mopp_box;
 use runtime::{CpuAbi, Guest};
 use std::cell::RefCell;
 use std::collections::HashMap;

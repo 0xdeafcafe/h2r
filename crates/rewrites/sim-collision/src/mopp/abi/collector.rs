@@ -3,16 +3,15 @@
 //! the filter, collection and child. [`CollectorCast::next`] describes each
 //! call; [`CollectorCast::run`] answers every one in Rust
 //! ([`super::callbacks`]), by the address its vtable slot resolves to.
-use super::{Program, Read, X87_FREE, callbacks, prepare, vec4};
-use crate::sim_collision::{
-    CollisionMemory,
-    layout::{self, mopp_ray as l},
-};
-use crate::sim_native::Memory;
+use super::{Program, X87_FREE, callbacks, prepare, vec4};
+use crate::bsp::abi::Read;
+use crate::glue::Memory;
+use crate::layout::{self, mopp_ray as l};
+use crate::mopp::ray::{Constants, Event, Precision, Raised, RayWalk};
+use crate::preflight::CollisionMemory;
+use crate::{Bail, CollisionWorld, GuestRead, data_bail};
 use guest_layout::entry::GuestCall;
 use runtime::CpuAbi;
-use sim_collision::mopp::ray::{Constants, Event, Precision, Raised, RayWalk};
-use sim_collision::{Bail, CollisionWorld, GuestRead, data_bail};
 use sim_core::det;
 
 const VM_LEN: usize = 0x68;

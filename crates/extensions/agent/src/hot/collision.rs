@@ -95,7 +95,7 @@ pub mod coll {
 fn of_active(g: &Guest, place: &Place) -> bool {
     place.kind != Kind::Coll
         && g
-            .u32(engine::sim_collision::layout::ACTIVE_STRUCTURE)
+            .u32(sim_collision::layout::ACTIVE_STRUCTURE)
             .is_ok_and(|at| at == place.root)
 }
 
@@ -174,7 +174,7 @@ fn tell(listeners: &StructureListeners, g: &Guest, place: &Place, bsp: &Bsp) {
         return;
     }
     let active = g
-        .u32(engine::sim_collision::layout::ACTIVE_STRUCTURE)
+        .u32(sim_collision::layout::ACTIVE_STRUCTURE)
         .is_ok_and(|at| at == place.root);
     let commit = StructureCommit {
         tag: place.tag,

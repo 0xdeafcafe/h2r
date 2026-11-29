@@ -1,14 +1,11 @@
 //! Preflight the memory the original overwrites, including its stack. A
 //! lifted caller can point into that stack through another virtual mapping.
-use super::layout;
-use crate::sim_native::Memory;
+use crate::clusters::structure::{LeafTable, TableVersion};
+use crate::glue::Memory;
+use crate::{Bail, Bsp, TopologyKey, layout};
 use runtime::{
     Guest,
     guest::Access,
-};
-use sim_collision::{
-    Bail, Bsp, TopologyKey,
-    structure::{LeafTable, TableVersion},
 };
 
 pub trait CollisionMemory: Memory {
@@ -78,7 +75,7 @@ pub trait CollisionMemory: Memory {
 impl CollisionMemory for Guest {
     fn spans(&self, addr: u32, len: u32) -> Option<Vec<(u64, u64)>> {
         self.check(addr, len.max(1) as usize, Access::Read, 1).ok()?;
-        Some(crate::sim_native::spans::Spans::of(self, addr, len as usize)?.iter().collect())
+        crate::glue::physical_spans(self, addr, len as usize)
     }
 
     fn frame_spans(&self, lo: u32, hi: u32) -> Result<Vec<(u32, u32)>, Bail> {
@@ -101,11 +98,11 @@ impl CollisionMemory for Guest {
     }
 
     fn bsp_revision(&mut self, addr: u32) -> Result<(u64, u64), Bail> {
-        super::sources::revision(self, addr)
+        crate::sources::revision(self, addr)
     }
 
     fn leaf_table(&mut self, count_addr: u32, leaves: u32, leaf: u32) -> Option<LeafTable> {
-        super::cluster::table(self, count_addr, leaves, leaf)
+        crate::clusters::cluster::table(self, count_addr, leaves, leaf)
     }
 
     fn topology_version(
@@ -113,18 +110,18 @@ impl CollisionMemory for Guest {
         key: TopologyKey,
         sources: Option<&[(u32, u32)]>,
     ) -> Option<TableVersion> {
-        super::topology::version(self, key, sources)
+        crate::clusters::topology::version(self, key, sources)
     }
 
     fn mopp_revision(&mut self, code: u32) -> Result<u64, Bail> {
-        super::sources::mopp_revision(self, code)
+        crate::sources::mopp_revision(self, code)
     }
 
     fn physical_range(&self, addr: u32, len: u32) -> Option<u32> {
         // Readable, and physically contiguous across any page mappings it
         // crosses (the loader and the kernel map page by page).
         self.check(addr, len.max(1) as usize, Access::Read, 1).ok()?;
-        crate::sim_native::plan::contiguous(self, addr, len as usize)
+        crate::glue::contiguous(self, addr, len as usize)
     }
 
     fn writable(&self, addr: u32, len: u32) -> bool {
@@ -203,13 +200,11 @@ impl<const N: usize> Outputs<N> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::sim_collision::{point_to_leaf, vector_context, vector_test};
+    use crate::bsp::abi::{point_to_leaf, vector_context, vector_test};
+    use crate::synth::{Builder, SOLID};
+    use crate::{Bail, CollisionWorld, Entry};
     use runtime::CpuAbi;
     use runtime::guest::Permissions;
-    use sim_collision::{
-        Bail, CollisionWorld, Entry,
-        synth::{Builder, SOLID},
-    };
     use sim_core::Epoch;
 
     #[test]

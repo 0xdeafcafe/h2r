@@ -1,9 +1,12 @@
 //! Whole collision query (entry J). All marks and result bytes are planned in
 //! private storage before any is written. The installed entry ([`query`])
 //! and the agent's read-only trace use the same walk.
-use super::{CollisionMemory, CollisionWorld, Read, consts, layout};
+use crate::bsp::{Hit, Outcome, Segment};
+use crate::bsp::NONE;
+use crate::bsp::abi::{Read, consts};
+use crate::preflight::CollisionMemory;
+use crate::{Bail, Bsp, CollisionWorld, GuestRead, layout};
 use runtime::CpuAbi;
-use sim_collision::{Bail, Bsp, GuestRead, Hit, Outcome, Segment, bsp::NONE};
 use sim_core::det::{Fp, X87};
 use std::cmp::Ordering;
 use std::sync::Arc;
@@ -308,7 +311,7 @@ fn plan(
     let leaves = &outcome.leaves[..outcome
         .leaves
         .len()
-        .min(sim_collision::bsp::segment::LEAF_LIST as usize)];
+        .min(crate::bsp::segment::LEAF_LIST as usize)];
     let mut marks = clusters::Marks::default();
     let mut hit_bsp = None;
     if let (Some(&first), Some(&last)) = (leaves.first(), leaves.last()) {

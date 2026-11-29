@@ -2,14 +2,12 @@
 //! computing. Planning from the entry image only works when none of these
 //! bytes feeds a later input, including a cached BSP or MOPP source.
 use super::*;
-use crate::sim_native::Memory;
+use crate::bsp::{HEADER_BYTES, block};
+use crate::glue::Memory;
+use crate::mopp;
 use runtime::{
     GuestFault,
     guest::{Access, FaultReason},
-};
-use sim_collision::{
-    bsp::{HEADER_BYTES, block},
-    mopp,
 };
 use std::cell::Cell;
 
@@ -25,9 +23,9 @@ impl<'a, M: CollisionMemory> Guard<'a, M> {
         // iterator and C. 169510 pushes its nine arguments and keeps 0x454
         // bytes per child. The extra page covers nonrecursive helper frames.
         let inner = if flags & 8 != 0 {
-            0x480 * (sim_collision::bsp::MAX_DEPTH + 1) + 0x1000
+            0x480 * (crate::bsp::MAX_DEPTH + 1) + 0x1000
         } else if flags & 4 != 0 {
-            0x1c0 * sim_collision::mopp::MAX_FRAMES + 0x1000
+            0x1c0 * crate::mopp::MAX_FRAMES + 0x1000
         } else {
             0x40
         };

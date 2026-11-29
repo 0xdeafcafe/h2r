@@ -2,20 +2,18 @@
 mod populated;
 pub use populated::{ReturnPrediction, populated};
 
-use super::{
-    CollisionMemory, Outputs, Read, consts, finish, layout, layout::mopp_ray as ray_layout,
+use crate::bsp::{NONE, Hit, Segment};
+use crate::bsp::abi::{Read, consts, finish};
+use crate::glue::sub_flags;
+use crate::layout::{self, mopp_ray as ray_layout};
+use crate::mopp::{self,
+    ray::{Constants, Event, Precision, Ray, RayWalk},
 };
-use crate::sim_native::sub_flags;
+use crate::preflight::{CollisionMemory, Outputs};
+use crate::queries::instance::PlacementMatrix;
+use crate::queries::sphere::Sphere;
+use crate::{Bail, CollisionWorld, Entry, GuestRead};
 use runtime::{CpuAbi, GuestFault, TransferAbi};
-use sim_collision::queries::instance::PlacementMatrix;
-use sim_collision::{Bail, CollisionWorld, Entry, GuestRead};
-use sim_collision::{
-    Hit, Segment,
-    bsp::NONE,
-    mopp,
-    mopp::ray::{Constants, Event, Precision, Ray, RayWalk},
-    sphere::Sphere,
-};
 use sim_core::det::{self, Fp};
 use std::{cmp::Ordering, collections::BTreeSet};
 

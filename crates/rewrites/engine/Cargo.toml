@@ -23,7 +23,8 @@ x87.workspace = true
 sim-core.workspace = true
 sim-havok.workspace = true
 sim-anim.workspace = true
-# The collision world behind src/sim_collision (phase 2).
+# The collision world (docs/engine/sim-rewrite-collision.md): the kernels
+# and, behind `runtime-glue`, the ABI bodies the hooks install.
 sim-collision.workspace = true
 # The object update's kernels and views behind src/sim_objects (phase 3:
 # docs/engine/sim-rewrite-objects.md).
@@ -61,9 +62,9 @@ xiso = { workspace = true, optional = true }
 variants = { path = "../../formats/variants", optional = true }
 
 [features]
-runtime-glue = ["dep:runtime", "dep:mopp", "guest-layout/runtime-glue"]
+runtime-glue = ["dep:runtime", "dep:mopp", "guest-layout/runtime-glue", "sim-collision/runtime-glue"]
 # Seeded differential test against the lifted original (tests/differential.rs).
-differential = ["runtime-glue", "dep:analyze", "dep:xbe", "dep:ir", "dep:lift", "sim-core/override", "sim-collision/synth", "dep:tags", "dep:map", "dep:xiso", "dep:emit", "dep:lifted", "dep:variants"]
+differential = ["runtime-glue", "dep:analyze", "dep:xbe", "dep:ir", "dep:lift", "sim-core/override", "sim-collision/differential", "sim-collision/synth", "dep:tags", "dep:map", "dep:xiso", "dep:emit", "dep:lifted", "dep:variants"]
 
 [dev-dependencies]
 hs = { workspace = true, features = ["fixture"] }

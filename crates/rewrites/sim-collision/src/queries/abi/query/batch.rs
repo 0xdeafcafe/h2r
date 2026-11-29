@@ -2,15 +2,13 @@
 //! mark stores through physical RAM, including through aliases. The caller
 //! receives an answer per input to scatter after every query has succeeded.
 use super::*;
-use crate::sim_native::Memory;
+use crate::bsp::{HEADER_BYTES, block};
+use crate::glue::Memory;
+use crate::mopp;
+use crate::queries::batch::MarkBytes;
 use runtime::{
     GuestFault,
     guest::{Access, FaultReason},
-};
-use sim_collision::{
-    batch::MarkBytes,
-    bsp::{HEADER_BYTES, block},
-    mopp,
 };
 
 #[derive(Clone, Copy, Debug)]

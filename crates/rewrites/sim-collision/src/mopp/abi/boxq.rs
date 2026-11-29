@@ -16,13 +16,13 @@
 //! before any write when the allocator takes a route the model does not
 //! cover (`grow`), when an output overlaps an input or the dead stack, or
 //! off the checked float path.
-use super::layout::mopp_box as l;
-use super::preflight::{CollisionMemory, Outputs};
-use super::{Read, finish};
-use crate::sim_native::{Memory, add_flags};
+use crate::bsp::abi::{Read, finish};
+use crate::glue::{Memory, add_flags};
+use crate::layout::mopp_box as l;
+use crate::mopp::{Corners, Found};
+use crate::preflight::{CollisionMemory, Outputs};
+use crate::{Bail, CollisionWorld, Entry, GuestRead};
 use runtime::{CpuAbi, GuestFault, TransferAbi};
-use sim_collision::mopp::{Corners, Found};
-use sim_collision::{Bail, CollisionWorld, Entry, GuestRead};
 use sim_core::det;
 use sim_havok::array::Header;
 use sim_havok::mem::{Journal, System, Words};
@@ -344,7 +344,7 @@ mod tests {
     #[test]
     fn parity_compares_duplicate_keys_in_guest_emission_order_and_header_padding() {
         use runtime::{Guest, guest::Permissions};
-        use sim_collision::mopp::{HEADER_BYTES, SIZE};
+        use crate::mopp::{HEADER_BYTES, SIZE};
 
         let base = 0x10000;
         let (sp, vm, aabb, array, data, code) = (
@@ -414,7 +414,7 @@ mod tests {
     #[test]
     fn a_full_array_grows_through_the_memory_system() {
         use runtime::{Guest, guest::Permissions};
-        use sim_collision::mopp::{HEADER_BYTES, SIZE};
+        use crate::mopp::{HEADER_BYTES, SIZE};
         use sim_havok::layout as h;
 
         let base = 0x30000;
@@ -475,7 +475,7 @@ mod tests {
     #[test]
     fn pe_clear_is_admitted_and_set_only_by_a_rounding_conversion() {
         use runtime::{Guest, guest::Permissions};
-        use sim_collision::mopp::{HEADER_BYTES, SIZE};
+        use crate::mopp::{HEADER_BYTES, SIZE};
         use sim_core::Epoch;
 
         const MEM: u32 = 0x10000;
@@ -515,14 +515,14 @@ mod tests {
         assert_eq!(dead_depth(0x1000, 2), 0x1000 - (0xff0 - 0xa4 - 2 * 0x54));
         // The worst alignment.
         assert_eq!(dead_depth(0x1003, 0), 0x1003 - (0xff0 - 0xa4));
-        assert!(dead_depth(0x1003, sim_collision::mopp::MAX_FRAMES) <= l::DEAD_BELOW);
-        assert!(dead_depth(0x1000, sim_collision::mopp::MAX_FRAMES) <= l::DEAD_BELOW);
+        assert!(dead_depth(0x1003, crate::mopp::MAX_FRAMES) <= l::DEAD_BELOW);
+        assert!(dead_depth(0x1000, crate::mopp::MAX_FRAMES) <= l::DEAD_BELOW);
     }
 
     #[test]
     fn keys_cannot_overwrite_the_callers_return_address_through_an_alias() {
         use runtime::{Guest, guest::Permissions};
-        use sim_collision::mopp::{HEADER_BYTES, SIZE};
+        use crate::mopp::{HEADER_BYTES, SIZE};
         use sim_core::Epoch;
 
         const MEM: u32 = 0x10000;

@@ -1,12 +1,15 @@
 //! Exact exits for C and D when the segment stays on one side at every
 //! node and the leaf transition skips the matcher. The deepest guest
 //! frame in this case is D's four saved registers and two locals.
-use super::{CollisionMemory, Plan, finish, layout};
+use super::{Plan, finish};
 #[cfg(feature = "differential")]
-use super::{CollisionWorld, plan_context, plan_vector};
-use crate::sim_native::add_flags;
+use super::{plan_context, plan_vector};
+use crate::CollisionWorld;
+use crate::bsp::{NONE, segment::StraightWalk};
+use crate::glue::add_flags;
+use crate::preflight::CollisionMemory;
+use crate::layout;
 use runtime::{CpuAbi, GuestFault, TransferAbi};
-use sim_collision::bsp::{NONE, segment::StraightWalk};
 use sim_core::det;
 use std::cmp::Ordering;
 
@@ -90,7 +93,7 @@ pub(super) fn commit(
         c.ecx = flags;
     } else {
         let count = plan.listed;
-        if count < sim_collision::bsp::segment::LEAF_LIST {
+        if count < crate::bsp::segment::LEAF_LIST {
             g.set_u32(plan.record + record::LEAVES + count * 4, leaf)?;
             g.set_u32(plan.record + record::COUNT, count + 1)?;
         } else {
@@ -139,12 +142,10 @@ pub fn vector_context(
 
 #[cfg(test)]
 mod tests {
-    use super::super::{CollisionWorld, layout, vector_parity};
+    use super::super::parity as vector_parity;
+    use crate::{Bail, CollisionWorld, Entry, layout};
+    use crate::synth::{Builder, SOLID};
     use runtime::{CpuAbi, Guest, guest::Permissions};
-    use sim_collision::{
-        Bail, Entry,
-        synth::{Builder, SOLID},
-    };
     use sim_core::Epoch;
 
     const DATA: u32 = 0x10_000;

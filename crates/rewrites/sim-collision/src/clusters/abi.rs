@@ -8,13 +8,13 @@
 //! scratch state of the no-portal-test flood and the no-cluster visit.
 //! Every other admitted call commits the kernel's plan. The x87 and SSE
 //! PE flags are set as the region's operations set them.
-use super::preflight::{CollisionMemory, Outputs};
-use super::{Read, consts, finish, layout};
-use crate::sim_native::{Memory, add_flags, logic_flags};
+use super::flood::{Flood, FloodQuery, MAX_CLUSTERS, Topology, TopologyKey};
+use super::objects::{List, Visit, VisitQuery, object_visit_guest};
+use crate::bsp::abi::{Read, consts, finish};
+use crate::glue::{Memory, add_flags, logic_flags};
+use crate::preflight::{CollisionMemory, Outputs};
+use crate::{Bail, CollisionWorld, Entry, GuestRead, Raised, layout};
 use runtime::{CpuAbi, GuestFault, TransferAbi};
-use sim_collision::clusters::flood::{Flood, FloodQuery, MAX_CLUSTERS, Topology, TopologyKey};
-use sim_collision::clusters::objects::{List, Visit, VisitQuery, object_visit_guest};
-use sim_collision::{Bail, CollisionWorld, Entry, GuestRead, Raised};
 use sim_core::det;
 use std::sync::Arc;
 

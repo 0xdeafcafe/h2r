@@ -1,0 +1,11 @@
+//! Guest adapters for the query entries: E (the instanced-geometry trace
+//! `0x00244980`), J (the whole segment query `0x001697c0`) and the
+//! object-reference sphere pretest `0x0011e5e0`. See
+//! docs/engine/collision-queries-entries.md.
+pub mod instance;
+pub mod query;
+mod sphere;
+
+pub use instance::{Query, ReturnPrediction, populated, trace};
+pub use query::{Prediction, Trace, query, trace_batch};
+pub use sphere::object_sphere_pretest;

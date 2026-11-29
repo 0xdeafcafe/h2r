@@ -1,7 +1,7 @@
 //! Read resident collision source fingerprints at a stopped tick.
-use super::{Bail, CollisionWorld, Read, consts};
+use crate::bsp::abi::{Read, consts};
+use crate::{Bail, CollisionWorld, SourceFingerprint};
 use runtime::Guest;
-use sim_collision::SourceFingerprint;
 
 pub fn read(
     mem: &Guest,

@@ -4,8 +4,8 @@
 //! untouched mark slots included, for the differential tests' comparison
 //! with the lifted entry.
 use super::*;
+use crate::Entry;
 use runtime::{GuestFault, TransferAbi};
-use sim_collision::Entry;
 
 pub struct Prediction {
     plan: Plan,
@@ -117,7 +117,7 @@ impl Prediction {
             (
                 14,
                 layout::FLOOD_ACTIVE,
-                layout::CLUSTER_MARKS + 4 * sim_collision::clusters::flood::MAX_CLUSTERS,
+                layout::CLUSTER_MARKS + 4 * crate::clusters::flood::MAX_CLUSTERS,
             ),
             (
                 4,

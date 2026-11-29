@@ -52,7 +52,7 @@ pub fn dispatch(
     g: &mut Guest,
     world: &CollisionWorld,
 ) -> Result<Option<TransferAbi>, GuestFault> {
-    let declined = if !crate::sim_native::supported(c) {
+    let declined = if !crate::glue::supported(c) {
         Bail::Env
     } else {
         match entry {

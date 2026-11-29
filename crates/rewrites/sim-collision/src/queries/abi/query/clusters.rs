@@ -3,12 +3,10 @@
 //! cluster, instance or object even on the first visit.
 use super::super::instance;
 use super::*;
-use sim_collision::{
-    Fault,
-    model::{ObjectQuery, trace_objects_with},
-    objects::layout as reference,
-    sphere::Sphere,
-};
+use crate::Fault;
+use crate::clusters::objects::layout as reference;
+use crate::queries::model::{ObjectQuery, trace_objects_with};
+use crate::queries::sphere::Sphere;
 use std::collections::HashSet;
 
 const INSTANCE_GENERATION: u32 = 0x004e_7c1c;
@@ -54,7 +52,7 @@ impl Marks {
         for &leaf in leaves {
             let m = Read(&*g, (0, 0));
             let cluster = location(&m, structure, index, leaf)?.cluster as i32 as u32;
-            if cluster >= sim_collision::clusters::flood::MAX_CLUSTERS {
+            if cluster >= crate::clusters::flood::MAX_CLUSTERS {
                 return Err(Bail::Data);
             }
             if self.clusters.contains(&cluster)

@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use agent_proto::{Boundary, RpcError, code, collision::method};
-use engine::sim_collision::{WORLD, source_audit};
+use sim_collision::{WORLD, source_audit};
 use runtime::Runtime;
 use serde_json::json;
 

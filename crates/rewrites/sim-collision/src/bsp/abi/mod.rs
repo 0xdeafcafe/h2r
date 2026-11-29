@@ -1,67 +1,31 @@
-//! Guest adapters for the phase two collision world.
-//! See docs/engine/collision-queries.md for the ABI and admission rules.
+//! Guest adapters for entries A to D: the point-to-leaf walk, the
+//! location, the vector test and its context recursion. See
+//! docs/engine/collision-queries.md for the ABI and admission rules.
 //!
 //! Every entry is answered in Rust. A path checks its inputs and writable
 //! spans before it changes guest state, and a decline names its bail for
-//! the installer's panic. C, D, E, G and H replay scratch registers and
-//! frame bytes on selected exits; their other paths commit the kernel's
-//! writes and return values. I's callbacks are guest calls between steps
-//! of its walk. J's planner also serves the agent's read-only trace.
-mod cluster;
+//! the installer's panic. C and D replay scratch registers and frame bytes
+//! on selected exits; their other paths commit the kernel's writes and
+//! return values.
 pub mod crossing;
-mod flood;
-pub use flood::spatial;
-pub mod instance;
-pub mod layout;
-pub mod mopp_box;
-pub mod mopp_ray;
 mod point;
-mod preflight;
-pub mod query;
-pub mod source_audit;
-mod sources;
-mod sphere;
+pub mod parity;
 pub mod straight;
-mod topology;
-pub mod vector_parity;
-pub use flood::{VisitPlan, cluster_flood, object_spatial_visit, plan_visit_at, visit_writes};
-pub use mopp_box::mopp_box;
-pub use point::{location, point_to_leaf};
-pub use preflight::CollisionMemory;
-pub use sphere::object_sphere_pretest;
-use preflight::Outputs;
 
-use crate::sim_native::Memory;
+pub use point::{location, point_to_leaf};
+
+use crate::bsp::NONE;
+use crate::glue::{Memory, add_flags};
+use crate::preflight::Outputs;
+use crate::{Bail, CollisionWorld, Consts, Entry, Fault, GuestRead, Outcome, Segment, layout};
 use runtime::{CpuAbi, GuestFault, TransferAbi};
-use sim_collision::bsp::NONE;
-pub use sim_collision::{Bail, CollisionWorld, Entry, Stats, VectorParity, data_bail, take_bail, take_data_cause};
-use sim_collision::{Consts, Fault, GuestRead, Outcome, Segment};
-use sim_core::Epoch;
 use sim_core::det::{self, Fp};
 use std::cmp::Ordering;
-use std::sync::LazyLock;
-
-/// Bumped when the collision BSPs in guest memory may have changed: map
-/// load, structure switch, snapshot load.
-pub static EPOCH: Epoch = Epoch::new();
-
-/// The process-wide collision world.
-pub static WORLD: LazyLock<CollisionWorld> = LazyLock::new(|| CollisionWorld::with_shared_store(&EPOCH));
-
-/// Drop every decoded BSP.
-pub fn invalidate() {
-    EPOCH.bump();
-    WORLD.clear();
-}
-
-pub fn stats() -> Stats {
-    WORLD.stats()
-}
 
 /// Guest memory as the kernels read it.
-struct Read<'a, M>(&'a M, (u64, u64));
+pub(crate) struct Read<'a, M>(pub &'a M, pub (u64, u64));
 
-impl<M: CollisionMemory> GuestRead for Read<'_, M> {
+impl<M: crate::preflight::CollisionMemory> GuestRead for Read<'_, M> {
     fn memory_revision(&self) -> (u64, u64) {
         self.1
     }
@@ -71,7 +35,7 @@ impl<M: CollisionMemory> GuestRead for Read<'_, M> {
     }
 }
 
-fn consts(g: &impl GuestRead) -> Result<Consts, Bail> {
+pub(crate) fn consts(g: &impl GuestRead) -> Result<Consts, Bail> {
     let zero = g.u32(layout::ZERO)?;
     let b = g.bytes(layout::PROJECTION, 36)?;
     let projection = std::array::from_fn(|row| {
@@ -80,31 +44,31 @@ fn consts(g: &impl GuestRead) -> Result<Consts, Bail> {
     Ok(Consts { zero, projection })
 }
 
-fn finish(c: &mut CpuAbi, target: u32, pop: u32) -> TransferAbi {
+pub(crate) fn finish(c: &mut CpuAbi, target: u32, pop: u32) -> TransferAbi {
     c.esp = c.esp.wrapping_add(4 + pop);
     TransferAbi::ret(target)
 }
 
-fn xmm0(c: &CpuAbi) -> u32 {
+pub(crate) fn xmm0(c: &CpuAbi) -> u32 {
     u32::from_le_bytes(c.xmm[0][..4].try_into().unwrap())
 }
 
 /// What a vector test writes, decided before anything is written.
-struct Plan {
-    target: u32,
-    record: u32,
+pub(crate) struct Plan {
+    pub target: u32,
+    pub record: u32,
     /// Entry C's record initialisation: the clamped fraction, count 0.
-    init: Option<u32>,
-    listed: u32,
+    pub init: Option<u32>,
+    pub listed: u32,
     /// Entry D's context, whose leaf, state and plane words it updates.
-    context: Option<u32>,
+    pub context: Option<u32>,
     /// The BSP, the start and delta pointers and the query bits, as the
     /// walk loads them into registers.
-    bsp: u32,
-    start_at: u32,
-    delta_at: u32,
-    flags: u32,
-    outcome: Outcome,
+    pub bsp: u32,
+    pub start_at: u32,
+    pub delta_at: u32,
+    pub flags: u32,
+    pub outcome: Outcome,
 }
 
 fn vector_env(c: &CpuAbi) -> Result<(), Bail> {
@@ -121,9 +85,9 @@ fn vector_env(c: &CpuAbi) -> Result<(), Bail> {
 /// Entry C, `0x1de630`: `eax` R, `ecx` the query bits, `edx` the BSP,
 /// `xmm0` the limit; stack: breakable count (`u16`), breakable mask,
 /// start, delta. `ret 0x10`, the hit in `al`.
-fn plan_vector(
+pub(crate) fn plan_vector(
     c: &CpuAbi,
-    g: &mut impl CollisionMemory,
+    g: &mut impl crate::preflight::CollisionMemory,
     world: &CollisionWorld,
 ) -> Result<Plan, Bail> {
     vector_env(c)?;
@@ -201,9 +165,9 @@ fn plan_vector(
 
 /// Entry D, `0x1de6d0`: stack: the context, the node, `t0`, `t1`.
 /// `ret 0x10`, the hit in `al`.
-fn plan_context(
+pub(crate) fn plan_context(
     c: &CpuAbi,
-    g: &mut impl CollisionMemory,
+    g: &mut impl crate::preflight::CollisionMemory,
     world: &CollisionWorld,
 ) -> Result<Plan, Bail> {
     use layout::context as ctx;
@@ -265,7 +229,11 @@ fn plan_context(
     })
 }
 
-fn commit(c: &mut CpuAbi, g: &mut impl Memory, plan: Plan) -> Result<TransferAbi, GuestFault> {
+pub(crate) fn commit(
+    c: &mut CpuAbi,
+    g: &mut impl Memory,
+    plan: Plan,
+) -> Result<TransferAbi, GuestFault> {
     let o = &plan.outcome;
     o.write_record(plan.init, plan.listed, |offset, bytes| {
         g.write_bytes(plan.record.wrapping_add(offset), bytes, 1)
@@ -279,14 +247,14 @@ fn commit(c: &mut CpuAbi, g: &mut impl Memory, plan: Plan) -> Result<TransferAbi
     // The last flag producer on every return is the epilogue's add to ESP.
     let frame = if plan.context.is_some() { 8 } else { 0x28 };
     let before = c.esp.wrapping_sub(frame);
-    crate::sim_native::add_flags(c, before, frame);
+    add_flags(c, before, frame);
     Ok(finish(c, plan.target, layout::VECTOR_ARGS))
 }
 
 /// Entry C, `0x1de630`, natively.
 pub fn vector_test(
     c: &mut CpuAbi,
-    g: &mut impl CollisionMemory,
+    g: &mut impl crate::preflight::CollisionMemory,
     world: &CollisionWorld,
 ) -> Result<Option<TransferAbi>, GuestFault> {
     let plan = plan_vector(c, g, world);
@@ -300,7 +268,7 @@ pub fn vector_test(
 /// Entry D, `0x1de6d0`, natively.
 pub fn vector_context(
     c: &mut CpuAbi,
-    g: &mut impl CollisionMemory,
+    g: &mut impl crate::preflight::CollisionMemory,
     world: &CollisionWorld,
 ) -> Result<Option<TransferAbi>, GuestFault> {
     let plan = plan_context(c, g, world);

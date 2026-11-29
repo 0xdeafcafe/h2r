@@ -22,7 +22,7 @@ use crate::{Access, Agent};
 use agent_proto::sim_arms::{Arm, SimArms, Subsystem, method};
 use engine::sim_anim::graph_walk as walk;
 use engine::sim_anim::manager::arm as manager;
-use engine::sim_collision as world;
+use sim_collision as world;
 use engine::sim_objects::functions::arm as function;
 use engine::sim_objects::functions::parity as objects;
 use engine::sim_objects::native_walk;
