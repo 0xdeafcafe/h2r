@@ -582,6 +582,15 @@ fn answer(g: &mut Guest, ram: &ir::interp::FlatMemory, seed: u64, n: usize, targ
             0
         }
         0x138880 => v & 1,
+        // The notice builder `d6660 (edx: out; stack: effect)` zeroes the
+        // 0x88-byte notice and sets its word at `+0x7c` from the global
+        // word `[0x47d8e0]`; `d7b80` is told that word.
+        0xd6660 => {
+            let at = 0x47_d8e0usize;
+            let word = u16::from_le_bytes([ram.bytes[at], ram.bytes[at + 1]]);
+            w16(g, raw.edx.wrapping_add(0x7c), word);
+            0
+        }
         0x113da0 | 0x113df0 | 0xf42f0 | 0xcc380 | 0xc7070 | 0x110ab0 | 0xe6fe0 | 0x100880 => v & 1,
         _ => 0,
     };
@@ -634,7 +643,9 @@ fn run_lifted(image: &Image, g: &mut Guest, root: u32, unit: u32, seed: u64, inl
         }
         cpu.gpr[0] = ans.eax;
         cpu.gpr[1] = 0x1357;
-        cpu.gpr[2] = 0x2468;
+        // `d6660` leaves `edx` as it found it (the notice's address, which
+        // its caller pushes next).
+        cpu.gpr[2] = if target == 0xd6660 { edx } else { 0x2468 };
         cpu.gpr[4] = sp + 4 + pop(target);
         cpu.eip = ret;
     }
