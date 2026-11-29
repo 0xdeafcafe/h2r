@@ -34,7 +34,7 @@
 //! (slice HV3), with the overflow marks `0x278e60`, `0x278e80`, `0x278eb0` and
 //! `0x278ed0` inline over the use sum `0x147090`; what they call (the island
 //! merge, the removals, `0x279740` and the destructor) is a callout
-//! ([`Callee::Merge`] to [`Callee::ConstraintRemove`]). The island collide's
+//! ([`Callee::Merge`] to [`Callee::RemoveIsland`]). The island collide's
 //! passes, the integrate phase `0x30fef0` and all four listener walks are
 //! Rust too, the integrate phase's step terms and island loop over the
 //! callouts [`Callee::Test`] to [`Callee::Listener1`]; its island
@@ -127,12 +127,11 @@ pub enum Callee {
     /// `(first, step)`, `ret 8`): the island listeners' `(island, step)` and
     /// the step listeners' `(world, step)`.
     Listener,
-    /// `0x30f800`: removes an entity from its island (thiscall world,
-    /// `(scratch byte, entity)`, `ret 8`).
-    EntityRemove,
-    /// `0x30ca30`: removes a constraint from its island (thiscall world,
-    /// `(scratch byte, constraint)`, `ret 8`).
-    ConstraintRemove,
+    /// `0x30e140`: takes an entity's broadphase proxies out (thiscall world, `(entity)`, `ret 4`).
+    RemoveBroadphase,
+    /// `0x30e2c0`: takes an entity out of its island and releases the world's pending releases
+    /// (thiscall world, `(entity)`, `ret 4`).
+    RemoveIsland,
     /// `0x3212c5`: `_clearfp`.
     Clear,
     /// `0x278f00`: Halo's overflow handling.
@@ -215,6 +214,8 @@ pub enum Callee {
     IslandJoin,
     /// An island's `vt[+0x0c]`: a pair leaves (thiscall island, `(pair, scratch)`, `ret 8`).
     IslandLeave,
+    /// An island's `vt[+4]`: a constraint leaves it (thiscall island, `(constraint)`).
+    ConstraintLeave,
 }
 
 const PHYSICS: StoreSet = StoreSet::of(&[StoreId::Physics]);
@@ -228,14 +229,14 @@ const fn declared(entry: u32, name: &'static str, reads: StoreSet, writes: Store
 /// The callees the row declares, indexed by [`Callee`]. The step, the
 /// overflow handling and the destructor may run any Halo callback, so they
 /// read and write both stores; the sync writes the object it names.
-pub const CALLEES: [Declared; 45] = [
+pub const CALLEES: [Declared; 46] = [
     declared(0x0014_6bf0, "physics_pressure_check", PHYSICS, PHYSICS),
     declared(0x0032_12d6, "controlfp", StoreSet::EMPTY, StoreSet::EMPTY),
     declared(0x0030_f030, "havok_island_merge", BOTH, BOTH),
     // Not a function: the target is the listener's table's, read at the call.
     declared(0, "havok_listener", BOTH, BOTH),
-    declared(0x0030_f800, "havok_entity_remove", BOTH, BOTH),
-    declared(0x0030_ca30, "havok_constraint_remove", BOTH, BOTH),
+    declared(0x0030_e140, "havok_remove_broadphase", BOTH, BOTH),
+    declared(0x0030_e2c0, "havok_remove_island", BOTH, BOTH),
     declared(0x0032_12c5, "clearfp", StoreSet::EMPTY, StoreSet::EMPTY),
     declared(0x0027_8f00, "physics_overflow", BOTH, BOTH),
     declared(0x001c_4260, "bodies_to_objects", PHYSICS, BOTH),
@@ -281,6 +282,7 @@ pub const CALLEES: [Declared; 45] = [
     declared(0, "havok_pair_move", BOTH, BOTH),
     declared(0, "havok_island_join", BOTH, BOTH),
     declared(0, "havok_island_leave", BOTH, BOTH),
+    declared(0, "havok_constraint_leave", BOTH, BOTH),
 ];
 
 /// Every fixed function the row calls, for the lift (`calls_guest_slice`).
@@ -288,8 +290,8 @@ pub const GUEST_CALLS: &[u32] = &[
     0x0014_6bf0,
     0x0032_12d6,
     0x0030_f030,
-    0x0030_f800,
-    0x0030_ca30,
+    0x0030_e140,
+    0x0030_e2c0,
     0x0032_12c5,
     0x0027_8f00,
     0x001c_4260,
@@ -538,6 +540,31 @@ enum Stage {
     Test,
     Tail { record: u32 },
     Finished,
+    /// `0x30f800` or `0x30ca30` for `object`.
+    Remove { object: u32 },
+    /// The world is locked: the object joins the deferred list.
+    RemoveQueue { object: u32 },
+    /// The pending merges have run; the entity's broadphase proxies go.
+    RemoveEntity { object: u32 },
+    /// `0x30e140` returned: `0x3180f0`'s walk over the world's listeners.
+    RemoveWalk { object: u32 },
+    /// The walk returned: `0x315c90`'s three listener lists on the entity.
+    EntLists { object: u32 },
+    EntList1 { object: u32, i: u32 },
+    EntList2 { object: u32 },
+    EntList2At { object: u32, i: u32 },
+    EntList2Next { object: u32, i: u32 },
+    EntList3 { object: u32 },
+    EntList3At { object: u32, i: u32 },
+    EntList3Next { object: u32, i: u32 },
+    /// `0x315c90` is done: `0x30e2c0` takes the entity out of its island.
+    RemoveLeft { object: u32 },
+    /// `0x30e2c0` returned: the reference count falls.
+    RemoveCount { object: u32 },
+    /// A constraint's walk returned: the island's virtual.
+    RemoveConstraint { island: u32, object: u32 },
+    /// A removal is done: its byte is set and control returns.
+    RemoveDone,
 }
 
 /// The shell as a sequence of guest calls over guest memory. [`advance`]
@@ -559,6 +586,9 @@ pub struct Shell {
     /// is the island's, the island it is for, and where it goes next.
     walk: Walk,
     walk_arg: u32,
+    /// Where a removal returns to, and the pass it interrupted (`0x30f6b0` runs inside it).
+    after_remove: Stage,
+    saved_pass: Option<Stage>,
     /// `0x279740`'s answer for the object whose count just fell to 0.
     kept: bool,
     after_walk: Stage,
@@ -592,6 +622,10 @@ enum Walk {
     CollideStep,
     PhaseIsland,
     PhaseStep,
+    /// `0x3180f0(world, entity)`: `W+0x48`, count `W+0x4c`, slot 2, `(entity)`.
+    EntityOut,
+    /// `0x3182b0(world, constraint)`: `W+0x60`, count `W+0x64`, slot 3, `(constraint)`.
+    ConstraintOut,
 }
 
 impl Walk {
@@ -612,7 +646,7 @@ enum Pass {
 impl Shell {
     /// A shell whose locals ([`FRAME`] bytes) are at `block`.
     pub fn new(block: u32) -> Self {
-        Shell { block, stage: Stage::Start, world: 0, record: 0, step_world: 0, edit: None, walk: Walk::CollideStep, walk_arg: 0, kept: false, after_walk: Stage::Finished, after_pass: Stage::Finished, constraints: false, step_only: false, pass: None, st0: None, integrated: None, deact_island: 0, deact_entity: 0, after_deact: Stage::Finished }
+        Shell { block, stage: Stage::Start, world: 0, record: 0, step_world: 0, edit: None, walk: Walk::CollideStep, walk_arg: 0, kept: false, after_remove: Stage::Finished, saved_pass: None, after_walk: Stage::Finished, after_pass: Stage::Finished, constraints: false, step_only: false, pass: None, st0: None, integrated: None, deact_island: 0, deact_entity: 0, after_deact: Stage::Finished }
     }
 
     /// The step alone, from `_controlfp(0x9001f, 0x8001f)` to the
@@ -772,12 +806,23 @@ impl Shell {
                     let listener = m.u32(array.wrapping_add((i as u32).wrapping_mul(4)))?;
                     self.stage = if i > 0 { Stage::Listen { i: i - 1 } } else { Stage::Compact };
                     if listener != 0 {
-                        // The listener's virtual at slot 1: `(island or world, step)`.
                         let table = m.u32(listener)?;
-                        let first = if self.walk.island() { self.walk_arg } else { w };
-                        let step = self.block.wrapping_add(STEP_ARGS);
-                        let mut want = Want::new(Callee::Listener).ecx(listener).args(&[first, step]);
-                        want.target = m.u32(table.wrapping_add(4))?;
+                        let want = match self.walk {
+                            // The removals' walks: slot 2 or 3, `(object)`.
+                            Walk::EntityOut | Walk::ConstraintOut => {
+                                let slot = if self.walk == Walk::EntityOut { 8 } else { 0xc };
+                                let target = m.u32(table.wrapping_add(slot))?;
+                                Want::new(Callee::Listener1).ecx(listener).args(&[self.walk_arg]).at(target)
+                            }
+                            _ => {
+                                // The listener's virtual at slot 1: `(island or world, step)`.
+                                let first = if self.walk.island() { self.walk_arg } else { w };
+                                let step = self.block.wrapping_add(STEP_ARGS);
+                                let mut want = Want::new(Callee::Listener).ecx(listener).args(&[first, step]);
+                                want.target = m.u32(table.wrapping_add(4))?;
+                                want
+                            }
+                        };
                         return Ok(self.call(want));
                     }
                 }
@@ -901,10 +946,153 @@ impl Shell {
                     let entity = if self.constraints { m.u32(object.wrapping_add(0xc))? } else { object };
                     self.stage = Stage::ReleaseCount { i };
                     if m.u32(entity.wrapping_add(0x44))? != 0 {
-                        let scratch = self.block.wrapping_add(FLAG_SLOT);
-                        let remove = if self.constraints { Callee::ConstraintRemove } else { Callee::EntityRemove };
-                        return Ok(self.call(Want::new(remove).ecx(w).args(&[scratch, object])));
+                        self.after_remove = Stage::ReleaseCount { i };
+                        self.stage = Stage::Remove { object };
                     }
+                }
+                // `0x30f800(world; scratch, entity)` and `0x30ca30(world; scratch, constraint)`.
+                Stage::Remove { object } => {
+                    let w = self.step_world;
+                    let (list, count, cap) = if self.constraints { (0xfc, 0x100, 0x104) } else { (0xf0, 0xf4, 0xf8) };
+                    if m.u8(w.wrapping_add(W_LOCK))? == 1 {
+                        // Locked: the object joins the deferred list, grown by 4 first when full.
+                        let full = m.u32(w.wrapping_add(cap))? & 0x7fff_ffff;
+                        self.stage = Stage::RemoveQueue { object };
+                        if m.u32(w.wrapping_add(count))? == full {
+                            return Ok(self.call(Want::new(Callee::ArrayGrow).args(&[w.wrapping_add(list), 4])));
+                        }
+                    } else if self.constraints {
+                        let first = m.u32(object.wrapping_add(0xc))?;
+                        let mut island = m.u32(first.wrapping_add(0x44))?;
+                        if m.u32(island.wrapping_add(0x24))? == u32::MAX {
+                            let second = m.u32(object.wrapping_add(0x10))?;
+                            island = m.u32(second.wrapping_add(0x44))?;
+                        }
+                        // `0x3182b0(world, constraint)`: the world's constraint listeners.
+                        self.walk = Walk::ConstraintOut;
+                        self.walk_arg = object;
+                        self.after_walk = Stage::RemoveConstraint { island, object };
+                        self.stage = Stage::ListenStart;
+                    } else if (m.u32(w.wrapping_add(W_PENDING))? as i32) > 0 {
+                        // The pending merges first (`0x30f6b0`), the pass this one interrupts kept.
+                        self.saved_pass = Some(self.after_pass);
+                        self.after_pass = Stage::RemoveEntity { object };
+                        self.stage = Stage::Pending;
+                    } else {
+                        self.stage = Stage::RemoveEntity { object };
+                    }
+                }
+                Stage::RemoveQueue { object } => {
+                    let w = self.step_world;
+                    let (list, count) = if self.constraints { (0xfc, 0x100) } else { (0xf0, 0xf4) };
+                    let n = m.u32(w.wrapping_add(count))?;
+                    let data = m.u32(w.wrapping_add(list))?;
+                    m.set_u32(data.wrapping_add(n.wrapping_mul(4)), object)?;
+                    m.set_u32(w.wrapping_add(count), n.wrapping_add(1))?;
+                    let refs = m.u16(object.wrapping_add(6))?.wrapping_add(1);
+                    m.set_u16(object.wrapping_add(6), refs)?;
+                    m.set_u8(self.block.wrapping_add(FLAG_SLOT), 0)?;
+                    self.stage = self.after_remove;
+                }
+                Stage::RemoveEntity { object } => {
+                    if let Some(pass) = self.saved_pass.take() {
+                        self.after_pass = pass;
+                    }
+                    self.stage = Stage::RemoveWalk { object };
+                    return Ok(self.call(Want::new(Callee::RemoveBroadphase).ecx(self.step_world).args(&[object])));
+                }
+                Stage::RemoveWalk { object } => {
+                    // `0x3180f0(world, entity)`.
+                    self.walk = Walk::EntityOut;
+                    self.walk_arg = object;
+                    self.after_walk = Stage::EntLists { object };
+                    self.stage = Stage::ListenStart;
+                }
+                // `0x315c90(entity)`: the entity's own listeners, three lists (`+0x7c`, `+0x88`,
+                // `+0x94`), the second and third through their embedded subobject.
+                Stage::EntLists { object } => {
+                    let last = m.u32(object.wrapping_add(0x80))?.wrapping_sub(1) as i32;
+                    self.stage = if last < 0 { Stage::EntList2 { object } } else { Stage::EntList1 { object, i: last as u32 } };
+                }
+                Stage::EntList1 { object, i } => {
+                    let list = m.u32(object.wrapping_add(0x7c))?;
+                    let listener = m.u32(list.wrapping_add(i.wrapping_mul(4)))?;
+                    self.stage = if (i as i32) > 0 { Stage::EntList1 { object, i: i - 1 } } else { Stage::EntList2 { object } };
+                    if listener != 0 {
+                        let table = m.u32(listener)?;
+                        let target = m.u32(table.wrapping_add(8))?;
+                        return Ok(self.call(Want::new(Callee::Listener1).ecx(listener).args(&[object]).at(target)));
+                    }
+                }
+                Stage::EntList2 { object } => {
+                    let count = m.u32(object.wrapping_add(0x8c))?;
+                    self.stage = if (count as i32) <= 0 { Stage::EntList3 { object } } else { Stage::EntList2At { object, i: 0 } };
+                }
+                Stage::EntList2At { object, i } => {
+                    let list = m.u32(object.wrapping_add(0x88))?;
+                    let listener = m.u32(list.wrapping_add(i.wrapping_mul(4)))?;
+                    self.stage = Stage::EntList2Next { object, i };
+                    if listener != 0 {
+                        let sub = listener.wrapping_add(8);
+                        let table = m.u32(sub)?;
+                        let target = m.u32(table.wrapping_add(8))?;
+                        return Ok(self.call(Want::new(Callee::Listener1).ecx(sub).args(&[object]).at(target)));
+                    }
+                }
+                Stage::EntList2Next { object, i } => {
+                    let count = m.u32(object.wrapping_add(0x8c))?;
+                    let i = i.wrapping_add(1);
+                    self.stage = if (i as i32) < count as i32 { Stage::EntList2At { object, i } } else { Stage::EntList3 { object } };
+                }
+                Stage::EntList3 { object } => {
+                    let count = m.u32(object.wrapping_add(0x98))?;
+                    self.stage = if (count as i32) <= 0 { Stage::RemoveLeft { object } } else { Stage::EntList3At { object, i: 0 } };
+                }
+                Stage::EntList3At { object, i } => {
+                    let list = m.u32(object.wrapping_add(0x94))?;
+                    let listener = m.u32(list.wrapping_add(i.wrapping_mul(4)))?;
+                    self.stage = Stage::EntList3Next { object, i };
+                    if listener != 0 {
+                        let sub = listener.wrapping_add(8);
+                        let table = m.u32(sub)?;
+                        let target = m.u32(table.wrapping_add(8))?;
+                        return Ok(self.call(Want::new(Callee::Listener1).ecx(sub).args(&[object]).at(target)));
+                    }
+                }
+                Stage::EntList3Next { object, i } => {
+                    let count = m.u32(object.wrapping_add(0x98))?;
+                    let i = i.wrapping_add(1);
+                    self.stage = if (i as i32) < count as i32 { Stage::EntList3At { object, i } } else { Stage::RemoveLeft { object } };
+                }
+                Stage::RemoveLeft { object } => {
+                    self.stage = Stage::RemoveCount { object };
+                    return Ok(self.call(Want::new(Callee::RemoveIsland).ecx(self.step_world).args(&[object])));
+                }
+                Stage::RemoveCount { object } => {
+                    let refs = m.u16(object.wrapping_add(6))?.wrapping_sub(1);
+                    m.set_u16(object.wrapping_add(6), refs)?;
+                    self.stage = Stage::RemoveDone;
+                    if refs == 0 {
+                        if pending_kept(m, object)? {
+                            m.set_u16(object.wrapping_add(6), 1)?;
+                        } else {
+                            // The destructor is slot 0 of the object's table.
+                            let table = m.u32(object)?;
+                            let target = m.u32(table)?;
+                            return Ok(self.call(Want::new(Callee::Destroy).ecx(object).args(&[1]).at(target)));
+                        }
+                    }
+                }
+                Stage::RemoveConstraint { island, object } => {
+                    // The island's virtual at slot 1: the constraint leaves it.
+                    let table = m.u32(island)?;
+                    let target = m.u32(table.wrapping_add(4))?;
+                    self.stage = Stage::RemoveDone;
+                    return Ok(self.call(Want::new(Callee::ConstraintLeave).ecx(island).args(&[object]).at(target)));
+                }
+                Stage::RemoveDone => {
+                    m.set_u8(self.block.wrapping_add(FLAG_SLOT), 1)?;
+                    self.stage = self.after_remove;
                 }
                 Stage::ReleaseCount { i } => {
                     let w = self.step_world;
@@ -1477,6 +1665,8 @@ impl Shell {
             Walk::CollideStep => (W_STEP_LISTENER_LIST, W_STEP_LISTENER_COUNT),
             Walk::PhaseIsland => (W_PHASE_ISLAND_LIST, W_ISLAND_LISTENER_WALK),
             Walk::PhaseStep => (W_PHASE_STEP_LIST, W_PHASE_STEP_COUNT),
+            Walk::EntityOut => (0x48, 0x4c),
+            Walk::ConstraintOut => (0x60, 0x64),
         }
     }
 
@@ -1878,7 +2068,7 @@ mod tests {
         g.put_u32(w + W_PAIRS, pairs).put_u32(pairs, e1).put_u32(pairs + 4, e2).put_u32(pairs + 8, e1).put_u32(pairs + 12, e1);
         g.put_u32(pairs + 16, e2).put_u32(pairs + 20, e2).put_u32(e1 + 0x44, 0xaa).put_u32(e2 + 0x44, 0xbb);
         g.put_u32(w + W_REMOVALS, removals).put_u32(w + W_REMOVALS_COUNT, 1).put_u32(removals, object);
-        g.put_u32(object + 0x44, 1).put_u16(object + 6, 2);
+        g.put_u32(object + 0x44, 1).put_u16(object + 6, 3);
         g.put_u32(w + W_CONSTRAINTS, constraints).put_u32(w + W_CONSTRAINTS_COUNT, 1).put_u32(constraints, con);
         g.put_u32(con + 0xc, ent3).put_u16(con + 6, 1).put_u32(con, table).put_u32(table, 0x0070_0020);
         g.put_u32(w + W_ITERATIONS, 4).put_f32(w + W_SCALE, 0.5);
@@ -1892,7 +2082,7 @@ mod tests {
             // pending pairs and removals again.
             if call.callee == C::Listener && call.args[0] == w {
                 g.put_u32(w + W_PENDING, 2).put_u32(w + W_REMOVALS_COUNT, 1).put_u32(w + W_CONSTRAINTS_COUNT, 1);
-                g.put_u16(object + 6, 2).put_u16(con + 6, 1);
+                g.put_u16(object + 6, 3).put_u16(con + 6, 1);
             }
             0
         });
@@ -1906,10 +2096,10 @@ mod tests {
                 C::ArrayInit, C::ArrayInit, C::BroadphaseUpdate, C::ArrayFree, C::ArrayFree,
                 C::PointsInit, C::PointsFree, C::Listener,
                 C::Merge,
-                C::EntityRemove, C::Destroy, C::Listener,
+                C::RemoveBroadphase, C::RemoveIsland, C::Destroy, C::Listener,
                 // The integrate phase: the pending pass, the two islands from the last, the removals.
                 C::Merge, C::IslandIntegrate, C::IslandIntegrate,
-                C::EntityRemove, C::Destroy,
+                C::RemoveBroadphase, C::RemoveIsland, C::Destroy,
             ]
         );
         assert_eq!(calls[2].mxcsr, Some((u32::MAX, 0x1f80)), "the first call after the control word carries the edit");
@@ -1921,7 +2111,7 @@ mod tests {
         assert_eq!(listeners.iter().map(|l| l.args.clone()).collect::<Vec<_>>(), [vec![a, BLOCK + STEP_ARGS], vec![b, BLOCK + STEP_ARGS], vec![w, BLOCK + STEP_ARGS]]);
         assert_eq!(of(C::PointsInit)[0].args, [0x40]);
         assert!(of(C::Merge).iter().all(|m| (m.ecx, m.args.clone()) == (Some(w), vec![0xaa, 0xbb])));
-        assert!(of(C::EntityRemove).iter().all(|r| (r.ecx, r.args.clone()) == (Some(w), vec![BLOCK + FLAG_SLOT, object])));
+        assert!(of(C::RemoveBroadphase).iter().chain(of(C::RemoveIsland).iter()).all(|r| (r.ecx, r.args.clone()) == (Some(w), vec![object])));
         assert!(of(C::Destroy).iter().all(|d| (d.target, d.ecx, d.args.clone()) == (0x0070_0020, Some(con), vec![1])));
         assert_eq!(of(C::IslandIntegrate).iter().map(|i| (i.ecx, i.args.clone())).collect::<Vec<_>>(), [(Some(b), vec![w + W_INPUT]), (Some(a), vec![w + W_INPUT])]);
         assert_eq!((g.u32(w + W_PENDING).unwrap(), g.u32(w + W_REMOVALS_COUNT).unwrap(), g.u32(w + W_CONSTRAINTS_COUNT).unwrap()), (0, 0, 0));
@@ -2092,7 +2282,7 @@ mod tests {
             if c.entry != 0 {
                 assert!(seen.insert(c.entry), "{} is declared twice", c.name);
             }
-            let virtual_call = [C::Destroy, C::Listener, C::LifoBlock, C::LifoRelease, C::LifoGrow, C::LifoTake, C::Aabb, C::BroadphaseUpdate, C::AgentCollide, C::AgentProcess, C::Listener1, C::EntityBytes, C::ConstraintEntities, C::PairMove, C::IslandJoin, C::IslandLeave]
+            let virtual_call = [C::Destroy, C::Listener, C::LifoBlock, C::LifoRelease, C::LifoGrow, C::LifoTake, C::Aabb, C::BroadphaseUpdate, C::AgentCollide, C::AgentProcess, C::Listener1, C::EntityBytes, C::ConstraintEntities, C::PairMove, C::IslandJoin, C::IslandLeave, C::ConstraintLeave]
                 .iter()
                 .any(|v| *v as usize == i);
             assert_eq!(virtual_call, c.entry == 0, "only the virtuals have no fixed entry");
