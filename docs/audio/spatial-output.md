@@ -25,7 +25,9 @@ pair.
 
 ## What becomes an object
 
-A playing, positioned mix-in (Halo's 3D submixes) that a voice sends to at
+The sound table's sounds ([sound-instances.md](../engine/sound-instances.md#mixer-feed))
+reach this path the way Halo's do: each positioned voice sends to a 3D
+submix of its own that holds its position. A playing, positioned mix-in (Halo's 3D submixes) that a voice sends to at
 a level above silence takes one of 16 slots (`objects::Slots`, lowest free first, assigned in the state half so
 the inline and deferred renders agree). It keeps the slot for 250 ms after
 it goes quiet (`HOLD_MS`), longer than the playout queue, then frees it. Its

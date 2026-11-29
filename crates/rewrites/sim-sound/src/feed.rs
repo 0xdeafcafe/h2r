@@ -44,24 +44,42 @@ pub trait TableHost: Send {
     fn counters(&self) -> Vec<(&'static str, u64)> {
         Vec::new()
     }
-    /// The sounds playing on the host's track streams, for `audio.voices`.
-    fn track_voices(&self) -> Vec<TrackVoice> {
+    /// The table sounds the host plays, for `audio.voices`: each one with a
+    /// voice in its mixer, and those whose clip is still decoding.
+    fn voices(&self) -> Vec<FeedVoice> {
         Vec::new()
     }
 }
 
-/// One table sound playing on a track stream of the host's mixer.
+/// What plays a table sound on the host's mixer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct TrackVoice {
-    /// The mixer's id of the stream (`audio.voices` `id`).
-    pub stream: u32,
+pub enum FeedKind {
+    /// A buffer of the decoded clip: a one-shot.
+    Buffer,
+    /// A stream fed chunk by chunk: a loop's track, or a one-shot whose
+    /// clip was still decoding past the late limit.
+    Stream,
+    /// Its clip is decoding: nothing plays yet.
+    Waiting,
+}
+
+/// One table sound on the host's mixer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FeedVoice {
+    /// The mixer's id of the buffer or stream that plays it (`audio.voices`
+    /// `id`); none while its clip decodes.
+    pub voice: Option<u32>,
+    /// The mixer's id of the mix-in that places it, when it is positioned.
+    pub bus: Option<u32>,
+    pub kind: FeedKind,
     /// The sound's table handle.
     pub handle: u32,
-    /// The sound's tag datum.
+    /// The sound's tag datum, and the range and permutation the table drew.
     pub tag: u32,
-    /// The loop that holds it and the track in that loop.
-    pub looping: u32,
-    pub track: u8,
+    pub range: i8,
+    pub permutation: i8,
+    /// The loop that holds it and the track in that loop, for a loop's sound.
+    pub looping: Option<(u32, u8)>,
 }
 
 /// The headless table host: hears nothing.

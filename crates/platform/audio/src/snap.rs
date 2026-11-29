@@ -66,10 +66,6 @@ fn corrupt(what: impl Into<String>) -> Error {
 }
 
 impl BufferId {
-    /// The id as a number, for whoever keeps it in a snapshot.
-    pub const fn raw(self) -> u32 {
-        self.0
-    }
     /// An id saved with [`BufferId::raw`].
     pub const fn from_raw(raw: u32) -> Self {
         Self(raw)
@@ -84,10 +80,6 @@ impl StreamId {
 }
 
 impl MixInId {
-    /// The id as a number, for whoever keeps it in a snapshot.
-    pub const fn raw(self) -> u32 {
-        self.0
-    }
     /// An id saved with [`MixInId::raw`].
     pub const fn from_raw(raw: u32) -> Self {
         Self(raw)
