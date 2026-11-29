@@ -167,6 +167,20 @@ impl MenuRefusal {
         }
     }
 
+    /// A widget the native menus cannot draw, logged once a run by name.
+    pub fn log_once(self) {
+        static SEEN: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+        let name = match self {
+            MenuRefusal::Widget(gap) => format!("{:?} {}", gap.draw, gap.cause),
+            other => format!("{other:?}"),
+        };
+        let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
+        if !seen.contains(&name) {
+            eprintln!("menus: a widget is left out: {name}");
+            seen.push(name);
+        }
+    }
+
     /// What the native menus cannot draw, named: no guest draw takes it.
     pub fn panic(self) -> ! {
         match self {
@@ -606,7 +620,7 @@ pub(super) fn check_frame(mem: &dyn GuestMemory) -> Result<(), MenuRefusal> {
 }
 
 /// Claim the list at LIST_READY. A drawn widget the overlay does not
-/// draw panics, named ([`MenuRefusal::panic`]). A custom widget
+/// draw is left out and logged once ([`MenuRefusal::log_once`]). A custom widget
 /// (`Host::ui_custom_widget`) is the host's: it draws at its item call
 /// (`Host::replace_widget`), outside every run. With no fonts to lay text
 /// out from, the claim panics by name before any widget is read.
@@ -615,8 +629,11 @@ pub(super) fn claim_list(mem: &dyn GuestMemory, list: &UiList, host: &dyn super:
     let custom = |widget| host.ui_custom_widget(mem, widget);
     // The tokens read the players: the sim's (`crate::sim_view`).
     let (claim, refused) = crate::sim_view::with_sim_owned(mem, |mem| plan_with_text(&Ro(mem), list, &*fonts, &custom));
-    if let Some((_, why)) = refused.into_iter().find(|(_, why)| !host_draws(*why)) {
-        why.panic();
+    // A widget the overlay cannot draw is a draw gap: left out, counted
+    // and logged once by name; the rest of the menu draws.
+    for (_, why) in refused.into_iter().filter(|(_, why)| !host_draws(*why)) {
+        why.counter().count();
+        why.log_once();
     }
     claim
 }
