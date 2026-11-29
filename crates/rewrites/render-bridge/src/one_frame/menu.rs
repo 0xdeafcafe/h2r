@@ -100,13 +100,18 @@ impl CopyAnimation {
 
 /// 0x163912 publishes the cache request's path. 0x12b756 passes a
 /// pointer to its copy progress on the loop's stack, even before tick 1.
-fn copy_frame(m: &mut dyn GuestMemory, progress: u32, animation: &Mutex<CopyAnimation>) -> Result<(), MemFault> {
+fn copy_frame(
+    m: &mut dyn GuestMemory,
+    progress: u32,
+    animation: &Mutex<CopyAnimation>,
+    host: Option<&dyn native_hud::Host>,
+) -> Result<bool, MemFault> {
     let path = m.u32(LOADING)?;
     if path == 0 {
-        return Ok(());
+        return Ok(false);
     }
+    let Some(host) = host else { return Ok(false) };
     let path = m.cstr(path, 0x103)?;
-    let Some(host) = native_hud::host() else { return Ok(()) };
     let mut animation = animation.lock().unwrap_or_else(|e| e.into_inner());
     let inputs = loading::Inputs {
         now: animation.start.elapsed().as_secs_f32(),
@@ -114,8 +119,7 @@ fn copy_frame(m: &mut dyn GuestMemory, progress: u32, animation: &Mutex<CopyAnim
         progress: Some(m.f32(progress)?),
         duration: 0.0,
     };
-    host.loading_copy(m, &String::from_utf8_lossy(&path), inputs, &mut animation.timers);
-    Ok(())
+    Ok(host.loading_copy(m, &String::from_utf8_lossy(&path), inputs, &mut animation.timers))
 }
 
 async fn loop_view(cx: Cx, fpu: Fpu, animation: Arc<Mutex<CopyAnimation>>) -> Result<Ret, EntryError> {
@@ -139,8 +143,10 @@ async fn loop_view(cx: Cx, fpu: Fpu, animation: Arc<Mutex<CopyAnimation>>) -> Re
     match callback {
         0 => {}
         PROGRESS => {
-            cx.write(|m| copy_frame(m, arg, &animation))?;
-            cx.call(GuestCall::new(PROGRESS).args([arg])).await?;
+            let placed = cx.write(|m| copy_frame(m, arg, &animation, native_hud::host().as_deref()))?;
+            if !placed {
+                cx.call(GuestCall::new(PROGRESS).args([arg])).await?;
+            }
         }
         other => unimplemented!("one_frame: loop view callback {other:#010x}"),
     }
@@ -163,4 +169,39 @@ pub(super) fn install(b: &mut Builder) {
         hooks::entry::start_with(cpu, ctx, at, |cx| Box::pin(loop_view(cx, fpu, Arc::clone(&animation))))
     }).replaces_guest();
     b.calls_guest_slice(GUEST_CALLS);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use guest_layout::testing::FakeGuest;
+
+    struct CampaignArt;
+
+    impl native_hud::Host for CampaignArt {
+        fn loading_copy(
+            &self,
+            _: &mut dyn GuestMemory,
+            path: &str,
+            inputs: loading::Inputs,
+            _: &mut loading::Timers,
+        ) -> bool {
+            assert_eq!(inputs.progress, Some(0.375));
+            path == "scenario"
+        }
+    }
+
+    #[test]
+    fn the_wordmark_replaces_the_text_callback_only_for_a_placed_campaign_frame() {
+        let mut m = FakeGuest::new();
+        let animation = Mutex::new(CopyAnimation::new());
+        m.put_u32(LOADING, 0);
+        assert!(!copy_frame(&mut m, 0, &animation, Some(&CampaignArt)).unwrap());
+        m.put_u32(LOADING, 0x2300).put_f32(0x1700, 0.375);
+        for (path, placed) in [("scenario", true), ("shared", false)] {
+            m.put(0x2300, format!("{path}\0").as_bytes());
+            assert_eq!(copy_frame(&mut m, 0x1700, &animation, Some(&CampaignArt)).unwrap(), placed);
+        }
+        assert!(!copy_frame(&mut m, 0x1700, &animation, None).unwrap());
+    }
 }
