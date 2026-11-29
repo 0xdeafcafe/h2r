@@ -1,8 +1,8 @@
 # A Cranelift fast tier for the first build
 
 Status: Partly built. `crates/recompiler/clif` lowers all integer, control-flow, memory, transfer, flag, atomic and REP constructs, and x87 and SSE through helper calls; its module is Cranelift objects only, linked by the platform's linker, so a fast build needs no C compiler. `boot::tier` runs it when asked (`fast`, or `bridge` with clang's module building in the background). Not built: inline fast memory, direct calls, native floating point and hot swap (section 8).
-Code: `crates/recompiler/clif/src/lib.rs` (`compile_shard`, `build_dylib`), `crates/recompiler/clif/src/lower.rs`, `crates/recompiler/clif/src/module.rs`, `crates/recompiler/emit/src/compile.rs` (`link_objects`), `crates/runtime/recomp/src/tier.rs`. Tests: `crates/recompiler/clif/tests/differential.rs`, `crates/runtime/recomp/tests/fast_tier.rs`.
-Switch: `H2_TIER` and `--tier` (`fast`, `clang`, `auto`), `H2_CLIF_OPT`, listed in [switches.md](../runtime/switches.md).
+Code: `crates/recompiler/clif/src/lib.rs` (`compile_shard`, `build_dylib`), `crates/recompiler/clif/src/cache.rs` (the object cache), `crates/recompiler/clif/src/lower.rs`, `crates/recompiler/clif/src/module.rs`, `crates/recompiler/emit/src/compile.rs` (`link_objects`), `crates/runtime/recomp/src/tier.rs`. Tests: `crates/recompiler/clif/tests/differential.rs`, `crates/recompiler/clif/tests/cache.rs`, `crates/runtime/recomp/tests/fast_tier.rs`.
+Switch: `H2_TIER` and `--tier` (`fast`, `clang`, `auto`), `H2_CLIF_OPT`, `H2_CLIF_CACHE`, listed in [switches.md](../runtime/switches.md).
 
 The cold `h2 build` spends about eleven minutes in clang on 1,001 shards of
 generated C ([notes/build-perf.md](notes/build-perf.md)); everything before clang takes
@@ -78,6 +78,42 @@ and needs no C compiler:
 the Apple targets (with `xcrun` asked once for the SDK, for `-lSystem`),
 `ld.lld` or `ld` on Linux, `lld-link` on Windows with the exports listed.
 A linker is still required; a C compiler is not.
+
+### The object cache
+
+A fast build takes a shard whose owners and code generator are unchanged
+from the object cache instead of compiling it (`clif::cache`,
+`clif::build_dylib_with`). The cache is clang's object directory
+(`H2_OBJ_CACHE`, else `<out>/obj`), so worktrees and output directories
+share it, and `H2_OBJ_CACHE_MAX` prunes both tiers' objects by least
+recent use after a fast build. `H2_CLIF_CACHE=off` compiles every shard.
+
+An entry is `<stem>.clif-<arch>.<key>.o`. The key (`clif::cache::shard_key`)
+hashes:
+
+- the code generator: `CLIF_CODEGEN_SOURCE_HASH` (recomp's build.rs: the
+  sources of ir, emit, x87, clif and simd, the `Cargo.lock` entries clif
+  reaches and the rustc version) and the module ABI version;
+- the ISA (`clif::cache::isa_identity`): its triple, the shared flags with
+  `H2_CLIF_OPT`'s level, and the CPU features;
+- the stem;
+- every field of every owner in the shard, through their derived `Debug`.
+
+The analyzer's, the lifter's and the IR passes' sources are not in the key:
+what they produce is the owners, which it hashes in full. A change to the
+lifter or a pass therefore recompiles only the shards whose owners it
+changed, and a new output directory for an unchanged generator compiles
+nothing.
+
+Each worker writes its shard's object (a hard link to the entry, or a copy
+across file systems) as soon as it has it, so the objects are never all in
+memory at once. A cache that can't be written costs the next build a
+compile, never this build its object. The build prints the compiled and
+reused shard counts and the CPU spent keying.
+
+`crates/recompiler/clif/tests/cache.rs` checks that a rebuild reuses every
+shard and still matches the IR interpreter, that changing one owner
+recompiles its shard alone, and that another generator reuses nothing.
 
 ## 3. Lowering
 

@@ -14,6 +14,10 @@
 //!   crates/recompiler/simd (its SSE helper's semantics) and the
 //!   `Cargo.lock` entries of the packages clif reaches (the Cranelift
 //!   version), for the Cranelift fast tier's stamp (tier.rs).
+//! - `CLIF_CODEGEN_SOURCE_HASH`: what lowers a planned owner to a fast-tier
+//!   shard object (ir, emit, x87, clif, simd, the `Cargo.lock` entries clif
+//!   reaches and the rustc version), for the shard object cache's keys
+//!   (tier.rs, `clif::cache`).
 //!
 //! `Cargo.lock` is never hashed whole: a dependency change elsewhere in the
 //! workspace must not drop caches, saves or films. `lock_closure.rs` hashes
@@ -101,4 +105,17 @@ fn main() {
     );
     let fast = lock_closure::fold_closure(fast, lock, &["clif"]);
     println!("cargo:rustc-env=FAST_TIER_SOURCE_HASH={fast:016x}");
+    // What turns a planned owner into a fast-tier shard object, for the
+    // shard object cache's keys (tier.rs, clif::cache): the code that
+    // lowers IR (clif, ir and the emit items it names, x87, simd), the
+    // Cranelift version and the compiler. Not xbe, analyze, lift or opt:
+    // their output is the owners, which each key hashes in full.
+    let mut codegen = hash(
+        &["../../recompiler/ir/src", "../../recompiler/emit/src", "../../recompiler/x87/src", "../../recompiler/clif/src", "../../recompiler/simd/src"],
+        &["rs"],
+        &[],
+    );
+    codegen = lock_closure::fold_closure(codegen, lock, &["clif"]);
+    codegen = lock_closure::fnv_extend(codegen, rustc_version().as_bytes());
+    println!("cargo:rustc-env=CLIF_CODEGEN_SOURCE_HASH={codegen:016x}");
 }

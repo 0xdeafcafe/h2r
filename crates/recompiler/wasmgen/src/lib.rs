@@ -48,6 +48,24 @@ pub struct Output {
     pub strings: Vec<String>,
     /// Owners lowered as stubs (`Options::lenient`), with why.
     pub stubbed: Vec<(u32, String)>,
+    /// Where the module's bytes go.
+    pub sizes: Sizes,
+}
+
+/// The module's bytes by section, and its largest handler: what to shrink
+/// first (docs/lifter/notes/2026-11-29-perf-drive.md).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Sizes {
+    /// The code section: every handler's body.
+    pub code: usize,
+    /// The `h2w.registry` and `h2w.strings` custom sections.
+    pub registry: usize,
+    pub strings: usize,
+    /// Everything else: types, imports, functions, table, exports, elements.
+    pub other: usize,
+    /// The largest handler body, in bytes, and its owner's entry.
+    pub largest_body: usize,
+    pub largest_entry: u32,
 }
 
 /// What went wrong building a module.
@@ -92,6 +110,7 @@ pub fn build(owners: &[Owner], opts: &Options) -> Result<Output, Error> {
         lower::function(&o.func, &shape, &strings)
     });
     let mut stubbed = Vec::new();
+    let mut sizes = Sizes::default();
     let mut funcs = Vec::with_capacity(owners.len());
     for (o, b) in owners.iter().zip(bodies) {
         match b {
@@ -173,6 +192,7 @@ pub fn build(owners: &[Owner], opts: &Options) -> Result<Output, Error> {
         m.section(&elems);
     }
 
+    sizes.other = m.len();
     let mut code = CodeSection::new();
     {
         use wasm_encoder::Instruction as I;
@@ -189,16 +209,25 @@ pub fn build(owners: &[Owner], opts: &Options) -> Result<Output, Error> {
         c.instruction(&I::End);
         code.function(&c);
     }
-    for f in &funcs {
+    for (o, f) in owners.iter().zip(&funcs) {
+        if f.byte_len() > sizes.largest_body {
+            (sizes.largest_body, sizes.largest_entry) = (f.byte_len(), o.func.entry);
+        }
         code.function(f);
     }
     drop(funcs);
+    let before = m.len();
     m.section(&code);
+    sizes.code = m.len() - before;
 
     let registry = registry(owners);
+    let before = m.len();
     m.section(&CustomSection { name: abi::SECTION_REGISTRY.into(), data: registry.encode().into() });
+    sizes.registry = m.len() - before;
+    let before = m.len();
     m.section(&CustomSection { name: abi::SECTION_STRINGS.into(), data: abi::encode_strings(&strings.list).into() });
-    Ok(Output { bytes: m.finish(), registry, strings: strings.list, stubbed })
+    sizes.strings = m.len() - before;
+    Ok(Output { bytes: m.finish(), registry, strings: strings.list, stubbed, sizes })
 }
 
 /// The `h2gen_module` tables for `owners`, in table indices: every entry
@@ -234,16 +263,26 @@ pub fn validate(bytes: &[u8]) -> Result<(), String> {
 }
 
 /// What [`lift_xbe`] did, with its stage times in seconds (0 where the
-/// target has no clock).
+/// target has no clock) and the process's peak memory in bytes after each
+/// stage (`emit::usage`: the peak resident set on the host, the linear
+/// memory's size on wasm32, which only grows). A stage raised the peak
+/// when its number is above the one before.
 #[derive(Debug, Clone, Default)]
 pub struct LiftReport {
     pub functions: usize,
+    /// Discovery's rounds (`analyze::Analysis::rounds`): each one after
+    /// the first is a whole analysis again, with more losers blacklisted.
+    pub analyze_rounds: usize,
     pub lifted: usize,
     pub owners: usize,
     pub analyze_secs: f64,
     pub lift_secs: f64,
     pub plan_secs: f64,
     pub lower_secs: f64,
+    pub analyze_peak_bytes: u64,
+    pub lift_peak_bytes: u64,
+    pub plan_peak_bytes: u64,
+    pub lower_peak_bytes: u64,
 }
 
 /// What [`lift_xbe`] takes besides the XBE.
@@ -256,50 +295,41 @@ pub struct LiftOptions {
     pub expose: Vec<u32>,
 }
 
-/// A monotonic clock where the target has one.
-struct Clock(#[cfg(not(target_arch = "wasm32"))] std::time::Instant);
-
-impl Clock {
-    fn now() -> Clock {
-        Clock(
-            #[cfg(not(target_arch = "wasm32"))]
-            std::time::Instant::now(),
-        )
-    }
-
-    fn secs(&self) -> f64 {
-        #[cfg(not(target_arch = "wasm32"))]
-        return self.0.elapsed().as_secs_f64();
-        #[cfg(target_arch = "wasm32")]
-        0.0
-    }
-}
-
 /// The one entry point: the XBE's bytes in, the module (bytes, registry,
 /// strings) out. Analyses, lifts every discovered function, plans with the
 /// default passes and lowers. Needs nothing but the XBE: no cache, no
 /// files, no threads on wasm32.
 pub fn lift_xbe(xbe_bytes: &[u8], opts: &LiftOptions) -> Result<(Output, LiftReport), String> {
+    use emit::usage::{Stage, sample};
     let x = xbe::Xbe::parse(xbe_bytes).map_err(|e| format!("xbe: {e}"))?;
-    let t = Clock::now();
+    let t = Stage::start();
     let mut a = analyze::analyze(&x).map_err(|e| format!("analyze: {e}"))?;
     if !opts.expose.is_empty() {
         a.expose_instructions(opts.expose.iter().copied());
     }
-    let mut r = LiftReport { functions: a.functions.len(), analyze_secs: t.secs(), ..Default::default() };
-    let t = Clock::now();
+    let mut r = LiftReport {
+        functions: a.functions.len(),
+        analyze_rounds: a.rounds,
+        analyze_secs: t.secs(),
+        analyze_peak_bytes: sample().peak_bytes,
+        ..Default::default()
+    };
+    let t = Stage::start();
     let lifter = lift::Lifter::new(&a, &x).map_err(|e| format!("lift: {e}"))?;
     let entries = emit::lifted_entries(&a, None);
     let funcs: Vec<_> = emit::par::map(&entries, |&e| lifter.lift(e)).into_iter().flatten().collect();
     r.lifted = funcs.len();
     r.lift_secs = t.secs();
-    let t = Clock::now();
+    r.lift_peak_bytes = sample().peak_bytes;
+    let t = Stage::start();
     let owners = emit::plan_with(funcs, emit::opt::Passes::DEFAULT);
     r.owners = owners.len();
     r.plan_secs = t.secs();
-    let t = Clock::now();
+    r.plan_peak_bytes = sample().peak_bytes;
+    let t = Stage::start();
     let out = build(&owners, &opts.module).map_err(|e| e.to_string())?;
     r.lower_secs = t.secs();
+    r.lower_peak_bytes = sample().peak_bytes;
     Ok((out, r))
 }
 
@@ -343,6 +373,16 @@ mod tests {
         assert_eq!(out.registry.resumes, vec![(0x1004, 0, 0x1004), (0x2004, 1, 0x2004)]);
         let shared = build(&owners, &Options { lenient: true, shared_memory: Some(1024) }).unwrap();
         validate(&shared.bytes).unwrap();
+    }
+
+    #[test]
+    fn the_sizes_add_up_to_the_module() {
+        let owners = [owner(0x1000), owner(0x2000)];
+        let out = build(&owners, &Options { lenient: true, ..Default::default() }).unwrap();
+        let s = out.sizes;
+        assert_eq!(s.code + s.registry + s.strings + s.other, out.bytes.len(), "{s:?}");
+        assert!(s.code > 0 && s.registry > 0 && s.largest_body > 0, "{s:?}");
+        assert!([0x1000, 0x2000].contains(&s.largest_entry), "{s:?}");
     }
 
     #[test]
