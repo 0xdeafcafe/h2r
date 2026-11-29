@@ -85,6 +85,7 @@ use guest_layout::entry::{Cx, EntryFuture, EntryResult, GuestCall, Regs, Ret};
 use guest_layout::points;
 use hooks::Builder;
 use sim_objects::biped::{self, BipedHost};
+use sim_objects::{ObjectCore, ObjectTable};
 
 use crate::callouts::{Scratch, call};
 
@@ -148,23 +149,128 @@ const ENTITY_EVENT: u32 = 0x000b_58c0;
 const NORMALIZE: u32 = 0x0003_0bf0;
 const NONE: u32 = u32::MAX;
 
-/// The live host: the guest's memory and guest calls through the entry's
-/// `Cx`.
+/// The live host: the arena's objects imported into a table, the guest's
+/// other memory and guest calls through the entry's `Cx`.
 pub struct BipedCalls {
     cx: Cx,
     /// The bytes of guest stack the kernel's frames hold ([`BipedHost::frame`]).
     held: u32,
+    table: ObjectTable,
+    /// The object being updated: a callout's return reads its tree again.
+    object: u32,
 }
 
+/// The table the last biped entry worked on, for the next one
+/// ([`BipedCalls::new`]). An entry takes it and puts its own back at its
+/// end, so an entry that runs inside another's callout imports its own.
+static HELD: std::sync::Mutex<Option<ObjectTable>> = std::sync::Mutex::new(None);
+
 impl BipedCalls {
-    pub fn new(cx: Cx) -> Self {
-        Self { cx, held: 0 }
+    /// The host for one entry on `object`. The table is the one the last
+    /// entry left ([`HELD`]) when it still stands for the arena: the
+    /// allocation state agrees and `object`'s tree reads again
+    /// ([`ObjectTable::resync_tree`]); otherwise the arena is imported.
+    pub fn new(cx: Cx, object: u32) -> Self {
+        let held = HELD.lock().unwrap_or_else(|e| e.into_inner()).take();
+        if let Some(mut table) = held {
+            if cx.read(|m| table.resync_tree(m, object)).unwrap_or(false) {
+                // A read again is not a change to write back.
+                table.clear_dirty();
+                return Self { cx, held: 0, table, object };
+            }
+        }
+        let table = cx
+            .read(|m| ObjectTable::import(m))
+            .unwrap_or_else(|e| panic!("biped: the objects array does not import: {e:?}"))
+            .unwrap_or_else(|| panic!("biped: the update ran with no objects array"));
+        Self { cx, held: 0, table, object }
     }
 
-    /// A callout with its frame below the kernel's own frames.
-    async fn go(&self, what: &str, g: GuestCall) -> Regs {
+    /// The entry's end: the changed slots go back to the arena and the
+    /// table is kept for the next entry.
+    pub fn finish(mut self) {
+        self.flush();
+        *HELD.lock().unwrap_or_else(|e| e.into_inner()) = Some(self.table);
+    }
+
+    /// The changed slots go back to the arena.
+    fn flush(&mut self) {
+        let dirty = self.table.dirty_slots();
+        if dirty.is_empty() {
+            return;
+        }
+        self.cx
+            .write(|m| self.table.scatter_slots(m, &dirty))
+            .unwrap_or_else(|e| panic!("biped: the changed slots do not scatter: {e:?}"));
+        self.table.clear_dirty();
+    }
+
+    /// The table, as the arena has it after a callee wrote: imported again
+    /// when the arena's allocation state moved, else the object's tree (the
+    /// root it rides in and every child below) is read again.
+    fn reload(&mut self) {
+        let agrees = self
+            .cx
+            .read(|m| self.table.agrees_with(m))
+            .unwrap_or_else(|e| panic!("biped: the objects array is unreadable after a callout: {e:?}"));
+        if !agrees {
+            self.table = self
+                .cx
+                .read(|m| ObjectTable::import(m))
+                .unwrap_or_else(|e| panic!("biped: the objects array does not import after a callout: {e:?}"))
+                .unwrap_or_else(|| panic!("biped: a callout removed the objects array"));
+            return;
+        }
+        let cap = self.table.capacity();
+        let mut root = self.object;
+        for _ in 0..cap {
+            self.refresh_slot(root);
+            let parent = self.link(root, ObjectCore::PARENT);
+            if parent == NONE {
+                break;
+            }
+            root = parent;
+        }
+        let mut stack = vec![root];
+        let mut seen = 0;
+        while let Some(o) = stack.pop() {
+            seen += 1;
+            assert!(seen <= cap, "biped: the object tree of {:#x} loops", self.object);
+            let mut child = self.link(o, ObjectCore::FIRST_CHILD);
+            while child != NONE {
+                self.refresh_slot(child);
+                stack.push(child);
+                child = self.link(child, ObjectCore::NEXT_SIBLING);
+                seen += 1;
+                assert!(seen <= cap, "biped: the siblings of {:#x} loop", self.object);
+            }
+        }
+        // A read again is not a change to write back.
+        self.table.clear_dirty();
+    }
+
+    /// Object `raw`'s slot read again from the arena; nothing when the
+    /// table holds no live object in it.
+    fn refresh_slot(&mut self, raw: u32) {
+        let Some(h) = self.table.handle_at(raw as u16) else { return };
+        self.cx
+            .read(|m| self.table.refresh(m, h))
+            .unwrap_or_else(|e| panic!("biped: the slot of {raw:08x} is unreadable after a callout: {e:?}"));
+    }
+
+    /// A link of object `raw`, none when the table holds no such object.
+    fn link(&self, raw: u32, field: guest_layout::Off<guest_layout::Datum>) -> u32 {
+        self.table.at_slot_of(raw).map_or(NONE, |(_, r)| r.field(field).raw())
+    }
+
+    /// A callout with its frame below the kernel's own frames: the table
+    /// goes out before it and comes back after it.
+    async fn go(&mut self, what: &str, g: GuestCall) -> Regs {
+        self.flush();
         let reserve = g.reserve.max(self.held);
-        call(&self.cx, what, g.reserve(reserve)).await
+        let regs = call(&self.cx, what, g.reserve(reserve)).await;
+        self.reload();
+        regs
     }
 
     /// A block for one callout's pointers, below the kernel's frames.
@@ -179,6 +285,17 @@ impl BipedCalls {
 }
 
 impl BipedHost for BipedCalls {
+    fn table(&self) -> &ObjectTable {
+        &self.table
+    }
+    fn table_mut(&mut self) -> &mut ObjectTable {
+        &mut self.table
+    }
+    fn refresh_object(&mut self, object: u32) {
+        self.refresh_slot(object);
+        // A read again is not a change to write back.
+        self.table.clear_dirty();
+    }
     fn read8(&self, addr: u32) -> u8 {
         self.cx.read(|m| m.u8(addr)).unwrap_or_else(|e| panic!("biped: read {addr:#x}: {e:?}"))
     }
@@ -446,47 +563,54 @@ impl biped::jump::JumpHost for BipedCalls {
 /// `e4770 (object: stack 0) -> al`; `ret 4`.
 pub async fn jump(cx: Cx) -> EntryResult {
     let object = cx.arg(0)?;
-    let did = biped::jump::launch(&mut BipedCalls::new(cx), object).await;
+    let mut host = BipedCalls::new(cx, object);
+    let did = biped::jump::launch(&mut host, object).await;
+    host.finish();
     Ok(Ret::new(u32::from(did), 4))
 }
 
 /// `e6830 (object: stack 0) -> al`; `ret 4`.
 pub async fn actions_update(cx: Cx) -> EntryResult {
     let object = cx.arg(0)?;
-    let mut host = BipedCalls::new(cx);
+    let mut host = BipedCalls::new(cx, object);
     let did = biped::actions::actions_update(&mut host, object).await;
+    host.finish();
     Ok(Ret::new(u32::from(did), 4))
 }
 
 /// `e68c0 (action: ecx, object: stack 0)`; `ret 4`.
 pub async fn action(cx: Cx) -> EntryResult {
     let (action, object) = (cx.entry().ecx, cx.arg(0)?);
-    let mut host = BipedCalls::new(cx);
+    let mut host = BipedCalls::new(cx, object);
     biped::state::action(&mut host, object, action).await;
+    host.finish();
     Ok(Ret::new(0, 4))
 }
 
 /// `e2d80 (object: stack 0) -> al`; `ret 4`.
 pub async fn timer_update(cx: Cx) -> EntryResult {
     let object = cx.arg(0)?;
-    let mut host = BipedCalls::new(cx);
+    let mut host = BipedCalls::new(cx, object);
     let did = biped::state::timer_update(&mut host, object).await;
+    host.finish();
     Ok(Ret::new(u32::from(did), 4))
 }
 
 /// `e45e0 (object: esi)`.
 pub async fn fall_update(cx: Cx) -> EntryResult {
     let object = cx.entry().esi;
-    let mut host = BipedCalls::new(cx);
+    let mut host = BipedCalls::new(cx, object);
     biped::state::fall_update(&mut host, object).await;
+    host.finish();
     Ok(Ret::new(0, 0))
 }
 
 /// `e4c50 (object: edi)`.
 pub async fn animation_state(cx: Cx) -> EntryResult {
     let object = cx.entry().edi;
-    let mut host = BipedCalls::new(cx);
+    let mut host = BipedCalls::new(cx, object);
     biped::state::animation_state(&mut host, object).await;
+    host.finish();
     Ok(Ret::new(0, 0))
 }
 
@@ -551,24 +675,27 @@ const CALLS: &[u32] = &[
 /// `de190 (object: eax)`.
 pub async fn look_update(cx: Cx) -> EntryResult {
     let object = cx.entry().eax;
-    let mut host = BipedCalls::new(cx);
+    let mut host = BipedCalls::new(cx, object);
     biped::look::look_update(&mut host, object).await;
+    host.finish();
     Ok(Ret::new(0, 0))
 }
 
 /// `dd360 (object: stack 0) -> al`; `ret 4`.
 pub async fn update(cx: Cx) -> EntryResult {
     let object = cx.arg(0)?;
-    let mut host = BipedCalls::new(cx);
+    let mut host = BipedCalls::new(cx, object);
     let did = biped::update::update(&mut host, object).await;
+    host.finish();
     Ok(Ret::new(u32::from(did), 4))
 }
 
 /// `dd990 (object: stack 0)`; `ret 4`.
 pub async fn post_update(cx: Cx) -> EntryResult {
     let object = cx.arg(0)?;
-    let mut host = BipedCalls::new(cx);
+    let mut host = BipedCalls::new(cx, object);
     biped::post::update::post_update(&mut host, object).await;
+    host.finish();
     Ok(Ret::new(0, 4))
 }
 

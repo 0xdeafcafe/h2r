@@ -394,9 +394,10 @@ names the tests read; and the type update dispatcher over a biped), which
 compare the float state at every callout like every root. Field names
 are ours and **L**. The biped update `dd360` is typed
 (`sim_objects::biped::update` over `BipedHost`, entered through
-`sim_bridge::sim_biped::update`): its module doc records the order of the
-calls and the record and out block it keeps in a guest frame at retail's
-offsets, and `sim-bridge/tests/unit_differential.rs`
+`sim_bridge::sim_biped::update`): the biped's body is an `ObjectRecord` the
+host holds in an `ObjectTable` (typed through `BipedPart`, the unit part and
+the core); its module doc records the order of the calls and the record and
+out block it keeps in a guest frame at retail's offsets, and `sim-bridge/tests/unit_differential.rs`
 (`the_biped_update_matches_lifted`) compares it with the lifted original.
 The bodies below are the leaves the register-level trees still fuse
 (`sim_objects::biped`); each body's doc comment records its own.

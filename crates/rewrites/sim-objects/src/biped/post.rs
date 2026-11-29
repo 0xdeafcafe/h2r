@@ -2,7 +2,7 @@
 //! sim-world-design.md, slice K3): the forced-crouch test `e0dc0`, the
 //! ground surface test `ddf60`, the landing update `e4330`, the crouch step
 //! `dd7d0`, the crouch height `dd8e0`, the jump update `e4680` and the
-//! contact update `e2fa0`. Each reads and writes the biped's body in place;
+//! contact update `e2fa0`. Each reads and writes the biped's record;
 //! `dd990` (the post update, in [`update`]) is their only caller; the ground
 //! probe `e30c0` is in [`probe`] and the physics input `dd0d0` in [`input`].
 
@@ -10,9 +10,10 @@ pub mod input;
 pub mod probe;
 pub mod update;
 
-use super::{BipedHost, NONE};
-use crate::biped_leaves::{self, Airborne};
+use super::{BipedHost, NONE, core, part, set_part, unit};
+use crate::kinds::biped::tail;
 use crate::unit_update::fistp;
+use crate::{BipedPart, ObjectCore, UnitPart};
 use guest_layout::points;
 
 /// `.rdata` constants: f32 at `45dbc0` (the crouch fraction's upper clamp,
@@ -59,48 +60,43 @@ fn ticks_of(host: &impl BipedHost, seconds: u32) -> i32 {
     fistp(f32::from(rate(host)) * f(host, seconds))
 }
 
+/// Body `+348` read as the word retail reads: the flags byte, then the
+/// marks byte.
+fn flag_word(host: &impl BipedHost, object: u32) -> u16 {
+    u16::from(part(host, object, BipedPart::FLAGS)) | (u16::from(part(host, object, BipedPart::MARKS)) << 8)
+}
+
 /// `e4050`: the biped is airborne for the landing.
 pub fn landing_test(host: &impl BipedHost, object: u32) -> bool {
-    let b = host.body(object);
-    let a = Airborne {
-        physics_flags: host.read8(b.wrapping_add(0xc1)),
-        flags_348: host.read8(b.wrapping_add(0x348)),
-        counter: host.read8(b.wrapping_add(0x399)) as i8,
-        state: host.read8(b.wrapping_add(0x3dc)),
-        parent: host.read32(b.wrapping_add(0x14)),
-    };
-    biped_leaves::airborne(&a, || ticks_of(host, LANDING_SECONDS))
+    host.rec(object).biped_landing(|| ticks_of(host, LANDING_SECONDS))
 }
 
 /// `e57e0`: a jump counts as airborne immediately, including on the launch tick.
 pub(super) async fn mark_airborne(host: &mut impl BipedHost, object: u32) {
-    let body = host.body(object);
-    let flags = host.read8(body.wrapping_add(0x348)) | 1;
-    host.write8(body.wrapping_add(0x348), flags);
+    let flags = part(host, object, BipedPart::FLAGS) | 1;
+    set_part(host, object, BipedPart::FLAGS, flags);
     let counter = ticks_of(host, LANDING_SECONDS);
-    host.write8(body.wrapping_add(0x399), counter as u8);
+    set_part(host, object, BipedPart::AIRBORNE_TICKS, counter as i8);
     host.settle(object).await;
 }
 
-/// `e0dc0 (object: eax) -> al`: body `+3dc` is state 6, `+3f8` is non-zero
-/// and `+348` bit 13 is set.
+/// `e0dc0 (object: eax) -> al`: state 6, `crouch_forced` (body `+3f8`)
+/// non-zero and `+348` bit 13 is set.
 pub fn crouch_forced(host: &impl BipedHost, object: u32) -> bool {
-    let b = host.body(object);
-    host.read8(b.wrapping_add(0x3dc)) == 6
-        && host.read8(b.wrapping_add(0x3f8)) != 0
-        && (host.read16(b.wrapping_add(0x348)) >> 13) & 1 != 0
+    part(host, object, BipedPart::STATE) == 6
+        && core(host, object, tail::CROUCH_FORCED) != 0
+        && (flag_word(host, object) >> 13) & 1 != 0
 }
 
-/// `ddf60 (object: eax) -> al`: with no contact object (body `+35c` none), a
-/// surface (`+354`) and no second object (`+360` none), bit 0 of the
-/// surface's flags (`[[4e0340] + 2c] + 8 × surface + 4`).
+/// `ddf60 (object: eax) -> al`: with no contact structure (`ground_structure`
+/// none), a surface and no ground object, bit 0 of the surface's flags
+/// (`[[4e0340] + 2c] + 8 × surface + 4`).
 pub fn ground_flag(host: &impl BipedHost, object: u32) -> bool {
-    let b = host.body(object);
-    if host.read32(b.wrapping_add(0x35c)) != NONE {
+    if part(host, object, BipedPart::GROUND_STRUCTURE) != NONE {
         return false;
     }
-    let surface = host.read32(b.wrapping_add(0x354));
-    if surface == NONE || host.read32(b.wrapping_add(0x360)) != NONE {
+    let surface = part(host, object, BipedPart::GROUND_SURFACE);
+    if surface == NONE || part(host, object, BipedPart::GROUND_OBJECT) != NONE {
         return false;
     }
     let table = host.read32(host.read32(SURFACES).wrapping_add(0x2c));
@@ -113,21 +109,21 @@ pub fn ground_flag(host: &impl BipedHost, object: u32) -> bool {
 /// `c / (c − b)` of `+200`; else nothing below `a`, kind 0 and
 /// `(speed − a) / (b − a)` of `+1fc` below `b`, otherwise kind 1 and
 /// `speed / (c − b)` of `+200`. The fraction is clamped to `[0, [45dbc0]]`,
-/// the time is in ticks (`fistp`). A positive tick count stores the kind at
-/// body `+34c`, 0 at `+34e` and the count (at most `7f`) at `+34f`.
+/// the time is in ticks (`fistp`). A positive tick count stores the kind
+/// in `landing_kind`, 0 in `landing_phase` and the count (at most `7f`) in
+/// `landing_ticks`.
 pub fn landing_update(host: &mut impl BipedHost, object: u32, speed: f32) {
-    let b = host.body(object);
-    let d = host.tag_data(host.read32(b));
+    let d = host.tag_data(core(host, object, ObjectCore::DEFINITION).raw());
     let (a, bb, c) = (f(host, d.wrapping_add(0x204)), f(host, d.wrapping_add(0x208)), f(host, d.wrapping_add(0x20c)));
     // The numerator, the denominator, the time, the kind.
     let (numerator, denominator, seconds, kind);
-    if (host.read8(b.wrapping_add(0x348)) >> 6) & 1 != 0 {
+    if (part(host, object, BipedPart::FLAGS) >> 6) & 1 != 0 {
         numerator = c;
         denominator = c - bb;
         seconds = f(host, d.wrapping_add(0x200));
         kind = 1u16;
-        let v = host.read8(b.wrapping_add(0x348)) & 0xbf;
-        host.write8(b.wrapping_add(0x348), v);
+        let v = part(host, object, BipedPart::FLAGS) & 0xbf;
+        set_part(host, object, BipedPart::FLAGS, v);
     } else if a > speed {
         return;
     } else if below_or_equal(bb, speed) {
@@ -152,23 +148,22 @@ pub fn landing_update(host: &mut impl BipedHost, object: u32, speed: f32) {
     }
     let ticks = fistp(seconds * fraction * f32::from(rate(host)));
     if ticks > 0 {
-        host.write16(b.wrapping_add(0x34c), kind);
-        host.write8(b.wrapping_add(0x34e), 0);
-        host.write8(b.wrapping_add(0x34f), ticks.min(0x7f) as u8);
+        set_part(host, object, BipedPart::LANDING_KIND, kind);
+        set_part(host, object, BipedPart::LANDING_PHASE, 0);
+        set_part(host, object, BipedPart::LANDING_TICKS, ticks.min(0x7f) as u8);
     }
 }
 
 /// `dd7d0 (object: eax) -> xmm0`. The definition's rate `+250`, which an
-/// actor (body `+12c`, its record `+858` set) may scale through `25aad0`,
-/// times the tick length is the step: toward 1 (at most `[45dbc0]` less
-/// body `+2c4`) when body `+134` bit 23 is set, else toward 0 (at least
-/// `-[+2c4]`); in state 6 with `+3f8` set and `+348` bit 13, at most
-/// `[45dbc0] - [+2c4]` below one.
+/// actor (the unit's `actor`, its record `+858` set) may scale through
+/// `25aad0`, times the tick length is the step: toward 1 (at most
+/// `[45dbc0]` less the unit's `crouch`) when the unit flags' bit 23 is set,
+/// else toward 0 (at least `-crouch`); in state 6 with the forced crouch and
+/// `+348` bit 13, at most `[45dbc0] - crouch` below one.
 pub async fn crouch_step<H: BipedHost>(host: &mut H, object: u32) -> f32 {
-    let b = host.body(object);
-    let d = host.tag_data(host.read32(b));
+    let d = host.tag_data(core(host, object, ObjectCore::DEFINITION).raw());
     let mut rate = host.read32(d.wrapping_add(0x250));
-    let actor = host.read32(b.wrapping_add(0x12c));
+    let actor = unit(host, object, UnitPart::ACTOR).raw();
     if actor != NONE {
         let data = host.read32(host.read32(points::ACTORS.base).wrapping_add(guest_layout::datum::layout::DATA));
         let record = data.wrapping_add((actor & 0xffff).wrapping_mul(0x888));
@@ -176,10 +171,10 @@ pub async fn crouch_step<H: BipedHost>(host: &mut H, object: u32) -> f32 {
             rate = host.crouch_rate(actor, data, rate).await;
         }
     }
-    let fraction = f(host, b.wrapping_add(0x2c4));
+    let fraction = unit(host, object, UnitPart::CROUCH);
     let one = f(host, K_45DBC0);
     let mut step = tick_seconds(host) * f32::from_bits(rate);
-    if (host.read32(b.wrapping_add(0x134)) >> 23) & 1 != 0 {
+    if (unit(host, object, UnitPart::FLAGS) >> 23) & 1 != 0 {
         let room = one - fraction;
         if step > room {
             step = room;
@@ -188,10 +183,7 @@ pub async fn crouch_step<H: BipedHost>(host: &mut H, object: u32) -> f32 {
         let low = if step > fraction { fraction } else { step };
         step = 0.0 - low;
     }
-    if host.read8(b.wrapping_add(0x3dc)) == 6
-        && host.read8(b.wrapping_add(0x3f8)) != 0
-        && (host.read16(b.wrapping_add(0x348)) >> 13) & 1 != 0
-    {
+    if crouch_forced(host, object) {
         let room = one - fraction;
         step = if one > room { room } else { one };
     }
@@ -203,8 +195,7 @@ pub async fn crouch_step<H: BipedHost>(host: &mut H, object: u32) -> f32 {
 /// the step is not `[45dbd8]`: the height (definition `+268` − `+26c`) ×
 /// the tick rate × the step.
 pub async fn crouch_height<H: BipedHost>(host: &mut H, object: u32) -> Option<f32> {
-    let b = host.body(object);
-    let d = host.tag_data(host.read32(b));
+    let d = host.tag_data(core(host, object, ObjectCore::DEFINITION).raw());
     let step = crouch_step(host, object).await;
     if (host.read32(d.wrapping_add(0x264)) >> 1) & 1 != 0 {
         return None;
@@ -220,78 +211,196 @@ pub async fn crouch_height<H: BipedHost>(host: &mut H, object: u32) -> Option<f3
     Some(height * f32::from(rate(host)) * step)
 }
 
-/// `e4680 (object: edi) -> al`. The counter at body `+39c` counts up to
-/// `7f`. With body `+148` bit 1: the ticks of `[44ae90]` seconds; with no
-/// target (`+13c`) or the counter `+39e` at least that, the counter `+39c`
-/// past `[45dd74]` seconds, not landing (`e4050`) and `+34c` not 1,
-/// `e4770`; when it answers, `+39e` = the ticks and the answer is true.
-/// `+39e` counts up to `7f` (without bit 1 it is cleared instead).
+/// `e4680 (object: edi) -> al`. `jump_ticks` counts up to `7f`. With the
+/// control flags' bit 1: the ticks of `[44ae90]` seconds; with no target
+/// (the controlling player) or `jump_gate` at least that, `jump_ticks` past
+/// `[45dd74]` seconds, not landing (`e4050`) and `landing_kind` not 1,
+/// `e4770`; when it answers, `jump_gate` = the ticks and the answer is true.
+/// `jump_gate` counts up to `7f` (without bit 1 it is cleared instead).
 pub async fn jump_update<H: BipedHost>(host: &mut H, object: u32) -> bool {
-    let b = host.body(object);
-    let counter = host.read8(b.wrapping_add(0x39c));
+    let counter = part(host, object, BipedPart::JUMP_TICKS);
     if (counter as i8) < 0x7f {
-        host.write8(b.wrapping_add(0x39c), counter.wrapping_add(1));
+        set_part(host, object, BipedPart::JUMP_TICKS, counter.wrapping_add(1));
     }
-    if (host.read32(b.wrapping_add(0x148)) >> 1) & 1 == 0 {
-        host.write8(b.wrapping_add(0x39e), 0);
+    if (unit(host, object, UnitPart::CONTROL_FLAGS) >> 1) & 1 == 0 {
+        set_part(host, object, BipedPart::JUMP_GATE, 0);
         return false;
     }
     let ticks = ticks_of(host, K_44AE90);
     let mut did = false;
     let mut try_jump = true;
-    if host.read32(b.wrapping_add(0x13c)) != NONE && !(i32::from(host.read8(b.wrapping_add(0x39e)) as i8) < ticks) {
+    if unit(host, object, UnitPart::PLAYER).raw() != NONE
+        && !(i32::from(part(host, object, BipedPart::JUMP_GATE) as i8) < ticks)
+    {
         try_jump = false;
     }
     if try_jump {
-        let held = f32::from(host.read8(b.wrapping_add(0x39c)) as i8) * tick_seconds(host);
+        let held = f32::from(part(host, object, BipedPart::JUMP_TICKS) as i8) * tick_seconds(host);
         if !below_or_equal(held, f(host, K_45DD74))
             && !landing_test(host, object)
-            && host.read16(b.wrapping_add(0x34c)) != 1
-            && host.jump(object, b).await
+            && part(host, object, BipedPart::LANDING_KIND) != 1
         {
-            host.write8(b.wrapping_add(0x39e), ticks as u8);
-            did = true;
+            let body = host.body_addr(object);
+            if host.jump(object, body).await {
+                set_part(host, object, BipedPart::JUMP_GATE, ticks as u8);
+                did = true;
+            }
         }
     }
-    let n = host.read8(b.wrapping_add(0x39e));
+    let n = part(host, object, BipedPart::JUMP_GATE);
     if (n as i8) < 0x7f {
-        host.write8(b.wrapping_add(0x39e), n.wrapping_add(1));
+        set_part(host, object, BipedPart::JUMP_GATE, n.wrapping_add(1));
     }
     did
 }
 
-/// `e2fa0 (object: eax, contact: ebx, unused: stack 0)`. The counter at
-/// body `+398`: while negative it counts up, or with a contact is set to
-/// minus the ticks of `[45dbbc]` seconds. Otherwise, with a contact that
-/// `badc0` accepts: `1c9c00`; and when the biped has a target (`+13c`) or
-/// `1fb6f0` answers, a new contact is stored at `+394` with the counter
+/// `e2fa0 (object: eax, contact: ebx, unused: stack 0)`. The counter
+/// `contact_counter`: while negative it counts up, or with a contact is set
+/// to minus the ticks of `[45dbbc]` seconds. Otherwise, with a contact that
+/// `badc0` accepts: `1c9c00`; and when the biped has a target or `1fb6f0`
+/// answers, a new contact is stored in `contact_last` with the counter
 /// cleared, and the same contact counts the counter up until it passes
 /// `[45dc68]` seconds, when it is set to minus the ticks again.
 pub async fn contact_update<H: BipedHost>(host: &mut H, object: u32, contact: u32) {
-    let b = host.body(object);
-    let counter = host.read8(b.wrapping_add(0x398));
+    let counter = part(host, object, BipedPart::CONTACT_COUNTER);
     let minus_ticks = |host: &H| 0u8.wrapping_sub(ticks_of(host, K_45DBBC) as u8);
     if (counter as i8) < 0 {
         let v = if contact == NONE { counter.wrapping_add(1) } else { minus_ticks(host) };
-        host.write8(b.wrapping_add(0x398), v);
+        set_part(host, object, BipedPart::CONTACT_COUNTER, v);
         return;
     }
     if contact == NONE || host.contact_accepts(contact).await == 0 {
         return;
     }
     host.contact_notice(contact).await;
-    if host.read32(b.wrapping_add(0x13c)) == NONE && !host.contact_target(object).await {
+    if unit(host, object, UnitPart::PLAYER).raw() == NONE && !host.contact_target(object).await {
         return;
     }
-    if host.read32(b.wrapping_add(0x394)) != contact {
-        host.write32(b.wrapping_add(0x394), contact);
-        host.write8(b.wrapping_add(0x398), 0);
+    if part(host, object, BipedPart::CONTACT_LAST) != contact {
+        set_part(host, object, BipedPart::CONTACT_LAST, contact);
+        set_part(host, object, BipedPart::CONTACT_COUNTER, 0);
         return;
     }
-    let n = host.read8(b.wrapping_add(0x398)).wrapping_add(1);
-    host.write8(b.wrapping_add(0x398), n);
+    let n = part(host, object, BipedPart::CONTACT_COUNTER).wrapping_add(1);
+    set_part(host, object, BipedPart::CONTACT_COUNTER, n);
     if !below_or_equal(f32::from(n as i8) * tick_seconds(host), f(host, K_45DC68)) {
         let v = minus_ticks(host);
-        host.write8(b.wrapping_add(0x398), v);
+        set_part(host, object, BipedPart::CONTACT_COUNTER, v);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::fake::{Fake, block_on};
+    use super::*;
+    use crate::biped::{set_core, set_unit};
+
+    /// Ticks per second 2, a tick of a half second, one second of landing.
+    fn timed() -> Fake {
+        let mut f = Fake::default();
+        f.put(points::GAME_TIME.base, 0x8000);
+        f.write16(0x8002, 2);
+        f.put(0x8004, 0.5f32.to_bits());
+        f.put(LANDING_SECONDS, 1.0f32.to_bits());
+        f.put(K_45DBBC, 3.0f32.to_bits());
+        f.put(K_45DC68, 2.0f32.to_bits());
+        f
+    }
+
+    #[test]
+    fn the_landing_test_reads_the_record_and_the_image_seconds() {
+        let mut f = timed();
+        let o = f.biped();
+        set_part(&mut f, o, BipedPart::FLAGS, 1);
+        set_part(&mut f, o, BipedPart::STATE, 1);
+        set_part(&mut f, o, BipedPart::AIRBORNE_TICKS, 2);
+        set_core(&mut f, o, ObjectCore::PARENT, guest_layout::Datum::NONE);
+        assert!(landing_test(&f, o), "two ticks of airtime reach the one second's two");
+        set_part(&mut f, o, BipedPart::AIRBORNE_TICKS, 1);
+        assert!(!landing_test(&f, o));
+    }
+
+    #[test]
+    fn a_jump_marks_the_biped_airborne_for_the_landing_delay() {
+        let mut f = timed();
+        let o = f.biped();
+        block_on(mark_airborne(&mut f, o));
+        assert_eq!(part(&f, o, BipedPart::FLAGS) & 1, 1);
+        assert_eq!(part(&f, o, BipedPart::AIRBORNE_TICKS), 2);
+        assert_eq!(f.log, [format!("settle({o:#x})")]);
+    }
+
+    #[test]
+    fn the_crouch_is_forced_in_state_6_by_the_byte_and_bit_13() {
+        let mut f = timed();
+        let o = f.biped();
+        set_part(&mut f, o, BipedPart::STATE, 6);
+        set_core(&mut f, o, tail::CROUCH_FORCED, 1);
+        assert!(!crouch_forced(&f, o));
+        set_part(&mut f, o, BipedPart::MARKS, 1 << 5);
+        assert!(crouch_forced(&f, o), "bit 13 of the word is bit 5 of the marks byte");
+        set_part(&mut f, o, BipedPart::STATE, 5);
+        assert!(!crouch_forced(&f, o));
+    }
+
+    #[test]
+    fn the_ground_flag_reads_the_surface_table_when_only_a_surface_is_held() {
+        let mut f = timed();
+        let o = f.biped();
+        for (field, v) in [
+            (BipedPart::GROUND_STRUCTURE, NONE),
+            (BipedPart::GROUND_OBJECT, NONE),
+            (BipedPart::GROUND_SURFACE, 3),
+        ] {
+            set_part(&mut f, o, field, v);
+        }
+        f.put(SURFACES, 0x9000);
+        f.put(0x9000 + 0x2c, 0xa000);
+        f.write8(0xa000 + 3 * 8 + 4, 1);
+        assert!(ground_flag(&f, o));
+        set_part(&mut f, o, BipedPart::GROUND_OBJECT, 7);
+        assert!(!ground_flag(&f, o), "a ground object stops it");
+    }
+
+    #[test]
+    fn the_contact_counter_counts_a_contact_and_resets_to_minus_the_ticks() {
+        let mut f = timed();
+        let o = f.biped();
+        set_unit(&mut f, o, UnitPart::PLAYER, guest_layout::Datum(1));
+        // A contact the fake accepts is not scripted: `badc0` answers 0, so
+        // nothing is stored.
+        block_on(contact_update(&mut f, o, 9));
+        assert_eq!(part(&f, o, BipedPart::CONTACT_LAST), 0);
+        // A negative counter counts up with no contact, and is reset to
+        // minus the ticks (six) with one.
+        set_part(&mut f, o, BipedPart::CONTACT_COUNTER, 0xfd);
+        block_on(contact_update(&mut f, o, NONE));
+        assert_eq!(part(&f, o, BipedPart::CONTACT_COUNTER), 0xfe);
+        block_on(contact_update(&mut f, o, 5));
+        assert_eq!(part(&f, o, BipedPart::CONTACT_COUNTER), 0xfa, "minus six");
+    }
+
+    #[test]
+    fn the_landing_update_stores_a_kind_and_the_ticks() {
+        let mut f = timed();
+        let o = f.biped();
+        f.put(points::TAG_ENTRIES.base, 0x6000);
+        f.put(0x6000 + 8, 0x7000);
+        set_core(&mut f, o, ObjectCore::DEFINITION, guest_layout::Datum(0));
+        f.put(0x7000 + 0x204, 1.0f32.to_bits());
+        f.put(0x7000 + 0x208, 3.0f32.to_bits());
+        f.put(0x7000 + 0x20c, 5.0f32.to_bits());
+        f.put(0x7000 + 0x1fc, 4.0f32.to_bits());
+        f.put(0x7000 + 0x200, 8.0f32.to_bits());
+        f.put(K_45DBC0, 1.0f32.to_bits());
+        // Below the first speed: nothing.
+        landing_update(&mut f, o, 0.5);
+        assert_eq!(part(&f, o, BipedPart::LANDING_TICKS), 0);
+        // Between a and b: kind 0, (2 - 1) / (3 - 1) of 4 s at 2 ticks/s.
+        landing_update(&mut f, o, 2.0);
+        assert_eq!((part(&f, o, BipedPart::LANDING_KIND), part(&f, o, BipedPart::LANDING_TICKS)), (0, 4));
+        // Past b: kind 1, 4 / (5 - 3) clamped to 1 of 8 s.
+        landing_update(&mut f, o, 4.0);
+        assert_eq!((part(&f, o, BipedPart::LANDING_KIND), part(&f, o, BipedPart::LANDING_TICKS)), (1, 16));
     }
 }

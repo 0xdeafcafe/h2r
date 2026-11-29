@@ -6,32 +6,33 @@
 //! callout: the seat updates, the movement and animation steps, the post
 //! state, the entity event and the unit animation state.
 //!
-//! In order: the carrier (the first ancestor of the parent whose body `+4`
-//! bit 26 is clear); a biped without a physics component (body `+b4` none)
-//! answers false at once. The timer update starts the answer. Under a
-//! vehicle: the seat update, the seat exit outside network mode 4 (the game
-//! globals `+c`) and, outside it, with the vehicle's body `+34b` non-zero,
-//! the seat's time (definition `+1cc`, stride `b0`, `+20`; else
-//! `[45dd24]` seconds) in ticks against `+34b`, which may ask for action
-//! `1e`; the answer is true. Under a biped the record's second word is
-//! picked by the parent's body `+10a` bit 2, and the answer is true. Under
-//! anything else nothing more runs but the look. Unparented: body `+158`
-//! zeroed and `+150` normalised (`30bf0`), reset from `[4687a8]` when its
-//! length is `[45dbd8]`, unless body `+10a` bit 2 is clear, `+3dc` is not 2
-//! and definition `+264` bit 3 is set; the animation kind into body `+34a`;
-//! body `+1b0` reset from `[4687a4]` when its squared length is below
-//! `[45e02c]`; the two counters `+399`, `+39a` (up to `7f` while body
-//! `+348` bit 0 or 1 is set, else cleared, which makes the answer true);
-//! the facing update, the movement input, the movement vectors and the
-//! movement step; by body `+3dc` state 3 the two state 3 calls, state 1 the
-//! landing test then the airborne move, or the walking move with a word at
-//! `+34c`, or the fall update (body `+348` bit 1); then the animation state
-//! update. Then for every biped the look update; with body `+10a` bit 2 and
-//! `+c1` bit 0, the post state (which clears body `+348` bits 0 and 1 when
+//! In order: the carrier (the first ancestor of the parent whose body flags
+//! (`+4`) bit 26 is clear); a biped without a physics component (the core's
+//! `physics`, body `+b4`, none) answers false at once. The timer update
+//! starts the answer. Under a vehicle: the seat update, the seat exit
+//! outside network mode 4 (the game globals `+c`) and, outside it, with the
+//! vehicle's body `+34b` non-zero, the seat's time (definition `+1cc`,
+//! stride `b0`, `+20`; else `[45dd24]` seconds) in ticks against `+34b`,
+//! which may ask for action `1e`; the answer is true. Under a biped the
+//! record's second word is picked by the parent's damage flags bit 2, and
+//! the answer is true. Under anything else nothing more runs but the look.
+//! Unparented: the unit's `desired_facing` `z` zeroed and the vector
+//! normalised (`30bf0`), reset from `[4687a8]` when its length is
+//! `[45dbd8]`, unless the damage flags' bit 2 is clear, the state is not 2
+//! and definition `+264` bit 3 is set; the animation kind; the throttle
+//! (`+1b0`) reset from `[4687a4]` when its squared length is below
+//! `[45e02c]`; the two counters `airborne_ticks`, `fall_ticks` (up to `7f`
+//! while the flags' bit 0 or 1 is set, else cleared, which makes the answer
+//! true); the facing update, the movement input, the movement vectors and
+//! the movement step; by the state 3 the two state 3 calls, state 1 the
+//! landing test then the airborne move, or the walking move with a landing
+//! kind, or the fall update (flags bit 1); then the animation state update.
+//! Then for every biped the look update; with the damage flags' bit 2 and
+//! `+c1` bit 0, the post state (which clears the flags' bits 0 and 1 when
 //! false, else wakes for post and answers true); otherwise the game tick
-//! into body `+bc`, the wake for post and the entity event of body `+d4`
-//! (flags 4). Last the action callbacks and the unit animation state; the
-//! answer is the OR of every answer.
+//! into body `+bc`, the wake for post and the entity event of the core's
+//! `entity` (flags 4). Last the action callbacks and the unit animation
+//! state; the answer is the OR of every answer.
 //!
 //! The record (three words: two read from the instructions at `dd3df` and
 //! `dd3e7`, the second replaced under a biped parent, and zero), the
@@ -39,9 +40,11 @@
 //! are guest frames ([`BipedHost::frame`]) at retail's offsets from the
 //! frame's base, because the callees are handed their addresses.
 
-use super::{BipedHost, NONE, actions, look, post, state};
+use super::{BipedHost, NONE, actions, core, look, part, post, set_core, set_part, set_unit, state, unit};
+use crate::anim_channels::block;
 use crate::biped_leaves::{self, KIND_ADDRESSES, KindIds};
-use guest_layout::datum::layout::DATA;
+use crate::kinds::biped::{LATCH, tail};
+use crate::{BipedPart, ObjectCore, UnitPart, unit_part};
 use guest_layout::points;
 
 /// `dd360`'s locals.
@@ -52,7 +55,8 @@ const LOCALS: u32 = 0x10;
 const K_45DD24: u32 = 0x0045_dd24;
 const K_45DBD8: u32 = 0x0045_dbd8;
 const K_45E02C: u32 = 0x0045_e02c;
-/// Hold pointers to the default vectors copied into body `+150` and `+1b0`.
+/// Hold pointers to the default vectors copied into the desired facing and
+/// the throttle.
 const VECTOR_A8: u32 = 0x0046_87a8;
 const VECTOR_A4: u32 = 0x0046_87a4;
 /// The `imm32`s of `mov dword [esp+1c], imm` at `dd3df` and `mov dword
@@ -92,38 +96,30 @@ fn kind_ids(host: &impl BipedHost) -> KindIds {
     KindIds { a: w(0), b: w(1), c: w(2), d: w(3), e: w(4), f: w(5), g: w(6), step: host.read8(KIND_ADDRESSES[7]) as i8, i: w(8) }
 }
 
-/// One of the counters at body `+399`, `+39a`: up by one unless it is `7f`.
-fn count_up(host: &mut impl BipedHost, addr: u32) {
-    let n = host.read8(addr);
-    if (n as i8) < 0x7f {
-        host.write8(addr, n.wrapping_add(1));
-    }
+/// A counter of the part: up by one unless it is `7f` (the signed byte's
+/// compare).
+fn count_up(n: u8) -> u8 {
+    if (n as i8) < 0x7f { n.wrapping_add(1) } else { n }
 }
 
-/// `n` words copied from `from` to `to`, one at a time.
-fn copy_words(host: &mut impl BipedHost, from: u32, to: u32, n: u32) {
-    for i in 0..n {
-        let v = host.read32(at(from, 4 * i));
-        host.write32(at(to, 4 * i), v);
-    }
+/// Three words read from guest memory at `from`.
+fn words(host: &impl BipedHost, from: u32) -> [u32; 3] {
+    [0, 1, 2].map(|i| host.read32(at(from, 4 * i)))
 }
 
 /// `dd360 (object: stack 0) -> al`; `ret 4`.
 pub async fn update<H: BipedHost>(host: &mut H, object: u32) -> bool {
-    let b = host.body(object);
-    let definition = host.tag_data(host.read32(b));
-    let parent = host.read32(at(b, 0x14));
+    let definition = host.tag_data(core(host, object, ObjectCore::DEFINITION).raw());
+    let parent = core(host, object, ObjectCore::PARENT).raw();
     let carrier = {
         let h = &*host;
-        biped_leaves::carrier(parent, |o| {
-            let body = h.body(o);
-            (h.read32(at(body, 4)), h.read32(at(body, 0x14)))
-        })
+        biped_leaves::carrier(parent, |o| (core(h, o, ObjectCore::BODY_FLAGS), core(h, o, ObjectCore::PARENT).raw()))
     };
-    if host.read32(at(b, 0xb4)) == NONE {
+    if core(host, object, ObjectCore::PHYSICS) == NONE {
         return false;
     }
-    let block = at(b, host.read16(at(b, 0x12a)) as i16 as i32 as u32);
+    let animation = usize::try_from(core(host, object, ObjectCore::ANIMATION_MANAGER))
+        .unwrap_or_else(|_| panic!("biped update: the biped has no animation block"));
 
     // Retail's locals, by their offsets from `S`.
     let base = host.frame(FRAME);
@@ -140,35 +136,32 @@ pub async fn update<H: BipedHost>(host: &mut H, object: u32) -> bool {
     if carrier == NONE {
         unparented = true;
     } else {
-        let data = host.read32(host.read32(points::OBJECTS.base).wrapping_add(DATA));
-        let header = at(data, (carrier & 0xffff).wrapping_mul(12));
-        let kind = host.read8(at(header, 3));
+        // The carrier's header kind: 1 a vehicle, 0 a biped.
+        let kind = host.rec(carrier).kind;
         if kind == 1 {
-            let vehicle = host.read32(at(header, 8));
             host.seat_update(object).await;
             if !network_mode_4(host) {
                 host.seat_exit(object).await;
             }
-            if !network_mode_4(host) && host.read8(at(vehicle, 0x34b)) != 0 {
+            if !network_mode_4(host) && core(host, carrier, tail::VEHICLE_SEAT_TIMER) != 0 {
                 let rate = host.read16(at(host.read32(points::GAME_TIME.base), 2)) as i16;
                 let mut ticks = biped_leaves::seconds_to_ticks(rate, f(host, K_45DD24));
-                let seat = host.read16(at(b, 0x1fc));
-                if seat != 0xffff {
-                    let seats = host.read32(at(host.tag_data(host.read32(host.body(parent))), 0x1cc));
-                    let entry = at(seats, (seat as i16 as i32 as u32).wrapping_mul(0xb0));
+                let seat = unit(host, object, UnitPart::SEAT);
+                if seat != -1 {
+                    let seats = host.read32(at(host.tag_data(core(host, parent, ObjectCore::DEFINITION).raw()), 0x1cc));
+                    let entry = at(seats, (i32::from(seat) as u32).wrapping_mul(0xb0));
                     let seconds = f(host, at(entry, 0x20));
                     if !below_or_equal(seconds, f(host, K_45DBD8)) {
                         ticks = biped_leaves::seconds_to_ticks(rate, seconds);
                     }
                 }
-                if i32::from(host.read8(at(vehicle, 0x34b))) > ticks {
+                if i32::from(core(host, carrier, tail::VEHICLE_SEAT_TIMER)) > ticks {
                     state::action(host, object, SEAT_ACTION).await;
                 }
             }
             result = true;
         } else if kind == 0 {
-            let carried = host.read32(at(header, 8));
-            let bit = (host.read8(at(carried, 0x10a)) >> 2) & 1 != 0;
+            let bit = (core(host, carrier, ObjectCore::DAMAGE_FLAGS) >> 2) & 1 != 0;
             let mask = if bit { u32::MAX } else { 0 };
             let word = (mask & host.read32(PARENT_AND)).wrapping_add(host.read32(PARENT_ADD));
             host.write32(at(record, 4), word);
@@ -177,36 +170,42 @@ pub async fn update<H: BipedHost>(host: &mut H, object: u32) -> bool {
     }
 
     if unparented {
-        let flag = (host.read8(at(b, 0x10a)) >> 2) & 1 != 0;
-        let keep = !flag && (host.read8(at(b, 0x3dc)) == 2 || (host.read32(at(definition, 0x264)) >> 3) & 1 != 0);
+        let flag = (core(host, object, ObjectCore::DAMAGE_FLAGS) >> 2) & 1 != 0;
+        let keep = !flag
+            && (part(host, object, BipedPart::STATE) == 2 || (host.read32(at(definition, 0x264)) >> 3) & 1 != 0);
         if !keep {
-            host.write32(at(b, 0x158), 0);
-            let length = f32::from_bits(host.normalize(at(b, 0x150)).await);
+            let mut facing = unit(host, object, UnitPart::DESIRED_FACING);
+            facing[2] = 0.0;
+            set_unit(host, object, UnitPart::DESIRED_FACING, facing);
+            let vector = at(host.body_addr(object), unit_part::BODY_OFFSET as u32 + UnitPart::DESIRED_FACING.offset);
+            let length = f32::from_bits(host.normalize(vector).await);
             if length == f(host, K_45DBD8) {
-                let vector = host.read32(VECTOR_A8);
-                copy_words(host, vector, at(b, 0x150), 3);
+                let default = words(host, host.read32(VECTOR_A8));
+                set_unit(host, object, UnitPart::DESIRED_FACING, default.map(f32::from_bits));
             }
         }
-        let name = host.read32(at(block, 0x7c)) as i32;
+        let name = host.rec(object).body_u32(animation + block::NAME_B) as i32;
         let ids = kind_ids(host);
-        host.write8(at(b, 0x34a), biped_leaves::animation_kind(name, &ids));
+        set_part(host, object, BipedPart::ANIMATION_KIND, biped_leaves::animation_kind(name, &ids));
 
-        let (x, y, z) = (f(host, at(b, 0x1b0)), f(host, at(b, 0x1b4)), f(host, at(b, 0x1b8)));
+        let [x, y, z] = unit(host, object, UnitPart::THROTTLE);
         if !below_or_equal(f(host, K_45E02C), (x * x + y * y) + z * z) {
-            let vector = host.read32(VECTOR_A4);
-            copy_words(host, vector, at(b, 0x1b0), 3);
+            let default = words(host, host.read32(VECTOR_A4));
+            set_unit(host, object, UnitPart::THROTTLE, default.map(f32::from_bits));
         }
-        if host.read8(at(b, 0x348)) & 1 != 0 {
-            count_up(host, at(b, 0x399));
+        if part(host, object, BipedPart::FLAGS) & 1 != 0 {
+            let n = part(host, object, BipedPart::AIRBORNE_TICKS) as u8;
+            set_part(host, object, BipedPart::AIRBORNE_TICKS, count_up(n) as i8);
             result = true;
         } else {
-            host.write8(at(b, 0x399), 0);
+            set_part(host, object, BipedPart::AIRBORNE_TICKS, 0);
         }
-        if (host.read8(at(b, 0x348)) >> 1) & 1 != 0 {
-            count_up(host, at(b, 0x39a));
+        if (part(host, object, BipedPart::FLAGS) >> 1) & 1 != 0 {
+            let n = part(host, object, BipedPart::FALL_TICKS);
+            set_part(host, object, BipedPart::FALL_TICKS, count_up(n));
             result = true;
         } else {
-            host.write8(at(b, 0x39a), 0);
+            set_part(host, object, BipedPart::FALL_TICKS, 0);
         }
 
         host.write16(local(0x7c), 0xffff);
@@ -214,16 +213,23 @@ pub async fn update<H: BipedHost>(host: &mut H, object: u32) -> bool {
         let did = host.facing_update(object, record).await;
         result |= did;
         host.movement_input(object, out).await;
-        host.move_vectors(out, at(b, 0x7c), at(b, 0x3dc), at(b, 0x70)).await;
+        let body = host.body_addr(object);
+        host.move_vectors(
+            out,
+            at(body, ObjectCore::UP.offset),
+            at(body, ObjectCore::SIZE as u32 + BipedPart::STATE.offset),
+            at(body, ObjectCore::FORWARD.offset),
+        )
+        .await;
         let did = host.movement_step(object, record, out).await;
         result |= did;
-        match host.read8(at(b, 0x3dc)) {
+        match part(host, object, BipedPart::STATE) {
             1 => {
                 if post::landing_test(host, object) {
                     host.airborne_move(object, record).await;
-                } else if host.read16(at(b, 0x34c)) != 0xffff {
+                } else if part(host, object, BipedPart::LANDING_KIND) != 0xffff {
                     host.walk_move(object, record).await;
-                } else if (host.read8(at(b, 0x348)) >> 1) & 1 != 0 {
+                } else if (part(host, object, BipedPart::FLAGS) >> 1) & 1 != 0 {
                     state::fall_update(host, object).await;
                 }
                 result = true;
@@ -240,20 +246,21 @@ pub async fn update<H: BipedHost>(host: &mut H, object: u32) -> bool {
     }
 
     look::look_update(host, object).await;
-    if (host.read8(at(b, 0x10a)) >> 2) & 1 != 0 && host.read8(at(b, 0xc1)) & 1 != 0 {
+    if (core(host, object, ObjectCore::DAMAGE_FLAGS) >> 2) & 1 != 0 && core(host, object, LATCH) & 1 != 0 {
         if host.post_state(object).await {
             host.wake_for_post(object).await;
             result = true;
         } else {
-            let v = host.read8(at(b, 0x348)) & 0xfc;
-            host.write8(at(b, 0x348), v);
+            let v = part(host, object, BipedPart::FLAGS) & 0xfc;
+            set_part(host, object, BipedPart::FLAGS, v);
         }
     } else {
         let now = host.read32(at(host.read32(points::GAME_TIME.base), 8));
-        host.write32(at(b, 0xbc), now);
+        set_core(host, object, tail::TICK_STAMP, now);
         host.wake_for_post(object).await;
-        // The body again: the wake may move the array.
-        let entity = host.read32(at(host.body(object), 0xd4));
+        // The record again: the wake may have changed it, and the host has
+        // read it back.
+        let entity = core(host, object, ObjectCore::ENTITY);
         result = true;
         if entity != NONE {
             host.entity_event(entity, 4).await;
@@ -270,30 +277,30 @@ mod tests {
     use super::super::fake::{Fake, block_on};
     use super::*;
 
-    fn biped() -> Fake {
-        let mut f = Fake { body: 0x1000, ..Default::default() };
-        f.put(0x1000 + 0xb4, 5);
-        f.put(0x1000 + 0x14, NONE);
+    fn biped() -> (Fake, u32) {
+        let mut f = Fake::default();
+        let o = f.biped();
+        set_core(&mut f, o, ObjectCore::PHYSICS, 5);
         // The animation state's two names, which the block's name (zero)
         // does not match.
         f.put(state::STATE_NAME_A, 0x111);
         f.put(state::STATE_NAME_B, 0x222);
-        f
+        (f, o)
     }
 
     #[test]
     fn a_biped_without_a_component_answers_false_and_calls_nothing() {
-        let mut f = biped();
-        f.put(0x1000 + 0xb4, NONE);
-        assert!(!block_on(update(&mut f, 1)));
+        let (mut f, o) = biped();
+        set_core(&mut f, o, ObjectCore::PHYSICS, NONE);
+        assert!(!block_on(update(&mut f, o)));
         assert!(f.log.is_empty());
         assert_eq!(f.frames, 0, "no frame is taken");
     }
 
     #[test]
     fn an_unparented_biped_runs_the_movement_steps_in_order_and_answers_true_when_woken() {
-        let mut f = biped();
-        assert!(block_on(update(&mut f, 1)));
+        let (mut f, o) = biped();
+        assert!(block_on(update(&mut f, o)));
         let calls: Vec<&str> = f.log.iter().map(|l| l.split('(').next().unwrap()).collect();
         assert_eq!(
             calls,
@@ -308,18 +315,46 @@ mod tests {
                 "unit_animation",
             ]
         );
-        assert_eq!(f.read32(0x1000 + 0xbc), 0, "the tick is stored");
+        assert_eq!(core(&f, o, tail::TICK_STAMP), 0, "the tick is stored");
         assert_eq!(f.read16(0x7000_0000 + 0x6c), 0xffff, "the frame's two none words (S+7c)");
     }
 
     #[test]
     fn state_1_with_nothing_to_do_still_answers_true() {
-        let mut f = biped();
-        f.write8(0x1000 + 0x3dc, 1);
-        f.write8(0x1000 + 0x348, 0);
-        f.write16(0x1000 + 0x34c, 0xffff);
-        assert!(block_on(update(&mut f, 1)));
+        let (mut f, o) = biped();
+        set_part(&mut f, o, BipedPart::STATE, 1);
+        set_part(&mut f, o, BipedPart::FLAGS, 0);
+        set_part(&mut f, o, BipedPart::LANDING_KIND, 0xffff);
+        assert!(block_on(update(&mut f, o)));
         let calls: Vec<&str> = f.log.iter().map(|l| l.split('(').next().unwrap()).collect();
         assert!(!calls.contains(&"airborne_move") && !calls.contains(&"walk_move"));
+    }
+
+    #[test]
+    fn the_counters_count_up_while_their_flag_is_set_and_clear_otherwise() {
+        let (mut f, o) = biped();
+        set_part(&mut f, o, BipedPart::FLAGS, 1);
+        set_part(&mut f, o, BipedPart::AIRBORNE_TICKS, 5);
+        set_part(&mut f, o, BipedPart::FALL_TICKS, 9);
+        block_on(update(&mut f, o));
+        assert_eq!(part(&f, o, BipedPart::AIRBORNE_TICKS), 6);
+        assert_eq!(part(&f, o, BipedPart::FALL_TICKS), 0, "flag bit 1 is clear");
+        // A counter at 7f stays.
+        set_part(&mut f, o, BipedPart::AIRBORNE_TICKS, 0x7f);
+        block_on(update(&mut f, o));
+        assert_eq!(part(&f, o, BipedPart::AIRBORNE_TICKS), 0x7f);
+    }
+
+    #[test]
+    fn under_a_biped_parent_the_records_second_word_follows_the_parents_flag() {
+        let (mut f, o) = biped();
+        let carried = f.biped();
+        set_core(&mut f, o, ObjectCore::PARENT, guest_layout::Datum(carried));
+        f.put(PARENT_AND, 0x10);
+        f.put(PARENT_ADD, 0x2);
+        set_core(&mut f, carried, ObjectCore::DAMAGE_FLAGS, 1 << 2);
+        assert!(block_on(update(&mut f, o)));
+        assert_eq!(f.read32(0x7000_0000 + 8 + 4), 0x12, "the record's second word");
+        assert!(f.log.iter().all(|l| !l.starts_with("normalize")), "a parented biped is not normalised");
     }
 }

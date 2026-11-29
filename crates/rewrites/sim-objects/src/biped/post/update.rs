@@ -4,36 +4,39 @@
 //!
 //! In order: the root `baf80`, the crouch step into a float, the ground
 //! probe. Unless the root's body `+c1` bit 0 is set: the AI hook `1ec500`,
-//! and when it answers, body `+349 |= 80` and outside network mode 4 (the
-//! game globals `+c`) a damage packet from the matg's `+144` record `+28`.
-//! The crouch height: when it answers, the root velocity less the height on
-//! its `z`, set back (`b7740`), clamped (`1c4b00`), and above a squared
-//! speed `[45dbdc]` the biped settles (`b9b90`) and wakes (`b7360`,
-//! `bba20`). Body `+2c4` plus the step, clamped to `[0, [45dbc0]]`; `+349
-//! &= f7`; the jump update; the component update `1d1c10`; unless either
-//! answered, a set body `+c0` bit 6 ends the update. Then `+349 &= ef`, the
-//! world position into body `+368`, the contact `+354..364` cleared unless
-//! `+c1` bit 0; unparented with `+c0` bit 6, or in state 3 with `+404` set,
-//! the physics input, the physics step `1e5a60` and, with its index in range
-//! of the component's contacts (`+88`, `48` bytes each, `+8c` of them,
+//! and when it answers, the marks' bit 7 is set and outside network mode 4
+//! (the game globals `+c`) a damage packet from the matg's `+144` record
+//! `+28`. The crouch height: when it answers, the root velocity less the
+//! height on its `z`, set back (`b7740`), clamped (`1c4b00`), and above a
+//! squared speed `[45dbdc]` the biped settles (`b9b90`) and wakes (`b7360`,
+//! `bba20`). The unit's `crouch` plus the step, clamped to `[0, [45dbc0]]`;
+//! the marks' bit 3 cleared; the jump update; the component update
+//! `1d1c10`; unless either answered, a set core `physics_flags` bit 6 ends
+//! the update. Then the marks' bit 4 cleared, the world position into
+//! `world_position`, the contact words cleared unless `+c1` bit 0;
+//! unparented with `physics_flags` bit 6, or in state 3 with `+404` set, the
+//! physics input, the physics step `1e5a60` and, with its index in range of
+//! the component's contacts (`+88`, `48` bytes each, `+8c` of them,
 //! inclusive), the contact by its kind: a surface, an object through
 //! `1efb40` and `1efd80`, a structure's surface, or the record's own object.
 //! In state 1 with the output's bit 1, the landing update with the speed
 //! `[+45c]` (plus the component's `+14` when `1cfdf0` answers); the contact
-//! record's two vectors into body `+380` and `+374`, `1201a0` on the one at
-//! `+374` (normalised, or the default at `[4687b0]`) and `+380` into the
-//! position `+368`; the contact update with the output's object; body
-//! `+348` bit 0 from the output's bit 0. Every exit clears body `+348` bit
-//! 7.
+//! record's two vectors into `contact_vector` and `contact_normal`, `1201a0`
+//! on the second (normalised, or the default at `[4687b0]`) and the first
+//! into the position; the contact update with the output's object; the
+//! flags' bit 0 from the output's bit 0. Every exit clears the flags' bit 7.
 //!
 //! The record the physics step fills and the output block are guest frames
 //! ([`BipedHost::frame`]); the output block overlays the root velocity's, as
 //! retail's does.
 
+use super::input::physics_input;
 use super::{
     BipedHost, K_45DBC0, NONE, contact_update, crouch_height, crouch_step, f, jump_update, landing_update, probe,
 };
-use super::input::physics_input;
+use crate::biped::{core, part, set_part, set_unit, unit};
+use crate::kinds::biped::{LATCH, tail};
+use crate::{BipedPart, ObjectCore, UnitPart};
 use guest_layout::datum::layout::DATA;
 use guest_layout::points;
 
@@ -54,23 +57,28 @@ fn at(base: u32, offset: u32) -> u32 {
     base.wrapping_add(offset)
 }
 
-/// Every exit: body `+348` bit 7 cleared.
-fn exit(host: &mut impl BipedHost, b: u32) {
-    let v = host.read8(at(b, 0x348)) & 0x7f;
-    host.write8(at(b, 0x348), v);
+/// The guest address of a field of `object`'s biped part, for the callees
+/// that fill it.
+fn part_addr<T>(host: &impl BipedHost, object: u32, field: guest_layout::Off<T>) -> u32 {
+    host.body_addr(object).wrapping_add(crate::kind_part::in_body(field).offset)
 }
 
-fn clear_bits(host: &mut impl BipedHost, addr: u32, mask: u8) {
-    let v = host.read8(addr) & mask;
-    host.write8(addr, v);
+/// Every exit: the flags' bit 7 cleared.
+fn exit(host: &mut impl BipedHost, object: u32) {
+    let v = part(host, object, BipedPart::FLAGS) & 0x7f;
+    set_part(host, object, BipedPart::FLAGS, v);
+}
+
+fn clear_marks(host: &mut impl BipedHost, object: u32, mask: u8) {
+    let v = part(host, object, BipedPart::MARKS) & mask;
+    set_part(host, object, BipedPart::MARKS, v);
 }
 
 /// `dd990 (object: stack 0)`.
 pub async fn post_update<H: BipedHost>(host: &mut H, object: u32) {
-    let b = host.body(object);
-    let handle = host.read32(at(b, 0xb4));
+    let handle = core(host, object, ObjectCore::PHYSICS);
     if handle == NONE {
-        exit(host, b);
+        exit(host, object);
         return;
     }
     let data = host.read32(host.read32(points::PHYSICS_COMPONENTS.base).wrapping_add(DATA));
@@ -79,12 +87,11 @@ pub async fn post_update<H: BipedHost>(host: &mut H, object: u32) {
     let record = host.frame(0x60);
 
     let root = host.root(object).await;
-    let root_body = host.body(root);
     let step = crouch_step(host, object).await;
     probe::ground_probe(host, object).await;
-    if host.read8(at(root_body, 0xc1)) & 1 == 0 && host.ai_hook(object).await {
-        let v = host.read8(at(b, 0x349)) | 0x80;
-        host.write8(at(b, 0x349), v);
+    if core(host, root, LATCH) & 1 == 0 && host.ai_hook(object).await {
+        let v = part(host, object, BipedPart::MARKS) | 0x80;
+        set_part(host, object, BipedPart::MARKS, v);
         let globals = host.read32(points::GAME_GLOBALS.base);
         if host.read8(at(globals, 0xc)) != MODE_4 {
             let matg = host.read32(host.read32(points::GLOBALS_TAG.base).wrapping_add(0x144));
@@ -107,7 +114,7 @@ pub async fn post_update<H: BipedHost>(host: &mut H, object: u32) {
         }
     }
 
-    let fraction = step + f(host, at(b, 0x2c4));
+    let fraction = step + unit(host, object, UnitPart::CROUCH);
     let one = f(host, K_45DBC0);
     let fraction = if 0.0 > fraction {
         0.0
@@ -116,28 +123,35 @@ pub async fn post_update<H: BipedHost>(host: &mut H, object: u32) {
     } else {
         fraction
     };
-    host.write32(at(b, 0x2c4), fraction.to_bits());
-    clear_bits(host, at(b, 0x349), 0xf7);
+    set_unit(host, object, UnitPart::CROUCH, fraction);
+    clear_marks(host, object, 0xf7);
 
     let jumped = jump_update(host, object).await;
     let alive = host.component_update(component, object).await;
-    if !alive && !jumped && (host.read8(at(b, 0xc0)) >> 6) & 1 != 0 {
-        exit(host, b);
+    if !alive && !jumped && (core(host, object, ObjectCore::PHYSICS_FLAGS) >> 6) & 1 != 0 {
+        exit(host, object);
         return;
     }
 
-    clear_bits(host, at(b, 0x349), 0xef);
-    host.world_position(object, at(b, 0x368)).await;
-    if host.read8(at(b, 0xc1)) & 1 == 0 {
-        for offset in [0x354, 0x358, 0x35c, 0x360, 0x364] {
-            host.write32(at(b, offset), NONE);
+    clear_marks(host, object, 0xef);
+    let position = part_addr(host, object, BipedPart::WORLD_POSITION);
+    host.world_position(object, position).await;
+    if core(host, object, LATCH) & 1 == 0 {
+        for field in [
+            BipedPart::GROUND_SURFACE,
+            BipedPart::GROUND_AUX,
+            BipedPart::GROUND_STRUCTURE,
+            BipedPart::GROUND_OBJECT,
+            BipedPart::GROUND_KEY,
+        ] {
+            set_part(host, object, field, NONE);
         }
     }
-    let unparented = host.read32(at(b, 0x14)) == NONE;
-    let input = (unparented && (host.read8(at(b, 0xc0)) >> 6) & 1 != 0)
-        || (host.read8(at(b, 0x3dc)) == 3 && host.read32(at(b, 0x404)) != NONE);
+    let unparented = core(host, object, ObjectCore::PARENT).raw() == NONE;
+    let input = (unparented && (core(host, object, ObjectCore::PHYSICS_FLAGS) >> 6) & 1 != 0)
+        || (part(host, object, BipedPart::STATE) == 3 && core(host, object, tail::STATE3_WORD) != NONE);
     if !input {
-        exit(host, b);
+        exit(host, object);
         return;
     }
 
@@ -145,18 +159,19 @@ pub async fn post_update<H: BipedHost>(host: &mut H, object: u32) {
     // update's answer in the low byte.
     let flag = (step.to_bits() & 0xffff_ff00) | u32::from(jumped);
     physics_input(host, object, record, flag).await;
-    host.physics_step(record, out, at(b, 0x3dc)).await;
+    let state = part_addr(host, object, BipedPart::STATE);
+    host.physics_step(record, out, state).await;
 
     let index = host.read32(at(out, 8));
-    if host.read8(at(b, 0xc1)) & 1 == 0 && index != NONE {
+    if core(host, object, LATCH) & 1 == 0 && index != NONE {
         let count = host.read32(at(component, 0x8c)) as i32;
         if (index as i32) >= 0 && (index as i32) <= count {
-            contact_switch(host, b, component, index).await;
+            contact_switch(host, object, component, index).await;
         }
     }
 
-    if host.read8(at(b, 0x3dc)) == 1 && host.read8(at(out, 4)) & 2 != 0 {
-        let mut speed = f(host, at(b, 0x45c));
+    if part(host, object, BipedPart::STATE) == 1 && host.read8(at(out, 4)) & 2 != 0 {
+        let mut speed = core(host, object, tail::SPEED);
         if host.landing_gate(component, speed.to_bits()).await {
             speed = f(host, at(component, 0x14)) + speed;
         }
@@ -165,40 +180,40 @@ pub async fn post_update<H: BipedHost>(host: &mut H, object: u32) {
 
     if index != NONE {
         let record = at(host.read32(at(component, 0x88)), index.wrapping_mul(0x48));
-        for (from, to) in [(0x1c, 0x380), (0x28, 0x374)] {
-            for i in 0..3 {
-                let v = host.read32(at(record, from + 4 * i));
-                host.write32(at(b, to + 4 * i), v);
-            }
-        }
+        let words = |host: &H, from: u32| [0, 1, 2].map(|i| host.read32(at(record, from + 4 * i)));
+        let (vector, normal) = (words(host, 0x1c), words(host, 0x28));
+        set_part(host, object, BipedPart::CONTACT_VECTOR, vector);
+        set_part(host, object, BipedPart::CONTACT_NORMAL, normal);
         // `dded0`: `eax` is the second vector (`lea eax, [ebp+374h]`); the
         // first stays as the record holds it.
         let basis = host.read32(CONTACT_BASIS);
-        host.contact_orient(at(b, 0x374), basis).await;
-        let v = host.read8(at(b, 0x349)) | 0x10;
-        host.write8(at(b, 0x349), v);
-        for i in 0..3 {
-            let v = host.read32(at(b, 0x380 + 4 * i));
-            host.write32(at(b, 0x368 + 4 * i), v);
-        }
+        let second = part_addr(host, object, BipedPart::CONTACT_NORMAL);
+        host.contact_orient(second, basis).await;
+        let v = part(host, object, BipedPart::MARKS) | 0x10;
+        set_part(host, object, BipedPart::MARKS, v);
+        let first = part(host, object, BipedPart::CONTACT_VECTOR);
+        set_part(host, object, BipedPart::WORLD_POSITION, first);
     }
 
     let contact = host.read32(at(out, 12));
     contact_update(host, object, contact).await;
+    let flags = part(host, object, BipedPart::FLAGS);
     if host.read8(at(out, 4)) & 1 == 0 {
-        clear_bits(host, at(b, 0x348), 0xfe);
+        set_part(host, object, BipedPart::FLAGS, flags & 0xfe);
     } else {
-        let v = host.read16(at(b, 0x348)) | 1;
-        host.write16(at(b, 0x348), v);
+        set_part(host, object, BipedPart::FLAGS, flags | 1);
     }
-    exit(host, b);
+    exit(host, object);
 }
 
-/// The five contact words `+354..364` in retail's order for a kind.
-fn contact_words(host: &mut impl BipedHost, b: u32, words: [(u32, u32); 5]) {
-    for (offset, v) in words {
-        host.write32(at(b, offset), v);
-    }
+/// The five contact words in retail's order for a kind: the structure
+/// surface, the object, its key, the surface and the aux word.
+fn contact_words(host: &mut impl BipedHost, object: u32, structure: u32, thing: u32, key: u32, surface: u32, aux: u32) {
+    set_part(host, object, BipedPart::GROUND_STRUCTURE, structure);
+    set_part(host, object, BipedPart::GROUND_OBJECT, thing);
+    set_part(host, object, BipedPart::GROUND_KEY, key);
+    set_part(host, object, BipedPart::GROUND_SURFACE, surface);
+    set_part(host, object, BipedPart::GROUND_AUX, aux);
 }
 
 /// The contact record `index` of the component, by its kind (bits 29 to 31
@@ -207,18 +222,18 @@ fn contact_words(host: &mut impl BipedHost, b: u32, words: [(u32, u32); 5]) {
 /// model's part surfaces (`1efb40`, then the shape `1efd80` answers), 5 a
 /// structure surface; any other kind, and none, take the record's own
 /// object `+18` when it is in the world (body `+4` bit 22).
-async fn contact_switch<H: BipedHost>(host: &mut H, b: u32, component: u32, index: u32) {
+async fn contact_switch<H: BipedHost>(host: &mut H, object: u32, component: u32, index: u32) {
     let record = at(host.read32(at(component, 0x88)), index.wrapping_mul(0x48));
     let word = host.read32(at(record, 4));
     if word != NONE {
         let (a, bb) = ((word >> 16) & 0x1fff, word & 0xffff);
         match word >> 29 {
             1 => {
-                contact_words(host, b, [(0x35c, NONE), (0x354, bb), (0x360, NONE), (0x364, NONE), (0x358, NONE)]);
+                contact_words(host, object, NONE, NONE, NONE, bb, NONE);
                 return;
             }
             4 => {
-                if object_surface(host, b, record, a, bb).await {
+                if object_surface(host, object, record, a, bb).await {
                     return;
                 }
             }
@@ -231,40 +246,46 @@ async fn contact_switch<H: BipedHost>(host: &mut H, b: u32, component: u32, inde
                 let t = host.read32(at(t, 0xc));
                 let table = host.read32(at(t, 0x2c));
                 let flagged = host.read8(at(at(table, a.wrapping_mul(8)), 4)) & 1 != 0;
-                host.write32(at(b, 0x35c), bb);
+                set_part(host, object, BipedPart::GROUND_STRUCTURE, bb);
                 if !flagged {
-                    host.write32(at(b, 0x354), a);
-                    host.write32(at(b, 0x360), NONE);
-                    host.write32(at(b, 0x364), NONE);
-                    host.write32(at(b, 0x358), NONE);
+                    set_part(host, object, BipedPart::GROUND_SURFACE, a);
+                    set_part(host, object, BipedPart::GROUND_OBJECT, NONE);
+                    set_part(host, object, BipedPart::GROUND_KEY, NONE);
+                    set_part(host, object, BipedPart::GROUND_AUX, NONE);
                 }
                 return;
             }
             _ => {}
         }
     }
-    own_object(host, b, record);
+    own_object(host, object, record);
+}
+
+/// Whether the object `contact` is in the world (body flags bit 22), read
+/// again from the guest as it is outside the biped's tree.
+fn in_world(host: &mut impl BipedHost, contact: u32) -> bool {
+    host.refresh_object(contact);
+    (core(host, contact, ObjectCore::BODY_FLAGS) >> 0x16) & 1 != 0
 }
 
 /// Kind 4: whether the contact took the object's part surface.
-async fn object_surface<H: BipedHost>(host: &mut H, b: u32, record: u32, a: u32, bb: u32) -> bool {
-    let object = host.read32(host.read32(CONTACT_OBJECTS).wrapping_add(bb.wrapping_mul(4)));
-    if object == NONE {
+async fn object_surface<H: BipedHost>(host: &mut H, object: u32, record: u32, a: u32, bb: u32) -> bool {
+    let thing = host.read32(host.read32(CONTACT_OBJECTS).wrapping_add(bb.wrapping_mul(4)));
+    if thing == NONE {
         return false;
     }
-    let body = host.body(object);
-    if (host.read32(at(body, 4)) >> 0x16) & 1 == 0 {
+    if !in_world(host, thing) {
         return false;
     }
-    let definition = host.tag_data(host.read32(body));
+    let definition = host.tag_data(core(host, thing, ObjectCore::DEFINITION).raw());
     let model = host.tag_data(host.read32(at(definition, 0x38)));
     let parts = host.read32(at(model, 0x74));
-    let part = at(parts, (a & 0x1f) << 4);
-    let surfaces = host.read32(at(part, 0xc));
-    let high = u32::from(host.read8(at(part, 4)));
+    let part_record = at(parts, (a & 0x1f) << 4);
+    let surfaces = host.read32(at(part_record, 0xc));
+    let high = u32::from(host.read8(at(part_record, 4)));
     let low = u32::from(host.read8(at(at(surfaces, ((a >> 5) & 0xff).wrapping_mul(8)), 5)));
     let key = ((high << 8) | low) << 16;
-    let Some(shape) = host.contact_shape(object, key).await else {
+    let Some(shape) = host.contact_shape(thing, key).await else {
         return false;
     };
     let surface = host.read32(at(record, 0xc));
@@ -272,21 +293,20 @@ async fn object_surface<H: BipedHost>(host: &mut H, b: u32, record: u32, a: u32,
     if host.read8(at(at(table, surface.wrapping_mul(8)), 4)) & 1 != 0 {
         return false;
     }
-    contact_words(host, b, [(0x35c, NONE), (0x360, object), (0x364, key), (0x354, surface), (0x358, NONE)]);
+    contact_words(host, object, NONE, thing, key, surface, NONE);
     true
 }
 
 /// The record's own object, when it is in the world.
-fn own_object(host: &mut impl BipedHost, b: u32, record: u32) {
-    let object = host.read32(at(record, 0x18));
-    if object == NONE {
+fn own_object(host: &mut impl BipedHost, object: u32, record: u32) {
+    let thing = host.read32(at(record, 0x18));
+    if thing == NONE {
         return;
     }
-    let body = host.body(object);
-    if (host.read32(at(body, 4)) >> 0x16) & 1 == 0 {
+    if !in_world(host, thing) {
         return;
     }
-    contact_words(host, b, [(0x35c, NONE), (0x360, object), (0x354, NONE), (0x364, NONE), (0x358, NONE)]);
+    contact_words(host, object, NONE, thing, NONE, NONE, NONE);
 }
 
 #[cfg(test)]
@@ -294,15 +314,17 @@ mod tests {
     use super::super::super::fake::{Fake, block_on};
     use super::super::input::STATE_TABLE;
     use super::*;
+    use crate::biped::set_core;
 
     #[test]
     fn a_contact_normalises_the_vector_at_374_and_the_position_takes_the_one_at_380() {
         // State 3 with `+404` set runs the physics input and step; the
         // step's output (all zero here) names contact 0.
-        let mut f = Fake { body: 0x1000, ..Default::default() };
+        let mut f = Fake::default();
+        let o = f.biped();
         let b = 0x1000;
-        f.put(b + 0xb4, 0xe300_0005);
-        f.write8(b + 0x3dc, 3);
+        set_core(&mut f, o, ObjectCore::PHYSICS, 0xe300_0005);
+        set_part(&mut f, o, BipedPart::STATE, 3);
         // The state table's entry for state 3 (`dd25d`).
         f.put(STATE_TABLE + 8, 0x000d_d25d);
         f.put(points::PHYSICS_COMPONENTS.base, 0x1800);
@@ -317,18 +339,39 @@ mod tests {
             f.put(0x3000 + 0x28 + 4 * i, 0x20 + i);
         }
         f.put(CONTACT_BASIS, 0x0046_9000);
-        f.write8(b + 0x348, 0x80);
+        set_part(&mut f, o, BipedPart::FLAGS, 0x80);
 
-        block_on(post_update(&mut f, 1));
+        block_on(post_update(&mut f, o));
 
         let orient: Vec<&String> = f.log.iter().filter(|l| l.starts_with("contact_orient")).collect();
         assert_eq!(orient, [&format!("contact_orient({:#x}, 0x469000)", b + 0x374)], "dded0: eax = &body[+374]");
-        for i in 0..3 {
-            assert_eq!(f.read32(b + 0x380 + 4 * i), 0x10 + i);
-            assert_eq!(f.read32(b + 0x374 + 4 * i), 0x20 + i);
-            assert_eq!(f.read32(b + 0x368 + 4 * i), 0x10 + i, "the position is the vector at +380");
-        }
-        assert_eq!(f.read8(b + 0x349) & 0x10, 0x10);
-        assert_eq!(f.read8(b + 0x348) & 0x80, 0, "every exit clears bit 7");
+        assert_eq!(part(&f, o, BipedPart::CONTACT_VECTOR), [0x10, 0x11, 0x12]);
+        assert_eq!(part(&f, o, BipedPart::CONTACT_NORMAL), [0x20, 0x21, 0x22]);
+        assert_eq!(part(&f, o, BipedPart::WORLD_POSITION), [0x10, 0x11, 0x12], "the position is the vector at +380");
+        assert_eq!(part(&f, o, BipedPart::MARKS) & 0x10, 0x10);
+        assert_eq!(part(&f, o, BipedPart::FLAGS) & 0x80, 0, "every exit clears bit 7");
+    }
+
+    #[test]
+    fn a_biped_with_no_component_only_clears_the_guard_bit() {
+        let mut f = Fake::default();
+        let o = f.biped();
+        set_core(&mut f, o, ObjectCore::PHYSICS, NONE);
+        set_part(&mut f, o, BipedPart::FLAGS, 0xff);
+        block_on(post_update(&mut f, o));
+        assert_eq!(part(&f, o, BipedPart::FLAGS), 0x7f);
+        assert!(f.log.is_empty());
+    }
+
+    #[test]
+    fn a_kind_1_contact_holds_only_its_surface() {
+        let mut f = Fake::default();
+        let o = f.biped();
+        f.put(0x2000 + 0x88, 0x3000);
+        f.put(0x3000 + 4, (1 << 29) | 9);
+        block_on(contact_switch(&mut f, o, 0x2000, 0));
+        assert_eq!(part(&f, o, BipedPart::GROUND_SURFACE), 9);
+        assert_eq!(part(&f, o, BipedPart::GROUND_STRUCTURE), NONE);
+        assert_eq!(part(&f, o, BipedPart::GROUND_OBJECT), NONE);
     }
 }
