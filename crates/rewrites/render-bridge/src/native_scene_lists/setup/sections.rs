@@ -451,24 +451,46 @@ fn effects(
         }
         let attachment = m.u32(at(hlmt, 0xf4)?)?;
         if attachment != NONE {
-            // Zero selects the constant object function. Other functions
-            // can invoke animation and object-function callbacks.
+            // `0x0004c043` calls `bab40(object, function, &value)`. Its
+            // body `+0xc0` bit 9 (a scripted override, `0x0010aac0`) is
+            // tested first and can run callbacks: a named gap. Then the
+            // built-in names answer without any object state: 0 and the
+            // `one` name give 1.0 (`0x000bac8e`), the `zero` name gives
+            // false. Any other name goes to the export evaluator, which
+            // the render does not run: that kind alone is a named gap.
             let function = m.u32(at(hlmt, 0xf8)?)?;
             let flags = m.u16(at(body, 0xc0)?)?;
-            if function != 0 || flags & 0x200 != 0 {
+            let value = if flags & 0x200 != 0 {
+                None
+            } else {
+                builtin_function_value(function, m.f32(ONE)?)
+            };
+            let Some(value) = value else {
                 return Err(Refusal::ObjectModel(ObjectModelRefusal::FunctionOverlay {
                     attachment,
                     function,
                     flags,
                 }));
-            }
-            let alpha = m.f32(ONE)?;
-            if alpha > m.f32(DISTANCE_EPSILON)? {
+            };
+            if let Some(alpha) = value
+                && alpha > m.f32(DISTANCE_EPSILON)?
+            {
                 prepared.function_overlay = Some(Overlay { attachment, alpha });
             }
         }
     }
     Ok(())
+}
+
+/// The `bab40` built-in names (`0x000baba1`..`0x000babbb`): `Some(Some(v))`
+/// answers true with `v`, `Some(None)` answers false, `None` is a name the
+/// export evaluator answers.
+pub(super) fn builtin_function_value(function: u32, one: f32) -> Option<Option<f32>> {
+    match function {
+        0 | 0x0300_05a6 => Some(Some(one)),
+        0x0400_05a7 => Some(None),
+        _ => None,
+    }
 }
 
 /// `0x0004bcc0` and `0x0004c450`. The cutoffs at `hlmt + 0x34` are camera

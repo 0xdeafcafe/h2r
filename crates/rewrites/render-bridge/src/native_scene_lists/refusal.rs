@@ -180,9 +180,9 @@ pub(super) enum ObjectModelRefusal {
     NodeMaps { datum: u32 },
     /// The saved LOD byte `old` of the lighting record is past 5.
     SavedLod { old: u8 },
-    /// An attachment `attachment` with object function `function` and
-    /// body flags `flags` (`+0xc0`, bit 9 set): a function that can invoke
-    /// animation callbacks.
+    /// An attachment `attachment` whose object function `function` is an
+    /// export name, or whose body flags `flags` (`+0xc0`) have bit 9 set (a
+    /// scripted override that can invoke callbacks).
     FunctionOverlay {
         attachment: u32,
         function: u32,
@@ -274,7 +274,7 @@ impl std::fmt::Debug for ObjectModelRefusal {
                 flags,
             } => write!(
                 f,
-                "function overlay: attachment {attachment:#x}, function {function:#x}, body +0xc0 {flags:#x} (needs 0 and bit 9 clear)"
+                "function overlay: attachment {attachment:#x}, function {function:#x}, body +0xc0 {flags:#x} (needs a built-in name and bit 9 clear)"
             ),
             Self::LodInputs {
                 limit,

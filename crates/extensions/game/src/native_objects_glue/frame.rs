@@ -204,8 +204,8 @@ impl Glue {
                         log_gap(handle, "until a tick builds its pose", &why);
                         continue;
                     }
-                    // Retail evaluates the attachment's object function; no
-                    // native evaluator yet: a named gap, nothing drawn.
+                    // An export function or scripted override on the overlay: a
+                    // named gap, nothing drawn. Built-in names are answered.
                     Err(why @ render_bridge::native_scene_lists::FrameModelsError::FunctionOverlay { .. }) => {
                         log_gap(handle, "(object function overlay gap)", &why);
                         continue;
