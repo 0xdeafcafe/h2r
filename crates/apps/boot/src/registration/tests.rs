@@ -1464,12 +1464,29 @@ fn the_retail_image_leaves_out_most_of_what_rust_replaces() {
     assert!(bytes >= MIN_DROPPED_BYTES, "{bytes} bytes left out");
 }
 
+/// Writes the plan's replaced entries to `$H2_REPLACED_OUT`, one
+/// `0xENTRY NAME` line each: the list `h2 analyze --prune-report --replaced
+/// FILE [--why ADDR]` reads (docs/lifter/lift-pruning.md, "Reachability").
+/// Needs no disc; entries the analyser does not find report as unknown.
+#[test]
+#[ignore = "writes the file named by $H2_REPLACED_OUT"]
+fn the_replaced_list_is_written_for_the_prune_report() {
+    let out = std::env::var_os("H2_REPLACED_OUT").expect("set H2_REPLACED_OUT");
+    let text: String = super::lift_replaced()
+        .entries
+        .values()
+        .map(|r| format!("{:#010x} {}\n", r.entry, r.point))
+        .collect();
+    std::fs::write(out, text).unwrap();
+}
+
 /// What the retail plan must replace at least, and what the walk must then
-/// leave out (57 replaced once one_frame owns the world render: the guest
-/// passes under it are unreached, not replaced); raised as more of the
-/// guest goes.
-const MIN_REPLACED: usize = 55;
-const MIN_DROPPED_BYTES: u32 = 60_000;
+/// leave out. ESTIMATES, not yet measured: 84 replaced (72 measured, plus
+/// the twelve render hooks newly marked `replaces_guest`) and about 52 KB
+/// left out (46.7 KB measured, plus about 5.3 KB from `--prune-report` over
+/// the render-bridge list). Raised as more of the guest goes.
+const MIN_REPLACED: usize = 80;
+const MIN_DROPPED_BYTES: u32 = 50_000;
 
 /// Every full replacement counts (docs/lifter/lift-pruning.md, "The
 /// replaced list"): the render and sim pieces' implementations and the tick

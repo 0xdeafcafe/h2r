@@ -68,6 +68,7 @@ refusing and comparing arms. Marked so far:
 | `CONTROLS_ROW_TEXT` (`0x2c8548`) | `controls-text` (`crates/extensions/game/src/controls_text.rs`) | the port reads the body's immediates and jump table as data and calls only `ITEM_TEXT` and `TEXT_SET` (declared with `calls_guest`); no arm runs the body |
 | `RASTERIZER_INITIALIZE`, `BOOT_DISPLAY_ONCE`, `RASTERIZER_DISPOSE` and the eleven under them (`0x12560`, `0x12420`, `0x141c0`; [d3d-entries.md](../graphics/d3d-entries.md#start-up-and-shutdown)) | `rasterizer` (`crates/rewrites/render-bridge/src/rasterizer.rs`) | no device to make or free: the bodies write what the game reads and call only the game functions they declare with `calls_guest`; no arm runs a body |
 | `OBJECTS_PRE_PHYSICS`, `OBJECTS_POST_PHYSICS`, `OBJECT_PRE_UPDATE`, `OBJECT_POST_UPDATE` (`0xb6f10`, `0xb7060`, `0xbc470`, `0xbc820`) | `sim-native`, the walk table (`crates/rewrites/sim-bridge/src/sim_objects.rs`, `install_walk`) | float-free bodies with no refusal ([object-update.md](../engine/object-update.md#the-walks-in-rust)); each resumes at its sites, so the plan keeps it lifted |
+| the render-bridge side pieces that answer every call in Rust: `DEPTH_RANGE_PUSH`, `LIGHT_RESTORE_TARGET`, `SCENE_CLEAR_PRELUDE`, `STAGE_TEXTURES_COMMIT`, `STAGE_TEXTURES_REBIND`, `PIXEL_COMBINER_SET`, `VERTEX_PROGRAM_LOAD`, `VISIBILITY_READ`, `LIGHT_VOLUME_SPRITES`, `DECAL_DECORATOR_DRAW`, `PARTICLE_SETUP`, `CONTRAIL_MATERIAL` | `render-bridge` (`scene_begin`, `target_bind`, `flare_setup`, `pass_setup`, `native_flare_query`, `native_billboards`, `native_decal_decorators`, `effect_materials`) | each closure returns without calling its guest body; an unported case panics by name |
  A feature that refuses to build
 (`BuildError`) contributes nothing, so its entries stay lifted.
 
@@ -138,6 +139,8 @@ answer before a range such as the D3D code is cut:
 ```
 h2 analyze --prune-report --replaced cut.txt --why 0x3f6000
 ```
+
+`H2_REPLACED_OUT=<file> cargo xtask test --disc -p boot -- --ignored the_replaced_list_is_written_for_the_prune_report` writes the plan's replaced list in the form `--replaced` reads.
 
 | Row | Fields |
 |---|---|
@@ -305,6 +308,8 @@ count on the plan alone.
 | only `controls-text`, rasterizer, walks | 14 | 11 | 2.3 KB |
 | every full replacement counted | 67 | 153 | 42.9 KB |
 | and the D3D range cold | 67 | 234 | 66.1 KB |
+| D3D out of the lift, before the render marks below | 72 | 162 | 46.7 KB |
+| with the twelve render marks below | estimate 84; to fill after a run | to fill | estimate 52 KB; to fill |
 
 Of 18647 functions. The rest stay because kept guest code still calls
 them or a data table names them; kept callers still reach 150 functions
