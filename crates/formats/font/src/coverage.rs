@@ -8,25 +8,40 @@
 //! no glyph data is stored or shipped.
 //!
 //! The upscale reads the coverage as alpha, which across an edge rises
-//! about linearly with the distance to it, crossing one half on the edge
-//! (the premise of the translated glyph filter, `shaders::psh::GLYPH_WGSL`,
-//! which runs per fragment; this runs once per glyph on the CPU):
+//! about linearly with the distance to it (the premise of the translated
+//! glyph filter, `shaders::psh::GLYPH_WGSL`, which runs per fragment; this
+//! runs once per glyph on the CPU):
 //!
 //! - `a`, a Catmull-Rom surface through the 4x4 texels around the sample:
-//!   it passes through every texel, so a one-texel stem keeps its alpha,
-//!   a straight edge between flat texels stays on the boundary, and it
-//!   smooths the 4-bit steps of the coverage instead of following them;
+//!   it passes through every texel, so a one-texel stem keeps its alpha
+//!   on its centre line, and it smooths the 4-bit steps of the coverage
+//!   instead of following them;
 //! - `m`, the same spline through each texel's brightest neighbour (3x3):
 //!   the full alpha of the stroke the sample is near, 1 for solid text,
 //!   lower for a stroke that never covered a whole texel;
-//! - the edge is put back where `a` crosses `m / 2`, with a ramp one
-//!   output texel wide (`k` = the scale), drawn at alpha `m`. Faint
-//!   strokes keep their weight instead of vanishing under a fixed
+//! - the edge is put back where `a` crosses [`EDGE`] of `m`, with a ramp
+//!   one output texel wide (`k` = the scale), drawn at alpha `m`. Faint
+//!   strokes keep their alpha instead of vanishing under a fixed
 //!   threshold.
 //!
-//! Unlike the texture the shader reads, a glyph's own edge is extended
-//! (clamped) rather than read as the empty border around a cache slot: a
-//! stroke that runs to the glyph's edge stays solid to it.
+//! The edge is where the stroke reads half as bright on a display, not
+//! where the alpha is half ([`EDGE`]). A 480p frame reaches the eye
+//! spread (a tube's spot, a scaler's filter) and blended in gamma space,
+//! where a light texel at alpha `a` over a dark ground gives `a^2.2` of
+//! its light: a two-texel stem reads about 1.6 wide and a soft edge texel
+//! adds little. A hard edge on the half-alpha contour turns every lit
+//! texel into a full block instead, and the text comes out a weight
+//! heavier than the game's, with its shadow as heavy again beside it.
+//!
+//! Past the glyph's bitmap there is nothing: a stroke that runs to the
+//! bitmap's edge gets the same edge as one inside it, so a glyph's weight
+//! does not depend on how tightly its bitmap is cut.
+
+/// Where the rebuilt edge sits, as a fraction of the local stroke's
+/// alpha: `0.5^(1 / 2.2)`, the alpha whose light is half the stroke's
+/// under the display's gamma. A hard edge between flat texels moves
+/// 0.19 of a source texel into the stroke.
+pub const EDGE: f32 = 0.73;
 
 /// One glyph's coverage (`width * height` bytes, 0 to 255, row-major) at
 /// `scale` times its size: `width * scale` by `height * scale` bytes.
@@ -40,9 +55,10 @@ pub fn upsample(alpha: &[u8], width: u16, height: u16, scale: u32) -> Vec<u8> {
     let s = scale as f32;
     let (w1, h1) = (w as isize, h as isize);
     let at = |x: isize, y: isize| -> f32 {
-        let x = x.clamp(0, w1 - 1) as usize;
-        let y = y.clamp(0, h1 - 1) as usize;
-        alpha[y * w + x] as f32 / 255.0
+        if x < 0 || y < 0 || x >= w1 || y >= h1 {
+            return 0.0;
+        }
+        alpha[y as usize * w + x as usize] as f32 / 255.0
     };
     let mut out = vec![0u8; w * scale as usize * h * scale as usize];
     for oy in 0..h * scale as usize {
@@ -79,7 +95,7 @@ pub fn upsample(alpha: &[u8], width: u16, height: u16, scale: u32) -> Vec<u8> {
             }
             let m = m.clamp(0.0, 1.0);
             let n = (a / m.max(1e-4)).clamp(0.0, 1.0);
-            let alpha_out = m * (((n - 0.5) * s + 0.5).clamp(0.0, 1.0));
+            let alpha_out = m * (((n - EDGE) * s + 0.5).clamp(0.0, 1.0));
             out[oy * (w * scale as usize) + ox] = (alpha_out * 255.0).round().clamp(0.0, 255.0) as u8;
         }
     }
@@ -89,7 +105,7 @@ pub fn upsample(alpha: &[u8], width: u16, height: u16, scale: u32) -> Vec<u8> {
 /// The Catmull-Rom spline's four weights at `t` in 0..1: a cubic through
 /// the texel centres, so a stroke one texel wide keeps its full alpha at
 /// its centre (a B-spline would smooth it to two thirds) and a straight
-/// edge between two flat texels still crosses half at the boundary.
+/// edge between two flat texels crosses half on the boundary.
 fn catmull_rom(t: f32) -> [f32; 4] {
     let (t2, t3) = (t * t, t * t * t);
     [
@@ -104,9 +120,28 @@ fn catmull_rom(t: f32) -> [f32; 4] {
 mod tests {
     use super::*;
 
-    fn up(w: u16, h: u16, scale: u32, rows: &[&[u8]]) -> Vec<u8> {
-        let alpha: Vec<u8> = rows.concat();
-        upsample(&alpha, w, h, scale)
+    /// `row` as every row of a glyph `height` tall, upsampled: the output
+    /// row through the glyph's middle, clear of its top and bottom edges.
+    fn band(row: &[u8], height: u16, scale: u32) -> Vec<u8> {
+        let alpha: Vec<u8> = (0..height).flat_map(|_| row.iter().copied()).collect();
+        let out = upsample(&alpha, row.len() as u16, height, scale);
+        let wide = row.len() * scale as usize;
+        assert_eq!(out.len(), wide * usize::from(height) * scale as usize);
+        let middle = usize::from(height) * scale as usize / 2;
+        out[middle * wide..(middle + 1) * wide].to_vec()
+    }
+
+    /// Where `row` first rises through half, in output texels from its
+    /// left edge (texel `i` spans `i` to `i + 1`).
+    fn rise(row: &[u8]) -> f32 {
+        let at = (0..row.len() - 1).find(|&i| row[i] < 128 && row[i + 1] >= 128).expect("the row rises through half");
+        let (a, b) = (f32::from(row[at]), f32::from(row[at + 1]));
+        at as f32 + 0.5 + (127.5 - a) / (b - a)
+    }
+
+    /// The drawn width of `row`, in source texels: its coverage summed.
+    fn width(row: &[u8], scale: u32) -> f32 {
+        row.iter().map(|v| f32::from(*v)).sum::<f32>() / 255.0 / scale as f32
     }
 
     #[test]
@@ -118,61 +153,62 @@ mod tests {
         assert_eq!(upsample(&[1, 2, 3], 2, 2, 2), [1, 2, 3], "the wrong length changes nothing");
     }
 
-    /// A straight edge keeps its position: the crossing of half the
-    /// stroke's alpha stays within half an output texel of the source
-    /// boundary, at every scale, and the ramp is about one output texel
-    /// wide.
+    /// A straight edge sits on the half-brightness contour: 0.19 of a
+    /// source texel inside the stroke's own texel boundary, to half an
+    /// output texel, at every scale, and its ramp is about one output
+    /// texel wide.
     #[test]
-    fn an_edge_stays_on_its_texel_boundary() {
+    fn an_edge_sits_a_fifth_of_a_texel_inside_its_boundary() {
         for scale in [2, 3, 4, 8] {
-            let all = up(4, 1, scale, &[&[0, 0, 255, 255]]);
-            assert_eq!(all.len(), 4 * scale as usize * scale as usize);
-            // Every output row of a one-row source is the same; read the first.
-            let out = &all[..4 * scale as usize];
-            // The true edge sits between source texels 1 and 2: output
-            // texel 2*scale, half a step in.
-            let boundary = 2.0 * scale as f32;
-            let cross = |lo: usize, hi: usize| -> f32 {
-                let (a, b) = (out[lo] as f32, out[hi] as f32);
-                lo as f32 + (127.5 - a) / (b - a)
-            };
-            let mut first = 0;
-            while first + 1 < out.len() && out[first + 1] < 128 {
-                first += 1;
-            }
-            let mid = cross(first, first + 1);
-            assert!(
-                (mid - boundary).abs() <= 0.5,
-                "scale {scale}: edge at {mid}, boundary {boundary}"
-            );
-            let mut high_at = first;
-            while high_at + 1 < out.len() && out[high_at] < 230 {
-                high_at += 1;
-            }
-            let width = cross(high_at - 1, high_at) - mid;
-            assert!((0.0..=1.75).contains(&width), "scale {scale}: edge width {width}");
+            let out = band(&[0, 0, 255, 255, 255, 255], 6, scale);
+            // The texel boundary is between source texels 1 and 2.
+            let edge = (2.0 + 0.19) * scale as f32;
+            let mid = rise(&out);
+            assert!((mid - edge).abs() <= 0.5, "scale {scale}: edge at {mid}, want {edge}");
+            // The row's far end is the bitmap's edge, an edge of its own:
+            // read the near four texels.
+            let side = scale as usize;
+            let ramp = out[..4 * side].iter().filter(|v| **v != 0 && **v != 255).count();
+            assert!(ramp <= 2, "scale {scale}: a ramp {ramp} texels wide: {out:?}");
+            assert!(out[..side].iter().all(|v| *v == 0), "clear before the edge");
+            assert!(out[3 * side..5 * side].iter().all(|v| *v == 255), "solid past it");
         }
     }
 
-    /// A stroke that never covered a whole texel keeps its weight: the
-    /// upsampled maximum stays the stroke's own alpha, not half of it.
+    /// A stem is drawn at the weight it shows on a display, not as its
+    /// texels' full blocks: two texels come out about 1.6 wide, one about
+    /// three quarters, and the one-texel stem is still solid on its centre
+    /// line where a sample lands there.
     #[test]
-    fn a_thin_stroke_keeps_its_weight() {
+    fn a_stem_is_drawn_at_its_displayed_weight() {
         for scale in [2, 4, 8] {
-            let out = up(3, 1, scale, &[&[0, 128, 0]]);
-            let peak = *out.iter().max().unwrap();
-            assert!(
-                (120..=136).contains(&peak),
-                "scale {scale}: peak {peak}, want about 128"
-            );
+            let two = width(&band(&[0, 255, 255, 0], 6, scale), scale);
+            assert!((1.5..=1.75).contains(&two), "scale {scale}: two texels drawn {two} wide");
+            let one = band(&[0, 255, 0], 6, scale);
+            let wide = width(&one, scale);
+            assert!((0.65..=0.85).contains(&wide), "scale {scale}: one texel drawn {wide} wide");
+            if scale > 2 {
+                assert_eq!(one.iter().max(), Some(&255), "scale {scale}: the stem's centre is solid");
+            }
         }
     }
 
-    /// Coverage is conserved: the upsampled glyph draws the same area
-    /// (within the ramp's cost) as the bitmap it came from.
+    /// A stroke that never covered a whole texel keeps its alpha: the
+    /// upsampled maximum stays the stroke's own, not a fraction of it.
     #[test]
-    fn coverage_is_conserved() {
-        // A ring on 8x8, the shape the glyph filter is measured with.
+    fn a_faint_stroke_keeps_its_alpha() {
+        for scale in [4, 8] {
+            let out = band(&[0, 128, 0], 5, scale);
+            let peak = *out.iter().max().unwrap();
+            assert!((120..=136).contains(&peak), "scale {scale}: peak {peak}, want about 128");
+        }
+    }
+
+    /// A glyph's ink stays near the bitmap's: a ring on 8x8 (the shape the
+    /// glyph filter is measured with) loses its outline's fifth of a texel
+    /// and no more.
+    #[test]
+    fn a_glyph_keeps_its_ink_but_for_the_edge() {
         let mut alpha = vec![0u8; 64];
         for y in 0..8usize {
             for x in 0..8usize {
@@ -184,39 +220,51 @@ mod tests {
         for scale in [2, 4] {
             let out = upsample(&alpha, 8, 8, scale);
             assert_eq!(out.len(), 64 * scale as usize * scale as usize);
-            let after = out.iter().map(|v| f64::from(*v)).sum::<f64>()
-                / f64::from(scale * scale);
+            let after = out.iter().map(|v| f64::from(*v)).sum::<f64>() / f64::from(scale * scale);
             assert!(
-                (after - before).abs() < before * 0.25,
+                after < before && after > before * 0.8,
                 "scale {scale}: {before} became {after}"
             );
         }
     }
 
     /// Two parallel strokes a texel apart stay two strokes: the valley
-    /// between them does not fill in (each stroke's own edge ramp aside).
+    /// between them does not fill in.
     #[test]
     fn neighbouring_strokes_do_not_merge() {
-        let out = up(5, 1, 4, &[&[255, 0, 0, 0, 255]]);
+        let out = band(&[255, 0, 0, 0, 255], 6, 4);
         // The strokes sit on source texels 0 and 4: the valley's output
-        // texels 6 to 14 are past both ramps.
-        let valley = &out[6..14];
-        assert!(valley.iter().all(|v| *v <= 8), "valley {valley:?} filled in");
+        // texels 4 to 16 are past both.
+        assert!(out[4..16].iter().all(|v| *v == 0), "valley {:?} filled in", &out[4..16]);
+        assert_eq!((out[1], out[18]), (255, 255), "both strokes drawn");
     }
 
-    /// The upsampled edge runs the same on both axes: a horizontal edge
-    /// and a vertical one cross at the same place (to a rounding step).
+    /// A stroke on the bitmap's edge gets the edge a stroke inside it
+    /// gets: the bitmap's cut does not thicken it.
+    #[test]
+    fn a_stroke_on_the_bitmaps_edge_is_drawn_like_one_inside() {
+        for scale in [2, 4] {
+            let inside = width(&band(&[0, 255, 255, 0], 6, scale), scale);
+            let cut = width(&band(&[255, 255], 6, scale), scale);
+            assert!((inside - cut).abs() < 0.01, "scale {scale}: {inside} inside, {cut} on the edge");
+        }
+    }
+
+    /// The upsampled glyph is the same on both axes: a glyph and its
+    /// transpose upsample to each other's transpose.
     #[test]
     fn rows_and_columns_agree() {
-        let scale = 4;
-        let tall = up(1, 4, scale, &[&[0, 0, 255, 255]]);
-        let wide = up(4, 1, scale, &[&[0, 0, 255, 255]]);
-        let side = scale as usize;
-        assert_eq!((tall.len(), wide.len()), (4 * side * side, 4 * side * side));
-        for y in 0..4 * side {
-            let (a, b) = (tall[y * side], wide[y]);
-            assert!(a.abs_diff(b) <= 1, "row {y}: {a} against {b}");
-            assert!(tall[y * side..(y + 1) * side].iter().all(|v| *v == tall[y * side]), "a column's rows are equal");
+        let scale = 4usize;
+        let glyph = [0, 0, 255, 255, 0, 128, 255, 255, 0, 0, 0, 255, 255, 0, 0, 0];
+        let turned: Vec<u8> = (0..16).map(|at| glyph[at % 4 * 4 + at / 4]).collect();
+        let (a, b) = (upsample(&glyph, 4, 4, scale as u32), upsample(&turned, 4, 4, scale as u32));
+        let side = 4 * scale;
+        assert_eq!((a.len(), b.len()), (side * side, side * side));
+        for y in 0..side {
+            for x in 0..side {
+                assert!(a[y * side + x].abs_diff(b[x * side + y]) <= 1, "at {x},{y}");
+            }
         }
+        assert!(a.iter().any(|v| *v == 255) && a.iter().any(|v| *v == 0));
     }
 }
