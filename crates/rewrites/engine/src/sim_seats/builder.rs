@@ -19,11 +19,13 @@
 //!   has, on which the original spins);
 //! - a read or write that faults.
 //!
-//! The callees stay the guest's, made in place by the caller's driver: the
-//! control update `0x185be0` (a seat of its own, [`super::look`]), the
-//! dialog test `0x148fff`, weapon selection and zoom, the interaction search
-//! `0x151110` ([`super::interaction`]) and `fmod`. The zoom latch and
-//! the final action are typed records in `sim_players::seats::action`.
+//! The callees [`GUEST_CALLS`] names stay the guest's, made in place by the
+//! caller's driver: the dialog test `0x148fff`, weapon selection `0xcdeb0`
+//! and the script look `0x187510`, beside the control update `0x185be0`
+//! ([`super::look`]) and the interaction search `0x151110`
+//! ([`super::interaction`]), which are seats. The zoom test and next level
+//! (`sim_players::seats::zoom`) and the CRT `fmod` are Rust. The zoom latch
+//! and the final action are typed records in `sim_players::seats::action`.
 use super::camera_mode::{self, director_kind};
 use crate::light_constants::X87;
 use crate::sim_native::{Memory, Result, plan::segment, sub_flags};
@@ -37,39 +39,47 @@ use sim_players::{
     seats::{
         action::{LocalAction, Zoom, selectable_weapon},
         camera_mode::DirectorKind,
+        zoom::{HeldZoom, trigger_busy, zoom_allowed, zoom_next},
     },
     system::Entry,
 };
 use x87::abi::{arith_op, unary_op};
 
+/// The callees the body still makes in the guest. The zoom test and
+/// next level (`0xc85c0`, `0xc8960`, with their leaves `0xe6fe0`,
+/// `0x100880`, `0x101010`) and the CRT `fmod` are Rust here
+/// ([`sim_players::seats::zoom`], [`fmod`]); the control update and the
+/// interaction search are seats of their own ([`super::look`],
+/// [`super::interaction`]).
 pub const GUEST_CALLS: &[u32] = &[
     DIALOG_TEST,
-    FMOD,
     CONTROL_UPDATE,
     WEAPON_SELECT,
-    ZOOM_ALLOWED,
-    ZOOM_NEXT,
     SCRIPT_LOOK,
     INTERACTION,
 ];
 
 pub const BUILD: u32 = 0x0018_6ab0;
 /// The return sites of the body's calls, sorted.
-pub const SITES: &[u32] = &[
-    0x186b1b, 0x186b24, 0x186c05, 0x186d4a,
-    0x186d70, 0x186e03, 0x186f0f, 0x186feb, 0x187002,
-];
+pub const SITES: &[u32] = &[0x186b1b, 0x186b24, 0x186c05, 0x186e03, 0x186f0f];
 const TEXT: std::ops::Range<u32> = BUILD..0x0018_709b;
 
 /// The callees, in the body's order.
 pub const CONTROL_UPDATE: u32 = super::look::UPDATE;
 pub const DIALOG_TEST: u32 = 0x0014_8fff;
 pub const WEAPON_SELECT: u32 = 0x000c_deb0;
+/// The ported callees, for the differentials.
 pub const ZOOM_ALLOWED: u32 = 0x000c_85c0;
 pub const ZOOM_NEXT: u32 = 0x000c_8960;
 pub const SCRIPT_LOOK: u32 = 0x0018_7510;
 pub const INTERACTION: u32 = super::interaction::SEARCH;
-pub const FMOD: u32 = 0x0037_3b6a;
+pub const FMOD: u32 = sim_players::seats::crt::ENTRY;
+const SETTINGS_STAGES: u32 = 0x134;
+const SETTINGS_STAGE_COUNT: u32 = 0xb8;
+const STATE_SET: u32 = 0x346;
+const HAND: u32 = 0x212;
+const HAND_WEAPONS: u32 = 0x218;
+const FMOD_END: u32 = 0x0037_3b7f;
 
 /// The grenade slot walk's bound: the original walks until it comes back
 /// to the slot it started from, which a slot outside 0 and 1 never does
@@ -190,38 +200,8 @@ fn step(c: &mut CpuAbi, m: &mut impl Memory, pc: u32) -> Result {
             m.set_u8(at(c.ebp, 0x2a), c.eax as u8)?;
             weapon_index(c, m)
         }
-        0x186d4a => after_zoom_allowed(c, m, sp),
-        0x186d70 => {
-            let mut zoom = read_zoom(m, c.ebp)?;
-            zoom.selected(c.eax as i16);
-            write_zoom(m, c.ebp, zoom)?;
-            script_look(c, m, sp)
-        }
         0x186e03 => flashlight(c, m, sp),
         0x186f0f => publish(c, m, sp),
-        0x186feb => {
-            let mut x = load_fpu(c);
-            let yaw = x.fstp_m32().map_err(fp_error)?;
-            m.set_u32(at(c.ebp, 0x10), yaw)?;
-            x.fld(m.u32(at(c.ebp, 0x14))?).map_err(fp_error)?;
-            x.fadd_m(m.u32(PI)?).map_err(fp_error)?;
-            X87::ok(x87::abi::ld_f64(&mut x.0, m.u64(FULL_TURN)?)).map_err(fp_error)?;
-            finish_fpu(c, m, x, 0x186ff7, FULL_TURN)?;
-            m.call(c, FMOD, 0x187002)
-        }
-        0x187002 => {
-            let mut x = load_fpu(c);
-            x.arith_m(arith_op::SUB, m.u32(HALF_TURN)?).map_err(fp_error)?;
-            let pitch = x.fstp_m32().map_err(fp_error)?;
-            let slot = at(c.ebp, 0x14);
-            m.set_u32(slot, pitch)?;
-            finish_fpu(c, m, x, 0x187008, slot)?;
-            let flags = at(c.esi, 0x348);
-            let v = m.u8(flags)? & 0xdf;
-            m.set_u8(flags, v)?;
-            logic8(c, v);
-            copy_action(c, m, sp)
-        }
         _ => Err(declined(pc)),
     }
 }
@@ -590,7 +570,81 @@ fn after_camera(c: &mut CpuAbi, m: &mut impl Memory, sp: u32) -> Result {
     if c.eax == c.edi {
         return zoom_cleared(c, m, sp);
     }
-    m.call(c, ZOOM_ALLOWED, 0x186d4a)
+    let allowed = zoom_permitted(m, c.eax)?;
+    c.eax = byte(c.eax, u8::from(allowed));
+    after_zoom_allowed(c, m, sp)
+}
+
+/// The object body a handle names.
+fn body(m: &impl Memory, handle: u32) -> std::result::Result<u32, GuestFault> {
+    let bodies = m.u32(at(m.u32(OBJECT_HEADER)?, 0x44))?;
+    m.u32(at(bodies, (handle & 0xffff) * 12 + 8))
+}
+
+/// The tag definition of an object body.
+fn definition(m: &impl Memory, object: u32) -> std::result::Result<u32, GuestFault> {
+    let tags = m.u32(guest_layout::points::TAG_ENTRIES.base)?;
+    m.u32(at(tags, (m.u32(object)? & 0xffff) * 16 + 8))
+}
+
+/// `0x100880` on a weapon handle, every trigger: the working trigger test.
+/// The states are the words at `+0x224` of the object's 16-byte trigger
+/// records, as many as the definition's count at `+0x2c0`.
+fn weapon_busy(m: &impl Memory, weapon: u32) -> std::result::Result<bool, GuestFault> {
+    let object = body(m, weapon)?;
+    let count = m.u32(at(definition(m, object)?, 0x2c0))? as i32;
+    let mut states = Vec::new();
+    for i in 0..count.max(0) {
+        states.push(m.u16(at(object, 0x224 + (i as u32 & 0xffff) * 16))? as i16);
+    }
+    Ok(trigger_busy(states))
+}
+
+/// `0xc85c0(unit)`: the unit may zoom (a parent, a state bit, a hand with a
+/// working trigger refuse it).
+pub fn zoom_permitted(m: &impl Memory, unit: u32) -> std::result::Result<bool, GuestFault> {
+    let object = body(m, unit)?;
+    let parent = m.u32(at(object, 0x14))? != u32::MAX;
+    let set = at(object, sx16(m.u16(at(object, STATE_SET))?));
+    zoom_allowed(
+        parent,
+        |bit| Ok(m.u32(at(set, 4 + (bit >> 5) * 4))? & (1 << (bit & 31)) != 0),
+        |hand| {
+            let slot = sx8(m.u8(at(object, HAND + hand as u32))?) as i16;
+            if slot == -1 {
+                return Ok(false);
+            }
+            let weapon = m.u32(at(object, HAND_WEAPONS + (slot as i32 as u32).wrapping_mul(4)))?;
+            if weapon == u32::MAX {
+                return Ok(false);
+            }
+            weapon_busy(m, weapon)
+        },
+    )
+}
+
+/// `0xc8960(unit; level)`: the level a zoom press selects.
+pub fn next_zoom(m: &impl Memory, unit: u32, previous: i16) -> std::result::Result<i16, GuestFault> {
+    let object = body(m, unit)?;
+    let slot = sx8(m.u8(at(object, HAND))?) as i16;
+    let weapon = if slot == -1 {
+        u32::MAX
+    } else {
+        m.u32(at(object, HAND_WEAPONS + (slot as i32 as u32).wrapping_mul(4)))?
+    };
+    let held = if weapon == u32::MAX {
+        None
+    } else {
+        let definition = definition(m, body(m, weapon)?)?;
+        Some(HeldZoom {
+            levels: m.u16(at(definition, 0x1fe))? as i16,
+            holds_view: m.u8(at(definition, 0x12e))? & 1 != 0,
+            busy: weapon_busy(m, weapon)?,
+        })
+    };
+    zoom_next(held, previous, || {
+        Ok(m.u32(at(m.u32(at(m.u32(SETTINGS)?, SETTINGS_STAGES))?, SETTINGS_STAGE_COUNT))? as i32)
+    })
 }
 
 /// `0x186d4a`: the zoom button steps the zoom; held, it counts towards
@@ -613,7 +667,12 @@ fn after_zoom_allowed(c: &mut CpuAbi, m: &mut impl Memory, sp: u32) -> Result {
         zoom.press();
         c.ecx = u32::from(zoom.previous as u16);
         m.set_u16(at(c.ebp, 0x8a), zoom.previous as u16)?;
-        return m.call(c, ZOOM_NEXT, 0x186d70);
+        let level = next_zoom(m, c.eax, zoom.previous)?;
+        c.eax = level as i32 as u32;
+        let mut zoom = read_zoom(m, c.ebp)?;
+        zoom.selected(level);
+        write_zoom(m, c.ebp, zoom)?;
+        return script_look(c, m, sp);
     }
     let held = bl & 8 != 0;
     let mut zoom = read_zoom(m, c.ebp)?;
@@ -909,8 +968,80 @@ fn publish(c: &mut CpuAbi, m: &mut impl Memory, sp: u32) -> Result {
     f.fld(m.u32(at(c.ebp, 0x10))?).map_err(e)?;
     f.fadd_m(m.u32(TWO_PI)?).map_err(e)?;
     X87::ok(x87::abi::ld_f64(&mut f.0, m.u64(FULL_TURN)?)).map_err(e)?;
-    finish_fpu(c, m, f, 0x186fe0, FULL_TURN)?;
-    m.call(c, FMOD, 0x186feb)
+    fmod(c, m, f)?;
+    wrapped_yaw(c, m, sp)
+}
+
+/// `0x186feb`: the yaw stored, the pitch wrapped the same way.
+fn wrapped_yaw(c: &mut CpuAbi, m: &mut impl Memory, sp: u32) -> Result {
+    let mut x = load_fpu(c);
+    let yaw = x.fstp_m32().map_err(fp_error)?;
+    m.set_u32(at(c.ebp, 0x10), yaw)?;
+    x.fld(m.u32(at(c.ebp, 0x14))?).map_err(fp_error)?;
+    x.fadd_m(m.u32(PI)?).map_err(fp_error)?;
+    X87::ok(x87::abi::ld_f64(&mut x.0, m.u64(FULL_TURN)?)).map_err(fp_error)?;
+    fmod(c, m, x)?;
+    wrapped_pitch(c, m, sp)
+}
+
+/// `0x187002`: the pitch stored, then the facing request cleared.
+fn wrapped_pitch(c: &mut CpuAbi, m: &mut impl Memory, sp: u32) -> Result {
+    let mut x = load_fpu(c);
+    x.arith_m(arith_op::SUB, m.u32(HALF_TURN)?).map_err(fp_error)?;
+    let pitch = x.fstp_m32().map_err(fp_error)?;
+    let slot = at(c.ebp, 0x14);
+    m.set_u32(slot, pitch)?;
+    finish_fpu(c, m, x, 0x187008, slot)?;
+    let flags = at(c.esi, 0x348);
+    let v = m.u8(flags)? & 0xdf;
+    m.set_u8(flags, v)?;
+    logic8(c, v);
+    copy_action(c, m, sp)
+}
+
+/// The CRT `_CIfmod` (`0x373b6a`, through the dispatcher `0x3733cc`) on the
+/// x87 stack: `st(1)` the dividend, `st(0)` the divisor, both popped for
+/// the remainder. The classes the dispatcher's table maps (see
+/// [`sim_players::seats::crt`]):
+///
+/// - two normal operands: `fxch`, `fprem` until C2 clears, `fstp st(1)`
+///   (`0x373b74`..`0x373b81`);
+/// - a zero dividend over a normal divisor: both popped and `+0` loaded
+///   (`0x327e68`);
+/// - anything else (a NaN, an infinity, a denormal or zero divisor) is
+///   unported and names the gap: both call sites divide a sum of finite
+///   floats by the finite constant `2 * pi`.
+///
+/// What it leaves besides the stack: the status word the last `fprem`
+/// set, and the last-instruction state of the `fstp` that ends the CRT's
+/// loop (the zero path's `fldz` is not tracked). The registers and flags
+/// the CRT clobbers are dead at both call sites.
+fn fmod(c: &mut CpuAbi, m: &mut impl Memory, mut x: X87) -> Unit {
+    fmod_stack(&mut x)?;
+    finish_fpu(c, m, x, FMOD_END, FULL_TURN)
+}
+
+/// [`fmod`] on the stack alone.
+fn fmod_stack(x: &mut X87) -> Unit {
+    let tag = |x: &X87, i: u32| x.0.tag_of(x.0.phys(i));
+    let (divisor, dividend) = (tag(x, 0), tag(x, 1));
+    let valid = x87::abi::TAG_VALID;
+    let zero = x87::abi::TAG_ZERO;
+    if divisor != valid || (dividend != valid && dividend != zero) {
+        return Err(crate::sim_native::unported(FMOD, "fmod of a NaN, infinity, denormal or zero divisor"));
+    }
+    if dividend == zero {
+        x.fstp_st(0).map_err(fp_error)?;
+        x.fstp_st(0).map_err(fp_error)?;
+        x.fld(0).map_err(fp_error)?;
+        return Ok(());
+    }
+    x.fxch(1).map_err(fp_error)?;
+    while {
+        x.unary(unary_op::PREM).map_err(fp_error)?;
+        x.0.status & 0x0400 != 0
+    } {}
+    x.fstp_st(1).map_err(fp_error)
 }
 
 /// Publish the completed action and return through the old entry ABI.
@@ -964,4 +1095,58 @@ fn words<const N: usize>(m: &impl Memory, base: u32) -> std::result::Result<[u32
 
 fn floats(m: &impl Memory, base: u32) -> std::result::Result<[f32; 2], GuestFault> {
     Ok(words::<2>(m, base)?.map(f32::from_bits))
+}
+
+#[cfg(test)]
+mod fmod_tests {
+    use super::*;
+
+    fn stack(dividend: u64, divisor: u64) -> X87 {
+        let mut x = X87::new(0x027f);
+        x.fld_m64(dividend).unwrap();
+        x.fld_m64(divisor).unwrap();
+        x
+    }
+
+    fn top(x: &X87) -> u64 {
+        x87::abi::st_f64(&x.0, 0).1.value
+    }
+
+    /// The divisor is the binary32 `2 * pi` the builder loads as a binary64.
+    const FULL_TURN_BITS: u64 = 0x4019_21fb_6000_0000;
+
+    #[test]
+    fn the_full_turn_constant_is_a_binary32() {
+        assert_eq!(f64::from_bits(FULL_TURN_BITS), f64::from(std::f32::consts::TAU));
+    }
+
+    #[test]
+    fn a_remainder_keeps_the_dividends_sign_and_pops_one() {
+        let turn = f64::from_bits(FULL_TURN_BITS);
+        for dividend in [1.0f64, 7.5, 6.283185, 12.9, 1.0e6, -3.0, -7.5, 0.25] {
+            let mut x = stack(dividend.to_bits(), FULL_TURN_BITS);
+            fmod_stack(&mut x).unwrap();
+            assert_eq!(f64::from_bits(top(&x)), dividend % turn, "{dividend}");
+            // One value is left: popping it empties the stack.
+            x.fstp_st(0).unwrap();
+            assert_eq!(x.0.top(), X87::new(0x027f).0.top());
+        }
+    }
+
+    #[test]
+    fn a_zero_dividend_is_positive_zero() {
+        for zero in [0.0f64, -0.0] {
+            let mut x = stack(zero.to_bits(), FULL_TURN_BITS);
+            fmod_stack(&mut x).unwrap();
+            assert_eq!(top(&x), 0);
+        }
+    }
+
+    #[test]
+    fn a_nan_or_infinite_dividend_is_a_named_gap() {
+        for dividend in [f64::NAN, f64::INFINITY] {
+            let mut x = stack(dividend.to_bits(), FULL_TURN_BITS);
+            assert!(fmod_stack(&mut x).is_err());
+        }
+    }
 }

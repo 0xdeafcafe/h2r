@@ -11,6 +11,10 @@
 //!   directions.
 //! - `timer_time_matches_lifted`: `0x001d9430(timer)` against
 //!   [`sim_players::seats::first_person::PoseBlend::time`].
+//! - `zoom_allowed_matches_lifted`, `zoom_next_matches_lifted`: the action
+//!   builder's zoom leaves `0xc85c0` and `0xc8960` (with `0xe6fe0`,
+//!   `0x100880`, `0x101010`) on random worlds of objects against
+//!   `engine::sim_seats::builder::{zoom_permitted, next_zoom}`.
 //!
 //! Needs the user's XBE (`H2_XBE`, or `disc/default.xbe`); skipped without it.
 #![cfg(feature = "differential")]
@@ -230,4 +234,179 @@ fn timer_time_matches_lifted() {
         let got = cpu.xmm[0] as u32;
         assert_eq!(got, state.time(dt).to_bits(), "{old:?}");
     }
+}
+
+// The action builder's zoom leaves (`engine::sim_seats::builder`): the zoom
+// test `0xc85c0` and the next level `0xc8960`, each on a world of objects
+// the test lays down in the RAM copy, against the Rust leaves that read the
+// same world.
+
+mod zoom_world {
+    use super::*;
+    use engine::sim_native::Memory;
+    use runtime::GuestFault;
+
+    const OBJECTS: u32 = 0x004e_0300;
+    const TAGS: u32 = 0x004e_3b44;
+    const SETTINGS: u32 = 0x004e_034c;
+    const HEADER: u32 = 0x0079_0000;
+    const BODIES: u32 = 0x0079_1000;
+    const TAG_TABLE: u32 = 0x0079_5000;
+    const PROFILE_A: u32 = 0x0079_8000;
+    const PROFILE_B: u32 = 0x0079_9000;
+    const UNIT: u32 = 0x0079_2000;
+    const WEAPONS: [u32; 2] = [0x0079_3000, 0x0079_4000];
+    const DEFINITIONS: [u32; 2] = [0x0079_6000, 0x0079_7000];
+    /// Object slots: the unit, then its two weapons.
+    const UNIT_SLOT: u32 = 1;
+    const WEAPON_SLOTS: [u32; 2] = [2, 3];
+    const STATE_SET: u32 = 0x400;
+    pub const BLOCKING: [u32; 9] = [0x1a, 0x1b, 0x16, 0x08, 0x12, 0x00, 0x01, 0x0a, 0x0b];
+
+    /// The RAM copy as the Rust leaves' guest memory.
+    pub struct Ram<'a>(pub &'a mut FlatMemory);
+
+    impl Memory for Ram<'_> {
+        fn read_bytes(&self, addr: u32, dst: &mut [u8], _: u32) -> Result<(), GuestFault> {
+            let at = addr as usize;
+            dst.copy_from_slice(&self.0.bytes[at..at + dst.len()]);
+            Ok(())
+        }
+
+        fn write_bytes(&mut self, addr: u32, src: &[u8], _: u32) -> Result<(), GuestFault> {
+            self.0.bytes[addr as usize..addr as usize + src.len()].copy_from_slice(src);
+            Ok(())
+        }
+    }
+
+    fn w32(mem: &mut FlatMemory, at: u32, v: u32) {
+        put(mem, at, &v.to_le_bytes());
+    }
+
+    fn w16(mem: &mut FlatMemory, at: u32, v: u16) {
+        put(mem, at, &v.to_le_bytes());
+    }
+
+    /// A deterministic spread.
+    pub struct Lcg(pub u64);
+
+    impl Lcg {
+        pub fn next(&mut self, n: u32) -> u32 {
+            self.0 = self
+                .0
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            ((self.0 >> 33) as u32) % n
+        }
+    }
+
+    /// The handle the unit is named by: a salt over its slot.
+    pub fn unit_handle() -> u32 {
+        0x1234_0000 | UNIT_SLOT
+    }
+
+    pub struct Case {
+        pub previous: i16,
+    }
+
+    /// One random world: the unit's parent, state bits (`bit` forced on),
+    /// hands, the weapons' triggers and definitions, and the stages.
+    pub fn lay(mem: &mut FlatMemory, rng: &mut Lcg, bit: Option<u32>) -> Case {
+        w32(mem, OBJECTS, HEADER);
+        w32(mem, HEADER + 0x44, BODIES);
+        w32(mem, TAGS, TAG_TABLE);
+        w32(mem, SETTINGS, PROFILE_A);
+        w32(mem, PROFILE_A + 0x134, PROFILE_B);
+        w32(mem, PROFILE_B + 0xb8, [0u32, 1, 2, 4, 6][rng.next(5) as usize]);
+        w32(mem, BODIES + UNIT_SLOT * 12 + 8, UNIT);
+        for hand in 0..2 {
+            w32(mem, BODIES + WEAPON_SLOTS[hand] * 12 + 8, WEAPONS[hand]);
+            // The weapon's tag index is its hand: tag entry `hand`.
+            w32(mem, WEAPONS[hand], hand as u32);
+            w32(mem, TAG_TABLE + hand as u32 * 16 + 8, DEFINITIONS[hand]);
+            let triggers = rng.next(4);
+            w32(mem, DEFINITIONS[hand] + 0x2c0, triggers);
+            w16(mem, DEFINITIONS[hand] + 0x1fe, [0u16, 1, 2, 3, 5][rng.next(5) as usize]);
+            put(mem, DEFINITIONS[hand] + 0x12e, &[rng.next(2) as u8]);
+            for t in 0..triggers {
+                let state = [0i16, 0, 1, 3, 6, 7, -2][rng.next(7) as usize];
+                w16(mem, WEAPONS[hand] + 0x224 + t * 16, state as u16);
+            }
+            // A record past the count is never read.
+            w16(mem, WEAPONS[hand] + 0x224 + triggers * 16, 5);
+        }
+        w32(mem, UNIT + 0x14, if rng.next(5) == 0 { 0x1111_0009 } else { u32::MAX });
+        w16(mem, UNIT + 0x346, STATE_SET as u16);
+        let blocking = BLOCKING.iter().fold(0u32, |m, b| m | 1 << b);
+        let mut word0 = rng.next(u32::MAX) & !blocking;
+        if let Some(bit) = bit {
+            word0 |= 1 << bit;
+        }
+        w32(mem, UNIT + STATE_SET + 4, word0);
+        // Hands: a slot or none, each over weapon handles or none.
+        let hand_byte = |rng: &mut Lcg| [0xffu8, 0, 1, 0][rng.next(4) as usize];
+        put(mem, UNIT + 0x212, &[hand_byte(rng)]);
+        put(mem, UNIT + 0x213, &[hand_byte(rng)]);
+        for slot in 0..2u32 {
+            let handle = match rng.next(4) {
+                0 => u32::MAX,
+                _ => 0x5678_0000 | WEAPON_SLOTS[slot as usize],
+            };
+            w32(mem, UNIT + 0x218 + slot * 4, handle);
+        }
+        Case {
+            previous: rng.next(8) as i16 - 2,
+        }
+    }
+}
+
+#[test]
+fn zoom_allowed_matches_lifted() {
+    use engine::sim_seats::builder::{ZOOM_ALLOWED, zoom_permitted};
+    use zoom_world::{BLOCKING, Lcg, Ram, lay, unit_handle};
+    let Some(ram) = image_ram() else {
+        eprintln!("SKIPPED zoom_allowed_matches_lifted: no XBE (set H2_XBE)");
+        return;
+    };
+    let mut rng = Lcg(7);
+    let mut allowed = 0;
+    let cases = 600;
+    for round in 0..cases {
+        // Every third world forces one blocking state bit on.
+        let bit = (round % 3 == 0).then(|| BLOCKING[round % 9]);
+        let mut mem = ram.clone();
+        lay(&mut mem, &mut rng, bit);
+        let cpu = lifted_call(ZOOM_ALLOWED, &mut mem, &[], |cpu| cpu.gpr[0] = unit_handle());
+        let want = zoom_permitted(&Ram(&mut mem), unit_handle()).unwrap();
+        assert_eq!(cpu.gpr[0] as u8, u8::from(want), "round {round}");
+        allowed += usize::from(want);
+    }
+    // Both answers come up.
+    assert!(allowed > 20 && allowed < cases - 20, "{allowed} of {cases}");
+}
+
+#[test]
+fn zoom_next_matches_lifted() {
+    use engine::sim_seats::builder::{ZOOM_NEXT, next_zoom};
+    use zoom_world::{Lcg, Ram, lay, unit_handle};
+    let Some(ram) = image_ram() else {
+        eprintln!("SKIPPED zoom_next_matches_lifted: no XBE (set H2_XBE)");
+        return;
+    };
+    let mut rng = Lcg(11);
+    let mut seen = std::collections::BTreeSet::new();
+    for round in 0..1500 {
+        let mut mem = ram.clone();
+        let case = lay(&mut mem, &mut rng, None);
+        let cpu = lifted_call(ZOOM_NEXT, &mut mem, &[], |cpu| {
+            cpu.gpr[0] = unit_handle();
+            // The caller's `ecx` is the zero-extended previous level.
+            cpu.gpr[1] = u32::from(case.previous as u16);
+        });
+        let want = next_zoom(&Ram(&mut mem), unit_handle(), case.previous).unwrap();
+        assert_eq!(cpu.gpr[0] as u16 as i16, want, "round {round}, previous {}", case.previous);
+        seen.insert(want);
+    }
+    // The levels, the no-zoom answer and a step all came up.
+    assert!(seen.contains(&-1) && seen.contains(&0) && seen.contains(&1), "{seen:?}");
 }
