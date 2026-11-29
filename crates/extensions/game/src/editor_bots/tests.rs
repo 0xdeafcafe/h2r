@@ -170,3 +170,324 @@ fn the_methods_seat_and_take_off_over_the_wire() {
     assert!(r.seated.is_empty());
     assert!(ph.list().is_empty());
 }
+
+/// Studio's game with bots on a fake guest: controller 0 signs in before
+/// Create, and the lobby starts with its player beside the bots.
+mod seated {
+    use super::super::host::{self, players};
+    use super::super::profile::{self, Source};
+    use crate::host_lobby::{CONTROLLER_COUNTDOWN, PlayerlessLobby, SET_VARIANT};
+    use crate::sim_glue::hosted::Step;
+    use crate::{coop_probe, level_boot, telemetry, variant_ext::SESSION_NETWORK_CLASS};
+    use bots::guest;
+    use bots::lobby;
+    use bots::phantom::session::at::*;
+    use guest_layout::entry::{Cx, EntryFuture, GuestCall, Regs, Ret, testing};
+    use guest_layout::memory::{GuestMemory, MemFault};
+    use guest_layout::points;
+    use guest_layout::testing::FakeGuest;
+
+    const S: u32 = 0x8100_0000;
+    const GAME: u32 = 0x8200_0000;
+    const BUFFER: u32 = 0x8300_0000;
+    const WORLD: u32 = 0x8400_0000;
+    const TARGET: u32 = 0x8600_0000;
+    const MAP: u32 = 50;
+    /// A saved profile's handle (no built-in bit), a built-in's, and the
+    /// one a create makes.
+    const SAVED: u32 = 0x0000_0110;
+    const BUILT_IN: u32 = 0x0020_2000;
+    const MADE: u32 = 0x0000_0120;
+    const RECORD: u32 = 0x0054_e8e0 + profile::SLOT_RECORD;
+
+    fn menu() -> FakeGuest {
+        let mut m = FakeGuest::new();
+        m.map(S, 0x7900)
+            .map(TARGET, 0x7900)
+            .put_u32(lobby::TARGET_SESSION, TARGET)
+            .map(GAME, 0x2000)
+            .map(BUFFER, 0x1000)
+            .map(WORLD, 0x1000)
+            .map(guest::slot(0), guest::SLOT_STRIDE * 4)
+            .put_u32(points::GAME_GLOBALS.base, GAME)
+            .put_u32(points::SIM_GLOBALS.base, WORLD)
+            .put_u8(GAME + 0x1120, 1)
+            .put_u32(GAME + telemetry::layout::OPTIONS, level_boot::MODE_MAINMENU)
+            .put_u8(lobby::NETWORKING, 1)
+            .put_u8(lobby::LOBBY_ON, 1)
+            .put_u32(lobby::SESSION, S);
+        for port in 0..4 {
+            m.put_u32(guest::slot(port) + guest::SLOT_LOCAL_USER, u32::MAX);
+        }
+        m
+    }
+
+    fn level() -> level_boot::Request {
+        level_boot::Request {
+            name: "ascension".into(),
+            scenario: r"scenarios\multi\ascension\ascension".into(),
+            campaign: u32::MAX,
+            map: MAP,
+            difficulty: level_boot::Difficulty::Normal,
+            kind: level_boot::Kind::Multiplayer,
+            variant: None,
+            options: None,
+        }
+    }
+
+    fn utf16(name: &str) -> Vec<u8> {
+        name.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect()
+    }
+
+    fn read_utf16(m: &dyn GuestMemory, at: u32) -> String {
+        let units: Vec<u16> = (0..32)
+            .map(|i| m.u16(at + 2 * i).unwrap())
+            .take_while(|&u| u != 0)
+            .collect();
+        String::from_utf16_lossy(&units)
+    }
+
+    /// What the data dir holds: controller 0's last profile and the saved
+    /// profiles the list finds.
+    #[derive(Clone, Copy)]
+    struct Disk {
+        last: Option<u32>,
+        listed: &'static [u32],
+    }
+
+    /// The profile UI's calls, as retail answers them on `disk`.
+    fn profile_reply(disk: Disk, f: &GuestCall, m: &mut dyn GuestMemory) -> Option<u32> {
+        Some(match f.target {
+            profile::LAST_PROFILE => {
+                assert_eq!(f.eax, Some(profile::PORT));
+                m.set_u32(f.ecx.unwrap(), disk.last.unwrap_or(u32::MAX)).unwrap();
+                u32::from(disk.last.is_some())
+            }
+            profile::SAVED_FILES => {
+                // Every controller, profiles, no built-ins.
+                assert_eq!((f.args[0], f.args[1], f.args[4]), (0xff, 0, 0));
+                assert!(m.u16(f.args[2]).unwrap() as usize >= disk.listed.len());
+                for (i, &h) in disk.listed.iter().enumerate() {
+                    m.set_u32(f.args[3] + 4 * i as u32, h).unwrap();
+                }
+                m.set_u16(f.args[2], disk.listed.len() as u16).unwrap();
+                0
+            }
+            profile::CREATE_PROFILE => {
+                assert_eq!(f.args[0], profile::PORT);
+                assert_eq!(read_utf16(m, f.args[1]), profile::STUDIO);
+                MADE
+            }
+            profile::RECORD_RESET => {
+                assert_eq!((f.eax, f.edx), (Some(profile::PORT), Some(RECORD)));
+                m.set_u32(RECORD, 0).unwrap();
+                m.set_u32(RECORD + 4, u32::MAX).unwrap();
+                m.write(RECORD + 8, &[0; 0x1e0]).unwrap();
+                0
+            }
+            profile::RECORD_LOAD => {
+                assert_eq!(f.esi, Some(RECORD));
+                let file = f.edi.unwrap();
+                let name = match file {
+                    SAVED => "Halo0001",
+                    MADE => profile::STUDIO,
+                    other => panic!("loaded file {other:#x}"),
+                };
+                m.write(RECORD + 0x10, &utf16(name)).unwrap();
+                m.set_u32(RECORD + 4, file).unwrap();
+                1
+            }
+            profile::REMEMBER => {
+                assert_eq!(f.eax, Some(profile::PORT));
+                assert_eq!(f.args, [RECORD + 0x10]);
+                0
+            }
+            profile::RECORD_SIGN_IN => {
+                assert_eq!((f.esi, f.ebx), (Some(RECORD), Some(0)));
+                // PROFILE_SIGN_IN(slot, block, file): the block to +0x18,
+                // the profile flag, a local user.
+                let block = m.bytes(RECORD + 8, 0x1e0).unwrap();
+                let slot = guest::slot(0);
+                m.write(slot + 0x18, &block).unwrap();
+                m.set_u32(slot, guest::SLOT_PROFILE).unwrap();
+                m.set_u32(slot + guest::SLOT_LOCAL_USER, 0).unwrap();
+                0
+            }
+            _ => return None,
+        })
+    }
+
+    /// The System Link Create path's calls.
+    fn lobby_reply(f: &GuestCall, m: &mut dyn GuestMemory) -> u32 {
+        match f.target {
+            t if t == points::BROWSER_CREATE_SQUAD.base => {
+                assert!(guest::signed_in(m, 0).unwrap(), "controller 0 signs in before Create");
+                m.set_u32(S + STATE, 5).unwrap();
+                m.set_u32(S + SESSION_NETWORK_CLASS, 1).unwrap();
+                m.set_u32(S + PEER_COUNT, 1).unwrap();
+                m.set_u32(S + CLASS, 1).unwrap();
+                m.set_u32(S + PROTOCOL, 2).unwrap();
+                m.set_u32(S + MAX_PLAYERS, 16).unwrap();
+                m.set_u32(lobby::SESSION_TYPE, 1).unwrap();
+                1
+            }
+            t if t == points::LOBBY_MODE_SET.base => 0,
+            t if t == points::LOBBY_SET_MAP.base => {
+                m.set_u32(S + coop_probe::layout::MAP, f.esi.unwrap()).unwrap();
+                1
+            }
+            level_boot::VARIANT_DEFAULTS => 0,
+            t if t == SET_VARIANT.base => {
+                let raw = m.bytes(BUFFER, level_boot::VARIANT_SIZE as usize).unwrap();
+                m.write(S + VARIANT, &raw).unwrap();
+                1
+            }
+            t if t == points::LOBBY_START_STATE.base => lobby::READY,
+            CONTROLLER_COUNTDOWN => {
+                // Controller 0 has a local user: retail's own countdown.
+                assert_eq!(f.eax, Some(0));
+                assert_ne!(m.u32(guest::slot(0) + guest::SLOT_LOCAL_USER), Ok(u32::MAX));
+                1
+            }
+            other => panic!("unexpected guest call {other:#x}"),
+        }
+    }
+
+    fn reply(disk: Disk) -> impl FnMut(&GuestCall, &mut dyn GuestMemory) -> Regs {
+        move |f, m| Regs {
+            eax: profile_reply(disk, f, m).unwrap_or_else(|| lobby_reply(f, m)),
+            ..Default::default()
+        }
+    }
+
+    fn player(m: &mut dyn GuestMemory, slot: u32, peer: u32, name: &str) -> Result<(), MemFault> {
+        let p = S + PLAYERS + slot * PLAYER_SIZE;
+        m.set_u32(p + P_PEER, peer)?;
+        m.write(p + P_EFFECTIVE, &utf16(name))?;
+        let mask = m.u32(S + PLAYER_MASK)? | (1 << slot);
+        m.set_u32(S + PLAYER_COUNT, mask.count_ones())?;
+        m.set_u32(S + PLAYER_MASK, mask)
+    }
+
+    #[test]
+    fn the_editor_host_signs_in_before_create_then_starts_with_one_local_and_the_bots() {
+        const BOTS: usize = 2;
+        let test = |cx: Cx| -> EntryFuture {
+            Box::pin(async move {
+                let level = level();
+                let mut lobby = PlayerlessLobby::seated();
+                // Create's first tick signs controller 0 in, and only that.
+                let (step, why) =
+                    host::advance(&cx, &level, Step::Create, BOTS, BUFFER, &mut lobby).await?;
+                assert_eq!(step, Step::Create);
+                assert!(why.unwrap().contains("\"Halo0001\""));
+                assert!(lobby.owned_squad().is_none(), "no squad yet");
+                // Then the System Link Create path, the profile kept.
+                let mut step = step;
+                for _ in 0..8 {
+                    if step == Step::Start {
+                        break;
+                    }
+                    step = host::advance(&cx, &level, step, BOTS, BUFFER, &mut lobby).await?.0;
+                }
+                assert_eq!(step, Step::Start);
+                // The bots' peers join with a player each; every peer
+                // has the map.
+                cx.write(|m| -> Result<(), MemFault> {
+                    m.set_u32(S + PEER_COUNT, 1 + BOTS as u32)?;
+                    for p in 0..=BOTS as u32 {
+                        m.set_u32(S + PEERS + p * PEER_SIZE + PEER_MAP_STATUS, 3)?;
+                    }
+                    player(m, 3, 1, "Clanker A")?;
+                    player(m, 4, 2, "Clanker B")
+                })?;
+                let (held, why) =
+                    host::advance(&cx, &level, Step::Start, BOTS, BUFFER, &mut lobby).await?;
+                assert_eq!(held, Step::Start);
+                assert_eq!(
+                    why.as_deref(),
+                    Some("2 of 3 seats have a player"),
+                    "the bots alone do not start it"
+                );
+                // The session adds controller 0's player on this
+                // machine's own peer (0): one local and the bots.
+                cx.write(|m| player(m, 0, 0, "Halo0001"))?;
+                assert_eq!(players(BOTS), 3);
+                let (started, why) =
+                    host::advance(&cx, &level, Step::Start, BOTS, BUFFER, &mut lobby).await?;
+                assert_eq!((started, why), (Step::Loading, None));
+                Ok(Ret::new(1, 0))
+            })
+        };
+        let disk = Disk { last: None, listed: &[BUILT_IN, SAVED] };
+        let run = testing::run(&test, menu(), Regs::default(), reply(disk));
+        assert_eq!(run.result.unwrap(), Ret::new(1, 0));
+        let targets: Vec<u32> = run.calls.iter().map(|c| c.target).collect();
+        let create = targets.iter().position(|&t| t == points::BROWSER_CREATE_SQUAD.base).unwrap();
+        let signed = targets.iter().position(|&t| t == profile::RECORD_SIGN_IN).unwrap();
+        assert!(signed < create, "sign-in before Create: {targets:x?}");
+        assert_eq!(targets.iter().filter(|&&t| t == profile::RECORD_SIGN_IN).count(), 1, "signed in once");
+        assert!(!targets.contains(&profile::CREATE_PROFILE), "the saved profile is used");
+        assert!(targets.contains(&CONTROLLER_COUNTDOWN));
+        assert!(guest::signed_in(&run.guest, 0).unwrap());
+    }
+
+    /// Signs controller 0 in on `disk`: where the profile came from, its
+    /// name, and every call made.
+    fn sign_in(disk: Disk, m: FakeGuest) -> (Source, String, Vec<u32>) {
+        let out = std::sync::Arc::new(std::sync::Mutex::new(None));
+        let keep = out.clone();
+        let test = move |cx: Cx| -> EntryFuture {
+            let keep = keep.clone();
+            Box::pin(async move {
+                let who = profile::sign_in(&cx, BUFFER + 0x800).await?;
+                *keep.lock().unwrap() = Some((who.source, who.name));
+                Ok(Ret::new(1, 0))
+            })
+        };
+        let run = testing::run(&test, m, Regs::default(), reply(disk));
+        assert_eq!(run.result.unwrap(), Ret::new(1, 0));
+        let (source, name) = out.lock().unwrap().take().unwrap();
+        (source, name, run.calls.iter().map(|c| c.target).collect())
+    }
+
+    #[test]
+    fn no_profile_is_made_when_the_data_dir_has_one() {
+        // Controller 0's last profile.
+        let (source, name, calls) = sign_in(Disk { last: Some(SAVED), listed: &[] }, menu());
+        assert_eq!((source, name.as_str()), (Source::Last, "Halo0001"));
+        assert!(!calls.contains(&profile::SAVED_FILES));
+        assert!(!calls.contains(&profile::CREATE_PROFILE));
+        // No last profile: the first saved one, built-ins passed over.
+        let (source, name, calls) = sign_in(Disk { last: None, listed: &[BUILT_IN, SAVED] }, menu());
+        assert_eq!((source, name.as_str()), (Source::Saved, "Halo0001"));
+        assert!(!calls.contains(&profile::CREATE_PROFILE));
+        // A last profile that is a built-in is not the user's either.
+        let (source, _, calls) = sign_in(Disk { last: Some(BUILT_IN), listed: &[SAVED] }, menu());
+        assert_eq!(source, Source::Saved);
+        assert!(!calls.contains(&profile::CREATE_PROFILE));
+        // Signed in already: nothing is called.
+        let mut signed = menu();
+        signed.put_u32(guest::slot(0), guest::SLOT_PROFILE).put(guest::slot(0) + 0x20, &utf16("Mine"));
+        let (source, name, calls) = sign_in(Disk { last: None, listed: &[] }, signed);
+        assert_eq!((source, name.as_str(), calls.len()), (Source::Already, "Mine", 0));
+    }
+
+    #[test]
+    fn an_empty_data_dir_gets_a_studio_profile_through_the_create_path() {
+        let (source, name, calls) = sign_in(Disk { last: None, listed: &[BUILT_IN] }, menu());
+        assert_eq!((source, name.as_str()), (Source::Created, profile::STUDIO));
+        assert_eq!(
+            calls,
+            [
+                profile::LAST_PROFILE,
+                profile::SAVED_FILES,
+                profile::CREATE_PROFILE,
+                profile::RECORD_RESET,
+                profile::RECORD_LOAD,
+                profile::REMEMBER,
+                profile::RECORD_SIGN_IN,
+            ]
+        );
+    }
+}

@@ -87,8 +87,9 @@ game or pregame lobby this console hosts; a local game, Split Screen or
 a game another console hosts refuses it
 ([Seating bots](../runtime/agent-api-sim.md#seating-bots)). Studio's own
 game with bots (`h2 play --editor --bots N`) hosts its level as a
-playerless System Link lobby on loopback XNet, as a sim's host does, so
-they have a session to join
+System Link lobby on loopback XNet, as a sim's host does, so they have a
+session to join. Controller 0 signs a profile in first, so the user plays
+in that lobby beside the bots
 ([game-view.md](../editor/game-view.md#bots); `game::editor_bots`).
 
 AI actors are a different retail feature. An `actr` with a biped

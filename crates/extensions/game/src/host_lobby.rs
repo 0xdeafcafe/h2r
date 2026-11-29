@@ -260,6 +260,30 @@ pub(crate) fn playerless_hooks(
     );
 }
 
+/// The hooks of a seated lobby (`retail::Machine::seated`): controller 0's
+/// profile signs in and its menu follows the lobby as a person's does, so
+/// only the title screen's reset is kept from leaving the squad this
+/// machine hosts.
+pub(crate) fn seated_hooks(
+    b: &mut Builder,
+    owner: impl Fn() -> Option<SquadId> + Clone + Send + Sync + 'static,
+) {
+    b.raw().before(
+        &points::UI_LEAVE_SESSIONS,
+        "keep squad on title screen reset",
+        move |c| {
+            let owner = owner();
+            if owner.is_some_and(|id| {
+                let m = c.ctx.memory();
+                m.u32(c.cpu.esp).ok() == Some(TITLE_RESET_AFTER_LEAVE) && id.hosted_here(&*m)
+            }) {
+                return Ok(Flow::Return(c.ret(4)?));
+            }
+            Ok(Flow::Continue)
+        },
+    );
+}
+
 fn sync_playerless_screen(
     c: &mut hooks::Call<'_>,
     owner: Option<SquadId>,
