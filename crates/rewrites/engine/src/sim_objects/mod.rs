@@ -26,21 +26,17 @@ mod after_root;
 mod wake;
 // The walks' callouts: the delete, the tree passes, the collector, the
 // deferred fire, the replicated transform, the type new dispatch, the
-// spatial visit, the early-mover record and object_new.
+// spatial visit and object_new.
 mod callouts;
-mod mover_record;
 mod object_new;
 mod walks;
 pub mod functions;
 // Slice 11: the small type updates.
 pub(crate) mod alu;
 mod bloc;
-mod device;
-mod machine;
 mod projectile;
 // Slice 11, the projectile step `f8eb0` (x87 and `xmm` lane).
 pub(crate) mod projectile_step;
-mod scenery;
 mod slot_pose;
 pub(crate) mod sse;
 // Slice 4: the post-update shell.
@@ -137,7 +133,6 @@ pub const BODIES: &[Body] = &[
     Body { point: &points::OBJECT_FREE_TREE, sites: &callouts::FREE_TREE_SITES, run: callouts::free_tree },
     Body { point: &points::OBJECTS_COLLECT, sites: &callouts::COLLECT_SITES, run: callouts::collect },
     Body { point: &points::OBJECT_SPATIAL_VISIT, sites: &callouts::VISIT_SITES, run: callouts::spatial_visit },
-    Body { point: &points::OBJECT_EARLY_MOVER_RECORD, sites: &mover_record::RECORD_SITES, run: mover_record::record },
     Body { point: &points::CREATURE_PROBE_OBJECT_NEW, sites: &object_new::NEW_SITES, run: object_new::object_new },
     // The leaves `bd090` calls: the node matrix address, the animation and
     // attachment tests and the node-mask operations (`getters`).
@@ -172,10 +167,6 @@ pub const BODIES: &[Body] = &[
     // Slice 11: the small type updates (the descriptors' slots `+40`,
     // `+44` and `+48` for item, scenery, device, machine, crate, creature
     // and projectile).
-    Body { point: &points::SCENERY_UPDATE, sites: &scenery::SCENERY_SITES, run: scenery::scenery_update },
-    Body { point: &points::DEVICE_UPDATE, sites: &device::DEVICE_SITES, run: device::device_update },
-    Body { point: &points::MACHINE_UPDATE, sites: &machine::MACHINE_SITES, run: machine::machine_update },
-    Body { point: &points::MACHINE_SLOT_48, sites: &[], run: machine::machine_slot_48 },
     Body { point: &points::PROJECTILE_UPDATE, sites: &projectile::PROJECTILE_SITES, run: projectile::projectile_update },
     Body { point: &points::CRATE_UPDATE, sites: &bloc::CRATE_SITES, run: bloc::crate_update },
     // Slice 11, the projectile step `f8eb0`: fused into `f8de0`'s call.
@@ -504,7 +495,6 @@ pub const GUEST_CALL_LISTS: &[(&str, &[u32])] = &[
     ("engine::sim_objects::after_root", after_root::GUEST_CALLS),
     ("engine::sim_objects::wake", wake::GUEST_CALLS),
     ("engine::sim_objects::callouts", callouts::GUEST_CALLS),
-    ("engine::sim_objects::mover_record", mover_record::GUEST_CALLS),
     ("engine::sim_objects::object_new", object_new::GUEST_CALLS),
     ("engine::sim_objects::walks", walks::GUEST_CALLS),
     ("engine::sim_objects::functions::base", functions::base::GUEST_CALLS),
@@ -515,11 +505,8 @@ pub const GUEST_CALL_LISTS: &[(&str, &[u32])] = &[
     ("engine::sim_objects::functions::vehicle", functions::vehicle::GUEST_CALLS),
     ("engine::sim_objects::functions::weapon", functions::weapon::GUEST_CALLS),
     ("engine::sim_objects::bloc", bloc::GUEST_CALLS),
-    ("engine::sim_objects::device", device::GUEST_CALLS),
-    ("engine::sim_objects::machine", machine::GUEST_CALLS),
     ("engine::sim_objects::projectile", projectile::GUEST_CALLS),
     ("engine::sim_objects::projectile_step", projectile_step::GUEST_CALLS),
-    ("engine::sim_objects::scenery", scenery::GUEST_CALLS),
     ("engine::sim_objects::slot_pose", slot_pose::GUEST_CALLS),
     ("engine::sim_objects::bounds", bounds::GUEST_CALLS),
     ("engine::sim_objects::post", post::GUEST_CALLS),

@@ -4,6 +4,10 @@
 
 use guest_layout::RecordImage;
 use sim_effects::Effect;
+use sim_objects::device::{DeviceAnimation, DeviceBody, DeviceDefinition};
+use sim_objects::machine::{MachineDefinition, MachineDoor, MachinePower};
+use sim_objects::mover_record::{MoverBody, MoverComponent, MoverRecord, MoverRigid, MoverState};
+use sim_objects::scenery::AnimationBlock;
 use sim_objects::{LightRecord, ObjectCore, ProjectilePart, UnitPart, VehiclePart};
 use sim_players::{Player, PlayerGlobals};
 
@@ -15,6 +19,18 @@ const RECORDS: &[(&str, usize)] = &[
     (LightRecord::NAME, LightRecord::UNTYPED),
     (Effect::NAME, Effect::UNTYPED),
     (VehiclePart::NAME, VehiclePart::UNTYPED),
+    (AnimationBlock::NAME, AnimationBlock::UNTYPED),
+    (DeviceBody::NAME, DeviceBody::UNTYPED),
+    (DeviceDefinition::NAME, DeviceDefinition::UNTYPED),
+    (DeviceAnimation::NAME, DeviceAnimation::UNTYPED),
+    (MachinePower::NAME, MachinePower::UNTYPED),
+    (MachineDoor::NAME, MachineDoor::UNTYPED),
+    (MachineDefinition::NAME, MachineDefinition::UNTYPED),
+    (MoverRecord::NAME, MoverRecord::UNTYPED),
+    (MoverComponent::NAME, MoverComponent::UNTYPED),
+    (MoverRigid::NAME, MoverRigid::UNTYPED),
+    (MoverBody::NAME, MoverBody::UNTYPED),
+    (MoverState::NAME, MoverState::UNTYPED),
     (Player::NAME, Player::UNTYPED),
     (PlayerGlobals::NAME, PlayerGlobals::UNTYPED),
 ];

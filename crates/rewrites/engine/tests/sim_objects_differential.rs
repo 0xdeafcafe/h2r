@@ -242,10 +242,6 @@ fn object_on_stack(root: u32) -> bool {
         &points::OBJECT_DAMAGE_UPDATE,
         // Slice 11.
         &points::ITEM_UPDATE,
-        &points::SCENERY_UPDATE,
-        &points::DEVICE_UPDATE,
-        &points::MACHINE_UPDATE,
-        &points::MACHINE_SLOT_48,
         &points::PROJECTILE_UPDATE,
         &points::CRATE_UPDATE,
         // Slice 11, the projectile step.
@@ -293,14 +289,9 @@ fn entry(g: &mut Guest, cpu: &mut Cpu, root: u32, case: u32) {
         r if r == points::OBJECT_WAKE.base || r == points::OBJECT_WAKE_FOR_POST.base => Some(0),
         r if r == points::OBJECT_ROOT.base => Some(1),
         // The walks' callouts: the type new dispatch's object in `ebx`,
-        // the replicated transform's and the early-mover record's in
-        // `eax` (the record's list index in `ecx`).
+        // the replicated transform's in `eax`.
         r if r == points::OBJECT_TYPE_NEW.base => Some(3),
         r if r == points::OBJECT_REPLICATED_TRANSFORM.base => Some(0),
-        r if r == points::OBJECT_EARLY_MOVER_RECORD.base => {
-            cpu.gpr[1] = case % 3;
-            Some(0)
-        }
         _ => None,
     };
     if let Some(reg) = reg {
@@ -415,7 +406,8 @@ fn cleanup(target: u32) -> u32 {
 }
 
 /// Callouts after which the live set changes: type callbacks, damage,
-/// deletion, deferred weapon fire and the early-mover record.
+/// deletion, deferred weapon fire and the early-mover record (a typed
+/// entry, so a callout here).
 fn mutates(target: u32) -> bool {
     matches!(target, 0xbc470 | 0xbc820 | 0x109580 | 0xb83b0 | 0xdbfb0 | 0xd6800 | 0xfd910 | 0x109660)
         // The callees of the walks' callouts that change the live set:
@@ -1802,14 +1794,19 @@ const SLICE_11_CALLEES: &[(u32, u32)] = &[
     (0xb8540, 4),
     (0x16eb20, 4),
     (0x10b850, 4),
-    // Scenery `10a2f0`.
+    // Scenery `10a2f0`, the typed entry's: a callout here.
+    (0x10a2f0, 4),
     (0x1cb710, 20),
     (0x1daea0, 4),
-    // Crate `11bce0`, machine `1152e0`.
+    // Crate `11bce0`.
     (0x1d24a0, 8),
+    // Machine `1152e0`, the typed entry's: a callout here.
+    (0x1152e0, 4),
     // Projectile `f8de0`.
     (0x109a00, 12),
     (0xf8eb0, 8),
+    // Device `106790`, the typed entry's: a callout here.
+    (0x106790, 4),
     // Machine `1152e0` and device `106790`.
     (0x1c6620, 4),
     (0x1c6920, 16),
@@ -1979,80 +1976,6 @@ fn dressed(point: &points::Point, cases: u32) {
     }
 }
 
-#[test]
-fn scenery_update() {
-    dressed(&points::SCENERY_UPDATE, 6);
-}
-
-#[test]
-fn device_update() {
-    dressed(&points::DEVICE_UPDATE, 6);
-    dressed_with(&points::DEVICE_UPDATE, 16, dress_device);
-}
-
-#[test]
-fn machine_update() {
-    dressed(&points::MACHINE_UPDATE, 6);
-    dressed_with(&points::MACHINE_UPDATE, 16, dress_device);
-}
-
-/// The device group datum array the device and machine updates read
-/// (`[4e0328]`, `+44` the data), and four groups of `0xc` bytes there,
-/// the value at `+4`.
-const DEVICE_GROUPS_GLOBAL: u32 = 0x004e_0328;
-const DEVICE_GROUP_ARRAY: u32 = 0x006a_0000;
-const DEVICE_GROUP_DATA: u32 = 0x006a_0100;
-
-/// [`dress`] with the device and machine paths opened on the object a
-/// root is called on: the power and position flags (`+12c` bits 2, 3,
-/// 5, 6 and 7), the power group `+13c` and position group `+130` (each
-/// none in turn), the position `+134`, its target `+138`, the power
-/// `+140`, the change rate `+144` and the delay counter `+148`; on the
-/// definition the rates `+c8..+d4`, the delay `+10c`, the machine kind
-/// `+11c` (0 a door, 1, 2 a cycling machine) and the door's close time
-/// `+120`.
-fn dress_device(g: &mut Guest, case: u32) {
-    let c = case as usize;
-    word(g, DEVICE_GROUPS_GLOBAL, DEVICE_GROUP_ARRAY);
-    word(g, DEVICE_GROUP_ARRAY + 0x44, DEVICE_GROUP_DATA);
-    for (i, v) in [0.0f32, 0.5, 1.0, 0.25].into_iter().enumerate() {
-        f32w(g, DEVICE_GROUP_DATA + 0xc * i as u32 + 4, v);
-    }
-    let body = g.u32(DATA + 12 * (object(case) & 0xffff) + 8).unwrap();
-    word(g, body + 0x12c, [0x08, 0x28, 0x88, 0x84, 0x80, 0x40, 0x00, 0xc8, 0x10, 0x50, 0x04, 0x98][c % 12]);
-    word(g, body + 0x13c, if case % 4 == 3 { u32::MAX } else { handle(case % 3) });
-    word(g, body + 0x130, if case % 3 == 2 { u32::MAX } else { handle((case + 1) % 4) });
-    f32w(g, body + 0x134, [0.0, 0.3, 1.0, 0.75][c % 4]);
-    f32w(g, body + 0x138, [1.0, 0.0, 0.5, 0.75, 0.25][c % 5]);
-    f32w(g, body + 0x140, [0.0, 0.5, 1.0, 0.2, 0.9][c % 5]);
-    f32w(g, body + 0x144, [0.0, 0.1, -0.2, 0.0, 3.0, -0.05][c % 6]);
-    g.set_u16(body + 0x148, [0, 1, 5, 0, 30, 2, 0][c % 7]).unwrap();
-    word(g, body + 0x1d0, [0, 1, 0xffff_fffd, 40][c % 4]);
-    for (off, v) in [(0xc8, 0.5f32), (0xcc, 1.0), (0xd0, 0.25), (0xd4, 2.0)] {
-        f32w(g, DEFINITION + off, v * (1 + case % 3) as f32);
-    }
-    f32w(g, DEFINITION + 0x10c, [0.0, 0.1, 1.0][c % 3]);
-    word(g, DEFINITION + 0x11c, [0, 2, 1, 2][c % 4]);
-    f32w(g, DEFINITION + 0x120, [0.0, 1.0, 0.5][c % 3]);
-}
-
-/// [`dress_device`] when the object a root is called on is a machine,
-/// control or light fixture (types 7, 8 and 9, body `+aa`), so the
-/// dispatcher reaches the device level over its dressing and every other
-/// type over [`dress`] alone.
-fn dress_device_family(g: &mut Guest, case: u32) {
-    let body = g.u32(DATA + 12 * (object(case) & 0xffff) + 8).unwrap();
-    if (7..=9).contains(&g.u8(body + 0xaa).unwrap()) {
-        dress_device(g, case);
-    }
-}
-
-#[test]
-fn machine_slot_48() {
-    dressed(&points::MACHINE_SLOT_48, 6);
-}
-
-#[test]
 fn projectile_update() {
     dressed(&points::PROJECTILE_UPDATE, 6);
 }
@@ -5682,11 +5605,9 @@ fn type_post_update_dispatch_reaches_the_biped() {
 /// The unit and multiplayer types' callbacks as the walk table runs them by
 /// default (`native_walk::TYPES`): the unit level over the slice
 /// 6a, 6b and 6c dressings, the biped and weapon roots, the item level, the
-/// vehicle, projectile (with its step) and scenery updates, the device and
-/// machine updates (also over [`dress_device`]), the crate
-/// update, the unit leaves `cba50` and `111650`, and the dispatchers
-/// reaching the biped's two, the vehicle, every small type and the device
-/// family over [`dress_device`], with every body outside the
+/// projectile update (with its step) and the crate update, the unit leaves
+/// `cba50` and `111650`, and the dispatchers reaching the biped's two, the
+/// vehicle and every small type, with every body outside the
 /// table a callout (the transform setters and getters, the creature's AI
 /// calls). Again under flush to zero and
 /// denormals as zero, outside the float environment: every type callback
@@ -5704,18 +5625,12 @@ fn walk_table_types() {
         dressed_with_in(&points::OBJECT_TYPE_UPDATE, 12, dress_biped, table, mxcsr);
         BIPED.with(|b| b.set(false));
         dressed_with_in(&points::OBJECT_TYPE_POST_UPDATE, 12, dress_biped, table, mxcsr);
-        dressed_with_in(&points::SCENERY_UPDATE, 6, undressed, table, mxcsr);
         dressed_with_in(&points::PROJECTILE_UPDATE, 6, undressed, table, mxcsr);
         dressed_with_in(&points::PROJECTILE_UPDATE, 12, dress_step, table, mxcsr);
         dressed_with_in(&points::PROJECTILE_STEP, 12, dress_step, table, mxcsr);
         dressed_with_in(&points::OBJECT_TYPE_UPDATE, 13, undressed, table, mxcsr);
         dressed_with_in(&points::OBJECT_TYPE_UPDATE, 11, dress_vehicle, table, mxcsr);
-        dressed_with_in(&points::DEVICE_UPDATE, 6, undressed, table, mxcsr);
-        dressed_with_in(&points::DEVICE_UPDATE, 16, dress_device, table, mxcsr);
         dressed_with_in(&points::OBJECT_TYPE_POSE, 13, dress_pose, table, mxcsr);
-        dressed_with_in(&points::MACHINE_UPDATE, 6, undressed, table, mxcsr);
-        dressed_with_in(&points::MACHINE_UPDATE, 16, dress_device, table, mxcsr);
-        dressed_with_in(&points::OBJECT_TYPE_UPDATE, 26, dress_device_family, table, mxcsr);
         dressed_with_in(&points::CRATE_UPDATE, 6, undressed, table, mxcsr);
         dressed_with_in(&points::OBJECT_TYPE_POST_UPDATE, 13, undressed, table, mxcsr);
     }
@@ -5761,9 +5676,8 @@ fn after_root_slots() {
 // The walks' callouts (docs/engine/object-update.md, "Walk callouts"):
 // the replicated transform `a9570`, the type new dispatch `108a90`, the
 // deferred fire `fd910`, the delete `b8540`, the tree passes `b83b0` and
-// `b8460`, the collector `bf380`, the spatial visit `bb050`, the
-// early-mover record `109660` and `object_new` `b7b40`. Each is a root
-// over the dressed pool; the walks reach them through the table.
+// `b8460`, the collector `bf380`, the spatial visit `bb050`
+// and `object_new` `b7b40`. Each is a root over the dressed pool; the walks reach them through the table.
 
 /// Every guest function the walks' callouts call that no earlier table
 /// names, with the bytes its `ret` pops.
@@ -5823,7 +5737,8 @@ const CALLOUT_CALLEES: &[(u32, u32)] = &[
     (0x14a5b0, 20),
     (0xb8940, 8),
     (0xb8a10, 8),
-    // `109660` (`142a60` runs inline, `30bf0` is slice 4's).
+    // The early-mover record's callees (`142a60` runs inline, `30bf0` is
+    // slice 4's).
     (0x1d08e0, 0),
     (0x141590, 0),
     // `b7b40`.
@@ -6031,51 +5946,6 @@ fn dress_visit(g: &mut Guest, case: u32) {
     }
 }
 
-/// The early-mover record's physics model, shapes and rigid bodies.
-const RECORD_MODEL: u32 = 0x006c_3000;
-const RECORD_SHAPES: u32 = 0x006c_3100;
-const RECORD_SHAPE_LIST: u32 = 0x006c_3200;
-const RECORD_RIGID: u32 = 0x006c_4000;
-const RECORD_STATE: u32 = 0x006c_5000;
-
-/// `109660`: the definition's physics model (`+38`, none in one case) and
-/// its shape definition (`+24`), the component (odd cases, [`dress`]) with
-/// two rigid bodies whose shapes have the flag `+18` bit 4 in turn, the
-/// rigid body's state or the zero vector, and the record's `+e4` and
-/// `+e5` in every combination.
-fn dress_mover_record(g: &mut Guest, case: u32) {
-    let c = case as usize;
-    word(g, DEFINITION + 0x38, if c == 7 { u32::MAX } else { 0xe140_0040 });
-    word(g, TAGS + 16 * 0x40 + 8, RECORD_MODEL);
-    word(g, RECORD_MODEL + 0x24, if c == 5 { u32::MAX } else { 0xe142_0042 });
-    word(g, TAGS + 16 * 0x42 + 8, RECORD_SHAPES);
-    word(g, RECORD_SHAPES + 0x3c, RECORD_SHAPE_LIST);
-    for k in 0..4u32 {
-        byte(g, RECORD_SHAPE_LIST + 0x90 * k + 0x18, if (k + case) % 3 == 0 { 0x10 } else { 0 });
-    }
-    let component = COMPONENTS + 0x100 + 0xa0 * (case & 0xffff);
-    byte(g, component + 0x18, [0, 1, 0xff, 1][c % 4]);
-    word(g, component + 0x70, RECORD_RIGID);
-    word(g, component + 0x74, 2);
-    for r in 0..2u32 {
-        let rigid = RECORD_RIGID + 0x60 * r;
-        word(g, rigid + 0x48, RECORD_SHAPE_LIST + 0x800 + 8 * r);
-        word(g, rigid + 0x4c, 2);
-        word(g, rigid + 0x40, RECORD_STATE + 0x100 * r);
-        byte(g, RECORD_STATE + 0x100 * r + 0x40, u8::from((r + case) % 3 == 0));
-        word(g, RECORD_STATE + 0x100 * r + 0x3c, RECORD_STATE + 0x80);
-        for k in 0..2u32 {
-            byte(g, RECORD_SHAPE_LIST + 0x800 + 8 * r + k, (r + k) as u8);
-        }
-    }
-    for i in 0..12u32 {
-        f32w(g, RECORD_STATE + 0x80 + 0x40 + 4 * i, 0.25 * (i + case) as f32 - 1.0);
-    }
-    let record = LIST + 0xe8 * (case % 3);
-    byte(g, record + 0xe4, u8::from(c % 2 == 1));
-    byte(g, record + 0xe5, u8::from(c % 4 >= 2));
-}
-
 /// `object_new`'s placement.
 const PLACEMENT: u32 = 0x006c_6000;
 
@@ -6131,11 +6001,6 @@ fn objects_collect() {
 #[test]
 fn spatial_visit() {
     dressed_with(&points::OBJECT_SPATIAL_VISIT, 6, dress_visit);
-}
-
-#[test]
-fn early_mover_record() {
-    dressed_with(&points::OBJECT_EARLY_MOVER_RECORD, 8, dress_mover_record);
 }
 
 #[test]

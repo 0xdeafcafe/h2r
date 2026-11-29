@@ -7,8 +7,8 @@
 //! the type trees call, the walks' callouts (the delete
 //! `b8540` and its tree passes `b83b0` and `b8460`, the collector
 //! `bf380`, the deferred fire `fd910`, the replicated transform `a9570`,
-//! the type new dispatch `108a90`, the spatial visit `bb050`, the
-//! early-mover record `109660` and `object_new` `b7b40`), and the type
+//! the type new dispatch `108a90`, the spatial visit `bb050` and
+//! `object_new` `b7b40`), and the type
 //! callbacks of the
 //! objects a multiplayer game has: the unit update `c6b30` with its tree
 //! (slices 6a, 6b and 6c), the biped update `dd360` and post-physics update
@@ -16,9 +16,7 @@
 //! weapon update `fdfb0` (slice 9), the item level `10b4d0` that weapons,
 //! equipment and garbage run first, the vehicle update `efde0` with its two
 //! leaves (slice 10), and the projectile update `f8de0` with its step
-//! `f8eb0`, the scenery update `10a2f0`, the device update `106790` that
-//! machines, controls and light fixtures run first, the machine update
-//! `1152e0` and the crate update `11bce0` (slice 11; the creature updates
+//! `f8eb0` and the crate update `11bce0` (slice 11; the creature updates
 //! `118700` and `118b80` are the typed entries `sim_bridge::sim_creature`,
 //! guest calls from here). [`TABLE`] names that
 //! set, the walk table the engine's differential tests drive;
@@ -48,8 +46,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 /// The walk bodies: the three walks, the per-object updates, `bd090`, the
 /// type dispatchers, the wake leaves, the early-mover wake, the leaves
-/// `bd090` calls and the typed object lookup `badc0` (`getters`), and the walks' callouts (`callouts`,
-/// `mover_record`, `object_new`). [`TABLE`] holds these and [`TYPES`].
+/// `bd090` calls and the typed object lookup `badc0` (`getters`), and the walks' callouts (`callouts`
+/// and `object_new`). [`TABLE`] holds these and [`TYPES`].
 pub const POINTS: &[&Point] = &[
     &points::OBJECTS_PRE_PHYSICS,
     &points::OBJECTS_POST_PHYSICS,
@@ -84,17 +82,14 @@ pub const POINTS: &[&Point] = &[
     &points::OBJECT_FREE_TREE,
     &points::OBJECTS_COLLECT,
     &points::OBJECT_SPATIAL_VISIT,
-    &points::OBJECT_EARLY_MOVER_RECORD,
     &points::CREATURE_PROBE_OBJECT_NEW,
 ];
 
 /// The type callbacks in [`TABLE`]: the `unit` descriptor's slot `+40`
 /// (`c6b30`, slices 6a, 6b and 6c, which bipeds and vehicles inherit), the
 /// `bipd` descriptor's slots `+40` (`dd360`, slice 7a) and `+44` (`dd990`,
-/// slice 7b) with every body their trees fuse, the `proj` slot `+40` (`f8de0`) with its step, the `scen` slot
-/// `+40` (`10a2f0`), the `devi` slot `+40` (`106790`, which `mach`, `ctrl`
-/// and `lifi` inherit; `ctrl` and `lifi` have no slot of their own), the
-/// `mach` slot `+40` (`1152e0`), the `bloc` slot `+40` (`11bce0`)
+/// slice 7b) with every body their trees fuse, the `proj` slot `+40`
+/// (`f8de0`) with its step, the `bloc` slot `+40` (`11bce0`)
 /// and the `vehi` and `devi` pose slots `+6c` (`f0f50`, `107000`) with
 /// the vehicle pose's channels `f0760` and their callback `f06e0`.
 /// Each checks the float environment at its entry and its sites. The
@@ -116,17 +111,14 @@ pub const TYPES: &[&Point] = &[
     // seconds-to-ticks conversion, the animation kind and the landing test,
     // are typed entries: `sim_bridge::sim_biped_leaves`).
     &points::BIPED_UPDATE,
-    // The projectile and scenery levels (the weapon update and the item
-    // level of a weapon, equipment and garbage are typed entries,
-    // `sim_bridge::sim_weapon` and `sim_bridge::sim_item`); the device level of a device,
-    // machine, control and light fixture, and the machine level; the
-    // crate and the creature (the vehicle's is a typed entry,
-    // `sim_bridge::sim_vehicle`).
+    // The projectile level (the weapon update, the item level of a weapon,
+    // equipment and garbage and the vehicle's are typed entries,
+    // `sim_bridge::sim_weapon`, `sim_bridge::sim_item` and
+    // `sim_bridge::sim_vehicle`; the scenery, device and machine levels are
+    // typed entries too, `sim_bridge::sim_scenery`, `sim_bridge::sim_device`
+    // and `sim_bridge::sim_machine`); the crate and the creature.
     &points::PROJECTILE_UPDATE,
     &points::PROJECTILE_STEP,
-    &points::SCENERY_UPDATE,
-    &points::DEVICE_UPDATE,
-    &points::MACHINE_UPDATE,
     &points::CRATE_UPDATE,
     &points::VEHICLE_POSE,
     &points::DEVICE_POSE,
@@ -136,8 +128,8 @@ pub const TYPES: &[&Point] = &[
 ];
 
 /// The entries whose bodies make no float instruction: every one in
-/// [`POINTS`] but `bd090`, the spatial visit `bb050` (SSE), the
-/// early-mover record `109660` (SSE) and `object_new` `b7b40`.
+/// [`POINTS`] but `bd090`, the spatial visit `bb050` (SSE) and
+/// `object_new` `b7b40`.
 pub const FLOAT_FREE: &[u32] = &[
     points::OBJECTS_PRE_PHYSICS.base,
     points::OBJECTS_POST_PHYSICS.base,
