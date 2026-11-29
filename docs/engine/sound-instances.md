@@ -425,7 +425,7 @@ The table's order in a tick is the guest frame's: the tick's calls (starts, stop
 | Loop track | an `audio::Stream`, fed chunk by chunk (`Clips::stream`) 500 ms ahead (`STREAM_AHEAD_MS`) | the event's `track` |
 | Seam | a segment that `follows` its predecessor queues on the predecessor's stream; queued audio past 66 ms (`SEAM_LEAD_MS`) is cut from the new segment's start and counted | the table's end tick, rounded to a tick |
 
-Space 0 sounds (word 0 bits 24 to 27), unknown spaces and world sounds with no listener are not positioned. A one-shot that played out is left to finish and swept; any other end removes its voice at once. A stream goes with its last member, or drains first when that member played out. The table's create and drop (`Table::reset`) clear the host.
+Space 0 sounds (word 0 bits 24 to 27) and unknown spaces are not positioned and play flat (2D). A world sound with no listener is silent (`feed::Heard::Silent`): retail's listener pick (`0x127d00`) answers -1 for it, so it is never heard at the head. A one-shot that played out is left to finish and swept; any other end removes its voice at once. A stream goes with its last member, or drains first when that member played out. The table's create and drop (`Table::reset`) clear the host.
 
 ## DirectSound cut
 

@@ -20,7 +20,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use audio::dsound::{Mode3d, PacketId, Source3d, Vec3};
 use sim_sound::events::{TICKS_PER_SECOND, TableEvent};
-use sim_sound::feed::{Scene, TableHost, TrackVoice, heard_at};
+use sim_sound::feed::{Heard, Scene, TableHost, TrackVoice, heard};
 use sim_sound::instances::{Handle, SourceParams, TagIndex};
 use sim_sound::owners::Reason;
 use sound_clips::{ClipError, ClipKey, Got};
@@ -429,8 +429,12 @@ impl<C: Clips> MixerHost<C> {
                 }
                 None => 0,
             };
-            let at = heard_at(&v.source, scene.ear.as_ref());
-            let far = at.is_some_and(|p| (p[0] * p[0] + p[1] * p[1] + p[2] * p[2]).sqrt() > v.distance[1]);
+            let heard = heard(&v.source, scene.ear.as_ref());
+            let at = match heard {
+                Heard::At(p) => Some(p),
+                Heard::Flat | Heard::Silent => None,
+            };
+            let far = heard == Heard::Silent || at.is_some_and(|p| (p[0] * p[0] + p[1] * p[1] + p[2] * p[2]).sqrt() > v.distance[1]);
             let mb = if far { audio::dsound::VOLUME_MIN_MB } else { v.base_mb.saturating_add(fade) };
             let spatial = at.map(|p| Source3d {
                 position: Vec3::new(p[0], p[1], p[2]),

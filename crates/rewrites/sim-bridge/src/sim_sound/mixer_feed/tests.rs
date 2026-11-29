@@ -289,6 +289,24 @@ fn a_moving_source_follows_its_marker() {
 }
 
 #[test]
+fn a_world_sound_with_no_listener_is_silent_and_a_flat_one_is_not() {
+    let (mut h, fake, _) = host();
+    fake.set(clip_key(TAG, 0, 0), Answer::Ready(clip(1000)));
+    let space = |space: u32| {
+        let mut s = SourceParams::default();
+        s.0[0] = space << 24;
+        s
+    };
+    h.event(&started(handle(1), (0, 0), 0));
+    h.event(&started(handle(2), (0, 0), 0));
+    let s = Scene { tick: 0, ear: None, sources: vec![(handle(1), space(1)), (handle(2), space(0))] };
+    h.frame(&s);
+    let (world, flat) = (h.voice(handle(1)).unwrap(), h.voice(handle(2)).unwrap());
+    assert_eq!((world.volume_mb, world.position), (audio::dsound::VOLUME_MIN_MB, None), "not heard at the head");
+    assert_eq!((flat.volume_mb, flat.position), (0, None), "a 2D sound plays flat");
+}
+
+#[test]
 fn a_music_track_streams_from_chunks() {
     let (mut h, fake, mixer) = host();
     // Ten runs of 100 ms.
