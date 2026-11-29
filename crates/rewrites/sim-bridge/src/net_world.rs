@@ -44,7 +44,7 @@ use sim_net::relevance::{Place, Target, ViewerPlayer};
 use sim_net::replicate::{Bodies, Packet, Replicator};
 use sim_net::space::Space;
 use sim_net::stream::Stream;
-use sim_net::tags::NO_ENTITY;
+use sim_net::tags::{IdWire, NO_ENTITY};
 use sim_net::tuning::{TYPE_UNIT, TYPE_VEHICLE};
 use sim_net::unit::{self, IdList, Unit};
 use sim_net::{HostSettings, NetLimits, NetTuning};
@@ -141,6 +141,8 @@ pub struct WorldBodies<'a> {
     pub weapons: &'a HashMap<u32, Weapon>,
     /// The sorted weapon definition ids a unit's slot codes index.
     pub weapon_ids: &'a [u32],
+    /// The width of an id on the wire (the table's).
+    pub wire: IdWire,
 }
 
 /// The record a capture keeps for an entity, or the named gap.
@@ -167,7 +169,7 @@ impl WorldBodies<'_> {
             TYPE_UNIT => {
                 let mut u = *kept(self.units, id, "unit");
                 u.object = object;
-                let result = unit::encode(&u, dirty, reserve, false, None, IdList(self.weapon_ids), self.space, w);
+                let result = unit::encode_with(self.wire, &u, dirty, reserve, false, None, IdList(self.weapon_ids), self.space, w);
                 (result, (1u32 << (unit::FIRST_FIELD + unit::FIELDS)) - 1)
             }
             TYPE_ITEM | TYPE_PROJECTILE => {
@@ -412,6 +414,7 @@ impl NetWorld {
             items: &self.items,
             weapons: &self.weapons,
             weapon_ids: &self.weapon_ids,
+            wire: IdWire::of(self.layer.limits()),
         };
         self.layer.step(tick, now, &mut bodies)
     }

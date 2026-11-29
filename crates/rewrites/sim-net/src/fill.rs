@@ -60,16 +60,20 @@ pub trait Manager {
     fn delete(&mut self, row: usize) -> f32;
     /// `0x89d20`: the rows of the entity's chain, its own first.
     fn chain(&mut self, row: usize) -> Vec<usize>;
+    /// Bits of one id on the wire: retail's 14 (10 of row, 4 of salt).
+    fn id_bits(&self) -> u32 {
+        14
+    }
 }
 
 fn slot_of(id: u32) -> usize {
-    (id & 0x3ff) as usize
+    crate::tags::slot_of(id)
 }
 
-/// The expected bits: `n` ids of 14 bits, the count field's 2 for a chain,
+/// The expected bits: `n` ids of `id_bits`, the count field's 2 for a chain,
 /// the bodies' and the 3-bit tag.
-fn bits_of(n: u32, bodies: u32) -> u32 {
-    n * 14 + if n > 1 { 2 } else { 0 } + bodies + 3
+fn bits_of(id_bits: u32, n: u32, bodies: u32) -> u32 {
+    n * id_bits + if n > 1 { 2 } else { 0 } + bodies + 3
 }
 
 /// `0x98150`: candidates for the rows in `order`, at most `max`. `flags` is
@@ -110,7 +114,7 @@ pub fn fill<M: Manager>(rows: &[RowFacts], flags: &[TableFlags], order: &[usize]
                     sum += b;
                 }
                 if !stop && top > 0.0 {
-                    out.push(candidate(top, bits_of(chain.len() as u32, sum), Tag::CreateWithParents));
+                    out.push(candidate(top, bits_of(mgr.id_bits(), chain.len() as u32, sum), Tag::CreateWithParents));
                 }
             }
             1 => {
@@ -119,7 +123,7 @@ pub fn fill<M: Manager>(rows: &[RowFacts], flags: &[TableFlags], order: &[usize]
                 }
                 let (p, b) = mgr.create(row, r.dirty);
                 if p > 0.0 {
-                    out.push(candidate(p, bits_of(1, b), Tag::Create));
+                    out.push(candidate(p, bits_of(mgr.id_bits(), 1, b), Tag::Create));
                 }
             }
             3 if f.delete_here && f.multi => {
@@ -139,7 +143,7 @@ pub fn fill<M: Manager>(rows: &[RowFacts], flags: &[TableFlags], order: &[usize]
                     }
                 }
                 if !stop && top > 0.0 {
-                    out.push(candidate(top, bits_of(chain.len() as u32, 0), Tag::DeleteWithParents));
+                    out.push(candidate(top, bits_of(mgr.id_bits(), chain.len() as u32, 0), Tag::DeleteWithParents));
                 }
             }
             3 if f.delete_here => {
@@ -148,7 +152,7 @@ pub fn fill<M: Manager>(rows: &[RowFacts], flags: &[TableFlags], order: &[usize]
                 }
                 let p = mgr.delete(row);
                 if p > 0.0 {
-                    out.push(candidate(p, bits_of(1, 0), Tag::Delete));
+                    out.push(candidate(p, bits_of(mgr.id_bits(), 1, 0), Tag::Delete));
                 }
             }
             3 => {
@@ -157,7 +161,7 @@ pub fn fill<M: Manager>(rows: &[RowFacts], flags: &[TableFlags], order: &[usize]
                 }
                 let (p, b) = mgr.update(row, r.dirty, r.in_flight);
                 if p > 0.0 {
-                    out.push(candidate(p, bits_of(1, b), Tag::Update));
+                    out.push(candidate(p, bits_of(mgr.id_bits(), 1, b), Tag::Update));
                 }
             }
             _ => {}

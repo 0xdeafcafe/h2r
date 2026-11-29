@@ -34,7 +34,7 @@ use crate::player::{Encoded, fit};
 use crate::quantize::{self, fistp};
 use crate::space::Space;
 use crate::stream::Stream;
-use crate::tags::{read_entity_id, write_entity_id};
+use crate::tags::{IdWire, read_entity_id, write_id};
 
 /// Number of the unit's own fields (`0x9dfc0` adds 14 to the caller's extra).
 pub const FIELDS: u32 = 14;
@@ -189,6 +189,22 @@ pub fn encode(
     space: &Space<'_>,
     w: &mut Stream,
 ) -> Result<Option<Encoded>, Refusal> {
+    encode_with(IdWire::RETAIL, u, requested, extra, snap, gate, ids, space, w)
+}
+
+/// [`encode`] with the parent id (f11) on `wire`.
+#[allow(clippy::too_many_arguments)]
+pub fn encode_with(
+    wire: IdWire,
+    u: &Unit,
+    requested: u32,
+    extra: i32,
+    snap: bool,
+    gate: Option<Gate<'_>>,
+    ids: IdList<'_>,
+    space: &Space<'_>,
+    w: &mut Stream,
+) -> Result<Option<Encoded>, Refusal> {
     let reserve = extra + FIELDS as i32;
     let Some(base) = object::encode(&u.object, requested & 0x3ff, reserve, snap, space, w)? else {
         return Ok(None);
@@ -197,11 +213,11 @@ pub fn encode(
         return Ok(None);
     }
     let mut f = Frame::new(w, u64::from(requested & 0x00ff_fc00), reserve);
-    write_fields(&mut f, u, gate, ids)?;
+    write_fields(&mut f, wire, u, gate, ids)?;
     Ok(Some(Encoded { written: base.written | f.written as u32, dropped: base.dropped | f.dropped as u32 }))
 }
 
-fn write_fields(f: &mut Frame<'_>, u: &Unit, gate: Option<Gate<'_>>, ids: IdList<'_>) -> Result<(), Refusal> {
+fn write_fields(f: &mut Frame<'_>, wire: IdWire, u: &Unit, gate: Option<Gate<'_>>, ids: IdList<'_>) -> Result<(), Refusal> {
     if f.begin(10) {
         for v in [u.w90, u.w92] {
             f.w.write_bit(v != -1);
@@ -218,7 +234,7 @@ fn write_fields(f: &mut Frame<'_>, u: &Unit, gate: Option<Gate<'_>>, ids: IdList
         } else {
             f.w.write_bit(id != NONE);
             if id != NONE {
-                write_entity_id(f.w, id);
+                write_id(f.w, id, wire);
                 f.w.write_bits(fit("f11.w98", i64::from(u.w98), 32)?, 5);
             }
         }

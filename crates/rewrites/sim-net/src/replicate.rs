@@ -30,11 +30,14 @@
 //! | live, dirty mask not 0 | tag 5 update | `0xabac0`'s | 17 and the body's estimate |
 //! | an event waiting | the layer's event record | `0x8b2a0`'s | the record's |
 //!
-//! Read from the image but not carried over: tag 4 (delete with parents) is
-//! not emitted, because its trigger (the machine's player mask covering a
-//! row, table entry `+0x46`) is not read. The manager's own priority calls
-//! (create slot 3, update slot 8, delete slot 9) are not read either; each
-//! row's priority is `0xabac0` on the entity's last known place, which is
+//! A group ([`Replicator::create_group`]) is retail's chain: entities
+//! created together, the head with table flag 8 (`0x894c0`) and the others
+//! with flag 0x10, which keeps them out of the fill's creations and
+//! deletions. The head's creation is tag 3 and its deletion tag 4 with every
+//! member (`0x89d20` walks the links, the head's first), whatever the machine
+//! holds. An entity with no group is deleted by tag 2. The manager's own
+//! priority calls (create slot 3, update slot 8, delete slot 9) are not read;
+//! each row's priority is `0xabac0` on the entity's last known place, which is
 //! what the manager asks of it (**S**).
 //!
 //! The wire carries the host's tick, the newest input number the host has
@@ -44,9 +47,11 @@
 //! interpolation are [`HostSettings`] that panic by name until built.
 //!
 //! Sizes come from [`NetLimits`]: machines, players per machine and entity
-//! rows. An entity's wire id holds its row in 10 bits (`tags.rs`), so a
-//! table past 1,024 rows is a wire change and [`Replicator::new`] refuses it
-//! by name.
+//! rows. An entity's wire id holds its row in as many bits as the table's
+//! rows need ([`IdWire::of`]): 10 for retail's 1,024. A table past that is
+//! the headroom profile; the codecs that name entities beside the entity
+//! writers (events, aim) still write retail's 10 bits and panic by name for
+//! a row past 1,023.
 
 use std::collections::VecDeque;
 
@@ -58,7 +63,7 @@ use crate::priority::{Priority, Sending, priority};
 use crate::relevance::{Place, Target, ViewerPlayer};
 use crate::settings::HostSettings;
 use crate::stream::Stream;
-use crate::tags::{self, Effect, Entities as _, NO_ENTITY};
+use crate::tags::{self, Effect, Entities as _, IdWire, NO_ENTITY, slot_of};
 use crate::tuning::NetTuning;
 use crate::view::View;
 use crate::wire::{BitReader, BitWriter, Header, Truncated};
@@ -77,8 +82,8 @@ pub const FULL: u32 = u32::MAX;
 /// A machine's packet payload until it is told another (retail's target
 /// payload is 64 or 96 bytes, `0x78090`).
 pub const DEFAULT_PACKET_BYTES: usize = 96;
-/// The most entity rows an id can name (`tags::write_entity_id`).
-pub const ID_ROWS: usize = 1024;
+/// The most entity rows an id can name: its index is the low 28 bits.
+pub const ID_ROWS: usize = 1 << 28;
 
 /// An entity's state on one machine (`0x99690`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -108,6 +113,12 @@ pub struct Entry {
     /// A vehicle with a driver.
     pub driven: bool,
     pub deleted: bool,
+    /// The head of a group: created and deleted with its members (retail's
+    /// table flag 8).
+    pub head: bool,
+    /// A member of a group: left out of the fill's creations and deletions
+    /// (flag 0x10).
+    pub member: bool,
 }
 
 /// The bodies of entities, which the bridge writes from the stores with the
@@ -257,7 +268,7 @@ impl Replicator {
         settings.require_built();
         assert!(
             limits.entities <= ID_ROWS,
-            "sim-net: {} entity rows; an entity id names {ID_ROWS} (widening it is a wire change in tags.rs)",
+            "sim-net: {} entity rows; an entity id names {ID_ROWS} (its index is 28 bits)",
             limits.entities
         );
         Self {
@@ -287,7 +298,7 @@ impl Replicator {
 
     /// The entity `id` names, if it is still the row's.
     pub fn find(&self, id: u32) -> Option<&Entry> {
-        let slot = (id & 0x3ff) as usize;
+        let slot = slot_of(id);
         self.entries.get(slot)?.as_ref().filter(|e| e.id == id)
     }
 
@@ -341,7 +352,8 @@ impl Replicator {
         self.salts[slot] = salt;
         let id = u32::from(salt) << 28 | slot as u32;
         let target = Target { handle: id, place: target.place };
-        self.entries[slot] = Some(Entry { id, kind, parent: parent.unwrap_or(NO_ENTITY), target, driven, deleted: false });
+        self.entries[slot] =
+            Some(Entry { id, kind, parent: parent.unwrap_or(NO_ENTITY), target, driven, deleted: false, head: false, member: false });
         for m in &mut self.machines {
             m.state[slot] = RowState::Absent;
             m.dirty[slot] = FULL;
@@ -351,20 +363,53 @@ impl Replicator {
         id
     }
 
+    /// Adds a group of entities created and deleted together (retail's
+    /// chain, `0x894c0`): `members[0]` is the head, and each member's parent
+    /// is the next one. Returns the ids in order. A group holds 2 to 5.
+    pub fn create_group(&mut self, members: &[(u16, Target, bool)]) -> Vec<u32> {
+        assert!(
+            (2..=5).contains(&members.len()),
+            "sim-net: a group of {} entities (retail's count field holds 2 to 5)",
+            members.len()
+        );
+        let mut ids = vec![NO_ENTITY; members.len()];
+        for i in (0..members.len()).rev() {
+            let (kind, target, driven) = members[i];
+            let parent = ids.get(i + 1).copied().filter(|&p| p != NO_ENTITY);
+            ids[i] = self.create_entity(kind, parent, target, driven);
+            let slot = slot_of(ids[i]);
+            let e = self.entries[slot].as_mut().expect("the entity was just created");
+            e.head = i == 0;
+            e.member = i != 0;
+        }
+        ids
+    }
+
     /// Marks an entity deleted: each machine that has it is sent the
-    /// deletion, and the row is freed once none does.
+    /// deletion, and the row is freed once none does. A group is deleted by
+    /// its head, with every member.
     pub fn delete_entity(&mut self, id: u32) {
-        let slot = (id & 0x3ff) as usize;
+        let slot = slot_of(id);
         let e = self.entries[slot]
             .as_mut()
             .filter(|e| e.id == id)
             .unwrap_or_else(|| panic!("sim-net: delete of entity {id:#x}, which is not in the table"));
+        assert!(!e.member, "sim-net: delete of entity {id:#x}, a member of a group: the group goes by its head");
         e.deleted = true;
+        let (mut next, head) = (e.parent, e.head);
+        while head && next != NO_ENTITY {
+            let m = self.entries[slot_of(next)]
+                .as_mut()
+                .filter(|m| m.id == next)
+                .unwrap_or_else(|| panic!("sim-net: the group of entity {id:#x} names {next:#x}, which is not in the table"));
+            m.deleted = true;
+            next = m.parent;
+        }
     }
 
     /// An entity's place and driver this tick.
     pub fn set_state(&mut self, id: u32, place: Option<Place>, driven: bool) {
-        let slot = (id & 0x3ff) as usize;
+        let slot = slot_of(id);
         let e = self.entries[slot]
             .as_mut()
             .filter(|e| e.id == id)
@@ -375,7 +420,7 @@ impl Replicator {
 
     /// Fields of an entity changed.
     pub fn mark_dirty(&mut self, id: u32, mask: u32) {
-        let slot = (id & 0x3ff) as usize;
+        let slot = slot_of(id);
         assert!(self.find(id).is_some(), "sim-net: dirty fields of entity {id:#x}, which is not in the table");
         for m in &mut self.machines {
             m.dirty[slot] |= mask;
@@ -414,14 +459,15 @@ impl Replicator {
     /// One tick: a packet for each machine that is due one and has
     /// something to carry. `now` is the host clock in ms.
     pub fn step(&mut self, tick: u32, now: i32, bodies: &mut impl Bodies) -> Vec<Packet> {
-        let Self { tuning, entries, machines, .. } = self;
+        let Self { tuning, entries, machines, limits, .. } = self;
+        let wire = IdWire::of(limits);
         let mut out = Vec::new();
         for (index, m) in machines.iter_mut().enumerate() {
             if !m.active || m.every == 0 || tick % m.every != 0 {
                 continue;
             }
             m.events.expire(now);
-            if let Some(p) = build(&*tuning, &entries[..], index, m, tick, now, bodies) {
+            if let Some(p) = build(&*tuning, &entries[..], wire, index, m, tick, now, bodies) {
                 out.push(p);
             }
         }
@@ -436,10 +482,6 @@ impl Replicator {
         }
         out
     }
-}
-
-fn slot_of(id: u32) -> usize {
-    (id & 0x3ff) as usize
 }
 
 /// A packet's effects confirmed or lost.
@@ -491,17 +533,19 @@ fn entry_priority(t: &NetTuning, m: &Machine, slot: usize, e: &Entry, now: i32) 
     )
 }
 
-/// The entry and the parents the machine lacks, own first
-/// (`0x89d20`, as tag 3 walks them).
+/// The entry and the parents the machine lacks, own first (`0x89d20`, as
+/// tag 3 walks them). A group's head takes every member, whatever the
+/// machine holds.
 fn chain(entries: &[Option<Entry>], m: &Machine, slot: usize) -> Vec<usize> {
     let mut out = vec![slot];
     let mut at = slot;
+    let group = entries[slot].as_ref().is_some_and(|e| e.head);
     while let Some(e) = entries[at].as_ref() {
         if e.parent == NO_ENTITY {
             break;
         }
         let p = slot_of(e.parent);
-        let lacks = matches!(entries[p].as_ref(), Some(pe) if pe.id == e.parent) && m.state[p] == RowState::Absent;
+        let lacks = matches!(entries[p].as_ref(), Some(pe) if pe.id == e.parent) && (group || m.state[p] == RowState::Absent);
         if !lacks {
             break;
         }
@@ -520,9 +564,14 @@ struct Oracle<'a, B> {
     m: &'a Machine,
     now: i32,
     bodies: &'a B,
+    wire: IdWire,
 }
 
 impl<B: Bodies> fill::Manager for Oracle<'_, B> {
+    fn id_bits(&self) -> u32 {
+        self.wire.bits()
+    }
+
     fn create(&mut self, row: usize, _dirty: u32) -> (f32, u32) {
         let Some(e) = self.entries[row].as_ref() else { return (0.0, 0) };
         (entry_priority(self.t, self.m, row, e, self.now).value, self.bodies.estimate(e.id, false))
@@ -559,8 +608,8 @@ fn facts(entries: &[Option<Entry>], m: &Machine) -> (Vec<fill::RowFacts>, Vec<fi
         };
         rows[slot] = fill::RowFacts { id: e.id, state, dirty: m.dirty[slot], in_flight: m.in_flight_mask[slot] };
         flags[slot] = fill::TableFlags {
-            multi: state == 1 && chain(entries, m, slot).len() > 1,
-            suppressed: false,
+            multi: e.head || (state == 1 && chain(entries, m, slot).len() > 1),
+            suppressed: e.member,
             delete_here: e.deleted,
         };
         if state != 0 {
@@ -572,9 +621,9 @@ fn facts(entries: &[Option<Entry>], m: &Machine) -> (Vec<fill::RowFacts>, Vec<fi
 
 /// `0x98150` over the entities, then the events: the candidates of one
 /// machine.
-fn gather(t: &NetTuning, entries: &[Option<Entry>], m: &Machine, now: i32, bodies: &impl Bodies) -> Vec<Candidate> {
+fn gather(t: &NetTuning, entries: &[Option<Entry>], wire: IdWire, m: &Machine, now: i32, bodies: &impl Bodies) -> Vec<Candidate> {
     let (rows, flags, order) = facts(entries, m);
-    let mut oracle = Oracle { t, entries, m, now, bodies };
+    let mut oracle = Oracle { t, entries, m, now, bodies, wire };
     let mut out = fill::fill(&rows, &flags, &order, CLIENT_ENTITIES, candidate::MAX_CANDIDATES, &mut oracle);
     for (index, pending) in m.events.waiting() {
         let mut targets = Vec::new();
@@ -605,6 +654,7 @@ fn gather(t: &NetTuning, entries: &[Option<Entry>], m: &Machine, now: i32, bodie
 
 /// The writers' view of the host's rows for one machine.
 struct Rows<'a, B> {
+    wire: IdWire,
     entries: &'a [Option<Entry>],
     state: &'a mut [RowState],
     dirty: &'a [u32],
@@ -626,9 +676,16 @@ impl<B: Bodies> tags::Entities for Rows<'_, B> {
         if e.parent == NO_ENTITY {
             return NO_ENTITY;
         }
+        if e.head || e.member {
+            return e.parent;
+        }
         let p = slot_of(e.parent);
         let lacks = matches!(self.entries[p].as_ref(), Some(pe) if pe.id == e.parent) && self.state[p] == RowState::Absent;
         if lacks { e.parent } else { NO_ENTITY }
+    }
+
+    fn wire(&self) -> IdWire {
+        self.wire
     }
 
     fn create_body(&mut self, id: u32, dirty: u32, context: u32, w: &mut Stream, reserve: i32, written: &mut u32) -> bool {
@@ -642,16 +699,18 @@ impl<B: Bodies> tags::Entities for Rows<'_, B> {
 
 /// `0x97ab0` for one machine: gather, order, write what fits, close the
 /// body, stamp the header.
+#[allow(clippy::too_many_arguments)]
 fn build(
     t: &NetTuning,
     entries: &[Option<Entry>],
+    wire: IdWire,
     index: usize,
     m: &mut Machine,
     tick: u32,
     now: i32,
     bodies: &mut impl Bodies,
 ) -> Option<Packet> {
-    let mut all = gather(t, entries, m, now, &*bodies);
+    let mut all = gather(t, entries, wire, m, now, &*bodies);
     if all.is_empty() {
         return None;
     }
@@ -660,7 +719,7 @@ fn build(
     let mut effects: Vec<Effect> = Vec::new();
     let mut events: Vec<u64> = Vec::new();
     {
-        let mut rows = Rows { entries, state: &mut m.state, dirty: &m.dirty, bodies };
+        let mut rows = Rows { wire, entries, state: &mut m.state, dirty: &m.dirty, bodies };
         let queue = &m.events;
         let _ = candidate::select(&mut all, left, |c, _| {
             let before = w.pos;
