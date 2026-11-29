@@ -135,8 +135,18 @@ timer at body `+204` is refilled by a round-to-nearest `fistp`.
 (`sim_objects::projectile::update`, object-update.md "Typed guest
 callouts"); the register-level body is its test oracle.
 
-**Projectile step `f8eb0`** (`projectile_step.rs`). `1247` bytes, 39
-calls. The body is retail's basic blocks keyed by address, one
+**Projectile step `f8eb0`** (`projectile_step.rs`). Live it is typed:
+`sim_objects::projectile_step::step`, `async` over `StepHost`, on the
+object's `ObjectRecord` (`ObjectCore` and `ProjectilePart` accessors),
+with the live host in `sim_bridge::sim_projectile::step` (the registers
+each callee reads are its table) and the update calling it in its own
+entry. The x87 sequences run on the `x87` model under the control word
+`0x027f`; every other float is `f32` in retail's operand order. The
+register-level body described next is the kernel's test oracle
+(`sim_bridge::sim_projectile::step_tests`) and keeps `store_f32` for
+the effect update.
+
+`1247` bytes, 39 calls. The body is retail's basic blocks keyed by address, one
 statement per instruction, so every instruction that sets flags, an
 `xmm` register, MXCSR or the x87 state is reproduced and the lifted
 original can take over at any return site. Frame `sub esp, 118` and

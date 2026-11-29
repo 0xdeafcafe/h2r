@@ -10,12 +10,12 @@
 //! | Callee | Registers in (all others dead) | Out |
 //! |---|---|---|
 //! | `109a00` early mover's displacement | `ebx` `&copy`, stack: object, `&displacement`, flag dword | `al`; the displacement; the copy rewritten |
-//! | `f8eb0` PROJECTILE_STEP | stack: object, `&copy` | the body |
+//! | `f8eb0` PROJECTILE_STEP | stack: object, `&copy` | the body (the typed step, `step`, run in this entry) |
 //!
 //! The copy of the velocity and the displacement sit in a [`Scratch`]
 //! block below the entry's `ESP`, as in retail's frame. The step is a
 //! body of the object table, entered through its point like any caller's.
-//! `al` is 1 over the step's `eax`, as retail returns it.
+//! The entry answers `al` = 1.
 
 use guest_layout::datum::layout::DATA;
 use guest_layout::entry::{Cx, EntryFuture, EntryResult, GuestCall, Ret};
@@ -25,13 +25,17 @@ use sim_objects::projectile::{self, Body, ProjectileHost, Vec3};
 
 use crate::callouts::{Scratch, call};
 
+pub mod step;
+
+#[cfg(test)]
+mod step_tests;
+
 /// The label of the entry.
 pub const LABEL: &str = "projectile: typed";
 
 /// The early-mover reader (docs/engine/object-update.md, "Who reads it,
 /// and when").
 const MOVER_DISPLACEMENT: u32 = 0x0010_9a00;
-const STEP: u32 = points::PROJECTILE_STEP.base;
 
 /// The copy of the velocity at `+0`, the displacement at `+c`.
 const SCRATCH: u32 = 0x20;
@@ -42,8 +46,6 @@ const DISPLACEMENT: u32 = 0xc;
 pub struct ProjectileCalls {
     pub cx: Cx,
     pub body: Body,
-    /// The step's `eax`, the high bytes of the entry's.
-    pub step_eax: u32,
 }
 
 impl ProjectileCalls {
@@ -106,8 +108,8 @@ impl ProjectileHost for ProjectileCalls {
     async fn step(&mut self, object: u32, velocity: Vec3) {
         let s = self.scratch();
         self.put(s.at(COPY), velocity);
-        let r = call(&self.cx, "projectile step f8eb0", s.below(GuestCall::new(STEP).args([object, s.at(COPY)]))).await;
-        self.step_eax = r.eax;
+        // The step is the typed kernel, run in this entry below the copy.
+        step::run(&self.cx, object, s.at(COPY), SCRATCH).await;
     }
 }
 
@@ -119,16 +121,17 @@ pub async fn update_entry(cx: Cx) -> EntryResult {
         let data = m.u32(array.wrapping_add(DATA))?;
         m.u32(data.wrapping_add((object & 0xffff) * 12 + 8))
     })?;
-    let mut host = ProjectileCalls { cx: cx.clone(), body: Body::at(body), step_eax: 0 };
+    let mut host = ProjectileCalls { cx: cx.clone(), body: Body::at(body) };
     projectile::update(&mut host, object).await;
-    Ok(Ret::new((host.step_eax & !0xff) | 1, 4))
+    Ok(Ret::new(1, 4))
 }
 
 /// The points whose register-level bodies this replaces.
-pub const REPLACED: [&points::Point; 1] = [&points::PROJECTILE_UPDATE];
+pub const REPLACED: [&points::Point; 2] = [&points::PROJECTILE_UPDATE, &points::PROJECTILE_STEP];
 
 pub(crate) fn install(b: &mut Builder) {
     b.raw().implement_async(&points::PROJECTILE_UPDATE, LABEL, |cx| -> EntryFuture { Box::pin(update_entry(cx)) });
+    b.raw().implement_async(&points::PROJECTILE_STEP, LABEL, step::entry_future);
 }
 
 #[cfg(test)]
@@ -141,6 +144,8 @@ mod tests {
     const STACK: u32 = 0x0070_0800;
     const ARRAY: u32 = 0x0071_0000;
     const BODY: u32 = 0x0072_0000;
+    const TIME: u32 = 0x0073_0000;
+    const TAGS: u32 = 0x0074_0000;
     const OBJECT: u32 = 0xe200_0001;
 
     fn put(m: &mut dyn GuestMemory, at: u32, v: Vec3) {
@@ -153,18 +158,44 @@ mod tests {
         [0, 4, 8].map(|o| f32::from_bits(m.u32(at + o).unwrap()))
     }
 
-    /// The entry over fake callees: the mover gets the copy in `ebx` and
-    /// rewrites it, the step gets the rewritten copy, and the displacement
-    /// lands on the velocity the step left.
-    #[test]
-    fn the_entry_asks_the_mover_steps_and_adds_the_displacement() {
+    /// A guest with one projectile at slot 1, a tick of no length (so the
+    /// step has no sub-step to run) and its definition: the step the
+    /// update calls in this entry loads, runs its timers and ends, with
+    /// no callout of its own.
+    fn world() -> FakeGuest {
         let mut g = FakeGuest::new();
-        g.map(points::OBJECTS.base, 4).map(STACK - 0x800, 0x1000).map(ARRAY, 0x1000).map(BODY, 0x1000);
+        g.map(points::OBJECTS.base, 4)
+            .map(points::TAG_ENTRIES.base, 4)
+            .map(points::GAME_TIME.base, 4)
+            .map(STACK - 0x800, 0x1000)
+            .map(ARRAY, 0x1000)
+            .map(BODY, 0x1000)
+            .map(TIME, 0x10)
+            .map(TAGS, 0x1000)
+            .map(0x0045_db00, 0x100)
+            .map(0x0044_ae90, 4);
         g.set_u32(points::OBJECTS.base, ARRAY).unwrap();
         g.set_u32(ARRAY + DATA, ARRAY + 0x100).unwrap();
         g.set_u32(ARRAY + 0x100 + 12 + 8, BODY).unwrap();
+        g.set_u32(points::TAG_ENTRIES.base, TAGS).unwrap();
+        g.set_u32(TAGS + 16 * 2 + 8, TAGS + 0x400).unwrap();
+        g.set_u32(BODY, 2).unwrap();
+        g.set_u32(points::GAME_TIME.base, TIME).unwrap();
+        g.set_u32(0x0045_dbc0, 1.0f32.to_bits()).unwrap();
         g.set_u32(STACK + 4, OBJECT).unwrap();
+        // The step's attachment was handled, and a tick of no length.
+        g.set_u32(BODY + 0x12c, 2).unwrap();
         put(&mut g, BODY + 0x88, [1.0, 2.0, 3.0]);
+        g
+    }
+
+    /// The entry over a fake mover: the mover gets the copy in `ebx` and
+    /// rewrites it, the step runs in the entry on the rewritten copy
+    /// (and leaves the body's velocity alone), and the displacement lands
+    /// on the velocity the step left.
+    #[test]
+    fn the_entry_asks_the_mover_steps_and_adds_the_displacement() {
+        let g = world();
         let f = |cx: Cx| -> EntryFuture { Box::pin(update_entry(cx)) };
         let mut copy = 0;
         let run = testing::run(&f, g, Regs { esp: STACK, ..Default::default() }, |c, m| match c.target {
@@ -179,38 +210,24 @@ mod tests {
                 put(m, c.args[1], [0.5, 0.25, -1.0]);
                 Regs { eax: 0x1234_5601, ..Default::default() }
             }
-            STEP => {
-                assert_eq!(c.args, [OBJECT, copy]);
-                assert_eq!(get(m, copy), [5.0, 2.0, 3.0]);
-                put(m, BODY + 0x88, [10.0, 20.0, 30.0]);
-                Regs { eax: 0xabcd_ef00, ..Default::default() }
-            }
             t => panic!("an unexpected callout {t:#x}"),
         });
-        assert_eq!(run.result, Ok(Ret::new(0xabcd_ef01, 4)));
-        assert_eq!(run.calls.len(), 2);
-        assert_eq!(get(&run.guest, BODY + 0x88), [10.5, 20.25, 29.0]);
+        assert_eq!(run.result, Ok(Ret::new(1, 4)));
+        assert_eq!(run.calls.len(), 1);
+        assert_eq!(get(&run.guest, BODY + 0x88), [1.5, 2.25, 2.0]);
     }
 
     /// Latched, with bit 14 clear: no mover, the step only.
     #[test]
     fn a_latched_projectile_only_steps() {
-        let mut g = FakeGuest::new();
-        g.map(points::OBJECTS.base, 4).map(STACK - 0x800, 0x1000).map(ARRAY, 0x1000).map(BODY, 0x1000);
-        g.set_u32(points::OBJECTS.base, ARRAY).unwrap();
-        g.set_u32(ARRAY + DATA, ARRAY + 0x100).unwrap();
-        g.set_u32(ARRAY + 0x100 + 12 + 8, BODY).unwrap();
-        g.set_u32(STACK + 4, OBJECT).unwrap();
+        let mut g = world();
         g.set_u8(BODY + 0xc1, 1).unwrap();
-        put(&mut g, BODY + 0x88, [1.0, 2.0, 3.0]);
         let f = |cx: Cx| -> EntryFuture { Box::pin(update_entry(cx)) };
-        let run = testing::run(&f, g, Regs { esp: STACK, ..Default::default() }, |c, m| {
-            assert_eq!(c.target, STEP);
-            assert_eq!(get(m, c.args[1]), [1.0, 2.0, 3.0]);
-            Regs::default()
+        let run = testing::run(&f, g, Regs { esp: STACK, ..Default::default() }, |c, _| {
+            panic!("an unexpected callout {:#x}", c.target)
         });
         assert_eq!(run.result, Ok(Ret::new(1, 4)));
-        assert_eq!(run.calls.len(), 1);
+        assert!(run.calls.is_empty());
         assert_eq!(get(&run.guest, BODY + 0x88), [1.0, 2.0, 3.0]);
     }
 }

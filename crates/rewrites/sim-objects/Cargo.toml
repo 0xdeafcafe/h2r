@@ -13,7 +13,8 @@ guest-layout = { path = "../../hooking/guest-layout" }
 sim-core.workspace = true
 # The slot pool, section kinds and save format the object table is held in.
 sim-world.workspace = true
-# The x87 model the movement's trig and double-rounded sums run on.
+# The x87 model: the movement's trig and double-rounded sums and the
+# projectile step's `fsin` and `fcos`.
 x87.workspace = true
 
 [features]
