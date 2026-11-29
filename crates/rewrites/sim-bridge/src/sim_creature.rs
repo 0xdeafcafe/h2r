@@ -7,7 +7,9 @@
 //! the AI callees fill through pointers is the retail function's own, at the
 //! same place under the entry's `esp` (`Scratch`, rounded up and aligned to
 //! the entry's `esp`). `118b10` and its callee `211680` (with `290190`'s
-//! body) and `119c10` are Rust: `sim_objects::creature::{state_flag, take_pending, parent::parent_check}`.
+//! body), `119c10` and the world position `b9dd0` are Rust:
+//! `sim_objects::creature::{state_flag, take_pending, parent::parent_check}`,
+//! `sim_objects::world_position`.
 //!
 //! | Entry | In | Out |
 //! |---|---|---|
@@ -16,7 +18,6 @@
 //!
 //! | Callee | In | Out |
 //! |---|---|---|
-//! | `b9dd0` | `eax` object, `esi` `&position` | the position |
 //! | `118f90` | `edx` block | the block |
 //! | `119380` | stack: object, `&block` | `al`; the block |
 //! | `1197b0` | stack: object | |
@@ -56,6 +57,7 @@ use guest_layout::points;
 use hooks::Builder;
 use sim_effects::damage;
 use sim_objects::creature::parent::{QUERY_CAPACITY, QUERY_LISTS, QUERY_TYPES, RAY_FLAGS};
+use sim_objects::world_position;
 use sim_objects::creature::{self, CreatureHost, NONE, POST_FRAME, UPDATE_FRAME};
 
 use crate::callouts::{Scratch, call};
@@ -146,7 +148,18 @@ impl CreatureHost for CreatureCalls {
     }
 
     async fn world_position(&mut self, object: u32, out: u32) {
-        self.go("creature world position", GuestCall::new(points::OBJECT_WORLD_POSITION.base).eax(object).esi(out)).await;
+        // `b9dd0`, typed.
+        let words = world_position::world_position(
+            &|a, n| match n {
+                1 => u32::from(self.read8(a)),
+                2 => u32::from(self.read16(a)),
+                _ => self.read32(a),
+            },
+            object,
+        );
+        for (i, w) in words.iter().enumerate() {
+            self.put(out + 4 * i as u32, &w.to_le_bytes());
+        }
     }
     async fn frame_init(&mut self, block: u32) {
         self.go("creature frame init 118f90", GuestCall::new(FRAME_INIT).edx(block)).await;
@@ -306,7 +319,6 @@ pub async fn creature_post_update(cx: Cx) -> EntryResult {
 
 /// The guest functions the kernels call, declared so the lift keeps them.
 const CALLS: &[u32] = &[
-    points::OBJECT_WORLD_POSITION.base,
     FRAME_INIT,
     ATTACHMENTS,
     UNPARENTED,

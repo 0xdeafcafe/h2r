@@ -10,7 +10,7 @@
 //!
 //! The frame the retail function made below its `ESP` (`c0` bytes) is a
 //! [`Scratch`] at retail's offsets: the vector `bc190` makes at `+14`, the
-//! origin `b9dd0` makes at `+28`, the effect record (`d6660`'s bytes, written in Rust) at `+34`
+//! origin `sim_objects::world_position` (`b9dd0`) makes at `+28`, the effect record (`d6660`'s bytes, written in Rust) at `+34`
 //! (its word `+7c` none at `+b0`), the location `ba300` makes at `+50`
 //! and the record's floats at `+3c`, `+58` and `+88` (`+b8`: a byte, 4).
 //! The callees' registers are the table in `sim_objects::item`'s docs.
@@ -22,6 +22,7 @@ use hooks::Builder;
 use sim_effects::damage;
 use sim_objects::ObjectRecord;
 use sim_objects::item::{self, Constants, Definition, ItemHost};
+use sim_objects::world_position;
 
 use crate::callouts::Scratch;
 use crate::sim_vehicle::{K_ONE, NONE, VehicleCalls};
@@ -50,7 +51,6 @@ const ATTACHED_MOVE: u32 = 0x0010_d710;
 const FALL: u32 = 0x0010_cf80;
 const DAMPED: u32 = 0x0010_d5f0;
 const BEFORE_DELETE: u32 = 0x000b_c190;
-const ORIGIN_CALL: u32 = 0x000b_9dd0;
 const LOCATION_CALL: u32 = 0x000b_a300;
 const EFFECT_NEW: u32 = 0x000d_6c80;
 const DELETE_EFFECT: u32 = 0x0017_6780;
@@ -68,7 +68,6 @@ pub const GUEST_CALLS: &[u32] = &[
     DAMPED,
     points::OBJECT_WAKE_FOR_POST.base,
     BEFORE_DELETE,
-    ORIGIN_CALL,
     LOCATION_CALL,
     EFFECT_NEW,
     DELETE_EFFECT,
@@ -171,9 +170,19 @@ impl ItemHost for ItemCalls {
 
     async fn origin(&mut self, body: &mut ObjectRecord, object: u32) -> [u32; 3] {
         self.0.put16(self.s(RECORD_NONE), 0xffff);
-        let call = GuestCall::new(ORIGIN_CALL).eax(object).esi(self.s(ORIGIN));
-        self.0.on(body, "item origin b9dd0", call).await;
-        self.words(self.s(ORIGIN))
+        // `b9dd0`, typed: the body the kernel holds is written out first.
+        self.0.flush(body);
+        let h = &self.0;
+        let words = world_position::world_position(
+            &|a, n| match n {
+                1 => u32::from(h.u8_at(a)),
+                2 => u32::from(h.u16_at(a)),
+                _ => h.u32_at(a),
+            },
+            object,
+        );
+        self.0.put(self.s(ORIGIN), &words);
+        words
     }
 
     async fn effect_record(&mut self, _body: &mut ObjectRecord, link: u32) {

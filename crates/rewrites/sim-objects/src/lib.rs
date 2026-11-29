@@ -52,6 +52,7 @@ pub mod view;
 pub mod wake;
 pub mod wake_table;
 pub mod walk;
+pub mod world_position;
 pub mod writers;
 // Slice 4: the bounds arithmetic.
 pub mod bounds;
