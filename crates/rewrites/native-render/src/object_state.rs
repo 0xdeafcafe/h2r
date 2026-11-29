@@ -426,7 +426,7 @@ mod tests {
         let writes = LayerBlendColor::take(&mut imp).unwrap().unwrap();
         let entry = EntryStates(vec![(R::BlendColor, held)]);
         let view = frame_scene::LayerInputs::default();
-        let lighting = frame_scene::Lighting { words: [0; 30], root: Some(0.25f32.to_bits()) };
+        let lighting = frame_scene::Lighting { words: [0; 30], root: Some(0.25f32.to_bits()), functions: Default::default() };
         let shader = crate::object_lighting::ShaderValues { scalar_21: 0.5f32.to_bits(), ..Default::default() };
         assert_eq!(writes.resolve(&imp, &entry, &view, Some(&lighting), shader, crate::object_program_gpu::LayerState::GuestPrefix).unwrap().value, 0x4003_4567);
         assert!(writes.resolve(&imp, &entry, &view, None, shader, crate::object_program_gpu::LayerState::GuestPrefix).unwrap_err().contains("Scalar(37)"));

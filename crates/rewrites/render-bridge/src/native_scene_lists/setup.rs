@@ -2,6 +2,7 @@
 //! cache writes staged until the last child has been visited.
 
 mod adjust;
+mod functions;
 mod lighting;
 mod overlay;
 mod palette;
@@ -533,6 +534,7 @@ fn model_records(
         tags: ptr(m, TAGS)?, objects, frame: m.u32(FRAME)?, vis: MAIN_VIS,
         kind: 0, retry: false, lod, private: true, geometry,
     };
+    let tags = scene.tags;
     let (opacity, _) = lod_bytes(m, scene.tags, handle, body, distance, radius)?;
     // The display gather supplies the object set, without the optional
     // secondary clipping plane, restriction list, or cluster subpart mask.
@@ -640,6 +642,7 @@ fn model_records(
             parts: parts.get_mut(i as usize).map(std::mem::take).unwrap_or_default(),
         });
     }
+    functions::fill(&overlay, tags, &mut models);
     Ok(models)
 }
 

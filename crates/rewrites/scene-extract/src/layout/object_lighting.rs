@@ -119,7 +119,7 @@ impl LightingRead for Lighting {
         for (i, w) in words.iter_mut().enumerate() {
             *w = mem.read_u32(at.checked_add(4 * i as u32)?)?;
         }
-        Some(Self { words, root: root_value(mem, words[0]) })
+        Some(Self { words, root: root_value(mem, words[0]), functions: Default::default() })
     }
 }
 
@@ -398,7 +398,7 @@ mod tests {
         assert!(reads_lighting(1 << 15, 0) && reads_lighting(0, 1 << 23));
         assert!(!reads_lighting(1 << 5, 1 << 21));
         let d = Defaults::default();
-        let l = Lighting { words: [0; WORDS], root: Some(0) };
+        let l = Lighting { words: [0; WORDS], root: Some(0), functions: Default::default() };
         for input in 0..64 {
             let ported = vector_input(input, Some(&l), &d, ShaderValues::default()).is_some();
             assert_eq!(ported, LIGHTING_VECTORS & (1u64 << input) != 0, "vector input {input}");
@@ -457,7 +457,7 @@ mod tests {
         assert_eq!(f(handle(0x8002, 3)), Some(0.0), "wrong salt");
         assert_eq!(f(handle(0x8001, 9)), Some(0.0), "past the count");
         assert_eq!(f(u32::MAX), Some(0.0));
-        let l = Lighting { words: [0; WORDS], root: f(handle(0x8003, 2)).map(f32::to_bits) };
+        let l = Lighting { words: [0; WORDS], root: f(handle(0x8003, 2)).map(f32::to_bits), functions: Default::default() };
         let d = Defaults::default();
         assert_eq!(v(vector_input(40, Some(&l), &d, ShaderValues::default())), [0.25; 3]);
         assert_eq!(scalar_input(37, Some(&l)), Some(0.25f32.to_bits()));
@@ -478,7 +478,7 @@ mod tests {
             &[(0x8001, 0x0072_0000, true, handle(0x8002, 1), 0.0), (0x8002, 0x0072_1000, true, handle(0x8001, 0), 0.0)],
         );
         assert_eq!(root_value(&m, handle(0x8001, 0)), None);
-        let l = Lighting { words: [0; WORDS], root: None };
+        let l = Lighting { words: [0; WORDS], root: None, functions: Default::default() };
         assert_eq!(vector_input(40, Some(&l), &Defaults::default(), ShaderValues::default()), None);
     }
 }

@@ -533,7 +533,7 @@ mod tests {
         let mut words = [0u32; frame_scene::LIGHTING_WORDS];
         words[0x64 / 4] = slot_0;
         words[0x74 / 4] = 1;
-        Lighting { words, root: None }
+        Lighting { words, root: None, functions: Default::default() }
     }
 
     #[test]
