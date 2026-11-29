@@ -86,10 +86,9 @@ const OVERHEAT_EFFECT: u32 = 0x000b_a7f0;
 const FTOL: u32 = 0x0032_2b0c;
 
 /// Every guest function the typed entry calls that stays lifted. `FIRST`, `OWNER`,
-/// `VALUE_STARTED`, `OVERHEAT_OWNER` and `EFFECT_NEW` are typed entries
+/// `VALUE_STARTED`, `OVERHEAT_OWNER`, `EFFECT_NEW` and `CHARGE` are typed entries
 /// (`sim_weapon_fire`), reached through their hooks.
 pub const GUEST_CALLS: &[u32] = &[
-    CHARGE,
     READY,
     GRAPH,
     ANIMATE,

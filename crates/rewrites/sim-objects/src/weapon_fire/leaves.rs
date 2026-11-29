@@ -9,6 +9,7 @@
 //! | `101690` | stack: weapon; `ret 4` | `al` the weapon is in its unit's hands |
 //! | `106400` | `eax` weapon; stack: strict byte; `ret 4` | `eax` the entry-shape test, over the tag slot |
 //! | `106320` | `edi` record (unit, seat) | `al` the unit may fire from the seat |
+//! | `d1490` | `eax` unit, `esi` weapon | `xmm0` the unit's charge fraction for the weapon, 0 to 1 |
 //!
 //! `101690` and `106320` leave the rest of `eax` as their last callee or
 //! shifted flag word left it; no caller reads above `al`, so those kernels
@@ -19,7 +20,12 @@ use guest_layout::entry::GuestCall;
 
 use super::{NONE, addr, body};
 use crate::callout::{Callout, bit};
-use crate::damage::guest::{GuestMem, unit_kind};
+use crate::damage::guest::{GuestMem, ONE, unit_kind};
+
+/// The clock record's pointer; its `f32` `+4` is the seconds per tick.
+pub const CLOCK: u32 = 0x0051_0c54;
+/// `[45df2c]`: the charge scale.
+pub const CHARGE_SCALE: u32 = 0x0045_df2c;
 
 /// `101f20 (eax: weapon) -> eax`: the holder handle while flags `+12c` bit 0
 /// is set.
@@ -138,4 +144,33 @@ pub async fn seat_test<H: Callout>(h: &mut H, record: u32) -> bool {
         }
     }
     found
+}
+
+/// `d1490 (eax: unit, esi: weapon) -> xmm0`. The unit's byte `+1fb` (when
+/// the weapon is its primary, the slot `+212` names it in `+218`) or `+1fa`
+/// is a count of ticks; a zero count answers 0, else the count times the
+/// clock's seconds per tick and the charge scale, clamped to 0..1. No unit or
+/// no weapon answers 1.
+pub fn charge<H: GuestMem + ?Sized>(h: &H, unit: u32, weapon: u32) -> f32 {
+    let one = h.f32_at(ONE);
+    if unit == NONE || weapon == NONE {
+        return one;
+    }
+    let b = h.body(Datum(unit));
+    let slot = h.read_u8(b.wrapping_add(0x212)) as i8 as i16;
+    let primary = if slot == -1 { NONE } else { h.read_u32(b.wrapping_add(0x218).wrapping_add((i32::from(slot) as u32).wrapping_mul(4))) };
+    let byte = h.read_u8(b.wrapping_add(if primary == weapon { 0x1fb } else { 0x1fa }));
+    if byte == 0 {
+        return 0.0;
+    }
+    let clock = h.read_u32(CLOCK);
+    let x = f32::from(byte) * h.f32_at(clock.wrapping_add(4));
+    let x = x * h.f32_at(CHARGE_SCALE);
+    if 0.0 > x {
+        0.0
+    } else if x > one {
+        one
+    } else {
+        x
+    }
 }

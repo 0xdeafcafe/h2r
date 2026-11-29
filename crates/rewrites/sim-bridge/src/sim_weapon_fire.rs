@@ -17,6 +17,7 @@
 //! | `15cca0` | stack: object, byte | `eax` |
 //! | `fa100` | `ecx` projectile | none |
 //! | `109e00` | stack: object, out, flag | `al` |
+//! | `d1490` | `eax` unit, `esi` weapon | `xmm0` |
 //!
 //! The guest callees they run are the typed lookup `badc0` and the unit's
 //! `cd660` and `cbd50`.
@@ -34,7 +35,7 @@ use crate::sim_damage_appliers::callees::Rt;
 pub const LABEL: &str = "weapon fire: typed";
 
 /// The points whose lifted bodies these replace.
-pub const REPLACED: [&points::Point; 12] = [
+pub const REPLACED: [&points::Point; 13] = [
     &points::WEAPON_HELD_BY,
     &points::WEAPON_OWNER,
     &points::WEAPON_IN_HANDS,
@@ -47,6 +48,7 @@ pub const REPLACED: [&points::Point; 12] = [
     &points::WEAPON_SHOT_RECORD,
     &points::BARREL_PROJECTILE,
     &points::OBJECT_SUPPORT_VELOCITY,
+    &points::WEAPON_CHARGE,
 ];
 
 /// The guest callees the entries run, declared so the lift keeps them. The
@@ -175,6 +177,15 @@ pub async fn support_velocity(cx: Cx) -> EntryResult {
     Ok(Ret::new(u32::from(ok), 12))
 }
 
+/// `d1490 (eax: unit, esi: weapon) -> xmm0`. `eax` is whatever the last
+/// instruction left, which no caller reads.
+pub async fn charge(cx: Cx) -> EntryResult {
+    let e = cx.entry();
+    let rt = Rt::new(&cx, e.esp);
+    let fraction = leaves::charge(&rt, e.eax, e.esi);
+    Ok(Ret::new(e.eax, 0).with_xmm0(fraction))
+}
+
 macro_rules! boxed {
     ($f:path) => {
         |cx: Cx| -> EntryFuture { Box::pin($f(cx)) }
@@ -195,6 +206,7 @@ pub(crate) fn install(b: &mut Builder) {
     b.raw().implement_async(&points::WEAPON_SHOT_RECORD, LABEL, boxed!(shot_record)).replaces_guest();
     b.raw().implement_async(&points::BARREL_PROJECTILE, LABEL, boxed!(barrel_projectile)).replaces_guest();
     b.raw().implement_async(&points::OBJECT_SUPPORT_VELOCITY, LABEL, boxed!(support_velocity)).replaces_guest();
+    b.raw().implement_async(&points::WEAPON_CHARGE, LABEL, boxed!(charge)).replaces_guest();
 }
 
 #[cfg(test)]

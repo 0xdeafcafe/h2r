@@ -167,3 +167,44 @@ fn seat_test_matches() {
         }
     }
 }
+
+const CLOCK_AT: u32 = 0x0060_d000;
+
+fn charge_fn(cx: Cx) -> EntryFuture {
+    Box::pin(charge(cx))
+}
+
+#[test]
+fn charge_matches() {
+    use sim_objects::weapon_fire::leaves::{CHARGE_SCALE, CLOCK};
+    let f = |v: f32| v.to_bits().to_le_bytes().to_vec();
+    for unit in [NONE, PARENT] {
+        for weapon in [NONE, WEAPON, GRAND] {
+            for slot in [0xffu8, 0, 1, 2] {
+                for (fa, fb) in [(0u8, 0u8), (1, 200), (200, 1), (255, 255)] {
+                    for seconds in [0.0f32, 0.5, 2.0] {
+                        for scale in [0.5f32, 1.0, -1.0, 0.004] {
+                            let mut w = world([0; 3]);
+                            put8(&mut w, body(2) + 0x212, slot);
+                            for k in 0..3u32 {
+                                put(&mut w, body(2) + 0x218 + 4 * k, if k == 0 { WEAPON } else { GRAND });
+                            }
+                            put8(&mut w, body(2) + 0x1fa, fa);
+                            put8(&mut w, body(2) + 0x1fb, fb);
+                            put(&mut w, CLOCK, CLOCK_AT);
+                            w.push((CLOCK_AT + 4, f(seconds)));
+                            w.push((CHARGE_SCALE, f(scale)));
+                            w.push((0x0045_dbc0, f(1.0)));
+                            let r = Regs { esi: weapon, ..regs(unit) };
+                            let case = Case { point: points::WEAPON_CHARGE.base, writes: &w, regs: r, stack: &[], stubs: &[], watch: &[] };
+                            let name = format!("d1490 {unit:#x} {weapon:#x} {slot:#x} {fa} {fb} {seconds} {scale}");
+                            if !check_masked(&name, &case, &charge_fn, 0) {
+                                return;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
