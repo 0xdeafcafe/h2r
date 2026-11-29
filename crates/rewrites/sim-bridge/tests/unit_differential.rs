@@ -390,7 +390,10 @@ mod anim {
             c(0x10eef0, 1, &[EAX, DL], &[], &[]),
             c(0x1cb5f0, 4, &[EAX], &[], &[]),
             c(0x1cb680, 0, &[EAX], &[], &[]),
-            c(0x1daea0, 1, &[EDX], &[], &[]),
+            // `1daea0` (the clip's element) is the lifted body on one side and
+            // Rust on the other, over the graph `dress` writes; what both
+            // call is the preload under it.
+            c(0x1dd9d0, 1, &[EDX], &[], &[]),
             c(0xe6a20, 2, &[EAX, ESI], &[], &[]),
             c(0xe6b00, 3, &[EBX], &[(1, 0), (2, 0)], &[(Src::Arg(1), 1), (Src::Arg(2), 1)]),
             c(0xbfc90, 0, &[ECX], &[], &[]),
@@ -435,7 +438,6 @@ mod anim {
             let mut r = Rng(u64::from(m) | 1);
             match s.target {
                 0x10eef0 | 0x10f5f0 => pool[(m as usize) % pool.len()],
-                0x1daea0 => RECORD_BLOCK,
                 0x1c7450 => {
                     // Callbacks are allowed to replace the live primary clip
                     // or move the loop start on the outgoing element.
@@ -478,6 +480,12 @@ mod anim {
     pub fn dress(mem: &mut FlatMemory, r: &mut Rng) -> Vec<u32> {
         let pool = names(mem);
         let b = UNIT_BODY;
+        // Each definition's graph: its element array (`+0x30`) is the record
+        // block, so the element of a clip whose element half is 0 is the
+        // block the stub callees below are given (`1daea0` reads the graph).
+        for d in 0..4u32 {
+            put(mem, DEFS + d * 0x400 + 0x30, RECORD_BLOCK);
+        }
         let any = |r: &mut Rng, pool: &[u32]| if r.below(4) == 0 { r.next() } else { r.pick(pool) };
         // The core: the parent, the body kind, the damage flags, and the
         // offsets of the blocks and the record word.
