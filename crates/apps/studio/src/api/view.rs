@@ -281,7 +281,10 @@ pub fn stats(app: &mut App, _p: &P) -> Reply {
 
 /// The open map's level on the native renderer: the Lighting mode, each
 /// BSP's draws, batches, materials, lightmap pages, draws left out for a
-/// missing picture and sections that did not decode, and why any BSP did
+/// missing picture, lit draws drawn with a white page for a page that did
+/// not decode (`pageless`), sections that did not decode, every part the
+/// GPU sets leave out or the draw skips by `layer N: material M: cause`
+/// (`parts_refused`, `NativeLoad::parts_refused`), and why any BSP did
 /// not load.
 pub fn native_stats(app: &App) -> Value {
     let session = &app.session;
@@ -299,7 +302,9 @@ pub fn native_stats(app: &App) -> Value {
                 "materials": s.materials,
                 "lightmap_pages": s.lightmap_pages,
                 "untextured": s.untextured,
+                "pageless": s.pageless,
                 "failed_sections": s.failed_sections,
+                "parts_refused": l.parts_refused(),
                 "lightmap_error": l.lightmap_error,
                 "base_look": base_look_stats(l),
                 "layers": layer_stats(l),
@@ -344,7 +349,7 @@ fn base_look_stats(load: &scenario_edit::native_view::NativeLoad) -> Value {
     }
 }
 
-/// One BSP's world layers 1, 3, 5, 7, 8 and 20 (`NativeLayers`): the
+/// One BSP's world layers 1, 3, 5, 7, 8, 15 and 20 (`NativeLayers`): the
 /// world materials that did not resolve, by cause, and for each layer
 /// the materials whose passes compiled, those drawn and their parts,
 /// every other material's cause with how many, and (layer 3) the parts
