@@ -1090,8 +1090,14 @@ mod setup_tests {
         let (mut m, _) = fixture();
         // Half way between the model's near distances: the visible byte
         // is half of one (`lod_bytes`), which the record keeps as its fade.
-        m.put_f32(ROOT + 0x30, 100_000.0)
+        // The fixture's bodies carry the force-full-LOD bit (1 << 19), which
+        // skips the fade; the root clears it.
+        m.put_u32(ROOT + 4, 1 << 24)
+            .put_f32(ROOT + 0x30, 100_000.0)
             .put_f32(ONE, 1.0)
+            .put_f32(FADE_SPAN_SCALE, 2.0)
+            .put_f32(FADE_MIN, 0.01)
+            .put_f32(LOD_FRACTION_MAX, 1.0)
             .put_f32(BYTE_SCALE, 255.0)
             .put_f32(HLMT + 0x28, 200_000.0)
             .put_f32(HLMT + 0x2c, 0.0);

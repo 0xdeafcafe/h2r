@@ -1481,11 +1481,12 @@ fn the_replaced_list_is_written_for_the_prune_report() {
 }
 
 /// What the retail plan must replace at least, and what the walk must then
-/// leave out. ESTIMATES, not yet measured: 84 replaced (72 measured, plus
-/// the twelve render hooks newly marked `replaces_guest`) and about 52 KB
-/// left out (46.7 KB measured, plus about 5.3 KB from `--prune-report` over
-/// the render-bridge list). Raised as more of the guest goes.
-const MIN_REPLACED: usize = 80;
+/// leave out. MIN_REPLACED is measured: 72 entries are replaced in every
+/// profile (`the_replacing_features_are_replaced_in_every_profile`); the
+/// twelve render hooks marked `replaces_guest` since add none to that count.
+/// MIN_DROPPED_BYTES is still an ESTIMATE (46.7 KB measured before those
+/// marks, about 52 KB with them). Raised as more of the guest goes.
+const MIN_REPLACED: usize = 72;
 const MIN_DROPPED_BYTES: u32 = 50_000;
 
 /// Every full replacement counts (docs/lifter/lift-pruning.md, "The

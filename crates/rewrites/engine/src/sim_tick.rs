@@ -1257,7 +1257,11 @@ mod tests {
         // The callee's own sets, around the one guest call; the row has no seam of its own.
         assert_eq!(
             *d.log.0.lock().unwrap(),
-            ["before test_callee [objects, rng]", "call", "after test_callee [rng]"]
+            [
+                r#"before test_callee ["rng", "objects"]"#,
+                "call",
+                r#"after test_callee ["rng"]"#
+            ]
         );
     }
 
