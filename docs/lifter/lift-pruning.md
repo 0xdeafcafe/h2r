@@ -107,6 +107,17 @@ owner, since interior entries register against the canonical owner.
 | tail transfer to another entry: jump, branch, fall-through | the same CFG; `ir::Dest::tail` in the lift |
 | switch case landing on another entry | `Analysis::jump_tables` |
 
+A stored word that lands strictly inside a replaced entry's body is not a
+root when it is neither the entry nor one of the body's CFG interior
+entries (`Graph::jump_targets`, a real jump or switch target). A word equal
+to the entry is answered by the hook, and a word that merely equals an
+instruction start (a constant such as `0x13f17`) is no evidence anything
+enters there. Such a word keeps nothing; a real interior entry still keeps
+its owner. The XBE entry is never cut, so its words still root. What this
+drops stays safe through the pruned table: its ranges cover every byte of a
+dropped body, so an indirect jump to any address inside one stops by name
+(see "Boot safety").
+
 An unresolved indirect call or jump adds no edge. It can reach only an
 address something stored, and every stored code address is a root or held
 by a function that is.
@@ -310,6 +321,8 @@ count on the plan alone.
 | and the D3D range cold | 67 | 234 | 66.1 KB |
 | D3D out of the lift, before the render marks below | 72 | 162 | 46.7 KB |
 | with the twelve render marks below | estimate 84; to fill after a run | to fill | estimate 52 KB; to fill |
+| the twelve render marks, coincidental stored words held (before the rule above) | 84 | 65 | 20.3 KB |
+| and the rule above | to fill after a run | to fill | to fill |
 
 Of 18647 functions. The rest stay because kept guest code still calls
 them or a data table names them; kept callers still reach 150 functions
