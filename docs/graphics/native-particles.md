@@ -377,7 +377,7 @@ with the native renderer (`impl.render.native`).
 ```mermaid
 flowchart LR
   W[walk entry] -->|callback 0x00224550| K[known refusal?]
-  W -->|other callback| G[guest walk]
+  W -->|other callback| X
   K -->|name| X[panic]
   K -->|none| B[births]
   B -->|Err name| X
@@ -410,7 +410,7 @@ image).
 |---|---|
 | `taken`, `particles` | walks answered, and their births |
 | `refused` (a gap, `particle walk 0x00175610 refused: <name>`; `fault` panics) | the walk's, the mirror's or the host's refusal, named in the log: `fault`, `no_host`, `no_bitmap`, `tag_unread`, `bitmap_unread`, `sprite_pages`, `map_name`, `map_unopened`, `template_<part>` (a template not drawn, by its path's last part), `template_unnamed`, `bitmap_tag`, `bitmap_decode`, or `particle_definition`'s |
-| `other_callback` | walks with another callback, left to the guest |
+| `other_callback` | walks with a callback other than `0x00224550` (`0x00224fd0` draws a particle as a model part): a gap, `particle walk 0x00175610 refused: callback_<address>`, the walk answered with no particles; also counted `refused` |
 | `write_fault` | a block write that faulted after the host took the batches |
 | `unpublished`, `unbuilt` | batches dropped unsealed, and batches whose system a map change let go |
 

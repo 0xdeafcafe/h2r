@@ -19,6 +19,7 @@ fn no_parent_update_skip() {
     assert_eq!(plan.chains.len(), 3 + 6 + 2 + 2 + 3 + 1);
     let walk = plan.chains.get(&WALK.base).expect("the walk's chain");
     assert_eq!(walk.point.base, engine::particle_walk::ENTRY);
+    assert!(walk.implement.as_ref().is_some_and(|h| h.replaces_guest()), "no callback runs the guest walk");
     use guest_layout::points::scene_effects::{EFFECT_LAYERED_A, EFFECT_LAYERED_B, FLARE_REFLECTION_DRAW};
     for point in [EFFECT_LAYERED_A, EFFECT_LAYERED_B] {
         assert!(!plan.chains.contains_key(&point.base), "layered geometry belongs to transparents");
