@@ -401,7 +401,7 @@ they are shown, as kill medals are worked out from kills.
   lines show as they did (supposed: a mode forced off by
   `superbounce.set` is not in the film). The film's
   summary carries the counts to the film list and the post-game panels
-  (`theater_ui::adapter`), and the web Theater reads the `Superbounce` and
+  (`theater_ui::adapter`), and the Viewer reads the `Superbounce` and
   `Bounced` records as it reads the kills, and derives their medals.
 
 ### The agent API

@@ -261,7 +261,7 @@ only (ai-networking.md "Join in progress"). When that lifts, the first
   re-derives the HUD. The feature's hooks are in `simulation_hooks`.
 - **Cues and show changes are also recorded** as tagged records at their
   tick in the film's `TICK` stream, beside the actor channel's records
-  (ai-networking.md "Theater"), so Web Theater captions a message
+  (ai-networking.md "Theater"), so the Viewer captions a message
   without a VM.
 - **A client's film** holds the `Show` and `Cue` records it received.
 - **A bot order is not replayed.** Playback reads each seat's recorded

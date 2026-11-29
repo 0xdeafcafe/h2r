@@ -1,4 +1,4 @@
-# Damage and combat effects in the game viewer
+# Damage and combat effects in the Viewer
 
 Status: Partly built. Damage bars, ticks and kill confirms are available. The shared combat-effects pool and derived effects are designs.
 Code: `web/src/viewer/effects3d.ts` (`Effects3D`), `web/src/viewer/projectiles.ts`, `web/src/map/events.ts` (`HitQueue`), `web/src/map/render.ts` (`drawHit`), `web/src/api/film-fx.ts`. Tests: `web/test/`.
@@ -14,7 +14,9 @@ sheet or model from the game is used, and no picture file at all.
 
 The one
 rule: an effect is drawn only for something the data says happened, at the
-place the data puts it.
+place the data puts it. The Viewer derives effects from low-fidelity data;
+Theater draws the effects the film recorded, each start with its seed and
+inputs ([theater-design.md](../game/theater-design.md#the-state-track)).
 
 ## How it works
 
@@ -118,7 +120,7 @@ tick only.
 | Host film (finished games that have one) | `barrel` (the muzzle and aim of each shot), `impact` and `blast` (a damage report's origin and direction), `terminal` (where a projectile ended, and its velocity) | `crates/live/live-telemetry/src/impacts.rs`, `web/src/api/film-fx.ts`, `FilmEffect` |
 
 Frames reach every viewer: a live game, a recording, a replay tab. The
-host film is the exact tier, present for some finished games. Each effect
+host film's recorded effect events are the exact source, present for some finished games. Each effect
 below names its frames-only derivation first and what the film sharpens.
 
 ### The effects

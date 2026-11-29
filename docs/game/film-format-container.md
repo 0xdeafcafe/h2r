@@ -1,6 +1,6 @@
 # Film format: the unified container and its records
 
-The version 3 container, keyframes, determinism, event records, size targets and live storage. Part of [film-format.md](film-format.md).
+The version 3 stats container: its layout, event and pose records, seeking, size targets and live storage; and the checks, camera selection and keyframes that the film file shares with it. Part of [film-format.md](film-format.md).
 
 ## Unified container, version 3
 
@@ -190,101 +190,59 @@ its first kill and in no teabag (`film::events::medals::Incel`,
 
 ## Keyframes and seeking
 
-Neither file holds a keyframe or a seek index for the simulation. The
-player reaches a tick by simulating to it, from the game start or from a
-game-state snapshot it took earlier in the same viewing session
-([theater-design.md](theater-design-recording-playback.md#seek)). The stats stream's `scene`
-checkpoints are for the web viewer's poses and restore nothing in the
-engine.
+The stats stream holds no simulation keyframe. Its `scene` checkpoints (see `CIDX` above) serve the Viewer's poses: load the chunks from `scene` to the target and apply the sparse changes in order.
+
+Theater's keyframes are the film file's state track ([film-format.md](film-format.md#the-state-track), design): a keyframe, then deltas, decoded forward to the target tick. Both products seek the same way, nearest keyframe at or before the target, then forward ([theater-design.md](theater-design.md#playback)).
+
+The determinism test reaches a tick by simulating to it, from the game start or from a game-state snapshot taken earlier in the same viewing session ([theater-design-recording-playback.md](theater-design-recording-playback.md#seek)).
 
 ## Determinism and verification
 
-A film plays when four things equal the recording's: the XBE (SHA-256),
-the simulation contract, the simulation hook digest, and the map's bytes
-(SHA-256). The variant, the players and the simulation-scope settings are
-in the film and are applied from it. A converted Halo 1 or mod map with
-the same display name can have different bytes; the digest decides.
+Status: the determinism test is built. Theater does not gate on it.
 
-- **The simulation contract** is `compatibility::SIMULATION_ABI`. It
-  covers what the simulation computes from a start state and its
-  updates. A change that alters that must change the contract.
-- **The hook digest** (`compatibility::hook_digest`) is a SHA-256 of the
-  installed simulation hook chains in execution order and the core game,
-  clock, player and object table addresses. The player compares it after
-  installing its features.
-- **Not compared:** the native image stamp and target, the render hook
-  groups, the telemetry observers, the scheduler's budget, the features
-  that do not hook the simulation, and anything of the recorder's disk.
-  Editing Live, the web viewer, codecs, diagnostic labels or
-  documentation leaves a film playable.
+A film plays in the determinism test when four things equal the recording's: the XBE (SHA-256), the simulation contract, the simulation hook digest, and the map's bytes (SHA-256). The variant, the players and the simulation-scope settings are in the film and are applied from it. A converted Halo 1 or mod map with the same display name can have different bytes; the digest decides. State playback needs the map's digest and the track's format, not the simulation contract.
 
-The checks in playback, in order:
+- **The simulation contract** is `compatibility::SIMULATION_ABI`. It covers what the simulation computes from a start state and its updates. A change that alters that must change the contract.
+- **The hook digest** (`compatibility::hook_digest`) is a SHA-256 of the installed simulation hook chains in execution order and the core game, clock, player and object table addresses. The player compares it after installing its features.
+- **Not compared:** the native image stamp and target, the render hook groups, the telemetry observers, the scheduler's budget, the features that do not hook the simulation, and anything of the recorder's disk. Editing Live, the web viewer, codecs, diagnostic labels or documentation leaves a film playable.
+
+The checks, in order:
 
 1. The start hash, before the first update is applied.
 2. The tick count against the record's index, at every update.
-3. Sixteen bits of the gameplay digest after every tick. It covers the
-   gameplay the sim harness observes, including the random word and
-   player state.
+3. Sixteen bits of the gameplay digest after every tick. It covers the gameplay the sim harness observes, including the random word and player state.
 4. The whole 64-bit gameplay digest at the end of every chunk.
 
-Playback reports the first observed divergence and its tick, and stops
-there. The render steps the shared random word, so a recording and a
-playback both draw every world frame inside the private stream
-(`render_rng.rs`); a film checks the same at any render cadence,
-`--render-every 0` included.
+The test reports the first observed divergence and its tick, and stops there. The render steps the shared random word, so a recording and a replay both draw every world frame inside the private stream (`render_rng.rs`); a film checks the same at any render cadence, `--render-every 0` included.
 
-Live clip endpoints use the guest match clock. A film tick is the guest's
-tick count minus the header's first tick count plus one, so the in-game
-player translates an endpoint with one subtraction. Local clip markers
-use film ticks.
+Live clip endpoints use the guest match clock. A film tick is the guest's tick count minus the header's first tick count plus one, so the in-game player translates an endpoint with one subtraction. Local clip markers use film ticks.
 
 ## Choosing a player's view
 
-In a local GPU recording the guest renders its original camera, first-person weapon
-and HUD. Its exact 640x480 reference provides guest readbacks, while
-the viewer chooses the window resolution. A local film can display
-one split-screen viewport. Its guest-pixel edges map onto the displayed
-raster so the selection tracks resolution changes. The slot is the player's
-seat in the film roster.
+Theater's cameras are a free camera and any player's third person; first person is the recording player's view, and any player's after the seats port (S1) through a playback-only function ([theater.md](theater.md#cameras)). The slot is the player's seat in the film roster.
 
 ```sh
 h2 agent theater.camera '{"mode":"first_person","seat":0}'
-```
-
-The selection takes effect at presentation and survives a seek. A local
-seat is available while the game draws its first-person director. During
-a cinematic, death or vehicle camera the window shows the recorded frame.
-`theater.camera {"mode":"default"}` returns to the whole local frame.
-
-A playerless host has no local director, first-person weapon or HUD. For
-a rendered host film the desktop player opens a separate GPU view at the
-viewer's selected resolution. Native follows the physical viewport, including
-a resize while paused, with a 4K pixel budget in fullscreen. The presented aspect sets the observer's horizontal
-field of view. The BSP and posed objects use the same projection for drawing
-and culling. The observer uses the selected unit’s posed camera
-marker, aim and unzoomed field of view. When the marker is unavailable,
-it estimates eye height from the biped’s collision capsule and crouch state.
-The scene uses the active BSP with its base textures and lightmaps, and
-the posed opaque models of the visible objects. First-person mode hides
-the selected unit and its held weapons. The independent view omits retail
-HUD and weapon overlays, transparent effects, sky and post-processing.
-
-Rendered host playback starts with a free camera at the first available
-player. Select `first-person` with a roster name or an absolute seat to
-follow a particular player's eye. The spelling `first_person` also works.
-The `default` host view follows the first available eye. A targeted
-first-person view clears during death or disconnect and resumes when the
-seat has a camera again. Follow, orbit and free modes keep their last pose
-when a subject disappears. The player carries the rig, target, clip marks
-and discovered kill markers through a seek.
-
-```sh
 h2 agent theater.camera '{"mode":"orbit","seat":3,"look":[0.25,0],"zoom":-1}'
 ```
 
-Changing the view or the display cadence adds no draw to the
-simulation's random stream. Compare digests for a headless and a visible
-playback of the same film when verifying this path.
+The selection takes effect at presentation and survives a seek. In a film recorded with a local player, first person is available while the game draws its first-person director; during a cinematic, death or vehicle camera the window shows the recorded frame. `theater.camera {"mode":"default"}` returns to the recorded view.
+
+A film with no local player (a dedicated host's) opens a separate GPU view:
+
+- It uses the viewer's selected resolution and follows the physical viewport, including a resize while paused, with a 4K pixel budget in fullscreen.
+- The presented aspect sets the horizontal field of view; the BSP and posed objects use the same projection for drawing and culling.
+- The view takes the selected unit's posed camera marker, aim and unzoomed field of view, and estimates eye height from the biped's collision capsule and crouch state when the marker is unavailable.
+- First-person mode hides the selected unit and its held weapons.
+- The scene uses the active BSP with its base textures and lightmaps and the posed opaque models of the visible objects. Effects, sky and transparents come with the native renderer drawing the state track's `FrameScene`.
+
+Rendered host playback opens with a free camera at the first available player. `first-person` (also spelt `first_person`) takes a roster name or an absolute seat; `default` follows the first available eye.
+
+- A targeted first-person view clears during death or disconnect and resumes when the seat has a camera again.
+- Follow, orbit and free modes keep their last pose when a subject disappears.
+- The player carries the rig, target, clip marks and discovered kill markers through a seek.
+
+Changing the view or the display cadence adds no draw to the simulation's random stream. Compare digests for a headless and a visible replay of the same film when verifying this path.
 
 ## Missing observations
 

@@ -1,13 +1,15 @@
 # The input film
 
-Status: Design. The per-update action capture, the action-column codec, the film file's tick chunks with the update's tail, start points and the side stream's frames are built; the tunnel frame that carries the side stream is not ([theater-design.md](theater-design.md#slices)).
+Status: Partly built. This page is the encoding of the exact-replay film that the determinism test plays; Theater plays the state track ([theater-design.md](theater-design.md#the-state-track)). The per-update action capture, the action-column codec, the film file's tick chunks with the update's tail, start points and the side stream's frames are built; the tunnel frame that carries the side stream is not ([theater-design.md](theater-design.md#slices)).
 Code: `crates/extensions/game/src/theater/actions.rs` (`capture`, `apply`, `capture_body`, `apply_body`), `crates/live/film/src/columns.rs` (`ChunkEncoder`, `ChunkDecoder`, `FieldStats`), `crates/live/film/src/file.rs` (`FilmWriter`, `FilmReader`), `crates/live/film/src/side.rs`. Tests: `crates/extensions/game/src/theater/actions.rs` (`gathered_actions_follow_sparse_player_slots_and_replay_ignores_pad_only_rows`, `capture_and_apply_leave_the_head_and_stamp_untouched`), `crates/live/film/src/columns/tests.rs` (the tails), `crates/live/film/src/file/tests.rs`.
 Switch: none.
 
-A film is how to make a game happen again: the game options it started
-from, the simulation update of every tick, and a digest per tick. The
-engine reads it and nothing else does; what happened is the stats
-stream's business ([theater-design.md](theater-design.md#stats-and-film)).
+The exact-replay film is how to make a game happen again: the game
+options it started from, the simulation update of every tick, and a
+digest per tick. The engine reads it in the determinism test and nothing
+else does; what a game looked like is the state track's business, and
+what happened is the stats stream's
+([theater-design.md](theater-design.md#stats-and-film)).
 [film-format.md](film-format.md#the-film-file) has the file. This page
 says what the update stream must hold for replay to be exact, how a tick
 chunk is encoded, and what it costs in bytes and memory. The rule that

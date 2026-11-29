@@ -1,37 +1,36 @@
 # Halo 2 engine films
 
-Status: Design. The film file's tick chunks, the game start block, the action and body capture at the simulation update and the stats container are built; the recorder writes a checkpoint of the film file every 150 ticks. A default recording writes one film for each game, `<id>.h2film` with `<id>.h2stats` beside it, opened at the game's activation and sealed at its end (slice 6). Extension blocks are built, with the Forge session's edits their first user; the file still carries a seed, and a `--film` or host recording is one film from boot to its first game's end ([theater-design.md](theater-design.md#slices)). A client's film also carries its machine tape: every Live HLE call and pad read from boot ([The machine tape](#the-machine-tape)); its recording, its file blocks and the HLE's replay are built and tested, and booting a client film into Theater is not. No film carries a machine keyframe, disk manifest or boot record, and the stats container carries no call tape, arena hash or mark.
+Status: Partly built. The film file's tick chunks, the game start block, the action and body capture at the simulation update and the stats container are built; the recorder writes a checkpoint of the film file every 150 ticks. A default recording writes one film for each game, `<id>.h2film` with `<id>.h2stats` beside it, opened at the game's activation and sealed at its end. Extension blocks are built, with the Forge session's edits their first user. A client's film also carries its machine tape (built and tested; booting a client film into the determinism test is not). The state track (`SPEC`) is design, being built ([theater-design.md](theater-design.md#the-state-track)). No film carries a machine keyframe, disk manifest or boot record, and the stats container carries no call tape, arena hash or mark.
 Code: `crates/live/film/src/file.rs` (`FilmWriter`, `FilmReader`), `crates/live/film/src/start.rs` (`GameStart`), `crates/live/film/src/tape.rs` (the machine tape), `crates/live/live-hle/src/tape.rs` (its recorder and replayer), `crates/extensions/game/src/theater/machine.rs` (a client film's tape), `crates/live/film/src/blam` (the stats container), `crates/extensions/game/src/theater/record.rs` (the recorder), `crates/extensions/game/src/theater/game_start.rs` (the capture). Tests: `crates/live/film/src/file/tests.rs`, `crates/live/film/src/tape/tests.rs`, `crates/live/live-hle/tests/film_tape.rs`, `crates/live/live-hle/src/tape/tests.rs`, `crates/extensions/game/src/theater/autorecord/tests.rs`, `crates/live/film/src/start/tests.rs`, `crates/live/film/src/tests.rs`, `crates/extensions/game/src/theater/game_start/tests.rs`.
 Switch: `film-autorecord` (on), listed in [switches.md](../runtime/switches.md).
 
-An `.h2film` is a film of one game: the game options the game started
-from and one simulation update for every tick after. Theater loads the
-map with those options in the running game and lets the engine advance
-its own objects, physics and rules from the updates
-([theater-design.md](theater-design.md)). The `.h2stats` file beside it
-is the stats stream: events, scores and poses for Live and the web
-viewer. This page is both files and the rules for recording them. The
-rule that must hold: a film of a game this machine simulates holds
-nothing of the machine that recorded it, no disk file, profile,
-controller read, packet or memory image. A client of a game another
-machine hosts is sent state, not every player's updates, so its film is
-the other kind: its machine tape, the controller reads and network
-receives that made its game run as it ran ([The machine
-tape](#the-machine-tape)).
+An `.h2film` is the film of one game: the game options the game started from, the full-fidelity state track Theater plays, and the update stream and digests the determinism test replays. The `.h2stats` file beside it is the stats stream: events, scores and the spectator track's poses for Live and the Viewer. This page is both files and the rules for recording them. The rule that must hold: a film holds nothing of the machine that recorded it, no disk file, profile, controller read, packet or memory image.
+
+```text
+<id>.h2film   header | game start | state track (SPEC, design) | tick chunks (updates, digests) | extension blocks | tape (client)
+<id>.h2stats  H2BLAM3! container: front JSON | TICK chunks (events, poses) | CIDX | INDX
+```
+
+| Reader | Reads | Uses |
+|---|---|---|
+| Theater | the state track | plays the film from state and sim events ([theater-design.md](theater-design.md)) |
+| Determinism test | game start, updates, digests, client tape | replays the simulation and checks every digest |
+| Viewer, Live | the stats container | the browser replay and the stats ledger |
+
+A client of a game another machine hosts is sent state, not every player's updates. Its state track is the replicated world it saw, and its determinism-test film is its machine tape ([The machine tape](#the-machine-tape)).
 
 ## Inspired by Halo 3 theater
 
 | | Halo 3 ([notes/halo3-film.md](notes/halo3-film.md)) | Here |
 |---|---|---|
 | Start state | the game options block: map, both variants by value, the players' configuration, the seed, the tick rate | the engine's own options block by value, with the two random words |
-| Data | one simulation-update record a tick | the update the engine builds each tick, read at `SIM_UPDATE_APPLY` |
-| Mid-game start | one game state, in a clip | a start point: the game-state arena |
-| Seek points in the file | none | none |
-| Version gate | executable type, determinism version, map signature | XBE digest, simulation contract, hook digest, map digest |
-| Playback | load the map with the options, apply the updates | the same, as a local game |
+| Data | one simulation-update record a tick | a state track a tick (Theater); the update the engine builds each tick, read at `SIM_UPDATE_APPLY` (determinism test) |
+| Mid-game start | one game state, in a clip | a keyframe of the track; a start point (the game-state arena) for the exact path |
+| Seek points in the file | none | the track's keyframes |
+| Version gate | executable type, determinism version, map signature | track format and map digest for Theater; XBE digest, simulation contract, hook digest and map digest for the exact path |
+| Playback | load the map with the options, apply the updates | build the scene from the track, no simulation |
 
-A clip is the film's id and two ticks. Saving, sharing or changing its
-camera copies nothing.
+A clip is the film's id and two ticks. Saving, sharing or changing its camera copies nothing.
 
 ## Making and opening a film
 
@@ -194,6 +193,7 @@ blocks          each: u8 kind, u32 stored bytes, then one zstd frame
                    3 checkpoint          the open chunk, in an unsealed file
                    5 extension           one feature's input at one tick
                    6 tape                a client's machine tape, after the last chunk
+                   SPEC  state track     keyframes and deltas, 30 Hz (design; block kind set when built)
 trailer         u32 chunk count, then a u64 offset per tick chunk
 ```
 
@@ -269,11 +269,23 @@ it. A shared copy and a recovered film keep the blocks
 A film with a tag the build does not know is unavailable, with the
 feature named.
 
+## The state track
+
+Status: design, being built.
+
+The `SPEC` block holds the scene Theater draws, one tick at a time: every object's transform, kind, tag, parent and animation channels, the players, the sim events, and every effect and sound start with its seed and inputs.
+
+- It is stored as keyframes and deltas, so a reader decodes from the nearest keyframe at or before a tick.
+- The block is zstd like the others and sits before the tick chunks.
+- The spectator track in the stats container is its low-fidelity form ([replay-fidelity.md](../live/replay-fidelity.md#viewer-and-theater)); both key events on one game clock.
+
+Contents, playback and exactness rules are in [theater-design.md](theater-design.md#the-state-track).
+
 ## The machine tape
 
 A client of a System Link or Live game another console hosts is sent
-state, not every player's updates, so its game is not played again from
-the simulation's inputs. It is played again as a machine
+state, not every player's updates, so the determinism test cannot replay
+its game from the simulation's inputs. It replays it as a machine
 ([theater-research.md](theater-research.md#what-the-recorder-captures-machine-level)):
 everything that reached the guest from outside its own computation is on
 the tape, keyed by call index at its HLE boundary, and the replay answers

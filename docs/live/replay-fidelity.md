@@ -1,18 +1,10 @@
-# Replay fidelity: what the viewer gets, and a better track (design)
+# Replay fidelity: the Viewer's track
 
-The web viewer replays recorded telemetry in 3D and on the 2D map.
-Current recordings use game ticks and independent chunks of up to 150
-samples. After archive publication, the viewer seeks into independently
-decodable H2AR segments.
+Status: Partly built. The game clock, the chunked recording, H2AR archives and the Viewer's interpolation are built. The spectator track's denser fields and codec 2 are design.
 
-Older one-frame-per-second recordings are still
-readable. The measurements below preserve the baseline that motivated
-the spectator track proposal. [Capture and packed formats](live-telemetry-packed.md#packed-frames)
+The Viewer replays the spectator track in the browser: 3D and the 2D map, a scrubber, kill marks and a killcam. The track records what the game looked like at low fidelity, so it plays anywhere. Current recordings use game ticks and independent chunks of up to 150 samples; after archive publication the Viewer seeks into independently decodable H2AR segments. Older one-frame-per-second recordings still read, and the measurements below preserve the baseline that motivated the track. [Capture and packed formats](live-telemetry-packed.md#packed-frames)
 
-It sits next to [theater.md](../game/theater.md), which records a game's
-*inputs* for an exact re-simulation. The spectator track here records what
-the game *looked like*, so it plays anywhere, a browser included. The two
-share a clock and an event model; see [Theater](#the-theater).
+Theater, in the game, plays the film's full-fidelity state track instead ([theater.md](../game/theater.md)). The two share a clock, an event model and keyframe-then-forward seeking; see [Viewer and Theater](#viewer-and-theater).
 
 ## The game clock (built)
 
@@ -59,7 +51,7 @@ The tests are `a_campaign_revert_does_not_wind_the_games_ticks_back` and
 session.rs, and "a recording whose ticks run backwards" in
 `web/test/replay.test.ts`. Each failed before its fix.
 
-**The rule from now on:** within a game, the *game tick* only goes up. It
+**The rule:** within a game, the *game tick* only goes up. It
 is the engine's tick plus the offset for the run it's in. Every later
 proposal on this page uses it.
 
@@ -164,7 +156,7 @@ look overlays, read by `0x0010e530`) is laid out. The first channel alone
 gives the base pose. Validate on one game: a standing player should read
 an `idle` animation whose frame loops, and a running one a `move_*` one.
 
-## Why bodies floated, and the viewer now (built)
+## Why bodies floated, and the Viewer (built)
 
 Players and AI hovered above the floor, slid, and floated in mid-air in
 and around vehicles. Five causes, each fixed where it starts:
@@ -180,11 +172,11 @@ and around vehicles. Five causes, each fixed where it starts:
    older senders without `vel`, stay straight).
 2. **Easing on top.** `smoothPlayers` eased every sample towards the last
    shown place (18/s), so a body walking downhill trailed above its slope.
-   A sample with a velocity is already on the game's path: it is now taken
+   A sample with a velocity is already on the game's path: it is taken
    as it is (aim still eased). Older samples keep the easing.
 3. **No floor.** Even a good curve between two ground points isn't the
    ground. A biped the game has on its feet (stance `stand` or `crouch`,
-   alive, not riding) is now put on the level's surface under it when
+   alive, not riding) is put on the level's surface under it when
    there is one between 0.6 below and 0.35 above where the samples have it
    (`viewer/ground.ts`). The probe is a downward ray on the level glb,
    machines left out, once per biped per 0.08 units moved, at most 16 an
@@ -199,7 +191,7 @@ and around vehicles. Five causes, each fixed where it starts:
    the lowest vertex. Art before 22 has no `lift` and draws as before.
 5. **Riders drawn at the vehicle's origin.** A rider's position is the
    vehicle's (the telemetry replaces it), and the viewer hid riders
-   behind the vehicle. A rider is now drawn at the vehicle model's
+   behind the vehicle. A rider is drawn at the vehicle model's
    `seat_` node for their seat, turned with the vehicle, in the seat's
    pose (below). The node comes from the seat table (`seats` in the art's
    models table, extractor 22, by the frame's `seat` index), else from the
@@ -239,36 +231,29 @@ Older frames keep the count.
 What the viewer doesn't use yet: `body`/`shield`, `actions_ago` and hits'
 `ago`, and live extrapolation past the newest frame.
 
-## The theater
+## Viewer and Theater
 
-theater.md records a game's **inputs** (pad reads, network receives,
-randomness) and, at the engine layer, **state keyframes and per-tick
-actions**. It plays them back through the game itself: exact, with the
-game's own cameras, but only on a machine that runs the same build. The
-spectator track records **observed state**.
+| | Viewer | Theater |
+|---|---|---|
+| Where | the browser | the game |
+| Reads | the spectator track: sampled state, by game tick | the film's state track: every object every tick, as `SPEC` keyframes and deltas |
+| Drawn by | the web level renderer | the native renderer |
+| Fidelity | low: players at 30 Hz, other objects less often, effects derived | full: every object's transform, kind, tag, parent and animation channels, sim events, every effect and sound start with its seed |
+| Runs a simulation | no | no |
 
-It's lossy, and it plays
-anywhere: the website, a phone, a stream overlay. Your hunch is right. The
-spectator track is the web and spectator form, and films are the exact
-form.
+The spectator track is the low-fidelity form of the state track ([theater-design.md](../game/theater-design.md#the-state-track), design, being built). Theater plays recorded state and sim events and never re-runs the simulation. Exact input replay (`NETR`, `RAND`, `HASH`) stays as a determinism test only.
 
-They should share these:
+What the two products share:
 
 | shared | how |
 |---|---|
-| **The game tick** | One clock per game: the engine tick plus a per-run offset, cut at each revert, with the cut's engine tick recorded. A film keys its streams by engine tick and run; the spectator track by game tick. The cut records map one to the other, so a film and a web replay of the same game land on the same moment. |
-| **The event model** | `PlayerKilled`, `ScoreChanged`, `GameEnded`, plus the cut, on the game tick. The theater uses them as the timeline's marks and bookmarks; the web uses them for the scrubber and the killcam. |
-| **Chunking and keyframes** | The film's `KEYF`/`INDX` chunks and the spectator `FrameChunk` both mean "keyframe, then forward". Seeking works the same way in both: nearest keyframe at or before, then decode or simulate forward. |
-| **Film to web** | A film can be played headless with the telemetry readers attached, which gives a complete 30 Hz spectator track with everything in it. The theater can export any film to the web that way, even one recorded offline. |
-| **The readers** | The telemetry memory readers (`memory.rs`) are the theater's "roster and match facts" source. |
-| **The viewer UI** | The web transport (scrubber, cuts, kill marks, speeds) and its camera ideas (follow, first person from aim, killcam) are what a web film page needs. The in-game theater drives the game's own director cameras instead. |
+| **The game clock** | One clock per game: the engine tick plus a per-run offset, cut at each revert, with the cut's engine tick recorded. Both products key their streams by it, so a Viewer replay and a Theater film of one game land on the same moment. |
+| **The event model** | `PlayerKilled`, `ScoreChanged`, `GameEnded`, plus the cut, on the game clock. Theater uses them as the timeline's marks and bookmarks; the Viewer uses them for the scrubber and the killcam. |
+| **Keyframe, then forward** | The state track and the spectator `FrameChunk` both mean "keyframe, then forward". Seeking is the nearest keyframe at or before the target, then decode forward, in both. |
+| **The readers** | The telemetry memory readers (`memory.rs`) are the roster and match-facts source for both. |
+| **The transport** | The Viewer's scrubber, cuts, kill marks and speeds, and its camera ideas (follow, first person from aim, killcam), are the model for Theater's bar. |
 
-What isn't shared: the spectator track can't re-simulate. Its free camera
-looks at reconstructed models in the web's level render, not the game's
-renderer. That's fine for a browser, and it's the reason films exist.
-
-A film could also carry a spectator track as one more chunk type (`SPEC`),
-so a film opens on the web without being re-run.
+The Viewer's free camera looks at reconstructed models in the web level renderer; Theater's looks at the native renderer's scene.
 
 ## The viewer: what "the best representation" needs
 
@@ -319,4 +304,4 @@ denser track; the rest don't.
 - **Chunk visibility:** chunks are read through the API with the same
   check as `/frames` (friends-only co-op games stay private), never from a
   public bucket URL.
-- **Animation state:** find the reader now, as research beside step 3.
+- **Animation state:** find the reader, as research beside step 3.

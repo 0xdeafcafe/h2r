@@ -105,7 +105,7 @@ the replicated bodies.
   does not restore the replica's log.
 - **Actor channel records** (`Line`, `Posture`) are to be recorded too,
   so the web player can caption dialogue without re-deriving them.
-- **Web Theater** already draws actors: telemetry frames carry up to 128
+- **The Viewer** already draws actors: telemetry frames carry up to 128
   actor rows (**Code**, `live_proto::game::FrameActor`).
 - **Actor kills** come from the body-depleting damage report on a unit
   with a live actor link and no controlling player. The event carries the

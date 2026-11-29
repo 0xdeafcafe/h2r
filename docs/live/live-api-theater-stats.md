@@ -2,9 +2,7 @@
 
 ## Theater
 
-Web Theater reads presentation and event records from the host film. Older
-recordings use the [spectator archive](replay-fidelity.md). In-game Theater
-downloads the private host recording for exact playback.
+The Viewer (the browser replay) reads presentation and event records from the host film, with the [spectator archive](replay-fidelity.md) for older recordings. In-game Theater downloads the private host recording and plays its state track ([theater-design.md](../game/theater-design.md)).
 
 Pins and clips
 reference the canonical game ID and the original tick range.
@@ -263,7 +261,7 @@ link previews on Game Details and at `/theater/<game>/clip/<id>` follow
 anonymous visibility.
 
 A whole-film link at `/theater/<game>` redirects to
-the Game Viewer on Game Details. The server-signed Theater mutation events are
+the Viewer on Game Details. The server-signed Theater mutation events are
 visible in the log to admins and the operator.
 
 A game's archive is exempt from pruning while any player has it saved.
