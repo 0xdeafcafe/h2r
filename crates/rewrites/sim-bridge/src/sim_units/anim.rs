@@ -34,6 +34,7 @@
 //! | `1c68c0` | `eax` channel, stack: block, k, unit | |
 //! | `ba350` | `esi` unit, stack: k | |
 
+use engine::animation_manager::{Manager, Update};
 use guest_layout::entry::{Cx, EntryFuture, EntryResult, GuestCall, Ret};
 use guest_layout::{Datum, points};
 use hooks::Builder;
@@ -79,7 +80,12 @@ impl AnimHost for UnitCalls {
         self.callout("animation default name 10eef0", g).await.eax
     }
     async fn c_1cb710(&mut self, block: u32, args: [u32; 5]) {
-        self.callout("animation prepare 1cb710", GuestCall::new(0x001c_b710).esi(block).args(args)).await;
+        self.flush();
+        Manager(block)
+            .update(&self.cx, 0, Update::from(args))
+            .await
+            .unwrap_or_else(|e| panic!("units: animation manager {block:#x} does not update: {e:?}"));
+        self.reload();
     }
     async fn c_e6a20(&mut self, unit: Datum, subject: u32, count: u32, argument: u32) {
         let g = GuestCall::new(0x000e_6a20).eax(subject).esi(unit.raw()).args([count, argument]);
@@ -230,7 +236,9 @@ pub async fn entry(cx: Cx) -> EntryResult {
 pub const GUEST_CALLS: &[u32] = &[
     0x0011_3910,
     0x0010_eef0,
-    0x001c_b710,
+    engine::animation_manager::BEGIN_BLEND,
+    engine::animation_manager::BLEND_FLAGS,
+    engine::animation_manager::RESOLVE_ELEMENT,
     0x000e_6a20,
     0x001c_6440,
     0x000e_6b00,

@@ -887,18 +887,19 @@ mod players {
     /// up. The slot clear `168311`, the seat id `166561`, the channel reset
     /// `1c63f0` and the slot's last step `16840e` are Rust on our side and
     /// run lifted on the other.
-    pub const FINISH: [Leaf; 25] = [
+    pub const FINISH: [Leaf; 26] = [
         Leaf(fp::UNIT_TEST, "a", 0, 0),
         Leaf(fin::SMOOTH, "0", 1, 4),
         Leaf(fin::USER_TEST, "a", 0, 0),
         Leaf(fin::ANIMATION_VALID, "a", 0, 0),
-        Leaf(fin::UPDATE, "s", 5, 0x14),
+        Leaf(0x1cb5f0, "a", 4, 16),
+        Leaf(0x1cb680, "a", 0, 0),
         Leaf(fin::SLOT_EVENT, "", 2, 8),
         Leaf(fin::LENGTH, "a", 0, 0),
         Leaf(fin::UNIT_FLAG, "c", 0, 0),
         Leaf(fin::UNIT_FLAG_2, "a", 0, 0),
         Leaf(0x1dbc80, "a", 8, 32),
-        Leaf(0x1c66a0, "a", 5, 20),
+        Leaf(0x1c66a0, "", 5, 20),
         Leaf(0x1cb410, "ab", 6, 24),
         Leaf(0x1daea0, "d", 1, 4),
         Leaf(fin::FMOD, "ff", 0, 0),
@@ -968,6 +969,8 @@ mod players {
         const SEED: u32 = 0x0078_3000;
         w(mem, 0x0051_0c54, CLOCK);
         put(mem, 0x14, &[9, 0, 0]);
+        put(mem, 0x18, &[0, 0]);
+        put(mem, 0x46fbf4, &[r.pick(&[0u8, 1])]);
         w(mem, CLOCK + 4, f(r, &[1.0 / 30.0, 0.5, 0.0]));
         w(mem, 0x004e_d284, INPUTS);
         for u in 0..4 {
@@ -995,6 +998,14 @@ mod players {
             for slot in 0..2u32 {
                 let s = ub + 0xc + slot * 0x1010;
                 put(mem, s + 0x19, &[r.next() as u8]);
+                put(mem, s + 0x74, &[r.pick(&[0u8, 1])]);
+                for offset in [8, 0x28, 0x48] {
+                    w(mem, s + offset, r.pick(&[0, 0x55, u32::MAX]));
+                    w(mem, s + offset + 4, r.pick(&[0x0001_ffff, u32::MAX]));
+                    put(mem, s + offset + 0x10, &[r.pick(&[0u8, 1]), r.pick(&[0u8, 2, 8]), 1, 0]);
+                    w(mem, s + offset + 0x18, 1.0f32.to_bits());
+                    w(mem, s + offset + 0x1c, 2.0f32.to_bits());
+                }
                 for timer in [0x68, 0x6c] {
                     let elapsed = r.pick(&[0u8, 1, 2, 0x7f, 0x80, 0xff]);
                     let duration = r.pick(&[0u8, 1, 3, 0x80, 0xff]);

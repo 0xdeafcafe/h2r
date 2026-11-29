@@ -6,7 +6,7 @@ use guest_layout::points::TAG_ENTRIES;
 use sim_anim::manager_channels::{BlendTimer, ChannelStatus, ClipRef, Playback, clip_duration};
 
 const ONE: u32 = 0x45dbc0;
-pub(crate) const RESOLVE_ELEMENT: u32 = 0x1daea0;
+pub const RESOLVE_ELEMENT: u32 = 0x1daea0;
 pub const ADVANCE_CHANNEL: u32 = 0x1c66a0;
 pub(crate) const SECONDS_PER_FRAME: u32 = 0x45dc6c;
 pub(crate) const CHANNEL_EVENT_MASK: u32 = 0x1c69b0;
@@ -229,7 +229,7 @@ pub(crate) fn tick_timer(memory: &mut dyn GuestMemory, address: u32) -> Result<b
 
 /// Address of the manager containing the three channel records.
 #[derive(Clone, Copy)]
-pub(crate) struct Manager(pub u32);
+pub struct Manager(pub u32);
 
 pub(crate) struct GraphBinding {
     pub table: u32,
@@ -276,6 +276,32 @@ impl GraphQuery {
         Ok(ClipRef(cx.read(|memory| memory.u32(result))?))
     }
 }
+
+/// Manager update 0x1cb710 receives the event callback and context plus
+/// the size and addresses of the outgoing and transition pose banks.
+#[derive(Clone, Copy)]
+pub struct Update {
+    pub callback: u32,
+    pub context: u32,
+    pub nodes: u32,
+    pub source_pose: u32,
+    pub saved_pose: u32,
+}
+
+impl From<[u32; 5]> for Update {
+    fn from([callback, context, nodes, source_pose, saved_pose]: [u32; 5]) -> Self {
+        Self {
+            callback,
+            context,
+            nodes,
+            source_pose,
+            saved_pose,
+        }
+    }
+}
+
+pub const BEGIN_BLEND: u32 = 0x1cb5f0;
+pub const BLEND_FLAGS: u32 = 0x1cb680;
 
 pub(crate) const INSTALL_TRANSITION: u32 = 0x1cd070;
 
@@ -328,6 +354,122 @@ impl Manager {
             memory.set_u32(at(0x80), 0)
         })?;
         Ok(())
+    }
+
+    /// Advance the bound channels, retire an ending override and align
+    /// the outgoing blend's frame with the primary clip.
+    pub async fn update(self, cx: &Cx, below: u32, update: Update) -> Result<bool, EntryError> {
+        let below = below.wrapping_add(40);
+        let at = |offset| self.0.wrapping_add(offset);
+        let read = |address| cx.read(|memory| memory.u32(address));
+        let primary = Channel(self.0);
+        let secondary = Channel(at(0x20));
+        let third = Channel(at(0x40));
+
+        let mut updated = true;
+        for channel in [primary, secondary, third] {
+            if !cx.read(|memory| channel.is_bound(memory))? {
+                continue;
+            }
+            if read(at(0x68))? == u32::MAX {
+                updated = false;
+                break;
+            }
+            if cx.read(|memory| memory.u8(at(0x6c)))? & 1 == 0 {
+                channel
+                    .tick(cx, below, self.0, update.callback, update.context)
+                    .await?;
+            }
+        }
+
+        let retire = cx.read(|memory| -> Result<bool, MemFault> {
+            Ok(third.is_bound(memory)? && memory.u8(third.at(0x11))? & 10 != 0)
+        })?;
+        if retire {
+            let resolved = third.element(cx, below).await?;
+            let save_pose = match resolved {
+                Some(element) => cx.read(|memory| memory.u8(element.wrapping_add(0x18)))? & 2 == 0,
+                None => true,
+            };
+            if save_pose {
+                let duration = read(0x1cb7c8)?;
+                cx.call(
+                    GuestCall::new(BEGIN_BLEND)
+                        .reserve(below)
+                        .eax(update.nodes)
+                        .ecx(update.source_pose)
+                        .esi(self.0)
+                        .args([self.0, duration, update.source_pose, update.saved_pose]),
+                )
+                .await?;
+            }
+            cx.write(|memory| -> Result<(), MemFault> {
+                third.reset(memory)?;
+                if primary.is_bound(memory)?
+                    && Playback(memory.u8(primary.at(0x12))?.into()).playing()
+                {
+                    let flags = primary.at(0x11);
+                    memory.set_u8(flags, memory.u8(flags)? & !1)?;
+                }
+                Ok(())
+            })?;
+        }
+
+        cx.call(
+            GuestCall::new(BLEND_FLAGS)
+                .reserve(below)
+                .eax(self.0)
+                .esi(self.0),
+        )
+        .await?;
+        if cx.read(|memory| memory.u8(0x46fbf4))? == 0
+            || !cx.read(|memory| secondary.is_bound(memory))?
+        {
+            return Ok(updated);
+        }
+        let primary_element = primary.element(cx, below).await?.unwrap_or(0);
+        let primary_count =
+            cx.read(|memory| memory.u16(primary_element.wrapping_add(0x14)))? as i16;
+        let mut mxcsr = 0x1f80;
+        let fraction = if primary_count > 0 {
+            let frame = read(primary.at(0x1c))?;
+            let count = sim_core::det::from_int(i32::from(primary_count));
+            let fraction = simd::divss(&mut mxcsr, frame.into(), count).expect("masked SSE") as u32;
+            if simd::comiss(&mut mxcsr, 0, fraction).expect("masked SSE") == 0 {
+                0
+            } else {
+                let one = read(ONE)?;
+                if simd::comiss(&mut mxcsr, fraction, one).expect("masked SSE") == 0 {
+                    one
+                } else {
+                    fraction
+                }
+            }
+        } else {
+            0
+        };
+        let secondary_element = secondary.element(cx, below).await?.unwrap_or(0);
+        let frames = cx.read(|memory| memory.u16(secondary_element.wrapping_add(0x14)))? as i16;
+        let frames = sim_core::det::from_int(i32::from(frames));
+        let target = simd::mulss(&mut mxcsr, frames.into(), fraction).expect("masked SSE");
+        cx.call(
+            GuestCall::new(ADVANCE_CHANNEL)
+                .reserve(below)
+                .ecx(update.context)
+                .edx(update.callback)
+                .esi(self.0)
+                .edi(secondary.0)
+                .xmm0(target)
+                .args([
+                    secondary.0,
+                    target as u32,
+                    self.0,
+                    update.callback,
+                    update.context,
+                ]),
+        )
+        .await?;
+        Ok(updated)
     }
 
     pub(crate) async fn lookup_named(

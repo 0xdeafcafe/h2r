@@ -51,7 +51,7 @@ use x87::abi::arith_op;
 
 use super::slot::{self, CHANNEL_EVENT, ONE, SESSION, TAGS};
 use super::{BLOCK, SLOT_STRIDE, USER_SIZE, object_of};
-use crate::animation_manager::{ADVANCE_CHANNEL, CHANNEL_EVENT_MASK, Channel, ClipQuery, LOOKUP_GRAPH_CLIP, Manager, RESOLVE_ELEMENT, SELECT_CHANNEL_CLIP, tick_timer};
+use crate::animation_manager::{ADVANCE_CHANNEL, BEGIN_BLEND, BLEND_FLAGS, CHANNEL_EVENT_MASK, Channel, ClipQuery, LOOKUP_GRAPH_CLIP, Manager, RESOLVE_ELEMENT, SELECT_CHANNEL_CLIP, Update, tick_timer};
 use crate::light_constants::{Error, Sse, X87};
 
 /// The filter step (`ret 14h`).
@@ -114,7 +114,8 @@ pub const GUEST_CALLS: &[u32] = &[
     SMOOTH,
     USER_TEST,
     ANIMATION_VALID,
-    UPDATE,
+    BEGIN_BLEND,
+    BLEND_FLAGS,
     SLOT_EVENT,
     LENGTH,
     UNIT_FLAG,
@@ -414,8 +415,9 @@ async fn weapon_slot(cx: &Cx, inner: u32, sse: &mut Sse, v: Slot) -> Result<(), 
         bank.wrapping_add(0x800),
         bank,
     ];
-    let r = cx.call(call(UPDATE).esi(sa(8)).args(args)).await?;
-    if r.eax as u8 != 0 && cx.read(|m| m.u8(sa(0x19)))? & 0xa != 0 {
+    let manager = Manager(sa(8));
+    let updated = manager.update(cx, inner, Update::from(args)).await?;
+    if updated && cx.read(|m| m.u8(sa(0x19)))? & 0xa != 0 {
         cx.call(call(SLOT_EVENT).args([user, slot])).await?;
     }
 
@@ -437,7 +439,6 @@ async fn weapon_slot(cx: &Cx, inner: u32, sse: &mut Sse, v: Slot) -> Result<(), 
         near = false;
         far = false;
     }
-    let manager = Manager(sa(8));
     if far {
         far = manager.lookup_named(cx, inner, FAR_CLIP).await?.is_bound();
     }

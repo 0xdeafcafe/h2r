@@ -380,7 +380,9 @@ mod anim {
         vec![
             c(0x113910, 0, &[EAX], &[], &[]),
             c(0x10eef0, 1, &[EAX, DL], &[], &[]),
-            c(0x1cb710, 5, &[ESI], &[], &[]),
+            c(0x1cb5f0, 4, &[EAX], &[], &[]),
+            c(0x1cb680, 0, &[EAX], &[], &[]),
+            c(0x1daea0, 1, &[EDX], &[], &[]),
             c(0xe6a20, 2, &[EAX, ESI], &[], &[]),
             c(0x1c6440, 0, &[ECX], &[], &[]),
             c(0xe6b00, 3, &[EBX], &[(1, 0), (2, 0)], &[(Src::Arg(1), 1), (Src::Arg(2), 1)]),
@@ -407,7 +409,7 @@ mod anim {
             c(0x10ee20, 0, &[ECX], &[], &[]),
             c(0x1060a0, 0, &[EAX, ECX], &[], &[]),
             c(0x1ce180, 3, &[ECX, EDX, EDI], &[], &[]),
-            c(0x1c66a0, 5, &[EAX], &[], &[]),
+            c(0x1c66a0, 5, &[], &[], &[]),
             c(0x114330, 0, &[EAX], &[], &[]),
             c(0x110fc0, 0, &[EAX], &[], &[]),
             c(0xba350, 1, &[ESI], &[], &[]),
@@ -424,7 +426,7 @@ mod anim {
             let mut r = Rng(u64::from(m) | 1);
             match s.target {
                 0x10eef0 | 0x10f5f0 => pool[(m as usize) % pool.len()],
-                0x1c6440 => RECORD_BLOCK,
+                0x1c6440 | 0x1daea0 => RECORD_BLOCK,
                 0xb8bd0 => POSITION_BLOCK,
                 // The vector and the local vector the seat chain fills.
                 0x1c7380 | 0x1c73a0 => {
@@ -490,6 +492,9 @@ mod anim {
         let clock = 0x0060_f000;
         put(mem, guest_layout::points::GAME_TIME.base, clock);
         put(mem, clock + 4, (1.0f32 / 30.0).to_bits());
+        put8(mem, 0x46fbf4, &[r.pick(&[0u8, 1])]);
+        put8(mem, RECORD_BLOCK + 0x14, &8u16.to_le_bytes());
+        put8(mem, RECORD_BLOCK + 0x18, &[r.pick(&[0u8, 2])]);
         let ab = b + AB;
         put(mem, ab + 0x68, r.pick(&[NONE, 5]));
         put8(mem, ab + 0x6c, &[r.pick(&[0, 0, 1]) as u8]);
