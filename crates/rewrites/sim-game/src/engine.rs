@@ -142,6 +142,9 @@ pub struct Env {
     pub rate: i16,
     /// `[T+8]`: the game time's tick.
     pub now: u32,
+    /// `[0x45dda8]`, as bits: what the rate is multiplied by for the
+    /// after-game countdown the last round's end starts (`0x1389c0`).
+    pub end_scale: u32,
 }
 
 impl Env {

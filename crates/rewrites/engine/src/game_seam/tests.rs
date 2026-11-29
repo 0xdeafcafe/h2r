@@ -277,13 +277,16 @@ fn state_three_changes_when_its_countdown_ends_and_marks_the_game_ranked() {
     assert!(!sim_game::lock(&game).dirty.any(), "scattered and clean");
 }
 
-
 #[test]
-fn the_last_rounds_state_two_ends_the_round_with_one_call() {
+fn the_last_rounds_state_two_ends_the_game_in_the_store_with_no_call() {
     let mut g = round_guest(2, 2, 1);
-    g.put_u16(G + 0x6e, 0x1f);
-    let (calls, _, _) = run_entry(g, rounds::ENTRY, 0.25);
-    assert_eq!(calls, [rounds::LAST.entry]);
+    g.put_u16(G + 0x6e, 0x1f).put_f32(0x0045_dda8, 2.0);
+    let (run, game) = run_with(g, rounds::ENTRY, 0.25, |_, _| Regs::default());
+    assert!(run.calls.is_empty());
+    // The game is over, its countdown `rate * 2.0` ticks, the fade not run.
+    let g = &run.guest;
+    assert_eq!((g.u8(E + 0x1128).unwrap(), g.u8(E + 0x1129).unwrap(), g.u32(E + 0x112c).unwrap()), (1, 0, 60));
+    assert!(!sim_game::lock(&game).dirty.any(), "scattered and clean");
 }
 
 #[test]

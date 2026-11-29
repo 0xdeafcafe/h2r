@@ -190,6 +190,24 @@ pub fn engine_write<R>(a: &mut Access<'_>, f: impl FnOnce(&mut engine::State, &e
     })
 }
 
+/// Row 17, the last round's end (`0x15ba00`): on a machine that is not a
+/// client, the game is over and its after-game countdown starts
+/// ([`crate::over::State::finish_last`]).
+pub fn last_round(a: &mut Access<'_>) {
+    let row = a.row();
+    with(a, |g| {
+        let e = engine_env(g, row);
+        if e.client {
+            return;
+        }
+        let before = g.over.clone();
+        g.over.finish_last(e.rate, f32::from_bits(e.end_scale));
+        if g.over != before {
+            g.dirty.over = true;
+        }
+    });
+}
+
 /// The row's plan (row 17), from the engine's inputs and the end flag.
 pub fn post_plan(a: &mut Access<'_>) -> crate::rounds::Plan {
     with(a, |g| crate::rounds::plan(g))

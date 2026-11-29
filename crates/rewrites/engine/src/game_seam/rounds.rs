@@ -60,7 +60,6 @@ macro_rules! leaf {
     };
 }
 
-leaf!(LAST, 0x0015_ba00, "last_round");
 leaf!(END, 0x000a_7810, "game_end");
 leaf!(SCORE, 0x0015_b330, "final_score");
 leaf!(SCORED, 0x0015_b3a0, "final_scored");
@@ -88,7 +87,6 @@ pub const STATE_VIRTUAL: Callee = callee(
 
 /// Every fixed function the row calls.
 pub const GUEST_CALLS: &[u32] = &[
-    LAST.entry,
     END.entry,
     SCORE.entry,
     SCORED.entry,
@@ -106,7 +104,6 @@ pub const GUEST_CALLS: &[u32] = &[
 pub const POST_GAME: WorldRow = WorldRow {
     body: post_game_body,
     callees: &[
-        LAST,
         END,
         SCORE,
         SCORED,
@@ -162,7 +159,6 @@ fn post_game_body<'a>(a: &'a mut Access<'_>, _: &'a Tick, c: &'a Callouts<'a>) -
 
 /// Step 2: the countdown and its decision, then the round state machine.
 async fn round(a: &mut Access<'_>, c: &Callouts<'_>) -> Result<(), EntryError> {
-    let g = game(a);
     match steps::engine_write(a, |s, _| s.count_down()) {
         Round::Change { edx, or } => {
             steps::engine_write(a, |s, e| s.set_next(e, edx));
@@ -170,9 +166,7 @@ async fn round(a: &mut Access<'_>, c: &Callouts<'_>) -> Result<(), EntryError> {
                 steps::engine_write(a, |s, _| s.mark_ranked());
             }
         }
-        Round::Last => {
-            c.call(a, &LAST, row_call(c, &LAST, g)).await?;
-        }
+        Round::Last => steps::last_round(a),
         Round::Tick => {}
     }
     round_state(a, c, None).await
