@@ -13,12 +13,13 @@
 //! `i-1` is even); with it clear, `(i >> 1) - 0.5` and its negation for odd
 //! indices. The rotation is Rodrigues' formula in retail's scalar single
 //! precision operand order; the angle's sine and cosine are `fsin` and
-//! `fcos` of the product held in a 53-bit x87 register, answered here by
-//! the host's `f64` functions and rounded to `f32` as retail's `fstp dword`
-//! does (a last-bit difference from the x87's own transcendental is
-//! possible; see the differential).
+//! `fcos` of the product held in a 53-bit x87 register, run on the `x87`
+//! model (`projectile_hit::fpu`) so the last bit is the x87's own.
+
+use x87::abi::arith_op;
 
 use crate::damage::guest::{GuestMem, ONE};
+use crate::projectile_hit::fpu::Fpu;
 
 /// `[45dbbc]`: `0.5`.
 pub const HALF: u32 = 0x0045_dbbc;
@@ -47,9 +48,15 @@ pub fn step<H: GuestMem + ?Sized>(h: &H, index: u32, flags: u8) -> f32 {
 /// `1055b0`.
 pub fn rotate<H: GuestMem + ?Sized>(h: &mut H, vector: u32, axis: u32, index: u32, mode: u16, scale: f32, flags: u8) {
     let t = step(h, index, flags);
-    let angle = f64::from(t) * f64::from(scale);
-    let c = angle.cos() as f32;
-    let s = angle.sin() as f32;
+    // `fld t; fmul scale; fld st; fcos; fstp c; fsin; fstp s` under the game's control word.
+    let mut x = Fpu::new();
+    x.ld(t.to_bits());
+    x.op_mem(arith_op::MUL, scale.to_bits());
+    x.ld_st(0);
+    x.cos();
+    let c = f32::from_bits(x.store(true));
+    x.sin();
+    let s = f32::from_bits(x.store(true));
     if i32::from(mode as i16) - 1 != 0 {
         return;
     }

@@ -18,16 +18,22 @@
 //! | `fa100` | `ecx` projectile | none |
 //! | `109e00` | stack: object, out, flag | `al` |
 //! | `d1490` | `eax` unit, `esi` weapon | `xmm0` |
+//! | `cafc0` | `eax` out vector, `ecx` object | the vector |
+//! | `1fddd0` | `eax` player, `edi` out, `edx` reference; stack: aim, angle, id | `al` |
+//! | `1cd070` | `eax` word 3, `ecx` manager; stack: words 0 to 2, flags, setup | `al` |
+//! | `105a80` | `eax` selector; stack: object, slot | none |
+//! | `c8290` | `eax` direction, `ecx` position; stack: object, velocity, spread, project, aim, clip | the vectors |
 //!
 //! The guest callees they run are the typed lookup `badc0` and the unit's
 //! `cd660` and `cbd50`.
 
+use engine::animation_manager::{self as anim, Manager, Transition};
 use guest_layout::Datum;
 use guest_layout::entry::{Cx, EntryFuture, EntryResult, Ret};
 use guest_layout::points;
 use hooks::Builder;
 use sim_objects::weapon_fire::effects::{self, StartArgs};
-use sim_objects::weapon_fire::{addr, leaves, shots, spread, state, support};
+use sim_objects::weapon_fire::{addr, aim_source, slot as slot_kernel, eye as eye_kernel, leaves, origin, shots, spread, state, support};
 
 use crate::sim_damage_appliers::callees::Rt;
 
@@ -35,7 +41,7 @@ use crate::sim_damage_appliers::callees::Rt;
 pub const LABEL: &str = "weapon fire: typed";
 
 /// The points whose lifted bodies these replace.
-pub const REPLACED: [&points::Point; 13] = [
+pub const REPLACED: [&points::Point; 18] = [
     &points::WEAPON_HELD_BY,
     &points::WEAPON_OWNER,
     &points::WEAPON_IN_HANDS,
@@ -49,6 +55,11 @@ pub const REPLACED: [&points::Point; 13] = [
     &points::BARREL_PROJECTILE,
     &points::OBJECT_SUPPORT_VELOCITY,
     &points::WEAPON_CHARGE,
+    &points::UNIT_EYE_POSITION,
+    &points::WEAPON_SHOT_ORIGIN,
+    &points::WEAPON_AIM_SOURCE,
+    &points::ANIMATION_INSTALL,
+    &points::WEAPON_SLOT_INSTALL,
 ];
 
 /// The guest callees the entries run, declared so the lift keeps them. The
@@ -67,6 +78,27 @@ pub const GUEST_CALLS: &[u32] = &[
     addr::HOLDER_NOTICE,
     addr::SHOT_CODE,
     addr::SHOT_TELL,
+    eye_kernel::CROSS,
+    eye_kernel::EYE_SHIFT,
+    eye_kernel::NORMALIZE,
+    eye_kernel::CHILD_POSITION,
+    eye_kernel::QUERY,
+    eye_kernel::MARKER,
+    aim_source::PLAYER_AIM,
+    slot_kernel::CODE_SELECTOR,
+    slot_kernel::SELECTOR_TIME,
+    slot_kernel::NOTIFY,
+    anim::SELECT_ACTION,
+    anim::FIND_TRANSITION,
+    anim::FIND_OVERLAY,
+    anim::REARM_OVERLAY,
+    anim::STATE_PREDICT,
+    anim::RESOLVE_ELEMENT,
+    anim::PRELOAD,
+    anim::REMAP_CLIP,
+    origin::CARRIER,
+    origin::SEGMENT_CLIP,
+    origin::ROOT_VELOCITY,
 ];
 
 /// How far below the entry's `ESP` the small kernels keep their frame.
@@ -186,6 +218,61 @@ pub async fn charge(cx: Cx) -> EntryResult {
     Ok(Ret::new(e.eax, 0).with_xmm0(fraction))
 }
 
+/// `cafc0 (eax: out vector, ecx: object)`. `eax` is the vector's address.
+pub async fn eye(cx: Cx) -> EntryResult {
+    let e = cx.entry();
+    let mut rt = Rt::new(&cx, e.esp.wrapping_sub(eye_kernel::FRAME));
+    eye_kernel::eye(&mut rt, e.esp, e.eax, e.ecx).await;
+    Ok(Ret::new(e.eax, 0))
+}
+
+/// `c8290 (eax: direction, ecx: position; stack: object, velocity, spread,
+/// project, aim, clip) -> eax`; `ret 18`. `eax` is the last callee's.
+pub async fn shot_origin(cx: Cx) -> EntryResult {
+    let e = cx.entry();
+    let a = origin::Args {
+        object: cx.arg(0)?,
+        velocity: cx.arg(1)?,
+        spread: cx.arg(2)?,
+        project: cx.arg(3)? as u8,
+        aim: cx.arg(4)? as u8,
+        clip: cx.arg(5)? as u8,
+    };
+    let mut rt = Rt::new(&cx, e.esp.wrapping_sub(origin::FRAME));
+    origin::shot_origin(&mut rt, e.esp, e.eax, e.ecx, a).await;
+    Ok(Ret::new(e.eax, 24))
+}
+
+/// `1fddd0 (eax: player, edi: out, edx: reference; stack: aim, angle, id) -> al`;
+/// `ret 0c`.
+pub async fn aim_source(cx: Cx) -> EntryResult {
+    let e = cx.entry();
+    let a = aim_source::Args { aim: cx.arg(0)?, angle: cx.arg(1)?, id: cx.arg(2)? };
+    let mut rt = Rt::new(&cx, e.esp.wrapping_sub(aim_source::FRAME));
+    let al = aim_source::aim_source(&mut rt, e.esp, e.eax, e.edi, e.edx, a).await;
+    Ok(Ret::new(u32::from(al), 12))
+}
+
+/// `1cd070 (eax: word 3, ecx: manager; stack: word 0, word 1, word 2, flags,
+/// setup) -> al`; `ret 14`, over [`Manager::install_transition`] (its
+/// differential is `engine`'s `first_person_leaves_differential`).
+pub async fn animation_install(cx: Cx) -> EntryResult {
+    let e = cx.entry();
+    let t = Transition { words: [cx.arg(0)?, cx.arg(1)?, cx.arg(2)?, e.eax], flags: cx.arg(3)?, setup: cx.arg(4)? };
+    let ok = Manager(e.ecx).install_transition(&cx, 0, t).await?;
+    Ok(Ret::new(u32::from(ok), 20))
+}
+
+/// `105a80 (eax: selector; stack: object, slot)`; `ret 8`. `eax` is the last
+/// callee's, which no caller reads.
+pub async fn slot_install(cx: Cx) -> EntryResult {
+    let e = cx.entry();
+    let (object, slot) = (cx.arg(0)?, cx.arg(1)?);
+    let mut rt = Rt::new(&cx, e.esp.wrapping_sub(slot_kernel::FRAME));
+    slot_kernel::install_slot(&mut rt, e.esp, e.eax, object, slot).await;
+    Ok(Ret::new(e.eax, 8))
+}
+
 macro_rules! boxed {
     ($f:path) => {
         |cx: Cx| -> EntryFuture { Box::pin($f(cx)) }
@@ -207,6 +294,11 @@ pub(crate) fn install(b: &mut Builder) {
     b.raw().implement_async(&points::BARREL_PROJECTILE, LABEL, boxed!(barrel_projectile)).replaces_guest();
     b.raw().implement_async(&points::OBJECT_SUPPORT_VELOCITY, LABEL, boxed!(support_velocity)).replaces_guest();
     b.raw().implement_async(&points::WEAPON_CHARGE, LABEL, boxed!(charge)).replaces_guest();
+    b.raw().implement_async(&points::UNIT_EYE_POSITION, LABEL, boxed!(eye)).replaces_guest();
+    b.raw().implement_async(&points::WEAPON_SHOT_ORIGIN, LABEL, boxed!(shot_origin)).replaces_guest();
+    b.raw().implement_async(&points::WEAPON_AIM_SOURCE, LABEL, boxed!(aim_source)).replaces_guest();
+    b.raw().implement_async(&points::ANIMATION_INSTALL, LABEL, boxed!(animation_install)).replaces_guest();
+    b.raw().implement_async(&points::WEAPON_SLOT_INSTALL, LABEL, boxed!(slot_install)).replaces_guest();
 }
 
 #[cfg(test)]

@@ -8,9 +8,13 @@ use crate::lifted_diff::{Answer, Case, Stub, check, check_masked};
 use guest_layout::datum::layout::DATA;
 use guest_layout::entry::{EntryFn, Regs};
 
+mod fire_aim;
 mod fire_effects;
+mod fire_eye;
 mod fire_leaves;
+mod fire_origin;
 mod fire_shots;
+mod fire_slot;
 mod fire_state;
 
 pub(super) const ARRAY: u32 = 0x0060_0000;
