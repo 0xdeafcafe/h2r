@@ -60,3 +60,13 @@ pub fn net_unit_control_wanted(_cx: &mut AiCx) -> bool {
 /// `690d0` (`ecx` the session, `edx` a slot, stack 0 the packet): the network send of a unit control.
 /// Not ported: it is reached only while [`net_unit_control_wanted`] holds, which it never does here.
 pub fn f690d0(_cx: &mut AiCx, _packet: &crate::records::UnitControl) {}
+
+/// `210850` (`eax` a pointer to three floats, written, `esi` a pointer to a scenario point of four words):
+/// the point's place in the world: its three floats when its word `+0xc` is none, else carried by the
+/// frame that word names.
+pub async fn f210850(cx: &mut AiCx<'_>, point: [u32; 4]) -> [f32; 3] {
+    use crate::entry::{Mem, Reg, Slot};
+    let mut mem = [Some(Mem::new(Slot::Reg(Reg::Eax), &[0; 3])), Some(Mem::new(Slot::Reg(Reg::Esi), &point))];
+    super::call_mem(cx, 0x210850, &[], &[], &mut mem).await;
+    mem[0].expect("the block comes back").to_floats::<3>()
+}

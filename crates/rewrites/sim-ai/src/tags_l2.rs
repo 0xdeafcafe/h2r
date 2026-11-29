@@ -71,6 +71,9 @@ pub struct Lane2Tags {
     /// For the first zone, the element count of each of its areas' point block (`+0x20` of each
     /// `0x30`-byte element of the zone's block at `+0`); `None` when the scenario has no zone.
     zone0_point_counts: Option<Option<Vec<i32>>>,
+    /// The first zone's points as four words each: the `0x10` bytes at `+0x20` of each `0x3c`-byte
+    /// element of an area's point block (`+0x24`), by area; the position and the frame word (`+0xc`).
+    zone0_points: Vec<Vec<[u32; 4]>>,
     /// The structure bsp's sound tables; `None` before a bsp is loaded.
     bsp_sound: Option<BspSound>,
 }
@@ -105,11 +108,22 @@ impl Lane2Tags {
         let zone = bytes(src, addr, 8)?;
         let (n, areas) = (i32_at(&zone, 0), u32_at(&zone, 4));
         let mut counts = Vec::new();
+        let mut points = Vec::new();
         for i in 0..n.clamp(0, 0x1000) as u32 {
-            let a = bytes(src, areas + i * 0x30 + 0x20, 4)?;
-            counts.push(i32_at(&a, 0));
+            let a = bytes(src, areas + i * 0x30 + 0x20, 8)?;
+            let (count, at) = (i32_at(&a, 0), u32_at(&a, 4));
+            counts.push(count);
+            let mut area = Vec::new();
+            if at != 0 {
+                for j in 0..count.clamp(0, 0x1000) as u32 {
+                    let p = bytes(src, at + j * 0x3c + 0x20, 0x10)?;
+                    area.push([u32_at(&p, 0), u32_at(&p, 4), u32_at(&p, 8), u32_at(&p, 12)]);
+                }
+            }
+            points.push(area);
         }
         self.zone0_point_counts = Some(Some(counts));
+        self.zone0_points = points;
         Ok(())
     }
 
@@ -123,6 +137,22 @@ impl Lane2Tags {
     pub fn with_zone0(mut self, point_counts: Option<Vec<i32>>) -> Self {
         self.zone0_point_counts = Some(point_counts);
         self
+    }
+
+    /// The first zone's points, for a fixture: one list for each area, whose lengths are the counts.
+    pub fn with_zone0_points(mut self, areas: Vec<Vec<[u32; 4]>>) -> Self {
+        self.zone0_point_counts = Some(Some(areas.iter().map(|a| a.len() as i32).collect()));
+        self.zone0_points = areas;
+        self
+    }
+
+    /// The point a handle names (area in the high word, point in the low): its four words, as the
+    /// guest's tag data holds them at `+0x20` of the element. A point the zone does not hold stops by name.
+    pub fn zone0_point(&self, handle: u32, addr: u32) -> [u32; 4] {
+        match self.zone0_points.get((handle >> 16) as usize).and_then(|a| a.get((handle & 0xffff) as usize)) {
+            Some(p) => *p,
+            None => panic!("sim-ai: Lane2Tags::zone0_point ({addr:#x}): the first zone has no point {handle:#010x}"),
+        }
     }
 
     /// The nearest tag in `character`'s chain whose block at `off` has a count above zero, as the

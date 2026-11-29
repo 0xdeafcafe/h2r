@@ -160,7 +160,7 @@ pub async fn f258660(cx: &mut AiCx<'_>, actor: Handle) {
 
 /// `25a380` (stack 0 an actor).
 pub async fn f25a380(cx: &mut AiCx<'_>, actor: Handle) {
-    call(cx, 0x25a380, &[], &[actor.raw()]).await;
+    crate::perception::f25a380(cx, actor).await;
 }
 
 /// `25b9f0` (`ebx` a prop reference or none, stack 0 an actor, stack 1 a pointer to a vector):
@@ -570,4 +570,45 @@ pub async fn f26ba60(cx: &mut AiCx<'_>, prop: u32, actor: Handle, clump: u32) ->
 /// `26ba40` (`ecx` a clump, stack 0 an actor, stack 1 a prop): whether the clump takes the prop for the actor (`al`).
 pub async fn f26ba40(cx: &mut AiCx<'_>, clump: u32, actor: Handle, prop: u32) -> bool {
     call(cx, 0x26ba40, &[(Reg::Ecx, clump)], &[actor.raw(), prop]).await.eax as u8 != 0
+}
+
+/// `1f8660` (`ecx` an actor): whether the actor's byte `+0x50c` is set and its word `+0x504` is 1 (`al`).
+pub async fn f1f8660(cx: &mut AiCx<'_>, actor: Handle) -> bool {
+    call(cx, 0x1f8660, &[(Reg::Ecx, actor.raw())], &[]).await.eax as u8 != 0
+}
+
+/// `1e4290` (`eax` an actor, stack 0 a flag byte).
+pub async fn f1e4290(cx: &mut AiCx<'_>, actor: Handle, flag: bool) {
+    call(cx, 0x1e4290, &[(Reg::Eax, actor.raw())], &[u32::from(flag)]).await;
+}
+
+/// `26c180` (`edx` an actor).
+pub async fn f26c180(cx: &mut AiCx<'_>, actor: Handle) {
+    call(cx, 0x26c180, &[(Reg::Edx, actor.raw())], &[]).await;
+}
+
+/// `26bfa0` (`ecx` an object, stack 0 a pointer to a word, stack 1 a pointer to a point of four words,
+/// both written): the object's place for a firing position; the word is the object's cluster or none.
+/// The point is written when the object has a place.
+pub async fn f26bfa0(cx: &mut AiCx<'_>, object: u32, point: [u32; 4]) -> (u32, [u32; 4]) {
+    let mut mem = [Some(Mem::new(Slot::Stack(0), &[u32::MAX])), Some(Mem::new(Slot::Stack(1), &point))];
+    call_mem(cx, 0x26bfa0, &[(Reg::Ecx, object)], &[0, 0], &mut mem).await;
+    let word = mem[0].expect("the word comes back").words[0];
+    let w = mem[1].expect("the point comes back").words;
+    (word, [w[0], w[1], w[2], w[3]])
+}
+
+/// `1f4460` (`ebx` an actor, stack 0 a pointer to a point of four words, stack 1 the word `26bfa0` found,
+/// stack 2 an object, stack 3 a flag): points the actor at the place; whether it took it (`al`).
+pub async fn f1f4460(cx: &mut AiCx<'_>, actor: Handle, point: [u32; 4], word: u32, object: u32, flag: u32) -> bool {
+    let mut mem = [Some(Mem::new(Slot::Stack(0), &point))];
+    call_mem(cx, 0x1f4460, &[(Reg::Ebx, actor.raw())], &[0, word, object, flag], &mut mem).await.eax as u8 != 0
+}
+
+/// `1caa40` (`eax` an object, `esi` a pointer to three floats, written): the object's position as a
+/// unit's marker has it.
+pub async fn f1caa40(cx: &mut AiCx<'_>, object: u32) -> [f32; 3] {
+    let mut mem = [Some(Mem::new(Slot::Reg(Reg::Esi), &[0; 3]))];
+    call_mem(cx, 0x1caa40, &[(Reg::Eax, object)], &[], &mut mem).await;
+    mem[0].expect("the block comes back").to_floats::<3>()
 }

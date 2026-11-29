@@ -3,7 +3,7 @@
 use sim_ai::case::{Case, Cmp, Fixture};
 use sim_ai::entry::{Args, Reg, Slot};
 use super::seed;
-use sim_ai::records::{Actor, Clump, Prop, PropRef, Squad, Track};
+use sim_ai::records::{Actor, Clump, CommandScript, Prop, PropRef, Squad, Track};
 
 /// One actor, no command script, no clump, no prop references.
 fn lone(f: &mut Fixture) {
@@ -133,6 +133,18 @@ fn with_level3(f: &mut Fixture) {
     f.ai.actors.get_mut(a).expect("live").set_level2(3);
 }
 
+/// `lone` with a command script (slot 0) the actor runs; its object (`+0xb0`) none, then `set` on its bytes.
+fn with_script(f: &mut Fixture, set: fn(&mut [u8])) {
+    lone(f);
+    let c = f.ai.command_scripts.alloc(CommandScript::default()).expect("room");
+    let cs = f.ai.command_scripts.get_mut(c).expect("live");
+    cs.bytes[0xb0..0xb4].copy_from_slice(&u32::MAX.to_le_bytes());
+    cs.bytes[0x94..0x98].copy_from_slice(&u32::MAX.to_le_bytes());
+    set(&mut cs.bytes);
+    let a = f.ai.actors.handle_at(0).expect("seeded");
+    f.ai.actors.get_mut(a).expect("live").set_command_script(0);
+}
+
 pub fn cases() -> Vec<Case> {
     use Cmp::*;
     vec![
@@ -226,5 +238,14 @@ pub fn cases() -> Vec<Case> {
         sim_ai::case!(0x25b120, "the flag, kind 7 at level 3", seed: with_level3, args: Args::none().with_stack(0, 0).with_stack(1, 0).with_stack(2, 1), compare: [Actors, PropRefs]),
         sim_ai::case!(0x25b440, "an actor at level 3 is left alone", seed: with_level3, args: Args::none().with_stack(0, 0).with_stack(1, 0), compare: [Actors, PropRefs]),
         sim_ai::case!(0x25b440, "no reference of kind 1: level 3 and the behaviour told", seed: with_kind7, args: Args::none().with_stack(0, 0).with_stack(1, 0), compare: [Actors, PropRefs]),
+        sim_ai::case!(0x25a380, "no command script", seed: lone, args: Args::none().with_stack(0, 0), compare: [Actors]),
+        sim_ai::case!(0x25a380, "a script past state 1", seed: |f| with_script(f, |b| b[0x30] = 2), args: Args::none().with_stack(0, 0), compare: [Actors, CommandScripts]),
+        sim_ai::case!(0x25a380, "the flag +0x45: the actor's bytes", seed: |f| with_script(f, |b| b[0x45] = 1), args: Args::none().with_stack(0, 0), compare: [Actors, CommandScripts]),
+        sim_ai::case!(0x25a380, "a first target of kind 1", seed: |f| with_script(f, |b| { b[0x46] = 1; b[0x48] = 1; b[0x4c] = 0x34; b[0x4d] = 0x12; }), args: Args::none().with_stack(0, 0), compare: [Actors, CommandScripts]),
+        sim_ai::case!(0x25a380, "a first target of kind 3: the facing", seed: |f| with_script(f, |b| { b[0x46] = 1; b[0x48] = 3; }), args: Args::none().with_stack(0, 0), compare: [Actors, CommandScripts]),
+        sim_ai::case!(0x25a380, "state 1, no second target: the facing, +0x80 clear", seed: |f| with_script(f, |b| b[0x30] = 1), args: Args::none().with_stack(0, 0), compare: [Actors, CommandScripts]),
+        sim_ai::case!(0x25a380, "the second target of kind 3: the facing and +0x44d", seed: |f| with_script(f, |b| { b[0x52] = 1; b[0x54] = 3; b[0x50] = 7; b[0x5c] = 9; }), args: Args::none().with_stack(0, 0), compare: [Actors, CommandScripts]),
+        sim_ai::case!(0x25a380, "the floats +0x68 and +0x70 and the word +0x94", seed: |f| with_script(f, |b| { b[0x6c] = 1; b[0x70..0x74].copy_from_slice(&1.5f32.to_le_bytes()); b[0x64] = 1; b[0x68..0x6c].copy_from_slice(&2.5f32.to_le_bytes()); b[0x94] = 5; b[0x95] = 0; b[0x96] = 0; b[0x97] = 0; }), args: Args::none().with_stack(0, 0), compare: [Actors, CommandScripts]),
+        sim_ai::case!(0x25a380, "the countdown raised", seed: |f| with_script(f, |b| b[0x83] = 1), args: Args::none().with_stack(0, 0), compare: [Actors, Globals]),
     ]
 }

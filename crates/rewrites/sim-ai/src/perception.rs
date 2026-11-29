@@ -73,6 +73,7 @@ pub const PORTS: &[Port] = &[
     (0x25dd30, "perception::f25dd30"),
     (0x25b120, "perception::f25b120"),
     (0x25b440, "perception::f25b440"),
+    (0x25a380, "perception::f25a380"),
 ];
 
 /// Functions of this module called from outside the AI: the biped's `25aad0`, the player link's
@@ -2085,4 +2086,263 @@ pub async fn f25b440(cx: &mut AiCx<'_>, actor: Handle, reference: u32) {
     crate::actors::f1e4500(cx, actor, 3);
     let ticks = l2::ticks(cx, 2.0);
     x::ai::f1a8220(cx, actor, [0x64, ticks as u32, 3, 0x68, NONE, 0]).await;
+}
+
+fn cs8(cx: &AiCx, cs: u32, off: usize) -> u8 {
+    rd8(&l2::command_script(&cx.ai, cs).bytes, off)
+}
+
+fn cs16(cx: &AiCx, cs: u32, off: usize) -> u16 {
+    rd16(&l2::command_script(&cx.ai, cs).bytes, off)
+}
+
+fn cs32(cx: &AiCx, cs: u32, off: usize) -> u32 {
+    rd32(&l2::command_script(&cx.ai, cs).bytes, off)
+}
+
+fn put3(b: &mut [u8], at: usize, v: [f32; 3]) {
+    for (i, f) in v.iter().enumerate() {
+        wr32(b, at + 4 * i, f.to_bits());
+    }
+}
+
+/// `25a380` (stack 0 an actor): the actor takes what its command script (`+0x858`) asks of it. Nothing
+/// without a script, or with one past state 1 (`+0x30`). The script's flags set the actor's bytes `+0x488`,
+/// `+0x4a2` and `+0x4a1` (`+0x45`, `+0x52` with `+0x51`, `+0x7f`). Its first target (kind `+0x48`, 1 a
+/// reference `+0x4c`, 2 a scenario point of the first zone) sets the actor's `+0x430`, `+0x434`, `+0x438`
+/// and `+0x444` (a point's place from `210850`; the actor's facing `+0x290` for any other kind or for no point,
+/// or for state 1 with neither flag `+0x80` nor `+0x52`). Its second (`+0x54`, `+0x58`; with `+0x52` set) sets
+/// `+0x41c`, `+0x420` and `+0x424` the same way, a kind-1 object (`badc0`, any type) by its position (`1caa40`)
+/// and, with `+0x45`, `+0x490` to `+0x4a0`; `+0x44d` is the script's `+0x50`. Without it, state 1 with
+/// `+0x80` clear points at the facing, else `+0x7f` makes `+0x41c` 3 or 2 and `+0x420` 2. The actor's `+0x478`
+/// is the script's `+0x75`; the script's `+0x78` is 1 when `1f8660` holds or the actor's word `+0x504` is 3
+/// with `+0x76` clear, else 0; `+0x480` is set at state 1 with `+0x81` and `+0x78` clear; `+0x74` calls
+/// `1e4290`. With `+0xac` clear and an object `+0xb0`: within the reach `+0xb4` of the actor (squared) the
+/// actor lets go of its firing state (`1f86a0` when `1f8660`) and, once, takes its place as the script's
+/// point (`26c180`, `+0x27c` to `+0xc0`, `+0xd1`); farther, the object's distance to that point (reach `+0xbc`
+/// once taken, else `+0xb8`) decides whether the actor aims at it (`26bfa0`, `1f4460`; `+0x4cc` three
+/// quarters of the root of `+0xb4`). Then the behaviour is told (`1a8220`) and `+0x480` cleared. The script's
+/// `+0x83` raises the globals countdown (`+0x22`) to two seconds, its `+0x6c` and `+0x64` set the actor's
+/// `+0x47c` and `+0x4b4` from `+0x70` and `+0x68` (else 0), and `+0x94` its `+0x450` when set, with `+0x5c` in
+/// `+0x449` and `+0x44a`.
+///
+/// Retail copies a kind-1 object's fourth word from an unwritten stack word whose low half it sets to
+/// all ones; the high half is taken as zero here.
+pub async fn f25a380(cx: &mut AiCx<'_>, actor: Handle) {
+    let cs = cx.actor(actor).command_script();
+    if cs == NONE {
+        return;
+    }
+    let state = cs16(cx, cs, 0x30) as i16;
+    if state != 0 && state != 1 {
+        return;
+    }
+    {
+        let (b45, b52, b51, b7f) = (cs8(cx, cs, 0x45), cs8(cx, cs, 0x52), cs8(cx, cs, 0x51), cs8(cx, cs, 0x7f));
+        let a = cx.actor_mut(actor);
+        if b45 != 0 {
+            wr8(&mut a.bytes, 0x488, 1);
+            wr8(&mut a.bytes, 0x4a2, 1);
+            wr8(&mut a.bytes, 0x4a1, 0);
+        } else if b52 != 0 {
+            if b51 != 0 {
+                wr8(&mut a.bytes, 0x4a2, 0);
+                wr8(&mut a.bytes, 0x4a1, 1);
+            } else {
+                wr8(&mut a.bytes, 0x4a2, 1);
+                wr8(&mut a.bytes, 0x4a1, 0);
+            }
+        } else if b7f == 0 {
+            wr8(&mut a.bytes, 0x4a2, 0);
+            wr8(&mut a.bytes, 0x4a1, 1);
+        }
+    }
+    if cs8(cx, cs, 0x46) != 0 {
+        let kind = cs16(cx, cs, 0x48) as i16;
+        let handle = cs32(cx, cs, 0x4c);
+        let facing_case = match kind {
+            1 => {
+                let a = cx.actor_mut(actor);
+                wr16(&mut a.bytes, 0x430, 2);
+                wr16(&mut a.bytes, 0x434, 6);
+                wr32(&mut a.bytes, 0x438, handle);
+                wr16(&mut a.bytes, 0x444, 0xffff);
+                false
+            }
+            2 if f25ab50(cx, handle) => {
+                let point = cx.tags.l2.zone0_point(handle, 0x25a380);
+                let pos = x::game::f210850(cx, point).await;
+                let a = cx.actor_mut(actor);
+                put3(&mut a.bytes, 0x438, pos);
+                wr16(&mut a.bytes, 0x434, 3);
+                wr16(&mut a.bytes, 0x430, 2);
+                wr16(&mut a.bytes, 0x444, 0xffff);
+                false
+            }
+            _ => true,
+        };
+        if facing_case {
+            let a = cx.actor_mut(actor);
+            a.bytes.copy_within(0x290..0x29c, 0x438);
+            wr16(&mut a.bytes, 0x434, 4);
+            wr16(&mut a.bytes, 0x430, 2);
+            wr16(&mut a.bytes, 0x444, 0xffff);
+        }
+    } else if state == 1 && cs8(cx, cs, 0x80) == 0 && cs8(cx, cs, 0x52) == 0 {
+        let a = cx.actor_mut(actor);
+        a.bytes.copy_within(0x290..0x29c, 0x438);
+        wr16(&mut a.bytes, 0x434, 4);
+        wr16(&mut a.bytes, 0x430, 2);
+        wr16(&mut a.bytes, 0x444, 0xffff);
+    }
+    if cs8(cx, cs, 0x52) != 0 {
+        let kind = cs16(cx, cs, 0x54) as i16;
+        let target = cs32(cx, cs, 0x58);
+        let mut tail: Option<[u32; 4]> = None;
+        match kind {
+            2 if f25ab50(cx, target) => {
+                let point = cx.tags.l2.zone0_point(target, 0x25a380);
+                let pos = x::game::f210850(cx, point).await;
+                let a = cx.actor_mut(actor);
+                wr16(&mut a.bytes, 0x41c, 3);
+                wr16(&mut a.bytes, 0x420, 3);
+                put3(&mut a.bytes, 0x424, pos);
+                tail = Some(point);
+            }
+            1 if x::obj::fbadc0(cx, Handle::from_raw(target), u32::MAX).await => {
+                {
+                    let a = cx.actor_mut(actor);
+                    wr16(&mut a.bytes, 0x41c, 3);
+                    wr16(&mut a.bytes, 0x420, 6);
+                    wr32(&mut a.bytes, 0x424, target);
+                }
+                let p = x::ai::f1caa40(cx, target).await;
+                tail = Some([p[0].to_bits(), p[1].to_bits(), p[2].to_bits(), 0xffff]);
+            }
+            _ => {}
+        }
+        let b50 = cs8(cx, cs, 0x50);
+        match tail {
+            Some(w) => {
+                let b45 = cs8(cx, cs, 0x45);
+                let a = cx.actor_mut(actor);
+                if b45 != 0 {
+                    wr32(&mut a.bytes, 0x490, w[0]);
+                    wr32(&mut a.bytes, 0x494, w[1]);
+                    wr32(&mut a.bytes, 0x498, w[2]);
+                    wr8(&mut a.bytes, 0x48c, 1);
+                    wr32(&mut a.bytes, 0x49c, w[3]);
+                    wr8(&mut a.bytes, 0x4a0, 1);
+                    wr8(&mut a.bytes, 0x48b, 1);
+                }
+                wr8(&mut a.bytes, 0x44d, b50);
+            }
+            None => {
+                let a = cx.actor_mut(actor);
+                a.bytes.copy_within(0x290..0x29c, 0x424);
+                wr16(&mut a.bytes, 0x41c, 3);
+                wr16(&mut a.bytes, 0x420, 4);
+                wr8(&mut a.bytes, 0x44d, b50);
+            }
+        }
+    } else if state == 1 && cs8(cx, cs, 0x80) == 0 {
+        let a = cx.actor_mut(actor);
+        a.bytes.copy_within(0x290..0x29c, 0x424);
+        wr16(&mut a.bytes, 0x41c, 3);
+        wr16(&mut a.bytes, 0x420, 4);
+    } else if cs8(cx, cs, 0x7f) != 0 {
+        let b45 = cs8(cx, cs, 0x45);
+        let a = cx.actor_mut(actor);
+        if b45 != 0 {
+            wr16(&mut a.bytes, 0x41c, 3);
+            wr16(&mut a.bytes, 0x420, 2);
+        } else {
+            wr16(&mut a.bytes, 0x41c, 2);
+            wr16(&mut a.bytes, 0x420, 2);
+        }
+    }
+    let b75 = cs8(cx, cs, 0x75);
+    wr8(&mut cx.actor_mut(actor).bytes, 0x478, b75);
+    if cs8(cx, cs, 0x78) != 0 {
+        let on = x::ai::f1f8660(cx, actor).await
+            || (rd16(&cx.actor(actor).bytes, 0x504) == 3 && cs8(cx, cs, 0x76) == 0);
+        wr8(&mut l2::command_script_mut(&mut cx.ai, cs).bytes, 0x78, u8::from(on));
+    }
+    if state == 1 && cs8(cx, cs, 0x81) == 0 && cs8(cx, cs, 0x78) == 0 {
+        wr8(&mut cx.actor_mut(actor).bytes, 0x480, 1);
+    }
+    if cs8(cx, cs, 0x74) != 0 {
+        x::ai::f1e4290(cx, actor, true).await;
+    }
+    let object = cs32(cx, cs, 0xb0);
+    if cs8(cx, cs, 0xac) == 0 && object != NONE {
+        let pos = x::obj::fb9dd0(cx, object).await;
+        let at = {
+            let a = cx.actor(actor);
+            [rdf(&a.bytes, 0x238), rdf(&a.bytes, 0x23c), rdf(&a.bytes, 0x240)]
+        };
+        let (dz, dy, dx) = (pos[2] - at[2], pos[1] - at[1], pos[0] - at[0]);
+        let near = (dz * dz + dy * dy) + dx * dx;
+        let reach = rdf(&l2::command_script(&cx.ai, cs).bytes, 0xb4);
+        if reach > near {
+            if x::ai::f1f8660(cx, actor).await {
+                x::ai::f1f86a0(cx, actor).await;
+            }
+            if cs8(cx, cs, 0xd1) == 0 {
+                x::ai::f26c180(cx, actor).await;
+                let mut w = [0u8; 16];
+                w.copy_from_slice(&cx.actor(actor).bytes[0x27c..0x28c]);
+                let c = l2::command_script_mut(&mut cx.ai, cs);
+                c.bytes[0xc0..0xd0].copy_from_slice(&w);
+                wr8(&mut c.bytes, 0xd1, 1);
+            }
+        } else {
+            let limit = {
+                let c = l2::command_script(&cx.ai, cs);
+                if rd8(&c.bytes, 0xd1) != 0 { rdf(&c.bytes, 0xbc) } else { rdf(&c.bytes, 0xb8) }
+            };
+            let point = {
+                let c = &l2::command_script(&cx.ai, cs).bytes;
+                [rd32(c, 0xc0), rd32(c, 0xc4), rd32(c, 0xc8), rd32(c, 0xcc)]
+            };
+            let place = x::game::f210850(cx, point).await;
+            let (ez, ey, ex) = (pos[2] - place[2], pos[1] - place[1], pos[0] - place[0]);
+            let far = (ez * ez + ey * ey) + ex * ex;
+            if !(far > limit) && cx.actor(actor).bytes[0x40] != 0 {
+                // The point block's fourth word is stack that retail leaves as it was: taken as zero.
+                let seed = [place[0].to_bits(), place[1].to_bits(), place[2].to_bits(), 0];
+                let (word, area) = x::ai::f26bfa0(cx, object, seed).await;
+                if x::ai::f1f4460(cx, actor, area, word, object, 0).await {
+                    // `[0x45dbd8]` is 0.0; the reach is read again.
+                    let reach = rdf(&l2::command_script(&cx.ai, cs).bytes, 0xb4);
+                    if reach > 0.0 {
+                        let x87 = fp::x87();
+                        let root = x87.sqrt(fp::ld(&x87, reach));
+                        let scaled = x87.mul(root, x87.load32(0x3f40_0000));
+                        wr32(&mut cx.actor_mut(actor).bytes, 0x4cc, x87.store32(scaled));
+                    }
+                }
+            }
+        }
+        x::ai::f1a8220(cx, actor, [3, 1, 3, 1, 0x2f, 3]).await;
+        wr8(&mut cx.actor_mut(actor).bytes, 0x480, 0);
+    }
+    if cs8(cx, cs, 0x83) != 0 {
+        let ticks = l2::ticks(cx, 2.0) as i16;
+        if ticks > cx.ai.globals.countdown() {
+            cx.ai.globals.set_countdown(ticks);
+        }
+    }
+    let (f6c, f70, f64, f68, f94, f5c) = {
+        let c = &l2::command_script(&cx.ai, cs).bytes;
+        (rd8(c, 0x6c), rd32(c, 0x70), rd8(c, 0x64), rd32(c, 0x68), rd32(c, 0x94), rd8(c, 0x5c))
+    };
+    let a = cx.actor_mut(actor);
+    wr32(&mut a.bytes, 0x47c, if f6c != 0 { f70 } else { 0 });
+    wr32(&mut a.bytes, 0x4b4, if f64 != 0 { f68 } else { 0 });
+    if f94 != NONE {
+        wr32(&mut a.bytes, 0x450, f94);
+    }
+    wr8(&mut a.bytes, 0x449, f5c);
+    wr8(&mut a.bytes, 0x44a, f5c);
 }
