@@ -28,6 +28,8 @@ pub mod projectile;
 pub mod pool;
 pub mod table;
 pub mod unit;
+pub mod unit_part;
+pub mod unit_update;
 pub mod view;
 pub mod wake;
 pub mod wake_table;
@@ -40,6 +42,7 @@ pub mod bounds;
 pub mod synth;
 
 pub use object_core::ObjectCore;
+pub use unit_part::UnitPart;
 pub use defs::{Def, DefTable};
 pub use events::{Damage, Kill, SimEvent};
 pub use heap::BlockPool;

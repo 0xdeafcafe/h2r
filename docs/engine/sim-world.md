@@ -221,6 +221,16 @@ a link to a free slot or a parent cycle is a `WakeError`). They carry no
 memory view and no register contract. `guest_layout::Object` stays the
 view over guest memory, and a test pins the two field lists together.
 
+A unit's body (bytes `0x12c..0x348`, before a biped's or vehicle's own part)
+is `UnitPart`, a `record!` record beside the core
+(`sim-objects/src/unit_part.rs`; its offsets are from the part's start):
+`ObjectRecord::unit_field(UnitPart::TEAM)`, `unit_part()`, `set_unit_part`.
+`sim_state::TableObject::as_unit` reads it (`TableUnit`), with the answers
+of the guest-memory `UnitView`. The unit update's typed systems
+(`sim-objects/src/unit_update/`) read and write it through a `UnitHost`
+that also carries their callouts; see [sim-world-design.md](sim-world-design.md),
+slice K1.
+
 `PoolMem` shows the table as guest memory (the objects global, the array
 header, headers, bitmap, and bodies at their real addresses) for the
 readers that still take guest memory (`sim_objects::Objects`,
