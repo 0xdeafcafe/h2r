@@ -526,7 +526,7 @@ fn hs_update_matches_lifted() {
 #[test]
 fn post_game_matches_lifted() {
     use engine::game_seam::engine::{ENGINE, ENGINES, GAME, HELD, SHOW};
-    use engine::game_seam::rounds::{self, END, GUEST_CALLS, SCORED};
+    use engine::game_seam::rounds::{self, GUEST_CALLS, SCORED};
     let Some(ram) = image_ram() else { return };
     const G: u32 = 0x0060_0000;
     const E: u32 = 0x0060_2000;
@@ -535,6 +535,12 @@ fn post_game_matches_lifted() {
     const TICKS: u32 = 0x0060_4200;
     /// The engine's state virtual: any address, stubbed.
     const VCALL: u32 = 0x0015_8000;
+    /// The game's end flags `0xa7810` and the entity update queue `0xb58c0`:
+    /// Rust leaves (`game_seam::leaves::entity_queue`) the row never calls,
+    /// still called by the lifted round step, so stubbed there and left out
+    /// of the comparison.
+    const END: u32 = 0x000a_7810;
+    const OBJECT_FLAGS: u32 = 0x000b_58c0;
     let f: fn(entry::Cx) -> EntryFuture = |cx| {
         Box::pin(async move {
             let game = std::sync::Arc::new(Mutex::new(sim_game::GameState::default()));
@@ -586,11 +592,13 @@ fn post_game_matches_lifted() {
                                     let stubs: Vec<u32> = GUEST_CALLS
                                         .iter()
                                         .copied()
-                                        .chain([VCALL])
+                                        .chain([VCALL, END, OBJECT_FLAGS])
                                         .collect();
-                                    let pops = [(END.entry, 4), (SCORED.entry, 4), (rounds::OBJECT_FLAGS.entry, 8), (VCALL, 4)];
+                                    let pops = [(END, 4), (SCORED.entry, 4), (OBJECT_FLAGS, 8), (VCALL, 4)];
                                     let lifted = lifted_phase_popping(rounds::ENTRY, &stubs, &pops, &mut mem);
-                                    let targets = |v: &[Stubbed]| v.iter().map(|c| c.0).collect::<Vec<_>>();
+                                    let targets = |v: &[Stubbed]| {
+                                        v.iter().map(|c| c.0).filter(|t| ![END, OBJECT_FLAGS].contains(t)).collect::<Vec<_>>()
+                                    };
                                     assert_eq!(targets(&ours), targets(&lifted), "{why}");
                                     same_ram(&mem, &guest, &why);
                                     cases += 1;

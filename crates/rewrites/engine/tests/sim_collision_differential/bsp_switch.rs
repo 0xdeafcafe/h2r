@@ -21,12 +21,12 @@ const LISTENER_TWO: u32 = 0x0011_be50;
 
 /// Run the port from its entry and invoke it again at every resume site,
 /// the callees between running as guest code.
-fn run_switch(
+fn run_switch<'r>(
     oracle: &mut Oracle<'_>,
     c: &CpuAbi,
-    m: &Ram<'_>,
+    m: &Ram<'r>,
     case: &str,
-) -> (Cpu, Ram<'_>) {
+) -> (Cpu, Ram<'r>) {
     let mut abi = *c;
     let mut mem = m.clone();
     let mut pc = points::BSP_SWITCH.base;

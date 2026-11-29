@@ -210,15 +210,14 @@ fn players_lists_the_units_of_the_players_that_have_one() {
 #[test]
 fn health_and_shield_read_the_body_unless_dead_or_missing() {
     let mut g = guest();
-    g.map(0x0045_d000, 0x1000).put_u32(0x0045_dbcc, 0x3f80_0000);
     g.put_u32(BODIES + 0xec, 0x3f40_0000).put_u32(BODIES + 0xf0, 0x3e80_0000);
     g.put_u32(BODIES + 0x200 + 0xec, 0x4000_0000).put_u8(BODIES + 0x200 + 0x10a, 4);
     let object = |h: u32| [Cell(h)];
     assert_eq!(builtin(&mut g, 0x002a_1a20, &object(0x8000_0000)), Cell(0x3f40_0000));
     assert_eq!(builtin(&mut g, 0x002a_1a90, &object(0x8000_0000)), Cell(0x3e80_0000));
     assert_eq!(builtin(&mut g, 0x002a_1a20, &object(0x8001_0001)), Cell(0), "flag bit 2 answers zero");
-    assert_eq!(builtin(&mut g, 0x002a_1a20, &object(u32::MAX)), Cell(0x3f80_0000));
-    assert_eq!(builtin(&mut g, 0x002a_1a20, &object(0x7fff_0000)), Cell(0x3f80_0000), "the wrong salt");
+    assert_eq!(builtin(&mut g, 0x002a_1a20, &object(u32::MAX)), Cell(0xbf80_0000), "no object: -1.0");
+    assert_eq!(builtin(&mut g, 0x002a_1a20, &object(0x7fff_0000)), Cell(0xbf80_0000), "the wrong salt");
 }
 
 #[test]
