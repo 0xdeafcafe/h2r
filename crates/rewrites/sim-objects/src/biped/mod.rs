@@ -8,6 +8,7 @@ use guest_layout::points;
 
 pub mod actions;
 pub mod look;
+pub mod post;
 pub mod state;
 
 /// The "no object" handle.
@@ -72,6 +73,18 @@ pub trait BipedHost {
     /// `de080`: `esi` the body's `+7c`, `edx` `&aim`, `ecx` and `edi` two
     /// three-word frames it fills; the first two words of each.
     async fn look_basis(&mut self, node: u32, aim: [u32; 3]) -> ([u32; 2], [u32; 2]);
+
+    /// `25aad0`: `eax` the actor, `edx` the actors' data, `ecx` `&rate`,
+    /// stack: `&rate`; the rate (a float) it left there.
+    async fn crouch_rate(&mut self, actor: u32, actors: u32, rate: u32) -> u32;
+    /// `e4770`: `edi` the object, `esi` its body, stack: the object; `al`.
+    async fn jump(&mut self, object: u32, body: u32) -> bool;
+    /// `badc0`: `eax` the contact, stack: none (-1); the whole `eax`.
+    async fn contact_accepts(&mut self, contact: u32) -> u32;
+    /// `1c9c00`: `eax` the contact.
+    async fn contact_notice(&mut self, contact: u32);
+    /// `1fb6f0`: stack: the object; `al`.
+    async fn contact_target(&mut self, object: u32) -> bool;
 }
 
 #[cfg(test)]
@@ -165,6 +178,19 @@ pub(crate) mod fake {
         }
         async fn look_basis(&mut self, _: u32, _: [u32; 3]) -> ([u32; 2], [u32; 2]) {
             ([0; 2], [0; 2])
+        }
+        async fn crouch_rate(&mut self, _: u32, _: u32, rate: u32) -> u32 {
+            rate
+        }
+        async fn jump(&mut self, _: u32, _: u32) -> bool {
+            false
+        }
+        async fn contact_accepts(&mut self, _: u32) -> u32 {
+            0
+        }
+        async fn contact_notice(&mut self, _: u32) {}
+        async fn contact_target(&mut self, _: u32) -> bool {
+            false
         }
     }
 

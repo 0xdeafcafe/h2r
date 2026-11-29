@@ -28,6 +28,11 @@
 //! | the marker transforms | `eax` body, `ebx` `&buffer`, `cl` 0, `esi` matrices, stack: object, name, 1 | `ax`; the buffer |
 //! | `cba50` | `eax` object, stack: `&aim`, 0 | the aim |
 //! | `de080` | `esi` node, `edx` `&aim`, `ecx` `&A`, `edi` `&B` | the frames |
+//! | `25aad0` | `eax` actor, `edx` actors' data, `ecx` `&rate`, stack: `&rate` | the rate |
+//! | `e4770` | `edi` object, `esi` body, stack: object | `al` |
+//! | `badc0` | `eax` contact, stack: -1 | `eax` |
+//! | `1c9c00` | `eax` contact | |
+//! | `1fb6f0` | stack: object | `al` |
 
 use guest_layout::entry::{Cx, EntryFuture, EntryResult, GuestCall, Ret};
 use guest_layout::points;
@@ -57,6 +62,11 @@ const TIMER_STATE_TWO: u32 = 0x001f_af30;
 const FALL_IMPACT: u32 = 0x000e_4d90;
 const LOOK_BLOCKED: u32 = 0x0010_f820;
 const LOOK_BASIS: u32 = 0x000d_e080;
+const CROUCH_RATE: u32 = 0x0025_aad0;
+const JUMP: u32 = 0x000e_4770;
+const CONTACT_ACCEPTS: u32 = 0x000b_adc0;
+const CONTACT_NOTICE: u32 = 0x001c_9c00;
+const CONTACT_TARGET: u32 = 0x001f_b6f0;
 
 /// The live host: the guest's memory and guest calls through the entry's
 /// `Cx`.
@@ -164,6 +174,26 @@ impl BipedHost for BipedCalls {
         let g = s.below(GuestCall::new(LOOK_BASIS).esi(node).edx(s.at(0)).ecx(s.at(0x10)).edi(s.at(0x20)));
         call(&self.cx, "biped look basis de080", g).await;
         ([self.read32(s.at(0x10)), self.read32(s.at(0x14))], [self.read32(s.at(0x20)), self.read32(s.at(0x24))])
+    }
+    async fn crouch_rate(&mut self, actor: u32, actors: u32, rate: u32) -> u32 {
+        let s = Scratch::new(&self.cx, 4);
+        self.put(s.at(0), &rate.to_le_bytes());
+        let g = s.below(GuestCall::new(CROUCH_RATE).eax(actor).edx(actors).ecx(s.at(0)).args([s.at(0)]));
+        call(&self.cx, "biped crouch rate 25aad0", g).await;
+        self.read32(s.at(0))
+    }
+    async fn jump(&mut self, object: u32, body: u32) -> bool {
+        let g = GuestCall::new(JUMP).edi(object).esi(body).args([object]);
+        call(&self.cx, "biped jump e4770", g).await.eax as u8 != 0
+    }
+    async fn contact_accepts(&mut self, contact: u32) -> u32 {
+        call(&self.cx, "biped contact test badc0", GuestCall::new(CONTACT_ACCEPTS).eax(contact).args([u32::MAX])).await.eax
+    }
+    async fn contact_notice(&mut self, contact: u32) {
+        call(&self.cx, "biped contact notice 1c9c00", GuestCall::new(CONTACT_NOTICE).eax(contact)).await;
+    }
+    async fn contact_target(&mut self, object: u32) -> bool {
+        call(&self.cx, "biped contact target 1fb6f0", GuestCall::new(CONTACT_TARGET).args([object])).await.eax as u8 != 0
     }
 }
 
