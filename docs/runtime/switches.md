@@ -117,6 +117,7 @@ the final result through that directory.
 | `H2_STUDIO` | Editor agent socket path when `--socket` is absent (`crates/apps/studio-proto/src/lib.rs`, [editor API](../editor/agent-api.md)); `h2 rules lsp` and `h2 hs lsp` call Studio there for the editor extensions' commands ([rules-editors.md](../editor/rules-editors.md#commands-that-talk-to-studio)). |
 | `H2_IMAGEGEN` | Studio image source. `openai` uses the Images API with the macOS Keychain generic password under service `openai`. Studio selects it when the key exists and otherwise selects `codex` (Codex CLI with ChatGPT sign-in). `fake` draws an offline test image. See [Generating images](../editor/agent-api-media.md#generating-images). |
 | `H2_IMAGEGEN_MODEL` | OpenAI Images model. Defaults to `gpt-image-1`. |
+| `H2_IMAGEGEN_CODEX_MODEL` | Codex model for the `codex` image source, passed as `--model` (for example `gpt-6.2-astra`). Unset uses Codex's default. |
 | `H2_IMAGEGEN_QUALITY` | OpenAI Images quality. Use `low`, `medium`, `high` or the default `auto`. |
 | `H2_FFMPEG` | Selects the local ffmpeg executable for movie conversion (`crates/formats/movies/src/install.rs`). |
 | `H2_LAB_JOB_ID`, `H2_LAB_JOB_NAME` | The lab passes its run ID (for example, `0007`) and job label to the game for its window title and memory reports. |
