@@ -167,6 +167,10 @@ pub fn check_masked(name: &str, case: &Case<'_>, entry: &EntryFn, mask: u32) -> 
         "{name}: eax and the bytes popped"
     );
 
+    if let Some(x) = ret.xmm0 {
+        assert_eq!(x, cpu.xmm[0] as u32, "{name}: xmm0 (the low lane)");
+    }
+
     assert_eq!(run.calls.len(), lifted_calls.len(), "{name}: the callouts' count: {:?}", run.calls);
     for (i, (t, l)) in run.calls.iter().zip(&lifted_calls).enumerate() {
         let at = format!("{name}: callout {i} ({:#x})", t.target);

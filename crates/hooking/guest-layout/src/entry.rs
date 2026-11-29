@@ -264,11 +264,21 @@ pub struct Ret {
     /// A native sorted loop may complete additional iterations in one call.
     /// Its caller's ESI must then point at the last entry it consumed.
     pub esi: Option<u32>,
+    /// The low 32 bits of `xmm0` for a body that returns a float (a
+    /// replaced function whose point says `-> xmm0`); the rest is zero.
+    /// `None` leaves `xmm0` as the body's guest calls left it.
+    pub xmm0: Option<u32>,
 }
 
 impl Ret {
     pub fn new(eax: u32, pop: u16) -> Self {
-        Ret { eax, pop, esi: None }
+        Ret { eax, pop, esi: None, xmm0: None }
+    }
+
+    /// Returns `v` in `xmm0` (`movss`: the upper bits zero).
+    pub fn with_xmm0(mut self, v: f32) -> Self {
+        self.xmm0 = Some(v.to_bits());
+        self
     }
 
     pub fn with_esi(mut self, esi: u32) -> Self {
