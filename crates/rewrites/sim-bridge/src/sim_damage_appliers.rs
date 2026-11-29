@@ -96,7 +96,7 @@ const CHILD_WORD: u32 = 0x1fc;
 pub const REPLACED: [&points::Point; 7] = [
     &points::DAMAGE_REPORT,
     &points::DAMAGE_DEPLETE,
-    &points::DAMAGE_AREA,
+    &points::DAMAGE_AREA_APPLY,
     &points::DAMAGE_SHIELD_DEPLETED,
     &points::DAMAGE_DESTROYED,
     &points::DAMAGE_CHILDREN_DETACHED,
@@ -571,7 +571,7 @@ pub(crate) fn install(b: &mut Builder) {
     b.calls_guest_slice(AREA_CALLS);
     b.calls_guest_slice(REPORT_CALLS);
     b.raw().implement_async(&points::DAMAGE_REPORT, LABEL, |cx| -> EntryFuture { Box::pin(report::entry(cx)) }).replaces_guest();
-    b.raw().implement_async(&points::DAMAGE_AREA, LABEL, |cx| -> EntryFuture { Box::pin(area::entry(cx)) }).replaces_guest();
+    b.raw().implement_async(&points::DAMAGE_AREA_APPLY, LABEL, |cx| -> EntryFuture { Box::pin(area::entry(cx)) }).replaces_guest();
     b.raw()
         .implement_async(&points::DAMAGE_DEPLETE, LABEL, |cx| -> EntryFuture { Box::pin(deplete_entry(cx)) })
         .replaces_guest();

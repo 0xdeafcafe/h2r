@@ -124,7 +124,7 @@ fn the_typed_area_pass_matches_the_lifted_one() {
                                     Stub::new(AFTER, 1, 4, 0),
                                 ];
                                 let case = Case {
-                                    point: points::DAMAGE_AREA.base,
+                                    point: points::DAMAGE_AREA_APPLY.base,
                                     writes: &writes,
                                     regs: Regs { eax: 0xdead_beef, ecx: 1, edx: 2, ebx: 3, esi: 4, edi: 5, ebp: 6, ..Default::default() },
                                     stack: &[RECORD, SKIP],
