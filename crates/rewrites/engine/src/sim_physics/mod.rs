@@ -254,6 +254,7 @@ pub const GUEST_CALL_LISTS: &[(&str, &[u32])] = &[
     ("engine::sim_physics::unit_aim", unit_aim::GUEST_CALLS),
     ("engine::sim_physics::weapon_slots", weapon_slots::GUEST_CALLS),
     ("engine::sim_physics::world", world::GUEST_CALLS),
+    ("engine::sim_physics::spatial", spatial::GUEST_CALLS),
 ];
 
 /// Physics segments also installed by the object bodies in sim-native.

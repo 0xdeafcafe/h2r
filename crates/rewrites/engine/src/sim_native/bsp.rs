@@ -49,9 +49,9 @@ pub fn segment(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
             break;
         }
         if depth == 256 {
-            const NEXT_NODE: u32 = 0x001d_e6f0;
-            logic_flags(c, 0);
-            return Ok(TransferAbi::resume(NEXT_NODE));
+            // A packed tree this deep is not in any map: refuse it by name
+            // rather than continue in the guest's walk.
+            return Err(unported(0x001d_e6f0, "BSP segment walk deeper than 256 nodes"));
         }
         let bsp = g.u32(at(c.ebp, 4))?;
         let nodes = g.u32(at(bsp, 4))?;

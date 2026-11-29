@@ -8,6 +8,8 @@ use x87::abi::{arith_op, unary_op};
 pub(super) const SITES: [u32; 2] = [0x14a431, 0x14a52e];
 const DOMINANT_AXIS: u32 = 0x0012_0850;
 const POLYGON_TEST: u32 = 0x0023_a160;
+/// Guest functions the portal test calls.
+pub(super) const GUEST_CALLS: &[u32] = &[DOMINANT_AXIS, POLYGON_TEST];
 const STRUCTURE_GLOBAL: u32 = 0x004e_033c;
 const PROJECTION_AXES: u32 = 0x0044_0b94;
 const SCRATCH_SIZE: u32 = 0x420;

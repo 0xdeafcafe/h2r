@@ -133,6 +133,7 @@ pub const GUEST_CALLS: &[u32] = &[
     barrel_kernel::call::LOCATION_INIT,
     barrel_kernel::call::DAMAGE_PREPARE,
     barrel_kernel::call::SHOT_NOTICE,
+    barrel_kernel::call::SEAT_SHOT_AIM,
 ];
 
 /// How far below the entry's `ESP` the small kernels keep their frame.

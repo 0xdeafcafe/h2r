@@ -32,8 +32,9 @@ use super::profiles::{profile_cases, profile_plans, registry};
 enum Kind {
     /// `GuestCall::new(X)`, `g.call(c, X, ret)`: runs the guest at `X`.
     Call,
-    /// `TransferAbi::resume(X)`, `TransferAbi::jump(X)`, the return
-    /// address of `g.call`: control continues in generated code at `X`.
+    /// `TransferAbi::resume(X)`, `TransferAbi::jump(X)`: control continues
+    /// in generated code at `X`. (A `g.call` return address is no resume:
+    /// the segment's caller finishes the frame in Rust, `port_callout::finish`.)
     Resume,
     /// An element of a `GUEST_CALLS`-style list.
     List,
@@ -72,11 +73,25 @@ fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
+/// Bodies that call the guest only under the differential tests: their
+/// producers are cut and nothing in a running frame calls them
+/// (`light_gather` module docs). Their guest names are not Rust calls of the
+/// game.
+const DIFFERENTIAL_ONLY: &[&str] = &[
+    "rewrites/engine/src/render/light_gather/frame.rs",
+    "rewrites/engine/src/render/light_gather/items.rs",
+    "rewrites/engine/src/render/light_gather/passes.rs",
+    "rewrites/engine/src/render/light_gather/first_person.rs",
+    "rewrites/engine/src/render/light_gather/object_shadows.rs",
+    "rewrites/engine/src/render/light_gather/object_shadows/",
+];
+
 /// Test, bench and example sources, and this file: what runs in a test
 /// does not run in the game.
 fn is_test_file(rel: &str) -> bool {
     let name = rel.rsplit('/').next().unwrap_or(rel);
-    rel.split('/').any(|c| matches!(c, "tests" | "benches" | "examples"))
+    DIFFERENTIAL_ONLY.iter().any(|p| rel == *p || (p.ends_with('/') && rel.starts_with(p)))
+        || rel.split('/').any(|c| matches!(c, "tests" | "benches" | "examples"))
         || name == "tests.rs"
         || name.ends_with("_tests.rs")
         || name == "prune_check.rs"
@@ -170,19 +185,18 @@ fn find_sites(file: &str, text: &str) -> Vec<Site> {
             }
         }
     }
-    // `g.call(c, target, return_site)`: the first argument is the context
-    // and the other two address the guest. A call of another shape (one
-    // argument, a path first) is not this one.
+    // `g.call(c, target, return_site)`: the first argument is the context,
+    // the second the guest callee. The return site is a Rust segment
+    // boundary (the caller continues the body through a runner
+    // continuation), not guest code. A call of another shape (fewer than
+    // three arguments, a path first) is not this one.
     for (at, _) in text.match_indices(".call(") {
         let Some(args) = balanced(&text[at + ".call(".len()..], '(', ')') else { continue };
         let parts = split_top(args);
-        if parts.len() < 2 || !is_ident(parts[0]) {
+        if parts.len() < 3 || !is_ident(parts[0]) {
             continue;
         }
         push(at, Kind::Call, parts[1]);
-        if let Some(ret) = parts.get(2).filter(|r| !r.contains('(')) {
-            push(at, Kind::Resume, ret);
-        }
     }
     for (at, _) in text.match_indices("CALLS: &[u32]") {
         let rest = &text[at..];
@@ -694,13 +708,32 @@ mod scanner {
         assert!(got.contains(&(2, Kind::Call, "addr::OBJECT_NEW")), "{got:?}");
         assert!(got.contains(&(3, Kind::Resume, "0x31c9b4")), "{got:?}");
         assert!(got.contains(&(4, Kind::Call, "LOOKUP")), "{got:?}");
-        assert!(got.contains(&(4, Kind::Resume, "0x1cc0d9")), "{got:?}");
+        assert!(!got.contains(&(4, Kind::Resume, "0x1cc0d9")), "{got:?}");
     }
 
     #[test]
     fn a_call_of_another_shape_is_no_site() {
         let sites = find_sites("x.rs", "rig.call(method::MARKS, json!({}));\ncx.call(thing).await;\n");
         assert!(sites.is_empty(), "{sites:?}");
+        // A two-argument method call is not `g.call(c, target, ret)`.
+        assert!(find_sites("x.rs", "self.call(VOLUME_QUERY, AFTER_VOLUME);").is_empty());
+    }
+
+    #[test]
+    fn a_call_return_site_is_no_resume() {
+        let sites = find_sites("x.rs", "g.call(c, LOOKUP, 0x1cc0d9)\n");
+        let got: Vec<_> = sites.iter().map(|s| (s.kind, s.expr.as_str())).collect();
+        assert_eq!(got, vec![(Kind::Call, "LOOKUP")]);
+    }
+
+    #[test]
+    fn differential_only_bodies_are_not_scanned_but_exist() {
+        assert!(is_test_file("rewrites/engine/src/render/light_gather/object_shadows/caster.rs"));
+        assert!(is_test_file("rewrites/engine/src/render/light_gather/frame.rs"));
+        assert!(!is_test_file("rewrites/engine/src/render/light_gather/first_person_effects.rs"));
+        for p in DIFFERENTIAL_ONLY {
+            assert!(crates_dir().join(p.trim_end_matches('/')).exists(), "{p}");
+        }
     }
 
     #[test]
