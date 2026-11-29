@@ -387,7 +387,8 @@ fn the_ui_package_lists_the_art_the_game_reads() {
     }
     // The game's retail counts and the images they put in the panes.
     let live = &game::ui_art::XBOX_LIVE;
-    assert_eq!(live.image("live-forge"), Some(8));
+    assert_eq!(live.image("live-forge"), Some(10));
+    assert_eq!(game::ui_art::SETTINGS.image("picture-video"), Some(3));
     assert_eq!(
         game::ui_art::xbox_live_image("live-browser"),
         live.retail_images.unwrap() + 4

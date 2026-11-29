@@ -99,17 +99,17 @@ hooks: list count, add items, pane, row text `0x230f36` and row chosen
 
 **Pane pictures.** Each pane's picture block (`custom_games::PICTURE_BLOCK`)
 takes its image index (bitmap block `+0xa`) from `PANE_PICTURES`, images
-appended after retail's 0 to 5 in
+appended after retail's 0 to 7 in
 `ui\screens\game_shell\xbox_live\xbox_live_main_menu\xbox_live`:
 
 | Row | Image |
 |---|---|
-| Clankermatch | 6 |
-| Co-op Campaign | 7 |
-| Forge | 8 |
-| Firefight | 9 (no pane yet) |
-| Custom Game Browser | 10 |
-| Mods (pane 3, with the row on) | 11 |
+| Clankermatch | 8 |
+| Co-op Campaign | 9 |
+| Forge | 10 |
+| Firefight | 11 (no pane yet) |
+| Custom Game Browser | 12 |
+| Mods (pane 3, with the row on) | 13 |
 | Custom Games | retail's own |
 
 An index at or past the bitmap's image count (`bitm +0x44`), or a bitmap

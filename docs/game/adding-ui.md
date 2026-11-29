@@ -247,7 +247,7 @@ do is an error naming both. The build's report lists each appended image
 (`Report::images`: bitmap, id, index).
 
 The game reads the indices from `game::ui_art`, which lists the same ids
-in the same order. The Xbox Live panes pick images 6 to 11 of the
+in the same order. The Xbox Live panes pick images 8 to 13 of the
 `xbox_live` bitmap (`custom_games::PANE_PICTURES`, built from
 `ui_art::xbox_live_image`; table in
 [bots-clankermatch.md](bots-clankermatch.md), "Pane pictures"). A test in

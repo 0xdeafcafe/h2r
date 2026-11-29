@@ -36,8 +36,9 @@ pub const XBOX_LIVE: Art = Art {
     retail_images: Some(XBOX_LIVE_RETAIL_IMAGES),
     ids: &XBOX_LIVE_IDS,
 };
-/// Retail's `xbox_live` bitmap holds images 0 to 5.
-pub const XBOX_LIVE_RETAIL_IMAGES: i16 = 6;
+/// Retail's `xbox_live` bitmap holds images 0 to 7 (3 and 5 are blank, 4
+/// by 4).
+pub const XBOX_LIVE_RETAIL_IMAGES: i16 = 8;
 pub const XBOX_LIVE_IDS: [&str; 6] = [
     "live-clankermatch",
     "live-coop",
@@ -81,10 +82,15 @@ pub const DIFFICULTY_OPTIONS: Art = Art {
 /// (`crate::video_screen`).
 pub const SETTINGS: Art = Art {
     bitmap: r"ui\screens\game_shell\settings_screen\settings",
-    // Player Profiles' picture and Game Variants'.
-    retail_images: Some(2),
+    // Player Profiles' picture, Game Variants', and a blank one (4 by 4).
+    retail_images: Some(SETTINGS_RETAIL_IMAGES),
     ids: &["picture-video", "picture-voice"],
 };
+
+/// Retail's `settings` bitmap holds images 0 to 2: the two panes' pictures
+/// and a blank third. An index one short shows the blank one, so the pane
+/// is empty (`ui_kit::preview::retail_tests` reads the count from the disc).
+pub const SETTINGS_RETAIL_IMAGES: i16 = 3;
 
 /// Every bitmap, in the order `content/ui/package.toml` lists its item.
 pub const ALL: [&Art; 4] = [&XBOX_LIVE, &MP_GAMES2, &DIFFICULTY_OPTIONS, &SETTINGS];
@@ -123,16 +129,17 @@ mod tests {
 
     #[test]
     fn an_id_is_the_retail_count_plus_its_position() {
-        assert_eq!(xbox_live_image("live-clankermatch"), 6);
-        assert_eq!(xbox_live_image("live-firefight"), 9);
-        assert_eq!(xbox_live_image("live-mods"), 11);
-        assert_eq!(XBOX_LIVE.image("live-forge"), Some(8));
+        assert_eq!(xbox_live_image("live-clankermatch"), 8);
+        assert_eq!(xbox_live_image("live-firefight"), 11);
+        assert_eq!(xbox_live_image("live-mods"), 13);
+        assert_eq!(XBOX_LIVE.image("live-forge"), Some(10));
         assert_eq!(MP_GAMES2.image("icon-firefight"), Some(11));
         assert_eq!(MP_GAMES2.image("icon-party-games"), Some(21));
         assert_eq!(DIFFICULTY_OPTIONS.image("skull-base-gold"), None);
         assert_eq!(XBOX_LIVE.image("nope"), None);
-        assert_eq!(SETTINGS.image("picture-video"), Some(2));
-        assert_eq!(SETTINGS.image("picture-voice"), Some(3));
+        // Past the blank retail image 2.
+        assert_eq!(SETTINGS.image("picture-video"), Some(3));
+        assert_eq!(SETTINGS.image("picture-voice"), Some(4));
         assert_eq!(SETTINGS.image("icon-video"), None, "the pane shows a picture, not an icon");
     }
 
