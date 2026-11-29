@@ -1,0 +1,383 @@
+//! Our setting pages as tags in the main menu map: a `sily` per setting
+//! and a `goof` page per file of `content/ui/settings/`
+//! (docs/game/adding-ui.md, "Add a setting row").
+//!
+//! A file names a page and its settings:
+//!
+//! ```yaml
+//! page: more-options
+//! page_id: 4096
+//! settings:
+//!   - key: gravity
+//!     number: 4096
+//!     feed: ext.gravity
+//!     title: Gravity
+//!     help: Gravity for everyone, as a share of the game's.
+//!     default: 100
+//!     options:
+//!       - { value: 50, label: "50%" }
+//!       - { value: 100, label: "100%" }
+//! ```
+//!
+//! The retail editor lists a page's settings by their `sily` tags and
+//! reads and writes each value through the setter (`0x2373be`) and its
+//! getter. Our numbers start at [`FIRST_NUMBER`], past the record's own,
+//! and the feed ([`crate::setting_feed`]) answers them. A `sily` names its
+//! title, help and labels as string ids by name ([`string_name`]); the
+//! same plan lists the text each name stands for ([`texts`]), which the
+//! string feed serves.
+//!
+//! The `goof` is rewritten as a block tree with its pages block grown (old
+//! pages first, so retail's are found as before); its other blocks keep
+//! their addresses in the pinned image, so the tag is kept as a template
+//! ([`Injection::templates`]).
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::io::{Read, Seek};
+
+use anyhow::{Context, Result, bail};
+use map::build::{Block, TagPayload, TagSet};
+use map::{FourCC, Map, TagId};
+use serde::{Deserialize, Serialize};
+use tags::ui::{self, MapSource, Source};
+
+/// Where the files are, from the checkout's root.
+pub const DIR: &str = "content/ui/settings";
+/// The first setting number and page id of ours: past the record's
+/// settings (`variants::record::all_settings`) and retail's pages.
+pub const FIRST_NUMBER: u32 = 0x1000;
+/// Where our `sily` tags are named.
+pub const TAG_DIR: &str = "multiplayer\\game_variant_settings\\h2recomp\\";
+
+const SILY: FourCC = FourCC(*b"sily");
+const GOOF_SIZE: u32 = 0x170;
+const GOOF_PAGES: usize = 0x18;
+const GOOF_UNIC: usize = 0x20;
+const PAGE_SIZE: usize = 0x18;
+const PAGE_SETTINGS: usize = 0x08;
+const SILY_SIZE: usize = 0x24;
+const SILY_UNIC: u32 = 0x08;
+const SILY_TITLE: u32 = 0x10;
+const SILY_CAPITALS: u32 = 0x14;
+const SILY_HELP: u32 = 0x18;
+const SILY_OPTIONS: u32 = 0x1c;
+const OPTION_SIZE: usize = 0x0c;
+const OPTION_LABEL: usize = 0x08;
+
+/// One file of `content/ui/settings/`.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct SettingsDoc {
+    pub page: String,
+    /// The `goof` page's id, what `0x236a3a` looks the page up by.
+    pub page_id: u32,
+    pub settings: Vec<SettingDoc>,
+}
+
+/// One setting: a `sily`.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct SettingDoc {
+    pub key: String,
+    pub number: u32,
+    /// The feed's name for the value ([`crate::setting_feed::Feed`]).
+    pub feed: String,
+    pub title: String,
+    #[serde(default)]
+    pub help: String,
+    pub default: i32,
+    pub options: Vec<OptionDoc>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct OptionDoc {
+    pub value: i32,
+    pub label: String,
+}
+
+/// Which text of a setting a string name stands for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TextName {
+    Title,
+    Help,
+    Label(usize),
+}
+
+impl SettingsDoc {
+    /// The file's text.
+    pub fn to_yaml(&self) -> String {
+        serde_yaml_ng::to_string(self).unwrap_or_default()
+    }
+
+    pub fn parse(name: &str, text: &str) -> Result<Self, String> {
+        let doc: Self = serde_yaml_ng::from_str(text).map_err(|e| format!("{name}.yaml: {e}"))?;
+        if doc.page != name {
+            return Err(format!(
+                "{name}.yaml: page {:?} is not the file's name",
+                doc.page
+            ));
+        }
+        doc.check().map_err(|e| format!("{name}.yaml: {e}"))?;
+        Ok(doc)
+    }
+
+    fn check(&self) -> Result<(), String> {
+        if !ident(&self.page) {
+            return Err(format!("page {:?}: letters, digits, '-' and '_'", self.page));
+        }
+        if self.page_id < FIRST_NUMBER {
+            return Err(format!(
+                "page_id {} is under {FIRST_NUMBER}, the first of ours",
+                self.page_id
+            ));
+        }
+        let mut keys = BTreeSet::new();
+        let mut numbers = BTreeSet::new();
+        for s in &self.settings {
+            if !ident(&s.key) {
+                return Err(format!("key {:?}: letters, digits, '-' and '_'", s.key));
+            }
+            if !keys.insert(&s.key) {
+                return Err(format!("key {:?} is on the page twice", s.key));
+            }
+            if s.number < FIRST_NUMBER {
+                return Err(format!(
+                    "{}: number {} is under {FIRST_NUMBER}, the first of ours",
+                    s.key, s.number
+                ));
+            }
+            if !numbers.insert(s.number) {
+                return Err(format!("{}: number {} is on the page twice", s.key, s.number));
+            }
+            if s.options.is_empty() {
+                return Err(format!("{}: no options", s.key));
+            }
+            if !s.options.iter().any(|o| o.value == s.default) {
+                return Err(format!("{}: default {} is not an option", s.key, s.default));
+            }
+            let mut values = BTreeSet::new();
+            if let Some(o) = s.options.iter().find(|o| !values.insert(o.value)) {
+                return Err(format!("{}: value {} is offered twice", s.key, o.value));
+            }
+        }
+        Ok(())
+    }
+}
+
+fn ident(s: &str) -> bool {
+    !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
+/// Every doc of a package item together: a page id or a setting number
+/// taken twice is a named error.
+pub fn check_all(docs: &[SettingsDoc]) -> Result<(), String> {
+    let mut pages = BTreeSet::new();
+    let mut numbers = BTreeMap::new();
+    for d in docs {
+        if !pages.insert(d.page_id) {
+            return Err(format!("{}: page_id {} is another page's", d.page, d.page_id));
+        }
+        for s in &d.settings {
+            if let Some(other) = numbers.insert(s.number, &d.page) {
+                return Err(format!(
+                    "{}: number {} is already {other}'s",
+                    d.page, s.number
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The name of a setting's `sily` tag.
+pub fn tag_name(page: &str, key: &str) -> String {
+    format!("{TAG_DIR}{page}\\{key}")
+}
+
+/// The string id name of one text of a setting (`h2r_`, the page, the key
+/// and which text).
+pub fn string_name(page: &str, key: &str, text: TextName) -> String {
+    let which = match text {
+        TextName::Title => "title".to_owned(),
+        TextName::Help => "help".to_owned(),
+        TextName::Label(i) => format!("label{i}"),
+    };
+    format!("h2r_{page}_{key}_{which}").replace('-', "_")
+}
+
+/// Every text the `sily` tags name, by string name: what the string feed
+/// serves.
+pub fn texts(docs: &[SettingsDoc]) -> BTreeMap<String, String> {
+    let mut out = BTreeMap::new();
+    for d in docs {
+        for s in &d.settings {
+            out.insert(string_name(&d.page, &s.key, TextName::Title), s.title.clone());
+            out.insert(string_name(&d.page, &s.key, TextName::Help), s.help.clone());
+            for (i, o) in s.options.iter().enumerate() {
+                out.insert(
+                    string_name(&d.page, &s.key, TextName::Label(i)),
+                    o.label.clone(),
+                );
+            }
+        }
+    }
+    out
+}
+
+/// The `sily` for `s`, its strings resolved in `unic`.
+pub fn sily_block(page: &str, s: &SettingDoc, unic: TagId) -> Block {
+    let mut b = Block::zeroed(SILY_SIZE);
+    b.put_u32(0, s.number);
+    b.tag_ref(SILY_UNIC, unic);
+    b.string_id(SILY_TITLE, &string_name(page, &s.key, TextName::Title));
+    b.string_id(
+        SILY_CAPITALS,
+        &string_name(page, &s.key, TextName::Title).to_uppercase(),
+    );
+    b.string_id(SILY_HELP, &string_name(page, &s.key, TextName::Help));
+    let mut options = Block::zeroed(OPTION_SIZE * s.options.len());
+    for (i, o) in s.options.iter().enumerate() {
+        let at = OPTION_SIZE * i;
+        options.put_u32(at, u32::from(o.value == s.default));
+        options.put_u32(at + 4, o.value as u32);
+        options.string_id(
+            (at + OPTION_LABEL) as u32,
+            &string_name(page, &s.key, TextName::Label(i)),
+        );
+    }
+    b.block(SILY_OPTIONS, s.options.len() as u32, options);
+    b
+}
+
+/// What the map's `goof` says that the pages are made from.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Facts {
+    pub goof: TagId,
+    /// The root as it is (`0x170` bytes).
+    pub root: Vec<u8>,
+    /// The pages block's entries as they are.
+    pub pages: Vec<u8>,
+    /// The `unic` the pages' strings resolve in.
+    pub unic: TagId,
+}
+
+fn u32_at(b: &[u8], at: usize) -> u32 {
+    u32::from_le_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]])
+}
+
+/// Reads the map's one `goof`.
+pub fn read_facts<R: Read + Seek>(map: &mut Map<R>) -> Result<Facts> {
+    let mut src = MapSource::new(map);
+    let goofs: Vec<TagId> = src
+        .map_ref()
+        .tags()
+        .iter()
+        .filter(|t| t.group == ui::VARIANT_SETTINGS)
+        .map(|t| t.id)
+        .collect();
+    let [goof] = goofs.as_slice() else {
+        bail!("the map has {} goof tags, expected 1", goofs.len());
+    };
+    let at = src.address(*goof).context("the goof has no data")?;
+    let root = src
+        .read(at, GOOF_SIZE)
+        .map_err(|e| anyhow::anyhow!("goof root: {e}"))?
+        .to_vec();
+    let (n, pages_at) = (u32_at(&root, GOOF_PAGES), u32_at(&root, GOOF_PAGES + 4));
+    let pages = if n > 0 {
+        src.read(pages_at, n.saturating_mul(PAGE_SIZE as u32))
+            .map_err(|e| anyhow::anyhow!("goof pages: {e}"))?
+            .to_vec()
+    } else {
+        Vec::new()
+    };
+    let unic = TagId(u32_at(&root, GOOF_UNIC + 4));
+    if unic == TagId::NULL {
+        bail!("the goof names no unic");
+    }
+    Ok(Facts {
+        goof: *goof,
+        root,
+        pages,
+        unic,
+    })
+}
+
+/// Tags added or changed by the settings generator.
+pub struct Injection {
+    /// Each `sily` added, by tag name.
+    pub injected: Vec<String>,
+    pub changed: Vec<TagId>,
+    /// The `goof`, whose old bytes the blocks left in place point into.
+    pub templates: BTreeSet<TagId>,
+}
+
+/// Add a `sily` for each setting of `docs` and a page for each doc, to a
+/// map decomposed from the snapshot that supplied `facts`.
+pub fn add_settings_to(
+    set: &mut TagSet,
+    facts: &Facts,
+    docs: &[SettingsDoc],
+) -> Result<Injection> {
+    check_all(docs).map_err(anyhow::Error::msg)?;
+    let pinned = set
+        .pinned
+        .as_mut()
+        .context("a decomposed map has its image")?;
+    pinned.clear_index_tail();
+    pinned.index_entries_end = pinned.index.len() as u32;
+    set.check_tag_memory = false;
+    set.add_group(SILY, None, None);
+
+    let old = facts.pages.len() / PAGE_SIZE;
+    let mut bytes = facts.pages.clone();
+    bytes.resize(bytes.len() + PAGE_SIZE * docs.len(), 0);
+    let mut pages = Block::new(bytes);
+    let mut injected = Vec::new();
+    for (i, d) in docs.iter().enumerate() {
+        let mut refs = Block::zeroed(8 * d.settings.len());
+        for (j, s) in d.settings.iter().enumerate() {
+            let name = tag_name(&d.page, &s.key);
+            if set.find(SILY, &name).is_some() {
+                bail!("{}: the map has a sily {name} already", d.page);
+            }
+            let id = set.add_tag(
+                SILY,
+                &name,
+                TagPayload::Built(sily_block(&d.page, s, facts.unic)),
+            )?;
+            refs.tag_ref(8 * j as u32, id);
+            injected.push(name);
+        }
+        let at = (old + i) * PAGE_SIZE;
+        pages.put_u32(at, d.page_id);
+        pages.block((at + PAGE_SETTINGS) as u32, d.settings.len() as u32, refs);
+    }
+    let tag = set.tag_mut(facts.goof).context("the goof left the set")?;
+    let TagPayload::Pinned { bytes, .. } = &tag.payload else {
+        bail!("the goof is not pinned");
+    };
+    let mut root = bytes.clone();
+    if root.len() < GOOF_PAGES + 8 {
+        bail!("a goof root is {} bytes", root.len());
+    }
+    root[GOOF_PAGES..GOOF_PAGES + 8].fill(0);
+    let mut root = Block::new(root);
+    root.block(GOOF_PAGES as u32, (old + docs.len()) as u32, pages);
+    tag.payload = TagPayload::Built(root);
+    Ok(Injection {
+        injected,
+        changed: vec![facts.goof],
+        templates: BTreeSet::from([facts.goof]),
+    })
+}
+
+/// `original` (a map) with our pages, for tests and tools.
+pub fn add_settings(original: &[u8], docs: &[SettingsDoc]) -> Result<Vec<u8>> {
+    let mut map = Map::from_reader(std::io::Cursor::new(original)).context("not a map")?;
+    let facts = read_facts(&mut map)?;
+    let mut set = TagSet::from_map(&mut map).context("decomposing the map")?;
+    add_settings_to(&mut set, &facts, docs)?;
+    Ok(set.build().context("building the map")?.0)
+}

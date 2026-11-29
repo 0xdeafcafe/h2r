@@ -245,7 +245,7 @@ docs it names, prove with tests on invented tags.
 | # | Slice | Needs | Done when |
 |---|---|---|---|
 | 1 | Scroll arrows as skin data: `set_list_skin` op, a package `skin` item, `ui.set_skin`; move each class's `scroll_arrows` to a skin; delete the arrows hook and `ui_list_arrows` | - | `retail_edits::tests` set a skin; no `ListArrows` in render-bridge |
-| 2 | The `settings` item kind: `content/ui/settings/<page>.yaml` to `sily` tags and `goof` pages in `inject`; `ui.setting.add` | - | `inject::tests` find our `sily` in an invented `goof` |
+| 2 | **Built.** The `settings` item kind: `content/ui/settings/<page>.yaml` to `sily` tags and `goof` pages in `inject::settings`; `ui.setting.add` | - | `inject::settings_tests` find our `sily` in an invented `goof` |
 | 3 | The setting feed: getter and setter for our setting numbers over `settings::Store` and `variants::ext`; port More Options (27) and Quick Options (28) | 2 | the page's rows come from `goof`; `h2 settings` and the record agree in a test |
 | 4 | Port the settings pages: Firefight (29), Halo 1 options (30), Clankers (31), browser filters (32), mode picker (33), skulls (23, 24), co-op host settings | 3 | each screen's `ListClass` and row hooks are gone |
 | 5 | Skull model picture as a model scene block; delete `skulls_model` and `ui_custom_widget` | 4, Q6 | no `draw_custom` gap in render-bridge |

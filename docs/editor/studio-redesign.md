@@ -415,6 +415,7 @@ maps = "multiplayer"
 | `sound` | WAV and an optional `.sound.yaml` (permutations, class, edits, mouth curve) | `snd!`, the gestalt merged (built: an item with a `tag` is written as a `snd!`; one with none is checked and a game feature plays the file) | client |
 | `screens` | screen YAML and `design.yaml` | `wgit` tags and `wgtz` rows ([ui-in-maps.md](../game/ui-in-maps.md)) | client |
 | `screen-edits` | retail screen edit files | changed `wgit` fields | client |
+| `settings` | one page file, `settings/<page>.yaml` | a `sily` per setting and a `goof` page ([adding-ui.md](../game/adding-ui.md)) | client |
 | `hud` | HUD kit YAML (a `hud_kit_core::model::Hud` as data) | HUD kit records | client |
 | `strings` | YAML by name and language | `unic` rows | client |
 | `rules` | `.rules`; `inputs` are joined after the source (CTF and Assault are a header then the shared body) | a compiled script in the rules registry (built: checked at build, read by `workspace::script_registry`; a `rules` item of `core` is a retail type's game) | sim |
@@ -480,7 +481,7 @@ packages, in order, to a map's `map::build::TagSet` for one `Target` (the
 map's name and class). An item runs when its `maps` takes the target;
 its builder comes from the closed registry (`workspace::registry`: `tag`,
 `edits`, `bitmap`, `model`, `sound`, `data`, `hud`, `screens`,
-`screen-edits`, `rules`, `variant`, `playlist`, `map-variant`, `map`,
+`screen-edits`, `settings`, `rules`, `variant`, `playlist`, `map-variant`, `map`,
 `map-patch`, `convert`, `kit`, `tag-delta`; the other kinds stop the build with "no
 builder"). The `map` and
 `map-patch` builders change no map: they build map packages at prepare (below). The
@@ -528,6 +529,10 @@ changes it. After an error the set is partly changed and is dropped.
 - **`screen-edits`** takes one retail screen edit file. Its `maps` list
   names the map in the file. In `content/ui`, these entries precede
   `screens` so the generator reads the edited templates.
+- **`settings`** takes one page file (`source`), built by
+  `workspace::screens::apply_settings` through `inject::settings`: a `sily`
+  per setting past retail's numbers and a page in the main menu's `goof`.
+  Its `maps` names the map the `goof` is in (`mainmenu`).
 - **`model`** (`workspace/src/model.rs`): the source is our primitive YAML
   (`content_kit::source`), its `atlas` names `<atlas>.png` beside it (a `data`
   item of the package, so the package's id covers it). The item's `tag` is

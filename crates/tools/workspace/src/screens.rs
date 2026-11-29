@@ -6,10 +6,20 @@ use std::path::Path;
 
 use content::package::Maps;
 use content::patch::{OverlayView, Reader};
+use game::ui_kit::inject::settings::{self, SettingsDoc};
 use game::ui_kit::{data, inject, retail_edits};
-use map::Map;
+use map::{FourCC, Map};
 use map::build::TagSet;
 use tags::ui::SCREEN;
+
+
+const SILY: FourCC = FourCC(*b"sily");
+
+/// What an item adds to the UI templates: screens, or setting pages.
+enum Plan {
+    Screens(Vec<inject::Entry>),
+    Settings(Vec<SettingsDoc>),
+}
 
 use crate::build::{Cx, Failure};
 use crate::builders::Job;
@@ -51,7 +61,11 @@ pub fn check(job: &Job<'_>) -> Result<(), Failure> {
 }
 
 pub fn apply(cx: &mut Cx<'_>, job: &Job<'_>) -> Result<(), Failure> {
-    let plan = plan(job)?;
+    let plan = Plan::Screens(plan(job)?);
+    apply_plan(cx, plan)
+}
+
+fn apply_plan(cx: &mut Cx<'_>, plan: Plan) -> Result<(), Failure> {
     // An earlier screen edit can move or grow the template. Materialize the
     // current set, then pin that snapshot so the injected panes' references
     // still point into the same template blocks when the final map is laid out.
@@ -87,43 +101,116 @@ pub fn apply(cx: &mut Cx<'_>, job: &Job<'_>) -> Result<(), Failure> {
 fn pin_again<R: Read + Seek>(
     cx: &mut Cx<'_>,
     map: &mut Map<R>,
-    plan: &[inject::Entry],
+    plan: &Plan,
     streamed: bool,
 ) -> Result<(), Failure> {
-    let facts = inject::tag::read_facts(map, plan).map_err(|e| format!("{e:#}"))?;
+    let facts = match plan {
+        Plan::Screens(entries) => inject::tag::read_facts(map, entries)
+            .map(Facts::Screens)
+            .map_err(|e| format!("{e:#}"))?,
+        Plan::Settings(_) => settings::read_facts(map)
+            .map(Facts::Settings)
+            .map_err(|e| format!("{e:#}"))?,
+    };
     let pinned = if streamed {
         TagSet::from_map_streamed(map)
     } else {
         TagSet::from_map(map)
     };
     let mut set = pinned.map_err(|e| format!("pinning UI templates: {e}"))?;
-    let result =
-        inject::tag::add_screens_to(&mut set, &facts, plan).map_err(|e| format!("{e:#}"))?;
+    let result = match (&facts, plan) {
+        (Facts::Screens(f), Plan::Screens(entries)) => {
+            let r = inject::tag::add_screens_to(&mut set, f, entries)
+                .map_err(|e| format!("{e:#}"))?;
+            Made {
+                group: SCREEN,
+                injected: r.injected.into_iter().map(|(n, _)| n).collect(),
+                skipped: r.skipped,
+                changed: r.changed,
+                templates: r.templates,
+            }
+        }
+        (Facts::Settings(f), Plan::Settings(docs)) => {
+            let r = settings::add_settings_to(&mut set, f, docs).map_err(|e| format!("{e:#}"))?;
+            Made {
+                group: SILY,
+                injected: r.injected,
+                skipped: Vec::new(),
+                changed: r.changed,
+                templates: r.templates,
+            }
+        }
+        _ => unreachable!("the facts are read for the plan"),
+    };
 
-    for (name, _) in &result.injected {
-        cx.check_free(&Cx::key(SCREEN, name))?;
+    for name in &result.injected {
+        cx.check_free(&Cx::key(result.group, name))?;
     }
     for id in result.changed {
-        let entry = set.tag(id).ok_or("a wgtz left the set")?;
+        let entry = set.tag(id).ok_or("a changed UI tag left the set")?;
         let name = set.slots[id.index()]
             .name
             .as_deref()
-            .ok_or("a wgtz has no name")?;
+            .ok_or("a changed UI tag has no name")?;
         let key = Cx::key(entry.group, name);
         cx.touch(id)?;
         cx.note_changed(&key);
     }
     let unpin = MapUnpin::new(map).map(|u| u.preserving(result.templates));
     cx.pin_snapshot(set, unpin);
-    for (name, _) in result.injected {
-        let key = Cx::key(SCREEN, &name);
-        let id = cx.find(&key).ok_or("an injected screen left the set")?;
+    for name in result.injected {
+        let key = Cx::key(result.group, &name);
+        let id = cx.find(&key).ok_or("an injected tag left the set")?;
         cx.note_added(&key, id);
     }
     for (name, why) in result.skipped {
         eprintln!("package {:?}: {name} not added: {why}", cx.package);
     }
     Ok(())
+}
+
+/// The facts a [`Plan`] reads from the templates.
+enum Facts {
+    Screens(inject::tag::Facts),
+    Settings(settings::Facts),
+}
+
+/// What either generator made, in one shape.
+struct Made {
+    group: FourCC,
+    injected: Vec<String>,
+    skipped: Vec<(String, String)>,
+    changed: Vec<map::TagId>,
+    templates: std::collections::BTreeSet<map::TagId>,
+}
+
+fn settings_docs(job: &Job<'_>) -> Result<Vec<SettingsDoc>, Failure> {
+    let path = job
+        .item
+        .source
+        .as_deref()
+        .ok_or("expected a settings YAML file")?;
+    let name = Path::new(path)
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .filter(|_| path.ends_with(".yaml"))
+        .ok_or_else(|| format!("{path}: expected a settings YAML file"))?;
+    if job.source.len() as u64 > MAX_FILE_BYTES {
+        return Err(format!("{path}: over the {MAX_FILE_BYTES} bytes a file may be").into());
+    }
+    let text = std::str::from_utf8(job.source).map_err(|e| format!("{path}: {e}"))?;
+    let docs = vec![SettingsDoc::parse(name, text)?];
+    settings::check_all(&docs)?;
+    Ok(docs)
+}
+
+pub fn check_settings(job: &Job<'_>) -> Result<(), Failure> {
+    settings_docs(job).map(|_| ())
+}
+
+pub fn apply_settings(cx: &mut Cx<'_>, job: &Job<'_>) -> Result<(), Failure> {
+    let plan = Plan::Settings(settings_docs(job)?);
+    apply_plan(cx, plan)
 }
 
 fn edit_file(job: &Job<'_>) -> Result<retail_edits::EditFile, Failure> {

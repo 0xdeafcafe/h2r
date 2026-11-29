@@ -125,6 +125,9 @@ pub enum Kind {
     Sound,
     Screens,
     ScreenEdits,
+    /// Setting pages: `sily` definitions and `goof` pages
+    /// (docs/game/adding-ui.md, "Add a setting row").
+    Settings,
     Hud,
     Strings,
     Rules,
@@ -160,7 +163,7 @@ impl Kind {
         match self {
             Tag | Edits | Model | Animation | Rules | Variant | MapVariant | Map | MapPatch
             | Convert | TagDelta => ItemScope::Sim,
-            Bitmap | Sound | Screens | ScreenEdits | Hud | Strings => ItemScope::Client,
+            Bitmap | Sound | Screens | ScreenEdits | Settings | Hud | Strings => ItemScope::Client,
             Playlist => ItemScope::Live,
             Data | Kit => ItemScope::PerFeature,
         }

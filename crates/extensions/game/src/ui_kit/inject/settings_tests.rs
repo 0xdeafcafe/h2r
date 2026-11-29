@@ -1,0 +1,144 @@
+//! Our `sily` tags in an invented `goof`: the pages and settings read back
+//! from the built map as the editor's own code reads them.
+
+use std::io::Cursor;
+
+use map::{Map, TagId};
+use tags::ui::{self, MapSource, Source};
+
+use super::fixture::{RETAIL_PAGE, RETAIL_SETTING, menu_with_goof};
+use super::settings::*;
+
+const GRAVITY: &str = "
+page: more-options
+page_id: 4096
+settings:
+  - key: gravity
+    number: 4096
+    feed: ext.gravity
+    title: Gravity
+    help: How hard everything falls.
+    default: 100
+    options:
+      - { value: 50, label: \"50%\" }
+      - { value: 100, label: \"100%\" }
+      - { value: 200, label: \"200%\" }
+  - key: grenades
+    number: 4097
+    feed: ext.unlimited_grenades
+    title: Grenades
+    default: 0
+    options:
+      - { value: 0, label: Normal }
+      - { value: 1, label: Unlimited }
+";
+
+fn docs() -> Vec<SettingsDoc> {
+    vec![SettingsDoc::parse("more-options", GRAVITY).unwrap()]
+}
+
+fn u32_at(b: &[u8], at: usize) -> u32 {
+    u32::from_le_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]])
+}
+
+/// `(page id, setting tags)` of each page of the map's `goof`.
+fn pages(map: &mut Map<Cursor<Vec<u8>>>) -> Vec<(u32, Vec<TagId>)> {
+    let goof = map
+        .tags()
+        .iter()
+        .find(|t| t.group == ui::VARIANT_SETTINGS)
+        .unwrap()
+        .id;
+    let mut src = MapSource::new(map);
+    let at = src.address(goof).unwrap();
+    let root = src.read(at, 0x170).unwrap().to_vec();
+    let (n, pages_at) = (u32_at(&root, 0x18), u32_at(&root, 0x1c));
+    let bytes = src.read(pages_at, n * 0x18).unwrap().to_vec();
+    let mut out = Vec::new();
+    for page in bytes.chunks_exact(0x18) {
+        let (m, refs_at) = (u32_at(page, 8), u32_at(page, 12));
+        let refs = src.read(refs_at, m * 8).unwrap().to_vec();
+        out.push((
+            u32_at(page, 0),
+            refs.chunks_exact(8).map(|r| TagId(u32_at(r, 4))).collect(),
+        ));
+    }
+    out
+}
+
+/// A `sily`: its setting number and `(default, value)` of each option.
+fn sily(map: &mut Map<Cursor<Vec<u8>>>, id: TagId) -> (u32, Vec<(u32, i32)>) {
+    let mut src = MapSource::new(map);
+    let at = src.address(id).unwrap();
+    let b = src.read(at, 0x24).unwrap().to_vec();
+    let (n, opts_at) = (u32_at(&b, 0x1c), u32_at(&b, 0x20));
+    let options = src.read(opts_at, n * 0xc).unwrap().to_vec();
+    (
+        u32_at(&b, 0),
+        options
+            .chunks_exact(0xc)
+            .map(|o| (u32_at(o, 0), u32_at(o, 4) as i32))
+            .collect(),
+    )
+}
+
+#[test]
+fn our_sily_is_found_in_an_invented_goof() {
+    let built = add_settings(&menu_with_goof(), &docs()).unwrap();
+    let mut map = Map::from_reader(Cursor::new(built)).unwrap();
+    let pages = pages(&mut map);
+    // Retail's page first, as before; ours after it.
+    assert_eq!(pages.len(), 2);
+    assert_eq!(pages[0].0, RETAIL_PAGE);
+    assert_eq!(sily(&mut map, pages[0].1[0]).0, RETAIL_SETTING);
+    assert_eq!(pages[1].0, 4096);
+    assert_eq!(pages[1].1.len(), 2);
+    let (number, options) = sily(&mut map, pages[1].1[0]);
+    assert_eq!(number, 4096);
+    assert_eq!(options, vec![(0, 50), (1, 100), (0, 200)]);
+    let (number, options) = sily(&mut map, pages[1].1[1]);
+    assert_eq!(number, 4097);
+    assert_eq!(options, vec![(1, 0), (0, 1)]);
+    // The tags are named for the page and the key.
+    let names: Vec<String> = map
+        .tags()
+        .iter()
+        .filter(|t| t.name.as_deref().is_some_and(|n| n.starts_with(TAG_DIR)))
+        .map(|t| t.name.clone().unwrap())
+        .collect();
+    assert_eq!(
+        names,
+        vec![
+            tag_name("more-options", "gravity"),
+            tag_name("more-options", "grenades")
+        ]
+    );
+}
+
+#[test]
+fn the_strings_the_sily_names_have_their_text() {
+    let t = texts(&docs());
+    assert_eq!(t[&string_name("more-options", "gravity", TextName::Title)], "Gravity");
+    assert_eq!(t[&string_name("more-options", "gravity", TextName::Label(2))], "200%");
+    assert_eq!(t[&string_name("more-options", "grenades", TextName::Label(1))], "Unlimited");
+    // Three labels and title and help for one, two labels for the other.
+    assert_eq!(t.len(), 5 + 4);
+    assert!(string_name("more-options", "gravity", TextName::Title).starts_with("h2r_more_options_"));
+}
+
+#[test]
+fn a_page_that_cannot_be_ours_is_a_named_error() {
+    let bad = |text: &str| SettingsDoc::parse("more-options", text).unwrap_err();
+    assert!(bad(&GRAVITY.replace("number: 4097", "number: 12")).contains("under 4096"));
+    assert!(bad(&GRAVITY.replace("number: 4097", "number: 4096")).contains("twice"));
+    assert!(bad(&GRAVITY.replace("default: 100", "default: 101")).contains("not an option"));
+    assert!(bad(&GRAVITY.replace("page: more-options", "page: other")).contains("file's name"));
+    assert!(bad(&GRAVITY.replace("feed: ext.gravity", "fed: x")).contains("unknown field"));
+    // Two pages may not share an id or a number.
+    let one = SettingsDoc::parse("more-options", GRAVITY).unwrap();
+    let mut two = one.clone();
+    two.page = "other".into();
+    assert!(check_all(&[one.clone(), two.clone()]).unwrap_err().contains("page_id"));
+    two.page_id = 8192;
+    assert!(check_all(&[one, two]).unwrap_err().contains("number"));
+}
