@@ -22,15 +22,23 @@ style: >-
   text, no logo, no border, centred with a margin, transparent background.
 
 styles:
-  # The Settings screen's pane pictures: line art, as its own two are.
+  # The Settings screen's pane pictures: the retail pair's own look (read
+  # off the disc's images 0 and 1): a hero subject as a luminous
+  # schematic, not bare even-weight line art.
   blueprint: >-
-    Blueprint line art in the manner of a technical drawing on a console
-    menu: thin pale blue lines (about 150, 190, 230) of even weight, a few
-    fainter construction lines, dimension ticks and small circles, flat
-    front view, no fill, no shading, no text, no numerals, no logo, no
-    border, fully transparent background. The drawing sits in the upper
-    two thirds of a tall 1:2 frame, centred, with a clear margin; the
-    lower third is empty.
+    A console menu's settings pane picture in the manner of the retail
+    pair: one hero subject, drawn front on as a luminous technical
+    schematic with dense, confident draughtsmanship. Bright ice-blue
+    contour lines (about 148, 203, 247) in two weights — bold outer
+    contours, fainter interior seams and panel lines — each stroke with a
+    soft cyan-white outer glow like phosphor on a drafting screen;
+    interior shapes carry translucent smoky slate-blue fills (about a
+    third opacity, never solid), and recesses go near-black. Thin leader
+    lines run out from the subject towards the frame's edges, ending in
+    small hollow circles, tick marks or a tiny spec block. The drawing
+    fills the upper half of a tall 1:2 frame, centred with clear side
+    margins; the lower 45 percent is empty. No text, no numerals, no
+    logo, no border, fully transparent background.
 
 jobs:
   # Icons: 40 by 40 images added to mp_games2, shaped like its image 0.
@@ -130,8 +138,8 @@ jobs:
     like: 1
     style: blueprint
     references: [{bitmap: 'ui\screens\game_shell\settings_screen\settings', image: 1}, {bitmap: 'ui\screens\game_shell\settings_screen\settings', image: 0}]
-    prompt: "A picture for a video settings page: a wide flat display on a short stand, drawn as a blueprint, its screen divided by a faint grid with one diagonal measuring line corner to corner, a small viewing cone opening towards it from a point below, and two sliders beside it."
-    review: {note: "Sits where Game Variants' picture sits: same weight of line and same place in the frame as settings image 1. Pale blue lines on transparent, nothing filled."}
+    prompt: "A picture for a video settings page: a wide holographic display as the hero, angled a touch towards the viewer on a slim articulated stand — bezel, mounting arm and base drawn with their panel seams and vents, the screen carrying a faint test-chart grid and one corner-to-corner diagonal, a small calibration cross beside a corner; as dense and as finished as the references' own subjects."
+    review: {note: "Sits where Game Variants' picture sits: the retail pair's bold glowing contours, smoky fills and leader lines, same place in the frame as settings image 1. Ice-blue on transparent, nothing solid."}
   - id: picture-voice
     title: Voice picture
     uses: "Settings list (screen 19), Voice row's pane: settings image 1 (Game Variants' picture) -> settings image 4"
@@ -140,8 +148,8 @@ jobs:
     like: 1
     style: blueprint
     references: [{bitmap: 'ui\screens\game_shell\settings_screen\settings', image: 1}, {bitmap: 'ui\screens\game_shell\settings_screen\settings', image: 0}]
-    prompt: "A picture for a voice chat settings page: a headset seen from the front with a boom microphone curving in from the left ear cup, drawn as a blueprint, three widening arcs of sound leaving the microphone, and a short level meter of five bars beside it."
-    review: {note: "A pair with picture-video: same line weight, same place in the frame. Pale blue lines on transparent, nothing filled."}
+    prompt: "A picture for a voice chat settings page: a communications headset as the hero, seen from the front — a padded headband over two rounded ear cups, a boom arm curving from the left cup to a small microphone capsule at the mouth, cups and band drawn with their seams and vents, three faint widening arcs leaving the capsule; as dense and as finished as the references' own subjects."
+    review: {note: "A pair with picture-video: the retail pair's bold glowing contours, smoky fills and leader lines, same weight and place in the frame."}
 
   # Pictures: bigger, in the shape of the retail picture they replace.
   - id: skull-base-silver
