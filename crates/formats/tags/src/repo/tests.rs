@@ -251,6 +251,93 @@ fn loose_tags_build_and_extract_the_same() {
     }
 }
 
+/// A closure added to a set the set already holds part of: the tags it
+/// lacks come in, the ones it has are reused and not walked, and a tag the
+/// source lacks, an alias or a sound with no answer is a named error.
+#[test]
+fn a_closure_is_added_to_a_set_that_holds_part_of_it() {
+    let mut src = sample();
+    let base_tags: Vec<LooseTag> = src.tags[..3].to_vec();
+    let (mut set, _) = to_tag_set(&mut src, &base_tags, &options()).unwrap();
+    let pixels = TagKey::new(g(b"bitm"), "a\\pixels");
+    let held = set.find(g(b"bitm"), "a\\pixels").unwrap();
+    // A new bitmap and a new `matg` naming it and the held one.
+    let other = TagKey::new(g(b"bitm"), "a\\other");
+    let mut new_bitm = src.tags[2].clone();
+    new_bitm.key = other.clone();
+    let bytes: Vec<u8> = (0..64u32).map(|i| (i * 3) as u8).collect();
+    if let Body::Tree(t) = &mut new_bitm.body {
+        t.raws[0].len = 64;
+        t.raws[0].hash = sha256(&bytes);
+        t.nodes[0].bytes[4..8].copy_from_slice(&64u32.to_le_bytes());
+    }
+    let second = TagKey::new(g(b"matg"), "globals\\second");
+    let mut new_matg = src.tags[0].clone();
+    new_matg.key = second.clone();
+    if let Body::Tree(t) = &mut new_matg.body {
+        t.nodes[1].fields[2].1 = Value::Ref(other.clone());
+    }
+    let mut extra = Mem {
+        tags: vec![new_matg, new_bitm, src.tags[2].clone()],
+        raws: [(sha256(&bytes), bytes.clone())].into_iter().collect(),
+        groups: src.groups.clone(),
+    };
+    let had = set.slots.len();
+    let added = build::add_closure(&mut set, &mut extra, std::slice::from_ref(&second), None).unwrap();
+    assert_eq!(added.keys, [second.clone(), other.clone()], "the held bitmap is not walked");
+    assert_eq!(added.raw, (1, 64));
+    assert_eq!(set.slots.len(), had + 2);
+    assert_eq!(added.roots, [set.find(g(b"matg"), "globals\\second").unwrap()]);
+    assert_eq!(set.find(g(b"bitm"), "a\\pixels"), Some(held), "the held tag is reused");
+    // Adding the same roots again adds nothing: the set holds them.
+    let again = build::add_closure(&mut set, &mut extra, &[second, pixels], None).unwrap();
+    assert!(again.keys.is_empty() && again.raw == (0, 0));
+    // The map lays out and reads back with the new tags in it.
+    let (built, _) = set.build().unwrap();
+    let map = Map::from_reader(Cursor::new(built)).unwrap();
+    assert!(map.tag(map::TagQuery::NameInGroup("a\\other", g(b"bitm"))).is_ok());
+}
+
+#[test]
+fn a_closure_refuses_what_it_cannot_add_by_name() {
+    let mut src = sample();
+    let base_tags: Vec<LooseTag> = src.tags[..3].to_vec();
+    let (mut set, _) = to_tag_set(&mut src, &base_tags, &options()).unwrap();
+    // A tag the source lacks, named by one it holds.
+    let mut lacking = sample();
+    lacking.tags.retain(|t| t.key.group != g(b"bitm"));
+    let mut s = to_tag_set(&mut src, &base_tags, &options()).unwrap().0;
+    let gone = TagKey::new(g(b"matg"), "globals\\second");
+    let mut matg = src.tags[0].clone();
+    matg.key = gone.clone();
+    if let Body::Tree(t) = &mut matg.body {
+        t.nodes[1].fields[0].1 = Value::Ref(TagKey::new(g(b"bitm"), "a\\nowhere"));
+    }
+    lacking.tags.push(matg);
+    let e = build::add_closure(&mut s, &mut lacking, &[gone], None).unwrap_err().to_string();
+    assert!(e.contains("a\\nowhere.bitm") && e.contains("globals\\second.matg"), "{e}");
+    // An alias is refused by name.
+    let alias = TagKey::new(g(b"bitm"), "a\\same_pixels");
+    let mut with_alias = sample();
+    with_alias.tags.retain(|t| t.key != TagKey::new(g(b"bitm"), "a\\pixels"));
+    let e = build::add_closure(&mut set, &mut with_alias, &[alias], None).unwrap_err().to_string();
+    assert!(e.contains("a\\same_pixels.bitm") && e.contains("alias"), "{e}");
+    // A sound with no answer is refused by name.
+    let sound = TagKey::new(g(b"snd!"), "a\\boom");
+    let mut with_sound = sample();
+    with_sound.tags.push(LooseTag {
+        key: sound.clone(),
+        body: Body::Tree(Tree {
+            region: Region::Metadata,
+            nodes: vec![Node { bytes: vec![0; 20], count: 1, size: 20, align: 4, fields: Vec::new() }],
+            raws: Vec::new(),
+            losses: Vec::new(),
+        }),
+    });
+    let e = build::add_closure(&mut set, &mut with_sound, &[sound], None).unwrap_err().to_string();
+    assert!(e.contains("a\\boom.snd!") && e.contains("sound gestalt"), "{e}");
+}
+
 /// Laid trees kept from one build and given back to the next: only the
 /// changed tag is laid out, and the map is the one a build from scratch
 /// makes.
