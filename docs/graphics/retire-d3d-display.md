@@ -49,16 +49,13 @@ The guest's texture is never locked or written. The quad (`bink_hle::display::mo
 
 `render_bridge::native_movie::overlay` reads the record as the begin reads it (`native_render::hud::Record`) and makes one `MovieFrame` item over the 640 x 480 canvas: corners through the begin's screen transform and the full-screen viewport (`native_render::hud::text_quad`), coordinates as the texels of the guest's texture over the picture's size, the record's blend, filter and address mode, `Combiner::Texture`, red, green and blue writes. `hud_overlay::place_movie` places it as an overlay pass at the guest's point in the frame, with the UI fit the guest's draws carry there; the pass uploads the picture first (`OverlayResidency::sync_movie`: a `Bgra8Unorm` texture of the picture's size, written when the frame number moves, kept across a map change).
 
-A draw that is not placed shows nothing, since no guest texture is behind it. Each is counted in `render.stats`:
+A draw the overlay refuses (the record or its bitmap does not read, keeps the caller's state, binds another stage, has a second constant block or a pixel offset, or the screen quads' viewport `0x00485648` is not the full screen) or the device does not place is `unimplemented!("movie ...")` in `movie_display_glue`. A frame the bink HLE never hands over shows nothing, since no guest texture is behind it, and is counted in `render.stats`:
 
 | Counter | Cause |
 |---|---|
 | `native_ui_movie_placed` | placed |
-| `native_ui_movie_refused_record` | the record or its bitmap does not read, keeps the caller's state, binds another stage, has a second constant block or a pixel offset |
-| `native_ui_movie_refused_frame` | the screen quads' viewport `0x00485648` is not the full screen |
 | `native_ui_movie_refused_picture` | no frame decoded for showing (logged once) |
 | `native_ui_movie_refused_host` | no display installed (logged once) |
-| `native_ui_movie_refused_pass` | the device did not take the pass |
 | `native_ui_overlay_movie_frames`, `native_ui_overlay_refused_movie` | items the overlay drew, and those with no upload |
 
 The tick `0x00156040` is the movie's: the service's stop path (`0x001565a0`, `0x001565e0`) releases the guest's texture, and the start `0x00156090` creates it.
@@ -130,7 +127,7 @@ The frame's own calls:
 
 ## Rules and limits
 
-- No guest fallback for a movie frame: the native draw skips the copy, so a refusal is a counted blank frame.
+- No guest fallback for a movie frame: the native draw skips the copy, so a refusal is a named panic, and a missing picture or display a counted blank frame.
 - The combiner is `Combiner::Texture` with white corners. **S**: that the begin's combiner reduces to the texture for this record (the text path makes the same assumption).
 - `0x004c1a18` is left as it is: the native draw sets no state, so it has none to restore.
 - The frame step holds a named continuation across each guest call of the frame, as `sim-frame` does.
@@ -194,7 +191,7 @@ The ocean (Code, `0x0003c3ff..0x0003c632`) is `render_bridge::water_end::ocean::
 | residency gate | `0x0012de70(ecx = definition + 0x10, eax = 3)`: a loaded block (`+0x1e`) stamps its cache entry, an empty one (`+8` at most 0, `+0xc` below 0) is not resident | Rust (`ocean::cache::resident`); a block to stream is `texture_cold` |
 | shader | `[definition + 4]` (-1: return) to its implementation's flags `+0x118` | Rust (`ocean::shader`); a shader of group `MTRP` or `3trp` is `shader_group` |
 | copy | bit 20, `0x0003bea0`: the frame's first call (`[0x00509430]` clear) writes the open shader's restore list and clears the shader cache (`0x00016b10`), copies the bound colour into target `0x16` (`0x000352e0(0x16, 1)`; the BSP's water count above 0, always so in the ocean) and sets `[0x00509430]` and the draw byte `[0x004670bc]`; later calls return | Rust (`ocean::first_copy`): the restore list through `Host::restore`, the copy a one-slot `Stage::Water` pass on `Game(0x16)` (`snapshot_gpu::Snapshots::into_target`, as the layers' structure copy) ordered ahead of the quads through `Host::copy_view`, the flags and `clear_cache` written as `FirstCopy::finish` does |
-| pass | bit 19, `0x0003bd00([definition + 0x84], 0x00131ed0(definition + 0x58))`: the draw state reset (`0x00016b10`); target `0x15` bound with no depth (`0x00014bc0`, case `0x00014d25`) on its whole surface and cleared to the colour; the context's camera mirrored (its third axis negated, its point's height `h × [0x0045dc0c] − z`, its inverse made again by `0x00141590`) with a 512 by 256 window, uploaded by `0x00012fa0`; the sky `0x0003ede0`; the view's target bound again and its constants made again | Rust (`ocean::reflection::pass`): the bind and clear through `native_targets::Host` (`surface_size` for the viewport), the constants from `view_setup::transform`, the inverse `engine::light_frusta::inverse_words`, the sky the native cut's replay on the bound target (`native_sky::draw_cut`, `Device::sky`) |
+| pass | bit 19, `0x0003bd00([definition + 0x84], 0x00131ed0(definition + 0x58))`: the draw state reset (`0x00016b10`); target `0x15` bound with no depth (`0x00014bc0`, case `0x00014d25`) on its whole surface and cleared to the colour; the context's camera mirrored (its third axis negated, its point's height `h × [0x0045dc0c] − z`, its inverse made again by `0x00141590`) with a 512 by 256 window, uploaded by `0x00012fa0`; the sky `0x0003ede0`; the view's target bound again and its constants made again | Rust (`ocean::reflection::pass`): the bind and clear through `native_targets::Host` (`surface_size` for the viewport), the constants from `view_setup::transform`, the inverse `engine::light_frusta::inverse_words`, the sky the selected sky's stage on the bound target under the mirrored constants (`native_objects::frame_mirrored_sky`, `Device::sky`) |
 | alpha clear | the second argument's byte set: `0x00014b60(eax = 0x10, 0x00ffffff, 0, 0)`, the bound target's alpha to 0 | `native_targets::cut_clear` |
 | draw | the vertex type, the grid rows to `c[0x32]`, the stream (`0x0001cbb0`, `0x000151c0`, `0x0001cda0`, `0x0001c710`), the state block, the shader begin `0x0001bbf0(0, 3, 0, 0, 100000.0)`, the viewport and structure upload (`0x00012d50`, `0x0003bf00`), and the quads `0x0001c8a0(8, [geometry + 0x24], [geometry + 0x20])`, geometry `[definition + 0xc]` | Rust: `ocean::draw_of` reads the frame's words (`scene_extract::late::ocean`: the rows at `0x004c1b38`, the definition's parameter block, the flags) and the stream record `[geometry + 0x3c]`; `scene_step::set_ocean` files `frame_scene::late::Ocean` and the quads in the keyed view; `OceanHost::draw` (`native_ocean_glue`) draws them |
 | stamps | each bitmap of the shader's `+0x24` block (stride `0xc`, -1 skipped), each non-null image (`+0x48`, stride `0x74`): `0x0003bcb0(eax = image)`, done for an image past the texture stamp `[0x004e6488]`, else the texture cache's lookup `0x0012ccf0(edx = 0xe)` and its request `0x0012ce00` | Rust (`ocean::stamps`, `ocean::cache::stamp`): the lookup's level-0 entry stamped and, loaded, its texture taken; an image to load is `texture_request` |

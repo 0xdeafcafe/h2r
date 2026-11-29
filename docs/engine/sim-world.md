@@ -84,7 +84,11 @@ To write one:
    &'a Callouts<'a>) -> RowFuture<'a> { Box::pin(async move { ... }) }`. Read
    and write stores through `a`; make a call with
    `c.call(&CALLEE, c.guest_call(&CALLEE).ebx(..)).await?`, which returns the
-   callee's `Regs`.
+   callee's `Regs`. `c.read(|m| ..)` and `c.write(|m| ..)` read and write
+   guest memory the stores do not hold (tag definitions, image constants,
+   the clock); `c.scratch(bytes)` reserves a block below the entry's `ESP`
+   for a callee's pointer arguments, and `c.guest_call_below(&CALLEE, bytes)`
+   puts the call under it.
 3. Hold no record borrow across a call: the callee may change any slot of
    its `writes`, so resolve the handle again afterwards.
 4. Put `Run::World(WorldRow { body, callees: &[CALLEE] })` in the row's
@@ -150,9 +154,9 @@ writes no section and a save that carries one is refused as `UnknownKind`.
 | Kind | Store | Pools | Held by |
 |---|---|---|---|
 | sound | `sim_sound::instances::Sounds` ([sound-instances.md](sound-instances.md)) | instances (384), loops (128), starts (16), and the chooser | `sim_bridge::sim_sound::entries::SoundTable`, every run; the `World` holds it as `world::SoundStore` |
-| objects | `sim_objects::ObjectTable` (`crates/rewrites/sim-objects/src/table.rs`) | the objects array (capacity from the guest array, 2048 in retail), each slot a header and its body bytes | `sim_bridge::world::OBJECT_TABLE`; the `World` holds it as `world::ObjectStore` |
+| objects | `sim_objects::ObjectTable` (`crates/rewrites/sim-objects/src/table.rs`) | the objects array (capacity from the guest array, 2048 in retail), each slot a header and its body bytes | `sim_objects::store::OBJECT_TABLE`; the `World` holds it as `store::ObjectStore` |
 | ext | `sim_world::ext::State` (`crates/rewrites/sim-world/src/ext`) | the rules VM and Forge records, and one copy of both per checkpoint slot | `sim_world::ext::global`; the `World` holds it as `ext::store::ExtStore`, attached by `sim_bridge::world` |
-| lights | `sim_objects::LightTable` (`crates/rewrites/sim-objects/src/lights.rs`) | the lights array (`[4e030c]`, `0x110`-byte elements), each slot the element bytes | `sim_bridge::world::LIGHT_TABLE`, imported with the objects; the `World` holds it as `world::LightStore` |
+| lights | `sim_objects::LightTable` (`crates/rewrites/sim-objects/src/lights.rs`) | the lights array (`[4e030c]`, `0x110`-byte elements), each slot the element bytes | `sim_objects::store::LIGHTS`; the `World` holds it as `store::LightsStore`, and a callout's seam imports it after a callee that writes it |
 | effects | `sim_objects::EffectTable` (`crates/rewrites/sim-objects/src/effects.rs`) | the effects array (`[4ea93c]`, `0x190`-byte elements), each slot the element bytes | `sim_bridge::world::EFFECT_TABLE`, imported with the objects; the `World` holds it as `world::EffectStore` |
 | scripts | `sim_script::ScriptTable`, holding `hs::vm::VmState` (`crates/rewrites/sim-script/src/table.rs`) | the thread pool (`0x140` slots, salts and allocation cursor kept), each thread's frames, the global cells and the host strings | `sim_script::ScriptRuntime` updates it each tick; the `World` holds it as `sim_script::ScriptStore` |
 | players | `sim_players::PlayersState` (`crates/rewrites/sim-players`) | the players array (16 slots of `0x21c` bytes), the players' globals block (`0x130` bytes), the first-person block (`0x8330` bytes) | `sim_bridge::world::PLAYERS_STATE`; the `World` holds it as `world::PlayersStore` |

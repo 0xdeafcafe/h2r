@@ -258,10 +258,13 @@ fn setup(m: &dyn GuestMemory, cpu: &CpuAbi, lod: LodDetail) -> Result<Output> {
         }));
     }
     let vis = cpu.esi;
+    // Any view the guest sets up: the body reads `vis` only through the
+    // list pointer (`+0x14`), the flags (`+0x2a60`), the eye (`+0x2a68`)
+    // and the kind (`+0x2a78`), and compares the kind only with 0, 1 and 2
+    // (`0x001337a1`, `0x00133a47`, `0x00133a64`). The main view is kind 0,
+    // the light view 1 or 2 and any other kind, such as the menus' model
+    // view, takes none of the three arms.
     let kind = m.u32(at(vis, VIEW_KIND)?)?;
-    if !matches!((vis, kind), (MAIN_VIS, 0) | (LIGHT_VIS, 1 | 2)) {
-        return Err(Refusal::Unsupported(UnsupportedRefusal::View { vis, kind }));
-    }
     let list_addr = ptr(m, at(vis, 0x14)?)?;
     let list = List::read(m, list_addr)?;
     let index = u32::from(stack(m, cpu, 4)? as u16);
@@ -1090,8 +1093,14 @@ mod setup_tests {
         let (mut m, _) = fixture();
         // Half way between the model's near distances: the visible byte
         // is half of one (`lod_bytes`), which the record keeps as its fade.
-        m.put_f32(ROOT + 0x30, 100_000.0)
+        // The fixture's bodies carry the force-full-LOD bit (1 << 19), which
+        // skips the fade; the root clears it.
+        m.put_u32(ROOT + 4, 1 << 24)
+            .put_f32(ROOT + 0x30, 100_000.0)
             .put_f32(ONE, 1.0)
+            .put_f32(FADE_SPAN_SCALE, 2.0)
+            .put_f32(FADE_MIN, 0.01)
+            .put_f32(LOD_FRACTION_MAX, 1.0)
             .put_f32(BYTE_SCALE, 255.0)
             .put_f32(HLMT + 0x28, 200_000.0)
             .put_f32(HLMT + 0x2c, 0.0);
@@ -1444,7 +1453,8 @@ mod setup_tests {
             "the guest samples the light and builds the records"
         );
 
-        // A menu's model view is not one the build takes.
+        // A menu's model view is a view the build takes: kind 3 is none of
+        // the main (0) and light (1, 2) arms.
         let ui_view = 0x0004_2000;
         mem.map(ui_view, 0x3000)
             .put_u32(ui_view + 0x14, LIST)
@@ -1452,7 +1462,10 @@ mod setup_tests {
             .put_u32(sections::FIRST_PERSON_OWNER, NONE);
         cpu.esi = ui_view;
         let (_, call) = super::super::setup_call(&mem, &cpu, LodDetail::Retail);
-        assert!(matches!(call, Err(Refusal::Unsupported(_))), "the guest builds the menu's model");
+        assert!(
+            !matches!(call, Err(Refusal::Unsupported(UnsupportedRefusal::View { .. }))),
+            "a menu's model view is built, not refused by its kind"
+        );
         assert_eq!(mem.u16(FLAGS).unwrap(), flags, "no row is marked not drawn");
     }
 

@@ -17,10 +17,9 @@ use frame_scene::{
 };
 use native_render::camera::GuestRead;
 use native_render::hud::{Batch, Bitmap, Blend, Record, ScreenTransform, Vertex, text_quad};
-use timeline::native::Ui;
 
-/// Why a movie's draw is not on the overlay. It shows nothing: the
-/// guest's texture is never filled.
+/// Why a movie's draw is not on the overlay; the glue panics with it
+/// (`movie_display_glue`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MovieRefusal {
     /// The record or its bitmap does not read, or sets state the overlay
@@ -30,16 +29,6 @@ pub enum MovieRefusal {
     Frame,
     /// The host did not place the pass.
     Pass,
-}
-
-impl MovieRefusal {
-    pub fn counter(self) -> Ui {
-        match self {
-            MovieRefusal::Record => Ui::MovieRefusedRecord,
-            MovieRefusal::Frame => Ui::MovieRefusedFrame,
-            MovieRefusal::Pass => Ui::MovieRefusedPass,
-        }
-    }
 }
 
 /// The movie being drawn: its id (the HBINK handle), the frame and the
@@ -209,6 +198,5 @@ mod tests {
         m.0.insert(crate::native_hud::ui_overlay::SCREEN_RECT + 4, 240 | 320 << 16);
         assert_eq!(overlay(&m, RECORD, &quad(), MOVIE), Err(MovieRefusal::Frame), "a split viewport");
         assert_eq!(overlay(&Mem(HashMap::new()), RECORD, &quad(), MOVIE), Err(MovieRefusal::Record));
-        assert_eq!(MovieRefusal::Pass.counter() as usize, Ui::MovieRefusedPass as usize);
     }
 }

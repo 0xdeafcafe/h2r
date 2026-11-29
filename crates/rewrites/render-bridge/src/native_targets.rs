@@ -351,12 +351,6 @@ pub fn prelude(mem: &mut dyn GuestMemory, host: &dyn Host, scratch: u32) -> Resu
     Ok(())
 }
 
-/// Whether the native targets are placed: with the native renderer on,
-/// unless `native-targets=off`.
-pub fn on(switches: &hooks::Switches) -> bool {
-    switches.feature(ID, true)
-}
-
 fn select_call(cpu: &mut runtime::CpuAbi, ctx: &mut runtime::ExecCtx, _addr: u32) -> Result<runtime::TransferAbi, runtime::GuestFault> {
     TARGET_SELECT.call();
     let host = installed("target_select");
@@ -406,9 +400,6 @@ impl Feature for NativeTargets {
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
         // No session state: the calls are counted only.
         b.snapshot(hooks::SnapshotPolicy::Stateless);
-        if !on(b.switches()) {
-            return Ok(());
-        }
         b.raw().implement(&guest_layout::points::SCENE_TARGET_SELECT, "native_targets_select", select_call).context_only().replaces_guest();
         b.raw().implement(&guest_layout::points::SCENE_CLEAR, "native_targets_clear", clear_call).context_only().replaces_guest();
         // The depth range push (docs/graphics/render-loop.md).

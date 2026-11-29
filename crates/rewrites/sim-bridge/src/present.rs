@@ -110,6 +110,13 @@ mod tests {
         r.calls.iter().map(|c| c.target).filter(|t| SYSTEMS.iter().any(|p| p.entry == *t)).collect()
     }
 
+    /// The rows the lifted-reference tick calls in the guest: every row but
+    /// the `World` rows, which run in Rust over the World (rows 24 and 25
+    /// are the frame's services, not rows).
+    fn guest_called() -> usize {
+        SYSTEMS.iter().filter(|s| s.is_seam()).count()
+    }
+
     #[test]
     fn the_switch_is_on_by_default() {
         assert_eq!(mode(&Switches::defaults()), Present::LocalOnly);
@@ -119,7 +126,7 @@ mod tests {
     #[test]
     fn phantom_seat_runs_no_camera() {
         let calls = run(Present::LocalOnly, &[]);
-        assert_eq!(calls.len(), SYSTEMS.len() - 3);
+        assert_eq!(calls.len(), guest_called() - 3);
         for e in [0x0016_5dc1, 0x0019_17b2, 0x0016_f200] {
             assert!(!calls.contains(&e), "{e:#x}");
         }
@@ -202,7 +209,7 @@ mod tests {
 
     #[test]
     fn a_local_seat_and_the_off_switch_keep_every_phase() {
-        assert_eq!(run(Present::LocalOnly, &[2]).len(), SYSTEMS.len());
-        assert_eq!(run(Present::Always, &[]).len(), SYSTEMS.len());
+        assert_eq!(run(Present::LocalOnly, &[2]).len(), guest_called());
+        assert_eq!(run(Present::Always, &[]).len(), guest_called());
     }
 }

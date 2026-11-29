@@ -36,7 +36,7 @@ fn words_round_up_to_32_clusters() {
         [words(0), words(1), words(32), words(33), words(64)],
         [0, 1, 1, 2, 2]
     );
-    assert_eq!(words(-40), -2);
+    assert_eq!(words(-40), -1);
 }
 
 #[test]

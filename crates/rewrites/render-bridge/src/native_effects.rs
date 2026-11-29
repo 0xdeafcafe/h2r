@@ -65,12 +65,8 @@ pub(crate) fn build(b: &mut hooks::Builder) {
     }).context_only().optional();
     b.raw().observe_before(&CALLBACK_WRAPPER, "native_particles_callback_wrapper", move |o| {
         let callback = wrapper_callback_at(&*o.guest(), o.cpu.esp);
-        let wrapped = wrapper_callback(callback);
-        WRAPPED[wrapped.index()].fetch_add(1, Ordering::Relaxed);
-        if let Some(reason) = wrapped.refusal() {
-            if REFUSED_WRAPPED.fetch_add(1, Ordering::Relaxed) < LOG_LIMIT {
-                eprintln!("native-particles-refused: handler=0x00048e40 callback={callback:?} reason={reason}");
-            }
+        if let Some(reason) = wrapper_callback(callback).refusal() {
+            unimplemented!("particles: the callback wrapper 0x00048e40's callback {callback:?} ({reason})");
         }
     }).context_only().optional();
 }
@@ -96,10 +92,6 @@ pub enum WrapperCallback {
 }
 
 impl WrapperCallback {
-    fn index(self) -> usize {
-        self as usize
-    }
-
     /// The named refusal, `None` for an owned callback.
     pub fn refusal(self) -> Option<&'static str> {
         match self {
@@ -125,15 +117,6 @@ pub fn wrapper_callback(callback: Option<u32>) -> WrapperCallback {
         Some(_) => WrapperCallback::Unowned,
         None => WrapperCallback::Unreadable,
     }
-}
-
-static WRAPPED: [AtomicU64; 3] = [const { AtomicU64::new(0) }; 3];
-static REFUSED_WRAPPED: AtomicU64 = AtomicU64::new(0);
-
-/// Wrapper calls seen so far, as `(antenna, unowned, unreadable)`.
-pub fn wrapper_counts() -> (u64, u64, u64) {
-    let n = |w: WrapperCallback| WRAPPED[w.index()].load(Ordering::Relaxed);
-    (n(WrapperCallback::Antenna), n(WrapperCallback::Unowned), n(WrapperCallback::Unreadable))
 }
 
 #[cfg(test)]
@@ -170,14 +153,5 @@ mod tests {
         assert_eq!(wrapper_callback(wrapper_callback_at(&m, ESP)), WrapperCallback::Antenna);
         m.set_u32(ESP + 4, 0x0020_0000).unwrap();
         assert_eq!(wrapper_callback(wrapper_callback_at(&m, ESP)), WrapperCallback::Unreadable);
-    }
-
-    #[test]
-    fn the_counts_index_each_variant_once() {
-        let all = [WrapperCallback::Antenna, WrapperCallback::Unowned, WrapperCallback::Unreadable];
-        let mut seen = all.map(WrapperCallback::index);
-        seen.sort_unstable();
-        assert_eq!(seen, [0, 1, 2]);
-        assert!(seen.iter().all(|&i| i < WRAPPED.len()));
     }
 }

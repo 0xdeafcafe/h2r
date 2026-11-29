@@ -14,7 +14,11 @@
 # `World` rows of `SYSTEMS` declare whose `reads` or `writes` name it, one per
 # callee per row. Rows 19 and 21 are `World` rows with a callee each: the
 # AI's notice `0x1c9830` (reads the game store, writes the AI's) and the end
-# fade `0x188cd0` (writes the sound classes). A slice that makes a row a
+# fade `0x188cd0` (writes the sound classes). Row 16, the lights, declares
+# thirteen: the link `0xc2d00` (reads lights and objects, writes lights), the
+# list removal `0x1cae40` (reads and writes lights), and six callees that
+# read objects (the owner's function value, source, root, two tests and the
+# source function) beside five that read no store. A slice that makes a row a
 # `World` row sets the lines its callees need in the same commit (the row's
 # own port or guest seam leaves the other two tables, which fall by more),
 # and the lines fall as slices port the callees. Rows 24 and 25 are frame
@@ -38,7 +42,7 @@ seats = 5
 
 [guest_rows]
 rng = 1
-objects = 7
+objects = 6
 physics = 3
 anim = 0
 players = 3
@@ -47,14 +51,14 @@ effects = 1
 ai = 0
 scripts = 0
 ext = 1
-lights = 2
+lights = 1
 game = 2
 input = 0
 seats = 1
 
 [callout_rows]
 rng = 0
-objects = 0
+objects = 7
 physics = 0
 anim = 0
 players = 0
@@ -63,7 +67,7 @@ effects = 0
 ai = 1
 scripts = 0
 ext = 0
-lights = 0
+lights = 2
 game = 1
 input = 0
 seats = 0

@@ -2,13 +2,13 @@
 //! "Movies"): the Bink HLE's native draw hands its quad and decoded picture
 //! here; `render_bridge::native_movie` makes the overlay and
 //! `hud_overlay::place_movie` places it at the guest's point in the frame,
-//! the picture uploaded as the stage records. A draw that is refused shows
-//! nothing and is counted by its reason (`native_ui_movie_refused_*`).
+//! the picture uploaded as the stage records. A draw the overlay refuses,
+//! or the pass will not place, is `unimplemented!("movie: ...")`.
 
 use std::sync::Arc;
 
 use bink_hle::{MovieDisplay, MovieDraw};
-use render_bridge::native_movie::{Movie, MovieRefusal};
+use render_bridge::native_movie::Movie;
 
 struct Display;
 
@@ -26,10 +26,7 @@ impl MovieDisplay for Display {
         let movie = Movie { movie: p.movie, frame: p.frame, size: [p.width, p.height] };
         let overlay = match render_bridge::native_movie::overlay(&Read(mem), draw.record, &draw.quad.corners, movie) {
             Ok(o) => o,
-            Err(why) => {
-                why.counter().count();
-                return false;
-            }
+            Err(why) => unimplemented!("movie {:#x} frame {}: the overlay refuses the draw ({why:?})", p.movie, p.frame),
         };
         let image = native_render::overlay::MovieImage {
             movie: p.movie,
@@ -38,11 +35,10 @@ impl MovieDisplay for Display {
             height: p.height,
             bgra: Arc::clone(&p.bgra),
         };
-        if crate::hud_overlay::place_movie(mem, overlay, image) {
-            return true;
+        if !crate::hud_overlay::place_movie(mem, overlay, image) {
+            unimplemented!("movie {:#x} frame {}: the pass does not place the overlay", p.movie, p.frame);
         }
-        MovieRefusal::Pass.counter().count();
-        false
+        true
     }
 }
 

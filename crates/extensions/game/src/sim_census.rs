@@ -40,7 +40,7 @@ const VISIBILITY_BYTES: usize = 0x40;
 /// - `particles`: `0x173e62`, `[0x51ec84]` (name `0x459e50`, `0x40`, 1024);
 /// - `decals`: `0x17d263`, `[0x4ea950]` (name `0x453b68`, `0x40`, 1024);
 /// - `lights`: `0xbfffb`, `[0x4e030c]` (name `0x45323c`, `0x110`, 350),
-///   the array `engine::sim_objects::lights` walks.
+///   the array `sim_objects::lights` walks.
 ///
 /// docs/engine/engine-map.md ("Effects: particles and particle movement",
 /// "Effects: damage, contrail, decal, light, lens flare") lists the same.

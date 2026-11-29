@@ -12,7 +12,7 @@ use std::sync::{Arc, OnceLock};
 
 use crate::setting_defs::{GUEST_FRAME, LOD_DISTANCE, LOD_HIGHEST, lod_pixel_multiplier};
 use hooks::{BuildError, Builder, Feature, Flow, Manifest, SnapshotPolicy, points};
-use render_bridge::native_scene_lists::{LodDetail, NativeSceneLists, ViewLodScale};
+use render_bridge::native_scene_lists::{LodDetail, ViewLodScale};
 use runtime::{Guest, GuestFault, guest::Permissions};
 
 #[derive(Clone)]
@@ -89,7 +89,6 @@ impl Feature for LodDistance {
         self.view_scale
             .set(view_scale)
             .map_err(|_| BuildError("LOD distance already registered".into()))?;
-        NativeSceneLists::install_guest_lod(b, view_scale);
         let setting = self.clone();
         b.raw()
             .before(

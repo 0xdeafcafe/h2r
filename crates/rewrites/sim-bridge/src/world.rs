@@ -10,7 +10,9 @@ use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 
 use guest_layout::memory::MemFault;
 use hooks::{BuildError, Builder, Feature, Manifest, SnapshotPolicy};
-use sim_objects::{EffectTable, LightTable, ObjectTable};
+use sim_objects::store::{LIGHTS, LightsStore, ObjectStore, SharedLights, import_lights, scatter_lights};
+pub use sim_objects::store::{OBJECT_TABLE, SharedObjects, lock_lights, lock_objects};
+use sim_objects::{EffectTable, ObjectTable};
 use sim_players::PlayersState;
 use sim_script::{ScriptStore, Shared as SharedScripts};
 use sim_havok::heap::Heap;
@@ -45,17 +47,6 @@ impl Store for SoundStore {
     }
 }
 
-/// The shared object table: the pool is the truth for the objects array,
-/// and the world saves it in its objects section.
-pub type SharedObjects = Arc<Mutex<ObjectTable>>;
-
-/// The process's object table.
-pub static OBJECT_TABLE: LazyLock<SharedObjects> = LazyLock::new(SharedObjects::default);
-
-pub fn lock_objects(t: &Mutex<ObjectTable>) -> MutexGuard<'_, ObjectTable> {
-    t.lock().unwrap_or_else(|e| e.into_inner())
-}
-
 /// Read the guest's objects array into `objects` (docs/engine/sim-world.md,
 /// "Store slots"): the table the world holds is the arena's live objects.
 /// No map loaded, or the global unreadable, leaves an empty table. An array
@@ -67,57 +58,8 @@ pub fn import_objects(m: &(impl guest_layout::Mem + ?Sized), objects: &Mutex<Obj
         Err(e) => panic!("objects: the guest's objects array is corrupt: {e:?}"),
     };
     *lock_objects(objects) = table;
-    import_lights(m, &LIGHT_TABLE);
+    import_lights(m, &LIGHTS);
     import_effects(m, &EFFECT_TABLE);
-}
-
-/// The shared light table: the pool is the truth for the lights array, and
-/// the world saves it in its lights section.
-pub type SharedLights = Arc<Mutex<LightTable>>;
-
-/// The process's light table.
-pub static LIGHT_TABLE: LazyLock<SharedLights> = LazyLock::new(SharedLights::default);
-
-pub fn lock_lights(t: &Mutex<LightTable>) -> MutexGuard<'_, LightTable> {
-    t.lock().unwrap_or_else(|e| e.into_inner())
-}
-
-/// Read the guest's lights array into `lights`, as [`import_objects`] does
-/// for the objects: no map loaded leaves an empty table.
-pub fn import_lights(m: &(impl guest_layout::Mem + ?Sized), lights: &Mutex<LightTable>) {
-    let table = match LightTable::import(m) {
-        Ok(Some(t)) => t,
-        Ok(None) | Err(sim_objects::ImportError::Fault(_)) => LightTable::default(),
-        Err(e) => panic!("lights: the guest's lights array is corrupt: {e:?}"),
-    };
-    *lock_lights(lights) = table;
-}
-
-/// The light table as the world's lights store; a restore puts the decoded
-/// pool in the table, like [`ObjectStore`].
-pub struct LightStore(pub SharedLights);
-
-impl Store for LightStore {
-    fn kind(&self) -> u16 {
-        kind::LIGHTS
-    }
-    fn version(&self) -> u16 {
-        LightTable::VERSION
-    }
-    fn encode(&self) -> Vec<u8> {
-        lock_lights(&self.0).encode()
-    }
-    fn section_hash(&self) -> u64 {
-        lock_lights(&self.0).section_hash()
-    }
-    fn decode(&self, version: u16, body: &[u8]) -> Result<Box<dyn Any + Send>, RestoreError> {
-        Ok(Box::new(lock_lights(&self.0).decode(version, body)?))
-    }
-    fn install(&mut self, state: Box<dyn Any + Send>) {
-        if let Ok(table) = state.downcast::<LightTable>() {
-            *lock_lights(&self.0) = *table;
-        }
-    }
 }
 
 /// The shared effect table: the pool is the truth for the effects array
@@ -142,7 +84,7 @@ pub fn import_effects(m: &(impl guest_layout::Mem + ?Sized), effects: &Mutex<Eff
     *lock_effects(effects) = table;
 }
 
-/// The effect table as the world's effects store, like [`LightStore`].
+/// The effect table as the world's effects store, like [`LightsStore`].
 pub struct EffectStore(pub SharedEffects);
 
 impl Store for EffectStore {
@@ -164,35 +106,6 @@ impl Store for EffectStore {
     fn install(&mut self, state: Box<dyn Any + Send>) {
         if let Ok(table) = state.downcast::<EffectTable>() {
             *lock_effects(&self.0) = *table;
-        }
-    }
-}
-
-/// The object table as the world's objects store. A restore puts the
-/// decoded pool in the table; the guest arena comes back with the machine
-/// snapshot it was taken with, so the two halves are one checkpoint
-/// (docs/engine/sim-world.md, "Store slots").
-pub struct ObjectStore(pub SharedObjects);
-
-impl Store for ObjectStore {
-    fn kind(&self) -> u16 {
-        kind::OBJECTS
-    }
-    fn version(&self) -> u16 {
-        ObjectTable::VERSION
-    }
-    fn encode(&self) -> Vec<u8> {
-        lock_objects(&self.0).encode()
-    }
-    fn section_hash(&self) -> u64 {
-        lock_objects(&self.0).section_hash()
-    }
-    fn decode(&self, version: u16, body: &[u8]) -> Result<Box<dyn Any + Send>, RestoreError> {
-        Ok(Box::new(lock_objects(&self.0).decode(version, body)?))
-    }
-    fn install(&mut self, state: Box<dyn Any + Send>) {
-        if let Ok(table) = state.downcast::<ObjectTable>() {
-            *lock_objects(&self.0) = *table;
         }
     }
 }
@@ -331,7 +244,7 @@ pub fn with_all_stores(
     let mut w = World::new(1);
     w.attach(Box::new(ScriptStore(scripts))).expect("a world without one takes the scripts store");
     w.attach(Box::new(EffectStore(effects))).expect("a world without one takes the effects store");
-    w.attach(Box::new(LightStore(lights))).expect("a world without one takes the lights store");
+    w.attach(Box::new(LightsStore(lights))).expect("a world without one takes the lights store");
     w.attach(Box::new(PlayersStore(players))).expect("a world without one takes the players store");
     w.attach(Box::new(ObjectStore(objects))).expect("an empty world takes the objects store");
     w.attach(Box::new(PhysicsStore(heap))).expect("a world without one takes the physics store");
@@ -354,7 +267,7 @@ pub static WORLD: LazyLock<Mutex<World>> = LazyLock::new(|| {
     Mutex::new(with_all_stores(
         Arc::clone(&entries::SHARED),
         Arc::clone(&OBJECT_TABLE),
-        Arc::clone(&LIGHT_TABLE),
+        Arc::clone(&LIGHTS),
         Arc::clone(&PLAYERS_STATE),
         Arc::clone(&SCRIPT_TABLE),
         Arc::clone(&HAVOK_HEAP),
@@ -434,20 +347,14 @@ pub fn scatter_dirty(stores: StoreSet, m: &mut dyn guest_layout::memory::GuestMe
     // row, whatever its sets: a row that does not name the game store can
     // still be followed by a read of the guest's copy.
     note(engine::game_seam::scatter(m, &sim_game::GAME));
+    // The lights too: row 16 (`lights`) is a `World` row, and the guest
+    // readers after it (the link `c2d00`, the frame's light gather) read the
+    // array the row left.
+    note(scatter_lights(m, &LIGHTS));
     for store in stores.iter() {
         match store {
             StoreId::Objects => {
                 let t = lock_objects(&OBJECT_TABLE);
-                if t.is_dirty() {
-                    let sent = t.scatter(&mut *m);
-                    if sent.is_ok() {
-                        t.clear_dirty();
-                    }
-                    note(sent);
-                }
-            }
-            StoreId::Lights => {
-                let t = lock_lights(&LIGHT_TABLE);
                 if t.is_dirty() {
                     let sent = t.scatter(&mut *m);
                     if sent.is_ok() {
@@ -491,7 +398,7 @@ pub fn import_stores(stores: StoreSet, m: &dyn guest_layout::memory::GuestMemory
         import_objects(m, &OBJECT_TABLE);
     } else {
         if stores.contains(StoreId::Lights) {
-            import_lights(m, &LIGHT_TABLE);
+            import_lights(m, &LIGHTS);
         }
         if stores.contains(StoreId::Effects) {
             import_effects(m, &EFFECT_TABLE);
@@ -554,14 +461,14 @@ mod tests {
     #[test]
     fn the_world_saves_the_light_table_and_restores_it_into_its_table() {
         let sounds = || Arc::new(Mutex::new(entries::Table::guest()));
-        let a = SharedLights::new(Mutex::new(LightTable::new(8, 0x696c)));
+        let a = SharedLights::new(Mutex::new(sim_objects::LightTable::new(8, 0x696c)));
         let mut light = sim_objects::LightRecord::default();
         light.set_flags(2);
         let h = lock_lights(&a).alloc(light.clone()).unwrap();
         lock_lights(&a).alloc(light.clone()).unwrap();
         lock_lights(&a).delete(h).unwrap();
         let saved = with_stores(sounds(), SharedObjects::default(), Arc::clone(&a), SharedPlayers::default()).save();
-        let b = SharedLights::new(Mutex::new(LightTable::new(8, 0x696c)));
+        let b = SharedLights::new(Mutex::new(sim_objects::LightTable::new(8, 0x696c)));
         let mut world = with_stores(sounds(), SharedObjects::default(), Arc::clone(&b), SharedPlayers::default());
         assert_ne!(world.save(), saved);
         world.restore_into(&saved).unwrap();

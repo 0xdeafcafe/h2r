@@ -83,11 +83,6 @@ fn host() -> Option<Arc<dyn Host>> {
     HOST.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
-/// Whether the cut is placed: with the native renderer.
-pub fn on(_: &hooks::Switches) -> bool {
-    true
-}
-
 /// A fan the native renderer cannot draw, by cause.
 pub fn unported(cause: &str) -> ! {
     unimplemented!("fog fans: {cause}")
@@ -151,15 +146,6 @@ fn view_surface(mem: &dyn GuestMemory, n: i16) -> u32 {
         unported(&format!("composite into target {n}"));
     }
     mem.u32(crate::frame_tail::TARGET0_COLOUR).unwrap_or_else(|_| unported("unread"))
-}
-
-/// What a setup call does.
-#[derive(Debug, PartialEq, Eq)]
-pub enum Turn {
-    /// Not `0x00025dc0`'s fan: run the setup.
-    Guest,
-    /// The fan is placed and the setup's writes made: return AL 0.
-    Return,
 }
 
 /// What [`fan`] makes of a setup call.
@@ -317,46 +303,32 @@ fn plate_fan(mem: &mut dyn GuestMemory, fog: &engine::fog_layers::FogLayers, pla
 
 /// The setup `setup`'s call at `esp` under the call's MXCSR and x87
 /// control word, `host` the one drawing.
-pub fn turn(mem: &mut dyn GuestMemory, setup: Setup, esp: u32, mxcsr: u32, x87_control: u16, host: Option<&dyn Host>) -> Turn {
+pub fn turn(mem: &mut dyn GuestMemory, setup: Setup, esp: u32, mxcsr: u32, x87_control: u16, host: Option<&dyn Host>) {
     let (fan_return, corners) = setup.frame();
     let Some(rect_at) = ff::fan_call(&*mem, esp, fan_return, corners) else {
-        return Turn::Guest;
+        unported("setup outside the fan");
     };
     let fan = match fan(mem, setup, rect_at, mxcsr, x87_control) {
         Made::Draw(fan) => fan,
-        Made::Unmade => return Turn::Return,
+        Made::Unmade => return,
     };
     let host = host.unwrap_or_else(|| unported("host"));
     if let Err(why) = host.fan(mem, &fan) {
         unported(why);
     }
-    Turn::Return
-}
-
-fn original(cpu: &mut runtime::CpuAbi, ctx: &mut runtime::ExecCtx, addr: u32) -> Result<runtime::TransferAbi, runtime::GuestFault> {
-    if let Some(original) = ctx.runtime().resolve_original(addr) {
-        return Ok(original.invoke(cpu, ctx, addr));
-    }
-    let event = ctx.emit(runtime::Event::UnsupportedTarget { pc: cpu.eip, target: addr, kind: runtime::abi::JUMP, route: runtime::abi::ENTRY });
-    Ok(runtime::TransferAbi::fault(event))
 }
 
 fn setup_call(cpu: &mut runtime::CpuAbi, ctx: &mut runtime::ExecCtx, addr: u32) -> Result<runtime::TransferAbi, runtime::GuestFault> {
     let Some(setup) = Setup::of(addr) else {
-        return original(cpu, ctx, addr);
+        unported("setup entry unknown");
     };
     let rt = Arc::clone(ctx.runtime());
-    let turn = {
+    {
         let mut mem = rt.memory();
-        turn(&mut *mem, setup, cpu.esp, cpu.mxcsr, cpu.x87.control, host().as_deref())
-    };
-    match turn {
-        Turn::Guest => original(cpu, ctx, addr),
-        Turn::Return => {
-            cpu.eax &= !0xff;
-            rt.memory().ret(cpu, 4)
-        }
+        turn(&mut *mem, setup, cpu.esp, cpu.mxcsr, cpu.x87.control, host().as_deref());
     }
+    cpu.eax &= !0xff;
+    rt.memory().ret(cpu, 4)
 }
 
 pub struct NativeFogFans;
@@ -369,9 +341,6 @@ impl Feature for NativeFogFans {
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
         // Each call is drawn from the guest's memory of that call.
         b.snapshot(hooks::SnapshotPolicy::Stateless);
-        if !on(b.switches()) {
-            return Ok(());
-        }
         b.raw()
             .observe_before(&guest_layout::points::FOG_FANS, "native_fog_fans", |o| {
                 before_fans(&*o.guest(), o.cpu.mxcsr, o.cpu.ecx, o.cpu.edx)
@@ -382,7 +351,7 @@ impl Feature for NativeFogFans {
             (&guest_layout::points::FOG_LAYERS_COMPOSITE_SETUP, "native_fog_fans_layers_composite"),
             (&guest_layout::points::FOG_COMPOSITE_SETUP, "native_fog_fans_composite"),
         ] {
-            b.raw().implement(point, name, setup_call).context_only();
+            b.raw().implement(point, name, setup_call).context_only().replaces_guest();
         }
         Ok(())
     }
@@ -485,7 +454,7 @@ mod tests {
 
     fn drawn(setup: Setup, m: &mut FlatMemory) -> Fan {
         let host = Drawn::default();
-        assert_eq!(turn(m, setup, ESP, MXCSR, CONTROL, Some(&host)), Turn::Return);
+        turn(m, setup, ESP, MXCSR, CONTROL, Some(&host));
         let mut fans = host.0.lock().unwrap().clone();
         assert_eq!(fans.len(), 1);
         fans.remove(0)
@@ -550,7 +519,7 @@ mod tests {
     /// made and draws no fan.
     fn skipped(setup: Setup, m: &mut FlatMemory) {
         let host = Drawn::default();
-        assert_eq!(turn(m, setup, ESP, MXCSR, CONTROL, Some(&host)), Turn::Return);
+        turn(m, setup, ESP, MXCSR, CONTROL, Some(&host));
         assert!(host.0.lock().unwrap().is_empty(), "no fan before the target is made");
     }
 
@@ -679,13 +648,11 @@ mod tests {
     }
 
     #[test]
-    fn another_caller_runs_the_setup() {
+    #[should_panic(expected = "fog fans: setup outside the fan")]
+    fn another_caller_panics() {
         let mut m = setup_mem(Setup::Composite);
         m.set_u32(ESP + ff::SETUP_FRAME + 8, ff::setup::LAYERS_COMPOSITE_CORNERS).unwrap();
-        assert_eq!(turn(&mut m, Setup::Composite, ESP, MXCSR, CONTROL, None), Turn::Guest);
-        let mut m = setup_mem(Setup::Layers);
-        m.set_u32(ESP + ff::SETUP_FRAME, ff::SECOND_RETURN).unwrap();
-        assert_eq!(turn(&mut m, Setup::Layers, ESP, MXCSR, CONTROL, None), Turn::Guest);
+        turn(&mut m, Setup::Composite, ESP, MXCSR, CONTROL, None);
     }
 
     #[test]

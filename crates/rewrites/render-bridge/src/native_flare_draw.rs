@@ -21,7 +21,6 @@
 //! oracle of [`plan`].
 
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use guest_layout::memory::GuestMemory;
@@ -44,18 +43,6 @@ pub const POST_CALLS: [(u32, u32); 3] = [
 ];
 pub const FLARE_DRAW: u32 = 0x0002_df00;
 
-/// The glow's frame below its entry ESP (`sub esp, 0x44`, four pushes):
-/// where its locals sit after it returns.
-pub const FRAME: u32 = 0x54;
-/// Locals of that frame: the ring loop's count (`[esp+0x20]`, 16 down to
-/// 0 once every ring is drawn), the composite weight (`[esp+0x10]`) and
-/// the rectangle's corners.
-pub const RING_COUNT: u32 = 0x20;
-pub const WEIGHT: u32 = 0x10;
-pub const CORNERS: [u32; 4] = [0x34, 0x3c, 0x38, 0x40];
-/// Written to the ring count before a checked body: a culled glow leaves it.
-const UNDRAWN: u32 = u32::MAX;
-
 /// What draws the glows: boot's glue over the shared device.
 pub trait Host: Send + Sync {
     /// Places `draw`'s passes at this point in the frame. `false`: not
@@ -65,7 +52,7 @@ pub trait Host: Send + Sync {
 
 static HOST: Mutex<Option<Arc<dyn Host>>> = Mutex::new(None);
 
-/// Installs the host (boot). Without one every call runs the guest body.
+/// Installs the host (boot). Without one every glow panics.
 pub fn set_host(host: Arc<dyn Host>) {
     *HOST.lock().unwrap_or_else(|e| e.into_inner()) = Some(host);
 }
@@ -74,47 +61,20 @@ fn host() -> Option<Arc<dyn Host>> {
     HOST.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
-/// The glow call's arm and its counts.
-pub struct Arm {
-    calls: AtomicU64,
-    cut: AtomicU64,
-    dropped: Mutex<BTreeMap<&'static str, u64>>,
-}
-
-impl Arm {
-    const fn new() -> Self {
-        Self {
-            calls: AtomicU64::new(0),
-            cut: AtomicU64::new(0),
-            dropped: Mutex::new(BTreeMap::new()),
-        }
-    }
-
-    fn counters(&self) -> Vec<(String, u64)> {
-        let mut out = vec![
-            ("flare_glow_calls".to_owned(), self.calls.load(Ordering::Relaxed)),
-            ("flare_glow_cut".to_owned(), self.cut.load(Ordering::Relaxed)),
-        ];
-        let named = |map: &Mutex<BTreeMap<&'static str, u64>>, prefix: &str| -> Vec<(String, u64)> {
-            map.lock().unwrap_or_else(|e| e.into_inner()).iter().map(|(c, n)| (format!("{prefix}{c}"), *n)).collect()
-        };
-        out.extend(named(&self.dropped, "scene_dropped_flare_glow_"));
-        out
-    }
-}
-
-pub static GLOW: Arm = Arm::new();
+/// The glows placed but not drawn, by cause.
+static DROPPED: Mutex<BTreeMap<&'static str, u64>> = Mutex::new(BTreeMap::new());
 
 /// A placed glow that did not draw for `cause` (the host's, at record
 /// time): the frame has no glow there.
 pub fn dropped(cause: &'static str) {
-    *GLOW.dropped.lock().unwrap_or_else(|e| e.into_inner()).entry(cause).or_default() += 1;
+    *DROPPED.lock().unwrap_or_else(|e| e.into_inner()).entry(cause).or_default() += 1;
     timeline::native::Stage::Flares.count(timeline::native::Metric::SceneDropped, 1);
 }
 
 /// The counters `render.scene` reports.
 pub fn counters() -> Vec<(String, u64)> {
-    GLOW.counters()
+    let dropped = DROPPED.lock().unwrap_or_else(|e| e.into_inner());
+    dropped.iter().map(|(c, n)| (format!("scene_dropped_flare_glow_{c}"), *n)).collect()
 }
 
 /// The guest's memory as `scene_extract` reads it.
@@ -141,78 +101,27 @@ pub fn plan(mem: &dyn GuestMemory, datum: u32, at: u32) -> Result<Option<GlowDra
     Ok(glow.map(|glow| GlowDraw { glow, rings: glow.rings(&k), source: k.source }))
 }
 
-/// Marks the frame of a body about to run from `esp`, so a culled glow
-/// reads as undrawn ([`guest_glow`]).
-pub fn mark(mem: &mut dyn GuestMemory, esp: u32) -> Result<(), &'static str> {
-    mem.set_u32(esp.wrapping_sub(FRAME).wrapping_add(RING_COUNT), UNDRAWN).map_err(|_| "unwritable")
-}
-
-/// What the body that ran from `esp` drew: its rectangle and weight, or
-/// `None` where it drew no rings.
-pub fn guest_glow(mem: &dyn GuestMemory, esp: u32) -> Result<Option<([f32; 4], f32)>, &'static str> {
-    let b = esp.wrapping_sub(FRAME);
-    let r = |o: u32| mem.u32(b.wrapping_add(o)).map_err(|_| "unread");
-    if r(RING_COUNT)? != 0 {
-        return Ok(None);
-    }
-    let mut rect = [0.0; 4];
-    for (v, o) in rect.iter_mut().zip(CORNERS) {
-        *v = f32::from_bits(r(o)?);
-    }
-    Ok(Some((rect, f32::from_bits(r(WEIGHT)?))))
-}
-
-/// Whether the cut's glow is the body's, bit for bit.
-pub fn same(cut: Option<&GlowDraw>, guest: Option<([f32; 4], f32)>) -> bool {
-    match (cut, guest) {
-        (None, None) => true,
-        (Some(c), Some((rect, weight))) => {
-            c.glow.rect.map(f32::to_bits) == rect.map(f32::to_bits) && c.glow.weight.to_bits() == weight.to_bits()
-        }
-        _ => false,
-    }
-}
-
-/// Whether the native flare draw is placed: with the native renderer on,
-/// unless `native-flare-draw=off`.
-pub fn on(switches: &hooks::Switches) -> bool {
-    switches.feature(ID, true)
-}
-
-fn original(cpu: &mut runtime::CpuAbi, ctx: &mut runtime::ExecCtx, addr: u32) -> Result<runtime::TransferAbi, runtime::GuestFault> {
-    if let Some(original) = ctx.runtime().resolve_original(addr) {
-        return Ok(original.invoke(cpu, ctx, addr));
-    }
-    let event = ctx.emit(runtime::Event::UnsupportedTarget { pc: cpu.eip, target: addr, kind: runtime::abi::JUMP, route: runtime::abi::ENTRY });
-    Ok(runtime::TransferAbi::fault(event))
-}
-
 fn glow_call(cpu: &mut runtime::CpuAbi, ctx: &mut runtime::ExecCtx, addr: u32) -> Result<runtime::TransferAbi, runtime::GuestFault> {
     let rt = Arc::clone(ctx.runtime());
     let esp = cpu.esp;
     let caller = rt.memory().u32(esp).ok();
     if caller != Some(LATE_RETURN) {
-        return original(cpu, ctx, addr);
+        unimplemented!("flare draw: glow {addr:#x} called from {caller:x?}, not the late loop");
     }
     late_glow(&mut *rt.memory(), cpu.eax, cpu.ecx);
     ctx.memory().ret(cpu, 0)
 }
 
 /// The late loop's glow `0x00046ea0(eax datum, ecx at)` made here: its
-/// plan drawn by the host, or [`dropped`] with the cause. The guest's
+/// plan drawn by the host, or a panic naming the cause. The guest's
 /// late loop calls it through [`glow_call`].
 pub fn late_glow(mem: &mut dyn GuestMemory, datum: u32, at: u32) {
-    let arm = &GLOW;
-    arm.calls.fetch_add(1, Ordering::Relaxed);
     let drawn = host().ok_or("host").and_then(|host| match plan(&*mem, datum, at)? {
         Some(draw) if !host.draw(mem, draw) => Err("placed"),
         _ => Ok(()),
     });
-    match drawn {
-        Ok(()) => {
-            arm.cut.fetch_add(1, Ordering::Relaxed);
-        }
-        Err(cause) => dropped(cause),
+    if let Err(cause) = drawn {
+        unimplemented!("flare draw: {cause}");
     }
 }
 
@@ -227,10 +136,7 @@ impl Feature for NativeFlareDraw {
         // The glow keeps no state across frames: each call is drawn from
         // the guest's memory of that call.
         b.snapshot(hooks::SnapshotPolicy::Stateless);
-        if !on(b.switches()) {
-            return Ok(());
-        }
-        b.raw().implement(&guest_layout::points::FLARE_GLOW, "native_flare_glow", glow_call).context_only();
+        b.raw().implement(&guest_layout::points::FLARE_GLOW, "native_flare_glow", glow_call).context_only().replaces_guest();
         Ok(())
     }
 }
@@ -337,28 +243,5 @@ mod tests {
         assert!(host.draw(&mut m, draw));
         assert!(count("scene_dropped_flare_glow_colour") > before);
         assert_eq!(host.0.lock().unwrap().len(), 1);
-    }
-
-    /// The oracle reads the body's rectangle and weight from its frame
-    /// below the entry ESP; a culled body leaves the mark.
-    #[test]
-    fn a_checked_glow_reads_the_bodys_frame() {
-        let mut m = mem();
-        let esp = 0x0050_0000;
-        let draw = plan(&m, 7, POSITION).unwrap();
-        mark(&mut m, esp).unwrap();
-        assert_eq!(guest_glow(&m, esp), Ok(None), "culled: the mark stays");
-        assert!(!same(draw.as_ref(), None));
-        let b = esp - FRAME;
-        for (o, v) in CORNERS.iter().zip([312.0f32, 232.0, 328.0, 248.0]) {
-            m.set_u32(b + o, v.to_bits()).unwrap();
-        }
-        m.set_u32(b + WEIGHT, 1.0f32.to_bits()).unwrap();
-        m.set_u32(b + RING_COUNT, 0).unwrap();
-        let guest = guest_glow(&m, esp).unwrap();
-        assert_eq!(guest, Some(([312.0, 232.0, 328.0, 248.0], 1.0)));
-        assert!(same(draw.as_ref(), guest));
-        m.set_u32(b + WEIGHT, 0.5f32.to_bits()).unwrap();
-        assert!(!same(draw.as_ref(), guest_glow(&m, esp).unwrap()), "another weight differs");
     }
 }

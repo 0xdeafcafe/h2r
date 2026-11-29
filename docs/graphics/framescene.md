@@ -449,7 +449,7 @@ Each game view is one pass per traced slot (`frame_graph::passes::plan`; `frame_
 | `AfterPost` | 13 |
 | `Overlay` | HUD, fade, UI |
 
-The scene's target select `0x0001cd30` and clear `0x00014b60` make no guest D3D entry (`render_bridge::native_targets`, switch `native-targets`). Each is a thin wrapper; the cut makes its decision in Rust and calls the device through the host (`game::native_targets_glue`):
+The scene's target select `0x0001cd30` and clear `0x00014b60` make no guest D3D entry (`render_bridge::native_targets`, both hooks `replaces_guest`). Each is a thin wrapper; the cut makes its decision in Rust and calls the device through the host (`game::native_targets_glue`):
 
 | Call | Decision | Device |
 |---|---|---|

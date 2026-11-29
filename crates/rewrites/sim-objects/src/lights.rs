@@ -259,9 +259,8 @@ impl LightTable {
 }
 
 /// The objects a light walk reads and writes: header flags and body words
-/// by object slot. [`ObjectTable`] answers from the pool; [`GuestObjects`]
-/// reads and writes the guest's array in place, which is what a walk in
-/// the middle of a tick needs (the pool is imported at the tick's edges).
+/// by object slot. [`ObjectTable`] answers from the pool, and
+/// [`crate::store::SharedObjectAccess`] from the world's shared table.
 pub trait ObjectAccess {
     /// The header flags of the live object in `slot`.
     fn flags(&self, slot: u16) -> Option<u8>;
@@ -296,39 +295,6 @@ impl ObjectAccess for ObjectTable {
             }
             None => false,
         }
-    }
-}
-
-/// [`ObjectAccess`] over the guest's objects array, read at each call.
-/// A fault reads as "not live": the array is mapped whenever a light walk
-/// runs, and the walk's own element reads fault first.
-pub struct GuestObjects<'a, M: ?Sized> {
-    pub mem: &'a mut M,
-}
-
-impl<M: Mem + MemMut + ?Sized> GuestObjects<'_, M> {
-    fn body(&self, slot: u16) -> Option<(u8, u32)> {
-        let pool = crate::view::Objects::read(&*self.mem).ok()??;
-        let object = pool.slot(&*self.mem, slot).ok()??;
-        Some((object.flags(&*self.mem).ok()?, object.body.addr))
-    }
-}
-
-impl<M: Mem + MemMut + ?Sized> ObjectAccess for GuestObjects<'_, M> {
-    fn flags(&self, slot: u16) -> Option<u8> {
-        self.body(slot).map(|(flags, _)| flags)
-    }
-    fn body_u8(&self, slot: u16, at: usize) -> Option<u8> {
-        let (_, body) = self.body(slot).filter(|&(_, b)| b != 0)?;
-        Off::<u8>::new(at as u32).read(&*self.mem, body).ok()
-    }
-    fn body_u32(&self, slot: u16, at: usize) -> Option<u32> {
-        let (_, body) = self.body(slot).filter(|&(_, b)| b != 0)?;
-        Off::<u32>::new(at as u32).read(&*self.mem, body).ok()
-    }
-    fn set_body_u32(&mut self, slot: u16, at: usize, v: u32) -> bool {
-        let Some((_, body)) = self.body(slot).filter(|&(_, b)| b != 0) else { return false };
-        self.mem.write_bytes(body.wrapping_add(at as u32), &v.to_le_bytes()).is_ok()
     }
 }
 

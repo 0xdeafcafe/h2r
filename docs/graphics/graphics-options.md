@@ -190,22 +190,20 @@ One lane each, in order. Each lane writes code and tests; the coordinator runs t
 | 8 | **Reflections: Full.** The colour and depth copy before layer 8; the SSR bit in `shaders::psh` for cube fetches | 7 | golden WGSL for a layer-8 program with and without the bit; GPU test: a box in front of an invented mirror material shows in it, and with the box off screen the cube shows | live: GPU ms of the copy and the march at 4x |
 | 9 | **Anti-Aliasing: Edge.** SMAA 1x passes before the HUD | 1 | GPU test: a slanted invented edge has intermediate values after the pass, a flat field is unchanged, the HUD's pixels are unchanged | lab: GPU ms at 4x |
 | 10 | **Ambient Occlusion: Contact.** The masked occlusion stage after layer 5 | 1 | GPU test: an invented box on a plane darkens the plane at its foot and leaves a bare corner of the level untouched; additive layers drawn after are not darkened | live: a capture pair under a vehicle |
-| 11 | **Defaults.** Apply "Decisions" 1 with slice 2's numbers; the preset's Enhanced column | 2 to 9 | `setting_defs` test of each default | the owner's pick is the default |
+| 11 | **Defaults.** Every row Retail (Decisions 1); the preset's Enhanced column from slice 2's numbers | 2 to 9 | `setting_defs` test of each default | the owner's pick is the default |
 
 Lighting's Dynamic follows its own slices ([dynamic-lighting.md](dynamic-lighting.md), "Slices"; [live-gi.md](live-gi.md), "Slices") and joins the row when its slice 3 draws; its value is not offered before.
 
 ## Decisions
 
-The owner's open picks.
-
-| # | Question | Options | Recommendation |
-|---:|---|---|---|
-| 1 | Defaults | (a) every row Retail; (b) Enhanced: rows that keep the retail look on (Shadows High, Reflections Planar, Edge AA, 16x), rows that change the look off (Lighting, AO, Ultra, Full); (c) everything at its highest that fits the lab's 60 fps frame | **(b)**, set in slice 11 once slice 2's numbers show it fits at 4x and 60 fps. It follows features-on-by-default and keeps the retail look |
-| 2 | Preset or per-row | (a) per-row rows only; (b) a Graphics preset row (Retail, Enhanced, Custom) above the rows; (c) the preset alone, rows hidden | **(b)**: one press for most players, every row still reachable |
-| 3 | Where the rows live | (a) on the Video page; (b) a Graphics page opened from a Video row | **(b)**: Video stays display rows (Resolution, Frame Rate, Field of View) and the port of Video's rows is not touched by this work |
-| 4 | Reflection misses | (a) the material's own cube; (b) cube probes captured from the level at map load; (c) the previous frame's colour, reprojected | **(a)**: keeps Bungie's authored cubes; (b) only if live captures show misses that read wrong, (c) needs motion vectors |
-| 5 | E3 as one value or two rows | (a) Lighting and Shadows split, as here; (b) Lighting's E3 bundles its shadows | **(a)**: each row is one technique, and the E3 look is Lighting E3 with Shadows Ultra |
-| 6 | A row that does not fit the frame | (a) always offered, its help text naming the cost; (b) offered only at render scales and rates where the lab's p99 fits | **(a)**: the caps already bound the cost, and a row that disappears with the window size confuses |
+| # | Question | Picked |
+|---:|---|---|
+| 1 | Defaults | every row Retail; a player turns rows on |
+| 2 | Preset or per-row | a Graphics preset row (Retail, Enhanced, Custom) above the rows, every row reachable |
+| 3 | Where the rows live | a Graphics page opened from a Video row |
+| 4 | Reflection misses | the material's own cube map |
+| 5 | E3 as one value or two rows | split: Lighting E3 and Shadows are separate rows |
+| 6 | A row that does not fit the frame | always offered; its help text names the cost |
 
 ## Evidence
 

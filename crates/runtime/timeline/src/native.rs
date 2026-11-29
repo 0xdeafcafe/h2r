@@ -549,22 +549,9 @@ const SCENE_LISTS: &[&str] = &[
     "window_record",
     "view_projection",
 ];
-const SCENE_LIST_RESULTS: [&str; 12] = [
-    "native",
-    "fallback",
-    "memory",
-    "layout",
-    "unsupported",
-    "residency",
-    "lighting",
-    "palette",
-    "object_model",
-    "compared",
-    "mismatch",
-    "dropped",
-];
+const SCENE_LIST_RESULTS: [&str; 1] = ["native"];
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 #[repr(usize)]
 pub enum SceneList {
     ViewObjects,
@@ -625,33 +612,12 @@ pub enum SceneList {
     ViewProjection,
 }
 
-#[derive(Clone, Copy)]
-#[repr(usize)]
-pub enum SceneListResult {
-    Native,
-    Fallback,
-    Memory,
-    Layout,
-    Unsupported,
-    Residency,
-    Lighting,
-    Palette,
-    ObjectModel,
-    Compared,
-    Mismatch,
-    /// A cut producer that could not build its output: the call is
-    /// answered by the "not drawn" exit and counted here under its cause
-    /// (`Memory`, `Layout`, ...), never handed to the guest body.
-    Dropped,
-}
-
 impl SceneList {
-    pub fn count(self, result: SceneListResult) {
+    /// One call of the list's stage answered in Rust
+    /// (`native_scene_lists_<stage>_native`).
+    pub fn count_native(self) {
         phase::count_index(
-            phase::Counter::ALL.len()
-                + SCENE_LIST_START
-                + self as usize * SCENE_LIST_RESULTS.len()
-                + result as usize,
+            phase::Counter::ALL.len() + SCENE_LIST_START + self as usize * SCENE_LIST_RESULTS.len(),
             1,
         );
     }
@@ -731,11 +697,8 @@ const UI_COLUMNS: [&str; Ui::OverlayMenuRevealUnwritten as usize + 1] = [
     "overlay_movie_frames",
     "overlay_refused_movie",
     "movie_placed",
-    "movie_refused_record",
-    "movie_refused_frame",
     "movie_refused_picture",
     "movie_refused_host",
-    "movie_refused_pass",
     "overlay_menu_reveal_unwritten",
 ];
 const UI_OFFSET: usize = SCENE_LIST_START + SCENE_LISTS.len() * SCENE_LIST_RESULTS.len();
@@ -899,17 +862,12 @@ pub enum Ui {
     OverlayMovieFrames,
     OverlayRefusedMovie,
     /// Movie draws `0x00156960` placed on the overlay in place of the
-    /// game's quad; those refused, by reason: the movie's record or
-    /// rectangle does not read as the overlay draws it, the screen quads'
-    /// viewport is not the full screen, no decoded picture, no host to
-    /// place it, the host did not place the pass. A refused draw shows
-    /// nothing: the game's texture is never filled.
+    /// game's quad; those the bink HLE never handed over, by reason: no
+    /// decoded picture, no host to place it. A draw the overlay or the
+    /// pass refuses is a panic in `movie_display_glue`.
     MoviePlaced,
-    MovieRefusedRecord,
-    MovieRefusedFrame,
     MovieRefusedPicture,
     MovieRefusedHost,
-    MovieRefusedPass,
     /// Left-out text draws whose reveal cursor step could not be read or
     /// written (docs/graphics/native-menus-overlay.md, "What the list
     /// reads").
@@ -1189,7 +1147,7 @@ mod tests {
         assert_eq!(columns[ui + Ui::OverlayModelViews as usize].1, "native_ui_overlay_model_views");
         assert_eq!(columns[ui + Ui::OverlayRefusedBlur as usize].1, "native_ui_overlay_refused_blur");
         assert_eq!(columns[ui + Ui::OverlayMovieFrames as usize].1, "native_ui_overlay_movie_frames");
-        assert_eq!(columns[ui + Ui::MovieRefusedPass as usize].1, "native_ui_movie_refused_pass");
+        assert_eq!(columns[ui + Ui::MoviePlaced as usize].1, "native_ui_movie_placed");
         assert_eq!(columns[ui + Ui::OverlayHudTagQuads as usize].1, "native_ui_overlay_hud_tag_quads");
         assert_eq!(
             columns[ui + Ui::OutlineReservation as usize].1,

@@ -146,16 +146,15 @@ Material LODs with different base passes and parts outside the native object ren
 flowchart TD
   C[OBJECT_RENDER_SETUP 0x00133790] --> S{setup_call can build the whole output from the registers?}
   S -- yes --> N[publish records, palettes, node rows, lighting, stamps, residency requests in one turn: object_setup_native]
-  S -- no --> F[run the guest body: object_setup_fallback + cause]
+  S -- no --> F[unimplemented!: scene lists: ObjectSetup at 0x133790: cause]
 ```
 
-`OBJECT_RENDER_SETUP` (`0x00133790`) is answered by `native_scene_lists`' seam (`setup_call`) wherever it can build the whole call's output from the call's registers. That output is the render records, the palettes and node rows, the lighting bytes, the animation and geometry cache stamps and the residency requests, all staged and published in one turn in the guest's visit order, with AL and the "not drawn" registers. Such a call is counted `native_scene_lists_object_setup_native`.
+`OBJECT_RENDER_SETUP` (`0x00133790`) is answered by `native_scene_lists`' seam (`setup_call`), an `implement` marked `replaces_guest`. The setup builds the whole call's output from the call's registers: the render records, the palettes and node rows, the lighting bytes, the animation and geometry cache stamps and the residency requests, all staged and published in one turn in the guest's visit order, with AL and the "not drawn" registers. Such a call is counted `native_scene_lists_object_setup_native`.
 
-A call the setup cannot build (a refusal of `Refusal`: memory, layout, x87 or MXCSR state, object model, lighting, palette, residency) runs the guest body, counted `native_scene_lists_object_setup_fallback` and under its cause (`..._memory`, `..._layout`, `..._unsupported`, `..._object_model`, `..._lighting`, `..._palette`, `..._residency`). The body issues no draw: it writes the records the native scene then draws. It owns what the build does not reproduce:
+A call the setup cannot build (a refusal of `Refusal`: memory, layout, x87 or MXCSR state, object model, lighting, palette, residency) panics with the refusal's text; the guest body never runs. The causes include:
 
-- a root object's due light sample when no light sample pass ran before the call (`lighting::refresh`, `light_sample` gives `Sample::Due`: `..._lighting`). The first person's arms are such a root, and the weapon copies its light from them, so taking the "not drawn" exit here loses the arms and leaves the weapon black on a sample never taken;
-- a view other than the main view (kind 0) and the light view (kinds 1 and 2), such as a menu's model view (Choose Profile's Spartan: `..._unsupported`);
-- a pose retail changes at setup time, a locked pose, or a palette out of bounds (`..._palette`; the sources are below).
+- a root object's due light sample when no light sample pass ran before the call (`lighting::refresh`, `light_sample` gives `Sample::Due`);
+- a pose retail changes at setup time, a locked pose, or a palette out of bounds (the sources are below).
 
 `Refusal::Palette` carries a `PaletteRefusal` that names its source and values (`native_scene_lists.rs`), and the one_frame panic prints it (`object ... model or pose extraction: Palette(...)`):
 
@@ -178,7 +177,7 @@ A call the setup cannot build (a refusal of `Refusal`: memory, layout, x87 or MX
 | Check | Refusal | Retail |
 |---|---|---|
 | MXCSR or the x87 control and tag words are not the setup's | `FloatState`, `X87Control`, `X87State` | runs under any state |
-| a view that is neither the main view (kind 0) nor the light view (1, 2) | `View`, `ViewAddress` | builds the menus' model views |
+| a gather's view that is neither the main view (kind 0) nor the light view (1, 2) | `View`, `ViewAddress` | |
 | the model chooser's inputs or a fade byte out of range; a projection that is not finite | `LodInputs`, `LodByte`, `Projection` | |
 | a render record with the auxiliary-state or stencil bit | `RecordWord` | |
 | a root with camouflage, a function overlay or a variant overlay under `private` | `Overlay` | draws the overlay passes (`Walk::visit`) |

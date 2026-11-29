@@ -99,12 +99,12 @@ fn counters() -> BTreeMap<String, u64> {
         .chain(render_bridge::native_targets::counters())
         .chain(render_bridge::native_flare_query::counters())
         .chain(render_bridge::native_flare_draw::counters())
-        .chain(render_bridge::native_transparents::sort::counters())
         .chain(render_bridge::native_hud::walk::counters())
         .chain(render_bridge::native_hud::strings::counters())
         .chain(crate::hud_native::refusal_counters())
         .chain(render_bridge::native_sky::counters())
         .chain(render_bridge::native_first_person::counters())
+        .chain(render_bridge::one_frame::hud_counters())
         .collect();
     #[cfg(feature = "gpu")]
     counts.extend(crate::native_post_glue::counters());

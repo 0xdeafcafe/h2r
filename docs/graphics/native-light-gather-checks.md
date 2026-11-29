@@ -19,21 +19,21 @@ This page is the check list for the slices of [native-light-gather.md](native-li
 
 ## Counters
 
-Counters follow the scene lists' scheme (`timeline::native::SceneList`, `SceneListResult`). Each stage reports `_native`, `_fallback` and a reason. `render.stats.counters` reports per-frame means for the stage columns.
+Counters follow the scene lists' scheme (`timeline::native::SceneList`). Each stage reports `_native`; a call the Rust build cannot make panics by name, so there are no `_fallback`, reason, `_compared` or `_mismatch` columns. `render.stats.counters` reports per-frame means for the stage columns.
 
-| Stage | `_native` counts | `_fallback` and reason count |
-|---|---|---|
-| `light_frame` | a frame the body makes (with `visible_lights_native`) | a refused plan |
-| `light_passes` | a passes call the passes body runs | a plan that refuses (the original runs whole) |
-| `first_person_lights` | a call of `0x000404b0` the body runs | a plan that refuses |
-| `first_person_records` | a slot record that passes the mode's filter, appended in Rust | one the guest's part calls make, and a call whose plan refuses |
-| `light_items` | a record of a light that passes the walk's filters, appended in Rust | one the guest's part calls make, and a call whose plan refuses |
-| `light_records` | each of a light's two record walks | a walk the guest makes (a cold section is `residency`) |
-| `light_volume`, `light_geometry`, `light_extra_caster` | a step made in Rust | a step given to the guest (the last two run inside the guest call) |
-| `light_handoff` | a light the scene takes from the hand-off | a light read from memory (the item body declined, or no item lists' call took the hand-off: `layout`) |
-| `object_shadow_list`, `object_shadow_rows`, `object_shadow_caster` | one per completed body | one per refused plan, with its reason |
+| Stage | `_native` counts |
+|---|---|
+| `light_frame` | a frame the body makes (with `visible_lights_native`) |
+| `light_passes` | a passes call the passes body runs |
+| `first_person_lights` | a call of `0x000404b0` the body runs |
+| `first_person_records` | a slot record that passes the mode's filter, appended in Rust |
+| `light_items` | a record of a light that passes the walk's filters, appended in Rust |
+| `light_records` | each of a light's two record walks |
+| `light_volume`, `light_geometry`, `light_extra_caster` | a step made in Rust |
+| `light_handoff` | a light the scene takes from the hand-off |
+| `object_shadow_list`, `object_shadow_rows`, `object_shadow_caster` | one per completed body |
 
-Each light taken from a hand-off is checked against guest memory once its lists are made: `_compared` per light, `_mismatch` per difference.
+
 
 L8 counts one `native_scene_lists_typed_light_passes_native` per committed dynamic sequence and `native_scene_lists_typed_first_person_native` per committed final first-person slot; the `_fallback` and reason columns count refused typed offers. On the layer route, `native_scene_lists_light_additional_casters_native` counts an empty additional-caster loop and its `_fallback` a loop left to the guest.
 
