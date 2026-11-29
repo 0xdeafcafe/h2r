@@ -814,6 +814,7 @@ fn register_strings(
             .or_else(|| crate::game_variants::inject::text(cpu.edi))
             .or_else(|| crate::variant_options::text(cpu.edi))
             .or_else(|| crate::hud_kit::text(cpu.edi))
+            .or_else(|| crate::layout_glue::served_text(cpu.edi))
         {
             let mut mem = ctx.runtime().memory();
             let buf = mem.u32(cpu.esp + 4)?;

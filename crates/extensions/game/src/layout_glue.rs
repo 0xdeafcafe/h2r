@@ -446,6 +446,23 @@ pub fn extend_panes<M: Gm>(m: &mut M, wgit: u32, alloc: &mut u32) -> Option<bool
 /// 0 or the address of the layout byte the next empty value text stands for.
 static PENDING_VALUE: AtomicU32 = AtomicU32::new(0);
 static ALLOC: AtomicU32 = AtomicU32::new(0);
+/// The text of each string of ours, by id, for the localized-string lookup
+/// (`community_variants`' hook on `0x1a0180`). That lookup returns before
+/// the locale source is asked when the screen's string list is absent, so a
+/// screen on such a tag drew empty rows and an empty title; answering our
+/// ids there needs no list. The Resolution value's text changes in guest
+/// memory (`Model::resolution_write`), so it is left to the locale source.
+static SERVED_TEXTS: std::sync::OnceLock<std::collections::HashMap<u32, String>> =
+    std::sync::OnceLock::new();
+
+/// The text of our string `id` (those of [`is_ours`]), once installed.
+pub fn served_text(id: u32) -> Option<String> {
+    if !is_ours(id) {
+        return None;
+    }
+    SERVED_TEXTS.get()?.get(&id).cloned()
+}
+
 static STRING_ADDRS: std::sync::OnceLock<Vec<(u32, u32)>> = std::sync::OnceLock::new();
 
 /// Where our string `id` was written at install, once it was: a screen
@@ -724,6 +741,13 @@ pub fn install(
         served.extend(lobby_options.iter().map(|(i, t)| (*i, t.as_str())));
         let (addrs, used) = write_strings(&mut *mem, DATA_BASE, &served)
             .ok_or_else(|| anyhow::anyhow!("layouts: strings"))?;
+        let _ = SERVED_TEXTS.set(
+            served
+                .iter()
+                .filter(|(id, text)| is_ours(*id) && *text != video_screen::resolution::VALUE_SLOT)
+                .map(|(id, text)| (*id, (*text).to_owned()))
+                .collect(),
+        );
         let mut alloc = (used + 0xff) & !0xff;
         // The Live menu's tag copies, item widgets and pane word: fixed
         // places, reused each time a map load brings the tag back.
@@ -2287,6 +2311,13 @@ mod tests {
             );
             assert!(apply_action_table(&mut f, player), "player {player}");
         }
+    }
+
+    #[test]
+    fn a_string_that_is_not_ours_is_never_served_as_text() {
+        // Before install nothing is served; retail ids never are.
+        assert_eq!(served_text(0x0600_0233), None);
+        assert_eq!(served_text(ID_BASE), None);
     }
 
     #[test]

@@ -112,6 +112,7 @@ What the real egors (`blur`, `desaturate`) show the look must take:
 - Their passes set `ZENABLE` 0 and no ZWRITEENABLE. `pass_state` takes the depth buffer off as enough; a screen pass testing or writing depth is refused (`ScreenRefusal::Depth`).
 - `screen_xform_4` moves `v5`, `v6` and `v7.w` into the colours and fog, registers the strips do not push. `compile_screen` gives them the uniforms' defaults only for a pixel side that reads no colour or fog (`screen_look::reads_vertex_colours`, which also counts a missing final combiner as reading them).
 - The WGSL writes no depth (`PassParts::w_buffer` off).
+- `desaturate` sets no `CULLMODE`, so its draw takes the layer's (cull CW, front face CW: `fog_gpu::layer_cull`, `0x0001bbf0`'s layer setup). The strips (top left, bottom left, top right) are counter-clockwise, so the layer's cull draws them; the D3D default (CCW) the state decoder starts from culls them, which `screen_look::template_look` replaces for a pass that leaves the cull unset.
 
 ### The engine textures
 
