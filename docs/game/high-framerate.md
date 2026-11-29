@@ -1,10 +1,10 @@
 # 60 and 120 fps
 
-Status: Partly built. The setting, the determinism harness and the frame owner's display frames between two scenes (cameras, objects, first-person viewmodels and lights blended) are built and tested with fakes; the display frames have not been run in the game. Particles and effect geometry placed by blended positions, 120 measured in game and variable refresh are design.
-Code: `crates/extensions/lockstep`, `crates/platform/xapi/src/tap.rs`, `crates/apps/app/src/fps.rs`, `crates/rewrites/frame-scene/src/display.rs`, `crates/rewrites/native-render/src/frame_graph/display_rate.rs`, `crates/extensions/game/src/d3d_glue.rs`, `crates/extensions/game/src/lockstep_glue.rs`. Tests: sections 6, 7 and 9.
-Switch: `H2_FPS`, `frame-scene.sink`, `H2_LOCKSTEP*`, `H2_INPUT_RECORD`, `H2_INPUT_REPLAY`, listed in [switches.md](../runtime/switches.md).
+Status: Partly built. The native display loop blends cameras, objects, first-person viewmodels and lights between scenes. Particles and effect geometry placed by blended positions, 120 measured in game and variable refresh are design.
+Code: `crates/extensions/lockstep`, `crates/platform/xapi/src/tap.rs`, `crates/apps/app/src/fps.rs`, `crates/rewrites/frame-scene/src/display.rs`, `crates/rewrites/native-render/src/frame_graph/display_rate.rs`, `crates/extensions/game/src/render_glue.rs`, `crates/extensions/game/src/lockstep_glue.rs`. Tests: sections 6, 7 and 9.
+Switch: `H2_FPS`, `H2_LOCKSTEP*`, `H2_INPUT_RECORD`, `H2_INPUT_REPLAY`, listed in [switches.md](../runtime/switches.md).
 
-The rule: **the guest tick stays 30 Hz at every display rate.** Super bounces are a physics and collision quirk of the 30 Hz tick, so the simulation stays bit-identical to 30 Hz play and only what is drawn runs faster. Every community attempt that raised the tick lost super bounces; the ones that kept a 30 Hz tick and interpolated the picture kept them ([notes/high-framerate.md](notes/high-framerate.md) has the record). The planned home of 60 and 120 is the frame-scene renderer ([framescene.md](../graphics/framescene.md)); the rule carries over to it.
+The rule: **the guest tick stays 30 Hz at every display rate.** Super bounces are a physics and collision quirk of the 30 Hz tick, so the simulation stays bit-identical to 30 Hz play and only what is drawn runs faster. Every community attempt that raised the tick lost super bounces; the ones that kept a 30 Hz tick and interpolated the picture kept them ([notes/high-framerate.md](notes/high-framerate.md) has the record). The native renderer draws at 60 and 120 from sealed scenes. See [FrameScene](../graphics/framescene.md).
 
 In short:
 
@@ -99,9 +99,9 @@ Three things to take from this:
   the TSC, timers and vblanks all read this one clock, so a run's schedule
   depends only on the guest's work and its inputs, never on wall time.
 - **Vblanks** come from a kernel periodic source at `Rate::HZ_60`
-  (`crates/apps/boot/src/lib.rs`, `d3d::vblank::clocked_vblanks`) on that clock.
-  The frame-wait override `FrameWait::HALO2_CLOCKED` yields until the target,
-  so the clock jumps straight to the vblank (d3d.md). A level frame is
+  (`crates/apps/boot/src/lib.rs`, `render_bridge::frame_wait::clocked_vblanks`) on that clock.
+  The frame-wait override yields until the target, so the clock jumps
+  straight to the vblank. A level frame is
   33.3 ms of logical time and 2 vblanks ([gameplay-budget.md](../perf/notes/gameplay-budget.md)).
 - **Wall time is outside.** `app::pacing::Pacer` and `kernel::pacer::Pacer`
   only sleep the host so guest time doesn't run ahead of real time. They
@@ -109,25 +109,19 @@ Three things to take from this:
   it after each slice and each audio-only idle advance, including at
   Uncapped. A slow host can fall below 30 ticks per wall second.
   `h2 play --unpaced` explicitly removes the wall-clock limit for profiling.
-- **Presentation never blocks the guest.** Swap goes through the present
-  hook into a 3-slot mailbox; the window shows the newest frame
-  ([app.md](../runtime/app.md), "Presentation"). The render thread is the
-  default (`H2_RENDER_THREAD=0` turns it off): every `d3d::Backend` call
-  runs on it, after the device has resolved the draw on the guest's thread
-  ([render-thread.md](../graphics/render-thread.md)). The guest still feels
-  the render thread on wall time: the frame-in-flight limit at `Swap`, the
-  `D3DSWAP_FINISH` GPU wait, and reads that drain the queue (write-backs,
-  pixel counts that are not back). None of those changes the logical
-  schedule.
-
-That last pair is what makes this design possible: anything done after the
-present hook, on host surfaces, can't reach the guest's schedule or memory.
+- **A paced publish hands off the scene.** The frame step seals a scene
+  and publishes it to the frame owner's mailbox. The owner draws it on
+  the render thread and publishes the image to the window's three-slot
+  mailbox. The window draws the newest image on its surface.
+  See [Presentation](../runtime/app.md#presentation).
 
 ## 2. Prior art
 
 Dated research on what Halo 2 Vista, MCC, Cartographer, Chimera, Halo CE PC, the Xbox patches and general technique did is in [notes/high-framerate.md](notes/high-framerate.md).
 
-What the record says: every approach that raised the tick (Vista, MCC, the CE experiment) lost super bounces or broke timers, AI, weapons and animations, and needed per-constant rescaling it never finished. Every approach that kept 30 Hz and interpolated the picture (Cartographer campaign, Chimera, ChupathingyCE) kept the game as authored. Their remaining bugs were particles, contrails, camera shake, HUD and motion-sensor fades, the first-person weapon and camera, cutscene animation, teleports and effects spawned mid-tick. Most came from running per-frame guest code more often, which this design avoids by not running it more often.
+What the record says: every approach that raised the tick (Vista, MCC, the CE experiment) lost super bounces or broke timers, AI, weapons and animations, and needed per-constant rescaling it never finished. Every approach that kept 30 Hz and interpolated the picture (Cartographer campaign, Chimera, ChupathingyCE) kept the game as authored. Their remaining bugs were particles, contrails, camera shake, HUD and motion-sensor fades, the first-person weapon and camera, cutscene animation, teleports and effects spawned mid-tick.
+
+Most came from running per-frame guest code more often.
 
 ## 3. Recommended design
 
@@ -150,9 +144,8 @@ rotated by the camera's rotation between the tick and the in-between
 camera (a homography, no depth needed for a pure rotation). The weapon and
 HUD go on top unchanged. Its cost is one full-screen pass per display
 frame, independent of the draw count, so it fits 60 and 120 where D's
-geometry replay (below) does not yet. It does nothing for strafing or
-moving objects. D is what is built, on the native renderer's scenes
-(section 7); E1 is not (section 8).
+geometry replay (below) can exceed its draw budget. It leaves translation
+and moving objects at their last captured positions. See section 8.
 
 C is what a mature PC mod does, and it renders more correctly than D. It
 loses here for two reasons. Guest CPU is our bottleneck: a level frame is
@@ -169,16 +162,11 @@ instructions on the same schedule whether it is on or off.
 
 #### Frames and timing
 
-- Each guest present already hands the backend a frame: the ordered
-  `ResolvedDraw`s with their streams, state and shader constants, plus
-  clears, copies and uploads. `H2_BOOT_CAPTURE` already records exactly this
-  for offline replay (`crates/extensions/game/src/d3d_diag.rs`), so replaying a frame
-  is not new.
-- The presenter keeps two frames, N-1 and N, each stamped on the game's
-  thread at the `Swap` entry and carried with the present command. Not in
-  the posted present closure: by the time the render thread runs it, the
-  guest may already be in tick N+1, so a `game_time` read there races.
-  A tick count, if one is wanted, must be read at the same point.
+- Each scene publish hands the frame owner a sealed scene and the render
+  stages it needs to draw it.
+- The frame owner keeps two frames, N-1 and N. The frame step records
+  the tick when it begins the scene and stamps the publish time when
+  it seals the scene.
 - For a display frame due at wall time `t`, use the measured arrival
   times, not the pacer's origin (a rebase moves the origin):
   `alpha = (t - T(N)) / (T(N) - T(N-1))`, clamped to [0, 1], which is one
@@ -369,7 +357,9 @@ velocity entering each step, the step length, the seam the shape lands on,
 the crouch state, and which tick each input arrives on. A faster tick
 changes the step length and so how deep the shape gets into the seam in one
 step and how hard it is pushed out. That is the community's account of why
-60 Hz lost them. The PAL50 difference points at a second dependency. At
+60 Hz lost them.
+
+The PAL50 difference points at a second dependency. At
 25 frames a second against a 30 Hz tick, frames run one or two ticks
 unevenly, so the phase between input polls and ticks changes. (That is our
 inference; no source says so.) Option B would change that phase too.
@@ -487,7 +477,9 @@ h2 lockstep $TMPDIR/a.trace $TMPDIR/b.trace   # exit 0 identical, 1 differ
 
 ### The setting
 
-`H2_FPS=30|60|120|uncapped`, or `h2 play --fps`, sets `AppConfig::fps` (`app::fps::FpsTarget`). With neither, the Video screen's Frame Rate row decides (saved as `[graphics] fps` in `<data>/settings.toml`; [settings-menu.md](settings-menu.md), "Video screen"). A press there applies at the window's next turn: `app::fps::FpsControl` carries it, the `DisplaySchedule` is retargeted and `app::fps::follow` requests a vsync change only when the effective setting changes. On macOS, `app::surface::WindowSurface` sets display sync directly on the window’s Metal layer. Other backends reconfigure the surface on the next acquire if the two settings select different present modes. The window and any enabled render-thread replay read the setting.
+`H2_FPS=30|60|120|uncapped`, or `h2 play --fps`, sets `AppConfig::fps` (`app::fps::FpsTarget`). With neither, the Video screen's Frame Rate row decides (saved as `[graphics] fps` in `<data>/settings.toml`; [settings-menu.md](settings-menu.md), "Video screen"). A press there applies at the window's next turn: `app::fps::FpsControl` carries it, the `DisplaySchedule` is retargeted and `app::fps::follow` requests a vsync change only when the effective setting changes.
+
+On macOS, `app::surface::WindowSurface` sets display sync directly on the window’s Metal layer. Other backends reconfigure the surface on the next acquire if the two settings select different present modes. The window and any enabled render-thread replay read the setting.
 
 | setting | window |
 |---|---|
@@ -512,23 +504,32 @@ Between guest presents a redraw shows the newest guest frame again, so **above 3
 
 ## 7. Display frames from two scenes
 
-Status: Built, tested with fakes; not run in the game.
-Code: `crates/rewrites/frame-scene/src/blend.rs`, `crates/rewrites/frame-scene/src/pace.rs`, `crates/rewrites/frame-scene/src/display.rs`, `crates/rewrites/native-render/src/frame_graph/display_rate.rs`, `crates/platform/d3d/src/scene_sink/retarget.rs`, `crates/platform/d3d/src/threaded/owner.rs` (`DisplayRate`).
+Code: `crates/rewrites/frame-scene/src/blend.rs`, `crates/rewrites/frame-scene/src/pace.rs`, `crates/rewrites/frame-scene/src/display.rs`, `crates/rewrites/native-render/src/frame_graph/display_rate.rs`, `crates/rewrites/native-render/src/frame_owner.rs`.
 
 Above 30 fps the frames between the guest's are drawn by the native
 renderer's frame owner from the last two sealed scenes, with each game
 view's camera, objects, first-person viewmodel and lights blended between their ticks
 ([framescene.md](../graphics/framescene.md), section 7 and slice 8).
-The rate is the Frame Rate setting's (60, or 120 while display frames
-fit the render thread, `frame-scene::pace::Headroom`, else 60). It needs
-a paced frame owner: a display with a render thread, on unless
-`frame-scene.sink=off`. It runs at any render scale from 1x up, whole
-or fractional ([framescene.md](../graphics/framescene.md), slice 8,
-"Fractional grids"). Frames the owner declines (exact readbacks for
-network play, films and lockstep) are shown once. `render.stats`'
-`display_rate` counts the frames
-([agent-api.md](../runtime/agent-api.md), "render.stats"). There is no
-D3D-side replay or reprojection, and no switch: the setting drives it.
+
+The Frame Rate setting sets the display rate. At 120 fps the owner has
+8.33 ms per draw, including the scene's draw at Swap. If the average
+render-thread draw cost exceeds that slot, `frame-scene::pace::Headroom`
+uses 60 until the average drops to three quarters of the 120 fps budget.
+
+The scene's publish time sets the slot grid. A late pickup consumes the
+slot already due and keeps the remaining deadlines. The owner waits on
+the scene mailbox until the next deadline, and a new scene wakes it
+early. This wait is on the CPU.
+
+The outside menu uses the same display clock when it publishes scenes
+without a simulation tick. Screen-space UI and video still update when
+the menu publishes them. Pauses, loading screens and changes between
+menu and game break the blend.
+
+The `present N: last 100 at … fps` log measures the frame step's scene
+presents. The window title counts host-made frames separately and
+`render.stats` reports `display_rate`, including the configured rate,
+the headroom cap and how many draws blend. See [the render API](../runtime/agent-api-render.md#renderstats).
 
 ### What a display frame blends
 
@@ -546,7 +547,9 @@ D3D-side replay or reprojection, and no switch: the setting drives it.
 
 Not blended: particles and effect geometry (ribbons, quads, billboards), decals, decorators and object shadow casters' own node lists draw at the newer tick's positions. They step at 30 Hz while the objects they follow glide.
 
-Tests: `blend` in `frame-scene` (blend, slerp, the teleport guard, the new-object snap, `apply`) and `frame_graph::display_rate` in `native-render`.
+Tests cover blend and snap rules, delayed scene pickup, zero-tick menu
+frames, the draw budget and timed mailbox receives in `frame-scene`, and
+present metadata in `native-render::frame_graph::display_rate`.
 
 ## 8. Reprojection
 
@@ -557,7 +560,7 @@ scale ([framescene.md](../graphics/framescene.md), section 13).
 ## 9. World marks on made frames
 
 Status: Built and tested on synthetic cameras.
-Code: `crates/platform/d3d/src/present_camera.rs`, `crates/rewrites/native-render/src/frame_graph/display_rate.rs` (`marks_present`), `crates/apps/cli/src/play_cmd.rs` (`mark_frame`, `mark_cameras`), `crates/apps/app/src/overlay/marks.rs`, `crates/extensions/game/src/superbounce_world.rs`.
+Code: `crates/platform/gfx/src/present_camera.rs`, `crates/rewrites/native-render/src/frame_graph/display_rate.rs` (`marks_present`), `crates/apps/cli/src/play_cmd.rs` (`mark_frame`, `mark_cameras`), `crates/apps/app/src/overlay/marks.rs`, `crates/extensions/game/src/superbounce_world.rs`.
 
 The window draws world marks (the editor's marks, the superbounce figures) over the finished frame, projecting each world point with a camera ([agent-api.md](../runtime/agent-api.md), "Drawing world-space lines over the frame"). A mark is captured with a genuine guest image and that image's per-view cameras. On a made frame the world is drawn with another camera, so a mark projected with the image's own would swim against the world by up to a tick of camera motion while the player turns.
 
@@ -566,7 +569,9 @@ The window draws world marks (the editor's marks, the superbounce figures) over 
 - **A genuine image:** its own cameras.
 - **A made frame:** per view, the camera the display frame drew it with: the blended camera, or the newest scene's own on a cut and at alpha 1.
 
-The frame owner's display-rate loop keeps each owned present's guest image with its scene (`present_camera::guest_image`, read on the render thread inside the present's metadata). Every display frame, at a Swap or between, is presented inside `present_camera::with` as a `Present::Synthetic` (`display_rate::marks_present`, `Present::display_frame`). It carries one `ViewShift` per view drawn with another camera than the image's: `C⁻¹ B`, the source image's camera `C` for that view and the drawn one `B` (the frame's game view at the same viewport, first-person views left out), both the guest's view-projection, in world space. A view drawn with the image's own camera (the newest scene at alpha 1) has none. A view with no drawn camera at its viewport keeps the image's; `render.stats`' `display_rate.marks_moved` and `marks_held` count the two. `mark_cameras` multiplies each mark camera by its view's shift (matched by viewport, within a hundredth of the image on each side; a single view on each side pairs). The mark camera's own conventions (aspect factor, depth range) are left as they are: `M · C⁻¹ · B` projects a world point where `B` draws it, through `M`'s mapping.
+The frame owner's display-rate loop keeps each owned present's guest image with its scene (`present_camera::guest_image`, read on the render thread inside the present's metadata). Every display frame, at a Swap or between, is presented inside `present_camera::with` as a `Present::Synthetic` (`display_rate::marks_present`, `Present::display_frame`). It carries one `ViewShift` per view drawn with another camera than the image's: `C⁻¹ B`, the source image's camera `C` for that view and the drawn one `B` (the frame's game view at the same viewport, first-person views left out), both the guest's view-projection, in world space.
+
+A view drawn with the image's own camera (the newest scene at alpha 1) has none. A view with no drawn camera at its viewport keeps the image's; `render.stats`' `display_rate.marks_moved` and `marks_held` count the two. `mark_cameras` multiplies each mark camera by its view's shift (matched by viewport, within a hundredth of the image on each side; a single view on each side pairs). The mark camera's own conventions (aspect factor, depth range) are left as they are: `M · C⁻¹ · B` projects a world point where `B` draws it, through `M`'s mapping.
 
 The marks come from the newest image, or from the frame before while a blend is under fraction 0.5, so what a mark shows (where it is, which spots are listed) lags the world by at most half a tick. Marks fixed to a moving object step at the tick rate while the object blends.
 

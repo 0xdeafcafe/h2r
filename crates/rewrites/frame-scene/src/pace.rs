@@ -65,13 +65,10 @@ impl Rate {
 
 /// Whether the render thread can afford made frames above
 /// [`FALLBACK_REPLAY_HZ`]. It keeps a running average of what one made
-/// frame costs the render thread (its draws and present). At a rate `h`,
-/// `h / 30` frames are made per guest frame (the blended present and the
-/// in-between frames); they may take at most half of a guest frame
-/// ([`GUEST_FRAME_NS`]), so the guest's own frame keeps the other half and
-/// the frame-in-flight limit does not hold the guest. Above that the
-/// replay runs at [`FALLBACK_REPLAY_HZ`] until the cost falls under three
-/// quarters of the budget again (hysteresis, so it does not flap).
+/// frame costs the render thread. The native owner draws once per slot,
+/// including the slot filled by each guest swap. If a draw exceeds one
+/// 120 Hz slot on average, the loop runs at [`FALLBACK_REPLAY_HZ`] until
+/// the cost falls to three quarters of the slot budget.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Headroom {
     /// Average made-frame cost, ns (an exponential average, weight 1/8).
@@ -81,8 +78,8 @@ pub struct Headroom {
 }
 
 impl Headroom {
-    /// The share of a guest frame made frames may take: half.
-    pub const BUDGET_NS: u64 = GUEST_FRAME_NS / 2;
+    /// The render-thread budget for one frame at the maximum rate.
+    pub const BUDGET_NS: u64 = 1_000_000_000 / MAX_REPLAY_HZ as u64;
 
     /// Records one made frame's render-thread cost.
     pub fn record(&mut self, ns: u64) {
@@ -91,12 +88,10 @@ impl Headroom {
             Some(a) => a - a / 8 + ns / 8,
         };
         self.avg_ns = Some(avg);
-        let per_guest_frame = |hz: u32| avg.saturating_mul(u64::from(hz / 30));
-        let cost = per_guest_frame(MAX_REPLAY_HZ);
         if self.capped {
-            self.capped = cost > Self::BUDGET_NS * 3 / 4;
+            self.capped = avg > Self::BUDGET_NS * 3 / 4;
         } else {
-            self.capped = cost > Self::BUDGET_NS;
+            self.capped = avg > Self::BUDGET_NS;
         }
     }
 
@@ -280,28 +275,27 @@ mod tests {
     fn headroom_holds_120_back_while_made_frames_do_not_fit() {
         let mut h = Headroom::default();
         assert_eq!(h.cap(Rate::Hz(120)), Rate::Hz(120), "no cost known yet");
-        // 2 ms a made frame: four per guest frame is 8 ms, inside 16.7.
-        for _ in 0..32 {
-            h.record(2 * MS);
-        }
-        assert_eq!(h.cap(Rate::Hz(120)), Rate::Hz(120));
-        // 6 ms: 24 ms per guest frame at 120. Falls back to 60.
+        // A 6 ms draw fits one 120 Hz slot, including on a guest swap.
         for _ in 0..32 {
             h.record(6 * MS);
+        }
+        assert_eq!(h.cap(Rate::Hz(120)), Rate::Hz(120));
+        // A 10 ms draw misses the 120 Hz deadline. Falls back to 60.
+        for _ in 0..32 {
+            h.record(10 * MS);
         }
         assert!(h.capped());
         assert_eq!(h.cap(Rate::Hz(120)), Rate::Hz(60));
         assert_eq!(h.cap(Rate::Hz(60)), Rate::Hz(60), "60 is never cut");
         assert_eq!(h.cap(Rate::Off), Rate::Off);
-        // 3.5 ms: 14 ms, under the budget but over three quarters of it:
-        // stays at 60 (no flapping at the edge).
+        // 7 ms fits the slot but is above the recovery threshold.
         for _ in 0..64 {
-            h.record(3_500_000);
+            h.record(7 * MS);
         }
         assert!(h.capped());
-        // 2 ms again: back to 120.
+        // 6 ms again: back to 120.
         for _ in 0..64 {
-            h.record(2 * MS);
+            h.record(6 * MS);
         }
         assert!(!h.capped());
         assert_eq!(h.cap(Rate::Hz(120)), Rate::Hz(120));

@@ -170,8 +170,13 @@ impl<T: Clone> DisplayLoop<T> {
             Plan::Blend(alpha) => {
                 let a = a.clone();
                 self.blending = true;
-                let t = self.ns(now);
-                self.schedule.shown_at(t, period);
+                let published = b.scene.stamp.published.expect("a blend has a publish stamp");
+                let published = self.ns(published);
+                let now = self.ns(now);
+                self.schedule.shown_at(published, period);
+                // This swap uses the slot that is already due. Keep later slots
+                // on the publish grid even if the owner picked up the scene late.
+                self.schedule.due(now, period);
                 AtSwap::Blend { a, alpha }
             }
             Plan::Newest => AtSwap::Newest,
@@ -368,6 +373,52 @@ mod tests {
     }
 
     #[test]
+    fn a_late_pickup_keeps_the_remaining_slots_before_the_next_tick() {
+        let t0 = Instant::now();
+        let t1 = t0 + TICK;
+        let t2 = t1 + TICK;
+        for (hz, pickup_ms, expected) in [(60, 14, 1), (120, 7, 3)] {
+            let rate = Rate::Hz(hz);
+            let mut d = DisplayLoop::new(t0);
+            let _ = d.swap(scene(0, t0), 0, t0, rate);
+            let pickup = t1 + pickup_ms * MS;
+            assert!(blend_alpha(d.swap(scene(1, t1), 1, pickup, rate)).is_some());
+            d.drawn(Drawn::Swap, MS);
+            let drawn = run_idle(&mut d, pickup + MS, t2, rate);
+            assert_eq!(drawn.len(), expected, "{hz} Hz: {drawn:?}");
+            for (i, &(_, plan, pair)) in drawn.iter().enumerate() {
+                let Plan::Blend(alpha) = plan else { panic!("{plan:?}") };
+                assert_eq!(pair, (0, 1));
+                let expected_alpha = (i + 1) as f32 * 30.0 / hz as f32;
+                assert!((alpha - expected_alpha).abs() < 0.01, "{hz} Hz: {alpha}");
+            }
+        }
+    }
+
+    #[test]
+    fn zero_tick_menu_scenes_get_display_slots_but_paused_scenes_do_not() {
+        let t0 = Instant::now();
+        let rate = Rate::Hz(120);
+        for menu in [true, false] {
+            let mut d = DisplayLoop::new(t0);
+            let menu_or_pause = |frame, time| {
+                let mut s = scene(0, time);
+                let scene = Arc::get_mut(&mut s).unwrap();
+                scene.id.frame = frame;
+                scene.stamp.ticks_run = 0;
+                scene.stamp.menu = menu;
+                s
+            };
+            let _ = d.swap(menu_or_pause(0, t0), 0, t0, rate);
+            let t1 = t0 + TICK;
+            let swap = d.swap(menu_or_pause(1, t1), 1, t1, rate);
+            assert_eq!(blend_alpha(swap).is_some(), menu);
+            let drawn = run_idle(&mut d, t1 + MS, t1 + TICK - MS, rate);
+            assert_eq!(drawn.len(), if menu { 3 } else { 0 });
+        }
+    }
+
+    #[test]
     fn a_cut_or_a_long_gap_shows_the_newest_scene_at_its_present() {
         let t0 = Instant::now();
         let mut d = DisplayLoop::new(t0);
@@ -414,12 +465,12 @@ mod tests {
         let t0 = Instant::now();
         let mut d = DisplayLoop::new(t0);
         for _ in 0..32 {
-            d.drawn(Drawn::Between(PlanKind::Blend), 6 * MS);
+            d.drawn(Drawn::Between(PlanKind::Blend), 10 * MS);
         }
         let _ = d.swap(scene(0, t0), 0, t0, Rate::Hz(120));
         let s = d.stats();
         assert!(s.capped);
         assert_eq!((s.rate_hz, s.shown_hz), (120, 60));
-        assert!(s.avg_cost_us >= 5_000, "{}", s.avg_cost_us);
+        assert!(s.avg_cost_us >= 9_000, "{}", s.avg_cost_us);
     }
 }

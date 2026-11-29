@@ -50,8 +50,11 @@ pub struct Stamp {
     /// On the sim thread, at the publish.
     #[serde(skip)]
     pub published: Option<Instant>,
-    /// 0 (paused, loading), 1 or 2.
+    /// 0 (menu, paused or loading), 1 or more.
     pub ticks_run: u8,
+    /// The main menu publishes scenes while the simulation is stopped.
+    #[serde(skip)]
+    pub menu: bool,
 }
 
 /// Why a scene does not follow on from the one before (a bitset).

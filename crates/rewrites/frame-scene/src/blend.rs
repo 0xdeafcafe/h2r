@@ -51,7 +51,8 @@ pub fn plan(a: &FrameScene, b: &FrameScene, due: Instant) -> Plan {
 
 /// [`plan`] with the publish gap and the time since `B`'s publish given.
 pub fn plan_for(a: &FrameScene, b: &FrameScene, gap: Duration, since: Duration) -> Plan {
-    if b.stamp.ticks_run == 0
+    if (b.stamp.ticks_run == 0 && !b.stamp.menu)
+        || a.stamp.menu != b.stamp.menu
         || !b.cut.is_empty()
         || a.id.map_epoch != b.id.map_epoch
         || gap.is_zero()

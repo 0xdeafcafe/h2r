@@ -4,6 +4,7 @@
 
 use std::collections::VecDeque;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::time::Instant;
 
 /// Whether the presentation clock or the simulation sets the pace.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -61,6 +62,13 @@ pub struct Publisher<T>(Arc<Shared<T>>);
 
 /// Owned by the render thread. Dropping it wakes a blocked publisher.
 pub struct Receiver<T>(Arc<Shared<T>>);
+
+/// The next event for a receiver waiting for a display slot.
+pub enum Wait<T> {
+    Scene(T),
+    Deadline,
+    Closed,
+}
 
 pub fn channel<T>(mode: Mode) -> (Publisher<T>, Receiver<T>) {
     let shared = Arc::new(Shared {
@@ -131,6 +139,27 @@ impl<T> Receiver<T> {
             .wait_while(self.0.lock(), |q| !q.disconnected && q.scenes.is_empty())
             .unwrap_or_else(|e| e.into_inner());
         self.take_front(queue)
+    }
+
+    /// Wait for a scene, the display deadline, or the producer to leave.
+    pub fn take_until(&self, deadline: Instant) -> Wait<T> {
+        let (queue, _) = self
+            .0
+            .changed
+            .wait_timeout_while(
+                self.0.lock(),
+                deadline.saturating_duration_since(Instant::now()),
+                |q| !q.disconnected && q.scenes.is_empty(),
+            )
+            .unwrap_or_else(|e| e.into_inner());
+        if queue.scenes.is_empty() {
+            return if queue.disconnected {
+                Wait::Closed
+            } else {
+                Wait::Deadline
+            };
+        }
+        Wait::Scene(self.take_front(queue).expect("a scene is queued"))
     }
 
     /// Take a waiting scene, or keep displaying the last one.
@@ -242,5 +271,15 @@ mod tests {
         drop(tx);
         assert_eq!(done.recv_timeout(Duration::from_secs(5)).unwrap(), None);
         reader.join().unwrap();
+    }
+
+    #[test]
+    fn a_timed_take_prefers_a_queued_scene_and_distinguishes_deadline_from_close() {
+        let (tx, rx) = channel(Mode::Paced);
+        assert!(matches!(rx.take_until(Instant::now()), Wait::Deadline));
+        tx.publish(1).unwrap();
+        drop(tx);
+        assert!(matches!(rx.take_until(Instant::now()), Wait::Scene(1)));
+        assert!(matches!(rx.take_until(Instant::now()), Wait::Closed));
     }
 }

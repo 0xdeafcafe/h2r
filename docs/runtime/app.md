@@ -279,6 +279,12 @@ surface, clearing the rest to black.
   (`crates/apps/app/src/metal_resize.rs`). The game applies the latest
   Native target at the next render frame boundary. DPI changes request a
   redraw and minimizing preserves the last nonzero size.
+
+  The window and render owner share a GPU queue. Surface configuration
+  waits for that queue to go idle and can fail if work takes too long or
+  another thread submits during the wait. The window retries configuration
+  on the next redraw.
+
 - **Vsync**: `AutoVsync` (Fifo) by default, `AutoNoVsync` with
   `vsync: false`. This only affects the window; guest pacing is separate.
 - **Display rate** (`AppConfig::fps`, `H2_FPS=30|60|120|uncapped`, `h2 play
@@ -311,8 +317,8 @@ policy. The explicit benchmark option `--unpaced` selects
 
 `VBlank` is the refresh arithmetic in guest ticks (`NTSC` 60000/1001 Hz,
 `HZ60`, `PAL50`): `count_at(ticks)`, `time_of(n)`, `next_after(ticks)`. The
-game's own vblanks do not use it: `crates/platform/d3d` delivers them as a kernel
-periodic source on the logical clock (d3d.md, "Vertical blank").
+guest vblanks come from a kernel periodic source on the logical clock
+(`crates/rewrites/render-bridge/src/frame_wait.rs`).
 
 ## Input
 
