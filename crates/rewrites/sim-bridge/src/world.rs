@@ -45,11 +45,16 @@ impl Store for SoundStore {
 }
 
 /// The shared object table: the pool is the truth for the objects array,
-/// and the world saves it in its objects section.
+/// and the world saves it in its objects section. The process's table is
+/// the one its [`WORLD`] holds ([`objects`]).
 pub type SharedObjects = Arc<Mutex<ObjectTable>>;
 
-/// The process's object table.
-pub static OBJECT_TABLE: LazyLock<SharedObjects> = LazyLock::new(SharedObjects::default);
+/// The object table the process's [`WORLD`] holds as its objects store
+/// (`World::get`), for the writers and the render readers that run outside
+/// a tick row. The World's lock is held only to take the handle.
+pub fn objects() -> SharedObjects {
+    Arc::clone(lock(&WORLD).get::<SharedObjects>().expect("the process's World holds the objects store"))
+}
 
 pub fn lock_objects(t: &Mutex<ObjectTable>) -> MutexGuard<'_, ObjectTable> {
     t.lock().unwrap_or_else(|e| e.into_inner())
@@ -193,6 +198,9 @@ impl Store for ObjectStore {
         if let Ok(table) = state.downcast::<ObjectTable>() {
             *lock_objects(&self.0) = *table;
         }
+    }
+    fn handle(&self) -> Option<&dyn Any> {
+        Some(&self.0)
     }
 }
 
@@ -348,11 +356,11 @@ pub fn with_all_stores(
 }
 
 /// The process's world, over the process's tables ([`entries::SHARED`],
-/// [`OBJECT_TABLE`], [`HAVOK_HEAP`]).
+/// [`HAVOK_HEAP`]) and a fresh object table, which [`objects`] reaches.
 pub static WORLD: LazyLock<Mutex<World>> = LazyLock::new(|| {
     Mutex::new(with_all_stores(
         Arc::clone(&entries::SHARED),
-        Arc::clone(&OBJECT_TABLE),
+        SharedObjects::default(),
         Arc::clone(&LIGHT_TABLE),
         Arc::clone(&PLAYERS_STATE),
         Arc::clone(&SCRIPT_TABLE),
@@ -427,7 +435,8 @@ pub fn scatter_dirty(stores: StoreSet, m: &mut dyn guest_layout::memory::GuestMe
     for store in stores.iter() {
         match store {
             StoreId::Objects => {
-                let t = lock_objects(&OBJECT_TABLE);
+                let shared = objects();
+                let t = lock_objects(&shared);
                 if t.is_dirty() && t.scatter(&mut *m).is_ok() {
                     t.clear_dirty();
                 }
@@ -461,7 +470,7 @@ pub fn scatter_dirty(stores: StoreSet, m: &mut dyn guest_layout::memory::GuestMe
 /// import reads the lights and effects arrays with them.
 pub fn import_stores(stores: StoreSet, m: &dyn guest_layout::memory::GuestMemory) {
     if stores.contains(StoreId::Objects) {
-        import_objects(m, &OBJECT_TABLE);
+        import_objects(m, &objects());
     } else {
         if stores.contains(StoreId::Lights) {
             import_lights(m, &LIGHT_TABLE);
@@ -475,6 +484,31 @@ pub fn import_stores(stores: StoreSet, m: &dyn guest_layout::memory::GuestMemory
     }
     if stores.contains(StoreId::Physics) {
         import_heap(m, &HAVOK_HEAP);
+    }
+}
+
+/// Whether the per-row check of the objects store is on
+/// (`H2_OBJECTS_COMPARE`, docs/runtime/switches.md): at every `Port` or
+/// `Guest` row's seam, [`check_objects_level`] runs.
+pub fn objects_compare_on() -> bool {
+    static ON: LazyLock<bool> = LazyLock::new(|| std::env::var_os("H2_OBJECTS_COMPARE").is_some_and(|v| v != "0"));
+    *ON
+}
+
+/// The per-row compare of docs/engine/sim-world-design.md, row O1: an
+/// import of the arena equals the objects store, bit for bit, except what
+/// the store changed since the arena last agreed (`ObjectTable::differences`).
+/// A row that wrote objects in the arena without declaring `Objects` in its
+/// `writes`, or a Rust writer that did not mark its slot, shows as a named
+/// difference here. A difference panics with the row's name and the first
+/// few. No map loaded (no array to import) is nothing to check.
+pub fn check_objects_level(row: &str, m: &dyn guest_layout::memory::GuestMemory) {
+    let Ok(Some(arena)) = sim_objects::ObjectTable::import(m) else { return };
+    let shared = objects();
+    let diffs = lock_objects(&shared).differences(&arena);
+    if !diffs.is_empty() {
+        let shown: Vec<_> = diffs.iter().take(5).cloned().collect();
+        panic!("objects: at row {row} the arena and the store differ ({} in all): {}", diffs.len(), shown.join("; "));
     }
 }
 

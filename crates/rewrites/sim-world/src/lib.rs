@@ -100,6 +100,12 @@ pub trait Store: Send {
     fn decode(&self, version: u16, body: &[u8]) -> Result<Box<dyn Any + Send>, RestoreError>;
     /// Put in what [`Store::decode`] returned.
     fn install(&mut self, state: Box<dyn Any + Send>);
+    /// The shared handle this store keeps its state in (an
+    /// `Arc<Mutex<T>>`), for [`World::get`]; a store with no shared handle
+    /// answers `None`.
+    fn handle(&self) -> Option<&dyn Any> {
+        None
+    }
 }
 
 /// The world: every store, then the RNG. Fields are public; a `&mut`
@@ -140,6 +146,14 @@ impl World {
         let at = self.stores.partition_point(|s| s.kind() < k);
         self.stores.insert(at, store);
         Ok(())
+    }
+
+    /// The typed handle a held store keeps its state in: `T` is the
+    /// handle's own type (`Arc<Mutex<ObjectTable>>` for the objects), so
+    /// a system reaches the store the World holds without a process static.
+    /// `None` when no held store has a handle of that type.
+    pub fn get<T: Any>(&self) -> Option<&T> {
+        self.stores.iter().find_map(|s| s.handle()?.downcast_ref::<T>())
     }
 
     /// The store of `kind`, if one is held.

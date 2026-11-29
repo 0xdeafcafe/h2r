@@ -138,7 +138,7 @@ fn free_a_bodiless_object_only_deletes_the_datum() {
 fn an_unlive_slot_is_a_named_error() {
     let ram = guest();
     let mut t = table(&ram);
-    let e = free_object(&mut ram.clone(), &mut t, handle(9, 0xef70)).unwrap_err();
+    let e = free_object(&mut t, handle(9, 0xef70)).unwrap_err();
     assert_eq!(e, WriterError::Stale(handle(9, 0xef70)));
 }
 
@@ -252,4 +252,73 @@ fn a_table_that_disagrees_with_the_arena_is_imported_first() {
     let mut t = ObjectTable::default();
     free_synced(&mut ram, &mut t, handle(2, 0xef64)).unwrap();
     assert_eq!(table(&ram).len(), 3);
+}
+
+/// A writer on the store leaves the guest's pool as the guest-memory form
+/// of the allocator would: the arena's pool imports to the table's own.
+#[test]
+fn the_pool_in_the_arena_is_the_pool_in_the_table_after_each_writer() {
+    let mut ram = guest();
+    put(&mut ram, HEAP_AT + 0x28, block(0));
+    put(&mut ram, HEAP_AT + 0x2c, 0x2000);
+    let mut t = table(&ram);
+    let a = alloc_synced(&mut ram, &mut t, 0x40).unwrap().unwrap();
+    assert_eq!(table(&ram).heap(), t.heap());
+    let b = alloc_synced(&mut ram, &mut t, 0x30).unwrap().unwrap();
+    assert_eq!(table(&ram).heap(), t.heap());
+    free_synced(&mut ram, &mut t, a).unwrap();
+    assert_eq!(table(&ram).heap(), t.heap());
+    detach_synced(&mut ram, &mut t, handle(1, 0xef63)).unwrap();
+    free_synced(&mut ram, &mut t, b).unwrap();
+    assert_eq!(table(&ram).heap(), t.heap());
+    assert_eq!(table(&ram).encode(), t.encode());
+}
+
+/// Compaction on the store slides the bodies down, names each moved body in
+/// its header, carries its bytes, and leaves the arena importing to the
+/// table.
+#[test]
+fn compaction_on_the_store_moves_bodies_and_their_headers() {
+    let mut ram = guest();
+    put(&mut ram, HEAP_AT + 0x28, block(0));
+    put(&mut ram, HEAP_AT + 0x2c, 0x2000);
+    let mut t = table(&ram);
+    let b = alloc_synced(&mut ram, &mut t, 0x40).unwrap().unwrap();
+    let c = alloc_synced(&mut ram, &mut t, 0x40).unwrap().unwrap();
+    t.get_mut(b).unwrap().body[0] = 0xb1;
+    t.get_mut(c).unwrap().body[0] = 0xc2;
+    // The four fixture objects go, so the two new bodies are all that is left.
+    for (slot, salt) in [(0, 0xef62), (1, 0xef63), (2, 0xef64), (3, 0xef65)] {
+        free_synced(&mut ram, &mut t, handle(slot, salt)).unwrap();
+    }
+    compact_synced(&mut ram, &mut t).unwrap();
+    let body = |h: Handle| t.get(h).unwrap().body_addr;
+    assert_eq!((body(b), body(c)), (block(0) + 0x10, block(0) + 0x50 + 0x10));
+    assert_eq!(word(&ram, synth::DATA + u32::from(b.index()) * 12 + 8), body(b));
+    assert_eq!(word(&ram, synth::DATA + u32::from(c.index()) * 12 + 8), body(c));
+    let mut seen = [0u8; 1];
+    Mem::read_bytes(&ram, body(b), &mut seen).unwrap();
+    assert_eq!(seen, [0xb1]);
+    Mem::read_bytes(&ram, body(c), &mut seen).unwrap();
+    assert_eq!(seen, [0xc2]);
+    assert_eq!(t.heap().lowest(), block(0));
+    assert_eq!(table(&ram).heap(), t.heap());
+    assert_eq!(table(&ram).encode(), t.encode());
+    assert!(!t.is_dirty());
+}
+
+/// The pool's header and blocks are part of the section: a save of one
+/// table restores to the same bytes in another.
+#[test]
+fn the_section_carries_the_pool_and_restores_it() {
+    let mut ram = guest();
+    put(&mut ram, HEAP_AT + 0x28, block(0));
+    put(&mut ram, HEAP_AT + 0x2c, 0x2000);
+    let mut t = table(&ram);
+    alloc_synced(&mut ram, &mut t, 0x40).unwrap().unwrap();
+    let back = ObjectTable::new(t.capacity(), crate::table::OBJECT_NAME).decode(ObjectTable::VERSION, &t.encode()).unwrap();
+    assert_eq!(back.encode(), t.encode());
+    assert_eq!(back.heap(), t.heap());
+    assert_eq!(back.section_hash(), t.section_hash());
+    assert!(back.is_dirty());
 }

@@ -47,8 +47,19 @@ word, body, allocation state), and `agrees_with` compares the table's
 allocation state with the arena's. The object writers (`b9890`, `bc300`,
 `bc280`) use them on the World's table instead of a whole-arena import and
 scatter per call ([object-update.md](object-update.md), "Table writers").
-The pool's block headers (`[4de2ec]`) and register-level bodies such as
-`object_new` still address guest memory; `PoolMem` is read-only.
+The object memory pool's header (`[4de2ec]`) and block headers are store
+state too (`sim_objects::heap::BlockPool`, in the objects section): the
+writers allocate, free and compact blocks on the store, and the guest sees
+the headers only through a scatter (`scatter_slots` writes the changed
+blocks with the slots). A `PoolMemMut` over the table takes the writes a
+register-level body makes through guest addresses (a live slot's header, a
+live body's bytes) and refuses the allocation state and the pool's headers.
+`object_new` (`b7b40`) still addresses guest memory.
+
+`World::get::<T>()` reaches a held store by the type of the shared handle it
+keeps its state in (`Store::handle`); the objects store's handle is
+`Arc<Mutex<ObjectTable>>`, which `sim_bridge::world::objects()` takes from
+the process's World. There is no object-table static.
 
 ## The schedule's types
 
@@ -116,7 +127,7 @@ writes no section and a save that carries one is refused as `UnknownKind`.
 | Kind | Store | Pools | Held by |
 |---|---|---|---|
 | sound | `sim_sound::instances::Sounds` ([sound-instances.md](sound-instances.md)) | instances (384), loops (128), starts (16), and the chooser | `sim_bridge::sim_sound::entries::SoundTable`, every run; the `World` holds it as `world::SoundStore` |
-| objects | `sim_objects::ObjectTable` (`crates/rewrites/sim-objects/src/table.rs`) | the objects array (capacity from the guest array, 2048 in retail), each slot a header and its body bytes | `sim_bridge::world::OBJECT_TABLE`; the `World` holds it as `world::ObjectStore` |
+| objects | `sim_objects::ObjectTable` (`crates/rewrites/sim-objects/src/table.rs`) | the objects array (capacity from the guest array, 2048 in retail), each slot a header and its body bytes | the process's World (`sim_bridge::world::objects()`); held as `world::ObjectStore` |
 | ext | `sim_world::ext::State` (`crates/rewrites/sim-world/src/ext`) | the rules VM and Forge records, and one copy of both per checkpoint slot | `sim_world::ext::global`; the `World` holds it as `ext::store::ExtStore`, attached by `sim_bridge::world` |
 | lights | `sim_objects::LightTable` (`crates/rewrites/sim-objects/src/lights.rs`) | the lights array (`[4e030c]`, `0x110`-byte elements), each slot the element bytes | `sim_bridge::world::LIGHT_TABLE`, imported with the objects; the `World` holds it as `world::LightStore` |
 | effects | `sim_objects::EffectTable` (`crates/rewrites/sim-objects/src/effects.rs`) | the effects array (`[4ea93c]`, `0x190`-byte elements), each slot the element bytes | `sim_bridge::world::EFFECT_TABLE`, imported with the objects; the `World` holds it as `world::EffectStore` |
@@ -137,14 +148,17 @@ The tick's small phases ([sim-rewrite-tick.md](sim-rewrite-tick.md), "The
 phase stores") keep their state in typed records in the owning crates, each
 a `Record` with a section `VERSION`, a process static, a `Store` and tests
 (`tests.rs` beside it: round trip, the system on typed records, and the
-World's save and restore of the store). The system is pure Rust over the
-record and a typed `Inputs`; what it needs from another subsystem is read at
-the seam, and what it writes there is a named seam write or guest call.
-Retail's layout appears only in `engine::tick_phases`, which imports the
-record before the phase, scatters the owned fields after it, and keeps the
-guest calls in retail's order. The guest's other writers remain, so the
-import runs at every phase; when a writer is ported its seam goes away. No
-phase runs over a `GuestMemory` view of its bytes.
+World's save and restore of the store).
+
+The system is pure Rust over the record and a typed `Inputs`; what it needs
+from another subsystem is read at the seam, and what it writes there is a
+named seam write or guest call. Retail's layout appears only in
+`engine::tick_phases`, which imports the record before the phase, scatters
+the owned fields after it, and keeps the guest calls in retail's order.
+
+The guest's other writers remain, so the import runs at every phase; when a
+writer is ported its seam goes away. No phase runs over a `GuestMemory` view
+of its bytes.
 
 ### The object table
 

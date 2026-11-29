@@ -130,10 +130,16 @@ impl sim_tick::Seam for WorldSeam {
             crate::world::import_stores(crate::world::TICK_ENTRY, &*m);
         }
         crate::world::scatter_dirty(row.seam_before(), m);
+        if crate::world::objects_compare_on() {
+            crate::world::check_objects_level(row.name, &*m);
+        }
     }
 
     fn after(&self, row: &sim_tick::System, m: &dyn guest_layout::memory::GuestMemory) {
         crate::world::import_stores(row.writes, m);
+        if crate::world::objects_compare_on() {
+            crate::world::check_objects_level(row.name, m);
+        }
     }
 }
 

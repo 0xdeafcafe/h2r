@@ -210,6 +210,46 @@ impl Store for Counter {
     }
 }
 
+/// A store with a shared handle: [`World::get`] reaches it by the handle's type.
+struct Shared(std::sync::Arc<std::sync::Mutex<u32>>);
+
+impl Store for Shared {
+    fn kind(&self) -> u16 {
+        kind::SOUND
+    }
+    fn version(&self) -> u16 {
+        1
+    }
+    fn encode(&self) -> Vec<u8> {
+        self.0.lock().unwrap().to_le_bytes().to_vec()
+    }
+    fn decode(&self, _: u16, body: &[u8]) -> Result<Box<dyn Any + Send>, RestoreError> {
+        Ok(Box::new(Reader::new(body).u32()?))
+    }
+    fn install(&mut self, state: Box<dyn Any + Send>) {
+        *self.0.lock().unwrap() = *state.downcast::<u32>().unwrap();
+    }
+    fn handle(&self) -> Option<&dyn Any> {
+        Some(&self.0)
+    }
+}
+
+#[test]
+fn a_held_stores_handle_is_reached_by_its_type() {
+    type Handle = std::sync::Arc<std::sync::Mutex<u32>>;
+    let mut w = World::new(1);
+    assert!(w.get::<Handle>().is_none());
+    let shared = Handle::default();
+    w.attach(Box::new(Shared(Handle::clone(&shared)))).unwrap();
+    *w.get::<Handle>().unwrap().lock().unwrap() = 7;
+    assert_eq!(*shared.lock().unwrap(), 7);
+    // A store with no handle answers none, and another type finds nothing.
+    let mut plain = World::new(1);
+    plain.attach(Box::new(Counter(1))).unwrap();
+    assert!(plain.get::<Handle>().is_none());
+    assert!(w.get::<std::sync::Arc<std::sync::Mutex<u64>>>().is_none());
+}
+
 fn held(w: &World) -> u32 {
     u32::from_le_bytes(w.store(kind::SOUND).unwrap().encode().try_into().unwrap())
 }

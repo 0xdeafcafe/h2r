@@ -19,6 +19,7 @@ pub mod defs;
 pub mod effects;
 pub mod events;
 pub mod functions;
+pub mod heap;
 pub mod light;
 pub mod lights;
 pub mod phase;
@@ -38,7 +39,8 @@ pub mod synth;
 
 pub use defs::{Def, DefTable};
 pub use events::{Damage, Kill, SimEvent};
-pub use table::{ImportError, ObjectRecord, ObjectTable, PoolMem};
+pub use heap::BlockPool;
+pub use table::{ImportError, ObjectRecord, ObjectTable, PoolMem, PoolMemMut};
 pub use effects::{EffectRecord, EffectTable};
 pub use lights::{LightRecord, LightTable};
 pub use view::{ObjRef, Objects};

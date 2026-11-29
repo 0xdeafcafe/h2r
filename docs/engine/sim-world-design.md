@@ -1,6 +1,6 @@
 # The simulation world: end state and migration
 
-Status: Design. O1 is partly built: the object writers run on the World's table with per-slot sync; the pool's block headers, `object_new` on `PoolMem` and the tick-start import are not (see the O1 row). The pools, save, hash and RNG it builds on are built ([sim-world.md](sim-world.md)); the typed stores, the schedule's store sets and the seams are not.
+Status: Design. O1 is mostly built: the object writers and the pool's block headers run on the World's objects store, and `OBJECT_TABLE` is gone; `object_new` on `PoolMem` and the tick-start import are not (see the O1 row). The pools, save, hash and RNG it builds on are built ([sim-world.md](sim-world.md)); the typed stores, the schedule's store sets and the seams are not.
 Code: `crates/rewrites/sim-world/src/lib.rs` (`World`), `crates/rewrites/engine/src/sim_tick.rs` (`SYSTEMS`), `crates/rewrites/sim-bridge/src/world.rs` (`WORLD`, the imports). Tests: the differential suites named per slice under "Migration order".
 Switch: none.
 
@@ -42,7 +42,7 @@ Read from the code, so each slice knows what it replaces.
 | The tick imports objects, lights, effects and players at entry and exit, and the Havok heap at exit; nothing scatters at the tick's edge | `sim_bridge::tick::body` (`sim-bridge/src/tick.rs`) |
 | Objects, lights, effects and players are retail-layout bytes: `ObjectRecord.body: Vec<u8>`, `LightRecord.bytes`, `EffectRecord.bytes`, `PlayerRecord.bytes` | `sim-objects/src/table.rs`, `lights.rs`, `effects.rs`, `sim-players/src/lib.rs` |
 | Sound, scripts and ext are typed records | `sim_sound::instances::Sounds`, `sim_script::ScriptTable`, `sim_world::ext::State` |
-| Each store is a process static behind its own `Mutex`, held by the `World` through `Store` | `sim_bridge::world::{OBJECT_TABLE, LIGHT_TABLE, EFFECT_TABLE, PLAYERS_STATE, HAVOK_HEAP}` |
+| Each store is a process static behind its own `Mutex`, held by the `World` through `Store` | `sim_bridge::world::{LIGHT_TABLE, EFFECT_TABLE, PLAYERS_STATE, HAVOK_HEAP}`, and the objects store the `World` holds (`world::objects()`) |
 | 29 rows: 20 Rust, 9 guest (`pool_walk_4f5724`, `game_engine`, `input_record_apply`, the three object walks, `havok_step`, `lights`, `hud`) | `engine::sim_tick::SYSTEMS`, `sim-bridge/tick-ledger.toml` |
 | The Rust rows read and write guest memory (`GuestMemory`, `Cx`), not the `World` | `engine/src/tick_phases/*.rs`, `players_before.rs`, `players_after.rs`, `players_phases.rs` |
 | The object bodies are register-level ports over retail frames, 21,500 lines in the top level of `engine/src/sim_objects/` and 39,700 with its subfolders | `engine/src/sim_objects/` |
@@ -441,7 +441,7 @@ kept as a fallback.
 |---|---|
 | F1 | the entry and exit imports in `sim_bridge::tick::body`; `Owner` and `Form` on `System` (folded into `Run`) |
 | L1 | `engine/src/sim_objects/lights/`; the import and scatter in `sim-bridge/src/sim_lights.rs`; `LIGHT_TABLE`, `LightStore`, `import_lights` |
-| O1 | `sim-bridge/src/sim_object_writers.rs`'s `GuestMem` path; `import_objects` at the tick's edges; `OBJECT_TABLE` (the `World` owns the store). Done: the per-call import and scatter (the writers use `*_synced`), the tick's exit import (F1). Open: `GuestMem` for the pool's block headers, the tick-start `TICK_ENTRY` import (the loader and frame loop still write the arena), `OBJECT_TABLE` (the `World` holds its stores as `dyn Store`, with no typed access yet) |
+| O1 | `sim-bridge/src/sim_object_writers.rs`'s `GuestMem` path; `import_objects` at the tick's edges; `OBJECT_TABLE` (the `World` owns the store). Done: the per-call import and scatter (the writers use `*_synced`), the tick's exit import (F1), the pool's block headers in the store (`BlockPool`; the writers touch no guest memory, `GuestMem` is only the hook's seam memory and the compaction of a pool that is not the objects'), `OBJECT_TABLE` (the `World` holds the store, reached by `World::get`; `world::objects()`), the per-row compare (`H2_OBJECTS_COMPARE`, `world::check_objects_level`). Open: `object_new` on `PoolMemMut` (a segment body of 43 guest calls over `Guest`; it moves with the World-row driver, F3), the tick-start `TICK_ENTRY` import (the loader and frame loop still write the arena) |
 | G1 | `engine/src/tick_phases/{time_clock,game_over_check,game_over_fade,state_4f55ec,object_list_update,net_flag_decay}.rs` |
 | P1 | `PLAYERS_STATE`, `PlayersStore`, `import_players`; `engine/src/tick_phases/input_random.rs` |
 | O2 | the offset constants in `sim-objects` and `sim-state` that `ObjectCore` replaces |
