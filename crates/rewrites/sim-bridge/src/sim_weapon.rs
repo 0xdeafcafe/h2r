@@ -10,10 +10,9 @@
 //! back after, so a callee's out bytes and words are where retail's were.
 //!
 //! The x87 sequence of the barrel heat (`fld`, `fadd`, `fmul`, then
-//! `_ftol2`) runs on the `x87` crate's model at the control word `027f`
-//! (53-bit significand, round to nearest), with `_ftol2` itself a guest
-//! callout taking the `st(0)` the sequence leaves. The spin's clamp is
-//! `f32` against a binary64 bound in the kernel.
+//! `_ftol2`) is `f64` arithmetic (the control word `027f` keeps a 53-bit
+//! significand, round to nearest) and `sim_objects::weapon_fire::fp::ftol`.
+//! The spin's clamp is `f32` against a binary64 bound in the kernel.
 
 use guest_layout::entry::{Cx, EntryFuture, EntryResult, GuestCall, Ret};
 use guest_layout::points;
@@ -23,6 +22,7 @@ use sim_objects::ObjectRecord;
 use sim_objects::weapon::barrels::Barrel;
 use sim_objects::weapon::triggers::Trigger;
 use sim_objects::weapon::{self, Constants, Definition, FRAME_LEN, Frame, WeaponHost};
+use sim_objects::weapon_fire::fp;
 
 use crate::callouts::Scratch;
 use crate::sim_vehicle::{NONE, VehicleCalls, fault};
@@ -40,8 +40,6 @@ const HEAT_WEIGHT: u32 = 0x0043_fde4;
 const HEAT_RANGE: u32 = 0x0045_dc38;
 const SPIN_MAX: u32 = 0x0045_dcc0;
 const SPIN_MIN: u32 = 0x0045_dbe0;
-/// The x87 control word the heat's sequence runs under.
-const CONTROL: u16 = 0x027f;
 
 const FIRST: u32 = 0x0010_1690;
 const CHARGE: u32 = 0x000d_1490;
@@ -83,19 +81,15 @@ const C103F60: u32 = 0x0010_3f60;
 const C103DD0: u32 = 0x0010_3dd0;
 const C103E60: u32 = 0x0010_3e60;
 const OVERHEAT_EFFECT: u32 = 0x000b_a7f0;
-const FTOL: u32 = 0x0032_2b0c;
 
 /// Every guest function the typed entry calls that stays lifted. `FIRST`, `OWNER`,
-/// `VALUE_STARTED`, `OVERHEAT_OWNER`, `EFFECT_NEW`, `CHARGE`, `PLAYING`, `STOPPED`, `FLAGGED`, `CAN_FIRE`, `OWNER_FIRE`, `OWNER_SPARE`, `C103B70`, `C102D60`, `C102E10`, `C102F10`, `C103DD0`, `OWNER_SET` and `C1023D0`, `OVERHEAT_STATE`, `STOP`, `FIRE`, `OWNER_TEST`, `OWNER_LINK`, `C103F60`, `C103E60`, `READY`, `DETACHED`, `START`, `ENTRY`, `INPUTS` and `C102100` are typed entries
+/// `VALUE_STARTED`, `OVERHEAT_OWNER`, `EFFECT_NEW`, `CHARGE`, `PLAYING`, `STOPPED`, `FLAGGED`, `CAN_FIRE`, `OWNER_FIRE`, `OWNER_SPARE`, `C103B70`, `C102D60`, `C102E10`, `C102F10`, `C103DD0`, `OWNER_SET` and `C1023D0`, `OVERHEAT_STATE`, `STOP`, `FIRE`, `OWNER_TEST`, `OWNER_LINK`, `C103F60`, `C103E60`, `READY`, `DETACHED`, `START`, `ENTRY`, `INPUTS`, `C102100`, `C102FB0` and `OVERHEAT_EFFECT` are typed entries
 /// (`sim_weapon_fire`), and `EFFECT_STOP` and `EFFECT_END` those of `sim_effect_bodies`, reached through their hooks.
 pub const GUEST_CALLS: &[u32] = &[
     GRAPH,
     ANIMATE,
     OVERHEAT_NOTIFY,
     OVERHEAT_TICKS,
-    C102FB0,
-    OVERHEAT_EFFECT,
-    FTOL,
 ];
 
 /// The live host.
@@ -395,19 +389,12 @@ impl WeaponHost for WeaponCalls {
         self.0.on(body, "weapon overheat effect ba7f0", call).await;
     }
 
-    async fn heat_byte(&mut self, body: &mut ObjectRecord, weighted: f32, scaled: f32) -> u8 {
-        use x87::abi::{self as fp, arith_op, src_kind};
-        let mut x = fp::X87Abi { control: CONTROL, ..fp::X87Abi::default() };
-        let range = u64::from(self.0.u32_at(HEAT_RANGE));
-        let ok = |code: u32| {
-            assert_eq!(code & fp::status::MASK, fp::status::OK, "weapon: the heat's x87 sequence raised");
-        };
-        ok(fp::ld_f32(&mut x, weighted.to_bits()));
-        ok(fp::arith(&mut x, arith_op::ADD, 0, src_kind::F32, u64::from(scaled.to_bits())));
-        ok(fp::arith(&mut x, arith_op::MUL, 0, src_kind::F32, range));
-        let st0 = x.st[x.phys(0)];
-        let call = GuestCall::new(FTOL).st(st0);
-        self.0.on(body, "weapon heat ftol2 322b0c", call).await.eax as u8
+    async fn heat_byte(&mut self, _: &mut ObjectRecord, weighted: f32, scaled: f32) -> u8 {
+        // `fld`, `fadd`, `fmul` at the 53-bit control word are `f64` operations; `_ftol2` is `fp::ftol`.
+        let range = f64::from(f32::from_bits(self.0.u32_at(HEAT_RANGE)));
+        let value = (f64::from(weighted) + f64::from(scaled)) * range;
+        assert!(value.is_finite(), "weapon: the heat's x87 sequence raised");
+        fp::ftol(value) as u8
     }
 }
 
