@@ -112,14 +112,12 @@ mod tests {
     }
 
     #[test]
-    fn render_stats_exposes_shadow_stage_means_and_refusal_reasons() {
+    fn render_stats_exposes_shadow_stage_means() {
         use timeline::phase::{FrameSample, Summary, counter_columns};
         let mut first = FrameSample::default();
         for (index, name) in counter_columns() {
             first.counts[index] = match name {
                 "native_scene_lists_object_shadow_caster_native" => 4,
-                "native_scene_lists_object_shadow_caster_fallback" |
-                "native_scene_lists_object_shadow_caster_residency" => 1,
                 "native_ui_overlay_items" => 6,
                 "native_ui_overlay_batches" => 2,
                 _ => 0,
@@ -128,9 +126,10 @@ mod tests {
         let frames = [first, FrameSample::default()];
         let counters = render_counters(&Summary::of(frames.iter()).unwrap());
         assert_eq!(counters["native_scene_lists_object_shadow_caster_native"], 2.0);
-        assert_eq!(counters["native_scene_lists_object_shadow_caster_fallback"], 0.5);
-        assert_eq!(counters["native_scene_lists_object_shadow_caster_residency"], 0.5);
-        assert_eq!(counters["native_scene_lists_object_shadow_list_fallback"], 0.0);
+        for gone in ["fallback", "residency"] {
+            let column = format!("native_scene_lists_object_shadow_caster_{gone}");
+            assert!(counters.get(&column).is_none(), "{column}: the guest-fallback result columns are gone");
+        }
         assert_eq!(counters["shadow_walk_layers"], 0.0);
         assert_eq!(counters["native_ui_overlay_items"], 3.0);
         assert_eq!(counters["native_ui_overlay_batches"], 1.0);

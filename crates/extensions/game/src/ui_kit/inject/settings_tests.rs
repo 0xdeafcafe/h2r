@@ -41,6 +41,27 @@ fn u32_at(b: &[u8], at: usize) -> u32 {
     u32::from_le_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]])
 }
 
+/// The map's metadata, read as the game reads memory: by address, whether
+/// or not a tag's payload holds it. The goof's old blocks stay where they
+/// were, outside every payload, so a payload-bound reader cannot see them.
+struct Meta {
+    base: u32,
+    bytes: Vec<u8>,
+}
+
+impl Meta {
+    fn of(map: &mut Map<Cursor<Vec<u8>>>) -> Self {
+        let space = map.metadata_space().expect("the map has metadata");
+        let bytes = map.read_file_range(space.file_offset, u64::from(space.size)).unwrap();
+        Meta { base: space.virtual_base, bytes }
+    }
+
+    fn read(&self, address: u32, len: u32) -> &[u8] {
+        let at = (address - self.base) as usize;
+        &self.bytes[at..at + len as usize]
+    }
+}
+
 /// `(page id, setting tags)` of each page of the map's `goof`.
 fn pages(map: &mut Map<Cursor<Vec<u8>>>) -> Vec<(u32, Vec<TagId>)> {
     let goof = map
@@ -48,16 +69,17 @@ fn pages(map: &mut Map<Cursor<Vec<u8>>>) -> Vec<(u32, Vec<TagId>)> {
         .iter()
         .find(|t| t.group == ui::VARIANT_SETTINGS)
         .unwrap()
-        .id;
-    let mut src = MapSource::new(map);
-    let at = src.address(goof).unwrap();
-    let root = src.read(at, 0x170).unwrap().to_vec();
+        .location
+        .unwrap()
+        .address;
+    let src = Meta::of(map);
+    let root = src.read(goof, 0x170).to_vec();
     let (n, pages_at) = (u32_at(&root, 0x18), u32_at(&root, 0x1c));
-    let bytes = src.read(pages_at, n * 0x18).unwrap().to_vec();
+    let bytes = src.read(pages_at, n * 0x18).to_vec();
     let mut out = Vec::new();
     for page in bytes.chunks_exact(0x18) {
         let (m, refs_at) = (u32_at(page, 8), u32_at(page, 12));
-        let refs = src.read(refs_at, m * 8).unwrap().to_vec();
+        let refs = src.read(refs_at, m * 8).to_vec();
         out.push((
             u32_at(page, 0),
             refs.chunks_exact(8).map(|r| TagId(u32_at(r, 4))).collect(),
@@ -203,10 +225,9 @@ fn the_goofs_old_blocks_are_left_where_they_were() {
 
     let built = add_settings(&original, &docs()).unwrap();
     let mut map = Map::from_reader(Cursor::new(built)).unwrap();
-    let mut src = MapSource::new(&mut map);
     assert_eq!(
-        src.read(address, bytes.len() as u32).unwrap().to_vec(),
-        bytes,
+        Meta::of(&mut map).read(address, bytes.len() as u32),
+        &bytes[..],
         "the old goof range was overwritten"
     );
 
