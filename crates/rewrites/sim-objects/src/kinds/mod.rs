@@ -11,8 +11,10 @@
 //! | [`biped`] | biped | `e4050` |
 //! | [`weapon`] | weapon | `fdfb0` and its groups, the leaf queries, the barrel and magazine writers (`100390` to `102cc0`) |
 //! | [`projectile`] | projectile | the step and the typed part (`f8eb0`, `f8de0`) |
+//! | [`equipment`] | equipment | the item update `10b4d0`, its only update |
 
 pub mod biped;
+pub mod equipment;
 pub mod projectile;
 pub mod unit;
 pub mod weapon;
