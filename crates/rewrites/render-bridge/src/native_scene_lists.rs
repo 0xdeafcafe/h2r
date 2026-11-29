@@ -221,7 +221,7 @@ enum Refusal {
     Unsupported,
     Residency,
     Lighting(LightingRefusal),
-    Palette,
+    Palette(PaletteRefusal),
     ObjectModel,
 }
 
@@ -358,6 +358,197 @@ impl std::fmt::Debug for LightingRefusal {
     }
 }
 
+
+/// Why the object setup cannot build a palette (`0x00487b1c`'s rows) or
+/// the pose it composes: the source and its values, as a refused call's
+/// counter cause and as the one_frame panic names it
+/// (docs/graphics/native-objects.md, "Object setup").
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PaletteRefusal {
+    /// `palette::size`: more than 127 nodes or 255 blend weights at `lod`.
+    Size { nodes: u32, weights: u32, lod: u8 },
+    /// `palette::size`: the rows total 0 or more than `u16::MAX`.
+    Total { total: u32 },
+    /// `palette::fill`: a node count of 0 or more than 127.
+    Nodes { nodes: u32 },
+    /// `palette::fill`: more than 255 blends, or blends with no table.
+    Blends { blends: u32, table: u32 },
+    /// A non-finite pose matrix, or (`rest`) inverse rest matrix, of `node`.
+    Matrix { node: u32, rest: bool },
+    /// Blend `blend`'s weight slot `slot` names a row past the `rows` built.
+    BlendRow {
+        blend: u32,
+        slot: u32,
+        index: u8,
+        rows: u32,
+    },
+    /// Blend `blend`'s weight `slot` is not finite (`bits`).
+    BlendWeight { blend: u32, slot: u32, bits: u32 },
+    /// The pose is dirty and a drawn section (`section`) is in the model's
+    /// pose-section set: `0x000bd7b2` would evaluate it at setup time.
+    DirtyPose { section: u8 },
+    /// A speaking unit's overlay (`setup::overlay`): the record block at
+    /// body `+0x110` (`size` bytes, 32 a record) holds none, more than the
+    /// node mask's 256, or fewer than the model's `nodes`, so retail would
+    /// draw rows it never copied.
+    OverlayRecords { size: i16, nodes: u32 },
+    /// The overlay's clip (`clip`: inheritance index low, element high)
+    /// names a graph or an element that does not exist (`0x001daea0`).
+    OverlayClip { clip: u32 },
+    /// The overlay clip's resource has no cache entry or its read is
+    /// outstanding: `0x001237e0` would load it and block until it lands.
+    OverlayUnresident { clip: u32 },
+    /// The animation kernel declined the overlay's `0x002798a0` call for
+    /// the graph element at `element`.
+    OverlaySample {
+        element: u32,
+        decline: engine::sim_anim::Decline,
+    },
+    /// An overlay clip's flag arrays (`bytes` each) pass the 32-byte node
+    /// mask `0x0020adf0` writes.
+    OverlayMask { bytes: i32 },
+    /// The overlay's rebuild (`0x000bd897`) names a parent outside the
+    /// records, or its arithmetic raises an unmasked exception.
+    OverlayRebuild,
+    /// The unit pose tail (`0x000bd934`, predicate `0x00113260`) writes
+    /// individual node matrices at setup time.
+    UnitNodeAdjustments,
+    /// A unit's state block offset at body `+field` is negative.
+    StateOffset { field: u16, offset: i16 },
+    /// The body's node matrix block (`+0x116` offset, `+0x114` bytes) does
+    /// not hold the model's `nodes`.
+    PoseBlock {
+        position: i16,
+        size: i16,
+        nodes: u32,
+    },
+    /// A locked pose under the pose override or the sky override.
+    LockedPose,
+    /// A first-person model of more than 64 nodes.
+    FirstPersonNodes { nodes: u32 },
+    /// No mounted node map for `section` (the model has `maps`).
+    NodeMap { section: u8, maps: u32 },
+    /// The palette's rows (`rows` plus `remap`) pass the `reserved` count.
+    Reserved {
+        section: u8,
+        rows: u32,
+        remap: u32,
+        reserved: u32,
+    },
+    /// `section`'s node map names `index`, past the `rows` it remaps from.
+    RemapRow { section: u8, index: u8, rows: u32 },
+    /// The composed row `row` is not finite.
+    Row { row: u32 },
+    /// The render record at `record` has no readable node rows.
+    NodeRows { record: u32 },
+}
+
+/// The panic text: the source, then its values.
+impl std::fmt::Debug for PaletteRefusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let float = |bits: u32| f32::from_bits(bits);
+        match *self {
+            Self::Size {
+                nodes,
+                weights,
+                lod,
+            } => {
+                write!(
+                    f,
+                    "size: {nodes} nodes, {weights} weights at LOD {lod} (at most 127 and 255)"
+                )
+            }
+            Self::Total { total } => write!(f, "size: {total} rows (1 to 65535)"),
+            Self::Nodes { nodes } => write!(f, "fill: {nodes} nodes (1 to 127)"),
+            Self::Blends { blends, table } => write!(f, "fill: {blends} blends, table {table:#x}"),
+            Self::Matrix { node, rest } => {
+                write!(
+                    f,
+                    "matrix: node {node}'s {} matrix is not finite",
+                    if rest { "rest" } else { "pose" }
+                )
+            }
+            Self::BlendRow {
+                blend,
+                slot,
+                index,
+                rows,
+            } => {
+                write!(f, "blend {blend} slot {slot}: row {index} of {rows}")
+            }
+            Self::BlendWeight { blend, slot, bits } => {
+                write!(
+                    f,
+                    "blend {blend} slot {slot}: weight {} ({bits:#x})",
+                    float(bits)
+                )
+            }
+            Self::DirtyPose { section } => {
+                write!(f, "dirty pose: section {section} is pose-dependent")
+            }
+            Self::OverlayRecords { size, nodes } => write!(
+                f,
+                "overlay records: {size} bytes for {nodes} nodes (1 to 256 records, at least the nodes)"
+            ),
+            Self::OverlayClip { clip } => {
+                write!(f, "overlay clip {clip:#x}: no graph or element (0x1daea0)")
+            }
+            Self::OverlayUnresident { clip } => write!(
+                f,
+                "overlay clip {clip:#x}: not resident (0x1237e0 would load it and block)"
+            ),
+            Self::OverlaySample { element, decline } => {
+                write!(f, "overlay sample: element {element:#x}: {decline}")
+            }
+            Self::OverlayMask { bytes } => {
+                write!(f, "overlay mask: {bytes} bytes per flag array (at most 32)")
+            }
+            Self::OverlayRebuild => write!(
+                f,
+                "overlay rebuild (0xbd897): a parent outside the records or an unmasked exception"
+            ),
+            Self::UnitNodeAdjustments => write!(f, "unit node adjustments (0x113260)"),
+            Self::StateOffset { field, offset } => write!(f, "body +{field:#x}: offset {offset}"),
+            Self::PoseBlock {
+                position,
+                size,
+                nodes,
+            } => {
+                write!(
+                    f,
+                    "pose block: offset {position}, {size} bytes for {nodes} nodes"
+                )
+            }
+            Self::LockedPose => write!(f, "locked pose under an override"),
+            Self::FirstPersonNodes { nodes } => {
+                write!(f, "first person: {nodes} nodes (at most 64)")
+            }
+            Self::NodeMap { section, maps } => {
+                write!(f, "node map: section {section} of {maps} mounted")
+            }
+            Self::Reserved {
+                section,
+                rows,
+                remap,
+                reserved,
+            } => {
+                write!(
+                    f,
+                    "reserve: section {section}, {rows} rows + {remap} remapped over {reserved}"
+                )
+            }
+            Self::RemapRow {
+                section,
+                index,
+                rows,
+            } => {
+                write!(f, "remap: section {section} names row {index} of {rows}")
+            }
+            Self::Row { row } => write!(f, "row {row} is not finite"),
+            Self::NodeRows { record } => write!(f, "node rows: record {record:#x}"),
+        }
+    }
+}
 impl From<MemFault> for Refusal {
     fn from(_: MemFault) -> Self {
         Self::Memory
@@ -528,7 +719,7 @@ fn result_of(reason: Refusal) -> SceneListResult {
         Refusal::Unsupported => SceneListResult::Unsupported,
         Refusal::Residency => SceneListResult::Residency,
         Refusal::Lighting(_) => SceneListResult::Lighting,
-        Refusal::Palette => SceneListResult::Palette,
+        Refusal::Palette(_) => SceneListResult::Palette,
         Refusal::ObjectModel => SceneListResult::ObjectModel,
     }
 }

@@ -105,7 +105,47 @@ A call the setup cannot build (a refusal of `Refusal`: memory, layout, x87 or MX
 
 - a root object's fresh light sample (`lighting::refresh`, `light_sample` gives `Sample::Due`: `..._lighting`). The first person's arms are such a root, and the weapon copies its light from them, so taking the "not drawn" exit here loses the arms and leaves the weapon black on a sample never taken;
 - a view other than the main view (kind 0) and the light view (kinds 1 and 2), such as a menu's model view (Choose Profile's Spartan: `..._unsupported`);
-- a locked pose or a first-person model of more than 64 nodes (`..._palette`).
+- a pose retail changes at setup time, a locked pose, or a palette out of bounds (`..._palette`; the sources are below).
+
+`Refusal::Palette` carries a `PaletteRefusal` that names its source and values (`native_scene_lists.rs`), and the one_frame panic prints it (`object ... model or pose extraction: Palette(...)`):
+
+| Source | `PaletteRefusal` | What retail does there |
+|---|---|---|
+| a dirty pose with a pose-dependent section drawn (`palette::object_pose`) | `DirtyPose { section }` | evaluates the pose at `0x000bd7b2`; a biped with body `+0x34b` set is skipped (`0x000bd71d`). The tick-end build leaves none ([sim-render-split.md](../engine/sim-render-split.md), "2. Node matrices") |
+| a speaking unit's record block (body `+0x110`) with no records, over 256, or fewer than the model's nodes | `OverlayRecords { size, nodes }` | draws scratch rows it never copied |
+| an overlay clip whose graph or element does not exist; one whose resource is not resident or still being read | `OverlayClip { clip }`, `OverlayUnresident { clip }` | reads through a missing graph; loads the resource and blocks (`0x001237e0`) |
+| the animation kernel declining an overlay's `0x002798a0` call; flag arrays past the 32-byte node mask; a rebuild parent outside the records | `OverlaySample { element, decline }`, `OverlayMask { bytes }`, `OverlayRebuild` | |
+| the unit pose tail's predicate `0x00113260` (`[0x4686a4]` on) | `UnitNodeAdjustments` | writes individual node matrices at `0x000bd934` |
+| a negative state offset at body `+0x33e` or `+0x12a` | `StateOffset { field, offset }` | reads before the body |
+| the body's node matrix block too small for the model | `PoseBlock { position, size, nodes }` | |
+| a locked pose under the pose or sky override; a first-person model over 64 nodes | `LockedPose`, `FirstPersonNodes { nodes }` | |
+| `palette::size` and `palette::fill`: over 127 nodes or 255 weights, a total of 0 or over 65535 rows, a blend table missing | `Size`, `Total`, `Nodes`, `Blends` | |
+| a non-finite pose or rest matrix, blend weight or composed row; a blend or remap row past the rows built; a mounted node map missing; rows past the reserve | `Matrix { node, rest }`, `BlendWeight`, `Row`, `BlendRow`, `RemapRow`, `NodeMap`, `Reserved` | |
+| a render record with no readable node rows (`frame_models`, the first-person producer) | `NodeRows { record }` | |
+
+#### Speaking units
+
+A biped or vehicle whose dialogue state `S` (body `+i16 [+0x33e]`) passes `0x0010db60` (sequence `+0x36` on, and phase `+2` in 1..6 or fade `+0x40` at least `[0x45dbdc]`) or `0x0010edd0` (a clip at `+0x5c` and one of the 13 channels at `+0x6e` non-zero) is drawn from a copy of its pose (`0x000bd7ca..0x000bd907`). The setup builds that copy on its staged overlay (`native_scene_lists::setup::overlay`) and the palette composes from it; the sim's records and matrices are never written, so determinism is untouched.
+
+```mermaid
+flowchart LR
+  P[records body+0x112, matrices] -->|copy| C[0x4dc2f0, 0x4d8f20]
+  C --> K[channels 0x0010ec00]
+  K --> F[facial 0x0010e530]
+  F --> R[rebuild masked nodes 0x000bd897]
+  R --> D[palette::fill draws 0x4d8f20]
+```
+
+| Step | What is sampled | Frame | Weight |
+|---|---|---|---|
+| channels (`0x0010ec00`) | clip `S+0x5c`, once per channel `i` with a level, interpolated | `2i + S+0x40`, when 0 to the clip's frames | level `× [0x54764c]` |
+| facial, fade above `[0x45dbdc]` (`0x0010e530`) | clip `S+0x30` | 0 | the fade |
+| | clip `S+0x34`, per track `t` of 12 whose frame is in the clip and weight at least the floor | `i8 S+0x44+t` | `i8 S+0x50+t × [0x547648] ×` fade |
+| facial, fade exactly 0, phase 1..6 | clip `S+0x34`, when it has over 17 frames | 17 | phase `× [0x45dc64]`, or `(7 − phase) × [0x45dc20]` from phase 3 |
+
+Each sample is `0x001c6f60` into `0x00279d80` into `0x002798a0`: the frame clamped as `0x001c6560` does, the clip's element and data resolved as `0x001daea0` and `0x001dd7c0` do (the animation cache's resident branch of `0x001237e0`, with its use stamp), then `engine::sim_anim::evaluate` and the kernel `sim_anim::sample` over the record copy. Every clip that sampled ORs its flag arrays into the 256-bit node mask, which starts as the hlmt's `+0xa4` (`0x0020adf0`). The masked nodes from node 1 are then rebuilt with `sim_anim::build_matrices_guest` (`0x001421f0`, `0x00142a60`), in index order, and the first pose initialises the cutoff `[0x55ebb0]`. The graph preloads (`0x001dd9d0`) are cache requests, not pose changes, and are not repeated.
+
+The tests (`setup::overlay`) work the facial, channel and transition overlays and the rebuild by hand; `both_arm_sections_use_their_own_pose_or_return_the_whole_setup_to_the_guest` draws the copy from the whole setup.
 
 `Refusal::Lighting` carries a `LightingRefusal`, the source and its values, which the one_frame panic prints (tests in `setup/lighting.rs`):
 

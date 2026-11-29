@@ -2,6 +2,7 @@
 //! cache writes staged until the last child has been visited.
 
 mod lighting;
+mod overlay;
 mod palette;
 mod residency;
 mod sections;
@@ -470,7 +471,8 @@ fn model_records(
         sections.push(DisplaySection {
             section: ((key >> 9) & 0x1ff) as u16,
             implementation: object_nodes::record_implementation(word),
-            rows: object_nodes::node_rows(&read, addr).map_err(|_| Refusal::Palette)?,
+            rows: object_nodes::node_rows(&read, addr)
+                .map_err(|_| Refusal::Palette(PaletteRefusal::NodeRows { record: addr }))?,
         });
     }
     Ok(models)
@@ -865,7 +867,13 @@ mod setup_tests {
         for body in [ROOT, CHILD] {
             m.put_u16(body + 0x112, 0x500).put_u32(body + 4, (1 << 19) | (1 << 24) | DIRTY);
         }
-        assert!(matches!(setup(&m, &cpu, LodDetail::Retail), Err(Refusal::Palette)), "a dirty pose is the guest's");
+        assert!(
+            matches!(
+                setup(&m, &cpu, LodDetail::Retail),
+                Err(Refusal::Palette(PaletteRefusal::DirtyPose { .. }))
+            ),
+            "a dirty pose is the guest's"
+        );
         assert_eq!(tick_poses::plan(&m), Some(vec![ROOT_HANDLE, CHILD_HANDLE]));
 
         for body in [ROOT, CHILD] {
@@ -1042,11 +1050,54 @@ mod setup_tests {
         }
 
         m.put_u8(palette::UNIT_NODE_ADJUSTMENTS_ENABLED, 1);
-        assert!(matches!(setup(&m, &cpu, LodDetail::Retail), Err(Refusal::Palette)));
+        assert_eq!(
+            setup(&m, &cpu, LodDetail::Retail).err(),
+            Some(Refusal::Palette(PaletteRefusal::UnitNodeAdjustments))
+        );
         assert!(display_model(&m, ROOT_HANDLE, LodDetail::Retail, None).is_none());
         assert_eq!(m.u32(RECORD_COUNT).unwrap(), 0);
         assert_eq!(m.u32(NODE_BLOCKS - 4).unwrap(), 0);
         assert_eq!(m.u32(CACHE_ENTRIES + 0x4c).unwrap(), NONE);
+
+        // A speaking unit: `0x10db60` holds, so retail draws a copy of the
+        // pose with its overlays blended over it (`setup::overlay`). With no
+        // graph on the manager nothing blends, so the copy is the pose.
+        m.put_u8(palette::UNIT_NODE_ADJUSTMENTS_ENABLED, 0)
+            .put_f32(0x0045_dbdc, 1e-4)
+            .put_f32(ONE, 1.0)
+            .put_u32(animation + 0x68, NONE)
+            .put_u16(ROOT + 0x110, 2 * 32)
+            .put(HLMT + 0xa4, &[0; 32])
+            .map(0x0045_3750, 16)
+            .map(0x0055_ebb0, 8)
+            .map(overlay::RECORDS, 0x100)
+            .map(overlay::MATRICES, 0x100)
+            .put_u16(actor + 0x36, 3)
+            .put_f32(actor + 0x40, 0.5);
+        let pose = m.bytes(ROOT + 0x200, 2 * 0x34).unwrap();
+        let drawn = |m: &FakeGuest| {
+            let mut submitted = m.clone();
+            let out = setup(&submitted, &cpu, LodDetail::Retail).unwrap();
+            publish(&mut submitted, out);
+            let read = crate::native_world::Mem(&mut submitted);
+            for (i, section) in sections.iter().enumerate() {
+                let record = RENDER_RECORDS + i as u32 * RENDER_RECORD_SIZE;
+                assert_eq!(
+                    native_render::object_nodes::node_rows(&read, record).unwrap(),
+                    section.rows
+                );
+            }
+            submitted.bytes(overlay::MATRICES, 2 * 0x34).unwrap()
+        };
+        assert_eq!(drawn(&m), pose);
+        // Faded out and not in a phase 1 to 6: the pose itself is drawn.
+        m.put_f32(actor + 0x40, 0.0);
+        assert_eq!(drawn(&m), vec![0; 2 * 0x34]);
+        // `0x10edd0`: a clip at `+0x5c` with one of its 13 channels on.
+        m.put_u16(actor + 0x36, u16::MAX).put_u16(actor + 0x5e, 7);
+        assert_eq!(drawn(&m), vec![0; 2 * 0x34], "every channel off");
+        m.put_u8(actor + 0x6e + 12, 1);
+        assert_eq!(drawn(&m), pose);
     }
 
     #[test]
