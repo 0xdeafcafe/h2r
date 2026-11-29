@@ -282,7 +282,7 @@ async fn effect<H: WeaponHost>(host: &mut H, body: &mut ObjectRecord, object: u3
         return;
     }
     if want {
-        let made = host.effect_new(body, object).await;
+        let made = host.effect_new(body, object, def.effect).await;
         body.put32(EFFECT, made);
     } else {
         let effect = body.b32(EFFECT);

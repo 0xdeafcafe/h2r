@@ -90,7 +90,8 @@ pub fn typed(entry: u32) -> Option<&'static str> {
     let damage_appliers = crate::sim_damage_appliers::REPLACED.iter().map(|p| (p.base, crate::sim_damage_appliers::LABEL));
     let projectile_leaves = crate::sim_projectile_leaves::REPLACED.iter().map(|p| (p.base, crate::sim_projectile_leaves::LABEL));
     let projectile_tree = crate::sim_projectile_tree::REPLACED.iter().map(|p| (p.base, crate::sim_projectile_tree::LABEL));
-    projectile.chain(units).chain(leaves).chain(biped).chain(creature).chain(vehicle).chain(item).chain(weapon).chain(scenery).chain(device).chain(machine).chain(mover).chain(damage).chain(weapon_leaves).chain(damage_leaves).chain(walks).chain(weapon_writers).chain(damage_appliers).chain(projectile_leaves).chain(projectile_tree).find(|&(base, _)| base == entry).map(|(_, label)| label)
+    let weapon_fire = crate::sim_weapon_fire::REPLACED.iter().map(|p| (p.base, crate::sim_weapon_fire::LABEL));
+    projectile.chain(units).chain(leaves).chain(biped).chain(creature).chain(vehicle).chain(item).chain(weapon).chain(scenery).chain(device).chain(machine).chain(mover).chain(damage).chain(weapon_leaves).chain(damage_leaves).chain(walks).chain(weapon_writers).chain(damage_appliers).chain(projectile_leaves).chain(projectile_tree).chain(weapon_fire).find(|&(base, _)| base == entry).map(|(_, label)| label)
 }
 
 /// Whether a body owns `addr`, so the per-function port there stands down.
@@ -126,6 +127,7 @@ pub(crate) fn install(b: &mut Builder) {
     crate::sim_damage_appliers::install(b);
     crate::sim_projectile_leaves::install(b);
     crate::sim_projectile_tree::install(b);
+    crate::sim_weapon_fire::install(b);
     install_events(b);
     install_curve_arm(b);
     // The arms' data and counters are the map's: a new map starts over.
@@ -587,6 +589,7 @@ mod tests {
             .chain(&crate::sim_damage_appliers::REPLACED)
             .chain(&crate::sim_projectile_leaves::REPLACED)
             .chain(&crate::sim_projectile_tree::REPLACED)
+            .chain(&crate::sim_weapon_fire::REPLACED)
         {
             let implement = plan.chains[&point.base].implement.as_ref().unwrap();
             assert_eq!(Some(implement.label), typed(point.base), "{}", point.name);

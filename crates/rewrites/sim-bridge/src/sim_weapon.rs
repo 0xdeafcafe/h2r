@@ -85,11 +85,10 @@ const C103E60: u32 = 0x0010_3e60;
 const OVERHEAT_EFFECT: u32 = 0x000b_a7f0;
 const FTOL: u32 = 0x0032_2b0c;
 
-/// Every guest function the typed entry calls.
+/// Every guest function the typed entry calls that stays lifted. `FIRST`, `OWNER`,
+/// `VALUE_STARTED`, `OVERHEAT_OWNER`, `EFFECT_NEW` and `CHARGE` are typed entries
+/// (`sim_weapon_fire`), reached through their hooks.
 pub const GUEST_CALLS: &[u32] = &[
-    FIRST,
-    CHARGE,
-    OWNER,
     READY,
     GRAPH,
     ANIMATE,
@@ -97,12 +96,9 @@ pub const GUEST_CALLS: &[u32] = &[
     STOPPED,
     DETACHED,
     FLAGGED,
-    VALUE_STARTED,
-    OVERHEAT_OWNER,
     OVERHEAT_NOTIFY,
     OVERHEAT_STATE,
     OVERHEAT_TICKS,
-    EFFECT_NEW,
     EFFECT_STOP,
     EFFECT_END,
     ENTRY,
@@ -311,8 +307,8 @@ impl WeaponHost for WeaponCalls {
         self.0.on(body, "weapon overheat ticks 1685a6", call).await.eax
     }
 
-    async fn effect_new(&mut self, body: &mut ObjectRecord, object: u32) -> u32 {
-        self.0.on(body, "weapon effect new 103a60", GuestCall::new(EFFECT_NEW).eax(object)).await.eax
+    async fn effect_new(&mut self, body: &mut ObjectRecord, object: u32, effect: u32) -> u32 {
+        self.0.on(body, "weapon effect new 103a60", GuestCall::new(EFFECT_NEW).eax(object).esi(effect)).await.eax
     }
 
     async fn effect_stop(&mut self, body: &mut ObjectRecord, effect: u32) {

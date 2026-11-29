@@ -2651,6 +2651,31 @@ points! { ALL;
     WEAPON_BARREL_EFFECT @ 0x0010_1b10: [fn(index: ecx, weapon: edx) -> eax ret 0], Hot; "docs/engine/object-update.md";
     /// The game-state test the flag leaves ask in game mode 2: `al` from the game engine globals' mode (`+180`) and word (`+22c`).
     GAME_STATE_TEST @ 0x0015_9d40: [fn() -> al ret 0], Hot; "docs/engine/object-update.md";
+    // Slice K: the barrel fire's leaves (`sim_objects::weapon_fire::leaves`).
+    /// The weapon's holder handle `+154` when its flags `+12c` bit 0 is set; none otherwise.
+    WEAPON_HELD_BY @ 0x0010_1f20: [fn(weapon: eax) -> eax ret 0], Hot; "docs/engine/object-update.md";
+    /// The weapon's owner: its parent's `+24c` (or the parent's parent's), or the parent itself; none without a unit parent.
+    WEAPON_OWNER @ 0x0010_1fb0: [fn(weapon: eax) -> eax ret 0], Hot; "docs/engine/object-update.md";
+    /// Whether the weapon's parent unit (a biped or vehicle) holds it in one of its two hands (`+212`, `+213`).
+    WEAPON_IN_HANDS @ 0x0010_1690: [fn(weapon: stack 0) -> al ret 4], Hot; "docs/engine/object-update.md";
+    /// Whether the weapon's definition has a first entry of the right shape (`+2c8` above 0, word `+6` 2, word `+18` 1); with a zero argument also the body state `+20c` 2.
+    WEAPON_ENTRY_SHAPE @ 0x0010_6400: [fn(weapon: eax, strict: stack 0) -> al ret 4], Hot; "docs/engine/object-update.md";
+    /// Whether the unit record at `edi` (a unit handle, a seat index) may fire: the unit's health and seat flags.
+    WEAPON_SEAT_TEST @ 0x0010_6320: [fn(record: edi) -> al ret 0], Hot; "docs/engine/object-update.md";
+    /// Starts a weapon effect or sound: an `effe` handle answers the existing instance (`stack 0`) or a spawn on the holder; a `snd!` handle starts the sound on the weapon's attachment; none otherwise.
+    WEAPON_START_EFFECT @ 0x0010_39a0: [fn(effect: eax, weapon: ecx, instance: stack 0, scale: stack 1, extra: stack 2) -> eax ret 12], Hot; "docs/engine/object-update.md";
+    /// Spawns an effect on the weapon's holder; none without an effect or a holder.
+    WEAPON_HOLDER_EFFECT @ 0x0010_3a60: [fn(weapon: eax, effect: esi) -> eax ret 0], Hot; "docs/engine/object-update.md";
+    /// Rotates the vector at `eax` about the axis at `ecx` by the pattern step of `edx` times a scale (mode 1 only).
+    WEAPON_SPREAD_ROTATE @ 0x0010_55b0: [fn(vector: eax, axis: ecx, index: edx, mode: stack 0, scale: stack 1, flags: stack 2) ret 12], Hot; "docs/engine/object-update.md";
+    /// Sets the weapon's animation state: gate, animation start, holder notice; `al` 1 once past the gate.
+    WEAPON_SET_STATE @ 0x0010_58b0: [fn(weapon: stack 0, state: stack 1, force: stack 2) -> al ret 12], Hot; "docs/engine/object-update.md";
+    /// Stamps one of the object's eight shot records (id, byte, time) and tells the netcode; `ax` the id, none without a table or object.
+    WEAPON_SHOT_RECORD @ 0x0015_cca0: [fn(object: stack 0, byte: stack 1) -> eax ret 8], Hot; "docs/engine/object-update.md";
+    /// The velocity of the moving support of an object's root at its position, into `out`; `al` 1 when a mover record wrote it.
+    OBJECT_SUPPORT_VELOCITY @ 0x0010_9e00: [fn(object: stack 0, out: stack 1, flag: stack 2) -> al ret 12], Hot; "docs/engine/object-update.md";
+    /// A unit's charge fraction (0 to 1) for a weapon: the held tick count of its primary or other slot, times the clock and the charge scale; 1 without a unit or weapon.
+    WEAPON_CHARGE @ 0x000d_1490: [fn(unit: eax, weapon: esi) -> xmm0 ret 0], Hot; "docs/engine/object-update.md";
     // Slice K: the weapon group's barrel and magazine writers (`sim_objects::weapon::writers`).
     /// Sets bit 2 of the weapon's barrel's flags (`+1a8 + 34 * barrel`); `al` 1 when the barrel exists.
     WEAPON_BARREL_MARK_4 @ 0x0010_0390: [fn(weapon: eax, barrel: ecx) -> al ret 0], Hot; "docs/engine/object-update.md";
