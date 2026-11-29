@@ -2,6 +2,10 @@
 //! native_hud turns the selected lists, movie and glyph runs into overlay
 //! stages. The scene seal hands those stages to the frame owner's graph.
 
+use std::sync::{Arc, Mutex};
+use std::time::Instant;
+
+use crate::native_hud::{self, loading};
 use engine::light_constants::Fpu;
 use engine::view_records::{self, record};
 use guest_layout::entry::{Cx, EntryError, GuestCall, Ret};
@@ -82,7 +86,39 @@ async fn outside(cx: Cx, fpu: Fpu) -> Result<Ret, EntryError> {
     Ok(Ret::new(0, 0))
 }
 
-async fn loop_view(cx: Cx, fpu: Fpu) -> Result<Ret, EntryError> {
+/// Each invocation of the guest's blocking copy owns its animation clock.
+struct CopyAnimation {
+    start: Instant,
+    timers: loading::Timers,
+}
+
+impl CopyAnimation {
+    fn new() -> Self {
+        Self { start: Instant::now(), timers: loading::Timers::default() }
+    }
+}
+
+/// 0x163912 publishes the cache request's path. 0x12b756 passes a
+/// pointer to its copy progress on the loop's stack, even before tick 1.
+fn copy_frame(m: &mut dyn GuestMemory, progress: u32, animation: &Mutex<CopyAnimation>) -> Result<(), MemFault> {
+    let path = m.u32(LOADING)?;
+    if path == 0 {
+        return Ok(());
+    }
+    let path = m.cstr(path, 0x103)?;
+    let Some(host) = native_hud::host() else { return Ok(()) };
+    let mut animation = animation.lock().unwrap_or_else(|e| e.into_inner());
+    let inputs = loading::Inputs {
+        now: animation.start.elapsed().as_secs_f32(),
+        start: 0.0,
+        progress: Some(m.f32(progress)?),
+        duration: 0.0,
+    };
+    host.loading_copy(m, &String::from_utf8_lossy(&path), inputs, &mut animation.timers);
+    Ok(())
+}
+
+async fn loop_view(cx: Cx, fpu: Fpu, animation: Arc<Mutex<CopyAnimation>>) -> Result<Ret, EntryError> {
     let callback = cx.arg(0)?;
     let arg = cx.arg(1)?;
     super::upkeep::menu_begin(&cx, 2).await?;
@@ -99,13 +135,11 @@ async fn loop_view(cx: Cx, fpu: Fpu) -> Result<Ret, EntryError> {
         };
         open(m, camera, colour, camera, fpu)
     })?;
-    // The map load's frames run here, not in the outside view: the loading
-    // screen's pass goes in before the progress callback.
-    crate::native_hud::loading::note_loop();
-    cx.write(|m| crate::native_hud::loading::draw(m))?;
+    loading::note_loop();
     match callback {
         0 => {}
         PROGRESS => {
+            cx.write(|m| copy_frame(m, arg, &animation))?;
             cx.call(GuestCall::new(PROGRESS).args([arg])).await?;
         }
         other => unimplemented!("one_frame: loop view callback {other:#010x}"),
@@ -119,9 +153,14 @@ pub(super) fn install(b: &mut Builder) {
         let fpu = Fpu { mxcsr: cpu.mxcsr, x87_control: cpu.x87.control };
         hooks::entry::start_with(cpu, ctx, at, |cx| Box::pin(outside(cx, fpu)))
     }).replaces_guest();
-    b.raw().implement(&points::RENDER_LOOP_VIEW, "one_frame: frame loop view", |cpu, ctx, at| {
+    let animation = Arc::new(Mutex::new(CopyAnimation::new()));
+    let on_begin = Arc::clone(&animation);
+    b.raw().observe_before(&points::MAP_CACHE_ENSURE, "loading: begin cache request", move |_| {
+        *on_begin.lock().unwrap_or_else(|e| e.into_inner()) = CopyAnimation::new();
+    });
+    b.raw().implement(&points::RENDER_LOOP_VIEW, "one_frame: frame loop view", move |cpu, ctx, at| {
         let fpu = Fpu { mxcsr: cpu.mxcsr, x87_control: cpu.x87.control };
-        hooks::entry::start_with(cpu, ctx, at, |cx| Box::pin(loop_view(cx, fpu)))
+        hooks::entry::start_with(cpu, ctx, at, |cx| Box::pin(loop_view(cx, fpu, Arc::clone(&animation))))
     }).replaces_guest();
     b.calls_guest_slice(GUEST_CALLS);
 }

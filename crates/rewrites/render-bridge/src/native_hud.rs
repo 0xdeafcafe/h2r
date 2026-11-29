@@ -157,6 +157,18 @@ pub trait Host: Send + Sync {
         false
     }
 
+    /// Place the campaign overlay using mainmenu's assets while the requested
+    /// scenario is being loaded and its guest tag table is unavailable.
+    fn loading_copy(
+        &self,
+        _mem: &mut dyn GuestMemory,
+        _path: &str,
+        _inputs: loading::Inputs,
+        _timers: &mut loading::Timers,
+    ) -> bool {
+        false
+    }
+
     fn loading_bitmap_fan(&self, _mem: &mut dyn GuestMemory, _vertices: &[[(u8, [f32; 4]); 2]; 4]) -> bool {
         false
     }
@@ -251,7 +263,7 @@ pub fn set_host(host: Arc<dyn Host>) {
     *HOST.lock().unwrap_or_else(|e| e.into_inner()) = Some(host);
 }
 
-fn host() -> Option<Arc<dyn Host>> {
+pub(crate) fn host() -> Option<Arc<dyn Host>> {
     // HOST is only held to clone the host: never across its calls.
     HOST.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
