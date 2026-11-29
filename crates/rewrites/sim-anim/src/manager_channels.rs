@@ -195,6 +195,47 @@ pub enum Mix {
     Both,
 }
 
+#[derive(Clone, Copy)]
+pub enum PoseChannel {
+    Override,
+    Secondary,
+    Primary,
+}
+
+/// Choose the first bound pose channel that can supply a full pose.
+pub fn select_pose_clip<E>(
+    mut available: impl FnMut(PoseChannel) -> Result<bool, E>,
+) -> Result<Option<PoseChannel>, E> {
+    for channel in [PoseChannel::Override, PoseChannel::Secondary, PoseChannel::Primary] {
+        if available(channel)? {
+            return Ok(Some(channel));
+        }
+    }
+    Ok(None)
+}
+
+/// A mixed pose samples the secondary before the primary.
+pub enum PoseSelection {
+    Sample(PoseChannel),
+    Mix,
+}
+
+impl PoseSelection {
+    pub fn for_sampling<E>(
+        override_bound: bool,
+        secondary: impl FnOnce() -> Result<Mix, E>,
+    ) -> Result<Self, E> {
+        if override_bound {
+            return Ok(Self::Sample(PoseChannel::Override));
+        }
+        Ok(match secondary()? {
+            Mix::Primary => Self::Sample(PoseChannel::Primary),
+            Mix::Secondary => Self::Sample(PoseChannel::Secondary),
+            Mix::Both => Self::Mix,
+        })
+    }
+}
+
 /// Selection for a bound secondary channel. The final comparison's
 /// left operand and result survive into the next sampling or motion call.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

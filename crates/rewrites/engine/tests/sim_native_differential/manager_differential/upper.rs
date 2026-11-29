@@ -135,7 +135,8 @@ fn stub(target: u32, _site: u32, c: &mut CpuAbi, m: &mut FlatMemory) -> u32 {
 }
 
 fn events(h: &mut Harness<'_>) {
-    for seed in 0..4 {
+    for seed in 0..6 {
+        let mut calls = Vec::new();
         h.case(
             0x1c7450,
             seed,
@@ -143,7 +144,13 @@ fn events(h: &mut Harness<'_>) {
                 c.ebx = if seed == 0 { 0 } else { CALLBACK };
                 word(m, STACK + 4, GRAPH);
                 word(m, STACK + 8, TRACK);
-                word(m, STACK + 12, if seed == 0 { 0x380 } else { 0x3000 });
+                let filter = match seed {
+                    0 => 0x380,
+                    4 => 0x3180, // effects only
+                    5 => 0x3200, // frames and sounds
+                    _ => 0x3000,
+                };
+                word(m, STACK + 12, filter);
                 let (a, b): (f32, f32) = if seed == 3 { (6.0, 0.0) } else { (0.0, 6.0) };
                 word(m, STACK + 16, a.to_bits());
                 word(m, STACK + 20, b.to_bits());
@@ -171,6 +178,16 @@ fn events(h: &mut Harness<'_>) {
             },
             |target, site, c, m| {
                 assert_eq!(target, CALLBACK);
+                let event = m.read_u32(c.esp + 12).unwrap();
+                let kind = m.read_u32(event).unwrap() as u16;
+                let expected = match site {
+                    0x1c751f => 0,
+                    0x1c7643 => 1,
+                    0x1c7764 => 2,
+                    _ => unreachable!("event dispatcher selector"),
+                };
+                assert_eq!(kind, expected);
+                calls.push(kind);
                 // The next iteration reloads the interval from the caller,
                 // and reads subsequent event records after the callback.
                 c.xmm[1] = [0x33; 16];
@@ -181,6 +198,12 @@ fn events(h: &mut Harness<'_>) {
                 12
             },
         );
+        match seed {
+            0 => assert!(calls.is_empty()),
+            4 => assert_eq!(calls, [2, 2]),
+            5 => assert_eq!(calls, [0, 0, 1, 1]),
+            _ => {}
+        }
     }
 }
 

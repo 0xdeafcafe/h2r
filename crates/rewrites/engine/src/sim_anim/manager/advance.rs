@@ -1,7 +1,10 @@
 //! Channel priority, outgoing motion, and the translation/rate blend.
 //! Every call uses the live guest stack; a callback can replace a channel.
 use super::*;
-use ::sim_anim::manager_channels::{BlendTimer, ChannelMix, Mix};
+use ::sim_anim::manager_channels::{
+    BlendTimer, ChannelMix, Mix, PoseChannel, PoseSelection, select_pose_clip,
+};
+use crate::animation_manager::Manager;
 use crate::sim_objects::sse::{self, Ss};
 use crate::sim_physics::spatial::{finish_fpu, fp_error, load_fpu};
 use crate::sim_physics::{ARITH, arithmetic, byte, logic};
@@ -153,6 +156,14 @@ fn tick_interpolators(c: &mut CpuAbi, g: &mut Bus<'_>, pc: u32) -> sim_native::R
     }
 }
 
+fn pose_channel(manager: Manager, channel: PoseChannel) -> u32 {
+    at(manager.0, match channel {
+        PoseChannel::Override => 0x40,
+        PoseChannel::Secondary => 0x20,
+        PoseChannel::Primary => 0,
+    })
+}
+
 fn select_channel(c: &mut CpuAbi, g: &mut Bus<'_>, _: u32) -> sim_native::Result {
     push(c, g, c.ecx)?;
     push(c, g, c.ebx)?;
@@ -162,21 +173,23 @@ fn select_channel(c: &mut CpuAbi, g: &mut Bus<'_>, _: u32) -> sim_native::Result
     for offset in [4, 6] {
         g.set_u16(at(c.esp, offset), c.edx as u16)?;
     }
-    let pair = if has_override && valid(c, g, at(c.ecx, 0x40), c.edx)? {
-        at(c.ecx, 0x44)
-    } else {
-        c.ebx = byte(c.ebx, g.u8(SECONDARY_ENABLED)?);
-        if test_byte(c, c.ebx as u8) && valid(c, g, at(c.ecx, 0x20), c.edx)? && {
-            sse::load(c, 0, g.u32(at(c.ecx, 0x80))?);
-            sse::comiss(c, sse::lane0(c, 0), g.u32(FULL_WEIGHT)?) & 1 == 0
-        } {
-            at(c.ecx, 0x24)
-        } else if valid(c, g, c.ecx, c.edx)? {
-            at(c.ecx, 4)
-        } else {
-            at(c.esp, 4)
+    let manager = Manager(c.ecx);
+    let selected = select_pose_clip(|which| -> Result<bool, GuestFault> {
+        let channel = pose_channel(manager, which);
+        match which {
+            PoseChannel::Override => Ok(has_override && valid(c, g, channel, c.edx)?),
+            PoseChannel::Secondary => {
+                c.ebx = byte(c.ebx, g.u8(SECONDARY_ENABLED)?);
+                if !test_byte(c, c.ebx as u8) || !valid(c, g, channel, c.edx)? {
+                    return Ok(false);
+                }
+                sse::load(c, 0, g.u32(at(manager.0, 0x80))?);
+                Ok(sse::comiss(c, sse::lane0(c, 0), g.u32(FULL_WEIGHT)?) & 1 == 0)
+            }
+            PoseChannel::Primary => valid(c, g, channel, c.edx),
         }
-    };
+    })?;
+    let pair = selected.map_or(at(c.esp, 4), |channel| at(pose_channel(manager, channel), 4));
     c.ecx = g.u32(pair)?;
     g.set_u32(c.eax, c.ecx)?;
     c.ebx = pop(c, g)?;
@@ -209,6 +222,25 @@ fn sample_args(c: &mut CpuAbi, g: &mut Bus<'_>) -> Result<(), GuestFault> {
     }
     Ok(())
 }
+/// Probe the secondary only after the override has been ruled out. The
+/// full-weight load belongs to the ABI even when the graph is absent.
+fn secondary_pose(c: &mut CpuAbi, g: &Bus<'_>, manager: Manager) -> Result<Mix, GuestFault> {
+    c.edx = byte(c.edx, g.u8(SECONDARY_ENABLED)?);
+    if !test_byte(c, c.edx as u8) {
+        return Ok(Mix::Primary);
+    }
+    let channel = pose_channel(manager, PoseChannel::Secondary);
+    c.edx = g.u32(channel)?;
+    let present = !cmp(c, c.edx, c.ecx, 32);
+    sse::load(c, 0, g.u32(FULL_WEIGHT)?);
+    c.edi = channel;
+    if present {
+        secondary_mix(c, g, channel, manager.0, c.ecx)
+    } else {
+        Ok(Mix::Primary)
+    }
+}
+
 fn sample_channels(c: &mut CpuAbi, g: &mut Bus<'_>, pc: u32) -> sim_native::Result {
     match pc {
         0x1cd590 => {
@@ -220,37 +252,35 @@ fn sample_channels(c: &mut CpuAbi, g: &mut Bus<'_>, pc: u32) -> sim_native::Resu
             let has_override = test_byte(c, c.eax as u8);
             c.eax = g.u32(at(c.esp, 0xc))?;
             push(c, g, c.edi)?;
-            if has_override {
-                c.edx = g.u32(at(c.eax, 0x40))?;
+            let manager = Manager(c.eax);
+            let override_bound = if has_override {
+                let channel = pose_channel(manager, PoseChannel::Override);
+                c.edx = g.u32(channel)?;
                 let present = !cmp(c, c.edx, c.ecx, 32);
-                c.ebx = at(c.eax, 0x40);
-                if present && clip_present(c, g, c.ebx, c.ecx)? {
+                c.ebx = channel;
+                present && clip_present(c, g, channel, c.ecx)?
+            } else {
+                false
+            };
+            let selected = PoseSelection::for_sampling(override_bound, || {
+                secondary_pose(c, g, manager)
+            })?;
+            return match selected {
+                PoseSelection::Sample(PoseChannel::Override) => {
                     c.eax = g.u32(at(c.esp, 0x20))?;
                     c.edi = g.u32(at(c.esp, 0x18))?;
-                    for v in [c.eax, c.esi, c.ebp, c.edi] {
-                        push(c, g, v)?;
+                    for arg in [c.eax, c.esi, c.ebp, c.edi] {
+                        push(c, g, arg)?;
                     }
-                    return g.call(c, SAMPLE, 0x1cd5c8);
+                    g.call(c, SAMPLE, 0x1cd5c8)
                 }
-            }
-            c.edx = byte(c.edx, g.u8(SECONDARY_ENABLED)?);
-            let mut chosen = c.eax;
-            if test_byte(c, c.edx as u8) {
-                c.edx = g.u32(at(c.eax, 0x20))?;
-                let present = !cmp(c, c.edx, c.ecx, 32);
-                sse::load(c, 0, g.u32(FULL_WEIGHT)?);
-                c.edi = at(c.eax, 0x20);
-                if present {
-                    match secondary_mix(c, g, c.edi, c.eax, c.ecx)? {
-                        Mix::Secondary => chosen = c.edi,
-                        Mix::Both => return g.call(c, 0x1cdf00, 0x1cd65a),
-                        Mix::Primary => {}
-                    }
+                PoseSelection::Sample(which) => {
+                    c.ebx = pose_channel(manager, which);
+                    sample_args(c, g)?;
+                    g.call(c, SAMPLE, 0x1cd6ac)
                 }
-            }
-            c.ebx = chosen;
-            sample_args(c, g)?;
-            return g.call(c, SAMPLE, 0x1cd6ac);
+                PoseSelection::Mix => g.call(c, 0x1cdf00, 0x1cd65a),
+            };
         }
         0x1cd5c8 => {
             logic(c, c.esi, 1 << 31);

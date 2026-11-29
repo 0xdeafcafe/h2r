@@ -26,7 +26,10 @@ All three take the graph in `eax` and stdcall stack arguments. They call
 owns the static and animated stream dispatchers, evaluators and codecs.
 
 The [animation manager](animation-manager.md) owns the three sampling wrappers,
-the graph resolver and the sampling view. The positional blend wrapper
+the graph resolver and the sampling view. The manager's pose selection
+chooses the override, secondary, primary or secondary-to-primary mix
+before these wrappers run. `1dbc80` binds named overlays using the
+World's decoded graph names. The positional blend wrapper
 calls the CRT to split the vertical position. The resource cache supplies
 the clip bytes.
 

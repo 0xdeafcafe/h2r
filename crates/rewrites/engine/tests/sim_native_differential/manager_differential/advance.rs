@@ -41,7 +41,57 @@ fn setup_channels(m: &mut FlatMemory, seed: u32) {
     }
 }
 
+/// An override supplies the pose even if the secondary is fully weighted.
+fn pose_priority(h: &mut Harness<'_>) {
+    h.case(0x1cd510, 10, |c, m| {
+        setup_channels(m, 0);
+        // A graph without a bound override clip defers to the secondary
+        // at exactly the full-weight threshold.
+        half(m, MANAGER + 0x46, u16::MAX);
+        word(m, MANAGER + 0x80, 0.90f32.to_bits());
+        c.ecx = MANAGER;
+        c.eax = OUT;
+    }, |target, _, _, _| panic!("pose clip selection called {target:#x}"));
+
+    for drop_first_node in [false, true] {
+        let mut calls = Vec::new();
+        h.case(0x1cd590, u32::from(drop_first_node), |c, m| {
+            setup_channels(m, 0);
+            word(m, MANAGER + 0x80, 1.0f32.to_bits());
+            c.esi = 1;
+            word(m, STACK + 4, MANAGER);
+            word(m, STACK + 12, 1.0f32.to_bits());
+            word(m, STACK + 16, MASK);
+            word(m, STACK + 20, OUT);
+            word(m, MASK, 1);
+        }, |target, _, c, m| {
+            calls.push(target);
+            match target {
+                0x1c6f60 => {
+                    assert_eq!(c.ebx, MANAGER + 0x40);
+                    assert_eq!(m.read_u32(c.esp + 16), Some(OUT));
+                    if drop_first_node {
+                        word(m, MASK, 0);
+                    }
+                    16
+                }
+                0x1ce110 => {
+                    assert_eq!((c.ebx, c.edi), (MANAGER, OUT));
+                    4
+                }
+                _ => panic!("override called {target:#x}"),
+            }
+        });
+        if drop_first_node {
+            assert_eq!(calls, [0x1c6f60]);
+        } else {
+            assert_eq!(calls, [0x1c6f60, 0x1ce110]);
+        }
+    }
+}
+
 pub(super) fn cases(h: &mut Harness<'_>) {
+    pose_priority(h);
     for seed in 0..4 {
         h.case(0x1ce110, seed, |c, m| {
             c.ebx = DATA;

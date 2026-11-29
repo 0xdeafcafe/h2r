@@ -11,7 +11,7 @@ entry, instruction range and return selectors.
 The phase 1d hooks install with the animation group.
 See [switches.md](../runtime/switches.md).
 
-## Calls and fallback
+## Calls and continuations
 
 Rust continuations cover ABI entry points for channel advance (`1c66a0`), base-pose
 sampling (`1c6f60`), channel selection for sampling (`1cd590`) and the
@@ -31,9 +31,18 @@ unit and first-person rows share typed channel reset, tick, absolute frame
 advance and manager update. The update rereads clip identity after event
 callbacks and rereads the loop start before dispatching the wrapped interval.
 
-Some pose entries preserve their retail register frames across Rust
-continuations. The graph-state search `1dbc80` still runs through the
-lifted image.
+The pose entry `1cd510` selects a bound override, a fully weighted
+secondary, or a primary clip. The sampling entry `1cd590` can also mix
+the secondary and primary, in that order. The typed selection in
+`sim_anim::manager_channels` uses the adapter's live channel and threshold
+reads. The adapter checks the live pose mask again after an override
+sample before calling the translation helper.
+
+The event dispatcher `1c7450` walks typed frame, sound and effect
+records over the half-open window `[low, high)`. Resource references
+filter on object flags and playback direction. Each callback gets its
+own record in the guest frame. The dispatcher reloads the endpoints and
+reads subsequent records after the callback.
 
 Channel advance can write the packed clip at channel `+4`, playback flags
 at `+0x11`, event masks at
@@ -89,11 +98,21 @@ the cache at `1237e0` and reads the live resource offset on return. The
 view stores interleave with register pops, so writes through an alias of
 the saved stack frame affect the returned registers.
 
-For the named record search at `1dd560`, `manager/graph/lookup.rs`
-indexes unique signed IDs in ascending blocks. The index tracks guest writes through
-physical aliases and expires on a guest view or simulation epoch change.
-Misses, ineligible blocks and ranges with pending stores use the original
-search order.
+`1dbc80` resolves an overlay. Its typed path cursor (`2963f0`) tries
+exact names and `any` through the mode, weapon class and weapon type
+blocks. After finding the overlay it preloads the clip, then visits the
+requested and selected states in the local and inherited graphs.
+
+The cache request `1236f0` is a guest callout. The separate action lookup
+`1db170` also still runs in the lifted image.
+
+The World holds decoded signed name blocks for `1dd560`
+(`manager/graph/lookup.rs`). A write through a physical alias, a new
+guest view or a simulation epoch change invalidates the blocks. They
+are derived data outside the World save and hash.
+
+The Rust binary search uses the same midpoints for duplicate and unordered keys.
+Blocks with pending writes use ordered reads from the segment journal.
 
 ## Verification
 
@@ -104,5 +123,8 @@ and all fixture RAM, including bytes outside the predicted write set.
 For the six arm entries it also checks that predicting leaves RAM intact
 and compares the prediction to the lifted result.
 
-The chained lookup case also exercises a shared preload hook. The cumulative timing gate is in
-[sim-rewrite.md](sim-rewrite.md).
+The `H2_XBE` overlay case follows both versions through the named
+searches and preload entry, stubbing the cache request at its call
+boundary. The pose and event cases also exercise callback edits to the
+pose mask and event records. The chained lookup case exercises a shared
+preload hook. The cumulative timing gate is in [sim-rewrite.md](sim-rewrite.md).
