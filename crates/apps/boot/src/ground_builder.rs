@@ -18,7 +18,7 @@
 //! class's donor is the first of its campaign maps
 //! (`firefight_kit::retail::CLASSES`) the disc has, named in the recipe
 //! with its hash ([`choose_donors`]).
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use content::Sha256;
 use forge::{
@@ -37,17 +37,21 @@ pub type After = Box<dyn FnMut(&forge_build::Built) -> Result<(), String> + Send
 
 pub struct AppGround {
     maps: Maps,
+    /// The tag tree the ground's Elite is read from (`store_status::root`);
+    /// empty for a builder given none, whose ground is refused by name.
+    tree: PathBuf,
     after: Option<After>,
 }
 
 impl AppGround {
     pub fn new(maps: Maps) -> Self {
-        Self { maps, after: None }
+        Self { maps, tree: PathBuf::new(), after: None }
     }
 
-    /// The maps of the disc image at `disc`.
-    pub fn disc(disc: PathBuf) -> Self {
-        Self::new(disc_maps(disc))
+    /// The maps of the disc image at `disc`, the Elite's rows from the tag
+    /// tree at `tree`.
+    pub fn disc(disc: PathBuf, tree: PathBuf) -> Self {
+        Self { tree, ..Self::new(disc_maps(disc)) }
     }
 
     /// Hand each map built to `after`.
@@ -88,7 +92,7 @@ impl GroundBuilder for AppGround {
     }
 
     fn build(&mut self, play: &ForgeDoc) -> Result<GroundReport, String> {
-        let built = materialise(&mut self.maps, play)?;
+        let built = materialise(&mut self.maps, &self.tree, play)?;
         let report = built
             .ground
             .as_ref()
@@ -148,10 +152,11 @@ pub fn choose_donors(
     Ok(out)
 }
 
-/// `forge_build::build` of `doc` over the maps `maps` reads.
-fn materialise(maps: &mut Maps, doc: &ForgeDoc) -> Result<forge_build::Built, String> {
+/// `forge_build::build_in` of `doc` over the maps `maps` reads, the Elite's
+/// rows from the tag tree at `tree`.
+fn materialise(maps: &mut Maps, tree: &Path, doc: &ForgeDoc) -> Result<forge_build::Built, String> {
     let maps = maps()?;
-    forge_build::build(doc, |name| {
+    forge_build::build_in(doc, tree, |name| {
         maps.iter()
             .find(|(map, _)| map.eq_ignore_ascii_case(name))
             .map(|(_, source)| source.clone())
@@ -163,22 +168,25 @@ fn materialise(maps: &mut Maps, doc: &ForgeDoc) -> Result<forge_build::Built, St
 /// (`forge::live_form`) materialised over the disc's maps.
 pub struct AppCopy {
     maps: Maps,
+    /// The tag tree the ground's Elite is read from.
+    tree: PathBuf,
 }
 
 impl AppCopy {
     pub fn new(maps: Maps) -> Self {
-        Self { maps }
+        Self { maps, tree: PathBuf::new() }
     }
 
-    /// The maps of the disc image at `disc`.
-    pub fn disc(disc: PathBuf) -> Self {
-        Self::new(disc_maps(disc))
+    /// The maps of the disc image at `disc`, the Elite's rows from the tag
+    /// tree at `tree`.
+    pub fn disc(disc: PathBuf, tree: PathBuf) -> Self {
+        Self { tree, ..Self::new(disc_maps(disc)) }
     }
 }
 
 impl game::forge_glue::reload::CopyBuilder for AppCopy {
     fn build(&mut self, doc: &ForgeDoc) -> Result<Vec<u8>, String> {
-        materialise(&mut self.maps, doc).map(|built| built.map_bytes().to_vec())
+        materialise(&mut self.maps, &self.tree, doc).map(|built| built.map_bytes().to_vec())
     }
 }
 

@@ -20,18 +20,24 @@ pub type Maps = Box<dyn FnMut() -> Result<Vec<(String, MapSource)>, String> + Se
 
 pub struct AppNav {
     maps: Maps,
+    /// The tag tree the document's ground reads the Elite from.
+    tree: PathBuf,
 }
 
 impl AppNav {
     pub fn new(maps: Maps) -> Self {
-        Self { maps }
+        Self { maps, tree: PathBuf::new() }
     }
 
-    /// The maps of the disc image at `disc`.
-    pub fn disc(disc: PathBuf) -> Self {
-        Self::new(Box::new(move || {
-            MapSource::disc_maps(&disc).map_err(|e| format!("The disc's maps do not read ({e})."))
-        }))
+    /// The maps of the disc image at `disc`, the Elite's rows from the tag
+    /// tree at `tree`.
+    pub fn disc(disc: PathBuf, tree: PathBuf) -> Self {
+        Self {
+            tree,
+            ..Self::new(Box::new(move || {
+                MapSource::disc_maps(&disc).map_err(|e| format!("The disc's maps do not read ({e})."))
+            }))
+        }
     }
 }
 
@@ -42,7 +48,7 @@ impl NavBuilder for AppNav {
         base_counts: &BTreeMap<BlockKind, u32>,
     ) -> Result<NavReport, String> {
         let maps = (self.maps)()?;
-        let built = forge_build::build(play, |name| {
+        let built = forge_build::build_in(play, &self.tree, |name| {
             maps.iter()
                 .find(|(map, _)| map.eq_ignore_ascii_case(name))
                 .map(|(_, source)| source.clone())

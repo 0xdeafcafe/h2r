@@ -76,7 +76,7 @@ impl Maps for DiscMaps {
         let maps = self
             .read()
             .map_err(|why| Refusal::new("variant_build", why))?;
-        let built = forge_build::build(doc, |name| {
+        let built = forge_build::build_in(doc, &crate::store_status::root(&self.data), |name| {
             maps.iter()
                 .find(|(map, _)| map.eq_ignore_ascii_case(name))
                 .map(|(_, source)| source.clone())

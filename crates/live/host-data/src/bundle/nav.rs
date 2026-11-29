@@ -255,7 +255,7 @@ pub(super) mod tests {
                 build: false,
             }),
             image: None,
-            firefight: false,
+            firefight: None,
             force: true,
             zstd_level: 1,
         }

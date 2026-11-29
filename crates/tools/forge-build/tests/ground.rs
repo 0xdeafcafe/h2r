@@ -9,7 +9,7 @@ use firefight_kit::{
     ground::{self, Labels, Marker},
     testkit::{self, NAME},
 };
-use forge_build::{Built, ClassTable, Error, KIT_RECIPE, VERSIONS, build, build_with};
+use forge_build::{Built, ClassTable, Error, KIT_RECIPE, VERSIONS, build_with};
 use forge_doc::{
     BlockKind, Edit, Endpoint, F32, FORMAT, FieldWrite, Forge, ForgeDoc, GroundClass,
     GroundRecipe, Label, MapRef, Op, OpId, Placement, Recipe, Value,
@@ -48,8 +48,23 @@ fn draft(input: &MapSource) -> ForgeDoc {
     }
 }
 
+/// An invented tag tree holding the campaign Elite the ground's Elite takes
+/// its rows from, written once.
+fn tree() -> std::path::PathBuf {
+    static TREE: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+    TREE.get_or_init(|| {
+        let dir = std::env::temp_dir().join(format!("forge-build-tags-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        testkit::write_elite_tree(&dir);
+        dir
+    })
+    .clone()
+}
+
 fn materialise(doc: &ForgeDoc, source: &MapSource) -> Result<Built, Error> {
-    build(doc, |name| (name == NAME).then(|| source.clone()))
+    build_with(doc, None, &ClassTable::retail().in_tree(tree()), |name| {
+        (name == NAME).then(|| source.clone())
+    })
 }
 
 fn recipe() -> GroundRecipe {
@@ -130,6 +145,7 @@ fn materialising_a_document_equals_the_kits_build_of_the_same_inputs() {
         NAME,
         &labels,
         &ground::Recipe::new(Mode::Kit),
+        &testkit::elite_rows(),
     )
     .unwrap();
     assert_eq!(built.map_bytes(), expected.bytes.as_slice());
@@ -326,6 +342,7 @@ fn table(schema: &tags::schema::Schema) -> ClassTable<'_> {
             .into_iter()
             .map(|c| (c.name, c.path))
             .collect(),
+        tree: Some(tree()),
     }
 }
 
@@ -368,6 +385,7 @@ fn a_document_with_classes_builds_the_kits_stage_two_ground() {
         &labels,
         &ground::Recipe::new(Mode::Kit),
         Some(&classes),
+        &testkit::elite_rows(),
     )
     .unwrap();
     assert_eq!(built.map_bytes(), expected.bytes.as_slice());

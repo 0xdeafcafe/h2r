@@ -125,11 +125,15 @@ impl Recipes for ScenarioRecipes {
                 // The ground is a build step (docs/game/game-types-without-carriers.md,
                 // "Maps for scripted games"): the kit's own, no labels placed.
                 let recipe = firefight_kit::ground::Recipe::new(firefight_kit::Mode::Probe);
+                // The Elite's rows are the campaign Elite's tag in the tag
+                // tree; a tree without it refuses the build by name.
+                let elite = firefight_kit::EliteRows::from_tree(&crate::store_status::root(data_root))?;
                 let saved = firefight_kit::ground::build(
                     &bytes,
                     &r.base,
                     &firefight_kit::ground::Labels::default(),
                     &recipe,
+                    &elite,
                 )
                 .and_then(|ground| {
                     ground.install(

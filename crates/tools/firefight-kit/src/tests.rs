@@ -295,6 +295,31 @@ fn a_kit_built_over_rows_read_from_a_tag_source_has_the_same_bytes() {
     assert_eq!(by_rows(&read), by_rows(&invented));
 }
 
+/// The kit built over a tag repository on disk (the loose tags a disc's
+/// extraction writes) is the kit built over the rows it was invented from,
+/// byte for byte; a built package carries the same map either way.
+#[test]
+fn a_kit_built_from_a_tag_repository_has_the_bytes_of_the_invented_rows() {
+    let tree = std::env::temp_dir().join(format!("ff-kit-tree-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tree);
+    testkit::write_elite_tree(&tree);
+    let read = ai::character::EliteRows::from_tree(&tree).unwrap();
+    let invented = testkit::elite_rows();
+    let base = fixture();
+    let by_rows = |rows: &ai::character::EliteRows| {
+        build_with_elite(&base, "court", Mode::Kit, &Config::default(), &Labels::default(), None, rows)
+            .unwrap()
+            .bytes
+    };
+    assert_eq!(by_rows(&read), by_rows(&invented));
+    let dir = std::env::temp_dir().join(format!("ff-kit-tree-pkg-{}", std::process::id()));
+    let a = build_package(&base, "court", Mode::Kit, &Config::default(), &read, &dir, "tree", false).unwrap();
+    let b = build_package(&base, "court", Mode::Kit, &Config::default(), &invented, &dir, "rows", false).unwrap();
+    assert_eq!(a.id, b.id);
+    let _ = std::fs::remove_dir_all(&tree);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A source with no campaign Elite is refused, naming the Elite and the
 /// source; a missing row is refused by its property.
 #[test]
