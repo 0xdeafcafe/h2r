@@ -4,7 +4,14 @@ use sim_world::World;
 #[test]
 fn the_default_state_round_trips_through_its_section() {
     let s = GameState::default();
-    assert_eq!(GameState::decode(VERSION, &s.encode()), Ok(s));
+    assert_eq!(GameState::decode(VERSION, &s.encode()), Ok(GameState { dirty: rows::Dirty::ALL, ..s }));
+}
+
+#[test]
+fn a_decoded_section_is_dirty_so_the_guests_copy_is_written_from_it() {
+    let s = GameState::decode(VERSION, &GameState::default().encode()).unwrap();
+    assert_eq!(s.dirty, rows::Dirty::ALL);
+    assert!(s.dirty.any());
 }
 
 #[test]
@@ -27,6 +34,6 @@ fn the_world_saves_the_game_state_and_restores_it_into_the_shared_copy() {
     let b = Shared::default();
     other.attach(Box::new(GameStore(Arc::clone(&b)))).unwrap();
     other.restore_into(&saved).unwrap();
-    assert_eq!(*lock(&b), *lock(&shared));
+    assert_eq!(*lock(&b), GameState { dirty: rows::Dirty::ALL, ..lock(&shared).clone() });
     assert_eq!(other.sim_hash(), hash);
 }

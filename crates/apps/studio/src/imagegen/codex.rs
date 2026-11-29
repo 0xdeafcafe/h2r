@@ -68,7 +68,8 @@ impl Default for CodexCli {
         CodexCli {
             program: PathBuf::from("codex"),
             home,
-            model: None,
+            // The Codex model that drives the picture tool (`gpt-6.2-astra`, say).
+            model: std::env::var("H2_IMAGEGEN_CODEX_MODEL").ok().filter(|m| !m.is_empty()),
             timeout: TIMEOUT,
         }
     }

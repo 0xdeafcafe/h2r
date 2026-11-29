@@ -66,6 +66,7 @@ An `impl.` name is an implementation switch
 | `skulls-model` | on by default, with the native renderer. The Skulls pages' picture is the focused skull's 3D model from the disc, with its glyph, or a silhouette while locked. `H2_FEATURES=-skulls-model` keeps the game's tinted skull bitmap ([skulls.md](../game/skulls.md#the-model-picture)) |
 | `lobby-options=off` | keeps the retail Quick Options lines in the custom game lobby ([ui-builder.md](../game/ui-builder.md#the-pregame-lobbys-quick-options)); the party lobby's header has its own hook on that update and names the mode either way ([party-lobby.md](../game/party-lobby.md#the-header-and-the-prompt)) |
 | `variant-quick` | on by default, with `lobby-options`. For a variant whose record names a rules script, the custom game lobby's Quick Options lines are the script's `quick` marks, "Label: value" in its order, and Game Setup's "Quick Options..." row opens the `variant-quick` dialog over those marks (greyed for a script with no marks; features `variant-quick-screen` and `variant-quick-row`) ([rules-variants.md](../game/rules-variants.md#quick-options-in-the-lobby)). `H2_FEATURES=-variant-quick` keeps the retail lines and retail's Quick Options screen for every variant; `variants.quick` then answers `shown: false` |
+| `setting-feed` | on by default. The setting setter (`0x2373be`) and getter (`0x2374f0`) answer the setting numbers of our pages (`content/ui/settings/`, `0x1000` and up) from the record, its extension block, the settings store or a list; retail numbers keep the retail body ([adding-ui.md](../game/adding-ui.md#the-setter-and-getter)). `H2_FEATURES=-setting-feed` leaves them to the retail body, which does nothing for them |
 
 ## Build and code generation
 
@@ -118,6 +119,7 @@ the final result through that directory.
 | `H2_STUDIO_REDRAW` | `continuous`: the Studio window draws every turn of its event loop. Unset, it draws on input, agent requests and motion, else every 100 ms (`crates/apps/studio/src/perf.rs`, [agent-api-perf.md](../editor/agent-api-perf.md#redraw)). |
 | `H2_IMAGEGEN` | Studio image source. `openai` uses the Images API with the macOS Keychain generic password under service `openai`. Studio selects it when the key exists and otherwise selects `codex` (Codex CLI with ChatGPT sign-in). `fake` draws an offline test image. See [Generating images](../editor/agent-api-media.md#generating-images). |
 | `H2_IMAGEGEN_MODEL` | OpenAI Images model. Defaults to `gpt-image-1`. |
+| `H2_IMAGEGEN_CODEX_MODEL` | Codex model for the `codex` image source, passed as `--model` (for example `gpt-6.2-astra`). Unset uses Codex's default. |
 | `H2_IMAGEGEN_QUALITY` | OpenAI Images quality. Use `low`, `medium`, `high` or the default `auto`. |
 | `H2_FFMPEG` | Selects the local ffmpeg executable for movie conversion (`crates/formats/movies/src/install.rs`). |
 | `H2_LAB_JOB_ID`, `H2_LAB_JOB_NAME` | The lab passes its run ID (for example, `0007`) and job label to the game for its window title and memory reports. |
@@ -193,7 +195,7 @@ the final result through that directory.
 | `H2_HOST_COVERAGE` | `deploy/host/build.sh --module`: the coverage list for a slim module ([slim host](../live/dedicated-host-build.md#slim-host)) |
 | `H2_LIVE_*` | Live account, server and storage settings (`crates/apps/cli/src/play_live.rs`, `crates/live/live-server/src/standalone.rs`, `crates/live/live-worker/src/settings.rs`). |
 | `H2_XNET_*`, `H2_COOP_*` | XNet endpoint and network diagnostics, co-op overrides and test controls (`crates/live/live-hle/src/network_config.rs`, `crates/extensions/game/src/coop_live.rs`, `crates/apps/cli/src/coop_test_cmd.rs`). |
-| `H2_DATA`, `H2_DISC`, `H2_XBE`, `H2_BENCH_*` | Data directory, local disc and executable inputs, and parameters for individual test or benchmark harnesses. |
+| `H2_DATA`, `H2_DISC`, `H2_XBE`, `H2_BENCH_*`, `H2_REPLACED_OUT` | Data directory, local disc and executable inputs, and parameters for individual test or benchmark harnesses. |
 
 ## Boot runner
 

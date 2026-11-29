@@ -56,6 +56,52 @@ pub fn menu() -> Vec<u8> {
 
 /// An invented interface with the named map's class and template IDs.
 pub fn interface(cache_type: CacheType, name: &str, templates: &[i16]) -> Vec<u8> {
+    interface_set(cache_type, name, templates).build().unwrap().0
+}
+
+/// The setting number of the invented retail `sily`.
+pub const RETAIL_SETTING: u32 = 7;
+/// The invented retail page's id.
+pub const RETAIL_PAGE: u32 = 9;
+
+/// A mainmenu with an invented `goof`: one retail page of one retail
+/// `sily`, and the `unic` the interface has.
+pub fn menu_with_goof() -> Vec<u8> {
+    let mut set = interface_set(CacheType::MainMenu, "mainmenu", &TEMPLATES);
+    let unic = set.find(FourCC(*b"unic"), "ui\\strings").unwrap();
+    let mut sily = Block::zeroed(0x24);
+    sily.put_u32(0, RETAIL_SETTING);
+    sily.tag_ref(8, unic);
+    sily.string_id(0x10, "retail_title");
+    let mut options = Block::zeroed(0xc);
+    options.put_u32(0, 1);
+    options.put_u32(4, 3);
+    options.string_id(8, "retail_label");
+    sily.block(0x1c, 1, options);
+    let sily = add(
+        &mut set,
+        b"sily",
+        "multiplayer\\game_variant_settings\\retail",
+        sily,
+    );
+    let mut refs = Block::zeroed(8);
+    refs.tag_ref(0, sily);
+    let mut pages = Block::zeroed(0x18);
+    pages.put_u32(0, RETAIL_PAGE);
+    pages.block(8, 1, refs);
+    let mut goof = Block::zeroed(0x170);
+    goof.block(0x18, 1, pages);
+    goof.tag_ref(0x20, unic);
+    add(
+        &mut set,
+        b"goof",
+        "multiplayer\\game_variant_settings\\multiplayer_game_settings",
+        goof,
+    );
+    set.build().unwrap().0
+}
+
+fn interface_set(cache_type: CacheType, name: &str, templates: &[i16]) -> TagSet {
     let scenario = format!(r"ui\{name}");
     let mut set = TagSet::new(cache_type, name, &scenario);
     set.globals = add(&mut set, b"matg", "globals", Block::zeroed(0x284));
@@ -101,5 +147,5 @@ pub fn interface(cache_type: CacheType, name: &str, templates: &[i16]) -> Vec<u8
     ) {
         add(&mut set, b"wgtz", "ui\\wgtz_second", wgtz);
     }
-    set.build().unwrap().0
+    set
 }

@@ -158,8 +158,8 @@ the window and the API stay one path.
   on the edited view; `ui.animate` writes a transition's filmstrip PNG
   (docs/game/ui-builder.md "Editing in the editor").
 - **Retail tag edits.** `api/ui_retail.rs` registers `UiRetail` for
-  `ui.hide {id}`, `ui.duplicate {id, rect?, grow?}` and `ui.set_string
-  {id, string, shows?}`, over the same `Action::UiEdit`
+  `ui.hide {id}`, `ui.duplicate {id, rect?, grow?}`, `ui.set_string
+  {id, string, shows?}` and `ui.set_skin {skin}`, over the same `Action::UiEdit`
   (`app/ui_screens/edit/retail_tag.rs`). They edit the retail screen
   `ui.pick {retail}` shows, in the open `mainmenu` map's tag document:
   `ui.hide` parks a text or bitmap block off screen, `ui.duplicate`
@@ -168,7 +168,9 @@ the window and the API stay one path.
   string ID of the title, a text or a button to a string by name, added
   to the map when it has none. `shows` is the stand-in text the picture
   draws for a string the game's code answers at run time; it is the
-  tool's and is not saved. `grow: true` turns on Edit > Allow growing
+  tool's and is not saved. `ui.set_skin` sets the list skin (an index
+  into the shared UI globals' skins) of the shown screen's list in every
+  pane that has one, which moves the list's scroll arrows. `grow: true` turns on Edit > Allow growing
   full blocks first, which a copy into a full block needs. A screen of
   ours, a button to hide, and a widget with no string ID answer
   `REFUSED` with the owner. `ui.edits` lists the blocks added and edited
@@ -187,6 +189,18 @@ the window and the API stay one path.
   `content/ui/retail-edits/`. The game applies files named by
   `screen-edits` items in the UI package at boot
   (docs/game/ui-in-maps.md "Retail edits as data").
+- **Setting rows.** `api/ui_setting.rs` registers `UiSetting` for
+  `ui.setting.add {page, key, title, feed, options, help?, default?,
+  number?, page_id?}`: it writes (or replaces the row `key` of)
+  `content/ui/settings/<page>.yaml` in the checkout
+  (`boot::ui_kit::inject::settings::SettingsDoc`) and lists the page as a
+  `settings` item in `content/ui/package.toml`. A new page takes the next
+  free `page_id` and a new row the next free setting number from 4096.
+  It answers `{path, page, page_id, number, replaced, item_added}`. A
+  number under 4096 or taken by another page, a default that is not an
+  option, or no checkout is `REFUSED`; options that are not a list of
+  `{value, label}` are `INVALID_PARAMS`
+  (docs/game/adding-ui.md "Add a setting row").
 - **HUDs (studio-hud, landed).** `api/hud.rs`: `hud.list` opens a map of
   the source (or a package) in the HUD tool and lists its `nhdt` tags
   and who names them; `hud.read` shows one and gives its widgets

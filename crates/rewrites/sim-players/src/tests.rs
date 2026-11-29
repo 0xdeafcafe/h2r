@@ -1,5 +1,5 @@
 use super::*;
-use guest_layout::player::Player;
+use guest_layout::player::Player as View;
 use guest_layout::{FlatRam, Mem, MemMut};
 
 const BASE: u32 = 0x0040_0000;
@@ -54,10 +54,10 @@ fn import_reads_the_array_and_its_allocation_state() {
     let s = PlayersState::import(&ram).unwrap().unwrap();
     assert_eq!((s.players.len(), s.players.high_water(), s.players.free_scan_start()), (2, 3, 1));
     assert_eq!(s.players.next_salt(), 0xec73);
-    let live: Vec<_> = s.iter().map(|(h, r)| (h.raw(), r.bytes[0], r.bytes[RECORD_SIZE - 1])).collect();
+    let live: Vec<_> = s.iter().map(|(h, r)| (h.raw(), r.bytes[2], r.bytes[RECORD_SIZE + 1])).collect();
     assert_eq!(live, [(0xec70_0000, 1, 1), (0xec72_0002, 3, 3)]);
     assert_eq!((s.globals.addr, s.first_person.addr), (GLOBALS, FIRST));
-    assert_eq!(s.globals.bytes[0xc..0x14], [0, 0, 0, 0, 0xff, 0xff, 0xff, 0xff]);
+    assert_eq!(s.globals.record.bytes[0xc..0x14], [0, 0, 0, 0, 0xff, 0xff, 0xff, 0xff]);
 }
 
 #[test]
@@ -106,15 +106,15 @@ fn scatter_writes_the_state_back_bit_for_bit() {
 #[test]
 fn allocation_follows_datum_new() {
     let mut s = PlayersState::default();
-    let a = s.alloc(PlayerRecord::default()).unwrap();
-    let b = s.alloc(PlayerRecord::default()).unwrap();
+    let a = s.alloc(Player::default()).unwrap();
+    let b = s.alloc(Player::default()).unwrap();
     assert_eq!((a.raw(), b.raw()), (0xec70_0000, 0xec71_0001));
     s.delete(a).unwrap();
-    assert_eq!(s.alloc(PlayerRecord::default()).unwrap().raw(), 0xec72_0000);
+    assert_eq!(s.alloc(Player::default()).unwrap().raw(), 0xec72_0000);
     for _ in 2..16 {
-        s.alloc(PlayerRecord::default()).unwrap();
+        s.alloc(Player::default()).unwrap();
     }
-    assert!(s.alloc(PlayerRecord::default()).is_none());
+    assert!(s.alloc(Player::default()).is_none());
 }
 
 #[test]
@@ -127,7 +127,7 @@ fn encode_decode_round_trips_with_free_slots_in_place() {
     assert_eq!(back.section_hash(), s.section_hash());
     assert_eq!(back.players.next_salt(), 0xec73);
     let mut after = back;
-    assert_eq!(after.alloc(PlayerRecord::default()).unwrap().index(), 1);
+    assert_eq!(after.alloc(Player::default()).unwrap().index(), 1);
 }
 
 #[test]
@@ -152,10 +152,10 @@ fn players_mem_reads_as_the_arena_does() {
     let array = DatumArray::at(guest_layout::global::PLAYERS.pointer(&mem).unwrap().unwrap());
     assert_eq!(array.high_water(&mem).unwrap(), 3);
     assert_eq!(array.active_count(&mem).unwrap(), 2);
-    let p = Player::at(array.data(&mem).unwrap() + 2 * PLAYER_SIZE);
+    let p = View::at(array.data(&mem).unwrap() + 2 * PLAYER_SIZE);
     assert_eq!(p.salt(&mem).unwrap(), 0xec72);
     assert_eq!(p.listed(&mem).unwrap(), true);
-    let free = Player::at(array.data(&mem).unwrap() + PLAYER_SIZE);
+    let free = View::at(array.data(&mem).unwrap() + PLAYER_SIZE);
     assert_eq!(free.listed(&mem).unwrap(), false);
     let fp = guest_layout::global::FIRST_PERSON.pointer(&mem).unwrap().unwrap();
     let mut unit = [0u8; 4];
@@ -173,4 +173,20 @@ fn an_unimported_state_has_no_globals() {
     let mem = PlayersMem::new(&s);
     assert_eq!(guest_layout::global::PLAYER_GLOBALS.pointer(&mem).unwrap(), None);
     assert_eq!(guest_layout::global::FIRST_PERSON.pointer(&mem).unwrap(), None);
+}
+
+/// The typed accessors decode the retail layout, and the globals' fields
+/// follow the block.
+#[test]
+fn the_records_decode_their_fields() {
+    let ram = arena(&[0xec70], 0xec71, 0);
+    let s = PlayersState::import(&ram).unwrap().unwrap();
+    let (_, p) = s.iter().next().unwrap();
+    assert_eq!((p.unit(), p.team(), p.local_user()), (0x0101_0101, 0x01, 0x0101));
+    assert_eq!(s.globals.record.local_users(), [0, u32::MAX, 0, 0]);
+    assert_eq!(Player::UNTYPED, 450);
+    // `from_retail` and `to_retail` are inverses on the datum after its salt.
+    let image = p.to_retail();
+    assert_eq!(&image[..2], [0, 0]);
+    assert_eq!(&Player::from_retail(&image), p);
 }

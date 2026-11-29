@@ -88,7 +88,7 @@ The world layers' load (`layers_load::load_with`: 1, 2, 5, 7, 8, 15, 17 and 20) 
 | `Look: EngineVertexConstant` | a vertex constant the engine computes per draw |
 | `Look: EngineStates` | engine-driven states from a source other than the instance's |
 | `Compile` with a sampler cause (`LayerRefusal::name`) | an animation the sampler cannot apply: render or stage state, a missing texture transform field, a frame under a size constant |
-| `DeviceState`, `NoFinalCombiner` | bump-env, BRDF or reflection texture modes; no final combiner of its own |
+| `DeviceState`, `NoFinalCombiner` | BRDF, `dot_rflct_spec_const` (the eye vector register), or bump-env stages where the draw supplies no structure upload (`Selection::structure`); no final combiner of its own |
 | `State` | blend or depth left to the previous draw |
 | `Compile: per-draw engine inputs` | inputs evaluated per draw (lighting, object functions) |
 
@@ -141,7 +141,7 @@ At guest admission, `GpuWorld::prewarm_fog` and `prewarm_water` request the pipe
 | An engine input mask requests an evaluation whose value reaches no register, fragment selector or render state | the pass can use a static shader |
 | Per-draw engine inputs outside the planar combiner bindings, unsupplied engine textures, animated passes | refused |
 | Engine-driven states from a source other than the instance's scalar 21, or a driven fog colour with the fog on (`engine_states::apply_static`) | refused |
-| A definition without its own final combiner (D3D builds one from the fog and specular states), bump-env/BRDF modes, border addressing | refused |
+| A definition without its own final combiner (D3D builds one from the fog and specular states), BRDF and `dot_rflct_spec_const` modes, bump-env stages without the structure's upload, border addressing | refused |
 | The fog register | not refused: the pass supplies it |
 | A pass that leaves blend to the previous draw while writing colour, or inherits depth writes while depth is enabled | stays on D3D |
 

@@ -8,6 +8,7 @@
 use std::any::Any;
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 
+use guest_layout::memory::MemFault;
 use hooks::{BuildError, Builder, Feature, Manifest, SnapshotPolicy};
 use sim_objects::{EffectTable, LightTable, ObjectTable};
 use sim_players::PlayersState;
@@ -404,14 +405,13 @@ impl Feature for SimWorld {
 /// their slice moves them, so a seam has nothing to copy for them.
 pub const fn seam_held(store: StoreId) -> bool {
     match store {
-        StoreId::Objects | StoreId::Lights | StoreId::Effects | StoreId::Players | StoreId::Physics => true,
+        StoreId::Objects | StoreId::Lights | StoreId::Effects | StoreId::Players | StoreId::Physics | StoreId::Game => true,
         StoreId::Rng
         | StoreId::Anim
         | StoreId::Sound
         | StoreId::Ai
         | StoreId::Scripts
         | StoreId::Ext
-        | StoreId::Game
         | StoreId::Input
         | StoreId::Seats => false,
     }
@@ -420,46 +420,73 @@ pub const fn seam_held(store: StoreId) -> bool {
 /// Before a row: write the dirty slots of each held store in `stores` to
 /// the arena and mark the store clean. A store with no dirty slot costs a
 /// check. The Havok heap has no Rust writer yet, so it is never dirty and
-/// has nothing to scatter. A fault is an arena that is not there (no map
-/// loaded), which [`import_objects`] reads as an empty table too: nothing
-/// is written and the slots stay dirty.
-pub fn scatter_dirty(stores: StoreSet, m: &mut dyn guest_layout::memory::GuestMemory) {
+/// has nothing to scatter. A fault is an arena that is not there, or a
+/// table that disagrees with it: the first is returned after every store
+/// has been tried, and the slots that did not go stay dirty.
+pub fn scatter_dirty(stores: StoreSet, m: &mut dyn guest_layout::memory::GuestMemory) -> Result<(), MemFault> {
+    let mut first = Ok(());
+    let mut note = |r: Result<(), MemFault>| {
+        if first.is_ok() {
+            first = r;
+        }
+    };
+    // The `World` rows' records (`sim_game::rows`) go out before every seam
+    // row, whatever its sets: a row that does not name the game store can
+    // still be followed by a read of the guest's copy.
+    note(engine::game_seam::scatter(m, &sim_game::GAME));
     for store in stores.iter() {
         match store {
             StoreId::Objects => {
                 let t = lock_objects(&OBJECT_TABLE);
-                if t.is_dirty() && t.scatter(&mut *m).is_ok() {
-                    t.clear_dirty();
+                if t.is_dirty() {
+                    let sent = t.scatter(&mut *m);
+                    if sent.is_ok() {
+                        t.clear_dirty();
+                    }
+                    note(sent);
                 }
             }
             StoreId::Lights => {
                 let t = lock_lights(&LIGHT_TABLE);
-                if t.is_dirty() && t.scatter(&mut *m).is_ok() {
-                    t.clear_dirty();
+                if t.is_dirty() {
+                    let sent = t.scatter(&mut *m);
+                    if sent.is_ok() {
+                        t.clear_dirty();
+                    }
+                    note(sent);
                 }
             }
             StoreId::Effects => {
                 let t = lock_effects(&EFFECT_TABLE);
-                if t.is_dirty() && t.scatter(&mut *m).is_ok() {
-                    t.clear_dirty();
+                if t.is_dirty() {
+                    let sent = t.scatter(&mut *m);
+                    if sent.is_ok() {
+                        t.clear_dirty();
+                    }
+                    note(sent);
                 }
             }
             StoreId::Players => {
                 let t = lock_players(&PLAYERS_STATE);
-                if t.players.is_dirty() && t.scatter(&mut *m).is_ok() {
-                    t.players.clear_dirty();
+                if t.players.is_dirty() {
+                    let sent = t.scatter(&mut *m);
+                    if sent.is_ok() {
+                        t.players.clear_dirty();
+                    }
+                    note(sent);
                 }
             }
             _ => {}
         }
     }
+    first
 }
 
 /// After a row: read each held store in `stores` back from the arena. An
 /// import replaces the store's slots, which is right because the guest was
 /// handed the truth before it ran; it leaves the store clean. The objects'
 /// import reads the lights and effects arrays with them.
-pub fn import_stores(stores: StoreSet, m: &dyn guest_layout::memory::GuestMemory) {
+pub fn import_stores(stores: StoreSet, m: &dyn guest_layout::memory::GuestMemory) -> Result<(), MemFault> {
     if stores.contains(StoreId::Objects) {
         import_objects(m, &OBJECT_TABLE);
     } else {
@@ -476,12 +503,19 @@ pub fn import_stores(stores: StoreSet, m: &dyn guest_layout::memory::GuestMemory
     if stores.contains(StoreId::Physics) {
         import_heap(m, &HAVOK_HEAP);
     }
+    // The game store's records and the inputs of the `World` rows: the
+    // players' globals and the engine's are among the inputs, so a row that
+    // writes the players refreshes them too. A fault is returned.
+    if stores.contains(StoreId::Game) || stores.contains(StoreId::Players) {
+        engine::game_seam::import(m, &sim_game::GAME)?;
+    }
+    Ok(())
 }
 
 /// The stores a tick's first seam reads in whole: what the guest wrote
 /// since the last tick (the loader, the frame loop, a hook), so the world
 /// starts the tick equal to the arena.
-pub const TICK_ENTRY: StoreSet = StoreSet::of(&[StoreId::Objects, StoreId::Players]);
+pub const TICK_ENTRY: StoreSet = StoreSet::of(&[StoreId::Objects, StoreId::Players, StoreId::Game]);
 
 #[cfg(test)]
 mod tests {
@@ -541,14 +575,14 @@ mod tests {
     /// out.
     #[test]
     fn the_world_saves_the_players_and_restores_them_into_its_state() {
-        use sim_players::{PlayerRecord, PlayersState};
+        use sim_players::{Player, PlayersState};
 
         let a = Arc::new(Mutex::new(PlayersState::default()));
         let sounds = || Arc::new(Mutex::new(entries::Table::guest()));
         let objects = || Arc::new(Mutex::new(ObjectTable::default()));
         let (first, _) = {
             let mut s = lock_players(&a);
-            (s.alloc(PlayerRecord::default()).unwrap(), s.alloc(PlayerRecord::default()).unwrap())
+            (s.alloc(Player::default()).unwrap(), s.alloc(Player::default()).unwrap())
         };
         lock_players(&a).delete(first).unwrap();
         lock_players(&a).first_person.bytes[4] = 9;
@@ -560,8 +594,8 @@ mod tests {
         assert_eq!(lock_players(&b).encode(), lock_players(&a).encode());
         assert_eq!(world.save(), saved);
         assert_eq!(
-            lock_players(&b).alloc(PlayerRecord::default()),
-            lock_players(&a).alloc(PlayerRecord::default())
+            lock_players(&b).alloc(Player::default()),
+            lock_players(&a).alloc(Player::default())
         );
     }
 

@@ -196,6 +196,14 @@ impl Glue {
                     .filter(|(object, model, _)| seen.insert((object.handle, *model))),
             );
         }
+        // Each record's fade byte, by object and section: below 0xff its
+        // draws take the stipple's pattern for it ([`fade_rows`]).
+        let fades: HashMap<(u32, u16), u8> = extracted
+            .iter()
+            .flat_map(|(object, _, sections)| {
+                sections.iter().map(move |s| ((object.handle, s.section), s.fade))
+            })
+            .collect();
         let mut slot = 0;
         let mut candidates = Vec::new();
         for (object, model, sections) in &extracted {
@@ -349,7 +357,7 @@ impl Glue {
         let view = builder.view().expect("one_frame: objects outside a view");
         let entry = opaque_states();
         // Layers 1 and 17 bind the material bank's c[18] row.
-        let layer_entry = ObjectLayerEntry {
+        let mut layer_entry = ObjectLayerEntry {
             states: opaque_states(),
             c18: entry_states(mem).0.c18,
         };
@@ -372,7 +380,7 @@ impl Glue {
                     .filter(|&m| lit.has(m))
                     .unwrap_or(instance.model);
                 for part in scene.parts_of(instance) {
-                    let draw = lit
+                    let mut draw = lit
                         .plan_part_of(
                             model,
                             scene,
@@ -388,6 +396,7 @@ impl Glue {
                                 instance.model, part.key
                             )
                         });
+                    draw.stipple = fade_rows(mem, &fades, instance.key, part.key.section, 3);
                     draws.push((model, draw));
                 }
             }
@@ -396,10 +405,17 @@ impl Glue {
                 let mut planned = Vec::new();
                 let mut from = Vec::new();
                 for (item, &owner) in scene.items_of(pass).iter().zip(owners) {
-                    let made = lit.plan_layer_item(item.model, *layer, scene, pass, item, &layer_entry).unwrap_or_else(|why| {
+                    let mut made = lit.plan_layer_item(item.model, *layer, scene, pass, item, &layer_entry).unwrap_or_else(|why| {
                         panic!("one_frame: model {:#x} section {} part {} shader {:#x} layer {layer} pass {}: {why:?}",
                             item.model, item.key.section, item.key.part, item.key.shader, item.pass)
                     });
+                    // A pass that writes c[18] leaves its row for the
+                    // items after it that inherit the register.
+                    if let LayerOwner::Object(key) = item.owner {
+                        let rows = fade_rows(mem, &fades, key, item.key.section, *layer);
+                        made.iter_mut().for_each(|draw| draw.stipple = rows);
+                    }
+                    layer_entry.c18 = lit.c18_after(item.model, layer_entry.c18, &made);
                     from.extend(std::iter::repeat_n(owner, made.len()));
                     planned.extend(made.into_iter().map(|draw| (item.model, draw)));
                 }
@@ -488,6 +504,32 @@ impl Glue {
     }
 }
 
+/// The rows a faded record's draw masks with in `layer`
+/// (docs/graphics/native-objects-fade.md): the prologue's pattern for the
+/// record's fade byte (`opaque_material::faded_rows`, from the rest
+/// pattern, every row set) while the stipple is on, which the target mode
+/// call turns on before layers 1 and 3 and off before the later ones
+/// (`0x00015680`). `None` for a solid record, a layer without the stipple
+/// or a fade whose pattern masks nothing. A pattern the x87 modes disagree
+/// on stops by name: the guest's would depend on its control word.
+fn fade_rows(
+    mem: &dyn GuestMemory, fades: &HashMap<(u32, u16), u8>, owner: InstanceKey, section: u16, layer: u8,
+) -> Option<[u32; 32]> {
+    use engine::render_loop::opaque_material::faded_rows;
+    if !matches!(layer, 1 | 3) {
+        return None;
+    }
+    let fade = *fades.get(&(owner.0, section))?;
+    if fade == u8::MAX {
+        return None;
+    }
+    // The guest's MXCSR: nearest, every exception masked.
+    let rows = faded_rows(mem, fade, &[u32::MAX; 32], 0x1f80).unwrap_or_else(|| {
+        panic!("one_frame: object {:#x} fade {fade}: its stipple pattern differs between x87 modes", owner.0)
+    });
+    (rows != [u32::MAX; 32]).then_some(rows)
+}
+
 /// The sorted list's object entries: `planned` (each draw with its
 /// model) grouped by the candidate `from` names for each, in candidate
 /// order, each keyed by `key`.
@@ -527,6 +569,30 @@ mod tests {
         }
         assert_eq!(placed(24), None);
         assert_eq!(placed(31), None);
+    }
+
+    /// A faded record's draws mask with its byte's table pattern in the
+    /// layers the stipple is on for (1 and 3), and in no other.
+    #[test]
+    fn a_faded_record_masks_in_layers_1_and_3_only() {
+        let mut m = guest_layout::testing::FakeGuest::new();
+        m.put_f32(0x0045_dbb4, 0.125).put_f32(0x0045_dbdc, 0.02)
+            .put_f32(0x0044_541c, 2.0).put_f32(0x004b_8494, 1.0)
+            .put_f32(engine::light_constants::constant::ONE, 1.0);
+        for row in 0..32u32 {
+            m.put_u32(0x0048_7288 + 0x80 + 4 * row, 0x0101_0000 | row);
+        }
+        let fades = HashMap::from([((7, 2), 4u8), ((7, 3), u8::MAX)]);
+        let owner = InstanceKey(7);
+        for layer in [1, 3] {
+            let rows = fade_rows(&m, &fades, owner, 2, layer).expect("masks");
+            assert_eq!((rows[0], rows[31]), (0x0101_0000, 0x0101_001f));
+        }
+        for layer in [5, 7, 8, 15, 17, 20] {
+            assert_eq!(fade_rows(&m, &fades, owner, 2, layer), None, "layer {layer}");
+        }
+        assert_eq!(fade_rows(&m, &fades, owner, 3, 3), None, "a solid record");
+        assert_eq!(fade_rows(&m, &fades, owner, 9, 3), None, "a section without a record");
     }
 
     /// Coagulation's 0x13c08 part (layers 3, 10, 11, 12, 13 and 16) draws

@@ -85,7 +85,7 @@ impl Feature for NativeDecalDecorators {
                     mem.ret(cpu, ARG_BYTES)
                 },
             )
-            .context_only();
+            .context_only().replaces_guest();
         b.snapshot(hooks::SnapshotPolicy::Stateless);
         Ok(())
     }

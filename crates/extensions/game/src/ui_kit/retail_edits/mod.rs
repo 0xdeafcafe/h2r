@@ -64,6 +64,11 @@ pub const MAX_NAME: usize = map::build::FIXED_STRING_SLOT - 1;
 /// retail header and footer at a list skin's row height.
 pub const MAX_ROWS: i16 = 12;
 
+/// The highest skin index `set_list_skin` names: the shared UI globals'
+/// skin block (`wigl +0x138`) is far shorter, and the list draw refuses
+/// an index past it.
+pub const MAX_SKIN: i16 = 255;
+
 /// `[top, left, bottom, right]` in UI units, Y up.
 pub type Rect = [i16; 4];
 
@@ -231,6 +236,11 @@ pub enum Edit {
     /// most), in every pane that has a list: the panes of a screen share
     /// one list, so a row count is the screen's, not the file's pane's.
     SetListRows { block: BlockName, rows: i16 },
+    /// Set which list skin the screen's list draws from, an index into
+    /// the shared UI globals' skins (`wigl +0x138`; `0` is the default
+    /// skin), in every pane that has a list. The skin sets where the
+    /// list's scroll arrows sit (the package's `skin` item adds skins).
+    SetListSkin { block: BlockName, skin: i16 },
 }
 
 impl Edit {
@@ -242,6 +252,7 @@ impl Edit {
             Edit::Duplicate { .. } => "duplicate",
             Edit::SetString { .. } => "set_string",
             Edit::SetListRows { .. } => "set_list_rows",
+            Edit::SetListSkin { .. } => "set_list_skin",
         }
     }
 
@@ -252,7 +263,8 @@ impl Edit {
             | Edit::Hide { block }
             | Edit::Duplicate { block, .. }
             | Edit::SetString { block, .. }
-            | Edit::SetListRows { block, .. } => *block,
+            | Edit::SetListRows { block, .. }
+            | Edit::SetListSkin { block, .. } => *block,
         }
     }
 }
@@ -329,8 +341,17 @@ impl EditFile {
                 (Edit::SetListRows { .. }, _) => {
                     return Err(at(format!("{block} is not the list")));
                 }
+                (Edit::SetListSkin { skin, .. }, BlockName::List) => {
+                    if !(0..=MAX_SKIN).contains(skin) {
+                        return Err(at(format!("skin: {skin} is not 0 to {MAX_SKIN}")));
+                    }
+                    continue;
+                }
+                (Edit::SetListSkin { .. }, _) => {
+                    return Err(at(format!("{block} is not the list")));
+                }
                 (_, BlockName::List) => {
-                    return Err(at("the list takes only set_list_rows".into()));
+                    return Err(at("the list takes only set_list_rows and set_list_skin".into()));
                 }
                 _ => {}
             }
@@ -395,7 +416,7 @@ impl EditFile {
                         )));
                     }
                 }
-                Edit::SetListRows { .. } => {}
+                Edit::SetListRows { .. } | Edit::SetListSkin { .. } => {}
             }
         }
         Ok(())
@@ -443,6 +464,7 @@ pub fn to_yaml(file: &EditFile, comment: &str) -> String {
             }
             Edit::SetString { name, .. } => out.push_str(&format!("    name: {name}\n")),
             Edit::SetListRows { rows, .. } => out.push_str(&format!("    rows: {rows}\n")),
+            Edit::SetListSkin { skin, .. } => out.push_str(&format!("    skin: {skin}\n")),
         }
     }
     out

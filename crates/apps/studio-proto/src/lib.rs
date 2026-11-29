@@ -326,6 +326,7 @@ pub mod method {
     pub const UI_SCREENS: &str = "ui.screens";
     pub const UI_PICK: &str = "ui.pick";
     pub const UI_EXPORT_EDITS: &str = "ui.export_edits";
+    pub const UI_SETTING_ADD: &str = "ui.setting.add";
     pub const UI_PRESS: &str = "ui.press";
     pub const UI_WIDGETS: &str = "ui.widgets";
     pub const UI_RENDER: &str = "ui.render";
@@ -347,6 +348,7 @@ pub mod method {
     pub const UI_HIDE: &str = "ui.hide";
     pub const UI_DUPLICATE: &str = "ui.duplicate";
     pub const UI_SET_STRING: &str = "ui.set_string";
+    pub const UI_SET_SKIN: &str = "ui.set_skin";
 
     pub const PAIR_LIST: &str = "pair.list";
     pub const PAIR_STATUS: &str = "pair.status";

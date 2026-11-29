@@ -102,6 +102,22 @@ edits:
         for other in &others {
             ui.files.remove(other);
         }
+        // This map has no `goof`: the setting pages have their own test.
+        let pages: Vec<_> = ui
+            .package
+            .manifest
+            .items
+            .iter()
+            .filter(|item| item.kind == Kind::Settings)
+            .filter_map(|item| item.source.clone())
+            .collect();
+        ui.package
+            .manifest
+            .items
+            .retain(|item| item.kind != Kind::Settings);
+        for page in &pages {
+            ui.files.remove(page);
+        }
         replace_source(&mut ui, &path, edit.into());
         let files = [(
             "invented".into(),
@@ -159,4 +175,63 @@ fn the_cache_key_covers_each_screen_source() {
         replace_source(&mut changed, path, format!("{text}\n# edited\n"));
         assert_ne!(key(&changed), original, "{path}");
     }
+}
+
+#[test]
+fn the_settings_item_adds_our_pages_to_the_goof() {
+    let mut ui = ui_package();
+    ui.package
+        .manifest
+        .items
+        .retain(|item| item.kind == Kind::Settings);
+    let item = ui.package.manifest.items[0].clone();
+    assert_eq!(item.source.as_deref(), Some("settings/more-options.yaml"));
+    ui.files
+        .retain(|path, _| item.source.as_deref() == Some(path.as_str()));
+    let package = Package::new(
+        ui.package.manifest.clone(),
+        Lock::new(
+            ui.files
+                .iter()
+                .map(|(p, b)| (p.clone(), Sha256::of(b)))
+                .collect(),
+        ),
+    )
+    .unwrap();
+    ui.package = package;
+    let fixture = inject::fixture::menu_with_goof();
+    let target = Target {
+        name: "mainmenu",
+        scope: content::package::MapScope::Mainmenu,
+    };
+    assert!(check_package(&ui).is_empty(), "{:?}", check_package(&ui));
+    let (built, report) = build_map(&fixture, std::slice::from_ref(&ui), &target).unwrap();
+    let doc = inject::settings::SettingsDoc::parse(
+        "more-options",
+        std::str::from_utf8(&ui.files["settings/more-options.yaml"]).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(report.added.len(), doc.rows().len());
+    assert_eq!(report.changed.len(), 1, "the goof");
+    let mut rebuilt = Map::from_reader(Cursor::new(&built)).unwrap();
+    rebuilt.validate_checksum().unwrap();
+    let sily: Vec<String> = rebuilt
+        .tags()
+        .iter()
+        .filter(|t| t.group == map::FourCC(*b"sily"))
+        .filter_map(|t| t.name.clone())
+        .filter(|n| n.starts_with(inject::settings::TAG_DIR))
+        .collect();
+    assert_eq!(sily.len(), doc.rows().len());
+    for s in &doc.rows() {
+        assert!(sily.contains(&inject::settings::tag_name("more-options", &s.key)));
+    }
+    // A map with no goof is a named error, not a quiet skip.
+    let err = build_map(
+        &inject::fixture::menu(),
+        std::slice::from_ref(&ui),
+        &target,
+    )
+    .unwrap_err();
+    assert!(err.to_string().contains("goof"), "{err}");
 }
