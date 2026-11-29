@@ -33,6 +33,8 @@ mod light_gather;
 mod light_gather_differential;
 #[path = "lights_colour_differential.rs"]
 mod lights_colour_differential;
+#[path = "lights_lists_differential.rs"]
+mod lights_lists_differential;
 #[path = "light_passes.rs"]
 mod light_passes;
 #[path = "light_passes_differential.rs"]

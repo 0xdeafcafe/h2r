@@ -29,6 +29,7 @@ use crate::sim_tick::{Ledger, Rows, SYSTEMS, Seam, System, WorldLend, WorldRow};
 
 pub mod host;
 pub mod leaves;
+pub mod lists;
 pub mod rows;
 
 /// The row's guest entry.
@@ -38,7 +39,6 @@ pub const ENTRY: u32 = guest_layout::points::LIGHTS_UPDATE.base;
 /// stay in the lift.
 pub const GUEST_CALLS: &[u32] = &[
     rows::LINK.entry,
-    rows::LIST_REMOVE.entry,
     rows::FUNCTION_VALUE.entry,
 ];
 

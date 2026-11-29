@@ -23,10 +23,14 @@
 # the end `177610` is `sim_effects::bodies::retire` and the unlink `1773a0`
 # is `sim_effects::bodies::unlink`, the restart `177260` is `sim_effects::bodies::restart`, the stop `177310` and the release `1771a0` are `sim_effects::lifecycle`, the clear `177460` is `sim_effects::systems::clear`); 3 name the objects, 2 the effects and
 # 1 the RNG. Row 16, the lights, declares
-# thirteen: the link `0xc2d00` (reads lights and objects, writes lights), the
-# list removal `0x1cae40` (reads and writes lights), and six callees that
-# read objects (the owner's function value, source, root, two tests and the
-# source function) beside five that read no store. Rows 1 and 18, the
+# two: the link `0xc2d00` (reads lights and objects, writes lights) and the
+# owner's function value `0xbab40` (reads objects). The list removal
+# `0x1cae40` is `engine::lights_seam::lists::remove`, the owner's root,
+# tests and colour source are `sim_effects::tree`, the evaluator, source
+# function, packed colour and fade curve are `engine::lights_seam::leaves`
+# and the colour curve and blend are `sim_objects::lights::colour`. The
+# lights line left is the link and the checkpoint save's, which reads every
+# store. Rows 1 and 18, the
 # players, declare 10 and 8 (`engine::players_seam::calls`). One per row
 # is storeless transport. The others read the players, objects and stream:
 # 16 lines for each of the three. Rows 6,
@@ -120,7 +124,7 @@ effects = 4
 ai = 3
 scripts = 1
 ext = 3
-lights = 3
+lights = 2
 game = 21
 input = 2
 seats = 27

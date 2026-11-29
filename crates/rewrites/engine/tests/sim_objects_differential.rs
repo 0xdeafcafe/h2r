@@ -2662,6 +2662,7 @@ fn lights(g: &mut Guest, case: u32) {
         // Flags: active, linked, timed, and the two path bits.
         g.set_u16(l + 2, [0x0a, 0x02, 0x08, 0x1a, 0x00, 0x0b, 0x12, 0x0e][((i + case) % 8) as usize]).unwrap();
         word(g, l + 4, 0xe001_0001);
+        word(g, l + 0x10, u32::MAX);
         word(g, l + 0x14, 1000 - 50 * i);
         for (k, v) in [1.0f32, -2.0, 0.5].into_iter().enumerate() {
             f32w(g, l + 0x18 + 4 * k as u32, v * (i + 1) as f32);
@@ -2799,14 +2800,20 @@ fn lights_fake(g: &mut Guest, target: u32, c: &LightsIn) -> Option<LightsOut> {
         }
         t if t == points::LIGHT_LINK.base => {
             // The link: the element's list cell.
+            // The link adds the light to no list here: its cell stays none.
             let h = mix(&[a[0]]);
-            word(g, LIGHT_DATA + (a[0] & 0xffff) * LIGHT_STRIDE + 0x10, h);
+            word(g, LIGHT_DATA + (a[0] & 0xffff) * LIGHT_STRIDE + 0x10, u32::MAX);
             h
         }
+        // The list removal is Rust on the typed side
+        // (`engine::lights_seam::lists::remove`, against its lifted body in
+        // `lights_lists_differential.rs`); the lifted side answers through it
+        // and logs nothing. No light is on a list here: the cell is none.
         0x1cae40 => {
-            let h = mix(&[c.edi, a[0]]);
-            word(g, a[1], h);
-            h
+            let first = g.u32(a[1]).unwrap();
+            engine::lights_seam::lists::remove(g, c.edi, a[0], first).expect("the lists");
+            word(g, a[1], u32::MAX);
+            return Some(out);
         }
         _ => return None,
     };

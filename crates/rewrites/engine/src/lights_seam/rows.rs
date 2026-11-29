@@ -7,10 +7,10 @@
 //! | Callee | Reads | Writes | Called |
 //! |---|---|---|---|
 //! | `c2d00` link | lights, objects | lights | a light that turns on, or whose anchor is POST |
-//! | `1cae40` list removal | lights | lights | a light that leaves the lists |
 //! | `bab40` | objects | none | the owner's function value |
 //!
-//! The owner's root `baf80`, its two tests `b9ce0` and `b9d20` and the colour
+//! The list removal `1cae40` is Rust over the lists in guest memory
+//! ([`super::lists::remove`]), no callee. The owner's root `baf80`, its two tests `b9ce0` and `b9d20` and the colour
 //! source `bad50` are Rust over the objects store (`sim_effects::tree`); the
 //! tag function evaluator `13b390`, the source function `13bb90`, the
 //! packed colour `13bc00` and the fade curve `17ca10` are Rust over the
@@ -45,9 +45,6 @@ const LIGHTS_AND_OBJECTS: StoreSet = set(&[StoreId::Lights, StoreId::Objects]);
 
 /// `c2d00(light)`: links the light into the cluster lists.
 pub const LINK: Callee = Callee { entry: points::LIGHT_LINK.base, name: "light_link", reads: LIGHTS_AND_OBJECTS, writes: LIGHTS };
-/// `1cae40(light, &element[+10])` with the lists in `edi`.
-pub const LIST_REMOVE: Callee =
-    Callee { entry: 0x001c_ae40, name: "light_list_remove", reads: LIGHTS, writes: LIGHTS };
 /// `OBJECT_FUNCTION_VALUE`: an object function's value for the owner.
 pub const FUNCTION_VALUE: Callee = Callee {
     entry: points::OBJECT_FUNCTION_VALUE.base,
@@ -59,7 +56,6 @@ pub const FUNCTION_VALUE: Callee = Callee {
 /// Every callee of the row.
 pub const CALLEES: &[Callee] = &[
     LINK,
-    LIST_REMOVE,
     FUNCTION_VALUE,
 ];
 

@@ -9,9 +9,8 @@
 //! |---|---|---|
 //! | `bab40` OBJECT_FUNCTION_VALUE | stack: owner, function argument `+50`, `&weight` | weight cell |
 //! | `c2d00` | stack: light | the element's list |
-//! | `1cae40` | `edi` `LIGHT_LISTS`, stack: light, `&element[+10]` | the element's list |
 //!
-//! The owner's root `baf80`, tests `b9ce0` and `b9d20` and colour source
+//! The list removal `1cae40` is [`super::lists::remove`]. The owner's root `baf80`, tests `b9ce0` and `b9d20` and colour source
 //! `bad50` are `sim_effects::tree` over the objects store; the evaluator
 //! `13b390`, source `13bb90`, packed colour `13bc00` and fade curve `17ca10`
 //! are [`super::leaves`]; the colour curve `131d60` and blend `131c20` are
@@ -37,12 +36,11 @@ use sim_objects::store::{SharedLights, SharedObjectAccess, SharedObjects, lock_l
 use sim_world::Handle;
 
 use super::leaves;
+use super::lists;
 use super::rows;
 use crate::light_constants::Error;
 use crate::sim_tick::{Callee, Callouts};
 
-/// The light-list owner `1cae40` takes in `edi`.
-const LIGHT_LISTS: u32 = 0x004e_0310;
 /// The object globals; `c0c80` links a light that turns on only when
 /// their first byte is set.
 const PHASE: u32 = 0x004d_e2f4;
@@ -132,12 +130,6 @@ impl<'a> RowHost<'a> {
     fn below(&self, callee: &Callee) -> GuestCall {
         self.c.guest_call_below(callee, SCRATCH)
     }
-
-    /// The element's address in the guest array.
-    fn element(&self, light: Handle) -> u32 {
-        let array = self.u32_at(guest_layout::global::LIGHTS.base);
-        self.u32_at(array + 0x44) + u32::from(light.index()) * lights::STRIDE
-    }
 }
 
 impl LightHost for RowHost<'_> {
@@ -152,12 +144,14 @@ impl LightHost for RowHost<'_> {
         self.adopt(lights);
     }
 
+    /// `1cae40`, in Rust ([`lists::remove`]): the light's cells and elements
+    /// leave the lists in guest memory, and its list cell is none.
     async fn list_remove(&mut self, lights: &mut LightTable, light: Handle, record: u32) {
-        let _ = record;
-        self.publish(lights);
-        let at = self.element(light) + lights::field::LIST as u32;
-        self.go(&rows::LIST_REMOVE, self.c.guest_call(&rows::LIST_REMOVE).edi(LIGHT_LISTS).args([light.raw(), at])).await;
-        self.adopt(lights);
+        self.c
+            .write(|m| lists::remove(m, lists::LIGHT_LISTS, light.raw(), record))
+            .unwrap_or_else(|e| panic!("lights: removing light {:#x} from the lists: {e:?}", light.raw()));
+        let r = lights.get_mut(light).expect("a light the kernel removes is live");
+        r.set_u32(lights::field::LIST, u32::MAX);
     }
 
     fn lifetime(&self, definition: u32) -> u32 {
