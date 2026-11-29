@@ -166,7 +166,7 @@ pub const ORACLES: &[Port] = {
         port(&OBJECT_PRE_UPDATE, "oracle.object_pre_update", Integer, &object_update::PRE, object_update::pre),
         port(&OBJECT_POST_UPDATE, "oracle.object_post_update", Integer, &object_update::POST, object_update::post),
         port(&OBJECT_CHANGE_COLORS, "oracle.object_change_colors", Sse, &colors::SITES, colors::update),
-        // Slice 5: the light record update is a body (`sim_objects::lights`).
+        // Slice 5: the light record update's oracle (the live walk is `lights_seam`).
         port(&LIGHT_RECORD_UPDATE, "oracle.light_record", Sse, light::SITES, light::update),
         // Slice 6a: the unit update's shell is a body (`crate::sim_objects::unit`).
         port(&UNIT_UPDATE, "oracle.unit_update", Integer, &objects::UNIT_SITES, objects::unit),
