@@ -25,11 +25,13 @@
 //! ([`crate::sim_damage_leaves::info_of`]).
 
 use guest_layout::datum::layout::DATA;
+use guest_layout::Datum;
 use guest_layout::entry::{Cx, EntryFuture, EntryResult, GuestCall, Ret};
 use guest_layout::points;
 use guest_layout::RecordImage;
 use hooks::Builder;
 use sim_objects::damage::cleanup::{self, ChildrenHost, UnitDestroyedHost};
+use sim_objects::damage::deplete::{self, DepleteHost};
 use sim_objects::damage::destroyed::{self, DestroyedHost};
 use sim_objects::damage::shield::{self, ShieldHost};
 use sim_objects::damage_update::{DamageBody, at};
@@ -71,8 +73,30 @@ const SHIELD_SUM: u32 = 0xf4;
 /// The damage information's recharge effect.
 const INFO_EFFECT: u32 = 0xb0;
 
+const ANNOUNCE: u32 = 0x000b_8b70;
+const ATTACH: u32 = 0x000b_58c0;
+const CHILD_EFFECT: u32 = 0x000d_bfb0;
+const ITER_BEGIN: u32 = 0x000d_0620;
+const ITER_NEXT: u32 = 0x000d_0690;
+const PARENT_NOTICE: u32 = 0x000b_7360;
+const RECORD_EFFECT: u32 = 0x000d_bc80;
+/// The game-mode record's pointer; its byte `+0xc` is the mode.
+const MODE: u32 = 0x004e_6948;
+/// `d6800`'s frame below the entry's `ESP` (`sub esp, 50` and three
+/// pushes) and where its pieces lie in it: the child iterator and the
+/// `0x34`-byte record (`ESP - 0x4c` and `ESP - 0x34` at entry).
+const DEPLETE_FRAME: u32 = 0x5c;
+const ITERATOR: u32 = 0x14;
+const DEPLETE_RECORD: u32 = 0x2c;
+/// The body fields the depletion reads.
+const ATTACH_WORD: u32 = 0xd4;
+const CHILD_WORD: u32 = 0x1fc;
+
 /// The points whose lifted bodies these replace.
-pub const REPLACED: [&points::Point; 4] = [
+pub const REPLACED: [&points::Point; 7] = [
+    &points::DAMAGE_REPORT,
+    &points::DAMAGE_DEPLETE,
+    &points::DAMAGE_AREA,
     &points::DAMAGE_SHIELD_DEPLETED,
     &points::DAMAGE_DESTROYED,
     &points::DAMAGE_CHILDREN_DETACHED,
@@ -81,7 +105,28 @@ pub const REPLACED: [&points::Point; 4] = [
 
 /// The guest functions the entries call out to, declared so the lift keeps
 /// them (docs/lifter/lift-pruning.md, "The replaced list").
-pub const GUEST_CALLS: &[u32] = &[RECHARGE_EFFECT, SHIELD_EFFECT, DEPLETE, SECTION_EFFECT, FINISH, CHILD_TEST, PLACE, SPAWN];
+pub const GUEST_CALLS: &[u32] = &[
+    RECHARGE_EFFECT,
+    SHIELD_EFFECT,
+    DEPLETE,
+    SECTION_EFFECT,
+    FINISH,
+    CHILD_TEST,
+    PLACE,
+    SPAWN,
+    ANNOUNCE,
+    ATTACH,
+    CHILD_EFFECT,
+    ITER_BEGIN,
+    ITER_NEXT,
+    PARENT_NOTICE,
+    RECORD_EFFECT,
+];
+
+/// The area pass's callees, kept with the others.
+pub const AREA_CALLS: &[u32] = area::CALLS;
+/// The report pass's callees.
+pub const REPORT_CALLS: &[u32] = report::CALLS;
 
 fn fault<T>(what: &str, at: u32, r: Result<T, guest_layout::memory::MemFault>) -> T {
     r.unwrap_or_else(|e| panic!("damage appliers: {what} {at:#x}: {e:?}"))
@@ -313,6 +358,197 @@ async fn unit_destroyed_entry(cx: Cx) -> EntryResult {
     Ok(Ret::new(eax, 4))
 }
 
+/// The live host of `d6800`.
+struct DepleteCalls {
+    cx: Cx,
+    object: Datum,
+    scratch: Scratch,
+}
+
+impl DepleteCalls {
+    fn field(&self, handle: Datum, at: u32) -> u32 {
+        body_of(&self.cx, handle.raw()).wrapping_add(at)
+    }
+
+    fn u8_of(&self, handle: Datum, at: u32) -> u8 {
+        let a = self.field(handle, at);
+        fault("read", a, self.cx.read(|m| m.u8(a)))
+    }
+
+    fn u16_of(&self, handle: Datum, at: u32) -> u16 {
+        let a = self.field(handle, at);
+        fault("read", a, self.cx.read(|m| m.u16(a)))
+    }
+
+    fn u32_of(&self, handle: Datum, at: u32) -> u32 {
+        word_of(&self.cx, self.field(handle, at))
+    }
+
+    fn record_at(&self) -> u32 {
+        self.scratch.at(DEPLETE_RECORD)
+    }
+
+    async fn go(&mut self, what: &str, c: GuestCall) -> u32 {
+        call(&self.cx, what, self.scratch.below(c)).await.eax
+    }
+}
+
+impl DepleteHost for DepleteCalls {
+    fn body_address(&self, object: Datum) -> u32 {
+        body_of(&self.cx, object.raw())
+    }
+
+    fn mode_is_silent(&self) -> bool {
+        let record = word_of(&self.cx, MODE).wrapping_add(0x0c);
+        fault("read", record, self.cx.read(|m| m.u8(record))) == deplete::MODE_SILENT
+    }
+
+    fn flag_byte(&self, object: Datum) -> u8 {
+        self.u8_of(object, FLAGS)
+    }
+
+    fn flag_word(&self, object: Datum) -> u16 {
+        self.u16_of(object, FLAGS)
+    }
+
+    fn or_flag_byte(&mut self, object: Datum, bits: u8) {
+        let at = self.field(object, FLAGS);
+        let v = fault("read", at, self.cx.read(|m| m.u8(at))) | bits;
+        fault("write", at, self.cx.write(|m| m.write(at, &[v])));
+    }
+
+    fn or_flag_high(&mut self, object: Datum, bits: u8) {
+        let at = self.field(object, FLAGS + 1);
+        let v = fault("read", at, self.cx.read(|m| m.u8(at))) | bits;
+        fault("write", at, self.cx.write(|m| m.write(at, &[v])));
+    }
+
+    fn kind(&self, object: Datum) -> u8 {
+        self.u8_of(object, KIND)
+    }
+
+    fn attach_word(&self, object: u32) -> u32 {
+        self.u32_of(object, ATTACH_WORD)
+    }
+
+    fn first_child(&self, object: u32) -> u32 {
+        self.u32_of(object, 0x10)
+    }
+
+    fn next_sibling(&self, object: u32) -> u32 {
+        self.u32_of(object, 0x0c)
+    }
+
+    fn parent(&self, object: u32) -> u32 {
+        self.u32_of(object, 0x14)
+    }
+
+    fn word_1fc(&self, object: Datum) -> u16 {
+        self.u16_of(object, CHILD_WORD)
+    }
+
+    fn info(&mut self) -> u32 {
+        crate::sim_damage_leaves::info_of(&self.cx, self.object.raw())
+    }
+
+    fn count(&self, info: u32) -> i32 {
+        word_of(&self.cx, info.wrapping_add(SECTION_COUNT)) as i32
+    }
+
+    fn section_flags(&self, info: u32, index: u32) -> u8 {
+        let sections = word_of(&self.cx, info.wrapping_add(SECTIONS));
+        let at = sections.wrapping_add(index.wrapping_mul(SECTION_SIZE)).wrapping_add(4);
+        fault("read", at, self.cx.read(|m| m.u8(at)))
+    }
+
+    fn clear_record(&mut self) {
+        let at = self.record_at();
+        fault("write", at, self.cx.write(|m| m.write(at, &[0u8; RECORD_SIZE])));
+    }
+
+    fn record(&self) -> [u8; RECORD_SIZE] {
+        let at = self.record_at();
+        let bytes = fault("read", at, self.cx.read(|m| m.bytes(at, RECORD_SIZE)));
+        let mut out = [0u8; RECORD_SIZE];
+        out.copy_from_slice(&bytes);
+        out
+    }
+
+    fn set_record_flags(&mut self, v: u32) {
+        let at = self.record_at().wrapping_add(0x30);
+        fault("write", at, self.cx.write(|m| m.write(at, &v.to_le_bytes())));
+    }
+
+    fn iter_owner(&self) -> Datum {
+        Datum(word_of(&self.cx, self.scratch.at(ITERATOR + 0x10)))
+    }
+
+    fn iter_word(&self) -> u16 {
+        let at = self.scratch.at(ITERATOR + 0x14);
+        fault("read", at, self.cx.read(|m| m.u16(at)))
+    }
+
+    async fn announce(&mut self) {
+        let c = GuestCall::new(ANNOUNCE).esi(self.object.raw());
+        self.go("damage announce b8b70", c).await;
+    }
+
+    async fn attach(&mut self, word: Datum) {
+        self.go("damage attach b58c0", GuestCall::new(ATTACH).args([word.raw(), 1])).await;
+    }
+
+    async fn section_effect(&mut self, info: u32, owner: u32, index: u32) {
+        let record = self.record_at();
+        let c = GuestCall::new(SECTION_EFFECT).args([info, self.object.raw(), owner, index, record]);
+        self.go("damage section effect dae60", c).await;
+    }
+
+    async fn child_effect(&mut self, child: Datum, owner: u32) {
+        let c = GuestCall::new(CHILD_EFFECT).esi(owner).edi(child.raw()).args([0, 0, 0]);
+        self.go("damage child effect dbfb0", c).await;
+    }
+
+    async fn shield_depleted(&mut self) {
+        // `d6a70` runs as Rust, in a frame below this one's.
+        let scratch = Scratch { base: self.scratch.base.wrapping_sub(0x10), bytes: self.scratch.bytes + 0x10 };
+        let mut host = ShieldCalls::open(&self.cx, self.object.raw());
+        host.scratch = scratch;
+        shield::shield_depleted(&mut host, self.object.raw() & 0xffff).await;
+    }
+
+    async fn iter_begin(&mut self, parent: Datum) {
+        let c = GuestCall::new(ITER_BEGIN).eax(parent.raw()).ebx(self.scratch.at(ITERATOR));
+        self.go("damage iterator d0620", c).await;
+    }
+
+    async fn iter_next(&mut self) -> bool {
+        let c = GuestCall::new(ITER_NEXT).edx(self.scratch.at(ITERATOR));
+        self.go("damage iterator d0690", c).await & 0xff != 0
+    }
+
+    async fn parent_notice(&mut self, parent: Datum) {
+        self.go("damage parent notice b7360", GuestCall::new(PARENT_NOTICE).eax(parent.raw())).await;
+    }
+
+    async fn record_effect(&mut self, a: u32, b: u32) -> u32 {
+        let c = GuestCall::new(RECORD_EFFECT).args([self.object.raw(), a, b]);
+        self.go("damage record effect dbc80", c).await
+    }
+
+    async fn finish(&mut self) -> u32 {
+        self.go("damage finish b8540", GuestCall::new(FINISH).args([self.object.raw()])).await
+    }
+}
+
+/// `d6800 (object: stack 0, owner: stack 1, notify: stack 2, record: stack
+/// 3)`; `ret 10h`.
+async fn deplete_entry(cx: Cx) -> EntryResult {
+    let (object, owner, notify, record) = (cx.arg(0)?, cx.arg(1)?, cx.arg(2)?, cx.arg(3)?);
+    let mut host = DepleteCalls { cx: cx.clone(), object: Datum(object), scratch: Scratch::new(&cx, DEPLETE_FRAME) };
+    let eax = deplete::deplete(&mut host, Datum(object), owner, notify as u8, record as u8).await;
+    Ok(Ret::new(eax, 16))
+}
+
 /// `d6bc0 (object: stack 0) -> eax`; `ret 4`.
 async fn destroyed_entry(cx: Cx) -> EntryResult {
     let object = cx.arg(0)?;
@@ -332,6 +568,13 @@ async fn shield_depleted(cx: Cx) -> EntryResult {
 
 pub(crate) fn install(b: &mut Builder) {
     b.calls_guest_slice(GUEST_CALLS);
+    b.calls_guest_slice(AREA_CALLS);
+    b.calls_guest_slice(REPORT_CALLS);
+    b.raw().implement_async(&points::DAMAGE_REPORT, LABEL, |cx| -> EntryFuture { Box::pin(report::entry(cx)) }).replaces_guest();
+    b.raw().implement_async(&points::DAMAGE_AREA, LABEL, |cx| -> EntryFuture { Box::pin(area::entry(cx)) }).replaces_guest();
+    b.raw()
+        .implement_async(&points::DAMAGE_DEPLETE, LABEL, |cx| -> EntryFuture { Box::pin(deplete_entry(cx)) })
+        .replaces_guest();
     b.raw()
         .implement_async(&points::DAMAGE_SHIELD_DEPLETED, LABEL, |cx| -> EntryFuture { Box::pin(shield_depleted(cx)) })
         .replaces_guest();
@@ -345,6 +588,9 @@ pub(crate) fn install(b: &mut Builder) {
         .implement_async(&points::DAMAGE_UNIT_DESTROYED, LABEL, |cx| -> EntryFuture { Box::pin(unit_destroyed_entry(cx)) })
         .replaces_guest();
 }
+
+mod area;
+mod report;
 
 #[cfg(test)]
 mod tests;

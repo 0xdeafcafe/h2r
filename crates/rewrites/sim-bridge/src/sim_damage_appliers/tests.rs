@@ -200,3 +200,5 @@ fn the_typed_unit_destruction_matches_the_lifted_one() {
         }
     }
 }
+
+mod deplete;
