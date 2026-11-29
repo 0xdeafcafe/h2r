@@ -139,6 +139,7 @@ fn build(roots: &Roots, p: &P) -> Reply {
         "unchanged": wrote.unchanged,
         "took_ms": started.elapsed().as_millis() as u64,
         "receipt": built.receipt,
+        "cache": built.cache,
     }))
 }
 

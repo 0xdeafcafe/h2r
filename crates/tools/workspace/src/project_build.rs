@@ -12,6 +12,10 @@
 //! | 5 | the other items the map takes (not `tag`: those are the authored layer), applied as the game applies them ([`crate::build_map`]) | the same |
 //! | 6 | read it back; tag memory against the bound for its type | the same |
 //!
+//! The incremental cache ([`crate::cache`]) sees every tag step 2 reads
+//! and gives the last output back whole when the build key and the tree's
+//! inputs are the last build's (then steps 2 to 6 do not run).
+//!
 //! A map with a `ground` file does not build from the tree: the error says
 //! so. [`write`] puts the map in the derived map package
 //! `<data>/maps/<name>/` the disc build writes too (one whole map,
@@ -32,6 +36,7 @@ use tags::repo::build::onto_retail_adding;
 use tags::repo::{BuildOptions, LooseTag, RawRes, TagKey, TagRepo, TagSource, closure, to_tag_set};
 
 use crate::build::Target;
+use crate::cache::{BuildCache, Kept, KeptKit, kits_identity};
 use crate::edits::{Override, key_text};
 use crate::maps::{MapPackage, Mode, TREE_KEY, derived_manifest, restrict, taken_by};
 use crate::onto::scope_of_bytes;
@@ -187,6 +192,8 @@ pub struct Built {
     pub project: Project,
     pub bytes: Vec<u8>,
     pub receipt: Receipt,
+    /// What the incremental cache did ([`crate::cache`]).
+    pub cache: crate::cache::Report,
 }
 
 fn listed(what: &str, items: Vec<String>) -> ProjectError {
@@ -446,6 +453,24 @@ pub fn build(roots: &Roots, file: &ProjectFile, tools: &Tools<'_>) -> Result<Bui
     let memory_max = map::writer::max_metadata_size(m.cache_type())
         .map_err(|e| invalid(format!("the tag memory bound: {e}")))?;
     let key = build_key(project, &opened, &kits, &taken, &m.to_text(), &header);
+    let mut cache = BuildCache::for_build(
+        roots,
+        &project.name,
+        &top,
+        &project.base,
+        &opened.layers,
+        kits_identity(kits.iter().map(|k| (k.name(), k.fingerprint()))),
+    )?;
+    if let Some((kept, bytes)) = cache.output(&key) {
+        let cache = cache.save()?;
+        let receipt = receipt_of(key, file, &opened, kept, &taken, &bytes, memory_max);
+        return Ok(Built {
+            project: project.clone(),
+            bytes,
+            receipt,
+            cache,
+        });
+    }
 
     let mut closure_len = 0;
     let mut rebuilt = Vec::new();
@@ -460,6 +485,9 @@ pub fn build(roots: &Roots, file: &ProjectFile, tools: &Tools<'_>) -> Result<Bui
                         "tags the tree does not hold exactly, which a fresh build refuses",
                         bad,
                     ));
+                }
+                for t in &c.tags {
+                    cache.note(t);
                 }
                 let low_detail = match &m.low_detail {
                     Some(h) => Some(top.raw_by_hash(h)?),
@@ -502,6 +530,11 @@ pub fn build(roots: &Roots, file: &ProjectFile, tools: &Tools<'_>) -> Result<Bui
             };
             let (set, report) =
                 onto_retail_adding(tags::schema::Schema::builtin(), retail, &mut only, &add)?;
+            for k in &keys {
+                if let Some(t) = opened.stack.read(k)? {
+                    cache.note(&t);
+                }
+            }
             let mut stuck = Vec::new();
             for k in keys.iter().filter(|k| base_keys.contains(*k)) {
                 match set.find(k.group, &k.path).and_then(|id| set.tag(id)) {
@@ -596,8 +629,47 @@ pub fn build(roots: &Roots, file: &ProjectFile, tools: &Tools<'_>) -> Result<Bui
             "tag memory {memory_size:#x} is over the bound {memory_max:#x} for its type"
         )));
     }
+    let kept = Kept {
+        kits: ran
+            .into_iter()
+            .map(|k| KeptKit {
+                name: k.name,
+                fingerprint: k.fingerprint,
+                added: k.added,
+                notes: k.notes,
+            })
+            .collect(),
+        closure: closure_len,
+        rebuilt,
+        added,
+        memory_size,
+        ..Kept::default()
+    };
+    cache.keep_output(&key, kept.clone(), &bytes)?;
+    let cache = cache.save()?;
+    let receipt = receipt_of(key, file, &opened, kept, &taken, &bytes, memory_max);
+    Ok(Built {
+        project: project.clone(),
+        bytes,
+        receipt,
+        cache,
+    })
+}
+
+/// The receipt of a build of `file`'s project, or of the output the cache
+/// gave for it: what the build's work made is in `kept`.
+fn receipt_of(
+    key: String,
+    file: &ProjectFile,
+    opened: &Opened,
+    kept: Kept,
+    taken: &[crate::Loaded],
+    bytes: &[u8],
+    memory_max: u32,
+) -> Receipt {
+    let project = &file.project;
     let stack = &opened.stack;
-    let receipt = Receipt {
+    Receipt {
         key,
         project: project.name.clone(),
         package: file.package.clone(),
@@ -613,23 +685,27 @@ pub fn build(roots: &Roots, file: &ProjectFile, tools: &Tools<'_>) -> Result<Bui
         edit_files: stack.files().iter().map(|f| f.name.clone()).collect(),
         edited: stack.edited().iter().map(key_text).collect(),
         overrides: stack.overrides().to_vec(),
-        kits: ran,
-        closure: closure_len,
-        rebuilt,
-        added,
+        kits: kept
+            .kits
+            .into_iter()
+            .map(|k| KitRan {
+                name: k.name,
+                fingerprint: k.fingerprint,
+                added: k.added,
+                notes: k.notes,
+            })
+            .collect(),
+        closure: kept.closure,
+        rebuilt: kept.rebuilt,
+        added: kept.added,
         taken: taken
             .iter()
             .map(|p| p.package.manifest.package.id.clone())
             .collect(),
         file_size: bytes.len() as u64,
-        memory_size,
+        memory_size: kept.memory_size,
         memory_max,
-    };
-    Ok(Built {
-        project: project.clone(),
-        bytes,
-        receipt,
-    })
+    }
 }
 
 /// Where [`write`] put a build.

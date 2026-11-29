@@ -72,6 +72,7 @@ pub mod authored;
 mod bitmap;
 mod build;
 mod builders;
+pub mod cache;
 mod convert;
 pub mod converted;
 pub mod delta;
@@ -102,6 +103,8 @@ mod screens;
 mod tagitem;
 mod unpin;
 
+#[cfg(test)]
+mod cache_tests;
 #[cfg(test)]
 mod convert_tests;
 #[cfg(test)]

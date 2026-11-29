@@ -6,10 +6,11 @@ use std::path::{Path, PathBuf};
 
 use map::FourCC;
 use tags::defs::{Defs, Val, decode, default_record, encode};
-use tags::repo::store::Manifest;
+use tags::repo::store::{Manifest, MapRecord};
 use tags::repo::{Body, LooseTag, Node, Region, TagKey, TagRepo, TagSource, Tree, Value};
 
 use crate::authored::{COMPLETE_FILE, GENERATED_DIR, InMemory};
+use crate::cache;
 use crate::edits::{Edited, Origin};
 use crate::layer::Layered;
 use crate::maps::{BaseMaps, MapSpec, Mode, NoFresh, TREE_KEY, build_maps_held, held_in};
@@ -554,6 +555,56 @@ fn kits_run_in_order_and_one_that_lays_out_the_map_must_be_last() {
 }
 
 #[test]
+fn the_cache_rebuilds_one_entry_for_one_changed_tag_and_gives_the_same_bytes() {
+    let d = dirs("cache", false);
+    // The output is reused only over a tree with an extraction record.
+    let record = MapRecord {
+        file: "invented".into(),
+        ..Default::default()
+    };
+    TagRepo::open(&d.roots.tree)
+        .unwrap()
+        .record_map(BASE, record)
+        .unwrap();
+    local_project(&d, "p", "kits = [\"adds\"]\n");
+    let t = tools(&[&Adds]);
+    let f = load(&d.roots, "p").unwrap();
+    let first = build(&d.roots, &f, &t).unwrap();
+    assert!(!first.cache.output_reused);
+    assert_eq!(first.cache.rebuilt, first.receipt.closure);
+    assert!(
+        cache::dir_of(&d.roots, "p")
+            .join(cache::OUTPUT_FILE)
+            .is_file()
+    );
+
+    let again = build(&d.roots, &f, &t).unwrap();
+    assert!(again.cache.output_reused, "{:?}", again.cache);
+    assert_eq!(again.bytes, first.bytes);
+    assert_eq!(again.receipt.key, first.receipt.key);
+    assert_eq!(again.receipt.closure, first.receipt.closure);
+    assert_eq!(again.receipt.memory_size, first.receipt.memory_size);
+
+    write(&d.roots.workspace().join("edits/p.yaml"), &set_a(3.0));
+    let f = load(&d.roots, "p").unwrap();
+    let edited = build(&d.roots, &f, &t).unwrap();
+    assert!(!edited.cache.output_reused);
+    assert_eq!(edited.cache.changed, vec![format!("jpt!:{A}")]);
+    assert_eq!(
+        (edited.cache.rebuilt, edited.cache.reused),
+        (1, first.receipt.closure - 1)
+    );
+    assert_ne!(edited.bytes, first.bytes);
+
+    // Without the cache: the same bytes.
+    std::fs::remove_dir_all(cache::dir_of(&d.roots, "p")).unwrap();
+    let uncached = build(&d.roots, &f, &t).unwrap();
+    assert_eq!(uncached.cache.reused, 0);
+    assert_eq!(uncached.bytes, edited.bytes);
+    assert_eq!(uncached.receipt.key, edited.receipt.key);
+}
+
+#[test]
 fn an_onto_build_needs_the_base_maps_skeleton_by_name() {
     let d = dirs("onto", false);
     let dir = d.roots.data.join("packages/p");
@@ -619,6 +670,7 @@ fn a_tree_build_is_the_map_package_prepare_keeps_for_a_map_naming_edits() {
         project: f.project.clone(),
         bytes: vec![1, 2, 3, 4],
         receipt,
+        cache: Default::default(),
     };
     let wrote = write_build(&d.roots, &built).unwrap();
     assert_eq!(wrote.file, "p.map");
