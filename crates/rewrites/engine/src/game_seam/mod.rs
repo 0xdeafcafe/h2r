@@ -43,13 +43,13 @@ pub mod timers;
 
 /// The guest functions the rows call that are not another module's list
 /// ([`rounds::GUEST_CALLS`], [`policy::GUEST_CALLS`]): the AI's notice, the
-/// end fade, the engine's update and the results' two calls.
+/// end fade, the results' two calls.
 pub const GUEST_CALLS: &[u32] =
-    &[timers::AI_NOTICE, crate::tick_phases::sound_classes::END_FADE, engine::ENTRY, results::TIME, results::STANDINGS];
+    &[timers::AI_NOTICE, crate::tick_phases::sound_classes::END_FADE, results::TIME, results::STANDINGS];
 
 /// Every row entry this module serves.
 pub const ENTRIES: &[u32] =
-    &[timers::ENTRY, check::ENTRY, fade::ENTRY, clock::ENTRY, engine::ENTRY, results::ENTRY, rounds::ENTRY, save::ENTRY];
+    &[timers::ENTRY, check::ENTRY, fade::ENTRY, clock::ENTRY, results::ENTRY, rounds::ENTRY, save::ENTRY];
 
 /// The `SYSTEMS` row at `entry`, when it is one of [`ENTRIES`].
 pub fn row(entry: u32) -> Option<&'static System> {
@@ -70,7 +70,7 @@ pub fn import_for(entry: u32, m: &dyn GuestMemory, g: &Mutex<GameState>) -> Resu
         clock::ENTRY => clock::import(m, g),
         timers::ENTRY => timers::import(m, g),
         check::ENTRY | fade::ENTRY => check::import(m, g),
-        engine::ENTRY | results::ENTRY | rounds::ENTRY | save::ENTRY => import(m, g),
+        results::ENTRY | rounds::ENTRY | save::ENTRY => import(m, g),
         _ => panic!("game_seam: {entry:#x} is not one of ENTRIES"),
     }
 }
