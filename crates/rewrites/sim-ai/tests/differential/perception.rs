@@ -167,6 +167,8 @@ pub fn cases() -> Vec<Case> {
         sim_ai::case!(0x267680, "a reference to a biped", seed: with_hold, args: Args::none().with_reg(Reg::Eax, 0), compare: [Ret]),
         sim_ai::case!(0x26b7a0, "a hostile prop in a clump, first time", seed: with_hostile_clump, args: Args::none().with_reg(Reg::Eax, 0).with_reg(Reg::Ecx, 0).with_stack(0, 0).with_mem(Slot::Stack(1), &[0]).with_mem(Slot::Stack(2), &[0]).with_mem(Slot::Stack(3), &[0]), compare: [Ret, Mem, Props, Clumps]),
         sim_ai::case!(0x26b7a0, "a prop that is not hostile", seed: with_clump, args: Args::none().with_reg(Reg::Eax, 0).with_reg(Reg::Ecx, 0).with_stack(0, 0).with_mem(Slot::Stack(1), &[0]).with_mem(Slot::Stack(2), &[0]).with_mem(Slot::Stack(3), &[0]), compare: [Ret, Mem, Props, Clumps]),
+        sim_ai::case!(0x25d810, "a none object", seed: lone, args: Args::none().with_reg(Reg::Eax, u32::MAX).with_stack(0, 0).with_stack(1, 1), compare: [Ret]),
+        sim_ai::case!(0x25d810, "the actor's reference to its object", seed: with_ref, args: Args::none().with_reg(Reg::Eax, 5).with_stack(0, 0).with_stack(1, 0), compare: [Ret, Props, PropRefs]),
         sim_ai::case!(0x25c170, "arrays made", seed: |_| {}, args: Args::none(), compare: [Props, PropRefs, Tracks]),
     ]
 }

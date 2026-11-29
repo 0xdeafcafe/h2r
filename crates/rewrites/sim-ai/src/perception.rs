@@ -56,6 +56,7 @@ pub const PORTS: &[Port] = &[
     (0x25d700, "perception::f25d700"),
     (0x25d740, "perception::f25d740"),
     (0x25d770, "perception::f25d770"),
+    (0x25d810, "perception::f25d810"),
     (0x25d970, "perception::f25d970"),
     (0x25d9b0, "perception::f25d9b0"),
     (0x25da00, "perception::f25da00"),
@@ -1503,4 +1504,53 @@ pub fn f26b7a0(cx: &mut AiCx, prop: u32, clump: u32, mode: u8) -> (u8, u8, u8) {
     c.set_o30(1);
     l2::prop_mut(&mut cx.ai, prop).set_o30(1);
     (o23, u8::from(c30 == 0), third)
+}
+
+/// `25d810` (`eax` an object, stack 0 an actor, stack 1 a flag byte): the actor's prop reference to the
+/// object, none (all ones) when it has none; with the flag, an active actor in a clump gets one made
+/// (`26ace0`, mode 3) when it has none, and the new reference's prop's float `+0x10` is the tick plus a
+/// minute's worth (the tick rate times 60). An object that is the actor's own (`1e3480` is the actor) or
+/// none has no reference. A reference is the object's when it is of it, or when its prop's byte `+0x22`
+/// is set and the prop's actor (`+0x1c`, not none) is the actor that owns the object.
+pub async fn f25d810(cx: &mut AiCx<'_>, object: u32, actor: Handle, flag: bool) -> u32 {
+    if object == NONE {
+        return NONE;
+    }
+    let owner = x::ai::f1e3480(cx, object).await;
+    if owner == actor.raw() {
+        return NONE;
+    }
+    let mut at = cx.actor(actor).prop_refs();
+    while at != NONE {
+        let (prop, robject, next) = {
+            let r = l2::prop_ref(&cx.ai, at);
+            (r.prop(), r.object(), r.next())
+        };
+        let (o22, pactor) = {
+            let p = l2::prop(&cx.ai, prop);
+            (p.o22(), p.actor())
+        };
+        if robject == object || (o22 != 0 && pactor != NONE && pactor == owner) {
+            return at;
+        }
+        at = next;
+    }
+    if !flag {
+        return NONE;
+    }
+    let (active, clump) = {
+        let a = cx.actor(actor);
+        (a.active(), a.clump())
+    };
+    if active == 0 || clump == NONE {
+        return NONE;
+    }
+    let made = x::ai::f26ace0(cx, object, actor, 3).await;
+    if made != NONE {
+        let prop = l2::prop_ref(&cx.ai, made).prop();
+        let rate = i32::from(cx.tick.rate_hz as i16);
+        let until = rate.wrapping_mul(0x3c).wrapping_add(cx.tick.tick as i32);
+        l2::prop_mut(&mut cx.ai, prop).set_o10(until as u32);
+    }
+    made
 }

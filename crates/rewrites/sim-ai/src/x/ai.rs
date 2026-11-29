@@ -197,10 +197,18 @@ pub fn f25d740(cx: &mut AiCx, reference: sim_world::Handle) -> Option<Handle> {
     }
 }
 
-/// `25d810` (`eax` an object, stack 0 an actor, stack 1 a flag): the actor's prop reference to
-/// the object, made when the flag is set and it has none; none (all ones) when it has none.
+/// `25d810` (`eax` an object, stack 0 an actor, stack 1 a flag byte): the actor's prop reference to
+/// the object, made when the flag is set and it has none; none (all ones) when it has none (lane 2's
+/// port, `perception::f25d810`).
 pub async fn f25d810(cx: &mut AiCx<'_>, object: u32, actor: Handle, flag: u32) -> u32 {
-    call(cx, 0x25d810, &[(Reg::Eax, object)], &[actor.raw(), flag]).await.eax
+    crate::perception::f25d810(cx, object, actor, flag as u8 != 0).await
+}
+
+/// `26ace0` (`eax` an object, stack 0 an actor, stack 1 a mode): makes the actor's clump's prop
+/// reference to the object (the prop found in the clump, or made) and returns its handle, none (all
+/// ones) when there is none to make.
+pub async fn f26ace0(cx: &mut AiCx<'_>, object: u32, actor: Handle, mode: u32) -> u32 {
+    call(cx, 0x26ace0, &[(Reg::Eax, object)], &[actor.raw(), mode]).await.eax
 }
 
 /// `264210` (`esi` a prop reference, `edi` an actor): the reference's track is refreshed.
