@@ -63,6 +63,14 @@ mod sim_effects_differential;
 mod sim_objects_differential;
 #[path = "sim_havok_differential.rs"]
 mod sim_havok_differential;
+#[path = "sim_havok_halo_callback_differential.rs"]
+mod sim_havok_halo_callback_differential;
+#[path = "sim_havok_halo_contacts_differential.rs"]
+mod sim_havok_halo_contacts_differential;
+#[path = "sim_havok_halo_effects_differential.rs"]
+mod sim_havok_halo_effects_differential;
+#[path = "sim_havok_halo_pool_differential.rs"]
+mod sim_havok_halo_pool_differential;
 #[path = "sim_lightmap_differential.rs"]
 mod sim_lightmap_differential;
 #[path = "sim_native_differential.rs"]
