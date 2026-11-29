@@ -99,6 +99,24 @@ pub async fn fe6900(cx: &mut AiCx<'_>, unit: u32, block: &mut [u32; 8]) -> bool 
     r.eax as u8 != 0
 }
 
+/// `10f8f0` (`eax` an object): the word at `+8` of the element of the object's block at the offset
+/// held in the body's word `+0x33e` (sign extended, plus `0x9c`), none (all ones) when the element's
+/// first word is none or its word `+6` is `0xffff`. A negative offset stops by name: retail reads
+/// before the body.
+pub fn f10f8f0(cx: &mut AiCx, object: u32) -> u32 {
+    let base = i32::from(crate::l2::body_u16(cx, object, 0x33e) as i16) + 0x9c;
+    let Ok(at) = u32::try_from(base) else {
+        panic!("sim-ai gap: 10f8f0 reads before the object body: offset {base:#x} (0x10f8f0)")
+    };
+    if crate::l2::body_u32(cx, object, at) == u32::MAX {
+        return u32::MAX;
+    }
+    if crate::l2::body_u16(cx, object, at + 6) == 0xffff {
+        return u32::MAX;
+    }
+    crate::l2::body_u32(cx, object, at + 8)
+}
+
 /// `118e10` (`eax` a unit, `esi` a pointer to three floats, written): the unit's eye position: the
 /// marker `b8d30` finds, else the object's own `+0x30`.
 pub async fn f118e10(cx: &mut AiCx<'_>, unit: u32) -> [f32; 3] {

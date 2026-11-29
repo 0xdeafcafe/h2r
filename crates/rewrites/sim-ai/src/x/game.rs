@@ -17,8 +17,10 @@ pub fn fbfe60(cx: &mut AiCx, index: i32) -> bool {
 }
 
 /// `15e020` (stack 0 and 1 two teams, `ret 8`): the game engine's own allegiance test, a virtual call
-/// through the engine object for the running game type (`[0x55e4d0 + [0x4e9ae8]+0xc14 * 4]`).
-pub async fn f15e020(cx: &mut AiCx<'_>, a: i16, b: i16) -> bool {
+/// through the engine object for the running game type (`[0x55e4d0 + [0x4e9ae8]+0xc14 * 4]`). The
+/// arguments are the whole stack words the caller pushed: a team's low word is the team, and its high
+/// word is whatever the caller's register held (`265d30`'s is the reference's salt).
+pub async fn f15e020(cx: &mut AiCx<'_>, a: impl Word, b: impl Word) -> bool {
     call(cx, 0x15e020, &[], &[a.word(), b.word()]).await.eax as u8 != 0
 }
 

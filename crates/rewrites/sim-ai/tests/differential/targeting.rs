@@ -166,6 +166,32 @@ fn args() -> Args {
     Args::none().with_stack(0, 0).with_stack(1, 0)
 }
 
+/// `scored` with the actor active.
+fn looking(f: &mut Fixture) {
+    scored(f);
+    let a = f.ai.actors.handle_at(0).expect("seeded");
+    f.ai.actors.get_mut(a).expect("live").set_active(1);
+}
+
+/// `looking`, the reference holding a track (slot 0) whose block's `+0x50` is none.
+fn looking_tracked(f: &mut Fixture) {
+    tracked(f);
+    let a = f.ai.actors.handle_at(0).expect("seeded");
+    f.ai.actors.get_mut(a).expect("live").set_active(1);
+}
+
+/// `looking`, the reference's kind word (`+0x18`) set.
+fn looking_kind(f: &mut Fixture, kind: i16) {
+    looking(f);
+    let r = f.ai.prop_refs.handle_at(0).expect("seeded");
+    f.ai.prop_refs.get_mut(r).expect("live").set_o18(kind);
+}
+
+/// The arguments of `264330`: actor 0, reference 0, an eye of fourteen zero words, no second view, the flag.
+fn looks(flag: u32) -> Args {
+    Args::none().with_stack(0, 0).with_stack(1, 0).with_mem(Slot::Stack(2), &[0; 14]).with_stack(3, 0).with_stack(4, flag)
+}
+
 pub fn cases() -> Vec<Case> {
     use Cmp::*;
     let one = f32::to_bits(1.0);
@@ -203,5 +229,10 @@ pub fn cases() -> Vec<Case> {
         sim_ai::case!(0x265d30, "a track with no object, state 3", seed: tracked, args: args(), compare: [Ret]),
         sim_ai::case!(0x265d30, "a track whose float +0x60 is 20", seed: |f| tracked_with(f, 20.0), args: args(), compare: [Ret]),
         sim_ai::case!(0x265d30, "a track whose float +0x60 is negative", seed: |f| tracked_with(f, -1.0), args: args(), compare: [Ret]),
+        sim_ai::case!(0x264330, "an inactive actor", seed: scored, args: looks(0), compare: [Actors, Props, PropRefs, Tracks]),
+        sim_ai::case!(0x264330, "no track: the range alone", seed: looking, args: looks(0), compare: [Actors, Props, PropRefs, Tracks, Mem]),
+        sim_ai::case!(0x264330, "no track, kind 4", seed: |f| looking_kind(f, 4), args: looks(1), compare: [Actors, Props, PropRefs, Tracks, Mem]),
+        sim_ai::case!(0x264330, "a track at state 3, no flag", seed: looking_tracked, args: looks(0), compare: [Actors, Props, PropRefs, Tracks, Mem]),
+        sim_ai::case!(0x264330, "a track at state 3 with the flag: the aim measures", seed: looking_tracked, args: looks(1), compare: [Actors, Props, PropRefs, Tracks, Mem]),
     ]
 }

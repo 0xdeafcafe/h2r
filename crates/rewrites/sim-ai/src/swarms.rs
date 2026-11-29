@@ -759,9 +759,14 @@ pub fn f28fdf0(cx: &mut AiCx, swarm_raw: u32) {
 /// least scaled distance wins (a later one only when strictly below). An object without a block
 /// stops by name: retail reads the flag byte at address 0.
 pub fn f28fb50(cx: &mut AiCx, swarm_raw: u32, point_at: u32, preferred: u32) -> u32 {
+    let point = [0xc, 0x10, 0x14].map(|o| f32::from_bits(cx.mem_u32(point_at.wrapping_add(o))));
+    nearest(cx, swarm_raw, point, preferred)
+}
+
+/// `28fb50` over a point the caller holds (the three floats it would read at `+0xc` of its record).
+pub fn nearest(cx: &mut AiCx, swarm_raw: u32, point: [f32; 3], preferred: u32) -> u32 {
     let mut best = f32::from_bits(0x7f7f_ffff);
     let mut found = NONE;
-    let point = [0xc, 0x10, 0x14].map(|o| f32::from_bits(cx.mem_u32(point_at.wrapping_add(o))));
     let mut object = swarm(cx, swarm_raw).object();
     while object != NONE {
         let body = cx.obj(object);

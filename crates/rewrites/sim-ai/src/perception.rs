@@ -57,6 +57,13 @@ pub const PORTS: &[Port] = &[
     (0x25d740, "perception::f25d740"),
     (0x25d770, "perception::f25d770"),
     (0x25d810, "perception::f25d810"),
+    (0x25d020, "perception::f25d020"),
+    (0x25c230, "perception::f25c230"),
+    (0x25c3a0, "perception::f25c3a0"),
+    (0x25ae40, "perception::f25ae40"),
+    (0x25d420, "perception::f25d420"),
+    (0x25bcb0, "perception::f25bcb0"),
+    (0x25bcf0, "perception::f25bcf0"),
     (0x25d970, "perception::f25d970"),
     (0x25d9b0, "perception::f25d9b0"),
     (0x25da00, "perception::f25da00"),
@@ -239,6 +246,20 @@ pub fn f25aba0(cx: &mut AiCx, actor: Handle) {
 /// notified (`20ba60`, 0x27), and a direction within the cone ahead or behind of the actor's facing
 /// (`+0x290`) is passed to `1f57f0`.
 pub async fn f25ace0(cx: &mut AiCx<'_>, level: i16, reference: u32, actor: Handle, direction: u32) {
+    let direction = (direction != 0).then_some(Direction::Guest(direction));
+    f25ace0_in(cx, level, reference, actor, direction).await;
+}
+
+/// Where `25ace0` finds the damage direction: at a guest pointer an entry received, or in a vector
+/// the caller holds (its two floats are the `x` and `y`).
+#[derive(Clone, Copy, Debug)]
+pub enum Direction {
+    Guest(u32),
+    Local([f32; 2]),
+}
+
+/// `25ace0` with the direction given as a [`Direction`], none when the caller passed no pointer.
+pub async fn f25ace0_in(cx: &mut AiCx<'_>, level: i16, reference: u32, actor: Handle, direction: Option<Direction>) {
     if level <= cx.actor(actor).o3b0() {
         return;
     }
@@ -256,9 +277,9 @@ pub async fn f25ace0(cx: &mut AiCx<'_>, level: i16, reference: u32, actor: Handl
     if unit != NONE {
         x::ai::f20ba60(cx, 0x27u32, unit, object, NONE, NONE, None).await;
     }
-    if direction == 0 {
+    let Some(direction) = direction else {
         return;
-    }
+    };
     let unit = cx.actor(actor).unit();
     if unit == NONE {
         return;
@@ -266,7 +287,10 @@ pub async fn f25ace0(cx: &mut AiCx<'_>, level: i16, reference: u32, actor: Handl
     if x::unit::f110ab0(cx, unit).await {
         return;
     }
-    let mut v = [f32::from_bits(cx.mem_u32(direction)), f32::from_bits(cx.mem_u32(direction.wrapping_add(4)))];
+    let mut v = match direction {
+        Direction::Guest(at) => [f32::from_bits(cx.mem_u32(at)), f32::from_bits(cx.mem_u32(at.wrapping_add(4)))],
+        Direction::Local(v) => v,
+    };
     let mut v3 = [v[0], v[1], 0.0];
     let len = x::math::f2b400(cx, &mut v3);
     v = [v3[0], v3[1]];
@@ -1553,4 +1577,351 @@ pub async fn f25d810(cx: &mut AiCx<'_>, object: u32, actor: Handle, flag: bool) 
         l2::prop_mut(&mut cx.ai, prop).set_o10(until as u32);
     }
     made
+}
+
+/// `25c230` (stack 0 an actor, stack 1 a prop reference, stack 2 a level word): the actor first notices
+/// the reference. It takes the prop's kind (`+2` into `+0x18`) and the level `+0x1a` becomes the largest of
+/// its own, the prop's word `+0xc` and the given level. The reference goes to state 1. A kind whose row
+/// word `+8` is 2 and a reference with no track make one (`25c570`). A reference that was at state 1 or 2
+/// is done. Otherwise the observation's byte `+0x68` is set; a prop not above 0 in `+4` whose kind row word
+/// `+4` is 1 is observed (`25ccd0`, no view, mode -1) and set to 1; the object's view and the actor's of it
+/// (`2640c0`, `2641c0`) look at the reference (`264330`, no flag), and the actor reacts (`25ae40`, with whether
+/// the reference was at state 0). Always true.
+pub async fn f25c230(cx: &mut AiCx<'_>, actor: Handle, reference: u32, level: i16) -> bool {
+    let (prop, o1a, state) = {
+        let r = l2::prop_ref(&cx.ai, reference);
+        (r.prop(), r.o1a(), r.o24())
+    };
+    let (kind, oc) = {
+        let p = l2::prop(&cx.ai, prop);
+        (p.o2(), p.oc())
+    };
+    l2::prop_ref_mut(&mut cx.ai, reference).set_o18(kind);
+    let top = if oc <= o1a { o1a } else { oc };
+    let new = if level > top {
+        level
+    } else if oc > o1a {
+        oc
+    } else {
+        o1a
+    };
+    let was_zero = state == 0;
+    {
+        let r = l2::prop_ref_mut(&mut cx.ai, reference);
+        r.set_o1a(new);
+        r.set_o24(1);
+    }
+    if l2::kind_row(kind, 0x25c230).1 == 2 && l2::prop_ref(&cx.ai, reference).track() == NONE {
+        f25c570(cx, actor, reference, new);
+    }
+    if (1..=2).contains(&state) {
+        return true;
+    }
+    let obs = f25d690(cx, reference);
+    obs.bytes_mut(&mut cx.ai)[0x68] = 1;
+    if !(l2::prop(&cx.ai, prop).o4() > 0) && l2::kind_row4(kind, 0x25c230) == 1 {
+        let object = {
+            let p = l2::prop_mut(&mut cx.ai, prop);
+            p.set_o4(1);
+            p.object()
+        };
+        let site = Obs::Prop(prop);
+        let mut block = site.bytes(&cx.ai).to_vec();
+        f25ccd0(cx, None, &mut block, object, -1).await;
+        site.bytes_mut(&mut cx.ai).copy_from_slice(&block);
+    }
+    let held = l2::prop_ref(&cx.ai, reference).object();
+    let mut view = [0u32; 14];
+    f2640c0(cx, held, &mut view).await;
+    let point = [view[3], view[4], view[5]].map(f32::from_bits);
+    let mut eye = [0u32; 14];
+    if f2641c0(cx, actor, point, &mut eye).await {
+        crate::targeting::f264330(cx, actor, reference, &eye, Some(&view), false).await;
+    }
+    x::ai::f25ae40(cx, actor, reference, was_zero).await;
+    true
+}
+
+/// `25d420` (`ecx` a prop reference or none, `bx` a kind 1 to 3, stack 0 an actor): the reference with a
+/// track has the track's byte `+0x69` set (and `+0x4c` for kind 3). When the actor's clump takes the reference's
+/// prop (`26ba60`) the actor's unit is told (`1fb7e0`): kind 1 `0x33`, kind 2 `0x32`, kind 3 `0x35` or else
+/// `0x3b`; once told the prop's byte `+0x34` is set. Any other kind tells nothing.
+pub async fn f25d420(cx: &mut AiCx<'_>, reference: u32, kind: i16, actor: Handle) {
+    if reference == NONE {
+        return;
+    }
+    let Some(track) = f25d700(cx, reference) else { return };
+    {
+        let b = l2::tb(cx, track);
+        wr8(b, 0x69, 1);
+        if kind == 3 {
+            wr8(b, 0x4c, 1);
+        }
+    }
+    let (prop, object) = {
+        let r = l2::prop_ref(&cx.ai, reference);
+        (r.prop(), r.object())
+    };
+    let clump = cx.actor(actor).clump();
+    if !x::ai::f26ba60(cx, prop, actor, clump).await {
+        return;
+    }
+    let told = match kind {
+        1 => x::ai::f1fb7e0(cx, 0x33, actor, None, object, NONE).await != 0,
+        2 => x::ai::f1fb7e0(cx, 0x32, actor, None, object, NONE).await != 0,
+        3 => {
+            x::ai::f1fb7e0(cx, 0x35, actor, None, object, NONE).await != 0
+                || x::ai::f1fb7e0(cx, 0x3b, actor, None, object, NONE).await != 0
+        }
+        _ => return,
+    };
+    if told {
+        wr8(&mut l2::prop_mut(&mut cx.ai, prop).bytes, 0x34, 1);
+    }
+}
+
+/// `25ae40` (`ebx` an actor, stack 0 a prop reference, stack 1 a flag byte, set when the reference was
+/// at state 0): the actor's reaction to a reference it has just noticed. With the flag and a reference
+/// of kind 3 it is `25b6b0`; a reference whose byte `+0x27` is above zero is `25b120`; otherwise an
+/// actor whose state word `+0x684` is not above zero takes state 1 for a tick rate's worth
+/// (`+0x686`, `+0x688`, the reference in `+0x68c`) and the word is cleared. Then with the flag and
+/// kind 1 the actor's character's perception block (`1e51a0`, its float `+0x30`) above the reference's
+/// range (`+0x28`) has the actor told the observation's direction (`25ace0`, level 3).
+pub async fn f25ae40(cx: &mut AiCx<'_>, actor: Handle, reference: u32, flag: bool) {
+    if flag && l2::prop_ref(&cx.ai, reference).o18() == 3 {
+        x::ai::f25b6b0(cx, reference, actor).await;
+    } else if (l2::prop_ref(&cx.ai, reference).o27() as i8) > 0 {
+        x::ai::f25b120(cx, actor, reference, flag).await;
+    } else if !(cx.actor(actor).o684() > 0) {
+        let ticks = l2::ticks(cx, 1.0);
+        let a = cx.actor_mut(actor);
+        a.set_o686(ticks as i16);
+        a.set_o688(1);
+        a.set_o68c(reference);
+        a.set_o684(0);
+    }
+    if l2::prop_ref(&cx.ai, reference).o18() != 1 || !flag {
+        return;
+    }
+    let Some(reach) = x::ai::f1e51a0_at(cx, actor, 0x30).await else { return };
+    if !(reach > l2::prop_ref(&cx.ai, reference).o28()) {
+        return;
+    }
+    let seen = {
+        let b = f25d690(cx, reference).bytes(&cx.ai);
+        [rdf(b, 4), rdf(b, 8), rdf(b, 12)]
+    };
+    let at = cx.actor(actor).o238();
+    let v = [seen[0] - at[0], seen[1] - at[1], seen[2] - at[2]];
+    f25ace0_in(cx, 3, reference, actor, Some(Direction::Local([v[0], v[1]]))).await;
+}
+
+/// `25c3a0` (`eax` an actor, `ecx` a prop reference, `dx` a level): a reference below state 1 is first
+/// noticed (`25c230`) and the result is its track, none when it has none; any other is given a track
+/// (`25c570`), whose result it is.
+pub async fn f25c3a0(cx: &mut AiCx<'_>, actor: Handle, reference: u32, level: i16) -> u32 {
+    if l2::prop_ref(&cx.ai, reference).o24() < 1 {
+        f25c230(cx, actor, reference, level).await;
+        return l2::prop_ref(&cx.ai, reference).track();
+    }
+    f25c570(cx, actor, reference, level)
+}
+
+/// `25bcb0` (`eax` an object, `ecx` an actor): the actor takes notice of the object at mode 2 with none for the
+/// references (`25d020`), and its byte `+0x223` is cleared.
+pub async fn f25bcb0(cx: &mut AiCx<'_>, object: u32, actor: Handle) {
+    f25d020(cx, actor, object, 2, NONE, NONE).await;
+    cx.actor_mut(actor).set_o223(0);
+}
+
+/// `25bcf0` (`ecx` a prop reference or none, `edx` an actor or none, stack 0 an actor): the actor's byte
+/// `+0x223` is cleared, and it takes notice of one object at mode 2 (`25d020`). A reference whose prop is
+/// hostile (`+0x23`) is noticed through the reference and its object. Otherwise the object is the
+/// reference's, else the other actor's unit; its body's `+0x13c` is the driving player: a player
+/// whose word `+0x174` names an object (a biped or vehicle of a team the actor stands apart from, `1df560`)
+/// that was held within three seconds (`+0x178`) has that object noticed. With no driver the object's own
+/// actor (`+0x12c`) is the one asked (the given one first): at update level 6 or more and holding a target
+/// reference (`+0x338`), the object of the target is noticed with the target as the second reference.
+pub async fn f25bcf0(cx: &mut AiCx<'_>, reference: u32, other: u32, actor: Handle) {
+    cx.actor_mut(actor).set_o223(0);
+    if reference != NONE {
+        let (prop, object) = {
+            let r = l2::prop_ref(&cx.ai, reference);
+            (r.prop(), r.object())
+        };
+        if l2::prop(&cx.ai, prop).o23() != 0 {
+            f25d020(cx, actor, object, 2, reference, NONE).await;
+            return;
+        }
+    }
+    let object = if reference != NONE {
+        l2::prop_ref(&cx.ai, reference).object()
+    } else if other != NONE {
+        cx.actor(Handle::from_raw(other)).unit()
+    } else {
+        return;
+    };
+    if cx.objects.at_slot_of(object).is_none() {
+        return;
+    }
+    let driver = l2::body_u32(cx, object, 0x13c);
+    if driver != NONE {
+        let (held, stamp) = {
+            let p = cx.player(driver);
+            (rd32(&p.bytes, 0x174), rd32(&p.bytes, 0x178))
+        };
+        if held == NONE {
+            return;
+        }
+        let ticks = l2::ticks(cx, 3.0);
+        if (stamp as i32).wrapping_add(ticks) < cx.tick.tick as i32 {
+            return;
+        }
+        if 1u32.wrapping_shl(u32::from(cx.obj(held).kind)) & 3 == 0 {
+            return;
+        }
+        let theirs = l2::body_u16(cx, held, 0x138) as i16;
+        let team = cx.actor(actor).team();
+        if !x::game::f1df560(cx, team, theirs).await {
+            return;
+        }
+        f25d020(cx, actor, held, 2, NONE, NONE).await;
+        return;
+    }
+    let owner = l2::body_u32(cx, object, 0x12c);
+    if owner == NONE {
+        return;
+    }
+    let asked = if other != NONE { other } else { owner };
+    if cx.actor(Handle::from_raw(asked)).level2() < 6 {
+        return;
+    }
+    let target = cx.actor(Handle::from_raw(asked)).o338();
+    if target == NONE {
+        return;
+    }
+    let held = l2::prop_ref(&cx.ai, target).object();
+    f25d020(cx, actor, held, 2, NONE, target).await;
+}
+
+/// `25d020` (stack 0 an actor, stack 1 an object, stack 2 a word `mode`, stack 3 a prop reference or none,
+/// stack 4 unread, stack 5 a second reference or none): the actor takes notice of a reference to an
+/// object. With none for the reference the actor's own (`25d810`, made if it has none; none: false). A
+/// reference below state 1 is first noticed (`25c230`, at its `+0x1a` level, 2 when it was none) and
+/// is `fresh`; one at state 1 or 2 goes straight to the end. A reference whose actor may notice
+/// (`25da40`) goes to state 3 when fresh (`25c860`); then, with no second reference, one whose
+/// observation is older than this tick has its view and the actor's (`2640c0`, `2641c0`) look at it
+/// (`264330`). A track gets thirty seconds' worth in its word `+0x8e`; when it is not fresh and has
+/// not been seen (`+0xa2`) or the observation is farther from the last seen point (`+0xa4`) than the
+/// reach (1.5; a range of 10 or more makes it half of the excess over 10, plus 1.5), its block is reset
+/// (`25c4e0`), its direction (`+0x94`) turned to the new point (the zero vector when none was seen) and
+/// the point kept. With `mode` 2 the unit is told (`25b620`, the fresh flag). A track ends with the
+/// reference's score at `+0x3c` (`265d30`). True, but for the none case.
+///
+/// A second reference whose observation is a different, newer block would copy it over this one (and
+/// take its direction and range): it is the same record as this one in every call, so it stops by name.
+pub async fn f25d020(
+    cx: &mut AiCx<'_>,
+    actor: Handle,
+    object: u32,
+    mode: i16,
+    reference: u32,
+    other: u32,
+) -> bool {
+    let given = reference != NONE;
+    let mut reference = reference;
+    let level = if given { u32::from(l2::prop_ref(&cx.ai, reference).o1a() as u16) } else { 2 };
+    if !given {
+        reference = f25d810(cx, object, actor, true).await;
+        if reference == NONE {
+            return false;
+        }
+    }
+    let mut obs = f25d690(cx, reference);
+    let mut track = l2::prop_ref(&cx.ai, reference).track();
+    let state = l2::prop_ref(&cx.ai, reference).o24();
+    let mut fresh = false;
+    if !(1..=2).contains(&state) {
+        if state < 1 {
+            x::ai::f25c230(cx, actor, reference, level).await;
+            track = l2::prop_ref(&cx.ai, reference).track();
+            obs = f25d690(cx, reference);
+            fresh = true;
+        }
+        if f25da40(cx, reference) {
+            if fresh {
+                f25c860(cx, reference).await;
+            }
+            if other != NONE {
+                if !given {
+                    crate::gap!("a second reference with none for the first (reads address 0x18)", 0x25d020);
+                }
+                let again = f25d690(cx, reference);
+                if again != obs {
+                    crate::gap!("a second observation, a different block", 0x25d020);
+                }
+            } else if (rd32(obs.bytes(&cx.ai), 0) as i32) < cx.tick.tick as i32 {
+                let held = l2::prop_ref(&cx.ai, reference).object();
+                let mut view = [0u32; 14];
+                f2640c0(cx, held, &mut view).await;
+                let at = {
+                    let b = f25d690(cx, reference).bytes(&cx.ai);
+                    [rdf(b, 4), rdf(b, 8), rdf(b, 12)]
+                };
+                let mut eye = [0u32; 14];
+                if f2641c0(cx, actor, at, &mut eye).await {
+                    crate::targeting::f264330(cx, actor, reference, &eye, Some(&view), true).await;
+                }
+            }
+            if track != NONE {
+                let ticks = l2::ticks(cx, 30.0);
+                wr16(l2::tb(cx, track), 0x8e, ticks as u16);
+                let o28 = l2::prop_ref(&cx.ai, reference).o28();
+                let ten = f32::from_bits(0x4120_0000);
+                let reach = if ten > o28 {
+                    f32::from_bits(0x3fc0_0000)
+                } else {
+                    let x87 = fp::x87();
+                    let t = x87.sub(fp::ld(&x87, o28), fp::ld(&x87, ten));
+                    let t = x87.add(x87.mul(t, fp::ld(&x87, 0.5)), fp::ld(&x87, 1.5));
+                    f32::from_bits(x87.store32(t))
+                };
+                if !fresh {
+                    let here = {
+                        let b = obs.bytes(&cx.ai);
+                        [rdf(b, 4), rdf(b, 8), rdf(b, 12)]
+                    };
+                    let (seen, last) = {
+                        let b = l2::track_block(l2::track(&cx.ai, track));
+                        (rd8(b, 0xa2) != 0, l2::rd_vec(b, 0xa4))
+                    };
+                    let (dz, dy, dx) = (last[2] - here[2], last[1] - here[1], last[0] - here[0]);
+                    let moved = (dz * dz + dy * dy) + dx * dx;
+                    if !seen || moved > reach * reach {
+                        f25c4e0(cx, reference);
+                        if rd8(l2::track_block(l2::track(&cx.ai, track)), 0xa2) != 0 {
+                            let last = l2::rd_vec(l2::track_block(l2::track(&cx.ai, track)), 0xa4);
+                            let mut v = [here[0] - last[0], here[1] - last[1], here[2] - last[2]];
+                            l2::wr_vec(l2::tb(cx, track), 0x94, v);
+                            x::math::f30bf0(cx, &mut v);
+                            l2::wr_vec(l2::tb(cx, track), 0x94, v);
+                        } else {
+                            l2::wr_vec(l2::tb(cx, track), 0x94, fp::ZERO);
+                        }
+                        let b = l2::tb(cx, track);
+                        l2::wr_vec(b, 0xa4, here);
+                        wr8(b, 0xa2, 1);
+                    }
+                }
+            }
+        }
+        if mode == 2 {
+            f25b620(cx, reference, actor, fresh).await;
+        }
+    }
+    if track != NONE {
+        let score = crate::targeting::f265d30(cx, actor, reference).await;
+        wrf(l2::tb(cx, track), 0x3c, score);
+    }
+    true
 }

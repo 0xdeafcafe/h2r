@@ -100,6 +100,15 @@ fn with_hostile_clump(f: &mut Fixture) {
     f.ai.props.get_mut(p).expect("live").set_o23(1);
 }
 
+/// `with_track`, the actor in the clump of `with_clump`'s kind (slot 0), the prop object 5.
+fn with_clump_track(f: &mut Fixture) {
+    with_track(f);
+    let c = f.ai.clumps.alloc(Clump::default()).expect("room");
+    f.ai.clumps.get_mut(c).expect("live").set_first_prop(0);
+    let a = f.ai.actors.handle_at(0).expect("seeded");
+    f.ai.actors.get_mut(a).expect("live").set_clump(0);
+}
+
 pub fn cases() -> Vec<Case> {
     use Cmp::*;
     vec![
@@ -169,6 +178,23 @@ pub fn cases() -> Vec<Case> {
         sim_ai::case!(0x26b7a0, "a prop that is not hostile", seed: with_clump, args: Args::none().with_reg(Reg::Eax, 0).with_reg(Reg::Ecx, 0).with_stack(0, 0).with_mem(Slot::Stack(1), &[0]).with_mem(Slot::Stack(2), &[0]).with_mem(Slot::Stack(3), &[0]), compare: [Ret, Mem, Props, Clumps]),
         sim_ai::case!(0x25d810, "a none object", seed: lone, args: Args::none().with_reg(Reg::Eax, u32::MAX).with_stack(0, 0).with_stack(1, 1), compare: [Ret]),
         sim_ai::case!(0x25d810, "the actor's reference to its object", seed: with_ref, args: Args::none().with_reg(Reg::Eax, 5).with_stack(0, 0).with_stack(1, 0), compare: [Ret, Props, PropRefs]),
+        sim_ai::case!(0x25d020, "none object, none reference", seed: lone, args: Args::none().with_stack(0, 0).with_stack(1, u32::MAX).with_stack(2, 0).with_stack(3, u32::MAX).with_stack(4, 0).with_stack(5, u32::MAX), compare: [Ret, Actors, PropRefs]),
+        sim_ai::case!(0x25d020, "a reference at state 1: the end", seed: |f| { with_ref(f); let r = f.ai.prop_refs.handle_at(0).expect("seeded"); f.ai.prop_refs.get_mut(r).expect("live").set_o24(1); }, args: Args::none().with_stack(0, 0).with_stack(1, u32::MAX).with_stack(2, 0).with_stack(3, 0).with_stack(4, 0).with_stack(5, u32::MAX), compare: [Ret, Actors, Props, PropRefs, Tracks]),
+        sim_ai::case!(0x25d020, "a tracked reference at state 3, mode 0", seed: |f| { with_track(f); let r = f.ai.prop_refs.handle_at(0).expect("seeded"); f.ai.prop_refs.get_mut(r).expect("live").set_o24(3); }, args: Args::none().with_stack(0, 0).with_stack(1, u32::MAX).with_stack(2, 0).with_stack(3, 0).with_stack(4, 0).with_stack(5, u32::MAX), compare: [Ret, Actors, Props, PropRefs, Tracks]),
+        sim_ai::case!(0x25c230, "a reference at state 1", seed: |f| { with_ref(f); let r = f.ai.prop_refs.handle_at(0).expect("seeded"); f.ai.prop_refs.get_mut(r).expect("live").set_o24(1); }, args: Args::none().with_stack(0, 0).with_stack(1, 0).with_stack(2, 3), compare: [Ret, Actors, Props, PropRefs, Tracks]),
+        sim_ai::case!(0x25c230, "first notice of a kind 1 prop", seed: |f| { with_hold(f); let p = f.ai.props.handle_at(0).expect("seeded"); f.ai.props.get_mut(p).expect("live").set_o2(1); }, args: Args::none().with_stack(0, 0).with_stack(1, 0).with_stack(2, 3), compare: [Ret, Actors, Props, PropRefs, Tracks, Mem]),
+        sim_ai::case!(0x25c230, "first notice of a kind 4 prop: the observation", seed: |f| { with_hold(f); let p = f.ai.props.handle_at(0).expect("seeded"); f.ai.props.get_mut(p).expect("live").set_o2(4); }, args: Args::none().with_stack(0, 0).with_stack(1, 0).with_stack(2, 3), compare: [Ret, Actors, Props, PropRefs, Tracks]),
+        sim_ai::case!(0x25bcb0, "a none object", seed: lone, args: Args::none().with_reg(Reg::Eax, u32::MAX).with_reg(Reg::Ecx, 0), compare: [Actors, PropRefs]),
+        sim_ai::case!(0x25bcf0, "no reference, no other actor", seed: lone, args: Args::none().with_reg(Reg::Ecx, u32::MAX).with_reg(Reg::Edx, u32::MAX).with_stack(0, 0), compare: [Actors, PropRefs]),
+        sim_ai::case!(0x25bcf0, "a reference to a prop that is not hostile, its object unseated", seed: with_hold, args: Args::none().with_reg(Reg::Ecx, 0).with_reg(Reg::Edx, u32::MAX).with_stack(0, 0), compare: [Actors, PropRefs, Props]),
+        sim_ai::case!(0x25bcf0, "a hostile prop reference", seed: with_hostile_clump, args: Args::none().with_reg(Reg::Ecx, 0).with_reg(Reg::Edx, u32::MAX).with_stack(0, 0), compare: [Actors, PropRefs, Props]),
+        sim_ai::case!(0x25c3a0, "a reference below state 1", seed: with_hold, args: Args::none().with_reg(Reg::Eax, 0).with_reg(Reg::Ecx, 0).with_reg(Reg::Edx, 3), compare: [Ret, Actors, Props, PropRefs, Tracks]),
+        sim_ai::case!(0x25c3a0, "a reference at state 1: a track made", seed: |f| { with_hold(f); let r = f.ai.prop_refs.handle_at(0).expect("seeded"); f.ai.prop_refs.get_mut(r).expect("live").set_o24(1); }, args: Args::none().with_reg(Reg::Eax, 0).with_reg(Reg::Ecx, 0).with_reg(Reg::Edx, 3), compare: [Ret, Actors, PropRefs, Tracks]),
+        sim_ai::case!(0x25ae40, "no flag, byte +0x27 zero: the state word is set", seed: with_ref, args: Args::none().with_reg(Reg::Ebx, 0).with_stack(0, 0).with_stack(1, 0), compare: [Actors, PropRefs]),
+        sim_ai::case!(0x25ae40, "the flag and kind 1: no perception block", seed: with_hold, args: Args::none().with_reg(Reg::Ebx, 0).with_stack(0, 0).with_stack(1, 1), compare: [Actors, PropRefs]),
+        sim_ai::case!(0x25d420, "a none reference", seed: lone, args: Args::none().with_reg(Reg::Ecx, u32::MAX).with_reg(Reg::Ebx, 1).with_stack(0, 0), compare: [Actors, PropRefs, Tracks]),
+        sim_ai::case!(0x25d420, "a reference with no track", seed: with_ref, args: Args::none().with_reg(Reg::Ecx, 0).with_reg(Reg::Ebx, 3).with_stack(0, 0), compare: [Actors, PropRefs, Tracks, Props]),
+        sim_ai::case!(0x25d420, "a tracked reference, the actor in no clump kind 1", seed: with_clump_track, args: Args::none().with_reg(Reg::Ecx, 0).with_reg(Reg::Ebx, 1).with_stack(0, 0), compare: [Actors, PropRefs, Tracks, Props]),
         sim_ai::case!(0x25c170, "arrays made", seed: |_| {}, args: Args::none(), compare: [Props, PropRefs, Tracks]),
     ]
 }

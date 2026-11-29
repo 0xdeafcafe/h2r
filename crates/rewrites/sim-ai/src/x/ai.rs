@@ -179,9 +179,33 @@ pub async fn f25c170(cx: &mut AiCx<'_>) {
     call(cx, 0x25c170, &[], &[]).await;
 }
 
+/// `25c230` (stack 0 an actor, stack 1 a prop reference, stack 2 a level word): the actor first
+/// notices the reference (lane 2's port, `perception::f25c230`).
+pub async fn f25c230(cx: &mut AiCx<'_>, actor: Handle, reference: u32, level: u32) {
+    crate::perception::f25c230(cx, actor, reference, level as i16).await;
+}
+
+/// `25ae40` (`ebx` an actor, stack 0 a prop reference, stack 1 a flag byte): the actor's reaction to
+/// a reference it has just noticed.
+pub async fn f25ae40(cx: &mut AiCx<'_>, actor: Handle, reference: u32, flag: bool) {
+    crate::perception::f25ae40(cx, actor, reference, flag).await;
+}
+
+/// `25b6b0` (`eax` a prop reference, stack 0 an actor): the actor's reaction to a reference that
+/// has gone to state 3.
+pub async fn f25b6b0(cx: &mut AiCx<'_>, reference: u32, actor: Handle) {
+    call(cx, 0x25b6b0, &[(Reg::Eax, reference)], &[actor.raw()]).await;
+}
+
+/// `25b120` (stack 0 an actor, stack 1 a prop reference, stack 2 a flag): the actor's reaction to a
+/// reference whose byte `+0x27` is above zero.
+pub async fn f25b120(cx: &mut AiCx<'_>, actor: Handle, reference: u32, flag: bool) {
+    call(cx, 0x25b120, &[], &[actor.raw(), reference, u32::from(flag)]).await;
+}
+
 /// `25c3a0` (`eax` an actor, `ecx` a prop reference, `edx` a kind): gives the reference a track.
 pub async fn f25c3a0(cx: &mut AiCx<'_>, actor: Handle, reference: u32, kind: u32) {
-    call(cx, 0x25c3a0, &[(Reg::Eax, actor.raw()), (Reg::Ecx, reference), (Reg::Edx, kind)], &[]).await;
+    crate::perception::f25c3a0(cx, actor, reference, kind as i16).await;
 }
 
 /// `25d740` (`ecx` a prop reference): the reference's track, none when it has none. Typed
@@ -479,11 +503,16 @@ pub async fn f28fa60(cx: &mut AiCx<'_>, swarm: u32, point: [f32; 3], block: &mut
 /// `1e51a0` (`eax` an actor): the actor's character's perception block, a pointer, none when it has
 /// none; the result is its range, the float at `+0x18`.
 pub async fn f1e51a0(cx: &mut AiCx<'_>, actor: Handle) -> Option<f32> {
+    f1e51a0_at(cx, actor, 0x18).await
+}
+
+/// `1e51a0` and the float at `+at` of the block it finds, none when there is no block.
+pub async fn f1e51a0_at(cx: &mut AiCx<'_>, actor: Handle, at: u32) -> Option<f32> {
     let block = call(cx, 0x1e51a0, &[(Reg::Eax, actor.raw())], &[]).await.eax;
     if block == 0 {
         return None;
     }
-    Some(f32::from_bits(cx.mem_u32(block.wrapping_add(0x18))))
+    Some(f32::from_bits(cx.mem_u32(block.wrapping_add(at))))
 }
 
 /// `1caa10` (`esi` an object): the object the notice counts for: the parent `baf40` finds, else the
@@ -524,6 +553,12 @@ pub async fn f26c240(cx: &mut AiCx<'_>, block: &mut [u8], object: u32) {
         let n = c.len();
         c.copy_from_slice(&out[i].to_le_bytes()[..n]);
     }
+}
+
+/// `26ba60` (`eax` a prop, stack 0 an actor, stack 1 a clump): whether the clump takes the prop for
+/// the actor to report (`al`).
+pub async fn f26ba60(cx: &mut AiCx<'_>, prop: u32, actor: Handle, clump: u32) -> bool {
+    call(cx, 0x26ba60, &[(Reg::Eax, prop)], &[actor.raw(), clump]).await.eax as u8 != 0
 }
 
 /// `26ba40` (`ecx` a clump, stack 0 an actor, stack 1 a prop): whether the clump takes the prop for the actor (`al`).
