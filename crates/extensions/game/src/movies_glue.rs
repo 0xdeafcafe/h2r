@@ -12,6 +12,64 @@ pub const ATTRACT_NAME: &str = "attract_60";
 #[cfg(feature = "movie-playback")]
 const ATTRACT_DISC_PATH: &str = "/bink/attract_60.bik";
 pub const ATTRACT_VFS_PATH: &str = "\\Device\\CdRom0\\bink\\attract_60.bik";
+pub const INTRO_NAME: &str = "intro_60";
+pub const CREDITS_NAME: &str = "credits_60";
+
+/// The disc's movies in the order retail needs them: the intro at boot
+/// (over the initial load), the attract clip when the menu idles, the
+/// credits at the campaign's end.
+pub const DISC_MOVIES: [&str; 3] = [INTRO_NAME, ATTRACT_NAME, CREDITS_NAME];
+
+/// The VFS path of a disc movie by engine name.
+pub fn vfs_path(name: &str) -> String {
+    format!("\\Device\\CdRom0\\bink\\{name}.bik")
+}
+
+/// `H2_MOVIE_INSTALL=0` (or `off`) turns the automatic install off.
+pub fn auto_install_enabled(var: Option<&str>) -> bool {
+    !matches!(var.map(str::trim), Some("0" | "off" | "false" | "no"))
+}
+
+/// What a boot installs from its own disc: the intro before the guest runs
+/// (it plays over the initial load, so it must be ready), the credits on a
+/// worker. The attract clip has its own worker (`prepare_attract`).
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct InstallPlan {
+    pub blocking: Vec<&'static str>,
+    pub background: Vec<&'static str>,
+}
+
+/// Plan from the movies already current (`current`) and those the disc has.
+pub fn plan_install(current: &[String], on_disc: &[String]) -> InstallPlan {
+    let missing = |n: &&'static str| {
+        on_disc.iter().any(|d| d == n) && !current.iter().any(|c| c == n)
+    };
+    InstallPlan {
+        blocking: [INTRO_NAME].iter().filter(missing).copied().collect(),
+        background: [CREDITS_NAME].iter().filter(missing).copied().collect(),
+    }
+}
+
+/// Run `install` for each of `names` in order, with its file from `files`.
+pub fn run_in_order<F>(
+    names: &[&'static str],
+    files: &[(String, vfs::HostFile)],
+    mut install: F,
+) -> Vec<(&'static str, Result<(), String>)>
+where
+    F: FnMut(&str, &vfs::HostFile) -> Result<(), String>,
+{
+    names
+        .iter()
+        .map(|&name| {
+            let r = match files.iter().find(|(n, _)| n == name) {
+                Some((_, file)) => install(name, file),
+                None => Err("not on the disc".into()),
+            };
+            (name, r)
+        })
+        .collect()
+}
 
 /// Availability before asking the decoder to prepare the movie.
 #[derive(Clone)]
@@ -214,13 +272,62 @@ fn prepare_attract(
     (source, asset)
 }
 
+#[cfg(feature = "movie-playback")]
+fn install_one(dir: &Path, name: &str, file: &vfs::HostFile) -> Result<(), String> {
+    use movies::install::{InstallOptions, InstallStatus, install_region};
+    let report = install_region(
+        &file.path,
+        file.offset,
+        file.len,
+        &format!("/bink/{name}.bik"),
+        &InstallOptions::new(dir),
+    )
+    .map_err(|e| e.to_string())?;
+    match report.status {
+        InstallStatus::Complete => Ok(()),
+        InstallStatus::FfmpegAbsent => Err("ffmpeg was not found".into()),
+        InstallStatus::FfmpegUnusable(why) => Err(why),
+    }
+}
+
+/// Install what the booting disc has and `dir` lacks: the intro now, the
+/// credits on a worker. Runs once per disc; a later boot finds them current.
+#[cfg(feature = "movie-playback")]
+fn auto_install(dir: &Path, disc: &Path, files: &[(String, vfs::HostFile)]) {
+    let on_disc: Vec<String> = files.iter().map(|(n, _)| n.clone()).collect();
+    let listed = bink_hle::disc_movies(disc).unwrap_or_default();
+    let current = match movies::status::availability(dir, &listed) {
+        movies::status::Availability::Current(c) => c,
+        _ => Vec::new(),
+    };
+    let plan = plan_install(&current, &on_disc);
+    if !plan.blocking.is_empty() {
+        logging::info!(target: "movies", "installing {} from the disc (first run)", plan.blocking.join(", "));
+    }
+    for (name, r) in run_in_order(&plan.blocking, files, |n, f| install_one(dir, n, f)) {
+        if let Err(e) = r {
+            logging::info!(target: "movies", "install of {name} failed: {e}");
+        }
+    }
+    if !plan.background.is_empty() {
+        let (dir, files, names) = (dir.to_path_buf(), files.to_vec(), plan.background);
+        let _ = background::spawn("movie-install", move || {
+            for (name, r) in run_in_order(&names, &files, |n, f| install_one(&dir, n, f)) {
+                if let Err(e) = r {
+                    logging::info!(target: "movies", "install of {name} failed: {e}");
+                }
+            }
+        });
+    }
+}
+
 /// Installs the movie HLE and returns the idle timer's per-movie guard.
 #[cfg(feature = "movie-playback")]
 pub fn install(
     rt: &runtime::Runtime,
     movies: &Movies,
     disc: &Path,
-    attract_file: Option<vfs::HostFile>,
+    disc_files: Vec<(String, vfs::HostFile)>,
     prepare_missing_attract: bool,
     why_off: Option<&str>,
     mixer: Option<Arc<std::sync::Mutex<audio::Mixer>>>,
@@ -230,6 +337,20 @@ pub fn install(
     crate::attract::Attract,
 ) {
     let dir = movies.dir();
+    if why_off.is_none()
+        && *movies == Movies::Auto
+        && prepare_missing_attract
+        && auto_install_enabled(std::env::var("H2_MOVIE_INSTALL").ok().as_deref())
+        && bink_hle::platform_decoder().is_some()
+    {
+        if let Some(dir) = &dir {
+            auto_install(dir, disc, &disc_files);
+        }
+    }
+    let attract_file = disc_files
+        .iter()
+        .find(|(n, _)| n == ATTRACT_NAME)
+        .map(|(_, f)| f.clone());
     let selection = choose(dir.as_deref(), disc, why_off);
     let decoder = bink_hle::platform_decoder();
     let mut source = decoder
@@ -283,7 +404,7 @@ pub fn install(
     rt: &runtime::Runtime,
     _movies: &Movies,
     _disc: &Path,
-    _attract_file: Option<vfs::HostFile>,
+    _disc_files: Vec<(String, vfs::HostFile)>,
     _prepare_missing_attract: bool,
     why_off: Option<&str>,
     _mixer: Option<Arc<std::sync::Mutex<audio::Mixer>>>,
@@ -330,7 +451,7 @@ mod tests {
             &rt,
             &Movies::Dir(dir.clone()),
             &disc,
-            None,
+            Vec::new(),
             false,
             None,
             None,
@@ -399,6 +520,51 @@ mod tests {
             call(json!({"force": true}))["error"]["code"],
             code::INVALID_PARAMS
         );
+    }
+
+    #[test]
+    fn install_plan_is_intro_first_and_once() {
+        let all: Vec<String> = DISC_MOVIES.iter().map(|s| s.to_string()).collect();
+        let p = plan_install(&[], &all);
+        assert_eq!(p.blocking, vec![INTRO_NAME]);
+        assert_eq!(p.background, vec![CREDITS_NAME]);
+        // Once installed, nothing is planned: no second install.
+        assert_eq!(plan_install(&all, &all), InstallPlan::default());
+        // Only what the disc has is planned.
+        let p = plan_install(&[], &[ATTRACT_NAME.to_string()]);
+        assert_eq!(p, InstallPlan::default());
+        let p = plan_install(&[INTRO_NAME.to_string()], &all);
+        assert!(p.blocking.is_empty());
+    }
+
+    #[test]
+    fn install_runs_in_order_and_reports_missing_files() {
+        let file = |n: u64| vfs::HostFile {
+            generation: None,
+            path: "/d.iso".into(),
+            offset: n,
+            len: 1,
+        };
+        let files = vec![
+            (CREDITS_NAME.to_string(), file(2)),
+            (INTRO_NAME.to_string(), file(1)),
+        ];
+        let mut seen = Vec::new();
+        let out = run_in_order(&[INTRO_NAME, CREDITS_NAME, "x_60"], &files, |n, f| {
+            seen.push((n.to_string(), f.offset));
+            Ok(())
+        });
+        assert_eq!(seen, vec![(INTRO_NAME.into(), 1), (CREDITS_NAME.into(), 2)]);
+        assert!(out[2].1.is_err());
+        assert_eq!(vfs_path(INTRO_NAME), "\\Device\\CdRom0\\bink\\intro_60.bik");
+    }
+
+    #[test]
+    fn auto_install_switch_only_turns_off() {
+        assert!(auto_install_enabled(None));
+        assert!(auto_install_enabled(Some("1")));
+        assert!(!auto_install_enabled(Some("0")));
+        assert!(!auto_install_enabled(Some("off")));
     }
 
     #[test]
