@@ -164,9 +164,13 @@ A row of one of our list screens opens a page of ours with
 Its press is `Chosen::Page(page_id)`, which `list_class::open_page` carries out
 as the variant editor's rows do: `0x2c83e6(page_id, window, slot, 1 <<
 player)` (stdcall, `ret 0x10`), with the pressing screen's own window and
-slot, so the retail page screen opens above it and B returns to it. Video's
-Graphics row is the first
-(`video_screen::GRAPHICS_PAGE`, `content/ui/settings/graphics.yaml`).
+slot, so the retail page screen opens above it and B returns to it. No
+screen has such a row yet: the page screen draws no text for a page's
+named string ids (slice 3, "Left"), so Video's Graphics row opens a screen
+of ours that lists the same file's rows
+(`video_screen::GRAPHICS_SCREEN`, `graphics_options::page`,
+`content/ui/settings/graphics.yaml`, whose page id is
+`video_screen::GRAPHICS_PAGE`).
 
 The page screen finds the page by `page_id` in the main menu map's `goof`
 (`0x236a3a`), and a game's maps have no `goof`, so the `settings` item names
@@ -235,12 +239,17 @@ encodes it with `assets::encode`, and appends it after the bitmap's own
 images. An image's index is the retail count plus its place in the list,
 so it stays put while the list only grows at the end.
 
-| Bitmap | Item's `tag` | `like` | Ids, in order |
-|---|---|---|---|
-| Xbox Live pane pictures | `ui\screens\game_shell\xbox_live\xbox_live_main_menu\xbox_live` | 2 | `live-clankermatch`, `live-coop`, `live-forge`, `live-firefight`, `live-browser`, `live-mods` |
-| Settings pane pictures | `ui\screens\game_shell\settings_screen\settings` | 1 | `picture-video`, `picture-voice` |
-| Menu icons | `mp_games2` | 0 | `icon-firefight`, `icon-clankers`, `icon-clankermatch`, `icon-halo1`, `icon-filters`, `icon-quick-options`, `icon-video`, `icon-voice`, `icon-siege`, `icon-forge`, `icon-party-games` |
-| Skull bases | `difficulty_options` | 3 | `skull-base-silver`, `skull-base-gold` |
+Read the retail
+count from the tag (`h2 tag mainmenu <bitmap> bitm`, the images block's
+count), not from the panes that use it: a bitmap can end in blank 4 by 4
+images no pane shows.
+
+| Bitmap | Item's `tag` | Retail images | `like` | Ids, in order |
+|---|---|---|---|---|
+| Xbox Live pane pictures | `ui\screens\game_shell\xbox_live\xbox_live_main_menu\xbox_live` | 8 | 2 | `live-clankermatch`, `live-coop`, `live-forge`, `live-firefight`, `live-browser`, `live-mods` |
+| Settings pane pictures | `ui\screens\game_shell\settings_screen\settings` | 3 | 1 | `picture-video`, `picture-voice` |
+| Menu icons | `mp_games2` | 11 | 0 | `icon-firefight`, `icon-clankers`, `icon-clankermatch`, `icon-halo1`, `icon-filters`, `icon-quick-options`, `icon-video`, `icon-voice`, `icon-siege`, `icon-forge`, `icon-party-games` |
+| Skull bases | `difficulty_options` | 4 | 3 | `skull-base-silver`, `skull-base-gold` |
 
 A bare `tag` name finds the one bitmap of the map that ends so; two that
 do is an error naming both. The build's report lists each appended image
@@ -252,7 +261,9 @@ in the same order. The Xbox Live panes pick images 8 to 13 of the
 `ui_art::xbox_live_image`; table in
 [bots-clankermatch.md](bots-clankermatch.md), "Pane pictures"). A test in
 the workspace crate (`the_ui_package_lists_the_art_the_game_reads`) fails
-when `content/ui/package.toml` and `ui_art` differ.
+when `content/ui/package.toml` and `ui_art` differ, and a disc test
+(`ui_kit::preview::retail_tests::the_art_tables_count_the_retail_images`)
+when a retail count in `ui_art` is not the disc's.
 
 A missing PNG is a build error naming its path. The one exception: while
 `content/ui/art/` holds no `.png` file at all, the item is skipped, and the
@@ -382,7 +393,7 @@ docs it names, prove with tests on invented tags.
 |---|---|---|---|
 | 1 (built) | Scroll arrows as skin data: `set_list_skin` op, a package `skin` item, `ui.set_skin`; the arrows hook, `ui_list_arrows` and `ListClass::scroll_arrows` are gone | - | `retail_edits::tests` set a skin; no `ListArrows` in render-bridge |
 | 2 | **Built.** The `settings` item kind: `content/ui/settings/<page>.yaml` to `sily` tags and `goof` pages in `inject::settings`; `ui.setting.add` | - | `inject::settings_tests` find our `sily` in an invented `goof` |
-| 3 | **Feed, hooks and list point built; ports not.** Video's Graphics row opens `content/ui/settings/graphics.yaml` (built, [graphics-options.md](../graphics/graphics-options.md)). `setting_feed::Feed` (our setting numbers over `settings::Store`, the record and `variants::ext`), the setter and getter hooks (`setting_feed::guest`), the list data point (`lists:`, `setting_feed::lists`); `content/ui/settings/more-options.yaml` is More Options' rows. Left: the category row on screen 178, text for the page's named string ids, hiding a list's unused slots, the ports of More Options (27) and Quick Options (28), and deleting `variant_page.rs` and `variant_quick/page.rs` (Not verified) | 2 | the page's rows come from `goof`; `h2 settings` and the record agree in a test (`setting_feed::tests`) |
+| 3 | **Feed, hooks and list point built; ports not.** `content/ui/settings/graphics.yaml` is the Graphics page (built, [graphics-options.md](../graphics/graphics-options.md)); Video's Graphics row shows its rows on a screen of ours until the page screen draws a page's text. `setting_feed::Feed` (our setting numbers over `settings::Store`, the record and `variants::ext`), the setter and getter hooks (`setting_feed::guest`), the list data point (`lists:`, `setting_feed::lists`); `content/ui/settings/more-options.yaml` is More Options' rows. Left: the category row on screen 178, text for the page's named string ids, hiding a list's unused slots, the ports of More Options (27) and Quick Options (28), and deleting `variant_page.rs` and `variant_quick/page.rs` (Not verified) | 2 | the page's rows come from `goof`; `h2 settings` and the record agree in a test (`setting_feed::tests`) |
 | 4 | Port the settings pages: Firefight (29), Halo 1 options (30), Clankers (31), browser filters (32), mode picker (33), skulls (23, 24), co-op host settings | 3 | each screen's `ListClass` and row hooks are gone |
 | 5 | Skull pictures as bitmaps: generate the silver and gold bases, composite each skull's icon in the package build, set them on the skull screens; delete `skulls_model` and `ui_custom_widget` | 4 | no `draw_custom` gap in render-bridge |
 | 6 | Video, Voice, Controls rows, Player Settings (4 to 7) | 3, Q2 | `layout_glue.rs:640-670`, `pause_menu.rs` rows, `speaker_row.rs` rows are gone |

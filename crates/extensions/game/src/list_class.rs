@@ -277,6 +277,12 @@ pub trait Rows: Send + Sync {
     fn text(&self, _id: u32) -> Option<String> {
         None
     }
+    /// The title as the header shows it, when the class owns the text:
+    /// written into the header after the string lookup has had its turn,
+    /// as a row's own texts are ([`Rows::text`]).
+    fn title_text(&self) -> Option<String> {
+        None
+    }
     /// The string id of the class's panel text `i` ([`ListClass::panel`]):
     /// set when the screen opens and again whenever the description is;
     /// `None` leaves it empty.
@@ -1505,6 +1511,13 @@ impl Rows for ModelRows {
             .text(id)
             .filter(|t| !t.is_empty() && *t != crate::video_screen::resolution::VALUE_SLOT)
             .map(str::to_owned)
+    }
+    fn title_text(&self) -> Option<String> {
+        // In capitals, as the game's own headers are written.
+        self.model
+            .text(self.title())
+            .filter(|t| !t.is_empty())
+            .map(str::to_uppercase)
     }
     fn description(&self, row: i16) -> Option<u32> {
         self.model.description(List::Screen(self.screen), row)
@@ -3204,14 +3217,21 @@ impl hooks::Feature for ListClass {
         let footer = self.footer;
         let pane_ready = self.pane_ready.clone();
         let menu_pane = self.menu_pane;
+        let title_rows = Arc::clone(&rows);
         let setup_pane_at = b.entry("set up pane", move |cx| -> EntryFuture {
             let (description, ready) = (description.clone(), pane_ready.clone());
+            let title_text = title_rows.title_text();
             Box::pin(async move {
                 let screen = cx.entry().ecx;
                 let description = menu_description(description, menu_pane, cx.read(ingame));
                 let ret =
                     setup_pane_footer(cx.clone(), title, footer, description, name, animation)
                         .await?;
+                // Where the lookup does not answer the class's ids the
+                // header would stay empty.
+                if let Some(text) = title_text {
+                    cx.write(|m| write_literal(m, Screen::at(screen).header(), &text))?;
+                }
                 if let Some(ready) = ready {
                     ready(cx, screen).await?;
                 }
@@ -4914,9 +4934,39 @@ mod tests {
             Some(video_screen::GRAPHICS_ABOUT)
         );
         assert_eq!(video.description(2), None);
-        // Video shows its picture; a page of settings has none.
+        // Video shows its picture, the `settings` bitmap's first image past
+        // retail's three; a page of settings has none.
         assert_eq!(video.picture_image(), m.picture_image(video_screen::SCREEN));
-        assert!(video.picture_image().is_some());
+        assert_eq!(video.picture_image(), Some(3));
+        // The headers are the classes' own text, in capitals like the game's.
+        assert_eq!(video.title_text().as_deref(), Some("VIDEO"));
+        for (screen, title) in [
+            (video_screen::DISPLAY_SCREEN, "DISPLAY"),
+            (video_screen::GRAPHICS_SCREEN, "GRAPHICS"),
+            (video_screen::VOICE_SCREEN, "VOICE"),
+        ] {
+            let rows = ModelRows {
+                model: Arc::clone(&m),
+                screen,
+            };
+            assert_eq!(rows.title_text().as_deref(), Some(title));
+            assert_eq!(rows.picture_image(), None, "{screen}");
+        }
+        // Every Graphics row draws a label and a value the class owns the
+        // text of, and says something under the list.
+        let graphics = ModelRows {
+            model: Arc::clone(&m),
+            screen: video_screen::GRAPHICS_SCREEN,
+        };
+        assert_eq!(graphics.count(), crate::graphics_options::DEFS.len());
+        for (row, def) in crate::graphics_options::DEFS.iter().enumerate() {
+            let texts = graphics.texts(row as i16);
+            let drawn: Vec<(u32, String)> = literal_texts(&graphics, &texts);
+            let want = def.label(def.default);
+            assert_eq!(drawn, [(0, def.label.to_owned()), (1, want)], "{}", def.key);
+            let said = graphics.description(row as i16).and_then(|id| graphics.text(id));
+            assert!(said.is_some_and(|t| t.ends_with('.')), "{}", def.key);
+        }
         let display = ModelRows {
             model: Arc::clone(&m),
             screen: video_screen::DISPLAY_SCREEN,

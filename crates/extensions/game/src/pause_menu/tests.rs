@@ -208,7 +208,7 @@ fn voice_contains_mute_button_and_uses_the_live_host_settings() {
 }
 
 /// Video is a menu of its pages: A on Display opens the Display page, whose
-/// rows step as they did on Video, and Graphics opens its settings page.
+/// rows step as they did on Video, and Graphics opens the Graphics page.
 #[test]
 fn video_opens_display_which_still_steps_its_settings_live() {
     let m = model();
@@ -219,7 +219,7 @@ fn video_opens_display_which_still_steps_its_settings_live() {
     );
     assert_eq!(
         m.press(m.row(video_screen::LIST, 1).unwrap()),
-        Chosen::Page(video_screen::GRAPHICS_PAGE)
+        Chosen::Open(video_screen::GRAPHICS_SCREEN)
     );
     assert_eq!(m.rows(video_screen::LIST).len(), 2);
     let p = page(&m, video_screen::DISPLAY_SCREEN);
@@ -300,14 +300,17 @@ fn the_forge_driver_leaves_the_multiplayer_row_text_to_player_settings() {
 
 /// The walk through Video's pages: A on Display opens the Display page, B
 /// there comes back to Video with its focus still on Display, and A on
-/// Graphics hands over to the game's own page screen, so Video stays on
-/// top of the screens of ours.
+/// Graphics opens the Graphics page, whose rows step through the values
+/// the page offers.
 #[test]
 fn video_walks_into_display_and_back() {
     use crate::ui_kit::page::StackPage;
     const DISPLAY: &str = video_screen::DISPLAY_SCREEN;
+    const GRAPHICS: &str = video_screen::GRAPHICS_SCREEN;
     let m = model();
-    let stack = StackPage::new(VIDEO, page(&m, VIDEO)).screen(DISPLAY, page(&m, DISPLAY));
+    let stack = StackPage::new(VIDEO, page(&m, VIDEO))
+        .screen(DISPLAY, page(&m, DISPLAY))
+        .screen(GRAPHICS, page(&m, GRAPHICS));
     let mut s = stack.after(&[]);
     assert_eq!(StackPage::top(&s), Some(VIDEO));
     assert_eq!(stack.step(&mut s, Input::A), ListEffect::Open(DISPLAY));
@@ -317,11 +320,18 @@ fn video_walks_into_display_and_back() {
     assert_eq!(s.open, [(VIDEO, Focus(0))]);
     assert_eq!(stack.step(&mut s, Input::Down), ListEffect::Focus(1));
     assert_eq!(stack.step(&mut s, Input::Down), ListEffect::None, "two rows");
-    assert_eq!(
-        stack.step(&mut s, Input::A),
-        ListEffect::None,
-        "Graphics is the game's page screen, not one of ours"
-    );
+    assert_eq!(stack.step(&mut s, Input::A), ListEffect::Open(GRAPHICS));
+    assert_eq!(StackPage::top(&s), Some(GRAPHICS));
+    // Shadows, the third row: Retail, High, and round again (no Ultra).
+    assert_eq!(stack.step(&mut s, Input::Down), ListEffect::Focus(1));
+    assert_eq!(stack.step(&mut s, Input::Down), ListEffect::Focus(2));
+    let shadows = || m.line(m.row(video_screen::GRAPHICS_LIST, 2).unwrap());
+    assert_eq!(shadows(), "Shadows: Retail");
+    assert!(matches!(stack.step(&mut s, Input::A), ListEffect::Stepped(_)));
+    assert_eq!(shadows(), "Shadows: High");
+    assert!(matches!(stack.step(&mut s, Input::A), ListEffect::Stepped(_)));
+    assert_eq!(shadows(), "Shadows: Retail");
+    assert_eq!(stack.step(&mut s, Input::B), ListEffect::Close);
     assert_eq!(StackPage::top(&s), Some(VIDEO));
     assert_eq!(stack.step(&mut s, Input::B), ListEffect::Close);
     assert_eq!(StackPage::top(&s), None);
