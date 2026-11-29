@@ -186,6 +186,33 @@ A content lane's report attaches the render paths, the `ui.check`
 output and the `pair.preview` result
 ([h2-studio-content skill](../../.claude/skills/h2-studio-content/SKILL.md)).
 
+### 7. Art for a new screen
+
+A screen shows our own art in its slot, not a retail picture standing in.
+The jobs live in `content/ui/art/generate.yaml`; `scripts/ui-art-generate.py`
+queues them in Studio.
+
+| Step | Do | Result |
+|---|---|---|
+| 1 | Add a job to `content/ui/art/generate.yaml`: `id`, `title`, `uses` (the retail picture it replaces), `bitmap` and `image: new` (with `like`), `references` (the slot's retail neighbours, for style), `prompt` (the look, never a game's logo or asset by name), `review.note` | one job per picture |
+| 2 | Start Studio with `H2_IMAGEGEN=codex` and `H2_IMAGEGEN_CODEX_MODEL=gpt-6.2-astra` ([switches](../runtime/switches.md)), then run `scripts/ui-art-generate.py <id>` | `image.generate {review}` runs; the picture is a pending item |
+| 3 | Review it in Studio's Review panel ([Reviewing agent work](../editor/editor-guide-content.md#reviewing-agent-work)) | Accept, Comment or Discard |
+| 4 | Accept | the picture is written to the slot as one Textures undo step and saved with the map |
+| 5 | Comment, then run the script again | the job regenerates with the comment added to its prompt |
+| 6 | Point the screen's `art` or `icon` at the new image, then `ui.render` and `ui.check` ([6](#6-check-render-and-preview)) | the slot shows our art |
+
+The script skips a job whose review is accepted or still open. A job
+with `blocked:` is skipped until its bitmap is named. `--dry-run` prints
+the jobs. No Studio method reports its image source, so the script checks
+its own environment and the first answer's `generator`
+(`image.generate` in [agent-api-media.md](../editor/agent-api-media.md#generating-images)).
+
+Skulls take two jobs, a silver base and a gold base, then one composite
+per skull: its glyph on the base's forehead. Studio has no call that
+pastes one image on another (`image.edit` is generative), so the composite
+is a package build step (slice 5 above) and the manifest's `composites`
+block lists what it takes.
+
 ### Gaps in Studio and the API
 
 | Step | Missing | Method it needs |

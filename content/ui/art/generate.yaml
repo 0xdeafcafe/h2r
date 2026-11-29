@@ -1,0 +1,184 @@
+# Art for our own screens, made with Studio's image.generate
+# (docs/editor/agent-api-media.md, "Generating images" and "Reviews";
+# docs/game/adding-ui.md, "Art for a new screen"). Run it with
+# scripts/ui-art-generate.py. One job per picture.
+#
+# A job's fields:
+#   id          unique; the review title is "<id>: <title>"
+#   uses        where our screens borrow a retail picture now (screen: element -> bitmap image)
+#   bitmap      the target bitmap; image: new adds the slot (like: the image it is shaped like)
+#   references  the retail neighbours of the slot, for style only
+#   prompt      Halo 2 menu look, described; never a game's logo or asset by name
+#   review      {title, note}; the owner's Accept writes the slot
+#   blocked     set when the bitmap is not yet known; the script skips the job and says why
+#
+# The slot of an accepted job stays; the script skips a job whose review
+# title is already accepted or still open.
+
+style: >-
+  Halo 2 menu art: dark steel-blue and cool grey, a soft cyan-white rim
+  light, clean bevelled shapes, slightly worn metal, flat front view, no
+  text, no logo, no border, centred with a margin, transparent background.
+
+jobs:
+  # Icons: 40 by 40 images added to mp_games2, shaped like its image 0.
+  - id: icon-firefight
+    title: Firefight icon
+    uses: "content/ui/screens/firefight.yaml: icon: skull -> mp_games2 image 3 (the disc's skull)"
+    bitmap: mp_games2
+    image: new
+    like: 0
+    references: [{bitmap: mp_games2, image: 0}, {bitmap: mp_games2, image: 1}, {bitmap: mp_games2, image: 2}]
+    prompt: "A menu icon for a wave-survival mode: three angular alien helmets in a row under a falling spark of plasma, bold silhouette that reads at 40 pixels."
+    review: {note: "Matches the other mp_games2 icons' weight and palette. Replaces the skull on the Firefight page."}
+  - id: icon-clankers
+    title: Clankers icon
+    uses: "content/ui/screens/clankers.yaml: icon: spartan -> mp_games2 image 0"
+    bitmap: mp_games2
+    image: new
+    like: 0
+    references: [{bitmap: mp_games2, image: 0}, {bitmap: mp_games2, image: 4}]
+    prompt: "A menu icon for computer-controlled players: a lone armoured soldier bust with a small antenna and a faint circuit line across the visor, bold silhouette that reads at 40 pixels."
+    review: {note: "Must read as a bot, not the player's own Spartan icon."}
+  - id: icon-halo1
+    title: Halo 1 options icon
+    uses: "content/ui/screens/h1-options.yaml: icon: helmet -> mp_games2 image 4"
+    bitmap: mp_games2
+    image: new
+    like: 0
+    references: [{bitmap: mp_games2, image: 4}, {bitmap: mp_games2, image: 5}]
+    prompt: "A menu icon for the earlier game's rules: a rounder, older-style armoured helmet with a single wide visor and a small numeral-free badge below it, bold silhouette."
+    review: {note: "Visibly an older helmet than image 4."}
+  - id: icon-filters
+    title: Game filters icon
+    uses: "content/ui/screens/browser.filters.yaml: icon: squares -> mp_games2 image 8"
+    bitmap: mp_games2
+    image: new
+    like: 0
+    references: [{bitmap: mp_games2, image: 8}, {bitmap: mp_games2, image: 6}]
+    prompt: "A menu icon for filtering a list of games: a funnel with three short bars passing through it, bold silhouette."
+    review: {note: "Replaces the four squares on the custom games filter page."}
+  - id: icon-quick-options
+    title: Quick Options icon
+    uses: "content/ui/screens/variant-quick.yaml: icon: banner -> mp_games2 image 9"
+    bitmap: mp_games2
+    image: new
+    like: 0
+    references: [{bitmap: mp_games2, image: 9}, {bitmap: mp_games2, image: 2}]
+    prompt: "A menu icon for quick game tweaks: three horizontal slider tracks with a bright knob on each at different positions, bold silhouette."
+    review: {note: "Replaces the banner on Quick Options."}
+  - id: icon-video
+    title: Video icon
+    uses: "Video page (crates/extensions/game/src/video_screen.rs, screen 19 row): no picture of its own; to be wired when slice 6 ports it"
+    bitmap: mp_games2
+    image: new
+    like: 0
+    references: [{bitmap: mp_games2, image: 0}, {bitmap: mp_games2, image: 8}]
+    prompt: "A menu icon for display settings: a wide monitor with a small sun-and-hill picture on its screen, bold silhouette."
+    review: {note: "Unverified borrow: check which retail picture the Video row shows before wiring."}
+  - id: icon-voice
+    title: Voice icon
+    uses: "Voice page (voice_settings.rs, screen 19 row): to be wired when slice 6 ports it"
+    bitmap: mp_games2
+    image: new
+    like: 0
+    references: [{bitmap: mp_games2, image: 0}, {bitmap: mp_games2, image: 2}]
+    prompt: "A menu icon for voice chat: a headset with a small boom microphone and two curved sound waves, bold silhouette."
+    review: {note: "Unverified borrow, as Video."}
+  - id: icon-clankermatch
+    title: Clankermatch icon
+    uses: "Clankermatch entries (clanker screens, lobby tabs): to be wired with slice 4"
+    bitmap: mp_games2
+    image: new
+    like: 0
+    references: [{bitmap: mp_games2, image: 0}, {bitmap: mp_games2, image: 1}]
+    prompt: "A menu icon for a match against computer players: two armoured soldier busts facing each other over a small crossed-line mark, bold silhouette."
+    review: {note: "Unverified borrow: confirm where Clankermatch shows a picture."}
+  - id: icon-siege
+    title: Siege icon
+    uses: "content/ui/screens/siege.variants.yaml, map.picker.siege.yaml: the Siege category tile (retail game-type tile)"
+    bitmap: mp_games2
+    image: new
+    like: 0
+    references: [{bitmap: mp_games2, image: 1}, {bitmap: mp_games2, image: 6}]
+    prompt: "A menu icon for a base-defence mode: a stout bunker wall with a pennant on top and three arrows raining down on it, bold silhouette."
+    review: {note: "Category tile on Choose Rules; sits beside the disc's game type icons."}
+  - id: icon-forge
+    title: Forge icon
+    uses: "content/ui/screens/forge.games.yaml, forge.menu.yaml: the Forge tile"
+    bitmap: mp_games2
+    image: new
+    like: 0
+    references: [{bitmap: mp_games2, image: 1}, {bitmap: mp_games2, image: 7}]
+    prompt: "A menu icon for a level-building mode: a hammer crossed with a small floating cube, bold silhouette."
+    review: {note: "Forge entry tile."}
+  - id: icon-party-games
+    title: Party Games icon
+    uses: "game_engine_category_listing edit: the Party Games row's tile"
+    bitmap: mp_games2
+    image: new
+    like: 0
+    references: [{bitmap: mp_games2, image: 1}, {bitmap: mp_games2, image: 2}]
+    prompt: "A menu icon for casual party modes: three overlapping rounded tokens, one with a star, bold silhouette."
+    review: {note: "Party Games row on Choose Rules."}
+
+  # Pictures: bigger, in the shape of the retail picture they replace.
+  - id: skull-base-silver
+    title: Skull base, silver
+    uses: "skulls.yaml, skulls.mp.yaml, skulls.h1.yaml, design.art.yaml: art.1 -> difficulty_options image 3 (the Legendary skull), 256 by 256, tinted"
+    bitmap: difficulty_options
+    image: new
+    like: 3
+    references: [{bitmap: difficulty_options, image: 3}, {bitmap: difficulty_options, image: 2}]
+    prompt: "A front-facing human skull in polished silver, smooth bare forehead (a clear flat area for an engraving), dark eye sockets, rim-lit from above left, floating, no jaw shadow on the ground."
+    review: {note: "Forehead must stay blank: each skull's glyph is composited on it. Silver tier (the campaign's non-Legendary skulls)."}
+  - id: skull-base-gold
+    title: Skull base, gold
+    uses: "as skull-base-silver, for the gold tier"
+    bitmap: difficulty_options
+    image: new
+    like: 3
+    references: [{bitmap: difficulty_options, image: 3}, {bitmap: difficulty_options, image: 2}]
+    prompt: "A front-facing human skull in warm polished gold, smooth bare forehead (a clear flat area for an engraving), dark eye sockets, rim-lit from above left, same pose and framing as a silver version, floating."
+    review: {note: "Same pose, framing and forehead as the silver base so one glyph rect fits both."}
+  - id: picture-campaign
+    title: Campaign picture
+    uses: "campaigns.yaml: art.1 -> screen 11 pane 0 index 0 image 0 (the level select's picture box, 220 by 207)"
+    blocked: "the bitmap name is not read yet: run h2 ui for screen 11 and set bitmap and image: new"
+    references: []
+    prompt: "A wide cinematic card of a ringworld arc over a dark horizon, steel-blue sky, thin cyan rim light, empty lower third for a caption."
+    review: {note: "Campaign picture for our own campaigns."}
+  - id: picture-mods
+    title: Mods picture
+    uses: "mods.pack.yaml, mods.detail.yaml: art -> screen 14 pane 0 index 2 image 0 (220 by 207)"
+    blocked: "the bitmap name is not read yet: run h2 ui for screen 14"
+    references: []
+    prompt: "A card of a stack of three glowing data cartridges on a dark steel plate, cool cyan light, empty lower third."
+    review: {note: "Mod Downloader picture."}
+
+# Skulls: one composite per skull on its tier's base. Studio has no call
+# that composites two images (image.edit is generative: a mask and
+# references, not a paste), so the composite is a package build step
+# (docs/game/adding-ui.md, slice 5): a pixel composite of the skull's glyph
+# (font::strokes, skulls::ABOUT's order) onto the base, inside the
+# forehead rect, tinted per tier. The script lists these; it does not run them.
+composites:
+  base: {silver: skull-base-silver, gold: skull-base-gold}
+  forehead_rect: [88, 58, 80, 52]   # x, y, w, h in the 256 by 256 base; confirm on the accepted base
+  skulls:   # name: tier (gold when the skull is Legendary-only), in skulls::ABOUT's order
+    Envy: gold
+    Grunt Birthday Party: gold
+    Assassins: gold
+    Thunderstorm: gold
+    Famine: gold
+    I Would Have Been Your Daddy: gold
+    Blind: silver
+    Ghost: gold
+    Black Eye: gold
+    Catch: gold
+    Sputnik: gold
+    Iron: gold
+    Mythic: gold
+    Angry: gold
+    Bandana: gold
+    # our six (skulls::ABOUT past 14) take the silver base unless ABOUT says gold
