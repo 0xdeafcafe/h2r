@@ -439,11 +439,14 @@ marker is found the values are whatever earlier frames left there, and
 the bodies make every stack store retail makes so they match.
 
 **Callees** of the typed update that stay host callouts (`BipedHost`), with
-the bytes `ret` pops: `e3700`, `e5930`, `1faf30`, `e6900`, `10f820`, `de080`,
+the bytes `ret` pops: `e3700`, `e5930`, `e6900`, `de080`,
 `113e40`, `30bf0` (0); `e3380`, `e0ef0`, `bfa40` (4); `e01d0`, `dc5c0`,
 `e3c90`, `e40d0`, `e4450`, `b58c0`, `111650` (8); `e24f0`, `e4d90` (`c`);
 `10f430` (`1c`); and the shared `1e5af0` (4), `b8d30` (`c`). `bba20`,
-`ba1d0`, `cba50` and `111650` are bodies elsewhere in the tree.
+`ba1d0`, `cba50` and `111650` are bodies elsewhere in the tree. The look
+gate `10f820` is `sim_objects::biped::look::look_blocked` and the timer's
+state-two block `1faf30` is `sim_objects::biped::state::timer_block`: both
+read the body's record, and no guest call is left for either.
 
 **A split block.** Function discovery takes `de336`, the look update's
 third clamp step, for a function start (`h2 analyze --explain de336`:
@@ -454,7 +457,7 @@ block; the harness's lifted side steps on through it (`SPLITS`).
 **Not ported.** The movement and animation steps `e01d0`, `dc5c0`,
 `e24f0`, `e0ef0`, `e3c90`, `e40d0`, `e4450` (with `df380` below them;
 `e0dc0`, also below them, is a slice 7b body), the seat updates `e3380` and `e3700`, and `e4d90`, `e6900`,
-`de080`, `e5930`, `10f430`, `bfa40`, `1faf30`, `10f820`. Each is a later
+`de080`, `e5930`, `10f430`, `bfa40`. Each is a later
 lane's body; the segments keep every frame slot and register they read.
 
 ### Not verified for slice 7a
