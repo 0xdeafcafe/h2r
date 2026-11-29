@@ -68,7 +68,7 @@ Corner HUD groups can use the fitted rectangle or the viewport edges. If the gam
 
 ## The lens fit
 
-Every session that draws in a window, single-copy or exact, fits the horizontal projection terms in the guest's active and saved display cameras at `VIEW_PROJECTION_TERMS` to the window's aspect, view by view, so a resize or fullscreen change takes effect at the next view. Lockstep and input tapes do not register the fit. A game of more than one machine (System Link, Live, co-op, or a bot's phantom machine; `render_rng::networked`) keeps the retail terms, since its peers simulate the same world through retail cameras. [Determinism](high-resolution.md#determinism) says why the fit leaves the simulation alone.
+Every session that draws in a window fits the horizontal projection terms in the guest's active and saved display cameras at `VIEW_PROJECTION_TERMS` to the window's aspect, view by view, so a resize or fullscreen change takes effect at the next view. Lockstep and input tapes do not register the fit. A game of more than one machine (System Link, Live, co-op, or a bot's phantom machine; `render_rng::networked`) keeps the retail terms, since its peers simulate the same world through retail cameras. [Determinism](high-resolution.md#determinism) says why the fit leaves the simulation alone.
 
 The fit writes two lenses (`widen_terms`):
 

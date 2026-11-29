@@ -194,23 +194,6 @@ pub fn lod_pixel_multiplier(output_height: u32, half_units: u32) -> f32 {
     (output_height as f32 / GUEST_FRAME.1 as f32) * (half_units as f32 * 0.5)
 }
 
-/// Select the readback and draw policy when rendering above guest resolution.
-pub static SINGLE_COPY: Def = Def {
-    key: "graphics.single_copy",
-    label: "Single-copy scaled rendering",
-    help: "In offline play, draw once and sample that image for guest readbacks. Disable for exact Xbox readbacks. Network play, films and lockstep always use exact readbacks.",
-    kind: Kind::Bool,
-    default: Value::Bool(true),
-    env: Some("H2_SINGLE_COPY"),
-    flag: None,
-    aliases: &[],
-    parse_env: None,
-    apply: Apply::Restart,
-    scope: Scope::Sim,
-    tier: Tier::Advanced,
-    menu: None,
-};
-
 pub static PAD_SPEAKER: Def = Def {
     key: "pad_speaker.enabled",
     label: "Controller Speaker",
@@ -895,7 +878,6 @@ pub static ALL: &[&Def] = &[
     &crate::graphics_options::ANTI_ALIASING,
     &crate::graphics_options::TEXTURE_FILTERING,
     &crate::graphics_options::AMBIENT_OCCLUSION,
-    &SINGLE_COPY,
     &PAD_SPEAKER,
     &PAD_LIGHTBAR,
     &PAD_MUTE,
@@ -1115,7 +1097,6 @@ mod tests {
             s.get(RESOLUTION.key),
             Some(settings::Resolution::Fixed(1280, 960).value())
         );
-        assert_eq!(s.get(SINGLE_COPY.key), Some(Value::Bool(true)));
         assert_eq!(s.get(PAD_SPEAKER.key), Some(Value::Bool(false)));
         assert_eq!(s.get(PAD_MUTE.key), Some(Value::Bool(true)));
         // `fov = 0` was retail.
@@ -1195,7 +1176,6 @@ mod tests {
                 ("H2_AA", "off"),
                 ("H2_ANISO", "retail"),
                 ("H2_AO", "off"),
-                ("H2_SINGLE_COPY", "0"),
                 ("H2_PAD_SPEAKER", "0"),
                 ("H2_PAD_MUTE", "0"),
                 ("H2_LIVE_VISIBILITY", "friends"),
@@ -1258,7 +1238,6 @@ mod tests {
             s.get(RESOLUTION.key),
             Some(settings::Resolution::Fixed(3840, 2880).value())
         );
-        assert_eq!(s.get(SINGLE_COPY.key), Some(Value::Bool(false)));
         assert_eq!(s.get(PAD_SPEAKER.key), Some(Value::Bool(false)));
         assert_eq!(s.get(PAD_MUTE.key), Some(Value::Bool(false)));
         assert!(

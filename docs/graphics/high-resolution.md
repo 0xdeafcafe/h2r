@@ -1,9 +1,9 @@
 # High resolution: 4K and arbitrary internal resolution
 
 Status: Built. The renderer supports independently sized horizontal and vertical raster grids. MSAA and forced anisotropy are not built.
-Code: `crates/platform/gfx/src/raster.rs`, `crates/platform/d3d/src/scaled.rs`, `crates/platform/d3d/src/scaled/single.rs`, `crates/extensions/game/src/d3d_glue.rs`. The startup D3D log shows the configured raster and drawable; the window's performance overlay shows the latest presented raster and current drawable.
+Code: `crates/platform/gfx/src/raster.rs`, The startup D3D log shows the configured raster and drawable; the window's performance overlay shows the latest presented raster and current drawable.
 Tests: `crates/platform/d3d/tests/render_scale.rs`, `crates/platform/gfx/src/raster.rs`, `crates/extensions/game/src/render_aspect.rs`, `crates/extensions/game/src/lod_distance.rs`.
-Switch: Resolution, HUD, LOD distance, single-copy readbacks and glyph smoothing are listed in [switches.md](../runtime/switches.md#settings).
+Switch: Resolution, HUD, LOD distance and glyph smoothing are listed in [switches.md](../runtime/switches.md#settings).
 
 The guest keeps drawing a 640x480 frame. The host renders it at a larger, per-axis scaled raster, and presents it at the window's aspect. The one rule: the guest never sees the scale. Every size, viewport, scissor, header and return value stays in guest pixels, and scaling lives below the `d3d::Backend` trait.
 
@@ -18,11 +18,8 @@ The guest keeps drawing a 640x480 frame. The host renders it at a larger, per-ax
 flowchart TD
   G[guest: 640x480 draws] --> D[d3d::Device, guest pixels]
   D --> B{Backend trait}
-  B -->|single-copy| S[display encoder: one draw per target]
-  B -->|exact| R[reference at 1x: reads, counts, outcomes]
-  B -->|exact| V[view at scale: present, screenshots]
+  B --> S[display encoder: one draw per target]
   S --> P[present at window aspect]
-  V --> P
 ```
 
 ## Output size
@@ -36,7 +33,7 @@ The desktop shell redraws the latest frame to the resized drawable (`Shell::redr
 | Rule | Detail |
 |---|---|
 | Guest coordinates | the device keeps every size, viewport, scissor, header and return value in guest pixels |
-| One draw per target | in single-copy mode the display encoder owns the draw stream, including draws to guest-size intermediates; guest reads sample the scaled image at guest pixel positions |
+| One draw per target | the display encoder owns the draw stream, including draws to guest-size intermediates; one copy is drawn, at display size, in every session, and no guest read depends on it |
 | Scales | the frame buffers, the depth buffer, the textures the game builds over both, and any render target the size of the back buffer |
 | Stays at guest size | the small square targets (bloom, blur, reflection and shadow buffers) |
 | One ratio per axis | 3840x2160 is 6 host pixels per guest pixel horizontally and 4.5 vertically; scissors, viewports and clears share rounded edges; fixed-size blur targets keep their texel spacing |
@@ -50,7 +47,6 @@ In offline play the guest walk always selects retail geometry whatever the LOD s
 - **Guest pixels**: the coordinates the game uses. The back buffer is 640x480 ([d3d.md](d3d.md), "Guest structures").
 - **Host pixels**: texels of the wgpu surface that stands for a guest surface.
 - **Scale** `(sx, sy)`: host pixels per guest pixel, per axis. Halo 2's widescreen is anamorphic 640x480 shown at 16:9 ([app.md](../runtime/app.md), "Scaling"), so a 16:9 output wants `sx` larger than `sy`.
-- **Reference** and **view**: the two backends of exact mode. In single-copy mode the view is the display encoder and the reference keeps the guest-size state.
 
 ## Widescreen projection
 
@@ -84,46 +80,13 @@ The guest sees the GPU only through values ([render-thread.md](render-thread.md)
 
 Write-backs and counts feed guest state. The push-buffer callback at `0x24970` would read target texels through `0x3fdbc0` and `0x24a70`, but its insert is never reached ([sim-render-split.md](../engine/sim-render-split.md), coupling 5). The flare reader at `0x207b0` turns a sample count into a smoothed visibility byte. See [Determinism](#determinism).
 
-## Exact mode: reference and view
-
-```text
- Device (guest pixels, unchanged)
-    |  Backend trait: draws, clears, surface ops, reads
-    v
- ScaledBackend
-    |-- reference: GfxBackend at 1x   -> read_surface, read_depth,
-    |                                    read_pixel_count, judge, outcomes
-    `-- view:      GfxBackend at s    -> present, screenshots
-```
-
-| Class | Calls | Goes to |
-|---|---|---|
-| Reads and outcomes | `read_surface`, `read_depth`, `read_pixel_count`, `judge`, every `DrawOutcome` | the reference; the view never counts samples |
-| Mutations | `draw`, `clear_rects`, `write_surface`, `copy_surface`, `snapshot_surface`, `create_surface`, `create_texture_target`, `surface_texture`, `depth_alias_texture` | both; handles are pairs |
-| `upload_texture` | decoded once | shared by both, which share one wgpu device |
-| `present` | the view presents | the reference still rotates its swap ring, because textures over the display surface read the previous frame |
-
-What scales in the view: surfaces made with `create_surface` at the frame size (the first colour surface's, the back buffer), `PersistDisplay`'s copy, back-buffer-sized render-to-texture levels (`ScaleView::create_scaled_texture_target`) and depth aliases of the whole depth buffer (`ScaleStats::scaled_depth_aliases`). Smaller render targets keep their guest dimensions. Exact mode gives each camera its own contents, including the downsample and blur levels used by the final composite. Scissors and clears are scaled inside `GfxBackend` for a scaled surface.
-
-A view failure (a draw it cannot make, an allocation that fails at 4K) does not stop or alter the guest. It is counted (`ScaleStats::view_errors`) and that frame is shown from the reference (`present_reference`). This differs from the render thread, where a disagreement stops the run, because there the disagreeing backend is the one the guest observes.
-
-| Repair | Trigger | Counter |
-|---|---|---|
-| Replace the view's target with the reference's, each guest pixel repeated | a draw into a scaled target the view cannot make, or makes with another outcome than the reference's (logged once per kind) | `color_resyncs`, `depth_resyncs` |
-| Draw again into the view's depth through a scaled colour surface of the depth's size | a draw that writes depth into a guest-size target with the scaled depth buffer bound | `proxy_depth_draws` |
-| `fill_from` | guest bytes written into a scaled depth surface | |
-
-Headless runs (`H2_BOOT_GFX` with `H2_RENDER_SCALE`) write `frame-NNNNN.png` from the view and `frame-NNNNN-1x.png` from the reference (`crates/extensions/game/src/d3d_glue.rs`, [BOOT.md](../runtime/BOOT.md)).
-
-### Changing the scale during a run
+## Changing the scale during a run
 
 At the start of each turn, `FrameOwner` reads the latest Native target or explicit setting (`render_glue::output_size`, `crates/extensions/game/src/render_glue/output_size.rs`). When it differs from the renderer's, the renderer's targets and the presenter's surface are remade at it (`crates/rewrites/native-render/src/frame_owner.rs`). The window redraws the latest published raster at each resize. For Source aspect and Fit scaling, Native takes its presentation aspect from the current physical drawable, including while it draws a cached frame from an earlier size. The compositor and the guest's display-size query share this placement rule (`crates/apps/app/src/scale.rs`).
 
-The backend applies a new scale at the frame boundary on the thread that presents (the render thread under `ThreadedBackend`). D3D logs each accepted raster change, including a fullscreen transition. It recreates each scaled surface at the new size, fills it from the reference, and maps the device's surface handles onto the new allocations.
+The backend applies a new scale at the frame boundary on the thread that presents (the render thread under `ThreadedBackend`). D3D logs each accepted raster change, including a fullscreen transition. It recreates each scaled surface at the new size and maps the device's surface handles onto the new allocations.
 
-At 640x480 with retail lighting and 4:3 presentation the view sleeps and the compositor shows the reference (`ScaleStats::reference_frames`). A forced widescreen aspect or stretched window wakes the exact-mode view at the same raster size: the display gets the fitted HUD and adjusted projection while guest reads use the retail reference. Single-copy draws once into its guest-size allocation for this case.
-
-E3 lighting also keeps the view awake (shadow maps at 2x). Tests in `render_scale.rs`: `the_scale_changes_at_a_frame_boundary_with_no_fallback_frames`, `on_the_render_thread_the_change_is_made_there_and_shown_at_once`.
+Tests in `render_scale.rs`: `the_scale_changes_at_a_frame_boundary_with_no_fallback_frames`, `on_the_render_thread_the_change_is_made_there_and_shown_at_once`.
 
 ## Window shapes
 
@@ -142,9 +105,9 @@ It depends on the aspect alone: a render scale of 0.5, 1 or 2 multiplies the ras
 
 A wider window grows the horizontal lens; a narrower one grows the vertical lens. The frame is anamorphic only while the guest raster is the 640x480 canvas (render scale 1) and the presentation is not 4:3 (`canvas_fit::anamorphic_guest_frame`).
 
-## Single-copy readbacks
+## Readbacks
 
-The policy is selected at launch (`d3d_glue::single_copy`, `graphics.single_copy` in `crates/extensions/game/src/setting_defs.rs`). Set `single_copy = false` under `[graphics]` to request a retail reference in offline play. Boot requires the reference for network and film sessions, input tapes and lockstep. Lighting A/B captures also use a separate reference.
+One copy is drawn at display size in every session; no guest readback depends on it.
 
 The frame buffers, frame-sized RTT levels and their depth attachment are authoritative at display resolution. An RTT bind shares the actual texture. Feedback and previous-frame snapshots copy it on the GPU so later writes cannot change the snapshot. The guest dimensions in `TextureInfo` still normalise texel coordinates.
 
@@ -158,7 +121,7 @@ On enlargement a host texel belongs to the guest cell bounded by those edges. Vi
 
 Fixed-size intermediates keep their guest dimensions. When a draw pairs a guest-size colour target with scaled depth, both attachments must use the same raster grid. The renderer draws the pair once at guest size and transfers its modified scaled partner back on the GPU. Changing the render scale transfers the last image to the new allocation. None of these transfers needs a CPU mapping.
 
-**Parity trade-off.** Coverage, interpolated values and the outcome of depth and stencil tests can differ at scaled sample positions. A value written to guest memory or returned by a visibility test can therefore differ from a separate 1x render. `ScaleStats` reports reference and display draw counts, downsamples and completed CPU reads. Tests in `render_scale.rs`: `single_copy_records_once_and_only_resolves_when_the_cpu_reads`, `single_copy_depth_and_stencil_read_at_guest_resolution`, `single_copy_visibility_counts_guest_pixels` and the other `single_copy_*` tests.
+**Parity trade-off.** Coverage, interpolated values and the outcome of depth and stencil tests can differ at scaled sample positions from a 1x render, so no value a tick reads comes from them (the render-private store holds counts and texels; [sim-render-split.md](../engine/sim-render-split.md)). `ScaleStats` reports display draw counts, downsamples and completed CPU reads.
 
 ## Which surfaces scale
 
@@ -177,7 +140,7 @@ A render-to-texture level is classified by its guest size against the back buffe
 
 ### Mixed-scale sampling
 
-A draw can sample a scaled surface into an unscaled target; the first downsample of a bloom chain does this. In single-copy mode a mixed draw runs once at guest size: `ScaledBackend::guest_image` samples the scaled partner to its guest-size handle (`ScaleStats::downsamples`), and a scaled partner that the draw modified is transferred back on the GPU (`crates/platform/d3d/src/scaled/single.rs`, `draw_single`). In exact mode the reference and display each draw the chain from their own frame, both downsampling to the same guest dimensions.
+A draw can sample a scaled surface into an unscaled target; the first downsample of a bloom chain does this. A mixed draw runs once at guest size: `ScaledBackend::guest_image` samples the scaled partner to its guest-size handle (`ScaleStats::downsamples`), and a scaled partner that the draw modified is transferred back on the GPU (`crates/platform/d3d/src/scaled/single.rs`, `draw_single`).
 
 The display then composites its own blurred image, keeping highlights aligned with their sources at each raster resolution. The guest texture header supplies the texel dimensions for UV normalisation, and the compositor supplies the final drawable extent after the frame is complete.
 
@@ -331,7 +294,7 @@ Everything excluded is data, not an image, and filtering it differently changes 
 - the W-buffer path writes `frag_depth`, which is per pixel, not per sample;
 - the sample count is part of the pipeline key, so every pipeline compiles again, at about 220 ms per Metal pipeline on a cold cache ([gameplay-budget.md](../perf/notes/gameplay-budget.md)).
 
-Supersampling through the scale handles all of those uniformly. MSAA (not built) would be an option for hosts that cannot afford the fill, and must never reach the reference, where sample counts are guest-visible.
+Supersampling through the scale handles all of those uniformly. MSAA (not built) would be an option for hosts that cannot afford the fill, and must never feed a guest-visible count.
 
 ### Text
 
@@ -340,13 +303,13 @@ All text comes from one texture, the glyph cache ([fonts.md](../formats/fonts.md
 | Stage | Behaviour |
 |---|---|
 | Detection (`d3d::glyph`, guest side of each draw) | a stage's texture is the glyph cache when it is 2D, `LIN_A4R4G4B4`, 256x256 with one level, and its header is the texture the game's own glyph-cache bitmap names (`[0x4B62AC] + 0x50`); the draw carries the stages as `ResolvedDraw::glyph_cache` |
-| Filter (`shaders::psh::GLYPH_WGSL`) | only where the target's scale is above 1 (`Nv2aShaders::prepare` sets `PixelOptions::glyph`), so the reference and a 1x run compile the programs they always did |
+| Filter (`shaders::psh::GLYPH_WGSL`) | only where the target's scale is above 1 (`Nv2aShaders::prepare` sets `PixelOptions::glyph`), so a 1x run compiles the programs they always did |
 | Storage | none: the upscale is computed per fragment from the texture the game already uploads, so a glyph the game adds to the cache is sharp on the next draw |
 | Switch | off by default (`d3d::glyph::smoothing_from`); `H2_SMOOTH_TEXT=1` (or `on`, `true`) turns it on; `Device::set_glyph_smoothing` does the same in tests |
 
 The filter reads the 6x6 texels around the sample and rebuilds the edge from the alpha as coverage: a cubic B-spline of the alpha, thresholded at half the local stroke alpha (the same spline through each texel's brightest neighbour) with a ramp one host pixel wide (host pixels per texel from the derivatives). Straight edges keep their position, curves come out round, and thin strokes that never covered a whole texel keep their weight. Where a texel covers at most 1.25 host pixels the guest's own sample is used.
 
-At 2x to 4x the edge position error is 0.19 to 0.39 px against 0.28 to 0.65 px for bilinear and 0.88 to 2.22 px for point, and the area drawn wrong falls to between a quarter and a half of either ([notes](notes/high-resolution-seams-and-text.md)). At 1x and in the reference at every scale the image is byte-identical with the filter on and off (`crates/platform/d3d/tests/glyph_text.rs`).
+At 2x to 4x the edge position error is 0.19 to 0.39 px against 0.28 to 0.65 px for bilinear and 0.88 to 2.22 px for point, and the area drawn wrong falls to between a quarter and a half of either ([notes](notes/high-resolution-seams-and-text.md)). At 1x the image is byte-identical with the filter on and off (`crates/platform/d3d/tests/glyph_text.rs`).
 
 **The atlas.** The text runs the overlay draws use the disc's font data ([fonts.md](../formats/fonts.md)) instead of the game's cache, rasterised once per glyph into the renderer's own pages at the display's density at the guest canvas's exact uniform fit scale (`game::hud_overlay::atlas_for`: 4.5 at 3840x2160, capped at 8), a glyph `round(size * scale)` texels a side (`font::coverage::scaled_size`, `upsample_to_scale`; `game::hud_overlay::fill_glyphs`). The resample is computed once per glyph on the CPU: the coverage read as a Catmull-Rom surface through the texel centres (a one-texel stem keeps its alpha on its centre line), the edge put back where it crosses `font::coverage::EDGE` of the local stroke's alpha, with a ramp one output texel wide. The plan puts each glyph's origin on a whole device pixel and sizes its quad to whole pixels (`native_render::overlay::snap_glyph`), so a page texel is one device pixel (a shadow, a run of its own, snaps by the same rule and lands a whole number of pixels off), so the text keeps the bitmap font's outline at any density, with no magnification of 480p-sized texels and no per-fragment filter cost.
 
@@ -366,45 +329,40 @@ Risks: another texture with the cache's shape at the header the game's glyph-cac
 
 ## Determinism
 
-Boot selects exact readbacks when it installs networking, arms a film recorder, plays a film, or enables lockstep or an input tape. The 640x480 reference supplies texels, depth, stencil and visibility counts using the retail lens and HUD coordinates. The window presents its own resolution, aspect and HUD layout.
+One copy of the frame is drawn, at display size, in every session. No guest readback exists: counts and texels stay in the render-private store, and no value the tick reads comes from the GPU. The window presents its own resolution, aspect and HUD layout.
 
-Boot selects this policy before the first frame, including time in the menu before a player joins System Link, Live or co-op, because changing a display cannot repair a pixel or visibility count the guest has already consumed. The same reference applies when the user requests single-copy mode.
-
-| Session | Readbacks | Camera the guest sees |
-|---|---|---|
-| Offline, single-copy (default) | sample the display raster | the window's lens, gather lens |
-| Offline, `single_copy = false` | the 640x480 reference | the window's lens, gather lens |
-| Network, film, input tape, lockstep | the 640x480 reference | the retail terms (lockstep and tapes register no fit); the render's own random stream |
-| Headless sim, dedicated host | none | no display-aspect hook installed |
+| Session | Camera the guest sees |
+|---|---|
+| Offline | the window's lens, gather lens |
+| Network, film, input tape, lockstep | the retail terms (lockstep and tapes register no fit); the render's own random stream |
+| Headless sim, dedicated host | no display-aspect hook installed |
 
 Resolution is a Host setting. A film viewer chooses the display raster independently of the recorded guest. The Video row itself writes its label into guest memory, so local films record each size the row or picker observes and replaying a trip through Settings shows the same choices on another monitor ([film playback](../game/film-format.md#choosing-a-players-view)).
 
-Every session keeps retail geometry selection on the guest and reference path. The display choice changes only the drawn geometry, through the native display passes and, in single-copy rendering, the D3D fallback's draw-boundary swap (whose records and palettes are per-frame render scratch). The native opaque object pass builds supported display sections on a private overlay and submits them to the display attachments.
+Every session keeps retail geometry selection on the guest path. The display choice changes only the drawn geometry, through the native display passes. The native opaque object pass builds supported display sections on a private overlay and submits them to the display attachments.
 
-The overlay keeps the guest object pose, lighting cache, palette and residency writes private. Marker lookup reads the live object's node matrices, and film and lockstep checkpoints hash the live arena; both are retail whatever the setting. Films with a scalar render scale and LOD selection reproduce that startup multiplier on the reference.
+The overlay keeps the guest object pose, lighting cache, palette and residency writes private. Marker lookup reads the live object's node matrices, and film and lockstep checkpoints hash the live arena; both are retail whatever the setting.
 
 See [private model sections](../../crates/rewrites/render-bridge/src/native_scene_lists/setup.rs), [marker lookup](../../crates/rewrites/engine/src/sim_native/marker.rs) and [the arena hash](../../crates/extensions/lockstep/src/lib.rs).
 
 The observer produces the vertical field of view from player control. Aim search and shot assistance use weapon tag angles and zoom, and the distributed shot path can use transmitted aim data. Resolution and HUD position supply neither input. See [aim assist](../game/aim-assist.md) and [field of view](../game/settings-menu.md#field-of-view).
 
-In exact mode the original object gather stays authoritative. Per-visible-object setup can reach animation variant selection through `0x00133790`, `0x000bd610` and `0x001cb410`. With the animation manager's gameplay RNG bit set, the selector writes the shared seed at `0x001dd6e1`.
+The original object gather stays authoritative. Per-visible-object setup can reach animation variant selection through `0x00133790`, `0x000bd610` and `0x001cb410`. With the animation manager's gameplay RNG bit set, the selector writes the shared seed at `0x001dd6e1`.
 
 The pose evaluation at `0x000bd7b2` computes the object's shared node matrices and clears its dirty bit, and marker lookup reads those matrices. Changing which objects enter that loop could change a later simulation tick, so the tick builds every dirty pose at its end (`crates/rewrites/engine/src/tick_poses.rs`) and the setup finds none to evaluate ([sim-render-split.md](../engine/sim-render-split.md), "2. Node matrices"). A guest camera fitted to the window keeps the simulation's inputs the same in every window:
 
 - **Random numbers.** Every world frame renders on a private random stream (`crates/extensions/game/src/render_rng.rs`): `RENDER_FRAME` swaps the shared seed (`[0x004e7408]`) for the render's own and puts the simulation's back when the frame ends. Boot registers it for every session that renders (lockstep, input tapes and games of several machines included), so a recording and its replay, and every peer of a game, take it alike whatever window each had. A headless host renders nothing and registers nothing. Theater's camera enters the same stream; a frame is entered once.
 - **Object setup.** The guest sets up the objects its frustum lists, and the frustum is the gather lens in every window up to 12:5 ([Widescreen projection](#widescreen-projection)): a function of the simulation's state and the view alone. In a wider window the frustum is the window's, and the setup of a main-view object outside the gather lens's set takes the "not drawn" exit before any of it runs (`outside_gather_lens` in `crates/rewrites/render-bridge/src/native_scene_lists/setup.rs`): no section choice, pose evaluation, animation selection, palette or record. That set is the Rust visibility at the view record's retail camera widened to the gather lens (`scene_step::gather_lens_object`). A menu model view (`MODEL_VIEW_CALL` to `MODEL_VIEW_RETURN`, the Choose Profile Spartan) has its own camera, so no lens test applies and setup runs for every object in it.
 - **Supplement.** The display supplement draws the skipped objects from the mounted model on a private overlay (`VisibilityLens::Display`): their opaque layer alone, each object on its own, so one still compiling its pipelines or with a part the supplement cannot plan is absent without the others. Every object keeps its retail section choice: the LOD pixel scale `0x004b9ed0` is the projection's `+0xbc` word, and the fit writes only the horizontal terms. `render.scene` counts the objects left undrawn (`scene_guest_lens_objects_skipped`, zero in a window up to 12:5) and the views whose gather set declined (`scene_guest_lens_gather_declined`); such a view's setups run as the window's frustum lists them.
-- **Readbacks.** The reference copy draws the guest's camera, so with the fit its pixel counts and write-backs see the widened view: the flare reader's visibility byte (`0x207b0`). It feeds only later draws.
+- **Readbacks.** The flare reader's visibility byte (`0x207b0`) counts the display copy's samples in the render-private store and feeds only later draws.
 
-What must hold in exact mode, and how each is checked:
+What must hold, and how each is checked:
 
 | Requirement | Check |
 |---|---|
 | The device's code path does not depend on the scale | The scale is not visible above `Backend`. `the_guest_sees_the_same_answers_at_every_scale` compares a plain backend with the wrapper at 1x, 2x and 4x: the count, written-back bytes, guest memory and skipped draws. |
 | The view never writes guest memory, the logical clock or the scheduler | It holds no guest handle, like the render thread. |
 | The view never causes a guest-visible wait | Its work is not on the class-1 read path. Any wait is on wall time and charges no logical time ([render-thread.md](render-thread.md)). |
-| View errors do not surface as backend errors | They are counted, and the frame falls back (`a_draw_the_view_cannot_repeat_shows_the_reference_not_a_hole`). |
-| Screenshots used as goldens come from the reference | `H2_BOOT_GFX` PNGs and capture snapshots stay 1x unless asked. |
 
 ## Cost
 
@@ -423,9 +381,8 @@ Pixels and attachment memory for the scaled set (three frame buffers at 4 bytes 
 A frame-sized colour target adds four bytes per pixel: 33.2 MB per target at 3840x2160 and 59.0 MB at 5120x2880.
 
 - **GPU.** Fragment work on scaled targets grows with the pixel count; work on unscaled targets does not. Snapshots are full copies of the back buffer (about 44 MB each at 3840x2880), and the menu's five a frame ([menu-budget.md](../perf/notes/menu-budget.md)) are the first thing to measure on GPU-visible copies.
-- **CPU.** Single-copy mode records each scaled draw once. Exact mode repeats per-draw work (uniforms, bind groups, recording, encoding, submission) on the second backend but not push-buffer decode, draw resolve, texture decode or shader translation. Timings are in [menu-budget.md](../perf/notes/menu-budget.md) and [render-thread.md](render-thread.md).
-- **Readbacks.** The view adds none; single-copy mode resolves CPU reads on the GPU at guest size.
-- **Counts.** In exact mode the count pass (a second draw into an `R16Float` target against a scratch depth copy) runs only on the reference.
+- **CPU.** Each scaled draw is recorded once. Timings are in [menu-budget.md](../perf/notes/menu-budget.md) and [render-thread.md](render-thread.md).
+- **Readbacks.** None; CPU reads resolve on the GPU at guest size.
 
 ## Tests
 
@@ -433,7 +390,7 @@ No test needs a game build. Tests invent their data; captures from the owner's r
 
 | File | Covers |
 |---|---|
-| `crates/platform/d3d/tests/render_scale.rs` (headless wgpu) | the guest sees the same answers at every scale; the view's frame box-filtered equals the reference except on geometry edges; only frame-sized surfaces scale; legacy scale overrides outside 1 to 6 are rejected; frame-sized targets, small targets with the scaled depth buffer, depth-level fills, the depth buffer as a texture and colour over depth memory match the reference downsampled; scale and lighting change at a frame boundary; the stipple mask stays aligned in exact and single-copy mode; the E3 shadow-map and `single_copy_*` tests |
+| `crates/platform/d3d/tests/render_scale.rs` (headless wgpu) | the guest sees the same answers at every scale; only frame-sized surfaces scale; legacy scale overrides outside 1 to 6 are rejected; frame-sized targets, small targets with the scaled depth buffer, depth-level fills, the depth buffer as a texture and colour over depth memory match the reference downsampled; scale and lighting change at a frame boundary; the stipple mask stays aligned; the E3 shadow-map and `single_copy_*` tests |
 | same file, `fractional_per_axis_surfaces_keep_fullscreen_edges_and_guest_answers`, `fractional_clears_and_scissors_tile_the_same_texels`, `fractional_feedback_preserves_patterned_guest_cells_and_snapshot_lifetime` | unequal fractional axes, including a 149x101 surface for a 64x64 guest frame |
 | `crates/platform/d3d/tests/seams_gpu.rs` | clear-colour pixels inside a mesh with T-junctions and a one-ulp seam, at 2x to 6x |
 | `crates/platform/d3d/tests/glyph_text.rs` | the glyph filter against a synthetic cache |
@@ -451,12 +408,11 @@ The wide view's remaining work, in order:
 ## Not verified
 
 - The gather lens in a running game: that a guest frustum wider than its projection draws every layer correctly at 4:3, 16:9 and 21:9, what it costs in frame time, and that a film recorded in one window replays in another ([theater.md](../game/theater.md), "Experiment 3").
-- Cross-machine and film tick-hash parity for the same input across window sizes and HUD settings. Exact mode isolates the display-dependent inputs; it does not establish cross-driver raster equivalence.
+- Cross-machine and film tick-hash parity for the same input across window sizes and HUD settings. The render-private store isolates the display-dependent inputs; it does not establish cross-driver raster equivalence.
 - Texaccum, refraction, active camouflage and water may derive projective texture coordinates independently of the clip transform. A synthetic shader covers a lookup derived from the corrected clip X and W. To check, compare a high-contrast surface at the same tick at 4:3 and ultrawide, and use the agent API's `render.frame` and `render.capture` to find the producer of any displaced lookup and its projected coordinates after division by W. `render.frame {"arm":true,"draws":true}` names each program draw's clip source and lens (`vs`: `clip=rows(b)`, `far(b)`, `fixed` or `unknown`, `lens=x<f>`). `lens` appears only on a view that keeps the retail camera (a game of several machines), where the device's per-draw lens widens each draw; there a scene draw on a wide display with `clip=unknown` and no `lens` is the one drawn at the retail width. A fitted single-machine view widens the camera itself, so no draw carries `lens`. A correction belongs on the display's screen-space lookup; asset UVs and the retail reference keep their mapping.
 - Fractional and odd-scale point taps in retail water, fog and feedback draws. A half-texel-shifted point sample can select the adjacent texel.
 - HUD corner ownership, projected markers and scissor alignment in split screen, cinematics, zoom and ultrawide combat. CPU-positioned effects can disagree with geometry at the sides of a wide view.
 - Whether Halo 2 draws lines outside debug paths.
-- The CPU cost of exact mode's second backend on current master.
 - Whether the back-buffer-sized target that Halo-2-HD reports is the only full-screen intermediate in our captures.
 
 ## Related

@@ -17,7 +17,7 @@ checks. Run each pair back to back, three times, and report medians.
 ## A/B on the laptop
 
 Set `B` to the slice branch. The slice 6 owner arm
-uses the threaded, single-copy defaults of a fresh GPU run.
+uses the threaded defaults of a fresh GPU run.
 
 ```sh
 for arm in off on; do
@@ -45,7 +45,7 @@ The coordinator's `ab.sh`; `H` is the built
 
 ```sh
 env H2_OPT=2 H2_BOOT_GFX=$TMPDIR/ab-gfx H2_BOOT_GFX_EVERY=never \
-    H2_LEVEL=03a_oldmombasa H2_RENDER_SCALE=4 H2_RENDER_THREAD=1 H2_SINGLE_COPY=1 H2_FEATURES="$F" \
+    H2_LEVEL=03a_oldmombasa H2_RENDER_SCALE=4 H2_RENDER_THREAD=1 H2_FEATURES="$F" \
     $H serve disc/halo2.iso --no-movies --socket $S --out $IMG &
 $H agent wait '{"phase":"gameplay"}' 600000 --socket $S --timeout 620
 $H agent capture 600 --socket $S --timeout 300 > capture.json
@@ -83,7 +83,7 @@ for arm in off on; do
   features="impl.render.native=$arm"
   if [ "$arm" = on ]; then features="$features,frame-scene.sink"; fi
   env H2_OPT=2 H2_LEVEL=03a_oldmombasa H2_FEATURES="$features" \
-      H2_RENDER_SCALE="${SCALE:?set SCALE to 1 or 4}" H2_RENDER_THREAD=1 H2_SINGLE_COPY=1 \
+      H2_RENDER_SCALE="${SCALE:?set SCALE to 1 or 4}" H2_RENDER_THREAD=1 \
       H2_BOOT_GFX=$R/$arm H2_BOOT_GFX_EVERY=500 H2_BOOT_STOP_AT_PRESENT=5000 \
       H2_FRAME_STATS=1 H2_FRAME_STATS_FROM=3000 H2_FRAME_STATS_CSV=$R/$arm.csv \
       H2_LOCKSTEP=$R/$arm.lock \

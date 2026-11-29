@@ -193,7 +193,7 @@ mod tests {
         g.put_u32(A.present_counter, 9).put_u32(A.frame_counter, 4).put_u8(A.one_shot, 1);
         let before = Words::read(&A, &g).unwrap();
         // A drawn frame: the guest's views and present, then a second present
-        // (a reference copy, a loop frame) and a stray frame counter step.
+        // (a loop frame) and a stray frame counter step.
         frame(&A, &mut g).unwrap();
         present_counter(&A, &mut g).unwrap();
         frame_counter(&A, &mut g).unwrap();

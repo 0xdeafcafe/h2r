@@ -241,13 +241,6 @@ impl crate::render_aspect::UiLayoutSink for UiLayout {
     }
 }
 
-/// Network, film and lockstep runs read guest pixels back: the image the
-/// guest reads must be the retail one.
-#[cfg(feature = "gpu")]
-pub fn protected_readbacks(network: bool, film: bool, lockstep: bool) -> bool {
-    network || film || lockstep
-}
-
 #[cfg(feature = "gpu")]
 /// The frame-rate setting as a display rate, read at every present.
 pub type FrameRate = Box<dyn Fn() -> frame_scene::pace::Rate + Send>;

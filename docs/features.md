@@ -32,7 +32,7 @@ works, and its page says which part. **Design**: written up, not built.
 | | Windows: the runtime and game module cross-build from a Mac; not run, no host app | Partly built | [windows](runtime/windows.md) |
 | | Xbox in Developer Mode (UWP app): runs on a Series X and presents frames while the title boots; pads and levels are not verified | Partly built | [xbox](runtime/xbox.md) |
 | Graphics | Native GPU renderer, on by default: world, objects, lights, shadows, transparents, decals, particles, fog, water, post, HUD and UI. Scene lists are built in Rust, the guest's opaque handlers are skipped, geometry is cached across frames, and anything it can't take falls back to D3D (`impl.render.native=off` turns it all off) | Built | [native renderer](graphics/native-renderer.md) |
-| | Native and fixed resolutions, arbitrary display aspect, live resize and single-copy rendering in eligible sessions | Built | [high-res](graphics/high-resolution.md) |
+| | Native and fixed resolutions, arbitrary display aspect, live resize and one copy drawn at display size in every session | Built | [high-res](graphics/high-resolution.md) |
 | | E3 2003-style lighting: sharper shadow maps on the D3D path only (`H2_LIGHTING=e3`) | Built | [D3D path](graphics/e3-lighting-setting.md) |
 | | 60 and 120 fps over the 30 Hz tick: the setting, determinism harness and the frame owner's display frames between two scenes | Partly built | [high-framerate](game/high-framerate.md) |
 | Game | Expanded settings screens: Video, Controls, FOV, voice | Built | [settings](game/settings-menu.md) |
@@ -75,7 +75,6 @@ anyone has taken.
 | --- | --- | --- | --- |
 | Native world prep | 5.9 ms/frame | 0.19 ms/frame | Headless Metal, Old Mombasa gameplay, 4x, 2026-11-20 |
 | World upload | 3.1 MB/frame | 38 KB/frame | same |
-| 1x reference copy | 295 draws | 0 draws | same |
 | Guest opaque handlers skipped | 0 | 124 handlers (291 draws) per frame | same |
 | Dedicated host, Waterworks, 4 bots | 14.96 ms/tick | 14.12 ms/tick | Five-minute run, same seed, 2026-11-20 |
 | Dedicated host, Lockout | 9.07 ms/tick | 8.49 ms/tick | same |

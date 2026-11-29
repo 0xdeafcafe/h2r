@@ -7,7 +7,7 @@
 //! per world frame. [`Counters`] gives a drawn world frame the same words:
 //! at the frame's entry it reads them, and when the frame ends having
 //! presented it writes `Words::predict` of what it read, whatever the
-//! frame did to them (a second present for a reference copy, a loop
+//! frame did to them (a second present, a loop
 //! frame's present, a view that stepped the counter). The words then
 //! depend on the logical frame count alone, not on how often or how
 //! the render drew.

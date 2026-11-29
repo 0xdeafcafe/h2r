@@ -23,8 +23,8 @@ settings:
       - { value: 90, label: \"90\" }
   - key: copy
     number: 4201
-    feed: store.graphics.single_copy
-    title: Single copy
+    feed: store.coop.join_in_progress
+    title: Join in progress
     default: 1
     options:
       - { value: 0, label: \"Off\" }
@@ -87,10 +87,9 @@ fn a_value_set_through_the_feed_is_what_h2_settings_reads() {
     assert_eq!(feed.get(fov, &bytes, &store), Some(70));
     let copy = number(&feed, "copy");
     feed.set(copy, 0, &mut bytes, &store).unwrap();
-    // Single copy applies at the next launch: the page shows the saved
-    // value, and the value in effect stays as it was.
-    let state = store.state("graphics.single_copy").unwrap();
-    assert_eq!((state.saved, state.shown, state.value), (Value::Bool(false), Value::Bool(false), Value::Bool(true)));
+    // A live setting takes effect at once: saved, shown and in effect agree.
+    let state = store.state("coop.join_in_progress").unwrap();
+    assert_eq!((state.saved, state.shown, state.value), (Value::Bool(false), Value::Bool(false), Value::Bool(false)));
     assert_eq!(feed.get(copy, &bytes, &store), Some(0));
 }
 
