@@ -102,7 +102,9 @@ fn candidate(
     {
         return None;
     }
-    let towards_light = dir.map(|x| x / len);
+    // 0x32493 copies sample +0xc into the shadow camera's forward axis.
+    // The receiver takes its negative in c[41] (0x48f85..0x48fb4).
+    let towards_light = dir.map(|x| -x / len);
     if inside {
         return Some(NearbyCaster {
             handle,
@@ -180,12 +182,21 @@ mod tests {
         m.f(sample + 0x10, 0.0);
         m.f(sample + 0x14, 0.0);
         m.f(sample + 0x1c, 0.75);
+        // A biped around the eye under an overhead light: its ground
+        // receiver's upward normal gets c[41].z = +1 (0x48faf).
+        m.w(HEADERS, h >> 16);
+        m.f(sample + 0xc, 0.0);
+        m.f(sample + 0x14, -2.0);
+        let eye = extract(&m, &cam);
+        assert_eq!(eye[0].handle, h);
+        assert_eq!(eye[0].towards_light, [0.0, 0.0, 1.0]);
+        m.f(sample + 0x14, 0.0);
         let mut seed = 1301u32;
         for _ in 0..256 {
             seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
             let depth = (seed >> 8) as f32 / 16777216.0 * 24.0 - 16.0;
             let travel = if seed & 1 == 0 { 1.0 } else { -1.0 };
-            m.f(sample + 0xc, -travel);
+            m.f(sample + 0xc, travel);
             m.f(BODIES + 0x30, cam.position[0] + depth);
             // In front of the near plane the sphere is in view and casts;
             // behind it only a sweep towards the view within reach does.
@@ -203,7 +214,7 @@ mod tests {
         m.w(BODIES + 4, 0);
         let record = CACHE_DATA + 7 * objects::CACHE_RECORD_SIZE;
         m.w(record, 1 << 24);
-        for (off, val) in [(0xc, -1.0), (0x10, 0.0), (0x14, 0.0), (0x1c, 0.75)] {
+        for (off, val) in [(0xc, 1.0), (0x10, 0.0), (0x14, 0.0), (0x1c, 0.75)] {
             m.f(record + 0x54 + off, val);
         }
         assert_eq!(extract(&m, &cam).len(), 1);

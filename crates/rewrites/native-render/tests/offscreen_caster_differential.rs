@@ -1,5 +1,5 @@
-//! Compare the offscreen root's light with the sample returned by retail
-//! 0x0003dc90. All object records and both samples are invented.
+//! Compare the offscreen root's light with retail's 0x0003dc90 sample
+//! and the direction its layer-11 receiver puts in c[41]. All object records and both samples are invented.
 #![cfg(feature = "differential")]
 
 use ir::interp::{Cpu, SparseMemory};
@@ -31,9 +31,9 @@ fn offscreen_root_reads_the_sample_returned_by_the_guest() {
         words.w(cache, if n % 3 == 2 { 0 } else { 1 << 24 });
         words.w(nearby_casters::DEFAULT_LIGHTING, 0x4000);
         for (sample, scale) in [(0x401c, 0.25), (cache + 0x54, 0.75)] {
-            words.f(sample + 0xc, -4.0);
+            words.f(sample + 0xc, 4.0);
             words.f(sample + 0x10, scale);
-            words.f(sample + 0x14, 0.0);
+            words.f(sample + 0x14, -0.5);
             words.f(sample + 0x1c, scale + (seed >> 8) as f32 / 134217728.0);
         }
 
@@ -62,10 +62,26 @@ fn offscreen_root_reads_the_sample_returned_by_the_guest() {
                 got[0].strength.to_bits(),
                 ram.read_u32(sample + 0x1c).unwrap()
             );
-            let dir =
-                [0xc, 0x10, 0x14].map(|off| f32::from_bits(ram.read_u32(sample + off).unwrap()));
-            let len = dir[0].hypot(dir[1]).hypot(dir[2]);
-            assert_eq!(got[0].towards_light, dir.map(|v| v / len));
+            // The mask draw copies sample +0xc to its shadow frame and
+            // normalises it. Supply the two image constants used by 0x30bf0.
+            for addr in [0x0045_dbdc, 0x0045_dbc0] {
+                ram.load(addr, &image.ram.read_u32(addr).unwrap().to_le_bytes());
+            }
+            cpu.gpr[6] = sample + 0xc;
+            cpu.eip = 0x0003_2493;
+            run_until(&mut code, &mut cpu, &mut ram, 128, |c| c.eip == 0x0003_24b6).unwrap();
+
+            // The receiver's upload: EBX is that frame, EBP its forward,
+            // XMM1 zero. Read the three words retail actually uploads.
+            cpu.gpr[3] = 0x0047_fd18;
+            cpu.gpr[5] = cpu.gpr[3] + 0x28;
+            cpu.xmm[1] = 0;
+            cpu.eip = 0x0004_8f85;
+            run_until(&mut code, &mut cpu, &mut ram, 32, |c| c.eip == 0x0004_8fbc).unwrap();
+            for (i, value) in got[0].towards_light.iter().enumerate() {
+                let retail = f32::from_bits(ram.read_u32(0x004c_97a8 + 4 * i as u32).unwrap());
+                assert!((value - retail).abs() <= f32::EPSILON, "seed {seed}, axis {i}");
+            }
         }
     }
 }

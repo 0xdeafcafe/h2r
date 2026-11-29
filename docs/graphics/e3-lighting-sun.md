@@ -25,7 +25,7 @@ One depth map per caster replaces retail's object-shadow masks (**Design**). The
 
 ### Direction and strength
 
-**R**. The ordinary draw resolves its lighting sample at `0x0003dc90` from a valid object lighting-cache entry or the default lighting. It normalises the vector at sample `+0x0c`. Strength is the positive scalar at sample `+0x1c` times the current object fade and the ranked entry's faded weight, and the product must clear the draw threshold. The renderer uses that direction and final strength for the tile ([object chain](native-shadows.md#object-chain)).
+**R**. The ordinary draw resolves its lighting sample at `0x0003dc90` from a valid object lighting-cache entry or the default lighting. It normalises the vector at sample `+0x0c`. Strength is the positive scalar at sample `+0x1c` times the current object fade and the ranked entry's faded weight, and the product must clear the draw threshold. The tile uses the opposite of the normalised sample vector (towards the light, receiver `c[41]` at `0x00048f85`) and the final strength ([object chain](native-shadows.md#object-chain)).
 
 ### The map
 
