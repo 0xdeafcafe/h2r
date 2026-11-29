@@ -48,6 +48,7 @@ pub mod aim;
 pub mod announce;
 pub mod builder;
 pub mod camera;
+pub mod camera_mode;
 pub mod control;
 pub mod device;
 pub mod event;

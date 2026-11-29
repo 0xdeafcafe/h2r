@@ -69,7 +69,7 @@ fn cleanup(target: u32) -> u32 {
         // The pickup scan's candidate.
         0x0015_0e30 => 8,
         // The action builder's and the interaction search's callees.
-        0x0012_be90 | 0x0015_5760 | 0x000c_85c0
+        0x0012_be90 | 0x000c_85c0
         | 0x000c_8960 | 0x0037_3b6a => 0,
         0x0014_8fff => 4,
         0x0018_7510 | 0x0015_1110 | 0x0015_1780 | 0x0015_16c0 | 0x0015_1430
@@ -99,8 +99,6 @@ fn answer(target: u32, boundary: u32, case: u32) -> Answer {
             // The builder's dialog and block tests: blocked one case in three.
             0x0014_8fff => u32::from(case % 3 == 0),
             0x0012_be90 => 0,
-            // The camera mode: zoom allowed but one case in four.
-            0x0015_5760 => u32::from(case % 4 == 3),
             0x000c_85c0 => u32::from(case % 5 != 4),
             0x000c_8960 => [0xffff, 1][case as usize % 2],
             // The interaction query's count, at most the fixture's seven.
@@ -160,7 +158,7 @@ fn segment(code: &mut lifted::Original, cpu: &mut Cpu, mem: &mut FlatMemory) -> 
             Flow::Call { target, continuation }
                 if matches!((target, continuation),
                     (0x001a_6d30, 0x001a_5003) | (0x000b_af40, 0x001a_49d4))
-                    || matches!(target, 0x0014_d040 | 0x000c_fe40 | 0x000c_dff0)
+                    || matches!(target, 0x0014_d040 | 0x000c_fe40 | 0x000c_dff0 | 0x0015_5760)
                     || sim_seats::leaf::Leaf::ALL.iter().any(|l| l.target() == target) =>
             {
                 inside_leaf += 1;
@@ -849,6 +847,17 @@ fn build_fixture(m: &mut FlatMemory, _: &mut Cpu, case: u32) {
     half_at(m, BUILD_PLAYER + 0x28, seat as u16);
     word(m, 0x004e_d284, BUILD_CONTROLS);
     byte_at(m, BUILD_CONTROLS + 0x10, u8::from(case == 7));
+    let camera = 0x004e_8c44 + seat * 0x140;
+    let callback = match case {
+        0 => 0x0023_cbb0,
+        3 => 0x0016_c840,
+        5 | 11 => 0x0023_d090,
+        9 => 0,
+        _ => 0x0023_c110,
+    };
+    word(m, camera + 0xc, callback);
+    float(m, camera + 4, if case == 4 { f32::NAN } else { 0.0 });
+    byte_at(m, 0x0051_ec10, u8::from(case == 5));
     word(m, SETTINGS, PHASE);
     word(m, PHASE + 0xf4, RECORDS + 0x2800);
     half_at(m, RECORDS + 0x2800 + 0x6e, 3);
@@ -934,8 +943,8 @@ fn build_inventory(m: &mut FlatMemory, case: u32) {
 }
 
 fn zoom_fixture(m: &mut FlatMemory, c: &mut Cpu, case: u32) {
-    // Keep the fixtures' first-person path with no pause. Cases 1, 2, 5
-    // and 8 also pass the dialog, camera and zoom gates in the child stubs.
+    // Keep the first-person director with no blend or pause. Cases 1, 2,
+    // 5 and 8 also pass the dialog and zoom gates in the child stubs.
     build_fixture(m, c, 1);
     word(m, 0x0051_0c50, 0);
     let block = BUILD_CONTROLS + 0x14 + 0x94;

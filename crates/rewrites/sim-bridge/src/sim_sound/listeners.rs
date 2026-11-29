@@ -21,6 +21,9 @@
 //! The scalar code is `f32` in the lifted order; the normalisation runs on
 //! [`X87`] as the original does.
 
+pub use engine::sim_seats::camera_mode::{CAMERAS, CAMERA_LEN};
+use engine::sim_seats::camera_mode::{BLEND_FIRST_PERSON, FLYING_MODE, director_kind};
+use sim_players::seats::camera_mode::DirectorKind;
 use guest_layout::entry::{Cx, EntryError, GuestCall};
 use guest_layout::{GuestMemory, MemFault};
 use sim_core::det::X87;
@@ -60,15 +63,6 @@ const ENV_VECTORS: [u32; 4] = [0x0046_87a8, 0x0046_87b0, 0x0046_8788, 0x0046_87a
 /// `0x44a2a0`: the definition the environment names when it has none.
 const NO_DEFINITION: u32 = 0x0044_a2a0;
 
-pub const CAMERAS: u32 = 0x004e_8c44;
-pub const CAMERA_LEN: u32 = 0x140;
-const CAMERA_FIRST_PERSON: u32 = 0x0023_c110;
-const CAMERA_FOLLOWING: u32 = 0x0023_cbb0;
-const CAMERA_DEAD: u32 = 0x0016_c840;
-const CAMERA_FLYING: u32 = 0x0023_d090;
-const BLEND_FIRST_PERSON: u32 = 0x0045_dbd8;
-const FLYING_MODE: u32 = 0x0051_ec10;
-
 const UNIT_POSITION: u32 = 0xcaf60;
 const PERPENDICULAR_QUATERNION: u32 = 0x11d000;
 const UNIT_EAR: u32 = 0xba1d0;
@@ -100,15 +94,11 @@ fn f(m: &dyn GuestMemory, at: u32) -> Result<f32, MemFault> {
 /// following, 2 dead or flying with `[0x51ec10]` set, else 3).
 pub fn camera_mode(m: &dyn GuestMemory, user: u32) -> Result<u32, MemFault> {
     let camera = CAMERAS.wrapping_add(user.wrapping_mul(CAMERA_LEN));
-    Ok(match m.u32(camera.wrapping_add(0xc))? {
-        CAMERA_FIRST_PERSON => {
-            if f(m, camera.wrapping_add(4))? == f(m, BLEND_FIRST_PERSON)? { 0 } else { 3 }
-        }
-        CAMERA_FOLLOWING => 1,
-        CAMERA_DEAD => 2,
-        CAMERA_FLYING if m.u8(FLYING_MODE)? != 0 => 2,
-        _ => 3,
-    })
+    let director = director_kind(m.u32(camera.wrapping_add(0xc))?);
+    let blended = director == DirectorKind::FirstPerson
+        && f(m, camera.wrapping_add(4))? != f(m, BLEND_FIRST_PERSON)?;
+    let special_flying = director == DirectorKind::Flying && m.u8(FLYING_MODE)? != 0;
+    Ok(director.mode(blended, special_flying) as u32)
 }
 
 /// The constants the quaternion code reads.

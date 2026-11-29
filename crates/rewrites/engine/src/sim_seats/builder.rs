@@ -24,6 +24,7 @@
 //! dialog test `0x148fff`, weapon selection and zoom, the interaction search
 //! `0x151110` ([`super::interaction`]) and `fmod`. The zoom latch and
 //! the final action are typed records in `sim_players::seats::action`.
+use super::camera_mode::{self, director_kind};
 use crate::light_constants::X87;
 use crate::sim_native::{Memory, Result, plan::segment, sub_flags};
 use crate::sim_objects::sse::{self, lane0, load};
@@ -33,7 +34,10 @@ use crate::sim_physics::{
 };
 use runtime::{CpuAbi, Guest, GuestFault, TransferAbi};
 use sim_players::{
-    seats::action::{LocalAction, Zoom, selectable_weapon},
+    seats::{
+        action::{LocalAction, Zoom, selectable_weapon},
+        camera_mode::DirectorKind,
+    },
     system::Entry,
 };
 use x87::abi::{arith_op, unary_op};
@@ -44,7 +48,6 @@ pub const GUEST_CALLS: &[u32] = &[
     FMOD,
     CONTROL_UPDATE,
     WEAPON_SELECT,
-    CAMERA_MODE,
     ZOOM_ALLOWED,
     ZOOM_NEXT,
     SCRIPT_LOOK,
@@ -54,7 +57,7 @@ pub const GUEST_CALLS: &[u32] = &[
 pub const BUILD: u32 = 0x0018_6ab0;
 /// The return sites of the body's calls, sorted.
 pub const SITES: &[u32] = &[
-    0x186b1b, 0x186b24, 0x186b2b, 0x186c05, 0x186d2f, 0x186d4a,
+    0x186b1b, 0x186b24, 0x186b2b, 0x186c05, 0x186d4a,
     0x186d70, 0x186e03, 0x186f0f, 0x186feb, 0x187002,
 ];
 const TEXT: std::ops::Range<u32> = BUILD..0x0018_709b;
@@ -64,7 +67,6 @@ pub const CONTROL_UPDATE: u32 = super::look::UPDATE;
 pub const DIALOG_TEST: u32 = 0x0014_8fff;
 pub const INPUT_BLOCKED: u32 = 0x0012_be90;
 pub const WEAPON_SELECT: u32 = 0x000c_deb0;
-pub const CAMERA_MODE: u32 = 0x0015_5760;
 pub const ZOOM_ALLOWED: u32 = 0x000c_85c0;
 pub const ZOOM_NEXT: u32 = 0x000c_8960;
 pub const SCRIPT_LOOK: u32 = 0x0018_7510;
@@ -187,7 +189,6 @@ fn step(c: &mut CpuAbi, m: &mut impl Memory, pc: u32) -> Result {
             m.set_u8(at(c.ebp, 0x2a), c.eax as u8)?;
             weapon_index(c, m)
         }
-        0x186d2f => after_camera(c, m, sp),
         0x186d4a => after_zoom_allowed(c, m, sp),
         0x186d70 => {
             let mut zoom = read_zoom(m, c.ebp)?;
@@ -556,8 +557,23 @@ fn pause(c: &mut CpuAbi, m: &mut impl Memory, sp: u32) -> Result {
         }
     }
     // 0x186d26
-    c.eax = sx16(m.u16(at(c.esi, 0x28))?);
-    m.call(c, CAMERA_MODE, 0x186d2f)
+    let user = sx16(m.u16(at(c.esi, 0x28))?);
+    let camera = at(camera_mode::CAMERAS, user.wrapping_mul(camera_mode::CAMERA_LEN));
+    c.ecx = m.u32(at(camera, 0xc))?;
+    c.edx = 3;
+    let director = director_kind(c.ecx);
+    let blended = if director == DirectorKind::FirstPerson {
+        let blend = m.u32(at(camera, 4))?;
+        load(c, 0, blend);
+        sse::ucomiss(c, blend, m.u32(camera_mode::BLEND_FIRST_PERSON)?) != 0x40
+    } else {
+        false
+    };
+    let special_flying = director == DirectorKind::Flying && m.u8(camera_mode::FLYING_MODE)? != 0;
+    c.eax = director.mode(blended, special_flying) as u32;
+    push(c, m, 0x186d2f)?;
+    c.esp = sp;
+    after_camera(c, m, sp)
 }
 
 /// `0x186d2f`.
