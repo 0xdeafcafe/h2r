@@ -7,15 +7,13 @@
 //! `mp_games2.bitm` (or null). It reads the record's engine index (`+0x44`),
 //! picks an image of `mp_games2`, stores it through `0x2b0a14` and sets the
 //! widget's visible byte (`+0x6e`). EAX and EDX are scratch; both callers
-//! reload what they need after it. A script variant plays on Slayer's
-//! template, so retail shows Slayer's Spartan for every script.
+//! reload what they need after it.
 //!
-//! **Ours.** The port picks the same image for every record, except a
-//! record whose script files under one of our own game types
-//! (`community_variants::filed_type`: Siege, Firefight, Party Games): it
-//! gets that mode's icon (`ui_kit::dialog::icon::for_mode`). An index the
-//! user's `mainmenu.map` does not have leaves the image as the widget made
-//! it (`list_class::set_image` refuses it).
+//! Script records take the picture of their filed type
+//! (`community_variants::filed_type`). Siege, Firefight and Party Games
+//! have their own icons (`ui_kit::dialog::icon::for_mode`).
+//! `list_class::set_image` retains the widget's image if the bitmap tag
+//! lacks the requested index.
 
 use ::rules::types::Type;
 use guest_layout::entry::{Cx, EntryError, EntryFuture, Ret};
@@ -53,13 +51,20 @@ pub fn mode_key(ty: Type) -> Option<&'static str> {
     }
 }
 
-/// The image for `record`: its mode's own icon when it has one, else
-/// retail's by its engine index.
+/// The image for the displayed game type. Script records use the script's
+/// game type instead of the engine index reserved for running scripts.
 pub fn image_for(record: &GameVariant) -> u16 {
-    crate::community_variants::filed_type(&record.name(), record.ext_block(), record.game_type())
-        .and_then(mode_key)
-        .and_then(icon::for_mode)
-        .unwrap_or_else(|| retail_image(record.game_type().engine()))
+    let game_type =
+        crate::community_variants::filed_type(&record.name(), record.ext_block(), record.game_type());
+    if let Some(image) = game_type.and_then(mode_key).and_then(icon::for_mode) {
+        return image;
+    }
+    let engine = if record.game_type() == GameType::Script {
+        game_type.map_or(GameType::Slayer.engine(), |ty| i32::from(ty.engine()))
+    } else {
+        record.game_type().engine()
+    };
+    retail_image(engine)
 }
 
 /// The port: `variant` the guest record, `widget` the picture (null: none).
@@ -173,6 +178,11 @@ mod tests {
         put(&mut g, &record);
         show(&mut g, VARIANT, WIDGET).unwrap();
         assert_eq!(g.u16(WIDGET + WIDGET_IMAGE).unwrap(), want);
+    }
+
+    #[test]
+    fn a_script_carrier_uses_the_slayer_template_icon() {
+        assert_eq!(image_for(&GameVariant::blank(GameType::Script)), icon::SPARTAN);
     }
 
     #[test]

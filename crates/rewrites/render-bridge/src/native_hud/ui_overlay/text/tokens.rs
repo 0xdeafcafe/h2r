@@ -11,6 +11,8 @@
 //! | `0x0022d82c` | `0xe415`, `0xe40d` (`build_number`, `vehicle_set`) | nothing |
 //! | `0x0022d503` | `0xe40a` (`variant`) | the session's game variant's name (`+4`), else the default variant's (`0x0054e4a0`) |
 //! | `0x0022d456` | `0xe409` (`gametype`) | the variant's game type name from the UI tag's second `unic` (`+0x14c`), else the static buffer `0x0055c6e4` |
+//! | `0x0022d52e`, `0x0022d566` | `0xe43a`, `0xe43b` | the squad hopper's localized title and description |
+//! | `0x0022d775` | `0xe45b` (`matchmaking_countdown`) | the target session's remaining seconds |
 //! | `0x0022d5a7` | `0xe408` (`mapname`) | a localized name from the UI level lists, or the last name |
 //! | `0x0022d93b` | `0xe41f` (`active_multiplayer_protocol`) | the UI string for the protocol and lobby kind, or the last string ID |
 //! | `0x0022d62b`, `0x0022d655`, `0x0022d67c` | `0xe40b` (`motion_sensor_enabled`), `0xe40c` (`teams_enabled`), `0xe40e` (`weapon_set`) | a string of the UI tag's `unic` (`+0x11c`), by the variant's flags |
@@ -32,9 +34,7 @@
 //! | `0x0022e148`, `0x0022e179`, `0x0022e196`, `0x0022e1b3`, `0x0022e1d0` | `hour_12`, `hour_24`, `minute`, `day`, `month`, `year` | the clock's field (`0x0054e7ce`..) |
 //!
 //! Any other body draws as nothing and logs its token once (`ui text: token <name> is not ported`).
-//! Not ported, each reading a subsystem with no native model: `hopper_name` and
-//! `hopper_description` (`0x0022d52e`, `0x0022d566`),
-//! `matchmaking_countdown` (`0x0022d775`), `map_load_percent`
+//! Not ported, each reading a subsystem with no native model: `map_load_percent`
 //! (`0x0022d7ce`), `network_quality` (`0x0022d85f`),
 //! the coop names
 //! (`0x0022db96`, `0x0022dbe0`, `0x0022dc2a`), `storage_blocks`
@@ -90,6 +90,11 @@ const SESSION_MAP_ID: u32 = 0x4d0c;
 const SESSION_MAP_PATH: u32 = 0x4d10;
 const SQUAD_PROTOCOL: u32 = 0x18;
 const SQUAD_MODE: u32 = 0x49a4;
+const SESSION_HOPPER: u32 = 0x49c8;
+const LAST_HOPPER: u32 = 0x0055_c2e0;
+const HOPPER_FILES: u32 = 0x0047_d8f8;
+const HOPPER_DESCRIPTORS: u32 = 0x0055_1ae8;
+const HOPPER_DESCRIPTOR_SIZE: u32 = 0x614;
 const SELECTED_CAMPAIGN: u32 = 0x0054_e7c0;
 const SELECTED_MAP: u32 = 0x0054_e7c4;
 const MAP_NAME_BUFFER: u32 = 0x0055_c2e4;
@@ -255,6 +260,9 @@ fn try_write_with_state(
             Ok(wide(mem, variant.wrapping_add(VARIANT_NAME))?)
         }
         0x0022_d456 => gametype(mem),
+        0x0022_d52e => hopper_text(mem, false, remember),
+        0x0022_d566 => hopper_text(mem, true, remember),
+        0x0022_d775 => matchmaking_countdown(mem),
         0x0022_d5a7 => map_name(mem, remember),
         0x0022_d93b => active_protocol(mem, remember),
         0x0022_d62b => {
@@ -293,7 +301,7 @@ fn try_write_with_state(
         0x0022_d730 => countdown(mem),
         0x0022_d82f => leader(mem),
         0x0022_d80b => last_delayer_name(mem),
-        0x0022_dad1 => player_count(mem),
+        0x0022_dad1 => player_count(mem, remember),
         0x0022_daa5 => target_gamertag(mem),
         0x0022_d9b4 => Ok(if byte(mem, DRIVER_CLAN_SET)? != 0 {
             wide(mem, DRIVER_CLAN + 0xc)?
@@ -306,10 +314,12 @@ fn try_write_with_state(
     text.map(Some)
 }
 
-/// The two lobby handlers' static writes, applied at the skipped draw.
+/// The lobby handlers' static writes, applied at the skipped draw.
 pub(super) enum TokenState {
     MapName(Vec<u16>),
     ProtocolString(u32),
+    Hopper(u32),
+    PlayerCount(u32),
 }
 
 impl TokenState {
@@ -324,6 +334,8 @@ impl TokenState {
                 mem.write(MAP_NAME_BUFFER, &bytes)
             }
             Self::ProtocolString(id) => mem.write(PROTOCOL_STRING, &id.to_le_bytes()),
+            Self::Hopper(slot) => mem.write(LAST_HOPPER, &slot.to_le_bytes()),
+            Self::PlayerCount(count) => mem.write(LAST_PLAYER_COUNT, &count.to_le_bytes()),
         };
         if result.is_err() {
             crate::gap::once("menus: lobby text token state does not write");
@@ -422,6 +434,73 @@ fn countdown_seconds(mem: &dyn GuestRead) -> Option<i32> {
     }
     let seconds = word(mem, session, SESSION_COUNTDOWN + 4).ok()? as i32;
     (seconds >= 0).then_some(seconds)
+}
+
+/// `0x00059590`: lifecycle 7 uses the target inside the matchmaking
+/// state object. The same value selects pane 3 and shows its timer.
+fn matchmaking_countdown(mem: &dyn GuestRead) -> Result<Vec<u16>, Gap> {
+    let seconds = if word(mem, SESSION_STATE, 0)? == 7 {
+        let state = word(mem, 0x0052_7fa0, 0)?;
+        let target = word(mem, state, 0x38)?;
+        if (3..=8).contains(&word(mem, target, SESSION_MODE)?)
+            && byte(mem, target + SESSION_COUNTDOWN)? != 0
+        {
+            word(mem, target, SESSION_COUNTDOWN + 4)? as i32
+        } else {
+            -1
+        }
+    } else {
+        -1
+    };
+    if seconds == -1 {
+        Ok(":--".encode_utf16().collect())
+    } else {
+        Ok(format!(":{seconds:02}").encode_utf16().collect())
+    }
+}
+
+/// `0x000641f0` selects the squad hopper. The two retail handlers keep the
+/// last selection and read one fixed-width UTF-8 field for the UI language.
+fn hopper_text(
+    mem: &dyn GuestRead,
+    description: bool,
+    remember: &mut impl FnMut(TokenState),
+) -> Result<Vec<u16>, Gap> {
+    let selected = live_session_at(mem, SESSIONS[0])?
+        .map(|session| word(mem, session, SESSION_HOPPER))
+        .transpose()?
+        .filter(|&slot| slot != u32::MAX);
+    let slot = if let Some(slot) = selected {
+        remember(TokenState::Hopper(slot));
+        slot
+    } else {
+        word(mem, LAST_HOPPER, 0)?
+    };
+    if slot >= 16 || byte(mem, HOPPER_FILES)? & 2 == 0 || half(mem, HOPPER_FILES, 4)? == 0 {
+        return Ok(Vec::new());
+    }
+    let descriptor = HOPPER_DESCRIPTORS + slot * HOPPER_DESCRIPTOR_SIZE;
+    if !(1..=5).contains(&word(mem, descriptor, 0)?)
+        || word(mem, descriptor, 4)? >= 4
+        || !(1..=100).contains(&word(mem, descriptor, 8)?)
+    {
+        return Ok(Vec::new());
+    }
+    let language = word(mem, LANGUAGE, 0)?;
+    let language = if language == u32::MAX { 0 } else { language };
+    if language >= 9 {
+        return Ok(Vec::new());
+    }
+    let (offset, width) = if description { (0x9c, 128) } else { (0x0c, 16) };
+    let mut bytes = Vec::with_capacity(width as usize);
+    for i in 0..width {
+        let ch = byte(mem, descriptor + offset + language * width + i)?;
+        if ch == 0 {
+            break;
+        }
+        bytes.push(ch);
+    }
+    Ok(tags::localization::engine_wide(&bytes))
 }
 
 /// `0x0022d730` (`0x0019a902`, `0x0019a8d0`): `minutes:seconds` of the
@@ -536,14 +615,16 @@ fn session_players(mem: &dyn GuestRead, slot: u32) -> Result<i32, Unread> {
 /// `0x0022dad1`: the string for the larger of the target session's and the
 /// squad session's counts, clamped to 16; with a count of 0 or below, the
 /// last one kept (`0x0055cae4`, read as the image holds it).
-fn player_count(mem: &dyn GuestRead) -> Result<Vec<u16>, Gap> {
+fn player_count(mem: &dyn GuestRead, remember: &mut impl FnMut(TokenState)) -> Result<Vec<u16>, Gap> {
     let (target, squad) = (
         session_players(mem, SESSIONS[1])?,
         session_players(mem, SESSIONS[0])?,
     );
     let count = if squad > target { squad } else { target };
     let count = if count > 0 {
-        count.min(16) as u32
+        let count = count.min(16) as u32;
+        remember(TokenState::PlayerCount(count));
+        count
     } else {
         word(mem, LAST_PLAYER_COUNT, 0)?
     };
@@ -1472,6 +1553,49 @@ mod tests {
 
     fn player_at(slot: u32) -> u32 {
         SESSION_AT + SESSION_PLAYERS + slot * SESSION_PLAYER_BYTES
+    }
+
+    #[test]
+    fn hopper_tokens_use_localized_descriptor_fields_and_remember_the_slot() {
+        let mut m = Mem(BTreeMap::new());
+        squad(&mut m, 5);
+        m.0.insert(SESSION_AT + SESSION_HOPPER, 2);
+        m.0.insert(HOPPER_FILES, 2);
+        m.0.insert(HOPPER_FILES + 4, 1);
+        m.0.insert(LANGUAGE, 3);
+        let descriptor = HOPPER_DESCRIPTORS + 2 * HOPPER_DESCRIPTOR_SIZE;
+        m.0.extend([(descriptor, 1), (descriptor + 4, 1), (descriptor + 8, 9)]);
+        put_bytes(&mut m, descriptor + 0x0c + 3 * 16, "Équipe\0".as_bytes());
+        put_bytes(&mut m, descriptor + 0x9c + 3 * 128, b"Description\0");
+        let mut seen = None;
+        let title = try_write_with_state(&m, 0xe43a, 0x0022_d52e, &mut |state| {
+            if let TokenState::Hopper(slot) = state {
+                seen = Some(slot);
+            }
+        });
+        assert_eq!(title, Ok(Some(text("Équipe"))));
+        assert_eq!(seen, Some(2));
+
+        m.0.insert(SESSION_AT + SESSION_HOPPER, u32::MAX);
+        m.0.insert(LAST_HOPPER, seen.unwrap());
+        assert_eq!(write(&m, 0xe43b, 0x0022_d566), Ok(text("Description")));
+    }
+
+    #[test]
+    fn matchmaking_countdown_reads_the_target_and_keeps_retail_seconds_format() {
+        let mut m = Mem(BTreeMap::from([
+            (SESSION_STATE, 7),
+            (0x0052_7fa0, 0x2000),
+            (0x2038, SESSION_AT),
+            (SESSION_AT + SESSION_MODE, 5),
+            (SESSION_AT + SESSION_COUNTDOWN, 1),
+            (SESSION_AT + SESSION_COUNTDOWN + 4, 8),
+        ]));
+        assert_eq!(write(&m, 0xe45b, 0x0022_d775), Ok(text(":08")));
+        m.0.insert(SESSION_AT + SESSION_COUNTDOWN, 0);
+        assert_eq!(write(&m, 0xe45b, 0x0022_d775), Ok(text(":--")));
+        m.0.insert(SESSION_STATE, 6);
+        assert_eq!(write(&m, 0xe45b, 0x0022_d775), Ok(text(":--")));
     }
 
     #[test]

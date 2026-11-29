@@ -431,6 +431,9 @@ fn validate(state: &State, body: &EventBody) -> Result<(), ApiError> {
                         "presence build must be 7 to 12 lowercase hex digits",
                     ));
                 }
+                if d.look.is_some_and(|look| !look.valid()) {
+                    return Err(invalid("invalid player appearance"));
+                }
                 if !live_proto::valid_capabilities(&d.capabilities) {
                     return Err(invalid(
                         "presence capabilities are at most 16 of name/version, \
@@ -1427,6 +1430,7 @@ impl Live {
                     xuid: *xuid,
                     gamertag: a.gamertag.clone(),
                     state: p.state.clone(),
+                    look: s.looks.get(xuid).copied(),
                     game_id,
                     activity,
                     since: p.since.clone(),
@@ -1475,6 +1479,7 @@ impl Live {
                     xuid: *xuid,
                     gamertag: a.gamertag.clone(),
                     friends_since: since.clone(),
+                    look: s.looks.get(xuid).copied(),
                     presence: s.presence.get(xuid).map(|p| {
                         let (game_id, activity) = presence_of(&s, *xuid, p, viewer);
                         FriendPresence {

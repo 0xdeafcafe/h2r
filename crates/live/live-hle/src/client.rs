@@ -218,6 +218,7 @@ pub(crate) struct Presence {
     pub game_id: Option<String>,
     /// What the player is doing, in words ("Co-op: Outskirts").
     pub activity: Option<String>,
+    pub look: Option<live_proto::PlayerLook>,
 }
 impl Default for Presence {
     fn default() -> Self {
@@ -225,6 +226,7 @@ impl Default for Presence {
             state: "online",
             game_id: None,
             activity: None,
+            look: None,
         }
     }
 }
@@ -2727,9 +2729,8 @@ fn path_part(s: &str) -> String {
     out
 }
 
-/// A presence event's data. `activity`, `build` and `capabilities` are
-/// left out when there are none, so a server that predates them reads the
-/// same bytes. `software` is None for a sign-out.
+/// A presence event's data. Optional activity, appearance and software
+/// fields are omitted when unavailable. `software` is None for a sign-out.
 pub(crate) fn presence_data(
     xuid: Xuid,
     presence: &Presence,
@@ -2740,6 +2741,9 @@ pub(crate) fn presence_data(
         data["activity"] = json!(a);
     }
     if let Some(s) = software {
+        if let Some(look) = presence.look {
+            data["look"] = json!(look);
+        }
         if let Some(b) = &s.build {
             data["build"] = json!(b);
         }
@@ -2752,6 +2756,17 @@ pub(crate) fn presence_data(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn presence_carries_the_profile_look_but_not_a_sign_out() {
+        let look = live_proto::PlayerLook::from_bytes([3, 17, 255, 1, 1, 63, 31, 4]).unwrap();
+        let presence = Presence { look: Some(look), ..Presence::default() };
+        let software = Software { build: None, capabilities: Vec::new() };
+        let data = presence_data(Xuid(7), &presence, Some(&software));
+        assert_eq!(data["look"], json!([3, 17, 255, 1, 1, 63, 31, 4]));
+        assert!(presence_data(Xuid(7), &presence, None).get("look").is_none());
+        assert!(live_proto::PlayerLook::from_bytes([18, 0, 0, 0, 0, 0, 0, 0]).is_none());
+    }
+
     #[test]
     fn synchronous_completion_consumes_one_reply_and_keeps_late_answers() {
         let p = super::Pending::new();

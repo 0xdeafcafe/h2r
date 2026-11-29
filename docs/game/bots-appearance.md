@@ -53,7 +53,13 @@ that tag alone does not establish a loader for it.
   phantom needs a matching, gear-marked session slot.
 - Recent Players uses retail's history. `RECENT_PLAYERS_BUILD` copies
   its records into the list, and `clanker_card` restores the display
-  prefix on a reserved Clanker XUID. Selecting the row opens the
+  prefix on a reserved Clanker XUID. Its row update copies the UTF-16
+  history name at `0x2b3b6f` and sets the text at `0x2b3cd9`. The
+  pregame lobby's row builder gets the effective name at slot `+0xa8`
+  through `0x19aaa5`. Both retail skins use `player_name` as the
+  binding ID for the UTF-16 name passed to the setter at `0x2b00a1`.
+  The native menu shaper draws the gear from the glyph kit alongside
+  the gamertag in both lists. Selecting the row opens the
   read-only card with Gamertag, Difficulty, Style and Back. Its large
   dialog borrows the Controls screen's localized string list so its
   labels resolve even after the phantom leaves the session. Skin 6 of

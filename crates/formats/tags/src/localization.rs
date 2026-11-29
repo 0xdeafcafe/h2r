@@ -372,7 +372,8 @@ impl Localization {
 // advances one byte without output. Accepted multibyte sequences store low 16
 // bits, including overlongs/surrogates; four-byte scalars do not form a pair.
 // Bounds checks replace the original converter's unbounded continuation reads.
-fn engine_wide(bytes: &[u8]) -> Vec<u16> {
+/// Decode the bounded, NUL-terminated UTF-8 dialect used by retail UI strings.
+pub fn engine_wide(bytes: &[u8]) -> Vec<u16> {
     let mut out = Vec::new();
     let mut i = 0;
     while i < bytes.len() && bytes[i] != 0 {
