@@ -47,9 +47,6 @@ struct Plan {
 }
 
 fn plan(c: &CpuAbi, g: &mut impl CollisionMemory, world: &CollisionWorld) -> Result<Plan, Bail> {
-    if g.trapped() {
-        return Err(Bail::Trap);
-    }
     let m = Read(&*g, (0, 0));
     let structure = m.u32(layout::ACTIVE_STRUCTURE)?;
     let cluster = cluster_at(&m, structure, c.eax)?;

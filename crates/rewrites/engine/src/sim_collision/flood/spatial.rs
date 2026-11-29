@@ -54,8 +54,6 @@ pub fn dispatch(
 ) -> Result<Option<TransferAbi>, GuestFault> {
     let declined = if !crate::sim_native::supported(c) {
         Bail::Env
-    } else if g.has_trap() {
-        Bail::Trap
     } else {
         match entry {
             Entry::ClusterFlood => match plan_flood(c, g, world) {

@@ -572,7 +572,7 @@ impl Feature for SimEffectsParts {
         // The counters and the scene queue are the process's, not the
         // game's.
         b.snapshot(SnapshotPolicy::Stateless);
-        b.raw().implement(&points::EFFECT_PART_CREATE, "effect part arm", enter).context_only();
+        b.raw().implement(&points::EFFECT_PART_CREATE, "effect part arm", enter).context_only().replaces_guest();
         b.calls_guest_slice(GUEST_CALLS);
         // The cull and the delete as guest entries, for the lifted callers
         // that remain (the walk's row calls the kernels itself).

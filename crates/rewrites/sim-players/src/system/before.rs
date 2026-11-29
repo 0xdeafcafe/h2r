@@ -272,7 +272,13 @@ pub async fn run<S: BeforeSeams>(
                 apply_flags(p, &mut local);
             }
             seams.user_entry(st, h, &mut local).await?;
+            // Retail reads `P+0x2c` again for each of the two calls
+            // (`14d7cd`, `14d7dc`): a unit the call before it changed is
+            // the one the next call takes.
+            let unit_now = |st: &Stores<'_>| st.player(h).map_or(NONE, |p| p.u32_at(0x2c));
+            let unit = unit_now(&*st);
             seams.reply_c(st, h, unit, &mut local).await?;
+            let unit = unit_now(&*st);
             seams.reply_d(st, h, unit, &mut local).await?;
         } else {
             if st.player(h).is_none_or(|p| p.u16_at(0x28) == 0xffff) {

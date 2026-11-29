@@ -1,18 +1,18 @@
 # The game crates on wasm32
 
-Status: Partly built. `sim-core`, `sim-world`, `frame-scene`, `assets` and `font` are checked for `wasm32-unknown-unknown` on every Pages build (the step reports, and holds the deploy only once it has passed); the other crates below are read, not built, for that target.
-Code: `.github/workflows/pages.yml` ("Check the game crates for wasm32"), `crates/platform/audio/Cargo.toml` (feature `snapshot`), `crates/platform/assets/src/resource.rs` (`ReaderSource`). Tests: the Pages workflow's check step.
+Status: Partly built. `sim-core`, `sim-world`, `frame-scene`, `assets` and `font` are checked for `wasm32-unknown-unknown` by CI's wasm32 check on every push and pull request, and again before each Pages deploy; the other crates below are read, not built, for that target.
+Code: `.github/workflows/ci.yml` (job `wasm32`), `.github/workflows/pages.yml` ("Check the game crates for wasm32"), `crates/platform/audio/Cargo.toml` (feature `snapshot`), `crates/platform/assets/src/resource.rs` (`ReaderSource`). Tests: the Pages workflow's check step.
 Switch: none.
 
 The browser runs our Rust game built to `wasm32-unknown-unknown`, reading the
 visitor's disc ([web-play.md](web-play.md), "Playing in the browser"). This
 page is the work list: per crate, what stops the build, what fails at run
-time, and the fix. A crate joins the Pages check once it builds, so it stays
+time, and the fix. A crate joins the wasm32 check once it builds, so it stays
 clean.
 
 | Wave | Crates | State |
 |---|---|---|
-| 1 | `sim-core`, `sim-world`, `frame-scene` (with `simd`, `x87`, `frame-types`); `assets` (with `gfx` without `gpu`, `tags`, `map`, `mem-watch`) and `font`, for `h2-web`'s boot load ([web-play.md](web-play.md), "The boot load") | in the Pages check |
+| 1 | `sim-core`, `sim-world`, `frame-scene` (with `simd`, `x87`, `frame-types`); `assets` (with `gfx` without `gpu`, `tags`, `map`, `mem-watch`) and `font`, for `h2-web`'s boot load ([web-play.md](web-play.md), "The boot load") | in the wasm32 check |
 | 2 | `sim-anim`, `sim-havok`, `sim-game`, `sim-sound`, `sim-objects`, `sim-players`, `sim-effects`, `sim-state`, `sim-script`, `map`, `xbe`, `canvas-fit`, `mopp`, `hs`, `audio` without default features | no blocker found by reading; check, then add |
 | 3 | `sim-collision`, `tags` (checked through `assets`), `content`, `timeline`, `host-dirs`, `input` without default features | build, with run-time gaps |
 | 4 | `gfx`, `native-render`, `scene-extract` | need the web GPU path or guest-free sources |
@@ -75,8 +75,8 @@ browser never runs lifted code.
 
 ## Rules and limits
 
-- A crate in the Pages check stays clean: a change that breaks its wasm32
-  build stops the deploy.
+- A crate in the wasm32 check stays clean: a change that breaks its wasm32
+  build fails CI's wasm32 check and stops the deploy.
 - Host behaviour does not change: a wasm32 fix is a `cfg` gate, a feature
   that is on by default, or a trait the host already implements.
 - No wasm-bindgen in the format and sim crates. `wgpu`'s web backend brings
@@ -84,10 +84,11 @@ browser never runs lifted code.
 
 ## Not verified
 
-- No crate here has been built for `wasm32-unknown-unknown`; wave 1 is in the
-  check on reading alone. Until `assets` passes, `play/scripts/wasm.ts`
-  builds `h2-web` without its `boot` feature when the full build fails. `cargo check --target wasm32-unknown-unknown -p
-  <crate>` per row settles each "none found".
+- Wave 1 checks for `wasm32-unknown-unknown` (Pages run for `c5b68b5a8`);
+  the other waves are read, not built. `cargo check --target
+  wasm32-unknown-unknown -p <crate>` per row settles each "none found".
+  `play/scripts/wasm.ts` still builds `h2-web` without its `boot` feature
+  when the full build fails.
 - That `memmap2` 0.9 and `backtrace` 0.3 build for wasm32 without features.
 - `wgpu` 30 with WebGPU in a worker's OffscreenCanvas, and which features
   `gfx` needs turned on for it.

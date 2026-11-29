@@ -244,9 +244,6 @@ fn plan(
     mut ray: Ray,
     mut record: Record,
 ) -> Result<Plan, Bail> {
-    if g.trapped() {
-        return Err(Bail::Trap);
-    }
     super::vector_env(cpu)?;
     // Shape and model transforms can use forward string stores.
     if cpu.eflags & (1 << 10) != 0 {

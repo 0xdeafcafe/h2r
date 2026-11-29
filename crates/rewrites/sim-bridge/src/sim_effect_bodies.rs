@@ -230,9 +230,14 @@ pub async fn delete_entry(cx: Cx) -> EntryResult {
 /// The points whose register-level bodies these replace.
 pub const REPLACED: [&points::Point; 2] = [&points::EFFECT_CULLED, &points::EFFECT_DELETE];
 
+/// The guest functions the two entries call out to. Declared so the lift
+/// keeps them (docs/lifter/lift-pruning.md, "The replaced list").
+pub const GUEST_CALLS: &[u32] = &[RETIRE, SALT_CHECK, RELEASE, UNLINK, CLEAR, FREE];
+
 pub(crate) fn install(b: &mut Builder) {
-    b.raw().implement_async(&points::EFFECT_CULLED, LABEL, |cx| -> EntryFuture { Box::pin(culled_entry(cx)) });
-    b.raw().implement_async(&points::EFFECT_DELETE, LABEL, |cx| -> EntryFuture { Box::pin(delete_entry(cx)) });
+    b.calls_guest_slice(GUEST_CALLS);
+    b.raw().implement_async(&points::EFFECT_CULLED, LABEL, |cx| -> EntryFuture { Box::pin(culled_entry(cx)) }).replaces_guest();
+    b.raw().implement_async(&points::EFFECT_DELETE, LABEL, |cx| -> EntryFuture { Box::pin(delete_entry(cx)) }).replaces_guest();
 }
 
 #[cfg(test)]

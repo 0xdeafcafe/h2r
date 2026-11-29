@@ -264,6 +264,65 @@ impl EffectTable {
         Ok(Some(Self { pool, name, header: addr, data, released: Mutex::new(Vec::new()) }))
     }
 
+    /// [`Self::import`] done in place, for a table read at an earlier time:
+    /// the elements and the bitmap come in two bulk reads and an element
+    /// the table already holds is left alone. The result is a whole import's
+    /// (`resync_in_place_equals_import`). `false` when the table cannot
+    /// stand for the guest and a whole import is due: no array, another
+    /// array (header, data address, capacity or stride), an allocation or a
+    /// free since (the allocation state moved), or a slot whose salt or
+    /// liveness differs; the table is then to be replaced. Leaves the table
+    /// clean and the released attachments forgotten, as an import does.
+    pub fn resync_in_place<M: Mem + ?Sized>(&mut self, m: &M) -> Result<bool, Fault> {
+        let Some(addr) = pointer(m)? else {
+            return Ok(false);
+        };
+        let array = DatumArray::at(addr);
+        let (data, bitmap) = (array.data(m)?, array.bitmap(m)?);
+        let high = array.high_water(m)?.max(0) as u32;
+        let scan = Off::<i32>::new(0x34).read(m, addr)?.max(0) as u32;
+        let count = Off::<i32>::new(0x3c).read(m, addr)?.max(0) as u32;
+        let next_salt = Off::<u16>::new(0x40).read(m, addr)?;
+        if addr != self.header
+            || data != self.data
+            || Off::<u16>::new(0).read(m, addr)? != self.name
+            || array.maximum_count(m)?.max(0) as u32 != self.capacity()
+            || array.element_size(m)? as u32 != STRIDE
+            || (high, scan, count, next_salt) != (self.high_water(), self.free_scan_start(), self.len(), self.next_salt())
+        {
+            return Ok(false);
+        }
+        let mut elements = vec![0u8; (high * STRIDE) as usize];
+        let mut words = vec![0u8; (high.div_ceil(32) * 4) as usize];
+        if high > 0 {
+            m.read_bytes(data, &mut elements)?;
+            m.read_bytes(bitmap, &mut words)?;
+        }
+        for slot in 0..high {
+            let element = &elements[(slot * STRIDE) as usize..][..STRIDE as usize];
+            let salt = u16::from_le_bytes([element[0], element[1]]);
+            let word = u32::from_le_bytes(words[(slot >> 5) as usize * 4..][..4].try_into().unwrap());
+            let live = salt != 0 && word & (1 << (slot & 31)) != 0;
+            let Some(handle) = self.pool.handle_at(slot as u16) else {
+                if live {
+                    return Ok(false);
+                }
+                continue;
+            };
+            if !live || handle.salt() != salt {
+                return Ok(false);
+            }
+            let read = Effect::from_retail(element);
+            if self.pool.get(handle) != Some(&read) {
+                let Some(held) = self.pool.get_mut(handle) else { return Ok(false) };
+                *held = read;
+            }
+        }
+        self.released.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        self.pool.clear_dirty();
+        Ok(true)
+    }
+
     /// Write the pool to the guest's effects array: the allocation state,
     /// every element and bitmap word up to the larger of the old and new
     /// high water (a freed slot's salt and bit clear), then the released
@@ -325,7 +384,21 @@ pub fn lock(t: &Mutex<EffectTable>) -> MutexGuard<'_, EffectTable> {
 /// is the arena's live effects. No map loaded, or the global unreadable,
 /// leaves an empty table. An array that disagrees with itself is a bug in
 /// the writer that left it so.
+///
+/// The held table is read in place ([`EffectTable::resync_in_place`]) when
+/// the guest has not allocated or freed since; a debug build checks the
+/// result against a whole import.
 pub fn import(m: &(impl Mem + ?Sized), effects: &Mutex<EffectTable>) {
+    {
+        let mut held = lock(effects);
+        if matches!(held.resync_in_place(m), Ok(true)) {
+            if cfg!(debug_assertions) {
+                let full = EffectTable::import(m).ok().flatten().expect("effects: the arena imports after an in-place read");
+                assert!(held.encode() == full.encode(), "effects: an in-place read differs from a whole import");
+            }
+            return;
+        }
+    }
     let table = match EffectTable::import(m) {
         Ok(Some(t)) => t,
         Ok(None) | Err(ImportError::Fault(_)) => EffectTable::default(),

@@ -43,14 +43,19 @@ draw. Layer 15 takes the build's generic arm (the jump table `0x0004d054`
 sends layers 4 to 15 to `0x0004ce0f`), which
 `native_world::scene_build::build` ports for layers 1, 3, 5 to 8, 15 and 16.
 
-`predict` makes the 24-byte sort slot and AL in Rust. A shader the model
-refuses is named: `fault`, `particle_material` (`PRTM`, `prt3`: a virtual
-call, left to the particle path), `not_shader`, `record`, `passes`,
-`layout`.
+`predict` makes the 24-byte sort slot and AL in Rust. A `prt3` or `PRTM`
+shader is answered like a `shad`: `geometry::instance` reads its material
+instance through the group's singleton (`0x00137bd0`, then `[vtable + 0x28]`:
+`0x002242a0` the tag data's `+0x90`, `0x00224d70` the `+0x24` of the tag at
+its `+0x1c`). A shader the model refuses is named: `fault`,
+`singleton_vtable` (a particle singleton without the retail vtable),
+`not_shader`, `record`, `passes`, `layout`.
 
 `answer_handler` is the `native_transparents_entry` hook on
 `TRANSPARENT_GEOMETRY` (`render-bridge/src/native_transparents.rs`): it
-submits the entry to an `AnswerHost` and returns (`ret 4`). `one_frame`
+submits the entry to an `AnswerHost` and returns (`ret 4`); a refusal is a
+gap, logged once, and the entry draws nothing. The guest's handler never
+runs. `one_frame`
 draws the sorted geometry from the scene's items, so the handler's guest
 loop does not run under it.
 

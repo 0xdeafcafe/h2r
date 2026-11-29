@@ -235,8 +235,10 @@ pub trait WeaponHost {
     fn detached(&mut self, body: &mut ObjectRecord, object: u32) -> impl Future<Output = ()> + Send;
     /// `105840(ecx: object)`.
     fn flagged(&mut self, body: &mut ObjectRecord, object: u32) -> impl Future<Output = ()> + Send;
-    /// `1039a0(ecx: object; -1, 0, 0)`.
-    fn value_started(&mut self, body: &mut ObjectRecord, object: u32) -> impl Future<Output = ()> + Send;
+    /// `1039a0(eax: start, ecx: object; -1, 0, 0)`: `start` is the
+    /// definition's `+248` or `+250`, the effect or sound it plays.
+    fn value_started(&mut self, body: &mut ObjectRecord, start: u32, object: u32)
+    -> impl Future<Output = ()> + Send;
     /// `101f20(eax: object)`: its `eax`.
     fn overheat_owner(&mut self, body: &mut ObjectRecord, object: u32) -> impl Future<Output = u32> + Send;
     /// `c86e0(eax: handle; 0)`.

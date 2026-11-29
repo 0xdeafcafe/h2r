@@ -145,7 +145,7 @@ The Solid editor at /editor/lite/ (`play/editor/lite/index.html`, a Vite input i
 | the glue | `wasm-bindgen --target web --no-typescript --out-name studio-web` (wasm-bindgen-cli 0.2.130, the lock's) | `studio-web.js`, `studio-web_bg.wasm` |
 | the provider | in a dear-imgui-rs v0.23.0 checkout with submodules: `cargo run -p xtask -- build-cimgui-provider --out-dir play/public/studio` (Emscripten 7.0.1, libclang for bindgen) | `imgui-sys-v1.js`, `.wasm`, `-wrapper.js` |
 
-The Pages workflow (`.github/workflows/pages.yml`, "Build Studio for the browser") installs wasm-bindgen-cli and the Emscripten SDK and runs the script before `bun run build`. The step has `continue-on-error: true` until it has passed once; when it fails, /editor/ says Studio could not start and links /editor/lite/.
+The Pages workflow (`.github/workflows/pages.yml`, "Build Studio for the browser") installs wasm-bindgen-cli and the Emscripten SDK and runs the script before `bun run build`. The step has `continue-on-error: true`, so a failed Studio build doesn't hold the site; /editor/ then says Studio could not start and links /editor/lite/. CI's wasm32 check (`.github/workflows/ci.yml`, job `wasm32`) compiles `studio-web` for wasm32 on every push and pull request, so a change that breaks the web build fails there.
 
 ## Slices
 

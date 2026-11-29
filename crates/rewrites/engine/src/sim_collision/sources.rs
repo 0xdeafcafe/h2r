@@ -29,10 +29,6 @@ struct Sources {
 
 impl Sources {
     fn revision(&mut self, g: &mut Guest, addr: u32) -> Result<(u64, u64), Bail> {
-        if g.has_trap() {
-            // The lifted body attributes trapped reads to the guest instruction.
-            return Err(Bail::Fault);
-        }
         let epoch = g.write_watch_epoch();
         let reset = self.active.as_ref().is_none_or(|s| {
             s.epoch != epoch
@@ -106,9 +102,6 @@ struct MoppSources {
 
 impl MoppSources {
     fn revision(&mut self, g: &mut Guest, code: u32) -> Result<u64, Bail> {
-        if g.has_trap() {
-            return Err(Bail::Fault);
-        }
         let epoch = g.write_watch_epoch();
         let reset = self.active.as_ref().is_none_or(|s| {
             s.epoch != epoch

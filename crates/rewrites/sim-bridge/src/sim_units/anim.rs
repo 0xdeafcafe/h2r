@@ -214,10 +214,54 @@ pub async fn entry(cx: Cx) -> EntryResult {
     let (unit, request) = (Datum(cx.arg(0)?), cx.arg(1)?);
     let mut host = UnitCalls::new(cx, unit);
     let did = unit_update::animation_state(&mut host, unit, request).await;
-    host.flush();
+    host.finish();
     Ok(Ret::new(u32::from(did), 8))
 }
 
+/// The guest functions the entry calls out to, and the callback it hands
+/// the animation prepare. Declared so the lift keeps them
+/// (docs/lifter/lift-pruning.md, "The replaced list").
+pub const GUEST_CALLS: &[u32] = &[
+    0x0011_3910,
+    0x0010_eef0,
+    0x001c_b710,
+    0x000e_6a20,
+    0x001c_6440,
+    0x000e_6b00,
+    0x000b_fc90,
+    0x001c_7380,
+    0x0010_eea0,
+    0x0010_ee70,
+    0x0013_e420,
+    0x000b_a160,
+    0x001c_73a0,
+    0x0014_2570,
+    0x000b_8bd0,
+    0x000e_5840,
+    0x000e_4300,
+    0x0011_b710,
+    0x0010_f5f0,
+    0x000a_7670,
+    0x000d_6bc0,
+    0x0011_1010,
+    0x000c_7070,
+    0x0011_03a0,
+    0x0010_f430,
+    0x001c_cba0,
+    0x0010_ee20,
+    0x0010_60a0,
+    0x001c_e180,
+    0x001c_68c0,
+    0x001c_63f0,
+    0x0011_4330,
+    0x0011_0fc0,
+    0x000b_a350,
+    0x0010_dc70,
+    0x0010_eaf0,
+    0x000b_f600,
+];
+
 pub(super) fn install(b: &mut Builder) {
-    b.raw().implement_async(&points::UNIT_ANIMATION_STATE, LABEL, |cx| -> EntryFuture { Box::pin(entry(cx)) });
+    b.calls_guest_slice(GUEST_CALLS);
+    b.raw().implement_async(&points::UNIT_ANIMATION_STATE, LABEL, |cx| -> EntryFuture { Box::pin(entry(cx)) }).replaces_guest();
 }

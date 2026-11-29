@@ -287,8 +287,8 @@ impl WeaponHost for WeaponCalls {
         self.0.on(body, "weapon flagged 105840", GuestCall::new(FLAGGED).ecx(object)).await;
     }
 
-    async fn value_started(&mut self, body: &mut ObjectRecord, object: u32) {
-        let call = GuestCall::new(VALUE_STARTED).ecx(object).args([NONE, 0, 0]);
+    async fn value_started(&mut self, body: &mut ObjectRecord, start: u32, object: u32) {
+        let call = GuestCall::new(VALUE_STARTED).eax(start).ecx(object).args([NONE, 0, 0]);
         self.0.on(body, "weapon value started 1039a0", call).await;
     }
 

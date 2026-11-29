@@ -1,4 +1,7 @@
-//! The sphere pretest at the object-reference call site in the whole query.
+//! The sphere pretest `0x0011e5e0`, for every caller: the whole query's
+//! object references, the instanced-geometry trace and the volume query.
+//! The exit state (registers, spills, flags) does not depend on the caller;
+//! the return goes to the word at ESP.
 use super::{CollisionMemory, Read, finish, preflight::Outputs};
 use crate::sim_native::add_flags;
 use runtime::{CpuAbi, GuestFault, TransferAbi};
@@ -8,7 +11,6 @@ use sim_collision::{
 };
 use sim_core::det::{self, Fp};
 
-const AFTER_OBJECT_SPHERE: u32 = 0x0016_9d3f;
 const FRAME_BYTES: u32 = 12;
 
 struct Plan {
@@ -52,18 +54,16 @@ fn xmm(c: &mut CpuAbi, index: usize, word: u32) {
     c.xmm[index] = u128::from(word).to_le_bytes();
 }
 
-/// Run the pretest for the lifted whole query's object references.
+/// Run the pretest, returning to the caller's return word.
 pub fn object_sphere_pretest(
     c: &mut CpuAbi,
     g: &mut impl CollisionMemory,
     world: &CollisionWorld,
 ) -> Result<Option<TransferAbi>, GuestFault> {
-    if g.u32(c.esp).ok() != Some(AFTER_OBJECT_SPHERE) {
-        return Ok(None);
-    }
     let planned = plan(c, g);
     world.record(Entry::ObjectSphere, &planned);
     let Ok(plan) = planned else { return Ok(None) };
+    let target = g.u32(c.esp)?;
     c.mxcsr = plan.mxcsr;
 
     let frame = c.esp.wrapping_sub(FRAME_BYTES);
@@ -113,7 +113,7 @@ pub fn object_sphere_pretest(
         c.eax = (c.eax & !0xff) | 1;
     }
     add_flags(c, frame, FRAME_BYTES);
-    Ok(Some(finish(c, AFTER_OBJECT_SPHERE, 4)))
+    Ok(Some(finish(c, target, 4)))
 }
 
 #[cfg(test)]

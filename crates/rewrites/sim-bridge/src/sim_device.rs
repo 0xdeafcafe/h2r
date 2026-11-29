@@ -277,8 +277,25 @@ pub async fn update_entry(cx: Cx) -> EntryResult {
 /// The points whose register-level bodies this replaces.
 pub const REPLACED: [&points::Point; 1] = [&points::DEVICE_UPDATE];
 
+/// The guest functions the entry calls out to, and the callback it hands
+/// the animation play. Declared so the lift keeps them
+/// (docs/lifter/lift-pruning.md, "The replaced list").
+pub const GUEST_CALLS: &[u32] = &[
+    STEP_TOWARD,
+    NOTIFY,
+    TRIGGER,
+    ANIMATION_SET,
+    ANIMATION_PLAY,
+    CALLBACK,
+    ANIMATION_VALID,
+    LIMITED_STEP,
+    MACHINE_WAKE,
+    MACHINE_WAKE_PATH,
+];
+
 pub(crate) fn install(b: &mut Builder) {
-    b.raw().implement_async(&points::DEVICE_UPDATE, LABEL, |cx| -> EntryFuture { Box::pin(update_entry(cx)) });
+    b.calls_guest_slice(GUEST_CALLS);
+    b.raw().implement_async(&points::DEVICE_UPDATE, LABEL, |cx| -> EntryFuture { Box::pin(update_entry(cx)) }).replaces_guest();
 }
 
 #[cfg(test)]

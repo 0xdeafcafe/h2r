@@ -12,7 +12,9 @@ use sim_collision::{
 };
 
 pub trait CollisionMemory: Memory {
-    /// Reads must remain attributable to the guest instruction under a trap.
+    /// An access trap is installed. The native bodies answer under a trap
+    /// (their reads are the trap's like any other `Guest` access); only the
+    /// parity comparisons, which read the guest's own record, decline.
     fn trapped(&self) -> bool {
         false
     }

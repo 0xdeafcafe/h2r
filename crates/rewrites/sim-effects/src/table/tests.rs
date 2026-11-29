@@ -125,3 +125,41 @@ fn the_effect_names_the_offsets_the_bodies_read() {
     e.set_object(0x1234_0005);
     assert_eq!(e.bytes[0x48..0x4c], 0x1234_0005u32.to_le_bytes());
 }
+
+/// An in-place resync gives what a whole import gives, for guest writes to
+/// any live element, and leaves the table clean.
+#[test]
+fn resync_in_place_equals_import() {
+    let mut ram = guest();
+    let mut t = EffectTable::import(&ram).unwrap().unwrap();
+    assert!(t.resync_in_place(&ram).unwrap());
+    assert_eq!(t.encode(), EffectTable::import(&ram).unwrap().unwrap().encode());
+    ram.write_bytes(DATA + 0x1c, &7u32.to_le_bytes()).unwrap();
+    ram.write_bytes(DATA + 2 * STRIDE + 0x6c, &9u32.to_le_bytes()).unwrap();
+    let live = t.handle_at(0).unwrap();
+    t.get_mut(live).unwrap().set_lifetime(1);
+    assert!(t.is_dirty());
+    assert!(t.resync_in_place(&ram).unwrap());
+    assert_eq!(t.encode(), EffectTable::import(&ram).unwrap().unwrap().encode());
+    assert!(!t.is_dirty());
+}
+
+/// The in-place resync refuses what a whole import is due for.
+#[test]
+fn resync_in_place_refuses_a_table_the_guest_left_behind() {
+    let ram = guest();
+    let mut t = EffectTable::import(&ram).unwrap().unwrap();
+    // Something was allocated: the next salt moved.
+    let mut q = guest();
+    q.write_bytes(HEADER + 0x40, &0xe573u16.to_le_bytes()).unwrap();
+    assert!(!t.resync_in_place(&q).unwrap());
+    // A slot's salt changed.
+    let mut q = guest();
+    q.write_bytes(DATA, &0xe570u16.to_le_bytes()).unwrap();
+    assert!(!t.resync_in_place(&q).unwrap());
+    // Another array, and none.
+    let mut q = guest();
+    q.write_bytes(HEADER + 0x44, &(DATA + 0x100).to_le_bytes()).unwrap();
+    assert!(!t.resync_in_place(&q).unwrap());
+    assert!(!t.resync_in_place(&FlatRam::new(BASE, 0x1_0000)).unwrap());
+}
