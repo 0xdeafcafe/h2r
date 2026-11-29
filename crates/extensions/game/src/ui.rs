@@ -41,6 +41,10 @@ pub enum RowKind {
     Setting(&'static str),
     /// Opens one of our screens.
     Open(&'static str),
+    /// Opens the retail page screen on a `goof` page of ours, by its page
+    /// id (`content/ui/settings/<page>.yaml`, docs/game/adding-ui.md,
+    /// "Open a settings page from a row").
+    Page(u32),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -68,6 +72,16 @@ impl Row {
         Row {
             kind: RowKind::Open(screen),
             label: None,
+            bool_ids: None,
+            picker: false,
+        }
+    }
+
+    /// A row named `label` that opens the settings page `page_id`.
+    pub fn page(label: &'static str, page_id: u32) -> Row {
+        Row {
+            kind: RowKind::Page(page_id),
+            label: Some(label),
             bool_ids: None,
             picker: false,
         }
@@ -183,6 +197,10 @@ pub enum Chosen {
     Stepped(String),
     /// Open this screen.
     Open(&'static str),
+    /// Open the settings page of ours with this page id: the retail page
+    /// screen on the pressing screen's own window and slot, above it, so B
+    /// comes back to it (`list_class::open_page`).
+    Page(u32),
     /// Open this screen of ours on the pressing screen's own window and
     /// slot, above it, so B comes back to it. [`Chosen::Open`] goes through
     /// `0x149f1e`, which always says window 5: from a lobby's dialog (window
@@ -245,7 +263,7 @@ impl Model {
     ) -> Result<Model, String> {
         let has_setting = |r: &Row| match r.kind {
             RowKind::Setting(k) => store.def(k).is_some(),
-            RowKind::Open(_) => true,
+            RowKind::Open(_) | RowKind::Page(_) => true,
         };
         let screens: Vec<Screen> = screens
             .iter()
@@ -257,6 +275,7 @@ impl Model {
         let keep = |r: &Row| match r.kind {
             RowKind::Setting(k) => store.def(k).is_some(),
             RowKind::Open(id) => screens.iter().any(|s| s.id == id && !s.rows.is_empty()),
+            RowKind::Page(_) => true,
         };
         let screens: Vec<Screen> = screens
             .iter()
@@ -294,7 +313,7 @@ impl Model {
         for r in &rows {
             texts.push(m.label(r).into());
             match r.kind {
-                RowKind::Open(_) => texts.push(String::new()),
+                RowKind::Open(_) | RowKind::Page(_) => texts.push(String::new()),
                 RowKind::Setting(k) if k == RESOLUTION.key => {
                     texts.push(resolution::VALUE_SLOT.into())
                 }
@@ -374,6 +393,7 @@ impl Model {
             (Some(l), _) => l,
             (None, RowKind::Setting(k)) => self.store.def(k).map_or(k, |d| d.label),
             (None, RowKind::Open(id)) => self.screen(id).map_or(id, |s| s.title),
+            (None, RowKind::Page(_)) => "Settings",
         }
     }
 
@@ -484,7 +504,7 @@ impl Model {
     pub fn texts(&self, row: &Row) -> [(u32, u32); 2] {
         let label = (LABEL_SLOT, self.id(self.label(row)));
         let value = match row.kind {
-            RowKind::Open(_) => self.id(""),
+            RowKind::Open(_) | RowKind::Page(_) => self.id(""),
             RowKind::Setting(k) if k == RESOLUTION.key => self.id(resolution::VALUE_SLOT),
             RowKind::Setting(k) => match (self.store.def(k), self.store.state(k)) {
                 (Some(def), Some(st)) => match (row.bool_ids, st.shown.as_bool()) {
@@ -509,6 +529,7 @@ impl Model {
     pub fn press(&self, row: &Row) -> Chosen {
         let key = match row.kind {
             RowKind::Open(id) => return Chosen::Open(id),
+            RowKind::Page(page) => return Chosen::Page(page),
             RowKind::Setting(key) => key,
         };
         let Some(def) = self.store.def(key) else {

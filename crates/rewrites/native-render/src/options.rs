@@ -1,0 +1,376 @@
+//! The view's render options (docs/graphics/graphics-options.md, "The
+//! rows" and "Interfaces"): one field per Graphics row, read by the render
+//! thread at a frame's start and passed to `frame_graph::walk`. Every
+//! option is render-only: nothing of it reaches the guest, the scene or
+//! the simulation.
+//!
+//! [`RenderOptions::default`] is retail everywhere. A value whose stage is
+//! not built panics by name in the walk (`frame_graph::walk`), so the
+//! Graphics page offers only the built ones (Reflections: Planar is
+//! built, `frame_graph::mirror`).
+
+use crate::lighting::{Lighting, lighting_from};
+
+/// Defines a row's value enum: its variants in menu order (the first is
+/// the default), the name each is spelt with in the file, the environment
+/// and `render.capture`, and the variable.
+macro_rules! row_values {
+    ($(#[$doc:meta])* $name:ident, $var:literal, [$($variant:ident = $text:literal),+ $(,)?]) => {
+        $(#[$doc])*
+        #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+        pub enum $name {
+            #[default]
+            $($variant),+
+        }
+
+        impl $name {
+            /// The variable that locks the row.
+            pub const VAR: &'static str = $var;
+            /// Every value, in menu order.
+            pub const ALL: &'static [$name] = &[$($name::$variant),+];
+
+            /// The name the file, the variable and `render.capture` spell it with.
+            pub fn name(self) -> &'static str {
+                match self {
+                    $($name::$variant => $text),+
+                }
+            }
+
+            /// The value `text` names (case and surrounding space ignored).
+            pub fn parse(text: &str) -> Option<Self> {
+                let text = text.trim();
+                Self::ALL.iter().copied().find(|v| v.name().eq_ignore_ascii_case(text))
+            }
+
+            /// `expected a, b or c`, for a refusal.
+            pub fn expected() -> String {
+                let names: Vec<&str> = Self::ALL.iter().map(|v| v.name()).collect();
+                match names.split_last() {
+                    Some((last, rest)) if !rest.is_empty() => format!("expected {} or {last}", rest.join(", ")),
+                    _ => format!("expected {}", names.join("")),
+                }
+            }
+        }
+    };
+}
+
+row_values!(
+    /// The Shadows row.
+    Shadows, "H2_SHADOWS", [Retail = "retail", High = "high", Ultra = "ultra"]
+);
+row_values!(
+    /// The Reflections row.
+    Reflections, "H2_REFLECTIONS", [Retail = "retail", Planar = "planar", Full = "full"]
+);
+row_values!(
+    /// The Anti-Aliasing row.
+    AntiAliasing, "H2_AA", [Off = "off", Edge = "edge"]
+);
+row_values!(
+    /// The Texture Filtering row.
+    TextureFiltering, "H2_ANISO", [Retail = "retail", X4 = "4x", X8 = "8x", X16 = "16x"]
+);
+row_values!(
+    /// The Ambient Occlusion row.
+    AmbientOcclusion, "H2_AO", [Off = "off", Contact = "contact"]
+);
+
+impl TextureFiltering {
+    /// The anisotropy clamp the row raises plain fetches to (`None`: the
+    /// guest's own).
+    pub fn clamp(self) -> Option<u16> {
+        match self {
+            Self::Retail => None,
+            Self::X4 => Some(4),
+            Self::X8 => Some(8),
+            Self::X16 => Some(16),
+        }
+    }
+}
+
+/// The Texture Filtering row of the frame being drawn, set by
+/// `frame_graph::walk` and read where a stage's sampler is bound
+/// (`program::Gpu`): samplers are bind-group state, so a change reaches
+/// the next bind group and creates no pipeline.
+static TEXTURE_FILTERING: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+/// Makes `value` the row the next bindings read.
+pub fn set_texture_filtering(value: TextureFiltering) {
+    TEXTURE_FILTERING.store(value as u8, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The clamp of the row now drawing.
+pub fn texture_filtering_clamp() -> Option<u16> {
+    match TEXTURE_FILTERING.load(std::sync::atomic::Ordering::Relaxed) {
+        1 => TextureFiltering::X4,
+        2 => TextureFiltering::X8,
+        3 => TextureFiltering::X16,
+        _ => TextureFiltering::Retail,
+    }
+    .clamp()
+}
+
+/// The variable of the Lighting row (`H2_LIGHTING`): its review values
+/// `relight-on` and `relight-off` stay launch values with no row.
+pub const LIGHTING_VAR: &str = "H2_LIGHTING";
+
+/// The keys a row is named by in [`RenderOptions::apply`] and
+/// `render.capture {options}`, in the page's order.
+pub const FIELDS: [&str; 6] =
+    ["lighting", "shadows", "reflections", "anti_aliasing", "texture_filtering", "ambient_occlusion"];
+
+/// What the render thread draws a frame with: one value per Graphics row.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct RenderOptions {
+    pub lighting: Lighting,
+    pub shadows: Shadows,
+    pub reflections: Reflections,
+    pub anti_aliasing: AntiAliasing,
+    pub texture_filtering: TextureFiltering,
+    pub ambient_occlusion: AmbientOcclusion,
+}
+
+impl RenderOptions {
+    /// What the Enhanced preset writes ("The preset"): Bungie's lighting,
+    /// drawn more sharply and more faithfully.
+    pub const ENHANCED: RenderOptions = RenderOptions {
+        lighting: Lighting::Retail,
+        shadows: Shadows::High,
+        reflections: Reflections::Planar,
+        anti_aliasing: AntiAliasing::Edge,
+        texture_filtering: TextureFiltering::X16,
+        ambient_occlusion: AmbientOcclusion::Off,
+    };
+
+    /// Sets the row named `field` (one of [`FIELDS`]) to the value `text`
+    /// names; a named error for an unknown row or value.
+    pub fn apply(&mut self, field: &str, text: &str) -> Result<(), String> {
+        fn pick<T>(field: &str, text: &str, parsed: Option<T>, expected: String) -> Result<T, String> {
+            parsed.ok_or_else(|| format!("{field}: {text:?}: {expected}"))
+        }
+        match field {
+            "lighting" => self.lighting = lighting_from(Some(text)).map_err(|e| format!("{field}: {e}"))?,
+            "shadows" => self.shadows = pick(field, text, Shadows::parse(text), Shadows::expected())?,
+            "reflections" => self.reflections = pick(field, text, Reflections::parse(text), Reflections::expected())?,
+            "anti_aliasing" => self.anti_aliasing = pick(field, text, AntiAliasing::parse(text), AntiAliasing::expected())?,
+            "texture_filtering" => {
+                self.texture_filtering = pick(field, text, TextureFiltering::parse(text), TextureFiltering::expected())?
+            }
+            "ambient_occlusion" => {
+                self.ambient_occlusion = pick(field, text, AmbientOcclusion::parse(text), AmbientOcclusion::expected())?
+            }
+            _ => return Err(format!("no render option {field:?}; one of {}", FIELDS.join(", "))),
+        }
+        Ok(())
+    }
+
+    /// The options a variable lookup gives: a value unset or empty is the
+    /// row's default; a bad one is refused naming its variable.
+    pub fn from_vars(var: &dyn Fn(&str) -> Option<String>) -> Result<Self, String> {
+        let var = |name: &str| var(name).map(|v| v.trim().to_owned()).filter(|v| !v.is_empty());
+        let mut o = Self::default();
+        o.lighting = lighting_from(var(LIGHTING_VAR).as_deref())?;
+        let rows: [(&str, &str); 5] = [
+            (Shadows::VAR, "shadows"),
+            (Reflections::VAR, "reflections"),
+            (AntiAliasing::VAR, "anti_aliasing"),
+            (TextureFiltering::VAR, "texture_filtering"),
+            (AmbientOcclusion::VAR, "ambient_occlusion"),
+        ];
+        for (name, field) in rows {
+            if let Some(text) = var(name) {
+                o.apply(field, &text).map_err(|e| format!("{name}: {e}"))?;
+            }
+        }
+        Ok(o)
+    }
+
+    /// [`Self::from_vars`] of the process environment.
+    pub fn from_env() -> Result<Self, String> {
+        Self::from_vars(&|name| std::env::var(name).ok())
+    }
+
+    /// The name of the row `field` now holds (the inverse of [`Self::apply`]).
+    pub fn name_of(&self, field: &str) -> Option<&'static str> {
+        Some(match field {
+            "lighting" => match self.lighting {
+                Lighting::Retail => "retail",
+                Lighting::E3 => "e3",
+                Lighting::RelightOn => "relight-on",
+                Lighting::RelightOff => "relight-off",
+            },
+            "shadows" => self.shadows.name(),
+            "reflections" => self.reflections.name(),
+            "anti_aliasing" => self.anti_aliasing.name(),
+            "texture_filtering" => self.texture_filtering.name(),
+            "ambient_occlusion" => self.ambient_occlusion.name(),
+            _ => return None,
+        })
+    }
+
+    /// Each row and the name it holds, in [`FIELDS`] order.
+    pub fn names(&self) -> [(&'static str, &'static str); 6] {
+        FIELDS.map(|f| (f, self.name_of(f).expect("a field of FIELDS")))
+    }
+
+    /// The first option whose stage is not built, as the walk names it
+    /// (`None` when every value is drawn).
+    pub fn unbuilt(&self) -> Option<String> {
+        let rows = [
+            ("Shadows", self.shadows == Shadows::Ultra, self.shadows.name()),
+            ("Reflections", self.reflections == Reflections::Full, self.reflections.name()),
+            ("Ambient Occlusion", self.ambient_occlusion != AmbientOcclusion::Off, self.ambient_occlusion.name()),
+        ];
+        rows.into_iter()
+            .find(|(_, set, _)| *set)
+            .map(|(row, _, value)| format!("{row} {value}: no stage draws it yet (docs/graphics/graphics-options.md, \"Slices\")"))
+    }
+}
+
+/// The Graphics page's top row: derived from the rows below it, never
+/// stored apart from them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Preset {
+    #[default]
+    Retail,
+    Enhanced,
+    Custom,
+}
+
+impl Preset {
+    /// The preset `options` are: Retail or Enhanced when every row is, else Custom.
+    pub fn of(options: &RenderOptions) -> Self {
+        if *options == RenderOptions::default() {
+            Self::Retail
+        } else if *options == RenderOptions::ENHANCED {
+            Self::Enhanced
+        } else {
+            Self::Custom
+        }
+    }
+
+    /// What choosing the preset writes to every row; `None` for Custom,
+    /// which changes nothing.
+    pub fn options(self) -> Option<RenderOptions> {
+        match self {
+            Self::Retail => Some(RenderOptions::default()),
+            Self::Enhanced => Some(RenderOptions::ENHANCED),
+            Self::Custom => None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn vars<'a>(pairs: &'a [(&'a str, &'a str)]) -> impl Fn(&str) -> Option<String> + 'a {
+        move |name| pairs.iter().find(|(k, _)| *k == name).map(|(_, v)| (*v).to_owned())
+    }
+
+    #[test]
+    fn nothing_set_is_retail_everywhere() {
+        assert_eq!(RenderOptions::from_vars(&vars(&[])).unwrap(), RenderOptions::default());
+        assert_eq!(RenderOptions::from_vars(&vars(&[("H2_AA", "  ")])).unwrap(), RenderOptions::default());
+        assert_eq!(RenderOptions::default().unbuilt(), None);
+    }
+
+    #[test]
+    fn every_variable_parses_and_a_bad_one_is_refused_by_name() {
+        let all = [
+            ("H2_LIGHTING", "e3"),
+            ("H2_SHADOWS", "Ultra"),
+            ("H2_REFLECTIONS", "planar"),
+            ("H2_AA", "edge"),
+            ("H2_ANISO", "8x"),
+            ("H2_AO", " contact "),
+        ];
+        let o = RenderOptions::from_vars(&vars(&all)).unwrap();
+        assert_eq!(
+            o,
+            RenderOptions {
+                lighting: Lighting::E3,
+                shadows: Shadows::Ultra,
+                reflections: Reflections::Planar,
+                anti_aliasing: AntiAliasing::Edge,
+                texture_filtering: TextureFiltering::X8,
+                ambient_occlusion: AmbientOcclusion::Contact,
+            }
+        );
+        for (name, _) in all {
+            let bad = [(name, "sideways")];
+            let e = RenderOptions::from_vars(&vars(&bad)).unwrap_err();
+            assert!(e.contains(name), "{e}");
+        }
+        let e = RenderOptions::from_vars(&vars(&[("H2_ANISO", "2x")])).unwrap_err();
+        assert!(e.contains("expected retail, 4x, 8x or 16x"), "{e}");
+    }
+
+    #[test]
+    fn the_relight_review_values_stay_launch_values() {
+        let o = RenderOptions::from_vars(&vars(&[("H2_LIGHTING", "relight-off")])).unwrap();
+        assert_eq!(o.lighting, Lighting::RelightOff);
+        assert_eq!(o.name_of("lighting"), Some("relight-off"));
+    }
+
+    #[test]
+    fn apply_and_name_of_round_trip_every_value() {
+        for field in FIELDS {
+            let mut o = RenderOptions::default();
+            assert_eq!(o.apply(field, "bogus").is_err(), true, "{field}");
+            let names = match field {
+                "lighting" => vec!["retail", "e3"],
+                "shadows" => Shadows::ALL.iter().map(|v| v.name()).collect(),
+                "reflections" => Reflections::ALL.iter().map(|v| v.name()).collect(),
+                "anti_aliasing" => AntiAliasing::ALL.iter().map(|v| v.name()).collect(),
+                "texture_filtering" => TextureFiltering::ALL.iter().map(|v| v.name()).collect(),
+                _ => AmbientOcclusion::ALL.iter().map(|v| v.name()).collect(),
+            };
+            for name in names {
+                o.apply(field, name).unwrap();
+                assert_eq!(o.name_of(field), Some(name), "{field}");
+            }
+        }
+        assert!(RenderOptions::default().apply("bloom", "on").unwrap_err().contains("no render option"));
+        assert_eq!(RenderOptions::default().names()[1], ("shadows", "retail"));
+    }
+
+    #[test]
+    fn the_preset_is_derived_from_the_rows() {
+        let mut o = RenderOptions::default();
+        assert_eq!(Preset::of(&o), Preset::Retail);
+        o.shadows = Shadows::High;
+        assert_eq!(Preset::of(&o), Preset::Custom);
+        assert_eq!(Preset::of(&RenderOptions::ENHANCED), Preset::Enhanced);
+        assert_eq!(Preset::Enhanced.options(), Some(RenderOptions::ENHANCED));
+        assert_eq!(Preset::Retail.options(), Some(RenderOptions::default()));
+        assert_eq!(Preset::Custom.options(), None);
+    }
+
+    #[test]
+    fn texture_filtering_is_built_and_names_its_clamp() {
+        for v in TextureFiltering::ALL {
+            let o = RenderOptions { texture_filtering: *v, ..Default::default() };
+            assert_eq!(o.unbuilt(), None, "{}", v.name());
+        }
+        let clamps: Vec<_> = TextureFiltering::ALL.iter().map(|v| v.clamp()).collect();
+        assert_eq!(clamps, [None, Some(4), Some(8), Some(16)]);
+        for v in TextureFiltering::ALL {
+            set_texture_filtering(*v);
+            assert_eq!(texture_filtering_clamp(), v.clamp());
+        }
+        set_texture_filtering(TextureFiltering::Retail);
+    }
+
+    #[test]
+    fn the_first_option_without_a_stage_is_named() {
+        let o = RenderOptions { reflections: Reflections::Full, ..Default::default() };
+        assert!(o.unbuilt().unwrap().starts_with("Reflections full"));
+        let o = RenderOptions { anti_aliasing: AntiAliasing::Edge, ..Default::default() };
+        assert_eq!(o.unbuilt(), None, "Edge has its stage");
+        let o = RenderOptions { shadows: Shadows::Ultra, ..Default::default() };
+        assert!(o.unbuilt().unwrap().starts_with("Shadows ultra"));
+        let o = RenderOptions { lighting: Lighting::E3, shadows: Shadows::High, ..Default::default() };
+        assert_eq!(o.unbuilt(), None, "E3 and High are drawn");
+    }
+}

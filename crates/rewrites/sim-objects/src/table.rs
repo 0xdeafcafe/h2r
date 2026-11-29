@@ -17,6 +17,8 @@ use guest_layout::object::ObjectHeader;
 use guest_layout::{DatumArray, Fault, Mem, MemMut, Off};
 use sim_world::{Fnv64, Handle, Pool, Reader, Record, RestoreError, StaleHandle, Writer, kind};
 
+use crate::heap::{BlockPool, HeapError, Moved};
+
 /// Slots in retail's objects array; an import takes the guest array's own
 /// `maximum_count` instead.
 pub const OBJECT_CAPACITY: u32 = 2048;
@@ -82,10 +84,16 @@ impl From<Fault> for ImportError {
     }
 }
 
-/// The objects pool.
+/// The objects pool, with the object memory pool's header and block
+/// headers beside it ([`BlockPool`]): the bodies' places are state, and
+/// the guest sees the headers only through a scatter.
 pub struct ObjectTable {
     pool: Pool<ObjectRecord>,
     name: u16,
+    heap: BlockPool,
+    /// The guest array's data address (where slot 0's header is), which a
+    /// block's owner word is an offset into; 0 until an import reads it.
+    data_addr: u32,
 }
 
 impl Default for ObjectTable {
@@ -96,12 +104,12 @@ impl Default for ObjectTable {
 
 impl ObjectTable {
     /// The section version.
-    pub const VERSION: u16 = 1;
+    pub const VERSION: u16 = 2;
 
     /// An empty table of `capacity` slots whose first salt is
     /// `name | 0x8000`.
     pub fn new(capacity: u32, name: u16) -> Self {
-        Self { pool: Pool::new(capacity, name), name }
+        Self { pool: Pool::new(capacity, name), name, heap: BlockPool::default(), data_addr: 0 }
     }
 
     pub fn capacity(&self) -> u32 {
@@ -117,7 +125,7 @@ impl ObjectTable {
     /// Whether a slot changed since the table last agreed with the guest
     /// ([`sim_world::Pool::dirty_slots`]).
     pub fn is_dirty(&self) -> bool {
-        self.pool.is_dirty()
+        self.pool.is_dirty() || self.heap.is_dirty()
     }
     /// The slots changed since the table last agreed with the guest.
     pub fn dirty_slots(&self) -> Vec<u16> {
@@ -125,7 +133,39 @@ impl ObjectTable {
     }
     /// The table and the guest agree: after a scatter.
     pub fn clear_dirty(&self) {
-        self.pool.clear_dirty()
+        self.pool.clear_dirty();
+        self.heap.clear_dirty();
+    }
+    /// The object memory pool's header and blocks.
+    pub fn heap(&self) -> &BlockPool {
+        &self.heap
+    }
+    pub fn heap_mut(&mut self) -> &mut BlockPool {
+        &mut self.heap
+    }
+    /// The guest array's data address, 0 before an import read it.
+    pub fn data_addr(&self) -> u32 {
+        self.data_addr
+    }
+
+    /// The owner word a body of slot `slot` has: the address of the
+    /// header's body pointer (`+8`).
+    pub fn owner_of(&self, slot: u16) -> u32 {
+        self.data_addr.wrapping_add(u32::from(slot) * STRIDE).wrapping_add(8)
+    }
+
+    /// `18e470` on the store: the pool's blocks slide down, and each moved
+    /// body's header names its new address (its record is marked changed,
+    /// so a scatter writes the body there). `Err` carries an owner word
+    /// that is no live header's body pointer.
+    pub fn compact_pool(&mut self) -> Result<(), u32> {
+        for Moved { owner, body } in self.heap.compact() {
+            let off = owner.wrapping_sub(self.data_addr).wrapping_sub(8);
+            let slot = (off % STRIDE == 0 && off / STRIDE < self.capacity()).then_some((off / STRIDE) as u16);
+            let h = slot.and_then(|s| self.pool.handle_at(s)).ok_or(owner)?;
+            self.pool.get_mut(h).expect("a live handle").body_addr = body;
+        }
+        Ok(())
     }
     /// One past the highest live slot.
     pub fn high_water(&self) -> u32 {
@@ -158,6 +198,19 @@ impl ObjectTable {
         self.pool.get_mut(h)
     }
 
+    /// The live object `raw` names: its salt is the slot's, as `get`
+    /// requires. `None` for a stale or absent handle.
+    pub fn by_raw(&self, raw: u32) -> Option<&ObjectRecord> {
+        self.pool.get(Handle::from_raw(raw))
+    }
+
+    /// The live object in `raw`'s slot, whatever the salt: retail's walks
+    /// that index the headers by `handle & 0xffff` do not compare it.
+    pub fn at_slot_of(&self, raw: u32) -> Option<(Handle, &ObjectRecord)> {
+        let h = self.pool.handle_at(raw as u16)?;
+        self.pool.get(h).map(|r| (h, r))
+    }
+
     /// The handle of the live object in `slot`.
     pub fn handle_at(&self, slot: u16) -> Option<Handle> {
         self.pool.handle_at(slot)
@@ -174,14 +227,73 @@ impl ObjectTable {
         self.pool.get_mut(h).map(|r| r.flags = flags).is_some()
     }
 
-    /// The canonical section bytes: the pool's, so free slots keep their
-    /// place.
+    /// The section's leading bytes: the data address and the pool's
+    /// header and blocks (length-prefixed), ahead of the datum pool's own.
+    fn prefix(&self) -> Vec<u8> {
+        let mut heap = Writer::new();
+        self.heap.encode(&mut heap);
+        let heap = heap.finish();
+        let mut w = Writer::new();
+        w.u32(self.data_addr);
+        w.u32(heap.len() as u32);
+        w.bytes(&heap);
+        w.finish()
+    }
+
+    /// The canonical section bytes: the prefix, then the pool's, so free
+    /// slots keep their place.
     pub fn encode(&self) -> Vec<u8> {
-        self.pool.encode()
+        let mut out = self.prefix();
+        out.extend(self.pool.encode());
+        out
     }
 
     pub fn section_hash(&self) -> u64 {
-        self.pool.section_hash()
+        let mut h = Fnv64::new();
+        h.bytes(&self.prefix());
+        h.u64(self.pool.section_hash());
+        h.finish()
+    }
+
+    /// Where `arena` (an [`ObjectTable::import`] of the guest) differs from
+    /// this table, for the per-row check (`sim_bridge::world::check_objects_level`).
+    /// What this table changed since the guest last agreed is not checked:
+    /// the slots in [`Self::dirty_slots`], the allocation state while any
+    /// slot is dirty, and the object memory pool while it is dirty. The rest
+    /// must be equal bit for bit.
+    pub fn differences(&self, arena: &ObjectTable) -> Vec<String> {
+        let dirty = self.dirty_slots();
+        let mut out = Vec::new();
+        for slot in 0..self.high_water().max(arena.high_water()) as u16 {
+            if dirty.contains(&slot) {
+                continue;
+            }
+            let of = |t: &ObjectTable| t.pool.handle_at(slot).map(|h| (h, t.pool.get(h).cloned()));
+            let (mine, theirs) = (of(self), of(arena));
+            if mine != theirs {
+                out.push(format!("slot {slot}: the store holds {mine:?}, the arena {theirs:?}"));
+            }
+        }
+        if !self.pool.is_dirty() {
+            let state = |t: &ObjectTable| (t.len(), t.high_water(), t.free_scan_start(), t.next_salt());
+            if state(self) != state(arena) {
+                out.push(format!(
+                    "allocation state (live, high water, scan start, next salt): the store holds {:?}, the arena {:?}",
+                    state(self),
+                    state(arena)
+                ));
+            }
+        }
+        if !self.heap.is_dirty() && self.heap != arena.heap {
+            out.push(format!(
+                "the object memory pool: the store holds {} blocks, {} free; the arena {} blocks, {} free",
+                self.heap.len(),
+                self.heap.free(),
+                arena.heap.len(),
+                arena.heap.free()
+            ));
+        }
+        out
     }
 
     /// Fnv64 of one object's saved record, for a per-object compare.
@@ -192,12 +304,19 @@ impl ObjectTable {
     }
 
     /// A saved section checked and decoded, this table's capacity and name
-    /// being the build's.
+    /// being the build's. Every slot and block counts as changed.
     pub fn decode(&self, version: u16, body: &[u8]) -> Result<Self, RestoreError> {
-        Ok(Self {
-            pool: Pool::decode(KIND, self.pool.capacity(), self.name, version, body)?,
-            name: self.name,
-        })
+        if version != Self::VERSION {
+            return Err(RestoreError::SectionVersion { kind: KIND, version });
+        }
+        let mut r = Reader::new(body);
+        let data_addr = r.u32()?;
+        let len = r.u32()? as usize;
+        let mut heap_bytes = Reader::new(r.take(len)?);
+        let heap = BlockPool::decode(&mut heap_bytes)?;
+        heap_bytes.end(KIND)?;
+        let pool = Pool::decode(KIND, self.pool.capacity(), self.name, self.pool.version(), &body[8 + len..])?;
+        Ok(Self { pool, name: self.name, heap, data_addr })
     }
 
     /// The table the guest's objects array holds now (`global::OBJECTS`):
@@ -245,7 +364,14 @@ impl ObjectTable {
             ));
         }
         let pool = Pool::from_parts(capacity, next_salt, scan, parts).map_err(ImportError::Corrupt)?;
-        Ok(Some(Self { pool, name: OBJECT_NAME }))
+        // An unreadable pool header is no pool (an arena without one); a
+        // list that disagrees with itself is a bug in what left it so.
+        let heap = match BlockPool::import(m) {
+            Ok(h) => h,
+            Err(HeapError::Fault(_)) => BlockPool::default(),
+            Err(HeapError::Corrupt(what)) => return Err(ImportError::Corrupt(what)),
+        };
+        Ok(Some(Self { pool, name: OBJECT_NAME, heap, data_addr: data }))
     }
 
     /// Re-read object `h`'s header fields and body from the guest, for a
@@ -342,6 +468,73 @@ impl ObjectTable {
         words.iter().flat_map(|w| w.to_le_bytes()).collect()
     }
 
+    /// Whether the guest's array holds this table's allocation state
+    /// (`free_scan_start`, `high_water`, `active_count`, `next_salt`) and
+    /// its pool the heap's (free bytes, lowest and highest block). A
+    /// guest that allocated or deleted outside the writers leaves it
+    /// false; no array loaded is false too.
+    pub fn agrees_with<M: Mem + ?Sized>(&self, m: &M) -> Result<bool, Fault> {
+        let Some(addr) = guest_layout::global::OBJECTS.pointer(m)? else {
+            return Ok(false);
+        };
+        let array = DatumArray::at(addr);
+        let scan = Off::<i32>::new(0x34).read(m, addr)?.max(0) as u32;
+        let count = Off::<i32>::new(0x3c).read(m, addr)?.max(0) as u32;
+        let next_salt = Off::<u16>::new(0x40).read(m, addr)?;
+        Ok(array.high_water(m)?.max(0) as u32 == self.high_water()
+            && scan == self.free_scan_start()
+            && count == self.len()
+            && next_salt == self.next_salt()
+            && self.heap.agrees_with(m)?)
+    }
+
+    /// Write only `slots` to the guest: each one's header (zero for a free
+    /// slot), the bitmap word it sits in, its body when live, and the
+    /// array's allocation state. What [`Self::scatter`] writes for the
+    /// whole pool, for the few slots a writer changed. A slot past the
+    /// guest's capacity is skipped.
+    pub fn scatter_slots<M: MemMut + ?Sized>(&self, m: &mut M, slots: &[u16]) -> Result<(), Fault> {
+        let Some(addr) = guest_layout::global::OBJECTS.pointer(&*m)? else {
+            return Ok(());
+        };
+        let array = DatumArray::at(addr);
+        let (data, bitmap) = (array.data(&*m)?, array.bitmap(&*m)?);
+        let capacity = array.maximum_count(&*m)?.max(0) as u32;
+        let image = self.array_image(data, bitmap);
+        for at in [0x34usize, 0x38, 0x3c, 0x40] {
+            let len = if at == 0x40 { 2 } else { 4 };
+            m.write_bytes(addr.wrapping_add(at as u32), &image[at..at + len])?;
+        }
+        for &slot in slots {
+            if u32::from(slot) >= capacity {
+                continue;
+            }
+            let mut header = [0u8; STRIDE as usize];
+            let live = self.pool.handle_at(slot).and_then(|h| self.pool.get(h).map(|r| (h, r)));
+            if let Some((h, r)) = live {
+                header[..2].copy_from_slice(&h.salt().to_le_bytes());
+                header[2] = r.flags;
+                header[3] = r.kind;
+                header[4..6].copy_from_slice(&r.cluster.to_le_bytes());
+                header[6..8].copy_from_slice(&r.body_size.to_le_bytes());
+                header[8..12].copy_from_slice(&r.body_addr.to_le_bytes());
+                if r.body_addr != 0 {
+                    m.write_bytes(r.body_addr, &r.body)?;
+                }
+            }
+            m.write_bytes(data.wrapping_add(u32::from(slot) * STRIDE), &header)?;
+            let first = u32::from(slot) & !31;
+            let mut word = 0u32;
+            for bit in 0..32u32 {
+                if first + bit < capacity && self.pool.handle_at((first + bit) as u16).is_some() {
+                    word |= 1 << bit;
+                }
+            }
+            m.write_bytes(bitmap.wrapping_add((first >> 5) * 4), &word.to_le_bytes())?;
+        }
+        self.heap.scatter_dirty(m)
+    }
+
     /// Write the pool to the guest's objects array and bodies: the array's
     /// allocation state, every header and bitmap word up to the larger of
     /// the old and new high water (so a freed slot's salt and bit clear),
@@ -367,7 +560,7 @@ impl ObjectTable {
                 m.write_bytes(r.body_addr, &r.body)?;
             }
         }
-        Ok(())
+        self.heap.scatter(m)
     }
 }
 
@@ -439,6 +632,167 @@ impl Mem for PoolMem<'_> {
             return Err(fault);
         }
         buf.copy_from_slice(&body[at..at + buf.len()]);
+        Ok(())
+    }
+}
+
+/// One live slot's header as the guest holds it (`ObjectHeader`).
+fn header_bytes(h: Handle, r: &ObjectRecord) -> [u8; STRIDE as usize] {
+    let mut out = [0u8; STRIDE as usize];
+    out[..2].copy_from_slice(&h.salt().to_le_bytes());
+    out[2] = r.flags;
+    out[3] = r.kind;
+    out[4..6].copy_from_slice(&r.cluster.to_le_bytes());
+    out[6..8].copy_from_slice(&r.body_size.to_le_bytes());
+    out[8..12].copy_from_slice(&r.body_addr.to_le_bytes());
+    out
+}
+
+/// [`PoolMem`] with writes: the table seen and changed as guest memory, so
+/// a body that edits objects through guest addresses (`object_new`'s
+/// header and body stores) edits the store. A read is answered from the
+/// table as it is now, not a snapshot. The writes it takes are a live
+/// slot's header (flags, type, cluster, body size and address; the salt
+/// must be the slot's, and the body follows its size and address) and the
+/// bytes of a live body at its address. The array's allocation state and
+/// bitmap are the pool's (`ObjectTable::alloc`, `delete`) and the object
+/// memory pool's header and blocks are the heap's (`BlockPool`): a write
+/// to them faults, so an allocation goes through the writers. The pool's
+/// header and blocks read at their real addresses, and `[4de2ec]` names
+/// the pool.
+pub struct PoolMemMut<'a> {
+    table: &'a mut ObjectTable,
+}
+
+impl<'a> PoolMemMut<'a> {
+    pub fn new(table: &'a mut ObjectTable) -> Self {
+        Self { table }
+    }
+
+    /// The table as the writes left it.
+    pub fn table(&self) -> &ObjectTable {
+        self.table
+    }
+
+    /// The live object whose body holds `len` bytes at `addr`.
+    fn body_at(&self, addr: u32, len: usize) -> Option<Handle> {
+        self.table
+            .pool
+            .iter()
+            .find(|(_, r)| {
+                r.body_addr != 0 && addr >= r.body_addr && (addr - r.body_addr) as usize + len <= r.body.len()
+            })
+            .map(|(h, _)| h)
+    }
+
+    /// A header image written into `h`'s record; `false` when the salt
+    /// is not `h`'s.
+    fn apply_header(&mut self, h: Handle, image: &[u8; STRIDE as usize]) -> bool {
+        if u16::from_le_bytes([image[0], image[1]]) != h.salt() {
+            return false;
+        }
+        let r = self.table.pool.get(h).expect("a live handle");
+        let new = ObjectRecord {
+            flags: image[2],
+            kind: image[3],
+            cluster: u16::from_le_bytes([image[4], image[5]]),
+            body_size: u16::from_le_bytes([image[6], image[7]]),
+            body_addr: u32::from_le_bytes([image[8], image[9], image[10], image[11]]),
+            body: Vec::new(),
+        };
+        let unchanged = (r.flags, r.kind, r.cluster, r.body_size, r.body_addr)
+            == (new.flags, new.kind, new.cluster, new.body_size, new.body_addr);
+        if unchanged {
+            return true;
+        }
+        let want = if new.body_addr == 0 { 0 } else { usize::from(new.body_size) };
+        let r = self.table.pool.get_mut(h).expect("a live handle");
+        (r.flags, r.kind, r.cluster, r.body_size, r.body_addr) =
+            (new.flags, new.kind, new.cluster, new.body_size, new.body_addr);
+        r.body.resize(want, 0);
+        true
+    }
+}
+
+impl Mem for PoolMemMut<'_> {
+    fn read_bytes(&self, addr: u32, buf: &mut [u8]) -> Result<(), Fault> {
+        let fault = Fault { addr, len: buf.len() as u32, write: false };
+        if addr == guest_layout::global::OBJECTS.base && buf.len() == 4 {
+            buf.copy_from_slice(&VIRT_ARRAY.to_le_bytes());
+            return Ok(());
+        }
+        if addr == crate::writers::HEAP && buf.len() == 4 && self.table.heap.is_loaded() {
+            buf.copy_from_slice(&self.table.heap.addr().to_le_bytes());
+            return Ok(());
+        }
+        let high = self.table.high_water();
+        let n = buf.len();
+        let within = |base: u32, len: usize| -> Option<usize> {
+            let off = addr.checked_sub(base)? as usize;
+            (off.checked_add(n)? <= len).then_some(off)
+        };
+        if let Some(off) = within(VIRT_ARRAY, 0x4c) {
+            buf.copy_from_slice(&self.table.array_image(VIRT_DATA, VIRT_BITMAP)[off..off + buf.len()]);
+            return Ok(());
+        }
+        if let Some(off) = within(VIRT_BITMAP, (high.div_ceil(32) * 4) as usize) {
+            buf.copy_from_slice(&self.table.bitmap_image(high)[off..off + buf.len()]);
+            return Ok(());
+        }
+        if let Some(off) = within(VIRT_DATA, (high * STRIDE) as usize) {
+            for (i, b) in buf.iter_mut().enumerate() {
+                let at = off + i;
+                let slot = (at / STRIDE as usize) as u16;
+                *b = match self.table.pool.handle_at(slot) {
+                    Some(h) => header_bytes(h, self.table.pool.get(h).expect("live"))[at % STRIDE as usize],
+                    None => 0,
+                };
+            }
+            return Ok(());
+        }
+        if self.table.heap.read(addr, buf) {
+            return Ok(());
+        }
+        let h = self.body_at(addr, buf.len()).ok_or(fault)?;
+        let r = self.table.pool.get(h).expect("live");
+        let at = (addr - r.body_addr) as usize;
+        buf.copy_from_slice(&r.body[at..at + buf.len()]);
+        Ok(())
+    }
+}
+
+impl MemMut for PoolMemMut<'_> {
+    fn write_bytes(&mut self, addr: u32, data: &[u8]) -> Result<(), Fault> {
+        let fault = Fault { addr, len: data.len() as u32, write: true };
+        if data.is_empty() {
+            return Ok(());
+        }
+        let span = (self.table.capacity() * STRIDE) as usize;
+        if addr >= VIRT_DATA && ((addr - VIRT_DATA) as usize) < span {
+            let off = (addr - VIRT_DATA) as usize;
+            if off + data.len() > span {
+                return Err(fault);
+            }
+            let stride = STRIDE as usize;
+            for slot in off / stride..=(off + data.len() - 1) / stride {
+                let h = self.table.pool.handle_at(slot as u16).ok_or(fault)?;
+                let mut image = header_bytes(h, self.table.pool.get(h).expect("live"));
+                for (i, b) in image.iter_mut().enumerate() {
+                    let at = slot * stride + i;
+                    if at >= off && at < off + data.len() {
+                        *b = data[at - off];
+                    }
+                }
+                if !self.apply_header(h, &image) {
+                    return Err(fault);
+                }
+            }
+            return Ok(());
+        }
+        let h = self.body_at(addr, data.len()).ok_or(fault)?;
+        let r = self.table.pool.get_mut(h).expect("live");
+        let at = (addr - r.body_addr) as usize;
+        r.body[at..at + data.len()].copy_from_slice(data);
         Ok(())
     }
 }

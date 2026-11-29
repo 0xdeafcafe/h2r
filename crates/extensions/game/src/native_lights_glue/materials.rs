@@ -451,7 +451,12 @@ impl Worker {
             }
             reason => Keep::Refused(format!("{reason:?}").into()),
         })?;
-        let (program, buffer) = match (key.model, model) {
+        // A receiver that compares a depth map also gets the Sharp edge's
+        // program, which the Shadows row's High and Ultra draw instead
+        // ("Shadows", docs/graphics/graphics-options.md).
+        let compares = key.layer == native_render::shadow_look::RECEIVER_LAYER
+            && look.textures.contains(&LightStage::DepthShadow);
+        let (program, sharp, buffer) = match (key.model, model) {
             (Some((model, section)), Some(lights)) => {
                 let class = key.vertex_class;
                 let section = lights
@@ -474,49 +479,73 @@ impl Worker {
                     .microcode
                     .get(&(look.vertex_shader, class))
                     .ok_or(Keep::Unsupported("no model vertex program"))?;
-                let program = if key.layer == native_render::shadow_look::CASTER_LAYER {
-                    native_render::shadow_look::compile_shadow_model(
-                        &look,
-                        code,
-                        buffer.provided(),
-                        buffer.fetch(),
-                    )
-                } else if matches!(
-                    key.layer,
-                    native_render::shadow_look::RECEIVER_LAYER
-                        | native_render::shadow_look::OPACITY_LAYER
-                ) {
-                    native_render::shadow_look::compile_receiver_model(
-                        &look,
-                        code,
-                        buffer.provided(),
-                        buffer.fetch(),
-                    )
-                } else {
-                    compile_light_model(&look, code, buffer.provided(), buffer.fetch())
+                let compile = |sharp: bool| {
+                    if key.layer == native_render::shadow_look::CASTER_LAYER {
+                        native_render::shadow_look::compile_shadow_model(
+                            &look,
+                            code,
+                            buffer.provided(),
+                            buffer.fetch(),
+                        )
+                    } else if matches!(
+                        key.layer,
+                        native_render::shadow_look::RECEIVER_LAYER
+                            | native_render::shadow_look::OPACITY_LAYER
+                    ) {
+                        native_render::shadow_look::compile_receiver_model(
+                            &look,
+                            code,
+                            buffer.provided(),
+                            buffer.fetch(),
+                            sharp,
+                        )
+                    } else {
+                        compile_light_model(&look, code, buffer.provided(), buffer.fetch())
+                    }
                 };
-                (program, Some(index))
+                (compile(false), compares.then(|| compile(true)), Some(index))
             }
             (None, None) => {
                 let code = self
                     .code
                     .get(&(look.vertex_shader, key.vertex_class))
                     .ok_or(Keep::Unsupported("no structure light program for the selected classification"))?;
-                let program = if key.layer == native_render::shadow_look::CASTER_LAYER {
-                    native_render::shadow_look::compile_shadow(&look, code)
-                } else if matches!(
-                    key.layer,
-                    native_render::shadow_look::RECEIVER_LAYER
-                        | native_render::shadow_look::OPACITY_LAYER
-                ) {
-                    native_render::shadow_look::compile_receiver(&look, code)
-                } else {
-                    compile_light(&look, code)
+                let compile = |sharp: bool| {
+                    if key.layer == native_render::shadow_look::CASTER_LAYER {
+                        native_render::shadow_look::compile_shadow(&look, code)
+                    } else if matches!(
+                        key.layer,
+                        native_render::shadow_look::RECEIVER_LAYER
+                            | native_render::shadow_look::OPACITY_LAYER
+                    ) {
+                        native_render::shadow_look::compile_receiver(&look, code, sharp)
+                    } else {
+                        compile_light(&look, code)
+                    }
                 };
-                (program, None)
+                (compile(false), compares.then(|| compile(true)), None)
             }
             _ => return Err(Keep::Unsupported("light geometry unavailable")),
         };
+        let compiled = self.compiled(program, animation.clone(), model)?;
+        let sharp = sharp
+            .map(|program| self.compiled(program, animation, model).map(Arc::new))
+            .transpose()?;
+        let compiled = Compiled { sharp, ..compiled };
+        Ok(Resolved {
+            compiled: Arc::new(compiled),
+            buffer,
+        })
+    }
+
+    /// `program`, with the animation its instance gives it, uploaded with
+    /// its stage textures; passes of one shader and bindings share an upload.
+    fn compiled(
+        &mut self,
+        program: Result<LightProgram, String>,
+        animation: Option<native_render::layer_pass::PassAnimation>,
+        model: Option<&ModelLights>,
+    ) -> Result<Compiled, Keep> {
         let mut program = program.map_err(|why| Keep::Refused(why.into()))?;
         program.animation = animation;
         let program = Arc::new(program);
@@ -567,10 +596,7 @@ impl Worker {
                 gpu
             }
         };
-        Ok(Resolved {
-            compiled: Arc::new(Compiled { program, gpu }),
-            buffer,
-        })
+        Ok(Compiled { program, gpu, sharp: None })
     }
 }
 

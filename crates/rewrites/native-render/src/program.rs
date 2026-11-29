@@ -274,6 +274,23 @@ impl MaterialProgram {
         }
     }
 
+    /// Whether stage `n` is a plain fetch the Texture Filtering row may
+    /// raise (docs/graphics/graphics-options.md, "Texture Filtering"): a
+    /// bitmap's own image (decoded to RGBA8 at upload, so never a depth,
+    /// palette or `HILO` format) fetched as an ordinary projective 2D
+    /// texture, not a shadow map and with no `COLORSIGN`. The lightmap's
+    /// palette, engine textures, cubes, volumes, and the bump, dot-product
+    /// and dependent-read modes are data and keep the guest's filter.
+    pub fn plain_fetch(&self, n: usize) -> bool {
+        self.samplers[n].is_some()
+            && matches!(self.stages[n], Stage::Bitmap { .. } | Stage::Host(_))
+            && self.dims[n] == Some(TextureDim::D2)
+            && self.pixel_options.shadow[n].is_none()
+            && self.pixel_options.color_sign[n] == 0
+            && self.signed[n] == [false; 4]
+            && psh::TexMode::from_bits((self.def.texture_modes >> (5 * n)) & 0x1f) == psh::TexMode::Project2d
+    }
+
     fn samples_lightmap(&self) -> bool {
         self.stages.iter().zip(&self.dims).any(|(s, dim)| *s == Stage::Lightmap && dim.is_some())
     }
@@ -375,6 +392,7 @@ fn compile_with_textures(
         input_fetch: WORLD_FETCH,
         w_buffer: true,
         shadow: [None; 4],
+        sharp_shadow: 0,
         // The world's, the layers', the fog's and the water's passes draw
         // in a game view (an editor's layers check their own mask first,
         // `layers_load::load_with`).
@@ -833,6 +851,9 @@ pub(crate) struct PassParts<'a> {
     pub w_buffer: bool,
     /// Stages that compare a frozen depth map instead of sampling colour.
     pub shadow: [Option<psh::shadow::Shadow>; 4],
+    /// The shadow stages (bit `n` for stage `n`) that compare with the
+    /// Sharp edge ([`psh::PixelOptions::sharp_shadow`]); 0 is retail's.
+    pub sharp_shadow: u8,
     /// The view constants the stage drawing the pass gives it: a program
     /// reading another panics, named ([`ViewGiven::check`]).
     pub view: ViewGiven,
@@ -924,6 +945,7 @@ fn translate_program(
         w_buffer: p.w_buffer,
         alpha_test: p.alpha_test.map(|(f, _)| alpha_func(f)),
         shadow: p.shadow,
+        sharp_shadow: p.sharp_shadow,
         ..Default::default()
     };
     let mut signed = [[false; 4]; 4];
@@ -1636,6 +1658,20 @@ pub fn sampler_descriptor(s: Option<&StageStates>) -> wgpu::SamplerDescriptor<'s
     }
 }
 
+/// [`sampler_descriptor`] for a stage whose fetch is plain
+/// ([`MaterialProgram::plain_fetch`]) under the Texture Filtering row's
+/// `clamp`: the stage's own descriptor, with the clamp taken where the
+/// guest's filters are linear with a linear mip filter
+/// (`gfx::translate::SamplerKey::from_stage_raised`). `None` when the
+/// states do not decode, which keep [`sampler_descriptor`]'s.
+pub fn raised_sampler_descriptor(s: &StageStates, clamp: u16) -> Option<wgpu::SamplerDescriptor<'static>> {
+    let caps = gfx::translate::Capabilities::from_features(wgpu::Features::empty());
+    let t = stage_state(s)?;
+    let mut d = gfx::translate::SamplerKey::from_stage_raised(&t, caps, Some(clamp)).descriptor();
+    d.label = Some("native world program raised");
+    Some(d)
+}
+
 /// The sampler a stage's states make, as the D3D path keys it
 /// (`gfx::translate::SamplerKey::from_stage`), `None` when one does not
 /// decode.
@@ -1672,6 +1708,10 @@ pub(crate) struct Gpu {
     pixel_buffer: wgpu::Buffer,
     pub(crate) uniforms: wgpu::BindGroup,
     samplers: [wgpu::Sampler; 4],
+    /// Per clamp of the Texture Filtering row, the stages' samplers where
+    /// that clamp changes them (`None`: the stage keeps `samplers`), made
+    /// when the row first draws and never pipelines.
+    raised: std::sync::Mutex<HashMap<u16, [Option<wgpu::Sampler>; 4]>>,
     stage_views: [Option<wgpu::TextureView>; 4],
 }
 
@@ -2061,6 +2101,7 @@ impl Gpu {
             pixel_buffer,
             uniforms,
             samplers,
+            raised: Default::default(),
             stage_views,
         })
     }
@@ -2117,6 +2158,22 @@ impl Gpu {
         texture(device, queue, &image, "native world stage frame")
     }
 
+    /// The samplers the Texture Filtering row now draws with in place of
+    /// `samplers`: all `None` at Retail, else the plain stages' raised ones.
+    fn raised_samplers(&self, device: &wgpu::Device) -> [Option<wgpu::Sampler>; 4] {
+        let Some(clamp) = crate::options::texture_filtering_clamp() else { return Default::default() };
+        let mut made = self.raised.lock().unwrap_or_else(|e| e.into_inner());
+        made.entry(clamp)
+            .or_insert_with(|| {
+                std::array::from_fn(|n| {
+                    let s = self.program.samplers[n].as_ref().filter(|_| self.program.plain_fetch(n))?;
+                    let d = raised_sampler_descriptor(s, clamp)?;
+                    Some(device.create_sampler(&d))
+                })
+            })
+            .clone()
+    }
+
     fn textures_with(
         &self,
         device: &wgpu::Device,
@@ -2139,6 +2196,7 @@ impl Gpu {
             };
             views.push((n, view));
         }
+        let raised = self.raised_samplers(device);
         let mut entries = Vec::new();
         for (n, view) in &views {
             entries.push(wgpu::BindGroupEntry {
@@ -2147,7 +2205,7 @@ impl Gpu {
             });
             entries.push(wgpu::BindGroupEntry {
                 binding: 2 * *n as u32 + 1,
-                resource: wgpu::BindingResource::Sampler(&self.samplers[*n]),
+                resource: wgpu::BindingResource::Sampler(raised[*n].as_ref().unwrap_or(&self.samplers[*n])),
             });
         }
         Some(gfx::churn::create_bind_group(
@@ -5430,6 +5488,20 @@ mod tests {
             sampler_descriptor(Some(&s)).mipmap_filter,
             wgpu::MipmapFilterMode::Linear
         );
+    }
+
+    #[test]
+    fn the_rows_clamp_raises_a_trilinear_stage_only() {
+        let mut s = stage_states();
+        (s.mag_filter, s.min_filter, s.mip_filter, s.max_anisotropy) = (2, 2, 2, 0);
+        let d = raised_sampler_descriptor(&s, 8).unwrap();
+        assert_eq!(d.anisotropy_clamp, 8);
+        assert_eq!(sampler_descriptor(Some(&s)).anisotropy_clamp, 1, "retail is untouched");
+        s.mip_filter = 1;
+        assert_eq!(raised_sampler_descriptor(&s, 8).unwrap().anisotropy_clamp, 1, "a point mip filter keeps its filter");
+        s.mip_filter = 2;
+        s.min_filter = 1;
+        assert_eq!(raised_sampler_descriptor(&s, 16).unwrap().anisotropy_clamp, 1, "a point min filter keeps its filter");
     }
 
     #[test]

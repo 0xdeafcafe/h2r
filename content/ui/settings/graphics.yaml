@@ -1,0 +1,77 @@
+# The Graphics page (docs/graphics/graphics-options.md), opened from Video's
+# Graphics row (crate::video_screen). Each row feeds a setting of
+# crate::graphics_options. The page offers only the values whose stage is
+# built; the rest are listed in the comments, each added by the slice that
+# builds its stage. Costs are estimates per display frame at 4x on a base
+# M3 (graphics-options.md, "Evidence").
+page: graphics
+page_id: 4608
+settings:
+  - key: preset
+    number: 4614
+    feed: store.graphics.preset
+    title: Graphics
+    help: Retail is the game as it shipped. Custom shows when a row below was changed. Changing a row below sets it to Custom.
+    default: 0
+    options:
+      - { value: 0, label: "Retail" }
+      # - { value: 1, label: "Enhanced" }  # writes Shadows High, Reflections Planar, Edge, 16x: slices 4 to 9
+      - { value: 2, label: "Custom" }
+  - key: lighting
+    number: 4608
+    feed: store.graphics.lighting
+    title: Lighting
+    help: Retail is the game's own lights, at no extra cost. E3 lights each pixel with the 16 best lights, about 1 ms more.
+    default: 0
+    options:
+      - { value: 0, label: "Retail" }
+      - { value: 1, label: "E3" }
+  - key: shadows
+    number: 4609
+    feed: store.graphics.shadows
+    title: Shadows
+    help: Retail is the game's own shadow maps, at no extra cost. High draws them larger with a sharp edge, about 0.4 ms more.
+    default: 0
+    options:
+      - { value: 0, label: "Retail" }
+      - { value: 1, label: "High" }
+      # - { value: 2, label: "Ultra" }  # every lamp casts, +0.8 ms: later slice
+  - key: reflections
+    number: 4610
+    feed: store.graphics.reflections
+    title: Reflections
+    help: Retail is the ocean's mirrored sky and the materials' own cubes, at no extra cost. Planar draws the world and objects in the ocean's mirror too, 1 to 3 ms more on ocean views.
+    default: 0
+    options:
+      - { value: 0, label: "Retail" }
+      - { value: 1, label: "Planar" }
+      # - { value: 2, label: "Full" }    # plus screen-space reflections, +1 to 2.5 ms: later slice
+  - key: anti_aliasing
+    number: 4611
+    feed: store.graphics.anti_aliasing
+    title: Anti-Aliasing
+    help: Off draws as the game does, at no extra cost.
+    default: 0
+    options:
+      - { value: 0, label: "Off" }
+      - { value: 1, label: "Edge" }
+  - key: texture_filtering
+    number: 4612
+    feed: store.graphics.texture_filtering
+    title: Texture Filtering
+    help: Retail is the game's own filtering, at no extra cost.
+    default: 0
+    options:
+      - { value: 0, label: "Retail" }
+      - { value: 1, label: "4x" }   # sharper at a slant, +0.3 to 1 ms
+      - { value: 2, label: "8x" }
+      - { value: 3, label: "16x" }
+  - key: ambient_occlusion
+    number: 4613
+    feed: store.graphics.ambient_occlusion
+    title: Ambient Occlusion
+    help: Off draws as the game does, at no extra cost.
+    default: 0
+    options:
+      - { value: 0, label: "Off" }
+      # - { value: 1, label: "Contact" }  # shade under and around objects, +1 to 1.5 ms: later slice

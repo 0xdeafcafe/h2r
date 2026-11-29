@@ -104,3 +104,16 @@ fn the_reflection_names_what_it_cannot_make() {
     m.set_u32(view_setup::TARGET, 7).unwrap();
     assert_eq!(cause(&mut m, &mut Recorder::new()), "copy_view_target");
 }
+
+/// The mirror is asked for once, with the words the sky draws under and
+/// the definition's height (Reflections: Planar draws the world there).
+#[test]
+fn the_mirror_gets_the_mirrored_words_and_the_waters_height() {
+    let (mut m, _) = reflecting();
+    let mut device = Recorder::new();
+    crate::water_end::ocean::run(&mut m, &mut device, DEF, false, 0xecc).unwrap();
+    let sky = device.host.take().into_iter().find_map(|e| if let Event::Sky { constants } = e { Some(constants) } else { None });
+    assert_eq!(device.mirrored.len(), 1);
+    assert_eq!(Some(device.mirrored[0].0.clone()), sky, "the words the sky draws under");
+    assert_eq!(device.mirrored[0].1, 5.0);
+}

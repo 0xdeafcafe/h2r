@@ -20,7 +20,7 @@
 //!
 //! ```sh
 //! H2_XBE=/abs/path/default.xbe cargo test -p native-render --features differential \
-//!     --test object_lighting_differential -- --nocapture
+//!     --test it object_lighting_differential:: -- --nocapture
 //! ```
 
 #![cfg(feature = "differential")]

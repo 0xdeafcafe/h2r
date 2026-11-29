@@ -91,7 +91,6 @@ pub async fn run_hosted(
     };
     let rows = sim_tick::Rows {
         rate_hz: sim_tick::TICK_RATE_HZ,
-        players: Some(&crate::sim_players::hook),
         after: &after,
         seam: &sim_tick::NoSeam,
         world: None,
@@ -117,7 +116,6 @@ async fn body(
     // phases are systems over the World's stores.
     let seamed = sim_tick::Rows {
         rate_hz: rows.rate_hz,
-        players: rows.players,
         after: rows.after,
         seam: &WorldSeam,
         world: Some(&ProcessWorld),
@@ -125,9 +123,9 @@ async fn body(
     let ret = sim_tick::run_rows(cx.clone(), &LEDGER, present, bodies, &seamed).await?;
     // The lifted reference ([`sim_tick::Bodies::NONE`]) has no Rust services.
     if bodies.rust {
-        engine::frame_services::step(&cx, sim_tick::RECORD_SIZE, &SERVICES_AT).await?;
+        engine::frame_services::step(&cx, sim_tick::GUEST_RESERVE, &SERVICES_AT).await?;
     }
-    engine::tick_poses::run(&cx, sim_tick::RECORD_SIZE).await?;
+    engine::tick_poses::run(&cx, sim_tick::GUEST_RESERVE).await?;
     crate::sim_sound::entries::phase(&cx, &sound).await?;
     Ok(ret)
 }
@@ -135,7 +133,7 @@ async fn body(
 /// The row seams over the process's stores (docs/engine/sim-world-design.md,
 /// "Guest memory and the seams"). Before a `Port` or `Guest` row it scatters
 /// the dirty slots of the row's `reads` and `writes`; after it, it imports
-/// the row's `writes`. The tick's first row also reads [`crate::world::TICK_ENTRY`]
+/// the row's `writes`. The envelope's build, the tick's first seam, also reads [`crate::world::TICK_ENTRY`]
 /// in whole, for what the guest wrote between ticks.
 pub struct WorldSeam;
 
@@ -145,10 +143,13 @@ impl sim_tick::Seam for WorldSeam {
         row: &sim_tick::System,
         m: &mut dyn guest_layout::memory::GuestMemory,
     ) -> Result<(), guest_layout::memory::MemFault> {
-        if row.entry == sim_tick::SYSTEMS[0].entry {
-            crate::world::import_stores(crate::world::TICK_ENTRY, &*m)?;
+        // A `Port` or `Guest` row runs with the process world in place.
+        let world = crate::world::lock(&crate::world::WORLD);
+        crate::world::scatter_dirty(row.seam_before(), &world, m)?;
+        if crate::world::objects_compare_on() {
+            crate::world::check_objects_level(row.name, &*m);
         }
-        crate::world::scatter_dirty(row.seam_before(), m)
+        Ok(())
     }
 
     fn after(
@@ -156,20 +157,77 @@ impl sim_tick::Seam for WorldSeam {
         row: &sim_tick::System,
         m: &dyn guest_layout::memory::GuestMemory,
     ) -> Result<(), guest_layout::memory::MemFault> {
-        crate::world::import_stores(row.writes, m)
+        crate::world::import_stores(row.writes, &mut crate::world::lock(&crate::world::WORLD), m)?;
+        if crate::world::objects_compare_on() {
+            crate::world::check_objects_level(row.name, m);
+        }
+        Ok(())
+    }
+
+    fn enter(
+        &self,
+        row: &sim_tick::System,
+        record: u32,
+        world: &mut sim_world::World,
+        m: &mut dyn guest_layout::memory::GuestMemory,
+    ) -> Result<(), guest_layout::memory::MemFault> {
+        // The tick's first row reads what the guest wrote since the last
+        // tick, in whole.
+        if row.entry == sim_tick::RECORD_BUILD {
+            crate::world::import_stores(crate::world::TICK_ENTRY, world, &*m)?;
+        }
+        engine::players_seam::enter(row, record, world, m)
+    }
+
+    fn leave(
+        &self,
+        row: &sim_tick::System,
+        world: &mut sim_world::World,
+        m: &mut dyn guest_layout::memory::GuestMemory,
+    ) -> Result<(), guest_layout::memory::MemFault> {
+        engine::players_seam::leave(row, world, m)?;
+        // The game store's inputs include the players' globals: a row that
+        // writes the players refreshes them, as a seam row's import does.
+        if row.writes.contains(sim_world::StoreId::Players) {
+            engine::game_seam::import(&*m, &sim_game::GAME)?;
+        }
+        Ok(())
+    }
+
+    fn call_before(
+        &self,
+        callee: &sim_tick::System,
+        world: &mut sim_world::World,
+        m: &mut dyn guest_layout::memory::GuestMemory,
+    ) -> Result<(), guest_layout::memory::MemFault> {
+        crate::world::scatter_callout(callee.seam_before(), world, m)
+    }
+
+    fn call_after(
+        &self,
+        callee: &sim_tick::System,
+        world: &mut sim_world::World,
+        m: &dyn guest_layout::memory::GuestMemory,
+    ) -> Result<(), guest_layout::memory::MemFault> {
+        crate::world::import_callout(callee.writes, world, m)
     }
 }
 
 /// The process's World ([`crate::world::WORLD`]) as the driver lends it to a
 /// `World` row (`sim_tick::WorldLend`): the world is moved out for the row
 /// and put back after it, so the row's future holds no lock guard. `WORLD`
-/// holds an empty placeholder meanwhile; a `World` row and its callees reach
-/// the stores through `Access` and the seam, never through `WORLD`.
+/// holds a placeholder then ([`crate::world::placeholder`]: the handles of
+/// the shared tables, the objects', effects' and lights'); a `World` row
+/// reaches the stores through `Access`, and the seam of its callouts through
+/// the world it lends them or, for a row over the shared tables, through the
+/// process's tables.
 pub struct ProcessWorld;
 
 impl sim_tick::WorldLend for ProcessWorld {
     fn take(&self) -> sim_world::World {
-        std::mem::replace(&mut *crate::world::lock(&crate::world::WORLD), sim_world::World::new(1))
+        let mut guard = crate::world::lock(&crate::world::WORLD);
+        let placeholder = crate::world::placeholder(&guard);
+        std::mem::replace(&mut *guard, placeholder)
     }
 
     fn put(&self, world: sim_world::World) {
@@ -207,21 +265,19 @@ pub const BODIES: sim_tick::Bodies = sim_tick::Bodies::ALL;
 pub const GUEST_CALL_LISTS: &[(&str, &[u32])] = &[
     ("engine::sim_tick", sim_tick::GUEST_CALLS),
     ("engine::ai_update", engine::ai_update::GUEST_CALLS),
-    ("engine::effects_phase", engine::effects_phase::GUEST_CALLS),
-    ("sim_bridge::sim_players", crate::sim_players::GUEST_CALLS),
+    ("engine::effects_seam", engine::effects_seam::GUEST_CALLS),
     ("engine::players_phases", engine::players_phases::GUEST_CALLS),
     ("engine::players_phases::slot", engine::players_phases::slot::GUEST_CALLS),
-    ("engine::post_game", engine::post_game::GUEST_CALLS),
-    ("engine::round_state", engine::round_state::GUEST_CALLS),
+    ("engine::players_phases::hud", engine::players_phases::hud::GUEST_CALLS),
     ("engine::tick_poses", engine::tick_poses::GUEST_CALLS),
-    ("engine::tick_phases::game_results", engine::tick_phases::game_results::GUEST_CALLS),
     ("engine::game_seam", engine::game_seam::GUEST_CALLS),
     ("engine::lights_seam", engine::lights_seam::GUEST_CALLS),
-    ("engine::tick_phases::input_random", engine::tick_phases::input_random::GUEST_CALLS),
+    ("engine::players_seam", engine::players_seam::GUEST_CALLS),
+    ("engine::game_seam::rounds", engine::game_seam::rounds::GUEST_CALLS),
+    ("engine::game_seam::policy", engine::game_seam::policy::GUEST_CALLS),
     ("engine::frame_services::net_levels", engine::frame_services::net_levels::GUEST_CALLS),
     ("engine::tick_phases::screen_shake", engine::tick_phases::screen_shake::GUEST_CALLS),
     ("engine::frame_services::resource_cache", engine::frame_services::resource_cache::GUEST_CALLS),
-    ("engine::tick_phases::game_save_policy", engine::tick_phases::game_save_policy::GUEST_CALLS),
     ("engine::tick_phases::physics_activity", engine::tick_phases::physics_activity::GUEST_CALLS),
     ("engine::tick_phases::sound_history", engine::tick_phases::sound_history::GUEST_CALLS),
     ("engine::tick_phases::recording_playback", engine::tick_phases::recording_playback::GUEST_CALLS),
@@ -237,7 +293,10 @@ fn declare_guest(b: &mut Builder) {
     use engine::sim_tick::{Owner, SYSTEMS};
     let name = |prefix: &str, phase: &str| -> &'static str { Box::leak(format!("{prefix}{phase}").into_boxed_str()) };
     for phase in SYSTEMS {
-        if matches!(phase.owner(), Owner::Rust) {
+        // A row that is its own callee (the engine's update) keeps its
+        // lifted body: the row's callout calls it.
+        let own_callee = phase.callees().iter().any(|c| c.entry == phase.entry);
+        if matches!(phase.owner(), Owner::Rust) && !own_callee {
             b.replaces_guest_at(phase.entry, name("tick_phase_", phase.name));
         }
     }
@@ -299,9 +358,10 @@ mod tests {
                 "ai",
                 "pool_walk_4f5724",
                 "periodic_sound_walk",
+                "game_engine",
                 "stats_update",
                 "script_scheduler",
-                "input_record_apply",
+                "cluster_visibility",
                 "game_save_update",
                 "effects",
                 "lights",
@@ -314,6 +374,7 @@ mod tests {
                 "time_clock_13c680",
                 "first_person",
                 "screen_shake_players",
+                "hud",
                 "countdown_requests",
             ]
         );
@@ -363,9 +424,19 @@ mod tests {
         (entry::testing::run(&f, guest(from), regs, callee), ledger)
     }
 
-    /// The rows the lifted form calls in the guest: all but the `World` rows.
+    /// The callouts of a tick over an empty world, in order: row 1's
+    /// prologue and co-op walk. Row 18 calls nothing over no players.
+    const PLAYERS_CALLOUTS: [u32; 2] =
+        [engine::players_seam::calls::PROLOGUE.entry, engine::players_seam::calls::COOP_WALK.entry];
+
+    /// The rows the lifted form calls in the guest: all but the `World` rows,
+    /// and the one whose callee is its own entry (the engine's update).
     fn called() -> Vec<&'static sim_tick::System> {
-        SYSTEMS.iter().filter(|p| !matches!(p.run, sim_tick::Run::World(_))).collect()
+        SYSTEMS.iter().filter(|p| !matches!(p.run, sim_tick::Run::World(_)) || own_callee(p)).collect()
+    }
+
+    fn own_callee(p: &sim_tick::System) -> bool {
+        p.callees().iter().any(|c| c.entry == p.entry)
     }
 
     fn tick(from: u32) -> (entry::testing::Run, &'static Mutex<Ledger>) {
@@ -378,6 +449,9 @@ mod tests {
         assert_eq!(run.result, Ok(hooks::Ret::new(0, 0)));
         let targets: Vec<u32> = run.calls.iter().map(|c| c.target).collect();
         let mut want = vec![sim_tick::CONTROL_WORD_FN, sim_tick::RECORD_BUILD, sim_tick::RECORD_BEFORE];
+        // Row 1 is a `World` row: over an empty world its system calls the
+        // prologue and the co-op walk, as callouts, before the first guest row.
+        want.extend(PLAYERS_CALLOUTS);
         want.extend(called().iter().map(|p| p.entry));
         want.push(sim_tick::RECORD_AFTER);
         assert_eq!(targets, want);
@@ -399,13 +473,19 @@ mod tests {
         // The record sits below the entry stack and the body's calls below it.
         let build = &run.calls[1];
         assert_eq!(build.eax, Some(RECORD));
-        assert!(run.calls.iter().all(|c| c.reserve == sim_tick::RECORD_SIZE));
+        // A callout keeps the row's scratch below the record as well.
+        for c in &run.calls {
+            let callout = PLAYERS_CALLOUTS.contains(&c.target);
+            let reserve = if callout { sim_tick::GUEST_RESERVE + 0x200 } else { sim_tick::GUEST_RESERVE };
+            assert_eq!(c.reserve, reserve, "{:#x}", c.target);
+        }
         // The control word's mask is retail's.
         assert_eq!(run.calls[0].args, [sim_tick::CONTROL_WORD_NEW, 0x000f_ffff]);
-        // Phase 1 takes the record on the stack and in ECX; the rest EBX.
-        let phases = &run.calls[3..3 + called().len()];
-        assert_eq!((phases[0].args.clone(), phases[0].ecx, phases[0].ebx), (vec![RECORD], Some(RECORD), None));
-        for c in &phases[1..] {
+        // The prologue takes the record in ECX; the guest rows EBX.
+        let prologue = &run.calls[3];
+        assert_eq!((prologue.target, prologue.ecx), (PLAYERS_CALLOUTS[0], Some(RECORD)));
+        let phases = &run.calls[3 + PLAYERS_CALLOUTS.len()..][..called().len()];
+        for c in phases {
             assert_eq!((c.args.len(), c.ecx, c.ebx), (0, None, Some(RECORD)), "{:#x}", c.target);
         }
         // The clock step: the counter fell by one, the clock gained 0.25.
@@ -438,7 +518,7 @@ mod tests {
     #[test]
     fn a_close_that_clears_the_flag_holds_the_tick() {
         let (run, _) = tick_with(5, 1, 0);
-        assert_eq!(run.calls.len(), 4 + called().len());
+        assert_eq!(run.calls.len(), 4 + PLAYERS_CALLOUTS.len() + called().len());
         assert_eq!(run.guest.u32(TIME + 8), Ok(5));
         assert_eq!(run.guest.u32(CLOCK + 0x14), Ok(4));
     }
@@ -562,7 +642,7 @@ mod tests {
     }
 
     static RECORDER: Recorder = Recorder(Mutex::new(Vec::new()));
-    static RECORDED: sim_tick::Rows<'static> = sim_tick::Rows { rate_hz: 4, players: Some(&sim_tick::no_players), after: &|_| None, seam: &RECORDER, world: Some(&sim_tick::GameWorld) };
+    static RECORDED: sim_tick::Rows<'static> = sim_tick::Rows { rate_hz: 4, after: &|_| None, seam: &RECORDER, world: Some(&sim_tick::GameWorld) };
 
     /// Every `Port` and `Guest` row of a tick gets its seam, before and
     /// after, in table order, and every row names the stores its seam
@@ -583,10 +663,19 @@ mod tests {
         let r = entry::testing::run(&f, guest(1), regs, callee);
         assert_eq!(r.result, Ok(hooks::Ret::new(0, 0)));
         let log = std::mem::take(&mut *RECORDER.0.lock().unwrap());
-        let expected: Vec<_> =
-            SYSTEMS.iter().filter(|row| row.is_seam()).flat_map(|row| [(true, row.name), (false, row.name)]).collect();
-        assert_eq!(log, expected);
-        assert_eq!(expected.len(), 2 * SYSTEMS.iter().filter(|row| !matches!(row.run, sim_tick::Run::World(_))).count());
+        // A `World` row has no seam of its own; its callouts do. Row 1 over
+        // an empty world calls the prologue and the co-op walk, and the
+        // recorder sees each as a row, before and after. The engine's update
+        // is a `World` row whose callee is the lifted function of its own
+        // entry: its callout is seamed under that name.
+        let expected: Vec<_> = SYSTEMS
+            .iter()
+            .filter(|row| row.is_seam() || own_callee(row))
+            .flat_map(|row| [(true, row.name), (false, row.name)])
+            .collect();
+        let callouts = [(true, "prologue"), (false, "prologue"), (true, "coop_walk"), (false, "coop_walk")];
+        assert_eq!(log, callouts.into_iter().chain(expected.iter().copied()).collect::<Vec<_>>());
+        assert_eq!(expected.len(), 2 * called().len());
         for row in SYSTEMS {
             assert!(!row.writes.is_empty(), "{}: a seam imports what the row writes", row.name);
         }
@@ -612,7 +701,7 @@ mod tests {
         }
         assert_eq!(allowed.len(), 3 * StoreId::ALL.len(), "every store has a line in all three tables");
         for store in StoreId::ALL {
-            let counted = sim_tick::callout_rows(SYSTEMS, store);
+            let counted = sim_tick::callout_rows(SYSTEMS, store) + sim_tick::callout_rows(sim_tick::ENVELOPE_TABLE, store);
             let name = store.name();
             let line = allowed.get(&("callout_rows".to_owned(), name.to_owned()));
             let line = line.unwrap_or_else(|| panic!("seam-ledger.toml has no callout_rows line for {name}"));

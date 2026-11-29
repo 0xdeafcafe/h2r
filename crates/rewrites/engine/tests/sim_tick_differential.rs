@@ -525,8 +525,8 @@ fn hs_update_matches_lifted() {
 
 #[test]
 fn post_game_matches_lifted() {
-    use engine::post_game::{self, END, ENGINE, ENGINES, GAME, GUEST_CALLS, HELD, SCORED, SHOW};
-    use engine::round_state;
+    use engine::game_seam::engine::{ENGINE, ENGINES, GAME, HELD, SHOW};
+    use engine::game_seam::rounds::{self, END, GUEST_CALLS, SCORED};
     let Some(ram) = image_ram() else { return };
     const G: u32 = 0x0060_0000;
     const E: u32 = 0x0060_2000;
@@ -537,7 +537,12 @@ fn post_game_matches_lifted() {
     const VCALL: u32 = 0x0015_8000;
     let f: fn(entry::Cx) -> EntryFuture = |cx| {
         Box::pin(async move {
-            post_game::run(&cx, 0x40).await?;
+            let game = std::sync::Arc::new(Mutex::new(sim_game::GameState::default()));
+            let mut world = sim_world::World::new(1);
+            world.attach(Box::new(sim_game::GameStore(std::sync::Arc::clone(&game)))).unwrap();
+            let row = engine::game_seam::row(rounds::ENTRY).expect("row 17");
+            let tick = sim_world::Tick { tick: 0, rate_hz: 30, dt: 1.0 / 30.0 };
+            engine::game_seam::run_row(&cx, &mut world, &game, row, &tick).await?;
             Ok(entry::Ret::new(0, 0))
         })
     };
@@ -561,8 +566,8 @@ fn post_game_matches_lifted() {
                                     // The engine object, its vtable and its state virtual.
                                     put(&mut mem, ENGINES + 8, &(if engine != 0 { OBJ } else { 0 }).to_le_bytes());
                                     put(&mut mem, OBJ, &VT.to_le_bytes());
-                                    put(&mut mem, VT + round_state::VIRTUAL, &VCALL.to_le_bytes());
-                                    put(&mut mem, round_state::TIME, &TICKS.to_le_bytes());
+                                    put(&mut mem, VT + 0x90, &VCALL.to_le_bytes());
+                                    put(&mut mem, points::GAME_TIME.base, &TICKS.to_le_bytes());
                                     put(&mut mem, TICKS + 2, &30u16.to_le_bytes());
                                     put(&mut mem, TICKS + 8, &1234u32.to_le_bytes());
                                     put(&mut mem, G + 0x24, &(if round == 0x1f { u32::MAX } else { 0x00ab_0001 }).to_le_bytes());
@@ -580,12 +585,11 @@ fn post_game_matches_lifted() {
                                     // The round step `15c550` runs lifted, whole, with its leaves stubbed.
                                     let stubs: Vec<u32> = GUEST_CALLS
                                         .iter()
-                                        .chain(round_state::GUEST_CALLS)
                                         .copied()
                                         .chain([VCALL])
                                         .collect();
-                                    let pops = [(END, 4), (SCORED, 4), (round_state::OBJECT_FLAGS, 8), (VCALL, 4)];
-                                    let lifted = lifted_phase_popping(post_game::ENTRY, &stubs, &pops, &mut mem);
+                                    let pops = [(END.entry, 4), (SCORED.entry, 4), (rounds::OBJECT_FLAGS.entry, 8), (VCALL, 4)];
+                                    let lifted = lifted_phase_popping(rounds::ENTRY, &stubs, &pops, &mut mem);
                                     let targets = |v: &[Stubbed]| v.iter().map(|c| c.0).collect::<Vec<_>>();
                                     assert_eq!(targets(&ours), targets(&lifted), "{why}");
                                     same_ram(&mem, &guest, &why);
@@ -1145,6 +1149,59 @@ mod players {
         }
         assert!(calls > 4000, "the cases called the leaves: {calls}");
         assert!(deep > 20, "the cases reached both slots' channels: {deep}");
+    }
+
+    /// Phase 28's four callees: the two updates, the user state (`ret 4`,
+    /// the user on the stack) and the overlay (`eax` the user).
+    const HUD: [Leaf; 4] = [
+        Leaf(engine::players_phases::hud::SHARED, "", 0, 0),
+        Leaf(engine::players_phases::hud::MESSAGES, "", 0, 0),
+        Leaf(engine::players_phases::hud::USER_STATE, "", 1, 4),
+        Leaf(engine::players_phases::hud::USER_OVERLAY, "a", 0, 0),
+    ];
+
+    /// `hud` `0x1917b2` against the lifted body over random user states and
+    /// overlay gates: the four callees are called in the same order with
+    /// the same operands, and the byte the phase clears is the same.
+    #[test]
+    fn hud_matches_lifted() {
+        use engine::players_phases::hud as h;
+        let Some(ram) = image_ram() else { return };
+        let mut r = Rng(0x4d55_0001);
+        let (mut calls, mut gated) = (0, 0);
+        for case in 0..200 {
+            let mut mem = ram.clone();
+            let (states, gate) = (0x0078_0000u32, 0x0079_0000u32);
+            put(&mut mem, h::STATES, &states.to_le_bytes());
+            put(&mut mem, h::OVERLAY_GATE, &gate.to_le_bytes());
+            // The cleared byte starts set or clear, and the gate byte takes any value.
+            put(&mut mem, states + h::CLEARED, &[r.pick(&[0u8, 1, 0xff])]);
+            let on = r.pick(&[0u8, 1, 0x80, 0xff, 0, 1]);
+            put(&mut mem, gate + h::OVERLAY_GATE_BYTE, &[on]);
+            let seed = r.next();
+            let why = format!("case {case}: gate {on:#x} seed {seed:#x}");
+            let n = compare_args(
+                h::ENTRY,
+                &HUD,
+                seed,
+                &[],
+                0,
+                &|cx| {
+                    Box::pin(async move {
+                        h::hud(&cx, 0x40).await?;
+                        Ok(entry::Ret::new(0, 0))
+                    })
+                },
+                &mut mem,
+                &why,
+            );
+            // Two updates and four user states, and four overlays when the gate is on.
+            assert_eq!(n, if on != 0 { 10 } else { 6 }, "{why}");
+            calls += n;
+            gated += usize::from(on != 0);
+        }
+        assert!(calls > 1000, "the cases called the leaves: {calls}");
+        assert!(gated > 50 && gated < 200, "the gate took both values: {gated}");
     }
 }
 

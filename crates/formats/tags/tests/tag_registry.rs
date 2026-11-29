@@ -2,7 +2,7 @@
 //! the ISO. Nothing is written anywhere.
 //!
 //! ```sh
-//! H2_DISC=disc/halo2.iso cargo test --release -p tags --test tag_registry -- --ignored --nocapture
+//! H2_DISC=disc/halo2.iso cargo test --release -p tags --test it tag_registry:: -- --ignored --nocapture
 //! ```
 //!
 //! Every group of every tag with metadata on every map has a layout, every

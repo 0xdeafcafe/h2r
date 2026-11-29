@@ -9,7 +9,7 @@
 //! clear `0x168311` ([`slot::clear`]) and the slot refresh `0x167e86`
 //! ([`slot::refresh`]); the finish `0x166d75` is [`finish::run`]. Phase 1 (`players_before` `0x14d3a0`) and
 //! phase 18 (`players_after` `0x14d8b0`) are systems in `sim-players`
-//! (`sim_players::system`), run by `sim_bridge::sim_players`.
+//! (`sim_players::system`), the `World` rows of `engine::players_seam`.
 //!
 //! The guest body, whole (`0x165dc1..0x165e9e`, read from `h2 disasm`).
 //! `F` is the block `[0x4e9bc8] + 0x20cc * user`, `P` the players
@@ -28,6 +28,7 @@ use guest_layout::entry::{Cx, EntryError};
 use guest_layout::memory::{GuestMemory, MemFault};
 
 pub mod finish;
+pub mod hud;
 pub mod slot;
 
 /// Phase 26's guest entry (the table's name for the row).

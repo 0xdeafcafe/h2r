@@ -2,6 +2,7 @@
 name = "forge-build"
 description = "Deterministic local Forge map materialisation over the user's Halo 2 maps"
 edition.workspace = true
+autotests = false
 version.workspace = true
 license.workspace = true
 
@@ -26,6 +27,10 @@ content-kit = { path = "../content-kit", features = ["fixture"] }
 # The bots' teleporter reader, to check a link is one the generator pairs.
 bots = { path = "../../live/bots" }
 firefight-kit = { path = "../firefight-kit", features = ["testkit"] }
+
+[[test]]
+name = "it"
+path = "tests/it.rs"
 
 [lints]
 workspace = true

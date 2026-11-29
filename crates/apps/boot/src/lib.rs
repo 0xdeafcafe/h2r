@@ -1060,6 +1060,9 @@ fn run_configured(
     // (docs/graphics/framescene.md, section 7).
     #[cfg(feature = "gpu")]
     let fps = render_glue::frame_rate(host.settings.as_ref());
+    // The Graphics rows (docs/graphics/graphics-options.md).
+    #[cfg(feature = "gpu")]
+    let render_options = render_glue::render_options(host.settings.as_ref()).map_err(anyhow::Error::msg)?;
     // No window: a headless run, which skips the movies by default.
     #[cfg(feature = "gpu")]
     let headless = host.presenter.is_none() || boot_gfx;
@@ -1080,7 +1083,7 @@ fn run_configured(
             let (dw, dh) = native_target().drawable;
             eprintln!("render: {width}x{height}; drawable {dw}x{dh}");
             let locked = host.unpaced_display || stop_at.is_some() || host.film_capture.is_some();
-            Some(render_glue::install_game(&loaded.runtime, ctx, presenter, output, fps, locked, render_hooks)?)
+            Some(render_glue::install_game(&loaded.runtime, ctx, presenter, output, fps, render_options, locked, render_hooks)?)
         }
         (true, _, _) => Some(render_glue::install_headless(&loaded.runtime)?),
     };

@@ -11,6 +11,8 @@
 
 mod actors;
 mod players;
+mod table;
+pub use table::{TableObject, table_object, table_objects};
 pub use players::{
     AnimState, Channel, FirstPersonView, PlayerId, PlayerView, PlayersMem, PlayersState, anim, first_person,
     local_player, local_player_count, local_users, player_by_datum, players,
@@ -116,12 +118,11 @@ pub struct Sphere {
 pub struct NodeMatrix(pub [f32; 13]);
 
 /// The object table, the truth for the objects array (the `World`'s
-/// objects store), and its read view: [`PoolMem`] is the table as guest
-/// memory, so [`objects`] and [`object`] read the pool when handed one,
-/// with no other change for a consumer:
-/// `objects(&PoolMem::new(&table))`. The view is a snapshot of the table's
-/// shape; build one per read burst.
-pub use sim_objects::{ObjectTable, PoolMem};
+/// objects store). [`table_objects`] and [`table_object`] read it through
+/// `ObjectCore` accessors, with the answers [`objects`] and [`object`] give
+/// over the guest's arena (the table is scattered to it for the guest
+/// readers that remain).
+pub use sim_objects::ObjectTable;
 
 /// Every live object, in slot order. Empty while no map is loaded.
 pub fn objects<M: Mem + ?Sized>(m: &M) -> Result<ObjectIter<'_, M>, Fault> {

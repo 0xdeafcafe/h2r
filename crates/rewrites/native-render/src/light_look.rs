@@ -487,6 +487,7 @@ fn compile(
         input_fetch: fetch,
         w_buffer: true,
         shadow: [None; 4],
+        sharp_shadow: 0,
         view: crate::program::ViewGiven::game_view("lights"),
     })?;
     crate::program::pixel_parity(&t.def, &look.stage_states, t.dims.map(|d| d.is_some()))?;

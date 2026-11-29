@@ -797,8 +797,8 @@ points! { ALL;
     /// scale.
     LIGHT_CREATE @ 0x000c_0350: [fn(scale: xmm0, tag: stack 0, object: stack 1, node: stack 2, at: stack 3) ret 16], Optional; "docs/engine/effects-parts.md";
     /// The effect walk's first per-effect call: the effect's object
-    /// bookkeeping; true when the effect is gone (a Rust body,
-    /// `engine::effect_update`).
+    /// bookkeeping; true when the effect is gone (a Rust kernel,
+    /// `sim_effects::bodies::alive`, over `engine::effects_seam`).
     EFFECT_ALIVE @ 0x0017_94e0: [fn(effect: stack 0) -> al ret 4], Optional; "docs/engine/effects-parts.md";
     /// The effect walk's cull: true when the walk skips the effect.
     EFFECT_CULLED @ 0x0017_9730: [fn(effect: ebx) -> al ret 0], Optional; "docs/engine/effects-parts.md";

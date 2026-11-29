@@ -2,11 +2,16 @@
 //! replace (`sim_objects::writers`, docs/engine/object-update.md,
 //! "Table writers"): the parent detach `b9890`, the body free with its
 //! datum delete `bc300`, the body allocation `bc280` and the pool's
-//! compaction `18e470`. Each reads the guest's objects array into the
-//! table, runs the writer and scatters the table back, so the arena is
-//! authoritative between calls and the guest's own writers never see a
-//! stale one. The walks that reach them (`free_tree`, `b8460`) call them
-//! as guest calls; the hook answers in place of the original.
+//! compaction `18e470`. Each runs on the World's object table, which holds
+//! the object memory pool's header and block headers too, so the writer's
+//! body touches no guest memory. Around it the hook reads the guest's
+//! arguments, brings the slots the writer reads level with the arena
+//! (`GuestMem` is that seam's memory, not the writers') and writes the
+//! changed slots, headers and blocks back, so the guest's own readers never
+//! see a stale arena. The walks that reach the writers (`free_tree`,
+//! `b8460`) call them as guest calls; the hook answers in place of the
+//! original. A pool that is not the objects' (`18e470` is every pool's
+//! compaction) is compacted in guest memory.
 
 use guest_layout::points;
 use guest_layout::{Fault, Mem, MemMut};
@@ -35,11 +40,19 @@ impl MemMut for GuestMem<'_> {
     }
 }
 
+/// Runs `f` on the World's object table, with no whole-arena import or
+/// scatter per call (the seams keep it level between rows).
+fn with_table<R>(f: impl FnOnce(&mut sim_objects::ObjectTable) -> R) -> R {
+    let shared = crate::world::objects();
+    let mut table = crate::world::lock_objects(&shared);
+    f(&mut table)
+}
+
 /// `b9890 (eax = object)`; plain `ret`. Leaves `eax` none, as the original.
 fn detach(cpu: &mut CpuAbi, g: &mut Guest) -> TransferAbi {
     let object = Handle::from_raw(cpu.eax);
     let target = g.u32(cpu.esp).unwrap_or_else(|f| unimplemented!("objects: detach: the return address: {f:?}"));
-    writers::detach_in_guest(&mut GuestMem(g), object)
+    with_table(|t| writers::detach_synced(&mut GuestMem(g), t, object))
         .unwrap_or_else(|e| unimplemented!("objects: detach {object:?}: {e:?}"));
     cpu.eax = u32::MAX;
     cpu.esp = cpu.esp.wrapping_add(4);
@@ -50,7 +63,7 @@ fn detach(cpu: &mut CpuAbi, g: &mut Guest) -> TransferAbi {
 fn free(cpu: &mut CpuAbi, g: &mut Guest) -> TransferAbi {
     let word = |g: &Guest, at: u32| g.u32(at).unwrap_or_else(|f| unimplemented!("objects: free: a read at {at:#x}: {f:?}"));
     let (target, object) = (word(g, cpu.esp), Handle::from_raw(word(g, cpu.esp.wrapping_add(4))));
-    writers::free_in_guest(&mut GuestMem(g), object).unwrap_or_else(|e| unimplemented!("objects: free {object:?}: {e:?}"));
+    with_table(|t| writers::free_synced(&mut GuestMem(g), t, object)).unwrap_or_else(|e| unimplemented!("objects: free {object:?}: {e:?}"));
     cpu.esp = cpu.esp.wrapping_add(8);
     TransferAbi::ret(target)
 }
@@ -59,7 +72,7 @@ fn free(cpu: &mut CpuAbi, g: &mut Guest) -> TransferAbi {
 fn alloc(cpu: &mut CpuAbi, g: &mut Guest) -> TransferAbi {
     let word = |g: &Guest, at: u32| g.u32(at).unwrap_or_else(|f| unimplemented!("objects: alloc: a read at {at:#x}: {f:?}"));
     let (target, size) = (word(g, cpu.esp), word(g, cpu.esp.wrapping_add(4)) as u16 as i16);
-    let h = writers::alloc_in_guest(&mut GuestMem(g), size).unwrap_or_else(|e| unimplemented!("objects: alloc {size}: {e:?}"));
+    let h = with_table(|t| writers::alloc_synced(&mut GuestMem(g), t, size)).unwrap_or_else(|e| unimplemented!("objects: alloc {size}: {e:?}"));
     cpu.eax = h.map_or(u32::MAX, Handle::raw);
     cpu.esp = cpu.esp.wrapping_add(8);
     TransferAbi::ret(target)
@@ -70,7 +83,12 @@ fn alloc(cpu: &mut CpuAbi, g: &mut Guest) -> TransferAbi {
 fn compact(cpu: &mut CpuAbi, g: &mut Guest) -> TransferAbi {
     let target = g.u32(cpu.esp).unwrap_or_else(|f| unimplemented!("objects: compact: the return address: {f:?}"));
     let fixed = g.u8(cpu.edi.wrapping_add(pool::field::FIXED)).unwrap_or_else(|f| unimplemented!("objects: compact: the pool: {f:?}"));
-    pool::compact(&mut GuestMem(g), cpu.edi).unwrap_or_else(|f| unimplemented!("objects: compact {:#x}: {f:?}", cpu.edi));
+    if g.u32(writers::HEAP).ok() == Some(cpu.edi) {
+        with_table(|t| writers::compact_synced(&mut GuestMem(&mut *g), t))
+            .unwrap_or_else(|e| unimplemented!("objects: compact {:#x}: {e:?}", cpu.edi));
+    } else {
+        pool::compact(&mut GuestMem(g), cpu.edi).unwrap_or_else(|f| unimplemented!("objects: compact {:#x}: {f:?}", cpu.edi));
+    }
     cpu.eax = if fixed != 0 { (cpu.eax & !0xff) | u32::from(fixed) } else { 0 };
     cpu.esp = cpu.esp.wrapping_add(4);
     TransferAbi::ret(target)

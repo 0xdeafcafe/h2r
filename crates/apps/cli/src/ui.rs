@@ -567,6 +567,18 @@ fn inject(args: &[String]) -> Result<()> {
             .unwrap_or_default()
     );
     let mut checked = Map::from_reader(std::io::Cursor::new(built.bytes))?;
+    // The goof as the game reads it (0x149f88, community_variants::offered).
+    let goof = if checked.tags().iter().any(|t| t.group == tags::ui::VARIANT_SETTINGS) {
+        let walked = boot::ui_kit::inject::settings::check_goof(&mut checked)
+            .map_err(|e| anyhow!("goof check failed: {e}"))?;
+        format!(
+            "goof ok: {} pages, {} sily refs, {} options, {} built-ins, {} pairs\n",
+            walked.pages, walked.refs, walked.options, walked.builtins, walked.pairs
+        )
+    } else {
+        String::new()
+    };
+    print!("{goof}");
     let check = check_map(&mut checked);
     print!("{}", report(1, &check));
     for f in &check.failures {

@@ -108,6 +108,7 @@ pub fn post(mem: &dyn GuestRead, late: bool, colour: bool) -> Option<PostParams>
         screen_effects_gated: f.screen_effects_gated,
         colour_pass: None,
         effects: 0..0,
+        functions: Vec::new(),
     })
 }
 

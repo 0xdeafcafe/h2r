@@ -153,6 +153,26 @@ pub struct PostParams {
     /// Into [`FrameScene::post_effects`]: the screen effects drawn, in
     /// call order.
     pub effects: Range<u32>,
+    /// Every screen-effect entry of the scenario with its function indices,
+    /// state inputs and values, drawn or not (diagnostic: not in the scene
+    /// hash).
+    pub functions: Vec<PostFunction>,
+}
+
+/// One scenario screen-effect entry's functions
+/// (`engine::screen_effects::Entry`), for `render.scene`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
+pub struct PostFunction {
+    /// The entry's index in the scenario block.
+    pub entry: u32,
+    /// Its `egor` tag datum (-1 for none).
+    pub datum: u32,
+    /// Its function indices (0xffff for none).
+    pub indices: [u16; 2],
+    /// The functions' state inputs, f32 bits.
+    pub inputs: [u32; 2],
+    /// The functions' values, f32 bits.
+    pub values: [u32; 2],
 }
 
 impl PostParams {
@@ -498,7 +518,7 @@ mod tests {
         assert_eq!(b.post_colour(key(0), [0; 7]), Err(BuildError::NoPost), "no call open");
         let post = PostParams {
             colour: true, late: false, view_kind: 1, screen_effects: 2, screen_effects_gated: true,
-            colour_pass: Some([9; 7]), effects: 5..9,
+            colour_pass: Some([9; 7]), effects: 5..9, functions: Vec::new(),
         };
         b.set_post(key(0), post.clone()).unwrap();
         b.post_colour(key(0), [1, 2, 3, 4, 5, 6, 7]).unwrap();
@@ -598,7 +618,7 @@ mod tests {
             }
             b.set_post(key(0), PostParams {
                 colour: true, late: false, view_kind: 0, screen_effects: 0, screen_effects_gated: false,
-                colour_pass: None, effects: 0..0,
+                colour_pass: None, effects: 0..0, functions: Vec::new(),
             })
             .unwrap();
             if let Some(args) = colour {

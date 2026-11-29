@@ -8,7 +8,7 @@ use frame_types::TargetRef;
 
 use crate::frame_graph::{self, Cameras, CapturedFrame, FrameReport, Gpu, Targets};
 use crate::gpu::Image;
-use crate::lighting::Lighting;
+use crate::options::RenderOptions;
 use crate::render_scale::RenderScale;
 use crate::stage::Frame;
 
@@ -17,9 +17,10 @@ pub struct Renderer {
     /// The display's size in pixels.
     output: (u32, u32),
     targets: Targets,
-    lighting: Lighting,
+    options: RenderOptions,
     uploads: gfx::ring::UploadPool,
     blitter: gfx::blit::Blitter,
+    timer: gfx::timing::StageTimer,
 }
 
 fn scale_for(output: (u32, u32)) -> RenderScale {
@@ -28,17 +29,20 @@ fn scale_for(output: (u32, u32)) -> RenderScale {
 
 impl Renderer {
     /// A renderer on `ctx` for a display of `output` pixels, with the
-    /// launch's lighting (`H2_LIGHTING`).
+    /// launch's options (the variables `RenderOptions::from_env` reads);
+    /// the host sets the live ones each frame ([`Self::set_options`]).
     pub fn new(ctx: gfx::GfxContext, output: (u32, u32)) -> Self {
-        let lighting = crate::lighting::lighting().unwrap_or_else(|e| panic!("renderer: {e}"));
+        let options = RenderOptions::from_env().unwrap_or_else(|e| panic!("renderer: {e}"));
         let blitter = gfx::blit::Blitter::new(&ctx);
+        let timer = gfx::timing::StageTimer::new(&ctx.device, &ctx.queue);
         Self {
             ctx,
             output,
             targets: Targets::new(scale_for(output)),
-            lighting,
+            options,
             uploads: gfx::ring::UploadPool::default(),
             blitter,
+            timer,
         }
     }
 
@@ -50,8 +54,26 @@ impl Renderer {
         self.output
     }
 
-    pub fn lighting(&self) -> Lighting {
-        self.lighting
+    /// What the next frame is drawn with.
+    pub fn options(&self) -> RenderOptions {
+        self.options
+    }
+
+    /// The options of the frames drawn from now on: called between
+    /// frames, so a change never lands inside one.
+    pub fn set_options(&mut self, options: RenderOptions) {
+        self.options = options;
+    }
+
+    /// GPU time per stage of a recent frame, or why there is none
+    /// (docs/runtime/agent-api-render.md, "GPU time per stage").
+    pub fn gpu_timing(&self) -> gfx::timing::Timing {
+        self.timer.latest()
+    }
+
+    /// Frames that went untimed because every query slot was in flight.
+    pub fn gpu_timing_skipped(&self) -> u64 {
+        self.timer.skipped()
     }
 
     /// The display's new size: its targets are made again at the scale
@@ -66,8 +88,8 @@ impl Renderer {
     /// it drew with.
     pub fn draw(&mut self, f: &mut Frame, from: Option<(&FrameScene, f32)>) -> (FrameReport, Cameras) {
         let cameras = Cameras::of(&f.scene, from);
-        let gpu = Gpu { ctx: &self.ctx, device: &self.ctx.device, queue: &self.ctx.queue, uploads: &self.uploads };
-        let report = frame_graph::walk(&gpu, &mut self.targets, f, &cameras, self.lighting);
+        let gpu = Gpu { ctx: &self.ctx, device: &self.ctx.device, queue: &self.ctx.queue, uploads: &self.uploads, timer: &self.timer };
+        let report = frame_graph::walk(&gpu, &mut self.targets, f, &cameras, self.options);
         (report, cameras)
     }
 
@@ -100,7 +122,19 @@ impl Renderer {
 
     /// [`Self::capture`] with the scene it came from and what it drew.
     pub fn capture_frame(&mut self, f: &mut Frame, size: (u32, u32)) -> CapturedFrame {
-        let gpu = Gpu { ctx: &self.ctx, device: &self.ctx.device, queue: &self.ctx.queue, uploads: &self.uploads };
-        frame_graph::capture(&gpu, &self.ctx, f, scale_for(size), self.lighting)
+        self.capture_frame_with(f, size, self.options)
+    }
+
+    /// [`Self::capture_frame`] drawn with `options` in place of the live
+    /// ones (`render.capture {options}`).
+    pub fn capture_frame_with(&mut self, f: &mut Frame, size: (u32, u32), options: RenderOptions) -> CapturedFrame {
+        let gpu = Gpu { ctx: &self.ctx, device: &self.ctx.device, queue: &self.ctx.queue, uploads: &self.uploads, timer: &self.timer };
+        frame_graph::capture(&gpu, &self.ctx, f, scale_for(size), options)
+    }
+
+    /// [`Self::capture`] drawn with `options`.
+    pub fn capture_with(&mut self, f: &mut Frame, size: (u32, u32), options: RenderOptions) -> Image {
+        let captured = self.capture_frame_with(f, size, options);
+        Image::from_rgba(captured.size[0], captured.size[1], captured.rgba, Vec::new())
     }
 }

@@ -14,6 +14,7 @@ pub mod display_rate;
 pub mod observe;
 mod bodies;
 mod markers;
+pub mod mirror;
 mod particles;
 mod ribbons;
 mod shadows;
@@ -26,7 +27,7 @@ use frame_types::{Slot, SlotAt, TargetRef};
 use gfx::Clear;
 use gfx::external::{ExternalAttachments, ExternalDraws, TargetCopy};
 
-use crate::lighting::Lighting;
+use crate::options::{AntiAliasing, Reflections, RenderOptions};
 use crate::program::ViewInputs;
 use crate::stage::{Frame, FrameOp, Stage, StageWork};
 pub use observe::{DrawNote, Observe, Snapshot, WalkObserver};
@@ -36,12 +37,47 @@ pub use targets::{GUEST, Target, Targets};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FrameReport {
     pub id: SceneId,
-    pub lighting: Lighting,
+    /// The options the frame was drawn with.
+    pub options: RenderOptions,
     /// Stages recorded, the graph's own included.
     pub stages: u32,
     pub draws: u64,
     pub render_passes: u64,
     pub submits: u64,
+    /// What E3 lighting chose and drew; `None` under the other lightings.
+    pub e3: Option<E3Counts>,
+}
+
+/// What the Lighting row's E3 did in one frame (docs/graphics/
+/// e3-lighting-lights.md): the render thread's own choice of lights
+/// ([`crate::light_choice::choose`]) and the draws of the stages only an
+/// E3 frame records ([`Stage::lighting_only`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct E3Counts {
+    /// Lights lit in the frame, across its views.
+    pub lights_lit: u32,
+    /// Candidates the views' shares of the cap left unlit.
+    pub lights_over_cap: u32,
+    /// Lit game lights the guest did not draw.
+    pub lights_beyond_guest: u32,
+    /// Lights in the views' first-person sets.
+    pub first_person_lights: u32,
+    /// Draws of the lights only E3 records: the beyond-guest lights and
+    /// the first-person set.
+    pub light_draws: u32,
+}
+
+impl E3Counts {
+    /// The counts of `choice`, with no draws yet.
+    pub fn of(choice: &crate::light_choice::LightChoice) -> Self {
+        Self {
+            lights_lit: choice.lit(),
+            lights_over_cap: choice.over_cap(),
+            lights_beyond_guest: choice.beyond_guest(),
+            first_person_lights: choice.first_person(),
+            light_draws: 0,
+        }
+    }
 }
 
 /// Pixels of a private draw, with the scene they came from.
@@ -186,6 +222,8 @@ pub(crate) struct Gpu<'a> {
     pub device: &'a wgpu::Device,
     pub queue: &'a wgpu::Queue,
     pub uploads: &'a gfx::ring::UploadPool,
+    /// The ring of query sets that time this draw's stages.
+    pub timer: &'a gfx::timing::StageTimer,
 }
 
 /// One draw of a frame: its encoder, upload arena and the persistent
@@ -194,13 +232,16 @@ pub(crate) struct Gpu<'a> {
 struct Walk<'a, 'g> {
     gpu: &'a Gpu<'g>,
     targets: &'a mut Targets,
-    lighting: Lighting,
+    options: RenderOptions,
     encoder: wgpu::CommandEncoder,
     arena: gfx::ring::SubmissionUploads,
     written: HashMap<(wgpu::Buffer, u64), Vec<u8>>,
     bound: (TargetRef, TargetRef),
     report: FrameReport,
     watch: Watch,
+    /// This draw's slot in the timestamp ring; `None` where the adapter has
+    /// no timestamps or the ring is full.
+    timing: Option<gfx::timing::ActiveFrame<'g>>,
 }
 
 /// The frame's observer and where it is in the frame's passes.
@@ -216,18 +257,19 @@ struct Watch {
 }
 
 impl<'a, 'g> Walk<'a, 'g> {
-    fn new(gpu: &'a Gpu<'g>, targets: &'a mut Targets, lighting: Lighting, id: SceneId, observer: Option<Box<dyn WalkObserver>>) -> Self {
+    fn new(gpu: &'a Gpu<'g>, targets: &'a mut Targets, options: RenderOptions, id: SceneId, observer: Option<Box<dyn WalkObserver>>) -> Self {
         let recording = observer.as_ref().is_some_and(|o| o.recording());
         Self {
             gpu,
             targets,
-            lighting,
+            options,
             encoder: gpu.device.create_command_encoder(&Default::default()),
             arena: gpu.uploads.begin(),
             written: HashMap::new(),
             bound: (TargetRef::SceneColour, TargetRef::SceneDepth),
-            report: FrameReport { id, lighting, stages: 0, draws: 0, render_passes: 0, submits: 0 },
+            report: FrameReport { id, options, stages: 0, draws: 0, render_passes: 0, submits: 0, e3: None },
             watch: Watch { observer, recording, run: None, passes: 0, stage: None },
+            timing: gpu.timer.begin(gpu.device),
         }
     }
 
@@ -271,8 +313,16 @@ impl<'a, 'g> Walk<'a, 'g> {
     /// Ends the last run, submits and tells the observer the report.
     fn finish(mut self, scene: &FrameScene) -> FrameReport {
         self.end_run();
+        // The timestamps resolve on the last encoder and are read a few
+        // frames on, without waiting (gfx::timing).
+        let timing = self.timing.take();
+        let resolved = timing.as_ref().is_some_and(|t| t.resolve(&mut self.encoder));
         self.submit();
-        if let Some(observer) = self.watch.observer.take() {
+        if let Some(t) = timing.filter(|_| resolved) {
+            t.submitted();
+        }
+        if let Some(mut observer) = self.watch.observer.take() {
+            observer.gpu_times(&self.gpu.timer.latest(), self.gpu.timer.skipped());
             observer.complete(&self.report, summary_hash(scene));
         }
         self.report
@@ -297,6 +347,8 @@ impl<'a, 'g> Walk<'a, 'g> {
             FrameOp::Clear { colour, depth, clear } => self.clear(*colour, *depth, *clear),
             FrameOp::Copy { from, to } => self.copy(*from, *to),
             FrameOp::Stage { slot, stage } => self.stage(*slot, &mut **stage, view),
+            // Drawn by the walk, which holds the ops before it.
+            FrameOp::Mirror { .. } => {}
         }
     }
 
@@ -343,6 +395,15 @@ impl<'a, 'g> Walk<'a, 'g> {
         self.report.render_passes += 1;
     }
 
+    /// Anti-Aliasing: Edge ([`crate::smaa`]) on the scene's colour.
+    fn anti_alias(&mut self) {
+        let Some(scene) = self.target(TargetRef::SceneColour) else { return };
+        let passes = self.targets.smaa(self.gpu.device, self.gpu.queue).apply(self.gpu.device, &mut self.encoder, &scene);
+        self.report.stages += 1;
+        self.report.draws += passes;
+        self.report.render_passes += passes;
+    }
+
     fn copy(&mut self, from_ref: TargetRef, to_ref: TargetRef) {
         let (Some(from), Some(to)) = (self.target(from_ref), self.target(to_ref)) else {
             return;
@@ -359,7 +420,20 @@ impl<'a, 'g> Walk<'a, 'g> {
     }
 
     fn stage(&mut self, slot: SlotAt, stage: &mut dyn Stage, view: &dyn Fn(SlotAt, (u32, u32)) -> ViewInputs) {
-        if stage.lighting_only().is_some_and(|m| m != self.lighting) {
+        self.stage_with(slot, stage, view, None);
+    }
+
+    /// [`Self::stage`], or with `mirrored` (the words and the water's height)
+    /// the stage's [`Stage::record_mirrored`] under the mirrored view
+    /// ([`mirror::inputs`]).
+    fn stage_with(
+        &mut self,
+        slot: SlotAt,
+        stage: &mut dyn Stage,
+        view: &dyn Fn(SlotAt, (u32, u32)) -> ViewInputs,
+        mirrored: Option<(&[u32; 48], f32)>,
+    ) {
+        if stage.lighting_only().is_some_and(|m| m != self.options.lighting) {
             return;
         }
         let (colour, depth) = self.bound;
@@ -387,10 +461,18 @@ impl<'a, 'g> Walk<'a, 'g> {
             slots: Vec::new(),
             stages: [None, None, None, None],
             single_display: true,
-            lighting: self.lighting,
+            lighting: self.options.lighting,
+            sharp_shadows: self.options.shadows != crate::options::Shadows::Retail,
             copy: TargetCopy::Display,
         };
         let inputs = view(slot, c.size);
+        let key = gfx::timing::StageKey { stage: stage.name(), view: slot.view, slot: slot.slot.name() };
+        let inputs = match mirrored {
+            Some((words, height)) => mirror::inputs(&inputs, words, height),
+            None => inputs,
+        };
+        let e3_only = stage.lighting_only() == Some(crate::lighting::Lighting::E3);
+        let draws_before = self.report.draws;
         self.report.stages += 1;
         if self.watch.recording {
             self.enter(colour, depth);
@@ -401,16 +483,32 @@ impl<'a, 'g> Walk<'a, 'g> {
                 o.stage(stage.name());
             }
         }
-        match stage.record(&attachments, &inputs) {
-            StageWork::Draws(draws) => self.draws(&c, &d, draws, stage.name()),
+        let work = match mirrored {
+            Some(_) => stage.record_mirrored(&attachments, &inputs),
+            None => stage.record(&attachments, &inputs),
+        };
+        match work {
+            StageWork::Draws(draws) => self.draws(&c, &d, draws, key),
             StageWork::Encoded(encoded) => {
+                // The commands are the stage's own passes: timestamps
+                // between commands bound them.
+                let queries = self.timing.as_ref().and_then(|t| t.stage(key, true));
+                if let Some(q) = &queries {
+                    self.encoder.write_timestamp(&q.set, q.pair.begin);
+                }
                 (encoded.commands)(&mut self.encoder);
+                if let Some(q) = &queries {
+                    self.encoder.write_timestamp(&q.set, q.pair.end);
+                }
                 self.report.draws += encoded.draws as u64;
                 self.report.render_passes += encoded.passes as u64;
                 for _ in 0..encoded.draws {
                     self.note_draw(&c, gfx::DrawSummary::default());
                 }
             }
+        }
+        if let (true, Some(e3)) = (e3_only, self.report.e3.as_mut()) {
+            e3.light_draws += (self.report.draws - draws_before) as u32;
         }
     }
 
@@ -442,7 +540,8 @@ impl<'a, 'g> Walk<'a, 'g> {
         }
     }
 
-    fn draws(&mut self, c: &Target, d: &Target, draws: ExternalDraws, name: &str) {
+    fn draws(&mut self, c: &Target, d: &Target, draws: ExternalDraws, key: gfx::timing::StageKey) {
+        let name = key.stage;
         if draws.packets.is_empty() {
             return;
         }
@@ -464,6 +563,8 @@ impl<'a, 'g> Walk<'a, 'g> {
             self.arena.write_front(self.gpu.device, self.gpu.queue, &buffer, offset, &bytes);
             self.written.insert((buffer, offset), bytes);
         }
+        // The stage's one pass writes its own first and last timestamp.
+        let queries = self.timing.as_ref().and_then(|t| t.stage(key, false));
         let mut pass = self.encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some(name),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -480,7 +581,11 @@ impl<'a, 'g> Walk<'a, 'g> {
                     store: wgpu::StoreOp::Store,
                 }),
             }),
-            timestamp_writes: None,
+            timestamp_writes: queries.as_ref().map(|q| wgpu::RenderPassTimestampWrites {
+                query_set: &q.set,
+                beginning_of_pass_write_index: Some(q.pair.begin),
+                end_of_pass_write_index: Some(q.pair.end),
+            }),
             occlusion_query_set: None,
             multiview_mask: None,
         });
@@ -530,25 +635,49 @@ pub(crate) fn walk(
     targets: &mut Targets,
     frame: &mut Frame,
     cameras: &Cameras,
-    lighting: Lighting,
+    options: RenderOptions,
 ) -> FrameReport {
-    if lighting == Lighting::E3 {
-        unimplemented!("frame graph: E3 sun tiles and cone shadows, which read the guest's object shadows");
+    // A value whose stage is not built is named, never drawn as retail.
+    if let Some(what) = options.unbuilt() {
+        unimplemented!("frame graph: {what}");
     }
+    crate::options::set_texture_filtering(options.texture_filtering);
+    // The guest's shadow maps are tiles at `shadow_scale` of the guest's
+    // size ("Shadows"): the map target is made at least that big.
+    targets.set_shadow_floor(crate::lighting::shadow_scale(1, options.shadows));
     let Frame { scene, ops, observe, .. } = frame;
-    let observer = observe.take().map(|make| make(scene.id, lighting));
+    let observer = observe.take().map(|make| make(scene.id, options));
     let mut extra = graph_stages(ops, cameras, scene);
     let view = |slot: SlotAt, size: (u32, u32)| view_inputs(cameras, slot, size);
-    let mut walk = Walk::new(gpu, targets, lighting, scene.id, observer);
+    let mut walk = Walk::new(gpu, targets, options, scene.id, observer);
+    // E3 chooses its lights from every view's candidates, as the stages
+    // beyond the guest's were chosen when the frame was built.
+    walk.report.e3 = (options.lighting == crate::lighting::Lighting::E3)
+        .then(|| E3Counts::of(&crate::light_choice::choose(scene)));
     // The graph opens every frame on the scene's targets, cleared: no
     // guest view setup binds or clears them (`render_bridge::one_frame`).
     let (colour, depth) = FRAME_TARGETS;
     let clear = Clear { color: scene.clear_colour.or(FRAME_CLEAR.color), ..FRAME_CLEAR };
     walk.clear(colour, depth, clear);
-    for (i, op) in ops.iter_mut().enumerate() {
-        walk.op(op, &view);
+    // Edge anti-aliasing smooths the scene after the last game view's last
+    // op and its graph stages, before the HUD and the UI draw.
+    let smooth_after = (options.anti_aliasing == AntiAliasing::Edge)
+        .then(|| last_stages(ops, Slot::in_game_view).into_iter().map(|(i, _)| i).max())
+        .flatten();
+    for i in 0..ops.len() {
+        if let FrameOp::Mirror { view: mirrored, words, height } = &ops[i] {
+            let (mirrored, words, height) = (*mirrored, **words, *height);
+            if options.reflections != Reflections::Retail {
+                walk.mirror(&mut ops[..i], mirrored, &words, height, &view);
+            }
+        } else {
+            walk.op(&mut ops[i], &view);
+        }
         for (slot, mut stage) in extra.remove(&i).unwrap_or_default() {
             walk.stage(slot, &mut *stage, &view);
+        }
+        if smooth_after == Some(i) {
+            walk.anti_alias();
         }
     }
     walk.finish(scene)
@@ -566,11 +695,11 @@ pub(crate) fn capture(
     ctx: &gfx::GfxContext,
     frame: &mut Frame,
     scale: crate::render_scale::RenderScale,
-    lighting: Lighting,
+    options: RenderOptions,
 ) -> CapturedFrame {
     let mut targets = Targets::new(scale);
     let cameras = Cameras::of(&frame.scene, None);
-    let report = walk(gpu, &mut targets, frame, &cameras, lighting);
+    let report = walk(gpu, &mut targets, frame, &cameras, options);
     let colour = targets.get(gpu.device, TargetRef::SceneColour).expect("scene colour");
     let rgba = gfx::readback::read_texture(ctx, &colour.texture, wgpu::TextureAspect::All, 4, colour.size);
     CapturedFrame {

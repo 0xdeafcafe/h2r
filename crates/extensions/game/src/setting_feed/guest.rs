@@ -26,10 +26,16 @@ use super::Feed;
 
 /// The page files that ship with the game (`content/ui/settings/`, the
 /// `settings` item of the `ui` package), as file name and text.
-pub const PAGES: &[(&str, &str)] = &[(
-    "more-options",
-    include_str!("../../../../../content/ui/settings/more-options.yaml"),
-)];
+pub const PAGES: &[(&str, &str)] = &[
+    (
+        "more-options",
+        include_str!("../../../../../content/ui/settings/more-options.yaml"),
+    ),
+    (
+        "graphics",
+        include_str!("../../../../../content/ui/settings/graphics.yaml"),
+    ),
+];
 
 /// The feature name (`features.setting-feed`).
 pub const FEATURE: &str = "setting-feed";

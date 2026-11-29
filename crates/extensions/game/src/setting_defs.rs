@@ -887,6 +887,14 @@ pub static ALL: &[&Def] = &[
     &RESOLUTION,
     &HUD_POSITION,
     &LOD_DISTANCE,
+    // The Graphics page (crate::graphics_options, docs/graphics/graphics-options.md).
+    &crate::graphics_options::PRESET,
+    &crate::graphics_options::LIGHTING,
+    &crate::graphics_options::SHADOWS,
+    &crate::graphics_options::REFLECTIONS,
+    &crate::graphics_options::ANTI_ALIASING,
+    &crate::graphics_options::TEXTURE_FILTERING,
+    &crate::graphics_options::AMBIENT_OCCLUSION,
     &SINGLE_COPY,
     &PAD_SPEAKER,
     &PAD_LIGHTBAR,
@@ -1180,6 +1188,13 @@ mod tests {
                 ("H2_RENDER_SCALE", "6"),
                 ("H2_HUD_POSITION", "centered"),
                 ("H2_LOD_DISTANCE", "1.5"),
+                ("H2_GRAPHICS", "custom"),
+                ("H2_LIGHTING", "retail"),
+                ("H2_SHADOWS", "retail"),
+                ("H2_REFLECTIONS", "retail"),
+                ("H2_AA", "off"),
+                ("H2_ANISO", "retail"),
+                ("H2_AO", "off"),
                 ("H2_SINGLE_COPY", "0"),
                 ("H2_PAD_SPEAKER", "0"),
                 ("H2_PAD_MUTE", "0"),
@@ -1442,16 +1457,5 @@ mod tests {
         assert!(LOD_DISTANCE.parse("NaN").is_err());
         assert_eq!(RESOLUTION.scope, Scope::Host);
         assert_eq!(LOD_DISTANCE.scope, Scope::View);
-    }
-
-    /// Lighting is not a setting: the native renderer draws the game's
-    /// own lighting, so no row, file key or variable of ours selects it.
-    #[test]
-    fn no_setting_selects_the_lighting() {
-        for d in ALL {
-            assert_ne!(d.key, "graphics.lighting");
-            assert_ne!(d.env, Some("H2_LIGHTING"), "{}", d.key);
-            assert_ne!(d.label, "Lighting", "{}", d.key);
-        }
     }
 }

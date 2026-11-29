@@ -48,6 +48,24 @@ pub struct SceneDraw<'a> {
     pub serial: u64,
 }
 
+/// E3's first-person lights over `view`, the open first-person view of
+/// `scene`, handed to the host once its parts are in the frame; nothing
+/// when no light host is set.
+pub(crate) fn draw_first_person_lights(
+    mem: &mut dyn GuestMemory,
+    scene: &frame_scene::FrameScene,
+    view: &frame_scene::View,
+    previous: &[frame_scene::ViewKey],
+) {
+    let Some(host) = HOST.lock().unwrap_or_else(|e| e.into_inner()).clone() else { return };
+    let recorded = engine::render::light_gather::first_person::recorded(&*mem)
+        .expect("one_frame: first-person recorded lights");
+    let lights = chosen::first_person::lights(scene, view, previous, &recorded);
+    if !lights.is_empty() {
+        host.draw_first_person_lights(mem, scene, view, &lights);
+    }
+}
+
 /// Whether a renderer (a host) is set. Without one nothing draws.
 pub fn has_host() -> bool {
     HOST.lock().unwrap_or_else(|e| e.into_inner()).is_some()
@@ -81,11 +99,26 @@ pub trait Host: Send + Sync {
         _mem: &mut dyn GuestMemory,
         _lights: &[frame_scene::Light],
         _host_lights: &[frame_scene::Light],
+        // E3's lit lights the guest did not draw ([`chosen::beyond_guest`]):
+        // drawn in an E3 frame alone.
+        _beyond_guest: &[frame_scene::Light],
         _clusters: &[u16],
         _placements: &[u16],
         _fpu: engine::light_constants::Fpu,
     ) {
         panic!("one_frame: light host cannot draw scene light items")
+    }
+
+    /// E3's first-person lights, drawn over the first-person view's parts
+    /// (`scene`'s `view`) in an E3 frame alone ([`chosen::first_person::lights`]).
+    fn draw_first_person_lights(
+        &self,
+        _mem: &mut dyn GuestMemory,
+        _scene: &frame_scene::FrameScene,
+        _view: &frame_scene::View,
+        _lights: &[frame_scene::Light],
+    ) {
+        panic!("one_frame: light host cannot draw first-person lights")
     }
 
     fn retire_map(&self) {}

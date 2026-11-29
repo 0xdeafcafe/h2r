@@ -270,6 +270,11 @@ impl GraphRecording {
 
     /// Commit counts and the armed report only after every op and final
     /// target readback succeeded. A reset or rearming ignores late results.
+    /// The stage GPU times the frame's walk was handed.
+    pub fn set_gpu(&mut self, gpu: Option<agent_proto::frame_graph::GpuTimes>) {
+        self.stats.gpu = gpu;
+    }
+
     pub fn complete(
         mut self,
         scene_hash: u64,
@@ -404,6 +409,7 @@ pub(super) fn test_walk(probe: &'static FrameProbe, present: u64, f: impl FnOnce
         tick: 1,
         present,
         lighting: agent_proto::CaptureLighting::Retail,
+        options: Default::default(),
         scene_hash: String::new(),
         passes: 0,
         draws: 0,
@@ -413,6 +419,7 @@ pub(super) fn test_walk(probe: &'static FrameProbe, present: u64, f: impl FnOnce
         backend_draws: 0,
         submits: 0,
         e3: None,
+        gpu: None,
     };
     let Some(mut graph) = GraphRecording::begin_display_on(probe, DisplayEpoch::current(), stats) else {
         return false;
@@ -435,6 +442,7 @@ mod tests {
             tick: 14,
             present: 9,
             lighting: CaptureLighting::E3,
+            options: Default::default(),
             scene_hash: String::new(),
             passes: 0,
             draws: 0,
@@ -444,6 +452,7 @@ mod tests {
             backend_draws: 0,
             submits: 0,
             e3: None,
+            gpu: None,
         }
     }
 
@@ -669,7 +678,9 @@ mod tests {
             tick: 8,
             present: 8,
             lighting: CaptureLighting::Retail,
+            options: Default::default(),
             e3: None,
+            gpu: None,
             render_passes: 0,
             backend_draws: 0,
             submits: 0,

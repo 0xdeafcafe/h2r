@@ -196,7 +196,8 @@ struct XvsUniforms {
     // constants use; z: depth full scale (65535 for D16, 16777215 for D24);
     // w: guest pixels taken off x (0 unless the target is scaled).
     viewport: vec4f,
-    // x, y: depth clip range. z: 0 off, 1 cull, 2 clamp.
+    // x, y: depth clip range (x below 0: the program's z row is a clip
+    // plane, with z 1). z: 0 off, 1 cull, 2 clamp.
     // w: guest pixels taken off y.
     clip: vec4f,
     ui_transform: vec4f,
@@ -332,6 +333,14 @@ fn xvs_fixup(p: vec4f) -> vec4f {
         // nothing there.
         let lo = xvs.clip.x;
         let hi = xvs.clip.y;
+        // A range that starts below 0 is the oblique clip (`OBLIQUE_LO`):
+        // the program's z row is a clip-plane row (a distance scaled to
+        // depth units, 0 on the plane, w at the far side), so z is its
+        // own and the rasterizer's 0 <= z <= w clip keeps what lies on
+        // the plane's side. The ocean's mirror draws with it.
+        if (lo < 0.0 && xvs.clip.z == 1.0) {
+            return vec4f(n.xy * w, p.z, w);
+        }
         let z = select(hi / (hi - lo) * (w - lo), 0.5 * w, xvs.clip.z == 2.0);
         return vec4f(n.xy * w, z, w);
     }

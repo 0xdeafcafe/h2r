@@ -58,12 +58,12 @@ mod tests {
         let mut l = Ledger::new();
         l.record(0);
         l.record(0);
-        let mut ns = [0u64; 29];
+        let mut ns = [0u64; engine::sim_tick::SYSTEMS.len()];
         ns[0] = 500;
         ns[1] = 250;
         l.finish_tick(7, &ns, 1_000);
         let r = reply(&l, Default::default());
-        assert_eq!((r.tick, r.ticks, r.phases.len()), (7, 1, 29));
+        assert_eq!((r.tick, r.ticks, r.phases.len()), (7, 1, engine::sim_tick::SYSTEMS.len()));
         assert_eq!(r.phases[0].entry, "0x0014d3a0");
         assert_eq!((r.phases[0].owner.as_str(), r.phases[0].calls), ("rust", 2));
         assert_eq!((r.phases[0].ns, r.phases[0].last_ns, r.phases[1].ns), (500, 500, 250));

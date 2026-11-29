@@ -1,4 +1,4 @@
-//! Tick phase 9, `0x138c10` (`input_record_apply` in the driver's table):
+//! Tick phase 9, `0x138c10` (`cluster_visibility` in the driver's table):
 //! the engine's side of the tick's cluster sets. Each set is a bit per
 //! cluster of the structure BSP `[0x4e0348]` (`+0x9c` clusters, `+0x58` the
 //! potentially visible rows): the players' set `E+0x1138`, the second set
@@ -33,7 +33,7 @@ use sim_game::clusters::{Rows, Set, State, WORDS, Which, words};
 /// The phase's guest entry.
 pub const ENTRY: u32 = 0x0013_8c10;
 /// The game engine globals pointer.
-pub const ENGINE: u32 = crate::post_game::ENGINE;
+pub const ENGINE: u32 = crate::game_seam::engine::ENGINE;
 /// The structure BSP pointer.
 pub const BSP: u32 = 0x004e_0348;
 /// The objects pool pointer.

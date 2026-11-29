@@ -652,6 +652,7 @@ pub fn compile_screen(look: &ScreenLook, microcode: &[u8]) -> Result<ScreenProgr
         input_fetch: [shaders::vsh::InputFetch::Float; 16],
         w_buffer: false,
         shadow: [None; 4],
+        sharp_shadow: 0,
         view: crate::program::ViewGiven {
             stage: "screen passes",
             mask: crate::program::SCREEN_GIVEN,

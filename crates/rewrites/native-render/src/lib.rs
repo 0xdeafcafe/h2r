@@ -49,6 +49,8 @@ pub mod weather_quad;
 #[cfg(feature = "gpu")]
 pub mod cinematic_gpu;
 #[cfg(feature = "gpu")]
+pub mod smaa;
+#[cfg(feature = "gpu")]
 pub mod decal_gpu;
 pub mod decorators;
 #[cfg(feature = "gpu")]
@@ -146,6 +148,8 @@ pub mod program;
 #[cfg(feature = "gpu")]
 pub mod lighting;
 #[cfg(feature = "gpu")]
+pub mod options;
+#[cfg(feature = "gpu")]
 pub mod render_scale;
 #[cfg(feature = "gpu")]
 pub mod renderer;
@@ -203,6 +207,8 @@ pub use scene_extract::layer_sort;
 
 #[cfg(feature = "gpu")]
 pub use lighting::Lighting;
+#[cfg(feature = "gpu")]
+pub use options::RenderOptions;
 #[cfg(feature = "gpu")]
 pub use frame_owner::FrameOwner;
 #[cfg(feature = "gpu")]

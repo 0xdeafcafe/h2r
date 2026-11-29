@@ -1,11 +1,14 @@
 //! The effects phase of the tick, independent of guest memory
 //! (docs/engine/effects-parts.md).
 //!
+//! - [`table`]: the effects pool (`Effect` records, the world's effects
+//!   store) and [`rows`], what the walk's row reaches in the `World`.
 //! - [`walk`]: the effect array walk of the phase entry `0x176e40`, in
-//!   retail order. `engine::sim_effects::phase` runs it from the tick
-//!   driver, so the driver makes no guest call for the phase.
-//! - [`bodies`]: the cull `0x179730` and the delete `0x1774f0` the walk
-//!   calls, `async` over hosts whose methods are their guest calls.
+//!   retail order, over the pool. `engine::effects_seam` runs it as a
+//!   `World` row, so the driver makes no guest call for the phase.
+//! - [`bodies`]: the alive test `0x1794e0`, the cull `0x179730` and the
+//!   delete `0x1774f0` the walk calls, `async` over hosts whose methods
+//!   are their guest calls.
 //! - [`parts`]: the part creation switch `0x17a8a0` names each part's class
 //!   by its tag group, and whether it touches the sim.
 //! - [`damage`]: a damage part's record (`0x88` bytes), built exactly as
@@ -35,8 +38,11 @@ pub mod light;
 pub mod object;
 pub mod parts;
 pub mod random;
+pub mod rows;
 pub mod scene;
 pub mod sound;
+pub mod table;
 pub mod walk;
 
 pub use parts::{Part, PartClass};
+pub use table::{Effect, EffectTable};

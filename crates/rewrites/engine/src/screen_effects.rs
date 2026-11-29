@@ -188,6 +188,55 @@ pub fn gated(mem: &dyn GuestMemory) -> Result<bool, Error> {
     full_screen_single_view(mem)
 }
 
+/// One entry of the scenario's screen-effect block as the loop reads it,
+/// drawn or not: for `render.scene` to say why an entry did not draw.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Entry {
+    /// Its index in the block.
+    pub entry: u32,
+    /// The `egor` tag datum (`+0x14`, -1 for none).
+    pub datum: u32,
+    /// Its two function indices (`+0x20`, `+0x22`; 0xffff for none).
+    pub functions: [u16; 2],
+    /// Each function's state input (`[state + 4]`, f32 bits; 0 for none).
+    pub inputs: [u32; 2],
+    /// Each function's value ([`function_value`], f32 bits; 0 for none).
+    pub values: [u32; 2],
+}
+
+/// Every entry of the block with its function indices, state inputs and
+/// values (none without a scenario), bounded as [`drawn`] is. The gates are
+/// not applied: see [`gated`].
+pub fn entries(mem: &dyn GuestMemory, mxcsr: u32, control: u16) -> Result<Vec<Entry>, Error> {
+    let scenario = mem.u32(SCENARIO)?;
+    if scenario == 0 {
+        return Ok(Vec::new());
+    }
+    let count = mem.u32(scenario.wrapping_add(SCENARIO_SCREEN_EFFECTS))? as i32;
+    let base = mem.u32(scenario.wrapping_add(SCENARIO_SCREEN_EFFECTS + 4))?;
+    let states = mem.u32(FUNCTION_STATE)?;
+    let mut out = Vec::new();
+    for i in 0..count.max(0) as u32 {
+        if i >= MAX_ENTRIES {
+            return Err(Error::Unbounded);
+        }
+        let e = base.wrapping_add(i * ENTRY_SIZE);
+        let functions = [mem.u16(e.wrapping_add(0x20))?, mem.u16(e.wrapping_add(0x22))?];
+        let mut inputs = [0; 2];
+        let mut values = [0; 2];
+        for (k, &idx) in functions.iter().enumerate() {
+            if idx != 0xffff {
+                let index = i32::from(idx as i16);
+                let state = (index as u32).wrapping_shl(5).wrapping_add(states).wrapping_add(4);
+                inputs[k] = mem.u32(state)?;
+                values[k] = function_value(mem, index, mxcsr, control)?;
+            }
+        }
+        out.push(Entry { entry: i, datum: mem.u32(e.wrapping_add(0x14))?, functions, inputs, values });
+    }
+    Ok(out)
+}
+
 /// The most entries [`drawn`] walks.
 pub const MAX_ENTRIES: u32 = 256;
 
@@ -344,6 +393,41 @@ mod tests {
         m.set_u32(0x004b_a04c, 1).unwrap();
         m.set_u32(VIEW_KIND, 6).unwrap();
         assert!(drawn(&m, 0x1f80, 0x27f).unwrap().is_empty());
+    }
+
+    #[test]
+    fn every_entry_reports_its_functions_inputs_and_values() {
+        let mut m = world();
+        m.set_u32(SCEN + SCENARIO_SCREEN_EFFECTS, 3).unwrap();
+        m.set_u32(SCEN + SCENARIO_SCREEN_EFFECTS + 4, EFFECTS).unwrap();
+        let entry = |m: &mut FlatMemory, i: u32, datum: u32, a: u16, b: u16| {
+            let e = EFFECTS + i * ENTRY_SIZE;
+            m.set_u32(e + 0x14, datum).unwrap();
+            m.set_u16(e + 0x20, a).unwrap();
+            m.set_u16(e + 0x22, b).unwrap();
+        };
+        entry(&mut m, 0, 0xe001_0002, 0, 0xffff);
+        entry(&mut m, 1, u32::MAX, 0xffff, 0xffff);
+        entry(&mut m, 2, 0xe005_0006, 1, 2);
+        let got = entries(&m, 0x1f80, 0x27f).unwrap();
+        // Skipped entries (no datum, no function) are listed too.
+        assert_eq!(got.len(), 3);
+        assert_eq!(
+            got[0],
+            Entry {
+                entry: 0,
+                datum: 0xe001_0002,
+                functions: [0, 0xffff],
+                inputs: [0.5f32.to_bits(), 0],
+                values: [1.0f32.to_bits(), 0],
+            }
+        );
+        assert_eq!((got[1].datum, got[1].functions, got[1].values), (u32::MAX, [0xffff; 2], [0; 2]));
+        assert_eq!(got[2].inputs, [0.25f32.to_bits(), 1.0f32.to_bits()]);
+        assert_eq!(got[2].values, [0.75f32.to_bits(), 15.0f32.to_bits()]);
+        // No scenario: none.
+        m.set_u32(SCENARIO, 0).unwrap();
+        assert!(entries(&m, 0x1f80, 0x27f).unwrap().is_empty());
     }
 
     #[test]

@@ -17,7 +17,7 @@
 //!
 //! ```sh
 //! H2_XBE=/abs/path/default.xbe cargo test -p native-render --features differential \
-//!     --test model_rows_differential -- --nocapture
+//!     --test it model_rows_differential:: -- --nocapture
 //! ```
 
 #![cfg(feature = "differential")]

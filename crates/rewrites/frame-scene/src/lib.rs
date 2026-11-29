@@ -45,7 +45,7 @@ pub use carried::{
 pub use decorator::{DecoratorCounts, DecoratorDraw, DecoratorInstance};
 pub use late::{
     DeviceFog, FOG_WORDS, FogState, LateCounts, LateInput, LateLayer, LateMaterial, LatePart,
-    PostEffect, PostParams, WaterState,
+    PostEffect, PostFunction, PostParams, WaterState,
 };
 pub use layer::{
     LayerInputs, LayerItem, LayerObjectRefusal, LayerOwner, LayerPass, PRT_FIRST_CONSTANT,

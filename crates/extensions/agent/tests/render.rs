@@ -35,6 +35,7 @@ fn walk(present: u64) {
         tick: 1,
         present,
         lighting: CaptureLighting::Retail,
+        options: Default::default(),
         scene_hash: String::new(),
         passes: 0,
         draws: 0,
@@ -44,6 +45,7 @@ fn walk(present: u64) {
         backend_draws: 0,
         submits: 0,
         e3: None,
+        gpu: None,
     };
     let mut graph = GraphRecording::begin_display_on(&PROBE, DisplayEpoch::current(), stats).expect("armed");
     graph.pass(|| "SceneColour".into(), || Some("SceneDepth".into()));

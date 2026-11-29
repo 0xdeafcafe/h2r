@@ -128,6 +128,17 @@ impl native_render::stage::Stage for MirroredSky {
     }
 }
 
+/// The ocean's mirror of the open view: the frame's op that, with
+/// Reflections at Planar, draws the view's opaque world and objects again
+/// on the reflection's target under `words` (the reflection pushes it
+/// after binding and clearing the target, before its sky).
+pub(super) fn mirror(words: &[u32; 48], height: f32, builder: &mut SceneBuilder) {
+    let (_, view) = builder.open().expect("one_frame: ocean mirror view");
+    native_render::stage::frame_builder().push(native_render::stage::FrameOp::Mirror {
+        view: view.key.view, words: Box::new(*words), height,
+    });
+}
+
 pub(super) fn draw(glue: &Glue, mem: &dyn GuestMemory, mode: TagId, inputs: frame_scene::LayerInputs, mirror: Option<&[u32; 48]>, builder: &mut SceneBuilder) {
     let Some((models, _)) = glue.load(mem) else {
         // The selected sky without its model: the map load has it resident

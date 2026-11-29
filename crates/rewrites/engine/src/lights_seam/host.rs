@@ -90,7 +90,7 @@ impl<'a> RowHost<'a> {
     }
 
     async fn go(&self, callee: &Callee, call: GuestCall) -> Regs {
-        self.c.call(callee, call).await.unwrap_or_else(|e| panic!("lights: {}: the guest call failed: {e}", callee.name))
+        self.c.call_shared(callee, call).await.unwrap_or_else(|e| panic!("lights: {}: the guest call failed: {e}", callee.name))
     }
 
     fn u32_at(&self, addr: u32) -> u32 {

@@ -38,7 +38,7 @@ pub const HISTORY_LAST: u32 = 0x0021_9430;
 /// The game time; `+2` its rate (`i16`), `+8` its tick.
 pub const TIME: u32 = guest_layout::points::GAME_TIME.base;
 /// The game engine globals; `+8` the game's kind (1 local).
-pub const ENGINE: u32 = crate::post_game::ENGINE;
+pub const ENGINE: u32 = crate::game_seam::engine::ENGINE;
 /// Seconds between the walks.
 pub const PERIOD: u32 = 0x0045_e028;
 /// The scenario-side globals: `+0xc0` a count, `+0xc4` the block.

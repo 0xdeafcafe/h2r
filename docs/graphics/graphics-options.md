@@ -1,8 +1,8 @@
 # Graphics options: menu rows for modern rendering
 
-Status: Design. Retail rendering and the parts named "Partly built" below exist in `native-render`; no row selects any of them, and `frame_graph::walk` panics on `Lighting::E3`.
-Code: none yet. It builds on `crates/rewrites/native-render/src/lighting.rs` (`Lighting`, `shadow_scale`), `frame_graph.rs` (`walk`), `frame_graph/shadows.rs`, `sun_tiles_gpu.rs`, `light_choice.rs`, `cone_shadows.rs`, `crates/formats/shaders/src/psh/shadow.rs`, `crates/rewrites/render-bridge/src/water_end/ocean/reflection.rs`, `crates/platform/gfx/src/translate.rs` (`SamplerKey::from_stage`), `crates/extensions/game/src/setting_defs.rs` and `setting_feed.rs`. Tests: none yet.
-Switch: `H2_LIGHTING` (`retail`), launch only today; this design makes it the Lighting row's lock and adds the variables in "The rows", listed in [switches.md](../runtime/switches.md) when built.
+Status: Slices 1 (the page), 2 (Measure), 3 (Texture Filtering), 4 (Shadows: High), 5 (Lighting: E3), 7 (Reflections: Planar) and 9 (Edge) are built; the other stages are not. Retail rendering and the parts named "Partly built" below exist in `native-render`. The page offers only the built values; a value with no stage panics by name in `frame_graph::walk` (`RenderOptions::unbuilt`).
+Code: `crates/rewrites/native-render/src/options.rs` (`RenderOptions`, `Preset`), `frame_graph.rs` (`walk`), `renderer.rs`, `frame_owner.rs`; `crates/extensions/game/src/graphics_options.rs` (the Defs, the preset), `render_glue.rs` (`render_options`), `video_screen.rs` (the Graphics row), `content/ui/settings/graphics.yaml`; `render.capture {options}` in `agent-proto` and `agent`. It builds on `crates/rewrites/native-render/src/lighting.rs` (`Lighting`, `shadow_scale`), `frame_graph.rs` (`walk`), `frame_graph/shadows.rs`, `sun_tiles_gpu.rs`, `light_choice.rs`, `cone_shadows.rs`, `crates/formats/shaders/src/psh/shadow.rs`, `crates/rewrites/render-bridge/src/water_end/ocean/reflection.rs`, `crates/platform/gfx/src/translate.rs` (`SamplerKey::from_stage`), `crates/extensions/game/src/setting_defs.rs` and `setting_feed.rs`. Tests: `options::tests`, `graphics_options::tests`, `setting_feed::tests` (the Graphics tests), `video_screen::tests`, `render_probe::frame::tests`, `private_capture::tests`, `world_layers_gpu::frame_graph`.
+Switch: `H2_LIGHTING` is the Lighting row's lock; the other variables of "The rows" are listed in [switches.md](../runtime/switches.md).
 
 A Graphics page of setting rows that turn on modern rendering in the native renderer: sharper and more shadows, the renderer's own lights, real reflections, edge anti-aliasing, anisotropic filtering and contact shade. Each row is a `settings::Store` setting fed to a settings page in package data ([adding-ui.md](../game/adding-ui.md), "Add a setting row"), read by the render thread at a frame boundary. The rule that must hold: every row is render-only. The scene, the guest and the simulation are the same at every value, so `render.scene`'s hash and `sim.hashes` do not move with the rows, and films, snapshots and co-op peers do not carry them.
 
@@ -13,14 +13,14 @@ The aim is retail's look drawn with a modern pipeline: each option keeps the mat
 | Row | Values (default first: see "Decisions" 1) | Store key | Variable | Replaces | What it draws | GPU ms, M3 at 4x | State |
 |---|---|---|---|---|---|---:|---|
 | Graphics (preset) | Retail, Enhanced, Custom | `graphics.preset` | `H2_GRAPHICS` | nothing | sets the rows below; Custom when one differs from both presets | 0 | Design |
-| Lighting | Retail, E3, Dynamic | `graphics.lighting` | `H2_LIGHTING` | `H2_LIGHTING` (launch only, no row) | Retail: the guest's ranked lights. E3: the renderer's 16 chosen lights per pixel, first-person and flashlight lights. Dynamic: the live sun over split lightmaps | E3 +1.0; Dynamic +2 to 3.5 | Retail Built; E3 Partly built; Dynamic Design |
-| Shadows | Retail, High, Ultra | `graphics.shadows` | `H2_SHADOWS` | the shadow half of `Lighting::E3` (`shadow_scale`, the Sharp edge) | Retail: shadowed lights at target 9 (512), retail's 2x2 filter; object shadows as sun tiles. High: those maps as atlas tiles at `shadow_scale`, the Sharp edge, the flashlight casts. Ultra: High, and every chosen cone casts (no-shadow flag ignored, 4 a frame) | High +0.4; Ultra +0.8 | Retail Built; High, Ultra Partly built |
-| Reflections | Retail, Planar, Full | `graphics.reflections` | `H2_REFLECTIONS` | nothing | Retail: the ocean's mirrored sky, materials' own cubes. Planar: the ocean's mirror draws the opaque world and objects too. Full: Planar, and environment-map passes trace the depth buffer before their cube | Planar +1 to 3 on ocean views; Full +1 to 2.5 more | Retail Built; Planar, Full Design |
-| Anti-Aliasing | Off, Edge | `graphics.anti_aliasing` | `H2_AA` | nothing | Edge: one morphological pass (SMAA 1x) on the scene before the HUD | +0.5 | Design |
-| Texture Filtering | Retail, 4x, 8x, 16x | `graphics.texture_filtering` | `H2_ANISO` | nothing | raises the anisotropy clamp on plain image fetches | +0.3 to 1.0 | Design |
+| Lighting | Retail, E3, Dynamic | `graphics.lighting` | `H2_LIGHTING` | `H2_LIGHTING` (once launch only; now the row's lock) | Retail: the guest's ranked lights. E3: the renderer's 16 chosen lights per pixel, first-person and flashlight lights. Dynamic: the live sun over split lightmaps | E3 +1.0; Dynamic +2 to 3.5 | Retail, E3 Built; Dynamic Design |
+| Shadows | Retail, High, Ultra | `graphics.shadows` | `H2_SHADOWS` | the shadow half of `Lighting::E3` (`shadow_scale`, the Sharp edge) | Retail: shadowed lights at target 9 (512), retail's 2x2 filter; object shadows as sun tiles. High: those maps at `shadow_scale`, the Sharp edge. Ultra: High, and every chosen cone casts (no-shadow flag ignored, 4 a frame) | High +0.4; Ultra +0.8 | Retail, High Built; Ultra Partly built |
+| Reflections | Retail, Planar, Full | `graphics.reflections` | `H2_REFLECTIONS` | nothing | Retail: the ocean's mirrored sky, materials' own cubes. Planar: the ocean's mirror draws the opaque world and objects too. Full: Planar, and environment-map passes trace the depth buffer before their cube | Planar +1 to 3 on ocean views; Full +1 to 2.5 more | Retail, Planar Built; Full Design |
+| Anti-Aliasing | Off, Edge | `graphics.anti_aliasing` | `H2_AA` | nothing | Edge: one morphological pass (SMAA 1x) on the scene before the HUD | +0.5 | Built |
+| Texture Filtering | Retail, 4x, 8x, 16x | `graphics.texture_filtering` | `H2_ANISO` | nothing | raises the anisotropy clamp on plain image fetches | +0.3 to 1.0 | Built |
 | Ambient Occlusion | Off, Contact | `graphics.ambient_occlusion` | `H2_AO` | nothing | screen-space occlusion around objects only, multiplied into the baked light | +1 to 1.5 | Design |
 
-All costs are **Estimate** or **Guess** per display frame at 2560x1920 (4.92 M pixels) on a base M3, against 16.7 ms at 60 fps, from the notes in "Evidence". No stage has a GPU timestamp yet, and the retail frame's own GPU time at 4x on the native renderer is not measured; slice 2 measures both before a default changes.
+All costs are **Estimate** or **Guess** per display frame at 2560x1920 (4.92 M pixels) on a base M3, against 16.7 ms at 60 fps, from the notes in "Evidence". Every graph stage has a GPU timestamp pair (`gpu` in `render.frame` and `render.stats`, [agent-api-render.md](../runtime/agent-api-render.md)), but the retail frame's own GPU time at 4x on the lab laptop is not yet recorded in a note; that is measured before a default changes.
 
 Value names follow [settings-menu.md](../game/settings-menu.md), "Placement and naming": the file key is the label in lower case with underscores (`anti_aliasing`, `texture_filtering`), a value name its label (`retail`, `high`, `4x`). Every row is `Scope::View`, `Tier::User`, `Apply::Live` except Lighting's Dynamic, which needs its bake loaded and applies at the next map (`Apply::NextMap`, the row shows "(next map)"). `H2_LIGHTING`'s review values `relight-on` and `relight-off` ([relighting-review.md](relighting-review.md)) stay launch values with no row.
 
@@ -57,7 +57,7 @@ The game view's ops are retail's layers in order (`render_bridge::one_frame`, [e
 
 ### The options reach the frame
 
-`native_render::options::RenderOptions` (**Design**) is a small `Copy` value holding one field per row, `Lighting` included. It replaces the `lighting: Lighting` that `Renderer` reads once at launch and passes to `frame_graph::walk`. The render thread reads the store's values at each display frame's start, so a change lands between frames and never inside one. `FrameReport` and the agent API name the options a frame was drawn with.
+`native_render::options::RenderOptions` is a small `Copy` value holding one field per row, `Lighting` included. It replaces the `lighting: Lighting` that `Renderer` reads once at launch and passes to `frame_graph::walk`. The render thread reads the store's values at each display frame's start, so a change lands between frames and never inside one. `FrameReport` and the agent API name the options a frame was drawn with.
 
 - `render.capture` takes `options: {lighting, shadows, ...}` beside today's `lighting`; a missing field is the setting's value. Two captures of one tick go to `render.compare`.
 - `render.frame` reports each inserted stage with its draws and, from slice 2, its GPU time.
@@ -68,8 +68,10 @@ The game view's ops are retail's layers in order (`render_bridge::one_frame`, [e
 | Value | Technique | Code |
 |---|---|---|
 | Retail | the guest's ranking (`light_gather::visible::from_handles`), layers 12 and 13 per light ([native-lights.md](native-lights.md), "The light pass in the one frame") | built |
-| E3 | the 16 highest-scoring candidates (`LIT_CAP`), the material's own layer-12 and 13 passes, the first-person set, the flashlight ([e3-lighting-lights.md](e3-lighting-lights.md)) | `light_choice` built and tested; not called by the one frame |
+| E3 | the 16 highest-scoring candidates (`LIT_CAP`), the material's own layer-12 and 13 passes, the first-person set, the flashlight ([e3-lighting-lights.md](e3-lighting-lights.md)) | `light_choice` chooses; `walk` counts it; the lights beyond the guest's and the first-person set are stages of E3 frames alone |
 | Dynamic | the sun subtracted offline from each lightmap and added back under three 2048 cascades ([dynamic-lighting.md](dynamic-lighting.md)); later the indirect term solved live ([live-gi.md](live-gi.md)) | the offline split partly built; runtime Design |
+
+E3 is drawn from two places. The frame step chooses for the open game view, once its candidates are in the scene (`render_bridge::native_lights::chosen::beyond_guest`, the view's share from `light_choice::share_of`), and pushes one stage of E3 alone (`Stage::lighting_only`) for each lit light the guest did not draw, over the structure and objects its sphere meets (`Glue::frame_light_items`). After the first-person view's own draw it pushes the same for the first-person set the guest's pass did not record and that reaches the eye (`chosen::first_person::lights`, `Glue::first_person_light_items`), over that view's parts. `walk` chooses again from the sealed scene (`light_choice::choose`) and reports `FrameReport::e3` (`lights_lit`, `lights_over_cap`, `lights_beyond_guest`, the draws of the E3-only stages), which `render.frame` shows as `e3`. A frame drawn under Retail skips the stages and reports no `e3`; the scene and its hash do not change. A chosen light draws its unshadowed constants; one with none, or a shader gel, is not drawn.
 
 Retail data used: the light datum array and definitions, the materials' layer-12 and 13 passes, the sky's light direction, the lightmap pages. E3 adds no shading maths; Dynamic changes only the layer-3 lightmap fetch.
 
@@ -80,10 +82,12 @@ The shadow map kind stays retail's: depth maps compared per receiver ([e3-lighti
 | Value | Local lights | Objects under the sun | The edge |
 |---|---|---|---|
 | Retail | the guest's shadowed lights at target 9 (512), layers 10, 11, 14 | sun tiles: one depth tile per caster, 128 to 2048 texels in a 4096 atlas, up to 32 casters ([native-shadows.md](native-shadows.md), "The object shadows in the one frame") | Retail (NV2A 2x2) for lights; Sharp for sun tiles |
-| High | the same lights replayed as atlas tiles at `shadow_scale` (1024 at 1x and 2x, 2048 at 4x; the flashlight at least 2048) | as Retail | Sharp: four bilinear comparison taps, then a one-pixel ramp ([e3-lighting.md](e3-lighting.md), "The edge") |
+| High | the same lights' maps drawn at `shadow_scale`: the map target (target 9) is made at least twice the guest's size, so 1024 at 1x and 2x and 2048 at 4x | as Retail | Sharp: four bilinear comparison taps, then a one-pixel ramp ([e3-lighting.md](e3-lighting.md), "The edge") |
 | Ultra | High, plus each chosen cone the content flagged off, `SHADOW_CAP` (4) a frame; spheres never cast ([e3-lighting-cones.md](e3-lighting-cones.md)) | as Retail | Sharp |
 
 Cascaded sun maps over the world are not a Shadows value: the level's sun shadow is baked into the lightmap, and a live one only replaces it when the lightmap's sun is split out, which is Lighting's Dynamic. With Dynamic on, the cascades and the sun tiles share one atlas (e3-lighting.md, "How it works", the one atlas row).
+
+High changes two things in the one frame and nothing the guest draws. `Targets::set_shadow_floor` (`frame_graph/targets.rs`) makes target 9 and the slot that aliases it at least `shadow_scale` times the guest's size, and every map's viewport and freeze follow the target's size (`native_lights_glue/host/shadow.rs`, `frozen_size`). Each layer-11 receiver whose pass compares a depth map is compiled twice by the light worker (`materials.rs`): with retail's filter, and with `PixelOptions::sharp_shadow` (`shadow_look::compile_receiver`'s `sharp`). `ExternalAttachments::sharp_shadows` picks which a frame draws (`Compiled::edge`), so one sealed frame draws either, and `render.capture {options: {shadows}}` differs from Retail only near shadow edges and at 1x in the map's resolution. A map is drawn into the target's own region and frozen per light, in the guest's order, not into a shared atlas; the sun's atlas and the local lights share one only with Dynamic. The flashlight's larger map is not drawn.
 
 Shadows and Lighting are independent: Ultra with Retail lighting shadows the guest's chosen cones; E3 with Retail shadows lights the renderer's 16 with the guest's shadows. `shadow_scale` takes the Shadows value in place of `Lighting`.
 
@@ -103,7 +107,18 @@ flowchart LR
 | Value | Technique | Where |
 |---|---|---|
 | Retail | the ocean's reflection: the sky drawn into target `0x15` from the camera mirrored about the water height, at the retail window (256 by 512) (`water_end::ocean::reflection`); every other reflection is the material's cube map in layer 8 | built |
-| Planar | the ocean's mirror draws, after the sky, the view's opaque world and object stages again with the mirrored camera, an oblique near plane at the water height (no clip planes in the translated programs) and the target sized to the view's render scale | a graph stage replaying the view's opaque `FrameOp`s with a camera override (`Cameras`) |
+| Planar | the ocean's mirror draws, before the sky, the view's opaque world and object stages again with the mirrored camera, an oblique clip at the water height and the target at the view's render scale | built: `FrameOp::Mirror`, which the reflection pushes after clearing target `0x15`; `frame_graph::mirror` replays the view's opaque stages that `Stage::mirrors` (`WorldPass`, `ObjectsPass`) |
+
+Planar's replay, in the order the reflection draws it:
+
+1. The target's depth is cleared (the reflection binds a colour with no depth).
+2. Each opaque stage of the view that mirrors records again with `c[0..12]` the reflection's mirrored words, the guest size 512 by 256 and the view's own target size. The world draws its selection with no GPU cull (the cull's frustum and pyramid are the view's), the objects draw their planned draws.
+3. The camera's basis is mirrored, so winding reverses: the world's inherited cull and each object draw's cull take the other winding (`mirror::flip_winding`); an object pipeline not yet resident is made at once.
+4. The sky draws last, depth-tested against what the replay drew.
+
+The oblique clip needs no clip plane in the translated programs. They are W-buffered, so their clip z only clips and the depth is w (`shaders::vsh`, `xvs_fixup`). The mirrored view sets `c[2]` to the row `g / 4 * (0, 0, 1, -height)`, where `g` is the length of the w row (depth units per world unit), and starts the W range at `mirror::OBLIQUE_LO` (below 0, which no real range does): `xvs_fixup` then keeps the program's own z, and the rasterizer's `0 <= z <= w` keeps the world above the plane.
+
+A point above the plane that the mirrored camera sees has z below w for any field of view under about 150 degrees, so the far side is the range's own. Stages that do not mirror (decorators, decals, lights, transparents, the first person) draw nothing in the mirror.
 | Full | Planar, plus screen-space reflections in layer 8: the colour and depth after layer 7 are copied (`snapshot_gpu::ColourCopies`, as id 5's copy is made), and a cube fetch in a layer-8 pass becomes a hierarchical march of that depth along R, falling back to the cube | a `PixelOptions` bit per stage in `shaders::psh`, as `sharp_shadow` is; the copy stage before layer 8 |
 
 The fetch is replaced and nothing after it, so the material's tint, mask and Fresnel combiners still weigh the reflection, and a surface with no layer-8 pass never reflects. What Full cannot show: anything off screen, transparents and dynamic lights (the copy is taken before them).
@@ -114,11 +129,15 @@ Retail data used: the ocean's height and colour, the layer-8 passes and their cu
 
 ### Anti-Aliasing
 
-Edge is SMAA 1x (edge detection on luma, blend weights, neighbourhood blend): three full-screen passes after the screen effects and before the HUD, so text and HUD art stay crisp. Its area and search textures are generated at build time, not shipped art. It runs on the internal raster before the present's downsample, so it adds to the Resolution row's supersampling rather than replacing it. No motion vectors are needed, and a blended display frame is filtered like any other.
+Edge is SMAA 1x (edge detection on luma, blend weights, neighbourhood blend): three full-screen passes after the screen effects and before the HUD, so text and HUD art stay crisp. Its area and search tables are SMAA's own precomputed data (`crates/rewrites/native-render/data/smaa/`, with the project's MIT licence), and the shader (`smaa.wgsl`) is a port of its `SMAA.hlsl` at the high preset without the diagonal pattern search.
+
+The stage is `native_render::smaa`, drawn by `frame_graph::walk` after the last game view's last op. It runs on the internal raster before the present's downsample, so it adds to the Resolution row's supersampling rather than replacing it. No motion vectors are needed, and a blended display frame is filtered like any other.
 
 ### Texture Filtering
 
 The view-only override high-resolution.md designs ("Filtering, anisotropy and MSAA"): `SamplerKey::from_stage` takes the row's clamp and raises `max_anisotropy` only where the guest's min and mag filters are linear with a mip filter, the texture is an ordinary uploaded image, the format is not depth, palette index or `HILO`, the stage has no `COLORSIGN`, and the fetch is a plain projective one. Bump, normalisation, attenuation and dependent reads keep their filter, since they are data. Samplers are bind-group state in wgpu, so a change rebuilds sampler bind groups, never pipelines. Retail is the guest's own anisotropy.
+
+Code: `gfx::translate::SamplerKey::from_stage_raised` (the filter rule), `program::MaterialProgram::plain_fetch` (the stage rule: a bitmap's own image, `Project2d`, no shadow map, no `COLORSIGN`), `program::Gpu::raised_samplers` (the raised samplers, made once per clamp and bound by `textures_with`), `options::texture_filtering_clamp` (the row `walk` sets for the frame). The world, fog and screen programs bind through `Gpu`; the object-lit, light, decorator and ocean programs make their samplers when built and keep the guest's.
 
 ### Ambient Occlusion
 
@@ -158,9 +177,11 @@ settings:
       - { value: 2, label: "Ultra" }
 ```
 
+The Defs (`game::graphics_options`) hold every value of every row, so a variable or `h2 settings set` can name one; the page lists only the values whose stage is built, and the rest are comments in `graphics.yaml` until their slice. The preset row offers Retail and Custom today: Custom is shown, never chosen to any effect, and Enhanced (which writes values no stage draws yet) joins when its rows do. The preset is a setting kept equal to its rows (`graphics_options::install` listens to each row and to the preset), so the file, `h2 settings get` and the page agree. Video's Graphics row opens the page with the retail page opener (`list_class::open_page`, `0x2c83e6(page, window, slot, mask)`); the page is in the main menu's map, so a game's pause menu does not open it.
+
 **The renderer.** `RenderOptions` in `native_render::options`; `Renderer::set_options` at a frame boundary; `frame_graph::walk` takes it; each inserted stage reads its field. No guest memory, tag, scene list or tick-visible write depends on it.
 
-**The agent API.** `settings.set` changes a row in a running game; `render.capture {options}` draws one sealed scene with any options into a private target; `render.compare` diffs two. `render.stats` reports the E3, shadow and reflection counters (e3-lighting.md, "Interfaces") under one `options` block.
+**The agent API.** `settings.set` changes a row in a running game; `render.capture {options}` draws one sealed scene with any options into a private target (a row left out is the setting's value; a bad name is `INVALID_PARAMS`; the reply names the rows); `render.compare` diffs two. The request rides the private-capture path of `lighting`: `PrivateCaptureScene::draw_with` takes the rows, and a scene source that draws more than lighting overrides it. `render.frame`'s and `render.stats`' frame report names the `options` the frame was drawn with. `render.stats` reports the E3, shadow and reflection counters (e3-lighting.md, "Interfaces") under one `options` block.
 
 ## Rules and limits
 
@@ -180,15 +201,15 @@ One lane each, in order. Each lane writes code and tests; the coordinator runs t
 
 | # | Slice | Needs | Tests | Done when |
 |---:|---|---|---|---|
-| 1 | **The page.** `RenderOptions` replaces `Lighting` through `Renderer` and `walk`; Defs for all seven rows with variables as locks; `content/ui/settings/graphics.yaml` and its entry row on Video; the preset as a derived value; `render.capture {options}`. Rows whose stage is not built are not on the page yet. Delete `setting_defs::tests::no_setting_selects_the_lighting` and update settings-menu.md's Video section | adding-ui slice 3 (built) | `setting_feed::tests`: the page, `h2 settings get` and the store agree for every row; the preset reads Custom after one row changes and writes all rows on Retail and Enhanced; `options_from_store` parses every variable and refuses a bad one by name; `render.capture` with default options equals one without | a row change shows in the next `render.frame` report |
-| 2 | **Measure.** GPU timestamp queries per graph stage in `gfx`, reported by `render.frame` and `render.stats`; the retail frame at 4x on the lab laptop | 1 | unit test of the query pool's ranges; GPU test: two stages give two ordered, nonzero times | a dated note with the retail frame's per-stage GPU ms at 1x and 4x; every later slice's estimate is replaced by a measured row there |
-| 3 | **Texture Filtering.** The sampler override and its exclusions | 1 | `translate` tests: each excluded case keeps its anisotropy, a plain linear mip fetch takes the row's clamp; no pipeline is created on a change (pipeline cache count unchanged) | lab: GPU ms at 16x against Retail |
-| 4 | **Shadows: High.** Wire the guest's shadowed lights as atlas tiles at `shadow_scale` with the Sharp edge into the one frame | 1 | the existing tile and edge tests moved to the one frame's graph; GPU test: a shadowed cone's ramp is at most 1.5 px wide at 4x | `render.compare` High against Retail differs only near local-light shadow edges |
-| 5 | **Lighting: E3.** Remove `walk`'s `unimplemented!`; call `light_choice` per view; lights beyond the guest's over the structure and first-person parts | 4 | `twenty_candidates_draw_the_sixteen_highest_in_score_order_every_run` and the first-person tests through `walk`; `sim.hashes` equal at Retail and E3 | live: `e3.lights` draws above zero in an E3 capture, none in Retail |
+| 1 (built) | **The page.** `RenderOptions` replaces `Lighting` through `Renderer` and `walk`; Defs for all seven rows with variables as locks; `content/ui/settings/graphics.yaml` and its entry row on Video; the preset as a derived value; `render.capture {options}`. Rows whose stage is not built are not on the page yet. Delete `setting_defs::tests::no_setting_selects_the_lighting` and update settings-menu.md's Video section | adding-ui slice 3 (built) | `setting_feed::tests`: the page, `h2 settings get` and the store agree for every row; the preset reads Custom after one row changes and writes all rows on Retail and Enhanced; `options_from_store` parses every variable and refuses a bad one by name; `render.capture` with default options equals one without | a row change shows in the next `render.frame` report |
+| 2 (built) | **Measure.** GPU timestamp queries per graph stage in `gfx`, reported by `render.frame` and `render.stats`; the retail frame at 4x on the lab laptop | 1 | unit test of the query pool's ranges; GPU test: two stages give two ordered, nonzero times | a dated note with the retail frame's per-stage GPU ms at 1x and 4x; every later slice's estimate is replaced by a measured row there |
+| 3 (built) | **Texture Filtering.** The sampler override and its exclusions | 1 | `translate` tests: each excluded case keeps its anisotropy, a plain linear mip fetch takes the row's clamp; no pipeline is created on a change (pipeline cache count unchanged) | lab: GPU ms at 16x against Retail |
+| 4 (built) | **Shadows: High.** Wire the guest's shadowed lights as atlas tiles at `shadow_scale` with the Sharp edge into the one frame | 1 | the existing tile and edge tests moved to the one frame's graph; GPU test: a shadowed cone's ramp is at most 1.5 px wide at 4x | `render.compare` High against Retail differs only near local-light shadow edges |
+| 5 (built) | **Lighting: E3.** Remove `walk`'s `unimplemented!`; call `light_choice` per view; lights beyond the guest's over the structure and first-person parts | 4 | `twenty_candidates_draw_the_sixteen_highest_in_score_order_every_run` and the first-person tests through `walk`; `sim.hashes` equal at Retail and E3 | live: `e3.lights` draws above zero in an E3 capture, none in Retail |
 | 6 | **Shadows: Ultra.** `cone_shadows` choice and atlas slots in the one frame; the flashlight slot | 4, 5 | `a_no_shadow_cone_shadows_the_ground_in_e3_and_not_in_retail` through `walk`; a sphere never casts | live: `cones_drawn` above zero, `cones_kept` zero with the flashlight on |
-| 7 | **Reflections: Planar.** The mirrored opaque replay into target `0x15` at render scale with the oblique near plane | 1 | GPU test on an invented plane and box: the box's mirror image appears below the water line and nothing above the plane leaks under it; the retail value draws the sky alone, unchanged | live: an ocean view's Planar capture differs from Retail only inside the ocean's pixels |
+| 7 (built) | **Reflections: Planar.** The mirrored opaque replay into target `0x15` at render scale with the oblique near plane | 1 | `frame_graph::mirror` tests: the clip row is 0 on the plane, positive above and negative below; GPU test through `walk` (`planar` in `world_layers_gpu/frame_graph.rs`): Retail records the reflection's own stages alone, Planar records the view's opaque stages that mirror again, after the clear and before the sky, with the mirror's words, the oblique range and target `0x15`'s size, and no stage of another view or slot; `shaders` test: the oblique range keeps the program's z | live: an ocean view's Planar capture differs from Retail only inside the ocean's pixels |
 | 8 | **Reflections: Full.** The colour and depth copy before layer 8; the SSR bit in `shaders::psh` for cube fetches | 7 | golden WGSL for a layer-8 program with and without the bit; GPU test: a box in front of an invented mirror material shows in it, and with the box off screen the cube shows | live: GPU ms of the copy and the march at 4x |
-| 9 | **Anti-Aliasing: Edge.** SMAA 1x passes before the HUD | 1 | GPU test: a slanted invented edge has intermediate values after the pass, a flat field is unchanged, the HUD's pixels are unchanged | lab: GPU ms at 4x |
+| 9 (built) | **Anti-Aliasing: Edge.** SMAA 1x passes before the HUD | 1 | GPU test: a slanted invented edge has intermediate values after the pass, a flat field is unchanged, the HUD's pixels are unchanged | lab: GPU ms at 4x |
 | 10 | **Ambient Occlusion: Contact.** The masked occlusion stage after layer 5 | 1 | GPU test: an invented box on a plane darkens the plane at its foot and leaves a bare corner of the level untouched; additive layers drawn after are not darkened | live: a capture pair under a vehicle |
 | 11 | **Defaults.** Every row Retail (Decisions 1); the preset's Enhanced column from slice 2's numbers | 2 to 9 | `setting_defs` test of each default | the owner's pick is the default |
 
@@ -218,16 +239,16 @@ Labels as [dynamic-lighting.md](dynamic-lighting.md), "Evidence labels", with **
 | SMAA 1x: about 12 taps a pixel over 4.92 M pixels, 0.5 ms | **Guess** | the tap price above |
 | Anisotropic 16x: up to 16 taps on oblique surfaces only | **Guess** | no measurement |
 | Planar: the opaque block again at half the view's pixels | **Guess** | the retail opaque block's GPU time is not measured (slice 2) |
-| `frame_graph::walk` panics on `Lighting::E3`; object shadows are sun tiles in every mode | **Code** | `crates/rewrites/native-render/src/frame_graph.rs`, `frame_graph/shadows.rs` |
+| Object shadows are sun tiles in every mode | **Code** | `crates/rewrites/native-render/src/frame_graph.rs`, `frame_graph/shadows.rs` |
 | `light_choice` and `cone_shadows` have no caller outside their tests and `sun_casters` | **Code** | `crates/rewrites/native-render/src/` |
-| The ocean's reflection draws only the sky, mirrored | **Code** | `crates/rewrites/render-bridge/src/water_end/ocean/reflection.rs` |
+| The ocean's reflection draws the sky, mirrored, and with Planar the opaque world and objects before it | **Code** | `crates/rewrites/render-bridge/src/water_end/ocean/reflection.rs`, `crates/rewrites/native-render/src/frame_graph/mirror.rs` |
 | Layer 8 is the additive environment map, 977 passes | **E** | [e3-lighting.md](e3-lighting.md), "Pass taxonomy: the layers" |
 
 ## Not verified
 
 - That every layer-8 pass fetches its reflection through a cube stage the translator can recognise, and which water shaders' reflections are layer 8.
 - The share of a frame's pixels with a layer-8 pass, which sets Full's cost.
-- That an oblique near plane keeps the translated programs' W-buffer depth correct in the mirror.
+- That the oblique clip leaves every opaque program's W-buffer depth correct in the mirror, and that every opaque world pass inherits the device's cull (one that sets its own cull keeps its winding in the mirror).
 - That Contact's mask from object spheres is tight enough on vehicles and does not halo bipeds.
 - Every cost above, and the retail frame's GPU time at 4x on the native renderer.
 

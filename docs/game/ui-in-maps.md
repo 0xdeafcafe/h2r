@@ -22,11 +22,16 @@ Every screen in `ui_kit::screens::NAMES` is a `wgit` tag in the maps the game re
 level-picture rewrites. The cache in `<data>/packages/cache/` names each
 map with the base digest and the package build key. The key covers the
 design and every screen and edit file named in the manifest. The
-receipt records the output's digest and tag counts.
+receipt records the output's digest and tag counts. The key also holds
+`workspace::BUILDERS_VERSION`, bumped with any change to what a builder
+writes (`inject`, `retail_edits`), so a code fix never reads a stale map.
 
 `h2 ui inject [--map mainmenu|shared|single_player_shared] [--disc disc.iso] [--data DIR]`
 builds or reads the cached map for the baked UI package, prints the
-cache path and tag counts, and runs the `h2 ui --all` checks.
+cache path and tag counts, walks the `goof` the way the game reads it
+(pages, `sily` refs and options as `community_variants::offered`; built-ins
+and pairs as `0x149f88`; it prints `goof ok: ...` or the block that fails, by
+name and address), and runs the `h2 ui --all` checks.
 
 ### Editing
 

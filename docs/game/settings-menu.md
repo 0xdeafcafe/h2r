@@ -232,8 +232,12 @@ does nothing. A bad variable is reported and ignored, so the saved value is
 used. Above 30, the frame rate redraws the newest game frame more often
 ([high-framerate.md](high-framerate.md)). Headless runs (`h2 run`) have none of it.
 
-Video has no Lighting row, and no setting or file key selects the lighting:
-the native renderer draws the game's own.
+The **Graphics** row below LOD Distance opens the Graphics page
+([graphics-options.md](../graphics/graphics-options.md)), a `goof` page of
+ours that lists the rendering rows (preset, Lighting, Shadows, Reflections,
+Anti-Aliasing, Texture Filtering, Ambient Occlusion). B returns to Video. The
+page offers only the values whose stage is built. In a game the row says the
+page is in the main menu's map and does not open it.
 
 Code: the rows are `Def`s in `crates/extensions/game/src/setting_defs.rs` with a `menu` naming
 the screen; `game::video_screen::model` builds the screen as
@@ -243,7 +247,7 @@ the screen; `game::video_screen::model` builds the screen as
 the hooks registered by `layout_glue::install` ask that model for counts,
 texts and presses. `h2 play` reads the saved frame rate, resolution, HUD position,
 LOD distance and mute button when no flag or variable sets them. Tests:
-`setting_defs::tests::no_setting_selects_the_lighting` and `video_screen`'s tests for the Video rows, their exact
+`video_screen`'s tests for the Video rows, their exact
 labels and values, and saving live changes.
 
 ### How the screen is made (Local, static reading of the retail XBE)

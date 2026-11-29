@@ -31,14 +31,14 @@ impl Stage for Probe {
     }
 }
 
-fn frame(ops: Vec<FrameOp>) -> Frame {
+pub(super) fn frame(ops: Vec<FrameOp>) -> Frame {
     let mut b = SceneBuilder::default();
     b.begin(SceneId::default());
     let scene = b.seal(Stamp::default()).expect("a scene");
     Frame { scene, ops, present: Present::Guest { image: None, reference: false }, readback: None, observe: None }
 }
 
-fn clear(rgba: [f32; 4]) -> FrameOp {
+pub(super) fn clear(rgba: [f32; 4]) -> FrameOp {
     FrameOp::Clear {
         colour: TargetRef::SceneColour,
         depth: TargetRef::SceneDepth,
@@ -375,4 +375,431 @@ fn an_observer_is_told_each_pass_stage_clear_and_snapshot_in_order() {
     );
     assert_eq!(*snaps.lock().unwrap(), [(0, (640, 480), [0, 255, 0, 255])]);
     assert!(f.observe.is_none(), "the first draw takes the observer");
+}
+
+/// Options with no stage panic by name; the default options draw as the
+/// renderer's own (docs/graphics/graphics-options.md, "Rules and limits").
+#[test]
+#[should_panic(expected = "Reflections planar")]
+fn an_option_with_no_stage_panics_by_name() {
+    let Ok(ctx) = GfxContext::headless() else { panic!("Reflections planar (no GPU)") };
+    let mut renderer = Renderer::new(ctx, (640, 480));
+    let mut f = frame(vec![clear([0.0, 0.0, 0.0, 1.0])]);
+    let options = native_render::RenderOptions {
+        reflections: native_render::options::Reflections::Planar,
+        ..Default::default()
+    };
+    renderer.capture_frame_with(&mut f, (640, 480), options);
+}
+
+/// Draws triangles of one colour on the bound colour, from NDC corners.
+struct Fill {
+    corners: Vec<[f32; 2]>,
+    rgba: [f32; 4],
+}
+
+impl Stage for Fill {
+    fn name(&self) -> &'static str {
+        "fill"
+    }
+    fn record(&mut self, t: &ExternalAttachments, _: &ViewInputs) -> StageWork {
+        let list: Vec<String> = self.corners.iter().map(|c| format!("vec2f({:?}, {:?})", c[0], c[1])).collect();
+        let source = format!(
+            "@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {{ let p = array({}); return vec4f(p[i], 0., 1.); }}\n\
+             @fragment fn fs() -> @location(0) vec4f {{ return vec4f({:?}, {:?}, {:?}, {:?}); }}",
+            list.join(", "),
+            self.rgba[0],
+            self.rgba[1],
+            self.rgba[2],
+            self.rgba[3]
+        );
+        let (device, view, format, count) = (t.device.clone(), t.color.clone(), t.color_format, self.corners.len() as u32);
+        StageWork::Encoded(ExternalEncoded {
+            ranges: 0,
+            draws: 1,
+            passes: 1,
+            commands: Box::new(move |encoder| {
+                let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                    label: Some("fill"),
+                    source: wgpu::ShaderSource::Wgsl(source.clone().into()),
+                });
+                let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                    label: Some("fill"),
+                    layout: None,
+                    vertex: wgpu::VertexState {
+                        module: &module,
+                        entry_point: Some("vs"),
+                        buffers: &[],
+                        compilation_options: Default::default(),
+                    },
+                    fragment: Some(wgpu::FragmentState {
+                        module: &module,
+                        entry_point: Some("fs"),
+                        compilation_options: Default::default(),
+                        targets: &[Some(wgpu::ColorTargetState { format, blend: None, write_mask: wgpu::ColorWrites::ALL })],
+                    }),
+                    primitive: Default::default(),
+                    depth_stencil: None,
+                    multisample: Default::default(),
+                    multiview_mask: None,
+                    cache: None,
+                });
+                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("fill"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &view,
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
+                    })],
+                    depth_stencil_attachment: None,
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                    multiview_mask: None,
+                });
+                pass.set_pipeline(&pipeline);
+                pass.draw(0..count, 0..1);
+            }),
+        })
+    }
+}
+
+/// Anti-Aliasing: Edge smooths the game view's slanted edge and leaves
+/// the HUD, drawn after it, exactly as Off draws it
+/// (docs/graphics/graphics-options.md, "Slices", 9).
+#[test]
+fn edge_smooths_the_game_view_and_not_the_hud() {
+    let Ok(ctx) = GfxContext::headless() else { return };
+    let mut renderer = Renderer::new(ctx, (640, 480));
+    let draw = |renderer: &mut Renderer, aa| {
+        let game = Fill { corners: vec![[-0.9, -0.8], [0.1, -0.8], [-0.9, 0.7]], rgba: [1.0, 1.0, 1.0, 1.0] };
+        let hud = Fill { corners: vec![[0.5, 0.2], [0.95, 0.2], [0.5, 0.95]], rgba: [1.0, 0.0, 0.0, 1.0] };
+        let at = |slot| SlotAt { slot, view: 0 };
+        let mut f = frame(vec![
+            clear([0.0, 0.0, 0.0, 1.0]),
+            FrameOp::Stage { slot: at(Slot::Opaque), stage: Box::new(game) },
+            FrameOp::Stage { slot: at(Slot::Overlay), stage: Box::new(hud) },
+        ]);
+        let options = native_render::RenderOptions { anti_aliasing: aa, ..Default::default() };
+        renderer.capture_frame_with(&mut f, (640, 480), options)
+    };
+    use native_render::options::AntiAliasing::{Edge, Off};
+    let off = draw(&mut renderer, Off);
+    let edge = draw(&mut renderer, Edge);
+    assert_eq!(edge.report.stages, off.report.stages + 1, "the pass is a stage of the report");
+    let px = |c: &native_render::frame_graph::CapturedFrame, x: usize, y: usize| c.rgba[(y * 640 + x) * 4];
+    let mut blended = 0;
+    let mut hud_differs = 0;
+    for y in 0..480 {
+        for x in 0..640 {
+            // NDC x 0.5 to 0.95 and y 0.2 to 0.95 is the HUD's box.
+            let in_hud = (320 + 160..320 + 304).contains(&x) && (8..196).contains(&y);
+            if in_hud {
+                hud_differs += usize::from(off.rgba[(y * 640 + x) * 4..][..4] != edge.rgba[(y * 640 + x) * 4..][..4]);
+            } else if px(&off, x, y) != px(&edge, x, y) {
+                blended += usize::from(px(&edge, x, y) > 0 && px(&edge, x, y) < 255);
+            }
+        }
+    }
+    assert!(blended > 100, "the slanted game edge has {blended} blended pixels");
+    assert_eq!(hud_differs, 0, "the HUD's pixels are unchanged");
+}
+
+#[test]
+fn default_options_draw_what_the_renderers_options_draw() {
+    let Ok(ctx) = GfxContext::headless() else { return };
+    let mut renderer = Renderer::new(ctx, (640, 480));
+    let mut f = frame(vec![clear([0.0, 1.0, 0.0, 1.0])]);
+    let live = renderer.capture_frame(&mut f, (640, 480));
+    let asked = renderer.capture_frame_with(&mut f, (640, 480), native_render::RenderOptions::default());
+    assert_eq!(live.rgba, asked.rgba);
+    assert_eq!(asked.report.options, native_render::RenderOptions::default());
+    assert_eq!(live.report.options, renderer.options());
+}
+
+mod planar {
+    //! The ocean's mirror (docs/graphics/graphics-options.md, "Slices" 7):
+    //! Retail draws the reflection's own stages alone; Planar draws the
+    //! view's opaque stages that mirror again, under the mirrored view, on
+    //! the reflection's target between its clear and its sky.
+
+    use std::sync::{Arc, Mutex};
+
+    use super::*;
+    use native_render::options::{Reflections, RenderOptions};
+
+    #[derive(Clone, Debug, PartialEq)]
+    struct Seen {
+        stage: &'static str,
+        mirrored: bool,
+        size: (u32, u32),
+        c0: [f32; 4],
+        c2: [f32; 4],
+        guest_size: (u32, u32),
+        w_clip: Option<([f32; 2], bool)>,
+    }
+
+    struct Logged {
+        name: &'static str,
+        mirrors: bool,
+        seen: Arc<Mutex<Vec<Seen>>>,
+    }
+
+    impl Logged {
+        fn note(&self, mirrored: bool, t: &ExternalAttachments, v: &ViewInputs) -> StageWork {
+            self.seen.lock().unwrap().push(Seen {
+                stage: self.name,
+                mirrored,
+                size: t.size,
+                c0: v.constants[0],
+                c2: v.constants[2],
+                guest_size: v.guest_size,
+                w_clip: v.w_clip,
+            });
+            StageWork::Encoded(ExternalEncoded { ranges: 1, draws: 0, passes: 0, commands: Box::new(|_| {}) })
+        }
+    }
+
+    impl Stage for Logged {
+        fn name(&self) -> &'static str {
+            self.name
+        }
+        fn mirrors(&self) -> bool {
+            self.mirrors
+        }
+        fn record(&mut self, t: &ExternalAttachments, v: &ViewInputs) -> StageWork {
+            self.note(false, t, v)
+        }
+        fn record_mirrored(&mut self, t: &ExternalAttachments, v: &ViewInputs) -> StageWork {
+            self.note(true, t, v)
+        }
+    }
+
+    fn mirror_frame(seen: &Arc<Mutex<Vec<Seen>>>) -> Frame {
+        let stage = |slot, view, name, mirrors| FrameOp::Stage {
+            slot: SlotAt { slot, view },
+            stage: Box::new(Logged { name, mirrors, seen: Arc::clone(seen) }),
+        };
+        let mut words = [0u32; 48];
+        for (i, w) in words.iter_mut().enumerate() {
+            *w = (i as f32 + 1.0).to_bits();
+        }
+        frame(vec![
+            FrameOp::Bind { colour: TargetRef::SceneColour, depth: TargetRef::SceneDepth },
+            clear([0.0, 0.0, 0.0, 1.0]),
+            stage(Slot::Opaque, 0, "world", true),
+            stage(Slot::Opaque, 0, "plain", false),
+            stage(Slot::Opaque, 1, "other_view", true),
+            stage(Slot::Transparents, 0, "later", true),
+            FrameOp::Bind { colour: game(0x15), depth: TargetRef::None },
+            FrameOp::Clear {
+                colour: game(0x15),
+                depth: TargetRef::None,
+                clear: Clear { color: Some([0.2, 0.4, 0.6, 1.0]), ..Clear::NONE },
+            },
+            FrameOp::Mirror { view: 0, words: Box::new(words), height: 5.0 },
+            stage(Slot::AfterLights, 0, "sky", false),
+        ])
+    }
+
+    fn drawn(options: RenderOptions) -> (Vec<Seen>, u32) {
+        let Ok(ctx) = GfxContext::headless() else { return (Vec::new(), 0) };
+        let mut renderer = Renderer::new(ctx, (640, 480));
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let mut f = mirror_frame(&seen);
+        let captured = renderer.capture_frame_with(&mut f, (640, 480), options);
+        let seen = seen.lock().unwrap().clone();
+        (seen, captured.report.stages)
+    }
+
+    fn names(seen: &[Seen]) -> Vec<(&'static str, bool)> {
+        seen.iter().map(|s| (s.stage, s.mirrored)).collect()
+    }
+
+    /// Retail: the reflection's own stages, the mirror op draws nothing.
+    #[test]
+    fn retail_draws_no_mirror() {
+        let (seen, stages) = drawn(RenderOptions::default());
+        if seen.is_empty() {
+            return;
+        }
+        assert_eq!(
+            names(&seen),
+            [("world", false), ("plain", false), ("other_view", false), ("later", false), ("sky", false)]
+        );
+        assert_eq!(stages, 5);
+    }
+
+    /// Planar: only the view's opaque stages that mirror draw again, after
+    /// the clear and before the sky, on target 0x15 at its size, under the
+    /// mirror's own view (the words, the oblique range, the target's size).
+    #[test]
+    fn planar_draws_the_views_opaque_stages_again_before_the_sky() {
+        let (seen, stages) = drawn(RenderOptions { reflections: Reflections::Planar, ..Default::default() });
+        if seen.is_empty() {
+            return;
+        }
+        assert_eq!(
+            names(&seen),
+            [("world", false), ("plain", false), ("other_view", false), ("later", false), ("world", true), ("sky", false)]
+        );
+        assert_eq!(stages, 6);
+        let mirrored = &seen[4];
+        assert_eq!(mirrored.size, (512, 256), "target 0x15 at the scale");
+        assert_eq!(mirrored.guest_size, (512, 256));
+        assert_eq!(mirrored.c0, [1.0, 2.0, 3.0, 4.0], "c[0..12] are the mirror's words");
+        assert_eq!(mirrored.w_clip.map(|(r, c)| (r[0], c)), Some((native_render::frame_graph::mirror::OBLIQUE_LO, false)));
+        let k = native_render::frame_graph::mirror::clip_row(&[13.0, 14.0, 15.0, 16.0], 5.0);
+        assert_eq!(mirrored.c2, k, "c[2] is the clip plane at the water's height");
+        assert!(k[2] > 0.0 && k[0] == 0.0 && k[1] == 0.0, "z grows with height");
+    }
+}
+
+/// Records what a light receiver is told of the Shadows row: whether it
+/// takes the Sharp edge, and the shadow map's size in texels.
+struct ShadowProbe {
+    seen: Arc<Mutex<Vec<(bool, Option<(u32, u32)>)>>>,
+}
+
+impl Stage for ShadowProbe {
+    fn name(&self) -> &'static str {
+        "shadow probe"
+    }
+    fn samples(&self) -> Vec<TargetRef> {
+        vec![game(9)]
+    }
+    fn record(&mut self, t: &ExternalAttachments, _: &ViewInputs) -> StageWork {
+        let map = t.sampled.first().and_then(|l| l.as_ref().map(|l| l.size));
+        self.seen.lock().unwrap().push((t.sharp_shadows, map));
+        StageWork::Encoded(ExternalEncoded { ranges: 1, draws: 0, passes: 0, commands: Box::new(|_| {}) })
+    }
+}
+
+/// The Shadows row's High draws the guest's shadow maps as tiles at
+/// `shadow_scale` with the Sharp edge: at 1x a 1024 map where Retail has
+/// 512, and at 4x the 2048 map both have (docs/graphics/graphics-options.md,
+/// "Shadows"). The scene and its other targets do not move with the row.
+#[test]
+fn shadows_high_makes_the_map_a_shadow_scale_tile_with_the_sharp_edge() {
+    use native_render::options::Shadows;
+    let Ok(ctx) = GfxContext::headless() else { return };
+    let mut renderer = Renderer::new(ctx, (640, 480));
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let at = SlotAt { slot: Slot::Outside, view: 0 };
+    let mut f = frame(vec![
+        clear([0.0, 0.0, 1.0, 1.0]),
+        FrameOp::Stage { slot: at, stage: Box::new(ShadowProbe { seen: Arc::clone(&seen) }) },
+    ]);
+    let with = |shadows| native_render::RenderOptions { shadows, ..Default::default() };
+    let retail = renderer.capture_frame_with(&mut f, (640, 480), with(Shadows::Retail));
+    let high = renderer.capture_frame_with(&mut f, (640, 480), with(Shadows::High));
+    let high_4x = renderer.capture_frame_with(&mut f, (2560, 1920), with(Shadows::High));
+    let retail_4x = renderer.capture_frame_with(&mut f, (2560, 1920), with(Shadows::Retail));
+    assert_eq!(
+        *seen.lock().unwrap(),
+        [
+            (false, Some((512, 512))),
+            (true, Some((1024, 1024))),
+            (true, Some((2048, 2048))),
+            (false, Some((2048, 2048))),
+        ]
+    );
+    assert_eq!(retail.rgba, high.rgba, "no shadow drawn: the scene's pixels do not move");
+    assert_eq!(retail_4x.rgba, high_4x.rgba);
+    assert_eq!(high.report.options.shadows, Shadows::High);
+}
+
+/// A stage only an E3 frame records, that draws `draws` times.
+struct EThree {
+    draws: usize,
+}
+
+impl Stage for EThree {
+    fn name(&self) -> &'static str {
+        "lights"
+    }
+    fn lighting_only(&self) -> Option<Lighting> {
+        Some(Lighting::E3)
+    }
+    fn record(&mut self, _: &ExternalAttachments, _: &ViewInputs) -> StageWork {
+        StageWork::Encoded(ExternalEncoded { ranges: 1, draws: self.draws, passes: 0, commands: Box::new(|_| {}) })
+    }
+}
+
+/// A frame of one game view with twenty candidate lights, the guest's
+/// five highest drawn.
+fn lit_frame(stage_draws: usize) -> Frame {
+    use frame_scene::{Light, LightCandidate, RenderCamera, ViewKey, ViewKind};
+    let camera = RenderCamera {
+        position: [0.0; 3],
+        forward: [1.0, 0.0, 0.0],
+        up: [0.0, 0.0, 1.0],
+        fov: 1.5,
+        projection_xy: None,
+        viewport: [0, 0, 480, 640],
+        near: 0.1,
+        far: 100.0,
+    };
+    let light = |k: u32| Light {
+        handle: 1 << 16 | k,
+        guest_selected: k >= 15,
+        candidate: Some(LightCandidate {
+            position: [5.0, 0.0, 0.0],
+            forward: [1.0, 0.0, 0.0],
+            up: [0.0, 0.0, 1.0],
+            colour_a: [1.0; 3],
+            colour_b: [1.0; 3],
+            intensity: 1.0,
+            bounds: ([5.0, 0.0, 0.0], 2.0),
+            owner: None,
+            definition_kind: 0,
+            volume: None,
+            view_eligible: Some(true),
+            priority: Some(1.0 + k as f32),
+            weight: 1.0,
+            gel_bitmap: None,
+            gel_shader: None,
+            constants: None,
+        }),
+        ..Default::default()
+    };
+    let mut b = SceneBuilder::default();
+    b.begin(SceneId::default());
+    b.open_view(ViewKey { kind: ViewKind::Game, player: 0, view: 0 }, camera).unwrap();
+    b.add_light_candidates((0..20).map(light).collect()).unwrap();
+    let scene = b.seal(Stamp::default()).expect("a scene");
+    let at = SlotAt { slot: Slot::Opaque, view: 0 };
+    Frame {
+        scene,
+        ops: vec![clear([0.0, 0.0, 0.0, 1.0]), FrameOp::Stage { slot: at, stage: Box::new(EThree { draws: stage_draws }) }],
+        present: Present::Guest { image: None, reference: false },
+        readback: None,
+        observe: None,
+    }
+}
+
+/// Lighting E3 is drawn: the walk chooses the sixteen highest of twenty
+/// candidates for the view (the guest drew the five highest, so eleven lie
+/// beyond it), counts the draws of the stages only an E3 frame records,
+/// and draws none of them, and reports no E3 section, under Retail. The
+/// scene and its hash are the same either way.
+#[test]
+fn e3_reports_its_choice_of_sixteen_lights_from_twenty() {
+    let Ok(ctx) = GfxContext::headless() else { return };
+    let mut renderer = Renderer::new(ctx, (640, 480));
+    let mut f = lit_frame(3);
+    let retail = renderer.capture_frame_with(&mut f, (640, 480), native_render::RenderOptions::default());
+    let e3 = native_render::RenderOptions { lighting: Lighting::E3, ..Default::default() };
+    let drawn = renderer.capture_frame_with(&mut f, (640, 480), e3);
+    assert_eq!(retail.report.e3, None);
+    assert_eq!((retail.report.stages, retail.report.draws), (0, 0), "an E3-only stage is not drawn under Retail");
+    let counts = drawn.report.e3.expect("an E3 section");
+    assert_eq!(
+        (counts.lights_lit, counts.lights_over_cap, counts.lights_beyond_guest, counts.first_person_lights),
+        (16, 4, 11, 8)
+    );
+    assert_eq!(counts.light_draws, 3);
+    assert_eq!((drawn.report.stages, drawn.report.draws), (1, 3));
+    assert_eq!(retail.scene_hash, drawn.scene_hash, "the scene does not know the lighting");
+    assert_eq!(retail.rgba, drawn.rgba);
 }

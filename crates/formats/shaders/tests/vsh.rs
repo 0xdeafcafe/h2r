@@ -679,6 +679,24 @@ fn w_buffer_fixup_clips_w_to_the_clip_range() {
     }
 }
 
+/// A range that starts below 0 is the oblique clip (the ocean's mirror):
+/// z is the program's own, a clip-plane row, whatever w is; any other
+/// range keeps z a function of w.
+#[test]
+fn an_oblique_range_keeps_the_programs_z() {
+    let pos = [100.0, 100.0, 7.0, 20.0];
+    let oblique = vsh::interp::fixup_w_buffer(pos, [640.0, 480.0], [-1.0, 90.0], false);
+    assert_eq!(oblique[2], 7.0);
+    assert_eq!(oblique[3], 20.0);
+    let plain = vsh::interp::fixup_w_buffer(pos, [640.0, 480.0], [2.0, 90.0], false);
+    assert_eq!(plain[2], 90.0 / 88.0 * 18.0);
+    // On the plane (z 0) and below it (z < 0) the rasterizer's clip decides.
+    for (z, kept) in [(0.0, true), (-0.5, false), (20.0, true), (20.5, false)] {
+        let p = vsh::interp::fixup_w_buffer([100.0, 100.0, z, 20.0], [640.0, 480.0], [-1.0, 90.0], false);
+        assert_eq!(p[2] >= 0.0 && p[2] <= p[3], kept, "z = {z}");
+    }
+}
+
 #[test]
 fn every_input_fetch_kind_validates() {
     use vsh::InputFetch;

@@ -8,11 +8,14 @@
 use agent::compare::Rgba;
 use agent::render::private_graph::{DisplayEpoch, GraphRecording};
 use agent::render::DrawInfo;
-use agent_proto::CaptureLighting;
-use agent_proto::frame_graph::{DisplayStats, FrameGraphStats};
+use agent_proto::{CaptureLighting, CaptureOptions};
+use agent_proto::frame_graph::{
+    DisplayStats, E3Pass, E3PassName, E3Report, FrameGraphStats, GpuTimes, GpuTimingStatus, StageGpuTime,
+};
+use gfx::timing::Timing;
 use frame_scene::SceneId;
 use frame_types::TargetRef;
-use native_render::Lighting;
+use native_render::{Lighting, RenderOptions};
 use native_render::frame_graph::{DrawNote, FrameReport, Observe, Snapshot, WalkObserver};
 
 fn mode(lighting: Lighting) -> CaptureLighting {
@@ -24,13 +27,60 @@ fn mode(lighting: Lighting) -> CaptureLighting {
     }
 }
 
-fn stats(id: SceneId, present: u64, lighting: Lighting) -> FrameGraphStats {
+/// The rows `options` holds, by name.
+pub fn names(options: &RenderOptions) -> CaptureOptions {
+    let name = |field: &str| options.name_of(field).map(str::to_owned);
+    CaptureOptions {
+        lighting: name("lighting"),
+        shadows: name("shadows"),
+        reflections: name("reflections"),
+        anti_aliasing: name("anti_aliasing"),
+        texture_filtering: name("texture_filtering"),
+        ambient_occlusion: name("ambient_occlusion"),
+    }
+}
+
+/// The E3 section of a report: what the render thread chose and the draws
+/// of the lights beyond the guest's. The passes this renderer has no
+/// separate stage for (the tiles, the sun, the marks) report no draws.
+fn e3_report(report: &FrameReport) -> Option<E3Report> {
+    let e3 = report.e3?;
+    let pass = |name, draws| E3Pass { name, draws, gpu_ns: None };
+    Some(E3Report {
+        passes: [
+            pass(E3PassName::Tiles, 0),
+            pass(E3PassName::SunTiles, 0),
+            pass(E3PassName::Sun, 0),
+            pass(E3PassName::Marks, 0),
+            pass(E3PassName::Lights, e3.light_draws),
+        ],
+        lights_lit: e3.lights_lit,
+        lights_shadowed: 0,
+        lights_over_cap: e3.lights_over_cap,
+        lights_beyond_guest: e3.lights_beyond_guest,
+        sun_tiles: 0,
+        sun_tiles_offscreen: 0,
+        sun_tiles_redrawn: 0,
+        atlas_halved: 0,
+        tiles_refused: 0,
+        cones_shadowed: 0,
+        cones_flagged_off: 0,
+        flashlight_shadowed: 0,
+        shadows_over_cap: 0,
+        cones_refused: 0,
+        cones_drawn: 0,
+        cones_kept: 0,
+    })
+}
+
+fn stats(id: SceneId, present: u64, options: RenderOptions) -> FrameGraphStats {
     FrameGraphStats {
         map_epoch: id.map_epoch,
         frame: id.frame,
         tick: id.tick,
         present,
-        lighting: mode(lighting),
+        lighting: mode(options.lighting),
+        options: names(&options),
         // Filled when the walk completes.
         scene_hash: String::new(),
         passes: 0,
@@ -41,6 +91,44 @@ fn stats(id: SceneId, present: u64, lighting: Lighting) -> FrameGraphStats {
         backend_draws: 0,
         submits: 0,
         e3: None,
+        gpu: None,
+    }
+}
+
+/// `render.frame` and `render.stats`' `gpu` for what the timestamp ring
+/// has (docs/runtime/agent-api-render.md, "GPU time per stage").
+fn gpu_times(timing: &Timing, skipped: u64) -> GpuTimes {
+    let empty = |status, reason: &str| GpuTimes {
+        status,
+        reason: Some(reason.to_owned()),
+        measured_frame: None,
+        frames_late: None,
+        total_us: 0,
+        skipped_frames: skipped,
+        stages: Vec::new(),
+    };
+    match timing {
+        Timing::NoTimestamps(why) => empty(GpuTimingStatus::NoTimestamps, why),
+        Timing::Pending => empty(GpuTimingStatus::Pending, "no timed frame has been read back yet"),
+        Timing::Measured(t) => GpuTimes {
+            status: GpuTimingStatus::Timed,
+            reason: None,
+            measured_frame: Some(t.frame),
+            frames_late: Some(t.late),
+            total_us: t.total_nanos() / 1000,
+            skipped_frames: skipped,
+            stages: t
+                .stages
+                .iter()
+                .map(|s| StageGpuTime {
+                    view: s.key.view,
+                    slot: s.key.slot.to_owned(),
+                    stage: s.key.stage.to_owned(),
+                    us: s.nanos.as_ref().ok().map(|n| n / 1000),
+                    reason: s.nanos.as_ref().err().cloned(),
+                })
+                .collect(),
+        },
     }
 }
 
@@ -48,7 +136,7 @@ fn stats(id: SceneId, present: u64, lighting: Lighting) -> FrameGraphStats {
 /// render thread when the frame is first drawn.
 pub fn observe(present: u64) -> Observe {
     let epoch = DisplayEpoch::current();
-    Box::new(move |id, lighting| Box::new(Display::begin(epoch, present, id, lighting)))
+    Box::new(move |id, options| Box::new(Display::begin(epoch, present, id, options)))
 }
 
 /// One walk of a displayed frame.
@@ -56,17 +144,18 @@ struct Display {
     epoch: DisplayEpoch,
     present: u64,
     id: SceneId,
-    lighting: Lighting,
+    options: RenderOptions,
     /// Present while `render.frame` is armed for this frame.
     graph: Option<GraphRecording>,
     colour: TargetRef,
     depth: TargetRef,
+    gpu: Option<GpuTimes>,
 }
 
 impl Display {
-    fn begin(epoch: DisplayEpoch, present: u64, id: SceneId, lighting: Lighting) -> Self {
-        let graph = GraphRecording::begin_display(epoch, || stats(id, present, lighting));
-        Self { epoch, present, id, lighting, graph, colour: TargetRef::None, depth: TargetRef::None }
+    fn begin(epoch: DisplayEpoch, present: u64, id: SceneId, options: RenderOptions) -> Self {
+        let graph = GraphRecording::begin_display(epoch, || stats(id, present, options));
+        Self { epoch, present, id, options, graph, colour: TargetRef::None, depth: TargetRef::None, gpu: None }
     }
 }
 
@@ -145,21 +234,28 @@ impl WalkObserver for Display {
         }
     }
 
+    fn gpu_times(&mut self, timing: &Timing, skipped: u64) {
+        self.gpu = Some(gpu_times(timing, skipped));
+    }
+
     fn complete(self: Box<Self>, report: &FrameReport, scene_hash: u64) {
-        let Self { epoch, present, id, lighting, graph, .. } = *self;
-        if let Some(graph) = graph {
-            graph.complete(scene_hash, report.render_passes, report.draws, report.submits, None);
+        let Self { epoch, present, id, options, graph, gpu, .. } = *self;
+        if let Some(mut graph) = graph {
+            graph.set_gpu(gpu.clone());
+            graph.complete(scene_hash, report.render_passes, report.draws, report.submits, e3_report(report));
         }
         epoch.presented(DisplayStats {
             map_epoch: id.map_epoch,
             frame: id.frame,
             tick: id.tick,
             present,
-            lighting: mode(lighting),
-            e3: None,
+            lighting: mode(options.lighting),
+            options: names(&options),
+            e3: e3_report(report),
             render_passes: report.render_passes,
             backend_draws: report.draws,
             submits: report.submits,
+            gpu,
         });
     }
 }
@@ -171,14 +267,85 @@ mod tests {
     #[test]
     fn a_walk_publishes_the_displayed_counters_and_an_armed_walk_records() {
         let id = SceneId { map_epoch: 2, frame: 30, tick: 7 };
-        let report = FrameReport { id, lighting: Lighting::Retail, stages: 1, draws: 5, render_passes: 3, submits: 2 };
+        let options = RenderOptions::default();
+        let report = FrameReport { id, options, stages: 1, draws: 5, render_passes: 3, submits: 2, e3: None };
         // Unarmed: counters only.
-        let mut walk = observe(41)(id, Lighting::Retail);
+        let mut walk = observe(41)(id, options);
         assert!(!walk.recording());
         walk.complete(&report, 9);
         let shown = agent::render::private_graph::display_stats().unwrap();
         assert_eq!((shown.present, shown.tick, shown.backend_draws, shown.submits), (41, 7, 5, 2));
         assert_eq!(shown.lighting, CaptureLighting::Retail);
+        // The report names every row the frame was drawn with.
+        assert_eq!(shown.options.named().len(), 6);
+        assert_eq!(shown.options.shadows.as_deref(), Some("retail"));
+        assert_eq!(shown.e3, None, "retail reports no E3 section");
+    }
+
+    #[test]
+    fn an_e3_walk_reports_its_choice_and_the_draws_of_its_lights() {
+        use native_render::frame_graph::E3Counts;
+        let e3 = E3Counts { lights_lit: 16, lights_over_cap: 4, lights_beyond_guest: 3, first_person_lights: 8, light_draws: 5 };
+        let report = FrameReport {
+            id: SceneId::default(),
+            options: RenderOptions { lighting: Lighting::E3, ..Default::default() },
+            stages: 1,
+            draws: 5,
+            render_passes: 1,
+            submits: 1,
+            e3: Some(e3),
+        };
+        let got = e3_report(&report).unwrap();
+        assert_eq!((got.lights_lit, got.lights_over_cap, got.lights_beyond_guest), (16, 4, 3));
+        let lights = got.passes.iter().find(|p| p.name == E3PassName::Lights).unwrap();
+        assert_eq!(lights.draws, 5);
+        assert_eq!(got.passes.iter().map(|p| p.draws).sum::<u32>(), 5, "the other passes draw nothing here");
+        assert_eq!(e3_report(&FrameReport { e3: None, ..report }), None);
+    }
+
+    /// The names the proto checks capture options against are the
+    /// renderer's own.
+    #[test]
+    fn the_proto_names_are_the_renderers() {
+        for (field, values) in CaptureOptions::VALUES {
+            let mut o = RenderOptions::default();
+            for v in values {
+                o.apply(field, v).unwrap_or_else(|e| panic!("{e}"));
+                assert_eq!(o.name_of(field), Some(*v), "{field}");
+            }
+        }
+        assert_eq!(CaptureOptions::VALUES.map(|(f, _)| f), native_render::options::FIELDS);
+        assert_eq!(names(&RenderOptions::ENHANCED).shadows.as_deref(), Some("high"));
+    }
+
+    #[test]
+    fn stage_times_become_microseconds_and_a_failed_stage_keeps_its_reason() {
+        use gfx::timing::{StageKey, StageTime, StageTimes};
+        let key = |stage| StageKey { stage, view: 1, slot: "opaque" };
+        let t = Timing::Measured(StageTimes {
+            frame: 7,
+            late: 3,
+            stages: vec![
+                StageTime { key: key("world"), nanos: Ok(2_500_000) },
+                StageTime { key: key("fog"), nanos: Err("no encoder timestamps".into()) },
+            ],
+        });
+        let g = gpu_times(&t, 2);
+        assert_eq!((g.status, g.measured_frame, g.frames_late, g.total_us, g.skipped_frames), (GpuTimingStatus::Timed, Some(7), Some(3), 2500, 2));
+        assert_eq!((g.stages[0].us, g.stages[0].reason.as_deref()), (Some(2500), None));
+        assert_eq!((g.stages[1].us, g.stages[1].reason.as_deref()), (None, Some("no encoder timestamps")));
+        assert_eq!((g.stages[0].view, g.stages[0].slot.as_str(), g.stages[0].stage.as_str()), (1, "opaque", "world"));
+    }
+
+    #[test]
+    fn no_timestamps_and_pending_are_named_never_a_zero() {
+        let none = gpu_times(&Timing::NoTimestamps("the adapter lacks TIMESTAMP_QUERY".into()), 0);
+        assert_eq!(none.status, GpuTimingStatus::NoTimestamps);
+        assert_eq!(none.reason.as_deref(), Some("the adapter lacks TIMESTAMP_QUERY"));
+        assert!(none.stages.is_empty() && none.measured_frame.is_none());
+        let pending = gpu_times(&Timing::Pending, 0);
+        assert_eq!(pending.status, GpuTimingStatus::Pending);
+        assert!(pending.reason.is_some());
     }
 
     #[test]

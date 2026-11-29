@@ -1,7 +1,8 @@
 //! The game store's guest seam: retail's layout for the records the `World`
-//! rows 19, 20, 21 and 23 step (docs/engine/sim-world.md, "The game store";
-//! docs/engine/sim-world-design.md, "Guest memory and the seams"). The rows
-//! are `sim_game::rows`, pure over the store; this module moves bytes:
+//! rows 6, 7, 17, 19, 20, 21, 22 and 23 step (docs/engine/sim-world.md, "The
+//! game store"; docs/engine/sim-world-design.md, "Guest memory and the
+//! seams"). The rows are `sim_game::rows` and `sim_game::rounds`, pure over
+//! the store; this module moves bytes:
 //!
 //! - [`import`] reads the records and the rows' [`Env`] from the guest into
 //!   a store. The bridge calls it at a tick's first seam and after a guest
@@ -9,10 +10,10 @@
 //! - [`scatter`] writes the records a row changed ([`Dirty`]) back, for the
 //!   guest readers that remain. The bridge calls it before every `Port` or
 //!   `Guest` row.
-//! - [`rows`] are the rows' bodies as the driver's `World` rows, with the
-//!   two guest calls they make as declared callees: the AI's notice and the
-//!   end fade. A callout's seam is the bridge's, so the records go out
-//!   before the call as they go out before any row.
+//! - [`rows`], [`rounds`] and [`policy`] are the rows' bodies as the driver's
+//!   `World` rows, with the guest calls they make as declared callees. A
+//!   callout's seam is the bridge's, so the records go out before the call
+//!   as they go out before any row, and the callee's writes come back.
 //! - [`run_row`] is one row with its seam, the way the differential tests
 //!   run it without the bridge.
 //!
@@ -24,21 +25,30 @@ use std::sync::Mutex;
 use guest_layout::entry::{Cx, EntryError};
 use guest_layout::memory::{GuestMemory, MemFault};
 use sim_game::GameState;
-use sim_world::{Tick, World};
+use sim_world::{StoreId, Tick, World};
 
 use crate::sim_tick::{Ledger, Rows, Run, SYSTEMS, Seam, System, WorldLend};
 
 pub mod check;
 pub mod clock;
+pub mod engine;
 pub mod fade;
+pub mod policy;
+pub mod results;
+pub mod rounds;
 pub mod rows;
+pub mod save;
 pub mod timers;
 
-/// The guest functions the rows call: the AI's notice and the end fade.
-pub const GUEST_CALLS: &[u32] = &[timers::AI_NOTICE, crate::tick_phases::sound_classes::END_FADE];
+/// The guest functions the rows call that are not another module's list
+/// ([`rounds::GUEST_CALLS`], [`policy::GUEST_CALLS`]): the AI's notice, the
+/// end fade, the engine's update and the results' two calls.
+pub const GUEST_CALLS: &[u32] =
+    &[timers::AI_NOTICE, crate::tick_phases::sound_classes::END_FADE, engine::ENTRY, results::TIME, results::STANDINGS];
 
 /// Every row entry this module serves.
-pub const ENTRIES: &[u32] = &[timers::ENTRY, check::ENTRY, fade::ENTRY, clock::ENTRY];
+pub const ENTRIES: &[u32] =
+    &[timers::ENTRY, check::ENTRY, fade::ENTRY, clock::ENTRY, engine::ENTRY, results::ENTRY, rounds::ENTRY, save::ENTRY];
 
 /// The `SYSTEMS` row at `entry`, when it is one of [`ENTRIES`].
 pub fn row(entry: u32) -> Option<&'static System> {
@@ -48,7 +58,9 @@ pub fn row(entry: u32) -> Option<&'static System> {
 /// The records and inputs from the guest into `g`. Every part is tried; the
 /// first fault (no map loaded) is returned and leaves that part as it was.
 pub fn import(m: &dyn GuestMemory, g: &Mutex<GameState>) -> Result<(), MemFault> {
-    [clock::import(m, g), timers::import(m, g), check::import(m, g)].into_iter().collect()
+    [clock::import(m, g), timers::import(m, g), check::import(m, g), engine::import(m, g), results::import(m, g), save::import(m, g)]
+        .into_iter()
+        .collect()
 }
 
 /// What the row at `entry` reads: only its own record and inputs.
@@ -57,6 +69,7 @@ pub fn import_for(entry: u32, m: &dyn GuestMemory, g: &Mutex<GameState>) -> Resu
         clock::ENTRY => clock::import(m, g),
         timers::ENTRY => timers::import(m, g),
         check::ENTRY | fade::ENTRY => check::import(m, g),
+        engine::ENTRY | results::ENTRY | rounds::ENTRY | save::ENTRY => import(m, g),
         _ => panic!("game_seam: {entry:#x} is not one of ENTRIES"),
     }
 }
@@ -92,20 +105,32 @@ pub fn scatter(m: &mut dyn GuestMemory, g: &Mutex<GameState>) -> Result<(), MemF
         let s = sim_game::lock(g).clock.clone();
         keep(clock::scatter(m, &s), &mut |g| g.dirty.clock = true);
     }
+    if dirty.engine {
+        let s = sim_game::lock(g).engine.clone();
+        keep(engine::scatter(m, &s), &mut |g| g.dirty.engine = true);
+    }
+    if dirty.results {
+        let s = sim_game::lock(g).results.clone();
+        keep(results::scatter(m, &s), &mut |g| g.dirty.results = true);
+    }
+    if dirty.save {
+        let s = sim_game::lock(g).save_policy;
+        keep(save::scatter(m, &s), &mut |g| g.dirty.save = true);
+    }
     first
 }
 
 /// The seam of a game-store row run on its own: the records go out before
-/// each callout, and a callout's imports are none (neither callee writes the
-/// game store).
+/// each callout, and a callout that writes the game store is followed by its
+/// import, as the bridge's seam does.
 struct RowSeam<'a>(&'a Mutex<GameState>);
 
 impl Seam for RowSeam<'_> {
     fn before(&self, _: &System, m: &mut dyn GuestMemory) -> Result<(), MemFault> {
         scatter(m, self.0)
     }
-    fn after(&self, _: &System, _: &dyn GuestMemory) -> Result<(), MemFault> {
-        Ok(())
+    fn after(&self, callee: &System, m: &dyn GuestMemory) -> Result<(), MemFault> {
+        if callee.writes.contains(StoreId::Game) { import(m, self.0) } else { Ok(()) }
     }
 }
 
@@ -139,7 +164,7 @@ pub async fn run_row(
     cx.read(|m| import_for(row.entry, m, game))?;
     let lend = Lend(Mutex::new(Some(std::mem::replace(world, World::new(1)))));
     let seam = RowSeam(game);
-    let rows = Rows { rate_hz: tick.rate_hz, players: None, after: &|_| None, seam: &seam, world: Some(&lend) };
+    let rows = Rows { rate_hz: tick.rate_hz, after: &|_| None, seam: &seam, world: Some(&lend) };
     let ledger = Mutex::new(Ledger::new());
     let done = crate::sim_tick::run_world_row(cx, &rows, &ledger, index, row, step, tick).await;
     *world = lend.take();

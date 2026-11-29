@@ -1,0 +1,183 @@
+use super::*;
+use crate::pool;
+use guest_layout::FlatRam;
+
+/// The pool header, the region and the owner words, as in `pool/tests.rs`.
+const P: u32 = 0x004f_0000;
+const R: u32 = 0x0050_0000;
+const SIZE: u32 = 0x1000;
+const OWNERS: u32 = 0x0042_0000;
+
+fn put(ram: &mut FlatRam, at: u32, v: u32) {
+    wr(ram, at, v).unwrap();
+}
+
+fn word(ram: &FlatRam, at: u32) -> u32 {
+    rd(ram, at).unwrap()
+}
+
+/// A pool over `[R, R + SIZE)`, named by the global.
+fn guest(gaps: bool, fixed: bool, stamped: bool) -> FlatRam {
+    let mut ram = FlatRam::new(0x0041_0000, 0x0020_0000);
+    put(&mut ram, HEAP, P);
+    put(&mut ram, P + field::BASE, R);
+    put(&mut ram, P + field::SIZE, SIZE);
+    put(&mut ram, P + field::FREE, SIZE);
+    for (off, on) in [(field::FIXED, fixed), (field::FILL_GAPS, gaps), (field::STAMPED, stamped)] {
+        ram.write_bytes(P + off, &[u8::from(on)]).unwrap();
+    }
+    ram
+}
+
+/// `bc300`'s cut of one block out of the guest's list.
+fn cut(ram: &mut FlatRam, body: u32) {
+    let block = body - 0x10;
+    let free = word(ram, P + field::FREE) + word(ram, block);
+    put(ram, P + field::FREE, free);
+    let (below, above) = (word(ram, block + 0x0c), word(ram, block + 8));
+    put(ram, if below != 0 { below + 8 } else { P + field::LOWEST }, above);
+    put(ram, if above != 0 { above + 0x0c } else { P + field::HIGHEST }, below);
+}
+
+fn imported(ram: &FlatRam) -> BlockPool {
+    BlockPool::import(ram).unwrap()
+}
+
+/// Every allocation, free and compaction, in the guest form and on the
+/// store, leaves the same pool: the header's counts, each block's size,
+/// owner and links, and the moved bodies' owners.
+#[test]
+fn the_store_allocator_follows_the_guest_form() {
+    for gaps in [false, true] {
+        let mut ram = guest(gaps, false, false);
+        let mut store = imported(&ram);
+        // (owner word, body address) of each live body.
+        let mut live: Vec<(u32, u32)> = Vec::new();
+        let mut next_owner = 0u32;
+        for step in 0..60u32 {
+            match step % 5 {
+                0..=2 => {
+                    let (owner, size) = (OWNERS + 4 * next_owner, 0x20 + (step * 0x10) % 0x90);
+                    next_owner += 1;
+                    let ok = pool::alloc(&mut ram, P, owner, size, 0).unwrap();
+                    let body = store.alloc(owner, size);
+                    assert_eq!(body.is_some(), ok, "step {step}");
+                    if let Some(body) = body {
+                        assert_eq!(word(&ram, owner), body, "step {step}");
+                        live.push((owner, body));
+                    }
+                }
+                3 if !live.is_empty() => {
+                    let (_, body) = live.remove((step as usize / 2) % live.len());
+                    cut(&mut ram, body);
+                    store.free_body(body).unwrap();
+                }
+                4 => {
+                    pool::compact(&mut ram, P).unwrap();
+                    for m in store.compact() {
+                        live.iter_mut().find(|l| l.0 == m.owner).expect("a moved body is live").1 = m.body;
+                    }
+                    for (owner, body) in &live {
+                        assert_eq!(word(&ram, *owner), *body, "step {step}");
+                    }
+                }
+                _ => {}
+            }
+            assert_eq!(imported(&ram), store, "gaps {gaps}, step {step}");
+        }
+    }
+}
+
+#[test]
+fn a_fixed_pool_keeps_no_owner_and_does_not_compact() {
+    let ram = guest(false, true, false);
+    let mut store = imported(&ram);
+    let body = store.alloc(OWNERS, 0x20).unwrap();
+    assert_eq!(body, R + 0x10);
+    assert_eq!(store.block(R).unwrap().owner, 0);
+    store.free_body(body).unwrap();
+    store.alloc(OWNERS, 0x20).unwrap();
+    store.alloc(OWNERS + 4, 0x20).unwrap();
+    assert!(store.compact().is_empty());
+}
+
+#[test]
+fn freeing_a_body_that_is_no_block_is_named() {
+    let mut store = imported(&guest(false, false, false));
+    assert_eq!(store.free_body(R + 0x10), Err(R + 0x10));
+}
+
+/// The scatter of a pool reproduces it in a fresh guest, and the dirty
+/// scatter writes only what changed.
+#[test]
+fn the_scatter_writes_the_pool_the_guest_would_hold() {
+    let mut ram = guest(true, false, false);
+    let mut store = imported(&ram);
+    let a = store.alloc(OWNERS, 0x30).unwrap();
+    store.alloc(OWNERS + 4, 0x30).unwrap();
+    store.alloc(OWNERS + 8, 0x30).unwrap();
+    store.free_body(a).unwrap();
+    store.scatter(&mut ram).unwrap();
+    assert_eq!(imported(&ram), store);
+    store.clear_dirty();
+    assert!(!store.is_dirty());
+    let c = store.alloc(OWNERS + 12, 0x20).unwrap();
+    assert!(store.is_dirty());
+    // Only the new block, its neighbours and the header are written: a
+    // block elsewhere that the guest changed is left alone.
+    let far = store.highest();
+    put(&mut ram, far + 4, 0xdead);
+    store.scatter_dirty(&mut ram).unwrap();
+    store.clear_dirty();
+    assert_eq!(c, R + 0x10);
+    assert_eq!(word(&ram, far + 4), 0xdead);
+    assert_eq!(word(&ram, R), 0x30);
+}
+
+#[test]
+fn the_pool_reads_as_the_guest_holds_it() {
+    let mut ram = guest(false, false, false);
+    let mut store = imported(&ram);
+    store.alloc(OWNERS, 0x20).unwrap();
+    store.alloc(OWNERS + 4, 0x20).unwrap();
+    store.scatter(&mut ram).unwrap();
+    for (at, len) in [(P + 0x28, 0x18usize), (P + 0x3c, 4), (R, 0x10), (R + 0x30, 0x10), (R + 4, 4)] {
+        let (mut mine, mut theirs) = (vec![0u8; len], vec![0u8; len]);
+        assert!(store.read(at, &mut mine), "{at:#x}");
+        Mem::read_bytes(&ram, at, &mut theirs).unwrap();
+        assert_eq!(mine, theirs, "{at:#x}");
+    }
+    assert!(!store.read(R + 0x100, &mut [0u8; 4]));
+}
+
+#[test]
+fn a_saved_pool_decodes_to_itself() {
+    let mut store = imported(&guest(true, false, false));
+    store.alloc(OWNERS, 0x30).unwrap();
+    store.alloc(OWNERS + 4, 0x50).unwrap();
+    let mut w = Writer::new();
+    store.encode(&mut w);
+    let bytes = w.finish();
+    let back = BlockPool::decode(&mut Reader::new(&bytes)).unwrap();
+    assert_eq!(back, store);
+    assert!(back.is_dirty());
+}
+
+#[test]
+fn no_global_is_no_pool_and_a_broken_list_is_named() {
+    let ram = FlatRam::new(0x0041_0000, 0x0020_0000);
+    assert!(!BlockPool::import(&ram).unwrap().is_loaded());
+    let mut ram = guest(false, false, false);
+    let mut store = imported(&ram);
+    store.alloc(OWNERS, 0x20).unwrap();
+    store.alloc(OWNERS + 4, 0x20).unwrap();
+    store.scatter(&mut ram).unwrap();
+    put(&mut ram, R + 0x30 + 0x0c, 0);
+    assert!(matches!(BlockPool::import(&ram), Err(HeapError::Corrupt(_))));
+}
+
+#[test]
+#[should_panic(expected = "stamped")]
+fn a_stamped_pool_is_a_named_gap() {
+    imported(&guest(false, false, true)).alloc(OWNERS, 0x20);
+}

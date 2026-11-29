@@ -4,7 +4,7 @@
 //! directory, deleted afterwards). Nothing is written in the source tree.
 //!
 //! ```sh
-//! H2_DISC=disc/halo2.iso cargo test --release -p tags --test tag_repo -- --ignored --nocapture
+//! H2_DISC=disc/halo2.iso cargo test --release -p tags --test it tag_repo:: -- --ignored --nocapture
 //! ```
 
 use map::Map;

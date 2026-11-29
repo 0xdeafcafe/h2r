@@ -13,11 +13,11 @@ use frame_scene::SceneId;
 use frame_types::TargetRef;
 
 use super::FrameReport;
-use crate::lighting::Lighting;
+use crate::options::RenderOptions;
 
 /// What the render thread makes the frame's observer with, once, when it
 /// first draws the frame.
-pub type Observe = Box<dyn FnOnce(SceneId, Lighting) -> Box<dyn WalkObserver> + Send>;
+pub type Observe = Box<dyn FnOnce(SceneId, RenderOptions) -> Box<dyn WalkObserver> + Send>;
 
 /// One draw a stage submitted.
 pub struct DrawNote {
@@ -55,6 +55,11 @@ pub trait WalkObserver {
     /// Pass `index` ended. `read` submits what is recorded and reads the
     /// pass's colour back; call it only for a pass that is wanted.
     fn snapshot(&mut self, index: usize, read: &mut dyn FnMut() -> Result<Snapshot, String>);
+    /// The newest stage times the GPU has handed back (a few frames old, or
+    /// why there are none) and the frames that went untimed, told once
+    /// before [`complete`](Self::complete) whether or not the observer is
+    /// recording.
+    fn gpu_times(&mut self, _timing: &gfx::timing::Timing, _skipped: u64) {}
     /// Everything is submitted. `scene_hash` is the scene's summary hash.
     fn complete(self: Box<Self>, report: &FrameReport, scene_hash: u64);
 }
