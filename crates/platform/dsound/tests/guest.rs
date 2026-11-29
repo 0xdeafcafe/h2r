@@ -2799,8 +2799,9 @@ fn a_stream_sent_to_a_halo_submix_lists_the_submix_bin() {
 #[test]
 fn a_halo_submix_carries_the_games_distance_gain_and_pans_by_position() {
     let near = submix_levels(0, 10.0);
-    // A source to the right: full on the right, the pan's far share left.
-    assert!((near[1] - 1.0).abs() < 0.05, "{near:?}");
+    // A source to the right: the equal-power pan's near share on the
+    // right (sqrt(2) sin(0.45 pi), +2.9 dB), its far share left.
+    assert!((near[1] - 1.397).abs() < 0.05, "{near:?}");
     assert!(near[0] > 0.1 && near[0] < 0.3, "{near:?}");
     // The game's distance attenuation is the submix gain on bin 0x1f.
     let far = submix_levels(-2400, 10.0);

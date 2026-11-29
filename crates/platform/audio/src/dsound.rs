@@ -1651,7 +1651,7 @@ mod tests {
             ..Default::default()
         };
         let r = l.spatial(&src(10.0, -4.0));
-        assert_eq!(r.right, 1.0);
+        assert!(r.right > 1.3);
         assert!(r.left < 0.3);
         let ahead = l.spatial(&src(14.0, 0.0));
         assert_eq!((ahead.left, ahead.right, ahead.front), (1.0, 1.0, 1.0));
@@ -1660,7 +1660,7 @@ mod tests {
             front: Vec3::default(),
             ..Default::default()
         };
-        assert_eq!(flat.spatial(&src(3.0, 0.0)).right, 1.0);
+        assert!(flat.spatial(&src(3.0, 0.0)).right > 1.3);
     }
 
     #[test]
