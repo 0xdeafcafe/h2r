@@ -24,6 +24,7 @@
 //! The offsets are those of retail's record; the fields keep their offsets
 //! as names until the apply side (`0x9b8e0` and the caller) names them.
 
+use crate::frame::Frame;
 use crate::stream::Stream;
 
 /// `0x45dc50`: 1/65535 in 32 bits.
@@ -153,57 +154,6 @@ pub fn decode(out: &mut PlayerFields, r: &mut Stream) -> u32 {
     mask
 }
 
-/// The state retail's field frame keeps while it writes one update
-/// (`0xb56e0` begins a field, `0xb5760` ends it).
-struct Frame<'a> {
-    w: &'a mut Stream,
-    requested: u32,
-    written: u32,
-    dropped: u32,
-    /// Bits the fields after this one still need for their presence bits,
-    /// plus the caller's extra; falls by one per field.
-    reserve: i32,
-    field: u32,
-}
-
-impl Frame<'_> {
-    /// `0xb56e0`: opens field `field`; true if it is requested (the
-    /// presence bit is then written, as 1).
-    fn begin(&mut self, field: u32) -> bool {
-        self.field = field;
-        self.w.push_marker();
-        let bit = 1 << field;
-        if self.requested & bit == 0 {
-            return false;
-        }
-        self.w.write_bit(true);
-        self.written |= bit;
-        true
-    }
-
-    /// `0xb5760`: closes the field. It stays if the packet still has room
-    /// for the presence bits to come; else it is taken back out, leaving a
-    /// zero presence bit.
-    fn end(&mut self) {
-        let bit = 1 << self.field;
-        if self.written & bit != 0 {
-            if self.w.remaining() >= self.reserve {
-                self.w.pop_marker();
-            } else {
-                self.dropped |= bit;
-                self.written &= !bit;
-                self.w.rollback();
-            }
-        } else {
-            self.w.pop_marker();
-        }
-        if self.written & bit == 0 {
-            self.w.pos += 1;
-        }
-        self.reserve -= 1;
-    }
-}
-
 fn fit(field: &'static str, value: i64, limit: i64) -> Result<u32, FieldRange> {
     if !(0..limit).contains(&value) { Err(FieldRange { field, value, limit }) } else { Ok(value as u32) }
 }
@@ -226,7 +176,7 @@ pub fn encode(s: &PlayerFields, requested: u32, extra: i32, w: &mut Stream) -> R
     if w.remaining() < reserve {
         return Ok(None);
     }
-    let mut f = Frame { w, requested, written: 0, dropped: 0, reserve, field: 0 };
+    let mut f = Frame::new(w, u64::from(requested), reserve);
 
     if f.begin(0) {
         let v = fit("f0.d4", i64::from(s.d4), 1 << 16)?;
@@ -280,7 +230,7 @@ pub fn encode(s: &PlayerFields, requested: u32, extra: i32, w: &mut Stream) -> R
         }
         f.end();
     }
-    Ok(Some(Encoded { written: f.written, dropped: f.dropped }))
+    Ok(Some(Encoded { written: f.written as u32, dropped: f.dropped as u32 }))
 }
 
 #[cfg(test)]
