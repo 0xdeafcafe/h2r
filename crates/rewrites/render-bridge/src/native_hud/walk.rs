@@ -394,7 +394,11 @@ fn lay_out_text(mem: &dyn GuestMemory, fp: Fp, fonts: &dyn UiText, record: u32, 
         // `0x0022a931`: the record's player's name, or nothing.
         hud::player_name(mem, record).ok_or("name")?
     } else {
-        super::hud_overlay::localized(mem, place.string).ok_or("string")?.encode_utf16().collect()
+        // A source this does not read panics by name, with the widget's.
+        match super::hud_overlay::localized(mem, place.string) {
+            Ok(text) => text.encode_utf16().collect(),
+            Err(why) => unimplemented!("hud walk: text widget {widget:#x} (flags {:#x}, string id {:#x}) is not laid out ({why})", place.flags, place.string),
+        }
     };
     // A button glyph is laid out as a character: the guest's glyph quads
     // are what proves it.

@@ -18,6 +18,7 @@
 //! | `0x0022d99e` | `0xe420` (`live_ui_driver_gamertag`) | the Live driver's gamertag at `0x0054e438` |
 //! | `0x0022d9e0` | `0xe422` (`hud_quantity`) | the HUD's quantity (`[[0x00510c4c] + 0x1b0]`) |
 //! | `0x0022da0d` | `0xe458` (`hud_betraying_player`) | the betrayer's name (the player datum at `[[0x00510c4c] + 0x1b8]`), else `??` |
+//! | `0x0022da75` | `0xe423` (`ge_round_time_left`) | the round's time left as `minutes:seconds` while the state `[0x004e6948] + 8` is 2 |
 //! | `0x0022e148`, `0x0022e179`, `0x0022e196`, `0x0022e1b3`, `0x0022e1d0` | `hour_12`, `hour_24`, `minute`, `day`, `month`, `year` | the clock's field (`0x0054e7ce`..) |
 //!
 //! Any other body panics, named by its token (`ui text: token <name>`).
@@ -28,8 +29,7 @@
 //! `map_load_percent` (`0x0022d7ce`), `name_of_last_person_to_delay_countdown`
 //! (`0x0022d80b`), `leader` (`0x0022d82f`), `network_quality`
 //! (`0x0022d85f`), `active_multiplayer_protocol` (`0x0022d93b`),
-//! `live_ui_driver_clan_name` (`0x0022d9b4`), `ge_round_time_left`
-//! (`0x0022da75`), `target_player_gamertag` (`0x0022daa5`),
+//! `live_ui_driver_clan_name` (`0x0022d9b4`), `target_player_gamertag` (`0x0022daa5`),
 //! `game_player_count` (`0x0022dad1`), the coop names (`0x0022db96`,
 //! `0x0022dbe0`, `0x0022dc2a`), `storage_blocks` (`0x0022dc68`), the target
 //! player's clan and title (`0x0022dfa9`, `0x0022e001`, `0x0022e06c`),
@@ -93,6 +93,12 @@ const MONTH: u32 = 0x0054_e7d0;
 const DAY: u32 = 0x0054_e7d4;
 const HOUR: u32 = 0x0054_e7d6;
 const MINUTE: u32 = 0x0054_e7d8;
+/// `ge_round_time_left` (`0x0022da75`): the state `[0x004e6948]` reads 2
+/// (`+8`), and the time left is the `i16` at `+0xe0` of `[0x004e9ae8]`.
+const ROUND_STATE: u32 = 0x004e_6948;
+const ROUND_ACTIVE: u32 = 2;
+const ROUND_TIMES: u32 = 0x004e_9ae8;
+const ROUND_LEFT: u32 = 0xe0;
 /// The session's game variant flags (`+0x48`): bit 0 teams, bit 1 the
 /// motion sensor.
 const VARIANT_FLAGS: u32 = 0x48;
@@ -129,7 +135,16 @@ const UNKNOWN: u16 = 0x3f;
 /// The handler at `handler` for `unit`: what it writes, or the gap that
 /// keeps the text the game's.
 pub(super) fn write(mem: &dyn GuestRead, unit: u16, handler: u32) -> Result<Vec<u16>, Gap> {
-    match handler {
+    match try_write(mem, unit, handler)? {
+        Some(text) => Ok(text),
+        None => unimplemented!("ui text: token {}", name(unit)),
+    }
+}
+
+/// [`write`], or `None` for a body not ported, for a caller that names
+/// the gap its own way.
+pub(in crate::native_hud) fn try_write(mem: &dyn GuestRead, unit: u16, handler: u32) -> Result<Option<Vec<u16>>, Gap> {
+    let text = match handler {
         0x0022_dcbc => button(mem, unit),
         0x0022_df04 => stick(mem, unit),
         0x0022_e1ed => Ok(vec![animated(word(mem, UI_CLOCK, 0)?, unit)]),
@@ -170,13 +185,32 @@ pub(super) fn write(mem: &dyn GuestRead, unit: u16, handler: u32) -> Result<Vec<
         0x0022_e196 => Ok(decimal(i32::from(half(mem, DAY, 0)?))),
         0x0022_e1b3 => Ok(decimal(i32::from(half(mem, MONTH, 0)?))),
         0x0022_e1d0 => Ok(decimal(i32::from(half(mem, YEAR, 0)?))),
-        _ => unimplemented!("ui text: token {}", name(unit)),
+        0x0022_da75 => round_clock(mem),
+        _ => return Ok(None),
+    };
+    text.map(Some)
+}
+
+/// `0x0022da75` (`0x0015ea80`, `0x00161be0`): nothing unless the round
+/// state is 2; else the seconds left (below 0 as 0) as `minutes:seconds`,
+/// the minutes `%d` or a space at 0 (`0x0042d494`), the seconds `%02d`.
+fn round_clock(mem: &dyn GuestRead) -> Result<Vec<u16>, Gap> {
+    if word(mem, word(mem, ROUND_STATE, 0)?, 8)? != ROUND_ACTIVE {
+        return Ok(Vec::new());
     }
+    let left = i32::from(half(mem, word(mem, ROUND_TIMES, 0)?, ROUND_LEFT)? as i16).max(0);
+    let (minutes, seconds) = (left / 60, left % 60);
+    let minutes = if minutes == 0 { " ".to_string() } else { minutes.to_string() };
+    Ok(format!("{minutes}:{seconds:02}").encode_utf16().collect())
 }
 
 /// The token's name in the string draw's table (`0x00470204`).
-pub(super) fn name(unit: u16) -> &'static str {
+pub(in crate::native_hud) fn name(unit: u16) -> &'static str {
     match unit {
+        BUTTON_FIRST..=BUTTON_LAST => "button_action",
+        DUAL_FIRE => "button_dual_fire",
+        STICK_MOVE | STICK_LOOK => "stick_action",
+        ANIMATED_LEFT | ANIMATED_RIGHT => "animating_thumbstick",
         0xe408 => "mapname",
         0xe409 => "gametype",
         0xe40b => "motion_sensor_enabled",
@@ -591,6 +625,26 @@ mod tests {
         assert_eq!([0, 165, 166, 332, 333, 499, 500].map(|t| animated(t, ANIMATED_LEFT)), [0xe12c, 0xe12c, 0xe12d, 0xe12d, 0xe12e, 0xe12e, 0xe12c]);
         assert_eq!(animated(400, ANIMATED_RIGHT), 0xe131);
         assert_eq!(animated(0, 0xe000), UNKNOWN);
+    }
+
+    #[test]
+    fn the_round_clock_is_minutes_and_seconds_while_the_round_is_on() {
+        let mut m = Mem(BTreeMap::new());
+        m.0.insert(ROUND_STATE, 0x9000);
+        m.0.insert(0x9008, 2);
+        m.0.insert(ROUND_TIMES, 0xa000);
+        let left = |m: &mut Mem, secs: i16| m.0.insert(0xa000 + ROUND_LEFT, u32::from(secs as u16));
+        left(&mut m, 125);
+        assert_eq!(write(&m, 0xe423, 0x0022_da75), Ok(text("2:05")));
+        left(&mut m, 59);
+        assert_eq!(write(&m, 0xe423, 0x0022_da75), Ok(text(" :59")), "no minutes: a space");
+        left(&mut m, -3);
+        assert_eq!(write(&m, 0xe423, 0x0022_da75), Ok(text(" :00")), "below 0 is 0");
+        left(&mut m, 600);
+        assert_eq!(write(&m, 0xe423, 0x0022_da75), Ok(text("10:00")));
+        m.0.insert(0x9008, 1);
+        assert_eq!(write(&m, 0xe423, 0x0022_da75), Ok(Vec::new()), "the state is not 2");
+        assert_eq!(try_write(&m, 0xe43d, 0x0022_e0df), Ok(None));
     }
 
     #[test]
