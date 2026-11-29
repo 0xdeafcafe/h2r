@@ -29,6 +29,7 @@ use sim_objects::vehicle::{
 use sim_objects::vehicle_leaves::{
     self, AttachHost, AttachInputs, ContactFlags, Ef870Inputs, ImpulseHost, VecRef,
 };
+use sim_objects::vehicle_follow::{self, FollowHost};
 use sim_objects::vehicle_steer;
 use sim_objects::x80::{f32_from_f80, f80_from_f64};
 use sim_objects::{ObjectCore, ObjectRecord};
@@ -69,7 +70,6 @@ const REATTACH: u32 = 0x000b_9b90;
 /// `f42f0`'s limits: modes 1 and 2, then mode 3.
 const K_ATTACH_SHORT: u32 = 0x0046_78c0;
 const K_ATTACH_LONG: u32 = 0x0046_78bc;
-const EEC90: u32 = 0x000e_ec90;
 /// `ef070`'s default direction: the pointer to two floats.
 const G_DEFAULT_DIRECTION: u32 = 0x0046_8778;
 const K_ATTACH_LIMIT: u32 = 0x0046_78d4;
@@ -109,7 +109,6 @@ pub const GUEST_CALLS: &[u32] = &[
     COMPONENT_RATE,
     COMPONENT_COMMIT,
     REATTACH,
-    EEC90,
     B7740,
     B1C4B00,
     NODE_MATRIX,
@@ -617,8 +616,37 @@ impl AttachHost for VehicleCalls {
         vehicle_leaves::attach_running(body, self.f32_at(t + 4), self.f32_at(K_ATTACH_SHORT), self.f32_at(K_ATTACH_LONG))
     }
 
-    async fn eec90(&mut self, body: &mut ObjectRecord, object: u32) {
-        self.on(body, "attach eec90", GuestCall::new(EEC90).eax(object).args([self.s(CELL)])).await;
+    async fn eec90(&mut self, body: &mut ObjectRecord, _object: u32) {
+        // `eec90`: the kernel over the working copy; the CRT's `pow` is its
+        // one guest call. The follow value goes to the cell.
+        let t = self.u32_at(points::GAME_TIME.base);
+        let d = self.definition_address(body.field(ObjectCore::DEFINITION).raw());
+        let k = vehicle_follow::FollowK {
+            one: self.f32_at(K_ONE),
+            minus_one: self.f32_at(0x0045_dbcc),
+            scale: self.f32_at(0x0045_dc54),
+            low: self.f32_at(0x0045_df50),
+            high: self.f32_at(0x0045_dddc),
+            zero_value: self.f64_at(0x0045_dcc0).to_bits(),
+            factor: self.f64_at(0x0045_e0a0).to_bits(),
+            attach_short: self.f32_at(K_ATTACH_SHORT),
+            attach_long: self.f32_at(K_ATTACH_LONG),
+        };
+        let floats = |host: &Self, at: u32| [0, 4, 8, 12].map(|o| host.f32_at(at + o));
+        let i = vehicle_follow::FollowInputs {
+            k,
+            step: self.f32_at(t + 4),
+            ramp: floats(self, d + 0x1d4),
+            rates_a: floats(self, d + 0x1f4),
+            rates_b: floats(self, d + 0x22c),
+            d204: self.f32_at(d + 0x204),
+            d208: self.f32_at(d + 0x208),
+            d210: self.f32_at(d + 0x210),
+            d250: self.f32_at(d + 0x250),
+            d254: self.f32_at(d + 0x254),
+        };
+        let value = vehicle_follow::follow(self, body, &i).await;
+        self.put(self.s(CELL), &[value.to_bits()]);
     }
 
     async fn ef070(&mut self, body: &mut ObjectRecord, _object: u32) {
@@ -654,6 +682,15 @@ impl AttachHost for VehicleCalls {
         let lean = Off::<f32>::new(0x3dc);
         let next = vehicle_leaves::slide(body.field(lean), rates, self.f32_at(K_ONE), direction, step);
         body.set_field(lean, next);
+    }
+}
+
+impl FollowHost for VehicleCalls {
+    async fn pow_st0(&mut self, base: f64, exponent: f32) -> [u8; 10] {
+        let r = self
+            .off("pow 372d48", GuestCall::new(POW).st(f80_from_f64(base)).st(f80_from_f32(exponent)))
+            .await;
+        r.st0.unwrap_or_else(|| panic!("vehicle: pow 372d48 left nothing in st(0)"))
     }
 }
 
