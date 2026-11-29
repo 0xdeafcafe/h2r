@@ -13,13 +13,16 @@
 use guest_layout::Datum;
 use guest_layout::entry::GuestCall;
 
-use super::effects::{self, StartArgs};
-use super::{NONE, state};
+use super::NONE;
 use crate::callout::Callout;
 use crate::damage::guest::{GuestMem, ONE, ZERO};
 
 /// `(eax: holder; stack: 1)`, the holder's notice of a trigger state (`c86e0`); `ret 4`.
 pub const TRIGGER_NOTICE: u32 = 0x000c_86e0;
+/// `(eax: effect, ecx: weapon; stack: instance, scale, extra) -> eax`; `ret 0c`, the effect start (typed, `WEAPON_START_EFFECT`).
+pub const START_EFFECT: u32 = 0x0010_39a0;
+/// `(stack: weapon, state, force) -> al`; `ret 0c`, the state setter (typed, `WEAPON_SET_STATE`).
+pub const SET_STATE: u32 = 0x0010_58b0;
 /// `[510c54]`: the pointer to the record whose word `+2` the third marker stores.
 pub const WORD_RECORD: u32 = 0x0051_0c54;
 
@@ -47,21 +50,24 @@ pub fn can_fire<H: GuestMem + ?Sized>(h: &H, weapon: u32, trigger: u32) -> u8 {
     al
 }
 
-/// `103b10` (state 3), `103b70` (state 7) and `103bd0` (state 6, with the word).
-pub async fn mark_trigger<H: Callout>(h: &mut H, weapon: u32, trigger: u32, state: u8, with_word: bool) {
+/// `103b10` (state 3), `103b70` (state 7) and `103bd0` (state 6, with the
+/// word). The answer is the holder notice's `eax` when it runs, else the
+/// holder handle (none), which no caller reads.
+pub async fn mark_trigger<H: Callout>(h: &mut H, weapon: u32, trigger: u32, state: u8, with_word: bool) -> u32 {
     let b = h.body(Datum(weapon));
     let holder = if h.read_u8(b.wrapping_add(0x12c)) & 1 != 0 { h.read_u32(b.wrapping_add(0x154)) } else { NONE };
     let word = if with_word { h.read_u16(h.read_u32(WORD_RECORD).wrapping_add(2)) } else { 0 };
     let record = b.wrapping_add(sext16(trigger).wrapping_mul(12));
     h.write_u16(record.wrapping_add(0x20e), word);
     h.write_u8(record.wrapping_add(0x20c), state);
-    if holder != NONE {
-        h.call("weapon trigger notice c86e0", GuestCall::new(TRIGGER_NOTICE).eax(holder).args([1])).await;
+    if holder == NONE {
+        return holder;
     }
+    h.call("weapon trigger notice c86e0", GuestCall::new(TRIGGER_NOTICE).eax(holder).args([1])).await.eax
 }
 
-/// `105740`.
-pub fn flash<H: GuestMem + ?Sized>(h: &mut H, weapon: u32) {
+/// `105740`: `eax` leaves as the body's address.
+pub fn flash<H: GuestMem + ?Sized>(h: &mut H, weapon: u32) -> u32 {
     let b = h.body(Datum(weapon));
     let state = h.read_u32(b.wrapping_add(0x178)).wrapping_sub(3);
     let def = h.definition(h.read_u32(b));
@@ -69,36 +75,41 @@ pub fn flash<H: GuestMem + ?Sized>(h: &mut H, weapon: u32) {
     let (limit, flags, slot) = match state {
         0 => (h.f32_at(block.wrapping_add(0x9c)), h.read_u32(block), 0x1b8),
         1 => (h.f32_at(block.wrapping_add(0x188)), h.read_u32(block.wrapping_add(0xec)), 0x1ec),
-        _ => return,
+        _ => return b,
     };
     if limit > h.f32_at(ZERO) && (flags >> 4) & 1 != 0 {
         let one = h.f32_at(ONE);
         h.put_f32(b.wrapping_add(slot), one);
     }
+    b
 }
 
-/// `105800`.
-pub async fn reset<H: Callout>(h: &mut H, weapon: u32) {
+/// `105800`: `eax` is the state setter's, else the state read.
+pub async fn reset<H: Callout>(h: &mut H, weapon: u32) -> u32 {
     let b = h.body(Datum(weapon));
-    let state = h.read_u32(b.wrapping_add(0x178)) as i32;
+    let current = h.read_u32(b.wrapping_add(0x178));
+    let state = current as i32;
     if state < 7 || (state > 8 && state != 10) {
-        state::set_state(h, weapon, 0, 1).await;
+        return h.call("weapon reset state 1058b0", GuestCall::new(SET_STATE).args([weapon, 0, 1])).await.eax;
     }
+    current
 }
 
-/// `105840`.
-pub async fn idle_effect<H: Callout>(h: &mut H, weapon: u32) {
+/// `105840`: `eax` is the effect start's, else the last word read (the
+/// definition, the block or the effect).
+pub async fn idle_effect<H: Callout>(h: &mut H, weapon: u32) -> u32 {
     let b = h.body(Datum(weapon));
     let def = h.definition(h.read_u32(b));
     if (h.read_u32(def.wrapping_add(0x2d0)) as i32) <= 0 {
-        return;
+        return def;
     }
     let block = h.read_u32(def.wrapping_add(0x2d4));
     if (h.read_u32(block.wrapping_add(0xe4)) as i32) <= 0 {
-        return;
+        return block;
     }
     let effect = h.read_u32(h.read_u32(block.wrapping_add(0xe8)).wrapping_add(0x18));
-    if effect != NONE {
-        effects::start_effect(h, effect, weapon, StartArgs { instance: NONE, scale: 0x3f80_0000, extra: 0 }).await;
+    if effect == NONE {
+        return effect;
     }
+    h.call("weapon idle effect 1039a0", GuestCall::new(START_EFFECT).eax(effect).ecx(weapon).args([NONE, 0x3f80_0000, 0])).await.eax
 }
