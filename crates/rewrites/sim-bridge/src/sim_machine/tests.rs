@@ -199,6 +199,10 @@ fn writes(s: &Scene) -> Vec<(u32, Vec<u8>)> {
     for i in 0..8u32 {
         w.push((SLOTS + 2 * i, (i as u16 * 9).to_le_bytes().to_vec()));
     }
+    // A negative range's first index wraps to slot `0xffff` before its
+    // word is read (`11589f movzx eax,dx`): the word must be there, or the
+    // typed side faults on the unmapped page.
+    w.push((SLOTS.wrapping_add(0x1fffe), 72u16.to_le_bytes().to_vec()));
     w.push((BITS, vec![0x5a; 0x40]));
     w.push((WORDS, vec![0xa5; 0x100]));
     w
@@ -252,11 +256,11 @@ fn scenes() -> Vec<(&'static str, Scene)> {
         ("a door blocks, flags zero", door()),
         ("a door with no radius", Scene { radius: 0.0, ..door() }),
         ("a door, door flag one", Scene { door_flags: 1, ..door() }),
-        ("a door, forward test behind, marker", Scene { door_flags: 4, marker: 1, near_position: [-1.0, 0.0, 0.0], ..door() }),
-        ("a door, forward test ahead, marker", Scene { door_flags: 4, marker: 1, near_position: [2.0, 0.0, 0.0], ..door() }),
-        ("a door, forward test behind, basis", Scene { door_flags: 4, marker: 0, near_position: [-1.0, 0.0, 0.0], ..door() }),
-        ("a door, forward test ahead, basis", Scene { door_flags: 4, marker: -1, near_position: [2.0, 1.0, 1.0], ..door() }),
-        ("a door, forward test on the plane", Scene { door_flags: 4, near_position: [0.5, 0.0, 0.0], ..door() }),
+        ("a door, forward test behind, marker", Scene { door_flags: 4, power: 0.0, marker: 1, near_position: [-1.0, 0.0, 0.0], ..door() }),
+        ("a door, forward test ahead, marker", Scene { door_flags: 4, power: 0.0, marker: 1, near_position: [2.0, 0.0, 0.0], ..door() }),
+        ("a door, forward test behind, basis", Scene { door_flags: 4, power: 0.0, marker: 0, near_position: [-1.0, 0.0, 0.0], ..door() }),
+        ("a door, forward test ahead, basis", Scene { door_flags: 4, power: 0.0, marker: -1, near_position: [2.0, 1.0, 1.0], ..door() }),
+        ("a door, forward test on the plane", Scene { door_flags: 4, power: 0.0, near_position: [0.5, 0.0, 0.0], ..door() }),
         ("a door, flag eight with a group", Scene { door_flags: 8, near_group: 1, near_position: [-1.0, 0.0, 0.0], ..door() }),
         ("a door, flag eight without", Scene { door_flags: 8, ..door() }),
         ("a door, powered, forward", Scene { door_flags: 4, power: 0.5, ..door() }),
