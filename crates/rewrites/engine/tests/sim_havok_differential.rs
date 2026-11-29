@@ -2884,7 +2884,15 @@ const SUPPORT_EDX: u32 = 0x5555;
 
 fn support_code(image: &Image) -> lifted::Original {
     let mut code = image.original();
-    for f in [shape::CAPSULE_SUPPORT, shape::BIPED_SUPPORT, shape::POLYGON_SUPPORT] {
+    for f in [
+        shape::CAPSULE_SUPPORT,
+        shape::BIPED_SUPPORT,
+        shape::POLYGON_SUPPORT,
+        shape::SPHERE_SUPPORT,
+        shape::TRIANGLE_SUPPORT,
+        shape::BOX_SUPPORT,
+        shape::CONVEX_SUPPORT,
+    ] {
         code.prime(f);
     }
     code
@@ -3058,6 +3066,261 @@ fn the_polygon_support_matches_the_lifted_support() {
         *chosen.entry(index).or_insert(0) += 1;
     }
     assert!(chosen.len() >= 6, "{chosen:?}");
+}
+
+/// Halo's tag vtables of the sphere (4), triangle (5), box (6) and
+/// convex vertices (8) shapes.
+const SPHERE_VTABLE: u32 = 0x0045_54c0;
+const TRIANGLE_VTABLE: u32 = 0x0045_6048;
+const BOX_VTABLE: u32 = 0x0045_5ef0;
+const CONVEX_VTABLE: u32 = 0x0045_6008;
+
+/// A triangle at `at`: three vertices; some seeds tie two.
+fn seed_triangle(r: &mut Rng, m: &mut FlatMemory, at: u32, seed: u64) {
+    word(m, at, TRIANGLE_VTABLE);
+    let v0 = seed_vector(r, m, at + 0x10);
+    let v1 = seed_vector(r, m, at + 0x20);
+    seed_vector(r, m, at + 0x30);
+    match seed % 8 {
+        3 => put_lanes(m, at + 0x20, v0),
+        4 => put_lanes(m, at + 0x30, v1),
+        5 => put_lanes(m, at + 0x30, v0),
+        _ => {}
+    }
+}
+
+/// A box at `at`: half extents.
+fn seed_box(r: &mut Rng, m: &mut FlatMemory, at: u32) {
+    word(m, at, BOX_VTABLE);
+    seed_vector(r, m, at + 0x10);
+}
+
+/// A convex vertices shape at `at` holding `count` as its block count,
+/// with up to three blocks of four (four x, four y, four z) at
+/// `at + 0x100`; returns the vertex IDs the blocks hold.
+fn seed_convex(r: &mut Rng, m: &mut FlatMemory, at: u32, count: u32) -> Vec<u16> {
+    word(m, at, CONVEX_VTABLE);
+    word(m, at + 0x30, at + 0x100);
+    word(m, at + 0x34, count);
+    let blocks = count.min(3);
+    for b in 0..blocks {
+        for k in 0..3 {
+            seed_vector(r, m, at + 0x100 + 0x30 * b + 0x10 * k);
+        }
+    }
+    (0..4 * blocks as u16).collect()
+}
+
+#[test]
+fn the_sphere_support_matches_the_lifted_support() {
+    let Some((image, base)) = ram() else { return };
+    let mut code = support_code(image);
+    for seed in 0..1024u64 {
+        let mut r = Rng(0x2dec_0000 + seed);
+        let mut mem = base.clone();
+        word(&mut mem, SHAPE, SPHERE_VTABLE);
+        seed_vector(&mut r, &mut mem, SHAPE_OUT);
+        seed_direction(&mut r, &mut mem, seed);
+        let x87 = support_x87(&mut r, seed);
+        let why = format!("sphere seed {seed}");
+        support_compare(
+            &mut code,
+            &mut mem,
+            shape::SPHERE_SUPPORT,
+            seed,
+            x87,
+            |j, _, _| shape::sphere(j, SHAPE, SHAPE_OUT).map(|e| Exit { edx: SUPPORT_EDX, ..e }),
+            &why,
+        );
+    }
+}
+
+#[test]
+fn the_triangle_support_matches_the_lifted_support() {
+    let Some((image, base)) = ram() else { return };
+    let mut code = support_code(image);
+    let mut chosen = std::collections::BTreeSet::new();
+    for seed in 0..1024u64 {
+        let mut r = Rng(0x2fcf_0000 + seed);
+        let mut mem = base.clone();
+        seed_triangle(&mut r, &mut mem, SHAPE, seed);
+        seed_direction(&mut r, &mut mem, seed);
+        let x87 = support_x87(&mut r, seed);
+        let why = format!("triangle seed {seed}");
+        let out = support_compare(&mut code, &mut mem, shape::TRIANGLE_SUPPORT, seed, x87, |j, m, x| shape::triangle(j, SHAPE, SHAPE_DIR, SHAPE_OUT, m, x), &why);
+        chosen.insert(out.read_u32(SHAPE_OUT + 0xc).unwrap() & 0xff);
+    }
+    assert!(chosen.len() == 3, "{chosen:?}");
+}
+
+#[test]
+fn the_box_support_matches_the_lifted_support() {
+    let Some((image, base)) = ram() else { return };
+    let mut code = support_code(image);
+    let mut corners = std::collections::BTreeSet::new();
+    for seed in 0..1024u64 {
+        let mut r = Rng(0x2fe4_0000 + seed);
+        let mut mem = base.clone();
+        seed_box(&mut r, &mut mem, SHAPE);
+        seed_vector(&mut r, &mut mem, SHAPE_OUT);
+        seed_direction(&mut r, &mut mem, seed);
+        let x87 = support_x87(&mut r, seed);
+        let why = format!("box seed {seed}");
+        let out = support_compare(&mut code, &mut mem, shape::BOX_SUPPORT, seed, x87, |j, _, _| shape::box_support(j, SHAPE, SHAPE_DIR, SHAPE_OUT), &why);
+        corners.insert(out.read_u32(SHAPE_OUT + 0xc).unwrap());
+    }
+    assert!(corners.len() >= 6, "{corners:?}");
+}
+
+#[test]
+fn the_convex_support_matches_the_lifted_support() {
+    let Some((image, base)) = ram() else { return };
+    let mut code = support_code(image);
+    let mut chosen = std::collections::BTreeSet::new();
+    for seed in 0..1024u64 {
+        let mut r = Rng(0x2fd2_0000 + seed);
+        let mut mem = base.clone();
+        // None (zero, below zero), and a count the shift wraps to one block.
+        let count = match seed % 16 {
+            0 => 0,
+            1 => u32::MAX,
+            2 => 0x4000_0001,
+            _ => 1 + r.below(3),
+        };
+        seed_convex(&mut r, &mut mem, SHAPE, 1 + r.below(3));
+        word(&mut mem, SHAPE + 0x34, count);
+        seed_vector(&mut r, &mut mem, SHAPE_OUT);
+        seed_direction(&mut r, &mut mem, seed);
+        let x87 = support_x87(&mut r, seed);
+        let why = format!("convex seed {seed} ({count:#x})");
+        let out = support_compare(&mut code, &mut mem, shape::CONVEX_SUPPORT, seed, x87, |j, m, x| shape::convex(j, SHAPE, SHAPE_DIR, SHAPE_OUT, m, x), &why);
+        chosen.insert(out.read_u32(SHAPE_OUT + 0xc).unwrap() & 0xff);
+    }
+    assert!(chosen.len() >= 8, "{chosen:?}");
+}
+
+/// A `vt[+0x34]` through the ported function and the lifted one: ebx,
+/// ebp, esi, edi and esp past `ret 0xc`, the MXCSR, the x87 registers,
+/// status and tags and every byte outside the frame match. eax, ecx and
+/// edx are not read by the query and not compared. `ids` are the 16-bit
+/// IDs at [`SHAPE_DIR`].
+#[allow(clippy::too_many_arguments)]
+fn vertices_compare(
+    code: &mut lifted::Original,
+    mem: &mut FlatMemory,
+    eip: u32,
+    seed: u64,
+    ids: &[u16],
+    count: u32,
+    x87: X87State,
+    model: impl FnOnce(&mut Journal, &mut u32) -> Result<(), sim_havok::convex::Fallback>,
+    why: &str,
+) {
+    for (i, id) in ids.iter().enumerate() {
+        let at = SHAPE_DIR as usize + 2 * i;
+        mem.bytes[at..at + 2].copy_from_slice(&id.to_le_bytes());
+    }
+    let fpu = test_fpu(seed);
+    let before = mem.clone();
+    let view = Flat(&before);
+    let mut j = Journal::new(&view);
+    let mut mxcsr = fpu.mxcsr;
+    model(&mut j, &mut mxcsr).unwrap_or_else(|f| panic!("{why}: declined {f:?}"));
+    let mut expected = before.clone();
+    apply(&mut expected, j);
+    for (i, v) in [EXIT, SHAPE_DIR, count, SHAPE_OUT].into_iter().enumerate() {
+        word(mem, STACK + 4 * i as u32, v);
+    }
+    let mut cpu = Cpu { gpr: [0, SHAPE, SUPPORT_EDX, 0x1111, STACK, 0x2222, 0x3333, 0x4444], eip, ..Cpu::default() };
+    cpu.mxcsr = fpu.mxcsr;
+    cpu.x87 = ir::interp::X87 {
+        st: x87.st,
+        control: x87.control,
+        status: x87.status,
+        tag: x87.tag,
+        opcode: x87.opcode,
+        instruction_pointer: x87.instruction_pointer,
+        data_pointer: x87.data_pointer,
+        instruction_selector: x87.instruction_selector,
+        data_selector: x87.data_selector,
+    };
+    run(code, &mut cpu, mem);
+    let after = abi_cpu(&cpu);
+    assert_eq!((after.ebx, after.ebp, after.esi, after.edi, after.esp), (0x1111, 0x2222, 0x3333, 0x4444, STACK + 16), "{why}: kept, ret 0xc");
+    assert_eq!(after.mxcsr, mxcsr, "{why}: mxcsr");
+    assert_eq!((after.x87.st, after.x87.status, after.x87.tag), (x87.st, x87.status, x87.tag), "{why}: x87");
+    clear_frame([&mut *mem, &mut expected], 12);
+    assert_eq!(first_difference(mem, &expected), None, "{why}: first different byte");
+}
+
+/// The vertex counts of the vertex virtuals' seeds: none, below zero,
+/// then one to six.
+fn vertex_count(r: &mut Rng, seed: u64) -> u32 {
+    match seed % 8 {
+        0 => 0,
+        1 => u32::MAX,
+        _ => 1 + r.below(6),
+    }
+}
+
+#[test]
+fn the_sphere_vertices_match_the_lifted_vertices() {
+    let Some((image, base)) = ram() else { return };
+    let mut code = support_code(image);
+    code.prime(shape::SPHERE_VERTICES);
+    for seed in 0..1024u64 {
+        let mut r = Rng(0x2ded_1000 + seed);
+        let mut mem = base.clone();
+        word(&mut mem, SHAPE, SPHERE_VTABLE);
+        for i in 0..8 {
+            seed_vector(&mut r, &mut mem, SHAPE_OUT + 16 * i);
+        }
+        let count = vertex_count(&mut r, seed);
+        let x87 = support_x87(&mut r, seed);
+        let why = format!("sphere vertices seed {seed} ({count})");
+        vertices_compare(&mut code, &mut mem, shape::SPHERE_VERTICES, seed, &[0; 8], count, x87, |j, _| shape::sphere_vertices(j, count, SHAPE_OUT), &why);
+    }
+}
+
+#[test]
+fn the_box_vertices_match_the_lifted_vertices() {
+    let Some((image, base)) = ram() else { return };
+    let mut code = support_code(image);
+    code.prime(shape::BOX_VERTICES);
+    for seed in 0..1024u64 {
+        let mut r = Rng(0x2fe4_9000 + seed);
+        let mut mem = base.clone();
+        seed_box(&mut r, &mut mem, SHAPE);
+        for i in 0..8 {
+            seed_vector(&mut r, &mut mem, SHAPE_OUT + 16 * i);
+        }
+        let count = vertex_count(&mut r, seed);
+        let ids: Vec<u16> = (0..8).map(|_| r.below(8) as u16).collect();
+        let x87 = support_x87(&mut r, seed);
+        let why = format!("box vertices seed {seed} ({count})");
+        vertices_compare(&mut code, &mut mem, shape::BOX_VERTICES, seed, &ids, count, x87, |j, m| shape::box_vertices(j, SHAPE, SHAPE_DIR, count, SHAPE_OUT, m), &why);
+    }
+}
+
+#[test]
+fn the_convex_vertices_match_the_lifted_vertices() {
+    let Some((image, base)) = ram() else { return };
+    let mut code = support_code(image);
+    code.prime(shape::CONVEX_VERTICES);
+    for seed in 0..1024u64 {
+        let mut r = Rng(0x2fd4_3000 + seed);
+        let mut mem = base.clone();
+        let blocks = 1 + r.below(3);
+        seed_convex(&mut r, &mut mem, SHAPE, blocks);
+        for i in 0..8 {
+            seed_vector(&mut r, &mut mem, SHAPE_OUT + 16 * i);
+        }
+        let count = vertex_count(&mut r, seed);
+        let ids: Vec<u16> = (0..8).map(|_| r.below(4 * blocks) as u16).collect();
+        let x87 = support_x87(&mut r, seed);
+        let why = format!("convex vertices seed {seed} ({count})");
+        vertices_compare(&mut code, &mut mem, shape::CONVEX_VERTICES, seed, &ids, count, x87, |j, _| shape::convex_vertices(j, SHAPE, SHAPE_DIR, count, SHAPE_OUT), &why);
+    }
 }
 
 // The closest-feature query (sim_havok::gjk::query,
@@ -3679,12 +3942,29 @@ fn the_biped_vertices_match_the_lifted_vertices() {
     assert!(counts.len() >= 3, "{counts:?}");
 }
 
-/// A capsule, a convex polygon or a biped wrapper around a capsule.
+/// A capsule, a convex polygon, a biped wrapper around a capsule, a
+/// sphere, a triangle, a box or a convex vertices shape.
 fn seed_arm_shape(r: &mut Rng, m: &mut FlatMemory, at: u32, kind: u64, seed: u64) -> Vec<u16> {
-    match kind % 3 {
+    match kind % 7 {
         0 => seed_query_shape(r, m, at, false),
         1 => seed_query_shape(r, m, at, true),
-        _ => seed_biped(r, m, at, seed),
+        2 => seed_biped(r, m, at, seed),
+        3 => {
+            word(m, at, SPHERE_VTABLE);
+            vec![0]
+        }
+        4 => {
+            seed_triangle(r, m, at, seed);
+            vec![0, 0x10, 0x20]
+        }
+        5 => {
+            seed_box(r, m, at);
+            (0..8).collect()
+        }
+        _ => {
+            let blocks = 1 + r.below(2);
+            seed_convex(r, m, at, blocks)
+        }
     }
 }
 
@@ -3696,7 +3976,7 @@ const QUERY_ARGS: [u32; 5] = [QUERY_A, QUERY_B, QUERY_T, QUERY_CACHE, QUERY_OUT]
 /// return and the five arguments.
 fn query_world(r: &mut Rng, mem: &mut FlatMemory, seed: u64) {
     let ids_a = seed_arm_shape(r, mem, QUERY_A, seed, seed);
-    let ids_b = seed_arm_shape(r, mem, QUERY_B, seed / 3, seed);
+    let ids_b = seed_arm_shape(r, mem, QUERY_B, seed / 7, seed);
     for i in 0..4 {
         seed_vector(r, mem, QUERY_T + 16 * i);
     }
@@ -3735,7 +4015,20 @@ fn query_world(r: &mut Rng, mem: &mut FlatMemory, seed: u64) {
 
 fn query_code_all(image: &Image) -> lifted::Original {
     let mut code = query_code(image);
-    for f in [TRIANGLE_CASE, PENETRATION, 0x309b50, shape::BIPED_SUPPORT, shape::BIPED_VERTICES] {
+    for f in [
+        TRIANGLE_CASE,
+        PENETRATION,
+        0x309b50,
+        shape::BIPED_SUPPORT,
+        shape::BIPED_VERTICES,
+        shape::SPHERE_SUPPORT,
+        shape::SPHERE_VERTICES,
+        shape::TRIANGLE_SUPPORT,
+        shape::BOX_SUPPORT,
+        shape::BOX_VERTICES,
+        shape::CONVEX_SUPPORT,
+        shape::CONVEX_VERTICES,
+    ] {
         code.prime(f);
     }
     code

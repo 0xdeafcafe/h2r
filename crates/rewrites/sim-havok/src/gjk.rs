@@ -88,7 +88,7 @@ pub mod contact_field {
 }
 
 /// `shufps d, s, imm`: two lanes of `d`, then two of `s`.
-fn shuf2(d: u128, s: u128, imm: u8) -> u128 {
+pub(crate) fn shuf2(d: u128, s: u128, imm: u8) -> u128 {
     let pick = |v: u128, sel: u8| u128::from(lane(v, usize::from(sel & 3)));
     pick(d, imm) | pick(d, imm >> 2) << 32 | pick(s, imm >> 4) << 64 | pick(s, imm >> 6) << 96
 }
