@@ -532,12 +532,12 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
     if (covered || state.phase === "reading" || state.phase === "boot") return null;
     if (hovered && !pointerPx.touch) {
       const row = liveRow();
-      const tip = tipFor(hovered, state.phase, row >= 0 ? state.rows[row] : hoveredRow >= 0 ? { label: "", off: true } : undefined);
+      const tip = tipFor(hovered, state.phase, row >= 0 ? state.rows[row] : hoveredRow >= 0 ? { label: "", off: true } : undefined, leanedIn);
       return tip && { tip, x: pointerPx.x + 18, y: pointerPx.y + 22 };
     }
     const chosen = state.rows[state.sel];
     if (!byKeys || !chosen || !centres.screen) return null;
-    const tip = tipFor("screen", state.phase, chosen);
+    const tip = tipFor("screen", state.phase, chosen, leanedIn);
     if (!tip) return null;
     // Under the TV, where the chosen row is.
     const at = lean.copy(centres.screen).setY(centres.screen.y - layout.screen.size[1]! * 0.72).project(camera);
@@ -583,9 +583,12 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
     point(e);
     camera.updateMatrixWorld();
     const found = under();
-    if (!found) return;
-    // A click on the console leans the camera in on it; a click anywhere else stands it back.
-    if (state.phase !== "reading" && state.phase !== "boot") leanedIn = onConsole(found.target) ? !leanedIn : false;
+    if (!found) { if (leanedIn) { leanedIn = false; wake(); } return; }
+    // A click on the console leans the camera in on it. Leaned in, its body
+    // sits you back (its act already ran on the click that leaned you in);
+    // its tray and eject keep their acts. Anything else stands it back.
+    if (leanedIn && found.target === "console") { leanedIn = false; wake(); return; }
+    if (state.phase !== "reading" && state.phase !== "boot") leanedIn = onConsole(found.target);
     const row = rowFor(found.target, state.phase, found.row);
     if (row >= 0) {
       if (!state.rows[row]?.off) { sound.cue("select"); events.pick?.(row); }

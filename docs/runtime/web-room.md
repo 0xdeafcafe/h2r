@@ -96,9 +96,11 @@ The camera has four views a shape, in `roomLayout.json`: `views` for a wide
 window and `portrait` for one narrower than 4:5. It travels
 between them in `ATTENTION.travelTime`, sways by `BOB`, and leans toward
 what the pointer is over, pulling focus to it. A click on the console leans
-it in on the fourth, `console` (`viewOf`, `restOn`); a click anywhere else
-stands it back, and a disc reading or the boot load takes the view back for
-their own. With reduced motion it cuts
+it in on the fourth, `console` (`viewOf`, `restOn`). A click anywhere else
+stands it back, on the empty room as on a thing, and so does a click on the
+console's body once leaned in (its label says "sit back"; the tray and the
+eject button keep their acts). A disc reading or the boot load takes the
+view back for their own. With reduced motion it cuts
 between views, holds still, and draws only when something changes.
 
 ## The room

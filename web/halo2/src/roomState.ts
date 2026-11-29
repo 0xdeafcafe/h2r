@@ -224,9 +224,13 @@ const TIPS: Record<Exclude<Act, null>, Tip> = {
   readme: { badge: "a", text: "read the readme" },
 };
 
-/** The label for a thing under the pointer. `row` is the row it stands for (`rowFor`), if any. */
-export function tipFor(target: Target, phase: Phase, row?: Row): Tip | null {
+/** The label for a thing under the pointer. `row` is the row it stands for
+ * (`rowFor`), if any. Leaned in on the console, its body offers to sit you
+ * back instead of its phase's act, which the click that leaned you in already
+ * ran. */
+export function tipFor(target: Target, phase: Phase, row?: Row, leaned = false): Tip | null {
   if (row) return row.off ? null : { badge: "a", text: row.tip ?? (row.plain ?? row.label).toLowerCase() };
+  if (leaned && target === "console") return { badge: "b", text: "sit back" };
   const act = actFor(target, phase);
   return act ? TIPS[act] : null;
 }

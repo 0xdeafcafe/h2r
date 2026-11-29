@@ -151,6 +151,15 @@ test("the label by the pointer says what a click will do", () => {
   expect(tipFor("screen", "disc", { label: "HALO 2", off: true })).toBeNull();
 });
 
+test("leaned in on the console, its body offers to sit you back", () => {
+  expect(tipFor("console", "disc", undefined, true)).toEqual({ badge: "b", text: "sit back" });
+  expect(tipFor("console", "nodisc", undefined, true)).toEqual({ badge: "b", text: "sit back" });
+  // Not the console's body, or not leaned in: the label says the act as before.
+  expect(tipFor("tray", "disc", undefined, true)).toEqual({ badge: "b", text: "eject the disc" });
+  expect(tipFor("console", "nodisc", undefined, false)).toEqual({ badge: "a", text: "open your disc" });
+  expect(tipFor("lamp", "disc", undefined, true)).toEqual({ badge: "a", text: "switch the lamp" });
+});
+
 test("what lights under the pointer is what a click would answer", () => {
   expect(glowSet("console", "nodisc")).toEqual(["console", "tray", "eject"]);
   expect(glowSet("eject", "disc")).toEqual(["tray", "eject"]);
