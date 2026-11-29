@@ -14,6 +14,7 @@ mod fire_eye;
 mod fire_leaves;
 mod fire_origin;
 mod fire_shots;
+mod fire_slot;
 mod fire_state;
 
 pub(super) const ARRAY: u32 = 0x0060_0000;

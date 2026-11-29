@@ -8,12 +8,12 @@ const RECORDS: u32 = 0x0062_5000;
 const CLOCK_RECORD: u32 = 0x0062_5800;
 
 fn install_slot_fn(cx: Cx) -> EntryFuture {
-    Box::pin(slot_entry(cx))
+    Box::pin(slot_install(cx))
 }
 
-static TIMES: [Answer; 2] = [ANSWER_NONE_TIME, ANSWER_NONE_HANDLE];
-const ANSWER_NONE_TIME: Answer = Answer { eax: 0x0001_1234, effect: None };
-const ANSWER_NONE_HANDLE: Answer = Answer { eax: 0x0002_5678, effect: None };
+static TIMES: [Answer; 2] = [TIME, HANDLE];
+const TIME: Answer = Answer { eax: 0x0001_1234, effect: None };
+const HANDLE: Answer = Answer { eax: 0x0002_5678, effect: None };
 
 #[test]
 fn install_slot_matches() {
