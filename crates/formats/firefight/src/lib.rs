@@ -2,9 +2,10 @@
 //! player team, or two that also fight each other, against the AI.
 //!
 //! The definitions carry authored tuning and kit class names. [`script`]
-//! loads the definition as data for the handwritten director, which turns
-//! what the host observes into host commands
-//! ([`ScriptDirector`]). See [the design](../../../../docs/game/firefight.md).
+//! loads the definition as data for the handwritten director, which the
+//! rules runtime runs to turn what the game shows into host commands
+//! (`game::rules::firefight::FirefightHost`). See
+//! [the design](../../../../docs/game/firefight.md).
 #![forbid(unsafe_code)]
 
 pub mod builtin;
@@ -17,9 +18,9 @@ mod wire;
 
 pub use content::Sha256;
 pub use def::*;
-pub use director::{Command, Observed, Outcome, PlayerKill, Settings};
+pub use director::{Command, Outcome, PlayerKill, Settings};
 pub use scoring::ScoreReason;
-pub use script::{ScriptDirector, ScriptRefusal};
+pub use script::ScriptRefusal;
 pub use validate::{HOST_ACTOR_CAPS, Limits, validate};
 
 /// The Firefight map kit's version (`firefight_kit` writes it into the map

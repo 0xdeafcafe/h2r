@@ -10,7 +10,7 @@ Portable Firefight definitions and admission rules for a one-team Slayer match. 
 
 - `src/def.rs`, `src/validate.rs`: the definition and its admission rules.
 - `src/director.rs`: the director's interface types (settings, observations, commands, state).
-- `src/script.rs`: the wave-set data loader and the `ScriptDirector` that runs the script.
+- `src/script.rs`: the wave-set data loader for the director script, which the rules runtime runs (`game::rules::firefight::FirefightHost`).
 - `src/scoring.rs`, `src/wire.rs`, `src/builtin.rs`: scoring, the wire form and the built-in definitions (the files of `content/modes/firefight/`).
 
 ## Tests
