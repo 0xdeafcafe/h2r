@@ -14,6 +14,7 @@
 //! record its remap entry names, and the mask is tested on that record.
 use crate::clip::{Channel, Clip, Stream, Which};
 use crate::codec::{Ctx, Frame, RotOp, VecOp, Vector};
+use crate::direct::{self, Direct, Overrides};
 use sim_core::det::{self, Fp};
 use sim_core::lanes::Vec4;
 
@@ -98,6 +99,9 @@ pub struct Request<'a> {
     /// The guest's MXCSR at the first evaluator; the arithmetic runs under
     /// it ([`Fp::guest`]) and [`Effects::mxcsr`] is the MXCSR after.
     pub mxcsr: u32,
+    /// The element's direct-test entries when the animated stream runs as
+    /// mode 4 (`0x27a100`, [`crate::direct`]); only with [`Mode::Replace`].
+    pub direct: Option<&'a Direct>,
 }
 
 /// What the call did besides the records.
@@ -281,6 +285,8 @@ struct Walk<'a, 'r> {
     records: &'r mut [Record],
     written: &'r mut [u8],
     count: usize,
+    /// Mode 4: what the direct test left for the animated stream.
+    overrides: Option<Overrides>,
 }
 
 impl Walk<'_, '_> {
@@ -334,6 +340,11 @@ impl Walk<'_, '_> {
                     let head = fp.mul4(v, [w; 4]);
                     product(fp, rec, [head[0], head[1], head[2], last], sign)
                 }
+            };
+            // Mode 4: an overridden rotation is the override times the sample.
+            let out = match self.overrides.as_ref().and_then(|o| o.of(record, ROTATION)) {
+                Some(over) => direct::rotate(&mut self.cx.fp, over, out),
+                None => out,
             };
             self.records[record][0..4].copy_from_slice(&out);
             self.written[record] |= ROTATION;
@@ -417,6 +428,13 @@ impl Walk<'_, '_> {
                         }
                     };
                 }
+                // Mode 4: the override's sum into x alone, or its scale.
+                if let Some(over) = self.overrides.as_ref().and_then(|o| o.of(record, bit)) {
+                    rec[0] = match v {
+                        Vector::Translation => direct::translate(fp, over, rec[0]),
+                        Vector::Scale => direct::scale(fp, over, rec[0]),
+                    };
+                }
                 self.written[record] |= bit;
             }
         }
@@ -464,6 +482,7 @@ pub fn sample(
         records,
         written,
         count,
+        overrides: None,
     };
     let streams = [
         (Which::Static, req.streams[0]),
@@ -500,6 +519,11 @@ pub fn sample(
 
     for (which, ops) in streams {
         if let Some(ops) = ops {
+            // The direct test runs between the streams, over the records
+            // the static one left (mode 4).
+            if let (Which::Animated, Some(direct)) = (which, req.direct) {
+                walk.overrides = Some(direct::build(&mut walk.cx.fp, direct, walk.records)?);
+            }
             walk.stream(which, ops)?;
         }
     }
