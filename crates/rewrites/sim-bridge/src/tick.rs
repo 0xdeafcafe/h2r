@@ -268,17 +268,15 @@ pub const GUEST_CALL_LISTS: &[(&str, &[u32])] = &[
     ("engine::effects_seam", engine::effects_seam::GUEST_CALLS),
     ("engine::players_phases", engine::players_phases::GUEST_CALLS),
     ("engine::players_phases::slot", engine::players_phases::slot::GUEST_CALLS),
-    ("engine::post_game", engine::post_game::GUEST_CALLS),
-    ("engine::round_state", engine::round_state::GUEST_CALLS),
     ("engine::tick_poses", engine::tick_poses::GUEST_CALLS),
-    ("engine::tick_phases::game_results", engine::tick_phases::game_results::GUEST_CALLS),
     ("engine::game_seam", engine::game_seam::GUEST_CALLS),
     ("engine::lights_seam", engine::lights_seam::GUEST_CALLS),
     ("engine::players_seam", engine::players_seam::GUEST_CALLS),
+    ("engine::game_seam::rounds", engine::game_seam::rounds::GUEST_CALLS),
+    ("engine::game_seam::policy", engine::game_seam::policy::GUEST_CALLS),
     ("engine::frame_services::net_levels", engine::frame_services::net_levels::GUEST_CALLS),
     ("engine::tick_phases::screen_shake", engine::tick_phases::screen_shake::GUEST_CALLS),
     ("engine::frame_services::resource_cache", engine::frame_services::resource_cache::GUEST_CALLS),
-    ("engine::tick_phases::game_save_policy", engine::tick_phases::game_save_policy::GUEST_CALLS),
     ("engine::tick_phases::physics_activity", engine::tick_phases::physics_activity::GUEST_CALLS),
     ("engine::tick_phases::sound_history", engine::tick_phases::sound_history::GUEST_CALLS),
     ("engine::tick_phases::recording_playback", engine::tick_phases::recording_playback::GUEST_CALLS),
@@ -294,7 +292,10 @@ fn declare_guest(b: &mut Builder) {
     use engine::sim_tick::{Owner, SYSTEMS};
     let name = |prefix: &str, phase: &str| -> &'static str { Box::leak(format!("{prefix}{phase}").into_boxed_str()) };
     for phase in SYSTEMS {
-        if matches!(phase.owner(), Owner::Rust) {
+        // A row that is its own callee (the engine's update) keeps its
+        // lifted body: the row's callout calls it.
+        let own_callee = phase.callees().iter().any(|c| c.entry == phase.entry);
+        if matches!(phase.owner(), Owner::Rust) && !own_callee {
             b.replaces_guest_at(phase.entry, name("tick_phase_", phase.name));
         }
     }
@@ -356,6 +357,7 @@ mod tests {
                 "ai",
                 "pool_walk_4f5724",
                 "periodic_sound_walk",
+                "game_engine",
                 "stats_update",
                 "script_scheduler",
                 "input_record_apply",
@@ -425,9 +427,14 @@ mod tests {
     const PLAYERS_CALLOUTS: [u32; 2] =
         [engine::players_seam::calls::PROLOGUE.entry, engine::players_seam::calls::COOP_WALK.entry];
 
-    /// The rows the lifted form calls in the guest: all but the `World` rows.
+    /// The rows the lifted form calls in the guest: all but the `World` rows,
+    /// and the one whose callee is its own entry (the engine's update).
     fn called() -> Vec<&'static sim_tick::System> {
-        SYSTEMS.iter().filter(|p| !matches!(p.run, sim_tick::Run::World(_))).collect()
+        SYSTEMS.iter().filter(|p| !matches!(p.run, sim_tick::Run::World(_)) || own_callee(p)).collect()
+    }
+
+    fn own_callee(p: &sim_tick::System) -> bool {
+        p.callees().iter().any(|c| c.entry == p.entry)
     }
 
     fn tick(from: u32) -> (entry::testing::Run, &'static Mutex<Ledger>) {
@@ -654,14 +661,19 @@ mod tests {
         let r = entry::testing::run(&f, guest(1), regs, callee);
         assert_eq!(r.result, Ok(hooks::Ret::new(0, 0)));
         let log = std::mem::take(&mut *RECORDER.0.lock().unwrap());
-        let expected: Vec<_> =
-            SYSTEMS.iter().filter(|row| row.is_seam()).flat_map(|row| [(true, row.name), (false, row.name)]).collect();
         // A `World` row has no seam of its own; its callouts do. Row 1 over
         // an empty world calls the prologue and the co-op walk, and the
-        // recorder sees each as a row, before and after.
+        // recorder sees each as a row, before and after. The engine's update
+        // is a `World` row whose callee is the lifted function of its own
+        // entry: its callout is seamed under that name.
+        let expected: Vec<_> = SYSTEMS
+            .iter()
+            .filter(|row| row.is_seam() || own_callee(row))
+            .flat_map(|row| [(true, row.name), (false, row.name)])
+            .collect();
         let callouts = [(true, "prologue"), (false, "prologue"), (true, "coop_walk"), (false, "coop_walk")];
         assert_eq!(log, callouts.into_iter().chain(expected.iter().copied()).collect::<Vec<_>>());
-        assert_eq!(expected.len(), 2 * SYSTEMS.iter().filter(|row| !matches!(row.run, sim_tick::Run::World(_))).count());
+        assert_eq!(expected.len(), 2 * called().len());
         for row in SYSTEMS {
             assert!(!row.writes.is_empty(), "{}: a seam imports what the row writes", row.name);
         }

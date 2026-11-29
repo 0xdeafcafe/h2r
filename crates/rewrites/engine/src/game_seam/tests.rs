@@ -5,6 +5,7 @@ use guest_layout::testing::FakeGuest;
 use sim_game::GameStore;
 
 use super::*;
+use crate::sim_tick::RECORD_SIZE;
 
 const STACK: u32 = 0x0030_0000;
 const S: u32 = 0x0063_8000;
@@ -12,9 +13,15 @@ const B: u32 = 0x0065_0000;
 
 type Shared = Arc<Mutex<GameState>>;
 
-/// The row at `entry` on `g`, over a world holding a fresh game store: its
-/// guest calls, the guest after and the store after.
-fn run_entry(g: FakeGuest, entry: u32, dt: f32) -> (Vec<u32>, FakeGuest, Shared) {
+/// The row at `entry` on `g`, over a world holding a fresh game store, with
+/// `answer` for each guest call: the run (its calls, the guest after) and
+/// the store after.
+fn run_with(
+    g: FakeGuest,
+    entry: u32,
+    dt: f32,
+    answer: impl FnMut(&guest_layout::entry::GuestCall, &mut dyn GuestMemory) -> Regs,
+) -> (entry::testing::Run, Shared) {
     let game: Shared = Arc::default();
     let shared = Arc::clone(&game);
     let f = move |cx: Cx| -> EntryFuture {
@@ -27,9 +34,20 @@ fn run_entry(g: FakeGuest, entry: u32, dt: f32) -> (Vec<u32>, FakeGuest, Shared)
             Ok(Ret::new(0, 0))
         })
     };
-    let run = entry::testing::run(&f, g, Regs { esp: STACK, ..Default::default() }, |_, _| Regs::default());
+    let run = entry::testing::run(&f, g, Regs { esp: STACK, ..Default::default() }, answer);
     assert_eq!(run.result, Ok(Ret::new(0, 0)));
+    (run, game)
+}
+
+/// [`run_with`], every guest call answered with zeros: the calls' targets,
+/// the guest after and the store after.
+fn run_entry(g: FakeGuest, entry: u32, dt: f32) -> (Vec<u32>, FakeGuest, Shared) {
+    let (run, game) = run_with(g, entry, dt, |_, _| Regs::default());
     (run.calls.iter().map(|c| c.target).collect(), run.guest, game)
+}
+
+fn targets(run: &entry::testing::Run) -> Vec<u32> {
+    run.calls.iter().map(|c| c.target).collect()
 }
 
 fn base() -> FakeGuest {
@@ -44,7 +62,7 @@ fn every_row_is_a_world_row_of_the_table() {
         let r = row(*entry).expect("the entry is a row");
         assert!(matches!(r.run, Run::World(_)), "{}", r.name);
     }
-    assert_eq!(ENTRIES.len(), 4);
+    assert_eq!(ENTRIES.len(), 8);
 }
 
 #[test]
@@ -90,7 +108,7 @@ fn a_client_is_not_asked_for_the_game_over_check() {
     g.put_u8(0x0063_4000 + check::OVER, 0);
     let (calls, guest, game) = run_entry(g, check::ENTRY, 0.25);
     assert!(calls.is_empty());
-    assert!(sim_game::lock(&game).env.check.is_none());
+    assert!(!sim_game::lock(&game).dirty.any());
     assert_eq!(guest.u8(0x0063_4000 + check::OVER).unwrap(), 0);
 }
 
@@ -116,4 +134,272 @@ fn a_fault_in_scatter_leaves_the_record_dirty() {
     let mut g = FakeGuest::new();
     assert!(scatter(&mut g, &game).is_err());
     assert!(sim_game::lock(&game).dirty.clock);
+}
+
+// Row 6.
+
+#[test]
+fn the_engine_row_calls_the_engines_update_once_with_the_record() {
+    let (run, _) = run_with(base(), engine::ENTRY, 0.25, |_, _| Regs::default());
+    assert_eq!(targets(&run), [engine::ENTRY]);
+    assert_eq!((run.calls[0].ebx, run.calls[0].reserve), (Some(STACK - RECORD_SIZE), RECORD_SIZE));
+}
+
+// Row 7.
+
+/// The results shown and opened, over the engine's game and the players.
+fn results_guest() -> FakeGuest {
+    let mut g = results::tests::guest();
+    g.map(STACK - 0x8000, 0x10000);
+    g.put_u8(engine::SHOW, 1).put_u8(results::OPENED, 1);
+    g
+}
+
+#[test]
+fn the_results_row_does_nothing_when_they_are_held() {
+    let mut g = results_guest();
+    g.put_u8(engine::HELD, 1);
+    let (run, game) = run_with(g, results::ENTRY, 0.25, |_, _| Regs::default());
+    assert!(run.calls.is_empty());
+    assert!(!sim_game::lock(&game).dirty.any());
+    assert_eq!(run.guest.u8(results::PLAYER_ROWS).unwrap(), 0);
+}
+
+#[test]
+fn opening_stamps_the_time_and_the_first_open_local_machine() {
+    let mut g = results_guest();
+    g.put_u8(results::OPENED, 0);
+    let m2 = results::BLOCK + 0xdc24 + 0xb * 2;
+    g.put_u16(m2, 0x1001).put_u8(m2 + 6, 1).put_u8(m2 + 8, 1);
+    let (run, _) = run_with(g, results::ENTRY, 0.25, |c, _| Regs {
+        eax: if c.target == results::TIME { 0x1234_5678 } else { 0 },
+        ..Default::default()
+    });
+    assert_eq!(targets(&run), [results::TIME]);
+    assert_eq!((run.calls[0].args.clone(), run.calls[0].reserve), (vec![0], RECORD_SIZE + results::OPEN_DEPTH));
+    assert_eq!((run.guest.u8(results::OPENED).unwrap(), run.guest.u32(results::OPENED_AT).unwrap()), (1, 0x1234_5678));
+    assert_eq!(run.guest.u8(m2 + 9).unwrap(), 1, "the local machine row opened it");
+}
+
+#[test]
+fn teams_and_players_are_copied_and_the_ranked_standings_rank_them() {
+    let mut g = results_guest();
+    // Team 2 plays (a mask bit, and the game has teams) and has 7 points.
+    g.put_u32(engine::tests::G, 0x20).put_u16(engine::tests::G + 0xe, 0b100).put_u16(engine::tests::G + 0x4c8 + 36, 7);
+    g.put_u8(engine::tests::E + 0x184, 1);
+    let (run, _) = run_with(g, results::ENTRY, 0.25, |c, m| {
+        if c.target == results::STANDINGS {
+            let s = c.esi.unwrap();
+            m.set_u16(s + 0x6a, 1).unwrap();
+            m.set_u16(s + 0x40, 2).unwrap();
+            m.set_u8(s + 0x60, 5).unwrap();
+        }
+        Regs::default()
+    });
+    assert_eq!(targets(&run), [results::STANDINGS]);
+    let c = &run.calls[0];
+    assert_eq!((c.args.clone(), c.reserve), (vec![1, 0], RECORD_SIZE + results::FRAME));
+    assert_eq!(c.esi, Some(STACK - RECORD_SIZE - results::FRAME + results::STANDINGS_AT));
+    let g = &run.guest;
+    assert_eq!(g.u8(results::TEAM_ROWS + 0x18 * 2).unwrap(), 1, "team 2 is marked");
+    assert_eq!((g.u8(results::TEAM_ROWS + 0x18 * 2 + 1).unwrap(), g.u16(results::TEAM_ROWS + 0x18 * 2 + 2).unwrap()), (2, 7));
+    assert_eq!(g.u8(results::TEAMS_MARKED).unwrap(), 1);
+}
+
+// Row 17.
+
+const G: u32 = engine::tests::G;
+const E: u32 = engine::tests::E;
+
+/// A host in the round with state `state`, next state `next`, countdown `left`.
+fn round_guest(state: u16, next: u32, left: u32) -> FakeGuest {
+    let mut g = engine::tests::guest();
+    g.map(STACK - 0x8000, 0x10000);
+    g.put_u16(G + 0x6c, state).put_u32(G + 0xc04, next).put_u32(G + 0xc00, left).put_u32(G + 0x24, u32::MAX);
+    g
+}
+
+#[test]
+fn without_an_engine_or_on_a_client_the_round_row_does_nothing() {
+    let mut g = round_guest(3, 3, 1);
+    g.put_u32(G + 0xc14, 0);
+    let (calls, guest, _) = run_entry(g, rounds::ENTRY, 0.25);
+    assert!(calls.is_empty());
+    assert_eq!(guest.u32(G + 0xc00).unwrap(), 1);
+    let mut g = round_guest(3, 3, 1);
+    g.put_u8(E + 0xc, 4);
+    assert!(run_entry(g, rounds::ENTRY, 0.25).0.is_empty());
+}
+
+#[test]
+fn state_three_changes_when_its_countdown_ends_and_marks_the_game_ranked() {
+    let (run, game) = run_with(round_guest(3, 3, 1), rounds::ENTRY, 0.25, |_, _| Regs::default());
+    assert_eq!(targets(&run), [rounds::STATE_CHANGE.entry]);
+    let c = &run.calls[0];
+    assert_eq!((c.edx, c.esi, c.reserve), (Some(1), Some(G), RECORD_SIZE + 0x30));
+    assert_eq!((run.guest.u32(G).unwrap() & 0x20, run.guest.u32(G + 0xc00).unwrap()), (0x20, 0));
+    assert!(!sim_game::lock(&game).dirty.any(), "scattered and clean");
+}
+
+#[test]
+fn the_last_rounds_state_two_ends_the_round_with_one_call() {
+    let mut g = round_guest(2, 2, 1);
+    g.put_u16(G + 0x6e, 0x1f);
+    let (calls, _, _) = run_entry(g, rounds::ENTRY, 0.25);
+    assert_eq!(calls, [rounds::LAST.entry]);
+}
+
+#[test]
+fn a_new_state_runs_its_arm_then_the_engines_virtual_then_is_stored() {
+    let mut g = round_guest(1, 3, 9);
+    g.put_u16(G + 0x6e, 4).put_u32(G + 0x24, 0x77);
+    let (run, game) = run_with(g, rounds::ENTRY, 0.25, |_, _| Regs::default());
+    assert_eq!(targets(&run), [rounds::END.entry, 0x5555, rounds::OBJECT_FLAGS.entry]);
+    assert_eq!(run.calls[0].args, [8]);
+    assert_eq!((run.calls[0].reserve, run.calls[0].edi, run.calls[0].esi), (RECORD_SIZE + 0x30 + 0x20, Some(G), Some(G)));
+    let v = &run.calls[1];
+    assert_eq!((v.eax, v.args.clone()), (Some(3), vec![3]));
+    assert_eq!(run.calls[2].args, [0x77, 2]);
+    // The round rose, the countdown is the game's rate (30), the state stored.
+    let g = &run.guest;
+    assert_eq!((g.u16(G + 0x6e).unwrap(), g.u32(G + 0xc00).unwrap(), g.u16(G + 0x6c).unwrap()), (5, 30, 3));
+    assert!(!sim_game::lock(&game).dirty.any());
+}
+
+#[test]
+fn the_end_of_the_game_runs_once_and_builds_its_request_in_the_frame() {
+    let mut g = round_guest(0, 0, 0);
+    g.put_u8(E + 0x1128, 1);
+    let (run, _) = run_with(g, rounds::ENTRY, 0.25, |_, _| Regs::default());
+    assert_eq!(targets(&run), [rounds::END.entry, rounds::FINISH.entry, rounds::REQUEST.entry]);
+    assert_eq!((run.calls[0].args.clone(), run.calls[0].ebx), (vec![4], Some(1)));
+    let at = STACK - RECORD_SIZE - 0x30 + 8;
+    assert_eq!(run.calls[2].eax, Some(at));
+    assert_eq!((run.guest.u32(at + 4).unwrap(), run.guest.u32(at + 8).unwrap(), run.guest.u16(at + 0x20).unwrap()), (0x13, !0, 0xffff));
+    assert_eq!(run.guest.u8(G + 0xc08).unwrap(), 1);
+    // It ran: the next tick does nothing.
+    let (again, _, _) = run_entry(run.guest, rounds::ENTRY, 0.25);
+    assert!(again.is_empty());
+}
+
+#[test]
+fn the_end_with_the_results_up_clears_the_flag_and_holds_the_sound_quiet_around_two_calls() {
+    let mut g = round_guest(0, 0, 0);
+    g.put_u8(E + 0x1128, 1).put_u8(engine::SHOW, 1);
+    let flag = 0x0051_2000;
+    let (run, _) = run_with(g, rounds::ENTRY, 0.25, |c, m| {
+        if c.target == rounds::POINTER.entry {
+            m.set_u8(flag, 5).unwrap();
+            return Regs { eax: flag, ..Default::default() };
+        }
+        Regs::default()
+    });
+    assert_eq!(
+        targets(&run),
+        [
+            rounds::END.entry,
+            rounds::FINISH.entry,
+            rounds::REQUEST.entry,
+            rounds::POINTER.entry,
+            rounds::POINTER.entry,
+            rounds::QUIET_A.entry,
+            rounds::QUIET_B.entry,
+            rounds::LOUD.entry
+        ]
+    );
+    assert_eq!((run.guest.u8(flag).unwrap(), run.guest.u8(engine::QUIET).unwrap()), (0, 1));
+}
+
+// Row 22.
+
+/// The save policy's guest with a stack and the request `kind`.
+fn policy_guest(kind: u32) -> FakeGuest {
+    let mut g = save::tests::guest(kind);
+    g.map(STACK - 0x8000, 0x10000);
+    g
+}
+
+fn safe_answers(t: u32) -> u32 {
+    if t == save::AI_BLOCKER { u32::MAX } else { 0 }
+}
+
+fn policy_run(g: FakeGuest, answer: impl Fn(u32) -> u32) -> entry::testing::Run {
+    run_with(g, save::ENTRY, 0.25, |c, _| Regs { eax: answer(c.target), ..Default::default() }).0
+}
+
+#[test]
+fn no_request_does_nothing() {
+    assert!(policy_run(policy_guest(0), safe_answers).calls.is_empty());
+}
+
+#[test]
+fn a_load_time_request_saves_unless_the_game_is_over() {
+    let mut g = policy_guest(4);
+    g.put_u32(save::WORLD, 0x0064_2000).put_u8(0x0064_2005, 1);
+    let r = policy_run(g, safe_answers);
+    assert_eq!((targets(&r), r.guest.u32(save::KIND).unwrap()), (vec![save::SAVE], 0));
+    let mut g = policy_guest(4);
+    g.put_u32(save::WORLD, 0x0064_2000).put_u8(0x0064_2005, 1).put_u8(0x0064_1000 + 0x1121, 1);
+    let r = policy_run(g, safe_answers);
+    assert_eq!((targets(&r), r.guest.u32(save::KIND).unwrap()), (vec![], 0));
+}
+
+#[test]
+fn three_safe_checks_save_and_stamp() {
+    let mut g = policy_guest(1);
+    g.put_u16(save::SAFE, 2);
+    let r = policy_run(g, safe_answers);
+    let mut want = vec![save::AI_BLOCKER];
+    want.extend(save::QUERIES);
+    want.push(save::SAVE);
+    assert_eq!(targets(&r), want);
+    assert_eq!(r.calls[3].args, Vec::<u32>::new(), "the effects query takes nothing");
+    assert_eq!(r.calls[1].args, [save::BLOCKER]);
+    let g = &r.guest;
+    assert_eq!((g.u32(save::KIND).unwrap(), g.u32(save::WAIT).unwrap(), g.u32(0x0064_3000).unwrap()), (0, 15, 1000));
+}
+
+#[test]
+fn an_unsafe_check_resets_the_run_and_waits() {
+    let mut g = policy_guest(1);
+    g.put_u16(save::SAFE, 2);
+    let r = policy_run(g, |t| if t == save::AI_BLOCKER { u32::MAX } else { u32::from(t == save::QUERIES[1]) });
+    assert_eq!(targets(&r), [save::AI_BLOCKER, save::QUERIES[0], save::QUERIES[1]]);
+    assert_eq!(
+        (r.guest.u16(save::SAFE).unwrap(), r.guest.u32(save::WAIT).unwrap(), r.guest.u32(save::KIND).unwrap()),
+        (0, 15, 1)
+    );
+}
+
+#[test]
+fn a_recent_save_makes_no_call_and_an_ai_actor_names_itself() {
+    let mut g = policy_guest(1);
+    g.put_u32(0x0064_3000, 900);
+    let r = policy_run(g, safe_answers);
+    assert!(r.calls.is_empty(), "100 ticks after a save, 150 needed");
+    assert_eq!(r.guest.u32(save::BLOCKER).unwrap(), u32::MAX);
+    let mut g = policy_guest(1);
+    g.map(0x0064_5000, 0x2000).put_u32(save::ACTORS, 0x0064_5000).put_u32(0x0064_5000 + 0x44, 0x0064_5100);
+    g.put_u32(0x0064_5100 + 0x888 + 0x18, 77);
+    let r = policy_run(g, |t| if t == save::AI_BLOCKER { 0x8000_0001 } else { 0 });
+    assert_eq!(targets(&r), [save::AI_BLOCKER]);
+    assert_eq!(r.guest.u32(save::BLOCKER).unwrap(), 77);
+}
+
+#[test]
+fn a_request_of_three_saves_now_and_tops_up_units_first() {
+    let mut g = policy_guest(3);
+    const PL: u32 = 0x0064_6000;
+    const OB: u32 = 0x0064_7000;
+    const UNIT: u32 = 0x0064_8000;
+    g.map(PL, 0x1000).map(OB, 0x1000).map(UNIT, 0x200);
+    g.put_u32(save::PLAYERS, PL).put_u32(PL + 0x24, 0x40).put_u32(PL + 0x38, 1).put_u32(PL + 0x44, PL + 0x100);
+    g.put_u32(PL + 0x48, PL + 0x80).put_u32(PL + 0x80, 1).put_u32(PL + 0x100 + 0x2c, 0x8003_0002);
+    g.put_u32(save::OBJECTS, OB).put_u32(OB + 0x38, 4).put_u32(OB + 0x24, 0xc).put_u32(OB + 0x44, OB + 0x100);
+    g.put_u16(OB + 0x100 + 0x18, 0x8003).put_u8(OB + 0x100 + 0x18 + 3, 1).put_u32(OB + 0x100 + 0x18 + 8, UNIT);
+    g.put_f32(UNIT + 0xec, 0.25).put_u16(UNIT + 0x106, 9);
+    let r = policy_run(g, safe_answers);
+    assert_eq!(targets(&r), [save::SAVE]);
+    assert_eq!((r.guest.f32(UNIT + 0xec).unwrap(), r.guest.u16(UNIT + 0x106).unwrap()), (1.0, 0));
+    assert_eq!(r.calls[0].reserve, RECORD_SIZE + save::FRAME);
 }

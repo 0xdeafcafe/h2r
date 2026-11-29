@@ -16,6 +16,7 @@ use std::future::Future;
 use std::pin::Pin;
 
 use guest_layout::entry::{Cx, EntryError, EntryResult, GuestCall, Regs, Ret};
+use guest_layout::memory::{GuestMemory, MemFault};
 use sim_world::StoreId as S;
 use sim_world::{Access, StoreId, StoreSet, Tick, World};
 
@@ -156,6 +157,15 @@ impl Callouts<'_> {
     /// [`scratch`](Self::scratch) kept clear as well.
     pub fn guest_call_below(&self, callee: &Callee, bytes: u32) -> GuestCall {
         GuestCall::new(callee.entry).reserve(RECORD_SIZE.wrapping_add(bytes.next_multiple_of(16)))
+    }
+
+    /// The guest's memory around a call: the argument block a row builds for
+    /// a callee, the out-parameters it reads back, and the byte a returned
+    /// pointer names. Never a store: a store's records are the `World`'s, and
+    /// the callee's seam moves them. Each use is a place a later slice takes
+    /// a typed field or the callee's port, named in the row that uses it.
+    pub fn frame<R>(&self, f: impl FnOnce(&mut dyn GuestMemory) -> Result<R, MemFault>) -> Result<R, EntryError> {
+        Ok(self.cx.write(f)?)
     }
 
     /// Calls `callee` (declared by the row) with `call`. `a` is the row's own
@@ -357,9 +367,12 @@ pub const SYSTEMS: &[System] = &[
     rust(0x001f_b510, "pool_walk_4f5724", EVERY, EVERY),
     // crate::tick_phases::sound_history.
     rust(0x0020_b660, "periodic_sound_walk", set(&[S::Game]), set(&[S::Sound])),
-    guest(0x0015_c150, "game_engine", set(&[S::Players, S::Objects]), set(&[S::Game, S::Ext])),
-    // crate::tick_phases::game_results.
-    rust(0x0019_5ed0, "stats_update", set(&[S::Players]), set(&[S::Game])),
+    // The engine's update, a World row (crate::game_seam::rows): the lifted
+    // 0x15c150 is its one callee, its virtuals the guest's.
+    world(0x0015_c150, "game_engine", set(&[S::Players, S::Objects]), set(&[S::Game, S::Ext]), crate::game_seam::rows::ENGINE),
+    // The post-game results, a World row (crate::game_seam::results): the
+    // CRT time and the engine's standings are its callees.
+    world(0x0019_5ed0, "stats_update", set(&[S::Players, S::Game]), set(&[S::Game]), crate::game_seam::rows::RESULTS),
     // The HaloScript scheduler, crate::hs_update; its threads stay guest.
     rust(0x0020_9310, "script_scheduler", EVERY, EVERY),
     // crate::tick_phases::cluster_visibility.
@@ -382,8 +395,16 @@ pub const SYSTEMS: &[System] = &[
     // The light walk, a World row (crate::lights_seam): the record update,
     // the link and the list removal are its callouts.
     world(0x000c_1400, "lights", set(&[S::Objects]), set(&[S::Objects, S::Lights]), crate::lights_seam::rows::WALK),
-    // The game engine's round countdown and end, crate::post_game.
-    rust(0x0015_ca10, "post_game", set(&[S::Players]), set(&[S::Game])),
+    // The game engine's round countdown and end, a World row
+    // (crate::game_seam::rounds): the round's leaves and the engine's state
+    // virtual are its callees.
+    world(
+        0x0015_ca10,
+        "post_game",
+        set(&[S::Game, S::Players, S::Objects]),
+        set(&[S::Game, S::Players, S::Objects, S::Ext]),
+        crate::game_seam::rows::POST_GAME,
+    ),
     // A World row, crate::players_seam::rows: the players' counters, replies
     // and records, sim_players::system::after, and its callees.
     world(
@@ -401,8 +422,9 @@ pub const SYSTEMS: &[System] = &[
     // The after-game countdown, a World row. The end fade (0x188cd0, a write
     // into the sound classes) is its callee.
     world(0x0013_8eb0, "script_globals_step", NONE, set(&[S::Game, S::Sound]), crate::game_seam::rows::FADE),
-    // crate::tick_phases::game_save_policy; it asks the driver for the save.
-    rust(0x0022_6050, "game_save_policy", EVERY, set(&[S::Game])),
+    // The checkpoint policy, a World row (crate::game_seam::policy): the AI's
+    // blocker, the safety queries and retail's save are its callees.
+    world(0x0022_6050, "game_save_policy", EVERY, set(&[S::Game]), crate::game_seam::rows::SAVE),
     // The timed block, a World row.
     world(0x0013_c680, "time_clock_13c680", NONE, set(&[S::Game]), crate::game_seam::rows::CLOCK),
     // The first-person block's per-user refresh, crate::players_phases. The
@@ -735,7 +757,7 @@ pub async fn run(cx: Cx, ledger: &'static Mutex<Ledger>) -> EntryResult {
 /// is off is a guest call, counted in the ledger like any guest phase.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Bodies {
-    /// The Rust bodies ([`crate::ai_update`], [`crate::hs_update`], [`crate::post_game`],
+    /// The Rust bodies ([`crate::ai_update`], [`crate::hs_update`],
     /// [`crate::players_phases`], [`crate::countdown_requests`]); off only in tests, as the lifted
     /// reference.
     pub rust: bool,
@@ -1019,10 +1041,6 @@ pub async fn run_table(
                             crate::hs_update::run(&cx, RECORD_SIZE).await?;
                             false
                         }
-                        crate::post_game::ENTRY => {
-                            crate::post_game::run(&cx, RECORD_SIZE).await?;
-                            false
-                        }
                         crate::countdown_requests::ENTRY => {
                             cx.write(|m| crate::countdown_requests::run(m))?;
                             false
@@ -1168,9 +1186,9 @@ mod tests {
         // disabled (its globals at a zero page).
         g.map(crate::countdown_requests::FIRST, 2).map(crate::hs_update::ENABLED, 1);
         g.map(crate::ai_update::GLOBALS, 4).map(AI_GLOBALS, 4).put_u32(crate::ai_update::GLOBALS, AI_GLOBALS);
-        // No game engine: post_game's globals at a zero page, table slot 0.
-        g.map(crate::post_game::GAME, 4).map(GAME_GLOBALS, 0x1000).put_u32(crate::post_game::GAME, GAME_GLOBALS);
-        g.map(crate::post_game::ENGINES, 4);
+        // No game engine: the game globals at a zero page, table slot 0.
+        g.map(crate::game_seam::engine::GAME, 4).map(GAME_GLOBALS, 0x1000).put_u32(crate::game_seam::engine::GAME, GAME_GLOBALS);
+        g.map(crate::game_seam::engine::ENGINES, 4);
         // First person: no local user is mapped to a player.
         g.map(crate::players_phases::BLOCK, 4).map(crate::players_phases::GLOBALS, 4).map(PLAYERS_GLOBALS, 0x20);
         g.put_u32(crate::players_phases::GLOBALS, PLAYERS_GLOBALS);
@@ -1202,7 +1220,7 @@ mod tests {
         assert!(!targets_of(&run).contains(&crate::countdown_requests::ENTRY));
         assert!(!targets_of(&run).contains(&crate::hs_update::ENTRY));
         assert!(!targets_of(&run).contains(&crate::ai_update::ENTRY));
-        assert!(!targets_of(&run).contains(&crate::post_game::ENTRY));
+        assert!(!targets_of(&run).contains(&crate::game_seam::rounds::ENTRY));
         assert!(!targets_of(&run).contains(&crate::players_phases::FIRST_PERSON));
         assert!(!targets_of(&run).contains(&PLAYERS_BEFORE));
         assert!(!targets_of(&run).contains(&PLAYERS_AFTER));

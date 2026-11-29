@@ -33,7 +33,7 @@ use sim_game::clusters::{Rows, Set, State, WORDS, Which, words};
 /// The phase's guest entry.
 pub const ENTRY: u32 = 0x0013_8c10;
 /// The game engine globals pointer.
-pub const ENGINE: u32 = crate::post_game::ENGINE;
+pub const ENGINE: u32 = crate::game_seam::engine::ENGINE;
 /// The structure BSP pointer.
 pub const BSP: u32 = 0x004e_0348;
 /// The objects pool pointer.

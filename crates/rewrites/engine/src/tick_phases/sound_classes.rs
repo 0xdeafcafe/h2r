@@ -19,7 +19,7 @@
 //! 0); else four targets, each over 1 s: `0x43e5e1` at dB(0), and
 //! `0x453bd8`, `0x453bc4`, `0x453bb0` at dB(`[0x45dc5c]`).
 
-use crate::post_game::{ENGINES, GAME};
+use crate::game_seam::engine::{ENGINES, GAME};
 use guest_layout::memory::{GuestMemory, MemFault};
 use sim_sound::levels::{Constants, to_decibels};
 use x87::abi::{self as fp, X87Abi};
