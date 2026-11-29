@@ -426,10 +426,10 @@ fn volume_contains(m: &dyn GuestMemory, volume: i32, position: u32) -> Result<bo
     if scale == 0.0 {
         return Ok(false);
     }
-    let offset = |i: usize| {
-        f32::from_bits(m.u32(position.wrapping_add(i as u32 * 4))?) - f32::from_bits(t[10 + i])
+    let offset = |i: usize| -> Result<f32, MemFault> {
+        Ok(f32::from_bits(m.u32(position.wrapping_add(i as u32 * 4))?) - f32::from_bits(t[10 + i]))
     };
-    let mut d = [offset(0), offset(1), offset(2)];
+    let mut d = [offset(0)?, offset(1)?, offset(2)?];
     if scale != 1.0 {
         let inverse = 1.0 / scale;
         d = [d[0] * inverse, d[1] * inverse, d[2] * inverse];
@@ -440,8 +440,8 @@ fn volume_contains(m: &dyn GuestMemory, volume: i32, position: u32) -> Result<bo
         (c(2) * d[2] + c(1) * d[1]) + c(0) * d[0]
     };
     let (x, y, z) = (extent(0), extent(1), extent(2));
-    let held = |i: usize| f32::from_bits(m.u32(record.wrapping_add(EXTENTS + i as u32 * 4))?);
-    Ok(x > 0.0 && y > 0.0 && z > 0.0 && held(0) > x && held(1) > y && held(2) > z)
+    let held = |i: usize| -> Result<f32, MemFault> { Ok(f32::from_bits(m.u32(record.wrapping_add(EXTENTS + i as u32 * 4))?)) };
+    Ok(x > 0.0 && y > 0.0 && z > 0.0 && held(0)? > x && held(1)? > y && held(2)? > z)
 }
 
 /// `0x2a0e40` (`volume_test_object`): the object's position is inside the
@@ -543,7 +543,11 @@ fn object_position(m: &dyn GuestMemory, object: u32, out: &mut [u32; 3]) -> Resu
     let at = parent_body
         .wrapping_add(m.u16(parent_body.wrapping_add(NODE_MATRICES))? as i16 as i32 as u32)
         .wrapping_add(node.wrapping_mul(NODE_MATRIX));
-    let t = |i: usize| f32::from_bits(m.u32(at.wrapping_add(i as u32 * 4))?);
+    let mut matrix = [0f32; 13];
+    for (i, v) in matrix.iter_mut().enumerate() {
+        *v = f32::from_bits(m.u32(at.wrapping_add(i as u32 * 4))?);
+    }
+    let t = |i: usize| matrix[i];
     let scale = t(0);
     let f = |i: usize| f32::from_bits(local[i]);
     // The components take the scale unless it is exactly 1.
