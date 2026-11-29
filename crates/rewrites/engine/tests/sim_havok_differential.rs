@@ -5509,7 +5509,7 @@ struct ShellCall {
 
 /// The callees the lifted shell reaches, stubbed: entry, kind, stack
 /// arguments, bytes the callee pops.
-const SH_STUBS: [(u32, ShellCallee, u32, u32); 37] = [
+const SH_STUBS: [(u32, ShellCallee, u32, u32); 35] = [
     (0x0014_6bf0, ShellCallee::Pressure, 0, 0),
     (0x0032_12d6, ShellCallee::Control, 2, 0),
     (0x0030_f6b0, ShellCallee::Pending, 0, 0),
@@ -5545,10 +5545,8 @@ const SH_STUBS: [(u32, ShellCallee, u32, u32); 37] = [
     (0x0031_6b30, ShellCallee::Test, 2, 8),
     (0x0030_cc60, ShellCallee::Deactivate, 1, 4),
     (0x0031_6a20, ShellCallee::IslandIntegrate, 1, 4),
-    (0x0031_8830, ShellCallee::IslandListeners, 3, 0),
     (0x0030_e720, ShellCallee::Split, 0, 0),
     (0x0030_d400, ShellCallee::Release, 0, 0),
-    (0x0031_8700, ShellCallee::StepListeners, 2, 0),
 ];
 
 /// What the stubs answer, drawn once per case so both sides get the same.
@@ -5648,6 +5646,18 @@ fn sh_world(r: &mut Rng, mem: &mut FlatMemory) {
         word(mem, SH_LISTENERS + 0x200 + 0x20 * k, SH_LISTENERS + 0x300);
     }
     word(mem, SH_LISTENERS + 0x304, SH_LISTENER);
+    // The integrate phase's own walks: `W+0x9c` (count `+0xa0`) and `W+0x84` (count `+0x88`),
+    // and sometimes a post-step listener at `W+0xc0`.
+    for (n, (list, count)) in [(0x9c, 0xa0), (0x84, 0x88)].into_iter().enumerate() {
+        let array = SH_LISTENERS + 0x400 + 0x100 * n as u32;
+        word(mem, SH_WORLD + list, array);
+        word(mem, SH_WORLD + count, [0u32, 1, 2, 3, 3, u32::MAX][r.below(6) as usize]);
+        for k in 0..3 {
+            let listener = SH_LISTENERS + 0x200 + 0x20 * r.below(3);
+            word(mem, array + 4 * k, if r.below(3) == 0 { 0 } else { listener });
+        }
+    }
+    word(mem, SH_WORLD + 0xc0, [0, SH_LISTENERS + 0x200][r.below(2) as usize]);
     word(mem, SH_WORLD + 0xc4, SH_BROADPHASE);
     word(mem, SH_BROADPHASE, SH_BROADPHASE_TABLE);
     word(mem, SH_WORLD + 0x114, SH_RELEASES);
@@ -5709,8 +5719,6 @@ fn sh_call(callee: ShellCallee, target: u32, ecx: u32, edi: u32, args: [u32; 3],
         ShellCallee::DeactivateFirst | ShellCallee::Split | ShellCallee::Release => call.ecx = ecx,
         ShellCallee::Test => (call.ecx, call.a0, call.a1) = (ecx, sh_norm(a0), sh_norm(a1)),
         ShellCallee::Deactivate | ShellCallee::IslandIntegrate => (call.ecx, call.a0) = (ecx, a0),
-        ShellCallee::IslandListeners => (call.a0, call.a1, call.a2) = (a0, a1, sh_norm(a2)),
-        ShellCallee::StepListeners => (call.a0, call.a1) = (a0, sh_norm(a1)),
         ShellCallee::Pending | ShellCallee::Merges | ShellCallee::Queue => call.ecx = ecx,
         ShellCallee::MarkOpen | ShellCallee::MarkClose => call.a0 = a0,
         // The island passes' callees: stack-held arrays and frames folded to one value.
@@ -5795,6 +5803,8 @@ fn havok_shell_matches_lifted() {
     code.prime(0x0031_88c0);
     code.prime(0x0031_87a0);
     code.prime(0x0030_fef0);
+    code.prime(0x0031_8830);
+    code.prime(0x0031_8700);
     // The island passes run lifted beside the model's machines; their callees are stubbed.
     for pass in [0x0031_75e0, 0x0031_73f0, 0x0031_7950, 0x0031_7c00] {
         code.prime(pass);
@@ -6007,6 +6017,8 @@ fn havok_bracket_matches_lifted() {
     code.prime(0x0031_88c0);
     code.prime(0x0031_87a0);
     code.prime(0x0030_fef0);
+    code.prime(0x0031_8830);
+    code.prime(0x0031_8700);
     for pass in [0x0031_75e0, 0x0031_73f0, 0x0031_7950, 0x0031_7c00] {
         code.prime(pass);
     }
@@ -6032,7 +6044,7 @@ fn havok_bracket_matches_lifted() {
         released += lifted_log.iter().filter(|c| c.target == 0x001c_f9f0).count();
         overflowed += lifted_log.iter().filter(|c| c.target == 0x0027_8f00).count();
         nexts += lifted_log.iter().filter(|c| c.target == 0x000b_aeb0).count();
-        stepped += lifted_log.iter().filter(|c| c.target == 0x0031_8700).count();
+        stepped += lifted_log.iter().filter(|c| c.target == 0x0032_12c5).count();
         freed += lifted_log.iter().filter(|c| c.target == 0x0016_ba40).count();
     }
     assert!(

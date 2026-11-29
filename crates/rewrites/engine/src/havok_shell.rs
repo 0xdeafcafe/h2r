@@ -33,7 +33,7 @@
 //! merge, queue and listener it calls is a callout ([`Callee::Pending`] to
 //! [`Callee::Queue`]). The integrate phase `0x30fef0` is Rust too, its step
 //! terms and its island loop over the callouts [`Callee::DeactivateFirst`] to
-//! [`Callee::StepListeners`]. `0x311100` and `0x30fcb0` have no hook and no
+//! [`Callee::Release`]; its two listener walks are inline too. `0x311100` and `0x30fcb0` have no hook and no
 //! lifted caller: the save and revert bracket `0x1c2b10` is Rust too
 //! ([`crate::havok_bracket`]) and steps through [`Shell::step_only`].
 //!
@@ -187,14 +187,10 @@ pub enum Callee {
     Deactivate,
     /// `0x316a20`: an island's integrate (thiscall island, `(input)`, `ret 4`).
     IslandIntegrate,
-    /// `0x318830`: the per-island listeners (cdecl `(world, island, step)`).
-    IslandListeners,
     /// `0x30e720`: the split pass (thiscall world).
     Split,
     /// `0x30d400`: a released entity's arrays packed (thiscall entity).
     Release,
-    /// `0x318700`: the step listeners and the post-step one (cdecl `(world, step)`).
-    StepListeners,
 }
 
 const PHYSICS: StoreSet = StoreSet::of(&[StoreId::Physics]);
@@ -208,7 +204,7 @@ const fn declared(entry: u32, name: &'static str, reads: StoreSet, writes: Store
 /// The callees the row declares, indexed by [`Callee`]. The step, the
 /// overflow handling and the destructor may run any Halo callback, so they
 /// read and write both stores; the sync writes the object it names.
-pub const CALLEES: [Declared; 43] = [
+pub const CALLEES: [Declared; 41] = [
     declared(0x0014_6bf0, "physics_pressure_check", PHYSICS, PHYSICS),
     declared(0x0032_12d6, "controlfp", StoreSet::EMPTY, StoreSet::EMPTY),
     declared(0x0030_f6b0, "havok_pending_pass", BOTH, BOTH),
@@ -253,10 +249,8 @@ pub const CALLEES: [Declared; 43] = [
     declared(0x0031_6b30, "havok_deactivation_test", BOTH, BOTH),
     declared(0x0030_cc60, "havok_deactivate", BOTH, BOTH),
     declared(0x0031_6a20, "havok_island_integrate", BOTH, BOTH),
-    declared(0x0031_8830, "havok_island_listeners", BOTH, BOTH),
     declared(0x0030_e720, "havok_split", BOTH, BOTH),
     declared(0x0030_d400, "havok_release", BOTH, BOTH),
-    declared(0x0031_8700, "havok_step_listeners", BOTH, BOTH),
 ];
 
 /// Every fixed function the row calls, for the lift (`calls_guest_slice`).
@@ -291,10 +285,8 @@ pub const GUEST_CALLS: &[u32] = &[
     0x0031_6b30,
     0x0030_cc60,
     0x0031_6a20,
-    0x0031_8830,
     0x0030_e720,
     0x0030_d400,
-    0x0031_8700,
 ];
 
 /// One guest call the shell makes.
@@ -435,6 +427,8 @@ enum Stage {
     IntSpecial { k: u32, entity: u32 },
     IntReleaseNext { k: u32 },
     IntReleased,
+    /// The step listeners walked: the post-step listener.
+    IntPostStep,
     IntDone,
     Clear,
     ControlAfter,
@@ -478,7 +472,7 @@ pub struct Shell {
     edit: Option<(u32, u32)>,
     /// The listener walk in progress (`0x3188c0` or `0x3187a0`): whether it
     /// is the island's, the island it is for, and where it goes next.
-    walk_island: bool,
+    walk: Walk,
     walk_arg: u32,
     after_walk: Stage,
     /// Only the step: the checkpoint bracket's (`0x1c2b10`) tail, which
@@ -491,6 +485,26 @@ pub struct Shell {
     integrated: Option<u32>,
 }
 
+/// The four listener walks: the collide phase's (`0x3188c0` over `W+0xa8`,
+/// `0x3187a0` over `W+0x90`) and the integrate phase's (`0x318830` over
+/// `W+0x9c`, `0x318700` over `W+0x84`). Each calls slot 1 of the listener's
+/// table, `(island or world, step)`, last listener first, then drops the null
+/// slots.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Walk {
+    CollideIsland,
+    CollideStep,
+    PhaseIsland,
+    PhaseStep,
+}
+
+impl Walk {
+    /// Whether the first argument is an island (else the world).
+    fn island(self) -> bool {
+        matches!(self, Walk::CollideIsland | Walk::PhaseIsland)
+    }
+}
+
 /// One of the island collide's passes ([`crate::havok_passes`]).
 #[derive(Clone, Debug)]
 enum Pass {
@@ -501,7 +515,7 @@ enum Pass {
 impl Shell {
     /// A shell whose locals ([`FRAME`] bytes) are at `block`.
     pub fn new(block: u32) -> Self {
-        Shell { block, stage: Stage::Start, world: 0, record: 0, step_world: 0, edit: None, walk_island: false, walk_arg: 0, after_walk: Stage::Finished, step_only: false, pass: None, st0: None, integrated: None }
+        Shell { block, stage: Stage::Start, world: 0, record: 0, step_world: 0, edit: None, walk: Walk::CollideStep, walk_arg: 0, after_walk: Stage::Finished, step_only: false, pass: None, st0: None, integrated: None }
     }
 
     /// The step alone, from `_controlfp(0x9001f, 0x8001f)` to the
@@ -509,7 +523,7 @@ impl Shell {
     /// at `block` ([`STEP_ARGS`] bytes in). The checkpoint bracket's tail
     /// (`0x1c2cb5..0x1c2d36`, [`crate::havok_bracket`]).
     pub fn step_only(block: u32) -> Self {
-        Shell { block, stage: Stage::Control, world: 0, record: 0, step_world: 0, edit: None, walk_island: false, walk_arg: 0, after_walk: Stage::Finished, step_only: true, pass: None, st0: None, integrated: None }
+        Shell { block, stage: Stage::Control, world: 0, record: 0, step_world: 0, edit: None, walk: Walk::CollideStep, walk_arg: 0, after_walk: Stage::Finished, step_only: true, pass: None, st0: None, integrated: None }
     }
 
     /// The `st(0)` the last call returned, for the one callee that returns
@@ -633,7 +647,7 @@ impl Shell {
                     m.set_u8(w.wrapping_add(W_COLLIDING), 0)?;
                     let island = m.u32(islands.wrapping_add(i.wrapping_mul(4)))?;
                     // `0x3188c0(world, island, step)`, inline.
-                    self.walk_island = true;
+                    self.walk = Walk::CollideIsland;
                     self.walk_arg = island;
                     self.after_walk = Stage::ListenersReturned { i };
                     self.stage = Stage::ListenStart;
@@ -652,7 +666,7 @@ impl Shell {
                     if listener != 0 {
                         // The listener's virtual at slot 1: `(island or world, step)`.
                         let table = m.u32(listener)?;
-                        let first = if self.walk_island { self.walk_arg } else { w };
+                        let first = if self.walk.island() { self.walk_arg } else { w };
                         let step = self.block.wrapping_add(STEP_ARGS);
                         let mut want = Want::new(Callee::Listener).ecx(listener).args(&[first, step]);
                         want.target = m.u32(table.wrapping_add(4))?;
@@ -704,7 +718,7 @@ impl Shell {
                 Stage::StepListeners => {
                     // `0x3187a0(world, step)`, inline.
                     stream_off(m, "before the step listeners")?;
-                    self.walk_island = false;
+                    self.walk = Walk::CollideStep;
                     self.after_walk = Stage::Integrate;
                     self.stage = Stage::ListenStart;
                 }
@@ -781,10 +795,12 @@ impl Shell {
                         self.stage = Stage::IntNext { i };
                         continue;
                     }
+                    // `0x318830(world, island, step)`, inline.
                     stream_off(m, "before the island listeners of the integrate phase")?;
-                    self.stage = Stage::IntListened { i };
-                    let step = self.block.wrapping_add(STEP_ARGS);
-                    return Ok(self.call(Want::new(Callee::IslandListeners).args(&[w, island, step])));
+                    self.walk = Walk::PhaseIsland;
+                    self.walk_arg = island;
+                    self.after_walk = Stage::IntListened { i };
+                    self.stage = Stage::ListenStart;
                 }
                 Stage::IntListened { i } => {
                     stream_off(m, "after the island listeners of the integrate phase")?;
@@ -861,10 +877,23 @@ impl Shell {
                 Stage::IntReleased => {
                     let w = self.step_world;
                     m.set_u32(w.wrapping_add(W_RELEASES), 0)?;
+                    // `0x318700(world, step)`, inline: the walk, then the post-step listener.
                     stream_off(m, "before the step listeners of the integrate phase")?;
+                    self.walk = Walk::PhaseStep;
+                    self.after_walk = Stage::IntPostStep;
+                    self.stage = Stage::ListenStart;
+                }
+                Stage::IntPostStep => {
+                    // `0x30c180` returns `[world + 0xc0]`; a listener there gets `(world, step)`.
+                    let w = self.step_world;
+                    let post = m.u32(w.wrapping_add(W_POST_STEP))?;
                     self.stage = Stage::IntDone;
-                    let step = self.block.wrapping_add(STEP_ARGS);
-                    return Ok(self.call(Want::new(Callee::StepListeners).args(&[w, step])));
+                    if post != 0 {
+                        let table = m.u32(post)?;
+                        let step = self.block.wrapping_add(STEP_ARGS);
+                        let target = m.u32(table.wrapping_add(4))?;
+                        return Ok(self.call(Want::new(Callee::Listener).ecx(post).args(&[w, step]).at(target)));
+                    }
                 }
                 Stage::IntDone => {
                     stream_off(m, "at the integrate phase's exit")?;
@@ -1003,7 +1032,12 @@ impl Shell {
     /// The listener array's and count's offsets in the world for the walk
     /// in progress.
     fn walk_words(&self) -> (u32, u32) {
-        if self.walk_island { (W_ISLAND_LISTENER_LIST, W_ISLAND_LISTENERS) } else { (W_STEP_LISTENER_LIST, W_STEP_LISTENER_COUNT) }
+        match self.walk {
+            Walk::CollideIsland => (W_ISLAND_LISTENER_LIST, W_ISLAND_LISTENERS),
+            Walk::CollideStep => (W_STEP_LISTENER_LIST, W_STEP_LISTENER_COUNT),
+            Walk::PhaseIsland => (W_PHASE_ISLAND_LIST, W_ISLAND_LISTENER_WALK),
+            Walk::PhaseStep => (W_PHASE_STEP_LIST, W_PHASE_STEP_COUNT),
+        }
     }
 
     /// `0x30fe31`: the island count is read again after every island.
@@ -1055,6 +1089,11 @@ const W_RATE_TERM: u32 = 0x1a4;
 /// entities to release and their list.
 const W_DEACTIVATE_FIRST: u32 = 0x10c;
 const W_ISLAND_LISTENER_WALK: u32 = 0xa0;
+const W_PHASE_ISLAND_LIST: u32 = 0x9c;
+const W_PHASE_STEP_LIST: u32 = 0x84;
+const W_PHASE_STEP_COUNT: u32 = 0x88;
+/// The post-step listener, which `0x30c180` returns.
+const W_POST_STEP: u32 = 0xc0;
 const W_DEACTIVATION: u32 = 0x23d;
 const W_SPLIT: u32 = 0x23c;
 const W_RELEASES: u32 = 0x118;
@@ -1278,7 +1317,7 @@ mod tests {
                 C::PointsInit, C::PointsFree, C::MarkClose, C::Listener,
                 C::MarkOpen, C::ArrayInit, C::ArrayInit, C::BroadphaseUpdate, C::ArrayFree, C::ArrayFree,
                 C::PointsInit, C::PointsFree, C::MarkClose, C::Listener,
-                C::Pending, C::Merges, C::Queue, C::Pending, C::Listener, C::Pending, C::IslandIntegrate, C::IslandIntegrate, C::Merges, C::Queue, C::StepListeners,
+                C::Pending, C::Merges, C::Queue, C::Pending, C::Listener, C::Pending, C::IslandIntegrate, C::IslandIntegrate, C::Merges, C::Queue,
             ]
         );
         assert_eq!(calls[2].mxcsr, Some((u32::MAX, 0x1f80)), "the first call after the control word carries the edit");

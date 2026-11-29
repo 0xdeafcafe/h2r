@@ -532,7 +532,7 @@ mod tests {
         assert_eq!((first.callee, first.args.clone()), (crate::havok_shell::Callee::Control, crate::havok_shell::CONTROL_BEFORE.to_vec()));
         let last = steps.last().unwrap();
         assert_eq!((last.callee, last.args.clone()), (crate::havok_shell::Callee::Control, crate::havok_shell::CONTROL_AFTER.to_vec()));
-        assert!(steps.iter().any(|w| w.callee == crate::havok_shell::Callee::StepListeners));
+        assert!(steps.iter().any(|w| w.callee == crate::havok_shell::Callee::Clear));
     }
 
     #[test]
