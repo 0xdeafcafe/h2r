@@ -25,27 +25,27 @@ fn ui_setting_add_writes_the_page_and_lists_it() {
     let mut api = Api::new();
     let checkout = ui_edit_checkout(&mut app, &t);
 
-    let first = call(&mut api, &mut app, m::UI_SETTING_ADD, row("more-options", "gravity", json!({})));
+    let first = call(&mut api, &mut app, m::UI_SETTING_ADD, row("mine", "gravity", json!({})));
     assert_eq!(first["page_id"], settings::FIRST_NUMBER);
     assert_eq!(first["number"], settings::FIRST_NUMBER);
     assert_eq!(first["item_added"], true);
     assert_eq!(first["replaced"], false);
-    let file = checkout.join(settings::DIR).join("more-options.yaml");
+    let file = checkout.join(settings::DIR).join("mine.yaml");
     assert_eq!(first["path"], file.display().to_string());
 
     // A second row on the page takes the next number; the item is listed once.
-    let second = call(&mut api, &mut app, m::UI_SETTING_ADD, row("more-options", "speed", json!({"title": "Speed"})));
+    let second = call(&mut api, &mut app, m::UI_SETTING_ADD, row("mine", "speed", json!({"title": "Speed"})));
     assert_eq!(second["number"], settings::FIRST_NUMBER + 1);
     assert_eq!(second["item_added"], false);
     // A row with its key again is replaced, keeping its number.
-    let again = call(&mut api, &mut app, m::UI_SETTING_ADD, row("more-options", "gravity", json!({"title": "Pull"})));
+    let again = call(&mut api, &mut app, m::UI_SETTING_ADD, row("mine", "gravity", json!({"title": "Pull"})));
     assert_eq!((again["replaced"].as_bool(), again["number"].as_u64()), (Some(true), Some(4096)));
     // A second page takes the next page id and the next number.
     let other = call(&mut api, &mut app, m::UI_SETTING_ADD, row("quick", "gravity", json!({})));
     assert_eq!(other["page_id"], settings::FIRST_NUMBER + 1);
     assert_eq!(other["number"], settings::FIRST_NUMBER + 2);
 
-    let doc = SettingsDoc::parse("more-options", &std::fs::read_to_string(&file).unwrap()).unwrap();
+    let doc = SettingsDoc::parse("mine", &std::fs::read_to_string(&file).unwrap()).unwrap();
     assert_eq!(doc.settings.len(), 2);
     assert_eq!(doc.settings[0].title, "Pull");
     let manifest =
@@ -57,7 +57,11 @@ fn ui_setting_add_writes_the_page_and_lists_it() {
         .filter(|i| i.kind == Kind::Settings)
         .filter_map(|i| i.source.clone())
         .collect();
-    assert_eq!(listed, ["settings/more-options.yaml", "settings/quick.yaml"]);
+    // The shipped page is listed already; ours follow it.
+    assert_eq!(
+        listed,
+        ["settings/more-options.yaml", "settings/mine.yaml", "settings/quick.yaml"]
+    );
 }
 
 #[test]
@@ -66,13 +70,13 @@ fn ui_setting_add_refuses_what_the_build_refuses() {
     let mut app = app(&t);
     let mut api = Api::new();
     let checkout = ui_edit_checkout(&mut app, &t);
-    call(&mut api, &mut app, m::UI_SETTING_ADD, row("more-options", "gravity", json!({})));
+    call(&mut api, &mut app, m::UI_SETTING_ADD, row("mine", "gravity", json!({})));
     let refused = |api: &mut Api, app: &mut App, params: Value| {
         code_of(api.call(app, m::UI_SETTING_ADD, params))
     };
     // A number past retail's only, and one another page has.
     assert_eq!(
-        refused(&mut api, &mut app, row("more-options", "low", json!({"number": 12}))),
+        refused(&mut api, &mut app, row("mine", "low", json!({"number": 12}))),
         code::REFUSED
     );
     assert_eq!(
@@ -93,7 +97,7 @@ fn ui_setting_add_refuses_what_the_build_refuses() {
     // Outside a checkout.
     app.ui_screens.edit.ours.set_checkout(None);
     assert_eq!(
-        refused(&mut api, &mut app, row("more-options", "gravity", json!({}))),
+        refused(&mut api, &mut app, row("mine", "gravity", json!({}))),
         code::REFUSED
     );
 }

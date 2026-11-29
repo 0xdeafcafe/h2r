@@ -266,6 +266,7 @@ pub mod pause_menu;
 pub mod player_bot;
 pub mod player_goto;
 pub mod setting_defs;
+pub mod setting_feed;
 pub mod sha;
 pub mod signin_keyboard;
 pub mod signin_screen;

@@ -1,0 +1,97 @@
+page: more-options
+page_id: 4096
+settings:
+  - key: gravity
+    number: 4096
+    feed: ext.gravity
+    title: Gravity
+    help: Gravity for everyone, as a share of the game's. Not on System Link.
+    default: 100
+    options:
+      - { value: 10, label: "10%" }
+      - { value: 25, label: "25%" }
+      - { value: 50, label: "50%" }
+      - { value: 75, label: "75%" }
+      - { value: 100, label: "100%" }
+      - { value: 125, label: "125%" }
+      - { value: 150, label: "150%" }
+      - { value: 200, label: "200%" }
+      - { value: 300, label: "300%" }
+      - { value: 400, label: "400%" }
+  - key: damage
+    number: 4097
+    feed: ext.damage
+    title: Damage
+    help: Damage every player deals, as a share of the game's. Not on System Link.
+    default: 100
+    options:
+      - { value: 10, label: "10%" }
+      - { value: 25, label: "25%" }
+      - { value: 50, label: "50%" }
+      - { value: 75, label: "75%" }
+      - { value: 100, label: "100%" }
+      - { value: 125, label: "125%" }
+      - { value: 150, label: "150%" }
+      - { value: 200, label: "200%" }
+      - { value: 300, label: "300%" }
+      - { value: 400, label: "400%" }
+  - key: shield
+    number: 4098
+    feed: ext.shield
+    title: Shields
+    help: How much every player's shield holds, as a share of the game's. Not on System Link.
+    default: 100
+    options:
+      - { value: 10, label: "10%" }
+      - { value: 25, label: "25%" }
+      - { value: 50, label: "50%" }
+      - { value: 75, label: "75%" }
+      - { value: 100, label: "100%" }
+      - { value: 125, label: "125%" }
+      - { value: 150, label: "150%" }
+      - { value: 200, label: "200%" }
+      - { value: 300, label: "300%" }
+      - { value: 400, label: "400%" }
+  - key: health
+    number: 4099
+    feed: ext.health
+    title: Health
+    help: How much every player's body holds, as a share of the game's. Not on System Link.
+    default: 100
+    options:
+      - { value: 10, label: "10%" }
+      - { value: 25, label: "25%" }
+      - { value: 50, label: "50%" }
+      - { value: 75, label: "75%" }
+      - { value: 100, label: "100%" }
+      - { value: 125, label: "125%" }
+      - { value: 150, label: "150%" }
+      - { value: 200, label: "200%" }
+      - { value: 300, label: "300%" }
+      - { value: 400, label: "400%" }
+  - key: speed
+    number: 4100
+    feed: ext.speed
+    title: Speed
+    help: How fast every player moves, as a share of the game's. Not on System Link.
+    default: 100
+    options:
+      - { value: 10, label: "10%" }
+      - { value: 25, label: "25%" }
+      - { value: 50, label: "50%" }
+      - { value: 75, label: "75%" }
+      - { value: 100, label: "100%" }
+      - { value: 125, label: "125%" }
+      - { value: 150, label: "150%" }
+      - { value: 200, label: "200%" }
+      - { value: 300, label: "300%" }
+      - { value: 400, label: "400%" }
+  - key: grenades
+    number: 4101
+    feed: ext.unlimited_grenades
+    title: Unlimited Grenades
+    help: Grenades never run out. Everyone keeps at least four of each. Not on System Link.
+    default: 0
+    options:
+      - { value: 0, label: "Off" }
+      - { value: 1, label: "On" }

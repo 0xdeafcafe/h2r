@@ -80,6 +80,23 @@ preserves the map's existing string indices.
 
 **From the editor** (`ui.export_edits {path, screen?}`, [agent-api.md](../editor/agent-api.md)). The editor keeps a retail screen's edits as writes in the open map's tag document. The method reads every screen tag's panes (texts, buttons, bitmaps and the header) as loaded and as edited, and writes the edits between them (`retail_edits::diff_pane`) as one file per edited pane into the directory `path`, named after the tag's last path part (`pregame_lobby.yaml`, `<name>.pane<N>.yaml` for a pane past the first). A place that differs is a `set_rect` (a `hide` when it is parked), a string ID that differs a `set_string`, a block past the loaded count a `duplicate` of the loaded block it matches in every other byte. What the format cannot hold (another field changed, a block removed, a string ID with no name, a map the UI package does not serve) is listed in `skipped`, never dropped. To ship the change, export into `content/ui/retail-edits/` and list the file as a `screen-edits` item in `content/ui/package.toml`.
 
+## Setting pages as data
+
+A `settings` item (`source: settings/<page>.yaml`, `maps: [mainmenu]`) is one
+page of setting rows. `inject::settings` writes a `sily` tag per row, named
+`multiplayer\game_variant_settings\h2recomp\<page>\<key>`, and a page of the
+main menu's `goof` (`+0x18`, `page_id`) listing them after retail's pages. A
+row has a number from `0x1000` up, a `feed`, a title, help, a default and its
+options (`value`, `label`); its title, help and labels are string ids by name
+(`h2r_<page>_<key>_title`), which `settings::texts` maps to the text for the
+string feed. The `goof` is rebuilt as a block tree with the pages block grown;
+its other blocks keep their addresses in the pinned image, so the build keeps
+the `goof` as a template (`Injection::templates`).
+
+`setting_feed::Feed` answers a row's number: `ext.<field>` reads and writes the
+record's extension block, `store.<key>` a `settings::Store` setting, so the page,
+`h2 settings` and the record share one copy of each value.
+
 ## Interfaces
 
 - `inject::id_of(name)`, `is_injected_id(id)`, `tag_name(name)`, `list_id(name)` (only a `list` doc opens on its tag).
