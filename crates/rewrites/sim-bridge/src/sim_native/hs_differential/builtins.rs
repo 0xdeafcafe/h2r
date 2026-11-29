@@ -25,7 +25,9 @@ const BSP_INDEX: u32 = 0x0046_86c4;
 const BODIES: u32 = WORLD + 0xc000;
 const PLAYER_POOL: u32 = WORLD + 0xd000;
 const PLAYER_SIZE: i32 = 0x21c;
-const BODY_SIZE: u32 = 0x200;
+const BODY_SIZE: u32 = 0x400;
+/// The encounter table and its members.
+const ENCOUNTER: u32 = WORLD + 0xe000;
 
 /// The handles the cases use.
 struct World {
@@ -88,6 +90,7 @@ fn populate_ai(m: &mut Shim<'_>, unit: u32) -> [u32; 6] {
         m.set_u16(at + 0xc, total).unwrap();
         m.set_u32(at + 0x10, strength).unwrap();
         m.set_u32(at + 0x68, if i == 0 { actor } else { u32::MAX }).unwrap();
+        m.set_u32(at + 0x70, if i == 0 { unit } else { u32::MAX }).unwrap();
         m.set_u16(at + 0x74, 0xffff).unwrap();
     }
     // The first squad's next is the second, whose index the group's chain uses.
@@ -126,7 +129,24 @@ fn populate(o: &mut Oracle) -> World {
         m.set_u32(body + 0x140, 0x3f80_0000 + (i as u32) * 0x20_0000).unwrap();
         m.set_u8(body + 0x10a, if i == 1 { 4 } else { 0x13 }).unwrap();
         m.set_u16(body + 0x1fc, if i == 2 { 3 } else { 0xffff }).unwrap();
+        m.set_u8(body + 0xaa, if i == 2 { 1 } else { 0 }).unwrap();
+        m.set_u32(body + 0x3a8, if i == 1 { 7 } else { 0 }).unwrap();
     }
+    // Unit 0 rides object 2 (type 1); the placed-object chain 0, 1, 2
+    // carries member key 7 on object 1.
+    for i in 0..3 {
+        let body = BODIES + i as u32 * BODY_SIZE;
+        let parent = if i == 0 { handles[2] } else { u32::MAX };
+        let next = handles.get(i + 1).copied().unwrap_or(u32::MAX);
+        m.set_u32(body + 0x14, parent).unwrap();
+        m.set_u32(body + 0x3a4, next).unwrap();
+    }
+    // One encounter with one member (key 7).
+    m.set_u32(SCENARIO + 0x160, 1).unwrap();
+    m.set_u32(SCENARIO + 0x164, ENCOUNTER).unwrap();
+    m.set_u32(ENCOUNTER + 0x48, 1).unwrap();
+    m.set_u32(ENCOUNTER + 0x4c, ENCOUNTER + 0x100).unwrap();
+    m.set_u32(ENCOUNTER + 0x100, 7).unwrap();
     let lists = [list(&mut m, &[]), list(&mut m, &handles)];
     let players = DatumArray::at(PLAYER_POOL);
     players.initialize_contiguous(&mut m, ARENA, 8, PLAYER_SIZE, 0, 0).unwrap();
@@ -229,7 +249,7 @@ fn the_rust_builtin_bodies_match_their_lifted_evaluators() {
         case(0x002a_4850, &[object], game);
         case(0x002a_3ce0, &[object], game);
     }
-    for evaluate in [0x002a_4e10, 0x002a_5940, 0x002a_5a10, 0x002a_5ad0, 0x002a_5b30] {
+    for evaluate in [0x002a_4e10, 0x002a_5940, 0x002a_5a10, 0x002a_5ad0, 0x002a_5b30, 0x002a_5d70, 0x002a_5db0] {
         for ai in w.ai {
             case(evaluate, &[ai], game);
         }

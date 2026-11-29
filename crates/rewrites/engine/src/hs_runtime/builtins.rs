@@ -32,6 +32,8 @@
 //! | `0x2a5a10` | `ai_strength` | [`ai_strength`] |
 //! | `0x2a5ad0` | `ai_nonswarm_count` | [`ai_nonswarm_count`] |
 //! | `0x2a5b30` | `ai_actors` | [`ai_actors`] |
+//! | `0x2a5d70` | `ai_vehicle_get` | [`ai_vehicle`] |
+//! | `0x2a5db0` | `ai_vehicle_get_from_starting_location` | [`ai_vehicle_from_start`] |
 use super::ai;
 use super::{
     EngineCall, GAME_GLOBALS, GuestEngine, FIRST, NODES, OBJECTS, COUNT, NODE_NEXT, NODE_OBJECT,
@@ -61,6 +63,8 @@ pub const TABLE: &[(u32, &str, Body)] = &[
     (0x002a_5a10, "ai_strength", ai_strength),
     (0x002a_5ad0, "ai_nonswarm_count", ai_nonswarm_count),
     (0x002a_5b30, "ai_actors", ai_actors),
+    (0x002a_5d70, "ai_vehicle_get", ai_vehicle),
+    (0x002a_5db0, "ai_vehicle_get_from_starting_location", ai_vehicle_from_start),
 ];
 
 /// The Rust body of the builtin whose evaluator is at `evaluate`.
@@ -265,4 +269,14 @@ fn ai_strength(m: &mut dyn GuestMemory, call: &EngineCall<'_>) -> Result<Cell, M
 /// `0x002a5b30` (`ai_actors`): `object_list_from_ai` (`0x00272ea0`).
 fn ai_actors(m: &mut dyn GuestMemory, call: &EngineCall<'_>) -> Result<Cell, MemFault> {
     Ok(Cell(ai::object_list_from_ai(m, call.arguments[0].0)?))
+}
+
+/// `0x002a5d70` (`ai_vehicle_get`).
+fn ai_vehicle(m: &mut dyn GuestMemory, call: &EngineCall<'_>) -> Result<Cell, MemFault> {
+    Ok(Cell(ai::vehicle(m, call.arguments[0].0)?))
+}
+
+/// `0x002a5db0` (`ai_vehicle_get_from_starting_location`).
+fn ai_vehicle_from_start(m: &mut dyn GuestMemory, call: &EngineCall<'_>) -> Result<Cell, MemFault> {
+    Ok(Cell(ai::vehicle_from_start(m, call.arguments[0].0)?))
 }

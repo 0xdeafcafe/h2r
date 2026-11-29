@@ -313,6 +313,7 @@ and `unit_get_health`) share a body.
 | `0x2a4e10` | `ai_get_object`, `ai_get_unit` (`hs_runtime/ai.rs`, `first_unit`) |
 | `0x2a5940`, `0x2a5ad0`, `0x2a5a10` | `ai_living_count`, `ai_nonswarm_count`, `ai_strength` (`0x00273f30`, `ai::counts`) |
 | `0x2a5b30` | `ai_actors` (`ai::object_list_from_ai`) |
+| `0x2a5d70`, `0x2a5db0` | `ai_vehicle_get`, `ai_vehicle_get_from_starting_location` (`0x00275e20`, `0x00272c90`) |
 
 `sim_bridge::sim_native::hs_differential::builtins` runs each body against
 its lifted evaluator on two copies of one populated world and compares the
