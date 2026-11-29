@@ -138,7 +138,6 @@ struct XpsSsr {
 @group(2) @binding(0) var xps_ssr_colour: texture_2d<f32>;
 @group(2) @binding(1) var xps_ssr_depth: texture_depth_2d;
 @group(2) @binding(2) var<uniform> xps_ssr: XpsSsr;
-var<private> xps_frag: vec4f;
 
 fn xps_ssr_pixel(p: vec3f) -> vec2f {
     let ndc = vec2f(p.x / (p.z * xps_ssr.proj.x), p.y / (p.z * xps_ssr.proj.y)) - xps_ssr.centre.xy;
