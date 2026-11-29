@@ -40,7 +40,8 @@ fn extract(m: &dyn GuestMemory, camera: frame_scene::Camera, mounted: DisplayGeo
     for i in 0..count {
         scratch.set_u16(items::RECORDS + 2 * i, i as u16)?;
     }
-    let parts = items::records(&scratch, 0).map_err(|_| Refusal::ObjectModel)?;
+    let parts = items::records(&scratch, 0)
+        .map_err(|_| Refusal::ObjectModel(ObjectModelRefusal::FirstPersonItems))?;
     let mem = crate::native_world::Mem(&mut scratch);
     let mut last = None;
     for (slot, part) in parts.made.into_iter().enumerate() {
@@ -57,7 +58,9 @@ fn extract(m: &dyn GuestMemory, camera: frame_scene::Camera, mounted: DisplayGeo
         let instance = match last {
             Some((previous, id)) if previous == (model, handle) => id,
             _ => {
-                let object = objects::read_object(&mem, handle).ok_or(Refusal::ObjectModel)?;
+                let object = objects::read_object(&mem, handle).ok_or(Refusal::ObjectModel(
+                    ObjectModelRefusal::OwnerRead { object: handle },
+                ))?;
                 let id = builder.push_instance(InstanceInput {
                     key: InstanceKey(handle), model, definition: object.definition,
                     nodes: &object.nodes, sphere: object.sphere, lighting: object.lighting, defaults: object.defaults,
@@ -70,8 +73,11 @@ fn extract(m: &dyn GuestMemory, camera: frame_scene::Camera, mounted: DisplayGeo
         let key = ItemKey { record: part.record, shader: part.shader,
             section: ((mem.read_u32(address + object_nodes::RECORD_KEY).ok_or(Refusal::Layout)? >> 9) & 0x1ff) as u16,
             part: u8::try_from(part.part).map_err(|_| Refusal::Layout)?, implementation: object_nodes::record_implementation(flags) };
-        let (flags, subparts) = object_walk::layer_part(&mem, 3, 0, address, key)
-            .map_err(|_| Refusal::ObjectModel)?;
+        let (flags, subparts) = object_walk::layer_part(&mem, 3, 0, address, key).map_err(|_| {
+            Refusal::ObjectModel(ObjectModelRefusal::FirstPersonLayer {
+                record: part.record.into(),
+            })
+        })?;
         let rows = object_nodes::node_rows(&mem, address)
             .map_err(|_| Refusal::Palette(PaletteRefusal::NodeRows { record: address }))?;
         builder.push_part_flagged(instance, slot as u32, key, 3, flags, subparts, &rows)

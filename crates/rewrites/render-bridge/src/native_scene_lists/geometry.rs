@@ -42,11 +42,13 @@ impl Plane {
 fn build(m: &dyn GuestMemory, cpu: &CpuAbi, vis: u32) -> Result<Output> {
     fp_supported(cpu)?;
     if cpu.x87.control != 0x027f {
-        return Err(Refusal::Unsupported);
+        return Err(Refusal::Unsupported(UnsupportedRefusal::X87Control {
+            control: u32::from(cpu.x87.control),
+        }));
     }
     let kind = m.u32(at(vis, VIEW_KIND)?)?;
     if !matches!((vis, kind), (MAIN_VIS, 0) | (LIGHT_VIS, 1 | 2)) {
-        return Err(Refusal::Unsupported);
+        return Err(Refusal::Unsupported(UnsupportedRefusal::View { vis, kind }));
     }
     let view_flags = m.u32(at(vis, VIS_FLAGS)?)?;
     let mut out = Output::default();
@@ -67,7 +69,14 @@ fn build(m: &dyn GuestMemory, cpu: &CpuAbi, vis: u32) -> Result<Output> {
     let cluster_list = List::read(m, ptr(m, at(vis, 0xc)?)?)?;
     let placement_list = List::read(m, ptr(m, at(vis, 0x18)?)?)?;
     if cluster_list.count != 0 || placement_list.count != 0 {
-        return Err(Refusal::Unsupported);
+        return Err(Refusal::Unsupported(UnsupportedRefusal::PriorRows {
+            list: if cluster_list.count != 0 {
+                "cluster"
+            } else {
+                "placement"
+            },
+            count: (cluster_list.count + placement_list.count) as u32,
+        }));
     }
     let prior = m.u32(at(vis, 0x2ad0)?)?;
     let prior_handles = |column| -> Result<Option<Vec<u32>>> {

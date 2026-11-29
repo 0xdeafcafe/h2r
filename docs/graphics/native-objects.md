@@ -173,6 +173,26 @@ A call the setup cannot build (a refusal of `Refusal`: memory, layout, x87 or MX
 | a non-finite pose or rest matrix, blend weight or composed row; a blend or remap row past the rows built; a mounted node map missing; rows past the reserve | `Matrix { node, rest }`, `BlendWeight`, `Row`, `BlendRow`, `RemapRow`, `NodeMap`, `Reserved` | |
 | a render record with no readable node rows (`frame_models`, the first-person producer) | `NodeRows { record }` | |
 
+`Refusal::Unsupported` carries an `UnsupportedRefusal` and `Refusal::ObjectModel` an `ObjectModelRefusal` (`native_scene_lists/refusal.rs`), each naming its check and values, and the one_frame panic prints them (`object ... model or pose extraction: ObjectModel(...)`). The checks `frame_models` can reach:
+
+| Check | Refusal | Retail |
+|---|---|---|
+| MXCSR or the x87 control and tag words are not the setup's | `FloatState`, `X87Control`, `X87State` | runs under any state |
+| a view that is neither the main view (kind 0) nor the light view (1, 2) | `View`, `ViewAddress` | builds the menus' model views |
+| the model chooser's inputs or a fade byte out of range; a projection that is not finite | `LodInputs`, `LodByte`, `Projection` | |
+| a render record with the auxiliary-state or stencil bit | `RecordWord` | |
+| a root with camouflage, a function overlay or a variant overlay under `private` | `Overlay` | draws the overlay passes (`Walk::visit`) |
+| the record writer's model or section flags | `RecordModel`, `Quantize`, `Rect`, `RectLimits` | |
+| a model that is not opaque, has a parent (root only), is hidden by the view's flags or body `+7` bit 7 | `Presentation` | |
+| a first-person root, or a root with an overlay, in `frame_models` | `RootOverlay` | |
+| more model slots than the table, an extra resource that needs a load, an unmounted model's node maps | `ModelSlots`, `ModelResource`, `NodeMaps` | |
+| a saved LOD byte over 5; a chooser limit or fraction out of range; no tier that draws every active region (`Highest`) | `SavedLod`, `LodInputs`, `LodFraction`, `NoTier` | picks by distance and draws what the tier has |
+| region, permutation, section, variant or blend-group indices past their tables | `RegionCount`, `PermutationBytes`, `Permutation`, `Section`, `VariantIndex`, `VariantRegion`, `SectionIndex`, `BlendLod`, `BlendGroup` | reads the table as is |
+| an attachment with a non-zero object function or body `+0xc0` bit 9 | `FunctionOverlay` | runs the function and animation callbacks |
+| a render record's owner that does not read as a frame object | `OwnerRead` | |
+
+A record's lighting class (`0x0002d000`, `records::light_class`) is 2 for the structure's lightmap instance or an object with the default lighting, and 3 otherwise. An object with a lightmap placement (body `+0x134` for slot type 6, below `0x7ff`) in a map whose lightmap group matches the active structure is class 1 when the group's row for the placement names the model (`+8` of the tag data) and the block the placement maps to (`group +0x44`, `+0x64`, `+0x5c`) is resident (`0x0012de70(block + 0xc, 3)`, `setup::touch_resource`; its cache stamp joins the record's writes). A model the row does not name, or a block that is not resident, is class 3.
+
 #### Speaking units
 
 A biped or vehicle whose dialogue state `S` (body `+i16 [+0x33e]`) passes `0x0010db60` (sequence `+0x36` on, and phase `+2` in 1..6 or fade `+0x40` at least `[0x45dbdc]`) or `0x0010edd0` (a clip at `+0x5c` and one of the 13 channels at `+0x6e` non-zero) is drawn from a copy of its pose (`0x000bd7ca..0x000bd907`). The setup builds that copy on its staged overlay (`native_scene_lists::setup::overlay`) and the palette composes from it; the sim's records and matrices are never written, so determinism is untouched.
