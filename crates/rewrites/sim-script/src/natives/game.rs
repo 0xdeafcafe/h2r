@@ -21,6 +21,8 @@ pub trait GameHost {
     fn playtest(&mut self) -> HostResult<u8>;
     /// The structure BSP index word (`0x004686c4`).
     fn bsp_index(&mut self) -> HostResult<u16>;
+    /// The tick rate short, `game_time + 2`.
+    fn ticks_per_second(&mut self) -> HostResult<i16>;
     /// The tick count, `game_time + 8`.
     fn game_time(&mut self) -> HostResult<i32>;
     /// Whether game globals exist and their `+0x1120` byte is set (the
@@ -50,9 +52,20 @@ pub trait GameHost {
     fn clear_objectives(&mut self) -> HostResult<()>;
     /// Set the block's first `count` states to 2, finished.
     fn finish_objectives(&mut self, count: usize) -> HostResult<()>;
+    /// A byte of the scene block (`[0x004de2f4]`).
+    fn set_scene_byte(&mut self, at: u32, value: u8) -> HostResult<()>;
+    /// The flashlight record's mode byte (`[[0x005107e8] + 8]`).
+    fn set_flashlight_mode(&mut self, value: u8) -> HostResult<()>;
+
 }
 
 pub const SPECS: &[Spec] = &[
+    Spec::new(0x002a_2060, "scene_flags_01", scene_flags_01),
+    Spec::new(0x002a_2080, "scene_flags_11", scene_flags_11),
+    Spec::new(0x002a_37f0, "scene_byte_80", scene_byte_80),
+    Spec::new(0x002a_3840, "scene_byte_81", scene_byte_81),
+    Spec::new(0x002a_4660, "scene_byte_82_not", scene_byte_82),
+    Spec::new(0x002a_2ea0, "flashlight_mode_set", flashlight_mode),
     Spec::new(0x002a_8d30, "game_difficulty_get", difficulty_get as Body),
     Spec::new(0x002a_8d70, "game_difficulty_get_real", difficulty_get_real),
     Spec::new(0x002a_95c0, "structure_bsp_index", structure_bsp_index),
@@ -186,4 +199,44 @@ fn objectives_finish_up_to(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> 
         h.finish_objectives(n as usize + 1)?;
     }
     Ok(VOID)
+}
+
+/// `0x002a2060`: scene bytes `+1` set and `+2` clear.
+fn scene_flags_01(h: &mut dyn Host, _: &[Cell]) -> HostResult<Cell> {
+    h.set_scene_byte(1, 1)?;
+    h.set_scene_byte(2, 0)?;
+    Ok(VOID)
+}
+
+/// `0x002a2080`: scene bytes `+1` and `+2` set.
+fn scene_flags_11(h: &mut dyn Host, _: &[Cell]) -> HostResult<Cell> {
+    h.set_scene_byte(1, 1)?;
+    h.set_scene_byte(2, 1)?;
+    Ok(VOID)
+}
+
+/// `0x002a37f0`: scene byte `+0x80`, the argument byte as it is.
+fn scene_byte_80(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
+    h.set_scene_byte(0x80, args[0].0 as u8)?;
+    Ok(VOID)
+}
+
+/// `0x002a3840`: scene byte `+0x81`, as it is.
+fn scene_byte_81(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
+    h.set_scene_byte(0x81, args[0].0 as u8)?;
+    Ok(VOID)
+}
+
+/// `0x002a4660`: scene byte `+0x82`, set when the argument byte is 0.
+fn scene_byte_82(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
+    h.set_scene_byte(0x82, u8::from(args[0].0 as u8 == 0))?;
+    Ok(VOID)
+}
+
+/// `0x002a2ea0`: the flashlight mode byte takes the argument byte, which is
+/// the answer.
+fn flashlight_mode(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
+    let value = args[0].0 as u8;
+    h.set_flashlight_mode(value)?;
+    Ok(Cell(u32::from(value)))
 }

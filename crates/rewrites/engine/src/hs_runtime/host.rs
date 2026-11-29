@@ -7,12 +7,14 @@
 //! Every method names the guest field it reads or writes in its comment.
 //! A fault is kept whole and answered as `sim_script::natives::Fault`;
 //! [`super::builtins::run`] hands the memory fault back to the segment.
-use super::{COUNT, FIRST, GAME_GLOBALS, GuestEngine, NODE_NEXT, NODE_OBJECT, NODES, OBJECTS};
+use super::{COUNT, FIRST, GAME_GLOBALS, GuestEngine, NODE_NEXT, NODE_OBJECT, NODES, OBJECTS, ai, builtins};
+use crate::players_phases::{PLAYER_SIZE, PLAYERS, UNIT};
 use guest_layout::datum::DatumArray;
 use guest_layout::memory::{GuestMemory, MemFault};
 use sim_script::natives::{
-    Fault, HostResult, NONE, ai::AiHost, camera::CameraHost, cinematic::CinematicHost, game::GameHost,
-    object::{ObjectHost, Vitality}, sound::SoundHost, unit::{ActionWord, UnitHost},
+    Fault, HostResult, NONE, ai::{AiHost, Counts}, camera::CameraHost, cinematic::CinematicHost, game::GameHost,
+    object::{Access, ObjectHost, Vitality, Width}, player::PlayerHost, sound::SoundHost, unit::{ActionWord, UnitHost},
+    volume::VolumeHost,
 };
 
 /// The time globals (`[[0x00510c54] + 8]` the tick, `+4` the tick length).
@@ -21,6 +23,8 @@ const TIME: u32 = 0x0051_0c54;
 const CINEMATIC: u32 = 0x0051_0c50;
 const CAMERA_CLOCK: u32 = 0x0051_0c6c;
 const FLASHLIGHT: u32 = 0x0051_07e8;
+/// The scene block pointer.
+const SCENE: u32 = 0x004d_e2f4;
 /// The structure BSP index word.
 const BSP_INDEX: u32 = 0x0046_86c4;
 /// The save request words and the revert request bytes.
@@ -110,6 +114,13 @@ pub(super) fn unchecked_body(m: &dyn GuestMemory, handle: u32) -> Result<u32, Me
 
 /// `0x000badc0(handle, -1)`: the object's body, or 0.
 fn checked_body(m: &dyn GuestMemory, handle: u32) -> Result<u32, MemFault> {
+    typed_body(m, handle, u32::MAX)
+}
+
+/// `0x000badc0(handle, types)`: the object's body when the salt and the
+/// pool's bound hold and `1 << type` (the type byte `+3` of its datum, the
+/// count taken mod 32) is in `types`; else 0.
+fn typed_body(m: &dyn GuestMemory, handle: u32, types: u32) -> Result<u32, MemFault> {
     if handle == NONE {
         return Ok(0);
     }
@@ -123,7 +134,18 @@ fn checked_body(m: &dyn GuestMemory, handle: u32) -> Result<u32, MemFault> {
     if salt == 0 || i32::from(salt as i16) != (handle as i32) >> 16 {
         return Ok(0);
     }
+    if types & (1u32 << (m.u8(at.wrapping_add(3))? & 31)) == 0 {
+        return Ok(0);
+    }
     m.u32(at.wrapping_add(8))
+}
+
+/// The body `access` reaches, 0 for none.
+fn reach(m: &dyn GuestMemory, object: u32, access: Access) -> Result<u32, MemFault> {
+    match access {
+        Access::Unchecked => unchecked_body(m, object),
+        Access::Checked(types) => typed_body(m, object, types),
+    }
 }
 
 /// A vitality read: no object, the depleted flag (bit 2 of the byte at
@@ -163,6 +185,10 @@ impl GameHost for GuestHost<'_> {
     }
     fn bsp_index(&mut self) -> HostResult<u16> {
         self.at(|m| m.u16(BSP_INDEX))
+    }
+    /// `[[0x00510c54] + 2]`.
+    fn ticks_per_second(&mut self) -> HostResult<i16> {
+        self.at(|m| m.u16(record(m, TIME, 2)?).map(|v| v as i16))
     }
     /// `[[0x00510c54] + 8]`.
     fn game_time(&mut self) -> HostResult<i32> {
@@ -212,6 +238,12 @@ impl GameHost for GuestHost<'_> {
             let block = m.u32(OBJECTIVES)?;
             (0..5).try_for_each(|i| m.set_u32(block.wrapping_add(i * 4), 0))
         })
+    }
+    fn set_scene_byte(&mut self, at: u32, value: u8) -> HostResult<()> {
+        self.at(|m| m.set_u8(record(m, SCENE, at)?, value))
+    }
+    fn set_flashlight_mode(&mut self, value: u8) -> HostResult<()> {
+        self.at(|m| m.set_u8(record(m, FLASHLIGHT, 8)?, value))
     }
     fn finish_objectives(&mut self, count: usize) -> HostResult<()> {
         self.at(|m| {
@@ -295,6 +327,92 @@ impl ObjectHost for GuestHost<'_> {
     fn set_shield_stun(&mut self, object: u32, ticks: u16) -> HostResult<()> {
         self.at(|m| m.set_u16(unchecked_body(m, object)?.wrapping_add(BODY_STUN), ticks))
     }
+    fn new_list(&mut self, objects: &[u32]) -> HostResult<u32> {
+        self.at(|m| {
+            let list = GuestEngine::new_list(m)?;
+            if list != NONE {
+                for &object in objects {
+                    GuestEngine::append(m, list, object)?;
+                }
+            }
+            Ok(list)
+        })
+    }
+    fn body_read(&mut self, object: u32, access: Access, at: u32, width: Width) -> HostResult<Option<u32>> {
+        self.at(|m| {
+            let body = reach(m, object, access)?;
+            if body == 0 && matches!(access, Access::Checked(_)) {
+                return Ok(None);
+            }
+            let at = body.wrapping_add(at);
+            Ok(Some(match width {
+                Width::Byte => u32::from(m.u8(at)?),
+                Width::Short => u32::from(m.u16(at)?),
+                Width::Long => m.u32(at)?,
+            }))
+        })
+    }
+    fn body_write(
+        &mut self,
+        object: u32,
+        access: Access,
+        at: u32,
+        width: Width,
+        value: u32,
+    ) -> HostResult<bool> {
+        self.at(|m| {
+            let body = reach(m, object, access)?;
+            if body == 0 && matches!(access, Access::Checked(_)) {
+                return Ok(false);
+            }
+            let at = body.wrapping_add(at);
+            match width {
+                Width::Byte => m.set_u8(at, value as u8)?,
+                Width::Short => m.set_u16(at, value as u16)?,
+                Width::Long => m.set_u32(at, value)?,
+            }
+            Ok(true)
+        })
+    }
+    fn object_position(&mut self, object: u32) -> HostResult<[u32; 3]> {
+        self.at(|m| {
+            let mut out = [0; 3];
+            builtins::object_position(m, object, &mut out)?;
+            Ok(out)
+        })
+    }
+}
+
+impl PlayerHost for GuestHost<'_> {
+    /// The player pool's records (`PLAYER_SIZE` bytes, the unit at `+0x2c`),
+    /// in table order.
+    fn player_units(&mut self) -> HostResult<Vec<u32>> {
+        self.at(|m| {
+            let table = DatumArray::at(m.u32(PLAYERS)?);
+            let mut units = Vec::new();
+            let mut at = table.next_index(&*m, 0)?;
+            while let Some(index) = at {
+                let data = m.u32(table.addr.wrapping_add(guest_layout::datum::layout::DATA))?;
+                let unit =
+                    m.u32(data.wrapping_add(PLAYER_SIZE.wrapping_mul(index as u32)).wrapping_add(UNIT))?;
+                if unit != NONE {
+                    units.push(unit);
+                }
+                at = table.next_index(&*m, index + 1)?;
+            }
+            Ok(units)
+        })
+    }
+}
+
+impl VolumeHost for GuestHost<'_> {
+    /// `0x0011c470` over the scenario's trigger-volume block (`+0x10c`).
+    fn volume_holds(&mut self, volume: i32, object: u32) -> HostResult<bool> {
+        self.at(|m| {
+            let position = unchecked_body(m, object)?.wrapping_add(0x30);
+            builtins::volume_contains(m, volume, position)
+        })
+    }
 }
 
 impl UnitHost for GuestHost<'_> {
@@ -319,6 +437,16 @@ impl UnitHost for GuestHost<'_> {
     fn set_training_enabled(&mut self, enabled: u8) -> HostResult<()> {
         self.at(|m| m.set_u8(record(m, HUD, 0x6c5)?, enabled))
     }
+    fn reset_action_slots(&mut self) -> HostResult<()> {
+        self.at(|m| {
+            let block = m.u32(ACTION_BLOCK)?;
+            for (byte, short) in [(0x9d, 0x42), (0x131, 0xd6), (0x1c5, 0x16a), (0x259, 0x1fe)] {
+                m.set_u8(block.wrapping_add(byte), 0)?;
+                m.set_u16(block.wrapping_add(short), 0xffff)?;
+            }
+            Ok(())
+        })
+    }
 }
 
 fn action_offset(word: ActionWord) -> u32 {
@@ -334,6 +462,22 @@ impl AiHost for GuestHost<'_> {
     fn set_dialogue_enabled(&mut self, enabled: u8) -> HostResult<()> {
         self.at(|m| m.set_u8(record(m, AI_GLOBALS, 0x20)?, enabled))
     }
+    fn ai_counts(&mut self, ai: u32, mode: i16) -> HostResult<Counts> {
+        self.at(|m| ai::counts(m, ai, mode))
+    }
+    fn ai_first_unit(&mut self, reference: u32) -> HostResult<u32> {
+        self.at(|m| ai::first_unit(m, reference))
+    }
+    fn ai_objects(&mut self, reference: u32) -> HostResult<Vec<u32>> {
+        self.at(|m| ai::object_list_from_ai(m, reference))
+    }
+    fn ai_vehicle(&mut self, reference: u32) -> HostResult<u32> {
+        self.at(|m| ai::vehicle(m, reference))
+    }
+    fn ai_vehicle_from_start(&mut self, reference: u32) -> HostResult<u32> {
+        self.at(|m| ai::vehicle_from_start(m, reference))
+    }
+
 }
 
 impl CameraHost for GuestHost<'_> {

@@ -7,7 +7,7 @@
 //!
 //! - [`Spec`]s, the ported builtins. One function per evaluator, in the
 //!   module of its area ([`object`], [`unit`], [`ai`], [`camera`],
-//!   [`cinematic`], [`sound`], [`game`]), bound by the evaluator's address
+//!   [`cinematic`], [`sound`], [`game`], [`player`], [`volume`]), bound by the evaluator's address
 //!   (a builtin's name exists only in map tokens). A body unpacks its
 //!   arguments, makes the one engine call and answers the cell the lifted
 //!   evaluator hands to its return cast, at the descriptor's return type.
@@ -22,13 +22,36 @@
 use hs::Catalog;
 use hs::vm::{Cell, Engine, EngineCall, EngineError, Override, Vm};
 
+/// A body that sets (or, inverted, clears) one bit of a long in an object
+/// body when its boolean argument is true: `$access` reaches the body, `$at`
+/// is the word's offset. A none object is skipped. Answers void.
+macro_rules! bit_setter {
+    ($(#[$doc:meta])* $name:ident, $access:expr, $at:expr, $mask:expr, $inverted:expr) => {
+        bit_setter!($(#[$doc])* $name, $access, $at, $mask, $inverted, $crate::natives::object::Width::Long);
+    };
+    ($(#[$doc:meta])* $name:ident, $access:expr, $at:expr, $mask:expr, $inverted:expr, $width:expr) => {
+        $(#[$doc])*
+        fn $name(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
+            let object = handle(args, 0);
+            if object != NONE {
+                $crate::natives::object::set_bits(
+                    h, object, $access, $at, $mask, args[1].boolean() != $inverted, $width,
+                )?;
+            }
+            Ok(VOID)
+        }
+    };
+}
+
 pub mod ai;
 pub mod camera;
 pub mod cinematic;
 pub mod game;
 pub mod object;
+pub mod player;
 pub mod sound;
 pub mod unit;
+pub mod volume;
 
 #[cfg(test)]
 mod tests;
@@ -58,6 +81,8 @@ pub trait Host:
     + camera::CameraHost
     + cinematic::CinematicHost
     + sound::SoundHost
+    + player::PlayerHost
+    + volume::VolumeHost
 {
 }
 impl<T> Host for T where
@@ -68,6 +93,8 @@ impl<T> Host for T where
         + camera::CameraHost
         + cinematic::CinematicHost
         + sound::SoundHost
+    + player::PlayerHost
+    + volume::VolumeHost
 {
 }
 
@@ -103,6 +130,8 @@ pub fn specs() -> impl Iterator<Item = &'static Spec> {
         cinematic::SPECS,
         sound::SPECS,
         game::SPECS,
+        player::SPECS,
+        volume::SPECS,
     ]
     .into_iter()
     .flatten()

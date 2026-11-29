@@ -1,7 +1,9 @@
 # HaloScript VM (`hs::vm`)
 
 Status: Partly built. The Rust VM runs the loaded map's scripts: threads,
-globals, scheduling, map initialisation and disposal are Rust. Engine
+globals, scheduling, map initialisation and disposal are Rust. The game's
+interpreter is `sim_script::ScriptRuntime` (`engine::hs_runtime` holds one
+and keeps its hooks as thin adapters). Engine
 builtins listed under [Builtins in Rust](#builtins-in-rust) run there (the
 ported ones in `sim_script::natives`, over the area host traits); every
 other one still runs its lifted evaluator through the guest adapter. The VM
@@ -261,7 +263,14 @@ Vm::update / initialize ──▶ Pass::Pending ──▶ vm.pending(): PendingC
 
 ### The runtime in the game
 
-`engine::hs_runtime` holds the one VM of the loaded map. The game's
+`engine::hs_runtime` holds the one runtime of the loaded map: a
+`sim_script::ScriptRuntime` (`crates/rewrites/sim-script/src/runtime.rs`),
+which wraps the `hs::vm::Vm`, owns the scripts section the world saves and
+restores, and derefs to the VM for the host-control calls (threads, globals,
+command threads, strings). Its `initialize`, `update` and `resume` commit
+the section when a pass completes; the hooks in `hs_runtime.rs` (guest
+mirror, string and global sync, console and command-thread entries) are the
+adapters around it. The game's
 `hs-runtime` feature (`extensions/game/src/hs_runtime.rs`) replaces the
 new-map initialiser `0x002090a0`, so the guest never creates a thread:
 
@@ -304,27 +313,13 @@ descriptor's return type, and the VM casts it as the guest does. The key is
 the evaluator address, so builtins that share one (`object_get_health` and
 `unit_get_health`) share a body.
 
-Two kinds of body answer there:
-
-| Kind | Where | Reaches the world through |
-|---|---|---|
-| Ported | `sim_script::natives::{object, unit, ai, camera, cinematic, sound, game}`, one function per evaluator in a `SPECS` table | the area's host trait (`GameHost`, `ObjectHost`, ...), which `engine::hs_runtime::host::GuestHost` implements over guest memory |
-| Legacy | `hs_runtime/builtins.rs` `TABLE`, `hs_runtime/ai.rs` | guest pools directly |
-
-`sim-script` is guest-free, so a ported body names no address or offset but
-its evaluator's. Each host method names the retail field it stands for, and
-the guest offsets live in `host.rs`. A store that gets a typed API
-implements the trait in place of `GuestHost`; the bodies do not change. The
-traits are the shape those APIs are asked for.
-
-A host access that faults comes back whole as the memory fault, so a body
-never answers a default for a read the original would have faulted on.
-
-The evaluator's two read flavours are kept apart in `ObjectHost`: a
-checked read resolves the handle through the salt and the pool bound
-(`0x000badc0`: `object_get_health`, `object_get_shield`), an unchecked one
-takes the handle's index alone (`device_get_position`, `unit_in_vehicle`,
-every `object_set_*` below, `object_get_parent`, `device_group_get`).
+Every body is a ported one: `sim_script::natives::{object, unit, ai, camera,
+cinematic, sound, game, player, volume}`, one function per evaluator in a
+`SPECS` table, reaching the world through the area's host trait (`GameHost`,
+`ObjectHost`, ...), which `engine::hs_runtime::host::GuestHost` implements
+over guest memory. The guest-pool walks no store has a typed API for yet
+sit beside the host: `hs_runtime/ai.rs` (the squad, group and actor walks)
+and `hs_runtime/builtins.rs` (the trigger-volume test and object positions).
 
 Ported evaluators (each read against `h2 disasm`):
 
@@ -335,11 +330,28 @@ Ported evaluators (each read against `h2 disasm`):
 | | `0x2a4850`, `0x2a4910` | `device_get_position`, `device_group_get` |
 | | `0x2a1bd0`, `0x2a1850`, `0x2a1f90`, `0x2a1e20` | `object_get_parent`, `object_set_phantom_power`, `object_cannot_die`, `object_set_deleted_when_deactivated` |
 | | `0x2a2580`, `0x2a2660` | `object_set_shield` (the fraction clamped to 0..1, a NaN kept, times the body's full shield), `object_set_shield_stun_infinite` |
+| | `0x2a2140`, `0x2a21e0`, `0x2a2230` | object flag bits 19, 21, 24 (`+4`) set from a boolean (callees `0xbbf40`, `0xbc150`, `0xbbf80`) |
+| | `0x2a1920`, `0x2a19a0`, `0x2a1b50` | the byte `+0x19` bits 1 and 0, the byte `+0xc0` bit 7 (which a true argument clears) |
+| | `0x2a2610` | `object_set_shield_stun` (the tick rate times the real, `fistp`, clamped to 0..0x7ffe) |
+| | `0x2a4780`, `0x2a46b0`, `0x2a4a20` | the device float `+0x134`, device word `+0x1cc` bits 4 and 2 (checked, type mask `0x80`) |
+| | `0x2a2820` | `objects_distance_to_object` (`0x29fad0` over the position `0xb9dd0`) |
 | `unit` | `0x2a3ce0` | `unit_in_vehicle` |
+| | `0x2a3970`, `0x2a39c0`, `0x2a3a80`, `0x2a3890`, `0x2a3e10` | unit flag bits 11, 12 (cleared by a true argument), 31, 1 and (checked, mask 3) 17 of `+0x134` |
+| | `0x2a3910`, `0x2a4270`, `0x2a42c0` | checked unit reads of `+0x138` (short), `+0x248`, `+0x24c`; -1 for none |
+| | `0x2a4380`, `0x2a43e0` | whether a unit holds an item of a definition (`0x0cd5c0`, the four words at `+0x218`; `0x11a4d0`, the two hand slots) |
+| | `0x2a9040`..`0x2a93d0` (eleven) | held-bit tests of the action block (`+4`): bits 1, 7..13, 18, 19, and `0x2a91c0` which also asks bit 0 |
+| | `0x2a8e90`, `0x2a8f80`, `0x2a8fa0` | the action block's four player slots reset; whether any player's unit holds 1.0 at `+0x264` or `+0x2b0` |
 | | `0x2a8ee0`, `0x2a8f30`, `0x2a8fc0` | `player_enable_input`, `player_disable_movement`, `player_camera_control` |
 | | `0x2a9020`..`0x2a9550` | the `player_action_test_*` family: reset, the held-bit tests, accept and cancel (which also ask), the look begins and end |
 | | `0x2aa7a0`, `0x2aa840` | `hud_show_training_text`, `hud_enable_training` |
 | `ai` | `0x2a4dc0` | `ai_dialogue_enable` |
+| | `0x2a4e10` | `ai_get_object`, `ai_get_unit` (`0x00272d90` and `0x00272e20`) |
+| | `0x2a5940`, `0x2a5ad0`, `0x2a5a10` | `ai_living_count`, `ai_nonswarm_count`, `ai_strength` (`0x00273f30`, `AiHost::ai_counts`) |
+| | `0x2a5b30` | `ai_actors` (`0x00272ea0`'s walk, then `ObjectHost::new_list`) |
+| | `0x2a5d70`, `0x2a5db0` | `ai_vehicle_get`, `ai_vehicle_get_from_starting_location` (`0x00275e20`, `0x00272c90`) |
+| | `0x2a5cb0` | the reference to a biped's or vehicle's actor (`0x00272ff0`) |
+| `player` | `0x2a0d10` | `players` (the units, then `0x001ded60` and `0x001dedb0`) |
+| `volume` | `0x2a0e40`, `0x2a0ec0`, `0x2a0f20` | `volume_test_object`, `volume_test_objects`, `volume_test_objects_all` (`0x11c470` over the volume's world matrix `0x11c380`: the axes `0x1420f0`, the marker node `0x16da90`, the composition `0x142a60`; the list walk `0x29f6c0`) |
 | `camera` | `0x2a8bd0` | `camera_time` (the clock times the tick length times 30, `fistp`, low short) |
 | | `0x2a8dc0`, `0x2a8e70`, `0x2a2f50` | `pvs_set_object`, `pvs_clear`, `texture_camera_off` |
 | | `0x2ab400`, `0x2ac620` | `cinematic_set_far_clip_distance`, `rasterizer_bloom_override` |
@@ -348,22 +360,19 @@ Ported evaluators (each read against `h2 disasm`):
 | `game` | `0x2a8d30`, `0x2a8d70` | `game_difficulty_get`, `game_difficulty_get_real` |
 | | `0x2a95c0`, `0x2a9a30`, `0x2a9a70` | `structure_bsp_index`, `game_is_cooperative`, `game_is_playtest` |
 | | `0x2a9a10`, `0x2a9aa0` | `game_revert`, `game_can_use_flashlights` |
+| | `0x2a2060`, `0x2a2080`, `0x2a37f0`, `0x2a3840`, `0x2a4660`, `0x2a2ea0` | the scene block bytes (`[0x4de2f4]` `+1`/`+2`, `+0x80`, `+0x81`, `+0x82` set when the argument is 0) and the flashlight mode byte |
 | | `0x2a9c30`, `0x2a9c90`, `0x2a9cd0`, `0x2ac3a0`, `0x2a9c70` | `game_save`, `game_save_no_timeout`, `game_save_immediate`, `game_save_cinematic_skip` (each taken only when the level word is below its level), `game_save_cancel` |
 | | `0x2a9d10`, `0x2a9d40` | `game_saving`, `game_reverted` |
 | | `0x2ab7a0`, `0x2ab810` | `objectives_clear`, `objectives_finish_up_to` |
 
-Legacy bodies (still over guest memory):
-
-| Evaluator | Builtins |
-|---|---|
-| `0x2a0d10` | `players` |
-| `0x2a4e10` | `ai_get_object`, `ai_get_unit` (`hs_runtime/ai.rs`, `first_unit`) |
-| `0x2a5940`, `0x2a5ad0`, `0x2a5a10` | `ai_living_count`, `ai_nonswarm_count`, `ai_strength` (`0x00273f30`, `ai::counts`) |
-| `0x2a5b30` | `ai_actors` (`ai::object_list_from_ai`) |
-| `0x2a5d70`, `0x2a5db0` | `ai_vehicle_get`, `ai_vehicle_get_from_starting_location` (`0x00275e20`, `0x00272c90`) |
-| `0x2a0e40` | `volume_test_object` (`0x11c470`, the volume's world matrix `0x11c380`: the axes `0x1420f0`, the marker node `0x16da90` and the composition `0x142a60`) |
-| `0x2a0ec0`, `0x2a0f20` | `volume_test_objects`, `volume_test_objects_all` (`0x29f6c0` over `0x11c470`) |
-| `0x2a2820` | `objects_distance_to_object` (`0x29fad0` over the position `0xb9dd0`) |
+Not ported on purpose: an evaluator a feature hooks or the Halo 1 campaign
+rebinds to its own meaning (`0x2a3200`, `0x2a3a10`, `0x2a4310`, `0x2a4d00`,
+`0x2a4d40`, `0x2a4d70`, `0x2a4f20`, `0x2a4fd0`, `0x2a5010`, `0x2a53b0`,
+`0x2a5540`, `0x2a55f0`, `0x2a5760`, `0x2a57b0`, `0x2a5850`, `0x2a59a0`,
+`0x2a5b70`, `0x2a5d50`, `0x2a5ec0`, `0x2a9340`, `0x2a9370`, `0x2ab130`,
+`0x2ab760`, `0x2ac600` and the entries in `points.rs`'s `HS_*`). A Rust body
+there would bypass the hook, because the VM reaches the body before the
+evaluator.
 
 The evaluators with a Rust body are marked `replaces_guest` by the
 `hs-runtime` feature (`extensions/game/src/hs_runtime.rs`), so the lift may
@@ -373,7 +382,7 @@ What still runs lifted, by what it waits for:
 
 | Builtins | Callee they make | Waits for |
 |---|---|---|
-| `object_create*`, `object_destroy*`, `object_teleport`, `objects_attach`, `object_set_scale`, the `unit_` and `device_` writers | the object system's create, delete, attach and set calls | `sim-objects`' typed create and edit API |
+| `object_create*`, `object_destroy*`, `object_teleport`, `objects_attach`, `object_set_scale`, `unit_kill`, the other `unit_` and `device_` writers that call a routine | the object system's create, delete, attach and set calls (`0x10ad90` and the like) | `sim-objects`' typed create and edit API |
 | `ai_*`, `cs_*` | actors, squads, orders, command scripts | `sim-ai` (`natives::ai` takes them as it lands) |
 | `sound_impulse_*`, `sound_looping_*`, `sound_class_*` | the sound system's starts | `sim-sound` entry points |
 | `cinematic_start`, `cinematic_stop` (`0x0013bff0`, `0x0013ca80`), `camera_*`, `fade_*`, `effect_*`, `damage_*` | the cinematic, camera and effect systems | their typed entry points |

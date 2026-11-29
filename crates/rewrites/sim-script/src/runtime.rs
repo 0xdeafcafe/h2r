@@ -77,3 +77,18 @@ impl<'a> ScriptRuntime<'a> {
         self.vm.take_faults()
     }
 }
+
+/// The VM's own surface (threads, globals, strings, command threads) stays
+/// reachable on the runtime; the section-syncing calls above take priority.
+impl<'a> std::ops::Deref for ScriptRuntime<'a> {
+    type Target = Vm<'a>;
+    fn deref(&self) -> &Vm<'a> {
+        &self.vm
+    }
+}
+
+impl std::ops::DerefMut for ScriptRuntime<'_> {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.vm
+    }
+}
