@@ -79,6 +79,10 @@ fn objects(m: &mut Ram<'_>, states: [u32; 8]) {
     }
 }
 
+fn word_at(m: &Ram<'_>, a: u32) -> u32 {
+    u32::from_le_bytes([m.get(a), m.get(a + 1), m.get(a + 2), m.get(a + 3)])
+}
+
 fn variant_bytes(m: &mut Ram<'_>, rng: &mut Rng) {
     for i in 0..0x130 / 4 {
         m.word(VARIANT + 4 * i, rng.next());
@@ -213,6 +217,41 @@ fn model_postprocess_matches_the_guest() {
             c.eax = 5 | (rng.next() & 0xffff_0000);
             compare(oracle, &c, &m, &format!("postprocess {regions}x{perms}"), post::ENTRY, post::SITES,
                 &|c, g, pc| post::run(c, g, pc));
+        }
+    });
+}
+
+#[test]
+fn object_filter_matches_the_guest() {
+    with_oracle("object filter differential test", |oracle, image| {
+        let m0 = fresh(image);
+        const RECORDS: u32 = 0x0069_0000;
+        const ROWS: u32 = 0x0069_1000;
+        for n in 0..24u32 {
+            let mut rng = Rng(0x5eed_0000_0000_0001 ^ u64::from(n));
+            let mut m = m0.clone();
+            objects(&mut m, [0; 8]);
+            m.word(0x004e_0350, RECORDS);
+            m.word(RECORDS + 0x22c, ROWS);
+            for r in 0..8u32 {
+                // Each row: the first word is the object's first word.
+                let first = word_at(&m, OBJECTS + 0x400 * (n % 4));
+                m.word(ROWS + 8 * r, if r % 2 == 0 { first } else { rng.next() });
+                m.word(ROWS + 8 * r + 4, rng.next());
+            }
+            let key = match n % 4 {
+                0 => u32::MAX,
+                1 => 0x0004_0000 | (n & 3),
+                2 => 0x0001_0000,
+                _ => 0x0003_0001,
+            };
+            let mut c = entry_cpu(&mut rng, t::object_filter::ENTRY);
+            c.esp = STACK;
+            c.ecx = key;
+            c.edx = n % 4;
+            m.word(STACK + 4, rng.below(96));
+            compare(oracle, &c, &m, &format!("object filter {key:#x}"), t::object_filter::ENTRY,
+                t::object_filter::SITES, &|c, g, pc| t::object_filter::run(c, g, pc));
         }
     });
 }

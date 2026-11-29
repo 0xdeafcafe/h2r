@@ -2090,6 +2090,9 @@ points! { ALL;
     /// permutation, `0x246c60` builds one Havok slot per BSP physics block
     /// (docs/formats/collision.md, "BSP physics").
     COLLISION_MODEL_POSTPROCESS @ 0x0021_22b0: [fn(tag: eax) ret 0], Optional; "docs/engine/collision-queries.md";
+    /// Whether the object (EDX) carries bit `arg` in the bit table of the
+    /// record row ECX names (`-1` passes every object); AL is the answer.
+    OBJECT_FILTER @ 0x0021_1830: [fn(key: ecx, object: edx, bit: stack 0) -> al ret 4], Optional; "docs/engine/collision-queries.md";
     /// HaloScript `cinematic_start`.
     CINEMATIC_START @ 0x002a_9740: [opaque], Optional; "docs/runtime/level-boot.md";
     /// HaloScript `cinematic_stop`.

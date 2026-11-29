@@ -440,3 +440,81 @@ pub mod flag_clear {
         ret(g, c, 0)
     }
 }
+
+/// `0x211830`: does the object (EDX handle) carry the bit `arg` in the
+/// bit table of the structure record that names it? ECX is the record
+/// key (`-1`: any object passes), one stack argument the bit number
+/// (`ret 4`); AL is the answer.
+pub mod object_filter {
+    use super::*;
+    pub const ENTRY: u32 = 0x0021_1830;
+    pub const SITES: &[u32] = &[];
+    /// The scenario's record block; `+0x22c` is the 8-byte row array.
+    const RECORDS: u32 = 0x004e_0350;
+
+    fn done(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
+        c.edi = pop(c, g)?;
+        c.esi = pop(c, g)?;
+        c.ebp = pop(c, g)?;
+        ret(g, c, 4)
+    }
+
+    pub fn run(c: &mut CpuAbi, g: &mut impl Memory, pc: u32) -> Result {
+        if pc != ENTRY {
+            unimplemented!("collision: object_filter: entered at {pc:#x}");
+        }
+        push(c, g, c.ebp)?;
+        c.ebp = g.u32(c.esp.wrapping_add(8))?;
+        push(c, g, c.esi)?;
+        c.esi = g.u32(OBJECTS)?;
+        c.esi = g.u32(c.esi.wrapping_add(0x44))?;
+        c.edx &= 0xffff;
+        c.edx = object_of_array(g, c.esi, c.edx)?;
+        c.eax = low8(c.eax, 0);
+        sub_flags(c, c.ecx, u32::MAX, 32);
+        push(c, g, c.edi)?;
+        c.edi = g.u32(c.edx)?;
+        if c.ecx == u32::MAX {
+            c.edi = pop(c, g)?;
+            c.esi = pop(c, g)?;
+            c.eax = low8(c.eax, 1);
+            c.ebp = pop(c, g)?;
+            return ret(g, c, 4);
+        }
+        c.edx = c.ecx;
+        c.ecx >>= 16;
+        c.edx &= 0xffff;
+        c.esi = 0;
+        logic_flags(c, c.ecx);
+        if (c.ecx as i32) <= 0 {
+            return done(c, g);
+        }
+        push(c, g, c.ebx)?;
+        c.ebx = g.u32(RECORDS)?;
+        c.ebx = g.u32(c.ebx.wrapping_add(0x22c))?;
+        c.edx = c.ebx.wrapping_add(c.edx.wrapping_mul(8));
+        loop {
+            let row = g.u32(c.edx)?;
+            sub_flags(c, row, c.edi, 32);
+            if row == c.edi {
+                c.ecx = c.ebp & 0x1f;
+                c.eax = 1u32 << c.ecx;
+                c.ebp = ((c.ebp as i32) >> 5) as u32;
+                c.ecx = g.u32(c.edx.wrapping_add(c.ebp.wrapping_mul(4)).wrapping_add(4))?;
+                c.ebx = pop(c, g)?;
+                logic_flags(c, c.ecx & c.eax);
+                c.eax = low8(c.eax, u32::from(c.ecx & c.eax != 0));
+                return done(c, g);
+            }
+            c.esi = c.esi.wrapping_add(1);
+            add_flags(c, c.edx, 8);
+            c.edx = c.edx.wrapping_add(8);
+            sub_flags(c, c.esi, c.ecx, 32);
+            if !((c.esi as i32) < (c.ecx as i32)) {
+                break;
+            }
+        }
+        c.ebx = pop(c, g)?;
+        done(c, g)
+    }
+}

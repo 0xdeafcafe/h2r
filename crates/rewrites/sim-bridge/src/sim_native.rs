@@ -647,6 +647,7 @@ fn install_thunks(b: &mut Builder) {
     thunk!(VARIANT_LOAD, t::variant_load, "VARIANT_LOAD");
     thunk!(HANDLE_CLOSE, t::handle_close, "HANDLE_CLOSE");
     thunk!(COLLISION_MODEL_POSTPROCESS, model_postprocess, "COLLISION_MODEL_POSTPROCESS");
+    thunk!(OBJECT_FILTER, t::object_filter, "OBJECT_FILTER");
     thunk!(RECORD_FLAGS_CLEAR, t::flag_clear, "RECORD_FLAGS_CLEAR");
 }
 
