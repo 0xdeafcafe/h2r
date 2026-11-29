@@ -393,6 +393,26 @@ Moved to [agent-api-workspace.md](agent-api-workspace.md#pictures-into-a-package
 
 Moved to [agent-api-workspace.md](agent-api-workspace.md#errors).
 
+## The Content tree
+
+`assets.tree {path?, filter?, depth?}` answers the Content tree's model
+(`crates/apps/studio/src/app/content_tree.rs`): one row per tag path under
+the roots `levels`, `tags`, `rules`, `ui` and `voices`, with the folders as
+the tag paths.
+
+| Param | Meaning |
+|---|---|
+| `path` | a folder such as `tags/objects/weapons`; none is above the roots |
+| `depth` | folder levels below `path` to list, default 1, at most 16 |
+| `filter` | words that must all be in a row's path, group or package; folders above a match stay, counted by matches |
+
+The result is `{path, filter, count, folders, rows, revision}`. A folder is
+`{path, name, count, depth}`. A row, one of those directly in `path`, is
+`{asset, name, group, origin, package, versions}`: `origin` is `disc`,
+`project` (edited by the edit target) or `package` (added or edited by
+`package`), and `versions` is the number of versions across the maps. The
+filtered folders are built once per filter text and listing revision.
+
 ## Content checks
 
 Moved to [agent-api-media.md](agent-api-media.md#content-checks).

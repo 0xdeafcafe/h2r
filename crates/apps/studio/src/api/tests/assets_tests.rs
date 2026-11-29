@@ -604,3 +604,48 @@ fn a_bitmap_tags_thumbnail_needs_the_map_that_holds_it() {
     let other = crate::app::assets::AssetId::parse("item:kit-test:0").unwrap();
     assert!(app.thumb_picture(&other).is_err());
 }
+
+/// `assets.tree` over the invented tree: roots with counts, a folder's
+/// rows with origin and versions, and a filter that keeps ancestors.
+#[test]
+fn the_content_tree_answers_folders_rows_and_filters() {
+    let (_t, mut app, mut api) = setup("assets-content-tree");
+    let v = call(&mut api, &mut app, m::ASSETS_TREE, json!({}));
+    let roots: Vec<&str> = v["folders"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f["path"].as_str().unwrap())
+        .collect();
+    assert_eq!(roots, ["levels", "tags", "rules", "ui", "voices"]);
+    // The pixels bitmap has two versions across the maps.
+    let v = call(&mut api, &mut app, m::ASSETS_TREE, json!({"path": "tags/objects"}));
+    let pixels = v["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["name"] == "pixels")
+        .unwrap()
+        .clone();
+    assert_eq!(pixels["versions"], 2);
+    assert_eq!(pixels["origin"], "disc");
+    // A filter keeps the folders above a match, with the matches counted.
+    let v = call(
+        &mut api,
+        &mut app,
+        m::ASSETS_TREE,
+        json!({"path": "tags", "filter": "rifle", "depth": 3}),
+    );
+    let folders: Vec<&str> = v["folders"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f["path"].as_str().unwrap())
+        .collect();
+    assert!(folders.contains(&"tags/objects/weapons"), "{folders:?}");
+    assert!(!folders.iter().any(|f| f.ends_with("pixels")));
+    let e = api
+        .call(&mut app, m::ASSETS_TREE, json!({"path": "nope"}))
+        .unwrap_err();
+    assert_eq!(e.code, code::INVALID_PARAMS);
+}

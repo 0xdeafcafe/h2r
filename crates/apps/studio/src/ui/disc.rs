@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use dear_imgui_rs::{Condition, TreeNodeFlags, Ui};
 use map::TagId;
 
+use crate::app::content_tree::Folder;
 use crate::app::disc::DiscAction;
 use crate::app::disc_search::{DiscIndex, Grouping, Query, Relations};
 use crate::app::{Action, App, Doc};
@@ -14,29 +15,6 @@ use super::{RowView, clipped_rows, map_list};
 
 fn shown_map(app: &App) -> Option<&str> {
     app.shown_map_name()
-}
-
-#[derive(Default)]
-struct Folder {
-    children: BTreeMap<String, Folder>,
-    tags: Vec<usize>,
-    count: usize,
-}
-
-impl Folder {
-    fn from_groups(groups: BTreeMap<String, Vec<usize>>) -> Self {
-        let mut root = Self::default();
-        for (path, tags) in groups {
-            let mut at = &mut root;
-            at.count += tags.len();
-            for part in path.split(['\\', '/']).filter(|s| !s.is_empty()) {
-                at = at.children.entry(part.to_owned()).or_default();
-                at.count += tags.len();
-            }
-            at.tags.extend(tags);
-        }
-        root
-    }
 }
 
 enum Groups {

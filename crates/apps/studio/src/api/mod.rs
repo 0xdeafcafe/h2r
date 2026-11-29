@@ -247,6 +247,13 @@ pub const METHODS: &[MethodDef] = &[
         r#"{"kind":"Objects","query":"rifle"}"#,
     ),
     def(
+        m::ASSETS_TREE,
+        "The Content tree's folders and rows (`app::content_tree`): one row per tag path under the roots levels, tags, rules, ui and voices. `path` (default none, above the roots) is a folder such as `tags/objects/weapons`; `folders` are the folders below it down to `depth` levels (default 1, at most 16), each with its row `count`, and `rows` are the rows directly in it, each with `origin` (disc, project or package, with `package`) and `versions`. `filter` keeps the rows whose path, group or package has every word, and the folders above them, with counts of the matches",
+        r#"{"path?":"string","filter?":"string","depth?":"integer"}"#,
+        r#"{"path":"string","filter":"string","count":"integer","folders":"[{path,name,count,depth}]","rows":"[{asset,name,group,origin,package,versions}]","revision":"integer"}"#,
+        r#"{"path":"tags","depth":2,"filter":"rifle"}"#,
+    ),
+    def(
         m::ASSET_THUMB,
         "A thumbnail as a PNG path, the picture a Browser row draws. A package's bitmap item (item:<package>:<n>) with a PNG source: the PNG as it is. A bitmap tag (tag:bitm:<path>) the open map holds: image 0 at its base level, shrunk to 64 pixels on its longer side (`width`, `height`; `source` is the map). A bitmap no open map holds and every other tag (a model, a waveform, a screen) answer not-yet",
         r#"{"asset":"string","out?":"string"}"#,
@@ -1116,7 +1123,7 @@ impl Api {
                 crate::app::commands::menu_bar::request(app, self.window, &p)
             }
             "shell" => shell::call(app, method, &p),
-            "asset" => assets::call(app, method, &p),
+            "asset" | "assets" => assets::call(app, method, &p),
             "package" => packages::call(app, method, &p),
             "problems" => problems::call(app, method, &p),
             "tag" => tags::call(app, method, &p),
