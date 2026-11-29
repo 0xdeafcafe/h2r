@@ -188,6 +188,7 @@ fn host() -> Option<Arc<dyn Host>> {
 pub(crate) fn frame_sky(mem: &mut dyn GuestMemory) -> Result<(), guest_layout::memory::MemFault> {
     use scene_extract::layout::sky_rows::{REST_COUNT, REST_MADE, sky_and_model};
     if mem.u8(0x004b_9ee9)? == 0 || mem.u32(0x004b_9eec)? == u32::MAX {
+        crate::native_sky::step("no_sky");
         return Ok(());
     }
     let (sky, model) = sky_and_model(&crate::native_world::Mem(mem)).expect("one_frame: selected sky model");
@@ -199,6 +200,7 @@ pub(crate) fn frame_sky(mem: &mut dyn GuestMemory) -> Result<(), guest_layout::m
             mem.set_u32(REST_COUNT, nodes)?;
             mem.set_u8(REST_MADE, 0)?;
         }
+        crate::native_sky::step("rest_pose_held");
         crate::frame_wait::hold("sky");
     } else {
         let mode = mem.u32(sky + 4)?;

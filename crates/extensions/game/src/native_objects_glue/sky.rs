@@ -114,7 +114,10 @@ pub(super) fn draw(glue: &Glue, mem: &dyn GuestMemory, mode: TagId, inputs: fram
     // layer-15 pass (the mask bit tested at `0x0004c88a`), so a sky with
     // none draws nothing there either: the frame keeps its clear behind
     // it. The load said so once ([`load`]).
-    if sections.is_empty() { return; }
+    if sections.is_empty() {
+        render_bridge::native_sky::step("no_layer_15_part");
+        return;
+    }
     let reader = crate::native_world_glue::ReadMemory(mem);
     let index = builder.push_layer(LayerPass {
         layer: LAYER, stencil_off: false, texaccum: false, items: 0..0, remainder: 0, inputs,
@@ -152,9 +155,18 @@ pub(super) fn draw(glue: &Glue, mem: &dyn GuestMemory, mode: TagId, inputs: fram
         if !lit.frame_pipelines_ready(&gpu, colour, depth, &draws)
             .unwrap_or_else(|why| panic!("one_frame: sky pipeline: {why}"))
         {
+            render_bridge::native_sky::step("pipeline_held");
             render_bridge::frame_wait::hold("sky");
             return;
         }
+    }
+    // What the frame will issue, for a sky that is in the scene and not on
+    // screen (`render.scene`: `sky_pushed`, `sky_draw_<shape>`).
+    render_bridge::native_sky::step("pushed");
+    for (_, d) in &draws {
+        let s = &d.state;
+        render_bridge::native_sky::step(render_bridge::native_sky::draw_shape(
+            s.depth_compare, s.depth_write, s.blend.is_some(), u32::from(s.color_writes.bits()), s.w_clamp));
     }
     push_objects(u32::from(view.key.view), ObjectsPass { slot: ViewSlot::Late, models, draws, texaccum: None });
 }
