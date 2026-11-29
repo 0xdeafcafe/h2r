@@ -294,6 +294,10 @@ siblings. Allocation is `datum_new` over the name seed `"pl"`
 | players' globals | `guest_layout::global::PLAYER_GLOBALS` (`0x4e8c20`) | `0x130` | `PlayerGlobals`: the local player count at `+8`, the local-user map at `+0xc` (four player indices, `-1` for an unmapped user) |
 | first-person state | `guest_layout::global::FIRST_PERSON` (`0x4e9bc8`) | `0x8330` | four users' `0x20cc`-byte blocks (`first_person` phase `0x00165dc1`): the unit shown at `+4`, a key at `+8`, two `0x1010`-byte weapon slots from `+0x10` |
 
+Seat callouts scatter the player datums and globals while retaining the live
+first-person block in the arena. Row 26 captures the block on exit so later
+scatters carry its final writes.
+
 Each block keeps the address the guest's allocator gave it, which is state.
 `PlayersState::import` reads the three arrays at the tick's entry and after each row that writes them
 (`sim_bridge::world::import_stores`), `scatter` writes them back, and `PlayersMem` shows

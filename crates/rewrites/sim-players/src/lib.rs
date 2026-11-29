@@ -274,6 +274,16 @@ impl PlayersState {
     /// addresses. The array's own storage (`data`, `bitmap`,
     /// `maximum_count`) is the guest's and stays.
     pub fn scatter<M: MemMut + ?Sized>(&self, m: &mut M) -> Result<(), Fault> {
+        self.scatter_records(m)?;
+        if self.first_person.addr != 0 {
+            m.write_bytes(self.first_person.addr, &self.first_person.bytes)?;
+        }
+        Ok(())
+    }
+
+    /// Scatter the player datums and globals. A seat callout keeps the
+    /// first-person block that the row has already updated in the arena.
+    pub fn scatter_records<M: MemMut + ?Sized>(&self, m: &mut M) -> Result<(), Fault> {
         if let Some(addr) = guest_layout::global::PLAYERS.pointer(&*m)? {
             let array = DatumArray::at(addr);
             let (data, bitmap) = (array.data(&*m)?, array.bitmap(&*m)?);
@@ -288,8 +298,19 @@ impl PlayersState {
         if self.globals.addr != 0 {
             m.write_bytes(self.globals.addr, &self.globals.record.bytes)?;
         }
-        if self.first_person.addr != 0 {
-            m.write_bytes(self.first_person.addr, &self.first_person.bytes)?;
+        Ok(())
+    }
+
+    /// Capture the first-person block at the end of the row, including
+    /// writes made after its final callout.
+    pub fn capture_first_person<M: Mem + ?Sized>(&mut self, m: &M) -> Result<(), Fault> {
+        let addr = guest_layout::global::FIRST_PERSON.pointer(m)?;
+        if let Some(addr) = addr {
+            m.read_bytes(addr, &mut self.first_person.bytes)?;
+            self.first_person.addr = addr;
+        } else {
+            self.first_person.addr = 0;
+            self.first_person.bytes.fill(0);
         }
         Ok(())
     }

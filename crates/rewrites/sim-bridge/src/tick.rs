@@ -190,6 +190,9 @@ impl sim_tick::Seam for WorldSeam {
         m: &mut dyn guest_layout::memory::GuestMemory,
     ) -> Result<(), guest_layout::memory::MemFault> {
         engine::players_seam::leave(row, world, m)?;
+        if row.entry == engine::players_phases::FIRST_PERSON {
+            world.get_mut::<sim_players::PlayersState>().capture_first_person(&*m)?;
+        }
         // The game store's inputs include the players' globals: a row that
         // writes the players refreshes them, as a seam row's import does.
         if row.writes.contains(sim_world::StoreId::Players) {
@@ -204,7 +207,7 @@ impl sim_tick::Seam for WorldSeam {
         world: &mut sim_world::World,
         m: &mut dyn guest_layout::memory::GuestMemory,
     ) -> Result<(), guest_layout::memory::MemFault> {
-        crate::world::scatter_callout(callee.seam_before(), world, m)
+        crate::world::scatter_callout(callee, world, m)
     }
 
     fn call_after(
