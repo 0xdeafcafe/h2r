@@ -672,7 +672,17 @@ fn part(op_name: &str, m: &Mapping, path: &str) -> Result<Part, Finding> {
                 },
                 around: match m.get("around") {
                     None => None,
-                    Some(v) => Some(pair(v, &format!("{path}.around"))?),
+                    Some(v) => {
+                        let at = format!("{path}.around");
+                        let a = v.as_mapping().ok_or_else(|| finding(&at, "{ radius, from }"))?;
+                        known(a, &at, &["radius", "from"])?;
+                        let radius = expr(a.get("radius").ok_or_else(|| finding(&format!("{at}.radius"), "missing"))?, &format!("{at}.radius"))?;
+                        let from = match a.get("from") {
+                            None => Expr::Num(0.0),
+                            Some(v) => expr(v, &format!("{at}.from"))?,
+                        };
+                        Some([radius, from])
+                    }
                 },
                 parts: parts(m.get("parts").ok_or_else(|| finding(&format!("{path}.parts"), "missing"))?, &format!("{path}.parts"))?,
                 focused: vec![],

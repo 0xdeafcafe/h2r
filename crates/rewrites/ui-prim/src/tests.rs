@@ -341,7 +341,7 @@ fn repeat_over_a_list_has_each_row_and_the_focused_rows_state() {
 #[test]
 fn repeat_around_sets_each_item_on_a_circle() {
     let (list, _) = draw(
-        "primitive: t\nsize: [200, 200]\nparts:\n  - repeat:\n      count: 4\n      around: [50%, 0]\n      parts:\n        - fill: { rect: [100, 100, 2, 2] }\n",
+        "primitive: t\nsize: [200, 200]\nparts:\n  - repeat:\n      count: 4\n      around: { radius: 50%, from: 0 }\n      parts:\n        - fill: { rect: [100, 100, 2, 2] }\n",
     );
     let at: Vec<[f32; 2]> = list.items.iter().map(|i| list.vertices_of(i)[0].position).collect();
     assert_eq!(at.len(), 4);
