@@ -371,7 +371,8 @@ The retail first-person pass (`0x000404b0`) is not replayed. A light
 lights the first-person view's object parts in the same sphere draw as the
 world's (`host_light`'s object pass over `View::instances`), with the
 parts' node rows; a part that toggles the auxiliary state or has subparts
-panics (`lights: host: object light needs auxiliary depth or subparts`).
+is named once (`gap`: `object light part with auxiliary depth or subparts`)
+and left out, and the light draws over the rest.
 
 ### What a native light draws
 
