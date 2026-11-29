@@ -13,6 +13,8 @@ use variants::record::{self, Kind};
 use variants::{GameType, GameVariant, SettingId, VariantEditor};
 
 use crate::app::{Action, App, rules_edit};
+use crate::app::panel_state::Panel;
+use crate::ui::states;
 use crate::theme::{self, Fonts, icon};
 
 /// Which script a record names, and the editor's open script it may be:
@@ -87,8 +89,10 @@ fn label_of(v: &GameVariant) -> String {
 
 /// The list: New, then the saves, then the built-ins.
 pub fn list(ui: &Ui, app: &App, st: &mut VariantsUi, fonts: &Fonts, actions: &mut Vec<Action>) {
+    if !states::panel(ui, app, Panel::VariantList) {
+        return;
+    }
     let Some(e) = app.variants.as_ref() else {
-        ui.text_disabled("Loading the variant settings...");
         return;
     };
     ui.set_next_item_width(140.0);
@@ -131,7 +135,7 @@ pub fn list(ui: &Ui, app: &App, st: &mut VariantsUi, fonts: &Fonts, actions: &mu
     theme::panel_body(ui, "##variant-list", || {
         heading(ui, fonts, "Saved");
         if e.saved().is_empty() {
-            ui.text_disabled("No saved variants.");
+            states::empty(ui, "No saved variants: Save lists one here");
         }
         for (i, s) in e.saved().iter().enumerate() {
             let origin = Origin::Saved(s.dir.clone());
@@ -149,7 +153,7 @@ pub fn list(ui: &Ui, app: &App, st: &mut VariantsUi, fonts: &Fonts, actions: &mu
         ui.spacing();
         heading(ui, fonts, "Built-in");
         if e.builtins().is_empty() {
-            ui.text_disabled("None (no disc).");
+            states::empty(ui, "No built-in variants: they are read from a disc");
         }
         for (i, v) in e.builtins().iter().enumerate() {
             let origin = Origin::Builtin(i);
@@ -171,11 +175,13 @@ fn heading(ui: &Ui, fonts: &Fonts, text: &str) {
 
 /// The open variant: its name, then each settings page.
 pub fn settings(ui: &Ui, app: &App, st: &mut VariantsUi, fonts: &Fonts, actions: &mut Vec<Action>) {
+    if !states::panel(ui, app, Panel::VariantSettings) {
+        return;
+    }
     let Some(e) = app.variants.as_ref() else {
         return;
     };
     let Some(v) = e.current() else {
-        ui.text_disabled("Pick a variant on the left, or make a new one.");
         return;
     };
     let read_only = e.is_read_only();
@@ -708,6 +714,9 @@ pub fn inspector(
     dialogs: bool,
     actions: &mut Vec<Action>,
 ) {
+    if !states::panel(ui, app, Panel::VariantInspector) {
+        return;
+    }
     let Some(e) = app.variants.as_ref() else {
         return;
     };

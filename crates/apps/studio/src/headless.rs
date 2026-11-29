@@ -78,6 +78,8 @@ impl Headless {
         });
         let mut studio = Studio::new(fonts);
         studio.dialogs = false;
+        // A command runs in the frame it is given.
+        studio.defer_slow = false;
         // Screenshots want the camera where it was put, not gliding there.
         studio.viewport.camera.smooth = false;
         Ok(Self {
@@ -106,6 +108,30 @@ impl Headless {
     /// Build and render one frame (`dt` seconds after the last).
     pub fn frame(&mut self, app: &mut App, dt: f32) -> Result<()> {
         self.ctx.io_mut().set_delta_time(dt.max(1e-4));
+        self.build(|ui, studio, gpu| studio.frame(ui, app, gpu))
+    }
+
+    /// Build and render one frame of `widgets` alone, with no studio
+    /// around them: the state widgets it drew (`ui::states`).
+    pub fn draw(
+        &mut self,
+        widgets: impl FnOnce(&dear_imgui_rs::Ui),
+    ) -> Result<Vec<crate::ui::states::Shown>> {
+        let fonts = self.studio.fonts();
+        let mut shown = Vec::new();
+        self.build(|ui, _, _| {
+            crate::ui::states::begin(fonts);
+            widgets(ui);
+            shown = crate::ui::states::end().0;
+        })?;
+        Ok(shown)
+    }
+
+    /// One frame: `build` draws it, then it is rendered to the target.
+    fn build(
+        &mut self,
+        build: impl FnOnce(&dear_imgui_rs::Ui, &mut Studio, &mut Gpu<'_>),
+    ) -> Result<()> {
         self.ctx.io_mut().set_display_size(self.size);
         let ui = self.ctx.frame();
         probe::begin();
@@ -114,7 +140,7 @@ impl Headless {
             queue: &self.queue,
             renderer: &mut self.renderer,
         };
-        self.studio.frame(ui, app, &mut gpu);
+        build(&*ui, &mut self.studio, &mut gpu);
         self.scene = Scene {
             items: probe::items(),
             windows: probe::windows(),

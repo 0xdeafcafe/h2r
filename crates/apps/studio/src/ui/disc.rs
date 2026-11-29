@@ -305,10 +305,10 @@ impl Browser {
     ) {
         controls(ui, app, actions);
         if let Some(error) = &app.disc.error {
-            ui.text_colored(theme::WARN, error);
+            crate::ui::states::failed(ui, "The search could not run", error);
         }
         if app.disc.value_job.is_some() {
-            ui.text_disabled("Searching tag values…");
+            crate::ui::states::loading_step(ui, "Searching tag values");
             return;
         }
         if let Some(results) = &app.disc.values {
@@ -450,7 +450,7 @@ impl Browser {
                     }
                 }
             }
-            Some(Err(why)) => ui.text_wrapped(why),
+            Some(Err(why)) => crate::ui::states::failed(ui, "The tags could not be listed", why),
             None => {}
         }
         if !index.problems.is_empty()
@@ -475,9 +475,11 @@ impl Browser {
             }
             let results = r.unreferenced.as_ref().expect("scan finished");
             match results {
-                Ok(hits) if hits.is_empty() => ui.text_disabled("No unreferenced tags."),
+                Ok(hits) if hits.is_empty() => crate::ui::states::empty(ui, "No unreferenced tags"),
                 Ok(hits) => draw(hits),
-                Err(why) => ui.text_wrapped(why.as_str()),
+                Err(why) => {
+                    crate::ui::states::failed(ui, "The unreferenced tags could not be found", why.as_str())
+                }
             }
         }
     }
@@ -518,7 +520,7 @@ impl Browser {
             self.links = Some((index.generation, row, links));
         }
         match &self.links.as_ref().unwrap().2 {
-            Err(why) => ui.text_wrapped(why),
+            Err(why) => crate::ui::states::failed(ui, "The references could not be read", why),
             Ok(links) => {
                 if links.incomplete {
                     ui.text_disabled("Reference scan incomplete.");

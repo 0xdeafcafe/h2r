@@ -46,8 +46,8 @@ impl Terminal {
             .flags(flags)
             .build(ui, || {
                 if let Some(error) = &self.error {
-                    ui.text_wrapped(error);
-                    if ui.button("Restart shell") {
+                    let failure = crate::app::panel_state::Failure::new("The shell stopped", error);
+                    if crate::ui::states::error_action(ui, &failure, "Restart shell") {
                         self.session = None;
                         self.selection = Default::default();
                         self.error = None;

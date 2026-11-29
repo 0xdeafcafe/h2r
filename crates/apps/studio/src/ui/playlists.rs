@@ -18,6 +18,8 @@ use live_proto::hopper::{HOPPERS, MAX_NAME, MAX_RECORDS, MAX_STRING, defaults};
 use variants::GameVariant;
 
 use crate::app::{Action, App, PlaylistEdit};
+use crate::app::panel_state::Panel;
+use crate::ui::states;
 use crate::theme::{self, Fonts, icon};
 
 /// The playlist tool's own UI state.
@@ -82,13 +84,7 @@ pub fn list(ui: &Ui, app: &mut App, fonts: &Fonts, dialogs: bool, actions: &mut 
     ui.set_item_tooltip(
         "A multiplayer_hopper.dat: the console's raw image or a downloaded envelope",
     );
-    let open = app.hoppers.is_open();
-    if !open {
-        ui.spacing();
-        ui.text_wrapped(
-            "Open a multiplayer_hopper.dat (the console's raw image or a downloaded envelope), \
-             or start from a blank file.",
-        );
+    if !states::panel(ui, app, Panel::PlaylistList) {
         return;
     }
     let form = app
@@ -194,8 +190,7 @@ impl Frame {
 
 /// The shown playlist: its text and its entries.
 pub fn entries(ui: &Ui, app: &mut App, fonts: &Fonts, actions: &mut Vec<Action>) {
-    if !app.hoppers.is_open() {
-        ui.text_disabled("No playlist file open.");
+    if !states::panel(ui, app, Panel::PlaylistEntries) {
         return;
     }
     let sel = app.hopper_selected.min(HOPPERS - 1);
@@ -552,8 +547,7 @@ pub fn inspector(
     dialogs: bool,
     actions: &mut Vec<Action>,
 ) {
-    if !app.hoppers.is_open() {
-        ui.text_disabled("Open or start a playlist file.");
+    if !states::panel(ui, app, Panel::PlaylistInspector) {
         return;
     }
     let sel = app.hopper_selected.min(HOPPERS - 1);

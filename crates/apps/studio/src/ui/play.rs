@@ -13,6 +13,8 @@ use crate::play::camera;
 use crate::play::mode::Mode;
 use crate::play::pair::{Request, relation_text};
 use crate::play::{self, LinkState, LinkTone, LinkView, Play, Spawn, launch, phase_label};
+use crate::app::panel_state::Panel;
+use crate::ui::states;
 use crate::theme::{self, icon};
 use crate::viewport::{Gpu, ViewportView};
 
@@ -311,6 +313,8 @@ impl PlayUi {
         ui.window(key).build(|| {
             let view = self.play.displayed_link(app);
             self.pill(ui, app, &view, false);
+            // No game, one connecting, or edits it is not taking.
+            states::panel(ui, app, Panel::Game);
             self.start_bar(ui, app, &view);
             if let Some(own) = &view.own {
                 let off = ui.begin_disabled_with_cond(app.pairing.input.captured());
@@ -719,7 +723,7 @@ impl PlayUi {
                     .sorted()
                     .any(crate::play::tag_sync::Effect::is_reload);
                 if let Some(why) = p.edits_blocked(app) {
-                    ui.text_wrapped(why);
+                    states::stale_line(ui, &format!("Not sent yet: {why}"));
                 }
                 if ui.button("Send") {
                     action = Some(Apply::Send);
@@ -735,8 +739,7 @@ impl PlayUi {
                 action = Some(Apply::Respawn);
             }
             if let Some(why) = move_refusal {
-                ui.separator_with_text("Player move refused");
-                ui.text_wrapped(why);
+                states::failed(ui, "The player was not moved", why);
             }
             // Grouped under the effect sentences.
             let mut heading = "";
@@ -767,7 +770,7 @@ impl PlayUi {
                 }
             }
             if app.pairing.pending.is_empty() && move_refusal.is_none() {
-                ui.text_disabled("No pending edits");
+                states::panel(ui, app, Panel::Pending);
             }
         });
         const LEAVE: &str = "Unpair from the game?";

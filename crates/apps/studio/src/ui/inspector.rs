@@ -32,6 +32,8 @@ use crate::fields;
 use crate::play::issues::{Issue, IssueIndex, Kind};
 use crate::play::pair::Request;
 use crate::play::{Apply, LinkTone};
+use crate::app::panel_state::Panel;
+use crate::ui::states;
 use crate::theme::{self, icon};
 
 /// Text typed into the searchable combos.
@@ -538,12 +540,7 @@ pub fn draw(ui: &Ui, fonts: &theme::Fonts, app: &mut App, state: &mut InspectorS
         None => {
             state.focus = None;
             state.tag_panel.clear_field_focus();
-            let title = if app.session.is_open() {
-                "Click something in the level"
-            } else {
-                "Open a map to inspect it"
-            };
-            theme::empty_card(ui, fonts, title, || {});
+            states::panel(ui, app, Panel::Inspector);
             return;
         }
     };
@@ -708,7 +705,7 @@ fn tags(
     theme::section(ui, "Tags");
     let doc = &app.tags;
     if let Some(error) = &doc.error {
-        ui.text_colored(theme::ERROR, error);
+        states::failed(ui, "The map's tags could not be read", error);
         return;
     }
     if state.tag_world != doc.for_rev {
@@ -968,7 +965,7 @@ fn tag_node(
         && doc.layout(id).is_some_and(|layout| layout.size <= t.size)
     {
         if let Some(problem) = &panel.problem {
-            ui.text_colored(theme::ERROR, problem);
+            states::failed(ui, "The edit was not made", problem);
         }
         fields::panel_with_marks(
             ui,

@@ -39,6 +39,8 @@ pub(crate) mod sky;
 pub(crate) mod anim;
 mod voices;
 pub mod scripts;
+/// The shared loading, empty, error and stale widgets.
+pub(crate) mod states;
 pub mod tags;
 mod ui_screens;
 mod hud;
@@ -60,6 +62,7 @@ use editor_core::Status;
 use scenario_edit::BlockKind;
 
 use crate::app::commands::MenuCommand;
+use crate::app::panel_state::{Fix, Panel};
 use crate::app::shell::Scope;
 use crate::app::{Action, Answer, App, EditChoice, NavAction, SaveTarget, Surface};
 use crate::theme::{self, Fonts, icon};
@@ -85,6 +88,34 @@ impl MapTab {
     /// floating window never draws; asking forever would take focus from
     /// every other window).
     const TRIES: u8 = 6;
+}
+
+/// Commands held back a frame, so the window says what it is about to do
+/// before it stops to do it (docs/editor/studio-redesign.md, "States").
+struct Held {
+    actions: Vec<Action>,
+    /// The notice's step: `Opening coagulation`.
+    step: String,
+    /// The notice has been drawn: the next frame runs the commands.
+    shown: bool,
+}
+
+/// The notice's step for a command that stops the window while it runs
+/// (a source or a map read from disk, every check run), else nothing.
+fn slow_step(action: &Action) -> Option<String> {
+    match action {
+        Action::OpenSource(path) => {
+            let name = path
+                .file_name()
+                .map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned());
+            Some(format!("Opening {name}"))
+        }
+        Action::SelectMap(name) | Action::SelectHalo1Map(name) | Action::OpenMapPack(name) => {
+            Some(format!("Opening {name}"))
+        }
+        Action::RefreshProblems(_) => Some("Checking every source".to_owned()),
+        _ => None,
+    }
 }
 
 /// The studio UI.
@@ -125,6 +156,12 @@ pub struct Studio {
     volume_shown: Option<usize>,
     /// Native file dialogs. Off in headless renders and tests.
     pub dialogs: bool,
+    /// Hold a slow command back a frame behind a notice ([`Held`]). Off
+    /// in headless renders and tests, where a command runs in its frame.
+    pub defer_slow: bool,
+    held: Option<Held>,
+    /// The state widgets the last frame drew, by window (`ui::states`).
+    pub states: Vec<states::Shown>,
     pub variants: variants::VariantsUi,
     playlists: playlists::PlaylistsUi,
     pub ui_screens: ui_screens::UiScreensUi,
@@ -177,6 +214,86 @@ impl Studio {
         (central, layout::shows(&panels.game))
     }
 
+    /// The fonts the shell pushes.
+    pub(crate) fn fonts(&self) -> Fonts {
+        self.fonts
+    }
+
+    /// The step of the notice on show, while a slow command is held.
+    pub(crate) fn busy(&self) -> Option<&str> {
+        self.held.as_ref().map(|h| h.step.as_str())
+    }
+
+    /// Run the frame's commands. A slow one, and those after it, are held
+    /// a frame behind a notice when [`Self::defer_slow`] is set.
+    pub(crate) fn finish_actions(&mut self, app: &mut App, mut actions: Vec<Action>) {
+        if let Some(held) = &mut self.held {
+            // In order, after what is already held.
+            held.actions.extend(actions);
+            return;
+        }
+        if self.defer_slow
+            && let Some(at) = actions.iter().position(|a| slow_step(a).is_some())
+        {
+            let held = actions.split_off(at);
+            let step = slow_step(&held[0]).unwrap_or_default();
+            self.held = Some(Held { actions: held, step, shown: false });
+        }
+        dispatch_actions(app, actions);
+    }
+
+    /// Run the held commands once their notice has been on screen.
+    fn run_held(&mut self, app: &mut App) {
+        if self.held.as_ref().is_some_and(|h| h.shown)
+            && let Some(held) = self.held.take()
+        {
+            dispatch_actions(app, held.actions);
+        }
+    }
+
+    /// The notice of the held commands: a small window over the middle of
+    /// the work area with the step they are on.
+    fn busy_notice(&mut self, ui: &Ui) {
+        let Some(held) = &mut self.held else {
+            return;
+        };
+        held.shown = true;
+        let step = held.step.clone();
+        let vp = ui.main_viewport();
+        let (pos, size) = (vp.work_pos(), vp.work_size());
+        let width = ui.calc_text_size(&step)[0] + 80.0;
+        let flags = WindowFlags::NO_DECORATION
+            | WindowFlags::NO_MOVE
+            | WindowFlags::NO_DOCKING
+            | WindowFlags::NO_SAVED_SETTINGS
+            | WindowFlags::NO_NAV_FOCUS
+            | WindowFlags::ALWAYS_AUTO_RESIZE;
+        ui.window("##studio-busy")
+            .flags(flags)
+            .position(
+                [pos[0] + (size[0] - width).max(0.0) * 0.5, pos[1] + size[1] * 0.4],
+                Condition::Always,
+            )
+            .build(|| states::loading_step(ui, &step));
+    }
+
+    /// Run a state's button (`app::panel_state::Fix`).
+    fn run_fix(&mut self, ui: &Ui, fix: Fix, actions: &mut Vec<Action>) {
+        match fix {
+            Fix::OpenSource => self.open_source_dialog(actions),
+            Fix::ShowLevels => self.asked = Some(scope::Asked::Scope(Scope::Project)),
+            Fix::CheckProblems => actions.push(Action::RefreshProblems(None)),
+            Fix::NewPlaylist => actions.push(Action::NewHopper),
+            Fix::StartGame => {
+                self.play.play.request(crate::play::pair::Request::StartOwn);
+            }
+            Fix::ShowLog => {
+                let log = layout::focus_name(&self.keys.panels(self.scope).log);
+                ui.set_window_focus(Some(log.as_str()));
+            }
+        }
+    }
+
     pub fn new(fonts: Fonts) -> Self {
         let keys = Keys::new();
         let layouts = Scope::ALL.map(|scope| keys.layout(scope));
@@ -204,6 +321,9 @@ impl Studio {
             log_seen: 0,
             volume_shown: None,
             dialogs: true,
+            defer_slow: true,
+            held: None,
+            states: Vec::new(),
             variants: variants::VariantsUi::default(),
             playlists: playlists::PlaylistsUi::default(),
             ui_screens: ui_screens::UiScreensUi::default(),
@@ -230,6 +350,9 @@ impl Studio {
 
     /// Build one frame of UI and run the actions it produced.
     pub fn frame(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>) {
+        states::begin(self.fonts);
+        // What the frame before held back behind its notice.
+        self.run_held(app);
         app.poll_convert();
         app.poll_new_map();
         app.poll_cards();
@@ -428,7 +551,14 @@ impl Studio {
         self.browser.create_modal(ui, &mut actions);
         self.modals(ui, app, &mut actions);
         actions.extend(self.palette.draw(ui, app));
-        dispatch_actions(app, actions);
+        self.busy_notice(ui);
+        // The states drawn, and the buttons pressed on them.
+        let (shown, fixes) = states::end();
+        self.states = shown;
+        for fix in fixes {
+            self.run_fix(ui, fix, &mut actions);
+        }
+        self.finish_actions(app, actions);
         // After the frame's actions: the scope asked for wins over the
         // one they left in front.
         if let Some(asked) = self.asked.take() {
@@ -447,19 +577,13 @@ impl Studio {
         actions: &mut Vec<Action>,
     ) {
         let fonts = &self.fonts;
-        let dialogs = self.dialogs;
         let pictures = &mut self.map_list;
         ui.window(&self.keys.home).build(|| {
-            if app.source().is_some() || app.halo1_source().is_some() {
+            // A new map building shows above the levels there are.
+            if states::panel(ui, app, Panel::Levels)
+                && (app.source().is_some() || app.halo1_source().is_some())
+            {
                 map_list::source_grid(ui, app, pictures, gpu, fonts, actions);
-            } else {
-                theme::empty_card(ui, fonts, "Open a map to get started", || {
-                    if ui.button(format!("{} Open a disc or map...", icon::FOLDER_OPEN))
-                        && dialogs
-                    {
-                        open_source_dialog(actions);
-                    }
-                });
             }
         });
     }
@@ -1090,6 +1214,7 @@ impl Studio {
         let focus = st.take_browse(app.browse.serial) || focus;
         let key = self.keys.panels(self.scope).browser.clone();
         ui.window(&key).focused(focus).build(|| {
+            states::panel(ui, app, Panel::Browser);
             if ui.button(format!("{} Open...", icon::FOLDER_OPEN)) {
                 self.open_source_dialog(actions);
             }
@@ -1136,8 +1261,7 @@ impl Studio {
                 halo1_outliner(ui, app, view, actions);
                 return;
             }
-            if !app.session.is_open() {
-                theme::empty_card(ui, &self.fonts, "Open a map to see its scene", || {});
+            if !states::panel(ui, app, Panel::Scene) {
                 return;
             }
             ui.set_next_item_width(-1.0);
@@ -1155,7 +1279,7 @@ impl Studio {
                     app.session.remove_refusal(kind),
                     app.session.add_refusal(kind),
                 ),
-                None => (Some("select a placement"), Some("select a placement")),
+                None => (Some("Select a placement"), Some("Select a placement")),
             };
             let d = ui.begin_disabled_with_cond(add.is_some());
             if ui.button(format!("{} Duplicate", icon::COPY)) {
@@ -1271,7 +1395,6 @@ impl Studio {
         let viewport = &mut self.viewport;
         let play = &mut self.play;
         let fonts = &self.fonts;
-        let dialogs = self.dialogs;
         let key = self.keys.panels(self.scope).viewport.clone();
         ui.window(&key)
             .flags(WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE)
@@ -1307,13 +1430,7 @@ impl Studio {
                 } else if app.source().is_some() || app.halo1_source().is_some() {
                     map_list::source_grid(ui, app, &mut self.map_list, gpu, fonts, actions);
                 } else {
-                    theme::empty_card(ui, fonts, "Open a map to get started", || {
-                        if ui.button(format!("{} Open a disc or map...", icon::FOLDER_OPEN))
-                            && dialogs
-                        {
-                            open_source_dialog(actions);
-                        }
-                    });
+                    states::panel(ui, app, Panel::Viewport);
                 }
             });
         padding.pop();
@@ -1373,6 +1490,9 @@ impl Studio {
     fn log_window(&mut self, ui: &Ui, app: &App) {
         let key = self.keys.panels(self.scope).log.clone();
         ui.window(&key).build(|| {
+            if !states::panel(ui, app, Panel::Log) {
+                return;
+            }
             theme::panel_body(ui, "##log-lines", || {
                 for line in app.log() {
                     let (color, mark) = match &line.status {
@@ -1521,8 +1641,17 @@ impl Studio {
             ui.text_disabled(format!("Save them before {what}?"));
             ui.spacing();
             let mut answer = None;
+            // Cancel and Discard, then the save: the primary on the right.
+            if ui.button("Cancel") || ui.is_key_pressed(Key::Escape) {
+                answer = Some(Answer::Cancel);
+            }
+            ui.same_line();
+            if ui.button("Discard") {
+                answer = Some(Answer::Discard);
+            }
             match tool {
                 Surface::Scene => {
+                    ui.same_line();
                     if matches!(app.save_target(), SaveTarget::File(_) | SaveTarget::Package(_) | SaveTarget::EditTarget(Some(_)) | SaveTarget::Project { .. }) {
                         if ui.button(format!("{} Save", icon::SAVE)) {
                             answer = Some(Answer::Save);
@@ -1534,6 +1663,7 @@ impl Studio {
                     }
                 }
                 Surface::Variants => {
+                    ui.same_line();
                     let can = app.variants.as_ref().is_some_and(|e| !e.is_read_only());
                     let d = ui.begin_disabled_with_cond(!can);
                     if ui.button(format!("{} Save", icon::SAVE)) {
@@ -1542,11 +1672,13 @@ impl Studio {
                     d.end();
                 }
                 Surface::Playlists => {
+                    ui.same_line();
                     if ui.button(format!("{} Save", icon::SAVE)) {
                         answer = Some(Answer::Save);
                     }
                 }
                 Surface::Hud => {
+                    ui.same_line();
                     if ui.button(format!("{} Save as...", icon::SAVE))
                         && let Some(p) = hud::save_dialog(self.dialogs, app)
                     {
@@ -1554,14 +1686,6 @@ impl Studio {
                     }
                 }
                 Surface::UiScreens | Surface::Tags | Surface::Scripts | Surface::Textures | Surface::Package => {}
-            }
-            ui.same_line();
-            if ui.button("Discard") {
-                answer = Some(Answer::Discard);
-            }
-            ui.same_line();
-            if ui.button("Cancel") || ui.is_key_pressed(Key::Escape) {
-                answer = Some(Answer::Cancel);
             }
             if let Some(a) = answer {
                 app.resolve(a);
@@ -1632,11 +1756,14 @@ impl Studio {
         {
             let list = app.session.packages();
             if list.is_empty() {
-                ui.text(format!(
-                    "No packages for {} in {}",
-                    app.session.map_name().unwrap_or("this map"),
-                    app.session.maps_dir().display()
-                ));
+                states::empty(
+                    ui,
+                    &format!(
+                        "No packages for {} in {}",
+                        app.session.map_name().unwrap_or("this map"),
+                        app.session.maps_dir().display()
+                    ),
+                );
             }
             for p in &list {
                 if ui.button(format!("Open##{}", p.dir_name())) {
@@ -1699,16 +1826,20 @@ impl Studio {
             _ => {}
         }
         if let Some(secs) = running {
-            ui.text(format!("Building... {secs} s"));
+            states::loading_step(ui, &format!("Building the map, {secs} s so far"));
         } else if let Some(e) = app.new_map_error() {
-            ui.text_colored(theme::ERROR, e);
+            states::failed(ui, "The map was not built", e);
         }
         ui.spacing();
+        // Cancel, then Build: the primary on the right. The build cannot
+        // stop once it runs, so Cancel is off until it ends.
+        let d = ui.begin_disabled_with_cond(running.is_some());
+        let cancel = (ui.button("Cancel") || ui.is_key_pressed(Key::Escape)) && running.is_none();
+        d.end();
+        ui.same_line();
         let d = ui.begin_disabled_with_cond(running.is_some() || name.is_err() || refusal.is_some());
         let build = ui.button(format!("{} Build", icon::PLUS));
         d.end();
-        ui.same_line();
-        let cancel = running.is_none() && (ui.button("Cancel") || ui.is_key_pressed(Key::Escape));
         if build {
             actions.push(Action::NewMap {
                 title: title.clone(),
@@ -1949,12 +2080,12 @@ fn ground_outliner(
     d.end();
     ui.same_line();
     ui.text_disabled(match state {
-        crate::app::ground::GroundState::NoMap => "no map",
-        crate::app::ground::GroundState::Never => "not built",
-        crate::app::ground::GroundState::Building => "building...",
-        crate::app::ground::GroundState::Current => "built",
-        crate::app::ground::GroundState::Stale(_) => "stale: build again",
-        crate::app::ground::GroundState::Failed => "the build failed",
+        crate::app::ground::GroundState::NoMap => "No map",
+        crate::app::ground::GroundState::Never => "Not built",
+        crate::app::ground::GroundState::Building => "Building...",
+        crate::app::ground::GroundState::Current => "Built",
+        crate::app::ground::GroundState::Stale(_) => "Stale: build again",
+        crate::app::ground::GroundState::Failed => "The build failed: see the log",
     });
     let flags = BlockKind::NetgameFlags;
     for kind in shown {
@@ -2058,10 +2189,7 @@ fn compare_banner(ui: &Ui, c: &crate::app::Compare) {
     );
     match &c.view {
         Ok(_) => ui.text_disabled("Halo 1 overlay: View > Halo 1 overlay"),
-        Err(why) => {
-            ui.text_disabled("No Halo 1 overlay");
-            ui.set_item_tooltip(why);
-        }
+        Err(why) => states::stale_line(ui, &format!("No Halo 1 overlay: {why}")),
     }
     ui.separator();
 }
@@ -2084,11 +2212,11 @@ impl Studio {
         );
         convert_controls(ui, app, view, actions);
         for n in &view.notes {
-            ui.text_colored(theme::ERROR, format!("{} {n}", icon::ALERT));
+            states::failed(ui, "Part of this Halo 1 map did not read", n);
         }
         ui.separator();
         let Some((block, index)) = app.session.selected() else {
-            ui.text_disabled("Select a placement in the outliner or the viewport.");
+            states::empty(ui, "Select a placement in the Scene tab or the viewport to see its fields");
             return;
         };
         let Some(p) = crate::app::kind_of(block).and_then(|k| view.get(k, index)) else {
@@ -2147,22 +2275,19 @@ fn convert_controls(
             ui.set_item_tooltip(why);
             ui.text_wrapped(why);
         }
-        None => ui.set_item_tooltip(format!(
-            "Writes <data>/maps/h1_{name}/ and opens the new map."
-        )),
+        None => ui.set_item_tooltip(format!("Build h1_{name} as a new map and open it")),
     }
     if let Some(r) = running {
-        ui.text_colored(
-            theme::ACCENT,
-            format!(
-                "Building h1_{} ({} sandbox)... {:.0} s",
+        states::loading_step(
+            ui,
+            &format!(
+                "Building h1_{} with the {} sandbox, {:.0} s so far",
                 r.h1_map,
                 r.sandbox.name(),
                 r.started.elapsed().as_secs_f32()
             ),
         );
     } else if let Some(e) = app.convert_error() {
-        ui.text_colored(theme::ERROR, format!("{} Not converted", icon::ALERT));
-        ui.text_wrapped(e);
+        states::failed(ui, "The map was not converted", e);
     }
 }

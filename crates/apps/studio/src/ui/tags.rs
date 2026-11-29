@@ -16,6 +16,8 @@ use crate::fields::{self, PanelState};
 use crate::play::issues::IssueIndex;
 use crate::play::pair::Request;
 use super::inspector;
+use crate::app::panel_state::Panel;
+use crate::ui::states;
 use crate::theme::{self, Fonts, icon};
 use crate::ui::map_list::{self, MapListUi};
 use crate::viewport::Gpu;
@@ -114,9 +116,7 @@ pub fn tree(ui: &Ui, app: &App, st: &mut TagsUi, _fonts: &Fonts, actions: &mut V
         edited_scenario: scenario.filter(|s| s.is_modified()).map(|s| s.tag),
     };
     st.browser.draw(ui, app, &view, actions);
-    if let Some(e) = &doc.error {
-        ui.text_wrapped(format!("The map's tags could not be read: {e}"));
-    }
+    states::panel(ui, app, Panel::Tags);
     if scenario.is_none() || !app.disc.query.is_empty() || app.disc.values.is_some() {
         return;
     }
@@ -126,7 +126,7 @@ pub fn tree(ui: &Ui, app: &App, st: &mut TagsUi, _fonts: &Fonts, actions: &mut V
             scenario_rows(ui, &view, tree, &mut st.scenario.opened, actions);
             if let Some(_section) = ui.tree_node_config("##unreachable-tags").label("Not reachable from the scenario").push() {
                 if tree.incomplete {
-                    ui.text_disabled("The scenario reference walk is incomplete.");
+                    states::stale_line(ui, "Not listed: the walk from the scenario did not finish");
                 } else {
                     tag_rows(ui, &view, &tree.unreachable, actions);
                 }
@@ -344,7 +344,7 @@ pub fn fields(
 ) {
     let doc = app.shown_tags();
     let Some(id) = doc.selected else {
-        ui.text_disabled("Select a tag to inspect its fields.");
+        states::panel(ui, app, Panel::Inspector);
         if app.browsing().is_none() && doc.is_open() {
             import_button(ui, None, dialogs, actions);
         }
@@ -416,12 +416,14 @@ pub fn fields(
         }
         return;
     }
-    if let Some(p) = &st.panel.problem {
-        ui.text_colored(theme::ERROR, p);
-        ui.same_line();
-        if ui.small_button("ok##problem") {
-            st.panel.problem = None;
-        }
+    if let Some(p) = &st.panel.problem
+        && states::error_action(
+            ui,
+            &crate::app::panel_state::Failure::new("The edit was not made", p),
+            "OK",
+        )
+    {
+        st.panel.problem = None;
     }
     ui.separator();
     // A group with tag views has a tab bar: Fields, then its views.
@@ -872,7 +874,7 @@ pub fn hex(
 ) {
     let doc = app.shown_tags();
     let Some(id) = doc.selected else {
-        ui.text_disabled("No tag selected.");
+        states::panel(ui, app, Panel::Bytes);
         return;
     };
     if let Some(t) = doc.tag(id)

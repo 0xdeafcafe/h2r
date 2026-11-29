@@ -202,7 +202,7 @@ pub fn show(ui: &Ui, app: &mut App, st: &mut GalleryUi, gpu: &mut Gpu<'_>, at: B
             match thumb {
                 None => {
                     wanted.push(tile.pick.clone());
-                    message = Some("drawing...".to_owned());
+                    message = Some("Drawing...".to_owned());
                 }
                 Some(t) => match tile_texture(st, gpu, &tile.pick, t) {
                     Some((id, w, h)) => {

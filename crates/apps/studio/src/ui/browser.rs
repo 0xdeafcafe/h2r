@@ -37,6 +37,7 @@ use crate::viewport::Gpu;
 
 use crate::app::assets::{self, CreateAsset, Query, Root};
 use crate::app::{Action, App};
+use crate::ui::states;
 use crate::theme::{self, icon};
 
 /// The most rows one list holds; a longer answer says it was cut.
@@ -454,10 +455,13 @@ fn browse_view(ui: &Ui, st: &mut BrowserUi, view: &assets::BrowseView, actions: 
     }
     let rows = browse_rows(view, &st.query);
     if rows.is_empty() {
-        ui.text_disabled(match view.mode {
-            assets::BrowseMode::WhereUsed => "Not used by anything.",
-            assets::BrowseMode::Edits => "No package changes this.",
-        });
+        states::empty(
+            ui,
+            match view.mode {
+                assets::BrowseMode::WhereUsed => "Nothing uses this",
+                assets::BrowseMode::Edits => "No package changes this",
+            },
+        );
         return;
     }
     theme::panel_body(ui, "##browser-rows", || {
@@ -584,19 +588,22 @@ fn body(
     actions: &mut Vec<Action>,
 ) {
     if let Some(e) = &list.error {
-        ui.text_wrapped(e);
+        states::failed(ui, "The list could not be read", e);
         return;
     }
     if list.offline {
-        ui.text_disabled("Live lists the packages the server offers; it is read over the network.");
+        states::stale_line(ui, "Live is not connected: the server's packages list here once it is");
         return;
     }
     if list.rows.is_empty() {
-        ui.text_disabled(if st.root == Root::Tags {
-            "No tag matches."
-        } else {
-            "Nothing matches."
-        });
+        states::empty(
+            ui,
+            if st.root == Root::Tags {
+                "No tag matches the search"
+            } else {
+                "Nothing matches the search"
+            },
+        );
         return;
     }
     let mut lines = Vec::new();
@@ -893,7 +900,7 @@ pub(super) fn source_view(ui: &Ui, app: &mut App, doc: crate::app::Doc) {
 
 fn model_view(ui: &Ui, mesh: &content_kit::mesh::Mesh) {
     if mesh.triangles() == 0 {
-        ui.text_disabled("This model has no triangles");
+        states::empty(ui, "This model has no triangles to draw");
         return;
     }
     let [left, top] = ui.cursor_screen_pos();

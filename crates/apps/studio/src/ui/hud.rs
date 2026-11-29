@@ -31,6 +31,8 @@ use crate::app::map_cards::MapEntry;
 use crate::app::image_gen::ImageAction;
 use crate::app::{Action, App, HudTool, TagAction};
 use crate::fields::{self, PanelState};
+use crate::app::panel_state::{Panel, State};
+use crate::ui::states;
 use crate::theme::{self, Fonts, icon};
 use crate::viewport::Gpu;
 
@@ -206,6 +208,7 @@ pub fn tree(ui: &Ui, app: &mut App, st: &mut HudUi, fonts: &Fonts, actions: &mut
 /// The picture with its overlays, the toolbar above it and the state below.
 pub fn preview(ui: &Ui, app: &mut App, st: &mut HudUi, fonts: &Fonts, gpu: &mut Gpu<'_>, actions: &mut Vec<Action>) {
     let mut state = app.hud.state.clone();
+    let panel = app.panel_state(Panel::HudPreview);
     let h = &mut app.hud;
     ui.set_next_item_width(130.0);
     if let Some(_c) = ui.begin_combo("##hud-mode", state.mode.label()) {
@@ -229,7 +232,11 @@ pub fn preview(ui: &Ui, app: &mut App, st: &mut HudUi, fonts: &Fonts, gpu: &mut 
         .and_then(|i| h.shot().and_then(|s| s.findings.get(i)).map(|f| f.widgets.clone()))
         .unwrap_or_default();
     let Some(shot) = h.shot() else {
-        ui.text_disabled("Pick a map and a HUD on the left.");
+        if panel == State::Ready {
+            states::empty(ui, "Pick a HUD in the list to see it");
+        } else {
+            states::draw(ui, &panel, false);
+        }
         state_panel(ui, &mut state, fonts, None);
         if state != app.hud.state {
             actions.push(Action::HudState(Box::new(state)));
@@ -237,7 +244,7 @@ pub fn preview(ui: &Ui, app: &mut App, st: &mut HudUi, fonts: &Fonts, gpu: &mut 
         return;
     };
     let Some(texture) = upload(st, gpu, shot) else {
-        ui.text_disabled("The preview could not create its texture.");
+        states::failed(ui, "The HUD could not be drawn", "the GPU gave the preview no texture");
         return;
     };
     let size = [640.0 * zoom, 480.0 * zoom];
@@ -487,14 +494,14 @@ pub fn inspector(
     actions: &mut Vec<Action>,
 ) {
     let Some(_) = app.hud.session.as_ref() else {
-        ui.text_disabled("No map open in the HUD tool.");
+        states::draw(ui, &app.panel_state(Panel::HudInspector), false);
         rules(ui, fonts);
         return;
     };
     heading(ui, fonts, "Widget");
     match app.hud.selected {
         Some(key) => properties(ui, &mut app.hud, &mut st.panel, key, actions),
-        None => ui.text_disabled("Click a widget in the picture or the list."),
+        None => states::empty(ui, "Click a widget in the picture or the list to edit it"),
     }
     ui.spacing();
     ui.separator();

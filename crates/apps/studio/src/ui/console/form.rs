@@ -6,7 +6,6 @@ use dear_imgui_rs::{Key, Ui, WindowFlags};
 use serde_json::json;
 
 use crate::app::{App, jobs::CATALOG};
-use crate::theme;
 
 const TITLE: &str = "Run job###console-run-job";
 
@@ -72,7 +71,7 @@ impl Form {
             ui.input_text(label, text).hint(param.hint).build();
         }
         if let Some(why) = &self.error {
-            ui.text_colored(theme::ERROR, why);
+            crate::ui::states::failed(ui, "The command did not run", why);
         }
         let missing = spec
             .params

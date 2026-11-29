@@ -26,6 +26,8 @@ use tags::bitmap_grow::SpriteView;
 use crate::app::image_gen::ImageAction;
 use crate::app::textures::{BitmapAction, PaintTool};
 use crate::app::{Action, App, Doc};
+use crate::app::panel_state::Panel;
+use crate::ui::states;
 use crate::theme::{self, Fonts, icon};
 use crate::viewport::Gpu;
 
@@ -152,8 +154,7 @@ fn to_u8(c: [f32; 4]) -> [u8; 4] {
 
 /// The map's bitmaps; a `*` marks one with edits.
 pub fn list(ui: &Ui, app: &mut App, _st: &mut TexturesUi, actions: &mut Vec<Action>) {
-    if !app.session.is_open() {
-        ui.text_disabled("Open a map in the Map tool to edit its bitmaps.");
+    if !states::panel(ui, app, Panel::TextureList) {
         return;
     }
     ui.set_next_item_width(-1.0);
@@ -163,7 +164,7 @@ pub fn list(ui: &Ui, app: &mut App, _st: &mut TexturesUi, actions: &mut Vec<Acti
     let needle = app.textures.filter.to_lowercase();
     let tags = app.texture_tags();
     if tags.is_empty() {
-        ui.text_disabled("The open map has no bitmaps.");
+        states::empty(ui, "The open map has no bitmaps");
         return;
     }
     let selected = app.textures.selected;
@@ -238,11 +239,11 @@ pub fn canvas(
     actions: &mut Vec<Action>,
 ) {
     let Some((tag, layer)) = app.textures.layer() else {
-        ui.text_disabled("Pick a bitmap on the left.");
+        states::panel(ui, app, Panel::TextureCanvas);
         return;
     };
     let Some(h) = head(app, tag, layer) else {
-        ui.text_disabled("The bitmap is not open.");
+        states::empty(ui, "This bitmap is not open: pick it in the list again");
         return;
     };
     heading(ui, fonts, short(&h.name));
@@ -305,7 +306,7 @@ pub fn canvas(
     ui.set_next_item_width(110.0);
     ui.slider_f32("Zoom##tex-zoom", &mut app.textures.zoom, 0.25, 32.0);
     if let Some(why) = &h.error {
-        ui.text_colored(theme::ERROR, format!("{} {why}", icon::ALERT));
+        states::failed(ui, "This bitmap could not be read", why);
     }
     if let Some(why) = &h.locked {
         ui.text_colored(theme::WARN, format!("{} Read only: {why}", icon::INFO));
@@ -657,7 +658,7 @@ pub fn inspector(
     actions: &mut Vec<Action>,
 ) {
     let Some((tag, layer)) = app.textures.layer() else {
-        ui.text_disabled("Pick a bitmap to edit it.");
+        states::panel(ui, app, Panel::TextureInspector);
         return;
     };
     let editable = head(app, tag, layer).is_some_and(|h| h.locked.is_none() && h.error.is_none());

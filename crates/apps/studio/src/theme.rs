@@ -579,6 +579,12 @@ pub fn apply(style: &mut Style) {
     }
 }
 
+/// `colour` at `alpha` of its own opacity (the spinner's trailing dots).
+pub fn faded(colour: [f32; 4], alpha: f32) -> [f32; 4] {
+    let [r, g, b, a] = colour;
+    [r, g, b, a * alpha.clamp(0.0, 1.0)]
+}
+
 /// A labelled rule, shared by inspector and library sections.
 pub fn section(ui: &Ui, label: impl AsRef<str>) {
     ui.separator_with_text(label.as_ref());
