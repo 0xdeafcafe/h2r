@@ -326,6 +326,7 @@ impl Walk<'_> {
             fields: out,
             title: layout.title.clone(),
             section_titles: layout.section_titles.clone(),
+            section_notes: layout.section_notes.clone(),
         }
     }
 
@@ -439,6 +440,7 @@ impl Walk<'_> {
             fields: out,
             title: None,
             section_titles: Default::default(),
+            section_notes: Default::default(),
         }
     }
 
