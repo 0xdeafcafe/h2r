@@ -1,4 +1,7 @@
-//! `b8d30`'s marker lookup against the lifted guest: the register-level
+//! The marker family against the lifted guest: `b8d30`, the wrapper
+//! `1d90b0` and the scan `1d8f00` (the three entries of `sim_native::marker`).
+//!
+//! `b8d30`'s marker lookup: the register-level
 //! port (`sim_native::marker`) is the whole entry (the parent resolver
 //! `b8ca0` and its test `10cf50`, the kernel `engine::sim_anim::markers`
 //! for `1d8f00` and `1d8f50`, the root-marker fill and the epilogue), and
@@ -115,11 +118,11 @@ impl interp::Memory for Ram<'_> {
     }
 }
 
-/// What the comparison covers: `ax`, `ebx`, `esp`, `ebp`, `esi`, `edi`,
-/// the next pc, MXCSR, x87 control/status/tag.
-fn visible(c: &Cpu) -> [u32; 11] {
+/// What the comparison covers: `eax` under `eax_mask`, `ebx`, `esp`,
+/// `ebp`, `esi`, `edi`, the next pc, MXCSR, x87 control/status/tag.
+fn visible(c: &Cpu, eax_mask: u32) -> [u32; 11] {
     [
-        c.gpr[0] & 0xffff,
+        c.gpr[0] & eax_mask,
         c.gpr[3],
         c.gpr[4],
         c.gpr[5],
@@ -351,14 +354,56 @@ fn case(rng: &mut Rng, n: u32, c: &mut CpuAbi, m: &mut Ram<'_>) -> bool {
 /// Run the port on `(c, m)`; then compare with the guest run from the
 /// entry. `false` when the kernel
 /// declined (the port panicked `anim marker: <reason>`; nothing to compare).
-fn check(oracle: &mut Oracle<'_>, c: &CpuAbi, m: &Ram<'_>, case: &str) -> bool {
+/// One entry under test: the guest's address, the port, and the `eax`
+/// bits the callers read.
+#[derive(Clone, Copy)]
+struct Entry {
+    at: u32,
+    port: Port,
+    eax_mask: u32,
+}
+
+#[derive(Clone, Copy)]
+enum Port {
+    Transforms,
+    Fill,
+    Group,
+}
+
+impl Port {
+    fn run(self, c: &mut CpuAbi, m: &mut Ram<'_>) -> sim::Result {
+        match self {
+            Port::Transforms => sim::marker::transforms(c, m),
+            Port::Fill => sim::marker::fill(c, m),
+            Port::Group => sim::marker::group(c, m),
+        }
+    }
+}
+
+const TRANSFORMS: Entry = Entry {
+    at: points::SIM_MARKER_TRANSFORMS.base,
+    port: Port::Transforms,
+    eax_mask: 0xffff,
+};
+const FILL: Entry = Entry {
+    at: points::SIM_MARKER_FILL.base,
+    port: Port::Fill,
+    eax_mask: u32::MAX,
+};
+const GROUP: Entry = Entry {
+    at: points::SIM_MARKER_GROUP.base,
+    port: Port::Group,
+    eax_mask: u32::MAX,
+};
+
+fn check(oracle: &mut Oracle<'_>, c: &CpuAbi, m: &Ram<'_>, case: &str, entry: Entry) -> bool {
     let mut reference: Option<(Cpu, Ram<'_>)> = None;
     let mut native = false;
     let before = adapter::stats().native;
     for (simd, label) in [(true, "host lanes"), (false, "scalar")] {
         let (mut nc, mut nm) = (*c, m.clone());
         let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            sim::with_simd(simd, || sim::marker::transforms(&mut nc, &mut nm)).unwrap()
+            sim::with_simd(simd, || entry.port.run(&mut nc, &mut nm)).unwrap()
         }));
         let transfer = match run {
             Ok(t) => t,
@@ -376,12 +421,12 @@ fn check(oracle: &mut Oracle<'_>, c: &CpuAbi, m: &Ram<'_>, case: &str) -> bool {
         let (guest_cpu, guest_mem) = reference.get_or_insert_with(|| {
             let mut gm = m.clone();
             let mut gc = ir_cpu(c);
-            oracle.run(&mut gc, &mut gm, points::SIM_MARKER_TRANSFORMS.base);
+            oracle.run(&mut gc, &mut gm, entry.at);
             (gc, gm)
         });
         assert_eq!(
-            visible(&got),
-            visible(guest_cpu),
+            visible(&got, entry.eax_mask),
+            visible(guest_cpu, entry.eax_mask),
             "{case} {label}: registers"
         );
         for p in nm.touched(guest_mem) {
@@ -408,7 +453,7 @@ fn marker_transforms_match_the_guest() {
                 overlay: BTreeMap::new(),
             };
             let present = case(&mut rng, n, &mut c, &mut m);
-            if check(oracle, &c, &m, &format!("case {n}")) {
+            if check(oracle, &c, &m, &format!("case {n}"), TRANSFORMS) {
                 assert!(present, "case {n}: filled without a model");
                 filled += 1;
             } else {
@@ -420,5 +465,129 @@ fn marker_transforms_match_the_guest() {
             filled * 3 > CASES,
             "the kernel filled {filled} of {CASES} cases"
         );
+    });
+}
+
+/// The remap table: one dword per output-node byte.
+const REMAP: u32 = 0x0064_0000;
+
+/// The wrapper `1d90b0` over the world `case` builds: `esi` the model
+/// handle `b8d30` would hand `1d8f50`, `edi` the name, the stack the
+/// wrapper's eight arguments. Returns whether the model is present.
+fn wrapper_case(rng: &mut Rng, n: u32, c: &mut CpuAbi, m: &mut Ram<'_>) -> bool {
+    let present = case(rng, n, c, m);
+    // A remap table: each output-node byte to a node of the five
+    // matrices, with junk above the low word, or none.
+    let remap = n % 4 != 0;
+    for b in 0..256u32 {
+        let node = (rng.next() % 5) as u32;
+        m.word(REMAP + 4 * b, (rng.next() as u32 & 0xffff_0000) | node);
+    }
+    let words = [
+        // the node array: a name filter, or none
+        if n % 3 == 1 { 0 } else { NODE_ARRAY },
+        0x1111_1111,
+        if remap { REMAP } else { 0 },
+        0x3333_3333,
+        MATRICES,
+        // the mirror: the low byte only
+        match n % 4 {
+            0 => 0,
+            1 => 1,
+            2 => 0x100,
+            _ => 0xff,
+        },
+        OUT,
+        // the capacity, a full signed dword
+        match n % 6 {
+            0 => 0,
+            1 => 1,
+            2 => 3,
+            3 => 0xffff_ffff,
+            4 => 0x1_0000,
+            _ => 8,
+        },
+    ];
+    m.word(STACK, HARNESS_EXIT);
+    for (i, w) in words.into_iter().enumerate() {
+        m.word(STACK + 4 + 4 * i as u32, w);
+    }
+    let name = match n % 13 {
+        11 => u32::MAX,
+        12 => 0,
+        _ => NAME,
+    };
+    c.esi = match n % 17 {
+        16 => u32::MAX,
+        _ => RENDER_HANDLE,
+    };
+    c.edi = name;
+    c.ebx = 0x7777_1234;
+    c.ebp = 0x1357_9bdf;
+    c.eip = FILL.at;
+    // The render model's data is read through the handle; `present` says
+    // the table entry exists.
+    present && c.esi != u32::MAX
+}
+
+#[test]
+fn marker_wrapper_matches_the_guest() {
+    with_oracle("marker wrapper differential test", |oracle, image| {
+        const CASES: u32 = 200;
+        let (mut filled, mut declined) = (0u32, 0u32);
+        for n in 0..CASES {
+            let mut rng = Rng(0x7f4a_7c15 ^ u64::from(n).wrapping_mul(0x9e37_79b1) | 1);
+            let mut c = CpuAbi::default();
+            let mut m = Ram {
+                image,
+                overlay: BTreeMap::new(),
+            };
+            wrapper_case(&mut rng, n, &mut c, &mut m);
+            if check(oracle, &c, &m, &format!("wrapper case {n}"), FILL) {
+                filled += 1;
+            } else {
+                declined += 1;
+            }
+        }
+        eprintln!("marker wrapper: {filled} filled, {declined} declined of {CASES}");
+        assert!(filled * 4 > CASES, "the kernel filled {filled} of {CASES} cases");
+    });
+}
+
+/// The scan `1d8f00` alone: handles and names the guards refuse, a name
+/// in the first, a later or no group, and a model with no groups.
+#[test]
+fn marker_group_scan_matches_the_guest() {
+    with_oracle("marker scan differential test", |oracle, image| {
+        for n in 0..120u32 {
+            let mut rng = Rng(0x5bd1_e995 ^ u64::from(n).wrapping_mul(0x2545_f491) | 1);
+            let mut c = CpuAbi::default();
+            let mut m = Ram {
+                image,
+                overlay: BTreeMap::new(),
+            };
+            case(&mut rng, n, &mut c, &mut m);
+            if n % 7 == 6 {
+                m.word(RENDER + 0x58, 0); // no groups
+            }
+            if n % 7 == 5 {
+                m.word(RENDER + 0x58, 0xffff_fffe); // a negative count
+            }
+            c.eip = GROUP.at;
+            c.ecx = match n % 5 {
+                4 => u32::MAX,
+                3 => 0xabcd_0000 | RENDER_HANDLE, // only the low word indexes
+                _ => RENDER_HANDLE,
+            };
+            c.edi = match n % 6 {
+                5 => u32::MAX,
+                4 => 0,
+                3 => NAME + 1, // a group before the wanted one, or none
+                2 => NAME + 2,
+                _ => NAME,
+            };
+            m.word(STACK, HARNESS_EXIT);
+            check(oracle, &c, &m, &format!("scan case {n}"), GROUP);
+        }
     });
 }

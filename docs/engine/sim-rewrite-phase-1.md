@@ -56,7 +56,7 @@ it calls.
 
 | Slice | Guest function | Port (vehicle) | Rust entry | Page |
 |---|---|---|---|---|
-| Markers | `b8d30`; scan `1d8f00`, transform fill `1d8f50`, basis leaf `141e10` | `sim_native::marker` | `sim_anim::model_markers` through `engine::sim_anim::markers` | [markers.md](markers.md) |
+| Markers | `b8d30`, wrapper `1d90b0`; scan `1d8f00`, transform fill `1d8f50`, basis leaf `141e10` | `sim_native::marker` | `sim_anim::model_markers` through `engine::sim_anim::markers` | [markers.md](markers.md) |
 | First-person palette | `16760c` | `sim_physics::first_person` | `sim_anim::palette` through `engine::sim_anim::palette` | [palette.md](palette.md) |
 | Unit pose | `112070` | `sim_native::unit::run` | plans the base and aim channels, angle projections and overlay tail one guest call at a time | [unit-pose.md](unit-pose.md) |
 | Unit aim | `c7840` (nine return sites) | checked segment plan | `sim_anim::unit_aim` | |

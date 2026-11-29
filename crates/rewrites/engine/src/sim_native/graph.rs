@@ -77,9 +77,10 @@ pub fn resolve(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
     }
     pop(c, g)?;
     for depth in 0.. {
-        if depth == 256 {
-            return Ok(TransferAbi::resume(AFTER_FIRST));
-        }
+        // Retail walks a link cycle forever. A resume into `1dd9d0`'s
+        // text would stop the run unnamed (the lift leaves it out), so the
+        // gap panics by name.
+        assert!(depth < 256, "anim graph resolve: clip link chain deeper than 256");
         let next = g.u16(at(c.esi, 50))?;
         sub_flags(c, u32::from(next), 0xffff, 16);
         if next == 0xffff {

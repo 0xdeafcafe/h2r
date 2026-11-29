@@ -125,6 +125,41 @@ fn root(c: &mut CpuAbi, g: &mut impl Memory, sp: u32) -> Result {
     ret(g, c, 12)
 }
 
+/// `1d8f00` (`ecx` the render model's tag handle, `edi` the group name):
+/// `eax` the index of the first group of that name, or `-1`. A `-1` handle
+/// or name, a zero name, no groups or no match all answer `-1`. Preserves
+/// `esi`; `ecx`, `edx` and the flags are scratch no caller reads.
+pub fn group(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
+    c.eax = crate::sim_anim::markers::scan(g, c.ecx, c.edi)?;
+    c.eflags_defined &= !STATUS;
+    ret(g, c, 0)
+}
+
+/// `1d90b0` (`esi` the model handle, `edi` the group name; stack, `[esp +
+/// 4 + 4n]`: the node array `0`, the remap table `2`, the node matrices
+/// `4`, the mirror byte `5`, the output `6`, the capacity `7`; `ret 0x20`):
+/// the scan `1d8f00` then the fill `1d8f50` as one Rust call
+/// (`engine::sim_anim::markers`), `eax` the count. Arguments `1` and `3`
+/// are never read. A decline panics `anim marker: <reason>`.
+pub fn fill(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
+    let sp = c.esp;
+    let call = crate::sim_anim::markers::Call {
+        handle: c.esi,
+        name: c.edi,
+        nodes_at: g.u32(at(sp, 4))?,
+        remap: g.u32(at(sp, 12))?,
+        matrices_at: g.u32(at(sp, 20))?,
+        mirror: g.u32(at(sp, 24))? as u8 != 0,
+        out: g.u32(at(sp, 28))?,
+        capacity: g.u32(at(sp, 32))? as i32,
+    };
+    if let Err(why) = crate::sim_anim::markers::fill_call(c, g, &call)? {
+        unimplemented!("anim marker: {}", why.name());
+    }
+    c.eflags_defined &= !STATUS;
+    ret(g, c, 0x20)
+}
+
 /// Select the model and its node matrices for a marker lookup. When the
 /// model is absent, produce the object's root marker, including mirroring.
 pub fn transforms(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
