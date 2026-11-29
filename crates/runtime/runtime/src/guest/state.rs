@@ -70,10 +70,6 @@ pub enum RestoreError {
 }
 
 impl Permissions {
-    /// The read/write/execute bits (1, 2, 4).
-    pub const fn bits(self) -> u8 {
-        self.0
-    }
     /// The inverse of [`Permissions::bits`]; `None` above 7.
     pub const fn from_bits(bits: u8) -> Option<Self> {
         if bits <= 7 { Some(Self(bits)) } else { None }
