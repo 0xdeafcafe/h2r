@@ -57,6 +57,7 @@ pub mod unit_part;
 pub mod unit_update;
 pub mod object_position;
 pub mod vehicle;
+pub mod vehicle_follow;
 pub mod vehicle_leaves;
 pub mod vehicle_pose;
 pub mod vehicle_steer;
