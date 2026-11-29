@@ -34,6 +34,7 @@ mod import_tests;
 mod sound_edit_tests;
 mod shell_tests;
 mod ui_export_tests;
+mod ui_setting_tests;
 mod shader_tests;
 mod siege_tests;
 mod new_map_tests;
@@ -617,6 +618,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         | m::UI_REDO
         | m::UI_EDITS
         | m::UI_SAVE
+        | m::UI_SETTING_ADD
         | m::UI_ANIMATE => {
             // Our example screen, its files saved into a temporary checkout.
             ui_edit_checkout(app, t);

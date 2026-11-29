@@ -9,7 +9,7 @@ use crate::build::{Cx, Failure};
 
 /// Bumped when a builder's output for the same source changes, so that
 /// every cached build is stale ([`crate::cache_key`]).
-pub const BUILDERS_VERSION: u32 = 3;
+pub const BUILDERS_VERSION: u32 = 4;
 
 /// One item to build: the manifest's entry, its source file's bytes
 /// (empty for an item with no source) and the package's files by path, for a
@@ -31,7 +31,7 @@ pub struct Builder {
     pub check: fn(&Job<'_>) -> Result<(), Failure>,
 }
 
-static REGISTRY: [Builder; 20] = [
+static REGISTRY: [Builder; 21] = [
     Builder {
         kind: Kind::Tag,
         name: "tag",
@@ -97,6 +97,12 @@ static REGISTRY: [Builder; 20] = [
         name: "skin",
         apply: crate::skins::apply,
         check: crate::skins::check,
+    },
+    Builder {
+        kind: Kind::Settings,
+        name: "settings",
+        apply: crate::screens::apply_settings,
+        check: crate::screens::check_settings,
     },
     Builder {
         kind: Kind::Rules,

@@ -113,15 +113,49 @@ page listing `sily` references. The retail editor lists a page's
 settings and opens `low_level_settings` on one; its press goes through
 the setter.
 
-1. Add the row to `content/ui/settings/<page>.yaml` (a new `settings`
-   item kind): its key in `settings::Def`, its labels and values. The
-   package build writes a `sily` per row past retail's setting numbers
-   and a `goof` page per file.
-2. Bind the page's screen to it (`source: settings.<page>`).
-3. The value: the setter (`0x2373be`) and its getter read and write the
-   variant record. For a setting number of ours, the data feed answers
-   from `settings::Store` or the record's extension block
-   (`variants::ext`), so `h2 settings` and the screen agree.
+1. Add the row to `content/ui/settings/<page>.yaml`, by hand or with
+   `ui.setting.add {page, key, title, feed, options, default}`. A row has
+   a number from `0x1000` up, a `feed`, its labels and its values. The
+   package build (the `settings` item) writes a `sily` per row and a
+   `goof` page per file ([ui-in-maps.md](ui-in-maps.md), "Setting pages
+   as data").
+2. Name where the value lives in `feed`: `ext.<field>` (the record's
+   extension block), `record.<n>` (a retail setting of the record that
+   retail has no row for), `store.<key>` (a `settings::Store` setting) or
+   `list.<source>.<slot>` (a row of a list, below). A feed that is
+   nothing is a named error when the pages load.
+3. Bind the page's screen to it (`source: settings.<page>`).
+4. The value: the setter and getter hooks (`setting_feed::guest`) hand a
+   number of ours to `setting_feed::Feed`, which reads and writes the
+   record's bytes or the store, so the page, `h2 settings` and the record
+   agree.
+
+#### The setter and getter
+
+| | Address | In | Out |
+|---|---|---|---|
+| setter | `0x2373be` | EAX the setting number, EBX the value, ESI the 0x130-byte record | nothing; plain `ret`, no stack arguments |
+| getter | `0x2374f0` | EAX the setting number, EDI the record | EAX the value; ESI is kept; plain `ret` |
+
+Both look the number up in the descriptor table at `0x470828` (`0x70`
+entries). A number outside `0..0x70`, or a null entry, leaves the setter
+doing nothing and the getter answering 0, so a number of ours (`0x1000`
+and up) never reaches a retail descriptor. The hooks (`SETTING_SET`,
+`SETTING_GET`) answer a number the feed owns and continue to the retail
+body for every other. A press that changes a value reaches Rust only
+through this setter (decision 3, Open question 3).
+
+#### Rows that vary
+
+A page's rows are fixed when the package is built, but a script's options
+and marks change with the record. A `lists:` entry in the page file is a
+repeat over a list the feed answers: `max` slots numbered from `number`,
+each a `sily` of `choices` options (the values `0..choices`, the index of
+the row's choice), fed by `list.<source>.<slot>`. A `ListSource`
+(`setting_feed::lists`) gives the rows for the record being edited:
+title, help, choice labels and the index chosen. Slot `n` is its row `n`;
+a slot past its rows has no row. `script_options` is the first source: the
+options of the rules script the record's block names.
 
 ### 5. Feed a value from Rust
 
@@ -157,7 +191,7 @@ output and the `pair.preview` result
 | Step | Missing | Method it needs |
 |---|---|---|
 | make a screen | no method creates a screen doc in a package | `ui.screen.new {package, name, kind, layout, class}` |
-| add a setting row | no editor for `content/ui/settings/` | `ui.setting.add {page, key, labels, values}` |
+| add a list's rows | `ui.setting.add` writes one row; nothing writes a `lists:` entry or shows what a list feeds | `ui.setting.list {page, key, source, max, choices}`, `ui.data {source}` |
 | a list's source | rows are fixed in YAML; no preview of fed rows | `ui.pick {screen, source: <sample>}` |
 | open the screen in game | `pair.preview` reads a screen but does not open it | `ui.open {screen}` on the game's API |
 | see the fed data | no read of what a feed wrote | `ui.data {source}` on the game's API |
@@ -266,8 +300,8 @@ docs it names, prove with tests on invented tags.
 | # | Slice | Needs | Done when |
 |---|---|---|---|
 | 1 (built) | Scroll arrows as skin data: `set_list_skin` op, a package `skin` item, `ui.set_skin`; the arrows hook, `ui_list_arrows` and `ListClass::scroll_arrows` are gone | - | `retail_edits::tests` set a skin; no `ListArrows` in render-bridge |
-| 2 | The `settings` item kind: `content/ui/settings/<page>.yaml` to `sily` tags and `goof` pages in `inject`; `ui.setting.add` | - | `inject::tests` find our `sily` in an invented `goof` |
-| 3 | The setting feed: getter and setter for our setting numbers over `settings::Store` and `variants::ext`; port More Options (27) and Quick Options (28) | 2 | the page's rows come from `goof`; `h2 settings` and the record agree in a test |
+| 2 | **Built.** The `settings` item kind: `content/ui/settings/<page>.yaml` to `sily` tags and `goof` pages in `inject::settings`; `ui.setting.add` | - | `inject::settings_tests` find our `sily` in an invented `goof` |
+| 3 | **Feed, hooks and list point built; ports not.** `setting_feed::Feed` (our setting numbers over `settings::Store`, the record and `variants::ext`), the setter and getter hooks (`setting_feed::guest`), the list data point (`lists:`, `setting_feed::lists`); `content/ui/settings/more-options.yaml` is More Options' rows. Left: the category row on screen 178, text for the page's named string ids, hiding a list's unused slots, the ports of More Options (27) and Quick Options (28), and deleting `variant_page.rs` and `variant_quick/page.rs` (Not verified) | 2 | the page's rows come from `goof`; `h2 settings` and the record agree in a test (`setting_feed::tests`) |
 | 4 | Port the settings pages: Firefight (29), Halo 1 options (30), Clankers (31), browser filters (32), mode picker (33), skulls (23, 24), co-op host settings | 3 | each screen's `ListClass` and row hooks are gone |
 | 5 | Skull pictures as bitmaps: generate the silver and gold bases, composite each skull's icon in the package build, set them on the skull screens; delete `skulls_model` and `ui_custom_widget` | 4 | no `draw_custom` gap in render-bridge |
 | 6 | Video, Voice, Controls rows, Player Settings (4 to 7) | 3, Q2 | `layout_glue.rs:640-670`, `pause_menu.rs` rows, `speaker_row.rs` rows are gone |
@@ -288,6 +322,9 @@ docs it names, prove with tests on invented tags.
 
 ## Not verified
 
+- That the retail page screen (`0x2c7e5b`, opened by `0x2c83e6(page, 5, 4, 1 << player)`) lists a `goof` page of ours, and what text a named string id of ours resolves to at run time (the lookup needs the map's string table).
+- That the page screen can hide a slot, so a list's unused slots may show until its row count is a data point.
+- That a script's Quick Options marks, which the lobby's dialog sets on the lobby's variant through its own queue, fit a settings page.
 - That `low_level_settings` and the variant editor's settings list show
   `sily` settings past retail's numbers, and which getter reads them.
 - That a level slot of ours can carry a category the map list shows apart.

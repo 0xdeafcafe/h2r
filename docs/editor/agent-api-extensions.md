@@ -189,6 +189,18 @@ the window and the API stay one path.
   `content/ui/retail-edits/`. The game applies files named by
   `screen-edits` items in the UI package at boot
   (docs/game/ui-in-maps.md "Retail edits as data").
+- **Setting rows.** `api/ui_setting.rs` registers `UiSetting` for
+  `ui.setting.add {page, key, title, feed, options, help?, default?,
+  number?, page_id?}`: it writes (or replaces the row `key` of)
+  `content/ui/settings/<page>.yaml` in the checkout
+  (`boot::ui_kit::inject::settings::SettingsDoc`) and lists the page as a
+  `settings` item in `content/ui/package.toml`. A new page takes the next
+  free `page_id` and a new row the next free setting number from 4096.
+  It answers `{path, page, page_id, number, replaced, item_added}`. A
+  number under 4096 or taken by another page, a default that is not an
+  option, or no checkout is `REFUSED`; options that are not a list of
+  `{value, label}` are `INVALID_PARAMS`
+  (docs/game/adding-ui.md "Add a setting row").
 - **HUDs (studio-hud, landed).** `api/hud.rs`: `hud.list` opens a map of
   the source (or a package) in the HUD tool and lists its `nhdt` tags
   and who names them; `hud.read` shows one and gives its widgets

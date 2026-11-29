@@ -1598,6 +1598,14 @@ points! { ALL;
     /// The variant editor's category list row chosen: words 0 to 5 open a
     /// category's screen; any other word returns having done nothing.
     VARIANT_OPTIONS_ROW_CHOSEN @ 0x002b_75e8: [fn(list: ecx, chain: stack 0, row: stack 1) ret 8]; "docs/game/skulls.md";
+    /// The setting setter the variant editor and the built-in loader both
+    /// use: looks the setting up in the descriptor table (`0x470828`, 0x70
+    /// entries; any other number does nothing) and stores `value` in the
+    /// 0x130-byte record. Returns nothing; ESI, EDI and EBX are as given.
+    SETTING_SET @ 0x0023_73be: [fn(setting: eax, value: ebx, record: esi) ret 0]; "docs/game/adding-ui.md";
+    /// The setting getter, the setter's pair: the value of `setting` in
+    /// the record (EDI), 0 for a number with no descriptor. ESI is kept.
+    SETTING_GET @ 0x0023_74f0: [fn(setting: eax, record: edi) -> eax ret 0]; "docs/game/adding-ui.md";
     /// The game type list's screen constructor (screens 207 and 60, "SELECT
     /// GAME"; vtable `0x45aff0`): EDI the screen, then the request's
     /// window, slot and player, the screen id and three mode flags it

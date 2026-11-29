@@ -406,6 +406,7 @@ fn a_kind_with_no_builder_stops_by_name() {
             Kind::Screens,
             Kind::ScreenEdits,
             Kind::Skin,
+            Kind::Settings,
             Kind::Rules,
             Kind::Variant,
             Kind::Playlist,
