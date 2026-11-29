@@ -65,7 +65,7 @@ const fn rust_first(entry: u32, name: &'static str) -> System {
 /// (`0x1917b2`) are odd addresses; the differential test checks the whole
 /// table against the lifted body.
 pub const SYSTEMS: &[System] = &[
-    // The spawn scans and the per-player records, crate::players_before.
+    // The spawn scans and the per-player records, sim_players::system::before.
     rust_first(0x0014_d3a0, "players_before"),
     // crate::tick_phases::input_random.
     rust(0x0013_8db0, "input_random"),
@@ -91,7 +91,7 @@ pub const SYSTEMS: &[System] = &[
     guest(0x000c_1400, "lights"),
     // The game engine's round countdown and end, crate::post_game.
     rust(0x0015_ca10, "post_game"),
-    // The players' counters, replies and records, crate::players_after.
+    // The players' counters, replies and records, sim_players::system::after.
     rust(0x0014_d8b0, "players_after"),
     // crate::tick_phases::state_4f55ec.
     rust(0x001d_f500, "state_4f55ec_update"),
@@ -478,17 +478,40 @@ pub type RowAnswer = Box<dyn FnOnce(Cx) -> guest_layout::entry::EntryFuture + Se
 /// `SYSTEMS` row, named by the row.
 pub struct Rows<'a> {
     pub rate_hz: u32,
+    /// Runs the players' phases, `players_before` ([`PLAYERS_BEFORE`], given
+    /// the tick record) and `players_after` ([`PLAYERS_AFTER`]), as systems
+    /// over the World's stores (`sim_bridge::sim_players`). With none, the
+    /// guest's bodies run.
+    pub players: Option<&'a PlayersHook>,
     /// Runs the rows placed after `SYSTEMS` row `name`; `Some` answers the
     /// tick.
     pub after: &'a (dyn Fn(&'static str) -> Option<RowAnswer> + Send + Sync),
 }
 
+/// A players phase's system: the phase entry and the tick record's address.
+pub type PlayersHook = dyn Fn(Cx, u32, u32) -> guest_layout::entry::EntryFuture + Send + Sync;
+
+fn no_players(_: Cx, _: u32, _: u32) -> guest_layout::entry::EntryFuture {
+    Box::pin(async { Ok(Ret::new(0, 0)) })
+}
+
+/// `players_before`'s guest entry (phase 1).
+pub const PLAYERS_BEFORE: u32 = 0x0014_d3a0;
+/// `players_after`'s guest entry (phase 18).
+pub const PLAYERS_AFTER: u32 = 0x0014_d8b0;
+
 impl Rows<'static> {
-    /// The tick rate and no rows.
-    pub const NONE: Rows<'static> = Rows { rate_hz: TICK_RATE_HZ, after: &|_| None };
+    /// The tick rate and no rows; the players' phases run in the guest.
+    pub const NONE: Rows<'static> = Rows { rate_hz: TICK_RATE_HZ, players: None, after: &|_| None };
     /// 4 Hz, a tick length of 0.25 s: the step the tests' game-time records
-    /// hold, so the driver's clock equals the lifted body's.
-    pub const TESTS: Rows<'static> = Rows { rate_hz: 4, after: &|_| None };
+    /// hold, so the driver's clock equals the lifted body's. The players'
+    /// phases are a system that does nothing, so a test counts no guest
+    /// call for them.
+    pub const TESTS: Rows<'static> = Rows {
+        rate_hz: 4,
+        players: Some(&no_players),
+        after: &|_| None,
+    };
 }
 
 /// [`run`] with a presentation mode and the Rust phase bodies on.
@@ -540,14 +563,13 @@ pub async fn run_rows(
             let sim = if isolate { cx.write(|m| PRESENT_SEEDS.swap_in(m)) } else { None };
             let guest = !bodies.runs(phase)
                 || match phase.entry {
-                    crate::players_after::ENTRY => {
-                        crate::players_after::run(&cx, RECORD_SIZE).await?;
-                        false
-                    }
-                    crate::players_before::ENTRY => {
-                        crate::players_before::run(&cx, RECORD_SIZE, record).await?;
-                        false
-                    }
+                    PLAYERS_BEFORE | PLAYERS_AFTER => match rows.players {
+                        Some(hook) => {
+                            hook(cx.clone(), phase.entry, record).await?;
+                            false
+                        }
+                        None => true,
+                    },
                     crate::players_phases::FIRST_PERSON => {
                         crate::players_phases::first_person(&cx, RECORD_SIZE).await?;
                         false
@@ -749,8 +771,8 @@ mod tests {
         assert!(!targets_of(&run).contains(&crate::ai_update::ENTRY));
         assert!(!targets_of(&run).contains(&crate::post_game::ENTRY));
         assert!(!targets_of(&run).contains(&crate::players_phases::FIRST_PERSON));
-        assert!(!targets_of(&run).contains(&crate::players_before::ENTRY));
-        assert!(!targets_of(&run).contains(&crate::players_after::ENTRY));
+        assert!(!targets_of(&run).contains(&PLAYERS_BEFORE));
+        assert!(!targets_of(&run).contains(&PLAYERS_AFTER));
         assert_eq!(l.total_calls(), guest_phases() as u64);
         let targets: Vec<u32> = run.calls.iter().map(|c| c.target).collect();
         assert!(!targets.contains(&EFFECTS));

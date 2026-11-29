@@ -85,7 +85,7 @@ pub async fn run_hosted(
             }
         }
     };
-    let rows = sim_tick::Rows { rate_hz: sim_tick::TICK_RATE_HZ, after: &after };
+    let rows = sim_tick::Rows { rate_hz: sim_tick::TICK_RATE_HZ, players: None, after: &after };
     let ret = body(cx.clone(), &rows, present, bodies, sound).await?;
     if let Some(flow) = run_rows(&host, hooks::At::End)? {
         return answer(cx, flow).await;
@@ -106,7 +106,13 @@ async fn body(
     // table at the exit would undo them, so the exit imports.
     cx.read(|m| crate::world::import_objects(m, &crate::world::OBJECT_TABLE));
     cx.read(|m| crate::world::import_players(m, &crate::world::PLAYERS_STATE));
-    let ret = sim_tick::run_rows(cx.clone(), &LEDGER, present, bodies, rows).await?;
+    // The players' phases are systems over the World's stores.
+    let rows = sim_tick::Rows {
+        rate_hz: rows.rate_hz,
+        players: Some(&crate::sim_players::hook),
+        after: rows.after,
+    };
+    let ret = sim_tick::run_rows(cx.clone(), &LEDGER, present, bodies, &rows).await?;
     cx.read(|m| crate::world::import_objects(m, &crate::world::OBJECT_TABLE));
     cx.read(|m| crate::world::import_players(m, &crate::world::PLAYERS_STATE));
     // The Havok heap as the step left it: the guest's Havok code still
@@ -148,8 +154,7 @@ pub const GUEST_CALL_LISTS: &[(&str, &[u32])] = &[
     ("engine::sim_tick", sim_tick::GUEST_CALLS),
     ("engine::ai_update", engine::ai_update::GUEST_CALLS),
     ("engine::effects_phase", engine::effects_phase::GUEST_CALLS),
-    ("engine::players_before", engine::players_before::GUEST_CALLS),
-    ("engine::players_after", engine::players_after::GUEST_CALLS),
+    ("sim_bridge::sim_players", crate::sim_players::GUEST_CALLS),
     ("engine::players_phases", engine::players_phases::GUEST_CALLS),
     ("engine::players_phases::slot", engine::players_phases::slot::GUEST_CALLS),
     ("engine::post_game", engine::post_game::GUEST_CALLS),
