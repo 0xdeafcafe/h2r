@@ -27,6 +27,9 @@
 //!   `1794a0` with `b9ce0`) over the objects store.
 //! - [`visibility`]: the cull's cluster and seen tests over the render
 //!   side's globals.
+//! - [`systems`]: the effect's particle systems torn down: the clear
+//!   `0x177460`, the system delete `0x174180` and their leaves, over guest
+//!   memory and the effect's words ([`systems::Records`]).
 //! - [`random`]: the shared stream's two draws, run on the guest's x87
 //!   state with the recompiler's x87 helpers.
 //! - [`dispatch`]: what the switch's Rust entry does with each part.
@@ -55,6 +58,7 @@ pub mod random;
 pub mod rows;
 pub mod scene;
 pub mod sound;
+pub mod systems;
 pub mod table;
 pub mod tree;
 pub mod visibility;

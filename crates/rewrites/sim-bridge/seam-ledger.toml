@@ -15,13 +15,13 @@
 # callee per row. Rows 19 and 21 are `World` rows with a callee each: the
 # AI's notice `0x1c9830` (reads the game store, writes the AI's) and the end
 # fade `0x188cd0` (writes the sound classes). Row 15, the effects, declares
-# 4: the alive test's function value `0xbab40` and render-state record `0x3ddd0`, the delete's clear `0x177460` and the
+# 3: the alive test's function value `0xbab40` and render-state record `0x3ddd0` and the
 # event clock `0x1792b0` (`engine::effects_seam::rows`; the cluster and seen
 # tests are `sim_effects::visibility`, the delete's salt check is
 # `sim_effects::attachment`, the alive test's object leaves `badc0`,
 # `baf80`, `1794a0` and the change colour `bad50` are `sim_effects::tree`,
 # the end `177610` is `sim_effects::bodies::retire` and the unlink `1773a0`
-# is `sim_effects::bodies::unlink`, the restart `177260` is `sim_effects::bodies::restart`, the stop `177310` and the release `1771a0` are `sim_effects::lifecycle`); 3 name the objects, 3 the effects and
+# is `sim_effects::bodies::unlink`, the restart `177260` is `sim_effects::bodies::restart`, the stop `177310` and the release `1771a0` are `sim_effects::lifecycle`, the clear `177460` is `sim_effects::systems::clear`); 3 name the objects, 2 the effects and
 # 1 the RNG. Row 16, the lights, declares
 # thirteen: the link `0xc2d00` (reads lights and objects, writes lights), the
 # list removal `0x1cae40` (reads and writes lights), and six callees that
@@ -94,7 +94,7 @@ physics = 1
 anim = 1
 players = 37
 sound = 2
-effects = 5
+effects = 4
 ai = 3
 scripts = 1
 ext = 3

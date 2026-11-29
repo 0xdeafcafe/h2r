@@ -41,7 +41,6 @@ pub const GUEST_CALLS: &[u32] = &[
     rows::SEEN_B.entry,
     rows::SEEN_A.entry,
     rows::SALT_CHECK.entry,
-    rows::CLEAR.entry,
     rows::UPDATE.entry,
     // The datum free the typed delete entry (`sim_bridge::sim_effect_bodies`)
     // calls; the row frees in Rust.

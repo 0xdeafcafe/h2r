@@ -41,6 +41,8 @@ fn image(flags: u16, cluster: u16, definition: u32, lifetime: u32) -> FakeGuest 
     g.put_u32(HEADER + 0x44, DATA).put_u32(HEADER + 0x48, BITS).put_u32(BITS, 1);
     g.put_u16(DATA, 0xe000).put_u16(DATA + 2, flags).put_u32(DATA + 4, 0).put_u32(DATA + 8, NONE);
     g.put_u16(DATA + 0x20, cluster).put_u32(DATA + 0x48, NONE).put_u32(DATA + 0xfc, lifetime);
+    // No particle systems: the clear `177460` (Rust) walks none.
+    g.put_u32(DATA + 0x100, NONE);
     g.put_u32(TAGS, TAG_TABLE).put_u32(TAG_TABLE + 8, DEFS).put_u32(DEFS, definition);
     // The visibility leaves read the render side's globals in Rust: no
     // viewer, and a visibility record whose bit arrays are all clear.
@@ -127,28 +129,28 @@ fn culled_entry_calls(g: FakeGuest) -> (Vec<Seen>, u32, u16) {
     (run.calls.iter().filter(|c| c.target != FREE && c.target != SALT_CHECK).map(seen).collect(), ret.eax, flags)
 }
 
-/// A retiring effect: both hosts make the delete's one callout (the clear), with the
-/// same registers (the release and the unlink are Rust's).
+/// A retiring effect: neither host makes a callout for the delete (the
+/// release, the unlink and the clear are Rust's), and both free it.
 #[test]
 fn the_row_and_the_entry_delete_with_the_same_callouts() {
     let g = || image(sim_effects::table::flag::SEEN | sim_effects::table::flag::RETIRES, 0xffff, 0, NONE);
     let (calls, flags) = row(g());
     assert_eq!(flags, None, "the row freed the effect");
     let entry = delete_entry_calls(g());
-    assert_eq!(entry.len(), 1);
+    assert!(entry.is_empty());
     assert_eq!(calls, entry);
 }
 
 /// A culled effect with no event systems (`+fc` of -1): both hosts retire it
-/// in Rust, which deletes it with the delete's callouts (the cluster, seen and
-/// end tests are Rust leaves), with the same registers, and skip the effect.
+/// in Rust and delete it with no callout (the cluster, seen and end tests
+/// and the delete's leaves are Rust), and skip the effect.
 #[test]
 fn the_row_and_the_entry_cull_and_retire_with_the_same_callouts() {
     let g = || image(0, 3, 4, NONE);
     let (calls, flags) = row(g());
     let (entry, skipped, _) = culled_entry_calls(g());
     assert_eq!(skipped, 1);
-    assert_eq!(entry.len(), 1);
+    assert!(entry.is_empty());
     assert_eq!(calls, entry);
     assert_eq!(flags, None, "the row freed the effect");
 }

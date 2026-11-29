@@ -14,7 +14,6 @@
 //! | Callee | Registers in | Out |
 //! |---|---|---|
 //! | `177590` | `esi` handle, `edx` salt sign-extended, `ecx` handle `>> 16`, `eax` salt; `ebx` header, `edi` datum | |
-//! | `177460` | stack: datum; `esi`, `ebx`, `edi` as above | |
 //! | `16ba40` (tail) | `eax` handle, `edx` header; the caller's `ebx`, `esi`, `edi` | `eax` |
 //!
 //! Each call but the tail is made below the body's saved registers
@@ -40,7 +39,6 @@ const ATTACHMENTS: u32 = 0x004e_d28c;
 const DATUM: u32 = 0x190;
 
 const SALT_CHECK: u32 = 0x0017_7590;
-const CLEAR: u32 = 0x0017_7460;
 const FREE: u32 = 0x0016_ba40;
 
 fn read(cx: &Cx, what: &str, f: impl FnOnce(&dyn guest_layout::memory::GuestMemory) -> Result<u32, MemFault>) -> u32 {
@@ -226,9 +224,12 @@ impl DeleteHost for DeleteCalls {
             .unwrap_or_else(|e| panic!("effect delete: clearing a location chain: {e:?}"));
     }
 
+    /// `177460`, in Rust (`sim_effects::systems::clear`) over the guest's
+    /// datum.
     async fn clear(&mut self, index: u32) {
-        let c = self.with_frame(GuestCall::new(CLEAR).args([self.datum(index)]));
-        call(&self.cx, "effect clear 177460", c).await;
+        self.cx
+            .write(|m| sim_effects::systems::clear(&mut sim_effects::systems::InGuest, m, index as u16))
+            .unwrap_or_else(|e| panic!("effect delete: clearing the particle systems: {e:?}"));
     }
 
     async fn free(&mut self, handle: u32) -> u32 {
@@ -292,7 +293,7 @@ pub const REPLACED: [&points::Point; 3] = [&points::EFFECT_CULLED, &points::EFFE
 
 /// The guest functions the two entries call out to. Declared so the lift
 /// keeps them (docs/lifter/lift-pruning.md, "The replaced list").
-pub const GUEST_CALLS: &[u32] = &[SALT_CHECK, CLEAR, FREE];
+pub const GUEST_CALLS: &[u32] = &[SALT_CHECK, FREE];
 
 pub(crate) fn install(b: &mut Builder) {
     b.calls_guest_slice(GUEST_CALLS);

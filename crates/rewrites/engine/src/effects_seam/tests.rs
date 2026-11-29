@@ -147,7 +147,7 @@ fn targets(r: &Ran) -> Vec<u32> {
 fn row_15_is_a_world_row_declaring_its_callees() {
     let row = SYSTEMS.iter().find(|r| r.entry == EFFECTS).unwrap();
     assert!(!row.is_seam());
-    assert_eq!(row.callees().len(), 4);
+    assert_eq!(row.callees().len(), 3);
     for callee in row.callees() {
         let covered = row.reads.union(row.writes);
         assert!(callee.reads.union(callee.writes).iter().all(|s| covered.contains(s)), "{}", callee.name);
@@ -155,7 +155,7 @@ fn row_15_is_a_world_row_declaring_its_callees() {
     let mut entries: Vec<u32> = row.callees().iter().map(|c| c.entry).collect();
     entries.sort_unstable();
     entries.dedup();
-    assert_eq!(entries.len(), 4, "a callee is declared once");
+    assert_eq!(entries.len(), 3, "a callee is declared once");
     assert!(super::GUEST_CALLS.contains(&rows::UPDATE.entry));
 }
 
@@ -168,9 +168,11 @@ fn the_walk_calls_the_callees_in_retail_order() {
     let plain = t.alloc(effect(0)).unwrap();
     let mut retiring = effect(flag::RETIRES);
     retiring.set_lifetime(NONE);
+    retiring.set_systems(NONE);
     t.alloc(retiring).unwrap();
     let mut orphan = effect(0);
     orphan.set_object(0x7001_0002);
+    orphan.set_systems(NONE);
     t.alloc(orphan).unwrap();
     let mut hidden = effect(0);
     hidden.set_flags(0);
@@ -182,13 +184,10 @@ fn the_walk_calls_the_callees_in_retail_order() {
     // The orphan's object is not in the objects store, so the alive test
     // deletes it in Rust.
     let r = run_row(t, Some(Arc::new(Mutex::new(ObjectTable::default()))), answer);
-    let delete = [rows::CLEAR.entry];
-    let mut want = vec![rows::UPDATE.entry];
-    want.extend(delete);
-    want.extend(delete);
-    // The cluster, seen and end tests are Rust: the hidden effect's cull
-    // marks it stopped and it is updated.
-    want.push(rows::UPDATE.entry);
+    // The two deletes make no callout: the clear `177460` is Rust
+    // (`sim_effects::systems::clear`). The cluster, seen and end tests are
+    // Rust: the hidden effect's cull marks it stopped and it is updated.
+    let want = vec![rows::UPDATE.entry, rows::UPDATE.entry];
     assert_eq!(targets(&r), want);
     // The update gets the handle on the stack and in `ebx`, and the tick length.
     let update = &r.calls[0];

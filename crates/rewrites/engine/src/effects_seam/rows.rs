@@ -7,7 +7,7 @@
 //! | Step | Callees |
 //! |---|---|
 //! | alive `1794e0` | `bab40`, `3ddd0`; the restart `177260` is `sim_effects::bodies::restart`, the stop `177310` `sim_effects::lifecycle::stop`; the object tests `badc0`, `baf80` and `1794a0`, the colour `bad50` are `sim_effects::tree` over the objects store, the end `177610` is `sim_effects::bodies::retire` |
-//! | delete `1774f0` | `177460`; the release `1771a0` is `sim_effects::lifecycle::release`; the unlink `1773a0` is `sim_effects::bodies::unlink` (the free is the pool's) |
+//! | delete `1774f0` | none: the clear `177460` is `sim_effects::systems::clear`, the release `1771a0` `sim_effects::lifecycle::release`; the unlink `1773a0` is `sim_effects::bodies::unlink` (the free is the pool's) |
 //! | update `1792b0` | itself |
 //!
 //! A callout's seam scatters the effects the row changed before the call
@@ -46,8 +46,6 @@ pub const SEEN_A: Callee = callee(0x0011_c050, "seen_test_a", &[EFFECTS], &[]);
 /// row: `sim_effects::attachment::forget_effect` does it; the entry stays for
 /// the guest-entry delete.
 pub const SALT_CHECK: Callee = callee(0x0017_7590, "effect_salt_check", &[EFFECTS], &[EFFECTS]);
-/// `177460(datum)`: clears the effect's links.
-pub const CLEAR: Callee = callee(0x0017_7460, "effect_clear", &[EFFECTS], &[EFFECTS]);
 /// `1792b0(handle, dt)`: the event clock (`engine::sim_effects::events`).
 /// It makes parts: damage, objects, sounds, lights, draws.
 pub const UPDATE: Callee = callee(0x0017_92b0, "effect_update", &[EFFECTS, OBJECTS], &[EFFECTS, OBJECTS, RNG]);
@@ -58,7 +56,7 @@ pub const FREE: u32 = 0x0016_ba40;
 /// Row 15.
 pub const EFFECTS_ROW: WorldRow = WorldRow {
     body,
-    callees: &[FUNCTION_VALUE, RENDER_STATE, CLEAR, UPDATE],
+    callees: &[FUNCTION_VALUE, RENDER_STATE, UPDATE],
 };
 
 fn body<'a>(a: &'a mut Access<'_>, t: &'a Tick, c: &'a Callouts<'a>) -> RowFuture<'a> {
