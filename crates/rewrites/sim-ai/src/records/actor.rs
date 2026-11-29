@@ -174,5 +174,14 @@ impl Actor {
     pub fn layer_behaviour(&self, i: i16) -> i16 {
         let at = STACK + LAYER * i as usize;
         i16::from_le_bytes([self.bytes[at], self.bytes[at + 1]])
+        o266 @ 0x266: u8,
+        o35a @ 0x35a: u16,
+        o35c @ 0x35c: u8,
+        o35e @ 0x35e: u8,
+        o3b0 @ 0x3b0: i16,
+        o3b8 @ 0x3b8: u8,
+        o4 @ 0x4: i16,
+        o684 @ 0x684: i16,
+        o686 @ 0x686: i16,
     }
 }

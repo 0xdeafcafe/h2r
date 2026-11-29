@@ -43,6 +43,8 @@ pub struct AiTags {
     /// The word at `+0x20` of each element of the scenario's squad block (`scnr+0x240`, stride
     /// `0x7c`): an index into the style palette.
     squad_styles: Vec<i16>,
+    /// Lane 2's raw views (`tags_l2.rs`): the characters' blocks and the first zone's areas.
+    pub l2: crate::tags_l2::Lane2Tags,
 }
 
 /// A style tag as `1e4b50` reads it through `272a00`: the stance index and the fallback word.
@@ -338,6 +340,8 @@ impl AiTags {
         let mut flags_bc = BTreeMap::new();
         let mut limit_e6 = BTreeMap::new();
         let mut styles = BTreeMap::new();
+        let mut l2 = crate::tags_l2::Lane2Tags::default();
+        l2.read_scenario(src, scenario)?;
         for index in 0..src.tag_count().min(0x1_0000) {
             let index = index as u16;
             let Some(loc) = src.locate(index)? else { continue };
@@ -353,6 +357,7 @@ impl AiTags {
                     );
                 }
                 b"char" => {
+                    l2.read_char(src, index, loc.address)?;
                     let b = bytes(src, loc.address, 0xe8)?;
                     let general = block::<FirstFlags>(src, &b, 0x34)?;
                     characters.insert(
@@ -394,6 +399,7 @@ impl AiTags {
             styles,
             style_palette: Some(style_palette),
             squad_styles,
+            l2,
         })
     }
 

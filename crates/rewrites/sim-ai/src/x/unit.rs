@@ -83,3 +83,17 @@ pub async fn fcbf60(cx: &mut AiCx<'_>, unit: Handle, flag: impl Word) {
 pub async fn fc6f80(cx: &mut AiCx<'_>, unit: Handle, first: impl Word, second: impl Word) {
     call(cx, 0xc6f80, &[(Reg::Eax, unit.raw())], &[first.word(), second.word()]).await;
 }
+
+/// `110ab0` (stack 0 a unit, `ret 4`): whether the unit is in a state the AI skips (`al`).
+pub async fn f110ab0(cx: &mut AiCx<'_>, unit: u32) -> bool {
+    call(cx, 0x110ab0, &[], &[unit]).await.eax as u8 != 0
+}
+
+/// `e6900` (`eax` a unit, `edi` a pointer to eight words, read and written): runs the unit command the
+/// block names (word 0); whether it was taken (`al`).
+pub async fn fe6900(cx: &mut AiCx<'_>, unit: u32, block: &mut [u32; 8]) -> bool {
+    let mut mem = [Some(Mem::new(Slot::Reg(Reg::Edi), &*block)), None];
+    let r = call_mem(cx, 0xe6900, &[(Reg::Eax, unit)], &[], &mut mem).await;
+    block.copy_from_slice(&mem[0].expect("the block comes back").words[..8]);
+    r.eax as u8 != 0
+}

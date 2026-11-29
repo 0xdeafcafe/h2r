@@ -7,5 +7,17 @@ guest_layout::record! {
         style_set @ 0x86: u8,
         /// `272a00`: the style tag's slot (the low word).
         style_tag @ 0x88: u32,
+        o46 @ 0x46: u8,
+        o48 @ 0x48: i16,
+        o4c @ 0x4c: u32,
+        o52 @ 0x52: u8,
+        o54 @ 0x54: i16,
+        o58 @ 0x58: u32,
+        oac @ 0xac: u8,
+        ob0 @ 0xb0: u32,
+        od1 @ 0xd1: u8,
+        next @ 0x3c: u32,
+        o30 @ 0x30: i16,
+        o60 @ 0x60: f32,
     }
 }

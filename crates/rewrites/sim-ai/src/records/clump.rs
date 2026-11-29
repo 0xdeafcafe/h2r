@@ -11,5 +11,6 @@ guest_layout::record! {
         first_actor @ 0x18: u32,
         /// A count `1c95d0` compares with 3.
         o26 @ 0x26: i16,
+        o30 @ 0x30: u8,
     }
 }

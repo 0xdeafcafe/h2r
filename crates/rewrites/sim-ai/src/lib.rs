@@ -13,10 +13,13 @@
 pub mod case;
 pub mod cx;
 pub mod entry;
+pub mod fx;
+pub mod l2;
 pub mod nav;
 pub mod records;
 pub mod store;
 pub mod tags;
+pub mod tags_l2;
 pub mod x;
 
 // Lane 1.

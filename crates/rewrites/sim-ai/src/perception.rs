@@ -1,9 +1,466 @@
 //! Perception (lane 2): `25a000` to `25e000`.
 
+use sim_world::Handle;
+
+use crate::cx::AiCx;
 use crate::entry::{Entry, Port};
+use crate::fp;
+use crate::l2::{self, NONE, rd8, rd16, rd32, rdf, wr8, wr16, wr32, wrf};
+use crate::x;
 
 /// Guest address to Rust path, one row per ported function of this module.
-pub const PORTS: &[Port] = &[];
+pub const PORTS: &[Port] = &[
+    (0x25a130, "perception::f25a130"),
+    (0x25aa10, "perception::f25aa10"),
+    (0x25aad0, "perception::f25aad0"),
+    (0x25ab50, "perception::f25ab50"),
+    (0x25aba0, "perception::f25aba0"),
+    (0x25ace0, "perception::f25ace0"),
+    (0x25b620, "perception::f25b620"),
+    (0x25b910, "perception::f25b910"),
+    (0x25bba0, "perception::f25bba0"),
+    (0x25bc20, "perception::f25bc20"),
+    (0x25bf10, "perception::f25bf10"),
+    (0x25c050, "perception::f25c050"),
+    (0x25c170, "perception::f25c170"),
+    (0x25c3e0, "perception::f25c3e0"),
+    (0x25c440, "perception::f25c440"),
+    (0x25c4e0, "perception::f25c4e0"),
+];
 
-/// Functions of this module called from outside the AI.
+/// Functions of this module called from outside the AI: `25aad0` (the biped's) is not listed yet:
+/// it writes through a pointer argument and `Ret` carries no pointer block back (question for the
+/// coordinator).
 pub const ENTRIES: &[Entry] = &[];
+
+/// `25a130` (`eax` an actor, `ecx` a record, `edx` an object): the direction the record's kind (its
+/// word `+8`) names, from the object's facing: the actor's own `+0x290` when the object is its unit,
+/// else the unit's vector (`118e80`). Kind 0 is the vector, 1 its negation, 2 and 3 the unit vector
+/// along the up vector crossed with it (the object's `+0x7c` crossed with it when that is
+/// degenerate, the forward vector when both are), and its negation for 3. The three floats go to the
+/// record's `+0xc`; any other kind leaves it. `record` is the record's words `+0` to `+0x14`.
+pub async fn f25a130(cx: &mut AiCx<'_>, actor: Handle, record: &mut [u32; 6], object: u32) {
+    let (unit, facing) = {
+        let a = cx.actor(actor);
+        (a.unit(), a.facing_a())
+    };
+    let v = if object == unit { facing } else { x::unit::f118e80(cx, Handle::from_raw(object)).await };
+    let kind = record[2] as u16 as i16;
+    if (i32::from(kind) as u32) > 3 {
+        return;
+    }
+    let neg = |v: [f32; 3]| [0.0f32 - v[0], 0.0f32 - v[1], 0.0f32 - v[2]];
+    let out = match kind {
+        0 => v,
+        1 => neg(v),
+        _ => {
+            let up = fp::UP;
+            let mut t = [up[1] * v[2] - v[1] * up[2], v[0] * up[2] - up[0] * v[2], up[0] * v[1] - up[1] * v[0]];
+            let len = x::math::f30bf0(cx, &mut t);
+            if len == 0.0 {
+                let b = {
+                    let o = cx.obj(object);
+                    [rdf(&o.body, 0x7c), rdf(&o.body, 0x80), rdf(&o.body, 0x84)]
+                };
+                t = [b[1] * v[2] - b[2] * v[1], b[2] * v[0] - v[2] * b[0], v[1] * b[0] - b[1] * v[0]];
+                let len = x::math::f30bf0(cx, &mut t);
+                if len == 0.0 {
+                    t = fp::FORWARD;
+                }
+            }
+            if kind == 2 { t } else { neg(t) }
+        }
+    };
+    record[3] = out[0].to_bits();
+    record[4] = out[1].to_bits();
+    record[5] = out[2].to_bits();
+}
+
+/// `25aa10` (`eax` an actor, stack 0 an object): every command script in the actor's chain lets go of
+/// the object: each of its two timed slots (`+0x46` and `+0x52`) naming it is cleared, and its
+/// object slot (`+0xb0`) is cleared with the flags beside it.
+pub fn f25aa10(cx: &mut AiCx, actor: Handle, object: u32) {
+    let mut script = cx.actor(actor).command_script();
+    if script == NONE {
+        return;
+    }
+    loop {
+        let cs = l2::command_script_mut(&mut cx.ai, script);
+        if cs.o46() != 0 && cs.o48() == 1 && cs.o4c() == object {
+            cs.set_o46(0);
+            cs.set_o4c(NONE);
+        }
+        if cs.o52() != 0 && cs.o54() == 1 && cs.o58() == object {
+            cs.set_o52(0);
+            cs.set_o58(NONE);
+        }
+        if cs.ob0() == object && !(cs.oac() == 0 && cs.ob0() == NONE) {
+            cs.set_oac(0);
+            cs.set_ob0(NONE);
+            cs.set_od1(0);
+            cs.set_o52(0);
+            cs.set_o46(0);
+        }
+        script = cs.next();
+        if script == NONE {
+            return;
+        }
+    }
+}
+
+/// `25aad0` (`eax` an actor, stack 0 a pointer to a word, written): whether the actor's command
+/// script has a positive float at `+0x60` while it is in state 0 or 1 and the actor's byte `+7` is
+/// clear; the float goes to `out`.
+pub fn f25aad0(cx: &mut AiCx, actor: Handle, out: &mut u32) -> bool {
+    let a = cx.actor(actor);
+    let script = a.command_script();
+    if script == NONE || a.o7() != 0 {
+        return false;
+    }
+    let cs = l2::command_script(&cx.ai, script);
+    let state = cs.o30();
+    if state != 0 && state != 1 {
+        return false;
+    }
+    // `[0x45dbd8]` is 0.0.
+    if !(cs.o60() > 0.0) {
+        return false;
+    }
+    *out = cs.o60().to_bits();
+    true
+}
+
+/// `25ab50` (`edx` a handle: the area in the high word, the point in the low): whether the first
+/// zone of the scenario has that point.
+pub fn f25ab50(cx: &mut AiCx, handle: u32) -> bool {
+    if handle == NONE {
+        return false;
+    }
+    cx.tags.l2.zone0_has_point(handle)
+}
+
+/// `25aba0` (`eax` an actor): the actor's three impulse records (`+0x1c4`, `0xc` each) age: a record
+/// that holds a kind counts its word `+8` down and is emptied when it reaches 0; the byte `+0x3b8`
+/// is cleared.
+pub fn f25aba0(cx: &mut AiCx, actor: Handle) {
+    let a = cx.actor_mut(actor);
+    wr8(&mut a.bytes, 0x3b8, 0);
+    for i in 0..3 {
+        let at = 0x1c4 + 12 * i;
+        if rd16(&a.bytes, at) as i16 == -1 {
+            continue;
+        }
+        let timer = rd16(&a.bytes, at + 8).wrapping_sub(1);
+        wr16(&mut a.bytes, at + 8, timer);
+        if timer as i16 <= 0 {
+            wr16(&mut a.bytes, at, 0xffff);
+            wr16(&mut a.bytes, at + 4, 0xffff);
+            wr16(&mut a.bytes, at + 6, 0xffff);
+            wr16(&mut a.bytes, at + 0xa, 0);
+        }
+    }
+}
+
+/// `25ace0` (`ax` a level, `ecx` a prop reference or none, stack 0 an actor, stack 1 a pointer to two
+/// floats): a damage direction of at least the level the actor holds raises it (`+0x3b0`, with the
+/// reference in `+0x3b4`); from level 3 the actor's top behaviour is told (`1a8220`) and its unit
+/// notified (`20ba60`, 0x27), and a direction within the cone ahead or behind of the actor's facing
+/// (`+0x290`) is passed to `1f57f0`.
+pub async fn f25ace0(cx: &mut AiCx<'_>, level: i16, reference: u32, actor: Handle, direction: Option<[f32; 2]>) {
+    if level <= cx.actor(actor).o3b0() {
+        return;
+    }
+    {
+        let a = cx.actor_mut(actor);
+        a.set_o3b0(level);
+        a.set_o3b4(reference);
+    }
+    if level < 3 {
+        return;
+    }
+    x::ai::f1a8220(cx, actor, [0x43, 1, 3, 1, 0x38, 3]).await;
+    let object = if reference == NONE { NONE } else { l2::prop_ref(&cx.ai, reference).object() };
+    let unit = cx.actor(actor).unit();
+    if unit != NONE {
+        x::ai::f20ba60(cx, 0x27u32, unit, object, NONE, NONE, None).await;
+    }
+    let Some(mut v) = direction else { return };
+    let unit = cx.actor(actor).unit();
+    if unit == NONE {
+        return;
+    }
+    if x::unit::f110ab0(cx, unit).await {
+        return;
+    }
+    let mut v3 = [v[0], v[1], 0.0];
+    let len = x::math::f2b400(cx, &mut v3);
+    v = [v3[0], v3[1]];
+    // `[0x45dbd8]` is 0.0: a zero length leaves nothing to compare.
+    if len == 0.0 {
+        return;
+    }
+    let (f290, f294) = {
+        let a = cx.actor(actor);
+        (rdf(&a.bytes, 0x290), rdf(&a.bytes, 0x294))
+    };
+    let dot = f294 * v[1] + f290 * v[0];
+    let code = if dot > f32::from_bits(0x3f35_04f3) {
+        0xe000_02a
+    } else if f32::from_bits(0xbf35_04f3) > dot {
+        v = [v[0] * -1.0, v[1] * -1.0];
+        0xd00_002b
+    } else {
+        return;
+    };
+    x::ai::f1f57f0(cx, actor, code, v).await;
+}
+
+/// `25b620` (`eax` a prop reference, `ecx` an actor, stack 0 a flag): the actor tells its unit of the
+/// reference's object (`1fb7e0`, kind `0xd` with the flag, else `0xf`) unless it has no clump or its
+/// clump's byte `+0x30` is set.
+pub async fn f25b620(cx: &mut AiCx<'_>, reference: u32, actor: Handle, flag: bool) {
+    let object = l2::prop_ref(&cx.ai, reference).object();
+    let clump = cx.actor(actor).clump();
+    if clump == NONE {
+        return;
+    }
+    if l2::clump(&cx.ai, clump).o30() != 0 {
+        return;
+    }
+    let kind = if flag { 0xd } else { 0xf };
+    x::ai::f1fb7e0(cx, kind, actor, None, object, NONE).await;
+}
+
+/// `25b910` (`eax` an actor, `ecx` a prop reference): when the reference is the actor's target
+/// (`+0x368`): with the byte `+0x35e` set, the unit is told (`20ba60`, 0xae) and `+0x35c` cleared;
+/// without it, `+0x35c` is set unless the state word `+0x35a` is 0 and the kind `+0x358` is not 1 or
+/// 4 and the character's first movement element's float `+0xc` is above a draw of the seed.
+pub async fn f25b910(cx: &mut AiCx<'_>, actor: Handle, reference: u32) {
+    let object = l2::prop_ref(&cx.ai, reference).object();
+    let a = cx.actor(actor);
+    if reference != a.o368() {
+        return;
+    }
+    if a.o35e() != 0 {
+        let unit = a.unit();
+        cx.actor_mut(actor).set_o35c(0);
+        if unit != NONE {
+            x::ai::f20ba60(cx, 0xaeu32, unit, object, NONE, NONE, None).await;
+        }
+        return;
+    }
+    if a.o35a() != 0 || a.o358() == 1 || a.o358() == 4 {
+        cx.actor_mut(actor).set_o35c(1);
+        return;
+    }
+    let character = a.character();
+    // `1e4a50`: the character's movement block; a missing one is the low page, which reads 0.
+    let threshold = match cx.tags.l2.chain_block(character, 0x5c, 0x25b910) {
+        Some(b) => rdf(b.element(0).expect("a counted block has its first element"), 0xc),
+        None => 0.0,
+    };
+    let x = fp::x87();
+    let r = fp::rand_real(&x, cx.rng);
+    let t = fp::ld(&x, threshold);
+    let on = fp::above(&x, t, r);
+    cx.actor_mut(actor).set_o35c(u8::from(on));
+}
+
+/// `25bba0` (`eax` an actor, stack 0 a word): when the actor's state word `+0x684` is not positive it
+/// takes state 1 for a second and a half (`+0x686` the ticks, `+0x688` the state, `+0x68c` the word)
+/// and `+0x684` is cleared.
+pub fn f25bba0(cx: &mut AiCx, actor: Handle, word: u32) {
+    if cx.actor(actor).o684() > 0 {
+        return;
+    }
+    let ticks = l2::ticks(cx, 1.5);
+    let a = cx.actor_mut(actor);
+    a.set_o686(ticks as i16);
+    a.set_o688(1);
+    a.set_o68c(word);
+    a.set_o684(0);
+}
+
+/// `25bc20` (`eax` an actor, stack 0 a word): as `25bba0` for state 6 and four seconds.
+pub fn f25bc20(cx: &mut AiCx, actor: Handle, word: u32) {
+    if cx.actor(actor).o684() > 0 {
+        return;
+    }
+    let ticks = l2::ticks(cx, 4.0);
+    let a = cx.actor_mut(actor);
+    a.set_o686(ticks as i16);
+    a.set_o688(6);
+    a.set_o68c(word);
+    a.set_o684(0);
+}
+
+/// The team rows of the table at `0x471088`: an actor's `+4` indexes it, and each entry is one of the
+/// twelve eight-byte rows at `0x471010`. This is each entry's row index.
+const TEAM_ROW: [u8; 12] = [2, 8, 5, 6, 3, 2, 9, 9, 1, 4, 7, 0];
+/// The word at `+6` of each of the twelve rows at `0x471010`.
+const ROW_W6: [i16; 12] = [-1, -1, -1, -1, -1, 0, -1, -1, -1, -1, -1, -1];
+
+/// `25bf10` (`eax` an actor, `edx` a prop reference or none, stack 0 another actor): when the pair is
+/// not hostile (the prop's flag `+0x23`, or the allegiance of the two teams `1df560` for none), the
+/// other actor is told (`1a8220`, 0x3e or 0x3f) when the first stands within eight units of it and
+/// their kind words relate through the team rows; and when the two have the same kind word, the
+/// other is told 0x18.
+pub async fn f25bf10(cx: &mut AiCx<'_>, actor: Handle, reference: u32, other: Handle) {
+    let apart = if reference != NONE {
+        let prop = l2::prop_ref(&cx.ai, reference).prop();
+        l2::prop(&cx.ai, prop).o23() != 0
+    } else {
+        let (ta, tb) = (cx.actor(actor).team(), cx.actor(other).team());
+        x::game::f1df560(cx, tb, ta).await
+    };
+    if apart {
+        return;
+    }
+    let (a, b) = (cx.actor(actor), cx.actor(other));
+    let dz = rdf(&b.bytes, 0x240) - rdf(&a.bytes, 0x240);
+    let dx = rdf(&b.bytes, 0x238) - rdf(&a.bytes, 0x238);
+    let dy = rdf(&b.bytes, 0x23c) - rdf(&a.bytes, 0x23c);
+    let sum = dz * dz + dx * dx + dy * dy;
+    let (ka, kb) = (a.o4(), b.o4());
+    // `[0x45dc90]` is 64.0.
+    if 64.0f32 > sum {
+        let row = match usize::try_from(kb).ok().and_then(|i| TEAM_ROW.get(i)) {
+            Some(&r) => usize::from(r),
+            None => panic!("sim-ai: perception (0x25bf10): kind {kb} is outside the 12 team rows"),
+        };
+        if ka == ROW_W6[row] {
+            x::ai::f1a8220(cx, other, [0x3e, 1, 3, 1, 0x2f, 3]).await;
+        } else if ka == kb {
+            x::ai::f1a8220(cx, other, [0x3f, 1, 3, 1, 0x2f, 3]).await;
+        }
+    }
+    if ka == kb {
+        x::ai::f1a8220(cx, other, [0x18, 1, 3, 1, NONE, 0]).await;
+    }
+}
+
+/// `25c050` (`eax` a player handle or none, `ecx` an actor): the actor's target reference (`+0x26c`)
+/// is reported: the unit is told 0x6a (`20ba60`) when the byte `+0x266` is set, else `1fb7e0` kind
+/// 0x6b or 0x6c by `+0x268`; the unit's command 0x1d (`e6900`), if taken, sets the actor's `+0x2f2` to
+/// fifteen seconds of ticks, and the player's slot, when it has one, notes the unit's parent, seat
+/// and five seconds.
+pub async fn f25c050(cx: &mut AiCx<'_>, player: u32, actor: Handle) {
+    let (target, unit, flag, other) = {
+        let a = cx.actor(actor);
+        (a.o26c(), a.unit(), a.o266(), a.o268())
+    };
+    if target == NONE {
+        return;
+    }
+    let (parent, seat) = {
+        let o = cx.obj(unit);
+        (rd32(&o.body, 0x14), rd16(&o.body, 0x1fc) as i16)
+    };
+    if flag != 0 {
+        if unit != NONE {
+            x::ai::f20ba60(cx, 0x6au32, unit, target, NONE, NONE, None).await;
+        }
+    } else {
+        let kind = if other != 0 { 0x6b } else { 0x6c };
+        x::ai::f1fb7e0(cx, kind, actor, None, target, NONE).await;
+    }
+    let mut block = [0u32; 8];
+    block[0] = 0x1d;
+    if !x::unit::fe6900(cx, cx.actor(actor).unit(), &mut block).await {
+        return;
+    }
+    let rate = cx.tick.rate_hz as i16;
+    cx.actor_mut(actor).set_o2f2(rate.wrapping_mul(15) as u16);
+    if player == NONE {
+        return;
+    }
+    let Some(i) = crate::notices::f1c8180(cx, player) else { return };
+    let mut s = cx.ai.player_slots.slot(i);
+    s.set_near_object(parent);
+    s.set_near_word(seat);
+    s.set_near_timer(rate.wrapping_mul(5));
+    cx.ai.player_slots.set_slot(i, &s);
+}
+
+/// `25c170`: the prop, prop reference and track arrays are made (`0xc4`, `0x3c` and `0x124` bytes, 256,
+/// 1024 and 100 slots).
+pub fn f25c170(cx: &mut AiCx) {
+    use crate::store::{PROP_CAPACITY, PROP_REF_CAPACITY, TRACK_CAPACITY, name};
+    cx.ai.props = sim_world::Pool::new(PROP_CAPACITY, name::PROP);
+    cx.ai.prop_refs = sim_world::Pool::new(PROP_REF_CAPACITY, name::PROP);
+    cx.ai.tracks = sim_world::Pool::new(TRACK_CAPACITY, name::TRACK);
+}
+
+/// `25c3e0` (`eax` a block of `0x6a` bytes): the empty observation: its handles none, its flags clear
+/// but `+0x60`, its vector the zero vector.
+pub fn f25c3e0(block: &mut [u8]) {
+    wr32(block, 0x40, NONE);
+    for at in [0x66, 0x62, 0x5e, 0x64, 0x61, 0x5f] {
+        wr8(block, at, 0);
+    }
+    wr32(block, 0, NONE);
+    wr8(block, 0x60, 1);
+    for at in [0x63, 0x69, 0x65] {
+        wr8(block, at, 0);
+    }
+    wr32(block, 0x3c, NONE);
+    wr8(block, 0x67, 0);
+    l2::wr_vec(block, 0x48, fp::ZERO);
+    wr16(block, 0x54, 0xffff);
+    wr32(block, 0x44, NONE);
+    wr8(block, 0x58, 0);
+}
+
+/// `25c440` (`eax` a track block, the track's `+0x70`): the empty track block.
+pub fn f25c440(block: &mut [u8]) {
+    wr16(block, 6, 4);
+    wr16(block, 0x8c, 4);
+    wr32(block, 0x10, NONE);
+    wr32(block, 0x14, NONE);
+    wr32(block, 0x50, NONE);
+    wr16(block, 0x8a, 0);
+    for at in [0x54, 0x58, 0x5c, 0x60] {
+        wrf(block, at, 0.0);
+    }
+    wr8(block, 0xa2, 0);
+    l2::wr_vec(block, 0x94, fp::ZERO);
+    wr32(block, 0xb0, NONE);
+    wr8(block, 0x64, 0);
+    wr16(block, 0x66, 0);
+    wr8(block, 0x68, 0);
+    wr8(block, 0x69, 0);
+    wr8(block, 0x4c, 0);
+    wr16(block, 0x70, 0);
+    wr8(block, 0x6c, 1);
+    wr8(block, 0x6d, 1);
+    wr8(block, 0x88, 0);
+    wr16(block, 0x90, 0);
+    wr16(block, 0x8a, 0);
+}
+
+/// `25c4e0` (`eax` a prop reference): the reference's track (if any) has its block's flags and timers
+/// cleared (`+0x68`, `+0x69`, `+0x4c`, `+0x70`, `+0x88`, `+0x8a`, `+0x90`, with `+0x6c` and `+0x6d` set),
+/// and its prop's bytes `+0x32` to `+0x34` are cleared.
+pub fn f25c4e0(cx: &mut AiCx, reference: u32) {
+    let (track, prop) = {
+        let r = l2::prop_ref(&cx.ai, reference);
+        (r.track(), r.prop())
+    };
+    if track != NONE {
+        let t = l2::track_mut(&mut cx.ai, track);
+        let b = &mut t.bytes[0x70..];
+        wr8(b, 0x68, 0);
+        wr8(b, 0x69, 0);
+        wr8(b, 0x4c, 0);
+        wr16(b, 0x70, 0);
+        wr8(b, 0x6c, 1);
+        wr8(b, 0x6d, 1);
+        wr8(b, 0x88, 0);
+        wr16(b, 0x90, 0);
+        wr16(b, 0x8a, 0);
+    }
+    let p = l2::prop_mut(&mut cx.ai, prop);
+    wr8(&mut p.bytes, 0x32, 0);
+    wr8(&mut p.bytes, 0x33, 0);
+    wr8(&mut p.bytes, 0x34, 0);
+}
