@@ -65,7 +65,7 @@ the calls before it):
 | Map Pack maps and rotations | none (the user's disc) | `h2 import-mappack` and the automatic install ([map-pack.md](../game/map-pack.md)); rotations in `crates/live/live-proto/src/hopper/defaults.rs` |
 | Rules modes and variants | `rules` and `variant` items (`content/core/rules/`, `content/modes/rules/`) | `rules::builtin::Registry` from the set (`workspace::script_registry`); the constants of `rules::builtin` are the same files; list entries by `community_variants`, installed at boot with the set's registry |
 | The default hopper's playlists | a `playlist` item (`content/modes/playlists/default.toml`, `content::playlist::Fragment`) | `workspace::hopper_fragments` lists a set's fragments for the server |
-| Campaign cards, icon fonts, the bot gear glyph | `kit` items: `content/halo1/` (`campaign-cards`) and `content/core/` (`glyphs`); the cards and the icon sets are the user's, given by the boot (PK12) | `workspace::PackageRewrite` runs `campaign_cards::CardRewrite` on mainmenu, and `icons::font_rewrite` then `bot_mark::GearRewrite` on each font file |
+| Campaign cards, icon fonts, the bot gear glyph | `kit` items: `content/halo1/` (`campaign-cards`) and `content/core/` (`glyphs`); the cards and the icon sets are the user's, given by the boot (PK12) | `workspace::PackageRewrite` runs the kits' steps (`workspace::kits`): `campaign_cards::add_cards` on mainmenu, and `Icons::patch_font` then `bot_mark::patch` on each font file |
 | Announcer clips | `art/announcer/` | baked; one WAV per medal of ours (`art/announcer/README.md`) |
 | Community mods | none (Live) | imported as map packages with credit (`h2 live mods import`), grouped as mod packs |
 
@@ -701,9 +701,10 @@ paths in "What exists":
    reason in `packages.list`, and the cached map is keyed by what the map
    takes. It is the only rewrite in boot's chain. The set's `kit` items run in it on the files
    they are for, with the inputs the boot gave it (`workspace::KitInputs`):
-   `campaign-cards` runs `CardRewrite` on `maps\mainmenu.map` before the
-   set's items, and `glyphs` runs the icon sets and then `GearRewrite` on
-   each file of `maps\fonts`. `PackageRewrite::observing_fonts` hands each
+   `campaign-cards` adds the cards to `maps\mainmenu.map` before the
+   set's items (`kits::add_cards`, cached in the rewrite's cache under
+   `kits::cards_key`), and `glyphs` runs the icon sets and then the gear
+   on each file of `maps\fonts` (`kits::glyphs`). `PackageRewrite::observing_fonts` hands each
    font file and the font table, as the game is given them, to
    `superbounce_font::Capture::keep`.
    `PackageRewrite::observed` hands
@@ -751,12 +752,12 @@ as its unit: a project is a `map` item, a `ContentKit` is a builder, and
 
 | Package | Items | Replaces |
 |---|---|---|
-| `core` (built, PK8: the `rules` items) | `rules` (the seven retail types), `strings`, `kit: glyphs` (built, PK12: icon fonts, the gear) | `rules::builtin`'s engine constants, `icons::font_rewrite`, `bot_mark::GearRewrite` |
+| `core` (built, PK8: the `rules` items) | `rules` (the seven retail types), `strings`, `kit: glyphs` (built, PK12: icon fonts, the gear) | `rules::builtin`'s engine constants, `Icons::patch_font`, `bot_mark::patch` |
 | `ui` (built, PK5) | `screens`, `screen-edits`; accepts `bitmap` items for art | `content/ui/` holds the design, screen docs and retail edits |
 | `modes` (built, PK8: `variant`, `rules`, `playlist`, `hud`) | `rules` (the community modes, Siege, Firefight's director with its wave sets (built, PK12), which the director script is built from), `variant`, `playlist`, `hud`, `sound` (start lines), `map` (our Firefight and Siege maps, with `ground`) | the rest of the scripts of `rules::builtin` (now `content/modes/rules/`), `community_variants`' table of scripts, `crates/formats/firefight`'s built-in sets, `huds/firefight.rs` |
 | `superbounce` | `rules`, `hud`, `sound` (the announcer clips), `screens` | `hud-kit-core/src/views/superbounce*.rs`' element lists, `art/announcer/` |
 | `pogo` (built, PK4) | `model`, `tag` (the weapons), `sound` (the clips `pogo_sound.rs` plays), `data` (the atlases, the pose set `pogo_pose.rs` reads) | `art/pogo/`, `PogoRewrite`; `content_kit::{kit, mesh, source, texture}` is the `model` builder's code and `inject::add_pogo` the test's reference |
-| `halo1` | `convert` (built, PK10: converter `halo1`, every multiplayer map in both sandboxes and the campaign), `kit: campaign-cards` (built, PK12), `screens` | `h1_import::auto_import` (gone), `CardRewrite` |
+| `halo1` | `convert` (built, PK10: converter `halo1`, every multiplayer map in both sandboxes and the campaign), `kit: campaign-cards` (built, PK12), `screens` | `h1_import::auto_import` (gone), `campaign_cards::add_cards` |
 | `map-pack` (built, PK10: the `convert` item) | `convert` (converter `map-pack`: the nine maps and the title update from the user's Map Pack disc), `playlist` | `mappack_cmd::auto_install` at boot (`h2 import-mappack` and Live's capture still call it), the Map Pack rotations in `hopper/defaults.rs` |
 | `stage` | `map` (`fresh`), `model`, `bitmap` | `content/stage/map.toml` ([content-stage.md](content-stage.md)) |
 | a community mod pack | `map-patch` per map, `[credit]` | a Live mod pack's member manifests ([maps.md](../game/maps.md), "The mod repository") |

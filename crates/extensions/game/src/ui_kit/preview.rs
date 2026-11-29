@@ -103,9 +103,9 @@ impl Fonts {
             if !files.contains_key(name) {
                 // As the game opens it: with the bot mark, the Mods
                 // list's marks and, in the message fonts, the superbounce
-                // medals added (`bot_mark::GearRewrite`).
+                // medals added (`bot_mark::patch`).
                 let raw = read(&format!("/maps/fonts/{name}"))?;
-                let font = crate::bot_mark::GearRewrite::patch(name, &raw).unwrap_or(raw);
+                let font = crate::bot_mark::patch(name, &raw).unwrap_or(raw);
                 files.insert(name.clone(), font);
             }
         }
@@ -113,7 +113,7 @@ impl Fonts {
     }
 
     /// Every font file through `patch`, kept where it gives none (a page
-    /// drawn with extra glyphs, such as `icons::Icons::font_rewrite`'s).
+    /// drawn with extra glyphs, such as `icons::Icons::patch_font`'s).
     pub fn patch(&mut self, patch: impl Fn(&[u8]) -> Option<Vec<u8>>) {
         for bytes in self.files.values_mut() {
             if let Some(new) = patch(bytes) {

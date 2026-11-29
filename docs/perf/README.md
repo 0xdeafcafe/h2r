@@ -52,7 +52,8 @@ What is planned is in [../reviews/2026-11-20-architecture.md](../reviews/2026-11
   first stat, directory listing or read that needs the rewritten map builds
   its picture tags. The reported ten-card rebuild took about 1 s. Subsequent
   boots hash the actual source map and ordered cards, then restore the verified
-  map and tag IDs from `<data>/cache/campaign-cards`.
+  map and tag IDs from the rewrite's cache, `<data>/packages/cache`
+  (`workspace::kits::cards_key`).
 - **Guest loading screen.** The title formats N: (including mainmenu) at boot.
   Shared slots on Z: survive subject to the title’s checks. On a miss, the
   guest copies and checksums the payload, flushes it and publishes the header.

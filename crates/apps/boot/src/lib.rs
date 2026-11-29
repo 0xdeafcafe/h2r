@@ -725,8 +725,7 @@ fn run_configured(
             .collect();
         let mut cards = campaign_cards::read_cards(&opts.data_root, &levels);
         campaign_cards::picker::prepare(&opts.data_root, &opts.disc, &mut cards);
-        campaign_cards::CardRewrite::new(cards, s.cards.clone())
-            .map(|r| r.with_cache(&opts.data_root))
+        workspace::kits::Cards::new(cards, s.cards.clone())
     });
     // The game's content packages: their per-map items and kits through the
     // one rewrite, cached under <data>/packages/cache
@@ -739,11 +738,9 @@ fn run_configured(
     // player options"); the superbounce world labels' font is read from
     // them as served (docs/game/superbounce.md, "Crouch spots in the world").
     #[cfg(feature = "desktop-runtime")]
-    let font_icons: Option<Box<dyn vfs::Rewrite>> = icons
-        .as_ref()
-        .map(|i| Box::new(i.font_rewrite()) as Box<dyn vfs::Rewrite>);
+    let font_icons = icons.clone();
     #[cfg(not(feature = "desktop-runtime"))]
-    let font_icons: Option<Box<dyn vfs::Rewrite>> = None;
+    let font_icons = None;
     let content_packages = packages::at_boot(
         &opts.data_root,
         content_set,

@@ -55,7 +55,8 @@ the playlist's player limit.
    a hole and eight teeth; six below 14 pixels), square, as tall as the
    font's 'H' above the baseline (seven tenths of the ascent without
    one), standing on the baseline with a one-pixel gap before it.
-   `boot::bot_mark::GearRewrite` adds it to **every** file under
+   The `glyphs` kit (`workspace::kits::glyphs`, running
+   `boot::bot_mark::patch`) adds it to **every** file under
    `maps\fonts` as the VFS serves it, after the icon sets
    (`boot::icons`), unless the font has its own U+2699. The font-slot
    audit is therefore not needed for the mark: whichever slot a field

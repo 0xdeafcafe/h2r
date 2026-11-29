@@ -173,12 +173,17 @@ free slots, so they are not reused.
   `<data>/campaigns/halo1/cards/<level>.png`. The picture is the top-left
   139x113 of its `ui\shell\bitmaps\sp_levels` image
   (`h1convert::ui::campaign_card`).
-- **At boot**, `campaign_cards::CardRewrite` reads the cards of the
-  levels listed.
-- **When the VFS first serves `maps\mainmenu.map`**, CardRewrite adds one
-  `bitm` per card. It runs as the `campaign-cards` kit of the `halo1`
-  package (`content/halo1/`) inside `workspace::PackageRewrite`, before
-  the set's other items on mainmenu; the boot gives the rewrite the cards.
+- **At boot**, `campaign_cards::read_cards` reads the cards of the
+  levels listed, and the boot hands them to the rewrite
+  (`workspace::kits::Cards`).
+- **When the VFS first serves `maps\mainmenu.map`**, the `campaign-cards`
+  kit of the `halo1` package (`content/halo1/`) adds one `bitm` per card
+  (`campaign_cards::add_cards`) inside `workspace::PackageRewrite`, before
+  the set's other items on mainmenu. A mainmenu that holds every card's
+  tag already is served as it is. The result and its datum table are kept
+  in the rewrite's cache, `<data>/packages/cache`, under
+  `workspace::kits::cards_key` (the cards' code, the disc's mainmenu and
+  the cards).
   - The disc's map is decomposed with every tag where it was
     (`TagSet::from_map`), and the index is given room for more tags.
   - Each card is scaled to cover 220x207: centred, the overflow cropped,

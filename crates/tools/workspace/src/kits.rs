@@ -14,10 +14,21 @@
 //! which a package does not hold. So [`apply`] only reads the item again,
 //! and [`PackageRewrite`](crate::PackageRewrite) runs the kits of the packages
 //! in the set on the files they are for, with the inputs its boot gave it
-//! ([`KitInputs`]). `changes_map` is false for a kit item.
-use std::collections::BTreeSet;
+//! ([`KitInputs`](crate::KitInputs)): each kit's step is below. `changes_map`
+//! is false for a kit item.
+//!
+//! | Kit | Step | Skipped when | Cached |
+//! |---|---|---|---|
+//! | `campaign-cards` | [`add_cards`] on mainmenu, before the set's items | mainmenu holds every card's `bitm` ([`cards_held`]) | in the rewrite's cache, under [`cards_key`], with the datum table in the receipt |
+//! | `glyphs` | [`glyphs`] on each font file: the icon sets, then the gear and the marks | the font draws them all | no: a font is small |
+use std::collections::{BTreeMap, BTreeSet};
 
+use ::game::bot_mark;
+use ::game::campaign_cards::{self, Added, Card, Table};
+use ::game::icons::Icons;
 use content::package::{Item, Kind, Package};
+use content::{Hasher, Sha256};
+use map::{FourCC, Map};
 use serde::Deserialize;
 
 use crate::build::{Cx, Failure};
@@ -103,4 +114,122 @@ pub fn check(job: &Job<'_>) -> Result<(), Failure> {
 /// a kit that is not ours or a setting it does not have.
 pub fn apply(_cx: &mut Cx<'_>, job: &Job<'_>) -> Result<(), Failure> {
     read(job).map(drop)
+}
+
+// ---- the kits' steps ----
+//
+// What each kit does to the files it is for. The rewrite runs them
+// (`PackageRewrite`; docs/editor/tag-workspace.md, "Kits are build
+// steps"); the transforms are the game's (`game::campaign_cards`,
+// `game::icons`, `game::bot_mark`).
+
+/// `campaign-cards`' input: the level pictures, with the table the level
+/// lists read the cards' datums from (`game::campaigns::extend`).
+pub struct Cards {
+    pub cards: Vec<Card>,
+    pub table: Table,
+}
+
+impl Cards {
+    /// `None` without cards: mainmenu is served as it is.
+    pub fn new(cards: Vec<Card>, table: Table) -> Option<Self> {
+        (!cards.is_empty()).then_some(Self { cards, table })
+    }
+
+    /// Hand the level lists the cards' datums.
+    pub(crate) fn fill(&self, table: BTreeMap<String, u32>) {
+        *self.table.lock().unwrap_or_else(|e| e.into_inner()) = table;
+    }
+}
+
+/// The key mainmenu with the cards is cached under, in the rewrite's cache
+/// beside the packages' maps: the kit, the cards' code
+/// ([`campaign_cards::SOURCE_HASH`]), the disc's mainmenu (`base`, its
+/// SHA-256) and every card, in order.
+pub fn cards_key(base: &Sha256, cards: &[Card]) -> Sha256 {
+    let mut h = Hasher::default();
+    h.update(Kit::CampaignCards.name().as_bytes());
+    h.update(campaign_cards::SOURCE_HASH.as_bytes());
+    let field = |h: &mut Hasher, bytes: &[u8]| {
+        h.update(&(bytes.len() as u64).to_le_bytes());
+        h.update(bytes);
+    };
+    field(&mut h, &base.0);
+    for card in cards {
+        field(&mut h, card.map.as_bytes());
+        field(&mut h, card.name.as_bytes());
+        h.update(&card.width.to_le_bytes());
+        h.update(&card.height.to_le_bytes());
+        field(&mut h, &card.rgba);
+    }
+    h.finish()
+}
+
+/// The datums of the cards `mainmenu` holds already, by level map name:
+/// `Some` when every card's tag is a `bitm` in it, so the map is served as
+/// it is.
+pub(crate) fn cards_held(mainmenu: &[u8], cards: &[Card]) -> Option<BTreeMap<String, u32>> {
+    let map = Map::from_reader(std::io::Cursor::new(mainmenu)).ok()?;
+    cards
+        .iter()
+        .map(|c| {
+            map.tags()
+                .iter()
+                .find(|t| {
+                    t.group == FourCC(*b"bitm")
+                        && t.name
+                            .as_deref()
+                            .is_some_and(|n| n.eq_ignore_ascii_case(&c.name))
+                })
+                .map(|t| (c.map.clone(), t.id.0))
+        })
+        .collect()
+}
+
+/// `mainmenu` with the cards in it ([`campaign_cards::add_cards`]), or
+/// `None`, named on stderr, when they cannot go in.
+pub(crate) fn add_cards(mainmenu: &[u8], cards: &[Card]) -> Option<Added> {
+    let started = std::time::Instant::now();
+    match campaign_cards::add_cards(mainmenu, cards) {
+        Ok(added) => {
+            eprintln!(
+                "campaigns: {} level pictures added to mainmenu{} ({} ms)",
+                added.table.len(),
+                if added.framed {
+                    ", framed as retail's"
+                } else {
+                    ", unframed (the template has no frame)"
+                },
+                started.elapsed().as_millis()
+            );
+            Some(added)
+        }
+        Err(e) => {
+            eprintln!("campaigns: mainmenu left as it is, no level pictures: {e:#}");
+            None
+        }
+    }
+}
+
+/// `glyphs` on the font file `path`: the button icon sets when the boot
+/// has them ([`Icons::patch_font`]), then the gear and the other marks
+/// ([`bot_mark::patch`]). `None` when the font has them all already.
+pub(crate) fn glyphs(path: &str, original: &[u8], icons: Option<&Icons>) -> Option<Vec<u8>> {
+    let mut out = None;
+    if let Some(icons) = icons {
+        out = icons.patch_font(original);
+        if out.is_none() {
+            ::game::log::note(&format!("icons: {path} left as it is"));
+        }
+    }
+    let bytes = out.as_deref().unwrap_or(original);
+    match bot_mark::patch(path, bytes) {
+        Some(gear) => Some(gear),
+        None => {
+            ::game::log::note(&format!(
+                "bot mark: {path} left as it is (a bot's mark draws as a box there)"
+            ));
+            out
+        }
+    }
 }

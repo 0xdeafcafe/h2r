@@ -6,7 +6,7 @@
 //! (`crate::icons`): so no font slot, whichever UI element it serves, is
 //! left without it, and the font-slot trace (keyboard-charset.md, "Which
 //! font draws which field") is not needed for it. The glyph is drawn in
-//! code (`font::gear`); nothing comes from the disc. The same rewrite
+//! code (`font::gear`); nothing comes from the disc. The same patch
 //! adds the Mods list's state marks (`font::mod_marks`: U+2605 new,
 //! U+2713 installed, U+2193 downloading), drawn in code the same way, and
 //! to the two HUD message fonts the superbounce medals (`font::medals`,
@@ -17,58 +17,37 @@
 //! segments") and the Firefight HUD's skull pictures (`font::skulls`,
 //! U+E600..U+E60D; docs/game/firefight.md, "The HUD").
 
-/// Adds the gear to every font file.
-pub struct GearRewrite;
-
-impl GearRewrite {
-    /// The font file `name` (a bare name or its path) with the gear and
-    /// the Mods list's marks (`font::mod_marks`: new, installed,
-    /// downloading), the HUD's direction arrows (`font::arrows`) and the
-    /// charge ring's arcs (`font::ring`) and the Firefight HUD's skull
-    /// pictures (`font::skulls`) added,
-    /// and the superbounce medals for a message font
-    /// (`font::medals::wants_font`), or `None` if it is not a font or draws
-    /// them all already.
-    pub fn patch(name: &str, original: &[u8]) -> Option<Vec<u8>> {
-        let font = font::Font::parse(original).ok()?;
-        let mut add: Vec<font::patch::Replacement> =
-            font::gear::replacement(&font).into_iter().collect();
-        add.extend(font::mod_marks::replacements(&font));
-        add.extend(font::arrows::replacements(&font));
-        add.extend(font::ring::replacements(&font));
-        add.extend(font::skulls::replacements(&font));
-        if font::medals::wants_font(name) {
-            add.extend(font::medals::replacements(&font));
-        }
-        if add.is_empty() {
-            return None;
-        }
-        let out = font::patch::apply(original, &add).ok()?;
-        font::Font::parse(&out).ok()?.validate().ok()?;
-        Some(out)
+/// The font file `name` (a bare name or its path) with the gear and
+/// the Mods list's marks (`font::mod_marks`: new, installed,
+/// downloading), the HUD's direction arrows (`font::arrows`) and the
+/// charge ring's arcs (`font::ring`) and the Firefight HUD's skull
+/// pictures (`font::skulls`) added,
+/// and the superbounce medals for a message font
+/// (`font::medals::wants_font`), or `None` if it is not a font or draws
+/// them all already. The game's fonts get it through the `glyphs` kit
+/// (`workspace::kits`).
+pub fn patch(name: &str, original: &[u8]) -> Option<Vec<u8>> {
+    let font = font::Font::parse(original).ok()?;
+    let mut add: Vec<font::patch::Replacement> =
+        font::gear::replacement(&font).into_iter().collect();
+    add.extend(font::mod_marks::replacements(&font));
+    add.extend(font::arrows::replacements(&font));
+    add.extend(font::ring::replacements(&font));
+    add.extend(font::skulls::replacements(&font));
+    if font::medals::wants_font(name) {
+        add.extend(font::medals::replacements(&font));
     }
-}
-
-impl vfs::Rewrite for GearRewrite {
-    fn wants(&self, path: &str) -> bool {
-        let p = path.to_ascii_lowercase();
-        p.starts_with("maps\\fonts\\") && !p.ends_with(".txt")
+    if add.is_empty() {
+        return None;
     }
-    fn rewrite(&mut self, path: &str, original: &[u8]) -> Option<Vec<u8>> {
-        let out = Self::patch(path, original);
-        if out.is_none() {
-            crate::log::note(&format!(
-                "bot mark: {path} left as it is (a bot's mark draws as a box there)"
-            ));
-        }
-        out
-    }
+    let out = font::patch::apply(original, &add).ok()?;
+    font::Font::parse(&out).ok()?.validate().ok()?;
+    Some(out)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vfs::Rewrite;
 
     /// A font of one blank record every unit maps to.
     fn blank_font() -> Vec<u8> {
@@ -84,12 +63,7 @@ mod tests {
 
     #[test]
     fn every_font_gets_the_gear_once() {
-        let mut r = GearRewrite;
-        assert!(r.wants("maps\\fonts\\conduit-16"));
-        assert!(r.wants("MAPS\\FONTS\\Arial-13"));
-        assert!(!r.wants("maps\\fonts\\font_table.txt"));
-        assert!(!r.wants("maps\\mainmenu.map"));
-        let out = r.rewrite("maps\\fonts\\blank", &blank_font()).unwrap();
+        let out = patch("maps\\fonts\\blank", &blank_font()).unwrap();
         let f = font::Font::parse(&out).unwrap();
         let g = f.glyph(font::gear::GEAR).unwrap();
         // 18 ascent and no 'H': seven tenths, 12 pixels.
@@ -119,8 +93,8 @@ mod tests {
             }
         }
         // A font that has it is left alone.
-        assert_eq!(r.rewrite("maps\\fonts\\again", &out), None);
-        assert_eq!(r.rewrite("maps\\fonts\\junk", b"not a font"), None);
+        assert_eq!(patch("maps\\fonts\\again", &out), None);
+        assert_eq!(patch("maps\\fonts\\junk", b"not a font"), None);
     }
 
     /// The message fonts get the superbounce medals, placed as their own
@@ -137,15 +111,14 @@ mod tests {
             pixels: vec![0xfec7; 24 * 24],
         };
         let with_medal = font::patch::apply(&blank_font(), &[retail]).unwrap();
-        let mut r = GearRewrite;
-        let out = r.rewrite("maps\\fonts\\conduit-13", &with_medal).unwrap();
+        let out = patch("maps\\fonts\\conduit-13", &with_medal).unwrap();
         let f = font::Font::parse(&out).unwrap();
         for (unit, _) in font::medals::MEDALS {
             assert!(font::medals::has_glyph(&f, unit), "U+{unit:04X}");
             let g = f.glyph(unit).unwrap();
             assert_eq!((g.record.width, g.record.advance), (24, 25));
         }
-        let other = r.rewrite("maps\\fonts\\conduit-16", &with_medal).unwrap();
+        let other = patch("maps\\fonts\\conduit-16", &with_medal).unwrap();
         let f = font::Font::parse(&other).unwrap();
         for (unit, _) in font::medals::MEDALS {
             assert!(!font::medals::has_glyph(&f, unit), "U+{unit:04X}");

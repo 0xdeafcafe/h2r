@@ -1,7 +1,6 @@
 use super::*;
 use map::CacheType;
 use map::build::{Block, RawRef, TagPayload};
-use vfs::Rewrite;
 
 /// An invented 8x6 picture in a frame shaped like retail's: a one-pixel
 /// opaque border, the bottom-right corner cut on the diagonal (clear past
@@ -183,27 +182,25 @@ fn a_card_takes_the_template_s_frame_pixel_by_pixel() {
     assert_eq!(tpl.rgba(&mut m).unwrap(), card("a10", 8, 6).rgba);
 }
 
-#[test]
-fn the_rewrite_wants_mainmenu_only_and_fills_the_table() {
-    let table = Table::default();
-    assert!(CardRewrite::new(Vec::new(), table.clone()).is_none());
-    let mut r = CardRewrite::new(vec![card("a10", 2, 2)], table.clone()).unwrap();
-    assert!(r.wants("maps\\MAINMENU.map"));
-    assert!(!r.wants("maps\\shared.map"));
-    assert!(!r.wants("maps\\fonts\\mainmenu.map"));
-    // Not a map: served as it is, the table empty.
-    assert!(r.rewrite(MAINMENU, b"not a map").is_none());
-    assert!(table.lock().unwrap().is_empty());
-    let out = r.rewrite(MAINMENU, &mainmenu()).unwrap();
-    assert!(Map::from_reader(Cursor::new(out)).is_ok());
-    assert_eq!(table.lock().unwrap().keys().collect::<Vec<_>>(), ["a10"]);
-}
-
 #[cfg(feature = "gpu")]
 #[test]
-fn native_bitmap_reads_from_cold_and_cached_mainmenu_resources() {
+fn native_bitmap_reads_mainmenu_resources_with_the_cards() {
     use crate::native_map::open_from_vfs;
     use crate::native_world_glue::decode_first;
+
+    /// Serves mainmenu with the cards, as the `campaign-cards` kit of the
+    /// game's rewrite does (`workspace::kits`).
+    struct Cards(Vec<Card>, Table);
+    impl vfs::Rewrite for Cards {
+        fn wants(&self, path: &str) -> bool {
+            path.eq_ignore_ascii_case(MAINMENU)
+        }
+        fn rewrite(&mut self, _path: &str, original: &[u8]) -> Option<Vec<u8>> {
+            let added = add_cards(original, &self.0).ok()?;
+            *self.1.lock().unwrap() = added.table;
+            Some(added.map)
+        }
+    }
 
     struct Temp(std::path::PathBuf);
     impl Drop for Temp {
@@ -247,13 +244,10 @@ fn native_bitmap_reads_from_cold_and_cached_mainmenu_resources() {
     std::fs::write(maps.join("level.map"), level.build().unwrap().0).unwrap();
 
     let data = dir.0.join("data");
-    let disk_cache = data.join("cache/campaign-cards");
     let picture = card("level", 8, 6);
     let check_mount = || {
         let table = Table::default();
-        let rewrite = CardRewrite::new(vec![picture.clone()], table.clone())
-            .unwrap()
-            .with_cache(&data);
+        let rewrite = Cards(vec![picture.clone()], table.clone());
         let config = vfs::Config::new(data.clone(), 0x4D530064);
         let mut vfs = crate::map_override::mount(config, &disc, Some(rewrite), None, &[]).unwrap();
         let source = vfs.file_source(r"\Device\CdRom0\maps\mainmenu.map");
@@ -272,80 +266,9 @@ fn native_bitmap_reads_from_cold_and_cached_mainmenu_resources() {
         card_id
     };
 
-    assert!(!disk_cache.exists());
-    let cold_id = check_mount();
-    let disk_key = cache::key(&menu, std::slice::from_ref(&picture));
-    let cached = cache::load(&disk_cache, disk_key).unwrap();
-    assert_eq!(cached.table["level"], cold_id.0);
-    assert_eq!(check_mount(), cold_id);
-}
-
-#[test]
-fn cached_rewrite_restores_the_map_and_table_and_recovers_from_damage() {
-    let dir = std::env::temp_dir().join(format!("menu-rewrite-{}", std::process::id()));
-    let cache_path = dir.join("cache/campaign-cards");
-    let original = mainmenu();
-    let cards = vec![card("a10", 2, 2), card("b30", 3, 3)];
-    let key = cache::key(&original, &cards);
-    let expected = add_cards(&original, &cards).unwrap();
-    let rewrite = || {
-        let table = Table::default();
-        let mut r = CardRewrite::new(cards.clone(), table.clone())
-            .unwrap()
-            .with_cache(&dir);
-        let bytes = r.rewrite(MAINMENU, &original).unwrap();
-        assert_eq!(bytes, expected.map);
-        assert_eq!(*table.lock().unwrap(), expected.table);
-    };
-    let _ = std::fs::remove_dir_all(&dir);
-    rewrite();
-    let saved = std::fs::read(&cache_path).unwrap();
-    assert!(cache::load(&cache_path, cache::key(&original, &cards[..1])).is_none());
-    assert!(cache::load(&cache_path, cache::key(b"changed menu", &cards)).is_none());
-    let hit = cache::load(&cache_path, key).unwrap();
-    assert_eq!(hit.map, expected.map);
-    assert_eq!(hit.table, expected.table);
-    assert_eq!(hit.framed, expected.framed);
-    rewrite();
-
-    for index in [64, saved.len() - 5] {
-        let mut damaged = saved.clone();
-        damaged[index] ^= 1;
-        std::fs::write(&cache_path, damaged).unwrap();
-        assert!(cache::load(&cache_path, key).is_none());
-        rewrite();
-    }
-    std::fs::write(&cache_path, &saved[..40]).unwrap();
-    assert!(cache::load(&cache_path, key).is_none());
-    rewrite();
-    assert_eq!(std::fs::read(&cache_path).unwrap(), saved);
-    // A read-only or unusable cache must still serve the rebuilt map and IDs.
-    std::fs::remove_file(&cache_path).unwrap();
-    std::fs::create_dir(&cache_path).unwrap();
-    rewrite();
-    std::fs::remove_dir_all(dir).unwrap();
-}
-
-#[test]
-fn every_rewrite_input_changes_the_cache_key() {
-    let cards = vec![card("a10", 3, 2), card("b30", 2, 3)];
-    let key = cache::key(b"menu", &cards);
-    assert_ne!(key, cache::key(b"Menu", &cards));
-    assert_ne!(key, cache::key(b"menu", &cards[..1]));
-    let mut changed = cards.clone();
-    changed.reverse();
-    assert_ne!(key, cache::key(b"menu", &changed));
-    for change in 0..5 {
-        let mut changed = cards.clone();
-        match change {
-            0 => changed[0].name.push('z'),
-            1 => changed[0].map.push('z'),
-            2 => changed[0].width += 1,
-            3 => changed[0].height += 1,
-            _ => changed[0].rgba[0] ^= 1,
-        }
-        assert_ne!(key, cache::key(b"menu", &changed));
-    }
+    let id = check_mount();
+    // The same cards, the same datum.
+    assert_eq!(check_mount(), id);
 }
 
 #[test]

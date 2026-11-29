@@ -9,17 +9,18 @@
 //! as `<data>/campaigns/<key>/cards/<map>.png`, `h1convert::ui`). The
 //! campaign picker supplies one additional card per game with art ([`picker`]).
 //!
-//! The VFS serves mainmenu with the cards as new tags
-//! ([`CardRewrite`], a `vfs::Rewrite` like the button icons' font rewrite):
-//! the disc's map decomposed (`TagSet::from_map`, every tag where it was),
+//! The VFS serves mainmenu with the cards as new tags ([`add_cards`], which
+//! the `campaign-cards` kit of the game's one rewrite runs,
+//! `workspace::kits`): the disc's map decomposed (`TagSet::from_map`, every tag where it was),
 //! the index given room for more (and the tag-memory bound, which retail
 //! mainmenu already meets, lifted for a few kilobytes), one `bitm` per
 //! card shaped like
 //! `campaign0` ([`TEMPLATE`]; `tags::rgba_bitmap`), scaled to cover its
 //! 220x207, put in the template's frame ([`framed`]: retail's frame is in
 //! each picture's pixels, not drawn by the screen), and the map built
-//! again. A host cache keeps the rewritten map and its table together across boots.
-//! The free slots' bitmaps are left alone.
+//! again. The rewrite's cache (`<data>/packages/cache`) keeps the rewritten
+//! map and its table together across boots, keyed by [`SOURCE_HASH`], the
+//! disc's mainmenu and the cards. The free slots' bitmaps are left alone.
 //! Each card's datum goes into a table the level lists read
 //! (`campaigns::extend`). The rebuilt map's checksum is the builder's; the
 //! cache copy's compare at `0x214616` (the header checksum's one reader,
@@ -27,7 +28,7 @@
 
 use std::collections::BTreeMap;
 use std::io::{BufReader, Cursor};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use anyhow::{Context, Result, bail};
@@ -35,8 +36,12 @@ use map::build::TagSet;
 use map::{FourCC, Map, TagId};
 use tags::rgba_bitmap::{self, Template};
 
-mod cache;
 pub mod picker;
+
+/// FNV-1a over this module, the map writer and the tag encoders it calls
+/// (`build.rs`): a cached mainmenu with the cards is built again whenever
+/// one of them changes.
+pub const SOURCE_HASH: &str = env!("CAMPAIGN_CARDS_SOURCE_HASH");
 
 /// The map the level select lives in, as the VFS names it.
 pub const MAINMENU: &str = "maps\\mainmenu.map";
@@ -236,74 +241,6 @@ pub fn add_cards(mainmenu: &[u8], cards: &[Card]) -> Result<Added> {
         table,
         framed: frame.is_some(),
     })
-}
-
-/// Serves mainmenu with the cards in it (see the module docs), and fills
-/// the table the level lists read.
-pub struct CardRewrite {
-    cards: Vec<Card>,
-    table: Table,
-    cache: Option<PathBuf>,
-}
-
-impl CardRewrite {
-    /// `None` without cards: mainmenu is served as it is.
-    pub fn new(cards: Vec<Card>, table: Table) -> Option<Self> {
-        (!cards.is_empty()).then_some(Self {
-            cards,
-            table,
-            cache: None,
-        })
-    }
-
-    /// Keep one verified rewrite across boots, outside the mounted partitions.
-    pub fn with_cache(mut self, data_root: &Path) -> Self {
-        self.cache = Some(data_root.join("cache").join("campaign-cards"));
-        self
-    }
-}
-
-impl vfs::Rewrite for CardRewrite {
-    fn wants(&self, path: &str) -> bool {
-        path.eq_ignore_ascii_case(MAINMENU)
-    }
-    fn rewrite(&mut self, _path: &str, original: &[u8]) -> Option<Vec<u8>> {
-        let started = std::time::Instant::now();
-        let key = self.cache.as_ref().map(|_| cache::key(original, &self.cards));
-        if let Some((path, key)) = self.cache.as_ref().zip(key)
-            && let Some(added) = cache::load(path, key)
-        {
-            eprintln!(
-                "campaigns: {} level pictures from cache ({} ms)",
-                added.table.len(),
-                started.elapsed().as_millis()
-            );
-            *self.table.lock().unwrap_or_else(|e| e.into_inner()) = added.table;
-            return Some(added.map);
-        }
-        match add_cards(original, &self.cards) {
-            Ok(added) => {
-                if let Some((path, key)) = self.cache.as_ref().zip(key)
-                    && let Err(e) = cache::store(path, key, &added)
-                {
-                    eprintln!("campaigns: could not cache level pictures: {e}");
-                }
-                let Added { map, table, framed } = added;
-                eprintln!(
-                    "campaigns: {} level pictures added to mainmenu{} ({} ms)",
-                    table.len(),
-                    if framed { ", framed as retail's" } else { ", unframed (the template has no frame)" },
-                    started.elapsed().as_millis()
-                );
-                *self.table.lock().unwrap_or_else(|e| e.into_inner()) = table;
-                Some(map)
-            }
-            Err(e) => {
-                eprintln!("campaigns: mainmenu left as it is, no level pictures: {e:#}");
-                None
-            }
-        }
-    }
 }
 
 #[cfg(test)]

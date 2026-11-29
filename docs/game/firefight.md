@@ -1610,7 +1610,7 @@ and the pips, one line lower.
 strokes the skull menu's model picture also uses, `game::skull_glyphs`);
 `font::skulls` rasterises the seven slots' skulls to 14 px, off faint and on
 lit, at U+E600 to U+E60D, and the font rewrite adds them to every font file
-(`bot_mark::GearRewrite`), as it adds the charge ring
+(`bot_mark::patch`, the `glyphs` kit), as it adds the charge ring
 (`skull_pictures_come_from_our_strokes`). The pips are ours too
 (`font::skulls::Pip`, U+E60E to U+E611: a disc for a round, five discs in a
 leaning row for a wave's bar; `a_pip_is_a_circle_or_a_slanted_bar_off_or_on`).
