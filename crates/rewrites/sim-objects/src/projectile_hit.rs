@@ -37,6 +37,7 @@ use crate::damage::guest::GuestMem;
 pub mod aim;
 pub mod damage;
 pub mod fpu;
+pub mod impact;
 
 pub(crate) const NONE: u32 = u32::MAX;
 
