@@ -2316,3 +2316,77 @@ fn particle_append_and_views_match_lifted() {
         assert_eq!(cpu.gpr[4], STACK + 4, "system view case {case}: ret");
     }
 }
+
+// ---------------------------------------------------------------------------
+// The surface test `0x11c120` and its mode switch `0x178020`
+// (`sim_effects::visibility::{under_surface, surface_allows}`) against the
+// lifted functions: seeded clusters, plane bytes and planes.
+// ---------------------------------------------------------------------------
+
+const SURF_GLOBALS: u32 = 0x0068_f000;
+const SURF_CLUSTERS: u32 = 0x0069_0000;
+const SURF_PLANES: u32 = 0x0069_1000;
+const SURF_LOCATION: u32 = 0x0069_2000;
+const SURF_POINT: u32 = 0x0069_2100;
+const SURF_OUT: u32 = 0x0069_2200;
+
+#[test]
+fn surface_tests_match_lifted() {
+    use sim_effects::visibility;
+    let Some(image) = lifted::image::Image::get() else { return };
+    let mut code = image.original();
+    for base in [0x0011_c120, 0x0017_8020] {
+        code.prime(base);
+    }
+    let mut rng = lifted::image::Rng(0x5eed_0011_c120);
+    let floats = [0.0f32, 1.0, -1.0, 0.5, -2.5, 10.0, 1e-30].map(f32::to_bits);
+    for case in 0..256u32 {
+        let mut base = image.ram.clone();
+        base.bytes.truncate(RAM);
+        word(&mut base, 0x004e_0348, SURF_GLOBALS);
+        word(&mut base, SURF_GLOBALS + 0xa0, SURF_CLUSTERS);
+        word(&mut base, SURF_GLOBALS + 0x68, SURF_PLANES);
+        for c in 0..4 {
+            put8(&mut base, SURF_CLUSTERS + c * 0xb0 + 0x70, pick(&mut rng, &[0xff, 0, 1, 3, 0x80, 0x81, 0x83]) as u8);
+        }
+        for p in 0..4 {
+            let at = SURF_PLANES + p * 0x18;
+            put16(&mut base, at + 2, pick(&mut rng, &[0xffff, 7, 0x1234]) as u16);
+            for o in [4, 8, 0xc, 0x10] {
+                word(&mut base, at + o, if case % 13 == 12 && o == 8 { 0x7fc0_0000 } else { pick(&mut rng, &floats) });
+            }
+        }
+        put16(&mut base, SURF_LOCATION + 4, pick(&mut rng, &[0xffff, 0, 1, 2, 3]) as u16);
+        for o in [0, 4, 8] {
+            word(&mut base, SURF_POINT + o, pick(&mut rng, &floats));
+        }
+        put16(&mut base, SURF_OUT, 0xabcd);
+        let junk = [rng.u32(), rng.u32(), rng.u32(), rng.u32()];
+
+        // 11c120 (ecx: location, edi: point, stack: out or 0) -> al, ret 4.
+        let out = if case % 3 == 0 { 0 } else { SURF_OUT };
+        let (mut a, mut b) = (base.clone(), base.clone());
+        word(&mut a, STACK, EXIT);
+        word(&mut a, STACK + 4, out);
+        let mut cpu = event_cpu(0x0011_c120, [junk[0], SURF_LOCATION, junk[1], junk[2], STACK, junk[3], 0x5151, SURF_POINT]);
+        run_lifted(&mut code, &mut cpu, &mut a, "surface", case);
+        assert_eq!(cpu.gpr[4], STACK + 8, "surface case {case}: ret 4");
+        let got = kernel_ok("surface", case, visibility::under_surface(&View(&mut b), SURF_LOCATION, SURF_POINT));
+        assert_eq!(u32::from(got.is_some()), cpu.gpr[0] & 0xff, "surface case {case}: al");
+        if let (Some(w), true) = (got, out != 0) {
+            put16(&mut b, out, w);
+        }
+        same_memory(&a, &b, "surface", case);
+
+        // 178020 (ax: mode, ecx: location, edx: point) -> al.
+        let mode = rng.below(4) as u16;
+        let mut a = base.clone();
+        word(&mut a, STACK, EXIT);
+        let mut cpu = event_cpu(0x0017_8020, [(junk[0] & 0xffff_0000) | u32::from(mode), SURF_LOCATION, SURF_POINT, junk[2], STACK, junk[3], 0x5151, 0xe37]);
+        run_lifted(&mut code, &mut cpu, &mut a, "surface mode", case);
+        assert_eq!(cpu.gpr[4], STACK + 4, "surface mode case {case}: ret");
+        let got = kernel_ok("surface mode", case, visibility::surface_allows(&View(&mut base.clone()), mode as i16, SURF_LOCATION, SURF_POINT));
+        assert_eq!(u32::from(got), cpu.gpr[0] & 0xff, "surface mode case {case}: al");
+        same_memory(&a, &base, "surface mode", case);
+    }
+}
