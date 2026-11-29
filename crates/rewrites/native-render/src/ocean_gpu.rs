@@ -177,7 +177,7 @@ pub struct OceanInputs<'a> {
 /// bump matrices and fog colour, and the target stages' texel scale. An
 /// animated stage image is an error: the set binds the compiled ones.
 pub fn uniforms(p: &OceanProgram, i: &OceanInputs<'_>) -> Result<(VertexUniforms, PixelUniforms), String> {
-    let (vertex, pixel, frames) = animated_blocks(&p.pass, i.time)?;
+    let (vertex, pixel, frames) = animated_blocks(&p.pass, i.time, None)?;
     if let Some(n) = frames.iter().position(Option::is_some) {
         return Err(format!("stage {n} animates its bitmap's frame"));
     }

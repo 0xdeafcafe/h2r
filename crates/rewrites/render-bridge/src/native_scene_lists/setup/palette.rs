@@ -4,6 +4,7 @@
 use native_render::model::{NODE_MATRIX_SIZE, NodeMatrix};
 use native_render::object_nodes::{BLOCK_MATRICES, MATRIX_STRIDE, NODE_BLOCKS};
 
+use super::adjust;
 use super::overlay;
 use super::residency;
 use super::staged::Staged;
@@ -165,6 +166,9 @@ fn blend(m: &dyn GuestMemory, matrix_rows: &[Matrix], blend: u32, entry: u32) ->
 
 pub(super) fn object_pose(
     m: &mut Staged<'_>,
+    tags: u32,
+    objects: Pool,
+    handle: u32,
     model: u32,
     body: u32,
     slot: u32,
@@ -173,6 +177,7 @@ pub(super) fn object_pose(
     sections: &[u8],
 ) -> Result<u32> {
     let mut speaks = false;
+    let mut adjusts = false;
     if m.u16(at(body, 0x112)?)? != u16::MAX && m.u8(at(body, 0xb3)?)? == 0 {
         // The animation helper can clear the dirty bit and evaluate a pose.
         // Otherwise it returns the node pointer it was passed. A biped
@@ -193,9 +198,7 @@ pub(super) fn object_pose(
         // Bipeds and vehicles (`0x000bd7ca`).
         if m.u8(at(slot, 3)?)? <= 1 {
             speaks = speaking(m, body)?;
-            if adjusts_unit_nodes(m, body, definition)? {
-                return refuse(PaletteRefusal::UnitNodeAdjustments);
-            }
+            adjusts = adjusts_unit_nodes(m, body, definition)?;
         }
     }
     let nodes = m.u32(at(model, 0x48)?)?;
@@ -213,10 +216,14 @@ pub(super) fn object_pose(
             nodes,
         });
     }
-    let pose = at(body, position as u32)?;
+    let mut pose = at(body, position as u32)?;
     if speaks {
         // Display only: the copy is drawn, the sim's pose is not written.
-        return overlay::apply(m, &mut overlay::Kernel, body, model, hlmt, pose);
+        pose = overlay::apply(m, &mut overlay::Kernel, body, model, hlmt, pose)?;
+    }
+    if adjusts {
+        // The pose tail, after the overlay (`0x000bd934`): display only too.
+        pose = adjust::apply(m, tags, objects, handle, body, hlmt, nodes, pose)?;
     }
     Ok(pose)
 }
@@ -230,8 +237,8 @@ pub(super) fn state_block(m: &dyn GuestMemory, body: u32, field: u16) -> Result<
     at(body, offset as u32)
 }
 
-// After the unit overlays, the unit pose tail (0x000bd934) can still
-// write two individual matrices. Its predicate is 0x00113260.
+// After the unit overlays, the unit pose tail (0x000bd934, `adjust`) can
+// still turn two individual matrices. Its predicate is 0x00113260.
 pub(super) const UNIT_NODE_ADJUSTMENTS_ENABLED: u32 = 0x0046_86a4;
 
 fn adjusts_unit_nodes(m: &dyn GuestMemory, body: u32, definition: u32) -> Result<bool> {

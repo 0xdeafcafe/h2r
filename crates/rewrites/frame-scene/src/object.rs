@@ -23,6 +23,50 @@ pub struct Lighting {
     /// did not finish (unreadable memory, a cycle): inputs 40 and 37 are
     /// then not given.
     pub root: Option<u32>,
+    /// The object's function values a shader's animated properties name
+    /// (`0x0001b230` asks the lighting's callback `+4` with the lighting
+    /// `+0`'s object); empty where none were evaluated.
+    pub functions: FunctionValues,
+}
+
+/// Most names one lighting carries: the distinct function inputs of the
+/// shaders its object's parts draw with.
+pub const FUNCTION_NAMES: usize = 24;
+
+/// Function values by name, as the object's lighting callback answers
+/// them (`0x000be8b0`: `0x000bab40`'s value, or 0 when it answers false).
+/// A fixed table so [`Lighting`] stays a plain copy.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct FunctionValues {
+    len: u8,
+    /// (name, f32 bits), the first `len` in use.
+    entries: [(u32, u32); FUNCTION_NAMES],
+}
+
+impl FunctionValues {
+    /// Adds `name`'s value; `false` when the table is full (the name is
+    /// then not given). A name already held keeps its first value.
+    pub fn insert(&mut self, name: u32, value: f32) -> bool {
+        if self.get(name).is_some() {
+            return true;
+        }
+        let at = usize::from(self.len);
+        if at == FUNCTION_NAMES {
+            return false;
+        }
+        self.entries[at] = (name, value.to_bits());
+        self.len += 1;
+        true
+    }
+
+    /// `name`'s value, when it was evaluated.
+    pub fn get(&self, name: u32) -> Option<f32> {
+        self.entries[..usize::from(self.len)].iter().find(|e| e.0 == name).map(|e| f32::from_bits(e.1))
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
+    }
 }
 
 impl Lighting {
@@ -97,4 +141,27 @@ pub enum Owner {
     Cluster(u32),
     /// An instanced-geometry placement, by index in `sbsp+0x140`.
     Instance(u32),
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn function_values_are_found_by_name_and_the_first_value_stays() {
+        let mut f = FunctionValues::default();
+        assert!(f.is_empty() && f.get(7).is_none());
+        assert!(f.insert(7, 0.5) && f.insert(9, 2.0) && f.insert(7, 3.0));
+        assert_eq!((f.get(7), f.get(9), f.get(8)), (Some(0.5), Some(2.0), None));
+    }
+
+    #[test]
+    fn a_full_table_does_not_take_another_name() {
+        let mut f = FunctionValues::default();
+        for name in 0..FUNCTION_NAMES as u32 {
+            assert!(f.insert(name + 1, 1.0));
+        }
+        assert!(!f.insert(1000, 1.0) && f.get(1000).is_none());
+        assert!(f.insert(1, 9.0), "a name already held is still taken");
+    }
 }

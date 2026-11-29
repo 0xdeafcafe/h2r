@@ -115,6 +115,15 @@ pub mod model_gpu;
 pub mod model_load;
 #[cfg(feature = "gpu")]
 pub mod object_program;
+
+/// The object pass memo's counters (`native_object_pass_compiled`,
+/// `native_object_pass_reused`); none without the `gpu` feature.
+pub fn object_pass_memo_counters() -> Vec<(&'static str, u64)> {
+    #[cfg(feature = "gpu")]
+    return object_program::pass_memo_counters().collect();
+    #[cfg(not(feature = "gpu"))]
+    Vec::new()
+}
 #[cfg(feature = "gpu")]
 pub mod object_program_gpu;
 #[cfg(feature = "gpu")]

@@ -2285,7 +2285,7 @@ fn plan_layer_part_at_entry<'a>(
             .flatten()
             .ok_or(R::Implementation)?;
         let compiled = pass_of(program).ok_or(R::Program)?;
-        let (vertex_base, pixel_base, frames) = animated_blocks(compiled, pass.inputs.time).map_err(R::Animation)?;
+        let (vertex_base, pixel_base, frames) = animated_blocks(compiled, pass.inputs.time, item.lighting.as_ref()).map_err(R::Animation)?;
         let mut vertex = object_vertex_uniforms(&vertex_base, &compiled.implementation, &inputs, rows, p.decompression).map_err(R::Constants)?;
         if matches!(layer, 1 | 17) && let Some(c18) = c18 {
             c18.apply(compiled, &mut vertex).map_err(R::Constants)?;
@@ -2491,7 +2491,7 @@ fn plan_indexed_part<'a>(
     let ranges = part_ranges(&p.indices, p.subparts.as_ref(), p.listed.as_ref(), frame.strip, frame.subparts)?;
     let defaults = frame.defaults.ok_or("the inputs' defaults do not read")?;
     let inputs = ObjectInputs { layer: None, lighting: frame.lighting, defaults: &defaults, shader: p.shader };
-    let (vertex_base, pixel_base, frames) = animated_blocks(pass, frame.time)?;
+    let (vertex_base, pixel_base, frames) = animated_blocks(pass, frame.time, frame.lighting)?;
     let mut vertex = object_vertex_uniforms(&vertex_base, &pass.implementation, &inputs, rows, p.decompression)?;
     let mut pixel = object_pixel_uniforms(&pixel_base, &pass.implementation, &inputs)?;
     with_structure_parameters(pass, frame.structure, &mut vertex, &mut pixel)?;
@@ -3782,7 +3782,7 @@ mod tests {
             definition: 2,
             nodes: Vec::new(),
             sphere: ([0.0; 3], 1.0),
-            lighting: Some(Lighting { words: [0u32; 30], root: Some(0) }),
+            lighting: Some(Lighting { words: [0u32; 30], root: Some(0), functions: Default::default() }),
             defaults: Some(Default::default()),
         }
     }
@@ -4354,7 +4354,7 @@ mod tests {
         let instance = frame_scene::InstanceKey(7);
         let item = LayerItem {
             slot: 0, key: ItemKey { shader: shader.0, ..key(4, 0, 0) }, level: 0, pass: 0, owner: LayerOwner::Object(instance),
-            model: 1, rows: 0..3, lighting: Some(Lighting { words: [0; 30], root: Some(0.5f32.to_bits()) }),
+            model: 1, rows: 0..3, lighting: Some(Lighting { words: [0; 30], root: Some(0.5f32.to_bits()), functions: Default::default() }),
             flags: PartFlags::NONE, subparts: None, refusal: None, prt: None,
         };
         let layer_pass = LayerPass {
@@ -4522,7 +4522,7 @@ mod tests {
             level: 0, pass: 0, owner: LayerOwner::Object(InstanceKey(1)),
             model: 0xe100_0001,
             rows: 0..3,
-            lighting: Some(Lighting { words: [0u32; 30], root: Some(0) }),
+            lighting: Some(Lighting { words: [0u32; 30], root: Some(0), functions: Default::default() }),
             flags: PartFlags::NONE,
             subparts: None,
             refusal: None,
@@ -4738,7 +4738,7 @@ mod tests {
             owner: LayerOwner::Object(InstanceKey(1)),
             model: 0xe100_0001,
             rows: 0..3,
-            lighting: Some(Lighting { words: [0u32; 30], root: Some(0) }),
+            lighting: Some(Lighting { words: [0u32; 30], root: Some(0), functions: Default::default() }),
             flags: PartFlags::NONE,
             subparts: None,
             refusal: None,

@@ -439,8 +439,9 @@ enum PaletteRefusal {
     /// The overlay's rebuild (`0x000bd897`) names a parent outside the
     /// records, or its arithmetic raises an unmasked exception.
     OverlayRebuild,
-    /// The unit pose tail (`0x000bd934`, predicate `0x00113260`) writes
-    /// individual node matrices at setup time.
+    /// The unit pose tail's node adjustments (`0x000bd934`, `0x001132f0`;
+    /// `setup::adjust`) raised an unmasked SSE exception, or the marker's
+    /// group holds more groups or instances than the lookup gathers.
     UnitNodeAdjustments,
     /// A unit's state block offset at body `+field` is negative.
     StateOffset { field: u16, offset: i16 },
@@ -536,7 +537,7 @@ impl std::fmt::Debug for PaletteRefusal {
                 f,
                 "overlay rebuild (0xbd897): a parent outside the records or an unmasked exception"
             ),
-            Self::UnitNodeAdjustments => write!(f, "unit node adjustments (0x113260)"),
+            Self::UnitNodeAdjustments => write!(f, "unit node adjustments (0x1132f0)"),
             Self::StateOffset { field, offset } => write!(f, "body +{field:#x}: offset {offset}"),
             Self::PoseBlock {
                 position,
