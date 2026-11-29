@@ -19,6 +19,7 @@ use sim_core::det;
 use std::sync::Arc;
 
 pub mod bsp_switch;
+pub mod plane;
 pub mod display_layout;
 pub mod locations;
 pub mod model_postprocess;

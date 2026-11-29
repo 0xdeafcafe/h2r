@@ -28,6 +28,8 @@ pub mod mem;
 pub mod mopp;
 #[cfg(feature = "runtime-glue")]
 pub mod preflight;
+#[cfg(feature = "runtime-glue")]
+pub mod replay;
 pub mod queries;
 #[cfg(feature = "runtime-glue")]
 pub mod source_audit;

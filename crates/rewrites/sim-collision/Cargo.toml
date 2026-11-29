@@ -11,6 +11,8 @@ host-dirs.workspace = true
 memmap2 = "0.9"
 sha2.workspace = true
 sim-core.workspace = true
+# The lifter's own x87 instruction helpers, for the ports' x87 sequences.
+x87.workspace = true
 # The MOPP bit model: opcode helpers for the decoder, and the oracle the
 # box query is tested against (`mopp::boxvm`).
 mopp = { path = "../../formats/mopp" }

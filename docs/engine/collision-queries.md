@@ -77,6 +77,27 @@ replays the stack probe `0x320560` inline and widens its radius on the
 x87 stack (`fld`, `fadd`, `fstp`) under the guest's control word. The
 sphere contact solver `0x16a8e0` has no port; its guest body runs.
 
+### Structure location helpers
+
+The helpers beside `COLLISION_LOCATION` are register-exact bodies in
+`sim-collision/src/clusters/abi/locations.rs`, installed by
+`sim-bridge/src/collision_locations.rs`; their cases are in
+`engine/tests/sim_collision_differential/locations.rs`.
+
+| Entry | Point | ABI | Body |
+|---|---|---|---|
+| `0x11be50` | `STRUCTURE_BSP_RESET` | `0x122af0`, then the published pointers clear | `structure_reset` |
+| `0x11be90` | `COLLISION_LOCATION_FROM_LEAF` | `eax` out, `ecx` leaf | `location_from_leaf` |
+| `0x11bf30` | `LOCATION_CLUSTER_TAG_BIT` | `eax` location; `al` | `cluster_tag_bit` |
+| `0x11bf90` | `COLLISION_POINT_RAISE_TO_LEAF` | `edx` point; `al`; calls `0x14a280` | `point_raise` |
+| `0x11bff0` | `COLLISION_LEAF_CLUSTER` | `eax` leaf; `eax` | `leaf_cluster` |
+| `0x11c010` | `COLLISION_CLUSTER_MATRIX_BIT` | `ecx` column; stack: row; `al`, `ret 4` | `cluster_matrix_bit` |
+| `0x11c050` | `LOCATION_CLUSTER_BIT_A` | `eax` location; `al` | `location_bit_a` |
+| `0x11c080` | `LOCATION_CLUSTER_BIT_B` | `eax` location; `al` | `location_bit_b` |
+| `0x11c0b0` | `COLLISION_NAME_INDEX` | `ecx` block; stack: name; `eax`, `ret 4` | `name_index` |
+| `0x11c120` | `LOCATION_PLANE_TEST` | `ecx` location, `edi` point; stack: out; `al`, `ret 4` | `plane_test` |
+| `0x11c380` | `STRUCTURE_PLACEMENT_APPLY` | `eax` index, `ebx` destination; `al`; calls `0x16da90`, `0x1420f0`, `0x142a60` | `placement_apply` |
+
 ### Entry B
 
 The guest saves EDI, then reads the `u16` at `0x4686c4` (the active structure BSP index).
