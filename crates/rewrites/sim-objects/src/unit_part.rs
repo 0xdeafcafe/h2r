@@ -134,6 +134,11 @@ guest_layout::record! {
         /// the hold.
         ramp_a @ 0x208: f32,
         ramp_b @ 0x20c: f32,
+        /// The offset from the body of the unit's channels block (a signed
+        /// distance; `111650`): its flags byte, the second channel's
+        /// state at `+0x9c`, the third's at `+0xbc` and the first's at
+        /// `+0xdc` ([`anim_channels`](crate::anim_channels)).
+        channels_offset @ 0x212: i16,
         /// The offset from the body of the unit's dialogue block (a signed
         /// distance; `114c60`).
         dialogue_offset @ 0x216: i16,

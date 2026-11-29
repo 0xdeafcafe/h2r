@@ -35,7 +35,6 @@ pub mod functions;
 // Slice 11: the small type updates.
 pub(crate) mod alu;
 mod bloc;
-mod creature;
 mod device;
 mod item;
 mod machine;
@@ -64,8 +63,8 @@ mod unit_state;
 // Slice 6c: the rest of the unit update.
 mod unit_anim;
 mod unit_rest;
-// Slice 7a: the biped update; slice 7b its post-physics update
-// (`biped::post`).
+// Slice 7a: the biped update (its post-physics update is a typed entry:
+// `sim_bridge::sim_biped`).
 mod biped;
 // The walks, the per-object updates and the multiplayer types' callbacks
 // in Rust, always.
@@ -186,8 +185,6 @@ pub const BODIES: &[Body] = &[
     Body { point: &points::MACHINE_SLOT_48, sites: &[], run: machine::machine_slot_48 },
     Body { point: &points::PROJECTILE_UPDATE, sites: &projectile::PROJECTILE_SITES, run: projectile::projectile_update },
     Body { point: &points::CRATE_UPDATE, sites: &bloc::CRATE_SITES, run: bloc::crate_update },
-    Body { point: &points::CREATURE_UPDATE, sites: &creature::CREATURE_SITES, run: creature::creature_update },
-    Body { point: &points::CREATURE_POST_UPDATE, sites: &creature::CREATURE_POST_SITES, run: creature::creature_post_update },
     // Slice 11, the projectile step `f8eb0`: fused into `f8de0`'s call.
     Body { point: &points::PROJECTILE_STEP, sites: &projectile_step::STEP_SITES, run: projectile_step::projectile_step },
     // Slice 4: the post-update shell (`bc820`'s callees: the component
@@ -229,27 +226,9 @@ pub const BODIES: &[Body] = &[
     // the part of its tree that is ported (`biped`).
     Body { point: &points::BIPED_UPDATE, sites: &biped::UPDATE_SITES, run: biped::biped_update },
     Body { point: &points::OBJECT_CARRIER, sites: &[], run: biped::carrier },
-    Body { point: &points::BIPED_TIMER_UPDATE, sites: &biped::TIMER_SITES, run: biped::timer_update },
     Body { point: &points::GAME_SECONDS_TO_TICKS, sites: &[], run: biped::seconds_to_ticks },
-    Body { point: &points::UNIT_ACTIONS_UPDATE, sites: &biped::ACTIONS_SITES, run: biped::actions_update },
-    Body { point: &points::BIPED_ACTION, sites: &biped::ACTION_SITES, run: biped::action },
     Body { point: &points::BIPED_ANIMATION_KIND, sites: &[], run: biped::animation_kind },
     Body { point: &points::BIPED_AIRBORNE_TEST, sites: &[], run: biped::airborne_test },
-    Body { point: &points::BIPED_FALL_UPDATE, sites: &biped::FALL_SITES, run: biped::fall_update },
-    Body { point: &points::BIPED_ANIMATION_STATE_UPDATE, sites: &biped::STATE_SITES, run: biped::animation_state },
-    Body { point: &points::BIPED_LOOK_UPDATE, sites: &biped::LOOK_SITES, run: biped::look_update },
-    // Slice 7b: the biped post-physics update (the `bipd` descriptor's slot
-    // `+44`) and the part of its tree that is ported (`biped::post`).
-    Body { point: &points::BIPED_POST_UPDATE, sites: &biped::POST_SITES, run: biped::post_update },
-    Body { point: &points::BIPED_CROUCH_STEP, sites: &biped::CROUCH_STEP_SITES, run: biped::crouch_step },
-    Body { point: &points::BIPED_CROUCH_HEIGHT, sites: &biped::CROUCH_HEIGHT_SITES, run: biped::crouch_height },
-    Body { point: &points::BIPED_CROUCH_FORCED, sites: &[], run: biped::crouch_forced },
-    Body { point: &points::BIPED_GROUND_PROBE, sites: &biped::PROBE_SITES, run: biped::ground_probe },
-    Body { point: &points::BIPED_GROUND_FLAG, sites: &[], run: biped::ground_flag },
-    Body { point: &points::BIPED_JUMP_UPDATE, sites: &biped::JUMP_SITES, run: biped::jump_update },
-    Body { point: &points::BIPED_PHYSICS_INPUT, sites: &biped::INPUT_SITES, run: biped::physics_input },
-    Body { point: &points::BIPED_LANDING_UPDATE, sites: &[], run: biped::landing_update },
-    Body { point: &points::BIPED_CONTACT_UPDATE, sites: &biped::CONTACT_SITES, run: biped::contact_update },
     // The pose slot callees: `vehi` and `devi` slot `+6c` (`slot_pose`).
     Body { point: &points::VEHICLE_POSE, sites: &slot_pose::VEHICLE_SITES, run: slot_pose::vehicle_pose },
     Body { point: &points::DEVICE_POSE, sites: &slot_pose::DEVICE_SITES, run: slot_pose::device_pose },
@@ -557,7 +536,6 @@ pub const GUEST_CALL_LISTS: &[(&str, &[u32])] = &[
     ("engine::sim_objects::functions::vehicle", functions::vehicle::GUEST_CALLS),
     ("engine::sim_objects::functions::weapon", functions::weapon::GUEST_CALLS),
     ("engine::sim_objects::bloc", bloc::GUEST_CALLS),
-    ("engine::sim_objects::creature", creature::GUEST_CALLS),
     ("engine::sim_objects::device", device::GUEST_CALLS),
     ("engine::sim_objects::item", item::GUEST_CALLS),
     ("engine::sim_objects::machine", machine::GUEST_CALLS),
@@ -578,11 +556,5 @@ pub const GUEST_CALL_LISTS: &[(&str, &[u32])] = &[
     ("engine::sim_objects::unit_state::state", unit_state::state::GUEST_CALLS),
     ("engine::sim_objects::unit_anim", unit_anim::GUEST_CALLS),
     ("engine::sim_objects::unit_rest", unit_rest::GUEST_CALLS),
-    ("engine::sim_objects::biped::look", biped::look::GUEST_CALLS),
-    ("engine::sim_objects::biped::post::input", biped::post::input::GUEST_CALLS),
-    ("engine::sim_objects::biped::post::probe", biped::post::probe::GUEST_CALLS),
-    ("engine::sim_objects::biped::post::steps", biped::post::steps::GUEST_CALLS),
-    ("engine::sim_objects::biped::post", biped::post::GUEST_CALLS),
-    ("engine::sim_objects::biped::state", biped::state::GUEST_CALLS),
     ("engine::sim_objects::biped", biped::GUEST_CALLS),
 ];

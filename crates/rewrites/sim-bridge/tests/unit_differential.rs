@@ -1,0 +1,1376 @@
+//! The typed unit entries against their lifted bodies (docs/engine/
+//! sim-world-design.md, slices K2 and K3): the lifted function runs on the
+//! IR interpreter over the image's RAM with only the callees it calls
+//! stubbed, and the typed entry runs as an async entry on a guest holding
+//! the same RAM with each awaited guest call answered by the same stub.
+//! The two must make the same calls (target, the registers and stack
+//! arguments the callee reads, and the memory behind the pointers it is
+//! given), answer the same, and leave every byte of RAM but the dead stack
+//! the same.
+//!
+//! Stubs answer from a seed: a truth value, a name from the image's own
+//! string ids, or a pointer into a seeded block, and write what the real
+//! callee writes through its out pointers.
+//!
+//! Needs the user's XBE (`lifted::image`); skipped without it.
+
+use guest_layout::entry::{self, EntryFuture, GuestCall, Regs};
+use guest_layout::memory::GuestMemory;
+use guest_layout::testing::FakeGuest;
+use ir::interp::{Cpu, FlatMemory, Flow};
+use lifted::Code;
+
+const RAM: usize = 8 << 20;
+const STACK: u32 = 0x007f_0000;
+const EXIT: u32 = 0xffff_fffc;
+const NONE: u32 = u32::MAX;
+
+// The world's layout, all in RAM the image leaves free.
+const OBJ_ARRAY: u32 = 0x0060_0000;
+const OBJ_BITMAP: u32 = 0x0060_00c0;
+const OBJ_DATA: u32 = 0x0060_0100;
+const UNIT_BODY: u32 = 0x0060_1000;
+const PARENT_BODY: u32 = 0x0060_1800;
+const BODY_SIZE: u32 = 0x800;
+const TAGS: u32 = 0x0060_6000;
+const DEFS: u32 = 0x0060_7000;
+const SEATS: u32 = 0x0060_b000;
+const REQUEST: u32 = 0x0060_c000;
+const VECTOR: u32 = 0x0060_c100;
+const RECORD_BLOCK: u32 = 0x0060_d000;
+const POSITION_BLOCK: u32 = 0x0060_e000;
+const UNIT: u32 = 0xe200_0000;
+const PARENT: u32 = 0xe201_0001;
+
+struct Rng(u64);
+impl Rng {
+    fn next(&mut self) -> u32 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        (self.0 >> 16) as u32
+    }
+    fn below(&mut self, n: u32) -> u32 {
+        self.next() % n
+    }
+    fn pick(&mut self, of: &[u32]) -> u32 {
+        of[self.below(of.len() as u32) as usize]
+    }
+    fn float(&mut self) -> u32 {
+        (self.below(2000) as f32 / 100.0 - 10.0).to_bits()
+    }
+}
+
+/// Memory both sides' stubs read and write.
+trait Ram {
+    fn get(&self, at: u32) -> u32;
+    fn put(&mut self, at: u32, v: u32);
+}
+struct Flat<'a>(&'a mut FlatMemory);
+impl Ram for Flat<'_> {
+    fn get(&self, at: u32) -> u32 {
+        self.0.read_u32(at).expect("a mapped word")
+    }
+    fn put(&mut self, at: u32, v: u32) {
+        assert!(self.0.load(at, &v.to_le_bytes()), "{at:#x}");
+    }
+}
+struct Guest<'a>(&'a mut dyn GuestMemory);
+impl Ram for Guest<'_> {
+    fn get(&self, at: u32) -> u32 {
+        self.0.u32(at).expect("a mapped word")
+    }
+    fn put(&mut self, at: u32, v: u32) {
+        self.0.write(at, &v.to_le_bytes()).expect("a mapped word");
+    }
+}
+
+const EAX: usize = 0;
+const ECX: usize = 1;
+const EDX: usize = 2;
+const EBX: usize = 3;
+const ESI: usize = 4;
+const EDI: usize = 5;
+/// `dl` alone.
+const DL: usize = 6;
+/// `xmm0`'s low lane.
+const XMM0: usize = 7;
+/// `bl` alone.
+const BL: usize = 8;
+
+#[derive(Clone, Copy)]
+enum Src {
+    Reg(usize),
+    Arg(usize),
+}
+
+/// How one callee is called and what it reads.
+struct Callee {
+    target: u32,
+    /// Stack arguments (the callee pops them).
+    args: usize,
+    /// The registers it reads, by the indices above.
+    regs: &'static [usize],
+    /// Stack arguments compared under a mask: a byte argument (`0xff`) or a
+    /// pointer into the caller's own frame (`0`).
+    masks: &'static [(usize, u32)],
+    /// Words behind a pointer it reads: the pointer and how many.
+    reads: &'static [(Src, usize)],
+}
+
+/// A call as the callee gets it: every register and stack argument.
+struct Raw {
+    target: u32,
+    regs: [u32; 9],
+    args: Vec<u32>,
+}
+
+impl Raw {
+    fn new(target: u32, r: [u32; 6], xmm0: u32, args: Vec<u32>) -> Self {
+        Raw { target, regs: [r[0], r[1], r[2], r[3], r[4], r[5], r[2] & 0xff, xmm0, r[3] & 0xff], args }
+    }
+}
+
+/// One call as both sides log it: what the callee reads.
+#[derive(Debug, PartialEq, Eq, Clone)]
+struct Seen {
+    target: u32,
+    regs: Vec<u32>,
+    args: Vec<u32>,
+    memory: Vec<u32>,
+}
+
+fn seen(c: &Callee, raw: &Raw, ram: &dyn Ram) -> Seen {
+    let mut memory = Vec::new();
+    for &(src, n) in c.reads {
+        let p = match src {
+            Src::Reg(i) => raw.regs[i],
+            Src::Arg(i) => raw.args[i],
+        };
+        // A null pointer is a callee told to write nothing.
+        for i in 0..if p == 0 { 0 } else { n } {
+            memory.push(ram.get(p + 4 * i as u32));
+        }
+    }
+    let mut args = raw.args.clone();
+    for &(i, mask) in c.masks {
+        args[i] &= mask;
+    }
+    Seen { target: c.target, regs: c.regs.iter().map(|&i| raw.regs[i]).collect(), args, memory }
+}
+
+/// What the callee answers and writes, from the call's place.
+type Answer<'a> = &'a dyn Fn(usize, &Raw, &mut dyn Ram) -> u32;
+
+fn image_ram() -> Option<FlatMemory> {
+    let image = lifted::image::Image::get()?;
+    let mut mem = image.ram.clone();
+    mem.bytes.truncate(RAM);
+    Some(mem)
+}
+
+fn put(mem: &mut FlatMemory, at: u32, v: u32) {
+    assert!(mem.load(at, &v.to_le_bytes()), "{at:#x}");
+}
+
+fn put8(mem: &mut FlatMemory, at: u32, v: &[u8]) {
+    assert!(mem.load(at, v), "{at:#x}");
+}
+
+/// The registers a leaf reads at entry.
+#[derive(Clone, Copy, Default)]
+struct Init {
+    eax: u32,
+    ecx: u32,
+    esi: u32,
+    edi: u32,
+}
+
+/// What of the answer is compared: the whole of `eax`, its low byte, or
+/// only whether the low byte is zero.
+#[derive(Clone, Copy)]
+enum Cmp {
+    /// Nothing: the entry returns no value.
+    Skip,
+    Full,
+    Byte,
+    Truth,
+}
+
+/// The lifted function `entry` run on `mem` with `stack` words above its
+/// return address, its calls into `callees` answered by `answer`.
+fn lifted(entry: u32, stack: &[u32], init: Init, callees: &[Callee], answer: Answer, mem: &mut FlatMemory) -> (Vec<Seen>, u32) {
+    let image = lifted::image::Image::get().expect("image");
+    let mut code = image.original();
+    code.prime(entry);
+    assert!(mem.load(STACK, &EXIT.to_le_bytes()));
+    for (i, w) in stack.iter().enumerate() {
+        assert!(mem.load(STACK + 4 + 4 * i as u32, &w.to_le_bytes()));
+    }
+    let mut cpu = Cpu { gpr: [init.eax, init.ecx, 0, 0, STACK, 0, init.esi, init.edi], eip: entry, eflags: 0x2, mxcsr: 0x1f80, ..Default::default() };
+    cpu.x87.control = 0x027f;
+    let mut log = Vec::new();
+    for _ in 0..5_000_000 {
+        if let Some(c) = callees.iter().find(|c| c.target == cpu.eip) {
+            // A tail jump into a callee: its return address is the caller's.
+            stub(c, &mut cpu, mem, &mut log, answer);
+        }
+        if cpu.eip == EXIT {
+            return (log, cpu.gpr[0]);
+        }
+        match lifted::code::step(&mut code, &mut cpu, mem).unwrap_or_else(|e| panic!("{e}")) {
+            Flow::Call { target, .. } if callees.iter().any(|c| c.target == target) => {
+                let c = callees.iter().find(|c| c.target == target).unwrap();
+                stub(c, &mut cpu, mem, &mut log, answer);
+            }
+            Flow::Return { target } if target == EXIT => return (log, cpu.gpr[0]),
+            _ => {}
+        }
+    }
+    panic!("{entry:#x} did not return");
+}
+
+/// Answers the call `cpu` is at (the return address on top of the stack)
+/// and returns to the caller.
+fn stub(c: &Callee, cpu: &mut Cpu, mem: &mut FlatMemory, log: &mut Vec<Seen>, answer: Answer) {
+    let sp = cpu.gpr[4];
+    let regs = [cpu.gpr[0], cpu.gpr[1], cpu.gpr[2], cpu.gpr[3], cpu.gpr[6], cpu.gpr[7]];
+    let args: Vec<u32> = (0..c.args).map(|i| mem.read_u32(sp + 4 + 4 * i as u32).unwrap()).collect();
+    let raw = Raw::new(c.target, regs, cpu.xmm[0] as u32, args);
+    let s = seen(c, &raw, &Flat(mem));
+    let eax = answer(log.len(), &raw, &mut Flat(mem));
+    log.push(s);
+    cpu.eip = mem.read_u32(sp).unwrap();
+    cpu.gpr[4] = sp + 4 + 4 * c.args as u32;
+    cpu.gpr[0] = eax;
+    cpu.gpr[1] = 0;
+    cpu.gpr[2] = 0;
+    if c.target == 0x1e20b0 {
+        cpu.xmm[0] = u128::from(eax);
+    }
+}
+
+/// The typed entry `f` on a guest holding `mem`.
+fn ours(f: &entry::EntryFn, stack: &[u32], init: Init, callees: &[Callee], answer: Answer, mem: &FlatMemory) -> (Vec<Seen>, u32, FakeGuest) {
+    let mut g = FakeGuest::new();
+    g.put(0, &mem.bytes);
+    g.put_u32(STACK, EXIT);
+    for (i, w) in stack.iter().enumerate() {
+        g.put_u32(STACK + 4 + 4 * i as u32, *w);
+    }
+    let mut log = Vec::new();
+    let run = entry::testing::run(f, g, Regs { esp: STACK, eax: init.eax, ecx: init.ecx, esi: init.esi, edi: init.edi, ..Default::default() }, |c: &GuestCall, m: &mut dyn GuestMemory| {
+        let callee = callees.iter().find(|k| k.target == c.target).unwrap_or_else(|| panic!("an unlisted callee {:#x}", c.target));
+        let r = [c.eax, c.ecx, c.edx, c.ebx, c.esi, c.edi].map(|v| v.unwrap_or(0));
+        let raw = Raw::new(c.target, r, c.xmm0.unwrap_or(0) as u32, c.args.clone());
+        let s = seen(callee, &raw, &Guest(m));
+        let eax = answer(log.len(), &raw, &mut Guest(m));
+        log.push(s);
+        Regs { eax, xmm0: if c.target == 0x1e20b0 { u128::from(eax) } else { 0 }, ..Default::default() }
+    });
+    let ret = run.result.expect("the typed entry finished");
+    (log, ret.eax, run.guest)
+}
+
+/// Every byte of `lifted` and `ours` outside the stack page under `STACK`.
+fn same_ram(lifted: &FlatMemory, ours: &FakeGuest, why: &str) {
+    let mut got = vec![0u8; lifted.bytes.len()];
+    ours.read(0, &mut got).unwrap();
+    let dead = (STACK as usize - 0x1000)..(STACK as usize + 0x40);
+    let first = lifted.bytes.iter().zip(&got).enumerate().find(|(i, (a, b))| a != b && !dead.contains(i));
+    assert_eq!(first.map(|(i, _)| format!("{i:#x}")), None, "{why}: first differing byte");
+}
+
+/// One case: the typed entry and the lifted one from the same RAM.
+#[allow(clippy::too_many_arguments)]
+fn case(entry_at: u32, f: &entry::EntryFn, stack: &[u32], init: Init, cmp: Cmp, callees: &[Callee], answer: Answer, mem: &FlatMemory, why: &str) {
+    let (calls, eax, guest) = ours(f, stack, init, callees, answer, mem);
+    let mut lifted_mem = mem.clone();
+    let (lifted_calls, lifted_eax) = lifted(entry_at, stack, init, callees, answer, &mut lifted_mem);
+    assert_eq!(calls, lifted_calls, "{why}: the guest calls");
+    match cmp {
+        Cmp::Skip => {}
+        Cmp::Full => assert_eq!(eax, lifted_eax, "{why}: the answer"),
+        Cmp::Byte => assert_eq!(eax as u8, lifted_eax as u8, "{why}: the answer"),
+        Cmp::Truth => assert_eq!(eax as u8 != 0, lifted_eax as u8 != 0, "{why}: the answer"),
+    }
+    same_ram(&lifted_mem, &guest, why);
+}
+
+/// A seeded mix of the call's place and target.
+fn mix(seed: u64, n: usize, target: u32) -> u32 {
+    let mut r = Rng(seed ^ (n as u64 + 1).wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ u64::from(target).wrapping_mul(0xff51_afd7_ed55_8ccd) | 1);
+    r.next();
+    r.next()
+}
+
+/// The world: the objects array with the unit (slot 0) and a parent (slot
+/// 1), their definitions and the tag entries. The unit body is dressed by
+/// the caller.
+fn world(mem: &mut FlatMemory, r: &mut Rng) {
+    put(mem, guest_layout::global::OBJECTS.base, OBJ_ARRAY);
+    for (at, v) in [(0x20, 8), (0x24, 12), (0x34, 2), (0x38, 2), (0x3c, 2), (0x44, OBJ_DATA), (0x48, OBJ_BITMAP)] {
+        put(mem, OBJ_ARRAY + at, v);
+    }
+    put(mem, OBJ_ARRAY + 0x40, 0xe202);
+    put(mem, OBJ_BITMAP, 0b11);
+    for (slot, body) in [(0u32, UNIT_BODY), (1, PARENT_BODY)] {
+        let h = OBJ_DATA + slot * 12;
+        // Salt and flags (active), then the kind, cluster and size, then
+        // the body.
+        put(mem, h, (0xe200 + slot) | (1 << 16));
+        put(mem, h + 4, BODY_SIZE << 16);
+        put(mem, h + 8, body);
+        // The definition word: a tag in 0..4.
+        put(mem, body, 0xe300_0000 | r.below(4));
+    }
+    put(mem, guest_layout::points::TAG_ENTRIES.base, TAGS);
+    for d in 0..4u32 {
+        put(mem, TAGS + 16 * d + 8, DEFS + d * 0x400);
+        let def = DEFS + d * 0x400;
+        // The seat index the state asks for (`+0x254`, a sign-extended
+        // word), the flags at `+0xbc`, and the seats at `+0x1cc`.
+        put(mem, def + 0x254, r.pick(&[0xffff, 0, 1, 2]));
+        put(mem, def + 0xbc, r.next());
+        put(mem, def + 0x1cc, SEATS);
+    }
+    for seat in 0..6u32 {
+        put(mem, SEATS + seat * 0xb0, r.next());
+        put(mem, SEATS + seat * 0xb0 + 0x3c, r.pick(&[0xffff_0000, 0, 0x1234_0000]));
+    }
+    for w in 0..4u32 {
+        put(mem, VECTOR + 4 * w, r.float());
+        put(mem, POSITION_BLOCK + 0x28 + 4 * w, r.float());
+    }
+    put(mem, RECORD_BLOCK + 0x14, r.pick(&[0, 1, 2, 3]));
+    put(mem, 0x0046_87a4, VECTOR);
+    put(mem, 0x0055_e70c, r.next());
+}
+
+/// The image's own string ids, read from the instructions that hold them
+/// (the operand addresses the typed bodies read).
+const IMMS: [u32; 37] = [
+    0x1116a1, 0x11171d, 0x11173f, 0x111765, 0x11176f, 0x11179f, 0x1117f8, 0x1118be, 0x1118d6, 0x1118e2, 0x1118f7,
+    0x111905, 0x111911, 0x11191d, 0x111929, 0x111935, 0x111aa5, 0x111b30, 0x111b38, 0x111b40, 0x111b86, 0x111bd3,
+    0x111be2, 0x111c59, 0x111c61, 0x111c8f, 0x111ca2, 0x111cfb, 0x111d00, 0x111d16, 0x111d1f, 0x111d29, 0x111e10,
+    0x111e98, 0x111f39, 0x111fa4, 0x11200f,
+];
+
+fn names(mem: &FlatMemory) -> Vec<u32> {
+    let mut v: Vec<u32> = IMMS.iter().map(|&a| mem.read_u32(a).expect("image")).collect();
+    v.extend([NONE, 0, 0x1234, 0x5678]);
+    v
+}
+
+/// The unit animation state `111650`.
+mod anim {
+    use super::*;
+
+    pub const ENTRY: u32 = 0x0011_1650;
+    const AB: u32 = 0x350;
+    const LIM: u32 = 0x3e0;
+    const REC: u32 = 0x5c0;
+
+    pub fn callees() -> Vec<Callee> {
+        let c = |target, args, regs, masks, reads| Callee { target, args, regs, masks, reads };
+        vec![
+            c(0x113910, 0, &[EAX], &[], &[]),
+            c(0x10eef0, 1, &[EAX, DL], &[], &[]),
+            c(0x1cb710, 5, &[ESI], &[], &[]),
+            c(0xe6a20, 2, &[EAX, ESI], &[], &[]),
+            c(0x1c6440, 0, &[ECX], &[], &[]),
+            c(0xe6b00, 3, &[EBX], &[(1, 0), (2, 0)], &[(Src::Arg(1), 1), (Src::Arg(2), 1)]),
+            c(0xbfc90, 0, &[ECX], &[], &[]),
+            c(0x1c7380, 0, &[EAX], &[], &[]),
+            c(0x10eea0, 0, &[ECX], &[], &[]),
+            c(0x10ee70, 1, &[], &[], &[]),
+            c(0x13e420, 1, &[], &[], &[]),
+            c(0xba160, 1, &[EAX], &[(0, 0)], &[]),
+            c(0x1c73a0, 2, &[EAX], &[], &[]),
+            c(0x142570, 1, &[], &[(0, 0)], &[]),
+            c(0xb8bd0, 1, &[EAX], &[], &[]),
+            c(0xe4300, 0, &[EAX], &[], &[]),
+            c(0xe5840, 1, &[ESI], &[(0, 0xff)], &[(Src::Reg(ECX), 3)]),
+            c(0x11b710, 1, &[EAX], &[], &[]),
+            c(0x10f5f0, 0, &[EAX], &[], &[]),
+            c(0xa7670, 0, &[EAX], &[], &[]),
+            c(0xd6bc0, 1, &[], &[], &[]),
+            c(0x111010, 0, &[ECX], &[], &[]),
+            c(0xc7070, 0, &[ECX], &[], &[]),
+            c(0x1103a0, 3, &[], &[(2, 0xff)], &[]),
+            c(0x10f430, 7, &[EAX], &[], &[]),
+            c(0x1ccba0, 0, &[EAX], &[], &[]),
+            c(0x10ee20, 0, &[ECX], &[], &[]),
+            c(0x1060a0, 0, &[EAX, ECX], &[], &[]),
+            c(0x1ce180, 3, &[ECX, EDX, EDI], &[], &[]),
+            c(0x1c68c0, 3, &[EAX], &[], &[]),
+            c(0x1c63f0, 0, &[EAX], &[], &[]),
+            c(0x114330, 0, &[EAX], &[], &[]),
+            c(0x110fc0, 0, &[EAX], &[], &[]),
+            c(0xba350, 1, &[ESI], &[], &[]),
+            c(0x10dc70, 0, &[EAX], &[], &[]),
+            c(0x10eaf0, 0, &[EAX], &[], &[]),
+        ]
+    }
+
+    /// What the callees answer and what they write through the pointers
+    /// they are given.
+    pub fn answer(seed: u64, pool: Vec<u32>) -> impl Fn(usize, &Raw, &mut dyn Ram) -> u32 {
+        move |n, s, ram| {
+            let m = mix(seed, n, s.target);
+            let mut r = Rng(u64::from(m) | 1);
+            match s.target {
+                0x10eef0 | 0x10f5f0 => pool[(m as usize) % pool.len()],
+                0x1c6440 => RECORD_BLOCK,
+                0xb8bd0 => POSITION_BLOCK,
+                // The vector and the local vector the seat chain fills.
+                0x1c7380 | 0x1c73a0 => {
+                    let p = s.regs[if s.target == 0x1c7380 { EDI } else { ESI }];
+                    for i in 0..3 {
+                        ram.put(p + 4 * i, r.float());
+                    }
+                    0
+                }
+                0xe6b00 => {
+                    for p in [s.args[1], s.args[2]] {
+                        if p != 0 {
+                            ram.put(p, pool[(r.next() as usize) % pool.len()]);
+                        }
+                    }
+                    0
+                }
+                0x10ee70 | 0x13e420 => 1 + m % 3,
+                _ => m & 1,
+            }
+        }
+    }
+
+    /// One case: the unit and its two blocks dressed from the seed.
+    pub fn dress(mem: &mut FlatMemory, r: &mut Rng) -> Vec<u32> {
+        let pool = names(mem);
+        let b = UNIT_BODY;
+        let any = |r: &mut Rng, pool: &[u32]| if r.below(4) == 0 { r.next() } else { r.pick(pool) };
+        // The core: the parent, the body kind, the damage flags, and the
+        // offsets of the blocks and the record word.
+        put(mem, b + 0x14, if r.below(3) == 0 { PARENT } else { NONE });
+        put8(mem, b + 0xaa, &[r.below(3) as u8]);
+        put8(mem, b + 0xc1, &[r.below(2) as u8]);
+        put8(mem, b + 0x10a, &[r.below(8) as u8]);
+        for at in [0x10e, 0x110, 0x112] {
+            put8(mem, b + at, &(r.below(0x400) as u16).to_le_bytes());
+        }
+        put8(mem, b + 0x12a, &(AB as u16).to_le_bytes());
+        put8(mem, b + 0x33e, &(LIM as u16).to_le_bytes());
+        put8(mem, b + 0x346, &(REC as u16).to_le_bytes());
+        put8(mem, b + 0x1f4, &[r.below(2) as u8]);
+        put8(mem, b + 0x1fc, &(r.pick(&[0xffff, 0, 1, 2]) as u16).to_le_bytes());
+        for w in 0..4u32 {
+            put(mem, b + 0x218 + 4 * w, if r.below(2) == 0 { NONE } else { 0xe500_0000 + w });
+        }
+        put(mem, b + REC + 0x34, r.pick(&[0, 0x10000, 0x10_0000]));
+        // The channels: names, flags, clip words, definitions, notices.
+        let channel = |mem: &mut FlatMemory, r: &mut Rng, at: u32| {
+            put(mem, at, if r.below(4) == 0 { NONE } else { r.pick(&pool) });
+            put8(mem, at + 6, &(r.pick(&[0xffff, 1, 7]) as u16).to_le_bytes());
+            put(mem, at + 8, r.next());
+            put8(mem, at + 0x11, &[r.next() as u8]);
+            put8(mem, at + 0x12, &(r.next() as u16).to_le_bytes());
+            put8(mem, at + 0x14, &(r.pick(&[0, 0, 1, 2]) as u16).to_le_bytes());
+            put8(mem, at + 0x16, &(r.below(5) as u16).to_le_bytes());
+        };
+        for c in [0, 0x20, 0x40] {
+            channel(mem, r, b + AB + c);
+        }
+        for c in [0x9c, 0xbc, 0xdc] {
+            channel(mem, r, b + LIM + c);
+        }
+        let ab = b + AB;
+        put(mem, ab + 0x68, r.pick(&[NONE, 5]));
+        put8(mem, ab + 0x6c, &[r.pick(&[0, 0, 1]) as u8]);
+        put8(mem, ab + 0x6e, &[r.below(2) as u8]);
+        for at in [0x70, 0x74, 0x78, 0x7c] {
+            put(mem, ab + at, any(r, &pool));
+        }
+        put8(mem, b + LIM, &[r.next() as u8]);
+        put8(mem, b + LIM + 1, &[r.next() as u8]);
+        put(mem, b + LIM + 0x2c, r.pick(&[NONE, NONE, 0x4321]));
+        // The request record: two names (or none) and two bytes.
+        put(mem, REQUEST, r.pick(&[NONE, 0, any(r, &pool)]));
+        put(mem, REQUEST + 4, r.pick(&[NONE, 0, any(r, &pool)]));
+        put8(mem, REQUEST + 8, &[r.next() as u8, r.next() as u8]);
+        pool
+    }
+}
+
+#[test]
+fn the_unit_animation_state_matches_lifted() {
+    let Some(ram) = image_ram() else { return };
+    let f = |cx: entry::Cx| -> EntryFuture { Box::pin(sim_bridge::sim_units::anim::entry(cx)) };
+    let callees = anim::callees();
+    for seed in 1..=600u64 {
+        let mut r = Rng(seed * 0x9e37_79b9 + 1);
+        let mut mem = ram.clone();
+        world(&mut mem, &mut r);
+        let pool = anim::dress(&mut mem, &mut r);
+        let answer = anim::answer(seed, pool);
+        case(anim::ENTRY, &f, &[UNIT, REQUEST], Init::default(), Cmp::Truth, &callees, &answer, &mem, &format!("seed {seed}"));
+    }
+}
+
+/// The biped update's four leaves (slice K3): no callees, so the whole of
+/// each is compared.
+mod leaves {
+    use super::*;
+    use sim_bridge::sim_biped_leaves as typed;
+
+    const TIME: u32 = 0x0060_f000;
+
+    fn none(_: usize, _: &Raw, _: &mut dyn Ram) -> u32 {
+        0
+    }
+
+    fn game_time(mem: &mut FlatMemory, r: &mut Rng) {
+        put(mem, guest_layout::points::GAME_TIME.base, TIME);
+        put8(mem, TIME + 2, &(r.pick(&[30, 60, 15, 0, 0xffff]) as u16).to_le_bytes());
+    }
+
+    #[test]
+    fn seconds_to_ticks_matches_lifted() {
+        let Some(ram) = image_ram() else { return };
+        let f = |cx: entry::Cx| -> EntryFuture { Box::pin(typed::seconds_to_ticks(cx)) };
+        let seconds = [0.0f32, 0.25, 0.5, 1.25, 2.6, 0.05, 7.0, -0.5, 1.0e10, f32::NAN, f32::INFINITY, 0.016_666_668];
+        for seed in 1..=120u64 {
+            let mut r = Rng(seed * 0x9e37_79b9 + 1);
+            let mut mem = ram.clone();
+            game_time(&mut mem, &mut r);
+            let s = seconds[(seed as usize) % seconds.len()].to_bits();
+            case(0x1469f0, &f, &[s], Init::default(), Cmp::Full, &[], &none, &mem, &format!("seed {seed}"));
+        }
+    }
+
+    #[test]
+    fn animation_kind_matches_lifted() {
+        let Some(ram) = image_ram() else { return };
+        let f = |cx: entry::Cx| -> EntryFuture { Box::pin(typed::animation_kind(cx)) };
+        let k: Vec<u32> = [0xdd302u32, 0xdd30e, 0xdd318, 0xdd320, 0xdd329, 0xdd331, 0xdd33d, 0xdd34a]
+            .iter()
+            .map(|&a| ram.read_u32(a).unwrap())
+            .collect();
+        let step = ram.bytes[0xdd345] as i8 as i32 as u32;
+        let g = k[6];
+        let mut names: Vec<u32> = Vec::new();
+        for v in k.iter().copied().chain([g.wrapping_add(step), g.wrapping_add(step).wrapping_add(k[7])]) {
+            names.extend([v.wrapping_sub(1), v, v.wrapping_add(1)]);
+        }
+        names.extend([0, NONE, 0x8000_0000, 0x7fff_ffff]);
+        for (i, &n) in names.iter().enumerate() {
+            case(0xdd300, &f, &[], Init { ecx: n, ..Default::default() }, Cmp::Byte, &[], &none, &ram, &format!("name {i}"));
+        }
+    }
+
+    #[test]
+    fn carrier_and_landing_test_match_lifted() {
+        let Some(ram) = image_ram() else { return };
+        let carrier = |cx: entry::Cx| -> EntryFuture { Box::pin(typed::carrier(cx)) };
+        let airborne = |cx: entry::Cx| -> EntryFuture { Box::pin(typed::airborne(cx)) };
+        for seed in 1..=300u64 {
+            let mut r = Rng(seed * 0x9e37_79b9 + 1);
+            let mut mem = ram.clone();
+            world(&mut mem, &mut r);
+            game_time(&mut mem, &mut r);
+            put(&mut mem, 0x0045_df20, r.pick(&[0.0f32.to_bits(), 0.1f32.to_bits(), 1.0f32.to_bits(), f32::NAN.to_bits()]));
+            // Two bodies: the unit rides the parent or nothing; each is
+            // carried (bit 26) or not.
+            for (body, parent) in [(UNIT_BODY, PARENT), (PARENT_BODY, NONE)] {
+                put(&mut mem, body + 4, r.pick(&[0, 1 << 26, 1 << 26, 0x0400_0000 | 0xff]));
+                put(&mut mem, body + 0x14, if body == UNIT_BODY { r.pick(&[parent, NONE]) } else { parent });
+                put8(&mut mem, body + 0xc1, &[r.below(2) as u8]);
+                put8(&mut mem, body + 0x348, &[r.below(2) as u8]);
+                put8(&mut mem, body + 0x399, &[r.pick(&[0, 1, 2, 3, 0xfe, 0xff, 0x7f, 0x80]) as u8]);
+                put8(&mut mem, body + 0x3dc, &[r.pick(&[0, 1, 2, 3, 4]) as u8]);
+            }
+            for object in [UNIT, PARENT, NONE] {
+                let init = Init { eax: object, ..Default::default() };
+                let why = format!("seed {seed} object {object:#x}");
+                case(0xbaf40, &carrier, &[], init, Cmp::Full, &[], &none, &mem, &why);
+                if object != NONE {
+                    case(0xe4050, &airborne, &[], init, Cmp::Truth, &[], &none, &mem, &why);
+                }
+            }
+        }
+    }
+}
+
+/// The biped update's systems with guest callees (slice K3).
+mod biped {
+    use super::*;
+    use sim_bridge::sim_biped as typed;
+
+    /// The state systems: the action request `e68c0`, the timer update
+    /// `e2d80`, the fall update `e45e0` and the animation state `e4c50`.
+    mod state {
+        use super::*;
+
+        const TIME: u32 = 0x0060_f000;
+        const BLOCK: u32 = 0x350;
+
+        fn time(mem: &mut FlatMemory, r: &mut Rng) {
+            put(mem, guest_layout::points::GAME_TIME.base, TIME);
+            let ticks = [0.033_333_335f32, 0.0, 1.0, 10.0, f32::NAN, 0.5];
+            put(mem, TIME + 4, ticks[r.below(ticks.len() as u32) as usize].to_bits());
+        }
+
+        fn quiet(_: usize, _: &Raw, _: &mut dyn Ram) -> u32 {
+            0
+        }
+
+        fn callee(target: u32, args: usize, regs: &'static [usize]) -> Callee {
+            Callee { target, args, regs, masks: &[], reads: &[] }
+        }
+
+        #[test]
+        fn the_action_request_matches_lifted() {
+            let Some(ram) = image_ram() else { return };
+            let f = |cx: entry::Cx| -> EntryFuture { Box::pin(typed::action(cx)) };
+            let callees = [Callee { target: 0xe6900, args: 0, regs: &[EAX], masks: &[], reads: &[(Src::Reg(EDI), 8)] }];
+            for seed in 1..=40u64 {
+                let mut r = Rng(seed * 0x9e37_79b9 + 1);
+                let mut mem = ram.clone();
+                world(&mut mem, &mut r);
+                let action = r.pick(&[0x1e, 0, 1, 5, 0xffff_ffff]);
+                let init = Init { ecx: action, ..Default::default() };
+                case(0xe68c0, &f, &[UNIT], init, Cmp::Skip, &callees, &quiet, &mem, &format!("seed {seed}"));
+            }
+        }
+
+        #[test]
+        fn the_timer_update_matches_lifted() {
+            let Some(ram) = image_ram() else { return };
+            let f = |cx: entry::Cx| -> EntryFuture { Box::pin(typed::timer_update(cx)) };
+            let callees = [callee(0xe5930, 0, &[EAX]), callee(0x10f430, 7, &[EAX]), callee(0xbfa40, 1, &[EAX]), callee(0x1faf30, 0, &[EAX])];
+            for seed in 1..=400u64 {
+                let mut r = Rng(seed * 0x9e37_79b9 + 1);
+                let mut mem = ram.clone();
+                world(&mut mem, &mut r);
+                for d in 0..4u32 {
+                    put(&mut mem, DEFS + d * 0x400 + 0x1f0, r.next());
+                }
+                let b = UNIT_BODY;
+                put8(&mut mem, b + 0x39d, &[r.pick(&[0, 1, 1, 1, 2, 0xff]) as u8]);
+                put8(&mut mem, b + 0x3dc, &[r.pick(&[3, 3, 3, 2, 1]) as u8]);
+                put8(&mut mem, b + 0x10a, &[r.below(8) as u8]);
+                put8(&mut mem, b + 0x112, &(r.pick(&[0xffff, 7, 7]) as u16).to_le_bytes());
+                put(&mut mem, b + 4, r.next());
+                put(&mut mem, b + 0x3ec, r.next());
+                case(0xe2d80, &f, &[UNIT], Init::default(), Cmp::Truth, &callees, &quiet, &mem, &format!("seed {seed}"));
+            }
+        }
+
+        fn velocity(seed: u64) -> impl Fn(usize, &Raw, &mut dyn Ram) -> u32 {
+            move |n, s, ram| {
+                let mut r = Rng(u64::from(mix(seed, n, s.target)) | 1);
+                if s.target == 0xba1d0 {
+                    let p = s.regs[ECX];
+                    for i in 0..3 {
+                        let v = r.pick(&[0.0f32.to_bits(), 0.01f32.to_bits(), 0.5f32.to_bits(), r.float()]);
+                        ram.put(p + 4 * i, v);
+                    }
+                }
+                0
+            }
+        }
+
+        #[test]
+        fn the_fall_update_matches_lifted() {
+            let Some(ram) = image_ram() else { return };
+            let f = |cx: entry::Cx| -> EntryFuture { Box::pin(typed::fall_update(cx)) };
+            let callees = [callee(0xba1d0, 1, &[EAX]), callee(0xe4d90, 3, &[EDX])];
+            for seed in 1..=400u64 {
+                let mut r = Rng(seed * 0x9e37_79b9 + 1);
+                let mut mem = ram.clone();
+                world(&mut mem, &mut r);
+                time(&mut mem, &mut r);
+                put8(&mut mem, UNIT_BODY + 0x39a, &[r.pick(&[0, 1, 2, 5, 0x7f, 0x80, 0xff]) as u8]);
+                let init = Init { esi: UNIT, ..Default::default() };
+                case(0xe45e0, &f, &[], init, Cmp::Skip, &callees, &velocity(seed), &mem, &format!("seed {seed}"));
+            }
+        }
+
+        #[test]
+        fn the_animation_state_matches_lifted() {
+            let Some(ram) = image_ram() else { return };
+            let f = |cx: entry::Cx| -> EntryFuture { Box::pin(typed::animation_state(cx)) };
+            let callees = [callee(0xe4d90, 3, &[EDX])];
+            let names = [ram.read_u32(0xe4c9a).unwrap(), ram.read_u32(0xe4ca2).unwrap()];
+            for seed in 1..=600u64 {
+                let mut r = Rng(seed * 0x9e37_79b9 + 1);
+                let mut mem = ram.clone();
+                world(&mut mem, &mut r);
+                time(&mut mem, &mut r);
+                let b = UNIT_BODY;
+                put8(&mut mem, b + 0x34a, &[r.pick(&[0, 0, 1, 2, 0xff]) as u8]);
+                put8(&mut mem, b + 0x39b, &[r.pick(&[0, 1, 2, 0x7f, 0x80, 0xff]) as u8]);
+                put8(&mut mem, b + 0x39f, &[r.pick(&[0, 1, 5, 0x7f, 0x80, 0xff]) as u8]);
+                put8(&mut mem, b + 0x12a, &(BLOCK as u16).to_le_bytes());
+                put(&mut mem, b + BLOCK + 0x7c, r.pick(&[names[0], names[1], names[1], 0x1234]));
+                put(&mut mem, b + BLOCK, r.pick(&[NONE, 5, 5]));
+                put8(&mut mem, b + BLOCK + 6, &(r.pick(&[0xffff, 3]) as u16).to_le_bytes());
+                put(&mut mem, b + BLOCK + 0x1c, r.pick(&[0.0f32.to_bits(), (-0.0f32).to_bits(), 1.0f32.to_bits(), f32::NAN.to_bits()]));
+                let init = Init { edi: UNIT, ..Default::default() };
+                case(0xe4c50, &f, &[], init, Cmp::Skip, &callees, &quiet, &mem, &format!("seed {seed}"));
+            }
+        }
+    }
+
+    /// The look update `de190`: the gate, the markers, the clamp and the
+    /// basis are stubs that write what the real callees write.
+    mod look {
+        use super::*;
+
+        const MATRICES: u32 = 0x400;
+
+        fn callees() -> Vec<Callee> {
+            let marker = guest_layout::points::SIM_MARKER_TRANSFORMS.base;
+            let clamp = guest_layout::points::UNIT_CLAMP_DIRECTION.base;
+            vec![
+                Callee { target: 0x10f820, args: 0, regs: &[EAX], masks: &[], reads: &[] },
+                // The buffer pointer and `cl` are not compared: the frame
+                // sits at a different place on each side.
+                Callee { target: marker, args: 3, regs: &[EAX, ESI], masks: &[], reads: &[] },
+                Callee { target: clamp, args: 2, regs: &[EAX], masks: &[(0, 0)], reads: &[(Src::Arg(0), 3)] },
+                Callee { target: 0xde080, args: 0, regs: &[ESI], masks: &[], reads: &[(Src::Reg(EDX), 3)] },
+            ]
+        }
+
+        fn answer(seed: u64) -> impl Fn(usize, &Raw, &mut dyn Ram) -> u32 {
+            let marker = guest_layout::points::SIM_MARKER_TRANSFORMS.base;
+            let clamp = guest_layout::points::UNIT_CLAMP_DIRECTION.base;
+            move |n, s, ram| {
+                let m = mix(seed, n, s.target);
+                let mut r = Rng(u64::from(m) | 1);
+                match s.target {
+                    t if t == marker => {
+                        for i in 0..3 {
+                            ram.put(s.regs[EBX] + 0x60 + 4 * i, r.float());
+                        }
+                        r.pick(&[0, 1, 0x1_0000, 0xffff_0001])
+                    }
+                    t if t == clamp => {
+                        for i in 0..3 {
+                            ram.put(s.args[0] + 4 * i, r.float());
+                        }
+                        0
+                    }
+                    0xde080 => {
+                        for p in [s.regs[ECX], s.regs[EDI]] {
+                            for i in 0..3 {
+                                ram.put(p + 4 * i, r.float());
+                            }
+                        }
+                        0
+                    }
+                    _ => r.pick(&[0, 0, 0, 1]),
+                }
+            }
+        }
+
+        #[test]
+        fn the_look_update_matches_lifted() {
+            let Some(ram) = image_ram() else { return };
+            let f = |cx: entry::Cx| -> EntryFuture { Box::pin(typed::look_update(cx)) };
+            let callees = callees();
+            for seed in 1..=500u64 {
+                let mut r = Rng(seed * 0x9e37_79b9 + 1);
+                let mut mem = ram.clone();
+                world(&mut mem, &mut r);
+                let b = UNIT_BODY;
+                put(&mut mem, b + 0x13c, r.pick(&[NONE, 7, 7, 7]));
+                put8(&mut mem, b + 0x116, &(MATRICES as u16).to_le_bytes());
+                for i in 0..3 {
+                    put(&mut mem, b + MATRICES + 0x28 + 4 * i, r.float());
+                    put(&mut mem, b + 0x168 + 4 * i, r.float());
+                    put(&mut mem, b + 0x3cc + 4 * i, r.pick(&[r.float(), 0.0f32.to_bits(), f32::NAN.to_bits()]));
+                }
+                put8(&mut mem, b + 0x3c8, &[r.pick(&[0, 1, 1, 1]) as u8]);
+                let init = Init { eax: UNIT, ..Default::default() };
+                case(0xde190, &f, &[], init, Cmp::Skip, &callees, &answer(seed), &mem, &format!("seed {seed}"));
+            }
+        }
+    }
+
+    /// The unit action callbacks `e6830`: the descriptors are rebuilt in free
+    /// RAM with callbacks at made-up targets (the stubs answer them), a
+    /// third of them none.
+    mod actions {
+        use super::*;
+
+        const DESCRIPTORS: u32 = 0x0046_77c8;
+        const DESC: u32 = 0x0060_9000;
+        const TARGET: u32 = 0x0070_0000;
+        const RECORD: u32 = UNIT_BODY + 0x500;
+        const COUNT: u32 = 64;
+
+        fn callees() -> Vec<Callee> {
+            (0..COUNT)
+                .map(|i| Callee { target: TARGET + 0x10 * i, args: 2, regs: &[EAX, ECX], masks: &[], reads: &[] })
+                .collect()
+        }
+
+        #[test]
+        fn the_unit_action_callbacks_match_lifted() {
+            let Some(ram) = image_ram() else { return };
+            let f = |cx: entry::Cx| -> EntryFuture { Box::pin(typed::actions_update(cx)) };
+            let callees = callees();
+            for seed in 1..=300u64 {
+                let mut r = Rng(seed * 0x9e37_79b9 + 1);
+                let mut mem = ram.clone();
+                world(&mut mem, &mut r);
+                for i in 0..COUNT {
+                    put(&mut mem, DESCRIPTORS + 4 * i, DESC + 8 * i);
+                    put(&mut mem, DESC + 8 * i + 4, if r.below(3) == 0 { 0 } else { TARGET + 0x10 * i });
+                }
+                put8(&mut mem, UNIT_BODY + 0x346, &(0x500u16).to_le_bytes());
+                for w in 0..3 {
+                    put(&mut mem, RECORD + 4 + 4 * w, r.next() & r.next());
+                }
+                // A callback's answer is its place and target; a false one
+                // clears nothing itself, the update does.
+                let answer = |n: usize, s: &Raw, _: &mut dyn Ram| mix(seed, n, s.target) & 1;
+                case(0xe6830, &f, &[UNIT], Init::default(), Cmp::Truth, &callees, &answer, &mem, &format!("seed {seed}"));
+            }
+        }
+    }
+
+    /// The post update `dd990` with every guest callee stubbed: the root,
+    /// the AI hook, the damage packet, the velocity calls, the wakes, the
+    /// component, the world position, the physics step and its input, the
+    /// contact shape, the landing gate, the contact basis, the actor speed,
+    /// the collision query, the stuck report, the rigid body and the
+    /// callees of the step kernels. The crouch step, the crouch height, the
+    /// ground probe, the jump, the physics input, the landing and the contact
+    /// updates run lifted on one side and typed on the other.
+    mod post {
+        use super::*;
+        use guest_layout::points;
+
+        const TIME: u32 = 0x0062_0000;
+        const GLOBALS: u32 = 0x0062_0100;
+        const MATG: u32 = 0x0062_0200;
+        const MATG_RECORD: u32 = 0x0062_0300;
+        const GRAVITY: u32 = 0x0062_0400;
+        const DOWN: u32 = 0x0062_0440;
+        const COMP_ARRAY: u32 = 0x0062_1000;
+        const COMP_DATA: u32 = 0x0062_1100;
+        const COMPONENT: u32 = COMP_DATA + 3 * 0xa0;
+        const CONTACTS: u32 = 0x0062_2000;
+        const ACTOR_ARRAY: u32 = 0x0062_3000;
+        const ACTOR_DATA: u32 = 0x0062_3100;
+        const CONTACT_DEF: u32 = 0x0062_6000;
+        const MODEL: u32 = 0x0062_6100;
+        const PARTS: u32 = 0x0062_6200;
+        const SHAPE: u32 = 0x0062_6400;
+        const SURFACE_OWNER: u32 = 0x0062_6500;
+        const STRUCT: u32 = 0x0062_6600;
+        const BSP_RECORDS: u32 = 0x0062_6800;
+        const CLUSTERS: u32 = 0x0062_6a00;
+        const CLUSTER_B4: u32 = 0x0062_6c00;
+        const CLUSTER_C: u32 = 0x0062_6c40;
+        const CONTACT_OBJECTS: u32 = 0x0062_6e00;
+        const PART_SURFACES: u32 = 0x0062_7000;
+        const SURFACE_FLAGS: u32 = 0x0062_8000;
+        const STRUCT_FLAGS: u32 = 0x0062_8400;
+        const BLOCK: u32 = 0x350;
+        const DATA: u32 = guest_layout::datum::layout::DATA;
+
+        fn c(target: u32, args: usize, regs: &'static [usize], masks: &'static [(usize, u32)], reads: &'static [(Src, usize)]) -> Callee {
+            Callee { target, args, regs, masks, reads }
+        }
+
+        fn callees() -> Vec<Callee> {
+            vec![
+                c(0xbaf80, 0, &[ECX], &[], &[]),
+                c(0x1ec500, 0, &[EDI], &[], &[]),
+                c(0xd6660, 1, &[], &[], &[]),
+                c(0xd66d0, 2, &[], &[(1, 0)], &[(Src::Arg(1), 32)]),
+                c(0xd7b80, 6, &[], &[(0, 0)], &[(Src::Arg(0), 34)]),
+                c(0xba1d0, 1, &[EAX], &[], &[]),
+                c(0xb7740, 1, &[EAX, EDI], &[], &[(Src::Reg(ECX), 3)]),
+                c(0x1c4b00, 2, &[EAX], &[], &[(Src::Reg(EBX), 3)]),
+                c(0xb9b90, 1, &[DL], &[], &[]),
+                c(0xb7360, 0, &[EAX], &[], &[]),
+                c(0xbba20, 0, &[EAX], &[], &[]),
+                c(0x1d1c10, 0, &[ESI], &[], &[]),
+                // The out pointer is the body's or a frame: only the answer
+                // and the bytes written there are compared.
+                c(0xb9dd0, 0, &[EAX], &[], &[]),
+                c(0x1e5a60, 0, &[EBX], &[], &[(Src::Reg(EAX), 22)]),
+                c(0x1efb40, 1, &[EDI], &[], &[]),
+                c(0x1efd80, 2, &[], &[(0, 0)], &[]),
+                c(0x1cfdf0, 0, &[EDX, ESI], &[], &[]),
+                c(0x1201a0, 0, &[ECX, ESI], &[], &[(Src::Reg(ESI), 3)]),
+                c(0x1e20b0, 0, &[EAX], &[], &[]),
+                c(0x1697c0, 6, &[], &[(1, 0), (2, 0), (5, 0)], &[(Src::Arg(1), 3), (Src::Arg(2), 3)]),
+                c(0x114b60, 3, &[EAX, EDX], &[], &[]),
+                c(0xba160, 1, &[EAX], &[(0, 0)], &[]),
+                // The booleans are bytes and the pointers frames.
+                c(0x1e68a0, 10, &[ECX, BL], &[(3, 0xff), (4, 0xff), (5, 0xff), (7, 0), (8, 0)], &[]),
+                c(0x1d0870, 0, &[EAX], &[], &[]),
+                c(0x25aad0, 1, &[EAX, EDX], &[(0, 0)], &[(Src::Arg(0), 1)]),
+                c(0xe4770, 1, &[EDI, ESI], &[], &[]),
+                c(0xbadc0, 1, &[EAX], &[], &[]),
+                c(0x1c9c00, 0, &[EAX], &[], &[]),
+                c(0x1fb6f0, 1, &[], &[], &[]),
+            ]
+        }
+
+        fn answer(seed: u64) -> impl Fn(usize, &Raw, &mut dyn Ram) -> u32 {
+            move |n, s, ram| {
+                let mut r = Rng(u64::from(mix(seed, n, s.target)) | 1);
+                match s.target {
+                    0xbaf80 => r.pick(&[UNIT, PARENT, UNIT]),
+                    0xd6660 => {
+                        for i in 0..34 {
+                            ram.put(s.regs[EDX] + 4 * i, r.next());
+                        }
+                        0
+                    }
+                    0xba1d0 => {
+                        for i in 0..3 {
+                            let v = r.pick(&[0.0f32.to_bits(), 0.01f32.to_bits(), r.float()]);
+                            ram.put(s.regs[ECX] + 4 * i, v);
+                        }
+                        0
+                    }
+                    0x1c4b00 => {
+                        if r.below(2) == 0 {
+                            for i in 0..3 {
+                                ram.put(s.regs[EBX] + 4 * i, r.float());
+                            }
+                        }
+                        0
+                    }
+                    0x1697c0 => {
+                        for i in 0..3 {
+                            ram.put(s.args[5] + 8 + 4 * i, r.float());
+                        }
+                        r.pick(&[0, 1, 1])
+                    }
+                    0x1e20b0 => r.pick(&[0.0f32.to_bits(), 0.5f32.to_bits(), 6.0f32.to_bits(), r.float()]),
+                    0xba160 => {
+                        for i in 0..4 {
+                            ram.put(s.args[0] + 4 * i, r.float());
+                        }
+                        0
+                    }
+                    0x1e68a0 => {
+                        for i in 0..22 {
+                            ram.put(s.regs[EAX] + 4 * i, r.next());
+                        }
+                        0
+                    }
+                    0x1e5a60 => {
+                        let out = s.regs[ECX];
+                        let flags = r.pick(&[0, 1, 2, 3]) | (r.next() & 0xff00);
+                        ram.put(out + 4, flags);
+                        let index = r.pick(&[NONE, 0, 1, 2, 3, 4, 0xffff_fffe, 7, 0x8000_0000]);
+                        ram.put(out + 8, index);
+                        let object = r.pick(&[NONE, UNIT, PARENT]);
+                        ram.put(out + 12, object);
+                        0
+                    }
+                    0x1d0870 => {
+                        for i in 0..3 {
+                            ram.put(s.regs[EDI] + 4 * i, r.float());
+                        }
+                        0
+                    }
+                    0x25aad0 => {
+                        ram.put(s.args[0], r.pick(&[0.5f32.to_bits(), 3.0f32.to_bits(), r.float()]));
+                        0
+                    }
+                    0xb9dd0 | 0x1201a0 => {
+                        for i in 0..3 {
+                            ram.put(s.regs[ESI] + 4 * i, r.float());
+                        }
+                        0
+                    }
+                    0x1efd80 => SHAPE,
+                    0xbadc0 => r.pick(&[0, 1, NONE]),
+                    _ => r.pick(&[0, 0, 1, 1, 0x100]),
+                }
+            }
+        }
+
+        fn f32s(mem: &mut FlatMemory, at: u32, v: f32) {
+            put(mem, at, v.to_bits());
+        }
+
+        /// The globals, the tables and the records the post update reads.
+        fn dress(mem: &mut FlatMemory, r: &mut Rng) {
+            put(mem, points::GAME_TIME.base, TIME);
+            put8(mem, TIME + 2, &(r.pick(&[30, 60, 2]) as u16).to_le_bytes());
+            put(mem, TIME + 4, r.pick(&[(1.0f32 / 30.0).to_bits(), 0.5f32.to_bits(), 0, f32::NAN.to_bits()]));
+            put(mem, TIME + 8, r.pick(&[0, 1, 5, 1000, 0xffff_fff0]));
+            put(mem, points::GAME_GLOBALS.base, GLOBALS);
+            put8(mem, GLOBALS + 0xc, &[r.pick(&[4, 1, 2]) as u8]);
+            put(mem, points::GLOBALS_TAG.base, MATG);
+            put(mem, MATG + 0x144, MATG_RECORD);
+            put(mem, MATG_RECORD + 0x28, r.next());
+            f32s(mem, MATG_RECORD + 0x64, [3.0, 0.5, 0.0][r.below(3) as usize]);
+            put(mem, 0x0051_e9c4, GRAVITY);
+            f32s(mem, GRAVITY, 4.5);
+            put(mem, 0x0046_87bc, DOWN);
+            for (i, v) in [0.0f32, 0.0, if r.below(2) == 0 { -1.0 } else { 1.0 }].into_iter().enumerate() {
+                f32s(mem, DOWN + 4 * i as u32, v);
+            }
+            put(mem, 0x0046_87b0, r.next());
+
+            put(mem, points::PHYSICS_COMPONENTS.base, COMP_ARRAY);
+            put(mem, COMP_ARRAY + DATA, COMP_DATA);
+            put(mem, COMPONENT + 0x88, CONTACTS);
+            put(mem, COMPONENT + 0x8c, 3);
+            put(mem, COMPONENT + 0x70, r.next());
+            f32s(mem, COMPONENT + 0x14, 0.75);
+            put8(mem, COMPONENT + 0x18, &[r.pick(&[0, 2, 0x80, 7]) as u8]);
+            put(mem, COMPONENT + 0x74, 3);
+
+            put(mem, points::ACTORS.base, ACTOR_ARRAY);
+            put(mem, ACTOR_ARRAY + DATA, ACTOR_DATA);
+            for i in 0..2u32 {
+                put(mem, ACTOR_DATA + 0x888 * i + 0x858, r.pick(&[NONE, 0]));
+            }
+
+            // The contact object: PARENT, a definition with a model of parts
+            // of surfaces; the structure and the shape's surface flags.
+            put(mem, PARENT_BODY, 0xe300_0004);
+            put(mem, PARENT_BODY + 4, r.pick(&[1 << 22, 0, 1 << 22]));
+            put8(mem, PARENT_BODY + 0xc1, &[r.below(2) as u8]);
+            put(mem, guest_layout::points::TAG_ENTRIES.base, TAGS);
+            put(mem, TAGS + 16 * 4 + 8, CONTACT_DEF);
+            put(mem, CONTACT_DEF + 0x38, 5);
+            put(mem, TAGS + 16 * 5 + 8, MODEL);
+            put(mem, MODEL + 0x74, PARTS);
+            for p in 0..32u32 {
+                put8(mem, PARTS + 16 * p + 4, &[r.next() as u8]);
+                put(mem, PARTS + 16 * p + 0xc, PART_SURFACES);
+            }
+            for s in 0..0x100u32 {
+                put8(mem, PART_SURFACES + 8 * s + 5, &[r.next() as u8]);
+            }
+            put(mem, SURFACE_OWNER + 0x2c, SURFACE_FLAGS);
+            put(mem, 0x004e_0340, SURFACE_OWNER);
+            put(mem, SHAPE + 0x2c, SURFACE_FLAGS);
+            for s in 0..64u32 {
+                put8(mem, SURFACE_FLAGS + 8 * s + 4, &[r.below(2) as u8]);
+            }
+            put(mem, 0x004e_0348, STRUCT);
+            put(mem, STRUCT + 0x144, BSP_RECORDS);
+            put(mem, STRUCT + 0x13c, CLUSTERS);
+            for i in 0..4u32 {
+                put8(mem, BSP_RECORDS + 0x58 * i + 0x34, &(r.below(2) as u16).to_le_bytes());
+            }
+            for j in 0..2u32 {
+                put(mem, CLUSTERS + 0xc8 * j + 0xb4, CLUSTER_B4);
+            }
+            put(mem, CLUSTER_B4 + 0xc, CLUSTER_C);
+            put(mem, CLUSTER_C + 0x2c, STRUCT_FLAGS);
+            for s in 0..0x80u32 {
+                put8(mem, STRUCT_FLAGS + 8 * s + 4, &[r.below(2) as u8]);
+            }
+            put(mem, 0x0051_e9cc, CONTACT_OBJECTS);
+            for i in 0..4u32 {
+                put(mem, CONTACT_OBJECTS + 4 * i, r.pick(&[NONE, PARENT, PARENT]));
+            }
+            for i in 0..4u32 {
+                let record = CONTACTS + 0x48 * i;
+                let kind = r.pick(&[
+                    NONE,
+                    1 << 29 | r.below(8),
+                    4 << 29 | r.below(0x2000) << 16 | r.below(4),
+                    5 << 29 | r.below(0x20) << 16 | r.below(4),
+                    2 << 29,
+                    4 << 29,
+                ]);
+                put(mem, record + 4, kind);
+                put(mem, record + 0xc, r.below(8));
+                put(mem, record + 0x18, r.pick(&[NONE, PARENT, UNIT]));
+                for w in 0..6 {
+                    put(mem, record + 0x1c + 4 * w, r.float());
+                }
+            }
+
+            for d in 0..4u32 {
+                let def = DEFS + d * 0x400;
+                f32s(mem, def + 0x250, [2.0, 0.0, 1.5][r.below(3) as usize]);
+                put(mem, def + 0x264, r.pick(&[0, 2, 8, 0xa]));
+                f32s(mem, def + 0x268, 1.5);
+                f32s(mem, def + 0x26c, 0.5);
+                put(mem, def + 0x1f0, r.pick(&[0, 4, 0, 5]));
+                for (off, v) in [(0x1fc, 0.5f32), (0x200, 1.0), (0x204, 1.0), (0x208, 4.0), (0x20c, 8.0)] {
+                    f32s(mem, def + off, if r.below(4) == 0 { r.float() } else { v });
+                }
+            }
+        }
+
+        /// The biped's body.
+        fn body(mem: &mut FlatMemory, r: &mut Rng, name: u32) {
+            let b = UNIT_BODY;
+            put(mem, b + 0x14, r.pick(&[NONE, NONE, NONE, PARENT]));
+            put(mem, b + 0xb4, r.pick(&[3, 3, 3, 0x1_0003, NONE]));
+            put(mem, b + 0xb8, PARENT);
+            put8(mem, b + 0xc0, &[r.pick(&[0x40, 0, 0x42, 0x44, 0x40, 0x02, 0x06]) as u8]);
+            put8(mem, b + 0xc1, &[u8::from(r.below(4) == 0)]);
+            put8(mem, b + 0x12a, &(BLOCK as u16).to_le_bytes());
+            put(mem, b + 0x12c, r.pick(&[NONE, 1, 1]));
+            put(mem, b + BLOCK + 0x7c, r.pick(&[name, 0x1234, 0x1234]));
+            put(mem, b + 0x134, r.pick(&[0, 1 << 23, 1 << 9, 1 << 23]));
+            put(mem, b + 0x13c, r.pick(&[NONE, 7]));
+            put(mem, b + 0x148, r.pick(&[2, 0, 2]));
+            for i in 0..3 {
+                put(mem, b + 0x168 + 4 * i, r.float());
+            }
+            put(mem, b + 0x2c4, r.pick(&[0.0f32.to_bits(), 0.5f32.to_bits(), 1.0f32.to_bits(), 0.25f32.to_bits(), f32::NAN.to_bits()]));
+            put8(mem, b + 0x33e, &(0x1e8u16).to_le_bytes());
+            put8(mem, b + 0x1e8, &(r.pick(&[0, 4, 0x14, 0x10]) as u16).to_le_bytes());
+            put8(mem, b + 0x348, &(r.pick(&[0, 0x2000, 0x40, 0x80, 0x2041, 1, 0x2001, 0x2080]) as u16).to_le_bytes());
+            put8(mem, b + 0x349, &[r.next() as u8]);
+            put8(mem, b + 0x34b, &[r.below(2) as u8]);
+            put8(mem, b + 0x34c, &(r.pick(&[0, 1, 5]) as u16).to_le_bytes());
+            for off in [0x354, 0x358, 0x35c, 0x360, 0x364] {
+                put(mem, b + off, NONE);
+            }
+            put(mem, b + 0x354, r.pick(&[NONE, 1, 2, 5]));
+            if r.below(5) == 0 {
+                put(mem, b + 0x35c, PARENT);
+            }
+            put(mem, b + 0x38c, r.pick(&[0, 1, 0x1000]));
+            put(mem, b + 0x394, r.pick(&[NONE, PARENT, UNIT]));
+            put8(mem, b + 0x398, &[r.pick(&[0, 5, 0x80, 0xfe]) as u8]);
+            put8(mem, b + 0x399, &[r.pick(&[0, 1, 5, 40, 0x7f, 0x80, 0xff]) as u8]);
+            put8(mem, b + 0x39c, &[r.pick(&[0, 0x7f, 20, 1]) as u8]);
+            put8(mem, b + 0x39e, &[r.pick(&[0, 0x7f, 3]) as u8]);
+            put8(mem, b + 0x3ab, &[r.pick(&[0, 0xfe, 3, 59, 60]) as u8]);
+            put8(mem, b + 0x3dc, &[r.pick(&[1, 3, 1, 6, 2, 4, 5, 1, 3]) as u8]);
+            put8(mem, b + 0x3f8, &[r.below(2) as u8]);
+            put(mem, b + 0x404, r.pick(&[NONE, 1]));
+            put(mem, b + 0x408, r.next());
+            put(mem, b + 0x45c, r.pick(&[2.5f32.to_bits(), 0.0f32.to_bits(), 6.0f32.to_bits()]));
+        }
+
+        #[test]
+        fn the_post_update_matches_lifted() {
+            let Some(ram) = image_ram() else { return };
+            let f = |cx: entry::Cx| -> EntryFuture { Box::pin(typed::post_update(cx)) };
+            let callees = callees();
+            let name = ram.read_u32(0xe314e).unwrap();
+            for seed in 1..=400u64 {
+                let mut r = Rng(seed * 0x9e37_79b9 + 1);
+                let mut mem = ram.clone();
+                world(&mut mem, &mut r);
+                dress(&mut mem, &mut r);
+                body(&mut mem, &mut r, name);
+                case(0xdd990, &f, &[UNIT], Init::default(), Cmp::Skip, &callees, &answer(seed), &mem, &format!("seed {seed}"));
+            }
+        }
+    }
+}
+
+/// The creature update `118700` and post-physics update `118b80` (slice
+/// K3): the AI callees fill the retail frame through pointers, which sits
+/// at the same place under the entry's `esp` on both sides, so pointers are
+/// compared as they are. The stubs write what the real callees write: the
+/// positions, the frame vector, the AI physics block and the flags byte.
+mod creature {
+    use super::*;
+    use sim_bridge::sim_creature as typed;
+
+    const TIME: u32 = 0x0060_f000;
+    const STEP: u32 = 0x0060_f100;
+    const COMPONENTS: u32 = 0x0060_f200;
+    const COMPONENT_DATA: u32 = 0x0061_0000;
+
+    /// The game time, the AI step, the physics components, the definitions'
+    /// flag words and the two bodies' fields the updates branch on.
+    fn dress(mem: &mut FlatMemory, r: &mut Rng) {
+        put(mem, guest_layout::points::GAME_TIME.base, TIME);
+        put8(mem, TIME + 2, &(r.pick(&[30, 0, 0xffff, 0x7fff, 1]) as u16).to_le_bytes());
+        let dt = [0.033_333_335f32, 0.0, 1.0, 10.0, f32::NAN, 0.5];
+        put(mem, TIME + 4, dt[r.below(dt.len() as u32) as usize].to_bits());
+        put(mem, TIME + 8, r.next());
+        put(mem, 0x0051_e9c4, STEP);
+        put(mem, STEP, r.float());
+        put(mem, guest_layout::points::PHYSICS_COMPONENTS.base, COMPONENTS);
+        put(mem, COMPONENTS + 0x44, COMPONENT_DATA);
+        for d in 0..4u32 {
+            put(mem, DEFS + d * 0x400 + 0xd4, r.next());
+        }
+        for body in [UNIT_BODY, PARENT_BODY] {
+            for w in (0x70..0x1b0).step_by(4) {
+                put(mem, body + w, r.float());
+            }
+            put(mem, body + 0xb4, r.pick(&[NONE, 3, 3, 3, 0x1_0003, 2]));
+            put8(mem, body + 0x12a, &0x350u16.to_le_bytes());
+            put8(mem, body + 0x12c, &[r.next() as u8, r.next() as u8]);
+            put8(mem, body + 0xc0, &[r.next() as u8, r.next() as u8]);
+            put8(mem, body + 0x10a, &[r.next() as u8]);
+            put(mem, body + 0x144, r.next());
+            put(mem, body + 0xb8, r.next());
+            put(mem, body + 0xbc, r.next());
+            put(mem, body + 0x14, if body == UNIT_BODY { r.pick(&[NONE, PARENT, PARENT]) } else { NONE });
+            let counters = [0, 1, 0xfd, 0xfe, 0xff, 5];
+            put8(mem, body + 0x130, &[r.pick(&counters) as u8, r.pick(&counters) as u8]);
+            put8(mem, body + 0x204, &[r.pick(&[0, 1, 2, 0x80, 0xff]) as u8]);
+            put8(mem, body + 0x206, &(r.pick(&[0, 1, 2, 5, 0x8000, 0xffff]) as u16).to_le_bytes());
+        }
+    }
+
+    fn c(target: u32, args: usize, regs: &'static [usize], masks: &'static [(usize, u32)], reads: &'static [(Src, usize)]) -> Callee {
+        Callee { target, args, regs, masks, reads }
+    }
+
+    fn floats(ram: &mut dyn Ram, at: u32, n: u32, r: &mut Rng) {
+        for i in 0..n {
+            let v = r.pick(&[0.0f32.to_bits(), 0.001f32.to_bits(), 1.0f32.to_bits(), f32::NAN.to_bits(), r.float()]);
+            ram.put(at + 4 * i, v);
+        }
+    }
+
+    mod update {
+        use super::*;
+
+        fn callees() -> Vec<Callee> {
+            vec![
+                c(0xb9dd0, 0, &[EAX, ESI], &[], &[]),
+                c(0x118f90, 0, &[EDX], &[], &[]),
+                c(0x119380, 2, &[], &[], &[]),
+                c(0x1197b0, 1, &[], &[], &[]),
+                c(0xba1d0, 1, &[EAX, ECX], &[], &[]),
+                // The two bool arguments pushed with garbage above their
+                // low byte are compared by that byte.
+                c(
+                    0x1e5bb0,
+                    21,
+                    &[EAX, ECX, EDX, EDI, XMM0],
+                    &[(3, 0xff), (8, 0xff)],
+                    &[(Src::Reg(EDI), 24), (Src::Arg(14), 3), (Src::Arg(15), 3), (Src::Arg(16), 3), (Src::Arg(19), 3)],
+                ),
+                c(0x1e6360, 2, &[EDI, XMM0], &[], &[]),
+                c(0x1e5af0, 1, &[EAX, ECX, EDX], &[], &[(Src::Arg(0), 3)]),
+                c(0x1e6120, 4, &[EAX, EDX, XMM0], &[], &[]),
+                c(0x1e55d0, 2, &[EAX], &[], &[]),
+                c(0x119bc0, 0, &[EAX], &[], &[]),
+                c(0x1c4b00, 2, &[EAX, EBX], &[], &[(Src::Reg(EBX), 3)]),
+                c(0x119500, 1, &[EAX, EDX], &[], &[(Src::Reg(EDX), 3)]),
+                c(0x1195c0, 0, &[EDX, EBX], &[], &[(Src::Reg(EBX), 3)]),
+                c(0x119c10, 1, &[], &[], &[]),
+                c(0x11a140, 0, &[EBX], &[], &[]),
+                c(0xbba20, 0, &[EAX], &[], &[]),
+                c(0xd6bc0, 1, &[], &[], &[]),
+            ]
+        }
+
+        fn answer(seed: u64) -> impl Fn(usize, &Raw, &mut dyn Ram) -> u32 {
+            move |n, s, ram| {
+                let mut r = Rng(u64::from(mix(seed, n, s.target)) | 1);
+                match s.target {
+                    0xb9dd0 => {
+                        floats(ram, s.regs[ESI], 3, &mut r);
+                        0
+                    }
+                    0x119380 => {
+                        for i in 0..3 {
+                            ram.put(s.args[1] + 4 * i, r.next());
+                        }
+                        r.pick(&[0, 0, 1, 2])
+                    }
+                    0xba1d0 => {
+                        floats(ram, s.regs[ECX], 3, &mut r);
+                        0
+                    }
+                    // The frame vector the movement test reads.
+                    0x1e5bb0 => {
+                        floats(ram, s.regs[EDI] + 0x138, 3, &mut r);
+                        0
+                    }
+                    // `+4` a word the query reads, `+c..+18` the velocity,
+                    // `+18..+30` the new forward and up.
+                    0x1e55d0 => {
+                        let p = s.regs[EAX];
+                        ram.put(p + 4, r.next());
+                        floats(ram, p + 0xc, 3, &mut r);
+                        floats(ram, p + 0x18, 6, &mut r);
+                        0
+                    }
+                    0x119bc0 => r.pick(&[0, 1, 2, 0x80]),
+                    _ => 0,
+                }
+            }
+        }
+
+        #[test]
+        fn the_creature_update_matches_lifted() {
+            let Some(ram) = image_ram() else { return };
+            let f = |cx: entry::Cx| -> EntryFuture { Box::pin(typed::creature_update(cx)) };
+            let callees = callees();
+            for seed in 1..=500u64 {
+                let mut r = Rng(seed * 0x9e37_79b9 + 1);
+                let mut mem = ram.clone();
+                world(&mut mem, &mut r);
+                dress(&mut mem, &mut r);
+                case(0x118700, &f, &[UNIT], Init::default(), Cmp::Byte, &callees, &answer(seed), &mem, &format!("seed {seed}"));
+            }
+        }
+    }
+
+    mod post {
+        use super::*;
+
+        fn callees() -> Vec<Callee> {
+            vec![
+                c(0xbaf80, 0, &[ECX], &[], &[]),
+                c(0x1ec500, 0, &[EDI], &[], &[]),
+                c(0xb9dd0, 0, &[EAX, ESI], &[], &[]),
+                c(0x118b10, 0, &[EAX], &[], &[]),
+                c(0x1d1c10, 0, &[ESI], &[], &[]),
+                c(0x1e68a0, 10, &[EAX, ECX, BL], &[], &[(Src::Arg(7), 3), (Src::Arg(8), 3)]),
+                c(0x1e5a60, 0, &[EAX, ECX, EBX], &[], &[]),
+            ]
+        }
+
+        fn answer(seed: u64) -> impl Fn(usize, &Raw, &mut dyn Ram) -> u32 {
+            move |n, s, ram| {
+                let mut r = Rng(u64::from(mix(seed, n, s.target)) | 1);
+                match s.target {
+                    0xbaf80 => r.pick(&[UNIT, PARENT]),
+                    0xb9dd0 => {
+                        floats(ram, s.regs[ESI], 3, &mut r);
+                        0
+                    }
+                    0x118b10 => r.pick(&[0, 1, 2]),
+                    0x1d1c10 => r.pick(&[0, 0, 1, 0x100]),
+                    0x1ec500 => r.pick(&[0, 1]),
+                    // The flags byte `+4` into the block it is given.
+                    0x1e5a60 => {
+                        ram.put(s.regs[ECX] + 4, r.next());
+                        0
+                    }
+                    _ => 0,
+                }
+            }
+        }
+
+        #[test]
+        fn the_creature_post_update_matches_lifted() {
+            let Some(ram) = image_ram() else { return };
+            let f = |cx: entry::Cx| -> EntryFuture { Box::pin(typed::creature_post_update(cx)) };
+            let callees = callees();
+            for seed in 1..=500u64 {
+                let mut r = Rng(seed * 0x9e37_79b9 + 1);
+                let mut mem = ram.clone();
+                world(&mut mem, &mut r);
+                dress(&mut mem, &mut r);
+                case(0x118b80, &f, &[UNIT], Init::default(), Cmp::Skip, &callees, &answer(seed), &mem, &format!("seed {seed}"));
+            }
+        }
+    }
+}

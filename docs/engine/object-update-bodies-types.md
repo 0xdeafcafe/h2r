@@ -121,10 +121,12 @@ result) and its cluster bit words. `115a40` is a leaf: exit `eax`,
 `1d24a0(component record, 1.0)`; unless body `+c1` bit 0, the tick
 count into body `+bc`.
 
-**Creature `118700`, `118b80`.** The AI calls stay callouts in retail
-order (`1e5bb0` with 21 arguments, `1e6360`, `1e5af0`, `1e6120`,
-`1e55d0`; after physics `1ec500`, `1e68a0`, `1e5a60`). `118700` keeps
-`fld`/`fistp` for the timer at body `+204` on the guest's x87 state.
+**Creature `118700`, `118b80`.** Typed entries
+(`sim_objects::creature`, `sim_bridge::sim_creature`). The AI calls stay
+guest callouts in retail order (`1e5bb0` with 21 arguments, `1e6360`,
+`1e5af0`, `1e6120`, `1e55d0`; after physics `1ec500`, `1e68a0`,
+`1e5a60`), over the retail frame the callees fill through pointers. The
+timer at body `+204` is refilled by a round-to-nearest `fistp`.
 
 **Projectile `f8de0`.** Asks the waking mover for its displacement
 (`109a00`, `ebx` = the velocity copy, which it rewrites), runs the step

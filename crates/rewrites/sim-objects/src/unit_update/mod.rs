@@ -19,7 +19,8 @@
 //! | `c58f0` | [`state`] | [`state`] |
 //! | `c49b0` | [`control`] | [`control`] |
 //! | `c60c0`, `cba50` | [`movement`], [`clamp`] | [`movement`], [`clamp`] |
-| `c7840`, `c7300`, `c75d0`, `c7750` | `aim` | `aim` |
+//! | `c7840`, `c7300`, `c75d0`, `c7750` | [`aim`] | [`aim`] |
+//! | `111650` (K2) | [`animation_state`] | [`anim`] |
 //!
 //! A system reaches everything outside the object table through a
 //! [`UnitHost`]: the stores the table does not hold (the players' team, the
@@ -44,6 +45,7 @@ use crate::table::ObjectTable;
 use crate::ObjectRecord;
 
 pub mod aim;
+pub mod anim;
 pub mod camo;
 pub mod clamp;
 pub mod control;
@@ -58,8 +60,11 @@ pub mod team;
 pub mod timers;
 
 #[cfg(test)]
+mod anim_tests;
+#[cfg(test)]
 mod tests;
 
+pub use anim::{AnimHost, SeatFrame, animation_state};
 pub use camo::camo;
 pub use clamp::clamp;
 pub use control::control;

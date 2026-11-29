@@ -27,7 +27,6 @@ fn the_table_holds_the_walks_bd090_and_the_multiplayer_type_callbacks_and_nothin
     assert!(POINTS.iter().any(|p| p.base == points::OBJECTS_FINALIZE.base));
     for point in [
         &points::BIPED_UPDATE,
-        &points::BIPED_POST_UPDATE,
         &points::WEAPON_UPDATE,
         &points::ITEM_UPDATE,
         &points::VEHICLE_UPDATE,
@@ -36,8 +35,6 @@ fn the_table_holds_the_walks_bd090_and_the_multiplayer_type_callbacks_and_nothin
         &points::DEVICE_UPDATE,
         &points::MACHINE_UPDATE,
         &points::CRATE_UPDATE,
-        &points::CREATURE_UPDATE,
-        &points::CREATURE_POST_UPDATE,
     ] {
         assert!(TYPES.iter().any(|t| t.base == point.base), "{}", point.name);
     }
@@ -52,7 +49,6 @@ fn the_table_holds_the_walks_bd090_and_the_multiplayer_type_callbacks_and_nothin
         &points::UNIT_AIM_UPDATE,
         &points::UNIT_SEATS_BEGIN,
         &points::UNIT_SEATS_NEXT,
-        &points::UNIT_ANIMATION_STATE,
     ] {
         assert!(TABLE.owns(point.base), "{} is in the unit tree", point.name);
     }

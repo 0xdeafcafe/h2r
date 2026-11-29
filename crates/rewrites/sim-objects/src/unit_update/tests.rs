@@ -12,7 +12,7 @@ use crate::unit_part::UnitPart;
 use crate::{ObjectCore, ObjectRecord};
 
 /// Runs a future whose host never waits: every callout answers at once.
-fn block_on<F: Future>(f: F) -> F::Output {
+pub(super) fn block_on<F: Future>(f: F) -> F::Output {
     let mut f = pin!(f);
     let mut cx = Context::from_waker(Waker::noop());
     match f.as_mut().poll(&mut cx) {
@@ -22,9 +22,10 @@ fn block_on<F: Future>(f: F) -> F::Output {
 }
 
 #[derive(Default)]
-struct Host {
-    table: ObjectTable,
-    log: Vec<String>,
+pub(super) struct Host {
+    pub(super) anim: super::anim_tests::AnimState,
+    pub(super) log: Vec<String>,
+    pub(super) table: ObjectTable,
     dt: f32,
     blend_rate: f32,
     assassins: bool,

@@ -2,7 +2,8 @@
 //! (docs/engine/sim-world-design.md, slice K1): `c6b30` and everything
 //! under it that is typed (`sim_objects::unit_update`), replacing the
 //! register-level bodies of `engine::sim_objects::{unit, unit_rest,
-//! unit_state::seats}` that only `c6b30` called.
+//! unit_state::seats}` that only `c6b30` called, and (`anim`, slice K2) the
+//! unit animation state `111650` that replaces `unit_anim`.
 //!
 //! The kernel is `unit_update::update`, `async` over [`UnitHost`].
 //! [`UnitCalls`] is the live host. The object table it works on is imported
@@ -67,15 +68,18 @@ use sim_objects::{ObjectCore, ObjectRecord, ObjectTable, UnitPart};
 
 use crate::callouts::{Scratch, call};
 
+pub mod anim;
+
 /// The label of the entry.
 pub const LABEL: &str = "units: typed";
 
 /// The points whose register-level bodies this replaces: `c6b30` and the
 /// children only it called (`c6740`, `c6810`, `c6990`, `114c60`, `c50a0`,
-/// `c5eb0`, `ce0c0`), which the kernel runs typed, and the movement `c60c0`.
-/// The clamp `cba50` stays a body: the biped's look calls it. Both are
-/// marked replaced for the prune report.
-pub const REPLACED: [&points::Point; 2] = [&points::UNIT_UPDATE, &points::UNIT_MOVEMENT];
+/// `c5eb0`, `ce0c0`), which the kernel runs typed, the movement `c60c0` and
+/// the animation state `111650`. The clamp `cba50` stays a body: the
+/// biped's look calls it. All are marked replaced for the prune report.
+pub const REPLACED: [&points::Point; 3] =
+    [&points::UNIT_UPDATE, &points::UNIT_MOVEMENT, &points::UNIT_ANIMATION_STATE];
 
 const CLAMP_RUNS: u32 = 0x000c_4970;
 const UNIT_FRAME: u32 = 0x000b_9fc0;
@@ -765,6 +769,7 @@ pub(crate) fn install(b: &mut Builder) {
     b.raw()
         .implement_async(&points::UNIT_MOVEMENT, LABEL, |cx| -> EntryFuture { Box::pin(movement_entry(cx)) })
         .replaces_guest();
+    anim::install(b);
 }
 
 #[cfg(test)]

@@ -54,24 +54,9 @@
 //! Instruction immediates the public source must not carry (string IDs)
 //! are read from the loaded image, as are the `.rdata` constants.
 
-mod actions;
 mod leaves;
-pub(in crate::sim_objects) mod look;
-// Slice 7b: the biped post-physics update and its tree.
-pub(in crate::sim_objects) mod post;
-pub(in crate::sim_objects) mod state;
 
-pub(super) use actions::{ACTIONS_SITES, actions_update};
 pub(super) use leaves::{airborne_test, animation_kind, carrier, seconds_to_ticks};
-pub(super) use look::{LOOK_SITES, look_update};
-pub(super) use post::{
-    CONTACT_SITES, CROUCH_HEIGHT_SITES, CROUCH_STEP_SITES, INPUT_SITES, JUMP_SITES, POST_SITES, PROBE_SITES,
-    contact_update, crouch_forced, crouch_height, crouch_step, ground_flag, ground_probe, jump_update,
-    landing_update, physics_input, post_update,
-};
-pub(super) use state::{
-    ACTION_SITES, FALL_SITES, STATE_SITES, TIMER_SITES, action, animation_state, fall_update, timer_update,
-};
 
 use super::alu;
 use super::frame::{set_slot, slot};
@@ -201,21 +186,7 @@ fn dec8(c: &mut CpuAbi, v: u8) -> u8 {
     c.eflags = (c.eflags & !keep) | status(r.into(), 0x80) | af | of;
     c.eflags_defined |= keep;
     r
-}
 
-const ZF: u32 = 0x40;
-const SF: u32 = 0x80;
-const OF: u32 = 0x800;
-
-/// `jl`: SF not equal to OF.
-fn less(c: &CpuAbi) -> bool {
-    (c.eflags & SF != 0) != (c.eflags & OF != 0)
-}
-
-/// `jg`: ZF clear and SF equal to OF.
-fn greater(c: &CpuAbi) -> bool {
-    c.eflags & ZF == 0 && !less(c)
-}
 
 /// `movsx r32, r/m16`.
 fn sx16(v: u16) -> u32 {

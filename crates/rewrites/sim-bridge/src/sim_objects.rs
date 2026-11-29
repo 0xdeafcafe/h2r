@@ -65,11 +65,15 @@ pub fn table() -> &'static Table {
 
 /// The label of the typed entry that replaces the body at `entry`, if one
 /// does: typed Rust over typed guest callouts (`crate::sim_projectile`,
-/// `crate::sim_units`).
+/// `crate::sim_units`, `crate::sim_biped_leaves`, `crate::sim_biped`,
+/// `crate::sim_creature`).
 pub fn typed(entry: u32) -> Option<&'static str> {
     let projectile = crate::sim_projectile::REPLACED.iter().map(|p| (p.base, crate::sim_projectile::LABEL));
     let units = crate::sim_units::REPLACED.iter().map(|p| (p.base, crate::sim_units::LABEL));
-    projectile.chain(units).find(|&(base, _)| base == entry).map(|(_, label)| label)
+    let leaves = crate::sim_biped_leaves::REPLACED.iter().map(|p| (p.base, crate::sim_biped_leaves::LABEL));
+    let biped = crate::sim_biped::REPLACED.iter().map(|p| (p.base, crate::sim_biped::LABEL));
+    let creature = crate::sim_creature::REPLACED.iter().map(|p| (p.base, crate::sim_creature::LABEL));
+    projectile.chain(units).chain(leaves).chain(biped).chain(creature).find(|&(base, _)| base == entry).map(|(_, label)| label)
 }
 
 /// Whether a body owns `addr`, so the per-function port there stands down.
@@ -85,7 +89,6 @@ pub(crate) const SHADOW_POINTS: &[&points::Point] = &[
     &points::OBJECTS_POST_PHYSICS,
     &points::OBJECT_FUNCTION_VALUE,
     &points::UNIT_CLAMP_DIRECTION,
-    &points::UNIT_ACTIONS_UPDATE,
 ];
 
 pub(crate) fn install(b: &mut Builder) {
@@ -102,6 +105,9 @@ pub(crate) fn install(b: &mut Builder) {
     install_bodies(b, bodies);
     crate::sim_projectile::install(b);
     crate::sim_units::install(b);
+    crate::sim_biped_leaves::install(b);
+    crate::sim_biped::install(b);
+    crate::sim_creature::install(b);
     install_events(b);
     install_curve_arm(b);
     // The arms' data and counters are the map's: a new map starts over.
@@ -582,8 +588,15 @@ mod tests {
             let implement = plan.chains[&point.base].implement.as_ref().unwrap();
             assert_eq!(implement.label, OBJECTS, "{}", point.name);
         }
-        // The projectile update and the unit entries are the typed entries.
-        for point in crate::sim_projectile::REPLACED.iter().chain(&crate::sim_units::REPLACED) {
+        // The projectile update, the unit, biped and creature entries are the
+        // typed entries.
+        for point in crate::sim_projectile::REPLACED
+            .iter()
+            .chain(&crate::sim_units::REPLACED)
+            .chain(&crate::sim_biped_leaves::REPLACED)
+            .chain(&crate::sim_biped::REPLACED)
+            .chain(&crate::sim_creature::REPLACED)
+        {
             let implement = plan.chains[&point.base].implement.as_ref().unwrap();
             assert_eq!(Some(implement.label), typed(point.base), "{}", point.name);
             assert!(!owns(point.base), "{}", point.name);

@@ -18,8 +18,9 @@
 //! leaves (slice 10), and the projectile update `f8de0` with its step
 //! `f8eb0`, the scenery update `10a2f0`, the device update `106790` that
 //! machines, controls and light fixtures run first, the machine update
-//! `1152e0`, the crate update `11bce0` and the creature update `118700`
-//! and post-physics update `118b80` (slice 11). [`TABLE`] names that
+//! `1152e0` and the crate update `11bce0` (slice 11; the creature updates
+//! `118700` and `118b80` are the typed entries `sim_bridge::sim_creature`,
+//! guest calls from here). [`TABLE`] names that
 //! set, the walk table the engine's differential tests drive;
 //! `sim_bridge::sim_objects` installs every body in [`BODIES`] (the
 //! pose and after-root dispatchers, damage, functions, the post-update
@@ -98,18 +99,16 @@ pub const POINTS: &[&Point] = &[
 /// `+40` (`10a2f0`), the `devi` slot `+40` (`106790`, which `mach`, `ctrl`
 /// and `lifi` inherit; `ctrl` and `lifi` have no slot of their own), the
 /// `mach` slot `+40` (`1152e0`), the `bloc` slot `+40` (`11bce0`)
-/// and the `crea` slots `+40` (`118700`) and `+44` (`118b80`, slice 11),
 /// and the `vehi` and `devi` pose slots `+6c` (`f0f50`, `107000`) with
 /// the vehicle pose's channels `f0760` and their callback `f06e0`.
 /// Each checks the float environment at its entry and its sites. The
-/// opt-in creature probe (`game::actor_net::creature`) skips the
-/// creature's two for a replica with a `before`; with it on they are
-/// shared points, guarded, so the dispatchers' calls go through its
-/// chain.
+/// creature's two updates are typed entries (`sim_bridge::sim_creature`),
+/// guest calls from the dispatchers, so the opt-in creature probe's
+/// `before` (`game::actor_net::creature`) wraps them like any hook.
 pub const TYPES: &[&Point] = &[
     // The unit level: `c6b30`'s children and theirs (the shell `c6b30` is
-    // the typed entry `sim_bridge::sim_units`, a guest call from here), and
-    // the animation state `111650` the biped tree calls.
+    // the typed entry `sim_bridge::sim_units`, a guest call from here, as is
+    // the animation state `111650` the biped tree calls).
     &points::UNIT_UPDATE_CONTROL,
     &points::UNIT_UPDATE_STATE,
     &points::UNIT_IDLE_TEST,
@@ -117,29 +116,10 @@ pub const TYPES: &[&Point] = &[
     &points::UNIT_AIM_UPDATE,
     &points::UNIT_SEATS_BEGIN,
     &points::UNIT_SEATS_NEXT,
-    &points::UNIT_ANIMATION_STATE,
-    // The biped and the weapon.
+    // The biped and the weapon (its four leaves, the carrier, the
+    // seconds-to-ticks conversion, the animation kind and the landing test,
+    // are typed entries: `sim_bridge::sim_biped_leaves`).
     &points::BIPED_UPDATE,
-    &points::OBJECT_CARRIER,
-    &points::BIPED_TIMER_UPDATE,
-    &points::GAME_SECONDS_TO_TICKS,
-    &points::UNIT_ACTIONS_UPDATE,
-    &points::BIPED_ACTION,
-    &points::BIPED_ANIMATION_KIND,
-    &points::BIPED_AIRBORNE_TEST,
-    &points::BIPED_FALL_UPDATE,
-    &points::BIPED_ANIMATION_STATE_UPDATE,
-    &points::BIPED_LOOK_UPDATE,
-    &points::BIPED_POST_UPDATE,
-    &points::BIPED_CROUCH_STEP,
-    &points::BIPED_CROUCH_HEIGHT,
-    &points::BIPED_CROUCH_FORCED,
-    &points::BIPED_GROUND_PROBE,
-    &points::BIPED_GROUND_FLAG,
-    &points::BIPED_JUMP_UPDATE,
-    &points::BIPED_PHYSICS_INPUT,
-    &points::BIPED_LANDING_UPDATE,
-    &points::BIPED_CONTACT_UPDATE,
     &points::WEAPON_UPDATE,
     // The item level of a weapon, equipment and garbage; the vehicle,
     // projectile and scenery levels; the device level of a device,
@@ -155,8 +135,6 @@ pub const TYPES: &[&Point] = &[
     &points::DEVICE_UPDATE,
     &points::MACHINE_UPDATE,
     &points::CRATE_UPDATE,
-    &points::CREATURE_UPDATE,
-    &points::CREATURE_POST_UPDATE,
     &points::VEHICLE_POSE,
     &points::DEVICE_POSE,
     &points::VEHICLE_POSE_CHANNELS,

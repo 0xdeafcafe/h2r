@@ -115,7 +115,7 @@ Callees run separately, so each live event or callback is delivered once.
 
 | Object walk | Function lookup | Light | Unit |
 |---|---|---|---|
-| `OBJECTS_PRE_PHYSICS`, `OBJECTS_POST_PHYSICS` | `OBJECT_FUNCTION_VALUE` | `LIGHT_RECORD_UPDATE` | `UNIT_CLAMP_DIRECTION`, `UNIT_ACTIONS_UPDATE` |
+| `OBJECTS_PRE_PHYSICS`, `OBJECTS_POST_PHYSICS` | `OBJECT_FUNCTION_VALUE` | `LIGHT_RECORD_UPDATE` | `UNIT_CLAMP_DIRECTION` |
 
 When checks are off, the dispatcher reads one atomic at the start of
 each fused chain. During a run, `shadow.status` reports the samples,
