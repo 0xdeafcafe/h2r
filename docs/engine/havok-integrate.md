@@ -154,14 +154,21 @@ one component, a new island per extra component (the constructor `0x003171a0`
 is inline), the entities, constraints, pairs and records that belong to another
 component moved, and the byte cleared. The stack arrays `0x002e1ab0` and
 `0x002e1b40` and the pair store `0x003720a0` are inline; `0x00175f40` is a bare
-`ret` and is not called. The callouts are five virtuals (the body's `vt[+0x14]`, the
-constraint's `vt[+0x18]`, the pair's `vt[+0x28]`, the islands' `vt[+8]` and
-`vt[+0x0c]`) beside `ArrayInit`, `ArrayFree`, `ArrayGrow`, `ArrayReserve` and
-the LIFO's virtuals. `havok_split_matches_lifted` runs the lifted function
-beside the machine (the collector and the union-find are the machine's own: their calls are compared, and the RAM they leave), the array
-constructors lifted on both sides and the allocator, the arrays' regrowth and
-the virtuals answered by the harness; `havok_shell_matches_lifted` runs it with
-islands that have no entity. **E**
+`ret` and is not called. The callouts are five virtuals (the body's `vt[+0x14]`,
+the constraint's `vt[+0x18]`, the pair's `vt[+0x28]`, the islands' `vt[+8]` and
+`vt[+0x0c]`) beside the LIFO's virtuals (`vt[0]`, `+4`, `+0x10`, `+0x14`, `+0x24`,
+`+0x28`). The pair array `A` is a stack array of eight-byte elements
+(`0x0030d870`, `0x0030d900`: the same block, cursor and return as `0x002e1ab0` and
+`0x002e1b40`), and the regrowths `0x002d9160` and `0x002d91d0`
+(`engine::havok_array::ArrayOp`) are inline: the LIFO's take (`vt[+0x10](capacity *
+element, 0x12)`), the elements copied front to back (`0x002d8db0`), the old storage
+returned (`vt[+0x14]`) unless it was borrowed, the words stored. `Shell` still calls
+`ArrayInit`, `ArrayFree`, `ArrayReserve` and `ArrayGrow` outside the split.
+`havok_split_matches_lifted` runs the lifted function beside the machine (the
+collector, the union-find, the array constructors, destructors and regrowths are the
+machine's own: their LIFO calls are compared, and the RAM they leave); the LIFO's and
+the classes' virtuals are answered by the harness; `havok_shell_matches_lifted` runs
+it with islands that have no entity. **E**
 
 ## The deactivation test
 

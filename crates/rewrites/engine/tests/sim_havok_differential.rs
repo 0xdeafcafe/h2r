@@ -6577,8 +6577,6 @@ const SP_NESTED: u32 = STACK - 0x200;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum SpKind {
-    Reserve,
-    Grow,
     Take,
     Alloc,
     Free,
@@ -6594,9 +6592,7 @@ enum SpKind {
 }
 
 /// The callees answered by the harness: entry, kind, stack arguments, bytes the callee pops.
-const SP_STUBS: [(u32, SpKind, u32, u32); 14] = [
-    (0x002d_9160, SpKind::Reserve, 3, 0),
-    (0x002d_91d0, SpKind::Grow, 2, 0),
+const SP_STUBS: [(u32, SpKind, u32, u32); 12] = [
     (SP_BASE + 0xff00, SpKind::Take, 2, 8),
     (SP_BASE + 0xff10, SpKind::Alloc, 2, 8),
     (SP_BASE + 0xff20, SpKind::Free, 1, 4),
@@ -6611,9 +6607,16 @@ const SP_STUBS: [(u32, SpKind, u32, u32); 14] = [
     (SH_DESTRUCTOR, SpKind::Destroy, 1, 4),
 ];
 
-/// The callees that run lifted on both sides (logged at their entry; the pair collector `0x317d90`
-/// and the union-find `0x372200`, `0x372390`, `0x372300` are the model's own, so only their callees are logged on both sides): entry, stack arguments.
-const SP_REAL: [(u32, u32); 2] = [(0x0030_d870, 1), (0x0030_d900, 0)];
+/// The callees that run lifted on both sides (logged at their entry): none. The array constructors
+/// and destructors `0x30d870`, `0x30d900`, the regrowths `0x2d9160`, `0x2d91d0`, the pair collector
+/// `0x317d90` and the union-find `0x372200`, `0x372390`, `0x372300` are the model's own, and run lifted
+/// on the other side with only the LIFO's virtuals logged: entry, stack arguments.
+const SP_REAL: [(u32, u32); 0] = [];
+
+/// The stub's entry for a kind.
+fn sp_stub(kind: SpKind) -> u32 {
+    SP_STUBS.iter().find(|s| s.1 == kind).unwrap().0
+}
 
 /// What the stubs answer, drawn once per case.
 #[derive(Clone)]
@@ -6646,39 +6649,12 @@ impl Sp<'_> {
     }
 
     fn note(&mut self, target: u32, ecx: u32, args: [u32; 3]) {
-        // The array calls are cdecl: ecx is whatever the caller left, and is not logged.
-        let ecx = if target == 0x002d_9160 || target == 0x002d_91d0 { 0 } else { ecx };
         self.log.push(ShellCall { target, ecx: sh_norm(ecx), edi: 0, esi: 0, edx: 0, eax: 0, a0: sh_norm(args[0]), a1: sh_norm(args[1]), a2: sh_norm(args[2]), mxcsr: 0 });
-    }
-
-    /// An array's storage regrown to `capacity` elements of `size` bytes: a fresh block, the old
-    /// elements copied, the borrowed mark gone.
-    fn regrow(&mut self, array: u32, capacity: u32, size: u32) {
-        let (old, count) = (self.word(array), self.word(array + 4));
-        let new = self.bump(capacity * size);
-        if old != 0 {
-            let bytes = (count * size) as usize;
-            let copy = self.mem.bytes[old as usize..old as usize + bytes].to_vec();
-            self.mem.bytes[new as usize..new as usize + bytes].copy_from_slice(&copy);
-        }
-        self.put(array, new);
-        self.put(array + 8, capacity);
     }
 
     /// A stub's effect; the value is `eax`.
     fn stub(&mut self, kind: SpKind, ecx: u32, args: [u32; 3]) -> u32 {
         match kind {
-            SpKind::Reserve => {
-                if args[1] > self.word(args[0] + 8) & 0x7fff_ffff {
-                    self.regrow(args[0], args[1], args[2]);
-                }
-                0xdead_beef
-            }
-            SpKind::Grow => {
-                let capacity = (self.word(args[0] + 8) & 0x7fff_ffff).max(2) * 2;
-                self.regrow(args[0], capacity, args[1]);
-                0xdead_beef
-            }
             SpKind::Take | SpKind::Alloc | SpKind::Block => self.bump(args[0]),
             SpKind::EntityBytes => self.script.amounts.pop_front().unwrap(),
             SpKind::ConstraintEntities => {
@@ -6875,14 +6851,15 @@ fn sp_model(code: &mut lifted::Original, mem: FlatMemory, script: SpScript) -> (
 }
 
 /// The split on seeded worlds: the lifted `0x30e720` and the model make the same calls in the same
-/// order and leave the same RAM outside the dead stack. The union-find, the pair collector and the
-/// array constructors run lifted on both sides; the allocator, the arrays' regrowth and the
-/// bodies', constraints', pairs' and islands' virtuals are the harness's.
+/// order and leave the same RAM outside the dead stack. The union-find, the pair collector, the
+/// array constructors and destructors and the regrowths are the model's own and run lifted on the
+/// other side; the LIFO's virtuals and the bodies', constraints', pairs' and islands' virtuals are the
+/// harness's.
 #[test]
 fn havok_split_matches_lifted() {
     let Some((image, base)) = ram() else { return };
     let mut code = image.original();
-    for entry in [0x0030_e720, 0x0030_d870, 0x0030_d900, 0x0031_7d90, 0x0037_2200, 0x0037_2390, 0x0037_2300, 0x0037_20c0, 0x0037_2180] {
+    for entry in [0x0030_e720, 0x0030_d870, 0x0030_d900, 0x0031_7d90, 0x0037_2200, 0x0037_2390, 0x0037_2300, 0x0037_20c0, 0x0037_2180, 0x002d_9160, 0x002d_91d0, 0x002d_8db0] {
         code.prime(entry);
     }
     let (mut created, mut grouped, mut destroyed, mut moved) = (0, 0, 0, 0);
@@ -6906,10 +6883,10 @@ fn havok_split_matches_lifted() {
         let at = lifted_bytes.iter().zip(&model_bytes).position(|(a, b)| a != b);
         assert_eq!(at, None, "{why}: first different byte outside the dead stack");
 
-        created += lifted_log.iter().filter(|c| c.target == SP_STUBS[2].0 && c.a0 == 0xb0).count();
-        grouped += lifted_log.iter().filter(|c| c.target == SP_STUBS[3].0).count();
+        created += lifted_log.iter().filter(|c| c.target == sp_stub(SpKind::Take) && c.a1 == 0x2d).count();
+        grouped += lifted_log.iter().filter(|c| c.target == sp_stub(SpKind::Alloc)).count();
         destroyed += lifted_log.iter().filter(|c| c.target == SH_DESTRUCTOR).count();
-        moved += lifted_log.iter().filter(|c| c.target == SP_STUBS[10].0).count();
+        moved += lifted_log.iter().filter(|c| c.target == sp_stub(SpKind::PairMove)).count();
     }
     assert!(created > 0 && grouped > 0 && destroyed > 0 && moved > 0, "{created} islands made, {grouped} groupings, {destroyed} destroyed, {moved} pairs moved");
 }
