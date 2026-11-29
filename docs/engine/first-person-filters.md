@@ -2,7 +2,9 @@
 
 Status: Implemented. Run parity and timing remain open.
 Code: `crates/rewrites/engine/src/sim_anim/segments.rs`,
-`sim_anim/filter.rs`, `sim_physics/first_person.rs` and `sim_physics/weapon_slots.rs`.
+`sim_anim/filter.rs` (the gather and scatter), `filter_step.rs` (the step on
+gathered state, guest-free, outside `runtime-glue`),
+`sim_physics/first_person.rs` and `sim_physics/weapon_slots.rs`.
 Tests: `crates/rewrites/engine/src/sim_anim/filter/tests.rs` and
 `crates/rewrites/engine/tests/sim_physics_differential.rs`.
 Native only, no switch.
@@ -26,8 +28,8 @@ animation switch off.
 Phase 26 (`first_person`, docs/engine/sim-rewrite-tick.md) does not
 enter `166d75`: it runs the same steps as typed Rust,
 `engine::players_phases::finish::run`, with the x87 values on the x87
-crate. The filter step `11eed0` is `sim_anim::filter::step`
-(`players_phases::leaves::filter`); the animation manager's update, binds,
+crate. The filter step `11eed0` is `engine::filter_step::step`, which
+`sim_anim::filter` re-exports (`players_phases::leaves::filter`); the animation manager's update, binds,
 lookups and timers are `engine::animation_manager` (`Manager`, `Channel`),
 which awaits only the calls in `animation_manager::GUEST_CALLS`; the events
 are each one awaited guest call. The module's tables list
