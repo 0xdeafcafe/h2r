@@ -9,10 +9,7 @@
 //! any phase is [`Phase::Guest`]: generated code, the runtime, the kernel
 //! and every HLE call that is not one of the others. [`frame_end`] (called
 //! by [`crate::frame`], at every Swap) closes the frame on the calling
-//! thread, which is the game thread. A queued [`WorkerFrame`] joins the
-//! render thread's work to that same frame once both samples arrive.
-//! Thread phases are self time locally; renderer work overlaps game-thread
-//! time, so their combined durations can exceed the frame's wall time.
+//! thread, which is the game thread, and publishes it.
 //!
 //! Cost while off: one relaxed load and a branch per hook. While on: one
 //! clock read per phase switch (a handful per draw) and, once a frame, a
@@ -29,7 +26,7 @@
 
 use crate::native::WorldMaterials;
 use std::cell::{Cell, RefCell};
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::VecDeque;
 use std::io::Write;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard};
@@ -275,8 +272,8 @@ static FRAME_BUFFER_BYTES: AtomicU64 = AtomicU64::new(0);
 static MATERIAL_DETAILS: AtomicBool = AtomicBool::new(false);
 static GENERATION: AtomicU64 = AtomicU64::new(0);
 
-/// The active recorder's sample array capacities and pending frame payloads.
-/// Map nodes and allocations inside a sample's material breakdown are excluded.
+/// The active recorder's sample array capacities. Allocations inside a
+/// sample's material breakdown are excluded.
 pub fn frame_buffer_bytes() -> u64 {
     FRAME_BUFFER_BYTES.load(Ordering::Relaxed)
 }
@@ -635,78 +632,6 @@ pub(crate) fn world_section(record: impl FnOnce(&mut WorldMaterials, bool)) {
     }
 }
 
-/// A queued render-thread boundary belonging to the next game-thread frame.
-/// Create before `crate::frame`, then finish on the worker after all work
-/// queued before that boundary. Neither side waits for the other.
-pub struct WorkerFrame {
-    generation: u64,
-    index: u64,
-}
-
-/// Registers a worker contribution to the next frame, if stats are on.
-/// A CSV row is published once both its game and worker samples arrive.
-pub fn forward_frame() -> Option<WorkerFrame> {
-    if !enabled() {
-        return None;
-    }
-    LOCAL.with(|l| start_local(l, crate::now_ns()));
-    let mut g = global();
-    let r = g.as_mut()?;
-    let index = crate::frames() + 1;
-    r.pending.entry(index).or_default().expected += 1;
-    r.publish_buffer_bytes();
-    Some(WorkerFrame {
-        generation: r.generation,
-        index,
-    })
-}
-
-impl WorkerFrame {
-    /// Takes this worker's phase/counter deltas and joins them to the game
-    /// sample. Idle time between jobs (`Guest`) is deliberately excluded.
-    pub fn finish(self) {
-        crate::host::sample_thread(crate::host::Role::Render);
-        if self.generation != GENERATION.load(Ordering::Relaxed) {
-            // This marker precedes new-session work on the same FIFO.
-            // Discard old work even if it executed after collection restarted.
-            LOCAL.with(reset_local);
-            return;
-        }
-        let mut g = global();
-        let Some(r) = g.as_mut().filter(|r| r.generation == self.generation) else {
-            LOCAL.with(reset_local);
-            return;
-        };
-        let now = crate::now_ns();
-        let sample = LOCAL.with(|l| {
-            start_local(l, now);
-            charge(l, now);
-            let mut s = FrameSample::default();
-            for (d, a) in s.phase_ns.iter_mut().zip(&l.acc) {
-                *d = a.replace(0);
-            }
-            for (d, c) in s.counts.iter_mut().zip(&l.counts) {
-                *d = c.replace(0);
-            }
-            s.phase_ns[Phase::Guest as usize] = 0;
-            (s, WORLD_MATERIALS.with(RefCell::take))
-        });
-        if let Some(p) = r.pending.get_mut(&self.index) {
-            let (sample, materials) = sample;
-            p.world_materials.merge(materials);
-            p.received += 1;
-            for (a, n) in p.worker.phase_ns.iter_mut().zip(sample.phase_ns) {
-                *a += n;
-            }
-            for (a, n) in p.worker.counts.iter_mut().zip(sample.counts) {
-                *a += n;
-            }
-            r.publish_ready();
-            r.publish_buffer_bytes();
-        }
-    }
-}
-
 /// One finished frame.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FrameSample {
@@ -767,10 +692,7 @@ pub fn frame_end(index: u64) {
         let mut g = global();
         if let Some(r) = g.as_mut() {
             r.setup.frame(crate::now_ns(), s.total_ns, &mut s.counts[SETUP_BASE..]);
-            let pending = r.pending.entry(index).or_default();
-            pending.game = Some(s);
-            pending.world_materials.merge(materials);
-            r.publish_ready();
+            r.publish(s, materials);
             r.publish_buffer_bytes();
         }
     }
@@ -894,16 +816,7 @@ pub fn stop() -> Option<String> {
     if r.config.quiet {
         return None;
     }
-    let mut report = r.report();
-    let pending = r.pending.values().filter(|p| p.game.is_some()).count();
-    if pending != 0 {
-        if !report.ends_with('\n') {
-            report.push('\n');
-        }
-        report +=
-            &format!("frame stats: {pending} incomplete render-thread frames omitted at stop\n");
-    }
-    Some(report)
+    Some(r.report())
 }
 
 /// Starts keeping every published frame, for a capture over a window
@@ -1063,20 +976,10 @@ pub(crate) fn end_setup(stage: crate::setup::Stage, generation: u64) {
     }
 }
 
-#[derive(Default)]
-struct PendingFrame {
-    game: Option<FrameSample>,
-    worker: FrameSample,
-    world_materials: WorldMaterials,
-    expected: u64,
-    received: u64,
-}
-
 /// Frames collected: the rolling window and what the run report needs.
 pub struct Recorder {
     setup: crate::setup::Accounting,
     generation: u64,
-    pending: BTreeMap<u64, PendingFrame>,
     config: Config,
     window: VecDeque<FrameSample>,
     csv: Option<std::io::BufWriter<std::fs::File>>,
@@ -1103,7 +1006,6 @@ impl Recorder {
         Recorder {
             setup: Default::default(),
             generation: 0,
-            pending: BTreeMap::new(),
             config,
             window: VecDeque::new(),
             csv,
@@ -1122,35 +1024,22 @@ impl Recorder {
     fn publish_buffer_bytes(&self) {
         let slots = self.window.capacity() + self.worst.capacity()
             + self.capture.as_ref().map_or(0, Vec::capacity);
-        let bytes = slots * size_of::<FrameSample>() + self.totals_us.capacity() * size_of::<u32>()
-            + self.pending.len() * size_of::<PendingFrame>();
+        let bytes = slots * size_of::<FrameSample>() + self.totals_us.capacity() * size_of::<u32>();
         FRAME_BUFFER_BYTES.store(bytes as u64, Ordering::Relaxed);
     }
 
-    fn publish_ready(&mut self) {
-        while self
-            .pending
-            .first_key_value()
-            .is_some_and(|(_, p)| p.game.is_some() && p.expected == p.received)
+    /// The game thread's sample for a finished frame: pushed, and the
+    /// window summary logged when one is due.
+    fn publish(&mut self, mut s: FrameSample, materials: WorldMaterials) {
+        crate::setup::finish_dispatch(&mut s.counts[SETUP_BASE..], s.total_ns);
+        let now = s.end_ns;
+        self.push_with_materials(s, materials);
+        if let Some(every) = self.config.log_every_ns
+            && now.saturating_sub(self.last_log_ns) >= every
         {
-            let (_, p) = self.pending.pop_first().unwrap();
-            let mut s = p.game.unwrap();
-            for (a, n) in s.phase_ns.iter_mut().zip(p.worker.phase_ns) {
-                *a += n;
-            }
-            for (a, n) in s.counts.iter_mut().zip(p.worker.counts) {
-                *a += n;
-            }
-            crate::setup::finish_dispatch(&mut s.counts[SETUP_BASE..], s.total_ns);
-            let now = s.end_ns;
-            self.push_with_materials(s, p.world_materials);
-            if let Some(every) = self.config.log_every_ns
-                && now.saturating_sub(self.last_log_ns) >= every
-            {
-                self.last_log_ns = now;
-                if let Some(sum) = self.window_summary() {
-                    eprintln!("frame stats: {}", sum.line());
-                }
+            self.last_log_ns = now;
+            if let Some(sum) = self.window_summary() {
+                eprintln!("frame stats: {}", sum.line());
             }
         }
     }
@@ -1498,82 +1387,6 @@ mod tests {
     }
 
     #[test]
-    fn delayed_worker_samples_preserve_frame_order_and_wall_time() {
-        let mut r = Recorder::new(Config::default(), None);
-        let mut game = frame(1, 20, 20);
-        game.phase_ns[Phase::Guest as usize] = 15_000_000;
-        game.phase_ns[Phase::RenderWait as usize] = 5_000_000;
-        r.pending.insert(
-            1,
-            PendingFrame {
-                game: Some(game),
-                expected: 1,
-                ..Default::default()
-            },
-        );
-        let mut worker = FrameSample::default();
-        worker.phase_ns[Phase::Encode as usize] = 8_000_000;
-        worker.phase_ns[Phase::Submit as usize] = 2_000_000;
-        worker.phase_ns[Phase::Wait as usize] = 6_000_000;
-        worker.counts[Counter::Draws as usize] = 1500;
-        r.pending.insert(
-            2,
-            PendingFrame {
-                game: Some(frame(2, 50, 30)),
-                worker,
-                expected: 1,
-                received: 1,
-                ..Default::default()
-            },
-        );
-        r.publish_ready();
-        assert!(
-            r.window.is_empty(),
-            "later frames wait for the earlier sample"
-        );
-        let first = r.pending.get_mut(&1).unwrap();
-        first.worker = worker;
-        first.received = 1;
-        r.publish_ready();
-        assert_eq!(r.window.iter().map(|s| s.index).collect::<Vec<_>>(), [1, 2]);
-        let first = r.window.front().unwrap();
-        assert_eq!(first.total_ns, 20_000_000);
-        assert_eq!(first.phase_ns[Phase::Guest as usize], 15_000_000);
-        assert_eq!(first.phase_ns[Phase::RenderWait as usize], 5_000_000);
-        assert_eq!(first.phase_ns[Phase::Encode as usize], 8_000_000);
-        assert_eq!(first.counts[Counter::Draws as usize], 1500);
-        assert_eq!(r.window_summary().unwrap().fps, 40.0);
-        r.publish_ready();
-        assert_eq!(r.window.len(), 2, "publish each frame once");
-    }
-
-    #[test]
-    fn worker_sample_can_arrive_before_the_game_frame() {
-        let mut r = Recorder::new(Config::default(), None);
-        let mut worker = FrameSample::default();
-        worker.counts[Counter::Uploads as usize] = 3;
-        r.pending.insert(
-            1,
-            PendingFrame {
-                worker,
-                expected: 1,
-                received: 1,
-                ..Default::default()
-            },
-        );
-        r.publish_ready();
-        assert!(r.window.is_empty());
-        let mut game = frame(1, 20, 20);
-        game.counts[Counter::ReadBytes as usize] = 123;
-        r.pending.get_mut(&1).unwrap().game = Some(game);
-        r.publish_ready();
-        let first = r.window.front().unwrap();
-        assert_eq!(first.counts[Counter::Uploads as usize], 3);
-        assert_eq!(first.counts[Counter::ReadBytes as usize], 123);
-        assert!(r.pending.is_empty());
-    }
-
-    #[test]
     fn a_capture_keeps_every_frame_pushed_while_it_runs() {
         let mut r = Recorder::new(Config::live(1_000_000_000), None);
         r.push(frame(0, 10, 10));
@@ -1588,14 +1401,13 @@ mod tests {
     }
 
     #[test]
-    fn world_sections_union_game_and_worker_parts_once_per_path_view_and_bsp() {
+    fn world_sections_union_once_per_path_view_and_bsp() {
         use crate::native::WorldSection::{Cluster, Placement};
 
         let _serial = crate::tests::SERIAL.lock().unwrap_or_else(|e| e.into_inner());
         start(Config::default()).unwrap();
         let index = crate::frames() + 1;
         frame_end(index - 1);
-        let worker = forward_frame().unwrap();
         let mixed = Cluster { view: 0, bsp: 41, index: 3 };
         let other_view = Cluster { view: 1, bsp: 41, index: 3 };
         let other_bsp = Cluster { view: 0, bsp: 42, index: 3 };
@@ -1605,24 +1417,19 @@ mod tests {
         mixed.fallback(7, "texture");
         mixed.fallback(7, "texture");
         frame_end(index);
-        std::thread::spawn(move || {
-            mixed.taken();
-            mixed.fallback(7, "texture");
-            mixed.fallback(7, "program");
-            other_bsp.taken();
-            other_bsp.fallback(7, "texture");
-            Placement { view: 0, bsp: 41, index: 3 }.taken();
-            worker.finish();
-        }).join().unwrap();
         mixed.taken();
         mixed.fallback(7, "texture");
+        mixed.fallback(7, "program");
+        other_bsp.taken();
+        other_bsp.fallback(7, "texture");
+        Placement { view: 0, bsp: 41, index: 3 }.taken();
         frame_end(index + 1);
 
         let rows = totals().unwrap();
         let count = |name| rows.counts[counter_columns().find(|(_, label)| *label == name).unwrap().0];
         assert_eq!(rows.frames, 2);
-        assert_eq!(count("native_world_opaque_taken_sections"), 4 + 1);
-        assert_eq!(count("native_world_opaque_fallback_sections"), 2 + 1);
+        assert_eq!(count("native_world_opaque_taken_sections"), 2 + 3);
+        assert_eq!(count("native_world_opaque_fallback_sections"), 1 + 2);
         assert!(frame_buffer_bytes() >= 2 * size_of::<FrameSample>() as u64);
         let report = stop().unwrap();
         assert_eq!(frame_buffer_bytes(), 0);

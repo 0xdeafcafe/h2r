@@ -84,16 +84,24 @@ edits:
     block: text.1
     name: example_copy
 ";
-        let path = ui
+        // The fixture map has only the invented screen, so the package's other
+        // retail edits (which name real screens) are dropped from it.
+        let mut edit_sources = ui
             .package
             .manifest
             .items
             .iter()
-            .find(|item| item.kind == Kind::ScreenEdits)
-            .unwrap()
-            .source
-            .clone()
-            .unwrap();
+            .filter(|item| item.kind == Kind::ScreenEdits)
+            .map(|item| item.source.clone().unwrap());
+        let path = edit_sources.next().unwrap();
+        let others: Vec<_> = edit_sources.collect();
+        ui.package
+            .manifest
+            .items
+            .retain(|item| item.source.as_ref().map_or(true, |s| !others.contains(s)));
+        for other in &others {
+            ui.files.remove(other);
+        }
         replace_source(&mut ui, &path, edit.into());
         let files = [(
             "invented".into(),

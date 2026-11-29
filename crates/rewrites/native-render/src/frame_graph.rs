@@ -52,9 +52,11 @@ pub struct CapturedFrame {
 }
 
 /// Each game view's camera for one draw: the scene's own, or blended from
-/// the scene before for a display frame.
+/// the scene before for a display frame; and the view's fog block words,
+/// which its `c[12..17]` are made from with the camera drawn.
 pub struct Cameras {
     views: Vec<(u8, RenderCamera)>,
+    fog: Vec<(u8, frame_scene::ViewFog)>,
 }
 
 impl Cameras {
@@ -71,7 +73,22 @@ impl Cameras {
                 (v.key.view, camera)
             })
             .collect();
-        Self { views }
+        let fog = b
+            .views
+            .iter()
+            .filter(|v| v.key.kind == ViewKind::Game)
+            .filter_map(|v| Some((v.key.view, v.view_fog?)))
+            .collect();
+        Self { views, fog }
+    }
+
+    /// The view's `c[12..17]` for its camera as drawn
+    /// ([`frame_scene::ViewFog::constants`]); `None` for a view with no
+    /// fog block.
+    pub fn fog_constants(&self, view: u8) -> Option<[[f32; 4]; frame_scene::view_fog::REGISTERS]> {
+        let camera = self.get(view)?;
+        let (_, fog) = self.fog.iter().find(|(v, _)| *v == view)?;
+        Some(fog.constants(camera.position, camera.forward))
     }
 
     pub fn get(&self, view: u8) -> Option<RenderCamera> {
@@ -356,11 +373,19 @@ impl<'a, 'g> Walk<'a, 'g> {
 }
 
 /// The inputs a stage in `slot` gets on a target of `size`: its game
-/// view's camera, or none outside a game view.
+/// view's camera and fog ramps (`program::GAME_VIEW_GIVEN`), or none
+/// outside a game view.
 fn view_inputs(cameras: &Cameras, slot: SlotAt, size: (u32, u32)) -> ViewInputs {
     let camera = slot.slot.in_game_view().then(|| cameras.get(slot.view)).flatten();
     match camera {
-        Some(camera) => crate::model_view::view_inputs(&camera, [GUEST.0, GUEST.1], [size.0, size.1]),
+        Some(camera) => {
+            let mut inputs = crate::model_view::view_inputs(&camera, [GUEST.0, GUEST.1], [size.0, size.1]);
+            if let Some(fog) = cameras.fog_constants(slot.view) {
+                let first = frame_scene::view_fog::FIRST;
+                inputs.constants[first..first + fog.len()].copy_from_slice(&fog);
+            }
+            inputs
+        }
         None => ViewInputs {
             constants: std::array::from_fn(|_| [0.0; 4]),
             guest_size: GUEST,

@@ -69,7 +69,7 @@ Counters to read per frame:
 |---|---|
 | always | `passes`, `command_buffers`, `draws`, `native_<stage>_{examined,suppressed,refused_*,prepare_ns,encode_ns,worker_round_trips,command_buffers}` |
 | slice 1 | `scene_dropped_*`, `scene_unresident`, `scene_readback`, `scene_held_draws` |
-| slice 2 | `native_<stage>_{extract_ns,render_prepare_ns,scene_stages,scene_dropped}` |
+| slice 2 | `native_<stage>_{extract_ns,scene_stages,scene_dropped}` |
 | slice 3 | `walk_unsupported`, `walk_part_{aux_state,subparts,shader_flag,argument,program,layout}` |
 | slice 5 | `render.scene`'s per-view `fog`, `water` and `post`; `scene_{fog,water}_{views,gate_held,drawn,parts}` |
 | slice 6 (with `frame-scene.sink` in `H2_FEATURES`) | `render.scene`'s `carried`; `scene_carried_{frames,draws,ops}`, `scene_side_target_frames`, `scene_readback_{surface,depth,mirror,pixel_count}` |

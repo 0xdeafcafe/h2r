@@ -242,10 +242,11 @@ impl MapData {
             .position(|&s| s == PACKED_SEMANTIC)
             .filter(|&r| (1..16).contains(&r))
             .ok_or("its program 0 reads no register of the packed semantic")?;
-        // The view gives the matrix rows, the viewport scale and the
-        // packing scale ([`program::CAMERA_GIVEN`]); a program reading any
-        // other register would draw from a value nobody gives.
-        if let Some(why) = program::ungiven_view_read(&microcode, &program::CAMERA_GIVEN) {
+        // The game view gives the matrix rows, the viewport scale, the
+        // packing scale and the fog ramps `c[12..17]`
+        // ([`program::GAME_VIEW_GIVEN`]); a program reading any other
+        // register would draw from a value nobody gives.
+        if let Some(why) = program::ungiven_view_read(&microcode, &program::GAME_VIEW_GIVEN) {
             return Err(why);
         }
         let parsed = shaders::vsh::Program::parse(&microcode).map_err(|e| format!("vertex program: {e:?}"))?;
@@ -470,6 +471,14 @@ impl render_bridge::native_decals::Host for Scene {
         let open = render_bridge::scene_step::with_open(|open| {
             let (scene, view) = open?;
             let group = decal_scene::groups(scene, view).into_iter().find(|g| g.mode == mode)?;
+            // The program reads the fog ramps the frame graph makes from
+            // the view's fog block (`program::GAME_VIEW_GIVEN`).
+            if view.view_fog.is_none() {
+                panic!(
+                    "decals: view {} has no fog block for c[12..17]",
+                    view.key.view
+                );
+            }
             let items: Vec<(DecalItem, Vec<Vertex>)> = group
                 .items
                 .iter()

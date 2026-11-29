@@ -19,15 +19,17 @@ fn the_native_ui_defaults_on() {
     }
 }
 
-/// The Rust HUD material is always placed: its setup hook and the quad
-/// hook come with the native UI, and so do the sensor and the screen
-/// rectangles the black overlay draws with.
+/// The Rust HUD material is always placed: its setup hook comes with the
+/// native UI, and so do the sensor and the screen rectangles the black
+/// overlay draws with. No quad goes past the setup to the guest's draw,
+/// so the native UI has no hook there.
 #[test]
 fn the_rust_hud_material_is_always_placed() {
     let chains = plan("").chains;
-    for point in ["HUD_QUAD_SETUP", "HUD_QUAD_READY", "HUD_SENSOR_DRAW", "SCREEN_RECTS_BEGIN", "SCREEN_RECT"] {
+    for point in ["HUD_QUAD_SETUP", "HUD_SENSOR_DRAW", "SCREEN_RECTS_BEGIN", "SCREEN_RECT"] {
         assert!(chains.values().any(|c| c.point.name == point), "{point}");
     }
+    assert!(!chains.values().any(|c| c.point.name == "HUD_QUAD_READY"));
 }
 
 /// The definitions and their walks are the HUD draw's Rust
@@ -55,7 +57,7 @@ fn the_ui_hooks_can_run_on_the_render_thread() {
     let points = [
         "UI_RENDER_LAYERS", "UI_ITEM_CALL", "UI_ITEM_RETURN",
         "UI_LOADING_SPINNER_READY", "UI_LOADING_BITMAP_READY",
-        "UI_LOADING_RETURN", "UI_LOADING_EMPTY_RETURN", "UI_FADE_FAN_READY", "HUD_QUAD_READY", "HUD_QUAD_SETUP",
+        "UI_LOADING_RETURN", "UI_LOADING_EMPTY_RETURN", "UI_FADE_FAN_READY", "HUD_QUAD_SETUP",
         "UI_LIST_READY", "UI_LIST_DONE",
     ];
     for point in points {

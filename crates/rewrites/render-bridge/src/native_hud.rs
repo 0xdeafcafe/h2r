@@ -46,7 +46,6 @@ pub fn on(_: &hooks::Switches) -> bool {
 
 pub use points::scene_effects::HUD_QUAD_SETUP;
 
-use points::scene_effects::HUD_QUAD_READY;
 const HUD_QUAD_TAIL: u32 = 0x0022_a854;
 const HUD_QUAD_LOCAL_BYTES: u32 = 0x70;
 const HUD_QUAD_VERTEX_BYTES: u32 = 0x1c;
@@ -77,64 +76,41 @@ fn vertices(mem: &dyn GuestMemory, frame: u32, colour: u32) -> Option<HudVertice
     Some(vertices)
 }
 
-fn walk_quad(mem: &mut dyn GuestMemory, frame: u32, colour: u32) -> bool {
-    Stage::Ui.count(Metric::WalkExamined, 1);
-    // A HUD item is counted by its kind when nothing draws it
-    // (`kept`, `scene_kept_overlay_<kind>_<cause>`).
-    let kind = kept::in_hud().then(|| {
-        let caller = frame.checked_add(4).and_then(|at| mem.u32(at).ok()).unwrap_or(0);
-        kept::quad_kind(caller)
-    });
-    let Some(vertices) = vertices(mem, frame, colour) else {
-        Stage::Ui.count(Metric::WalkRefusedInputs, 1);
-        if let Some(kind) = kind {
-            kept::count(kind, "inputs");
-        }
-        return false;
-    };
-    let Some(host) = host() else {
-        if let Some(kind) = kind {
-            kept::count(kind, "host");
-        }
-        ui::record(false);
-        return false;
-    };
-    // A HUD widget's or a menu shader bitmap's quad is drawn at
-    // `HUD_QUAD_SETUP` ([`setup_quad`]) and never reaches here.
-    if hud_overlay::tag_quad(mem, frame).is_some() || hud_overlay::menu_shader_quad(mem, frame).is_some() {
-        unimplemented!("hud: a shader quad ({:#x}) reached the draw past its setup", frame);
-    }
-    // The screen capture's cause is the one that counts.
-    if let Some(kind) = kind {
-        kept::begin(kind);
-    }
-    let drawn = host.draw_quad(mem, &vertices);
-    kept::end(drawn);
-    ui::record(drawn);
-    drawn
-}
-
-/// The shader quad at [`HUD_QUAD_SETUP`]: a HUD widget's quad the host
-/// draws from its Rust material, its setup and draw left out.
-fn setup_quad(mem: &mut dyn GuestMemory, frame: u32, colour: u32) -> bool {
+/// The shader quad at [`HUD_QUAD_SETUP`] (`0x0022a7b3`, jumped to from
+/// `0x0022a664`): drawn from its shader's Rust material, or a panic by
+/// name. Past this site the guest's setup runs the shader draw
+/// `0x0001bbf0` > `0x00016b90`, whose helpers read the D3D device
+/// `[0x00407488]`, which is never made: the push-buffer reservation
+/// `0x00018d70` (with the push size `[0x00408648]`), the shader draw state
+/// `0x00017420` > `0x00017b60` and `0x0001a170`, the pixel-shader prologue
+/// `0x0001b050`, the state block `0x00018ee0`, and the target select
+/// `0x00018a90` > `0x00019530` (which reads a shadow target's size,
+/// `0x004b5130`). So no quad continues into it. This site is the running
+/// frame's only way into `0x0001bbf0` (its other caller, the gels'
+/// `0x00016610`, sits under the cut object shadows `0x000335e0`), and the
+/// guest's own draw after it (`HUD_QUAD_READY`) never runs.
+fn setup_quad(mem: &mut dyn GuestMemory, frame: u32, colour: u32) {
     // A menu shader bitmap's quad (type 9) is predicted as a HUD one is.
     let Some(at) = hud_overlay::tag_quad(mem, frame).or_else(|| hud_overlay::menu_shader_quad(mem, frame)) else {
-        return false;
+        let caller = frame.checked_add(4).and_then(|at| mem.u32(at).ok()).unwrap_or(0);
+        unimplemented!("hud: a shader quad from {caller:#x} has no Rust material (0x0001bbf0 reads the D3D device)");
     };
     let Some(vertices) = vertices(mem, frame, colour) else {
         unimplemented!("hud: a shader quad's vertices do not read (shader {:#x})", at.shader);
     };
-    let drawn = host().is_some_and(|host| host.rust_hud_quad(mem, &at, &vertices));
-    if drawn {
-        if at.widget {
-            Ui::OverlayHudRustDrawn.count();
-        } else {
-            Ui::OverlayMenuShaderQuads.count();
-        }
-        Stage::Ui.count(Metric::BuildsSkipped, 1);
-        ui::record(true);
+    let Some(host) = host() else {
+        unimplemented!("hud: a shader quad has no host (shader {:#x})", at.shader);
+    };
+    if !host.rust_hud_quad(mem, &at, &vertices) {
+        unimplemented!("hud: the host did not draw a shader quad (shader {:#x})", at.shader);
     }
-    drawn
+    if at.widget {
+        Ui::OverlayHudRustDrawn.count();
+    } else {
+        Ui::OverlayMenuShaderQuads.count();
+    }
+    Stage::Ui.count(Metric::BuildsSkipped, 1);
+    ui::record(true);
 }
 
 /// What the screen draws become: boot's glue over the GPU and the device.
@@ -521,6 +497,14 @@ pub(crate) fn walk_definitions(mem: &mut dyn GuestMemory, record: u32, user: u32
 /// guest's memory and handed to the host. The guest's body, its blip draws
 /// and its composite never run. The Halo 1 HUD's hook on the call hides
 /// the sensor first.
+///
+/// The hook always returns, and it is the only thing between the running
+/// frame and the body's D3D device reads (`[0x00407488]`, never made): the
+/// backdrop fans `0x001a2823` > `0x002548f0` > `0x00254b95` and
+/// `0x001a2197` > `0x00254490` (push-buffer reservations with the push size
+/// `[0x00408648]`, and the pixel-shader prologue `0x00015180` and state list
+/// `0x000222d0` under them). The backdrop hooks inside those fans
+/// (`backdrop.rs`) are reached only through this body.
 fn place_sensor(b: &mut Builder) {
     b.raw().before(&points::HUD_SENSOR_DRAW, "native_hud_sensor", |c| {
         let rt = Arc::clone(c.ctx.runtime());
@@ -592,32 +576,19 @@ impl Feature for NativeHud {
             }
             Ok(Flow::Continue)
         }).context_only().optional();
+        // Every shader quad returns here: it is drawn ([`setup_quad`]) or
+        // panics, and never continues into the guest's shader draw
+        // `0x0001bbf0` > `0x00016b90` (D3D device reads, see
+        // [`setup_quad`]).
         b.raw().before(&HUD_QUAD_SETUP, "native_hud_rust_quad", |c| {
             let rt = Arc::clone(c.ctx.runtime());
             if !rt.read_dispatch(|dispatch| dispatch.has_resume(HUD_QUAD_TAIL)) {
-                return Ok(Flow::Continue);
+                unimplemented!("hud: the shader quad's tail {HUD_QUAD_TAIL:#x} has no resume");
             }
-            let mut mem = rt.memory();
-            if !setup_quad(&mut *mem, c.cpu.ebp, c.cpu.ebx) {
-                return Ok(Flow::Continue);
-            }
+            setup_quad(&mut *rt.memory(), c.cpu.ebp, c.cpu.ebx);
             Ok(Flow::Return(TransferAbi::resume(HUD_QUAD_TAIL)))
         }).context_only().optional();
         place_sensor(b);
-        b.raw().before(&HUD_QUAD_READY, "native_hud_walk_quad", |c| {
-            let rt = Arc::clone(c.ctx.runtime());
-            if !rt.read_dispatch(|dispatch| dispatch.has_resume(HUD_QUAD_TAIL)) {
-                return Ok(Flow::Continue);
-            }
-            let Some(esp) = c.cpu.esp.checked_add(4) else { return Ok(Flow::Continue) };
-            let mut mem = rt.memory();
-            if mem.u32(c.cpu.esp).ok() != Some(7) || !walk_quad(&mut *mem, c.cpu.ebp, c.cpu.ebx) {
-                return Ok(Flow::Continue);
-            }
-            // The fan primitive word is already on the stack.
-            c.cpu.esp = esp;
-            Ok(Flow::Return(TransferAbi::resume(HUD_QUAD_TAIL)))
-        }).context_only().optional();
         b.snapshot(hooks::SnapshotPolicy::Stateless);
         Ok(())
     }
@@ -646,5 +617,17 @@ mod walk_tests {
         assert!(vertices(&mem, frame, 0).is_none());
         mem.set_u32(frame - HUD_QUAD_LOCAL_BYTES, f32::NAN.to_bits()).unwrap();
         assert!(vertices(&mem, frame, u32::MAX).is_none());
+    }
+
+    /// A shader quad from a caller with no Rust material does not continue
+    /// into the guest's shader draw (`0x0001bbf0` reads the D3D device):
+    /// it panics, naming its caller.
+    #[test]
+    #[should_panic(expected = "hud: a shader quad from 0x12345 has no Rust material")]
+    fn a_shader_quad_with_no_rust_material_panics_by_its_caller() {
+        let mut mem = FlatMemory::new(0x1000, 0x1000);
+        let frame = 0x1800;
+        mem.set_u32(frame + 4, 0x0001_2345).unwrap();
+        setup_quad(&mut mem, frame, u32::MAX);
     }
 }

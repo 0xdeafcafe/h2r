@@ -26,6 +26,18 @@
 //! The leaves are functions of guest memory and typed arguments. They
 //! write nothing: each returns the guest's writes as [`Writes`], in the
 //! guest's order, for the caller to publish.
+//!
+//! The bodies that call the guest ([`frame`], [`items`], [`passes`],
+//! [`first_person`], [`object_shadows`] and its caster) run only in the
+//! differential tests: their producers are cut (`render_bridge::cut`:
+//! `dynamic_lights`, `first_person`, `object_shadows`) and nothing in the
+//! running frame calls them. Several of the guest functions they call read
+//! the D3D device `[0x00407488]`, which is never made: the creature shadow
+//! `0x00032ac0` and `0x00032ce0`, the filter `0x000222a0` > `0x000211a0`
+//! (`0x00020f30`, `0x00034a90` > `0x00034420`), the gel draw `0x0003a550` >
+//! `0x00016610`, and the receiver blend `0x000496f0` (which reads the view
+//! cull `0x005093b4`). A runtime caller of one of these bodies is a
+//! native stage instead.
 
 pub mod extra_caster;
 pub mod first_person;

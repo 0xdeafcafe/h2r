@@ -1246,9 +1246,11 @@ impl ViewInputs {
     ///   over w to guest pixels, y down.
     /// - The rest 0 and not given ([`CAMERA_GIVEN`]): `c[4]`, `c[5].xyz`,
     ///   `c[6]` (a world-space vector the game sets per view), `c[7..9]`,
-    ///   the `w` of `c[10]` and `c[11]`, and the block at `c[12..17]`
-    ///   (`0x00025c70`) are not known well enough to synthesise. A pass
-    ///   whose vertex program reads one is refused
+    ///   the `w` of `c[10]` and `c[11]`, are not known well enough to
+    ///   synthesise; the fog ramps at `c[12..17]` (`0x00025a10`) are a
+    ///   game view's, from its fog block ([`GAME_VIEW_GIVEN`]), which a
+    ///   camera alone does not have. A pass whose vertex program reads one
+    ///   is refused
     ///   ([`ungiven_view_read`]), not drawn with the zeros.
     ///
     /// The clip range is the game's, `[near / far, 1] · zs`, culled.
@@ -1294,6 +1296,23 @@ pub const CAMERA_GIVEN: [u8; VIEW_CONSTANTS] = {
     given[11] = 0b0111;
     given
 };
+
+/// The view constants' components a game view gives its stages
+/// (`frame_graph::view_inputs`): [`CAMERA_GIVEN`] and all of `c[12..17]`,
+/// the fog ramps the view setup's `0x00025a10` uploads, which the frame
+/// graph makes from the view's fog block and its camera as drawn
+/// ([`frame_scene::ViewFog`]).
+pub const GAME_VIEW_GIVEN: [u8; VIEW_CONSTANTS] = {
+    let mut given = CAMERA_GIVEN;
+    given[12] = 0xf;
+    given[13] = 0xf;
+    given[14] = 0xf;
+    given[15] = 0xf;
+    given[16] = 0xf;
+    given[17] = 0xf;
+    given
+};
+const _: () = assert!(frame_scene::view_fog::FIRST == 12 && frame_scene::view_fog::REGISTERS == 6);
 
 /// The first view constant component (register, component) `microcode`
 /// reads that `given` does not give, as a refusal; `None` when it reads
