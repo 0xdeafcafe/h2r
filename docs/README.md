@@ -558,6 +558,10 @@ Reading and converting Halo 1 data:
 
 - [crate-structure.md](dev/crate-structure.md): crate domains, dependency checks, composition and the crate table
 
+## Tools (`tools/`)
+
+- [ghidra.md](tools/ghidra.md): the Ghidra project of the retail XBE with the repo's knowledge applied: `h2 ghidra export` (the JSON), `h2 ghidra build` and the apply script (`crates/apps/cli/src/ghidra`, `scripts/ghidra-scripts`)
+
 ## Reviews
 
 Dated reviews of the code or a plan, frozen on their date. The design pages
