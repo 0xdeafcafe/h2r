@@ -7242,6 +7242,7 @@ dependencies = [
  "app-icon",
  "assets",
  "audio",
+ "base64 0.22.1",
  "bitmap-edit",
  "boot",
  "bots",

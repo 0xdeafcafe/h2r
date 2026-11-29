@@ -49,6 +49,8 @@ pub struct GenInput {
     pub from: Option<u64>,
 }
 
+pub use crate::imagegen::edit::EditMask;
+
 /// One image generation command.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ImageAction {
@@ -59,6 +61,7 @@ pub enum ImageAction {
     NewSlot { bitmap: String, like: usize },
     /// Start a generation.
     Generate(Box<GenInput>),
+    Edit(Box<GenInput>, EditMask),
     /// Write a finished picture into its slot.
     Apply(u64),
     /// Keep it; `save` is a directory the art and its provenance are
@@ -160,8 +163,31 @@ impl App {
     /// Starts a generation: the slot read, map references exported into
     /// the job's directory, the job started. Its id.
     pub fn image_generate(&mut self, input: GenInput) -> Result<u64, String> {
+        self.start_image(input, None, false)
+    }
+
+    pub fn image_edit(&mut self, input: GenInput, mask: EditMask) -> Result<u64, String> {
+        self.start_image(input, Some(mask), false)
+    }
+
+    pub fn image_variations(&mut self, input: GenInput, n: usize) -> Result<Vec<u64>, String> {
+        if !(1..=8).contains(&n) {
+            return Err("request between one and eight variations".into());
+        }
+        let mut ids = Vec::with_capacity(n);
+        for _ in 0..n {
+            match self.start_image(input.clone(), Some(EditMask::Full), !ids.is_empty()) {
+                Ok(id) => ids.push(id),
+                Err(e) if ids.is_empty() => return Err(e),
+                Err(e) => return Err(format!("variation jobs {ids:?} started; remaining jobs could not start: {e}")),
+            }
+        }
+        Ok(ids)
+    }
+
+    fn start_image(&mut self, input: GenInput, mask: Option<EditMask>, batch_member: bool) -> Result<u64, String> {
         self.imagegen.poll();
-        if self.imagegen.busy() {
+        if !batch_member && self.imagegen.busy() {
             return Err("an image is still being generated: wait for it (image.result)".into());
         }
         let slot = match &input.slot {
@@ -174,6 +200,23 @@ impl App {
             return Err("size is [w, h], each 1 to 4096".into());
         }
         let (_, dir) = self.imagegen.next_dir();
+        let tile = matches!(&mask, Some(EditMask::Tile));
+        let mut edit = None;
+        if let Some(slot) = &slot {
+            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            let path = dir.join("input.png");
+            self.bitmap_action(BitmapAction::Export {
+                tag: slot.tag,
+                layer: LayerId::new(slot.image as u32, 0, 0),
+                mip: 0,
+                path: path.clone(),
+            })?;
+            if let Some(mask) = mask {
+                edit = Some(crate::imagegen::edit::prepare(&dir, &path, mask)?);
+            }
+        } else if mask.is_some() {
+            return Err("an edit needs a bitmap slot".into());
+        }
         let refs_dir = dir.join("references");
         let mut references = Vec::new();
         for (i, r) in input.references.iter().enumerate() {
@@ -211,6 +254,8 @@ impl App {
             });
         }
         let spec = Spec {
+            edit,
+            tile,
             prompt: input.prompt,
             references,
             slot,
@@ -225,7 +270,11 @@ impl App {
             .map(|s| format!(" for {} image {}", s.bitmap, s.image))
             .unwrap_or_default();
         let n = spec.references.len();
-        let id = self.imagegen.start(spec)?;
+        let id = if batch_member {
+            self.imagegen.start_member(spec)?
+        } else {
+            self.imagegen.start(spec)?
+        };
         self.info(format!(
             "image {id}: generating{what} with {} and {n} reference{}",
             self.imagegen.source_name(),
@@ -268,12 +317,13 @@ impl App {
     /// Writes job `id`'s fitted picture into its slot as one undo step.
     pub fn image_apply(&mut self, id: u64) -> Result<String, String> {
         let (slot, fitted) = self.finished(id)?;
+        let tag = self.slot_tag(&slot)?;
         let job = self.imagegen.job(id).expect("finished checked it");
-        if job.applied.is_some() {
+        let rev = self.textures.open[&tag].bitmap.rev();
+        if job.applied.as_ref().is_some_and(|a| a.tag == tag && a.rev == rev) {
             return Ok(format!("image {id} is already in {} image {}", slot.bitmap, slot.image));
         }
         let original = job.dir.join("original.png");
-        let tag = self.slot_tag(&slot)?;
         let layer = LayerId::new(slot.image as u32, 0, 0);
         self.bitmap_action(BitmapAction::Select {
             tag,
@@ -318,7 +368,7 @@ impl App {
     /// written.
     pub fn image_accept(&mut self, id: u64, save: Option<&Path>) -> Result<Vec<PathBuf>, String> {
         let slot = self.done(id)?;
-        if slot.is_some() && self.imagegen.job(id).is_some_and(|j| j.applied.is_none()) {
+        if slot.is_some() {
             self.image_apply(id)?;
         }
         let job = self.imagegen.job_mut(id).expect("finished checked it");
@@ -460,6 +510,9 @@ impl App {
                 })
             }
             ImageAction::Generate(input) => self.image_generate(*input).map(|id| {
+                self.image_panel.job = Some(id);
+            }),
+            ImageAction::Edit(input, mask) => self.image_edit(*input, mask).map(|id| {
                 self.image_panel.job = Some(id);
             }),
             ImageAction::Apply(id) => self.image_apply(id).map(drop),

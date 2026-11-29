@@ -16,8 +16,10 @@ picture into the image through the Textures tool's own edits
 takes a minute or more, so it runs as a job: `image.generate` answers at
 once with `{id, state: "running", generator, slot}` (`slot` is
 `{bitmap, image}` or null) and `image.result {id?}`
-reads the job (the newest without `id`). One job runs at a time and the
-last sixteen are kept.
+reads the job (the newest without `id`).
+
+Studio runs one request at a time. A variation request can start several
+jobs together. The last sixteen jobs are kept.
 
 `image.generate`'s params:
 
@@ -110,10 +112,13 @@ AI-made art and may go in the repository with its provenance; every PNG
 there is stored in LFS.
 
 **The source.** `imagegen::ImageSource` makes the picture.
-`H2_IMAGEGEN` picks it: `codex` (the default) or `fake`. An OpenAI API key
-source, with the key in the Keychain under the service `openai`, is
-another implementation of the trait; it is not built.
+Studio selects the OpenAI Images API when the macOS Keychain has a generic
+password for the service `openai`. Otherwise it selects Codex. The source,
+OpenAI model and quality are configurable in [switches](../runtime/switches.md).
 
+- **OpenAI** sends prompt-only requests to the image generations endpoint.
+  Edits send the source bitmap, a PNG mask and any references to the image
+  edits endpoint. Requests use the owner's API credit.
 - **Codex** (`imagegen::codex::CodexCli`) uses ChatGPT's image generation
   on the user's ChatGPT sign-in to the Codex CLI, with no API key. It
   first runs `codex --version` and `codex login status`. Then it runs
@@ -132,6 +137,21 @@ another implementation of the trait; it is not built.
 - **The fake** (`imagegen::fake::FakeSource`) draws a disc on a
   transparent ground, its colour from the prompt. The tests use it, and
   `H2_IMAGEGEN=fake` tries the flow with no generator.
+
+`image.edit` starts a job on a snapshot of the current slot. Supply a mask
+as a PNG path (slot dimensions, transparent where the image may change)
+or a list of rectangles in slot pixels, measured from the top left.
+Studio composites the result through the mask after fitting it to the
+slot. Optional references use the same form as `image.generate`.
+
+`image.variations` takes a bitmap, an optional image index (default 0)
+and a count `n` from 1 to 8 (default 1). Its `ids` identify separate
+candidates. Read each with `image.result` and accept the one to keep.
+
+```sh
+h2 studio image.edit '{"bitmap":"floor","prompt":"fill the crack with moss","mask":[{"x":4,"y":2,"w":8,"h":5}]}'
+h2 studio image.variations '{"bitmap":"floor","n":3}'
+```
 
 Into an image the map has (here `mp_games2`'s last icon), then into no
 slot, at the icons' size, for an image made later, then into an image

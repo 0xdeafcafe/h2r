@@ -6,10 +6,10 @@
 //! lives in [`crate::app::image_gen::Panel`]; everything goes back as
 //! [`ImageAction`]s, the commands `image.*` runs.
 //!
-//! The window shows no picture of its own: Apply puts the fitted picture
-//! in its slot, where the Textures canvas, the UI Screens picture and a
-//! paired game show it.
-
+mod editor;
+use crate::app::image_gen::EditMask;
+use crate::viewport::Gpu;
+pub(super) use editor::Editor;
 use std::path::PathBuf;
 
 use dear_imgui_rs::{Condition, Ui};
@@ -30,22 +30,36 @@ fn alpha_label(a: Alpha) -> &'static str {
     }
 }
 
-pub fn window(ui: &Ui, app: &mut App, dialogs: bool, actions: &mut Vec<Action>) {
+pub fn window(
+    ui: &Ui,
+    app: &mut App,
+    dialogs: bool,
+    actions: &mut Vec<Action>,
+    editor: &mut Editor,
+    gpu: &mut Gpu<'_>,
+) {
     if !app.image_panel.open {
         return;
     }
     app.imagegen.poll();
     let mut open = true;
-    ui.window("Generate image###image-gen")
-        .size([460.0, 520.0], Condition::FirstUseEver)
+    ui.window("Image editor###image-gen")
+        .size([540.0, 720.0], Condition::FirstUseEver)
         .opened(&mut open)
-        .build(|| body(ui, app, dialogs, actions));
+        .build(|| body(ui, app, dialogs, actions, editor, gpu));
     if !open {
         app.image_panel.open = false;
     }
 }
 
-fn body(ui: &Ui, app: &mut App, dialogs: bool, actions: &mut Vec<Action>) {
+fn body(
+    ui: &Ui,
+    app: &mut App,
+    dialogs: bool,
+    actions: &mut Vec<Action>,
+    editor: &mut Editor,
+    gpu: &mut Gpu<'_>,
+) {
     let Some((bitmap, image)) = app.image_panel.slot.clone() else {
         ui.text_disabled("Pick an image: Generate in the Textures tool, a HUD bitmap widget or a UI screen's picture.");
         return;
@@ -64,6 +78,8 @@ fn body(ui: &Ui, app: &mut App, dialogs: bool, actions: &mut Vec<Action>) {
         if n != image {
             app.image_panel.slot = Some((bitmap.clone(), n));
             app.image_panel.picked.retain(|i| *i != n);
+            app.image_panel.job = None;
+            return;
         }
     }
     ui.same_line();
@@ -84,6 +100,9 @@ fn body(ui: &Ui, app: &mut App, dialogs: bool, actions: &mut Vec<Action>) {
         Err(e) => {
             ui.text_colored(theme::ERROR, format!("{} {e}", icon::ALERT));
         }
+    }
+    if let Ok(slot) = &slot {
+        editor.canvas(ui, gpu, app, slot);
     }
     theme::section(ui, "Prompt");
     ui.input_text_multiline("##gen-prompt", &mut app.image_panel.prompt, [-1.0, 80.0])
@@ -153,13 +172,57 @@ fn body(ui: &Ui, app: &mut App, dialogs: bool, actions: &mut Vec<Action>) {
     };
     let can = !busy && slot.is_ok() && !p.prompt.trim().is_empty();
     let d = ui.begin_disabled_with_cond(!can);
-    let label = if p.job.is_some() { "Regenerate" } else { "Generate" };
+    let label = if p.job.is_some() {
+        "Regenerate"
+    } else {
+        "Generate"
+    };
     if ui.button(format!("{} {label}##gen-go", icon::ZAP)) {
-        actions.push(Action::Image(ImageAction::Generate(Box::new(input))));
+        actions.push(Action::Image(ImageAction::Generate(Box::new(
+            input.clone(),
+        ))));
     }
     d.end();
     ui.same_line();
     ui.text_disabled(format!("with {}", app.imagegen.source_name()));
+    let d = ui.begin_disabled_with_cond(busy || slot.is_err());
+    let mut edit = None;
+    let painted = ui.begin_disabled_with_cond(input.prompt.trim().is_empty() || !editor.has_mask());
+    if ui.button("Edit painted area") {
+        edit = Some(EditMask::Coverage(editor.coverage.clone()));
+    }
+    painted.end();
+    for (label, mask, instruction) in [
+        (
+            "Variation",
+            EditMask::Full,
+            "Create a variation of this texture, retaining its subject and material.",
+        ),
+        (
+            "Extend",
+            EditMask::Extend,
+            "Extend the existing texture naturally into the empty border.",
+        ),
+        (
+            "Make tileable",
+            EditMask::Tile,
+            "Blend the seams to make the texture repeat seamlessly.",
+        ),
+    ] {
+        ui.same_line();
+        if ui.button(label) {
+            let mut input = input.clone();
+            input.prompt = format!("{instruction} {}", input.prompt);
+            actions.push(Action::Image(ImageAction::Edit(Box::new(input), mask)));
+        }
+    }
+    d.end();
+    if let Some(mask) = edit {
+        actions.push(Action::Image(ImageAction::Edit(Box::new(input), mask)));
+    }
+    if let Ok(slot) = &slot {
+        editor.history(ui, gpu, app, slot);
+    }
     let Some(id) = app.image_panel.job else {
         return;
     };
@@ -181,12 +244,17 @@ fn body(ui: &Ui, app: &mut App, dialogs: bool, actions: &mut Vec<Action>) {
         _ => {
             ui.text(format!(
                 "Made {} by {}, fitted to {} by {} ({} alpha)",
-                report["raw"]["width"], report["raw"]["height"], report["fitted"]["width"], report["fitted"]["height"],
+                report["raw"]["width"],
+                report["raw"]["height"],
+                report["fitted"]["width"],
+                report["fitted"]["height"],
                 report["fitted"]["alpha"].as_str().unwrap_or("")
             ));
             ui.text_disabled(report["fitted"]["path"].as_str().unwrap_or(""));
-            let applied = job.applied.is_some();
-            let accepted = job.accepted.is_some();
+            let applied = job.applied.as_ref().is_some_and(|a| {
+                app.textures.open.get(&a.tag).is_some_and(|o| o.bitmap.rev() == a.rev)
+            });
+            let accepted = applied && job.accepted.is_some();
             if !applied {
                 if ui.button(format!("{} Apply (preview in place)##gen-apply", icon::EYE)) {
                     actions.push(Action::Image(ImageAction::Apply(id)));
@@ -199,10 +267,15 @@ fn body(ui: &Ui, app: &mut App, dialogs: bool, actions: &mut Vec<Action>) {
             if !accepted {
                 ui.same_line();
             }
-            if ui.button(format!("{} Accept and save art to...##gen-save", icon::SAVE))
-                && let Some(dir) = save_dialog(dialogs)
+            if ui.button(format!(
+                "{} Accept and save art to...##gen-save",
+                icon::SAVE
+            )) && let Some(dir) = save_dialog(dialogs)
             {
-                actions.push(Action::Image(ImageAction::Accept { id, save: Some(dir) }));
+                actions.push(Action::Image(ImageAction::Accept {
+                    id,
+                    save: Some(dir),
+                }));
             }
             if applied {
                 if ui.button(format!("{} Discard##gen-discard", icon::UNDO)) {
@@ -213,7 +286,10 @@ fn body(ui: &Ui, app: &mut App, dialogs: bool, actions: &mut Vec<Action>) {
                 );
             }
             if accepted {
-                ui.text_colored(theme::OK, format!("{} Accepted: saves with the map", icon::CHECK));
+                ui.text_colored(
+                    theme::OK,
+                    format!("{} Accepted: saves with the map", icon::CHECK),
+                );
             }
         }
     }

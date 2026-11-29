@@ -96,7 +96,7 @@ signin-code/code-wrong --ui-press up,right`.
 menu icon, a screen's art, a HUD widget's picture or any texture. It is
 on a selected picture in **Selected** here, on a bitmap widget in the
 HUD tool, and as **Generate...** in the Textures tool's PNG panel. Each
-opens the **Generate image** window on that image of the map open in
+opens the **Image editor** window on that image of the map open in
 Studio (for a menu, open your `mainmenu` map first).
 
 1. **Image** is the image the picture goes into; the line under it gives
@@ -127,12 +127,22 @@ Studio (for a menu, open your `mainmenu` map first).
    references and the generator) into a folder you pick, such as one in
    the repository's `art/`.
 
-The generator is ChatGPT's image generation through the Codex CLI,
-signed in with your ChatGPT account. It needs `codex` installed and
-`codex login` done once. When it is missing, signed out or out of
-allowance the window says so in red, with what to do. Generated pictures
-are original AI-made art. The agent API's `image.*` methods do the same
-([agent-api.md](agent-api.md#generating-images)).
+To edit part of the texture, paint the region on the bitmap preview. Adjust
+**Brush diameter** and **Feather** to control the transition. Erase any area you want
+to protect, describe the replacement and press **Edit painted area**.
+
+Variations use the current image as their starting point. Extend keeps
+the subject in the centre and generates a border within the slot. Make
+tileable edits the wrap seams. Inspect the result repeated three by three
+to see where adjacent copies meet.
+
+Pick a result from the slot's history and compare it with the original
+before accepting. Accept uses the same undo step as a texture import.
+
+Studio uses OpenAI API credit when the macOS Keychain contains a generic
+password for service `openai`. Without that entry, sign in to the Codex
+CLI with `codex login`. See [Generating images](agent-api-media.md#generating-images)
+for the corresponding agent methods.
 
 ## 8. HUD
 

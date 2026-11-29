@@ -501,14 +501,14 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
                 c(m::BITMAP_SPRITE_ADD, json!({"bitmap": "floor", "sequence": 0}));
             }
         }
-        m::IMAGE_GENERATE | m::IMAGE_RESULT | m::IMAGE_APPLY | m::IMAGE_ACCEPT | m::IMAGE_DISCARD => {
+        m::IMAGE_GENERATE | m::IMAGE_EDIT | m::IMAGE_VARIATIONS | m::IMAGE_RESULT | m::IMAGE_APPLY | m::IMAGE_ACCEPT | m::IMAGE_DISCARD => {
             // The invented textured map's floor is the slot; the fake
             // source draws the picture (never the real generator).
             let map = t.path("textured.map");
             std::fs::write(&map, fixture::fixture_with_textured_bsp()).unwrap();
             call(api, app, m::SOURCE_OPEN, json!({"path": map.display().to_string()}));
             image_gen_tests::fake(app, t);
-            if name != m::IMAGE_GENERATE {
+            if !matches!(name, m::IMAGE_GENERATE | m::IMAGE_EDIT | m::IMAGE_VARIATIONS) {
                 call(
                     api,
                     app,
@@ -1472,6 +1472,15 @@ fn every_method_in_methods_has_a_test() {
                     "{}",
                     d.name
                 );
+                // Keep the fixture alive until all example workers have written their PNGs.
+                if matches!(d.name, m::IMAGE_GENERATE | m::IMAGE_EDIT | m::IMAGE_VARIATIONS) {
+                    let ids = v["ids"].as_array().cloned().unwrap_or_else(|| vec![v["id"].clone()]);
+                    for id in ids {
+                        let id = id.as_u64().unwrap();
+                        assert!(app.imagegen.wait(id, std::time::Duration::from_secs(20)));
+                        assert!(app.imagegen.job(id).unwrap().outcome().is_some(), "{}", d.name);
+                    }
+                }
                 if d.name.starts_with("anim.") {
                     let fields = shape_keys(d.result);
                     let result = v.as_object().expect("an animation result object");
