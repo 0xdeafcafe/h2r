@@ -238,12 +238,8 @@ pub trait UnitHost {
     async fn link_state(&mut self, linked: Datum) -> u32;
     /// `1143d0(unit) -> al`.
     async fn unit_1143d0(&mut self, unit: Datum) -> bool;
-    /// `113da0(unit) -> al`.
-    async fn unit_113da0(&mut self, unit: Datum) -> bool;
     /// `113d20(unit, 0.5)`, the half the image's immediate at `c59e2`.
     async fn unit_113d20(&mut self, unit: Datum);
-    /// `113df0(unit) -> al`.
-    async fn unit_113df0(&mut self, unit: Datum) -> bool;
     /// `113d60(unit, 0.5)`, the half the image's immediate at `c59fb`.
     async fn unit_113d60(&mut self, unit: Datum);
     /// `110ab0(unit) -> al`: whether the unit's weapons are held back.
@@ -264,8 +260,6 @@ pub trait UnitHost {
     async fn injury(&mut self, unit: Datum, word: u16, amount: u32, source: Datum);
     /// `cffc0(unit)`: the delayed effect runs.
     async fn delay_ended(&mut self, unit: Datum);
-    /// `e6fe0(unit, state)`: one unit state test.
-    async fn state_test(&mut self, unit: Datum, state: u32) -> bool;
     /// `100880(weapon, none)`: the held weapon's idle test.
     async fn weapon_test(&mut self, weapon: Datum) -> bool;
     /// `bfe60(team + 0x10, the local player's team record)`: whether the

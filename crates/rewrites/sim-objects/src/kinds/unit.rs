@@ -15,6 +15,10 @@ use crate::{ObjectCore, ObjectRecord};
 /// The body kinds that have seats a unit can ride (bit 0 and bit 1 of the
 /// kind mask `c48f0` tests): the biped and the vehicle.
 const SEAT_HOLDERS: u32 = 0b11;
+/// The channels block's two bytes the gates read: a presence byte and a
+/// flag byte (`113da0`, `113df0`).
+const GATE_PRESENT: usize = 0x89;
+const GATE_FLAGS: usize = 0x8b;
 /// The seat record's flag bit `c48f0` answers: the seat does not clamp the
 /// rider's aim.
 const SEAT_UNCLAMPED: u32 = 1 << 6;
@@ -26,6 +30,46 @@ impl ObjectRecord {
     fn animation_block(&self, who: &str) -> usize {
         usize::try_from(self.field(ObjectCore::ANIMATION_MANAGER))
             .unwrap_or_else(|_| panic!("kinds::unit::{who}: the object has no animation block"))
+    }
+
+    /// The body offset of the channels block (the unit part's
+    /// `channels_offset`), named like [`Self::animation_block`].
+    fn channels_block(&self, who: &str) -> usize {
+        usize::try_from(self.unit_field(UnitPart::CHANNELS_OFFSET))
+            .unwrap_or_else(|_| panic!("kinds::unit::{who}: the unit has no channels block"))
+    }
+
+    /// `e6fe0`: state `n` of the unit is set. The states are the bits of
+    /// the words of the unit's record, after its first word; `n >> 5`
+    /// (arithmetic) picks the word. A word outside the body is a named
+    /// stop.
+    pub fn unit_state(&self, n: u32) -> bool {
+        let record = usize::try_from(self.unit_field(UnitPart::RECORD_OFFSET))
+            .unwrap_or_else(|_| panic!("kinds::unit::unit_state: the unit has no record"));
+        let at = record as i64 + 4 + 4 * i64::from((n as i32) >> 5);
+        let word = usize::try_from(at)
+            .ok()
+            .filter(|at| at + 4 <= self.body.len())
+            .unwrap_or_else(|| panic!("kinds::unit::unit_state: state {n:#x} reads body{at:+#x}, outside the body"));
+        self.body_u32(word) >> (n & 31) & 1 != 0
+    }
+
+    /// `113da0`: the channels block's gate is clear. Its presence byte is
+    /// zero, or the flag byte has bit 1 set and bit 0 clear.
+    pub fn unit_gate_clear(&self) -> bool {
+        let at = self.channels_block("unit_gate_clear");
+        if self.body_u8(at + GATE_PRESENT) == 0 {
+            return true;
+        }
+        let flags = self.body_u8(at + GATE_FLAGS);
+        flags & 1 == 0 && flags & 2 != 0
+    }
+
+    /// `113df0`: the channels block's gate is set. Its presence byte is
+    /// nonzero and the flag byte has bits 0 and 1 set.
+    pub fn unit_gate_set(&self) -> bool {
+        let at = self.channels_block("unit_gate_set");
+        self.body_u8(at + GATE_PRESENT) != 0 && self.body_u8(at + GATE_FLAGS) & 3 == 3
     }
 
     /// `10f5f0`: the name of the overlay the animation block plays, all
@@ -130,6 +174,40 @@ mod tests {
 
     fn add(t: &mut ObjectTable, r: ObjectRecord) -> Datum {
         Datum(t.alloc(r).expect("a free slot").raw())
+    }
+
+    #[test]
+    fn a_state_is_a_bit_of_the_records_words() {
+        let mut r = unit(0);
+        r.set_unit_field(UnitPart::RECORD_OFFSET, 0x300);
+        r.set_body_u32(0x304, 1 << 22);
+        r.set_body_u32(0x308, 1 << 3);
+        assert!(r.unit_state(22));
+        assert!(!r.unit_state(21));
+        assert!(r.unit_state(0x23), "the second word's bit 3");
+        assert!(!r.unit_state(3));
+    }
+
+    #[test]
+    #[should_panic(expected = "outside the body")]
+    fn a_state_past_the_body_is_a_named_stop() {
+        let mut r = unit(0);
+        r.set_unit_field(UnitPart::RECORD_OFFSET, 0x45c - 4);
+        r.unit_state(0);
+    }
+
+    #[test]
+    fn the_gates_read_the_presence_and_flag_bytes() {
+        let mut r = unit(0);
+        r.set_unit_field(UnitPart::CHANNELS_OFFSET, 0x200);
+        // Absent: clear, not set.
+        assert!(r.unit_gate_clear());
+        assert!(!r.unit_gate_set());
+        r.set_body_u8(0x200 + GATE_PRESENT, 1);
+        for (flags, clear, set) in [(0u8, false, false), (1, false, false), (2, true, false), (3, false, true)] {
+            r.set_body_u8(0x200 + GATE_FLAGS, flags);
+            assert_eq!((r.unit_gate_clear(), r.unit_gate_set()), (clear, set), "flags {flags}");
+        }
     }
 
     #[test]

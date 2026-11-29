@@ -39,7 +39,7 @@ pub async fn idle<H: UnitHost>(h: &mut H, unit: Datum) -> bool {
         }
     }
     for state in IDLE_STATES {
-        if h.state_test(unit, state).await {
+        if rec(h.table(), "idle", unit.raw()).unit_state(state) {
             return false;
         }
     }

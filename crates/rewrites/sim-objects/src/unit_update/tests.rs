@@ -31,7 +31,6 @@ pub(super) struct Host {
     blend_rate: f32,
     assassins: bool,
     friendly: bool,
-    state_yes: Option<u32>,
     weapon_yes: bool,
     rates: [f32; 5],
     campaign: bool,
@@ -52,7 +51,6 @@ pub(super) struct Host {
     time: u32,
     weapon_lines: IdleLines,
     globals_lines: IdleLines,
-    gate_yes: bool,
     ready: bool,
     pick: u16,
     link_names: Option<[u32; 5]>,
@@ -198,16 +196,8 @@ impl UnitHost for Host {
         self.log.push("1143d0".into());
         self.f1143
     }
-    async fn unit_113da0(&mut self, _: Datum) -> bool {
-        self.log.push("113da0".into());
-        self.gate_yes
-    }
     async fn unit_113d20(&mut self, _: Datum) {
         self.log.push("113d20".into());
-    }
-    async fn unit_113df0(&mut self, _: Datum) -> bool {
-        self.log.push("113df0".into());
-        self.gate_yes
     }
     async fn unit_113d60(&mut self, _: Datum) {
         self.log.push("113d60".into());
@@ -234,10 +224,6 @@ impl UnitHost for Host {
     }
     async fn delay_ended(&mut self, _: Datum) {
         self.log.push("delay".into());
-    }
-    async fn state_test(&mut self, _: Datum, state: u32) -> bool {
-        self.log.push(format!("state({state})"));
-        self.state_yes == Some(state)
     }
     async fn weapon_test(&mut self, weapon: Datum) -> bool {
         self.log.push(format!("weapon({:x})", weapon.raw()));
@@ -477,16 +463,13 @@ fn idle_asks_the_states_then_the_weapons_and_stops_at_the_first_yes() {
     h.rec(u).set_unit_field(UnitPart::WEAPON_INDEX, 1);
     h.rec(u).set_unit_field(UnitPart::WEAPONS, [Datum::NONE, Datum(0x42), Datum::NONE, Datum::NONE]);
     assert!(block_on(idle(&mut h, u)));
-    assert_eq!(
-        h.log,
-        ["state(22)", "state(8)", "state(18)", "state(0)", "state(1)", "state(10)", "state(11)", "weapon(42)"]
-    );
+    assert_eq!(h.log, ["weapon(42)"], "no state is set: the weapons are asked");
     h.log.clear();
-    h.state_yes = Some(0);
+    // State 0 is bit 0 of the record's first state word.
+    h.rec(u).body[0x304] |= 1;
     assert!(!block_on(idle(&mut h, u)));
-    assert_eq!(h.log, ["state(22)", "state(8)", "state(18)", "state(0)"]);
-    h.log.clear();
-    h.state_yes = None;
+    assert!(h.log.is_empty(), "a state set stops the weapons");
+    h.rec(u).body[0x304] = 0;
     h.weapon_yes = true;
     assert!(!block_on(idle(&mut h, u)));
     assert_eq!(h.log.last().unwrap(), "weapon(42)");
@@ -967,13 +950,16 @@ fn state_runs_the_gate_the_flags_pick() {
     let mut h = Host::default();
     let u = kept_unit(&mut h);
     h.rec(u).set_unit_field(UnitPart::FLAGS, 2);
+    // The channels block's gate bytes: present, with neither flag.
+    h.rec(u).set_unit_field(UnitPart::CHANNELS_OFFSET, 0x300);
+    h.rec(u).body[0x389] = 1;
     assert!(block_on(state(&mut h, u)));
-    assert_eq!(h.log, ["113da0", "113d20", "finish"]);
+    assert_eq!(h.log, ["113d20", "finish"], "the clear gate is not clear: step");
     h.log.clear();
     h.rec(u).set_unit_field(UnitPart::CONTROL_FLAGS, 1 << 27);
-    h.gate_yes = true;
-    assert!(!block_on(state(&mut h, u)), "the gate answered yes: no step");
-    assert_eq!(h.log, ["113df0", "finish"]);
+    h.rec(u).body[0x38b] = 3;
+    assert!(!block_on(state(&mut h, u)), "the set gate is set: no step");
+    assert_eq!(h.log, ["finish"]);
 }
 
 #[test]
@@ -1015,15 +1001,12 @@ fn state_follows_the_idle_pose_and_names_its_line() {
     r.set_unit_field(UnitPart::RECORD_OFFSET, 0x300);
     r.set_unit_field(UnitPart::IDLE_PHASE, 7.0);
     assert!(!block_on(state(&mut h, u)));
-    assert_eq!(
-        h.log,
-        ["state(22)", "state(8)", "state(18)", "state(0)", "state(1)", "state(10)", "state(11)", "idle_pose(11,0.75)"]
-    );
+    assert_eq!(h.log, ["idle_pose(11,0.75)"]);
     assert_eq!(h.rec(u).unit_field(UnitPart::IDLE_POSE), 3);
     // Not idle: the pose goes back to none, the phase to zero, and the
     // end line starts.
     h.log.clear();
-    h.state_yes = Some(0);
+    h.rec(u).body[0x304] |= 1;
     block_on(state(&mut h, u));
     assert_eq!(h.rec(u).unit_field(UnitPart::IDLE_POSE), -1);
     assert_eq!(h.rec(u).unit_field(UnitPart::IDLE_PHASE), 0.0);

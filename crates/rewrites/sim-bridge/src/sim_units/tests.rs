@@ -202,7 +202,7 @@ const LINK_NAMES_AT: usize = 0x0046_7430;
 
 /// The inputs of the typed leaves (`kinds::{unit, biped}`), from a stream of
 /// their own: the definitions' seat records (the seat is the unit's, zero),
-/// each unit's animation block (its names the image's own five, a pair of
+/// the channels block's gate bytes, each unit's animation block (its names the image's own five, a pair of
 /// its immediates or another), the ramp's kind and age, and the biped's
 /// landing bytes.
 fn leaf_fields(g: &mut Guest, ram: &ir::interp::FlatMemory, seed: u64) {
@@ -223,6 +223,9 @@ fn leaf_fields(g: &mut Guest, ram: &ir::interp::FlatMemory, seed: u64) {
         w16(g, a + 6, r.pick(&[0xffff, 0, 3]) as u16);
         w32(g, a + 0x68, r.pick(&[NONE, 0, 5]));
         w32(g, a + 0x7c, r.pick(&names));
+        // The channels block (the word at `+33e`, `0x2c0`): the gates' bytes.
+        w8(g, b + 0x2c0 + 0x89, r.pick(&[0, 1]) as u8);
+        w8(g, b + 0x2c0 + 0x8b, r.below(4) as u8);
         w8(g, b + 0x350, r.pick(&[0, 1, 2, 3, 5]) as u8);
         w8(g, b + 0x351, r.below(120) as u8);
         w8(g, b + 0xc1, r.below(2) as u8);
@@ -614,7 +617,11 @@ where
 fn the_typed_state_update_matches_c58f0() {
     // `c85c0` (the idle test) is typed inside the update and lifted in the
     // original: it runs inline there, its callouts the same.
-    body(&points::UNIT_UPDATE_STATE, &[points::UNIT_IDLE_TEST.base], 400, |cx| state_entry(cx));
+    // The state test `e6fe0` and the channels block's gates `113da0` and
+    // `113df0` are typed too.
+    body(&points::UNIT_UPDATE_STATE, &[points::UNIT_IDLE_TEST.base, 0xe6fe0, 0x113da0, 0x113df0], 400, |cx| {
+        state_entry(cx)
+    });
 }
 
 #[test]

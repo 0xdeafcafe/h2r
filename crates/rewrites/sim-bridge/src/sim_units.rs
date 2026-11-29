@@ -32,7 +32,6 @@
 //! | `1143d0` | `eax` unit | `al` |
 //! | `1c9c80` | `eax` unit, `edx` source, stack: word, amount, 0, 1 | |
 //! | `cffc0` | `edi` unit | |
-//! | `e6fe0` | `eax` unit, `ecx` state | `al` |
 //! | `100880` | `eax` weapon, `ebx` none | `al` |
 //! | `bfe60` | `edx` team + 0x10, stack: the local player's team record | `al` |
 //! | `b58c0` | stack: entity, flags | |
@@ -46,7 +45,6 @@
 //! | `d0c10` | `ebx` unit | |
 //! | `e68c0` | `ecx` state, stack: unit | |
 //! | `d1080` | `eax` unit, stack: `&frame`, `&gains` | `al`; the frame |
-//! | `113da0`, `113df0` | `eax` unit | `al` |
 //! | `113d20`, `113d60` | `eax` unit, stack: the half | |
 //! | `110ab0` | stack: unit | `al` |
 //! | `cbec0` | `eax` unit, `cx` the slot, `ebx` 0 | `ax` |
@@ -55,8 +53,8 @@
 //! | `d1540` | stack: unit | |
 //! | `138880` | none | `al` |
 //!
-//! The leaves `c4970` (with `c48f0`), `cc380`, `10f5f0`, `c7070`, `f42f0`
-//! and `e4050` are typed methods of the kinds' records
+//! The leaves `c4970` (with `c48f0`), `cc380`, `10f5f0`, `c7070`, `f42f0`,
+//! `e4050`, `e6fe0`, `113da0` and `113df0` are typed methods of the kinds' records
 //! (`sim_objects::kinds::{unit, biped}`); the host answers only the tag
 //! data and image constants they read. Their guest bodies stay in the lift
 //! for the callers outside this update (the vehicle's update, the
@@ -115,7 +113,6 @@ const RAMP_LONG: u32 = 0x0046_78bc;
 const LANDING_SECONDS: u32 = 0x0045_df20;
 const INJURY: u32 = 0x001c_9c80;
 const DELAY_ENDED: u32 = 0x000c_ffc0;
-const STATE_TEST: u32 = 0x000e_6fe0;
 const WEAPON_TEST: u32 = 0x0010_0880;
 const FRIENDLY: u32 = 0x000b_fe60;
 const ENTITY_EVENT: u32 = 0x000b_58c0;
@@ -142,9 +139,7 @@ const PLAYER_GLOBALS: u32 = points::PLAYER_GLOBALS.base;
 /// The `imm32`s of the name tests (`c4cf4`, `c4cfc`, `c4dfc`, `c4e04`).
 const DRIVER_NAMES: (u32, u32) = (0x000c_4cf5, 0x000c_4cfd);
 const GUNNER_NAMES: (u32, u32) = (0x000c_4dfd, 0x000c_4e05);
-const F113DA0: u32 = 0x0011_3da0;
 const F113D20: u32 = 0x0011_3d20;
-const F113DF0: u32 = 0x0011_3df0;
 const F113D60: u32 = 0x0011_3d60;
 const WEAPON_READY: u32 = 0x0011_0ab0;
 const GRENADE_PICK: u32 = 0x000c_bec0;
@@ -550,10 +545,6 @@ impl UnitHost for UnitCalls {
     async fn delay_ended(&mut self, unit: Datum) {
         self.callout("unit delay cffc0", GuestCall::new(DELAY_ENDED).edi(unit.raw())).await;
     }
-    async fn state_test(&mut self, unit: Datum, state: u32) -> bool {
-        let r = self.callout("unit state test e6fe0", GuestCall::new(STATE_TEST).eax(unit.raw()).ecx(state)).await;
-        r.eax as u8 != 0
-    }
     async fn weapon_test(&mut self, weapon: Datum) -> bool {
         let r = self.callout("weapon idle test 100880", GuestCall::new(WEAPON_TEST).eax(weapon.raw()).ebx(u32::MAX)).await;
         r.eax as u8 != 0
@@ -647,15 +638,9 @@ impl UnitHost for UnitCalls {
     async fn unit_1143d0(&mut self, unit: Datum) -> bool {
         self.callout("unit 1143d0", GuestCall::new(F1143D0).eax(unit.raw())).await.eax as u8 != 0
     }
-    async fn unit_113da0(&mut self, unit: Datum) -> bool {
-        self.callout("unit 113da0", GuestCall::new(F113DA0).eax(unit.raw())).await.eax as u8 != 0
-    }
     async fn unit_113d20(&mut self, unit: Datum) {
         let half = self.u32_at(HALF_A);
         self.callout("unit 113d20", GuestCall::new(F113D20).eax(unit.raw()).args([half])).await;
-    }
-    async fn unit_113df0(&mut self, unit: Datum) -> bool {
-        self.callout("unit 113df0", GuestCall::new(F113DF0).eax(unit.raw())).await.eax as u8 != 0
     }
     async fn unit_113d60(&mut self, unit: Datum) {
         let half = self.u32_at(HALF_B);

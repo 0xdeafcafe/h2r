@@ -83,11 +83,11 @@ pub async fn state<H: UnitHost>(h: &mut H, unit: Datum) -> bool {
             let second = control & CONTROL_SECOND_GATE != 0
                 || ((1u32 << (kind & 31)) & 1 != 0 && control & CONTROL_SECOND_GATE_BIPED != 0);
             if second {
-                if !h.unit_113df0(unit).await {
+                if !rec(h.table(), "state", u).unit_gate_set() {
                     h.unit_113d60(unit).await;
                     did = true;
                 }
-            } else if !h.unit_113da0(unit).await {
+            } else if !rec(h.table(), "state", u).unit_gate_clear() {
                 h.unit_113d20(unit).await;
                 did = true;
             }

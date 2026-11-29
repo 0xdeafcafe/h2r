@@ -7,7 +7,7 @@
 //!
 //! | Module | Kind | Functions |
 //! |---|---|---|
-//! | [`unit`] | unit (shared by the biped and the vehicle) | `c4970`, `c48f0`, `cc380`, `10f5f0`, `c7070`, `f42f0` |
+//! | [`unit`] | unit (shared by the biped and the vehicle) | `c4970`, `c48f0`, `cc380`, `10f5f0`, `c7070`, `f42f0`, `e6fe0`, `113da0`, `113df0` |
 //! | [`biped`] | biped | `e4050` |
 
 pub mod biped;
