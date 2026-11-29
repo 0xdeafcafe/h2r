@@ -390,3 +390,19 @@ pub fn behaviour_hook(
     let _ = (cx, id, actor, layer, arg.word());
     crate::gap!("x::ai::behaviour_hook: the behaviour table (lane 6's TABLE)", 0x46eeb8u32 + slot)
 }
+
+/// `1fb7e0` (`eax` a kind word, `ecx` an actor, `edx` a pointer to five words or null, stack 0 and 1
+/// two words): tells the actor's unit of an event (lane 5's recorded-animation window): a kind other
+/// than `0xffff` queues the notice `20ba60` (`kind`, the actor's unit, `a`, `b`, -1) and the byte is
+/// whether it was taken.
+pub async fn f1fb7e0(cx: &mut AiCx<'_>, kind: u32, actor: Handle, words: Option<[u32; 5]>, a: u32, b: u32) -> u8 {
+    let mut mem = [words.map(|w| Mem::new(Slot::Reg(Reg::Edx), &w)), None];
+    call_mem(cx, 0x1fb7e0, &[(Reg::Eax, kind), (Reg::Ecx, actor.raw())], &[a, b], &mut mem).await.eax as u8
+}
+
+/// `1f57f0` (`eax` an actor, `ecx` a code, `edx` a pointer to two floats, read): the actor's reaction
+/// along the vector (lane 4's look and aim window).
+pub async fn f1f57f0(cx: &mut AiCx<'_>, actor: Handle, code: u32, v: [f32; 2]) {
+    let mut mem = [Some(Mem::floats(Slot::Reg(Reg::Edx), &v)), None];
+    call_mem(cx, 0x1f57f0, &[(Reg::Eax, actor.raw()), (Reg::Ecx, code)], &[], &mut mem).await;
+}

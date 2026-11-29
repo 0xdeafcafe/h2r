@@ -1,0 +1,120 @@
+//! Lane 2's shared helpers: the records of the arrays lane 2 walks, taken as retail takes them,
+//! by the handle's low word with no salt compare. A free slot is where retail reads whatever
+//! the array holds: a named crash.
+
+use sim_world::{Handle, Pool};
+
+use crate::records::{Clump, CommandScript, FiringSet, Joint, Prop, PropRef, Track};
+use crate::store::Ai;
+
+/// The all-ones word retail uses for none.
+pub const NONE: u32 = u32::MAX;
+
+fn slot<'a, T>(pool: &'a Pool<T>, raw: u32, what: &str) -> &'a T {
+    match pool.handle_at(raw as u16).and_then(|h| pool.get(h)) {
+        Some(r) => r,
+        None => panic!("sim-ai: {what} slot {:#x} is free", raw & 0xffff),
+    }
+}
+
+fn slot_mut<'a, T>(pool: &'a mut Pool<T>, raw: u32, what: &str) -> &'a mut T {
+    let Some(h) = pool.handle_at(raw as u16) else {
+        panic!("sim-ai: {what} slot {:#x} is free", raw & 0xffff);
+    };
+    pool.get_mut(h).expect("a handle just read is live")
+}
+
+/// The handle of the slot `raw` names (the low word), for a call that takes a handle.
+pub fn handle<T>(pool: &Pool<T>, raw: u32, what: &str) -> Handle {
+    match pool.handle_at(raw as u16) {
+        Some(h) => h,
+        None => panic!("sim-ai: {what} slot {:#x} is free", raw & 0xffff),
+    }
+}
+
+pub fn prop(ai: &Ai, raw: u32) -> &Prop {
+    slot(&ai.props, raw, "prop")
+}
+pub fn prop_mut(ai: &mut Ai, raw: u32) -> &mut Prop {
+    slot_mut(&mut ai.props, raw, "prop")
+}
+pub fn prop_ref(ai: &Ai, raw: u32) -> &PropRef {
+    slot(&ai.prop_refs, raw, "prop reference")
+}
+pub fn prop_ref_mut(ai: &mut Ai, raw: u32) -> &mut PropRef {
+    slot_mut(&mut ai.prop_refs, raw, "prop reference")
+}
+pub fn track(ai: &Ai, raw: u32) -> &Track {
+    slot(&ai.tracks, raw, "track")
+}
+pub fn track_mut(ai: &mut Ai, raw: u32) -> &mut Track {
+    slot_mut(&mut ai.tracks, raw, "track")
+}
+pub fn clump(ai: &Ai, raw: u32) -> &Clump {
+    slot(&ai.clumps, raw, "clump")
+}
+pub fn clump_mut(ai: &mut Ai, raw: u32) -> &mut Clump {
+    slot_mut(&mut ai.clumps, raw, "clump")
+}
+pub fn command_script(ai: &Ai, raw: u32) -> &CommandScript {
+    slot(&ai.command_scripts, raw, "command script")
+}
+pub fn command_script_mut(ai: &mut Ai, raw: u32) -> &mut CommandScript {
+    slot_mut(&mut ai.command_scripts, raw, "command script")
+}
+pub fn firing_set(ai: &Ai, raw: u32) -> &FiringSet {
+    slot(&ai.firing_sets, raw, "firing set")
+}
+pub fn firing_set_mut(ai: &mut Ai, raw: u32) -> &mut FiringSet {
+    slot_mut(&mut ai.firing_sets, raw, "firing set")
+}
+pub fn joint(ai: &Ai, raw: u32) -> &Joint {
+    slot(&ai.joints, raw, "joint")
+}
+pub fn joint_mut(ai: &mut Ai, raw: u32) -> &mut Joint {
+    slot_mut(&mut ai.joints, raw, "joint")
+}
+
+/// `cvtsi2ss` of the tick rate times `scale` stored as an `f32` and rounded by `fistp` under the
+/// game thread's control word (`[0x510c54]+2` is the rate): the whole ticks a duration in
+/// seconds-worth lasts, as `perception` and `targeting` convert them.
+pub fn ticks(cx: &crate::cx::AiCx, scale: f32) -> i32 {
+    let product = f32::from(cx.tick.rate_hz as i16) * scale;
+    let x = crate::fp::x87();
+    x.fist32(crate::fp::ld(&x, product))
+}
+
+/// Byte reads and writes at an offset of a record or block, in retail layout.
+pub fn rd8(b: &[u8], o: usize) -> u8 {
+    b[o]
+}
+pub fn rd16(b: &[u8], o: usize) -> u16 {
+    u16::from_le_bytes([b[o], b[o + 1]])
+}
+pub fn rd32(b: &[u8], o: usize) -> u32 {
+    u32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]])
+}
+pub fn rdf(b: &[u8], o: usize) -> f32 {
+    f32::from_bits(rd32(b, o))
+}
+pub fn wr8(b: &mut [u8], o: usize, v: u8) {
+    b[o] = v;
+}
+pub fn wr16(b: &mut [u8], o: usize, v: u16) {
+    b[o..o + 2].copy_from_slice(&v.to_le_bytes());
+}
+pub fn wr32(b: &mut [u8], o: usize, v: u32) {
+    b[o..o + 4].copy_from_slice(&v.to_le_bytes());
+}
+pub fn wrf(b: &mut [u8], o: usize, v: f32) {
+    wr32(b, o, v.to_bits());
+}
+/// Three floats at `o`.
+pub fn rd_vec(b: &[u8], o: usize) -> [f32; 3] {
+    [rdf(b, o), rdf(b, o + 4), rdf(b, o + 8)]
+}
+pub fn wr_vec(b: &mut [u8], o: usize, v: [f32; 3]) {
+    wrf(b, o, v[0]);
+    wrf(b, o + 4, v[1]);
+    wrf(b, o + 8, v[2]);
+}
