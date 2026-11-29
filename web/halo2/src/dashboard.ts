@@ -67,16 +67,6 @@ export function screenOf(phase: Phase, choosing = false): Screen {
   return phase === "reading" || phase === "boot" ? "wait" : "home";
 }
 
-/** Something that paints the whole picture in place of this file's drawing. */
-export interface Skin {
-  /** Paint the 640 x 480 picture for a state. */
-  draw(g: CanvasRenderingContext2D, state: RoomState, screen: Screen, seconds: number): void;
-  /** The row under a point of the picture, in its pixels, or -1. */
-  rowAt(x: number, y: number, state: RoomState, screen: Screen): number;
-  /** The screen moves by itself, so it is painted every frame. */
-  moves(state: RoomState, screen: Screen): boolean;
-}
-
 /** The most rows home hangs: the page's longest menu. */
 export const HOME_ORBS = 5;
 
@@ -207,8 +197,8 @@ const GLOW_FRAG = /* glsl */ `
 
 const linear = (hex: string) => new THREE.Color(hex);
 
-/** `skin`, once it arrives, paints the picture; until then the screen stays dark. If it fails, the drawing here shows. */
-export function createDashboard(renderer: THREE.WebGLRenderer, still: boolean, skin?: Promise<Skin>): Dashboard {
+/** The dashboard drawn here is the one the tube shows. */
+export function createDashboard(renderer: THREE.WebGLRenderer, still: boolean): Dashboard {
   const target = new THREE.WebGLRenderTarget(SCREEN_W, SCREEN_H, { samples: 4, depthBuffer: true, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter });
   target.texture.colorSpace = THREE.SRGBColorSpace;
   // One unit is one pixel; +Y is up, so a picture row y sits at SCREEN_H - y.
@@ -282,8 +272,6 @@ export function createDashboard(renderer: THREE.WebGLRenderer, still: boolean, s
   const showing = () => screenOf(shown.phase, choosing);
   let veil = 0; // 0 clear, 1 black
   let leaving = false;
-  let skinned: Skin | undefined;
-  let pending = !!skin;
   const glow = new THREE.Color();
 
   const type = (size: number) => { g.font = `${size}px ${STYLE.font}`; };
@@ -509,12 +497,6 @@ export function createDashboard(renderer: THREE.WebGLRenderer, still: boolean, s
   /** Put `shown` on the 2D layer and lay out the pieces that follow it. */
   function draw() {
     const s = shown, screen = showing();
-    if (skinned) {
-      skinned.draw(g, s, screen, shared.time.value);
-      layer.needsUpdate = true;
-      for (const mesh of [ground, holder.mesh, chosen, fill, ...homeOrbs.map((orb) => orb.mesh)]) mesh.visible = false;
-      return;
-    }
     g.clearRect(0, 0, SCREEN_W, SCREEN_H);
     if (screen === "home") drawHome(s);
     else if (screen === "list") drawList(s);
@@ -547,10 +529,6 @@ export function createDashboard(renderer: THREE.WebGLRenderer, still: boolean, s
 
   draw();
   void document.fonts?.load(`16px ${STYLE.font}`).then(() => { if (!gone) draw(); });
-  void skin?.then(
-    (loaded) => { if (gone) return; skinned = loaded; pending = false; draw(); },
-    (error) => { console.warn("Could not load the dashboard's skin", error); pending = false; },
-  );
 
   return {
     texture: target.texture,
@@ -573,7 +551,7 @@ export function createDashboard(renderer: THREE.WebGLRenderer, still: boolean, s
         veil = Math.min(1, veil + dt / STYLE.fade[0]);
         if (veil >= 1) { leaving = false; shown = wanted; choosing = wantChoosing; draw(); }
       } else if (veil > 0) veil = Math.max(0, veil - dt / STYLE.fade[1]);
-      (shade.material as THREE.MeshBasicMaterial).opacity = pending ? 1 : veil;
+      (shade.material as THREE.MeshBasicMaterial).opacity = veil;
 
       const screen = showing();
       const t = still ? 0 : seconds;
@@ -581,7 +559,6 @@ export function createDashboard(renderer: THREE.WebGLRenderer, still: boolean, s
       const pulse = 1 + P.pulse * Math.sin((Math.PI * 2 * t) / P.pulseTime);
       shared.time.value = t;
       shared.bright.value = shown.phase === "title" ? 0.62 : 1;
-      if (skinned && !still && skinned.moves(shown, screen)) draw();
 
       // The Xbox orb beside the menu: in place, breathing, a little brighter
       // while a row that can be chosen is.
@@ -618,9 +595,9 @@ export function createDashboard(renderer: THREE.WebGLRenderer, still: boolean, s
       renderer.setRenderTarget(before);
     },
     rowAt(u, v) {
-      if (leaving || pending) return -1;
+      if (leaving) return -1;
       const x = u * SCREEN_W, y = (1 - v) * SCREEN_H;
-      return skinned ? skinned.rowAt(x, y, shown, showing()) : rowAtPoint(x, y, shown.rows.length, showing());
+      return rowAtPoint(x, y, shown.rows.length, showing());
     },
     picture() {
       const bytes = new Uint8Array(SCREEN_W * SCREEN_H * 4);

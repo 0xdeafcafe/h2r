@@ -8,7 +8,8 @@
 DOWNLOAD is a model file (.glb, .gltf, .fbx, .obj) or a folder holding one.
 The script:
   1. joins the model and stands it in the page's frame at the 2001 console's
-     size: 324 mm wide, its base on y = 0, its front toward +Z. The shortest
+     size, 324 x 100 x 265 mm, each axis its own, its base on y = 0, its
+     front toward +Z. The shortest
      side is taken as the height and the longest as the width. Of the four
      ways that leaves (front or back forward, either side up) it takes the
      one that puts faces in the most part regions; --turn and --flip choose
@@ -40,7 +41,7 @@ import room_kit as k  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LAYOUT = json.load(open(os.path.join(HERE, "..", "src", "roomLayout.json")))
-WIDTH, DEPTH = LAYOUT["xbox"]["size"][0], LAYOUT["xbox"]["size"][2]
+WIDTH, HEIGHT, DEPTH = LAYOUT["xbox"]["size"]
 FRONT = DEPTH / 2
 FORMATS = {".glb": "gltf", ".gltf": "gltf", ".fbx": "fbx", ".obj": "obj"}
 PARTS = ("jewel", "ring", "eject", "power", "tray")
@@ -101,12 +102,15 @@ def stand(body, turn, flip):
     co = [v.co for v in me.vertices]
     lo = Vector([min(c[i] for c in co) for i in range(3)])
     hi = Vector([max(c[i] for c in co) for i in range(3)])
-    scale = WIDTH / (hi.x - lo.x)
-    me.transform(Matrix.Scale(scale, 4) @ Matrix.Translation((-(lo.x + hi.x) / 2, -(lo.y + hi.y) / 2, -lo.z)))
-    if me.polygons and basis.determinant() * (1 if scale > 0 else -1) < 0:
+    # Stand it at the console's full size, each axis its own, so the part
+    # regions (which assume the canonical front face at z = DEPTH / 2) hold
+    # whatever the model's own proportions.
+    stretch = Matrix.Diagonal((WIDTH / (hi.x - lo.x), DEPTH / (hi.y - lo.y), HEIGHT / (hi.z - lo.z), 1.0))
+    me.transform(stretch @ Matrix.Translation((-(lo.x + hi.x) / 2, -(lo.y + hi.y) / 2, -lo.z)))
+    if me.polygons and basis.determinant() < 0:
         me.flip_normals()
     me.update()
-    return f"{(hi.x - lo.x) * scale * 1000:.0f} x {(hi.y - lo.y) * scale * 1000:.0f} x {(hi.z - lo.z) * scale * 1000:.0f} mm (width, depth, height)"
+    return f"{WIDTH * 1000:.0f} x {DEPTH * 1000:.0f} x {HEIGHT * 1000:.0f} mm (width, depth, height)"
 
 
 def found(mesh, regions):
@@ -180,6 +184,23 @@ def thin(obj, ratio):
 
 def triangles(obj):
     return sum(len(p.vertices) - 2 for p in obj.data.polygons)
+
+
+def buttons(parts, regions):
+    """A model may have its buttons moulded into the body, with no geometry of
+    their own to cut: a plain eject and power button and the ring around the
+    eject, at the regions' places on the front face, for whichever the cut
+    found nothing."""
+    face = k.material("xbox.matte", (0.004, 0.004, 0.004), rough=0.7)
+    out = {}
+    for name in ("eject", "power"):
+        if parts.get(name) is None:
+            cx, cy = regions[name]["centre"]
+            out[name] = k.cylinder(name, regions[name]["radius"] * 0.8, 0.0015, (cx, cy, FRONT + 0.0008), face, segs=24)
+    if parts.get("ring") is None:
+        cx, cy = regions["ring"]["centre"]
+        out["ring"] = k.cylinder("ring", regions["ring"]["radius"], 0.001, (cx, cy, FRONT + 0.0006), k.material("xbox.plain", (0.02, 0.05, 0.0), rough=0.4), segs=32)
+    return out
 
 
 def drawer(tray, door):
@@ -271,8 +292,10 @@ if __name__ == "__main__":
     parts = {"body": body}
     for name in PARTS:
         part = cut(body, name, regions[name])
-        if part:
+        # A face or two caught at a region's edge is a sliver, not a part.
+        if part and len(part.data.polygons) >= 8:
             parts[name] = part
+    parts.update(buttons(parts, regions))
     ratio = min(1.0, a.tris / max(1, before))
     for o in parts.values():
         thin(o, ratio)

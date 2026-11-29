@@ -12,6 +12,12 @@ and maps come from each visitor's own disc.
 | The room's game case cover, the disc's face and the dashboard's orb | `web/halo2/public/room/cover.webp` | The retail Halo 2 box art: the owner's own picture, supplied with `room:cover` |
 | The browser menu's score | `web/halo2/src/assets/menu-score.mp3` | The retail `mainmenu.map` cue, extracted from the owner's disc |
 
+## The console, a model under CC BY
+
+| What | Where | Whose |
+|---|---|---|
+| The room's Xbox console (`xbox.glb`, its tray, eject, power, ring and jewel cut from it) | `web/halo2/public/room/xbox.glb` | "XBOX (first generation)" by Marsoft (https://sketchfab.com/bear59814), CC BY 4.0; imported with `xbox_import.py`, which writes the credit into `roomCredits.json` |
+
 ## The recreated console media, the owner's recordings
 
 | What | Where |
