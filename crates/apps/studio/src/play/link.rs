@@ -55,6 +55,10 @@ pub enum Purpose {
     Rules,
     /// The Shader tab's `render.reload` for one program's override.
     ShaderOverride(u64),
+    /// A Forge document edit's `forge.propose` (`play::forge`).
+    Forge,
+    /// The own game in Forge's `forge.things` (`play::forge`).
+    ForgeThings,
     /// A call the user asked for by hand.
     Other,
 }

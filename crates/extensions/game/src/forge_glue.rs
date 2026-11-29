@@ -46,18 +46,41 @@ type MapResult = Result<Opened, String>;
 
 static CURRENT: Mutex<Weak<Mutex<Driver>>> = Mutex::new(Weak::new());
 static GENERATION: AtomicU64 = AtomicU64::new(0);
-/// The saved map the next session loads as it opens, asked for by an agent
-/// (`None`: none asked). A game's start does not clear it; the session that
-/// opens takes it, else the lobby's Forge Map row's choice
-/// ([`crate::lobby_start::forge_map`]).
-static DRAFT: Mutex<Option<String>> = Mutex::new(None);
+/// The map variant the next session loads as it opens, asked for by an
+/// agent or by `h2 play --forge --map-variant` (`None`: none asked). A
+/// game's start does not clear it; the session that opens takes it, else
+/// the lobby's Forge Map row's choice ([`crate::lobby_start::forge_map`]).
+static DRAFT: Mutex<Option<Draft>> = Mutex::new(None);
+
+/// What a session loads as it opens.
+#[derive(Clone, Debug)]
+enum Draft {
+    /// A saved or packaged variant of the store, by its file or handle.
+    Saved(String),
+    /// A variant read from a file outside the store
+    /// (`h2 play --map-variant FILE`).
+    Doc(Box<ForgeDoc>),
+}
 
 /// Asks the next session to load the saved map `name` as it opens, or none.
 pub fn request_draft(name: Option<String>) {
-    *DRAFT.lock().unwrap_or_else(|e| e.into_inner()) = name;
+    *DRAFT.lock().unwrap_or_else(|e| e.into_inner()) = name.map(Draft::Saved);
 }
 
-fn take_draft() -> Option<String> {
+/// Asks the next session to load the map variant file `path` as it opens
+/// (`h2 play --forge --map-variant FILE`; docs/game/forge-editing.md,
+/// "Starting in Forge"). The file is read now. Its base map's name is
+/// returned, for the caller to check against the level it boots.
+pub fn request_draft_file(path: &Path) -> Result<String, String> {
+    let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let doc = ForgeDoc::from_bytes(&bytes, &forge_doc::Limits::default())
+        .map_err(|e| format!("{} is not a map variant: {e}", path.display()))?;
+    let map = doc.base.map.clone();
+    *DRAFT.lock().unwrap_or_else(|e| e.into_inner()) = Some(Draft::Doc(Box::new(doc)));
+    Ok(map)
+}
+
+fn take_draft() -> Option<Draft> {
     DRAFT.lock().unwrap_or_else(|e| e.into_inner()).take()
 }
 
@@ -228,8 +251,8 @@ struct Driver {
     loaded: Option<Loaded>,
     opening: Option<Receiver<MapResult>>,
     editor: Option<Editor>,
-    /// The saved map the editor loads at its first tick.
-    draft: Option<String>,
+    /// The map variant the editor loads at its first tick.
+    draft: Option<Draft>,
     /// The game type markers the last rebuild made, and the tick of it
     /// ([`markers_world`]).
     marks: Arc<Vec<markers_world::Entry>>,
@@ -320,7 +343,7 @@ impl Driver {
         for line in opened.session.left_out() {
             eprintln!("forge: the map's things leave out {line}");
         }
-        self.draft = take_draft().or_else(crate::lobby_start::forge_map);
+        self.draft = take_draft().or_else(|| crate::lobby_start::forge_map().map(Draft::Saved));
         let mut editor = Editor::new(opened, &self.data, loaded.scenario, self.calls.clone());
         editor.set_map_name(loaded.name.clone());
         // The body D-pad Up swaps into: the profile's choice
@@ -454,8 +477,10 @@ impl Driver {
                 .flatten()
                 .and_then(|g| g.active_bsp(m).ok())
                 .and_then(|i| usize::try_from(i).ok());
-            if let Some(name) = self.draft.take() {
-                e.load_draft(tick, name);
+            match self.draft.take() {
+                Some(Draft::Saved(name)) => e.load_draft(tick, name),
+                Some(Draft::Doc(doc)) => e.load_draft_doc(tick, *doc),
+                None => {}
             }
             // A play copy built: reload the map onto it.
             if let Some(copy) = e.take_copy() {
@@ -949,6 +974,48 @@ mod tests {
             highlight: [0; 4],
             light,
         }
+    }
+
+    /// `h2 play --forge --map-variant FILE`: the file is read when asked
+    /// for, its base map named, and the session that opens takes it; a
+    /// file that is not a map variant is refused and asks for nothing.
+    #[test]
+    fn a_map_variant_file_is_the_draft_the_next_session_loads() {
+        let dir = std::env::temp_dir().join(format!("h2-forge-draft-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let bad = dir.join("bad.h2mapvariant");
+        std::fs::write(&bad, b"not json").unwrap();
+        let why = super::request_draft_file(&bad).unwrap_err();
+        assert!(why.contains("is not a map variant"), "{why}");
+        assert!(super::request_draft_file(&dir.join("missing.h2mapvariant")).is_err());
+
+        let mut doc = forge_doc::ForgeDoc {
+            format: forge_doc::FORMAT,
+            builder: forge_doc::BuilderVersions::CURRENT,
+            base: forge_doc::MapRef {
+                map: "ascension".into(),
+                sha256: forge_doc::Sha256::of(b"an invented map"),
+            },
+            sources: vec![],
+            title: "Invented".into(),
+            author: "Studio".into(),
+            description: String::new(),
+            recipes: vec![],
+            imports: vec![],
+            ops: vec![],
+            expect: None,
+            waves: None,
+        };
+        doc.format = doc.required_format();
+        let good = dir.join("good.h2mapvariant");
+        std::fs::write(&good, doc.canonical_json().unwrap()).unwrap();
+        assert_eq!(super::request_draft_file(&good).unwrap(), "ascension");
+        let taken = super::take_draft();
+        assert!(
+            matches!(&taken, Some(super::Draft::Doc(d)) if d.title == "Invented"),
+            "{taken:?}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// ML5: a body with a light carries one host light at its origin, in

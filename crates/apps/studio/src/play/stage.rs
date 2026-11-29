@@ -326,6 +326,8 @@ impl Play {
             map_dir: None,
             editor: true,
             variant_file: None,
+            forge: false,
+            map_variant_file: None,
         })
     }
 }

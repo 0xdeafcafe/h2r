@@ -5,6 +5,8 @@
 //! player, shows no window unless `--window` asks for one, and keeps the
 //! session local so every edit method is allowed: Live, a session link, a
 //! film and scripted input are refused here, before the disc is read.
+//! `--forge` (with `--map-variant FILE`) boots the level as a Forge
+//! session (docs/game/forge-editing.md, "Starting in Forge").
 
 use anyhow::{Result, bail};
 use input::host::HostButton;
@@ -15,6 +17,9 @@ use input::{GatedPad, PadGate};
 pub struct EditorMode {
     /// `--window`: the game also gets a window of its own.
     pub window: bool,
+    /// `--forge`: the level boots as a Forge session
+    /// (docs/game/forge-editing.md, "Starting in Forge").
+    pub forge: bool,
 }
 
 /// What the rest of the command line asked for, as far as editor mode
@@ -31,13 +36,23 @@ pub struct Asked {
     pub film: bool,
     /// `--input-timeline`.
     pub timeline: bool,
+    /// `--forge`.
+    pub forge: bool,
+    /// `--map-variant FILE`.
+    pub map_variant: bool,
 }
 
 /// The mode for these flags, or why the combination is refused.
 pub fn check(a: Asked) -> Result<Option<EditorMode>> {
+    if a.map_variant && !a.forge {
+        bail!("--map-variant is for --forge: it is the map variant the Forge session opens with");
+    }
     if !a.editor {
         if a.window {
             bail!("--window is for --editor: a plain h2 play always has its window");
+        }
+        if a.forge {
+            bail!("--forge is for --editor: a plain h2 play enters Forge from a lobby's Mode row");
         }
         return Ok(None);
     }
@@ -53,7 +68,38 @@ pub fn check(a: Asked) -> Result<Option<EditorMode>> {
     if a.timeline {
         bail!("--editor takes its input from the tool that holds it: remove --input-timeline");
     }
-    Ok(Some(EditorMode { window: a.window }))
+    Ok(Some(EditorMode { window: a.window, forge: a.forge }))
+}
+
+/// `--forge`: the level `req` boots as a Forge session, opening with the
+/// map variant file `map_variant` when one is given. A level boot with no
+/// lobby is a Forge session already (`boot::lobby_start::forge_session`);
+/// the flag sets the lobby's mode to Forge so nothing later takes it for a
+/// Multiplayer game, and refuses what Forge cannot open: a campaign level,
+/// the `forge` feature switched off, a variant of another map.
+pub fn start_in_forge(
+    req: &boot::level_boot::Request,
+    map_variant: Option<&std::path::Path>,
+) -> Result<()> {
+    if !matches!(req.kind, boot::level_boot::Kind::Multiplayer) {
+        bail!("--forge needs a multiplayer level: {} is a campaign level", req.name);
+    }
+    if !boot::forge_glue::requested().map_err(anyhow::Error::msg)? {
+        bail!("--forge needs the forge feature: H2_FEATURES switches it off (-forge)");
+    }
+    if let Some(path) = map_variant {
+        let map = boot::forge_glue::request_draft_file(path).map_err(anyhow::Error::msg)?;
+        if !map.eq_ignore_ascii_case(&req.name) {
+            boot::forge_glue::request_draft(None);
+            bail!(
+                "--map-variant {} is a map variant of {map}, not of {}",
+                path.display(),
+                req.name
+            );
+        }
+    }
+    boot::lobby_start::set_mode(boot::lobby_start::Mode::Forge);
+    Ok(())
 }
 
 /// Editor mode's pad gate: Start never reaches the game, so the in-game
@@ -89,11 +135,29 @@ mod tests {
 
     #[test]
     fn editor_mode_boots_a_level_with_no_window_unless_asked() {
-        assert_eq!(check(editor()).unwrap(), Some(EditorMode { window: false }));
+        assert_eq!(check(editor()).unwrap(), Some(EditorMode { window: false, forge: false }));
         assert_eq!(
             check(Asked { window: true, ..editor() }).unwrap(),
-            Some(EditorMode { window: true })
+            Some(EditorMode { window: true, forge: false })
         );
+    }
+
+    #[test]
+    fn forge_is_an_editor_start_and_a_map_variant_needs_it() {
+        assert_eq!(
+            check(Asked { forge: true, ..editor() }).unwrap(),
+            Some(EditorMode { window: false, forge: true })
+        );
+        assert_eq!(
+            check(Asked { forge: true, map_variant: true, ..editor() }).unwrap(),
+            Some(EditorMode { window: false, forge: true })
+        );
+        let plain = check(Asked { forge: true, ..Asked::default() }).unwrap_err().to_string();
+        assert!(plain.contains("--forge is for --editor"), "{plain}");
+        let variant = check(Asked { map_variant: true, ..editor() }).unwrap_err().to_string();
+        assert!(variant.contains("--map-variant is for --forge"), "{variant}");
+        let level = check(Asked { forge: true, level: false, ..editor() }).unwrap_err().to_string();
+        assert!(level.contains("--editor needs --level"), "{level}");
     }
 
     #[test]

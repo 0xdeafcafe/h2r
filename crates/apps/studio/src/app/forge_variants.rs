@@ -29,7 +29,7 @@ use ::workspace::GameSet;
 use content::package::Kind as ItemKind;
 use forge::files::variants::{self as store, Source};
 use forge_doc::{
-    BlockKind, Edit, Endpoint, EntryOp, F32, Forge, ForgeDoc, Limits, OpId, Placement,
+    BlockKind, Edit, Endpoint, EntryOp, F32, Forge, ForgeDoc, Limits, Op, OpId, Placement,
     TagKey as ForgeTag, Value as FieldValue,
 };
 use serde_json::{Value, json};
@@ -437,6 +437,110 @@ pub fn set_field(
     Ok(())
 }
 
+/// The ID a new op of the document takes: one past the highest.
+pub fn next_op_id(doc: &ForgeDoc) -> OpId {
+    OpId(doc.ops.iter().map(|op| op.id.0).max().unwrap_or(0).saturating_add(1))
+}
+
+/// The endpoint an entry op names: an added entry by its op, an entry of
+/// the base map with its print, which the session checks as it applies
+/// the op (docs/runtime/agent-api-modes.md, "Local Forge session"). The
+/// print is the one the document's own entry ops carry, else the one the
+/// own game's `forge.things` gave (`live`, its `things` rows).
+pub fn printed(doc: &ForgeDoc, live: Option<&[Value]>, target: Endpoint) -> Result<Endpoint, String> {
+    let target = target.identity();
+    if matches!(target, Endpoint::Added(_)) {
+        return Ok(target);
+    }
+    let own = doc.ops.iter().rev().find_map(|op| match &op.edit {
+        Edit::Entry(entry) if entry.target().identity() == target => {
+            entry.target().print().map(|_| entry.target())
+        }
+        _ => None,
+    });
+    let from_game = || {
+        live?.iter().find_map(|row| {
+            let id: Endpoint = serde_json::from_value(row["id"].clone()).ok()?;
+            (id.identity() == target && id.print().is_some()).then_some(id)
+        })
+    };
+    own.or_else(from_game).ok_or_else(|| {
+        format!(
+            "{} has no print: start the own game in Forge so forge.things gives it",
+            target_text(target)
+        )
+    })
+}
+
+/// Append `op` to the document, which must still validate; a refused op
+/// leaves the document as it was. The identity changes with the bytes, so
+/// `expect` is dropped.
+fn append(doc: &mut ForgeDoc, op: Op) -> Result<Op, String> {
+    let before = doc.clone();
+    doc.ops.push(op.clone());
+    doc.format = doc.format.max(doc.required_format());
+    doc.expect = None;
+    if let Err(e) = forge_doc::validate(doc, &Limits::default()) {
+        *doc = before;
+        return Err(e.to_string());
+    }
+    Ok(op)
+}
+
+fn position(at: [f32; 3]) -> Result<FieldValue, String> {
+    let mut out = [float(0.0)?; 3];
+    for (slot, v) in out.iter_mut().zip(at) {
+        *slot = float(f64::from(v))?;
+    }
+    Ok(FieldValue::Vec3(out))
+}
+
+/// Place `item` in `block` at `at`: a `Placement::Add` op with the
+/// palette index and the position written. Returns the op, as the own
+/// game is sent it.
+pub fn place(doc: &mut ForgeDoc, block: BlockKind, item: ForgeTag, at: [f32; 3]) -> Result<Op, String> {
+    let op = Op {
+        id: next_op_id(doc),
+        edit: Edit::Placement(Placement::Add {
+            block,
+            like: None,
+            fields: vec![
+                forge_doc::FieldWrite {
+                    field: "palette index".into(),
+                    value: FieldValue::Tag(Some(item)),
+                },
+                forge_doc::FieldWrite { field: "position".into(), value: position(at)? },
+            ],
+        }),
+    };
+    append(doc, op)
+}
+
+/// Move the entry `target` to `at`: an entry op that sets its position.
+pub fn move_to(
+    doc: &mut ForgeDoc,
+    live: Option<&[Value]>,
+    target: Endpoint,
+    at: [f32; 3],
+) -> Result<Op, String> {
+    let target = printed(doc, live, target)?;
+    let op = Op {
+        id: next_op_id(doc),
+        edit: Edit::Entry(EntryOp::Set {
+            target,
+            write: forge_doc::FieldWrite { field: "position".into(), value: position(at)? },
+        }),
+    };
+    append(doc, op)
+}
+
+/// Delete the entry `target`: an entry op that removes it.
+pub fn delete(doc: &mut ForgeDoc, live: Option<&[Value]>, target: Endpoint) -> Result<Op, String> {
+    let target = printed(doc, live, target)?;
+    let op = Op { id: next_op_id(doc), edit: Edit::Entry(EntryOp::Remove { target }) };
+    append(doc, op)
+}
+
 /// How many things of the document place the tag `key`: a tag value among
 /// their fields, or a block-out definition of that name.
 pub fn places(doc: &ForgeDoc, key: &TagKey) -> usize {
@@ -605,6 +709,21 @@ pub struct Open {
 }
 
 impl Open {
+    /// `doc`, as read from `origin` under the file stem `file`, with no
+    /// edits.
+    pub fn new(file: &str, origin: Origin, doc: ForgeDoc) -> Self {
+        Open {
+            map: doc.base.map.clone(),
+            file: file.to_owned(),
+            origin,
+            saved: doc.clone(),
+            doc,
+            undo: Vec::new(),
+            redo: Vec::new(),
+            selected: None,
+        }
+    }
+
     pub fn asset(&self) -> String {
         match &self.origin {
             Origin::Store => asset_id(&self.map, &self.file),
@@ -687,12 +806,47 @@ pub enum ForgeAction {
     Save,
     /// Show an entry's fields.
     Select(Option<String>),
+    /// Place a palette item: a `Placement::Add` op. Sent to the own game
+    /// in Forge as `forge.propose` (docs/editor/game-view.md, "Forge in
+    /// the own game").
+    Place {
+        block: BlockKind,
+        item: ForgeTag,
+        at: [f32; 3],
+    },
+    /// Move an entry: an entry op setting its position, sent as Place is.
+    Move { target: String, at: [f32; 3] },
+    /// Delete an entry: an entry op removing it, sent as Place is.
+    Delete { target: String },
+    /// Ask the own game in Forge for its things again (`forge.things`).
+    Refresh,
+    /// Start the own game in Forge on the open map, opening with this
+    /// document when it is a variant of that map (`game.start {forge}`).
+    Play,
 }
 
 /// The Forge variant document's state.
 #[derive(Default)]
 pub struct ForgeVariants {
     pub open: Option<Open>,
+    /// The own game's Forge session as its last `forge.things` answered.
+    pub live: LiveThings,
+}
+
+/// What the own game in Forge last said of its things.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct LiveThings {
+    /// `forge.things`' rows; `None` before the first answer.
+    pub things: Option<Vec<Value>>,
+    /// Why the last `forge.propose` or `forge.things` was refused.
+    pub error: Option<String>,
+}
+
+impl LiveThings {
+    /// The rows that the session changes.
+    pub fn changed(&self) -> usize {
+        self.things.as_deref().map_or(0, |t| t.iter().filter(|r| r["changed"] == true).count())
+    }
 }
 
 /// A store variant's id in parts.
@@ -813,16 +967,7 @@ impl App {
         }
         match doc(self) {
             Ok(doc) => {
-                self.forge_variants.open = Some(Open {
-                    map: doc.base.map.clone(),
-                    file: file.to_owned(),
-                    origin,
-                    saved: doc.clone(),
-                    doc,
-                    undo: Vec::new(),
-                    redo: Vec::new(),
-                    selected: None,
-                });
+                self.forge_variants.open = Some(Open::new(file, origin, doc));
                 self.open_doc(Doc::Forge);
             }
             Err(e) => self.error(e),
@@ -904,6 +1049,9 @@ impl App {
 
     /// [`super::Action::Forge`].
     pub(super) fn run_forge(&mut self, action: ForgeAction) {
+        use crate::play::pair::Request;
+        let live = self.forge_variants.live.things.clone();
+        let driving = self.forge_game();
         let Some(open) = self.forge_variants.open.as_mut() else {
             return self.error("no Forge variant is open (shell.open {asset: forge:<map>:<file>})");
         };
@@ -933,7 +1081,42 @@ impl App {
                     }
                 }
             }
+            edit @ (ForgeAction::Place { .. } | ForgeAction::Move { .. } | ForgeAction::Delete { .. }) => {
+                let before = open.doc.clone();
+                let made = match edit {
+                    ForgeAction::Place { block, item, at } => place(&mut open.doc, block, item, at),
+                    ForgeAction::Move { target, at } => parse_target(&target)
+                        .and_then(|t| move_to(&mut open.doc, live.as_deref(), t, at)),
+                    ForgeAction::Delete { target } => parse_target(&target)
+                        .and_then(|t| delete(&mut open.doc, live.as_deref(), t)),
+                    _ => Err("not a Forge edit".into()),
+                };
+                match made {
+                    Ok(op) => {
+                        open.undo.push(before);
+                        open.redo.clear();
+                        // The own game in Forge takes the same op
+                        // (docs/editor/game-view.md, "Forge in the own game").
+                        if driving {
+                            self.pairing.requests.push(Request::ForgePropose(op));
+                        }
+                    }
+                    Err(e) => self.error(e),
+                }
+            }
+            ForgeAction::Refresh => self.pairing.requests.push(Request::ForgeThings),
+            ForgeAction::Play => self.pairing.requests.push(Request::StartOwnForge),
         }
+    }
+
+    /// Whether the own game runs in Forge and is paired, so the document's
+    /// edits drive it.
+    pub fn forge_game(&self) -> bool {
+        self.pairing
+            .link
+            .as_deref()
+            .and_then(|l| l.own.as_ref())
+            .is_some_and(|o| o.forge && o.running)
     }
 
     /// Undo or redo a field edit of the open variant.
@@ -1000,7 +1183,7 @@ impl App {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use forge_doc::{BuilderVersions, FieldWrite, MapRef, Op, Sha256};
 

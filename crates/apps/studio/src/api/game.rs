@@ -31,7 +31,7 @@ const METHODS_DEFS: [(&str, &str, &str, &str, &str); 6] = [
         m::GAME_STATUS,
         "The Game panel: its mode (own or attached), the own game (none, starting or running, its level and socket), the paired game's map, phase and link, and the picture's state, size, rate, age, dropped frames and tick lag. Reading it takes the newest frame",
         "{}",
-        r#"{"mode":"own|attached","camera":"player","own":"{state,map?,socket?,editor?}","attached":"{state,socket,map,phase,tick,link}|null","picture":"{state,why?,transport,size,asked_fps,frames,dropped,fps,age_ms,tick,tick_lag,events}|null"}"#,
+        r#"{"mode":"own|attached","camera":"player","own":"{state,map?,socket?,editor?,forge?}","attached":"{state,socket,map,phase,tick,link}|null","picture":"{state,why?,transport,size,asked_fps,frames,dropped,fps,age_ms,tick,tick_lag,events}|null"}"#,
         "null",
     ),
     (
@@ -43,8 +43,8 @@ const METHODS_DEFS: [(&str, &str, &str, &str, &str); 6] = [
     ),
     (
         m::GAME_START,
-        "Start the editor's own game on the open document: h2 play --editor, no window, no menu, paired and shown in the Game panel. Replaces the game this editor started before. Refused with no map open, with no h2 or disc to start, and in a window-less editor with no game link. The game is up once game.status says own.state running",
-        "{}",
+        "Start the editor's own game on the open document: h2 play --editor, no window, no menu, paired and shown in the Game panel. Replaces the game this editor started before. Refused with no map open, with no h2 or disc to start, and in a window-less editor with no game link. The game is up once game.status says own.state running. `forge: true` starts it in Forge (h2 play --editor --forge), opening with the open Forge map variant when it is one of that map (--map-variant); the Forge document's place, move and delete edits then go to it as forge.propose (docs/editor/game-view.md, \"Forge in the own game\")",
+        r#"{"forge?":"boolean"}"#,
         r#"{"requested":"boolean"}"#,
         "null",
     ),
@@ -83,13 +83,19 @@ impl Provider for Game {
         match method {
             m::GAME_STATUS => Some(Ok(status(app))),
             m::GAME_SNAPSHOT => Some(snapshot(app, &P(params))),
-            m::GAME_START => Some(super::pair::enqueue(app, Request::StartOwn)),
+            m::GAME_START => Some(start(app, &P(params))),
             m::GAME_STOP => Some(super::pair::enqueue(app, Request::Stop)),
             m::GAME_MODE => Some(mode(app, &P(params))),
             m::GAME_CAMERA => Some(camera(app, &P(params))),
             _ => None,
         }
     }
+}
+
+/// `game.start`: the own game, in Forge with `forge`.
+fn start(app: &mut App, p: &P) -> Reply {
+    let req = if p.bool("forge")? { Request::StartOwnForge } else { Request::StartOwn };
+    super::pair::enqueue(app, req)
 }
 
 /// `game.status`.
@@ -150,6 +156,7 @@ fn own(app: &App) -> Value {
             "map": o.level,
             "socket": o.socket,
             "editor": o.editor,
+            "forge": o.forge,
         }),
     }
 }

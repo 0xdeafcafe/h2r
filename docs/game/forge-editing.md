@@ -398,6 +398,27 @@ opens a picker; an action row acts and closes.
   back by its spread. The monitor's view changes only: nothing reaches the
   document, the log or the sim.
 
+## Starting in Forge
+
+A game reaches Forge from a lobby's Mode row, or from the level boot,
+which has no lobby and so is a Forge session on a local multiplayer map
+([forge-firefight-ui.md](forge-firefight-ui.md#the-lobbies)). A tool
+asks for it by name:
+
+```text
+h2 play <disc> --level ascension --editor --forge [--map-variant castle.h2mapvariant]
+```
+
+| Flag | Does | Refused when |
+|---|---|---|
+| `--forge` | sets the lobby's mode to Forge before the level boots (`play_cmd/editor.rs`, `start_in_forge`) | without `--editor`; a campaign level; `H2_FEATURES=-forge` |
+| `--map-variant FILE` | reads the `.h2mapvariant` at start-up (`forge_glue::request_draft_file`); the session loads it as it opens, as it loads the lobby's Forge Map row (`Editor::load_draft_doc`) | without `--forge`; a file that is not a map variant; a variant of another map than `--level` |
+
+A variant made on another build of the map is refused by the session's
+load (`Session::load_variant` needs the session's base): the session
+opens with no variant and says why in its notice strip. Studio starts its
+own game this way ([game-view.md](../editor/game-view.md#forge-in-the-own-game)).
+
 ## Interfaces
 
 - **`forge::tool`**: `Tool`, `Action`, `Input`, `Command`. The settings

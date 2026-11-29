@@ -34,6 +34,7 @@ pub mod tag_sync;
 mod capabilities;
 mod edits;
 mod feedback;
+mod forge;
 pub mod stage;
 mod subject;
 pub use edits::Apply;
@@ -186,6 +187,9 @@ pub struct OwnGame {
     pub socket: String,
     /// Started with `--editor` (no window of its own).
     pub editor: bool,
+    /// Started with `--forge`: a Forge session the Forge document drives
+    /// (docs/editor/game-view.md, "Forge in the own game").
+    pub forge: bool,
     /// The link is up on it; until then it is starting.
     pub running: bool,
 }
@@ -282,6 +286,8 @@ pub struct Play {
     attached_endpoint: Option<Endpoint>,
     /// The launched game's level and whether it runs in editor mode.
     own_game: Option<(String, bool)>,
+    /// The launched game boots in Forge (`h2 play --forge`).
+    own_forge: bool,
     script_preview: Option<ScriptPreview>,
     /// Identity of the editor's launch copy, including when it pairs again.
     launched_copy: Option<(Endpoint, u64, u32)>,
@@ -352,6 +358,7 @@ impl Play {
             child_endpoint: None,
             attached_endpoint: None,
             own_game: None,
+            own_forge: false,
             script_preview: None,
             launched_copy: None,
             log_path: None,
@@ -413,7 +420,7 @@ impl Play {
             _ => return None,
         };
         let paired = self.is_paired() && self.endpoint() == self.child_endpoint.as_ref();
-        Some(OwnGame { level, socket, editor, running: paired })
+        Some(OwnGame { level, socket, editor, forge: self.own_forge, running: paired })
     }
 
     /// The state shared by the bar, the Game panel and `pair.status`.
@@ -807,6 +814,8 @@ impl Play {
             map_dir: Some(map_dir),
             editor,
             variant_file,
+            forge: false,
+            map_variant_file: None,
         })
     }
 
@@ -829,6 +838,8 @@ impl Play {
                 let endpoint = Endpoint::Unix(l.socket.clone());
                 self.child_endpoint = Some(endpoint.clone());
                 self.own_game = Some((l.level.clone(), l.editor));
+                self.own_forge = l.forge;
+                app.forge_variants.live = Default::default();
                 self.launched_copy = l.map_dir.as_ref().and_then(|dir| {
                     // The checksum of the saved launch copy includes unsaved
                     // edits to the document. Later edits keep this identity.
@@ -874,6 +885,8 @@ impl Play {
 
     fn child_gone(&mut self, app: &mut App) {
         self.own_game = None;
+        self.own_forge = false;
+        app.forge_variants.live = Default::default();
         if app.pairing.panel == pair::PanelMode::Own {
             app.pairing.panel = pair::PanelMode::Attached;
         }
@@ -1036,6 +1049,13 @@ impl Play {
                         app.error(format!("Game: {why}"));
                     }
                 }
+                Request::StartOwnForge => {
+                    if let Err(why) = self.start_own_forge(app) {
+                        app.error(format!("Game: {why}"));
+                    }
+                }
+                Request::ForgePropose(op) => self.forge_propose(app, op),
+                Request::ForgeThings => self.forge_things(app),
                 Request::StartStage => {
                     if let Err(why) = self.start_stage(app) {
                         app.error(format!("Stage: {why}"));
@@ -1403,6 +1423,8 @@ impl Play {
                 }
             }
             (Purpose::Subject(ticket), result) => self.subject_answer(app, ticket, result),
+            (Purpose::Forge, result) => self.forge_propose_answer(app, result),
+            (Purpose::ForgeThings, result) => self.forge_things_answer(app, result),
             (Purpose::Other, _) if method == agent_proto::editor::method::MARKS => {}
             (_, Err(e)) => self.feedback.problem(app, format!("{method}: {e}")),
             (Purpose::Other, Ok(v)) => app.info(format!("{method}: {v}")),

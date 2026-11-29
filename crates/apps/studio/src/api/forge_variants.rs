@@ -16,6 +16,7 @@ use crate::app::assets::{self, Query, Root};
 use crate::app::forge_variants::{
     ForgeAction, ITEMS_KIND, parse_target, things, value_from_json,
 };
+use forge_doc::{BlockKind, Value as FieldValue};
 use crate::app::{Action, Doc, Refused};
 
 /// The provider.
@@ -55,6 +56,30 @@ const SAVE: MethodDef = def(
     r#"{"package?":"string (a local package's id)"}"#,
     r#"{"asset":"string","saved":"boolean","dirty":"boolean","edit_target":"string","path":"string","log":"[string]"}"#,
     "{}",
+);
+
+const PLACE: MethodDef = def(
+    m::FORGE_VARIANT_PLACE,
+    "Place a palette item in the open Forge map variant: an add op of `block` with the palette index `item` and the position `at`. The document must still validate. With the own game in Forge (game.start {forge: true}) the same op goes to it as forge.propose, and forge.things is read again (game.status, forge.variant.read's `live`). One undo step of the document; an undo is not sent to the game. Answers the document as forge.variant.read does",
+    r#"{"block":"string (a scenario block, weapons)","item":"string (<group>:<path>)","at":"[x, y, z]"}"#,
+    r#"{"asset":"string","things":"[{target,block,added,removed,item,piece,notes,fields}]","dirty":"boolean","open":"boolean","live":"{things,changed,error}"}"#,
+    r#"{"block":"weapons","item":"weap:objects\\weapons\\rifle","at":[1,2,3]}"#,
+);
+
+const MOVE: MethodDef = def(
+    m::FORGE_VARIANT_MOVE,
+    "Move an entry of the open Forge map variant to `at`: an entry op setting its position. A base entry is named with its print, from the document's own entry ops or the own game's forge.things; refused with neither. Sent to the own game in Forge as forge.variant.place is",
+    r#"{"target":"string (added:<op> or base:<block>:<index>)","at":"[x, y, z]"}"#,
+    r#"{"asset":"string","things":"[{target,block,added,removed,item,piece,notes,fields}]","dirty":"boolean","open":"boolean","live":"{things,changed,error}"}"#,
+    r#"{"target":"added:1","at":[4,5,6]}"#,
+);
+
+const DELETE: MethodDef = def(
+    m::FORGE_VARIANT_DELETE,
+    "Delete an entry of the open Forge map variant: an entry op removing it. A base entry needs its print, as forge.variant.move says. Sent to the own game in Forge as forge.variant.place is",
+    r#"{"target":"string (added:<op> or base:<block>:<index>)"}"#,
+    r#"{"asset":"string","things":"[{target,block,added,removed,item,piece,notes,fields}]","dirty":"boolean","open":"boolean","live":"{things,changed,error}"}"#,
+    r#"{"target":"added:1"}"#,
 );
 
 const ITEMS: MethodDef = def(
@@ -146,6 +171,49 @@ fn set(app: &mut App, p: &P) -> Reply {
     app.forge_variant_read(&asset).map_err(|e| err(code::FAILED, e))
 }
 
+/// Place, move or delete: the window's own command, then the document
+/// with what the own game in Forge last said of its things.
+fn edit(app: &mut App, action: ForgeAction) -> Reply {
+    open_asset(app)?;
+    let before = app.forge_variants.open.as_ref().map(|o| o.doc.ops.len());
+    let log = run(app, Action::Forge(action))?;
+    if app.forge_variants.open.as_ref().map(|o| o.doc.ops.len()) == before {
+        let why = log.last().cloned().unwrap_or_else(|| "the edit was refused".into());
+        return Err(err(code::REFUSED, why));
+    }
+    let asset = open_asset(app)?;
+    let mut v = app.forge_variant_read(&asset).map_err(|e| err(code::FAILED, e))?;
+    let live = &app.forge_variants.live;
+    v["live"] = json!({"things": live.things, "changed": live.changed(), "error": live.error});
+    Ok(v)
+}
+
+fn place(app: &mut App, p: &P) -> Reply {
+    let block = p.str("block")?;
+    let block = BlockKind::from_name(block)
+        .ok_or_else(|| err(code::INVALID_PARAMS, format!("{block:?} is not a scenario block")))?;
+    let item = match value_from_json(&FieldValue::Tag(None), &json!(p.str("item")?)) {
+        Ok(FieldValue::Tag(Some(tag))) => tag,
+        Ok(_) => return Err(err(code::INVALID_PARAMS, "item is a tag (<group>:<path>)")),
+        Err(e) => return Err(err(code::INVALID_PARAMS, e)),
+    };
+    let at = p.vec3("at")?;
+    edit(app, ForgeAction::Place { block, item, at })
+}
+
+fn move_to(app: &mut App, p: &P) -> Reply {
+    let target = p.str("target")?.to_owned();
+    parse_target(&target).map_err(|e| err(code::INVALID_PARAMS, e))?;
+    let at = p.vec3("at")?;
+    edit(app, ForgeAction::Move { target, at })
+}
+
+fn delete(app: &mut App, p: &P) -> Reply {
+    let target = p.str("target")?.to_owned();
+    parse_target(&target).map_err(|e| err(code::INVALID_PARAMS, e))?;
+    edit(app, ForgeAction::Delete { target })
+}
+
 fn save(app: &mut App, p: &P) -> Reply {
     open_asset(app)?;
     let target = super::packages::save_target(app, p.opt_str("package")?)?;
@@ -183,7 +251,7 @@ fn items(app: &mut App, p: &P) -> Reply {
 
 impl Provider for ForgeVariants {
     fn methods(&self) -> Vec<MethodDef> {
-        vec![LIST, READ, SET, SAVE, ITEMS]
+        vec![LIST, READ, SET, SAVE, PLACE, MOVE, DELETE, ITEMS]
     }
 
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
@@ -193,6 +261,9 @@ impl Provider for ForgeVariants {
             m::FORGE_VARIANT_READ => Some(read(app, &p)),
             m::FORGE_VARIANT_SET => Some(set(app, &p)),
             m::FORGE_VARIANT_SAVE => Some(save(app, &p)),
+            m::FORGE_VARIANT_PLACE => Some(place(app, &p)),
+            m::FORGE_VARIANT_MOVE => Some(move_to(app, &p)),
+            m::FORGE_VARIANT_DELETE => Some(delete(app, &p)),
             m::FORGE_ITEMS => Some(items(app, &p)),
             _ => None,
         }

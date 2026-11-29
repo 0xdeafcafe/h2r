@@ -1,0 +1,260 @@
+//! The own game in Forge (docs/editor/game-view.md, "Forge in the own
+//! game"): `h2 play --editor --forge` on the open map, opening with the
+//! open Forge document when it is a variant of that map
+//! (`--map-variant`), and the document's place, move and delete edits sent
+//! to it as `forge.propose`. Each answer asks `forge.things` again, and
+//! the Forge document window lists what it says
+//! (`app::forge_variants::LiveThings`).
+
+use agent_proto::forge::method;
+use serde_json::{Value, json};
+
+use super::link::Purpose;
+use super::{Play, launch, pair};
+use crate::app::App;
+
+impl Play {
+    /// The own game, in editor mode and in Forge, on the open map: the
+    /// start `game.start {forge: true}` and the Game panel's Forge entry
+    /// ask for. It replaces a game this editor started before.
+    pub(super) fn start_own_forge(&mut self, app: &mut App) -> Result<(), String> {
+        let mut launch = self.prepare_launch(app, true, None)?;
+        launch.forge = true;
+        launch.map_variant_file = map_variant_file(app, &launch.level)?;
+        self.run_launch(app, launch)?;
+        self.follow(app, pair::PanelMode::Own);
+        Ok(())
+    }
+
+    /// Whether the link is on the own game, where Forge edits go.
+    fn on_own_game(&self, app: &mut App) -> bool {
+        if self.endpoint().is_some() && self.endpoint() == self.child_endpoint.as_ref() {
+            return true;
+        }
+        app.error("Forge: the Game panel follows another game: switch it to the own game (game.mode own)");
+        false
+    }
+
+    /// [`pair::Request::ForgePropose`]: one document edit for the own game.
+    pub(super) fn forge_propose(&mut self, app: &mut App, op: forge_doc::Op) {
+        if self.on_own_game(app) {
+            self.call(method::PROPOSE, json!({ "op": op }), Purpose::Forge);
+        }
+    }
+
+    /// [`pair::Request::ForgeThings`]: the own game's things again.
+    pub(super) fn forge_things(&mut self, app: &mut App) {
+        if self.on_own_game(app) {
+            self.call(method::THINGS, Value::Null, Purpose::ForgeThings);
+        }
+    }
+
+    /// A proposal's answer. Accepted or refused, the list is read again:
+    /// a refusal leaves the game's log where it was, and the list says so.
+    pub(super) fn forge_propose_answer(
+        &mut self,
+        app: &mut App,
+        result: Result<Value, agent_proto::RpcError>,
+    ) {
+        if let Err(e) = result {
+            app.forge_variants.live.error = Some(e.message.clone());
+            app.error(format!("Forge: the game refused the edit: {}", e.message));
+        }
+        self.forge_things(app);
+    }
+
+    pub(super) fn forge_things_answer(
+        &mut self,
+        app: &mut App,
+        result: Result<Value, agent_proto::RpcError>,
+    ) {
+        let live = &mut app.forge_variants.live;
+        match result {
+            Ok(reply) => {
+                live.things = Some(reply["things"].as_array().cloned().unwrap_or_default());
+            }
+            Err(e) => live.error = Some(e.message),
+        }
+    }
+}
+
+/// The open Forge document, written as the `--map-variant` file, when it
+/// is a variant of `level`. Another map's is left out, and the log says so.
+fn map_variant_file(app: &mut App, level: &str) -> Result<Option<std::path::PathBuf>, String> {
+    let Some(open) = &app.forge_variants.open else {
+        return Ok(None);
+    };
+    if !open.map.eq_ignore_ascii_case(level) {
+        let line = format!(
+            "Game: {} is a map variant of {}, not of {level}: Forge opens with none",
+            open.doc.title, open.map
+        );
+        app.info(line);
+        return Ok(None);
+    }
+    let bytes = forge_doc::play_form(&open.doc)
+        .canonical_json()
+        .map_err(|e| e.to_string())?;
+    let path = launch::scratch().join(format!("forge.{}", forge::files::variants::VARIANT_EXT));
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    }
+    std::fs::write(&path, bytes).map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok(Some(path))
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use std::sync::{Arc, Mutex};
+
+    use agent::Access;
+    use agent_proto::sim::SessionKind;
+    use forge_doc::{BlockKind, Edit, Endpoint, EntryOp, OpId, Placement, Print, TagKey};
+    use serde_json::{Value, json};
+
+    use super::super::testing::fake::{Game, until};
+    use super::super::tests::paired;
+    use super::super::Play;
+    use super::method;
+    use crate::app::forge_variants::{ForgeAction, Open, Origin, tests::doc};
+    use crate::app::{Action, App};
+
+    type Calls = Arc<Mutex<Vec<(String, Value)>>>;
+
+    /// The base map's weapon 0, as the invented game names it.
+    fn base_weapon() -> Endpoint {
+        Endpoint::Base { block: BlockKind::Weapons, index: 0, print: Some(Print([7; 8])) }
+    }
+
+    /// `forge.propose` and `forge.things` on the invented game: a proposal
+    /// is taken at once, and the things are the base weapon and every
+    /// proposal so far.
+    fn forge_methods(game: &Game) -> Calls {
+        let calls: Calls = Calls::default();
+        let log = Arc::clone(&calls);
+        game.agent.add_game_method(method::PROPOSE, Access::Act, move |params, _| {
+            let mut log = log.lock().unwrap();
+            log.push((method::PROPOSE.to_owned(), params));
+            let seq = log.iter().filter(|(m, _)| m == method::PROPOSE).count();
+            Ok(json!({"entry": {"seq": seq}}))
+        });
+        let log = Arc::clone(&calls);
+        game.agent.add_game_method(method::THINGS, Access::Read, move |params, _| {
+            let mut log = log.lock().unwrap();
+            log.push((method::THINGS.to_owned(), params));
+            let proposed = log.iter().filter(|(m, _)| m == method::PROPOSE).count();
+            let mut things = vec![json!({"id": base_weapon(), "kind": "object", "block": "weapons", "own": true, "changed": false})];
+            things.extend((0..proposed).map(|n| json!({"id": format!("proposed-{n}"), "changed": true})));
+            Ok(json!({"things": things, "left_out": []}))
+        });
+        calls
+    }
+
+    fn of(calls: &Calls, name: &str) -> Vec<Value> {
+        calls.lock().unwrap().iter().filter(|(m, _)| m == name).map(|(_, v)| v.clone()).collect()
+    }
+
+    /// The editor paired with the invented game, taken as its own game in
+    /// Forge (a stand-in child process holds the own game's place), and
+    /// the invented variant `Castle` open.
+    fn own_forge(tag: &str) -> (crate::play::testing::Temp, Game, App, Play, Calls) {
+        let (t, game, mut app, mut play) = paired(tag, "example", SessionKind::Local);
+        let calls = forge_methods(&game);
+        play.child = Some(std::process::Command::new("/bin/sleep").arg("30").spawn().unwrap());
+        play.child_endpoint = play.endpoint().cloned();
+        play.own_game = Some(("example".into(), true));
+        play.own_forge = true;
+        play.update(&mut app);
+        assert!(app.forge_game(), "the own game in Forge is up");
+        app.forge_variants.open = Some(Open::new("castle", Origin::Store, doc("Castle")));
+        (t, game, app, play, calls)
+    }
+
+    fn rifle() -> TagKey {
+        TagKey { group: "weap".into(), path: "objects\\invented\\rifle".into() }
+    }
+
+    #[test]
+    fn forge_document_edits_are_proposed_to_the_own_game_and_the_list_follows() {
+        let (_t, _game, mut app, mut play, calls) = own_forge("forge-propose");
+
+        // Place: the document's next op, an add with the palette index
+        // and the position, is the op the game is sent.
+        app.dispatch(Action::Forge(ForgeAction::Place {
+            block: BlockKind::Weapons,
+            item: rifle(),
+            at: [1.0, 2.0, 3.0],
+        }));
+        until(&mut play, &mut app, "the place's proposal and the list", |_, a| {
+            a.forge_variants.live.things.as_ref().is_some_and(|t| t.len() == 2)
+        });
+        let sent = of(&calls, method::PROPOSE);
+        assert_eq!(sent.len(), 1);
+        let placed: forge_doc::Op = serde_json::from_value(sent[0]["op"].clone()).unwrap();
+        assert_eq!(placed.id, OpId(4));
+        assert!(matches!(
+            &placed.edit,
+            Edit::Placement(Placement::Add { block: BlockKind::Weapons, fields, .. })
+                if fields.iter().any(|w| w.field == "position") && fields.iter().any(|w| w.field == "palette index")
+        ));
+        let open = app.forge_variants.open.as_ref().unwrap();
+        assert_eq!(open.doc.ops.last(), Some(&placed), "the document holds the op it sent");
+        assert_eq!(app.forge_variants.live.changed(), 1);
+
+        // Move a base entry: the print comes from the game's list.
+        app.dispatch(Action::Forge(ForgeAction::Move {
+            target: "base:weapons:0".into(),
+            at: [4.0, 5.0, 6.0],
+        }));
+        // Delete an added one.
+        app.dispatch(Action::Forge(ForgeAction::Delete { target: "added:2".into() }));
+        until(&mut play, &mut app, "the move and the delete", |_, a| {
+            a.forge_variants.live.things.as_ref().is_some_and(|t| t.len() == 4)
+        });
+        let sent: Vec<forge_doc::Op> = of(&calls, method::PROPOSE)
+            .into_iter()
+            .map(|p| serde_json::from_value(p["op"].clone()).unwrap())
+            .collect();
+        assert_eq!(sent.len(), 3);
+        assert!(matches!(
+            &sent[1].edit,
+            Edit::Entry(EntryOp::Set { target, write }) if *target == base_weapon() && write.field == "position"
+        ), "{:?}", sent[1]);
+        assert_eq!(sent[2].edit, Edit::Entry(EntryOp::Remove { target: Endpoint::Added(OpId(2)) }));
+        assert_eq!((sent[1].id, sent[2].id), (OpId(5), OpId(6)));
+        // Each answer read the list again.
+        assert_eq!(of(&calls, method::THINGS).len(), 3);
+        play.stop_game(&mut app);
+    }
+
+    #[test]
+    fn forge_edits_without_an_own_game_stay_in_the_document_and_a_proposal_is_refused() {
+        let (_t, game, mut app, mut play) = paired("forge-no-game", "example", SessionKind::Local);
+        let calls = forge_methods(&game);
+        app.forge_variants.open = Some(Open::new("castle", Origin::Store, doc("Castle")));
+        assert!(!app.forge_game());
+        app.dispatch(Action::Forge(ForgeAction::Delete { target: "added:1".into() }));
+        assert!(app.pairing.requests.is_empty(), "no game in Forge: nothing is sent");
+        let ops = app.forge_variants.open.as_ref().unwrap().doc.ops.len();
+        assert_eq!(ops, 4, "the edit is the document's");
+
+        // A base entry with no print anywhere is refused before any call.
+        app.dispatch(Action::Forge(ForgeAction::Move { target: "base:weapons:3".into(), at: [0.0; 3] }));
+        assert_eq!(app.forge_variants.open.as_ref().unwrap().doc.ops.len(), ops);
+
+        // Asked for anyway, a proposal and a refresh are refused by name.
+        let op = app.forge_variants.open.as_ref().unwrap().doc.ops[0].clone();
+        app.pairing.requests.push(crate::play::pair::Request::ForgePropose(op));
+        app.pairing.requests.push(crate::play::pair::Request::ForgeThings);
+        for _ in 0..5 {
+            play.update(&mut app);
+        }
+        assert!(calls.lock().unwrap().is_empty(), "{:?}", calls.lock().unwrap());
+        let refused = app
+            .log()
+            .iter()
+            .filter(|l| l.status.text().contains("no own game in Forge"))
+            .count();
+        assert_eq!(refused, 2);
+    }
+}

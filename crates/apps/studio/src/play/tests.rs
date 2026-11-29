@@ -31,6 +31,7 @@ fn in_game_reloads_the_script_on_studios_paired_game() {
         level: "example".into(),
         socket: endpoint.to_string(),
         editor: true,
+        forge: false,
         running: true,
     });
     app.pairing.link = Some(link.into());
