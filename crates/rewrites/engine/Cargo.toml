@@ -75,6 +75,10 @@ hs = { workspace = true, features = ["fixture"] }
 sim-collision = { workspace = true, features = ["synth"] }
 # `lanes::with` for the unit tests that compare host lanes and the scalar loop.
 sim-core = { workspace = true, features = ["override"] }
+# tests/point_shapes.rs reads the user's XBE without the `differential`
+# feature, so it runs in the normal engine test set (and skips without H2_XBE).
+xbe.workspace = true
+lifted = { path = "../../runtime/lifted" }
 
 [[test]]
 name = "it"

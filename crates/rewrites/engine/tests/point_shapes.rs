@@ -6,11 +6,8 @@
 //! it. Nothing from the image is kept: the test reads it and compares.
 //!
 //! ```text
-//! H2_XBE=/abs/path/default.xbe cargo test -p engine --features differential \
-//!     --test it point_shapes::
+//! H2_XBE=/abs/path/default.xbe cargo xtask test -p engine -E 'test(point_shapes::)'
 //! ```
-#![cfg(feature = "differential")]
-
 mod common;
 
 use guest_layout::point_shapes::{self, DECLARED, Verdict};

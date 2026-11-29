@@ -167,13 +167,24 @@ fn unit_body(g: &mut Guest, r: &mut Rng, slot: u32, kind: u8, vehicle_parent: bo
     w8(g, b + 0x1fb, r.pick(&[0, 1, 2]) as u8);
     // The held slots and the slots the last update saw.
     let held = |r: &mut Rng| r.pick(&[0xff, 0, 1, 2, 3]) as u8;
+    let mut now_slots = [0xffu8; 2];
     for k in 0..2 {
         let (now, last) = (held(r), held(r));
+        now_slots[k as usize] = now;
         w8(g, b + 0x212 + k, now);
         w8(g, b + 0x216 + k, if r.chance(2) { now } else { last });
     }
     for k in 0..4 {
         w32(g, b + 0x218 + 4 * k, r.pick(&[NONE, handle(WEAPON_A), handle(WEAPON_B), handle(WEAPON_A)]));
+    }
+    // A slot the unit holds (`212`, `213`) names a weapon: the state update's
+    // last call `d1540` reads each held weapon's definition, which retail
+    // does through a none handle only by reading past the object table, and
+    // `unit_update::finish` names it instead.
+    for now in now_slots {
+        if now < 4 && g.u32(b + 0x218 + 4 * u32::from(now)).unwrap() == NONE {
+            w32(g, b + 0x218 + 4 * u32::from(now), handle(WEAPON_A));
+        }
     }
     w8(g, b + 0x23c, r.pick(&[0xff, 0, 1]) as u8);
     w8(g, b + 0x23d, r.pick(&[0xff, 0, 1]) as u8);
@@ -330,19 +341,24 @@ fn leaf_fields_2(g: &mut Guest, ram: &ir::interp::FlatMemory, seed: u64) {
 }
 
 /// The timers' inputs (`c6740`), from a stream of their own so the other
-/// bodies' cases are what they were: the
-/// deferred injury notice (its word, ticks, amount and source) and the
-/// delayed effect's byte. The ticks sit at 0, 1 and 2 so a case counts one
-/// down to nothing and reaches the notice and the delay's callouts.
+/// bodies' cases are what they were: the timed ticks, the deferred injury
+/// notice (its word, ticks, amount and source) and the delayed effect's
+/// byte, at the unit part's offsets from the body's `0x12c`
+/// (`sim_objects::unit_part::UnitPart`). The ticks sit at 0, 1 and 2, the 1
+/// twice, so a case counts one down to nothing and reaches the notice and the
+/// delay's callouts.
 fn timer_fields(g: &mut Guest, seed: u64) {
+    const PART: u32 = 0x12c;
     let mut r = Rng(seed.wrapping_mul(0xa24b_aed4_963e_e407) | 1);
     for slot in [UNIT, DRIVER_SLOT, GUNNER_SLOT] {
-        let b = body_at(slot);
+        let b = body_at(slot) + PART;
         w16(g, b + 0x19c, r.pick(&[0, 3, 0xffff]) as u16);
-        w16(g, b + 0x19e, r.pick(&[0, 1, 2, 0xffff]) as u16);
+        w16(g, b + 0x19e, r.pick(&[0, 1, 1, 2]) as u16);
         w32(g, b + 0x1a0, r.pick(&[0, 9, 0x4000_0000]));
         w32(g, b + 0x1a4, r.pick(&[NONE, handle(DRIVER_SLOT), handle(GUNNER_SLOT)]));
-        w8(g, b + 0xc8, r.pick(&[0, 1, 2]) as u8);
+        w32(g, b + 0x1b8, r.pick(&[0, 0x3f80_0000]));
+        w16(g, b + 0x1bc, r.pick(&[0, 1, 1, 2]) as u16);
+        w8(g, b + 0xc8, r.pick(&[0, 1, 1, 2]) as u8);
     }
 }
 
@@ -744,7 +760,11 @@ where
         assert!(objects(&lifted_g) == objects(&typed_g), "{} seed {seed}: the objects differ", root.name);
         callouts += lifted_log.len();
     }
-    assert!(callouts as u64 > cases, "{}: the cases reach the callouts ({callouts})", root.name);
+    // A coverage check, not a comparison (the logs and objects above are
+    // compared exactly): the typed leaves run inline in the lifted original,
+    // so a case's log holds only the callouts that remain, about a half a
+    // case apiece for the shortest body.
+    assert!(callouts as u64 * 2 >= cases, "{}: the cases reach the callouts ({callouts})", root.name);
 }
 
 #[test]

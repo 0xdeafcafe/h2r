@@ -47,11 +47,35 @@ pub struct Stub {
     pub second: Option<(u32, u32)>,
     /// The low lane of the `xmm0` the callee answers.
     pub xmm0: u32,
+    /// What the callee answers on its 1st, 2nd, ... call, on both sides
+    /// (the last repeats): a stepping callee, such as a child iterator.
+    /// Empty: every call answers `eax` and `effect`.
+    pub script: &'static [Answer],
+}
+
+/// One scripted call of a [`Stub`]: its `eax` and the word it writes.
+#[derive(Clone, Copy)]
+pub struct Answer {
+    pub eax: u32,
+    pub effect: Option<(u32, u32)>,
+}
+
+impl Stub {
+    /// What the `n`th call (from 0) of this callee answers.
+    fn answer(&self, n: usize) -> (u32, Option<(u32, u32)>) {
+        match self.script.len() {
+            0 => (self.eax, self.effect),
+            len => {
+                let a = self.script[n.min(len - 1)];
+                (a.eax, a.effect)
+            }
+        }
+    }
 }
 
 impl Stub {
     pub const fn new(target: u32, args: usize, pop: u32, eax: u32) -> Self {
-        Stub { target, args, pop, eax, effect: None, edx_low: false, eax_low: false, second: None, xmm0: 0 }
+        Stub { target, args, pop, eax, effect: None, edx_low: false, eax_low: false, second: None, xmm0: 0, script: &[] }
     }
 }
 
@@ -121,12 +145,14 @@ pub fn check_masked(name: &str, case: &Case<'_>, entry: &EntryFn, mask: u32) -> 
         if let Some(stub) = case.stubs.iter().find(|s| s.target == cpu.eip) {
             let esp = cpu.gpr[4];
             let args = (0..stub.args as u32).map(|i| word(&mut ram, esp + 4 + 4 * i)).collect();
+            let n = lifted_calls.iter().filter(|c: &&Call| c.target == stub.target).count();
+            let (eax, effect) = stub.answer(n);
             lifted_calls.push(Call { target: stub.target, regs: cpu.gpr, args });
             cpu.eip = word(&mut ram, esp);
             cpu.gpr[4] = esp + 4 + stub.pop;
-            cpu.gpr[0] = stub.eax;
+            cpu.gpr[0] = eax;
             cpu.xmm[0] = u128::from(stub.xmm0);
-            for (at, v) in stub.effect.into_iter().chain(stub.second) {
+            for (at, v) in effect.into_iter().chain(stub.second) {
                 assert!(ram.load(at, &v.to_le_bytes()), "{name}: {at:#x} is outside the image's RAM");
             }
             continue;
@@ -152,16 +178,20 @@ pub fn check_masked(name: &str, case: &Case<'_>, entry: &EntryFn, mask: u32) -> 
         g.put_u32(STACK + 4 + 4 * i as u32, *a);
     }
     let regs = Regs { esp: STACK, ..case.regs };
+    let mut seen: Vec<u32> = Vec::new();
     let run = testing::run(entry, g, regs, |c: &GuestCall, mem| {
         let stub = case
             .stubs
             .iter()
             .find(|s| s.target == c.target)
             .unwrap_or_else(|| panic!("{name}: the typed entry called {:#x}, which is no stub", c.target));
-        for (at, v) in stub.effect.into_iter().chain(stub.second) {
+        let n = seen.iter().filter(|&&t| t == c.target).count();
+        seen.push(c.target);
+        let (eax, effect) = stub.answer(n);
+        for (at, v) in effect.into_iter().chain(stub.second) {
             mem.write(at, &v.to_le_bytes()).unwrap_or_else(|e| panic!("{name}: effect at {at:#x}: {e:?}"));
         }
-        Regs { eax: stub.eax, xmm0: u128::from(stub.xmm0), ..Default::default() }
+        Regs { eax, xmm0: u128::from(stub.xmm0), ..Default::default() }
     });
     let ret = run.result.clone().unwrap_or_else(|e| panic!("{name}: the typed entry: {e}"));
     assert_eq!(

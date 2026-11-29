@@ -4,7 +4,7 @@
 //! `eax` and the bytes popped are compared, and the memory each leaf writes.
 
 use super::*;
-use crate::lifted_diff::{Case, Stub, check};
+use crate::lifted_diff::{Case, Stub, check, check_masked};
 use guest_layout::datum::layout::DATA;
 use guest_layout::entry::Regs;
 
@@ -200,7 +200,10 @@ fn the_typed_attachment_update_matches_the_lifted_one() {
                         stubs: &stubs,
                         watch: &[(at, 0x48)],
                     };
-                    if !check(&format!("17bbd0 flags {flags:#x} reset {reset:#x} count {counted:#x} elapsed {elapsed}"), &case, &attachment_update_fn) {
+                    // Retail leaves `eax` as what its last step set (the reset byte
+                    // merged into the index, or the runner's answer); no caller
+                    // reads it (the table says "none"), so it is not compared.
+                    if !check_masked(&format!("17bbd0 flags {flags:#x} reset {reset:#x} count {counted:#x} elapsed {elapsed}"), &case, &attachment_update_fn, 0) {
                         return;
                     }
                 }

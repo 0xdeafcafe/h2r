@@ -144,10 +144,6 @@ impl ReportHost for ReportCalls {
         word_of(&self.cx, self.record.wrapping_add(4))
     }
 
-    fn body_u8(&self, at: u32) -> u8 {
-        self.u8_at(self.body.wrapping_add(at))
-    }
-
     fn body_u16(&self, at: u32) -> u16 {
         self.u16_at(self.body.wrapping_add(at))
     }
@@ -288,8 +284,8 @@ impl ReportHost for ReportCalls {
 
     async fn table_apply(&mut self, handle: u32, byte0: u8, object: Datum) {
         let table = word_of(&self.cx, TABLE);
-        let bits = 1u32 << (self.body_u8(body::KIND) & 31);
-        let c = GuestCall::new(TABLE_APPLY).eax(handle).edx((bits & !0xff) | u32::from(byte0)).ecx(object.raw()).esi(table);
+        // 1e8fa0 reads only `dl` (`mov bl,dl`, then it reuses `edx`).
+        let c = GuestCall::new(TABLE_APPLY).eax(handle).edx(u32::from(byte0)).ecx(object.raw()).esi(table);
         self.go("damage report table 1e8fa0", c).await;
     }
 
