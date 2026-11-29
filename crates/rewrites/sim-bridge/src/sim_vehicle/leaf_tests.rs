@@ -4,7 +4,7 @@
 //! Needs the base XBE (`H2_XBE`); without it the cases pass untested.
 
 use super::*;
-use crate::lifted_diff::{Case, check};
+use crate::lifted_diff::{Case, check, check_masked};
 use guest_layout::entry::Regs;
 
 const ARRAY: u32 = 0x0060_0000;
@@ -218,7 +218,12 @@ fn the_contact_update_dispatch_matches_the_lifted_f6010() {
         writes.push((points::TAG_ENTRIES.base, le(TAGS)));
         writes.push((TAGS + (0x12 << 4) + 8, le(DEFINITION)));
         writes.push((DEFINITION + 0x1f0, kind.to_le_bytes().to_vec()));
-        let stubs = [Stub::new(0x000f_6060, 1, 4, 0), Stub::new(0x000f_62f0, 1, 4, 0)];
+        // The contact effect updates run (`sim_objects::vehicle_effects`):
+        // the definition's effect none and `f62f0`'s switch clear end each
+        // before any callee, and what they leave in `eax` is not read.
+        writes.push((DEFINITION + 0x2a0, le(u32::MAX)));
+        writes.push((0x0051_07ee, vec![0]));
+        let stubs: [Stub; 0] = [];
         let case = Case {
             point: 0x000f_6010,
             writes: &writes,
@@ -227,6 +232,7 @@ fn the_contact_update_dispatch_matches_the_lifted_f6010() {
             stubs: &stubs,
             watch: &[(BODY, SIZE as u32)],
         };
-        check(&format!("f6010 type {kind}"), &case, &dispatch_entry_fn);
+        let mask = if kind == 3 || kind == 4 { 0 } else { u32::MAX };
+        check_masked(&format!("f6010 type {kind}"), &case, &dispatch_entry_fn, mask);
     }
 }

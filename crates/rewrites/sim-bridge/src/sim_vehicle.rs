@@ -29,6 +29,7 @@ use sim_objects::vehicle::{
 use sim_objects::vehicle_leaves::{
     self, AttachHost, AttachInputs, ContactFlags, Ef870Inputs, ImpulseHost, VecRef,
 };
+use sim_objects::vehicle_contact_sound;
 use sim_objects::vehicle_effects;
 use sim_objects::vehicle_follow::{self, FollowHost};
 use sim_objects::vehicle_steer;
@@ -89,7 +90,6 @@ const K_SPIN: u32 = 0x0045_e168;
 const K_SLIDE: u32 = 0x0045_e368;
 const NODE_MATRIX: u32 = 0x000b_a160;
 const MOVER_APPLY: u32 = 0x001c_fb90;
-const F6670: u32 = 0x000f_6670;
 const ROOT_VELOCITY: u32 = points::OBJECT_ROOT_VELOCITY.base;
 const GATHER: u32 = 0x0020_5be0;
 const F2360: u32 = 0x000f_2360;
@@ -112,7 +112,11 @@ pub const GUEST_CALLS: &[u32] = &[
     B1C4B00,
     NODE_MATRIX,
     MOVER_APPLY,
-    F6670,
+    vehicle_contact_sound::addr::ITERATOR,
+    vehicle_contact_sound::addr::SHAPE,
+    vehicle_contact_sound::addr::PROBE,
+    vehicle_contact_sound::addr::QUANTISE,
+    vehicle_contact_sound::addr::SOUND,
     ROOT_VELOCITY,
     GATHER,
     points::VEHICLE_TREAD_UPDATE.base,
@@ -438,7 +442,14 @@ impl VehicleHost for VehicleCalls {
     }
 
     async fn f6670(&mut self, body: &mut ObjectRecord, object: u32, flag: u32) {
-        self.on(body, "vehicle f6670", GuestCall::new(F6670).args([object, flag])).await;
+        // `f6670`: the kernel over guest memory
+        // (`sim_objects::vehicle_contact_sound`), the body flushed before
+        // and read again after; its guest callees go below the scratch.
+        self.flush(body);
+        let entry = self.scratch.base;
+        let mut rt = Rt::new(&self.cx, entry);
+        vehicle_contact_sound::contact_sound(&mut rt, entry, object, flag).await;
+        self.reload(body);
     }
 
     async fn ba3d0(&mut self, body: &mut ObjectRecord, object: u32) {
@@ -826,3 +837,5 @@ mod body_tests;
 mod tests;
 #[cfg(test)]
 mod effect_tests;
+#[cfg(test)]
+mod sound_tests;
