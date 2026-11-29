@@ -495,8 +495,8 @@ mod anim {
         put8(mem, b + LIM + 1, &[r.next() as u8]);
         put(mem, b + LIM + 0x2c, r.pick(&[NONE, NONE, 0x4321]));
         // The request record: two names (or none) and two bytes.
-        put(mem, REQUEST, r.pick(&[NONE, 0, any(r, &pool)]));
-        put(mem, REQUEST + 4, r.pick(&[NONE, 0, any(r, &pool)]));
+        put(mem, REQUEST, { let extra = any(r, &pool); r.pick(&[NONE, 0, extra]) });
+        put(mem, REQUEST + 4, { let extra = any(r, &pool); r.pick(&[NONE, 0, extra]) });
         put8(mem, REQUEST + 8, &[r.next() as u8, r.next() as u8]);
         pool
     }
@@ -672,7 +672,7 @@ mod biped {
                 if s.target == 0xba1d0 {
                     let p = s.regs[ECX];
                     for i in 0..3 {
-                        let v = r.pick(&[0.0f32.to_bits(), 0.01f32.to_bits(), 0.5f32.to_bits(), r.float()]);
+                        let v = { let extra = r.float(); r.pick(&[0.0f32.to_bits(), 0.01f32.to_bits(), 0.5f32.to_bits(), extra]) };
                         ram.put(p + 4 * i, v);
                     }
                 }
@@ -789,7 +789,7 @@ mod biped {
                 for i in 0..3 {
                     put(&mut mem, b + MATRICES + 0x28 + 4 * i, r.float());
                     put(&mut mem, b + 0x168 + 4 * i, r.float());
-                    put(&mut mem, b + 0x3cc + 4 * i, r.pick(&[r.float(), 0.0f32.to_bits(), f32::NAN.to_bits()]));
+                    put(&mut mem, b + 0x3cc + 4 * i, { let extra = r.float(); r.pick(&[extra, 0.0f32.to_bits(), f32::NAN.to_bits()]) });
                 }
                 put8(&mut mem, b + 0x3c8, &[r.pick(&[0, 1, 1, 1]) as u8]);
                 let init = Init { eax: UNIT, ..Default::default() };
@@ -936,7 +936,7 @@ mod biped {
                     }
                     0xba1d0 => {
                         for i in 0..3 {
-                            let v = r.pick(&[0.0f32.to_bits(), 0.01f32.to_bits(), r.float()]);
+                            let v = { let extra = r.float(); r.pick(&[0.0f32.to_bits(), 0.01f32.to_bits(), extra]) };
                             ram.put(s.regs[ECX] + 4 * i, v);
                         }
                         0
@@ -955,7 +955,7 @@ mod biped {
                         }
                         r.pick(&[0, 1, 1])
                     }
-                    0x1e20b0 => r.pick(&[0.0f32.to_bits(), 0.5f32.to_bits(), 6.0f32.to_bits(), r.float()]),
+                    0x1e20b0 => { let extra = r.float(); r.pick(&[0.0f32.to_bits(), 0.5f32.to_bits(), 6.0f32.to_bits(), extra]) },
                     0xba160 => {
                         for i in 0..4 {
                             ram.put(s.args[0] + 4 * i, r.float());
@@ -985,7 +985,7 @@ mod biped {
                         0
                     }
                     0x25aad0 => {
-                        ram.put(s.args[0], r.pick(&[0.5f32.to_bits(), 3.0f32.to_bits(), r.float()]));
+                        ram.put(s.args[0], { let extra = r.float(); r.pick(&[0.5f32.to_bits(), 3.0f32.to_bits(), extra]) });
                         0
                     }
                     0xb9dd0 | 0x1201a0 => {
@@ -1083,14 +1083,15 @@ mod biped {
             }
             for i in 0..4u32 {
                 let record = CONTACTS + 0x48 * i;
-                let kind = r.pick(&[
+                let options = [
                     NONE,
                     1 << 29 | r.below(8),
                     4 << 29 | r.below(0x2000) << 16 | r.below(4),
                     5 << 29 | r.below(0x20) << 16 | r.below(4),
                     2 << 29,
                     4 << 29,
-                ]);
+                ];
+                let kind = r.pick(&options);
                 put(mem, record + 4, kind);
                 put(mem, record + 0xc, r.below(8));
                 put(mem, record + 0x18, r.pick(&[NONE, PARENT, UNIT]));
@@ -1107,7 +1108,7 @@ mod biped {
                 f32s(mem, def + 0x26c, 0.5);
                 put(mem, def + 0x1f0, r.pick(&[0, 4, 0, 5]));
                 for (off, v) in [(0x1fc, 0.5f32), (0x200, 1.0), (0x204, 1.0), (0x208, 4.0), (0x20c, 8.0)] {
-                    f32s(mem, def + off, if r.below(4) == 0 { r.float() } else { v });
+                    f32s(mem, def + off, if r.below(4) == 0 { f32::from_bits(r.float()) } else { v });
                 }
             }
         }
@@ -1230,7 +1231,7 @@ mod creature {
 
     fn floats(ram: &mut dyn Ram, at: u32, n: u32, r: &mut Rng) {
         for i in 0..n {
-            let v = r.pick(&[0.0f32.to_bits(), 0.001f32.to_bits(), 1.0f32.to_bits(), f32::NAN.to_bits(), r.float()]);
+            let v = { let extra = r.float(); r.pick(&[0.0f32.to_bits(), 0.001f32.to_bits(), 1.0f32.to_bits(), f32::NAN.to_bits(), extra]) };
             ram.put(at + 4 * i, v);
         }
     }

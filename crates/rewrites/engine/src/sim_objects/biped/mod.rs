@@ -186,7 +186,21 @@ fn dec8(c: &mut CpuAbi, v: u8) -> u8 {
     c.eflags = (c.eflags & !keep) | status(r.into(), 0x80) | af | of;
     c.eflags_defined |= keep;
     r
+}
 
+const ZF: u32 = 0x40;
+const SF: u32 = 0x80;
+const OF: u32 = 0x800;
+
+/// `jl`: SF not equal to OF.
+fn less(c: &CpuAbi) -> bool {
+    (c.eflags & SF != 0) != (c.eflags & OF != 0)
+}
+
+/// `jg`: ZF clear and SF equal to OF.
+fn greater(c: &CpuAbi) -> bool {
+    c.eflags & ZF == 0 && !less(c)
+}
 
 /// `movsx r32, r/m16`.
 fn sx16(v: u16) -> u32 {

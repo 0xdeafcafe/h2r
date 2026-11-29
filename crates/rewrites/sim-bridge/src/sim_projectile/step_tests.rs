@@ -462,7 +462,7 @@ fn run_new(g: Guest, log: &mut Vec<(u32, u32)>) -> Guest {
     }
     let regs = Regs { esp: STACK, ..Default::default() };
     let cx = entry::Cx::new(Arc::clone(&mem), regs);
-    let mut fut = Box::pin(entry(cx.clone()));
+    let mut fut: entry::EntryFuture = Box::pin(entry(cx.clone()));
     let mut n = 0;
     loop {
         n += 1;

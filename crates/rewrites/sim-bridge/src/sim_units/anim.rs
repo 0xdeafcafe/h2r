@@ -212,7 +212,7 @@ impl AnimHost for UnitCalls {
 /// `111650 (unit: stack 0, request: stack 1) -> al`; `ret 8`.
 pub async fn entry(cx: Cx) -> EntryResult {
     let (unit, request) = (Datum(cx.arg(0)?), cx.arg(1)?);
-    let mut host = UnitCalls::new(cx);
+    let mut host = UnitCalls::new(cx, unit);
     let did = unit_update::animation_state(&mut host, unit, request).await;
     host.flush();
     Ok(Ret::new(u32::from(did), 8))

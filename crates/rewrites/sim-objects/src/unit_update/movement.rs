@@ -203,8 +203,8 @@ pub async fn movement<H: UnitHost>(h: &mut H, unit: Datum) -> bool {
     if look_yaw != 0.0 || look_pitch != 0.0 {
         if armed(rec(h.table(), "movement", u), limits, 6) {
             let (_, up) = h.unit_frame(unit).await;
-            let aim = rec(h.table(), "movement", u).unit_field(UnitPart::AIM);
-            let m = frame_of(aim, left_of(up, aim), rebase(up, aim), h.vector_88());
+            let dir = rec(h.table(), "movement", u).unit_field(UnitPart::AIM);
+            let m = frame_of(dir, left_of(up, dir), rebase(up, dir), h.vector_88());
             aim(h, unit, true, m, tick, look_yaw, look_pitch);
         } else {
             h.turn(unit, true, tick, look_yaw, look_pitch).await;

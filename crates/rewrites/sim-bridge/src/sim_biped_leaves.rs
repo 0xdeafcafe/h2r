@@ -110,11 +110,10 @@ pub async fn airborne(cx: Cx) -> EntryResult {
 }
 
 pub(crate) fn install(b: &mut Builder) {
-    let raw = b.raw();
-    raw.implement_async(&points::OBJECT_CARRIER, LABEL, |cx| -> EntryFuture { Box::pin(carrier(cx)) });
-    raw.implement_async(&points::GAME_SECONDS_TO_TICKS, LABEL, |cx| -> EntryFuture { Box::pin(seconds_to_ticks(cx)) });
-    raw.implement_async(&points::BIPED_ANIMATION_KIND, LABEL, |cx| -> EntryFuture { Box::pin(animation_kind(cx)) });
-    raw.implement_async(&points::BIPED_AIRBORNE_TEST, LABEL, |cx| -> EntryFuture { Box::pin(airborne(cx)) });
+    b.raw().implement_async(&points::OBJECT_CARRIER, LABEL, |cx| -> EntryFuture { Box::pin(carrier(cx)) });
+    b.raw().implement_async(&points::GAME_SECONDS_TO_TICKS, LABEL, |cx| -> EntryFuture { Box::pin(seconds_to_ticks(cx)) });
+    b.raw().implement_async(&points::BIPED_ANIMATION_KIND, LABEL, |cx| -> EntryFuture { Box::pin(animation_kind(cx)) });
+    b.raw().implement_async(&points::BIPED_AIRBORNE_TEST, LABEL, |cx| -> EntryFuture { Box::pin(airborne(cx)) });
 }
 
 

@@ -311,25 +311,25 @@ fn clamp01(x: f32, one: f32) -> f32 {
 
 /// The age and arming timers `f8f59..f9018`, once per step.
 fn advance_timers(b: &mut ObjectRecord, def: &StepDef, k: &Constants) {
-    let age = b.part(P::AGE) + b.part(P::AGE_STEP);
-    b.set_part(P::STEPS, b.part(P::STEPS).wrapping_add(1));
-    b.set_part(P::AGE, age);
-    let body_flags = b.part(P::FLAGS);
+    let age = b.projectile_field(P::AGE) + b.projectile_field(P::AGE_STEP);
+    b.set_projectile_field(P::STEPS, b.projectile_field(P::STEPS).wrapping_add(1));
+    b.set_projectile_field(P::AGE, age);
+    let body_flags = b.projectile_field(P::FLAGS);
     let armed = body_flags & flags::ARMING != 0;
     if !armed && body_flags & flags::ARMING_ON == 0 && !crate::projectile::kind_arms(def.i16(def::KIND), body_flags) {
         return;
     }
     if !armed {
-        b.set_part(P::FLAGS, body_flags | flags::ARMING);
+        b.set_projectile_field(P::FLAGS, body_flags | flags::ARMING);
     }
-    let arming = b.part(P::ARMING_RATE) + b.part(P::ARMING);
-    b.set_part(P::ARMING, arming);
+    let arming = b.projectile_field(P::ARMING_RATE) + b.projectile_field(P::ARMING);
+    b.set_projectile_field(P::ARMING, arming);
     // `comiss` against one: below, or unordered, stops here.
     if !(arming >= k.one) {
         return;
     }
-    if b.part(P::STATE) < 1 {
-        b.set_part(P::STATE, 1);
+    if b.projectile_field(P::STATE) < 1 {
+        b.set_projectile_field(P::STATE, 1);
     }
 }
 

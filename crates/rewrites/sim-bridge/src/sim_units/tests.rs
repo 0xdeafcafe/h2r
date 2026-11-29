@@ -14,6 +14,7 @@ use super::*;
 use guest_layout::entry::{self, Regs, Step};
 use guest_layout::points;
 use ir::interp::{Cpu, Flow, MemFault};
+use lifted::Code;
 use lifted::image::Image;
 use runtime::exec::HARNESS_EXIT;
 use runtime::guest::{Guest, Permissions};
@@ -253,7 +254,8 @@ fn pool_image(ram: &ir::interp::FlatMemory, seed: u64) -> Guest {
         w32(&mut g, h + 8, body_at(s));
     }
     let vehicle_parent = r.chance(2);
-    unit_body(&mut g, &mut r, UNIT, [0, 1][r.below(2) as usize], vehicle_parent);
+    let which = [0, 1][r.below(2) as usize];
+    unit_body(&mut g, &mut r, UNIT, which, vehicle_parent);
     movement_fields(&mut g, seed);
     unit_body(&mut g, &mut r, DRIVER_SLOT, 0, false);
     unit_body(&mut g, &mut r, GUNNER_SLOT, 0, false);
@@ -546,7 +548,7 @@ async fn movement_entry(cx: Cx) -> EntryResult {
 /// Run `cases` seeds of one body: lifted against typed.
 fn body<F>(root: &points::Point, inline: &[u32], cases: u64, entry: impl Fn(Cx) -> F)
 where
-    F: std::future::Future<Output = EntryResult> + 'static,
+    F: std::future::Future<Output = EntryResult> + Send + 'static,
 {
     let Some(image) = Image::get() else { return };
     let mut ram = image.ram.clone();

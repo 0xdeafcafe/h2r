@@ -14,14 +14,14 @@ pub async fn step<H: StepHost>(host: &mut H, object: u32, velocity_argument: u32
         Run { host, def: &def, k, object, velocity_argument, tl, count: 0, heard: false, record: Collision::new() };
 
     // The attachment, unless the body says it was handled.
-    if b.part(P::FLAGS) & flags::NO_ATTACHMENT == 0 {
+    if b.projectile_field(P::FLAGS) & flags::NO_ATTACHMENT == 0 {
         let handle = run.host.attachment(&mut b).await;
         if handle != NONE {
             run.host.attachment_stop(&mut b, handle).await;
             run.host.attachment_free(&mut b, handle).await;
         }
         run.host.attachment_set(&mut b, NONE).await;
-        b.set_part(P::ATTACHMENT, NONE);
+        b.set_projectile_field(P::ATTACHMENT, NONE);
     }
     advance_timers(&mut b, &def, &k);
 
@@ -54,18 +54,18 @@ impl<H: StepHost> Run<'_, H> {
     /// and nothing holding the projectile (flags bit 3, the latch, flags
     /// bit 14, a parent).
     fn gate(&self, b: &ObjectRecord) -> bool {
-        match b.part(P::STATE) {
+        match b.projectile_field(P::STATE) {
             0 => {}
             1 => {
-                if b.part(P::AGE_STEP) == 0.0 || !(self.k.one > b.part(P::AGE)) {
+                if b.projectile_field(P::AGE_STEP) == 0.0 || !(self.k.one > b.projectile_field(P::AGE)) {
                     return false;
                 }
             }
             _ => return false,
         }
-        b.part(P::FLAGS) & flags::ARMING_ON == 0
+        b.projectile_field(P::FLAGS) & flags::ARMING_ON == 0
             && b.body[LATCH_AT] & 1 == 0
-            && b.part(P::FLAGS) & flags::MOVER_SKIP == 0
+            && b.projectile_field(P::FLAGS) & flags::MOVER_SKIP == 0
             && b.field(ObjectCore::PARENT).0 == NONE
     }
 
@@ -84,7 +84,7 @@ impl<H: StepHost> Run<'_, H> {
         self.home(b, &mut v).await;
 
         // The acceleration along the forward vector, unless flags bit 8.
-        if b.part(P::FLAGS) & 0x100 == 0 {
+        if b.projectile_field(P::FLAGS) & 0x100 == 0 {
             let (from, to) = (self.def.f32(def::ACCEL_FROM), self.def.f32(def::ACCEL_TO));
             if from == 0.0 || to == 0.0 {
                 v = b.field(ObjectCore::VELOCITY);
@@ -92,12 +92,12 @@ impl<H: StepHost> Run<'_, H> {
             } else {
                 let fwd = b.field(ObjectCore::FORWARD);
                 let x = self.def.f32(def::ACCEL_GAIN)
-                    * (b.part(P::ACCEL_TOTAL) - self.def.f32(def::ACCEL_SCALE) * b.part(P::ACCEL_SCALE));
+                    * (b.projectile_field(P::ACCEL_TOTAL) - self.def.f32(def::ACCEL_SCALE) * b.projectile_field(P::ACCEL_SCALE));
                 let t = clamp01(x, k.one);
-                let a = (((to - from) * t) + from) * b.part(P::ACCEL_SCALE);
-                let dd = a - b.part(P::ACCEL_LAST);
-                b.set_part(P::ACCEL_LAST, a);
-                b.set_part(P::ACCEL_TOTAL, a * tl + b.part(P::ACCEL_TOTAL));
+                let a = (((to - from) * t) + from) * b.projectile_field(P::ACCEL_SCALE);
+                let dd = a - b.projectile_field(P::ACCEL_LAST);
+                b.set_projectile_field(P::ACCEL_LAST, a);
+                b.set_projectile_field(P::ACCEL_TOTAL, a * tl + b.projectile_field(P::ACCEL_TOTAL));
                 let nv = [fwd[0] * dd + v[0], fwd[1] * dd + v[1], fwd[2] * dd + v[2]];
                 let bv = b.field(ObjectCore::VELOCITY);
                 hs = [(bv[0] + nv[0]) * k.half, (bv[1] + nv[1]) * k.half, (bv[2] + nv[2]) * k.half];
@@ -106,9 +106,9 @@ impl<H: StepHost> Run<'_, H> {
                 avg = ((len + f64::from(speed)) * f64::from(k.half)) as f32;
                 if self.def.f32(def::MAX_RANGE) == 0.0
                     && self.def.f32(def::MAX_RANGE_ZERO) == 0.0
-                    && b.part(P::TRAVELLED) >= b.part(P::ARM_DISTANCE)
+                    && b.projectile_field(P::TRAVELLED) >= b.projectile_field(P::ARM_DISTANCE)
                 {
-                    self.host.raise_state(b, 2, b.part(P::TRAVELLED)).await;
+                    self.host.raise_state(b, 2, b.projectile_field(P::TRAVELLED)).await;
                 }
             }
         }
@@ -130,11 +130,11 @@ impl<H: StepHost> Run<'_, H> {
         let max = self.def.f32(def::MAX_RANGE);
         if max != 0.0 {
             let length = avg * tl;
-            if b.part(P::TRAVELLED) + length > max {
+            if b.projectile_field(P::TRAVELLED) + length > max {
                 scale = if avg == 0.0 {
                     self.host.raise_state(b, 1, 0.0).await
                 } else {
-                    let fraction = (max - b.part(P::TRAVELLED)) / length;
+                    let fraction = (max - b.projectile_field(P::TRAVELLED)) / length;
                     self.host.raise_state(b, 1, fraction).await
                 };
             }
@@ -151,7 +151,7 @@ impl<H: StepHost> Run<'_, H> {
             self.tl = 0.0;
             return;
         }
-        if b.part(P::STATE) == 2 {
+        if b.projectile_field(P::STATE) == 2 {
             self.tl = 0.0;
             return;
         }
@@ -162,12 +162,12 @@ impl<H: StepHost> Run<'_, H> {
     /// it, and with definition flags bit 6 the object turned to face it.
     async fn home(&mut self, b: &mut ObjectRecord, v: &mut Vec3) {
         let (k, tl) = (self.k, self.tl);
-        let target = b.part(P::TARGET);
+        let target = b.projectile_field(P::TARGET);
         if target.0 == NONE {
             return;
         }
         let Some(t) = self.host.lookup(b, target.0).await else { return };
-        let h = b.part(P::TURN_RATE);
+        let h = b.projectile_field(P::TURN_RATE);
         if !(h > 0.0) {
             return;
         }
@@ -210,22 +210,22 @@ impl<H: StepHost> Run<'_, H> {
             self.tl = (k.one - f) * self.tl;
             *v = [(v[0] - bv[0]) * f + bv[0], (v[1] - bv[1]) * f + bv[1], (v[2] - bv[2]) * f + bv[2]];
             // A surface was hit; a strong one sets bit 2 as well.
-            let mut body_flags = b.part(P::FLAGS) | 0x800;
-            b.set_part(P::FLAGS, body_flags);
+            let mut body_flags = b.projectile_field(P::FLAGS) | 0x800;
+            b.set_projectile_field(P::FLAGS, body_flags);
             if self.record.value() > k.surface_limit {
                 body_flags |= 4;
-                b.set_part(P::FLAGS, body_flags);
+                b.set_projectile_field(P::FLAGS, body_flags);
             }
             self.host.hit_surface(b, self.record.surface()).await;
             self.count += 1;
-            b.set_part(P::HIT_MARKER, NONE);
+            b.set_projectile_field(P::HIT_MARKER, NONE);
             let count = self.count as u16 as i16;
             self.host.hit(b, v, &mut self.record, np, self.velocity_argument, count).await;
             self.host.hit_effect(b, &mut self.record, self.def.u16(def::EFFECT)).await;
         }
 
         // Flags bit 3 holds the projectile where it is.
-        if b.part(P::FLAGS) & flags::ARMING_ON != 0 {
+        if b.projectile_field(P::FLAGS) & flags::ARMING_ON != 0 {
             return;
         }
         let pos = b.field(ObjectCore::POSITION);
@@ -233,7 +233,7 @@ impl<H: StepHost> Run<'_, H> {
         let mut forward = b.field(ObjectCore::FORWARD);
         let mut up = b.field(ObjectCore::UP);
         let length = self.host.vector_length(delta).await;
-        b.set_part(P::TRAVELLED, (length + f64::from(b.part(P::TRAVELLED))) as f32);
+        b.set_projectile_field(P::TRAVELLED, (length + f64::from(b.projectile_field(P::TRAVELLED))) as f32);
 
         // The flyby test, once, per local player.
         let flyby = self.def.u32(def::FLYBY);
@@ -248,7 +248,7 @@ impl<H: StepHost> Run<'_, H> {
 
         // The orientation: from the velocity when the definition says so
         // and it is not zero, else the spin when flags bit 0 is set.
-        let (spin_sin, spin_cos) = (b.part(P::SPIN_SIN), b.part(P::SPIN_COS));
+        let (spin_sin, spin_cos) = (b.projectile_field(P::SPIN_SIN), b.projectile_field(P::SPIN_COS));
         if self.def.u32(def::FLAGS) & 1 != 0 && v.iter().any(|c| *c != 0.0) {
             let (dir, len) = self.host.normalize(*v).await;
             if len > k.zero {
@@ -268,8 +268,8 @@ impl<H: StepHost> Run<'_, H> {
             }
             // The roll about the forward vector.
             up = rodrigues(up, forward, spin_sin, spin_cos, k.one, [0, 2, 1]);
-        } else if b.part(P::FLAGS) & 1 != 0 {
-            let axis = b.part(P::SPIN_AXIS);
+        } else if b.projectile_field(P::FLAGS) & 1 != 0 {
+            let axis = b.projectile_field(P::SPIN_AXIS);
             forward = rodrigues(forward, axis, spin_sin, spin_cos, k.one, [2, 1, 0]);
             up = rodrigues(up, axis, spin_sin, spin_cos, k.one, [2, 1, 0]);
         }
@@ -297,16 +297,16 @@ impl<H: StepHost> Run<'_, H> {
     async fn end(&mut self, b: &mut ObjectRecord) -> bool {
         let k = self.k;
         let object = self.object;
-        let mut state = b.part(P::STATE);
+        let mut state = b.projectile_field(P::STATE);
         if state == 1 {
-            if b.part(P::AGE_STEP) != 0.0 && k.one > b.part(P::AGE) {
+            if b.projectile_field(P::AGE_STEP) != 0.0 && k.one > b.projectile_field(P::AGE) {
                 return false;
             }
             if self.host.network_mode() != 4 || b.field(ObjectCore::ENTITY) == NONE {
                 let flag = self.count & 0xffff == 0;
                 self.host.detonate(b, flag, self.tl).await;
-            } else if b.part(P::STATE) < 2 {
-                b.set_part(P::STATE, 2);
+            } else if b.projectile_field(P::STATE) < 2 {
+                b.set_projectile_field(P::STATE, 2);
             }
             state = 2;
         }

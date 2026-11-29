@@ -10,6 +10,13 @@ use super::*;
 use crate::lifted_diff::{Case, STACK, Stub, check};
 use guest_layout::entry::Regs;
 
+/// A handle with no object.
+const NONE: u32 = u32::MAX;
+/// The body's damage fields start here.
+const BASE: u32 = at::BODY;
+/// Where `da110`'s record lies in the frame.
+const RESULT: u32 = RECORD;
+
 const ARRAY: u32 = 0x0060_0000;
 const DATA_PTR: u32 = 0x0060_0100;
 const BODY_AT: u32 = 0x0060_1000;
@@ -122,25 +129,21 @@ impl Scene {
 
 fn body(s: &Scene) -> Vec<u8> {
     let mut b = DamageBody::default();
-    b.set_kind(s.kind);
-    b.set_origin_word(0x1234);
-    b.set_origin_a(0x1111_2222);
-    b.set_origin_b(0x3333_4444);
-    b.set_body_max(s.body_max);
-    b.set_shield_max(s.shield_max);
-    b.set_body(s.body);
+    b.set_health(s.body_max);
+    b.set_shield_vitality(s.shield_max);
+    b.set_vitality(s.body);
     b.set_shield(s.shield);
-    b.set_recent_first(s.recent_first);
-    b.set_recent_second(0.125);
-    b.set_step_first(s.step_first);
-    b.set_step_second(0.25);
-    b.set_shield_stun(s.shield_stun);
-    b.set_body_stun(s.body_stun);
-    b.set_ticks_first(s.ticks_first);
-    b.set_ticks_second(3);
+    b.set_shield_sum(s.recent_first);
+    b.set_body_sum(0.125);
+    b.set_shield_pending(s.step_first);
+    b.set_body_pending(0.25);
+    b.set_stun(s.shield_stun);
+    b.set_regen_stun(s.body_stun);
+    b.set_shield_count(s.ticks_first);
+    b.set_body_count(3);
     b.set_flags(s.flags);
-    b.set_count_word(s.count_word);
-    b.set_section_offset(SECTIONS_OFFSET as i16);
+    b.set_sections_size(s.count_word as u16);
+    b.set_sections_offset(SECTIONS_OFFSET as u16);
     b.set_actor(s.actor);
     b.set_team(s.team);
     b.set_player(s.player);
@@ -149,21 +152,22 @@ fn body(s: &Scene) -> Vec<u8> {
 
 fn writes(s: &Scene) -> Vec<(u32, Vec<u8>)> {
     let mut info = DamageInfo::default();
-    info.set_regen_ceiling(s.regen_ceiling);
-    info.set_recharge_effect(s.recharge_effect);
+    info.set_vitality_ceiling(s.regen_ceiling);
+    info.set_effect(s.recharge_effect);
     info.set_count(s.info_count);
     info.set_sections(DEFINITIONS);
     info.set_shield_rate(s.shield_rate);
-    info.set_body_rate(s.body_rate);
-    let mut actor = DamageActor::default();
-    actor.set_regen_ceiling(0.5);
-    actor.set_body_rate(0.25);
+    info.set_vitality_rate(s.body_rate);
+    let mut actor = ActorRecord::default();
+    actor.set_vitality_ceiling(0.5);
+    actor.set_vitality_rate(0.25);
     actor.set_shield_rate(0.375);
     let mut w = vec![
         (points::OBJECTS.base, le(ARRAY)),
         (ARRAY + DATA, le(DATA_PTR)),
         (DATA_PTR + 12 + 8, le(BODY_AT)),
         (BODY_AT + BASE, body(s)),
+        (BODY_AT + at::KIND, vec![s.kind]),
         (points::GAME_GLOBALS.base, le(GLOBALS)),
         (GLOBALS + 8, le(s.mode)),
         (GLOBALS + 0xc, vec![s.network]),
@@ -188,7 +192,7 @@ fn writes(s: &Scene) -> Vec<(u32, Vec<u8>)> {
     for (i, &(level, hold, timer)) in s.sections.iter().enumerate() {
         let mut section = DamageSection::default();
         section.set_level(level);
-        section.set_hold(hold);
+        section.set_word(hold);
         section.set_timer(timer);
         w.push((SECTIONS_AT + 8 * i as u32, section.to_retail()));
         w.push((DEFINITIONS + 0x38 * i as u32 + 0x2c, f(s.rate)));

@@ -69,25 +69,25 @@ impl ObjectRecord {
     /// One field of the projectile part, decoded in place. Panics when
     /// the body is shorter than the field's end (a projectile's body is
     /// [`BODY_LEN`] long).
-    pub fn part<T: Field>(&self, field: Off<T>) -> T {
+    pub fn projectile_field<T: Field>(&self, field: Off<T>) -> T {
         let at = PART_AT + field.offset as usize;
         let end = at + T::SIZE;
         assert!(
             self.body.len() >= end,
-            "ObjectRecord::part: a body of {} bytes has no projectile field at {at:#x}..{end:#x}",
+            "ObjectRecord::projectile_field: a body of {} bytes has no projectile field at {at:#x}..{end:#x}",
             self.body.len()
         );
         T::decode(&self.body[at..end])
     }
 
     /// Sets one field of the projectile part in place. Panics as
-    /// [`part`](Self::part) does.
-    pub fn set_part<T: Field>(&mut self, field: Off<T>, v: T) {
+    /// [`projectile_field`](Self::projectile_field) does.
+    pub fn set_projectile_field<T: Field>(&mut self, field: Off<T>, v: T) {
         let at = PART_AT + field.offset as usize;
         let end = at + T::SIZE;
         assert!(
             self.body.len() >= end,
-            "ObjectRecord::set_part: a body of {} bytes has no projectile field at {at:#x}..{end:#x}",
+            "ObjectRecord::set_projectile_field: a body of {} bytes has no projectile field at {at:#x}..{end:#x}",
             self.body.len()
         );
         v.encode(&mut self.body[at..end]);
@@ -142,16 +142,16 @@ mod tests {
     #[test]
     fn a_field_reads_and_writes_the_body_in_place() {
         let mut rec = ObjectRecord::with_core(0, 5, BODY_LEN as u16);
-        rec.set_part(ProjectilePart::STATE, 2);
-        rec.set_part(ProjectilePart::TRAVELLED, 1.5);
+        rec.set_projectile_field(ProjectilePart::STATE, 2);
+        rec.set_projectile_field(ProjectilePart::TRAVELLED, 1.5);
         assert_eq!(rec.body[0x130..0x132], [2, 0]);
-        assert_eq!(rec.part(ProjectilePart::TRAVELLED), 1.5);
+        assert_eq!(rec.projectile_field(ProjectilePart::TRAVELLED), 1.5);
         let p = rec.projectile();
         assert_eq!((p.state(), p.travelled()), (2, 1.5));
         let mut q = p;
         q.set_age(0.25);
         rec.set_projectile(&q);
-        assert_eq!(rec.part(ProjectilePart::AGE), 0.25);
+        assert_eq!(rec.projectile_field(ProjectilePart::AGE), 0.25);
     }
 
     #[test]

@@ -192,7 +192,7 @@ fn the_delay_counts_and_triggers_once() {
     h.def.set_delay_trigger(0x77);
     // 0 * 0.5 < 1, the power is zero and not above the group: count.
     let eax = block_on(update(&mut h));
-    assert_eq!((h.body.delay(), h.log.as_slice(), eax & 0xff), (1, ["trigger 0x77"].as_slice(), 1));
+    assert_eq!((h.body.delay(), h.log.as_slice(), eax & 0xff), (1, [String::from("trigger 0x77")].as_slice(), 1));
     h.log.clear();
     block_on(update(&mut h));
     assert_eq!((h.body.delay(), h.log.is_empty()), (2, true));

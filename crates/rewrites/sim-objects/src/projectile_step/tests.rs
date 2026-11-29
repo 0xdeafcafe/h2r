@@ -36,8 +36,8 @@ impl Fake {
         body.set_field(ObjectCore::VELOCITY, [10.0, 0.0, 0.0]);
         body.set_field(ObjectCore::FORWARD, [1.0, 0.0, 0.0]);
         body.set_field(ObjectCore::UP, [0.0, 0.0, 1.0]);
-        body.set_part(P::TARGET, guest_layout::Datum::NONE);
-        body.set_part(P::FLAGS, flags::NO_ATTACHMENT);
+        body.set_projectile_field(P::TARGET, guest_layout::Datum::NONE);
+        body.set_projectile_field(P::FLAGS, flags::NO_ATTACHMENT);
         let mut def = vec![0; DEF_LEN];
         // No flyby.
         def[def::FLYBY..def::FLYBY + 4].copy_from_slice(&NONE.to_le_bytes());
@@ -120,7 +120,7 @@ impl StepHost for Fake {
     }
     async fn raise_state(&mut self, b: &mut ObjectRecord, state: u32, argument: f32) -> f32 {
         self.note("raise_state");
-        b.set_part(P::STATE, state as i16);
+        b.set_projectile_field(P::STATE, state as i16);
         argument
     }
     async fn vector_length(&mut self, v: Vec3) -> f64 {
@@ -211,8 +211,8 @@ fn a_free_flight_moves_the_whole_tick() {
     assert_eq!(h.position_set, Some([5.0, 0.0, 0.0]));
     assert_eq!(h.log, ["collide", "vector_length", "set_transform", "set_velocity", "component_sync", "moved"]);
     assert!(h.stored && !h.deleted);
-    assert_eq!(h.body.part(P::STEPS), 1);
-    assert_eq!(h.body.part(P::TRAVELLED), 5.0);
+    assert_eq!(h.body.projectile_field(P::STEPS), 1);
+    assert_eq!(h.body.projectile_field(P::TRAVELLED), 5.0);
 }
 
 /// A hit takes the fraction of the time, hits the surface and counts one.
@@ -223,8 +223,8 @@ fn a_hit_keeps_the_time_after_it_and_calls_the_hit_functions_in_order() {
     block_on(step(&mut h, OBJECT, 0));
     let i = |name: &str| h.log.iter().position(|n| *n == name).unwrap_or_else(|| panic!("no {name}: {:?}", h.log));
     assert!(i("collide") < i("hit_surface") && i("hit_surface") < i("hit") && i("hit") < i("hit_effect"));
-    assert_eq!(h.body.part(P::HIT_MARKER), NONE);
-    assert_ne!(h.body.part(P::FLAGS) & 0x800, 0);
+    assert_eq!(h.body.projectile_field(P::HIT_MARKER), NONE);
+    assert_ne!(h.body.projectile_field(P::FLAGS) & 0x800, 0);
     // The second sub-step collided again: half the time twice over is
     // short of ten hits, so the loop ran until the time was spent.
     assert!(h.log.iter().filter(|n| **n == "collide").count() > 1);
@@ -233,7 +233,7 @@ fn a_hit_keeps_the_time_after_it_and_calls_the_hit_functions_in_order() {
 #[test]
 fn a_stopped_projectile_is_deleted_outside_network_mode_4() {
     let mut h = Fake::new();
-    h.body.set_part(P::STATE, 2);
+    h.body.set_projectile_field(P::STATE, 2);
     block_on(step(&mut h, OBJECT, 0));
     assert!(h.deleted && h.stored);
     assert_eq!(h.log.last(), Some(&"delete"));
@@ -242,9 +242,9 @@ fn a_stopped_projectile_is_deleted_outside_network_mode_4() {
 #[test]
 fn an_ended_projectile_detonates_then_is_deleted() {
     let mut h = Fake::new();
-    h.body.set_part(P::STATE, 1);
-    h.body.set_part(P::AGE_STEP, 0.5);
-    h.body.set_part(P::AGE, 2.0);
+    h.body.set_projectile_field(P::STATE, 1);
+    h.body.set_projectile_field(P::AGE_STEP, 0.5);
+    h.body.set_projectile_field(P::AGE, 2.0);
     block_on(step(&mut h, OBJECT, 0));
     assert_eq!(h.log.last(), Some(&"delete"));
     assert!(h.log.contains(&"detonate_none_hit"));
@@ -264,7 +264,7 @@ fn the_range_ends_the_flight_at_the_fraction_that_reaches_it() {
     let mut h = Fake::new();
     h.def.0[def::MAX_RANGE..def::MAX_RANGE + 4].copy_from_slice(&2.0f32.to_le_bytes());
     block_on(step(&mut h, OBJECT, 0));
-    assert_eq!(h.body.part(P::STATE), 1);
+    assert_eq!(h.body.projectile_field(P::STATE), 1);
     // The raise stores its argument, the fraction 2 / 5, as the scale.
     assert_eq!(h.position_set, Some([2.0, 0.0, 0.0]));
 }
