@@ -10,7 +10,7 @@ type Item = { label: string; hint: string; disabled?: boolean; go: () => void };
 
 const ATTRIBUTION = "Buildings: 3D Basisvoorziening, Kadaster / PDOK, CC BY 4.0";
 
-export function Landing(props: { opened: Opened; onTags: () => void; onOther: () => void; onDash: () => void }) {
+export function Landing(props: { opened: Opened; onTags: () => void; onOther: () => void }) {
   let canvas!: HTMLCanvasElement;
   const [cityErr, setCityErr] = createSignal(false);
   let stop: (() => void) | null = null;
@@ -27,7 +27,6 @@ export function Landing(props: { opened: Opened; onTags: () => void; onOther: ()
     { label: "Play", hint: "Starts the game once the browser build can run it", disabled: true, go: () => {} },
     { label: "Browse tags", hint: `${props.opened.report.maps.length} maps on this disc`, go: props.onTags },
     { label: "Open another disc", hint: "Pick a different image or folder", go: props.onOther },
-    { label: "Dashboard", hint: "", go: props.onDash },
   ];
   const nav = listNav({ items: () => items, pick: (i) => items[i]?.go(), back: props.onOther });
 

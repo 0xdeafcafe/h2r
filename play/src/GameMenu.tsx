@@ -9,7 +9,7 @@ import { open, type Opened } from "./disc";
 
 type Item = { label: string; hint: string; disabled?: boolean; go: () => void };
 
-export function GameMenu(props: { onBack: () => void; onOpened: (o: Opened) => void }) {
+export function GameMenu(props: { onOpened: (o: Opened) => void }) {
   const [busy, setBusy] = createSignal<string | null>(null);
   const [err, setErr] = createSignal<string | null>(null);
   const [drag, setDrag] = createSignal(false);
@@ -32,13 +32,11 @@ export function GameMenu(props: { onBack: () => void; onOpened: (o: Opened) => v
   const items: Item[] = [
     { label: "Open disc image", hint: "An .iso or .xiso of your own disc", go: () => isoInput.click() },
     { label: "Open game folder", hint: "A folder with default.xbe and the maps folder", go: () => dirInput.click() },
-    { label: "Play", hint: "Needs the WebAssembly backend: not built yet", disabled: true, go: () => {} },
-    { label: "Back to dashboard", hint: "", go: props.onBack },
+    { label: "Play", hint: "Starts the game once the browser build can run it", disabled: true, go: () => {} },
   ];
   const nav = listNav({
     items: () => items,
     pick: (i) => items[i]?.go(),
-    back: props.onBack,
     paused: () => busy() !== null,
   });
 
