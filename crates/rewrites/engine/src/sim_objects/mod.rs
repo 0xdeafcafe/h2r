@@ -55,7 +55,7 @@ mod transform;
 mod xform;
 // Slice 5: lights.
 mod lights;
-// Slice 6a: the unit update's shell and movement.
+// Slice 6a: the unit's leaves.
 mod unit;
 // Slice 9: the weapon update.
 mod weapon;
@@ -213,9 +213,9 @@ pub const BODIES: &[Body] = &[
     Body { point: &points::LIGHT_LINK, sites: &lights::list::LINK_SITES, run: lights::list::link },
     Body { point: &points::LIGHT_UNLINK, sites: &lights::list::UNLINK_SITES, run: lights::list::unlink },
     Body { point: &points::LIGHT_EXPIRE, sites: &lights::list::EXPIRE_SITES, run: lights::list::expire },
-    // Slice 6a: the unit movement, the direction clamp, the idle test and
-    // the aim update (the port `sim_physics::unit_aim`, run as a body).
-    Body { point: &points::UNIT_MOVEMENT, sites: &unit::MOVEMENT_SITES, run: unit::movement },
+    // Slice 6a: the direction clamp (the biped's look calls it), the idle
+    // test and the aim update (the port `sim_physics::unit_aim`, run as a
+    // body). The movement is typed (`sim_objects::unit_update`).
     Body { point: &points::UNIT_CLAMP_DIRECTION, sites: &unit::CLAMP_SITES, run: unit::clamp },
     Body { point: &points::UNIT_IDLE_TEST, sites: &unit::IDLE_SITES, run: unit::idle },
     Body { point: &points::UNIT_AIM_UPDATE, sites: unit::AIM_SITES, run: unit::aim },

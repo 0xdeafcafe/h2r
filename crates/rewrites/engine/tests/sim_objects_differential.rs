@@ -2973,7 +2973,7 @@ fn unit_dress(g: &mut Guest, case: u32) {
 /// look flag on the stack.
 fn unit_entry(g: &mut Guest, cpu: &mut Cpu, root: u32, case: u32) {
     let unit = object(case);
-    if root == points::UNIT_UPDATE.base || root == points::UNIT_MOVEMENT.base {
+    if root == points::UNIT_UPDATE.base {
         word(g, STACK + 4, unit);
     } else {
         cpu.gpr[0] = unit;
@@ -3033,11 +3033,6 @@ fn unit_transcripts_in(point: &points::Point, cases: u32, table: &Table, mxcsr: 
         }
     }
     UNIT.with(|u| u.set(false));
-}
-
-#[test]
-fn unit_movement() {
-    unit_transcripts(&points::UNIT_MOVEMENT, 6);
 }
 
 #[test]
@@ -4635,7 +4630,7 @@ fn type_post_update_dispatch_reaches_the_biped() {
 }
 
 /// The unit and multiplayer types' callbacks as the walk table runs them by
-/// default (`native_walk::TYPES`): the unit level `c6b30` over the slice
+/// default (`native_walk::TYPES`): the unit level over the slice
 /// 6a, 6b and 6c dressings, the biped and weapon roots, the item level, the
 /// vehicle, projectile (with its step) and scenery updates, the device and
 /// machine updates (also over [`dress_device`]), the crate and creature
@@ -4643,20 +4638,15 @@ fn type_post_update_dispatch_reaches_the_biped() {
 /// reaching the biped's two, the vehicle, every small type and the device
 /// family over [`dress_device`], with every body outside the
 /// table a callout (the transform setters and getters, the creature's AI
-/// calls). Without the aim update
-/// (`native_walk::WITHOUT_AIM`, the animation subsystem's hand-off) the
-/// movement's call to `c7840` is a callout. Again under flush to zero and
+/// calls). Again under flush to zero and
 /// denormals as zero, outside the float environment: every type callback
 /// is then the lifted original's (the `float_env` refusal), entered and
 /// resumed from its sites, with the dispatchers around it still Rust.
 #[test]
 fn walk_table_types() {
     let table: &Table = &engine::sim_objects::native_walk::TABLE;
-    let without_aim: &Table = &engine::sim_objects::native_walk::WITHOUT_AIM;
     let outside = 0x1f80 | 0x8040;
     for mxcsr in [None, Some(outside)] {
-        unit_transcripts_in(&points::UNIT_MOVEMENT, 6, table, mxcsr);
-        unit_transcripts_in(&points::UNIT_MOVEMENT, 6, without_aim, mxcsr);
         unit_transcripts_in(&points::UNIT_CLAMP_DIRECTION, 6, table, mxcsr);
         unit_rest_transcripts_in(&points::UNIT_ANIMATION_STATE, 16, table, mxcsr);
         dressed_with_in(&points::WEAPON_UPDATE, 16, dress_weapon, table, mxcsr);

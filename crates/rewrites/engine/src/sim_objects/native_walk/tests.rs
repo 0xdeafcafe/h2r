@@ -48,7 +48,6 @@ fn the_table_holds_the_walks_bd090_and_the_multiplayer_type_callbacks_and_nothin
         &points::UNIT_UPDATE_CONTROL,
         &points::UNIT_UPDATE_STATE,
         &points::UNIT_IDLE_TEST,
-        &points::UNIT_MOVEMENT,
         &points::UNIT_CLAMP_DIRECTION,
         &points::UNIT_AIM_UPDATE,
         &points::UNIT_SEATS_BEGIN,
@@ -87,8 +86,7 @@ fn without_the_aim_update_the_table_is_the_same_but_c7840() {
     assert_eq!(WITHOUT_AIM.bodies().len(), TABLE.bodies().len() - 1);
     for body in TABLE.bodies().iter().filter(|b| b.point.base != aim) {
         assert!(WITHOUT_AIM.owns(body.point.base), "{}", body.point.name);
-        // Every other body keeps its sites, `c60c0`'s after its call to
-        // `c7840` among them.
+        // Every other body keeps its sites.
         assert!(body.sites.iter().all(|&s| WITHOUT_AIM.resumes(s)), "{}", body.point.name);
     }
     for &site in TABLE.at(aim).unwrap().0.sites {

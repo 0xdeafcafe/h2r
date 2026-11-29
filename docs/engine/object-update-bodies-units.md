@@ -19,7 +19,7 @@ body's frame and the registers it keeps across calls.
 
 **Transfers.** The eight integer registers, the `xmm` registers, MXCSR
 and the x87 state are retail's at every call and return. Flags are left
-undefined at every transfer of `c60c0`, `cba50` and `c85c0`: no caller
+undefined at every transfer of `cba50` and `c85c0`: no caller
 and no callee reads them before writing them (`scripts/sim-liveness.py`).
 `c6b30` and `c7840` reproduce them, as the ports they come from do. x87
 sequences (the `_ftol2` arguments, the six "moved" tests, the clamp's
@@ -34,14 +34,14 @@ with it in `eax`; `al` is the OR of the first five answers. `c60c0`,
 `114c60`, `c6990`, `c6810` and `c50a0` are bodies (fused). The port it
 comes from (`sim_physics::objects::unit`) is an oracle.
 
-**Movement `c60c0`.** Returns 0 at once when definition `+bc` bit 10 or
+**Movement `c60c0`.** Typed (`sim_objects::unit_update::movement`, with `clamp` and `aim`); no register body remains. Returns 0 at once when definition `+bc` bit 10 or
 body `+10a` bit 2 is set. Otherwise it moves the aim (body `+168`)
 toward the desired aim (`+15c`) and the look (`+18c`) toward the desired
 look (`+180`). With both of a pair's rates zero (definition `+144`,
 `+148`; `+150`, `+154`; times `+14c` when body `+1bc` is 1) the
-direction is copied and clamped (`cba50`, fused; for the aim only when
+direction is copied and clamped (`cba50`, typed; for the aim only when
 `c4970` answers) and its velocity (`+174`, `+198`) set from `[4687a4]`.
-Otherwise `c7840` turns it in the unit's frame (`b9fc0`) when
+Otherwise `c7840` (typed, with `c7300`, `c75d0` and `c7750`) turns it in the unit's frame (`b9fc0`) when
 the limits record's (body `+ [body+33e]`) bit 5 (aim) or 6 (look) is
 set, or `11f0d0` turns it in the world. The aim's two rate fractions
 (`11ce20`, `1201a0`, clamped to 0..1) become the bytes at `+243` and

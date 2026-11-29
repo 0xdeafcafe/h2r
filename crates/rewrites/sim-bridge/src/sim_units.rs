@@ -73,7 +73,8 @@ pub const LABEL: &str = "units: typed";
 /// The points whose register-level bodies this replaces: `c6b30` and the
 /// children only it called (`c6740`, `c6810`, `c6990`, `114c60`, `c50a0`,
 /// `c5eb0`, `ce0c0`), which the kernel runs typed, and the movement `c60c0`.
-/// The clamp `cba50` stays a body: the biped's look calls it too.
+/// The clamp `cba50` stays a body: the biped's look calls it. Both are
+/// marked replaced for the prune report.
 pub const REPLACED: [&points::Point; 2] = [&points::UNIT_UPDATE, &points::UNIT_MOVEMENT];
 
 const CLAMP_RUNS: u32 = 0x000c_4970;
@@ -739,9 +740,31 @@ pub async fn movement_entry(cx: Cx) -> EntryResult {
     Ok(Ret::new(u32::from(did), 4))
 }
 
+/// The guest functions the typed movement calls out to: the clamp's test,
+/// the unit's frame, the matrix, the perpendicular, the world turn, the
+/// angle, the projection and the wake. (The other callouts' targets are
+/// declared by the engine's lists.)
+pub const GUEST_CALLS: &[u32] = &[
+    CLAMP_RUNS,
+    UNIT_FRAME,
+    FRAME_MATRIX,
+    PERPENDICULAR,
+    TURN,
+    ANGLE,
+    PROJECT,
+    WAKE_FOR_POST,
+];
+
+/// Both entries run no guest body, whatever a case: [`REPLACED`]'s guest
+/// code is left out of the lift (docs/lifter/lift-pruning.md).
 pub(crate) fn install(b: &mut Builder) {
-    b.raw().implement_async(&points::UNIT_UPDATE, LABEL, |cx| -> EntryFuture { Box::pin(update_entry(cx)) });
-    b.raw().implement_async(&points::UNIT_MOVEMENT, LABEL, |cx| -> EntryFuture { Box::pin(movement_entry(cx)) });
+    b.calls_guest_slice(GUEST_CALLS);
+    b.raw()
+        .implement_async(&points::UNIT_UPDATE, LABEL, |cx| -> EntryFuture { Box::pin(update_entry(cx)) })
+        .replaces_guest();
+    b.raw()
+        .implement_async(&points::UNIT_MOVEMENT, LABEL, |cx| -> EntryFuture { Box::pin(movement_entry(cx)) })
+        .replaces_guest();
 }
 
 #[cfg(test)]

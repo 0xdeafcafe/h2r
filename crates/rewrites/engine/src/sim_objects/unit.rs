@@ -1,44 +1,21 @@
-//! The unit movement and its leaves (slice 6a of
-//! docs/engine/sim-rewrite-objects.md; contracts in
-//! docs/engine/object-update.md, "Slice 6a bodies"): the movement `c60c0`,
-//! the direction clamp `cba50`, the idle test `c85c0`, and the aim update
+//! The unit's leaves (slice 6a of docs/engine/sim-rewrite-objects.md;
+//! contracts in docs/engine/object-update.md, "Slice 6a bodies"): the
+//! direction clamp `cba50`, the idle test `c85c0`, and the aim update
 //! `c7840` taken from its port (`sim_physics::unit_aim`). The unit update
-//! `c6b30` is typed in `sim_objects::unit_update`.
+//! `c6b30`, the movement `c60c0` and its clamp and aim update are typed in
+//! `sim_objects::unit_update`; the movement's register body is gone.
 //!
 //! Every body is a segment over the retail frame, the retail code block by
 //! block, keyed by retail address: at each call and return the eight
 //! integer registers, the `xmm` registers, MXCSR and the x87 state are
 //! retail's. Arithmetic flags are left undefined at every transfer of
-//! `c60c0`, `cba50` and `c85c0`: no caller and no callee reads them
+//! `cba50` and `c85c0`: no caller and no callee reads them
 //! (`scripts/sim-liveness.py`, docs/engine/object-update.md, "Register
 //! liveness"). `c7840` reproduces them, as its port does.
 //!
-//! **`c60c0 (unit: stack 0) -> al`; `ret 4`.** Frame `E` = `esp` after
-//! `sub esp, 7c`; `ebp`, `esi`, then `ebx`, then `edi` pushed (so at every
-//! call site `esp` is `E - 10`, at `c6724` `E - c`). `[E+3]` the result
-//! byte (0), `[E+4]`, `[E+8]` the aim rates (then the aim fractions
-//! `c645a` and `c646f` scale to bytes), `[E+c]` the rate scale (then the
-//! look yaw rate), `[E+10]` the unit's limits record (body `+ [body+33e]`),
-//! `[E+14]` the definition (then the look pitch rate, then a divisor),
-//! `[E+18..20]` the aim before (body `+168`), `[E+3c..44]` the look before
-//! (body `+18c`), `[E+48..78]` the frame and arguments of `c7840`, `[E+80]`
-//! the unit. Across the calls `ebp` holds the body, `ebx` body `+168`
-//! (then `[4687b0]`), `esi` the definition (`[E+14]`), `edi` `[4687a4]`.
-//! It moves the aim (`+168`) toward the desired aim (`+15c`) and the look
-//! (`+18c`) toward the desired look (`+180`): when the definition's two
-//! rates for a pair (`+144`, `+148`; `+150`, `+154`, times `+14c` when body
-//! `+1bc` is 1) are both zero the direction is copied and clamped
-//! (`cba50`) and its velocity (`+174`, `+198`) set from `[4687a4]`;
-//! otherwise `c7840` turns it in the unit's frame (`b9fc0`) when the
-//! limits record's bit 5 (aim) or 6 (look) is set, or `11f0d0` turns it in
-//! the world. The aim velocity's two fractions of the rate (`11ce20`,
-//! `1201a0`, clamped to 0..1) become the bytes at `+243` and `+1f8`
-//! through `_ftol2` (`322b0c`). If any of the six components moved by
-//! more than `[45dbdc]` the unit is woken for the post walk (`bba20`,
-//! fused) and `al` is 1.
-//!
 //! **`cba50 (unit: eax, direction: stack 0, look: stack 1) -> al`; `ret
-//! 8`.** Frame `E` after `sub esp, 50`; `ebx` (the body), `ebp` (the
+//! 8`.** (Kept only for the biped's look, which calls it from
+//! `biped/look.rs`; the unit's own clamp is typed.) Frame `E` after `sub esp, 50`; `ebx` (the body), `ebp` (the
 //! limits: record `+4`, or `+14` for the look), then `esi`, `edi` pushed.
 //! When the record's bit (5, or 6 for the look) is clear it returns 0.
 //! Otherwise it takes the unit's frame (`b9fc0` into `[E+4]`, `[E+10]`);
@@ -68,16 +45,7 @@ use runtime::{CpuAbi, Guest};
 use x87::abi::{arith_op, unary_op};
 
 pub const GUEST_CALLS: &[u32] = &[
-    points::UNIT_MOVEMENT.base,
-    callee::C4970,
-    points::UNIT_CLAMP_DIRECTION.base,
     callee::FRAME,
-    points::UNIT_AIM_UPDATE.base,
-    callee::TURN,
-    callee::ANGLE,
-    callee::PROJECT,
-    callee::FTOL,
-    points::OBJECT_WAKE_FOR_POST.base,
     callee::NORMALIZE,
     callee::PERPENDICULAR,
     callee::MATRIX,
@@ -86,33 +54,15 @@ pub const GUEST_CALLS: &[u32] = &[
 ];
 
 const NONE: u32 = u32::MAX;
-/// 1.0, the clamp's upper bound and the default rate scale.
-const ONE: u32 = 0x0045_dbc0;
-/// The fraction to byte scale.
-const BYTE_SCALE: u32 = 0x0045_dc38;
-/// The smallest movement that wakes the unit.
-const SMALL: u32 = 0x0045_dbdc;
 /// The degenerate length `cba50` compares against (L: zero).
 const THRESHOLD: u32 = 0x0045_dbd8;
 /// Pointers to constant vectors (L: zero, and two axes).
-const VECTOR_A4: u32 = 0x0046_87a4;
 const VECTOR_88: u32 = 0x0046_8788;
-const VECTOR_B0: u32 = 0x0046_87b0;
 
 pub(super) mod callee {
-    /// `(unit: ecx) -> al`: whether the clamp runs.
-    pub const C4970: u32 = 0xc4970;
-    /// `(unit: eax, out: esi, edi)`: the unit's frame.
+        /// `(unit: eax, out: esi, edi)`: the unit's frame.
     pub const FRAME: u32 = 0xb9fc0;
-    /// Turn a direction in the world (three stack arguments).
-    pub const TURN: u32 = 0x11f0d0;
-    /// `(ecx, edx) -> xmm0`.
-    pub const ANGLE: u32 = 0x11ce20;
-    /// `(eax, ecx) -> eax`.
-    pub const PROJECT: u32 = 0x1201a0;
-    /// `_ftol2`: `st(0)` popped into `edx:eax`, toward zero.
-    pub const FTOL: u32 = 0x322b0c;
-    /// Normalise `[eax]` in place; the length in `xmm0`.
+                    /// Normalise `[eax]` in place; the length in `xmm0`.
     pub const NORMALIZE: u32 = 0x30bf0;
     pub const PERPENDICULAR: u32 = 0x11d000;
     /// `(eax, ecx, edx, esi)`: a matrix from a frame.
@@ -144,15 +94,6 @@ fn ssr(c: &mut CpuAbi, op: Ss, d: usize, s: usize) -> Result<u32> {
     ss(c, op, d, b)
 }
 
-/// Copy three dwords, as `mov r, [src]; mov [dst], r` triples do.
-fn copy3(g: &mut Guest, dst: u32, src: u32) -> Result<[u32; 3]> {
-    let v = [g.u32(src)?, g.u32(src.wrapping_add(4))?, g.u32(src.wrapping_add(8))?];
-    for (i, w) in v.iter().enumerate() {
-        g.set_u32(dst.wrapping_add(4 * i as u32), *w)?;
-    }
-    Ok(v)
-}
-
 /// `fcomip st, st(1)`: EFLAGS from the x87 compare; ZF, PF and CF.
 fn fcomip(c: &mut CpuAbi, x: &mut X87) -> Result<u32> {
     let f = x.fcomip(1).map_err(fp_error)?;
@@ -175,518 +116,15 @@ fn owned(pc: u32, entry: u32, sites: &[u32]) -> Result<()> {
     if pc == entry || sites.contains(&pc) { Ok(()) } else { Err(unowned(pc)) }
 }
 
-// ---------------------------------------------------------------- c60c0
-
-/// `c60c0`'s return sites, in address order.
-pub(super) const MOVEMENT_SITES: [u32; 16] = [
-    0xc61eb, 0xc61fe, 0xc624f, 0xc630e, 0xc633a, 0xc638f, 0xc6407, 0xc6412, 0xc641d, 0xc645f, 0xc6474, 0xc64e8,
-    0xc6537, 0xc6659, 0xc6685, 0xc6724,
-];
-
-/// The six "moved" tests from `c6685`: the addresses of each test's `fld
-/// [45dbdc]` and `fstp st(0)` (for the x87 pointers), the saved
-/// component's offset from `E` and the body field it is compared with.
-const MOVED: [(u32, u32, u32, u32); 6] = [
-    (0xc6692, 0xc669a, 0x18, 0x168),
-    (0xc66aa, 0xc66b2, 0x1c, 0x16c),
-    (0xc66c2, 0xc66ca, 0x20, 0x170),
-    (0xc66da, 0xc66e2, 0x3c, 0x18c),
-    (0xc66f2, 0xc66fa, 0x40, 0x190),
-    (0xc670a, 0xc6712, 0x44, 0x194),
-];
-
-/// `c60c0 (unit: stack 0) -> al`.
-pub(super) fn movement(cx: &mut Cx<'_>, pc: u32) -> Result<Next> {
-    let (c, g) = (&mut *cx.cpu, &mut *cx.g);
-    let entry = points::UNIT_MOVEMENT.base;
-    owned(pc, entry, &MOVEMENT_SITES)?;
-    let time = points::GAME_TIME.base;
-    // `E` from the `esp` at a site.
-    let e = |c: &CpuAbi| c.esp.wrapping_add(0x10);
-    let mut at = pc;
-    loop {
-        at = match at {
-            0xc60c0 => {
-                c.esp = c.esp.wrapping_sub(0x7c);
-                let base = c.esp;
-                c.ecx = g.u32(base.wrapping_add(0x80))?;
-                c.edx = g.u32(points::OBJECTS.base)?;
-                c.edx = g.u32(c.edx.wrapping_add(0x44))?;
-                c.eax = (c.ecx & 0xffff).wrapping_mul(3);
-                push(c, g, c.ebp)?;
-                c.ebp = g.u32(c.edx.wrapping_add(c.eax.wrapping_mul(4)).wrapping_add(8))?;
-                c.eax = g.u32(c.ebp)?;
-                c.edx = g.u32(points::TAG_ENTRIES.base)?;
-                c.eax = (c.eax & 0xffff) << 4;
-                push(c, g, c.esi)?;
-                c.esi = g.u32(c.eax.wrapping_add(c.edx).wrapping_add(8))?;
-                c.edx = g.u32(c.esi.wrapping_add(0xbc))?;
-                c.eax &= !0xff;
-                c.edx >>= 10;
-                g.set_u32(base.wrapping_add(0x14), c.esi)?;
-                g.set_u8(base.wrapping_add(3), c.eax as u8)?;
-                if c.edx & 1 != 0 {
-                    0xc6734
-                } else {
-                    let dl = g.u8(c.ebp.wrapping_add(0x10a))? >> 2;
-                    c.edx = byte(c.edx, dl);
-                    if dl & 1 != 0 { 0xc6734 } else { 0xc6126 }
-                }
-            }
-            0xc6126 => {
-                let base = c.esp.wrapping_add(8);
-                push(c, g, c.ebx)?;
-                c.ebx = c.ebp.wrapping_add(0x168);
-                c.eax = c.ebx;
-                c.edx = g.u32(c.eax)?;
-                g.set_u32(base.wrapping_add(0x18), c.edx)?;
-                c.edx = g.u32(c.eax.wrapping_add(4))?;
-                c.eax = g.u32(c.eax.wrapping_add(8))?;
-                g.set_u32(base.wrapping_add(0x20), c.eax)?;
-                c.eax = c.ebp.wrapping_add(0x18c);
-                g.set_u32(base.wrapping_add(0x1c), c.edx)?;
-                c.edx = g.u32(c.eax)?;
-                g.set_u32(base.wrapping_add(0x3c), c.edx)?;
-                c.edx = g.u32(c.eax.wrapping_add(4))?;
-                c.eax = g.u32(c.eax.wrapping_add(8))?;
-                g.set_u32(base.wrapping_add(0x44), c.eax)?;
-                let one = g.u8(c.ebp.wrapping_add(0x1bc))? == 1;
-                g.set_u32(base.wrapping_add(0x40), c.edx)?;
-                if one {
-                    load(c, 2, g.u32(c.esi.wrapping_add(0x14c))?);
-                    st(c, g, base.wrapping_add(0xc), 2)?;
-                } else {
-                    load(c, 0, g.u32(ONE)?);
-                    st(c, g, base.wrapping_add(0xc), 0)?;
-                    movaps(c, 2, 0);
-                }
-                // c6187
-                load(c, 0, g.u32(c.esi.wrapping_add(0x144))?);
-                load(c, 1, g.u32(c.esi.wrapping_add(0x148))?);
-                push(c, g, c.edi)?;
-                c.edi = sx16(g.u16(c.ebp.wrapping_add(0x33e))?);
-                ssr(c, Ss::Mul, 0, 2)?;
-                c.edi = c.edi.wrapping_add(c.ebp);
-                ssr(c, Ss::Mul, 1, 2)?;
-                zero(c, 2);
-                let moving = ucomiss_lahf_jp(c, lo(c, 0), lo(c, 2))?;
-                g.set_u32(base.wrapping_add(0x10), c.edi)?;
-                st(c, g, base.wrapping_add(4), 0)?;
-                st(c, g, base.wrapping_add(8), 1)?;
-                if moving || ucomiss_lahf_jp(c, lo(c, 1), lo(c, 2))? {
-                    0xc6224
-                } else {
-                    // c61ce: the desired aim copied.
-                    c.edx = c.ebp.wrapping_add(0x15c);
-                    c.eax = c.ebx;
-                    let v = copy3(g, c.eax, c.edx)?;
-                    c.edi = v[1];
-                    c.edx = v[2];
-                    return call(c, callee::C4970, 0xc61eb);
-                }
-            }
-            0xc61eb => {
-                if c.eax as u8 == 0 {
-                    0xc6201
-                } else {
-                    let base = e(c);
-                    c.eax = g.u32(base.wrapping_add(0x80))?;
-                    push(c, g, 0)?;
-                    push(c, g, c.ebx)?;
-                    return call(c, points::UNIT_CLAMP_DIRECTION.base, 0xc61fe);
-                }
-            }
-            0xc61fe => {
-                zero(c, 2);
-                0xc6201
-            }
-            0xc6201 => {
-                c.edi = g.u32(VECTOR_A4)?;
-                c.ecx = c.edi;
-                c.eax = c.ebp.wrapping_add(0x174);
-                let v = copy3(g, c.eax, c.ecx)?;
-                c.edx = v[1];
-                c.ecx = v[2];
-                0xc6347
-            }
-            0xc6224 => {
-                let dl = g.u8(c.edi)? >> 5;
-                c.edx = byte(c.edx, dl);
-                if dl & 1 == 0 {
-                    0xc6310
-                } else {
-                    let base = e(c);
-                    load(c, 0, g.u32(ONE)?);
-                    c.edi = base.wrapping_add(0x64);
-                    c.esi = base.wrapping_add(0x4c);
-                    c.eax = c.ecx;
-                    st(c, g, base.wrapping_add(0x48), 0)?;
-                    return call(c, callee::FRAME, 0xc624f);
-                }
-            }
-            0xc624f => {
-                let base = e(c);
-                let s = |o: u32| base.wrapping_add(o);
-                c.eax = g.u32(VECTOR_88)?;
-                c.ecx = g.u32(c.eax)?;
-                c.edx = g.u32(c.eax.wrapping_add(4))?;
-                c.eax = g.u32(c.eax.wrapping_add(8))?;
-                load(c, 2, g.u32(s(0x54))?);
-                load(c, 0, g.u32(s(0x6c))?);
-                load(c, 3, g.u32(s(0x68))?);
-                load(c, 1, g.u32(s(0x50))?);
-                g.set_u32(s(0x70), c.ecx)?;
-                c.ecx = g.u32(s(8))?;
-                g.set_u32(s(0x78), c.eax)?;
-                c.eax = g.u32(s(0x10))?;
-                push(c, g, c.ecx)?;
-                g.set_u32(s(0x74), c.edx)?;
-                c.edx = g.u32(s(4))?;
-                push(c, g, c.edx)?;
-                c.edx = g.u32(time)?;
-                c.eax = c.eax.wrapping_add(4);
-                movaps(c, 5, 0);
-                ssr(c, Ss::Mul, 5, 1)?;
-                push(c, g, c.eax)?;
-                c.eax = g.u32(c.edx.wrapping_add(4))?;
-                movaps(c, 4, 2);
-                ssr(c, Ss::Mul, 4, 3)?;
-                ssr(c, Ss::Sub, 4, 5)?;
-                load(c, 5, g.u32(s(0x64))?);
-                c.ecx = c.ebp.wrapping_add(0x174);
-                st(c, g, s(0x58), 4)?;
-                load(c, 4, g.u32(s(0x4c))?);
-                push(c, g, c.ecx)?;
-                ssr(c, Ss::Mul, 0, 4)?;
-                ssr(c, Ss::Mul, 2, 5)?;
-                ssr(c, Ss::Mul, 1, 5)?;
-                ssr(c, Ss::Mul, 3, 4)?;
-                push(c, g, c.eax)?;
-                ssr(c, Ss::Sub, 0, 2)?;
-                ssr(c, Ss::Sub, 1, 3)?;
-                c.eax = c.ebp.wrapping_add(0x15c);
-                c.edi = c.ebx;
-                c.esi = s(0x48);
-                st(c, g, s(0x5c), 0)?;
-                st(c, g, s(0x60), 1)?;
-                return call(c, points::UNIT_AIM_UPDATE.base, 0xc630e);
-            }
-            0xc6310 => {
-                let base = e(c);
-                c.ecx = g.u32(base.wrapping_add(8))?;
-                c.edx = g.u32(base.wrapping_add(4))?;
-                c.eax = g.u32(time)?;
-                push(c, g, c.ecx)?;
-                c.ecx = g.u32(c.eax.wrapping_add(4))?;
-                push(c, g, c.edx)?;
-                c.ebx = c.ebp.wrapping_add(0x174);
-                push(c, g, c.ecx)?;
-                c.edi = c.ebp.wrapping_add(0x15c);
-                c.esi = c.ebp.wrapping_add(0x168);
-                return call(c, callee::TURN, 0xc633a);
-            }
-            // c630e jumps to c633a.
-            0xc630e | 0xc633a => {
-                zero(c, 2);
-                c.edi = g.u32(VECTOR_A4)?;
-                c.esi = g.u32(e(c).wrapping_add(0x14))?;
-                0xc6347
-            }
-            0xc6347 => {
-                let base = e(c);
-                let rate = g.u32(c.esi.wrapping_add(0x144))?;
-                if !ucomiss_lahf_jp(c, lo(c, 2), rate)? {
-                    st(c, g, base.wrapping_add(4), 2)?;
-                    st(c, g, base.wrapping_add(8), 2)?;
-                    0xc6450
-                } else {
-                    c.edx = g.u32(time)?;
-                    load(c, 0, g.u32(c.edx.wrapping_add(4))?);
-                    ss(c, Ss::Mul, 0, rate)?;
-                    c.ebx = c.ebp.wrapping_add(0x168);
-                    c.ecx = base.wrapping_add(0x18);
-                    c.edx = c.ebx;
-                    st(c, g, base.wrapping_add(0x14), 0)?;
-                    return call(c, callee::ANGLE, 0xc638f);
-                }
-            }
-            0xc638f => {
-                let base = e(c);
-                ss(c, Ss::Div, 0, g.u32(base.wrapping_add(0x14))?)?;
-                zero(c, 1);
-                let below = above(c, lo(c, 1), lo(c, 0))?;
-                st(c, g, base.wrapping_add(4), 0)?;
-                if below {
-                    st(c, g, base.wrapping_add(4), 1)?;
-                } else {
-                    load(c, 2, g.u32(ONE)?);
-                    if above(c, lo(c, 0), lo(c, 2))? {
-                        st(c, g, base.wrapping_add(4), 2)?;
-                    }
-                }
-                // c63be
-                let s = |o: u32| base.wrapping_add(o);
-                c.eax = g.u32(s(0x18))?;
-                c.ecx = g.u32(s(0x1c))?;
-                c.edx = g.u32(s(0x20))?;
-                g.set_u32(s(0x30), c.eax)?;
-                c.eax = g.u32(c.ebx)?;
-                g.set_u32(s(0x34), c.ecx)?;
-                c.ecx = g.u32(c.ebx.wrapping_add(4))?;
-                g.set_u32(s(0x38), c.edx)?;
-                c.edx = g.u32(c.ebx.wrapping_add(8))?;
-                c.ebx = g.u32(VECTOR_B0)?;
-                g.set_u32(s(0x28), c.ecx)?;
-                g.set_u32(s(0x24), c.eax)?;
-                g.set_u32(s(0x2c), c.edx)?;
-                c.ecx = c.ebx;
-                c.eax = s(0x30);
-                st(c, g, s(0x38), 1)?;
-                st(c, g, s(0x2c), 1)?;
-                return call(c, callee::PROJECT, 0xc6407);
-            }
-            0xc6407 => {
-                c.ecx = c.ebx;
-                c.eax = e(c).wrapping_add(0x24);
-                return call(c, callee::PROJECT, 0xc6412);
-            }
-            0xc6412 => {
-                c.ecx = c.eax;
-                c.edx = e(c).wrapping_add(0x30);
-                return call(c, callee::ANGLE, 0xc641d);
-            }
-            0xc641d => {
-                let base = e(c);
-                ss(c, Ss::Div, 0, g.u32(base.wrapping_add(0x14))?)?;
-                zero(c, 1);
-                let below = above(c, lo(c, 1), lo(c, 0))?;
-                st(c, g, base.wrapping_add(8), 0)?;
-                if below {
-                    st(c, g, base.wrapping_add(8), 1)?;
-                } else if above(c, lo(c, 0), g.u32(ONE)?)? {
-                    load(c, 0, g.u32(ONE)?);
-                    st(c, g, base.wrapping_add(8), 0)?;
-                }
-                0xc6450
-            }
-            // `fld [E+4]; fmul [45dc38]; call _ftol2`.
-            0xc6450 => {
-                let src = e(c).wrapping_add(4);
-                let mut x = fpu(c);
-                x_ok(x.fld(g.u32(src)?))?;
-                x_ok(x.fmul_m(g.u32(BYTE_SCALE)?))?;
-                fpu_done(c, g, x, 0xc6454, BYTE_SCALE)?;
-                return call(c, callee::FTOL, 0xc645f);
-            }
-            0xc645f => {
-                let src = e(c).wrapping_add(8);
-                let mut x = fpu(c);
-                x_ok(x.fld(g.u32(src)?))?;
-                x_ok(x.fmul_m(g.u32(BYTE_SCALE)?))?;
-                fpu_done(c, g, x, 0xc6463, BYTE_SCALE)?;
-                g.set_u8(c.ebp.wrapping_add(0x243), c.eax as u8)?;
-                return call(c, callee::FTOL, 0xc6474);
-            }
-            0xc6474 => {
-                let base = e(c);
-                load(c, 2, g.u32(base.wrapping_add(0xc))?);
-                g.set_u8(c.ebp.wrapping_add(0x1f8), c.eax as u8)?;
-                load(c, 0, g.u32(c.esi.wrapping_add(0x150))?);
-                load(c, 1, g.u32(c.esi.wrapping_add(0x154))?);
-                ssr(c, Ss::Mul, 0, 2)?;
-                ssr(c, Ss::Mul, 1, 2)?;
-                zero(c, 2);
-                let moving = ucomiss_lahf_jp(c, lo(c, 0), lo(c, 2))?;
-                st(c, g, base.wrapping_add(0xc), 0)?;
-                st(c, g, base.wrapping_add(0x14), 1)?;
-                if moving || ucomiss_lahf_jp(c, lo(c, 1), lo(c, 2))? {
-                    0xc6503
-                } else {
-                    // c64b9: the desired look copied, then clamped.
-                    c.eax = c.ebp.wrapping_add(0x180);
-                    c.ecx = c.eax;
-                    c.eax = c.ebp.wrapping_add(0x18c);
-                    c.edx = c.eax;
-                    let v = copy3(g, c.edx, c.ecx)?;
-                    c.esi = v[1];
-                    c.ecx = v[2];
-                    push(c, g, 1)?;
-                    push(c, g, c.eax)?;
-                    c.eax = g.u32(base.wrapping_add(0x80))?;
-                    return call(c, points::UNIT_CLAMP_DIRECTION.base, 0xc64e8);
-                }
-            }
-            0xc64e8 => {
-                c.edx = c.ebp.wrapping_add(0x198);
-                let v = copy3(g, c.edx, c.edi)?;
-                c.ecx = v[1];
-                c.eax = v[2];
-                0xc6685
-            }
-            0xc6503 => {
-                let base = e(c);
-                c.ecx = g.u32(base.wrapping_add(0x10))?;
-                let dl = g.u8(c.ecx)? >> 6;
-                c.edx = byte(c.edx, dl);
-                if dl & 1 == 0 {
-                    0xc665b
-                } else {
-                    load(c, 0, g.u32(ONE)?);
-                    c.eax = g.u32(base.wrapping_add(0x80))?;
-                    c.edi = base.wrapping_add(0x64);
-                    c.esi = base.wrapping_add(0x4c);
-                    st(c, g, base.wrapping_add(0x48), 0)?;
-                    return call(c, callee::FRAME, 0xc6537);
-                }
-            }
-            0xc6537 => {
-                let base = e(c);
-                let s = |o: u32| base.wrapping_add(o);
-                load(c, 4, g.u32(s(0x6c))?);
-                load(c, 5, g.u32(s(0x68))?);
-                load(c, 7, g.u32(s(0x64))?);
-                c.eax = c.ebp.wrapping_add(0x168);
-                c.ecx = g.u32(c.eax)?;
-                c.edx = g.u32(c.eax.wrapping_add(4))?;
-                c.eax = g.u32(c.eax.wrapping_add(8))?;
-                g.set_u32(s(0x54), c.eax)?;
-                c.eax = g.u32(VECTOR_88)?;
-                load(c, 1, g.u32(s(0x54))?);
-                g.set_u32(s(0x4c), c.ecx)?;
-                c.ecx = g.u32(c.eax)?;
-                load(c, 6, g.u32(s(0x4c))?);
-                g.set_u32(s(0x50), c.edx)?;
-                c.edx = g.u32(c.eax.wrapping_add(4))?;
-                c.eax = g.u32(c.eax.wrapping_add(8))?;
-                load(c, 2, g.u32(s(0x50))?);
-                movaps(c, 0, 4);
-                ssr(c, Ss::Mul, 0, 2)?;
-                movaps(c, 3, 1);
-                ssr(c, Ss::Mul, 3, 5)?;
-                ssr(c, Ss::Sub, 3, 0)?;
-                g.set_u32(s(0x70), c.ecx)?;
-                c.ecx = g.u32(s(0x14))?;
-                g.set_u32(s(0x78), c.eax)?;
-                c.eax = g.u32(s(0x10))?;
-                push(c, g, c.ecx)?;
-                movaps(c, 0, 1);
-                ssr(c, Ss::Mul, 0, 7)?;
-                g.set_u32(s(0x74), c.edx)?;
-                c.edx = g.u32(s(0xc))?;
-                ssr(c, Ss::Mul, 4, 6)?;
-                ssr(c, Ss::Sub, 4, 0)?;
-                push(c, g, c.edx)?;
-                c.edx = g.u32(time)?;
-                c.eax = c.eax.wrapping_add(0x14);
-                ssr(c, Ss::Mul, 5, 6)?;
-                push(c, g, c.eax)?;
-                c.eax = g.u32(c.edx.wrapping_add(4))?;
-                movaps(c, 0, 2);
-                ssr(c, Ss::Mul, 0, 7)?;
-                ssr(c, Ss::Sub, 0, 5)?;
-                movaps(c, 7, 4);
-                c.ecx = c.ebp.wrapping_add(0x198);
-                movaps(c, 5, 0);
-                ssr(c, Ss::Mul, 7, 1)?;
-                st(c, g, s(0x5c), 4)?;
-                ssr(c, Ss::Mul, 5, 2)?;
-                push(c, g, c.ecx)?;
-                st(c, g, s(0x60), 0)?;
-                ssr(c, Ss::Mul, 1, 3)?;
-                ssr(c, Ss::Mul, 0, 6)?;
-                ssr(c, Ss::Mul, 4, 6)?;
-                ssr(c, Ss::Mul, 2, 3)?;
-                push(c, g, c.eax)?;
-                ssr(c, Ss::Sub, 5, 7)?;
-                ssr(c, Ss::Sub, 1, 0)?;
-                ssr(c, Ss::Sub, 4, 2)?;
-                c.eax = c.ebp.wrapping_add(0x180);
-                c.edi = c.ebp.wrapping_add(0x18c);
-                c.esi = s(0x48);
-                st(c, g, s(0x58), 3)?;
-                st(c, g, s(0x64), 5)?;
-                st(c, g, s(0x68), 1)?;
-                st(c, g, s(0x6c), 4)?;
-                return call(c, points::UNIT_AIM_UPDATE.base, 0xc6659);
-            }
-            0xc665b => {
-                let base = e(c);
-                c.ecx = g.u32(base.wrapping_add(0x14))?;
-                c.edx = g.u32(base.wrapping_add(0xc))?;
-                c.eax = g.u32(time)?;
-                push(c, g, c.ecx)?;
-                c.ecx = g.u32(c.eax.wrapping_add(4))?;
-                push(c, g, c.edx)?;
-                c.ebx = c.ebp.wrapping_add(0x198);
-                push(c, g, c.ecx)?;
-                c.edi = c.ebp.wrapping_add(0x180);
-                c.esi = c.ebp.wrapping_add(0x18c);
-                return call(c, callee::TURN, 0xc6685);
-            }
-            // c6659 jumps to c6685: the six "moved" tests.
-            0xc6659 | 0xc6685 => {
-                let base = e(c);
-                let mut x = fpu(c);
-                let mut moved = true;
-                for (i, &(small_at, fstp_at, saved, field)) in MOVED.iter().enumerate() {
-                    x_ok(x.fld(g.u32(base.wrapping_add(saved))?))?;
-                    if i == 0 {
-                        c.edi = pop(c, g)?;
-                    }
-                    let field = c.ebp.wrapping_add(field);
-                    x_ok(x.arith_m(arith_op::SUB, g.u32(field)?))?;
-                    x_ok(x.unary(unary_op::ABS))?;
-                    x_ok(x.fld(g.u32(SMALL)?))?;
-                    let flags = fcomip(c, &mut x)?;
-                    x_ok(x.fstp_st(0))?;
-                    if jbe(flags) || i == MOVED.len() - 1 {
-                        moved = jbe(flags);
-                        // The last memory operand is the `fld [45dbdc]`;
-                        // the last instruction the `fstp st(0)`.
-                        fpu_done(c, g, X87(x.0), small_at, SMALL)?;
-                        fpu_done(c, g, x, fstp_at, 0)?;
-                        break;
-                    }
-                }
-                if moved { 0xc6716 } else { 0xc672f }
-            }
-            0xc6716 => {
-                // `esp` is `E - c`: `edi` popped.
-                c.eax = g.u32(c.esp.wrapping_add(0xc).wrapping_add(0x80))?;
-                c.ebx = byte(c.ebx, 1);
-                return call(c, points::OBJECT_WAKE_FOR_POST.base, 0xc6724);
-            }
-            0xc6724 => {
-                c.eax = byte(c.eax, c.ebx as u8);
-                c.ebx = pop(c, g)?;
-                c.esi = pop(c, g)?;
-                c.ebp = pop(c, g)?;
-                c.esp = c.esp.wrapping_add(0x7c);
-                return ret(c, 4);
-            }
-            0xc672f => {
-                let al = g.u8(c.esp.wrapping_add(0xc).wrapping_add(3))?;
-                c.eax = byte(c.eax, al);
-                c.ebx = pop(c, g)?;
-                0xc6734
-            }
-            0xc6734 => {
-                c.esi = pop(c, g)?;
-                c.ebp = pop(c, g)?;
-                c.esp = c.esp.wrapping_add(0x7c);
-                return ret(c, 4);
-            }
-            _ => return Err(unowned(at)),
-        };
-    }
-}
-
 // ---------------------------------------------------------------- cba50
 
 /// `cba50`'s return sites.
 pub(super) const CLAMP_SITES: [u32; 5] = [0xcbaad, 0xcbb67, 0xcbb7d, 0xcbb82, 0xcbb99];
 
-/// `cba50 (unit: eax, direction: stack 0, look: stack 1) -> al`.
+/// `cba50 (unit: eax, direction: stack 0, look: stack 1) -> al`. Kept
+/// only for the biped's look (`biped/look.rs`, which calls it as a guest
+/// function); the unit movement's clamp is typed
+/// (`sim_objects::unit_update::clamp`).
 pub(super) fn clamp(cx: &mut Cx<'_>, pc: u32) -> Result<Next> {
     let (c, g) = (&mut *cx.cpu, &mut *cx.g);
     let entry = points::UNIT_CLAMP_DIRECTION.base;

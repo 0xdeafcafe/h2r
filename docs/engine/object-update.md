@@ -61,8 +61,7 @@ level `106790` then `1152e0`; a control's and a light fixture's is the
 device level alone. Crates and creatures close the type table: every
 slot `+40` and `+44` callback is then Rust.
 
-- **The aim hand-off:** the animation subsystem implements `c7840`, so the installer takes `native_walk::WITHOUT_AIM` (the table without it, built from `TABLE`; `sim_bridge::sim_objects::walk_table`), as `sim_bridge::sim_objects::table` does for the full table. The movement `c60c0`'s call to `c7840` is then a callout, made in place, and its hook answers.
-
+- **The aim hand-off:** the animation subsystem implements `c7840`, so the installer takes `native_walk::WITHOUT_AIM` (the table without it, built from `TABLE`; `sim_bridge::sim_objects::walk_table`), as `sim_bridge::sim_objects::table` does for the full table.
 ```
 entry or site of a table body at pc
   float-free body (the walk bodies but bd090)  -> Rust, fused into each next table body

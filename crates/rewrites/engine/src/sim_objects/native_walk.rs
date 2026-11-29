@@ -113,7 +113,6 @@ pub const TYPES: &[&Point] = &[
     &points::UNIT_UPDATE_CONTROL,
     &points::UNIT_UPDATE_STATE,
     &points::UNIT_IDLE_TEST,
-    &points::UNIT_MOVEMENT,
     &points::UNIT_CLAMP_DIRECTION,
     &points::UNIT_AIM_UPDATE,
     &points::UNIT_SEATS_BEGIN,
@@ -223,10 +222,8 @@ pub static TABLE: LazyLock<Table> = LazyLock::new(|| {
 });
 
 /// [`TABLE`] without the aim update `c7840`: the animation subsystem
-/// implements that point, so the movement
-/// `c60c0` calls it as a callout and its hook answers
-/// (`sim_bridge::sim_objects`, as for the full table). The counters stay
-/// [`TABLE`]'s.
+/// implements that point (`sim_bridge::sim_objects`, as for the full
+/// table). The counters stay [`TABLE`]'s.
 pub static WITHOUT_AIM: LazyLock<Table> = LazyLock::new(|| {
     Table::new(TABLE.bodies().iter().copied().filter(|b| b.point.base != points::UNIT_AIM_UPDATE.base))
         .expect("BODIES is consistent")
