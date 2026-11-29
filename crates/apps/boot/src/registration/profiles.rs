@@ -339,9 +339,10 @@ pub fn check_pruned(roots: &[emit::pruned::Root], plan: &hooks::Plan) -> anyhow:
     )
 }
 
-/// The windowed game's, Theater playback's and the headless host's plans,
-/// each with default switches.
-pub(super) fn profile_plans() -> Vec<hooks::Plan> {
+/// The boot profiles the lift's plan is cut for, by name: the windowed
+/// game, Theater playback and the headless host, each with default
+/// switches.
+pub(super) fn profile_cases() -> [(&'static str, Case); 3] {
     let window = Case { coop_live: true, telemetry: false, ..Case::full("") };
     let playback = Case { replaying: true, ..window.clone() };
     let host = Case {
@@ -351,9 +352,15 @@ pub(super) fn profile_plans() -> Vec<hooks::Plan> {
         telemetry: false,
         ..Case::full("")
     };
-    [window, playback, host]
+    [("window", window), ("playback", playback), ("host", host)]
+}
+
+/// The windowed game's, Theater playback's and the headless host's plans,
+/// each with default switches.
+pub(super) fn profile_plans() -> Vec<hooks::Plan> {
+    profile_cases()
         .iter()
-        .map(|case| {
+        .map(|(_, case)| {
             registry(case)
                 .build(&hooks::Base)
                 .unwrap_or_else(|c| panic!("{case:?}: the plan refused: {} conflicts: {c:#?}", c.len()))

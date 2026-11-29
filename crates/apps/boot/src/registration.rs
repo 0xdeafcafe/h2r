@@ -1192,4 +1192,6 @@ pub use profiles::{
 };
 
 #[cfg(test)]
+mod prune_check;
+#[cfg(test)]
 pub(crate) mod tests;
