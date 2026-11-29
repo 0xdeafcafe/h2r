@@ -38,10 +38,12 @@
 //! does not depend on how tightly its bitmap is cut.
 
 /// Where the rebuilt edge sits, as a fraction of the local stroke's
-/// alpha: `0.5^(1 / 2.2)`, the alpha whose light is half the stroke's
-/// under the display's gamma. A hard edge between flat texels moves
-/// 0.19 of a source texel into the stroke.
-pub const EDGE: f32 = 0.73;
+/// alpha: between half the alpha (a weight too heavy) and
+/// `0.5^(1 / 2.2)` = 0.73, half the stroke's light under the display's
+/// gamma (a weight too thin beside the game on screen). A hard edge
+/// between flat texels moves about a tenth of a source texel into the
+/// stroke.
+pub const EDGE: f32 = 0.62;
 
 /// One glyph's coverage (`width * height` bytes, 0 to 255, row-major) at
 /// `scale` times its size: `width * scale` by `height * scale` bytes.
@@ -158,11 +160,11 @@ mod tests {
     /// output texel, at every scale, and its ramp is about one output
     /// texel wide.
     #[test]
-    fn an_edge_sits_a_fifth_of_a_texel_inside_its_boundary() {
+    fn an_edge_sits_a_tenth_of_a_texel_inside_its_boundary() {
         for scale in [2, 3, 4, 8] {
             let out = band(&[0, 0, 255, 255, 255, 255], 6, scale);
             // The texel boundary is between source texels 1 and 2.
-            let edge = (2.0 + 0.19) * scale as f32;
+            let edge = (2.0 + 0.1) * scale as f32;
             let mid = rise(&out);
             assert!((mid - edge).abs() <= 0.5, "scale {scale}: edge at {mid}, want {edge}");
             // The row's far end is the bitmap's edge, an edge of its own:
@@ -176,17 +178,17 @@ mod tests {
     }
 
     /// A stem is drawn at the weight it shows on a display, not as its
-    /// texels' full blocks: two texels come out about 1.6 wide, one about
-    /// three quarters, and the one-texel stem is still solid on its centre
+    /// texels' full blocks: two texels come out about 1.8 wide, one a
+    /// little under a texel, and the one-texel stem is still solid on its centre
     /// line where a sample lands there.
     #[test]
     fn a_stem_is_drawn_at_its_displayed_weight() {
         for scale in [2, 4, 8] {
             let two = width(&band(&[0, 255, 255, 0], 6, scale), scale);
-            assert!((1.5..=1.75).contains(&two), "scale {scale}: two texels drawn {two} wide");
+            assert!((1.65..=1.95).contains(&two), "scale {scale}: two texels drawn {two} wide");
             let one = band(&[0, 255, 0], 6, scale);
             let wide = width(&one, scale);
-            assert!((0.65..=0.85).contains(&wide), "scale {scale}: one texel drawn {wide} wide");
+            assert!((0.75..=1.0).contains(&wide), "scale {scale}: one texel drawn {wide} wide");
             if scale > 2 {
                 assert_eq!(one.iter().max(), Some(&255), "scale {scale}: the stem's centre is solid");
             }

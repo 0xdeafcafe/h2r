@@ -353,11 +353,12 @@ At 2x to 4x the edge position error is 0.19 to 0.39 px against 0.28 to 0.65 px f
 | Edge at | A two-texel stem is drawn | Reads as |
 |---|---|---|
 | half the stroke's alpha | 2.0 texels wide, every lit texel a full block | a weight heavier than the game's, the black shadow copy as heavy again beside it |
-| `EDGE`, 0.73 = `0.5^(1 / 2.2)`: half the stroke's brightness | 1.6 texels wide | the 480p frame on a display |
+| `0.5^(1 / 2.2)` = 0.73: half the stroke's brightness | 1.6 texels wide | too thin beside the game on screen |
+| `EDGE`, 0.62 | about 1.8 texels wide | the game's weight on a display |
 
-A 480p frame reaches the eye spread and blended in gamma space, where a light texel at alpha `a` on a dark ground gives `a^2.2` of its light, so the stroke the game shows is narrower than its lit texels. The edge sits 0.19 of a texel inside a hard texel boundary and further inside a soft one. Outside a glyph's bitmap there is nothing, so a stroke on the bitmap's edge gets the same edge.
+A 480p frame reaches the eye spread and blended in gamma space, where a light texel at alpha `a` on a dark ground gives `a^2.2` of its light, so the stroke the game shows is narrower than its lit texels. The edge sits about a tenth of a texel inside a hard texel boundary and further inside a soft one. Outside a glyph's bitmap there is nothing, so a stroke on the bitmap's edge gets the same edge.
 
-At 1x the pages hold the font's own texels. Tests: `font::coverage` (`an_edge_sits_a_fifth_of_a_texel_inside_its_boundary`, `a_stem_is_drawn_at_its_displayed_weight`, `a_stroke_on_the_bitmaps_edge_is_drawn_like_one_inside`), `the_filler_resamples_glyphs_to_the_atlas_scale` (`game::hud_overlay`).
+At 1x the pages hold the font's own texels. Tests: `font::coverage` (`an_edge_sits_a_tenth_of_a_texel_inside_its_boundary`, `a_stem_is_drawn_at_its_displayed_weight`, `a_stroke_on_the_bitmaps_edge_is_drawn_like_one_inside`), `the_filler_resamples_glyphs_to_the_atlas_scale` (`game::hud_overlay`).
 
 The scale is the canvas's uniform fit rounded up to whole texels (`hud_overlay::atlas_for`), capped at 8 where a page would stop holding a screen's glyphs. A window of another size rasterises the pages again on its next text run, and the residency drops the old ones with the assets' generation.
 
