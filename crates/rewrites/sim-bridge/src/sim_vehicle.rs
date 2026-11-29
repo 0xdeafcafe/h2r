@@ -75,7 +75,9 @@ const GATHER: u32 = 0x0020_5be0;
 const F2360: u32 = 0x000f_2360;
 const F3010: u32 = 0x000f_3010;
 const F4800: u32 = 0x000f_4800;
-const F6010: u32 = 0x000f_6010;
+/// `f6010`'s two cases: the definition's type 3 and 4.
+const F6060: u32 = 0x000f_6060;
+const F62F0: u32 = 0x000f_62f0;
 const F6BD0: u32 = 0x000f_6bd0;
 const POW: u32 = 0x0037_2d48;
 const PULL: u32 = 0x000b_77d0;
@@ -106,7 +108,8 @@ pub const GUEST_CALLS: &[u32] = &[
     F3010,
     F4800,
     points::VEHICLE_CONTACT_SOLVE.base,
-    F6010,
+    F6060,
+    F62F0,
     F6BD0,
     POW,
     PULL,
@@ -416,7 +419,16 @@ impl VehicleHost for VehicleCalls {
     }
 
     async fn f6010(&mut self, body: &mut ObjectRecord, object: u32) {
-        self.on(body, "vehicle f6010", GuestCall::new(F6010).ecx(object)).await;
+        // `f6010`: the definition's type picks the callee, which takes the
+        // object on the stack alone (type 3 `f6060`, type 4 `f62f0`, any
+        // other nothing).
+        let d = self.definition_address(body.field(ObjectCore::DEFINITION).raw());
+        let (target, what) = match self.u16_at(d + 0x1f0) as i16 {
+            3 => (F6060, "vehicle f6060"),
+            4 => (F62F0, "vehicle f62f0"),
+            _ => return,
+        };
+        self.on(body, what, GuestCall::new(target).args([object])).await;
     }
 
     async fn f6bd0(&mut self, body: &mut ObjectRecord, object: u32) {

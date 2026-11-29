@@ -197,8 +197,17 @@ folds the weights, ids and samples' arguments into the state both end with.
 probe. The typed entry keeps the slots a callee reads or writes through a
 pointer in a `Scratch` of that size, at retail's offsets: the cell
 `ef4f0` writes at `+14`, the velocity change at `+20`, the node matrix at
-`+48`, `d6660`'s record at `+7c` (its word `+f8` none) and the contact
-buffer at `+104`. Every call reserves it.
+`+48`, the damage record at `+7c` and the contact buffer at `+104`. Every
+call reserves it.
+
+**Leaves in Rust.** Four callees of the tree are no guest call:
+`efc30` is `vehicle::decay_inputs` (a destroyed vehicle's six inputs run
+down), `cc380` is `vehicle::carrier_word_set` (the carrier's word `+12c`
+is not none), `d6660` is `sim_effects::damage::initial_record` written
+where the call was (the vehicle's and the item's hosts), and `f6010` is a
+dispatch in the host on definition `+1f0` to `f6060` (type 3) or `f62f0`
+(type 4). `sim_bridge::sim_vehicle::leaf_tests` runs each against the
+lifted original over one memory.
 
 **Body.** The kernel works on a copy of the object's body
 (`ObjectRecord`). The live host writes the bytes the kernel changed
@@ -221,8 +230,8 @@ Halo 1 drive model's hooks on them run as before.
 
 **Not ported.** The rest of the tree stays guest: the type physics
 `f1cd0`, `f1f80`, `f2360`, `f3010` (162 samples on Waterworks),
-`f4800`, `2056e0`; the contact gather `205be0`; `ef4f0`, `ef870`,
-`efb60`, `f6010`, `f6670`, `f6bd0`; and `eec90` (175 samples), which
+`f4800`, `2056e0`; the contact gather `205be0`; `f6060`, `f62f0`, `ef4f0`,
+`ef870`, `efb60`, `f6670`, `f6bd0`; and `eec90` (175 samples), which
 `efde0` does not call directly. Each is a later lane's body.
 
 ### Not verified for slice 10

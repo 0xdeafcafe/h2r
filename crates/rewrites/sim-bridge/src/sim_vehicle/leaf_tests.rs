@@ -183,3 +183,50 @@ fn the_damage_record_matches_the_lifted_d6660() {
         check(&format!("d6660 {tag:#x}"), &case, &record_entry);
     }
 }
+
+const TAGS: u32 = 0x0060_4000;
+const DEFINITION: u32 = 0x0060_4800;
+
+/// `f6010 (object: ecx)`: the callee the definition's type names, with the
+/// stubs answering `eax` 0; the other types leave `eax` as retail's `sub`
+/// and `dec` do.
+async fn dispatch_entry(cx: Cx) -> EntryResult {
+    let object = cx.entry().ecx;
+    let (addr, mut body) = VehicleCalls::record(&cx, object);
+    let mut host = VehicleCalls::new(cx, addr, &body);
+    let kind = host.u16_at(host.definition_address(body.field(ObjectCore::DEFINITION).raw()) + 0x1f0) as i16;
+    host.f6010(&mut body, object).await;
+    host.flush(&body);
+    let eax = if kind == 3 || kind == 4 { 0 } else { i32::from(kind).wrapping_sub(4) as u32 };
+    Ok(Ret::new(eax, 0))
+}
+
+fn dispatch_entry_fn(cx: Cx) -> EntryFuture {
+    Box::pin(dispatch_entry(cx))
+}
+
+#[test]
+fn the_contact_update_dispatch_matches_the_lifted_f6010() {
+    use crate::lifted_diff::Stub;
+    for kind in [0u16, 2, 3, 4, 5, 6, 0xffff] {
+        let mut writes = pool();
+        writes.push((BODY, {
+            let mut body = vec![0u8; SIZE];
+            body[..4].copy_from_slice(&0xe000_0012u32.to_le_bytes());
+            body
+        }));
+        writes.push((points::TAG_ENTRIES.base, le(TAGS)));
+        writes.push((TAGS + (0x12 << 4) + 8, le(DEFINITION)));
+        writes.push((DEFINITION + 0x1f0, kind.to_le_bytes().to_vec()));
+        let stubs = [Stub::new(0x000f_6060, 1, 4, 0), Stub::new(0x000f_62f0, 1, 4, 0)];
+        let case = Case {
+            point: 0x000f_6010,
+            writes: &writes,
+            regs: Regs { ecx: OBJECT, eax: 0x3333, edx: 0x2222, ..Default::default() },
+            stack: &[],
+            stubs: &stubs,
+            watch: &[(BODY, SIZE as u32)],
+        };
+        check(&format!("f6010 type {kind}"), &case, &dispatch_entry_fn);
+    }
+}
