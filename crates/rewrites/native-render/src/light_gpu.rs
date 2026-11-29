@@ -513,7 +513,6 @@ impl LightGpu {
             layout,
             vs_entry: "vs_main".into(),
             fs_entry: "fs_main".into(),
-            count_entry: None,
         };
         let archive =
             crate::pipelines::Pipelines::new(device, &program.wgsl, shader, "native light pass");

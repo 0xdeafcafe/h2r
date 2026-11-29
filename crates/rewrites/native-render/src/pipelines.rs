@@ -202,7 +202,7 @@ mod tests {
             label: None, bind_group_layouts: &[], immediate_size: 0,
         });
         Pipelines::new(device, SOURCE, ShaderProgram {
-            module, layout, vs_entry: "vs_main".into(), fs_entry: "fs_main".into(), count_entry: None,
+            module, layout, vs_entry: "vs_main".into(), fs_entry: "fs_main".into(),
         }, "archive test")
     }
 

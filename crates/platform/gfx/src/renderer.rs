@@ -171,10 +171,43 @@ pub struct RecordedDraw {
     )>,
 }
 
+/// What a frame recorder lists of a [`RecordedDraw`]
+/// ([`RecordedDraw::summary`]).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DrawSummary {
+    /// The shader, as its id prints.
+    pub shader: String,
+    /// `TriangleList`, `TriangleStrip`, ...
+    pub topology: String,
+    /// The draw's vertices, or its indices when `indexed`.
+    pub vertices: u32,
+    pub indexed: bool,
+    pub instances: u32,
+    pub blend: bool,
+    pub depth_write: bool,
+    /// The depth comparison (`Less`, `LessEqual`, ...); `None` with no depth.
+    pub depth_func: Option<String>,
+}
+
 /// Vertex buffers and ranges with inline room for the common indexed layouts.
 pub type VertexBuffers = SmallVec<[(wgpu::Buffer, u64, u64); 2]>;
 
 impl RecordedDraw {
+    /// The draw as a frame recorder lists it.
+    pub fn summary(&self) -> DrawSummary {
+        let (shader, primitive, depth_stencil, color) = &*self.state;
+        DrawSummary {
+            shader: format!("{shader:?}"),
+            topology: format!("{:?}", primitive.topology),
+            vertices: self.vertices,
+            indexed: self.indices.is_some(),
+            instances: self.instances.len() as u32,
+            blend: color.blend.is_some(),
+            depth_write: depth_stencil.as_ref().is_some_and(|d| d.depth_write_enabled == Some(true)),
+            depth_func: depth_stencil.as_ref().and_then(|d| d.depth_compare).map(|f| format!("{f:?}")),
+        }
+    }
+
     /// Build an ordered packet from an already validated indexed pipeline and
     /// its pinned bindings. The caller checks the target, buffer ranges and
     /// pipeline compatibility before handing this packet to the backend.

@@ -1717,7 +1717,6 @@ impl WorldPipelines {
             layout,
             vs_entry: "vs_main".into(),
             fs_entry: "fs_main".into(),
-            count_entry: None,
         };
         Self {
             archive: crate::pipelines::Pipelines::new(device, source, program, label),

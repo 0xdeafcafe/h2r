@@ -73,6 +73,6 @@ pub use frame_types::display::gamma as display_gamma;
 #[cfg(feature = "gpu")]
 pub use presenter::{Acquired, OffscreenTarget, Presenter, RenderTarget};
 #[cfg(feature = "gpu")]
-pub use renderer::{BoundGroup, RecordedDraw, ScissorRect};
+pub use renderer::{BoundGroup, DrawSummary, RecordedDraw, ScissorRect};
 pub use state::{Clear, RenderState};
 pub use texture::{DecodeOptions, TextureDesc, decode_texture};
