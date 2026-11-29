@@ -366,14 +366,14 @@ mod tests {
         let o = quad([0.0, 0.0, 469.0, 60.0], [0.0, 1.0]);
         let made = extensions(&o, f);
         assert_eq!(made.len(), 2);
-        let right = &made[1];
+        let right = &made[1].corners;
         assert!((right[0].uv[0] - 1.0).abs() < 1e-4, "the repeat meets the bar's last column");
         let span = 469.0 * f[0];
         assert!((right[1].uv[0] - (1.0 + (640.0 - (469.0 * f[0] + f[2])) / span)).abs() < 1e-3,
             "then continues at the bar's density: {}", right[1].uv[0]);
         assert!(right.iter().all(|c| c.uv[0] >= 1.0), "nothing before the bar's own end");
         assert!(made.iter().all(|e| e.item.material.sampler.wrap), "the strips repeat, so they wrap");
-        let left = &made[0];
+        let left = &made[0].corners;
         assert!((left[0].uv[0] + f[2] / span).abs() < 1e-3 && left[1].uv[0] == 0.0,
             "the left strip mirrors: back from the bar's first column");
     }
