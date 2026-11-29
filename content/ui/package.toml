@@ -19,30 +19,6 @@ kind = "screen-edits"
 source = "retail-edits/game_engine_category_listing_lobby.yaml"
 maps = ["mainmenu"]
 
-# The Xbox Live hub's design, one file per pane (the panes share their
-# blocks). Concept A is the default; B and C are the files under
-# retail-edits/live-hub-b/ and live-hub-c/, which ship by listing them here
-# in place of A's (docs/game/adding-ui.md, "The Xbox Live hub").
-[[item]]
-kind = "screen-edits"
-source = "retail-edits/live-hub-a/xbox_live_main_menu.yaml"
-maps = ["mainmenu"]
-
-[[item]]
-kind = "screen-edits"
-source = "retail-edits/live-hub-a/xbox_live_main_menu.pane1.yaml"
-maps = ["mainmenu"]
-
-[[item]]
-kind = "screen-edits"
-source = "retail-edits/live-hub-a/xbox_live_main_menu.pane2.yaml"
-maps = ["mainmenu"]
-
-[[item]]
-kind = "screen-edits"
-source = "retail-edits/live-hub-a/xbox_live_main_menu.pane3.yaml"
-maps = ["mainmenu"]
-
 [[item]]
 kind = "settings"
 source = "settings/more-options.yaml"
