@@ -197,6 +197,7 @@ impl RenderOptions {
             "lighting" => match self.lighting {
                 Lighting::Retail => "retail",
                 Lighting::E3 => "e3",
+                Lighting::Dynamic => "dynamic",
                 Lighting::RelightOn => "relight-on",
                 Lighting::RelightOff => "relight-off",
             },
@@ -325,7 +326,7 @@ mod tests {
             let mut o = RenderOptions::default();
             assert_eq!(o.apply(field, "bogus").is_err(), true, "{field}");
             let names = match field {
-                "lighting" => vec!["retail", "e3"],
+                "lighting" => vec!["retail", "e3", "dynamic"],
                 "shadows" => Shadows::ALL.iter().map(|v| v.name()).collect(),
                 "reflections" => Reflections::ALL.iter().map(|v| v.name()).collect(),
                 "anti_aliasing" => AntiAliasing::ALL.iter().map(|v| v.name()).collect(),

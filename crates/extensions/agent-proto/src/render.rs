@@ -564,6 +564,7 @@ impl CompareReply {
 pub enum CaptureLighting {
     Retail,
     E3,
+    Dynamic,
     #[serde(rename = "relight-on")]
     RelightOn,
     #[serde(rename = "relight-off")]
@@ -614,7 +615,7 @@ impl CaptureOptions {
     /// The values each row takes, as the renderer's options spell them
     /// (`native_render::options`, which a test holds this table to).
     pub const VALUES: [(&'static str, &'static [&'static str]); 6] = [
-        ("lighting", &["retail", "e3", "relight-on", "relight-off"]),
+        ("lighting", &["retail", "e3", "dynamic", "relight-on", "relight-off"]),
         ("shadows", &["retail", "high", "ultra"]),
         ("reflections", &["retail", "planar", "full"]),
         ("anti_aliasing", &["off", "edge"]),

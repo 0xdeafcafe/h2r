@@ -25,6 +25,65 @@ pub(crate) fn load(
         .map_err(|e| format!("{}: {e:#}", dir.display()))
 }
 
+/// What a sky light's split gives the live sun
+/// (docs/graphics/dynamic-lighting.md): the indirect and direct pages for
+/// every lightmap page of the BSP, and the light's direction.
+pub(crate) struct SunBake {
+    /// The pages `I` and `D`, in that order.
+    pub pages: [Pages; 2],
+    /// Unit vector towards the sun.
+    pub direction: [f32; 3],
+}
+
+/// The sun bake installed for `map`'s BSP `index`: `Ok(None)` when none is
+/// installed, an error naming why an installed one is refused.
+pub(crate) fn load_sun(
+    map: &str,
+    index: u16,
+    checksum: u32,
+    map_checksum: u32,
+    retail: &Pages,
+) -> Result<Option<SunBake>, String> {
+    let dir = crate::native_map::data_root()
+        .ok_or("no runtime data directory")?
+        .join(relight::SUN_DIRECTORY)
+        .join(relight::sun_directory(map, index));
+    if !dir.join(relight::MANIFEST).is_file() {
+        return Ok(None);
+    }
+    read_sun(&dir, map, index, checksum, map_checksum, retail).map_err(|e| format!("{}: {e:#}", dir.display()))
+}
+
+fn read_sun(
+    dir: &Path,
+    map: &str,
+    index: u16,
+    checksum: u32,
+    map_checksum: u32,
+    retail: &Pages,
+) -> Result<Option<SunBake>> {
+    let Some((manifest, pages)) = read_arms(
+        dir,
+        map,
+        index,
+        checksum,
+        map_checksum,
+        retail,
+        [INDIRECT, DIRECT],
+        Some(|_, direct| direct.chunks_exact(4).any(|p| p[..3] != [0, 0, 0])),
+    )?
+    else {
+        return Ok(None);
+    };
+    let sun = manifest.sun.context("the manifest names no sun")?;
+    let length = sun.direction.iter().map(|v| v * v).sum::<f32>().sqrt();
+    ensure!(
+        length.is_finite() && (length - 1.0).abs() < 1e-3,
+        "the sun's direction is not a unit vector"
+    );
+    Ok(Some(SunBake { pages, direction: sun.direction }))
+}
+
 fn read(
     dir: &Path,
     map: &str,
@@ -33,6 +92,42 @@ fn read(
     map_checksum: u32,
     retail: &Pages,
 ) -> Result<Option<[Pages; 2]>> {
+    let read = read_arms(dir, map, index, checksum, map_checksum, retail, [ON, OFF], None)?;
+    Ok(read.map(|(_, pages)| pages))
+}
+
+/// One arm of a bundle: the name its PNGs carry and the digest its
+/// manifest level records.
+#[derive(Clone, Copy)]
+struct Arm {
+    name: &'static str,
+    digest: fn(&relight::Level) -> Option<Sha256>,
+}
+
+const ON: Arm = Arm { name: "on", digest: |l| Some(l.on) };
+const OFF: Arm = Arm { name: "off", digest: |l| Some(l.off) };
+/// A sun split's indirect page: the lamp-off arm of the same files.
+const INDIRECT: Arm = OFF;
+const DIRECT: Arm = Arm { name: "direct", digest: |l| l.direct };
+
+/// Whether a base page's two arms make the bundle matter, by their pixels.
+type Changed = fn(&[u8], &[u8]) -> bool;
+
+/// Reads both `arms` of every retail page in `retail` from `dir`, validating
+/// each against the manifest and the resident BSP. `sun` selects a sun
+/// bundle (its manifest names a sun) over a lamp's, and its test of a base
+/// page's two arms; `None` is a lamp's: the arms differ.
+#[allow(clippy::too_many_arguments)]
+fn read_arms(
+    dir: &Path,
+    map: &str,
+    index: u16,
+    checksum: u32,
+    map_checksum: u32,
+    retail: &Pages,
+    arms: [Arm; 2],
+    sun: Option<Changed>,
+) -> Result<Option<(relight::Manifest, [Pages; 2])>> {
     // Read the manifest once. Pixel digests catch a replaced directory
     // during a load, including mixtures of two fits for the same BSP.
     const LIMIT: u64 = 16 << 20;
@@ -44,7 +139,7 @@ fn read(
         bytes.len() as u64 <= LIMIT,
         "lighting manifest exceeds {LIMIT} bytes"
     );
-    let manifest: relight::Manifest = serde_json::from_slice(&bytes)?;
+    let mut manifest: relight::Manifest = serde_json::from_slice(&bytes)?;
     ensure!(
         manifest.format == relight::FORMAT,
         "unknown display lightmap format"
@@ -52,6 +147,11 @@ fn read(
     if manifest.bsp != index || !manifest.map.eq_ignore_ascii_case(map) {
         return Ok(None);
     }
+    ensure!(
+        manifest.sun.is_some() == sun.is_some(),
+        "the installed bake is a {} split",
+        if manifest.sun.is_some() { "sky light's" } else { "lamp's" }
+    );
     ensure!(
         manifest.structure_checksum == checksum && manifest.map_checksum == map_checksum,
         "installed bake is for a different revision of {map} BSP {index}"
@@ -62,7 +162,7 @@ fn read(
     );
 
     let mut levels = BTreeMap::new();
-    for level in manifest.levels {
+    for level in std::mem::take(&mut manifest.levels) {
         let key = LightmapKey {
             page: level.page,
             palette: Some(level.palette),
@@ -72,11 +172,11 @@ fn read(
             "duplicate page/mip for {key:?}"
         );
     }
+    let changed = sun.unwrap_or(|a, b| a != b);
     let mut result = [Pages::new(), Pages::new()];
-    let mut changed = false;
+    let mut any_changed = false;
     for (&key, image) in retail {
-        let mut on = Vec::new();
-        let mut off = Vec::new();
+        let mut chains = [Vec::new(), Vec::new()];
         let (mut w, mut h) = (image.width, image.height);
         let chain = std::iter::once(&image.rgba).chain(&image.mips);
         for (mip, pixels) in chain.enumerate() {
@@ -98,13 +198,18 @@ fn read(
             } else {
                 ""
             };
-            for (arm, digest, out) in [("on", record.on, &mut on), ("off", record.off, &mut off)] {
-                let path = dir.join(format!("{stem}-{arm}{suffix}.png"));
-                let rgba = read_png(&path, w, h, pixels, digest)
+            let mut read = [Vec::new(), Vec::new()];
+            for (arm, out) in arms.iter().zip(read.iter_mut()) {
+                let digest = (arm.digest)(&record)
+                    .with_context(|| format!("{stem}: the manifest has no {} digest", arm.name))?;
+                let path = dir.join(format!("{stem}-{}{suffix}.png", arm.name));
+                *out = read_png(&path, w, h, pixels, digest)
                     .with_context(|| format!("read {}", path.display()))?;
-                out.push((w, h, rgba));
             }
-            changed |= mip == 0 && record.on != record.off;
+            any_changed |= mip == 0 && changed(&read[0], &read[1]);
+            for (chain, rgba) in chains.iter_mut().zip(read) {
+                chain.push((w, h, rgba));
+            }
             w = (w / 2).max(1);
             h = (h / 2).max(1);
         }
@@ -112,7 +217,7 @@ fn read(
             levels.range((key, 0)..=(key, u32::MAX)).next().is_none(),
             "extra mip for {key:?}"
         );
-        for (pages, chain) in result.iter_mut().zip([on, off]) {
+        for (pages, chain) in result.iter_mut().zip(chains) {
             let replacement =
                 Image::from_levels(chain).context("invalid replacement base image")?;
             ensure!(
@@ -123,13 +228,15 @@ fn read(
         }
     }
     // The split also describes bindings for undrawn sections. Only the
-    // pages present in the native BSP can demonstrate a switched lamp.
-    ensure!(
-        changed,
-        "placed lamp {} changes no native base page",
-        manifest.placed_lamp
-    );
-    Ok(Some(result))
+    // pages present in the native BSP can demonstrate a switched lamp, or
+    // hold a sun.
+    let unchanged = if sun.is_some() {
+        "the sun's direct page is black on every native base page".to_owned()
+    } else {
+        format!("placed lamp {} changes no native base page", manifest.placed_lamp)
+    };
+    ensure!(any_changed, "{unchanged}");
+    Ok(Some((manifest, result)))
 }
 
 fn read_png(path: &Path, w: u32, h: u32, retail: &[u8], digest: Sha256) -> Result<Vec<u8>> {
@@ -190,9 +297,10 @@ mod tests {
                     let retail = [80, 21, palette, alpha].repeat(width as usize);
                     let on = [79, 21, palette, alpha].repeat(width as usize);
                     let off = [19, 21, palette, alpha].repeat(width as usize);
+                    let direct = [61, 0, 0, alpha].repeat(width as usize);
                     let stem = relight::page_stem(key.page, palette, mip);
                     let suffix = if alpha == 255 { "" } else { "-rgba" };
-                    for (arm, rgba) in [("on", &on), ("off", &off)] {
+                    for (arm, rgba) in [("on", &on), ("off", &off), ("direct", &direct)] {
                         let path = dir.0.join(format!("{stem}-{arm}{suffix}.png"));
                         assets::png::write_rgba(File::create(path).unwrap(), width, 1, rgba)
                             .unwrap();
@@ -206,6 +314,7 @@ mod tests {
                         retail: Sha256::of(&retail),
                         on: Sha256::of(&on),
                         off: Sha256::of(&off),
+                        direct: Some(Sha256::of(&direct)),
                     });
                     chain.push((width, 1, retail));
                 }
@@ -221,6 +330,7 @@ mod tests {
                     bsp: 1,
                     structure_checksum: 89,
                     placed_lamp: 4,
+                    sun: None,
                     levels,
                 },
             }
@@ -262,6 +372,66 @@ mod tests {
         bake.manifest.map_checksum -= 1;
         bake.manifest.levels[0].retail = Sha256::of(b"stale");
         assert!(bake.open().is_err());
+    }
+
+    impl Bake {
+        fn open_sun(&mut self) -> Result<Option<SunBake>> {
+            self.manifest.sun = Some(relight::Sun { direction: [0.0, 0.6, 0.8] });
+            let path = self.dir.0.join(relight::MANIFEST);
+            std::fs::write(path, serde_json::to_vec(&self.manifest)?)?;
+            read_sun(&self.dir.0, "invented", 1, 89, 71, &self.retail)
+        }
+    }
+
+    #[test]
+    fn a_sun_bake_gives_the_indirect_and_direct_pages_and_the_direction() {
+        let mut bake = Bake::new();
+        let sun = bake.open_sun().unwrap().unwrap();
+        assert_eq!(sun.direction, [0.0, 0.6, 0.8]);
+        for (&key, retail) in &bake.retail {
+            let (indirect, direct) = (&sun.pages[0][&key], &sun.pages[1][&key]);
+            assert_eq!(indirect.rgba[0], 19, "the indirect page is the lamp-off arm of the files");
+            assert_eq!(direct.rgba[0], 61);
+            assert_eq!(direct.mips[0], [61, 0, 0, retail.rgba[3]]);
+            assert_eq!(direct.rgba[3], retail.rgba[3], "alpha is the retail page's");
+        }
+    }
+
+    #[test]
+    fn a_sun_bake_and_a_lamp_bake_are_not_mistaken_for_each_other() {
+        let mut bake = Bake::new();
+        // A lamp's manifest read as a sun's.
+        bake.open().unwrap();
+        let wrong = read_sun(&bake.dir.0, "invented", 1, 89, 71, &bake.retail).err().expect("refused");
+        assert!(format!("{wrong:#}").contains("lamp's split"), "{wrong:#}");
+        // A sun's manifest read as a lamp's.
+        bake.open_sun().unwrap();
+        let wrong = read(&bake.dir.0, "invented", 1, 89, 71, &bake.retail).unwrap_err();
+        assert!(format!("{wrong:#}").contains("sky light's split"), "{wrong:#}");
+    }
+
+    #[test]
+    fn a_sun_bake_refuses_a_missing_digest_a_black_direct_page_and_a_bad_direction() {
+        let mut bake = Bake::new();
+        bake.manifest.levels[0].direct = None;
+        assert!(format!("{:#}", bake.open_sun().err().expect("refused")).contains("no direct digest"));
+        bake.manifest.levels[0].direct = Some(Sha256::of(&[61, 0, 0, 255].repeat(2)));
+        assert!(bake.open_sun().unwrap().is_some());
+        // Every direct page black: a split with no sun.
+        for level in &mut bake.manifest.levels {
+            let (stem, alpha) = (relight::page_stem(level.page, level.palette, level.mip), if level.palette == 2 { 255 } else { 37 });
+            let suffix = if alpha == 255 { "" } else { "-rgba" };
+            let black = [0, 0, 0, alpha].repeat(level.width as usize);
+            assets::png::write_rgba(File::create(bake.dir.0.join(format!("{stem}-direct{suffix}.png"))).unwrap(), level.width, 1, &black).unwrap();
+            level.direct = Some(Sha256::of(&black));
+        }
+        assert!(format!("{:#}", bake.open_sun().err().expect("refused")).contains("direct page is black"));
+        // A direction that is not a unit vector.
+        bake.manifest.sun = Some(relight::Sun { direction: [0.0, 0.0, 2.0] });
+        let path = bake.dir.0.join(relight::MANIFEST);
+        std::fs::write(path, serde_json::to_vec(&bake.manifest).unwrap()).unwrap();
+        // (The pages are black too, which is reported first.)
+        assert!(read_sun(&bake.dir.0, "invented", 1, 89, 71, &bake.retail).is_err());
     }
 
     #[test]

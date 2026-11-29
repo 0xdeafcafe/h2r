@@ -108,7 +108,7 @@ impl Report {
         split: &PageSplit,
         fitted: bool,
         write: &mut impl FnMut(&str, &[u8]) -> Result<()>,
-    ) -> Result<Option<[Sha256; 3]>> {
+    ) -> Result<Option<[Sha256; 4]>> {
         let has_alpha = mip.alpha.iter().any(|&a| a != 255);
         let mut rgba = Vec::with_capacity(mip.retail.len() * 4);
         let mut png = |suffix: &str, pixels: &[u8]| -> Result<()> {
@@ -116,7 +116,7 @@ impl Report {
             assets::png::write_rgba_fast(&mut data, mip.width, mip.height, pixels)?;
             write(&format!("{stem}-{suffix}.png"), &data)
         };
-        let mut hashes = Vec::with_capacity(3);
+        let mut hashes = Vec::with_capacity(4);
         let mut previews = |suffix: &str, color: &dyn Fn(usize) -> [u8; 3], display: bool| -> Result<()> {
             rgba.clear();
             for i in 0..mip.retail.len() {
@@ -142,7 +142,7 @@ impl Report {
         if fitted {
             previews("on", &|i| split.texels[i].lamp_on, true)?;
             previews("off", &|i| split.texels[i].lamp_off, true)?;
-            previews("direct", &|i| split.texels[i].direct, false)?;
+            previews("direct", &|i| split.texels[i].direct, true)?;
             previews("closure-i", &|i| split.texels[i].closure_i, false)?;
             previews("baked", &|i| split.texels[i].baked, false)?;
             views.extend([("on", "Reconstructed · on"), ("off", "Reconstructed · off")]);
@@ -196,6 +196,7 @@ impl Report {
             ("retail", "Retail RGBA"),
             ("on", "Lamp on RGBA"),
             ("off", "Lamp off RGBA"),
+            ("direct", "Unshadowed D RGBA"),
         ] {
             if file == "retail" || fitted {
                 let rgba = if has_alpha { "-rgba" } else { "" };

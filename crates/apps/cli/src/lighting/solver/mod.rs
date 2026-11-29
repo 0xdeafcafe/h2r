@@ -146,7 +146,7 @@ pub fn compare<R: Read + Seek>(
         let palette = u8::try_from(page.palette)?;
         let image = u16::try_from(page.image)?;
         let stem = relight::page_stem(image, palette, mip.level);
-        if let Some([retail, on, off]) =
+        if let Some([retail, on, off, direct]) =
             report.page(&stem, mip, &split, fits[1].is_some(), &mut write)?
         {
             levels.push(relight::Level {
@@ -158,6 +158,7 @@ pub fn compare<R: Read + Seek>(
                 retail,
                 on,
                 off,
+                direct: Some(direct),
             });
         }
     }
@@ -173,16 +174,27 @@ pub fn compare<R: Read + Seek>(
         )?;
     }
     let outcome = report.finish(fits, &mut write)?;
-    if let LightId::Placed(lamp) = light_id
-        && outcome.reviewable
-    {
+    if outcome.reviewable {
+        let (placed_lamp, sun) = match light_id {
+            LightId::Placed(lamp) => (lamp.try_into()?, None),
+            // A sky light's split: `off` is `I`, `direct` is `D`.
+            LightId::Sky(_) => {
+                let direction = scene
+                    .light
+                    .as_ref()
+                    .map(|light| light.direction)
+                    .context("selected sky light is missing")?;
+                (0, Some(relight::Sun { direction: [direction[0], direction[1], direction[2]] }))
+            }
+        };
         let manifest = relight::Manifest {
             format: relight::FORMAT.into(),
             map: map.header().name.clone(),
             map_checksum: map.header().checksum,
             bsp: bsp_index.try_into()?,
             structure_checksum: bsp.checksum,
-            placed_lamp: lamp.try_into()?,
+            placed_lamp,
+            sun,
             levels,
         };
         write(relight::MANIFEST, &serde_json::to_vec_pretty(&manifest)?)?;
