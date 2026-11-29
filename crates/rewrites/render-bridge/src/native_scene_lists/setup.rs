@@ -1147,7 +1147,7 @@ mod setup_tests {
         let (mut m, _) = fixture();
         m.put_u32(HLMT + 0xf4, 0x1234_5678).put_u32(HLMT + 0xf8, 0x0300_05a6);
         m.put_u16(ROOT + 0xc0, 0x140);
-        let err = frame_models(&m, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED).unwrap_err();
+        let Err(err) = frame_models(&m, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED) else { panic!("a function overlay is a gap") };
         assert_eq!(
             err,
             FrameModelsError::FunctionOverlay { attachment: 0x1234_5678, function: 0x0300_05a6, flags: 0x140 }
