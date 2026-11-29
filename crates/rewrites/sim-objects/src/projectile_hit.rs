@@ -38,6 +38,7 @@ pub mod aim;
 pub mod damage;
 pub mod fpu;
 pub mod impact;
+pub mod response;
 
 pub(crate) const NONE: u32 = u32::MAX;
 
