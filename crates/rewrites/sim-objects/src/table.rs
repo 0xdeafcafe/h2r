@@ -525,7 +525,8 @@ impl ObjectTable {
         }
         self.heap = match BlockPool::import(m) {
             Ok(h) => h,
-            Err(HeapError::Fault(f)) => return Err(f),
+            // As `import`: an unreadable pool header is no pool.
+            Err(HeapError::Fault(_)) => BlockPool::default(),
             Err(HeapError::Corrupt(_)) => return Ok(false),
         };
         self.clear_dirty();
