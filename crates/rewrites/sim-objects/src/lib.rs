@@ -21,6 +21,7 @@ pub mod effects;
 pub mod events;
 pub mod functions;
 pub mod heap;
+pub mod item;
 pub mod kind_part;
 pub mod light;
 pub mod lights;

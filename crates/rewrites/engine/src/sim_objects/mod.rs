@@ -37,7 +37,6 @@ pub(crate) mod alu;
 mod bloc;
 mod creature;
 mod device;
-mod item;
 mod machine;
 mod projectile;
 // Slice 11, the projectile step `f8eb0` (x87 and `xmm` lane).
@@ -178,7 +177,6 @@ pub const BODIES: &[Body] = &[
     // Slice 11: the small type updates (the descriptors' slots `+40`,
     // `+44` and `+48` for item, scenery, device, machine, crate, creature
     // and projectile).
-    Body { point: &points::ITEM_UPDATE, sites: &item::ITEM_SITES, run: item::item_update },
     Body { point: &points::SCENERY_UPDATE, sites: &scenery::SCENERY_SITES, run: scenery::scenery_update },
     Body { point: &points::DEVICE_UPDATE, sites: &device::DEVICE_SITES, run: device::device_update },
     Body { point: &points::MACHINE_UPDATE, sites: &machine::MACHINE_SITES, run: machine::machine_update },
@@ -567,7 +565,6 @@ pub const GUEST_CALL_LISTS: &[(&str, &[u32])] = &[
     ("engine::sim_objects::bloc", bloc::GUEST_CALLS),
     ("engine::sim_objects::creature", creature::GUEST_CALLS),
     ("engine::sim_objects::device", device::GUEST_CALLS),
-    ("engine::sim_objects::item", item::GUEST_CALLS),
     ("engine::sim_objects::machine", machine::GUEST_CALLS),
     ("engine::sim_objects::projectile", projectile::GUEST_CALLS),
     ("engine::sim_objects::projectile_step", projectile_step::GUEST_CALLS),

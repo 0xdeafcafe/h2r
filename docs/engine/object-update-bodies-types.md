@@ -93,7 +93,7 @@ base over it. Flags are reproduced at every transfer from the last
 instruction that sets them; where that is a shift by more than one, OF
 and AF are left undefined, as the IR does.
 
-**Item `10b4d0`.** The early-mover follow for items woken by a mover
+**Item `10b4d0`.** Typed Rust since slice K5: `sim_objects::item::update` over `ItemHost`, installed as a typed entry by `sim_bridge::sim_item` (the callee table is in the kernel's module doc; `item_update_typed` in `tests/sim_objects_differential.rs` runs it against the lifted original). The early-mover follow for items woken by a mover
 (body `+c1` bit 0), the fall and damping of body `+94..+9c`, the wake
 for post (`bba20`, fused), and the garbage timer at body `+12e`: when it
 reaches 0 outside network mode 4 the item deletes itself (`bc190`, an

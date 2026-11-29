@@ -34,7 +34,7 @@ use crate::callouts::{Scratch, call};
 /// The label of the entries.
 pub const LABEL: &str = "vehicle: typed";
 
-const NONE: u32 = u32::MAX;
+pub(crate) const NONE: u32 = u32::MAX;
 /// `efde0`'s frame, and where its slots sit in it.
 const FRAME: u32 = 0x1984;
 const CELL: u32 = 0x14;
@@ -46,7 +46,7 @@ const CONTACTS: u32 = 0x104;
 
 /// The active structure, and the globals' addresses of the image.
 const ACTIVE_STRUCTURE: u32 = 0x004e_0348;
-const K_ONE: u32 = 0x0045_dbc0;
+pub(crate) const K_ONE: u32 = 0x0045_dbc0;
 const K_RATE_FLOOR: u32 = 0x0045_dbd8;
 const K_STEP_SCALE: u32 = 0x0045_dbfc;
 const K_POW_BASE: u32 = 0x0045_e610;
@@ -125,47 +125,53 @@ pub const GUEST_CALLS: &[u32] = &[
 /// The live host: the object's body read and written through the entry's
 /// `Cx`, each callee one awaited guest call.
 pub struct VehicleCalls {
-    cx: Cx,
-    scratch: Scratch,
+    pub(crate) cx: Cx,
+    pub(crate) scratch: Scratch,
     /// Where the object's body is in guest memory.
-    body_addr: u32,
+    pub(crate) body_addr: u32,
     /// The body as the guest holds it: what the kernel's copy is compared
     /// with, so only its changes are written.
-    synced: Vec<u8>,
+    pub(crate) synced: Vec<u8>,
     /// `d6660`'s `edx`, the record `d7b80` is handed.
-    record: u32,
+    pub(crate) record: u32,
 }
 
-fn fault<T>(what: &str, at: u32, r: Result<T, guest_layout::memory::MemFault>) -> T {
+pub(crate) fn fault<T>(what: &str, at: u32, r: Result<T, guest_layout::memory::MemFault>) -> T {
     r.unwrap_or_else(|e| panic!("vehicle: {what} at {at:#x}: {e:?}"))
 }
 
 impl VehicleCalls {
-    fn u32_at(&self, at: u32) -> u32 {
+    pub(crate) fn u32_at(&self, at: u32) -> u32 {
         fault("read", at, self.cx.read(|m| m.u32(at)))
     }
-    fn u16_at(&self, at: u32) -> u16 {
+    pub(crate) fn u16_at(&self, at: u32) -> u16 {
         fault("read", at, self.cx.read(|m| m.u16(at)))
     }
-    fn u8_at(&self, at: u32) -> u8 {
+    pub(crate) fn u8_at(&self, at: u32) -> u8 {
         fault("read", at, self.cx.read(|m| m.u8(at)))
     }
-    fn f32_at(&self, at: u32) -> f32 {
+    pub(crate) fn f32_at(&self, at: u32) -> f32 {
         f32::from_bits(self.u32_at(at))
     }
-    fn put(&self, at: u32, words: &[u32]) {
+    pub(crate) fn put(&self, at: u32, words: &[u32]) {
         let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
         fault("write", at, self.cx.write(|m| m.write(at, &bytes)));
     }
-    fn vector_at(&self, at: u32) -> [f32; 3] {
+    pub(crate) fn put16(&self, at: u32, v: u16) {
+        fault("write", at, self.cx.write(|m| m.write(at, &v.to_le_bytes())));
+    }
+    pub(crate) fn put8(&self, at: u32, v: u8) {
+        fault("write", at, self.cx.write(|m| m.write(at, &[v])));
+    }
+    pub(crate) fn vector_at(&self, at: u32) -> [f32; 3] {
         [0, 4, 8].map(|o| self.f32_at(at + o))
     }
-    fn s(&self, offset: u32) -> u32 {
+    pub(crate) fn s(&self, offset: u32) -> u32 {
         self.scratch.at(offset)
     }
 
     /// The header of the live object `handle` names: its address.
-    fn header(&self, handle: u32) -> u32 {
+    pub(crate) fn header(&self, handle: u32) -> u32 {
         let array = self.u32_at(points::OBJECTS.base);
         let data = self.u32_at(array.wrapping_add(DATA));
         data.wrapping_add((handle & 0xffff) * 12)
@@ -182,13 +188,13 @@ impl VehicleCalls {
         (body_addr, ObjectRecord { flags, kind, cluster, body_size: size, body_addr, body })
     }
 
-    fn new(cx: Cx, body_addr: u32, body: &ObjectRecord) -> Self {
+    pub(crate) fn new(cx: Cx, body_addr: u32, body: &ObjectRecord) -> Self {
         let scratch = Scratch::new(&cx, FRAME);
         VehicleCalls { cx, scratch, body_addr, synced: body.body.clone(), record: 0 }
     }
 
     /// Writes the bytes the kernel changed since the guest's copy.
-    fn flush(&mut self, body: &ObjectRecord) {
+    pub(crate) fn flush(&mut self, body: &ObjectRecord) {
         let (addr, synced) = (self.body_addr, &self.synced);
         let mut at = 0;
         while at < body.body.len() {
@@ -204,14 +210,14 @@ impl VehicleCalls {
     }
 
     /// Reads the whole body again: the callee may have written any of it.
-    fn reload(&mut self, body: &mut ObjectRecord) {
+    pub(crate) fn reload(&mut self, body: &mut ObjectRecord) {
         let addr = self.body_addr;
         fault("read", addr, self.cx.read(|m| m.read(addr, &mut body.body)));
         self.synced.clone_from(&body.body);
     }
 
     /// One call with the body flushed before and reloaded after.
-    async fn on(&mut self, body: &mut ObjectRecord, what: &str, c: GuestCall) -> guest_layout::entry::Regs {
+    pub(crate) async fn on(&mut self, body: &mut ObjectRecord, what: &str, c: GuestCall) -> guest_layout::entry::Regs {
         self.flush(body);
         let r = call(&self.cx, what, self.scratch.below(c)).await;
         self.reload(body);
@@ -219,11 +225,11 @@ impl VehicleCalls {
     }
 
     /// One call that touches no body of this object's.
-    async fn off(&mut self, what: &str, c: GuestCall) -> guest_layout::entry::Regs {
+    pub(crate) async fn off(&mut self, what: &str, c: GuestCall) -> guest_layout::entry::Regs {
         call(&self.cx, what, self.scratch.below(c)).await
     }
 
-    fn definition_address(&self, datum: u32) -> u32 {
+    pub(crate) fn definition_address(&self, datum: u32) -> u32 {
         let tags = self.u32_at(points::TAG_ENTRIES.base);
         self.u32_at(tags.wrapping_add((datum & 0xffff) << 4).wrapping_add(8))
     }

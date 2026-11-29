@@ -385,6 +385,7 @@ fn cleanup(target: u32) -> u32 {
         0xf06e0 => 28,
         0xbef30 => 20,
         0xbb050 => 28,
+        0xbadc0 => 4,
         0xbba20 | 0xa9570 | 0x1cd4e0 | 0x1ced00 | 0x108cd0 | 0xbe1d0 | 0x109660 | 0xfd910 | 0xbf380 => 0,
         // The damage update's callees (`1588b0` is slice 3's, `d6bc0` and
         // `176780` slice 11's, with the same `ret`).
@@ -498,6 +499,10 @@ fn answer(cpu: &mut Cpu, g: &mut Guest, target: u32, n: usize, case: u32) {
         // two entries in three.
         0x1c6470 => (n as u32 + case) % 2,
         0x1dceb0 => u32::from((n as u32 + case) % 3 != 0),
+        // The item's holder lookup: none in some calls.
+        0xbadc0 if ITEM_HOLDERS.with(std::cell::Cell::get) => {
+            if (n as u32 + case) % 2 == 0 { 0 } else { 0x006e_1000 | (seed & 0xff) }
+        }
         t if let Some(v) = callout_answer(g, t, n, case) => v,
         _ => 0x006e_1000 | (seed & 0xff),
     };
@@ -565,6 +570,26 @@ fn pose_fold(g: &mut Guest, at_call: &[u32; 8], sp: u32, target: u32) {
             vec![at_call[0], at_call[1], at_call[2], at_call[3], stack(0), stack(1), stack(2), stack(3), stack(4), stack(5)]
         }
         0x1c7200 => vec![at_call[0], at_call[1], at_call[2], at_call[3], stack(0), stack(1), stack(2), stack(3)],
+        // The item's callees: the registers and arguments the code sets,
+        // the fall's vector and the effect record's fields.
+        0x184000 => vec![at_call[0], at_call[1]],
+        0xbadc0 => vec![at_call[0], stack(0)],
+        0xb8bd0 => vec![at_call[0], stack(0) & 0xff],
+        0x142570 => vec![at_call[0], stack(0)],
+        0x10d710 => vec![at_call[0], at_call[7], stack(0), stack(1)],
+        0x10cf80 => {
+            let vector = (0..3).map(|i| g.u32(at_call[0] + 4 * i).unwrap_or(0));
+            vector.chain([stack(0), stack(1)]).collect()
+        }
+        0xd6c80 => {
+            let record = stack(0);
+            let words = [0x8, 0xc, 0x10, 0x24, 0x28, 0x2c, 0x30, 0x34, 0x38, 0x54];
+            let mut v: Vec<u32> = words.iter().map(|o| g.u32(record + o).unwrap_or(0)).collect();
+            v.push(u32::from(g.u8(record + 0x84).unwrap_or(0)));
+            v.push(u32::from(g.u16(record + 0x7c).unwrap_or(0)));
+            v.push(stack(1));
+            v
+        }
         _ => return,
     };
     let mut acc = g.u32(POSE_FOLD).unwrap();
@@ -677,6 +702,9 @@ fn callout(cpu: &Cpu, g: &Guest, t: TransferAbi) -> Callout {
 }
 
 std::thread_local! {
+    /// Whether the holder lookup `badc0` answers none in some calls (the
+    /// typed item test).
+    static ITEM_HOLDERS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// Whether the root being run compares the float state.
     static FLOATS: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
 }
@@ -1904,11 +1932,6 @@ fn dressed(point: &points::Point, cases: u32) {
             check(&format!("{} case {case} Rust then lifted at {k} ({pc:#x})", point.name), &reference, &out);
         }
     }
-}
-
-#[test]
-fn item_update() {
-    dressed(&points::ITEM_UPDATE, 6);
 }
 
 #[test]
@@ -3817,6 +3840,113 @@ impl ::sim_objects::vehicle::VehicleHost for TypedVehicle<'_> {
     }
 }
 
+impl ::sim_objects::item::ItemHost for TypedVehicle<'_> {
+    fn constants(&self) -> ::sim_objects::item::Constants {
+        let time = self.u32(points::GAME_TIME.base);
+        ::sim_objects::item::Constants {
+            special: self.g.u16(0x4686c4).unwrap(),
+            step: self.f32(time + 4),
+            fall_scale: self.f32(self.u32(0x51e9c4)),
+            fall_vector: [0, 4, 8].map(|o| self.f32(0x4687bc + o)),
+            damping: self.f32(0x45dc84),
+        }
+    }
+    fn definition(&self, datum: guest_layout::Datum) -> ::sim_objects::item::Definition {
+        let tags = self.u32(points::TAG_ENTRIES.base);
+        let d = self.u32(tags + ((datum.raw() & 0xffff) << 4) + 8);
+        ::sim_objects::item::Definition {
+            address: d,
+            flags_bc: self.u32(d + 0xbc),
+            weight: self.u32(d + 0x104) as i32,
+            effect: self.u32(d + 0x110),
+            deleted: self.u32(d + 0x128),
+        }
+    }
+    fn network_mode(&self) -> u8 {
+        self.g.u8(self.u32(points::GAME_GLOBALS.base) + 0xc).unwrap()
+    }
+    async fn ground_test(&mut self, body: &mut ::sim_objects::ObjectRecord, a: u8, b: i16) -> bool {
+        self.al(body, 0x184000, [Some(u32::from(a)), Some(i32::from(b) as u32), None, None, None, None], &[])
+    }
+    async fn lookup(&mut self, body: &mut ::sim_objects::ObjectRecord, holder: u32) -> u32 {
+        self.call(Some(body), 0xbadc0, [Some(holder), None, None, None, None, None], &[u32::MAX]).0
+    }
+    async fn node_matrices(&mut self, body: &mut ::sim_objects::ObjectRecord, holder: u32, node: u8) -> u32 {
+        self.call(Some(body), 0xb8bd0, [Some(holder), None, None, None, None, None], &[u32::from(node)]).0
+    }
+    async fn transform(&mut self, body: &mut ::sim_objects::ObjectRecord, matrix: u32) -> u32 {
+        let at = self.body_addr + 0x140;
+        self.call(Some(body), 0x142570, [Some(at), None, Some(TYPED_FRAME + 0x28), None, None, None], &[matrix]).1
+    }
+    async fn attached_move(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32, edx: u32) {
+        let at = self.body_addr + 0x158;
+        self.call(Some(body), 0x10d710, [Some(edx), None, None, None, None, Some(at)], &[object, 0]);
+    }
+    async fn fall(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32, vector: [f32; 3]) {
+        for (i, v) in vector.iter().enumerate() {
+            f32w(self.g, TYPED_FRAME + 0x14 + 4 * i as u32, *v);
+        }
+        self.call(Some(body), 0x10cf80, [Some(TYPED_FRAME + 0x14), None, None, None, None, None], &[object, 0]);
+    }
+    async fn damped(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32) {
+        self.call(Some(body), 0x10d5f0, [Some(object), None, None, None, None, None], &[]);
+    }
+    async fn wake_for_post(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32) {
+        self.call(Some(body), 0xbba20, [Some(object), None, None, None, None, None], &[]);
+    }
+    async fn before_delete(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32) -> [u32; 3] {
+        self.call(Some(body), 0xbc190, [Some(object), Some(TYPED_FRAME + 0x14), None, None, None, None], &[]);
+        [0, 4, 8].map(|o| self.u32(TYPED_FRAME + 0x14 + o))
+    }
+    async fn origin(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32) -> [u32; 3] {
+        self.g.set_u16(TYPED_FRAME + 0xb0, 0xffff).unwrap();
+        self.call(Some(body), 0xb9dd0, [Some(object), None, None, None, Some(TYPED_FRAME + 0x28), None], &[]);
+        [0, 4, 8].map(|o| self.u32(TYPED_FRAME + 0x28 + o))
+    }
+    async fn effect_record(&mut self, body: &mut ::sim_objects::ObjectRecord, link: u32) {
+        self.call(Some(body), 0xd6660, [None, None, Some(TYPED_FRAME + 0x34), None, None, None], &[link]);
+    }
+    async fn effect_place(
+        &mut self,
+        body: &mut ::sim_objects::ObjectRecord,
+        object: u32,
+        vector: [u32; 3],
+        origin: [u32; 3],
+    ) {
+        let s = TYPED_FRAME;
+        for (i, v) in vector.iter().enumerate() {
+            word(self.g, s + 0x3c + 4 * i as u32, *v);
+        }
+        word(self.g, s + 0x88, self.u32(0x45dbc0));
+        byte(self.g, s + 0xb8, 4);
+        self.call(Some(body), 0xba300, [Some(s + 0x50), Some(object), None, None, None, None], &[]);
+        for (i, v) in origin.iter().enumerate() {
+            word(self.g, s + 0x58 + 4 * i as u32, *v);
+            word(self.g, s + 0x64 + 4 * i as u32, *v);
+        }
+    }
+    async fn effect_new(&mut self, body: &mut ::sim_objects::ObjectRecord) {
+        self.call(Some(body), 0xd6c80, [None; 6], &[TYPED_FRAME + 0x34, u32::MAX]);
+    }
+    async fn delete_effect(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32, deleted: u32) {
+        self.call(
+            Some(body),
+            0x176780,
+            [None, None, Some(object), Some(TYPED_FRAME + 0x14), None, None],
+            &[deleted, 0, 0, 0],
+        );
+    }
+    async fn delete(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32) {
+        self.call(Some(body), 0xb8540, [None; 6], &[object]);
+    }
+    async fn definition_call(&mut self, body: &mut ::sim_objects::ObjectRecord, address: u32) {
+        self.call(Some(body), 0x16eb20, [None; 6], &[address]);
+    }
+    async fn follow(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32) -> u32 {
+        self.call(Some(body), 0x10b850, [None; 6], &[object]).0
+    }
+}
+
 impl ::sim_objects::vehicle_pose::PoseHost for TypedVehicle<'_> {
     fn pose_constants(&self) -> ::sim_objects::vehicle_pose::Constants {
         ::sim_objects::vehicle_pose::Constants {
@@ -3970,6 +4100,51 @@ impl ::sim_objects::vehicle_pose::SampleHost for TypedVehicle<'_> {
             &[weight, scale, words[0], words[1]],
         );
     }
+}
+
+/// Slice K5: the typed item update (`sim_objects::item::update`) against
+/// the lifted `10b4d0`, over the generic dressing's six cases. The lifted
+/// run has an empty table: every callee is a stubbed callout (the holder
+/// lookup `badc0` answers none in some calls). The typed run answers each
+/// of its host's calls with the same stub. Equal: the callee targets in
+/// order, `eax` and the state at the end (all memory but the dead stack),
+/// into which [`pose_fold`] folds what the item's callees are handed.
+#[test]
+fn item_update_typed() {
+    use ::sim_objects::item;
+    let Some((image, ram)) = image() else { return };
+    let empty = Table::new(std::iter::empty()).expect("an empty table");
+    let mut code = image.original();
+    code.prime(points::ITEM_UPDATE.base);
+    FLOATS.with(|x| x.set(false));
+    ITEM_HOLDERS.with(|x| x.set(true));
+    let root = points::ITEM_UPDATE.base;
+    let mut h = Harness { code: &mut code, table: &empty, root, case: 0 };
+    for case in 0..12 {
+        h.case = case;
+        let fresh = || {
+            let (cpu, mut g) = start(ram, root, case);
+            dress(&mut g, case);
+            (cpu, g)
+        };
+        let (cpu, g) = fresh();
+        let reference = h.run(cpu, g, &|_| false);
+        let ref_targets: Vec<u32> = reference.callouts.iter().map(|c| c.target).collect();
+
+        let (_, mut g) = fresh();
+        baseline(&g);
+        let object = object(case);
+        let mut host = TypedVehicle::new(&mut g, case);
+        host.n = 0;
+        let mut body = host.record(object);
+        let eax = block_on(item::update(&mut host, &mut body, object));
+        host.flush(&body);
+        let targets = std::mem::take(&mut host.targets);
+        assert_eq!(targets, ref_targets, "case {case}: the callees, in order");
+        assert_eq!(eax, reference.end.gpr[0], "case {case}: eax");
+        assert_eq!(digest(&g, STACK), reference.end.ram, "case {case}: the state at the end");
+    }
+    ITEM_HOLDERS.with(|x| x.set(false));
 }
 
 /// The dispatcher reaches the vehicle body by the `vehi` slot over the
@@ -5359,7 +5534,6 @@ fn walk_table_types() {
         BIPED_POST.with(|b| b.set(true));
         dressed_with_in(&points::OBJECT_TYPE_POST_UPDATE, 12, dress_biped_both, table, mxcsr);
         BIPED_POST.with(|b| b.set(false));
-        dressed_with_in(&points::ITEM_UPDATE, 6, undressed, table, mxcsr);
         dressed_with_in(&points::SCENERY_UPDATE, 6, undressed, table, mxcsr);
         dressed_with_in(&points::PROJECTILE_UPDATE, 6, undressed, table, mxcsr);
         dressed_with_in(&points::PROJECTILE_UPDATE, 12, dress_step, table, mxcsr);
