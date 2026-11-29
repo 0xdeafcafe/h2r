@@ -26,7 +26,7 @@ use frame_types::{Slot, SlotAt, TargetRef};
 use gfx::Clear;
 use gfx::external::{ExternalAttachments, ExternalDraws, TargetCopy};
 
-use crate::options::RenderOptions;
+use crate::options::{AntiAliasing, RenderOptions};
 use crate::program::ViewInputs;
 use crate::stage::{Frame, FrameOp, Stage, StageWork};
 pub use observe::{DrawNote, Observe, Snapshot, WalkObserver};
@@ -358,6 +358,15 @@ impl<'a, 'g> Walk<'a, 'g> {
         self.report.render_passes += 1;
     }
 
+    /// Anti-Aliasing: Edge ([`crate::smaa`]) on the scene's colour.
+    fn anti_alias(&mut self) {
+        let Some(scene) = self.target(TargetRef::SceneColour) else { return };
+        let passes = self.targets.smaa(self.gpu.device, self.gpu.queue).apply(self.gpu.device, &mut self.encoder, &scene);
+        self.report.stages += 1;
+        self.report.draws += passes;
+        self.report.render_passes += passes;
+    }
+
     fn copy(&mut self, from_ref: TargetRef, to_ref: TargetRef) {
         let (Some(from), Some(to)) = (self.target(from_ref), self.target(to_ref)) else {
             return;
@@ -579,10 +588,18 @@ pub(crate) fn walk(
     let (colour, depth) = FRAME_TARGETS;
     let clear = Clear { color: scene.clear_colour.or(FRAME_CLEAR.color), ..FRAME_CLEAR };
     walk.clear(colour, depth, clear);
+    // Edge anti-aliasing smooths the scene after the last game view's last
+    // op and its graph stages, before the HUD and the UI draw.
+    let smooth_after = (options.anti_aliasing == AntiAliasing::Edge)
+        .then(|| last_stages(ops, Slot::in_game_view).into_iter().map(|(i, _)| i).max())
+        .flatten();
     for (i, op) in ops.iter_mut().enumerate() {
         walk.op(op, &view);
         for (slot, mut stage) in extra.remove(&i).unwrap_or_default() {
             walk.stage(slot, &mut *stage, &view);
+        }
+        if smooth_after == Some(i) {
+            walk.anti_alias();
         }
     }
     walk.finish(scene)

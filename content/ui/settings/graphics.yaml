@@ -54,7 +54,7 @@ settings:
     default: 0
     options:
       - { value: 0, label: "Off" }
-      # - { value: 1, label: "Edge" }  # one smoothing pass before the HUD, +0.5 ms: later slice
+      - { value: 1, label: "Edge" }
   - key: texture_filtering
     number: 4612
     feed: store.graphics.texture_filtering

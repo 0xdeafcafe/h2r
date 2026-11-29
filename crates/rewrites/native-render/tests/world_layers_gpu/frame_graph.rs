@@ -380,16 +380,129 @@ fn an_observer_is_told_each_pass_stage_clear_and_snapshot_in_order() {
 /// Options with no stage panic by name; the default options draw as the
 /// renderer's own (docs/graphics/graphics-options.md, "Rules and limits").
 #[test]
-#[should_panic(expected = "Anti-Aliasing edge")]
+#[should_panic(expected = "Reflections planar")]
 fn an_option_with_no_stage_panics_by_name() {
-    let Ok(ctx) = GfxContext::headless() else { panic!("Anti-Aliasing edge (no GPU)") };
+    let Ok(ctx) = GfxContext::headless() else { panic!("Reflections planar (no GPU)") };
     let mut renderer = Renderer::new(ctx, (640, 480));
     let mut f = frame(vec![clear([0.0, 0.0, 0.0, 1.0])]);
     let options = native_render::RenderOptions {
-        anti_aliasing: native_render::options::AntiAliasing::Edge,
+        reflections: native_render::options::Reflections::Planar,
         ..Default::default()
     };
     renderer.capture_frame_with(&mut f, (640, 480), options);
+}
+
+/// Draws triangles of one colour on the bound colour, from NDC corners.
+struct Fill {
+    corners: Vec<[f32; 2]>,
+    rgba: [f32; 4],
+}
+
+impl Stage for Fill {
+    fn name(&self) -> &'static str {
+        "fill"
+    }
+    fn record(&mut self, t: &ExternalAttachments, _: &ViewInputs) -> StageWork {
+        let list: Vec<String> = self.corners.iter().map(|c| format!("vec2f({:?}, {:?})", c[0], c[1])).collect();
+        let source = format!(
+            "@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {{ let p = array({}); return vec4f(p[i], 0., 1.); }}\n\
+             @fragment fn fs() -> @location(0) vec4f {{ return vec4f({:?}, {:?}, {:?}, {:?}); }}",
+            list.join(", "),
+            self.rgba[0],
+            self.rgba[1],
+            self.rgba[2],
+            self.rgba[3]
+        );
+        let (device, view, format, count) = (t.device.clone(), t.color.clone(), t.color_format, self.corners.len() as u32);
+        StageWork::Encoded(ExternalEncoded {
+            ranges: 0,
+            draws: 1,
+            passes: 1,
+            commands: Box::new(move |encoder| {
+                let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                    label: Some("fill"),
+                    source: wgpu::ShaderSource::Wgsl(source.clone().into()),
+                });
+                let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                    label: Some("fill"),
+                    layout: None,
+                    vertex: wgpu::VertexState {
+                        module: &module,
+                        entry_point: Some("vs"),
+                        buffers: &[],
+                        compilation_options: Default::default(),
+                    },
+                    fragment: Some(wgpu::FragmentState {
+                        module: &module,
+                        entry_point: Some("fs"),
+                        compilation_options: Default::default(),
+                        targets: &[Some(wgpu::ColorTargetState { format, blend: None, write_mask: wgpu::ColorWrites::ALL })],
+                    }),
+                    primitive: Default::default(),
+                    depth_stencil: None,
+                    multisample: Default::default(),
+                    multiview_mask: None,
+                    cache: None,
+                });
+                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("fill"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &view,
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
+                    })],
+                    depth_stencil_attachment: None,
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                    multiview_mask: None,
+                });
+                pass.set_pipeline(&pipeline);
+                pass.draw(0..count, 0..1);
+            }),
+        })
+    }
+}
+
+/// Anti-Aliasing: Edge smooths the game view's slanted edge and leaves
+/// the HUD, drawn after it, exactly as Off draws it
+/// (docs/graphics/graphics-options.md, "Slices", 9).
+#[test]
+fn edge_smooths_the_game_view_and_not_the_hud() {
+    let Ok(ctx) = GfxContext::headless() else { return };
+    let mut renderer = Renderer::new(ctx, (640, 480));
+    let draw = |renderer: &mut Renderer, aa| {
+        let game = Fill { corners: vec![[-0.9, -0.8], [0.1, -0.8], [-0.9, 0.7]], rgba: [1.0, 1.0, 1.0, 1.0] };
+        let hud = Fill { corners: vec![[0.5, 0.2], [0.95, 0.2], [0.5, 0.95]], rgba: [1.0, 0.0, 0.0, 1.0] };
+        let at = |slot| SlotAt { slot, view: 0 };
+        let mut f = frame(vec![
+            clear([0.0, 0.0, 0.0, 1.0]),
+            FrameOp::Stage { slot: at(Slot::Opaque), stage: Box::new(game) },
+            FrameOp::Stage { slot: at(Slot::Overlay), stage: Box::new(hud) },
+        ]);
+        let options = native_render::RenderOptions { anti_aliasing: aa, ..Default::default() };
+        renderer.capture_frame_with(&mut f, (640, 480), options)
+    };
+    use native_render::options::AntiAliasing::{Edge, Off};
+    let off = draw(&mut renderer, Off);
+    let edge = draw(&mut renderer, Edge);
+    assert_eq!(edge.report.stages, off.report.stages + 1, "the pass is a stage of the report");
+    let px = |c: &native_render::frame_graph::CapturedFrame, x: usize, y: usize| c.rgba[(y * 640 + x) * 4];
+    let mut blended = 0;
+    let mut hud_differs = 0;
+    for y in 0..480 {
+        for x in 0..640 {
+            // NDC x 0.5 to 0.95 and y 0.2 to 0.95 is the HUD's box.
+            let in_hud = (320 + 160..320 + 304).contains(&x) && (8..196).contains(&y);
+            if in_hud {
+                hud_differs += usize::from(off.rgba[(y * 640 + x) * 4..][..4] != edge.rgba[(y * 640 + x) * 4..][..4]);
+            } else if px(&off, x, y) != px(&edge, x, y) {
+                blended += usize::from(px(&edge, x, y) > 0 && px(&edge, x, y) < 255);
+            }
+        }
+    }
+    assert!(blended > 100, "the slanted game edge has {blended} blended pixels");
+    assert_eq!(hud_differs, 0, "the HUD's pixels are unchanged");
 }
 
 #[test]

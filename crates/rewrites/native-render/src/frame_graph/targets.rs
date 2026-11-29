@@ -210,11 +210,13 @@ pub struct Targets {
     /// The depth a colour-only bind of a game target draws its stages
     /// with, by size.
     unbound_depth: std::collections::HashMap<(u32, u32), Target>,
+    /// Anti-Aliasing: Edge's pipelines and textures, made at its first use.
+    smaa: Option<crate::smaa::Smaa>,
 }
 
 impl Targets {
     pub fn new(scale: RenderScale) -> Self {
-        Self { scale, colour: None, depth: None, game: Default::default(), unbound_depth: Default::default() }
+        Self { scale, colour: None, depth: None, game: Default::default(), unbound_depth: Default::default(), smaa: None }
     }
 
     pub fn scale(&self) -> RenderScale {
@@ -268,6 +270,11 @@ impl Targets {
                 Some(if level == 0 { t.clone() } else { t.at_level(level) })
             }
         }
+    }
+
+    /// The Edge anti-aliasing stage, made at its first use.
+    pub(crate) fn smaa(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) -> &mut crate::smaa::Smaa {
+        self.smaa.get_or_insert_with(|| crate::smaa::Smaa::new(device, queue))
     }
 
     /// The depth for a colour-only bind of `size` texels: the scene's

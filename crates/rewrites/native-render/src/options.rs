@@ -221,7 +221,6 @@ impl RenderOptions {
         let rows = [
             ("Shadows", self.shadows != Shadows::Retail, self.shadows.name()),
             ("Reflections", self.reflections != Reflections::Retail, self.reflections.name()),
-            ("Anti-Aliasing", self.anti_aliasing != AntiAliasing::Off, self.anti_aliasing.name()),
             ("Ambient Occlusion", self.ambient_occlusion != AmbientOcclusion::Off, self.ambient_occlusion.name()),
         ];
         rows.into_iter()
@@ -367,8 +366,10 @@ mod tests {
 
     #[test]
     fn the_first_option_without_a_stage_is_named() {
+        let o = RenderOptions { reflections: Reflections::Planar, ..Default::default() };
+        assert!(o.unbuilt().unwrap().starts_with("Reflections planar"));
         let o = RenderOptions { anti_aliasing: AntiAliasing::Edge, ..Default::default() };
-        assert!(o.unbuilt().unwrap().starts_with("Anti-Aliasing edge"));
+        assert_eq!(o.unbuilt(), None, "Edge has its stage");
         let o = RenderOptions { lighting: Lighting::E3, ..Default::default() };
         assert!(o.unbuilt().unwrap().starts_with("Lighting E3"));
     }
