@@ -7,7 +7,9 @@
 //! device callback only drains the ring ([`Consumer::read`]); it never locks,
 //! allocates or touches the mixer, so there is no priority inversion.
 //!
-//! All sample data is interleaved stereo `f32` at the sink's sample rate.
+//! All sample data is interleaved `f32` at the sink's sample rate: stereo,
+//! or for a sink with object slots ([`AudioSink::object_slots`]) the wide
+//! frames of [`crate::objects`].
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering};
@@ -18,9 +20,11 @@ use crate::Mixer;
 pub const DEFAULT_TARGET_LATENCY_MS: u32 = 40;
 
 struct Shared {
-    /// `f32` bits. Length is a power of two, in samples (2 per frame).
+    /// `f32` bits. Length is a power of two, in samples (`channels` per
+    /// frame).
     data: Box<[AtomicU32]>,
     mask: usize,
+    channels: usize,
     /// Total samples ever written / read (monotonic, wrapping arithmetic).
     head: AtomicUsize,
     tail: AtomicUsize,
@@ -48,10 +52,18 @@ pub struct Consumer(Arc<Shared>);
 
 /// Creates a ring holding at least `min_frames` stereo frames.
 pub fn ring(min_frames: usize) -> (Producer, Consumer) {
-    let samples = (min_frames.max(1) * 2).next_power_of_two();
+    ring_with(min_frames, 2)
+}
+
+/// Creates a ring holding at least `min_frames` frames of `channels`
+/// interleaved samples. Reads and writes move whole frames.
+pub fn ring_with(min_frames: usize, channels: usize) -> (Producer, Consumer) {
+    let channels = channels.max(1);
+    let samples = (min_frames.max(1) * channels).next_power_of_two();
     let shared = Arc::new(Shared {
         data: (0..samples).map(|_| AtomicU32::new(0)).collect(),
         mask: samples - 1,
+        channels,
         head: AtomicUsize::new(0),
         tail: AtomicUsize::new(0),
         primed: AtomicU64::new(0),
@@ -65,14 +77,19 @@ pub fn ring(min_frames: usize) -> (Producer, Consumer) {
 impl Producer {
     /// Ring capacity in frames.
     pub fn capacity_frames(&self) -> usize {
-        (self.0.mask + 1) >> 1
+        (self.0.mask + 1) / self.0.channels
+    }
+
+    /// Samples per frame.
+    pub fn channels(&self) -> usize {
+        self.0.channels
     }
 
     /// Frames currently queued.
     pub fn queued_frames(&self) -> usize {
         let h = self.0.head.load(Ordering::Relaxed);
         let t = self.0.tail.load(Ordering::Acquire);
-        h.wrapping_sub(t) / 2
+        h.wrapping_sub(t) / self.0.channels
     }
 
     pub fn free_frames(&self) -> usize {
@@ -84,8 +101,8 @@ impl Producer {
         let s = &*self.0;
         let h = s.head.load(Ordering::Relaxed);
         let t = s.tail.load(Ordering::Acquire);
-        let free = (s.mask + 1) - h.wrapping_sub(t);
-        let n = samples.len().min(free) & !1;
+        let free = self.capacity_frames() * s.channels - h.wrapping_sub(t);
+        let n = samples.len().min(free) / s.channels * s.channels;
         for (i, v) in samples[..n].iter().enumerate() {
             s.data[h.wrapping_add(i) & s.mask].store(v.to_bits(), Ordering::Relaxed);
         }
@@ -93,7 +110,7 @@ impl Producer {
             s.primed.store(1, Ordering::Relaxed);
         }
         s.head.store(h.wrapping_add(n), Ordering::Release);
-        n / 2
+        n / s.channels
     }
 
     pub fn stats(&self) -> SinkStats {
@@ -116,15 +133,20 @@ impl Consumer {
     pub fn queued_frames(&self) -> usize {
         let h = self.0.head.load(Ordering::Acquire);
         let t = self.0.tail.load(Ordering::Relaxed);
-        h.wrapping_sub(t) / 2
+        h.wrapping_sub(t) / self.0.channels
     }
 
-    /// Fills `out` (interleaved stereo) from the ring; any shortfall is
+    /// Samples per frame.
+    pub fn channels(&self) -> usize {
+        self.0.channels
+    }
+
+    /// Fills `out` (interleaved frames) from the ring; any shortfall is
     /// silence. After the first write, a shortfall counts as one underrun.
     /// Real-time safe: no locks, no allocation.
     pub fn read(&mut self, out: &mut [f32]) {
         let short = self.copy_out(out);
-        self.account(out.len() / 2, short);
+        self.account(out.len() / self.0.channels, short);
     }
 
     /// Plays `frames` frames through `scratch`-sized chunks, calling `f` with
@@ -132,12 +154,13 @@ impl Consumer {
     /// whole request counts as one callback for the statistics, however many
     /// chunks it takes. Real-time safe as long as `f` is.
     pub fn drain(&mut self, frames: usize, scratch: &mut [f32], mut f: impl FnMut(&[f32])) {
-        let chunk = (scratch.len() / 2).max(1) * 2;
-        let mut left = frames * 2;
+        let ch = self.0.channels;
+        let chunk = (scratch.len() / ch).max(1) * ch;
+        let mut left = frames * ch;
         let mut short = 0;
         while left > 0 {
-            let n = left.min(chunk).min(scratch.len());
-            if n < 2 {
+            let n = left.min(chunk).min(scratch.len() / ch * ch);
+            if n < ch {
                 break;
             }
             let out = &mut scratch[..n];
@@ -154,8 +177,8 @@ impl Consumer {
         let s = &*self.0;
         let t = s.tail.load(Ordering::Relaxed);
         let h = s.head.load(Ordering::Acquire);
-        let want = out.len() & !1;
-        let n = want.min(h.wrapping_sub(t)) & !1;
+        let want = out.len() / s.channels * s.channels;
+        let n = want.min(h.wrapping_sub(t)) / s.channels * s.channels;
         for (i, slot) in out[..n].iter_mut().enumerate() {
             *slot = f32::from_bits(s.data[t.wrapping_add(i) & s.mask].load(Ordering::Relaxed));
         }
@@ -170,7 +193,7 @@ impl Consumer {
         if short_samples > 0 && s.primed.load(Ordering::Relaxed) != 0 {
             s.underruns.fetch_add(1, Ordering::Relaxed);
             s.underrun_frames
-                .fetch_add((short_samples / 2) as u64, Ordering::Relaxed);
+                .fetch_add((short_samples / s.channels) as u64, Ordering::Relaxed);
         }
     }
 
@@ -188,9 +211,17 @@ pub trait AudioSink {
     fn queued_frames(&self) -> usize;
     /// Frames of room left.
     fn free_frames(&self) -> usize;
-    /// Queues interleaved stereo samples; returns frames accepted.
+    /// Queues interleaved frames (stereo, or [`crate::objects::frame_width`]
+    /// of [`object_slots`](Self::object_slots) wide); returns frames
+    /// accepted.
     fn write(&mut self, samples: &[f32]) -> usize;
     fn stats(&self) -> SinkStats;
+    /// Object slots each frame carries after the stereo bed: 0 (the
+    /// default) for a stereo sink; more for one that renders positioned
+    /// sound itself (`spatial_out`). The writer mixes to match.
+    fn object_slots(&self) -> usize {
+        0
+    }
     /// Called once per pump so a sink can service device changes. Default: nothing.
     fn maintain(&mut self) {}
     /// Whether a device is playing what is written. A sink that lost its
@@ -217,6 +248,9 @@ impl<T: AudioSink + ?Sized> AudioSink for Box<T> {
     fn stats(&self) -> SinkStats {
         (**self).stats()
     }
+    fn object_slots(&self) -> usize {
+        (**self).object_slots()
+    }
     fn maintain(&mut self) {
         (**self).maintain()
     }
@@ -230,6 +264,7 @@ impl<T: AudioSink + ?Sized> AudioSink for Box<T> {
 /// callback would, keeping everything deterministic.
 pub struct NullSink {
     rate: u32,
+    slots: usize,
     prod: Producer,
     cons: Consumer,
     /// Everything "played", if capture is on.
@@ -238,9 +273,16 @@ pub struct NullSink {
 
 impl NullSink {
     pub fn new(rate: u32, capacity_frames: usize) -> Self {
-        let (prod, cons) = ring(capacity_frames);
+        Self::with_objects(rate, capacity_frames, 0)
+    }
+
+    /// A sink taking `slots` object slots a frame (see
+    /// [`AudioSink::object_slots`]), as a spatial output does.
+    pub fn with_objects(rate: u32, capacity_frames: usize, slots: usize) -> Self {
+        let (prod, cons) = ring_with(capacity_frames, crate::objects::frame_width(slots));
         Self {
             rate,
+            slots,
             prod,
             cons,
             captured: None,
@@ -255,7 +297,7 @@ impl NullSink {
 
     /// Plays `frames` frames as the device would.
     pub fn advance(&mut self, frames: usize) {
-        let mut buf = vec![0.0; frames * 2];
+        let mut buf = vec![0.0; frames * self.cons.channels()];
         self.cons.read(&mut buf);
         if let Some(c) = &mut self.captured {
             c.extend_from_slice(&buf);
@@ -288,10 +330,14 @@ impl AudioSink for NullSink {
     fn stats(&self) -> SinkStats {
         self.prod.stats()
     }
+    fn object_slots(&self) -> usize {
+        self.slots
+    }
 }
 
 /// Renders a [`Mixer`] into an [`AudioSink`], keeping the queue topped up to
-/// a latency target.
+/// a latency target. Stereo only: a sink with object slots is fed by
+/// DirectSound's logical output (`dsound::Output`), which mixes wide.
 pub struct Pump {
     target_frames_ms: u32,
     scratch: Vec<f32>,
@@ -378,6 +424,28 @@ mod tests {
             assert_eq!(out, [v, -v, v + 0.5, -v - 0.5, v, v]);
         }
         assert_eq!(c.stats().underruns, 0);
+    }
+
+    #[test]
+    fn a_wide_ring_moves_whole_frames_across_the_wrap() {
+        // 6 channels in a 32-sample ring: 5 frames, which do not divide it.
+        let (mut p, mut c) = ring_with(4, 6);
+        assert_eq!((p.capacity_frames(), p.channels(), c.channels()), (5, 6, 6));
+        for round in 0..13 {
+            let frames: Vec<f32> = (0..18).map(|i| (round * 100 + i) as f32).collect();
+            // Three frames and a partial one: the partial one is refused.
+            assert_eq!(p.write(&[frames.as_slice(), &[1.0, 2.0]].concat()), 3);
+            assert_eq!((p.queued_frames(), p.free_frames()), (3, 2));
+            let mut out = [9.0; 18];
+            c.read(&mut out);
+            assert_eq!(out.as_slice(), frames.as_slice(), "round {round}");
+        }
+        // Full: only what fits, in whole frames.
+        assert_eq!(p.write(&[0.5; 60]), 5);
+        let mut out = [9.0; 36];
+        c.read(&mut out);
+        assert!(out[..30].iter().all(|v| *v == 0.5) && out[30..].iter().all(|v| *v == 0.0));
+        assert_eq!((c.stats().underruns, c.stats().underrun_frames), (1, 1));
     }
 
     #[test]

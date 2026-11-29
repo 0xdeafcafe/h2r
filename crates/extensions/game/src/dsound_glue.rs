@@ -252,6 +252,9 @@ impl audio::sink::AudioSink for BoxedSink {
     fn stats(&self) -> audio::sink::SinkStats {
         self.0.stats()
     }
+    fn object_slots(&self) -> usize {
+        self.0.object_slots()
+    }
     fn maintain(&mut self) {
         self.0.maintain()
     }

@@ -36,6 +36,14 @@
 //! can underrun on its own. While the side sink is absent or has lost its
 //! device the mixer renders one output and every voice stays on the main
 //! mix: a routed sound is never lost.
+//!
+//! A main sink with object slots (`AudioSink::object_slots`, the macOS
+//! spatial output) gets wide frames under logical pacing: the thread
+//! publishes the sink's frame width once it has opened it, `advance_to`
+//! gives the mixer that many slots and renders `audio::Mixer::render_wide`,
+//! and the queue, the jitter buffer and its rate trim carry every channel
+//! alike (`docs/audio/audio.md`, "Spatial output"). The sample tap still
+//! gets stereo: the wide frames folded down (`audio::objects::downmix`).
 use crate::register::{Hle, StopRecord};
 use crate::state::{Consumer, Lease, Stop};
 #[cfg(feature = "playback")]
@@ -47,7 +55,7 @@ use audio::{
 use audio::sink::{AudioSink, SinkStats};
 use runtime::Runtime;
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -324,8 +332,12 @@ struct Shared {
     rate: AtomicU32,
     started: Instant,
     sink: Mutex<TimedStats<SinkStats>>,
-    /// Logical pacing: rendered interleaved stereo waiting to be played.
+    /// Logical pacing: rendered interleaved frames waiting to be played,
+    /// `width` samples each.
     queue: Mutex<VecDeque<f32>>,
+    /// Samples per frame in `queue`: 2, or the main sink's wide frame. It
+    /// changes only with `queue` locked and cleared.
+    width: AtomicUsize,
     /// A side output was configured.
     side_wanted: bool,
     /// The side sink takes the routed voices: render with a side output.
@@ -372,6 +384,49 @@ impl Shared {
         self.side_rendered
             .fetch_add((block.len() / 2) as u64, Ordering::AcqRel);
     }
+
+    /// Queues a rendered main block of `width`-sample frames (clamped),
+    /// keeping at most `max` frames. A block rendered for another width
+    /// than the queue's (the sink opened while it was on its way) is
+    /// dropped.
+    #[cfg(feature = "playback")]
+    fn push_main(&self, block: &[f32], width: usize, max: usize) {
+        let mut q = self.queue.lock().unwrap_or_else(|e| e.into_inner());
+        let over = if width == self.width.load(Ordering::Acquire) {
+            push_frames(&mut q, block, width, max)
+        } else {
+            (block.len() / width.max(1)) as u64
+        };
+        drop(q);
+        self.note_dropped(over);
+    }
+
+    /// The main sink takes `width`-sample frames from now on: what is
+    /// queued at the old width goes.
+    #[cfg(feature = "playback")]
+    fn set_width(&self, width: usize) {
+        let mut q = self.queue.lock().unwrap_or_else(|e| e.into_inner());
+        if self.width.load(Ordering::Acquire) != width {
+            let dropped = (q.len() / self.width.load(Ordering::Acquire).max(1)) as u64;
+            q.clear();
+            self.width.store(width, Ordering::Release);
+            drop(q);
+            self.note_dropped(dropped);
+        }
+    }
+}
+
+/// `block` as the sample tap wants it: stereo, folded down through
+/// `scratch` when the frames are wide.
+#[cfg(feature = "playback")]
+fn stereo_of<'a>(block: &'a [f32], width: usize, scratch: &'a mut Vec<f32>) -> &'a [f32] {
+    if width == 2 {
+        return block;
+    }
+    scratch.clear();
+    scratch.resize(block.len() / width * 2, 0.0);
+    audio::objects::downmix(block, width, scratch);
+    scratch
 }
 
 /// The logical grid [`Output::advance_to`] renders on.
@@ -381,6 +436,8 @@ struct Grid {
     done: u64,
     rate: u32,
     max_queued: usize,
+    /// Object slots the mixer was given for the main sink.
+    slots: usize,
 }
 
 #[cfg(feature = "playback")]
@@ -432,17 +489,19 @@ impl Output {
         let max = grid.lock().unwrap_or_else(|e| e.into_inner()).max_queued;
         let shared = Arc::clone(&self.shared);
         let tap = Arc::clone(&self.tap);
+        let mut stereo = Vec::new();
         self.mix = Some(MixThread::spawn(
             mix_thread::DEPTH,
             Box::new(move |block, side| {
+                // Every logical block is one quantum.
+                let width = block.len() / QUANTUM as usize;
                 if let Some(tap) = tap.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
-                    tap(block);
+                    tap(stereo_of(block, width, &mut stereo));
                 }
                 if let Some(side) = side {
                     shared.push_side(side, max);
                 }
-                let over = push_queue(&shared.queue, block, max);
-                shared.note_dropped(over);
+                shared.push_main(block, width, max);
             }),
         ));
     }
@@ -534,9 +593,13 @@ impl Output {
             return Ok(0);
         }
         #[cfg(feature = "playback")]
-        let mut samples = (!self.clock_only).then_some({
-            ([0.0f32; 2 * QUANTUM as usize], [0.0f32; 2 * QUANTUM as usize])
+        let width = self.follow_sink_width(&mut g);
+        #[cfg(feature = "playback")]
+        let mut samples = (!self.clock_only).then(|| {
+            (vec![0.0f32; width * QUANTUM as usize], [0.0f32; 2 * QUANTUM as usize])
         });
+        #[cfg(feature = "playback")]
+        let mut stereo = Vec::new();
         while g.done + QUANTUM <= due {
             let mut gate = self.shared.gate();
             if !gate.open() {
@@ -558,7 +621,7 @@ impl Output {
                         // behind the jobs before it.
                         self.hle.render_leased(
                             &self.runtime,
-                            block,
+                            &mut block[..],
                             side_live.then_some(&mut side[..]),
                             &self.lease,
                         )?;
@@ -580,19 +643,18 @@ impl Output {
                 let side_live = self.shared.side_live.load(Ordering::Acquire);
                 self.hle.render_leased(
                     &self.runtime,
-                    block,
+                    &mut block[..],
                     side_live.then_some(&mut side[..]),
                     &self.lease,
                 )?;
                 drop(gate);
                 if let Some(tap) = self.tap.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
-                    tap(block);
+                    tap(stereo_of(block, width, &mut stereo));
                 }
                 if side_live {
                     self.shared.push_side(side, g.max_queued);
                 }
-                let over = push_queue(&self.shared.queue, block, g.max_queued);
-                self.shared.note_dropped(over);
+                self.shared.push_main(block, width, g.max_queued);
             } else {
                 self.hle.advance_audio_leased(&self.runtime, QUANTUM, &self.lease)?;
             }
@@ -603,6 +665,25 @@ impl Output {
             self.shared.rendered.fetch_add(QUANTUM, Ordering::AcqRel);
         }
         Ok(rendered)
+    }
+
+    /// Gives the mixer the object slots the main sink's frames carry, once
+    /// the output thread has published them, and returns the frame width
+    /// to render at. Blocks already on their way at the old width are
+    /// dropped by [`Shared::push_main`].
+    #[cfg(feature = "playback")]
+    fn follow_sink_width(&self, g: &mut Grid) -> usize {
+        let width = self.shared.width.load(Ordering::Acquire);
+        let slots = audio::objects::slots_of(width).unwrap_or(0);
+        if slots != g.slots && !self.clock_only {
+            let mixer = Arc::clone(self.hle.direct_sound().mixer());
+            mixer
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .set_object_slots(slots);
+            g.slots = slots;
+        }
+        audio::objects::frame_width(g.slots)
     }
 
     /// Stops all guest work: waits for a completion step in progress, and
@@ -651,6 +732,8 @@ impl Output {
             rate,
             // Keep: the loading output's setting.
             max_queued: _,
+            // Host output layout, set from the sink.
+            slots: _,
         } = &*g;
         let mut w = snapshot::codec::Writer::new();
         w.u64(*origin).u64(*done).u32(*rate);
@@ -761,6 +844,7 @@ impl Hle {
             started: Instant::now(),
             sink: Mutex::new(TimedStats::default()),
             queue: Mutex::new(VecDeque::new()),
+            width: AtomicUsize::new(2),
             side_wanted: side.is_some(),
             side_live: AtomicBool::new(false),
             side_queue: Mutex::new(VecDeque::new()),
@@ -782,6 +866,7 @@ impl Hle {
                     done: 0,
                     rate: mixer_rate,
                     max_queued: 0,
+                    slots: 0,
                 })))
             }
             Pacing::Logical {
@@ -795,6 +880,7 @@ impl Hle {
                     done: 0,
                     rate: mixer_rate,
                     max_queued: logical_queue_limit(max_queued, playout, mixer_rate),
+                    slots: 0,
                 })),
             ),
         };
@@ -803,7 +889,7 @@ impl Hle {
             let _ = (period, open);
             let Pacing::Completions { origin } = pacing;
             shared.rate.store(mixer_rate, Ordering::Release);
-            let grid = Grid { origin, done: 0, rate: mixer_rate, max_queued: 0 };
+            let grid = Grid { origin, done: 0, rate: mixer_rate, max_queued: 0, slots: 0 };
             (None, Some(Mutex::new(grid)))
         };
         #[cfg(feature = "playback")]
@@ -820,6 +906,9 @@ impl Hle {
                         Mode::Device(_) => None,
                     };
                     let side = side.map(|s| Side::open(s, Arc::clone(&sh), playout));
+                    if let Mode::Logical(..) = mode {
+                        sh.set_width(audio::objects::frame_width(sink.object_slots()));
+                    }
                     match mode {
                         Mode::Device(ms) => run_device(hle, rt, sink, side, period, ms, sh),
                         Mode::Logical(rate, playout) => {
@@ -873,6 +962,8 @@ fn run_device<S: AudioSink>(
     target_latency_ms: u32,
     shared: Arc<Shared>,
 ) {
+    // The pump renders stereo: device pacing is for stereo sinks.
+    debug_assert_eq!(sink.object_slots(), 0, "device pacing feeds a stereo sink");
     let mixer = Arc::clone(hle.direct_sound().mixer());
     let mut pump = RingPump::new(target_latency_ms);
     let mut side_block = Vec::new();
@@ -929,6 +1020,7 @@ fn run_logical<S: AudioSink>(
     shared: Arc<Shared>,
 ) {
     let mut feed = Feed::new(playout);
+    feed.width = shared.width.load(Ordering::Acquire);
     let mut last = std::time::Instant::now();
     while !shared.stop.load(Ordering::Acquire) {
         std::thread::sleep(period);
@@ -968,11 +1060,13 @@ fn run_logical<S: AudioSink>(
     }
 }
 
-/// Moves queued interleaved stereo at one rate into a sink at its own,
-/// through a jitter buffer when it has a [`Playout`].
+/// Moves queued interleaved frames (`width` samples each, stereo unless the
+/// sink takes objects) at one rate into a sink at its own, through a jitter
+/// buffer when it has a [`Playout`].
 #[cfg(feature = "playback")]
 #[derive(Default)]
 struct Feed {
+    width: usize,
     resampler: Option<(u32, LinearResampler)>,
     out: Vec<f32>,
     input: Vec<f32>,
@@ -1001,6 +1095,7 @@ struct Jitter {
 impl Feed {
     fn new(playout: Option<Playout>) -> Self {
         Self {
+            width: 2,
             playout,
             jitter: Jitter {
                 target_ms: playout.map_or(0.0, |p| f64::from(p.target_ms)),
@@ -1032,7 +1127,7 @@ impl Feed {
         let nominal = f64::from(rate) / f64::from(to);
         let mut step = nominal;
         if let Some(p) = self.playout {
-            let queued = queue.lock().unwrap_or_else(|e| e.into_inner()).len() / 2;
+            let queued = queue.lock().unwrap_or_else(|e| e.into_inner()).len() / self.width;
             let fill_ms = sink.queued_frames() as f64 * 1000.0 / f64::from(to)
                 + queued as f64 * 1000.0 / f64::from(rate);
             let stats = sink.stats();
@@ -1087,8 +1182,8 @@ impl Feed {
         self.input.clear();
         {
             let mut q = queue.lock().unwrap_or_else(|e| e.into_inner());
-            let n = take.min(q.len() / 2);
-            self.input.extend(q.drain(..2 * n));
+            let n = take.min(q.len() / self.width);
+            self.input.extend(q.drain(..self.width * n));
         }
         if self.input.is_empty() {
             return 0;
@@ -1099,7 +1194,7 @@ impl Feed {
             &self.input
         } else {
             if self.resampler.as_ref().is_none_or(|(r, _)| *r != to) {
-                self.resampler = Some((to, LinearResampler::new(2, rate, to)));
+                self.resampler = Some((to, LinearResampler::new(self.width, rate, to)));
             }
             let r = &mut self.resampler.as_mut().unwrap().1;
             r.set_step(step);
@@ -1107,7 +1202,7 @@ impl Feed {
             &self.out
         };
         let taken = sink.write(samples);
-        (samples.len() / 2).saturating_sub(taken) as u64
+        (samples.len() / self.width).saturating_sub(taken) as u64
     }
 }
 
@@ -1206,13 +1301,20 @@ fn logical_queue_limit(max_queued: Duration, playout: Option<Playout>, rate: u32
 
 /// Queues rendered interleaved stereo (clamped), keeping at most `max`
 /// frames; returns the oldest frames dropped to make room.
-#[cfg(feature = "playback")]
+#[cfg(all(test, feature = "playback"))]
 fn push_queue(queue: &Mutex<VecDeque<f32>>, block: &[f32], max: usize) -> u64 {
-    let mut q = queue.lock().unwrap_or_else(|e| e.into_inner());
+    push_frames(&mut queue.lock().unwrap_or_else(|e| e.into_inner()), block, 2, max)
+}
+
+/// Queues `block`'s `width`-sample frames (clamped: an object's direction
+/// is a unit vector, so it survives), keeping at most `max` frames; returns
+/// the oldest frames dropped to make room.
+#[cfg(feature = "playback")]
+fn push_frames(q: &mut VecDeque<f32>, block: &[f32], width: usize, max: usize) -> u64 {
     q.extend(block.iter().map(|v| v.clamp(-1.0, 1.0)));
-    let over = (q.len() / 2).saturating_sub(max);
+    let over = (q.len() / width).saturating_sub(max);
     if over > 0 {
-        q.drain(..2 * over);
+        q.drain(..width * over);
     }
     over as u64
 }
@@ -1585,5 +1687,39 @@ mod sim {
         assert!(o.discontinuities <= 2 * o.starves, "{o:?}");
         assert_eq!(o.dropped, 0, "{o:?}");
         assert!(o.mean_fill_ms < 160.0, "{o:?}");
+    }
+
+    #[test]
+    fn wide_frames_keep_every_channel_through_the_queue_and_the_rate_change() {
+        // One object slot: bed, signal, direction.
+        let width = audio::objects::frame_width(1);
+        let rate = 1000;
+        let queue = Mutex::new(VecDeque::new());
+        let frames: Vec<f32> = (0..40)
+            .flat_map(|i| {
+                let v = i as f32 / 100.0;
+                [v, -v, 0.5, 0.6, 0.0, 0.8]
+            })
+            .collect();
+        {
+            let mut q = queue.lock().unwrap();
+            assert_eq!(push_frames(&mut q, &frames, width, 64), 0);
+            // Past the limit the oldest whole frames go.
+            assert_eq!(push_frames(&mut q, &frames, width, 64), 16);
+            assert_eq!(q.len(), 64 * width);
+        }
+        // A device at twice the rate: every channel resampled alike.
+        let mut sink = audio::NullSink::with_objects(2 * rate, 4096, 1).capture();
+        let mut feed = Feed::new(None);
+        feed.width = width;
+        assert_eq!(feed.play(&mut sink, &queue, rate), 0);
+        let queued = sink.queued_frames();
+        assert!(queued > 100, "{queued}");
+        sink.advance(queued);
+        for f in sink.captured().chunks_exact(width) {
+            assert!((f[0] + f[1]).abs() < 1e-6, "{f:?}");
+            assert!((f[2] - 0.5).abs() < 1e-6 && (f[3] - 0.6).abs() < 1e-6, "{f:?}");
+            assert!(f[4].abs() < 1e-6 && (f[5] - 0.8).abs() < 1e-6, "{f:?}");
+        }
     }
 }
