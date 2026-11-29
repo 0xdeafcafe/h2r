@@ -1,13 +1,18 @@
 //! Line geometry from the loaded scenario and active structure BSP.
 //! Field layouts are in tags' sbsp definition and the H2 scenario writer in
 //! h1campaign/src/scenario.rs (trigger_volumes and the kill-trigger list).
+//! Starting locations and netgame flags are `map::scenario_layout`'s
+//! blocks; the nav lines are the BSP's pathfinding links
+//! (`tags::pathfinding`, docs/formats/pathfinding.md).
 use std::collections::HashSet;
 use std::io::{Read, Seek};
 
 use agent_proto::debug::View;
 use map::{FourCC, Map, TagId};
 use tags::collision::{BSP_STRIDES, Bsp};
+use map::scenario_layout::{self as layout, BlockKind};
 use tags::geometry::{RawSource, Section, TagView};
+use tags::pathfinding::{Link as NavLink, PathfindingData};
 use tags::structure::{
     GeometryHeader, InstancedGeometryDefinition, InstancedGeometryInstance, StructureRender,
 };
@@ -37,6 +42,9 @@ pub struct StaticViews {
     pub(super) kill_volumes: Vec<Edge>,
     pub(super) barriers: Vec<Edge>,
     pub(super) collision: Vec<Edge>,
+    pub(super) spawns: Vec<Edge>,
+    pub(super) flags: Vec<Edge>,
+    pub(super) nav: Vec<Edge>,
     /// The structure BSP's datum, and how many of `collision` and
     /// `barriers` (their first ones) are its level collision rather than
     /// its instances': what a live collision commit replaces
@@ -59,6 +67,7 @@ impl StaticViews {
         let scenario = TagView::new(&bytes, base);
         let mut out = Self::default();
         out.volumes(&scenario);
+        out.markers(&scenario);
         let structure = (|| {
             let bsps = rows(&scenario, 0x210, 0x44)?;
             let row = bsps
@@ -72,12 +81,23 @@ impl StaticViews {
             Ok((id, bytes, base))
         })();
         match structure {
-            Ok((id, bytes, base)) => out.structure(id, &bytes, base, raw),
+            Ok((id, bytes, base)) => {
+                out.structure(id, &bytes, base, raw);
+                match PathfindingData::read(map, id) {
+                    Ok(Some(pf)) => out.nav = nav_edges(&pf.vertices, &pf.links),
+                    Ok(None) => out.failed(
+                        &[View::Nav],
+                        &Error::Invalid("this BSP has no AI pathfinding data"),
+                    ),
+                    Err(error) => out.failed(&[View::Nav], &error),
+                }
+            }
             Err(error) => out.failed(
                 &[
                     View::GeometryEdges,
                     View::CollisionGeometry,
                     View::InvisibleBarriers,
+                    View::Nav,
                 ],
                 &error,
             ),
@@ -128,6 +148,37 @@ impl StaticViews {
                 }
             }
             Err(error) => self.failed(&[View::KillVolumes], &error),
+        }
+    }
+
+    /// The starting locations and netgame flags, each as a small glyph at
+    /// its position turned to its facing.
+    fn markers(&mut self, scenario: &TagView<'_>) {
+        for (kind, view) in [
+            (BlockKind::StartingLocations, View::SpawnPoints),
+            (BlockKind::NetgameFlags, View::NetgameFlags),
+        ] {
+            let block = layout::block(kind);
+            let rows = match rows(scenario, block.offset as usize, block.stride as usize) {
+                Ok(rows) => rows,
+                Err(error) => {
+                    self.failed(&[view], &error);
+                    continue;
+                }
+            };
+            let out = if view == View::SpawnPoints { &mut self.spawns } else { &mut self.flags };
+            for row in rows {
+                if out.len() + 16 > MAX_LINES {
+                    break;
+                }
+                let position: Point = std::array::from_fn(|i| f32::from_bits(u32_at(row, 4 * i)));
+                let facing = f32::from_bits(u32_at(row, 0xc));
+                out.extend(if view == View::SpawnPoints {
+                    spawn_glyph(position, facing)
+                } else {
+                    flag_glyph(position, facing)
+                });
+            }
         }
     }
 
@@ -463,6 +514,66 @@ fn box_edges(origin: Point, forward: Point, up: Point, size: Point) -> Option<Ve
         }
     }
     Some(edges)
+}
+
+/// A spawn point: a diamond on the ground, a post and an arrow along the
+/// facing at chest height. Nothing for a non-finite position or facing.
+fn spawn_glyph(at: Point, facing: f32) -> Vec<Edge> {
+    const RADIUS: f32 = 0.25;
+    const HEIGHT: f32 = 0.5;
+    if !at.iter().chain([&facing]).all(|v| v.is_finite()) {
+        return Vec::new();
+    }
+    let (s, c) = facing.sin_cos();
+    let along = |d: f32, side: f32, up: f32| -> Point {
+        [at[0] + c * d - s * side, at[1] + s * d + c * side, at[2] + up]
+    };
+    let diamond = [along(RADIUS, 0.0, 0.0), along(0.0, RADIUS, 0.0), along(-RADIUS, 0.0, 0.0), along(0.0, -RADIUS, 0.0)];
+    let mut edges: Vec<Edge> = (0..4).map(|i| [diamond[i], diamond[(i + 1) % 4]]).collect();
+    let top = along(0.0, 0.0, HEIGHT);
+    let tip = along(2.0 * RADIUS, 0.0, HEIGHT);
+    edges.push([at, top]);
+    edges.push([top, tip]);
+    edges.push([tip, along(1.4 * RADIUS, 0.4 * RADIUS, HEIGHT)]);
+    edges.push([tip, along(1.4 * RADIUS, -0.4 * RADIUS, HEIGHT)]);
+    edges
+}
+
+/// A netgame flag: a pole with a pennant flying towards the facing, and a
+/// short tick on the ground along it.
+fn flag_glyph(at: Point, facing: f32) -> Vec<Edge> {
+    const POLE: f32 = 1.0;
+    const PENNANT: f32 = 0.5;
+    if !at.iter().chain([&facing]).all(|v| v.is_finite()) {
+        return Vec::new();
+    }
+    let (s, c) = facing.sin_cos();
+    let along = |d: f32, up: f32| -> Point { [at[0] + c * d, at[1] + s * d, at[2] + up] };
+    let top = along(0.0, POLE);
+    let low = along(0.0, POLE - PENNANT);
+    let point = along(PENNANT, POLE - PENNANT / 2.0);
+    vec![
+        [at, top],
+        [top, point],
+        [point, low],
+        [along(-0.25, 0.0), along(0.5, 0.0)],
+    ]
+}
+
+/// One line per pathfinding link: the sector outlines, each shared edge
+/// once. Links naming a missing vertex, and non-finite or empty ones, are
+/// skipped.
+fn nav_edges(vertices: &[Point], links: &[NavLink]) -> Vec<Edge> {
+    links
+        .iter()
+        .filter_map(|link| {
+            let a = *vertices.get(usize::from(link.vertex1))?;
+            let b = *vertices.get(usize::from(link.vertex2))?;
+            let edge = [a, b];
+            (a != b && edge.as_flattened().iter().all(|n| n.is_finite())).then_some(edge)
+        })
+        .take(MAX_LINES)
+        .collect()
 }
 
 fn render_edges(section: &Section) -> Result<Vec<Edge>> {

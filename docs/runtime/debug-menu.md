@@ -239,6 +239,9 @@ camera. Hidden edges draw at full strength.
 | Collision geometry (orange) | Edges of the active BSP's collision surfaces and its placed instance collision surfaces. |
 | Hitboxes (violet) | Selected object collision permutations transformed by their current node matrices, plus supported live rigid-body shapes. The physics outlines cover boxes, spheres, pills, convex hulls and the active biped capsule. |
 | Traces (yellow) | The start and requested endpoint of each completed world collision query, with a three-axis cross at the engine's returned hit. Misses draw a dashed line. |
+| Spawn points (cyan) | Each scenario starting location: a diamond on the ground, a post and an arrow along its facing (`map::scenario_layout`'s `starting_locations`). |
+| Netgame flags (gold) | Each scenario netgame flag: a pole with a pennant towards its facing, whatever its type (`netgame_flags`). |
+| Nav (mint) | One line per AI pathfinding link of the active BSP: its sectors' outlines (`tags::pathfinding`). A BSP with no pathfinding data, as on the multiplayer maps, says so in the row's reason. |
 
 The host caches static geometry by map and BSP. Each static layer stores up
 to 131,072 lines. Object-attached trigger volumes need the live marker's

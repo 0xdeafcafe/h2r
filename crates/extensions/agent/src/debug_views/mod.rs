@@ -80,7 +80,7 @@ pub trait DebugMaps: Sync + Send {
 
 #[derive(Clone, Copy)]
 struct Options {
-    enabled: [bool; 7],
+    enabled: [bool; View::COUNT],
     range: u16,
     trace_ticks: u16,
 }
@@ -88,7 +88,7 @@ struct Options {
 impl Default for Options {
     fn default() -> Self {
         Self {
-            enabled: [false; 7],
+            enabled: [false; View::COUNT],
             range: 48,
             trace_ticks: 30,
         }
@@ -122,7 +122,7 @@ struct Frame {
     checksum: Option<u32>,
     models: Option<Arc<Hitboxes>>,
     history: Vec<CollisionTrace>,
-    issues: [Option<String>; 7],
+    issues: [Option<String>; View::COUNT],
 }
 
 #[derive(Default)]
@@ -200,7 +200,10 @@ impl DebugViews {
                             View::KillVolumes => &bsp.kill_volumes,
                             View::InvisibleBarriers => &bsp.barriers,
                             View::CollisionGeometry => &bsp.collision,
-                            _ => unreachable!(),
+                            View::SpawnPoints => &bsp.spawns,
+                            View::NetgameFlags => &bsp.flags,
+                            View::Nav => &bsp.nav,
+                            View::Hitboxes | View::Traces => unreachable!(),
                         };
                         image.add(view, select(edges, &eyes, range, MAX_LINES));
                     }

@@ -17,10 +17,17 @@ pub enum View {
     CollisionGeometry,
     Hitboxes,
     Traces,
+    /// Player starting locations: a post, a base and the facing arrow.
+    SpawnPoints,
+    /// Netgame flags: a pole and a pennant towards the facing.
+    NetgameFlags,
+    /// The active BSP's AI pathfinding sectors, as their links.
+    Nav,
 }
 
 impl View {
-    pub const ALL: [Self; 7] = [
+    pub const COUNT: usize = 10;
+    pub const ALL: [Self; Self::COUNT] = [
         Self::GeometryEdges,
         Self::TriggerVolumes,
         Self::KillVolumes,
@@ -28,7 +35,26 @@ impl View {
         Self::CollisionGeometry,
         Self::Hitboxes,
         Self::Traces,
+        Self::SpawnPoints,
+        Self::NetgameFlags,
+        Self::Nav,
     ];
+
+    /// The `debug.view` name (its serde name).
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::GeometryEdges => "geometry_edges",
+            Self::TriggerVolumes => "trigger_volumes",
+            Self::KillVolumes => "kill_volumes",
+            Self::InvisibleBarriers => "invisible_barriers",
+            Self::CollisionGeometry => "collision_geometry",
+            Self::Hitboxes => "hitboxes",
+            Self::Traces => "traces",
+            Self::SpawnPoints => "spawn_points",
+            Self::NetgameFlags => "netgame_flags",
+            Self::Nav => "nav",
+        }
+    }
 
     pub fn label(self) -> &'static str {
         match self {
@@ -39,6 +65,9 @@ impl View {
             Self::CollisionGeometry => "Collision geometry",
             Self::Hitboxes => "Hitboxes",
             Self::Traces => "Traces",
+            Self::SpawnPoints => "Spawn points",
+            Self::NetgameFlags => "Netgame flags",
+            Self::Nav => "Nav (AI pathfinding)",
         }
     }
 
@@ -51,6 +80,9 @@ impl View {
             Self::CollisionGeometry => [1.0, 0.7, 0.18],
             Self::Hitboxes => [0.74, 0.48, 1.0],
             Self::Traces => [1.0, 1.0, 0.56],
+            Self::SpawnPoints => [0.3, 0.9, 1.0],
+            Self::NetgameFlags => [1.0, 0.86, 0.2],
+            Self::Nav => [0.55, 0.95, 0.75],
         }
     }
 }
@@ -97,6 +129,9 @@ mod tests {
             json!({"name":"kill_volumes","on":true}),
             json!({"range":20}),
             json!({"trace_ticks":42}),
+            json!({"name":"spawn_points","on":true}),
+            json!({"name":"netgame_flags","on":false}),
+            json!({"name":"nav","on":true}),
         ] {
             assert_eq!(
                 to_value(from_value::<ViewParams>(p.clone()).unwrap()).unwrap(),
@@ -111,6 +146,14 @@ mod tests {
             json!({"through_walls":true}),
         ] {
             assert!(from_value::<ViewParams>(p).is_err());
+        }
+    }
+
+    #[test]
+    fn every_view_is_listed_once_under_its_serde_name() {
+        for (i, view) in View::ALL.into_iter().enumerate() {
+            assert_eq!(view as usize, i);
+            assert_eq!(to_value(view).unwrap(), json!(view.name()));
         }
     }
 }
