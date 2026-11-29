@@ -165,6 +165,7 @@ follow [meta/docs-style.md](meta/docs-style.md).
 - [relighting-review.md](graphics/relighting-review.md): bake one lamp on the owner’s disc and compare three captures from a pinned frame
 - [dynamic-lighting.md](graphics/dynamic-lighting.md): design (investigation) for an opt-in live sun over the baked lightmaps: what lighting data the disc holds, the approaches with costs on an M3 at 4x, the offline lightmap split, what FrameScene carries, and the slices
 - [live-gi.md](graphics/live-gi.md): design for the `dynamic` mode's indirect light computed every sim tick: the technique choice with costs on an M3 at 4x, wgpu's Metal ray queries as built, transport traced offline and relit live, the fit to the retail lightmap and the fill, objects, leaks and caches, the engine shared with E3 lighting, the slices and the go or stop checkpoint
+- [graphics-options.md](graphics/graphics-options.md): design for the Graphics page's rows (Lighting, Shadows, Reflections, Anti-Aliasing, Texture Filtering, Ambient Occlusion, a preset): techniques, stages, costs on an M3 at 4x, slices
 
 ## Audio and movies (`audio/`)
 
