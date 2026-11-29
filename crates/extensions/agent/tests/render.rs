@@ -35,6 +35,7 @@ fn walk(present: u64) {
         tick: 1,
         present,
         lighting: CaptureLighting::Retail,
+        options: Default::default(),
         scene_hash: String::new(),
         passes: 0,
         draws: 0,

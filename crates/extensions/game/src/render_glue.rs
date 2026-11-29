@@ -62,6 +62,7 @@ pub fn install_game(
     presenter: gfx::Presenter,
     output: crate::run_opts::NativeSize,
     fps: FrameRate,
+    options: LiveOptions,
     locked: bool,
     profile: film::RenderHooks,
 ) -> anyhow::Result<Installed> {
@@ -79,7 +80,7 @@ pub fn install_game(
     crate::native_world_glue::set_render_device(ctx.device.clone(), ctx.queue.clone());
     let renderer = native_render::Renderer::new(ctx, output());
     let display = native_render::frame_graph::display_rate::Display::new(fps);
-    let owner = native_render::FrameOwner::new(renderer, presenter, frames, display);
+    let owner = native_render::FrameOwner::new(renderer, presenter, frames, display).with_options(options);
     let captures = owner.captures();
     let _ = CAPTURES.set(Mutex::new(captures));
     // Whole-frame `render.capture`: the frame owner reads presents back
@@ -125,7 +126,21 @@ static CAPTURES: std::sync::OnceLock<Mutex<std::sync::mpsc::Sender<native_render
 #[cfg(feature = "gpu")]
 pub fn capture(size: (u32, u32)) -> Option<native_render::gpu::Image> {
     let (reply, answer) = std::sync::mpsc::channel();
-    CAPTURES.get()?.lock().unwrap_or_else(|e| e.into_inner()).send(native_render::frame_owner::Capture { size, reply }).ok()?;
+    CAPTURES.get()?.lock().unwrap_or_else(|e| e.into_inner()).send(native_render::frame_owner::Capture { size, options: None, reply }).ok()?;
+    answer.recv().ok().flatten()
+}
+
+/// [`capture`] drawn with `options` in place of the live ones
+/// (`render.capture {options}`, docs/graphics/graphics-options.md).
+#[cfg(feature = "gpu")]
+pub fn capture_with(size: (u32, u32), options: native_render::RenderOptions) -> Option<native_render::gpu::Image> {
+    let (reply, answer) = std::sync::mpsc::channel();
+    CAPTURES
+        .get()?
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .send(native_render::frame_owner::Capture { size, options: Some(options), reply })
+        .ok()?;
     answer.recv().ok().flatten()
 }
 
@@ -234,6 +249,45 @@ pub fn protected_readbacks(network: bool, film: bool, lockstep: bool) -> bool {
 #[cfg(feature = "gpu")]
 /// The frame-rate setting as a display rate, read at every present.
 pub type FrameRate = Box<dyn Fn() -> frame_scene::pace::Rate + Send>;
+
+#[cfg(feature = "gpu")]
+/// The Graphics rows as the renderer's options, read at the start of each
+/// render turn (`native_render::frame_owner::Options`).
+pub type LiveOptions = native_render::frame_owner::Options;
+
+#[cfg(feature = "gpu")]
+/// The Graphics rows (`crate::graphics_options`, docs/graphics/graphics-options.md)
+/// for the frame owner: with a store, the rows' live values, so a change
+/// lands between frames; without one, the variables read once. A value
+/// that is not one of the rows' names panics by name. The relight review
+/// values of `H2_LIGHTING` are launch values with no row, so they stay as
+/// the launch set them.
+pub fn render_options(settings: Option<&Arc<settings::Store>>) -> Result<LiveOptions, String> {
+    let launch = native_render::RenderOptions::from_env()?;
+    let Some(store) = settings else {
+        return Ok(Box::new(move || launch));
+    };
+    crate::graphics_options::install(store);
+    let rows: Vec<(&'static str, &'static settings::Def, settings::Setting<u32>)> = crate::graphics_options::ROWS
+        .iter()
+        .map(|(field, def)| (*field, *def, store.handle::<u32>(def.key)))
+        .collect();
+    Ok(Box::new(move || {
+        let mut options = launch;
+        for (field, def, value) in &rows {
+            let value = i64::from(value.get());
+            let name = crate::graphics_options::choice_name(def, value)
+                .unwrap_or_else(|| panic!("render options: {}: {value} is not one of its values", def.key));
+            // The relight arms are launch values: the Lighting row stays at
+            // Retail beside them.
+            if *field == "lighting" && launch.lighting.is_relight() {
+                continue;
+            }
+            options.apply(field, name).unwrap_or_else(|e| panic!("render options: {e}"));
+        }
+        options
+    }))
+}
 
 #[cfg(feature = "gpu")]
 /// The Frame Rate row (`graphics.fps`, `H2_FPS`, `--fps`) for the frame

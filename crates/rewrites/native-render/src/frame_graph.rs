@@ -26,7 +26,7 @@ use frame_types::{Slot, SlotAt, TargetRef};
 use gfx::Clear;
 use gfx::external::{ExternalAttachments, ExternalDraws, TargetCopy};
 
-use crate::lighting::Lighting;
+use crate::options::RenderOptions;
 use crate::program::ViewInputs;
 use crate::stage::{Frame, FrameOp, Stage, StageWork};
 pub use observe::{DrawNote, Observe, Snapshot, WalkObserver};
@@ -36,7 +36,8 @@ pub use targets::{GUEST, Target, Targets};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FrameReport {
     pub id: SceneId,
-    pub lighting: Lighting,
+    /// The options the frame was drawn with.
+    pub options: RenderOptions,
     /// Stages recorded, the graph's own included.
     pub stages: u32,
     pub draws: u64,
@@ -194,7 +195,7 @@ pub(crate) struct Gpu<'a> {
 struct Walk<'a, 'g> {
     gpu: &'a Gpu<'g>,
     targets: &'a mut Targets,
-    lighting: Lighting,
+    options: RenderOptions,
     encoder: wgpu::CommandEncoder,
     arena: gfx::ring::SubmissionUploads,
     written: HashMap<(wgpu::Buffer, u64), Vec<u8>>,
@@ -216,17 +217,17 @@ struct Watch {
 }
 
 impl<'a, 'g> Walk<'a, 'g> {
-    fn new(gpu: &'a Gpu<'g>, targets: &'a mut Targets, lighting: Lighting, id: SceneId, observer: Option<Box<dyn WalkObserver>>) -> Self {
+    fn new(gpu: &'a Gpu<'g>, targets: &'a mut Targets, options: RenderOptions, id: SceneId, observer: Option<Box<dyn WalkObserver>>) -> Self {
         let recording = observer.as_ref().is_some_and(|o| o.recording());
         Self {
             gpu,
             targets,
-            lighting,
+            options,
             encoder: gpu.device.create_command_encoder(&Default::default()),
             arena: gpu.uploads.begin(),
             written: HashMap::new(),
             bound: (TargetRef::SceneColour, TargetRef::SceneDepth),
-            report: FrameReport { id, lighting, stages: 0, draws: 0, render_passes: 0, submits: 0 },
+            report: FrameReport { id, options, stages: 0, draws: 0, render_passes: 0, submits: 0 },
             watch: Watch { observer, recording, run: None, passes: 0, stage: None },
         }
     }
@@ -359,7 +360,7 @@ impl<'a, 'g> Walk<'a, 'g> {
     }
 
     fn stage(&mut self, slot: SlotAt, stage: &mut dyn Stage, view: &dyn Fn(SlotAt, (u32, u32)) -> ViewInputs) {
-        if stage.lighting_only().is_some_and(|m| m != self.lighting) {
+        if stage.lighting_only().is_some_and(|m| m != self.options.lighting) {
             return;
         }
         let (colour, depth) = self.bound;
@@ -387,7 +388,7 @@ impl<'a, 'g> Walk<'a, 'g> {
             slots: Vec::new(),
             stages: [None, None, None, None],
             single_display: true,
-            lighting: self.lighting,
+            lighting: self.options.lighting,
             copy: TargetCopy::Display,
         };
         let inputs = view(slot, c.size);
@@ -530,16 +531,17 @@ pub(crate) fn walk(
     targets: &mut Targets,
     frame: &mut Frame,
     cameras: &Cameras,
-    lighting: Lighting,
+    options: RenderOptions,
 ) -> FrameReport {
-    if lighting == Lighting::E3 {
-        unimplemented!("frame graph: E3 sun tiles and cone shadows, which read the guest's object shadows");
+    // A value whose stage is not built is named, never drawn as retail.
+    if let Some(what) = options.unbuilt() {
+        unimplemented!("frame graph: {what}");
     }
     let Frame { scene, ops, observe, .. } = frame;
-    let observer = observe.take().map(|make| make(scene.id, lighting));
+    let observer = observe.take().map(|make| make(scene.id, options));
     let mut extra = graph_stages(ops, cameras, scene);
     let view = |slot: SlotAt, size: (u32, u32)| view_inputs(cameras, slot, size);
-    let mut walk = Walk::new(gpu, targets, lighting, scene.id, observer);
+    let mut walk = Walk::new(gpu, targets, options, scene.id, observer);
     // The graph opens every frame on the scene's targets, cleared: no
     // guest view setup binds or clears them (`render_bridge::one_frame`).
     let (colour, depth) = FRAME_TARGETS;
@@ -566,11 +568,11 @@ pub(crate) fn capture(
     ctx: &gfx::GfxContext,
     frame: &mut Frame,
     scale: crate::render_scale::RenderScale,
-    lighting: Lighting,
+    options: RenderOptions,
 ) -> CapturedFrame {
     let mut targets = Targets::new(scale);
     let cameras = Cameras::of(&frame.scene, None);
-    let report = walk(gpu, &mut targets, frame, &cameras, lighting);
+    let report = walk(gpu, &mut targets, frame, &cameras, options);
     let colour = targets.get(gpu.device, TargetRef::SceneColour).expect("scene colour");
     let rgba = gfx::readback::read_texture(ctx, &colour.texture, wgpu::TextureAspect::All, 4, colour.size);
     CapturedFrame {

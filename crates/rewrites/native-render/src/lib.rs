@@ -146,6 +146,8 @@ pub mod program;
 #[cfg(feature = "gpu")]
 pub mod lighting;
 #[cfg(feature = "gpu")]
+pub mod options;
+#[cfg(feature = "gpu")]
 pub mod render_scale;
 #[cfg(feature = "gpu")]
 pub mod renderer;
@@ -203,6 +205,8 @@ pub use scene_extract::layer_sort;
 
 #[cfg(feature = "gpu")]
 pub use lighting::Lighting;
+#[cfg(feature = "gpu")]
+pub use options::RenderOptions;
 #[cfg(feature = "gpu")]
 pub use frame_owner::FrameOwner;
 #[cfg(feature = "gpu")]

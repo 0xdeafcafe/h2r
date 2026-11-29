@@ -232,3 +232,69 @@ fn a_list_slot_is_a_row_of_the_scripts_options() {
     // A record with no script has no rows.
     assert!(feed.list_rows("script_options", &record()).is_empty());
 }
+
+const GRAPHICS: &str = include_str!("../../../../../content/ui/settings/graphics.yaml");
+
+fn graphics_store() -> Arc<Store> {
+    let s = Arc::new(Store::defaults(&crate::setting_defs::defs()));
+    crate::graphics_options::install(&s);
+    s
+}
+
+/// The Graphics page: its rows are the store's Graphics settings, in the
+/// page's order with the preset first, every offered value is one the
+/// setting holds, and the page, the store and `h2 settings get` (the
+/// store's value) agree.
+#[test]
+fn the_graphics_page_and_the_store_agree_for_every_row() {
+    use crate::graphics_options::{DEFS, PRESET};
+    let guest_pages = Feed::from_files(guest::PAGES.iter().copied()).unwrap();
+    let feed = Feed::from_files([("graphics", GRAPHICS)]).unwrap();
+    let store = graphics_store();
+    let doc = inject::SettingsDoc::parse("graphics", GRAPHICS).unwrap();
+    assert_eq!(doc.page_id, crate::video_screen::GRAPHICS_PAGE);
+    assert_eq!(doc.settings[0].feed, format!("store.{}", PRESET.key), "the preset is first");
+    assert_eq!(doc.settings.len(), DEFS.len());
+    assert!(guest_pages.rows().count() > feed.rows().count(), "the page ships beside More Options");
+    for def in DEFS {
+        let (n, row) = feed
+            .rows()
+            .find(|(_, r)| r.source == Source::Store(def.key.into()))
+            .unwrap_or_else(|| panic!("no row for {}", def.key));
+        assert_eq!(row.doc.title, def.label, "{}", def.key);
+        assert_eq!(i64::from(row.doc.default), def.default.as_int().unwrap(), "{}", def.key);
+        assert!(!row.doc.help.is_empty());
+        for o in &row.doc.options {
+            assert!(def.check(settings::Value::Int(o.value.into())).is_ok(), "{}: {}", def.key, o.value);
+            feed.set(n, o.value, &mut record(), &store).unwrap();
+            let held = store.get(def.key).unwrap().as_int().unwrap();
+            assert_eq!(feed.get(n, &record(), &store), Some(held as i32), "{}", def.key);
+        }
+    }
+}
+
+/// The preset reads Custom after one row changes and writes every row for
+/// Retail.
+#[test]
+fn the_preset_follows_the_rows_through_the_feed() {
+    use crate::graphics_options::{ENHANCED, PRESET, ROWS, SHADOWS};
+    let feed = Feed::from_files([("graphics", GRAPHICS)]).unwrap();
+    let store = graphics_store();
+    let preset = number(&feed, "preset");
+    let shadows = number(&feed, "shadows");
+    assert_eq!(feed.get(preset, &record(), &store), Some(0));
+    // A row the page does not offer a value for yet, set where the file and
+    // the variable can.
+    store.set(SHADOWS.key, Value::Int(1)).unwrap();
+    assert_eq!(feed.get(shadows, &record(), &store), Some(1));
+    assert_eq!(feed.get(preset, &record(), &store), Some(2), "custom");
+    feed.set(preset, 0, &mut record(), &store).unwrap();
+    assert_eq!(feed.get(shadows, &record(), &store), Some(0), "Retail writes every row");
+    assert_eq!(feed.get(preset, &record(), &store), Some(0));
+    // Enhanced is not offered yet; the store still writes all rows for it.
+    store.set(PRESET.key, Value::Int(1)).unwrap();
+    for ((_, def), v) in ROWS.iter().zip(ENHANCED) {
+        assert_eq!(store.get(def.key), Some(Value::Int(v)), "{}", def.key);
+    }
+    assert_eq!(feed.get(preset, &record(), &store), Some(1));
+}

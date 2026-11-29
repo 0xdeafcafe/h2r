@@ -1,8 +1,11 @@
-//! The view's lighting (docs/graphics/e3-lighting-setting.md), chosen at
-//! launch by `H2_LIGHTING`; no setting holds it.
+//! The view's lighting (docs/graphics/e3-lighting-setting.md). The
+//! Lighting row (`graphics.lighting`, docs/graphics/graphics-options.md)
+//! holds `retail` and `e3`; `H2_LIGHTING` also takes the relight review
+//! values, which are launch values with no row.
 
 pub use gfx::external::Lighting;
 
+use crate::options::Shadows;
 use crate::render_scale::MAX_SCALE;
 
 /// Parses the lighting selected at startup. Empty is retail.
@@ -21,13 +24,13 @@ pub fn lighting() -> Result<Lighting, String> {
     lighting_from(std::env::var("H2_LIGHTING").ok().as_deref())
 }
 
-/// The factor shadow maps are made at for render scale `scale`: 1 for
-/// retail lighting; for E3 the render scale, at least 2, so a one-tap
-/// edge is sharper than retail's filtered one at 1x too.
-pub fn shadow_scale(scale: u32, lighting: Lighting) -> u32 {
-    match lighting {
-        Lighting::Retail | Lighting::RelightOn | Lighting::RelightOff => 1,
-        Lighting::E3 => scale.clamp(2, MAX_SCALE),
+/// The factor shadow maps are made at for render scale `scale`: 1 for the
+/// Shadows row's Retail; for High and Ultra the render scale, at least 2,
+/// so a one-tap edge is sharper than retail's filtered one at 1x too.
+pub fn shadow_scale(scale: u32, shadows: Shadows) -> u32 {
+    match shadows {
+        Shadows::Retail => 1,
+        Shadows::High | Shadows::Ultra => scale.clamp(2, MAX_SCALE),
     }
 }
 
@@ -36,13 +39,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn names_parse_and_e3_shadows_are_at_least_twice() {
+    fn names_parse_and_sharp_shadows_are_at_least_twice() {
         assert_eq!(lighting_from(None), Ok(Lighting::Retail));
         assert_eq!(lighting_from(Some(" E3 ")), Ok(Lighting::E3));
         assert_eq!(lighting_from(Some("relight-off")), Ok(Lighting::RelightOff));
         assert!(lighting_from(Some("bright")).is_err());
-        assert_eq!(shadow_scale(1, Lighting::E3), 2);
-        assert_eq!(shadow_scale(4, Lighting::E3), 4);
-        assert_eq!(shadow_scale(4, Lighting::Retail), 1);
+        assert_eq!(shadow_scale(1, Shadows::High), 2);
+        assert_eq!(shadow_scale(4, Shadows::Ultra), 4);
+        assert_eq!(shadow_scale(4, Shadows::Retail), 1);
     }
 }

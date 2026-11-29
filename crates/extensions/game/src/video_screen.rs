@@ -140,6 +140,10 @@ pub const SETTINGS_VTABLE: u32 = 0x0045_b060;
 pub const SETTINGS_EMBEDDED_ITEMS: u32 = 3;
 /// The names of our two pages: the rows that open them and their titles.
 pub const VIDEO_NAME: &str = "Video";
+/// The row on Video that opens the Graphics page, and that page's `goof`
+/// page id (`content/ui/settings/graphics.yaml`, `crate::graphics_options`).
+pub const GRAPHICS_NAME: &str = "Graphics";
+pub const GRAPHICS_PAGE: u32 = 4608;
 pub const VOICE_NAME: &str = "Voice";
 
 #[path = "video_screen_resolution.rs"]
@@ -168,7 +172,8 @@ pub fn model_with_native_target(
             .rows_from_settings(&store.defs())
             .with_picker(RESOLUTION.key)
             .with_picker(HUD_POSITION.key)
-            .with_picker(LOD_DISTANCE.key);
+            .with_picker(LOD_DISTANCE.key)
+            .row(Row::page(GRAPHICS_NAME, GRAPHICS_PAGE));
     }
     if !on.fov_row {
         video = video.without(FOV.key);
@@ -380,6 +385,7 @@ mod tests {
                 RowKind::Setting(FOV.key),
                 RowKind::Setting(HUD_POSITION.key),
                 RowKind::Setting(LOD_DISTANCE.key),
+                RowKind::Page(GRAPHICS_PAGE),
             ]
         );
         let store = || Arc::new(Store::defaults(ALL));
@@ -391,7 +397,7 @@ mod tests {
             },
         )
         .unwrap();
-        assert_eq!(no_fov.rows(LIST).len(), 4);
+        assert_eq!(no_fov.rows(LIST).len(), 5);
         assert_eq!(m.count(List::Settings, SETTINGS_ROWS), 4);
         assert_eq!(m.count(List::Controls, 6), 12);
         // No Video screen: no Video row on Settings either, and Voice moves up.
@@ -702,8 +708,11 @@ mod tests {
         assert_eq!(drawn(&m, LIST, 2), s("Field of View", "70"));
         assert_eq!(drawn(&m, LIST, 3), s("HUD Position", "Pinned"));
         assert_eq!(drawn(&m, LIST, 4), s("LOD Distance", "Highest"));
-        assert_eq!(drawn(&m, LIST, 5), None);
-        assert!(!m.strings().iter().any(|(_, t)| t == "Lighting"), "no Lighting row");
+        // The Graphics row opens its page and shows no value; the page's own
+        // rows (Lighting, Shadows, ...) are not on this list.
+        assert_eq!(drawn(&m, LIST, 5), s("Graphics", ""));
+        assert_eq!(drawn(&m, LIST, 6), None);
+        assert!(!m.strings().iter().any(|(_, t)| t == "Lighting"), "the page's rows are not Video's");
         assert_eq!(drawn(&m, LIST, -1), None);
     }
 
@@ -814,6 +823,7 @@ mod tests {
             ]
         );
         // Rows past ours, or no row, are not ours.
+        assert_eq!(press(&m, LIST, 5), Chosen::Page(GRAPHICS_PAGE), "Graphics opens its page");
         assert_eq!(press(&m, LIST, 7), Chosen::Nothing);
         assert_eq!(press(&m, List::Controls, 5), Chosen::Nothing);
         assert_eq!(press(&m, List::Controls, 12), Chosen::Nothing);

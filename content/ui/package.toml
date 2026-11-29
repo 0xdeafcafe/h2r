@@ -24,6 +24,14 @@ kind = "settings"
 source = "settings/more-options.yaml"
 maps = ["mainmenu"]
 
+# The Graphics page, opened from Video's Graphics row. The page screen reads
+# the main menu map's goof, so the page is in that map only: a game's maps
+# have none (docs/game/adding-ui.md, "Open a settings page from a row").
+[[item]]
+kind = "settings"
+source = "settings/graphics.yaml"
+maps = ["mainmenu"]
+
 [[item]]
 kind = "screens"
 source = "design.yaml"

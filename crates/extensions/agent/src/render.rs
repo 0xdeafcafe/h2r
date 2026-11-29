@@ -34,7 +34,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use agent_proto::{
-    CaptureCamera, CaptureReply, CaptureSource, CompareParams, DrawRecord, FrameCaptureParams,
+    CaptureCamera, CaptureLighting, CaptureReply, CaptureSource, CompareParams, DrawRecord, FrameCaptureParams,
     FrameParams, FrameRecord, FrameReply, ParityParams, PassRecord, RenderStats, RpcError,
     SceneParams, SceneReply, code, method,
 };
@@ -593,14 +593,29 @@ impl FrameCapture {
                 "game_id must be a valid Live id and can only accompany a whole-frame capture",
             ));
         }
-        if let Some(lighting) = p.lighting {
+        if p.is_private() {
             if p.pass.is_some() {
-                return Err(RpcError::new(code::INVALID_PARAMS, "lighting selects a whole scene and cannot be combined with pass"));
+                return Err(RpcError::new(code::INVALID_PARAMS, "lighting and options select a whole scene and cannot be combined with pass"));
             }
             if p.game_id.is_some() {
-                return Err(RpcError::new(code::INVALID_PARAMS, "game_id captures the displayed frame and cannot be combined with lighting"));
+                return Err(RpcError::new(code::INVALID_PARAMS, "game_id captures the displayed frame and cannot be combined with lighting or options"));
             }
-            return self.arm_private(lighting, p.tick, dir);
+            let options = p.options.clone().unwrap_or_default();
+            options.check().map_err(|e| RpcError::new(code::INVALID_PARAMS, e))?;
+            // The mode the capture draws: `lighting`, else the options'
+            // own, else retail.
+            let named = options.lighting.as_deref().map(|name| {
+                serde_json::from_value::<CaptureLighting>(serde_json::Value::String(name.into()))
+                    .map_err(|e| RpcError::new(code::INVALID_PARAMS, format!("options.lighting: {e}")))
+            });
+            let lighting = match (p.lighting, named.transpose()?) {
+                (Some(a), Some(b)) if a != b => {
+                    return Err(RpcError::new(code::INVALID_PARAMS, "lighting and options.lighting name different modes"));
+                }
+                (Some(l), _) | (None, Some(l)) => l,
+                (None, None) => CaptureLighting::Retail,
+            };
+            return self.arm_private(lighting, p.options.is_some().then_some(options), p.tick, dir);
         }
         let Some(last) = self.hosted.last_tick() else {
             return Err(RpcError::new(
@@ -827,6 +842,7 @@ impl FrameCapture {
                     present,
                     pass: None,
                     lighting: None,
+                    options: None,
                     scene_hash: j.scene_hash.clone(),
                     source,
                 }))
@@ -870,6 +886,7 @@ impl FrameCapture {
                     present,
                     pass: Some(pass),
                     lighting: None,
+                    options: None,
                     scene_hash: j.scene_hash.clone(),
                     source: None,
                 })),
@@ -907,7 +924,7 @@ pub fn add_frame_methods(agent: &Agent, capture: &'static FrameCapture, hosted: 
         };
         let seq = capture.arm(&p, &agent_proto::cache_dir().join("frames"))?;
         let encode = move |result: Result<CaptureReply, RpcError>| result.and_then(|r| reply(serde_json::to_value(r)));
-        if p.lighting.is_some() {
+        if p.is_private() {
             let lease = private_capture::Lease::new(capture, seq);
             ctx.defer_host(move || lease.finish().map(encode));
         } else {

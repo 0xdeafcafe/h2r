@@ -174,6 +174,8 @@ impl Page for ListPage {
             Input::A => match b.rows.press(row) {
                 Chosen::Stepped(line) => ListEffect::Stepped(line),
                 Chosen::Open(id) | Chosen::Push(id) => ListEffect::Open(id),
+                // The retail page screen has no offline page of ours.
+                Chosen::Page(_) => ListEffect::None,
                 Chosen::Act if b.action => ListEffect::Action,
                 Chosen::Retail { line, .. } => ListEffect::Retail(line),
                 Chosen::Act | Chosen::Nothing => ListEffect::None,
