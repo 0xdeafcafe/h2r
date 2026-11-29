@@ -102,6 +102,34 @@ impl MapPack {
         Ok((m.file.clone(), m.region))
     }
 
+    /// The pack's maps as extraction inputs (`tags::repo::compile`): each
+    /// map's name in lower case, where its bytes are, and the Map Pack set,
+    /// in name order. The tag tree extracts them beside the disc's maps
+    /// (docs/formats/tag-repo.md, "The Map Pack").
+    pub fn disc_maps(&self) -> Result<Vec<tags::repo::compile::DiscMap>> {
+        let mut out = Vec::new();
+        for name in self.map_names() {
+            let (path, region) = self.location(&name)?;
+            let (base, len) = match region {
+                Some(r) => r,
+                None => (
+                    0,
+                    std::fs::metadata(&path)
+                        .with_context(|| format!("{}", path.display()))?
+                        .len(),
+                ),
+            };
+            out.push(tags::repo::compile::DiscMap {
+                stem: name.to_ascii_lowercase(),
+                path,
+                base,
+                len,
+                set: tags::repo::store::MapSet::MapPack,
+            });
+        }
+        Ok(out)
+    }
+
     pub fn open_map(&self, name: &str) -> Result<Map<BufReader<File>>> {
         let (path, region) = self.location(name)?;
         let reader = BufReader::new(File::open(&path)?);
@@ -236,6 +264,24 @@ pub fn beside(disc: &Path) -> Option<PathBuf> {
     None
 }
 
+/// The map pack the tag tree extracts with `disc`: `$H2_MAPPACK_ISO`, else
+/// the one beside the disc ([`beside`]). Unlike [`default_source`] it never
+/// looks in the repository's `disc/` folder, so an extraction reads only
+/// what sits with the disc it was given. `H2_MAPPACK` set to `0`, `false`,
+/// `no` or `off` leaves only the first.
+pub fn near(disc: &Path) -> Option<PathBuf> {
+    let off = std::env::var("H2_MAPPACK").is_ok_and(|v| {
+        ["0", "false", "no", "off"].contains(&v.trim().to_ascii_lowercase().as_str())
+    });
+    find(
+        None,
+        std::env::var_os(ENV).filter(|v| !v.is_empty()).map(PathBuf::from),
+        Some(disc),
+        None,
+        off,
+    )
+}
+
 /// The map pack to open at start: `explicit` (`--mappack`), else
 /// `$H2_MAPPACK_ISO`, else the map pack beside the Halo 2 disc that was
 /// opened (`mappack.iso`, so it works outside the repository), else
@@ -313,6 +359,19 @@ mod tests {
             t.file(&format!("{under}{rel}"), bytes);
         }
         t.0.clone()
+    }
+
+    #[test]
+    fn a_pack_gives_its_maps_as_extraction_inputs_of_the_map_pack_set() {
+        let t = Tmp::new("discmaps");
+        let root = pack(&t, "demos/dlc/");
+        let maps = MapPack::open(&root).unwrap().disc_maps().unwrap();
+        let got: Vec<(&str, u64)> = maps.iter().map(|m| (m.stem.as_str(), m.len)).collect();
+        assert_eq!(got, [("containment", 1), ("turf", 1), ("warlock", 1)]);
+        for m in &maps {
+            assert_eq!((m.base, m.set), (0, tags::repo::store::MapSet::MapPack));
+        }
+        assert!(maps[2].path.ends_with("00000001/Warlock.map"));
     }
 
     #[test]

@@ -132,7 +132,7 @@ A report has no `guest_census` before its first counted tick.
 The `tick_phases` block (`sim_bench::metrics::TickPhases`) is the tick
 driver's mean ms per tick over the match: `tick_ms_per_tick`,
 `loop_ms_per_tick` (tick entry to the next entry, sound included) and
-`phases`, the 29 phases in retail order as `{name, ms_per_tick}`
+`phases`, the 27 phases in retail order as `{name, ms_per_tick}`
 (docs/engine/sim-rewrite.md, "The tick driver").
 
 With `H2_DISPATCH_STATS=1`, the report includes `dispatch_per_tick`

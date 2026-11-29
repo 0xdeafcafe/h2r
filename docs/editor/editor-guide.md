@@ -60,18 +60,21 @@ full resolution so their text reads. Section 13 says how they are made.
    anything** (Cmd/Ctrl+P). Search covers tags across the tree, package
    items, voices and commands. A Problems row can also take you to an
    asset or a line in a script. [Code](../../crates/apps/studio/src/app/commands.rs)
-2. Use **<** and **>** above the editor to step through document history.
-   The trail shows the asset's location, kind and name. For tags, the
-   badge below the trail shows the tag group and whether a package adds
-   or edits it. **In Browser** selects the asset's row. **into:** shows
-   the edit target, with a `*` when the document has unsaved edits.
+2. Use Alt+Left and Alt+Right to step through document history. The
+   chip above the editor says where the asset lives: on the disc, edited
+   by a package or new in one, with a `*` when the document has unsaved
+   edits. Hover it for the asset's location, kind and name, and click it
+   for **Show in Browser**, which selects the asset's row. While the
+   asset is in no package, **Add to project** beside the chip brings it
+   into one.
    [Code](../../crates/apps/studio/src/ui/doc_header.rs)
-3. Open **Links** and look under **Uses** for dependencies or **Used by**
-   for references back to the asset. Pick a tag to open it or a package,
-   item or voice to locate its Browser row. Hover a link to see where it
-   comes from. **Show all in the Browser** lists the whole section,
-   including links beyond the first 20 per role. **Open with** lists
-   editor choices. Hover an unavailable choice for its reason.
+3. Open **Edit > Links** and look under **Uses** for dependencies or
+   **Used by** for references back to the asset. Pick a tag to open it or
+   a package, item or voice to locate its Browser row. Hover a link to
+   see where it comes from. **Show all in the Browser** lists the whole
+   section, including links beyond the first 20 per role. **Edit > Open
+   with** lists editor choices. Hover an unavailable choice for its
+   reason.
    [Code](../../crates/apps/studio/src/ui/doc_header.rs)
 
 ### Preview, check, apply and undo
@@ -82,10 +85,10 @@ full resolution so their text reads. Section 13 says how they are made.
   (Cmd/Ctrl+Enter). The Game panel comes forward with the result.
   Variants launch Studio's own game, and scripts reload into it.
   [Code](../../crates/apps/studio/src/app/preview_switch.rs)
-- **Check.** Click **Check** to refresh **Problems**. The number on the
-  button counts findings for the front asset. Click a finding to go to
+- **Check.** Choose **Edit > Check** to refresh **Problems**. The number
+  on the item counts findings for the front asset. Click a finding to go to
   its asset or location. [Code](../../crates/apps/studio/src/app/problems.rs)
-- **Apply.** Make edits in the document, then use **Save** (Cmd/Ctrl+S)
+- **Apply.** Make edits in the document, then use **File > Save** (Cmd/Ctrl+S)
   to keep them. Package saves ask for a local package when the edit target
   is unset. Pick one or enter a name and click **New package...**.
   Scripts, variants, playlist files, selected animation clips and
@@ -93,7 +96,7 @@ full resolution so their text reads. Section 13 says how they are made.
   control when you want a standalone file.
   [Code](../../crates/apps/studio/src/app/doc_save.rs)
 - **Undo.** **Undo** and **Redo** act on the front document. Use
-  Cmd/Ctrl+Z and Cmd/Ctrl+Shift+Z, or the buttons in the header. A tag's
+  Cmd/Ctrl+Z and Cmd/Ctrl+Shift+Z, or the items in the Edit menu. A tag's
   history covers field edits and the steps from its specialized editor.
   The header's **Revert** is disabled. Game variants has its own **Revert**
   in the Inspector. [Code](../../crates/apps/studio/src/app/shell.rs)
@@ -151,7 +154,7 @@ full resolution so their text reads. Section 13 says how they are made.
 
 ## A game type
 
-1. Open **Game variants** from **Go to anything** using
+1. Open **Game variants** from the **Command bar** using
    `Open editor: Game variants`. In its **Game type script** panel,
    choose **New**, then **Blank script** or a starter. To work from an
    existing packaged script, open its item from **Game types** in the
@@ -270,8 +273,8 @@ The window is made of panels that dock together:
   map, and each tag you open. There are no tool tabs: a document opens
   in the editor its kind gets. Click a tab to show it, or its **x** to
   close it; tabs that do not fit are under **More**. A `*` marks unsaved
-  changes. Open a document from the Browser, Go to anything, a link or a
-  Problems row. Go to anything also offers commands such as
+  changes. Open a document from the Browser, command bar, a link or a
+  Problems row. The command bar also offers commands such as
   `Open editor: Game variants`. The **game link** is at the right
   end: click the pill to pair, manage the link or choose a running game.
   Play, Stop, Pause, Step, Resume and the Edit switch appear beside it
@@ -294,7 +297,7 @@ The window is made of panels that dock together:
   control or viewport under the pointer, and the frame rate.
 
 The **File** menu holds **Save**, **Export map...**, open, packages and quit.
-**Edit** holds **Go to anything...**, **Undo**, **Redo**, **Duplicate**,
+**Edit** holds **Command bar...**, **Quick open...**, **Undo**, **Redo**, **Duplicate**,
 **Delete**, **Allow growing full blocks** and **Allow unverified geometry
 writes**. **View** holds **Frame map**, **Focus selection**, the gizmo mode
 and **Reset layout**. **Game** holds play, pair and game controls.
@@ -346,17 +349,21 @@ Keyboard shortcuts (Cmd on macOS, Ctrl elsewhere):
 | Cmd+O | Open a disc image or map |
 | Cmd+S | Save the front document |
 | Shift+Cmd+S | Export the open map |
-| Cmd+P | Open Go to anything |
+| Cmd+K | Open the command bar |
+| Cmd+P | Quick open in the command bar |
 | Cmd+Z | Undo in the front document: the tool's, or the tag's tab in front |
 | Cmd+Shift+Z or Cmd+Y | Redo |
 | Cmd+Q | Quit |
 
-Use **Edit > Go to anything...** to search maps, tags, packages, package
-items, voices, placements and menu commands from one box. Editors have
-commands such as `Open editor: HUD`. Each result under **Voices** opens
-the voice's document. Type any words from the name or detail line.
-Use Up and Down to highlight a result, Enter to open or run it, and Esc
-to close the search.
+Use **Edit > Command bar...** to find levels, projects, tags and objects,
+or to run a command. **Quick open...** starts with navigation results.
+Type `#` for tags, `@` for objects in the level, `:` for scopes and
+panels, or `>` for commands.
+
+Use Up and Down to preview a result and
+Enter to open it. Tab opens the selected command's argument form and
+moves between its fields. Enter runs the command. Esc returns to
+results from a form, or closes the bar from results.
 
 The Scenario tool adds Cmd+D (duplicate), Delete (delete), F (focus the
 selection), Home (frame the map), and W and E (move or rotate gizmo).

@@ -100,6 +100,7 @@ pub trait Provider {
 pub fn register(api: &mut Api) {
     // studio-tags: every field of any tag through the Tags tool's commands.
     api.register(Box::new(super::tag_fields::TagFields));
+    api.register(Box::new(super::disc::Disc));
     // Forge map variants as documents and the Forge palette.
     api.register(Box::new(super::forge_variants::ForgeVariants));
     // Curve functions of a `view=function` field, read, edited and
@@ -115,6 +116,9 @@ pub fn register(api: &mut Api) {
     // The Navigation layers' data: the game's pathfinding, the bots' mesh
     // and spots, and a pick.
     api.register(Box::new(super::nav_mesh::NavMesh));
+    api.register(Box::new(super::jobs::JobApi));
+    // studio.perf: the window's frame timing (crate::perf).
+    api.register(Box::new(super::perf::Perf));
     // ground.status and ground.build: the open map's AI ground
     // (app::ground).
     api.register(Box::new(super::ground::Ground));
@@ -138,8 +142,12 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::hud::Hud));
     // studio-modeling: the Modeling tool's targets, meshes, edits and check.
     api.register(Box::new(super::geometry::Geometry));
+    // The BSP area picker: area.list, area.select, area.mode, area.hover.
+    api.register(Box::new(super::areas::Areas));
     // The Textures tool: the open map's bitmaps, paint, import and export.
     api.register(Box::new(super::bitmaps::Bitmaps));
+    // ai.*: the shared AI layer's providers, jobs, budget and provenance.
+    api.register(Box::new(super::ai::AiApi));
     // Image generation: a picture made for a bitmap slot, applied,
     // accepted or discarded through the Textures tool (app::image_gen).
     api.register(Box::new(super::image_gen::ImageGenApi));
@@ -164,6 +172,8 @@ pub fn register(api: &mut Api) {
     // The open map's retail screen edits written as retail edit files
     // (boot::ui_kit::retail_edits).
     api.register(Box::new(super::ui_export::UiExport));
+    // A setting row on a page of the UI package (content/ui/settings).
+    api.register(Box::new(super::ui_setting::UiSetting));
     // uik-edit: the UI Screens tool's canvas edits, undo, save and filmstrip
     // (app::ui_screens::edit).
     api.register(Box::new(super::ui_edit::UiEdit));
@@ -186,6 +196,9 @@ pub fn register(api: &mut Api) {
     // markers.*: the open map's game type markers listed, and the marker
     // shapes rendered on a grid with no map.
     api.register(Box::new(super::markers::Markers::default()));
+    // tool.*: the viewport's tool options (nudge, gravity, snaps, random
+    // turns), a nudge, a drop and a placement with them, and the readout.
+    api.register(Box::new(super::tool_options::Tools));
     // blockout.*: a block-out definition drawn with its dev plates, the
     // contact sheet of every shape, and a definition described.
     api.register(Box::new(super::blockout::Blockout::default()));

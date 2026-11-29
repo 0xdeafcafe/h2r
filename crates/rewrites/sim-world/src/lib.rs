@@ -106,6 +106,11 @@ pub trait Store: Send {
     fn handle(&self) -> Option<&dyn Any> {
         None
     }
+    /// The store as `Any`, so a system can reach its typed handle through
+    /// [`World::store_mut`]. A store no system reaches by type keeps this.
+    fn as_any_mut(&mut self) -> Option<&mut dyn Any> {
+        None
+    }
 }
 
 /// The world: every store, then the RNG. Fields are public; a `&mut`
@@ -154,6 +159,11 @@ impl World {
     /// `None` when no held store has a handle of that type.
     pub fn get<T: Any>(&self) -> Option<&T> {
         self.stores.iter().find_map(|s| s.handle()?.downcast_ref::<T>())
+    }
+
+    /// The store of `kind`, mutably, if one is held.
+    pub fn store_mut(&mut self, k: u16) -> Option<&mut dyn Store> {
+        self.stores.iter_mut().find(|s| s.kind() == k).map(|s| &mut **s as &mut dyn Store)
     }
 
     /// The store of `kind`, if one is held.

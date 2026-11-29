@@ -26,7 +26,7 @@ flowchart LR
 | Game features | `game/` | 74 | [settings-menu.md](game/settings-menu.md) |
 | Halo 1 | `halo1/` | 32 | [halo1 section](#halo-1-halo1) |
 | Xbox Live | `live/` | 70 | [live.md](live/live.md) |
-| Editor | `editor/` | 27 | [editor-guide.md](editor/editor-guide.md) |
+| Editor | `editor/` | 28 | [editor-guide.md](editor/editor-guide.md) |
 | Development | `dev/` | 5 | [crate-structure.md](dev/crate-structure.md) |
 
 The whole project starts at [ARCHITECTURE.md](ARCHITECTURE.md): goals,
@@ -274,7 +274,7 @@ follow [meta/docs-style.md](meta/docs-style.md).
 - [ui-builder-settings-dialog.md](game/ui-builder-settings-dialog.md): The settings dialog, the value picker, a page header, Game Setup picture and description, Quick Options and behaviour.
 - [ui-builder-yaml-editor.md](game/ui-builder-yaml-editor.md): Screens in YAML, the design system, the layout gallery, editing in the editor and retail-screen fidelity.
 - [ui-screens.md](game/ui-screens.md): the UI kit for list screens of ours: ids, input, previews, the checklist
-- [ui-primitives.md](game/ui-primitives.md): UI primitives (design): the floating menu, timeline, radial, tabs and table blocks a package declares, drawn on the overlay stage; how to add one, the Studio surface and the build slices
+- [ui-primitives.md](game/ui-primitives.md): UI primitives (design): widgets a package composes from engine base draw ops and data points, placed on a menu screen or the HUD; how to add one, the examples, the Studio surface and the build slices
 - [ui-in-maps.md](game/ui-in-maps.md): our screens as generated `wgit` tags in the mainmenu and shared maps, listed in the `wgtz`, cached by disc map and docs hash
 - [hud-kit.md](game/hud-kit.md): the HUD kit (design): what Halo 2's HUD is made of (widgets, messages, training prompts, colours, fonts, anchors), HUD elements of ours drawn by the game's own HUD code, `h2 hud preview` and its checks, the superbounce HUD rebuilt on it
 - [hud-kit-how-it-works.md](game/hud-kit-how-it-works.md): The mechanism: how the kit builds and draws the HUD.
@@ -516,6 +516,7 @@ Reading and converting Halo 1 data:
 - [agent-api-media.md](editor/agent-api-media.md): the editor API, image generation, content checks, announcer and voices
 - [agent-api-extensions.md](editor/agent-api-extensions.md): the editor API, provider extension points per tool
 - [agent-api-models.md](editor/agent-api-models.md): the editor API, `model.*`, poses and customisation
+- [agent-api-perf.md](editor/agent-api-perf.md): the editor API, `studio.perf` frame timing and when the window redraws
 - The [Studio content skill](../.claude/skills/h2-studio-content/SKILL.md) guides coding agents through building content in Studio: render, `check.run`, then preview it in a running game.
 - [live-mirror.md](editor/live-mirror.md): paired game discovery, live world state, conditional edit batches, undo and conflict handling
 - [click-to-edit.md](editor/click-to-edit.md): placement-to-tag navigation, editable tag documents, references and the remaining unified Map work
@@ -524,6 +525,7 @@ Reading and converting Halo 1 data:
 - [cinematics.md](editor/cinematics.md): cutscenes in Studio: the timeline read from a script, play and stop in the paired game, camera point edits, scrub and look through, and the slices left
 - [modeling.md](editor/modeling.md): mesh kernel and the design for editing geometry, collision, lightmaps and textures
 - [modeling-targets.md](editor/modeling-targets.md): design for the Halo 2 round trip of each modeling target: read path, edit model, write classes, what is recomputed, limits and risks for `sbsp` render geometry and collision, portals, lightmaps, `mode`, `coll` and `phmo`
+- [studio-path-tool.md](editor/studio-path-tool.md): the curve tool's maths (`crates/tools/path-array`): a bezier path as a recipe, arc-length spacing, rotation-minimising frames with tilt, how pieces are fitted, and the placements it returns
 - [realtime-edits.md](editor/realtime-edits.md): design for sending geometry, placement add and remove, collision and texture edits to the running game without a reload: the raw overlay, the edit arena, the agent methods and the build slices
 - [tag-workspace.md](editor/tag-workspace.md): design for Studio as the whole tools suite: tags extracted from the user's disc into a local tree on first start and again when layouts improve, layers, edit files, projects, kits as build steps, the incremental map build, what the game can run, and the build slices
 - [announcer.md](editor/announcer.md): the Announcer: announcer lines from text with a Fish Audio voice, its key in the Keychain, trimmed and brought to the retail announcer's loudness, cached, saved under the data root, and the explicit step that copies one into `art/announcer`
@@ -533,6 +535,7 @@ Reading and converting Halo 1 data:
 - [game-view.md](editor/game-view.md): design for the game's picture inside Studio: the frame ring and stream (`render.picture`), editor mode and Studio's own game, attached mode, input and cameras
 - [Game view cost and latency](editor/notes/game-view.md) records how to measure the Studio frame stream.
 - [studio-redesign.md](editor/studio-redesign.md): design for Studio redone as one window over the tag tree of every map, where opening a tag opens the editor for its kind; packages as the one format for all added content (manifest, item kinds, load order, the game's single rewrite, Live sharing, signing and credit) with each current content path mapped onto one; the animation editor and the sound editor; where the other editors dock; and the build slices
+- [studio-console.md](editor/studio-console.md) covers the interactive shell, job forms, output and Studio job API.
 - [studio-flow.md](editor/studio-flow.md): design for one way through Studio: every asset opens its editors from a shared header, links to what it uses and what uses it, one preview, check, save and undo for every kind, voices and the announcer as assets, and the slices
 - [playtest.md](editor/playtest.md): design for headless bot matches on the map being edited: static checks, the spatial trace, heatmaps, spawn, flow, sightline, item and stuck-spot overlays, seeds, before and after, and what a fresh map needs
 - Notes: [2026-11-24-studio-flow-survey.md](editor/notes/2026-11-24-studio-flow-survey.md) (three journeys through Studio read from the code, and where each loses the person), [2026-11-23-realtime-survey.md](editor/notes/2026-11-23-realtime-survey.md) (what a live edit of each tag group does today and what realtime needs, sized), [game-view.md](editor/notes/game-view.md) (the game view's cost and latency, not yet measured), [tag-field-names.md](editor/notes/tag-field-names.md) (the sources of tag field names, their links and licences), [tag-workspace.md](editor/notes/tag-workspace.md) (the project build's cold, warm and one-tag timings, not yet measured)

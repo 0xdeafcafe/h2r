@@ -1,0 +1,287 @@
+//! Picking a BSP area (docs/editor/modeling.md, "Picking an area"): which
+//! cluster or instanced geometry definition the viewport edits, hovers and
+//! frames. The pure parts (names, the list, the hover pick, the outline)
+//! are `geometry_edit::areas`; this is the state, the mode and the
+//! commands the viewport, the Outliner, the Inspector and the agent API
+//! (`area.*`) share.
+//!
+//! One mode says what a click does: [`AreaMode::Objects`] picks and moves
+//! placements; [`AreaMode::Geometry`] picks the area under the cursor and
+//! opens it in edit mode. Hover and selection are outlined in the viewport
+//! only in the geometry mode.
+
+use std::sync::Arc;
+
+use geometry_edit::areas::{self, AreaGeom, BspGroup};
+use geometry_edit::{Target, TargetKind};
+use map::TagId;
+use scenario_edit::geometry::RawFiles;
+
+use super::App;
+use super::modeling::ModelAction;
+
+/// What the viewport's click does.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum AreaMode {
+    /// Pick and move placements, volumes and markers.
+    #[default]
+    Objects,
+    /// Pick the BSP area under the cursor and edit its geometry.
+    Geometry,
+}
+
+impl AreaMode {
+    pub const ALL: [Self; 2] = [Self::Objects, Self::Geometry];
+
+    /// The name the agent API uses.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Objects => "objects",
+            Self::Geometry => "geometry",
+        }
+    }
+
+    /// The toolbar's button.
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Objects => "Move objects",
+            Self::Geometry => "Edit geometry",
+        }
+    }
+
+    /// What the toolbar says a click does.
+    pub const fn hint(self) -> &'static str {
+        match self {
+            Self::Objects => "Move objects: click picks a placement and the gizmo moves it",
+            Self::Geometry => "Edit geometry: click picks the BSP area under the cursor and opens it for editing",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|m| m.name() == name)
+    }
+}
+
+/// One area command.
+#[derive(Clone, Debug, PartialEq)]
+pub enum AreaAction {
+    /// Set what a click does. Leaving geometry mode leaves edit mode;
+    /// entering it opens the selected area.
+    Mode(AreaMode),
+    /// Select an area (`None` clears), frame the camera on it and, in
+    /// geometry mode, open it in edit mode.
+    Select(Option<Target>),
+}
+
+/// What the picker keeps.
+#[derive(Default)]
+pub struct BspAreas {
+    pub mode: AreaMode,
+    /// The area under the cursor (geometry mode, nothing open).
+    pub hover: Option<Target>,
+    pub selected: Option<Target>,
+    /// The `World rev` the state below is for.
+    rev: Option<u64>,
+    groups: Option<Arc<Vec<BspGroup>>>,
+    geoms: Option<Arc<Vec<AreaGeom>>>,
+}
+
+impl BspAreas {
+    /// The triangles read so far, for the viewport's outline.
+    pub fn cached_geoms(&self) -> Option<&Arc<Vec<AreaGeom>>> {
+        self.geoms.as_ref()
+    }
+
+    /// The cluster's triangles, if read.
+    pub fn geom(&self, t: Target) -> Option<&AreaGeom> {
+        self.geoms.as_ref()?.iter().find(|g| g.target == t)
+    }
+
+    /// The area's one-line chip, `Cluster 12 · BSP foundation_a`, once
+    /// the BSP list has been read.
+    pub fn chip(&self, t: Target) -> Option<String> {
+        let g = self.groups.as_ref()?.iter().find(|g| g.tag == t.tag)?;
+        Some(areas::chip(&t, &g.name))
+    }
+
+    /// A target went into edit mode: that is the geometry mode, on that
+    /// area.
+    pub(crate) fn note_open(&mut self, t: Target) {
+        if matches!(t.kind, TargetKind::Cluster | TargetKind::InstanceDef) {
+            self.mode = AreaMode::Geometry;
+            self.selected = Some(t);
+            self.hover = None;
+        }
+    }
+}
+
+/// Where the camera goes to frame bounds: their centre, and far enough
+/// back to hold them (never nearer than 5).
+pub fn framing(min: [f32; 3], max: [f32; 3]) -> ([f32; 3], f32) {
+    let centre = std::array::from_fn(|k| 0.5 * (min[k] + max[k]));
+    let d: [f32; 3] = std::array::from_fn(|k| max[k] - min[k]);
+    let radius = 0.5 * (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
+    (centre, (radius * 2.2).max(5.0))
+}
+
+impl App {
+    /// Forget the picker's state when another map opens.
+    fn sync_areas(&mut self) {
+        let rev = Some(self.session.world_rev());
+        if self.areas.rev != rev {
+            self.areas = BspAreas { rev, ..BspAreas::default() };
+        }
+    }
+
+    /// The open map's BSPs with their clusters and instanced definitions,
+    /// read once a map.
+    pub fn bsp_groups(&mut self) -> Arc<Vec<BspGroup>> {
+        self.sync_areas();
+        if self.areas.groups.is_none() {
+            let list = self.modeling_targets(None).unwrap_or_default();
+            self.areas.groups = Some(Arc::new(areas::groups(&list)));
+        }
+        self.areas.groups.clone().unwrap_or_default()
+    }
+
+    /// Every cluster's triangles, read the first time a hover needs them.
+    pub fn bsp_geoms(&mut self) -> Arc<Vec<AreaGeom>> {
+        self.sync_areas();
+        if self.areas.geoms.is_none() {
+            let read = self.read_bsp_geoms();
+            self.areas.geoms = Some(Arc::new(read));
+        }
+        self.areas.geoms.clone().unwrap_or_default()
+    }
+
+    fn read_bsp_geoms(&self) -> Vec<AreaGeom> {
+        let Some(source) = self.session.source().cloned() else {
+            return Vec::new();
+        };
+        let (Ok(mut map), Ok(mut raw)) = (source.open(), RawFiles::open(&source)) else {
+            return Vec::new();
+        };
+        areas::read_areas(&mut map, &mut raw)
+    }
+
+    /// The BSP tag's name as the map has it.
+    pub fn bsp_name(&mut self, bsp: TagId) -> String {
+        let groups = self.bsp_groups();
+        groups
+            .iter()
+            .find(|g| g.tag == bsp)
+            .map_or_else(|| format!("{:08x}", bsp.0), |g| g.name.clone())
+    }
+
+    /// The area's one-line chip, `Cluster 12 · BSP foundation_a`.
+    pub fn area_chip(&mut self, t: Target) -> String {
+        let name = self.bsp_name(t.tag);
+        areas::chip(&t, &name)
+    }
+
+    /// The area under the ray, which becomes the hover (`None` clears it).
+    pub fn hover_area(&mut self, origin: [f32; 3], dir: [f32; 3]) -> Option<(Target, f32)> {
+        self.bsp_groups();
+        let geoms = self.bsp_geoms();
+        let hit = areas::pick_area(&geoms, origin, dir);
+        self.areas.hover = hit.map(|h| h.0);
+        hit
+    }
+
+    /// Drop the hover.
+    pub fn clear_area_hover(&mut self) {
+        self.areas.hover = None;
+    }
+
+    pub(super) fn run_area(&mut self, a: AreaAction) {
+        self.sync_areas();
+        match a {
+            AreaAction::Mode(mode) => {
+                self.areas.mode = mode;
+                self.areas.hover = None;
+                match (mode, self.areas.selected) {
+                    (AreaMode::Objects, _) => {
+                        if let Some(open) = self.modeling.session.active {
+                            self.run_model(ModelAction::Close(open));
+                        }
+                    }
+                    (AreaMode::Geometry, Some(t)) => self.run_model(ModelAction::Open(t)),
+                    (AreaMode::Geometry, None) => {}
+                }
+            }
+            AreaAction::Select(None) => {
+                self.areas.selected = None;
+                if let Some(open) = self.modeling.session.active {
+                    self.run_model(ModelAction::Close(open));
+                }
+            }
+            AreaAction::Select(Some(t)) => {
+                let known = self
+                    .bsp_groups()
+                    .iter()
+                    .any(|g| g.clusters.iter().chain(&g.instances).any(|r| r.target == t));
+                if !known {
+                    self.error(format!("area: {} is not a cluster or instanced geometry of the open map", t.id()));
+                    return;
+                }
+                self.areas.selected = Some(t);
+                self.areas.hover = None;
+                self.frame_area(t);
+                if self.areas.mode == AreaMode::Geometry {
+                    if let Some(open) = self.modeling.session.active.filter(|o| *o != t) {
+                        self.run_model(ModelAction::Close(open));
+                    }
+                    self.run_model(ModelAction::Open(t));
+                }
+            }
+        }
+    }
+
+    /// Bring the camera round to the area, keeping the way it looks.
+    /// Returns whether the area has a picture to frame.
+    pub fn frame_area(&mut self, t: Target) -> bool {
+        self.bsp_geoms();
+        let Some(g) = self.areas.geom(t) else {
+            return false;
+        };
+        let (centre, distance) = framing(g.min, g.max);
+        let camera = self.session.camera_mut();
+        camera.exact = None;
+        camera.target = centre;
+        camera.distance = distance;
+        true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_camera_frames_the_bounds_and_never_closer_than_five() {
+        let (c, d) = framing([0.0, 0.0, 0.0], [2.0, 2.0, 0.0]);
+        assert_eq!(c, [1.0, 1.0, 0.0]);
+        assert_eq!(d, 5.0);
+        let (c, d) = framing([-10.0, 0.0, 0.0], [10.0, 0.0, 0.0]);
+        assert_eq!(c, [0.0; 3]);
+        assert!((d - 22.0).abs() < 1e-4, "{d}");
+    }
+
+    #[test]
+    fn the_modes_have_names_and_an_edit_makes_the_geometry_mode() {
+        for m in AreaMode::ALL {
+            assert_eq!(AreaMode::from_name(m.name()), Some(m));
+            assert!(!m.label().is_empty() && !m.hint().is_empty());
+        }
+        assert_eq!(AreaMode::from_name("nope"), None);
+        let mut a = BspAreas::default();
+        assert_eq!(a.mode, AreaMode::Objects);
+        let t = Target::new(TargetKind::Cluster, TagId(3), 2);
+        a.note_open(t);
+        assert_eq!((a.mode, a.selected), (AreaMode::Geometry, Some(t)));
+        // A model section is not an area of the level.
+        let mut b = BspAreas::default();
+        b.note_open(Target::new(TargetKind::ModeSection, TagId(3), 0));
+        assert_eq!((b.mode, b.selected), (AreaMode::Objects, None));
+    }
+}

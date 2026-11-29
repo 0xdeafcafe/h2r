@@ -360,40 +360,136 @@ struct Player {
 
 type Color = [u8; 3];
 
+/// One caption in the world. `base` says it draws without the pointer on
+/// it: selected, of the edited game type's kinds, or All labels is on.
 pub(crate) struct Label {
     position: Vec3,
     text: String,
+    /// What tunes the caption (respawn time, ID, team): shown on hover.
+    detail: String,
     color: Color,
+    base: bool,
+    selected: bool,
+    /// Behind level geometry from the eye the labels were built for.
+    occluded: bool,
 }
 
-pub(crate) fn gameplay_labels(app: &App) -> Vec<Label> {
-    let mut labels = volume_labels(app);
-    if !app.layers.visible(LayerId::Markers) {
-        return labels;
+impl Label {
+    /// What tunes the caption, shown beside it on hover.
+    pub(crate) fn detail(&self) -> &str {
+        &self.detail
     }
-    let scenario = app.session.scenario();
-    labels.extend(
-        app.session
-            .markers()
-            .iter()
-            .filter(|m| app.layers.placement(m.block))
-            .filter_map(|marker| {
-                let game = Gameplay::of(scenario, marker);
-                let text = game.label()?;
-                let color = theme::placement_color(marker.block, game.team);
-                Some(Label {
-                    position: marker.position,
-                    text,
-                    color: color.map(|c| (255.0 * c).round() as u8),
-                })
-            }),
-    );
+
+    fn new(position: Vec3, text: String, color: Color) -> Self {
+        Self {
+            position,
+            text,
+            detail: String::new(),
+            color,
+            base: true,
+            selected: false,
+            occluded: false,
+        }
+    }
+}
+
+/// A label before its logical thing is merged: points of one `group` (a
+/// hill's) become one caption at their centroid.
+struct Draft {
+    group: Option<i64>,
+    label: Label,
+}
+
+/// One caption per logical thing: the members of a group merge into the
+/// first's text at their centroid, base and selected if any member is.
+fn dedupe(drafts: Vec<Draft>) -> Vec<Label> {
+    let mut out: Vec<Label> = Vec::new();
+    let mut groups: HashMap<i64, (usize, usize)> = HashMap::new();
+    for Draft { group, label } in drafts {
+        let Some(group) = group else {
+            out.push(label);
+            continue;
+        };
+        match groups.get_mut(&group) {
+            None => {
+                groups.insert(group, (out.len(), 1));
+                out.push(label);
+            }
+            Some((at, n)) => {
+                let first = &mut out[*at];
+                let k = *n as f32;
+                for axis in 0..3 {
+                    first.position[axis] =
+                        (first.position[axis] * k + label.position[axis]) / (k + 1.0);
+                }
+                first.base |= label.base;
+                first.selected |= label.selected;
+                *n += 1;
+            }
+        }
+    }
+    out
+}
+
+/// The kinds a game type's markers are drawn for without hover.
+fn relevant(game: &Gameplay, ty: Option<variants::GameType>) -> bool {
+    use variants::GameType as T;
+    let flag = game.flag_type;
+    match ty {
+        None | Some(T::Slayer) => false,
+        Some(T::Script | T::Other(_)) => true,
+        Some(T::Ctf) => matches!(flag, Some(0 | 1)),
+        Some(T::Assault) => matches!(flag, Some(2 | 3)),
+        Some(T::Oddball) => flag == Some(4),
+        Some(T::King | T::Juggernaut) => game.hill().is_some(),
+        Some(T::Territories) => flag == Some(10),
+    }
+}
+
+/// The game type the open variant is, if one is being edited.
+pub(crate) fn edited_game_type(app: &App) -> Option<variants::GameType> {
+    app.variants.as_ref()?.current().map(|v| v.game_type())
+}
+
+/// The labels for an eye: deduped, flagged for what draws without hover,
+/// and tested once against the level's triangles. The eye moves a half
+/// unit between rebuilds, which throttles the rays.
+pub(crate) fn gameplay_labels(app: &App, eye: Vec3) -> Vec<Label> {
+    let mut drafts = volume_drafts(app);
+    if app.layers.visible(LayerId::Markers) {
+        let scenario = app.session.scenario();
+        let selection = app.session.selection();
+        let ty = edited_game_type(app);
+        drafts.extend(
+            app.session
+                .markers()
+                .iter()
+                .filter(|m| app.layers.placement(m.block))
+                .filter_map(|marker| {
+                    let game = Gameplay::of(scenario, marker);
+                    let text = game.label()?;
+                    let color = theme::placement_color(marker.block, game.team);
+                    let selected = selection.contains(&(marker.block, marker.index));
+                    let mut label = Label::new(
+                        marker.position,
+                        text,
+                        color.map(|c| (255.0 * c).round() as u8),
+                    );
+                    label.detail = game.detail().unwrap_or_default();
+                    label.selected = selected;
+                    label.base = app.layers.all_labels || selected || relevant(&game, ty);
+                    Some(Draft { group: game.hill(), label })
+                }),
+        );
+    }
+    let mut labels = dedupe(drafts);
+    mark_occluded(&mut labels, eye, app.session.world().0);
     labels
 }
 
-/// A caption at each drawn volume's centre (its name, then what names
-/// it), in the colour of its most specific visible kind.
-fn volume_labels(app: &App) -> Vec<Label> {
+/// Volumes have no selection: their captions draw on hover, or with All
+/// labels.
+fn volume_drafts(app: &App) -> Vec<Draft> {
     let Some(volumes) = app.session.volumes() else {
         return Vec::new();
     };
@@ -407,47 +503,203 @@ fn volume_labels(app: &App) -> Vec<Label> {
                 .kinds(i)
                 .into_iter()
                 .find(|&k| app.layers.visible(LayerId::Volume(k)))?;
-            Some(Label {
-                position: v.frame.center()?,
-                text: volumes.caption(i),
-                color: theme::volume_color(kind).map(|c| (255.0 * c).round() as u8),
-            })
+            let mut label = Label::new(
+                v.frame.center()?,
+                volumes.label(i),
+                theme::volume_color(kind).map(|c| (255.0 * c).round() as u8),
+            );
+            label.detail = volumes.caption(i).strip_prefix(&label.text).unwrap_or_default().trim_start_matches(" · ").to_owned();
+            label.base = app.layers.all_labels;
+            Some(Draft { group: None, label })
         })
         .collect()
 }
 
-fn projected_labels<'a>(
-    cam: &Camera,
-    [w, h]: [f32; 2],
-    labels: &'a [Label],
-) -> impl Iterator<Item = Mark<'a>> {
-    let eye = cam.eye();
-    let matrix = cam.view_proj(w / h);
-    labels.iter().filter_map(move |label| {
+/// Rays at most this many labels per rebuild; the rest are hidden.
+const OCCLUSION_RAYS: usize = 128;
+
+fn mark_occluded(labels: &mut [Label], eye: Vec3, wall: &[geometry::Tri]) {
+    let mut rays = 0;
+    for label in labels {
         let delta = sub(label.position, eye);
         if dot(delta, delta) > theme::LABEL_DISTANCE.powi(2) {
-            return None;
+            continue;
         }
-        let [x, y, z] = label.position;
-        let [cx, cy, cz, cw] = transform(&matrix, [x, y, z, 1.0]);
-        if !(cw > 0.0 && (0.0..=cw).contains(&cz) && cx.abs() <= cw && cy.abs() <= cw) {
-            return None;
-        }
-        let [dx, dy] = theme::LABEL_OFFSET;
-        let at = [
-            (1.0 + cx / cw) * w * 0.5 + dx,
-            (1.0 - cy / cw) * h * 0.5 + dy,
-        ];
-        Some(Mark::Text(at, &label.text, label.color))
+        rays += 1;
+        label.occluded = rays > OCCLUSION_RAYS || blocked(wall, eye, label.position);
+    }
+}
+
+/// Whether level geometry lies between the eye and a point (lifted half a
+/// unit, so a marker on the floor does not hide in it).
+fn blocked(wall: &[geometry::Tri], eye: Vec3, point: Vec3) -> bool {
+    let to = add(point, [0.0, 0.0, 0.5]);
+    let delta = sub(to, eye);
+    let length = dot(delta, delta).sqrt();
+    let reach = length - 0.5;
+    if reach <= 0.0 {
+        return false;
+    }
+    let ray = geometry::Ray { origin: eye, dir: scale(delta, 1.0 / length) };
+    let lo = [0, 1, 2].map(|i| eye[i].min(to[i]));
+    let hi = [0, 1, 2].map(|i| eye[i].max(to[i]));
+    wall.iter().any(|t| {
+        (0..3).all(|i| {
+            let (a, b, c) = (t.p[0][i], t.p[1][i], t.p[2][i]);
+            a.max(b).max(c) >= lo[i] && a.min(b).min(c) <= hi[i]
+        }) && ray.triangle(&t.p).is_some_and(|d| d < reach)
     })
 }
 
+/// Most captions drawn at once.
+const LABEL_CAP: usize = 24;
+/// A caption's size on screen, for the collision pass.
+const GLYPH_W: f32 = 7.0;
+const LABEL_H: f32 = 16.0;
+/// How near the pointer picks a label, in pixels.
+const HOVER_RADIUS: f32 = 28.0;
+
+/// A caption that survived the culls, where it is placed and how it ranks.
+struct Slot {
+    at: [f32; 2],
+    size: [f32; 2],
+    /// Selected or hovered captions win every collision.
+    first: bool,
+    distance: f32,
+}
+
+/// The screen-space collision pass: nearest first (selected and hovered
+/// before any), a caption is kept only if it overlaps no kept one, up to
+/// `cap`. Returns the kept slots' indices.
+fn declutter(slots: &[Slot], cap: usize) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..slots.len()).collect();
+    order.sort_by(|&a, &b| {
+        slots[b]
+            .first
+            .cmp(&slots[a].first)
+            .then(slots[a].distance.total_cmp(&slots[b].distance))
+    });
+    let mut kept: Vec<usize> = Vec::new();
+    for i in order {
+        if kept.len() == cap {
+            break;
+        }
+        let a = &slots[i];
+        let clear = kept.iter().all(|&k| {
+            let o = &slots[k];
+            a.at[0] >= o.at[0] + o.size[0]
+                || o.at[0] >= a.at[0] + a.size[0]
+                || a.at[1] >= o.at[1] + o.size[1]
+                || o.at[1] >= a.at[1] + a.size[1]
+        });
+        if clear {
+            kept.push(i);
+        }
+    }
+    kept
+}
+
+/// A caption to draw: where, what, in what colour.
+struct Caption {
+    at: [f32; 2],
+    text: String,
+    color: Color,
+}
+
+/// The captions drawn for a view: in range and in frustum, not behind
+/// geometry, shown by default or under the pointer, then decluttered. The
+/// pointer's label also shows its detail.
+fn projected_labels(
+    cam: &Camera,
+    [w, h]: [f32; 2],
+    labels: &[Label],
+    pointer: Option<[f32; 2]>,
+) -> Vec<Caption> {
+    let eye = cam.eye();
+    let matrix = cam.view_proj(w / h);
+    let [dx, dy] = theme::LABEL_OFFSET;
+    // (label, anchor, distance) for those in range and in the frustum.
+    let inside: Vec<(&Label, [f32; 2], f32)> = labels
+        .iter()
+        .filter(|l| !l.occluded)
+        .filter_map(|label| {
+            let delta = sub(label.position, eye);
+            let distance = dot(delta, delta);
+            if distance > theme::LABEL_DISTANCE.powi(2) {
+                return None;
+            }
+            let [x, y, z] = label.position;
+            let [cx, cy, cz, cw] = transform(&matrix, [x, y, z, 1.0]);
+            if !(cw > 0.0 && (0.0..=cw).contains(&cz) && cx.abs() <= cw && cy.abs() <= cw) {
+                return None;
+            }
+            let anchor = [(1.0 + cx / cw) * w * 0.5, (1.0 - cy / cw) * h * 0.5];
+            Some((label, anchor, distance))
+        })
+        .collect();
+    let hovered = pointer.and_then(|p| {
+        inside
+            .iter()
+            .enumerate()
+            .map(|(i, (_, a, _))| (i, (a[0] - p[0]).hypot(a[1] - p[1])))
+            .filter(|(_, d)| *d <= HOVER_RADIUS)
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(i, _)| i)
+    });
+    let shown: Vec<(usize, String)> = inside
+        .iter()
+        .enumerate()
+        .filter(|(i, (l, ..))| l.base || hovered == Some(*i))
+        .map(|(i, (l, ..))| {
+            let text = if hovered == Some(i) && !l.detail.is_empty() {
+                format!("{} · {}", l.text, l.detail)
+            } else {
+                l.text.clone()
+            };
+            (i, text)
+        })
+        .collect();
+    let slots: Vec<Slot> = shown
+        .iter()
+        .map(|(i, text)| {
+            let (label, anchor, distance) = inside[*i];
+            Slot {
+                at: [anchor[0] + dx, anchor[1] + dy],
+                size: [text.chars().count() as f32 * GLYPH_W + 4.0, LABEL_H],
+                first: label.selected || hovered == Some(*i),
+                distance,
+            }
+        })
+        .collect();
+    declutter(&slots, LABEL_CAP)
+        .into_iter()
+        .map(|k| Caption {
+            at: slots[k].at,
+            text: shown[k].1.clone(),
+            color: inside[shown[k].0].0.color,
+        })
+        .collect()
+}
+
 pub(crate) fn draw_labels(ui: &dear_imgui_rs::Ui, cam: &Camera, rect: [f32; 4], labels: &[Label]) {
-    draw_marks(ui, rect, projected_labels(cam, [rect[2], rect[3]], labels));
+    let m = ui.io().mouse_pos();
+    let pointer = [m[0] - rect[0], m[1] - rect[1]];
+    let inside = (0.0..=rect[2]).contains(&pointer[0]) && (0.0..=rect[3]).contains(&pointer[1]);
+    let captions = projected_labels(cam, [rect[2], rect[3]], labels, inside.then_some(pointer));
+    draw_marks(
+        ui,
+        rect,
+        captions.iter().map(|c| Mark::Text(c.at, &c.text, c.color)),
+    );
 }
 
 pub(crate) fn snapshot_labels(rgba: &mut [u8], size: [u32; 2], cam: &Camera, labels: &[Label]) {
-    paint_marks(rgba, size, projected_labels(cam, size.map(|n| n as f32), labels));
+    let captions = projected_labels(cam, size.map(|n| n as f32), labels, None);
+    paint_marks(
+        rgba,
+        size,
+        captions.iter().map(|c| Mark::Text(c.at, &c.text, c.color)),
+    );
 }
 
 /// Only placements whose block still has the game's index layout can link.
@@ -917,28 +1169,106 @@ mod tests {
         );
     }
 
-    #[test]
-    fn gameplay_labels_are_culled_by_distance_and_viewport() {
-        let cam = Camera {
+    fn label(x: f32, y: f32, text: &str) -> Label {
+        Label::new([x, y, 0.0], text.to_owned(), [255; 3])
+    }
+
+    fn cam() -> Camera {
+        Camera {
             target: [0.0; 3],
             yaw: 0.0,
             pitch: 0.0,
             distance: 10.0,
             ..Default::default()
-        };
-        let label = |x, y, text: &str| Label {
-            position: [x, y, 0.0],
-            text: text.to_owned(),
-            color: [255; 3],
-        };
+        }
+    }
+
+    #[test]
+    fn gameplay_labels_are_culled_by_distance_and_viewport() {
         let labels = [
             label(0.0, 0.0, "in view"),
             label(-theme::LABEL_DISTANCE - 1.0, 0.0, "far"),
             label(11.0, 0.0, "behind camera"),
             label(0.0, 30.0, "offscreen"),
         ];
-        let visible: Vec<_> = projected_labels(&cam, [256.0; 2], &labels).collect();
-        assert!(matches!(&visible[..], [Mark::Text(_, "in view", _)]));
+        let shown = projected_labels(&cam(), [256.0; 2], &labels, None);
+        assert_eq!(shown.len(), 1);
+        assert_eq!(shown[0].text, "in view");
+    }
+
+    #[test]
+    fn hidden_by_default_until_hovered_and_occluded_never() {
+        let mut quiet = label(0.0, 0.0, "Respawn");
+        quiet.base = false;
+        quiet.detail = "30 s".to_owned();
+        let labels = [quiet];
+        assert!(projected_labels(&cam(), [256.0; 2], &labels, None).is_empty());
+        let at = {
+            let c = cam();
+            let m = c.view_proj(1.0);
+            let [cx, cy, _, cw] = transform(&m, [0.0, 0.0, 0.0, 1.0]);
+            [(1.0 + cx / cw) * 128.0, (1.0 - cy / cw) * 128.0]
+        };
+        let shown = projected_labels(&cam(), [256.0; 2], &labels, Some(at));
+        assert_eq!(shown[0].text, "Respawn · 30 s");
+        let mut labels = labels;
+        labels[0].occluded = true;
+        assert!(projected_labels(&cam(), [256.0; 2], &labels, Some(at)).is_empty());
+    }
+
+    #[test]
+    fn a_hill_is_one_caption_at_its_points_centroid() {
+        let draft = |group, x: f32, text: &str| Draft {
+            group,
+            label: label(x, 0.0, text),
+        };
+        let out = dedupe(vec![
+            draft(Some(3), 0.0, "Hill 3"),
+            draft(None, 5.0, "Respawn"),
+            draft(Some(3), 2.0, "Hill 3"),
+            draft(Some(3), 4.0, "Hill 3"),
+            draft(Some(4), 9.0, "Hill 4"),
+        ]);
+        let texts: Vec<_> = out.iter().map(|l| l.text.as_str()).collect();
+        assert_eq!(texts, ["Hill 3", "Respawn", "Hill 4"]);
+        assert_eq!(out[0].position, [2.0, 0.0, 0.0]);
+        // One selected point selects the hill's caption.
+        let mut picked = draft(Some(1), 0.0, "Hill 1");
+        picked.label.selected = true;
+        let out = dedupe(vec![draft(Some(1), 1.0, "Hill 1"), picked]);
+        assert!(out.len() == 1 && out[0].selected);
+    }
+
+    #[test]
+    fn collisions_keep_the_nearest_or_selected_and_a_cap_holds() {
+        let slot = |x: f32, distance: f32, first: bool| Slot {
+            at: [x, 10.0],
+            size: [50.0, 16.0],
+            first,
+            distance,
+        };
+        // Overlapping: the nearer wins; apart: both stay.
+        assert_eq!(declutter(&[slot(0.0, 9.0, false), slot(20.0, 3.0, false)], 9), [1]);
+        assert_eq!(declutter(&[slot(0.0, 9.0, false), slot(60.0, 3.0, false)], 9), [1, 0]);
+        // A selected one beats a nearer one.
+        assert_eq!(declutter(&[slot(0.0, 9.0, true), slot(20.0, 3.0, false)], 9), [0]);
+        // The cap keeps the nearest.
+        let many: Vec<_> = (0..10).map(|i| slot(i as f32 * 60.0, i as f32, false)).collect();
+        assert_eq!(declutter(&many, 3), [0, 1, 2]);
+    }
+
+    #[test]
+    fn a_wall_between_the_eye_and_a_marker_hides_it() {
+        let wall = [geometry::Tri {
+            p: [[-5.0, 5.0, -5.0], [5.0, 5.0, -5.0], [0.0, 5.0, 5.0]],
+            n: [0.0, 1.0, 0.0],
+        }];
+        assert!(blocked(&wall, [0.0; 3], [0.0, 10.0, 0.0]));
+        assert!(!blocked(&wall, [0.0; 3], [0.0, 3.0, 0.0]));
+        assert!(!blocked(&wall, [0.0, 10.0, 0.0], [0.0, 12.0, 0.0]));
+        let mut labels = [label(0.0, 10.0, "behind"), label(0.0, 3.0, "front")];
+        mark_occluded(&mut labels, [0.0; 3], &wall);
+        assert_eq!((labels[0].occluded, labels[1].occluded), (true, false));
     }
 
     #[test]

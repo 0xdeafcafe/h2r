@@ -202,6 +202,18 @@ pub(crate) fn app_with_registry(
     src: Vec<u8>,
     registry: &'static Registry,
 ) -> (App, PathBuf, Vec<u8>) {
+    let (mut app, path, src) = opened_with_registry(t, src, registry);
+    app.dispatch(Action::SetTool(ToolKind::Tags));
+    (app, path, src)
+}
+
+/// An app with the map just opened: the level in front in the Scenario
+/// tool, as a level picked in Project leaves it.
+pub(crate) fn opened_with_registry(
+    t: &Path,
+    src: Vec<u8>,
+    registry: &'static Registry,
+) -> (App, PathBuf, Vec<u8>) {
     let path = t.join("example.map");
     std::fs::write(&path, &src).unwrap();
     let mut app = App::new();
@@ -209,7 +221,6 @@ pub(crate) fn app_with_registry(
     app.session.build_scenes = false;
     app.tags = TagDoc::new(registry);
     app.dispatch(Action::OpenSource(path.clone()));
-    app.dispatch(Action::SetTool(ToolKind::Tags));
     (app, path, src)
 }
 

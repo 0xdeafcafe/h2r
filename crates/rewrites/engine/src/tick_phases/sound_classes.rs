@@ -4,7 +4,7 @@
 //! `0x2197f0` (gain to dB, [`sim_sound::levels::to_decibels`]).
 //!
 //! A named seam: the class rows (`[0x502118]`) are the sound subsystem's
-//! memory, and the game-over fade ([`super::game_over_fade`], a system over
+//! memory, and the game-over fade ([`crate::game_seam::fade`], row 21 over
 //! `sim_game::over::State`) writes them only through here.
 //!
 //! `0x221980(word, decibels, seconds)`, `ret 0xc`:

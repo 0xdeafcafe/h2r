@@ -11,7 +11,13 @@ default-run = "h2-editor"
 name = "h2-editor"
 path = "src/main.rs"
 
+[features]
+default = ["decline"]
+decline = ["dep:term-core", "dep:term-keys"]
+
 [dependencies]
+# Terminal Decline v0.4.0, pinned together with its vte fork in the workspace root.
+term-core = { git = "https://github.com/0xdeafcafe/terminal-decline", rev = "266927935de5af0205e710078cbb9f81bc571e95", optional = true }
 mem-watch = { workspace = true, features = ["gpu"] }
 # test-engine: the item hooks the headless screenshots aim input with.
 dear-imgui-rs = { version = "0.22", features = ["test-engine"] }
@@ -24,6 +30,9 @@ gfx = { path = "../../platform/gfx", default-features = false, features = ["gpu"
 winit = "0.30"
 pollster = "1"
 png = { workspace = true }
+portable-pty.workspace = true
+vt100.workspace = true
+tempfile.workspace = true
 anyhow.workspace = true
 # The Dock icon for the unbundled editor (art/app-icon).
 app-icon = { path = "../app-icon" }
@@ -92,6 +101,8 @@ sim-bench = { path = "../../live/sim-bench" }
 # The Map Pack's content directory (`T:\$c`) on the host.
 vfs.workspace = true
 serde_json.workspace = true
+# The AI layer's cache keys (src/ai/cache.rs).
+sha2.workspace = true
 base64 = "0.22"
 # Playtest's static checks (src/app/playtest_static.rs): the start gate's
 # census of the open scenario (docs/game/rules-start-gate.md).
@@ -118,6 +129,10 @@ guest-layout = { path = "../../hooking/guest-layout" }
 ab_glyph = "0.2"
 # The agent API (src/api): method names, short forms and the client.
 studio-proto = { path = "../studio-proto" }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# term-keys uses Carbon for ASCII keyboard layout lookup.
+term-keys = { git = "https://github.com/0xdeafcafe/terminal-decline", rev = "266927935de5af0205e710078cbb9f81bc571e95", optional = true }
 
 [target.'cfg(unix)'.dependencies]
 # Check the lifetime of a discovered game after a deliberate Unpair.

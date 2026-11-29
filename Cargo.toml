@@ -13,6 +13,11 @@ members = [
     "crates/apps/*",
 ]
 
+# Terminal Decline's parser adds bulk ASCII and bounded string callbacks to vte 0.15.
+# Cargo reads patches from this root when term-core is a git dependency.
+[patch.crates-io]
+vte = { git = "https://github.com/0xdeafcafe/terminal-decline", rev = "266927935de5af0205e710078cbb9f81bc571e95" }
+
 [workspace.package]
 edition = "2024"
 version = "0.1.0"
@@ -64,12 +69,16 @@ forge = { path = "crates/extensions/forge" }
 forge-doc = { path = "crates/formats/forge-doc" }
 rules = { path = "crates/formats/rules" }
 forge-build = { path = "crates/tools/forge-build" }
+path-array = { path = "crates/tools/path-array" }
 host-dirs = { path = "crates/formats/host-dirs" }
 live-proto = { path = "crates/live/live-proto" }
 live-server = { path = "crates/live/live-server" }
 cloud-saves = { path = "crates/live/cloud-saves" }
 thiserror = "2"
 anyhow = "1"
+portable-pty = "0.9"
+vt100 = "0.16.2"
+tempfile = "3"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # Our screens' presentation (assets/ui/, docs/game/ui-builder.md "Screens in YAML"):

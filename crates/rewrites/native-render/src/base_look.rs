@@ -27,6 +27,7 @@ use shaders::psh::bits::{
 };
 use shaders::vsh::encode::{Inst, Operand as O, program};
 use shaders::vsh::{IluOp, MacOp, OutReg, SrcReg};
+use tags::shader::StageStates;
 
 use crate::fog_gpu::{FogPass, FogProgram, FogWords};
 use crate::look::{HostStage, PassLook, Stage};
@@ -182,6 +183,11 @@ impl SetKeys {
     pub fn key(&self, slot: u16) -> Option<PassKey> {
         self.keys.get(usize::from(slot)).copied()
     }
+
+    /// Every key, by slot.
+    pub fn keys(&self) -> &[PassKey] {
+        &self.keys
+    }
 }
 
 /// The base look's pass state: opaque, depth tested less-or-equal and
@@ -200,9 +206,69 @@ pub fn state() -> PassState {
     }
 }
 
+/// The stage states a base look samples with, taken from the game's own
+/// passes (`program::MaterialProgram::samplers`): the base map's as the
+/// material's layer-3 pass samples that bitmap, the lightmap's as a
+/// layer-3 pass samples its page (the material's own, else the BSP's
+/// most common). `None` samples as a stage with no states does
+/// ([`program::sampler_descriptor`](crate::program::sampler_descriptor):
+/// repeat, trilinear).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct BaseSamplers {
+    pub base: Option<StageStates>,
+    pub lightmap: Option<StageStates>,
+}
+
+/// The states that sample as a stage with none: wrap, linear, mipmapped
+/// linear, every level.
+pub const UNSET_STATES: StageStates = StageStates {
+    address_u: 1,
+    address_v: 1,
+    address_w: 1,
+    mag_filter: 2,
+    min_filter: 2,
+    mip_filter: 2,
+    mip_lod_bias: 0,
+    max_mip_level: 0,
+    max_anisotropy: 0,
+    color_key_op: 0,
+    color_sign: 0,
+    alpha_kill: 0,
+    border_color: 0,
+    color_key_color: 0,
+    unread: [0; 2],
+};
+
+impl BaseSamplers {
+    /// The base look's stage states, by stage: none when neither is
+    /// given. Signed channels are dropped (the base map and the page are
+    /// not stored biased); the rest is the game's.
+    pub fn stage_states(self) -> Vec<StageStates> {
+        if self == Self::default() {
+            return Vec::new();
+        }
+        let own = |s: Option<StageStates>| StageStates {
+            color_sign: 0,
+            ..s.unwrap_or(UNSET_STATES)
+        };
+        vec![own(self.base), UNSET_STATES, UNSET_STATES, own(self.lightmap)]
+    }
+}
+
 /// `material`'s base look, lit (the lightmap at stage 3) or not (white
-/// there): `t0 · t3`, alpha 1, with both classifications.
+/// there): `t0 · t3`, alpha 1, with both classifications, sampled with no
+/// stage states.
 pub fn base_program(material: u16, lit: bool) -> Result<FogProgram, String> {
+    base_program_sampled(material, lit, BaseSamplers::default())
+}
+
+/// [`base_program`] sampling with `samplers`, the game's filtering for
+/// the material's base map and its lightmap page.
+pub fn base_program_sampled(
+    material: u16,
+    lit: bool,
+    samplers: BaseSamplers,
+) -> Result<FogProgram, String> {
     let pixel = shaders::PixelShaderDef {
         texture_modes: texture_modes([TEX_PROJECT2D, TEX_NONE, TEX_NONE, TEX_PROJECT2D]),
         final_inputs_abcd: inputs(REG_T0, REG_T3, 0, 0),
@@ -220,7 +286,7 @@ pub fn base_program(material: u16, lit: bool) -> Result<FogProgram, String> {
             Stage::Empty,
             if lit { Stage::Lightmap } else { WHITE_STAGE },
         ],
-        stage_states: Vec::new(),
+        stage_states: samplers.stage_states(),
         pixel_shader: pixel,
         vertex_constants: Vec::new(),
         vertex_defaults: Vec::new(),
@@ -248,11 +314,19 @@ pub fn base_program(material: u16, lit: bool) -> Result<FogProgram, String> {
 pub fn base_programs(
     draws: impl IntoIterator<Item = (u16, bool)>,
 ) -> Result<HashMap<PassKey, Vec<FogProgram>>, String> {
+    base_programs_sampled(draws, &|_| BaseSamplers::default())
+}
+
+/// [`base_programs`] with each material's samplers from `samplers`.
+pub fn base_programs_sampled(
+    draws: impl IntoIterator<Item = (u16, bool)>,
+    samplers: &dyn Fn(u16) -> BaseSamplers,
+) -> Result<HashMap<PassKey, Vec<FogProgram>>, String> {
     let mut out = HashMap::new();
     for (material, lit) in draws {
         let key = PassKey::Base { material, lit };
         if let std::collections::hash_map::Entry::Vacant(slot) = out.entry(key) {
-            slot.insert(vec![base_program(material, lit)?]);
+            slot.insert(vec![base_program_sampled(material, lit, samplers(material))?]);
         }
     }
     Ok(out)
@@ -307,6 +381,36 @@ mod tests {
                 }
             ]
         );
+    }
+
+    /// The game's stage states reach the base look's samplers, the base
+    /// map's at stage 0 and the page's at stage 3, with signed channels
+    /// dropped; with none the look samples as before.
+    #[test]
+    fn the_base_look_samples_with_the_games_stage_states() {
+        let clamp = StageStates {
+            address_u: 3,
+            address_v: 3,
+            mip_filter: 0,
+            color_sign: 0xf,
+            ..UNSET_STATES
+        };
+        let p = base_program_sampled(
+            0,
+            true,
+            BaseSamplers {
+                base: None,
+                lightmap: Some(clamp),
+            },
+        )
+        .unwrap();
+        assert_eq!(p.program.samplers[3], Some(StageStates { color_sign: 0, ..clamp }));
+        assert_eq!(p.program.samplers[0], Some(UNSET_STATES));
+        let d = crate::program::sampler_descriptor(p.program.samplers[3].as_ref());
+        assert_eq!(d.address_mode_u, wgpu::AddressMode::ClampToEdge);
+        assert_eq!(d.lod_max_clamp, 0.0, "the page's level 0, as the game samples it");
+        assert_eq!(base_program(0, true).unwrap().program.samplers, [None; 4]);
+        assert!(BaseSamplers::default().stage_states().is_empty());
     }
 
     /// Each key has its own slot, dense in the order asked: a material's

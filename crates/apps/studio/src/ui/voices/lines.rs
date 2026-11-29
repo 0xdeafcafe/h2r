@@ -85,7 +85,7 @@ fn rows_view(ui: &Ui, app: &mut App, st: &mut VoicesUi, id: &str) {
             .build();
         if ui.is_item_hovered() {
             ui.tooltip_text(
-                "Names the sound item. Lowercase letters, digits and -.",
+                "The sound item's name: lowercase letters, digits and -",
             );
         }
         ui.same_line();
@@ -136,7 +136,7 @@ fn rows_view(ui: &Ui, app: &mut App, st: &mut VoicesUi, id: &str) {
         ui.separator();
     }
     if shown == 0 {
-        ui.text_disabled("No line yet: add some above, or start one from a sound's Lines pane.");
+        crate::ui::states::empty(ui, "No lines yet: add some above, or start one from a sound's Lines pane");
     }
     for a in acts {
         match a {
@@ -483,7 +483,7 @@ pub(super) fn announcer(ui: &Ui, app: &mut App, st: &mut VoicesUi) {
     }
     ui.separator();
     match &st.last {
-        None => ui.text_disabled("Nothing said yet."),
+        None => crate::ui::states::empty(ui, "Nothing said yet"),
         Some(Err(VoiceError::NoKey)) => {
             ui.text_colored(
                 theme::WARN,

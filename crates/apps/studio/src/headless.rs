@@ -23,6 +23,7 @@ pub struct Headless {
     queue: wgpu::Queue,
     renderer: WgpuRenderer,
     pub studio: Studio,
+    api: crate::api::Api,
     /// Logical size in points and the framebuffer scale (2 for a Retina
     /// look).
     size: [f32; 2],
@@ -78,14 +79,20 @@ impl Headless {
         });
         let mut studio = Studio::new(fonts);
         studio.dialogs = false;
+        // A command runs in the frame it is given.
+        studio.defer_slow = false;
         // Screenshots want the camera where it was put, not gliding there.
         studio.viewport.camera.smooth = false;
+        // Menu requests are serviced by the ImGui frame, just as in the window.
+        let mut api = crate::api::Api::new();
+        api.window = true;
         Ok(Self {
             _census: census,
             device,
             queue,
             renderer,
             studio,
+            api,
             size,
             scale,
             target,
@@ -106,6 +113,30 @@ impl Headless {
     /// Build and render one frame (`dt` seconds after the last).
     pub fn frame(&mut self, app: &mut App, dt: f32) -> Result<()> {
         self.ctx.io_mut().set_delta_time(dt.max(1e-4));
+        self.build(|ui, studio, api, gpu| studio.frame(ui, app, api, gpu))
+    }
+
+    /// Build and render one frame of `widgets` alone, with no studio
+    /// around them: the state widgets it drew (`ui::states`).
+    pub fn draw(
+        &mut self,
+        widgets: impl FnOnce(&dear_imgui_rs::Ui),
+    ) -> Result<Vec<crate::ui::states::Shown>> {
+        let fonts = self.studio.fonts();
+        let mut shown = Vec::new();
+        self.build(|ui, _, _, _| {
+            crate::ui::states::begin(fonts);
+            widgets(ui);
+            shown = crate::ui::states::end().0;
+        })?;
+        Ok(shown)
+    }
+
+    /// One frame: `build` draws it, then it is rendered to the target.
+    fn build(
+        &mut self,
+        build: impl FnOnce(&dear_imgui_rs::Ui, &mut Studio, &mut crate::api::Api, &mut Gpu<'_>),
+    ) -> Result<()> {
         self.ctx.io_mut().set_display_size(self.size);
         let ui = self.ctx.frame();
         probe::begin();
@@ -114,7 +145,12 @@ impl Headless {
             queue: &self.queue,
             renderer: &mut self.renderer,
         };
-        self.studio.frame(ui, app, &mut gpu);
+        crate::perf::begin_frame();
+        {
+            let _t = crate::perf::span("ui.frame");
+            build(&*ui, &mut self.studio, &mut self.api, &mut gpu);
+        }
+        crate::perf::end_frame();
         self.scene = Scene {
             items: probe::items(),
             windows: probe::windows(),
@@ -586,6 +622,11 @@ mod tests {
         h.studio.play.play = Play::new();
         for tool in ToolKind::ALL {
             app.dispatch(Action::SetTool(tool));
+            // With nothing open the window starts in Project, which has
+            // no Game panel: the scenario tool's is Level's.
+            if tool == ToolKind::Scenario {
+                app.set_scope(crate::app::shell::Scope::Level);
+            }
             h.frames(&mut app, 3).unwrap();
             assert!(
                 h.scene
@@ -594,11 +635,11 @@ mod tests {
                     .any(|i| { i.window == "##studio-bar" && i.label.starts_with("No game") }),
                 "game link missing in {tool:?}",
             );
+            // Each scope has its own Game window (`game`, `engine-game`,
+            // `disc-game`); it shares the bottom tabs with the Console and
+            // Pending, so it need not be the front tab.
             assert!(
-                h.scene
-                    .items
-                    .iter()
-                    .any(|i| { i.window.ends_with("###game") && i.label.starts_with("No game") }),
+                h.scene.items.iter().any(|i| i.window.contains("###") && i.window.ends_with("game")),
                 "Game tab missing in {tool:?}",
             );
             // No map is open, so F5 reaches Play and reports the missing map.
@@ -649,8 +690,8 @@ mod tests {
         let mut app = App::new();
         app.set_data_root(source.0.join("data"));
         let workspaces = [
-            (ToolKind::Scenario, ["browser", "viewport", "inspector"]),
-            (ToolKind::Tags, ["tags", "viewport", "inspector"]),
+            (ToolKind::Scenario, ["level-browser", "viewport", "inspector"]),
+            (ToolKind::Tags, ["tags", "disc-viewport", "disc-inspector"]),
             (ToolKind::Scripts, ["scripts", "viewport", "inspector"]),
             (ToolKind::Variants, ["variants-list", "variants-settings", "variants-inspector"]),
             (ToolKind::Playlists, ["playlists-list", "playlists-entries", "playlists-inspector"]),
@@ -658,16 +699,26 @@ mod tests {
             (ToolKind::Hud, ["hud-list", "hud-preview", "hud-inspector"]),
             (ToolKind::Textures, ["textures-list", "textures-canvas", "textures-inspector"]),
         ];
-        // Each workspace's own IDs use the same dock geometry. Scenario,
-        // Tags and Scripts are tabs of Map, so they share its centre and
-        // right.
+        // Each workspace's own IDs use the same dock geometry, in Level,
+        // Engine and Disc alike: the three scopes' layouts split alike.
+        // Scenario and Scripts are tabs of Level, so they share its centre
+        // and right; the tags are Disc's, with its own viewport.
+        // The window starts in Project. Its first frame also settles the
+        // work area under the menu bar, which every scope's layout is
+        // then split against.
+        h.frames(&mut app, 1).unwrap();
         let mut regions = None;
         let mut workspace_keys = std::collections::HashSet::new();
         for (tool, keys) in workspaces {
-            if !matches!(tool, ToolKind::Tags | ToolKind::Scripts) {
+            if tool != ToolKind::Scripts {
                 assert!(keys.iter().all(|key| workspace_keys.insert(*key)));
             }
             app.dispatch(Action::SetTool(tool));
+            // With nothing open the window starts in Project: the
+            // scenario tool's panels are Level's.
+            if tool == ToolKind::Scenario {
+                app.set_scope(crate::app::shell::Scope::Level);
+            }
             h.frames(&mut app, 4).unwrap();
             let actual = keys.map(|key| h.scene.find(&format!("win:###{key}")).unwrap().0);
             assert!(actual[0][2] < actual[1][0] && actual[1][2] < actual[2][0]);
@@ -679,7 +730,7 @@ mod tests {
     }
 
     #[test]
-    fn the_toolbar_has_icon_buttons_and_visible_snap_steps() {
+    fn the_toolbar_has_icon_buttons_and_snap_steps_in_one_popover() {
         let Some((_turn, mut h)) = headless() else { return };
         let source = crate::app::map_cards_tests::Temp::new("toolbar");
         let path = source.0.join("invented.map");
@@ -688,7 +739,7 @@ mod tests {
         app.set_data_root(source.0.join("data"));
         app.dispatch(Action::OpenSource(path));
         let steps = crate::script::parse(
-            "click Rotate (E); click ##Grid step; click Combo>1; click ##Angle step; click Combo>45°",
+            "click Rotate (E); click ##Snap; click ##Grid step; click Combo>1; click ##Angle step; click Combo>45°",
         )
         .unwrap();
         crate::probe::want(crate::script::labels(crate::script::targets(&steps)));
@@ -716,7 +767,7 @@ mod tests {
         h.frames(&mut app, 12).unwrap();
         assert!(
             !h.studio.game_docked_central().0,
-            "the default layout keeps Game in the bottom tabs"
+            "the default layout keeps Game under the viewport"
         );
         h.studio.request_game_dock();
         h.frames(&mut app, 12).unwrap();
@@ -818,7 +869,7 @@ mod tests {
         app.dispatch(Action::OpenSource(map));
         // The ids of `theme::panel_body` and `theme::bounded_list` callers
         // (and the empty card).
-        const ALLOWED: [&str; 11] = [
+        const ALLOWED: [&str; 14] = [
             "##outliner-body",
             // The script editor's text scrolls on its own, as an editor does.
             "##rules-body",
@@ -831,6 +882,10 @@ mod tests {
             "##empty-card",
             "##bsp-bytes",
             "##browser-rows",
+            // The Console's panes, each its own scroll (`theme::panel_pane`).
+            "##console-jobs",
+            "##console-view",
+            "##job-lines",
         ];
         let check = |h: &Headless, what: &str| {
             for window in &h.scene.windows {
@@ -868,7 +923,8 @@ mod tests {
             h.frames(&mut app, 4).unwrap();
             assert_eq!(app.front_doc(), Some(doc));
             assert!(h.scene.find("##studio-bar>###doc-tab-").is_ok(), "the tab strip");
-            for label in ["Undo", "Links", "Open with"] {
+            // The strip: the state chip and the preview switch.
+            for label in ["###doc-chip", "###doc-preview", "###doc-in-game"] {
                 assert!(h.scene.find(label).is_ok(), "{} missing {label}", app.doc_id(doc));
             }
             check(&h, &app.doc_id(doc));
@@ -898,9 +954,9 @@ mod tests {
         assert_eq!(app.nav_location(), selection);
     }
 
-    /// The header over an invented weapon and a fake tags repository: the
-    /// Links menu, drawn, lists the model the weapon names, and the path
-    /// names the tag. Skipped without a wgpu adapter.
+    /// An invented weapon in a fake tags repository: the Edit menu's
+    /// Links, drawn, lists the model the weapon names, and the path names
+    /// the tag. Skipped without a wgpu adapter.
     #[test]
     fn the_header_menu_lists_the_links_of_a_weapon_in_a_fake_repository() {
         use crate::app::{Doc, shell_tests, tag_tests};
@@ -939,6 +995,8 @@ mod tests {
         let c = crate::ui::doc_header_crumbs(&app, "tag:weap:objects\\test\\blaster").unwrap();
         assert_eq!((c.origin.as_str(), c.kind.as_str()), ("Disc", "Objects"));
         h.frames(&mut app, 4).unwrap();
+        h.step(&mut app, &Step::Click("Edit".into(), Button::Left)).unwrap();
+        h.frames(&mut app, 3).unwrap();
         h.step(&mut app, &Step::Click("Links".into(), Button::Left)).unwrap();
         h.frames(&mut app, 3).unwrap();
         assert!(
@@ -967,22 +1025,23 @@ mod tests {
         let kit = Doc::Tag(shell_tests::kit_id());
         h.frames(&mut window, 4).unwrap();
         let click = |t: &str| Step::Click(t.into(), Button::Left);
-        h.step(&mut window, &click("weap  (1)")).unwrap();
-        h.frames(&mut window, 2).unwrap();
-        h.step(
-            &mut window,
-            &Step::Click("objects\\test\\blaster".into(), Button::Double),
-        )
-        .unwrap();
+        pick_disc_blaster(&mut h, &mut window, Button::Double);
         assert_eq!(window.front_doc(), Some(weap), "a double-click opens the tag");
         window.dispatch(Action::OpenDoc(kit));
         h.frames(&mut window, 3).unwrap();
-        h.step(&mut window, &click("##studio-bar>###doc-tab-map")).unwrap();
-        assert_eq!(window.front_doc(), Some(Doc::Map));
+        // The strip shows Disc's tabs, the two tags; the map's is Level's.
+        assert!(h.scene.find("##studio-bar>###doc-tab-map").is_err());
         let weap_id = window.doc_id(weap);
+        h.step(&mut window, &click(&format!("##studio-bar>###doc-tab-{weap_id}")))
+            .unwrap();
+        assert_eq!(window.front_doc(), Some(weap));
+        // Closing the front tab shows the one to its left, the map, and
+        // the window follows it to Level.
         h.step(&mut window, &click(&format!("##studio-bar>###doc-close-{weap_id}")))
             .unwrap();
         assert!(!window.tabs().iter().any(|t| t.doc == weap));
+        assert_eq!(window.front_doc(), Some(Doc::Map));
+        assert_eq!(window.scope(), crate::app::shell::Scope::Level);
 
         let mut api = Api::new();
         let mut call = |app: &mut App, method: &str, p: serde_json::Value| {
@@ -991,7 +1050,7 @@ mod tests {
         };
         call(&mut agent, m::SHELL_OPEN, serde_json::json!({ "tag": weap_id }));
         call(&mut agent, m::SHELL_OPEN, serde_json::json!({ "tag": "itmc" }));
-        call(&mut agent, m::SHELL_FOCUS, serde_json::json!({ "doc": "map" }));
+        call(&mut agent, m::SHELL_FOCUS, serde_json::json!({ "doc": weap_id }));
         call(&mut agent, m::SHELL_CLOSE, serde_json::json!({ "doc": weap_id }));
         let a = call(&mut window, m::SHELL_TABS, serde_json::Value::Null);
         let b = call(&mut agent, m::SHELL_TABS, serde_json::Value::Null);
@@ -1076,7 +1135,9 @@ mod tests {
     fn the_ui_screens_tool_steps_a_page_through_its_widgets() {
         use crate::app::{Pick, ToolKind};
         use crate::script::{Button, Step};
-        let Some((_turn, mut h)) = headless() else {
+        // Tall enough that the picture is on screen above the Game panel
+        // under Engine's centre.
+        let Some((_turn, mut h)) = headless_sized([1280.0, 1200.0]) else {
             return;
         };
         // A tag tree under a data root of its own: with none, the first
@@ -1154,8 +1215,9 @@ mod tests {
         use crate::app::ToolKind;
         use crate::script::{Button, Step};
         use hud_edit::{WidgetKey, WidgetKind};
-        // Leave room for the HUD's document header and the bottom dock.
-        let Some((_turn, mut h)) = headless_sized([1280.0, 1100.0]) else {
+        // Leave room for the HUD's document header, the Game panel under
+        // Engine's centre and the bottom dock.
+        let Some((_turn, mut h)) = headless_sized([1280.0, 1700.0]) else {
             return;
         };
         // A combo reports no label of its own: name it to the probe.
@@ -1216,7 +1278,7 @@ mod tests {
     }
 
     #[test]
-    fn enter_in_go_to_anything_dispatches_the_selected_command() {
+    fn command_bar_runs_the_selected_menu_command() {
         use dear_imgui_rs::Key;
 
         let Some((_turn, mut h)) = headless() else {
@@ -1241,16 +1303,37 @@ mod tests {
         h.frames(&mut app, 3).unwrap();
 
         h.ctx.io_mut().add_key_event(Key::ModCtrl, true);
-        h.step(&mut app, &Step::Key(Key::P, 1)).unwrap();
+        h.step(&mut app, &Step::Key(Key::K, 1)).unwrap();
         h.ctx.io_mut().add_key_event(Key::ModCtrl, false);
         h.frames(&mut app, 2).unwrap();
         h.scene.find("win:###palette").unwrap();
-        h.step(&mut app, &Step::Type("cmd+z".into())).unwrap();
-        // Undo is first and Redo is second. Run Redo using the keyboard.
-        h.step(&mut app, &Step::Key(Key::DownArrow, 1)).unwrap();
+        h.step(&mut app, &Step::Type(">Redo".into())).unwrap();
         h.step(&mut app, &Step::Key(Key::Enter, 1)).unwrap();
         h.frames(&mut app, 2).unwrap();
         assert!(!app.can_redo());
+        assert!(h.scene.find("win:###palette").is_err());
+    }
+
+    #[test]
+    fn quick_open_accepts_a_command_prefix_and_tabs_into_arguments() {
+        use dear_imgui_rs::Key;
+
+        let Some((_turn, mut h)) = headless() else { return };
+        let t = crate::app::map_cards_tests::Temp::new("command-arguments");
+        let mut app = App::new();
+        app.set_data_root(t.0.join("data"));
+        h.frames(&mut app, 3).unwrap();
+        h.ctx.io_mut().add_key_event(Key::ModCtrl, true);
+        h.step(&mut app, &Step::Key(Key::P, 1)).unwrap();
+        h.ctx.io_mut().add_key_event(Key::ModCtrl, false);
+        h.frames(&mut app, 2).unwrap();
+        h.step(&mut app, &Step::Type(">shell.scope".into())).unwrap();
+        h.step(&mut app, &Step::Key(Key::Tab, 1)).unwrap();
+        h.frames(&mut app, 2).unwrap();
+        h.step(&mut app, &Step::Type("disc".into())).unwrap();
+        h.step(&mut app, &Step::Key(Key::Enter, 1)).unwrap();
+        h.frames(&mut app, 2).unwrap();
+        assert_eq!(app.scope(), crate::app::shell::Scope::Disc);
         assert!(h.scene.find("win:###palette").is_err());
     }
 
@@ -1289,7 +1372,17 @@ mod tests {
         assert_ne!(std::fs::read(manifest).unwrap(), first);
     }
 
-    /// The Tags tool through its widgets: open the weapon group in the
+    fn pick_disc_blaster(h: &mut Headless, app: &mut App, button: Button) {
+        for dir in ["objects  (", "test  ("] {
+            h.step(app, &Step::Click(dir.into(), Button::Left)).unwrap();
+            h.frames(app, 2).unwrap();
+        }
+        let row = app.disc_index.borrow_mut().index(app)
+            .row_for("example", crate::app::tag_tests::weap_id().0).unwrap();
+        h.step(app, &Step::Click(format!("###disc-tag-{row}"), button)).unwrap();
+    }
+
+    /// The Tags tool through its widgets: open the weapon folder in the
     /// tree, pick the weapon, tick a flag and pick an enum value in the
     /// field panel. The edits land in the document, as undo steps, and
     /// a click on a row selects it for Data and bytes, which keeps it while
@@ -1306,9 +1399,7 @@ mod tests {
         let (mut app, ..) = tag_tests::app(&dir);
         h.frames(&mut app, 4).unwrap();
         let click = |t: &str| Step::Click(t.into(), Button::Left);
-        h.step(&mut app, &click("weap  (1)")).unwrap();
-        h.frames(&mut app, 2).unwrap();
-        h.step(&mut app, &click("objects\\test\\blaster")).unwrap();
+        pick_disc_blaster(&mut h, &mut app, Button::Left);
         h.frames(&mut app, 2).unwrap();
         assert_eq!(app.tags.selected, Some(tag_tests::weap_id()));
         h.step(&mut app, &click("Flags")).unwrap();
@@ -1382,9 +1473,7 @@ mod tests {
         let (mut app, ..) = tag_tests::app(&dir);
         h.frames(&mut app, 4).unwrap();
         let click = |t: &str| Step::Click(t.into(), Button::Left);
-        h.step(&mut app, &click("weap  (1)")).unwrap();
-        h.frames(&mut app, 2).unwrap();
-        h.step(&mut app, &click("objects\\test\\blaster")).unwrap();
+        pick_disc_blaster(&mut h, &mut app, Button::Left);
         h.frames(&mut app, 2).unwrap();
         let weap = tag_tests::weap_id();
         let id = format!("{:#010x}", weap.0);
@@ -1424,8 +1513,7 @@ mod tests {
         // A reference in the list's first element: No tag, then the kit
         // again.
         h.step(&mut app, &click("Parts")).unwrap();
-        h.step(&mut app, &click("0  kit")).unwrap();
-        h.step(&mut app, &click("Change...##change")).unwrap();
+        h.step(&mut app, &click("...##change")).unwrap();
         let item = api
             .call(&mut app, m::TAG_CHOICES, serde_json::json!({"tag": id, "path": "parts[0].item"}))
             .unwrap();
@@ -1435,7 +1523,7 @@ mod tests {
         let none = bytes_at(&app, tag_tests::PARTS, 8);
         assert_eq!(none[..4], map::FourCC(*b"itmc").as_u32().to_le_bytes(), "No tag keeps the kind");
         assert_eq!(none[4..], u32::MAX.to_le_bytes());
-        h.step(&mut app, &click("Change...##change")).unwrap();
+        h.step(&mut app, &click("...##change")).unwrap();
         h.step(&mut app, &click("objects\\test\\kit##pick-t0")).unwrap();
         assert_eq!(bytes_at(&app, tag_tests::PARTS + 4, 4), fixture::id(3).0.to_le_bytes());
 
@@ -1468,7 +1556,6 @@ mod tests {
         use crate::app::tag_tests;
         use crate::play::Play;
         use crate::play::testing::{Temp, fake};
-        use crate::script::{Button, Step};
         use agent_proto::sim::SessionKind;
         use studio_proto::method as m;
         let Some((_turn, mut h)) = tags_headless() else {
@@ -1478,10 +1565,7 @@ mod tests {
         let (mut app, ..) = tag_tests::app(&t.0);
         h.studio.play.play = Play::new();
         h.frames(&mut app, 4).unwrap();
-        let click = |t: &str| Step::Click(t.into(), Button::Left);
-        h.step(&mut app, &click("weap  (1)")).unwrap();
-        h.frames(&mut app, 2).unwrap();
-        h.step(&mut app, &click("objects\\test\\blaster")).unwrap();
+        pick_disc_blaster(&mut h, &mut app, Button::Left);
         h.frames(&mut app, 2).unwrap();
         let mut api = crate::api::Api::new();
         let weap = format!("{:#010x}", tag_tests::weap_id().0);
@@ -1517,7 +1601,8 @@ mod tests {
         assert_eq!(speed["effect"]["id"], "not_known");
     }
 
-    /// A list's rows are `index  title`, one element open at a time; Open
+    /// A list is a bar that folds, showing the element its drop-down
+    /// names (`index  title`); Open
     /// alone shows an element as the whole panel under breadcrumbs, a
     /// crumb returns to the root, and Back restores the element. Skipped
     /// without a wgpu adapter.
@@ -1533,25 +1618,28 @@ mod tests {
         let (mut app, ..) = tag_tests::app(&dir);
         h.frames(&mut app, 4).unwrap();
         let click = |t: &str| Step::Click(t.into(), Button::Left);
-        h.step(&mut app, &click("weap  (1)")).unwrap();
-        h.frames(&mut app, 2).unwrap();
-        h.step(&mut app, &click("objects\\test\\blaster")).unwrap();
+        pick_disc_blaster(&mut h, &mut app, Button::Left);
         h.frames(&mut app, 2).unwrap();
         let drawn = |h: &Headless| -> Vec<String> {
             h.studio.tags.panel.drawn.iter().map(|d| d.path.clone()).collect()
         };
+        // The bar opens on the list's first element, named on the
+        // element drop-down.
+        assert!(!drawn(&h).iter().any(|p| p.starts_with("parts[")), "folded at first");
         h.step(&mut app, &click("Parts")).unwrap();
-        assert!(h.scene.items.iter().any(|i| i.label == "0  kit"), "titled by its item");
+        assert!(h.scene.items.iter().any(|i| i.label == "0  kit##element"), "titled by its item");
         assert!(!h.scene.items.iter().any(|i| i.label.starts_with("element")), "no number box");
-        assert!(!drawn(&h).iter().any(|p| p.starts_with("parts[")), "none open at first");
-
-        h.step(&mut app, &click("1")).unwrap();
-        let open = drawn(&h);
-        assert!(open.contains(&"parts[1].item".to_owned()), "{open:?}");
-        h.step(&mut app, &click("0  kit")).unwrap();
         let open = drawn(&h);
         assert!(open.contains(&"parts[0].item".to_owned()), "{open:?}");
-        assert!(!open.iter().any(|p| p.starts_with("parts[1]")), "one open at a time");
+
+        // The drop-down lists the elements; a pick shows that one instead.
+        h.step(&mut app, &click("0  kit##element")).unwrap();
+        h.step(&mut app, &click("1##el1")).unwrap();
+        h.frames(&mut app, 2).unwrap();
+        let open = drawn(&h);
+        assert!(open.contains(&"parts[1].item".to_owned()), "{open:?}");
+        assert!(!open.iter().any(|p| p.starts_with("parts[0]")), "one element shown");
+        assert!(h.scene.items.iter().any(|i| i.label == "Delete all##clear"));
 
         h.step(&mut app, &click("Open alone##alone1")).unwrap();
         assert_eq!(app.nav_location().element.as_deref(), Some("parts[1]"));
@@ -1577,7 +1665,6 @@ mod tests {
         use crate::fields::Link;
         use crate::play::Play;
         use crate::play::testing::{Temp, fake};
-        use crate::script::{Button, Step};
         use agent_proto::sim::SessionKind;
         use studio_proto::method as m;
         let Some((_turn, mut h)) = tags_headless() else {
@@ -1587,10 +1674,7 @@ mod tests {
         let (mut app, ..) = tag_tests::app(&t.0);
         h.studio.play.play = Play::new();
         h.frames(&mut app, 4).unwrap();
-        let click = |t: &str| Step::Click(t.into(), Button::Left);
-        h.step(&mut app, &click("weap  (1)")).unwrap();
-        h.frames(&mut app, 2).unwrap();
-        h.step(&mut app, &click("objects\\test\\blaster")).unwrap();
+        pick_disc_blaster(&mut h, &mut app, Button::Left);
         h.frames(&mut app, 2).unwrap();
         let mut api = crate::api::Api::new();
         let _weap = format!("{:#010x}", tag_tests::weap_id().0);
@@ -1688,9 +1772,7 @@ mod tests {
         let (mut app, ..) = tag_tests::app_partial(&dir);
         h.frames(&mut app, 4).unwrap();
         let click = |t: &str| Step::Click(t.into(), Button::Left);
-        h.step(&mut app, &click("weap  (1)")).unwrap();
-        h.frames(&mut app, 2).unwrap();
-        h.step(&mut app, &click("objects\\test\\blaster")).unwrap();
+        pick_disc_blaster(&mut h, &mut app, Button::Left);
         h.frames(&mut app, 2).unwrap();
         let drawn = |h: &Headless| -> Vec<String> {
             h.studio.tags.panel.drawn.iter().map(|d| d.path.clone()).collect()
@@ -1829,6 +1911,202 @@ mod tests {
         h.step(&mut app, &Step::Click(corner, Button::Left))
             .unwrap();
         assert_eq!(app.session.selected_volume(), None);
+    }
+
+    /// docs/editor/studio-redesign.md, "States": with nothing open, no
+    /// panel of any scope is blank. Each panel on show draws the state
+    /// `App::panel_state` gives it (what `shell.state` answers), and one
+    /// that is ready has widgets of its own. Skipped without a wgpu
+    /// adapter.
+    #[test]
+    fn with_nothing_open_every_panel_draws_its_state() {
+        use crate::app::panel_state::{Kind, Panel, State};
+        use crate::app::shell::Scope;
+        use crate::ui::states::window_id;
+        let Some((_turn, mut h)) = headless() else { return };
+        let dir = crate::app::map_cards_tests::Temp::new("states");
+        let mut app = App::new();
+        app.set_data_root(dir.0.join("data"));
+        let mut seen = Vec::new();
+        for scope in Scope::ALL {
+            app.set_scope(scope);
+            h.frames(&mut app, 6).unwrap();
+            // The scope the frames drew.
+            let scope = app.scope();
+            for panel in app.panels_shown() {
+                let id = panel.window_id(scope);
+                let suffix = format!("###{id}");
+                // Behind another tab of its node: not drawn this frame.
+                if !h.scene.windows.iter().any(|w| w.name.ends_with(&suffix)) {
+                    continue;
+                }
+                seen.push((scope, panel));
+                let state = app.panel_state(panel);
+                let drawn: Vec<_> = h.studio.states.iter().filter(|s| s.window == id).collect();
+                if state == State::Ready {
+                    let widgets = h.scene.items.iter().any(|i| window_id(&i.window) == id);
+                    assert!(
+                        widgets || !drawn.is_empty(),
+                        "{id} is blank in {}",
+                        scope.id()
+                    );
+                    continue;
+                }
+                assert!(
+                    drawn.iter().any(|s| s.kind == state.kind() && s.text == state.text()),
+                    "{id} in {} should say {:?}, and drew {drawn:?}",
+                    scope.id(),
+                    state.text()
+                );
+            }
+        }
+        // The panels in front with nothing open, and what they say.
+        for (scope, panel, kind) in [
+            (Scope::Project, Panel::Levels, Kind::Empty),
+            (Scope::Level, Panel::Viewport, Kind::Empty),
+            (Scope::Level, Panel::Inspector, Kind::Empty),
+            (Scope::Level, Panel::Game, Kind::Stale),
+            (Scope::Disc, Panel::Viewport, Kind::Empty),
+            (Scope::Package, Panel::Package, Kind::Empty),
+        ] {
+            assert!(seen.contains(&(scope, panel)), "{panel:?} did not draw in {}", scope.id());
+            assert_eq!(app.panel_state(panel).kind(), kind, "{panel:?}");
+        }
+        // The empty viewport's button is the one command that fills it.
+        app.set_scope(Scope::Level);
+        h.frames(&mut app, 4).unwrap();
+        assert!(h.scene.find("###viewport>Open a disc or map...").is_ok());
+    }
+
+    /// A command that stops the window (a source read from disk) is held
+    /// a frame behind a notice saying what is opening, then runs. Skipped
+    /// without a wgpu adapter.
+    #[test]
+    fn a_slow_command_runs_a_frame_after_its_notice_shows() {
+        use crate::app::panel_state::Kind;
+        let Some((_turn, mut h)) = headless() else { return };
+        let source = crate::app::map_cards_tests::Temp::new("held");
+        let path = source.0.join("invented.map");
+        std::fs::write(&path, fixture::fixture()).unwrap();
+        let mut app = App::new();
+        app.set_data_root(source.0.join("data"));
+        h.studio.defer_slow = true;
+        h.frames(&mut app, 2).unwrap();
+        h.studio.finish_actions(&mut app, vec![Action::OpenSource(path)]);
+        assert!(app.source().is_none(), "the command is held");
+        assert_eq!(h.studio.held_step(), Some("Opening invented.map"));
+        // The notice draws, and the command has still not run.
+        h.frames(&mut app, 1).unwrap();
+        assert!(app.source().is_none());
+        assert!(
+            h.studio.states.iter().any(|s| {
+                s.window == "##studio-busy"
+                    && s.kind == Kind::Loading
+                    && s.text == "Opening invented.map"
+            }),
+            "{:?}",
+            h.studio.states
+        );
+        // The next frame runs it.
+        h.frames(&mut app, 1).unwrap();
+        assert!(app.source().is_some());
+        assert_eq!(h.studio.held_step(), None);
+    }
+
+    /// Tooltips in `ui.rs`, `ui/`, `fields.rs` and `fields/` are one line
+    /// in plain words: no line break in the text, no full stop at its
+    /// end, and short enough to read at a glance. Help that needs more is
+    /// behind a **?** (`ui::states::help`).
+    #[test]
+    fn tooltips_are_one_plain_line() {
+        /// The longest tooltip, in characters.
+        const LIMIT: usize = 90;
+        fn literals(args: &str) -> Vec<String> {
+            let mut out = Vec::new();
+            let mut chars = args.chars();
+            while let Some(c) = chars.next() {
+                if c != '"' {
+                    continue;
+                }
+                let mut text = String::new();
+                while let Some(c) = chars.next() {
+                    match c {
+                        '"' => break,
+                        '\\' => {
+                            text.push('\\');
+                            text.extend(chars.next());
+                        }
+                        c => text.push(c),
+                    }
+                }
+                out.push(text);
+            }
+            out
+        }
+        fn check(file: &Path) {
+            if file.is_dir() {
+                for entry in file.read_dir().unwrap() {
+                    check(&entry.unwrap().path());
+                }
+                return;
+            }
+            if file.extension().and_then(|e| e.to_str()) != Some("rs") {
+                return;
+            }
+            let source = std::fs::read_to_string(file).unwrap();
+            for call in ["set_item_tooltip(", "tooltip_text(", "states::tip("] {
+                for (at, _) in source.match_indices(call) {
+                    // The call's arguments, to its closing bracket.
+                    let rest = &source[at + call.len()..];
+                    let mut depth = 1;
+                    let mut end = rest.len();
+                    let mut quoted = false;
+                    let mut escaped = false;
+                    for (i, c) in rest.char_indices() {
+                        if quoted {
+                            match c {
+                                _ if escaped => escaped = false,
+                                '\\' => escaped = true,
+                                '"' => quoted = false,
+                                _ => {}
+                            }
+                            continue;
+                        }
+                        match c {
+                            '"' => quoted = true,
+                            '(' => depth += 1,
+                            ')' => depth -= 1,
+                            _ => {}
+                        }
+                        if depth == 0 {
+                            end = i;
+                            break;
+                        }
+                    }
+                    for text in literals(&rest[..end]) {
+                        // A literal continued over lines: the break and
+                        // the indent after it are not in the text.
+                        let text = text
+                            .split("\\\n")
+                            .map(str::trim_start)
+                            .collect::<String>();
+                        let where_ = format!("{}: tooltip {text:?}", file.display());
+                        assert!(!text.contains("\\n"), "{where_} has a line break");
+                        assert!(
+                            !text.ends_with('.') || text.ends_with("..."),
+                            "{where_} ends in a full stop"
+                        );
+                        assert!(text.chars().count() <= LIMIT, "{where_} is over {LIMIT} characters");
+                    }
+                }
+            }
+        }
+
+        let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        check(&src.join("ui.rs"));
+        check(&src.join("ui"));
+        check(&src.join("fields.rs"));
+        check(&src.join("fields"));
     }
 
     fn headless() -> Option<(std::sync::MutexGuard<'static, ()>, Headless)> {

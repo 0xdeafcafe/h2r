@@ -17,6 +17,7 @@ The tools domain is offline work on game data: the Halo 1 readers and converters
 | [hud-edit](hud-edit/README.md) | The HUD editor's UI-free logic. |
 | [bitmap-edit](bitmap-edit/README.md) | The Textures tool's canvas: tiled RGBA8 layers, brush, fill, adjust, resample, PNG and undo. |
 | [mesh-edit](mesh-edit/README.md) | The modeling kernel: an editable radial-edge mesh, its operations and stable export. |
+| [path-array](path-array/README.md) | The curve tool's maths: bezier paths, arc length, rotation-minimising frames and piece fitting into placements. |
 | [collision-build](collision-build/README.md) | The collision compiler: polygons to a Halo 2 collision BSP; `coll` BSPs as meshes. |
 | [perf](perf/README.md) | Sampling profiler, timeline capture and the benchmark harness. |
 | [sound-edit](sound-edit/README.md) | Waveform edits of a package sound as a list, and its permutation files. |

@@ -410,12 +410,11 @@ fn truncate(v: f32) -> i32 {
 }
 
 /// The list draw's scroll arrows (`0x0024bda2`): each from the list's
-/// animated left and bottom, moved by the skin's offsets, or, for a class
-/// the host registered at run time, by the offsets `placed` gives for its
-/// vtable and height (the game's `list-scroll-arrows` hook moves the
-/// game's quads the same way). A runtime class `placed` does not know
-/// keeps the skin's placement.
-pub(super) fn arrows(mem: &dyn GuestRead, widget: u32, viewport: u32, placed: super::ListArrows) -> Read<Vec<UiBitmap>> {
+/// animated left and bottom, moved by the skin's offsets. Every list,
+/// retail or runtime class, takes them from its skin: a list that wants
+/// them elsewhere is on a skin whose offsets put them there
+/// (`set_list_skin`, the package's `skin` item).
+pub(super) fn arrows(mem: &dyn GuestRead, widget: u32, viewport: u32) -> Read<Vec<UiBitmap>> {
     let r = Reader(mem);
     // `0x0022f0ff`: a hidden or disabled list draws nothing.
     if r.short(widget, 0x42)? & 3 != 0 {
@@ -453,16 +452,6 @@ pub(super) fn arrows(mem: &dyn GuestRead, widget: u32, viewport: u32, placed: su
     if visible == [false; 2] {
         return Ok(Vec::new());
     }
-    // A runtime class the host places (`list-scroll-arrows` moves its
-    // quads) draws there; any other class, retail or runtime, keeps the
-    // skin's placement, as the game's quads do.
-    let class = match r.retail_table(widget) {
-        Ok(_) => None,
-        Err(_) => {
-            let height = i32::from(r.short(widget, 0x24)?) - i32::from(r.short(widget, 0x20)?);
-            placed(r.word(widget, 0)?, height)
-        }
-    };
     let animated_edge = |edge, offset| -> Read<i16> {
         let delta = f32::from_bits(r.word(widget, offset)?);
         Ok(r.short(widget, edge)?.wrapping_add(truncate(delta) as i16))
@@ -473,10 +462,7 @@ pub(super) fn arrows(mem: &dyn GuestRead, widget: u32, viewport: u32, placed: su
     for (i, show) in visible.into_iter().enumerate() {
         if show {
             let off = 12 + 4 * i as u32;
-            let [dx, dy] = match class {
-                Some(offsets) => offsets[i],
-                None => [r.short(skin, off)?, r.short(skin, off + 2)?],
-            };
+            let [dx, dy] = [r.short(skin, off)?, r.short(skin, off + 2)?];
             let anchor = [f32::from(x) + f32::from(dx), f32::from(y) + f32::from(dy)];
             let alpha = r.float(
                 if r.short(widget, 0x74 + 2 * i as u32)? == 0 {
@@ -723,10 +709,10 @@ mod tests {
         assert_eq!(read(&m).unwrap().rect, [171.0, 80.0, 208.0, 93.0]);
     }
 
-    /// A list whose class the host registered at run time: its arrows
-    /// come from the skin's images, placed by the host's offsets.
+    /// A list's arrows come from its skin's images, placed by the skin's
+    /// offsets, whatever the list's class.
     #[test]
-    fn a_runtime_list_class_places_its_arrows_by_the_hosts_offsets() {
+    fn a_lists_arrows_are_placed_by_its_skin() {
         let mut m = Mem::default();
         let (widget, viewport, tags, base) = (0x1000, 0x8000, 0x7000, 0x5800);
         m.w(widget, 0x0009_0000);
@@ -770,6 +756,9 @@ mod tests {
         m.w(0x7200 + 0x13c, 0x7300);
         m.w(0x7304, 7);
         m.w(0x7408, 0xcafe_0003);
+        // The skin's arrows (`+0xc`, `+0x10`): up at (1, 2), down at (3, -4).
+        m.w(0x740c, 2 << 16 | 1);
+        m.w(0x7410, u32::from((-4i16) as u16) << 16 | 3);
         m.w(0x7500 + 0x44, 2);
         m.w(0x7500 + 0x48, base);
         for image in [base, base + 0x74] {
@@ -790,14 +779,14 @@ mod tests {
         for addr in [0x0045_0718, 0x0045_06e8, 0x0045_06b8] {
             m.w(addr, 1);
         }
-        let placed = |vtable, height| (vtable == 0x0009_0000 && height == 80).then_some([[1, 2], [3, -4]]);
-        let art = arrows(&m, widget, viewport, &placed).unwrap();
+        let art = arrows(&m, widget, viewport).unwrap();
         // Up at the left plus 1 and the bottom plus 2; down plus 3 and
         // less 4, about the canvas's centre with Y down.
         assert_eq!(art.iter().map(|a| [a.rect[0], a.rect[1]]).collect::<Vec<_>>(), [[331.0, 208.0], [333.0, 214.0]]);
-        // A runtime class the host does not place keeps the skin's arrows.
-        let kept = arrows(&m, widget, viewport, &|_, _| None).unwrap();
-        assert_eq!(kept.len(), art.len());
-        assert_ne!(kept.iter().map(|a| a.rect).collect::<Vec<_>>(), art.iter().map(|a| a.rect).collect::<Vec<_>>());
+        // Moving the skin's offsets moves the arrows: a skin of ours.
+        m.w(0x7410, u32::from((-14i16) as u16) << 16 | 3);
+        let moved = arrows(&m, widget, viewport).unwrap();
+        assert_eq!(moved[0].rect, art[0].rect);
+        assert_eq!(moved[1].rect[1], art[1].rect[1] + 10.0);
     }
 }

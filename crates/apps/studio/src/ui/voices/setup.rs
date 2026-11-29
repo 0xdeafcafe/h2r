@@ -127,7 +127,7 @@ fn character(ui: &Ui, app: &mut App, st: &mut VoicesUi, c: &'static Character) {
                 if d["model"]["trained"] == true { ", fine-tuned" } else { "" }
             ));
         } else {
-            ui.text_disabled("No dataset yet: Build dataset reads the disc's lines.");
+            crate::ui::states::empty(ui, "No dataset yet: Build dataset reads the disc's lines");
         }
         ui.text_disabled(format!(
             "Local model ({}): {}",

@@ -284,6 +284,9 @@ struct ModelSource {
     sky: bool,
     /// Every permutation's record and LOD section indices (-1 = none).
     lods: Vec<(FieldAt, [i16; 6])>,
+    /// Each section's node map (section-local node -> model node; empty
+    /// is the identity), for copying skins between sections.
+    node_maps: Vec<Vec<u8>>,
 }
 
 enum Source {
@@ -835,7 +838,7 @@ impl GeometrySession {
         ops: &[MeshOp],
         merge: Option<u64>,
     ) -> Result<OpResult, Error> {
-        if ops.iter().any(|op| matches!(op, MeshOp::UvProject { .. } | MeshOp::UvTransform { .. } | MeshOp::UvPin { .. } | MeshOp::UvSelectIsland)) {
+        if ops.iter().any(|op| matches!(op, MeshOp::UvProject { .. } | MeshOp::UvTransform { .. } | MeshOp::UvPin { .. } | MeshOp::UvSelectIsland | MeshOp::UvUnwrap { .. })) {
             let opened = self.find(t).ok_or_else(|| Error::NotOpen(t.id()))?;
             let section = match &opened.source {
                 Source::Structure { section, .. } => Some(section),
@@ -1623,8 +1626,13 @@ fn model_source<R: Read + Seek>(
         box_at,
         sky: drawn_by_a_sky(map, m.id),
         lods,
+        node_maps: m.sections.iter().map(|s| s.node_map.clone()).collect(),
     })
 }
+
+#[path = "lod_auto.rs"]
+mod lod_auto;
+pub use lod_auto::{AutoLod, DEFAULT_LOD_RATIOS, lod_ratio};
 
 #[cfg(test)]
 #[path = "session_tests.rs"]

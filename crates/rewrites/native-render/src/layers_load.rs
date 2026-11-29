@@ -292,6 +292,10 @@ pub fn load_with<R: std::io::Read + std::io::Seek>(
             // The structure's draw supplies the render-target textures
             // from the frame graph (`FogSet::supply`).
             targets: true,
+            // ...and the structure's parameter block upload, whose bump
+            // matrices a pass with bump stages takes
+            // (`fog_gpu::LayerConstants::with_bump`).
+            structure: true,
         };
         for (&m, material) in &resolved {
             if !material
@@ -462,6 +466,13 @@ fn compile<R: std::io::Read + std::io::Seek>(
     Ok(out)
 }
 
+/// The engine textures a host with no game supplies: 16, 18 and 27 bind
+/// the rasterizer data's default texture when no view is given
+/// (`FogSet::supply`), which is what the layer's words
+/// (`screen_look::EngineWords::LAYER`) choose for 18 and 27. Every other
+/// id is a frame-graph target or the view's own colour.
+pub const GAME_FREE_ENGINE_TEXTURES: [u8; 3] = [16, 18, 27];
+
 /// What a host with no game (the editor) draws of one loaded layer
 /// ([`plan_without_game`]).
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -548,11 +559,20 @@ pub fn plan_without_game(
             .words
             .get(&m)
             .is_some_and(|w| w.enable.is_some_and(|e| e != 0));
-        let engine = data.engine_textures(m);
+        // The ids the default texture answers with no frame graph
+        // (`FogSet::supply`) draw; the frame graph's targets do not.
+        let engine: Vec<u8> = data
+            .engine_textures(m)
+            .into_iter()
+            .filter(|id| view.default_texture.is_none() || !GAME_FREE_ENGINE_TEXTURES.contains(id))
+            .collect();
         let why = match layer_pass::plan_item(&pass, &item, &mut Resolved(view)) {
             Err(r) => format!("{}: {r:?}", refusal_name(&r)),
             Ok(_) if !engine.is_empty() => {
                 format!("engine textures {engine:?}: the frame graph's targets, which the game-free run does not have")
+            }
+            Ok(_) if data.programs.get(&m).is_some_and(|p| p.iter().any(|p| fog_gpu::has_bump(&p.program.def))) => {
+                "bump matrices: the structure's parameter block, which the game-free run does not have".to_owned()
             }
             Ok(_) if fogged => {
                 "fog: the material enables fog, which the game-free run state does not give"
@@ -863,8 +883,9 @@ pub struct StaticSet {
 
 /// Uploads the materials [`plan_without_game`] draws of `layer` and
 /// selects the parts the set binds (a part whose images did not upload is
-/// left out: `FogSet::draw` stops at a part it cannot draw). `None` when
-/// none binds.
+/// left out; `FogSet::draw` would skip it). The set holds the rasterizer
+/// default texture, which the engine stages 16, 18 and 27 bind
+/// ([`GAME_FREE_ENGINE_TEXTURES`]). `None` when none binds.
 pub fn upload_static(
     view: &LayersView,
     layer: u8,
@@ -898,6 +919,10 @@ pub fn upload_static(
         lightmap,
         &view.layered,
     );
+    let mut set = set;
+    if let Some(image) = view.default_texture.and_then(|b| images.get(&(b, 0))) {
+        set.set_default_texture(crate::gpu::texture(device, queue, image, "native layers default texture"));
+    }
     let selected: Vec<(Owner, u8)> = plan
         .parts
         .iter()

@@ -49,6 +49,7 @@ pub fn call(app: &mut App, method: &str, p: &P) -> Reply {
                 })?;
             Ok(json!({
                 "disc": started.disc.display().to_string(),
+                "mappack": started.mappack.as_ref().map(|p| p.display().to_string()),
                 "root": started.root.display().to_string(),
                 "maps": started.maps,
                 "verify": started.verify,

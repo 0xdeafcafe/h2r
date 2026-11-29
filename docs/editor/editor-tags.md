@@ -17,9 +17,11 @@ tags go out to and come back from tag bundles (below).
 ### Field names
 
 The editor reads names and `doc="..."` descriptions from the checked-in tag
-definitions. Hover a field to see its description, offset and evidence. The
+definitions. Hold the pointer over a field to see its description, offset and evidence. The
 detail row shows the same description, and `tag.fields` exposes it to
-scripts. Offset labels identify fields whose purpose is still unknown. See [the field-name research note](notes/tag-field-names.md).
+scripts.
+
+Offset labels identify fields whose purpose is still unknown. See [the field-name research note](notes/tag-field-names.md).
 
 ### The field registry
 
@@ -55,9 +57,13 @@ each field label directly from those layouts.
 `app/tag_doc.rs` (`TagDoc`) holds the open map's tags, ordinary metadata
 and BSP regions. `App::sync_tags` loads them when the tool first opens
 for a map revision. The BSP buffers use file offsets as keys because
-their virtual addresses can overlap. The overlay and undo stack track
+their virtual addresses can overlap.
+
+The overlay and undo stack track
 each write by region and address. Writes from a drag merge by key within
-the region until `TagAction::Seal`. The session stores the changed runs
+the region until `TagAction::Seal`.
+
+The session stores the changed runs
 through `Session::set_tag_patches` and `Session::set_bsp_patches`. The
 map's dirty mark, map files and packages include both. Undo and redo in
 the Tags tool step through tag edits.
@@ -77,15 +83,24 @@ the refusal's text):
 | String IDs | Any string the map's string table has, or new text: a string the map lacks is added after its own (below). |
 | Data references | Their bytes, in place (same length), up to 4 KiB shown and edited. |
 
-**Blocks**: remove moves later elements down (the last slot keeps its
-bytes, dead until re-added), duplicate inserts a copy after the element,
-add appends a blank one (zero, null references). Within the elements it
+**Blocks** (`BlockOp`, each one undo step):
+
+| Command | What it does |
+|---|---|
+| `Add` | appends a blank element (zero, null references) |
+| `Insert(i)` | puts a blank element at index `i`; the element there and the later ones move up one, and `i` equal to the count appends |
+| `Duplicate(i)` | inserts a copy of element `i` after it |
+| `Remove(i)` | removes element `i`; later elements move down (the last slot keeps its bytes, dead until re-added) |
+| `Clear` | removes every element: the count goes to zero, the slots keep their bytes and the block keeps its room |
+
+Within the elements it
 had in the source (and while it still points where it did) a block
 changes in place. BSP blocks use their source capacity. Blocks in
 ordinary metadata grow past that capacity while **Edit > Allow growing
 full blocks** is on (the session's switch, shared with the
 Scenario tool; off by default because the engine's headroom for more tag
 memory is not established, [scenario-editor.md](scenario-editor.md) §6).
+
 A grown block's elements are copied, with the new one, to room past the
 end of the metadata (provisional addresses only the document uses, with
 room for twice the elements so the next adds fit there) and its pair
@@ -94,7 +109,9 @@ to the metadata through `MapEditor::append_metadata` and its `(count,
 address)` pair patched to the real address
 (`scenario_edit::TagGrown`, `Changes::tag_grown`); the old elements
 stay as dead bytes, and the elements' own child blocks keep pointing
-where they did. A block inside grown elements does not grow until the
+where they did.
+
+A block inside grown elements does not grow until the
 map is saved and reopened. Growth needs the metadata to end the file (as
 on retail maps) and the engine's size limits to hold; the save refuses
 otherwise. An element with nonempty child blocks or data is not
@@ -122,7 +139,7 @@ is all in a shared cache has an index entry and no data. Its raw data
 bits name the file: the map itself, `mainmenu`, `shared` or
 `single_player_shared` (`assets::ResourceFile`).
 
-The tool shows one document at a time: the open map's (the session's,
+The inspector shows one document at a time: the open map's (the session's,
 editable) or a **browsed** map's (`app/tag_browse.rs`). Browsing opens
 another map of the source (`MapSource::open_map`) into a `TagDoc` of its
 own whose tags are all read-only (`TagDoc::read_only`), so the open map's
@@ -130,8 +147,7 @@ edits and undo are untouched; picking the open map again drops it.
 `shared` and `single_player_shared` are not levels: picking one in
 **Maps** browses it in the Tags tool and leaves the open map as it is
 (`App::select_map`). A map that fails to open as a level is browsed
-instead. `App::shown_tags` is the document the tree, fields, inspector
-and agent methods read.
+instead. `App::shown_tags` supplies the inspected fields and resources.
 
 Two marks say where a tag lives, both computed from the maps alone:
 
@@ -148,10 +164,41 @@ BSPs and lightmaps, skies, object palettes, globals and other references.
 Palette counts and scenario-owned reference fields use the current
 placements. The reference walker follows layout fields, reads BSP-region
 payloads, and scans aligned group and datum pairs for unlabelled tags.
+
 The reachability walk starts from the scenario and globals. The tree
-shows an incomplete walk in place of the unreachable list. All tags keeps
-the group and folder views, with a search matching each word in
-`group:name`. `tag.list` uses the same search.
+shows an incomplete walk in place of the unreachable list.
+
+**Disc** lists tags across the mounted maps, including shared caches.
+The map picker limits the catalogue. Selecting a result inspects its
+map.
+
+Each row shows the tag's leaf name, its group chip and its map.
+For a missing path, Studio reads the tag's name or string ID and falls
+back to its type. **About this tag** holds the full path and references.
+The naming rules live in `app/tag_api/names.rs`.
+
+| Find a tag | Use |
+| --- | --- |
+| Browse a collection | Choose **Folders**, **Kind**, **Level / map** or **Used by**. Folders follow the tag paths. |
+| Narrow the list | Type part of a name, path or group. `blstr group:weap in:example` matches the blaster in the example map. **AND** requires every word. **OR** accepts any word. Both apply the filters. |
+| Return to a tag | **Add favourite** in the tag header saves a bookmark. Open **Favourites** or **Recent** in the tree. Studio stores bookmarks for the source under the data root in `studio/tag-bookmarks.json`. |
+| Jump from another tool | Cmd+P (Ctrl+P on other platforms) opens the command bar in **Quick open** mode. Prefix a query with `#` to see only tags. Names, paths and filters use the same fuzzy search. |
+| Find a field value | Enter a value in the same box and choose **Find values**. Studio searches decoded fields and nested list elements in the background, including unsaved tag edits. A result opens its map, tag and field. A reference hit also opens its target. Narrow searches that reach the 200-hit limit. |
+| Follow a reference | **About this tag** lists **Uses** and **Used by**. Open a target or its referring tag. A typed incoming link also focuses the source field. |
+| Check for unused tags | Expand **Unreferenced tags**. The scan looks for incoming references from other tags in the same map and identifies maps with an incomplete walk. |
+
+The socket exposes the same destinations. `disc.search` accepts `query`,
+`any`, `grouping` and `limit`. Its `tags` are ranked, and `groups`
+arranges the returned page.
+
+Pass a result's numeric `tag` and `map` to
+`disc.open`. For a hit from `disc.values`, also pass its `field`.
+`disc.references`, `disc.unreferenced`, `disc.favourite` and `disc.saved`
+serve the reference and bookmark views.
+
+`tag.list` lists only the
+inspected map. See `app/disc_search.rs`, `app/disc_values.rs` and
+`api/disc.rs`.
 
 The inspector lists a tag's **data and resources** (`tag_api::resources`):
 every data reference (path, size, address) and raw pointer (path, file,
@@ -218,12 +265,10 @@ step (`TagDoc::squash`) and saves with the map like any edit.
 
 ### The windows and the panel
 
-`ui/tags.rs` draws the tool: the **map picker** (the source maps in their
-sections with an **(open map)** marker for the Scenario tool's map),
-the **tag tree** (Scenario, All tags and Not reachable from the
-scenario, with edited and shared-cache marks), the **fields** of the selected tag with Export and
-Import, and **Data and bytes** (`tags::hex`), which follows the selected
-row, never the mouse. A click on a row's label (or any of its widgets)
+`ui/disc.rs` draws the source catalogue. `ui/tags.rs` draws the scenario
+hierarchy, the selected tag's fields, Export and Import, and **Data and
+bytes** (`tags::hex`). Data and bytes follows the selected row.
+A click on a row's label (or any of its widgets)
 selects it (`fields::PanelState::selected`). The window has three folding
 headers. **Field details** gives the label, description, type and unit,
 the value in the file with **Reset to file value** when it differs, when
@@ -265,12 +310,16 @@ and `UV` upper case; an unnamed field by its type and offset, `Value at
 (`play::tag_sync::Effect`). That chip shows only with a game connected
 on the open map (`fields::Link`, set by `PanelState::follow`), never on
 a read-only row, and for a field whose effect is not known only once it
-is changed. A changed field's chip is its state in the game instead
+is changed.
+
+A changed field's chip is its state in the game instead
 (`fields::row::Sending`): `Waiting` while viewing, `Not sent` with a
 refusal or a mismatch (the reason in the tooltip), `Waiting for reload`,
 else `Sent` with when the game reads it (`Sent · Not known`). The tooltip gives the type in words, the description, the
 read-only reason, the effect sentence with a game connected, and the
-evidence. A read-only row always has a sentence: the tag's refusal,
+evidence.
+
+A read-only row always has a sentence: the tag's refusal,
 `Edited in Scene.` for the scenario's placement lists, `Set by the
 editor. Add or remove list items to change it.` for internal values
 (`tag_doc::STRUCTURAL`). `PanelState::drawn` keeps what the last frame
@@ -283,8 +332,9 @@ folded **Unnamed fields (N)** row whose summary counts them by type
 itself (`fields::row::opens`) when **Show unnamed fields** is on, when
 nothing in the element has a name (under the line `No field of this kind
 of tag has a name yet.`), on the focused field, and once when it holds a
-changed field or a field with a mark, so it can be folded again. An
-unnamed value has **Show as** (Decimal, Whole number, Hex), kept per
+changed field or a field with a mark, so it can be folded again.
+
+An unnamed value has **Show as** (Decimal, Whole number, Hex), kept per
 group, element path and offset (`fields::show_as_key`, `weap:parts+0x8`)
 in `App::tag_fields`; without a choice it reads as its bits suggest
 (`fields::guess`). **Show unnamed fields** sits over the rows in the
@@ -296,17 +346,81 @@ dialog (`fields::picker`): a modal with a search box, the list (never
 capped; clipped as it scrolls) and Cancel, each pick one undo step. A
 choice's row shows its value's name (`Value 7 (not named)` when none
 names it); the dialog lists the named values and **Enter a number...**
-sets any value the field's width holds. A switches row shows `1 of 2 on:
+sets any value the field's width holds.
+
+A switches row shows `1 of 2 on:
 Loud` and opens to the named bits as checkboxes in two columns, then the
 rest folded as **Unnamed bits**, each `Bit N` (shown directly when no
 bit is named). A tag reference or datum shows the kind and the tag's last
-path segment (`Model  blaster`; the whole path on hover), with **Open**
-and **Change...**; the dialog lists **No tag**, then every tag of the
-allowed groups (and their child groups), searched by words of
-`group:name` as the tag tree is, with a `Kind` row when several kinds are
-allowed. Colours pick; angles show degrees; bounds drag as a pair;
+path segment (`Model  blaster`; the whole path on hover), then its
+buttons (`fields/reference.rs`):
+
+| Button | What it does | Off when |
+|---|---|---|
+| **...** | opens the pick dialog: **No tag**, then every tag of the allowed groups (and their child groups), searched by words of `group:name` as the tag tree is, with a `Kind` row when several kinds are allowed | the row is read-only |
+| **Open** | shows the tag it names | it names no tag, or one the map lacks |
+| **Import...** | replaces the tag it names with a bundle's (`Action::TagImport` with that tag as the target), one undo step. The Tags tool only | it names no tag, the tag it names is read-only, or no file dialog can open |
+| **Clear** | sets the reference to no tag and keeps its kind, one undo step | the row is read-only, or it names no tag already |
+
+A button that is off says why on hover (`fields::reference::buttons`).
+`tag.reference` returns the row and its buttons, and presses Clear.
+Colours pick; angles show degrees; bounds drag as a pair;
 string IDs are text; data is hex. `tag.choices` returns the dialog's
 lists.
+
+#### The form
+
+The Tags tool draws a tag as one page (`fields/form.rs`,
+`PanelRoot::Tags`): every list is a bar on the page, so a tag reads top
+to bottom on one scroll.
+
+```
+ [In project]  [Expand all] [Collapse all]
+ Speed            [ 2.5000 ]
+ Mode             [ Auto ]
+ v Parts          [0  kit]  1 of 2
+     [+ Add] [Insert] [Duplicate] [Delete] [Delete all] [Open alone] [Show bytes]
+     Item           Item collection  kit   [...] [Open] [Import...] [Clear]
+     Value          [ 7 ]
+ > Sounds         [0  fire]  1 of 3
+ --- Size class -------------------------------
+ | Tells the lightmapper the wanted size.     |
+ Size class       [ 1024x1024 ]
+```
+
+| Piece | Behaviour | Code |
+|---|---|---|
+| Bar | a framed line with the list's name; a click folds or opens it. Folded at first | `fields/block_bar.rs` |
+| Element drop-down | the button names the element shown (`0  kit`, `fields::row::element_text`); it opens a popup of the list's element rows, with a filter past 12 elements; a pick shows that element and opens the bar | `Cx::element_picker` |
+| Position | `1 of 2`, or `Empty`; the list's size and room on hover | `form::position` |
+| **Add** | a blank element at the end, which becomes the one shown | `BlockOp::Add` |
+| **Insert** | a blank element before the one shown | `BlockOp::Insert` |
+| **Duplicate** | a copy of the one shown, after it | `BlockOp::Duplicate` |
+| **Delete** | removes the one shown; the element that moved down is shown, else the last | `BlockOp::Remove` |
+| **Delete all** | removes every element | `BlockOp::Clear` |
+| **Open alone** | the drill-down: the element as the whole panel under breadcrumbs (below). On the open map only | `NavAction::Go` |
+| **Show bytes** | the element's bytes in Data and bytes | `PanelState::bytes` |
+| Section note | a section whose embedded struct has `doc="..."` shows that text in a box under the section's rule | `Layout::section_notes`, `form::note` |
+| **Expand all**, **Collapse all** | open every list of the element shown; fold them and the lists inside them | `Cx::form_head` |
+| **In project** chip | the tag differs from the disc's (below) | `form::project_chip` |
+
+An open bar shows the fields of its element, lists and all, indented
+under it; an empty list is one line with **Add**. A command that cannot
+run is off and says why on hover (`form::buttons` over
+`TagDoc::block_refusal`). Which bars are open and the element each shows
+is `form::Shown`, by tag and list path (`parts[0].bones`), kept in
+`App::tag_fields` for the session, so the window and `tag.form` drive
+the same state. A field named by the navigation opens the bars over it
+on its element.
+
+**The first edit brings a disc tag into the project.** Nothing is asked
+per tag: the edit is an undo step and an edit line like any other
+(`app/edit_target.rs`), and `TagDoc::in_project` is true from then on,
+which the page shows as the **In project** chip. Undoing to the disc's
+bytes takes the tag out again, its edit lines with it.
+
+The inspector and a tool's own panel (`fields::panel`) draw lists in
+rows instead:
 
 A list (block) row reads `Parts    2 items` (`2 items, room for 4`) with
 **Add**. An empty one is that one line and does not open. A list of one
@@ -316,20 +430,33 @@ field, else by its first named name or tag reference, else the index
 alone (`fields::row::element_title`); one element is open at a time,
 below its row, the rows are clipped, and past 12 elements a filter box
 narrows them by their words (`fields::row::matching`). Each element has
-**Open alone**, Duplicate, Remove and **Show bytes**; Add, Duplicate and
-Remove are disabled with the reason as tooltip. **Open alone** (the Tags
-tool only) navigates to the element (`NavAction::Go` with `element`,
+Duplicate, Remove and **Show bytes**; Add, Duplicate and
+Remove are disabled with the reason as tooltip.
+
+**Open alone** (the form's, on the open map) navigates to the element (`NavAction::Go` with `element`,
 kept in `NavLocation::element`, so Back returns to it): the panel shows
 it as the whole element (`fields::panel`'s `path`) under breadcrumbs,
 the tag then each list step (`Parts 1  scope`, `fields::row::breadcrumbs`),
-each a button back. `tag.elements` lists a list's element rows and
-`tag.view path` shows one alone.
+each a button back. `tag.elements` returns a display title for each row,
+using its name field, string ID, palette or element type where needed.
+`tag.view path` shows one element alone.
 
 `app/tag_api.rs` is the same editor as plain functions, for scripts and
 the agent API: `read_tag(doc, tag)` (the fields as JSON by name),
 `resolve(doc, tag, "parts[1].speed")`, `set_field(doc, tag, path, json)`
 and `block(doc, tag, path, BlockOp)` build the `TagAction` to dispatch,
 `find_tag(doc, "weap:objects\\...")`.
+
+| Form action | Method |
+|---|---|
+| Add, Duplicate, Delete | `tag.block.add`, `tag.block.duplicate`, `tag.block.remove` |
+| Insert | `tag.block.insert {tag, path, index}` |
+| Delete all | `tag.block.clear {tag, path}` |
+| Fold or open a bar, pick its element, read the bars and notes | `tag.form {tag, path?, open?, close?, all?, element?}` |
+| A reference row's buttons, and Clear | `tag.reference {tag, path, clear?}` |
+| **...** on a reference | `tag.choices` lists the dialog, `tag.set` picks |
+| **Import...** on a reference | `tag.import {path, tag}` |
+| Open alone | `tag.view {path}` |
 
 Tests: `tags::registry::tests` (every schema group's fields tile every
 byte of every element at every depth with the schema's fields at their
@@ -359,6 +486,18 @@ group's order, summary and open rules; choice, switches and reference
 summaries), `fields::tests` (Show as keys and the settings' ini section),
 `fields::picker::tests` (named values and search, every bit, typed
 numbers, a 5,000-tag invented map listed with no cap),
+`app::tag_doc::form_tests` (Insert at an index, at the count and past
+it, in a grown block; Delete all keeping the block's room; the first
+edit bringing a tag into the project and an undo taking it out),
+`fields::form::tests` (folded on the first element at first, Collapse
+all under one element, the element shown after each command, a bar's
+commands on a full and an empty list, a section's note),
+`fields::reference::tests` (the four buttons on a set, an empty and a
+missing reference; Clear as one undo step that keeps the kind),
+`api::tests::tag_form_tests` (`tag.block.insert`, `tag.block.clear`,
+`tag.reference` and `tag.form`),
+`headless::tests::a_list_opens_one_element_and_shows_it_alone` (a bar
+opened, the drop-down's pick, Open alone and Back),
 `api::tests::tag_view_folds_unnamed_fields_and_opens_them_on_request`,
 `api::tests::tag_choices_lists_the_pick_dialogs_choices`,
 `headless::tests::the_pick_dialog_sets_choices_references_and_unnamed_bits`,

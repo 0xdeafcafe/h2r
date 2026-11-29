@@ -181,6 +181,37 @@ pub(super) fn draw(
             .expect("one_frame: material fog");
         fogs.insert(material, fog_of(&words));
     }
+    // A pass with bump stages takes their matrices from the structure's
+    // parameter block upload, which a flagged shader's prologue makes
+    // (`0x0003c650`, `fog_gpu::LayerConstants::with_bump`).
+    let mut upload = None;
+    for key in &parts {
+        let (material, shader) = data.part_set[key];
+        let Some(programs) = data.programs.get(&material) else { continue };
+        let bumps = |n: usize| native_render::fog_gpu::has_bump(&programs[n].program.def);
+        if !(0..programs.len()).any(bumps) {
+            continue;
+        }
+        assert!(
+            shader_flags(mem, shader) & 1 != 0,
+            "one_frame: BSP layer {layer} material {material}: a pass with bump stages whose shader (flag bit 0) does not upload the structure's bump matrices"
+        );
+        let upload = upload.get_or_insert_with(|| {
+            native_render::structure_parameters::read(&Ro(mem)).unwrap_or_else(|| {
+                panic!("one_frame: BSP layer {layer} material {material}: the active structure's parameter block does not compute (bump matrices)")
+            })
+        });
+        let entry = samples.entry(material).or_default();
+        if entry.len() < programs.len() {
+            entry.resize(programs.len(), None);
+        }
+        for n in (0..programs.len()).filter(|&n| bumps(n)) {
+            let base = entry[n]
+                .take()
+                .unwrap_or_else(|| native_render::fog_gpu::LayerConstants::of_program(&programs[n].program));
+            entry[n] = Some(base.with_bump(upload));
+        }
+    }
     // Every layer's engine targets, layer 15's too.
     let (targets, engines, world_view) = engine_targets(mem, data, &parts, layer);
     if layer == 15 {
@@ -254,6 +285,15 @@ pub(super) fn draw(
             colour: TargetRef::SceneColour,
             depth: TargetRef::SceneDepth,
         });
+    }
+}
+
+/// Guest memory, read only.
+struct Ro<'a>(&'a dyn GuestMemory);
+
+impl native_render::camera::GuestRead for Ro<'_> {
+    fn read_u32(&self, addr: u32) -> Option<u32> {
+        self.0.u32(addr).ok()
     }
 }
 

@@ -150,7 +150,7 @@ fn plan_append(
     }
     let lighting = args(0x10)?;
     let placement = selector & 0x7ff;
-    let light_class = light_class(m, &mut out, model, placement, lighting)?;
+    let light_class = light_class(m, &mut out, model, placement, lighting, mounted)?;
     let vis = ptr(m, CURRENT_VIS)?;
     let kind = m.u32(at(vis, VIEW_KIND)?)?;
     if !matches!((vis, kind), (MAIN_VIS, 0) | (LIGHT_VIS, 1 | 2)) {
@@ -268,12 +268,19 @@ const BLOCK_SIZE: u32 = 0x38;
 /// when the row names this model's tag identity (`+8` of the tag data)
 /// and the block it maps to is resident (`0x0012de70(block + 0xc, 3)`,
 /// whose stamp joins `out`); any other row is lit like an unplaced one.
+///
+/// With `mounted` geometry nothing services the guest's resource queue
+/// (one_frame submits no request), so a block whose lookup needs a new
+/// queue entry, a priority raise or a stall is not resident: the
+/// nonblocking lookup returns 0 and the record is class 3 (`0x0002d000`),
+/// as for a block that is simply not loaded.
 fn light_class(
     m: &dyn GuestMemory,
     out: &mut Output,
     model: u32,
     placement: u32,
     lighting: u32,
+    mounted: bool,
 ) -> Result<u32> {
     let lightmap = m.u32(LIGHTMAP)?;
     if lightmap != 0 && m.i32(at(lightmap, 0x80)?)? > 0 {
@@ -298,7 +305,11 @@ fn light_class(
                 )?;
                 let block = u32::from(m.u16(at(map, 2)?)?);
                 let block = at(ptr(m, at(group, GROUP_BLOCKS)?)?, block * BLOCK_SIZE + 0xc)?;
-                let (resident, writes) = setup::touch_resource(m, block)?;
+                let (resident, writes) = match setup::touch_resource(m, block) {
+                    Ok(touched) => touched,
+                    Err(Refusal::Residency) if mounted => return Ok(3),
+                    Err(e) => return Err(e),
+                };
                 out.writes.extend(writes.writes);
                 return Ok(if resident { 1 } else { 3 });
             }
@@ -505,7 +516,7 @@ mod tests {
     fn a_model_in_its_placements_resident_block_is_lightmapped() {
         let mem = placed();
         let mut out = Output::default();
-        assert_eq!(light_class(&mem, &mut out, PLACED_MODEL, 3, 0), Ok(1));
+        assert_eq!(light_class(&mem, &mut out, PLACED_MODEL, 3, 0, false), Ok(1));
         assert!(!out.writes.is_empty(), "the block's cache stamp is written");
     }
 
@@ -514,19 +525,35 @@ mod tests {
         let mut out = Output::default();
         let mut other = placed();
         other.put_u32(0x11300 + 3 * PLACEMENT_ROW + 8, 0x1234);
-        assert_eq!(light_class(&other, &mut out, PLACED_MODEL, 3, 0), Ok(3));
+        assert_eq!(light_class(&other, &mut out, PLACED_MODEL, 3, 0, false), Ok(3));
         let mut unloaded = placed();
         let resource = 0x11500 + 2 * BLOCK_SIZE + 0xc;
         unloaded.put_u8(resource + 0x1e, 0);
-        assert_eq!(light_class(&unloaded, &mut out, PLACED_MODEL, 3, 0), Ok(3));
+        assert_eq!(light_class(&unloaded, &mut out, PLACED_MODEL, 3, 0, false), Ok(3));
         assert!(out.writes.is_empty());
+    }
+
+    #[test]
+    fn a_block_needing_a_queue_entry_is_class_three_with_mounted_geometry_only() {
+        // Not loaded and no queue entry: the guest's lookup submits storage
+        // I/O, which a frame with mounted geometry never services.
+        let mut queued = placed();
+        let resource = 0x11500 + 2 * BLOCK_SIZE + 0xc;
+        queued.put_u8(resource + 0x1e, 0).put_u32(resource + 8, 12).put_u32(resource + 0x20, NONE);
+        let mut out = Output::default();
+        assert_eq!(light_class(&queued, &mut out, PLACED_MODEL, 3, 0, true), Ok(3));
+        assert!(out.writes.is_empty());
+        assert_eq!(
+            light_class(&queued, &mut out, PLACED_MODEL, 3, 0, false),
+            Err(Refusal::Residency)
+        );
     }
 
     #[test]
     fn the_structures_own_instance_is_class_two() {
         let mut out = Output::default();
         assert_eq!(
-            light_class(&placed(), &mut out, PLACED_MODEL, 0x7ff, 0),
+            light_class(&placed(), &mut out, PLACED_MODEL, 0x7ff, 0, false),
             Ok(2)
         );
     }

@@ -11,6 +11,8 @@ use sim_bench::spatial::{
 
 use crate::app::playtest_shown::Shown;
 use crate::app::{Action, App};
+use crate::app::panel_state::Panel;
+use crate::ui::states;
 use crate::theme;
 use crate::viewport::playtest::{count_shown, refused_shown};
 
@@ -283,6 +285,9 @@ pub fn draw(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
         actions.push(Action::SetLayers(layers));
     }
     ui.separator();
+    if !states::panel(ui, app, Panel::Playtest) {
+        return;
+    }
     theme::panel_body(ui, "##playtest-rows", || {
         for r in rows(&app.playtest) {
             match r.tone {

@@ -124,6 +124,12 @@ pub struct Problems {
 }
 
 impl Problems {
+    pub(super) fn replace_job_rows(&mut self, rows: Vec<Problem>) {
+        self.rows.retain(|p| p.area != "jobs");
+        self.rows.extend(rows);
+        self.sort();
+    }
+
     /// The rows a build of `map` gave, in place of the last ones for it.
     pub fn set_levels(&mut self, map: &str, rows: Vec<Conflict>) {
         self.levels.retain(|c| !c.map.eq_ignore_ascii_case(map));
@@ -369,6 +375,7 @@ pub fn gather(app: &mut App, source: Option<&str>, checks: &[ContentCheck]) -> P
             out.rows.extend(conflicts.iter().map(from_conflict));
         }
         if wanted("build") {
+            out.rows.extend(app.job_problem_rows());
             out.ran.push(json!({
                 "source": "build", "check": "packages.load", "findings": set.problems.len()
             }));
@@ -508,6 +515,13 @@ impl App {
         let Some(p) = self.problems.rows.get(index).cloned() else {
             return self.error(format!("no problem {index} in the list"));
         };
+        if p.area == "jobs"
+            && let Some((job, line)) = p.code.strip_prefix("job.").and_then(|s| s.split_once('.'))
+            && let (Ok(id), Ok(seq)) = (job.parse(), line.parse())
+        {
+            self.jobs.reveal = Some((id, seq));
+            return;
+        }
         if let Some((line, col)) = p.at {
             // A script finding: the editor, with the cursor on the line.
             self.dispatch(Action::SetTool(ToolKind::Variants));

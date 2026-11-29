@@ -299,9 +299,6 @@ pub(crate) fn register_core_film(
         .add(&crate::h1_recordings::Playback)
         .map_err(|e| anyhow::anyhow!("recorded animation playback: {e}"))?;
     layout_glue::install(rt, features, i.model, i.theater.clone()).context("installing the button layouts")?;
-    features
-        .add(&crate::list_class::ScrollArrowLayout)
-        .map_err(|e| anyhow::anyhow!("list scroll arrows: {e}"))?;
     campaign_menu::install(rt, features, i.campaigns).context("installing the campaigns")?;
     let ui_navigation = Arc::new(ui_back::Navigation::default());
     features
@@ -358,6 +355,17 @@ pub(crate) fn register_core_film(
     let live_browser = i.live.as_ref().filter(|_| i.settings.is_some() && !non_player);
     custom_games::browser_filters::install(features, live_browser, i.data_root)
         .context("installing the custom games browser filters")?;
+    // The setting setter and getter answer our setting numbers
+    // (`content/ui/settings/`; docs/game/adding-ui.md, "The setter and
+    // getter"); retail's numbers keep the retail body.
+    match crate::setting_feed::guest::SettingHooks::new(i.settings.clone()) {
+        Ok(hooks) => {
+            features
+                .add(&hooks)
+                .map_err(|e| anyhow::anyhow!("setting feed: {e}"))?;
+        }
+        Err(e) => eprintln!("setting feed: {e}"),
+    }
     // The game variant editor's More Options row and page (our options in
     // the record's extension block; docs/game/game-options.md section 3).
     {

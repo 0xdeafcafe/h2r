@@ -37,6 +37,7 @@ use crate::viewport::Gpu;
 
 use crate::app::assets::{self, CreateAsset, Query, Root};
 use crate::app::{Action, App};
+use crate::ui::states;
 use crate::theme::{self, icon};
 
 /// The most rows one list holds; a longer answer says it was cut.
@@ -143,7 +144,7 @@ fn root_id(root: Root) -> u8 {
 
 /// The list for `st`'s filters, and the local packages beside it.
 fn load(app: &App, st: &BrowserUi) -> Listing {
-    let set = assets::read_set(&app.data_root());
+    let set = app.package_set();
     let tags = st.root == Root::Tags;
     let q = Query {
         root: st.root,
@@ -411,7 +412,12 @@ pub fn draw(
 /// The row of a link view: the asset, the word it is grouped by and where
 /// the link was read from.
 fn browse_label(row: &assets::BrowseRow) -> String {
-    let mut text = format!("{}  [{}]", row.asset, row.role);
+    let mut text = match assets::AssetId::parse(&row.asset) {
+        Ok(assets::AssetId::Tag(key)) => format!("{}  [{}]  [{}]",
+            crate::app::tag_api::path_name(&key.path, key.group),
+            crate::app::kinds::group_id(key.group), row.role),
+        _ => format!("{}  [{}]", row.asset, row.role),
+    };
     if !row.via.is_empty() {
         text.push_str(&format!("  {}", row.via));
     }
@@ -449,10 +455,13 @@ fn browse_view(ui: &Ui, st: &mut BrowserUi, view: &assets::BrowseView, actions: 
     }
     let rows = browse_rows(view, &st.query);
     if rows.is_empty() {
-        ui.text_disabled(match view.mode {
-            assets::BrowseMode::WhereUsed => "Not used by anything.",
-            assets::BrowseMode::Edits => "No package changes this.",
-        });
+        states::empty(
+            ui,
+            match view.mode {
+                assets::BrowseMode::WhereUsed => "Nothing uses this",
+                assets::BrowseMode::Edits => "No package changes this",
+            },
+        );
         return;
     }
     theme::panel_body(ui, "##browser-rows", || {
@@ -579,19 +588,22 @@ fn body(
     actions: &mut Vec<Action>,
 ) {
     if let Some(e) = &list.error {
-        ui.text_wrapped(e);
+        states::failed(ui, "The list could not be read", e);
         return;
     }
     if list.offline {
-        ui.text_disabled("Live lists the packages the server offers; it is read over the network.");
+        states::stale_line(ui, "Live is not connected: the server's packages list here once it is");
         return;
     }
     if list.rows.is_empty() {
-        ui.text_disabled(if st.root == Root::Tags {
-            "No tag matches."
-        } else {
-            "Nothing matches."
-        });
+        states::empty(
+            ui,
+            if st.root == Root::Tags {
+                "No tag matches the search"
+            } else {
+                "Nothing matches the search"
+            },
+        );
         return;
     }
     let mut lines = Vec::new();
@@ -665,19 +677,9 @@ fn glyph(row: &Value) -> &'static str {
 
 /// A row: the tag's path, the number of its variants and its badge.
 fn label(row: &Value) -> String {
-    let mut text = match row["root"].as_str() {
-        Some("tags") => format!(
-            "{}  {}  {}",
-            glyph(row),
-            row["path"].as_str().unwrap_or(""),
-            row["group"].as_str().unwrap_or("").trim()
-        ),
-        _ => format!(
-            "{}  {}",
-            glyph(row),
-            row["name"].as_str().unwrap_or(row["id"].as_str().unwrap_or(""))
-        ),
-    };
+    let name = row["name"].as_str().filter(|s| !s.trim().is_empty())
+        .or_else(|| row["kind"].as_str()).unwrap_or("Asset");
+    let mut text = format!("{}  {name}", glyph(row));
     let variants = row["variants"].as_array().map_or(0, Vec::len);
     if variants > 0 {
         text.push_str(&format!("  [{variants} variants]"));
@@ -708,6 +710,11 @@ fn row(
         ui.image(tex, thumb_size(w, h, ui.text_line_height()));
         ui.same_line();
     }
+    if let Some(group) = row["group"].as_str().filter(|_| tag) {
+        let code = tags::defs::parse_fourcc(group).map(crate::app::kinds::group_id);
+        theme::link_badge(ui, crate::play::LinkTone::View, code.as_deref().unwrap_or(group));
+        ui.same_line();
+    }
     let clicked = ui
         .selectable_config(format!("{}##browser-{asset}", label(row)))
         .selected(st.selected.as_deref() == Some(asset))
@@ -716,12 +723,12 @@ fn row(
         st.selected = Some(asset.to_owned());
     }
     if ui.is_item_hovered() {
-        tooltip(ui, row);
-        if let Some((tex, w, h)) = thumb {
-            // The picture at its own size, up to the thumbnail's edge.
-            ui.tooltip(|| {
-                ui.image(tex, [w as f32, h as f32]);
-            });
+        if ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::DELAY_NORMAL) {
+            if let Some((tex, w, h)) = thumb {
+                ui.tooltip(|| ui.image(tex, [w as f32, h as f32]));
+            } else {
+                tooltip(ui, row);
+            }
         }
         if ui.is_mouse_double_clicked(MouseButton::Left) {
             if tag {
@@ -778,16 +785,12 @@ fn item_map(app: &App, row: &Value) -> Option<String> {
 }
 
 fn tooltip(ui: &Ui, row: &Value) {
-    ui.tooltip(|| {
-        ui.text(row["asset"].as_str().unwrap_or(""));
-        if let Some(maps) = row["maps"].as_array().filter(|m| !m.is_empty()) {
-            let names: Vec<&str> = maps.iter().filter_map(Value::as_str).collect();
-            ui.text_disabled(format!("in {}", names.join(", ")));
-        }
-        if let Some(why) = row["why"].as_str().filter(|w| !w.is_empty()) {
-            ui.text_disabled(why);
-        }
-    });
+    if let Some(detail) = row["path"].as_str().or_else(|| row["why"].as_str()).filter(|s| !s.is_empty()) {
+        let mut chars = detail.lines().next().unwrap_or("").chars().rev();
+        let suffix: String = chars.by_ref().take(72).collect::<Vec<_>>().into_iter().rev().collect();
+        let detail = if chars.next().is_some() { format!("…{suffix}") } else { suffix };
+        ui.tooltip_text(detail);
+    }
 }
 
 /// One variant of a tag: the maps that hold it. A double-click opens the
@@ -865,14 +868,15 @@ impl BrowserUi {
         };
         ui.set_next_item_width(360.0);
         ui.input_text("Tag path", tag).build();
+        let cancel = ui.button("Cancel") || ui.is_key_pressed(dear_imgui_rs::Key::Escape);
+        ui.same_line();
         let disabled = ui.begin_disabled_with_cond(tag.trim().is_empty());
         let submit = ui.button(button);
         drop(disabled);
-        ui.same_line();
         if submit {
             actions.push(Action::CreateAsset(request));
             ui.close_current_popup();
-        } else if ui.button("Cancel") || ui.is_key_pressed(dear_imgui_rs::Key::Escape) {
+        } else if cancel {
             ui.close_current_popup();
         } else {
             self.create = Some(request);
@@ -897,7 +901,7 @@ pub(super) fn source_view(ui: &Ui, app: &mut App, doc: crate::app::Doc) {
 
 fn model_view(ui: &Ui, mesh: &content_kit::mesh::Mesh) {
     if mesh.triangles() == 0 {
-        ui.text_disabled("This model has no triangles");
+        states::empty(ui, "This model has no triangles to draw");
         return;
     }
     let [left, top] = ui.cursor_screen_pos();

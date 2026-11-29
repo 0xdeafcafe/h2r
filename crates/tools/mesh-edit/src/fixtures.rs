@@ -1,13 +1,13 @@
 //! Invented meshes for tests and examples: a cube, an open box (an open
-//! shell), a plane grid, a cylinder, a fin (three faces on one edge) and a
-//! cube as a source triangle list. All are wound counter-clockwise seen
+//! shell), a plane grid, a cylinder, a sphere, a fin (three faces on one
+//! edge) and a cube as a source triangle list. All are wound counter-clockwise seen
 //! from outside, with texture and lightmap coordinates and normals on
 //! every corner.
 //!
 //! Vertex ids follow the order the fixture adds them, given in each
 //! function's docs.
 
-use std::f32::consts::TAU;
+use std::f32::consts::{PI, TAU};
 
 use crate::attrs::Corner;
 use crate::ids::VertId;
@@ -169,6 +169,55 @@ pub fn cylinder(segments: usize, rows: usize, radius: f32, height: f32, caps: Ca
             poly.material = 2;
             m.add_face(&poly).expect("top cap");
         }
+    }
+    m
+}
+
+/// A sphere of `radius` round the origin: `segments` round and `rings`
+/// bands from pole to pole, quads with a fan of triangles at each pole,
+/// radial normals, material 0. Each vertex has one texture coordinate
+/// (u round, v pole to pole), so no edge is a seam. Ring `j` (1 to
+/// `rings - 1`, from +z down) vert `i` is id `(j - 1) * segments + i`;
+/// the +z and -z poles come last.
+pub fn sphere(segments: usize, rings: usize, radius: f32) -> Mesh {
+    let s = segments.max(3);
+    let r = rings.max(2);
+    let mut m = Mesh::new();
+    let point = |i: usize, j: usize| {
+        let (theta, phi) = (PI * j as f32 / r as f32, TAU * i as f32 / s as f32);
+        [radius * theta.sin() * phi.cos(), radius * theta.sin() * phi.sin(), radius * theta.cos()]
+    };
+    let mut ring: Vec<Vec<VertId>> = Vec::with_capacity(r - 1);
+    for j in 1..r {
+        ring.push((0..s).map(|i| m.add_vert(point(i, j), None)).collect());
+    }
+    let north = m.add_vert([0.0, 0.0, radius], None);
+    let south = m.add_vert([0.0, 0.0, -radius], None);
+    let at = |m: &Mesh, v: VertId, u: f32, w: f32| {
+        let p = m.position(v);
+        corner(u, w, crate::math::normalize(p))
+    };
+    let uv = |i: usize, j: usize| (i as f32 / s as f32, j as f32 / r as f32);
+    let face = |m: &mut Mesh, verts: Vec<(VertId, (f32, f32))>| {
+        let mut poly = Poly::new(verts.iter().map(|&(v, _)| v).collect());
+        poly.corners = verts.iter().map(|&(v, (u, w))| at(&*m, v, u, w)).collect();
+        m.add_face(&poly).expect("sphere face");
+    };
+    for i in 0..s {
+        let i1 = (i + 1) % s;
+        face(&mut m, vec![(north, (0.5, 0.0)), (ring[0][i], uv(i, 1)), (ring[0][i1], uv(i1, 1))]);
+        for j in 1..r - 1 {
+            face(
+                &mut m,
+                vec![
+                    (ring[j - 1][i], uv(i, j)),
+                    (ring[j][i], uv(i, j + 1)),
+                    (ring[j][i1], uv(i1, j + 1)),
+                    (ring[j - 1][i1], uv(i1, j)),
+                ],
+            );
+        }
+        face(&mut m, vec![(south, (0.5, 1.0)), (ring[r - 2][i1], uv(i1, r - 1)), (ring[r - 2][i], uv(i, r - 1))]);
     }
     m
 }

@@ -32,6 +32,8 @@ use crate::fields;
 use crate::play::issues::{Issue, IssueIndex, Kind};
 use crate::play::pair::Request;
 use crate::play::{Apply, LinkTone};
+use crate::app::panel_state::Panel;
+use crate::ui::states;
 use crate::theme::{self, icon};
 
 /// Text typed into the searchable combos.
@@ -115,7 +117,7 @@ pub(super) fn marked_row<T>(
         let _colour =
             ui.push_style_color(dear_imgui_rs::StyleColor::Text, theme::link_colour(tone));
         let row = draw(format!("{label}  [{mark}]"));
-        ui.set_item_tooltip(&issue.text);
+        ui.set_item_tooltip("See Pending for details");
         row
     } else {
         draw(label)
@@ -538,12 +540,7 @@ pub fn draw(ui: &Ui, fonts: &theme::Fonts, app: &mut App, state: &mut InspectorS
         None => {
             state.focus = None;
             state.tag_panel.clear_field_focus();
-            let title = if app.session.is_open() {
-                "Click something in the level"
-            } else {
-                "Open a map to inspect it"
-            };
-            theme::empty_card(ui, fonts, title, || {});
+            states::panel(ui, app, Panel::Inspector);
             return;
         }
     };
@@ -556,7 +553,7 @@ pub fn draw(ui: &Ui, fonts: &theme::Fonts, app: &mut App, state: &mut InspectorS
         ui.text(format!(
             "{}  {}",
             theme::block_icon(kind),
-            scenario.label(kind, index)
+            crate::app::tag_api::placement_label(scenario, kind, index)
         ));
     } else {
         ui.text(format!("{} {} placements", icon::LAYERS, selection.len()));
@@ -587,7 +584,7 @@ pub fn draw(ui: &Ui, fonts: &theme::Fonts, app: &mut App, state: &mut InspectorS
             format!("{} named by {named} scenario object name(s)", icon::ALERT),
         );
         ui.set_item_tooltip(
-            "Scripts may create it by name; deleting it leaves the name naming nothing.",
+            "Deleting this placement leaves its script name unassigned",
         );
     }
 
@@ -597,10 +594,11 @@ pub fn draw(ui: &Ui, fonts: &theme::Fonts, app: &mut App, state: &mut InspectorS
         crate::play::tag_sync::Effect::NextSpawn.chip(),
     );
     ui.set_item_tooltip(
-        "Creation fields apply when the object is next made. In Edit, live objects can also follow position and rotation.",
+        "Creation fields apply on the next spawn",
     );
     let fields = app.session.shared_fields();
     let mut edits: Vec<(&'static str, FieldEdit)> = Vec::new();
+    let mut jump = None;
     let issues = issues(app);
     let mut resolution = None;
     let mut done = false;
@@ -622,10 +620,21 @@ pub fn draw(ui: &Ui, fonts: &theme::Fonts, app: &mut App, state: &mut InspectorS
         }
         done |= ui.is_item_deactivated_after_edit();
         d.end();
+        let reference = match (f.role, first) {
+            (Role::PaletteIndex, Value::Int(slot)) => usize::try_from(slot).ok()
+                .and_then(|slot| block.palette.get(slot).copied()),
+            (_, Value::Tag(reference)) => Some(reference),
+            _ => None,
+        };
+        if !mixed && let Some(target) = reference.filter(|r| scenario.tags.contains_key(&r.id))
+            && ui.small_button(format!("Open tag##{}", f.name))
+        {
+            jump = Some(target.id);
+        }
         for &(k, i) in &selection {
             for issue in issues.placement_field(k, i, f.name) {
                 if selection.len() > 1 {
-                    ui.text_disabled(scenario.label(k, i));
+                    ui.text_disabled(crate::app::tag_api::placement_label(scenario, k, i));
                 }
                 field_problem(ui, issue, &mut resolution);
             }
@@ -660,6 +669,10 @@ pub fn draw(ui: &Ui, fonts: &theme::Fonts, app: &mut App, state: &mut InspectorS
     if done {
         app.dispatch(Action::SealEdit);
     }
+    if let Some(id) = jump {
+        app.dispatch(Action::Navigate(NavAction::Open(vec![id])));
+        return;
+    }
     if selection.len() == 1 || location.tag().is_some() {
         let root = app.session.scenario().and_then(|s| tag_api::placement_root(s, kind, index));
         tags(ui, app, state, &location, root);
@@ -692,7 +705,7 @@ fn tags(
     theme::section(ui, "Tags");
     let doc = &app.tags;
     if let Some(error) = &doc.error {
-        ui.text_colored(theme::ERROR, error);
+        states::failed(ui, "The map's tags could not be read", error);
         return;
     }
     if state.tag_world != doc.for_rev {
@@ -830,13 +843,11 @@ fn breadcrumbs(ui: &Ui, app: &App, location: &NavLocation, actions: &mut Vec<Act
     }
     for (i, &tag) in location.trail.iter().enumerate() {
         let _id = ui.push_id(i);
-        let label = app.tags.tag(tag).map_or_else(
-            || format!("{:#010x}", tag.0),
-            |t| {
-                let name = t.name.rsplit('\\').next().unwrap_or(&t.name);
-                format!("{name}.{}", tags::defs::fourcc_text(t.group))
-            },
-        );
+        let name = tag_api::display_name(&app.tags, tag);
+        let label = match app.tags.tag(tag) {
+            Some(t) => format!("{name}.{}", crate::app::kinds::group_id(t.group)),
+            None => name,
+        };
         if ui.small_button(label) {
             actions.push(Action::Navigate(NavAction::Open(location.trail[..=i].to_vec())));
         }
@@ -870,7 +881,9 @@ fn tag_node(
         ui.text_disabled(format!("{} references missing tag {:#010x}", node.via, id.0));
         return;
     };
-    let label = doc.tag_label(id.0);
+    let label = tag_api::display_name(doc, id);
+    theme::link_badge(ui, crate::play::LinkTone::View, &crate::app::kinds::group_id(t.group));
+    ui.same_line();
     let label = if t.elsewhere.is_some() {
         format!("{label} (in shared)")
     } else {
@@ -923,7 +936,7 @@ fn tag_node(
         && let Some(_list) = ui.tree_node("Where this is used")
     {
         for u in &uses.tags {
-            let label = doc.tag_label(u.tag.0);
+            let label = tag_api::display_name(doc, u.tag);
             if ui.small_button(format!("{label}##used{:08x}", u.tag.0)) {
                 let mut to = trail.clone();
                 to.push(u.tag);
@@ -952,7 +965,7 @@ fn tag_node(
         && doc.layout(id).is_some_and(|layout| layout.size <= t.size)
     {
         if let Some(problem) = &panel.problem {
-            ui.text_colored(theme::ERROR, problem);
+            states::failed(ui, "The edit was not made", problem);
         }
         fields::panel_with_marks(
             ui,
@@ -1142,9 +1155,12 @@ fn field_row(
                 usize::try_from(i)
                     .ok()
                     .and_then(|i| palette.get(i))
-                    .and_then(|r| scenario.tag_name(r.id))
-                    .map(|n| format!("{i}: {}", short(n)))
-                    .unwrap_or_else(|| if i < 0 { "none".into() } else { i.to_string() })
+                    .filter(|r| !r.is_none())
+                    .map(|r| {
+                        let name = tag_api::path_name(scenario.tag_name(r.id).unwrap_or(""), r.group);
+                        format!("{i}: {name}")
+                    })
+                    .unwrap_or_else(|| if i < 0 { "No entry".into() } else { format!("Missing palette entry {i}") })
             };
             let options: Vec<(i64, String)> =
                 (-1..palette.len() as i64).map(|i| (i, name(i))).collect();
@@ -1158,9 +1174,9 @@ fn field_row(
                     "none".to_owned()
                 } else {
                     format!(
-                        "{}: {}",
-                        r.group,
-                        scenario.tag_name(r.id).map_or("?", short)
+                        "{}  [{}]",
+                        tag_api::path_name(scenario.tag_name(r.id).unwrap_or(""), r.group),
+                        crate::app::kinds::group_id(r.group)
                     )
                 }
             };
@@ -1191,7 +1207,7 @@ fn field_row(
             let options: Vec<(i64, String)> = (0..=18).map(|v| (v, text(v))).collect();
             let r = search_combo(ui, &id("flagtype"), &text(x), x, &options, state)
                 .map(|v| FieldEdit::Set(Value::Int(v)));
-            ui.set_item_tooltip("Unidentified flag types are shown by their raw value.");
+            ui.set_item_tooltip("Unidentified flag types are shown by their raw value");
             r
         }
         (_, Value::Int(mut x)) => {
@@ -1214,9 +1230,9 @@ fn field_row(
                 .then_some(FieldEdit::Set(Value::Int(x)));
             match (f.name, kind) {
                 ("respawn time", _) => ui.set_item_tooltip("0: the collection's default"),
-                ("team", BlockKind::NetgameFlags) => ui.set_item_tooltip("Team 8 is neutral."),
+                ("team", BlockKind::NetgameFlags) => ui.set_item_tooltip("Team 8 is neutral"),
                 ("identifier", BlockKind::NetgameFlags) => {
-                    ui.set_item_tooltip("Teleporter channel or territory index.")
+                    ui.set_item_tooltip("Teleporter channel or territory index")
                 }
                 _ => {}
             }
@@ -1245,12 +1261,6 @@ fn drag_fmt(ui: &Ui, label: String, speed: f32, fmt: &str, value: &mut f32) -> b
         Ok(d) => d.build(ui, value),
         Err(_) => Drag::new(label).speed(speed).build(ui, value),
     }
-}
-
-/// A tag name's last part (`objects\weapons\rifle\battle_rifle` →
-/// `battle_rifle`), as the outliner labels entries.
-fn short(name: &str) -> &str {
-    name.rsplit('\\').next().unwrap_or(name)
 }
 
 /// Three labelled drags for a vector field; an edit changes only the
@@ -1345,12 +1355,12 @@ fn search_combo<T: Copy + PartialEq>(
         ui.input_text(format!("{id}-search"), &mut state.search)
             .hint(format!("{} Search", icon::SEARCH))
             .build();
-        for (value, text) in options
-            .iter()
-            .filter(|(_, t)| crate::ui::outliner::matches(&state.search, "", t, usize::MAX))
+        for (option_index, (value, text)) in options
+            .iter().enumerate()
+            .filter(|(_, (_, t))| crate::ui::outliner::matches(&state.search, "", t, usize::MAX))
         {
             if ui
-                .selectable_config(text)
+                .selectable_config(format!("{text}##option-{option_index}"))
                 .selected(*value == current)
                 .build()
             {

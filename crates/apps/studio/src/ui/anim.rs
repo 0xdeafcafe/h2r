@@ -180,7 +180,7 @@ fn body(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut AnimUi, id: TagId) {
     let info = match st.info.as_ref().map(|i| &i.1) {
         Some(Ok(info)) => info.clone(),
         Some(Err(e)) => {
-            ui.text_colored(theme::WARN, e.to_string());
+            crate::ui::states::failed(ui, "The animations could not be read", e.to_string());
             if ui.button("Try again##anim-info") {
                 st.info = None;
             }
@@ -203,12 +203,12 @@ fn body(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut AnimUi, id: TagId) {
                 Some(Ok(read)) => match app.anim_open_read(id, read) {
                     Ok(doc) => Some(doc),
                     Err(e) => {
-                        ui.text_colored(theme::WARN, e.to_string());
+                        crate::ui::states::failed(ui, "The animation could not be opened", e.to_string());
                         None
                     }
                 },
                 Some(Err(e)) => {
-                    ui.text_colored(theme::WARN, e.to_string());
+                    crate::ui::states::failed(ui, "The animation could not be read", e.to_string());
                     None
                 }
                 _ => None,
@@ -587,7 +587,7 @@ fn picture(
     let answer = match &picture.pose {
         Ok(answer) => answer,
         Err(e) => {
-            ui.text_colored(theme::WARN, e.to_string());
+            crate::ui::states::failed(ui, "The pose could not be drawn", e.to_string());
             return;
         }
     };
@@ -630,7 +630,7 @@ fn picture(
             ui.text_disabled(note);
         }
         if answer.model.is_some() {
-            ui.text_colored(theme::WARN, "Could not display the model texture");
+            crate::ui::states::failed(ui, "The model texture could not be shown", "the GPU gave the preview no texture");
         }
     }
 }

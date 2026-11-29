@@ -523,7 +523,7 @@ fn reset(app: &mut App, p: &P) -> Reply {
 
 const ELEMENTS: MethodDef = def(
     m::TAG_ELEMENTS,
-    "A list's elements as the field panel's rows show them (`1  scope`): each element's index, its title (the block's `title=` field's value, else its first named name or tag reference's, else null) and its path. `filter` keeps the elements whose row words have every word of it, as the list's filter box does; `offset` and `limit` page them",
+    "A list's indexed elements with readable titles and field paths. Titles use names, string IDs, reference or palette names, then the element type. All filter words must match the row; offset and limit page it.",
     r#"{"tag":"string|integer","path":"string (a list, parts or parts[0].bones)","filter?":"string","offset?":"integer","limit?":"integer"}"#,
     r#"{"count":"integer","capacity":"integer","elements":"[{index,title,path}]","truncated":"boolean"}"#,
     r#"{"tag":"itmc","path":"entries"}"#,
@@ -545,27 +545,35 @@ fn elements(app: &mut App, p: &P) -> Reply {
     let (count, address) = doc
         .block(tag, a, child)
         .ok_or_else(|| bad("the list is outside the tag's address space".into()))?;
-    let list = panel::row::List {
-        count,
-        address,
-        capacity: doc.capacity(tag, a),
-    };
     let named = tag_api::named_path(doc, tag, path).map_err(bad)?;
-    let hits = panel::row::matching(doc, tag, &list, child, filter);
-    let from = offset.min(hits.len());
-    let to = limit.map_or(hits.len(), |n| (from + n).min(hits.len()));
-    let listed: Vec<Value> = hits[from..to]
-        .iter()
-        .map(|&i| {
-            let title = panel::row::element_title(doc, tag, address + i * child.size, child);
-            json!({ "index": i, "title": title, "path": format!("{named}[{i}]") })
-        })
-        .collect();
+    let words: Vec<_> = filter.split_whitespace().map(str::to_lowercase).collect();
+    let limit = limit.unwrap_or(usize::MAX);
+    // Jump straight to an unfiltered page. A filtered page skips only
+    // matches, so it must read names from the beginning.
+    let (first, skip) = if words.is_empty() {
+        (offset.min(count as usize) as u32, 0)
+    } else {
+        (0, offset)
+    };
+    let mut hits = (first..count).filter_map(|i| {
+        let title = tag_api::element_name(doc, tag, address + i * child.size, child);
+        if !words.is_empty() {
+            let row = format!("{i} {title}").to_lowercase();
+            if !words.iter().all(|word| row.contains(word.as_str())) {
+                return None;
+            }
+        }
+        Some((i, title))
+    }).skip(skip);
+    let listed: Vec<_> = hits.by_ref().take(limit).map(|(i, title)| {
+        json!({ "index": i, "title": title, "path": format!("{named}[{i}]") })
+    }).collect();
+    let truncated = hits.next().is_some();
     Ok(json!({
         "count": count,
-        "capacity": list.capacity,
+        "capacity": doc.capacity(tag, a),
         "elements": listed,
-        "truncated": to < hits.len(),
+        "truncated": truncated,
     }))
 }
 
@@ -573,7 +581,7 @@ const CHAIN: MethodDef = MethodDef {
     name: m::TAG_CHAIN,
     summary: "The inspector's tag tree for a placement or tag, including in-memory tag edits; each node's `uses` counts the placements and tags that use it — what an edit to it changes (tag.uses lists them)",
     params: r#"{"block?":"string","index?":"integer","tag?":"string|integer","depth?":"integer (default 3, max 8)"}"#,
-    result: r#"{"root":"{tag,group,name,via,label,where,cache,variant,cycle,uses:{placements,tags},children:[node]}|null","truncated":"boolean"}"#,
+    result: r#"{"root":"{tag,group,name,display_name,via,label,where,cache,variant,cycle,uses:{placements,tags},children:[node]}|null","truncated":"boolean"}"#,
     example: r#"{"block":"weapons","index":0}"#,
     planned: None,
 };
@@ -582,7 +590,7 @@ const USES: MethodDef = def(
     m::TAG_USES,
     "Where a tag is used (tag_api::uses): the tags that refer to it — transitively, so the object tags whose chains run through it are named, each entry with the field path one step closer to it — and the placements whose palette entry reaches it, from the reverse reference index cached in the document (a reference edit rebuilds it; a block edit changes the placements). `highlight: true` outlines the placements in the viewport until the next highlight or selection. The live objects whose definition reaches it are read when a game is paired",
     r#"{"tag":"string|integer","highlight?":"boolean"}"#,
-    r#"{"tags":"[{tag, group, name, via}]","placements":"[{block, index}]","objects":"[]"}"#,
+    r#"{"tags":"[{tag, group, name, display_name, via}]","placements":"[{block, index}]","objects":"[]"}"#,
     r#"{"tag":"itmc"}"#,
 );
 
@@ -639,6 +647,171 @@ pub(super) fn sync_open_tags(app: &mut App) -> Result<(), agent_proto::RpcError>
     Ok(())
 }
 
+const BLOCK_INSERT: MethodDef = def(
+    m::TAG_BLOCK_INSERT,
+    "Insert a blank element into a tag block at `index`, as the form's Insert does before the element shown: the element there and the later ones move up one, and `index` equal to the count appends. One undo step. Refused with the reason where the block has no room in its source (and growth is off), past the count, and on the scenario's placement lists (scenario.add)",
+    r#"{"tag":"string|integer","path":"string (a block, parts or parts[0].bones)","index":"integer"}"#,
+    r#"{"count":"integer|null (the block's elements now)","index":"integer (the new element)"}"#,
+    r#"{"tag":"weap","path":"parts","index":0}"#,
+);
+
+const BLOCK_CLEAR: MethodDef = def(
+    m::TAG_BLOCK_CLEAR,
+    "Remove every element of a tag block, as the form's Delete all does: one undo step, and the block keeps the room it had in its source. Refused on a block with no elements and on the scenario's placement lists (scenario.delete)",
+    r#"{"tag":"string|integer","path":"string (a block)"}"#,
+    r#"{"count":"integer|null (0)","removed":"integer"}"#,
+    r#"{"tag":"weap","path":"parts"}"#,
+);
+
+const REFERENCE: MethodDef = def(
+    m::TAG_REFERENCE,
+    "A tag reference row as the field panel draws it (fields::reference): the tag it names (`target`, null for no tag; `missing` when the map lacks the tag its datum names), the row's `text`, the `kinds` it takes, and `buttons`, why each of its four buttons is off (null for one that is on): `pick` (the ... dialog; tag.choices lists it and tag.set picks), `open` (tag.open), `import` (a bundle over the tag it names; tag.import with `tag`) and `clear`. `clear: true` presses Clear first: the reference names no tag and keeps its kind, one undo step, none when it names no tag already",
+    r#"{"tag":"string|integer","path":"string (a tag.set path to a tag reference)","clear?":"boolean"}"#,
+    r#"{"target":"{id,group,name}|null","missing":"boolean","text":"string","kinds":"[{group,name}]","buttons":"{pick,open,import,clear: string|null}","cleared?":"boolean (with clear: whether a step was made)"}"#,
+    r#"{"tag":"weap","path":"parts[0].item"}"#,
+);
+
+const FORM: MethodDef = def(
+    m::TAG_FORM,
+    "Drive and read the Tags tool's one-page form (fields::form) for a tag's element (`path`, a list element such as parts[1]; the root by default). `open` and `close` take list paths of that element to open or fold (`open` on an empty list does nothing); `all` opens or folds every list of the element (`closed` folds the lists inside them too); `element` picks the element a list shows, as its drop-down does, and opens the bar. With none it only reads. `blocks` is the element's bars in the page's order: each list's path, label, count and capacity, whether it is open, the element shown (`element`, `element_text` as the drop-down reads, `position` as `1 of 2`) and `buttons`, why each of Add, Insert, Duplicate, Delete and Delete all is off (null for one that is on; tag.block.add, .insert, .duplicate, .remove and .clear run them). `notes` is the section notes the page shows in boxes. `in_project` is whether the tag differs from the disc's (its first edit brought it into the project) and `chip` the chip the page shows for it",
+    r#"{"tag":"string|integer","path?":"string","open?":"[string]","close?":"[string]","all?":"open|closed","element?":"{path: string, index: integer}"}"#,
+    r#"{"tag":"string","path":"string","in_project":"boolean","chip":"string|null","blocks":"[{path,label,count,capacity,open,element:integer|null,element_text:string|null,position,buttons:{add,insert,duplicate,delete,delete_all}}]","notes":"[{section,title,text}]"}"#,
+    r#"{"tag":"weap","open":["parts"]}"#,
+);
+
+/// `tag.reference`: the row, after its Clear when asked.
+fn reference(app: &mut App, p: &P) -> Reply {
+    let tag = resolve(app, p)?;
+    let path = p.str("path")?;
+    let clear = p.bool("clear")?;
+    let mut cleared = None;
+    if clear {
+        if app.browsing().is_some() {
+            return Err(err(code::REFUSED, "a browsed map's tags are shown, not edited"));
+        }
+        no_target(app)?;
+        let action = panel::reference::clear_action(&app.tags, tag, path)
+            .map_err(|e| err(code::REFUSED, format!("{path}: {e}")))?;
+        cleared = Some(action.is_some());
+        if let Some(action) = action {
+            perform(app, action)?;
+        }
+    }
+    let mut row = panel::reference::row_json(app.shown_tags(), tag, path)
+        .map_err(|e| err(code::INVALID_PARAMS, format!("{path}: {e}")))?;
+    if let Some(cleared) = cleared {
+        row["cleared"] = json!(cleared);
+    }
+    Ok(row)
+}
+
+/// `tag.form`: the form's state for an element, after the changes asked.
+fn form(app: &mut App, p: &P) -> Reply {
+    let tag = resolve(app, p)?;
+    let path = p.opt_str("path")?.unwrap_or_default();
+    let bad = |what: &str, why: String| err(code::INVALID_PARAMS, format!("{what}: {why}"));
+    let doc = app.shown_tags();
+    let (at, layout) =
+        tag_api::field_element(doc, tag, path).map_err(|e| err(code::REFUSED, e))?;
+    let element = tag_api::named_path(doc, tag, path).map_err(|e| bad("path", e))?;
+    let prefix = if element.is_empty() {
+        String::new()
+    } else {
+        format!("{element}.")
+    };
+    // The lists of the element, by path, with their counts.
+    let lists: Vec<(String, u32)> =
+        panel::form::bars(doc, tag, at, &layout, &prefix, &app.tag_fields.form)
+            .into_iter()
+            .map(|b| (b.path, b.count))
+            .collect();
+    let list = |what: &str, given: &str| -> Result<(String, u32), agent_proto::RpcError> {
+        let named = tag_api::named_path(doc, tag, given).map_err(|e| bad(what, e))?;
+        lists
+            .iter()
+            .find(|(path, _)| *path == named)
+            .cloned()
+            .ok_or_else(|| bad(what, format!("{given} is not a list of this element")))
+    };
+    let paths = |what: &str| -> Result<Vec<(String, u32)>, agent_proto::RpcError> {
+        let Some(v) = p.get(what) else {
+            return Ok(Vec::new());
+        };
+        let given = v
+            .as_array()
+            .ok_or_else(|| bad(what, "a list of list paths".into()))?;
+        given
+            .iter()
+            .map(|g| {
+                let g = g
+                    .as_str()
+                    .ok_or_else(|| bad(what, "a list of list paths".into()))?;
+                list(what, g)
+            })
+            .collect()
+    };
+    let open = paths("open")?;
+    let close = paths("close")?;
+    let all = match p.opt_str("all")? {
+        None => None,
+        Some("open") => Some(true),
+        Some("closed") => Some(false),
+        Some(other) => return Err(bad("all", format!("{other}: open or closed"))),
+    };
+    let pick = match p.get("element") {
+        None => None,
+        Some(v) => {
+            let given = v
+                .get("path")
+                .and_then(Value::as_str)
+                .ok_or_else(|| bad("element", "give the list's path".into()))?;
+            let index = v
+                .get("index")
+                .and_then(Value::as_u64)
+                .ok_or_else(|| bad("element", "give the element's index".into()))?;
+            let (named, count) = list("element", given)?;
+            if index >= u64::from(count) {
+                return Err(bad("element", format!("{given} has {count} elements")));
+            }
+            Some((named, index as u32))
+        }
+    };
+    let shown = &mut app.tag_fields.form;
+    match all {
+        Some(true) => {
+            for (path, _) in &lists {
+                shown.set_open(tag, path, true);
+            }
+        }
+        Some(false) => shown.fold_under(tag, &prefix),
+        None => {}
+    }
+    for (path, _) in &open {
+        shown.set_open(tag, path, true);
+    }
+    for (path, _) in &close {
+        shown.set_open(tag, path, false);
+    }
+    if let Some((path, index)) = &pick {
+        shown.set_element(tag, path, *index);
+        shown.set_open(tag, path, true);
+    }
+    let doc = app.shown_tags();
+    let blocks: Vec<Value> =
+        panel::form::bars(doc, tag, at, &layout, &prefix, &app.tag_fields.form)
+            .iter()
+            .map(panel::form::Bar::json)
+            .collect();
+    Ok(json!({
+        "tag": format!("{:#010x}", tag.0),
+        "path": element,
+        "in_project": doc.in_project(tag),
+        "chip": panel::form::project_chip(doc, tag),
+        "blocks": blocks,
+        "notes": panel::form::notes(&layout),
+    }))
+}
+
 fn block_def(name: &'static str, summary: &'static str, params: &'static str) -> MethodDef {
     let base = METHODS.iter().find(|d| d.name == name).expect("in the table");
     MethodDef {
@@ -681,6 +854,10 @@ impl Provider for TagFields {
                 "Duplicate an element of a tag block",
                 r#"{"tag":"string","path":"string (a block)","index":"integer"}"#,
             ),
+            BLOCK_INSERT,
+            BLOCK_CLEAR,
+            REFERENCE,
+            FORM,
         ]
     }
 
@@ -697,6 +874,8 @@ impl Provider for TagFields {
             m::TAG_NAMES => return Some(super::tag_names::names(app, &p)),
             m::TAG_CHAIN => return Some(chain(app, &p)),
             m::TAG_USES => return Some(uses(app, &p)),
+            m::TAG_REFERENCE => return Some(reference(app, &p)),
+            m::TAG_FORM => return Some(form(app, &p)),
             _ => {}
         }
         if ![
@@ -705,6 +884,8 @@ impl Provider for TagFields {
             m::TAG_BLOCK_ADD,
             m::TAG_BLOCK_REMOVE,
             m::TAG_BLOCK_DUPLICATE,
+            m::TAG_BLOCK_INSERT,
+            m::TAG_BLOCK_CLEAR,
         ]
         .contains(&method)
         {
@@ -723,6 +904,15 @@ impl Provider for TagFields {
             && app.browsing().is_none()
             && app.session.scenario().is_some_and(|s| s.tag == id)
         {
+            // The built-in methods run the others as `scenario.*` calls;
+            // these two have none to run as.
+            if matches!(method, m::TAG_BLOCK_INSERT | m::TAG_BLOCK_CLEAR) {
+                return Some(Err(err(
+                    code::REFUSED,
+                    "the scenario's placement lists are the Scenario tool's: scenario.add and \
+                     scenario.delete change them",
+                )));
+            }
             return None;
         }
         Some(self.run(app, method, &p, id))
@@ -771,8 +961,15 @@ impl TagFields {
                         None => BlockOp::Add,
                     },
                     m::TAG_BLOCK_REMOVE => BlockOp::Remove(p.usize("index")? as u32),
+                    m::TAG_BLOCK_INSERT => BlockOp::Insert(p.usize("index")? as u32),
+                    m::TAG_BLOCK_CLEAR => BlockOp::Clear,
                     _ => BlockOp::Duplicate(p.usize("index")? as u32),
                 };
+                let before = tag_api::resolve(app.shown_tags(), id, path)
+                    .ok()
+                    .and_then(|(at, _, f)| app.shown_tags().pair(id, at + f.offset))
+                    .map(|(n, _)| n);
+                let asked = op.clone();
                 let action = tag_api::block(app.shown_tags(), id, path, op)
                     .map_err(|e| err(code::REFUSED, format!("{path}: {e}")))?;
                 perform(app, action)?;
@@ -783,7 +980,11 @@ impl TagFields {
                             .as_array()
                             .map(Vec::len)
                     });
-                Ok(json!({ "count": count }))
+                match asked {
+                    BlockOp::Insert(index) => Ok(json!({ "count": count, "index": index })),
+                    BlockOp::Clear => Ok(json!({ "count": count, "removed": before })),
+                    _ => Ok(json!({ "count": count })),
+                }
             }
         }
     }

@@ -464,14 +464,18 @@ Pairing with a running game: playtest, live tag editing, the mirror, viewport la
   level on the native renderer (`scenario_edit::native_view`): the
   `lighting` mode, each BSP's `bsp`, `draws`, `batches`, `materials`,
   `lightmap_pages`, `untextured` (draws left out for a missing picture),
-  `failed_sections` and `lightmap_error`, its `base_look`
+  `pageless` (lit draws drawn with a white page for a page that did not
+  decode), `failed_sections`, `lightmap_error`, `parts_refused` (every
+  part the GPU sets leave out or the draw skips, as `layer N: material
+  M: cause` with how many; a base-look slot names its material as `own
+  pass` or `base look`; filled by the first render), its `base_look`
   (`translated` when the base look draws as a translated pass; else the
   `fallback` cause, such as a placement with no model rows or a program
   that does not compile, with `world.wgsl` drawing it and `layers_off`
   true: no world layer draws over it), its world `layers` (null
   when not read from the map: `unresolved`, the world materials that
   did not resolve by cause with how many, and `by_layer`, for each of
-  layers 1, 3, 5, 7, 8 and 20 the `layer`, the materials whose passes
+  layers 1, 3, 5, 7, 8, 15 and 20 the `layer`, the materials whose passes
   `compiled`, those `drawn` and their `parts`, every other material's
   cause with how many, `refused`, as `cause: detail`: `program` for the
   load's refusals, such as a view constant the camera does not give or

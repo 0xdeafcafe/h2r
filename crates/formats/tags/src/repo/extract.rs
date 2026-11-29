@@ -26,7 +26,7 @@
 //! [`update`] does the work: a map whole, or only the groups whose layout
 //! hash moved. A map is recorded after its manifest, so an interrupted run
 //! redoes the map it was in.
-use super::store::PutReport;
+use super::store::{MapSet, PutReport};
 use super::{
     Body, Error, LooseTag, Node, Origin, RawRes, Region, Result, TagKey, TagSource, Tree, Value,
     sha256,
@@ -973,6 +973,18 @@ pub fn store_map<R: Read + Seek>(
     stem: &str,
     verify: bool,
 ) -> Result<PutReport> {
+    store_map_of(repo, src, stem, MapSet::Disc, verify)
+}
+
+/// [`store_map`] for a map of `set`: the manifest says which disc it came
+/// from.
+pub fn store_map_of<R: Read + Seek>(
+    repo: &mut super::TagRepo,
+    src: &mut MapSource<'_, R>,
+    stem: &str,
+    set: MapSet,
+    verify: bool,
+) -> Result<PutReport> {
     use super::store::Manifest;
     let mut report = PutReport::default();
     src.keep_raw = true;
@@ -981,6 +993,7 @@ pub fn store_map<R: Read + Seek>(
     let word14 = src.map.read(h.index_offset + 0x14, 4)?;
     let mut m = Manifest {
         map: stem.to_owned(),
+        set,
         cache_type: u32::from_le_bytes(header[0x140..0x144].try_into().expect("4")),
         name: h.name.clone(),
         index_word_14: u32::from_le_bytes(word14[..4].try_into().expect("4")),
@@ -1240,6 +1253,9 @@ pub enum Why {
     /// ([`super::skeleton`]): taken whole so the store can give the map
     /// back.
     Skeleton,
+    /// Extracted as another disc's map: the same stem now comes from the
+    /// other set.
+    Set,
 }
 
 /// One map's work.
@@ -1251,6 +1267,8 @@ pub struct MapWork {
     pub file: String,
     /// Why.
     pub why: Why,
+    /// The disc the map is read from.
+    pub set: MapSet,
     /// Only these groups; `None`: the whole map.
     pub groups: Option<BTreeSet<FourCC>>,
 }
@@ -1284,13 +1302,30 @@ pub fn plan(
     disc: &[(String, String)],
     force: bool,
 ) -> Result<Plan> {
+    plan_sets(repo, layouts, disc, &BTreeMap::new(), force)
+}
+
+/// [`plan`] with the disc each map is read from: a stem in `sets` is that
+/// set's, any other the disc's. The Map Pack's maps come after the disc's
+/// in extraction order, so the disc's contents stay the main files of the
+/// keys the two share. A map recorded under another set is taken whole
+/// ([`Why::Set`]). Stems are unique: a caller with one stem in both sets
+/// refuses it first ([`super::compile::prepare`] does).
+pub fn plan_sets(
+    repo: &super::TagRepo,
+    layouts: &Layouts<'_>,
+    disc: &[(String, String)],
+    sets: &BTreeMap<String, MapSet>,
+    force: bool,
+) -> Result<Plan> {
+    let set_of = |stem: &str| sets.get(stem).copied().unwrap_or_default();
     let record = repo.extract_record()?;
     let current = record
         .as_ref()
         .filter(|r| r.extractor == EXTRACT_VERSION && r.format == super::format::VERSION);
     let reset = current.is_none();
     let mut stems: Vec<String> = disc.iter().map(|(s, _)| s.clone()).collect();
-    super::store::extraction_order(&mut stems);
+    stems.sort_by_key(|s| super::store::extraction_key(set_of(s), s));
     let mut maps = Vec::new();
     for stem in stems {
         let file = disc
@@ -1298,10 +1333,12 @@ pub fn plan(
             .find(|(s, _)| *s == stem)
             .map(|(_, h)| h.clone())
             .expect("from disc");
+        let set = set_of(&stem);
         let whole = |why| MapWork {
             map: stem.clone(),
             file: file.clone(),
             why,
+            set,
             groups: None,
         };
         let Some(rec) = current else {
@@ -1318,6 +1355,10 @@ pub fn plan(
         };
         if m.file != file {
             maps.push(whole(Why::FileChanged));
+            continue;
+        }
+        if m.set != set {
+            maps.push(whole(Why::Set));
             continue;
         }
         if !repo.has_skeleton(&stem) {
@@ -1366,6 +1407,7 @@ fn map_record<R: Read + Seek>(
     src: &MapSource<'_, R>,
     layouts: &Layouts<'_>,
     file: &str,
+    set: MapSet,
     report: &PutReport,
     only: Option<&BTreeSet<FourCC>>,
     old: Option<&super::store::MapRecord>,
@@ -1403,6 +1445,7 @@ fn map_record<R: Read + Seek>(
     }
     MapRecord {
         file: file.to_owned(),
+        set,
         groups,
     }
 }
@@ -1444,7 +1487,7 @@ pub fn update<R: Read + Seek>(
             .and_then(|r| r.maps.get(&work.map).cloned());
         let report = match &work.groups {
             None => {
-                let mut r = store_map(repo, &mut src, &work.map, verify)?;
+                let mut r = store_map_of(repo, &mut src, &work.map, work.set, verify)?;
                 r.skeleton = Some(store_skeleton(repo, &mut src, &work.map, &work.file)?);
                 // The map is recorded only once the store gives it back
                 // exactly (not when raw resources are only counted).
@@ -1459,6 +1502,7 @@ pub fn update<R: Read + Seek>(
             &src,
             layouts,
             &work.file,
+            work.set,
             &report,
             work.groups.as_ref(),
             old.as_ref(),

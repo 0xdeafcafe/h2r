@@ -84,7 +84,7 @@ Scene, viewport, inspector, Log and status bar.*
 
 - **Main menu**: File (open a disc or map, open a folder of maps, **Save**,
   **Export map...**, open a package, the front editor's file
-  commands, quit), Edit (**Go to anything...**, undo, redo, duplicate,
+  commands, quit), Edit (**Command bar...**, **Quick open...**, undo, redo, duplicate,
   delete, allow growing full blocks), View (frame the map, frame the
   selection, **Editors** (start the map, variant, playlist, UI screen,
   HUD or Textures editor), gizmo mode (move, rotate, scale) and local or
@@ -98,10 +98,12 @@ Scene, viewport, inspector, Log and status bar.*
   the `.rules` document (`Doc::Rules`): a tab from the first open of a
   script, drawn beside the variant's settings, closed without dropping
   its text.
-- **Go to anything** (Cmd/Ctrl+P, `ui/palette.rs`) searches the tree's
-  tags and the set's packages and items, as well as voices, maps,
-  placements and commands (`app::commands::palette`). Use Up or Down
-  to move, Enter to open or run the selection, and Esc to close.
+- **Command bar** (Cmd/Ctrl+K, `ui/palette.rs`) searches tags across mounted
+  maps and the extracted tree. Narrow tags with `group:weap in:lockout`
+  or type part of their name or path. It also finds packages, items, voices, maps,
+  placements and commands. Cmd/Ctrl+P opens the bar in navigation mode.
+  Use Up or Down to move, Tab to edit arguments, Enter to open or run
+  the selection, and Esc to return from the form or close the bar.
 - **Document tabs** (`ui/doc_tabs.rs`, `app/shell.rs`) identify open
   documents. Each tab has a close button. A `*` marks an unsaved
   document, and tabs that do not fit are under **More**.
@@ -214,13 +216,17 @@ opens it.
 ## Document header and links
 
 **Code** in `crates/apps/studio/src/ui/doc_header.rs` draws the shared
-header for the front document. `App::doc_asset` resolves its tag,
-package item, package or voice id when one is available. The trail
-buttons and **In Browser** locate the row, and the kind button also
-filters the Browser by kind. For tags, the badge describes the source
-or package overlay. The **into:** line reports the edit target and
-document dirty state separately. **<** and **>** walk the document
-trail (`app/navigation.rs`, `app/shell.rs`).
+strip for the front document, one row: a state chip, **Add to project**
+while the document is in no package, and the preview switch at the right
+end. `App::doc_asset` resolves the document's tag, package item, package
+or voice id when one is available. The chip says where the document
+lives (on the disc, edited by a package, new in one) and marks unsaved
+edits with a `*`; its tooltip is the trail and a click lists the badge,
+the edit target, **Show in Browser**, **New from this...** and **Add to
+package**. The Edit menu holds **Revert**, **Check**, **Links**, **Open
+with**, **Show in Browser** and **New from this...** for the front
+document (`doc_header::edit_menu`). Alt+Left and Alt+Right walk the
+document trail (`app/navigation.rs`, `app/shell.rs`).
 
 `app/links.rs` reads forward and reverse tag references, the enabled
 package manifests, variant and script item relationships, and the
@@ -237,12 +243,12 @@ the links, editor choices and read problems over the socket.
 
 | Pattern | Window and API behaviour | Code under `crates/apps/studio/src/` |
 |---|---|---|
-| **Preview** | The header and **Preview** menu share the target picker and **In game**. `preview.target` reads or changes the front tab's target. `pair.preview {doc?}` runs the document's route. Supported tags use the paired game, variants launch Studio's game with the current record, and scripts compile and reload into Studio's game. | `ui/preview_switch.rs`, `app/preview_switch.rs`, `api/preview.rs` |
-| **Check** | The header counts the front asset's findings. Clicking **Check** refreshes Problems. `check.run {asset}` returns the requested asset's rows from a refresh, and `problems.list {asset}` filters the list. Script findings can open the affected line. | `ui/doc_header.rs`, `app/problems.rs`, `api/checks.rs` |
-| **Apply** | Edits act on the working document. The header and Cmd/Ctrl+S share `App::doc_save_action`. Scripts, variants, playlist files, selected animation clips and generated voice lines save through the edit target. Without a target, a package save opens the picker. Map saves follow `App::save_target`, and export controls write standalone files. | `app/doc_save.rs`, `app/edit_target.rs`, `app.rs` |
-| **Undo** | The header runs `Action::UndoDoc` and `Action::RedoDoc` for the front document. The tag document's step counter orders field edits with specialized steps such as mouth curves, bitmap edits and animation edits. The map routes its history to the active modeling or map script context when applicable. | `app/shell.rs`, `app/tag_doc.rs` |
+| **Preview** | The strip's switch and the **Preview** menu share the target picker and **In game**. `preview.target` reads or changes the front tab's target. `pair.preview {doc?}` runs the document's route. Supported tags use the paired game, variants launch Studio's game with the current record, and scripts compile and reload into Studio's game. | `ui/preview_switch.rs`, `app/preview_switch.rs`, `api/preview.rs` |
+| **Check** | Edit's **Check** counts the front asset's findings and refreshes Problems; Go to anything runs it too. `check.run {asset}` returns the requested asset's rows from a refresh, and `problems.list {asset}` filters the list. Script findings can open the affected line. | `ui/doc_header.rs`, `app/problems.rs`, `api/checks.rs` |
+| **Apply** | Edits act on the working document. File's **Save** and Cmd/Ctrl+S share `App::doc_save_action`. Scripts, variants, playlist files, selected animation clips and generated voice lines save through the edit target. Without a target, a package save opens the picker. Map saves follow `App::save_target`, and export controls write standalone files. | `app/doc_save.rs`, `app/edit_target.rs`, `app.rs` |
+| **Undo** | Edit's **Undo** and **Redo** (Cmd/Ctrl+Z, Shift+Cmd/Ctrl+Z) run `Action::Undo` and `Action::Redo`, which go to the front document. The tag document's step counter orders field edits with specialized steps such as mouth curves, bitmap edits and animation edits. The map routes its history to the active modeling or map script context when applicable. | `app/shell.rs`, `app/tag_doc.rs` |
 
-The header's **Revert** is disabled. The variant Inspector offers its
+Edit's **Revert** is disabled. The variant Inspector offers its
 own revert action. **Copy into package...** writes a tag recipe and
 leaves the source tab in front. Opening the copy requires a map that
 contains it. The **Packages** root lists packages and their items.

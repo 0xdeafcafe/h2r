@@ -1,0 +1,25 @@
+if [[ -n $_studio_zdotdir ]]; then
+    export ZDOTDIR=$_studio_zdotdir
+else
+    unset ZDOTDIR
+fi
+unset _studio_zdotdir STUDIO_CONSOLE_INIT STUDIO_CONSOLE_USER_ZDOTDIR
+[[ -r ${ZDOTDIR:-$HOME}/.zshrc ]] && source "${ZDOTDIR:-$HOME}/.zshrc"
+if [[ $STUDIO_CONSOLE_H2 == */* ]]; then
+    path=("${STUDIO_CONSOLE_H2:h}" $path)
+fi
+if (( ! $+functions[compdef] )); then
+    autoload -Uz compinit
+    compinit -D
+fi
+_studio_h2() {
+    local -a args hits
+    args=( "${(@Q)words[2,CURRENT-1]}" "${(Q)PREFIX}" )
+    hits=( "${(@f)$("$STUDIO_CONSOLE_H2" complete --tag-index "$STUDIO_CONSOLE_TAGS" -- "${args[@]}")}" )
+    if [[ -n $hits[1] ]]; then
+        compadd -- "${hits[@]}"
+    else
+        _files
+    fi
+}
+compdef _studio_h2 h2

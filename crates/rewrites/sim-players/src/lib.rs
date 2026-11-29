@@ -9,18 +9,22 @@
 //! [`PlayersMem`] shows it to the typed views (`guest_layout::player`,
 //! `sim-state`) as guest memory.
 //!
-//! A record is the datum's bytes after its salt, kept whole: the retail
-//! layout is the state, so a record never disagrees with the guest's and
-//! the views read the offsets `guest_layout` names.
+//! A player and the globals are `guest_layout::record!` records
+//! ([`Player`], [`PlayerGlobals`]) over retail-layout bytes: a record never
+//! disagrees with the guest's, and the accessors name the offsets.
 #![deny(clippy::disallowed_methods)]
 
+mod records;
+pub mod input_random;
 pub mod screen;
 pub mod system;
 
+pub use records::{LEAVING, Player, PlayerGlobals};
+
 use guest_layout::datum_array::DatumArray;
-use guest_layout::player::Player;
+use guest_layout::RecordImage;
 use guest_layout::{Fault, Mem, MemMut, Off};
-use sim_world::{Fnv64, Handle, Pool, Reader, Record, RestoreError, StaleHandle, Writer, kind};
+use sim_world::{Fnv64, Handle, Pool, Reader, RestoreError, StaleHandle, Writer, kind};
 
 /// Slots in retail's players array (`players_initialize` passes `0x10`).
 pub const PLAYER_CAPACITY: u32 = 16;
@@ -29,7 +33,7 @@ pub const PLAYER_CAPACITY: u32 = 16;
 /// into `next_salt`.
 pub const PLAYER_NAME: u16 = 0x6c70;
 /// Bytes per player datum, salt included.
-pub const PLAYER_SIZE: u32 = Player::SIZE;
+pub const PLAYER_SIZE: u32 = 0x21c;
 /// Bytes of a record: the datum after its salt.
 pub const RECORD_SIZE: usize = PLAYER_SIZE as usize - 2;
 /// Bytes of the players' globals block.
@@ -42,35 +46,6 @@ pub const FIRST_PERSON_USER_SIZE: usize = 0x20cc;
 pub const FIRST_PERSON_SIZE: usize = FIRST_PERSON_USERS * FIRST_PERSON_USER_SIZE;
 /// The section kind the state is saved under.
 pub const KIND: u16 = kind::PLAYERS;
-
-/// One player: the datum's bytes from `+2`.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct PlayerRecord {
-    pub bytes: Box<[u8; RECORD_SIZE]>,
-}
-
-impl Default for PlayerRecord {
-    fn default() -> Self {
-        Self { bytes: Box::new([0; RECORD_SIZE]) }
-    }
-}
-
-impl PlayerRecord {
-    /// A record from the datum's bytes after the salt; `None` when `bytes`
-    /// is not [`RECORD_SIZE`] long.
-    pub fn from_slice(bytes: &[u8]) -> Option<Self> {
-        Some(Self { bytes: Box::new(bytes.try_into().ok()?) })
-    }
-}
-
-impl Record for PlayerRecord {
-    fn write(&self, w: &mut Writer) {
-        w.bytes(&self.bytes[..]);
-    }
-    fn read(r: &mut Reader<'_>) -> Result<Self, RestoreError> {
-        Ok(Self::from_slice(r.take(RECORD_SIZE)?).expect("take returned the length asked"))
-    }
-}
 
 /// A block of guest memory the simulation owns: where it is, and its bytes.
 /// The address is state: the guest's allocator placed it and readers that
@@ -96,6 +71,25 @@ impl Blob {
     }
 }
 
+/// The players' globals: where the guest keeps the block, and the record.
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub struct Globals {
+    pub addr: u32,
+    pub record: PlayerGlobals,
+}
+
+impl Globals {
+    fn write(&self, w: &mut Writer) {
+        w.u32(self.addr);
+        w.bytes(&self.record.bytes);
+    }
+
+    fn read(r: &mut Reader<'_>) -> Result<Self, RestoreError> {
+        let addr = r.u32()?;
+        Ok(Self { addr, record: PlayerGlobals::from_retail(r.take(GLOBALS_SIZE)?) })
+    }
+}
+
 /// Why a guest array could not be read in.
 #[derive(Debug, PartialEq, Eq)]
 pub enum ImportError {
@@ -112,9 +106,9 @@ impl From<Fault> for ImportError {
 
 /// The players, their globals and the first-person state.
 pub struct PlayersState {
-    pub players: Pool<PlayerRecord>,
+    pub players: Pool<Player>,
     /// `0x130` bytes at `[4e8c20]`; `addr` 0 while no game is running.
-    pub globals: Blob,
+    pub globals: Globals,
     /// `0x8330` bytes at `[4e9bc8]`.
     pub first_person: Blob,
 }
@@ -123,7 +117,7 @@ impl Default for PlayersState {
     fn default() -> Self {
         Self {
             players: Pool::new(PLAYER_CAPACITY, PLAYER_NAME),
-            globals: Blob::zeroed(GLOBALS_SIZE),
+            globals: Globals::default(),
             first_person: Blob::zeroed(FIRST_PERSON_SIZE),
         }
     }
@@ -135,17 +129,17 @@ impl PlayersState {
 
     /// `datum_new`: the first free slot at or after the scan start, else
     /// the high water. `None` when the array is full.
-    pub fn alloc(&mut self, record: PlayerRecord) -> Option<Handle> {
+    pub fn alloc(&mut self, record: Player) -> Option<Handle> {
         self.players.alloc(record)
     }
 
     /// `datum_delete`, refusing a handle whose salt is not the slot's.
-    pub fn delete(&mut self, h: Handle) -> Result<PlayerRecord, StaleHandle> {
+    pub fn delete(&mut self, h: Handle) -> Result<Player, StaleHandle> {
         self.players.free(h)
     }
 
     /// Live players in slot order.
-    pub fn iter(&self) -> impl Iterator<Item = (Handle, &PlayerRecord)> {
+    pub fn iter(&self) -> impl Iterator<Item = (Handle, &Player)> {
         self.players.iter()
     }
 
@@ -175,7 +169,7 @@ impl PlayersState {
         let len = r.u32()? as usize;
         let pool = r.take(len)?;
         let players = Pool::decode(KIND, PLAYER_CAPACITY, PLAYER_NAME, 1, pool)?;
-        let globals = Blob::read(&mut r, GLOBALS_SIZE)?;
+        let globals = Globals::read(&mut r)?;
         let first_person = Blob::read(&mut r, FIRST_PERSON_SIZE)?;
         r.end(KIND)?;
         Ok(Self { players, globals, first_person })
@@ -211,12 +205,12 @@ impl PlayersState {
                 parts.push((0, None));
                 continue;
             }
-            let mut bytes = [0u8; RECORD_SIZE];
-            m.read_bytes(at.wrapping_add(2), &mut bytes)?;
-            parts.push((salt, Some(PlayerRecord { bytes: Box::new(bytes) })));
+            let mut bytes = [0u8; PLAYER_SIZE as usize];
+            m.read_bytes(at, &mut bytes)?;
+            parts.push((salt, Some(Player::from_retail(&bytes))));
         }
         let players = Pool::from_parts(capacity, next_salt, scan, parts).map_err(ImportError::Corrupt)?;
-        let globals = import_blob(m, guest_layout::global::PLAYER_GLOBALS.pointer(m)?, GLOBALS_SIZE)?;
+        let globals = import_globals(m, guest_layout::global::PLAYER_GLOBALS.pointer(m)?)?;
         let first_person = import_blob(m, guest_layout::global::FIRST_PERSON.pointer(m)?, FIRST_PERSON_SIZE)?;
         Ok(Some(Self { players, globals, first_person }))
     }
@@ -241,7 +235,7 @@ impl PlayersState {
                 continue;
             }
             out[at..at + 2].copy_from_slice(&h.salt().to_le_bytes());
-            out[at + 2..at + PLAYER_SIZE as usize].copy_from_slice(&r.bytes[..]);
+            out[at + 2..at + PLAYER_SIZE as usize].copy_from_slice(&r.bytes[2..]);
         }
         out
     }
@@ -274,13 +268,21 @@ impl PlayersState {
                 m.write_bytes(addr.wrapping_add(at), &v[..len])?;
             }
         }
-        for blob in [&self.globals, &self.first_person] {
-            if blob.addr != 0 {
-                m.write_bytes(blob.addr, &blob.bytes)?;
-            }
+        if self.globals.addr != 0 {
+            m.write_bytes(self.globals.addr, &self.globals.record.bytes)?;
+        }
+        if self.first_person.addr != 0 {
+            m.write_bytes(self.first_person.addr, &self.first_person.bytes)?;
         }
         Ok(())
     }
+}
+
+fn import_globals<M: Mem + ?Sized>(m: &M, addr: Option<u32>) -> Result<Globals, ImportError> {
+    let Some(addr) = addr else { return Ok(Globals::default()) };
+    let mut bytes = [0u8; GLOBALS_SIZE];
+    m.read_bytes(addr, &mut bytes)?;
+    Ok(Globals { addr, record: PlayerGlobals::from_retail(&bytes) })
 }
 
 fn import_blob<M: Mem + ?Sized>(m: &M, addr: Option<u32>, len: usize) -> Result<Blob, ImportError> {
@@ -358,7 +360,7 @@ impl Mem for PlayersMem<'_> {
         let bytes = within(addr, buf.len(), VIRT_ARRAY, &self.array)
             .or_else(|| within(addr, buf.len(), VIRT_BITMAP, &self.bitmap))
             .or_else(|| within(addr, buf.len(), VIRT_DATA, &self.data))
-            .or_else(|| within(addr, buf.len(), VIRT_GLOBALS, &self.state.globals.bytes))
+            .or_else(|| within(addr, buf.len(), VIRT_GLOBALS, &self.state.globals.record.bytes))
             .or_else(|| within(addr, buf.len(), VIRT_FIRST_PERSON, &self.state.first_person.bytes))
             .ok_or(fault)?;
         buf.copy_from_slice(bytes);

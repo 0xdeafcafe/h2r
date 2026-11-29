@@ -78,7 +78,7 @@ editor's data folder: check `--data`. A folder without a readable
 **"... edits <map>: open a disc that has that map first".** A package of
 an edited disc map is opened over that map: open your Halo 2 disc first.
 
-**Not converted.** The inspector says why under the **Convert to Halo 2**
+**The map was not converted.** The inspector says why under the **Convert to Halo 2**
 button (section 4 shows one).
 
 **No Halo 1 overlay.** Hover over `No Halo 1 overlay` in the inspector.

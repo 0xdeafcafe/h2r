@@ -435,6 +435,7 @@ mod tests {
             fields,
             title: None,
             section_titles: Default::default(),
+            section_notes: Default::default(),
         }
     }
 

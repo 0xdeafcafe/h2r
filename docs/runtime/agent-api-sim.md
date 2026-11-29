@@ -395,7 +395,7 @@ The wire types are `agent_proto::sim::objects`.
 the 30th phase's counters by name, the sound table's `sound.*`
 ([sound-instances.md](../engine/sound-instances.md), "Counters"); it is
 left out while nothing ran. `phases`
-lists the 29 phases of `game_tick` in retail order with each phase's guest
+lists the 27 phases of `game_tick` in retail order (less the two frame services) with each phase's guest
 `entry` (`0x` and eight hex digits), `name`, `owner` (`guest` while the
 driver calls the lifted original, `rust` once a Rust body runs it) and
 `calls`, the guest calls made since the game started. `guest_total` is the
@@ -407,7 +407,7 @@ phase took over every tick and in the last one, on the monotonic clock;
 `tick_ns` and `tick_last_ns` are the same for the tick body, and the phases'
 `ns` sum to at most `tick_ns`. `loop_ns` over `loops` is the whole loop: the
 span from one tick's entry to the next's, which holds what the game thread
-does between ticks (sound runs outside the 29 phases), so ms per tick is
+does between ticks (sound runs outside the phases), so ms per tick is
 `loop_ns / loops / 1e6`. A pause or a menu lengthens it; read it over a
 window of play. The driver reads the clock once per phase and three times
 per tick. It reads no guest memory, so it answers at any time, not only at a

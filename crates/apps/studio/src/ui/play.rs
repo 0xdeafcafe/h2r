@@ -13,6 +13,8 @@ use crate::play::camera;
 use crate::play::mode::Mode;
 use crate::play::pair::{Request, relation_text};
 use crate::play::{self, LinkState, LinkTone, LinkView, Play, Spawn, launch, phase_label};
+use crate::app::panel_state::Panel;
+use crate::ui::states;
 use crate::theme::{self, icon};
 use crate::viewport::{Gpu, ViewportView};
 
@@ -64,69 +66,9 @@ impl PlayUi {
         });
     }
 
-    pub fn menu(&mut self, ui: &Ui, app: &mut App) {
-        let Some(_menu) = ui.begin_menu("Game") else {
-            return;
-        };
-        let view = self.play.displayed_link(app);
-        for (label, key, enabled, request) in [
-            ("Play", "F5", view.can_play, Request::Play),
-            ("Stop", "Shift+F5", view.can_stop, Request::Stop),
-        ] {
-            if ui.menu_item_enabled_selected_with_shortcut(label, key, false, enabled) {
-                self.play.request(request);
-            }
-        }
-        ui.separator();
-        let found = self.play.notice(app);
-        let can_pair = found.is_some() || self.play.retry_endpoint().is_some();
-        if ui.menu_item_enabled_selected_no_shortcut("Pair with the running game", false, can_pair)
-            && !self.pair_offer(found)
-        {
+    pub(super) fn pair_with_game(&mut self, app: &App) {
+        if !self.pair_offer(self.play.notice(app)) {
             self.open_link_popup = true;
-        }
-        if ui.menu_item_enabled_selected_no_shortcut("Unpair", false, view.paired) {
-            self.play.request(Request::Unpair);
-        }
-        ui.separator();
-        if ui.menu_item_enabled_selected_no_shortcut(
-            "Pause the game while I edit",
-            app.pairing.pause_while_editing,
-            true,
-        ) {
-            app.pairing.pause_while_editing = !app.pairing.pause_while_editing;
-        }
-        let aim = app.pairing.selection.enabled;
-        if ui.menu_item_enabled_selected_no_shortcut("Aim select", aim, Play::can_aim_select(app))
-            && let Err(why) = Play::set_aim_select(app, !aim)
-        {
-            app.error(why);
-        }
-        let (label, request) = if view.paused {
-            ("Resume", Request::Resume)
-        } else {
-            ("Pause", Request::Pause)
-        };
-        if ui.menu_item_enabled_selected_no_shortcut(
-            label,
-            false,
-            view.controls.can_toggle_pause(view.paused),
-        ) {
-            self.play.request(request);
-        }
-        if ui.menu_item_enabled_selected_no_shortcut(
-            "Step",
-            false,
-            view.paused && view.controls.step.is_none(),
-        ) {
-            self.play.request(Request::Step(self.step_ticks as u64));
-        }
-        if ui.menu_item_enabled_selected_no_shortcut(
-            "Edit",
-            self.play.live_edits,
-            view.state.can_edit(),
-        ) {
-            self.play.request(Request::Edit(!self.play.live_edits));
         }
     }
 
@@ -248,7 +190,7 @@ impl PlayUi {
                 phase_label(status.at.phase, status.at.paused)
             ));
             ui.set_item_tooltip(format!(
-                "{socket}\n{}",
+                "{socket}: {}",
                 relation_text(
                     play::pair::map_match(app, game.map()),
                     game.map(),
@@ -276,7 +218,7 @@ impl PlayUi {
             ui.close_current_popup();
         }
         ui.checkbox("Auto-pair", &mut app.pairing.auto_pair);
-        ui.set_item_tooltip("Pairs in View mode with the only game running or the only game on the open map.");
+        ui.set_item_tooltip("Pair in View mode with the only game running, or the only one on the open map");
     }
 
     pub fn edit_switch(&mut self, ui: &Ui, view: &LinkView) {
@@ -311,6 +253,8 @@ impl PlayUi {
         ui.window(key).build(|| {
             let view = self.play.displayed_link(app);
             self.pill(ui, app, &view, false);
+            // No game, one connecting, or edits it is not taking.
+            states::panel(ui, app, Panel::Game);
             self.start_bar(ui, app, &view);
             if let Some(own) = &view.own {
                 let off = ui.begin_disabled_with_cond(app.pairing.input.captured());
@@ -366,12 +310,12 @@ impl PlayUi {
             self.play.request(Request::StartOwn);
         }
         enabled.end();
-        ui.set_item_tooltip("Starts Studio's own game on the open map in the mode beside it.");
+        ui.set_item_tooltip("Start Studio's own game on the open map in the mode beside it");
         ui.same_line();
         if ui.button(format!("{}##start mode", mode.label())) {
             ui.open_popup(MODE_POPUP);
         }
-        ui.set_item_tooltip("The game type, script, variant file or Firefight the game starts in. Remembered for this map.");
+        ui.set_item_tooltip("What the game starts in: a game type, script, variant file or Firefight");
         let Some(_modal) = ui.begin_modal_popup_config(MODE_POPUP).begin() else {
             return;
         };
@@ -482,7 +426,7 @@ impl PlayUi {
             if ui.button(format!("{} Teleport player here", icon::MOVE)) {
                 self.play.teleport_to_camera(app);
             }
-            ui.set_item_tooltip("In Edit, move to the ground under the camera focus. T uses the cursor. Shift+T also matches the editor camera’s facing.");
+            ui.set_item_tooltip("Move to the ground under the camera focus, or under the cursor (T)");
         }
         ui.set_next_item_width(180.0);
         if let Some(_combo) = ui.begin_combo("Spawn", self.play.spawn_choice(app).label()) {
@@ -496,7 +440,7 @@ impl PlayUi {
                 }
             }
         }
-        ui.set_item_tooltip("Where Play starts the player.");
+        ui.set_item_tooltip("Where Play starts the player");
     }
 
     fn advanced(&mut self, ui: &Ui, app: &mut App) {
@@ -533,7 +477,7 @@ impl PlayUi {
             ))
             .build();
         ui.set_item_tooltip(
-            "The h2 binary Play runs. Empty uses $H2_BIN, the h2 beside the editor (target/<profile>/h2), ~/.cargo/bin/h2, h2 on the PATH, or the lab host's copy.",
+            "The h2 binary Play runs; empty finds the one beside the editor or on the PATH",
         );
         if let Some(log) = &p.log_path {
             ui.text_wrapped(format!("Launch log: {}", log.display()));
@@ -596,12 +540,12 @@ fn capture_toggle(ui: &Ui, app: &mut App) {
         if ui.button("Release") {
             input.request_release();
         }
-        ui.set_item_tooltip("Escape also releases the keyboard, mouse and gamepad to Studio.");
+        ui.set_item_tooltip("Escape also releases the keyboard, mouse and gamepad to Studio");
     } else {
         if ui.button("Play") {
             input.request_capture();
         }
-        ui.set_item_tooltip("Play the game from this panel: the keyboard, mouse and gamepad go to it, with the Player camera. Clicking the Player picture does the same.");
+        ui.set_item_tooltip("Play from this panel: the keyboard, mouse and gamepad go to the game");
     }
 }
 
@@ -622,7 +566,13 @@ fn bots_picker(ui: &Ui, play: &mut Play) {
             }
         }
     }
-    ui.set_item_tooltip("Clankers in the own game, each a phantom peer: with bots the level is hosted as a System Link lobby on this Mac only, with no player of your own. Watch with the Free or Editor camera. Applies at the next start.");
+    ui.set_item_tooltip("Bots in the own game, from its next start");
+    states::help(
+        ui,
+        "play-bots",
+        "With bots, the level is hosted as a System Link lobby on this Mac only, with no player \
+         of your own. Watch it with the Free or Editor camera.",
+    );
     if count == 0 {
         return;
     }
@@ -634,7 +584,7 @@ fn bots_picker(ui: &Ui, play: &mut Play) {
             }
         }
     }
-    ui.set_item_tooltip("How well the bots play. Mixed is Normal, Heroic and Easy in turn.");
+    ui.set_item_tooltip("How well the bots play; Mixed is Normal, Heroic and Easy in turn");
 }
 
 /// The panel toolbar's camera: Player, Free or Editor (`play::camera`).
@@ -648,7 +598,7 @@ fn camera_picker(ui: &Ui, app: &mut App) {
             }
         }
     }
-    ui.set_item_tooltip("Player: the game's own view. Free: a private view placed at the viewport's eye. Editor: follows the viewport's eye.");
+    ui.set_item_tooltip("Player: the game's view. Free: placed at the viewport's eye. Editor: follows it");
 }
 
 /// The panel toolbar's overlays on the editor-mode game's picture: each
@@ -670,7 +620,7 @@ fn overlay_menu(ui: &Ui, app: &mut App) {
             }
         }
     }
-    ui.set_item_tooltip("What the game draws over its picture: the editor's volumes, spawn points, flags, nav and the selection.");
+    ui.set_item_tooltip("What the game draws over its picture: volumes, spawn points, flags, nav, selection");
 }
 
 pub fn link_icon(tone: LinkTone) -> &'static str {
@@ -719,7 +669,7 @@ impl PlayUi {
                     .sorted()
                     .any(crate::play::tag_sync::Effect::is_reload);
                 if let Some(why) = p.edits_blocked(app) {
-                    ui.text_wrapped(why);
+                    states::stale_line(ui, &format!("Not sent yet: {why}"));
                 }
                 if ui.button("Send") {
                     action = Some(Apply::Send);
@@ -735,8 +685,7 @@ impl PlayUi {
                 action = Some(Apply::Respawn);
             }
             if let Some(why) = move_refusal {
-                ui.separator_with_text("Player move refused");
-                ui.text_wrapped(why);
+                states::failed(ui, "The player was not moved", why);
             }
             // Grouped under the effect sentences.
             let mut heading = "";
@@ -767,7 +716,7 @@ impl PlayUi {
                 }
             }
             if app.pairing.pending.is_empty() && move_refusal.is_none() {
-                ui.text_disabled("No pending edits");
+                states::panel(ui, app, Panel::Pending);
             }
         });
         const LEAVE: &str = "Unpair from the game?";

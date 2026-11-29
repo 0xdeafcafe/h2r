@@ -4,7 +4,7 @@
 //! and Dear ImGui's own ProggyVector for code.
 use dear_imgui_rs::{
     ChildFlags, Context, FontConfig, FontId, FontSource, StbTrueTypeFontData, Style, StyleColor,
-    StyleVar, Ui,
+    StyleVar, Ui, WindowFlags,
 };
 
 use crate::play::LinkTone;
@@ -16,8 +16,8 @@ pub const FONT_SIZE: f32 = 15.0;
 pub const TITLE_SIZE: f32 = 18.0;
 
 /// The command palette's preferred width and visible result rows.
-pub const PALETTE_WIDTH: f32 = 560.0;
-pub const PALETTE_ROWS: usize = 7;
+pub const PALETTE_WIDTH: f32 = 744.0;
+pub const PALETTE_ROWS: usize = 9;
 
 pub(crate) static INTER_REGULAR: &[u8] = include_bytes!("../assets/fonts/Inter-Regular.ttf");
 static INTER_SEMIBOLD: &[u8] = include_bytes!("../assets/fonts/Inter-SemiBold.ttf");
@@ -271,6 +271,21 @@ pub const BAR_BUTTON: f32 = 30.0;
 pub const LIVE_FRAME: f32 = 2.0;
 /// The status bar height in points.
 pub const STATUS_BAR: f32 = 26.0;
+/// The strip over a document (`ui/doc_header.rs`) and the viewport's tools
+/// (`ui/toolbar.rs`): one row. The padding inside its buttons.
+pub const STRIP_PADDING: [f32; 2] = [6.0, 4.0];
+/// The room kept clear at the strip's ends, and between its parts.
+pub const STRIP_EDGE: f32 = 6.0;
+pub const STRIP_GAP: f32 = 10.0;
+/// An icon button of the viewport's tools, and the gaps between two of a
+/// group and between two groups.
+pub const TOOL_BUTTON: f32 = 28.0;
+pub const TOOL_GAP: f32 = 2.0;
+pub const TOOL_GROUP_GAP: f32 = 12.0;
+/// A tool's popover: where its controls start after their labels, and how
+/// wide a slider is.
+pub const TOOL_POPOVER_LABEL: f32 = 90.0;
+pub const TOOL_POPOVER_SLIDER: f32 = 180.0;
 
 pub fn link_colour(tone: LinkTone) -> [f32; 4] {
     match tone {
@@ -287,6 +302,14 @@ pub fn link_colour(tone: LinkTone) -> [f32; 4] {
 /// (nothing): the window draws the frame and the coloured text under the
 /// widget's own child window (`ui::game_script`).
 pub const HIDDEN_TEXT: [f32; 4] = rgba(0, 0, 0, 0.0);
+
+/// A button with no fill of its own: the breadcrumb's segments
+/// (`ui::scope`), which read as text until the pointer is on one.
+pub const FLAT_BUTTON: [f32; 4] = rgba(0, 0, 0, 0.0);
+/// Ink for a glyph over a light cursor, and over a dark one
+/// (the Console's terminal).
+pub const CURSOR_INK_DARK: [f32; 4] = rgba(0, 0, 0, 1.0);
+pub const CURSOR_INK_LIGHT: [f32; 4] = rgba(255, 255, 255, 1.0);
 
 /// The script editor's frame, drawn under the text widget.
 pub const SCRIPT_FRAME: [f32; 4] = RAISED;
@@ -358,6 +381,25 @@ pub fn pill(ui: &Ui, colour: [f32; 4], icon: &str, text: &str) -> bool {
     let height = ui.item_rect_max()[1] - y;
     ui.get_window_draw_list()
         .add_circle([x + 9.0, y + height * 0.5], 2.5, colour)
+        .filled(true)
+        .build();
+    clicked
+}
+
+/// A document's state chip: a rounded button with a coloured dot before
+/// its text. `id` is its stable id.
+pub fn chip(ui: &Ui, colour: [f32; 4], text: &str, id: &str) -> bool {
+    let _rounding = ui.push_style_var(StyleVar::FrameRounding(12.0));
+    let _padding = ui.push_style_var(StyleVar::FramePadding([10.0, STRIP_PADDING[1]]));
+    let _bg = ui.push_style_color(StyleColor::Button, pill_fill(colour, 0.16));
+    let _hover = ui.push_style_color(StyleColor::ButtonHovered, pill_fill(colour, 0.26));
+    let _active = ui.push_style_color(StyleColor::ButtonActive, pill_fill(colour, 0.32));
+    // Two spaces of room for the dot.
+    let clicked = ui.button(format!("   {text}###{id}"));
+    let [x, y] = ui.item_rect_min();
+    let height = ui.item_rect_max()[1] - y;
+    ui.get_window_draw_list()
+        .add_circle([x + 11.0, y + height * 0.5], 2.5, colour)
         .filled(true)
         .build();
     clicked
@@ -451,6 +493,12 @@ pub fn transport_button(ui: &Ui, icon: TransportIcon, tooltip: &str) -> bool {
 
 /// Apply the theme to a style.
 pub fn apply(style: &mut Style) {
+    // Field descriptions and reference paths open on a deliberate hover.
+    // Moving to another row restarts the wait for its details.
+    use dear_imgui_rs::TooltipHoveredFlags as Hover;
+    style.set_hover_delay_normal(0.7);
+    style.set_hover_flags_for_tooltip_mouse(Hover::STATIONARY | Hover::DELAY_NORMAL | Hover::NO_SHARED_DELAY);
+
     // Shape and spacing.
     style.set_window_rounding(4.0);
     style.set_child_rounding(3.0);
@@ -535,6 +583,12 @@ pub fn apply(style: &mut Style) {
     }
 }
 
+/// `colour` at `alpha` of its own opacity (the spinner's trailing dots).
+pub fn faded(colour: [f32; 4], alpha: f32) -> [f32; 4] {
+    let [r, g, b, a] = colour;
+    [r, g, b, a * alpha.clamp(0.0, 1.0)]
+}
+
 /// A labelled rule, shared by inspector and library sections.
 pub fn section(ui: &Ui, label: impl AsRef<str>) {
     ui.separator_with_text(label.as_ref());
@@ -582,6 +636,26 @@ pub fn panel_body_with(ui: &Ui, id: &str, flags: ChildFlags, body: impl FnOnce()
         .size([0.0, height])
         .child_flags(flags)
         .build(ui, body);
+}
+
+/// A pane that scrolls on its own beside others in one panel (the
+/// Console's job list, its log and its shell): `width` wide (0 takes what
+/// is left), the height left in the panel, never less than four lines,
+/// with window `flags`.
+pub fn panel_pane(ui: &Ui, id: &str, width: f32, flags: WindowFlags, body: impl FnOnce()) {
+    let height = ui
+        .content_region_avail()[1]
+        .max(ui.text_line_height_with_spacing() * 4.0);
+    ui.child_window(id)
+        .size([width, height])
+        .flags(flags)
+        .build(ui, body);
+}
+
+/// A pane of a fixed `size` that scrolls on its own, in a popup that sizes
+/// itself (the Cmd+K bar's results, preview and argument form).
+pub fn fixed_pane(ui: &Ui, id: &str, size: [f32; 2], body: impl FnOnce()) {
+    ui.child_window(id).size(size).build(ui, body);
 }
 
 /// A list with a scroll of its own, in a dialog or popup: `rows` rows of

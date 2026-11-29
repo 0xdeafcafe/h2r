@@ -8,8 +8,10 @@
 //! a new entry where the cursor meets the level.
 pub(crate) mod area;
 pub(crate) mod cinematics;
+pub(crate) mod bsp_area;
 pub(crate) mod mirror;
 pub(crate) mod nav;
+pub(crate) mod placing;
 pub(crate) mod playtest;
 pub(crate) mod mesh_tool;
 pub(crate) mod sculpt;
@@ -267,6 +269,9 @@ pub struct ViewportView {
     playtest_rev: Option<(u64, bool)>,
     layers: Option<Layers>,
     labels: Vec<mirror::Label>,
+    /// What the captions were built for besides the markers: the selection
+    /// and the edited game type.
+    labels_for: Option<(Vec<(BlockKind, usize)>, Option<variants::GameType>)>,
     live_scene: mirror::SceneCache,
     pub op: GizmoOp,
     /// Gizmo axes follow the placement (local) or the world.
@@ -328,6 +333,7 @@ impl ViewportView {
             playtest_rev: None,
             layers: None,
             labels: Vec::new(),
+            labels_for: None,
             live_scene: Default::default(),
             op: GizmoOp::Translate,
             local: false,
@@ -453,7 +459,9 @@ impl ViewportView {
         // it has moved half a unit, not on every frame of a drag.
         let eye = session.camera().eye();
         let plate_eye = eye.map(|c| (c * 2.0).round() as i32);
-        if world_changed || models_changed || layers_changed
+        let labels_for = (session.selection(), mirror::edited_game_type(app));
+        let labels_changed = self.labels_for.as_ref() != Some(&labels_for);
+        if world_changed || models_changed || layers_changed || labels_changed
             || self.playtest_rev != Some(playtest_rev)
             || self.markers_rev != Some(session.markers_rev())
             || self.plate_eye != Some(plate_eye)
@@ -461,7 +469,8 @@ impl ViewportView {
         {
             upload_placements(vp, gpu.device, app, &live.linked, eye);
             self.plate_eye = Some(plate_eye);
-            self.labels = mirror::gameplay_labels(app);
+            self.labels = mirror::gameplay_labels(app, eye);
+            self.labels_for = Some(labels_for);
             self.markers_rev = Some(session.markers_rev());
             self.playtest_rev = Some(playtest_rev);
             self.linked.clone_from(&live.linked);
@@ -505,17 +514,27 @@ impl ViewportView {
         ];
         let origin = ui.cursor_screen_pos();
         self.hovered = false;
-        let (live, live_changed) = self.live_scene.shown(app);
-        let Some(texture) = self.prepare(gpu, app, &live, live_changed, px) else {
+        let (live, live_changed) = {
+            let _t = crate::perf::span("viewport.live");
+            self.live_scene.shown(app)
+        };
+        let prepared = {
+            let _t = crate::perf::span("viewport.render");
+            self.prepare(gpu, app, &live, live_changed, px)
+        };
+        let Some(texture) = prepared else {
             ui.text_disabled("The viewport could not create its render target.");
             return;
         };
         ui.image(texture, size);
         let rect = [origin[0], origin[1], size[0], size[1]];
         self.shown = Some(rect);
-        mirror::draw_labels(ui, app.session.camera(), rect, &self.labels);
-        live.overlay(ui, app.session.camera(), rect);
-        cinematics::overlay(ui, app, app.session.camera(), rect);
+        {
+            let _t = crate::perf::span("viewport.labels");
+            mirror::draw_labels(ui, app.session.camera(), rect, &self.labels);
+            live.overlay(ui, app.session.camera(), rect);
+            cinematics::overlay(ui, app, app.session.camera(), rect);
+        }
         let hovered = ui.is_item_hovered();
         self.hovered = hovered;
         let aspect = size[0] / size[1].max(1.0);
@@ -528,6 +547,8 @@ impl ViewportView {
         // Edit mode's wire, selection and normals over the level.
         let drawn_by = *app.session.camera();
         self.mesh_overlay(ui, app, GizmoSurface::Viewport, &drawn_by, origin, size);
+        // The hovered and the selected BSP area, in the geometry mode.
+        self.area_overlay(ui, app, &drawn_by, origin, size);
         let (over_gizmo, using_gizmo) = (
             over_gizmo || over_area || over_brush,
             using_gizmo || using_area || using_brush,
@@ -601,6 +622,11 @@ impl ViewportView {
         self.camera
             .update_shared(app.session.camera_mut(), &input, app.pairing.camera.mode);
         app.set_fly_speed(self.camera.speed);
+        // A glide or a fly easing out moves with no input: keep drawing
+        // (crate::perf::Redraw).
+        if self.camera.moving() {
+            crate::perf::keep_drawing("camera");
+        }
 
         // The ray under the cursor before the camera moved this frame, as
         // the cursor's hover above.
@@ -630,7 +656,8 @@ impl ViewportView {
         // placement, else the surface. An armed tool takes the click
         // instead.
         // In edit mode it selects the loop under the cursor.
-        if double && !self.tool_armed() && !editing_mesh {
+        let objects = app.areas.mode == crate::app::bsp_areas::AreaMode::Objects;
+        if double && !self.tool_armed() && !editing_mesh && objects {
             self.focus_at(app, &ray, &live.linked, actions);
             return;
         }
@@ -698,7 +725,9 @@ impl ViewportView {
         if let Some(r) = self.camera_point_gizmo(ui, app, origin, size, &view, &proj) {
             return r;
         }
-        let shown = app.session.selected().is_some_and(|(kind, i)| {
+        // The geometry mode has no placement gizmo: only edit mode's own.
+        let objects = app.areas.mode == crate::app::bsp_areas::AreaMode::Objects;
+        let shown = objects && app.session.selected().is_some_and(|(kind, i)| {
             app.layers.placement(kind) && (app.layers.visible(LayerId::Markers)
                 || (app.layers.visible(LayerId::Objects) && !linked.contains(&(kind, i))
                     && app.session.markers().iter().find(|m| (m.block, m.index) == (kind, i))

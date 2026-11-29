@@ -14,6 +14,10 @@ pub mod sound_mouth;
 pub mod bot_nav;
 pub mod ground;
 pub mod commands;
+pub mod disc;
+pub mod disc_search;
+pub mod disc_values;
+mod favourites;
 pub(crate) mod convert;
 pub(crate) mod new_map;
 pub mod hud;
@@ -25,6 +29,7 @@ mod library;
 mod navigation;
 pub mod map_cards;
 pub mod map_pack;
+pub mod bsp_areas;
 pub mod mesh_tool;
 pub mod modeling;
 pub mod playtest;
@@ -52,8 +57,11 @@ mod doc_save;
 pub mod edit_target;
 pub mod mods;
 pub mod package_doc;
+pub mod package_set;
+pub mod panel_state;
 pub mod preview_switch;
 pub mod problems;
+pub mod jobs;
 pub mod sound_edit;
 pub mod sound_import;
 pub mod bitmap_import;
@@ -190,6 +198,9 @@ pub enum Action {
     SaveMapAs(PathBuf),
     /// The answer to the first-edit picker.
     ChooseEditTarget(EditChoice),
+    /// Open the first-edit picker with no change held: **Add to project**
+    /// on the strip of a document with no edit target.
+    PickEditTarget,
     /// Open one of the open map's packages (by directory name).
     OpenPackage(String),
     /// Open a package from the Maps list (by [`PackageEntry::key`]): a
@@ -346,6 +357,8 @@ pub enum Action {
     SetAllowUnverifiedGeometry(bool),
     /// A Modeling command: open, edit, undo a structure or model section.
     Model(modeling::ModelAction),
+    /// A BSP area command: the click mode, select and frame an area.
+    Area(bsp_areas::AreaAction),
     /// A Textures command: select, paint, fill, import, export, undo.
     Bitmap(textures::BitmapAction),
     /// Image generation: open the Generate window, generate, apply,
@@ -502,6 +515,7 @@ pub enum Action {
     /// Show another map of the source in the Tags tool, read-only (a
     /// shared cache), or (`None`) the open map again.
     BrowseTags(Option<String>),
+    Disc(disc::DiscAction),
     /// Decode a bitmap tag of the map the Tags tool shows for its preview.
     TagPreview(map::TagId),
     /// Write tags of the map the Tags tool shows as a tag bundle: to
@@ -630,6 +644,7 @@ pub struct LogLine {
 
 /// The whole studio state.
 pub struct App {
+    pub(crate) window_menus: commands::menu_bar::WindowMenus,
     source: Option<MapSource>,
     maps: Vec<String>,
     h2_map_groups: HashMap<String, MapGroup>,
@@ -705,6 +720,9 @@ pub struct App {
     /// The open converted map's Halo 1 source.
     compare: Option<Compare>,
     pub layers: Layers,
+    /// The viewport's tool options: nudge steps, gravity, snaps and
+    /// random turns (docs/editor/scenario-editor.md, "Tool options").
+    pub tool_options: crate::viewport::placing::ToolOptions,
     /// What the viewport's level shows: the Lighting menu's mode.
     pub lighting: scenario_edit::native_view::Lighting,
     /// The placements `tag.uses highlight` outlines in the viewport
@@ -735,8 +753,12 @@ pub struct App {
     pub pairing: crate::play::pair::Bridge,
     /// The tag editor's document over the open map.
     pub tags: TagDoc,
+    pub disc: disc::DiscState,
+    pub(crate) disc_index: std::cell::RefCell<disc_search::DiscCache>,
+    pub(crate) favourites: favourites::Favourites,
     /// The Problems list as last read (`app::problems`).
     pub problems: problems::Problems,
+    pub jobs: jobs::Jobs,
     /// The playtest result the layers draw and the Playtest panel lists
     /// (`app::playtest_shown`).
     pub playtest: playtest_shown::Shown,
@@ -748,10 +770,14 @@ pub struct App {
     pub live: live::Fanout,
     /// The Modeling tool: the open map's geometry session.
     pub modeling: modeling::Modeling,
+    /// Which BSP area the viewport hovers, selects and edits.
+    pub areas: bsp_areas::BspAreas,
     /// The Textures tool: the open map's bitmaps and their edits.
     pub textures: textures::Textures,
     /// Image generation's jobs and source (`crate::imagegen`).
     pub imagegen: crate::imagegen::ImageGen,
+    /// The shared AI layer: providers, jobs, cache and budget (`crate::ai`).
+    pub ai: crate::ai::Hub,
     /// The Generate window (`app::image_gen`).
     pub image_panel: image_gen::Panel,
     /// How the field panel shows unnamed fields, saved with the layout
@@ -786,9 +812,14 @@ pub struct App {
     pub shader_overrides: shader_override::Overrides,
     /// The document tabs and the one in front (`shell`).
     tabs: shell::Tabs,
+    /// Window id requested by shell.panel, consumed after the destination docks draw.
+    pub(crate) command_panel: Option<String>,
     /// The tag workspace: the tree's root, the plan, extraction and
     /// prune (`app::workspace`, docs/editor/tag-workspace.md).
     pub workspace: workspace::Workspace,
+    /// The package set the window reads each frame, read once per change
+    /// (`app::package_set`).
+    pub(crate) package_sets: package_set::Cache,
 }
 
 impl Default for App {
@@ -800,6 +831,7 @@ impl Default for App {
 impl App {
     pub fn new() -> Self {
         Self {
+            window_menus: Default::default(),
             source: None,
             maps: Vec::new(),
             h2_map_groups: HashMap::new(),
@@ -807,6 +839,7 @@ impl App {
             saved_path: None,
             tool: ToolKind::Scenario,
             problems: Default::default(),
+            jobs: Default::default(),
             playtest: Default::default(),
             preview: Default::default(),
             fly_speed: crate::camera::DEFAULT_SPEED,
@@ -845,6 +878,7 @@ impl App {
             h1_loaded: None,
             compare: None,
             layers: Layers::default(),
+            tool_options: Default::default(),
             lighting: Default::default(),
             highlighted: BTreeSet::new(),
             overlay_rev: 0,
@@ -861,10 +895,15 @@ impl App {
             cinematics: CinematicsTool::default(),
             pairing: Default::default(),
             tags: TagDoc::default(),
+            disc: Default::default(),
+            disc_index: Default::default(),
+            favourites: Default::default(),
             live: Default::default(),
             modeling: Default::default(),
+            areas: Default::default(),
             textures: Default::default(),
             imagegen: Default::default(),
+            ai: Default::default(),
             image_panel: Default::default(),
             tag_fields: Default::default(),
             tag_homes: Default::default(),
@@ -882,13 +921,16 @@ impl App {
             rules: Default::default(),
             shader_overrides: Default::default(),
             tabs: Default::default(),
+            command_panel: None,
             workspace: Default::default(),
+            package_sets: Default::default(),
         }
     }
 
     /// Packages are saved to and listed from `<root>/maps`, and variants
     /// to and from the save storage under it.
     pub fn set_data_root(&mut self, root: PathBuf) {
+        self.favourites = favourites::Favourites::at(root.clone());
         self.session.set_data_root(root.clone());
         self.hoppers.set_data_root(root.clone());
         self.data_root = Some(root);
@@ -1228,7 +1270,11 @@ impl App {
 
     /// Run one action, then give the tabs what it opened or closed.
     fn run(&mut self, action: Action) {
+        // Any action may write a package: the cached set is read again
+        // (`app::package_set`).
+        self.packages_changed();
         self.run_action(action);
+        self.packages_changed();
         self.sync_tabs();
     }
 
@@ -1261,6 +1307,7 @@ impl App {
             Action::SaveRules | Action::SaveAnimation { .. } | Action::SaveVoiceLines(_)
             | Action::SaveVoiceClip { .. } => self.save_to_target(action),
             Action::ChooseEditTarget(choice) => self.choose_edit_target(choice),
+            Action::PickEditTarget => self.edits.open_picker(),
             Action::OpenPackageEntry(key) => self.open_package_entry(&key),
             Action::OpenMapPack(key) => self.open_pack_map(&key),
             Action::SelectHalo1Map(name) => self.select_halo1_map(&name),
@@ -1487,6 +1534,7 @@ impl App {
             Action::SetAllowUnverifiedGeometry(allow) => self.set_allow_unverified_geometry(allow),
             Action::ShaderOverride(a) => self.run_shader_override(a),
             Action::Model(a) => self.run_model(a),
+            Action::Area(a) => self.run_area(a),
             Action::Bitmap(a) => self.run_bitmap(a),
             Action::Image(a) => self.run_image(a),
             Action::SetTool(tool) => {
@@ -1565,6 +1613,13 @@ impl App {
             }
             Action::BrowseSharedTag(tag) => self.browse_shared_tag(tag),
             Action::BrowseTags(name) => self.browse_tags(name.as_deref()),
+            Action::Disc(action) => {
+                self.disc.error = None;
+                if let Err(why) = self.disc_action(action) {
+                    self.disc.error = Some(why.clone());
+                    self.error(why);
+                }
+            }
             Action::TagPreview(id) => self.preview_tag(id),
             Action::TagExport { tags, out, options } => {
                 self.last_tag_export = None;
@@ -1791,6 +1846,8 @@ impl App {
             let r = match action {
                 TagAction::Select(id) if b.doc.tag(id).is_some() => {
                     b.doc.selected = Some(id);
+                    self.disc.browse_field = None;
+                    self.remember_tag(id, true);
                     Ok(())
                 }
                 TagAction::Select(id) => Err(format!("no tag {:#010x} in {}", id.0, b.map)),
@@ -1813,6 +1870,7 @@ impl App {
             TagAction::Select(id) => {
                 if self.tags.tag(id).is_some() {
                     self.tags.selected = Some(id);
+                    self.remember_tag(id, false);
                     Ok(())
                 } else {
                     Err(format!("no tag {:#010x} in this map", id.0))
@@ -2128,6 +2186,8 @@ impl App {
                     self.maps.len()
                 ));
                 self.source = Some(source);
+                self.disc = Default::default();
+                self.disc_index.get_mut().invalidate();
                 self.tag_browse = None;
                 self.read_halo2_cards(path.to_owned());
                 self.session.close();

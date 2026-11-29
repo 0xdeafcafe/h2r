@@ -1,4 +1,5 @@
-//! Tick phase 25, `0x225730` (`net_flag_decay`): for the first local user
+//! The net levels' fall, `0x225730` (retail's tick phase 25,
+//! `net_flag_decay`), a frame service ([`super`]): for the first local user
 //! with a player whose `+0x24` is set, two timed levels fall on the
 //! kernel's millisecond clock.
 //!
@@ -118,8 +119,8 @@ fn scatter_count(m: &mut dyn GuestMemory, n: &Net, fell: bool) -> Result<(), Mem
     m.set_u32(LAST, n.last)
 }
 
-/// The phase in the driver.
-pub async fn run(cx: &Cx, reserve: u32, _record: u32) -> Result<(), EntryError> {
+/// The service in the frame step.
+pub async fn run(cx: &Cx, reserve: u32) -> Result<(), EntryError> {
     let (now, player) =
         cx.read(|m| -> Result<_, MemFault> { Ok((m.u32(m.u32(CLOCK)?)?, player_net(m)?)) })?;
     let Some(player) = player else { return Ok(()) };
@@ -209,7 +210,7 @@ pub(crate) mod tests {
     fn tick(g: FakeGuest) -> entry::testing::Run {
         let f = |cx: Cx| -> EntryFuture {
             Box::pin(async move {
-                run(&cx, 0x40, 0).await?;
+                run(&cx, 0x40).await?;
                 Ok(Ret::new(0, 0))
             })
         };

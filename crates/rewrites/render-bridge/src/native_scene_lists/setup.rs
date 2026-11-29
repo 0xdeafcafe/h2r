@@ -357,6 +357,9 @@ pub struct DisplaySection {
     pub section: u16,
     pub implementation: usize,
     pub rows: Vec<frame_scene::Row>,
+    /// The record's fade byte (`+0x1a`): below `0xff` its draws take the
+    /// polygon stipple's pattern for it (docs/graphics/native-objects-fade.md).
+    pub fade: u8,
     /// The record's parts and the layers each draws in, in part order,
     /// for [`frame_models`] ([`record_parts`]); empty for
     /// [`display_model`].
@@ -481,7 +484,10 @@ fn model_records(
     let parent = m.u32(at(body, 0x14)?)?;
     let view_flags = m.u32(at(MAIN_VIS, VIS_FLAGS)?)?;
     let body_flags = m.u8(at(body, 7)?)?;
-    if opacity != u8::MAX
+    // A fading object draws (`frame_models`: each record's fade byte
+    // masks its draws with the stipple, `DisplaySection::fade`); the
+    // display views have no stipple to draw it with.
+    if (!attachments && opacity != u8::MAX)
         || (!attachments && parent != NONE)
         || view_flags & 0x201 != 0
         || body_flags & 0x80 != 0
@@ -564,6 +570,8 @@ fn model_records(
         sections.push(DisplaySection {
             section: ((key >> 9) & 0x1ff) as u16,
             implementation: object_nodes::record_implementation(word),
+            // The fade byte is the third byte of the word at `+0x18`.
+            fade: (read.read_u32(addr + 0x18).ok_or(Refusal::Layout)? >> 16) as u8,
             rows: object_nodes::node_rows(&read, addr)
                 .map_err(|_| Refusal::Palette(PaletteRefusal::NodeRows { record: addr }))?,
             parts: parts.get_mut(i as usize).map(std::mem::take).unwrap_or_default(),
@@ -1074,6 +1082,23 @@ mod setup_tests {
         m.put_u8(ROOT + 4, 1);
         assert!(display_model(&m, ROOT_HANDLE, LodDetail::Retail, None).is_none());
         m.put_u8(ROOT + 4, 0).put_u8(OBJECT_SLOTS + 2, 0x10);
+        assert!(display_model(&m, ROOT_HANDLE, LodDetail::Retail, None).is_none());
+    }
+
+    #[test]
+    fn a_fading_object_draws_with_its_records_fade_byte_in_frame_models_only() {
+        let (mut m, _) = fixture();
+        // Half way between the model's near distances: the visible byte
+        // is half of one (`lod_bytes`), which the record keeps as its fade.
+        m.put_f32(ROOT + 0x30, 100_000.0)
+            .put_f32(ONE, 1.0)
+            .put_f32(BYTE_SCALE, 255.0)
+            .put_f32(HLMT + 0x28, 200_000.0)
+            .put_f32(HLMT + 0x2c, 0.0);
+        let frames = frame_models(&m, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED).unwrap();
+        let root: Vec<_> = frames.iter().filter(|(f, _, _)| f.handle == ROOT_HANDLE).collect();
+        assert!(root.iter().flat_map(|(_, _, s)| s).all(|s| s.fade == 127));
+        assert!(!root.is_empty());
         assert!(display_model(&m, ROOT_HANDLE, LodDetail::Retail, None).is_none());
     }
 

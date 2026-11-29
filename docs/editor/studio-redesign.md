@@ -27,7 +27,7 @@ before its slice starts.
 
 | Part | State | Where |
 |---|---|---|
-| The window: the document bar, View > Editors, a dock layout per surface, Go to anything, the game link (SH5) | built | `ui/bar.rs`, `ui/layout.rs`, `ui/palette.rs`, `app::Surface` |
+| The window: the document bar, View > Editors, a dock layout per surface, the command bar, the game link (SH5) | built | `ui/bar.rs`, `ui/layout.rs`, `ui/palette.rs`, `app::Surface` |
 | One command layer for the window and the API | built | `App::dispatch`, `App::perform` (`app.rs`), `api/mod.rs` |
 | Document tabs: a tab per open document, each with its own undo stack; a tag's editor from its group; `shell.tabs`, `shell.open`, `shell.focus`, `shell.close` (SH1) | built | `app/shell.rs`, `ui/doc_tabs.rs`, `api/shell.rs`, `TagDoc::undo_tag` |
 | The browser's rows: the Tags root by path with variants over `TagRepo`, the Packages and Live roots, Kind, Map, search, badges, `asset.list`, `asset.thumb` (a package's PNG bitmap item, a bitmap tag of the open map), `asset.copy`, `asset.where_used`, `asset.edits`, `asset.drop` (SH2, FL13, FL16, FL17) | built | `app/assets.rs`, `app/assets/{browse,thumbs,drop}.rs`, `api/assets.rs` |
@@ -45,7 +45,7 @@ before its slice starts.
 | A `jmad` stream encoder (static stream and the 8-byte quantised codec), which the Halo 1 converter calls | built (AN2) | `crates/formats/tags/src/anim_write.rs`; the converter's graph assembly stays in `crates/tools/h1-assets/src/models/jmad.rs` |
 | An Xbox ADPCM encoder; a `snd!` writer with the gestalt merge | built, the second inside the converter | `crates/platform/audio/src/adpcm.rs` (`encode`), `crates/tools/h1-assets/src/sounds/merge.rs` |
 | Packages: `content::package::{Manifest, Lock, PackageId, Set}`, validation, `requires`, `after`, `set.toml`, `core` and `ui` always on, the load order, the content set | built | `crates/formats/content/src/package/` |
-| The package build: the builder registry (`tag`, `edits`, `bitmap`, `model`, `animation`, `sound`, `data`, `hud`, `screens`, `screen-edits`, `rules`, `variant`, `playlist`, `map-variant`), `build` of ordered packages on a `TagSet`, `build_map` on a map file, conflicts, the cache key, `Layered`, `h2 package check\|build` | built (PK2) | `crates/tools/workspace`, `crates/apps/h2-tools/src/package_cmd.rs` |
+| The package build: the builder registry (`tag`, `edits`, `bitmap`, `model`, `animation`, `sound`, `data`, `hud`, `screens`, `screen-edits`, `skin`, `rules`, `variant`, `playlist`, `map-variant`), `build` of ordered packages on a `TagSet`, `build_map` on a map file, conflicts, the cache key, `Layered`, `h2 package check\|build` | built (PK2) | `crates/tools/workspace`, `crates/apps/h2-tools/src/package_cmd.rs` |
 | Mod patches: a `set` line's `from`, `replaces`, the `tag-delta` item, the conflict table (`build_map_settled`), the asset hashes a `was` names (`workspace::assets`), a file that is the store's refused (`h2 package check --store`) | built ([asset-store.md](../engine/asset-store.md), AS6); Studio's side (fork, revert, diff, **Changed by**, conflict rows in Problems) is AS7, built | `crates/tools/workspace/src/{assets,build,delta,edit,load,onto}.rs` |
 | The game's side: the baked set (`content/`), `<data>/packages/`, `set.toml`, features, `PackageRewrite` with its cache, `packages.list` | built (PK3); `content/pogo` and `content/ui` supply per-map items | `crates/tools/workspace/src/{game,rewrite}.rs`, `crates/apps/boot/src/packages.rs`, `crates/apps/boot/build.rs` |
 | Projects, the other kits as build steps | design | [tag-workspace.md](tag-workspace.md) |
@@ -73,48 +73,125 @@ the calls before it):
 
 ### The shell
 
-One window and one layout. The tool tabs go and nothing takes their
-place: what is on screen follows the document in front. Documents are
-tabs in the centre.
+One window, five **scopes**. A scope is a place to work with its own
+dock layout, its own tabs and its own panels; the scope bar switches
+between them and never changes with the selection.
+
+| Scope | Shows | Tools in it | Opens on |
+|---|---|---|---|
+| Project | the levels of the source, the browser | none: its home | start, with nothing open |
+| Level | the outliner, scripts, viewport, inspector, Game, Playtest, Cinematics, Pending | Scenario, Scripts, Textures; Forge variants | a level opening |
+| Engine | game types, playlists, screens, HUDs, the script editor, voices, Game | Variants, Playlists, UI screens, HUD | one of its editors or documents |
+| Disc | every tag field by field, bytes, the sound and animation editors, Game | Tags | a tag's tab, **Open as fields** |
+| Package | the package document, the browser | Package | a package opening |
+
+Level, editing a level (the other scopes split the same way; Project and
+Package have no right column and no Game):
 
 ```
 +--------------------------------------------------------------------------------------+
-| File  Edit  View  Package  Game  Help                                                |
+| File  Edit  View  Help                                                               |
 +--------------------------------------------------------------------------------------+
-| [Go to anything........]     into: pogo *  [v]          (o) Paired: h2 fast  > || >| |
+| Project [Level: lockout][v] Engine Disc Package  Pogo pack > lockout  (o) Paired > ||  |
+| lockout x | bitmaps\crate.bitmap x | CTF remix x                                     |
 +----------------+---------------------------------------------------+-----------------+
-| BROWSER        | pogo_unsc.weap x | pogo_unsc.mode | lockout.scnr  | INSPECTOR       |
-| [search......] +---------------------------------------------------+ pogo_unsc       |
-| Kind: [All  v] |                                                   | Weapon          |
-| Map:  [All  v] |                                                   | > Handling      |
-| v Tags         |              the editor for this                  |   Ready time    |
-|   v objects    |               kind of tag, and                    |   0.25 s        |
-|     v weapons  |                its preview                        | > Barrel        |
-|       > rifle  |                                                   | > Model         |
-|       v pogo + |                                                   |   -> pogo_unsc  |
-|   > sound      |                                                   |      .hlmt      |
-|   > scenarios  |  Preview: (o) Studio  ( ) My game  ( ) Attached   |                 |
-|   > ui         |                                                   | Where used (3)  |
-| v Packages     |                                                   | Changed by: pogo|
-|   > pogo  (*)  |                                                   | In maps: 12     |
+| Browser|Scripts| Forge variant | Canvas | [Viewport]               | INSPECTOR       |
+| [Scene]        | (o Disc . not in a project) [Add to project] ...  | Crate, large 7  |
+| [filter......] |                                                   | Position        |
+| v Weapons      |                 3D viewport                       | Rotation        |
+|   battle rifle |                                                   | > Placement     |
+| v Vehicles     |                                                   |                 |
+|   warthog      +---------------------------------------------------+ Where used (3)  |
+| v Crates       | Playtest | [Game]                                 | Changed by: pogo|
+|   crate large  |                                                   |                 |
+|   crate small  |            the paired game, live                  |                 |
 +----------------+---------------------------------------------------+-----------------+
-| Problems (2) | Timeline | Pending | Game | Log                                       |
+| Cinematics | Pending | Log | [Problems (2)]                                          |
 |  ! pogo  weapons\pogo_unsc.weap  barrels[0].rounds_per_second: no such field         |
 +--------------------------------------------------------------------------------------+
 | pogo: 14 items, built 0.8 s ago                         hint under the pointer  60fps|
 +--------------------------------------------------------------------------------------+
 ```
 
-- **The bar** (`ui/bar.rs`). Left: Go to anything. Middle: the **edit
-  target**, the package that receives every edit ("into: pogo"), with
-  `*` while it has unsaved edits. Right: the game link pill and its
-  Play, Pause and Step controls, as built.
+- **Scopes** (`app::shell::Scope`). Each scope keeps the document it had
+  in front and the tool that showed it (`ScopeState`) while another is
+  shown, and brings them back: that document if its tab is still open,
+  else the scope's newest tab, else the tool it last showed.
+  `App::set_scope` is the one switch, run by the scope bar, Cmd+1 to
+  Cmd+5, View's scope items and `shell.scope`. It closes nothing. A
+  command that brings a document of another scope forward (a tab opened
+  or focused, an editor asked for, a level picked) moves the window to
+  that document's scope (`App::sync_scope`). A level or a package that
+  closes with no tab left shows Project (`App::close_doc`). A voice is
+  Engine's and a Forge variant its level's, whatever surface their
+  windows draw over.
+- **The menu bar** is File, Edit, View and Help. View lists the scopes
+  with their shortcuts, holds the Preview and Game submenus and **Reset
+  layout**, which puts the shown scope's panels back. Help lists the
+  shortcuts.
+- **The bar** (`ui/bar.rs`), two rows. First row: the **scope bar**
+  (`ui/scope.rs`), five buttons with the shown scope in the accent
+  colour; the Level button names the open level and its arrow lists the
+  source's levels. Beside it the **breadcrumb** (`App::breadcrumb`): the
+  way down from the project (the edit target's name), the engine library
+  or the disc to the document in front. A segment goes up to its scope
+  or to its document's tab; the last is where the window is. At the
+  right end: the game link pill and its Play, Pause and Step controls.
+  Second row: the tabs of the scope shown (`ui/doc_tabs.rs`).
+- **The strip**, one row over a document and the only one
+  (`ui/doc_header.rs`, sizes in `theme.rs`). Over the viewport it holds
+  the tools as well (`ui/toolbar.rs`):
+
+  ```
+  +-----------------------------------------------------------------------------------------------------------+
+  | (o Disc . not in a project) [Add to project]  M R S X | # = | + V D C | L F f > E Z G    [Studio|In game] |
+  +-----------------------------------------------------------------------------------------------------------+
+    chip                        its one button   transform  snap   place    view              preview switch
+  ```
+
+  | Part | Shows | A click |
+  |---|---|---|
+  | Chip | where the document lives: `Disc · not in a project`, `pogo · edited`, `pogo · new`, a package's name; a `*` and an amber dot with unsaved edits | lists its path, kind and edit target, **Show in Browser**, **New from this...** and **Add to package** |
+  | **Add to project** | only while the document is in no package | with no edit target, opens the first-edit picker (`Action::PickEditTarget`); with one, adds the document as an item of it. The first edit brings a document in without it ("Editing a disc asset") |
+  | Transform | Move, Rotate, Scale, local or world axes | W, E, R and X do the same |
+  | Snap | one button, lit while grid or angle snapping is on, and the tool options | a popover with both switches and their steps |
+  | Place | Place, trigger volume, Delete, Duplicate | Place lists what can be placed |
+  | View | Show, frame map, frame selection, camera speed, camera mode, shading, Build AI ground | Show, speed, mode and shading open a popover |
+  | Preview switch | two joined segments at the right end: the preview target, and **In game** | the first lists the targets, the second runs Cmd+Enter |
+
+  Every tool is an icon with a one-line tooltip. The row never wraps:
+  `toolbar::fit` counts the tools that fit before the preview switch and
+  the rest are listed under a last `...` button. The breadcrumb is the
+  bar's alone; a document names its path in the chip's tooltip.
+
+  | Command | Where |
+  |---|---|
+  | Undo, Redo | Edit, Cmd+Z and Shift+Cmd+Z, Go to anything |
+  | Check | Edit (`doc_header::edit_menu`), Go to anything; its rows are the Problems tab's |
+  | Revert, Links, Open with, Show in Browser, New from this | Edit |
+  | Save | File, Cmd+S |
+- **One dock layout a scope** (`ui/layout.rs`). Every scope has its own
+  dockspace and its own windows, so Dear ImGui keeps each scope's
+  arrangement and the tab picked in each node apart from the others'.
+  The scopes not shown stay alive, hidden. A panel several scopes draw
+  (browser, viewport, inspector, Game, Pending, Log, Problems) is one
+  window a scope: bare id in its home scope (`viewport` in Level,
+  `browser` in Project), the scope's name before it elsewhere
+  (`disc-viewport`, `engine-game`). The viewport's camera is the map's
+  and is shared by Level and Disc.
+- **Game** is docked under the centre in Level, Engine and Disc, with
+  Playtest beside it in Level and Pending beside it in Engine and Disc.
+  The game Studio started moves it to a tab beside the viewport, in
+  front ([game-view.md](game-view.md), "Editing in the panel").
+- **Editors as centre tabs.** The sound and animation editors dock
+  beside Disc's viewport, the voice document in Engine's centre, a Forge
+  variant in its level's. The Generate image window floats.
 - **Browser** (left). One tree for everything Studio can open, in place
   of the Maps list, the Tags tab, the Variants and Playlists lists, the
   screen folders and the HUD list.
-- **Documents** (centre). One tab per open tag. Each has its own undo
-  stack, as `doc.list` reports them. The editor is the one
-  `app::kinds::KINDS` names for the tag's group; a group with no editor
+- **Documents.** One tab per open document, in its scope's strip. Each
+  has its own undo stack, as `doc.list` reports them. A tag's editor is
+  the one `app::kinds::KINDS` names for its group; a group with no editor
   of its own gets the field panel full width.
 - **Inspector** (right). The field panel's rows (`fields::rows`) for the
   selection in the front document, with **Where used**, **In maps** and
@@ -128,11 +205,36 @@ tabs in the centre.
   check and build error (`problems.list`); a double-click on a row opens
   its tag and field, its package or its tool. **Timeline** shows when the front document has time (an
   animation, a sound, a recording, a playtest run) and hides otherwise.
-  **Pending**, **Game** and **Log** are the built panels, and so is
-  **Playtest** (`ui/playtest.rs`), the result of the last playtest run
-  ([playtest.md](playtest.md#the-layers-and-the-panel)).
-- **Go to anything** (`ui/palette.rs`) searches every tag, package,
-  item and command (`asset.list`'s rows), with no map open.
+  **Log** is beside it in every scope. **Playtest** (`ui/playtest.rs`),
+  the result of the last playtest run
+  ([playtest.md](playtest.md#the-layers-and-the-panel)), is beside Game
+  in Level. Level's bottom dock has **Cinematics** (`ui/cinematics.rs`,
+  [cinematics.md](cinematics.md)) and **Pending** too.
+**Command bar.** Cmd/Ctrl+K searches destinations and commands. Cmd/Ctrl+P
+opens the same bar with destinations selected. Recent places and successful
+commands rise among fuzzy matches. A tag shows its group and path beside the
+list. An object shows its placement details in the open level.
+
+```text
++-------------------------------------------------------------------+
+| # rifle                                                           |
++--------------------------------+----------------------------------+
+| > [#] battle_rifle       [tag] | tag                              |
+|   [#] beam_rifle         [tag] | battle_rifle                     |
+|   [#] plasma_rifle       [tag] | weap                             |
+|                                | objects/weapons/rifle/battle_rifle|
++--------------------------------+----------------------------------+
+| Up/Down  Select       Enter  Run       Tab  Arguments   Esc  Close |
++-------------------------------------------------------------------+
+```
+
+| Prefix | Search |
+|---|---|
+| `>` | Menu commands and actions registered with the Studio agent API. Shortcuts appear on the right. Tab or Enter opens the selected method's argument form. |
+| `#` | Tags in mounted maps, the extracted tree and active packages. The Disc browser's `group:` and `in:` filters work here. |
+| `@` | Objects in the open level. Enter selects the placement. |
+| `:` | The five scopes and their panels. Enter brings the destination forward. |
+| `?` | Send the question to `ai.ask`. The method reports that Studio chat is planned. |
 
 ### The browser
 
@@ -291,7 +393,8 @@ extensions ([rules-editors.md](rules-editors.md)); **Open in editor**
 
 ### Navigation
 
-- Cmd/Ctrl+P is Go to anything; Cmd/Ctrl+Tab cycles documents;
+- Cmd/Ctrl+K opens the command bar. Cmd/Ctrl+P opens its destination search.
+  Cmd/Ctrl+Tab cycles documents.
   Alt+Left and Alt+Right step the navigation history across documents
   (`app/navigation.rs`).
 - A reference row's **Show this tag** opens or focuses the target's
@@ -300,6 +403,53 @@ extensions ([rules-editors.md](rules-editors.md)); **Open in editor**
 - One layout persists in `h2-editor.ini`; **View > Reset layout**
   restores it.
 
+### States
+
+A panel is never blank and never shows a raw error. Before its own
+content, each panel shows one of four states, drawn by the shared
+widgets in `crates/apps/studio/src/ui/states.rs`:
+
+| State | Shows | Widget |
+|---|---|---|
+| loading | a spinner, or a bar when the share done is known, with the step and **Cancel** where the work can stop | `states::loading`, `states::loading_step` |
+| empty | one line saying what goes here, and the one button that fills it | `states::empty`, `states::empty_action` |
+| error | a banner: what failed, why in one plain line, and the fix as a button | `states::error`, `states::error_action`, `states::failed` |
+| stale | what is out of date or away (no game paired), and the button that brings it back | `states::stale`, `states::stale_line` |
+
+```text
+App::panel_state(panel) -> State      crates/apps/studio/src/app/panel_state.rs
+        |                 |
+        v                 v
+states::panel (window)    shell.state (API)
+```
+
+`App::panel_state` reads the state from the document alone, so the
+window and `shell.state` give the same answer, and a headless run
+gives it too. `states::panel` draws a state that is not ready and
+answers whether the panel draws its own content. A fix button names a
+`Fix` (open a source, show the levels, check for problems, new
+playlist, start the game, show the log); `Studio::run_fix` runs it at
+the end of the frame.
+
+| Rule | Where |
+|---|---|
+| An error's reason is one cleaned line of at most 160 characters; the full text stays in the Log, and the banner's fix can open it | `panel_state::plain`, `Failure::new` |
+| A command that stops the window (open a source, pick a map, open a map pack, check for problems) is held one frame behind a notice naming its step, then runs | `Studio::finish_actions`, `Studio::run_held`, `Studio::busy_notice` in `ui.rs` |
+| A tooltip is one line in plain words, at most 90 characters, with no full stop and the shortcut in brackets at its end: `Preview in game (Cmd+Enter)` | `states::tip`, `states::tip_key` |
+| Help longer than a line is behind a **?** beside the control, in a popover | `states::help` |
+| In a dialog the command is the rightmost button, with **Cancel** to its left | `ui.rs`, `ui/browser.rs`, `ui/forge_palette.rs`, `ui/console/form.rs` |
+| Labels are in sentence case and name things as the user sees them: no method names | `ui/`, `fields/` |
+
+The held commands run on the UI thread: the notice is on screen while
+the window is stopped, and they cannot be cancelled.
+
+Tests, in `crates/apps/studio/src/headless.rs`:
+`with_nothing_open_every_panel_draws_its_state` (every panel of every
+scope, nothing open), `a_slow_command_runs_a_frame_after_its_notice_shows`
+and `tooltips_are_one_plain_line` (every tooltip literal in `ui.rs`,
+`ui/`, `fields.rs` and `fields/`). The widgets' own tests are in
+`ui/states.rs` and the states' in `app/panel_state.rs`.
+
 ### The API
 
 Every row above is a method. The shell's own, in
@@ -307,6 +457,8 @@ Every row above is a method. The shell's own, in
 
 | Method | Does |
 |---|---|
+| `command.list`, `command.run` | Search the command bar and run a result by id |
+| `shell.panel`, `shell.menu` | Focus a panel or request a window menu item |
 | `shell.tabs`, `shell.open {asset}`, `shell.focus {doc}`, `shell.close {doc, discard?}` | the document tabs; `doc.*` takes the same ids |
 | `asset.list {root?, package?, kind?, map?, query?, limit?}` | the browser's rows with kind, origin badge and the packages that edit them |
 | `asset.thumb {asset, out?}` | a thumbnail as a PNG path |
@@ -316,6 +468,7 @@ Every row above is a method. The shell's own, in
 | `shell.open {asset, fields: true}` | Open as fields |
 | `forge.variant.*`, `forge.items` | Forge map variants and the Forge palette |
 | `problems.list {source?}` | the Problems panel |
+| `shell.state` | each panel's state, as above in "States" |
 | `preview.target {doc?, target?}` | the preview switch |
 | `package.*` | below, "Studio's side" |
 
@@ -415,6 +568,8 @@ maps = "multiplayer"
 | `sound` | WAV and an optional `.sound.yaml` (permutations, class, edits, mouth curve) | `snd!`, the gestalt merged (built: an item with a `tag` is written as a `snd!`; one with none is checked and a game feature plays the file) | client |
 | `screens` | screen YAML and `design.yaml` | `wgit` tags and `wgtz` rows ([ui-in-maps.md](../game/ui-in-maps.md)) | client |
 | `screen-edits` | retail screen edit files | changed `wgit` fields | client |
+| `skin` | a skin YAML (`name`, `from`, `arrows`; [adding-ui.md](../game/adding-ui.md)) | a `skin` tag, listed in the `wigl`'s skins | client |
+| `settings` | one page file, `settings/<page>.yaml` | a `sily` per setting and a `goof` page ([adding-ui.md](../game/adding-ui.md)) | client |
 | `hud` | HUD kit YAML (a `hud_kit_core::model::Hud` as data) | HUD kit records | client |
 | `strings` | YAML by name and language | `unic` rows | client |
 | `rules` | `.rules`; `inputs` are joined after the source (CTF and Assault are a header then the shared body) | a compiled script in the rules registry (built: checked at build, read by `workspace::script_registry`; a `rules` item of `core` is a retail type's game) | sim |
@@ -480,7 +635,8 @@ packages, in order, to a map's `map::build::TagSet` for one `Target` (the
 map's name and class). An item runs when its `maps` takes the target;
 its builder comes from the closed registry (`workspace::registry`: `tag`,
 `edits`, `bitmap`, `model`, `sound`, `data`, `hud`, `screens`,
-`screen-edits`, `rules`, `variant`, `playlist`, `map-variant`, `map`,
+`screen-edits`, `skin`, `settings`, `rules`, `variant`,
+`playlist`, `map-variant`, `map`,
 `map-patch`, `convert`, `kit`, `tag-delta`; the other kinds stop the build with "no
 builder"). The `map` and
 `map-patch` builders change no map: they build map packages at prepare (below). The
@@ -528,6 +684,14 @@ changes it. After an error the set is partly changed and is dropped.
 - **`screen-edits`** takes one retail screen edit file. Its `maps` list
   names the map in the file. In `content/ui`, these entries precede
   `screens` so the generator reads the edited templates.
+- **`skin`** (`workspace/src/skins.rs`) takes one skin file: a copy of the
+  map's skin `from`, its scroll arrows moved, added as tag `name` and
+  appended to the shared UI globals' skins, so its index is the map's skin
+  count at that point (`index` in the file makes the build check it).
+- **`settings`** takes one page file (`source`), built by
+  `workspace::screens::apply_settings` through `inject::settings`: a `sily`
+  per setting past retail's numbers and a page in the main menu's `goof`.
+  Its `maps` names the map the `goof` is in (`mainmenu`).
 - **`model`** (`workspace/src/model.rs`): the source is our primitive YAML
   (`content_kit::source`), its `atlas` names `<atlas>.png` beside it (a `data`
   item of the package, so the package's id covers it). The item's `tag` is

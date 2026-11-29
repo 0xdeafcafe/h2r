@@ -28,7 +28,7 @@ mod tests;
 use sim_objects::{ObjectRecord, ObjectTable};
 use sim_world::{Handle, Rng};
 
-use crate::{PlayerRecord, PlayersState};
+use crate::{Player, PlayersState};
 
 pub use entry::{ENTRIES, ENTRY_SIZE, Entry};
 pub use leaves::fistp;
@@ -80,11 +80,11 @@ impl<'a> Stores<'a> {
         self.players.players.handle_at(raw as u16)
     }
 
-    pub fn player(&self, h: Handle) -> Option<&PlayerRecord> {
+    pub fn player(&self, h: Handle) -> Option<&Player> {
         self.players.players.get(h)
     }
 
-    pub fn player_mut(&mut self, h: Handle) -> Option<&mut PlayerRecord> {
+    pub fn player_mut(&mut self, h: Handle) -> Option<&mut Player> {
         self.players.players.get_mut(h)
     }
 
@@ -118,11 +118,11 @@ impl<'a> Stores<'a> {
 
     /// The players' globals block.
     pub fn globals(&self) -> &[u8] {
-        &self.players.globals.bytes
+        &self.players.globals.record.bytes
     }
 
     pub fn globals_mut(&mut self) -> &mut [u8] {
-        &mut self.players.globals.bytes
+        &mut self.players.globals.record.bytes
     }
 }
 
@@ -229,35 +229,6 @@ pub fn put(b: &mut [u8], off: usize, v: &[u8]) -> bool {
             true
         }
         None => false,
-    }
-}
-
-/// The fields of a player datum by the datum's own offsets: offset `d` is
-/// byte `d - 2` of the record, whose salt is not in it. Every offset the
-/// phases use is at least 2.
-impl PlayerRecord {
-    pub fn u8_at(&self, d: usize) -> u8 {
-        self.bytes[d - 2]
-    }
-    pub fn u16_at(&self, d: usize) -> u16 {
-        u16::from_le_bytes([self.bytes[d - 2], self.bytes[d - 1]])
-    }
-    pub fn u32_at(&self, d: usize) -> u32 {
-        u32::from_le_bytes([
-            self.bytes[d - 2],
-            self.bytes[d - 1],
-            self.bytes[d],
-            self.bytes[d + 1],
-        ])
-    }
-    pub fn set_u8(&mut self, d: usize, v: u8) {
-        self.bytes[d - 2] = v;
-    }
-    pub fn set_u16(&mut self, d: usize, v: u16) {
-        self.bytes[d - 2..d].copy_from_slice(&v.to_le_bytes());
-    }
-    pub fn set_u32(&mut self, d: usize, v: u32) {
-        self.bytes[d - 2..d + 2].copy_from_slice(&v.to_le_bytes());
     }
 }
 

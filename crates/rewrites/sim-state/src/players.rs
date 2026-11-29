@@ -1,11 +1,11 @@
-//! Players, local users' first-person state and the animation channels, as
-//! typed views over any [`Mem`]: the arena, or [`PlayersMem`] and
-//! [`sim_objects::PoolMem`] over the World's pools (docs/engine/sim-world.md,
-//! "The players store"). Offsets are `guest_layout`'s; the first-person block
-//! and the animation manager are the two layouts named here.
+//! Players and local users' first-person state as accessors over the
+//! World's [`PlayersState`] (docs/engine/sim-world.md, "The players store"),
+//! and the animation channels as typed views over any [`Mem`]. The HUD's two
+//! address-returning lookups, `local_player` and `player_by_datum`, stay
+//! views over [`PlayersMem`] until the seats slice moves them.
 
 use guest_layout::object::Object;
-use guest_layout::player::{LEAVING, Player};
+use guest_layout::player::Player;
 use guest_layout::{DatumArray, Datum, Fault, Mem, Off};
 
 use crate::ObjectId;
@@ -43,47 +43,34 @@ pub struct PlayerView {
 
 /// The listed players in slot order: live and not leaving (`Player::listed`).
 /// Empty while no game has initialised the players.
-pub fn players<M: Mem + ?Sized>(m: &M) -> Result<Vec<PlayerView>, Fault> {
-    let Some(addr) = guest_layout::global::PLAYERS.pointer(m)? else {
-        return Ok(Vec::new());
-    };
-    let array = DatumArray::at(addr);
-    let (high, data) = (array.high_water(m)?.max(0) as u32, array.data(m)?);
-    let stride = array.element_size(m)? as u32;
-    let mut out = Vec::new();
-    for slot in 0..high {
-        let p = Player::at(data.wrapping_add(slot * stride));
-        let salt = p.salt(m)?;
-        if salt == 0 || p.flags(m)? & LEAVING != 0 {
-            continue;
-        }
-        let local = p.local_user(m)?;
-        out.push(PlayerView {
-            id: PlayerId(u32::from(salt) << 16 | slot),
-            name: p.name(m)?,
-            team: p.team(m)?,
-            machine: p.machine(m)?,
-            local_user: u16::try_from(local).ok(),
-            unit: p.unit(m)?.get().map(ObjectId),
-            spawn_grace: p.spawn_grace(m)?,
-            camo_timer: p.camo_timer(m)?,
-        });
-    }
-    Ok(out)
+pub fn players(state: &PlayersState) -> Vec<PlayerView> {
+    state
+        .iter()
+        .filter(|(_, p)| p.listed())
+        .map(|(h, p)| PlayerView {
+            id: PlayerId(h.raw()),
+            name: p.name(),
+            team: p.team(),
+            machine: p.machine(),
+            local_user: u16::try_from(p.local_user()).ok(),
+            unit: Datum(p.unit()).get().map(ObjectId),
+            spawn_grace: p.spawn_grace(),
+            camo_timer: p.camo_timer(),
+        })
+        .collect()
 }
 
 /// The player index each of the four local users maps to (`+0xc` of the
-/// players' globals), `None` for an unmapped user.
-pub fn local_users<M: Mem + ?Sized>(m: &M) -> Result<[Option<u16>; sim_players::FIRST_PERSON_USERS], Fault> {
+/// players' globals), `None` for an unmapped user or before the globals exist.
+pub fn local_users(state: &PlayersState) -> [Option<u16>; sim_players::FIRST_PERSON_USERS] {
     let mut out = [None; sim_players::FIRST_PERSON_USERS];
-    let Some(globals) = guest_layout::global::PLAYER_GLOBALS.pointer(m)? else {
-        return Ok(out);
-    };
-    for (user, slot) in out.iter_mut().enumerate() {
-        let index = Off::<u32>::new(0xc + 4 * user as u32).read(m, globals)?;
+    if state.globals.addr == 0 {
+        return out;
+    }
+    for (slot, index) in out.iter_mut().zip(state.globals.record.local_users()) {
         *slot = (index != u32::MAX).then_some(index as u16);
     }
-    Ok(out)
+    out
 }
 
 /// The record of local user `user`'s player, as the HUD finds it
@@ -128,12 +115,9 @@ pub fn player_by_datum<M: Mem + ?Sized>(m: &M, datum: u32) -> Result<Option<Play
 }
 
 /// How many local players the game splits the screen for (`+8` of the
-/// players' globals, a half word), `None` while there are no globals.
-pub fn local_player_count<M: Mem + ?Sized>(m: &M) -> Result<Option<u16>, Fault> {
-    let Some(globals) = guest_layout::global::PLAYER_GLOBALS.pointer(m)? else {
-        return Ok(None);
-    };
-    Off::<u16>::new(8).read(m, globals).map(Some)
+/// players' globals, a half word), `None` before the globals exist.
+pub fn local_player_count(state: &PlayersState) -> Option<u16> {
+    (state.globals.addr != 0).then(|| state.globals.record.local_player_count())
 }
 
 /// One local user's first-person state: the block the `first_person` phase
@@ -150,19 +134,14 @@ pub struct FirstPersonView {
 
 /// The first-person state of local user `user` (0 to 3), `None` while the
 /// block does not exist or `user` is out of range.
-pub fn first_person<M: Mem + ?Sized>(m: &M, user: u8) -> Result<Option<FirstPersonView>, Fault> {
-    if usize::from(user) >= sim_players::FIRST_PERSON_USERS {
-        return Ok(None);
+pub fn first_person(state: &PlayersState, user: u8) -> Option<FirstPersonView> {
+    let (at, size) = (usize::from(user), sim_players::FIRST_PERSON_USER_SIZE);
+    if at >= sim_players::FIRST_PERSON_USERS || state.first_person.addr == 0 {
+        return None;
     }
-    let Some(base) = guest_layout::global::FIRST_PERSON.pointer(m)? else {
-        return Ok(None);
-    };
-    let at = base.wrapping_add(u32::from(user) * sim_players::FIRST_PERSON_USER_SIZE as u32);
-    Ok(Some(FirstPersonView {
-        user,
-        unit: Datum(Off::<u32>::new(4).read(m, at)?).get().map(ObjectId),
-        key: Off::<u32>::new(8).read(m, at)?,
-    }))
+    let block = &state.first_person.bytes[at * size..(at + 1) * size];
+    let word = |o: usize| u32::from_le_bytes([block[o], block[o + 1], block[o + 2], block[o + 3]]);
+    Some(FirstPersonView { user, unit: Datum(word(4)).get().map(ObjectId), key: word(8) })
 }
 
 /// One animation channel (`0x20` bytes in the manager).

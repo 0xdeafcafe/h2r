@@ -35,6 +35,8 @@ mod film_cmd;
 mod theater_cmd;
 mod tools;
 #[cfg(feature = "desktop")]
+mod completion;
+#[cfg(feature = "desktop")]
 mod anim;
 #[cfg(feature = "desktop")]
 mod bitmap;
@@ -205,6 +207,7 @@ const USAGE: &str = "usage: h2 <command>
 #[cfg(feature = "desktop")]
 const USAGE: &str = "usage: h2 <command> [disc]
 
+  complete [--tag-index FILE] [--repo DIR] -- WORD...  print shell completion candidates
   build <disc> [--arch TARGET]  lift, emit and compile the whole XBE (docs/runtime/BOOT.md)
   run <disc>              build if needed, then boot it natively on the kernel HLE
   play <disc>             build if needed, then play it in a window (docs/runtime/app.md)
@@ -387,6 +390,16 @@ fn perf_cmd(cmd: &str, _: Vec<String>) -> Result<()> {
 static ALLOC: dhat::Alloc = dhat::Alloc;
 
 fn main() -> Result<()> {
+    let mut args = std::env::args().skip(1);
+    let command = args.next();
+    if matches!(command.as_deref(), Some("-h" | "--help")) {
+        println!("{USAGE}");
+        return Ok(());
+    }
+    #[cfg(feature = "desktop")]
+    if command.as_deref() == Some("complete") {
+        return completion::run(&args.collect::<Vec<_>>());
+    }
     #[cfg(feature = "dhat-heap")]
     let _heap = dhat::Profiler::new_heap();
     // Before any command builds, stamps or analyses the image.
@@ -394,8 +407,6 @@ fn main() -> Result<()> {
     // Live presence says which build this is (docs/game/game-options.md 3).
     #[cfg(feature = "desktop")]
     boot::live_glue::set_build(app::BuildInfo::baked().sha);
-    let mut args = std::env::args().skip(1);
-    let command = args.next();
     #[cfg(all(feature = "desktop", target_os = "macos"))]
     if command.as_deref().is_none_or(|s| s.starts_with("-psn_"))
         && let Some(resources) = mac_app::resources(&std::env::current_exe()?)

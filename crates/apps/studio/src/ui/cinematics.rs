@@ -8,6 +8,8 @@ use hs::cinematic::{TICKS_PER_SECOND, Timeline, Track};
 
 use crate::app::cinematics::{CinematicAction, CinematicsTool, NONE, Row};
 use crate::app::{Action, App};
+use crate::app::panel_state::Panel;
+use crate::ui::states;
 use crate::theme::{self, icon};
 
 /// One call drawn on the timeline: its track's row, where it starts and
@@ -88,8 +90,10 @@ const ROW: f32 = 20.0;
 
 pub fn draw(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
     let tool = &app.cinematics;
+    if !states::panel(ui, app, Panel::Cinematics) {
+        return;
+    }
     let Some(rows) = tool.rows.as_ref() else {
-        ui.text_disabled("Open a map to see its cutscenes.");
         return;
     };
     transport(ui, app, tool, actions);
@@ -97,8 +101,9 @@ pub fn draw(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
     theme::panel_body(ui, "##cinematics-body", || {
         theme::section(ui, "Cutscenes");
         match rows {
-            Err(why) => ui.text_wrapped(why),
-            Ok(rows) if rows.is_empty() => ui.text_disabled(NONE),
+            // The panel's banner says why.
+            Err(_) => {}
+            Ok(rows) if rows.is_empty() => states::empty(ui, NONE),
             Ok(rows) => {
                 for r in rows {
                     let on = tool.selected.as_deref() == Some(r.name.as_str());
@@ -118,7 +123,9 @@ pub fn draw(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
         }
         theme::section(ui, "Camera points");
         match tool.level.as_ref() {
-            Some(Ok(level)) if level.points.is_empty() => ui.text_disabled("This map has none."),
+            Some(Ok(level)) if level.points.is_empty() => {
+                states::empty(ui, "This map has no camera points")
+            }
             Some(Ok(level)) => {
                 for (i, p) in level.points.iter().enumerate() {
                     let on = tool.point == Some(i);
@@ -131,7 +138,7 @@ pub fn draw(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
                     }
                 }
             }
-            Some(Err(why)) => ui.text_wrapped(why),
+            Some(Err(why)) => states::failed(ui, "The camera points could not be read", why),
             None => {}
         }
         point(ui, tool, actions);
@@ -153,7 +160,7 @@ fn transport(ui: &Ui, app: &App, tool: &CinematicsTool, actions: &mut Vec<Action
         actions.push(Action::Cinematic(CinematicAction::Play(r.name.clone())));
     }
     ui.set_item_tooltip(
-        "Run the script from its top in the paired game, on a thread of its own.\nIt plays as the game plays it: sounds, units and effects included.",
+        "Run the script from its top in the paired game, on a thread of its own",
     );
     disabled.end();
     ui.same_line();
@@ -162,7 +169,7 @@ fn transport(ui: &Ui, app: &App, tool: &CinematicsTool, actions: &mut Vec<Action
         actions.push(Action::Cinematic(CinematicAction::Stop));
     }
     ui.set_item_tooltip(
-        "End the played scripts where they stand. The camera and letterbox stay\nas the script left them.",
+        "End the played scripts where they stand; the camera and letterbox stay",
     );
     disabled.end();
     ui.same_line();
@@ -172,7 +179,7 @@ fn transport(ui: &Ui, app: &App, tool: &CinematicsTool, actions: &mut Vec<Action
         actions.push(Action::Cinematic(CinematicAction::LookThrough(look)));
     }
     ui.set_item_tooltip(
-        "Studio's own game (the Game panel) draws from the playhead's camera,\nor from the picked camera point while one is picked. No roll.",
+        "Studio's own game draws from the playhead's camera, or the picked camera point",
     );
     disabled.end();
     ui.same_line();
@@ -196,7 +203,7 @@ fn transport(ui: &Ui, app: &App, tool: &CinematicsTool, actions: &mut Vec<Action
         actions.push(Action::Cinematic(CinematicAction::ShowPoints(shown)));
     }
     ui.set_item_tooltip(
-        "Draw the camera points, the way each looks and the shown cutscene's\ncamera path in the viewport. The picked point takes the gizmo.",
+        "Draw the camera points and the shown cutscene's camera path in the viewport",
     );
     ui.same_line();
     match (&tool.game, paired) {
@@ -302,7 +309,7 @@ fn events(ui: &Ui, tool: &CinematicsTool, row: &Row, actions: &mut Vec<Action>) 
         }
     }
     if !row.flags.is_empty() {
-        ui.text_disabled(format!("cutscene flags: {}", row.flags.join(", ")));
+        ui.text_disabled(format!("Cutscene flags: {}", row.flags.join(", ")));
     }
 }
 

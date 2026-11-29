@@ -1,0 +1,8 @@
+if [[ -v STUDIO_CONSOLE_USER_ZDOTDIR ]]; then
+    ZDOTDIR=$STUDIO_CONSOLE_USER_ZDOTDIR
+else
+    unset ZDOTDIR
+fi
+[[ -r ${ZDOTDIR:-$HOME}/.zshenv ]] && source "${ZDOTDIR:-$HOME}/.zshenv"
+typeset -g _studio_zdotdir=${ZDOTDIR-}
+export ZDOTDIR=$STUDIO_CONSOLE_INIT

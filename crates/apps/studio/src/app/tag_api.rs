@@ -17,6 +17,9 @@ use tags::registry::{Field, Kind, Layout};
 
 use super::tag_doc::{Access, BlockOp, TagAction, TagDoc, TagWrite};
 
+mod names;
+pub use names::{display_name, element_name, path_leaf, path_name, placement_label};
+
 mod chain;
 pub use chain::{Chain, DEFAULT_DEPTH, MAX_DEPTH, Node, chain, placement_root};
 mod uses;
@@ -64,6 +67,7 @@ pub fn read_tag(doc: &TagDoc, tag: TagId) -> Result<Value, String> {
         "id": format!("{:#010x}", tag.0),
         "group": tags::defs::fourcc_text(t.group),
         "name": t.name,
+        "display_name": display_name(doc, tag),
         "access": access,
         "edited": doc.is_changed(tag),
         "fields": fields,

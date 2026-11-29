@@ -34,6 +34,7 @@ use agent_proto::rules::ReloadMode;
 use crate::app::App;
 use crate::app::rules_edit::{self, Edit, HoverBlock, Mark, MenuKind, RulesEditor, Span};
 use crate::theme::{self, Fonts, icon};
+use crate::ui::states;
 
 /// The most rows the list at the caret shows before it scrolls.
 const MENU_ROWS: usize = 10;
@@ -178,7 +179,7 @@ fn toolbar(ui: &Ui, app: &mut App, dialogs: bool) {
     }
     if ui.is_item_hovered() {
         ui.tooltip_text(
-            "Write the script's own variant as a .h2variant file: its settings, its\noption defaults and the script itself, as `h2 variants from-script` does.",
+            "Write the script's own variant as a .h2variant file",
         );
     }
     ui.same_line();
@@ -187,15 +188,23 @@ fn toolbar(ui: &Ui, app: &mut App, dialogs: bool) {
     }
     if ui.is_item_hovered() {
         ui.tooltip_text(
-            "Save the script to a file and open it in VS Code at the cursor's line.\nEach save there comes back here, and into the paired game while\nReload on save is ticked; edits here go to the file once you pause.\nThe extension (h2 rules editors install) adds checks, completion and\nthe Reload and Run scenario commands.",
+            "Save the script to a file and open it in VS Code at the cursor's line",
         );
     }
+    states::help(
+        ui,
+        "rules-external",
+        "Each save in VS Code or Zed comes back here, and into the paired game while Reload on \
+         save is ticked. Edits made here go to the file once you pause. The extension adds \
+         checks, completion and the Reload and Run scenario commands; install it with \
+         h2 rules editors install.",
+    );
     ui.same_line();
     if ui.button("Open in Zed") {
         open_in_editor(app, Some("zed"));
     }
     if ui.is_item_hovered() {
-        ui.tooltip_text("As Open in VS Code, in Zed.");
+        ui.tooltip_text("Save the script to a file and open it in Zed at the cursor's line");
     }
     ui.same_line();
     if ui.button("Open in editor") {
@@ -203,14 +212,14 @@ fn toolbar(ui: &Ui, app: &mut App, dialogs: bool) {
     }
     if ui.is_item_hovered() {
         ui.tooltip_text(
-            "Save the script to a file and open it in your editor: VS Code or Zed\nwith the extension, else $VISUAL, $EDITOR, VS Code, Zed or the\ndefault text editor.",
+            "Save the script to a file and open it in your editor",
         );
     }
     if app.rules.watch.is_some() {
         ui.same_line();
         ui.checkbox("Write edits to the file", &mut app.rules.sync_to_file);
         if ui.is_item_hovered() {
-            ui.tooltip_text("Save edits made here to the file once typing pauses, so VS Code or Zed shows them.");
+            ui.tooltip_text("Save edits made here to the file once typing pauses");
         }
     }
     ui.same_line();
@@ -220,7 +229,7 @@ fn toolbar(ui: &Ui, app: &mut App, dialogs: bool) {
         app.error(why);
     }
     if ui.is_item_hovered() {
-        ui.tooltip_text("Lay the script out the standard way (Shift+Alt+F).");
+        ui.tooltip_text("Lay the script out the standard way (Shift+Alt+F)");
     }
     ui.same_line();
     if ui.button("Rename")
@@ -229,14 +238,14 @@ fn toolbar(ui: &Ui, app: &mut App, dialogs: bool) {
         app.info(why);
     }
     if ui.is_item_hovered() {
-        ui.tooltip_text("Rename the name at the cursor and every use of it (F2).");
+        ui.tooltip_text("Rename the name at the cursor and every use of it (F2)");
     }
     ui.same_line();
     if ui.button("In game") {
         reload(app);
     }
     if ui.is_item_hovered() {
-        ui.tooltip_text("Compile the script and reload it into Studio's game, in the mode picked here.");
+        ui.tooltip_text("Compile the script and reload it into Studio's game, in the mode picked here");
     }
     ui.same_line();
     ui.set_next_item_width(110.0);
@@ -253,7 +262,7 @@ fn toolbar(ui: &Ui, app: &mut App, dialogs: bool) {
     }
     if ui.is_item_hovered() {
         ui.tooltip_text(
-            "Auto: in place when the game's state keeps its shape, else restart the game.\nIn place: refuse rather than restart.\nRestart: always restart the map and variant.",
+            "Auto: in place when it can, else restart. In place: never restart. Restart: always",
         );
     }
     ui.same_line();
@@ -337,9 +346,9 @@ fn rename_row(ui: &Ui, app: &mut App) {
         .enter_returns_true(true)
         .build();
     ui.same_line();
-    let go = ui.button("Rename##rules-rename-go");
-    ui.same_line();
     let cancel = ui.button("Cancel##rules-rename-cancel") || (!typing && ui.is_key_pressed(Key::Escape));
+    ui.same_line();
+    let go = ui.button("Rename##rules-rename-go");
     if cancel {
         app.rules.renaming = None;
         app.rules.want_cursor = Some(app.rules.cursor);

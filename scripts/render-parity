@@ -76,6 +76,9 @@ capture_map() {
 
   # Wait for gameplay, bounded; the socket appears late, so the call retries.
   while true; do
+    # Every presented frame is written; none before gameplay is wanted, so
+    # they are dropped as the game boots (a long boot filled the disk).
+    rm -f $gfx/frame-*.png(N)
     if ! kill -0 $pid 2>/dev/null; then why="game exited before gameplay"; ok=0; break; fi
     if (( SECONDS - start > boot_secs )); then why="no gameplay after ${boot_secs}s (hung)"; ok=0; break; fi
     if [ -S $sock ] && call $h2 $sock 40 session.wait \
@@ -98,6 +101,7 @@ capture_map() {
     local i method json res png ticks base
     for i in {1..${#names}}; do
       method=${cmds[$i]%%|*}; json=${cmds[$i]#*|}
+      rm -f $gfx/frame-*.png(N)   # only frames after this view is set count
       base=$(newest_frame $gfx)
       res=$(call $h2 $sock $call_secs $method $json 2>>$log) || {
         echo "$map ${names[$i]}: $method failed" >>$out/panics.txt; continue; }

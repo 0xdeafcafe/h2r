@@ -18,6 +18,8 @@ use scenario_edit::layout;
 use crate::app::script_edit::{Outcome, Refusal};
 use crate::app::scripts::{LinkKind, Loaded, Target};
 use crate::app::{Action, App, Doc, ScriptAction};
+use crate::app::panel_state::Panel;
+use crate::ui::states;
 use crate::theme::{self, Fonts, icon};
 
 /// The tab's own state: the searches.
@@ -48,20 +50,17 @@ pub fn list(
     ui: &Ui,
     app: &App,
     st: &mut ScriptsUi,
-    fonts: &Fonts,
+    _fonts: &Fonts,
     dialogs: bool,
     actions: &mut Vec<Action>,
 ) {
     let l = match app.scripts_loaded() {
         Ok(l) => l,
-        Err(why) => {
-            if !app.session.is_open() {
-                theme::empty_card(ui, fonts, "Open a map to see its scripts", || {});
+        Err(_) => {
+            // No map, or why its scripts did not read.
+            if !states::panel(ui, app, Panel::Scripts) {
                 return;
             }
-            ui.text_colored(theme::ERROR, icon::ALERT);
-            ui.same_line();
-            ui.text_wrapped(&why);
             ui.spacing();
             if ui.collapsing_header("Recordings##scripts-recordings", TreeNodeFlags::NONE) {
                 recordings(ui, app, None, st, actions);
@@ -203,9 +202,7 @@ fn recordings(
     let d = match &r.decoded {
         Ok(d) => d,
         Err(why) => {
-            ui.text_colored(theme::ERROR, icon::ALERT);
-            ui.same_line();
-            ui.text_wrapped(why);
+            states::failed(ui, "The recording could not be read", why);
             return;
         }
     };
@@ -294,19 +291,17 @@ fn eval_row(ui: &Ui, app: &App, st: &mut ScriptsUi, actions: &mut Vec<Action>) {
     disabled.end();
     if ui.is_item_hovered() {
         ui.tooltip_text(
-            "Compile the expression against the loaded map's scripts and run it in\nthe paired game, over a snapshot of the map's global values. A builtin\nthat needs the game's objects is refused by name.",
+            "Compile the expression and run it in the paired game, over a snapshot of the globals",
         );
     }
     ui.same_line();
     if !paired {
-        ui.text_disabled("pair with a game to evaluate");
+        states::stale_line(ui, "No game paired: pair with one to evaluate");
     }
     match &app.scripts.evaluated {
         Some((expression, Ok(value))) => ui.text_wrapped(format!("{expression}  ->  {value}")),
         Some((expression, Err(why))) => {
-            ui.text_colored(theme::ERROR, icon::ALERT);
-            ui.same_line();
-            ui.text_wrapped(format!("{expression}: {why}"));
+            states::failed(ui, &format!("The game did not evaluate {expression}"), why.to_string());
         }
         None => {}
     }
@@ -319,15 +314,23 @@ fn external_row(ui: &Ui, app: &App, l: &Loaded, actions: &mut Vec<Action>) {
     }
     if ui.is_item_hovered() {
         ui.tooltip_text(
-            "Write every script and global to a working copy and open it in VS Code\nat the one shown. The extension (h2 rules editors install) checks it\nagainst this map's builtins and names, and asks Studio where a name is\nused. Each save there comes back here; Compile working copy writes what\nit changed into the map.",
+            "Write every script and global to a working copy and open it in VS Code",
         );
     }
+    states::help(
+        ui,
+        "scripts-external",
+        "The working copy opens at the script shown. The extension checks it against this \
+         map's builtins and names, and asks Studio where a name is used; install it with \
+         h2 rules editors install. Each save there comes back here, and Compile working copy \
+         writes what it changed into the map.",
+    );
     ui.same_line();
     if ui.button("Open in Zed##scripts-zed") {
         actions.push(Action::Script(ScriptAction::OpenInEditor(Some("zed"))));
     }
     if ui.is_item_hovered() {
-        ui.tooltip_text("As Open in VS Code, in Zed.");
+        ui.tooltip_text("Write every script and global to a working copy and open it in Zed");
     }
     let Some(w) = app.scripts.external.as_ref().filter(|w| w.map == l.map) else {
         return;
@@ -348,7 +351,7 @@ fn external_row(ui: &Ui, app: &App, l: &Loaded, actions: &mut Vec<Action>) {
     disabled.end();
     if ui.is_item_hovered() {
         ui.tooltip_text(
-            "Compile the definitions the file changed or added into the map's\nscripts. Ones it removed stay: the compiler adds and replaces.",
+            "Compile what the file changed or added into the map; removed definitions stay",
         );
     }
 }
@@ -439,9 +442,7 @@ fn doc_row(ui: &Ui, app: &App, l: Option<&Loaded>, dialogs: bool, actions: &mut 
     }
     match l.and_then(|l| l.doc.as_ref().map(|d| (l, d))) {
         Some((_, (_, Err(e)))) => {
-            ui.text_colored(theme::ERROR, icon::ALERT);
-            ui.same_line();
-            ui.text_wrapped(e);
+            states::failed(ui, "The documentation file could not be read", e);
         }
         Some((l, (_, Ok(doc)))) => {
             if let Some(r) = &l.naming.report {
@@ -498,13 +499,13 @@ pub fn source(
 ) {
     let l = match app.scripts_loaded() {
         Ok(l) => l,
-        Err(why) => {
-            ui.text_wrapped(why);
+        Err(_) => {
+            states::panel(ui, app, Panel::Inspector);
             return;
         }
     };
     let Some(e) = app.scripts.selected.and_then(|i| l.entry(i)) else {
-        ui.text_disabled("Pick a script or a global in the Scripts tab.");
+        states::panel(ui, app, Panel::Inspector);
         return;
     };
     let item = e.source.item;
@@ -582,7 +583,7 @@ pub fn source(
     theme::section(ui, "Used by");
     let users = l.uses(kind, name);
     if users.is_empty() {
-        ui.text_disabled("No script or global names it.");
+        states::empty(ui, "No script or global names it");
     }
     for (user, user_name, n) in users {
         let label = format!("{user_name}  ×{n}##script-use-{user:?}");
@@ -620,7 +621,7 @@ fn edit_row(
         }
         if ui.is_item_hovered() {
             ui.tooltip_text(
-                "Edit this definition's source here. Compile writes it into the\nmap's scripts: only its nodes change.",
+                "Edit this definition's source here; Compile writes it into the map's scripts",
             );
         }
     } else if let Some(x) = &mut st.edit {
@@ -636,7 +637,7 @@ fn edit_row(
         }
         if ui.is_item_hovered() {
             ui.tooltip_text(
-                "Write the compiled source into the map as one undo step. A new\nstring, script or global, or more nodes than free slots, makes a table\ngrow, which needs Edit > Allow growing full blocks.",
+                "Write the compiled source into the map as one undo step",
             );
         }
         ui.same_line();
@@ -698,7 +699,7 @@ fn edit_row(
             }
         }
         Some(Outcome::Failed(other)) => {
-            ui.text_colored(theme::ERROR, format!("{} {}", icon::ALERT, other.line()));
+            states::failed(ui, "The script was not compiled", other.line());
         }
     }
 }

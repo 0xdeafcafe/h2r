@@ -77,7 +77,7 @@ impl Mesh {
         Ok(())
     }
 
-    fn set_uv(&mut self, l: LoopId, uv: [f32; 2]) {
+    pub(crate) fn set_uv(&mut self, l: LoopId, uv: [f32; 2]) {
         if self.uv_pinned(l) {
             return;
         }

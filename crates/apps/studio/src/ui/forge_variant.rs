@@ -13,7 +13,7 @@ use crate::app::forge_variants::{
     ForgeAction, Thing, target_text, things, value_from_text, value_text, value_type,
 };
 use crate::app::{Action, App, Doc};
-use crate::theme::{self, icon};
+use crate::theme::icon;
 
 /// The window's UI-only state.
 #[derive(Default)]
@@ -60,12 +60,12 @@ fn live(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
         if ui.small_button(format!("{}##forge-live-refresh", icon::ROTATE)) {
             actions.push(Action::Forge(ForgeAction::Refresh));
         }
-        ui.set_item_tooltip("Read the game's things again (forge.things)");
+        ui.set_item_tooltip("Read the game's things again");
     } else if ui.small_button(format!("{} Start in Forge##forge-live-start", icon::MAP)) {
         actions.push(Action::Forge(ForgeAction::Play));
     }
     if let Some(e) = &state.error {
-        ui.text_colored(theme::ERROR, e);
+        crate::ui::states::failed(ui, "The game's Forge session did not take that", e.to_string());
     }
 }
 
@@ -122,7 +122,7 @@ pub fn window(ui: &Ui, app: &App, st: &mut ForgeVariantUi, actions: &mut Vec<Act
                 if open.dirty() { "  (unsaved edits)" } else { "" }
             ));
             if let Some(e) = &st.error {
-                ui.text_colored(theme::ERROR, e);
+                crate::ui::states::failed(ui, "The variant was not changed", e.to_string());
             }
             live(ui, app, actions);
             ui.separator();
