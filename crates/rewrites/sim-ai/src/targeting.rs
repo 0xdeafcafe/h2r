@@ -5,7 +5,7 @@ use sim_world::Handle;
 use crate::cx::AiCx;
 use crate::entry::{Args, Entry, Port, Ret, RetKind, Sig};
 use crate::fp;
-use crate::l2::{self, NONE, rd_vec, rd8, rd16, rd32, rdf, wr32, wrf};
+use crate::l2::{self, NONE, tb, rd_vec, rd8, rd16, rd32, rdf, wr32, wrf};
 use crate::{orders, perception, x};
 
 /// Guest address to Rust path, one row per ported function of this module.
@@ -557,11 +557,6 @@ pub async fn f265290(cx: &mut AiCx<'_>, actor: Handle, reference: u32) -> bool {
     }
     perception::f25b910(cx, actor, reference).await;
     true
-}
-
-/// The bytes of a track's block at `+0x70`, writable.
-fn tb<'a>(cx: &'a mut AiCx<'_>, track: u32) -> &'a mut [u8] {
-    l2::track_block_mut(l2::track_mut(&mut cx.ai, track))
 }
 
 /// `sqrt((dz * dz + dy * dy) + dx * dx)` of `a - b` on the x87, as `264330` sums it: each difference

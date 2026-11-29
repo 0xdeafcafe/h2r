@@ -179,6 +179,12 @@ pub async fn f25c170(cx: &mut AiCx<'_>) {
     call(cx, 0x25c170, &[], &[]).await;
 }
 
+/// `25c230` (stack 0 an actor, stack 1 a prop reference, stack 2 a level word): the actor first
+/// notices the reference.
+pub async fn f25c230(cx: &mut AiCx<'_>, actor: Handle, reference: u32, level: u32) {
+    call(cx, 0x25c230, &[], &[actor.raw(), reference, level]).await;
+}
+
 /// `25c3a0` (`eax` an actor, `ecx` a prop reference, `edx` a kind): gives the reference a track.
 pub async fn f25c3a0(cx: &mut AiCx<'_>, actor: Handle, reference: u32, kind: u32) {
     call(cx, 0x25c3a0, &[(Reg::Eax, actor.raw()), (Reg::Ecx, reference), (Reg::Edx, kind)], &[]).await;

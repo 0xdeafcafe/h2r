@@ -169,6 +169,9 @@ pub fn cases() -> Vec<Case> {
         sim_ai::case!(0x26b7a0, "a prop that is not hostile", seed: with_clump, args: Args::none().with_reg(Reg::Eax, 0).with_reg(Reg::Ecx, 0).with_stack(0, 0).with_mem(Slot::Stack(1), &[0]).with_mem(Slot::Stack(2), &[0]).with_mem(Slot::Stack(3), &[0]), compare: [Ret, Mem, Props, Clumps]),
         sim_ai::case!(0x25d810, "a none object", seed: lone, args: Args::none().with_reg(Reg::Eax, u32::MAX).with_stack(0, 0).with_stack(1, 1), compare: [Ret]),
         sim_ai::case!(0x25d810, "the actor's reference to its object", seed: with_ref, args: Args::none().with_reg(Reg::Eax, 5).with_stack(0, 0).with_stack(1, 0), compare: [Ret, Props, PropRefs]),
+        sim_ai::case!(0x25d020, "none object, none reference", seed: lone, args: Args::none().with_stack(0, 0).with_stack(1, u32::MAX).with_stack(2, 0).with_stack(3, u32::MAX).with_stack(4, 0).with_stack(5, u32::MAX), compare: [Ret, Actors, PropRefs]),
+        sim_ai::case!(0x25d020, "a reference at state 1: the end", seed: |f| { with_ref(f); let r = f.ai.prop_refs.handle_at(0).expect("seeded"); f.ai.prop_refs.get_mut(r).expect("live").set_o24(1); }, args: Args::none().with_stack(0, 0).with_stack(1, u32::MAX).with_stack(2, 0).with_stack(3, 0).with_stack(4, 0).with_stack(5, u32::MAX), compare: [Ret, Actors, Props, PropRefs, Tracks]),
+        sim_ai::case!(0x25d020, "a tracked reference at state 3, mode 0", seed: |f| { with_track(f); let r = f.ai.prop_refs.handle_at(0).expect("seeded"); f.ai.prop_refs.get_mut(r).expect("live").set_o24(3); }, args: Args::none().with_stack(0, 0).with_stack(1, u32::MAX).with_stack(2, 0).with_stack(3, 0).with_stack(4, 0).with_stack(5, u32::MAX), compare: [Ret, Actors, Props, PropRefs, Tracks]),
         sim_ai::case!(0x25c170, "arrays made", seed: |_| {}, args: Args::none(), compare: [Props, PropRefs, Tracks]),
     ]
 }

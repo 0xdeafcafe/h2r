@@ -171,6 +171,11 @@ pub fn track_block_mut(t: &mut Track) -> &mut [u8] {
     &mut t.bytes[0x70..0x70 + 0xb4]
 }
 
+/// The block of the track in the slot `raw` names, writable: `track_block_mut` of `track_mut`.
+pub fn tb<'a>(cx: &'a mut crate::cx::AiCx<'_>, raw: u32) -> &'a mut [u8] {
+    track_block_mut(track_mut(&mut cx.ai, raw))
+}
+
 /// A byte of an object's body.
 pub fn body_u8(cx: &crate::cx::AiCx, object: u32, off: u32) -> u8 {
     cx.obj(object).field(guest_layout::Off::<u8>::new(off))
