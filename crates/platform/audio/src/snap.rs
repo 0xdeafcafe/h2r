@@ -77,10 +77,6 @@ impl BufferId {
 }
 
 impl StreamId {
-    /// The id as a number, for whoever keeps it in a snapshot.
-    pub const fn raw(self) -> u32 {
-        self.0
-    }
     /// An id saved with [`StreamId::raw`].
     pub const fn from_raw(raw: u32) -> Self {
         Self(raw)
@@ -1051,6 +1047,9 @@ impl Mixer {
             health: _,
             packet_clock,
             taps,
+            // Host output layout: which mix-in is on which slot follows
+            // from the state and the slot count.
+            objects: _,
         } = self;
         w.bool(*hrtf).bool(*distance_reverb);
         if clock_only {
@@ -1207,7 +1206,10 @@ impl Mixer {
             health: _,
             packet_clock: _,
             taps,
+            objects,
         } = self;
+        // The slots named the old mix-ins.
+        objects.slots.clear();
         *master_mb = s.master_mb;
         *listener = s.listener;
         *buffers = s.buffers;

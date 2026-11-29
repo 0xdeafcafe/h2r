@@ -186,3 +186,16 @@ inputs = [
     "art/skull-base-silver.png",
     "art/skull-base-gold.png",
 ]
+
+# The Settings list's pane pictures, shaped like image 1 (Game Variants'
+# picture, 256 by 512): what the Video and Voice rows show in the pane on
+# the right, and the Video screen beside its list (game::video_screen).
+[[item]]
+kind = "bitmap-images"
+tag = 'ui\screens\game_shell\settings_screen\settings'
+like = 1
+maps = ["mainmenu"]
+inputs = [
+    "art/picture-video.png",
+    "art/picture-voice.png",
+]

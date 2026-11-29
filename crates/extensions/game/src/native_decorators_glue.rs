@@ -784,7 +784,7 @@ impl DecoratorPass {
             commands: Box::new(move |encoder| {
                 let target = DecoratorTarget { color: &color, depth: &depth, stencil, stencil_reference, size, viewport };
                 if let Err(why) = encode(&device, &queue, &uploads, encoder, &target, &plan, &bound, culled.as_ref()) {
-                    panic!("decorators: encode: {why}");
+                    logging::error_once!(target: "native_decorators", "decorators: encode: {why}; nothing drawn");
                 }
             }),
         })
@@ -799,7 +799,10 @@ impl native_render::stage::Stage for DecoratorPass {
     fn record(&mut self, t: &ExternalAttachments, view: &ViewInputs) -> StageWork {
         match self.encoded(t, view) {
             Ok(encoded) => StageWork::Encoded(encoded),
-            Err(why) => panic!("decorators: {why}"),
+            Err(why) => {
+                logging::error_once!(target: "native_decorators", "decorators: {why}; the pass draws nothing this frame");
+                StageWork::Encoded(gfx::external::ExternalEncoded { ranges: 0, draws: 0, passes: 0, commands: Box::new(|_| {}) })
+            }
         }
     }
 }

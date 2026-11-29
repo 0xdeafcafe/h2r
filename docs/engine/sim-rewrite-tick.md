@@ -18,7 +18,8 @@ original's order:
    built by `0x000682e0` and applied by `0x000683a0`: the open of the
    `envelope` `World` row (`engine::sim_tick::ENVELOPE`, outside `SYSTEMS`),
    whose callouts are the build, the apply and the close. The record stays
-   guest bytes; `GUEST_RESERVE` is the stack every guest call keeps clear;
+   guest bytes; after the apply the open builds `TickInput` from it
+   (`players_seam::tick_input`), which rows 1 and 2 read; `GUEST_RESERVE` is the stack every guest call keeps clear;
 3. the run flag, the byte at record `+4` (`RUN_FLAG`). When it is clear the
    phases and the clock step are skipped;
 4. the 27 phases (retail's 29, less the two frame services) of [the sim review](../reviews/2026-11-20-sim.md) section 2.1
@@ -68,7 +69,7 @@ by another subsystem stays a guest call, named in the module's `GUEST_CALLS`:
 | 9 `cluster_visibility` `0x138c10` | `engine/src/tick_phases/cluster_visibility.rs` | the cluster listeners (68 rows at `0x440df4`) and the BSP row reads, named seams |
 | 14 `game_save_update` `0x2268e0` | `engine/src/tick_phases/physics_activity.rs` | the pool refresh `0x226ce0` and merge pass `0x226f80` (they build Havok records), the update `0x228770` and the release `0x2266a0` (in and out of the physics world); a nearest-player kind past its four-entry jump table panics by name |
 | 15 `effects` `0x176e40` | `engine/src/effects_seam/` (a `World` row) | the walk's 17 callouts |
-| 17 `post_game` `0x15ca10` | `sim_game::rounds` under `game_seam::rounds::POST_GAME`, a `World` row; seam in `engine/src/game_seam/rounds.rs` | the round leaves in `game_seam::rounds::GUEST_CALLS` (state change, the ends, the score, the request post, the quiet and loud steps) and the engine's state virtual `+0x90`, a dynamic callee |
+| 17 `post_game` `0x15ca10` | `sim_game::rounds` under `game_seam::rounds::POST_GAME`, a `World` row; seam in `engine/src/game_seam/rounds.rs` | the round leaves in `game_seam::rounds::GUEST_CALLS` (the round reset, the score, the request post, the quiet and loud steps) and the engine's state virtual `+0x90`, a dynamic callee. The state change `0x15fe50`, the last round's end `0x15ba00`, the entity queue `0xb58c0` with the game's end `0xa7810`, the player iterator `0x19f240`, the finish `0x15dd10` with its banking `0x1e97b0` and the results flag `0x162030` are Rust (`sim_game::rounds`, `sim_game::over`, `game_seam::leaves`, the players store) |
 | 18 `players_after` `0x14d8b0` | `crates/rewrites/sim-players/src/system/after.rs`, a `World` row (`engine/src/players_seam/`) | the callees in [sim-world.md](sim-world.md), "Systems": the controls, the hold test, the reply build and send, the fades and entity flags, the player timers, the volume test and the switch, the per-player steps |
 | 19 `state_4f55ec_update` `0x1df500` | `sim_game::rows::timer_step` under `game_seam::rows::TIMERS`, a `World` row; seam in `engine/src/game_seam/timers.rs` | the AI's notice `0x1c9830(a, b, 0, 0)`, the row's callee (`game_seam::rows::AI_NOTICE`), called after each timer that fires |
 | 20 `game_over_check` `0x138e40` | `sim_game::rows::game_over_check` under `game_seam::rows::CHECK`, a `World` row; seam in `engine/src/game_seam/check.rs` | nothing |

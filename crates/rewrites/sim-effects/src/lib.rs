@@ -6,6 +6,8 @@
 //! - [`walk`]: the effect array walk of the phase entry `0x176e40`, in
 //!   retail order, over the pool. `engine::effects_seam` runs it as a
 //!   `World` row, so the driver makes no guest call for the phase.
+//! - [`attachment`]: the delete's salt check, the object forgetting the
+//!   effect.
 //! - [`bodies`]: the alive test `0x1794e0`, the cull `0x179730` and the
 //!   delete `0x1774f0` the walk calls, `async` over hosts whose methods
 //!   are their guest calls.
@@ -16,6 +18,8 @@
 //! - [`object`], [`sound`], [`character`], [`coln`], [`decal`], [`light`]:
 //!   each part's leaf calls and draws, as the switch's `obje`, `snd!`,
 //!   `char`, `coln`, `deca` and `ligh` arms make them.
+//! - [`visibility`]: the cull's cluster and seen tests over the render
+//!   side's globals.
 //! - [`random`]: the shared stream's two draws, run on the guest's x87
 //!   state with the recompiler's x87 helpers.
 //! - [`dispatch`]: what the switch's Rust entry does with each part.
@@ -28,6 +32,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod attachment;
 pub mod bodies;
 pub mod character;
 pub mod coln;
@@ -42,6 +47,7 @@ pub mod rows;
 pub mod scene;
 pub mod sound;
 pub mod table;
+pub mod visibility;
 pub mod walk;
 
 pub use parts::{Part, PartClass};

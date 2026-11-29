@@ -110,7 +110,9 @@ fn doc_entries() -> Vec<u32> {
     for row in section[..end].lines().filter(|l| l.starts_with("| `0x")) {
         let first = row.split('|').nth(1).unwrap();
         for word in first.split('`').filter(|w| w.starts_with("0x")) {
-            out.push(u32::from_str_radix(word.trim_start_matches("0x").split_whitespace().next().unwrap(), 16).unwrap());
+            // An address, then maybe its argument list: `0x1264c0(flags)`.
+            let hex: String = word[2..].chars().take_while(char::is_ascii_hexdigit).collect();
+            out.push(u32::from_str_radix(&hex, 16).unwrap());
         }
     }
     out
@@ -196,6 +198,31 @@ fn the_sound_phase_runs_once_per_tick_number() {
     assert_eq!(t.sounds.counters().ended(Reason::PlayedOut), 1);
     assert_eq!(t.counters()["sound.ended.played_out"], 1);
     assert_eq!(t.outbox.len(), 2, "the start and the end wait for the service");
+}
+
+/// A loop its owner never reaches again is stale to retail's `0x21b0e0` only
+/// in a frame a sound pass ran (`+0x7e`).
+#[test]
+fn a_stale_loop_is_freed_only_after_a_sound_pass_ran() {
+    let t = loop_table();
+    let _ = loop_update(&t, loop_call(0, LOOP_TAG, 0x55, 0, 0, 0.0, 1));
+    let h = lock(&t).sounds.loop_find(LOOP_TAG, 0x55).expect("the owner's loop");
+    let pass = |tick: u32, ran: bool| {
+        let mut g = guest(tick);
+        g.put_u8(GLOBALS + sg::PASS, u8::from(ran));
+        g
+    };
+    // The first check after a start finds it touched; the touch is spent.
+    run_phase(&t, pass(1, true));
+    assert!(lock(&t).sounds.loops().get(h).is_some());
+    // No pass ran (a menu, a pause, a cinematic): nobody could reach it, so it stays.
+    for tick in 2..6 {
+        run_phase(&t, pass(tick, false));
+    }
+    assert!(lock(&t).sounds.loops().get(h).is_some_and(|l| !l.stopping), "no pass, no free");
+    // A pass ran and reached nothing: now it is stale.
+    run_phase(&t, pass(6, true));
+    assert!(lock(&t).sounds.loops().get(h).is_none(), "a pass that missed it frees it");
 }
 
 #[test]
@@ -911,8 +938,8 @@ fn stop_flags_zero_ends_every_sound_unpauses_and_flushes_the_driver() {
 #[test]
 fn stop_flags_with_the_class_rules_keep_what_the_classes_spare() {
     let t = table(Arc::new(Flat(10.0)));
-    // Class 0x20 and a fading sound of class 3 stay; class 0x26, a
-    // playing sound of class 3, and class 4 (fading or playing) end.
+    // Class 0x20, class 0x26 (without bit 6) and a fading sound of class 3
+    // stay; a playing sound of class 3 and class 4 (fading or playing) end.
     let kept = admit_tag(&t, 1, false);
     let fading_kept = admit_tag(&t, 3, true);
     let spared = admit_tag(&t, 2, false);
@@ -924,9 +951,9 @@ fn stop_flags_with_the_class_rules_keep_what_the_classes_spare() {
     {
         let t = lock(&t);
         assert!(t.sounds.get(kept).is_some() && t.sounds.get(fading_kept).is_some());
-        assert!(t.sounds.get(spared).is_none());
+        assert!(t.sounds.get(spared).is_some(), "class 0x26 stays without bit 6");
         assert!(ends.iter().all(|h| t.sounds.get(*h).is_none()));
-        assert_eq!(t.sounds.counters().ended(Reason::Cleared), 4);
+        assert_eq!(t.sounds.counters().ended(Reason::Cleared), 3);
         assert_eq!(t.sounds.get(kept).unwrap().start, 1, "a kept sound's clock restarts");
     }
     assert_eq!(r.guest.u8(GLOBALS + sg::PAUSED), Ok(1), "bit 5 leaves the pause");

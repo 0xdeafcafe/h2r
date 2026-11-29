@@ -6,9 +6,9 @@
 use crate::Player;
 
 /// Bytes of one entry.
-pub const ENTRY_SIZE: usize = 0x5c;
+pub const ENTRY_SIZE: usize = sim_world::ENTRY_BYTES;
 /// Entries in the record, one per player slot.
-pub const ENTRIES: usize = 16;
+pub const ENTRIES: usize = sim_world::ENTRIES;
 /// Where the entries start in the record.
 pub const ENTRY_BASE: u32 = 0xc;
 

@@ -14,6 +14,7 @@
 //! | `e4c50` | `edi` object | |
 //! | `de190` | `eax` object | |
 //! | `dd990` | stack: object, `ret 4` | |
+//! | `dd360` | stack: object, `ret 4` | `al` |
 //!
 //! `dd990` keeps its locals (the output block, the physics record) in guest
 //! frames below the entry's `ESP` ([`BipedHost::frame`]); every call it
@@ -63,6 +64,22 @@
 //! | `ba160` | `eax` object, stack: `&out` | the out block |
 //! | `1e68a0` | `eax` `&record`, `ecx` `&body[+3dc]`, `bl`, ten stack words | the record |
 //! | `1d0870` | `eax` index, `edi` `&out` | the out words |
+//! | `e3380` | stack: object | |
+//! | `e3700` | `eax` object | |
+//! | `30bf0` | `eax` `&vector` | the vector, `xmm0` its length |
+//! | `e01d0` | stack: object, `&record` | `al` |
+//! | `dc5c0` | stack: object, `&out` | the out block |
+//! | `1e5af0` | `eax` `&out`, `ecx` up, `edx` state, stack: forward | the out block |
+//! | `e24f0` | stack: object, `&record`, `&out` | `al` |
+//! | `e0ef0` | stack: object | `al` |
+//! | `e3c90` | `eax` object, stack: `&record`, `&out` | `al` |
+//! | `e40d0`, `e4450` | stack: object, `&record` | |
+//! | `113e40` | `eax` object | `al` |
+//! | `b58c0` | stack: entity, flags | |
+//! | `111650` | stack: object, `&record` | `al` |
+//!
+//! `dd360` keeps its record (three words) and its movement output block in a
+//! guest frame at retail's offsets ([`BipedHost::frame`]).
 
 use guest_layout::entry::{Cx, EntryFuture, EntryResult, GuestCall, Regs, Ret};
 use guest_layout::points;
@@ -75,7 +92,7 @@ use crate::callouts::{Scratch, call};
 pub const LABEL: &str = "biped: typed";
 
 /// The points whose register-level bodies these replace.
-pub const REPLACED: [&points::Point; 7] = [
+pub const REPLACED: [&points::Point; 8] = [
     &points::UNIT_ACTIONS_UPDATE,
     &points::BIPED_ACTION,
     &points::BIPED_TIMER_UPDATE,
@@ -83,6 +100,7 @@ pub const REPLACED: [&points::Point; 7] = [
     &points::BIPED_ANIMATION_STATE_UPDATE,
     &points::BIPED_LOOK_UPDATE,
     &points::BIPED_POST_UPDATE,
+    &points::BIPED_UPDATE,
 ];
 
 const REQUEST: u32 = 0x000e_6900;
@@ -113,6 +131,19 @@ const STUCK_REPORT: u32 = 0x0011_4b60;
 const INPUT_VELOCITY: u32 = 0x000b_a160;
 const PHYSICS_PREPARE: u32 = 0x001e_68a0;
 const BODY_VELOCITY: u32 = 0x001d_0870;
+const SEAT_UPDATE: u32 = 0x000e_3380;
+const SEAT_EXIT: u32 = 0x000e_3700;
+const FACING_UPDATE: u32 = 0x000e_01d0;
+const MOVEMENT_INPUT: u32 = 0x000d_c5c0;
+const MOVE_VECTORS: u32 = 0x001e_5af0;
+const MOVEMENT_STEP: u32 = 0x000e_24f0;
+const STATE3_STEP: u32 = 0x000e_0ef0;
+const STATE3_MOVE: u32 = 0x000e_3c90;
+const AIRBORNE_MOVE: u32 = 0x000e_40d0;
+const WALK_MOVE: u32 = 0x000e_4450;
+const POST_STATE: u32 = 0x0011_3e40;
+const ENTITY_EVENT: u32 = 0x000b_58c0;
+const NORMALIZE: u32 = 0x0003_0bf0;
 const NONE: u32 = u32::MAX;
 
 /// The live host: the guest's memory and guest calls through the entry's
@@ -352,6 +383,51 @@ impl BipedHost for BipedCalls {
     async fn body_velocity(&mut self, index: u32, out: u32) {
         self.go("biped body velocity 1d0870", GuestCall::new(BODY_VELOCITY).eax(index).edi(out)).await;
     }
+
+    async fn seat_update(&mut self, object: u32) {
+        self.go("biped seat update e3380", GuestCall::new(SEAT_UPDATE).args([object])).await;
+    }
+    async fn seat_exit(&mut self, object: u32) {
+        self.go("biped seat exit e3700", GuestCall::new(SEAT_EXIT).eax(object)).await;
+    }
+    async fn normalize(&mut self, vector: u32) -> u32 {
+        self.go("biped normalize 30bf0", GuestCall::new(NORMALIZE).eax(vector)).await.xmm0 as u32
+    }
+    async fn facing_update(&mut self, object: u32, record: u32) -> bool {
+        self.go("biped facing update e01d0", GuestCall::new(FACING_UPDATE).args([object, record])).await.eax as u8 != 0
+    }
+    async fn movement_input(&mut self, object: u32, out: u32) {
+        self.go("biped movement input dc5c0", GuestCall::new(MOVEMENT_INPUT).args([object, out])).await;
+    }
+    async fn move_vectors(&mut self, out: u32, up: u32, state: u32, forward: u32) {
+        let g = GuestCall::new(MOVE_VECTORS).eax(out).ecx(up).edx(state).args([forward]);
+        self.go("biped movement vectors 1e5af0", g).await;
+    }
+    async fn movement_step(&mut self, object: u32, record: u32, out: u32) -> bool {
+        self.go("biped movement step e24f0", GuestCall::new(MOVEMENT_STEP).args([object, record, out])).await.eax as u8 != 0
+    }
+    async fn state3_step(&mut self, object: u32) -> bool {
+        self.go("biped state 3 step e0ef0", GuestCall::new(STATE3_STEP).args([object])).await.eax as u8 != 0
+    }
+    async fn state3_move(&mut self, object: u32, record: u32, out: u32) -> bool {
+        self.go("biped state 3 move e3c90", GuestCall::new(STATE3_MOVE).eax(object).args([record, out])).await.eax as u8 != 0
+    }
+    async fn airborne_move(&mut self, object: u32, record: u32) {
+        self.go("biped airborne move e40d0", GuestCall::new(AIRBORNE_MOVE).args([object, record])).await;
+    }
+    async fn walk_move(&mut self, object: u32, record: u32) {
+        self.go("biped walk move e4450", GuestCall::new(WALK_MOVE).args([object, record])).await;
+    }
+    async fn post_state(&mut self, object: u32) -> bool {
+        self.go("biped post state 113e40", GuestCall::new(POST_STATE).eax(object)).await.eax as u8 != 0
+    }
+    async fn entity_event(&mut self, entity: u32, flags: u32) {
+        self.go("biped entity event b58c0", GuestCall::new(ENTITY_EVENT).args([entity, flags])).await;
+    }
+    async fn unit_animation(&mut self, object: u32, request: u32) -> bool {
+        let g = GuestCall::new(points::UNIT_ANIMATION_STATE.base).args([object, request]);
+        self.go("biped unit animation 111650", g).await.eax as u8 != 0
+    }
 }
 
 /// `e6830 (object: stack 0) -> al`; `ret 4`.
@@ -435,6 +511,20 @@ const CALLS: &[u32] = &[
     INPUT_VELOCITY,
     PHYSICS_PREPARE,
     BODY_VELOCITY,
+    SEAT_UPDATE,
+    SEAT_EXIT,
+    NORMALIZE,
+    FACING_UPDATE,
+    MOVEMENT_INPUT,
+    MOVE_VECTORS,
+    MOVEMENT_STEP,
+    STATE3_STEP,
+    STATE3_MOVE,
+    AIRBORNE_MOVE,
+    WALK_MOVE,
+    POST_STATE,
+    ENTITY_EVENT,
+    points::UNIT_ANIMATION_STATE.base,
 ];
 
 /// `de190 (object: eax)`.
@@ -443,6 +533,14 @@ pub async fn look_update(cx: Cx) -> EntryResult {
     let mut host = BipedCalls::new(cx);
     biped::look::look_update(&mut host, object).await;
     Ok(Ret::new(0, 0))
+}
+
+/// `dd360 (object: stack 0) -> al`; `ret 4`.
+pub async fn update(cx: Cx) -> EntryResult {
+    let object = cx.arg(0)?;
+    let mut host = BipedCalls::new(cx);
+    let did = biped::update::update(&mut host, object).await;
+    Ok(Ret::new(u32::from(did), 4))
 }
 
 /// `dd990 (object: stack 0)`; `ret 4`.
@@ -466,4 +564,5 @@ pub(crate) fn install(b: &mut Builder) {
         .replaces_guest();
     b.raw().implement_async(&points::BIPED_LOOK_UPDATE, LABEL, |cx| -> EntryFuture { Box::pin(look_update(cx)) }).replaces_guest();
     b.raw().implement_async(&points::BIPED_POST_UPDATE, LABEL, |cx| -> EntryFuture { Box::pin(post_update(cx)) }).replaces_guest();
+    b.raw().implement_async(&points::BIPED_UPDATE, LABEL, |cx| -> EntryFuture { Box::pin(update(cx)) }).replaces_guest();
 }

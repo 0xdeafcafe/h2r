@@ -10,6 +10,7 @@ status = "in progress"
 doc = ["engine/sim-rewrite.md", "engine/shadow-exec.md"]
 
 [dependencies]
+logging.workspace = true
 hs.workspace = true
 sim-core = { workspace = true, features = ["override"] }
 simd.workspace = true

@@ -119,17 +119,43 @@ impl Swizzler {
     /// (`z` slices of `y` rows of `x` texels), `bpt` bytes per texel.
     pub fn unswizzle_into(&self, src: &[u8], dst: &mut [u8], bpt: usize) -> Result<(), SwizzleError> {
         self.check(src.len(), dst.len(), bpt)?;
-        let mut o = 0;
-        for z in 0..self.depth {
-            for y in 0..self.height {
-                for x in 0..self.width {
-                    let s = self.index(x, y, z) * bpt;
-                    dst[o..o + bpt].copy_from_slice(&src[s..s + bpt]);
-                    o += bpt;
+        // A texel copy of a run-time length is a `memmove` call per texel;
+        // the common sizes are fixed-length moves the compiler inlines.
+        match bpt {
+            1 => self.unswizzle_n::<1>(src, dst),
+            2 => self.unswizzle_n::<2>(src, dst),
+            4 => self.unswizzle_n::<4>(src, dst),
+            8 => self.unswizzle_n::<8>(src, dst),
+            16 => self.unswizzle_n::<16>(src, dst),
+            _ => {
+                let mut o = 0;
+                for z in 0..self.depth {
+                    for y in 0..self.height {
+                        for x in 0..self.width {
+                            let s = self.index(x, y, z) * bpt;
+                            dst[o..o + bpt].copy_from_slice(&src[s..s + bpt]);
+                            o += bpt;
+                        }
+                    }
                 }
             }
         }
         Ok(())
+    }
+
+    fn unswizzle_n<const B: usize>(&self, src: &[u8], dst: &mut [u8]) {
+        let mut out = dst.chunks_exact_mut(B);
+        for z in 0..self.depth {
+            let zt = self.z[z as usize];
+            for y in 0..self.height {
+                let base = zt | self.y[y as usize];
+                for &xt in &self.x {
+                    let s = (xt | base) as usize * B;
+                    let texel: [u8; B] = src[s..s + B].try_into().unwrap();
+                    out.next().unwrap().copy_from_slice(&texel);
+                }
+            }
+        }
     }
 
     /// Inverse of [`unswizzle_into`](Self::unswizzle_into).

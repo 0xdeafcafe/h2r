@@ -56,12 +56,20 @@ pub struct Row {
     /// language).
     bool_ids: Option<[u32; 2]>,
     picker: bool,
+    /// The values a press offers, of a setting that holds more than its
+    /// screen lets the player choose ([`Screen::offer`]); `None` offers
+    /// every value.
+    offered: Option<&'static [i64]>,
     /// What the list's pane shows while the row is focused.
     help: Option<Help>,
+    /// What the row's own screen says under its list while the row is
+    /// focused ([`Model::description`]); a setting row with none says its
+    /// `Def`'s help.
+    description: Option<&'static str>,
 }
 
 /// A row's pane: a title, a description and a picture (the id of one of
-/// `ui_art::MP_GAMES2`'s PNGs).
+/// `ui_art::SETTINGS`'s PNGs).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Help {
     pub title: &'static str,
@@ -84,7 +92,9 @@ impl Row {
             label: None,
             bool_ids: None,
             picker: false,
+            offered: None,
             help: None,
+            description: None,
         }
     }
 
@@ -94,7 +104,9 @@ impl Row {
             label: None,
             bool_ids: None,
             picker: false,
+            offered: None,
             help: None,
+            description: None,
         }
     }
 
@@ -105,13 +117,21 @@ impl Row {
             label: Some(label),
             bool_ids: None,
             picker: false,
+            offered: None,
             help: None,
+            description: None,
         }
     }
 
     /// The pane the row shows: `title` over `text`, with `art`'s picture.
     pub fn help(mut self, title: &'static str, text: &'static str, art: &'static str) -> Row {
         self.help = Some(Help { title, text, art });
+        self
+    }
+
+    /// What the row's screen says under its list while the row is focused.
+    pub fn describe(mut self, text: &'static str) -> Row {
+        self.description = Some(text);
         self
     }
 
@@ -133,6 +153,9 @@ pub struct Screen {
     pub id: &'static str,
     pub title: &'static str,
     rows: Vec<Row>,
+    /// The picture beside its list: the id of one of `ui_art::SETTINGS`'s
+    /// PNGs ([`Model::picture_image`]).
+    picture: Option<&'static str>,
 }
 
 impl Screen {
@@ -141,7 +164,14 @@ impl Screen {
             id,
             title: id,
             rows: Vec::new(),
+            picture: None,
         }
+    }
+
+    /// The picture beside the screen's list (`ui_art::SETTINGS`'s `art`).
+    pub fn picture(mut self, art: &'static str) -> Screen {
+        self.picture = Some(art);
+        self
     }
 
     pub fn title(mut self, t: &'static str) -> Screen {
@@ -156,13 +186,21 @@ impl Screen {
 
     /// A row for every `User` setting whose menu names this screen, in
     /// menu order.
-    pub fn rows_from_settings(mut self, defs: &[&'static Def]) -> Screen {
+    pub fn rows_from_settings(self, defs: &[&'static Def]) -> Screen {
+        let menu = self.id;
+        self.rows_from_menu(defs, menu)
+    }
+
+    /// A row for every `User` setting whose menu names `menu`, in menu
+    /// order: a page of a menu that has several (Video's Display page
+    /// takes the `video` settings).
+    pub fn rows_from_menu(mut self, defs: &[&'static Def], menu: &str) -> Screen {
         let mut mine: Vec<_> = defs
             .iter()
             .filter(|d| d.tier == Tier::User)
             .filter_map(|d| {
                 d.menu
-                    .filter(|m| m.screen == self.id)
+                    .filter(|m| m.screen == menu)
                     .map(|m| (m.order, d.key))
             })
             .collect();
@@ -172,12 +210,38 @@ impl Screen {
         self
     }
 
+    /// What each setting's row says under the list when it has the focus:
+    /// `(key, text)` pairs; a key with no row here is skipped.
+    pub fn describe(mut self, texts: &[(&str, &'static str)]) -> Screen {
+        for row in &mut self.rows {
+            if let RowKind::Setting(k) = row.kind
+                && let Some((_, text)) = texts.iter().find(|(key, _)| *key == k)
+            {
+                row.description = Some(*text);
+            }
+        }
+        self
+    }
+
     /// Open the value picker when the player chooses this setting's row.
     pub fn with_picker(mut self, key: &str) -> Screen {
         if let Some(row) = self.rows.iter_mut().find(|r| {
             matches!(r.kind, RowKind::Setting(k) if k == key)
         }) {
             row.picker = true;
+        }
+        self
+    }
+
+    /// A press on setting `key`'s row chooses among `values` only (a
+    /// stepped row goes round them, a picker lists them): the setting holds
+    /// values this screen does not offer, such as a Graphics row's whose
+    /// stage is not built. A value the row already holds stays shown.
+    pub fn offer(mut self, key: &str, values: &'static [i64]) -> Screen {
+        if let Some(row) = self.rows.iter_mut().find(|r| {
+            matches!(r.kind, RowKind::Setting(k) if k == key)
+        }) {
+            row.offered = Some(values);
         }
         self
     }
@@ -361,6 +425,15 @@ impl Model {
                 }
             }
         }
+        // A screen's rows say something under its list; a retail list we
+        // extend has no place for it.
+        let described: Vec<&'static str> = m
+            .screens
+            .iter()
+            .flat_map(|s| s.rows.iter())
+            .filter_map(|r| m.description_text(r))
+            .collect();
+        texts.extend(described.into_iter().map(String::from));
         let mut free = ranges.iter().flat_map(|r| r.clone());
         let room: usize = ranges.iter().map(|r| r.len()).sum();
         for t in texts {
@@ -435,6 +508,33 @@ impl Model {
             (None, RowKind::Open(id)) => self.screen(id).map_or(id, |s| s.title),
             (None, RowKind::Page(_)) => "Settings",
         }
+    }
+
+    /// What row `r` says under its screen's list: its own description,
+    /// else its setting's help.
+    fn description_text(&self, r: &Row) -> Option<&'static str> {
+        r.description.or_else(|| match r.kind {
+            RowKind::Setting(k) => self.store.def(k).map(|d| d.help),
+            RowKind::Open(_) | RowKind::Page(_) => None,
+        })
+    }
+
+    /// The string id of what row `index` of our screen `list` says under
+    /// the list when it has the focus; `None` for a row with nothing to
+    /// say and for a retail list's rows. Takes no lock.
+    pub fn description(&self, list: List, index: i16) -> Option<u32> {
+        let List::Screen(_) = list else {
+            return None;
+        };
+        let text = self.description_text(self.row(list, index)?)?;
+        Some(self.id(text)).filter(|id| *id != 0)
+    }
+
+    /// The image of the `settings` bitmap screen `id` shows beside its
+    /// list (`ui_art::SETTINGS`); `None` for a screen with no picture.
+    pub fn picture_image(&self, id: &str) -> Option<u16> {
+        let art = self.screen(id)?.picture?;
+        u16::try_from(crate::ui_art::SETTINGS.image(art)?).ok()
     }
 
     pub fn screen(&self, id: &str) -> Option<&Screen> {
@@ -546,7 +646,7 @@ impl Model {
         Some(PaneHelp {
             title: self.id(h.title),
             description: self.id(h.text),
-            image: crate::ui_art::MP_GAMES2.image(h.art),
+            image: crate::ui_art::SETTINGS.image(h.art),
         })
     }
 
@@ -596,7 +696,16 @@ impl Model {
                     .collect();
                 (choices, resolution::help(native))
             } else {
-                let choices = def.values().into_iter().map(|v| (v, def.label(v))).collect();
+                let offered = |v: &Value| {
+                    row.offered
+                        .is_none_or(|o| v.as_int().is_some_and(|i| o.contains(&i)))
+                };
+                let choices = def
+                    .values()
+                    .into_iter()
+                    .filter(|v| offered(v) || *v == state.shown)
+                    .map(|v| (v, def.label(v)))
+                    .collect();
                 (choices, def.help.into())
             };
             let current = choices.iter().position(|(v, _)| *v == state.shown).unwrap_or(0);
@@ -611,7 +720,16 @@ impl Model {
                 return Chosen::Open(screen);
             }
         }
-        Chosen::Stepped(change_message(def, self.store.step(key)))
+        let stepped = match row.offered {
+            Some(values) if !values.is_empty() => {
+                let now = self.store.state(key).and_then(|s| s.shown.as_int());
+                let at = now.and_then(|n| values.iter().position(|v| *v == n));
+                let next = values[at.map_or(0, |i| (i + 1) % values.len())];
+                self.store.set(key, Value::Int(next))
+            }
+            _ => self.store.step(key),
+        };
+        Chosen::Stepped(change_message(def, stepped))
     }
 }
 
@@ -763,6 +881,78 @@ mod tests {
             0..100,
         );
         assert!(r.err().unwrap().contains("string ids"));
+    }
+
+    /// A screen's rows say something under the list: a row's own words,
+    /// else its setting's help; a row that opens a screen says what it was
+    /// given; a retail list's rows say nothing.
+    #[test]
+    fn a_row_has_a_description_for_its_own_screen() {
+        const FPS_WORDS: &str = "How often the picture is drawn.";
+        const OPEN_WORDS: &str = "Opens the other page.";
+        let store = Arc::new(Store::defaults(ALL));
+        let video = Screen::new("video")
+            .rows_from_settings(&store.defs())
+            .describe(&[(FPS.key, FPS_WORDS), ("no.such.key", "Never shown.")])
+            .row(Row::open("more").describe(OPEN_WORDS))
+            .row(Row::page("Page", 7));
+        let more = Screen::new("more")
+            .rows_from_menu(&store.defs(), "video")
+            .picture("picture-video");
+        let m = Model::new(
+            store,
+            vec![video, more],
+            vec![extend(List::Controls, 6).row(Row::open("video").describe("Not shown."))],
+            0x100..0x200,
+        )
+        .unwrap();
+        let said = |list, row| m.description(list, row).map(|id| text(&m, id).to_owned());
+        let video = List::Screen("video");
+        assert_eq!(said(video, 1).as_deref(), Some(FPS_WORDS));
+        assert_eq!(said(video, 2).as_deref(), Some(FOV.help), "its setting's help");
+        assert_eq!(said(video, 5).as_deref(), Some(OPEN_WORDS));
+        assert_eq!(said(video, 6), None, "a page row given no words");
+        assert_eq!(said(video, 7), None, "no such row");
+        assert_eq!(said(List::Controls, 6), None, "a retail list has no place for it");
+        assert!(!m.strings().iter().any(|(_, t)| t == "Never shown." || t == "Not shown."));
+        // The same settings on another page, by their menu's name.
+        let kinds = |l| m.rows(l).iter().map(|r| r.kind.clone()).collect::<Vec<_>>();
+        assert_eq!(kinds(List::Screen("more")), kinds(video)[..5]);
+        assert_eq!(said(List::Screen("more"), 1).as_deref(), Some(FPS.help));
+        // A screen's picture is an image of the `settings` bitmap.
+        assert_eq!(
+            m.picture_image("more"),
+            crate::ui_art::SETTINGS.image("picture-video").map(|i| i as u16)
+        );
+        assert!(m.picture_image("more").is_some());
+        assert_eq!(m.picture_image("video"), None);
+        assert_eq!(m.picture_image("nope"), None);
+    }
+
+    /// A row that offers some of its setting's values steps round those
+    /// only, and from a value it does not offer goes to the first.
+    #[test]
+    fn a_row_steps_round_the_values_it_offers() {
+        use crate::graphics_options::SHADOWS;
+        let store = Arc::new(Store::defaults(&crate::setting_defs::defs()));
+        let page = Screen::new("page")
+            .row(Row::setting(SHADOWS.key))
+            .offer(SHADOWS.key, &[0, 1])
+            .offer("no.such.key", &[7]);
+        let m = Model::new(Arc::clone(&store), vec![page], vec![], 0x100..0x200).unwrap();
+        let row = m.row(List::Screen("page"), 0).unwrap().clone();
+        let held = || store.get(SHADOWS.key).and_then(Value::as_int);
+        let shown = || text(&m, m.texts(&row)[1].1).to_owned();
+        assert_eq!((held(), shown().as_str()), (Some(0), "Retail"));
+        assert!(matches!(m.press(&row), Chosen::Stepped(_)));
+        assert_eq!((held(), shown().as_str()), (Some(1), "High"));
+        m.press(&row);
+        assert_eq!(held(), Some(0), "never Ultra, which the page does not offer");
+        // Ultra from a file or `h2 settings set`: shown, and a press leaves it.
+        store.set(SHADOWS.key, Value::Int(2)).unwrap();
+        assert_eq!(shown(), "Ultra");
+        m.press(&row);
+        assert_eq!(held(), Some(0));
     }
 
     /// A row as one line for the in-game items: label, then value; a

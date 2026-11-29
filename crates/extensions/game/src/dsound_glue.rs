@@ -38,12 +38,13 @@ fn voice_levels(
             "audio.voices takes no params",
         ));
     }
-    let (rows, distance_reverb, reverb_active) = {
+    let (rows, distance_reverb, reverb_active, objects) = {
         let m = mixer.lock().unwrap_or_else(|e| e.into_inner());
         (
             m.voice_levels(),
             m.distance_reverb(),
             m.reverb().is_some_and(|e| !e.is_silent()),
+            m.object_assignments(),
         )
     };
     let tracks = sim_bridge::sim_sound::entries::track_voices();
@@ -80,7 +81,10 @@ fn voice_levels(
         })
     }).collect::<Vec<_>>();
     Ok(
-        json!({ "distance_reverb": distance_reverb, "reverb_active": reverb_active, "voices": voices }),
+        json!({
+            "distance_reverb": distance_reverb, "reverb_active": reverb_active,
+            "objects": objects, "voices": voices
+        }),
     )
 }
 
@@ -251,6 +255,9 @@ impl audio::sink::AudioSink for BoxedSink {
     }
     fn stats(&self) -> audio::sink::SinkStats {
         self.0.stats()
+    }
+    fn object_slots(&self) -> usize {
+        self.0.object_slots()
     }
     fn maintain(&mut self) {
         self.0.maintain()
@@ -605,6 +612,18 @@ mod tests {
         assert!((spatial["distance_gain"].as_f64().unwrap() - 0.2).abs() < 1e-6);
         assert_eq!(spatial["cone_gain"], 1.0);
         assert!((voices[1]["applied_gain"].as_f64().unwrap() - 0.2).abs() < 1e-6);
+        // A stereo output has no object slots; on a spatial one the fed,
+        // positioned bus holds the first.
+        assert_eq!(result["objects"], json!([]));
+        {
+            let mut m = m.lock().unwrap();
+            m.set_object_slots(2);
+            let mut wide = vec![0.0; 2 * m.frame_width()];
+            m.render_wide(&mut wide, None);
+        }
+        let result = voice_levels(&m, json!({})).unwrap();
+        let bus = result["voices"][1]["id"].clone();
+        assert_eq!(result["objects"], json!([bus, null]));
     }
 
     #[cfg(feature = "local-io")]

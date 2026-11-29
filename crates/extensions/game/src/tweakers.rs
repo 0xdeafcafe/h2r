@@ -554,7 +554,7 @@ const PICTURE_SEARCH: u32 = 8;
 const BITMAP_WIDGET: u32 = 8;
 
 /// What our Settings row's pane shows: the texts (`Model::text` of its ids)
-/// and the `mp_games2` image index.
+/// and the image of the `settings` bitmap (`ui_art::SETTINGS`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SettingsPane {
     pub title: String,
@@ -572,11 +572,8 @@ pub struct SettingsPane {
 pub const SETTINGS_DESCRIPTION_BLOCK: u16 = 0;
 pub const SETTINGS_TITLE_BLOCK: u16 = 1;
 /// The image of the `settings` bitmap Game Variants' pane shows: the widget
-/// of that image is the one retargeted.
+/// whose block names that image is the panel picture.
 pub const SETTINGS_PANE_IMAGE: i16 = 1;
-/// Where the retargeted picture's block copy goes (one per open screen).
-pub const PICTURE_COPIES: u32 = 0xa2f3_1000;
-const PICTURE_COPY_SLOTS: u32 = 8;
 
 /// One of our Settings rows' pane, for `layout_glue`'s pane hook: Game
 /// Variants' pane through `original` (same call as [`pane`]), then our
@@ -584,8 +581,11 @@ const PICTURE_COPY_SLOTS: u32 = 8;
 /// [`SETTINGS_TITLE_BLOCK`] and our picture on the panel's bitmap. The texts
 /// are written into the widgets' buffers (`list_class::write_literal`): the
 /// lookup `TEXT_SET` goes through left them empty on this screen. The
-/// picture widget keeps its place; its block is a copy naming `mp_games2`
-/// (the bitmap Quick Options' picture uses), as `settings` has two images.
+/// picture widget keeps its place and its block: our pictures are images
+/// of the same `settings` bitmap, appended after its two
+/// (`ui_art::SETTINGS`), so only the widget's image index changes
+/// (`list_class::set_image`). In a map without them the index is past the
+/// bitmap's images and Game Variants' picture stays.
 pub async fn settings_pane(
     cx: Cx,
     pane: SettingsPane,
@@ -611,49 +611,35 @@ pub async fn settings_pane(
         }
     }
     if let Some(image) = pane.image.and_then(|i| u16::try_from(i).ok()) {
-        let handle = cx
-            .call(
-                GuestCall::new(points::SCREEN_TAG_BY_ID.base)
-                    .args([crate::ui_kit::dialog::QUICK_OPTIONS_SCREEN_ID as u32]),
-            )
-            .await?
-            .eax;
-        let datum = cx.read(|m| {
-            list_class::picture_block(m, handle, &crate::ui_kit::dialog::QUICK_PICTURE)
-                .map(|b| list_class::block_bitmap(&b))
-        });
         let mut shown = false;
-        match datum {
-            Ok(datum) => {
-                let scratch = PICTURE_COPIES + ((screen >> 8) % PICTURE_COPY_SLOTS) * 0x40;
-                for index in 0..PICTURE_SEARCH {
-                    let widget = cx
-                        .call(
-                            GuestCall::new(points::ITEM_TEXT.base)
-                                .ecx(screen)
-                                .args([BITMAP_WIDGET, index, 0]),
-                        )
-                        .await?
-                        .eax;
-                    if widget == 0 {
-                        continue;
-                    }
-                    shown = cx.write(|m| {
-                        let block = m.u32(widget.wrapping_add(list_class::WIDGET_BLOCK))?;
-                        if block == 0 || list_class::block_image(m, block)? != SETTINGS_PANE_IMAGE {
-                            return Ok(false);
-                        }
-                        list_class::retarget_picture(m, widget, datum, image, scratch)
-                    })?;
-                    if shown {
-                        break;
-                    }
-                }
+        for index in 0..PICTURE_SEARCH {
+            let widget = cx
+                .call(
+                    GuestCall::new(points::ITEM_TEXT.base)
+                        .ecx(screen)
+                        .args([BITMAP_WIDGET, index, 0]),
+                )
+                .await?
+                .eax;
+            if widget == 0 {
+                continue;
             }
-            Err(why) => logging::info!(target: "settings_pane", "no mp_games2 reference: {why}"),
+            shown = cx.write(|m| {
+                let block = m.u32(widget.wrapping_add(list_class::WIDGET_BLOCK))?;
+                if block == 0 || list_class::block_image(m, block)? != SETTINGS_PANE_IMAGE {
+                    return Ok(false);
+                }
+                list_class::set_image(m, widget, image)
+            })?;
+            if shown {
+                break;
+            }
         }
         if !shown {
-            once(&SETTINGS_PICTURE_MISSING, "settings pane: no picture widget took our image");
+            once(
+                &SETTINGS_PICTURE_MISSING,
+                &format!("settings pane: the settings bitmap has no image {image}; Game Variants' picture stays"),
+            );
         }
     }
     Ok(Ret::new(0, 4))

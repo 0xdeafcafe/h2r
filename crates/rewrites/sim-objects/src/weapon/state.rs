@@ -164,6 +164,7 @@ async fn animation<H: WeaponHost>(host: &mut H, body: &mut ObjectRecord, frame: 
         && body.b16(at.wrapping_add(6)) != 0xffff
         && body.b8(at.wrapping_add(0x12)) & 1 != 0
         && body.b8(at.wrapping_add(0x11)) & 9 == 0
+        && graph != 0
         && (host.read16(graph.wrapping_add(0x14)) as i16) > 1
     {
         frame.set(Frame::RESULT, 1);

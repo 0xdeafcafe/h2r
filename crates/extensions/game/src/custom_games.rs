@@ -753,14 +753,14 @@ const BITMAP_DATUM: u32 = 0x1c;
 const BITMAP_IMAGES: u32 = 0x44;
 
 /// The pictures of the panes with their own art: images appended after
-/// retail's 0 to 5 in the bitmap
+/// retail's 0 to 7 in the bitmap
 /// `ui\screens\game_shell\xbox_live\xbox_live_main_menu\xbox_live`, in the
-/// order clankermatch 6, coop 7, forge 8, firefight 9, browser 10, mods 11.
+/// order clankermatch 8, coop 9, forge 10, firefight 11, browser 12, mods 13.
 /// Each index is the retail count plus the id's position in
 /// [`crate::ui_art::XBOX_LIVE_IDS`], the order the UI package's
 /// `bitmap-images` item appends the PNGs in.
 /// Custom Games keeps retail's picture (not listed). Firefight has no pane
-/// yet; its image 9 is reserved. Mods is retail's Content Download pane
+/// yet; its image 11 is reserved. Mods is retail's Content Download pane
 /// ([`RETAIL_DOWNLOAD_ROW`]), its picture changed only while the Mods row
 /// is on.
 const PANE_PICTURES: [(i16, i16); 5] = [
@@ -1576,30 +1576,30 @@ mod tests {
         images(&m)
     }
 
-    /// Each added pane names its own image, appended after retail's six;
+    /// Each added pane names its own image, appended after retail's eight;
     /// Custom Games keeps retail's picture, and only the picture block moves.
     #[test]
     fn each_added_pane_shows_its_own_picture() {
-        let got = extended(Some(12), true);
+        let got = extended(Some(14), true);
         // Retail panes 0 to 2 keep their own; the other block is never touched.
         assert_eq!(&got[..3], &[(0, 0), (1, 1), (2, 2)]);
         // Mods is retail's pane 3, with the Mods row on.
-        assert_eq!(got[RETAIL_DOWNLOAD_ROW as usize], (11, 3));
+        assert_eq!(got[RETAIL_DOWNLOAD_ROW as usize], (13, 3));
         for (pane, image) in [
-            (CLANKERMATCH_PANE, 6),
-            (COOP_PANE, 7),
-            (FORGE_PANE, 8),
-            (BROWSER_PANE, 10),
+            (CLANKERMATCH_PANE, 8),
+            (COOP_PANE, 9),
+            (FORGE_PANE, 10),
+            (BROWSER_PANE, 12),
         ] {
             assert_eq!(got[pane as usize], (image, 2), "pane {pane}");
         }
         // Custom Games is the Custom Game pane's own.
         assert_eq!(got[CUSTOM_GAMES_PANE as usize], (2, 2));
         // Without the Mods row, pane 3 is retail's.
-        assert_eq!(extended(Some(12), false)[3], (3, 3));
+        assert_eq!(extended(Some(14), false)[3], (3, 3));
         // The table's images are all different and appended after retail's.
         let mut seen: Vec<i16> = PANE_PICTURES.iter().map(|&(_, i)| i).collect();
-        assert!(seen.iter().all(|&i| i >= 6));
+        assert!(seen.iter().all(|&i| i >= crate::ui_art::XBOX_LIVE_RETAIL_IMAGES));
         seen.sort();
         seen.dedup();
         assert_eq!(seen.len(), PANE_PICTURES.len());
@@ -1609,8 +1609,8 @@ mod tests {
     /// the Custom Game picture's, never an index the bitmap lacks.
     #[test]
     fn a_picture_past_the_bitmaps_images_falls_back() {
-        // Retail's six images: every added pane shows the Custom Game's (2).
-        for count in [Some(6), None] {
+        // Retail's eight images: every added pane shows the Custom Game's (2).
+        for count in [Some(8), None] {
             let got = extended(count, true);
             for pane in [CLANKERMATCH_PANE, COOP_PANE, FORGE_PANE, BROWSER_PANE, CUSTOM_GAMES_PANE] {
                 assert_eq!(got[pane as usize].0, 2, "pane {pane}, {count:?}");
@@ -1619,10 +1619,10 @@ mod tests {
             assert_eq!(got[3].0, 3);
         }
         // Some images made: those in range show, the rest fall back.
-        let got = extended(Some(9), true);
-        assert_eq!(got[CLANKERMATCH_PANE as usize].0, 6);
-        assert_eq!(got[COOP_PANE as usize].0, 7);
-        assert_eq!(got[FORGE_PANE as usize].0, 8);
+        let got = extended(Some(11), true);
+        assert_eq!(got[CLANKERMATCH_PANE as usize].0, 8);
+        assert_eq!(got[COOP_PANE as usize].0, 9);
+        assert_eq!(got[FORGE_PANE as usize].0, 10);
         assert_eq!(got[BROWSER_PANE as usize].0, 2);
         assert_eq!(got[3].0, 3);
     }

@@ -373,19 +373,14 @@ dressing plus a biped's fields, a parent of each type reached directly
 or through a link flagged bit 26, and the counters, flags and animation
 names the tests read; and the type update dispatcher over a biped), which
 compare the float state at every callout like every root. Field names
-are ours and **L**. The module header (`engine::sim_objects::biped`)
-records `dd360`'s frame, the registers kept across calls and the order of
-the calls; each body's doc comment records its own.
-
-**Frame of `dd360`.** `sub esp, 16c`, then `ebp`, `esi`, `edi` pushed;
-`ebx` is pushed only once the biped has a physics component (body `+b4`),
-so the early return pops three registers and every site after the first
-is at `esp` four bytes lower. The definition at `[S+14]` and the
-animation block at `[S+24]` are overwritten on the seated path (the
-`fistp` out and its float spill), so the body reads them where retail
-does and nowhere else. The record at `[S+18..20]` is built from two
-words read from the instructions at `dd3df` and `dd3e7`; under a biped
-parent its second word is computed from two more (`dd51f`, `dd524`).
+are ours and **L**. The biped update `dd360` is typed
+(`sim_objects::biped::update` over `BipedHost`, entered through
+`sim_bridge::sim_biped::update`): its module doc records the order of the
+calls and the record and out block it keeps in a guest frame at retail's
+offsets, and `sim-bridge/tests/unit_differential.rs`
+(`the_biped_update_matches_lifted`) compares it with the lifted original.
+The bodies below are the leaves the register-level trees still fuse
+(`sim_objects::biped`); each body's doc comment records its own.
 
 **Flags and floats.** Every body reproduces the arithmetic flags at
 every transfer from the last instruction that sets them (rule 3),
@@ -403,13 +398,12 @@ slot, so `ecx` returns that float on the paths that call `e4d90`.
 marker is found the values are whatever earlier frames left there, and
 the bodies make every stack store retail makes so they match.
 
-**Callees** that stay callouts, with the bytes `ret` pops: `e3700`,
-`e5930`, `1faf30`, `e6900`, `10f820`, `de080` (0); `e3380`, `e0ef0`,
-`bfa40` (4); `e01d0`, `dc5c0`, `e3c90`, `e40d0`, `e4450` (8); `e24f0`,
-`e4d90` (`c`); `10f430` (`1c`); and the shared `1e5af0` (4),
-`b58c0` (8), `b8d30` (`c`), `30bf0`, `113e40` (0). Fused bodies in the
-tree: `bba20`, `ba1d0` (slice 4), `cba50` (slice 6a), `111650` (slice
-6c) and `e6830`.
+**Callees** of the typed update that stay host callouts (`BipedHost`), with
+the bytes `ret` pops: `e3700`, `e5930`, `1faf30`, `e6900`, `10f820`, `de080`,
+`113e40`, `30bf0` (0); `e3380`, `e0ef0`, `bfa40` (4); `e01d0`, `dc5c0`,
+`e3c90`, `e40d0`, `e4450`, `b58c0`, `111650` (8); `e24f0`, `e4d90` (`c`);
+`10f430` (`1c`); and the shared `1e5af0` (4), `b8d30` (`c`). `bba20`,
+`ba1d0`, `cba50` and `111650` are bodies elsewhere in the tree.
 
 **A split block.** Function discovery takes `de336`, the look update's
 third clamp step, for a function start (`h2 analyze --explain de336`:

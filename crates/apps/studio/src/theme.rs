@@ -2,11 +2,17 @@
 //! small rounding, roomy spacing) and the bundled fonts, Inter for text
 //! and a Lucide subset for icons (`assets/fonts`, OFL and ISC licensed),
 //! and Dear ImGui's own ProggyVector for code.
+//!
+//! The web build (feature `web` without `native`) takes this module with
+//! the pieces over native-only types left out, so much of it goes unused
+//! there.
+#![cfg_attr(not(feature = "native"), allow(dead_code))]
 use dear_imgui_rs::{
     ChildFlags, Context, FontConfig, FontId, FontSource, StbTrueTypeFontData, Style, StyleColor,
     StyleVar, TreeNodeFlags, Ui, WindowFlags,
 };
 
+#[cfg(feature = "native")]
 use crate::play::LinkTone;
 
 /// Text size in logical points. Dear ImGui 1.92 rasterises at the
@@ -207,6 +213,7 @@ pub(crate) fn team_color(team: i64) -> [u8; 3] {
         .unwrap_or(NEUTRAL_COLOR)
 }
 
+#[cfg(feature = "native")]
 pub(crate) fn placement_color(kind: scenario_edit::BlockKind, team: Option<i64>) -> [f32; 3] {
     use scenario_edit::BlockKind::*;
     if let Some(team) = team {
@@ -231,6 +238,7 @@ pub(crate) fn placement_color(kind: scenario_edit::BlockKind, team: Option<i64>)
 pub(crate) const LABEL_DISTANCE: f32 = 40.0;
 pub(crate) const LABEL_OFFSET: [f32; 2] = [7.0, -18.0];
 
+#[cfg(feature = "native")]
 /// Colours shared by the viewport's layers and the Show legend.
 pub fn layer_color(id: scenario_edit::layers::LayerId) -> [f32; 3] {
     use scenario_edit::layers::LayerId;
@@ -260,6 +268,7 @@ pub fn layer_color(id: scenario_edit::layers::LayerId) -> [f32; 3] {
     }
 }
 
+#[cfg(feature = "native")]
 /// The playtest layers' colours: heat in red and violet, spawns graded
 /// green to red by the layer itself (this is its base), traffic and flow
 /// in blues, the lines in gold and white.
@@ -304,6 +313,7 @@ pub fn sector_color(flags: u16, floor: bool) -> [f32; 3] {
 /// grey-blue beside the layer's blue.
 pub const BOT_OUT_OF_MAP: [f32; 3] = [0.3, 0.32, 0.42];
 
+#[cfg(feature = "native")]
 /// A bot link's colour by how it is crossed.
 pub fn bot_link_color(kind: scenario_edit::nav_view::BotLinkKind) -> [f32; 3] {
     use scenario_edit::nav_view::BotLinkKind;
@@ -318,6 +328,7 @@ pub fn bot_link_color(kind: scenario_edit::nav_view::BotLinkKind) -> [f32; 3] {
     }
 }
 
+#[cfg(feature = "native")]
 /// A superbounce or crouch spot's colour by what the files say of it.
 pub fn spot_color(state: scenario_edit::nav_view::SpotState) -> [f32; 3] {
     use scenario_edit::nav_view::SpotState;
@@ -331,6 +342,7 @@ pub fn spot_color(state: scenario_edit::nav_view::SpotState) -> [f32; 3] {
     }
 }
 
+#[cfg(feature = "native")]
 /// A trigger volume box's colour as each of its kinds.
 pub fn volume_color(kind: scenario_edit::volumes::VolumeKind) -> [f32; 3] {
     use scenario_edit::volumes::VolumeKind;
@@ -378,6 +390,7 @@ pub const TOOL_GROUP_GAP: f32 = 12.0;
 pub const TOOL_POPOVER_LABEL: f32 = 90.0;
 pub const TOOL_POPOVER_SLIDER: f32 = 180.0;
 
+#[cfg(feature = "native")]
 pub fn link_colour(tone: LinkTone) -> [f32; 4] {
     match tone {
         LinkTone::Idle => DIM,
@@ -408,6 +421,7 @@ pub const SCRIPT_FRAME: [f32; 4] = RAISED;
 /// The script editor's highlight on each use of the name at the cursor.
 pub const SCRIPT_MARK: [f32; 4] = rgba(255, 255, 255, 0.08);
 
+#[cfg(feature = "native")]
 /// A semantic token's colour in the script editor.
 pub fn token_colour(kind: rules::ide::TokenKind) -> [f32; 4] {
     use rules::ide::TokenKind as K;
@@ -439,6 +453,7 @@ pub fn severity_colour(severity: &str) -> [f32; 4] {
     }
 }
 
+#[cfg(feature = "native")]
 /// The script reload row's colour (`app::rules_edit::Tone`).
 pub fn reload_colour(tone: crate::app::rules_edit::Tone) -> [f32; 4] {
     use crate::app::rules_edit::Tone;
@@ -496,6 +511,7 @@ pub fn chip(ui: &Ui, colour: [f32; 4], text: &str, id: &str) -> bool {
     clicked
 }
 
+#[cfg(feature = "native")]
 pub fn link_badge(ui: &Ui, tone: LinkTone, text: &str) {
     let colour = link_colour(tone);
     let [w, h] = ui.calc_text_size(text);

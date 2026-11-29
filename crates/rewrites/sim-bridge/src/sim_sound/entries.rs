@@ -77,6 +77,8 @@ mod sg {
     pub const ON: [u32; 3] = [0x78, 0x79, 0x7a];
     pub const PAUSED: u32 = 0x7b;
     pub const BUSY: u32 = 0x7d;
+    /// Set by the object and dialogue sound passes (`0x18c121`, `0x22f843`, `0x248500`), cleared by the frame (`0x125d0e`): a pass that could reach loops ran.
+    pub const PASS: u32 = 0x7e;
     pub const PAUSE_TIME: u32 = 0x80;
     pub const LISTENERS: u32 = 0x88;
     pub const LISTENER: u32 = 0x48;
@@ -420,6 +422,22 @@ fn draws_between(before: u32, after: u32) -> u64 {
     1024
 }
 
+/// Whether a sound pass ran since the last check, clearing the flag the
+/// replaced frame (`0x125d0e`) would. An unreadable flag counts as a pass.
+fn take_sound_pass(m: &mut dyn GuestMemory) -> bool {
+    let Some(at) = m.u32(points::SOUND_GLOBALS.base).ok().filter(|&g| g != 0).map(|g| g.wrapping_add(sg::PASS)) else {
+        return true;
+    };
+    match m.u8(at) {
+        Ok(0) => false,
+        Ok(_) => {
+            let _ = m.set_u8(at, 0);
+            true
+        }
+        Err(_) => true,
+    }
+}
+
 fn sound_on(m: &dyn GuestMemory) -> bool {
     m.u32(points::SOUND_GLOBALS.base)
         .ok()
@@ -531,6 +549,7 @@ pub async fn phase(cx: &Cx, table: &Shared) -> EntryResult {
 impl Table {
     /// `step_loops`, then `step`, with the guest's seed word as the RNG.
     fn step_phase(&mut self, host: &mut GuestUnits<'_>, tick: u32) {
+        let pass = take_sound_pass(host.memory());
         let mem: &dyn GuestMemory = host.memory();
         let Ok((at, before)) = seed_at(mem).and_then(|at| Ok((at, mem.u32(at)?))) else {
             self.ledger.refused_unreadable += 1;
@@ -558,7 +577,15 @@ impl Table {
             None => &guest_levels,
         };
         if levels.refused().is_none() {
-            self.sounds.free_unrefreshed_loops();
+            // Retail frees stale loops only in a frame an object or dialogue
+            // sound pass ran (`0x125c30` passes `+0x7e` to `0x21b0e0`, whose
+            // test is at `0x21b14d`), and only then moves the frame stamp on
+            // (`0x125cfa`). Without a pass nothing could have reached a loop,
+            // so none is stale: a menu, a pause or a cinematic that runs no
+            // pass keeps its music.
+            if pass {
+                self.sounds.free_unrefreshed_loops();
+            }
             self.sounds.step_loops(&mut rng, tags, levels, tick);
         }
         self.ledger.level_faults += guest_levels.faults.get();

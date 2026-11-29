@@ -45,3 +45,16 @@ pub fn with_objects<R>(a: &Access<'_>, f: impl FnOnce(&ObjectTable) -> R) -> R {
     let table = shared.lock().unwrap_or_else(|e| e.into_inner());
     f(&table)
 }
+
+/// The objects table, to write: the row declares `writes` of the objects
+/// store. No borrow outlives the call.
+pub fn with_objects_mut<R>(a: &mut Access<'_>, f: impl FnOnce(&mut ObjectTable) -> R) -> R {
+    let row = a.row();
+    let shared: Arc<Mutex<ObjectTable>> = a
+        .write(StoreId::Objects)
+        .held::<Arc<Mutex<ObjectTable>>>()
+        .unwrap_or_else(|| panic!("row {row}: the world holds no objects store"))
+        .clone();
+    let mut table = shared.lock().unwrap_or_else(|e| e.into_inner());
+    f(&mut table)
+}

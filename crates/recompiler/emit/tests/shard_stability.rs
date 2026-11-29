@@ -67,7 +67,7 @@ fn a_function_added_before_every_other_rewrites_only_its_shard() {
     let after = emit_files("add-after", funcs);
     // Every entry index shifted, and the registry says so.
     assert_ne!(before["h2gen_registry.c"], after["h2gen_registry.c"]);
-    assert_eq!(changed(&before, &after), vec!["shard_00400".to_owned()]);
+    assert_eq!(changed(&before, &after), vec!["shard_00400.c".to_owned()]);
 }
 
 #[test]
@@ -75,7 +75,7 @@ fn a_function_removed_rewrites_only_its_shard() {
     let before = emit_files("remove-before", base());
     let after = emit_files("remove-after", vec![caller(SHARD_1, SHARD_3, 0), leaf(SHARD_3)]);
     assert_ne!(before["h2gen_registry.c"], after["h2gen_registry.c"]);
-    assert_eq!(changed(&before, &after), vec!["shard_00402".to_owned()]);
+    assert_eq!(changed(&before, &after), vec!["shard_00402.c".to_owned()]);
 }
 
 #[test]
@@ -85,7 +85,7 @@ fn a_function_rewritten_rewrites_only_its_shard() {
         "rewrite-after",
         vec![caller(SHARD_1, SHARD_3, 0), caller(SHARD_2, SHARD_3, 2), leaf(SHARD_3)],
     );
-    assert_eq!(changed(&before, &after), vec!["shard_00402".to_owned()]);
+    assert_eq!(changed(&before, &after), vec!["shard_00402.c".to_owned()]);
 }
 
 #[test]

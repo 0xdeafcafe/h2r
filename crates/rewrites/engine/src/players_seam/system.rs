@@ -59,15 +59,21 @@ pub fn scatter_objects(world: &World, m: &mut dyn GuestMemory) -> Result<(), Mem
     Ok(())
 }
 
-/// Before the row. `record` is the tick record for row 1 (its mask and
-/// entries are the system's input); row 18 takes none.
-pub fn enter(world: &mut World, m: &mut dyn GuestMemory, record: Option<u32>) -> Result<(), MemFault> {
+/// Before the row. Row 1 takes the tick's mask and entries from
+/// `world.input` (`takes_input`); row 18 takes none.
+pub fn enter(world: &mut World, m: &mut dyn GuestMemory, takes_input: bool) -> Result<(), MemFault> {
     scatter_players(world, m, false)?;
     scatter_objects(world, m)?;
     refresh_players(world, &*m);
     import_objects(world, &*m);
     world.rng = read_seed(&*m)?;
-    let env = env::import(&*m, record)?;
+    let mut env = env::import(&*m)?;
+    if takes_input {
+        env.mask = world.input.mask;
+        for (slot, entry) in env.entries.iter_mut().zip(&world.input.entries) {
+            slot.0 = *entry;
+        }
+    }
     world.get_mut::<PlayersState>().env = env;
     Ok(())
 }
@@ -116,7 +122,8 @@ mod tests {
     #[test]
     fn enter_reads_the_env_the_record_and_the_stream() {
         let (mut w, mut g) = (world(), guest());
-        enter(&mut w, &mut g, Some(R)).unwrap();
+        w.input = super::super::tick_input::import(&g, R).unwrap();
+        enter(&mut w, &mut g, true).unwrap();
         let env = &w.get::<PlayersState>().env;
         assert_eq!((env.mode, env.machine, env.rate, env.tick, env.mask), (2, 4, 30, 77, 0b101));
         assert_eq!(env.entries.len(), ENTRIES);
@@ -127,7 +134,7 @@ mod tests {
     #[test]
     fn enter_without_a_record_reads_no_entries() {
         let (mut w, mut g) = (world(), guest());
-        enter(&mut w, &mut g, None).unwrap();
+        enter(&mut w, &mut g, false).unwrap();
         let env = &w.get::<PlayersState>().env;
         assert_eq!(env.mask, 0);
         assert_eq!(env.entries.len(), ENTRIES);
@@ -138,7 +145,7 @@ mod tests {
     #[test]
     fn enter_without_a_game_leaves_the_stores_empty() {
         let (mut w, mut g) = (world(), guest());
-        enter(&mut w, &mut g, None).unwrap();
+        enter(&mut w, &mut g, false).unwrap();
         assert!(lock_objects(&w.get::<ObjectStore>().0).iter().next().is_none());
     }
 }

@@ -9,14 +9,13 @@ use runtime::{
 };
 use sim_collision::{
     bsp::{HEADER_BYTES, block},
-    mem::overlaps,
     mopp,
 };
 use std::cell::Cell;
 
 pub(in super::super) struct Guard<'a, M> {
     base: &'a mut M,
-    protected: Vec<(u32, u32)>,
+    protected: Vec<(u64, u64)>,
     alias: Cell<bool>,
 }
 
@@ -47,7 +46,11 @@ impl<'a, M: CollisionMemory> Guard<'a, M> {
         hi: u32,
         regions: &[(u32, u32)],
     ) -> Result<Self, Bail> {
-        let protected = base.frame_spans(lo, hi)?;
+        let protected = base
+            .frame_spans(lo, hi)?
+            .into_iter()
+            .map(|(a, n)| (u64::from(a), u64::from(a) + u64::from(n)))
+            .collect();
         let mut guard = Self {
             base,
             protected,
@@ -55,8 +58,8 @@ impl<'a, M: CollisionMemory> Guard<'a, M> {
         };
         for &(at, len) in regions {
             guard.separate(at, len)?;
-            let p = guard.base.physical_range(at, len).ok_or(Bail::Alias)?;
-            guard.protected.push((p, len));
+            let p = guard.base.spans(at, len).ok_or(Bail::Alias)?;
+            guard.protected.extend(p);
         }
         Ok(guard)
     }
@@ -65,11 +68,11 @@ impl<'a, M: CollisionMemory> Guard<'a, M> {
         if len == 0 {
             return Ok(());
         }
-        let Some(p) = self.base.physical_range(at, len) else {
+        let Some(p) = self.base.spans(at, len) else {
             self.alias.set(true);
             return Err(Bail::Alias);
         };
-        if self.protected.iter().any(|&(a, n)| overlaps(a, n, p, len)) {
+        if super::super::preflight::spans_overlap(&p, &self.protected) {
             self.alias.set(true);
             return Err(Bail::Alias);
         }
@@ -106,6 +109,9 @@ impl<M: CollisionMemory> Memory for Guard<'_, M> {
 impl<M: CollisionMemory> CollisionMemory for Guard<'_, M> {
     fn physical_range(&self, at: u32, len: u32) -> Option<u32> {
         self.base.physical_range(at, len)
+    }
+    fn spans(&self, at: u32, len: u32) -> Option<Vec<(u64, u64)>> {
+        self.base.spans(at, len)
     }
     fn writable(&self, at: u32, len: u32) -> bool {
         self.base.writable(at, len)

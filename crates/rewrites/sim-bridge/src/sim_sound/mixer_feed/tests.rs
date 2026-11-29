@@ -23,9 +23,14 @@ enum Answer {
 struct Fake {
     answers: Arc<Mutex<HashMap<ClipKey, Answer>>>,
     asked: Arc<Mutex<Vec<ClipKey>>>,
+    /// Keys whose whole clip is still decoding, though a stream serves them.
+    decoding: Arc<Mutex<Vec<ClipKey>>>,
 }
 
 impl Fake {
+    fn pending_get(&self, key: ClipKey) {
+        self.decoding.lock().unwrap().push(key);
+    }
     fn set(&self, key: ClipKey, a: Answer) {
         self.answers.lock().unwrap().insert(key, a);
     }
@@ -48,6 +53,9 @@ impl Chunks for Runs {
 impl Clips for Fake {
     fn get(&mut self, key: ClipKey) -> Result<Got, ClipError> {
         self.asked.lock().unwrap().push(key);
+        if self.decoding.lock().unwrap().contains(&key) {
+            return Ok(Got::Pending);
+        }
         match self.answers.lock().unwrap().get(&key).cloned() {
             Some(Answer::Ready(c)) => Ok(Got::Ready(c)),
             Some(Answer::Pending) => Ok(Got::Pending),
@@ -210,18 +218,38 @@ fn a_late_clip_starts_at_the_elapsed_offset() {
 }
 
 #[test]
-fn a_clip_later_than_the_limit_is_dropped_and_counted() {
+fn a_clip_that_ended_while_decoding_is_dropped_and_counted() {
     let (mut h, fake, mixer) = host();
     let key = clip_key(TAG, 0, 0);
     fake.set(key, Answer::Pending);
     h.event(&started(handle(1), (0, 0), 0));
     h.frame(&scene(7));
-    assert!(h.voice(handle(1)).is_some(), "233 ms: still in time");
-    fake.set(key, Answer::Ready(clip(1000)));
+    assert!(h.voice(handle(1)).is_some(), "233 ms: still waiting");
+    fake.set(key, Answer::Ready(clip(100)));
     h.frame(&scene(8));
-    assert!(h.voice(handle(1)).is_none(), "267 ms: past the limit");
+    assert!(h.voice(handle(1)).is_none(), "267 ms: a 100 ms clip is over");
     assert_eq!(h.feed_counters().clip_pending_dropped, 1);
     assert_eq!(lock(&mixer).buffer_count(), 0);
+}
+
+#[test]
+fn a_long_pending_clip_plays_from_its_stream_cut_to_the_offset() {
+    let (mut h, fake, _) = host();
+    let key = clip_key(TAG, 0, 0);
+    fake.set(key, Answer::Pending);
+    h.event(&started(handle(1), (0, 0), 0));
+    h.frame(&scene(7));
+    assert!(h.voice(handle(1)).unwrap().waiting, "233 ms: still in time");
+    // The decode is still going at 267 ms, and the stream can serve it.
+    let runs = vec![vec![5i16; RATE as usize / 2]; 4];
+    fake.set(key, Answer::Chunks(runs));
+    // `get` answers a stream as a failure; a pending clip is asked first.
+    fake.pending_get(key);
+    h.frame(&scene(8));
+    let v = h.voice(handle(1)).expect("not dropped");
+    assert!(v.streamed && !v.waiting);
+    assert_eq!(h.feed_counters().clip_pending_dropped, 0);
+    assert!(h.feed_counters().streamed_chunks > 0);
 }
 
 #[test]
@@ -258,6 +286,24 @@ fn a_moving_source_follows_its_marker() {
     s.sources = vec![(handle(1), at(150.0))];
     h.frame(&s);
     assert_eq!(h.voice(handle(1)).unwrap().volume_mb, audio::dsound::VOLUME_MIN_MB);
+}
+
+#[test]
+fn a_world_sound_with_no_listener_is_silent_and_a_flat_one_is_not() {
+    let (mut h, fake, _) = host();
+    fake.set(clip_key(TAG, 0, 0), Answer::Ready(clip(1000)));
+    let space = |space: u32| {
+        let mut s = SourceParams::default();
+        s.0[0] = space << 24;
+        s
+    };
+    h.event(&started(handle(1), (0, 0), 0));
+    h.event(&started(handle(2), (0, 0), 0));
+    let s = Scene { tick: 0, ear: None, sources: vec![(handle(1), space(1)), (handle(2), space(0))] };
+    h.frame(&s);
+    let (world, flat) = (h.voice(handle(1)).unwrap(), h.voice(handle(2)).unwrap());
+    assert_eq!((world.volume_mb, world.position), (audio::dsound::VOLUME_MIN_MB, None), "not heard at the head");
+    assert_eq!((flat.volume_mb, flat.position), (0, None), "a 2D sound plays flat");
 }
 
 #[test]

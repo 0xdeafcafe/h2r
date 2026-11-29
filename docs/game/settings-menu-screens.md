@@ -418,7 +418,10 @@ Button** through `PadHid::mute_switch`.
 | Mute Button | `voice.mute_button` | On, Off (default On) | `H2_PAD_MUTE` |
 
 The rows follow the order and names in
-[settings-menu.md](settings-menu.md#placement-and-naming).
+[settings-menu.md](settings-menu.md#placement-and-naming). Each has a
+description (`voice_settings::ROW_HELP`) shown under the list while it has
+the focus, and the Settings list shows `picture-voice` in its pane for the
+Voice row ([settings-menu.md](settings-menu.md#video-screen)).
 
 **Devices.** `audio::voice::Devices` lists a host's inputs and outputs
 (`audio::voice::Device`: the host id and the name); `HostDevices` is cpal's

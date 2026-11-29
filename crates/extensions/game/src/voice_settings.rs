@@ -24,6 +24,36 @@ use settings::{Apply, Choice, Def, Kind, Menu, Scope, Setting, Store, Tier, Valu
 /// The Voice screen's id (`ui` model, `list_class`).
 pub const SCREEN: &str = "voice";
 
+/// What each Voice row says under the list, by its setting's key
+/// (`ui::Screen::describe`, `crate::video_screen::model`): the menu's
+/// words, shorter than the `Def`'s help, which `h2 settings` prints.
+pub static ROW_HELP: [(&str, &str); 9] = [
+    (
+        "voice.microphone",
+        "The microphone your voice is taken from. System Default follows your computer's choice.",
+    ),
+    (
+        "voice.output",
+        "Where other players' voices play. Same as Game mixes them into the game's sound.",
+    ),
+    (
+        "voice.talk_mode",
+        "Open Mic sends whenever you speak. Push to Talk sends only as long as you hold the Talk Button.",
+    ),
+    (
+        "voice.talk_button",
+        "The button you hold to talk in Push to Talk. Back also shows the scoreboard.",
+    ),
+    ("voice.microphone_volume", "How loud your voice is sent to other players."),
+    ("voice.volume", "How loud other players' voices play."),
+    ("voice.mute_microphone", "Nothing you say is sent, whatever the Talk Mode."),
+    ("voice.mute_everyone", "No other player's voice is played."),
+    (
+        "voice.mute_button",
+        "A DualSense's mute button mutes the microphone, and its light shows it.",
+    ),
+];
+
 /// The device rows' first choice.
 pub const DEFAULT_CHOICE: Choice = Choice {
     value: SYSTEM_DEFAULT,

@@ -66,3 +66,24 @@ fn the_arms_set_the_countdown_from_the_games_rate() {
     s.began(&e);
     assert_eq!(s.played, 77);
 }
+
+#[test]
+fn banking_hands_over_each_teams_word_and_clears_it_until_the_game_is_over() {
+    let mut s = State { scores: [0, 5, 0, -3, 0, 0, 0, 9], ..State::default() };
+    assert_eq!(s.bank_scores(false), [0, 5, 0, -3, 0, 0, 0, 9]);
+    assert_eq!(s.scores, [0; TEAMS]);
+    assert_eq!(s.bank_scores(false), [0; TEAMS], "nothing left to hand over");
+    let mut s = State { scores: [0, 5, 0, -3, 0, 0, 0, 9], ..State::default() };
+    assert_eq!(s.bank_scores(true), [0, 5, 0, -3, 0, 0, 0, 9]);
+    assert_eq!(s.scores, [0, 5, 0, -3, 0, 0, 0, 9], "the words stay once the game is over");
+}
+
+#[test]
+fn a_client_does_not_move_the_round() {
+    // `0x15fe50` leaves `G+0xc04` alone on a client.
+    let mut s = State { next: 3, ..State::default() };
+    s.set_next(&Env { client: true, ..Env::default() }, 1);
+    assert_eq!(s.next, 3);
+    s.set_next(&Env::default(), 1);
+    assert_eq!(s.next, 1);
+}

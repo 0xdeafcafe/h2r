@@ -108,3 +108,39 @@ fn a_manager_that_is_off_runs_nothing() {
     let r = run(g, true);
     assert!(r.result.is_ok() && r.calls.is_empty());
 }
+
+#[test]
+fn a_cinematic_listener_is_the_cameras_not_the_players() {
+    // A player whose unit the camera does not follow (the cinematic's
+    // scripted camera): the row takes the camera's own record.
+    const PLAYERS_AT: u32 = 0x0060_4000;
+    const TABLE_AT: u32 = 0x0060_5000;
+    let mut g = guest();
+    g.map(0x0046_0000, 0x1_0000);
+    g.put_u16(CAMERA_SWITCH, 5);
+    for user in 1..4 {
+        g.put_u32(USERS_AT + 0xc + 4 * user, u32::MAX);
+    }
+    g.put_u32(USERS_AT + 0xc, 0xe100_0000);
+    g.put_u32(PLAYERS, PLAYERS_AT).put_u32(PLAYERS_AT + 0x44, TABLE_AT);
+    // The player's unit sits at the spawn; the camera function is not the unit's.
+    g.put_u32(TABLE_AT + 0x2c, 0xe200_0001);
+    g.put_u32(CAMERAS + 0xc, 0x0023_aaaa);
+    let camera = CAMERA_ROWS;
+    for (i, v) in [-213.0f32, -87.0, 21.0].into_iter().enumerate() {
+        g.put_u32(camera + 4 * i as u32, v.to_bits());
+    }
+    for (at, v) in [(0x20u32, [0.0f32, 1.0, 0.0]), (0x2c, [0.0, 0.0, 1.0]), (0x14, [0.0, 0.0, 0.0])] {
+        for (i, x) in v.into_iter().enumerate() {
+            g.put_u32(camera + at + 4 * i as u32, x.to_bits());
+        }
+    }
+    g.put_u32(camera + 0xc, 0).put_u32(camera + 0x10, 0xffff);
+    let r = run(g, false);
+    assert!(r.result.is_ok() && r.calls.is_empty());
+    let at = GLOBALS_AT + 0x88;
+    let at3 = |o: u32| [0, 4, 8].map(|i| f32::from_bits(r.guest.u32(at + o + i).unwrap()));
+    assert_eq!(r.guest.u8(at + 6).unwrap(), 1);
+    assert_eq!(at3(0x30), [-213.0, -87.0, 21.0], "the camera's place, not the spawn's or the origin");
+    assert_eq!(at3(0xc), [0.0, 1.0, 0.0], "the camera's forward");
+}

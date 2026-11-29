@@ -716,7 +716,7 @@ mod tests {
         let texel = |x: usize, y: usize| rgba[(y * 16 + x) * 4..(y * 16 + x) * 4 + 4].to_vec();
         assert_eq!(texel(1, 1), [255, 255, 255, 255], "A, white with its alpha");
         assert_eq!(texel(5, 1), [255, 255, 255, 136], "1 beside it: alpha 8 of 15");
-        assert_eq!(texel(4, 1), [0, 0, 0, 0], "the texel between them");
+        assert_eq!(texel(4, 1), [255, 255, 255, 0], "the texel between them: white, clear");
         assert_eq!(pages.page(1).unwrap().2, 1, "B twice is decoded once");
         fill_glyphs(&mut pages, &overlay, &fonts, 1).unwrap();
         assert_eq!((pages.page(0).unwrap().2, pages.page(1).unwrap().2), (2, 1), "filled again: nothing added");
@@ -745,7 +745,7 @@ mod tests {
         for (x, y) in [(1, 1), (4, 1), (1, 4), (4, 4), (2, 2), (3, 3)] {
             assert_eq!(texel(x, y), [255, 255, 255, 255], "solid at {x},{y}");
         }
-        assert_eq!(texel(0, 0), [0, 0, 0, 0], "the space around it");
+        assert_eq!(texel(0, 0), [255, 255, 255, 0], "the space around it: white, clear");
         let plan = OverlayPlan::new(&overlay, [640, 480], &pages);
         assert_eq!((plan.stats.refused_glyph, plan.stats.glyphs), (0, 1));
         // The glyph's UV rectangle still spans the glyph in the page.

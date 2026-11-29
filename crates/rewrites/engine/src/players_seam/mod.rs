@@ -28,6 +28,7 @@ pub mod random;
 pub mod rows;
 pub mod seams;
 pub mod system;
+pub mod tick_input;
 
 /// The guest functions the rows call.
 pub const GUEST_CALLS: &[u32] = calls::GUEST_CALLS;
@@ -72,11 +73,11 @@ pub fn scatter_seed(rng: &Rng, m: &mut dyn GuestMemory) -> Result<(), MemFault> 
 /// Before the `World` row `row`, with the tick record at `record`: import
 /// what it reads from the guest. A row this module does not serve has
 /// nothing to import.
-pub fn enter(row: &System, record: u32, world: &mut World, m: &mut dyn GuestMemory) -> Result<(), MemFault> {
+pub fn enter(row: &System, _record: u32, world: &mut World, m: &mut dyn GuestMemory) -> Result<(), MemFault> {
     match row.entry {
-        random::ENTRY => random::enter(&*m, record, world),
-        system::BEFORE_ENTRY => system::enter(world, m, Some(record)),
-        system::AFTER_ENTRY => system::enter(world, m, None),
+        random::ENTRY => random::enter(&*m, world),
+        system::BEFORE_ENTRY => system::enter(world, m, true),
+        system::AFTER_ENTRY => system::enter(world, m, false),
         _ => Ok(()),
     }
 }
@@ -130,6 +131,9 @@ pub async fn run_row(cx: &Cx, world: &mut World, row: &System, tick: &Tick) -> R
         panic!("players_seam: row {} is not a World row", row.name);
     };
     let index = SYSTEMS.iter().position(|r| r.entry == row.entry).expect("a row of the table");
+    // Alone, no envelope has built the tick's input: it is the record's.
+    let record = cx.entry().esp.wrapping_sub(crate::sim_tick::RECORD_SIZE);
+    world.input = cx.read(|m| tick_input::import(m, record)).map_err(EntryError::Fault)?;
     let lend = Lend(Mutex::new(Some(std::mem::replace(world, World::new(1)))));
     let rows = Rows { rate_hz: tick.rate_hz, after: &|_| None, seam: &RowSeam, world: Some(&lend) };
     let ledger = Mutex::new(Ledger::new());

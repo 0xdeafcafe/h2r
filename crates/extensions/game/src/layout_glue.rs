@@ -615,7 +615,7 @@ pub fn install(
     let with_controls = model.as_ref().is_some_and(|m| {
         m.count(List::Controls, speaker_row::VANILLA_ROWS) > speaker_row::VANILLA_ROWS
     });
-    let with_fov = has(video_screen::LIST, RowKind::Setting(FOV.key));
+    let with_fov = has(video_screen::DISPLAY_LIST, RowKind::Setting(FOV.key));
     let with_video = has(List::Settings, RowKind::Open(video_screen::SCREEN));
     // Any row of ours on the Settings list (Video, Voice) enables its hooks.
     let with_settings = model
@@ -650,19 +650,47 @@ pub fn install(
     let small_values = speaker_row::small_values(with_speaker, with_aim_assist, with_lightbar);
     let small_extra = small_values.len() as u32;
     let with_small = small_extra > 0;
-    // The Video screen: our own list class, opened by the Settings row.
+    // The Video screen: our own list class, opened by the Settings row. A
+    // menu of its pages, laid out as the Settings screen's own pane, with
+    // its picture (`video_screen::menu_class`).
     let mut video_on = false;
     if with_video {
-        // Opened from the pause menus too: one line a row in a game.
-        let class = crate::list_class::ListClass::new(
+        let class = video_screen::menu_class(crate::list_class::ListClass::new(
             "video-screen",
             video_screen::SCREEN,
             Arc::clone(&model),
-        )
-        .lines();
+        ));
         match registry.add(&class) {
             Ok(true) => video_on = true,
             Ok(false) => logging::info!(target: "video_screen", "features.video-screen is off"),
+            Err(e) => logging::info!(target: "video_screen", "{e}"),
+        }
+    }
+    // Its Display page, opened by Video's Display row: the settings, each
+    // with its description under the list (`video_screen::page_class`).
+    if video_on && !model.rows(video_screen::DISPLAY_LIST).is_empty() {
+        let class = video_screen::page_class(crate::list_class::ListClass::new(
+            "video-display",
+            video_screen::DISPLAY_SCREEN,
+            Arc::clone(&model),
+        ));
+        match registry.add(&class) {
+            Ok(true) => {}
+            Ok(false) => logging::info!(target: "video_screen", "features.video-display is off"),
+            Err(e) => logging::info!(target: "video_screen", "{e}"),
+        }
+    }
+    // Its Graphics page, opened by Video's Graphics row: the rows of
+    // `graphics_options::page`, laid out as Display's.
+    if video_on && !model.rows(video_screen::GRAPHICS_LIST).is_empty() {
+        let class = video_screen::page_class(crate::list_class::ListClass::new(
+            "video-graphics",
+            video_screen::GRAPHICS_SCREEN,
+            Arc::clone(&model),
+        ));
+        match registry.add(&class) {
+            Ok(true) => {}
+            Ok(false) => logging::info!(target: "video_screen", "features.video-graphics is off"),
             Err(e) => logging::info!(target: "video_screen", "{e}"),
         }
     }
@@ -670,12 +698,11 @@ pub fn install(
     let mut voice_on = false;
     if with_voice {
         // Opened from the pause menus too: one line a row in a game.
-        let class = crate::list_class::ListClass::new(
+        let class = video_screen::page_class(crate::list_class::ListClass::new(
             "voice-screen",
             video_screen::VOICE_SCREEN,
             Arc::clone(&model),
-        )
-        .lines();
+        ));
         match registry.add(&class) {
             Ok(true) => voice_on = true,
             Ok(false) => logging::info!(target: "voice_screen", "features.voice-screen is off"),
@@ -715,10 +742,6 @@ pub fn install(
         }
         if settings_items > 0 {
             mem.map_zeroed(SETTINGS_EXTRA_BASE, SETTINGS_EXTRA_SIZE, Permissions::RW)?;
-        }
-        if with_settings {
-            // The Settings pane's picture block copies.
-            mem.map_zeroed(crate::tweakers::PICTURE_COPIES, 0x1000, Permissions::RW)?;
         }
         let mut served = served_strings(with_speaker, with_lightbar);
         served.extend(model.strings().iter().map(|(i, t)| (*i, t.as_str())));
@@ -2573,16 +2596,16 @@ mod tests {
         assert_eq!(model.texts(row)[1].1, speaker_row::OFF_ID);
         // The Frame Rate and Field of View rows step. The Resolution row opens a picker.
         for r in 1..3 {
-            let row = model.row(video_screen::LIST, r).unwrap();
+            let row = model.row(video_screen::DISPLAY_LIST, r).unwrap();
             assert!(matches!(model.press(row), Chosen::Stepped(_)));
         }
-        let row = model.row(video_screen::LIST, 0).unwrap();
+        let row = model.row(video_screen::DISPLAY_LIST, 0).unwrap();
         assert_eq!(model.press(row), Chosen::Open(crate::ui_kit::picker::NAME));
         (crate::ui_kit::picker::current().unwrap().set)(1);
         // A retail Controls row saves nothing new.
         let before = std::fs::read_to_string(&path).unwrap();
         assert_eq!(model.row(List::Controls, 5), None);
-        assert_eq!(model.row(video_screen::LIST, 7), None);
+        assert_eq!(model.row(video_screen::DISPLAY_LIST, 7), None);
         assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
         // The next run reads them all back.
         let next = load();

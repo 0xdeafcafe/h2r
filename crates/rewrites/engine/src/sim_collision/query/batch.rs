@@ -125,6 +125,10 @@ impl<M: CollisionMemory> CollisionMemory for QueryMemory<'_, M> {
         self.base.physical_range(addr, len)
     }
 
+    fn spans(&self, addr: u32, len: u32) -> Option<Vec<(u64, u64)>> {
+        self.base.spans(addr, len)
+    }
+
     fn writable(&self, addr: u32, len: u32) -> bool {
         self.base.writable(addr, len)
     }

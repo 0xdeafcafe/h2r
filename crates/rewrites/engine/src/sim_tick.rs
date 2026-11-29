@@ -740,7 +740,7 @@ pub const ENVELOPE: System = System {
     entry: RECORD_BUILD,
     name: "envelope",
     reads: StoreSet::of(&[StoreId::Input, StoreId::Objects]),
-    writes: StoreSet::of(&[StoreId::Players, StoreId::Game, StoreId::Objects]),
+    writes: StoreSet::of(&[StoreId::Input, StoreId::Players, StoreId::Game, StoreId::Objects]),
     run: Run::World(ENVELOPE_OPEN),
     form: Form::EbxRecord,
 };
@@ -753,6 +753,11 @@ fn envelope_open<'a>(a: &'a mut Access<'_>, _: &'a Tick, c: &'a Callouts<'a>) ->
     Box::pin(async move {
         c.call(a, &RECORD_BUILD_CALLEE, c.guest_call(&RECORD_BUILD_CALLEE).eax(c.record())).await?;
         c.call(a, &RECORD_APPLY_CALLEE, c.guest_call(&RECORD_APPLY_CALLEE).args([c.record()])).await?;
+        // The record as the phases see it, once: rows 1 and 2 read the
+        // typed input and not the record (docs/engine/sim-world-design.md, P3b).
+        let record = c.record();
+        let input = c.read(|m| crate::players_seam::tick_input::import(m, record))?;
+        a.write(StoreId::Input).input = input;
         Ok(())
     })
 }
@@ -1517,7 +1522,7 @@ mod tests {
         assert_eq!(callout_rows(ENVELOPE_TABLE, S::Objects), 1);
         assert_eq!((callout_rows(WORLD_TABLE, S::Objects), callout_rows(WORLD_TABLE, S::Rng)), (1, 1));
         assert_eq!(callout_rows(WORLD_TABLE, S::Players), 0);
-        assert_eq!(callout_rows(SYSTEMS, S::Rng), 31, "the real table's World rows call out into the RNG 31 times (seam-ledger.toml)");
+        assert_eq!(callout_rows(SYSTEMS, S::Rng), 29, "the real table's World rows call out into the RNG 29 times (seam-ledger.toml)");
     }
 
     #[test]

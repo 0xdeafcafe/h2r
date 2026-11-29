@@ -182,7 +182,7 @@ impl SampleHost for Sampler {
         0x7400
     }
     fn kind(&self, animation: u32) -> u8 {
-        assert_eq!(animation, if self.live { 0x7400 } else { 0 });
+        assert_eq!(animation, 0x7400, "the kind of a null animation is never read from memory");
         self.kind
     }
     fn frame(&self, _: u32) -> [u32; 3] {
@@ -206,9 +206,9 @@ fn the_callback_samples_the_record_or_its_overlay() {
     block_on(sample(&mut host, 0x7300, 0x33, 0x44, CALLBACK_SCALE, FRAME));
     assert_eq!(host.calls, ["animation", "overlay 0x7300 0x33 0x3f800000 0x7000 [f0, f1, f2]"]);
 
-    // A record that names no animation reads its kind at address 0.
+    // A record that names no animation has no kind to read (retail reads
+    // the low page, zero): it samples, without a memory read at `+12`.
     let mut host = Sampler { live: false, kind: 0xff, calls: Vec::new() };
     block_on(sample(&mut host, 0x7300, 0x33, 0x44, CALLBACK_SCALE, FRAME));
-    assert_eq!(host.calls.len(), 1);
-    assert!(host.calls[0].starts_with("overlay"));
+    assert_eq!(host.calls, ["sample 0x33 0x44 0x3f800000 [f0, f1, f2]"]);
 }

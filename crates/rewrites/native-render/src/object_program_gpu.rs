@@ -28,7 +28,7 @@ use crate::object_program::{
     object_vertex_uniforms,
 };
 use crate::object_program::{LIGHTMAP_STREAM, object_layer_levels, object_layer_pass, object_layer_passes, texaccum_dimensions};
-use crate::object_streams::{Attribute, Element, SLOT, StreamData, StreamElement, StreamFormats, declaration, gather, registers};
+use crate::object_streams::{Attribute, Element, SLOT, StreamData, StreamElement, StreamFormats, declaration, gather, registers, structure_streams};
 use crate::object_state::{self, DrawState, EntryStates};
 use crate::objects::{ItemDraw, ItemKey, ObjectFrame};
 use frame_scene::{
@@ -983,12 +983,7 @@ impl Shared {
             return Some(shader.clone());
         }
         self.created.shader_modules += 1;
-        let module = gfx::program::validated_resource(device, || {
-            device.create_shader_module(wgpu::ShaderModuleDescriptor {
-                label: Some("native object program"),
-                source: wgpu::ShaderSource::Wgsl(wgsl.into()),
-            })
-        })?;
+        let module = crate::shader_cache::module(device, "native object program", wgsl)?;
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("native object program"),
             bind_group_layouts: &[Some(uniforms), Some(textures.1)],
@@ -2574,6 +2569,17 @@ pub fn uniform(image: &Image) -> bool {
 
 /// `streams` with a zeroed stream of type [`LIGHTMAP_STREAM`] after them
 /// (where the draw adds the lightmap coordinates), its bytes in `zeros`.
+/// `why` with the registers the declaration leaves out named by semantic
+/// (`object_streams::describe_unsupplied`) when it is a refused vertex
+/// input; any other refusal as it is.
+fn name_unsupplied(why: String, semantics: &[u16], supplied: u16) -> String {
+    if !why.contains("registers we do not supply") {
+        return why;
+    }
+    let named = crate::object_streams::describe_unsupplied(semantics, supplied);
+    if named.is_empty() { why } else { format!("{why}: {named}") }
+}
+
 fn with_lightmap_stream<'a>(
     elements: &mut Vec<Vec<crate::object_streams::StreamElement>>,
     data: &mut Vec<Option<StreamData<'a>>>,
@@ -2877,14 +2883,30 @@ pub fn lit_model(
                         .collect::<Result<Vec<_>, _>>()?;
                     let stride = if samples_lightmap { stream_stride(formats, LIGHTMAP_STREAM)? } else { 0 };
                     let zeros = vec![0u8; stride * s.vertex_count];
+                    let (microcode, semantics) = vertex(vs, s.geometry, s.influences).map_err(|e| format!("section {}: {e}", s.index))?;
+                    // The registers only a structure-lit record's draw
+                    // streams (lighting vector, vertex colour, lightmap
+                    // coordinate) are given the object's own neutral
+                    // lighting, so the implementation draws.
+                    let mut probe = streams.clone();
+                    if samples_lightmap {
+                        probe.push(formats.elements(LIGHTMAP_STREAM)?);
+                    }
+                    let own = structure_streams(
+                        formats, &semantics, registers(&declaration(&semantics, &probe)), engine.lightmap.is_some(), s.vertex_count,
+                    )
+                    .map_err(|e| format!("section {} implementation {n}: vertex program reads registers we do not supply: {e}", s.index))?;
                     let mut data: Vec<Option<StreamData<'_>>> = s.streams.iter().map(|t| t.map(|(_, d)| d)).collect();
                     if samples_lightmap {
                         with_lightmap_stream(&mut streams, &mut data, formats, &zeros, stride)?;
                     }
-                    let (microcode, semantics) = vertex(vs, s.geometry, s.influences).map_err(|e| format!("section {}: {e}", s.index))?;
+                    for own in &own {
+                        streams.push(formats.elements(own.kind)?);
+                        data.push(Some(StreamData { bytes: &own.bytes, stride: own.stride }));
+                    }
                     let decl = declaration(&semantics, &streams);
                     let compiled = object_pass(pass.pass, imp, &lit.properties, &microcode, registers(&decl), input_fetch(&decl), engine.lightmap.is_some())
-                        .map_err(|e| format!("section {} implementation {n}: {e}", s.index))?;
+                        .map_err(|e| format!("section {} implementation {n}: {}", s.index, name_unsupplied(e, &semantics, registers(&decl))))?;
                     let key = (s.index, decl);
                     let buffer = match buffers.get(&key) {
                         Some(&b) => b,
@@ -3181,7 +3203,7 @@ fn compile_layer_sections(
         }
         let full = declaration(&semantics, &all);
         let mut compiled = object_layer_pass(pass, imp, properties, &microcode, registers(&full), input_fetch(&full))
-            .map_err(|e| format!("section {}: {e}", s.index))?;
+            .map_err(|e| format!("section {}: {}", s.index, name_unsupplied(e, &semantics, registers(&full))))?;
         if compiled.inherits_c18 && !matches!(layer, 1 | crate::layer_pass::BLOOM_LAYER) {
             return Err(format!("section {}: layer {layer} does not capture inherited c[18]", s.index));
         }
@@ -3287,6 +3309,22 @@ mod tests {
             assert_eq!(kind(why), Some(format!("object_plan_not_compiled_{expected}")).as_deref(), "{why}");
         }
         assert_eq!(LayerPlanRefusal::Shader.detail(), None);
+    }
+
+    /// A refused input names the registers the section's declaration
+    /// leaves out by semantic, and still counts as `input`.
+    #[test]
+    fn a_refused_input_names_its_semantics() {
+        // `lightmap_pervertex`, skinned: v7 and v8 the structure's streams.
+        let semantics = [0, 1, 2, 3, 4, 5, 6, 8, 14];
+        let why = name_unsupplied("vertex program reads registers we do not supply (0x0180)".into(), &semantics, 0x7f);
+        assert_eq!(
+            why,
+            "vertex program reads registers we do not supply (0x0180): v7 lighting vector, v8 vertex colour: only a structure-lit record's draw adds these"
+        );
+        assert_eq!(LayerPlanRefusal::NotCompiled(why).detail(), Some("object_plan_not_compiled_input"));
+        let other = "vertex program reads c[29], which the object pass does not set".to_string();
+        assert_eq!(name_unsupplied(other.clone(), &semantics, 0x7f), other);
     }
 
     #[test]

@@ -9,6 +9,7 @@
 #   bitmap      the target bitmap; image: new adds the slot (like: the image it is shaped like)
 #   references  the retail neighbours of the slot, for style only
 #   prompt      Halo 2 menu look, described; never a game's logo or asset by name
+#   style       a name in `styles:` whose words follow the prompt in place of `style:`
 #   review      {title, note}; the owner's Accept writes the slot
 #   blocked     set when the bitmap is not yet known; the script skips the job and says why
 #
@@ -19,6 +20,17 @@ style: >-
   Halo 2 menu art: dark steel-blue and cool grey, a soft cyan-white rim
   light, clean bevelled shapes, slightly worn metal, flat front view, no
   text, no logo, no border, centred with a margin, transparent background.
+
+styles:
+  # The Settings screen's pane pictures: line art, as its own two are.
+  blueprint: >-
+    Blueprint line art in the manner of a technical drawing on a console
+    menu: thin pale blue lines (about 150, 190, 230) of even weight, a few
+    fainter construction lines, dimension ticks and small circles, flat
+    front view, no fill, no shading, no text, no numerals, no logo, no
+    border, fully transparent background. The drawing sits in the upper
+    two thirds of a tall 1:2 frame, centred, with a clear margin; the
+    lower third is empty.
 
 jobs:
   # Icons: 40 by 40 images added to mp_games2, shaped like its image 0.
@@ -67,24 +79,6 @@ jobs:
     references: [{bitmap: mp_games2, image: 9}, {bitmap: mp_games2, image: 2}]
     prompt: "A menu icon for quick game tweaks: three horizontal slider tracks with a bright knob on each at different positions, bold silhouette."
     review: {note: "Replaces the banner on Quick Options."}
-  - id: icon-video
-    title: Video icon
-    uses: "Video page (crates/extensions/game/src/video_screen.rs, screen 19 row): no picture of its own; to be wired when slice 6 ports it"
-    bitmap: mp_games2
-    image: new
-    like: 0
-    references: [{bitmap: mp_games2, image: 0}, {bitmap: mp_games2, image: 8}]
-    prompt: "A menu icon for display settings: a wide monitor with a small sun-and-hill picture on its screen, bold silhouette."
-    review: {note: "Unverified borrow: check which retail picture the Video row shows before wiring."}
-  - id: icon-voice
-    title: Voice icon
-    uses: "Voice page (voice_settings.rs, screen 19 row): to be wired when slice 6 ports it"
-    bitmap: mp_games2
-    image: new
-    like: 0
-    references: [{bitmap: mp_games2, image: 0}, {bitmap: mp_games2, image: 2}]
-    prompt: "A menu icon for voice chat: a headset with a small boom microphone and two curved sound waves, bold silhouette."
-    review: {note: "Unverified borrow, as Video."}
   - id: icon-clankermatch
     title: Clankermatch icon
     uses: "Clankermatch entries (clanker screens, lobby tabs): to be wired with slice 4"
@@ -121,6 +115,33 @@ jobs:
     references: [{bitmap: mp_games2, image: 1}, {bitmap: mp_games2, image: 2}]
     prompt: "A menu icon for casual party modes: three overlapping rounded tokens, one with a star, bold silhouette."
     review: {note: "Party Games row on Choose Rules."}
+
+  # Pane pictures: 256 by 512 images added to the settings bitmap, shaped
+  # like its image 1 (Game Variants' picture). The Settings list's Video
+  # and Voice rows show them in the pane on the right, and the Video screen
+  # beside its list (ui_art::SETTINGS, video_screen::MENU_PICTURE). Export
+  # an accepted picture over content/ui/art/<id>.png: package.toml lists
+  # both already, and a plain line drawing holds each place until then.
+  - id: picture-video
+    title: Video picture
+    uses: "Settings list (screen 19), Video row's pane, and the Video screen: settings image 1 (Game Variants' picture) -> settings image 3"
+    bitmap: 'ui\screens\game_shell\settings_screen\settings'
+    image: new
+    like: 1
+    style: blueprint
+    references: [{bitmap: 'ui\screens\game_shell\settings_screen\settings', image: 1}, {bitmap: 'ui\screens\game_shell\settings_screen\settings', image: 0}]
+    prompt: "A picture for a video settings page: a wide flat display on a short stand, drawn as a blueprint, its screen divided by a faint grid with one diagonal measuring line corner to corner, a small viewing cone opening towards it from a point below, and two sliders beside it."
+    review: {note: "Sits where Game Variants' picture sits: same weight of line and same place in the frame as settings image 1. Pale blue lines on transparent, nothing filled."}
+  - id: picture-voice
+    title: Voice picture
+    uses: "Settings list (screen 19), Voice row's pane: settings image 1 (Game Variants' picture) -> settings image 4"
+    bitmap: 'ui\screens\game_shell\settings_screen\settings'
+    image: new
+    like: 1
+    style: blueprint
+    references: [{bitmap: 'ui\screens\game_shell\settings_screen\settings', image: 1}, {bitmap: 'ui\screens\game_shell\settings_screen\settings', image: 0}]
+    prompt: "A picture for a voice chat settings page: a headset seen from the front with a boom microphone curving in from the left ear cup, drawn as a blueprint, three widening arcs of sound leaving the microphone, and a short level meter of five bars beside it."
+    review: {note: "A pair with picture-video: same line weight, same place in the frame. Pale blue lines on transparent, nothing filled."}
 
   # Pictures: bigger, in the shape of the retail picture they replace.
   - id: skull-base-silver

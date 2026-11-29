@@ -73,31 +73,51 @@ impl TableHost for NullTableHost {
     fn frame(&mut self, _: &Scene) {}
 }
 
-/// Where a source plays, in the listener's right, up and front axes
-/// (`0x129aa0`'s spaces, `0x12abe0`'s position). `None` for a sound that
-/// is not positioned, heard as it is: space 0, an unknown space, or a
-/// world source with no listener.
+/// How the host hears a source.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Heard {
+    /// Not positioned: space 0, or an unknown space. Played as it is.
+    Flat,
+    /// At this place, in the listener's right, up and front axes.
+    At([f32; 3]),
+    /// A world source with no listener to hear it from. Retail's listener
+    /// pick (`0x127d00`) answers -1 for it and the sound is stopped (the
+    /// gate refuses it at its start), so it makes no sound. Played flat it
+    /// would sit at the head, the origin of every listener's space.
+    Silent,
+}
+
+/// Where a source plays (`0x129aa0`'s spaces, `0x12abe0`'s position).
 ///
 /// | Space (word 0 bits 24 to 27) | Position |
 /// |---|---|
-/// | 1, world | words 3 to 5 (word 0 byte 2 is 0), or words 3 and 4 at the listener's height (byte 2 is 1), less the listener |
+/// | 0, or unknown | [`Heard::Flat`] |
+/// | 1, world | words 3 to 5 (word 0 byte 2 is 0), or words 3 and 4 at the listener's height (byte 2 is 1), less the listener; with no listener [`Heard::Silent`] |
 /// | 2, listener | words 3 to 5 as forward, left and up |
-pub fn heard_at(source: &SourceParams, ear: Option<&Ear>) -> Option<[f32; 3]> {
+pub fn heard(source: &SourceParams, ear: Option<&Ear>) -> Heard {
     let w = |i: usize| f32::from_bits(source.0[i]);
     match SourceSpace::decode((source.0[0] >> 24) as u8) {
         SourceSpace::World => {
-            let ear = ear?;
+            let Some(ear) = ear else { return Heard::Silent };
             let p = match (source.0[0] >> 16) as u8 as i8 {
                 0 => [w(3), w(4), w(5)],
                 1 => [w(3), w(4), ear.position[2]],
-                _ => return None,
+                _ => return Heard::Flat,
             };
             let r = [p[0] - ear.position[0], p[1] - ear.position[1], p[2] - ear.position[2]];
             let dot = |a: [f32; 3]| r[0] * a[0] + r[1] * a[1] + r[2] * a[2];
-            Some([-dot(ear.left), dot(ear.up), dot(ear.forward)])
+            Heard::At([-dot(ear.left), dot(ear.up), dot(ear.forward)])
         }
-        SourceSpace::Listener => Some([-w(4), w(5), w(3)]),
-        SourceSpace::Plain | SourceSpace::Other(_) => None,
+        SourceSpace::Listener => Heard::At([-w(4), w(5), w(3)]),
+        SourceSpace::Plain | SourceSpace::Other(_) => Heard::Flat,
+    }
+}
+
+/// [`heard`]'s place, `None` for a sound that is not positioned or not heard.
+pub fn heard_at(source: &SourceParams, ear: Option<&Ear>) -> Option<[f32; 3]> {
+    match heard(source, ear) {
+        Heard::At(p) => Some(p),
+        Heard::Flat | Heard::Silent => None,
     }
 }
 
@@ -123,6 +143,25 @@ mod tests {
         // Byte 2 is 1: at the listener's height.
         assert_eq!(heard_at(&source(1, 1, [15.0, 3.0, 9.0]), Some(&EAR)), Some([-3.0, 0.0, 5.0]));
         assert_eq!(heard_at(&source(1, 0, [15.0, 3.0, 3.0]), None), None, "no listener: not positioned");
+    }
+
+    #[test]
+    fn a_world_source_with_no_listener_is_silent_not_flat() {
+        assert_eq!(heard(&source(1, 0, [0.0; 3]), None), Heard::Silent);
+        assert_eq!(heard(&source(1, 1, [0.0; 3]), None), Heard::Silent);
+        // A flat (2D) source needs no listener and is never silenced here.
+        assert_eq!(heard(&source(0, 0, [0.0; 3]), None), Heard::Flat);
+        assert_eq!(heard(&source(3, 0, [0.0; 3]), None), Heard::Flat);
+    }
+
+    #[test]
+    fn nothing_sits_at_the_head_unless_its_source_does() {
+        // A world source at the world origin is far from a listener that is not there.
+        let Heard::At(p) = heard(&source(1, 0, [0.0; 3]), Some(&EAR)) else { panic!("positioned") };
+        assert!((p[0] * p[0] + p[1] * p[1] + p[2] * p[2]).sqrt() > 9.0, "{p:?}");
+        // It is at the head only when the listener is at it.
+        let here = Ear { position: [0.0; 3], ..EAR };
+        assert_eq!(heard(&source(1, 0, [0.0; 3]), Some(&here)), Heard::At([0.0, 0.0, 0.0]));
     }
 
     #[test]

@@ -175,6 +175,61 @@ the range shrinks as the guest code that calls it is replaced. What is left
 of it is dropped with no owning point (a `range` row with root 0 in the
 pruned table) and stops by name like any other left-out code.
 
+### Library cuts
+
+A statically linked library is a replaced owner as a whole once every entry
+into it from kept code is answered. `prune::libraries` names the libraries
+from the XBE section table (code sections only):
+
+| Library | Sections |
+|---|---|
+| XOnline | `XONLINE` |
+| XNet | `XNET` |
+| D3D8 | `D3D` |
+| DirectSound | `DSOUND` |
+| WMA | `WMADEC` |
+| Bink | every `BINK*` code section |
+| XPP | `XPP` |
+
+`prune::keep_libraries` walks with every library cut and reads the result:
+
+```mermaid
+flowchart TD
+    cut[walk with every library cut] --> any{a function kept<br/>inside a cut library?}
+    any -->|no| done[every library dropped]
+    any -->|yes| hot[that library stays whole]
+    hot --> cut
+```
+
+- A cut library is a cold range whose own vtables are no roots either. An
+  entry into it is answered when it is a replaced entry (a Rust hook stands
+  in) or is named in the `declared` set. Calls to answered entries stop at
+  the cut as they do for any replaced function.
+- A library's own vtable is a table of code pointers in a data section
+  whose every word that lands in the library is named, by instruction
+  displacements or immediates (`Node::data_refs`), only by functions of
+  that library, and that no data word points at. Such a table is reached
+  when a kept function of the library names it, never as a root. Every
+  other stored word that lands in a library is an entry from outside: a
+  root, in the audit as a `stored` entry (the CRT initialiser table that
+  calls `0x3f76e0` is one).
+- A table nothing in code names stays a root, since code the analysis could
+  not see may hold it.
+- A library that keeps an entry stays whole: its own roots count again. A
+  library called only by a kept library stays too, with the other's
+  function as the entry.
+- `Replaced::keep` applies it, so both tiers' builds and boot's
+  pruned-table check see the same keep set. A dropped library leaves the
+  table as `range` rows with root 0. `H2_LIFT_PRUNE=0` lifts all of it.
+
+`h2 analyze --prune-report --replaced FILE --libraries [--declared FILE]`
+prints the audit after the usual report: a `library` row per library (name,
+`cut` or `kept`, functions, bytes, inbound count) and an `inbound` row per
+entry that keeps a library (library, entry, kind `stored`, `extra`, `edge`
+or `held`, the address, the caller or `-`). The `--replaced` list is the
+plan's (`H2_REPLACED_OUT`); the plan's guest calls are roots that report
+does not know, so the lift can keep more than the report says.
+
 ### Boot safety
 
 ```mermaid
@@ -233,12 +288,13 @@ set, so a pruned function still lifts on demand. **Code**:
 | `hooks::replaced_in_every(plans, entries) -> BTreeMap<u32, &'static Point>` | `Plan::replaced` in every plan; none given, none replaced |
 | `boot::registration::replaced_entries(entries: &BTreeSet<u32>) -> BTreeMap<u32, &'static Point>` | the window, playback and light-host cases of `registration/profiles.rs`, default switches; panics if a profile's registration or plan fails |
 | `analyze::prune::keep(xbe, analysis, replaced: &BTreeSet<u32>, extra_roots: &BTreeSet<u32>) -> Keep` | `Keep { kept: BTreeSet<u32>, why: BTreeMap<u32, Why>, dropped: BTreeMap<u32, Dropped>, digest: u64 }`; `Keep::path(owner) -> Option<Vec<(u32, Why)>>`, the chain back to a root; `Dropped { by, bytes }`, `by` the replaced entries whose cut bodies reach it through dropped code; digest FNV-1a over replaced then dropped |
+| `analyze::prune::keep_libraries(graph, replaced, declared, extra_roots, cold, libs: &[Library]) -> Cut` | `Cut { keep: Keep, audit: Vec<LibraryAudit> }`; `LibraryAudit { name, ranges, functions, bytes, cut, inbound: Vec<Inbound> }`; `prune::libraries(xbe)` builds `libs`; `report_libraries(audit)` is the TSV (see "Library cuts") |
 | `emit::plan_image(analysis, xbe, passes, keep: Option<&Keep>)` | `None` lifts everything; `emit::lifted_entries` is its entry list, which both tiers' builds lift |
 | `emit::pruned::Table` | `root` rows (entry, point, feature) and `range` rows (start, end, root), tab-separated text, exported NUL-terminated as `h2gen_pruned_v1`: `h2gen_pruned.c` on clang (`emit::pruned::write_c`), a data object on the fast tier (`clif::build_dylib_pruned`). No symbol, nothing left out. `recomp::load_module` reads it into `Module::pruned`, the dispatch tables and the interpreter |
 | `boot::registration::lift_replaced() -> emit::pruned::Replaced` | replacement candidates common to all profiles, with each entry's feature, plus every profile's `Plan::calls_guest` as roots. `boot::register_image_entries` registers it via `recomp::register_lift_replaced`. The stamps use the declared addresses. When pruning is on, `recomp::prune::plan` filters the candidates against the analysed function entries |
 | `boot::registration::check_pruned(roots, plan)` | boot's refusal: a cut root `plan.replaced` no longer holds, named with its feature and `H2_LIFT_PRUNE=0` |
 | `Event::Pruned { caller, target, root, point }` | the stop; `runtime::pruned::hits()` is `lift_pruned_hits` |
-| `h2 analyze --prune-report [--replaced FILE] [--why ADDR]...` | with `--why`, only the rows of `prune::why` for each address (see "Reachability"). Otherwise TSV, three row kinds, each after a `#` header. `point`: entry, name, body (`dropped`, `kept`, `unknown`), functions dropped alone and shared, bytes alone, shards, shards it alone empties. `function`: entry, source, bytes, shard, the points that drop it. `total`: functions, kept, dropped, bytes, shards touched, emptied, digest. `FILE` is one hex entry per line and an optional name; slice 2's list replaces it |
+| `h2 analyze --prune-report [--replaced FILE] [--libraries [--declared FILE]] [--why ADDR]...` | with `--why`, only the rows of `prune::why` for each address (see "Reachability"). Otherwise TSV, three row kinds, each after a `#` header. `point`: entry, name, body (`dropped`, `kept`, `unknown`), functions dropped alone and shared, bytes alone, shards, shards it alone empties. `function`: entry, source, bytes, shard, the points that drop it. `total`: functions, kept, dropped, bytes, shards touched, emptied, digest. `FILE` is one hex entry per line and an optional name; slice 2's list replaces it |
 
 ### Build caches
 

@@ -2440,6 +2440,13 @@ fn run_configured(
     Ok(report)
 }
 
+/// Whether a host should try the spatial output for the game's audio
+/// (`audio.spatial`, on by default; docs/audio/spatial-output.md).
+/// Read before the sink opens, so the opener can pick it.
+pub fn audio_spatial_wanted() -> bool {
+    hooks::Switches::from_env().map_or(true, |s| s.audio_spatial())
+}
+
 /// Audible-audio setup on DirectSound's mixer: the audio switches, then the
 /// game extensions that play into it (our medals' announcer lines,
 /// medal_announcer.rs; the Pogo Stick's piston sounds, pogo_sound.rs) or

@@ -5,7 +5,7 @@
 //!
 //! | Sound | Voice |
 //! |---|---|
-//! | one-shot | a `SoundBuffer` of the decoded clip ([`Clips::get`]); a clip still decoding starts late at the elapsed offset, or is dropped past [`LATE_LIMIT_MS`] |
+//! | one-shot | a `SoundBuffer` of the decoded clip ([`Clips::get`]); a clip still decoding starts late at the elapsed offset, or past [`LATE_LIMIT_MS`] plays from its stream, cut to the offset |
 //! | loop track | an `audio::Stream` fed chunk by chunk ([`Clips::stream`]), [`STREAM_AHEAD_MS`] ahead; a segment that follows another queues behind it on the same stream, so a loop or a music track plays with no gap |
 //!
 //! Each frame the service hands the feed the tick's events in the table's
@@ -20,13 +20,15 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use audio::dsound::{Mode3d, PacketId, Source3d, Vec3};
 use sim_sound::events::{TICKS_PER_SECOND, TableEvent};
-use sim_sound::feed::{Scene, TableHost, TrackVoice, heard_at};
+use sim_sound::feed::{Heard, Scene, TableHost, TrackVoice, heard};
 use sim_sound::instances::{Handle, SourceParams, TagIndex};
 use sim_sound::owners::Reason;
 use sound_clips::{ClipError, ClipKey, Got};
 
 /// A clip still decoding when its sound starts plays from the elapsed
-/// offset if it is ready inside this; later it is dropped and counted.
+/// offset when it is ready; once it has pended this long, its stream plays
+/// it instead, cut to the elapsed offset. A clip that ends before it is
+/// ready is dropped and counted.
 pub const LATE_LIMIT_MS: u32 = 250;
 /// Voices the feed plays at once. A start past it is culled and counted;
 /// the table runs the sound's ticks and callbacks all the same.
@@ -427,8 +429,12 @@ impl<C: Clips> MixerHost<C> {
                 }
                 None => 0,
             };
-            let at = heard_at(&v.source, scene.ear.as_ref());
-            let far = at.is_some_and(|p| (p[0] * p[0] + p[1] * p[1] + p[2] * p[2]).sqrt() > v.distance[1]);
+            let heard = heard(&v.source, scene.ear.as_ref());
+            let at = match heard {
+                Heard::At(p) => Some(p),
+                Heard::Flat | Heard::Silent => None,
+            };
+            let far = heard == Heard::Silent || at.is_some_and(|p| (p[0] * p[0] + p[1] * p[1] + p[2] * p[2]).sqrt() > v.distance[1]);
             let mb = if far { audio::dsound::VOLUME_MIN_MB } else { v.base_mb.saturating_add(fade) };
             let spatial = at.map(|p| Source3d {
                 position: Vec3::new(p[0], p[1], p[2]),
@@ -476,10 +482,15 @@ impl<C: Clips> MixerHost<C> {
             .collect();
         for (handle, key, since) in waiting {
             let elapsed_ms = tick.saturating_sub(since) * 1000 / TICKS_PER_SECOND;
-            let late = elapsed_ms > LATE_LIMIT_MS;
             match self.clips.get(key) {
-                Ok(Got::Ready(clip)) if !late => {
+                Ok(Got::Ready(clip)) => {
                     let offset = elapsed_ms as usize * clip.rate as usize / 1000;
+                    if offset >= clip.pcm.len() / usize::from(clip.channels.max(1)) {
+                        // It has played out while it decoded.
+                        self.counters.clip_pending_dropped += 1;
+                        self.voices.remove(&handle);
+                        continue;
+                    }
                     match self.buffer(&clip, offset) {
                         Some(id) => {
                             if let Some(v) = self.voices.get_mut(&handle) {
@@ -491,11 +502,25 @@ impl<C: Clips> MixerHost<C> {
                         }
                     }
                 }
-                Ok(Got::Pending) if !late => {}
-                Ok(_) => {
-                    self.counters.clip_pending_dropped += 1;
-                    self.voices.remove(&handle);
+                // A long line (dialogue, a cinematic's music) can take longer
+                // to decode whole than a short sound lasts. Past the limit it
+                // plays from its stream, cut to where it should be, rather
+                // than being dropped.
+                Ok(Got::Pending) if elapsed_ms > LATE_LIMIT_MS => {
+                    let Ok(chunks) = self.clips.stream(key) else { continue };
+                    let Some((t, _)) = self.track_for(None, &*chunks) else { continue };
+                    let cut = u64::from(elapsed_ms) * u64::from(chunks.rate()) / 1000;
+                    if let Some(stream) = self.tracks.get_mut(&t) {
+                        stream.members.push(handle);
+                        stream.draining = false;
+                        stream.readers.push_back(Pending { chunks, cut });
+                    }
+                    if let Some(v) = self.voices.get_mut(&handle) {
+                        v.plays = Plays::Track(t);
+                    }
+                    self.pump(t);
                 }
+                Ok(Got::Pending) => {}
                 Err(e) => {
                     self.refuse(&e);
                     self.voices.remove(&handle);

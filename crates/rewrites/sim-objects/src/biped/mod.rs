@@ -10,6 +10,7 @@ pub mod actions;
 pub mod look;
 pub mod post;
 pub mod state;
+pub mod update;
 
 /// The "no object" handle.
 pub const NONE: u32 = u32::MAX;
@@ -149,6 +150,40 @@ pub trait BipedHost {
     /// `1d0870`: `eax` a rigid-body index (-1 for none), `edi` `out` (three
     /// words it fills).
     async fn body_velocity(&mut self, index: u32, out: u32);
+
+    /// `e3380`, a vehicle's seat update: stack: the object.
+    async fn seat_update(&mut self, object: u32);
+    /// `e3700`, the seat's exit test: `eax` the object.
+    async fn seat_exit(&mut self, object: u32);
+    /// `30bf0`: `eax` `vector` (three words, normalised in place); the
+    /// length's bits (`xmm0`).
+    async fn normalize(&mut self, vector: u32) -> u32;
+    /// `e01d0`, the facing update: stack: the object, `record` (three
+    /// words); `al`.
+    async fn facing_update(&mut self, object: u32, record: u32) -> bool;
+    /// `dc5c0`: stack: the object, `out` (a block it fills).
+    async fn movement_input(&mut self, object: u32, out: u32);
+    /// `1e5af0`: `eax` `out`, `ecx` `up` (body `+7c`), `edx` `state` (body
+    /// `+3dc`), stack: `forward` (body `+70`).
+    async fn move_vectors(&mut self, out: u32, up: u32, state: u32, forward: u32);
+    /// `e24f0`, the movement step: stack: the object, `record`, `out`; `al`.
+    async fn movement_step(&mut self, object: u32, record: u32, out: u32) -> bool;
+    /// `e0ef0`, the state 3 step: stack: the object; `al`.
+    async fn state3_step(&mut self, object: u32) -> bool;
+    /// `e3c90`, the state 3 move: `eax` the object, stack: `record`, `out`;
+    /// `al`.
+    async fn state3_move(&mut self, object: u32, record: u32, out: u32) -> bool;
+    /// `e40d0`, the airborne move: stack: the object, `record`.
+    async fn airborne_move(&mut self, object: u32, record: u32);
+    /// `e4450`, the walking move: stack: the object, `record`.
+    async fn walk_move(&mut self, object: u32, record: u32);
+    /// `113e40`: `eax` the object; `al`.
+    async fn post_state(&mut self, object: u32) -> bool;
+    /// `b58c0`: stack: the entity (body `+d4`), `flags`.
+    async fn entity_event(&mut self, entity: u32, flags: u32);
+    /// `111650`, the unit animation state: stack: the object, `request`
+    /// (the update's three-word record); `al`.
+    async fn unit_animation(&mut self, object: u32, request: u32) -> bool;
 }
 
 #[cfg(test)]
@@ -173,6 +208,8 @@ pub(crate) mod fake {
         pub(crate) velocity: [u32; 3],
         /// The bytes of `frame` taken.
         pub(crate) frames: u32,
+        /// What `normalize` answers (a float's bits).
+        pub(crate) length: u32,
     }
 
     impl Fake {
@@ -316,6 +353,55 @@ pub(crate) mod fake {
         async fn input_velocity(&mut self, _: u32, _: u32) {}
         async fn physics_prepare(&mut self, _: u32, _: u32, _: bool, _: [u32; 10]) {}
         async fn body_velocity(&mut self, _: u32, _: u32) {}
+        async fn seat_update(&mut self, object: u32) {
+            self.log.push(format!("seat_update({object:#x})"));
+        }
+        async fn seat_exit(&mut self, object: u32) {
+            self.log.push(format!("seat_exit({object:#x})"));
+        }
+        async fn normalize(&mut self, vector: u32) -> u32 {
+            self.log.push(format!("normalize({vector:#x})"));
+            self.length
+        }
+        async fn facing_update(&mut self, object: u32, _: u32) -> bool {
+            self.log.push(format!("facing_update({object:#x})"));
+            false
+        }
+        async fn movement_input(&mut self, object: u32, _: u32) {
+            self.log.push(format!("movement_input({object:#x})"));
+        }
+        async fn move_vectors(&mut self, _: u32, up: u32, state: u32, forward: u32) {
+            self.log.push(format!("move_vectors({up:#x}, {state:#x}, {forward:#x})"));
+        }
+        async fn movement_step(&mut self, object: u32, _: u32, _: u32) -> bool {
+            self.log.push(format!("movement_step({object:#x})"));
+            false
+        }
+        async fn state3_step(&mut self, object: u32) -> bool {
+            self.log.push(format!("state3_step({object:#x})"));
+            false
+        }
+        async fn state3_move(&mut self, object: u32, _: u32, _: u32) -> bool {
+            self.log.push(format!("state3_move({object:#x})"));
+            false
+        }
+        async fn airborne_move(&mut self, object: u32, _: u32) {
+            self.log.push(format!("airborne_move({object:#x})"));
+        }
+        async fn walk_move(&mut self, object: u32, _: u32) {
+            self.log.push(format!("walk_move({object:#x})"));
+        }
+        async fn post_state(&mut self, object: u32) -> bool {
+            self.log.push(format!("post_state({object:#x})"));
+            false
+        }
+        async fn entity_event(&mut self, entity: u32, flags: u32) {
+            self.log.push(format!("entity_event({entity:#x}, {flags})"));
+        }
+        async fn unit_animation(&mut self, object: u32, _: u32) -> bool {
+            self.log.push(format!("unit_animation({object:#x})"));
+            false
+        }
     }
 
     /// Runs a future whose host never waits.

@@ -11,7 +11,7 @@ fn walk<const N: usize>(
     g: &mut impl CollisionMemory,
     c: &CpuAbi,
     world: &CollisionWorld,
-    outputs: &Outputs<N>,
+    outputs: Option<&Outputs<N>>,
     bsp_addr: u32,
     node: u32,
 ) -> Result<(PointResult, (u64, u64), u32), Bail> {
@@ -21,8 +21,10 @@ fn walk<const N: usize>(
     let revision = g.bsp_revision(bsp_addr)?;
     let m = Read(&*g, revision);
     let bsp = world.bsp(&m, bsp_addr, || consts(&m))?;
-    outputs.check_bsp(g, &bsp)?;
-    outputs.separate(g, c.edx, 12)?;
+    if let Some(outputs) = outputs {
+        outputs.check_bsp(g, &bsp)?;
+        outputs.separate(g, c.edx, 12)?;
+    }
     // The walk's SSE arithmetic and compares under the guest's MXCSR, for
     // any operand: the flags come out as the guest's instructions raise them.
     let mut fp = Fp::guest(c.mxcsr);
@@ -45,16 +47,23 @@ pub fn point_to_leaf(
     g: &mut impl CollisionMemory,
     world: &CollisionWorld,
 ) -> Result<Option<TransferAbi>, GuestFault> {
-    let r = (|| {
-        let outputs = Outputs::new(g, c.esp, 8, [])?;
-        let (point, _, mxcsr) = walk(g, c, world, &outputs, c.ecx, c.eax)?;
-        Ok((point, outputs.target, mxcsr))
-    })();
+    // Retail pushes ESI and EDI before it reads the point or the BSP, so
+    // an input in those two slots reads the pushed value: the pushes go
+    // first and the walk reads guest memory as it then stands.
+    let outputs = match Outputs::new(g, c.esp, 8, []) {
+        Ok(outputs) => outputs,
+        Err(why) => {
+            world.record::<()>(Entry::PointToLeaf, &Err(why));
+            return Ok(None);
+        }
+    };
+    g.set_u32(c.esp - 4, c.esi)?;
+    g.set_u32(c.esp - 8, c.edi)?;
+    let r = walk(g, c, world, None::<&Outputs<0>>, c.ecx, c.eax)
+        .map(|(point, _, mxcsr)| (point, outputs.target, mxcsr));
     world.record(Entry::PointToLeaf, &r);
     let Ok((p, target, mxcsr)) = r else { return Ok(None) };
     c.mxcsr = mxcsr;
-    g.set_u32(c.esp - 4, c.esi)?;
-    g.set_u32(c.esp - 8, c.edi)?;
     point_registers(c, p);
     Ok(Some(finish(c, target, 0)))
 }
@@ -94,7 +103,7 @@ fn plan_location(
     if active {
         outputs.separate(g, layout::STRUCTURE_BSP, 4)?;
         let bsp_addr = m.u32(layout::STRUCTURE_BSP)?;
-        let (p, revision, mxcsr) = walk(g, c, world, &outputs, bsp_addr, 0)?;
+        let (p, revision, mxcsr) = walk(g, c, world, Some(&outputs), bsp_addr, 0)?;
         loc.point = Some(p);
         loc.mxcsr = mxcsr;
         if p.leaf != NONE {

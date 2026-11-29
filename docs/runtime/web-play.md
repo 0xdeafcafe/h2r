@@ -161,9 +161,10 @@ A wasm backend for the lifter, so the browser would lift the visitor's XBE
 itself, is not adopted: it would be retired with the lifter
 ([lifter not-adopted](../lifter/notes/not-adopted.md)).
 
-The editor at h2r.forbes.red/editor is a second page of this site: a Solid
-UI over the `map` and `tags` crates in the same worker and module, driven by
-Studio's agent API methods. See [web-editor.md](../editor/web-editor.md).
+The editor at h2r.forbes.red/editor is Studio's own `web` build, a module of
+its own (`crates/apps/studio-web`). The lite editor at /editor/lite/ is a
+Solid UI over the `map` and `tags` crates in this site's worker and module,
+driven by Studio's agent API methods. See [web-editor.md](../editor/web-editor.md).
 
 ## Not verified
 

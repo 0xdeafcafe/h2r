@@ -1,11 +1,12 @@
 //! What rows 1 and 18 read from outside the stores (docs/engine/sim-world.md,
-//! "Systems"): the engine's and the clock's globals, the scenario's switch
-//! volumes and the update record's entries, as the [`Env`] the systems take.
-//! [`import`] reads it from the guest when a row starts; a callee may not
-//! change it within the row.
+//! "Systems"): the engine's and the clock's globals and the scenario's switch
+//! volumes, as the [`Env`] the systems take. [`import`] reads it from the
+//! guest when a row starts; a callee may not change it within the row. The
+//! tick's mask and entries are the world's [`sim_world::TickInput`]
+//! ([`super::tick_input`]), which the row's seam puts in the env.
 
 use guest_layout::memory::{GuestMemory, MemFault};
-use sim_players::system::entry::{ENTRIES, ENTRY_BASE, ENTRY_SIZE};
+use sim_players::system::entry::ENTRY_SIZE;
 use sim_players::system::{Entry, Env, NONE, SwitchRecord};
 
 pub const ENGINE: u32 = 0x004e_6948;
@@ -29,14 +30,13 @@ const COOP_DELAY: u32 = 0x0045_dbd4;
 /// The three HUD bytes `[0x547f70..0x547f73]` the unit path clears.
 pub const HUD_FLAGS: u32 = 0x0054_7f70;
 
-/// The globals the systems read that no store holds. `record` is the tick
-/// record for `players_before` (the mask and the entries are in it); none
-/// for `players_after`, which takes no argument.
+/// The globals the systems read that no store holds. The mask and the
+/// entries are left empty.
 ///
 /// The session's control and the scenario's switch volumes exist only while
 /// a game is loaded; a row that never asks for them does not fault on their
 /// absence.
-pub fn import(m: &dyn GuestMemory, record: Option<u32>) -> Result<Env, MemFault> {
+pub fn import(m: &dyn GuestMemory) -> Result<Env, MemFault> {
     let e = m.u32(ENGINE)?;
     let c = m.u32(CONFIG)?;
     let d = m.u32(DISPLAY)?;
@@ -79,14 +79,6 @@ pub fn import(m: &dyn GuestMemory, record: Option<u32>) -> Result<Env, MemFault>
         Ok(out)
     })()
     .unwrap_or_default();
-    if let Some(r) = record {
-        env.mask = m.u32(r.wrapping_add(8))?;
-        env.entries.clear();
-        for i in 0..ENTRIES as u32 {
-            let at = r.wrapping_add(ENTRY_BASE).wrapping_add(ENTRY_SIZE as u32 * i);
-            env.entries.push(read_entry(m, at)?);
-        }
-    }
     Ok(env)
 }
 

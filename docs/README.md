@@ -19,7 +19,7 @@ flowchart LR
 | Runtime | `runtime/` | 33 | [BOOT.md](runtime/BOOT.md) |
 | Input | `input/` | 6 | [input.md](input/input.md) |
 | Graphics | `graphics/` | 50 | [graphics.md](graphics/graphics.md) |
-| Audio and movies | `audio/` | 6 | [audio.md](audio/audio.md) |
+| Audio and movies | `audio/` | 7 | [audio.md](audio/audio.md) |
 | Performance | `perf/` | 19 | [README.md](perf/README.md) |
 | Formats and tags | `formats/` | 22 | [map-format.md](formats/map-format.md) |
 | Engine | `engine/` | 40 | [engine-map.md](engine/engine-map.md) |
@@ -173,6 +173,7 @@ follow [meta/docs-style.md](meta/docs-style.md).
 ## Audio and movies (`audio/`)
 
 - [audio.md](audio/audio.md) (**start here**): the mixer behind DirectSound (`crates/platform/audio`): voices, ADPCM, mix bins, effects, output
+- [spatial-output.md](audio/spatial-output.md): positioned sounds as spatial objects through AVAudioEngine on macOS (head-tracked AirPods, multichannel)
 - [dsound.md](audio/dsound.md): the guest-facing DirectSound shim (`crates/platform/dsound`): call sites, buffers, streams, audio stats
 - [wma.md](audio/wma.md): ASF demuxing and native WMAv2 decoding (`crates/formats/asf`, `crates/platform/wma`)
 - [playstation-audio.md](audio/playstation-audio.md): DualSense/DS4 speaker routing, mute button and microphone design
@@ -514,7 +515,7 @@ Reading and converting Halo 1 data:
 - [rules-editors.md](editor/rules-editors.md): game type scripts in VS Code and Zed: the extensions in `editors/`, `h2 rules editors`, the language server's features, CI and troubleshooting
 - [variants.md](editor/variants.md): the game variant record, its schema and saved files (`crates/formats/variants`)
 - [hud-editor.md](editor/hud-editor.md): the HUD tool (`nhdt` tags): placement, checks, the save, what is not modelled
-- [web-editor.md](editor/web-editor.md): the editor in the browser at h2r.forbes.red/editor: why a Solid UI over the Rust model and not Studio ported, the per-crate wasm32 blockers, `WebDoc`, the shared agent API methods, the patched-copy download, and the slices
+- [web-editor.md](editor/web-editor.md): the editor in the browser at h2r.forbes.red/editor: Studio's `web` build on the Dear ImGui wasm provider and WebGPU, how files get in, what is gated, the per-crate wasm32 blockers, the shared agent API methods, the lite editor at /editor/lite/, the build, and the slices
 - [agent-api.md](editor/agent-api.md): the editor's socket API: JSON methods over maps, tags, placements, variants, playlists and UI screens, and content previews in a paired game (`pair.preview`, `pair.audio`)
 - [agent-api-methods.md](editor/agent-api-methods.md): the editor API, method reference by namespace
 - [agent-api-pairing.md](editor/agent-api-pairing.md): the editor API, pairing, mirror, views and previews in a paired game

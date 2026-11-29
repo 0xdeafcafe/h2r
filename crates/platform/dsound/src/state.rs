@@ -2618,8 +2618,10 @@ impl DirectSound {
     }
 
     /// Renders `out.len() / 2` stereo frames into `out` for the holder of
-    /// `lease`, then completes what that finished, as `DirectSoundDoWork`
-    /// does. The logical output path ([`crate::Output::advance_to`]).
+    /// `lease` (frames `audio::Mixer::frame_width` wide when the mixer has
+    /// object slots), then completes what that finished, as
+    /// `DirectSoundDoWork` does. The logical output path
+    /// ([`crate::Output::advance_to`]).
     pub fn render_leased(
         &mut self,
         h: &mut dyn Host,
@@ -2646,17 +2648,19 @@ impl DirectSound {
         let shared = Arc::clone(&self.mixer);
         let mut mixer = shared.lock().unwrap_or_else(|e| e.into_inner());
         let playing = self.playing_for_trace(&mixer);
+        // Wide frames when the mixer has object slots (`audio::objects`).
+        let frames = out.len() / mixer.frame_width();
         if self.clock_only() {
             out.fill(0.0);
             if let Some(side) = side {
                 side.fill(0.0);
             }
-            mixer.advance_clock(out.len() / 2);
+            mixer.advance_clock(frames);
         } else {
             #[cfg(feature = "playback")]
-            mixer.render_split(out, side);
+            mixer.render_wide(out, side);
         }
-        self.trace_render(&mixer, playing, (out.len() / 2) as u64);
+        self.trace_render(&mixer, playing, frames as u64);
         drop(mixer);
         self.service_all(h).map(|_| ())
     }

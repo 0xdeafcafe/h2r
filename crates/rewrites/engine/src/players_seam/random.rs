@@ -3,13 +3,15 @@
 //! record's 16 action slots whose bit is set steps the shared seed once per
 //! its stick code. The system is `sim_players::input_random` over the
 //! world's [`sim_world::Rng`] (docs/engine/sim-world.md, "RNG"); this module
-//! is the seam around it. `E` is `[0x4e6948]`, `R` the update record:
+//! is the seam around it. `E` is `[0x4e6948]`; `R` the update record, whose
+//! mask and sticks are the world's [`sim_world::TickInput`]
+//! ([`super::tick_input`]), not read here:
 //!
 //! | Step | Guest | Seam |
 //! |---|---|---|
 //! | 1 | `E` 0, `E+0x1120` clear, or `E+8` not 1: return | [`enter`]: no input, the stream untouched |
 //! | 2 | the seed word's place `[0x4e7408]`, read once | [`enter`] |
-//! | 3 | for slot `i` in `0..16` with bit `i` of `R+8` set: `y = R+0x14+0x5c*i`, `x = y-4` | [`enter`]: the sticks, in slot order |
+//! | 3 | for slot `i` in `0..16` with bit `i` of `R+8` set: `y = R+0x14+0x5c*i`, `x = y-4` | [`enter`]: `TickInput::sticks`, in slot order |
 //! | 4 | the stream steps `sim_world::rng::stick_draws` times per slot and is stored | the row; [`leave`] stores it |
 //!
 //! The guest body (`0x138db0..0x138e3d`) calls nothing, so the row has no callee.
@@ -27,30 +29,18 @@ const RUNNING: u32 = 0x1120;
 const MODE: u32 = 8;
 /// The shared seeds' pointer.
 pub const SEEDS: u32 = guest_layout::points::RANDOM_SEEDS.base;
-/// `R+8`: the record's slot mask.
-const MASK: u32 = 8;
-/// `R+0x14`: slot 0's `y`; `x` is the word before it.
-const FIRST: u32 = 0x14;
-/// A slot's stride in the record.
-const SLOT: u32 = 0x5c;
-const SLOTS: u32 = 16;
-
-/// Before the row: the gates and the sticks of the set slots into
-/// `world.input`, and, when there is a stick, the stream from the guest's
-/// seed word. A closed gate leaves no input and the stream as it is.
-pub fn enter(m: &dyn GuestMemory, record: u32, world: &mut World) -> Result<(), MemFault> {
+/// Before the row: the gates, then the sticks of the set slots of
+/// `world.input` (the tick's [`sim_world::TickInput`]) into its `random`
+/// and, when there is a stick, the stream from the guest's seed word. A
+/// closed gate leaves no sticks and the stream as it is.
+pub fn enter(m: &dyn GuestMemory, world: &mut World) -> Result<(), MemFault> {
     world.input.random = None;
     let e = m.u32(ENGINE)?;
     if e == 0 || m.u8(e.wrapping_add(RUNNING))? == 0 || m.u32(e.wrapping_add(MODE))? != 1 {
         return Ok(());
     }
     let seeds = m.u32(SEEDS)?;
-    let mask = m.u32(record.wrapping_add(MASK))?;
-    let mut sticks = Vec::new();
-    for i in (0..SLOTS).filter(|i| mask & (1 << i) != 0) {
-        let at = record.wrapping_add(FIRST + SLOT * i);
-        sticks.push((m.f32(at.wrapping_sub(4))?, m.f32(at)?));
-    }
+    let sticks = world.input.sticks();
     if !sticks.is_empty() {
         world.rng = Rng::new(m.u32(seeds)?);
     }
@@ -78,6 +68,19 @@ pub(crate) mod tests {
     const E: u32 = 0x0064_0000;
     const SEED: u32 = 0x0064_2000;
     const R: u32 = 0x0064_4000;
+    /// `R+8`: the record's slot mask.
+    const MASK: u32 = 8;
+    /// `R+0x14`: slot 0's `y`; `x` is the word before it.
+    const FIRST: u32 = 0x14;
+    /// A slot's stride in the record.
+    const SLOT: u32 = 0x5c;
+
+    /// The tick's input from the record, then the row's seam over it: the
+    /// envelope's order.
+    fn enter_from(g: &FakeGuest, w: &mut World) -> Result<(), MemFault> {
+        w.input = super::super::tick_input::import(g, R)?;
+        enter(g, w)
+    }
 
     /// No engine globals: the row's gate is closed.
     pub(crate) fn idle(g: &mut FakeGuest) {
@@ -108,7 +111,7 @@ pub(crate) mod tests {
         let mut g = FakeGuest::new();
         idle(&mut g);
         let mut w = World::new(1);
-        enter(&g, R, &mut w).unwrap();
+        enter(&g, &mut w).unwrap();
         assert_eq!(w.input.random, None);
         leave(&w, &mut g).unwrap();
     }
@@ -116,15 +119,15 @@ pub(crate) mod tests {
     #[test]
     fn only_mode_one_with_the_game_running_imports() {
         let mut w = World::new(1);
-        enter(&guest(2, 1), R, &mut w).unwrap();
+        enter_from(&guest(2, 1), &mut w).unwrap();
         assert_eq!(w.input.random, None);
         let mut g = guest(1, 1);
         g.put_u8(E + RUNNING, 0);
-        enter(&g, R, &mut w).unwrap();
+        enter_from(&g, &mut w).unwrap();
         assert_eq!(w.input.random, None);
         let mut g = guest(1, 1);
         g.put_u32(ENGINE, 0);
-        enter(&g, R, &mut w).unwrap();
+        enter_from(&g, &mut w).unwrap();
         assert_eq!(w.input.random, None);
     }
 
@@ -136,7 +139,7 @@ pub(crate) mod tests {
         slot(&mut g, 3, -1.0, -2.0);
         slot(&mut g, 15, 0.5, 0.25);
         let mut w = World::new(1);
-        enter(&g, R, &mut w).unwrap();
+        enter_from(&g, &mut w).unwrap();
         assert_eq!(w.input.random, Some(vec![(1.0, 2.0), (-1.0, -2.0), (0.5, 0.25)]));
         assert_eq!(w.rng.state(), 7, "the stream is the guest's seed word");
     }
@@ -148,7 +151,7 @@ pub(crate) mod tests {
         slot(&mut g, 3, -1.0, -1.0);
         slot(&mut g, 15, 0.0, 0.0);
         let mut w = World::new(1);
-        enter(&g, R, &mut w).unwrap();
+        enter_from(&g, &mut w).unwrap();
         step(&mut w);
         leave(&w, &mut g).unwrap();
         let mut want = Rng::new(7);
@@ -160,7 +163,7 @@ pub(crate) mod tests {
     fn no_set_slot_leaves_the_seed_unwritten() {
         let mut g = guest(1, 0);
         let mut w = World::new(99);
-        enter(&g, R, &mut w).unwrap();
+        enter_from(&g, &mut w).unwrap();
         step(&mut w);
         leave(&w, &mut g).unwrap();
         assert_eq!(g.u32(SEED).unwrap(), 7);

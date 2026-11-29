@@ -578,6 +578,8 @@ pub fn left_out(mem: &mut dyn GuestMemory, frame: u32, ordinal: u32) {
     match draw {
         Ok(draws::TEXT) => text::left_out(mem, widget, false),
         Ok(draws::BUTTON) => text::left_out(mem, widget, true),
+        // The keyboard screen's draw copies the typed buffer into its field first.
+        Ok(KEYBOARD_DRAW) => text::keyboard_left_out(mem, widget),
         _ => {}
     }
 }

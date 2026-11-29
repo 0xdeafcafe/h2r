@@ -35,6 +35,7 @@ use crate::dsound::{BufferId, Listener, StreamId, VoiceOutput, VoiceParams, mb_t
 use crate::route::{self, Dest};
 use crate::fx::FxState;
 use crate::hrtf::Hrtf;
+use crate::objects::{self, ObjectBlock};
 use crate::reverb::{I3dl2Listener, Reverb};
 
 /// Which voice a job's block belongs to.
@@ -66,6 +67,8 @@ struct JobBus {
     params: VoiceParams,
     c0: u64,
     fx: FxState,
+    /// Its object slot ([`Mixer::set_object_slots`]).
+    slot: Option<usize>,
 }
 
 /// What [`Synth::mix`] needs to turn one block of voice state into samples.
@@ -79,6 +82,8 @@ pub struct MixJob {
     listener: Listener,
     environment: Option<I3dl2Listener>,
     side: bool,
+    /// Object slots: the job mixes [`objects::frame_width`] of them wide.
+    objects: usize,
     voices: Vec<JobVoice>,
     /// Playing mix-ins in mixing order.
     buses: Vec<JobBus>,
@@ -96,6 +101,12 @@ impl MixJob {
     /// one).
     pub fn wants_side(&self) -> bool {
         self.side
+    }
+
+    /// Channels per frame [`Synth::mix_wide`] writes: 2 without object
+    /// slots.
+    pub fn width(&self) -> usize {
+        objects::frame_width(self.objects)
     }
 
     fn push_voice(
@@ -172,6 +183,7 @@ impl Mixer {
     /// be mixed. Call only when [`can_defer`](Self::can_defer).
     pub fn prepare_job(&mut self, frames: usize, side: bool) -> MixJob {
         debug_assert!(self.can_defer(), "a voice on a tap and elsewhere mixes inline");
+        self.assign_objects();
         let rate = self.sample_rate;
         let mut scratch = std::mem::take(&mut self.scratch);
         scratch.resize(frames * 2, 0.0);
@@ -185,6 +197,7 @@ impl Mixer {
             listener: self.listener.clone(),
             environment: self.reverb().copied(),
             side,
+            objects: self.object_slots(),
             voices: Vec::new(),
             buses: Vec::with_capacity(order.len()),
             pcm: Vec::new(),
@@ -232,7 +245,7 @@ impl Mixer {
                     reverb_in: None,
                 };
                 let src = &scratch[..produced * 2];
-                route_voice(&mut cx, &params, channels, src, &mut b.fx_state, &mut [], None);
+                route_voice(&mut cx, &params, channels, src, &mut b.fx_state, &mut [], None, None);
                 continue;
             }
             let fx = b.fx_state.clone();
@@ -294,7 +307,7 @@ impl Mixer {
                     reverb_in: None,
                 };
                 let src = &scratch[..produced * 2];
-                if !route_voice(&mut cx, &params, channels, src, &mut s.fx_state, &mut [], None) {
+                if !route_voice(&mut cx, &params, channels, src, &mut s.fx_state, &mut [], None, None) {
                     self.health.unrouted_frames += produced as u64;
                 }
                 continue;
@@ -317,6 +330,7 @@ impl Mixer {
                 params: mix.params().clone(),
                 c0: mix.fx_clock(),
                 fx: mix.fx_state.clone(),
+                slot: self.objects.slots.slot_of(id),
             });
             mix.advance_clock(frames as u64);
         }
@@ -351,6 +365,9 @@ struct Voice {
 /// touch, and mixes [`MixJob`]s in the order they were prepared.
 #[derive(Default)]
 pub struct Synth {
+    /// A wide job's bed and object channels while it mixes.
+    bed: Vec<f32>,
+    block: ObjectBlock,
     rate: u32,
     voices: BTreeMap<Key, Voice>,
     hrtf: BTreeMap<MixInId, Hrtf>,
@@ -404,8 +421,40 @@ impl Synth {
 
     /// Mixes `job` into `out` (interleaved stereo, `job.frames() * 2` long,
     /// overwritten) and, when the job wants one, `side`, as
-    /// [`Mixer::render_split`] does for the same state.
-    pub fn mix(&mut self, job: MixJob, out: &mut [f32], mut side: Option<&mut [f32]>) {
+    /// [`Mixer::render_split`] does for the same state. A job with object
+    /// slots mixes them into the stereo bed here; use
+    /// [`mix_wide`](Self::mix_wide) to keep them apart.
+    pub fn mix(&mut self, job: MixJob, out: &mut [f32], side: Option<&mut [f32]>) {
+        self.mix_core(job, out, side, None);
+    }
+
+    /// [`mix`](Self::mix) into frames [`MixJob::width`] wide, as
+    /// [`Mixer::render_wide`] does for the same state: the stereo bed, then
+    /// each object slot's signal and direction. `side` stays stereo.
+    pub fn mix_wide(&mut self, job: MixJob, wide: &mut [f32], side: Option<&mut [f32]>) {
+        let (slots, frames) = (job.objects, job.frames);
+        if slots == 0 {
+            return self.mix_core(job, wide, side, None);
+        }
+        assert_eq!(wide.len(), frames * job.width(), "output must match the job");
+        let mut bed = std::mem::take(&mut self.bed);
+        let mut block = std::mem::take(&mut self.block);
+        bed.clear();
+        bed.resize(frames * 2, 0.0);
+        block.reset(slots, frames);
+        self.mix_core(job, &mut bed, side, Some(&mut block));
+        block.interleave(&bed, wide);
+        self.bed = bed;
+        self.block = block;
+    }
+
+    fn mix_core(
+        &mut self,
+        job: MixJob,
+        out: &mut [f32],
+        mut side: Option<&mut [f32]>,
+        mut objects: Option<&mut ObjectBlock>,
+    ) {
         let MixJob {
             frames,
             rate,
@@ -415,6 +464,7 @@ impl Synth {
             listener,
             environment,
             side: _,
+            objects: _,
             voices: jvoices,
             buses: jbuses,
             mut pcm,
@@ -489,7 +539,7 @@ impl Synth {
                     frames,
                     reverb_in: reverb_live.then_some(&mut rin),
                 };
-                let reached = route_voice(&mut cx, &v.params, v.channels, src, fx, out, None);
+                let reached = route_voice(&mut cx, &v.params, v.channels, src, fx, out, None, None);
                 if !reached && matches!(v.key, Key::Stream(_)) {
                     self.unrouted_frames += (src.len() / 2) as u64;
                 }
@@ -525,7 +575,11 @@ impl Synth {
                 frames,
                 reverb_in: reverb_live.then_some(&mut rin),
             };
-            route_voice(&mut cx, &jb.params, 1, &scratch, fx, out, hrtf);
+            let object = match (objects.as_deref_mut(), jb.slot) {
+                (Some(o), Some(k)) if k < o.slots() => Some(o.slot_mut(k)),
+                _ => None,
+            };
+            route_voice(&mut cx, &jb.params, 1, &scratch, fx, out, hrtf, object);
         }
         if let (Some(r), true) = (self.reverb.as_mut(), reverb_live) {
             scratch.fill(0.0);

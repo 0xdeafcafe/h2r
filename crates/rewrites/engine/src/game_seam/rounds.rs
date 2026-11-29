@@ -1,49 +1,49 @@
 //! Row 17 (`0x15ca10`, `post_game`) as a `World` row, with the round state
 //! machine `0x15c550` it closes every round tick with (docs/engine/sim-world.md,
-//! "The game store"). The steps between the calls are `sim_game::rounds` over
-//! the engine's words (`sim_game::engine`, [`super::engine`] is their
-//! layout); this module is the calls.
+//! "The phase stores"). The steps between the calls are `sim_game::rounds`
+//! over the engine's words (`sim_game::engine`, [`super::engine`] is their
+//! layout); this module is the calls, and the leaves that are Rust now.
 //!
 //! The row, `G` the game globals, `E` the engine globals:
 //!
 //! | Step | What | Calls |
 //! |---|---|---|
 //! | 1 | no engine in the table, or `E+0xc` is 4 (a client): return | |
-//! | 2 | `E+0x1128` clear: the round countdown, by the state `(i16) G+0x6c` | `15fe50`, or `15ba00` for the last round |
+//! | 2 | `E+0x1128` clear: the round countdown, by the state `(i16) G+0x6c` | the state change `15fe50` (`State::set_next`) or, for the last round, `15ba00` (`over::State::finish_last`): Rust |
 //! | 2c | then the round state machine | see below |
-//! | 3 | `E+0x1128` set: once (`G+0xc08` clear, then set) the game ends | `a7810(4)` |
+//! | 3 | `E+0x1128` set: once (`G+0xc08` clear, then set) the game ends | `a7810(4)`: Rust (`leaves::entity_queue`) |
 //! | 3a | state 1 and `G+0xc04` 1: the final results | `15b330`, `15b3a0(0)` |
 //! | 3b | state 1 and `G+0xc04` not 1 (then or still) | the round state machine |
-//! | 3c | then a `0x22`-byte request on the frame (`eax`), `ecx` 0 | `15dd10`, `19eb90` |
-//! | 3d | the results shown: the pointer `162030` names a byte, cleared; the sound held quiet around two calls | `162030`, `15c6f0`, `196430`, `196390` |
+//! | 3c | then the finish `15dd10` (Rust: `State::bank_scores`, `leaves::bank_scores`), a `0x22`-byte request on the frame (`eax`), `ecx` 0 | `19eb90` |
+//! | 3d | the results shown: the results block's first byte (`162030`, `Env::results_block`) cleared; the sound held quiet around two calls | `15c6f0`, `196430`, `196390` |
 //!
 //! The round state machine: `G+0xc04` is not the state `(i16) G+0x6c`:
 //!
 //! | Arm | What | Calls |
 //! |---|---|---|
-//! | 3 | the round number rises; the countdown is a second | `a7810(8)` |
-//! | 2 | the pointer `162030` names a byte, cleared; a host with the results up holds the sound quiet; the countdown is five seconds | `162030` |
-//! | 1 | the round resets; the pointer's byte is set; the round began now; a host gives every player its seat and its unit its flag | `157ae0`, `162030`, `19f240` per player, `b58c0` |
-//! | all | the engine's state virtual (`[[engine] + 0x90]`, the next state), then the state is stored and the game object flagged | the virtual, `b58c0(object, 2)` |
+//! | 3 | the round number rises; the countdown is a second | `a7810(8)`: Rust |
+//! | 2 | the results block's first byte cleared; a host with the results up holds the sound quiet; the countdown is five seconds | |
+//! | 1 | the round resets; the results block's first byte is set; the round began now; a host gives every player its seat and its unit its flag | `157ae0`; the player walk (`19f240`) and `b58c0` are Rust |
+//! | all | the engine's state virtual (`[[engine] + 0x90]`, the next state), then the state is stored and the game object flagged | the virtual; `b58c0(object, 2)` is Rust |
 //!
-//! `a7810`, `b58c0` and the virtual pop their arguments. The frames are the
-//! guest's: the row's `0x30` bytes under the driver's, the round state
-//! machine's `0x20` under that, whose locals are the player iterator. The
-//! calls' registers are as the guest leaves them for its callees.
+//! The virtual pops its arguments. The frames are the guest's: the row's
+//! `0x30` bytes under the driver's, the round state machine's `0x20` under
+//! that. The calls' registers are as the guest leaves them for its callees.
 //!
-//! The guest's frame is read and written in four places
-//! ([`Callouts::frame`]): the end's request block, the byte `162030` names
-//! (a flag of the results' sound), the iterator, and the datum fields a
-//! host gives each player (`+0x1ac` the seat, `+2` bit 3), which the next
-//! `19f240` call's import carries into the players store.
+//! The guest's frame is read and written in two places
+//! ([`Callouts::frame`]) beside the leaves: the end's request block and the
+//! results block's first byte (a flag of the results' sound), which no store
+//! holds. The player walk is over the players store: a listed player's seat
+//! (`+0x1ac`) and flag bit 3 (`+2`) are its record's.
 
 use guest_layout::entry::{EntryError, GuestCall};
 use guest_layout::memory::MemFault;
 use sim_game::rounds::{self, Change, Plan, Round};
 use sim_game::rows as steps;
+use sim_players::PlayersState;
 use sim_world::{Access, StoreId, StoreSet, Tick};
 
-use super::engine;
+use super::leaves;
 use super::rows::callee;
 use crate::sim_tick::{Callee, Callouts, GUEST_RESERVE, RowFuture, WorldRow};
 
@@ -60,25 +60,14 @@ macro_rules! leaf {
     };
 }
 
-leaf!(STATE_CHANGE, 0x0015_fe50, "round_state_change");
-leaf!(LAST, 0x0015_ba00, "last_round");
-leaf!(END, 0x000a_7810, "game_end");
 leaf!(SCORE, 0x0015_b330, "final_score");
 leaf!(SCORED, 0x0015_b3a0, "final_scored");
-leaf!(FINISH, 0x0015_dd10, "game_finish");
 leaf!(REQUEST, 0x0019_eb90, "results_request");
-leaf!(POINTER, 0x0016_2030, "results_flag");
 leaf!(QUIET_A, 0x0015_c6f0, "quiet_a");
 leaf!(QUIET_B, 0x0019_6430, "quiet_b");
 leaf!(LOUD, 0x0019_6390, "loud");
 leaf!(ROUND_RESET, 0x0015_7ae0, "round_reset");
 
-/// The player iterator: reads the players, writes its frame.
-pub const NEXT_PLAYER: Callee =
-    callee(0x0019_f240, "next_player", StoreSet::of(&[StoreId::Players]), StoreSet::of(&[StoreId::Game, StoreId::Players]));
-/// An object's flags.
-pub const OBJECT_FLAGS: Callee =
-    callee(0x000b_58c0, "object_flags", StoreSet::of(&[StoreId::Objects]), StoreSet::of(&[StoreId::Objects, StoreId::Game]));
 /// The engine's state virtual: the game type's round logic. Its entry is
 /// not a function: the target is the engine's table's, read at the call.
 pub const STATE_VIRTUAL: Callee = callee(
@@ -90,40 +79,26 @@ pub const STATE_VIRTUAL: Callee = callee(
 
 /// Every fixed function the row calls.
 pub const GUEST_CALLS: &[u32] = &[
-    STATE_CHANGE.entry,
-    LAST.entry,
-    END.entry,
     SCORE.entry,
     SCORED.entry,
-    FINISH.entry,
     REQUEST.entry,
-    POINTER.entry,
     QUIET_A.entry,
     QUIET_B.entry,
     LOUD.entry,
     ROUND_RESET.entry,
-    NEXT_PLAYER.entry,
-    OBJECT_FLAGS.entry,
 ];
 
 /// Row 17.
 pub const POST_GAME: WorldRow = WorldRow {
     body: post_game_body,
     callees: &[
-        STATE_CHANGE,
-        LAST,
-        END,
         SCORE,
         SCORED,
-        FINISH,
         REQUEST,
-        POINTER,
         QUIET_A,
         QUIET_B,
         LOUD,
         ROUND_RESET,
-        NEXT_PLAYER,
-        OBJECT_FLAGS,
         STATE_VIRTUAL,
     ],
 };
@@ -134,8 +109,6 @@ const POST_FRAME: u32 = 0x30;
 /// The round state machine's frame under the row's: the return address,
 /// `0x10` of locals, `edi`, `ebx`, `esi`.
 const ROUND_FRAME: u32 = 0x20;
-/// The locals' base under the row's frame: the iterator.
-const ITERATOR: u32 = 0x14;
 /// The request's place above the bottom of the row's frame: `esp + 8` after
 /// both pushes, `0x24` under the return address's slot.
 const REQUEST_AT: u32 = 8;
@@ -168,17 +141,14 @@ fn post_game_body<'a>(a: &'a mut Access<'_>, _: &'a Tick, c: &'a Callouts<'a>) -
 
 /// Step 2: the countdown and its decision, then the round state machine.
 async fn round(a: &mut Access<'_>, c: &Callouts<'_>) -> Result<(), EntryError> {
-    let g = game(a);
     match steps::engine_write(a, |s, _| s.count_down()) {
         Round::Change { edx, or } => {
-            c.call(a, &STATE_CHANGE, row_call(c, &STATE_CHANGE, g).edx(edx)).await?;
+            steps::engine_write(a, |s, e| s.set_next(e, edx));
             if or {
                 steps::engine_write(a, |s, _| s.mark_ranked());
             }
         }
-        Round::Last => {
-            c.call(a, &LAST, row_call(c, &LAST, g)).await?;
-        }
+        Round::Last => steps::last_round(a),
         Round::Tick => {}
     }
     round_state(a, c, None).await
@@ -191,7 +161,7 @@ async fn over(a: &mut Access<'_>, c: &Callouts<'_>) -> Result<(), EntryError> {
     }
     let g = game(a);
     steps::engine_write(a, |s, _| s.ended = 1);
-    c.call(a, &END, row_call(c, &END, g).ebx(1).args([4])).await?;
+    game_end(a, c, 4)?;
     if steps::engine_read(a, |s, _| s.state) == 1 {
         let mut closing = steps::engine_read(a, |s, _| s.next != 1);
         if !closing {
@@ -203,7 +173,10 @@ async fn over(a: &mut Access<'_>, c: &Callouts<'_>) -> Result<(), EntryError> {
             round_state(a, c, Some(1)).await?;
         }
     }
-    c.call(a, &FINISH, row_call(c, &FINISH, g).ebx(1)).await?;
+    // `0x15dd10`: the scores are banked, the game marked ranked.
+    if let Some(banked) = steps::finish_scores(a) {
+        c.frame(|m| leaves::bank_scores(m, &banked))?;
+    }
     // The request is an argument block in the row's frame.
     let at = c.record().wrapping_sub(POST_FRAME).wrapping_add(REQUEST_AT);
     c.frame(|m| -> Result<(), MemFault> {
@@ -214,7 +187,7 @@ async fn over(a: &mut Access<'_>, c: &Callouts<'_>) -> Result<(), EntryError> {
     })?;
     c.call(a, &REQUEST, row_call(c, &REQUEST, g).ebx(1).eax(at).ecx(0)).await?;
     if steps::engine_read(a, |_, e| e.shown()) {
-        mark(a, c, || row_call(c, &POINTER, g).ebx(1), 0).await?;
+        mark(a, c, 0)?;
         steps::engine_write(a, |s, _| s.quiet = 0);
         c.call(a, &QUIET_A, row_call(c, &QUIET_A, g).ebx(1)).await?;
         c.call(a, &QUIET_B, row_call(c, &QUIET_B, g).ebx(1)).await?;
@@ -229,11 +202,11 @@ fn game(a: &mut Access<'_>) -> u32 {
     steps::engine_read(a, |_, e| e.game)
 }
 
-/// `162030`, and if it answers a pointer, `162030` again and that byte set
-/// to `to`: a flag of the results' sound, in memory no store holds.
-async fn mark(a: &mut Access<'_>, c: &Callouts<'_>, call: impl Fn() -> GuestCall, to: u8) -> Result<(), EntryError> {
-    if c.call(a, &POINTER, call()).await?.eax != 0 {
-        let p = c.call(a, &POINTER, call()).await?.eax;
+/// The byte the results' block starts with, set to `to` when an engine
+/// plays (`0x162030` names the block, `Env::results_block`): a flag of the
+/// results' sound, in memory no store holds.
+fn mark(a: &mut Access<'_>, c: &Callouts<'_>, to: u8) -> Result<(), EntryError> {
+    if let Some(p) = steps::engine_read(a, |_, e| e.results_block()) {
         c.frame(|m| m.set_u8(p, to))?;
     }
     Ok(())
@@ -248,19 +221,19 @@ async fn round_state(a: &mut Access<'_>, c: &Callouts<'_>, ebx: Option<u32>) -> 
     match next {
         3 => {
             steps::engine_write(a, |s, _| s.next_round());
-            c.call(a, &END, round_call(END.entry, g, ebx).args([8])).await?;
+            game_end(a, c, 8)?;
             steps::engine_write(a, |s, e| s.one_second(e));
         }
         2 => {
-            mark(a, c, || round_call(POINTER.entry, g, ebx), 0).await?;
+            mark(a, c, 0)?;
             steps::engine_write(a, |s, e| s.five_seconds(e));
         }
         1 => {
             c.call(a, &ROUND_RESET, round_call(ROUND_RESET.entry, g, ebx)).await?;
-            mark(a, c, || round_call(POINTER.entry, g, ebx), 1).await?;
+            mark(a, c, 1)?;
             steps::engine_write(a, |s, e| s.began(e));
             if !steps::engine_read(a, |_, e| e.client) {
-                players(a, c, g, ebx).await?;
+                players(a, c)?;
             }
         }
         _ => {}
@@ -275,45 +248,51 @@ async fn round_state(a: &mut Access<'_>, c: &Callouts<'_>, ebx: Option<u32>) -> 
     steps::engine_write(a, |s, _| s.settle());
     let (engine, object) = steps::engine_read(a, |s, e| (e.engine, s.object));
     if engine != 0 && object != u32::MAX {
-        c.call(a, &OBJECT_FLAGS, round_call(OBJECT_FLAGS.entry, g, ebx).args([object, 2])).await?;
+        c.frame(|m| leaves::entity_queue(m, object, 2))?;
     }
     Ok(())
 }
 
-/// Arm 1's player walk: every player of a host gets its seat and its unit
-/// its flag. The iterator is the frame's locals.
-async fn players(a: &mut Access<'_>, c: &Callouts<'_>, g: u32, ebx: Option<u32>) -> Result<(), EntryError> {
-    let e = steps::engine_read(a, |_, e| e.globals);
-    let iter = c.record().wrapping_sub(POST_FRAME).wrapping_sub(ITERATOR);
-    c.frame(|m| -> Result<(), MemFault> {
-        let pool = m.u32(engine::PLAYERS_ARRAY)?;
-        m.set_u32(iter.wrapping_add(4), pool)?;
-        m.set_u32(iter.wrapping_add(8), u32::MAX)?;
-        m.set_u32(iter.wrapping_add(0xc), u32::MAX)
-    })?;
-    let next = || round_call(NEXT_PLAYER.entry, g, ebx).ebx(e).esi(iter);
-    while c.call(a, &NEXT_PLAYER, next()).await?.eax as u8 != 0 {
-        let (seat, unit_of, has_engine) = steps::engine_read(a, |s, e| (if e.seat == 0 { u32::MAX } else { e.seat }, s.units, e.engine != 0));
-        let (player, unit) = c.frame(|m| -> Result<(u32, Option<u32>), MemFault> {
-            let index = m.u32(iter.wrapping_add(8))? as u16 as i16 as i32;
-            let player = m.u32(iter)?;
-            m.set_u16(player.wrapping_add(0x1ac), seat as u16)?;
-            if !has_engine {
-                return Ok((player, None));
-            }
-            let Some(&unit) = usize::try_from(index).ok().and_then(|i| unit_of.get(i)) else {
-                panic!("game_seam::rounds: the iterator names player {index}, past the {} unit slots", unit_of.len());
-            };
-            Ok((player, (unit != u32::MAX).then_some(unit)))
-        })?;
-        if let Some(unit) = unit {
-            let call = round_call(OBJECT_FLAGS.entry, g, None).ebx(e).esi(player).args([unit, 0x20]);
-            c.call(a, &OBJECT_FLAGS, call).await?;
+/// `0xa7810 (flags)`, `ret 4`: with an engine playing and a game object
+/// (`G+0x24`), the object's entity is told `flags`.
+fn game_end(a: &mut Access<'_>, c: &Callouts<'_>, flags: u32) -> Result<(), EntryError> {
+    let (engine, object) = steps::engine_read(a, |s, e| (e.engine, s.object));
+    if engine != 0 && object != u32::MAX {
+        c.frame(|m| leaves::entity_queue(m, object, flags))?;
+    }
+    Ok(())
+}
+
+/// The seat a player's datum holds (`+0x1ac`, a half-word).
+const PLAYER_SEAT: usize = 0x1ac;
+/// A player's flag byte (`+2`); bit 3 is set when the round resets.
+const PLAYER_FLAGS: usize = 2;
+
+/// Arm 1's player walk, the player iterator `0x19f240` over the players
+/// store (the listed players, in slot order): every player of a host gets
+/// its seat and bit 3 of its flag byte, and its unit is told `0x20`.
+fn players(a: &mut Access<'_>, c: &Callouts<'_>) -> Result<(), EntryError> {
+    let (seat, unit_of, has_engine) = steps::engine_read(a, |s, e| (if e.seat == 0 { u32::MAX } else { e.seat }, s.units, e.engine != 0));
+    let walked: Vec<usize> = {
+        let pool = &mut a.write(StoreId::Players).get_mut::<PlayersState>().players;
+        let listed: Vec<_> = pool.iter().filter(|(_, p)| p.listed()).map(|(h, _)| h).collect();
+        for &h in &listed {
+            let p = pool.get_mut(h).expect("a listed player is live");
+            p.set_u16(PLAYER_SEAT, seat as u16);
+            p.set_u8(PLAYER_FLAGS, p.u8_at(PLAYER_FLAGS) | 8);
         }
-        c.frame(|m| -> Result<(), MemFault> {
-            let flags = m.u8(player.wrapping_add(2))?;
-            m.set_u8(player.wrapping_add(2), flags | 8)
-        })?;
+        listed.iter().map(|h| usize::from(h.index())).collect()
+    };
+    if !has_engine {
+        return Ok(());
+    }
+    for index in walked {
+        let Some(&unit) = unit_of.get(index) else {
+            panic!("game_seam::rounds: the walk names player {index}, past the {} unit slots", unit_of.len());
+        };
+        if unit != u32::MAX {
+            c.frame(|m| leaves::entity_queue(m, unit, 0x20))?;
+        }
     }
     Ok(())
 }

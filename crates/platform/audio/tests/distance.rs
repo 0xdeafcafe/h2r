@@ -155,7 +155,9 @@ fn stereo_pan_follows_the_side() {
         })
     };
     let right = side(5.0);
-    assert!(right.right == 1.0 && right.left < 0.3, "{right:?}");
+    assert!(right.right > 1.3 && right.left < 0.3, "{right:?}");
+    // Equal power: as loud at the side as in front.
+    assert!((right.left * right.left + right.right * right.right - 2.0).abs() < 1e-5);
     let left = side(-5.0);
     assert!(close(left.left, right.right) && close(left.right, right.left));
     assert!(close(right.front, 0.5));

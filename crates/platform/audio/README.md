@@ -18,14 +18,19 @@ on it, and `boot`, `game`, `app`, `h2host`, `h1-assets` and `cli` use it.
   the `Mixer`.
 - `src/fx.rs`, `src/reverb.rs`, `src/hrtf.rs`, `src/resample.rs`,
   `src/route.rs`: effects, 3D, resampling and mix routing.
+- `src/objects.rs`: positioned mix-ins as spatial objects and the wide
+  frame that carries them.
 - `src/sink.rs`, `src/output.rs`, `src/devices.rs`: the `AudioSink` trait
   and the host device output.
+- `src/spatial_out.rs`: the macOS AVAudioEngine output that renders the
+  objects (head-tracked spatial audio, multichannel).
 - `src/snap.rs`: snapshot sections.
 
 ## Features
 
-- `device` (default): host output through cpal. Without it the core never
-  touches a device, so a port can supply its own sink.
+- `device` (default): host output through cpal, and on macOS through
+  AVAudioEngine (objc2). Without it the core never touches a device, so a
+  port can supply its own sink.
 
 ## Tests
 
