@@ -91,16 +91,6 @@ pub fn owns(addr: u32) -> bool {
     table().owns(addr)
 }
 
-// Each listed segment reads or writes only its CpuAbi and Guest. Bodies
-// with host-visible effects (e.g. finalize records a deletion) run once on
-// the live path, including when reached by a checked segment.
-pub(crate) const SHADOW_POINTS: &[&points::Point] = &[
-    &points::OBJECTS_PRE_PHYSICS,
-    &points::OBJECTS_POST_PHYSICS,
-    &points::OBJECT_FUNCTION_VALUE,
-    &points::UNIT_CLAMP_DIRECTION,
-];
-
 pub(crate) fn install(b: &mut Builder) {
     for &(_, calls) in engine::sim_objects::GUEST_CALL_LISTS {
         b.calls_guest_slice(calls);
@@ -108,11 +98,7 @@ pub(crate) fn install(b: &mut Builder) {
     for calls in engine::sim_physics::OBJECT_GUEST_CALL_LISTS {
         b.calls_guest_slice(calls);
     }
-    let bodies = table();
-    for point in SHADOW_POINTS {
-        crate::shadow::register(point.name, OBJECTS, point, bodies.owns(point.base));
-    }
-    install_bodies(b, bodies);
+    install_bodies(b, table());
     crate::sim_projectile::install(b);
     crate::sim_units::install(b);
     crate::sim_biped_leaves::install(b);
@@ -194,7 +180,7 @@ fn segment(
             }
             true
         },
-        |cpu, g, pc| drive(cpu, g, table, pc, &crate::shadow::SHADOW),
+        |cpu, g, pc| drive(cpu, g, table, pc),
         native_walk::callout,
     )
 }
@@ -269,16 +255,9 @@ fn install_curve_arm(b: &mut Builder) {
 
 /// Run the body at `pc` and every body it reaches in `table`, each
 /// segment counted (`native_walk::segment`). At `bab40`'s entry the
-/// function arm may answer first; a shadowed point runs through `shadow`.
-fn drive(
-    cpu: &mut CpuAbi,
-    g: &mut Guest,
-    table: &Table,
-    pc: u32,
-    shadow: &crate::shadow::Shadow,
-) -> objects::Result<TransferAbi> {
+/// function arm may answer first.
+fn drive(cpu: &mut CpuAbi, g: &mut Guest, table: &Table, pc: u32) -> objects::Result<TransferAbi> {
     use engine::sim_objects::functions::arm::{self as function_arm, Step};
-    let shadowed = shadow.any_enabled();
     objects::drive_with(cpu, g, table, pc, |body, cpu, g, pc| {
         let value = body.point.base == points::OBJECT_FUNCTION_VALUE.base;
         if value && pc == body.point.base {
@@ -286,13 +265,7 @@ fn drive(
                 return Ok(TransferAbi::ret(target));
             }
         }
-        let transfer = if shadowed && SHADOW_POINTS.iter().any(|point| point.base == body.point.base) {
-            shadow.run(body.point.name, cpu, g, pc, crate::shadow::game_tick, &mut |cpu, g| {
-                body.segment(cpu, g, pc)
-            })?
-        } else {
-            native_walk::segment(body, cpu, g, pc)?
-        };
+        let transfer = native_walk::segment(body, cpu, g, pc)?;
         if value && transfer.kind == runtime::abi::RETURN {
             function_arm::returned(cpu, g);
         }
@@ -338,7 +311,7 @@ pub(crate) fn install_table(
                     pc,
                     site,
                     |cpu, _| table.supports(cpu),
-                    |cpu, g, pc| drive(cpu, g, table, pc, &crate::shadow::SHADOW),
+                    |cpu, g, pc| drive(cpu, g, table, pc),
                     |_, _| {},
                 )
             })
@@ -372,7 +345,7 @@ mod tests {
     use super::*;
     use crate::sim_native::SimNative;
     use hooks::{Base, Registry, Switches};
-    use guest_layout::points::{self, Point};
+    use guest_layout::points;
     use engine::sim_objects::{Body, Cx, Next};
 
     fn ret(_: &mut Cx<'_>, _: u32) -> objects::Result<Next> {
@@ -389,64 +362,6 @@ mod tests {
         static T: std::sync::LazyLock<Table> =
             std::sync::LazyLock::new(|| Table::new(TEST_BODIES.iter()).unwrap());
         &T
-    }
-
-    #[test]
-    fn shadow_checks_a_fused_call_and_resume_without_replaying_the_callee() {
-        use guest_layout::points::Sig;
-        use lifted::code::Assembled;
-        use runtime::guest::Permissions;
-        use std::sync::atomic::{AtomicU32, Ordering};
-
-        const VALUE: u32 = points::OBJECT_FUNCTION_VALUE.base;
-        const SITE: u32 = VALUE + 5;
-        const STACK: u32 = 0x8100;
-        static START: Point = Point::new("START", VALUE + 32, Sig::Opaque, "");
-        static EFFECT: Point = Point::new("EFFECT", VALUE + 16, Sig::Opaque, "");
-        static CALLS: AtomicU32 = AtomicU32::new(0);
-        static BODIES: [Body; 3] = [
-            Body { point: &START, sites: &[], run: |_, _| Ok(Next::Tail { target: VALUE }) },
-            Body { point: &points::OBJECT_FUNCTION_VALUE, sites: &[SITE], run: |cx, pc| {
-                if pc == VALUE {
-                    Ok(Next::Call { target: EFFECT.base, site: SITE })
-                } else {
-                    cx.cpu.eax = 27;
-                    Ok(Next::Ret { pop: 0 })
-                }
-            } },
-            Body { point: &EFFECT, sites: &[], run: |_, _| {
-                CALLS.fetch_add(1, Ordering::Relaxed);
-                Ok(Next::Ret { pop: 0 })
-            } },
-        ];
-        let table = Table::new(BODIES.iter()).unwrap();
-        let shadow = crate::shadow::Shadow::new();
-        let value = &points::OBJECT_FUNCTION_VALUE;
-        shadow.register(value.name, OBJECTS, value.name, VALUE, true);
-
-        for answer in [27, 28] {
-            // Synthetic original: call EFFECT; mov eax,answer; ret.
-            let bytes = [0xe8, 11, 0, 0, 0, 0xb8, answer, 0, 0, 0, 0xc3];
-            shadow.set_code(Box::new(Assembled::new(VALUE, &bytes)));
-            shadow.enable(&[OBJECTS.into()], None, None).unwrap();
-            let mut g = Guest::new();
-            g.map_zeroed(0x8000, 0x1000, Permissions::RW).unwrap();
-            g.set_u32(STACK, 0xabcd).unwrap();
-            let mut cpu = CpuAbi { esp: STACK, ..Default::default() };
-            let before = CALLS.load(Ordering::Relaxed);
-            let transfer = drive(&mut cpu, &mut g, &table, START.base, &shadow).unwrap();
-            assert_eq!(CALLS.load(Ordering::Relaxed) - before, 1);
-            assert_eq!(transfer, TransferAbi::ret(0xabcd));
-            assert_eq!((cpu.esp, cpu.eax), (STACK + 4, 27));
-            let status = shadow.status();
-            assert_eq!((status.calls, status.checked, status.skipped), (2, 2, 0));
-            if answer == 27 {
-                assert_eq!(status.matched, 2);
-            } else {
-                assert_eq!((status.matched, status.mismatched), (1, 1));
-                assert_eq!(status.mismatches[0].pc, format!("{SITE:#010x}"));
-            }
-        }
     }
 
     #[test]
@@ -565,9 +480,8 @@ mod tests {
         }
         let mut cpu = CpuAbi { esp: STACK, ecx: 0xaabb_ccdd, mxcsr: 0x1fa0, ..Default::default() };
         cpu.x87.control = 0x027f;
-        let shadow = crate::shadow::Shadow::new();
         let value = points::OBJECT_FUNCTION_VALUE.base;
-        let transfer = drive(&mut cpu, &mut g, &objects::TABLE, value, &shadow).unwrap();
+        let transfer = drive(&mut cpu, &mut g, &objects::TABLE, value).unwrap();
         assert_eq!(transfer, TransferAbi::ret(0x0001_2345));
         assert_eq!(g.u32(OUT).unwrap(), 1.0f32.to_bits());
         let s = arm::status();
