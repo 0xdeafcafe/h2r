@@ -125,6 +125,15 @@ pub struct PixelOptions {
     /// With explicit LOD the same filter uses a zero-width screen footprint.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub sharp_shadow: u8,
+    /// The stage that fetches the world's lightmap, when the pass draws
+    /// the live sun (docs/graphics/dynamic-lighting.md, "The frame"). Its
+    /// plain 2D fetch is the indirect page `I`; the program also reads
+    /// the direct page `D` and the sun's cascades ([`SUN_BINDINGS`]) and
+    /// puts `I + D * S` in its place, `S` the cascade lookup at the
+    /// fragment's world position. `None` (the default) is retail's
+    /// program, byte for byte, and is left out of persisted keys.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sun_stage: Option<u8>,
 }
 
 impl PixelOptions {
@@ -138,6 +147,86 @@ impl PixelOptions {
         }
     }
 }
+
+/// The group 1 bindings a program with [`PixelOptions::sun_stage`] adds:
+/// the direct page `D` (a `texture_2d<f32>`, sampled with the lightmap
+/// stage's sampler), the sun block ([`SUN_WGSL`]'s `XpsSun`), the cascades
+/// (`texture_depth_2d_array`) and their comparison sampler.
+pub const SUN_BINDINGS: [u32; 4] = [8, 9, 10, 11];
+
+/// The number of cascades [`SUN_WGSL`] selects among.
+pub const SUN_CASCADES: usize = 3;
+
+/// The live sun's lookup (docs/graphics/dynamic-lighting.md, "The frame"),
+/// added to a program whose [`PixelOptions::sun_stage`] is set.
+///
+/// The fragment's world position is rebuilt from `position.xy` and `w`
+/// (the W-buffer's clip w, `1 / position.w`) by the inverse of the view's
+/// clip x, y and w rows: `XpsSun::inv` holds the inverse of their 3 by 3
+/// part, `off` their translation terms, and `pix` the map from the host's
+/// pixels to clip x, y over w. The cascade is chosen by `w` against
+/// `split`; the lookup is offset along the geometric normal by 1.5 texels
+/// of that cascade and compared once (the sampler's 2 by 2 percentage-
+/// closer filter) at a bias of one texel of depth. Beyond the last split,
+/// or outside a cascade, the fragment is lit.
+pub const SUN_WGSL: &str = r#"
+struct XpsSun {
+    // Rows of the inverse of the 3 by 3 part of (clip x, clip y, clip w).
+    inv: array<vec4f, 3>,
+    // xyz: the three rows' translation terms; w: 1 when the sun term is live.
+    off: vec4f,
+    // clip x, y over w = position.xy * pix.xy + pix.zw.
+    pix: vec4f,
+    // The clip w at which cascades 0, 1 and 2 end.
+    split: vec4f,
+    // xyz: unit vector towards the sun.
+    light: vec4f,
+    // Per cascade: x the world size of a texel, y the depth bias.
+    info: array<vec4f, 3>,
+    // Per cascade, four rows: world to (x, y, depth, 1).
+    cascade: array<vec4f, 12>,
+}
+@group(1) @binding(9) var<uniform> xps_sun: XpsSun;
+@group(1) @binding(10) var xps_sun_map: texture_depth_2d_array;
+@group(1) @binding(11) var xps_sun_cmp: sampler_comparison;
+var<private> xps_frag: vec4f;
+
+fn xps_sun_world(p: vec4f, w: f32) -> vec3f {
+    let ndc = p.xy * xps_sun.pix.xy + xps_sun.pix.zw;
+    let r = vec3f(ndc.x * w - xps_sun.off.x, ndc.y * w - xps_sun.off.y, w - xps_sun.off.z);
+    return vec3f(dot(xps_sun.inv[0].xyz, r), dot(xps_sun.inv[1].xyz, r), dot(xps_sun.inv[2].xyz, r));
+}
+
+// The lit fraction of the sun at the fragment `p` (`@builtin(position)`),
+// `n` its geometric normal or zero.
+fn xps_sun_lit(p: vec4f, n: vec3f) -> f32 {
+    if xps_sun.off.w == 0.0 {
+        return 1.0;
+    }
+    let w = 1.0 / p.w;
+    var k = 0;
+    if w > xps_sun.split.x { k = 1; }
+    if w > xps_sun.split.y { k = 2; }
+    if w > xps_sun.split.z { return 1.0; }
+    let l = xps_sun.light.xyz;
+    let nl = length(n);
+    var unit = vec3f(0.0);
+    if nl > 1e-12 {
+        unit = n / nl;
+        if dot(unit, l) < 0.0 { unit = -unit; }
+    }
+    let world = xps_sun_world(p, w) + unit * (1.5 * xps_sun.info[k].x);
+    let q = vec4f(world, 1.0);
+    let x = dot(xps_sun.cascade[4 * k], q);
+    let y = dot(xps_sun.cascade[4 * k + 1], q);
+    let z = dot(xps_sun.cascade[4 * k + 2], q);
+    let uv = vec2f(x * 0.5 + 0.5, 0.5 - y * 0.5);
+    if any(uv < vec2f(0.0)) || any(uv > vec2f(1.0)) {
+        return 1.0;
+    }
+    return textureSampleCompareLevel(xps_sun_map, xps_sun_cmp, uv, k, clamp(z - xps_sun.info[k].y, 0.0, 1.0));
+}
+"#;
 
 /// The fragment entry a W-buffered program ([`PixelOptions::w_buffer`])
 /// also has for a pixel-count pass: it writes the depth
@@ -519,6 +608,15 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
     if glyph != 0 {
         s.push_str(GLYPH_WGSL);
     }
+    // A sun stage must be a plain 2D lightmap fetch, or the program is the
+    // retail one and says so.
+    let sun_stage = options.sun_stage.map(usize::from).filter(|&i| i < 4);
+    if options.sun_stage.is_some() && sun_stage.is_none() {
+        g.warnings.push(format!("sun stage {:?} is not a texture stage", options.sun_stage));
+    }
+    if sun_stage.is_some() {
+        s.push_str(SUN_WGSL);
+    }
 
     // Texture bindings.
     let mut textures = [None; 4];
@@ -554,6 +652,13 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
             "@group(1) @binding({}) var xps_samp{i}: sampler;",
             2 * i + 1
         );
+        if sun_stage == Some(i) {
+            let _ = writeln!(
+                s,
+                "@group(1) @binding({}) var xps_sun_d: texture_2d<f32>;",
+                SUN_BINDINGS[0]
+            );
+        }
     }
 
     s.push_str("\nfn xps_program(i: XpsInputs) -> XpsResult {\n    var kill = false;\n");
@@ -685,6 +790,19 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
                         "{{\n        let guest = {};\n        let uv = ({tc}.xy / {tc}.w) * xps.tex_scale[{i}].xy;\n        let px = uv * vec2f(textureDimensions(xps_tex{i}, 0));\n        let k = 1.0 / max(max(length(dpdx(px)), length(dpdy(px))), 1e-6);\n        t{i} = xps_glyph(xps_tex{i}, guest, uv, k);\n    }}",
                         sample2(&format!("{tc}.xy / {tc}.w"))
                     ),
+                    TextureDim::D2 if sun_stage == Some(i) && mode == TexMode::Project2d => {
+                        // I + D * S: the indirect page, plus the direct page
+                        // under the cascades' lit fraction.
+                        let normal = if options.explicit_lod {
+                            "vec3f(0.0)"
+                        } else {
+                            "cross(dpdx(wpos), dpdy(wpos))"
+                        };
+                        format!(
+                            "{{\n        let suv = ({tc}.xy / {tc}.w) * xps.tex_scale[{i}].xy;\n        let indirect = {};\n        let direct = {func}(xps_sun_d, xps_samp{i}, suv{lod});\n        let wpos = xps_sun_world(xps_frag, 1.0 / xps_frag.w);\n        let lit = xps_sun_lit(xps_frag, {normal});\n        t{i} = vec4f(indirect.rgb + direct.rgb * lit, indirect.a);\n    }}",
+                            sample2(&format!("{tc}.xy / {tc}.w"))
+                        )
+                    }
                     TextureDim::D2 => format!("t{i} = {};", sample2(&format!("{tc}.xy / {tc}.w"))),
                     TextureDim::D3 => format!("t{i} = {};", sample(&format!("{tc}.xyz / {tc}.w"))),
                     TextureDim::Cube => format!("t{i} = {};", sample(&format!("{tc}.xyz"))),
@@ -960,6 +1078,7 @@ fn fs_count_depth(@builtin(position) position: vec4f) -> XpsOut {
 @fragment
 fn fs_main(v: XboxVaryings, @builtin(front_facing) front: bool) -> XpsOut {
     let depth = xps_w_depth(v.position);
+    SUN_FRAG
     let r = xps_program(XpsInputs(v.d0, v.d1, v.b0, v.b1, v.t0, v.t1, v.t2, v.t3, v.fog, front));
 "#,
         );
@@ -968,6 +1087,7 @@ fn fs_main(v: XboxVaryings, @builtin(front_facing) front: bool) -> XpsOut {
             r#"
 @fragment
 fn fs_main(v: XboxVaryings, @builtin(front_facing) front: bool) -> @location(0) vec4f {
+    SUN_FRAG
     let r = xps_program(XpsInputs(v.d0, v.d1, v.b0, v.b1, v.t0, v.t1, v.t2, v.t3, v.fog, front));
 "#,
         );
@@ -999,8 +1119,13 @@ fn fs_main(v: XboxVaryings, @builtin(front_facing) front: bool) -> @location(0) 
     }
     let mut warnings = g.warnings;
     warnings.dedup();
+    // The fragment's position, for the sun lookup.
+    let body = s.replace(
+        "    SUN_FRAG\n",
+        if sun_stage.is_some() { "    xps_frag = v.position;\n" } else { "" },
+    );
     PixelShader {
-        body: s,
+        body,
         textures,
         flat_shading: options.flat_shading,
         discards: kills || options.stipple,
