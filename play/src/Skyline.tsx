@@ -1,8 +1,8 @@
-// The game screen's backdrop (./skyline.ts draws the shapes): an Amsterdam
+// The game screen's backdrop (./street.ts draws the shapes): an Amsterdam
 // canal at night, the street reflected in slow-moving water.
 
 import { For } from "solid-js";
-import { pathD, rng, street } from "./skyline";
+import { pathD, rng, street } from "./street";
 
 const W = 1600, GROUND = 560, WATER = 900;
 

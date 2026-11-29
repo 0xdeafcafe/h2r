@@ -2,7 +2,7 @@
 // shapes made here. A row of narrow canal houses with step, neck, bell and
 // spout gables, a church spire, a humpback bridge, all mirrored in the
 // water. Seeded, so every visit draws the same street. Pure geometry, so
-// test/skyline.test.ts checks it without a browser.
+// test/street.test.ts checks it without a browser.
 
 export type Gable = "step" | "neck" | "bell" | "spout" | "cornice";
 

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { pathD, rng, street } from "../src/skyline";
+import { pathD, rng, street } from "../src/street";
 import { step } from "../src/nav";
 
 test("the street is the same every time", () => {
