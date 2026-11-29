@@ -1,6 +1,6 @@
 # The Havok integrate phase: deactivation and the island integrate
 
-Status: Partly built. The integrate phase `0x0030fef0`, the deactivation test `0x00316b30` and the island integrate `0x00316a20` run as answering arms on the paths below; the paths they decline, the runs and lanes across islands and the worker solves are not built.
+Status: Partly built. The integrate phase `0x0030fef0` and its two listener walks are Rust stages in the Havok shell (`engine::havok_shell`, `Stage::Int*`), calling out to the deactivation test `0x00316b30`, the island integrate `0x00316a20` and the bookkeeping entries below; the test and the integrate run as answering arms on the paths below; the paths they decline, the runs and lanes across islands and the worker solves are not built. The phase's own arm (`parity`, `sim_havok::integrate_phase`) has no caller left and goes with HV4's arm deletions.
 Code: `crates/rewrites/sim-havok/src/{integrate_phase,deactivation,island_integrate}.rs` (the models), `crates/rewrites/engine/src/sim_physics/{integrate_phase,deactivation,island_integrate,answer}.rs` (the arms' captures), `crates/rewrites/engine/src/sim_physics/parity.rs` (the arms). Tests: `crates/rewrites/engine/tests/sim_havok_differential.rs` and the models' unit tests. The bookkeeping is `crates/rewrites/sim-havok/src/island_ops.rs`.
 Always installed: the physics entries have no switch.
 

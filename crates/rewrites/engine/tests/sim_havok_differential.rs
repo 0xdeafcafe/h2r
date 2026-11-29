@@ -5486,6 +5486,12 @@ const SH_LISTENERS: u32 = SH_BASE + 0x6000;
 const SH_PAIRS: u32 = SH_BASE + 0x7000;
 /// Where the model keeps its locals; inside the dead stack the compare skips.
 const SH_BLOCK: u32 = STACK - 0x800;
+/// The broadphase object's table and its batch update, a stub the harness answers.
+const SH_BROADPHASE: u32 = SH_BASE + 0x4f00;
+const SH_BROADPHASE_TABLE: u32 = SH_BASE + 0x4f40;
+const SH_BP_UPDATE: u32 = SH_BASE + 0xfd00;
+/// The entities the integrate phase releases (`W+0x114`).
+const SH_RELEASES: u32 = SH_BASE + 0x3c00;
 
 /// One guest call as both sides log it: the registers and arguments the
 /// callee reads (stack addresses folded to one value) and the MXCSR it runs under.
@@ -5505,21 +5511,17 @@ struct ShellCall {
 
 /// The callees the lifted shell reaches, stubbed: entry, kind, stack
 /// arguments, bytes the callee pops.
-const SH_STUBS: [(u32, ShellCallee, u32, u32); 23] = [
+const SH_STUBS: [(u32, ShellCallee, u32, u32); 37] = [
     (0x0014_6bf0, ShellCallee::Pressure, 0, 0),
     (0x0032_12d6, ShellCallee::Control, 2, 0),
     (0x0027_8eb0, ShellCallee::Lock, 1, 0),
     (0x0027_8ed0, ShellCallee::Unlock, 1, 0),
     (0x0030_f030, ShellCallee::Merge, 2, 8),
     (0x0027_8e60, ShellCallee::MarkOpen, 1, 0),
-    (0x0031_75e0, ShellCallee::Broadphase, 2, 8),
-    (0x0031_7950, ShellCallee::PairAdaptive, 1, 4),
-    (0x0031_7c00, ShellCallee::PairPlain, 1, 4),
     (0x0027_8e80, ShellCallee::MarkClose, 1, 0),
     (SH_LISTENER, ShellCallee::Listener, 2, 8),
     (0x0030_f800, ShellCallee::EntityRemove, 2, 8),
     (0x0030_ca30, ShellCallee::ConstraintRemove, 2, 8),
-    (0x0030_fef0, ShellCallee::Integrate, 1, 4),
     (0x0032_12c5, ShellCallee::Clear, 0, 0),
     (0x0027_8f00, ShellCallee::Overflow, 0, 0),
     (0x001c_4260, ShellCallee::Bodies, 0, 0),
@@ -5529,6 +5531,26 @@ const SH_STUBS: [(u32, ShellCallee, u32, u32); 23] = [
     (0x0030_bc40, ShellCallee::Flag, 1, 4),
     (SH_DESTRUCTOR, ShellCallee::Destroy, 1, 4),
     (0x0027_8300, ShellCallee::Tail, 0, 0),
+    // What the island passes call (they and the agent pass run lifted in the oracle).
+    (0x0030_d870, ShellCallee::ArrayInit, 1, 4),
+    (0x0030_d900, ShellCallee::ArrayFree, 0, 0),
+    (0x002d_9160, ShellCallee::ArrayReserve, 3, 0),
+    (0x0037_2b50, ShellCallee::Sort, 2, 0),
+    (0x0030_d9a0, ShellCallee::ScratchInit, 1, 4),
+    (0x0030_da30, ShellCallee::ScratchFree, 0, 0),
+    (0x0037_28c0, ShellCallee::PairUpdate, 5, 0x14),
+    (0x0031_7060, ShellCallee::PointsInit, 1, 4),
+    (0x0031_7100, ShellCallee::PointsFree, 0, 0),
+    (0x0031_63c0, ShellCallee::Earliest, 0, 0),
+    (0x0031_6460, ShellCallee::Substep, 4, 0x10),
+    (SH_BP_UPDATE, ShellCallee::BroadphaseUpdate, 5, 0x14),
+    // What the integrate phase calls (it runs lifted in the oracle).
+    (0x0030_ce20, ShellCallee::DeactivateFirst, 0, 0),
+    (0x0031_6b30, ShellCallee::Test, 2, 8),
+    (0x0030_cc60, ShellCallee::Deactivate, 1, 4),
+    (0x0031_6a20, ShellCallee::IslandIntegrate, 1, 4),
+    (0x0030_e720, ShellCallee::Split, 0, 0),
+    (0x0030_d400, ShellCallee::Release, 0, 0),
 ];
 
 /// What the stubs answer, drawn once per case so both sides get the same.
@@ -5546,6 +5568,8 @@ enum ShellReply {
     Iterator { it: u32, hit: Option<(u8, u32, u32)> },
     Flag { at: u32, byte: u8 },
     Eax(u32),
+    /// An array constructor: its struct (up to 0x1c bytes) zeroed.
+    Zero { at: u32 },
 }
 
 impl ShellScript {
@@ -5561,7 +5585,8 @@ impl ShellScript {
         match callee {
             ShellCallee::Next => ShellReply::Iterator { it: ecx, hit: self.hits.pop_front() },
             ShellCallee::Special => ShellReply::Eax(u32::from(self.kept.pop_front().unwrap()) | 0x1234_5600),
-            ShellCallee::Flag => ShellReply::Flag { at: arg, byte: self.flags.pop_front().unwrap() },
+            ShellCallee::Flag | ShellCallee::Test => ShellReply::Flag { at: arg, byte: self.flags.pop_front().unwrap() },
+            ShellCallee::ArrayInit | ShellCallee::ScratchInit | ShellCallee::PointsInit => ShellReply::Zero { at: ecx },
             _ => ShellReply::Eax(0xdead_beef),
         }
     }
@@ -5649,7 +5674,26 @@ fn sh_world(r: &mut Rng, mem: &mut FlatMemory) {
         word(mem, SH_LISTENERS + 0x200 + 0x20 * k, SH_LISTENERS + 0x300);
     }
     word(mem, SH_LISTENERS + 0x304, SH_LISTENER);
-    word(mem, SH_WORLD + 0xc4, r.u32());
+    // The integrate phase's own walks: `W+0x9c` (count `+0xa0`) and `W+0x84` (count `+0x88`),
+    // and sometimes a post-step listener at `W+0xc0`.
+    for (n, (list, count)) in [(0x9c, 0xa0), (0x84, 0x88)].into_iter().enumerate() {
+        let array = SH_LISTENERS + 0x400 + 0x100 * n as u32;
+        word(mem, SH_WORLD + list, array);
+        word(mem, SH_WORLD + count, [0u32, 1, 2, 3, 3, u32::MAX][r.below(6) as usize]);
+        for k in 0..3 {
+            let listener = SH_LISTENERS + 0x200 + 0x20 * r.below(3);
+            word(mem, array + 4 * k, if r.below(3) == 0 { 0 } else { listener });
+        }
+    }
+    word(mem, SH_WORLD + 0xc0, [0, SH_LISTENERS + 0x200][r.below(2) as usize]);
+    word(mem, SH_WORLD + 0xc4, SH_BROADPHASE);
+    word(mem, SH_BROADPHASE, SH_BROADPHASE_TABLE);
+    word(mem, SH_WORLD + 0x114, SH_RELEASES);
+    word(mem, SH_WORLD + 0x118, r.below(4));
+    for k in 0..3 {
+        word(mem, SH_RELEASES + 4 * k, SH_ENTRIES + 0x40 * r.below(4));
+    }
+    word(mem, SH_BROADPHASE_TABLE + 0x14, SH_BP_UPDATE);
     word(mem, SH_WORLD + 0xcc, SH_INPUT);
     word(mem, SH_WORLD + 0xf4, [0u32, 1, 2, 4, u32::MAX][r.below(5) as usize]);
     word(mem, SH_WORLD + 0x100, [0u32, 1, 2, 4, u32::MAX][r.below(5) as usize]);
@@ -5685,6 +5729,10 @@ fn sh_apply(bytes: &mut [u8], reply: ShellReply) -> u32 {
             at
         }
         ShellReply::Eax(v) => v,
+        ShellReply::Zero { at } => {
+            bytes[at as usize..at as usize + 0x1c].fill(0);
+            0xdead_beef
+        }
     }
 }
 
@@ -5696,22 +5744,25 @@ fn sh_call(callee: ShellCallee, target: u32, ecx: u32, edi: u32, args: [u32; 3],
     let (mut call, [a0, a1, a2]) = (ShellCall { target, ecx: 0, edi: 0, esi: 0, edx: 0, eax: 0, a0: 0, a1: 0, a2: 0, mxcsr }, args);
     match callee {
         ShellCallee::Control => (call.a0, call.a1) = (a0, a1),
-        ShellCallee::Integrate => {
-            call.ecx = ecx;
-            (call.a0, call.a1) = (sh_word(bytes, a0), sh_word(bytes, a0 + 4));
-        }
+        ShellCallee::DeactivateFirst | ShellCallee::Split | ShellCallee::Release => call.ecx = ecx,
+        ShellCallee::Test => (call.ecx, call.a0, call.a1) = (ecx, sh_norm(a0), sh_norm(a1)),
+        ShellCallee::Deactivate | ShellCallee::IslandIntegrate => (call.ecx, call.a0) = (ecx, a0),
         ShellCallee::Merge => (call.ecx, call.a0, call.a1) = (ecx, a0, a1),
         ShellCallee::EntityRemove | ShellCallee::ConstraintRemove => (call.ecx, call.a0, call.a1) = (ecx, sh_norm(a0), a1),
         ShellCallee::Lock | ShellCallee::Unlock | ShellCallee::MarkOpen | ShellCallee::MarkClose => call.a0 = a0,
-        ShellCallee::Broadphase => (call.ecx, call.a0, call.a1) = (ecx, a0, a1),
-        ShellCallee::PairAdaptive | ShellCallee::PairPlain => (call.ecx, call.a0) = (ecx, a0),
+        // The island passes' callees: stack-held arrays and frames folded to one value.
+        ShellCallee::ArrayInit | ShellCallee::ScratchInit | ShellCallee::PointsInit => (call.ecx, call.a0) = (sh_norm(ecx), a0),
+        ShellCallee::ArrayFree | ShellCallee::ScratchFree | ShellCallee::PointsFree => call.ecx = sh_norm(ecx),
+        ShellCallee::ArrayReserve => (call.a0, call.a1, call.a2) = (sh_norm(a0), a1, a2),
+        ShellCallee::Sort => (call.a0, call.a1) = (a0, a1),
+        ShellCallee::PairUpdate | ShellCallee::BroadphaseUpdate | ShellCallee::Substep => (call.ecx, call.a0, call.a1, call.a2) = (ecx, sh_norm(a0), sh_norm(a1), a2),
         ShellCallee::Listener => (call.ecx, call.a0, call.a1) = (ecx, a0, sh_norm(a1)),
         ShellCallee::Next | ShellCallee::Sync => call.ecx = sh_norm(ecx),
         ShellCallee::Special => call.a0 = a0,
         ShellCallee::Flag => (call.ecx, call.a0) = (ecx, sh_norm(a0)),
         ShellCallee::Destroy => (call.ecx, call.a0) = (ecx, a0),
         ShellCallee::Tail => call.edi = edi,
-        ShellCallee::Pressure | ShellCallee::Clear | ShellCallee::Overflow | ShellCallee::Bodies => {}
+        _ => {}
     }
     call
 }
@@ -5783,6 +5834,13 @@ fn havok_shell_matches_lifted() {
     code.prime(0x0030_f6b0);
     code.prime(0x0030_fc30);
     code.prime(0x0030_cda0);
+    code.prime(0x0030_fef0);
+    code.prime(0x0031_8830);
+    code.prime(0x0031_8700);
+    // The island passes run lifted beside the model's machines; their callees are stubbed.
+    for pass in [0x0031_75e0, 0x0031_73f0, 0x0031_7950, 0x0031_7c00] {
+        code.prime(pass);
+    }
     let (mut walked, mut pending, mut destroyed, mut empty, mut islands, mut listeners) = (0, 0, 0, 0, 0, 0);
     let (mut merged, mut removed) = (0, 0);
     for seed in 0..512u64 {
@@ -5812,7 +5870,7 @@ fn havok_shell_matches_lifted() {
         pending += lifted_log.iter().filter(|c| c.target == 0x0027_9740).count();
         destroyed += lifted_log.iter().filter(|c| c.target == SH_DESTRUCTOR).count();
         empty += usize::from(lifted_log.is_empty());
-        islands += lifted_log.iter().filter(|c| c.target == 0x0031_75e0).count();
+        islands += lifted_log.iter().filter(|c| c.target == 0x0027_8e60).count();
         listeners += lifted_log.iter().filter(|c| c.target == SH_LISTENER).count();
         merged += lifted_log.iter().filter(|c| c.target == 0x0030_f030).count();
         removed += lifted_log.iter().filter(|c| c.target == 0x0030_f800 || c.target == 0x0030_ca30).count();
@@ -5996,6 +6054,12 @@ fn havok_bracket_matches_lifted() {
     code.prime(0x0030_f6b0);
     code.prime(0x0030_fc30);
     code.prime(0x0030_cda0);
+    code.prime(0x0030_fef0);
+    code.prime(0x0031_8830);
+    code.prime(0x0031_8700);
+    for pass in [0x0031_75e0, 0x0031_73f0, 0x0031_7950, 0x0031_7c00] {
+        code.prime(pass);
+    }
     let (mut released, mut overflowed, mut nexts, mut stepped, mut freed) = (0, 0, 0, 0, 0);
     for seed in 0..512u64 {
         let mut r = Rng(0x001c_2b10_0000 + seed);
@@ -6018,7 +6082,7 @@ fn havok_bracket_matches_lifted() {
         released += lifted_log.iter().filter(|c| c.target == 0x001c_f9f0).count();
         overflowed += lifted_log.iter().filter(|c| c.target == 0x0027_8f00).count();
         nexts += lifted_log.iter().filter(|c| c.target == 0x000b_aeb0).count();
-        stepped += lifted_log.iter().filter(|c| c.target == 0x0030_fef0).count();
+        stepped += lifted_log.iter().filter(|c| c.target == 0x0032_12c5).count();
         freed += lifted_log.iter().filter(|c| c.target == 0x0016_ba40).count();
     }
     assert!(
