@@ -72,6 +72,8 @@ fn float_cpu(rng: &mut Rng, entry: u32) -> CpuAbi {
     c.esp = STACK;
     c.mxcsr = if rng.chance(2) { 0x1f80 } else { 0x1fa0 };
     c.x87.control = 0x027f;
+    // An empty x87 stack, so the volume query's widening has a free register.
+    c.x87.tag = 0xffff;
     c
 }
 
