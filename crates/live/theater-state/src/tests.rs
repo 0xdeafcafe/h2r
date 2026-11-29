@@ -1,4 +1,6 @@
 use film::state::{BlockEncoder, EffectStart, Frame, NONE, Object, Player, Unit};
+use std::sync::Arc;
+
 use frame_scene::effect::EffectMaterial;
 use sim_effects::particle::records::Particle;
 use sim_effects::particle::shape::Retail;
@@ -81,8 +83,8 @@ fn track(ticks: u32) -> Track<Memory> {
 struct Defs(Vec<SystemDef>);
 
 impl EffectDefs for Defs {
-    fn systems(&self, tag: u32) -> Option<&[SystemDef]> {
-        (tag == SPARKS).then_some(&self.0[..])
+    fn systems(&self, tag: u32) -> Option<Arc<[SystemDef]>> {
+        (tag == SPARKS).then(|| Arc::from(self.0.clone()))
     }
     fn retail(&self) -> &dyn Retail {
         &Blank
@@ -171,7 +173,7 @@ fn an_unknown_effect_tag_is_named_and_draws_nothing() {
     let none = Defs(Vec::new());
     struct Nothing;
     impl EffectDefs for Nothing {
-        fn systems(&self, _: u32) -> Option<&[SystemDef]> {
+        fn systems(&self, _: u32) -> Option<Arc<[SystemDef]>> {
             None
         }
         fn retail(&self) -> &dyn Retail {

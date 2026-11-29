@@ -13,6 +13,7 @@
 //! with nothing drawn.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use film::state::{EffectStart, Frame};
 use sim_effects::particle::records::Particle;
@@ -53,7 +54,7 @@ pub struct SystemDef {
 pub trait EffectDefs {
     /// The systems of effect tag `tag`; `None` for a tag the loader has not
     /// answered.
-    fn systems(&self, tag: u32) -> Option<&[SystemDef]>;
+    fn systems(&self, tag: u32) -> Option<Arc<[SystemDef]>>;
     /// The retail image and tag data the systems' definitions are read from
     /// (`SystemSpec::entry`, `EmitterSpec::params`).
     fn retail(&self) -> &dyn Retail;
