@@ -32,7 +32,7 @@ use sim_players::{PlayersState, seats::first_person::LocalPlayer, seats::first_p
 use sim_world::{Access, StoreId, StoreSet, Tick};
 
 use super::store::{View, ViewMut};
-use super::{BLOCK, FIRST_PERSON, Host, USER_SIZE, events, finish, slot};
+use super::{BLOCK, FIRST_PERSON, Host, USER_SIZE, events, finish, pose, slot};
 use crate::animation_manager::{
     INSTALL_TRANSITION, LOOKUP_GRAPH_CLIP, PRELOAD,
 };
@@ -44,6 +44,14 @@ const READS: StoreSet = StoreSet::of(&[StoreId::Objects, StoreId::Players]);
 /// What they write: the seats' state, and the players (imported after each
 /// call).
 const WRITES: StoreSet = StoreSet::of(&[StoreId::Players, StoreId::Seats]);
+
+/// The pose's callees read and write the first-person block (the players
+/// store's) and guest memory outside any store.
+const POSE_STORES: StoreSet = StoreSet::of(&[StoreId::Players]);
+
+const fn pose_callee(entry: u32, name: &'static str) -> Callee {
+    Callee { entry, name, reads: POSE_STORES, writes: POSE_STORES }
+}
 
 const fn callee(entry: u32, name: &'static str) -> Callee {
     Callee { entry, name, reads: READS, writes: WRITES }
@@ -70,7 +78,16 @@ pub const CALLEES: &[Callee] = &[
     callee(events::PREDICT_LIGHTMAP_A, "fp_predict_lightmap_a"),
     callee(events::PREDICT_LIGHTMAP_B, "fp_predict_lightmap_b"),
     callee(finish::SLOT_EVENT, "fp_slot_event"),
-    callee(finish::POSE, "fp_pose"),
+    pose_callee(pose::FIND_TRACK, "fp_find_track"),
+    pose_callee(pose::BASE_POSE, "fp_base_pose"),
+    pose_callee(pose::WEAPON_LAYERS, "fp_weapon_layers"),
+    pose_callee(pose::TIMER_WEIGHT, "fp_timer_weight"),
+    pose_callee(pose::EVALUATE, "fp_evaluate_channel"),
+    pose_callee(pose::EVALUATE_AIM, "fp_evaluate_aim"),
+    Callee { entry: pose::RELOAD_FRAME, name: "fp_reload_frame", reads: READS, writes: StoreSet::of(&[]) },
+    pose_callee(pose::BLEND_POSE, "fp_blend_pose"),
+    pose_callee(pose::NODE_MATRICES, "fp_node_matrices"),
+    pose_callee(pose::MATRICES, "fp_matrices"),
 ];
 
 /// The row: its callees and its body.
@@ -220,6 +237,7 @@ mod tests {
         let mut called: Vec<u32> = super::super::GUEST_CALLS
             .iter()
             .chain(events::GUEST_CALLS)
+            .chain(pose::GUEST_CALLS)
             .chain(crate::animation_manager::GUEST_CALLS)
             .copied()
             .filter(|t| !finish::CALLBACKS.contains(t))

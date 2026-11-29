@@ -275,6 +275,7 @@ pub const GUEST_CALL_LISTS: &[(&str, &[u32])] = &[
     ("engine::effects_seam", engine::effects_seam::GUEST_CALLS),
     ("engine::players_phases", engine::players_phases::GUEST_CALLS),
     ("engine::players_phases::slot", engine::players_phases::slot::GUEST_CALLS),
+    ("engine::players_phases::pose", engine::players_phases::pose::GUEST_CALLS),
     ("engine::animation_manager", engine::animation_manager::GUEST_CALLS),
     ("engine::players_phases::hud", engine::players_phases::hud::GUEST_CALLS),
     ("engine::tick_poses", engine::tick_poses::GUEST_CALLS),
@@ -318,6 +319,10 @@ fn declare_guest(b: &mut Builder) {
     // These Rust phase ports do not own every caller of the original path.
     b.calls_guest_at(engine::hs_update::EXECUTE, "hs_execute");
     b.calls_guest_at(engine::players_phases::SLOT_REFRESH, "first_person_slot_refresh");
+    // The pose is Rust under the finish (`players_phases::pose`); its
+    // register-level port (`sim_physics::first_person`) still serves the
+    // guest callers, so the entry stays in the lift.
+    b.calls_guest_at(engine::players_phases::finish::POSE, "first_person_pose");
 }
 
 impl Feature for TickDriver {

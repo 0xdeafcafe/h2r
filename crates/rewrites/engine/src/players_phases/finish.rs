@@ -56,7 +56,7 @@ use guest_layout::memory::{GuestMemory, MemFault};
 use guest_layout::points;
 use x87::abi::arith_op;
 
-use super::{Host, blend, leaves};
+use super::{Host, blend, leaves, pose};
 use super::slot::{self, ONE, SESSION, TAGS};
 use super::{BLOCK, SLOT_STRIDE, USER_SIZE, object_of};
 use crate::animation_manager::{Channel, ClipQuery, Manager, Update, tick_timer};
@@ -67,7 +67,7 @@ pub const SLOT_EVENT: u32 = 0x0016_674e;
 /// `_CIfmod`, which the finish no longer calls ([`sim_players::seats::crt::fmod`]
 /// is its binary32 form); the entry the lifted oracle runs.
 pub const FMOD: u32 = points::CRT_FMOD.base;
-/// `16760c(user, slot)`, `ret 8`.
+/// `16760c(user, slot)`, `ret 8`, in Rust as [`pose::run`].
 pub const POSE: u32 = points::FIRST_PERSON_POSE_UPDATE.base;
 /// `166c39(eax user, ecx slot; value)`, `ret 4`.
 pub const TRACK: u32 = 0x0016_6c39;
@@ -108,7 +108,6 @@ pub const CALLBACKS: [u32; 2] = [0x0016_6d50, 0x0016_6d62];
 pub const GUEST_CALLS: &[u32] = &[
     SLOT_EVENT,
     slot::SOUND_START,
-    POSE,
 ];
 
 /// The frame the guest keeps under its caller: the argument, the return
@@ -147,13 +146,13 @@ const NEAR_CLIP: u32 = 0x0600_0060;
 const PHASE_NAME: u32 = 0x1200_0068;
 const KEY: u32 = 0x0700_0101;
 
-fn fp<T>(what: &str, r: Result<T, Error>) -> T {
+pub(super) fn fp<T>(what: &str, r: Result<T, Error>) -> T {
     r.unwrap_or_else(|e| panic!("first-person finish: {what}: {e:?}"))
 }
 
 /// `fld dword; fstp dword`: a binary32 the guest passes through the x87
 /// (an SNaN comes out quiet).
-fn spill(bits: u32) -> u32 {
+pub(super) fn spill(bits: u32) -> u32 {
     let mut x = X87::new(CW);
     fp("spill", x.fld(bits));
     fp("spill", x.fstp_m32())
@@ -165,19 +164,19 @@ fn tag_data(m: &dyn GuestMemory, weapon: u32) -> Result<u32, MemFault> {
     m.u32(m.u32(TAGS)?.wrapping_add(tag << 4).wrapping_add(8))
 }
 
-fn word(cx: &impl Host, at: u32) -> Result<u32, MemFault> {
+pub(super) fn word(cx: &impl Host, at: u32) -> Result<u32, MemFault> {
     cx.read(|m| m.u32(at))
 }
 
-fn half(cx: &impl Host, at: u32) -> Result<u16, MemFault> {
+pub(super) fn half(cx: &impl Host, at: u32) -> Result<u16, MemFault> {
     cx.read(|m| m.u16(at))
 }
 
-fn put(cx: &impl Host, at: u32, v: u32) -> Result<(), MemFault> {
+pub(super) fn put(cx: &impl Host, at: u32, v: u32) -> Result<(), MemFault> {
     cx.write(|m| m.set_u32(at, v))
 }
 
-fn put_half(cx: &impl Host, at: u32, v: u16) -> Result<(), MemFault> {
+pub(super) fn put_half(cx: &impl Host, at: u32, v: u16) -> Result<(), MemFault> {
     cx.write(|m| m.set_u16(at, v))
 }
 
@@ -516,7 +515,7 @@ async fn weapon_slot(cx: &impl Host, inner: u32, sse: &mut Sse, v: Slot) -> Resu
         super::events::channel_event(cx, inner, clip, user, slot, 1).await?;
     }
     if cx.read(|m| m.u8(s))? & 1 != 0 {
-        cx.call(call(POSE).args([user, slot])).await?;
+        pose::run(cx, inner.wrapping_add(8), user, slot).await?;
     }
     Ok(())
 }
