@@ -88,3 +88,17 @@ impl From<LocalAction> for Entry {
         entry
     }
 }
+
+/// The first of the unit's four weapon slots advertised as selectable by
+/// its weapon definition. Keep the queries lazy so empty slots never
+/// ask for a tag and the walk stops at the first matching one.
+pub fn selectable_weapon<E>(
+    mut is_selectable: impl FnMut(u32) -> Result<bool, E>,
+) -> Result<Option<u16>, E> {
+    for slot in 0..4 {
+        if is_selectable(slot)? {
+            return Ok(Some(slot as u16));
+        }
+    }
+    Ok(None)
+}

@@ -21,7 +21,7 @@
 //!
 //! The callees stay the guest's, made in place by the caller's driver: the
 //! control update `0x185be0` (a seat of its own, [`super::look`]), the
-//! dialog test `0x148fff`, the unit queries, the interaction search
+//! dialog test `0x148fff`, weapon selection and zoom, the interaction search
 //! `0x151110` ([`super::interaction`]) and `fmod`. The zoom latch and
 //! the final action are typed records in `sim_players::seats::action`.
 use crate::light_constants::X87;
@@ -33,7 +33,7 @@ use crate::sim_physics::{
 };
 use runtime::{CpuAbi, Guest, GuestFault, TransferAbi};
 use sim_players::{
-    seats::action::{LocalAction, Zoom},
+    seats::action::{LocalAction, Zoom, selectable_weapon},
     system::Entry,
 };
 use x87::abi::{arith_op, unary_op};
@@ -44,8 +44,6 @@ pub const GUEST_CALLS: &[u32] = &[
     FMOD,
     CONTROL_UPDATE,
     WEAPON_SELECT,
-    WEAPON_INDEX,
-    GRENADE_TEST,
     CAMERA_MODE,
     ZOOM_ALLOWED,
     ZOOM_NEXT,
@@ -56,7 +54,7 @@ pub const GUEST_CALLS: &[u32] = &[
 pub const BUILD: u32 = 0x0018_6ab0;
 /// The return sites of the body's calls, sorted.
 pub const SITES: &[u32] = &[
-    0x186b1b, 0x186b24, 0x186b2b, 0x186c05, 0x186c18, 0x186c9c, 0x186d2f, 0x186d4a,
+    0x186b1b, 0x186b24, 0x186b2b, 0x186c05, 0x186d2f, 0x186d4a,
     0x186d70, 0x186e03, 0x186f0f, 0x186feb, 0x187002,
 ];
 const TEXT: std::ops::Range<u32> = BUILD..0x0018_709b;
@@ -66,8 +64,6 @@ pub const CONTROL_UPDATE: u32 = super::look::UPDATE;
 pub const DIALOG_TEST: u32 = 0x0014_8fff;
 pub const INPUT_BLOCKED: u32 = 0x0012_be90;
 pub const WEAPON_SELECT: u32 = 0x000c_deb0;
-pub const WEAPON_INDEX: u32 = 0x000c_fe40;
-pub const GRENADE_TEST: u32 = 0x000c_dff0;
 pub const CAMERA_MODE: u32 = 0x0015_5760;
 pub const ZOOM_ALLOWED: u32 = 0x000c_85c0;
 pub const ZOOM_NEXT: u32 = 0x000c_8960;
@@ -190,12 +186,6 @@ fn step(c: &mut CpuAbi, m: &mut impl Memory, pc: u32) -> Result {
             c.ebx = m.u32(OBJECT_HEADER)?;
             m.set_u8(at(c.ebp, 0x2a), c.eax as u8)?;
             weapon_index(c, m)
-        }
-        0x186c18 => after_weapon_index(c, m, sp),
-        0x186c9c => {
-            let ax = c.eax as u16;
-            logic16(c, ax);
-            if ax != 0 { pause(c, m, sp) } else { grenade_walk(c, m, sp) }
         }
         0x186d2f => after_camera(c, m, sp),
         0x186d4a => after_zoom_allowed(c, m, sp),
@@ -365,11 +355,38 @@ fn blocked(c: &mut CpuAbi, m: &mut impl Memory, sp: u32) -> Result {
     m.call(c, WEAPON_SELECT, 0x186c05)
 }
 
-/// `0x186c0e`.
+/// Resolve the unit and weapon definitions for the typed inventory walk.
 fn weapon_index(c: &mut CpuAbi, m: &mut impl Memory) -> Result {
+    let sp = c.esp;
     c.edi = m.u32(c.ebp)?;
-    c.ecx = c.edi;
-    m.call(c, WEAPON_INDEX, 0x186c18)
+    let bodies = m.u32(at(m.u32(OBJECT_HEADER)?, 0x44))?;
+    let unit = m.u32(at(bodies, (c.edi & 0xffff) * 12 + 8))?;
+    let tags = m.u32(guest_layout::points::TAG_ENTRIES.base)?;
+
+    push(c, m, 0x186c18)?;
+    push(c, m, c.ebp)?;
+    push(c, m, c.esi)?;
+    push(c, m, c.edi)?;
+    c.esp = sp;
+
+    let mut last = u32::MAX;
+    let selected = selectable_weapon(|slot| -> std::result::Result<bool, GuestFault> {
+        let weapon = m.u32(at(unit, 0x218 + slot * 4))?;
+        if weapon == u32::MAX {
+            last = weapon;
+            return Ok(false);
+        }
+        let body = m.u32(at(bodies, (weapon & 0xffff) * 12 + 8))?;
+        let tag = m.u32(body)?;
+        let definition = m.u32(at(tags, (tag & 0xffff) * 16 + 8))?;
+        last = m.u32(at(definition, 0x12c))? >> 3;
+        Ok(last & 1 != 0)
+    })?;
+
+    c.eax = u32::from(selected.unwrap_or(u16::MAX));
+    c.ecx = last;
+    c.edx = bodies;
+    after_weapon_index(c, m, sp)
 }
 
 /// `0x186c18`: the unit's weapon slot against the block's, then its
@@ -431,11 +448,28 @@ fn after_weapon_index(c: &mut CpuAbi, m: &mut impl Memory, sp: u32) -> Result {
         c.ecx = u32::from(cx);
         sub_flags(c, c.ecx, 0xffff, 16);
         if cx != 0xffff {
-            c.eax = c.edi;
-            return m.call(c, GRENADE_TEST, 0x186c9c);
+            return grenade_count(c, m, sp, cx as i16);
         }
     }
     grenade_walk(c, m, sp)
+}
+
+/// The current grenade type keeps its slot when its signed stock is nonzero.
+fn grenade_count(c: &mut CpuAbi, m: &mut impl Memory, sp: u32, slot: i16) -> Result {
+    push(c, m, 0x186c9c)?;
+    c.esp = sp;
+    let bodies = m.u32(at(m.u32(OBJECT_HEADER)?, 0x44))?;
+    c.edx = m.u32(at(bodies, (c.edi & 0xffff) * 12 + 8))?;
+    c.ecx = slot as i32 as u32;
+    let count = m.u8(at(at(c.edx, c.ecx), 0x23e))? as i8;
+    let ax = count as i16 as u16;
+    c.eax = low16((c.edi & 0xffff) * 3, ax);
+    logic16(c, ax);
+    if count != 0 {
+        pause(c, m, sp)
+    } else {
+        grenade_walk(c, m, sp)
+    }
 }
 
 /// `0x186ca1`: the next grenade slot with a grenade, from the block's.

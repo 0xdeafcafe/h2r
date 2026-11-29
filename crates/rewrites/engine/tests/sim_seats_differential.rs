@@ -69,7 +69,7 @@ fn cleanup(target: u32) -> u32 {
         // The pickup scan's candidate.
         0x0015_0e30 => 8,
         // The action builder's and the interaction search's callees.
-        0x0012_be90 | 0x000c_fe40 | 0x000c_dff0 | 0x0015_5760 | 0x000c_85c0
+        0x0012_be90 | 0x0015_5760 | 0x000c_85c0
         | 0x000c_8960 | 0x0037_3b6a => 0,
         0x0014_8fff => 4,
         0x0018_7510 | 0x0015_1110 | 0x0015_1780 | 0x0015_16c0 | 0x0015_1430
@@ -99,9 +99,6 @@ fn answer(target: u32, boundary: u32, case: u32) -> Answer {
             // The builder's dialog and block tests: blocked one case in three.
             0x0014_8fff => u32::from(case % 3 == 0),
             0x0012_be90 => 0,
-            // The unit's weapon slot: none, the block's, another.
-            0x000c_fe40 => [0xffff, 1, 0, 2][case as usize % 4],
-            0x000c_dff0 => case % 2,
             // The camera mode: zoom allowed but one case in four.
             0x0015_5760 => u32::from(case % 4 == 3),
             0x000c_85c0 => u32::from(case % 5 != 4),
@@ -151,8 +148,8 @@ fn original(image: &lifted::image::Image, point: &points::Point) -> lifted::Orig
 }
 
 /// Step the original to its next call out or return. The seat leaves
-/// (`sim_seats::leaf` and the action initializer `14d040`) run to
-/// completion inside a segment on both sides.
+/// (`sim_seats::leaf` and the builder's initializer and inventory queries)
+/// run to completion inside a segment on both sides.
 fn segment(code: &mut lifted::Original, cpu: &mut Cpu, mem: &mut FlatMemory) -> TransferAbi {
     let mut inside_leaf = 0;
     for _ in 0..500_000 {
@@ -163,7 +160,7 @@ fn segment(code: &mut lifted::Original, cpu: &mut Cpu, mem: &mut FlatMemory) -> 
             Flow::Call { target, continuation }
                 if matches!((target, continuation),
                     (0x001a_6d30, 0x001a_5003) | (0x000b_af40, 0x001a_49d4))
-                    || target == 0x0014_d040
+                    || matches!(target, 0x0014_d040 | 0x000c_fe40 | 0x000c_dff0)
                     || sim_seats::leaf::Leaf::ALL.iter().any(|l| l.target() == target) =>
             {
                 inside_leaf += 1;
@@ -878,6 +875,7 @@ fn build_fixture(m: &mut FlatMemory, _: &mut Cpu, case: u32) {
     byte_at(m, BUILD_UNIT + 0x212, [0xff, 1][case as usize % 2]);
     byte_at(m, BUILD_UNIT + 0x213, [0xff, 0][(case / 2) as usize % 2]);
     word(m, BUILD_UNIT + 0x214, 0x0005_0002);
+    build_inventory(m, case);
     byte_at(m, BUILD_UNIT + 0x23d, 1);
     byte_at(m, BUILD_UNIT + 0x23e, [2, 0, 1][case as usize % 3]);
     byte_at(m, BUILD_UNIT + 0x23f, [0, 3, 1][case as usize % 3]);
@@ -909,6 +907,30 @@ fn build_fixture(m: &mut FlatMemory, _: &mut Cpu, case: u32) {
     word(m, sp + 0x30, [0, 0x40, 0x200, 0x0100_0000][case as usize % 4]);
     byte_at(m, sp + 0x34, [0x4e, 0x00, 0x46, 0x08, 0x40, 0x0c][case as usize % 6]);
     byte_at(m, sp + 0x39, [0x01, 0x00, 0x03][case as usize % 3]);
+}
+
+fn build_inventory(m: &mut FlatMemory, case: u32) {
+    let tags = RECORDS + 0x5400;
+    word(m, points::TAG_ENTRIES.base, tags);
+    for (slot, weapon) in match case % 3 {
+        0 => [None, None, None, None],
+        1 => [None, Some(5), Some(6), None],
+        _ => [Some(4), None, None, Some(6)],
+    }
+    .into_iter()
+    .enumerate()
+    {
+        word(m, BUILD_UNIT + 0x218 + 4 * slot as u32,
+            weapon.map_or(u32::MAX, |index| 0x8200_0000 | index));
+    }
+    for index in 4..=6u32 {
+        let body = RECORDS + 0x1000 + 0x100 * index;
+        let definition = RECORDS + 0x1900 + 0x200 * index;
+        object(m, index, body, 2);
+        word(m, body, 0x9400_0000 | index);
+        word(m, tags + 16 * index + 8, definition);
+        word(m, definition + 0x12c, if index == 4 { 0x4 } else { 0x8 });
+    }
 }
 
 fn zoom_fixture(m: &mut FlatMemory, c: &mut Cpu, case: u32) {
@@ -985,7 +1007,7 @@ fn the_phantom_body_reaches_its_children() {
     if build.is_empty() {
         return; // no image
     }
-    for site in [0x0018_6b1b, 0x0018_6c18, 0x0018_6f0f, 0x0018_6feb, 0x0018_7002] {
+    for site in [0x0018_6b1b, 0x0018_6f0f, 0x0018_6feb, 0x0018_7002] {
         assert!(build.contains(&site), "the builder never resumes at {site:#x}");
     }
     let search = matches_guest("sim.seats.phantom_interaction_search", 12, interaction_fixture);
