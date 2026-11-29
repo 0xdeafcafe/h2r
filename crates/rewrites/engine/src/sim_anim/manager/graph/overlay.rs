@@ -1,4 +1,4 @@
-//! Resolve an overlay through the named state hierarchy, then request its
+//! Resolve an action or overlay through the named state hierarchy, then request its
 //! clip and the resources for the requested and selected states.
 use super::{path::ANY, *};
 
@@ -9,6 +9,29 @@ const PRELOAD: u32 = 0x1dd9d0;
 const AFTER_PATH: u32 = 0x1dbcfa;
 const AFTER_OVERLAY: u32 = 0x1dbd17;
 const AFTER_PRELOAD: u32 = 0x1dbd78;
+
+/// The two retail bodies have identical instruction layouts. Only the
+/// block inside the weapon type differs (actions +4, overlays +12).
+#[derive(Clone, Copy)]
+pub(super) enum Lookup {
+    Action,
+    Overlay,
+}
+
+impl Lookup {
+    const fn site(self, overlay: u32) -> u32 {
+        match self {
+            Self::Action => overlay - (ENTRY - 0x1db170),
+            Self::Overlay => overlay,
+        }
+    }
+    fn block_offset(self) -> u32 {
+        match self {
+            Self::Action => 4,
+            Self::Overlay => 12,
+        }
+    }
+}
 
 #[derive(Clone, Copy)]
 enum ResourceRegisters {
@@ -70,18 +93,21 @@ const fn path(sites: [u32; 4], registers: ResourceRegisters) -> DependencyPath {
     DependencyPath { sites, registers }
 }
 
-pub(super) const SITES: &[u32] = &{
+pub(super) const SITES: &[u32] = &sites(Lookup::Overlay);
+pub(super) const ACTION_SITES: &[u32] = &sites(Lookup::Action);
+
+const fn sites(lookup: Lookup) -> [u32; 83] {
     let mut sites = [0; 83];
-    sites[0] = AFTER_PATH;
-    sites[1] = AFTER_OVERLAY;
-    sites[2] = AFTER_PRELOAD;
+    sites[0] = lookup.site(AFTER_PATH);
+    sites[1] = lookup.site(AFTER_OVERLAY);
+    sites[2] = lookup.site(AFTER_PRELOAD);
     let mut n = 0;
     while n < 80 {
-        sites[n + 3] = PATHS[n / 20][n / 4 % 5].sites[n % 4];
+        sites[n + 3] = lookup.site(PATHS[n / 20][n / 4 % 5].sites[n % 4]);
         n += 1;
     }
     sites
-};
+}
 
 const PASSES: [Pass; 4] = [
     Pass::Requested,
@@ -92,6 +118,7 @@ const PASSES: [Pass; 4] = [
 
 #[derive(Clone, Copy)]
 struct Dependencies {
+    lookup: Lookup,
     pass: Pass,
     variant: usize,
 }
@@ -165,7 +192,7 @@ impl Dependencies {
         if matches!(self.pass, Pass::Requested) && self.variant == 0 {
             g.set_u32(at(c.esp, 0x60), base)?;
         }
-        g.call(c, FIND_RECORD, self.row().sites[0])
+        g.call(c, FIND_RECORD, self.lookup.site(self.row().sites[0]))
     }
 
     fn find_child(self, c: &mut CpuAbi, g: &mut Bus<'_>, component: usize) -> sim_native::Result {
@@ -196,7 +223,11 @@ impl Dependencies {
         push(c, g, name)?;
         c.eax = arithmetic(c, c.eax, 4, false);
         push(c, g, c.eax)?;
-        g.call(c, FIND_RECORD, self.row().sites[component])
+        g.call(
+            c,
+            FIND_RECORD,
+            self.lookup.site(self.row().sites[component]),
+        )
     }
 
     fn resume(self, c: &mut CpuAbi, g: &mut Bus<'_>, stage: usize) -> sim_native::Result {
@@ -242,7 +273,7 @@ impl Dependencies {
                 }
             }
             if self.resource(c, g)? {
-                return g.call(c, REQUEST, self.row().sites[3]);
+                return g.call(c, REQUEST, self.lookup.site(self.row().sites[3]));
             }
             after_request = true;
         }
@@ -298,7 +329,7 @@ impl Dependencies {
             g.set_u32(at(c.esp, index_slot), c.ebp)?;
             if (c.eax as i32) > (c.ebp as i32) {
                 g.set_u32(at(c.esp, offset_slot), c.ebp)?;
-                return Self::inherited(c, g, inherited_pass, index_slot, offset_slot);
+                return self.inherited(c, g, inherited_pass, index_slot, offset_slot);
             }
         } else {
             c.ecx = g.u32(at(c.esp, index_slot))?;
@@ -311,7 +342,7 @@ impl Dependencies {
             g.set_u32(at(c.esp, index_slot), c.ecx)?;
             g.set_u32(at(c.esp, offset_slot), c.esi)?;
             if (c.ecx as i32) < (c.eax as i32) {
-                return Self::inherited(c, g, inherited_pass, index_slot, offset_slot);
+                return self.inherited(c, g, inherited_pass, index_slot, offset_slot);
             }
         }
         match self.pass {
@@ -320,12 +351,14 @@ impl Dependencies {
                 Self {
                     pass: Pass::Selected,
                     variant: 0,
+                    ..self
                 }
                 .start(c, g)
             }
             Pass::Requested => Self {
                 pass: Pass::Selected,
                 variant: 0,
+                ..self
             }
             .start(c, g),
             Pass::Selected => {
@@ -340,6 +373,7 @@ impl Dependencies {
     }
 
     fn inherited(
+        self,
         c: &mut CpuAbi,
         g: &mut Bus<'_>,
         pass: Pass,
@@ -364,7 +398,12 @@ impl Dependencies {
                 c.ebx = g.u32(at(at(c.eax, c.edx), 8))?;
             }
         }
-        Self { pass, variant: 0 }.start(c, g)
+        Self {
+            pass,
+            variant: 0,
+            ..self
+        }
+        .start(c, g)
     }
 }
 
@@ -379,17 +418,26 @@ fn finish(c: &mut CpuAbi, g: &mut Bus<'_>, clip: u32) -> sim_native::Result {
     g.ret(c, 0x20)
 }
 
-fn next_type(c: &mut CpuAbi, g: &mut Bus<'_>) -> sim_native::Result {
+fn next_type(lookup: Lookup, c: &mut CpuAbi, g: &mut Bus<'_>) -> sim_native::Result {
     c.ecx = at(c.esp, 0x14);
     c.edx = at(c.esp, 0x10);
     push(c, g, c.ecx)?;
     c.esi = at(c.esp, 0x24);
     c.ebx = at(c.esp, 0x1c);
     push(c, g, c.edx)?;
-    g.call(c, super::path::ENTRY, AFTER_PATH)
+    g.call(c, super::path::ENTRY, lookup.site(AFTER_PATH))
 }
 
 pub(super) fn run(c: &mut CpuAbi, g: &mut Bus<'_>, pc: u32) -> sim_native::Result {
+    run_lookup(Lookup::Overlay, c, g, pc)
+}
+
+pub(super) fn action(c: &mut CpuAbi, g: &mut Bus<'_>, pc: u32) -> sim_native::Result {
+    run_lookup(Lookup::Action, c, g, pc)
+}
+
+fn run_lookup(lookup: Lookup, c: &mut CpuAbi, g: &mut Bus<'_>, pc: u32) -> sim_native::Result {
+    let pc = ENTRY + (pc - lookup.site(ENTRY));
     match pc {
         ENTRY => {
             c.esp = arithmetic(c, c.esp, 0x2c, true);
@@ -429,7 +477,7 @@ pub(super) fn run(c: &mut CpuAbi, g: &mut Bus<'_>, pc: u32) -> sim_native::Resul
             for (offset, name) in [(0x24, c.ecx), (0x28, c.edx), (0x2c, c.eax)] {
                 g.set_u32(at(c.esp, offset), name)?;
             }
-            next_type(c, g)
+            next_type(lookup, c, g)
         }
         AFTER_PATH | AFTER_OVERLAY => {
             if pc == AFTER_PATH {
@@ -438,12 +486,12 @@ pub(super) fn run(c: &mut CpuAbi, g: &mut Bus<'_>, pc: u32) -> sim_native::Resul
                 if c.eax != 0 {
                     push(c, g, 8)?;
                     push(c, g, c.edi)?;
-                    c.eax = arithmetic(c, c.eax, 0xc, false);
+                    c.eax = arithmetic(c, c.eax, lookup.block_offset(), false);
                     push(c, g, c.eax)?;
                     for offset in [0x60, 0x62] {
                         g.set_u16(at(c.esp, offset), u16::MAX)?;
                     }
-                    return g.call(c, FIND_RECORD, AFTER_OVERLAY);
+                    return g.call(c, FIND_RECORD, lookup.site(AFTER_OVERLAY));
                 }
                 c.ecx = g.u32(at(c.esp, 0x1c))?;
             } else {
@@ -458,7 +506,7 @@ pub(super) fn run(c: &mut CpuAbi, g: &mut Bus<'_>, pc: u32) -> sim_native::Resul
                 sub_flags(c, c.eax, c.esi, 16);
                 g.set_u32(at(c.esp, 0x1c), clip.0)?;
                 if clip.index() == c.esi as u16 {
-                    return next_type(c, g);
+                    return next_type(lookup, c, g);
                 }
             }
             logic(c, c.ebp, 1 << 31);
@@ -482,9 +530,10 @@ pub(super) fn run(c: &mut CpuAbi, g: &mut Bus<'_>, pc: u32) -> sim_native::Resul
             c.ebx = g.u32(at(c.esp, 0x40))?;
             push(c, g, c.ecx)?;
             c.edx = c.ebx;
-            g.call(c, PRELOAD, AFTER_PRELOAD)
+            g.call(c, PRELOAD, lookup.site(AFTER_PRELOAD))
         }
         AFTER_PRELOAD => Dependencies {
+            lookup,
             pass: Pass::Requested,
             variant: 0,
         }
@@ -493,7 +542,12 @@ pub(super) fn run(c: &mut CpuAbi, g: &mut Bus<'_>, pc: u32) -> sim_native::Resul
             for pass in PASSES {
                 for (variant, row) in PATHS[pass as usize].iter().enumerate() {
                     if let Some(stage) = row.sites.iter().position(|&site| site == pc) {
-                        return Dependencies { pass, variant }.resume(c, g, stage);
+                        return Dependencies {
+                            lookup,
+                            pass,
+                            variant,
+                        }
+                        .resume(c, g, stage);
                     }
                 }
             }

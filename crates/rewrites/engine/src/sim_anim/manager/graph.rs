@@ -15,6 +15,7 @@ pub use lookup::GraphNames;
 pub const GUEST_CALLS: &[u32] = &[0x1dd9d0, 0x1dafc0, 0x1dd840, 0x1236f0, 0x1daea0, 0x1dd7c0, 0x1237e0];
 
 pub(super) const BODIES: &[Body] = &[
+    body!(0x1db170, 0x1dbc79, overlay::ACTION_SITES, overlay::action),
     body!(0x1dbc80, 0x1dc789, overlay::SITES, overlay::run),
     body!(0x2963f0, 0x296517, path::SITES, path::run),
     body!(0x1dafc0, 0x1dafee, &[], inherited_graph),

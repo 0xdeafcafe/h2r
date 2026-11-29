@@ -125,7 +125,7 @@ impl<'a> Harness<'a> {
         let mut entries: BTreeSet<_> = image.analysis.functions.keys().copied().filter(|pc|
             (0x1c6440..=0x1c7450).contains(pc) || (0x1cb000..0x1ce000).contains(pc)
         ).collect();
-        entries.extend([0x1ce110, 0x1d9320, 0x1daea0, 0x1dafc0, 0x1daff0, 0x1dbc80, 0x1dd4c0, 0x1dd560, 0x1dd7c0, 0x1dd840, 0x1dd9d0, 0x1ddb40, 0x279d80, 0x279e40, 0x27a060, 0x27a380, 0x2963f0]);
+        entries.extend([0x1ce110, 0x1d9320, 0x1daea0, 0x1dafc0, 0x1daff0, 0x1db170, 0x1dbc80, 0x1dd4c0, 0x1dd560, 0x1dd7c0, 0x1dd840, 0x1dd9d0, 0x1ddb40, 0x279d80, 0x279e40, 0x27a060, 0x27a380, 0x2963f0]);
         entries.extend([0x123680, 0x1236f0, 0x1237a0, 0x1237e0, 0x1239d0]);
         let registered: BTreeSet<_> = bodies.keys().copied().collect();
         assert_eq!(registered, entries, "manager entry inventory");
@@ -219,15 +219,15 @@ impl<'a> Harness<'a> {
 
     /// Follow both sides through a tree of manager bodies. Stub the cache
     /// request at its boundary so no cache thread or asset store is needed.
-    fn overlay_case(
+    fn lookup_case(
         &mut self,
+        lookup: u32,
         seed: u32,
         setup: impl FnOnce(&mut CpuAbi, &mut FlatMemory),
         mut request: impl FnMut(&CpuAbi),
     ) -> FlatMemory {
-        const OVERLAY: u32 = 0x1dbc80;
-        let (mut regs, mut mem) = self.begin(OVERLAY, seed, setup);
-        let mut entry = OVERLAY;
+        let (mut regs, mut mem) = self.begin(lookup, seed, setup);
+        let mut entry = lookup;
         let mut returns = Vec::new();
         for _ in 0..1024 {
             let transfer = self.check(entry, seed, &mut regs, &mut mem);
