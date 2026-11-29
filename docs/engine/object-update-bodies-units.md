@@ -221,8 +221,10 @@ two optional vectors, then the wake `b9b90`, `b7360`, `bba20` over the
 the type-0 projection, `b77d0`; `fistp` is round to nearest even); and
 `ef4f0` is `attach` (the attach state byte `+348`, the globals' vectors,
 `eec90` or `ef070` by definition `+1f2`, the `+3dc` slide through
-`2053c0`, the animation vector into `+3e4` and `+3f0`). Their callees
-(`f42f0`, `eec90`, `ef070`, `2053c0`, `b7740`, `1c4b00`, `b9b90`,
+`2053c0`, the animation vector into `+3e4` and `+3f0`). `2053c0` is
+`vehicle_leaves::slide`: the x87 products at 53-bit precision (`f64`)
+stored as `f32`, the lean moved by the two rates and floored or capped by
+the limits. Their callees (`eec90`, `ef070`, `b7740`, `1c4b00`, `b9b90`,
 `ba1d0`) are guest calls through `AttachHost` and `ImpulseHost`; the
 differentials place the scratch slots at retail's stack addresses.
 
@@ -439,14 +441,24 @@ marker is found the values are whatever earlier frames left there, and
 the bodies make every stack store retail makes so they match.
 
 **Callees** of the typed update that stay host callouts (`BipedHost`), with
-the bytes `ret` pops: `e3700`, `e5930`, `e6900`, `de080`,
-`113e40`, `30bf0` (0); `e3380`, `e0ef0`, `bfa40` (4); `e01d0`, `dc5c0`,
-`e3c90`, `e40d0`, `e4450`, `b58c0`, `111650` (8); `e24f0`, `e4d90` (`c`);
-`10f430` (`1c`); and the shared `1e5af0` (4), `b8d30` (`c`). `bba20`,
-`ba1d0`, `cba50` and `111650` are bodies elsewhere in the tree. The look
-gate `10f820` is `sim_objects::biped::look::look_blocked` and the timer's
-state-two block `1faf30` is `sim_objects::biped::state::timer_block`: both
-read the body's record, and no guest call is left for either.
+the bytes `ret` pops: `e3700`, `113e40`, `30bf0` (0); `e3380`, `e0ef0`,
+`bfa40` (4); `e01d0`, `dc5c0`, `e3c90`, `e40d0`, `b58c0`, `111650`,
+`10f340` (8); `e24f0`, `e4d90` (`c`); `10f430` (`1c`); `1e54d0` (4: the
+movement state change) and the shared `1e5af0` (4), `b8d30` (`c`); the
+action handlers (8, called through the descriptor table). `bba20`,
+`ba1d0`, `cba50` and `111650` are bodies elsewhere in the tree. Typed in
+`sim_objects::biped` with no guest call left: the look gate `10f820`
+(`look::look_blocked`), the timer's state-two block `1faf30`
+(`state::timer_block`), the timer begin `e5930` with `e5980`, `e5750` and
+`e5790` (`state::timer_begin`: the state change `1e54d0` stays a callout,
+the landing test `e4050` is `post::landing_test`), the action request
+`e6900` with its answer log `1e77c0` and `1e6980` (`request::request`: the
+wake, the handler the descriptor `[[4677c8 + kind * 4]]` names, then the
+log entry), the look basis `de080` (`look::basis`: the length is the x87
+square root at 53-bit precision, stored as `f32`; a short aim takes the
+node's vector, flipped above the horizon, then `[[468778]]`) and the
+walking move `e4450` (`walk::walk_move`: the landing's phase and ticks,
+the impact `e4d90` kind 5, and the animation name through `10f340`).
 
 **A split block.** Function discovery takes `de336`, the look update's
 third clamp step, for a function start (`h2 analyze --explain de336`:
@@ -455,9 +467,9 @@ the lifter marks those jumps as tail calls. The body runs it as its own
 block; the harness's lifted side steps on through it (`SPLITS`).
 
 **Not ported.** The movement and animation steps `e01d0`, `dc5c0`,
-`e24f0`, `e0ef0`, `e3c90`, `e40d0`, `e4450` (with `df380` below them;
-`e0dc0`, also below them, is a slice 7b body), the seat updates `e3380` and `e3700`, and `e4d90`, `e6900`,
-`de080`, `e5930`, `10f430`, `bfa40`. Each is a later
+`e24f0`, `e0ef0`, `e3c90`, `e40d0` (with `df380` below them;
+`e0dc0`, also below them, is a slice 7b body), the seat updates `e3380` and `e3700`, and `e4d90`,
+`10f430`, `bfa40`. Each is a later
 lane's body; the segments keep every frame slot and register they read.
 
 ### Not verified for slice 7a
