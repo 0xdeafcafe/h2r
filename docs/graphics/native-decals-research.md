@@ -99,7 +99,17 @@ The attribute list at `0x0043f7b9` binds 16 bytes per vertex: a float3 position 
 
 The vertex program is engine slot 3, selected at `0x00043fe8`. The table at `[[0x00485a80]+0x5c]` gives its shader datum; the resolved shader record's `+0x10` is the microcode and the signed shift of `+0x0c` by 4 its start slot. Admission consumes D3D's resolved copy of that program and its complete constants, never a fixed projection.
 
-The program reads view constants only. On 01b_spacestation it reads `c[12].x`, the near fog ramp the view setup uploads (`0x00025a10`, [native-world.md](native-world.md#what-a-world-pass-reads)). The native stage takes the game view's block from the frame graph: the camera's rows, viewport and packing scale, and `c[12..17]` made from the view's fog block with the camera as drawn (`frame_scene::ViewFog`, `program::GAME_VIEW_GIVEN`). `MapData::load` refuses a program that reads any other view component, and a game view with no fog block is a named panic.
+The program reads view constants only. Decoded from `01b_spacestation`'s `vrtx` (13 instructions), it reads these registers; the native stage takes every one from the game view's block (`frame_graph::view_inputs`, `program::GAME_VIEW_GIVEN`), and `MapData::load` refuses a program that reads any component outside it, naming the register. A game view with no fog block is a named panic.
+
+| Register | Read as | What the view setup `0x000132d0` uploads | Our source |
+|---|---|---|---|
+| `c[0..3]` | `dph` rows into `oPos` | the view-projection rows (`0x00012d50`) | `ViewInputs::from_camera` |
+| `c[10]` | `mul oPos.xyz` (the swizzle selects `w`, the mask drops it) | `(Ww/2 * Z, -Hh/2 * Z, 16777215, 0)` for the viewport `Ww x Hh` | `model_view::view_inputs`; `w` is the uploaded 0 |
+| `c[11].xyz` | `mad oPos.xyz` | `((Ww/2 + left) * Z + 0.5, (Hh/2 + top) * Z + 0.5, 0, 0)` | `model_view::view_inputs`; `w` is the uploaded 0 |
+| `c[12]` | `dph` | the near fog ramp (`0x00025a10`) | `frame_scene::ViewFog` |
+| `c[15]` | `mul` | the fog block's copied words | `frame_scene::ViewFog` |
+
+The block `0x00012fa0` uploads is `c[0..11]` in one `0x003f7330` call (48 dwords from index 0); `0x00025a10` uploads `c[12..17]` (upload `0x00025c75`). `Z` is `[0x004670c8]` clamped to `[1/16, 1]` when the caller's flag is set and `[0x005093fc]` is 0, else 1; our `c[10]`, `c[11]` take `Z = 1` and omit the `+0.5` and the `c[10].z` scale, which the W-buffered pass does not use. The rest of `c[4..9]` that other engine vertex shaders read is in [native-world.md](native-world.md#what-a-world-pass-reads).
 
 | Register | What `0x00025a10` puts there (`p` camera position, `f` forward, `d = p·f`) |
 |---|---|

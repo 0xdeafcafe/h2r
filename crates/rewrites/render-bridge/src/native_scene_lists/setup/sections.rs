@@ -317,11 +317,12 @@ fn prepare_model(
             && (m.u32(POSE_OVERRIDE_LOCK)? != 0
                 || m.u8(SKY_OVERRIDE)? != 0 && m.u32(SKY_CLUSTER)? != NONE)
         {
-            return Err(Refusal::Palette);
+            return Err(Refusal::Palette(PaletteRefusal::LockedPose));
         }
         let pose = if let Some(pose) = pose {
-            if m.u32(at(model, 0x48)?)? > 64 {
-                return Err(Refusal::Palette);
+            let nodes = m.u32(at(model, 0x48)?)?;
+            if nodes > 64 {
+                return Err(Refusal::Palette(PaletteRefusal::FirstPersonNodes { nodes }));
             }
             pose
         } else {
@@ -340,8 +341,12 @@ fn prepare_model(
         )?;
         offset
     };
-    if m.u32(at(entry, 4)?)? != owner {
-        return Err(Refusal::Lighting);
+    let record_owner = m.u32(at(entry, 4)?)?;
+    if record_owner != owner {
+        return Err(Refusal::Lighting(LightingRefusal::RecordOwner {
+            object: owner,
+            owner: record_owner,
+        }));
     }
     m.set_u32(at(entry, 0xc)?, scene.frame)?;
     Ok(Some(Model {
@@ -580,7 +585,10 @@ fn pick(
         let historical = if first_person {
             None
         } else {
-            Some(at(history.ok_or(Refusal::Lighting)?, i as u32)?)
+            Some(at(
+                history.ok_or(Refusal::Lighting(LightingRefusal::History { body }))?,
+                i as u32,
+            )?)
         };
         if *section != ABSENT {
             if let Some(historical) = historical {

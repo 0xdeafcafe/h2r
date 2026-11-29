@@ -35,6 +35,9 @@ sim-effects.workspace = true
 sim-bridge = { path = "../sim-bridge", optional = true }
 sim-objects.workspace = true
 sim-players.workspace = true
+# The speaking-unit overlay samples with the animation kernel (setup/overlay.rs).
+sim-anim.workspace = true
+sim-core.workspace = true
 
 [dev-dependencies]
 runtime-test-probe = { path = "../../runtime/runtime/test-probe" }

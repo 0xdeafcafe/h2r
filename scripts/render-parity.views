@@ -2,6 +2,8 @@
 # One line per map. `<map> spawn` takes spawn views only; an eye adds a view:
 #   <map> <name> <eye_x> <eye_y> <eye_z> <yaw> <pitch> <fov>
 ascension spawn
+ascension relay 12 -12 6 2.3562 -0.1750 70
+ascension dish 4 -10 2 0.3332 -0.5691 70
 lockout spawn
 zanzibar spawn
 coagulation spawn

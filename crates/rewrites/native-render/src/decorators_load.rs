@@ -23,8 +23,8 @@ use crate::object_streams::{
 };
 use crate::pass_state::{PassState, geometry_pass_state};
 use crate::program::{
-    PassParts, VIEW_CONSTANTS, ViewInputs, constants_read, frame_pixel, frame_vertex,
-    translate_pass_with_pixel, world_parity,
+    GAME_VIEW_GIVEN, PassParts, VIEW_CONSTANTS, ViewInputs, constants_read, frame_pixel,
+    frame_vertex, translate_pass_with_pixel, ungiven_view_read, world_parity,
 };
 
 pub use scene_extract::layout::decorators::{
@@ -217,7 +217,9 @@ fn sets_constant(look: &PassLook, c: u8) -> bool {
 /// - nothing computed per draw, and nothing the D3D path takes from the
 ///   device that the stage does not have (`crate::program::world_parity`);
 /// - every constant the program reads is one the stage sets
-///   ([`sets_constant`]), none addressed relative to `a0.x`;
+///   ([`sets_constant`]), none addressed relative to `a0.x`, and every
+///   view component it reads is one a game view gives
+///   ([`GAME_VIEW_GIVEN`]), else a named refusal;
 /// - the stream supplies the registers the program reads but
 ///   `v11..v15`, which the instance buffer supplies, and none of those.
 pub fn compile(look: &DecoratorLook, stream: &[StreamElement]) -> Result<DecoratorProgram, String> {
@@ -246,6 +248,11 @@ fn compile_with_inputs(
         return Err(format!(
             "vertex program reads c[{c}], which the decorator stage does not set"
         ));
+    }
+    // The stage draws in a game view: the view's block is
+    // `program::GAME_VIEW_GIVEN`, and a component outside it is named.
+    if let Some(why) = ungiven_view_read(&look.microcode, &GAME_VIEW_GIVEN) {
+        return Err(why);
     }
     let declaration = declaration(&look.semantics, &[stream.to_vec()]);
     let streamed = registers(&declaration);
