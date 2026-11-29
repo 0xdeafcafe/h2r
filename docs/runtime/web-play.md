@@ -1,7 +1,7 @@
 # h2r in the browser
 
-Status: Partly built. The site reads a disc image or a game folder and browses each map's tags; it does not run the game, which needs the lifter's WebAssembly backend ("Playing in the browser").
-Code: `play/src/` (`main.tsx`, `disc.ts`, `worker.ts`), `crates/apps/h2-web/src/lib.rs` (the exports), `crates/apps/h2-web/src/report.rs` (the reports). Tests: `play/test/`, `crates/apps/h2-web/src/report.rs` (`mod tests`).
+Status: Partly built. The site reads a disc image or a game folder and browses each map's tags; it does not run the game yet: the browser runs our Rust game once it builds for wasm32 ("Playing in the browser").
+Code: `play/src/` (`Home.tsx`, `disc.ts`, `worker.ts`, `remember.ts`), `crates/apps/h2-web/src/lib.rs` (the exports), `crates/apps/h2-web/src/report.rs` (the reports). Tests: `play/test/`, `crates/apps/h2-web/src/report.rs` (`mod tests`).
 Switch: none.
 
 A static site at h2r.forbes.red, on GitHub Pages. The visitor opens their own
@@ -31,6 +31,12 @@ sequenceDiagram
 
 - `play/src/files.ts` (`pick`) sorts what was picked: one `.iso`/`.xiso`,
   or a folder's shallowest `default.xbe` and every `.map`.
+- Where the browser has the File System Access API (Chromium), the pickers
+  are `showOpenFilePicker` and `showDirectoryPicker`, and the handle is
+  kept in the site's IndexedDB (`play/src/remember.ts`). The next visit
+  offers "Continue", which asks the browser for read permission again on
+  that click; "Forget this disc" drops the handle. Elsewhere the page uses
+  a plain file input and remembers nothing.
 - The worker keeps each `File` under a handle. The module's `h2w.read_at`
   import reads through `FileReaderSync`, which only a worker has, so the
   format crates' `Read + Seek` readers work on a 7 GB image a few kilobytes
