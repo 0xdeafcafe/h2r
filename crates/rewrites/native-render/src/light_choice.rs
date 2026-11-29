@@ -33,7 +33,7 @@
 
 use std::collections::HashSet;
 
-use frame_scene::{FrameScene, Light, ViewKey};
+use frame_scene::{FrameScene, Light, ViewKey, ViewKind};
 
 /// Lights lit in a frame, shared by the views of split screen.
 pub const LIT_CAP: usize = 16;
@@ -220,7 +220,9 @@ pub fn choose_view(lights: &[Light], first: u32, cap: usize) -> ViewChoice {
 
 /// The lights E3 lights in `scene`.
 pub fn choose(scene: &FrameScene) -> LightChoice {
-    let keys = keys_in_order(scene.views.iter().map(|v| v.key));
+    // Split screen shares the cap between game views: a view's first-person
+    // draw is no seat of its own.
+    let keys = keys_in_order(scene.views.iter().map(|v| v.key).filter(|k| k.kind == ViewKind::Game));
     let caps = view_caps(keys.len());
     let mut out = LightChoice::default();
     let mut seen_keys = HashSet::new();
@@ -444,6 +446,23 @@ mod tests {
         assert_eq!(sizes, [6, 5, 5, 6]);
         assert_eq!(handles(&s, &got.views[3].lit), handles(&s, &got.views[0].lit));
         assert_eq!((got.lit(), got.over_cap()), (16, 4 + 5 + 5));
+    }
+
+    /// A game view's first-person draw is no seat of its own: one player
+    /// keeps the whole cap with a first-person view beside it.
+    #[test]
+    fn a_first_person_view_takes_no_share_of_the_cap() {
+        let mut b = SceneBuilder::default();
+        b.begin(SceneId::default());
+        b.open_view(view(0), camera()).unwrap();
+        b.add_light_candidates((0..20).map(|k| light(k, 1, 1.0 + k as f32, 1.0)).collect()).unwrap();
+        b.open_view(ViewKey { kind: ViewKind::FirstPerson, ..view(0) }, camera()).unwrap();
+        let s = (*b.seal(Stamp::default()).unwrap()).clone();
+        let got = choose(&s);
+        assert_eq!(got.views.len(), 2);
+        assert_eq!((got.views[0].lit.len(), got.views[1].lit.len()), (16, 0));
+        assert_eq!(got.lit(), 16);
+        assert_eq!(share_of(&[view(0)], view(0)), 16);
     }
 
     /// Of twenty candidates with the guest's five drawn, the sixteen lit

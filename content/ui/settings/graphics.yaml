@@ -21,11 +21,11 @@ settings:
     number: 4608
     feed: store.graphics.lighting
     title: Lighting
-    help: Retail is the game's own lights, at no extra cost.
+    help: Retail is the game's own lights, at no extra cost. E3 lights each pixel with the 16 best lights, about 1 ms more.
     default: 0
     options:
       - { value: 0, label: "Retail" }
-      # - { value: 1, label: "E3" }  # the 16 best lights a pixel, +1 ms: later slice
+      - { value: 1, label: "E3" }
   - key: shadows
     number: 4609
     feed: store.graphics.shadows

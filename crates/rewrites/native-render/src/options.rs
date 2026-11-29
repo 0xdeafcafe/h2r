@@ -180,9 +180,6 @@ impl RenderOptions {
     /// The first option whose stage is not built, as the walk names it
     /// (`None` when every value is drawn).
     pub fn unbuilt(&self) -> Option<String> {
-        if self.lighting == Lighting::E3 {
-            return Some("Lighting E3: the E3 sun tiles and cone shadows, which read the guest's object shadows".into());
-        }
         let rows = [
             ("Shadows", self.shadows == Shadows::Ultra, self.shadows.name()),
             ("Reflections", self.reflections != Reflections::Retail, self.reflections.name()),
@@ -320,7 +317,9 @@ mod tests {
     fn the_first_option_without_a_stage_is_named() {
         let o = RenderOptions { anti_aliasing: AntiAliasing::Edge, ..Default::default() };
         assert!(o.unbuilt().unwrap().starts_with("Anti-Aliasing edge"));
-        let o = RenderOptions { lighting: Lighting::E3, ..Default::default() };
-        assert!(o.unbuilt().unwrap().starts_with("Lighting E3"));
+        let o = RenderOptions { shadows: Shadows::Ultra, ..Default::default() };
+        assert!(o.unbuilt().unwrap().starts_with("Shadows ultra"));
+        let o = RenderOptions { lighting: Lighting::E3, shadows: Shadows::High, ..Default::default() };
+        assert_eq!(o.unbuilt(), None, "E3 and High are drawn");
     }
 }

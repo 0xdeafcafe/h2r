@@ -43,6 +43,40 @@ pub struct FrameReport {
     pub draws: u64,
     pub render_passes: u64,
     pub submits: u64,
+    /// What E3 lighting chose and drew; `None` under the other lightings.
+    pub e3: Option<E3Counts>,
+}
+
+/// What the Lighting row's E3 did in one frame (docs/graphics/
+/// e3-lighting-lights.md): the render thread's own choice of lights
+/// ([`crate::light_choice::choose`]) and the draws of the stages only an
+/// E3 frame records ([`Stage::lighting_only`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct E3Counts {
+    /// Lights lit in the frame, across its views.
+    pub lights_lit: u32,
+    /// Candidates the views' shares of the cap left unlit.
+    pub lights_over_cap: u32,
+    /// Lit game lights the guest did not draw.
+    pub lights_beyond_guest: u32,
+    /// Lights in the views' first-person sets.
+    pub first_person_lights: u32,
+    /// Draws of the lights only E3 records: the beyond-guest lights and
+    /// the first-person set.
+    pub light_draws: u32,
+}
+
+impl E3Counts {
+    /// The counts of `choice`, with no draws yet.
+    pub fn of(choice: &crate::light_choice::LightChoice) -> Self {
+        Self {
+            lights_lit: choice.lit(),
+            lights_over_cap: choice.over_cap(),
+            lights_beyond_guest: choice.beyond_guest(),
+            first_person_lights: choice.first_person(),
+            light_draws: 0,
+        }
+    }
 }
 
 /// Pixels of a private draw, with the scene they came from.
@@ -227,7 +261,7 @@ impl<'a, 'g> Walk<'a, 'g> {
             arena: gpu.uploads.begin(),
             written: HashMap::new(),
             bound: (TargetRef::SceneColour, TargetRef::SceneDepth),
-            report: FrameReport { id, options, stages: 0, draws: 0, render_passes: 0, submits: 0 },
+            report: FrameReport { id, options, stages: 0, draws: 0, render_passes: 0, submits: 0, e3: None },
             watch: Watch { observer, recording, run: None, passes: 0, stage: None },
         }
     }
@@ -393,6 +427,8 @@ impl<'a, 'g> Walk<'a, 'g> {
             copy: TargetCopy::Display,
         };
         let inputs = view(slot, c.size);
+        let e3_only = stage.lighting_only() == Some(crate::lighting::Lighting::E3);
+        let draws_before = self.report.draws;
         self.report.stages += 1;
         if self.watch.recording {
             self.enter(colour, depth);
@@ -413,6 +449,9 @@ impl<'a, 'g> Walk<'a, 'g> {
                     self.note_draw(&c, gfx::DrawSummary::default());
                 }
             }
+        }
+        if let (true, Some(e3)) = (e3_only, self.report.e3.as_mut()) {
+            e3.light_draws += (self.report.draws - draws_before) as u32;
         }
     }
 
@@ -546,6 +585,10 @@ pub(crate) fn walk(
     let mut extra = graph_stages(ops, cameras, scene);
     let view = |slot: SlotAt, size: (u32, u32)| view_inputs(cameras, slot, size);
     let mut walk = Walk::new(gpu, targets, options, scene.id, observer);
+    // E3 chooses its lights from every view's candidates, as the stages
+    // beyond the guest's were chosen when the frame was built.
+    walk.report.e3 = (options.lighting == crate::lighting::Lighting::E3)
+        .then(|| E3Counts::of(&crate::light_choice::choose(scene)));
     // The graph opens every frame on the scene's targets, cleared: no
     // guest view setup binds or clears them (`render_bridge::one_frame`).
     let (colour, depth) = FRAME_TARGETS;

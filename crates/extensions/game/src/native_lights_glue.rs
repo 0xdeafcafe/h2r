@@ -202,7 +202,12 @@ impl Glue {
 /// Pushes `stage` into the frame at `slot` of the open view.
 fn push(mem: &dyn GuestMemory, slot: frame_types::Slot, stage: Box<dyn Stage>) {
     let view = mem.u32(engine::render_loop::occlusion::guest::VIEW_INDEX).unwrap_or(0);
-    frame_builder().push(FrameOp::Stage { slot: frame_types::SlotAt { slot, view: view as u8 }, stage });
+    push_at(view as u8, slot, stage);
+}
+
+/// Pushes `stage` into the frame at `slot` of game view `view`.
+fn push_at(view: u8, slot: frame_types::Slot, stage: Box<dyn Stage>) {
+    frame_builder().push(FrameOp::Stage { slot: frame_types::SlotAt { slot, view }, stage });
 }
 
 /// A structure entry's key in [`ClusterParts`]; `None` for an object's.
@@ -287,12 +292,23 @@ impl Host for Glue {
         mem: &mut dyn GuestMemory,
         lights: &[frame_scene::Light],
         host_lights: &[frame_scene::Light],
+        beyond_guest: &[frame_scene::Light],
         clusters: &[u16],
         placements: &[u16],
         fpu: engine::light_constants::Fpu,
     ) {
         self.refresh_edits(&*mem);
-        self.frame_light_items(mem, lights, host_lights, clusters, placements, fpu);
+        self.frame_light_items(mem, lights, host_lights, beyond_guest, clusters, placements, fpu);
+    }
+
+    fn draw_first_person_lights(
+        &self,
+        mem: &mut dyn GuestMemory,
+        scene: &frame_scene::FrameScene,
+        view: &frame_scene::View,
+        lights: &[frame_scene::Light],
+    ) {
+        self.first_person_light_items(mem, scene, view, lights);
     }
 
     fn retire_map(&self) {
@@ -1368,17 +1384,28 @@ fn gpu_pending(why: &str) -> bool {
 /// and resident uniforms.
 struct RunPass {
     light: PreparedLight,
+    /// The lighting whose frames draw the pass, `None` for every one
+    /// (E3's own lights draw in E3 alone, `Stage::lighting_only`).
+    only: Option<native_render::lighting::Lighting>,
 }
 
 impl RunPass {
     fn new(light: PreparedLight) -> Self {
-        Self { light }
+        Self { light, only: None }
+    }
+
+    fn only(light: PreparedLight, lighting: native_render::lighting::Lighting) -> Self {
+        Self { light, only: Some(lighting) }
     }
 }
 
 impl Stage for RunPass {
     fn name(&self) -> &'static str {
         "lights"
+    }
+
+    fn lighting_only(&self) -> Option<native_render::lighting::Lighting> {
+        self.only
     }
 
     fn record(&mut self, t: &gfx::external::ExternalAttachments, view: &native_render::program::ViewInputs) -> StageWork {

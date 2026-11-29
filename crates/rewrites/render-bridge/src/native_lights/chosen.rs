@@ -8,7 +8,8 @@
 pub mod first_person;
 
 use engine::light_passes::flag;
-use frame_scene::SceneLight;
+use frame_scene::{FrameScene, SceneLight, View, ViewKey, ViewKind};
+use native_render::light_choice::{self, ViewChoice};
 
 use super::LightConstants;
 
@@ -54,4 +55,27 @@ pub fn ready(light: &SceneLight, shadowed: bool) -> Option<ChosenLight> {
         constants,
         shadowed,
     })
+}
+
+/// The choice E3 makes for `view`, a game view of `scene` (the one open
+/// during the frame step, or a sealed one): the render thread's own
+/// ([`light_choice::choose_view`]) with the view's share of
+/// [`light_choice::LIT_CAP`]. The share counts the views the scene has so
+/// far, then those of the scene before (`previous`, 
+/// `SceneBuilder::previous_views`) that it has not reached.
+pub fn choice(scene: &FrameScene, view: &View, previous: &[ViewKey]) -> ViewChoice {
+    let mut keys: Vec<ViewKey> = scene.views.iter().map(|v| v.key).filter(|k| k.kind == ViewKind::Game).collect();
+    keys.extend(previous.iter().copied().filter(|k| k.kind == ViewKind::Game));
+    let cap = light_choice::share_of(&keys, view.key);
+    light_choice::choose_view(scene.lights_of(view), view.lights.start, cap)
+}
+
+/// The lit game lights of `view` the guest did not draw
+/// ([`ViewChoice::beyond_guest`]), in draw order: E3's own light passes.
+pub fn beyond_guest(scene: &FrameScene, view: &View, previous: &[ViewKey]) -> Vec<SceneLight> {
+    choice(scene, view, previous)
+        .beyond_guest
+        .iter()
+        .filter_map(|&i| scene.lights.get(i as usize).cloned())
+        .collect()
 }
