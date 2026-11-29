@@ -86,6 +86,14 @@ jobs:
           -p sim-core -p sim-world -p frame-scene -p assets -p font
           -p h2-web -p studio-web -p play-web
           -p wasmgen-abi -p wasmgen
+      # The renderer under the browser game (docs/runtime/wasm32-port.md,
+      # "draw seam"). Advisory: scene-extract pulls engine, whose
+      # players_phases::leaves names modules gated on runtime-glue, so it
+      # does not build for wasm32 yet.
+      - name: Check the renderer for wasm32
+        continue-on-error: true
+        run: >-
+          cargo check --locked --target wasm32-unknown-unknown
           -p gfx -p native-render -p scene-extract
       # The web runtime's page contract (docs/runtime/web-runtime.md): std
       # only. Its own step, as --no-default-features applies to every
