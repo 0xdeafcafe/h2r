@@ -178,23 +178,6 @@ pub trait Host: Send + Sync {
         false
     }
 
-    /// Localized title for the scenario selected by the campaign loading widget.
-    fn loading_title(&self, _mem: &dyn GuestMemory) -> Option<Vec<u16>> {
-        None
-    }
-
-    /// Place the campaign overlay using mainmenu's assets while the requested
-    /// scenario is being loaded and its guest tag table is unavailable.
-    fn loading_copy(
-        &self,
-        _mem: &mut dyn GuestMemory,
-        _path: &str,
-        _inputs: loading::Inputs,
-        _timers: &mut loading::Timers,
-    ) -> bool {
-        false
-    }
-
     fn loading_bitmap_fan(&self, _mem: &mut dyn GuestMemory, _vertices: &[[(u8, [f32; 4]); 2]; 4]) -> bool {
         false
     }

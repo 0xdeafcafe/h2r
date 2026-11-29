@@ -9,7 +9,6 @@
 //! [`place_menu`] fills before it places. [`menu_text`] shapes a menu label from
 //! the same fonts.
 
-pub(crate) mod loading;
 pub(crate) mod menu_text;
 pub(crate) mod widen;
 
@@ -35,7 +34,6 @@ use crate::native_map::NativeMap;
 struct MenuArt {
     map: NativeMap,
     art: Art,
-    loading: Option<loading::Catalogue>,
 }
 
 /// The map whose overlay assets are held, the assets (one generation a
@@ -49,10 +47,8 @@ struct Slot {
 }
 
 static SLOT: LazyLock<Mutex<Slot>> = LazyLock::new(Mutex::default);
-static MAIN_MENU: LazyLock<Mutex<Slot>> = LazyLock::new(Mutex::default);
 
-/// Loading can draw from the menu map and game map in the same map-work
-/// generation. The GPU cache keys both bitmaps and glyph pages by this stamp.
+/// The GPU cache keys both bitmaps and glyph pages by this stamp.
 fn asset_generation() -> u64 {
     static NEXT: AtomicU64 = AtomicU64::new(1);
     NEXT.fetch_add(1, Ordering::Relaxed)
@@ -68,25 +64,20 @@ pub fn assets(mem: &dyn GuestMemory) -> Option<Arc<Mutex<OverlayAssets>>> {
 /// overlay assets; `None` with no map loaded. The first ask on a map reads
 /// it on the calling thread, as the game has its bitmaps once the map is
 /// loaded: the first frame that draws the map's widgets has their images.
-/// A loaded map that does not open panics by name.
+/// A failed open logs the map's name and leaves the pass empty.
 fn slot(mem: &dyn GuestMemory) -> Option<(Arc<Mutex<MenuArt>>, Arc<Mutex<OverlayAssets>>)> {
     let name = crate::health::loaded_map_name(mem).ok().filter(|n| !n.is_empty())?;
-    named_slot(&name)
-}
-
-fn named_slot(name: &str) -> Option<(Arc<Mutex<MenuArt>>, Arc<Mutex<OverlayAssets>>)> {
     let generation = render_bridge::native_map_work::generation();
-    let store = if name.eq_ignore_ascii_case("mainmenu") { &MAIN_MENU } else { &SLOT };
-    let mut slot = store.lock().unwrap_or_else(|e| e.into_inner());
-    if slot.art.is_none() || slot.map.as_ref().is_none_or(|(n, g)| n != name || *g != generation) {
-        let art = match crate::native_map::open(name) {
-            Ok((map, files)) => MenuArt { map, art: Art::new(files), loading: None },
+    let mut slot = SLOT.lock().unwrap_or_else(|e| e.into_inner());
+    if slot.art.is_none() || slot.map.as_ref().is_none_or(|(n, g)| *n != name || *g != generation) {
+        let art = match crate::native_map::open(&name) {
+            Ok((map, files)) => MenuArt { map, art: Art::new(files) },
             Err(e) => {
                 render_bridge::gap::once(format_args!("menu overlay: {name}: the loaded map does not open ({e}); menus draw as nothing"));
                 return None;
             }
         };
-        slot.map = Some((name.to_owned(), generation));
+        slot.map = Some((name, generation));
         slot.art = Some(Arc::new(Mutex::new(art)));
         slot.assets = Arc::new(Mutex::new(OverlayAssets { generation: asset_generation(), ..OverlayAssets::default() }));
     }
@@ -155,10 +146,8 @@ pub(crate) fn place_text(
     place(mem, Arc::new(part), assets)
 }
 
-/// At cold boot the copy callback's text and campaign art share one atlas.
-fn boot_assets() -> Arc<Mutex<OverlayAssets>> {
-    MAIN_MENU.lock().unwrap_or_else(|e| e.into_inner()).assets.clone()
-}
+/// Glyph pages for text before the game publishes a map.
+static NO_MAP_ASSETS: LazyLock<Arc<Mutex<OverlayAssets>>> = LazyLock::new(Default::default);
 
 /// A string's runs (`hud_native::draw_string`) placed like [`place_text`],
 /// but a string always draws: with no map loaded it uses glyph pages of
@@ -166,7 +155,7 @@ fn boot_assets() -> Arc<Mutex<OverlayAssets>> {
 /// stopped it.
 pub(crate) fn place_string(mem: &mut dyn GuestMemory, mut part: Overlay, view: ViewSlot) -> Result<(), String> {
     part.set_slot(view);
-    let assets = slot(mem).map_or_else(boot_assets, |(_, a)| a);
+    let assets = slot(mem).map_or_else(|| Arc::clone(&NO_MAP_ASSETS), |(_, a)| a);
     let fonts = fonts().ok_or("the disc's fonts are not readable yet")?;
     {
         let (scale, side) = atlas_for(crate::render_aspect::layout_output());
@@ -271,7 +260,7 @@ pub fn atlas_for(output: (u32, u32)) -> (u32, u32) {
 static ATLAS_SCALE: AtomicU32 = AtomicU32::new(0);
 static ATLAS_SIDE: AtomicU32 = AtomicU32::new(0);
 
-/// The loading screen and the active map can each retain an atlas across a resize.
+/// Resize the glyph pages when their owning atlas first draws at a new density.
 fn fit_glyph_pages(assets: &mut OverlayAssets, scale: u32, side: u32) {
     if assets.glyph_scale != scale || assets.glyphs.side() != side {
         assets.glyphs = GlyphPages::new(side);
@@ -490,37 +479,28 @@ pub fn place_tail(mem: &mut dyn GuestMemory, overlay: Overlay) -> bool {
 /// A run of menu widgets (`render_bridge::native_hud::ui_overlay`), drawn
 /// from the overlay at this point in the frame with the map's assets:
 /// whether it was placed. The bitmap images its quads name are decoded
-/// first, from the map read for the menus; an image that does not decode
-/// panics by name.
+/// first from the loaded map. A failed decode logs the cause and skips the pass.
 pub fn place_menu(
     mem: &mut dyn GuestMemory,
     part: &Arc<Overlay>,
 ) -> bool {
     let map = slot(mem);
-    let Some(assets) = menu_assets(part, map) else { return false };
-    place_with(mem, Arc::clone(part), assets, true)
-}
-
-fn menu_assets(
-    part: &Overlay,
-    map: Option<(Arc<Mutex<MenuArt>>, Arc<Mutex<OverlayAssets>>)>,
-) -> Option<Arc<Mutex<OverlayAssets>>> {
     let assets = if part.textures().any(|t| matches!(t, OverlayTexture::Bitmap { .. })) {
         // A draw gap, not a stop: the pass is not placed and the cause is
         // named once (`render_bridge::gap`).
         let Some((art, assets)) = map else {
             render_bridge::gap::once("menus: a bitmap draw with no loaded map; it draws as nothing");
-            return None;
+            return false;
         };
         let mut a = art.lock().unwrap_or_else(|e| e.into_inner());
         if let Err(why) = decode_named(&mut a, part, &mut assets.lock().unwrap_or_else(|e| e.into_inner())) {
             render_bridge::gap::once(format_args!("menus: pass: {why}"));
-            return None;
+            return false;
         }
         drop(a);
         assets
     } else {
-        map.map_or_else(boot_assets, |(_, assets)| assets)
+        map.map_or_else(|| Arc::clone(&NO_MAP_ASSETS), |(_, assets)| assets)
     };
     // The pages hold the glyphs at the display's density, so text draws
     // near its texels 1:1. A window of another size rasterises them again;
@@ -534,7 +514,7 @@ fn menu_assets(
         let _ = fill_glyphs(&mut a.glyphs, part, &fonts, scale);
     }
     drop(a);
-    Some(assets)
+    place_with(mem, Arc::clone(part), assets, true)
 }
 
 /// The renderer's overlay programs and resident textures, on the device

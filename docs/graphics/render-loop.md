@@ -26,7 +26,7 @@ what only they reach drop out of the lift.
 |---|---|---|
 | `render_game_views` `0x002234e0` | the view records, `render_views` `0x0002b5d0`, per record `render_game_view` `0x0002b790` or the alternate view `0x0002c790` | per-seat camera, split viewport, loading draw or world passes, HUD and full-screen UI |
 | outside view `0x002232a0` | `0x0002c8a0`: view begin, view setup, movie `0x00156040`, UI walk `0x00147af1`, loading text `0x00213f10`, `0x00214940`, view end | full-screen camera and native overlay stages |
-| loop view `0x0002ca00` (from `0x0012b6f0`) | view setup, draw callback `0x002233a0`, view end | full-screen camera and campaign wordmark or progress text |
+| loop view `0x0002ca00` (from `0x0012b6f0`) | view setup, draw callback `0x002233a0`, view end | full-screen camera and localized cache progress text |
 | side view `0x0002c560` (from `0x002b0e12`) | a view with its own `render_scene_passes` | clipped model widget in the overlay |
 
 ```text
@@ -106,7 +106,7 @@ they reach is a native seam, so none reaches D3D:
 | UI walk `0x00147af1` | the string draw, rectangle fill, widget outline, modal blur, list claims and shader quads (`native_hud`) |
 | movie tick `0x00156040` | bink-hle's overrides and `native_movie` |
 | loading `0x00213f10`, `0x00214940` | nothing: the map cache's status |
-| progress `0x002233a0` | the string draw |
+| progress `0x002233a0` | the localized loading label from `0x00223320` and the integer percentage, centred in font 3 with 200 added to the viewport’s top coordinate, through the native string draw |
 | fade `0x00040890` | nothing: its body is Rust's (`native_hud::fade`) |
 | cinematic overlays `0x0013c780`, split dividers `0x0013e635` | the rectangle fill, the string draw and the UI's inline rectangle |
 

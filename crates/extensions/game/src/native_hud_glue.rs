@@ -95,20 +95,6 @@ impl Host for Glue {
             .is_some_and(|block| crate::skulls_model::noted(widget, block).is_some())
     }
 
-    fn loading_title(&self, mem: &dyn GuestMemory) -> Option<Vec<u16>> {
-        crate::campaigns::selected_loading_title(&crate::layout_glue::ReadGm(mem))
-    }
-
-    fn loading_copy(
-        &self,
-        mem: &mut dyn GuestMemory,
-        path: &str,
-        inputs: render_bridge::native_hud::loading::Inputs,
-        timers: &mut render_bridge::native_hud::loading::Timers,
-    ) -> bool {
-        crate::hud_overlay::loading::draw(mem, path, inputs, timers)
-    }
-
     fn ui_pass(&self, mem: &mut dyn GuestMemory, part: &Arc<frame_scene::Overlay>) -> bool {
         crate::hud_overlay::place_menu(mem, part)
     }
