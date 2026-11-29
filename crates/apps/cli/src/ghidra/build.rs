@@ -124,6 +124,8 @@ pub fn run(args: Vec<String>) -> Result<()> {
     let project_dir = a.project.clone().unwrap_or_else(|| repo.join("disc/ghidra"));
     let json = a.json.clone().unwrap_or_else(|| repo.join(DEFAULT_JSON));
     let gzf = a.gzf.clone().unwrap_or_else(|| project_dir.join("h2.gzf"));
+    // Ghidra's JVM runs in another directory: hand it an absolute path.
+    let gzf = if gzf.is_absolute() { gzf } else { std::env::current_dir()?.join(gzf) };
     let xbe = a.options.xbe.clone().unwrap_or_else(|| repo.join("disc").join(PROGRAM));
 
     if !xbe.is_file() {
