@@ -94,7 +94,6 @@ pub static EFFECT_TABLE: LazyLock<SharedEffects> = LazyLock::new(SharedEffects::
 pub fn effects() -> SharedEffects {
     Arc::clone(&EFFECT_TABLE)
 }
-}
 
 /// The shared Havok heap (docs/engine/sim-world.md, "The physics heap").
 pub type SharedHeap = Arc<Mutex<Heap>>;
