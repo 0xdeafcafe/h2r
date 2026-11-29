@@ -261,6 +261,34 @@ pub(crate) fn place_model_view(mem: &mut dyn GuestMemory, part: frame_scene::Ove
         .expect("one_frame: model widget overlay size");
 }
 
+/// The objects of `part`'s model views, in view and name order, each once:
+/// the roots the object light sampler runs over before the host plans them.
+pub(crate) fn model_view_objects(part: &frame_scene::Overlay) -> Vec<u32> {
+    let mut handles: Vec<u32> = Vec::new();
+    for handle in part.model_views.iter().flat_map(|view| view.objects.iter().copied()) {
+        if !handles.contains(&handle) {
+            handles.push(handle);
+        }
+    }
+    handles
+}
+
+/// The light samples of a run's model-view objects (`0x0003dfe0`, as the
+/// game view's `one_frame::game::sample_lighting` makes them for the
+/// objects it draws), made natively before the host plans the objects:
+/// the object setup refuses a root whose sample is due and no pass ran
+/// (`LightingRefusal::SampleDue`). The frame sits below the hook's stack;
+/// no guest call runs.
+fn sample_model_views(cpu: &runtime::CpuAbi, mem: &mut runtime::Guest, part: &frame_scene::Overlay) {
+    let handles = model_view_objects(part);
+    if handles.is_empty() {
+        return;
+    }
+    let esp = cpu.esp.wrapping_sub(crate::native_scene_lists::SAMPLE_FRAME_DEPTH);
+    crate::native_scene_lists::sample_roots(mem, cpu, &handles, esp)
+        .unwrap_or_else(|why| panic!("ui model: object light samples: {why}"));
+}
+
 /// A screen's sorted list at [`ui_overlay::LIST_READY`]: its claim, when
 /// the host draws menus, or why the game draws it.
 fn menu_list(mem: &mut dyn GuestMemory, ebp: u32, edi: u32) {
@@ -287,7 +315,7 @@ fn menu_list(mem: &mut dyn GuestMemory, ebp: u32, edi: u32) {
 /// pushed, `stack` above it) of a claimed entry: the run's pass placed at
 /// its first, then the draw left out, resuming after the call as a
 /// host-drawn widget does.
-pub(crate) fn menu_item(c: &mut hooks::Call<'_>, mem: &mut dyn GuestMemory, stack: u32) -> Option<TransferAbi> {
+pub(crate) fn menu_item(c: &mut hooks::Call<'_>, mem: &mut runtime::Guest, stack: u32) -> Option<TransferAbi> {
     use guest_layout::points::ui_render::ITEM_CONTINUATION;
     use ui_overlay::Item;
     let (frame, ordinal) = (c.cpu.ebp, c.cpu.ebx);
@@ -303,6 +331,9 @@ pub(crate) fn menu_item(c: &mut hooks::Call<'_>, mem: &mut dyn GuestMemory, stac
             // A run of containers has nothing to draw: it needs no pass.
             // The pass and the scene's overlay share the run's items.
             let part = Arc::new(part);
+            // The run's model views' objects take their light samples
+            // before the host plans them (`model_view_objects`).
+            sample_model_views(c.cpu, mem, &part);
             let placed = part.is_empty() || host().is_some_and(|host| host.ui_pass(mem, &part));
             if !placed {
                 MenuRefusal::Pass.panic();
@@ -604,5 +635,35 @@ mod walk_tests {
         let frame = 0x1800;
         mem.set_u32(frame + 4, 0x0001_2345).unwrap();
         setup_quad(&mut mem, frame, u32::MAX);
+    }
+}
+
+#[cfg(test)]
+mod model_view_tests {
+    use super::*;
+    use frame_scene::{ClipRect, Overlay, OverlayCamera, OverlayModelView};
+
+    fn view(objects: &[u32]) -> OverlayModelView {
+        let camera = OverlayCamera {
+            position: [0.0; 3],
+            forward: [1.0, 0.0, 0.0],
+            up: [0.0, 0.0, 1.0],
+            fov_y: 1.0,
+            planes: [0.1, 100.0],
+            projection: None,
+        };
+        OverlayModelView { camera, objects: objects.to_vec(), lights: Vec::new() }
+    }
+
+    /// The objects the light sampler runs over before the host plans them:
+    /// each view's, in order, once.
+    #[test]
+    fn a_runs_model_view_objects_are_sampled_in_order_once() {
+        let mut part = Overlay::new([640, 480]);
+        let clip = ClipRect { x: 0, y: 0, width: 64, height: 64 };
+        part.push_model_view(clip, view(&[0xe285_0016, 0xe285_0017])).unwrap();
+        part.push_model_view(clip, view(&[0xe285_0017, 0xe285_0018])).unwrap();
+        assert_eq!(model_view_objects(&part), [0xe285_0016, 0xe285_0017, 0xe285_0018]);
+        assert!(model_view_objects(&Overlay::new([640, 480])).is_empty());
     }
 }
