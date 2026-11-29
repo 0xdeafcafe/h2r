@@ -34,13 +34,20 @@
 //! | `0x2a5b30` | `ai_actors` | [`ai_actors`] |
 //! | `0x2a5d70` | `ai_vehicle_get` | [`ai_vehicle`] |
 //! | `0x2a5db0` | `ai_vehicle_get_from_starting_location` | [`ai_vehicle_from_start`] |
+//! | `0x2a0e40` | `volume_test_object` | [`volume_test_object`] |
+//! | `0x2a0ec0` | `volume_test_objects` | [`volume_test_list`] |
+//! | `0x2a0f20` | `volume_test_objects_all` | [`volume_test_list_all`] |
+//! | `0x2a2820` | `objects_distance_to_object` | [`objects_distance`] |
 use super::ai;
 use super::{
-    EngineCall, GAME_GLOBALS, GuestEngine, FIRST, NODES, OBJECTS, COUNT, NODE_NEXT, NODE_OBJECT,
+    COUNT, EngineCall, FIRST, GAME_GLOBALS, GuestEngine, NODE_NEXT, NODE_OBJECT, NODES,
+    OBJECT_NAME_LIMIT, OBJECT_NAMES, OBJECTS,
 };
+use crate::fog_layers;
 use crate::players_phases::{PLAYER_SIZE, PLAYERS, UNIT};
 use guest_layout::datum::DatumArray;
 use guest_layout::memory::{GuestMemory, MemFault};
+use guest_layout::points;
 use hs::vm::Cell;
 
 /// A builtin's Rust body: memory in, the evaluator's raw value out.
@@ -65,6 +72,10 @@ pub const TABLE: &[(u32, &str, Body)] = &[
     (0x002a_5b30, "ai_actors", ai_actors),
     (0x002a_5d70, "ai_vehicle_get", ai_vehicle),
     (0x002a_5db0, "ai_vehicle_get_from_starting_location", ai_vehicle_from_start),
+    (0x002a_0e40, "volume_test_object", volume_test_object),
+    (0x002a_0ec0, "volume_test_objects", volume_test_list),
+    (0x002a_0f20, "volume_test_objects_all", volume_test_list_all),
+    (0x002a_2820, "objects_distance_to_object", objects_distance),
 ];
 
 /// The Rust body of the builtin whose evaluator is at `evaluate`.
@@ -279,4 +290,322 @@ fn ai_vehicle(m: &mut dyn GuestMemory, call: &EngineCall<'_>) -> Result<Cell, Me
 /// `0x002a5db0` (`ai_vehicle_get_from_starting_location`).
 fn ai_vehicle_from_start(m: &mut dyn GuestMemory, call: &EngineCall<'_>) -> Result<Cell, MemFault> {
     Ok(Cell(ai::vehicle_from_start(m, call.arguments[0].0)?))
+}
+
+/// The scenario's trigger-volume block (`+0x10c`) and a record's stride.
+const VOLUMES: u32 = 0x10c;
+const VOLUME: u32 = 0x44;
+/// The tag-instance table: `+8` of a 16-byte entry is the tag's data.
+const TAG_ENTRIES: u32 = 0x004e_3b44;
+/// A trigger volume record: the object-name index (`+4`, -1 none), the
+/// marker id (`+8`), the two axes (`+0xc` first, `+0x18` third), the
+/// position (`+0x24`) and the extents (`+0x30`, `+0x34`, `+0x38`).
+const AXIS_FIRST: u32 = 0xc;
+const AXIS_THIRD: u32 = 0x18;
+const CENTER: u32 = 0x24;
+const EXTENTS: u32 = 0x30;
+/// An object body's node-matrix array offset (signed), a matrix's stride,
+/// and the model tag's marker-record count, array and stride.
+const NODE_MATRICES: u32 = 0x116;
+const NODE_MATRIX: u32 = 0x34;
+const MARKER_COUNT: u32 = 0x78;
+const MARKERS: u32 = 0x7c;
+const MARKER: u32 = 0x5c;
+/// The object position a volume test reads.
+const POSITION: u32 = 0x30;
+
+/// `0x001420f0`: the transform of unit scale whose first axis is `first`,
+/// second axis the cross of `third` and `first`, third axis `third`, at
+/// `center` (13 words: scale, three axes, the point).
+fn volume_axes(third: [u32; 3], first: [u32; 3], center: [u32; 3]) -> [u32; 13] {
+    let f = |v: [u32; 3], i: usize| f32::from_bits(v[i]);
+    [
+        1.0f32.to_bits(),
+        first[0],
+        first[1],
+        first[2],
+        (f(first, 2) * f(third, 1) - f(third, 2) * f(first, 1)).to_bits(),
+        (f(third, 2) * f(first, 0) - f(first, 2) * f(third, 0)).to_bits(),
+        (f(third, 0) * f(first, 1) - f(third, 1) * f(first, 0)).to_bits(),
+        third[0],
+        third[1],
+        third[2],
+        center[0],
+        center[1],
+        center[2],
+    ]
+}
+
+/// `0x0016da90(datum, id)`: the index of the marker `id` in the model tag
+/// `datum`'s record list (`+0x78` count, `+0x7c` array), or -1.
+fn volume_marker(m: &dyn GuestMemory, datum: u32, id: u32) -> Result<i32, MemFault> {
+    if datum == NONE {
+        return Ok(-1);
+    }
+    let entries = m.u32(TAG_ENTRIES)?;
+    let tag = m.u32(
+        entries.wrapping_add((datum & 0xffff).wrapping_mul(0x10)).wrapping_add(8),
+    )?;
+    let count = m.i32(tag.wrapping_add(MARKER_COUNT))?;
+    let array = m.u32(tag.wrapping_add(MARKERS))?;
+    for i in 0..count {
+        if m.u32(array.wrapping_add(i as u32 * MARKER))? == id {
+            return Ok(i);
+        }
+    }
+    Ok(-1)
+}
+
+/// `0x0011c380`: the volume's world transform, or none when its
+/// attachment is missing. A volume that names no object builds its own
+/// axes (`0x1420f0`); one that does resolves the name to an object, finds
+/// the marker its `+8` word names in the object's model (`0x16da90`), and
+/// composes the marker's node matrix over the volume's own transform
+/// (`0x142a60`).
+fn volume_matrix(m: &dyn GuestMemory, record: u32) -> Result<Option<[u32; 13]>, MemFault> {
+    let axes = |m: &dyn GuestMemory| -> Result<[u32; 13], MemFault> {
+        let word = |at: u32| -> Result<[u32; 3], MemFault> {
+            Ok([m.u32(at)?, m.u32(at + 4)?, m.u32(at + 8)?])
+        };
+        Ok(volume_axes(
+            word(record + AXIS_THIRD)?,
+            word(record + AXIS_FIRST)?,
+            word(record + CENTER)?,
+        ))
+    };
+    let name = m.u16(record.wrapping_add(4))? as i16;
+    if name == -1 {
+        return Ok(Some(axes(m)?));
+    }
+    if !(0..OBJECT_NAME_LIMIT).contains(&name) {
+        return Ok(None);
+    }
+    let object = m.u32(m.u32(OBJECT_NAMES)?.wrapping_add(name as u32 * 4))?;
+    if object == NONE {
+        return Ok(None);
+    }
+    let body = unchecked_body(m, object)?;
+    let entries = m.u32(TAG_ENTRIES)?;
+    let definition = m.u32(
+        entries
+            .wrapping_add((m.u32(body)? & 0xffff).wrapping_mul(0x10))
+            .wrapping_add(8),
+    )?;
+    let marker = volume_marker(
+        m,
+        m.u32(definition.wrapping_add(0x38))?,
+        m.u32(record.wrapping_add(8))?,
+    )?;
+    if marker == -1 {
+        return Ok(None);
+    }
+    let out = axes(m)?;
+    let at = body
+        .wrapping_add(m.u16(body.wrapping_add(NODE_MATRICES))? as i16 as i32 as u32)
+        .wrapping_add((marker as u16 as i32 as u32).wrapping_mul(NODE_MATRIX));
+    let mut node = [0u32; 13];
+    for (i, word) in node.iter_mut().enumerate() {
+        *word = m.u32(at.wrapping_add(i as u32 * 4))?;
+    }
+    Ok(Some(fog_layers::compose(&node, &out)))
+}
+
+/// `0x0011c470`: the position (three floats in memory) is inside the
+/// volume `volume`. A zero scale answers false; a scale other than 1
+/// divides the offset by it, and each axis coordinate of the offset must
+/// be strictly between 0 and the volume's extent.
+fn volume_contains(m: &dyn GuestMemory, volume: i32, position: u32) -> Result<bool, MemFault> {
+    let scenario = m.u32(points::SCENARIO.base)?;
+    let record = m
+        .u32(scenario.wrapping_add(VOLUMES))?
+        .wrapping_add((volume as u32).wrapping_mul(VOLUME));
+    let Some(t) = volume_matrix(m, record)? else {
+        return Ok(false);
+    };
+    let scale = f32::from_bits(t[0]);
+    if scale == 0.0 {
+        return Ok(false);
+    }
+    let offset = |i: usize| {
+        f32::from_bits(m.u32(position.wrapping_add(i as u32 * 4))?) - f32::from_bits(t[10 + i])
+    };
+    let mut d = [offset(0), offset(1), offset(2)];
+    if scale != 1.0 {
+        let inverse = 1.0 / scale;
+        d = [d[0] * inverse, d[1] * inverse, d[2] * inverse];
+    }
+    // Each extent: `(z·cz + y·cy) + x·cx`, the evaluator's own order.
+    let extent = |axis: usize| {
+        let c = |i: usize| f32::from_bits(t[1 + 3 * axis + i]);
+        (c(2) * d[2] + c(1) * d[1]) + c(0) * d[0]
+    };
+    let (x, y, z) = (extent(0), extent(1), extent(2));
+    let held = |i: usize| f32::from_bits(m.u32(record.wrapping_add(EXTENTS + i as u32 * 4))?);
+    Ok(x > 0.0 && y > 0.0 && z > 0.0 && held(0) > x && held(1) > y && held(2) > z)
+}
+
+/// `0x2a0e40` (`volume_test_object`): the object's position is inside the
+/// trigger volume; no object answers false.
+fn volume_test_object(m: &mut dyn GuestMemory, call: &EngineCall<'_>) -> Result<Cell, MemFault> {
+    let volume = call.arguments[0].0 as u16 as i16 as i32;
+    let object = call.arguments[1].0;
+    if object == NONE {
+        return Ok(Cell(0));
+    }
+    let body = unchecked_body(m, object)?;
+    let position = body.wrapping_add(POSITION);
+    Ok(Cell(u32::from(volume_contains(m, volume, position)?)))
+}
+
+/// `0x29f6c0`: the objects of `list` against the volume, in chain order —
+/// the first one inside (`all` clear) or every one of them (`all` set);
+/// an empty list answers `all`.
+fn volume_test_walk(
+    m: &mut dyn GuestMemory,
+    volume: i32,
+    list: u32,
+    all: bool,
+) -> Result<Cell, MemFault> {
+    let nodes = DatumArray::at(m.u32(NODES)?);
+    // The node the next step tests; `0x001dee80` advances it and answers
+    // its object.
+    let mut cursor = if list == NONE {
+        NONE
+    } else {
+        m.u32(GuestEngine::list(m, list)?.wrapping_add(FIRST))?
+    };
+    let step = |m: &dyn GuestMemory, cursor: &mut u32| -> Result<u32, MemFault> {
+        if *cursor == NONE {
+            return Ok(NONE);
+        }
+        let at = nodes.element_addr(m, (*cursor & 0xffff) as i32)?;
+        let object = m.u32(at.wrapping_add(NODE_OBJECT))?;
+        *cursor = m.u32(at.wrapping_add(NODE_NEXT))?;
+        Ok(object)
+    };
+    let mut object = step(m, &mut cursor)?;
+    while object != NONE {
+        let body = unchecked_body(m, object)?;
+        if volume_contains(m, volume, body.wrapping_add(POSITION))? {
+            if !all {
+                return Ok(Cell(1));
+            }
+        } else if all {
+            return Ok(Cell(0));
+        }
+        object = step(m, &mut cursor)?;
+    }
+    Ok(Cell(u32::from(all)))
+}
+
+/// `0x2a0ec0` (`volume_test_objects`).
+fn volume_test_list(m: &mut dyn GuestMemory, call: &EngineCall<'_>) -> Result<Cell, MemFault> {
+    let volume = call.arguments[0].0 as u16 as i16 as i32;
+    volume_test_walk(m, volume, call.arguments[1].0, false)
+}
+
+/// `0x2a0f20` (`volume_test_objects_all`).
+fn volume_test_list_all(m: &mut dyn GuestMemory, call: &EngineCall<'_>) -> Result<Cell, MemFault> {
+    let volume = call.arguments[0].0 as u16 as i16 as i32;
+    volume_test_walk(m, volume, call.arguments[1].0, true)
+}
+
+/// The largest float, `[0x44aed4]`: the distance walk's starting best.
+const FURTHEST: u32 = 0x0044_aed4;
+/// An object's own position (no parent) and its local one (with).
+const OWN_POSITION: u32 = 0x64;
+/// The parent handle and the node the object occupies in it (a signed
+/// byte).
+const PARENT: u32 = 0x14;
+const PARENT_NODE: u32 = 0x18;
+
+/// `0x000b9dd0`: the object's world position into `out`. An object with
+/// no parent copies its own `+0x64`; one with a parent scales its local
+/// position by the parent node matrix's scale (unless it is 1) and takes
+/// it through the matrix — the node the byte `+0x18` names, in the
+/// parent's array at `+0x116`.
+fn object_position(m: &dyn GuestMemory, object: u32, out: &mut [u32; 3]) -> Result<(), MemFault> {
+    let body = unchecked_body(m, object)?;
+    let parent = m.u32(body.wrapping_add(PARENT))?;
+    if parent == NONE {
+        for (i, word) in out.iter_mut().enumerate() {
+            *word = m.u32(body.wrapping_add(OWN_POSITION + i as u32 * 4))?;
+        }
+        return Ok(());
+    }
+    let local = [
+        m.u32(body.wrapping_add(OWN_POSITION))?,
+        m.u32(body.wrapping_add(OWN_POSITION + 4))?,
+        m.u32(body.wrapping_add(OWN_POSITION + 8))?,
+    ];
+    let node = m.u8(body.wrapping_add(PARENT_NODE))? as i8 as i32 as u32;
+    let parent_body = unchecked_body(m, parent)?;
+    let at = parent_body
+        .wrapping_add(m.u16(parent_body.wrapping_add(NODE_MATRICES))? as i16 as i32 as u32)
+        .wrapping_add(node.wrapping_mul(NODE_MATRIX));
+    let t = |i: usize| f32::from_bits(m.u32(at.wrapping_add(i as u32 * 4))?);
+    let scale = t(0);
+    let f = |i: usize| f32::from_bits(local[i]);
+    // The components take the scale unless it is exactly 1.
+    let mut d = [f(0), f(1), f(2)];
+    if scale != 1.0 {
+        d = [d[0] * scale, d[1] * scale, d[2] * scale];
+    }
+    for (i, word) in out.iter_mut().enumerate() {
+        *word = (((t(7 + i) * d[2] + t(4 + i) * d[1]) + t(1 + i) * d[0]) + t(10 + i)).to_bits();
+    }
+    Ok(())
+}
+
+/// `0x29fad0`, from `0x2a2820` (`objects_distance_to_object`): the
+/// smallest distance from `object` to the objects of `list` — each
+/// position through `0x000b9dd0`, the root in the x87's double precision
+/// rounded to a single, the best kept against the unrounded value. No
+/// object, an empty list or a walk that improved nothing answers -1 (the
+/// word at `[0x45dbcc]`).
+fn objects_distance(m: &mut dyn GuestMemory, call: &EngineCall<'_>) -> Result<Cell, MemFault> {
+    let (list, object) = (call.arguments[0].0, call.arguments[1].0);
+    if object == NONE {
+        return Ok(Cell(m.u32(NO_OBJECT_VALUE)?));
+    }
+    let mut reference = [0u32; 3];
+    object_position(m, object, &mut reference)?;
+    let furthest = m.u32(FURTHEST)?;
+    let mut best = furthest;
+    let nodes = DatumArray::at(m.u32(NODES)?);
+    // The node the next step tests; `0x001dee80` advances it and answers
+    // its object.
+    let mut cursor = if list == NONE {
+        NONE
+    } else {
+        m.u32(GuestEngine::list(m, list)?.wrapping_add(FIRST))?
+    };
+    let step = |m: &dyn GuestMemory, cursor: &mut u32| -> Result<u32, MemFault> {
+        if *cursor == NONE {
+            return Ok(NONE);
+        }
+        let at = nodes.element_addr(m, (*cursor & 0xffff) as i32)?;
+        let object = m.u32(at.wrapping_add(NODE_OBJECT))?;
+        *cursor = m.u32(at.wrapping_add(NODE_NEXT))?;
+        Ok(object)
+    };
+    let mut object = step(m, &mut cursor)?;
+    loop {
+        if object == NONE {
+            break;
+        }
+        let mut position = [0u32; 3];
+        object_position(m, object, &mut position)?;
+        let d = |i: usize| {
+            f64::from(f32::from_bits(position[i])) - f64::from(f32::from_bits(reference[i]))
+        };
+        let (dx, dy, dz) = (d(0), d(1), d(2));
+        let distance = ((dx * dx + dz * dz) + dy * dy).sqrt();
+        if f64::from(f32::from_bits(best)) > distance {
+            best = (distance as f32).to_bits();
+        }
+        object = step(m, &mut cursor)?;
+    }
+    let none = m.u32(NO_OBJECT_VALUE)?;
+    Ok(Cell(if best == furthest { none } else { best }))
 }
