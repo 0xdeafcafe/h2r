@@ -22,6 +22,7 @@ pub mod sim_effect_bodies;
 pub mod sim_effect_events;
 pub mod sim_objects;
 pub mod sim_projectile;
+pub mod sim_projectile_leaves;
 pub mod sim_biped;
 pub mod sim_biped_leaves;
 pub mod sim_creature;

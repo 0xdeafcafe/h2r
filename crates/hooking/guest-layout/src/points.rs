@@ -2661,6 +2661,16 @@ points! { ALL;
     DAMAGE_SECTION_PASS @ 0x000d_82e0: [fn(record: stack 0, scale: stack 1, object: stack 2, frame: stack 3) -> eax ret 16], Hot; "docs/engine/object-update.md";
     /// A damage record's notice of a unit's passengers (`sim_objects::damage::notice`): the record and the object on the stack; `eax` from the last callee.
     DAMAGE_NOTICE @ 0x000d_b210: [fn(record: stack 0, object: stack 1) -> eax ret 8], Hot; "docs/engine/object-update.md";
+    /// A projectile's attachment handle (`sim_objects::projectile_leaves`): the object in `eax`; the handle, or all ones for none, in `eax`.
+    PROJECTILE_ATTACHMENT @ 0x000f_d410: [fn(object: eax) -> eax ret 0], Hot; "docs/engine/lifted-to-rust-map.md";
+    /// Sets a projectile's attachment handle: the object in `eax`, the handle on the stack; `eax` the body, or the slot's index.
+    PROJECTILE_ATTACHMENT_SET @ 0x000f_d460: [fn(object: eax, handle: stack 0) -> eax ret 4], Hot; "docs/engine/lifted-to-rust-map.md";
+    /// Raises a projectile's state word to the one in `cx` (signed); `eax` the body.
+    PROJECTILE_RAISE_STATE @ 0x000f_aa30: [fn(object: eax, state: ecx) -> eax ret 0], Hot; "docs/engine/lifted-to-rust-map.md";
+    /// A vector perpendicular to the one in `ecx`, written to the one `eax` points at.
+    VECTOR_PERPENDICULAR @ 0x0011_d000: [fn(out: eax, vector: ecx) ret 0], Hot; "docs/engine/lifted-to-rust-map.md";
+    /// Bit 6 of the object's root's header byte `+2`: the object in `eax`, 0 or 1 in `eax`.
+    OBJECT_ROOT_FLAG @ 0x000b_9d20: [fn(object: eax) -> eax ret 0], Hot; "docs/engine/lifted-to-rust-map.md";
     // Slice K: the damage group's section queries (`sim_objects::damage::leaves`).
     /// The object's damage information block: its definition's link (`+38`) names a definition whose block (`+60` count, `+64` data) has an element; 0 for none.
     DAMAGE_INFO @ 0x000d_5b60: [fn(object: ecx) -> eax ret 0], Hot; "docs/engine/object-update.md";

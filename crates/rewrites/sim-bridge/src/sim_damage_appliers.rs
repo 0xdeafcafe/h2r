@@ -609,7 +609,7 @@ pub(crate) fn install(b: &mut Builder) {
 }
 
 mod area;
-mod callees;
+pub(crate) mod callees;
 mod instance;
 mod report;
 

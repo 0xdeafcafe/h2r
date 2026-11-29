@@ -37,6 +37,7 @@ pub mod lights;
 pub mod mover_record;
 pub mod phase;
 pub mod projectile;
+pub mod projectile_leaves;
 pub mod projectile_part;
 pub mod projectile_step;
 pub mod scenery;

@@ -94,7 +94,7 @@ pub(super) const AMOUNT: u32 = 4;
 
 /// The live host: guest memory, the tables and the guest callees, with the
 /// guest calls made below the lowest frame entered.
-pub(super) struct Rt {
+pub(crate) struct Rt {
     cx: Cx,
     low: u32,
 }
@@ -105,7 +105,7 @@ fn low_f32(r: &Regs) -> f32 {
 
 impl Rt {
     /// A host whose guest calls go below `low`.
-    pub(super) fn new(cx: &Cx, low: u32) -> Self {
+    pub(crate) fn new(cx: &Cx, low: u32) -> Self {
         Rt { cx: cx.clone(), low }
     }
 
