@@ -222,6 +222,238 @@ pub fn entity_bytes(m: &mut dyn GuestMemory, body: u32) -> Result<u32, MemFault>
     Ok(BODY_BYTES)
 }
 
+/// An island's `+0x4c` array holds actions, whose `vt[+0x18](array)` fills the entities they bind.
+/// No action class exists in the image (docs/engine/havok-step.md, "Actions": no record descends
+/// from the action record `0x00480b68`, and no `vt[+0x0c]` returns it), so the set of functions that
+/// can sit in the slot is empty: an island that holds an action stops the row by name.
+pub fn action_entities(m: &mut dyn GuestMemory, action: u32, _array: u32) -> Result<(), MemFault> {
+    let table = m.u32(action)?;
+    let target = m.u32(table.wrapping_add(0x18))?;
+    panic!("physics.actions: an island holds an action whose entities virtual is {target:#x}: no action class exists in the image, and there is no lifted fallback");
+}
+
+/// The constraint classes' `vt[+0x28](scratch)` (`ret 4`), each a named function of its own; the
+/// class tables are `0x4153c8` (contact), `0x41498c` (ball and socket), `0x41490c` (hinge),
+/// `0x414b4c` (stiff spring), `0x414860` (limited hinge), `0x414ca4` (prismatic) and `0x4146fc`
+/// (ragdoll). The two start-up initialisers `0x414ce0` and `0x414d0c` are never in an island.
+pub const PAIR_CONTACT: u32 = 0x0031_bd90;
+pub const PAIR_BALL: u32 = 0x0031_41f0;
+pub const PAIR_HINGE: u32 = 0x0031_3c90;
+pub const PAIR_SPRING: u32 = 0x0031_49b0;
+pub const PAIR_LIMITED: u32 = 0x0031_3520;
+pub const PAIR_PRISMATIC: u32 = 0x0031_4dd0;
+pub const PAIR_RAGDOLL: u32 = 0x0031_2b30;
+/// The ragdoll's float `0x45dbd8` its `+0x94` is compared against.
+const RAGDOLL_LIMIT: u32 = 0x0045_dbd8;
+
+/// `pair->vt[+0x28](scratch)`, inline: the four words a constraint adds to its island's amounts,
+/// `{0, bytes, +8, +0x0c}` (the first is always 0). A pair whose slot names another function is a
+/// named stop.
+pub fn pair_scratch(m: &mut dyn GuestMemory, pair: u32) -> Result<[u32; 4], MemFault> {
+    let table = m.u32(pair)?;
+    let target = m.u32(table.wrapping_add(0x28))?;
+    Ok(match target {
+        // The contact's words follow its manifold count `n = [+0x94]` (signed): `48n + 0x80`, `48(n + 2)`,
+        // `4n + 0x2c`, `n + 2`, the last three grown by 0x20, 4 and 1 from two points up.
+        PAIR_CONTACT => {
+            let n = m.u32(pair.wrapping_add(0x94))?;
+            let first = n.wrapping_mul(3).wrapping_shl(4).wrapping_add(0x80);
+            let (mut bytes, mut second, mut third) = (n.wrapping_add(2).wrapping_mul(3).wrapping_shl(4), n.wrapping_mul(4).wrapping_add(0x2c), n.wrapping_add(2));
+            if (n as i32) >= 2 {
+                bytes = bytes.wrapping_add(0x20);
+                second = second.wrapping_add(4);
+                third = third.wrapping_add(1);
+            }
+            [first, bytes, second, third]
+        }
+        PAIR_BALL => [0, 0x90, 0x24, 3],
+        PAIR_HINGE => [0, 0xd0, 0x2c, 5],
+        PAIR_SPRING => [0, 0x30, 0x1c, 1],
+        PAIR_LIMITED => [0, 0x110, 0x44, 7],
+        PAIR_PRISMATIC => [0, 0x120, 0x40, 7],
+        // The ragdoll's words are the plain ones when `[+0x94]` equals the float at `0x45dbd8` (an
+        // unordered compare takes the second).
+        PAIR_RAGDOLL => {
+            let limit = f32::from_bits(m.u32(RAGDOLL_LIMIT)?);
+            let held = f32::from_bits(m.u32(pair.wrapping_add(0x94))?);
+            if held == limit { [0, 0xf0, 0x54, 6] } else { [0, 0x150, 0x6c, 9] }
+        }
+        other => panic!("physics.pairs: a constraint's scratch virtual is {other:#x}, not one of the seven classes' (no lifted fallback)"),
+    })
+}
+
+/// `0x00315f60(island; pair, scratch)`, `ret 8`: the island's `+8` takes the larger of itself and the
+/// scratch's first two words (signed), and its `+0x0c`, `+0x10` and `+0x18` take the scratch's `+4`,
+/// `+8` and `+0x0c` added.
+pub fn island_join(m: &mut dyn GuestMemory, island: u32, scratch: &[u32; 4]) -> Result<(), MemFault> {
+    let at = |off: u32| island.wrapping_add(off);
+    let mut v = scratch[0];
+    let held = m.u32(at(8))?;
+    if (held as i32) > (v as i32) {
+        v = held;
+    }
+    m.set_u32(at(8), v)?;
+    let second = scratch[1];
+    if (v as i32) <= (second as i32) {
+        v = second;
+    }
+    m.set_u32(at(8), v)?;
+    for (off, word) in [(0x0c, 1), (0x10, 2), (0x18, 3)] {
+        let sum = m.u32(at(off))?.wrapping_add(scratch[word]);
+        m.set_u32(at(off), sum)?;
+    }
+    Ok(())
+}
+
+/// `0x00315fb0(island; pair, scratch)`, `ret 8`: the scratch's `+4`, `+8` and `+0x0c` come off the island's
+/// `+0x0c`, `+0x10` and `+0x18`.
+pub fn island_leave(m: &mut dyn GuestMemory, island: u32, scratch: &[u32; 4]) -> Result<(), MemFault> {
+    let at = |off: u32| island.wrapping_add(off);
+    for (off, word) in [(0x0c, 1), (0x10, 2), (0x18, 3)] {
+        let rest = m.u32(at(off))?.wrapping_sub(scratch[word]);
+        m.set_u32(at(off), rest)?;
+    }
+    Ok(())
+}
+
+/// The islands' `vt[+8]` (join) and `vt[+0x0c]` (leave): the one island class's, `0x414fd0`.
+pub const ISLAND_JOIN: u32 = 0x0031_5f60;
+pub const ISLAND_LEAVE: u32 = 0x0031_5fb0;
+/// The island's `vt[+4]` (a constraint leaves it): `0x316060`, inline in the shell.
+pub const ISLAND_CONSTRAINT_LEAVE: u32 = 0x0031_6060;
+
+/// `0x00316060(island; pair)` up to the reference count, inline: `pair` leaves the island's array
+/// `+0x58` (count `+0x5c`; the later elements slide down one; a pair not in the array is searched as
+/// `-1`, which slides the array from index 0 over index `-1`), its scratch words (`vt[+0x28]`) come off
+/// the island (`vt[+0x0c]`, [`ISLAND_LEAVE`]), the island's byte `+0x28` is set, the pair's count `+6`
+/// falls and its island `+0x14` is cleared. The island's table is read at both virtuals; another
+/// function is a named stop. The return is the pair's new count.
+pub fn island_constraint_leave(m: &mut dyn GuestMemory, island: u32, pair: u32) -> Result<u16, MemFault> {
+    let count = m.u32(island.wrapping_add(0x5c))? as i32;
+    // `eax`: the index of the pair, or -1 (also for an empty array).
+    let mut found = -1i32;
+    if count > 0 {
+        let data = m.u32(island.wrapping_add(0x58))?;
+        for at in 0..count {
+            if m.u32(data.wrapping_add((at as u32).wrapping_mul(4)))? == pair {
+                found = at;
+                break;
+            }
+        }
+    }
+    let left = (m.u32(island.wrapping_add(0x5c))? as i32).wrapping_sub(1);
+    m.set_u32(island.wrapping_add(0x5c), left as u32)?;
+    if found < left {
+        let mut at = found;
+        loop {
+            let data = m.u32(island.wrapping_add(0x58))?;
+            let next = m.u32(data.wrapping_add((at as u32).wrapping_mul(4)).wrapping_add(4))?;
+            m.set_u32(data.wrapping_add((at as u32).wrapping_mul(4)), next)?;
+            at += 1;
+            if at >= m.u32(island.wrapping_add(0x5c))? as i32 {
+                break;
+            }
+        }
+    }
+    let scratch = pair_scratch(m, pair)?;
+    let table = m.u32(island)?;
+    let target = m.u32(table.wrapping_add(0x0c))?;
+    assert_eq!(target, ISLAND_LEAVE, "physics.island: an island's leave virtual is {target:#x}, not {ISLAND_LEAVE:#x}: no lifted fallback");
+    island_leave(m, island, &scratch)?;
+    m.set_u8(island.wrapping_add(0x28), 1)?;
+    let refs = m.u16(pair.wrapping_add(6))?.wrapping_sub(1);
+    m.set_u16(pair.wrapping_add(6), refs)?;
+    m.set_u32(pair.wrapping_add(0x14), 0)?;
+    Ok(refs)
+}
+
+fn copy_record(m: &mut dyn GuestMemory, from: u32, to: u32) -> Result<(), MemFault> {
+    for word in 0..4u32 {
+        let v = m.u32(from.wrapping_add(4 * word))?;
+        m.set_u32(to.wrapping_add(4 * word), v)?;
+    }
+    Ok(())
+}
+
+/// `0x0030ed40`'s merge, after the copy of `a`'s records into the stack array `tmp` and the reserve of
+/// `a` (both arrays of sixteen-byte records `{first, second, agent, word}`; `first` and `second`
+/// point at objects whose key is the word at `+4`): the two sorted lists, `tmp` (`a`'s old records)
+/// and `b`, merge into `a`, ordered by the key of `first`, then the key of `second` (unsigned), a
+/// `tmp` record winning a tie in order; what is left of one list follows. `a`'s count word ends at
+/// `tmp`'s count plus `b`'s. A record of `b` that equals one of `tmp` (the same two keys) is dropped
+/// by retail through its agent's `vt[+0x14]` and its manager's `vt[+0x10]`: the agent classes (a
+/// dozen functions that nest further virtuals) are not ported, so that case is a named stop.
+pub fn merge_records(m: &mut dyn GuestMemory, a: u32, tmp: u32, b: u32) -> Result<(), MemFault> {
+    let key = |m: &dyn GuestMemory, object: u32| m.u32(object.wrapping_add(4));
+    let tmp_count = m.u32(tmp.wrapping_add(4))? as i32;
+    let (mut ia, mut ib, mut out) = (0i32, 0i32, 0u32);
+    if tmp_count > 0 {
+        loop {
+            if ib >= m.u32(b.wrapping_add(4))? as i32 {
+                break;
+            }
+            let from_a = m.u32(tmp)?.wrapping_add((ia as u32).wrapping_shl(4));
+            let from_b = m.u32(b)?.wrapping_add((ib as u32).wrapping_shl(4));
+            let (a0, b0) = (m.u32(from_a)?, m.u32(from_b)?);
+            let (ka, kb) = (key(m, a0)?, key(m, b0)?);
+            let take_a = if ka != kb {
+                ka < kb
+            } else {
+                let (a1, b1) = (m.u32(from_a.wrapping_add(4))?, m.u32(from_b.wrapping_add(4))?);
+                let (ka1, kb1) = (key(m, a1)?, key(m, b1)?);
+                if ka1 == kb1 {
+                    let agent = m.u32(from_b.wrapping_add(8))?;
+                    panic!("physics.merge: two islands hold a record for the same pair (agent {agent:#x}): the agent's destroy virtual and its manager's release are not ported, and there is no lifted fallback");
+                }
+                ka1 < kb1
+            };
+            let to = m.u32(a)?.wrapping_add(out.wrapping_shl(4));
+            if take_a {
+                copy_record(m, from_a, to)?;
+                ia += 1;
+            } else {
+                copy_record(m, from_b, to)?;
+                ib += 1;
+            }
+            out = out.wrapping_add(1);
+            if ia >= tmp_count {
+                break;
+            }
+        }
+    }
+    // No record was dropped: the count is `tmp`'s plus `b`'s.
+    let total = (tmp_count as u32).wrapping_add(m.u32(b.wrapping_add(4))?);
+    m.set_u32(a.wrapping_add(4), total)?;
+    if ia == tmp_count {
+        // `b`'s rest.
+        if ib < m.u32(b.wrapping_add(4))? as i32 {
+            loop {
+                let from = m.u32(b)?.wrapping_add((ib as u32).wrapping_shl(4));
+                let to = m.u32(a)?.wrapping_add(out.wrapping_shl(4));
+                copy_record(m, from, to)?;
+                ib += 1;
+                out = out.wrapping_add(1);
+                if ib >= m.u32(b.wrapping_add(4))? as i32 {
+                    break;
+                }
+            }
+        }
+    } else if ia < tmp_count {
+        // `tmp`'s rest.
+        loop {
+            let from = m.u32(tmp)?.wrapping_add((ia as u32).wrapping_shl(4));
+            let to = m.u32(a)?.wrapping_add(out.wrapping_shl(4));
+            copy_record(m, from, to)?;
+            ia += 1;
+            out = out.wrapping_add(1);
+            if ia >= m.u32(tmp.wrapping_add(4))? as i32 {
+                break;
+            }
+        }
+    }
+    Ok(())
+}
+
 /// `0x00372b50(pairs, n)`: a list of `n` eight-byte entries, each two pointers to records whose
 /// key is the word at `+4`. A first pass puts each entry's two pointers in key order (swapped when
 /// the first key is above the second, unsigned); then, for `n` above 1, `0x00372a80(pairs, 0, n - 1)`
@@ -456,5 +688,126 @@ mod tests {
         assert_eq!(seen, (0..12u32).map(|k| records + 8 * k).collect::<Vec<_>>());
         // Nothing for no entries.
         sort_pairs(&mut g, list, 0).unwrap();
+    }
+
+    /// The seven constraint classes' scratch words, the contact's from its manifold count, the
+    /// ragdoll's from the float it is compared with; another function is a named stop.
+    #[test]
+    fn the_pair_scratch_words_follow_the_class() {
+        const PAIR: u32 = 0x0061_2000;
+        let mut g = FakeGuest::new();
+        g.map(PAIR, 0x1000);
+        g.map(0x0045_d000, 0x1000);
+        g.put_u32(RAGDOLL_LIMIT, 1.5f32.to_bits());
+        g.put_u32(PAIR, PAIR + 0x100);
+        let mut words = |target: u32, n: u32| {
+            g.put_u32(PAIR + 0x100 + 0x28, target).put_u32(PAIR + 0x94, n);
+            pair_scratch(&mut g, PAIR).unwrap()
+        };
+        assert_eq!(words(PAIR_BALL, 0), [0, 0x90, 0x24, 3]);
+        assert_eq!(words(PAIR_HINGE, 0), [0, 0xd0, 0x2c, 5]);
+        assert_eq!(words(PAIR_SPRING, 0), [0, 0x30, 0x1c, 1]);
+        assert_eq!(words(PAIR_LIMITED, 0), [0, 0x110, 0x44, 7]);
+        assert_eq!(words(PAIR_PRISMATIC, 0), [0, 0x120, 0x40, 7]);
+        // Contact: `{48n + 0x80, 48(n + 2), 4n + 0x2c, n + 2}`, the last three grown from two points.
+        assert_eq!(words(PAIR_CONTACT, 1), [0xb0, 144, 0x30, 3]);
+        assert_eq!(words(PAIR_CONTACT, 2), [0xe0, 192 + 0x20, 0x34 + 4, 5]);
+        assert_eq!(words(PAIR_CONTACT, u32::MAX), [0x80u32.wrapping_sub(48), 48, 0x28, 1]);
+        // Ragdoll: the plain words only when `+0x94` equals the float.
+        assert_eq!(words(PAIR_RAGDOLL, 1.5f32.to_bits()), [0, 0xf0, 0x54, 6]);
+        assert_eq!(words(PAIR_RAGDOLL, 2.0f32.to_bits()), [0, 0x150, 0x6c, 9]);
+        assert_eq!(words(PAIR_RAGDOLL, f32::NAN.to_bits()), [0, 0x150, 0x6c, 9]);
+    }
+
+    #[test]
+    #[should_panic(expected = "not one of the seven classes")]
+    fn another_pair_class_is_a_named_stop() {
+        const PAIR: u32 = 0x0061_2000;
+        let mut g = FakeGuest::new();
+        g.map(PAIR, 0x1000);
+        g.put_u32(PAIR, PAIR + 0x100).put_u32(PAIR + 0x128, 0x0031_5740);
+        let _ = pair_scratch(&mut g, PAIR);
+    }
+
+    /// `0x30ed40`'s merge: `tmp` (a's old records) and `b` merge into `a` by the keys of the two
+    /// objects of each record; the rest of either list follows.
+    #[test]
+    fn the_record_merge_orders_by_both_keys() {
+        const BASE: u32 = 0x0062_0000;
+        let mut g = FakeGuest::new();
+        g.map(BASE, 0x2000);
+        // Objects with keys: object `k` is at `BASE + 0x1000 + 0x10 * k`, key `keys[k]`.
+        let keys = [1u32, 2, 5, 5, 7, 9];
+        let object = |k: u32| BASE + 0x1000 + 0x10 * k;
+        for (k, key) in keys.iter().enumerate() {
+            g.put_u32(object(k as u32) + 4, *key);
+        }
+        let (a, tmp, b) = (BASE, BASE + 0x20, BASE + 0x40);
+        let (a_data, tmp_data, b_data) = (BASE + 0x100, BASE + 0x200, BASE + 0x300);
+        // tmp: (1, 5), (5, 5#2), (9, 1); b: (1, 2), (5, 5), (7, 1), (9, 9).
+        let tmp_records = [(0u32, 2u32, 0xa0u32), (2, 3, 0xa1), (5, 0, 0xa2)];
+        let b_records = [(0u32, 1u32, 0xb0u32), (3, 1, 0xb1), (4, 0, 0xb2), (5, 5, 0xb3)];
+        g.put_u32(a, a_data).put_u32(a + 4, 0).put_u32(tmp, tmp_data).put_u32(tmp + 4, 3).put_u32(b, b_data).put_u32(b + 4, 4);
+        for (k, (x, y, agent)) in tmp_records.into_iter().enumerate() {
+            let at = tmp_data + 0x10 * k as u32;
+            g.put_u32(at, object(x)).put_u32(at + 4, object(y)).put_u32(at + 8, agent).put_u32(at + 12, agent + 0x100);
+        }
+        for (k, (x, y, agent)) in b_records.into_iter().enumerate() {
+            let at = b_data + 0x10 * k as u32;
+            g.put_u32(at, object(x)).put_u32(at + 4, object(y)).put_u32(at + 8, agent).put_u32(at + 12, agent + 0x100);
+        }
+        merge_records(&mut g, a, tmp, b).unwrap();
+        // Keys (first, second): tmp (1,5) (5,5) (9,1); b (1,2) (5,2) (7,1) (9,9): merged (1,2)b (1,5)t (5,2)b (5,5)t (7,1)b (9,1)t (9,9)b.
+        assert_eq!(g.u32(a + 4).unwrap(), 7);
+        let agents: Vec<u32> = (0..7).map(|k| g.u32(a_data + 0x10 * k + 8).unwrap()).collect();
+        assert_eq!(agents, vec![0xb0, 0xa0, 0xb1, 0xa1, 0xb2, 0xa2, 0xb3]);
+        assert_eq!(g.u32(a_data + 0x10 + 12).unwrap(), 0x1a0);
+    }
+
+    /// Two records of the same pair stop the merge by name: the agents' classes are not ported.
+    #[test]
+    #[should_panic(expected = "the same pair")]
+    fn a_repeated_pair_is_a_named_stop() {
+        const BASE: u32 = 0x0062_0000;
+        let mut g = FakeGuest::new();
+        g.map(BASE, 0x2000);
+        let (x, y) = (BASE + 0x1000, BASE + 0x1010);
+        g.put_u32(x + 4, 3).put_u32(y + 4, 4);
+        let (a, tmp, b) = (BASE, BASE + 0x20, BASE + 0x40);
+        g.put_u32(a, BASE + 0x100).put_u32(tmp, BASE + 0x200).put_u32(tmp + 4, 1).put_u32(b, BASE + 0x300).put_u32(b + 4, 1);
+        for at in [BASE + 0x200, BASE + 0x300] {
+            g.put_u32(at, x).put_u32(at + 4, y);
+        }
+        let _ = merge_records(&mut g, a, tmp, b);
+    }
+
+    /// The island's `vt[+4]` (`0x316060`): the pair leaves its array (the rest slides down), its
+    /// scratch comes off the island, the pair's count falls and its island is cleared.
+    #[test]
+    fn a_constraint_leaves_its_island() {
+        const BASE: u32 = 0x0063_0000;
+        let mut g = FakeGuest::new();
+        g.map(BASE, 0x2000);
+        let (island, table, data) = (BASE, BASE + 0x200, BASE + 0x300);
+        let (p, q, r) = (BASE + 0x1000, BASE + 0x1100, BASE + 0x1200);
+        let pair_table = BASE + 0x400;
+        g.put_u32(island, table).put_u32(table + 0xc, ISLAND_LEAVE);
+        g.put_u32(island + 0x58, data).put_u32(island + 0x5c, 3);
+        g.put_u32(data, p).put_u32(data + 4, q).put_u32(data + 8, r);
+        g.put_u32(island + 0x0c, 1000).put_u32(island + 0x10, 2000).put_u32(island + 0x18, 3000);
+        for pair in [p, q, r] {
+            g.put_u32(pair, pair_table).put_u16(pair + 6, 2).put_u32(pair + 0x14, island);
+        }
+        g.put_u32(pair_table + 0x28, PAIR_BALL);
+        let refs = island_constraint_leave(&mut g, island, q).unwrap();
+        assert_eq!(refs, 1);
+        assert_eq!((g.u32(island + 0x5c).unwrap(), g.u32(data).unwrap(), g.u32(data + 4).unwrap()), (2, p, r));
+        assert_eq!((g.u32(island + 0x0c).unwrap(), g.u32(island + 0x10).unwrap(), g.u32(island + 0x18).unwrap()), (1000 - 0x90, 2000 - 0x24, 3000 - 3));
+        assert_eq!((g.u8(island + 0x28).unwrap(), g.u32(q + 0x14).unwrap(), g.u16(q + 6).unwrap()), (1, 0, 1));
+        // A pair on its last reference is the destructor's.
+        g.put_u16(r + 6, 1);
+        let refs = island_constraint_leave(&mut g, island, r).unwrap();
+        assert_eq!(refs, 0);
+        assert_eq!(g.u32(island + 0x5c).unwrap(), 1);
     }
 }
