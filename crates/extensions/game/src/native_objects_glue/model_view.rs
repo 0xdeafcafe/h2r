@@ -35,11 +35,16 @@ pub(crate) fn plan(mem: &dyn GuestMemory, handles: &[u32]) -> Planned {
         return planned;
     };
     let covers = models.coverage.read().unwrap_or_else(|e| e.into_inner());
+    // Sections remap their nodes from the mounted models, as the game
+    // view's (`frame.rs`): the guest's geometry cache and its resource
+    // queue are never serviced for a native frame.
+    let maps = |model: u32| covers.get(&TagId(model)).map(|cover| cover.node_maps.as_slice());
+    let mounted = native_scene_lists::DisplayGeometry::Mounted(&maps);
     for &handle in handles {
         if planned.objects.contains_key(&handle) {
             continue;
         }
-        let (frame, model, sections) = native_scene_lists::display_model_why(mem, handle, LodDetail::Highest, None)
+        let (frame, model, sections) = native_scene_lists::display_model_why(mem, handle, LodDetail::Highest, Some(mounted))
             .unwrap_or_else(|why| unimplemented!("ui model: object {handle:#x} has no display record: {why}"));
         if !models.supports_model(frame.definition, model) {
             unimplemented!("ui model: object {handle:#x}'s render model {model:#x} is not the mounted map's");
