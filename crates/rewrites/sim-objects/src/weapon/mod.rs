@@ -1,0 +1,275 @@
+//! The weapon update `fdfb0` as typed Rust (docs/engine/sim-world-design.md,
+//! slice K5; the guest contract is docs/engine/object-update-bodies-types.md,
+//! "Slice 9 body"): the `weap` descriptor's slot `+40`, which the type
+//! dispatcher runs after the item update ([`crate::item`]). [`update`] is
+//! `async` over [`WeaponHost`], which answers the reads of the game's data
+//! and makes each guest callee one awaited guest call; the body is a working
+//! copy ([`ObjectRecord`]) the host writes out before a call and reads back
+//! after.
+//!
+//! One kernel, three groups in the order retail runs them:
+//!
+//! - [`state`] (`fdfb0..fe5ff`): the weapon-wide state, the animation
+//!   block, the timers and charge, the heat and its overheat, the effect,
+//!   and the definition's `+2c0` entries (`fdd50` each).
+//! - [`triggers`] (`fe5ff..fefee`): the definition's triggers, a state
+//!   machine of eight states over body state of `0c` bytes at `+20c`.
+//! - [`barrels`] (`fefee..ff576`): the definition's barrels, body state of
+//!   `34` bytes at `+1a4`, four states, the heat and the spin.
+//!
+//! **Frame.** Retail keeps the flag bytes the groups pass on, and the out
+//! bytes and words its callees fill, in its stack frame, and hands the
+//! callees their addresses: a [`Frame`] at retail's offsets (relative to the
+//! `esp` after the prologue, `S`), which the host copies to guest memory
+//! around each call that takes a pointer into it. `[S+13]` is the result
+//! byte, `[S+14]` and `[S+15]` a trigger's or barrel's down and held inputs,
+//! `[S+16]` not ready, `[S+17..+1b]` out bytes, `[S+1c..+22]` the body's
+//! `+16e` bits the triggers choose their inputs from, and `[S+3c..+48]` out
+//! words.
+//!
+//! The float arithmetic is `f32` in retail's operand order (scalar SSE);
+//! the barrel heat's `_ftol2` sequence and the spin's clamp are x87 and
+//! are the host's ([`WeaponHost::heat_byte`], [`WeaponHost::spin_clamp`]).
+
+use guest_layout::{Datum, Off};
+use std::future::Future;
+
+use crate::object_core::ObjectCore;
+use crate::table::ObjectRecord;
+
+pub mod state;
+
+pub(crate) const NONE: u32 = u32::MAX;
+
+/// Body offsets the groups read (retail's, field names L).
+pub mod body {
+    /// The handle of the item the weapon is in (`101fb0`'s owner's `+13c`).
+    pub const HOLDER_OF_OWNER: u32 = 0x13c;
+    /// The handle `d1490` is given when [`FLAGS_12C`] bit 0 is set.
+    pub const CHARGE_HANDLE: u32 = 0x154;
+    pub const FLAGS_12C: u32 = 0x12c;
+    pub const ANIMATION: u32 = 0x12a;
+    pub const FLAGS_16C: u32 = 0x16c;
+    pub const FLAGS_16E: u32 = 0x16e;
+    pub const LOADED: u32 = 0x174;
+    pub const ROUNDS: u32 = 0x17c;
+    pub const HEAT: u32 = 0x180;
+    pub const HEAT_BONUS: u32 = 0x184;
+    pub const HEAT_FROZEN: u32 = 0x188;
+    pub const VALUE: u32 = 0x18c;
+    pub const TARGET: u32 = 0x190;
+    pub const LINK: u32 = 0x194;
+    pub const COUNTDOWN: u32 = 0x19e;
+    pub const EFFECT: u32 = 0x244;
+}
+
+/// The frame's size and offsets (`S` the `esp` after the prologue).
+pub const FRAME_LEN: usize = 0x50;
+
+/// A weapon's stack frame at retail's offsets from `S`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Frame(pub [u8; FRAME_LEN]);
+
+impl Default for Frame {
+    fn default() -> Self {
+        Frame([0; FRAME_LEN])
+    }
+}
+
+impl Frame {
+    /// `[S+13]`: the result byte.
+    pub const RESULT: usize = 0x13;
+    /// `[S+14]`, `[S+15]`: the input down and held.
+    pub const DOWN: usize = 0x14;
+    pub const HELD: usize = 0x15;
+    /// `[S+16]`: not ready.
+    pub const NOT_READY: usize = 0x16;
+
+    pub fn get(&self, at: usize) -> u8 {
+        self.0[at]
+    }
+    pub fn set(&mut self, at: usize, v: u8) {
+        self.0[at] = v;
+    }
+    /// The little-endian word at `at`.
+    pub fn word(&self, at: usize) -> u32 {
+        u32::from_le_bytes([self.0[at], self.0[at + 1], self.0[at + 2], self.0[at + 3]])
+    }
+    pub fn set_word(&mut self, at: usize, v: u32) {
+        self.0[at..at + 4].copy_from_slice(&v.to_le_bytes());
+    }
+}
+
+/// The reads of a body at retail's offsets.
+pub(crate) trait Raw {
+    fn b8(&self, at: u32) -> u8;
+    fn b16(&self, at: u32) -> u16;
+    fn b32(&self, at: u32) -> u32;
+    fn bf(&self, at: u32) -> f32;
+    fn put8(&mut self, at: u32, v: u8);
+    fn put16(&mut self, at: u32, v: u16);
+    fn put32(&mut self, at: u32, v: u32);
+    fn putf(&mut self, at: u32, v: f32);
+}
+
+impl Raw for ObjectRecord {
+    fn b8(&self, at: u32) -> u8 {
+        self.field(Off::<u8>::new(at))
+    }
+    fn b16(&self, at: u32) -> u16 {
+        self.field(Off::<u16>::new(at))
+    }
+    fn b32(&self, at: u32) -> u32 {
+        self.field(Off::<u32>::new(at))
+    }
+    fn bf(&self, at: u32) -> f32 {
+        self.field(Off::<f32>::new(at))
+    }
+    fn put8(&mut self, at: u32, v: u8) {
+        self.set_field(Off::<u8>::new(at), v);
+    }
+    fn put16(&mut self, at: u32, v: u16) {
+        self.set_field(Off::<u16>::new(at), v);
+    }
+    fn put32(&mut self, at: u32, v: u32) {
+        self.set_field(Off::<u32>::new(at), v);
+    }
+    fn putf(&mut self, at: u32, v: f32) {
+        self.set_field(Off::<f32>::new(at), v);
+    }
+}
+
+/// The smallest body the update reaches before its trigger and barrel
+/// state (which it reads at their own offsets).
+pub const BODY_MIN: usize = 0x248;
+
+/// Image constants and the globals the update reads once.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Constants {
+    /// The game time's step (`+4`): a tick's length.
+    pub tick: f32,
+}
+
+/// The weapon definition's fields the update reads.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Definition {
+    /// The tag's address.
+    pub address: u32,
+    /// `+12c`: bit 1 the owner has the effect, bit 10 and bit 27 the
+    /// charge and the item hand.
+    pub flags_12c: u32,
+    /// `+150`: the heat the overheat ends at.
+    pub heat_floor: f32,
+    /// `+154`: the heat the overheat starts at.
+    pub heat_limit: f32,
+    /// `+160`, `+168`: the cooling rates, normal and overheated.
+    pub cool: f32,
+    pub cool_overheated: f32,
+    /// `+170`: the effect the weapon makes, none for no effect.
+    pub effect: u32,
+    /// `+248`, `+250`: what the value rising and falling starts (none).
+    pub value_up_start: u32,
+    pub value_down_start: u32,
+    /// `+254`: how the heat bonus slows the cooling.
+    pub cool_scale: f32,
+    /// `+292`: the kind, 3 for the one whose overheat the bit `+16c.3`
+    /// skips.
+    pub kind: u16,
+    /// `+2c0`: the entries `fdd50` runs for.
+    pub entries: i32,
+    /// `+2d8`, `+2dc`: the value's rates, rising and falling.
+    pub value_rise: f32,
+    pub value_fall: f32,
+}
+
+/// The reads and calls the update makes. Each callout is handed the body;
+/// the ones that take pointers into the frame are handed it too.
+pub trait WeaponHost {
+    fn constants(&self) -> Constants;
+    fn definition(&self, datum: Datum) -> Definition;
+    /// The word at `address`: the graph's state the animation reads.
+    fn read16(&self, address: u32) -> u16;
+    /// Body `+13c` of the object `handle` names.
+    fn holder_of(&self, handle: u32) -> u32;
+
+    /// `101690(object)`: its `al`.
+    fn first(&mut self, body: &mut ObjectRecord, object: u32) -> impl Future<Output = u8> + Send;
+    /// `d1490(eax: handle, esi: object)`: the `xmm0` it answers.
+    fn charge(&mut self, body: &mut ObjectRecord, handle: u32, object: u32) -> impl Future<Output = f32> + Send;
+    /// `101fb0(eax: object)`: its `eax`, the owner or none.
+    fn owner(&mut self, body: &mut ObjectRecord, object: u32) -> impl Future<Output = u32> + Send;
+    /// `badc0(eax: handle, -1)`: its `eax`.
+    fn lookup(&mut self, body: &mut ObjectRecord, handle: u32) -> impl Future<Output = u32> + Send;
+    /// `105e80(object)`: its `al`.
+    fn ready(&mut self, body: &mut ObjectRecord, object: u32) -> impl Future<Output = u8> + Send;
+    /// `1daea0(edx: the definition of the datum's tag, arg)`: its `eax`.
+    fn graph(&mut self, body: &mut ObjectRecord, datum: u32, arg: u32) -> impl Future<Output = u32> + Send;
+    /// `1cb710(bf600, object, 0, 0, 0)`.
+    fn animate(&mut self, body: &mut ObjectRecord, object: u32) -> impl Future<Output = ()> + Send;
+    /// `105740(eax: object)`.
+    fn playing(&mut self, body: &mut ObjectRecord, object: u32) -> impl Future<Output = ()> + Send;
+    /// `105800(ecx: object)`.
+    fn stopped(&mut self, body: &mut ObjectRecord, object: u32) -> impl Future<Output = ()> + Send;
+    /// `10d4e0(edx: object)`.
+    fn detached(&mut self, body: &mut ObjectRecord, object: u32) -> impl Future<Output = ()> + Send;
+    /// `105840(ecx: object)`.
+    fn flagged(&mut self, body: &mut ObjectRecord, object: u32) -> impl Future<Output = ()> + Send;
+    /// `1039a0(ecx: object; -1, 0, 0)`.
+    fn value_started(&mut self, body: &mut ObjectRecord, object: u32) -> impl Future<Output = ()> + Send;
+    /// `101f20(eax: object)`: its `eax`.
+    fn overheat_owner(&mut self, body: &mut ObjectRecord, object: u32) -> impl Future<Output = u32> + Send;
+    /// `c86e0(eax: handle; 0)`.
+    fn overheat_notify(&mut self, body: &mut ObjectRecord, handle: u32) -> impl Future<Output = ()> + Send;
+    /// `105fa0(ebx: object; state)`: 0e starts the overheat, 0f ends it.
+    fn overheat_state(&mut self, body: &mut ObjectRecord, object: u32, state: u32) -> impl Future<Output = ()> + Send;
+    /// `1685a6(ecx: object; 8000071, 1)`: its `eax`.
+    fn overheat_ticks(&mut self, body: &mut ObjectRecord, object: u32) -> impl Future<Output = u32> + Send;
+    /// `103a60(eax: object)`: its `eax`, the effect.
+    fn effect_new(&mut self, body: &mut ObjectRecord, object: u32) -> impl Future<Output = u32> + Send;
+    /// `177610(eax: effect)`.
+    fn effect_stop(&mut self, body: &mut ObjectRecord, effect: u32) -> impl Future<Output = ()> + Send;
+    /// `177260(edi: effect; 1)`.
+    fn effect_end(&mut self, body: &mut ObjectRecord, effect: u32) -> impl Future<Output = ()> + Send;
+    /// `fdd50(object, index)`: its `al`.
+    fn entry(&mut self, body: &mut ObjectRecord, object: u32, index: u32) -> impl Future<Output = u8> + Send;
+
+    /// What is left of `fdfb0` from `fe5ff` to its return, run in the
+    /// guest with the frame as the state group left it, `holder` the `[S+30]`
+    /// and `blend` the `[S+38]` it made: the function's `eax`.
+    fn rest(
+        &mut self,
+        body: &mut ObjectRecord,
+        frame: &mut Frame,
+        object: u32,
+        holder: u32,
+        blend: f32,
+    ) -> impl Future<Output = u32> + Send;
+}
+
+/// `fdfb0 (object) -> al`, and the last callee's `eax` above it: the
+/// function's `eax`.
+pub async fn update<H: WeaponHost>(host: &mut H, body: &mut ObjectRecord, object: u32) -> u32 {
+    assert!(
+        body.body.len() >= BODY_MIN,
+        "weapon: a body of {} bytes is shorter than the weapon part's {BODY_MIN:#x}",
+        body.body.len()
+    );
+    let def = host.definition(body.field(ObjectCore::DEFINITION));
+    let k = host.constants();
+    let mut frame = Frame::default();
+    let run = state::run(host, body, &mut frame, object, &def, &k).await;
+    host.rest(body, &mut frame, object, run.holder, run.blend).await
+}
+
+/// `comiss a, b; jb`: below, or unordered.
+pub(crate) fn below(a: f32, b: f32) -> bool {
+    !(a >= b)
+}
+
+/// `comiss a, b; jbe`: below, equal, or unordered.
+pub(crate) fn below_or_equal(a: f32, b: f32) -> bool {
+    !(a > b)
+}
+
+#[cfg(test)]
+mod tests;
