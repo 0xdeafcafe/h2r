@@ -468,6 +468,9 @@ fn our_pane_is_slayers_with_our_texts() {
             m.set_u32(desc + 0x18, title).unwrap();
             m.set_u32(title + 4, 6).unwrap();
             m.set_u16(title + 0xa, 1).unwrap();
+        } else if call.target == points::ITEM_TEXT.base {
+            // The row's picture widget: none in this screen, so nothing is set.
+            assert_eq!(call.args[0], BITMAP_WIDGET);
         } else {
             assert_eq!(call.target, points::TEXT_SET.base);
             set.push((call.edi.unwrap(), call.args[0]));
