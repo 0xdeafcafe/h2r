@@ -210,9 +210,10 @@ impl FrameShadows {
         let list: Vec<SunCaster> = casters.iter().map(|(_, c)| *c).collect();
         let mut plan = held.plan(&list);
         let refs: Vec<(u64, &SunMesh)> = meshes.iter().map(|(id, m)| (*id, m)).collect();
-        let tiles = held
-            .prepare_tiles(device, &mut plan, &refs)
-            .unwrap_or_else(|why| unimplemented!("frame graph: object shadow tiles {why:?}"));
+        let tiles = held.prepare_tiles(device, &mut plan, &refs).unwrap_or_else(|why| {
+            logging::error_once!(target: "native_render", "frame graph: object shadow tiles {why:?}; the tiles are not drawn");
+            None
+        });
         drop(held);
         let mut receivers = vec![Vec::new(); self.views.len()];
         for (n, caster) in &casters {

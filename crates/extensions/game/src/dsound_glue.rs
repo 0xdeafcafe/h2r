@@ -46,7 +46,12 @@ fn voice_levels(
             m.reverb().is_some_and(|e| !e.is_silent()),
         )
     };
+    let tracks = sim_bridge::sim_sound::entries::track_voices();
     let voices = rows.into_iter().map(|v| {
+        // The table sound on a track stream: its tag, loop and track.
+        let sound = tracks.iter().filter(|t| t.stream == v.id).map(|t| {
+            json!({ "handle": t.handle, "tag": t.tag, "loop": t.looping, "track": t.track })
+        }).collect::<Vec<_>>();
         let bins = v.bins.map(|pairs| pairs.into_iter().map(|(bin, mb)| {
             let path_gain = if bin == audio::route::I3DL2 { v.room_gain } else { v.direct_gain };
             json!({ "bin": bin, "volume_mb": mb, "gain": audio::dsound::mb_to_gain(mb) * path_gain })
@@ -70,7 +75,8 @@ fn voice_levels(
             "volume_mb": v.volume_mb, "bins": bins,
             "direct_gain": v.direct_gain, "room_gain": v.room_gain,
             "direct_hf_db": v.direct_hf_db, "room_hf_db": v.room_hf_db,
-            "reference_hz": v.reference_hz
+            "reference_hz": v.reference_hz,
+            "sounds": sound
         })
     }).collect::<Vec<_>>();
     Ok(
@@ -431,8 +437,8 @@ fn playout_from(latency_ms: Option<&str>) -> dsound::Playout {
             p.target_ms = ms;
             p.max_target_ms = p.max_target_ms.max(ms + 2 * p.step_ms);
         }
-        Some(_) => eprintln!(
-            "audio: H2_AUDIO_LATENCY_MS wants 10..=500; using {} ms",
+        Some(_) => logging::info!(
+            target: "audio", "H2_AUDIO_LATENCY_MS wants 10..=500; using {} ms",
             p.target_ms
         ),
     }

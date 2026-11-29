@@ -78,6 +78,8 @@ rules.workspace = true
 # Our settings (play --set, h2 settings).
 settings = { path = "../../formats/settings" }
 timeline = { path = "../../runtime/timeline" }
+# Structured logging (docs/runtime/logging.md).
+logging.workspace = true
 app = { path = "../app", optional = true }
 debug-menu = { path = "../../extensions/debug-menu", optional = true }
 lockstep = { path = "../../extensions/lockstep", optional = true }

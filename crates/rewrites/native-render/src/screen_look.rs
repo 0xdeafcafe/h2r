@@ -230,19 +230,22 @@ pub enum EngineTexture {
     /// `tags::material` resolves to its bitmap (`PROPERTY_BITMAP_TEXTURE`);
     /// 27: target `0x10` or another by `[0x00485a76]`).
     Dynamic,
-    /// Past the table (0, above 27). The null entries (7, 11) are not
-    /// here: [`engine_texture`] panics on them by name.
+    /// Past the table (0, above 27) or a null entry (7, 11, logged once by
+    /// [`engine_texture`]).
     Invalid,
 }
 
 /// [`EngineTexture`] for `id`. Entries 7 and 11 of the table at
 /// `0x00019b68` are zero (checked: the jump at `0x0001954c` would leave the
-/// function for address 0), so no retail shader names them and the
-/// lookup panics rather than answer.
+/// function for address 0), so no retail shader names them: they are
+/// [`EngineTexture::Invalid`], logged once.
 pub fn engine_texture(id: u8) -> EngineTexture {
     use EngineTexture::*;
     match id {
-        7 | 11 => panic!("engine texture {id} is a null entry of the jump table at 0x00019b68"),
+        7 | 11 => {
+            logging::error_once!(target: "native_render", "engine texture {id} is a null entry of the jump table at 0x00019b68; it binds nothing");
+            Invalid
+        }
         1 => Rasterizer(0xc),
         9 => Rasterizer(4),
         14 | 15 => Rasterizer(0x14),
@@ -315,8 +318,8 @@ pub enum Bound {
 
 /// [`Bound`] for `id` under `words`: the switch's cases (`0x00019553`
 /// for 10, `0x00019716` for 12, `0x000198bf` for 18, `0x00019ad5` for
-/// 27; the rest by [`engine_texture`]). An id past the table panics, as
-/// the null entries do.
+/// 27; the rest by [`engine_texture`]). An id past the table, or a null
+/// entry, is logged once and binds nothing ([`Bound::Cleared`]).
 pub fn bound(id: u8, words: &EngineWords) -> Bound {
     use EngineTexture as E;
     let default = Bound::Bitmap { offset: tags::material::RASTERIZER_DEFAULT, image: 0 };
@@ -340,7 +343,10 @@ pub fn bound(id: u8, words: &EngineWords) -> Bound {
             _ if words.fog => Bound::Target(0x10),
             _ => default,
         },
-        E::Invalid => panic!("engine texture {id} is past the jump table at 0x00019b68"),
+        E::Invalid => {
+            logging::error_once!(target: "native_render", "engine texture {id} is past the jump table at 0x00019b68; it binds nothing");
+            Bound::Cleared
+        }
     }
 }
 
@@ -906,15 +912,11 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "engine texture 7 is a null entry")]
-    fn engine_texture_7_is_a_named_panic() {
-        engine_texture(7);
-    }
-
-    #[test]
-    #[should_panic(expected = "engine texture 11 is a null entry")]
-    fn engine_texture_11_is_a_named_panic() {
-        engine_texture(11);
+    fn the_null_entries_are_invalid_and_bind_nothing() {
+        for id in [7, 11] {
+            assert_eq!(engine_texture(id), EngineTexture::Invalid, "{id}");
+            assert_eq!(bound(id, &EngineWords::LAYER), Bound::Cleared, "{id}");
+        }
     }
 
     /// Every id of the table, in and out of a light's pass.
@@ -1267,14 +1269,12 @@ mod tests {
     }
 
     /// A screen pass is given no view constant: a program reading one
-    /// panics at load with the stage and the register named.
+    /// is refused at load with the stage and the register named.
     #[test]
-    #[should_panic(
-        expected = "screen passes: vertex program reads c[0].x, which the view does not give"
-    )]
-    fn a_screen_program_reading_a_view_constant_panics_named() {
+    fn a_screen_program_reading_a_view_constant_is_refused_named() {
         let code = strip_program_from(shaders::vsh::encode::Operand::c(0), 2);
-        let _ = compile_screen(&look(false), &code);
+        let why = compile_screen(&look(false), &code).err().expect("refused");
+        assert!(why.contains("screen passes: vertex program reads c[0].x, which the view does not give"), "{why}");
     }
 
     #[test]

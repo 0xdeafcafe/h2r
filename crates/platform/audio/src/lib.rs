@@ -14,7 +14,7 @@
 //! - [`meter`]: peak, RMS and BS.1770 loudness of PCM (Studio's `sound.measure`, the game's `audio.meter`).
 //! - [`mixer`]: software mixer rendering voices to a host buffer.
 //! - [`route`]: Xbox mix bins folded down to stereo.
-//! - [`snap`]: the mixer's machine-snapshot section.
+//! - [`snap`]: the mixer's machine-snapshot section (feature `snapshot`).
 //! - [`sink`]: lock-free ring, `AudioSink`, headless `NullSink`, latency-targeting `Pump`.
 //! - [`voice`]: voice chat's host devices (the list; its cpal half is feature `device`).
 //! - [`output`]: the only device-touching code (feature `device`).
@@ -32,6 +32,7 @@ pub mod resample;
 pub mod reverb;
 pub mod route;
 pub mod sink;
+#[cfg(feature = "snapshot")]
 pub mod snap;
 pub mod voice;
 

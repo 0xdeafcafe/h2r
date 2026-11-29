@@ -496,7 +496,8 @@ fn walk_call(cpu: &mut runtime::CpuAbi, ctx: &mut runtime::ExecCtx, addr: u32) -
     if callback != QUERY_CALLBACK || query & 0xff != 1 || list != 0 || mask != QUERY_MASK {
         // The draw pass's walk is `flare_pass`'s and the water's query the
         // ocean gate's, both in Rust: no other walker call is expected.
-        unimplemented!("flare query: walker {addr:#x} called with view {view}, mask {mask:#x}, list {list:#x}, query {query:#x}, callback {callback:#x}");
+        crate::gap::once(format_args!("flare query: walker {addr:#x} called with view {view}, mask {mask:#x}, list {list:#x}, query {query:#x}, callback {callback:#x}"));
+        return ctx.memory().ret(cpu, 0x18);
     }
     let made = host().ok_or("host").and_then(|host| {
         let mut mem = rt.memory();
@@ -509,7 +510,7 @@ fn walk_call(cpu: &mut runtime::CpuAbi, ctx: &mut runtime::ExecCtx, addr: u32) -
         })
     });
     if let Err(cause) = made {
-        unimplemented!("flare query: walk {cause}");
+        crate::gap::refusal("flare query: walk", cause);
     }
     ctx.memory().ret(cpu, 0x18)
 }
@@ -522,7 +523,7 @@ fn read_call(cpu: &mut runtime::CpuAbi, ctx: &mut runtime::ExecCtx, _addr: u32) 
         with_state(|state| cut_read(&mut *mem, &*host, state, view, frame))
     });
     if let Err(cause) = made {
-        unimplemented!("flare query: read {cause}");
+        crate::gap::refusal("flare query: read", cause);
     }
     ctx.memory().ret(cpu, 0)
 }

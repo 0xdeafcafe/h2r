@@ -722,7 +722,7 @@ impl hooks::Feature for CheatsFeature {
                 let refused = policy.refusals(m, true);
                 match c.tick(m, &refused) {
                     Ok(said) => said.iter().for_each(|l| eprintln!("{l}")),
-                    Err(e) => eprintln!("cheats: {e:?}"),
+                    Err(e) => logging::info!(target: "cheats", "{e:?}"),
                 }
                 Ok(())
             })
@@ -784,7 +784,7 @@ pub fn install(
         },
     );
     if !added {
-        eprintln!("cheats: off: switched off (H2_FEATURES)");
+        logging::info!(target: "cheats", "off: switched off (H2_FEATURES)");
     }
     Ok(added)
 }

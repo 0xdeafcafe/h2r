@@ -108,7 +108,7 @@ pub fn start(render_thread: bool) {
     if !phase::enabled() {
         let config = frame_stats_config(phase::Config::from_env());
         if let Err(e) = phase::start(config) {
-            eprintln!("host perf: frame stats: {e}");
+            logging::info!(target: "host_perf", "frame stats: {e}");
         }
     }
     // Clear whatever an earlier run left.
@@ -118,8 +118,8 @@ pub fn start(render_thread: bool) {
     }
     host::set_enabled(true);
     let cpus = std::thread::available_parallelism().map_or(0, |n| n.get());
-    eprintln!(
-        "host perf: on ({ENV}), a line every {EVERY_FRAMES} frames or {} s; {cpus} logical CPUs; render thread {}; guest waits (kernel sleeps, timers, vblank) run on the logical clock, not host timers; host timer: {}",
+    logging::info!(
+        target: "host_perf", "on ({ENV}), a line every {EVERY_FRAMES} frames or {} s; {cpus} logical CPUs; render thread {}; guest waits (kernel sleeps, timers, vblank) run on the logical clock, not host timers; host timer: {}",
         EVERY.as_secs(),
         if render_thread { "on" } else { "off" },
         host::timer_probe(5)

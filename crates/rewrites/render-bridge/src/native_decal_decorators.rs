@@ -78,9 +78,9 @@ impl Feature for NativeDecalDecorators {
                     if !item.vertices.is_empty() {
                         let host = HOST.lock().unwrap_or_else(|e| e.into_inner()).clone()
                             .expect("decal decorators: native host");
-                        host.draw(&*mem, &item).unwrap_or_else(|why| {
-                            panic!("decal decorators: placement {}: {why}", item.placement);
-                        });
+                        if let Err(why) = host.draw(&*mem, &item) {
+                            crate::gap::once(format_args!("decal decorators: placement {}: {why}", item.placement));
+                        }
                     }
                     mem.ret(cpu, ARG_BYTES)
                 },

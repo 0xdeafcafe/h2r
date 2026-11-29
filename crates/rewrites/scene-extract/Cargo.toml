@@ -9,6 +9,7 @@ license.workspace = true
 frame-scene = { path = "../frame-scene" }
 bytemuck = { version = "1", features = ["derive"] }
 engine = { path = "../engine" }
+logging.workspace = true
 guest-layout = { path = "../../hooking/guest-layout" }
 sim-state = { path = "../sim-state" }
 # The HUD walk the guest readers in `hud` feed.

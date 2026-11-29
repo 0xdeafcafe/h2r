@@ -399,7 +399,10 @@ pub(crate) async fn frame_prepare(cx: &Cx) -> Result<(), EntryError> {
         match first_person_effects::run(cx, cx.entry().esp).await {
             Ok(_) => {}
             Err(first_person_effects::Stop::Entry(e)) => return Err(e),
-            Err(first_person_effects::Stop::Refused(why)) => panic!("one_frame: first-person effects: {why:?}"),
+            // A gap: the first-person effects draw as nothing.
+            Err(first_person_effects::Stop::Refused(why)) => {
+                crate::gap::once(format_args!("one_frame: first-person effects: {why:?}"));
+            }
         }
     }
     Ok(())
@@ -495,7 +498,11 @@ pub(crate) fn frame_draw(mem: &mut dyn GuestMemory, key: frame_scene::ViewKey, c
             crate::native_scene_lists::append_viewmodels(m, camera, mounted, builder)
         });
         if let Err(why) = appended {
-            let Some(model) = missing.get() else { panic!("one_frame: first-person sections: {why}") };
+            let Some(model) = missing.get() else {
+                // A gap: the arms and weapon draw as nothing.
+                crate::gap::once(format_args!("one_frame: first-person sections: {why}"));
+                return;
+            };
             host.want(model);
             return;
         }

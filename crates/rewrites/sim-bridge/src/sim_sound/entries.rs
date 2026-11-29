@@ -383,6 +383,12 @@ pub fn set_host(host: Box<dyn TableHost>) {
     lock(&SHARED).set_host(host);
 }
 
+/// The table's sounds playing on the mixer's track streams, for
+/// `audio.voices`.
+pub fn track_voices() -> Vec<sim_sound::feed::TrackVoice> {
+    lock(&SHARED).host.track_voices()
+}
+
 /// The process table's counters, for `sim.ledger`. Empty with the table
 /// off and no run.
 pub fn counters() -> BTreeMap<String, u64> {

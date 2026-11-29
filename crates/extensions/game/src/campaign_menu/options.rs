@@ -206,7 +206,7 @@ pub(super) fn hooks(b: &mut Builder, state: &Arc<State>) {
             };
             let rows = actions(retail, native_checkpoint && !legacy, saved, coop);
             if let Err(e) = fill(&mut *m, list, &rows) {
-                eprintln!("campaigns: could not populate Campaign Options: {e:?}");
+                logging::warn!(target: "campaigns", "could not populate Campaign Options: {e:?}");
             }
             Ok(())
         },
@@ -326,8 +326,8 @@ pub(super) fn hooks(b: &mut Builder, state: &Arc<State>) {
                             .await?
                             .eax;
                         if record == 0 {
-                            eprintln!(
-                                "campaigns: no start record for campaign {game} map {map:#x}"
+                            logging::info!(
+                                target: "campaigns", "no start record for campaign {game} map {map:#x}"
                             );
                             return Ok(Ret::new(0, 8));
                         }
@@ -452,7 +452,7 @@ pub(super) fn hooks(b: &mut Builder, state: &Arc<State>) {
                     m.write(c.cpu.eax, path)?;
                     return Ok(Flow::Continue);
                 }
-                eprintln!("campaigns: invalid profile checkpoint path for {name}");
+                logging::warn!(target: "campaigns", "invalid profile checkpoint path for {name}");
                 drop(m);
                 c.cpu.eax = 0;
                 c.ret(20).map(Flow::Return)

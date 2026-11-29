@@ -1329,7 +1329,7 @@ pub fn refresh(f: Option<&Facts>) {
                 let focus = s.sheet().focus;
                 next.focus = focus.min(next.rows.len().saturating_sub(1));
                 if let Err(why) = s.show(next) {
-                    eprintln!("forge screens: {why}");
+                    logging::info!(target: "forge_screens", "{why}");
                 }
                 kept.push((kind, page));
             }

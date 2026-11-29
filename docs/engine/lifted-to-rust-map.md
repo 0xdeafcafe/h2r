@@ -257,7 +257,7 @@ call, so no other sim group finishes before it.
 | Entry points | the row entries `0x14d3a0`, `0x14d8b0`; `PLAYER_SPAWN` `0x14f2e0`; `PLAYER_CONTROL_UPDATE` `0x185be0`; `PLAYER_ACTION_BUILD` `0x186ab0`; `PLAYER_PICKUP_SCAN` `0x1508e0`; `AIM_TARGET_UPDATE` `0x1a4900`; `CAMERA_DIRECTOR` `0x1554b0`; `CAMERA_OBSERVER` `0x16f280`; the first-person tick `0x165dc1`; `FIRST_PERSON_POSE_UPDATE` `0x16760c` |
 | State owned | kind 5, `Players`; `Seats` outside the World (first person, HUD state, shake, camera) |
 | Folds | rows 1, 2, 18 and 26 to 29; the 31 callees of `engine::players_seam` become functions of `sim_players`; the record apply `0x683a0` becomes `sim_players::apply_input` |
-| Seams closed | the players store's 39 callout lines and 9 port lines; the seats' 5 |
+| Seams closed | the players store's 37 callout lines and 9 port lines; the seats' 5 |
 | Not ported | the retail update record (`TickInput` replaces it); profile and controller sign-in; XPP |
 
 ### Game engine and modes

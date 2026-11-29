@@ -353,7 +353,7 @@ impl Host for Glue {
             if let Err(e) = load_ready(&key, device, palettes, relight_requested, &finished)
                 && key.current()
             {
-                eprintln!("native-world: {} BSP {} at {:#010x}: not loaded ({e})", key.map, key.index, key.bsp);
+                logging::warn!(target: "native_world", "{} BSP {} at {:#010x}: not loaded ({e})", key.map, key.index, key.bsp);
             }
         });
         if let Err(error) = launched {
@@ -465,7 +465,7 @@ impl Glue {
         });
         if let Err(e) = launched {
             self.refreshing.store(false, Ordering::Release);
-            eprintln!("native-world: could not start the live edit refresh ({e}); the world reloads");
+            logging::warn!(target: "native_world", "could not start the live edit refresh ({e}); the world reloads");
             native_map_work::reload_bsp();
         }
     }
@@ -573,7 +573,7 @@ fn decode_pages<R: std::io::Read + std::io::Seek>(
 /// Edited shaders go first ([`refresh_shaders`]).
 fn refresh_world(key: &BspKey, ready: &Ready, edits: &[render_bridge::native_edits::Edit]) {
     let reload = |why: String| {
-        eprintln!("native-world: {} BSP {}: a live edit reloads the world ({why})", key.map, key.index);
+        logging::info!(target: "native_world", "{} BSP {}: a live edit reloads the world ({why})", key.map, key.index);
         native_map_work::reload_bsp();
     };
     let plan = refresh_plan(ready.bsp_tag, edits);
@@ -585,7 +585,7 @@ fn refresh_world(key: &BspKey, ready: &Ready, edits: &[render_bridge::native_edi
             gpu.discard_relight();
         }
         ready.relit.store(false, Ordering::Release);
-        eprintln!("native-world: {} BSP {}: live edit invalidates reconstructed pages, using retail", key.map, key.index);
+        logging::warn!(target: "native_world", "{} BSP {}: live edit invalidates reconstructed pages, using retail", key.map, key.index);
     }
     if let Some(why) = &plan.reload {
         return reload(why.clone());
@@ -654,8 +654,8 @@ fn refresh_world(key: &BspKey, ready: &Ready, edits: &[render_bridge::native_edi
     }
     for ((bitmap, image), pixels) in &decoded {
         if let Err(why) = gpu.rewrite_image(queue, *bitmap, *image, pixels) {
-            eprintln!(
-                "native-world: {} BSP {}: bitmap {:#010x} image {image} keeps its pixels until the map reloads ({why:?})",
+            logging::info!(
+                target: "native_world", "{} BSP {}: bitmap {:#010x} image {image} keeps its pixels until the map reloads ({why:?})",
                 key.map, key.index, bitmap.0
             );
         }
@@ -664,8 +664,8 @@ fn refresh_world(key: &BspKey, ready: &Ready, edits: &[render_bridge::native_edi
         match decoded {
             Ok(pixels) => {
                 if let Err(why) = gpu.rewrite_page(queue, *page, pixels) {
-                    eprintln!(
-                        "native-world: {} BSP {}: lightmap page {} palette {:?} keeps its pixels until the map reloads ({why:?})",
+                    logging::info!(
+                        target: "native_world", "{} BSP {}: lightmap page {} palette {:?} keeps its pixels until the map reloads ({why:?})",
                         key.map, key.index, page.page, page.palette
                     );
                 }
@@ -673,8 +673,8 @@ fn refresh_world(key: &BspKey, ready: &Ready, edits: &[render_bridge::native_edi
             // It did not decode at load either, or no longer does: the
             // the guest draws what used it.
             Err(why) if !gpu.page_textures(*page).is_empty() => {
-                eprintln!(
-                    "native-world: {} BSP {}: lightmap page {} palette {:?} does not decode ({why}); it keeps its pixels",
+                logging::warn!(
+                    target: "native_world", "{} BSP {}: lightmap page {} palette {:?} does not decode ({why}); it keeps its pixels",
                     key.map, key.index, page.page, page.palette
                 );
             }
@@ -683,8 +683,8 @@ fn refresh_world(key: &BspKey, ready: &Ready, edits: &[render_bridge::native_edi
     }
     for (bitmap, pixels) in &gels {
         if let Err(why) = gpu.rewrite_gel(device, queue, bitmap.0, pixels) {
-            eprintln!(
-                "native-world: {} BSP {}: gel {:#010x} keeps its pixels until the map reloads ({why:?})",
+            logging::info!(
+                target: "native_world", "{} BSP {}: gel {:#010x} keeps its pixels until the map reloads ({why:?})",
                 key.map, key.index, bitmap.0
             );
         }
@@ -835,8 +835,8 @@ fn refresh_shaders(key: &BspKey, ready: &Ready, tags: &[u32]) -> Result<(), Stri
     drop(guard);
     // Flush the writes before the next admitted draw.
     queue.submit([]);
-    eprintln!(
-        "native-world: {} BSP {}: a shader edit refreshed {} materials' constants and rebuilt {} ({} unchanged)",
+    logging::info!(
+        target: "native_world", "{} BSP {}: a shader edit refreshed {} materials' constants and rebuilt {} ({} unchanged)",
         key.map, key.index, done.constants.len(), done.rebuilt.len(), done.unchanged.len()
     );
     Ok(())
@@ -1303,19 +1303,19 @@ fn load_ready(
         log_coverage(&mut map, &world, &layer3.shaders, &native, &refused, prepared_parts.len());
         let placed = world.draws.iter().filter(|d| native.contains(&d.material) && matches!(d.owner, Owner::Instance(_)));
         let (with, without) = placed.fold((0, 0), |(w, wo), d| if accepts(d) { (w + 1, wo) } else { (w, wo + 1) });
-        eprintln!(
-            "native-world: {with} instanced-geometry parts draw natively with their rigid programs (the placement's rows in c[50..52] per draw, as 0x0004d830 uploads them); the guest keeps {without} of native materials without one"
+        logging::info!(
+            target: "native_world", "{with} instanced-geometry parts draw natively with their rigid programs (the placement's rows in c[50..52] per draw, as 0x0004d830 uploads them); the guest keeps {without} of native materials without one"
         );
         for (why, ms) in &rigid_refused {
             let parts = world.draws.iter().filter(|d| ms.contains(&d.material) && matches!(d.owner, Owner::Instance(_))).count();
-            eprintln!("native-world: the guest keeps the placements of {} materials ({parts} parts): {why}", ms.len());
+            logging::info!(target: "native_world", "the guest keeps the placements of {} materials ({parts} parts): {why}", ms.len());
         }
         if !palettized.is_empty() {
             // The materials whose look depends on a device palette (the
             // bump maps' normals): the ones to compare first in an A/B.
             let parts = world.draws.iter().filter(|d| palettized.contains(&d.material)).count();
-            eprintln!(
-                "native-world: {} native materials ({parts} parts) sample a palettized stage bitmap (P8 bump or P8) through the device's stage palette: {:?}",
+            logging::info!(
+                target: "native_world", "{} native materials ({parts} parts) sample a palettized stage bitmap (P8 bump or P8) through the device's stage palette: {:?}",
                 palettized.len(),
                 palettized
             );
@@ -1359,13 +1359,13 @@ fn load_ready(
                     Ok(true)
                 });
             match loaded {
-                Ok(true) => eprintln!("native-world: {} BSP {}: both reconstructed display lightmaps ready", key.map, key.index),
+                Ok(true) => logging::info!(target: "native_world", "{} BSP {}: both reconstructed display lightmaps ready", key.map, key.index),
                 Ok(false) => {},
-                Err(why) => eprintln!("native-world: {} BSP {}: using retail lightmaps ({why})", key.map, key.index),
+                Err(why) => logging::info!(target: "native_world", "{} BSP {}: using retail lightmaps ({why})", key.map, key.index),
             }
         }
-        eprintln!(
-            "native-world: {} BSP {} at {:#010x}: {} of {} materials native; {} draws in {} batches, {} parts, in {:.1} s; {} BSP material slots, {} geometry sections skipped; top material rejections: {:?}",
+        logging::warn!(
+            target: "native_world", "{} BSP {} at {:#010x}: {} of {} materials native; {} draws in {} batches, {} parts, in {:.1} s; {} BSP material slots, {} geometry sections skipped; top material rejections: {:?}",
             key.map, key.index, key.bsp, native.len(), declared, world.draws.len(), world.batches.len(), parts.len(),
             started.elapsed().as_secs_f32(), shaders.len(), failed_sections, top_rejections(&refused),
         );
@@ -1542,8 +1542,8 @@ fn log_coverage<R: std::io::Read + std::io::Seek>(
     }
     let count = |ms: &[u16]| ms.iter().map(|m| parts.get(m).copied().unwrap_or(0)).sum::<usize>();
     let materials = world.materials();
-    eprintln!(
-        "native-world: {} of {} materials draw natively with their own programs ({} of {} parts); {} stay on the guest for {} reasons",
+    logging::info!(
+        target: "native_world", "{} of {} materials draw natively with their own programs ({} of {} parts); {} stay on the guest for {} reasons",
         native.len(),
         materials.len(),
         drawn_parts,
@@ -1559,7 +1559,7 @@ fn log_coverage<R: std::io::Read + std::io::Seek>(
             .and_then(|&m| shaders.get(usize::from(m)))
             .and_then(|&s| map.tag(s).ok().and_then(|t| t.name.clone()))
             .unwrap_or_default();
-        eprintln!("native-world: the guest keeps {} materials ({n} parts): {why}; e.g. {example}", ms.len());
+        logging::info!(target: "native_world", "the guest keeps {} materials ({n} parts): {why}; e.g. {example}", ms.len());
     }
 }
 
@@ -1787,7 +1787,7 @@ fn material_programs<R: std::io::Read + std::io::Seek>(
                 }
                 if hooks::native_verbose() {
                     for (why, count) in reasons {
-                        eprintln!("native-world: material {m} leaves {count} parts to the guest: {why}");
+                        logging::info!(target: "native_world", "material {m} leaves {count} parts to the guest: {why}");
                     }
                 }
                 programs.insert(m, p);

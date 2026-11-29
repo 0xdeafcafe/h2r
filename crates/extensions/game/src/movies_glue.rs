@@ -269,9 +269,9 @@ pub fn install(
     let mut mode = bink_hle::Mode::Skip;
     rt.edit_dispatch(|d| mode = bink_hle::register(d, &hle).0);
     if mode == bink_hle::Mode::Playback && !selection.is_playback() {
-        eprintln!("movies: playback (preparing {ATTRACT_NAME} from disc)");
+        logging::info!(target: "movies", "playback (preparing {ATTRACT_NAME} from disc)");
     } else {
-        eprintln!("movies: {selection}");
+        logging::info!(target: "movies", "{selection}");
     }
     let attract = crate::attract::Attract::new(Arc::clone(&hle), asset);
     (mode, hle, attract)
@@ -297,7 +297,7 @@ pub fn install(
         bink_hle::register_skip(d, &hle);
     });
     let reason = why_off.unwrap_or("movie playback disabled at build time");
-    eprintln!("movies: skip ({reason})");
+    logging::info!(target: "movies", "skip ({reason})");
     let asset = AttractAsset::new(AssetStatus::Unavailable(reason.into()));
     let attract = crate::attract::Attract::new(Arc::clone(&hle), asset);
     (bink_hle::Mode::Skip, hle, attract)

@@ -305,7 +305,7 @@ pub fn spawn(
             match indexer.add_map(&file, cache_slot) {
                 Ok(Some(r)) => install(r),
                 Ok(None) => {}
-                Err(e) => eprintln!("pad speaker: not indexed: {e}"),
+                Err(e) => logging::info!(target: "pad_speaker", "not indexed: {e}"),
             }
         }
     })

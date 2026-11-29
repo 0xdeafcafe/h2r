@@ -223,7 +223,7 @@ fn sprites_call(cpu: &mut runtime::CpuAbi, ctx: &mut runtime::ExecCtx, _: u32) -
         let mem = rt.memory();
         let made = sprite_call(&*mem, cpu.esp, cpu.ecx).and_then(|call| sprites(&*mem, &call)).and_then(|b| push(&*mem, b));
         if let Err(cause) = made {
-            unimplemented!("light volume sprites: {cause}");
+            crate::gap::once(format_args!("light volume sprites: {cause}"));
         }
     }
     // AL: the bitmap bound (`0x0004fe06`..`0x0004fe0b`).
@@ -242,7 +242,7 @@ pub(crate) fn build(b: &mut Builder) {
                 let mem = rt.memory();
                 let made = reflection(&*mem, c.cpu.esp, c.cpu.ebx, c.cpu.edi).and_then(|b| push(&*mem, vec![b]));
                 if let Err(cause) = made {
-                    unimplemented!("flare reflection: {cause}");
+                    crate::gap::once(format_args!("flare reflection: {cause}"));
                 }
             }
             // As the guest leaves them past its state writes

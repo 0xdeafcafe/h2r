@@ -187,7 +187,7 @@ pub async fn open_remote(cx: &Cx, ask: &Ask) -> anyhow::Result<()> {
             slot,
             row,
         }) {
-            eprintln!("rules: player {player}'s pick of picker {slot} is not carried: the outbox is full");
+            logging::warn!(target: "rules", "player {player}'s pick of picker {slot} is not carried: the outbox is full");
         }
         remote_reported();
         format!("rules pick: player {player} picked row {row} of picker {slot}, sent upstream")
@@ -376,7 +376,7 @@ pub async fn client_tick(cx: &Cx, tick: u32) {
     if let Some(ask) = ask
         && let Err(error) = open_remote(cx, &ask).await
     {
-        eprintln!("rules: player {}'s picker did not open: {error}", ask.player);
+        logging::warn!(target: "rules", "player {}'s picker did not open: {error}", ask.player);
     }
 }
 

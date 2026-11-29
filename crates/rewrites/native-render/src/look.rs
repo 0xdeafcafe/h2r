@@ -396,7 +396,7 @@ fn look_with_engine(
                 bitmap: rasterizer.ok_or(Refusal::EngineTexture(id))?, image: rasterizer_image(id),
             },
             // The other ids are the layer path's to supply
-            // ([`crate::screen_look::bound`]); a null table entry panics.
+            // ([`crate::screen_look::bound`]); a null table entry is logged once.
             Some(TextureSource::Engine(id)) => {
                 let _ = crate::screen_look::engine_texture(id);
                 return Err(Refusal::EngineTexture(id));

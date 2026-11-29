@@ -863,8 +863,8 @@ fn finish_scan(key: ScanKey, found: Result<Scanned, String>) {
     let here = s.current.as_ref() == Some(&key);
     match found {
         Ok(Scanned { spots, room }) => {
-            eprintln!(
-                "superbounce: {} spots on {} (BSP {})",
+            logging::info!(
+                target: "superbounce", "{} spots on {} (BSP {})",
                 spots.len(),
                 key.map,
                 key.bsp
@@ -875,8 +875,8 @@ fn finish_scan(key: ScanKey, found: Result<Scanned, String>) {
             // the practising bots with no spot to go to. This scan is the
             // same scanner's, so it serves them until the worker's arrives.
             if !bots::spots::has_scan(&key.map) {
-                eprintln!(
-                    "superbounce: {} spots on {} given to the bots (no nav scan)",
+                logging::info!(
+                    target: "superbounce", "{} spots on {} given to the bots (no nav scan)",
                     spots.len(),
                     key.map
                 );
@@ -895,8 +895,8 @@ fn finish_scan(key: ScanKey, found: Result<Scanned, String>) {
             }
         }
         Err(why) => {
-            eprintln!(
-                "superbounce: no spots on {} (BSP {}): {why}",
+            logging::info!(
+                target: "superbounce", "no spots on {} (BSP {}): {why}",
                 key.map, key.bsp
             );
             if here {

@@ -128,7 +128,8 @@ pub trait Stage: Send {
     /// mirrored view `view`, whose winding is reversed (the camera's basis
     /// is mirrored), so a stage draws with its cull's winding turned.
     fn record_mirrored(&mut self, _t: &ExternalAttachments, _view: &ViewInputs) -> StageWork {
-        unimplemented!("stage {}: it does not draw in the ocean's mirror", self.name())
+        logging::error_once!(target: "native_render", "stage {}: it does not draw in the ocean's mirror; it draws nothing there", self.name());
+        StageWork::Encoded(ExternalEncoded { ranges: 0, draws: 0, passes: 0, commands: Box::new(|_| {}) })
     }
 }
 

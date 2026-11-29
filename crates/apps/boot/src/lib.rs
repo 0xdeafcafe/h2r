@@ -112,6 +112,7 @@ pub fn image_entries() -> impl Iterator<Item = u32> {
 /// Map the image, attach the kernel, register the generated module and run
 /// the entry thread.
 pub fn run(xbe_bytes: &[u8], dylib: &Path, opts: &RunOpts) -> Result<RunReport> {
+    logging::init();
     run_hosted(xbe_bytes, dylib, opts, Host::default())
 }
 

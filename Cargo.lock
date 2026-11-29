@@ -71,6 +71,7 @@ dependencies = [
  "lifted",
  "live-proto",
  "live-telemetry",
+ "logging",
  "map",
  "mem-watch",
  "png",
@@ -87,6 +88,8 @@ dependencies = [
  "snapshot",
  "tags",
  "timeline",
+ "tracing",
+ "tracing-subscriber",
  "xapi",
 ]
 
@@ -709,6 +712,7 @@ dependencies = [
  "live-proto",
  "live-telemetry",
  "lockstep",
+ "logging",
  "map",
  "movies",
  "native-render",
@@ -1070,6 +1074,7 @@ dependencies = [
  "live-proto",
  "live-server",
  "lockstep",
+ "logging",
  "map",
  "mem-watch",
  "movies",
@@ -2547,6 +2552,7 @@ dependencies = [
  "live-proto",
  "live-telemetry",
  "lockstep",
+ "logging",
  "map",
  "mem-watch",
  "movies",
@@ -4241,6 +4247,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
+name = "logging"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "lsp-server"
 version = "0.7.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4541,6 +4557,7 @@ dependencies = [
  "ir",
  "lift",
  "lifted",
+ "logging",
  "map",
  "mem-watch",
  "pollster",
@@ -5904,6 +5921,7 @@ dependencies = [
  "frame-types",
  "guest-layout",
  "hooks",
+ "logging",
  "native-render",
  "runtime",
  "runtime-test-probe",
@@ -6429,6 +6447,7 @@ dependencies = [
  "frame-scene",
  "guest-layout",
  "hud-kit-core",
+ "logging",
  "sim-objects",
  "sim-state",
 ]

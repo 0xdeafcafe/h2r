@@ -614,7 +614,7 @@ impl Feature for Driver {
                                 UiStep::Open(screen) => {
                                     let result = open(&cx, screen).await;
                                     if let Err(e) = &result {
-                                        eprintln!("lab takeover: opening the dialog: {e}");
+                                        logging::info!(target: "lab_takeover", "opening the dialog: {e}");
                                     }
                                     if let Some(p) = dialog.prompt().as_mut() {
                                         match result.unwrap_or(0) {
@@ -633,7 +633,7 @@ impl Feature for Driver {
                                 }
                                 UiStep::Close(screen) => {
                                     if let Err(e) = ui_kit::dialog_tag::close(&cx, screen).await {
-                                        eprintln!("lab takeover: closing the dialog: {e}");
+                                        logging::info!(target: "lab_takeover", "closing the dialog: {e}");
                                         if let Some(pause) = dialog.close(screen) {
                                             cx.write(|m| pause.release(m));
                                         }

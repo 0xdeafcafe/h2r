@@ -22,6 +22,8 @@ tags.workspace = true
 engine = { path = "../engine", features = ["runtime-glue"] }
 guest-layout = { path = "../../hooking/guest-layout" }
 timeline = { path = "../../runtime/timeline" }
+# Structured logging (docs/runtime/logging.md).
+logging.workspace = true
 # The world skip and camera read (pure: no GPU, no map reader).
 native-render = { path = "../native-render", default-features = false, optional = true }
 # The frame step's scene (docs/graphics/framescene.md).

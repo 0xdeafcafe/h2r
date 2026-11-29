@@ -775,6 +775,13 @@ fn bitmap(
     )
 }
 
+/// A glyph's shadow offset, in canvas (guest) pixels down and right: the
+/// advance scale, so 1 for a layout at scale 1 (retail's one 480p pixel).
+/// It is not a device distance: the overlay's pixels scale with the window.
+fn shadow_lift(scale: f32) -> f32 {
+    scale
+}
+
 fn widget(overlay: &mut Overlay, text: &dyn UiText, w: &UiWidget) -> Result<Option<u32>, String> {
     let rect = widget_rect(w);
     let all = ClipRect::full(overlay.size);
@@ -825,7 +832,7 @@ fn widget(overlay: &mut Overlay, text: &dyn UiText, w: &UiWidget) -> Result<Opti
                 // The glyph callback clips a glyph first, then draws its
                 // shadow moved by the advance scale (`0x0001f530`)
                 // followed immediately by its face.
-                let lift = layout.scale;
+                let lift = shadow_lift(layout.scale);
                 let [x0, y0, x1, y1] = rect;
                 let shadow_clip = clip_of([x0.max(0.0) + lift, y0.max(0.0) + lift,
                     x1.min(overlay.size[0] as f32) + lift, y1.min(overlay.size[1] as f32) + lift]);
@@ -1189,6 +1196,28 @@ mod tests {
             assert_eq!(pair[0].clip.x, pair[1].clip.x + 1);
             assert_eq!(pair[0].color, [0.0, 0.0, 0.0, 1.0]);
             assert_eq!(pair[1].color, [1.0; 4]);
+        }
+    }
+
+    #[test]
+    fn the_shadow_offset_is_the_layout_scale_in_canvas_pixels_and_drawn_once_per_glyph() {
+        for scale in [1.0f32, 2.0] {
+            let mut label = w(6, 0.0, 0);
+            label.content = UiContent::Text {
+                font: 1,
+                text: vec![61],
+                justify: Justify::Left,
+                color: [1.0; 4],
+                shadow: true,
+                layout: TextLayout { scale, ..TextLayout::default() },
+            };
+            let frame = UiFrame { draws: vec![UiDraw::Screen(UiScreen { backdrop: None, widgets: vec![label] })] };
+            let mut o = Overlay::default();
+            let notes: Vec<_> = draw_list(&frame, &Cells, &mut o).into_iter().filter_map(|l| l.note).collect();
+            assert_eq!(o.items.len(), 2, "one shadow and one face per glyph at scale {scale}: {notes:?}");
+            let (shadow, face) = (o.glyphs_of(&o.items[0])[0], o.glyphs_of(&o.items[1])[0]);
+            assert_eq!(shadow.rect, face.rect.map(|edge| edge + scale));
+            assert_eq!(shadow_lift(scale), scale);
         }
     }
 

@@ -226,7 +226,7 @@ A text widget takes the bitmap widget's rules:
 | Text | `Host::rust_hud_text`: runs over the host's glyph pages (`OverlayTexture::Glyphs`) by the shader's words, the quad's colour as diffuse (`hud_native::build_text`, `hud_overlay::place_text`). The shader is proven on the guest's glyph captures (`hud_native::check_text`: words, state, stages). The string draw is Rust's ([strings](#strings)) |
 | Screen effect | `native_hud::screen_call`: the globals the body writes (`walk::screen_globals`), the values, the 3 by 3 grid and the call's words on free stack below the hook's (`walk::call_frame`), then `native_post::screen_effect` with no guest call. The post draws the effect ([native-post-hud.md](native-post-hud.md)) |
 
-Text gaps, logged once by name and drawn as nothing: a name that is not read (`name`), a number whose input is not read or is past an `i32` (`number`), a string the lookup cannot read (`string: language not read`, `tables`, `utf8`, `plane`) or with a token whose body is not ported or whose reads fault (`string: token hopper_name (0xe43a) not read`, named by the glyph table: the hopper, map, coop, network and title tokens, and `countdown` in a pregame lobby), each with the widget's address, flags and string ID, one the fonts do not shape (`shape`: `menu_text::shape`'s characters and the button glyphs), a font byte past 1 (`font`), a colour outside 0..1 (`colour`), no host fonts (`text_fonts`). The font renderer's own state (`0x004e73a0`..) is not written by a Rust-drawn string (**S**: every string draw sets it first).
+Text gaps, logged once by name and drawn as nothing: a name that is not read (`name`), a number whose input is not read or is past an `i32` (`number`), a string the lookup cannot read (`string: language not read`, `tables`, `utf8`, `plane`) or with a token whose body is not ported or whose reads fault (`string: token hopper_name (0xe43a) not read`, named by the glyph table: the hopper, map, coop, network and title tokens), each with the widget's address, flags and string ID, one the fonts do not shape (`shape`: `menu_text::shape`'s characters and the button glyphs), a font byte past 1 (`font`), a colour outside 0..1 (`colour`), no host fonts (`text_fonts`). The font renderer's own state (`0x004e73a0`..) is not written by a Rust-drawn string (**S**: every string draw sets it first).
 
 The string draw's changes (`0x0022d2ee`) are `hud_overlay::substituted`:
 
@@ -391,6 +391,8 @@ A HUD item the overlay does not draw keeps its guest draw and is counted `scene_
 
 The overlay's text runs sample glyph pages (`native_render::overlay::GlyphPages`, one per engine font), which the host fills from the disc's fonts as the game serves them.
 
+Menu text path: `render_bridge::native_hud::ui_overlay` reads the widget, `scene_extract::ui` shapes it (`UiText`, `game::hud_overlay::menu_text`) and pushes each glyph's shadow then its face as text runs (`OverlayMaterial::text`). The shadow is the face in black at the run's alpha, moved by the layout scale in canvas pixels (1 at scale 1, `scene_extract::ui::shadow_lift`), so it grows with the window like the face and is drawn once per glyph. The pages are rasterised at the whole scale above the window's (`hud_overlay::atlas_for`: 4x for a 3.5x window), so the text material samples them linearly (`Sampler { point: false }`); a plain glyph's page border is transparent white, so a filtered edge keeps the run colour.
+
 | Symbol | Role |
 |---|---|
 | `game::hud_overlay::fonts` | reads `font_table.txt` and each font file it names once, through the VFS (the game's font rewrites applied), and shares them: engine font N is line N of the table. It reads the Latin table, not the `font_table_{cht,jpn,kor}.txt` of a CJK language |
@@ -401,7 +403,7 @@ The overlay's text runs sample glyph pages (`native_render::overlay::GlyphPages`
 
 `fill_glyphs` decodes, for each engine font and glyph index not in its page, the glyph from the font (`font::Font::glyph_by_index`) and writes its ARGB4444 alpha times 17 as coverage, under white (`GlyphPages::insert`) or, for a glyph with a pixel that is not white (a button, a medal), under each pixel's colour, each nibble times 17 (`GlyphPages::insert_rgba`). A glyph already in a page is not decoded again, so a list filled again adds nothing and `Ok(())` says the list can draw. The first glyph the fonts do not give is the error (no such font, a bad record, no room in the page). A run whose glyph is missing at plan time is dropped and counted `native_ui_overlay_refused_glyph`; the rest of the list draws.
 
-A text run's combiner (`Combiner::TextureAlpha`) samples coverage alone, so a coloured glyph in a menu's run draws in the run's colour. A HUD string drawn through its shader samples the page's colours.
+A text run's combiner (`Combiner::Texture`) multiplies the page texel by the run's colour: a plain glyph's texels are white, so it draws in the run's colour with its coverage, and a coloured glyph (a button, a medal) keeps its own colours. A HUD string drawn through its shader samples the page's colours.
 
 ## Not verified
 

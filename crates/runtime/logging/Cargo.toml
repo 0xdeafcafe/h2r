@@ -1,0 +1,15 @@
+[package]
+name = "logging"
+description = "Structured logging: tracing with H2_LOG levels, a bounded ring for the agent API, an optional JSON lines file (docs/runtime/logging.md)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+tracing.workspace = true
+tracing-subscriber.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

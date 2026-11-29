@@ -443,7 +443,7 @@ impl Theater {
             return Some(sync.clone());
         }
         let sync = live_hle::films::sync::Sync::start(data, server, by, location.live.clone())
-            .inspect_err(|e| eprintln!("film library: {e}"))
+            .inspect_err(|e| logging::info!(target: "film_library", "{e}"))
             .ok()?;
         accounts.insert(by, sync.clone());
         Some(sync)

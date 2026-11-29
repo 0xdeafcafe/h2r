@@ -270,6 +270,13 @@ pub trait Rows: Send + Sync {
     fn hide_empty_pane_texts(&self) -> bool {
         false
     }
+    /// The text of string id `id` when it never changes in memory and the
+    /// class owns it: written into the row's text widget after the string
+    /// lookup has had its turn ([`draw_literals`]), so a row shows its text
+    /// where the lookup does not answer our ids.
+    fn text(&self, _id: u32) -> Option<String> {
+        None
+    }
     /// The string id of the class's panel text `i` ([`ListClass::panel`]):
     /// set when the screen opens and again whenever the description is;
     /// `None` leaves it empty.
@@ -1483,6 +1490,14 @@ impl Rows for ModelRows {
             .map(|r| self.model.texts(r).to_vec())
             .unwrap_or_default()
     }
+    fn text(&self, id: u32) -> Option<String> {
+        // The Resolution value's slot is rewritten in memory
+        // (`Model::resolution_write`): the lookup answers it.
+        self.model
+            .text(id)
+            .filter(|t| !t.is_empty() && *t != crate::video_screen::resolution::VALUE_SLOT)
+            .map(str::to_owned)
+    }
     fn live_text(&self) -> LiveText {
         if self.screen == crate::video_screen::SCREEN {
             return LiveText {
@@ -2087,6 +2102,35 @@ pub async fn draw_texts(cx: &Cx, item: u32, texts: Vec<(u32, u32)>) -> Result<()
     Ok(())
 }
 
+/// The `(text index, text)` of each of `texts` that `rows` owns the text of.
+fn literal_texts(rows: &dyn Rows, texts: &[(u32, u32)]) -> Vec<(u32, String)> {
+    texts
+        .iter()
+        .filter_map(|(index, id)| Some((*index, rows.text(*id)?)))
+        .collect()
+}
+
+/// Writes each text into the buffer of the item's text widget of that index
+/// ([`write_literal`]), after [`draw_texts`]. The native text draw reads
+/// that buffer, which `TEXT_SET` fills through the string lookup; where the
+/// lookup does not answer our ids the label would stay empty.
+pub async fn draw_literals(cx: &Cx, item: u32, texts: Vec<(u32, String)>) -> Result<(), EntryError> {
+    for (index, text) in texts {
+        let widget = cx
+            .call(
+                GuestCall::new(points::ITEM_TEXT.base)
+                    .ecx(item)
+                    .args([6, index, 0]),
+            )
+            .await?
+            .eax;
+        if widget != 0 {
+            cx.write(|m| write_literal(m, widget, &text))?;
+        }
+    }
+    Ok(())
+}
+
 /// The player mask of a list callback whose first argument is the player
 /// chain (`[[chain]]+4` the local player index): `1 << index`, or `None`
 /// past the four local players.
@@ -2107,18 +2151,18 @@ pub async fn open(cx: &Cx, chain: u32, screen: &str) -> Result<(), EntryError> {
         screen
     };
     let Some(loader) = loader_of(screen) else {
-        eprintln!("ui: {screen} is not a screen of ours (or its class is off); not opened");
+        logging::warn!(target: "ui", "{screen} is not a screen of ours (or its class is off); not opened");
         return Ok(());
     };
     let Some(mask) = cx.read(|m| player_mask(m, chain))? else {
-        eprintln!("ui: no local player for the press; {screen} not opened");
+        logging::warn!(target: "ui", "no local player for the press; {screen} not opened");
         return Ok(());
     };
     if let Some(d) = crate::ui_kit::dialog_tag::by_loader(loader) {
-        eprintln!("ui: opening {screen} over the screen beneath (the dialogs' window)");
+        logging::debug!(target: "ui", "opening {screen} over the screen beneath (the dialogs' window)");
         return crate::ui_kit::dialog_tag::open_over(cx, &d, mask).await;
     }
-    eprintln!("ui: opening {screen}");
+    logging::debug!(target: "ui", "opening {screen}");
     cx.call(GuestCall::new(points::OPEN_SCREEN.base).args([mask, loader]))
         .await?;
     Ok(())
@@ -2130,7 +2174,7 @@ pub async fn open(cx: &Cx, chain: u32, screen: &str) -> Result<(), EntryError> {
 /// `crate::skulls_mp::open_request`). Says why when it cannot.
 pub async fn push(cx: &Cx, chain: u32, over: u32, screen: &str) -> Result<(), EntryError> {
     let Some(loader) = loader_of(screen) else {
-        eprintln!("ui: {screen} is not a screen of ours (or its class is off); not opened");
+        logging::warn!(target: "ui", "{screen} is not a screen of ours (or its class is off); not opened");
         return Ok(());
     };
     push_loader(cx, chain, over, loader).await
@@ -2140,7 +2184,7 @@ pub async fn push(cx: &Cx, chain: u32, over: u32, screen: &str) -> Result<(), En
 /// native loaders as well as our own list classes.
 pub(crate) async fn push_loader(cx: &Cx, chain: u32, over: u32, loader: u32) -> Result<(), EntryError> {
     let Some(mask) = cx.read(|m| player_mask(m, chain))? else {
-        eprintln!("ui: no local player for the press; loader {loader:#x} not opened");
+        logging::warn!(target: "ui", "no local player for the press; loader {loader:#x} not opened");
         return Ok(());
     };
     if let Some(d) = crate::ui_kit::dialog_tag::by_loader(loader) {
@@ -2148,7 +2192,7 @@ pub(crate) async fn push_loader(cx: &Cx, chain: u32, over: u32, loader: u32) -> 
     }
     let request_at = PUSH_REQUEST.load(Ordering::SeqCst);
     if request_at == 0 {
-        eprintln!("ui: no request memory yet; loader {loader:#x} not opened");
+        logging::warn!(target: "ui", "no request memory yet; loader {loader:#x} not opened");
         return Ok(());
     }
     push_to_stack(cx, over, mask as u16, loader, request_at).await
@@ -2163,7 +2207,7 @@ async fn push_to_stack(
 ) -> Result<(), EntryError> {
     let (window, slot) = crate::ui_kit::lifecycle::window_slot(cx, over)?;
     let request = crate::skulls_mp::open_request(mask, window, slot, loader);
-    eprintln!("ui: opening loader {loader:#x} on window {window}, slot {slot}");
+    logging::debug!(target: "ui", "opening loader {loader:#x} on window {window}, slot {slot}");
     cx.write(|m| m.write(request_at, &request))?;
     cx.call(GuestCall::new(loader).args([request_at])).await?;
     Ok(())
@@ -2266,7 +2310,9 @@ pub async fn row_text(
         None => texts,
     };
     cx.write(|m| rows.write_texts(m))?;
+    let literal = literal_texts(rows.as_ref(), &texts);
     draw_texts(&cx, item, texts).await?;
+    draw_literals(&cx, item, literal).await?;
     if let Some(shown) = shown {
         let list = cx.entry().ecx;
         let screen = list.wrapping_sub(ui::LIST);
@@ -2570,17 +2616,17 @@ pub const OPEN_PAGE: u32 = 0x002c_83e6;
 /// `over`.
 pub async fn open_page(cx: &Cx, chain: u32, over: u32, page: u32) -> Result<(), EntryError> {
     let Some(mask) = cx.read(|m| player_mask(m, chain))? else {
-        eprintln!("ui: no local player for the press; page {page:#x} not opened");
+        logging::warn!(target: "ui", "no local player for the press; page {page:#x} not opened");
         return Ok(());
     };
     // The `goof` that holds the page is the main menu map's: a game's maps
     // have none (docs/game/adding-ui.md, "Open a settings page from a row").
     if cx.read(ingame).unwrap_or(false) {
-        eprintln!("ui: page {page:#x} is in the main menu's map; not opened in a game");
+        logging::warn!(target: "ui", "page {page:#x} is in the main menu's map; not opened in a game");
         return Ok(());
     }
     let (window, slot) = crate::ui_kit::lifecycle::window_slot(cx, over)?;
-    eprintln!("ui: opening page {page:#x} on window {window}, slot {slot}");
+    logging::debug!(target: "ui", "opening page {page:#x} on window {window}, slot {slot}");
     cx.call(GuestCall::new(OPEN_PAGE).args([page, window, slot, mask])).await?;
     Ok(())
 }
@@ -2594,7 +2640,7 @@ pub async fn open_retail(
     loader: u32,
 ) -> Result<(), EntryError> {
     let Some(mask) = cx.read(|m| player_mask(m, chain))? else {
-        eprintln!("ui: no local player for the press; screen {loader:#x} not opened");
+        logging::warn!(target: "ui", "no local player for the press; screen {loader:#x} not opened");
         return Ok(());
     };
     for (addr, args) in calls {
@@ -4147,6 +4193,62 @@ mod tests {
         run.guest.read(at, &mut bytes).unwrap();
         assert_eq!(&bytes[..want.len()], want.as_bytes());
         assert_eq!(bytes[want.len()], 0);
+    }
+
+    /// A Video row's label reaches the buffer the native text draw reads
+    /// (`ui_overlay`'s `string`: the text widget's own, at `+0x74 + 0x44`)
+    /// through `row_text`, the draw's path, though the string lookup behind
+    /// `TEXT_SET` (stubbed here as answering nothing) leaves it empty.
+    #[test]
+    fn a_video_rows_label_is_in_the_text_widgets_buffer() {
+        const ITEM: u32 = 0x0060_0000;
+        const WIDGETS: u32 = 0x0070_0000;
+        let at = |index: u32| WIDGETS + index * 0x200;
+        let m = model();
+        let mut g = guest();
+        g.put_u32(STACK + 4, ITEM).put_u32(STACK + 8, 0);
+        g.map(ITEM, Item::SIZE).map(WIDGETS, 0x1000);
+        for index in 0..2 {
+            g.put_u32(at(index) + 0x74, LONG_TEXT_VTABLE);
+        }
+        Item::at(ITEM)
+            .set_row(&mut g, Some(DatumHandle::new(0x8001, 1)))
+            .unwrap();
+        let f = {
+            let m = Arc::clone(&m);
+            move |cx| -> EntryFuture {
+                Box::pin(row_text(
+                    cx,
+                    Arc::new(ModelRows {
+                        model: Arc::clone(&m),
+                        screen: video_screen::SCREEN,
+                    }),
+                    None,
+                    None,
+                ))
+            }
+        };
+        let regs = Regs {
+            esp: STACK,
+            ..Default::default()
+        };
+        let run = testing::run(&f, g, regs, |c, _| Regs {
+            eax: if c.target == points::ITEM_TEXT.base { at(c.args[1]) } else { 0 },
+            ..Default::default()
+        });
+        assert_eq!(run.result, Ok(Ret::new(0, 8)));
+        let read = |index: u32| {
+            let mut b = [0u8; 0x40];
+            run.guest.read(at(index) + 0x74 + 0x44, &mut b).unwrap();
+            let units: Vec<u16> = b
+                .chunks(2)
+                .map(|c| u16::from_le_bytes([c[0], c[1]]))
+                .take_while(|u| *u != 0)
+                .collect();
+            String::from_utf16(&units).unwrap()
+        };
+        assert_eq!(read(0), "Frame Rate");
+        assert_eq!(read(1), "30");
     }
 
     /// A row's line keeps its id while its text stays, and takes the

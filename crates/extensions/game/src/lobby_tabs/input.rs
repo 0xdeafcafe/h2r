@@ -73,7 +73,7 @@ pub fn press(c: &mut Call, store: Option<Arc<Store>>) -> Result<Flow, GuestFault
         }
         let Some(shown) = header::shown_now(&*mem) else {
             if !UNREAD.swap(true, Ordering::Relaxed) {
-                eprintln!("lobby tabs: X with the lobby's session unreadable: left to retail");
+                logging::warn!(target: "lobby_tabs", "X with the lobby's session unreadable: left to retail");
             }
             return Ok(Flow::Continue);
         };
@@ -95,8 +95,8 @@ pub fn press(c: &mut Call, store: Option<Arc<Store>>) -> Result<Flow, GuestFault
     let request_at = REQUEST.load(Ordering::SeqCst);
     let (Some(player), Some((window, slot)), Some(loader)) = (player, stack, loader) else {
         if !NO_PICKER.swap(true, Ordering::Relaxed) {
-            eprintln!(
-                "lobby tabs: the GAME MODE picker not opened (player {player:?}, stack {stack:?}, picker {})",
+            logging::warn!(
+                target: "lobby_tabs", "the GAME MODE picker not opened (player {player:?}, stack {stack:?}, picker {})",
                 if loader.is_some() { "on" } else { "off" }
             );
         }
@@ -105,7 +105,7 @@ pub fn press(c: &mut Call, store: Option<Arc<Store>>) -> Result<Flow, GuestFault
     if request_at == 0 {
         return Ok(Flow::Continue);
     }
-    eprintln!("lobby tabs: opening the GAME MODE picker (player {player}) on window {window}, slot {slot}");
+    logging::info!(target: "lobby_tabs", "opening the GAME MODE picker (player {player}) on window {window}, slot {slot}");
     let request = crate::skulls_mp::open_request(1 << player, window, slot, loader);
     c.answer_async(move |cx| -> EntryFuture {
         Box::pin(async move {

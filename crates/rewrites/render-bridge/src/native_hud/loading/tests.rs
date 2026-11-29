@@ -374,3 +374,31 @@ fn a_pass_the_host_cannot_place_is_a_named_gap_not_a_panic() {
     assert!(!crate::gap::once("loading screen: no overlay host"), "named");
     assert_eq!(mem.u8(STARTED).unwrap(), 0, "the first-frame byte is cleared as the guest does");
 }
+
+fn count(name: &str) -> u64 {
+    counters().find(|(k, _)| k == name).unwrap_or_else(|| panic!("{name} is reported, zero or not")).1
+}
+
+#[test]
+fn every_loading_counter_reaches_render_scene_zero_or_not_and_counts_each_path() {
+    // `render.scene` chains `counters()`: every name is there before any frame.
+    let names: Vec<_> = counters().map(|(k, _)| k).collect();
+    assert_eq!(names.len(), NAMES.len());
+    for want in ["native_ui_loading_outside_frames", "native_ui_loading_loop_frames", "native_ui_loading_frames"] {
+        assert!(names.iter().any(|k| k == want), "{want}");
+    }
+    let (outside, loop_, frames, inactive) = (
+        count("native_ui_loading_outside_frames"),
+        count("native_ui_loading_loop_frames"),
+        count("native_ui_loading_frames"),
+        count("native_ui_loading_skipped_inactive"),
+    );
+    note_outside();
+    note_loop();
+    draw(&mut loaded()).unwrap();
+    draw(&mut memory()).unwrap();
+    assert!(count("native_ui_loading_outside_frames") > outside, "the outside view");
+    assert!(count("native_ui_loading_loop_frames") > loop_, "the map load's loop view");
+    assert!(count("native_ui_loading_frames") > frames, "a frame with the byte set");
+    assert!(count("native_ui_loading_skipped_inactive") > inactive, "a frame with it clear");
+}

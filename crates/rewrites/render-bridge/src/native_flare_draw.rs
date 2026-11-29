@@ -106,7 +106,8 @@ fn glow_call(cpu: &mut runtime::CpuAbi, ctx: &mut runtime::ExecCtx, addr: u32) -
     let esp = cpu.esp;
     let caller = rt.memory().u32(esp).ok();
     if caller != Some(LATE_RETURN) {
-        unimplemented!("flare draw: glow {addr:#x} called from {caller:x?}, not the late loop");
+        crate::gap::once(format_args!("flare draw: glow {addr:#x} called from {caller:x?}, not the late loop"));
+        return ctx.memory().ret(cpu, 0);
     }
     late_glow(&mut *rt.memory(), cpu.eax, cpu.ecx);
     ctx.memory().ret(cpu, 0)
@@ -121,7 +122,7 @@ pub fn late_glow(mem: &mut dyn GuestMemory, datum: u32, at: u32) {
         _ => Ok(()),
     });
     if let Err(cause) = drawn {
-        unimplemented!("flare draw: {cause}");
+        crate::gap::refusal("flare draw", cause);
     }
 }
 

@@ -843,8 +843,8 @@ impl hooks::Feature for SkullsMp {
                 };
                 let rt = Arc::clone(c.ctx.runtime());
                 if !restore_placement(&mut *rt.memory(), placement, old) {
-                    eprintln!(
-                        "skulls-mp: could not put placement {placement:#x}'s rounds back after Famine"
+                    logging::warn!(
+                        target: "skulls_mp", "could not put placement {placement:#x}'s rounds back after Famine"
                     );
                 }
                 Ok(())
@@ -865,8 +865,8 @@ impl hooks::Feature for SkullsMp {
                         };
                         let Some(transfer) = c.ctx.runtime().read_dispatch(|d| gate_transfer(d, to))
                         else {
-                            eprintln!(
-                                "skulls-mp: {}'s fall-through {to:#010x} is not an entry of this image; the campaign gate stands",
+                            logging::warn!(
+                                target: "skulls_mp", "{}'s fall-through {to:#010x} is not an entry of this image; the campaign gate stands",
                                 gate.site.name
                             );
                             return Ok(Flow::Continue);
@@ -901,7 +901,7 @@ pub fn install(
     telemetry: Option<Arc<live_telemetry::Telemetry>>,
 ) -> anyhow::Result<bool> {
     let Some(store) = store else {
-        eprintln!("skulls-mp: off: no settings store (a headless run)");
+        logging::info!(target: "skulls_mp", "off: no settings store (a headless run)");
         return Ok(false);
     };
     let shared = Arc::new(MpSkulls::new(store, hle.clone(), telemetry));
@@ -909,7 +909,7 @@ pub fn install(
         .add(&SkullsMp(Arc::clone(&shared)))
         .map_err(|e| anyhow::anyhow!("skulls-mp: {e}"))?;
     if !added {
-        eprintln!("skulls-mp: off: switched off (H2_FEATURES)");
+        logging::info!(target: "skulls_mp", "off: switched off (H2_FEATURES)");
         return Ok(false);
     }
     if let Some(h) = &hle {

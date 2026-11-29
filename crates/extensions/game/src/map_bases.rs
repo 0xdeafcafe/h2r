@@ -161,7 +161,7 @@ impl DiscBases {
             std::fs::rename(&tmp, file)
         };
         if let Err(e) = write() {
-            eprintln!("map bases: cannot write {}: {e}", file.display());
+            logging::warn!(target: "map_bases", "cannot write {}: {e}", file.display());
         }
     }
 
@@ -171,7 +171,7 @@ impl DiscBases {
             .disc
             .get_or_insert_with(|| {
                 vfs::DiscBackend::open(iso).map_err(|e| {
-                    eprintln!("map bases: cannot read {} as a disc: {e:?}", iso.display());
+                    logging::warn!(target: "map_bases", "cannot read {} as a disc: {e:?}", iso.display());
                 })
             })
             .as_mut()
@@ -444,7 +444,7 @@ impl MapPackBases {
             return;
         };
         if let Err(e) = write_stamp(file, &text) {
-            eprintln!("map bases: cannot write {}: {e}", file.display());
+            logging::warn!(target: "map_bases", "cannot write {}: {e}", file.display());
         }
     }
 }

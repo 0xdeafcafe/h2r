@@ -86,7 +86,7 @@ impl Job {
     }
 
     fn fail(&mut self, reason: String) {
-        eprintln!("live: join link: {reason}");
+        logging::info!(target: "live", "join link: {reason}");
         self.phase(Phase::Failed {
             reason: reason.clone(),
         });
@@ -322,7 +322,7 @@ async fn advance(
             dialog.prepare(false, reason);
             if let Err(e) = open_dialog(cx).await {
                 // A map may be unloading; retry once its interface is active.
-                eprintln!("live: join dialog: {e}");
+                logging::info!(target: "live", "join dialog: {e}");
                 *retry = Instant::now() + Duration::from_secs(2);
             } else {
                 job.step = DismissError;

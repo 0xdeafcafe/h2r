@@ -333,20 +333,12 @@ impl AfterSeams for Log {
         self.note(format!("holds {unit:#x}"));
         Ok(true)
     }
-    async fn flag_unit(&mut self, _: &mut Stores<'_>, unit: u32) -> Result<(), Infallible> {
-        self.note(format!("flag_unit {unit:#x}"));
-        Ok(())
-    }
     async fn death_reply(&mut self, _: &mut Stores<'_>, p: Handle) -> Result<(), Infallible> {
         self.note(format!("death_reply {}", p.index()));
         Ok(())
     }
     async fn fade(&mut self, _: &mut Stores<'_>, slot: u32, amount: f32) -> Result<(), Infallible> {
         self.note(format!("fade {slot:#x} {amount:.3}"));
-        Ok(())
-    }
-    async fn fade_clear(&mut self, _: &mut Stores<'_>, p: Handle) -> Result<(), Infallible> {
-        self.note(format!("fade_clear {}", p.index()));
         Ok(())
     }
     async fn entity_flags(
@@ -547,6 +539,26 @@ fn before_the_unit_path_applies_the_entry_then_hands_it_to_the_guest() {
 }
 
 #[test]
+fn flag_unit_marks_the_unit_and_every_parent_and_stops_at_a_marked_unit() {
+    let mut objects = ObjectTable::default();
+    let (mut ps, mut rng) = (PlayersState::default(), Rng::new(7));
+    let top = add_object(&mut objects, |_| {});
+    let mid = add_object(&mut objects, |b| b[0x14..0x18].copy_from_slice(&top.raw().to_le_bytes()));
+    let unit = add_object(&mut objects, |b| b[0x14..0x18].copy_from_slice(&mid.raw().to_le_bytes()));
+    let mut st = Stores::new(&mut ps, &mut objects, &mut rng);
+    leaves::flag_unit(&mut st, unit.raw());
+    for h in [top, mid, unit] {
+        assert_eq!(st.object(h.raw()).unwrap().flags, 3);
+    }
+    // A marked unit ends it at once: its parent's flag is left as set.
+    st.object_mut(top.raw()).unwrap().flags = 1;
+    leaves::flag_unit(&mut st, unit.raw());
+    assert_eq!(st.object(top.raw()).unwrap().flags, 1);
+    // None and a slot with no object are left.
+    leaves::flag_unit(&mut st, u32::MAX);
+}
+
+#[test]
 fn before_the_no_unit_path_marks_a_spectated_player_once() {
     let mut ps = PlayersState::default();
     let mut objects = ObjectTable::default();
@@ -663,7 +675,6 @@ fn after_a_held_unit_counts_up_and_sets_the_flag_past_the_limit() {
         [
             format!("controls {u} 0x77"),
             format!("holds {u}"),
-            format!("flag_unit {u}"),
             "timers 0".into(),
             "step 0".into()
         ]
@@ -672,6 +683,8 @@ fn after_a_held_unit_counts_up_and_sets_the_flag_past_the_limit() {
     assert_eq!(st.player(h).unwrap().u8_at(3) & 0x20, 0);
     assert_eq!(st.object(unit.raw()).unwrap().body[0x10a] & 0x20, 0x20);
     assert!(st.touched.contains(&unit));
+    // `b7360` marked the unit's header.
+    assert_eq!(st.object(unit.raw()).unwrap().flags, 3);
 }
 
 #[test]
@@ -699,7 +712,7 @@ fn after_the_death_timer_replies_once_then_clears_the_bit_off_a_client() {
         log.calls,
         [
             "death_reply 0",
-            "fade_clear 0",
+            "clear_slot_record 1",
             "timers 0",
             "step 0",
             "slot_step 0"
@@ -713,7 +726,7 @@ fn after_the_death_timer_replies_once_then_clears_the_bit_off_a_client() {
     let mut log = Log::default();
     block_on(after::run(&mut st, &env, &mut log)).unwrap();
     assert!(!log.calls.iter().any(|c| c.starts_with("death_reply")));
-    assert!(log.calls.iter().any(|c| c == "fade_clear 0"));
+    assert!(log.calls.iter().any(|c| c == "clear_slot_record 1"));
     assert_eq!(st.player(h).unwrap().u8_at(2) & 4, 4);
     // Under 3.0 the slot fades by a third of the progress.
     st.player_mut(h).unwrap().set_u32(0x16c, 1);

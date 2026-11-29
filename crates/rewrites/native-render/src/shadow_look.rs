@@ -468,14 +468,12 @@ mod tests {
     }
 
     /// A caster draws on the map's viewport, not the game view's: a
-    /// program reading the game view's window mapping `c[8]` panics at
+    /// program reading the game view's window mapping `c[8]` is refused at
     /// load, named.
     #[test]
-    #[should_panic(
-        expected = "shadow casters: vertex program reads c[8].x, which the view does not give"
-    )]
-    fn a_caster_reading_the_game_views_window_mapping_panics_named() {
-        let _ = compile_shadow(&look(), &program(8));
+    fn a_caster_reading_the_game_views_window_mapping_is_refused_named() {
+        let why = compile_shadow(&look(), &program(8)).err().expect("refused");
+        assert!(why.contains("shadow casters: vertex program reads c[8].x, which the view does not give"), "{why}");
     }
 
     #[test]

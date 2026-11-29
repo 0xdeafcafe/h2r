@@ -7,7 +7,7 @@ license.workspace = true
 
 [package.metadata.h2]
 status = "in progress"
-doc = ["runtime/web-play.md"]
+doc = ["runtime/web-play.md", "editor/web-editor.md"]
 
 [lib]
 # cdylib: the wasm32-unknown-unknown module the page loads (play/). rlib: the
@@ -18,8 +18,16 @@ crate-type = ["cdylib", "rlib"]
 xiso = { path = "../../formats/xiso" }
 xbe = { path = "../../formats/xbe" }
 map = { path = "../../formats/map" }
+# The field registry the web editor's document reads tags through
+# (docs/editor/web-editor.md).
+tags = { path = "../../formats/tags" }
 serde.workspace = true
 serde_json.workspace = true
+
+[dev-dependencies]
+# The web editor's method names are Studio's: a test checks them against
+# studio-proto's constants. Host only; studio-proto is not built for wasm32.
+studio-proto = { path = "../studio-proto" }
 
 [lints]
 workspace = true

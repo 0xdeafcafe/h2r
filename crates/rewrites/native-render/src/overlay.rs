@@ -90,7 +90,7 @@ pub struct GlyphRect {
 
 /// The renderer's glyph atlas: one square page per engine font, each glyph
 /// rasterised into it once (its coverage in alpha, what
-/// `Combiner::TextureAlpha` samples, under white or, for a glyph with
+/// `Combiner::Texture` samples, under white or, for a glyph with
 /// colours of its own, its texels' colours), packed in shelves left to right and
 /// top to bottom with a texel of space around it. Pages only grow: a glyph
 /// keeps its place, so a list planned before a glyph was added still
@@ -146,13 +146,20 @@ impl GlyphPages {
             return false;
         }
         let rgba: Vec<u8> = alpha.iter().flat_map(|&a| [255, 255, 255, a]).collect();
-        self.insert_rgba(font, index, width, height, &rgba)
+        self.insert_texels(font, index, width, height, &rgba, [255, 255, 255, 0])
     }
 
     /// As [`GlyphPages::insert`] for a glyph with colours of its own (a
     /// button, a medal): four bytes per texel, red, green, blue and its
     /// coverage. False when `rgba` is not `width * height * 4` bytes.
     pub fn insert_rgba(&mut self, font: u16, index: u32, width: u16, height: u16, rgba: &[u8]) -> bool {
+        self.insert_texels(font, index, width, height, rgba, [0; 4])
+    }
+
+    /// The texel round a glyph is `border`: a plain glyph's is transparent
+    /// white, so a linear tap across its edge blends towards no coverage
+    /// and keeps the run colour (a black border darkens every edge).
+    fn insert_texels(&mut self, font: u16, index: u32, width: u16, height: u16, rgba: &[u8], border: [u8; 4]) -> bool {
         let size = self.size;
         let (w, h) = (u32::from(width), u32::from(height));
         if rgba.len() != (w * h * 4) as usize {
@@ -188,6 +195,16 @@ impl GlyphPages {
             return false;
         }
         let (x0, y0) = (page.x + 1, page.y + 1);
+        if border != [0; 4] {
+            for row in 0..ph {
+                for col in 0..pw {
+                    if row == 0 || col == 0 || row == ph - 1 || col == pw - 1 {
+                        let at = (((page.y + row) * size + page.x + col) * 4) as usize;
+                        page.rgba[at..at + 4].copy_from_slice(&border);
+                    }
+                }
+            }
+        }
         for row in 0..h {
             for col in 0..w {
                 let at = (((y0 + row) * size + x0 + col) * 4) as usize;
@@ -437,7 +454,9 @@ impl OverlayPlan {
                     Ok(Some(view)) => plan.model_views.push(view),
                     // No pixel to draw: the view draws nothing.
                     Ok(None) => {}
-                    Err(why) => unimplemented!("overlay model view: {}", why.name()),
+                    Err(why) => {
+                        logging::error_once!(target: "native_render", "overlay model view: {}; it draws nothing", why.name());
+                    }
                 }
                 continue;
             }
@@ -710,6 +729,22 @@ mod tests {
         assert_eq!(&pages.page(3).unwrap().1[(8 + 5) * 4..(8 + 6) * 4], [255, 255, 255, 9]);
     }
 
+    /// The texel round a plain glyph is transparent white (a linear tap
+    /// across its edge keeps the run colour); a coloured glyph's is clear.
+    #[test]
+    fn a_plain_glyphs_border_is_transparent_white() {
+        let mut pages = GlyphPages::new(8);
+        assert!(pages.insert(1, 65, 1, 1, &[200]));
+        assert!(pages.insert_rgba(1, 0xe100, 1, 1, &[0, 255, 0, 255]));
+        let (_, rgba, _) = pages.page(1).unwrap();
+        let texel = |x: usize, y: usize| &rgba[(y * 8 + x) * 4..(y * 8 + x) * 4 + 4];
+        assert_eq!(texel(0, 0), [255, 255, 255, 0]);
+        assert_eq!(texel(2, 1), [255, 255, 255, 0]);
+        assert_eq!(texel(1, 1), [255, 255, 255, 200]);
+        assert_eq!(texel(3, 1), [0, 0, 0, 0], "a coloured glyph's border is clear");
+        assert_eq!(texel(4, 1), [0, 255, 0, 255]);
+    }
+
     /// Glyphs pack in shelves with a texel around each, keep their place
     /// as others join, and the page's texels are white with the coverage
     /// in alpha.
@@ -723,7 +758,7 @@ mod tests {
         let texel = |x: usize, y: usize| &rgba[(y * 16 + x) * 4..(y * 16 + x) * 4 + 4];
         assert_eq!(texel(1, 1), [255, 255, 255, 10]);
         assert_eq!(texel(3, 2), [255, 255, 255, 60]);
-        assert_eq!(texel(0, 0), [0, 0, 0, 0], "the space around it");
+        assert_eq!(texel(0, 0), [255, 255, 255, 0], "the space around it: white at zero alpha, so a linear tap does not darken the edge");
         assert!(pages.insert(6, 40, 3, 2, &[0; 6]), "already in");
         assert_eq!(pages.page(6).unwrap().2, 1, "unchanged");
         // 5 + 12 wide does not fit a 16 texel shelf: the next shelf.
@@ -820,15 +855,14 @@ mod tests {
         assert!(!OverlayPlan::new(&blur_only, [640, 480], &NoGlyphs).is_empty());
     }
 
-    /// A view whose record would not be a camera stops the plan by name.
+    /// A view whose record would not be a camera is logged once and drawn as nothing.
     #[test]
-    #[should_panic(expected = "overlay model view: model_view_camera")]
-    fn a_model_view_with_no_camera_is_unimplemented() {
+    fn a_model_view_with_no_camera_draws_nothing() {
         use frame_scene::{OverlayCamera, OverlayModelView};
         let mut o = Overlay::new([640, 480]);
         let camera = OverlayCamera { forward: [0.0, 1.0, 0.0], up: [0.0, 0.0, 1.0], fov_y: 0.0, planes: [0.0625, 200.0], ..OverlayCamera::default() };
         o.push_model_view(ClipRect { x: 10, y: 10, width: 64, height: 48 }, OverlayModelView { camera, objects: vec![7], lights: vec![] }).unwrap();
-        OverlayPlan::new(&o, [1280, 960], &NoGlyphs);
+        assert!(OverlayPlan::new(&o, [1280, 960], &NoGlyphs).model_views.is_empty());
     }
 
     /// A view whose viewport rounds to no pixel of the target draws

@@ -20,7 +20,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use audio::dsound::{Mode3d, PacketId, Source3d, Vec3};
 use sim_sound::events::{TICKS_PER_SECOND, TableEvent};
-use sim_sound::feed::{Scene, TableHost, heard_at};
+use sim_sound::feed::{Scene, TableHost, TrackVoice, heard_at};
 use sim_sound::instances::{Handle, SourceParams, TagIndex};
 use sim_sound::owners::Reason;
 use sound_clips::{ClipError, ClipKey, Got};
@@ -139,6 +139,9 @@ enum Plays {
 #[derive(Clone, Copy, Debug)]
 struct Voice {
     plays: Plays,
+    /// The sound's tag datum, and the loop and track that hold it.
+    tag: u32,
+    track: Option<(u32, u8)>,
     /// `level + gain`, millibels.
     base_mb: i32,
     pitch: f32,
@@ -247,6 +250,7 @@ impl<C: Clips> MixerHost<C> {
     fn start(
         &mut self,
         handle: u32,
+        info: (u32, Option<(u32, u8)>),
         key: ClipKey,
         base_mb: i32,
         pitch: f32,
@@ -260,7 +264,7 @@ impl<C: Clips> MixerHost<C> {
             self.counters.culled += 1;
             return;
         }
-        let voice = |plays| Voice { plays, base_mb, pitch, distance, source, fade: None, ended: false };
+        let voice = |plays| Voice { plays, tag: info.0, track: info.1, base_mb, pitch, distance, source, fade: None, ended: false };
         if track {
             let chunks = match self.clips.stream(key) {
                 Ok(c) => c,
@@ -529,7 +533,8 @@ impl<C: Clips> TableHost for MixerHost<C> {
             TableEvent::Started { handle, tag, selection, gain, pitch, source, level, distance, track, follows, tick, .. } => {
                 let key = clip_key(tag, selection.range, selection.permutation);
                 let base = millibels(level + gain);
-                self.start(handle.raw(), key, base, pitch, distance, source, track.is_some(), follows.map(|f| f.raw()), tick);
+                let info = (tag.0, track.map(|(l, i)| (l.raw(), i)));
+                self.start(handle.raw(), info, key, base, pitch, distance, source, track.is_some(), follows.map(|f| f.raw()), tick);
             }
             TableEvent::Stopped { handle, fade_ticks, tick } => {
                 if let Some(v) = self.voices.get_mut(&handle.raw()) {
@@ -563,6 +568,17 @@ impl<C: Clips> TableHost for MixerHost<C> {
         drop(mixer);
         self.voices.clear();
         self.tracks.clear();
+    }
+
+    fn track_voices(&self) -> Vec<TrackVoice> {
+        self.voices
+            .iter()
+            .filter_map(|(&handle, v)| {
+                let Plays::Track(t) = v.plays else { return None };
+                let (looping, track) = v.track?;
+                Some(TrackVoice { stream: self.tracks.get(&t)?.stream.raw(), handle, tag: v.tag, looping, track })
+            })
+            .collect()
     }
 
     fn counters(&self) -> Vec<(&'static str, u64)> {

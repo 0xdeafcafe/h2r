@@ -166,10 +166,10 @@ fn connect_relay(
             match coop::relay::RelayLink::connect(&url, &token) {
                 Ok(link) => {
                     *slot.lock().unwrap_or_else(|e| e.into_inner()) = Some(link);
-                    eprintln!("forge: the co-op relay of session {session} is up");
+                    logging::info!(target: "forge", "the co-op relay of session {session} is up");
                     return;
                 }
-                Err(e) => eprintln!("forge: the co-op relay of session {session}: {e}"),
+                Err(e) => logging::info!(target: "forge", "the co-op relay of session {session}: {e}"),
             }
         }
         std::thread::sleep(std::time::Duration::from_millis(500));
@@ -246,7 +246,7 @@ impl Transport for HleTransport {
             *bound = match coop::link::UdpPort::bind(std::net::SocketAddr::V4(local)) {
                 Ok(port) => Bound::Port(Arc::new(port)),
                 Err(e) => {
-                    eprintln!("forge: the co-op channel at {local} did not bind: {e}");
+                    logging::warn!(target: "forge", "the co-op channel at {local} did not bind: {e}");
                     Bound::Failed
                 }
             };

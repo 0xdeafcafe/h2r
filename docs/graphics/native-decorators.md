@@ -94,7 +94,7 @@ A later call with the same stack location, BSP, camera, MXCSR and input words pu
 | Grid cull | `[MAIN_VIS] +0x94`'s frustum (box `+0xf4`, planes `+0x10c`) | the view's own frustum, `GameSections::view` (`Frustum::screen_rect` of the whole screen) |
 | Group cull | `0x001321f0` and `0x00165010`: a portal window of the group's cluster | the view's `WindowFrusta` |
 | Instances | `[record +0x28]`, filled by the geometry cache (`0x0012de70`) | the record's cache block read from the map at load (`MountedRecord`, `Host::records`) |
-| Residency | block info `+0x1e` | not read: a record that did not load panics by name, a record with no raw block has no instances |
+| Residency | block info `+0x1e` | not read: a record that did not load is logged once by name and the decorators draw nothing, a record with no raw block has no instances |
 
 `Host::prepare` takes the set's geometry from the load, which read it from the set's tag (the loader table below).
 

@@ -170,19 +170,19 @@ pub fn take_outbox() -> Vec<[u8; BYTES]> {
 /// refused with a line.
 pub fn receive(bytes: &[u8], seats: &[u8]) -> bool {
     let Ok(pick) = Pick::decode(bytes) else {
-        eprintln!("actor-net: pick message {bytes:02x?} refused: not a pick");
+        logging::warn!(target: "actor_net", "pick message {bytes:02x?} refused: not a pick");
         return false;
     };
     if !seats.contains(&pick.player) {
-        eprintln!(
-            "actor-net: pick for player {} refused: not one of the sender's players",
+        logging::warn!(
+            target: "actor_net", "pick for player {} refused: not one of the sender's players",
             pick.player
         );
         return false;
     }
     let accepted = crate::rules::world::pick::report(pick.player, pick.slot, usize::from(pick.row));
     if !accepted {
-        eprintln!("actor-net: pick {pick:?} refused: not a row of an offered picker");
+        logging::warn!(target: "actor_net", "pick {pick:?} refused: not a row of an offered picker");
     }
     accepted
 }

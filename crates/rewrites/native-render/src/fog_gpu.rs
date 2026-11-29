@@ -2520,10 +2520,9 @@ mod selection_tests {
         assert!(stage(16, Selection::default()).is_err(), "16 needs a frame supply");
     }
 
-    /// The table's null entries are named panics, not refusals.
+    /// The table's null entries are logged once, not panics.
     #[test]
-    #[should_panic(expected = "engine texture 11 is a null entry")]
-    fn a_layer_pass_naming_a_null_table_entry_panics_by_name() {
+    fn a_layer_pass_naming_a_null_table_entry_does_not_panic() {
         let m = material(15, vec![vec![engine_pass(11)]]);
         let _ = layer_passes_selected(&m, 15, Selection { targets: true, ..Selection::default() });
     }

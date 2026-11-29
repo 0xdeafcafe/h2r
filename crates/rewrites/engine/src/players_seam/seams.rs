@@ -20,7 +20,7 @@ use sim_players::system::{Entry, NONE, Stores};
 use sim_world::{Access, Handle, Rng, World};
 
 use super::calls as c;
-use super::env::{ENGINE_TABLE, GAME, HUD_FLAGS, SESSION, SLOT_RECORDS, read_entry, write_entry};
+use super::env::{self, ENGINE_TABLE, GAME, HUD_FLAGS, SESSION, SLOT_RECORDS, read_entry, write_entry};
 use crate::sim_tick::{Callee, Callouts, GUEST_RESERVE};
 
 /// The scratch room under the tick record: the entry copy, the event and
@@ -29,6 +29,23 @@ const LOCALS: u32 = 0x200;
 const ENTRY_AT: u32 = 0;
 const EVENT_AT: u32 = 0x60;
 const REPLY_AT: u32 = 0x90;
+
+/// `[0x510a10]`, the marks taken so far, and `[0x4cf758]`, the most a tick
+/// may take. Neither is a store: the guest keeps them as globals.
+const MARK_COUNT: u32 = 0x0051_0a10;
+const MARK_LIMIT: u32 = 0x004c_f758;
+/// `[0x502128]`, the tick count of the last mark, and `[0x510819]`, the
+/// byte it sets. `[0x411690]` points at the kernel's tick count, which
+/// `3314b0` reads.
+const MARK_TICK: u32 = 0x0050_2128;
+const MARK_DIRTY: u32 = 0x0051_0819;
+const KE_TICK_COUNT: u32 = 0x0041_1690;
+
+/// `2259f0`: the player holds a spectate slot (`+0x24` is not -1) and the
+/// marks taken have not passed the limit (signed).
+pub(super) fn may_mark(held: bool, count: i32, limit: i32) -> bool {
+    held && count <= limit
+}
 
 /// Swaps the row's stores between the world and the system's hands.
 pub fn exchange(world: &mut World, players: &mut PlayersState, objects: &mut ObjectTable, rng: &mut Rng) {
@@ -176,13 +193,24 @@ impl BeforeSeams for Seams<'_, '_, '_> {
     }
 
     async fn may_mark(&mut self, st: &mut Stores<'_>, player: Handle) -> Result<bool, EntryError> {
-        let call = self.builder(&c::MAY_MARK).eax(player.raw());
-        Ok(self.call(st, &c::MAY_MARK, call).await?.eax & 0xff != 0)
+        let held = st.player(player).is_some_and(|p| p.u32_at(0x24) != NONE);
+        let (count, limit) = self.callouts.read(|m| -> Result<(i32, i32), MemFault> {
+            Ok((m.u32(MARK_COUNT)? as i32, m.u32(MARK_LIMIT)? as i32))
+        })?;
+        Ok(may_mark(held, count, limit))
     }
 
     async fn mark(&mut self, st: &mut Stores<'_>, player: Handle) -> Result<(), EntryError> {
-        let call = self.builder(&c::MARK).eax(player.raw());
-        self.call(st, &c::MARK, call).await?;
+        if !st.player(player).is_some_and(|p| p.u32_at(0x24) != NONE) {
+            return Ok(());
+        }
+        self.callouts.write(|m| -> Result<(), MemFault> {
+            let tick = m.u32(m.u32(KE_TICK_COUNT)?)?;
+            let count = m.u32(MARK_COUNT)?.wrapping_add(1);
+            m.set_u32(MARK_COUNT, count)?;
+            m.set_u32(MARK_TICK, tick)?;
+            m.set_u8(MARK_DIRTY, 1)
+        })?;
         Ok(())
     }
 
@@ -211,13 +239,6 @@ impl AfterSeams for Seams<'_, '_, '_> {
     async fn holds(&mut self, st: &mut Stores<'_>, unit: u32) -> Result<bool, EntryError> {
         let call = self.builder(&c::HOLDS).args([unit]);
         Ok(self.call(st, &c::HOLDS, call).await?.eax & 0xff != 0)
-    }
-
-    async fn flag_unit(&mut self, st: &mut Stores<'_>, unit: u32) -> Result<(), EntryError> {
-        let flags = Self::body_addr(st, unit).wrapping_add(0x10a);
-        let call = self.builder(&c::FLAG_UNIT).eax(unit).ecx(flags);
-        self.call(st, &c::FLAG_UNIT, call).await?;
-        Ok(())
     }
 
     async fn death_reply(&mut self, st: &mut Stores<'_>, player: Handle) -> Result<(), EntryError> {
@@ -264,13 +285,7 @@ impl AfterSeams for Seams<'_, '_, '_> {
         Ok(())
     }
 
-    async fn fade_clear(&mut self, st: &mut Stores<'_>, player: Handle) -> Result<(), EntryError> {
-        let call = self.builder(&c::FADE_CLEAR).eax(player.raw());
-        self.call(st, &c::FADE_CLEAR, call).await?;
-        Ok(())
-    }
-
-    async fn entity_flags(&mut self, st: &mut Stores<'_>, index: u32, flags: u32) -> Result<(), EntryError> {
+    async fn entity_flags(&mut self, _st: &mut Stores<'_>, index: u32, flags: u32) -> Result<(), EntryError> {
         // `a7840` inlined: the player's entity, when the engine table has one.
         let entity = self.callouts.read(|m| -> Result<Option<u32>, MemFault> {
             let game = m.u32(GAME)?;
@@ -282,8 +297,8 @@ impl AfterSeams for Seams<'_, '_, '_> {
             Ok((s != NONE).then_some(s))
         })?;
         if let Some(entity) = entity {
-            let call = self.builder(&c::ENTITY_FLAGS).args([entity, flags]);
-            self.call(st, &c::ENTITY_FLAGS, call).await?;
+            // `b58c0` in Rust: guest memory no store holds.
+            self.callouts.write(|m| env::entity_flags(m, entity, flags))?;
         }
         Ok(())
     }
@@ -333,6 +348,22 @@ impl AfterSeams for Seams<'_, '_, '_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn may_mark_needs_a_held_slot_and_a_count_within_the_limit() {
+        assert!(may_mark(true, 0, 0), "equal passes: the guest's jg falls through");
+        assert!(may_mark(true, -3, 2));
+        assert!(!may_mark(true, 3, 2));
+        assert!(!may_mark(true, 1, -1), "the compare is signed");
+        assert!(!may_mark(false, 0, 10), "a player holding no slot never may");
+    }
+
+    #[test]
+    fn the_marks_are_no_longer_callouts() {
+        for callee in c::BEFORE.iter().chain(c::AFTER) {
+            assert!(![0x0022_59f0, 0x0022_59a0].contains(&callee.entry), "{} is Rust now", callee.name);
+        }
+    }
 
     /// The swap is its own inverse: the stores the system holds and the
     /// ones the world holds change places, and change back.

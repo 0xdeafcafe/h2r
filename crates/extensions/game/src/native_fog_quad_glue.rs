@@ -65,7 +65,7 @@ impl Stage for FogQuadPass {
                 z_scale,
             };
             if let Err(why) = pass.record(target, encoder, &draw, test) {
-                native_fog_quad::unported(why);
+                render_bridge::gap::once(format_args!("fog quad: {why}"));
             }
         })
     }
@@ -106,7 +106,7 @@ impl Stage for FogOtherPass {
                 ramp: ramp.as_ref(),
             };
             if let Err(why) = pass.record_other(target, encoder, &draw, test) {
-                native_fog_quad::unported(why);
+                render_bridge::gap::once(format_args!("fog quad: {why}"));
             }
         })
     }

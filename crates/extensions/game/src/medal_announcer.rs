@@ -352,7 +352,7 @@ impl MixerSpeaker {
                             .map(|f| (f, c.data))
                             .map_err(|e| e.to_string())
                     });
-                read.map_err(|e| eprintln!("announcer: art/announcer/{id}.wav: {e}; it stays silent"))
+                read.map_err(|e| logging::info!(target: "announcer", "art/announcer/{id}.wav: {e}; it stays silent"))
                     .ok()
             })
             .clone()
@@ -367,7 +367,7 @@ impl Speaker for MixerSpeaker {
         let mut buffer = match audio::SoundBuffer::from_data(format, data) {
             Ok(b) => b,
             Err(e) => {
-                eprintln!("announcer: art/announcer/{id}.wav: {e}");
+                logging::info!(target: "announcer", "art/announcer/{id}.wav: {e}");
                 return false;
             }
         };

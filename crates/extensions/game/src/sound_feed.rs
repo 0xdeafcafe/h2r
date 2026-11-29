@@ -38,7 +38,7 @@ impl MapClips {
             match open(&name, self.tables.clone()) {
                 Ok(source) => self.open = Some((name, source)),
                 Err(why) => {
-                    eprintln!("sound feed: {name}: {why}; its sounds are not heard");
+                    logging::info!(target: "sound_feed", "{name}: {why}; its sounds are not heard");
                     self.failed = Some((name, why.clone()));
                     return Err(ClipError::Failed(why));
                 }

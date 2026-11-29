@@ -44,6 +44,24 @@ pub trait TableHost: Send {
     fn counters(&self) -> Vec<(&'static str, u64)> {
         Vec::new()
     }
+    /// The sounds playing on the host's track streams, for `audio.voices`.
+    fn track_voices(&self) -> Vec<TrackVoice> {
+        Vec::new()
+    }
+}
+
+/// One table sound playing on a track stream of the host's mixer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TrackVoice {
+    /// The mixer's id of the stream (`audio.voices` `id`).
+    pub stream: u32,
+    /// The sound's table handle.
+    pub handle: u32,
+    /// The sound's tag datum.
+    pub tag: u32,
+    /// The loop that holds it and the track in that loop.
+    pub looping: u32,
+    pub track: u8,
 }
 
 /// The headless table host: hears nothing.

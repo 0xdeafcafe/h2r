@@ -132,8 +132,8 @@ static MISREAD: AtomicBool = AtomicBool::new(false);
 fn id(r: Id) -> Option<u32> {
     r.map_err(|at| {
         if !MISREAD.swap(true, Ordering::Relaxed) {
-            eprintln!(
-                "controls text: the instruction at {at:#x} is not the one read; that text is left as it was"
+            logging::info!(
+                target: "controls_text", "the instruction at {at:#x} is not the one read; that text is left as it was"
             );
         }
     })

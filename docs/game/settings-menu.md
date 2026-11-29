@@ -232,7 +232,16 @@ of `mp_games2` ([adding-ui.md](adding-ui.md#7-art-for-a-new-screen)).
 The Settings screen's string lookup does not answer our ids, so the texts of
 these rows are written straight into the text widgets' buffers
 (`list_class::write_literal`: the row labels in `retail_rows`, the pane texts
-in `settings_pane`). The pane's text block 0 is its description; the screen
+in `settings_pane`). The rows inside the Video and Voice screens get the same: after
+`list_class::row_text` has set a row's texts through the lookup, it writes the
+text of each id the class owns (`Rows::text`, the model's texts, but not the
+Resolution value, which is rewritten in memory) into the item's text widget
+(`list_class::draw_literals`). The native text draw reads that widget buffer
+(`ui_overlay` `text::string`), so a label shows whether or not the lookup
+answered. `list_class::tests::a_video_rows_label_is_in_the_text_widgets_buffer`
+runs `row_text` for a Video row with the lookup answering nothing and reads
+the buffer the draw reads.
+The pane's text block 0 is its description; the screen
 has no title block, so the title goes over block 1, the first decorative
 flavour text. The panel picture is the widget whose block shows image 1 of
 the `settings` bitmap (two images, so `set_image` refuses ours): its block is

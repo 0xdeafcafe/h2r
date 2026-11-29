@@ -105,18 +105,10 @@ fn scene_drawn<T>(result: Result<T, Keep>) -> Option<T> {
 }
 
 /// A light the native stage cannot draw (a refused pass, a state it does
-/// not model): named on stderr once per distinct reason, and nothing is
+/// not model): named once per distinct reason (warn), and nothing is
 /// drawn for it. Render gaps never panic.
 fn log_gap(why: std::fmt::Arguments) {
-    static LOGGED: std::sync::Mutex<Option<std::collections::HashSet<String>>> =
-        std::sync::Mutex::new(None);
-    let why = why.to_string();
-    let mut logged = LOGGED.lock().unwrap_or_else(|e| e.into_inner());
-    if logged.get_or_insert_with(Default::default).contains(&why) {
-        return;
-    }
-    eprintln!("native-lights: not drawn, lights: {why}");
-    logged.get_or_insert_with(Default::default).insert(why);
+    logging::warn_once!(target: "native_lights", "not drawn, lights: {why}");
 }
 
 impl std::fmt::Display for Keep {
@@ -288,16 +280,16 @@ impl Glue {
                     lights.refresh_images(&mut map, &mut files, &device, &queue, &images);
                 }
                 Ok(_) => {}
-                Err(e) => eprintln!(
-                    "native-lights: the map does not open for a live edit ({e}); the lights keep their textures"
+                Err(e) => logging::warn!(
+                    target: "native_lights", "the map does not open for a live edit ({e}); the lights keep their textures"
                 ),
             }
             refreshing.store(false, Ordering::Release);
         });
         if let Err(e) = launched {
             self.refreshing.store(false, Ordering::Release);
-            eprintln!(
-                "native-lights: could not start the live edit refresh ({e}); the lights keep their textures until the map reloads"
+            logging::warn!(
+                target: "native_lights", "could not start the live edit refresh ({e}); the lights keep their textures until the map reloads"
             );
         }
     }
@@ -462,7 +454,7 @@ pub fn light_textures<R: std::io::Read + std::io::Seek>(
         .find(|t| t.group.0 == *b"matg")
         .and_then(|t| t.location.as_ref().map(|l| l.address));
     let Some(matg) = matg else {
-        eprintln!("native-lights: no matg; the light textures do not load");
+        logging::warn!(target: "native_lights", "no matg; the light textures do not load");
         return (None, None);
     };
     let (n, a) = matg_light_bitmaps(meta, matg);
@@ -490,8 +482,8 @@ pub fn light_textures<R: std::io::Read + std::io::Seek>(
                 let image = layered(levels, dim)
                     .ok_or_else(|| format!("{id:?} is not a {dim:?} ({shape})"))?;
                 if hooks::native_verbose() {
-                    eprintln!(
-                        "native-lights: the {what} loads ({}x{}, {} layers, {} levels)",
+                    logging::info!(
+                        target: "native_lights", "the {what} loads ({}x{}, {} layers, {} levels)",
                         image.width,
                         image.height,
                         image.layers,
@@ -504,7 +496,7 @@ pub fn light_textures<R: std::io::Read + std::io::Seek>(
         match image {
             Ok(i) => Some(i),
             Err(why) => {
-                eprintln!("native-lights: the {what} does not load: {why}");
+                logging::warn!(target: "native_lights", "the {what} does not load: {why}");
                 None
             }
         }
@@ -796,8 +788,8 @@ impl LightsWorld {
                 Some((pixels, _)) => {
                     decoded.insert((stage, bitmap, image), pixels);
                 }
-                None => eprintln!(
-                    "native-lights: bitmap {:#010x} image {image} no longer decodes at stage {stage}; the lights keep its pixels",
+                None => logging::warn!(
+                    target: "native_lights", "bitmap {:#010x} image {image} no longer decodes at stage {stage}; the lights keep its pixels",
                     bitmap.0
                 ),
             }
@@ -1187,8 +1179,8 @@ pub fn load<R: std::io::Read + std::io::Seek>(
     let mut lib = match ShaderLibrary::read(map) {
         Ok(l) => l,
         Err(e) => {
-            eprintln!(
-                "native-lights: the shader tags do not read ({e}); no light is drawn natively"
+            logging::warn!(
+                target: "native_lights", "the shader tags do not read ({e}); no light is drawn natively"
             );
             return None;
         }
@@ -1260,8 +1252,8 @@ pub fn load<R: std::io::Read + std::io::Seek>(
     let (normalization, attenuation) = light_textures(map, lib.metadata(), files);
     let gels = gels(map, &lib, files);
     let scene_gels = Arc::new(crate::native_gels_scene::load(map, &mut lib, files));
-    eprintln!(
-        "native-lights: {} resident lit structure parts, {unread} structure parts with unread materials, {} vertex programs, {} stage images, {} gels",
+    logging::info!(
+        target: "native_lights", "{} resident lit structure parts, {unread} structure parts with unread materials, {} vertex programs, {} stage images, {} gels",
         clusters.len(),
         microcode.len(),
         images.len(),

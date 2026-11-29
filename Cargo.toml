@@ -68,6 +68,7 @@ content = { path = "crates/formats/content" }
 forge = { path = "crates/extensions/forge" }
 forge-doc = { path = "crates/formats/forge-doc" }
 rules = { path = "crates/formats/rules" }
+logging = { path = "crates/runtime/logging" }
 forge-build = { path = "crates/tools/forge-build" }
 path-array = { path = "crates/tools/path-array" }
 host-dirs = { path = "crates/formats/host-dirs" }
@@ -75,6 +76,9 @@ live-proto = { path = "crates/live/live-proto" }
 live-server = { path = "crates/live/live-server" }
 cloud-saves = { path = "crates/live/cloud-saves" }
 thiserror = "2"
+# Structured logging (crates/runtime/logging, docs/runtime/logging.md).
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 anyhow = "1"
 portable-pty = "0.9"
 vt100 = "0.16.2"

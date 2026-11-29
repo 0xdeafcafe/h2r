@@ -39,8 +39,8 @@ that poll only, so other threads read it in between.
 - A loader that fails, or ends with nothing to publish, stops the load
   by name.
 - After `finish`, a stage that finds its set not resident in a game view
-  stops the frame by name (`map_load::not_resident`: `one_frame: <stage>:
-  <set> not resident after the map load`).
+  draws nothing and logs the gap once by name (`map_load::not_resident`:
+  `one_frame: <stage>: <set> not resident after the map load`).
 - A load `finish` did not wait on (a snapshot restore's reset, a live
   edit's BSP reload) holds the frame back instead
   ([native-renderer.md](native-renderer.md#waits)).

@@ -8,7 +8,7 @@
 //! |---|---|---|
 //! | `113910` | `eax` unit | `al` |
 //! | `10eef0` | `eax` unit, `dl` byte, stack: 0 | `eax` name |
-//! | `1cb710` | `esi` block, stack: name, request, shifted, near, far | |
+//! | `1cb710` | `esi` block, stack: callback `bf600`, unit, shifted, near, far | |
 //! | `e6a20` | `eax` subject, `esi` unit, stack: count, argument | |
 //! | `1c6440` | `ecx` block | `eax` pointer |
 //! | `e6b00` | `ebx` unit, stack: key, `&A`, `&B` (each may be 0) | the two names |

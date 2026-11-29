@@ -184,7 +184,7 @@ pub fn load<R: Read + Seek>(
     let mut lib = match tags::material::ShaderLibrary::read(map) {
         Ok(lib) => lib,
         Err(e) => {
-            eprintln!("native-decorators: the shader tags do not read ({e}); no decorator draws");
+            logging::warn!(target: "native_decorators", "the shader tags do not read ({e}); no decorator draws");
             return Arc::new(DecoratorLooks {
                 looks,
                 sets: read_sets(map, files),
@@ -262,8 +262,8 @@ pub fn load<R: Read + Seek>(
     }
     let mut why: Vec<_> = refused.into_iter().collect();
     why.sort();
-    eprintln!(
-        "native-decorators: {} decorator shaders, {} of {} passes load; not drawn: {why:?}",
+    logging::warn!(
+        target: "native_decorators", "{} decorator shaders, {} of {} passes load; not drawn: {why:?}",
         shaders.len(),
         looks.values().filter(|l| l.is_ok()).count(),
         looks.len(),
@@ -425,7 +425,7 @@ static LOGGED: Mutex<Option<HashSet<String>>> = Mutex::new(None);
 fn log_once(why: &str) {
     let mut logged = LOGGED.lock().unwrap_or_else(|e| e.into_inner());
     if logged.get_or_insert_with(HashSet::new).insert(why.to_owned()) {
-        eprintln!("native-decorators: a material does not draw: {why}");
+        logging::warn!(target: "native_decorators", "a material does not draw: {why}");
     }
 }
 
@@ -484,7 +484,7 @@ impl Glue {
         });
         if let Err(e) = launched {
             self.refreshing.store(false, Ordering::Release);
-            eprintln!("native-decorators: could not start the live edit refresh ({e}); the decorators keep their pixels until the map reloads");
+            logging::warn!(target: "native_decorators", "could not start the live edit refresh ({e}); the decorators keep their pixels until the map reloads");
         }
     }
 }
@@ -522,7 +522,7 @@ fn refresh_images(looks: &DecoratorLooks, key: &crate::native_world_glue::BspKey
     let (mut map, mut files) = match crate::native_map::open(key.map()) {
         Ok(opened) => opened,
         Err(e) => {
-            eprintln!("native-decorators: a live edit's map does not open ({e}); the decorators keep their pixels");
+            logging::warn!(target: "native_decorators", "a live edit's map does not open ({e}); the decorators keep their pixels");
             return;
         }
     };
@@ -554,8 +554,8 @@ fn refresh_images(looks: &DecoratorLooks, key: &crate::native_world_glue::BspKey
                 continue;
             }
             if let Err(why) = native_render::gpu::rewrite_held(queue, &held, pixels) {
-                eprintln!(
-                    "native-decorators: bitmap {:#010x} image {image} keeps its pixels until the map reloads ({why:?})",
+                logging::info!(
+                    target: "native_decorators", "bitmap {:#010x} image {image} keeps its pixels until the map reloads ({why:?})",
                     bitmap.0
                 );
             }

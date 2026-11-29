@@ -144,14 +144,14 @@ impl Session {
         if unavailable != view.unavailable {
             for message in &unavailable {
                 if !view.unavailable.contains(message) {
-                    eprintln!("theater: {message}");
+                    logging::info!(target: "theater", "{message}");
                 }
             }
             view.unavailable = unavailable;
         }
         if let Err(e) = view.draw(frame, &camera, dimensions, None) {
             if view.error.as_deref() != Some(&e) {
-                eprintln!("theater: playerless observer: {e}");
+                logging::info!(target: "theater", "playerless observer: {e}");
                 view.error = Some(e);
             }
         }
@@ -503,7 +503,7 @@ impl MountedView {
                     .map(|e| format!("{} BSP {}: {e}", frame.bsp.map, frame.bsp.index));
                 self.map = Some((frame.bsp.clone(), loaded.ok()));
                 if let Some(e) = error {
-                    eprintln!("theater: {e}")
+                    logging::info!(target: "theater", "{e}")
                 }
             }
             if let Some((_, Some(scene))) = &mut self.map {

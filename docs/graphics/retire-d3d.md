@@ -17,9 +17,15 @@ The frame is one path: the sim thread's frame step reads guest memory into a
 ([native-renderer.md](native-renderer.md)), and the window shows the newest
 finished frame. The guest makes no D3D draw call and no device exists to
 answer one; a guest entry that would need a device is a gap. A gap in a sim,
-render-setup or memory path panics with its name and caller. A gap in a UI,
-HUD or text draw does not stop the game: it is logged once by name and counted,
-and it draws nothing ([native-menus-overlay.md](native-menus-overlay.md#gaps)).
+sim or memory path panics with its name and caller. A gap in a render, UI,
+HUD or text draw (an unsupported material, program or register, a missing
+bitmap, a refused pass, a layout it cannot place) does not stop the game: it
+is logged once by name at error level (`render_bridge::gap`, target `gap`) and
+the item or pass draws nothing ([native-menus-overlay.md](native-menus-overlay.md#gaps)).
+
+A gap met deep in a draw that cannot return it is `gap::raise`d and caught at
+the draw's entry (`gap::catch`, `gap::contain`); an unreadable guest input
+(`unread`, a memory fault) is not a gap and still stops.
 
 The slice table, the inventory and the per-caller tables below record how each
 guest draw path was replaced. Their `d3d::` counters belong to the deleted

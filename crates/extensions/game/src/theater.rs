@@ -293,7 +293,7 @@ pub struct Seal {
 impl Drop for Seal {
     fn drop(&mut self) {
         if let Err(error) = self.session.finish(true) {
-            eprintln!("theater: sealing the recording on exit: {error:#}");
+            logging::warn!(target: "theater", "sealing the recording on exit: {error:#}");
         }
     }
 }
@@ -592,8 +592,8 @@ impl Session {
             None => why.to_owned(),
         };
         s.outcome.notes.push(said.clone());
-        eprintln!(
-            "theater: {said}; recording carries on{}",
+        logging::info!(
+            target: "theater", "{said}; recording carries on{}",
             if ended.is_some() { ", without the rest of the game in play" } else { "" }
         );
     }
@@ -732,7 +732,7 @@ impl Session {
         // that stops after this has a front naming it.
         let game_tick = s.tick;
         if let Err(e) = rec.refresh_front(game_tick) {
-            eprintln!("theater: could not write this game's front: {e:#}");
+            logging::warn!(target: "theater", "could not write this game's front: {e:#}");
         }
         let Some(files) = rec.game.as_mut() else { return };
         let mut header = files.header.clone();
@@ -753,7 +753,7 @@ impl Session {
         if let Mode::Record(rec) = &mut s.mode
             && let Err(e) = rec.refresh_front(tick)
         {
-            eprintln!("theater: could not refresh this game's front: {e:#}");
+            logging::warn!(target: "theater", "could not refresh this game's front: {e:#}");
         }
     }
 
@@ -848,7 +848,7 @@ impl Session {
                 if self.require_upload {
                     result?;
                 } else if let Err(error) = result {
-                    eprintln!("theater: {error:#}");
+                    logging::warn!(target: "theater", "{error:#}");
                 }
             }
             if self.require_upload && let Some(error) = self.lock().failure.as_ref() {
@@ -880,7 +880,7 @@ impl Session {
                 )
             }
             if teardown && s.complete {
-                eprintln!("theater: hashes matched through tick {}", s.tick)
+                logging::info!(target: "theater", "hashes matched through tick {}", s.tick)
             }
             return Ok(());
         }
@@ -944,7 +944,7 @@ impl Session {
                     match File::create_new(&p) {
                         Ok(_) => Some(p),
                         Err(e) => {
-                            eprintln!("theater: could not mark pending upload: {e}");
+                            logging::warn!(target: "theater", "could not mark pending upload: {e}");
                             None
                         }
                     }
@@ -960,7 +960,7 @@ impl Session {
             match worker {
                 Ok(job) => *self.upload.lock().unwrap_or_else(|e| e.into_inner()) = Some(job),
                 Err(e) if self.require_upload => return Err(e).context("starting host film upload"),
-                Err(e) => eprintln!("theater: could not start film upload: {e}"),
+                Err(e) => logging::warn!(target: "theater", "could not start film upload: {e}"),
             }
         }
         Ok(())
@@ -977,11 +977,11 @@ fn keep(
     let role = files.header.role;
     match rec.seal(files, None, tape, ticks) {
         Ok((path, _)) => {
-            eprintln!("theater: this {} game's film is {}", role.label(), path.display());
+            logging::info!(target: "theater", "this {} game's film is {}", role.label(), path.display());
             outcome.films.push(path);
         }
         Err(error) => {
-            eprintln!("theater: could not keep this game's film: {error:#}");
+            logging::warn!(target: "theater", "could not keep this game's film: {error:#}");
             outcome.discard = Some(format!("could not keep this game's film: {error:#}"));
         }
     }
@@ -1030,11 +1030,11 @@ impl State {
                 None => files.discard(),
                 Some(base) => match rec.seal(files, None, None, tick.saturating_sub(base)) {
                     Ok((path, _)) => {
-                        eprintln!("theater: this game's film is {}", path.display());
+                        logging::info!(target: "theater", "this game's film is {}", path.display());
                         self.outcome.films.push(path);
                     }
                     Err(error) => {
-                        eprintln!("theater: could not keep this game's film: {error:#}");
+                        logging::warn!(target: "theater", "could not keep this game's film: {error:#}");
                         self.outcome.discard =
                             Some(format!("could not keep this game's film: {error:#}"));
                     }
@@ -1070,7 +1070,7 @@ impl State {
         let Some(dir) = rec.library().map(std::path::Path::to_owned) else { return };
         let now = SystemTime::now();
         if let Err(error) = autorecord::prune(&dir, autorecord::KEEP, now) {
-            eprintln!("theater: could not make room in the film library: {error:#}");
+            logging::warn!(target: "theater", "could not make room in the film library: {error:#}");
         }
         let mut header = autorecord::game_header(&header);
         // Whose game it is, as the machine sees it at the game's activation.
@@ -1081,7 +1081,7 @@ impl State {
         match record::GameFiles::create(autorecord::destination(&dir, now), header, None) {
             Ok(files) => rec.game = Some(files),
             Err(error) => {
-                eprintln!("theater: this game has no film: {error:#}");
+                logging::warn!(target: "theater", "this game has no film: {error:#}");
                 self.outcome.discard = Some(format!("this game has no film: {error:#}"));
             }
         }
@@ -1146,7 +1146,7 @@ impl State {
             }
             Mode::Replay(_) => format!("first divergence at tick {tick}: {why}"),
         };
-        eprintln!("theater: {reason}");
+        logging::info!(target: "theater", "{reason}");
         self.failure = Some(reason);
     }
     fn roster(&mut self, g: &runtime::Guest) {

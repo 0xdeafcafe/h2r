@@ -400,6 +400,8 @@ fn main() -> Result<()> {
     if command.as_deref() == Some("complete") {
         return completion::run(&args.collect::<Vec<_>>());
     }
+    // Before anything logs: H2_LOG, the ring `log.read` reads, H2_LOG_JSON.
+    logging::init();
     #[cfg(feature = "dhat-heap")]
     let _heap = dhat::Profiler::new_heap();
     // Before any command builds, stamps or analyses the image.

@@ -110,8 +110,8 @@ pub fn read_cards(data_root: &Path, levels: &[(String, String)]) -> Vec<Card> {
                 height,
                 rgba,
             }),
-            Ok(_) => eprintln!("campaigns: {}: an empty card; skipped", path.display()),
-            Err(e) => eprintln!("campaigns: {}: {e:#}; skipped", path.display()),
+            Ok(_) => logging::warn!(target: "campaigns", "{}: an empty card; skipped", path.display()),
+            Err(e) => logging::warn!(target: "campaigns", "{}: {e:#}; skipped", path.display()),
         }
     }
     out

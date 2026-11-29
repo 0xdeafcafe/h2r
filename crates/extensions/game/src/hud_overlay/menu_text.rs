@@ -16,7 +16,7 @@ impl UiText for MenuText {
         alignment: Justify,
     ) -> Option<Vec<OverlayGlyph>> {
         let face = self.0.font(i16::try_from(font).ok()?)?;
-        shape(&face, units, rect, alignment, false, &TextLayout::default())
+        shape(&face, units, rect, alignment, false, &TextLayout::default(), &crate::icons::shown_unit_now)
     }
 
     fn shape_buttons(
@@ -27,7 +27,7 @@ impl UiText for MenuText {
         alignment: Justify,
     ) -> Option<Vec<OverlayGlyph>> {
         let face = self.0.font(i16::try_from(font).ok()?)?;
-        shape(&face, units, rect, alignment, true, &TextLayout::default())
+        shape(&face, units, rect, alignment, true, &TextLayout::default(), &crate::icons::shown_unit_now)
     }
 
     fn shape_layout(
@@ -39,11 +39,11 @@ impl UiText for MenuText {
         layout: &TextLayout,
     ) -> Option<Vec<OverlayGlyph>> {
         let face = self.0.font(i16::try_from(font).ok()?)?;
-        shape(&face, units, rect, alignment, true, layout)
+        shape(&face, units, rect, alignment, true, layout, &crate::icons::shown_unit_now)
     }
 
     fn glyph(&self, font: u16, unit: u16) -> Option<u32> {
-        Some(self.0.font(i16::try_from(font).ok()?)?.glyph_index(unit))
+        Some(self.0.font(i16::try_from(font).ok()?)?.glyph_index(crate::icons::shown_unit_now(unit)))
     }
 }
 
@@ -69,6 +69,7 @@ fn shape(
     alignment: Justify,
     buttons: bool,
     layout: &TextLayout,
+    shown: &dyn Fn(u16) -> u16,
 ) -> Option<Vec<OverlayGlyph>> {
     let button = |u: &u16| buttons && BUTTON_GLYPHS.contains(u);
     let laid = |u: &u16| matches!(*u, 9 | 10 | 13 | 32..=123 | 125..=126 | 0x00a0..=0x052f | 0xe405..=0xe407);
@@ -80,7 +81,10 @@ fn shape(
         return None;
     }
     let [left, top, right, bottom] = rect;
-    let string = String::from_utf16(units).ok()?;
+    // The string is checked as the game wrote it; a button's metrics and
+    // glyph are those of the unit the device in use shows.
+    let swapped: Vec<u16> = units.iter().map(|&u| shown(u)).collect();
+    let string = String::from_utf16(&swapped).ok()?;
     let drawn = |c: char| !matches!(c, '\r' | '\n' | '\t' | '\u{e405}'..='\u{e407}');
     let record = |c: char| font.record(font.glyph_index(c as u16)).ok();
     // Prove the metrics before entering the scanner's infallible callback.
@@ -160,7 +164,7 @@ mod tests {
         let face = Font::parse(&bytes).unwrap();
         let plain = TextLayout::default();
         let label: Vec<u16> = "x x".encode_utf16().collect();
-        let run = shape(&face, &label, [10., 20., 14., 27.], Justify::Right, false, &plain).unwrap();
+        let run = shape(&face, &label, [10., 20., 14., 27.], Justify::Right, false, &plain, &|u| u).unwrap();
         assert_eq!(
             run,
             [OverlayGlyph {
@@ -168,13 +172,43 @@ mod tests {
                 rect: [11., 21., 12., 22.]
             }]
         );
-        let run = shape(&face, &label, [10., 20., 14., 28.], Justify::Right, false, &plain).unwrap();
+        let run = shape(&face, &label, [10., 20., 14., 28.], Justify::Right, false, &plain, &|u| u).unwrap();
         assert_eq!(run[1].rect, [12., 25., 13., 26.]);
-        assert!(shape(&face, &[0xe501], [0.; 4], Justify::Left, false, &plain).is_none());
+        assert!(shape(&face, &[0xe501], [0.; 4], Justify::Left, false, &plain, &|u| u).is_none());
         // A button glyph is a character only where the caller checks the result.
-        assert!(shape(&face, &[0xe100], [0.; 4], Justify::Left, false, &plain).is_none());
-        assert_eq!(shape(&face, &[0xe100], [0.; 4], Justify::Left, true, &plain), Some(Vec::new()), "the font's empty glyph");
-        assert!(shape(&face, &[0xe501], [0.; 4], Justify::Left, true, &plain).is_none(), "not a button");
+        assert!(shape(&face, &[0xe100], [0.; 4], Justify::Left, false, &plain, &|u| u).is_none());
+        assert_eq!(shape(&face, &[0xe100], [0.; 4], Justify::Left, true, &plain, &|u| u), Some(Vec::new()), "the font's empty glyph");
+        assert!(shape(&face, &[0xe501], [0.; 4], Justify::Left, true, &plain, &|u| u).is_none(), "not a button");
+    }
+
+    #[test]
+    fn a_button_glyph_is_laid_out_with_its_own_record() {
+        let data = font::RECORDS_OFFSET + 2 * font::RECORD_LEN;
+        let mut bytes = vec![0; data + 1];
+        let h = font::HEADER_OFFSET;
+        bytes[h..h + 4].copy_from_slice(&font::MAGIC.to_le_bytes());
+        bytes[h + 4] = 12; // ascent
+        bytes[h + 6] = 3; // descent
+        bytes[h + 12] = 2; // records
+        bytes[h + 24] = 1;
+        for unit in [0xe100u16, 0xe101] {
+            bytes[font::CHARMAP_OFFSET + usize::from(unit) * 4] = 1;
+        }
+        let r = font::RECORDS_OFFSET + font::RECORD_LEN;
+        bytes[r] = 16; // advance
+        bytes[r + 2] = 1;
+        bytes[r + 4] = 16; // width
+        bytes[r + 6] = 18; // height
+        bytes[r + 10] = 12; // distance above baseline
+        bytes[r + 12..r + 16].copy_from_slice(&(data as u32).to_le_bytes());
+        let face = Font::parse(&bytes).unwrap();
+        let units = [0xe100u16, 0xe101];
+        let run = shape(&face, &units, [10., 20., 100., 60.], Justify::Left, true, &TextLayout::default(), &|u| u).unwrap();
+        // A and B are laid side by side, the top of each on the ascent line.
+        assert_eq!(run.len(), 2);
+        assert_eq!(run[0], OverlayGlyph { index: 1, rect: [10., 20., 26., 38.] });
+        assert_eq!(run[1], OverlayGlyph { index: 1, rect: [26., 20., 42., 38.] });
+        assert!(BUTTON_GLYPHS.contains(&0xe100) && BUTTON_GLYPHS.contains(&0xe101) && !BUTTON_GLYPHS.contains(&0xe132));
     }
 
     #[test]
@@ -199,15 +233,62 @@ mod tests {
         let face = Font::parse(&bytes).unwrap();
         let units: Vec<u16> = "x\tx".encode_utf16().collect();
         let layout = TextLayout { scale: 0.5, stops: vec![200], indents: [0; 2] };
-        let run = shape(&face, &units, [10., 20., 300., 60.], Justify::Left, false, &layout).unwrap();
+        let run = shape(&face, &units, [10., 20., 300., 60.], Justify::Left, false, &layout, &|u| u).unwrap();
         // Column 0 at the left; column 1 at the stop times the scale. The
         // baseline is the top plus the ascent times the scale.
         assert_eq!(run.iter().map(|g| g.rect).collect::<Vec<_>>(), [[11., 20., 12., 21.], [101., 20., 102., 21.]]);
-        assert!(shape(&face, &units, [10., 20., 300., 60.], Justify::Left, false, &TextLayout::default()).is_some(),
+        assert!(shape(&face, &units, [10., 20., 300., 60.], Justify::Left, false, &TextLayout::default(), &|u| u).is_some(),
             "a tab with no stops ends a segment in the one column");
         let aligned: Vec<u16> = "x\u{e406}x".encode_utf16().collect();
-        let run = shape(&face, &aligned, [10., 20., 300., 60.], Justify::Left, false, &TextLayout::default()).unwrap();
+        let run = shape(&face, &aligned, [10., 20., 300., 60.], Justify::Left, false, &TextLayout::default(), &|u| u).unwrap();
         // Right-justified: the pen at 300 less the measured 6, plus the x offset.
         assert_eq!(run[1].rect[0], 296.0);
+    }
+
+    /// A button prompt follows the device in use: one string lays out and
+    /// draws the keyboard set's glyph (its own record and width) on the
+    /// keyboard and the pad's glyph on a controller
+    /// (`docs/input/button-icons.md`).
+    #[test]
+    fn a_button_prompt_follows_the_input_in_use() {
+        use font::icons::IconChoice;
+        use input::active::{ActiveDevice, DeviceKind};
+        let data = font::RECORDS_OFFSET + 3 * font::RECORD_LEN;
+        let mut bytes = vec![0; data + 1];
+        let h = font::HEADER_OFFSET;
+        bytes[h..h + 4].copy_from_slice(&font::MAGIC.to_le_bytes());
+        bytes[h + 4] = 12; // ascent
+        bytes[h + 6] = 3; // descent
+        bytes[h + 12] = 3; // records
+        bytes[h + 24] = 1;
+        // Record 1: the pad's A, 16 wide. Record 2: the keycap, 30 wide.
+        for (unit, record) in [(0xe100u16, 1u8), (0xe200, 1), (0xe240, 2)] {
+            bytes[font::CHARMAP_OFFSET + usize::from(unit) * 4] = record;
+        }
+        for (record, width) in [(1usize, 16u8), (2, 30)] {
+            let r = font::RECORDS_OFFSET + record * font::RECORD_LEN;
+            bytes[r] = width; // advance
+            bytes[r + 2] = 1;
+            bytes[r + 4] = width;
+            bytes[r + 6] = 18;
+            bytes[r + 10] = 12;
+            bytes[r + 12..r + 16].copy_from_slice(&(data as u32).to_le_bytes());
+        }
+        let face = Font::parse(&bytes).unwrap();
+        let active = ActiveDevice::default();
+        let icons = crate::icons::Icons::with_parts(
+            crate::icons::IconOptions { choice: IconChoice::Auto, gamepads: true },
+            Some(&input::bindings::Bindings::default()),
+            Some(active.clone()),
+        );
+        let shown = |u: u16| icons.shown(u);
+        let units = [0xe100u16];
+        let lay = || shape(&face, &units, [10., 20., 100., 60.], Justify::Left, true, &TextLayout::default(), &shown).unwrap();
+        active.set(DeviceKind::Keyboard);
+        let key = lay();
+        assert_eq!((key[0].index, key[0].rect[2] - key[0].rect[0]), (2, 30.0), "the keycap");
+        active.set(DeviceKind::Xbox);
+        let pad = lay();
+        assert_eq!((pad[0].index, pad[0].rect[2] - pad[0].rect[0]), (1, 16.0), "the controller's A");
     }
 }
