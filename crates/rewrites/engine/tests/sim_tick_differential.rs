@@ -615,6 +615,7 @@ fn post_game_matches_lifted() {
 mod players {
     use super::*;
     use engine::players_phases::finish as fin;
+    use engine::players_phases::pose;
     use engine::players_phases::slot as fp;
 
     /// What a stubbed leaf is compared on: the registers (`a` eax, `c` ecx,
@@ -901,20 +902,37 @@ mod players {
     /// up. The slot clear `168311`, the seat id `166561`, the channel reset
     /// `1c63f0`, the slot's last step `16840e` and the CRT `fmod` `373b6a` are Rust
     /// on our side and run lifted on the other.
-    pub const FINISH: [Leaf; 8] = [
+    pub const FINISH: [Leaf; 7] = [
         Leaf(fin::SLOT_EVENT, "", 2, 8),
         Leaf(0x1dbc80, "a", 8, 32),
         Leaf(0x1c7450, "b", 6, 24),
         Leaf(0x1cb3b0, "is", 1, 4),
         Leaf(0x1daea0, "d", 1, 4),
         Leaf(fp::CHANNEL_EVENT, "a", 3, 12),
-        Leaf(fin::POSE, "", 2, 8),
         Leaf(fp::TAG_EVENT, "", 1, 4),
+    ];
+
+    /// The pose `16760c` is Rust (`players_phases::pose`), so the finish's
+    /// step 6 calls what the pose calls: the evaluators and matrix builders
+    /// below, and the slot refresh's leaves ([`SLOT`]). The registers are
+    /// those retail sets and the callee reads; `edx` of the matrix calls is
+    /// a frame address, which [`norm`] makes equal.
+    pub const POSE: [Leaf; 10] = [
+        Leaf(pose::FIND_TRACK, "ab", 2, 8),
+        Leaf(pose::BASE_POSE, "s", 7, 28),
+        Leaf(pose::WEAPON_LAYERS, "", 6, 24),
+        Leaf(pose::TIMER_WEIGHT, "a", 0, 0),
+        Leaf(pose::EVALUATE, "b", 4, 16),
+        Leaf(pose::EVALUATE_AIM, "sb", 6, 24),
+        Leaf(pose::RELOAD_FRAME, "d", 1, 4),
+        Leaf(pose::BLEND_POSE, "acd", 2, 8),
+        Leaf(pose::NODE_MATRICES, "acd", 3, 12),
+        Leaf(pose::MATRICES, "acd", 1, 4),
     ];
 
     /// The finish's leaves still guest calls that answer in `xmm0`, and in
     /// `st(0)` with the x87 operands each pops.
-    const XMM0_OUT: [u32; 0] = [];
+    const XMM0_OUT: [u32; 1] = [pose::TIMER_WEIGHT];
     const ST0_OUT: [(u32, u32); 0] = [];
 
     /// A leaf's `eax`: [`answer`].
@@ -1092,8 +1110,8 @@ mod players {
     /// [`compare_args`] for the finish: its leaves also answer in `xmm0` and
     /// `st(0)`, and the lifted body runs under the tick's x87 control word.
     fn compare_finish(seed: u32, user: u32, mem: &mut FlatMemory, why: &str) -> usize {
-        let leaves = &FINISH;
-        let get = |t: u32| leaves.iter().find(|l| l.0 == t);
+        let leaves: Vec<&Leaf> = FINISH.iter().chain(POSE.iter()).chain(SLOT.iter()).collect();
+        let get = |t: u32| leaves.iter().copied().find(|l| l.0 == t);
         let xmm0 = |t: u32| {
             XMM0_OUT
                 .contains(&t)
@@ -1141,7 +1159,12 @@ mod players {
                 }
                 Regs {
                     eax,
-                    xmm0: xmm0(c.target).map_or(0, u128::from),
+                    // The reload frame leaves `xmm0` as it finds it.
+                    xmm0: if c.target == pose::RELOAD_FRAME {
+                        c.xmm0.unwrap_or(0)
+                    } else {
+                        xmm0(c.target).map_or(0, u128::from)
+                    },
                     st0: st0(c.target),
                     ..Default::default()
                 }

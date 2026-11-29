@@ -12,10 +12,22 @@
 //! - `timer_time_matches_lifted`: `0x001d9430(timer)` against
 //!   [`sim_players::seats::first_person::PoseBlend::time`].
 //!
+//! - `pose_matrix_matches_lifted`, `pose_node_count_matches_lifted`,
+//!   `pose_manager_valid_matches_lifted`, `pose_timer_restart_matches_lifted`:
+//!   the pose's small leaves, `0x1416c0`, `0x1cbd30`, `0xb6780` and `0x1d9240`
+//!   as `pose::identity_matrix`, `pose::node_count`, `pose::manager_valid`
+//!   and `pose::restart_timer`. The pose as a whole (its palette fill and
+//!   overlays, axes and reload frame) is `first_person_finish_matches_lifted`
+//!   in `sim_tick_differential.rs`, with the pose's callees stubbed on both
+//!   sides.
+//!
 //! Needs the user's XBE (`H2_XBE`, or `disc/default.xbe`); skipped without it.
 #![cfg(feature = "differential")]
 
+use engine::players_phases::pose;
 use guest_layout::entry;
+use guest_layout::memory::GuestMemory;
+use guest_layout::testing::FakeGuest;
 use ir::interp::{Cpu, FlatMemory, Flow};
 use lifted::Code;
 use sim_players::seats::crt;
@@ -229,5 +241,116 @@ fn timer_time_matches_lifted() {
         // The answer is in `xmm0`.
         let got = cpu.xmm[0] as u32;
         assert_eq!(got, state.time(dt).to_bits(), "{old:?}");
+    }
+}
+
+/// A guest with `mem`'s bytes, for the typed side.
+fn guest_of(mem: &FlatMemory) -> FakeGuest {
+    let mut g = FakeGuest::new();
+    g.put(0, &mem.bytes);
+    g
+}
+
+#[test]
+fn pose_matrix_matches_lifted() {
+    let Some(ram) = image_ram() else {
+        eprintln!("SKIPPED pose_matrix_matches_lifted: no XBE (set H2_XBE)");
+        return;
+    };
+    const OUT: u32 = 0x0078_2000;
+    const VECTOR: u32 = 0x0078_2100;
+    for vector in [[0u32, 0, 0], [0x3f80_0000, 0xc000_0000, 0x7fc0_0001], [0x8000_0000, 1, 0xffff_ffff]] {
+        let mut mem = ram.clone();
+        for (i, v) in vector.iter().enumerate() {
+            put(&mut mem, VECTOR + 4 * i as u32, &v.to_le_bytes());
+        }
+        put(&mut mem, OUT, &[0xaa; 0x40]);
+        let mut ours = guest_of(&mem);
+        pose::identity_matrix(&mut ours, OUT, VECTOR).unwrap();
+        lifted_call(0x0014_16c0, &mut mem, &[], |cpu| {
+            cpu.gpr[0] = OUT;
+            cpu.gpr[1] = VECTOR;
+        });
+        let at = OUT as usize;
+        assert_eq!(ours.bytes(OUT, 0x40).unwrap(), mem.bytes[at..at + 0x40], "{vector:x?}");
+    }
+}
+
+#[test]
+fn pose_node_count_matches_lifted() {
+    let Some(ram) = image_ram() else {
+        eprintln!("SKIPPED pose_node_count_matches_lifted: no XBE (set H2_XBE)");
+        return;
+    };
+    const TAGS: u32 = 0x0078_2000;
+    const MANAGER: u32 = 0x0078_3000;
+    const DATA: u32 = 0x0078_4000;
+    for handle in [0u32, 1, 0x0003_0001, 0xffff_0001] {
+        for count in [0u16, 7, 0x8001, 0xffff] {
+            let mut mem = ram.clone();
+            put(&mut mem, 0x004e_3b44, &TAGS.to_le_bytes());
+            put(&mut mem, MANAGER + 0x68, &handle.to_le_bytes());
+            put(&mut mem, TAGS + ((handle & 0xffff) << 4) + 8, &DATA.to_le_bytes());
+            put(&mut mem, DATA + 0xc, &count.to_le_bytes());
+            let ours = pose::node_count(&guest_of(&mem), MANAGER).unwrap();
+            let cpu = lifted_call(0x001c_bd30, &mut mem, &[], |cpu| cpu.gpr[0] = MANAGER);
+            // `ax` is the answer; the typed side widens it.
+            assert_eq!(ours & 0xffff, cpu.gpr[0] & 0xffff, "handle {handle:#x}, count {count:#x}");
+            assert_eq!(ours, i32::from(count as i16) as u32);
+        }
+    }
+}
+
+#[test]
+fn pose_manager_valid_matches_lifted() {
+    let Some(ram) = image_ram() else {
+        eprintln!("SKIPPED pose_manager_valid_matches_lifted: no XBE (set H2_XBE)");
+        return;
+    };
+    const MANAGER: u32 = 0x0078_3000;
+    for graph in [u32::MAX, 5] {
+        for channel in [u32::MAX, 3] {
+            for word in [0xffffu16, 1] {
+                let mut mem = ram.clone();
+                put(&mut mem, MANAGER + 0x68, &graph.to_le_bytes());
+                put(&mut mem, MANAGER, &channel.to_le_bytes());
+                put(&mut mem, MANAGER + 6, &word.to_le_bytes());
+                let ours = pose::manager_valid(&guest_of(&mem), MANAGER).unwrap();
+                let cpu = lifted_call(0x000b_6780, &mut mem, &[], |cpu| cpu.gpr[0] = MANAGER);
+                assert_eq!(u32::from(ours), cpu.gpr[0] & 0xff, "{graph:#x} {channel:#x} {word:#x}");
+            }
+        }
+    }
+}
+
+#[test]
+fn pose_timer_restart_matches_lifted() {
+    let Some(ram) = image_ram() else {
+        eprintln!("SKIPPED pose_timer_restart_matches_lifted: no XBE (set H2_XBE)");
+        return;
+    };
+    let seconds = [0.0f32, -1.0, 0.0166, 0.5, 1.0, 2.5, 10.0, 1.0e30, f32::NAN];
+    for rate in [1i16, 30, -30] {
+        for old in old_timers() {
+            for &s in &seconds {
+                for forward in [false, true] {
+                    let mut mem = ram.clone();
+                    seed_clock(&mut mem, rate, 1.0 / 30.0);
+                    put(&mut mem, TIMER, &old);
+                    let mut ours = guest_of(&mem);
+                    pose::restart_timer(&mut ours, TIMER, s.to_bits(), forward).unwrap();
+                    lifted_call(0x001d_9240, &mut mem, &[s.to_bits()], |cpu| {
+                        cpu.gpr[1] = TIMER;
+                        cpu.gpr[3] = u32::from(forward);
+                    });
+                    let at = TIMER as usize;
+                    assert_eq!(
+                        ours.bytes(TIMER, 4).unwrap(),
+                        mem.bytes[at..at + 4],
+                        "old {old:?}, {s} s at {rate} Hz, forward {forward}"
+                    );
+                }
+            }
+        }
     }
 }
