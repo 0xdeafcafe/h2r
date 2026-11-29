@@ -28,13 +28,6 @@ pub struct BufferId(pub(crate) u32);
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct StreamId(pub(crate) u32);
 
-impl StreamId {
-    /// The id `audio.voices` reports for the stream.
-    pub fn raw(self) -> u32 {
-        self.0
-    }
-}
-
 /// Millibels to linear amplitude: `10^(mb / 2000)`.
 pub fn mb_to_gain(mb: i32) -> f32 {
     if mb <= VOLUME_MIN_MB {

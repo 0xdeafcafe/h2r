@@ -3034,6 +3034,8 @@ dependencies = [
  "map",
  "serde",
  "serde_json",
+ "studio-proto",
+ "tags",
  "xbe",
  "xiso",
 ]
