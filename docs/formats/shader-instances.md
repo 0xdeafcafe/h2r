@@ -328,8 +328,11 @@ layers and for layer 3 (`layers_load::plan_layer3`). A texture transform
 may use any slot fields supplied by this draw. A required inherited
 field, animated pipeline state, an unavailable wave table, or a curve
 requiring an object callback leaves the affected draw with its refusal.
-On an object a ranged curve refuses too: its range input is the lighting
-record's callback. An animated bitmap frame draws on objects and on the
+On an object a property an object function drives, and a ranged curve
+(its range input), read the lighting record's callback: the object's
+function values, evaluated at setup
+([native-objects.md](../graphics/native-objects.md#object-function-inputs)).
+A value the object does not give refuses the draw. An animated bitmap frame draws on objects and on the
 structure's world layers (below) and is refused on the other paths. The
 `native_shader_animation_*` counters
 ([native-renderer.md](../graphics/native-renderer.md#frame-counters))

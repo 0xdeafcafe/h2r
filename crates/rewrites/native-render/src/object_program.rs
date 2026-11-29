@@ -535,15 +535,26 @@ fn compile_object_pass(
 /// binding wins a lane an animation also writes. An error names the
 /// sampler's refusal, or a frame that binds the rasterizer default
 /// texture; the item keeps its D3D draw.
-pub fn animated_blocks(
-    pass: &ObjectPass,
+///
+/// A property an object function drives reads its values from the
+/// object's `lighting` ([`frame_scene::Lighting::functions`], what the
+/// lighting callback `0x000be8b0` answers `0x0001b230`). A lighting that
+/// holds none (or no lighting) gives no provider: only game-time
+/// properties read then, and the others refuse.
+pub fn animated_blocks<'a>(
+    pass: &'a ObjectPass,
     time: Option<f64>,
-) -> Result<(std::borrow::Cow<'_, VertexUniforms>, PixelUniforms, [Option<u32>; 4]), String> {
+    lighting: Option<&Lighting>,
+) -> Result<(std::borrow::Cow<'a, VertexUniforms>, PixelUniforms, [Option<u32>; 4]), String> {
     use timeline::native::ShaderAnimation;
     let Some(animation) = &pass.animation else {
         return Ok((std::borrow::Cow::Borrowed(&pass.program.vertex), pass.program.pixel, [None; 4]));
     };
-    let sampled = animation.sample_with_frames(time).map_err(|r| format!("animated constants: {}: {r:?}", r.name()));
+    let sampled = match lighting.map(|l| &l.functions).filter(|f| !f.is_empty()) {
+        Some(functions) => animation.sample_with_inputs(time, &|name| functions.get(name)),
+        None => animation.sample_with_frames(time),
+    }
+    .map_err(|r| format!("animated constants: {}: {r:?}", r.name()));
     let drawn = sampled.and_then(|(at, frames)| {
         let counts = animation.frame_counts();
         let mut images = [None; 4];
@@ -1419,6 +1430,7 @@ pub(crate) mod tests {
         let l = Lighting {
             words,
             root: Some(0.75f32.to_bits()),
+            functions: Default::default(),
         };
         let d = Defaults::default();
         let inputs = ObjectInputs {
@@ -1472,6 +1484,7 @@ pub(crate) mod tests {
         let l = Lighting {
             words,
             root: Some(0),
+            functions: Default::default(),
         };
         let d = Defaults::default();
         let inputs = ObjectInputs {
@@ -2027,7 +2040,7 @@ pub(crate) mod tests {
         let still = object_pass(map::TagId(0xe000_0001), &imp, &[], &rigid_program(), WORLD, [shaders::vsh::InputFetch::Float; 16], true)
             .unwrap_or_else(|e| panic!("{e}"));
         assert!(still.animation.is_none());
-        let (vertex, _, _) = animated_blocks(&still, None).unwrap();
+        let (vertex, _, _) = animated_blocks(&still, None, None).unwrap();
         assert_eq!(*vertex, still.program.vertex, "nothing animates: the compiled block, no clock needed");
 
         imp.animated = vec![target];
@@ -2037,12 +2050,52 @@ pub(crate) mod tests {
         let p = object_pass(map::TagId(0xe000_0001), &imp, &props, &rigid_program(), WORLD, fetch, true)
             .unwrap_or_else(|e| panic!("{e}"));
         assert!(p.implementation.animated.is_empty() && p.animation.is_some());
-        let (vertex, _, images) = animated_blocks(&p, Some(11.0)).unwrap();
+        let (vertex, _, images) = animated_blocks(&p, Some(11.0), None).unwrap();
         assert_eq!(images, [None; 4], "no animated frame: every stage binds its compiled image");
         assert_eq!(vertex.constants[23][2], 1.5, "11 s over 4 s: 0.75 of 0..2");
         assert_eq!(p.program.vertex.constants[23][2], 0.0, "the compiled block holds clock 0");
-        let e = animated_blocks(&p, None).unwrap_err();
+        let e = animated_blocks(&p, None, None).unwrap_err();
         assert!(e.contains("time"), "no clock: the item keeps its D3D draw: {e}");
+    }
+
+    /// A constant an object function drives (`0x0001b230` asks the
+    /// lighting's callback for the property's input) takes the object's
+    /// value of that name per draw: the pass compiles from a zero
+    /// baseline, an object whose lighting gives the name draws, one whose
+    /// lighting lacks it (or has none) keeps its D3D draw.
+    #[test]
+    fn an_object_function_driven_constant_reads_the_objects_function_value() {
+        use gfx::state::RenderStateType as R;
+        const NAME: u32 = 0x0300_0123;
+        let table = gfx::xdk::RenderStateTable::for_build(gfx::xdk::HALO2_BUILD);
+        let slot = |t: R| (0..=255u8).find(|&s| R::from_guest_index(&table, u32::from(s)) == Some(t)).unwrap();
+        let (mut target, mut props) = crate::layer_pass::tests::animated_z();
+        target.binding.target = 0x55; // c[23].z
+        props[0].input = NAME;
+        let mut imp = lit();
+        imp.render_states = [(R::ColorWriteEnable, 0x0101_0101), (R::AlphaBlendEnable, 0), (R::ZWriteEnable, 1)]
+            .iter()
+            .map(|&(t, value)| tags::shader::RenderStateValue { state: slot(t), value })
+            .collect();
+        imp.animated = vec![target];
+        let p = object_pass(map::TagId(0xe000_0001), &imp, &props, &rigid_program(), WORLD, [shaders::vsh::InputFetch::Float; 16], true)
+            .unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(p.program.vertex.constants[23][2], 0.0, "the compiled block holds a zero function value");
+
+        let mut functions = frame_scene::FunctionValues::default();
+        functions.insert(0, 0.0);
+        functions.insert(NAME, 0.75);
+        let given = Lighting { words: [0; 30], root: None, functions };
+        let (vertex, _, _) = animated_blocks(&p, Some(1.0), Some(&given)).unwrap();
+        assert_eq!(vertex.constants[23][2], 1.5, "0.75 of 0..2: the function's value, not the clock's");
+
+        let mut other = frame_scene::FunctionValues::default();
+        other.insert(0, 0.0);
+        let lacking = Lighting { words: [0; 30], root: None, functions: other };
+        let e = animated_blocks(&p, Some(1.0), Some(&lacking)).unwrap_err();
+        assert!(e.contains("object_animation"), "a value the object does not give: {e}");
+        let e = animated_blocks(&p, Some(1.0), None).unwrap_err();
+        assert!(e.contains("object_animation"), "no lighting: {e}");
     }
 
     /// An object pass whose stage 0 takes an animated frame of slot 5
@@ -2070,15 +2123,15 @@ pub(crate) mod tests {
         assert_eq!(p.animation.as_ref().unwrap().frame_counts(), [Some(3), None, None, None]);
         for (time, image) in [(0.0, 0), (1.0, 2), (2.0, 1), (3.5, 1)] {
             // 1 s: 2.0; 2 s: 4.0 wraps to 1; 3.5 s: 7.0 wraps to 1.
-            let (_, _, images) = animated_blocks(&p, Some(time)).unwrap();
+            let (_, _, images) = animated_blocks(&p, Some(time), None).unwrap();
             assert_eq!(images, [Some(image), None, None, None], "{time} s");
         }
         let one = frame_pass(1);
         for time in [0.5, 1.0, 3.9] {
-            assert_eq!(animated_blocks(&one, Some(time)).unwrap().2[0], Some(0), "{time} s");
+            assert_eq!(animated_blocks(&one, Some(time), None).unwrap().2[0], Some(0), "{time} s");
         }
         let none = frame_pass(0);
-        let e = animated_blocks(&none, Some(1.0)).unwrap_err();
+        let e = animated_blocks(&none, Some(1.0), None).unwrap_err();
         assert!(e.contains("default texture"), "{e}");
     }
 

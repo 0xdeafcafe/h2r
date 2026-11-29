@@ -259,6 +259,19 @@ fn compare(p: Prediction, cpu: &CpuAbi, guest: &Guest) {
     }
 }
 
+/// What the lighting callback `0x000be8b0` hands a shader's animated
+/// property: `bab40(handle, name)`'s value, or 0 when it answers false
+/// (`0x000be8c4`..`0x000be8cb`). `None` where the evaluator declines (the
+/// guest answers) or the map's library does not load. `m` reads the guest
+/// image and the object tables; `env` is the float state the caller runs
+/// under.
+pub fn function_value(m: &impl Memory, env: Env, handle: u32, name: u32) -> Option<f32> {
+    let mut library = LIBRARY.lock().unwrap_or_else(|e| e.into_inner());
+    let library = library.get_or_insert_with(|| load(m)).as_mut()?;
+    let answer = library.value(m, env, handle, name).ok()?;
+    Some(if answer.al != 0 { f32::from_bits(answer.value) } else { 0.0 })
+}
+
 /// The evaluator's answer to the call `cpu` is entering.
 fn predict(cpu: &CpuAbi, guest: &Guest) -> Result<Prediction, Decline> {
     let word = |at: u32| guest.u32(at).map_err(|_| Decline::Fault);
@@ -288,7 +301,7 @@ fn predict(cpu: &CpuAbi, guest: &Guest) -> Result<Prediction, Decline> {
 
 /// The map's library: the image constants (string IDs and hash
 /// parameters from the instructions that carry them) and the tables.
-fn load(m: &Mem<'_>) -> Option<Library> {
+fn load(m: &impl Memory) -> Option<Library> {
     let w = |at: u32| m.u32(at);
     let names = BaseNames {
         random: w(base::NAME_RANDOM)?,

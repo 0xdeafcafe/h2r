@@ -308,8 +308,9 @@ impl PassAnimation {
     /// animated targets cleared, so a register only an animation writes
     /// is set when the translation checks what the program reads; and the
     /// animation, `None` when `imp` animates nothing. `object`: the pass
-    /// draws an object's item (a ranged curve refuses,
-    /// [`LayerRefusal::ObjectAnimation`]). A target the sampler cannot
+    /// draws an object's item: its function values read as 0 for the
+    /// baseline, and a draw without them refuses
+    /// ([`Self::sample`], [`LayerRefusal::ObjectAnimation`]). A target the sampler cannot
     /// apply refuses the pass.
     pub fn baseline(
         imp: &ResolvedImplementation,
@@ -343,7 +344,12 @@ impl PassAnimation {
             return Ok((imp.clone(), None));
         }
         let mut scratch = StageFrames::default();
-        let mut baseline = sample_at(imp, properties, Some(0.0), object, pass, frames.then_some(&mut scratch), None)?;
+        // An object's baseline holds clock 0 and every function value 0:
+        // only the registers an animation alone writes need a value
+        // here; each draw samples the object's own ([`Self::sample_with_inputs`]).
+        let zero = |_: u32| Some(0.0f32);
+        let zeros = object.then(|| &zero as ObjectInputs<'_>);
+        let mut baseline = sample_at(imp, properties, Some(0.0), object, pass, frames.then_some(&mut scratch), zeros)?;
         baseline.animated.clear();
         let animation = Self { implementation: imp.clone(), properties: properties.into(), object, pass, frames };
         Ok((baseline, Some(animation)))
@@ -365,6 +371,25 @@ impl PassAnimation {
             &self.implementation, &self.properties, time, self.object, self.pass,
             self.frames.then_some(&mut frames),
             None,
+        )?;
+        Ok((crate::fog_gpu::LayerConstants::from_implementation(&at), frames))
+    }
+
+    /// [`Self::sample_with_frames`] for an object's draw: each property's
+    /// `x` and range input `y` are the object's function values `inputs`
+    /// gives (`0x0001b230` with the lighting's callback as the provider),
+    /// a game-time property's `x` the clock's. A value `inputs` does not
+    /// give refuses ([`LayerRefusal::ObjectAnimation`]).
+    pub fn sample_with_inputs(
+        &self,
+        time: Option<f64>,
+        inputs: ObjectInputs<'_>,
+    ) -> Result<(crate::fog_gpu::LayerConstants, StageFrames), LayerRefusal> {
+        let mut frames = StageFrames::default();
+        let at = sample_at(
+            &self.implementation, &self.properties, time, self.object, self.pass,
+            self.frames.then_some(&mut frames),
+            Some(inputs),
         )?;
         Ok((crate::fog_gpu::LayerConstants::from_implementation(&at), frames))
     }

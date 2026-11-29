@@ -398,7 +398,7 @@ pub(super) fn prepare(
                             words[i / 4..i / 4 + 3].copy_from_slice(&defaults.vector);
                         }
                     }
-                    Lighting { words, root: None }
+                    Lighting { words, root: None, functions: Default::default() }
                 });
                 lighting.root = Some(strength.to_bits());
                 match lights.plan_layer_record(

@@ -1094,7 +1094,7 @@ pub(crate) mod tests {
             *w = (k as f32 * 0.01).to_bits();
         }
         words[0x74 / 4] = 0; // no colour slot in use
-        Lighting { words, root: Some(0.5f32.to_bits()) }
+        Lighting { words, root: Some(0.5f32.to_bits()), functions: Default::default() }
     }
 
     fn key(implementation: usize) -> ItemKey {
@@ -1342,12 +1342,18 @@ pub(crate) mod tests {
         // Without the instance's property the pass does not compile.
         let r = PassAnimation::baseline(&imp, &[], false, 0).unwrap_err();
         assert_eq!(r, LayerRefusal::Property { property: 0 });
-        // A ranged curve refuses on an object only.
+        // A ranged curve reads an object's function values: the pass
+        // compiles from a zero baseline, and a draw gives it the object's
+        // (`sample_with_inputs`) or refuses (`sample`).
         let mut ranged = props.clone();
         ranged[0].function[1] = 1;
         assert!(PassAnimation::baseline(&imp, &ranged, false, 0).is_ok());
+        let (_, animation) = PassAnimation::baseline(&imp, &ranged, true, 0).unwrap();
+        let animation = animation.unwrap();
+        assert_eq!(animation.sample(Some(11.0)).unwrap_err(), LayerRefusal::ObjectAnimation { property: 0 });
+        assert!(animation.sample_with_inputs(Some(11.0), &|_| Some(0.5)).is_ok());
         assert_eq!(
-            PassAnimation::baseline(&imp, &ranged, true, 0).unwrap_err(),
+            animation.sample_with_inputs(Some(11.0), &|_| None).unwrap_err(),
             LayerRefusal::ObjectAnimation { property: 0 }
         );
     }
