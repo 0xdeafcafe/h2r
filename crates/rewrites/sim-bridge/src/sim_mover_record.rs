@@ -16,7 +16,7 @@
 //!
 //! | Callee | Registers in (all others dead) | Out |
 //! |---|---|---|
-//! | `1d08e0` body transform | `esi` record `+7c`, `ecx` the component | none |
+//! | `1d08e0` body transform | `esi` record `+7c`, `ecx` the component, `eax` the picked rigid body index | none |
 //! | `141590` inverse | `ecx` record `+48`, `eax` the temporary (frame `+24`) | none |
 //! | `142a60` product | `edx` the temporary, `ecx` record `+7c`, stack: record `+b0` | none |
 //! | `30bf0` normalise | `eax` the vector's address | `eax` |
@@ -177,12 +177,12 @@ impl MoverHost for MoverCalls {
         self.put(MoverRecord::PREVIOUS_VALID.at(self.record), &[0]);
     }
 
-    async fn body_transform(&mut self, component: u32) {
+    async fn body_transform(&mut self, component: u32, rigid: u32) {
         let frame = self.frame();
         call(
             &self.cx,
             "mover record body transform 1d08e0",
-            frame.below(GuestCall::new(BODY_TRANSFORM).esi(self.record + at::TRANSFORM).ecx(component)),
+            frame.below(GuestCall::new(BODY_TRANSFORM).esi(self.record + at::TRANSFORM).ecx(component).eax(rigid)),
         )
         .await;
     }

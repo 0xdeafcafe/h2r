@@ -19,6 +19,8 @@ struct Fake {
     transform: [f32; 13],
     log: Vec<String>,
     cleared: bool,
+    /// The rigid body index `1d08e0` was called with.
+    transform_rigid: Option<u32>,
 }
 
 impl Fake {
@@ -38,6 +40,7 @@ impl Fake {
             transform: [1.0; 13],
             log: Vec::new(),
             cleared: false,
+            transform_rigid: None,
         }
     }
 }
@@ -95,8 +98,9 @@ impl MoverHost for Fake {
         self.record.set_previous_valid(0);
     }
 
-    async fn body_transform(&mut self, component: u32) {
+    async fn body_transform(&mut self, component: u32, rigid: u32) {
         assert_eq!(component, COMPONENT);
+        self.transform_rigid = Some(rigid);
         self.log.push("1d08e0".into());
         self.record.set_transform(self.transform);
     }
@@ -197,6 +201,24 @@ fn a_written_record_becomes_the_previous_block() {
     assert_eq!(h.record.linear(), [1.0, 2.0, 3.0]);
     assert_eq!(h.record.centre(), [7.0, 8.0, 9.0]);
     assert_eq!(h.record.written(), 1);
+}
+
+/// `1d08e0` reads `eax` as the rigid body index (`imul eax, 60`), so the
+/// callout must pass the index the search picked.
+#[test]
+fn the_body_transform_gets_the_flagged_rigid_body_index() {
+    let mut h = Fake::new();
+    run(&mut h);
+    assert_eq!(h.transform_rigid, Some(1));
+}
+
+#[test]
+fn the_body_transform_gets_the_default_rigid_body_index() {
+    let mut h = Fake::new();
+    h.default_body = 0;
+    h.flags = vec![0, 0, 0];
+    run(&mut h);
+    assert_eq!(h.transform_rigid, Some(0));
 }
 
 #[test]

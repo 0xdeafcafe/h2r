@@ -164,8 +164,9 @@ pub trait MoverHost {
     /// Clears the record's `+e5` and `+e4`.
     fn clear(&mut self);
 
-    /// `1d08e0(esi: record + 7c, ecx: component)`.
-    fn body_transform(&mut self, component: u32) -> impl Future<Output = ()> + Send;
+    /// `1d08e0(esi: record + 7c, ecx: component, eax: rigid body index)`: the
+    /// index is the one the search picked (frame `+1c` in retail).
+    fn body_transform(&mut self, component: u32, rigid: u32) -> impl Future<Output = ()> + Send;
     /// `141590(ecx: record + 48, eax: temporary)`.
     fn inverse(&mut self) -> impl Future<Output = ()> + Send;
     /// `142a60(edx: temporary, ecx: record + 7c, stack: record + b0)`.
@@ -215,7 +216,7 @@ pub async fn update<H: MoverHost>(h: &mut H) -> u32 {
         r.set_previous_valid(1);
     }
     h.store(&r);
-    h.body_transform(component).await;
+    h.body_transform(component, picked).await;
 
     // The velocities and the vector from the body's state.
     let rigid = h.rigid(&record, picked);
