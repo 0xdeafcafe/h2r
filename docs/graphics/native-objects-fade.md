@@ -6,7 +6,7 @@ Switch: `impl.render.native` (on), listed in [switches.md](../runtime/switches.m
 
 | Input | Where | Part flag | Declines as | Native draw takes the part when |
 |---|---|---|---|---|
-| Fade byte | record `+0x1a` | `PartFlags::FADE` | `object_fade`, `object_stipple` | the engine's cached fade and the device's pattern are the rest values, and the byte's pattern is the same in every x87 mode |
+| Fade byte | record `+0x1a` | `PartFlags::FADE` | `object_fade`, `object_stipple` | the engine's cached fade and the device's pattern are the rest values, and the byte's pattern computes under the game's x87 control word |
 | Shader flag bit 0 | shader `+0x16` | `PartFlags::SHADER_FLAG` | `object_shader_flag`, `object_shader_flag_target` | before the frame's target copy, a flag bit 20 program only without a structure parameter block and ahead of every kept item; no structure lightmap index in layer 3 |
 | Structure parameter block | structure `+0x214` | `PartFlags::STRUCTURE_PARAMETERS` | `object_shader_flag` | the device and the engine already hold every word of the upload |
 | Item argument | item `+0xc`, `+0x14`, `+0x15` | none | none for the projected size | always (see below) |
@@ -25,7 +25,7 @@ Under the stipple the draws hold (`native_objects_glue::device_stipple`) every o
 
 | Record | Rows |
 |---|---|
-| faded | the prologue's pattern from the rest state (`opaque_material::faded_rows`, run under both precisions and the four rounding modes; the rest rows where the fade is within the tolerance of one) |
+| faded | the prologue's pattern from the rest state (`opaque_material::faded_rows`, run under the game's control word `0x027f`, `opaque_material::GAME_FCW`, which `platform_bootstrap` `0x00012038` sets through `_control87`; the rest rows where the fade is within the tolerance of one) |
 | not faded | the held pattern (the cached fade's table entry) |
 | either, every row set | none: the draw masks nothing |
 
@@ -71,7 +71,7 @@ The argument (`+0xc`) and the `+0x14` and `+0x15` bytes. The sorted dispatch pas
 
 | Name | Cause |
 |---|---|
-| `object_fade` | the stipple's switch does not read, a display override stands in for its pattern, or the fade's pattern differs between x87 modes |
+| `object_fade` | the stipple's switch does not read, a display override stands in for its pattern, or the fade's pattern does not compute |
 | `object_stipple` | the cached fade or the pattern is not what the epilogue leaves |
 | `object_shader_flag` | the structure's parameter block's upload does not compute, or the device and the engine do not hold it, or in layer 3 a structure lightmap index |
 | `object_shader_flag_target` | the target copy is not made yet, a pass's program has flag bit 20 and the structure has a parameter block (or, in the first person, any such item) |

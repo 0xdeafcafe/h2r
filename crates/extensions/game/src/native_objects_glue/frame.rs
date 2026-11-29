@@ -583,8 +583,10 @@ impl Glue {
 /// pattern, every row set) while the stipple is on, which the target mode
 /// call turns on before layers 1 and 3 and off before the later ones
 /// (`0x00015680`). `None` for a solid record, a layer without the stipple
-/// or a fade whose pattern masks nothing. A pattern the x87 modes disagree
-/// on stops by name: the guest's would depend on its control word.
+/// or a fade whose pattern masks nothing. The pattern is computed under the
+/// game's x87 control word (`opaque_material::GAME_FCW`, set at
+/// `0x00012038`), so it is retail's; arithmetic that does not run is a gap
+/// logged once.
 fn fade_rows(
     mem: &dyn GuestMemory, fades: &HashMap<(u32, u16), u8>, owner: InstanceKey, section: u16, layer: u8,
 ) -> Option<[u32; 32]> {
@@ -598,10 +600,7 @@ fn fade_rows(
     }
     // The guest's MXCSR: nearest, every exception masked.
     let Some(rows) = faded_rows(mem, fade, &[u32::MAX; 32], 0x1f80) else {
-        render_bridge::gap::once(format_args!(
-            "one_frame: object {:#x} fade {fade}: its stipple pattern differs between x87 modes",
-            owner.0
-        ));
+        render_bridge::gap::once("one_frame: a fade's stipple pattern does not compute");
         return None;
     };
     (rows != [u32::MAX; 32]).then_some(rows)
