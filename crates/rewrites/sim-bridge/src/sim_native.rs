@@ -529,7 +529,13 @@ fn mopp_ray(cpu: &mut CpuAbi, ctx: &mut ExecCtx, addr: u32) -> Result<TransferAb
     WORLD.record(Entry::MoppRay, &cast);
     let mut cast = match cast {
         Ok(cast) => cast,
-        Err(why) => collision_unhandled(Entry::MoppRay, why, cpu),
+        // Nothing is written before the setup succeeds: the lifted ray
+        // answers this cast, and the cause is logged once.
+        Err(why) => {
+            logging::error_once!(target: "sim_collision", "collision: mopp_ray: setup declined ({}); the lifted ray answers", why.name());
+            drop(mem);
+            return original(cpu, ctx, addr);
+        }
     };
     let entry = *cpu;
     if let Err(why) = cast.run(g, cpu) {

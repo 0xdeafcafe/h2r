@@ -306,7 +306,8 @@ impl Stage for LayerViewPass {
     fn record(&mut self, t: &ExternalAttachments, view: &ViewInputs) -> StageWork {
         if self.world_runs().next().is_some() {
             if let Err(why) = self.parts_bind() {
-                panic!("layers: {why}");
+                logging::error_once!(target: "native_layers", "layers: {why}; the layer draws nothing");
+                return nothing();
             }
         }
         let work = if self.culls() || self.samples_view() {
@@ -314,7 +315,10 @@ impl Stage for LayerViewPass {
         } else {
             self.draws(t, view).map(StageWork::Draws)
         };
-        work.unwrap_or_else(|why| panic!("layers: {why}"))
+        work.unwrap_or_else(|why| {
+            logging::error_once!(target: "native_layers", "layers: {why}; the layer draws nothing");
+            nothing()
+        })
     }
 }
 
@@ -696,4 +700,9 @@ mod accumulation_tests {
         // Without an accumulating draw, only the engine targets.
         assert_eq!(pass(15, false, vec![refraction]).samples(), [refraction]);
     }
+}
+
+/// A stage's empty work: a logged gap draws nothing.
+fn nothing() -> StageWork {
+    StageWork::Encoded(gfx::external::ExternalEncoded { ranges: 0, draws: 0, passes: 0, commands: Box::new(|_| {}) })
 }
