@@ -11,9 +11,11 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use ::firefight::director::{Kill, SQUAD_SLOTS};
+use ::firefight::director::{Kill, Phase, PlayerState, SQUAD_SLOTS, Slot, State};
 use ::firefight::script::{SLOT_LABEL, SLOT_OBJECT_BASE, ZONE_LABEL};
-use ::firefight::script::SKULLS;
+use ::firefight::script::{
+    BONUS, CLEANUP, DONE, FIGHTING, INTERMISSION, SKULLS, SPAWNING, WARMUP,
+};
 use ::firefight::{Arrival, Command, MAX_TEAMS, Outcome, PlayerKill, ScoreReason, ShipKind, Skull};
 use ::rules::caps::id;
 use ::rules::vm::{Arg, Call, Game as VmGame, Input, Placed};
@@ -143,6 +145,188 @@ impl FirefightHost {
             .collect()
     }
 
+    /// The director's state, read back from the script's variables.
+    pub fn state(&self) -> State {
+        let g = |name: &str| self.vm.global(name).unwrap_or(0);
+        let at = g("phase_tick") as u32;
+        let phase = match g("phase") {
+            WARMUP => Phase::Warmup { until: at },
+            SPAWNING => Phase::Spawning,
+            FIGHTING => Phase::Fighting,
+            CLEANUP => Phase::Cleanup { since: at },
+            INTERMISSION => Phase::Intermission { until: at },
+            BONUS => Phase::Bonus { until: at },
+            DONE => Phase::Done,
+            // A phase the script never writes reads as finished.
+            _ => Phase::Done,
+        };
+        let slots = std::array::from_fn(|s| {
+            let object = SLOT_OBJECT_BASE + s as u32;
+            let field = |name| self.vm.object_var(object, name).unwrap_or(0);
+            let mode = field("squad_state");
+            let since = field("squad_tick") as u32;
+            match mode {
+                1 | 2 => Slot::Placed {
+                    count: field("squad_count") as u16,
+                    alive: field("squad_remaining") as u16,
+                    seen: mode == 2,
+                    placed_at: since,
+                    target: field("squad_side") as u8,
+                    ally: field("squad_ally") > 0,
+                },
+                3 => Slot::Draining { since },
+                _ => Slot::Free,
+            }
+        });
+        let mut players = BTreeMap::new();
+        for slot in 0..16u8 {
+            if self.vm.player_var(slot, "registered") == Some(1) {
+                players.insert(
+                    slot,
+                    PlayerState {
+                        lives: self.vm.player_var(slot, "remaining_lives").unwrap_or(0) as u16,
+                        respawning: self.vm.player_var(slot, "respawning") == Some(1),
+                        team: self.vm.player_var(slot, "side").unwrap_or(0) as u8,
+                    },
+                );
+            }
+        }
+        let mask = g("skulls");
+        let skulls: BTreeSet<Skull> = SKULLS
+            .iter()
+            .enumerate()
+            .filter(|&(k, _)| mask & (1 << k) != 0)
+            .map(|(_, &s)| s)
+            .chain((g("iron") == 1).then_some(Skull::Iron))
+            .collect();
+        State {
+            phase,
+            set: g("set_index") as u8,
+            round: g("round") as u8,
+            wave: g("wave") as u8,
+            next_squad: g("next_squad") as u8,
+            wave_actors: g("wave_actors") as u16,
+            slots,
+            pools: [g("pool_0") as u16, g("pool_1") as u16],
+            scores: [g("score_0") as u32, g("score_1") as u32],
+            players,
+            skulls,
+            rng: self.vm.ext().rng,
+            started: g("started") == 1,
+        }
+    }
+
+    /// Set a team's shared pool from outside the script: a `TeamLives` the
+    /// host applies, an operator's among them. The engine keeps no team
+    /// pool, so the script's `pool_<team>` is the pool: the next step
+    /// spends respawns from it, and a team at 0 waits for the wave to end.
+    /// Refused for a team the definition does not have, and when lives are
+    /// not shared.
+    pub fn set_team_pool(&mut self, team: u8, pool: u16) -> std::result::Result<(), String> {
+        if team >= self.def.teams {
+            return Err(format!(
+                "the match has {} player team(s), not team {team}",
+                self.def.teams
+            ));
+        }
+        if !self.def.lives.shared {
+            return Err("lives are each player's own, not a team's pool".into());
+        }
+        if self.vm.set_global(&format!("pool_{team}"), i32::from(pool)) {
+            Ok(())
+        } else {
+            Err(format!("the script keeps no pool for team {team}"))
+        }
+    }
+
+    /// Set the shared pool of one team (`player` none) or a player's own
+    /// lives from outside the script: a `Lives` the host applies. Refused
+    /// where the definition keeps no such count: a shared pool with two
+    /// teams (that is `TeamLives`), a player's own lives when lives are
+    /// shared, and a player the script has not seen.
+    pub fn set_lives(&mut self, player: Option<u8>, pool: u16) -> std::result::Result<(), String> {
+        let shared = self.def.lives.shared;
+        match player {
+            None if !shared => Err("lives are each player's own: name the player".into()),
+            None if self.teams > 1 => {
+                Err("with two teams each team has its own pool: set it with team_lives".into())
+            }
+            None => self
+                .vm
+                .set_global("pool_0", i32::from(pool))
+                .then_some(())
+                .ok_or_else(|| "the script keeps no shared pool".to_string()),
+            Some(_) if shared => Err("lives are a shared pool, not each player's own".into()),
+            Some(slot) => {
+                if self.vm.player_var(slot, "registered") != Some(1) {
+                    return Err(format!("the director has not seen player {slot}"));
+                }
+                if self.vm.set_player_var(slot, "remaining_lives", i32::from(pool)) {
+                    Ok(())
+                } else {
+                    Err(format!("the script keeps no lives for player {slot}"))
+                }
+            }
+        }
+    }
+
+    /// Enemy actors the script counts as alive: an ally is counted apart
+    /// ([`FirefightHost::live_allies`]).
+    pub fn live_actors(&self) -> u16 {
+        self.live(false)
+    }
+
+    /// Ally actors the script counts as alive.
+    pub fn live_allies(&self) -> u16 {
+        self.live(true)
+    }
+
+    fn live(&self, allies: bool) -> u16 {
+        self.state()
+            .slots
+            .iter()
+            .map(|slot| match *slot {
+                Slot::Placed { alive, ally, .. } if ally == allies => alive,
+                _ => 0,
+            })
+            .sum()
+    }
+
+    /// Actors of the current wave not yet placed, at `players`.
+    pub fn reserve(&self, players: u8) -> u16 {
+        let state = self.state();
+        let players = self.supported_players(players);
+        let current = || {
+            self.def
+                .rounds
+                .get(usize::from(state.round))?
+                .waves
+                .get(usize::from(state.wave))
+        };
+        current().map_or(0, |wave| {
+            wave.squads[usize::from(state.next_squad).min(wave.squads.len())..]
+                .iter()
+                .map(|squad| squad.count.for_players(players))
+                .sum()
+        })
+    }
+
+    /// The live actor cap at a player count, clamped to the definition's tiers.
+    pub fn cap(&self, players: u8) -> u16 {
+        let players = self.supported_players(players);
+        self.def.caps.for_players(players).unwrap_or(0)
+    }
+
+    /// Clamp a player count to the definition's tiers (1 to the last bound).
+    fn supported_players(&self, players: u8) -> u8 {
+        let largest = self
+            .def
+            .caps
+            .live_actors_by_players
+            .last()
+            .map_or(1, |&(upper, _)| upper);
+        players.clamp(1, largest.max(1))
+    }
 }
 
 /// What the game shows this tick, read after the game tick

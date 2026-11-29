@@ -1,9 +1,10 @@
 use std::collections::BTreeSet;
 
-use ::firefight::director::{Kill, PlayerSeen, SQUAD_SLOTS, ZoneSeen};
+use ::firefight::director::{Kill, SQUAD_SLOTS};
+use crate::rules::firefight::{FirefightHost, GameState, PlayerSeen, ZoneSeen};
 use ::firefight::{
-    Caps, Command, Count, Def, Difficulty, DifficultyMultipliers, Drop, FORMAT, Observed, Outcome,
-    Round, Scoring, ScriptDirector, Settings, Side, Skull, SquadSpec, Wave,
+    Caps, Command, Count, Def, Difficulty, DifficultyMultipliers, Drop, FORMAT, Outcome,
+    Round, Scoring, Settings, Side, Skull, SquadSpec, Wave,
 };
 
 use super::*;
@@ -82,8 +83,8 @@ fn two_team_def(shared: bool, rounds: usize) -> Def {
     ::firefight::builtin::with_teams(small_def(shared, rounds), 2)
 }
 
-fn director(def: Def) -> ScriptDirector {
-    ScriptDirector::new(
+fn director(def: Def) -> FirefightHost {
+    FirefightHost::start(
         def,
         Settings {
             seed: 7,
@@ -96,8 +97,8 @@ fn director(def: Def) -> ScriptDirector {
 
 /// The players alive, each on game team `slot % 2` (one team ignores it),
 /// and `kills` Elites killed this tick.
-fn seen(players: &[u8], alive: [u16; SQUAD_SLOTS], kills: Vec<Kill>) -> Observed {
-    Observed {
+fn seen(players: &[u8], alive: [u16; SQUAD_SLOTS], kills: Vec<Kill>) -> GameState {
+    GameState {
         players: players
             .iter()
             .map(|&slot| PlayerSeen {
@@ -148,7 +149,7 @@ struct Played {
 /// lives ten ticks and is killed by the first player. At each tick the
 /// client's mode and view must equal the host's, from the encoded bytes
 /// alone; a feed on the client's mode shows the banners.
-fn play(mut d: ScriptDirector, players: &[u8], local: u8) -> Played {
+fn play(mut d: FirefightHost, players: &[u8], local: u8) -> Played {
     let mut alive = [0u16; SQUAD_SLOTS];
     let mut placed_at = [0u32; SQUAD_SLOTS];
     let mut out = Played {

@@ -769,7 +769,7 @@ fn a_score_with_no_kill_to_pair_keeps_its_points() {
         killer,
         assist: None,
     };
-    let seen = Observed {
+    let seen = GameState {
         kills: vec![kill("elite", Some(0)), kill("elite", None), kill("hunter", Some(0))],
         ..Default::default()
     };
@@ -823,7 +823,7 @@ fn a_finish_makes_the_result_with_the_rounds_it_cleared() {
 /// A player kill's score is credited with no class: it was for no actor.
 #[test]
 fn a_player_kill_is_credited_with_no_class() {
-    let seen = Observed {
+    let seen = GameState {
         kills: vec![Kill {
             class: "elite".into(),
             killer: Some(0),

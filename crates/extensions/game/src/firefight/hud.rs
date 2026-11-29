@@ -38,7 +38,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use ::firefight::director::Phase;
-use ::firefight::{MAX_TEAMS, Outcome, ScriptDirector, Skull};
+use ::firefight::{MAX_TEAMS, Outcome, Skull};
+use crate::rules::firefight::FirefightHost;
 use guest_layout::memory::{GuestMemory, MemFault};
 use hud_kit_core::views::firefight::{self as kit, Firefight, LivesLook};
 
@@ -220,7 +221,7 @@ impl Mode {
     /// player count the reserve is measured at, `finished` the outcome of
     /// the last `Finish` in the host log, if any.
     pub fn of(
-        director: &ScriptDirector,
+        director: &FirefightHost,
         players: u8,
         finished: Option<Outcome>,
     ) -> Result<Mode, Error> {

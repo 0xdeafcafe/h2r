@@ -6,7 +6,7 @@
 //! with two teams). Each tick the caller runs
 //! [`Host::pre_tick`] before the game tick, which applies the host log's
 //! due entries in sequence order, and [`Host::post_tick`] after it, which
-//! builds [`Observed`], steps the director and appends its commands for the
+//! reads the game into a [`GameState`], steps the director and appends its commands for the
 //! next tick. Only machines that run the simulation of record apply
 //! entries: a distributed client applies none and checks the actor
 //! channel's digest instead (`crate::actor_net::client`). The director never touches the game; every change goes through a
@@ -20,18 +20,19 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use ::firefight::director::{
-    Kill, KindSeen, Phase, PlayerSeen, PodsSeen, SQUAD_SLOTS, ShipSeen, State, ZoneSeen, firefight_team,
-};
+use ::firefight::director::{Kill, Phase, SQUAD_SLOTS, State, firefight_team};
 use ::firefight::{
-    Arrival, Command, Def, Limits, MAX_TEAMS, Observed, Outcome, PlayerKill, ScoreReason, ScriptDirector,
-    Settings, Skull,
+    Arrival, Command, Def, Limits, MAX_TEAMS, Outcome, PlayerKill, ScoreReason, Settings, Skull,
 };
 use host_log::{Entry, Log, LogHead, Sha256};
 
 use ::firefight::ShipKind;
 
 use super::guest::PodFall;
+use crate::rules::firefight::{
+    FirefightHost, GameState, KindSeen, PlayerSeen, PodsSeen, ShipSeen, ZoneSeen,
+};
+use crate::rules::runtime::Runtime as RulesRuntime;
 use super::ship::{Boarding, FLY_TICKS, Launch, Ship, ShipPath};
 use super::squad_pods::{Fallback, Falling, Kind, SquadPods};
 use crate::actor_net::squads::{Placement, SquadEntry, SquadOp};
@@ -320,7 +321,7 @@ pub struct Host {
     role: Role,
     /// The host's director (the definition's rules script on the VM); none
     /// on a replica or a client.
-    director: Option<ScriptDirector>,
+    director: Option<FirefightHost>,
     log: Log<Command>,
     /// The sequence number of the last applied entry.
     applied: u32,
@@ -425,7 +426,7 @@ impl Host {
         let log = Log::new(LogHead::genesis(genesis)).map_err(|e| Refusal::Log(e.to_string()))?;
         let director = match role {
             Role::Host => Some(
-                ScriptDirector::new(def, settings)
+                RulesRuntime::start_firefight(def, settings)
                     .map_err(|refusal| Refusal::Script(refusal.to_string()))?,
             ),
             Role::Replica | Role::Client => None,
@@ -518,11 +519,11 @@ impl Host {
 
     /// The director's mode blob, on the host.
     pub fn state(&self) -> Option<State> {
-        self.director.as_ref().map(ScriptDirector::state)
+        self.director.as_ref().map(FirefightHost::state)
     }
 
     /// The director, on the host.
-    pub fn director(&self) -> Option<&ScriptDirector> {
+    pub fn director(&self) -> Option<&FirefightHost> {
         self.director.as_ref()
     }
 
@@ -1108,7 +1109,7 @@ impl Host {
 /// kept without a class, so no points are lost.
 fn credits(
     tick: u32,
-    seen: &Observed,
+    seen: &GameState,
     commands: &[Command],
     scored: impl Fn(&str) -> bool,
 ) -> Vec<Credit> {
@@ -1161,7 +1162,7 @@ fn credits(
 /// An endless game counts across sets: a set played through is
 /// `rounds` rounds and a set. The bonus round follows a set, so in it the
 /// set is already played through.
-fn progress(director: &ScriptDirector) -> Progress {
+fn progress(director: &FirefightHost) -> Progress {
     let (state, def) = (director.state(), director.def());
     let rounds = def.rounds.len() as u32;
     let round = u32::from(state.round);
@@ -1266,7 +1267,7 @@ fn observe(
     teams: u8,
     pods: &SquadPods,
     game: &impl Game,
-) -> Observed {
+) -> GameState {
     let players = game.players();
     let all = centre(players.iter().filter_map(|p| p.position.as_ref()));
     let by_team: [Option<[f32; 3]>; MAX_TEAMS] = std::array::from_fn(|team| {
@@ -1299,7 +1300,7 @@ fn observe(
             })
         })
         .collect();
-    Observed {
+    GameState {
         players: players
             .iter()
             .map(|p| PlayerSeen {
