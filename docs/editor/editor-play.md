@@ -188,6 +188,23 @@ The document header's **Save** writes a `variant` item in the edit
 target. Use **Export...** to share a portable variant file. Typing a
 name is one undo step.
 
+**Start mode.** The Game panel's **Start** has a mode button beside it
+(`ui/play.rs`, `start_bar`). It opens a select dialog on top of the panel
+that lists the map's default, the retail game types, the built-in rules
+scripts (Siege among them) and Firefight; a `.h2variant` or `.rules` file
+is typed into the dialog's box. The choice is kept per open map
+(`play::mode::Modes`) and is what **Start**, F5 and a `game.start` with no
+params start. A mode is a variant text (`Mode::variant_text`): a script's is
+the record **Save game variant** writes (`rules_edit::game_variant_of`),
+Firefight's is the first built-in wave set's record
+(`hopper_edit::choices::default_firefight_record`), a file's is the file.
+`Play::start_own_variant` writes it to the scratch directory
+(`launch::write_variant`) and `Launch::command` adds `--game-variant`; the
+default adds none. `game.start {variant?, script?, mode?}` names a mode
+for one start and the document keeps it ([agent-api-pairing.md](agent-api-pairing.md)).
+`Mode::Forge` and `Mode::Bots` are parsed and refused: the hooks for the
+map-variant and bots starts.
+
 ## Playlists
 
 The native form of the web admin's playlist builder (docs/live/live-admin.md

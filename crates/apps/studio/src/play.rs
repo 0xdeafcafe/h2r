@@ -19,6 +19,7 @@ pub(crate) mod display;
 pub mod issues;
 pub mod launch;
 pub mod link;
+pub mod mode;
 pub mod pair;
 pub mod objects;
 pub mod picture;
@@ -703,7 +704,15 @@ impl Play {
     /// replaces a game this editor started before.
     /// The panel shows it, and the mirror follows it.
     pub fn start_own(&mut self, app: &mut App) -> Result<(), String> {
-        self.start_own_variant(app, None)
+        let text = Self::chosen_variant(app)?;
+        self.start_own_variant(app, text.as_deref())
+    }
+
+    /// The variant text of the open document's chosen mode (`play::mode`):
+    /// `None` for the game's default.
+    fn chosen_variant(app: &App) -> Result<Option<String>, String> {
+        let Some(document) = app.session.map_name() else { return Ok(None) };
+        app.pairing.modes.get(document).variant_text()
     }
 
     fn start_own_variant(&mut self, app: &mut App, variant: Option<&str>) -> Result<(), String> {
@@ -791,13 +800,9 @@ impl Play {
             let _ = std::fs::create_dir_all(d);
         }
         let _ = std::fs::remove_file(&socket);
-        let variant_file = if let Some(text) = variant {
-            let path = launch::scratch().join("preview.h2variant");
-            std::fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))?;
-            Some(path)
-        } else {
-            None
-        };
+        let variant_file = variant
+            .map(|text| launch::write_variant(&launch::scratch(), text))
+            .transpose()?;
         Ok(launch::Launch {
             h2,
             disc,
@@ -1028,11 +1033,11 @@ impl Play {
                 }
                 Request::Stop => self.stop_game(app),
                 Request::StartOwn | Request::StartOwnVariant(_) => {
-                    let variant = match &r {
-                        Request::StartOwnVariant(variant) => Some(variant.as_str()),
-                        _ => None,
+                    let started = match &r {
+                        Request::StartOwnVariant(variant) => self.start_own_variant(app, Some(variant.as_str())),
+                        _ => self.start_own(app),
                     };
-                    if let Err(why) = self.start_own_variant(app, variant) {
+                    if let Err(why) = started {
                         app.error(format!("Game: {why}"));
                     }
                 }

@@ -153,7 +153,15 @@ Pairing with a running game: playtest, live tag editing, the mirror, viewport la
   and answers `{requested: true}`; it replaces a game this editor started
   before, and sets the panel to `own` when it starts. It is `REFUSED` with
   no game link yet, with no map open, or while the link is connecting or a
-  playtest runs. `game.stop` asks the same for the end of that game
+  playtest runs. `game.start {variant?, script?, mode?}` starts in a
+  mode (`play/mode.rs`): `variant` is a `.h2variant` path, `script` a
+  built-in script's key (`siege`), a game type's key (`slayer`) or a
+  `.rules` path, `mode` is `default` or `firefight`. One of them, or none;
+  the document keeps it, and a call with none starts the kept mode, which
+  the Game panel's mode picker also sets. Two of them, an unknown script
+  or an unknown mode is `INVALID_PARAMS`; a script or variant that does
+  not build, a missing file, and `forge` or `bots` (hooks, not built) are
+  `REFUSED`. Example: `{"script": "siege"}`. `game.stop` asks the same for the end of that game
   (`REFUSED` when the editor started none). `game.mode {mode}` is `own` or
   `attached`; `own` is `REFUSED` while there is no own game. The window
   follows it with the mirror and the picture: `own` pairs the game this

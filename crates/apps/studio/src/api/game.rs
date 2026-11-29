@@ -19,6 +19,7 @@ use crate::App;
 use agent_proto::ViewParams;
 
 use crate::play::camera::{Mode, Pose};
+use crate::play::mode::Mode as StartMode;
 use crate::play::pair::{PanelMode, Request};
 use crate::play::picture::State;
 
@@ -43,10 +44,10 @@ const METHODS_DEFS: [(&str, &str, &str, &str, &str); 6] = [
     ),
     (
         m::GAME_START,
-        "Start the editor's own game on the open document: h2 play --editor, no window, no menu, paired and shown in the Game panel. Replaces the game this editor started before. Refused with no map open, with no h2 or disc to start, and in a window-less editor with no game link. The game is up once game.status says own.state running",
-        "{}",
+        "Start the editor's own game on the open document: h2 play --editor, no window, no menu, paired and shown in the Game panel. Replaces the game this editor started before. With no params it starts in the mode the Game panel's picker holds for the document (the game's default until one is chosen). variant (a .h2variant file path), script (a built-in script's key such as siege, a game type's key such as slayer, or a .rules file path) or mode (default or firefight; forge and bots are not built and are refused) start in that mode instead, and the document keeps it: give one of them, or none. Refused with no map open, with no h2 or disc to start, with a script or variant that does not build, and in a window-less editor with no game link. The game is up once game.status says own.state running",
+        r#"{"variant?":"path of a .h2variant file","script?":"script key, game type key or .rules path","mode?":"default|firefight|forge|bots"}"#,
         r#"{"requested":"boolean"}"#,
-        "null",
+        r#"{"script":"siege"}"#,
     ),
     (
         m::GAME_STOP,
@@ -83,13 +84,34 @@ impl Provider for Game {
         match method {
             m::GAME_STATUS => Some(Ok(status(app))),
             m::GAME_SNAPSHOT => Some(snapshot(app, &P(params))),
-            m::GAME_START => Some(super::pair::enqueue(app, Request::StartOwn)),
+            m::GAME_START => Some(start(app, &P(params))),
             m::GAME_STOP => Some(super::pair::enqueue(app, Request::Stop)),
             m::GAME_MODE => Some(mode(app, &P(params))),
             m::GAME_CAMERA => Some(camera(app, &P(params))),
             _ => None,
         }
     }
+}
+
+/// `game.start`: with a mode asked for, the variant it makes is the
+/// request's, and the document keeps the mode (`play::mode`); with none,
+/// the request starts the mode the document holds.
+fn start(app: &mut App, p: &P) -> Reply {
+    let asked = StartMode::from_params(p.opt_str("variant")?, p.opt_str("script")?, p.opt_str("mode")?)
+        .map_err(|why| err(code::INVALID_PARAMS, why))?;
+    let Some(mode) = asked else {
+        return super::pair::enqueue(app, Request::StartOwn);
+    };
+    let request = match mode.variant_text().map_err(|why| err(code::REFUSED, why))? {
+        Some(text) => Request::StartOwnVariant(text),
+        None => Request::StartOwn,
+    };
+    let document = app.session.map_name().map(str::to_owned);
+    let reply = super::pair::enqueue(app, request)?;
+    if let Some(document) = document {
+        app.pairing.modes.set(&document, mode);
+    }
+    Ok(reply)
 }
 
 /// `game.status`.

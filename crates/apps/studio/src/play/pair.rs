@@ -319,6 +319,8 @@ pub struct Bridge {
     pub panel: PanelMode,
     /// The own game's camera (`game.camera`, `play::camera`).
     pub view: super::camera::Sync,
+    /// The mode the own game starts in, per document (`play::mode`).
+    pub modes: super::mode::Modes,
     /// The sample shown this editor frame, shared by the viewport and API.
     pub shown: Option<live_mirror::Sample>,
     /// The path a played recording's unit takes, from the streamed samples.
@@ -371,6 +373,7 @@ impl Default for Bridge {
             picture: None,
             panel: PanelMode::default(),
             view: Default::default(),
+            modes: Default::default(),
             shown: None,
             path: Default::default(),
             display: Default::default(),

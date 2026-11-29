@@ -9,6 +9,7 @@ use dear_imgui_rs::{Key, TreeNodeFlags, Ui, WindowKey};
 
 use crate::app::App;
 use crate::play::camera;
+use crate::play::mode::Mode;
 use crate::play::pair::{Request, relation_text};
 use crate::play::{self, LinkState, LinkTone, LinkView, Play, Spawn, launch, phase_label};
 use crate::theme::{self, icon};
@@ -17,6 +18,7 @@ use crate::viewport::Gpu;
 use super::game_view::GameViewUi;
 
 const LINK_POPUP: &str = "##game-link-popup";
+const MODE_POPUP: &str = "Start mode";
 
 /// The panel's state around [`Play`].
 pub struct PlayUi {
@@ -25,6 +27,8 @@ pub struct PlayUi {
     step_ticks: i32,
     open_link_popup: bool,
     picking_game: bool,
+    /// The mode picker's file box (`play::mode`).
+    mode_file: String,
     pub game_view: GameViewUi,
 }
 
@@ -36,6 +40,7 @@ impl Default for PlayUi {
             step_ticks: 1,
             open_link_popup: false,
             picking_game: false,
+            mode_file: String::new(),
             game_view: GameViewUi::default(),
         }
     }
@@ -294,6 +299,7 @@ impl PlayUi {
         ui.window(key).build(|| {
             let view = self.play.displayed_link(app);
             self.pill(ui, app, &view, false);
+            self.start_bar(ui, app, &view);
             if view.own.is_some() {
                 camera_picker(ui, app);
             }
@@ -324,6 +330,66 @@ impl PlayUi {
                 self.advanced(ui, app);
             }
         });
+    }
+
+    /// **Start** and the mode it starts in: the picker's button opens a
+    /// select dialog on top of the panel (`play::mode`).
+    fn start_bar(&mut self, ui: &Ui, app: &mut App, view: &LinkView) {
+        let Some(document) = app.session.map_name().map(str::to_owned) else {
+            return;
+        };
+        let mode = app.pairing.modes.get(&document);
+        let enabled = ui.begin_disabled_with_cond(!view.can_play);
+        if ui.button("Start") {
+            self.play.request(Request::StartOwn);
+        }
+        enabled.end();
+        ui.set_item_tooltip("Starts Studio's own game on the open map in the mode beside it.");
+        ui.same_line();
+        if ui.button(format!("{}##start mode", mode.label())) {
+            ui.open_popup(MODE_POPUP);
+        }
+        ui.set_item_tooltip("The game type, script, variant file or Firefight the game starts in. Remembered for this map.");
+        let Some(_modal) = ui.begin_modal_popup_config(MODE_POPUP).begin() else {
+            return;
+        };
+        let mut chosen = None;
+        let entries = Mode::catalogue();
+        theme::bounded_list(ui, "##start-modes", 320.0, ui.text_line_height_with_spacing(), entries.len() + 4, 18, || {
+            let mut group = "";
+            for entry in &entries {
+                if entry.group != group {
+                    group = entry.group;
+                    ui.text_disabled(group);
+                }
+                if ui.selectable_config(format!("{}##{}", entry.label, entry.mode.id())).selected(entry.mode == mode).build() {
+                    chosen = Some(entry.mode.clone());
+                }
+            }
+        });
+        ui.separator();
+        ui.set_next_item_width(320.0);
+        ui.input_text("##start-mode-file", &mut self.mode_file)
+            .hint("a .h2variant or .rules file")
+            .build();
+        let path = self.mode_file.trim();
+        let disabled = ui.begin_disabled_with_cond(path.is_empty());
+        if ui.button("Use file") {
+            chosen = Some(if path.to_ascii_lowercase().ends_with(".rules") {
+                Mode::Script(path.to_owned())
+            } else {
+                Mode::Variant(path.into())
+            });
+        }
+        disabled.end();
+        ui.same_line();
+        if ui.button("Close") {
+            ui.close_current_popup();
+        }
+        if let Some(chosen) = chosen {
+            app.pairing.modes.set(&document, chosen);
+            ui.close_current_popup();
+        }
     }
 
     /// The game's map and phase, and the link plate's state, above the picture.

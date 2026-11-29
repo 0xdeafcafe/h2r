@@ -1,0 +1,158 @@
+use std::path::PathBuf;
+
+use variants::ext::Mode as ScriptMode;
+use variants::portable;
+
+use super::*;
+use crate::play::launch::{self, Launch};
+
+fn scratch(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("h2-editor-mode-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+fn launch_with(variant_file: Option<PathBuf>) -> Launch {
+    Launch {
+        h2: "/h2".into(),
+        disc: "/d.iso".into(),
+        data: "/data".into(),
+        level: "ascension".into(),
+        socket: "/c/editor-1-2.sock".into(),
+        map_dir: None,
+        editor: true,
+        variant_file,
+    }
+}
+
+#[test]
+fn the_default_mode_starts_with_no_variant_file() {
+    assert_eq!(Mode::Default.variant_text(), Ok(None));
+    let (_, args, _) = launch_with(None).command();
+    assert!(!args.iter().any(|a| a == "--game-variant"), "{args:?}");
+}
+
+#[test]
+fn a_script_mode_writes_its_record_and_the_launch_names_the_file() {
+    let mode = Mode::Script("siege".into());
+    let text = mode.variant_text().unwrap().expect("siege has a record");
+    let bundle = portable::read(&text).unwrap();
+    assert_eq!(bundle.name, mode.label());
+    let (record, _) = portable::import(&text).unwrap();
+    assert_eq!(record.ext().script.mode, ScriptMode::Rules);
+
+    let dir = scratch("script");
+    let file = launch::write_variant(&dir, &text).unwrap();
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
+    let (_, args, _) = launch_with(Some(file.clone())).command();
+    assert!(args.ends_with(&["--game-variant".to_owned(), file.display().to_string()]), "{args:?}");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_game_type_mode_starts_on_its_scripts_record() {
+    let slayer = Mode::from_params(None, Some("slayer"), None).unwrap().unwrap();
+    assert!(matches!(&slayer, Mode::GameType(k) | Mode::Script(k) if k == "slayer"), "{slayer:?}");
+    let text = slayer.variant_text().unwrap().expect("slayer has a record");
+    let (record, _) = portable::import(&text).unwrap();
+    assert_eq!(record.ext().script.mode, ScriptMode::Rules);
+}
+
+#[test]
+fn firefight_starts_on_a_firefight_record() {
+    let text = Mode::Firefight.variant_text().unwrap().expect("firefight has a record");
+    let (record, _) = portable::import(&text).unwrap();
+    assert_eq!(record.ext().script.mode, ScriptMode::Firefight);
+}
+
+#[test]
+fn a_variant_file_mode_sends_the_files_text() {
+    let text = Mode::Script("siege".into()).variant_text().unwrap().unwrap();
+    let dir = scratch("variant");
+    let file = dir.join("siege.h2variant");
+    std::fs::write(&file, &text).unwrap();
+    assert_eq!(Mode::Variant(file).variant_text().unwrap(), Some(text));
+    let missing = Mode::Variant(dir.join("nope.h2variant")).variant_text().unwrap_err();
+    assert!(missing.contains("nope.h2variant"), "{missing}");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_rules_file_mode_builds_the_file() {
+    let dir = scratch("rules");
+    let file = dir.join("mine.rules");
+    std::fs::write(&file, rules::builtin::SLAYER).unwrap();
+    let mode = Mode::from_params(None, Some(file.to_str().unwrap()), None).unwrap().unwrap();
+    assert_eq!(mode, Mode::Script(file.display().to_string()));
+    assert_eq!(mode.label(), "mine.rules");
+    let text = mode.variant_text().unwrap().unwrap();
+    assert_eq!(portable::import(&text).unwrap().0.ext().script.mode, ScriptMode::Rules);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn game_start_params_parse_and_refuse_what_they_do_not_know() {
+    assert_eq!(Mode::from_params(None, None, None), Ok(None));
+    assert_eq!(Mode::from_params(None, Some("siege"), None), Ok(Some(Mode::Script("siege".into()))));
+    assert_eq!(
+        Mode::from_params(Some("/x/a.h2variant"), None, None),
+        Ok(Some(Mode::Variant("/x/a.h2variant".into())))
+    );
+    assert_eq!(Mode::from_params(None, None, Some("default")), Ok(Some(Mode::Default)));
+    assert_eq!(Mode::from_params(None, None, Some("firefight")), Ok(Some(Mode::Firefight)));
+    // The hooks parse and are refused when they start.
+    for (name, hook) in [("forge", Mode::Forge), ("bots", Mode::Bots)] {
+        assert_eq!(Mode::from_params(None, None, Some(name)), Ok(Some(hook.clone())));
+        assert!(hook.variant_text().unwrap_err().contains("not built"));
+    }
+    let unknown = Mode::from_params(None, Some("no-such-script"), None).unwrap_err();
+    assert!(unknown.contains("no-such-script") && unknown.contains("siege"), "{unknown}");
+    let unknown = Mode::from_params(None, None, Some("campaign")).unwrap_err();
+    assert!(unknown.contains("campaign") && unknown.contains("firefight"), "{unknown}");
+    assert!(Mode::from_params(Some("a.h2variant"), Some("siege"), None).is_err());
+    assert!(Mode::from_params(None, Some("siege"), Some("firefight")).is_err());
+    assert!(Mode::from_params(Some(" "), None, None).is_err());
+}
+
+#[test]
+fn the_picker_lists_types_scripts_and_firefight_and_each_id_reads_back() {
+    let entries = Mode::catalogue();
+    let has = |mode: &Mode| entries.iter().any(|e| &e.mode == mode);
+    assert_eq!(entries[0].mode, Mode::Default);
+    assert!(has(&Mode::Script("siege".into())));
+    assert!(has(&Mode::GameType("slayer".into())));
+    assert!(has(&Mode::Firefight));
+    assert!(!has(&Mode::Forge) && !has(&Mode::Bots));
+    let mut ids: Vec<String> = entries.iter().map(|e| e.mode.id()).collect();
+    ids.sort();
+    ids.dedup();
+    assert_eq!(ids.len(), entries.len(), "every row has its own id");
+
+    let mut every: Vec<Mode> = entries.into_iter().map(|e| e.mode).collect();
+    every.extend([
+        Mode::Variant("/x/with:colon/a.h2variant".into()),
+        Mode::Script("/x/a.rules".into()),
+        Mode::Forge,
+        Mode::Bots,
+    ]);
+    for mode in every {
+        assert_eq!(Mode::parse_id(&mode.id()), Some(mode.clone()), "{}", mode.id());
+    }
+    assert_eq!(Mode::parse_id("nonsense"), None);
+    assert_eq!(Mode::parse_id("other:x"), None);
+}
+
+#[test]
+fn each_document_keeps_its_own_mode() {
+    let mut modes = Modes::default();
+    assert_eq!(modes.get("ascension"), Mode::Default);
+    modes.set("ascension", Mode::Script("siege".into()));
+    modes.set("coagulation", Mode::Firefight);
+    assert_eq!(modes.get("ascension"), Mode::Script("siege".into()));
+    assert_eq!(modes.get("coagulation"), Mode::Firefight);
+    assert_eq!(modes.get("zanzibar"), Mode::Default);
+    modes.set("ascension", Mode::Default);
+    assert_eq!(modes.get("ascension"), Mode::Default);
+    assert_eq!(modes.get("coagulation"), Mode::Firefight);
+}

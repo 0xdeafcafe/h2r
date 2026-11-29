@@ -147,7 +147,7 @@ Studio ([agent-api.md](agent-api.md)):
 | Method | Access | Does |
 |---|---|---|
 | `game.status` | read | the own game (`none`, `starting`, `running`, its map, tier and socket), the attached game, the panel's mode and camera, the picture's state, rate, age, drops and tick lag (built; `own` is `none`, `starting` or `running`, with its level and socket) |
-| `game.start`, `game.stop` | act | start the own game on the open document, or stop it. Both leave a request for the window and answer `{requested}` (built) |
+| `game.start {variant?, script?, mode?}`, `game.stop` | act | start the own game on the open document, or stop it. Both leave a request for the window and answer `{requested}` (built). `variant` (a `.h2variant` path), `script` (a built-in script or game type key, or a `.rules` path) or `mode` (`default`, `firefight`) start in that mode and the document keeps it; with none, the Game panel's mode picker decides ([editor-play.md](editor-play.md), "Game variants") |
 | `game.mode {own \| attached}` | act | which game the panel follows; `own` is refused with no own game. The window pairs the mirror and the picture with that game (`Play::follow`) (built) |
 | `game.camera {mode: player \| free \| editor, eye?, yaw?, pitch?}` | act | the own game's camera; `eye` (with optional `yaw`, `pitch`) places a free view; refused with no own game (built) |
 | `game.snapshot {out}` | act | the panel's newest frame as a PNG, refused in a Git checkout (built for the attached game's picture) |
