@@ -54,7 +54,7 @@ pub fn weapon_model_index(engine_mode: u32, selection: u32) -> u32 {
 /// The first-person palette's crossfade timer. Both tick counters are
 /// signed in the retail arithmetic. The direction byte may also hold the
 /// completion bit until the timer is restarted.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct PoseBlend {
     pub elapsed: i8,
     pub duration: i8,
@@ -62,6 +62,10 @@ pub struct PoseBlend {
 }
 
 impl PoseBlend {
+    pub fn active(self) -> bool {
+        self.duration != 0 && self.flags & 2 == 0
+    }
+
     /// Remaining time on a forward blend, or elapsed time on a reverse blend.
     pub fn time(self, seconds_per_tick: f32) -> f32 {
         if self.duration == 0 {

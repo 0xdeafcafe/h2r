@@ -53,10 +53,9 @@
 use guest_layout::entry::{EntryError, GuestCall, Regs, f80_from_f32};
 use guest_layout::memory::{GuestMemory, MemFault};
 use guest_layout::points;
-use sim_players::seats::first_person::PoseBlend;
 use x87::abi::arith_op;
 
-use super::{Host, leaves};
+use super::{Host, blend, leaves};
 use super::slot::{self, CHANNEL_EVENT, ONE, SESSION, TAGS};
 use super::{BLOCK, SLOT_STRIDE, USER_SIZE, object_of};
 use crate::animation_manager::{Channel, ClipQuery, Manager, Update, tick_timer};
@@ -86,36 +85,14 @@ pub fn blend_track(
     let slot_address = block.wrapping_add(0xc).wrapping_add(slot.wrapping_mul(SLOT_STRIDE));
     let bank_index = slot.wrapping_add(user.wrapping_mul(2));
     let bank = m.u32(PALETTES)?.wrapping_add(bank_index << 12);
-    let len = m.u32(slot_address.wrapping_add(0x300))? << 5;
-    let mut transform = [0; 32];
-    for offset in (0..len).step_by(transform.len()) {
-        m.read_bytes(bank.wrapping_add(offset), &mut transform)?;
-        m.write_bytes(bank.wrapping_add(0x800).wrapping_add(offset), &transform)?;
-    }
+    let nodes = m.u32(slot_address.wrapping_add(0x300))?;
+    blend::copy(m, bank, bank.wrapping_add(0x800), nodes)?;
 
     let timer = slot_address.wrapping_add(0x6c);
-    let duration = m.u8(timer.wrapping_add(1))? as i8;
-    let previous = if duration == 0 {
-        PoseBlend { elapsed: 0, duration, flags: 0 }
-    } else {
-        PoseBlend {
-            elapsed: m.u8(timer)? as i8,
-            duration,
-            flags: m.u8(timer.wrapping_add(3))?,
-        }
-    };
-    let tick_seconds = if duration == 0 {
-        0.0
-    } else {
-        f32::from_bits(m.u32(m.u32(TIME)?.wrapping_add(4))?)
-    };
+    let previous = blend::read(m, timer)?;
     let seconds = f32::from_bits(seconds);
-    if previous.accepts(seconds, tick_seconds) {
-        let rate = m.u16(m.u32(TIME)?.wrapping_add(2))? as i16;
-        let next = previous.restart_forward(seconds, rate);
-        m.set_u8(timer, next.elapsed as u8)?;
-        m.set_u8(timer.wrapping_add(1), next.duration as u8)?;
-        m.set_u8(timer.wrapping_add(3), next.flags)?;
+    if blend::accepts(m, previous, seconds)? {
+        blend::restart(m, timer, previous, seconds)?;
     }
     Ok(())
 }

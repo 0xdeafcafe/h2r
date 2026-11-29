@@ -901,8 +901,7 @@ mod players {
     /// up. The slot clear `168311`, the seat id `166561`, the channel reset
     /// `1c63f0` and the slot's last step `16840e` are Rust on our side and
     /// run lifted on the other.
-    pub const FINISH: [Leaf; 10] = [
-        Leaf(0x1cb5f0, "a", 4, 16),
+    pub const FINISH: [Leaf; 9] = [
         Leaf(fin::SLOT_EVENT, "", 2, 8),
         Leaf(0x1dbc80, "a", 8, 32),
         Leaf(0x1c7450, "b", 6, 24),
@@ -1317,6 +1316,68 @@ mod players {
             assert_eq!(cpu.eip, EXIT, "event mask case {case}");
             assert_eq!(calls, run.calls.len());
             same_ram(&mem, &run.guest, &format!("event mask case {case}"));
+        }
+    }
+
+    #[test]
+    fn first_person_manager_begin_blend_matches_lifted() {
+        use engine::animation_manager::{BEGIN_BLEND, Manager};
+
+        let Some(ram) = image_ram() else { return };
+        let image = lifted::image::Image::get().expect("image");
+        const MANAGER: u32 = 0x0070_0000;
+        const CLOCK: u32 = 0x0070_1000;
+        const SOURCE: u32 = 0x0070_2000;
+        for (case, (nodes, seconds, elapsed, duration, flags, overlap)) in [
+            (0u32, 0.5f32, 0u8, 0u8, 0u8, false),
+            (u32::MAX, 0.5, 0, 0, 0, false),
+            (2, 0.0, 0, 0, 0, false),
+            (2, f32::NAN, 0, 0, 0, false),
+            (2, 0.25, 0, 0, 0, false),
+            (2, 0.25, 0, 30, 1, false),
+            (2, 0.25, 0, 30, 3, false),
+            (2, 0.25, 28, 30, 1, true),
+        ].into_iter().enumerate() {
+            let mut mem = ram.clone();
+            let saved = SOURCE + if overlap { 4 } else { 0x100 };
+            put(&mut mem, 0x0051_0c54, &CLOCK.to_le_bytes());
+            put(&mut mem, CLOCK + 2, &30u16.to_le_bytes());
+            put(&mut mem, CLOCK + 4, &(1.0f32 / 30.0).to_le_bytes());
+            put(&mut mem, MANAGER + 0x64, &[elapsed, duration, 0xaa, flags]);
+            let source: Vec<u8> = (0..0x100).map(|i| (i * 7 + 3) as u8).collect();
+            put(&mut mem, SOURCE, &source);
+            put(&mut mem, SOURCE + 0x100, &[0x55; 0x100]);
+            for (i, value) in [EXIT, MANAGER, seconds.to_bits(), saved, SOURCE].into_iter().enumerate() {
+                put(&mut mem, STACK + 4 * i as u32, &value.to_le_bytes());
+            }
+
+            let mut ours = FakeGuest::new();
+            ours.put(0, &mem.bytes);
+            let began = Manager(MANAGER)
+                .begin_blend(&mut ours, nodes, seconds.to_bits(), SOURCE, saved)
+                .unwrap();
+
+            let mut code = image.original();
+            code.prime(BEGIN_BLEND);
+            let mut cpu = Cpu {
+                gpr: [nodes, 0, 0, 0, STACK, 0, 0, 0],
+                eip: BEGIN_BLEND,
+                eflags: 0x2,
+                mxcsr: 0x1f80,
+                ..Default::default()
+            };
+            cpu.x87.control = 0x027f;
+            for _ in 0..10_000 {
+                if let Flow::Return { target: EXIT } =
+                    lifted::code::step(&mut code, &mut cpu, &mut mem).unwrap()
+                {
+                    break;
+                }
+            }
+            assert_eq!(cpu.eip, EXIT, "begin blend case {case}");
+            assert_eq!(cpu.gpr[4], STACK + 20);
+            assert_eq!(cpu.gpr[0] as u8, u8::from(began));
+            same_ram(&mem, &ours, &format!("begin blend case {case}"));
         }
     }
 

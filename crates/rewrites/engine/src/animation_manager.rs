@@ -4,7 +4,7 @@ use guest_layout::entry::{EntryError, GuestCall};
 use guest_layout::memory::{GuestMemory, MemFault};
 use guest_layout::points::TAG_ENTRIES;
 
-use crate::players_phases::Host;
+use crate::players_phases::{Host, blend};
 mod advance;
 use advance::Advance;
 pub use advance::DISPATCH_EVENTS;
@@ -321,18 +321,18 @@ pub struct Update {
     pub callback: u32,
     pub context: u32,
     pub nodes: u32,
-    pub source_pose: u32,
     pub saved_pose: u32,
+    pub live_pose: u32,
 }
 
 impl From<[u32; 5]> for Update {
-    fn from([callback, context, nodes, source_pose, saved_pose]: [u32; 5]) -> Self {
+    fn from([callback, context, nodes, saved_pose, live_pose]: [u32; 5]) -> Self {
         Self {
             callback,
             context,
             nodes,
-            source_pose,
             saved_pose,
+            live_pose,
         }
     }
 }
@@ -349,11 +349,37 @@ pub const GUEST_CALLS: &[u32] = &[
     LOOKUP_GRAPH_CLIP,
     REMAP_CLIP,
     INSTALL_TRANSITION,
-    BEGIN_BLEND,
     DISPATCH_EVENTS,
 ];
 
 impl Manager {
+    /// Snapshot the outgoing node transforms and start their crossfade.
+    pub fn begin_blend(
+        self,
+        memory: &mut dyn GuestMemory,
+        nodes: u32,
+        duration: u32,
+        live_pose: u32,
+        saved_pose: u32,
+    ) -> Result<bool, MemFault> {
+        if (nodes as i32) <= 0
+            || sim_core::det::comiss(duration, memory.u32(0x45dbd8)?) != Some(std::cmp::Ordering::Greater)
+        {
+            return Ok(false);
+        }
+        let seconds = f32::from_bits(duration);
+        let timer = self.0.wrapping_add(0x64);
+        let previous = blend::read(memory, timer)?;
+        if previous.active() && !blend::accepts(memory, previous, seconds)? {
+            return Ok(false);
+        }
+        let fresh = Default::default();
+        blend::write(memory, timer, fresh)?;
+        blend::copy(memory, live_pose, saved_pose, nodes)?;
+        blend::restart(memory, timer, fresh, seconds)?;
+        Ok(true)
+    }
+
     /// Update the playback bits used by the first-person pose crossfade.
     pub fn update_blend_flags(self, memory: &mut dyn GuestMemory) -> Result<(), MemFault> {
         let primary = Channel(self.0);
@@ -467,15 +493,9 @@ impl Manager {
             };
             if save_pose {
                 let duration = read(0x1cb7c8)?;
-                cx.call(
-                    GuestCall::new(BEGIN_BLEND)
-                        .reserve(below)
-                        .eax(update.nodes)
-                        .ecx(update.source_pose)
-                        .esi(self.0)
-                        .args([self.0, duration, update.source_pose, update.saved_pose]),
-                )
-                .await?;
+                cx.write(|memory| {
+                    self.begin_blend(memory, update.nodes, duration, update.live_pose, update.saved_pose)
+                })?;
             }
             cx.write(|memory| -> Result<(), MemFault> {
                 third.reset(memory)?;
