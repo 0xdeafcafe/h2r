@@ -9,7 +9,9 @@ Switch: `H2_LEVEL`, `H2_DIFFICULTY` (unset), listed in [switches.md](switches.md
 play`), loads that campaign level in place of the main menu: no title
 screen, profile choice or menus. The difficulty is `easy`, `normal` (the
 default), `heroic` or `legendary`. The game gets one default local player,
-as it does for the main menu itself. The copy loop can draw the campaign
+as it does for the main menu itself.
+
+The copy loop can draw the campaign
 wordmark, moving light and localized level name before the first game tick.
 [Loading screen](../graphics/native-menus-overlay.md#the-loading-screen-in-rust).
 Code: `crates/extensions/game/src/level_boot.rs`.

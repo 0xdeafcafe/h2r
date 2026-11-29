@@ -187,6 +187,7 @@ The blocking cache request `0x00163890` publishes its scenario path at
 `[0x004e9bb8]`, steps the copy machine and yields to the I/O worker.
 The caller draws each progress frame through `0x0012b6f0` and presents
 at `0x0012b784`. Its movie branch uses the outside view instead.
+
 `one_frame::menu::loop_view` reads the progress callback's float.
 `hud_overlay::loading` resolves the scenario's localized title and the
 rasterizer bitmaps from the mounted main menu map. A placed campaign
@@ -207,7 +208,9 @@ See [the native map load](native-map-load.md).
 The centre wordmark uses image 0 at `+0x3c` and the light ramp at
 `+0x24`. The native overlay samples the letters in local UV coordinates
 and the ramp in canvas coordinates. Letter alpha masks the light, so the
-holes and the surrounding canvas remain transparent. This approximates
+holes and the surrounding canvas remain transparent.
+
+This approximates
 the retail target composites at `0x00034420` in the existing overlay
 material. The background, rings and tickers use the shader words from
 their guest draws. During a blocking copy, elapsed time keeps the light
