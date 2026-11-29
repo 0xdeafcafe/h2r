@@ -275,7 +275,8 @@ impl Handlers for WasmHandlers {
         {
             let m = w.memory.data(&w.store);
             let f = FRAME as usize;
-            frame.0.copy_from_slice(&m[f..f + frame.0.len()]);
+            let n = frame.0.len();
+            frame.0.copy_from_slice(&m[f..f + n]);
         }
         // SAFETY: the context the runtime lent this call; nothing else
         // holds it now.
