@@ -18,7 +18,7 @@ use std::sync::Mutex;
 use guest_layout::memory::GuestMemory;
 use frame_scene::OverlayBlend;
 use scene_extract::hud::{self, walk};
-use scene_extract::ui::{Justify, UiText};
+use scene_extract::ui::{BUTTON_GLYPHS, Justify, UiText};
 
 pub use walk::GlyphQuad;
 
@@ -213,7 +213,10 @@ pub fn lay_out(mem: &dyn GuestMemory, call: &StringCall, fonts: &dyn UiText) -> 
     if units.contains(&0x09) {
         return Err("tab");
     }
-    if units.iter().any(|u| (0xe000..=0xe3ff).contains(u)) {
+    // A button glyph is a character of the font, laid out by the host
+    // ([`UiText::shape_buttons`]; a font that does not gives "shape"). The
+    // other private-use glyphs are not laid out.
+    if units.iter().any(|u| (0xe000..=0xe3ff).contains(u) && !BUTTON_GLYPHS.contains(u)) {
         return Err("icon");
     }
     let screen = read(hud::screen(mem))?;
@@ -226,7 +229,7 @@ pub fn lay_out(mem: &dyn GuestMemory, call: &StringCall, fonts: &dyn UiText) -> 
         [f[0].wrapping_sub(wt), f[1].wrapping_sub(wl), f[2].wrapping_sub(wt), f[3].wrapping_sub(wl)]
     };
     let rect = [left, top, right, bottom].map(f32::from);
-    let shape = |rect: [f32; 4]| fonts.shape(font, &units, rect, justify).ok_or("shape");
+    let shape = |rect: [f32; 4]| fonts.shape_buttons(font, &units, rect, justify).ok_or("shape");
     let glyphs = shape(rect)?;
     if !wrap {
         // A line breaks after a glyph past the right edge whether or not
@@ -245,7 +248,9 @@ pub fn lay_out(mem: &dyn GuestMemory, call: &StringCall, fonts: &dyn UiText) -> 
     let shadow = if read(mem.u8(SHADOW_ON).ok())? != 0 { Some(read(four(mem, SHADOW))?) } else { None };
     let (main, shadow) = walk::text_colours(&colour, shadow.as_ref()).ok_or("colour")?;
     let glyphs: Vec<(u32, [f32; 4])> = glyphs.iter().map(|g| (g.index, g.rect)).collect();
-    let quads = walk::text_quads(&glyphs, &[], main, shadow);
+    // `0x0001f490`: an untinted button glyph is white at the string's alpha.
+    let white: Vec<u32> = units.iter().filter(|&&u| walk::untinted(u)).map(|&u| fonts.glyph(font, u).ok_or("shape")).collect::<Result<_, _>>()?;
+    let quads = walk::text_quads(&glyphs, &white, main, shadow);
     // `0x0013f700` cuts a glyph to the window: Rust draws none it would.
     let (width, height) = (f32::from(wr.wrapping_sub(wl)), f32::from(wb.wrapping_sub(wt)));
     let inside = |q: &GlyphQuad| q.rect[0] >= 0.0 && q.rect[1] >= 0.0 && q.rect[2] <= width && q.rect[3] <= height;
@@ -429,7 +434,9 @@ mod tests {
         assert_eq!(refusal(&|m, _| { m.put_u32(UNITS, 0); }), "empty");
         assert_eq!(refusal(&|m, _| { m.put_u32(UNITS, 0x1_0041); }), "string");
         assert_eq!(refusal(&|m, _| { m.put_u32(UNITS, 9); }), "tab");
-        assert_eq!(refusal(&|m, _| { m.put_u32(UNITS, 0xe100); }), "icon");
+        assert_eq!(refusal(&|m, _| { m.put_u32(UNITS, 0xe200); }), "icon");
+        // A button glyph the host's fonts do not lay out.
+        assert_eq!(refusal(&|m, _| { m.put_u32(UNITS, 0xe100); }), "shape");
         assert_eq!(refusal(&|m, _| { m.put_f32(COLOUR + 4, 2.0); }), "colour");
         // Past the rectangle with no wrap: the line would break.
         assert_eq!(refusal(&|m, _| { m.put_u16(RECT + 6, 45); }), "overflow");
@@ -439,6 +446,44 @@ mod tests {
         let mut m = plain();
         m.put_u32(WRAP, 1).put_u16(RECT + 6, 45);
         assert!(lay_out(&m, &call, &Cells).is_ok());
+    }
+
+    /// Fonts that lay a button out as a character, its glyph index its unit.
+    struct Buttons;
+
+    impl UiText for Buttons {
+        fn shape(&self, font: u16, text: &[u16], rect: [f32; 4], justify: Justify) -> Option<Vec<frame_scene::OverlayGlyph>> {
+            Cells.shape(font, text, rect, justify)
+        }
+
+        fn shape_buttons(&self, font: u16, text: &[u16], rect: [f32; 4], justify: Justify) -> Option<Vec<frame_scene::OverlayGlyph>> {
+            Cells.shape(font, text, rect, justify)
+        }
+
+        fn glyph(&self, _: u16, unit: u16) -> Option<u32> {
+            Some(u32::from(unit))
+        }
+    }
+
+    /// A button prompt ("hi" and a button) is laid out, not refused: a
+    /// coloured button (0xe100) is white at the string's alpha (its glyph
+    /// holds its own colours), a stick (0xe106) takes the string's.
+    #[test]
+    fn a_button_glyph_is_laid_out_as_a_character() {
+        for (button, colour) in [(0xe100u32, 0xffff_ffffu32), (0xe106, 0xffff_0000)] {
+            let mut m = plain();
+            m.put_u32(UNITS + 8, button).put_u32(UNITS + 12, 0);
+            m.put_f32(COLOUR + 8, 0.0).put_f32(COLOUR + 12, 0.0);
+            let run = lay_out(&m, &call(&m), &Buttons).unwrap();
+            assert_eq!(run.quads.len(), 6);
+            // The shadow comes first, the glyph last.
+            assert_eq!(run.quads[5].index, button);
+            assert_eq!(run.quads[5].colour, colour, "{button:#x}");
+        }
+        // Without host button glyphs it is a named refusal, not a panic.
+        let mut m = plain();
+        m.put_u32(UNITS + 8, 0xe100).put_u32(UNITS + 12, 0);
+        assert_eq!(lay_out(&m, &call(&m), &Cells).unwrap_err(), "shape");
     }
 
     #[test]

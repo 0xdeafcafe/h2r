@@ -216,6 +216,12 @@ pub(super) fn sample_lighting(
     let mut g = rt.memory();
     crate::native_scene_lists::sample_roots(&mut g, cpu, objects, esp)
         .unwrap_or_else(|why| panic!("one_frame: object light samples: {why}"));
+    // The first person's owner is hidden from its own view, so the visible
+    // roots above never include it; the arms and weapon are lit by its
+    // sample (`first_person_targets`). A gap: they draw unlit.
+    if let Err(why) = crate::native_scene_lists::sample_first_person(&mut g, cpu, esp) {
+        crate::gap::once(format_args!("one_frame: first-person light samples: {why}"));
+    }
 }
 
 pub(super) fn draw_view(

@@ -161,20 +161,14 @@ pub fn enter(mem: &dyn GuestMemory, definition: u32, player: u32, record_at: u32
 }
 
 /// A bitmap widget of a walk laid out as at its draw. `None`: it draws
-/// nothing (no bitmap, shader or image, or its texture is not there, as
-/// the guest's quad would draw none). Anything else Rust does not lay out
-/// panics.
+/// nothing (no bitmap, shader or image). Anything else Rust does not lay
+/// out is a gap, logged once and drawn as nothing.
 pub fn bitmap(mem: &dyn GuestMemory, fp: Fp, walk: &Walk, widget: u32, inputs: &[f32; 4]) -> Option<(WalkWidget, Vec<(u32, u32)>)> {
     let laid = crate::sim_view::with_sim_owned(mem, |mem| lay_out(mem, fp, walk.player, walk.record, widget, inputs, &walk.at(widget)));
     match laid {
         Ok(Some(laid)) => Some(laid),
         Ok(None) => {
             count("empty");
-            None
-        }
-        // The guest draws a quad only with its texture there (`0x0003bcb0`).
-        Err("texture") => {
-            count("texture");
             None
         }
         Err(why) => {
@@ -360,10 +354,10 @@ fn lay_out(
     };
     let draw = walk::bitmap_widget(&w, inputs, &record, &screen, aim, &bitmap, &art, &effects).map_err(Refusal::cause)?;
     let Some(draw) = draw else { return Ok(None) };
-    // The guest draws a quad only with its texture there (`0x0003bcb0`).
-    if !bitmap.resident(draw.sprite.image) {
-        return Err("texture");
-    }
+    // No residency check (`0x0003bcb0`'s, which the guest answers from its
+    // texture cache): the overlay decodes the image from the map's tag, so a
+    // bitmap the guest has not fetched (a weapon's icon, ammo, grenades and
+    // reticle, which only the held weapon's HUD uses) is drawn as the first.
     let image = bitmap.image(draw.sprite.image).ok_or("read")?;
     let index = u16::try_from(draw.sprite.image).map_err(|_| "read")?;
     let mut quads = Vec::with_capacity(draw.quads.len());
