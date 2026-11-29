@@ -114,14 +114,81 @@ fn multiplayer_on_the_layer_is_a_named_gap() {
     require_built(Mode::Multiplayer);
 }
 
+/// A body whose unit part says nothing is set (retail's none values).
+fn unit_body(kind: u8, x: f32) -> ObjectRecord {
+    let mut r = body(kind, x);
+    r.set_body_u32(0x14, u32::MAX);
+    r.set_body_u32(0x13c, u32::MAX);
+    r.set_body_u16(0x130, 0xffff);
+    r.set_body_u16(0x1fc, 0xffff);
+    for i in 0..4 {
+        r.set_body_u32(0x218 + 4 * i, u32::MAX);
+    }
+    r.set_body_u32(0x214, u32::MAX);
+    r.set_body_u32(0x15c, 1.0f32.to_bits());
+    r
+}
+
+struct Magazines;
+
+impl Definitions for Magazines {
+    fn flags_word(&self, _: u32) -> u16 {
+        1
+    }
+    fn magazines(&self, _: u32) -> i32 {
+        1
+    }
+    fn magazine_capacity(&self, _: u32) -> i16 {
+        8
+    }
+}
+
 #[test]
-#[should_panic(expected = "the unit's own fields")]
-fn a_units_own_fields_are_a_named_gap() {
+fn a_unit_an_item_a_weapon_and_a_projectile_are_written_from_the_store() {
     let mut objects = ObjectTable::default();
-    let biped = objects.alloc(body(0, 10.0)).unwrap();
+    let biped = objects.alloc(unit_body(0, 10.0)).unwrap();
+    let weapon = objects.alloc(unit_body(2, 11.0)).unwrap();
+    let item = objects.alloc(unit_body(3, 12.0)).unwrap();
+    let projectile = objects.alloc(unit_body(5, 13.0)).unwrap();
     let mut players = PlayersState::default();
     players.alloc(player(GUEST, biped.raw())).unwrap();
     let mut w = world();
+    w.set_definitions(Box::new(Magazines));
     w.sync(&objects, &players);
+    for h in [biped, weapon, item, projectile] {
+        assert!(w.entity_of(h.raw()).is_some());
+    }
+    let packets = w.step(&objects, &space(), 1, 500);
+    assert_eq!(packets.len(), 1);
+    assert!(packets[0].bits > 0);
+}
+
+#[test]
+fn a_units_own_field_that_moves_is_dirty_for_that_field_only() {
+    let mut objects = ObjectTable::default();
+    let biped = objects.alloc(unit_body(0, 10.0)).unwrap();
+    let mut players = PlayersState::default();
+    players.alloc(player(GUEST, biped.raw())).unwrap();
+    let mut w = world();
+    w.set_definitions(Box::new(Magazines));
+    w.sync(&objects, &players);
+    let id = w.entity_of(biped.raw()).unwrap();
+    let slot = (id & 0x3ff) as usize;
+    let m = w.machine_of(&GUEST).unwrap();
     w.step(&objects, &space(), 1, 500);
+    w.layer_mut().receive(m, &ack(0));
+    w.sync(&objects, &players);
+    assert_eq!(w.layer().machine(m).dirty(slot), 0);
+    objects.get_mut(biped).unwrap().set_body_u16(0x214, 7);
+    w.sync(&objects, &players);
+    assert_eq!(w.layer().machine(m).dirty(slot) & 0x00ff_fc00, 1 << 13, "the weapon word is field 13");
+}
+
+#[test]
+#[should_panic(expected = "no `Definitions` was given")]
+fn a_weapon_without_definitions_is_a_named_gap() {
+    let mut objects = ObjectTable::default();
+    objects.alloc(unit_body(2, 11.0)).unwrap();
+    let mut w = world();
+    w.sync(&objects, &PlayersState::default());
 }
