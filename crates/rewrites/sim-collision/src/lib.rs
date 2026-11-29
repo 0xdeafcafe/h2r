@@ -45,6 +45,23 @@ pub use world::{
     VectorParity, take_bail,
 };
 
+thread_local! {
+    static DATA_CAUSE: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+
+/// `Bail::Data` with its cause: the site and the values that failed its
+/// check. [`take_data_cause`] returns the last one on this thread, for the
+/// panic message of a call no Rust body answers.
+pub fn data_bail(site: &str, detail: std::fmt::Arguments) -> Bail {
+    DATA_CAUSE.with(|c| *c.borrow_mut() = Some(format!("{site}: {detail}")));
+    Bail::Data
+}
+
+/// The cause the last [`data_bail`] on this thread recorded, once.
+pub fn take_data_cause() -> Option<String> {
+    DATA_CAUSE.with(|c| c.borrow_mut().take())
+}
+
 /// The float flags a kernel raised: the guest's MXCSR after its SSE
 /// operations (outside a guest region only PE, bit 5) and the x87
 /// exception flags (`0x3f` of the status word) of its x87 sequences.
