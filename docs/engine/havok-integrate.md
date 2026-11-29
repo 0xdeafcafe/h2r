@@ -1,6 +1,6 @@
 # The Havok integrate phase: deactivation and the island integrate
 
-Status: Partly built. The integrate phase `0x0030fef0` and its two listener walks are Rust stages in the Havok shell (`engine::havok_shell`, `Stage::Int*`), with the island bookkeeping below and the split pass `0x0030e720` (`engine::havok_split`) inline and callouts to the deactivation test `0x00316b30` and the island integrate `0x00316a20`; the test and the integrate run as answering arms on the paths below; the paths they decline, the runs and lanes across islands and the worker solves are not built. The phase has no arm and no hook: `sim_havok::integrate_phase` is the model the shell's stages are checked against.
+Status: Partly built. The integrate phase `0x0030fef0` and its two listener walks are Rust stages in the Havok shell (`engine::havok_shell`, `Stage::Int*`), with the island bookkeeping below and the split pass `0x0030e720` (`engine::havok_split`) inline and a callout to the deactivation test `0x00316b30`; the island integrate `0x00316a20` is a shell stage over its virtuals and the solver `0x0031c100`; the test and the integrate's virtuals run as answering arms on the paths below; the paths they decline, the runs and lanes across islands and the worker solves are not built. The phase has no arm and no hook: `sim_havok::integrate_phase` is the model the shell's stages are checked against.
 Code: `crates/rewrites/sim-havok/src/{integrate_phase,deactivation,island_integrate}.rs` (the models), `crates/rewrites/engine/src/sim_physics/{deactivation,island_integrate,answer}.rs` (the arms' captures), `crates/rewrites/engine/src/sim_physics/parity.rs` (the arms). Tests: `crates/rewrites/engine/tests/sim_havok_differential.rs` and the models' unit tests. The bookkeeping is `crates/rewrites/sim-havok/src/island_ops.rs`.
 Always installed: the physics entries have no switch.
 
@@ -261,6 +261,8 @@ centre with the swept radius, the centre, the orientation by its rate and
 one Newton step, the basis, the translation, and `w` of the centre set
 to 1. So types 2 and 3 take the translation through the basis here, where
 type 3's export takes it through the quaternion.
+
+**The shell's stage.** `Stage::Integrate*` in `engine::havok_shell` is the entry itself: the actions' `vt[+0x14]` (`Callee::ConstraintStep`, one argument `input+0x10`), then `0x0031c100` (`Callee::PairIntegrate`, nine arguments) when `I+0x5c` is nonzero, else the entities from the last, each body's `vt[+0x08]` (`Callee::EntityStep`) and `vt[+0x04]` (`Callee::EntityFinish`). The two timer-record sites stop the step by name when the stream is on (`stream_off`). The caller's `I+0x30 = 0` follows in `Stage::IntListeners`. The differential's islands carry constraints, entities and pairs; its stubs fold the solver's nine arguments into three.
 
 **The port.** `sim_havok::island_integrate::integrate` runs the entry on
 a write journal: the solve stage of `island_solve`, or `motion_solve`'s

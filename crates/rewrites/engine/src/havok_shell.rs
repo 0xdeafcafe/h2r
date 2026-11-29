@@ -37,7 +37,7 @@
 //! ([`Callee::PairsMerge`] to [`Callee::ConstraintLeave`]). The island collide's
 //! passes, the integrate phase `0x30fef0` and all four listener walks are
 //! Rust too, the integrate phase's step terms and island loop over the
-//! callouts [`Callee::Test`] to [`Callee::Listener1`]; its island
+//! callouts [`Callee::Test`] to [`Callee::Listener1`] (the island integrate `0x316a20` is inline); its island
 //! bookkeeping is inline: the islands to deactivate first `0x30ce20`, the
 //! island deactivation `0x30cc60` with its listener walk `0x318620`, and
 //! the release `0x30d400` with `0x30d320` and `0x30d390`
@@ -183,8 +183,14 @@ pub enum Callee {
     AgentProcess,
     /// `0x316b30`: an island's deactivation test (thiscall island, `(out, step)`, `ret 8`, `eax` = out).
     Test,
-    /// `0x316a20`: an island's integrate (thiscall island, `(input)`, `ret 4`).
-    IslandIntegrate,
+    /// A constraint's `vt[+0x14]` in the island integrate (thiscall, `(input + 0x10)`, `ret 4`).
+    ConstraintStep,
+    /// An entity body's `vt[+8]` (thiscall body, `(input + 0x10, world + 0xe0)`, `ret 8`).
+    EntityStep,
+    /// An entity body's `vt[+4]` (thiscall body, `(input + 0x10)`, `ret 4`).
+    EntityFinish,
+    /// `0x31c100`: the solver over an island with pairs (cdecl, nine arguments).
+    PairIntegrate,
     /// `0x2d91d0`: an array's growth (cdecl `(array, 4)`).
     ArrayGrow,
     /// A deactivation listener's virtual (thiscall, `ecx` = the listener,
@@ -226,7 +232,7 @@ const fn declared(entry: u32, name: &'static str, reads: StoreSet, writes: Store
 /// The callees the row declares, indexed by [`Callee`]. The step, the
 /// overflow handling and the destructor may run any Halo callback, so they
 /// read and write both stores; the sync writes the object it names.
-pub const CALLEES: [Declared; 45] = [
+pub const CALLEES: [Declared; 48] = [
     declared(0x0014_6bf0, "physics_pressure_check", PHYSICS, PHYSICS),
     declared(0x0032_12d6, "controlfp", StoreSet::EMPTY, StoreSet::EMPTY),
     declared(0x0030_ed40, "havok_pairs_merge", BOTH, BOTH),
@@ -262,7 +268,11 @@ pub const CALLEES: [Declared; 45] = [
     declared(0, "havok_agent_collide", BOTH, BOTH),
     declared(0, "havok_agent_process", BOTH, BOTH),
     declared(0x0031_6b30, "havok_deactivation_test", BOTH, BOTH),
-    declared(0x0031_6a20, "havok_island_integrate", BOTH, BOTH),
+    // Not functions: the targets are the constraint's and the body's tables', read at the call.
+    declared(0, "havok_constraint_step", BOTH, BOTH),
+    declared(0, "havok_entity_step", BOTH, BOTH),
+    declared(0, "havok_entity_finish", BOTH, BOTH),
+    declared(0x0031_c100, "havok_island_solve", BOTH, BOTH),
     declared(0x002d_91d0, "havok_array_grow", PHYSICS, PHYSICS),
     // Not a function: the target is the listener's table's, read at the call.
     declared(0, "havok_deactivation_listener", BOTH, BOTH),
@@ -303,7 +313,7 @@ pub const GUEST_CALLS: &[u32] = &[
     0x0031_63c0,
     0x0031_6460,
     0x0031_6b30,
-    0x0031_6a20,
+    0x0031_c100,
     0x002d_91d0,
     0x0031_7d90,
     0x0037_2200,
@@ -460,6 +470,13 @@ enum Stage {
     IntTested { i: u32, island: u32 },
     /// Island `island` integrates.
     IntIntegrate { i: u32, island: u32 },
+    /// `0x316a20`: the island integrates, in steps between its virtuals.
+    Integrate { island: u32, input: u32 },
+    IntegrateConstraint { island: u32, input: u32, at: u32, end: u32 },
+    IntegratePairs { island: u32, input: u32 },
+    IntegrateEntity { island: u32, input: u32, b: u32 },
+    IntegrateFinish { island: u32, input: u32, b: u32, body: u32 },
+    IntegrateNext { island: u32, input: u32, b: u32 },
     /// The island integrate (or the deactivation) returned: the per-island listeners.
     IntListeners { i: u32, island: u32 },
     /// The per-island listeners returned.
@@ -621,6 +638,8 @@ pub struct Shell {
     after_merge: Stage,
     /// Where a wake returns to.
     after_wake: Stage,
+    /// Where an island integrate returns to.
+    after_int: Stage,
     /// Where an agent pass run for a removal returns to.
     agents_next: Stage,
     /// Where the releases loop returns to, when a removal ran it (else the integrate phase's walk).
@@ -685,7 +704,7 @@ enum Pass {
 impl Shell {
     /// A shell whose locals ([`FRAME`] bytes) are at `block`.
     pub fn new(block: u32) -> Self {
-        Shell { block, stage: Stage::Start, world: 0, record: 0, step_world: 0, edit: None, walk: Walk::CollideStep, walk_arg: 0, kept: false, after_remove: Stage::Finished, after_merge: Stage::Finished, after_wake: Stage::Finished, agents_next: Stage::Finished, saved_pass: None, rel_after: None, after_walk: Stage::Finished, after_pass: Stage::Finished, constraints: false, step_only: false, pass: None, st0: None, integrated: None, deact_island: 0, deact_entity: 0, after_deact: Stage::Finished }
+        Shell { block, stage: Stage::Start, world: 0, record: 0, step_world: 0, edit: None, walk: Walk::CollideStep, walk_arg: 0, kept: false, after_remove: Stage::Finished, after_merge: Stage::Finished, after_wake: Stage::Finished, after_int: Stage::Finished, agents_next: Stage::Finished, saved_pass: None, rel_after: None, after_walk: Stage::Finished, after_pass: Stage::Finished, constraints: false, step_only: false, pass: None, st0: None, integrated: None, deact_island: 0, deact_entity: 0, after_deact: Stage::Finished }
     }
 
     /// The step alone, from `_controlfp(0x9001f, 0x8001f)` to the
@@ -693,7 +712,7 @@ impl Shell {
     /// at `block` ([`STEP_ARGS`] bytes in). The checkpoint bracket's tail
     /// (`0x1c2cb5..0x1c2d36`, [`crate::havok_bracket`]).
     pub fn step_only(block: u32) -> Self {
-        Shell { block, stage: Stage::Control, world: 0, record: 0, step_world: 0, edit: None, walk: Walk::CollideStep, walk_arg: 0, kept: false, after_walk: Stage::Finished, after_pass: Stage::Finished, constraints: false, step_only: true, pass: None, st0: None, integrated: None, deact_island: 0, deact_entity: 0, after_deact: Stage::Finished }
+        Shell { stage: Stage::Control, step_only: true, ..Shell::new(block) }
     }
 
     /// The island deactivation `0x0030cc60(world, island)` alone: the inactive
@@ -701,7 +720,7 @@ impl Shell {
     /// world's listeners and the island's entities' listeners hear of it.
     /// Halo's own call of it ([`crate::havok_rebuild`]) runs outside the step.
     pub fn deactivation(block: u32, world: u32, island: u32) -> Self {
-        Shell { block, stage: Stage::Deactivate, world: 0, record: 0, step_world: world, edit: None, walk: Walk::CollideStep, walk_arg: 0, kept: false, after_walk: Stage::Finished, after_pass: Stage::Finished, constraints: false, step_only: false, pass: None, st0: None, integrated: None, deact_island: island, deact_entity: 0, after_deact: Stage::Finished }
+        Shell { stage: Stage::Deactivate, step_world: world, deact_island: island, ..Shell::new(block) }
     }
 
     /// The `st(0)` the last call returned, for the one callee that returns
@@ -1804,7 +1823,76 @@ impl Shell {
                     self.stage = Stage::IntListeners { i, island };
                     // The island integrate, then `[island + 0x30] = 0` (not after a deactivation).
                     self.integrated = Some(island);
-                    return Ok(self.call(Want::new(Callee::IslandIntegrate).ecx(island).args(&[input])));
+                    self.after_int = self.stage;
+                    self.stage = Stage::Integrate { island, input };
+                }
+                // `0x316a20(island; input)`: each constraint steps (`vt[+0x14]`), then an island with no
+                // pairs steps its entities' bodies from the last (`vt[+8]`, `vt[+4]`) and one with pairs
+                // runs the solver `0x31c100`. The timer records of the first have no port.
+                Stage::Integrate { island, input } => {
+                    let at = m.u32(island.wrapping_add(0x4c))?;
+                    let end = at.wrapping_add(m.u32(island.wrapping_add(0x50))?.wrapping_mul(4));
+                    self.stage = if at == end { Stage::IntegratePairs { island, input } } else { Stage::IntegrateConstraint { island, input, at, end } };
+                }
+                Stage::IntegrateConstraint { island, input, at, end } => {
+                    let constraint = m.u32(at)?;
+                    let table = m.u32(constraint)?;
+                    let target = m.u32(table.wrapping_add(0x14))?;
+                    let at = at.wrapping_add(4);
+                    self.stage = if at == end { Stage::IntegratePairs { island, input } } else { Stage::IntegrateConstraint { island, input, at, end } };
+                    return Ok(self.call(Want::new(Callee::ConstraintStep).ecx(constraint).args(&[input.wrapping_add(0x10)]).at(target)));
+                }
+                Stage::IntegratePairs { island, input } => {
+                    let pairs = m.u32(island.wrapping_add(0x5c))?;
+                    if pairs != 0 {
+                        let w = m.u32(island.wrapping_add(0x20))?.wrapping_add(0xe0);
+                        let args = [
+                            input.wrapping_add(0x10),
+                            input.wrapping_add(0x20),
+                            input.wrapping_add(0x50),
+                            w,
+                            island,
+                            m.u32(island.wrapping_add(0x3c))?,
+                            m.u32(island.wrapping_add(0x40))?,
+                            m.u32(island.wrapping_add(0x58))?,
+                            pairs,
+                        ];
+                        self.stage = self.after_int;
+                        return Ok(self.call(Want::new(Callee::PairIntegrate).args(&args)));
+                    }
+                    stream_off(m, "in the island integrate")?;
+                    let b = m.u32(island.wrapping_add(0x40))?.wrapping_sub(1);
+                    if (b as i32) < 0 {
+                        stream_off(m, "in the island integrate")?;
+                        self.stage = self.after_int;
+                    } else {
+                        self.stage = Stage::IntegrateEntity { island, input, b };
+                    }
+                }
+                Stage::IntegrateEntity { island, input, b } => {
+                    let entities = m.u32(island.wrapping_add(0x3c))?;
+                    let entity = m.u32(entities.wrapping_add(b.wrapping_mul(4)))?;
+                    let world = m.u32(island.wrapping_add(0x20))?.wrapping_add(0xe0);
+                    let body = m.u32(entity.wrapping_add(0x3c))?;
+                    let table = m.u32(body)?;
+                    let target = m.u32(table.wrapping_add(8))?;
+                    self.stage = Stage::IntegrateFinish { island, input, b, body };
+                    return Ok(self.call(Want::new(Callee::EntityStep).ecx(body).args(&[input.wrapping_add(0x10), world]).at(target)));
+                }
+                Stage::IntegrateFinish { island, input, b, body } => {
+                    let table = m.u32(body)?;
+                    let target = m.u32(table.wrapping_add(4))?;
+                    self.stage = Stage::IntegrateNext { island, input, b };
+                    return Ok(self.call(Want::new(Callee::EntityFinish).ecx(body).args(&[input.wrapping_add(0x10)]).at(target)));
+                }
+                Stage::IntegrateNext { island, input, b } => {
+                    let b = b.wrapping_sub(1);
+                    if (b as i32) < 0 {
+                        stream_off(m, "in the island integrate")?;
+                        self.stage = self.after_int;
+                    } else {
+                        self.stage = Stage::IntegrateEntity { island, input, b };
+                    }
                 }
                 Stage::IntListeners { i, island } => {
                     if let Some(integrated) = self.integrated.take() {
@@ -2617,7 +2705,6 @@ mod tests {
                 C::PointsInit, C::PointsFree, C::Listener,
                 C::ArrayInit, C::ArrayFree, C::EntityBytes, C::IslandAdjust, C::Destroy, C::Listener,
                 // The integrate phase: the pending pass, the two islands from the last, the removals.
-                C::IslandIntegrate, C::IslandIntegrate,
                 C::ArrayInit, C::ArrayFree, C::EntityBytes, C::IslandAdjust, C::Destroy,
             ]
         );
@@ -2631,7 +2718,6 @@ mod tests {
         assert_eq!(of(C::PointsInit)[0].args, [0x40]);
         assert!(of(C::IslandAdjust).iter().all(|a| (a.ecx, a.target, a.args.clone()) == (Some(island), 0x7000_0010, vec![0])));
         assert!(of(C::Destroy).iter().all(|d| (d.target, d.ecx, d.args.clone()) == (0x0070_0020, Some(con), vec![1])));
-        assert_eq!(of(C::IslandIntegrate).iter().map(|i| (i.ecx, i.args.clone())).collect::<Vec<_>>(), [(Some(b), vec![w + W_INPUT]), (Some(a), vec![w + W_INPUT])]);
         assert_eq!((g.u32(w + W_PENDING).unwrap(), g.u32(w + W_REMOVALS_COUNT).unwrap(), g.u32(w + W_CONSTRAINTS_COUNT).unwrap()), (0, 0, 0));
         assert_eq!((g.u16(object + 6).unwrap(), g.u16(con + 6).unwrap()), (1, 0));
         // The step and input copies and the four terms: dt 0.25, 4 iterations, scale 0.5.
@@ -2837,6 +2923,47 @@ mod tests {
         // b left the array (c took its slot), and its flags carried over.
         assert_eq!((g.u32(w + W_ISLAND_COUNT).unwrap(), g.u32(islands + 4).unwrap(), g.u32(c + 0x24).unwrap()), (2, c, 1));
         assert_eq!((g.u8(a + 0x28).unwrap(), g.u8(a + 0xae).unwrap()), (1, 1));
+    }
+
+    /// `0x316a20`: an island with no pairs steps each constraint, then its entities' bodies from the
+    /// last (two virtuals each); an island with pairs runs the solver with nine arguments.
+    #[test]
+    fn an_island_integrate_steps_its_constraints_and_bodies_or_runs_the_solver_for_its_pairs() {
+        let mut g = guest(WORLD_OBJECT);
+        g.map(0x0061_0000, 0x2000);
+        g.put_u32(STREAM_HEAD, 0x10).put_u32(STREAM_END, 0x10);
+        let (island, input, world) = (0x0061_0000, 0x0061_0400, 0x0061_0800);
+        let (cons, ctable, c1, c2) = (0x0061_0100, 0x0061_0200, 0x0061_0240, 0x0061_0280);
+        let (ents, e1, e2, b1, b2, btable) = (0x0061_0300, 0x0061_0340, 0x0061_0360, 0x0061_0380, 0x0061_03c0, 0x0061_0600);
+        g.put_u32(island + 0x20, world).put_u32(island + 0x4c, cons).put_u32(island + 0x50, 2).put_u32(cons, c1).put_u32(cons + 4, c2);
+        g.put_u32(c1, ctable).put_u32(c2, ctable).put_u32(ctable + 0x14, 0x0070_0140);
+        g.put_u32(island + 0x3c, ents).put_u32(island + 0x40, 2).put_u32(ents, e1).put_u32(ents + 4, e2);
+        g.put_u32(e1 + 0x3c, b1).put_u32(e2 + 0x3c, b2).put_u32(b1, btable).put_u32(b2, btable);
+        g.put_u32(btable + 4, 0x0070_0204).put_u32(btable + 8, 0x0070_0208);
+        let run = |g: &mut dyn GuestMemory| {
+            let mut shell = Shell::new(BLOCK);
+            (shell.step_world, shell.stage, shell.after_int) = (WORLD_OBJECT, Stage::Integrate { island, input }, Stage::Finished);
+            let mut calls = Vec::new();
+            while let Next::Call(want) = shell.advance(g, 0).unwrap() {
+                calls.push(want);
+            }
+            calls
+        };
+        let calls = run(&mut g);
+        let kinds: Vec<_> = calls.iter().map(|c| c.callee).collect();
+        assert_eq!(kinds, [C::ConstraintStep, C::ConstraintStep, C::EntityStep, C::EntityFinish, C::EntityStep, C::EntityFinish]);
+        assert_eq!((calls[0].ecx, calls[0].target, calls[0].args.clone()), (Some(c1), 0x0070_0140, vec![input + 0x10]));
+        assert_eq!(calls[1].ecx, Some(c2));
+        // The last entity first, with the world's `+0xe0` second.
+        assert_eq!((calls[2].ecx, calls[2].target, calls[2].args.clone()), (Some(b2), 0x0070_0208, vec![input + 0x10, world + 0xe0]));
+        assert_eq!((calls[3].ecx, calls[3].target, calls[3].args.clone()), (Some(b2), 0x0070_0204, vec![input + 0x10]));
+        assert_eq!(calls[4].ecx, Some(b1));
+        // With pairs the entities are not stepped: the solver gets the island's words.
+        g.put_u32(island + 0x5c, 3).put_u32(island + 0x58, 0x0061_0f00);
+        let calls = run(&mut g);
+        assert_eq!(calls.len(), 3);
+        assert_eq!(calls[2].callee, C::PairIntegrate);
+        assert_eq!(calls[2].args, [input + 0x10, input + 0x20, input + 0x50, world + 0xe0, island, ents, 2, 0x0061_0f00, 3]);
     }
 
     #[test]
