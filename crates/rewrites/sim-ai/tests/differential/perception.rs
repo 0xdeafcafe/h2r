@@ -72,6 +72,34 @@ fn with_clump(f: &mut Fixture) {
     f.ai.clumps.get_mut(c).expect("live").set_first_prop(0);
 }
 
+/// The tags `267550` to `267680` read: a character in slot 7 whose element float is 2.0, the globals floats
+/// 1.0 and 0.5, and the definition in slot 0 with `+0x238` 1.0.
+fn hold_tags(f: &mut Fixture) {
+    use sim_ai::tags::{AiTags, CharacterTag};
+    let tag = CharacterTag { general_f8: Some(2.0), ..CharacterTag::default() };
+    f.tags = AiTags::default().with_character(seed::CHAR, tag).with_hold(Some((1.0, 0.5))).with_definition_f238(0, 1.0);
+}
+
+/// `with_ref`, the actor with that character, the hold tags, and an object of kind 0 the reference holds.
+fn with_hold(f: &mut Fixture) {
+    with_ref(f);
+    hold_tags(f);
+    let a = f.ai.actors.handle_at(0).expect("seeded");
+    f.ai.actors.get_mut(a).expect("live").set_character(seed::CHAR);
+    let o = seed::object(f, 0, 0);
+    let r = f.ai.prop_refs.handle_at(0).expect("seeded");
+    f.ai.prop_refs.get_mut(r).expect("live").set_object(o.raw());
+    let p = f.ai.props.handle_at(0).expect("seeded");
+    f.ai.props.get_mut(p).expect("live").set_actor(0);
+}
+
+/// `with_clump`, the prop hostile (`+0x23`).
+fn with_hostile_clump(f: &mut Fixture) {
+    with_clump(f);
+    let p = f.ai.props.handle_at(0).expect("seeded");
+    f.ai.props.get_mut(p).expect("live").set_o23(1);
+}
+
 pub fn cases() -> Vec<Case> {
     use Cmp::*;
     vec![
@@ -133,6 +161,12 @@ pub fn cases() -> Vec<Case> {
         sim_ai::case!(0x25ac00, "an actor without a unit", seed: with_track, args: Args::none().with_reg(Reg::Eax, 0).with_reg(Reg::Ebx, 0), compare: [Ret]),
         sim_ai::case!(0x25af70, "a reference that is not the target", seed: with_track, args: Args::none().with_reg(Reg::Ecx, 0).with_stack(0, 0), compare: [Ret]),
         sim_ai::case!(0x25ccd0, "an object, no view", seed: |f| { seed::object(f, 6, 0); }, args: Args::none().with_mem(Slot::Stack(0), &[0; 27]).with_stack(1, first_object()).with_stack(2, 0), compare: [Ret, Mem]),
+        sim_ai::case!(0x267550, "an actor over the globals float", seed: with_hold, args: Args::none().with_reg(Reg::Eax, 0), compare: [Ret]),
+        sim_ai::case!(0x2675b0, "a reference whose prop has an actor", seed: with_hold, args: Args::none().with_reg(Reg::Eax, 0), compare: [Ret]),
+        sim_ai::case!(0x2675f0, "a unit with an occupant", seed: with_hold, args: Args::none().with_reg(Reg::Eax, first_object()), compare: [Ret]),
+        sim_ai::case!(0x267680, "a reference to a biped", seed: with_hold, args: Args::none().with_reg(Reg::Eax, 0), compare: [Ret]),
+        sim_ai::case!(0x26b7a0, "a hostile prop in a clump, first time", seed: with_hostile_clump, args: Args::none().with_reg(Reg::Eax, 0).with_reg(Reg::Ecx, 0).with_stack(0, 0).with_mem(Slot::Stack(1), &[0]).with_mem(Slot::Stack(2), &[0]).with_mem(Slot::Stack(3), &[0]), compare: [Ret, Mem, Props, Clumps]),
+        sim_ai::case!(0x26b7a0, "a prop that is not hostile", seed: with_clump, args: Args::none().with_reg(Reg::Eax, 0).with_reg(Reg::Ecx, 0).with_stack(0, 0).with_mem(Slot::Stack(1), &[0]).with_mem(Slot::Stack(2), &[0]).with_mem(Slot::Stack(3), &[0]), compare: [Ret, Mem, Props, Clumps]),
         sim_ai::case!(0x25c170, "arrays made", seed: |_| {}, args: Args::none(), compare: [Props, PropRefs, Tracks]),
     ]
 }

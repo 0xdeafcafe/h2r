@@ -15,6 +15,11 @@ pub const PORTS: &[Port] = &[
     (0x249d60, "perception::f249d60"),
     (0x249ed0, "perception::f249ed0"),
     (0x25a130, "perception::f25a130"),
+    (0x267550, "perception::f267550"),
+    (0x2675b0, "perception::f2675b0"),
+    (0x2675f0, "perception::f2675f0"),
+    (0x267680, "perception::f267680"),
+    (0x26b7a0, "perception::f26b7a0"),
     (0x25ac00, "perception::f25ac00"),
     (0x25af70, "perception::f25af70"),
     (0x25ccd0, "perception::f25ccd0"),
@@ -1393,3 +1398,81 @@ pub async fn f25af70(cx: &mut AiCx<'_>, reference: u32, actor: Handle) {
     x::ai::f1fb7e0(cx, kind, actor, None, object, NONE).await;
 }
 
+
+/// `267550` (`eax` an actor): whether the actor's character's first element (`1e4990`, the block at tag
+/// `+0x38`) has its float at `+8` at or above the globals tag's float at `+0x158`; false with no element
+/// or an empty globals block.
+pub fn f267550(cx: &AiCx, actor: u32) -> bool {
+    let character = cx.actor(Handle::from_raw(actor)).character();
+    let Some(f8) = (character != NONE).then(|| cx.tags.character_block_34_f8(character)).flatten() else {
+        return false;
+    };
+    match cx.tags.hold() {
+        Some((a, _)) => f8 >= a,
+        None => false,
+    }
+}
+
+/// `2675f0` (`eax` an object): the unit's seat `+0x212` (a signed byte, -1 for none) names the object
+/// at `+0x218 + 4 * seat`; true when there is one, the globals block is not empty and the object
+/// definition's float at `+0x238` is at or above the globals tag's float at `+0x15c`.
+pub fn f2675f0(cx: &AiCx, object: u32) -> bool {
+    let seat = l2::body_u8(cx, object, 0x212) as i8;
+    let occupant = if seat == -1 { NONE } else { l2::body_u32(cx, object, (0x218 + 4 * i32::from(seat)) as u32) };
+    if occupant == NONE {
+        return false;
+    }
+    let Some((_, b)) = cx.tags.hold() else {
+        return false;
+    };
+    let definition = l2::body_u32(cx, occupant, 0);
+    cx.tags.unit_definition_f238(definition) >= b
+}
+
+/// `2675b0` (`eax` a prop reference): the reference's prop's actor, when it has one, passes `267550`.
+pub fn f2675b0(cx: &AiCx, reference: u32) -> bool {
+    let prop = l2::prop_ref(&cx.ai, reference).prop();
+    let actor = l2::prop(&cx.ai, prop).actor();
+    actor != NONE && f267550(cx, actor)
+}
+
+/// `267680` (`eax` a prop reference): the reference's object (`+0x20`), when its type is a biped or a vehicle
+/// (mask 3), passes `2675f0`.
+pub fn f267680(cx: &AiCx, reference: u32) -> bool {
+    let object = l2::prop_ref(&cx.ai, reference).object();
+    let unit = 1u32.wrapping_shl(u32::from(l2::body_u8(cx, object, 0xaa))) & 3 != 0;
+    unit && f2675f0(cx, object)
+}
+
+/// `26b7a0` (`eax` a prop, `ecx` a clump, stack 0 a byte, stack 1 to 3 pointers to bytes; `ret 0x10`): the
+/// prop's byte `+0x23` is the first out. A prop without it, or with its byte `+0x30` set, gives zero in
+/// the other two. Else the second is "the clump's byte `+0x30` is clear", and the clump and the prop
+/// take their byte `+0x30` and the clump its stamp `+0x34` (the tick); the third is 1 for a prop with its byte
+/// `+0x25` or the byte of the call, 0 within five seconds of the clump's stamp, else whether the clump's
+/// word `+0x26` is below 3. Returns the three outs.
+pub fn f26b7a0(cx: &mut AiCx, prop: u32, clump: u32, mode: u8) -> (u8, u8, u8) {
+    let (o23, o30, o25) = {
+        let p = l2::prop(&cx.ai, prop);
+        (p.o23(), p.o30(), p.o25())
+    };
+    if o23 == 0 || o30 != 0 {
+        return (o23, 0, 0);
+    }
+    let (c30, stamp, c26) = {
+        let c = l2::clump(&cx.ai, clump);
+        (c.o30(), c.o34(), c.o26())
+    };
+    let now = cx.tick.tick;
+    let third = if o25 != 0 || mode != 0 {
+        1
+    } else if stamp != NONE && !(now.wrapping_sub(stamp) as i32 as f32 * cx.tick.dt > f32::from_bits(0x40a0_0000)) {
+        0
+    } else {
+        u8::from(c26 < 3)
+    };
+    let c = l2::clump_mut(&mut cx.ai, clump);
+    c.set_o34(now);
+    c.set_o30(1);
+    l2::prop_mut(&mut cx.ai, prop).set_o30(1);
+    (o23, u8::from(c30 == 0), third)
+}

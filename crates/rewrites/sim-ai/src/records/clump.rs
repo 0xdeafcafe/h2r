@@ -14,5 +14,7 @@ guest_layout::record! {
         /// A count `1c95d0` compares with 3.
         o26 @ 0x26: i16,
         o30 @ 0x30: u8,
+        /// The tick `26b7a0` last stamped.
+        o34 @ 0x34: u32,
     }
 }

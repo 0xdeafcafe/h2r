@@ -31,5 +31,7 @@ guest_layout::record! {
         o2c @ 0x2c: f32,
         /// A byte `25ac00` clears once the unit has been told (`1fb7e0`, 0xc2).
         o3c @ 0x3c: u8,
+        /// A byte `26b7a0` sets once the clump has been told.
+        o30 @ 0x30: u8,
     }
 }

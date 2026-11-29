@@ -1,4 +1,4 @@
-//! `x::veh`: vehicles. Generated; do not edit.
+//! `x::veh`: vehicles.
 
 use crate::cx::AiCx;
 use crate::entry::Reg;
