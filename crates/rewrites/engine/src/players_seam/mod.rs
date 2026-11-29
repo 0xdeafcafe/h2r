@@ -28,6 +28,7 @@ pub mod fade;
 pub mod random;
 pub mod rows;
 pub mod seams;
+pub mod spawn;
 pub mod system;
 pub mod tick_input;
 pub mod user_input;

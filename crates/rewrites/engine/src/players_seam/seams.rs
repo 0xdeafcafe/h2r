@@ -16,10 +16,11 @@ use sim_objects::store::{ObjectStore, lock_objects};
 use sim_players::PlayersState;
 use sim_players::system::after::AfterSeams;
 use sim_players::system::before::BeforeSeams;
-use sim_players::system::{Entry, NONE, Stores, damage_reply, leaves, messages};
+use sim_players::system::{Entry, MACHINE_CLIENT, NONE, Stores, damage_reply, leaves, messages};
 use sim_world::{Access, Handle, Rng, World};
 
 use super::calls as c;
+use super::spawn;
 use super::env::{self, HUD_FLAGS, SESSION, SLOT_RECORDS, read_entry, write_entry};
 use crate::sim_tick::{Callee, Callouts, GUEST_RESERVE};
 
@@ -32,6 +33,8 @@ const REPLY_AT: u32 = 0x90;
 const NETWORK_AT: u32 = 0x120;
 const EVENT_CHANNEL: u32 = 0x004c_edf0;
 const SPECTATE_CHANNEL: u32 = 0x004c_ef58;
+/// `[0x510c54]`, the game's time record.
+const TIME: u32 = 0x0051_0c54;
 
 /// `[0x510a10]`, the marks taken so far, and `[0x4cf758]`, the most a tick
 /// may take. Neither is a store: the guest keeps them as globals.
@@ -125,6 +128,29 @@ impl<'x, 'y, 'z> Seams<'x, 'y, 'z> {
     }
 }
 
+impl Seams<'_, '_, '_> {
+    /// `19eb90`: a game event this machine posts: nothing on a client; the
+    /// message to the peers on the host (`a7c50`); then the show (`19eb30`).
+    async fn post_event(&mut self, st: &mut Stores<'_>, words: [u32; 9]) -> Result<(), EntryError> {
+        if st.players.env.machine == MACHINE_CLIENT {
+            return Ok(());
+        }
+        let event = self.scratch().wrapping_add(EVENT_AT);
+        self.callouts.write(|m| -> Result<(), MemFault> {
+            for (i, word) in words.into_iter().enumerate() {
+                m.set_u32(event.wrapping_add(i as u32 * 4), word)?;
+            }
+            Ok(())
+        })?;
+        if messages::announces_over_network(st.players.env.machine) {
+            self.send_message(7, EVENT_CHANNEL, messages::announcement_payload(words)).await?;
+        }
+        let call = self.builder(&c::EVENT_QUEUE).edi(event);
+        self.call(st, &c::EVENT_QUEUE, call).await?;
+        Ok(())
+    }
+}
+
 impl BeforeSeams for Seams<'_, '_, '_> {
     type Error = EntryError;
 
@@ -135,8 +161,41 @@ impl BeforeSeams for Seams<'_, '_, '_> {
     }
 
     async fn spawn_ok(&mut self, st: &mut Stores<'_>, player: Handle) -> Result<bool, EntryError> {
-        let call = self.builder(&c::SPAWN_OK).eax(player.raw());
-        Ok(self.call(st, &c::SPAWN_OK, call).await?.eax & 0xff != 0)
+        // `15dd40` in Rust (`super::spawn`); the death event is the one call out.
+        let raw = player.raw();
+        let globals = self.callouts.read(|m| -> Result<Option<spawn::Globals>, MemFault> {
+            let game = m.u32(env::GAME)?;
+            let users = m.u32(game.wrapping_add(0xc14))?;
+            if m.u32(env::ENGINE_TABLE.wrapping_add(users.wrapping_mul(4)))? == 0 {
+                return Ok(None);
+            }
+            let engine = m.u32(env::ENGINE)?;
+            let time = m.u32(TIME)?;
+            Ok(Some(spawn::Globals {
+                machine: m.u8(engine.wrapping_add(0xc))?,
+                mapped: m.u16(game.wrapping_add(0x6c))?,
+                flag: m.u32(game.wrapping_add(0xc04))?,
+                since: m.u32(game.wrapping_add(0x70))?,
+                lives: m.u32(engine.wrapping_add(0x1b8))? as i32,
+                rate: m.u16(time.wrapping_add(2))? as i16 as i32,
+                tick: m.u32(time.wrapping_add(8))?,
+            }))
+        })?;
+        let Some(g) = globals else { return Ok(true) };
+        let Some(p) = st.slot(raw).and_then(|h| st.player(h)) else { return Ok(false) };
+        let verdict = spawn::judge(p, &g, raw & 0xffff)
+            .unwrap_or_else(|| panic!("the spawn gate divides by zero ticks per second (idiv at 0x15de24)"));
+        if let Some(kind) = verdict.event {
+            self.post_event(st, spawn::death_event(raw, kind)).await?;
+        }
+        if let Some((left, fade)) = verdict.counted {
+            if let Some(p) = st.slot(raw).and_then(|h| st.player_mut(h)) {
+                p.set_u32(0x164, left as u32);
+                p.set_u32(0x170, fade);
+            }
+            AfterSeams::entity_flags(self, st, raw, 0x80).await?;
+        }
+        Ok(verdict.ready)
     }
 
     async fn respawn_a(&mut self, st: &mut Stores<'_>, player: Handle) -> Result<(), EntryError> {
