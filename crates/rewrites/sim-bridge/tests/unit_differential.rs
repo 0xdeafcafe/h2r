@@ -1128,7 +1128,7 @@ mod biped {
                 c(0xe0ef0, 1, &[], &[], &[]),
                 c(0xe3c90, 2, &[EAX], &[(0, 0), (1, 0)], &[(Src::Arg(0), 3)]),
                 c(0xe40d0, 2, &[], &[(1, 0)], &[(Src::Arg(1), 3)]),
-                c(0xe4450, 2, &[], &[(1, 0)], &[(Src::Arg(1), 3)]),
+                c(0x10f340, 2, &[EAX], &[], &[]),
                 c(0x113e40, 0, &[EAX], &[], &[]),
                 c(0xb58c0, 2, &[], &[], &[]),
                 c(0x111650, 2, &[], &[(1, 0)], &[(Src::Arg(1), 3)]),
@@ -1229,6 +1229,12 @@ mod biped {
             put(mem, b + BLOCK, r.pick(&[NONE, 5, 5]));
             put8(mem, b + BLOCK + 6, &(r.pick(&[0xffff, 3]) as u16).to_le_bytes());
             put(mem, b + BLOCK + 0x1c, r.pick(&[0.0f32.to_bits(), (-0.0f32).to_bits(), 1.0f32.to_bits(), f32::NAN.to_bits()]));
+            // The walking move (`e4450`): the split-screen record that may
+            // hide the impact, and the landing's counters.
+            put(mem, 0x0051_0c50, r.pick(&[0, 0x0063_0900, 0x0063_0900]));
+            put8(mem, 0x0063_0905, &[r.pick(&[0, 1]) as u8]);
+            put8(mem, b + 0x34c, &(r.pick(&[0u32, 1, 2, 0xffff, 0xffff]) as u16).to_le_bytes());
+            put8(mem, b + 0x34e, &[r.pick(&[0, 1, 2, 5, 0x7f, 0xff]) as u8, r.pick(&[0, 1, 2, 4, 9, 0x80]) as u8]);
             // The action requests (`e6900`): every descriptor names one
             // handler, and the actor 7 has a log (or none) for the answers.
             for k in 0..0x3cu32 {

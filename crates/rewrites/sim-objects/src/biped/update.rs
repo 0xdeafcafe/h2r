@@ -228,7 +228,7 @@ pub async fn update<H: BipedHost>(host: &mut H, object: u32) -> bool {
                 if post::landing_test(host, object) {
                     host.airborne_move(object, record).await;
                 } else if part(host, object, BipedPart::LANDING_KIND) != 0xffff {
-                    host.walk_move(object, record).await;
+                    super::walk::walk_move(host, object, record).await;
                 } else if (part(host, object, BipedPart::FLAGS) >> 1) & 1 != 0 {
                     state::fall_update(host, object).await;
                 }
@@ -327,7 +327,7 @@ mod tests {
         set_part(&mut f, o, BipedPart::LANDING_KIND, 0xffff);
         assert!(block_on(update(&mut f, o)));
         let calls: Vec<&str> = f.log.iter().map(|l| l.split('(').next().unwrap()).collect();
-        assert!(!calls.contains(&"airborne_move") && !calls.contains(&"walk_move"));
+        assert!(!calls.contains(&"airborne_move") && !calls.contains(&"fall_impact"));
     }
 
     #[test]

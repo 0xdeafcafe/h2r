@@ -20,6 +20,7 @@ pub mod request;
 pub mod post;
 pub mod state;
 pub mod update;
+pub mod walk;
 
 /// A field of `object`'s body, by its offset from the body's start (a core,
 /// unit or tail offset).
@@ -227,8 +228,9 @@ pub trait BipedHost {
     async fn state3_move(&mut self, object: u32, record: u32, out: u32) -> bool;
     /// `e40d0`, the airborne move: stack: the object, `record`.
     async fn airborne_move(&mut self, object: u32, record: u32);
-    /// `e4450`, the walking move: stack: the object, `record`.
-    async fn walk_move(&mut self, object: u32, record: u32);
+    /// `10f340`: `eax` the object, stack: a request word, an animation name;
+    /// `al`, whether the object's animation can play it.
+    async fn animation_ready(&mut self, object: u32, request: u32, name: u32) -> bool;
     /// `113e40`: `eax` the object; `al`.
     async fn post_state(&mut self, object: u32) -> bool;
     /// `b58c0`: stack: the entity (body `+d4`), `flags`.
@@ -449,8 +451,9 @@ pub(crate) mod fake {
         async fn airborne_move(&mut self, object: u32, _: u32) {
             self.log.push(format!("airborne_move({object:#x})"));
         }
-        async fn walk_move(&mut self, object: u32, _: u32) {
-            self.log.push(format!("walk_move({object:#x})"));
+        async fn animation_ready(&mut self, object: u32, request: u32, name: u32) -> bool {
+            self.log.push(format!("animation_ready({object:#x}, {request:#x}, {name:#x})"));
+            false
         }
         async fn post_state(&mut self, object: u32) -> bool {
             self.log.push(format!("post_state({object:#x})"));

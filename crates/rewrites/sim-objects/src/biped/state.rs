@@ -166,7 +166,7 @@ pub async fn fall_update<H: BipedHost>(host: &mut H, object: u32) {
 
 /// The body offset of the animation block (the core's `animation_manager`,
 /// signed). A negative offset is a body that has none: a named stop.
-fn animation_block(host: &impl BipedHost, object: u32) -> usize {
+pub(super) fn animation_block(host: &impl BipedHost, object: u32) -> usize {
     usize::try_from(core(host, object, ObjectCore::ANIMATION_MANAGER))
         .unwrap_or_else(|_| panic!("biped animation state: the biped has no animation block"))
 }
