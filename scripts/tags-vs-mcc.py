@@ -191,7 +191,9 @@ def norm(s):
     return re.sub(r"[^a-z0-9]+", "_", (s or "").lower()).strip("_")
 
 
-def good_name(s):
+def good_name(s, value=False):
+    """A field name, or with `value` an enum or flag value name. Value names
+    are never Rust identifiers, so keywords (`static`) are kept."""
     n = norm(s)
     # padding and placeholder names carry no meaning
     if not n or re.match(r"(unused|padding|pad|reserved|useless|zzz|unknown)(\d|_|$)", n):
@@ -199,6 +201,8 @@ def good_name(s):
     if n[0].isdigit():
         n = "f_" + n
     # sim-tags emits a name as a Rust field, so keywords cannot be used
+    if value:
+        return n
     return {"type": "kind"}.get(n, n) if n not in RUST_KEYWORDS - {"type"} else None
 
 
@@ -448,7 +452,7 @@ def align_one(defs, m, path, fields, M, cname):
                             taken.add(nm)
                         if t in SCALAR or t in ENUMS or t in FLAGS:
                             if nm:
-                                pieces.append((off, mw, f, nm, [good_name(x) or "_" for x in mcc_enum(m, f)]))
+                                pieces.append((off, mw, f, nm, [good_name(x, True) or "_" for x in mcc_enum(m, f)]))
                                 own.events.append(("unnamed",f"{path} @{off:#x}: unknown -> {t} {nm}"))
                         elif t == "block":
                             res.events.append(("blocks", f"{path} @{off:#x}: MCC block '{f.get('name')}' (max {m.d['blocks'].get(f['definition'], {}).get('max_count')}) inside our unknown span"))
@@ -541,7 +545,7 @@ def enum_event(res, m, path, n, f):
     key = "values" if n.ty.startswith("enum") else "bits"
     mine = n.params.get(key, "")
     mine = mine.split("|") if mine else []
-    theirs = [good_name(x) or "_" for x in mcc_enum(m, f)]
+    theirs = [good_name(x, True) or "_" for x in mcc_enum(m, f)]
     while theirs and theirs[-1] == "_":
         theirs.pop()
     new = list(mine)
