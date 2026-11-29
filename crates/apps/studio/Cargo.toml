@@ -110,6 +110,8 @@ ureq = { version = "2", default-features = false, features = ["tls"] }
 
 # Play and pair (src/play.rs): the agent API's wire types and client.
 agent-proto = { path = "../../extensions/agent-proto" }
+# The game window's desktop bindings and keyboard+mouse pad (src/play/input.rs).
+input = { path = "../../platform/input", default-features = false }
 live-mirror = { path = "../live-mirror" }
 guest-layout = { path = "../../hooking/guest-layout" }
 ab_glyph = "0.2"

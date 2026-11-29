@@ -10,11 +10,14 @@
 use std::collections::BTreeSet;
 use std::time::Instant;
 
-use dear_imgui_rs::{MouseButton, Ui};
+use dear_imgui_rs::{Key, MouseButton, Ui};
+use input::bindings::MouseButton as PadMouse;
 use dear_imgui_wgpu::ExternalTextureId;
 use scenario_edit::geometry::Camera;
 
 use crate::app::App;
+use crate::play::camera::Mode;
+use crate::play::input::{Frame, PadSample};
 use crate::play::picture::{Picture, State, Stats};
 use crate::theme;
 use crate::viewport::{self, Gpu, ViewportView};
@@ -79,7 +82,9 @@ impl GameViewUi {
             let origin = ui.cursor_screen_pos();
             ui.image(texture, size);
             let hovered = ui.is_item_hovered();
-            edit(ui, app, viewport, origin, size, hovered);
+            if !play_input(ui, app, hovered) {
+                edit(ui, app, viewport, origin, size, hovered);
+            }
         } else if stats.frames == 0 {
             ui.text_disabled("Waiting for the first frame...");
         }
@@ -160,6 +165,109 @@ impl GameViewUi {
         self.uploaded = Some((t.rev, [size.0, size.1]));
         Some(t.id.texture_id())
     }
+}
+
+/// The keys the captured panel reads, by the W3C `code` the game's bindings
+/// use. Escape is not here (it releases) and neither are the Cmd keys.
+const KEYS: &[(Key, &str)] = &[
+    (Key::A, "KeyA"), (Key::B, "KeyB"), (Key::C, "KeyC"), (Key::D, "KeyD"),
+    (Key::E, "KeyE"), (Key::F, "KeyF"), (Key::G, "KeyG"), (Key::H, "KeyH"),
+    (Key::I, "KeyI"), (Key::J, "KeyJ"), (Key::K, "KeyK"), (Key::L, "KeyL"),
+    (Key::M, "KeyM"), (Key::N, "KeyN"), (Key::O, "KeyO"), (Key::P, "KeyP"),
+    (Key::Q, "KeyQ"), (Key::R, "KeyR"), (Key::S, "KeyS"), (Key::T, "KeyT"),
+    (Key::U, "KeyU"), (Key::V, "KeyV"), (Key::W, "KeyW"), (Key::X, "KeyX"),
+    (Key::Y, "KeyY"), (Key::Z, "KeyZ"),
+    (Key::Key0, "Digit0"), (Key::Key1, "Digit1"), (Key::Key2, "Digit2"),
+    (Key::Key3, "Digit3"), (Key::Key4, "Digit4"), (Key::Key5, "Digit5"),
+    (Key::Key6, "Digit6"), (Key::Key7, "Digit7"), (Key::Key8, "Digit8"),
+    (Key::Key9, "Digit9"),
+    (Key::Space, "Space"), (Key::Enter, "Enter"), (Key::Tab, "Tab"),
+    (Key::Backspace, "Backspace"),
+    (Key::UpArrow, "ArrowUp"), (Key::DownArrow, "ArrowDown"),
+    (Key::LeftArrow, "ArrowLeft"), (Key::RightArrow, "ArrowRight"),
+    (Key::LeftShift, "ShiftLeft"), (Key::RightShift, "ShiftRight"),
+    (Key::LeftCtrl, "ControlLeft"), (Key::RightCtrl, "ControlRight"),
+    (Key::LeftAlt, "AltLeft"), (Key::RightAlt, "AltRight"),
+    (Key::Comma, "Comma"), (Key::Period, "Period"), (Key::Slash, "Slash"),
+    (Key::Semicolon, "Semicolon"), (Key::Apostrophe, "Quote"),
+    (Key::LeftBracket, "BracketLeft"), (Key::RightBracket, "BracketRight"),
+    (Key::Backslash, "Backslash"), (Key::Minus, "Minus"), (Key::Equal, "Equal"),
+    (Key::GraveAccent, "Backquote"),
+];
+
+/// The first gamepad's buttons as the window reports them: imgui folds the
+/// platform's pads into its gamepad keys (the sticks and triggers lean on
+/// or off: they are digital here).
+const PAD_KEYS: &[(Key, &str)] = &[
+    (Key::GamepadFaceDown, "a"), (Key::GamepadFaceRight, "b"),
+    (Key::GamepadFaceLeft, "x"), (Key::GamepadFaceUp, "y"),
+    (Key::GamepadR1, "black"), (Key::GamepadL1, "white"),
+    (Key::GamepadL2, "lt"), (Key::GamepadR2, "rt"),
+    (Key::GamepadDpadUp, "up"), (Key::GamepadDpadDown, "down"),
+    (Key::GamepadDpadLeft, "left"), (Key::GamepadDpadRight, "right"),
+    (Key::GamepadStart, "start"), (Key::GamepadBack, "back"),
+    (Key::GamepadL3, "ls"), (Key::GamepadR3, "rs"),
+];
+
+/// The devices this frame, for `play::input`.
+fn sample(ui: &Ui) -> Frame {
+    let io = ui.io();
+    let down = |k: Key| ui.is_key_down(k);
+    let axis = |neg: Key, pos: Key| f32::from(u8::from(down(pos))) - f32::from(u8::from(down(neg)));
+    let mouse = [
+        (MouseButton::Left, PadMouse::Left),
+        (MouseButton::Right, PadMouse::Right),
+        (MouseButton::Middle, PadMouse::Middle),
+        (MouseButton::Extra1, PadMouse::Back),
+        (MouseButton::Extra2, PadMouse::Forward),
+    ];
+    let delta = io.mouse_delta();
+    let buttons: Vec<&'static str> = PAD_KEYS
+        .iter()
+        .filter(|(k, name)| down(*k) && !matches!(*name, "lt" | "rt"))
+        .map(|(_, name)| *name)
+        .collect();
+    Frame {
+        keys: KEYS.iter().filter(|(k, _)| down(*k)).map(|(_, name)| *name).collect(),
+        mouse: mouse.iter().filter(|(b, _)| ui.is_mouse_down(*b)).map(|(_, m)| *m).collect(),
+        look: (f64::from(delta[0]), f64::from(delta[1])),
+        pad: PadSample {
+            buttons,
+            left: [
+                axis(Key::GamepadLStickLeft, Key::GamepadLStickRight),
+                axis(Key::GamepadLStickDown, Key::GamepadLStickUp),
+            ],
+            right: [
+                axis(Key::GamepadRStickLeft, Key::GamepadRStickRight),
+                axis(Key::GamepadRStickDown, Key::GamepadRStickUp),
+            ],
+            lt: f32::from(u8::from(down(Key::GamepadL2))),
+            rt: f32::from(u8::from(down(Key::GamepadR2))),
+        },
+    }
+}
+
+/// Playing in the picture (docs/editor/game-view.md, "Input"). While the
+/// panel holds the input it feeds the devices, and Escape (or losing the
+/// window's focus) releases; released, a click on a Player picture (which
+/// has no pose to edit from) captures. Returns true when the input is held,
+/// so the picture is not also edited.
+fn play_input(ui: &Ui, app: &mut App, hovered: bool) -> bool {
+    let player = app.pairing.view.mode() == Mode::Player;
+    let input = &mut app.pairing.input;
+    if input.captured() {
+        if ui.is_key_pressed_with_repeat(Key::Escape, false) || !ui.is_window_focused() {
+            input.request_release();
+        } else {
+            input.feed(&sample(ui));
+        }
+        return true;
+    }
+    if hovered && player && ui.is_mouse_clicked(MouseButton::Left) {
+        input.request_capture();
+        return true;
+    }
+    false
 }
 
 /// Editing in the picture, drawn from the pose Studio last sent: the
