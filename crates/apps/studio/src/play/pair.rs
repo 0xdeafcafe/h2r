@@ -228,6 +228,15 @@ pub enum Request {
     /// `game.start`: the own game, in editor mode, on the open map.
     StartOwn,
     StartOwnVariant(String),
+    /// `game.start {forge: true}`, the Game panel's Forge start: the own
+    /// game, in editor mode and in Forge, on the open map, opening with
+    /// the open Forge document when it is a variant of that map
+    /// (docs/editor/game-view.md, "Forge in the own game").
+    StartOwnForge,
+    /// A Forge document edit for the own game in Forge: `forge.propose`.
+    ForgePropose(forge_doc::Op),
+    /// The own game in Forge's things: `forge.things`.
+    ForgeThings,
     /// `stage.open`: the own game, in editor mode, on the content stage's
     /// package (`play::stage`). It needs no open map.
     StartStage,
@@ -262,8 +271,13 @@ impl Request {
                 Some("a playtest is already in progress")
             }
             Self::Play | Self::PlayAnswer(..) if !link.can_play => Some("open a map first"),
-            Self::StartOwn | Self::StartOwnVariant(_) if !link.can_play => {
+            Self::StartOwn | Self::StartOwnVariant(_) | Self::StartOwnForge if !link.can_play => {
                 Some("open a map first, and wait for the game link and any playtest to finish")
+            }
+            Self::ForgePropose(_) | Self::ForgeThings
+                if !link.own.as_ref().is_some_and(|o| o.forge && o.running) =>
+            {
+                Some("the editor has no own game in Forge: start one from the Game panel (Forge) or with game.start {forge: true}")
             }
             Self::PreviewRules { .. } if link.own.is_none() && !link.can_play => {
                 Self::StartOwn.refusal(link)

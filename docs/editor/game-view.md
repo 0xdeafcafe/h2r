@@ -145,6 +145,29 @@ The Game panel's **Bots** section picks the count (None, 1 to 15) and the
 difficulty, each from a list; `Launch::bots` passes them at the next
 start. Without bots the game is the level boot's local game.
 
+### Forge in the own game
+
+The own game can start in Forge, and the open Forge map variant
+document then drives it (`play/forge.rs`):
+
+```text
+Forge document edit ──► the document's op ──► forge.propose {op} ──► own game
+       (place, move, delete)                        │
+                                                    ▼
+             the window's live line ◄── forge.things (after every answer)
+```
+
+| Part | What |
+|---|---|
+| Start | **Start in Forge** in the Forge variant window, the Game panel's Forge entry (`ui::forge_variant::forge_entry`, `Request::StartOwnForge`) or `game.start {forge: true}`: the own-game launch with `Launch::forge` (`--forge`) |
+| Variant | the open Forge document, when its map is the level's, is written as `forge.h2mapvariant` in the launch scratch and passed as `--map-variant`; another map's is left out and the log says so ([forge-editing.md](../game/forge-editing.md#starting-in-forge)) |
+| Edits | **Place** (an add op: palette index and position), **Move** (an entry op setting the position; the position box in the window while the game is in Forge) and **Delete** (an entry op removing the entry) append one op each to the document and send that op as `forge.propose`. A base entry is named with its print, from the document's own entry ops or the game's `forge.things` |
+| List | each `forge.propose` answer, accepted or refused, asks `forge.things` again; the window's line shows its things and how many the session changes (`LiveThings`). A refusal's sentence stays under it |
+| Without a game | the edits stay in the document and nothing is sent; `forge.propose` and `forge.things` are refused while the own game is not running in Forge, or when the panel follows another game |
+
+A field edit (`forge.variant.set`), an undo and a redo change the
+document only: they are not sent.
+
 ### Attached mode
 
 The pairing is the existing one (`pair.*`, auto-pair, View by default).
@@ -235,7 +258,8 @@ Studio ([agent-api.md](agent-api.md)):
 | Method | Access | Does |
 |---|---|---|
 | `game.status` | read | the own game (`none`, `starting`, `running`, its map, tier and socket), the attached game, the panel's mode and camera, the picture's state, rate, age, drops and tick lag (built; `own` is `none`, `starting` or `running`, with its level and socket) |
-| `game.start {variant?, script?, mode?}`, `game.stop` | act | start the own game on the open document, or stop it. Both leave a request for the window and answer `{requested}` (built). `variant` (a `.h2variant` path), `script` (a built-in script or game type key, or a `.rules` path) or `mode` (`default`, `firefight`) start in that mode and the document keeps it; with none, the Game panel's mode picker decides ([editor-play.md](editor-play.md), "Game variants") |
+| `game.start {variant?, script?, mode?, forge?}`, `game.stop` | act | start the own game on the open document, or stop it. Both leave a request for the window and answer `{requested}` (built). `variant` (a `.h2variant` path), `script` (a built-in script or game type key, or a `.rules` path) or `mode` (`default`, `firefight`) start in that mode and the document keeps it; with none, the Game panel's mode picker decides ([editor-play.md](editor-play.md), "Game variants"); `forge: true` starts it in Forge ("Forge in the own game") |
+| `forge.variant.place`, `forge.variant.move`, `forge.variant.delete` | act | a Forge document edit, sent to the own game in Forge as `forge.propose` ([agent-api-workspace.md](agent-api-workspace.md)) (built) |
 | `game.mode {own \| attached}` | act | which game the panel follows; `own` is refused with no own game. The window pairs the mirror and the picture with that game (`Play::follow`) (built) |
 | `game.camera {mode: player \| free \| editor, eye?, yaw?, pitch?}` | act | the own game's camera; `eye` (with optional `yaw`, `pitch`) places a free view; refused with no own game (built) |
 | `game.snapshot {out}` | act | the panel's newest frame as a PNG, refused in a Git checkout (built for the attached game's picture) |

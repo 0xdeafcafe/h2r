@@ -304,6 +304,9 @@ h2 studio asset.edits '{"asset":"package:pogo"}'
 | `forge.variant.read {asset?}` | the variant's things: `{target, block, added, removed, item, piece, notes, fields: [{field, type, value}]}`, with `package`. With no `asset`, the open one, with its unsaved edits (`dirty`) |
 | `forge.variant.set {asset?, target, field, value}` | sets a field the variant writes; one undo step of the document. `asset` opens that variant first |
 | `forge.variant.save {package?}` | writes the open variant as a `map-variant` item of `package`, else of the edit target: `{asset, saved, dirty, edit_target, path, log}` |
+| `forge.variant.place {block, item, at}` | adds an add op: `item` (`<group>:<path>`) in `block` at `at` |
+| `forge.variant.move {target, at}` | adds an entry op setting `target`'s position |
+| `forge.variant.delete {target}` | adds an entry op removing `target` |
 | `forge.items {query?, map?, custom?, limit?}` | the Forge palette, the rows of `asset.list {kind: "Forge items"}`: tag rows with `forge: {menu, custom, source}` |
 
 `forge.variant.save` writes the item the variant was opened from when it
@@ -319,6 +322,14 @@ tag's value is `<group>:<path>`, or null for none. `forge.variant.set`
 replaces the value of the write that gives the field its value, so it adds
 no op; the value keeps the field's type and the document must still pass
 `forge_doc::validate`.
+
+Place, move and delete each add one op and are one undo step. With the
+own game in Forge (`game.start {forge: true}`) each op also goes to it as
+`forge.propose`, and the answer carries `live: {things, changed, error}`,
+the game's `forge.things` as last read
+([game-view.md](game-view.md#forge-in-the-own-game)). A base entry is
+named with its print, from the document's own entry ops or the game's
+list; with neither the edit is `REFUSED`.
 
 | Refusal | Code |
 |---|---|

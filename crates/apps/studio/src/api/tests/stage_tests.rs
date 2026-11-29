@@ -18,6 +18,7 @@ fn own(running: bool) -> crate::play::OwnGame {
         level: "stage".into(),
         socket: "/tmp/h2-stage-test.sock".into(),
         editor: true,
+        forge: false,
         running,
     }
 }

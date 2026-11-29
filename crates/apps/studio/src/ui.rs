@@ -4,7 +4,7 @@
 
 mod bar;
 pub mod browser;
-mod forge_variant;
+pub mod forge_variant;
 mod doc_tabs;
 mod doc_header;
 #[cfg(test)]

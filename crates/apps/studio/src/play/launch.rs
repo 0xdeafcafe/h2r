@@ -183,6 +183,11 @@ pub struct Launch {
     /// each a phantom peer of the loopback System Link lobby it then hosts
     /// (docs/editor/game-view.md, "Bots"). Only with `editor`.
     pub bots: Option<boot::editor_bots::Request>,
+    /// `--forge`: the editor-mode level boots as a Forge session
+    /// (docs/editor/game-view.md, "Forge in the own game").
+    pub forge: bool,
+    /// `--map-variant`: the `.h2mapvariant` the Forge session opens with.
+    pub map_variant_file: Option<PathBuf>,
 }
 
 impl Launch {
@@ -211,6 +216,12 @@ impl Launch {
                 "--bot-difficulty".to_owned(),
                 bots.difficulty.name().to_owned(),
             ]);
+        }
+        if self.forge {
+            args.push("--forge".to_owned());
+            if let Some(path) = &self.map_variant_file {
+                args.extend(["--map-variant".to_owned(), path.display().to_string()]);
+            }
         }
         let mut env = vec![(
             agent_proto::ENV.to_owned(),
@@ -430,6 +441,8 @@ mod tests {
             editor: false,
             variant_file: None,
             bots: None,
+            forge: false,
+            map_variant_file: None,
         };
         let (prog, args, env) = l.command();
         assert_eq!(prog, PathBuf::from("/home/u/.cargo/bin/h2"));
@@ -470,6 +483,8 @@ mod tests {
             editor: true,
             variant_file: None,
             bots: None,
+            forge: false,
+            map_variant_file: None,
         };
         let (_, args, env) = l.command();
         assert_eq!(args.last().map(String::as_str), Some("--editor"));
@@ -511,6 +526,36 @@ mod tests {
         assert!(!plain.command().1.iter().any(|a| a == "--bots"));
         let none = Launch { bots: None, ..l };
         assert!(!none.command().1.iter().any(|a| a.starts_with("--bot")));
+    }
+
+    #[test]
+    fn a_forge_launch_adds_forge_and_its_map_variant_after_editor() {
+        let l = Launch {
+            h2: "/h2".into(),
+            disc: "/d.iso".into(),
+            data: "/data".into(),
+            level: "ascension".into(),
+            socket: "/c/editor-1-2.sock".into(),
+            map_dir: None,
+            editor: true,
+            variant_file: None,
+            bots: None,
+            forge: true,
+            map_variant_file: None,
+        };
+        let args = l.command().1;
+        assert!(args.ends_with(&["--editor".into(), "--forge".into()]), "{args:?}");
+        assert!(!args.iter().any(|a| a == "--map-variant"));
+        let l = Launch { map_variant_file: Some("/scratch/castle.h2mapvariant".into()), ..l };
+        assert!(l.command().1.ends_with(&[
+            "--forge".into(),
+            "--map-variant".into(),
+            "/scratch/castle.h2mapvariant".into(),
+        ]));
+        assert!(l.shell_line().ends_with(" --forge --map-variant /scratch/castle.h2mapvariant"));
+        // A map variant without Forge is not passed: h2 play refuses it.
+        let l = Launch { forge: false, ..l };
+        assert!(!l.command().1.iter().any(|a| a == "--forge" || a == "--map-variant"));
     }
 
     #[test]

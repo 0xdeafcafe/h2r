@@ -29,7 +29,7 @@ const USAGE: &str = "usage:
            [--live-tunnel-url https://HOST]] [--no-tunnel-setup]]
           [--icons auto|xbox|xbox360|playstation|keyboard|remote]
           [--level MAP [--difficulty easy|normal|heroic|legendary]] [--set KEY=VALUE]...
-          [--editor [--window] [--game-variant FILE] [--bots N [--bot-difficulty easy|normal|heroic|legendary|mixed]]]
+          [--editor [--window] [--game-variant FILE] [--bots N [--bot-difficulty easy|normal|heroic|legendary|mixed]] [--forge [--map-variant FILE]]]
   h2 play --follow [--repo PATH] [--branch B] [--remote R] [--no-fetch] [--poll SECS]
           [--fresh-data] [--cache DIR] <the arguments above>
   h2 play --watch [--repo PATH] [--quiet MS] [--fresh-data] [--cache DIR] <the arguments above>
@@ -93,6 +93,9 @@ for an --editor multiplayer level. A name the disc lacks lists them (docs/runtim
 --bot-difficulty (normal by default; mixed is Normal, Heroic and Easy in turn).
 Each is a phantom peer: the level is hosted as a System Link lobby on loopback
 XNet, playerless, instead of the level boot's local game (docs/editor/game-view.md).
+--forge boots an --editor multiplayer level as a Forge session, and
+--map-variant FILE opens it with that .h2mapvariant of the level's map
+(docs/game/forge-editing.md, "Starting in Forge").
 --follow keeps the game running while it builds each new commit of the
 branch, then offers a restart (`h2 play --follow --help`). --watch watches your
 checkout instead: once a burst of edits or a git pull settles it reloads rules
@@ -562,6 +565,8 @@ pub(crate) fn run_with_theater(
     let mut editor_flag = false;
     let mut bots_flag: Option<String> = None;
     let mut bot_difficulty_flag: Option<String> = None;
+    let mut forge_flag = false;
+    let mut map_variant: Option<PathBuf> = None;
     let mut window_flag = false;
     let mut config = app::AppConfig {
         // boot's DirectSound output owns the device; the shell's own
@@ -645,6 +650,8 @@ pub(crate) fn run_with_theater(
             "--set" => flags.push(crate::settings_cmd::set_flag(&val()?)?),
             "--film" => film_out = Some(PathBuf::from(val()?)),
             "--editor" => editor_flag = true,
+            "--forge" => forge_flag = true,
+            "--map-variant" => map_variant = Some(PathBuf::from(val()?)),
             "--window" => window_flag = true,
             "--level" => level_flag = Some(val()?),
             "--game-variant" => game_variant = Some(PathBuf::from(val()?)),
@@ -701,6 +708,8 @@ pub(crate) fn run_with_theater(
         live: live.enabled || live.local || live.join.is_some(),
         film: film_out.is_some() || env_set("H2_FILM_OUT"),
         timeline: config.scripted_input.is_some(),
+        forge: forge_flag,
+        map_variant: map_variant.is_some(),
     })?;
     let editor_bots = editor::bots(
         editor.is_some(),
@@ -791,6 +800,10 @@ pub(crate) fn run_with_theater(
         let text = std::fs::read_to_string(&path)
             .with_context(|| format!("reading {}", path.display()))?;
         req.set_variant(&text)?;
+    }
+    if editor.is_some_and(|mode| mode.forge) {
+        let req = level.as_ref().context("--forge needs --level")?;
+        editor::start_in_forge(req, map_variant.as_deref())?;
     }
     if let Some(l) = &level {
         eprintln!("play: starting {} {} ({})", l.name, l.game(), l.scenario);

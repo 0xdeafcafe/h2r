@@ -32,7 +32,7 @@ const METHODS_DEFS: [(&str, &str, &str, &str, &str); 6] = [
         m::GAME_STATUS,
         "The Game panel: its mode (own or attached), the own game (none, starting or running, its level and socket), the paired game's map, phase and link, and the picture's state, size, rate, age, dropped frames and tick lag. Reading it takes the newest frame",
         "{}",
-        r#"{"mode":"own|attached","camera":"player","own":"{state,map?,socket?,editor?}","attached":"{state,socket,map,phase,tick,link}|null","picture":"{state,why?,transport,size,asked_fps,frames,dropped,fps,age_ms,tick,tick_lag,events}|null"}"#,
+        r#"{"mode":"own|attached","camera":"player","own":"{state,map?,socket?,editor?,forge?}","attached":"{state,socket,map,phase,tick,link}|null","picture":"{state,why?,transport,size,asked_fps,frames,dropped,fps,age_ms,tick,tick_lag,events}|null"}"#,
         "null",
     ),
     (
@@ -45,7 +45,7 @@ const METHODS_DEFS: [(&str, &str, &str, &str, &str); 6] = [
     (
         m::GAME_START,
         "Start the editor's own game on the open document: h2 play --editor, no window, no menu, paired and shown in the Game panel. Replaces the game this editor started before. With no params it starts in the mode the Game panel's picker holds for the document (the game's default until one is chosen). variant (a .h2variant file path), script (a built-in script's key such as siege, a game type's key such as slayer, or a .rules file path) or mode (default or firefight; forge and bots are not built and are refused) start in that mode instead, and the document keeps it: give one of them, or none. Refused with no map open, with no h2 or disc to start, with a script or variant that does not build, and in a window-less editor with no game link. The game is up once game.status says own.state running",
-        r#"{"variant?":"path of a .h2variant file","script?":"script key, game type key or .rules path","mode?":"default|firefight|forge|bots"}"#,
+        r#"{"variant?":"path of a .h2variant file","script?":"script key, game type key or .rules path","mode?":"default|firefight|forge|bots","forge?":"boolean"}"#,
         r#"{"requested":"boolean"}"#,
         r#"{"script":"siege"}"#,
     ),
@@ -93,10 +93,13 @@ impl Provider for Game {
     }
 }
 
-/// `game.start`: with a mode asked for, the variant it makes is the
-/// request's, and the document keeps the mode (`play::mode`); with none,
-/// the request starts the mode the document holds.
+/// `game.start`: in Forge with `forge`; else with a mode asked for, the
+/// variant it makes is the request's, and the document keeps the mode
+/// (`play::mode`); with none, the request starts the mode the document holds.
 fn start(app: &mut App, p: &P) -> Reply {
+    if p.bool("forge")? {
+        return super::pair::enqueue(app, Request::StartOwnForge);
+    }
     let asked = StartMode::from_params(p.opt_str("variant")?, p.opt_str("script")?, p.opt_str("mode")?)
         .map_err(|why| err(code::INVALID_PARAMS, why))?;
     let Some(mode) = asked else {
@@ -172,6 +175,7 @@ fn own(app: &App) -> Value {
             "map": o.level,
             "socket": o.socket,
             "editor": o.editor,
+            "forge": o.forge,
         }),
     }
 }

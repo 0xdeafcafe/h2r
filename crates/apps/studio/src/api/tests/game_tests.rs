@@ -129,6 +129,7 @@ fn own(running: bool) -> crate::play::OwnGame {
         level: "example".into(),
         socket: "/cache/editor-1-1.sock".into(),
         editor: true,
+        forge: false,
         running,
     }
 }

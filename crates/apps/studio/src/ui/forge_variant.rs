@@ -7,6 +7,7 @@
 use std::collections::HashMap;
 
 use dear_imgui_rs::{Condition, Ui};
+use forge_doc::Value as FieldValue;
 
 use crate::app::forge_variants::{
     ForgeAction, Thing, target_text, things, value_from_text, value_text, value_type,
@@ -42,6 +43,47 @@ pub(crate) fn row_label(thing: &Thing) -> String {
         (false, false) => "the map's own, edited",
     };
     format!("{item}  [{origin}]  {} fields", thing.fields.len())
+}
+
+/// The own game in Forge, under the header: what its `forge.things` last
+/// said and a refresh, or the start that makes the document drive it
+/// (docs/editor/game-view.md, "Forge in the own game").
+fn live(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
+    let state = &app.forge_variants.live;
+    if app.forge_game() {
+        let listed = state.things.as_ref().map_or_else(
+            || "reading its things".to_owned(),
+            |t| format!("{} things, {} changed", t.len(), state.changed()),
+        );
+        ui.text(format!("Own game in Forge: {listed}. Place, move and delete go to it."));
+        ui.same_line();
+        if ui.small_button(format!("{}##forge-live-refresh", icon::ROTATE)) {
+            actions.push(Action::Forge(ForgeAction::Refresh));
+        }
+        ui.set_item_tooltip("Read the game's things again (forge.things)");
+    } else if ui.small_button(format!("{} Start in Forge##forge-live-start", icon::MAP)) {
+        actions.push(Action::Forge(ForgeAction::Play));
+    }
+    if let Some(e) = &state.error {
+        ui.text_colored(theme::ERROR, e);
+    }
+}
+
+/// The Game panel's Forge entry: a button that starts the own game in
+/// Forge on the open map (`h2 play --editor --forge`, with the open Forge
+/// document as its map variant when it is one of that map). The Game
+/// panel's mode choice calls it; the request it gives goes on
+/// `app.pairing.requests`.
+pub fn forge_entry(ui: &Ui, view: &crate::play::LinkView) -> Option<crate::play::pair::Request> {
+    let running = view.own.as_ref().is_some_and(|o| o.forge);
+    let label = if running { "Restart in Forge" } else { "Forge" };
+    let clicked = ui.button(format!("{} {label}##game-forge", icon::MAP));
+    ui.set_item_tooltip(if view.can_play {
+        "Start the own game in Forge on the open map; the open Forge document drives it"
+    } else {
+        "Open a map first, and wait for the game link and any playtest to finish"
+    });
+    (clicked && view.can_play).then_some(crate::play::pair::Request::StartOwnForge)
 }
 
 /// The window, when the front document is a Forge map variant.
@@ -82,6 +124,7 @@ pub fn window(ui: &Ui, app: &App, st: &mut ForgeVariantUi, actions: &mut Vec<Act
             if let Some(e) = &st.error {
                 ui.text_colored(theme::ERROR, e);
             }
+            live(ui, app, actions);
             ui.separator();
             if rows.is_empty() {
                 ui.text_disabled("This variant places and edits nothing.");
@@ -121,6 +164,14 @@ pub fn window(ui: &Ui, app: &App, st: &mut ForgeVariantUi, actions: &mut Vec<Act
                     if ui.is_item_deactivated_after_edit() {
                         edited = true;
                         match value_from_text(value, &draft.1) {
+                            // With the own game in Forge a new position is
+                            // a move, which the game is sent.
+                            Ok(FieldValue::Vec3(at)) if field == "position" && app.forge_game() => {
+                                actions.push(Action::Forge(ForgeAction::Move {
+                                    target: target.clone(),
+                                    at: at.map(|f| f.get()),
+                                }))
+                            }
                             Ok(value) => actions.push(Action::Forge(ForgeAction::Set {
                                 target: target.clone(),
                                 field: field.clone(),
@@ -140,6 +191,9 @@ pub fn window(ui: &Ui, app: &App, st: &mut ForgeVariantUi, actions: &mut Vec<Act
                 }
                 for note in &thing.notes {
                     ui.text_disabled(note);
+                }
+                if !thing.removed && ui.small_button(format!("Delete##forge-delete-{target}")) {
+                    actions.push(Action::Forge(ForgeAction::Delete { target: target.clone() }));
                 }
                 ui.unindent();
             }

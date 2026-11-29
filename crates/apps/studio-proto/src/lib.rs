@@ -99,6 +99,9 @@ pub mod method {
     pub const FORGE_VARIANT_READ: &str = "forge.variant.read";
     pub const FORGE_VARIANT_SET: &str = "forge.variant.set";
     pub const FORGE_VARIANT_SAVE: &str = "forge.variant.save";
+    pub const FORGE_VARIANT_PLACE: &str = "forge.variant.place";
+    pub const FORGE_VARIANT_MOVE: &str = "forge.variant.move";
+    pub const FORGE_VARIANT_DELETE: &str = "forge.variant.delete";
     pub const FORGE_ITEMS: &str = "forge.items";
     pub const ASSET_REVERT: &str = "asset.revert";
     // The package document (api/packages.rs).

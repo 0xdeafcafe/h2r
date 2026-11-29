@@ -497,6 +497,25 @@ impl Editor {
         }
     }
 
+    /// Loads a map variant read from a file outside the store into the
+    /// session as it opens (`h2 play --forge --map-variant FILE`). A
+    /// variant of another map is refused here, one of another build of it
+    /// by the session's load (`Session::load_variant`, which needs the
+    /// session's base); the refusal is the editor's notice.
+    pub fn load_draft_doc(&mut self, tick: u32, doc: forge_doc::ForgeDoc) {
+        if let Err(reason) = self.load_with(tick, move |_, base| {
+            if !doc.base.map.eq_ignore_ascii_case(&base.map) {
+                return Err(format!(
+                    "{} is a map variant of {}, not of {}.",
+                    doc.title, doc.base.map, base.map
+                ));
+            }
+            Ok(doc)
+        }) {
+            self.notice = Some((reason, tick));
+        }
+    }
+
     /// Whether an overlay is on.
     pub fn overlay(&self, overlay: Overlay) -> bool {
         self.tool.overlays.on(overlay)
@@ -3015,6 +3034,18 @@ impl Editor {
 
     /// Loads the map variant of file stem `file` over the session.
     fn load(&mut self, tick: u32, file: String) -> Result<(), String> {
+        self.load_with(tick, move |data, base| {
+            variants::load(data, &base.map, &file, Some(&base.sha256)).map_err(|e| e.to_string())
+        })
+    }
+
+    /// Loads the variant `read` gives, from the data root and the
+    /// session's base map, over the session.
+    fn load_with(
+        &mut self,
+        tick: u32,
+        read: impl FnOnce(&Path, &forge_doc::MapRef) -> Result<forge_doc::ForgeDoc, String> + Send + 'static,
+    ) -> Result<(), String> {
         // The loaded document is another map's: the test's actors go.
         self.stop_test(tick);
         let (data, session, tags, calls, guard) = (
@@ -3026,8 +3057,7 @@ impl Editor {
         );
         self.file(move || {
             let base = &session.document().base;
-            let doc = variants::load(&data, &base.map, &file, Some(&base.sha256))
-                .map_err(|e| e.to_string())?;
+            let doc = read(data.as_path(), base)?;
             let name = doc.title.clone();
             let edit = ForgeWorld::apply(
                 &session,
