@@ -827,7 +827,7 @@ mod biped {
         fn the_timer_update_matches_lifted() {
             let Some(ram) = image_ram() else { return };
             let f = |cx: entry::Cx| -> EntryFuture { Box::pin(typed::timer_update(cx)) };
-            let callees = [callee(0xe5930, 0, &[EAX]), callee(0x10f430, 7, &[EAX]), callee(0xbfa40, 1, &[EAX])];
+            let callees = [callee(0x1e54d0, 1, &[EDI]), callee(0x10f430, 7, &[EAX]), callee(0xbfa40, 1, &[EAX])];
             for seed in 1..=400u64 {
                 let mut r = Rng(seed * 0x9e37_79b9 + 1);
                 let mut mem = ram.clone();
@@ -835,8 +835,15 @@ mod biped {
                 time(&mut mem, &mut r);
                 for d in 0..4u32 {
                     put(&mut mem, DEFS + d * 0x400 + 0x1f0, r.next());
+                    put(&mut mem, DEFS + d * 0x400 + 0x264, r.next());
                 }
                 let b = UNIT_BODY;
+                // `e5930`'s landing test (`e4050`) and the bytes it clears.
+                put8(&mut mem, b + 0xc1, &[r.below(2) as u8]);
+                put8(&mut mem, b + 0x348, &[r.below(2) as u8]);
+                put8(&mut mem, b + 0x399, &[r.pick(&[0, 1, 5, 0x7f, 0x80, 0xff]) as u8]);
+                put8(&mut mem, b + 0x3f8, &[r.below(3) as u8, r.below(3) as u8]);
+                put8(&mut mem, b + 0x34c, &[r.below(256) as u8, r.below(256) as u8, 7, 9]);
                 put8(&mut mem, b + 0x39d, &[r.pick(&[0, 1, 1, 1, 2, 0xff]) as u8]);
                 put8(&mut mem, b + 0x3dc, &[r.pick(&[3, 3, 3, 2, 1]) as u8]);
                 put8(&mut mem, b + 0x10a, &[r.below(8) as u8]);

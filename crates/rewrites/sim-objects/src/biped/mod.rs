@@ -101,8 +101,9 @@ pub trait BipedHost {
 
     /// `e6900`: `eax` the object, `edi` an eight-word request.
     async fn request_action(&mut self, object: u32, request: [u32; 8]);
-    /// `e5930`: `eax` the object.
-    async fn timer_begin(&mut self, object: u32);
+    /// `1e54d0`: `edi` the body's `+3dc` (the movement state), stack: the
+    /// state to enter (1, 2 or 3).
+    async fn enter_state(&mut self, object: u32, state: u32);
     /// `10f430`: `eax` 2, stack: the object, the four names last first,
     /// 0, 0.
     async fn timer_notice(&mut self, object: u32, names: [u32; 4]);
@@ -316,8 +317,8 @@ pub(crate) mod fake {
         async fn request_action(&mut self, object: u32, request: [u32; 8]) {
             self.log.push(format!("request_action({object:#x}, {request:x?})"));
         }
-        async fn timer_begin(&mut self, object: u32) {
-            self.log.push(format!("timer_begin({object:#x})"));
+        async fn enter_state(&mut self, object: u32, state: u32) {
+            self.log.push(format!("enter_state({object:#x}, {state})"));
         }
         async fn timer_notice(&mut self, object: u32, names: [u32; 4]) {
             self.log.push(format!("timer_notice({object:#x}, {names:x?})"));

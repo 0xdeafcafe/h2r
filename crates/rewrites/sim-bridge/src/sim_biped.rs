@@ -26,7 +26,7 @@
 //! |---|---|---|
 //! | an action callback | `eax` callback, `ecx` object, stack: object, index | `al` |
 //! | `e6900` | `eax` object, `edi` `&request` (eight words) | |
-//! | `e5930` | `eax` object | |
+//! | `1e54d0` | `edi` the body's `+3dc`, stack: state | |
 //! | `10f430` | `eax` 2, stack: object, four names, 0, 0 | |
 //! | `bfa40` | `eax` object, stack: 0 | |
 //! | `ba1d0` | `eax` object, `ecx` `&frame`, stack: 0 | the frame |
@@ -104,7 +104,7 @@ pub const REPLACED: [&points::Point; 9] = [
 ];
 
 const REQUEST: u32 = 0x000e_6900;
-const TIMER_BEGIN: u32 = 0x000e_5930;
+const ENTER_STATE: u32 = 0x001e_54d0;
 const TIMER_NOTICE: u32 = 0x0010_f430;
 const TIMER_UNWAKE: u32 = 0x000b_fa40;
 const FALL_IMPACT: u32 = 0x000e_4d90;
@@ -322,8 +322,9 @@ impl BipedHost for BipedCalls {
         let g = s.below(GuestCall::new(REQUEST).eax(object).edi(s.at(0)));
         self.go("biped action request e6900", g).await;
     }
-    async fn timer_begin(&mut self, object: u32) {
-        self.go("biped timer e5930", GuestCall::new(TIMER_BEGIN).eax(object)).await;
+    async fn enter_state(&mut self, object: u32, state: u32) {
+        let body = self.body_addr(object).wrapping_add(0x3dc);
+        self.go("biped state 1e54d0", GuestCall::new(ENTER_STATE).edi(body).args([state])).await;
     }
     async fn timer_notice(&mut self, object: u32, names: [u32; 4]) {
         let args = [object, names[3], names[2], names[1], names[0], 0, 0];
@@ -607,7 +608,7 @@ pub async fn animation_state(cx: Cx) -> EntryResult {
 /// The guest functions the kernels call, declared so the lift keeps them.
 const CALLS: &[u32] = &[
     REQUEST,
-    TIMER_BEGIN,
+    ENTER_STATE,
     TIMER_NOTICE,
     TIMER_UNWAKE,
     FALL_IMPACT,
