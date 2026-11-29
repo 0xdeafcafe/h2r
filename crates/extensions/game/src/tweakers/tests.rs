@@ -448,7 +448,7 @@ fn our_pane_is_slayers_with_our_texts() {
     let (desc, title) = (0x0020_0000, 0x0020_0100);
     const WORD: u32 = 0x0020_0800;
     const ORIGINAL: u32 = 0x00a0_0000;
-    let f = |cx: Cx| -> EntryFuture { Box::pin(pane(cx, Row::PartyGames, ORIGINAL, SCREEN, 0, WORD)) };
+    let f = |cx: Cx| -> EntryFuture { Box::pin(pane(cx, Row::PartyGames, ORIGINAL, SCREEN, 0, 0, WORD)) };
     let regs = Regs {
         esp: STACK,
         ecx: SCREEN,

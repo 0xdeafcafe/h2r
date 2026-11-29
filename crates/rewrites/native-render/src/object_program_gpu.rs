@@ -4861,7 +4861,8 @@ mod tests {
         let Ok(ctx) = gfx::GfxContext::headless() else { return };
         let built = structure_lit_build(vec![0, 3, 14, 8]);
         let pass_of = |i: usize| built.input.programs.get(i).map(|p| (&p.pass, None));
-        let inputs = PartInputs { structure_lit: true, ..PartInputs::of(&frame()) };
+        let frame = frame();
+        let inputs = PartInputs { structure_lit: true, ..PartInputs::of(&frame) };
         let item = ItemKey { shader: 0xe000_0010, ..key(4, 0, 1) };
         let mut draw = plan_indexed_part(&built.input.parts, Some(0), &pass_of, inputs, &item, &[[1.0; 4]; 3], &entry(), false).unwrap();
         assert_eq!(Some((draw.program, draw.buffer)), built.input.parts[0].structure_lit[1]);

@@ -2040,7 +2040,7 @@ mod tests {
         let Ok(ctx) = gfx::GfxContext::headless() else { return };
         let size = [2, 1];
         let clip = ClipRect::full(size);
-        let target = gfx::OffscreenTarget::new(&ctx, (2, 1), wgpu::TextureFormat::Rgba8Unorm);
+        let target = gfx::OffscreenTarget::new(&ctx.device, (2, 1), wgpu::TextureFormat::Rgba8Unorm);
         let view = target.texture.create_view(&Default::default());
         let mut gpu = OverlayGpu::new(&ctx.device, &ctx.queue);
         let sample = |list: &mut Overlay, id, x0, x1| {
