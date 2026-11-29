@@ -860,3 +860,142 @@ fn e3_reports_its_choice_of_sixteen_lights_from_twenty() {
     assert_eq!(retail.scene_hash, drawn.scene_hash, "the scene does not know the lighting");
     assert_eq!(retail.rgba, drawn.rgba);
 }
+
+/// A stage of a cone's sequence or of its unshadowed draw, drawn in E3
+/// frames alone, that draws `draws` times.
+struct ConeStage {
+    cones: native_render::stage::Cones,
+    draws: usize,
+}
+
+impl Stage for ConeStage {
+    fn name(&self) -> &'static str {
+        "lights"
+    }
+    fn lighting_only(&self) -> Option<Lighting> {
+        Some(Lighting::E3)
+    }
+    fn cones(&self) -> Option<native_render::stage::Cones> {
+        Some(self.cones)
+    }
+    fn record(&mut self, _: &ExternalAttachments, _: &ViewInputs) -> StageWork {
+        StageWork::Encoded(ExternalEncoded { ranges: 1, draws: self.draws, passes: 0, commands: Box::new(|_| {}) })
+    }
+}
+
+/// One game view, lit by a sphere and by a cone the guest did not draw
+/// whose content flagged its shadow off (definition bit 3), over a grey
+/// ground: the cone's sequence (a gated clear that darkens the ground, and a
+/// stage of two draws), its unshadowed draw (a stage of one), and the marks
+/// of a cone drawn and one kept.
+fn cone_frame() -> Frame {
+    use frame_scene::{Light, LightCandidate, LightVolume, RenderCamera, ViewKey, ViewKind};
+    use native_render::stage::{ConeMark, Cones};
+    let camera = RenderCamera {
+        position: [0.0; 3],
+        forward: [1.0, 0.0, 0.0],
+        up: [0.0, 0.0, 1.0],
+        fov: 1.5,
+        projection_xy: None,
+        viewport: [0, 0, 480, 640],
+        near: 0.1,
+        far: 100.0,
+    };
+    let sphere = |k: u32| Light {
+        handle: 2 << 16 | k,
+        definition_flags: native_render::cone_shadows::NO_SHADOW,
+        candidate: Some(LightCandidate {
+            position: [0.0, 0.0, 10.0],
+            forward: [0.0, 0.0, -1.0],
+            up: [1.0, 0.0, 0.0],
+            colour_a: [1.0; 3],
+            colour_b: [1.0; 3],
+            intensity: 1.0,
+            bounds: ([0.0, 0.0, 5.0], 8.0),
+            owner: None,
+            definition_kind: 0,
+            volume: Some(LightVolume::Sphere { origin: [0.0, 0.0, 10.0], radius: 4.0 }),
+            view_eligible: Some(true),
+            priority: Some(10.0),
+            weight: 1.0,
+            gel_bitmap: None,
+            gel_shader: None,
+            constants: None,
+        }),
+        ..Default::default()
+    };
+    let mut cone = sphere(1);
+    if let Some(c) = cone.candidate.as_mut() {
+        c.definition_kind = native_render::cone_shadows::FRUSTUM;
+        c.priority = Some(5.0);
+        c.volume = Some(LightVolume::Projected {
+            kind: native_render::cone_shadows::FRUSTUM,
+            origin: [0.0, 0.0, 11.0],
+            axis: [0.0, 0.0, -1.0],
+            near: 0.0,
+            far: 10.0,
+            far_extent: [5.0, 5.0],
+        });
+    }
+    let mut b = SceneBuilder::default();
+    b.begin(SceneId::default());
+    b.open_view(ViewKey { kind: ViewKind::Game, player: 0, view: 0 }, camera).unwrap();
+    // The sphere scores higher and is lit first: it never takes a slot.
+    b.add_light_candidates(vec![sphere(0), cone]).unwrap();
+    let scene = b.seal(Stamp::default()).expect("a scene");
+    let at = SlotAt { slot: Slot::Opaque, view: 0 };
+    Frame {
+        scene,
+        ops: vec![
+            clear([0.5, 0.5, 0.5, 1.0]),
+            FrameOp::OnCones(Box::new(clear([0.0, 0.0, 0.0, 1.0]))),
+            FrameOp::Stage { slot: at, stage: Box::new(ConeStage { cones: Cones::Shadowed, draws: 2 }) },
+            FrameOp::Stage { slot: at, stage: Box::new(ConeStage { cones: Cones::Unshadowed, draws: 1 }) },
+            FrameOp::Cone(ConeMark::Drawn),
+            FrameOp::Cone(ConeMark::Kept),
+        ],
+        present: Present::Guest { image: None, reference: false },
+        readback: None,
+        observe: None,
+    }
+}
+
+/// Shadows Ultra under E3 draws a cone's shadow sequence, and not its
+/// unshadowed light; Retail lighting and E3 with High shadows draw the
+/// unshadowed light alone and leave the ground as it was. The sequence here
+/// is invented (a clear that darkens the ground): the cone's own passes are
+/// `native_lights_glue::host`'s. The marks count in Ultra only, the scene is
+/// the same at every option, and the choice's counters name the flagged-off
+/// cone and not the sphere.
+#[test]
+fn a_no_shadow_cone_shadows_the_ground_in_e3_and_not_in_retail() {
+    use native_render::options::Shadows;
+    let Ok(ctx) = GfxContext::headless() else { return };
+    let mut renderer = Renderer::new(ctx, (640, 480));
+    let mut f = cone_frame();
+    let with = |lighting, shadows| native_render::RenderOptions { lighting, shadows, ..Default::default() };
+    let retail = renderer.capture_frame_with(&mut f, (640, 480), with(Lighting::Retail, Shadows::Ultra));
+    let high = renderer.capture_frame_with(&mut f, (640, 480), with(Lighting::E3, Shadows::High));
+    let ultra = renderer.capture_frame_with(&mut f, (640, 480), with(Lighting::E3, Shadows::Ultra));
+
+    let grey = |c: &native_render::frame_graph::CapturedFrame| c.rgba.chunks_exact(4).all(|p| p[0] == p[1] && p[1] == p[2] && p[0] > 100);
+    assert!(grey(&retail), "Retail lighting: the ground stays grey");
+    assert_eq!(retail.report.e3, None);
+    assert_eq!((retail.report.stages, retail.report.draws), (0, 0), "no stage of the cone's draws in Retail");
+    assert_eq!(high.rgba, retail.rgba, "E3 with High shadows: the ground stays grey");
+    assert_eq!((high.report.stages, high.report.draws), (1, 1), "the unshadowed light alone");
+    let counts = high.report.e3.expect("an E3 section");
+    assert_eq!((counts.cones_shadowed, counts.cones_drawn, counts.cones_kept), (0, 0, 0), "the marks count in Ultra alone");
+
+    assert!(ultra.rgba.chunks_exact(4).all(|p| p[..3] == [0, 0, 0]), "Ultra: the cone's sequence darkens the ground");
+    assert_eq!((ultra.report.stages, ultra.report.draws), (1, 2), "the sequence alone, not the unshadowed light");
+    let counts = ultra.report.e3.expect("an E3 section");
+    assert_eq!(
+        (counts.cones_shadowed, counts.cones_flagged_off, counts.flashlight_shadowed, counts.shadows_over_cap),
+        (1, 1, 0, 0),
+        "the flagged-off cone takes a slot and the sphere never does"
+    );
+    assert_eq!((counts.cones_drawn, counts.cones_kept), (1, 1));
+    assert_eq!(counts.light_draws, 2);
+    assert_eq!(retail.scene_hash, ultra.scene_hash, "the scene does not know the option");
+}
