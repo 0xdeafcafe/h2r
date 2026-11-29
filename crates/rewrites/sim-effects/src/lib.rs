@@ -29,6 +29,8 @@
 //!   side's globals.
 //! - [`cone`]: the random direction in a cone `0x146320` the update's
 //!   accelerations turn by, on the x87 model and `simd`.
+//! - [`view`]: the camera kind `0x155760` and a particle system's view
+//!   `0x17b270`, the update's two view tests.
 //! - [`systems`]: the effect's particle systems torn down: the clear
 //!   `0x177460`, the system delete `0x174180` and their leaves, over guest
 //!   memory and the effect's words ([`systems::Records`]).
@@ -64,6 +66,7 @@ pub mod sound;
 pub mod systems;
 pub mod table;
 pub mod tree;
+pub mod view;
 pub mod visibility;
 pub mod walk;
 

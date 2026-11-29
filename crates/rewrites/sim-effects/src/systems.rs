@@ -173,6 +173,32 @@ pub fn unlink(r: &mut dyn Records, m: &mut dyn GuestMemory, system: u32, list: L
     m.set_u32(system.wrapping_add(0x3c), NONE)
 }
 
+/// `175070 (esi: the system, ebx: &tail, stack: &head)`: puts the system
+/// at `system` at the end of `list`. Its next (`+38`) is -1 and an empty
+/// list's head takes it; with no tail its previous (`+3c`) is -1, else the
+/// tail system's next takes it and its previous is the tail system's
+/// handle as its salt and address give it (not the tail word). Then the
+/// tail is it.
+pub fn append(r: &mut dyn Records, m: &mut dyn GuestMemory, system: u32, list: List) -> Result<(), MemFault> {
+    let header = m.u32(SYSTEMS)?;
+    let handle = handle_of(m, system, m.u32(header.wrapping_add(0x44))?)?;
+    m.set_u32(system.wrapping_add(0x38), NONE)?;
+    if list.get(r, m, false)? == NONE {
+        list.set(r, m, false, handle)?;
+    }
+    let tail = list.get(r, m, true)?;
+    if tail == NONE {
+        list.set(r, m, true, handle)?;
+        return m.set_u32(system.wrapping_add(0x3c), NONE);
+    }
+    let data = m.u32(header.wrapping_add(0x44))?;
+    let last = data.wrapping_add((tail & 0xffff).wrapping_mul(SYSTEM));
+    m.set_u32(last.wrapping_add(0x38), handle)?;
+    let previous = handle_of(m, last, m.u32(header.wrapping_add(0x44))?)?;
+    m.set_u32(system.wrapping_add(0x3c), previous)?;
+    list.set(r, m, true, handle)
+}
+
 /// `2483b0 (edi: the emitter)`: frees the emitter's particles, from `+4`
 /// along each one's `+4` (read before the free), then sets its word `+2`
 /// to 0 and `+4` to -1.

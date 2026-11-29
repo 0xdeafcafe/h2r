@@ -2232,3 +2232,87 @@ fn random_in_cone_matches_lifted() {
         same_memory(&a, &b, "cone", case);
     }
 }
+
+// ---------------------------------------------------------------------------
+// The update's list append `0x175070` (`sim_effects::systems::append`) over
+// the teardown's seeded world, and its two view tests, the camera kind
+// `0x155760` and the system's view `0x17b270` (`sim_effects::view`), each
+// against the lifted function.
+// ---------------------------------------------------------------------------
+
+const VIEW_ENTRY: u32 = 0x0068_e000;
+const VIEW_PLAYERS: u32 = 0x0068_e100;
+
+#[test]
+fn particle_append_and_views_match_lifted() {
+    use sim_effects::systems::{self, InGuest, List};
+    use sim_effects::view;
+    let Some(image) = lifted::image::Image::get() else { return };
+    let mut code = image.original();
+    for base in [0x0017_5070, 0x0015_5760, 0x0017_b270] {
+        code.prime(base);
+    }
+    let mut rng = lifted::image::Rng(0x5eed_0017_5070);
+    for case in 0..PS_CASES {
+        let mut base = image.ram.clone();
+        base.bytes.truncate(RAM);
+        let w = ps_world(&mut base, &mut rng, case);
+        let junk = [rng.u32(), rng.u32(), rng.u32(), rng.u32(), rng.u32()];
+
+        // 175070 (esi: system, ebx: &tail, stack: &head), ret 4: a system
+        // in no list onto the effect's list or a child list.
+        let alone: Vec<u32> = (0..PS_SYSTEMS).filter(|&s| w.place[s as usize] == Place::Alone).collect();
+        if !alone.is_empty() {
+            let s = alone[rng.below(alone.len() as u32) as usize];
+            let system = PS_SYS_DATA + s * 0x54;
+            let (list, head_at, tail_at) = if case % 2 == 0 {
+                (List::Effect(2), PS_FX + 0xfc, PS_FX + 0x100)
+            } else {
+                let p = (s + 1 + rng.below(PS_SYSTEMS - 1)) % PS_SYSTEMS;
+                let parent = PS_SYS_DATA + p * 0x54;
+                (List::Children(parent), parent + 0x40, parent + 0x44)
+            };
+            let (mut a, mut b) = (base.clone(), base.clone());
+            word(&mut a, STACK, EXIT);
+            word(&mut a, STACK + 4, head_at);
+            let mut cpu = event_cpu(0x0017_5070, [junk[0], junk[1], junk[2], tail_at, STACK, junk[3], system, 0xe37]);
+            run_lifted(&mut code, &mut cpu, &mut a, "system append", case);
+            assert_eq!(cpu.gpr[4], STACK + 8, "system append case {case}: ret 4");
+            kernel_ok("system append", case, systems::append(&mut InGuest, &mut View(&mut b), system, list));
+            same_memory(&a, &b, "system append", case);
+        }
+
+        // 155760 (eax: the user) -> eax.
+        let mut m = base.clone();
+        let user = rng.below(4);
+        let record = view::DIRECTORS + user * 0x140;
+        let camera = pick(&mut rng, &[view::FIRST_PERSON, view::KIND_ONE, view::KIND_TWO, view::KIND_TWO_GATED, junk[0]]);
+        word(&mut m, record + 0xc, camera);
+        word(&mut m, record + 4, pick(&mut rng, &[0, 0x8000_0000, 0.5f32.to_bits(), 0x7fc0_0000, junk[1]]));
+        put8(&mut m, view::KIND_TWO_GATE, pick(&mut rng, &[0, 1, 0x80]) as u8);
+        let (mut a, b) = (m.clone(), m.clone());
+        word(&mut a, STACK, EXIT);
+        let mut cpu = event_cpu(0x0015_5760, [user, junk[1], junk[2], junk[3], STACK, junk[4], 0x5151, 0xe37]);
+        run_lifted(&mut code, &mut cpu, &mut a, "camera kind", case);
+        let got = kernel_ok("camera kind", case, view::camera_kind(&View(&mut b.clone()), user));
+        assert_eq!(got, cpu.gpr[0], "camera kind case {case}: eax");
+        assert_eq!(cpu.gpr[4], STACK + 4, "camera kind case {case}: ret");
+
+        // 17b270 (ecx: entry, edx: effect, esi: first person) -> al.
+        let mut m = base.clone();
+        put16(&mut m, VIEW_ENTRY + 0x10, rng.below(4) as u16);
+        put16(&mut m, VIEW_ENTRY + 0x12, rng.below(4) as u16);
+        word(&mut m, view::PLAYERS_GLOBALS, VIEW_PLAYERS);
+        put16(&mut m, VIEW_PLAYERS + 8, rng.below(3) as u16);
+        let flags = rng.u32() as u16;
+        put16(&mut m, PS_FX + 2, flags);
+        let first_person = pick(&mut rng, &[0, 1, 2]);
+        let mut a = m.clone();
+        word(&mut a, STACK, EXIT);
+        let mut cpu = event_cpu(0x0017_b270, [junk[0], VIEW_ENTRY, PS_FX, junk[3], STACK, junk[4], first_person, 0xe37]);
+        run_lifted(&mut code, &mut cpu, &mut a, "system view", case);
+        let got = kernel_ok("system view", case, view::wants_system(&View(&mut m.clone()), flags, VIEW_ENTRY, first_person));
+        assert_eq!(u32::from(got), cpu.gpr[0] & 0xff, "system view case {case}: al");
+        assert_eq!(cpu.gpr[4], STACK + 4, "system view case {case}: ret");
+    }
+}
