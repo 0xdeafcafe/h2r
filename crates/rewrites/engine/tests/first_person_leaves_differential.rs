@@ -1642,5 +1642,112 @@ mod object_position {
             attached += usize::from(has_parent);
         }
         assert!(attached > 100 && attached < 750, "{attached}");
+// The spawn gate `15dd40` (with `158a50`, `15db30`, `15b2f0` and the entity
+// mark `a7840`) against `engine::players_seam::spawn::judge`. The lifted side
+// runs whole: the death event `19eb90` returns at once on a client (machine
+// 4), and no entity is replicated (every slot's entity is -1), so the mark
+// reaches nothing. The pass on a host leaves out the event ticks.
+mod spawn_gate {
+    use super::*;
+    use engine::players_seam::spawn::{self, Globals};
+    use sim_players::Player;
+
+    const GAME: u32 = 0x0078_2000;
+    const ENGINE: u32 = 0x0078_3000;
+    const PLAYERS_HEADER: u32 = 0x0078_4000;
+    const DATA: u32 = 0x0078_5000;
+    const USERS: u32 = 0x0055_e4d0;
+
+    struct Lcg(u64);
+    impl Lcg {
+        fn next(&mut self, n: u32) -> u32 {
+            self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            ((self.0 >> 33) as u32) % n
+        }
+    }
+
+    fn word(mem: &mut FlatMemory, at: u32, v: u32) {
+        put(mem, at, &v.to_le_bytes());
+    }
+
+    fn world(ram: &FlatMemory, g: &Globals, slot: u32, p: &Player) -> FlatMemory {
+        let mut mem = ram.clone();
+        word(&mut mem, 0x004e_9ae8, GAME);
+        word(&mut mem, 0x004e_6948, ENGINE);
+        word(&mut mem, 0x004e_8c24, PLAYERS_HEADER);
+        word(&mut mem, PLAYERS_HEADER + 0x44, DATA);
+        word(&mut mem, TIME, TIMER);
+        word(&mut mem, GAME + 0xc14, 0);
+        word(&mut mem, USERS, 1);
+        put(&mut mem, GAME + 0x6c, &g.mapped.to_le_bytes());
+        word(&mut mem, GAME + 0xc04, g.flag);
+        word(&mut mem, GAME + 0x70, g.since);
+        for i in 0..16 {
+            word(&mut mem, GAME + 0x2c + 4 * i, u32::MAX);
+        }
+        put(&mut mem, ENGINE + 0xc, &[g.machine]);
+        word(&mut mem, ENGINE + 0x1b8, g.lives as u32);
+        put(&mut mem, TIMER + 2, &(g.rate as i16).to_le_bytes());
+        word(&mut mem, TIMER + 8, g.tick);
+        put(&mut mem, DATA + slot * 0x21c, &p.bytes);
+        mem
+    }
+
+    fn read(mem: &FlatMemory, at: u32) -> u32 {
+        u32::from_le_bytes(mem.bytes[at as usize..][..4].try_into().unwrap())
+    }
+
+    #[test]
+    fn spawn_gate_matches_lifted() {
+        let Some(ram) = image_ram() else {
+            eprintln!("SKIPPED spawn_gate_matches_lifted: no XBE (set H2_XBE)");
+            return;
+        };
+        let mut rng = Lcg(11);
+        let (mut yes, mut no, mut counted) = (0, 0, 0);
+        for round in 0..3000u32 {
+            let slot = rng.next(4);
+            let machine = [4u8, 0, 5][rng.next(3) as usize];
+            let rate = [30i32, 1, 15][rng.next(3) as usize];
+            let g = Globals {
+                machine,
+                mapped: [1u16, 1, 1, 0][rng.next(4) as usize],
+                flag: rng.next(2),
+                since: 1000,
+                lives: [0, 3, -1][rng.next(3) as usize],
+                rate,
+                tick: 1000 + [0u32, 2, 4, 9, 33, 37, 70][rng.next(7) as usize] + slot * 32 * rng.next(2),
+            };
+            let mut p = Player::default();
+            p.set_u16(2, [1u16, 1, 1, 3, 0, 0x4001][rng.next(6) as usize]);
+            p.set_u8(0xc0, [0u8, 1, 0xff][rng.next(3) as usize]);
+            p.set_u32(0x2c, [u32::MAX, u32::MAX, 0x0001_0002][rng.next(3) as usize]);
+            p.set_u16(0x1ac, rng.next(2) as u16);
+            let timer = [-1i32, 0, 1, 2, rate, rate * 2, rate * 3, rate * 3 + 1, 100][rng.next(9) as usize];
+            p.set_u32(0x164, timer as u32);
+            // The host pass cannot take the event ticks.
+            if machine != 4 && timer > 0 && spawn::death_kind(timer, rate).is_some() {
+                continue;
+            }
+            let mut mem = world(&ram, &g, slot, &p);
+            // The gate takes the handle in `eax`; its salt is not looked at.
+            let raw = 0x4242_0000 | slot;
+            let cpu = lifted_call(0x0015_dd40, &mut mem, &[], |cpu| cpu.gpr[0] = raw);
+            let want = spawn::judge(&p, &g, slot).expect("a non-zero rate");
+            assert_eq!(cpu.gpr[0] as u8, u8::from(want.ready), "round {round}: {g:?} {timer}");
+            let at = DATA + slot * 0x21c;
+            let (t, f) = (read(&mem, at + 0x164), read(&mem, at + 0x170));
+            match want.counted {
+                Some((left, fade)) => assert_eq!((t, f), (left as u32, fade), "round {round}"),
+                None => assert_eq!((t, f), (timer as u32, 0), "round {round}"),
+            }
+            counted += usize::from(want.counted.is_some());
+            if want.ready {
+                yes += 1;
+            } else {
+                no += 1;
+            }
+        }
+        assert!(yes > 50 && no > 50 && counted > 50, "{yes} {no} {counted}");
     }
 }

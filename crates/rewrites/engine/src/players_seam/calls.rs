@@ -30,7 +30,6 @@ pub const NETWORK_MESSAGE: Callee = Callee {
 
 // Row 1, `players_before`.
 pub const PROLOGUE: Callee = callee(0x0014_d2a0, "prologue", ALL);
-pub const SPAWN_OK: Callee = callee(0x0015_dd40, "spawn_ok", PLAYERS);
 pub const RESPAWN_A: Callee = callee(0x0014_f0f0, "respawn_a", ALL);
 pub const SPAWN_AT: Callee = callee(0x0014_f2e0, "spawn_at", ALL);
 pub const COOP_WALK: Callee = callee(0x0014_cdd0, "coop_walk", ALL);
@@ -51,7 +50,6 @@ pub const SLOT_STEP: Callee = callee(0x001e_6bd0, "slot_step", ALL);
 /// Row 1's callees.
 pub const BEFORE: &[Callee] = &[
     PROLOGUE,
-    SPAWN_OK,
     RESPAWN_A,
     SPAWN_AT,
     COOP_WALK,
@@ -59,6 +57,7 @@ pub const BEFORE: &[Callee] = &[
     REPLY_C,
     REPLY_D,
     NETWORK_MESSAGE,
+    EVENT_QUEUE,
     LOCAL_MARK,
 ];
 
@@ -77,7 +76,6 @@ pub const AFTER: &[Callee] = &[
 /// Every guest function the two rows call.
 pub const GUEST_CALLS: &[u32] = &[
     PROLOGUE.entry,
-    SPAWN_OK.entry,
     RESPAWN_A.entry,
     SPAWN_AT.entry,
     COOP_WALK.entry,

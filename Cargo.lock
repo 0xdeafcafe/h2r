@@ -6871,6 +6871,7 @@ dependencies = [
  "logging",
  "map",
  "runtime",
+ "sim-anim",
  "sim-core",
  "sim-effects",
  "sim-game",
