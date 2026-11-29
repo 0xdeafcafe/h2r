@@ -893,8 +893,9 @@ pub fn unit_of(slot: u8) -> u32 {
 /// What the fake game does about the calls made since `from`:
 /// `spawn_objective` makes an objective (ids from [`SPAWNED_BASE`]) with
 /// its team, `reset_objective` takes one from its carrier, and `delete`
-/// takes one out of the registry.
-fn world(g: &mut FakeGame, from: usize) {
+/// takes one out of the registry. `h2 rules run` makes them too
+/// (`scenario::run`).
+pub(crate) fn world(g: &mut FakeGame, from: usize) {
     for i in from..g.calls.len() {
         let spawned = match (g.calls[i].0, g.calls[i].1.as_slice()) {
             ("spawn_objective", args) => Some(match args.get(2) {

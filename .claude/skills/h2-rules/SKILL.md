@@ -408,8 +408,7 @@ Design: [rules-engine.md, "Reloading a running script"](../../../docs/game/rules
   does not print the order; `crates/formats/rules/src/caps.rs` does.
 - **Known runtime gaps.** A host refuses a script, by name, if it calls an
   entry that is not `named` or VM-only: `set_team`, `give`,
-  `take`, `create`, `register_objective`,
-  and `spawn_objective`. The host answers `sees(a, b)` from the next
+  `take`, `create` and `register_objective`. The host answers `sees(a, b)` from the next
   tick boundary's collision trace, one tick after the first request.
   `airborne`, `crouching` and `primed` read the superbounce chain's
   biped snapshot. The host names the read and refuses the script at

@@ -1549,3 +1549,85 @@ fn siege_plays_each_recipe_layouts_phases() {
         assert_eq!(r.game.players[&0].score, 1, "{map}");
     }
 }
+
+// ---- The carried objectives and the zone modes, as `h2 rules run` plays them ----
+
+const CTF_CAPTURE: &str = include_str!("scenarios/ctf_capture.json");
+const CTF_FLAG_RETURN: &str = include_str!("scenarios/ctf_flag_return.json");
+const ASSAULT_ARM: &str = include_str!("scenarios/assault_arm.json");
+const ODDBALL_TIME_HELD: &str = include_str!("scenarios/oddball_time_held.json");
+const KOTH_CONTEST: &str = include_str!("scenarios/koth_contest.json");
+const TERRITORIES_CAPTURE: &str = include_str!("scenarios/territories_capture.json");
+
+/// The first objective a run spawns; each later spawn is one up.
+const FIRST: u32 = rules::workbench::SPAWNED_BASE;
+
+fn run_builtin(src: &str, json: &str) -> RunResult {
+    let ir = rules::compile(src).unwrap();
+    let s: Scenario = serde_json::from_str(json).unwrap();
+    let r = scenario::run(ir, &s).unwrap();
+    assert_eq!(r.script_error, None);
+    r
+}
+
+fn ticks_of(r: &RunResult, entry: &str) -> Vec<u32> {
+    calls(r, entry).into_iter().map(|(t, _)| t).collect()
+}
+
+/// Each team's flag is made at its stand. Player 0 carries team 1's flag
+/// to team 0's stand and scores the capture (`0x242e00`); the flag goes
+/// home, the same object (`OBJECTIVE_RETURN`, `0x242b41`).
+#[test]
+fn ctf_a_carried_flag_scores_at_the_stand_and_goes_home() {
+    let r = run_builtin(rules::builtin::CTF, CTF_CAPTURE);
+    assert_eq!(calls(&r, "spawn_objective").len(), 2);
+    assert_eq!(ticks_of(&r, "score"), [3]);
+    assert_eq!(r.game.players[&0].score, 1);
+    assert_eq!(calls(&r, "reset_objective"), [(4, &[Arg::Object(Some(FIRST + 1))][..])]);
+    assert!(calls(&r, "delete").is_empty());
+}
+
+/// A dropped flag lies for the reset time (30 seconds) and returns.
+#[test]
+fn ctf_a_dropped_flag_returns_after_the_reset_time() {
+    let r = run_builtin(rules::builtin::CTF, CTF_FLAG_RETURN);
+    assert_eq!(calls(&r, "reset_objective"), [(903, &[Arg::Object(Some(FIRST + 1))][..])]);
+    assert!(calls(&r, "score").is_empty());
+}
+
+/// Team 0's bomb on team 1's plate for the arming time scores and goes home.
+#[test]
+fn assault_a_bomb_armed_on_the_enemy_plate_scores() {
+    let r = run_builtin(rules::builtin::ASSAULT, ASSAULT_ARM);
+    assert_eq!(calls(&r, "spawn_objective").len(), 1, "team 1 has no bomb spawn");
+    assert_eq!(ticks_of(&r, "score"), [152]);
+    assert_eq!(r.game.players[&0].score, 1);
+    assert_eq!(calls(&r, "reset_objective"), [(153, &[Arg::Object(Some(FIRST))][..])]);
+}
+
+/// Held for 68 ticks, the ball scores two whole seconds; dropped, it
+/// returns after retail's 40 seconds (`0x2bc9d8`).
+#[test]
+fn oddball_scores_each_second_held_and_returns_a_dropped_ball() {
+    let r = run_builtin(rules::builtin::ODDBALL, ODDBALL_TIME_HELD);
+    assert_eq!(calls(&r, "spawn_objective").len(), 1);
+    assert_eq!(r.game.players[&1].score, 2);
+    assert_eq!(calls(&r, "reset_objective"), [(1270, &[Arg::Object(Some(FIRST))][..])]);
+}
+
+/// The lone holder scores a point a second; a contested hill scores none.
+#[test]
+fn koth_scores_the_lone_holder_and_not_a_contested_hill() {
+    let r = run_builtin(rules::builtin::KING, KOTH_CONTEST);
+    assert_eq!(r.game.players[&0].score, 2);
+    assert_eq!(r.game.players[&1].score, 1);
+}
+
+/// Stood in for the contest time, the territory is taken, and its owner
+/// scores each interval after.
+#[test]
+fn territories_a_taken_territory_scores_each_interval() {
+    let r = run_builtin(rules::builtin::TERRITORIES, TERRITORIES_CAPTURE);
+    assert_eq!(r.game.players[&0].score, 2);
+    assert_eq!(r.game.players[&1].score, 0);
+}

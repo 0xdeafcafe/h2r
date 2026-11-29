@@ -296,10 +296,11 @@ on tick {
 ```
 
 Two statements share a line only with `;`: `score(p, 1); p.held = 0t`.
-Spawning and returning objectives (`spawn_objective`, `reset_objective`) and
-asking whether a player stands in a zone (`inside`) are not hostable yet;
-the CTF, Oddball, King and Territories scripts call them and say so in
-their headers. In a scenario, seat the objective with `pickup` events.
+A script makes its objectives with `spawn_objective`, returns one to
+where it was made with `reset_objective` and removes one with `delete`,
+as the CTF and Oddball scripts do. In a scenario the spawned objectives
+are numbered from 16384 (`SPAWNED_BASE`, then one up for each spawn of
+the run): seat one with `pickup` and `drop` events.
 
 ## Zones and labels
 
