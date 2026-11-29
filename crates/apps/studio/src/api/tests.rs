@@ -722,7 +722,12 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         // A retail screen's tag edits: with no disc in a test there is no
         // retail screen, so their examples meet our example screen and
         // are refused with the owner.
-        m::UI_HIDE | m::UI_DUPLICATE | m::UI_SET_STRING | m::UI_SET_SKIN => {
+        m::UI_HIDE
+        | m::UI_DUPLICATE
+        | m::UI_SET_STRING
+        | m::UI_SET_SKIN
+        | m::UI_SET_IMAGE
+        | m::UI_APPLY_EDITS => {
             call(api, app, m::UI_PICK, json!({"screen": UI_EDIT_SCREEN}));
         }
         // The window's pairing, as its first frame publishes it.
@@ -1595,7 +1600,12 @@ fn every_method_in_methods_has_a_test() {
             (None, Err(e))
                 if matches!(
                     d.name,
-                    m::UI_HIDE | m::UI_DUPLICATE | m::UI_SET_STRING | m::UI_SET_SKIN
+                    m::UI_HIDE
+                        | m::UI_DUPLICATE
+                        | m::UI_SET_STRING
+                        | m::UI_SET_SKIN
+                        | m::UI_SET_IMAGE
+                        | m::UI_APPLY_EDITS
                 ) && e.code == code::REFUSED => {}
             // A new multiplayer map is built over the disc's coagulation,
             // which the invented source lacks (the refusal is
@@ -5277,6 +5287,56 @@ fn ui_edits_need_a_screen_and_retail_needs_the_disc() {
 }
 
 #[test]
+fn ui_apply_edits_checks_the_file_against_the_screen_shown() {
+    let t = Temp::new("uiedit-apply");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    let path = t.path("hub.yaml");
+    let params = json!({"file": path.display().to_string()});
+    // No screen shown, then a screen of ours.
+    assert_eq!(
+        code_of(api.call(&mut app, m::UI_APPLY_EDITS, params.clone())),
+        code::NO_DOCUMENT
+    );
+    ui_edit_checkout(&mut app, &t);
+    call(&mut api, &mut app, m::UI_PICK, json!({"screen": UI_EDIT_SCREEN}));
+    let e = api.call(&mut app, m::UI_APPLY_EDITS, params.clone()).unwrap_err();
+    assert_eq!(e.code, code::REFUSED, "{e}");
+    assert!(e.message.contains(UI_EDIT_SCREEN), "{e}");
+
+    // A retail screen: the file is read and checked against it before any
+    // edit is made.
+    app.dispatch(Action::UiPick(crate::app::Pick::retail(r"ui\screens\x")));
+    assert_eq!(
+        code_of(api.call(&mut app, m::UI_APPLY_EDITS, params.clone())),
+        code::INVALID_PARAMS,
+        "no such file"
+    );
+    let head = |screen: &str, pane: usize| {
+        format!("screen: '{screen}'\npane: {pane}\nedits:\n  - op: hide\n    block: text.0\n")
+    };
+    std::fs::write(&path, head(r"ui\screens\other", 0)).unwrap();
+    let e = api.call(&mut app, m::UI_APPLY_EDITS, params.clone()).unwrap_err();
+    assert_eq!(e.code, code::INVALID_PARAMS, "{e}");
+    assert!(e.message.contains(r"ui\screens\other"), "{e}");
+    std::fs::write(&path, head(r"ui\screens\x", 1)).unwrap();
+    let e = api.call(&mut app, m::UI_APPLY_EDITS, params.clone()).unwrap_err();
+    assert_eq!(e.code, code::INVALID_PARAMS, "{e}");
+    assert!(e.message.contains("pane 1"), "{e}");
+    std::fs::write(&path, "screen: 'ui\\screens\\x'\nedits:\n  - op: grow\n    block: text.0\n").unwrap();
+    assert_eq!(
+        code_of(api.call(&mut app, m::UI_APPLY_EDITS, params)),
+        code::INVALID_PARAMS,
+        "a malformed file"
+    );
+    // set_image is checked before the map is.
+    assert_eq!(
+        code_of(api.call(&mut app, m::UI_SET_IMAGE, json!({"id": "bitmap.1", "image": -1}))),
+        code::INVALID_PARAMS
+    );
+}
+
+#[test]
 fn ui_retail_tag_edits_refuse_our_screens_and_need_the_disc() {
     let t = Temp::new("uiedit-retail-tag");
     let mut app = app(&t);
@@ -5304,6 +5364,11 @@ fn ui_retail_tag_edits_refuse_our_screens_and_need_the_disc() {
         (m::UI_DUPLICATE, json!({"id": "title"})),
         (m::UI_SET_STRING, json!({"id": "title", "string": "lobby_mode"})),
         (m::UI_SET_SKIN, json!({"skin": 22})),
+        (m::UI_SET_IMAGE, json!({"id": "bitmap.1", "image": 3})),
+        (
+            m::UI_APPLY_EDITS,
+            json!({"file": "content/ui/retail-edits/live-hub-a/xbox_live_main_menu.yaml"}),
+        ),
     ] {
         let e = api.call(&mut app, method, params).unwrap_err();
         assert_eq!(e.code, code::REFUSED, "{method}: {e}");

@@ -22,6 +22,14 @@
 //!     name: lobby_mode_change
 //! ```
 //!
+//! `set_image` (a bitmap's image index: `block: bitmap.1`, `image: 9`)
+//! shows another image of the bitmap the block names, one of the disc's or
+//! one a `bitmap-images` item appended (`game::ui_art`).
+//!
+//! A file may also carry `shows`: stand-in texts by string name. The
+//! game ignores them; the editor's picture draws them for a string of
+//! ours, which has no text in the map (`ui.apply_edits`).
+//!
 //! Blocks are named as `h2 ui` and the editor name them ([`BlockName`]:
 //! `text.10`, `button.1`, `bitmap.3`, `title`, and `list` for the screen's
 //! list in whichever panes have one). A rect is `[top, left,
@@ -31,6 +39,7 @@
 //! [`diff::diff_pane`] goes the other way, from an edited pane to the
 //! edits that make it: the editor's `ui.export_edits`.
 
+use std::collections::BTreeMap;
 use std::fmt;
 use std::str::FromStr;
 
@@ -241,6 +250,11 @@ pub enum Edit {
     /// skin), in every pane that has a list. The skin sets where the
     /// list's scroll arrows sit (the package's `skin` item adds skins).
     SetListSkin { block: BlockName, skin: i16 },
+    /// Set which image of its bitmap a bitmap block draws (the block's
+    /// image index, `+0x0a`; a picture past the bitmap's images is not
+    /// drawn, so an index of ours is the bitmap's retail count plus its
+    /// place in the package's `bitmap-images` item).
+    SetImage { block: BlockName, image: i16 },
 }
 
 impl Edit {
@@ -253,6 +267,7 @@ impl Edit {
             Edit::SetString { .. } => "set_string",
             Edit::SetListRows { .. } => "set_list_rows",
             Edit::SetListSkin { .. } => "set_list_skin",
+            Edit::SetImage { .. } => "set_image",
         }
     }
 
@@ -264,7 +279,8 @@ impl Edit {
             | Edit::Duplicate { block, .. }
             | Edit::SetString { block, .. }
             | Edit::SetListRows { block, .. }
-            | Edit::SetListSkin { block, .. } => *block,
+            | Edit::SetListSkin { block, .. }
+            | Edit::SetImage { block, .. } => *block,
         }
     }
 }
@@ -285,6 +301,10 @@ pub struct EditFile {
     #[serde(default)]
     pub pane: usize,
     pub edits: Vec<Edit>,
+    /// Stand-in texts by string name, for the editor's picture. The game
+    /// does not read them.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub shows: BTreeMap<String, String>,
 }
 
 /// Whether `name` can name a string ID of ours: lowercase letters, digits
@@ -416,7 +436,23 @@ impl EditFile {
                         )));
                     }
                 }
+                Edit::SetImage { image, .. } => {
+                    if kind != Some(BlockKind::Bitmap) {
+                        return Err(at(format!("{block} is not a bitmap block")));
+                    }
+                    if *image < 0 {
+                        return Err(at(format!("image: {image} is not an image index (0 or more)")));
+                    }
+                }
                 Edit::SetListRows { .. } | Edit::SetListSkin { .. } => {}
+            }
+        }
+        for name in self.shows.keys() {
+            if !string_name_ok(name) {
+                return Err(format!(
+                    "shows: {name:?} is not a string ID's name (lowercase letters, digits and _, \
+                     at most {MAX_NAME})"
+                ));
             }
         }
         Ok(())
@@ -465,6 +501,13 @@ pub fn to_yaml(file: &EditFile, comment: &str) -> String {
             Edit::SetString { name, .. } => out.push_str(&format!("    name: {name}\n")),
             Edit::SetListRows { rows, .. } => out.push_str(&format!("    rows: {rows}\n")),
             Edit::SetListSkin { skin, .. } => out.push_str(&format!("    skin: {skin}\n")),
+            Edit::SetImage { image, .. } => out.push_str(&format!("    image: {image}\n")),
+        }
+    }
+    if !file.shows.is_empty() {
+        out.push_str("shows:\n");
+        for (name, text) in &file.shows {
+            out.push_str(&format!("  {name}: {}\n", quoted(text)));
         }
     }
     out

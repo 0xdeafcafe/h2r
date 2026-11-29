@@ -202,6 +202,8 @@ Short forms: `tabs`, `focus <doc>`, `close <doc>`.
 
 With no target these answer `NO_TARGET`, as do `tag.set` and `tag.block.*` (the window asks for one). The API keeps map outputs outside Git checkouts and uses a destination separate from the base source. Renders (`ui.render`, `view.snapshot`) default to `studio/` in the cache directory and refuse paths in Git checkouts.
 
+`ui.render` draws the screen `ui.pick` shows, with the edits made on it in the open `mainmenu` map. To render a retail screen as a package's retail edit file designs it, open `mainmenu`, pick the screen, run `ui.apply_edits {file, art?}` and then `ui.render`. `ui.apply_edits` puts the screen back to the loaded map and makes the file's edits in order, so one session renders several designs one after another. `art` maps an image index the file's `set_image` edits name to a PNG, for art a package appends to a bitmap, which the disc's bitmap lacks. `$RUSH_KEEP` is where a render of a design goes when it is for the user: `{"out":"$RUSH_KEEP/<name>.png"}`.
+
 `doc.diff` is what a save would write against the document as opened:
 
 - **Map:** each patched run with its address and the blocks that grew. Placement patches identify the block, entry and fields; a removal's count word shows as `count`. BSP patches also carry a `bsp_region_offset`, the map-relative file offset of their region.

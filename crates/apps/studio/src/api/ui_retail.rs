@@ -49,6 +49,20 @@ const METHODS: &[MethodDef] = &[
         EDITED,
         r#"{"skin":22}"#,
     ),
+    def(
+        m::UI_SET_IMAGE,
+        "Set which image of its bitmap a retail bitmap block draws (its image index), one undo step; an image past the disc's (one a package's `bitmap-images` item appends) draws only once ui.apply_edits' art names a PNG for it. ui.export_edits writes it as a set_image edit",
+        r#"{"id":"string","image":"integer (0 or more)"}"#,
+        r#"{"image":"integer","widget":"{id,rect,pixels,kind,...}","findings":"[{text,ids}]","sink":"retail","dirty":"boolean"}"#,
+        r#"{"id":"bitmap.1","image":3}"#,
+    ),
+    def(
+        m::UI_APPLY_EDITS,
+        "Show the retail screen picked with a retail edit file's edits made on it, as the package build makes them, so ui.render draws a package's design: every edit of the file is put back to the loaded map first, then made in order (set_rect, hide, duplicate, set_string, set_image, set_list_skin) as undo steps in the open mainmenu map's tag document. The file must edit the screen shown and pane 0 (the pane the picture draws). set_string draws the file's `shows` text for its name. set_list_rows is not drawn (the picture draws the list's own rows) and is listed in skipped. art maps an image index the file's set_image edits name to a PNG path drawn for that image (the package's appended art, which the disc's bitmap lacks)",
+        r#"{"file":"string (a retail edit file)","art?":"{\"<image index>\":\"<png path>\"}"}"#,
+        r#"{"file":"string","screen":"string","applied":"[string]","skipped":"[string]","art":"[integer]","dirty":"boolean"}"#,
+        r#"{"file":"content/ui/retail-edits/live-hub-a/xbox_live_main_menu.yaml","art":{"14":"content/ui/art/live-plate-bulletin.png"}}"#,
+    ),
 ];
 
 impl Provider for UiRetail {
@@ -66,6 +80,9 @@ impl Provider for UiRetail {
 
 fn call(app: &mut App, method: &str, p: &P) -> Reply {
     need_pick(app)?;
+    if method == m::UI_APPLY_EDITS {
+        return apply_edits(app, p);
+    }
     if method == m::UI_SET_SKIN {
         let skin = p.u64("skin")?;
         let skin = i16::try_from(skin)
@@ -118,6 +135,22 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
             reply["of"] = json!(id);
             Ok(reply)
         }
+        m::UI_SET_IMAGE => {
+            let image = p.u64("image")?;
+            let image = i16::try_from(image).map_err(|_| {
+                super::err(code::INVALID_PARAMS, format!("image: {image} is not an image index"))
+            })?;
+            edit(
+                app,
+                EditAction::SetImage {
+                    id: id.clone(),
+                    image,
+                },
+            )?;
+            let mut reply = edited(app, &id)?;
+            reply["image"] = json!(image);
+            Ok(reply)
+        }
         m::UI_SET_STRING => {
             let string = p.str("string")?.to_owned();
             let shows = p.opt_str("shows")?.map(str::to_owned);
@@ -138,4 +171,158 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
             format!("no method {method}"),
         )),
     }
+}
+
+/// `ui.apply_edits`: a retail edit file's edits made on the retail screen
+/// shown, so `ui.render` draws what the package build would make of it.
+fn apply_edits(app: &mut App, p: &P) -> Reply {
+    use boot::ui_kit::retail_edits::{self, Edit};
+
+    use crate::app::ui_screens::edit::retail::PANE;
+    use crate::app::ui_screens::edit::retail_tag::retail_only;
+
+    let pick = app.ui_screens.pick.clone().ok_or_else(|| {
+        super::err(code::NO_DOCUMENT, "no screen is shown: ui.pick {\"retail\": ...}")
+    })?;
+    let tag = retail_only(&pick, "applying a retail edit file")
+        .map_err(|e| super::err(code::REFUSED, e))?
+        .to_owned();
+    let path = p.str("file")?;
+    let text = std::fs::read_to_string(path)
+        .map_err(|e| super::err(code::INVALID_PARAMS, format!("{path}: {e}")))?;
+    let name = std::path::Path::new(path)
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("edits");
+    let file =
+        retail_edits::parse(name, &text).map_err(|e| super::err(code::INVALID_PARAMS, e))?;
+    if !file.screen.eq_ignore_ascii_case(&tag) {
+        return Err(super::err(
+            code::INVALID_PARAMS,
+            format!("{path} edits {}, and the screen shown is {tag}", file.screen),
+        ));
+    }
+    if file.pane != PANE {
+        return Err(super::err(
+            code::INVALID_PARAMS,
+            format!("{path} edits pane {}; the picture draws pane {PANE}", file.pane),
+        ));
+    }
+    app.perform(Action::SetAllowGrowth(true), false)
+        .map_err(refused)?;
+    // From the loaded map, so each call shows the file alone.
+    edit(app, EditAction::Revert(None))?;
+    let mut applied = Vec::new();
+    let mut skipped = Vec::new();
+    for e in &file.edits {
+        let lines = match e {
+            Edit::SetRect { block, rect } => edit(
+                app,
+                EditAction::SetRect {
+                    id: block.to_string(),
+                    rect: *rect,
+                    merge: false,
+                },
+            )?,
+            Edit::Hide { block } => edit(
+                app,
+                EditAction::Hide {
+                    id: block.to_string(),
+                },
+            )?,
+            Edit::Duplicate { block, rect, copy } => {
+                let mut lines = edit(
+                    app,
+                    EditAction::Duplicate {
+                        id: block.to_string(),
+                    },
+                )?;
+                let made = app.ui_screens.edit.selected.clone();
+                if made.as_deref() != Some(copy.to_string().as_str()) {
+                    return Err(super::err(
+                        code::FAILED,
+                        format!("{block} was copied to {made:?}, and the file says {copy}"),
+                    ));
+                }
+                lines.extend(edit(
+                    app,
+                    EditAction::SetRect {
+                        id: copy.to_string(),
+                        rect: *rect,
+                        merge: false,
+                    },
+                )?);
+                lines
+            }
+            Edit::SetString { block, name } => edit(
+                app,
+                EditAction::SetString {
+                    id: block.to_string(),
+                    string: name.clone(),
+                    shows: file.shows.get(name).cloned(),
+                },
+            )?,
+            Edit::SetImage { block, image } => edit(
+                app,
+                EditAction::SetImage {
+                    id: block.to_string(),
+                    image: *image,
+                },
+            )?,
+            Edit::SetListSkin { skin, .. } => edit(app, EditAction::SetListSkin { skin: *skin })?,
+            Edit::SetListRows { rows, .. } => {
+                skipped.push(format!(
+                    "set_list_rows {rows}: the picture draws the list's own rows"
+                ));
+                continue;
+            }
+        };
+        applied.extend(lines);
+    }
+    let mut drawn = Vec::new();
+    if let Some(art) = p.get("art") {
+        let art = art.as_object().ok_or_else(|| {
+            super::err(code::INVALID_PARAMS, "art: an object of image index to PNG path")
+        })?;
+        for (index, png) in art {
+            let bad =
+                |what: String| super::err(code::INVALID_PARAMS, format!("art {index}: {what}"));
+            let image: i16 = index.parse().map_err(|_| bad("not an image index".into()))?;
+            let png = png.as_str().ok_or_else(|| bad("not a PNG path".into()))?;
+            let widget = file
+                .edits
+                .iter()
+                .find_map(|e| match e {
+                    Edit::SetImage { block, image: i } if *i == image => Some(block.to_string()),
+                    _ => None,
+                })
+                .ok_or_else(|| bad("the file sets no bitmap to that image".into()))?;
+            let (bitmap, _) = app.ui_screens.widget_bitmap(&widget).ok_or_else(|| {
+                super::err(
+                    code::FAILED,
+                    format!("{widget}: no bitmap of the disc is drawn"),
+                )
+            })?;
+            let bytes = std::fs::read(png).map_err(|e| bad(format!("{png}: {e}")))?;
+            let rgba = bitmap_edit::decode_png(&bytes).map_err(|e| bad(format!("{png}: {e}")))?;
+            if !app
+                .ui_screens
+                .show_image(&bitmap, image as usize, Some(rgba))
+            {
+                return Err(super::err(
+                    code::FAILED,
+                    format!("{bitmap}: the disc has no such bitmap"),
+                ));
+            }
+            drawn.push(image);
+        }
+    }
+    Ok(json!({
+        "file": path,
+        "screen": tag,
+        "applied": applied,
+        "skipped": skipped,
+        "art": drawn,
+        "dirty": app.session.is_dirty(),
+    }))
 }

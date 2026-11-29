@@ -159,7 +159,8 @@ the window and the API stay one path.
   (docs/game/ui-builder.md "Editing in the editor").
 - **Retail tag edits.** `api/ui_retail.rs` registers `UiRetail` for
   `ui.hide {id}`, `ui.duplicate {id, rect?, grow?}`, `ui.set_string
-  {id, string, shows?}` and `ui.set_skin {skin}`, over the same `Action::UiEdit`
+  {id, string, shows?}`, `ui.set_skin {skin}` and `ui.set_image {id,
+  image}` (a bitmap block's image index), over the same `Action::UiEdit`
   (`app/ui_screens/edit/retail_tag.rs`). They edit the retail screen
   `ui.pick {retail}` shows, in the open `mainmenu` map's tag document:
   `ui.hide` parks a text or bitmap block off screen, `ui.duplicate`
@@ -171,7 +172,15 @@ the window and the API stay one path.
   tool's and is not saved. `ui.set_skin` sets the list skin (an index
   into the shared UI globals' skins) of the shown screen's list in every
   pane that has one, which moves the list's scroll arrows. `grow: true` turns on Edit > Allow growing
-  full blocks first, which a copy into a full block needs. A screen of
+  full blocks first, which a copy into a full block needs.
+  `ui.apply_edits {file, art?}` makes a whole retail edit file
+  (`content/ui/retail-edits/`) on the shown screen's pane 0 through the
+  same actions, after putting the screen back to the loaded map: `ui.render`
+  then draws the package's design. It draws the file's `shows` text for
+  each string it names, skips `set_list_rows` (listed in `skipped`), and
+  draws the PNG `art` gives for an appended image index
+  (`app/ui_screens.rs` `show_image`); it needs the `mainmenu` map open.
+  A screen of
   ours, a button to hide, and a widget with no string ID answer
   `REFUSED` with the owner. `ui.edits` lists the blocks added and edited
   (`retail_blocks`) and the stand-ins (`stand_ins`); `ui.revert` puts a
