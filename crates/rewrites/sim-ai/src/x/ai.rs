@@ -180,9 +180,15 @@ pub async fn f25c170(cx: &mut AiCx<'_>) {
 }
 
 /// `25c230` (stack 0 an actor, stack 1 a prop reference, stack 2 a level word): the actor first
-/// notices the reference.
+/// notices the reference (lane 2's port, `perception::f25c230`).
 pub async fn f25c230(cx: &mut AiCx<'_>, actor: Handle, reference: u32, level: u32) {
-    call(cx, 0x25c230, &[], &[actor.raw(), reference, level]).await;
+    crate::perception::f25c230(cx, actor, reference, level as i16).await;
+}
+
+/// `25ae40` (`ebx` an actor, stack 0 a prop reference, stack 1 a flag byte): the actor's reaction to
+/// a reference it has just noticed.
+pub async fn f25ae40(cx: &mut AiCx<'_>, actor: Handle, reference: u32, flag: bool) {
+    call(cx, 0x25ae40, &[(Reg::Ebx, actor.raw())], &[reference, u32::from(flag)]).await;
 }
 
 /// `25c3a0` (`eax` an actor, `ecx` a prop reference, `edx` a kind): gives the reference a track.

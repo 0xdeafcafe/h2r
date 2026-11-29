@@ -131,6 +131,18 @@ pub fn kind_row(kind: i16, addr: u32) -> (i16, i16) {
     }
 }
 
+/// The word at `+4` of each kind's row of the table at `0x470f10`.
+const KIND_ROWS4: [i16; 9] = [-1, 2, 2, 2, 1, 1, 1, 1, 1];
+
+/// The word at `+4` of the kind's row: 1 for the kinds whose prop's observation is made when an actor
+/// first notices it (`25c230`). An index outside the table stops by name.
+pub fn kind_row4(kind: i16, addr: u32) -> i16 {
+    match usize::try_from(kind).ok().and_then(|k| KIND_ROWS4.get(k)) {
+        Some(&r) => r,
+        None => panic!("sim-ai gap: the perception-kind table beyond its nine rows: kind {kind} ({addr:#x})"),
+    }
+}
+
 /// The bytes of an observation block: `0x6a`, inside a prop at `+0x58` or a track at `+4`.
 pub const OBS_LEN: usize = 0x6a;
 

@@ -58,6 +58,7 @@ pub const PORTS: &[Port] = &[
     (0x25d770, "perception::f25d770"),
     (0x25d810, "perception::f25d810"),
     (0x25d020, "perception::f25d020"),
+    (0x25c230, "perception::f25c230"),
     (0x25d970, "perception::f25d970"),
     (0x25d9b0, "perception::f25d9b0"),
     (0x25da00, "perception::f25da00"),
@@ -1554,6 +1555,69 @@ pub async fn f25d810(cx: &mut AiCx<'_>, object: u32, actor: Handle, flag: bool) 
         l2::prop_mut(&mut cx.ai, prop).set_o10(until as u32);
     }
     made
+}
+
+/// `25c230` (stack 0 an actor, stack 1 a prop reference, stack 2 a level word): the actor first notices
+/// the reference. It takes the prop's kind (`+2` into `+0x18`) and the level `+0x1a` becomes the largest of
+/// its own, the prop's word `+0xc` and the given level. The reference goes to state 1. A kind whose row
+/// word `+8` is 2 and a reference with no track make one (`25c570`). A reference that was at state 1 or 2
+/// is done. Otherwise the observation's byte `+0x68` is set; a prop not above 0 in `+4` whose kind row word
+/// `+4` is 1 is observed (`25ccd0`, no view, mode -1) and set to 1; the object's view and the actor's of it
+/// (`2640c0`, `2641c0`) look at the reference (`264330`, no flag), and the actor reacts (`25ae40`, with whether
+/// the reference was at state 0). Always true.
+pub async fn f25c230(cx: &mut AiCx<'_>, actor: Handle, reference: u32, level: i16) -> bool {
+    let (prop, o1a, state) = {
+        let r = l2::prop_ref(&cx.ai, reference);
+        (r.prop(), r.o1a(), r.o24())
+    };
+    let (kind, oc) = {
+        let p = l2::prop(&cx.ai, prop);
+        (p.o2(), p.oc())
+    };
+    l2::prop_ref_mut(&mut cx.ai, reference).set_o18(kind);
+    let top = if oc <= o1a { o1a } else { oc };
+    let new = if level > top {
+        level
+    } else if oc > o1a {
+        oc
+    } else {
+        o1a
+    };
+    let was_zero = state == 0;
+    {
+        let r = l2::prop_ref_mut(&mut cx.ai, reference);
+        r.set_o1a(new);
+        r.set_o24(1);
+    }
+    if l2::kind_row(kind, 0x25c230).1 == 2 && l2::prop_ref(&cx.ai, reference).track() == NONE {
+        f25c570(cx, actor, reference, new);
+    }
+    if (1..=2).contains(&state) {
+        return true;
+    }
+    let obs = f25d690(cx, reference);
+    obs.bytes_mut(&mut cx.ai)[0x68] = 1;
+    if !(l2::prop(&cx.ai, prop).o4() > 0) && l2::kind_row4(kind, 0x25c230) == 1 {
+        let object = {
+            let p = l2::prop_mut(&mut cx.ai, prop);
+            p.set_o4(1);
+            p.object()
+        };
+        let site = Obs::Prop(prop);
+        let mut block = site.bytes(&cx.ai).to_vec();
+        f25ccd0(cx, None, &mut block, object, -1).await;
+        site.bytes_mut(&mut cx.ai).copy_from_slice(&block);
+    }
+    let held = l2::prop_ref(&cx.ai, reference).object();
+    let mut view = [0u32; 14];
+    f2640c0(cx, held, &mut view).await;
+    let point = [view[3], view[4], view[5]].map(f32::from_bits);
+    let mut eye = [0u32; 14];
+    if f2641c0(cx, actor, point, &mut eye).await {
+        crate::targeting::f264330(cx, actor, reference, &eye, Some(&view), false).await;
+    }
+    x::ai::f25ae40(cx, actor, reference, was_zero).await;
+    true
 }
 
 /// `25d020` (stack 0 an actor, stack 1 an object, stack 2 a word `mode`, stack 3 a prop reference or none,
