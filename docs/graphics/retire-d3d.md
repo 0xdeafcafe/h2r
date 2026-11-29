@@ -80,8 +80,8 @@ A stage that "draws natively" today removes only part of kind 1.
 ### By caller
 
 "Claimed" is what a native stage takes in the default configuration.
-"Left on D3D" is what the stage pages and `native-renderer.md`,
-"Residual render callers", say stays. All of it is **Code** (read from the
+"Left on D3D" is what the stage pages say stays (`native-renderer.md`,
+"Residual render callers", lists the callers that no longer run). All of it is **Code** (read from the
 stage pages and the hooks they cite) unless marked. No run has counted
 these per caller with every stage on: the column "Count" says what exists.
 

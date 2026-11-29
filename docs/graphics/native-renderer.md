@@ -49,7 +49,7 @@ flowchart LR
   A["1. Scene lists (Rust)"] --> B["2. Walks at guest layer loops"]
   B --> C["3. Admission at d3d"]
   C -->|plan and pass| D[commit: splice sealed command buffers]
-  C -->|refusal| E["4. Fallback: D3D draw"]
+  C -->|refusal| E["4. Named gap: logged once"]
 ```
 
 1. **Scene lists** ([Scene list builders](#scene-list-builders)). The
@@ -64,10 +64,11 @@ flowchart LR
    `d3d::DrawAdmission` ([Admission](#admission)). The first that returns a
    plan and a pass wins. Preparation records every participating copy; commit
    splices the sealed command buffers into the D3D submission order.
-4. **Fallback.** A refusal, a failed validation, a material or state the
-   stage cannot reproduce, or a stood-down stage leaves the original D3D draw.
-   Clears, target changes, query reports, menu traffic and the final
-   display stay on D3D ([Residual render callers](#residual-render-callers)).
+4. **Gaps.** A refusal, a failed validation, a material or state the
+   stage cannot reproduce, or a stood-down stage is a named gap: logged once,
+   the draw not made. No D3D draw is left to fall back to. Clears, target
+   changes and visibility counts are frame ops and stages
+   ([Residual render callers](#residual-render-callers)).
 
 `render_frame_and_present` `0x00223240` is the Rust frame step
 (`render_bridge::render_frame`): it calls the views or the frame outside a
@@ -459,21 +460,22 @@ Numbers from the all-native A/B are in
 
 ## Residual render callers
 
-What stays on D3D: unsupported materials, exceptional handlers, clears,
-target changes, query reports, menu traffic, the movie's texture creation
-and release, final display, and
-any shader or geometry setup a stage keeps when it replaces only the
-resolved draws. The reachable sites in the retail image (conditional sites
-counted once; runtime counts depend on visibility and admissions):
+No D3D entry is made for a view. The guest's scene chain, which held every
+residual site the frame once kept, does not run: its entries are replaced
+(`front_end::SCENE_CHAIN`, `replaces_guest_at`), so a call into one stops
+by name and the lift leaves the bodies, and what only they reach, out
+([lift-pruning.md](../lifter/lift-pruning.md)). Each site is a frame op or a
+stage:
 
-| View path | Residual sites |
-|---|---|
-| Scene kind 1 | 5 direct target selections, 1 layer-1 clear, 1 late layer-2 overlay, 1 sky call, 1 visibility issuance and 1 result reader |
-| Scene kind 2 | the same 5 target sites, the layer-1 clear and the layer-2 overlay; exits after the first transparent site |
-| Scene kinds 0, 3, 4, 6, 7 | 4 general layer begins (one is the layer-2 overlay), then the late sky and visibility sites |
-| Scene kind 5 | 1 common exit; it may restore target 0 and the depth clip |
-| Alternate view | view setup `0x0002c863`, UI call `0x0002c884`, view finish `0x0002c889` |
-| Outside game views | the frame step's call of `0x002232a0`, 2 frame-finish calls, the present `0x00013f10` |
+| Guest site | Where it lived | Now |
+|---|---|---|
+| the five base target selections `0x0002bde2`, `0x0002be83`, `0x0002bf0e`, `0x0002bf7f`, `0x0002bfe3` | `render_scene_passes` `0x0002bcd0`, kinds 1 and 2 | `FrameOp::Bind` on the frame graph's targets (`native_targets_glue::Host::bind`: `TargetRef` of the guest surface by its role). `native_targets::select` keeps the select's cache and size decision for the callers that remain (the pass setups Rust answers) |
+| the clear `0x0002be01`, the helper's `D3DDevice_Clear` `0x00014bb2` | the same, layer 1 | `FrameOp::Clear` with a `gfx::Clear`: a whole-viewport clear is an attachment load, a masked clear writes the selected channels, and a colour-channel subset other than all or none is `unimplemented!("targets: a clear of colour channels")` |
+| target changes `0x0001cd30` (binds `0x0001cd63`, `0x0001cd6c`) | `0x00014bc0`, called from the pass setups | answered in Rust (`target_bind::bind`, `native_targets::cut_select`); no guest body |
+| the scene exit `0x00013630` (restore at `0x0001366b`) | the end of `render_scene_passes` | none: the frame graph owns the frame's targets, binds and clears ([render-loop.md](render-loop.md#one-frame)) |
+| the flare occlusion query `0x00020bb0`, reader `0x00020770` (poll `0x00020cbb`, `0x00020840`) | the flare query pass `0x0002dd30` and the late reader | `native_flare_query` with `native_render::flare_gpu::FlareQueryGpu`: one GPU count pass per query at the transparents slot, sample counts read back as they land (`Counts::read`), the reader's two-frame slots and the writer's three-frame reuse kept as the guest keeps them. No device holds a report slot |
+| the alternate view `0x0002c863` (setup), `0x0002c884` (UI call), `0x0002c889` (finish) | the alternate view `0x0002c790` | `one_frame::alternate`: the view's camera, the player HUD and the full-screen UI as overlay stages |
+| the frame step's `0x002232a0` | `render_frame_and_present` | `one_frame::menu`, `RENDER_OUTSIDE_VIEW` |
 
 The guest's view entries are Rust ([render-loop.md](render-loop.md#one-frame)):
 the frame tail `0x00013b90` and the finish `0x00013cd0` under them do not run.
@@ -481,19 +483,21 @@ the frame tail `0x00013b90` and the finish `0x00013cd0` under them do not run.
 hold and its composite an overlay quad
 ([retire-d3d-display.md](retire-d3d-display.md#the-frame-tail)).
 
-The five base target sites are `0x0002bde2`, `0x0002be83`, `0x0002bf0e`,
-`0x0002bf7f` and `0x0002bfe3`. The direct clear is `0x0002be01`; the clear
-helper calls `D3DDevice_Clear` at `0x00014bb2`. Target changes converge on
-`0x0001cd30`, which binds at `0x0001cd63` (same size) or `0x0001cd6c`
-(resets the viewport). The scene exit `0x00013630` can restore a target at
-`0x0001366b`.
+The flare query's count is separate from the previous-frame depth grid used
+for object culling.
 
-The flare writer `0x00020bb0` polls an older result at `0x00020cbb`, begins
-the count with inline NV2A methods, draws its callback and ends the test at
-`0x00020d0f`. The late reader `0x00020770` polls the two-frame slot at
-`0x00020840`. The GPU counter must preserve sample counts, readiness and
-timestamps for both. That report is separate from the previous-frame depth
-grid used for object culling.
+**Materials and draws no stage takes.** A draw that reaches no stage is a
+gap: logged once at error level with its name (`render_bridge::gap`) and drawn
+as nothing. The ones that remain:
+
+| Draw | Gap name | Count |
+|---|---|---|
+| sky strip, section, pass, pipeline or upload refused | `one_frame: sky ...` | `sky_<step>` |
+| decal decorator types 1 and 2 placement refused | `decal decorators: placement <n>: <why>` | `native_decal_decorators` |
+| particle walk refused (template, the callback `0x00224fd0` model-part draw, a GPU input, orientation, no host) | `particle walk 0x00175610 refused: <name>` | `native_particle_walk` |
+| second fog's screen fans | `fog fans: <cause>` | `native_fog_fans` |
+| sorted transparent geometry of a shader the stage cannot draw (`shad`, `prt3`, `PRTM`) | `sorted transparent geometry: <cause>` | `native_transparents` |
+| UI and HUD draws | per producer, named by `crate::gap` | the producer's own counter |
 
 **Lens-flare colour draws.** At each researched End call the bridge checks the saved caller and admits one fan. The guest supplies the projected corners, visibility fade, shader state and target order. The native pass uses the resolved stream and bindings for that draw, including the alternating filter targets. A fan left to the device (a refused check, a failed preparation or an undrained boundary) keeps its packet and counts `scene_kept_flare_<site>_<cause>`. There is no separate scene-list extraction. The [retail trace](notes/2026-11-24-lens-flares.md) identifies the six colour draw sites and the visibility callback.
 
