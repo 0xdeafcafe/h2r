@@ -12,17 +12,26 @@ type slayer
 
 option kill_points: int 1..5 = 1
 option suicide_costs: bool = true
+option death_costs: bool = false
 
 on kill(victim, killer) {
-    if killer == none or killer == victim {
-        if suicide_costs { score(victim, -1) }
-    } else if variant.team_play and killer.team == victim.team {
-        score(killer, -1)
-    } else {
-        score(killer, kill_points)
+    if killer != none {
+        if killer == victim {
+            if suicide_costs { score(victim, -1) }
+        } else if variant.team_play and killer.team == victim.team {
+            score(killer, -1)
+        } else {
+            score(killer, kill_points)
+        }
     }
+    if death_costs { score(victim, -1) }
 }
 ```
+
+A death with no killer costs nothing unless `death_costs` is set: retail's
+kill callback `0x2bc000` skips the attacker's score for attacker `-1`
+(`0x2bc01a`), and takes a point from the victim of any death only with
+type-area bit 2 (`0x2bc068`), which `death_costs` is.
 
 `score` is `SCORE_ADD`, which itself adds the team score and tests the
 score limit (**E**, `0x15b7c0`, firefight.md "Guest boundary"), so the
