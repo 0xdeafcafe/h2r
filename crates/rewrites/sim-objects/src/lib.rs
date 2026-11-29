@@ -20,6 +20,7 @@ pub mod biped_leaves;
 pub mod body_access;
 pub mod creature;
 pub mod object_core;
+pub mod object_walks;
 pub mod damage;
 pub mod damage_update;
 pub mod defs;

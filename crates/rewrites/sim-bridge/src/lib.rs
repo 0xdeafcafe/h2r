@@ -21,6 +21,7 @@ pub mod sim_units;
 pub mod sim_vehicle;
 pub mod sim_weapon;
 pub mod sim_scenery;
+pub mod sim_walks;
 pub mod sim_device;
 pub mod sim_machine;
 pub mod sim_mover_record;

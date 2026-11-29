@@ -24,6 +24,7 @@ guest-layout = { path = "../../hooking/guest-layout" }
 sim-havok.workspace = true
 # The object table the World holds (world.rs).
 sim-objects.workspace = true
+sim-anim.workspace = true
 # The game-state store the World holds (world.rs).
 sim-game.workspace = true
 sim-players.workspace = true
