@@ -18,6 +18,7 @@ pub mod anim_channels;
 pub mod biped;
 pub mod biped_leaves;
 pub mod body_access;
+pub mod creature;
 pub mod object_core;
 pub mod damage;
 pub mod defs;

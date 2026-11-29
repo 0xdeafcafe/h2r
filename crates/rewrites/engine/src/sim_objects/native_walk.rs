@@ -18,8 +18,9 @@
 //! leaves (slice 10), and the projectile update `f8de0` with its step
 //! `f8eb0`, the scenery update `10a2f0`, the device update `106790` that
 //! machines, controls and light fixtures run first, the machine update
-//! `1152e0`, the crate update `11bce0` and the creature update `118700`
-//! and post-physics update `118b80` (slice 11). [`TABLE`] names that
+//! `1152e0`, the crate update `11bce0` and the creature post-physics update
+//! `118b80` (slice 11; the creature update `118700` is the typed entry
+//! `sim_bridge::sim_creature`, a guest call from here). [`TABLE`] names that
 //! set, the walk table the engine's differential tests drive;
 //! `sim_bridge::sim_objects` installs every body in [`BODIES`] (the
 //! pose and after-root dispatchers, damage, functions, the post-update
@@ -98,14 +99,15 @@ pub const POINTS: &[&Point] = &[
 /// `+40` (`10a2f0`), the `devi` slot `+40` (`106790`, which `mach`, `ctrl`
 /// and `lifi` inherit; `ctrl` and `lifi` have no slot of their own), the
 /// `mach` slot `+40` (`1152e0`), the `bloc` slot `+40` (`11bce0`)
-/// and the `crea` slots `+40` (`118700`) and `+44` (`118b80`, slice 11),
+/// and the `crea` slot `+44` (`118b80`, slice 11),
 /// and the `vehi` and `devi` pose slots `+6c` (`f0f50`, `107000`) with
 /// the vehicle pose's channels `f0760` and their callback `f06e0`.
 /// Each checks the float environment at its entry and its sites. The
 /// opt-in creature probe (`game::actor_net::creature`) skips the
-/// creature's two for a replica with a `before`; with it on they are
-/// shared points, guarded, so the dispatchers' calls go through its
-/// chain.
+/// creature's two updates for a replica with a `before`; with it on the
+/// post-physics update is a shared point, guarded, so the dispatchers'
+/// calls go through its chain (the update is a typed entry, always a
+/// guest call).
 pub const TYPES: &[&Point] = &[
     // The unit level: `c6b30`'s children and theirs (the shell `c6b30` is
     // the typed entry `sim_bridge::sim_units`, a guest call from here, as is
@@ -154,7 +156,6 @@ pub const TYPES: &[&Point] = &[
     &points::DEVICE_UPDATE,
     &points::MACHINE_UPDATE,
     &points::CRATE_UPDATE,
-    &points::CREATURE_UPDATE,
     &points::CREATURE_POST_UPDATE,
     &points::VEHICLE_POSE,
     &points::DEVICE_POSE,

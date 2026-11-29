@@ -248,7 +248,6 @@ fn object_on_stack(root: u32) -> bool {
         &points::MACHINE_SLOT_48,
         &points::PROJECTILE_UPDATE,
         &points::CRATE_UPDATE,
-        &points::CREATURE_UPDATE,
         &points::CREATURE_POST_UPDATE,
         // Slice 11, the projectile step.
         &points::PROJECTILE_STEP,
@@ -1892,11 +1891,6 @@ fn projectile_update() {
 #[test]
 fn crate_update() {
     dressed(&points::CRATE_UPDATE, 6);
-}
-
-#[test]
-fn creature_update() {
-    dressed(&points::CREATURE_UPDATE, 6);
 }
 
 #[test]
@@ -4724,7 +4718,6 @@ fn walk_table_types() {
         dressed_with_in(&points::MACHINE_UPDATE, 16, dress_device, table, mxcsr);
         dressed_with_in(&points::OBJECT_TYPE_UPDATE, 26, dress_device_family, table, mxcsr);
         dressed_with_in(&points::CRATE_UPDATE, 6, undressed, table, mxcsr);
-        dressed_with_in(&points::CREATURE_UPDATE, 12, undressed, table, mxcsr);
         dressed_with_in(&points::CREATURE_POST_UPDATE, 12, undressed, table, mxcsr);
         dressed_with_in(&points::OBJECT_TYPE_POST_UPDATE, 13, undressed, table, mxcsr);
     }
