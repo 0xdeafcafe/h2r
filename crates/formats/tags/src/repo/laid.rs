@@ -293,7 +293,8 @@ impl<'a> Reader<'a> {
         String::from_utf8(self.bytes()?).map_err(|_| bad("text not UTF-8"))
     }
     fn key(&mut self) -> Result<TagKey> {
-        let group = FourCC(self.take(4)?.try_into().expect("4"));
+        let group: [u8; 4] = self.take(4)?.try_into().expect("4");
+        let group = FourCC(group);
         Ok(TagKey::new(group, self.text()?))
     }
     fn laid(&mut self, depth: u32) -> Result<Laid> {
@@ -327,7 +328,7 @@ impl<'a> Reader<'a> {
                         },
                     };
                     let len = self.u32()?;
-                    let hash = self.take(32)?.try_into().expect("32");
+                    let hash: [u8; 32] = self.take(32)?.try_into().expect("32");
                     LaidField::Raw(RawRes { origin, len, hash })
                 }
                 5 => {
