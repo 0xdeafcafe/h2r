@@ -380,7 +380,7 @@ fn ramp_values(inside: bool, outer: u32, inner: u32, d: u32, close: u32, one: u3
 
 /// `0x12ac20(eax = tag, edi = source, d)`: the linear gain at distance `d`
 /// (bits): the ramp from the maximum distance to the minimum (at least
-/// [`SHORTEST`]), times `max / max(max, d)`.
+/// [`SHORTEST`]), times `inner / max(inner, d)` (the clamped minimum is `inner`).
 pub fn distance_gain(m: &dyn GuestMemory, tag: u32, source: u32, d: u32) -> Result<u32, MemFault> {
     let bounds = distances(m, tag, source)?;
     Ok(distance_gain_with_bounds(bounds, d, m.u32(SHORTEST)?, m.u32(CLOSE)?, m.u32(ONE)?))
@@ -391,8 +391,9 @@ pub(super) fn distance_gain_with_bounds([min, max]: [u32; 2], d: u32, shortest: 
     let mut s = Sse::new();
     let inner = if s.above(min, shortest) { min } else { shortest };
     let r = ramp_values(false, max, inner, d, close, one);
-    let reach = if s.above(max, d) { max } else { d };
-    let g = s.div(max, reach);
+    // 0x12ad0a reloads the minimum saved at 0x12ac90/98 after pop esi.
+    let reach = if s.above(inner, d) { inner } else { d };
+    let g = s.div(inner, reach);
     s.mul(g, r)
 }
 

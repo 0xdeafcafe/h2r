@@ -51,28 +51,28 @@ const PAUSE_TIME: u32 = 0x80;
 const AFTER_PAUSE: u32 = 0x84;
 
 /// `0x1264c0`'s flags: bit 5 applies the class rules below (clear, every
-/// sound ends and the manager unpauses); bit 6 ends class [`SPARED`]'s
+/// sound ends and the manager unpauses); bit 6 keeps class [`SPARED`]'s
 /// sounds too.
 pub mod stop_flags {
     pub const CLASS_RULES: u32 = 1 << 5;
-    pub const END_SPARED: u32 = 1 << 6;
+    pub const KEEP_CINEMATIC_MUSIC: u32 = 1 << 6;
 }
 /// The sound class `0x1264c0` never ends (tag data `+2`).
 pub const KEPT: i8 = 0x20;
-/// The sound class it ends only with [`stop_flags::END_SPARED`].
+/// The sound class it keeps only with [`stop_flags::KEEP_CINEMATIC_MUSIC`].
 pub const SPARED: i8 = 0x26;
 /// The class row's byte `+0x4c` (`0x221810`): 1 keeps a fading sound.
 const CLASS_KEEPS_FADING: u32 = 0x4c;
 
 /// `0x1264c0`'s test of one sound under the class rules (`0x12655e` to
-/// `0x1265c1`): a [`KEPT`] class stays; a [`SPARED`] one stays unless
+/// `0x1265c1`): a [`KEPT`] class stays; a [`SPARED`] one stays with
 /// bit 6; any other ends, except a fading one (state byte 1 to 4) whose
 /// class row says 1 at `+0x4c`. A playing sound of another class ends.
 fn survives(m: &dyn GuestMemory, tag: TagIndex, fading: bool, flags: u32) -> Result<bool, MemFault> {
     let def = guest_tags::definition(m, tag.0)?;
     Ok(match m.u8(def.wrapping_add(2))? as i8 {
         KEPT => true,
-        SPARED => flags & stop_flags::END_SPARED == 0,
+        SPARED => flags & stop_flags::KEEP_CINEMATIC_MUSIC != 0,
         _ => fading && m.u8(guest_tags::class_row(m, def)?.wrapping_add(CLASS_KEEPS_FADING))? == 1,
     })
 }

@@ -8,9 +8,10 @@
 use std::cell::Cell;
 
 use guest_layout::memory::{GuestMemory, MemFault};
-use guest_layout::points::{GLOBALS_TAG, SOUND_GLOBALS, TAG_ENTRIES};
+use guest_layout::points::{GAME_TIME, GLOBALS_TAG, SOUND_GLOBALS, TAG_ENTRIES};
 use sim_sound::feed::{ChannelMix, FlatMix};
 use sim_sound::impulse::Selection;
+use sim_sound::spatial::SourceSpace;
 use sim_sound::instances::{Levels, SourceParams, TagIndex, distance_overrides};
 use sim_sound::levels::{Constants, Duck, Ducking, Inputs, level};
 
@@ -129,7 +130,7 @@ pub fn gain_db(gain: f32) -> f32 {
 }
 
 impl GuestLevels<'_> {
-    /// Signed permutation gain (`0x128eb3` and `0x21c6b9`).
+    /// Signed permutation gain (`0x128eb3` and `0x21c6ef`).
     fn permutation_gain(&self, tag: TagIndex, selection: Selection) -> Result<f32, MemFault> {
         let def = self.definition(tag.0)?;
         let gestalt = self.m.u32(GESTALT)?;
@@ -169,30 +170,53 @@ impl GuestLevels<'_> {
     ) -> Result<ChannelMix, MemFault> {
         let db = self.channel_gain(master_db, tag, selection, source, drawn_gain)?;
         let def = self.definition(tag.0)?;
+        let playback_index = self.m.u16(def + 6)? as i16 as i32;
+        let playback = self.m.u32(self.m.u32(GESTALT)? + 4)?
+            .wrapping_add((playback_index as u32).wrapping_mul(0x38));
+        let defaults = super::guest_tags::distance(self.m, def, playback)?;
+        // Only the flat route consumes the driver panner. Point and column
+        // sources, and listener-relative sources, use their own 3D submix.
+        let flat = match SourceSpace::decode((source.0[0] >> 24) as u8) {
+            SourceSpace::World => (source.0[0] >> 16) as u8 > 1,
+            SourceSpace::Listener => false,
+            _ => true,
+        };
+        Ok(ChannelMix {
+            db,
+            flat: if flat { Some(self.flat_mix(def, source)?) } else { None },
+            distance: distance_overrides(defaults, source),
+        })
+    }
+
+    fn flat_mix(&self, def: u32, source: &SourceParams) -> Result<FlatMix, MemFault> {
         let class = self.class_row(i32::from(self.m.u8(def + 2)? as i8))?;
         let flags = self.m.u16(class + 0xa)?;
         let driver = self.m.u32(0x0051_ebe4)?;
         let panner = self.m.u32(driver + 0x2ab4)?;
-        let sides = self.m.u32(panner + 0x44)?;
+        let speakers = flags & (1 << 1) != 0;
+        let front_pair = flags & (1 << 3) != 0;
+        let ambient = self.m.u8(class + 0x4c)? == 1;
+        let side_bins = if !speakers && !front_pair && !ambient {
+            let sides = self.m.u32(panner + 0x44)?;
+            [self.m.u32(sides)?, self.m.u32(sides + 4)?, self.m.u32(sides + 8)?]
+        } else {
+            [0; 3]
+        };
         let mut panner_gains = [0.0; 12];
         for (i, gain) in panner_gains.iter_mut().enumerate() {
             *gain = self.m.f32(panner + 4 + 4 * i as u32)?;
         }
-        let flat = FlatMix {
-            speakers: flags & (1 << 1) != 0,
-            front_pair: flags & (1 << 3) != 0,
+        Ok(FlatMix {
+            speakers,
+            front_pair,
+            ambient,
             surround: self.m.u8(driver + 1)? != 0,
             untrimmed_stereo: flags & (1 << 9) != 0,
             common_db: if source.0[0] & (1 << 11) != 0 { self.m.f32(class + 0x14)? } else { 0.0 },
             room_db: self.m.f32(class + 0x10)?,
             panner_gains,
-            side_bins: [self.m.u32(sides)?, self.m.u32(sides + 4)?, self.m.u32(sides + 8)?],
-        };
-        let playback_index = self.m.u16(def + 6)? as i16 as i32;
-        let playback = self.m.u32(self.m.u32(GESTALT)? + 4)?
-            .wrapping_add((playback_index as u32).wrapping_mul(0x38));
-        let defaults = super::guest_tags::distance(self.m, def, playback)?;
-        Ok(ChannelMix { db, flat, distance: distance_overrides(defaults, source) })
+            side_bins,
+        })
     }
 }
 
@@ -203,7 +227,19 @@ pub(super) fn mix_frame(m: &mut dyn GuestMemory) -> Result<Option<f32>, MemFault
     if g == 0 || m.u8(g + 0x78)? == 0 || m.u8(g + 0x79)? == 0 || m.u8(g + 0x7a)? == 0 {
         return Ok(None);
     }
-    if m.u8(g + 0x7b)? == 0 {
+    // The frame itself resumes the sound clock once game time releases its
+    // pause (0x125b98..0x125bf4), even without a sound_set_paused call.
+    let mut paused = m.u8(g + 0x7b)? != 0;
+    if paused {
+        let game_time = m.u32(GAME_TIME.base)?;
+        paused = m.u8(game_time)? != 0 && m.u8(game_time + 1)? != 0;
+        if !paused {
+            let now = super::clock::system_time(m)?;
+            m.set_u8(g + 0x7b, 0)?;
+            m.set_u32(g + 0x80, now)?;
+        }
+    }
+    if !paused {
         let now = super::clock::system_time(m)?;
         let elapsed_ms = now.wrapping_sub(m.u32(g + 0x80)?) as i32;
         let seconds = elapsed_ms as f32 * 0.001;
@@ -343,6 +379,31 @@ mod tests {
     }
 
     #[test]
+    fn a_positioned_weapon_uses_its_channel_and_ramp_with_no_flat_panner() {
+        use crate::sim_sound::mixer_feed::{distance_db, millibels};
+        let mut g = guest();
+        let playback = GESTALT_AT + 0x300;
+        g.put_u32(GESTALT_AT + 4, playback)
+            .put_f32(playback, 3.0)
+            .put_f32(playback + 4, 45.0)
+            .put_u32(GESTALT_AT + 0x24, GESTALT_AT + 0x100)
+            .put_u32(GESTALT_AT + 0x2c, GESTALT_AT + 0x200)
+            .put_u8(SOUND + 2, 4) // weapon_fire
+            .put_u32(SOUND_STATE + DUCK_STATE, u32::MAX)
+            .put_u8(GESTALT_AT + 0x200 + 4, (-2_i8) as u8);
+        let selection = Selection { range: 0, permutation: 0, chunk: 0 };
+        let reader = GuestLevels::new(&g);
+        for (distance, expected) in [(2.0_f32, -600), (10.0, -1804)] {
+            let mut source = source(1.0, -1.0);
+            source.0[0] = 1 << 24;
+            source.0[3] = distance.to_bits();
+            let mix = reader.channel_mix(0.0, TAG, selection, &source, -3.0).unwrap();
+            assert_eq!(mix.flat, None);
+            assert_eq!(millibels(mix.db + distance_db([0.0, 0.0, distance], mix.distance, false)), expected);
+        }
+    }
+
+    #[test]
     fn the_cinematic_master_holds_then_fades_in_linear_gain() {
         const CINEMATIC: u32 = 0x0070_0000;
         let mut g = guest();
@@ -361,6 +422,59 @@ mod tests {
         g.put_u8(CINEMATIC + 0x1120, 0);
         advance_master(&mut g, SOUND_STATE, 1, 0.001).unwrap();
         assert_eq!(g.f32(SOUND_STATE + MASTER_GAIN), Ok(1.0));
+    }
+
+    #[test]
+    fn gameplay_resumes_a_paused_weapon_gain_at_two_and_ten_world_units() {
+        use crate::sim_sound::clock::TICK_COUNT_IMPORT;
+        use crate::sim_sound::mixer_feed::{distance_db, millibels};
+
+        let mut g = guest();
+        let game_time = GESTALT_AT + 0x300;
+        let ticks = game_time + 0x20;
+        g.put_u32(GAME_TIME.base, game_time)
+            .put_u8(game_time, 1)
+            .put_u8(game_time + 1, 1)
+            .put_u32(TICK_COUNT_IMPORT, ticks)
+            .put_u32(ticks, 5000)
+            .put_u32(0x004e_6948, 0)
+            .put_u8(SOUND_STATE + 0x78, 1)
+            .put_u8(SOUND_STATE + 0x79, 1)
+            .put_u8(SOUND_STATE + 0x7a, 1)
+            .put_u8(SOUND_STATE + 0x7b, 1)
+            .put_u32(SOUND_STATE + 0x80, 100)
+            .put_f32(SOUND_STATE + MASTER_GAIN, 0.0)
+            .put_u32(SOUND_STATE + DUCK_STATE, u32::MAX)
+            .put_u32(GESTALT_AT + 0x24, GESTALT_AT + 0x100)
+            .put_u32(GESTALT_AT + 0x2c, GESTALT_AT + 0x200)
+            .put_u8(SOUND + 2, 4) // weapon_fire
+            .put_f32(CLASSES + 4 * CLASS_ROW + 0x24, -4.0)
+            .put_f32(SCALES + 2 * 20, 0.0)
+            .put_u8(GESTALT_AT + 0x200 + 4, (-2_i8) as u8);
+        assert_eq!(mix_frame(&mut g).unwrap(), Some(-64.0));
+        assert_eq!(g.u32(SOUND_STATE + 0x80), Ok(100));
+
+        // Either game-time byte clearing resumes the clock, without charging
+        // the time spent paused to the duck. The gameplay master returns to 1.
+        for cleared in [0, 1] {
+            let mut resumed = g.clone();
+            resumed.put_u8(game_time + cleared, 0);
+            let master = mix_frame(&mut resumed).unwrap().unwrap();
+            assert_eq!(master, 0.0);
+            assert_eq!(resumed.u8(SOUND_STATE + 0x7b), Ok(0));
+            assert_eq!(resumed.u32(SOUND_STATE + 0x80), Ok(5000));
+            assert_eq!(resumed.f32(SOUND_STATE + DUCK_STATE + 4), Ok(0.5));
+            let selection = Selection { range: 0, permutation: 0, chunk: 0 };
+            let db = GuestLevels::new(&resumed)
+                .channel_gain(master, TAG, selection, &source(0.0, -1.0), -3.0)
+                .unwrap();
+            // Source -1, draw -3 and permutation -2. At 10 units the
+            // [3,45] weapon ramp times 3/10 is 1/4, another -12.0412 dB.
+            for (distance, expected_mb) in [(2.0, -600), (10.0, -1804)] {
+                let mb = millibels(db + distance_db([0.0, 0.0, distance], [3.0, 45.0], false));
+                assert_eq!(mb, expected_mb);
+            }
+        }
     }
 
     fn guest() -> FakeGuest {
