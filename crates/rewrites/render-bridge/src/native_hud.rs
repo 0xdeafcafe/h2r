@@ -521,21 +521,22 @@ impl Feature for NativeHud {
         // The menus on the overlay (`ui_overlay`): a list's claim opens
         // when it is sorted and closes, checked, when its draws are done.
         // A claimed draw is left out by resuming after its call: without
-        // that, nothing is claimed.
+        // that, the list panics by name.
         b.raw().before(&ui_overlay::LIST_READY, "native_ui_overlay_list", |c| {
             let rt = Arc::clone(c.ctx.runtime());
             // A claim needs every hook that settles it: the item call's
             // scope (`ui::enter`, which needs the item return), the resume
             // after a left-out draw and the list's end, which closes it.
             // Without one a claimed draw would not be left out, or the
-            // claim would stay open to the next list at its frame.
+            // claim would stay open to the next list at its frame: the
+            // list panics by name rather than draw through the guest.
             use guest_layout::points::ui_render::{ITEM_CONTINUATION, ITEM_RETURN};
             if !rt.read_dispatch(|d| {
                 d.has_resume(ITEM_CONTINUATION)
                     && d.has_generated(ITEM_RETURN.base)
                     && d.has_generated(ui_overlay::LIST_DONE.base)
             }) {
-                return Ok(Flow::Continue);
+                unimplemented!("menus: a list's claim needs the item resume, the item return and the list end, and one has no site");
             }
             if c.cpu.x87.control & 0x0c00 != 0 || c.cpu.mxcsr & 0x6000 != 0 {
                 unimplemented!("menus: rounding mode not to nearest");
