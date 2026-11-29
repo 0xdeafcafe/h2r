@@ -60,6 +60,7 @@ pub mod vehicle;
 pub mod vehicle_contact_sound;
 pub mod vehicle_effects;
 pub mod vehicle_follow;
+pub mod vehicle_gather;
 pub mod vehicle_leaves;
 pub mod vehicle_pose;
 pub mod vehicle_steer;

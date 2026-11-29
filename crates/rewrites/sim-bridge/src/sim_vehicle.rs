@@ -32,6 +32,7 @@ use sim_objects::vehicle_leaves::{
 use sim_objects::vehicle_contact_sound;
 use sim_objects::vehicle_effects;
 use sim_objects::vehicle_follow::{self, FollowHost};
+use sim_objects::vehicle_gather;
 use sim_objects::vehicle_steer;
 use sim_objects::x80::{f32_from_f80, f80_from_f64};
 use sim_objects::{ObjectCore, ObjectRecord};
@@ -91,7 +92,6 @@ const K_SLIDE: u32 = 0x0045_e368;
 const NODE_MATRIX: u32 = 0x000b_a160;
 const MOVER_APPLY: u32 = 0x001c_fb90;
 const ROOT_VELOCITY: u32 = points::OBJECT_ROOT_VELOCITY.base;
-const GATHER: u32 = 0x0020_5be0;
 const F2360: u32 = 0x000f_2360;
 const F3010: u32 = 0x000f_3010;
 const F4800: u32 = 0x000f_4800;
@@ -118,7 +118,11 @@ pub const GUEST_CALLS: &[u32] = &[
     vehicle_contact_sound::addr::QUANTISE,
     vehicle_contact_sound::addr::SOUND,
     ROOT_VELOCITY,
-    GATHER,
+    vehicle_gather::addr::ROW_PREPARE,
+    vehicle_gather::addr::ROW_VALUE,
+    vehicle_gather::addr::NORMALIZE,
+    vehicle_gather::addr::ROW_FINISH,
+    vehicle_gather::addr::ROW_PLACE,
     points::VEHICLE_TREAD_UPDATE.base,
     points::VEHICLE_WHEEL_UPDATE.base,
     F2360,
@@ -469,8 +473,15 @@ impl VehicleHost for VehicleCalls {
     }
 
     async fn gather(&mut self, body: &mut ObjectRecord, object: u32) -> bool {
-        let r = self.on(body, "contact gather 205be0", GuestCall::new(GATHER).args([self.s(CONTACTS), object])).await;
-        r.eax as u8 != 0
+        // `205be0`: the kernel over guest memory
+        // (`sim_objects::vehicle_gather`), the body flushed before and read
+        // again after; it fills the contact buffer.
+        self.flush(body);
+        let entry = self.scratch.base;
+        let mut rt = Rt::new(&self.cx, entry);
+        let al = vehicle_gather::gather(&mut rt, entry, self.s(CONTACTS), object).await;
+        self.reload(body);
+        al != 0
     }
 
     async fn physics(&mut self, body: &mut ObjectRecord, object: u32, kind: u16, cell: f32) {
