@@ -160,9 +160,10 @@ impl PoseHost for PoseCalls {
         self.host.u32_at(r.eax)
     }
 
-    async fn bind(&mut self, body: &mut ObjectRecord, slot: Slot, animation: u32) -> bool {
+    async fn bind(&mut self, body: &mut ObjectRecord, slot: Slot, graph_datum: u32, animation: u32) -> bool {
         let call = GuestCall::new(CHANNEL_BIND)
             .eax(self.record(slot))
+            .ecx(graph_datum)
             .edx(0)
             .args([animation, NONE, NONE, NONE, NONE]);
         self.host.on(body, "pose bind 1c6470", call).await.eax as u8 != 0

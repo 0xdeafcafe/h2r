@@ -178,6 +178,56 @@ fn the_pose_channels_of_a_graphless_vehicle_ask_only_the_velocity() {
     assert_eq!(run.result, Ok(Ret::new(5, 12)));
 }
 
+#[test]
+fn the_pose_bind_pairs_the_clip_key_with_the_manager_graph() {
+    const MANAGER_GRAPH: u32 = 0xe101_0015;
+    const CLIP: u32 = 0x0002_ffff;
+    const CALLBACK: u32 = points::VEHICLE_POSE_CALLBACK.base;
+    const FRAME: u32 = 0x7000;
+    let mut g = image(2, 0);
+    g.put_u32(DEF + 0x38, 0x13)
+        .put_u32(TAGS + (0x13 << 4) + 8, DEF + 0x400)
+        .put_u32(DEF + 0x404, 0x14)
+        .put_u32(TAGS + (0x14 << 4) + 8, DEF + 0x600)
+        .put_u32(TAGS + (0x15 << 4) + 8, DEF + 0x800)
+        .put_u32(BODY + 0x440 + 0x68, MANAGER_GRAPH)
+        .put_u32(BODY + 0x400, MANAGER_GRAPH)
+        .put_u32(BODY + 0x404, CLIP);
+    for index in 1..9 {
+        g.set_u32(BODY + 0x404 + 4 * index, u32::MAX).unwrap();
+    }
+    for (i, value) in [OBJECT, CALLBACK, FRAME].into_iter().enumerate() {
+        g.set_u32(STACK + 4 + 4 * i as u32, value).unwrap();
+    }
+
+    let f = |cx: Cx| -> EntryFuture { Box::pin(pose::channels_entry(cx)) };
+    let mut seen = Vec::new();
+    let run = testing::run(&f, g, Regs { esp: STACK, ecx: 0x8001_000a, ..Default::default() }, |c, m| {
+        seen.push(c.target);
+        match c.target {
+            ROOT_VELOCITY | 0x001c_62f0 | 0x001d_ceb0 => Regs::default(),
+            0x001c_6470 => {
+                assert_eq!(c.ecx, Some(MANAGER_GRAPH));
+                assert_eq!(c.args, [CLIP, u32::MAX, u32::MAX, u32::MAX, u32::MAX]);
+                let record = c.eax.unwrap();
+                m.set_u32(record, c.ecx.unwrap()).unwrap();
+                m.set_u32(record + 4, c.args[0]).unwrap();
+                Regs { eax: 1, ..Default::default() }
+            }
+            CALLBACK => {
+                assert_eq!(c.args[1], DEF + 0x600);
+                let record = c.args[2];
+                assert_eq!(m.u32(record).unwrap(), MANAGER_GRAPH);
+                assert_eq!(m.u32(record + 4).unwrap(), CLIP);
+                Regs::default()
+            }
+            t => panic!("an unexpected callout {t:#x}"),
+        }
+    });
+    assert_eq!(run.result, Ok(Ret::new(0, 12)));
+    assert_eq!(seen, [ROOT_VELOCITY, 0x001c_62f0, 0x001c_6470, CALLBACK, 0x001d_ceb0]);
+}
+
 /// The callback resolves its record's animation (`1daea0` with the
 /// definition in `edx`) and samples it with `1c7100`, each register the
 /// retail code leaves for it set.

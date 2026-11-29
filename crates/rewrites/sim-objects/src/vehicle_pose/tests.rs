@@ -43,7 +43,8 @@ impl PoseHost for Fake {
         self.calls.push(format!("indexed {index}"));
         0x200 + index
     }
-    async fn bind(&mut self, _: &mut ObjectRecord, slot: Slot, animation: u32) -> bool {
+    async fn bind(&mut self, _: &mut ObjectRecord, slot: Slot, graph_datum: u32, animation: u32) -> bool {
+        assert_eq!(graph_datum, 5);
         self.calls.push(format!("bind {slot:?} {animation:#x}"));
         !self.unbound.contains(&slot)
     }

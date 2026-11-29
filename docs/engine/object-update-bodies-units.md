@@ -182,6 +182,9 @@ registers.
 `Scratch` at retail's offsets (the root velocity at `+18`, the list
 channel's record at `+2c`, the main record at `+4c`, the graph iterator at
 `+6c`); the callback is the one callee `f06e0`, which the entry asserts.
+Each `1c6470` bind takes the manager's current graph datum (`+68`) in
+`ecx` and writes it beside the clip key in the channel record. The
+callback resolves the clip through that record's graph datum.
 `vehicle_pose_channels_typed` runs both kernels against the lifted
 originals over `dress_channels` and `dress_channel_callback`; `pose_fold`
 folds the weights, ids and samples' arguments into the state both end with.
