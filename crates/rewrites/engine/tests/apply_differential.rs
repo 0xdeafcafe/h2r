@@ -13,6 +13,9 @@
 //!   of every kind (a failing event in some cases), a player-set change and
 //!   the save flag under each engine type.
 //!
+//! - `seat_user_leaves_match_lifted`: `0x14de70` and `0x14ddc0`, the seats' user leaves, as
+//!   `sim_players::seats::users`.
+//!
 //! Needs the user's XBE (`H2_XBE`, or `disc/default.xbe`); skipped without it.
 #![cfg(feature = "differential")]
 
@@ -328,4 +331,64 @@ fn apply_input_calls_in_the_lifted_order() {
         assert_eq!(log.failed, want_failed, "case {case}: the failure byte");
     }
     assert!(with_events > 100, "the cases carry events");
+}
+
+// ---- the seats' user leaves ----
+
+/// `[0x4e8c20]`: the players' globals; `+0xc` the user-to-player array.
+const PLAYER_GLOBALS: u32 = 0x004e_8c20;
+const GLOBALS_BLOCK: u32 = 0x0078_1000;
+
+/// `seat_user_leaves_match_lifted`: `0x14de70` and `0x14ddc0`
+/// (docs/engine/sim-world-design.md, S1) as `sim_players::seats::users`, for
+/// the user `-1` and each of the four users over seeded mappings (an unmapped
+/// user, a player index, and `-1`).
+#[test]
+fn seat_user_leaves_match_lifted() {
+    use sim_players::PlayerGlobals;
+    use sim_players::seats::users::{NONE, user_player, user_tested};
+    let Some(mut mem) = image_ram() else { return };
+    let mut seed = Seed(0x5eed_0000_dead_beef);
+    put(&mut mem, PLAYER_GLOBALS, &GLOBALS_BLOCK.to_le_bytes());
+    for case in 0..200 {
+        let users: [u32; 4] = std::array::from_fn(|_| match seed.next() % 3 {
+            0 => NONE,
+            1 => seed.next() % 16,
+            _ => seed.next(),
+        });
+        for (i, u) in users.iter().enumerate() {
+            put(&mut mem, GLOBALS_BLOCK + 0xc + 4 * i as u32, &u.to_le_bytes());
+        }
+        let mut globals = PlayerGlobals::default();
+        globals.set_local_users(users);
+        for user in [NONE, 0, 1, 2, 3] {
+            let mut cpu = lifted_regs(&mut mem, 0x0014_de70, user);
+            assert_eq!(cpu.gpr[0], user_player(&globals, user), "case {case}: user {user:#x}");
+            cpu = lifted_regs(&mut mem, 0x0014_ddc0, user);
+            assert_eq!(cpu.gpr[0] & 0xff, u32::from(user_tested(&globals, user)), "case {case}: user {user:#x}");
+        }
+    }
+}
+
+/// The lifted leaf at `entry` with `ecx` = `user`, run to its return.
+fn lifted_regs(mem: &mut FlatMemory, entry: u32, user: u32) -> Cpu {
+    let image = lifted::image::Image::get().expect("image");
+    let mut code = image.original();
+    code.prime(entry);
+    put(mem, STACK, &EXIT.to_le_bytes());
+    let mut cpu = Cpu { eip: entry, eflags: 0x2, mxcsr: 0x1f80, ..Default::default() };
+    cpu.gpr[4] = STACK;
+    cpu.gpr[1] = user;
+    cpu.x87.control = 0x027f;
+    for _ in 0..1000 {
+        if cpu.eip == EXIT {
+            return cpu;
+        }
+        if let Flow::Return { target } = lifted::code::step(&mut code, &mut cpu, mem).unwrap_or_else(|e| panic!("{entry:#x}: {e}")) {
+            if target == EXIT {
+                return cpu;
+            }
+        }
+    }
+    panic!("{entry:#x} did not return");
 }
