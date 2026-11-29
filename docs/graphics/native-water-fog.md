@@ -55,8 +55,8 @@ Every id of the table (`screen_look::engine_texture`, chosen per draw by `screen
 | Id | Source | World layers (`layers_load`) | Water, objects, others |
 |---|---|---|---|
 | 1 | rasterizer `+0xc`, normalisation cube | bitmap (`Selection::normalization`) | bitmap |
-| 2, 3 | target 1 (texaccum) | frame graph target (`FogSet::supply`) | objects: the accumulation level |
-| 4 | the stage is cleared | no texture (`Stage::Empty`) | refused |
+| 2, 3 | target 1 (texaccum) | frame graph target (`FogSet::supply`) | objects: the accumulation level (`object_program::object_look_stages`, both ids) |
+| 4 | the stage is cleared | no texture (`Stage::Empty`) | objects: no texture; others refused |
 | 5 | the view's bound target (`0x00019604`: target `[0x004858b8]`) | a copy of the bound colour made before the structure's first run (`LayerViewPass::world_view`, `snapshot_gpu::ColourCopies`), supplied as id 5 | water edge blend and objects: a copy of the bound colour |
 | 6, 8, 13, 17, 19, 20, 21, 22, 23 | targets 3, 10, 9, `0x13`, `0x15`, `0x16`, 13, `0x11`, `0x17` | frame graph target (`FogSet::supply`) | water: sampled levels; ocean: 19 and 20; objects: 17 as the scene copy; lights: 8 and 13 |
 | 7, 11 | null jump-table entries | named panic | named panic |
@@ -64,14 +64,14 @@ Every id of the table (`screen_look::engine_texture`, chosen per draw by `screen
 | 10 | with a light context (`[0x004858c8]`) the light's gel (or texture 18's target, by the definition's flag `0x80000`); without, the rasterizer default `+0x64`, image 1 (`0x000196d3` leaves the 1 `0x00019538` loaded) | bitmap (`Selection::default_texture`, image 1) | lights |
 | 12 | with a light context the gel at the light's `+0x7c`; without, rasterizer `+4`, image 0 (`0x00019716`) | bitmap (`Selection::attenuation`) | lights |
 | 14, 15 | rasterizer `+0x14`, image 0 and 1 | bitmap (`Selection::rasterizer`) | bitmap |
-| 16 | the widget's bitmap `[0x004e6978]`, image `[0x004e697c]` (`0x00019817`) | refused: the HUD's | HUD (`hud_material`) |
-| 18 | target `0x14` or `0x12` when live (`0x00025960`) and `[0x00485607]` is clear; else the default `+0x64`, image 0 | engine stage; the frame's words choose the target (`native_layers_glue::frame::engine_words`) | refused |
+| 16 | the widget's bitmap `[0x004e6978]`, image `[0x004e697c]` (`0x00019817` into `0x000143c0`, which takes datum -1 as the default `+0x64`, image 0) | engine stage; the frame reads the datum: -1 binds the default texture as 18 and 27 do, another bitmap panics by name (no frame-time decoder for a widget's bitmap) | HUD (`hud_material`) |
+| 18 | target `0x14` or `0x12` when live (`0x00025960`) and `[0x00485607]` is clear; else the default `+0x64`, image 0 | engine stage; the frame's words choose the target (`native_layers_glue::frame::engine_words`), or the default texture the set holds (`FogSet::set_default_texture`, decoded by `layers_load`) | refused |
 | 26 | the drawn shader's bitmap parameter (`0x00019a68`) | resolved to a bitmap by `tags::material` | resolved by `tags::material` |
 | 24, 25 | the target the word `[0x00485a18 + 4 id]` names (`0x00019a33`) | engine stage; the slot's word names the target | screen effects |
 | 27 | target `0x10` when the fog byte `0x00485a76` is set; else the default `+0x64`, image 0 (`0x00019ad5`) | engine stage; as 18 | refused |
 | 0, above 27 | past the table | panic | refused |
 
-A world layer's 18 or 27 whose frame words choose the default texture panics by name in `one_frame` (the fallback bitmap is not a frame-graph view). Id 16 stays refused in world layers.
+A world layer's 16, 18 or 27 whose frame words choose the default texture gives the draw no view for the id, and `FogSet::supply` binds the set's own default bitmap there (the layer's load decodes it as a 2D image from `Selection::default_texture`). The object binder (`object_look_stages`) classifies each id through `screen_look::bound` too, and gives an object draw only the normalisation cube (1), the accumulation target (2, 3), the view copy (5) and the scene copy (17); the other ids stay refused in objects.
 
 Id 20 is target `0x16`, the refraction target: the sorted handler's `0x000352e0(0x16, 1)` downsamples the bound colour into it before the layer-15 draws. A world layer's pass that samples a render target stays an engine stage (`fog_gpu::Selection::targets`); `native_layers_glue::LayerViewPass::samples` names the frame graph's target for each id (`native_ocean_glue::sampled_targets`, the same lookup as the ocean's 19 and 20), and each view's draw gives `FogSet::supply` the sampled levels, which builds the passes' texture groups before the packets are made (`GpuWorld::layer_draws_from`, `culled_layer_draws`). A target that is not live panics by name in `one_frame`.
 
@@ -82,7 +82,7 @@ The world layers' load (`layers_load::load_with`: 1, 2, 5, 7, 8, 15, 17 and 20) 
 | Refusal (`FogRefusal`) | Cause |
 |---|---|
 | `Implementations` | a pass with more than one implementation: the load does not know the item's |
-| `Unsupplied` | an engine texture with no supply in the pass's kind: the rasterizer bitmaps the selection lacks, 16 |
+| `Unsupplied` | an engine texture with no supply in the pass's kind: the rasterizer bitmaps the selection lacks |
 | `Look: UnsetSlot`, `DefaultTexture` | a stage left to the previous draw, or the rasterizer default texture |
 | `Look: EngineVertexConstant` | a vertex constant the engine computes per draw |
 | `Look: EngineStates` | engine-driven states from a source other than the instance's |

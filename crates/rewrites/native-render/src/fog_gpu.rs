@@ -477,6 +477,9 @@ fn passes_of(
                             }
                             B::View | B::Target(_) if supplied || selection.targets => Stage::Engine(id),
                             B::Slot(_) if selection.targets => Stage::Engine(id),
+                            // The widget's bitmap, read from the guest's
+                            // words per frame (16: `0x00019817`).
+                            B::Global if selection.targets => Stage::Engine(id),
                             B::Cleared if selection.targets => Stage::Empty,
                             _ => return Err(unsupplied),
                         }
@@ -924,9 +927,26 @@ pub struct FogSet {
     /// The lightmap page textures the groups bind, by page, for a live
     /// edit's rewrite ([`FogSet::page_textures`]).
     pages: HashMap<LightmapKey, wgpu::Texture>,
+    /// The rasterizer data's default texture (`Selection::default_texture`,
+    /// image 0), which a stage naming engine texture 18 or 27 samples when
+    /// the frame's words choose it ([`crate::screen_look::bound`]): the
+    /// draw gives no view for the id then ([`FogSet::supply`]).
+    default_view: Option<wgpu::TextureView>,
 }
 
 impl FogSet {
+    /// Gives the set the view an engine stage 18 or 27 binds when the
+    /// frame's words choose the default texture: the bitmap bound as a
+    /// tag bitmap, not a frame-graph target.
+    pub fn set_default_texture(&mut self, view: wgpu::TextureView) {
+        self.default_view = Some(view);
+    }
+
+    /// Whether the set can bind the default texture at an engine stage.
+    pub fn has_default_texture(&self) -> bool {
+        self.default_view.is_some()
+    }
+
     /// Every texture the passes' stages sample as image `image` of
     /// `bitmap`, with the stage and its signed channels, each once.
     pub fn held(&self, bitmap: map::TagId, image: u32) -> Vec<crate::gpu::Held> {
@@ -1124,7 +1144,7 @@ impl FogSet {
         }
         out.retain(|(_, (_, _, _, mat))| materials.contains_key(mat));
         let pages = crate::gpu::page_textures_of(&pages);
-        Self { ready_formats: HashSet::new(), materials, parts: out.into_iter().collect(), pages }
+        Self { ready_formats: HashSet::new(), materials, parts: out.into_iter().collect(), pages, default_view: None }
     }
 
     /// How many materials draw natively.
@@ -1147,11 +1167,15 @@ impl FogSet {
     /// frame graph's for the texture's target (`views`, by engine texture
     /// id), for the draws that follow: a group names the view being
     /// drawn, so this runs before each view's [`FogSet::draws_stencil`].
-    /// Refused when a stage's id has no view or a group does not bind.
+    /// An id with no view binds the default texture
+    /// ([`FogSet::set_default_texture`]) when it is 16, 18 or 27, the ids the
+    /// frame's words may send to it (`screen_look::bound`; the glue gives
+    /// no view then). Refused when another stage's id has no view or a
+    /// group does not bind.
     pub fn supply(
         &mut self, device: &wgpu::Device, views: &HashMap<u8, wgpu::TextureView>, selected: &[(Owner, u8)],
     ) -> Result<(), &'static str> {
-        let Self { materials, parts, pages, .. } = self;
+        let Self { materials, parts, pages, default_view, .. } = self;
         let wanted: std::collections::BTreeSet<u16> =
             selected.iter().filter_map(|k| parts.get(k).map(|&(_, _, _, m)| m)).collect();
         for material in wanted {
@@ -1165,7 +1189,11 @@ impl FogSet {
                 let mut supplied = HashMap::new();
                 for (stage, id) in stages.iter().enumerate() {
                     let Some(id) = id else { continue };
-                    let view = views.get(id).ok_or("an engine texture has no frame-graph view")?;
+                    let view = match views.get(id) {
+                        Some(view) => view,
+                        None if matches!(id, 16 | 18 | 27) => default_view.as_ref().ok_or("the default texture is not uploaded")?,
+                        None => return Err("an engine texture has no frame-graph view"),
+                    };
                     supplied.insert(stage, view.clone());
                 }
                 for &lightmap in &pages_used {
@@ -2288,7 +2316,8 @@ mod selection_tests {
     /// Every id of the table a layer pass can name is supplied: the
     /// rasterizer's bitmaps resolve at the load (9, and 10 and 12 outside a
     /// light's passes), the targets, the slots and 18 and 27 stay engine
-    /// stages for the frame, and only the HUD's own bitmap (16) is refused.
+    /// stages for the frame (16 too: the widget's bitmap, or the default texture
+    /// when the datum is -1).
     #[test]
     fn every_engine_texture_a_layer_pass_names_is_supplied() {
         let default = TagId(0xe020_0001);
@@ -2301,11 +2330,11 @@ mod selection_tests {
         assert_eq!(stage(9, sel), Ok(Stage::Bitmap { bitmap: attenuation, image: 0 }));
         assert_eq!(stage(12, sel), Ok(Stage::Bitmap { bitmap: attenuation, image: 0 }));
         assert_eq!(stage(10, sel), Ok(Stage::Bitmap { bitmap: default, image: 1 }));
-        for id in [18, 27, 24, 25, 5] {
+        for id in [16, 18, 27, 24, 25, 5] {
             assert_eq!(stage(id, sel), Ok(Stage::Engine(id)), "{id}");
         }
         assert_eq!(stage(9, Selection { targets: true, ..Selection::default() }), Err(FogRefusal::Unsupplied { pass: 0, stage: 0, id: 9 }));
-        assert_eq!(stage(16, sel), Err(FogRefusal::Unsupplied { pass: 0, stage: 0, id: 16 }));
+        assert_eq!(stage(16, Selection::default()), Err(FogRefusal::Unsupplied { pass: 0, stage: 0, id: 16 }));
     }
 
     /// The table's null entries are named panics, not refusals.
@@ -2351,6 +2380,45 @@ mod selection_tests {
         let m = &set.materials[&0];
         assert!(m.supplied.contains_key(&(None, 0)));
         assert!(m.textures(&m.groups[&None], None, 0, None).is_ok());
+    }
+
+    /// An engine stage 18, 27 or 16 the frame's words send to the default
+    /// texture is given no view: the set binds its own bitmap there, and
+    /// refuses when it has none or the id is another's.
+    #[test]
+    fn an_engine_stage_with_no_view_binds_the_default_texture() {
+        let targets = Selection { targets: true, ..Selection::default() };
+        for id in [16u8, 18, 27] {
+            let m = material(15, vec![vec![engine_pass(id)]]);
+            let pass = layer_passes_selected(&m, 15, targets).unwrap().remove(0);
+            let mut program = FogProgram::compile(&pass, &super::tests::cluster_code()).unwrap();
+            program.program.dims[0] = Some(shaders::psh::TextureDim::D2);
+            let Ok(ctx) = gfx::GfxContext::headless() else { return };
+            let world = super::tests::world();
+            let parts: super::tests::Parts =
+                super::tests::parts(&world).into_iter().filter(|((o, _), _)| matches!(o, Owner::Cluster(_))).collect();
+            let mut set = FogSet::new(&ctx.device, &ctx.queue, &world, parts, [(0, vec![program])].into(), &mut |_| None, &mut |_| None);
+            let selected = [(Owner::Cluster(0), 0)];
+            assert!(!set.has_default_texture());
+            assert!(set.supply(&ctx.device, &HashMap::new(), &selected).is_err(), "{id}: no default uploaded");
+            let image = crate::gpu::Image::solid([255; 4]);
+            set.set_default_texture(crate::gpu::texture(&ctx.device, &ctx.queue, &image, "default"));
+            set.supply(&ctx.device, &HashMap::new(), &selected).unwrap();
+            assert!(set.materials[&0].supplied.contains_key(&(None, 0)), "{id}");
+        }
+        // Another id still needs its own view.
+        let m = material(15, vec![vec![engine_pass(20)]]);
+        let pass = layer_passes_selected(&m, 15, targets).unwrap().remove(0);
+        let mut program = FogProgram::compile(&pass, &super::tests::cluster_code()).unwrap();
+        program.program.dims[0] = Some(shaders::psh::TextureDim::D2);
+        let Ok(ctx) = gfx::GfxContext::headless() else { return };
+        let world = super::tests::world();
+        let parts: super::tests::Parts =
+            super::tests::parts(&world).into_iter().filter(|((o, _), _)| matches!(o, Owner::Cluster(_))).collect();
+        let mut set = FogSet::new(&ctx.device, &ctx.queue, &world, parts, [(0, vec![program])].into(), &mut |_| None, &mut |_| None);
+        let image = crate::gpu::Image::solid([255; 4]);
+        set.set_default_texture(crate::gpu::texture(&ctx.device, &ctx.queue, &image, "default"));
+        assert!(set.supply(&ctx.device, &HashMap::new(), &[(Owner::Cluster(0), 0)]).is_err());
     }
 
     /// Every choice of one image per frame stage, up to the cap.
