@@ -185,6 +185,58 @@ fn events(h: &mut Harness<'_>) {
 }
 
 pub(super) fn cases(h: &mut Harness<'_>) {
+    for (seed, vertical) in [-3.25f32, -0.25, 0.0, 1.75, 2.0].into_iter().enumerate() {
+        h.case(0x279e40, seed as u32, |c, m| {
+            c.eax = DATA + 0x100;
+            let args = [
+                DATA, 0x0001_ffff, 7, 0.75f32.to_bits(), vertical.to_bits(),
+                0.5f32.to_bits(), DATA + 0x200, DATA + 0x300, DATA + 0x400,
+            ];
+            for (n, arg) in args.into_iter().enumerate() {
+                word(m, STACK + 4 + 4 * n as u32, arg);
+            }
+            for offset in [0, 4, 12, 16] {
+                word(m, DATA + 0x100 + offset, 1.0f32.to_bits());
+            }
+            for (offset, count) in [(8, 1), (10, 3), (20, 2), (22, 2)] {
+                half(m, DATA + 0x100 + offset, count);
+            }
+        }, |target, _, c, m| {
+            match target {
+                0x1daea0 => {
+                    assert_eq!(c.edx, DATA);
+                    c.eax = DATA + 0x500;
+                    4
+                }
+                0x1ddb40 => {
+                    word(m, c.edi, DATA + 0x700);
+                    word(m, c.edi + 4, DATA + 0x600);
+                    8
+                }
+                0x321099 | 0x320fc6 => {
+                    let lo = m.read_u32(c.esp + 4).unwrap();
+                    let hi = m.read_u32(c.esp + 8).unwrap();
+                    let input = f64::from_bits(u64::from(lo) | (u64::from(hi) << 32));
+                    let value = if target == 0x321099 { input.floor() } else { input.ceil() };
+                    let top = ((c.x87.status >> 11).wrapping_sub(1)) & 7;
+                    let result = guest_layout::entry::f80_from_f32(value as f32);
+                    c.x87.status = (c.x87.status & !(7 << 11)) | (top << 11);
+                    c.x87.st[top as usize] = result;
+                    c.x87.tag = (c.x87.tag & !(3 << (2 * top)))
+                        | (guest_layout::entry::x87_tag(result) << (2 * top));
+                    0
+                }
+                0x2798a0 => {
+                    assert_eq!(m.read_u32(c.esp + 4), Some(DATA));
+                    assert_eq!(m.read_u32(c.esp + 8), Some(DATA + 0x500));
+                    assert_eq!(m.read_u32(c.esi), Some(DATA + 0x700));
+                    40
+                }
+                _ => panic!("unexpected positional sampler call {target:#x}"),
+            }
+        });
+    }
+
     for (seed, fraction) in [-1.0f32, 0.25, 2.0, f32::NAN].into_iter().enumerate() {
         h.case(0x27a060, seed as u32, |c, m| {
             c.eax = DATA;
