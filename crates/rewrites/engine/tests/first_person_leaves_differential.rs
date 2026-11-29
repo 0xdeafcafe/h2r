@@ -11,11 +11,32 @@
 //!   directions.
 //! - `timer_time_matches_lifted`: `0x001d9430(timer)` against
 //!   [`sim_players::seats::first_person::PoseBlend::time`].
+//! - `zoom_allowed_matches_lifted`, `zoom_next_matches_lifted`: the action
+//!   builder's zoom leaves `0xc85c0` and `0xc8960` (with `0xe6fe0`,
+//!   `0x100880`, `0x101010`) on random worlds of objects against
+//!   `engine::sim_seats::builder::{zoom_permitted, next_zoom}`.
+//! - `dialog_test_matches_lifted`: the dialog test `0x148fff` (with
+//!   `0x1910b8`, `0x1473b6`, `0x235276`) on random dialog blocks against
+//!   `engine::sim_seats::builder::dialog_blocked`.
+//!
+//! - `channel_event_matches_lifted`, `tag_event_matches_lifted` and
+//!   `state_event_matches_lifted`: the slot events `0x166992`, `0x16e5e0` and
+//!   `0x1776e0` ([`engine::players_phases::events`]) over seeded blocks,
+//!   objects, tags and datum arrays. Each guest call they still make is
+//!   stubbed on both sides (the stub answers from the case's seed); the call
+//!   sequence (target, the registers the port sets, the stack words) and
+//!   every byte of RAM below the dead stack must agree.
+//! - `command_validator_matches_lifted`: the camera command validator
+//!   `0x00172520` against [`sim_players::seats::command::validate`].
 //!
 //! Needs the user's XBE (`H2_XBE`, or `disc/default.xbe`); skipped without it.
 #![cfg(feature = "differential")]
 
-use guest_layout::entry;
+use std::sync::{Arc, Mutex};
+
+use engine::players_phases::events;
+use guest_layout::entry::{self, Cx, EntryFuture, GuestCall, Regs, Step};
+use guest_layout::memory::FlatMemory as NativeMemory;
 use ir::interp::{Cpu, FlatMemory, Flow};
 use lifted::Code;
 use sim_players::seats::crt;
@@ -230,4 +251,1196 @@ fn timer_time_matches_lifted() {
         let got = cpu.xmm[0] as u32;
         assert_eq!(got, state.time(dt).to_bits(), "{old:?}");
     }
+}
+
+// The animation graph's clip resolution (`engine::graph_clips`) against
+// `1daea0`, `1dafc0`, `1dd630` and `1cb3b0`. The guest's preload `1dd9d0`
+// returns at once when `[510c20]` is 0, so the lifted side runs it whole; the
+// Rust side's preload is the one guest call, answered by a stub that
+// records it.
+mod graph_clips {
+    use super::*;
+    use engine::graph_clips::{self as clips, PRELOAD};
+    use guest_layout::memory::GuestMemory;
+    use guest_layout::testing::FakeGuest;
+
+    const TAGS: u32 = 0x0078_2000;
+    /// Graph 0, graph 1 (tag ids 0 and 1), each with its elements and slots.
+    const G0: u32 = 0x0078_3000;
+    const G1: u32 = 0x0078_6000;
+    const E0: u32 = 0x0078_4000;
+    const E1: u32 = 0x0078_7000;
+    const SLOTS: u32 = 0x0078_5000;
+    const STREAMS: u32 = 0x0078_8000;
+    const MANAGER: u32 = 0x0078_9000;
+    const OUT: u32 = 0x0078_a000;
+
+    /// An element: weight, alias, next variant.
+    fn element(mem: &mut FlatMemory, base: u32, index: u32, weight: f32, alias: u16, next: u16) {
+        let at = base + index * 0x6c;
+        put(mem, at + 0x1c, &weight.to_le_bytes());
+        put(mem, at + 0x30, &alias.to_le_bytes());
+        put(mem, at + 0x32, &next.to_le_bytes());
+    }
+
+    /// The tag table, the two graphs, the manager, the streams, and the
+    /// preload's switches off.
+    fn world(ram: &FlatMemory, seeds: [u32; 2], manager_flags: u8) -> FlatMemory {
+        let mut mem = ram.clone();
+        put(&mut mem, 0x004e_3b44, &TAGS.to_le_bytes());
+        put(&mut mem, TAGS + 8, &G0.to_le_bytes());
+        put(&mut mem, TAGS + 0x10 + 8, &G1.to_le_bytes());
+        for (graph, elements, count) in [(G0, E0, 2u32), (G1, E1, 0)] {
+            put(&mut mem, graph + 0x30, &elements.to_le_bytes());
+            put(&mut mem, graph + 0x4c, &count.to_le_bytes());
+            put(&mut mem, graph + 0x50, &SLOTS.to_le_bytes());
+        }
+        // Slot 0 of graph 0 has graph 1 as its parent; slot 1 has none.
+        put(&mut mem, SLOTS + 4, &1u32.to_le_bytes());
+        put(&mut mem, SLOTS + 0x20 + 4, &u32::MAX.to_le_bytes());
+        for base in [E0, E1] {
+            // Half a chance, then a chain, an alias and a sure thing.
+            element(&mut mem, base, 0, 0.5, 0xffff, 1);
+            element(&mut mem, base, 1, 0.25, 0xffff, 2);
+            element(&mut mem, base, 2, 1.0, 0xffff, 0xffff);
+            element(&mut mem, base, 3, 2.0, 0, 0xffff);
+            element(&mut mem, base, 4, f32::NAN, 2, 1);
+        }
+        put(&mut mem, 0x004e_7408, &STREAMS.to_le_bytes());
+        put(&mut mem, STREAMS, &seeds[0].to_le_bytes());
+        put(&mut mem, STREAMS + 4, &seeds[1].to_le_bytes());
+        put(&mut mem, 0x0051_0c20, &[0, 0]);
+        // The manager: its graph tag handle at `+0x68`, flags at `+0x6c`.
+        put(&mut mem, MANAGER + 0x68, &0u32.to_le_bytes());
+        put(&mut mem, MANAGER + 0x6c, &[manager_flags]);
+        mem
+    }
+
+    fn fake(mem: &FlatMemory) -> FakeGuest {
+        let mut guest = FakeGuest::new();
+        guest.put(0, &mem.bytes);
+        guest
+    }
+
+    fn clips_to_try() -> Vec<u32> {
+        clips_in(&[0xffff, 0, 1, 5, 0xfffe])
+    }
+
+    /// The clips whose slots are in `slots`, element halves from none to past the array.
+    fn clips_in(slots: &[u32]) -> Vec<u32> {
+        let mut v = Vec::new();
+        for element in [0xffffu32, 0, 1, 2, 3, 4, 7] {
+            for &slot in slots {
+                v.push(element << 16 | slot);
+            }
+        }
+        v
+    }
+
+    #[test]
+    fn element_of_matches_lifted() {
+        let Some(ram) = image_ram() else {
+            eprintln!("SKIPPED element_of_matches_lifted: no XBE (set H2_XBE)");
+            return;
+        };
+        let mem = world(&ram, [1, 2], 0);
+        let guest = fake(&mem);
+        for clip in clips_to_try() {
+            let mut lifted = mem.clone();
+            let cpu = lifted_call(0x001d_aea0, &mut lifted, &[clip], |cpu| cpu.gpr[2] = G0);
+            assert_eq!(cpu.gpr[4], STACK + 8, "ret 4");
+            let ours = clips::element_of(&guest, G0, clip);
+            match ours {
+                Ok(e) => assert_eq!(cpu.gpr[0], e, "clip {clip:#010x}"),
+                Err(f) => panic!("clip {clip:#010x}: lifted {:#x}, ours faulted at {:#x}", cpu.gpr[0], f.addr),
+            }
+        }
+    }
+
+    #[test]
+    fn parent_graph_matches_lifted() {
+        let Some(ram) = image_ram() else {
+            eprintln!("SKIPPED parent_graph_matches_lifted: no XBE (set H2_XBE)");
+            return;
+        };
+        let mem = world(&ram, [1, 2], 0);
+        let guest = fake(&mem);
+        for slot in [-1i32, 0, 1, 2, 5, 100] {
+            let mut lifted = mem.clone();
+            let cpu = lifted_call(0x001d_afc0, &mut lifted, &[], |cpu| {
+                cpu.gpr[1] = slot as u32;
+                cpu.gpr[2] = G0;
+            });
+            assert_eq!(cpu.gpr[0], clips::parent_graph(&guest, G0, slot).unwrap(), "slot {slot}");
+        }
+    }
+
+    /// `1dd630(graph, out, clip, stream)` against `choose_variant`, over
+    /// seeds, both streams and every clip.
+    #[test]
+    fn choose_variant_matches_lifted() {
+        let Some(ram) = image_ram() else {
+            eprintln!("SKIPPED choose_variant_matches_lifted: no XBE (set H2_XBE)");
+            return;
+        };
+        let mut checked = 0;
+        for seeds in [[0u32, 0], [1, 2], [0x1234_5678, 0x9abc_def0], [u32::MAX, 0x8000_0000]] {
+            for stream in [false, true] {
+                for clip in clips_in(&[0xffff, 0]) {
+                    let mem = world(&ram, seeds, 0);
+                    let mut lifted = mem.clone();
+                    let cpu = lifted_call(0x001d_d630, &mut lifted, &[G0, OUT, clip, u32::from(stream)], |_| {});
+                    assert_eq!(cpu.gpr[4], STACK + 0x14, "ret 0x10");
+                    let want = lifted.read_u32(OUT).unwrap();
+                    let run = entry::testing::run(
+                        &|cx| {
+                            Box::pin(async move {
+                                let r = clips::choose_variant(&cx, 0x40, G0, clip, stream).await?;
+                                Ok(entry::Ret::new(r, 0))
+                            })
+                        },
+                        fake(&mem),
+                        entry::Regs { esp: STACK, ..Default::default() },
+                        |call, _| {
+                            assert_eq!(call.target, PRELOAD);
+                            assert_eq!(call.edx, Some(G0));
+                            entry::Regs::default()
+                        },
+                    );
+                    let got = run.result.expect("ours returned").eax;
+                    let why = format!("clip {clip:#010x} stream {stream} seeds {seeds:x?}");
+                    assert_eq!(got, want, "{why}");
+                    for at in [STREAMS, STREAMS + 4] {
+                        assert_eq!(run.guest.u32(at).unwrap(), lifted.read_u32(at).unwrap(), "{why}: stream {at:#x}");
+                    }
+                    checked += 1;
+                }
+            }
+        }
+        assert!(checked >= 4 * 2 * 14, "{checked}");
+    }
+
+    /// `1cb3b0(edi manager, esi out; clip)` against `remap_clip`: the
+    /// manager's two stream bits, an unloaded graph and a clip with nothing.
+    #[test]
+    fn remap_clip_matches_lifted() {
+        let Some(ram) = image_ram() else {
+            eprintln!("SKIPPED remap_clip_matches_lifted: no XBE (set H2_XBE)");
+            return;
+        };
+        for flags in [0u8, 2, 3] {
+            for handle_loaded in [true, false] {
+                for clip in clips_in(&[0xffff, 0]) {
+                    let mut mem = world(&ram, [0x0bad_f00d, 0x1357_9bdf], flags);
+                    if !handle_loaded {
+                        // Tag 5's entry is 0: no graph.
+                        put(&mut mem, MANAGER + 0x68, &5u32.to_le_bytes());
+                    }
+                    let mut lifted = mem.clone();
+                    let cpu = lifted_call(0x001c_b3b0, &mut lifted, &[clip], |cpu| {
+                        cpu.gpr[6] = OUT;
+                        cpu.gpr[7] = MANAGER;
+                    });
+                    assert_eq!(cpu.gpr[0], OUT, "returns the out pointer");
+                    let want = lifted.read_u32(OUT).unwrap();
+                    let run = entry::testing::run(
+                        &|cx| {
+                            Box::pin(async move {
+                                let r = clips::remap_clip(&cx, 0x40, MANAGER, clip).await?;
+                                Ok(entry::Ret::new(r, 0))
+                            })
+                        },
+                        fake(&mem),
+                        entry::Regs { esp: STACK, ..Default::default() },
+                        |call, _| {
+                            assert_eq!(call.target, PRELOAD);
+                            entry::Regs::default()
+                        },
+                    );
+                    let got = run.result.expect("ours returned").eax;
+                    let why = format!("clip {clip:#010x} flags {flags} loaded {handle_loaded}");
+                    assert_eq!(got, want, "{why}");
+                    for at in [STREAMS, STREAMS + 4] {
+                        assert_eq!(run.guest.u32(at).unwrap(), lifted.read_u32(at).unwrap(), "{why}: stream {at:#x}");
+                    }
+                }
+            }
+        }
+    }
+}
+
+// The event dispatcher `0x1c7450` and the first-person slot callback
+// `0x166d50` (`0x166cd1`) against their lifted bodies. The lifted side
+// intercepts the calls it makes outside the function: the callback `ebx`
+// (a fake address; the Rust side answers the same call through the hook of
+// `entry::testing::run`) and the sound start `0x189060`.
+mod dispatcher {
+    use super::*;
+    use engine::animation_manager::dispatch_events;
+    use engine::players_phases::slot::SOUND_START;
+    use guest_layout::memory::GuestMemory;
+    use guest_layout::testing::FakeGuest;
+
+    const FAKE: u32 = 0x0600_0000;
+    const OWNER: u32 = 0x0078_3000;
+    const ELEMENT: u32 = 0x0078_5000;
+    const T1: u32 = 0x0078_5100;
+    const T2: u32 = 0x0078_5200;
+    const T3: u32 = 0x0078_5300;
+    const R2: u32 = 0x0078_4000;
+    const R3: u32 = 0x0078_4800;
+
+    /// `lifted_call` that hands each call the function makes to `hook`
+    /// first: the hook answers one by popping its frame and setting `eip`
+    /// to the continuation.
+    fn lifted_hooked(
+        entry: u32,
+        mem: &mut FlatMemory,
+        args: &[u32],
+        setup: impl FnOnce(&mut Cpu),
+        mut hook: impl FnMut(&mut Cpu, &mut FlatMemory, u32, u32),
+    ) -> Cpu {
+        let image = lifted::image::Image::get().expect("image");
+        let mut code = image.original();
+        code.prime(entry);
+        put(mem, STACK, &EXIT.to_le_bytes());
+        for (i, a) in args.iter().enumerate() {
+            put(mem, STACK + 4 + 4 * i as u32, &a.to_le_bytes());
+        }
+        let mut cpu = Cpu { eip: entry, eflags: 0x2, mxcsr: 0x1f80, ..Default::default() };
+        cpu.gpr[4] = STACK;
+        cpu.x87.control = 0x027f;
+        setup(&mut cpu);
+        for _ in 0..2_000_000 {
+            if cpu.eip == EXIT {
+                return cpu;
+            }
+            match lifted::code::step(&mut code, &mut cpu, mem).unwrap_or_else(|e| panic!("{e}")) {
+                Flow::Return { target } if target == EXIT => return cpu,
+                Flow::Call { target, continuation } => hook(&mut cpu, mem, target, continuation),
+                _ => {}
+            }
+        }
+        panic!("{entry:#x} did not return");
+    }
+
+    fn word(mem: &FlatMemory, at: u32) -> u32 {
+        mem.read_u32(at).unwrap()
+    }
+
+    fn fake(mem: &FlatMemory) -> FakeGuest {
+        let mut guest = FakeGuest::new();
+        guest.put(0, &mem.bytes);
+        guest
+    }
+
+    /// The owner's two record tables, the element's three event tables.
+    fn world(ram: &FlatMemory, flags: [u16; 3], values: [u32; 3]) -> FlatMemory {
+        let mut mem = ram.clone();
+        put(&mut mem, OWNER + 0x18, &R2.to_le_bytes());
+        put(&mut mem, OWNER + 0x20, &R3.to_le_bytes());
+        // Table 1: kinds and frames, one at the range's edge and one below it.
+        let t1: [(i16, i16); 6] = [(0, 0), (1, 2), (2, 5), (17, 9), (-1, 3), (32, -2)];
+        put(&mut mem, ELEMENT + 0x4c, &(t1.len() as u32).to_le_bytes());
+        put(&mut mem, ELEMENT + 0x50, &T1.to_le_bytes());
+        for (i, (kind, frame)) in t1.into_iter().enumerate() {
+            put(&mut mem, T1 + 4 * i as u32, &kind.to_le_bytes());
+            put(&mut mem, T1 + 4 * i as u32 + 2, &frame.to_le_bytes());
+        }
+        // Table 2: record indices, frames, a value word. Table 3: the same without a value.
+        let t2: [(u16, i16, u32); 5] = [(0, 1, 0x11), (1, 4, 0x22), (0xffff, 5, 0x33), (2, 6, 0x44), (3, 0, 0x55)];
+        put(&mut mem, ELEMENT + 0x54, &(t2.len() as u32).to_le_bytes());
+        put(&mut mem, ELEMENT + 0x58, &T2.to_le_bytes());
+        put(&mut mem, ELEMENT + 0x5c, &(t2.len() as u32).to_le_bytes());
+        put(&mut mem, ELEMENT + 0x60, &T3.to_le_bytes());
+        for (i, (index, frame, value)) in t2.into_iter().enumerate() {
+            put(&mut mem, T2 + 8 * i as u32, &index.to_le_bytes());
+            put(&mut mem, T2 + 8 * i as u32 + 2, &frame.to_le_bytes());
+            put(&mut mem, T2 + 8 * i as u32 + 4, &value.to_le_bytes());
+            put(&mut mem, T3 + 4 * i as u32, &index.to_le_bytes());
+            put(&mut mem, T3 + 4 * i as u32 + 2, &frame.to_le_bytes());
+        }
+        for (table, flag) in [(R2, flags[0]), (R3, flags[1])] {
+            for i in 0..4u32 {
+                let value = if i == 2 { u32::MAX } else { values[(i % 3) as usize] };
+                put(&mut mem, table + 12 * i + 4, &value.to_le_bytes());
+                // Each record carries the flag set rotated by its index.
+                put(&mut mem, table + 12 * i + 8, &(flag.rotate_left(i) | (flags[2] & 0xff)).to_le_bytes());
+            }
+        }
+        mem
+    }
+
+    #[test]
+    fn dispatcher_matches_lifted() {
+        let Some(ram) = image_ram() else {
+            eprintln!("SKIPPED dispatcher_matches_lifted: no XBE (set H2_XBE)");
+            return;
+        };
+        let ranges: [(f32, f32); 7] =
+            [(0.0, 10.0), (10.0, 0.0), (2.0, 2.0), (-1.5, 4.5), (4.5, -1.5), (f32::NAN, 5.0), (1.0, f32::NAN)];
+        let playbacks = [0u32, 0x80, 0x100, 0x200, 0x2000, 0x1000, 0x3000, 0x3380, 0x2100];
+        let mut checked = 0;
+        for flags in [[0u16, 0, 0], [0x2, 0x4, 0], [0x10, 0x20, 0], [0x30, 0x16, 0x4], [0x1, 0x8, 0x2]] {
+            for values in [[1u32, 2, 3], [0xffff_ffff, 5, 6]] {
+                for &(start, end) in &ranges {
+                    for &playback in &playbacks {
+                        for callback in [FAKE, 0] {
+                            let mem = world(&ram, flags, values);
+                            let why = format!(
+                                "flags {flags:x?} values {values:x?} range {start}..{end} playback {playback:#x} callback {callback:#x}"
+                            );
+                            let mut want_log: Vec<[u32; 7]> = Vec::new();
+                            let mut lifted = mem.clone();
+                            let cpu = lifted_hooked(
+                                0x001c_7450,
+                                &mut lifted,
+                                &[OWNER, ELEMENT, playback, start.to_bits(), end.to_bits(), 0xc0de],
+                                |cpu| cpu.gpr[3] = callback,
+                                |cpu, mem, target, continuation| {
+                                    if target != FAKE {
+                                        return;
+                                    }
+                                    let sp = cpu.gpr[4];
+                                    let a = |i: u32| word(mem, sp + 4 + 4 * i);
+                                    let event = a(2);
+                                    want_log.push([
+                                        a(0),
+                                        a(1),
+                                        word(mem, event),
+                                        word(mem, event + 4),
+                                        word(mem, event + 8),
+                                        word(mem, event + 0xc),
+                                        word(mem, event + 0x10),
+                                    ]);
+                                    cpu.gpr[4] = sp + 4 + 12;
+                                    cpu.eip = continuation;
+                                },
+                            );
+                            assert_eq!(cpu.gpr[4], STACK + 0x1c, "ret 0x18: {why}");
+                            let mut got_log: Vec<[u32; 7]> = Vec::new();
+                            let run = entry::testing::run(
+                                &|cx| {
+                                    Box::pin(async move {
+                                        let r = dispatch_events(
+                                            &cx,
+                                            0x40,
+                                            callback,
+                                            OWNER,
+                                            ELEMENT,
+                                            playback,
+                                            start.to_bits(),
+                                            end.to_bits(),
+                                            0xc0de,
+                                        )
+                                        .await?;
+                                        Ok(entry::Ret::new(u32::from(r), 0))
+                                    })
+                                },
+                                fake(&mem),
+                                entry::Regs { esp: STACK, ..Default::default() },
+                                |call, g| {
+                                    assert_eq!(call.target, FAKE, "{why}");
+                                    assert_eq!(call.ebx, Some(FAKE));
+                                    let a = |i: usize| call.args[i];
+                                    let event = a(2);
+                                    got_log.push([
+                                        a(0),
+                                        a(1),
+                                        g.u32(event).unwrap(),
+                                        g.u32(event + 4).unwrap(),
+                                        g.u32(event + 8).unwrap(),
+                                        g.u32(event + 0xc).unwrap(),
+                                        g.u32(event + 0x10).unwrap(),
+                                    ]);
+                                    entry::Regs::default()
+                                },
+                            );
+                            let mask = run.result.expect("ours returned").eax;
+                            assert_eq!(mask, cpu.gpr[0] & 0xffff, "mask: {why}");
+                            assert_eq!(got_log, want_log, "events: {why}");
+                            checked += 1;
+                        }
+                    }
+                }
+            }
+        }
+        assert!(checked >= 1200, "{checked}");
+    }
+
+    /// `166d50(user, frame, event)` (slot 0) and `166d62` (slot 1) against
+    /// `slot::event_callback`: the kind and sound gates, the camera mode and
+    /// the event's flag, and the sound start's registers and arguments.
+    #[test]
+    fn slot_callback_matches_lifted() {
+        use engine::players_phases::{finish::CALLBACKS, slot::event_callback};
+
+        let Some(ram) = image_ram() else {
+            eprintln!("SKIPPED slot_callback_matches_lifted: no XBE (set H2_XBE)");
+            return;
+        };
+        const BLOCKS: u32 = 0x0079_0000;
+        const EVENT: u32 = 0x0078_a000;
+        const POSITION: u32 = 0x0078_b000;
+        const ORIENTATION: u32 = 0x0078_b100;
+        const HANDLE: u32 = 0x1234_5678;
+        let mut checked = 0;
+        for user in [0u32, 1, 3] {
+            for (slot, &callback) in CALLBACKS.iter().enumerate() {
+                for kind in [0u16, 1, 2] {
+                    for sound in [u32::MAX, 0x0a0b_0c0d] {
+                        for flags in [0u32, 8, 7] {
+                            // The camera: a first-person kind that is not blended (mode 0), or another (mode 3).
+                            for other in [false, true] {
+                                let mut mem = ram.clone();
+                                put(&mut mem, 0x004e_9bc8, &BLOCKS.to_le_bytes());
+                                let camera = 0x004e_8c44 + user * 0x140;
+                                let director = if other { 0x0016_c840u32 } else { 0x0023_c110 };
+                                put(&mut mem, camera + 0xc, &director.to_le_bytes());
+                                // The first-person kind's float equals `[45dbd8]`.
+                                let same = word(&mem, 0x0045_dbd8);
+                                put(&mut mem, camera + 4, &same.to_le_bytes());
+                                put(&mut mem, 0x0046_87a8, &POSITION.to_le_bytes());
+                                put(&mut mem, 0x0046_8788, &ORIENTATION.to_le_bytes());
+                                let s = BLOCKS + user * 0x20cc + 0xc + slot as u32 * 0x1010;
+                                put(&mut mem, s + 4, &0x0400_0abcu32.to_le_bytes());
+                                put(&mut mem, s + 0x84, &0xdead_beefu32.to_le_bytes());
+                                put(&mut mem, s + 0x1008, &u32::MAX.to_le_bytes());
+                                put(&mut mem, s + 0x100c, &[0xaa, 0xbb]);
+                                put(&mut mem, EVENT, &kind.to_le_bytes());
+                                put(&mut mem, EVENT + 4, &sound.to_le_bytes());
+                                put(&mut mem, EVENT + 0xc, &flags.to_le_bytes());
+                                let why = format!(
+                                    "user {user} slot {slot} kind {kind} sound {sound:#x} flags {flags} other camera {other}"
+                                );
+                                let mut want_calls: Vec<[u32; 6]> = Vec::new();
+                                let mut lifted = mem.clone();
+                                lifted_hooked(
+                                    callback,
+                                    &mut lifted,
+                                    &[user, 0x3f00_0000, EVENT],
+                                    |_| {},
+                                    |cpu, mem, target, continuation| {
+                                        if target != SOUND_START {
+                                            return;
+                                        }
+                                        let sp = cpu.gpr[4];
+                                        let a = |i: u32| word(mem, sp + 4 + 4 * i);
+                                        want_calls.push([cpu.gpr[0], cpu.gpr[1], cpu.gpr[3], a(0), a(1), a(2)]);
+                                        cpu.gpr[0] = HANDLE;
+                                        cpu.gpr[4] = sp + 4 + 12;
+                                        cpu.eip = continuation;
+                                    },
+                                );
+                                let mut got_calls: Vec<[u32; 6]> = Vec::new();
+                                let run = entry::testing::run(
+                                    &|cx| {
+                                        Box::pin(async move {
+                                            event_callback(&cx, 0x40, slot as u32, user, EVENT).await?;
+                                            Ok(entry::Ret::new(0, 0))
+                                        })
+                                    },
+                                    fake(&mem),
+                                    entry::Regs { esp: STACK, ..Default::default() },
+                                    |call, _| {
+                                        assert_eq!(call.target, SOUND_START, "{why}");
+                                        got_calls.push([
+                                            call.eax.unwrap(),
+                                            call.ecx.unwrap(),
+                                            call.ebx.unwrap(),
+                                            call.args[0],
+                                            call.args[1],
+                                            call.args[2],
+                                        ]);
+                                        entry::Regs { eax: HANDLE, ..Default::default() }
+                                    },
+                                );
+                                run.result.expect("ours returned");
+                                assert_eq!(got_calls, want_calls, "sound start: {why}");
+                                for at in [s + 0x1008, s + 0x100c] {
+                                    assert_eq!(run.guest.u32(at).unwrap(), word(&lifted, at), "{at:#x}: {why}");
+                                }
+                                checked += 1;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert_eq!(checked, 3 * 2 * 3 * 2 * 3 * 2);
+    }
+}
+// The slot events.
+
+mod events_world {
+    use super::*;
+
+    /// What each stubbed guest function pops (its `ret` bytes, in words).
+    const STUBS: [(u32, usize); 13] = [
+        (0x1cd070, 5),
+        (0x126360, 0),
+        (0x178360, 4),
+        (0x16ba40, 0),
+        (0x12cc10, 0),
+        (0x16ea60, 1),
+        (0x16e950, 1),
+        (0x12dcb0, 0),
+        (0x16e770, 0),
+        (0x16e890, 0),
+        (0x16e8f0, 0),
+        (0x16e7b0, 1),
+        (0x16e820, 1),
+    ];
+
+    pub struct Xs(pub u32);
+    impl Xs {
+        pub fn next(&mut self) -> u32 {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 17;
+            self.0 ^= self.0 << 5;
+            self.0
+        }
+        pub fn pick<T: Copy>(&mut self, of: &[T]) -> T {
+            of[self.next() as usize % of.len()]
+        }
+    }
+
+    pub fn w32(b: &mut [u8], at: u32, v: u32) {
+        b[at as usize..at as usize + 4].copy_from_slice(&v.to_le_bytes());
+    }
+    pub fn w16(b: &mut [u8], at: u32, v: u16) {
+        b[at as usize..at as usize + 2].copy_from_slice(&v.to_le_bytes());
+    }
+
+    pub const BLOCK_PTR: u32 = 0x004e_9bc8;
+    pub const PALETTES: u32 = 0x004e_9bc4;
+    pub const OBJECTS: u32 = 0x004e_0300;
+    pub const TAGS: u32 = 0x004e_3b44;
+    pub const ARRAY: u32 = 0x004e_a93c;
+    pub const LINKS: u32 = 0x004e_a938;
+    pub const F: u32 = 0x0060_0000;
+    pub const OBJ_HDR: u32 = 0x0061_0000;
+    pub const OBJ_DATA: u32 = 0x0061_1000;
+    pub const UNIT_OBJ: u32 = 0x0061_9000;
+    pub const WEAPON_OBJ: u32 = 0x0061_a000;
+    pub const TAG_TABLE: u32 = 0x0062_0000;
+    pub const DEFS: u32 = 0x0062_8000;
+    pub const CLOCK_REC: u32 = 0x0063_0000;
+    pub const PALETTE_AT: u32 = 0x0064_0000;
+    pub const ARRAY_HDR: u32 = 0x0065_0000;
+    pub const ARRAY_BITS: u32 = 0x0065_0800;
+    pub const ARRAY_DATA: u32 = 0x0065_1000;
+    pub const LINK_HDR: u32 = 0x0066_0000;
+    pub const LINK_DATA: u32 = 0x0066_1000;
+    pub const LIST: u32 = 0x0067_0000;
+    pub const AUX: u32 = 0x0068_0000;
+    /// The unit handle (object slot 2) and the weapon's (slot 3).
+    pub const UNIT: u32 = 0x8001_0002;
+    pub const WEAPON: u32 = 0x8002_0003;
+
+    pub fn def(tag: u32) -> u32 {
+        DEFS + (tag - 6) * 0x400
+    }
+
+    /// The tables every event reads: the block, the objects, the tags, the
+    /// clock and the palettes.
+    pub fn world(b: &mut [u8], r: &mut Xs) {
+        w32(b, 0x0051_0c54, CLOCK_REC);
+        w16(b, CLOCK_REC + 2, 30);
+        w32(b, CLOCK_REC + 4, (1.0f32 / 30.0).to_bits());
+        w32(b, BLOCK_PTR, F);
+        w32(b, PALETTES, PALETTE_AT);
+        w32(b, OBJECTS, OBJ_HDR);
+        w32(b, OBJ_HDR + 0x44, OBJ_DATA);
+        w32(b, OBJ_DATA + 2 * 12 + 8, UNIT_OBJ);
+        w32(b, OBJ_DATA + 3 * 12 + 8, WEAPON_OBJ);
+        b[(UNIT_OBJ + 0x212) as usize] = r.pick(&[0, 0xff, 1]);
+        b[(UNIT_OBJ + 0x213) as usize] = r.pick(&[0, 0xff, 2]);
+        w32(b, TAGS, TAG_TABLE);
+        for t in 6..10u32 {
+            w32(b, TAG_TABLE + 8 + 16 * t, def(t));
+            w32(b, def(t) + 0x12c, r.pick(&[0, 1 << 17, u32::MAX, 0x1_0000]));
+            w32(b, def(t) + 0x48, AUX);
+            w32(b, def(t) + 0xa0, AUX + 0x1000);
+        }
+        w32(b, WEAPON_OBJ, r.pick(&[6, 7, 8, 9]) | 0x8000_0000);
+    }
+
+    #[derive(Debug)]
+    pub struct Seen {
+        pub target: u32,
+        pub regs: [u32; 8],
+        pub args: Vec<u32>,
+    }
+
+    /// The lifted function at `entry_at` run to its return on a copy of
+    /// `bytes` (stack `[EXIT, args..]`, registers from `regs` as `(index,
+    /// value)`); the calls in [`STUBS`] are answered by `stub` and recorded.
+    pub fn lifted(
+        entry_at: u32,
+        bytes: &[u8],
+        args: &[u32],
+        regs: &[(usize, u32)],
+        stub: &dyn Fn(u32) -> u32,
+    ) -> (Cpu, Vec<Seen>, Vec<u8>) {
+        let image = lifted::image::Image::get().expect("image");
+        let mut code = image.original();
+        code.prime(entry_at);
+        let mut mem = image.ram.clone();
+        mem.bytes = bytes.to_vec();
+        put(&mut mem, STACK, &EXIT.to_le_bytes());
+        for (i, a) in args.iter().enumerate() {
+            put(&mut mem, STACK + 4 + 4 * i as u32, &a.to_le_bytes());
+        }
+        let mut cpu = Cpu { eip: entry_at, eflags: 0x2, mxcsr: 0x1f80, ..Default::default() };
+        cpu.gpr[4] = STACK;
+        cpu.x87.control = 0x027f;
+        for &(i, v) in regs {
+            cpu.gpr[i] = v;
+        }
+        let mut seen = Vec::new();
+        for _ in 0..5_000_000 {
+            match lifted::code::step(&mut code, &mut cpu, &mut mem).unwrap_or_else(|e| panic!("{e}")) {
+                Flow::Return { target } if target == EXIT => return (cpu, seen, mem.bytes),
+                Flow::Call { target, continuation } => {
+                    if let Some(&(_, pops)) = STUBS.iter().find(|(t, _)| *t == target) {
+                        let sp = cpu.gpr[4];
+                        let word = |n: u32| {
+                            u32::from_le_bytes(mem.bytes[(sp + 4 + 4 * n) as usize..][..4].try_into().unwrap())
+                        };
+                        seen.push(Seen {
+                            target,
+                            regs: [0, 1, 2, 3, 4, 5, 6, 7].map(|i| cpu.gpr[i]),
+                            args: (0..pops as u32).map(word).collect(),
+                        });
+                        cpu.gpr[0] = stub(target);
+                        cpu.gpr[4] += 4 + 4 * pops as u32;
+                        cpu.eip = continuation;
+                    }
+                }
+                _ => {}
+            }
+        }
+        panic!("{entry_at:#x} did not return");
+    }
+
+    /// The port run on a copy of `bytes`, its guest calls answered by
+    /// `stub`: the calls, the RAM at the end and the port's `bool`.
+    pub fn native<F2>(bytes: &[u8], stub: &dyn Fn(u32) -> u32, run: F2) -> (Vec<GuestCall>, Vec<u8>, bool)
+    where
+        F2: Fn(Cx) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<bool, entry::EntryError>> + Send>>,
+    {
+        let mem = Arc::new(Mutex::new(NativeMemory { base: 0, bytes: bytes.to_vec() }));
+        let cx = Cx::new(Arc::clone(&mem), Regs { esp: STACK, ..Default::default() });
+        let out = Arc::new(Mutex::new(None));
+        let slot = Arc::clone(&out);
+        let inner = run(cx.clone());
+        let mut body: EntryFuture = Box::pin(async move {
+            let ok = inner.await?;
+            *slot.lock().unwrap() = Some(ok);
+            Ok(entry::Ret::new(0, 0))
+        });
+        let mut calls = Vec::new();
+        loop {
+            match entry::poll(&mut body, &cx) {
+                Step::Done(r) => {
+                    r.unwrap_or_else(|e| panic!("the port failed: {e:?}"));
+                    break;
+                }
+                Step::Call(call) => {
+                    let eax = stub(call.target);
+                    calls.push(call);
+                    entry::resume(&cx, Regs { eax, ..Default::default() });
+                }
+            }
+        }
+        drop(body);
+        let bytes = mem.lock().unwrap().bytes.clone();
+        let ok = out.lock().unwrap().expect("the port returned");
+        (calls, bytes, ok)
+    }
+
+    /// The two runs agree: the calls (the registers the port sets and the
+    /// stack words) and every byte below the dead stack.
+    pub fn agree(why: &str, lifted: (&[Seen], &[u8]), native: (&[GuestCall], &[u8])) {
+        let (seen, a) = lifted;
+        let (calls, b) = native;
+        let targets: Vec<u32> = seen.iter().map(|c| c.target).collect();
+        let rust: Vec<u32> = calls.iter().map(|c| c.target).collect();
+        assert_eq!(targets, rust, "{why}: the calls");
+        for (l, r) in seen.iter().zip(calls) {
+            assert_eq!(l.args, r.args, "{why}: {:#x}'s stack words", l.target);
+            for (i, set) in [r.eax, r.ecx, r.edx, r.ebx, None, None, r.esi, r.edi].into_iter().enumerate() {
+                if let Some(v) = set {
+                    assert_eq!(l.regs[i], v, "{why}: {:#x} register {i}", l.target);
+                }
+            }
+        }
+        let end = STACK as usize - 0x1000;
+        let different = a[..end].iter().zip(&b[..end]).position(|(x, y)| x != y);
+        assert_eq!(different, None, "{why}: RAM differs");
+    }
+}
+
+#[test]
+fn channel_event_matches_lifted() {
+    use engine::players_phases::slot::CHANNEL_EVENT;
+    use events_world::*;
+    let Some(ram) = image_ram() else {
+        eprintln!("SKIPPED channel_event_matches_lifted: no XBE (set H2_XBE)");
+        return;
+    };
+    let events_set: [u32; 36] = [
+        0x0500_0024, 0x0600_0006, 0x0800_0063, 0x0900_0062, 0x1000_006e, u32::MAX, 0x0b00_05b1, 0x0900_006a,
+        0x0900_006b, 0x0900_006c, 0x0500_000a, 0x0600_0005, 0x0600_0007, 0x0600_0008, 0x0a00_0066, 0x0b00_0065,
+        0x0b00_0064, 0x0c00_0064, 0x0c00_0073, 0x0c00_05ae, 0x0c00_0075, 0x0c00_0076, 0x0c00_0077, 0x0e00_0606,
+        0x0e00_0607, 0x0e00_060a, 0x0e00_060b, 0x0400_0001, 0x0400_000c, 0x0600_005f, 0x0000_0001, 0x0200_0000,
+        0x0c00_0074, 0x0b00_05b2, 0x0900_0069, 0x0500_000b,
+    ];
+    let kinds = [0x0400_000c, 0x0600_005f, 0x0500_0024, 0x0600_0006, 0x1000_006e, 5];
+    let mut r = Xs(0x1357_9bdf);
+    let mut installed = 0;
+    for case in 0..2500 {
+        let mut b = ram.bytes.clone();
+        world(&mut b, &mut r);
+        let user = r.next() % 2;
+        let slot = r.next() % 2;
+        let ub = F + user * 0x20cc;
+        let s = ub + 0xc + slot * 0x1010;
+        w32(&mut b, ub, r.next() & 0xff);
+        w32(&mut b, ub + 4, r.pick(&[UNIT, UNIT, UNIT, u32::MAX]));
+        w32(&mut b, s + 4, r.pick(&[WEAPON, WEAPON, WEAPON, u32::MAX]));
+        w32(&mut b, s + 0x84, r.pick(&kinds));
+        for o in [0x6c, 0x6d, 0x6f] {
+            b[(s + o) as usize] = r.pick(&[0, 1, 2, 3, 14, 0xfd]);
+        }
+        w32(&mut b, s + 0x300, 1 + r.next() % 4);
+        w32(&mut b, s + 0x1008, r.pick(&[u32::MAX, 0x1234, 0x8000_0007]));
+        w16(&mut b, s + 0x100c, r.pick(&[0xffff, 3, 0x6d]));
+        let event = events_set[(r.next() as usize) % events_set.len()];
+        let on = r.pick(&[0u8, 1, 1, 7]);
+        let seed = r.next();
+        let stub = move |t: u32| (seed >> (t.wrapping_mul(2654435761) >> 27)) & 1;
+        let why = format!("case {case}: event {event:#x} user {user} slot {slot} on {on} seed {seed:#x}");
+        let (_, seen, a) = lifted(CHANNEL_EVENT, &b, &[user, slot, on as u32], &[(0, event)], &stub);
+        let (calls, c, _) = native(&b, &stub, move |cx| {
+            Box::pin(async move {
+                events::channel_event(&cx, 0x40, event, user, slot, on).await?;
+                Ok(true)
+            })
+        });
+        installed += seen.iter().filter(|c| c.target == 0x1cd070).count();
+        agree(&why, (&seen, &a), (&calls, &c));
+    }
+    assert!(installed > 300, "the cases reached the install: {installed}");
+}
+
+#[test]
+fn tag_event_matches_lifted() {
+    use engine::players_phases::slot::TAG_EVENT;
+    use events_world::*;
+    let Some(ram) = image_ram() else {
+        eprintln!("SKIPPED tag_event_matches_lifted: no XBE (set H2_XBE)");
+        return;
+    };
+    let mut r = Xs(0x2468_ace1);
+    let mut calls_total = 0;
+    for case in 0..1500 {
+        let mut b = ram.bytes.clone();
+        world(&mut b, &mut r);
+        let count = r.pick(&[0u32, 1, 2, 3, 5, 8]);
+        w32(&mut b, LIST, count);
+        w32(&mut b, LIST + 4, LIST + 0x100);
+        for i in 0..count {
+            let at = LIST + 0x100 + 8 * i;
+            w16(&mut b, at, r.pick(&[0u16, 1, 2, 3, 4, 5, 6, 7, 8, 9, 0xffff, 12, 0x8000]));
+            w16(&mut b, at + 2, r.pick(&[0u16, 1, 2, 3, 0xffff, 40]));
+            w32(&mut b, at + 4, r.pick(&[6u32, 7, 8, 9]) | 0x8000_0000);
+        }
+        let mode = r.pick(&[0u32, 1, 3, 4, 0x10000, 0x1_0001]);
+        let seed = r.next();
+        // The answer's `al` is 0 or 1; the other bytes are stale.
+        let stub = move |t: u32| ((seed >> (t.wrapping_mul(2654435761) >> 27)) & 1) | (seed & 0x300);
+        let why = format!("case {case}: {count} records, mode {mode:#x}, seed {seed:#x}");
+        let (cpu, seen, a) = lifted(TAG_EVENT, &b, &[LIST], &[(7, mode)], &stub);
+        let (calls, c, ok) = native(&b, &stub, move |cx| {
+            Box::pin(async move { Ok(events::tag_event(&cx, 0x40, LIST, mode).await?) })
+        });
+        calls_total += seen.len();
+        agree(&why, (&seen, &a), (&calls, &c));
+        assert_eq!(cpu.gpr[0] as u8, ok as u8, "{why}: al");
+    }
+    assert!(calls_total > 500, "{calls_total}");
+}
+
+#[test]
+fn state_event_matches_lifted() {
+    use engine::players_phases::slot::STATE_EVENT;
+    use events_world::*;
+    let Some(ram) = image_ram() else {
+        eprintln!("SKIPPED state_event_matches_lifted: no XBE (set H2_XBE)");
+        return;
+    };
+    let mut r = Xs(0x0bad_cafe);
+    let (mut started, mut deleted) = (0, 0);
+    for case in 0..1500 {
+        let mut b = ram.bytes.clone();
+        world(&mut b, &mut r);
+        w32(&mut b, ARRAY, ARRAY_HDR);
+        w32(&mut b, LINKS, LINK_HDR);
+        w32(&mut b, ARRAY_HDR + 0x24, 0x190);
+        let count = 6;
+        w32(&mut b, ARRAY_HDR + 0x38, count);
+        w32(&mut b, ARRAY_HDR + 0x44, ARRAY_DATA);
+        w32(&mut b, ARRAY_HDR + 0x48, ARRAY_BITS);
+        w32(&mut b, ARRAY_BITS, r.next() & 0x3f);
+        w32(&mut b, LINK_HDR + 0x24, 0x3c);
+        w32(&mut b, LINK_HDR + 0x44, LINK_DATA);
+        let (user, id) = (r.pick(&[0u32, 1]), r.pick(&[1u32, 2]));
+        for i in 0..count {
+            let e = ARRAY_DATA + i * 0x190;
+            w16(&mut b, e, r.pick(&[0x8000u16, 0x8001, 0x7fff]));
+            b[(e + 2) as usize] = r.pick(&[0u8, 0x80, 0xff]);
+            w32(&mut b, e + 4, r.pick(&[6u32, 7, 8, 9]) | 0x8000_0000);
+            w32(&mut b, e + 0x48, r.pick(&[1u32, 2, id, id]));
+            w32(&mut b, e + 0x58, r.pick(&[user, user, 1 - user, u32::MAX]));
+            // The chains: links of the second array, each followed only by a
+            // larger index, or none.
+            for j in 0..4u32 {
+                let first = r.pick(&[u32::MAX, 0, 1, 2]);
+                w32(&mut b, e + 0x7c + 4 * j, if first == u32::MAX { first } else { 0x8000_0000 | first });
+            }
+        }
+        for k in 0..6u32 {
+            let rec = LINK_DATA + k * 0x3c;
+            w16(&mut b, rec + 2, r.pick(&[0xffffu16, 0x8000, 0x8001, 0, 0x7fff]));
+            let next = if k < 4 { r.pick(&[u32::MAX, 0x8000_0000 | (k + 1 + r.next() % 2)]) } else { u32::MAX };
+            w32(&mut b, rec + 4, next);
+        }
+        for t in 6..10u32 {
+            w32(&mut b, def(t) + 0xc, r.pick(&[0u32, 1, 2, 4]));
+        }
+        let on = r.pick(&[0u8, 1]);
+        let seed = r.next();
+        let stub = move |t: u32| (seed >> (t.wrapping_mul(2654435761) >> 27)) & 1;
+        let why = format!("case {case}: user {user} id {id} on {on} seed {seed:#x}");
+        let (_, seen, a) = lifted(STATE_EVENT, &b, &[user, id, on as u32], &[], &stub);
+        let (calls, c, _) = native(&b, &stub, move |cx| {
+            Box::pin(async move {
+                events::state_event(&cx, 0x40, user, id, on).await?;
+                Ok(true)
+            })
+        });
+        started += seen.iter().filter(|c| c.target == 0x178360).count();
+        deleted += seen.iter().filter(|c| c.target == 0x16ba40).count();
+        agree(&why, (&seen, &a), (&calls, &c));
+    }
+    assert!(started > 100 && deleted > 50, "{started} starts, {deleted} deletes");
+}
+/// `0x172520(eax = command)` against [`sim_players::seats::command::validate`]:
+/// the `0xac`-byte command after the validator, over a valid command and
+/// single and combined faults in every checked field.
+#[test]
+fn command_validator_matches_lifted() {
+    use guest_layout::memory::FlatMemory;
+    use sim_players::seats::command;
+
+    let Some(ram) = image_ram() else {
+        eprintln!("SKIPPED command_validator_matches_lifted: no XBE (set H2_XBE)");
+        return;
+    };
+    const COMMAND: u32 = 0x0078_2000;
+    let f = f32::to_bits;
+    let nan = f32::NAN.to_bits();
+    let inf = f32::INFINITY.to_bits();
+    // `(offset, bits)` faults applied to a valid command.
+    let faults: &[&[(u32, u32)]] = &[
+        &[],
+        &[(0x0, 0)],
+        &[(0x0, 0xffff_fffe)],
+        &[(0x2c, f(2.0))],
+        &[(0x2c, nan)],
+        &[(0x38, f(1.0)), (0x40, 0)],
+        &[(0x34, f(0.5))],
+        &[(0x4, f(1.0e30))],
+        &[(0x8, f(-1.0e30))],
+        &[(0xc, nan)],
+        &[(0x10, inf)],
+        &[(0x14, f(1.0e9))],
+        &[(0x18, f(-1.0e9))],
+        &[(0x44, inf)],
+        &[(0x48, nan)],
+        &[(0x24, f(-1.0))],
+        &[(0x24, f(1.0e9))],
+        &[(0x24, nan)],
+        &[(0x28, f(-5.0))],
+        &[(0x28, f(1.0e9))],
+        &[(0x28, nan)],
+        &[(0x88, f(-1.0))],
+        &[(0x88, nan)],
+        &[(0x88, f(1.0e9))],
+        &[(0x4, f(1.0e30)), (0x28, f(1.0e9)), (0x24, f(-1.0))],
+        &[(0x2c, nan), (0x44, inf), (0x14, nan), (0x30, 0xdead_beef)],
+        &[(0x2c, f(3.0)), (0x88, nan)],
+    ];
+    for (n, fault) in faults.iter().enumerate() {
+        let mut mem = ram.clone();
+        let mut command = [0u32; 0x2b];
+        command[0] = 1;
+        command[0x2c / 4] = f(1.0);
+        command[0x38 / 4 + 2] = f(1.0);
+        command[0x24 / 4] = f(1.0);
+        command[0x28 / 4] = f(1.0);
+        command[0x88 / 4] = f(0.5);
+        for &(offset, bits) in *fault {
+            command[offset as usize / 4] = bits;
+        }
+        for (i, word) in command.iter().enumerate() {
+            put(&mut mem, COMMAND + 4 * i as u32, &word.to_le_bytes());
+        }
+        let mut native = FlatMemory {
+            base: 0,
+            bytes: mem.bytes.clone(),
+        };
+        command::validate(&mut native, COMMAND).unwrap();
+        lifted_call(command::VALIDATE, &mut mem, &[], |cpu| cpu.gpr[0] = COMMAND);
+        let at = COMMAND as usize;
+        let len = command::BYTES as usize;
+        assert_eq!(
+            native.bytes[at..at + len],
+            mem.bytes[at..at + len],
+            "fault set {n}: {fault:x?}"
+        );
+    }
+// The action builder's zoom leaves (`engine::sim_seats::builder`): the zoom
+// test `0xc85c0` and the next level `0xc8960`, each on a world of objects
+// the test lays down in the RAM copy, against the Rust leaves that read the
+// same world.
+
+mod zoom_world {
+    use super::*;
+    use engine::sim_native::Memory;
+    use runtime::GuestFault;
+
+    const OBJECTS: u32 = 0x004e_0300;
+    const TAGS: u32 = 0x004e_3b44;
+    const SETTINGS: u32 = 0x004e_034c;
+    const HEADER: u32 = 0x0079_0000;
+    const BODIES: u32 = 0x0079_1000;
+    const TAG_TABLE: u32 = 0x0079_5000;
+    const PROFILE_A: u32 = 0x0079_8000;
+    const PROFILE_B: u32 = 0x0079_9000;
+    const UNIT: u32 = 0x0079_2000;
+    const WEAPONS: [u32; 2] = [0x0079_3000, 0x0079_4000];
+    const DEFINITIONS: [u32; 2] = [0x0079_6000, 0x0079_7000];
+    /// Object slots: the unit, then its two weapons.
+    const UNIT_SLOT: u32 = 1;
+    const WEAPON_SLOTS: [u32; 2] = [2, 3];
+    const STATE_SET: u32 = 0x400;
+    pub const BLOCKING: [u32; 9] = [0x1a, 0x1b, 0x16, 0x08, 0x12, 0x00, 0x01, 0x0a, 0x0b];
+
+    /// The RAM copy as the Rust leaves' guest memory.
+    pub struct Ram<'a>(pub &'a mut FlatMemory);
+
+    impl Memory for Ram<'_> {
+        fn read_bytes(&self, addr: u32, dst: &mut [u8], _: u32) -> Result<(), GuestFault> {
+            let at = addr as usize;
+            dst.copy_from_slice(&self.0.bytes[at..at + dst.len()]);
+            Ok(())
+        }
+
+        fn write_bytes(&mut self, addr: u32, src: &[u8], _: u32) -> Result<(), GuestFault> {
+            self.0.bytes[addr as usize..addr as usize + src.len()].copy_from_slice(src);
+            Ok(())
+        }
+    }
+
+    fn w32(mem: &mut FlatMemory, at: u32, v: u32) {
+        put(mem, at, &v.to_le_bytes());
+    }
+
+    fn w16(mem: &mut FlatMemory, at: u32, v: u16) {
+        put(mem, at, &v.to_le_bytes());
+    }
+
+    /// A deterministic spread.
+    pub struct Lcg(pub u64);
+
+    impl Lcg {
+        pub fn next(&mut self, n: u32) -> u32 {
+            self.0 = self
+                .0
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            ((self.0 >> 33) as u32) % n
+        }
+    }
+
+    /// The handle the unit is named by: a salt over its slot.
+    pub fn unit_handle() -> u32 {
+        0x1234_0000 | UNIT_SLOT
+    }
+
+    pub struct Case {
+        pub previous: i16,
+    }
+
+    /// One random world: the unit's parent, state bits (`bit` forced on),
+    /// hands, the weapons' triggers and definitions, and the stages.
+    pub fn lay(mem: &mut FlatMemory, rng: &mut Lcg, bit: Option<u32>) -> Case {
+        w32(mem, OBJECTS, HEADER);
+        w32(mem, HEADER + 0x44, BODIES);
+        w32(mem, TAGS, TAG_TABLE);
+        w32(mem, SETTINGS, PROFILE_A);
+        w32(mem, PROFILE_A + 0x134, PROFILE_B);
+        w32(mem, PROFILE_B + 0xb8, [0u32, 1, 2, 4, 6][rng.next(5) as usize]);
+        w32(mem, BODIES + UNIT_SLOT * 12 + 8, UNIT);
+        for hand in 0..2 {
+            w32(mem, BODIES + WEAPON_SLOTS[hand] * 12 + 8, WEAPONS[hand]);
+            // The weapon's tag index is its hand: tag entry `hand`.
+            w32(mem, WEAPONS[hand], hand as u32);
+            w32(mem, TAG_TABLE + hand as u32 * 16 + 8, DEFINITIONS[hand]);
+            let triggers = rng.next(4);
+            w32(mem, DEFINITIONS[hand] + 0x2c0, triggers);
+            w16(mem, DEFINITIONS[hand] + 0x1fe, [0u16, 1, 2, 3, 5][rng.next(5) as usize]);
+            put(mem, DEFINITIONS[hand] + 0x12e, &[rng.next(2) as u8]);
+            for t in 0..triggers {
+                let state = [0i16, 0, 1, 3, 6, 7, -2][rng.next(7) as usize];
+                w16(mem, WEAPONS[hand] + 0x224 + t * 16, state as u16);
+            }
+            // A record past the count is never read.
+            w16(mem, WEAPONS[hand] + 0x224 + triggers * 16, 5);
+        }
+        w32(mem, UNIT + 0x14, if rng.next(5) == 0 { 0x1111_0009 } else { u32::MAX });
+        w16(mem, UNIT + 0x346, STATE_SET as u16);
+        let blocking = BLOCKING.iter().fold(0u32, |m, b| m | 1 << b);
+        let mut word0 = rng.next(u32::MAX) & !blocking;
+        if let Some(bit) = bit {
+            word0 |= 1 << bit;
+        }
+        w32(mem, UNIT + STATE_SET + 4, word0);
+        // Hands: a slot or none, each over weapon handles or none.
+        let hand_byte = |rng: &mut Lcg| [0xffu8, 0, 1, 0][rng.next(4) as usize];
+        put(mem, UNIT + 0x212, &[hand_byte(rng)]);
+        put(mem, UNIT + 0x213, &[hand_byte(rng)]);
+        for slot in 0..2u32 {
+            let handle = match rng.next(4) {
+                0 => u32::MAX,
+                _ => 0x5678_0000 | WEAPON_SLOTS[slot as usize],
+            };
+            w32(mem, UNIT + 0x218 + slot * 4, handle);
+        }
+        Case {
+            previous: rng.next(8) as i16 - 2,
+        }
+    }
+}
+
+#[test]
+fn zoom_allowed_matches_lifted() {
+    use engine::sim_seats::builder::{ZOOM_ALLOWED, zoom_permitted};
+    use zoom_world::{BLOCKING, Lcg, Ram, lay, unit_handle};
+    let Some(ram) = image_ram() else {
+        eprintln!("SKIPPED zoom_allowed_matches_lifted: no XBE (set H2_XBE)");
+        return;
+    };
+    let mut rng = Lcg(7);
+    let mut allowed = 0;
+    let cases = 600;
+    for round in 0..cases {
+        // Every third world forces one blocking state bit on.
+        let bit = (round % 3 == 0).then(|| BLOCKING[round % 9]);
+        let mut mem = ram.clone();
+        lay(&mut mem, &mut rng, bit);
+        let cpu = lifted_call(ZOOM_ALLOWED, &mut mem, &[], |cpu| cpu.gpr[0] = unit_handle());
+        let want = zoom_permitted(&Ram(&mut mem), unit_handle()).unwrap();
+        assert_eq!(cpu.gpr[0] as u8, u8::from(want), "round {round}");
+        allowed += usize::from(want);
+    }
+    // Both answers come up.
+    assert!(allowed > 20 && allowed < cases - 20, "{allowed} of {cases}");
+}
+
+#[test]
+fn zoom_next_matches_lifted() {
+    use engine::sim_seats::builder::{ZOOM_NEXT, next_zoom};
+    use zoom_world::{Lcg, Ram, lay, unit_handle};
+    let Some(ram) = image_ram() else {
+        eprintln!("SKIPPED zoom_next_matches_lifted: no XBE (set H2_XBE)");
+        return;
+    };
+    let mut rng = Lcg(11);
+    let mut seen = std::collections::BTreeSet::new();
+    for round in 0..1500 {
+        let mut mem = ram.clone();
+        let case = lay(&mut mem, &mut rng, None);
+        let cpu = lifted_call(ZOOM_NEXT, &mut mem, &[], |cpu| {
+            cpu.gpr[0] = unit_handle();
+            // The caller's `ecx` is the zero-extended previous level.
+            cpu.gpr[1] = u32::from(case.previous as u16);
+        });
+        let want = next_zoom(&Ram(&mut mem), unit_handle(), case.previous).unwrap();
+        assert_eq!(cpu.gpr[0] as u16 as i16, want, "round {round}, previous {}", case.previous);
+        seen.insert(want);
+    }
+    // The levels, the no-zoom answer and a step all came up.
+    assert!(seen.contains(&-1) && seen.contains(&0) && seen.contains(&1), "{seen:?}");
+}
+
+#[test]
+fn dialog_test_matches_lifted() {
+    use engine::sim_seats::builder::{DIALOG_TEST, dialog_blocked};
+    use sim_players::seats::dialog::sources;
+    use zoom_world::{Lcg, Ram};
+    let Some(ram) = image_ram() else {
+        eprintln!("SKIPPED dialog_test_matches_lifted: no XBE (set H2_XBE)");
+        return;
+    };
+    /// Mask records the blocks point at.
+    const RECORDS: u32 = 0x007a_0000;
+    let mut rng = Lcg(3);
+    let mut blocked = 0;
+    let mut cases = 0;
+    for round in 0..400u32 {
+        let mut mem = ram.clone();
+        // Every block of the five controllers: two words, a record or none.
+        let mut record = RECORDS;
+        let mut blocks = Vec::new();
+        for controller in 0..5 {
+            blocks.extend(sources(controller));
+        }
+        blocks.sort_unstable();
+        blocks.dedup();
+        for &block in &blocks {
+            // Mostly idle blocks, so the walk goes deep.
+            let (a, b) = match rng.next(6) {
+                0 => (1u32, 0u32),
+                1 => (0, 1),
+                2 => (3, 9),
+                _ => (0, 0),
+            };
+            put(&mut mem, block + 8, &a.to_le_bytes());
+            put(&mut mem, block + 0xc, &b.to_le_bytes());
+            let pointer = if rng.next(5) == 0 {
+                0
+            } else {
+                let mask = [0u16, 0xffff, 0x0001, 0x0002, 0x0010, 0x8000][rng.next(6) as usize];
+                put(&mut mem, record + 8, &mask.to_le_bytes());
+                record += 0x10;
+                record - 0x10
+            };
+            put(&mut mem, block + 0x34, &pointer.to_le_bytes());
+        }
+        for index in [0u32, 1, 2, 3, 4, 5, 15, 16, 31, 32, u32::MAX] {
+            let mut run = mem.clone();
+            // `ret 4`: the index is the one stack word.
+            let cpu = lifted_call(DIALOG_TEST, &mut run, &[index], |_| {});
+            assert_eq!(cpu.gpr[4], STACK + 8, "ret 4");
+            let want = dialog_blocked(&Ram(&mut run), index).unwrap();
+            assert_eq!(cpu.gpr[0] as u8, u8::from(want), "round {round}, index {index}");
+            blocked += usize::from(want);
+            cases += 1;
+        }
+    }
+    assert!(blocked > 100 && blocked < cases - 100, "{blocked} of {cases}");
 }

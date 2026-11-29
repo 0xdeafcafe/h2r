@@ -57,7 +57,7 @@ use guest_layout::points;
 use x87::abi::arith_op;
 
 use super::{Host, blend, leaves};
-use super::slot::{self, CHANNEL_EVENT, ONE, SESSION, TAGS};
+use super::slot::{self, ONE, SESSION, TAGS};
 use super::{BLOCK, SLOT_STRIDE, USER_SIZE, object_of};
 use crate::animation_manager::{Channel, ClipQuery, Manager, Update, tick_timer};
 use crate::light_constants::{Error, Sse, X87};
@@ -102,14 +102,12 @@ pub fn blend_track(
 /// The callbacks slot 0 and slot 1 hand to the manager update ([`Manager::update`]).
 pub const CALLBACKS: [u32; 2] = [0x0016_6d50, 0x0016_6d62];
 
-/// Every function the finish calls as a guest call, and the two callbacks
-/// it hands to the guest, less the slot module's own
+/// Every function the finish calls as a guest call, less the slot module's own
 /// ([`slot::GUEST_CALLS`]) and the manager's
 /// ([`crate::animation_manager::GUEST_CALLS`]).
 pub const GUEST_CALLS: &[u32] = &[
-    CALLBACKS[0],
-    CALLBACKS[1],
     SLOT_EVENT,
+    slot::SOUND_START,
     POSE,
 ];
 
@@ -515,8 +513,7 @@ async fn weapon_slot(cx: &impl Host, inner: u32, sse: &mut Sse, v: Slot) -> Resu
         }
     }
     if let Some(clip) = event {
-        cx.call(call(CHANNEL_EVENT).eax(clip).args([user, slot, 1]))
-            .await?;
+        super::events::channel_event(cx, inner, clip, user, slot, 1).await?;
     }
     if cx.read(|m| m.u8(s))? & 1 != 0 {
         cx.call(call(POSE).args([user, slot])).await?;

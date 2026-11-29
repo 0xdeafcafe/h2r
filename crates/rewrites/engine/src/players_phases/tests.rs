@@ -62,7 +62,7 @@ fn phase_calls(r: &entry::testing::Run) -> Vec<u32> {
         .iter()
         .map(|c| c.target)
         .filter(|t| {
-            !finish::GUEST_CALLS.contains(t) && !crate::animation_manager::GUEST_CALLS.contains(t) && *t != slot::TAG_EVENT
+            !finish::GUEST_CALLS.contains(t) && !crate::animation_manager::GUEST_CALLS.contains(t)
         })
         .collect()
 }
@@ -90,15 +90,9 @@ fn unmapped_users_are_skipped() {
 fn a_changed_block_is_refreshed_and_its_slots_checked() {
     let r = tick(guest());
     assert!(r.result.is_ok());
-    // User 0 (player 1): the refresh sets each slot's state to -1 (a state
-    // exit for the old state 0); the slots' ids (0x40, 0x41) differ from -1 and each is
-    // refreshed again, which calls nothing; and the finish.
-    let event = slot::STATE_EVENT;
-    let one = [event, event];
-    assert_eq!(phase_calls(&r), [one, one].concat());
-    let events: Vec<_> = r.calls.iter().filter(|c| c.target == event).collect();
-    assert_eq!(events[0].args, vec![0, 0, 0]);
-    assert_eq!(events[2].args, vec![2, 0, 0], "user 2's first slot event");
+    // The slot events are Rust now and find no entries in the empty
+    // datum arrays: the phase calls nothing in the guest.
+    assert_eq!(phase_calls(&r), Vec::<u32>::new());
     // The block holds the unit and the selection, which sign-extends.
     assert_eq!(r.guest.u32(FP + 4).unwrap(), UNIT_HANDLE);
     assert_eq!(r.guest.u32(FP + 8).unwrap(), 0xffff_fffe);
@@ -118,12 +112,6 @@ fn slot_state_events_use_minus_one_for_an_empty_slot() {
     };
     let r = entry::testing::run(&f, g, Regs { esp: STACK, ..Default::default() }, answer);
     assert!(r.result.is_ok(), "{:?}", r.result);
-    let events: Vec<_> = r.calls.iter().map(|c| (c.target, c.args.as_slice())).collect();
-    let event = slot::STATE_EVENT;
-    assert_eq!(events, [
-        (event, &[0, 0, 1][..]), (event, &[0, 0, 0][..]),
-        (event, &[0, UNIT_HANDLE, 1][..]), (event, &[0, UNIT_HANDLE, 0][..]),
-    ]);
     assert_eq!(r.guest.u32(FP + SLOT_STATE).unwrap(), u32::MAX);
 }
 
@@ -171,7 +159,6 @@ fn the_phase_makes_only_declared_callouts() {
     let run = entry::testing::run(&f, guest(), Regs { esp: STACK, ..Default::default() }, answer);
     assert!(run.result.is_ok(), "{:?}", run.result);
     let targets: Vec<u32> = run.calls.iter().map(|c| c.target).collect();
-    assert!(!targets.is_empty());
     for t in &targets {
         assert!(row::CALLEES.iter().any(|d| d.entry == *t), "{t:#x} is not declared");
     }

@@ -10,10 +10,9 @@
 //! stores in a [`crate::sim_native::plan`] and declines, leaving the CPU
 //! and RAM untouched, wherever the shape is one it does not take: a float
 //! environment it does not assume, an aliased or unmapped operand, or a
-//! resource type an edited image can name. The live game's [`SEATS`]
-//! leave the action builder `186ab0` to the generated code; the phantom
-//! executor runs it in Rust ([`BUILDER`], with [`INTERACTION`] and the
-//! seats under them: [`phantom_body`]). The bound controller's device
+//! resource type an edited image can name. The action builder `186ab0`
+//! ([`BUILDER`], with [`INTERACTION`]) is one of the live [`SEATS`]; the
+//! phantom executor runs it with the seats under it ([`phantom_body`]). The bound controller's device
 //! read is the kernel [`device`], laid down inside the control update's
 //! body by [`device::arm`].
 //!
@@ -115,9 +114,8 @@ pub const PARAMS_ORACLE: Seat = Seat {
     run: params,
 };
 
-/// The local action builder `0x186ab0`: not one of the [`SEATS`], which
-/// the live game installs, but the phantom executor's
-/// (docs/perf/sim-phantom-build.md, "The builder body in Rust").
+/// The local action builder `0x186ab0`: a live seat, and the phantom
+/// executor's (docs/perf/sim-phantom-build.md, "The builder body in Rust").
 pub const BUILDER: Seat = Seat {
     point: &points::PLAYER_ACTION_BUILD,
     name: "sim.seats.phantom_action_build",
@@ -268,6 +266,10 @@ pub const SEATS: &[Seat] = &[
         sites: resources::SITES,
         run: resources::run,
     },
+    // The action builder and its interaction search: the live game's own
+    // too, not the phantom executor's alone.
+    BUILDER,
+    INTERACTION,
 ];
 
 #[cfg(test)]
