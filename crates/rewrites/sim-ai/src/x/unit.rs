@@ -25,7 +25,8 @@ pub async fn f10e9f0(cx: &mut AiCx<'_>, unit: u32, level: f32, scale: f32, count
     args.regs[Reg::Esi as usize] = count;
     args.stack[0] = scale.to_bits();
     args.xmm0 = level.to_bits();
-    cx.host.callout(0x10e9f0, &mut args).await;
+    let st = super::Stores { ai: &mut *cx.ai, objects: &mut *cx.objects, rng: &mut *cx.rng };
+    cx.host.callout(0x10e9f0, &mut args, st).await;
 }
 
 /// `118e80` (`eax` a unit, `esi` a pointer to three floats, written): the unit's position vector.

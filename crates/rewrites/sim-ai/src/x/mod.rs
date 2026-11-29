@@ -45,8 +45,10 @@ pub mod weap;
 /// suspends on it, and a host that answers at once returns a ready future. The future is `Send`, so
 /// a port can run on any executor thread (no `X87` or borrowed table is held across a suspension).
 pub trait Host: Send {
-    /// Calls the guest function at `addr` with `args`.
-    fn callout<'a>(&'a mut self, addr: u32, args: &'a mut Args) -> HostFuture<'a>;
+    /// Calls the guest function at `addr` with `args`. `st` is the AI's stores the call may read
+    /// and change: the host puts them where the guest sees them before the call (the dirty slots
+    /// of `Ai` and of the objects) and takes back what the callee wrote after it.
+    fn callout<'a>(&'a mut self, addr: u32, args: &'a mut Args, st: Stores<'a>) -> HostFuture<'a>;
 
     /// Reads `out.len()` bytes of guest memory at `addr`: the block a pointer argument names. An
     /// entry that takes a pointer reads and writes through it here, as retail does.
@@ -60,6 +62,15 @@ pub trait Host: Send {
     }
 }
 
+/// The stores a callout may read and change: what [`AiCx`] holds that the guest also sees. A host
+/// that answers from a typed port ignores them; the guest host scatters them before the call and
+/// imports them after.
+pub struct Stores<'a> {
+    pub ai: &'a mut crate::store::Ai,
+    pub objects: &'a mut crate::cx::Objects,
+    pub rng: &'a mut sim_world::Rng,
+}
+
 /// What [`Host::callout`] returns.
 pub type HostFuture<'a> = std::pin::Pin<Box<dyn std::future::Future<Output = Ret> + Send + 'a>>;
 
@@ -67,7 +78,7 @@ pub type HostFuture<'a> = std::pin::Pin<Box<dyn std::future::Future<Output = Ret
 pub struct NoHost;
 
 impl Host for NoHost {
-    fn callout<'a>(&'a mut self, addr: u32, _args: &'a mut Args) -> HostFuture<'a> {
+    fn callout<'a>(&'a mut self, addr: u32, _args: &'a mut Args, _st: Stores<'a>) -> HostFuture<'a> {
         panic!("sim-ai: callout {addr:#x} reached with no host")
     }
 }
@@ -118,7 +129,8 @@ pub(crate) async fn call(cx: &mut AiCx<'_>, addr: u32, regs: &[(Reg, u32)], stac
         args.regs[r as usize] = v;
     }
     args.stack[..stack.len()].copy_from_slice(stack);
-    cx.host.callout(addr, &mut args).await
+    let st = Stores { ai: &mut *cx.ai, objects: &mut *cx.objects, rng: &mut *cx.rng };
+    cx.host.callout(addr, &mut args, st).await
 }
 
 /// A call with pointer arguments: each [`Mem`] block is passed by address in its slot and
@@ -137,7 +149,8 @@ pub(crate) async fn call_mem(
     args.stack[..stack.len()].copy_from_slice(stack);
     assert!(mem.len() <= MEMS, "sim-ai: a call passes at most {MEMS} pointers");
     args.mem[..mem.len()].copy_from_slice(mem);
-    let ret = cx.host.callout(addr, &mut args).await;
+    let st = Stores { ai: &mut *cx.ai, objects: &mut *cx.objects, rng: &mut *cx.rng };
+    let ret = cx.host.callout(addr, &mut args, st).await;
     mem.copy_from_slice(&args.mem[..mem.len()]);
     ret
 }

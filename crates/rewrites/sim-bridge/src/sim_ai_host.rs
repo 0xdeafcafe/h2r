@@ -12,7 +12,8 @@
 
 use guest_layout::entry::{Cx, GuestCall};
 use sim_ai::entry::{Args, MEMS, Ret, Slot};
-use sim_ai::x::{Host, HostFuture};
+use sim_ai::x::{Host, HostFuture, Stores};
+use sim_objects::ObjectTable;
 
 use crate::callouts::{Scratch, call};
 
@@ -71,8 +72,36 @@ pub fn f32_from_f80(v: [u8; 10]) -> f32 {
     (if neg { -m } else { m }) as f32
 }
 
+/// Puts the stores where the guest sees them: the AI's dirty slots and blocks, the objects' dirty
+/// slots and the shared random stream's word.
+pub fn put_stores(cx: &Cx, st: &mut Stores<'_>, what: &str) {
+    cx.write(|mem| {
+        st.ai.scatter(&mut *mem).unwrap_or_else(|e| panic!("{what}: scatter the AI: {e:?}"));
+        if st.objects.is_dirty() {
+            st.objects.scatter(&mut *mem).unwrap_or_else(|e| panic!("{what}: scatter the objects: {e:?}"));
+            st.objects.clear_dirty();
+        }
+        engine::players_seam::scatter_seed(st.rng, mem).unwrap_or_else(|e| panic!("{what}: scatter the stream: {e:?}"));
+    });
+}
+
+/// Reads back what the callee wrote: the AI's arrays and blocks, the objects and the stream.
+pub fn take_stores(cx: &Cx, st: &mut Stores<'_>, what: &str) {
+    cx.read(|mem| {
+        st.ai.import(mem).unwrap_or_else(|e| panic!("{what}: import the AI: {e:?}"));
+        if !matches!(st.objects.resync_in_place(mem), Ok(true)) {
+            match ObjectTable::import(mem) {
+                Ok(Some(t)) => *st.objects = t,
+                Ok(None) | Err(sim_objects::ImportError::Fault(_)) => *st.objects = ObjectTable::default(),
+                Err(e) => panic!("{what}: the guest's objects array is corrupt: {e:?}"),
+            }
+        }
+        *st.rng = engine::players_seam::read_seed(mem).unwrap_or_else(|e| panic!("{what}: read the stream: {e:?}"));
+    });
+}
+
 impl Host for GuestHost {
-    fn callout<'a>(&'a mut self, addr: u32, args: &'a mut Args) -> HostFuture<'a> {
+    fn callout<'a>(&'a mut self, addr: u32, args: &'a mut Args, mut st: Stores<'a>) -> HostFuture<'a> {
         Box::pin(async move {
             assert_eq!(args.regs[6], 0, "sim-ai: callout {addr:#x} needs ebp, which a guest call does not set");
             let what = format!("sim-ai callout {addr:#x}");
@@ -109,7 +138,9 @@ impl Host for GuestHost {
             if args.xmm0 != 0 {
                 g = g.xmm0(u128::from(args.xmm0));
             }
+            put_stores(&self.cx, &mut st, &what);
             let r = call(&self.cx, &what, scratch.below(g)).await;
+            take_stores(&self.cx, &mut st, &what);
             self.cx.read(|mem| {
                 for (i, m) in args.mem.iter_mut().enumerate() {
                     let Some(m) = m else { continue };
