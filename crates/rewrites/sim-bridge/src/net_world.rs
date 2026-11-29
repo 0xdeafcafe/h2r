@@ -14,13 +14,18 @@
 //!  gone object / gone machine ──> delete_entity / drop_machine
 //! ```
 //!
+//! The own fields of the unit, item, weapon and projectile are captured from
+//! the store the way retail's capture slot reads them ([`capture`]): each
+//! entity keeps a record, and a capture marks the fields that changed. A
+//! weapon's definition facts are a [`Definitions`] the caller gives
+//! ([`NetWorld::set_definitions`]); a capture that needs one without it
+//! panics by name.
+//!
 //! What is not mapped is a panic by name, at the body that needs it:
 //!
 //! | Entity type | Gap |
 //! |---|---|
-//! | unit (9) | the 14 own fields (parent vehicle, aim, weapons, grenades, camouflage, control block) from the unit part |
-//! | item (10), weapon (14) | the item's flag byte and the weapon's three fields |
-//! | projectile (13) | the item's fields |
+//! | unit (9) | f11's gate: retail skips the parent id until the manager's row for it may be sent (`0x99640`); `Bodies` does not see the viewing machine's rows, so the id goes as soon as the parent has an entity |
 //! | every type | the shared record's region state (f8) and constraint state (f9) are sent as zeros, and the two bits after the vitalities (f6, f7) as 0 |
 //!
 //! Scenery, crates, machines, controls, light fixtures, sound scenery and
@@ -33,18 +38,22 @@
 
 use std::collections::{HashMap, HashSet};
 
-use sim_net::kinds;
+use sim_net::kinds::{self, Item, Weapon};
 use sim_net::object::Object;
 use sim_net::relevance::{Place, Target, ViewerPlayer};
-use sim_net::replicate::{Bodies, FULL, Packet, Replicator};
+use sim_net::replicate::{Bodies, Packet, Replicator};
 use sim_net::space::Space;
 use sim_net::stream::Stream;
-use sim_net::tags::NO_ENTITY;
+use sim_net::tags::{IdWire, NO_ENTITY};
 use sim_net::tuning::{TYPE_UNIT, TYPE_VEHICLE};
+use sim_net::unit::{self, IdList, Unit};
 use sim_net::{HostSettings, NetLimits, NetTuning};
 use sim_objects::unit_part::BODY_OFFSET;
 use sim_objects::{ObjectCore, ObjectRecord, ObjectTable, UnitPart};
 use sim_players::PlayersState;
+
+mod capture;
+pub use capture::{Definitions, NoDefinitions};
 
 /// Entity types (`docs/game/notes/ai-networking.md`, "Entity types").
 const TYPE_ITEM: u16 = 10;
@@ -126,6 +135,20 @@ pub struct WorldBodies<'a> {
     /// Entity id to object handle.
     pub by_entity: &'a HashMap<u32, u32>,
     pub space: &'a Space<'a>,
+    /// The own-field records the captures keep, by entity id.
+    pub units: &'a HashMap<u32, Unit>,
+    pub items: &'a HashMap<u32, Item>,
+    pub weapons: &'a HashMap<u32, Weapon>,
+    /// The sorted weapon definition ids a unit's slot codes index.
+    pub weapon_ids: &'a [u32],
+    /// The width of an id on the wire (the table's).
+    pub wire: IdWire,
+}
+
+/// The record a capture keeps for an entity, or the named gap.
+fn kept<'a, T>(map: &'a HashMap<u32, T>, id: u32, what: &str) -> &'a T {
+    map.get(&id)
+        .unwrap_or_else(|| panic!("sim-net bridge: entity {id:#x} has no captured {what} record (`sync` has not seen it)"))
 }
 
 impl WorldBodies<'_> {
@@ -139,18 +162,31 @@ impl WorldBodies<'_> {
             .by_raw(raw)
             .unwrap_or_else(|| panic!("sim-net bridge: entity {id:#x}'s object {raw:#x} is gone from the objects store"));
         let kind = entity_type(rec.kind).unwrap_or_else(|| panic!("sim-net bridge: entity {id:#x} is an object of type {}", rec.kind));
-        match kind {
-            TYPE_VEHICLE => {}
-            TYPE_UNIT => panic!("sim-net bridge: the unit's own fields (parent vehicle, aim, weapons, grenades, camouflage, control block) are not mapped from the unit part"),
-            TYPE_ITEM | TYPE_WEAPON | TYPE_PROJECTILE => {
-                panic!("sim-net bridge: the item, weapon and projectile own fields are not mapped from the store")
+        let object = shared_object(rec);
+        // The mask's bits past the type's fields mean nothing: they count as sent.
+        let (result, fields) = match kind {
+            TYPE_VEHICLE => (kinds::encode_generic(&object, dirty, reserve, false, self.space, w), SHARED_FIELDS),
+            TYPE_UNIT => {
+                let mut u = *kept(self.units, id, "unit");
+                u.object = object;
+                let result = unit::encode_with(self.wire, &u, dirty, reserve, false, None, IdList(self.weapon_ids), self.space, w);
+                (result, (1u32 << (unit::FIRST_FIELD + unit::FIELDS)) - 1)
+            }
+            TYPE_ITEM | TYPE_PROJECTILE => {
+                let mut it = *kept(self.items, id, "item");
+                it.object = object;
+                (kinds::encode_item(&it, dirty, reserve, self.space, w), (1u32 << 11) - 1)
+            }
+            TYPE_WEAPON => {
+                let mut wp = *kept(self.weapons, id, "weapon");
+                wp.item.object = object;
+                (kinds::encode_weapon(&wp, dirty, reserve, self.space, w), (1u32 << 14) - 1)
             }
             other => panic!("sim-net bridge: entity type {other} has no body written from the store"),
-        }
-        match kinds::encode_generic(&shared_object(rec), dirty, reserve, false, self.space, w) {
+        };
+        match result {
             Ok(Some(enc)) => {
-                // A vehicle has ten fields: the mask's other bits mean nothing.
-                *written = enc.written | (dirty & !SHARED_FIELDS);
+                *written = enc.written | (dirty & !fields);
                 true
             }
             Ok(None) => false,
@@ -206,6 +242,12 @@ pub struct NetWorld {
     by_object: HashMap<u32, u32>,
     by_entity: HashMap<u32, u32>,
     digests: HashMap<u32, u64>,
+    /// The own-field records the captures keep, by entity id.
+    units: HashMap<u32, Unit>,
+    items: HashMap<u32, Item>,
+    weapons: HashMap<u32, Weapon>,
+    weapon_ids: Vec<u32>,
+    defs: Box<dyn Definitions>,
     machines: HashMap<[u8; 6], usize>,
 }
 
@@ -219,8 +261,26 @@ impl NetWorld {
             by_object: HashMap::new(),
             by_entity: HashMap::new(),
             digests: HashMap::new(),
+            units: HashMap::new(),
+            items: HashMap::new(),
+            weapons: HashMap::new(),
+            weapon_ids: Vec::new(),
+            defs: Box::new(NoDefinitions),
             machines: HashMap::new(),
         }
+    }
+
+    /// The weapon definition facts the captures read. Without them a
+    /// capture that needs one panics by name.
+    pub fn set_definitions(&mut self, defs: Box<dyn Definitions>) {
+        self.defs = defs;
+    }
+
+    /// The sorted weapon definition ids a unit's weapon slot codes index
+    /// (retail's list at `[0x4e0350] + 0x3dc`).
+    pub fn set_weapon_ids(&mut self, mut ids: Vec<u32>) {
+        ids.sort_by_key(|&id| id as i32);
+        self.weapon_ids = ids;
     }
 
     pub fn layer(&self) -> &Replicator {
@@ -258,9 +318,24 @@ impl NetWorld {
         Some(id)
     }
 
+    /// The own-field capture of one object: the mask of the fields that
+    /// changed in the entity's record.
+    fn capture(&mut self, objects: &ObjectTable, rec: &ObjectRecord, id: u32) -> u32 {
+        let by_object = &self.by_object;
+        let entity_of = |raw: u32| by_object.get(&raw).copied();
+        let facts = capture::Facts { objects, defs: &*self.defs, entity_of: &entity_of };
+        match entity_type(rec.kind) {
+            Some(TYPE_UNIT) => capture::unit(self.units.entry(id).or_default(), rec, &facts),
+            Some(TYPE_ITEM | TYPE_PROJECTILE) => capture::item(self.items.entry(id).or_default(), rec),
+            Some(TYPE_WEAPON) => capture::weapon(self.weapons.entry(id).or_default(), rec, &*self.defs),
+            _ => 0,
+        }
+    }
+
     /// Reads the stores: new objects become entities, gone ones are
-    /// deleted, a changed body marks every field dirty, and each remote
-    /// machine's players become its viewers.
+    /// deleted, a changed body marks the shared fields dirty and a capture
+    /// the own fields that moved, and each remote machine's players become
+    /// its viewers.
     pub fn sync(&mut self, objects: &ObjectTable, players: &PlayersState) {
         let mut live = HashSet::new();
         for (h, rec) in objects.iter() {
@@ -272,8 +347,10 @@ impl NetWorld {
             let Some(id) = self.ensure(objects, raw, 0) else { continue };
             self.layer.set_state(id, Some(place_of(rec)), driven_of(rec));
             let now = digest(&rec.body);
-            if self.digests.insert(id, now) != Some(now) {
-                self.layer.mark_dirty(id, FULL);
+            let mut dirty = if self.digests.insert(id, now) != Some(now) { SHARED_FIELDS } else { 0 };
+            dirty |= self.capture(objects, rec, id);
+            if dirty != 0 {
+                self.layer.mark_dirty(id, dirty);
             }
         }
         let gone: Vec<u32> = self.by_object.keys().copied().filter(|raw| !live.contains(raw)).collect();
@@ -281,6 +358,9 @@ impl NetWorld {
             if let Some(id) = self.by_object.remove(&raw) {
                 self.by_entity.remove(&id);
                 self.digests.remove(&id);
+                self.units.remove(&id);
+                self.items.remove(&id);
+                self.weapons.remove(&id);
                 self.layer.delete_entity(id);
             }
         }
@@ -326,7 +406,16 @@ impl NetWorld {
     /// One tick of the layer: a packet for each machine due one. `space`
     /// is the loaded map's position grid.
     pub fn step(&mut self, objects: &ObjectTable, space: &Space<'_>, tick: u32, now: i32) -> Vec<Packet> {
-        let mut bodies = WorldBodies { objects, by_entity: &self.by_entity, space };
+        let mut bodies = WorldBodies {
+            objects,
+            by_entity: &self.by_entity,
+            space,
+            units: &self.units,
+            items: &self.items,
+            weapons: &self.weapons,
+            weapon_ids: &self.weapon_ids,
+            wire: IdWire::of(self.layer.limits()),
+        };
         self.layer.step(tick, now, &mut bodies)
     }
 }

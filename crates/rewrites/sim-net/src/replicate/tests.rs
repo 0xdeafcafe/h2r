@@ -183,9 +183,85 @@ fn a_session_past_the_limit_panics() {
 }
 
 #[test]
-#[should_panic(expected = "an entity id names 1024")]
+#[should_panic(expected = "an entity id names")]
 fn a_table_wider_than_an_id_panics_by_name() {
-    Replicator::new(NetLimits { entities: 2048, ..NetLimits::RETAIL }, NetTuning::RETAIL, HostSettings::RETAIL);
+    Replicator::new(NetLimits { entities: ID_ROWS + 1, ..NetLimits::RETAIL }, NetTuning::RETAIL, HostSettings::RETAIL);
+}
+
+#[test]
+fn a_wide_table_writes_a_wider_id_and_the_retail_table_keeps_ten_bits() {
+    let mut wide = Replicator::new(NetLimits { entities: 4096, ..NetLimits::RETAIL }, NetTuning::RETAIL, HostSettings::RETAIL);
+    let m = wide.add_machine();
+    wide.set_players(m, vec![ViewerPlayer { unit: 0xdead, position: [0.0; 3], forward: [0.0, 0.0, 1.0], zoom: 0xff }]);
+    let id = wide.create_entity(9, None, unit_at(10.0), false);
+    let p = wide.step(1, 500, &mut Fixed).remove(0);
+    let mut rd = Stream::reader(&p.body);
+    assert_eq!(rd.read_bits(3), 1);
+    assert_eq!(crate::tags::read_id(&mut rd, IdWire { index_bits: 12 }), id);
+    assert_eq!(rd.read_bits(8), 0xa5, "the body follows a 12 + 4 bit id");
+    let mut retail = layer();
+    let id = retail.create_entity(9, None, unit_at(10.0), false);
+    let p = retail.step(1, 500, &mut Fixed).remove(0);
+    assert_eq!(p.bits, 3 + 14 + 8 + 3, "retail's id is 14 bits");
+    let mut rd = Stream::reader(&p.body);
+    assert_eq!(rd.read_bits(3), 1);
+    assert_eq!(read_entity_id(&mut rd), id);
+}
+
+#[test]
+#[should_panic(expected = "does not fit the 10-bit index")]
+fn a_row_past_retails_wire_in_a_retail_codec_is_a_named_gap() {
+    let mut w = Stream::writer(8);
+    crate::tags::write_entity_id(&mut w, 1024);
+}
+
+fn group_layer() -> (Replicator, Vec<u32>) {
+    let mut r = layer();
+    let ids = r.create_group(&[(9, unit_at(10.0), false), (14, unit_at(10.0), false)]);
+    (r, ids)
+}
+
+#[test]
+fn a_group_is_created_by_tag_3_and_deleted_by_tag_4_with_every_member() {
+    let (mut r, ids) = group_layer();
+    let p = r.step(1, 500, &mut Fixed).remove(0);
+    let mut rd = Stream::reader(&p.body);
+    assert_eq!(rd.read_bits(3), 3, "the head's creation is a chain");
+    assert_eq!(rd.read_bits(2), 0, "two members");
+    assert_eq!(read_entity_id(&mut rd), ids[0]);
+    assert_eq!(rd.read_bits(8), 0xa5);
+    assert_eq!(read_entity_id(&mut rd), ids[1]);
+    r.receive(0, &ack(0, 0));
+    assert_eq!((r.machine(0).row(0), r.machine(0).row(1)), (RowState::Live, RowState::Live));
+    r.delete_entity(ids[0]);
+    let p = r.step(2, 600, &mut Fixed).remove(0);
+    let mut rd = Stream::reader(&p.body);
+    assert_eq!(rd.read_bits(3), 4, "the head's deletion is a chain");
+    assert_eq!(rd.read_bits(2), 0);
+    assert_eq!((read_entity_id(&mut rd), read_entity_id(&mut rd)), (ids[0], ids[1]));
+    assert_eq!(rd.read_bits(3), TAG_END);
+    assert_eq!((r.machine(0).row(0), r.machine(0).row(1)), (RowState::Deleting, RowState::Deleting));
+    r.receive(0, &ack(1, 1));
+    r.step(3, 700, &mut Fixed);
+    assert!(r.entry(0).is_none() && r.entry(1).is_none(), "both rows are freed");
+}
+
+#[test]
+fn an_entity_with_no_group_is_deleted_by_tag_2() {
+    let mut r = layer();
+    let id = r.create_entity(9, None, unit_at(10.0), false);
+    r.step(1, 500, &mut Fixed);
+    r.receive(0, &ack(0, 0));
+    r.delete_entity(id);
+    let p = r.step(2, 600, &mut Fixed).remove(0);
+    assert_eq!(Stream::reader(&p.body).read_bits(3), 2);
+}
+
+#[test]
+#[should_panic(expected = "the group goes by its head")]
+fn deleting_a_member_alone_is_a_named_gap() {
+    let (mut r, ids) = group_layer();
+    r.delete_entity(ids[1]);
 }
 
 #[test]
