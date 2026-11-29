@@ -136,6 +136,22 @@ impl Point {
 pub const SHELL_ROOT_REQUEST: Point =
     Point::new("SHELL_ROOT_REQUEST", 0x0014_84df, Sig::Site, "docs/runtime/level-boot.md");
 
+/// Every hooked interior site the lift exposes as an instruction entry, in
+/// order: the render sites, the scene effects, the script index's, the
+/// skulls' and the AI's gates, the cache wait and the shell's root request.
+/// What `boot::register_image_entries` hands the image builder
+/// (`recomp::register_retail_entries`) and the browser's lifter passes as
+/// `wasmgen::LiftOptions::expose`.
+pub fn image_entries() -> impl Iterator<Item = u32> {
+    render_aspect::instruction_entries()
+        .chain(scene_effects::instruction_entries())
+        .chain(game_types::instruction_entries())
+        .chain(skull_gates::instruction_entries())
+        .chain(ai_gates::instruction_entries())
+        .chain(cache_wait::instruction_entries())
+        .chain([SHELL_ROOT_REQUEST.base])
+}
+
 /// Beginning and end of the index build within the sorted dispatcher.
 pub const TRANSPARENT_ORDER_BEGIN: Point = Point::new(
     "TRANSPARENT_ORDER_BEGIN",

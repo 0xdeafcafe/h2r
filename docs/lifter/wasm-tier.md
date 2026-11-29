@@ -1,7 +1,7 @@
 # The WebAssembly tier
 
-Status: Partly built. The backend, its import contract and the wasm32-clean lift pipeline are built and pass the differential fixtures; the runtime side (the browser host that serves the imports and dispatches transfers) and a run of the retail image are not.
-Code: `crates/recompiler/wasmgen/src/lib.rs` (`build`, `lift_xbe`), `crates/recompiler/wasmgen/src/lower.rs` (`function`), `crates/recompiler/wasmgen/src/x87.rs`, `crates/recompiler/wasmgen-abi/src/lib.rs` (the contract). Tests: `crates/recompiler/wasmgen/tests/differential.rs`, `crates/recompiler/wasmgen/tests/image.rs` (ignored, needs the disc).
+Status: Partly built. The backend, its import contract and the wasm32-clean lift pipeline are built and pass the differential fixtures; the runtime side is written against the same contract ([web-runtime.md](../runtime/web-runtime.md)); a run of the retail image has not been made.
+Code: `crates/recompiler/wasmgen/src/lib.rs` (`build`, `lift_xbe`), `crates/recompiler/wasmgen/src/lower.rs` (`function`), `crates/recompiler/wasmgen/src/x87.rs`, `crates/recompiler/wasmgen-abi/src/lib.rs` (the contract). Tests: `crates/recompiler/wasmgen/tests/differential.rs`, `crates/recompiler/wasmgen/tests/image.rs` (ignored, needs the disc), `crates/runtime/web-runtime/tests/retail_boot.rs` (ignored, needs the disc).
 Switch: none.
 
 The third backend after the C tier (`crates/recompiler/emit`) and the
@@ -62,7 +62,7 @@ The contract is `crates/recompiler/wasmgen-abi/src/lib.rs`, version
 | Frame | `cpu` points at 448 bytes, 16-aligned: `CpuAbi` (288), the `TransferAbi` at 288, 128 bytes of helper scratch at 320 |
 | Context | opaque but for its first word: the address of the `u32` preempt word |
 | Exports | `h2w_table` (handler `i` is owner `i` in entry order), `h2w_call(index, cpu, ctx, start)`, `h2w_abi_version` |
-| Sections | `h2w.registry`: features, owners, entries and resumes in table indices (`Registry::encode`); `h2w.strings` (`encode_strings`) |
+| Sections | `h2w.registry`: features, owners, entries and resumes in table indices (`Registry::encode`); `h2w.strings` (`encode_strings`); `custom_section` finds either in a module's bytes, for a host without `WebAssembly.Module.customSections` |
 
 Guest memory is the runtime's: handlers reach it only through the read,
 write and atomic imports, as the Cranelift tier does, so where it sits in
@@ -98,6 +98,13 @@ on, its default, host behaviour is unchanged.
 - **Test**: `a_set_preempt_word_leaves_at_the_loop_header_and_resumes`.
 - **Test**: `a_stubbed_owner_still_makes_a_valid_module`; every module the
   tests build passes `wasmgen::validate` (wasmparser).
+- **Test**: the runtime's side pins its `CpuAbi` and `TransferAbi` offsets,
+  the transfer constants and the import order to this contract
+  (`web-runtime`'s `the_cpu_and_transfer_layouts_are_the_contracts`,
+  `the_import_table_is_the_contracts_order`).
+- **Harness**: `retail_boot` lifts the retail image, runs it through wasmi
+  on `WebMachine` and reports how far the boot gets
+  ([web-runtime.md](../runtime/web-runtime.md)); not yet run.
 
 ## Not verified
 
@@ -109,7 +116,8 @@ on, its default, host behaviour is unchanged.
 - A browser run: V8, SpiderMonkey and JavaScriptCore compile times for a
   module of the image's size, and the dispatch loop's nesting depth in the
   largest owners.
-- The runtime half of the contract.
+- The runtime half of the contract on wasm32 and in a browser: the host
+  harness drives it through wasmi only.
 
 ## Related
 

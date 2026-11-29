@@ -1,0 +1,25 @@
+[package]
+name = "lift-web"
+description = "The browser's lifter: wasmgen's whole pipeline for wasm32, so the page lifts the visitor's own default.xbe into the module the web runtime runs (docs/runtime/web-runtime.md)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+[package.metadata.h2]
+status = "in progress"
+doc = ["runtime/web-runtime.md", "lifter/wasm-tier.md"]
+
+[lib]
+# cdylib: the wasm32-unknown-unknown module the game worker loads
+# (play/src/gameWorker.ts), built by scripts/game-web.sh. rlib: the host test.
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+# No validation in the browser: the engine validates when it compiles.
+wasmgen = { path = "../../recompiler/wasmgen", default-features = false }
+# The image's exposed entries (`guest_layout::points::image_entries`).
+guest-layout = { path = "../../hooking/guest-layout" }
+
+[lints]
+workspace = true

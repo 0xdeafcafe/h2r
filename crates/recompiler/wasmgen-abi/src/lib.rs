@@ -354,9 +354,67 @@ pub fn decode_strings(bytes: &[u8]) -> Result<Vec<String>, String> {
     Ok(out)
 }
 
+/// The payload of the first custom section `name` in the module `bytes`:
+/// what `WebAssembly.Module.customSections` gives a page, for a host that
+/// has only the bytes. `None` when there is none or the module is malformed.
+pub fn custom_section<'a>(bytes: &'a [u8], name: &str) -> Option<&'a [u8]> {
+    if bytes.get(..4)? != b"\0asm" {
+        return None;
+    }
+    let mut at = 8;
+    while at < bytes.len() {
+        let id = bytes[at];
+        at += 1;
+        let (size, n) = leb_u32(bytes.get(at..)?)?;
+        at += n;
+        let end = at.checked_add(size as usize)?;
+        let body = bytes.get(at..end)?;
+        if id == 0 {
+            let (len, n) = leb_u32(body)?;
+            let after = n.checked_add(len as usize)?;
+            if body.get(n..after)? == name.as_bytes() {
+                return body.get(after..);
+            }
+        }
+        at = end;
+    }
+    None
+}
+
+/// An unsigned LEB128 `u32` and how many bytes it took.
+fn leb_u32(b: &[u8]) -> Option<(u32, usize)> {
+    let mut v = 0u32;
+    for (i, &byte) in b.iter().enumerate().take(5) {
+        v |= u32::from(byte & 0x7f) << (7 * i);
+        if byte & 0x80 == 0 {
+            return Some((v, i + 1));
+        }
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_custom_section_is_found_by_name() {
+        let mut m = b"\0asm\x01\0\0\0".to_vec();
+        // A type section (id 1) with no types, then two custom sections.
+        m.extend_from_slice(&[1, 1, 0]);
+        for (name, data) in [("other", &b"xy"[..]), (SECTION_REGISTRY, &b"h2wr"[..])] {
+            m.push(0);
+            m.push((1 + name.len() + data.len()) as u8);
+            m.push(name.len() as u8);
+            m.extend_from_slice(name.as_bytes());
+            m.extend_from_slice(data);
+        }
+        assert_eq!(custom_section(&m, SECTION_REGISTRY), Some(&b"h2wr"[..]));
+        assert_eq!(custom_section(&m, "other"), Some(&b"xy"[..]));
+        assert_eq!(custom_section(&m, SECTION_STRINGS), None);
+        assert_eq!(custom_section(&m[..m.len() - 1], SECTION_REGISTRY), None);
+        assert_eq!(custom_section(b"nope", SECTION_REGISTRY), None);
+    }
 
     #[test]
     fn import_names_are_unique_and_the_x87_block_is_where_it_says() {

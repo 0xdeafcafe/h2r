@@ -4020,6 +4020,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "lift-web"
+version = "0.1.0"
+dependencies = [
+ "guest-layout",
+ "wasmgen",
+]
+
+[[package]]
 name = "lifted"
 version = "0.1.0"
 dependencies = [
@@ -8802,12 +8810,15 @@ dependencies = [
 name = "web-runtime"
 version = "0.1.0"
 dependencies = [
- "clif",
+ "guest-layout",
  "ir",
  "kernel",
  "runtime",
  "timeline",
  "vfs",
+ "wasmgen",
+ "wasmgen-abi",
+ "wasmi",
  "x87",
  "xbe",
 ]
