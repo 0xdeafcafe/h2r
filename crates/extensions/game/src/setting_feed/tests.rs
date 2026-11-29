@@ -293,7 +293,7 @@ fn the_preset_follows_the_rows_through_the_feed() {
     feed.set(preset, 0, &mut record(), &store).unwrap();
     assert_eq!(feed.get(shadows, &record(), &store), Some(0), "Retail writes every row");
     assert_eq!(feed.get(preset, &record(), &store), Some(0));
-    // Enhanced is not offered yet; the store still writes all rows for it.
+    // Enhanced writes all rows.
     store.set(PRESET.key, Value::Int(1)).unwrap();
     for ((_, def), v) in ROWS.iter().zip(ENHANCED) {
         assert_eq!(store.get(def.key), Some(Value::Int(v)), "{}", def.key);

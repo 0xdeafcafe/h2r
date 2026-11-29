@@ -11,11 +11,11 @@ settings:
     number: 4614
     feed: store.graphics.preset
     title: Graphics
-    help: Retail is the game as it shipped. Custom shows when a row below was changed. Changing a row below sets it to Custom.
+    help: Retail is the game as it shipped. Enhanced draws it sharper with High shadows, Planar reflections, Edge and 16x filtering. Custom shows when a row below was changed. Changing a row below sets it to Custom.
     default: 0
     options:
       - { value: 0, label: "Retail" }
-      # - { value: 1, label: "Enhanced" }  # writes Shadows High, Reflections Planar, Edge, 16x: slices 4 to 9
+      - { value: 1, label: "Enhanced" }  # writes Shadows High, Reflections Planar, Edge, 16x; Lighting Retail, Ambient Occlusion Off
       - { value: 2, label: "Custom" }
   - key: lighting
     number: 4608
@@ -70,8 +70,8 @@ settings:
     number: 4613
     feed: store.graphics.ambient_occlusion
     title: Ambient Occlusion
-    help: Off draws as the game does, at no extra cost.
+    help: Off draws as the game does, at no extra cost. Contact shades the ground under and around objects, 1 to 1.5 ms more.
     default: 0
     options:
       - { value: 0, label: "Off" }
-      # - { value: 1, label: "Contact" }  # shade under and around objects, +1 to 1.5 ms: later slice
+      - { value: 1, label: "Contact" }  # shade under and around objects, +1 to 1.5 ms
