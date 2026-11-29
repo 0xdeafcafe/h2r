@@ -86,6 +86,7 @@
 use guest_layout::entry::{Cx, EntryFuture, EntryResult, GuestCall, Regs, Ret};
 use guest_layout::points;
 use hooks::Builder;
+use sim_objects::biped::local_pose::{self, Frame, FrameHost, RootArgs};
 use sim_objects::biped::{self, BipedHost};
 use sim_objects::{ObjectCore, ObjectTable};
 
@@ -113,7 +114,9 @@ const CHANNELS_RESET: u32 = 0x0011_3740;
 const BLOCK_BUSY: u32 = 0x001c_c0a0;
 const OBJECT_RATE: u32 = 0x000b_a350;
 const CHANNELS_UPDATE: u32 = 0x0011_3410;
-const TIMER_UNWAKE: u32 = 0x000b_fa40;
+const ROOT_FRAME: u32 = 0x000b_dc40;
+const INVERT_FRAME: u32 = 0x0014_1590;
+const COMPOSE_FRAME: u32 = 0x0014_2a60;
 const FALL_IMPACT: u32 = 0x000e_4d90;
 const CROUCH_RATE: u32 = 0x0025_aad0;
 const SUPPORT_VELOCITY: u32 = 0x0010_9e00;
@@ -285,6 +288,51 @@ impl BipedCalls {
     }
 }
 
+impl BipedCalls {
+    /// The thirteen words at guest address `at`.
+    fn frame_words(&self, at: u32) -> Frame {
+        std::array::from_fn(|i| self.read32(at + 4 * i as u32))
+    }
+
+    fn put_frame(&mut self, at: u32, frame: &Frame) {
+        let bytes: Vec<u8> = frame.iter().flat_map(|w| w.to_le_bytes()).collect();
+        self.put(at, &bytes);
+    }
+}
+
+impl FrameHost for BipedCalls {
+    async fn root_frame(&mut self, a: RootArgs) -> Frame {
+        let body = self.body_addr(a.object);
+        let s = self.scratch(0x34);
+        let g = s.below(
+            GuestCall::new(ROOT_FRAME)
+                .eax(body.wrapping_add(0x7c))
+                .ecx(body.wrapping_add(0x70))
+                .ebx(u32::from(a.parent_mirrored))
+                .args([body.wrapping_add(0x64), a.scale, a.flags, a.parent, s.at(0)]),
+        );
+        self.go("biped root frame bdc40", g).await;
+        self.frame_words(s.at(0))
+    }
+
+    async fn invert_frame(&mut self, m: Frame) -> Frame {
+        let s = self.scratch(0x68);
+        self.put_frame(s.at(0), &m);
+        let g = s.below(GuestCall::new(INVERT_FRAME).ecx(s.at(0)).eax(s.at(0x34)));
+        self.go("biped frame inverse 141590", g).await;
+        self.frame_words(s.at(0x34))
+    }
+
+    async fn compose_frame(&mut self, parent: Frame, child: Frame) -> Frame {
+        let s = self.scratch(0x9c);
+        self.put_frame(s.at(0), &parent);
+        self.put_frame(s.at(0x34), &child);
+        let g = s.below(GuestCall::new(COMPOSE_FRAME).ecx(s.at(0)).edx(s.at(0x34)).args([s.at(0x68)]));
+        self.go("biped frame compose 142a60", g).await;
+        self.frame_words(s.at(0x68))
+    }
+}
+
 impl BipedHost for BipedCalls {
     fn table(&self) -> &ObjectTable {
         &self.table
@@ -348,7 +396,8 @@ impl BipedHost for BipedCalls {
         self.go("biped channels update 113410", GuestCall::new(CHANNELS_UPDATE).args([object])).await;
     }
     async fn timer_unwake(&mut self, object: u32) {
-        self.go("biped timer bfa40", GuestCall::new(TIMER_UNWAKE).eax(object).args([0])).await;
+        // `bfa40`: the typed pose unwake; no mask.
+        local_pose::local_pose(self, object, 0).await;
     }
     async fn root_velocity(&mut self, object: u32) -> [u32; 3] {
         let s = self.scratch(12);
@@ -616,7 +665,9 @@ const CALLS: &[u32] = &[
     BLOCK_BUSY,
     OBJECT_RATE,
     CHANNELS_UPDATE,
-    TIMER_UNWAKE,
+    ROOT_FRAME,
+    INVERT_FRAME,
+    COMPOSE_FRAME,
     FALL_IMPACT,
     points::OBJECT_ROOT_VELOCITY.base,
     points::SIM_MARKER_TRANSFORMS.base,

@@ -16,6 +16,7 @@ use crate::{ObjectRecord, ObjectTable};
 pub mod actions;
 pub mod airborne;
 pub mod jump;
+pub mod local_pose;
 pub mod look;
 pub mod notice;
 pub mod request;
@@ -122,7 +123,8 @@ pub trait BipedHost {
     async fn object_rate(&mut self, object: u32, rate: u32);
     /// `113410`: stack: the object (`ret 4`).
     async fn channels_update(&mut self, object: u32);
-    /// `bfa40`: `eax` the object, stack: 0.
+    /// `bfa40`: `eax` the object, stack: 0; the live host runs
+    /// [`local_pose::local_pose`].
     async fn timer_unwake(&mut self, object: u32);
     /// `ba1d0`: `eax` the object, `ecx` a three-word out frame, stack: 0;
     /// the frame.
