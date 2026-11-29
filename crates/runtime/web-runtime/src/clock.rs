@@ -73,6 +73,21 @@ impl HostClock for PageClock {
     }
 }
 
+/// The page's clocks as the host clock the code shared with the native
+/// host reads (`timeline::host_clock`: the simulation's tick ledger, the
+/// sound phase's time and seed, the lightmap load), where std's would
+/// panic. The page's entry makes it before the machine and its feature plan
+/// (`h2rt_init`).
+#[cfg(all(feature = "machine", target_arch = "wasm32", target_os = "unknown"))]
+impl PageClock {
+    pub fn install_host_clock() {
+        timeline::host_clock::install(timeline::host_clock::Source {
+            monotonic_ns: || PageClock.monotonic_ns(),
+            wall_unix_ns: || PageClock.wall_unix_ns(),
+        });
+    }
+}
+
 /// Milliseconds as the page gives them to whole nanoseconds; a negative or
 /// non-finite value (a broken clock) is zero.
 pub fn ms_to_ns(ms: f64) -> u64 {

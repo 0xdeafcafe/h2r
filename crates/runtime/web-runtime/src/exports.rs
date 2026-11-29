@@ -158,6 +158,8 @@ pub unsafe extern "C" fn h2rt_init(
     let saves = (!saves.is_empty()).then_some(saves);
     // SAFETY: the caller's contract for the table.
     let handlers = Arc::new(unsafe { TableHandlers::new(base, count) });
+    // The sim's host clock is the page's, as the machine's is.
+    PageClock::install_host_clock();
     match WebMachine::init(PageDisc::new(disc), &lifted, handlers, &options, Box::new(PageClock), saves) {
         Ok(m) => {
             MACHINE.with(|cell| *cell.borrow_mut() = Some(m));

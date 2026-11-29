@@ -395,7 +395,7 @@ pub fn ensure(g: &runtime::Guest) -> Result<Arc<Store>, Gap> {
         return Err(failed(format!("a guest mapping at {:#010x} overlaps the token window", m.virtual_start), k));
     }
     files.bind(g);
-    let started = std::time::Instant::now();
+    let started = timeline::host_clock::Instant::now();
     match load(g, k.bsp, k.ltmp, |pointer, size| files.read_raw(pointer, size)) {
         Ok(s) => {
             LOADS.fetch_add(1, Ordering::Relaxed);

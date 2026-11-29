@@ -22,6 +22,8 @@
 //! ```
 
 pub mod host;
+// The host's monotonic and wall clocks, the page's on wasm32 (host_clock.rs).
+pub mod host_clock;
 pub mod phase;
 pub mod native;
 pub mod setup;

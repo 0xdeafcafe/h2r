@@ -11,6 +11,9 @@ autotests = false
 # Guest structure layouts, the globals table, the guest boundary and the
 # named points; src/lib.rs re-exports the modules.
 guest-layout = { path = "../../hooking/guest-layout" }
+# The host clock the tick ledger and the lightmap load read: std's natively,
+# the page's on wasm32 (timeline::host_clock).
+timeline = { path = "../../runtime/timeline" }
 # The HaloScript VM the script update drives (src/hs_guest.rs).
 hs.workspace = true
 mopp = { path = "../../formats/mopp", optional = true }

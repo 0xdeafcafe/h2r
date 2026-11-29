@@ -165,7 +165,7 @@ fn begin(m: &mut dyn GuestMemory) -> Result<bool, MemFault> {
 /// ^ KeTickCount` (`0x219bba` to `0x219be4`), with the host's wall clock
 /// for `time` and no CRT `rand` draw. It only seeds.
 fn seed(m: &dyn GuestMemory) -> Result<u32, MemFault> {
-    let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as u32);
+    let secs = timeline::host_clock::since_unix_epoch().as_secs() as u32;
     Ok(secs ^ system_time(m)?)
 }
 

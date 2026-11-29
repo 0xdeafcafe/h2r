@@ -2082,6 +2082,7 @@ dependencies = [
  "sim-world",
  "simd",
  "tags",
+ "timeline",
  "variants",
  "x87",
  "xbe",
@@ -6906,6 +6907,7 @@ dependencies = [
  "sim-world",
  "simd",
  "sound-clips",
+ "timeline",
  "x87",
  "xiso",
 ]

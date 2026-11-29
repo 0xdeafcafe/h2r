@@ -20,7 +20,7 @@
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
-use std::time::Instant;
+use timeline::host_clock::Instant;
 
 use guest_layout::entry::{Cx, EntryResult, GuestCall, Ret};
 use guest_layout::points::{self, Point};

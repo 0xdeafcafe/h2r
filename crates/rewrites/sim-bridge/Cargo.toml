@@ -11,6 +11,8 @@ doc = ["engine/sim-rewrite.md"]
 
 [dependencies]
 logging.workspace = true
+# The host clock the sound phase's time and the sound seed read (timeline::host_clock).
+timeline = { path = "../../runtime/timeline" }
 hs.workspace = true
 sim-core = { workspace = true, features = ["override"] }
 simd.workspace = true

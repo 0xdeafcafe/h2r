@@ -10,7 +10,8 @@
 //! `tests/sim_tick_differential.rs`.
 
 use std::sync::Mutex;
-use std::time::Instant;
+// The host clock: std's `Instant` natively, the page's on wasm32.
+use timeline::host_clock::Instant;
 
 use std::future::Future;
 use std::pin::Pin;
