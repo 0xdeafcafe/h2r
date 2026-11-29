@@ -364,6 +364,28 @@ points! { ALL;
     COLLISION_CLUSTER_FLOOD @ 0x0014_a5b0: [fn(cluster: stack 0, center: stack 1, radius: stack 2, capacity: stack 3, out: stack 4) -> eax ret 20], Hot; "docs/engine/collision-queries.md";
     /// Location of a point in the structure BSP: leaf, cluster, BSP index.
     COLLISION_LOCATION @ 0x0011_bed0: [fn(point: edx, out: esi) ret 0], Hot; "docs/engine/collision-queries.md";
+    /// Clears the structure BSP's published pointers and the active index after `0x122af0`.
+    STRUCTURE_BSP_RESET @ 0x0011_be50: [fn() ret 0], Optional; "docs/engine/collision-queries.md";
+    /// Fills the location record `out` from a leaf: the leaf, its cluster word and the BSP index.
+    COLLISION_LOCATION_FROM_LEAF @ 0x0011_be90: [fn(out: eax, leaf: ecx) ret 0], Optional; "docs/engine/collision-queries.md";
+    /// Bit 0 of the first byte of the tag a location's cluster references (0 when it has none).
+    LOCATION_CLUSTER_TAG_BIT @ 0x0011_bf30: [fn(location: eax) -> al ret 0], Optional; "docs/engine/collision-queries.md";
+    /// Walks the structure BSP from the point in EDX, raising its z by a step per miss up to 150 times; AL is 1 when the first walk hit a leaf.
+    COLLISION_POINT_RAISE_TO_LEAF @ 0x0011_bf90: [fn(point: edx) -> al ret 0], Optional; "docs/engine/collision-queries.md";
+    /// The cluster word of a leaf (`-1` stays `-1`).
+    COLLISION_LEAF_CLUSTER @ 0x0011_bff0: [fn(leaf: eax) -> eax ret 0], Optional; "docs/engine/collision-queries.md";
+    /// One bit of the structure's cluster bit matrix: row `row`, column CX.
+    COLLISION_CLUSTER_MATRIX_BIT @ 0x0011_c010: [fn(column: ecx, row: stack 0) -> al ret 4], Optional; "docs/engine/collision-queries.md";
+    /// Whether the location's cluster is set in the game globals' first cluster bit set.
+    LOCATION_CLUSTER_BIT_A @ 0x0011_c050: [fn(location: eax) -> al ret 0], Optional; "docs/engine/collision-queries.md";
+    /// Whether the location's cluster is set in the game globals' second cluster bit set.
+    LOCATION_CLUSTER_BIT_B @ 0x0011_c080: [fn(location: eax) -> al ret 0], Optional; "docs/engine/collision-queries.md";
+    /// The index of the 36-byte record whose name equals the string, or `-1`.
+    COLLISION_NAME_INDEX @ 0x0011_c0b0: [fn(block: ecx, name: stack 0) -> eax ret 4], Optional; "docs/engine/collision-queries.md";
+    /// Whether the point lies behind the plane the location's cluster names; stores the plane's second word to `out` when it does.
+    LOCATION_PLANE_TEST @ 0x0011_c120: [fn(location: ecx, point: edi, out: stack 0) -> al ret 4], Optional; "docs/engine/collision-queries.md";
+    /// Applies a structure placement record's frame to an object's marker, composing the transform into EBX's destination.
+    STRUCTURE_PLACEMENT_APPLY @ 0x0011_c380: [fn(index: eax, transform: ebx) -> al ret 0], Optional; "docs/engine/collision-queries.md";
     SIM_COLLISION_QUERY @ 0x0016_97c0: [fn(flags: stack 0, start: stack 1, delta: stack 2, ignore_a: stack 3, ignore_b: stack 4, out: stack 5) -> al ret 24], Hot; "docs/perf/sim-budget.md";
     BASE_OBJECT_IMPORT @ 0x000b_cc20: [fn(object: stack 0, name: stack 1, value: stack 2, active: stack 3) -> al ret 16], Hot; "docs/perf/sim-budget.md";
     /// The integer MOPP box query: setup, then the interpreter below.
@@ -2108,6 +2130,15 @@ points! { ALL;
     HANDLE_CLOSE @ 0x0021_3380: [fn(arg: eax) -> al ret 0], Optional; "docs/engine/collision-queries.md";
     /// Clears the flag bytes of a record.
     RECORD_FLAGS_CLEAR @ 0x0021_35c0: [fn(record: eax) ret 0], Optional; "docs/engine/collision-queries.md";
+    /// Refreshes the full-screen notice surface (`0x51ea04`) after a
+    /// language change: releases the old surface, allocates and fits a new
+    /// one when none stands, and shows the notice when either slot's test
+    /// (`0x23e400`) answers.
+    DISPLAY_REFRESH @ 0x0021_33a1: [fn() ret 0], Optional; "docs/engine/collision-queries.md";
+    /// Centres the notice surface on 640 x 480: its size from `0x21350e`,
+    /// the rect `(top, left, bottom, right)` handed to `0x13d50`; an empty
+    /// rect when no surface or size is there.
+    DISPLAY_CENTRE @ 0x0021_3484: [fn() ret 0], Optional; "docs/engine/collision-queries.md";
     /// The collision-model tag's post-process: for each region and
     /// permutation, `0x246c60` builds one Havok slot per BSP physics block
     /// (docs/formats/collision.md, "BSP physics").
@@ -2130,15 +2161,6 @@ points! { ALL;
     CAMPAIGN_OPTION_TEXT @ 0x002b_1613: [fn(list: ecx, item: stack 0, arg: stack 1) ret 8]; "docs/halo1/campaign-picker.md";
     CAMPAIGN_OPTION_CHOSEN @ 0x002b_166d: [fn(list: ecx, chain: stack 0, row: stack 1) ret 8]; "docs/halo1/campaign-picker.md";
     PROFILE_LAST_MAP @ 0x0019_10d9: [fn() -> eax ret 0]; "docs/halo1/campaign-picker.md";
-    /// Refreshes the full-screen notice surface (`0x51ea04`) after a
-    /// language change: releases the old surface, allocates and fits a new
-    /// one when none stands, and shows the notice when either slot's test
-    /// (`0x23e400`) answers.
-    DISPLAY_REFRESH @ 0x0021_33a1: [fn() ret 0], Optional; "docs/engine/collision-queries.md";
-    /// Centres the notice surface on 640 x 480: its size from `0x21350e`,
-    /// the rect `(top, left, bottom, right)` handed to `0x13d50`; an empty
-    /// rect when no surface or size is there.
-    DISPLAY_CENTRE @ 0x0021_3484: [fn() ret 0], Optional; "docs/engine/collision-queries.md";
     PROFILE_CHECKPOINT_SET @ 0x0019_048c: [fn(slot: stack 0) ret 4]; "docs/halo1/campaign-picker.md";
     CAMPAIGN_CHECKPOINT_POLL @ 0x002b_178e: [fn(list: ecx) ret 0]; "docs/halo1/campaign-picker.md";
     CAMPAIGN_OPTION_HELP @ 0x002b_18b7: [fn(list: eax) -> eax ret 0]; "docs/halo1/campaign-picker.md";

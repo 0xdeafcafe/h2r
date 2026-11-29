@@ -7,7 +7,7 @@ pub mod object_flags;
 pub mod placement_test;
 pub mod point_test;
 pub mod query;
-mod regs;
+pub(crate) mod regs;
 pub mod selection;
 mod sphere;
 pub mod volume_query;

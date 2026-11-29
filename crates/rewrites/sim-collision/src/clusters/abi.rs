@@ -20,6 +20,7 @@ use std::sync::Arc;
 
 pub mod bsp_switch;
 pub mod display_layout;
+pub mod locations;
 pub mod model_postprocess;
 pub mod spatial;
 pub mod thunks;
