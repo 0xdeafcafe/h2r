@@ -186,7 +186,8 @@ h2 agent render                    # render.stats
 arms the recorder; the next present starts the frame and the one after
 ends it, then it disarms. `render.frame {}` reads the state and the last
 frame (`frame.seq` is the arming's number). `h2 agent frame` does both
-and gives up after 10 s; a paused or loading game presents nothing.
+and gives up after 10 s. Campaign loading frames can present before the
+first simulation tick. A paused game needs a new present to complete the recorder.
 
 The recorder reads the native frame graph's walk
 (`crates/rewrites/native-render/src/frame_graph/observe.rs`). Each sealed

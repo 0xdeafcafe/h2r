@@ -173,7 +173,27 @@ A fade the plan cannot make is a gap (`fade: <cause>`, logged once, no fill draw
 
 ### The loading screen in Rust
 
-The campaign loading screen is drawn from the outside view, not from a widget: while the loading byte `[0x004670cd]` is set (`0x00028980` sets it with `[0x004670cc]`) `one_frame::menu::outside` calls `native_hud::loading::draw` under the screen's own widgets. The guest's `0x000289e0` and its callees never run. `draw` reads the state words, steps Rust's timers (`loading::Timers`: the smoothed share and the sweep's start stamp, reset on the first frame, when `[0x004670cc]` is set) and places one overlay pass over the 640 by 480 canvas.
+The campaign loading widget (screen `0xd1`) calls `0x00028980` at
+`0x002c529c` with a pointer to its progress float. The game thread's
+scene pass calls `0x000289e0` at `0x0002bd0f` on each rendered view.
+Its return in AL skips the world passes while the loading byte
+`[0x004670cd]` is set. The HUD, fade and widget walk still follow.
+`one_frame::game::loading_view` makes this decision in Rust.
+`native_hud::loading::draw` advances the guest's smoothed progress and
+sweep timestamp and places the art on the 640 by 480 overlay.
+
+Direct campaign boot queues the scenario before the main menu opens.
+The blocking cache request `0x00163890` publishes its scenario path at
+`[0x004e9bb8]`, steps the copy machine and yields to the I/O worker.
+The caller draws each progress frame through `0x0012b6f0` and presents
+at `0x0012b784`. Its movie branch uses the outside view instead.
+`one_frame::menu::loop_view` reads the progress callback's float.
+`hud_overlay::loading` resolves the scenario's localized title and the
+rasterizer bitmaps from the mounted main menu map. A placed campaign
+wordmark replaces the centred percentage callback (`0x002233a0`).
+Campaign activation also presents the overlay while the native renderer
+loads its resources, including when the guest cache is warm.
+See [the native map load](native-map-load.md).
 
 | Step | Detail |
 |---|---|
@@ -181,12 +201,25 @@ The campaign loading screen is drawn from the outside view, not from a widget: w
 | Fade-in factor `f` | `0x000288e0`: the state keeps 0.92 of itself and takes 0.08 of the share; 1 at a share of 0.999. The sweep starts, stamped with the clock, at the first `f` past 0.15 |
 | Row phase | `0x00028d30`, per row 0..2: `(e / d)^2` until `e = d`, then `1 + 2 (e - d) / d`; `e` the time since the stamp, `d = 1.1 (stamp - open) + 0.5 row`; `2e` when `d` is not past 0; 0 before the stamp |
 | Factors | `keep = 1 - f^2`; `blue = 1 - 0.66 (1 - (2f - 1)^2)^2`; `dim = f^3 - 0.25`; `slide = 640 (1 - f)` |
-| Draws, in the guest's order | the background (screen record `+0x1c`, image 0, tinted by the floats at `[[0x004686cc] + 4]`); three rings (`+0x24`, images 0 and 1, centred, size `0.72 / (1 - 0.7 f) / (1 + 2 row f)` times image 0, each stage turned by its angle, `0.419 phase (row + 1) 1.1` and `-0.628 phase (row + 1) 1.1`, alpha `keep` times 0.204 and 0.267); the sweep (`+0x24` image 0, source window slid right by `slide`, multiplied into the frame); the logo (`+0x3c`, centred, 14 up, alpha `keep`); five bands (`+0x44`, image `n` across the canvas, offsets and speeds `loading::BANDS`, scrolling with the clock) |
+| Draws, in the guest's order | the background (screen record `+0x1c`, image 0, tinted by the floats at `[[0x004686cc] + 4]`); three rings (`+0x2c`, images 0 and 1, centred, size `0.72 / (1 - 0.7 f) / (1 + 2 row f)` times image 0, each stage turned by its angle, `0.419 phase (row + 1) 1.1` and `-0.628 phase (row + 1) 1.1`, alpha `keep` times 0.204 and 0.267); the sweep (`+0x24` image 0, source window slid right by `slide`, multiplied into the frame); the logo (`+0x3c`, centred, 14 up, alpha `keep`); five bands (`+0x44`, image `n` across the canvas, offsets and speeds `loading::BANDS`, scrolling with the clock) |
 | End | With no progress float and `f` at 1 the six state words from `0x004670cc` are zeroed (`loading::finish`), as `0x00029008` does, and the frame clears to its own colour again |
 
-Each item is one quad with the PSDEF words its guest call writes (`sprite_words`, `ring_words`, `logo_words`, `strip_words`), so the renderer's pixel-shader path draws what the Xbox combiners did (the sweep's words are the definition `loading_screen_sweep_adds_blue_to_a_grey_texel` proves). The guest draws the background, rings and sweep into an offscreen target and composites it with the fans at `0x00034420` (setups `0x00029080`, `0x000296c0`, `0x00029370`); those fans are not ported, and the items draw straight over the frame in the guest's call order. A bitmap the screen record does not name, or that is not loaded, is a named gap (`loading: the <name> bitmap is not loaded`): its draws are nothing.
+The centre wordmark uses image 0 at `+0x3c` and the light ramp at
+`+0x24`. The native overlay samples the letters in local UV coordinates
+and the ramp in canvas coordinates. Letter alpha masks the light, so the
+holes and the surrounding canvas remain transparent. This approximates
+the retail target composites at `0x00034420` in the existing overlay
+material. The background, rings and tickers use the shader words from
+their guest draws. During a blocking copy, elapsed time keeps the light
+moving when progress holds, and the wordmark stays visible through 100%.
 
-Where a frame goes is in `render.scene`'s counters (every `native_ui_loading_*` name, zero or not, cumulative: `native_hud::loading::counters`, chained by `scene_glue`; `render.stats` reads the same as per-frame means, `render_probe::render_counters`): `loading_outside_frames` (calls of the outside view that reach the draw), `loading_loop_frames` (calls of the frame loop view, the map load's frames, which draw it too), `loading_frames` (frames with the loading byte set), `loading_skipped_inactive` (byte clear), then per frame either `loading_quads_placed` (items placed, with `overlay_loading_quads` counting the passes) or one of `loading_skipped_no_screen` (`[0x00485a80]` zero), `loading_skipped_empty` (no bitmap loaded), `loading_skipped_refused` (the overlay refused the plan) and `loading_skipped_unplaced` (no host, the graph or the map did not take the pass: named once by `native_hud::try_place_part` or `menus: ...`). A menu pass whose bitmap does not decode, or with no map open, is a gap too, never a stop.
+`render.scene` reports outside-view and copy-loop calls with
+`native_ui_loading_outside_frames` and `native_ui_loading_loop_frames`.
+`native_ui_loading_frames` counts draws from the widget's active state.
+`native_ui_overlay_loading_quads` counts placed passes and
+`native_ui_loading_quads_placed` counts their items across the game view,
+copy loop and native residency wait. Missing screen records, bitmaps and
+refused or unplaced passes have named diagnostics.
 
 ## Model views
 
