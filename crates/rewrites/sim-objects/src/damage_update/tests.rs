@@ -23,6 +23,8 @@ struct Fake {
     out: SectionOut,
     recent: u32,
     deplete: u32,
+    /// The frame's leftover word at `+24`, as the entry finds it.
+    frame: u32,
     log: Vec<String>,
     recents: Vec<Recent>,
 }
@@ -49,6 +51,7 @@ impl Fake {
             out: SectionOut::default(),
             recent: 0,
             deplete: 0,
+            frame: 0,
             log: Vec::new(),
             recents: Vec::new(),
         }
@@ -111,6 +114,9 @@ impl DamageHost for Fake {
     }
     fn dt(&self) -> f32 {
         0.5
+    }
+    fn frame_word(&self) -> u32 {
+        self.frame
     }
     fn round(&self, v: f32) -> i32 {
         v.round_ties_even() as i32
@@ -279,6 +285,14 @@ fn the_flag_words_carry_the_frames_leftovers() {
     run(&mut f);
     assert_eq!((f.recents[0].flag, f.recents[0].word), (1, 1));
     assert_eq!((f.recents[1].flag, f.recents[1].word), (1, 1));
+
+    // A run that writes only the low byte carries the stack's own leftover
+    // in the high ones (`d65a1` stores `al`, the push reads the dword).
+    let mut f = Fake::new();
+    f.frame = 0x1234_5600;
+    f.body.set_flags(flags::DEPLETED);
+    run(&mut f);
+    assert_eq!(f.recents[0].word, 0x1234_5601);
 }
 
 #[test]

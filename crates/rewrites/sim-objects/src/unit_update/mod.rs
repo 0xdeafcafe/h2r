@@ -42,7 +42,7 @@
 use guest_layout::Datum;
 
 use crate::table::ObjectTable;
-use crate::ObjectRecord;
+use crate::{ObjectCore, ObjectRecord};
 
 pub mod aim;
 pub mod anim;
@@ -196,6 +196,25 @@ pub trait UnitHost {
     /// The definition's ramp floats (`+0x1d4`, `+0x1d8`, `+0x1dc`,
     /// `+0x1e0`).
     fn unit_ramp(&self, def: Datum) -> [f32; 4];
+    /// The parent's node matrix the unit rides: nine floats, row-major
+    /// from the matrix's `+4`, at the parent's body plus its signed nodes
+    /// offset (`+0x116`) and the signed node byte scaled by `0x34`
+    /// (`c4aa0`'s `movsx` and `imul`, `c4ac2`'s sum). Either sign leaves
+    /// the parent's body, so a host that can reads the floats from the
+    /// guest; the default reads the record, and panics outside it.
+    fn node_matrix(&self, parent: Datum, node: i8) -> [f32; 9] {
+        let p = rec(self.table(), "control", parent.raw());
+        let m = i64::from(p.field(ObjectCore::NODES_OFFSET)) + i64::from(node) * 0x34 + 4;
+        let mut out = [0.0; 9];
+        for (k, f) in out.iter_mut().enumerate() {
+            let at = m + 4 * k as i64;
+            let w = usize::try_from(at).ok().and_then(|a| p.body.get(a..a + 4)).unwrap_or_else(|| {
+                panic!("unit_update::control: the node matrix word at body{at:+#x} is outside the {:#x}-byte body", p.body.len())
+            });
+            *f = f32::from_le_bytes(w.try_into().expect("four bytes"));
+        }
+        out
+    }
 
     // Callouts: guest functions.
     /// `d0d20(unit)`: reads the unit's control.

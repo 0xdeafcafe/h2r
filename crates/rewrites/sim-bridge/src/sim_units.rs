@@ -477,6 +477,21 @@ impl UnitHost for UnitCalls {
         let data = self.tag_data(def);
         [0x1d4, 0x1d8, 0x1dc, 0x1e0].map(|o| self.f32_at(data.wrapping_add(o)))
     }
+    fn node_matrix(&self, parent: Datum, node: i8) -> [f32; 9] {
+        // `c4ac2`'s `movsx` sums leave the parent's body, so the floats
+        // come from the guest at the address retail computes.
+        let p = self
+            .table
+            .at_slot_of(parent.raw())
+            .unwrap_or_else(|| panic!("unit_update::control: handle {:08x} names no live object", parent.raw()))
+            .1;
+        let at = p
+            .body_addr
+            .wrapping_add(i32::from(p.field(ObjectCore::NODES_OFFSET)) as u32)
+            .wrapping_add((i32::from(node) * 0x34) as u32)
+            .wrapping_add(4);
+        (0..9).map(|k| self.f32_at(at.wrapping_add(4 * k))).collect::<Vec<_>>().try_into().expect("nine")
+    }
     fn game_time(&self) -> u32 {
         self.u32_at(self.u32_at(TIME).wrapping_add(8))
     }
