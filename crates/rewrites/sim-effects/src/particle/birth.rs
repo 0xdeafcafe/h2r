@@ -19,7 +19,7 @@
 //!
 //! What the shape stage (`0x249170`), the property evaluator (`0x173ba0`),
 //! the placement, the attachments and the birth event do to the newborn is
-//! the caller's ([`super::stepper::Env::finish_birth`]); [`finish`] is the
+//! the caller's ([`super::emitter`]); [`finish`] is the
 //! two products of `0x249170`'s prologue that need no tag.
 
 use sim_world::Handle;

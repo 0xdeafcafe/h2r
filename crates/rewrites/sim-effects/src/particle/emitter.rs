@@ -57,7 +57,7 @@ const UP_VECTOR: u32 = 0x0046_87b0;
 const FALLBACK_VECTOR: u32 = 0x0046_87bc;
 const BASIS_DEFAULT: u32 = 0x0046_8760;
 /// A system's colour word before an owner sets it.
-const DEFAULT_COLOUR: u32 = 0xff80_8080;
+pub const DEFAULT_COLOUR: u32 = 0xff80_8080;
 /// The groups `0x246e60` dispatches a birth event by, as the guest's words:
 /// an effect start, a footstep and a sound.
 pub const GROUP_EFFECT: u32 = 0x6566_6665;
@@ -450,6 +450,12 @@ fn born(c: &mut Ctx<'_>, k: &StepCall, frac: f32, dt: f32, scale: f32) {
     }
 }
 
+/// The flags `0x173fd0` gives a system of an entry whose `+0x16` byte is
+/// `byte`: loops and active, bit 0 to 0x10, bit 1 to 0x20, bit 2 to 0x40.
+pub fn system_flags(byte: u8) -> u16 {
+    9u16 | u16::from(byte & 1) << 4 | u16::from(byte >> 1 & 1) << 5 | u16::from(byte >> 2 & 1) << 6
+}
+
 /// `0x173fd0(edi = entry; stack: owner, tag, index, -1)`: a child system for
 /// `entry`, or none. The owner's free pair (`0x178af0`) is the effect
 /// datum's, which the stepper does not hold: an owner has one.
@@ -467,10 +473,7 @@ fn create(c: &mut Ctx<'_>, parent: &System, entry: u32, tag: u32, index: u32) ->
         return None;
     }
     let mut s = System::default();
-    let mut flags = 9u16 | u16::from(byte & 1) << 4;
-    flags = if byte >> 1 & 1 != 0 { flags | 0x20 } else { flags & !0x20 };
-    flags = if byte >> 2 & 1 != 0 { flags | 0x40 } else { flags & !0x40 };
-    s.set_flags(flags);
+    s.set_flags(system_flags(byte));
     for off in [0x28usize, 0x2c] {
         // `fild draw; fmul [45dc50]; fstp`: exact in the register, rounded
         // once by the store.
