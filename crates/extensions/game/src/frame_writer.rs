@@ -111,6 +111,7 @@ fn readback_for(
     shots: Option<&Shots>,
     n: u64,
 ) -> Option<native_render::Readback> {
+    capture.sealed_present(n);
     let write = capture.wanted(n);
     let shot = shots.and_then(|s| s.due(n));
     if write.is_none() && shot.is_none() {
@@ -190,6 +191,25 @@ mod tests {
         assert_eq!((info.width, info.height), (2, 2));
         assert_eq!(&out[..info.buffer_size()], &PIXELS);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_capture_before_the_first_tick_reads_the_next_sealed_loading_frame() {
+        static PROBE: FrameProbe = FrameProbe::new();
+        static HOSTED: Hosted = Hosted::new();
+        static CAPTURE: FrameCapture = FrameCapture::new(&PROBE, &HOSTED);
+        let dir = std::env::temp_dir().join(format!("h2-loading-capture-{}", std::process::id()));
+        CAPTURE.set_writer();
+        let seq = CAPTURE.arm(&FrameCaptureParams::default(), &dir).unwrap();
+        CAPTURE.present(20); // Empty swap, no sealed frame.
+        CAPTURE.present(21);
+        assert!(CAPTURE.wanted(20).is_none());
+        let readback = readback_for(&CAPTURE, None, 21).expect("the sealed loading frame");
+        readback.answer(Ok(((2, 2), PIXELS.to_vec())));
+        let reply = CAPTURE.finish(seq).unwrap().unwrap();
+        assert_eq!((reply.tick, reply.present), (0, 21));
+        assert!(std::fs::read(&reply.path).unwrap().starts_with(b"\x89PNG"));
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

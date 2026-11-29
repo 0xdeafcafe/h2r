@@ -18,6 +18,23 @@
 
 use frame_scene::{ClipRect, Overlay, OverlayKind, OverlayMaterial, Program};
 
+/// Overlay shader for a light sweeping across a bitmap. Stage 0 is the
+/// straight-alpha art; stage 1 supplies the travelling light's luminance.
+/// The output is premultiplied for ONE, INV_SRC_ALPHA blending.
+pub fn lit_bitmap_words(opacity: u8) -> [u32; 60] {
+    let mut w = [0; 60];
+    w[53] = 0x0001_1001; // one combiner
+    w[54] = 0x21; // two 2D textures
+    w[34] = 0x0829_0920; // t0.rgb * (1 - t1.rgb) + t1.rgb * 1
+    w[45] = 0xc00; // sum into r0.rgb
+    w[10] = u32::from(opacity) << 24;
+    w[0] = 0x1811_0000; // t0.a * c0.a
+    w[26] = 0xc0; // product into r0.a
+    w[8] = 0x1c0c_0000; // r0.a * r0.rgb
+    w[9] = 0x1c00; // preserve the letter's coverage
+    w
+}
+
 /// A blur between batches: the target as the batches before it left it,
 /// blurred step by step, written back inside the scissor.
 #[derive(Clone, Debug, PartialEq)]
@@ -289,6 +306,8 @@ pub struct MovieImage {
 #[derive(Clone, Debug, Default)]
 pub struct OverlayAssets {
     pub generation: u64,
+    /// Rasterization scale of this asset set's glyph pages.
+    pub glyph_scale: u32,
     pub images: std::collections::HashMap<(u32, u16), OverlayImage>,
     pub glyphs: GlyphPages,
 }
@@ -586,6 +605,32 @@ impl OverlayPlan {
 mod tests {
     use super::*;
     use frame_scene::{Combiner, OverlayBlend, OverlayGlyph, OverlayMaterial, OverlayTexture, OverlayVertex, Sampler};
+
+    #[cfg(feature = "gpu")]
+    #[test]
+    fn swept_light_whitens_the_bitmap_inside_its_coverage() {
+        use shaders::psh::{PixelOptions, PixelShaderDef, PixelUniforms, TextureDim, interp};
+
+        struct Samples { alpha: f32, light: f32 }
+        impl interp::Sampler for Samples {
+            fn sample(&self, stage: usize, _: TextureDim, _: [f32; 3]) -> [f32; 4] {
+                if stage == 0 { [0.25, 0.5, 0.75, self.alpha] } else { [self.light; 4] }
+            }
+        }
+        let shade = |alpha, light, opacity| {
+            let def = PixelShaderDef::from_words(&lit_bitmap_words(opacity));
+            let (c0, c1) = def.embedded_constants();
+            interp::run(
+                &def, &PixelOptions::default(), &interp::Inputs::default(),
+                &PixelUniforms { c0, c1, ..Default::default() }, &Samples { alpha, light },
+            ).unwrap()
+        };
+        assert_eq!(shade(1.0, 0.0, 255), [0.25, 0.5, 0.75, 1.0]);
+        assert_eq!(shade(1.0, 1.0, 255), [1.0; 4]);
+        assert_eq!(shade(0.0, 1.0, 255), [0.0; 4]);
+        assert_eq!(shade(0.5, 1.0, 255), [0.5; 4]);
+        assert_eq!(shade(1.0, 1.0, 0), [0.0; 4]);
+    }
 
     struct Atlas;
 

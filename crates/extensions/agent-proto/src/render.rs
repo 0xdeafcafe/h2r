@@ -639,7 +639,8 @@ impl CaptureOptions {
 #[serde(deny_unknown_fields)]
 pub struct FrameCaptureParams {
     /// The game tick (as `at.tick` counts) whose frame is wanted; default
-    /// the next one. At most [`FrameCaptureParams::MAX_AHEAD`] ticks ahead.
+    /// the next one. A whole-frame capture before the first tick takes the
+    /// next sealed present. At most [`FrameCaptureParams::MAX_AHEAD`] ticks ahead.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tick: Option<u64>,
     /// A pass of that frame (as `render.frame` numbers them) read back
@@ -679,7 +680,8 @@ pub struct CaptureReply {
     /// The PNG.
     pub path: String,
     /// The last tick that ended before the frame's present: the tick asked
-    /// for, or a later one when the game ran two ticks in one frame.
+    /// for, or a later one when the game ran two ticks in one frame. Zero
+    /// for a loading frame presented before the first tick.
     pub tick: u64,
     /// The present that showed it (as `frame-N.png` and `render.frame`
     /// number presents).

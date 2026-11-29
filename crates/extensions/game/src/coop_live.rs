@@ -178,6 +178,17 @@ pub fn level_names(
     matg: &[u8],
     read: &mut dyn FnMut(u32, u32) -> Option<Vec<u8>>,
 ) -> Vec<(u32, u32, String)> {
+    level_names_in(matg, read, 0)
+}
+
+/// Read the selected dashboard language's field from the level-select records.
+pub(crate) fn level_names_in(
+    matg: &[u8],
+    read: &mut dyn FnMut(u32, u32) -> Option<Vec<u8>>,
+    language: usize,
+) -> Vec<(u32, u32, String)> {
+    if language >= content::manifest::LANGUAGES.len() { return Vec::new(); }
+    let at_name = UI_LEVEL_NAME + language * NAME_UNITS * 2;
     let (Some(n), Some(el)) = (le(matg, MATG_UI), le(matg, MATG_UI + 4)) else {
         return Vec::new();
     };
@@ -199,7 +210,7 @@ pub fn level_names(
     all.chunks(UI_LEVEL_LEN as usize)
         .filter_map(|e| {
             let units: Vec<u16> = e
-                .get(UI_LEVEL_NAME..UI_LEVEL_NAME + 2 * NAME_UNITS)?
+                .get(at_name..at_name + 2 * NAME_UNITS)?
                 .chunks(2)
                 .map(|c| u16::from_le_bytes([c[0], c[1]]))
                 .take_while(|u| *u != 0)
