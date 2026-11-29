@@ -4182,12 +4182,12 @@ impl commit::Calls for StubCommit {
         Err(CommitDecline::First)
     }
 
-    fn reserve(&mut self, _: &mut Journal, _: u32, _: u32, _: u32, _: u32) -> Result<(), CommitDecline> {
-        Err(CommitDecline::Grow)
+    fn reserve(&mut self, j: &mut Journal, array: u32, capacity: u32, bytes: u32, _: u32) -> Result<(), CommitDecline> {
+        commit::grow_array(j, array, Some(capacity), bytes)
     }
 
-    fn expand(&mut self, _: &mut Journal, _: u32, _: u32, _: u32) -> Result<(), CommitDecline> {
-        Err(CommitDecline::Grow)
+    fn expand(&mut self, j: &mut Journal, array: u32, bytes: u32, _: u32) -> Result<(), CommitDecline> {
+        commit::grow_array(j, array, None, bytes)
     }
 
     fn listener(&mut self, j: &mut Journal, listener: u32, event: u32, _: u32) -> Result<(), CommitDecline> {
@@ -4382,6 +4382,70 @@ fn the_contact_commit_matches_the_lifted_call() {
     assert!(exits.len() == 3 && exits.values().all(|&n| n >= 16), "{exits:?}");
 }
 
+/// Commits whose point, property or ID arrays are at capacity (never
+/// owned, so nothing is freed): the model grows them through the
+/// allocator model as the lifted `0x002d9160` and `0x002d91d0` do, in both
+/// pool modes, so the new blocks, the allocator's words and the copies
+/// equal the lifted call's.
+#[test]
+fn the_contact_commit_grows_its_arrays_as_the_lifted_call() {
+    use sim_havok::layout::ARRAY_NOT_OWNED;
+    let Some((image, base)) = ram() else { return };
+    let mut code = commit_code(image);
+    for f in [0x2d9160, 0x2d91d0, 0x2d8db0, 0x2d7020, 0x2d7090, 0x1472c0, 0x147320, 0x22c3e0] {
+        code.prime(f);
+    }
+    let k = CM_MANAGER + commit::manager::CONSTRAINT;
+    let mut grown = 0;
+    for seed in 0..256u64 {
+        if seed % 16 == 15 {
+            continue;
+        }
+        let mut r = Rng(0x318d_0000 + seed);
+        let mut mem = base.clone();
+        heap(&mut code, &mut mem, 1 + (seed % 2) as u32);
+        commit_world(&mut r, &mut mem, seed);
+        commit_stack(&mut mem);
+        let (points, properties, ids) = (seed % 4 != 3, seed % 3 != 0, seed % 2 == 0 || (seed % 4 == 3 && seed % 3 == 0));
+        if points {
+            let p = mem.read_u32(k + commit::constraint::POINTS + 4).unwrap();
+            word(&mut mem, k + commit::constraint::POINTS + 8, p | ARRAY_NOT_OWNED);
+        }
+        if properties {
+            let n = mem.read_u32(k + commit::constraint::PROPERTIES + 4).unwrap();
+            word(&mut mem, k + commit::constraint::PROPERTIES + 8, n | ARRAY_NOT_OWNED);
+        }
+        if ids {
+            // No free byte among the IDs: the map appends and, at capacity, grows.
+            let n = mem.read_u32(k + commit::constraint::ID_MAP + 4).unwrap();
+            for i in 0..2 {
+                let bytes: [u8; 4] = std::array::from_fn(|_| r.below(8) as u8);
+                word(&mut mem, CM_IDS + 4 * i, u32::from_le_bytes(bytes));
+            }
+            word(&mut mem, k + commit::constraint::ID_MAP + 8, n | ARRAY_NOT_OWNED);
+        }
+        let fpu = test_fpu(seed);
+        let why = format!("seed {seed} {fpu:x?} points {points} properties {properties} ids {ids}");
+        let before = mem.clone();
+        let view = Flat(&before);
+        let mut j = Journal::new(&view);
+        let done = commit::add(&mut j, &commit_args(), fpu, &mut StubCommit).unwrap_or_else(|f| panic!("{why}: declined {f:?}"));
+        let mut expected = before.clone();
+        apply(&mut expected, j);
+        let mut cpu = lifted::cpu::to_interp(&commit_cpu(fpu));
+        cpu.eip = commit::ADD;
+        run_commit(&mut code, &mut cpu, &mut mem, None);
+        let after = abi_cpu(&cpu);
+        if let Committed::Added { eax, ecx, edx } = done {
+            assert_eq!((after.eax, after.ecx, after.edx), (eax, ecx, edx), "{why}: added");
+            grown += 1;
+        }
+        clear_frame([&mut mem, &mut expected], 4 * CM_ARGS.len() as u32);
+        assert_eq!(first_difference(&mem, &expected), None, "{why}: first different byte");
+    }
+    assert!(grown > 100, "{grown}");
+}
+
 /// The arm end to end: its state at the world listener walk's entry
 /// matches the lifted call's there, and the lifted call carried on from
 /// an applied one (the walk, the listeners, the tail) leaves memory and
@@ -4434,7 +4498,7 @@ fn the_commit_arm_stops_at_the_walk_as_the_lifted_call() {
     assert!(answered > 400, "{answered}");
 }
 
-/// A first point, a full point array, a motion and an island whose
+/// A first point, a full point array with no memory system, a motion and an island whose
 /// virtual has no port, an unmasked MXCSR, an unmapped contact and a
 /// constraint past the property limit: declined with nothing written,
 /// each reason counted.
@@ -4446,6 +4510,8 @@ fn commits_the_arm_does_not_cover_are_declined_and_counted() {
         (CommitDecline::Grow, |m, _| {
             let p = m.read_u32(CM_MANAGER + 0x10 + commit::constraint::POINTS + 4).unwrap();
             word(m, CM_MANAGER + 0x10 + commit::constraint::POINTS + 8, p);
+            // No memory system to allocate from: the growth is the guest's.
+            word(m, sim_havok::layout::MEMORY_SYSTEM, 0);
         }),
         (CommitDecline::Motion, |m, _| word(m, CM_MOTION_B, CM_VTABLE)),
         (CommitDecline::Island, |m, _| word(m, CM_ISLAND, CM_VTABLE)),

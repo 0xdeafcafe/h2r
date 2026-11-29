@@ -153,6 +153,18 @@ pub fn fallbacks() -> [(&'static str, u64); 8] {
     Fallback::ALL.map(|f| (f.name(), FALLBACKS[f as usize].load(Ordering::Relaxed)))
 }
 
+/// `0x002d9160` and `0x002d91d0` through the allocator model
+/// (`array::reserve`, `array::expand`), for a [`Calls`] that answers the
+/// growth: the stores on the journal, or [`Fallback::Grow`] when the
+/// allocator takes a route the model does not cover.
+pub fn grow_array(j: &mut Journal, array: u32, capacity: Option<u32>, bytes: u32) -> Result<(), Fallback> {
+    let block = match capacity {
+        Some(capacity) => crate::array::reserve(j, array, capacity, bytes),
+        None => crate::array::expand(j, array, bytes),
+    };
+    block.map(|_| ()).ok_or(Fallback::Grow)
+}
+
 /// The calls the commit makes out. `esp` is the stack pointer at the
 /// call's entry (at the return address).
 pub trait Calls {
