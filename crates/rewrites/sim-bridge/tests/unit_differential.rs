@@ -258,8 +258,13 @@ fn ours(f: &entry::EntryFn, stack: &[u32], init: Init, callees: &[Callee], answe
     for (i, w) in stack.iter().enumerate() {
         g.put_u32(STACK + 4 + 4 * i as u32, *w);
     }
+    ours_at(f, STACK, init, callees, answer, g)
+}
+
+/// The typed entry `f` entered at `esp` on the guest `g`.
+fn ours_at(f: &entry::EntryFn, esp: u32, init: Init, callees: &[Callee], answer: Answer, g: FakeGuest) -> (Vec<Seen>, u32, FakeGuest) {
     let mut log = Vec::new();
-    let run = entry::testing::run(f, g, Regs { esp: STACK, eax: init.eax, ecx: init.ecx, esi: init.esi, edi: init.edi, ..Default::default() }, |c: &GuestCall, m: &mut dyn GuestMemory| {
+    let run = entry::testing::run(f, g, Regs { esp, eax: init.eax, ecx: init.ecx, esi: init.esi, edi: init.edi, ..Default::default() }, |c: &GuestCall, m: &mut dyn GuestMemory| {
         let callee = callees.iter().find(|k| k.target == c.target).unwrap_or_else(|| panic!("an unlisted callee {:#x}", c.target));
         let r = [c.eax, c.ecx, c.edx, c.ebx, c.esi, c.edi].map(|v| v.unwrap_or(0));
         let raw = Raw::new(c.target, r, c.xmm0.unwrap_or(0) as u32, c.args.clone());
@@ -374,8 +379,8 @@ mod anim {
     use super::*;
 
     pub const ENTRY: u32 = 0x0011_1650;
-    const AB: u32 = 0x350;
-    const LIM: u32 = 0x3e0;
+    pub const AB: u32 = 0x350;
+    pub const LIM: u32 = 0x3e0;
     const REC: u32 = 0x5c0;
 
     pub fn callees() -> Vec<Callee> {
@@ -548,6 +553,135 @@ fn the_unit_animation_state_matches_lifted() {
         let pool = anim::dress(&mut mem, &mut r);
         let answer = anim::answer(seed, pool);
         case(anim::ENTRY, &f, &[UNIT, REQUEST], Init::default(), Cmp::Truth, &callees, &answer, &mem, &format!("seed {seed}"));
+    }
+}
+
+/// The manager update `1cb710` and the channel tick `1c68c0` the unit
+/// animation state calls, as the typed `Manager::update` and
+/// `Channel::tick` with the `below` the state passes, against the lifted
+/// bodies. The typed call is entered `below` bytes above the arguments of
+/// the lifted call, so both put their callees' frames at the same place:
+/// the calls (with every stack pointer they hand a callee), the answer and
+/// all RAM but the dead stack must agree, and so must the manager's graph
+/// handle `[mgr+0x68]`. The `below` bytes the caller keeps, and the
+/// argument slots under them, are filled with a pattern the typed call must
+/// leave alone: a guest frame of the typed call there would overwrite the
+/// live frame of its caller.
+mod manager {
+    use super::*;
+    use engine::animation_manager::{Channel, Manager, Update};
+    use guest_layout::entry::Ret;
+
+    const UPDATE: u32 = 0x001c_b710;
+    const TICK: u32 = 0x001c_68c0;
+    const CALLBACK: u32 = 0x000b_f600;
+    const BELOWS: [u32; 2] = [0, sim_bridge::sim_units::anim::FRAME];
+
+    fn mark(i: u32) -> u32 {
+        0x5eed_0000 | i
+    }
+
+    /// The shared RAM for a call with `args` stack arguments entered with
+    /// `below`: the lifted call's return address at `STACK`, the typed
+    /// entry's at the top of the caller's frame, the frame marked.
+    fn frame(mem: &mut FlatMemory, args: u32, below: u32) -> u32 {
+        let top = STACK + 4 + 4 * args + below;
+        for (i, at) in (STACK + 4..top).step_by(4).enumerate() {
+            put(mem, at, mark(i as u32));
+        }
+        put(mem, top, EXIT);
+        top
+    }
+
+    /// The typed call kept off the caller's frame: the argument slots it
+    /// is given in registers and Rust and the `below` bytes above them.
+    fn frame_kept(g: &FakeGuest, top: u32, why: &str) {
+        for (i, at) in (STACK + 4..top).step_by(4).enumerate() {
+            let mut word = [0u8; 4];
+            g.read(at, &mut word).unwrap();
+            assert_eq!(u32::from_le_bytes(word), mark(i as u32), "{why}: the caller's stack at {at:#x}");
+        }
+    }
+
+    fn graph_handle(lifted: &FlatMemory, ours: &FakeGuest, mgr: u32, why: &str) {
+        let mut word = [0u8; 4];
+        ours.read(mgr + 0x68, &mut word).unwrap();
+        assert_eq!(u32::from_le_bytes(word), lifted.read_u32(mgr + 0x68).unwrap(), "{why}: [mgr+0x68]");
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn compare(
+        entry_at: u32, f: &entry::EntryFn, top: u32, stack: &[u32], init: Init, cmp: Cmp,
+        callees: &[Callee], answer: Answer, mem: &FlatMemory, mgr: u32, why: &str,
+    ) {
+        let mut g = FakeGuest::new();
+        g.put(0, &mem.bytes);
+        let (calls, eax, guest) = ours_at(f, top, init, callees, answer, g);
+        let mut lifted_mem = mem.clone();
+        let (lifted_calls, lifted_eax) = lifted(entry_at, stack, init, callees, answer, &mut lifted_mem);
+        assert_eq!(calls, lifted_calls, "{why}: the guest calls");
+        if matches!(cmp, Cmp::Byte) {
+            assert_eq!(eax as u8, lifted_eax as u8, "{why}: the answer");
+        }
+        frame_kept(&guest, top, why);
+        graph_handle(&lifted_mem, &guest, mgr, why);
+        same_ram(&lifted_mem, &guest, why);
+    }
+
+    #[test]
+    fn the_manager_update_matches_lifted_with_its_below() {
+        let Some(ram) = image_ram() else { return };
+        let callees = anim::callees();
+        let mgr = UNIT_BODY + anim::AB;
+        for below in BELOWS {
+            for seed in 1..=300u64 {
+                let mut r = Rng(seed * 0x9e37_79b9 + 7);
+                let mut mem = ram.clone();
+                world(&mut mem, &mut r);
+                let pool = anim::dress(&mut mem, &mut r);
+                let answer = anim::answer(seed, pool);
+                let args = [CALLBACK, UNIT, r.below(8), VECTOR, POSITION_BLOCK];
+                let top = frame(&mut mem, 5, below);
+                let f = move |cx: entry::Cx| -> EntryFuture {
+                    Box::pin(async move {
+                        let updated = Manager(cx.entry().esi).update(&cx, below, Update::from(args)).await?;
+                        Ok(Ret::new(u32::from(updated), 0x14))
+                    })
+                };
+                let init = Init { esi: mgr, ..Init::default() };
+                let why = format!("below {below:#x}, seed {seed}");
+                compare(UPDATE, &f, top, &args, init, Cmp::Byte, &callees, &answer, &mem, mgr, &why);
+            }
+        }
+    }
+
+    #[test]
+    fn the_channel_tick_matches_lifted_with_its_below() {
+        let Some(ram) = image_ram() else { return };
+        let callees = anim::callees();
+        let mgr = UNIT_BODY + anim::AB;
+        let channels = [mgr, mgr + 0x20, mgr + 0x40, UNIT_BODY + anim::LIM + 0x9c, UNIT_BODY + anim::LIM + 0xbc];
+        for below in BELOWS {
+            for seed in 1..=300u64 {
+                let mut r = Rng(seed * 0x9e37_79b9 + 11);
+                let mut mem = ram.clone();
+                world(&mut mem, &mut r);
+                let pool = anim::dress(&mut mem, &mut r);
+                let answer = anim::answer(seed, pool);
+                let channel = r.pick(&channels);
+                let args = [mgr, CALLBACK, UNIT];
+                let top = frame(&mut mem, 3, below);
+                let f = move |cx: entry::Cx| -> EntryFuture {
+                    Box::pin(async move {
+                        Channel(cx.entry().eax).tick(&cx, below, args[0], args[1], args[2]).await?;
+                        Ok(Ret::new(0, 0xc))
+                    })
+                };
+                let init = Init { eax: channel, ..Init::default() };
+                let why = format!("channel {channel:#x}, below {below:#x}, seed {seed}");
+                compare(TICK, &f, top, &args, init, Cmp::Skip, &callees, &answer, &mem, mgr, &why);
+            }
+        }
     }
 }
 

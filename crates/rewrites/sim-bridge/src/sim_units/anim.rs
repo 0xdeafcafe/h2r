@@ -46,6 +46,11 @@ use crate::callouts::Scratch;
 /// The weapon refresh's tick counter, and the pointer to the zero vector.
 const COUNTER: u32 = 0x0055_e70c;
 const VECTOR_A4: u32 = 0x0046_87a4;
+/// `111650`'s frame (`sub esp, 80h` and four saved registers): the stack
+/// retail keeps above the arguments of its calls to `1cb710`, `1c68c0`
+/// and `1c6440`. The typed manager calls take it as their `below`, so
+/// their callees get the frames and stack pointers retail gives them.
+pub const FRAME: u32 = 0x90;
 
 impl AnimHost for UnitCalls {
     fn read32(&self, addr: u32) -> u32 {
@@ -82,7 +87,7 @@ impl AnimHost for UnitCalls {
     async fn c_1cb710(&mut self, block: u32, args: [u32; 5]) {
         self.flush();
         Manager(block)
-            .update(&self.cx, 0, Update::from(args))
+            .update(&self.cx, FRAME, Update::from(args))
             .await
             .unwrap_or_else(|e| panic!("units: animation manager {block:#x} does not update: {e:?}"));
         self.reload();
@@ -94,7 +99,7 @@ impl AnimHost for UnitCalls {
     async fn c_1c6440(&mut self, block: u32) -> u32 {
         self.flush();
         let element = Channel(block)
-            .element(&self.cx, 4)
+            .element(&self.cx, FRAME + 4)
             .await
             .unwrap_or_else(|e| panic!("units: animation channel {block:#x} does not resolve: {e:?}"));
         self.reload();
@@ -200,15 +205,21 @@ impl AnimHost for UnitCalls {
     async fn c_1c68c0(&mut self, unit: Datum, channel: u32, block: u32, k: u32) {
         self.flush();
         Channel(channel)
-            .tick(&self.cx, 0, block, k, unit.raw())
+            .tick(&self.cx, FRAME, block, k, unit.raw())
             .await
             .unwrap_or_else(|e| panic!("units: animation channel {channel:#x} does not tick: {e:?}"));
         self.reload();
     }
     async fn c_1c63f0(&mut self, channel: u32) {
+        // The channel lies in the unit's body, which the table holds: the
+        // table goes out first and comes back after, as for a callout.
+        // Written past the table, the reset would be lost to the next
+        // scatter of a dirty body and the kernel would read the old channel.
+        self.flush();
         self.cx
             .write(|memory| Channel(channel).reset(memory))
             .unwrap_or_else(|e| panic!("units: animation channel {channel:#x} does not reset: {e:?}"));
+        self.reload();
     }
     async fn c_114330(&mut self, unit: Datum) {
         self.callout("animation 114330", GuestCall::new(0x0011_4330).eax(unit.raw())).await;
