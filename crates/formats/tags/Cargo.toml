@@ -1,6 +1,7 @@
 [package]
 name = "tags"
 edition.workspace = true
+autotests = false
 version.workspace = true
 license.workspace = true
 
@@ -14,6 +15,10 @@ flate2 = "1"
 
 [dev-dependencies]
 xiso.workspace = true
+
+[[test]]
+name = "it"
+path = "tests/it.rs"
 
 [lints]
 workspace = true

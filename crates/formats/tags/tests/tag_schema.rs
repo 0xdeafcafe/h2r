@@ -5,7 +5,7 @@
 //!
 //! ```sh
 //! H2_DISC=disc/halo2.iso H2_MAPPACK=disc/mappack.iso \
-//!   cargo test --release -p tags --test tag_schema -- --ignored --nocapture
+//!   cargo test --release -p tags --test it tag_schema:: -- --ignored --nocapture
 //! ```
 
 use map::{FourCC, Map};

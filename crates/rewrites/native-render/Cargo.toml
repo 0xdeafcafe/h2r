@@ -2,6 +2,7 @@
 name = "native-render"
 description = "Native GPU renderer: the static world (structure BSP) loaded once from the map's tags, culled and drawn with indirect draws (docs/graphics/native-renderer.md)"
 edition.workspace = true
+autotests = false
 version.workspace = true
 license.workspace = true
 
@@ -46,6 +47,10 @@ lift.workspace = true
 timeline = { path = "../../runtime/timeline" }
 gfx = { path = "../../platform/gfx" }
 pollster = "1"
+
+[[test]]
+name = "it"
+path = "tests/it.rs"
 
 [lints]
 workspace = true

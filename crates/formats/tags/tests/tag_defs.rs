@@ -2,7 +2,7 @@
 //! the ISO. Nothing is written anywhere.
 //!
 //! ```sh
-//! H2_DISC=disc/halo2.iso cargo test --release -p tags --test tag_defs -- --ignored --nocapture
+//! H2_DISC=disc/halo2.iso cargo test --release -p tags --test it tag_defs:: -- --ignored --nocapture
 //! ```
 //!
 //! - `H2_DEFS_GROUPS=hlmt,mode` picks groups (default: every defined group);

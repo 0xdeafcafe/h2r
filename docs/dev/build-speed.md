@@ -140,9 +140,12 @@ The other build scripts were read and left alone:
 
 ### One test binary per crate (`tests/it.rs`)
 
-For `h1objects` (27 files), `h1convert` (16), `engine` (16) and `d3d`
-(37 of 50), the integration test files now build into one executable
-named `it`. 96 executables become 4.
+For `h1objects` (27 files), `h1convert` (16), `engine` (16), `d3d`
+(37 of 50), `native-render` (13), `forge-build` (8) and `tags` (6), the
+integration test files build into one executable named `it`. 96 + 27
+executables become 7. `native-render`'s GPU files each make their own
+headless device; in one process they make them one after another, as
+the test threads of any one file already did.
 
 - Each test file stays in place. `tests/it.rs` names it as a module with
   `#[path = "name.rs"]`. In `d3d`, this target loads
@@ -181,6 +184,9 @@ itself. If one turns up, give that file a `[[test]]`; nothing else
 changes. Under nextest there is no difference: every test already gets
 its own process.
 
+`sim-bridge`, `sim-objects` and `game` have no more than one test file
+and nothing to merge.
+
 **Why the other large crates were not merged.** `hooks`, `boot`,
 `kernel`, `runtime`, `emit` and `xapi` have process-wide state that
 tests in different files set: `hooks`'s installed hosts and draw
@@ -189,6 +195,18 @@ global allocator, `emit/tests/pgo.rs` setting environment variables, the runtime
 protection regions per process. Merging those needs a test run to
 settle which files can share a process (follow-up 2). `live-server`
 (40 files, the largest saving) belongs to another session.
+
+### Dependency edges
+
+`live-telemetry` names `engine` only for `engine::objectives`, which
+does not need `engine`'s `runtime-glue` feature, so it no longer turns it
+on (a `-p live-telemetry` build leaves out `runtime`, `mopp` and the
+guest-boundary glue). Edges that stay: `tools/workspace` depends on `game`
+(172,000 lines) for `campaign_cards`, `icons`, `bot_mark` and `CACHE_DIR`;
+moving those four into a small crate would take `game` out of the tool
+chain. `scene-extract`, `hot-tags`, `bots` and `h1campaign` use `engine`
+for a few constants and layouts; `engine` is 22,000 lines, so they are
+cheap to keep.
 
 ### The offline tools in their own binary (`h2-tools`)
 
