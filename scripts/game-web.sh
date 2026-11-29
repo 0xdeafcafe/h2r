@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build the lifted game's two modules for the browser
-# (docs/runtime/web-runtime.md, "Building it") into play/public/game/,
-# where the game worker (play/src/gameWorker.ts) loads them:
+# (docs/runtime/web-runtime.md, "Building it") into web/halo2/public/game/,
+# where the game worker (web/halo2/src/gameWorker.ts) loads them:
 #
 #   1. crates/runtime/web-runtime for wasm32-unknown-unknown (release),
 #      linked with its function table exported and growable, so the page
@@ -15,7 +15,7 @@
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
-out="$root/play/public/game"
+out="$root/web/halo2/public/game"
 target="${CARGO_TARGET_DIR:-$root/target}"
 wasm="$target/wasm32-unknown-unknown/release"
 

@@ -9,6 +9,9 @@ export default defineConfig({
   // also reads them for link previews.
   plugins: [solid(), { name: "h2-brand-names", transformIndexHtml: fillNames }],
   base: "/",
+  // The halo2 page (halo2/) is a build of its own (halo2/vite.config.ts); this
+  // one scans only the Live app's page, so three.js's room code isn't pulled in.
+  optimizeDeps: { entries: ["index.html"] },
   server: {
     port: 5174,
     proxy: {

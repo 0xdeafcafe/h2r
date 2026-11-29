@@ -21,7 +21,7 @@ use winit::window::{Window, WindowId};
 use super::page;
 use super::shell::{Incoming, Request, WebStudio};
 
-/// The page's canvas (`play/public/editor/index.html`).
+/// The page's canvas (`web/halo2/public/editor/index.html`).
 const CANVAS_ID: &str = "studio-canvas";
 
 /// The window once the GPU is ready.

@@ -11,7 +11,7 @@ status = "in progress"
 doc = ["editor/web-editor.md"]
 
 [lib]
-# The module the page at /editor/ loads (play/public/editor/index.html),
+# The module the page at /editor/ loads (web/halo2/public/editor/index.html),
 # built by scripts/studio-web.sh. On a native target the crate is empty.
 crate-type = ["cdylib"]
 

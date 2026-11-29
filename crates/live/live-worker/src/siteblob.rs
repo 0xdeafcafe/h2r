@@ -1,6 +1,6 @@
 //! h2r in the browser's heavy files (docs/runtime/web-play.md, "Heavy
 //! files"): the deploy puts each one in R2 under `site/<sha256>`
-//! (play/scripts/site-blobs.ts, crates/live/live-worker/deploy.sh), and the
+//! (web/halo2/scripts/site-blobs.ts, crates/live/live-worker/deploy.sh), and the
 //! page fetches it from `/halo2/blob/<sha256>`, same-origin, through the
 //! manifest `/halo2/blobs.json`. Workers static assets refuse a file over
 //! 25 MiB; R2 has no such limit.

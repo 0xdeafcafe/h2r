@@ -17,7 +17,7 @@ export const DASH_NAME = "Live Dashboard";
 export const STATS_NAME = "h2 Uplink";
 
 /** The browser's colour on each side, and the web app manifest's: the
- *  dashboard's dark green and the stats site's navy (styles/theme.css).
+ *  dashboard's dark green and the stats site's navy (shared/theme.css).
  *  page_meta.rs carries the same two. */
 export const THEME = { dash: "#0c4406", stats: "#071a35" } as const;
 

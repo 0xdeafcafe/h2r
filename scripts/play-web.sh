@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build the main menu's scene for the browser (docs/runtime/web-scene.md,
-# "Building it") into play/public/scene/, where the scene worker
-# (play/src/menuSceneWorker.ts) loads it:
+# "Building it") into web/halo2/public/scene/, where the scene worker
+# (web/halo2/src/menuSceneWorker.ts) loads it:
 #
 #   1. crates/apps/play-web for wasm32-unknown-unknown (release);
 #   2. wasm-bindgen's glue for the web target (play-web.js,
@@ -12,7 +12,7 @@
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
-out="$root/play/public/scene"
+out="$root/web/halo2/public/scene"
 target="${CARGO_TARGET_DIR:-$root/target}"
 bindgen_version="0.2.130"
 

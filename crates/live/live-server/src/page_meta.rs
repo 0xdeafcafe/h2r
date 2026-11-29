@@ -36,7 +36,7 @@ pub const DEFAULT_IMAGE: &str = "/og/default.jpg";
 pub const DEFAULT_IMAGE_SIZE: (u32, u32) = (1200, 630);
 
 /// The browser's colour on each side: the dashboard's dark green and the
-/// stats site's navy (web/src/styles/theme.css).
+/// stats site's navy (web/src/shared/theme.css).
 pub const DASH_THEME: &str = "#0c4406";
 pub const STATS_THEME: &str = "#071a35";
 

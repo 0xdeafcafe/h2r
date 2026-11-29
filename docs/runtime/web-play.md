@@ -1,27 +1,27 @@
 # h2r in the browser
 
 Status: Partly built. The site reads a disc image or a game folder, browses each map's tags, runs the game's boot load (fonts, the main menu's maps, scenario, level geometry, lightmaps, shaders and bitmaps) over it, then draws the main menu's level geometry on WebGPU ([web-scene.md](web-scene.md)); it does not run the game yet: the browser runs our Rust game once it builds for wasm32 ("Playing in the browser").
-Code: `play/src/` (`Home.tsx`, `disc.ts`, `worker.ts`, `remember.ts`, `boot.ts`, `Loading.tsx`, `siteBlobs.ts`), `play/scripts/site-blobs.ts` and `crates/live/live-worker/src/siteblob.rs` (the heavy files), `crates/apps/h2-web/src/lib.rs` (the exports), `crates/apps/h2-web/src/report.rs` (the reports), `crates/apps/h2-web/src/boot.rs` (the boot load). Tests: `play/test/`, `crates/apps/h2-web/src/report.rs` (`mod tests`), `crates/apps/h2-web/src/boot/tests.rs`.
+Code: `web/halo2/src/` (`Home.tsx`, `disc.ts`, `worker.ts`, `remember.ts`, `boot.ts`, `Loading.tsx`, `siteBlobs.ts`), `web/halo2/scripts/site-blobs.ts` and `crates/live/live-worker/src/siteblob.rs` (the heavy files), `crates/apps/h2-web/src/lib.rs` (the exports), `crates/apps/h2-web/src/report.rs` (the reports), `crates/apps/h2-web/src/boot.rs` (the boot load). Tests: `web/halo2/test/`, `crates/apps/h2-web/src/report.rs` (`mod tests`), `crates/apps/h2-web/src/boot/tests.rs`.
 Switch: `H2_PLAY_BASE`, the build's base path ("Base path"). The module's `boot` feature (on by default) holds the boot load.
 
 A static site at live.forbes.red/halo2/, beside the Live web app ("On
 live.forbes.red"). The visitor opens their own
 disc image or game folder; the project's Rust format crates, built to
 WebAssembly, read it in a Web Worker. Disc and folder contents stay on the
-visitor’s machine. The room behind the menu loads its own files from `play/public/room/`.
+visitor’s machine. The room behind the menu loads its own files from `web/halo2/public/room/`.
 
 | Screen | File | What it does |
 |---|---|---|
-| Home | `play/src/Home.tsx` | Press Start, Enter, Space or A to open the menu, or drop a disc directly on the title screen. Open or resume a remembered disc, or open the Editor. After opening a disc: Play, browse tags, toggle the music, open live.forbes.red or open another disc; the tray or its eject button forgets the disc. The menu is the dashboard on the room's TV ([web-room.md](web-room.md)). Problems appear below the menu. |
-| Report, over Home | `play/src/DiscReport.tsx` | Disc check results, the XBE's certificate, sections and XDK libraries, each map, and a tag browser |
-| Loading, over Home | `play/src/Loading.tsx`, `loading.css` | The boot load: each stage with its count and what it read last, then the summary of what loaded |
-| The main menu's scene, over the page | `play/src/MenuScene.tsx`, `menuScene.css` | Once the boot load finishes: the main menu's BSP from the disc, drawn on WebGPU with a slow orbit; Esc returns ([web-scene.md](web-scene.md)) |
-| The lifted game, over Home | `play/src/LiftedGame.tsx`, `liftedGame.css` | Play with `?boot=lifted` on the address, for a disc image: the visitor's `default.xbe` lifted in the tab and stepped on the web runtime, with the worker's log and how far the boot got; nothing is drawn ([web-runtime.md](web-runtime.md), "In the page") |
+| Home | `web/halo2/src/Home.tsx` | Press Start, Enter, Space or A to open the menu, or drop a disc directly on the title screen. Open or resume a remembered disc, or open the Editor. After opening a disc: Play, browse tags, toggle the music, open live.forbes.red or open another disc; the tray or its eject button forgets the disc. The menu is the dashboard on the room's TV ([web-room.md](web-room.md)). Problems appear below the menu. |
+| Report, over Home | `web/halo2/src/DiscReport.tsx` | Disc check results, the XBE's certificate, sections and XDK libraries, each map, and a tag browser |
+| Loading, over Home | `web/halo2/src/Loading.tsx`, `loading.css` | The boot load: each stage with its count and what it read last, then the summary of what loaded |
+| The main menu's scene, over the page | `web/halo2/src/MenuScene.tsx`, `menuScene.css` | Once the boot load finishes: the main menu's BSP from the disc, drawn on WebGPU with a slow orbit; Esc returns ([web-scene.md](web-scene.md)) |
+| The lifted game, over Home | `web/halo2/src/LiftedGame.tsx`, `liftedGame.css` | Play with `?boot=lifted` on the address, for a disc image: the visitor's `default.xbe` lifted in the tab and stepped on the web runtime, with the worker's log and how far the boot got; nothing is drawn ([web-runtime.md](web-runtime.md), "In the page") |
 
 ## The room
 
 The page behind the menu is an Xbox on a TV bench, drawn by
-`play/src/room.ts` ([web-room.md](web-room.md)). The menu is the dashboard
+`web/halo2/src/room.ts` ([web-room.md](web-room.md)). The menu is the dashboard
 on its TV; the tray is out until a disc is opened. A
 [rendered still of the room](../images/web-room/still-nodisc-wide.webp)
 shows while the room loads and stays if WebGL is unavailable, with the menu
@@ -32,7 +32,7 @@ Usage Rules notice, and the credits for what the room uses.
 
 ## Menu music
 
-Press Start or select **Music** to play the bundled `play/src/assets/menu-score.mp3`.
+Press Start or select **Music** to play the bundled `web/halo2/src/assets/menu-score.mp3`.
 It contains the intro and all four loop sections extracted from the retail
 `mainmenu.map` cue. The player returns to the first loop after the last
 section and applies the cue’s −6 dB gain. The Music control remembers mute,
@@ -53,18 +53,18 @@ sequenceDiagram
     W-->>P: report
 ```
 
-- `play/src/files.ts` (`pick`) sorts what was picked: one `.iso`/`.xiso`,
+- `web/halo2/src/files.ts` (`pick`) sorts what was picked: one `.iso`/`.xiso`,
   or a folder's executable (the shallowest `default.xbe`, else the
   shallowest `.xbe` of any name), every `.map`, and every file in a folder
   named `fonts` (Halo 2's `maps/fonts/` files have no extension). The
   fonts are listed in the report's `fonts`; a disc image's are not.
 - A disc boots to the main menu with a Halo 2 executable, `mainmenu.map`
-  and, for a folder, its fonts (`canBoot` in `play/src/report.ts`).
+  and, for a folder, its fonts (`canBoot` in `web/halo2/src/report.ts`).
   `shared.map` and `single_player_shared.map` are for the levels; the
   summary says when they're absent, and their absence doesn't stop a boot.
 - Where the browser has the File System Access API (Chromium), the pickers
   are `showOpenFilePicker` and `showDirectoryPicker`, and the handle is
-  kept in the site's IndexedDB (`play/src/remember.ts`). The next visit
+  kept in the site's IndexedDB (`web/halo2/src/remember.ts`). The next visit
   offers "Continue", which asks the browser for read permission again on
   that click; "Clear Continue" drops the handle. Elsewhere the page uses
   a plain file input and remembers nothing.
@@ -129,31 +129,45 @@ step is short and `Loading.tsx` shows where it is.
   whose own module (`crates/apps/play-web`) reads the scene's geometry and
   textures again in a worker of its own and draws them
   ([web-scene.md](web-scene.md)).
-- `play/src/boot.ts` (`boot`) drives it from the page: `bootSources` finds
+- `web/halo2/src/boot.ts` (`boot`) drives it from the page: `bootSources` finds
   the maps in the report (`opened.where`) and the fonts (a folder's font
   Files, `Opened.fontFiles`, or the image's own folder), then it steps and
-  reports each `BootProgress`. `play/scripts/wasm.ts` builds the module
+  reports each `BootProgress`. `web/halo2/scripts/wasm.ts` builds the module
   without the `boot` feature when it does not build for wasm32; the worker
   then answers that this build has no boot load.
 
 ## Building and deploying
 
+The page is the `halo2` entry of the `web/` workspace, which the Live web app
+([web-app.md](../live/web-app.md)) shares: one `package.json` and `bun.lock`,
+and two separate Vite builds, so the Live app's bundle holds none of
+three.js's room, the workers or the wasm, and the page loads none of the
+Live app.
+
+| Part | Where |
+|---|---|
+| The Live app | `web/src/`, `web/index.html`, built by `web/vite.config.ts` into `web/dist/` |
+| The page | `web/halo2/` (`src/`, `test/`, `public/`, `scripts/`, `editor/`), built by `web/halo2/vite.config.ts` into `web/dist/halo2/` |
+| Shared by both | `web/src/shared/`: `theme.css` (the tokens and the Michroma face), `fonts/Michroma-*`, `H2rMark.tsx` (the brand mark on Home) |
+
 | Step | Command |
 |---|---|
-| The Rust module | `cd play && bun run wasm` (needs `rustup target add wasm32-unknown-unknown`); writes `play/public/h2-web.wasm` |
-| Dev server | `bun run dev`, http://localhost:5175 |
-| Tests | `bun test`, `bun run typecheck`; `cargo xtask test -p h2-web` |
-| Check | `.github/workflows/pages.yml` builds and tests the page on a push to master that touches `play/`, `h2-web` or the format and asset crates it builds; it deploys nothing |
+| The Rust module | `cd web && bun run wasm` (needs `rustup target add wasm32-unknown-unknown`); writes `web/halo2/public/h2-web.wasm` |
+| Dev server | `bun run dev:halo2` in `web/`, http://localhost:5175 |
+| Tests | in `web/`: `bun test` (the Live app's suite and the page's, `halo2/test/`), `bun run typecheck` (a project for each, `tsconfig.json` and `halo2/tsconfig.json`); `cargo xtask test -p h2-web` |
+| Build | in `web/`: `bun run build` (the Live app into `dist/`, then the page into `dist/halo2/`), or `bun run build:app` and `bun run build:halo2` alone |
+| Check | `.github/workflows/pages.yml` builds and tests the page on a push to master that touches `web/halo2/`, `web/src/shared/`, `h2-web` or the format and asset crates it builds; it deploys nothing |
 | Deploy | `.github/workflows/live-deploy.yml` on every Live deploy, at /halo2/ ("On live.forbes.red") |
 
 ### Base path
 
-`H2_PLAY_BASE` is Vite's `base` (`play/vite.config.ts`), default `/`; a
-missing slash at either end is added. The check and the dev server build at
-`/`; the Live deploy builds at `/halo2/`:
+`H2_PLAY_BASE` is Vite's `base` (`web/halo2/vite.config.ts`); a missing
+slash at either end is added. A build defaults to `/halo2/`, the path the
+Live deploy serves, and the dev server to `/`; the Pages check also builds at
+`/`. The build writes to `web/dist/halo2/` whatever the base:
 
 ```sh
-cd play && H2_PLAY_BASE=/halo2/ bun run build
+cd web && H2_PLAY_BASE=/ bun run build:halo2
 ```
 
 Every URL the page makes goes through `import.meta.env.BASE_URL`: the Basis
@@ -163,10 +177,10 @@ Editor entry (`Home.tsx`) and the lite editor's way back
 room's files in `room.ts` and `dashboard.ts`, `h2-web.wasm` in `disc.ts`,
 the scene's `play-web_bg.wasm` in `MenuScene.tsx`, the lifted game's
 modules in `LiftedGame.tsx`) go through `siteFile`/`siteUrl` in
-`play/src/siteBlobs.ts`, which adds the base and, on live.forbes.red, swaps
+`web/halo2/src/siteBlobs.ts`, which adds the base and, on live.forbes.red, swaps
 the path for its blob's ("Heavy files").
 
-Vite rewrites the two HTML pages' own links. Studio's page, `play/public/editor/index.html`, is copied as it
+Vite rewrites the two HTML pages' own links. Studio's page, `web/halo2/public/editor/index.html`, is copied as it
 is, so its URLs are relative to `editor/`: `../studio/` for the modules and
 the importmap, `lite/` for the lite editor, `../blobs.json` and
 `../blob/<sha256>` for `studio-web_bg.wasm`. Otherwise the modules' glue
@@ -175,14 +189,15 @@ finds its `.wasm` beside itself (`import.meta.url`), whatever the base.
 ### On live.forbes.red
 
 The Live deploy (`crates/live/live-worker/deploy.sh`, run by
-`.github/workflows/live-deploy.yml`) builds `play/` with base `/halo2/` into
-`web/dist/halo2/`, after the web app's build, so the site ships as the Live
+`.github/workflows/live-deploy.yml`) builds `web/halo2/` with base `/halo2/` into
+`web/dist/halo2/`, after the Live app's build (`bun run build` in `web/`, two
+separate Vite builds, so neither bundle holds the other's code), so the site ships as the Live
 Worker's static assets ([live-worker.md](../live/live-worker.md),
 "Deploy"). The page is at https://live.forbes.red/halo2/, Studio at
 /halo2/editor/ and the lite editor at /halo2/editor/lite/. The workflow
 builds the modules first, as the Pages workflow does (`bun run wasm`,
 `scripts/play-web.sh`, `scripts/game-web.sh`, `scripts/studio-web.sh`),
-each `continue-on-error`; deploy.sh warns about each one `play/public/`
+each `continue-on-error`; deploy.sh warns about each one `web/halo2/public/`
 lacks, drops Pages' `CNAME`, moves the heavy files out to R2 ("Heavy
 files"), and leaves out any file still over 25 MiB, the static asset
 limit, which would fail the whole deploy.
@@ -223,8 +238,8 @@ Workers static assets refuse a file over 25 MiB, and the lifter
 files live in R2, content-addressed, and the Worker serves them
 same-origin; the HTML and the small hashed JS and CSS stay static assets.
 
-The rule (`isSiteBlob` in `play/src/siteBlobs.ts`, tested in
-`play/test/siteBlobs.test.ts`): a built file is a blob when it is data the
+The rule (`isSiteBlob` in `web/halo2/src/siteBlobs.ts`, tested in
+`web/halo2/test/siteBlobs.test.ts`): a built file is a blob when it is data the
 page fetches (`.wasm`, `.glb`, `.ktx2`, `.webp`, `.png`, `.jpg`, `.bin`,
 `.mp3`, `.ogg`), whatever its size, or any other file over 1 MiB that is
 not code or markup (`.html`, `.js`, `.css`, `.json`, `.svg`, `.txt`,
@@ -237,10 +252,10 @@ what `wrangler r2 object put` takes, fails the deploy.
 
 | Step | Where |
 |---|---|
-| Split | `play/scripts/site-blobs.ts`, run by deploy.sh on `web/dist/halo2` after the build: hashes each blob (SHA-256), moves it to `~/.cache/h2-live-worker/site-blobs/<sha256>` (`$H2_WORKER_HOME`) with an `index.tsv`, and writes the manifest `halo2/blobs.json` |
+| Split | `web/halo2/scripts/site-blobs.ts`, run by deploy.sh on `web/dist/halo2` after the build: hashes each blob (SHA-256), moves it to `~/.cache/h2-live-worker/site-blobs/<sha256>` (`$H2_WORKER_HOME`) with an `index.tsv`, and writes the manifest `halo2/blobs.json` |
 | Upload | deploy.sh, before the deploy: `wrangler r2 object put <bucket>/site/<sha256> --remote` with the content type and `public, max-age=31536000, immutable`, for each blob the live Worker doesn't already serve ([live-worker-deploy.md](../live/live-worker-deploy.md#deploy), step 7) |
 | Serve | `GET`/`HEAD /halo2/blob/<sha256>` in the Worker (`crates/live/live-worker/src/siteblob.rs`, `site_blob` in `entry.rs`) |
-| Resolve | `siteFile`/`siteUrl` in `play/src/siteBlobs.ts`; Studio's page does the same inline |
+| Resolve | `siteFile`/`siteUrl` in `web/halo2/src/siteBlobs.ts`; Studio's page does the same inline |
 
 The manifest maps each logical path, relative to the base, to its blob:
 

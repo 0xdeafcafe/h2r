@@ -1,5 +1,5 @@
 //! The page's entry points (wasm32 only). The game worker
-//! (`play/src/gameWorker.ts`):
+//! (`web/halo2/src/gameWorker.ts`):
 //!
 //! 1. instantiates this module with the `h2rt` imports (src/host.rs);
 //! 2. reads the disc's `default.xbe` with `h2rt_disc_xbe` and has the

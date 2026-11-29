@@ -138,7 +138,7 @@ wrangler() {
 # ---- build ----
 home=${H2_WORKER_HOME:-${XDG_CACHE_HOME:-$HOME/.cache}/h2-live-worker}
 # h2r in the browser's heavy files, from the build's split to the upload
-# (play/scripts/site-blobs.ts: one file per sha256, and index.tsv).
+# (web/halo2/scripts/site-blobs.ts: one file per sha256, and index.tsv).
 site_blobs="$home/site-blobs"
 channel=$(awk -F'"' '/^channel/ { print $2 }' "$repo/rust-toolchain.toml")
 
@@ -160,29 +160,27 @@ if [ "$skip_build" = 0 ]; then
         CARGO_HOME="$home/cargo" cargo install worker-build --version 0.9.0 --locked
     fi
 
-    step "web: bun install and vite build into web/dist"
-    (cd "$repo/web" && bun install --frozen-lockfile && bun run build)
-
-    # h2r in the browser at /halo2/ (docs/runtime/web-play.md, "On
-    # live.forbes.red"): play/ built with base /halo2/ into web/dist/halo2/,
-    # over the modules already in play/public/ (bun run wasm, play-web.sh,
-    # game-web.sh, studio-web.sh; the deploy workflow builds them). Its
-    # headers are web/public/_headers' /halo2/* rules.
-    step "play: vite build with base /halo2/ into web/dist/halo2"
+    # The web workspace (web/): the Live app into web/dist, and h2r in the
+    # browser (web/halo2/, docs/runtime/web-play.md, "On live.forbes.red")
+    # built with base /halo2/ into web/dist/halo2/, over the modules already
+    # in web/halo2/public/ (bun run wasm, play-web.sh, game-web.sh,
+    # studio-web.sh; the deploy workflow builds them). `bun run build` runs
+    # both builds, each its own bundle. The page's headers are
+    # web/public/_headers' /halo2/* rules.
+    step "web: bun install, then the Live app into web/dist and halo2 (base /halo2/) into web/dist/halo2"
     for module in h2-web.wasm scene/play-web.js game/web_runtime.wasm studio/studio-web.js; do
-        [ -f "$repo/play/public/$module" ] ||
-            echo "deploy.sh: warning: no play/public/$module; /halo2/ says that part isn't in this build"
+        [ -f "$repo/web/halo2/public/$module" ] ||
+            echo "deploy.sh: warning: no web/halo2/public/$module; /halo2/ says that part isn't in this build"
     done
-    (cd "$repo/play" && bun install --frozen-lockfile &&
-        H2_PLAY_BASE=/halo2/ bun run build --outDir "$repo/web/dist/halo2" --emptyOutDir)
+    (cd "$repo/web" && bun install --frozen-lockfile && H2_PLAY_BASE=/halo2/ bun run build)
     rm -f "$repo/web/dist/halo2/CNAME" # Pages' custom domain, not an asset here
     # The heavy files (every .wasm, .glb and picture the page fetches, and
-    # anything else but code over 1 MiB: isSiteBlob in play/src/siteBlobs.ts)
+    # anything else but code over 1 MiB: isSiteBlob in web/halo2/src/siteBlobs.ts)
     # leave the static assets for R2 (docs/runtime/web-play.md, "Heavy
     # files"): hashed, moved into $site_blobs and listed in
     # web/dist/halo2/blobs.json. They are uploaded after the sign-in.
     step "site blobs: /halo2/'s heavy files out of the assets into $site_blobs"
-    (cd "$repo/play" && bun run scripts/site-blobs.ts "$repo/web/dist/halo2" "$site_blobs")
+    (cd "$repo/web/halo2" && bun run scripts/site-blobs.ts "$repo/web/dist/halo2" "$site_blobs")
     # Workers static assets refuse a file over 25 MiB, which would fail the
     # whole deploy. What is left over that is a file whose loader can't take
     # a blob's address: it is left out, and the page says it isn't in this
