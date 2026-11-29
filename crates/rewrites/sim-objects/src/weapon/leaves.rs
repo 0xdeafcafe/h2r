@@ -21,6 +21,7 @@
 //! | `101300` | `eax` weapon | definition flag, bit 28 |
 //! | `101340` | `ecx` weapon or none | definition flag, bit 18 |
 //! | `101380` | `ecx` weapon or none | definition flag, bit 20, unless mode 2 and `159d40` is false |
+//! | `159d40` | none; `eax` is the caller's | `al` the game-state test over the game engine globals |
 //! | `1013e0` | `ecx` weapon or none | the same on bit 21 |
 //! | `101440` | `ecx` weapon or none | definition flag, bit 6, or body state in 5 to 10 |
 //! | `101640` | `eax` weapon | definition flag, bit 22 or 23 |
@@ -79,7 +80,7 @@ pub const fn word_positive(definition: u32, word: i16) -> u32 {
 pub enum Mode {
     /// Retail's `eax` at its return.
     Done(u32),
-    /// Game mode 2: `159d40` is called, and [`mode_answer`] finishes with
+    /// Game mode 2: `159d40` ([`game_state_test`], with `eax` 2) answers, and [`mode_answer`] finishes with
     /// what it answered. `bit` is retail's `bl`.
     Ask { bit: u8 },
 }
@@ -94,6 +95,22 @@ pub fn flag_in_mode(handle: u32, eax_in: u32, flags: impl FnOnce() -> u32, shift
     let bit = ((flags() >> shift) & 1) as u8;
     let mode = mode();
     if mode == 2 { Mode::Ask { bit } } else { Mode::Done(with_low(mode, bit)) }
+}
+
+/// `159d40 () -> al`: the game-state test the flag leaves ask in game mode
+/// 2. `mode` is the game engine globals' word `+180`, `word` its word
+/// `+22c` (read only when `mode` is 1, 9 or 3). Modes 1 and 9 answer the
+/// word's bit 4 clear over the word shifted by 4; mode 3 the byte's bit 0
+/// clear over the caller's `eax`; any other mode 0 over it.
+pub fn game_state_test(eax_in: u32, mode: u32, word: impl FnOnce() -> u32) -> u32 {
+    match mode {
+        1 | 9 => {
+            let v = word() >> 4;
+            with_low(v, !(v as u8) & 1)
+        }
+        3 => with_low(eax_in, !(word() as u8) & 1),
+        _ => with_low(eax_in, 0),
+    }
 }
 
 /// The end of [`flag_in_mode`] in mode 2: `eax` is what `159d40` left.

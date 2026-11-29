@@ -24,30 +24,31 @@
 //! The objects and the tag table are read from the arena
 //! (`[[0x4e0300] + 0x44] + slot * 12 + 8`, `[0x4e3b44] + tag * 16 + 8`),
 //! which the walk's callouts keep current, as `sim_biped_leaves` does.
-//! `159d40` is a guest call and stays in the lift.
+//! `159d40`, the game-state test the mode leaves ask, is one more entry here
+//! (`leaves::game_state_test` over the game engine globals), and the mode
+//! leaves run it as a function, with no guest call.
 
 use guest_layout::datum::layout::DATA;
-use guest_layout::entry::{Cx, EntryFuture, EntryResult, GuestCall, Ret};
+use guest_layout::entry::{Cx, EntryFuture, EntryResult, Ret};
 use guest_layout::memory::GuestMemory;
 use guest_layout::points;
 use guest_layout::Fault;
 use hooks::Builder;
 use sim_objects::weapon::leaves::{self, Mode};
 
-use crate::callouts::call;
-
 /// The label of the entries.
 pub const LABEL: &str = "weapon leaves: typed";
 
-/// `159d40`: the game-state test the flag leaves ask in game mode 2.
-const MODE_TEST: u32 = 0x0015_9d40;
+/// The game engine globals' mode and flag words `159d40` reads.
+const STATE_MODE: u32 = 0x180;
+const STATE_WORD: u32 = 0x22c;
 /// The constant `100f00` compares the heat with.
 const ONE: u32 = 0x0045_dbc0;
 /// The game globals' mode word.
 const GAME_MODE: u32 = 8;
 
 /// The points whose lifted bodies these replace.
-pub const REPLACED: [&points::Point; 16] = [
+pub const REPLACED: [&points::Point; 17] = [
     &points::WEAPON_DEF_FLAG_3,
     &points::WEAPON_DEF_WORD_290,
     &points::WEAPON_DEF_BYTE_FLAG,
@@ -64,11 +65,8 @@ pub const REPLACED: [&points::Point; 16] = [
     &points::WEAPON_HOLDER,
     &points::WEAPON_HOLDER_SLOT,
     &points::WEAPON_BARREL_EFFECT,
+    &points::GAME_STATE_TEST,
 ];
-
-/// The guest functions the entries call out to, declared so the lift keeps
-/// them (docs/lifter/lift-pruning.md, "The replaced list").
-pub const GUEST_CALLS: &[u32] = &[MODE_TEST];
 
 fn read<T>(cx: &Cx, what: &str, f: impl FnOnce(&dyn GuestMemory) -> Result<T, Fault>) -> T {
     cx.read(f).unwrap_or_else(|e| panic!("weapon leaves: {what}: {e:?}"))
@@ -148,6 +146,19 @@ pub async fn def_flag_18(cx: Cx) -> EntryResult {
     Ok(Ret::new(eax, 0))
 }
 
+/// `159d40` over the game engine globals, with `eax_in` the caller's `eax`.
+fn state_test_of(cx: &Cx, what: &str, eax_in: u32) -> u32 {
+    let globals = read(cx, what, |m| m.u32(points::GAME_GLOBALS.base));
+    let mode = read(cx, what, |m| m.u32(globals.wrapping_add(STATE_MODE)));
+    leaves::game_state_test(eax_in, mode, || read(cx, what, |m| m.u32(globals.wrapping_add(STATE_WORD))))
+}
+
+/// `159d40 () -> al`; `eax` is the caller's above its low byte.
+pub async fn game_state_test(cx: Cx) -> EntryResult {
+    let eax = cx.entry().eax;
+    Ok(Ret::new(state_test_of(&cx, "159d40", eax), 0))
+}
+
 /// `101380` and `1013e0 (weapon: ecx)`: flags bit `shift`, and in game
 /// mode 2 `159d40`'s say.
 async fn flag_in_mode(cx: Cx, what: &'static str, shift: u32) -> EntryResult {
@@ -162,8 +173,7 @@ async fn flag_in_mode(cx: Cx, what: &'static str, shift: u32) -> EntryResult {
     let eax = match step {
         Mode::Done(eax) => eax,
         Mode::Ask { bit } => {
-            let r = call(&cx, "game state test 159d40", GuestCall::new(MODE_TEST)).await;
-            leaves::mode_answer(r.eax, bit)
+            leaves::mode_answer(state_test_of(&cx, "game state test 159d40", 2), bit)
         }
     };
     Ok(Ret::new(eax, 0))
@@ -301,7 +311,6 @@ macro_rules! boxed {
 }
 
 pub(crate) fn install(b: &mut Builder) {
-    b.calls_guest_slice(GUEST_CALLS);
     b.raw().implement_async(&points::WEAPON_DEF_FLAG_3, LABEL, boxed!(def_flag_3)).replaces_guest();
     b.raw().implement_async(&points::WEAPON_DEF_WORD_290, LABEL, boxed!(def_word_290)).replaces_guest();
     b.raw().implement_async(&points::WEAPON_DEF_BYTE_FLAG, LABEL, boxed!(def_byte_flag)).replaces_guest();
@@ -317,6 +326,7 @@ pub(crate) fn install(b: &mut Builder) {
     b.raw().implement_async(&points::WEAPON_HEAT_READY, LABEL, boxed!(heat_ready)).replaces_guest();
     b.raw().implement_async(&points::WEAPON_HOLDER, LABEL, boxed!(holder)).replaces_guest();
     b.raw().implement_async(&points::WEAPON_HOLDER_SLOT, LABEL, boxed!(holder_slot)).replaces_guest();
+    b.raw().implement_async(&points::GAME_STATE_TEST, LABEL, boxed!(game_state_test)).replaces_guest();
     b.raw().implement_async(&points::WEAPON_BARREL_EFFECT, LABEL, boxed!(barrel_effect)).replaces_guest();
 }
 
