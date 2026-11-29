@@ -38,7 +38,7 @@ jobs:
     image: new
     like: 0
     references: [{bitmap: mp_games2, image: 0}, {bitmap: mp_games2, image: 4}]
-    prompt: "A menu icon for computer-controlled players: a lone armoured soldier bust with a small antenna and a faint circuit line across the visor, bold silhouette that reads at 40 pixels."
+    prompt: "A menu icon for computer-controlled players: a friendly boxy robot head with a small antenna and a glowing visor slit, bold silhouette that reads at 40 pixels."
     review: {note: "Must read as a bot, not the player's own Spartan icon."}
   - id: icon-halo1
     title: Halo 1 options icon
@@ -92,7 +92,7 @@ jobs:
     image: new
     like: 0
     references: [{bitmap: mp_games2, image: 0}, {bitmap: mp_games2, image: 1}]
-    prompt: "A menu icon for a match against computer players: two armoured soldier busts facing each other over a small crossed-line mark, bold silhouette."
+    prompt: "A menu icon for a match against computer players: two boxy robot heads side by side, one slightly larger, small antennae, glowing visor slits, bold silhouette."
     review: {note: "Unverified borrow: confirm where Clankermatch shows a picture."}
   - id: icon-siege
     title: Siege icon
