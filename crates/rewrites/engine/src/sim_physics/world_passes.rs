@@ -2,7 +2,7 @@
 //! world passes"): the pending island merges `0x0030f6b0`, the two
 //! removal lists `0x0030fc30` (entities) and `0x0030cda0` (constraints).
 //! The two listener walks `0x003188c0` and `0x003187a0` are Rust in the
-//! shell (`crate::havok_shell`). Frame replays: the reference counts run
+//! shell (`crate::havok_shell`), as are these three passes for the collide phase; the replays below stay for the lifted integrate phase `0x0030fef0`, their one lifted caller (slice HV4). Frame replays: the reference counts run
 //! here; the merge, its lock and unlock, the removals, the keep test and
 //! every virtual stay guest calls, resumed in this frame with retail's
 //! registers and stack.

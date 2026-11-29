@@ -29,9 +29,14 @@
 //! The step wrapper `0x311100` and the collide phase `0x30fcb0` are Rust
 //! here too (slice HV3), over the registers retail uses: the collide
 //! phase's four step terms run on [`sim_havok::fp::X87`] under the control
-//! word `_controlfp` just set, and every island collide, pending pass,
-//! merge, queue and listener it calls is a callout ([`Callee::Pending`] to
-//! [`Callee::Integrate`]). `0x311100` and `0x30fcb0` have no hook and no
+//! word `_controlfp` just set. The pending pass `0x30f6b0` and the two
+//! removal passes `0x30fc30` and `0x30cda0` are stages of the shell too
+//! (slice HV3); what they call (the overflow lock and unlock, the island
+//! merge, the removals, `0x279740` and the destructor) is a callout
+//! ([`Callee::Lock`] to [`Callee::Integrate`]). Their frame replays
+//! (`sim_physics::world_passes`) stay installed only for the lifted
+//! integrate phase `0x30fef0`, the one lifted caller left (slice HV4).
+//! `0x311100` and `0x30fcb0` have no hook and no
 //! lifted caller: the save and revert bracket `0x1c2b10` is Rust too
 //! ([`crate::havok_bracket`]) and steps through [`Shell::step_only`].
 //!
@@ -102,8 +107,12 @@ pub enum Callee {
     Pressure,
     /// `0x3212d6`: `_controlfp(new, mask)`.
     Control,
-    /// `0x30f6b0`: the pending operations pass (thiscall world).
-    Pending,
+    /// `0x278eb0`: locks an island's overflow use (cdecl `(island)`).
+    Lock,
+    /// `0x278ed0`: unlocks it (cdecl `(island)`).
+    Unlock,
+    /// `0x30f030`: merges two islands (thiscall world, `(a, b)`, `ret 8`).
+    Merge,
     /// `0x278e60`: opens the overflow mark of an island (cdecl `(island)`).
     MarkOpen,
     /// `0x3175e0`: an island's broadphase pass (thiscall island, `(broadphase, input)`, `ret 8`).
@@ -118,10 +127,12 @@ pub enum Callee {
     /// `(first, step)`, `ret 8`): the island listeners' `(island, step)` and
     /// the step listeners' `(world, step)`.
     Listener,
-    /// `0x30fc30`: the pending merges (thiscall world).
-    Merges,
-    /// `0x30cda0`: the operation queue (thiscall world).
-    Queue,
+    /// `0x30f800`: removes an entity from its island (thiscall world,
+    /// `(scratch byte, entity)`, `ret 8`).
+    EntityRemove,
+    /// `0x30ca30`: removes a constraint from its island (thiscall world,
+    /// `(scratch byte, constraint)`, `ret 8`).
+    ConstraintRemove,
     /// `0x30fef0`: the integrate phase (thiscall world, `ret 4`).
     Integrate,
     /// `0x3212c5`: `_clearfp`.
@@ -155,10 +166,12 @@ const fn declared(entry: u32, name: &'static str, reads: StoreSet, writes: Store
 /// The callees the row declares, indexed by [`Callee`]. The step, the
 /// overflow handling and the destructor may run any Halo callback, so they
 /// read and write both stores; the sync writes the object it names.
-pub const CALLEES: [Declared; 21] = [
+pub const CALLEES: [Declared; 23] = [
     declared(0x0014_6bf0, "physics_pressure_check", PHYSICS, PHYSICS),
     declared(0x0032_12d6, "controlfp", StoreSet::EMPTY, StoreSet::EMPTY),
-    declared(0x0030_f6b0, "havok_pending_pass", BOTH, BOTH),
+    declared(0x0027_8eb0, "havok_overflow_lock", BOTH, BOTH),
+    declared(0x0027_8ed0, "havok_overflow_unlock", BOTH, BOTH),
+    declared(0x0030_f030, "havok_island_merge", BOTH, BOTH),
     declared(0x0027_8e60, "havok_overflow_mark_open", BOTH, BOTH),
     declared(0x0031_75e0, "havok_island_broadphase", BOTH, BOTH),
     declared(0x0031_7950, "havok_pair_pass_adaptive", BOTH, BOTH),
@@ -166,8 +179,8 @@ pub const CALLEES: [Declared; 21] = [
     declared(0x0027_8e80, "havok_overflow_mark_close", BOTH, BOTH),
     // Not a function: the target is the listener's table's, read at the call.
     declared(0, "havok_listener", BOTH, BOTH),
-    declared(0x0030_fc30, "havok_pending_merges", BOTH, BOTH),
-    declared(0x0030_cda0, "havok_operation_queue", BOTH, BOTH),
+    declared(0x0030_f800, "havok_entity_remove", BOTH, BOTH),
+    declared(0x0030_ca30, "havok_constraint_remove", BOTH, BOTH),
     declared(0x0030_fef0, "havok_integrate_phase", BOTH, BOTH),
     declared(0x0032_12c5, "clearfp", StoreSet::EMPTY, StoreSet::EMPTY),
     declared(0x0027_8f00, "physics_overflow", BOTH, BOTH),
@@ -185,14 +198,16 @@ pub const CALLEES: [Declared; 21] = [
 pub const GUEST_CALLS: &[u32] = &[
     0x0014_6bf0,
     0x0032_12d6,
-    0x0030_f6b0,
+    0x0027_8eb0,
+    0x0027_8ed0,
+    0x0030_f030,
     0x0027_8e60,
     0x0031_75e0,
     0x0031_7950,
     0x0031_7c00,
     0x0027_8e80,
-    0x0030_fc30,
-    0x0030_cda0,
+    0x0030_f800,
+    0x0030_ca30,
     0x0030_fef0,
     0x0032_12c5,
     0x0027_8f00,
@@ -291,9 +306,32 @@ enum Stage {
     Compact,
     /// The islands are done: the lock bytes and the second pending pass.
     AfterIslands,
-    Merges,
-    Queue,
+    /// The entity removals `0x30fc30`, when the world has any.
+    Removals,
+    /// The constraint removals `0x30cda0`, when the world has any.
+    ConstraintRemovals,
     LastPending,
+    /// The pending operations pass `0x30f6b0`, entered with `after_pass`
+    /// set: its count test.
+    Pending,
+    /// Pair `i`: its islands are read and, when they differ, locked.
+    PendingPair { i: u32 },
+    /// The first island is locked: the merge is next.
+    PendingLocked { i: u32, a: u32, b: u32 },
+    /// The merge returned: the first island unlocks.
+    PendingMerged { i: u32, a: u32 },
+    /// Pair `i` is done: the count is read again.
+    PendingNext { i: u32 },
+    /// A removal pass `0x30fc30` / `0x30cda0` (`constraints`): its count test.
+    Release,
+    /// Object `i` leaves its island when it is in one.
+    ReleaseObject { i: u32 },
+    /// Object `i`'s reference count falls.
+    ReleaseCount { i: u32 },
+    /// `0x279740` returned for object `o`, whose count reached 0.
+    ReleaseKept { i: u32, o: u32 },
+    /// Object `i` is settled: the count is read again.
+    ReleaseNext { i: u32 },
     StepListeners,
     Integrate,
     Clear,
@@ -341,6 +379,10 @@ pub struct Shell {
     walk_island: bool,
     walk_arg: u32,
     after_walk: Stage,
+    /// Where a pending or removal pass in progress returns to, and whether
+    /// the removal pass is the constraints'.
+    after_pass: Stage,
+    constraints: bool,
     /// Only the step: the checkpoint bracket's (`0x1c2b10`) tail, which
     /// sets the float environment, steps and restores it, and returns.
     step_only: bool,
@@ -349,7 +391,7 @@ pub struct Shell {
 impl Shell {
     /// A shell whose locals ([`FRAME`] bytes) are at `block`.
     pub fn new(block: u32) -> Self {
-        Shell { block, stage: Stage::Start, world: 0, record: 0, step_world: 0, edit: None, walk_island: false, walk_arg: 0, after_walk: Stage::Finished, step_only: false }
+        Shell { block, stage: Stage::Start, world: 0, record: 0, step_world: 0, edit: None, walk_island: false, walk_arg: 0, after_walk: Stage::Finished, after_pass: Stage::Finished, constraints: false, step_only: false }
     }
 
     /// The step alone, from `_controlfp(0x9001f, 0x8001f)` to the
@@ -357,7 +399,7 @@ impl Shell {
     /// at `block` ([`STEP_ARGS`] bytes in). The checkpoint bracket's tail
     /// (`0x1c2cb5..0x1c2d36`, [`crate::havok_bracket`]).
     pub fn step_only(block: u32) -> Self {
-        Shell { block, stage: Stage::Control, world: 0, record: 0, step_world: 0, edit: None, walk_island: false, walk_arg: 0, after_walk: Stage::Finished, step_only: true }
+        Shell { block, stage: Stage::Control, world: 0, record: 0, step_world: 0, edit: None, walk_island: false, walk_arg: 0, after_walk: Stage::Finished, after_pass: Stage::Finished, constraints: false, step_only: true }
     }
 
     /// The next call, or [`Next::Done`]. `eax` is the last call's return
@@ -408,7 +450,8 @@ impl Shell {
                     m.set_u8(world.wrapping_add(W_LOCK), 1)?;
                     self.stage = Stage::CollideIslands;
                     if pending as i32 > 0 {
-                        return Ok(self.call(Want::new(Callee::Pending).ecx(world)));
+                        self.after_pass = Stage::CollideIslands;
+                        self.stage = Stage::Pending;
                     }
                 }
                 Stage::CollideIslands => {
@@ -496,31 +539,148 @@ impl Shell {
                     let pending = m.u32(w.wrapping_add(W_PENDING))?;
                     m.set_u8(w.wrapping_add(W_COLLIDING), 0)?;
                     m.set_u8(w.wrapping_add(W_LOCK), 0)?;
-                    self.stage = Stage::Merges;
+                    self.stage = Stage::Removals;
                     if pending as i32 > 0 {
-                        return Ok(self.call(Want::new(Callee::Pending).ecx(w)));
+                        self.after_pass = Stage::Removals;
+                        self.stage = Stage::Pending;
                     }
                 }
-                Stage::Merges => {
+                Stage::Removals => {
                     let w = self.step_world;
-                    self.stage = Stage::Queue;
-                    if m.u32(w.wrapping_add(W_MERGES))? != 0 {
-                        return Ok(self.call(Want::new(Callee::Merges).ecx(w)));
+                    self.stage = Stage::ConstraintRemovals;
+                    if m.u32(w.wrapping_add(W_REMOVALS_COUNT))? != 0 {
+                        self.after_pass = Stage::ConstraintRemovals;
+                        self.constraints = false;
+                        self.stage = Stage::Release;
                     }
                 }
-                Stage::Queue => {
+                Stage::ConstraintRemovals => {
                     let w = self.step_world;
                     self.stage = Stage::LastPending;
-                    if m.u32(w.wrapping_add(W_QUEUE))? != 0 {
-                        return Ok(self.call(Want::new(Callee::Queue).ecx(w)));
+                    if m.u32(w.wrapping_add(W_CONSTRAINTS_COUNT))? != 0 {
+                        self.after_pass = Stage::LastPending;
+                        self.constraints = true;
+                        self.stage = Stage::Release;
                     }
                 }
                 Stage::LastPending => {
                     let w = self.step_world;
                     self.stage = Stage::StepListeners;
                     if m.u32(w.wrapping_add(W_PENDING))? as i32 > 0 {
-                        return Ok(self.call(Want::new(Callee::Pending).ecx(w)));
+                        self.after_pass = Stage::StepListeners;
+                        self.stage = Stage::Pending;
                     }
+                }
+                // `0x30f6b0`, thiscall on the world: the pending pairs of
+                // entities at `+0x20` (8 bytes each, count `+0x24`, read again
+                // after every pair). A pair whose islands (`entity+0x44`)
+                // differ merges them under the first island's lock.
+                Stage::Pending => {
+                    let w = self.step_world;
+                    let count = m.u32(w.wrapping_add(W_PENDING))?;
+                    self.stage = if (count as i32) <= 0 {
+                        m.set_u32(w.wrapping_add(W_PENDING), 0)?;
+                        self.after_pass
+                    } else {
+                        Stage::PendingPair { i: 0 }
+                    };
+                }
+                Stage::PendingPair { i } => {
+                    let w = self.step_world;
+                    let pair = m.u32(w.wrapping_add(W_PAIRS))?.wrapping_add(i.wrapping_mul(8));
+                    let (first, second) = (m.u32(pair)?, m.u32(pair.wrapping_add(4))?);
+                    let a = m.u32(first.wrapping_add(0x44))?;
+                    let b = m.u32(second.wrapping_add(0x44))?;
+                    if a == b {
+                        self.stage = Stage::PendingNext { i };
+                    } else {
+                        self.stage = Stage::PendingLocked { i, a, b };
+                        return Ok(self.call(Want::new(Callee::Lock).args(&[a])));
+                    }
+                }
+                Stage::PendingLocked { i, a, b } => {
+                    self.stage = Stage::PendingMerged { i, a };
+                    return Ok(self.call(Want::new(Callee::Merge).ecx(self.step_world).args(&[a, b])));
+                }
+                Stage::PendingMerged { i, a } => {
+                    self.stage = Stage::PendingNext { i };
+                    return Ok(self.call(Want::new(Callee::Unlock).args(&[a])));
+                }
+                Stage::PendingNext { i } => {
+                    let w = self.step_world;
+                    let count = m.u32(w.wrapping_add(W_PENDING))?;
+                    let i = i.wrapping_add(1);
+                    self.stage = if (i as i32) < count as i32 {
+                        Stage::PendingPair { i }
+                    } else {
+                        m.set_u32(w.wrapping_add(W_PENDING), 0)?;
+                        self.after_pass
+                    };
+                }
+                // `0x30fc30` (entities, list `+0xf0`, count `+0xf4`) and
+                // `0x30cda0` (constraints, `+0xfc`, `+0x100`): each object
+                // still in an island leaves it, its reference count falls, and
+                // at 0 `0x279740` keeps it (count 1) or its virtual destructor
+                // runs. The count is read again after every object.
+                Stage::Release => {
+                    let w = self.step_world;
+                    let (_, count) = self.release_words();
+                    let n = m.u32(w.wrapping_add(count))?;
+                    self.stage = if (n as i32) <= 0 {
+                        m.set_u32(w.wrapping_add(count), 0)?;
+                        self.after_pass
+                    } else {
+                        Stage::ReleaseObject { i: 0 }
+                    };
+                }
+                Stage::ReleaseObject { i } => {
+                    let w = self.step_world;
+                    let (list, _) = self.release_words();
+                    let object = m.u32(m.u32(w.wrapping_add(list))?.wrapping_add(i.wrapping_mul(4)))?;
+                    // A constraint's island is its first entity's.
+                    let entity = if self.constraints { m.u32(object.wrapping_add(0xc))? } else { object };
+                    self.stage = Stage::ReleaseCount { i };
+                    if m.u32(entity.wrapping_add(0x44))? != 0 {
+                        let scratch = self.block.wrapping_add(FLAG_SLOT);
+                        let remove = if self.constraints { Callee::ConstraintRemove } else { Callee::EntityRemove };
+                        return Ok(self.call(Want::new(remove).ecx(w).args(&[scratch, object])));
+                    }
+                }
+                Stage::ReleaseCount { i } => {
+                    let w = self.step_world;
+                    let (list, _) = self.release_words();
+                    let o = m.u32(m.u32(w.wrapping_add(list))?.wrapping_add(i.wrapping_mul(4)))?;
+                    let refs = m.u16(o.wrapping_add(6))?.wrapping_sub(1);
+                    m.set_u16(o.wrapping_add(6), refs)?;
+                    if refs == 0 {
+                        self.stage = Stage::ReleaseKept { i, o };
+                        return Ok(self.call(Want::new(Callee::Special).args(&[o])));
+                    }
+                    self.stage = Stage::ReleaseNext { i };
+                }
+                Stage::ReleaseKept { i, o } => {
+                    self.stage = Stage::ReleaseNext { i };
+                    if eax & 0xff != 0 {
+                        m.set_u16(o.wrapping_add(6), 1)?;
+                        continue;
+                    }
+                    // The destructor is slot 0 of the object's table.
+                    let table = m.u32(o)?;
+                    let mut want = Want::new(Callee::Destroy).ecx(o).args(&[1]);
+                    want.target = m.u32(table)?;
+                    return Ok(self.call(want));
+                }
+                Stage::ReleaseNext { i } => {
+                    let w = self.step_world;
+                    let (_, count) = self.release_words();
+                    let n = m.u32(w.wrapping_add(count))?;
+                    let i = i.wrapping_add(1);
+                    self.stage = if (i as i32) < n as i32 {
+                        Stage::ReleaseObject { i }
+                    } else {
+                        m.set_u32(w.wrapping_add(count), 0)?;
+                        self.after_pass
+                    };
                 }
                 Stage::StepListeners => {
                     // `0x3187a0(world, step)`, inline.
@@ -663,6 +823,11 @@ impl Shell {
         Next::Call(want)
     }
 
+    /// The removal pass in progress's list and count offsets in the world.
+    fn release_words(&self) -> (u32, u32) {
+        if self.constraints { (W_CONSTRAINTS, W_CONSTRAINTS_COUNT) } else { (W_REMOVALS, W_REMOVALS_COUNT) }
+    }
+
     /// The listener array's and count's offsets in the world for the walk
     /// in progress.
     fn walk_words(&self) -> (u32, u32) {
@@ -699,8 +864,11 @@ const W_STEP_LISTENER_LIST: u32 = 0x90;
 const W_STEP_LISTENER_COUNT: u32 = 0x94;
 const W_BROADPHASE: u32 = 0xc4;
 const W_INPUT_SOURCE: u32 = 0xcc;
-const W_MERGES: u32 = 0xf4;
-const W_QUEUE: u32 = 0x100;
+const W_PAIRS: u32 = 0x20;
+const W_REMOVALS: u32 = 0xf0;
+const W_REMOVALS_COUNT: u32 = 0xf4;
+const W_CONSTRAINTS: u32 = 0xfc;
+const W_CONSTRAINTS_COUNT: u32 = 0x100;
 const W_LOCK: u32 = 0x12c;
 const W_COLLIDING: u32 = 0x12d;
 const W_INPUT: u32 = 0x140;
@@ -908,26 +1076,54 @@ mod tests {
         let other = 0x0060_3700;
         g.put_u32(a + W_ISLAND_WORLD, w).put_u32(b + W_ISLAND_WORLD, other).put_u8(other + W_ADAPTIVE, 1);
         g.put_u32(w + W_ISLAND_COUNT, 2).put_u32(w + W_PENDING, 3).put_u32(w + W_ISLAND_LISTENERS, 1);
-        g.put_u32(w + W_BROADPHASE, 0xb0b0).put_u32(w + W_MERGES, 1).put_u32(w + W_QUEUE, 1);
+        g.put_u32(w + W_BROADPHASE, 0xb0b0);
+        // Three pending pairs (only the first has two islands), one entity in an
+        // island to remove, and one constraint whose count falls to 0 and is destroyed.
+        let (pairs, e1, e2, removals, object, constraints, con, ent3, table) =
+            (0x0060_3900, 0x0060_3a00, 0x0060_3a40, 0x0060_3a80, 0x0060_3ac0, 0x0060_3b00, 0x0060_3b40, 0x0060_3b80, 0x0060_3bc0);
+        g.put_u32(w + W_PAIRS, pairs).put_u32(pairs, e1).put_u32(pairs + 4, e2).put_u32(pairs + 8, e1).put_u32(pairs + 12, e1);
+        g.put_u32(pairs + 16, e2).put_u32(pairs + 20, e2).put_u32(e1 + 0x44, 0xaa).put_u32(e2 + 0x44, 0xbb);
+        g.put_u32(w + W_REMOVALS, removals).put_u32(w + W_REMOVALS_COUNT, 1).put_u32(removals, object);
+        g.put_u32(object + 0x44, 1).put_u16(object + 6, 2);
+        g.put_u32(w + W_CONSTRAINTS, constraints).put_u32(w + W_CONSTRAINTS_COUNT, 1).put_u32(constraints, con);
+        g.put_u32(con + 0xc, ent3).put_u16(con + 6, 1).put_u32(con, table).put_u32(table, 0x0070_0020);
         g.put_u32(w + W_ITERATIONS, 4).put_f32(w + W_SCALE, 0.5);
         g.put_u32(input, 1).put_u32(input + 4, 2).put_u32(input + 8, 3).put_u32(input + 0xc, 4);
-        let calls = run(&mut g, |_, _| 0);
+        // A close of the island marks leaves one more pending pair for the second pass.
+        let calls = run(&mut g, |call, g| {
+            if call.callee == C::MarkClose {
+                g.put_u32(w + W_PENDING, 2);
+            }
+            0
+        });
         let order: Vec<_> = calls.iter().map(|c| c.callee).take_while(|c| *c != C::Clear).skip(2).collect();
         assert_eq!(
             order,
             [
-                C::Pending, C::MarkOpen, C::Broadphase, C::PairPlain, C::MarkClose, C::Listener,
+                C::Lock, C::Merge, C::Unlock,
+                C::MarkOpen, C::Broadphase, C::PairPlain, C::MarkClose, C::Listener,
                 C::MarkOpen, C::Broadphase, C::PairAdaptive, C::MarkClose, C::Listener,
-                C::Pending, C::Merges, C::Queue, C::Pending, C::Listener, C::Integrate,
+                C::Lock, C::Merge, C::Unlock,
+                C::EntityRemove, C::Special, C::Destroy, C::Listener, C::Integrate,
             ]
         );
         let at = |n: usize| &calls[2 + n];
         assert_eq!(at(0).mxcsr, Some((u32::MAX, 0x1f80)), "the first call after the control word carries the edit");
         assert_eq!(calls.iter().filter(|c| c.mxcsr.is_some()).count(), 2);
-        assert_eq!((at(1).ecx, at(1).args.clone()), (Some(a), vec![0xb0b0, w + W_INPUT]));
-        assert_eq!(at(2).args, [w, a, BLOCK + STEP_ARGS]);
-        assert_eq!((at(3).ecx, at(4).args.clone()), (Some(b), vec![w, b, BLOCK + STEP_ARGS]));
-        assert_eq!(at(9).args, [w, BLOCK + STEP_ARGS]);
+        assert_eq!(at(0).args, [0xaa]);
+        assert_eq!((at(1).ecx, at(1).args.clone()), (Some(w), vec![0xaa, 0xbb]));
+        assert_eq!(at(2).args, [0xaa]);
+        assert_eq!(at(3).args, [a]);
+        assert_eq!((at(4).ecx, at(4).args.clone()), (Some(a), vec![0xb0b0, w + W_INPUT]));
+        assert_eq!((at(5).ecx, at(5).args.clone()), (Some(a), vec![w + W_INPUT]));
+        assert_eq!(at(7).args, [a, BLOCK + STEP_ARGS]);
+        assert_eq!((at(10).ecx, at(10).args.clone()), (Some(b), vec![w + W_INPUT]));
+        assert_eq!(at(12).args, [b, BLOCK + STEP_ARGS]);
+        assert_eq!((at(16).ecx, at(16).args.clone()), (Some(w), vec![BLOCK + FLAG_SLOT, object]));
+        assert_eq!((at(18).target, at(18).ecx, at(18).args.clone()), (0x0070_0020, Some(con), vec![1]));
+        assert_eq!(at(19).args, [w, BLOCK + STEP_ARGS]);
+        assert_eq!((g.u32(w + W_PENDING).unwrap(), g.u32(w + W_REMOVALS_COUNT).unwrap(), g.u32(w + W_CONSTRAINTS_COUNT).unwrap()), (0, 0, 0));
+        assert_eq!((g.u16(object + 6).unwrap(), g.u16(con + 6).unwrap()), (1, 0));
         // The step and input copies and the four terms: dt 0.25, 4 iterations, scale 0.5.
         let f = |off: u32| g.f32(w + off).unwrap();
         assert_eq!((f(W_STEP), f(W_STEP + 4)), (0.25, 4.0));

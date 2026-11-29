@@ -1,6 +1,6 @@
 # The Havok collide phase
 
-Status: The phase, the island collide and the two listener walks are Rust inside the shell (`engine::havok_shell`); the island's broadphase pass, the agent pass, both pair passes and the three other world passes are built as frame replays. Their callees (the pair manager's update, the agents' virtuals, merges, removals) run lifted.
+Status: The phase, the island collide, the two listener walks, the pending pass and the two removal passes are Rust inside the shell (`engine::havok_shell`); the island's broadphase pass, the agent pass and both pair passes are built as frame replays. The three world passes also keep a frame replay for the lifted integrate phase, their one lifted caller. Their callees (the pair manager's update, the agents' virtuals, merges, removals) run lifted.
 Code: `crates/rewrites/engine/src/sim_physics/` (`island_broadphase.rs`, `agent_pass.rs`, `pair_pass.rs`, `world_passes.rs`), `crates/rewrites/engine/src/havok_shell.rs` (the phase), `crates/hooking/guest-layout/src/points.rs` (the points below). Tests: `havok_shell_matches_lifted` (the phase, against the lifted `0x30fcb0`); `havok_island_broadphase`, `havok_agent_pass`, `havok_pair_passes`, `havok_world_passes` (`crates/rewrites/engine/tests/sim_physics_differential.rs`).
 Always installed: the physics entries have no switch.
 
@@ -121,8 +121,11 @@ retail's.
 
 ## The world passes
 
-The phase's world calls are frame replays in `world_passes.rs`; every
-call inside stays a guest call. **E**
+The collide phase runs the first three passes as stages of the shell
+(`Stage::Pending`, `Stage::Release`); the island merge, the removals,
+`0x00279740` and the destructor are its guest calls. The lifted integrate
+phase calls the same three entries, which stay frame replays in
+`world_passes.rs` with every call inside a guest call. **E**
 
 | Pass | Point | Does |
 |---|---|---|
