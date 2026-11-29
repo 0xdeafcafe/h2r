@@ -2473,6 +2473,8 @@ points! { ALL;
     /// The ground and jump counters at body `+39c` and `+39e`, and the
     /// jump `0xe4770` when the control asks for it; `al` 1 when it jumped.
     BIPED_JUMP_UPDATE @ 0x000e_4680: [fn(object: edi) -> al ret 0], Hot; "docs/engine/object-update.md";
+    /// Apply a jump along the biped's up axis relative to its moving support.
+    BIPED_JUMP @ 0x000e_4770: [fn(object: stack 0) -> al ret 4], Hot; "docs/engine/object-update.md";
     /// Fills the physics step's input record (`0x1e68a0`) and, by the
     /// state, its fields `+44`, `+48`, `+4c`.
     BIPED_PHYSICS_INPUT @ 0x000d_d0d0: [fn(object: stack 0, record: stack 1, flag: stack 2) ret 12], Hot; "docs/engine/object-update.md";

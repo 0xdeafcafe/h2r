@@ -7,6 +7,7 @@
 use guest_layout::points;
 
 pub mod actions;
+pub mod jump;
 pub mod look;
 pub mod post;
 pub mod state;

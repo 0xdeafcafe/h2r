@@ -72,6 +72,16 @@ pub fn landing_test(host: &impl BipedHost, object: u32) -> bool {
     biped_leaves::airborne(&a, || ticks_of(host, LANDING_SECONDS))
 }
 
+/// `e57e0`: a jump counts as airborne immediately, including on the launch tick.
+pub(super) async fn mark_airborne(host: &mut impl BipedHost, object: u32) {
+    let body = host.body(object);
+    let flags = host.read8(body.wrapping_add(0x348)) | 1;
+    host.write8(body.wrapping_add(0x348), flags);
+    let counter = ticks_of(host, LANDING_SECONDS);
+    host.write8(body.wrapping_add(0x399), counter as u8);
+    host.settle(object).await;
+}
+
 /// `e0dc0 (object: eax) -> al`: body `+3dc` is state 6, `+3f8` is non-zero
 /// and `+348` bit 13 is set.
 pub fn crouch_forced(host: &impl BipedHost, object: u32) -> bool {
