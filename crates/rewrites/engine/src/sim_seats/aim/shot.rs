@@ -5,11 +5,10 @@ use super::*;
 use crate::light_constants::{Sse, X87};
 use crate::sim_physics::{ARITH, arithmetic, spatial::{finish_fpu, fp_error, load_fpu}};
 use sim_core::{det::Fp, math::Vec3};
-use sim_players::seats::aim::{ShotMount, blend_shot, clamp_shot};
+use sim_players::seats::aim::{ShotMount, attach_point, blend_shot, clamp_shot};
 use x87::abi::{arith_op, unary_op};
 
 pub const GUEST_CALLS: &[u32] = &[
-    0xb9dd0,
     0xcb6d0,
     points::AIM_ASSIST_PARAMS.base,
     0x1557c0,
@@ -25,13 +24,12 @@ const CONE: u32 = 0x1a4cc4;
 const BASIS: u32 = 0x1a4cde;
 const TARGET: u32 = 0x1a4d2b;
 const TARGET_DIRECTION: u32 = 0x1a4d7d;
-const EYE: u32 = 0x1a4ddd;
 const EYE_DIRECTION: u32 = 0x1a4e32;
 const OBSTRUCTION: u32 = 0x1a4ed7;
 const OBSTRUCTION_DIRECTION: u32 = 0x1a4f12;
 const CLAMPED_DIRECTION: u32 = 0x1a502e;
 pub const SHOT_SITES: &[u32] = &[
-    UNIT, CONE, BASIS, TARGET, EYE, OBSTRUCTION, CLAMPED_DIRECTION,
+    UNIT, CONE, BASIS, TARGET, OBSTRUCTION, CLAMPED_DIRECTION,
 ];
 
 const SIM_GLOBALS: u32 = 0x4e6948;
@@ -106,7 +104,53 @@ fn eye(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
     c.eax = g.u32(at(c.esp, 0x48))?;
     g.set_u16(at(c.esp, 0x7c), c.esi as u16)?;
     c.esi = at(c.esp, 0x0c);
-    g.call(c, 0xb9dd0, EYE)
+    object_position(c, g)?;
+    eye_length(c, g)
+}
+
+/// `0xb9dd0(eax = object; esi = out)`: the object's position, carried
+/// through the node matrix of its parent when it has one. The register
+/// residue is retail's.
+pub fn object_position(c: &mut CpuAbi, g: &mut impl Memory) -> std::result::Result<(), GuestFault> {
+    let headers = g.u32(at(g.u32(points::OBJECTS.base)?, 0x44))?;
+    let slot = |handle: u32| at(headers, (handle & 0xffff) * 12 + 8);
+    let body = g.u32(slot(c.eax))?;
+    let parent = g.u32(at(body, 0x14))?;
+    let out = c.esi;
+    let own = [g.u32(at(body, 0x64))?, g.u32(at(body, 0x68))?, g.u32(at(body, 0x6c))?];
+    if parent == u32::MAX {
+        for (i, word) in own.into_iter().enumerate() {
+            g.set_u32(at(out, i as u32 * 4), word)?;
+        }
+        c.edx = own[1];
+        c.ecx = out;
+        c.eax = out;
+        return Ok(());
+    }
+    let node = g.u8(at(body, 0x18))? as i8 as i32 as u32;
+    let parent_body = g.u32(slot(parent))?;
+    let offset = g.u16(at(parent_body, 0x116))? as i16 as i32 as u32;
+    let matrix = at(at(parent_body, node.wrapping_mul(0x34)), offset);
+    let mut words = [0u32; 13];
+    for (i, word) in words.iter_mut().enumerate() {
+        *word = g.u32(at(matrix, i as u32 * 4))?;
+    }
+    let mut fp = Fp::guest(c.mxcsr);
+    let placed = attach_point(&mut fp, Vec3(own), &words, g.u32(0x45dbc0)?);
+    if !fp.exact() {
+        return Err(fp_error(crate::light_constants::Error::Simd));
+    }
+    c.mxcsr = fp.mxcsr().expect("guest float environment");
+    for (i, word) in placed.point.0.into_iter().enumerate() {
+        g.set_u32(at(out, i as u32 * 4), word)?;
+    }
+    for (r, word) in placed.registers.into_iter().enumerate() {
+        sse::load(c, r, word);
+    }
+    c.ecx = matrix;
+    c.edx = parent_body;
+    c.eax = out;
+    Ok(())
 }
 
 fn eye_length(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
@@ -401,7 +445,6 @@ pub fn shot(c: &mut CpuAbi, g: &mut impl Memory, pc: u32) -> Result {
             g.set_u32(at(sp,0x44),c.eax)?;
             eye(c,g)
         }
-        EYE => eye_length(c,g),
         EYE_DIRECTION => obstruction(c,g),
         OBSTRUCTION => normalize_delta(c,g,at(sp,0x60),at(sp,0x18),OBSTRUCTION_DIRECTION),
         OBSTRUCTION_DIRECTION => blend(c,g),
