@@ -1,5 +1,5 @@
 //! `sim-net`'s kernels against the lifted bodies they replace
-//! (docs/live/netcode-options.md, "Proof"). A pure kernel takes values and
+//! (docs/live/netcode-options.md, "The layer"). A pure kernel takes values and
 //! returns one, so the lifted side runs on the IR interpreter over the
 //! image's RAM with the case's memory written in, and its `xmm0`, `eax`
 //! and the bytes it wrote are read back. A callee the case does not want

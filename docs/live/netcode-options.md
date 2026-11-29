@@ -1,91 +1,124 @@
-# Netcode options
+# Netcode
 
-Status: Design. Options for what carries distributed play once the lifted netcode goes; nothing here is decided.
-Code: none yet. Today's carrier is the lifted distributed server over `crates/live/live-hle/src/network/tunnel.rs`.
-Switch: none.
+Status: In progress. Option (b), a native replication layer, built in option (c)'s steps. Step 1 (the datagram path) is built. Step 2 has its kernels: tuning, relevance, priority, rate, views and the envelope, each proved against the lifted body. Field codecs, events, control forwarding, the session messages and the bridge from the `World`'s stores are not built, so no mode runs on the layer yet and the lifted distributed server still carries play.
+Code: `crates/rewrites/sim-net` (the layer), `crates/rewrites/sim-bridge/src/net_diff.rs` (the proof), `crates/live/live-proto/src/tunnel.rs`, `crates/live/live-hle/src/tunnel_host.rs`, `tunnel_client.rs` (the datagram path).
+Switch: `H2_TUNNEL_UDP_LISTEN`, `H2_TUNNEL_UDP_PUBLIC` ([switches.md](../runtime/switches.md)); `sim_net::HostSettings`, all off.
 
-Today the lifted retail distributed server runs unchanged over the WebSocket tunnel, and nothing in Rust replaces it. Three routes lead on from that. The rule for all of them: a host with default settings plays as retail does, and each improvement is a host setting a playlist can turn on. The evidence for every row is in [the netcode map](notes/2026-11-29-netcode-map.md).
+A Rust layer replaces retail's distributed server: views, relevance and the priority scheduler, field codecs and events, over the `World`'s object, unit and player stores ([sim-world-design.md](../engine/sim-world-design.md)). Retail's rules are the default profile and are proved against the lifted host; every improvement is a host setting a playlist turns on. The evidence for retail's behaviour is in [the netcode map](notes/2026-11-29-netcode-map.md).
 
-| Option | What it is | Replaces the lifted group | Cost | Changes for players |
-|---|---|---|---|---|
-| (a) Datagram tunnel only | Unreliable datagrams end to end (QUIC datagrams or direct UDP to the host); WebSocket stays as the fallback | No | Small | No stalls under loss; nothing else |
-| (b) Native replication layer | A Rust layer over the `World`'s stores: views, relevance, scheduler, codecs, events. Retail's rules are the default profile; host settings turn on the rest | Yes | Large | None by default; each setting below is opt-in |
-| (c) Hybrid | (a) now; (b) built beside the lifted group and switched on per game type once its profile matches retail | Later, per mode | Large, staged | As (a), then as (b) mode by mode |
+| Option | What it is | Status |
+|---|---|---|
+| (a) Datagram tunnel | Unreliable datagrams end to end; WebSocket as the fallback | Built as step 1 |
+| (b) Native replication layer | Rust over the `World`'s stores, retail's rules as the default profile | Chosen; being built |
+| (c) Hybrid | (a) first, (b) beside the lifted group, modes switched one at a time | The order (b) is built in |
 
-## Option (a): datagram tunnel and baseline
+## Steps
 
-The tunnel carries retail's datagrams inside WebSocket frames, so over TCP: one lost segment stalls every later datagram (**Code**: `tunnel.rs`, `tunnel_host.rs`, `tunnel_client.rs`). Retail's channel assumes a datagram that is lost alone (**E**: sequence numbers and an acknowledgement mask, `0x96360`).
+| Step | Do | State |
+|---|---|---|
+| 1 | Datagram path beside the WebSocket tunnel | Built |
+| 2 | The layer as a `sim-world` slice; the wire carries ticks, input numbers and acks | Kernels built and proved; codecs, events, control, bridge to the stores not built |
+| 3 | Switch modes over, co-op first; delete the lifted distributed server group | Not started: needs step 2 whole |
 
-| Part | Detail |
-|---|---|
-| Change | The transport in `crates/live/live-hle` and the host's listener. No game code changes |
-| Cost | Small. Whether the hosting provider passes UDP is **S**; a one-host probe settles it |
-| Baseline | `h2 lab` with the agent API's `net.replication`: bytes a second per client, the packet rate retail chooses, correction sets per minute, at 0, 50 and 150 ms. Every option needs a number to beat |
-| Survives | Every later option: (b) reuses the transport |
+## The datagram path
 
-## Option (b): native replication layer
+Game datagrams go over UDP beside the authenticated WebSocket, so one lost
+segment no longer stalls every later one. The wire and timings are in
+[dedicated-host-ops.md](dedicated-host-ops.md#datagram-path).
 
-A Rust layer replaces views, the relevance and priority scheduler, the field codecs and the events. It stands on object, unit and player stores in Rust ([sim-world-design.md](../engine/sim-world-design.md)), so it follows the sim port. `NetTuning::RETAIL` (new) holds retail's numbers as `Limits::RETAIL` holds its sizes. The wire carries tick stamps, input numbers and acknowledgements from the start, unused by the retail profile, so each setting is a change of settings and not of the wire.
+```
+  client                                   host
+    | WS hello  -------------------------->  |
+    | <-------- hello + offer (ip, port, 16-byte token)
+    | UDP token|probe ---------------------> |   binds the source to the peer
+    | UDP token|datagram <================> |   game channels
+    | WS control, actor, QoS <-----------> |   and every datagram when UDP is down
+```
 
-| Setting | What it does | Cost | Match the original | Depends on |
-|---|---|---|---|---|
-| Host validation | The host checks reach and facing for melee, muzzle distance for fire, speed for throws. Retail trusts the client for all three (**E**) | Small once the layer exists | On for ranked only if paired runs show no honest refusal | Layer |
-| Server rewind | Fire events carry the client's tick; the host keeps a short ring of unit poses and tests a shot's first tick against where targets were on the shooter's screen, capped at about 200 ms. Retail has no rewind (**E**) | Medium | Off by default; a playlist setting | Layer, validation |
-| Prediction with reconciliation | Inputs are numbered; the host acknowledges the last applied; the client rewinds its unit to the host's state and replays the rest. Retail sets a position past a wide margin and replays nothing (**E**) | Medium to large | Off by default | Movement kernel callable on one unit |
-| Interpolation | Remote units are drawn a fixed delay behind, between two tick-stamped snapshots, in place of dead reckoning | Small on the client | Off by default | Layer; rewind, to stay fair |
-| Delta compression | Fields as deltas against the last acknowledged snapshot; keyframes recover loss. Retail sends a field whole or not at all (**E**) | Medium; the spectator track's keyframe-and-delta codec is the start | Invisible | Layer |
-| Send rate | The host's budget ceiling and target packet size become settings; a dedicated host sends at the tick rate always. Retail's ceiling is about 120 kbit/s for the whole host (**E**) | Trivial in the layer | A dedicated host already differs from a 2004 uplink | Layer |
+## The layer
 
-Higher tick rate, lobbies past 16 players and reconnect are gated by the sim and by `Limits`, not by the netcode; see the map's rows 9 to 11. Work on the lifted host beyond option (a) is thrown away when the group goes, so validation and the send rate wait for the layer unless a cheat or a bandwidth complaint forces them earlier.
+```
+  World stores ──> Target, ViewerPlayer ──> relevance ──> priority ──┐
+                                            0xaa4d0       0xabac0    │
+  NetTuning::RETAIL (0x678d0 defaults) ───────────────────────────── View::fill ──> envelope + streams
+  NetLimits::RETAIL (rows, slot widths)          rate 0x78090/0x78150 ┘   budget
+```
 
-## Option (c): hybrid
+| Piece | Retail | Code | Proof |
+|---|---|---|---|
+| `NetTuning::RETAIL` | The network configuration defaults `0x678d0` (with `0x66db0`, `0x67090`, `0x67200`): 341 words from `0x4cece8`; entity rows at `0x4cef78 + type * 0x4c`; aim cone `0x4cece8` | `tuning.rs`, `retail_block.rs` | The lifted defaults write every word of the table |
+| Relevance | `0xaa4d0`: 1 for the viewer's own unit; else `(range - nearest) / range`; a biped or vehicle in a player's aim cone (dot 0.994, zoomed 0.999) gets at least 0.95 (zoomed 1.0) | `relevance.rs` | 600 random cases, bit for bit, the type virtual and the position callee stubbed |
+| Priority and period | `0xabac0`: fixed priority types; the own or marked unit; period between the type's two by relevance; three bands by time since the last send; a driven vehicle's bonus | `priority.rs` | 600 random cases: priority, relevance and period |
+| Packet rate | `0x78090`: the highest ladder step a target-sized packet (payload + 45 bytes) fills; `0x78150`: the bits a rate takes | `rate.rs` | 400 random cases |
+| View | A row per entity slot: created, flags, last sent; a packet takes entities by priority till full | `view.rs` | Unit tests; tie and misfit order is **S** until the packet differential |
+| Envelope | Retail's channel has a sequence and an ack mask (`0x95e40`, `0x96360`) | `wire.rs`: sequence, ack, 32-bit mask, tick, input number; slot widths from `NetLimits` | Unit tests |
 
-| Step | Do |
-|---|---|
-| 1 | Option (a), with the baseline |
-| 2 | Design the layer as a `sim-world` slice with the wire above; run it against the lifted host in paired runs at fixed latency until the retail profile gives the same margins and hit outcomes |
-| 3 | Switch game types over one at a time; the lifted group serves the rest |
-| 4 | Delete the lifted group when the last mode is across |
+The differentials need the base XBE (`H2_XBE`) and pass without it
+(`crates/rewrites/sim-bridge/src/net_diff.rs`, the pattern of
+`lifted_diff.rs` for pure kernels).
 
-The cost is two netcodes alive at once, and a session is one or the other for its whole life. The gain is that no mode waits on another.
+### Not built, by name
+
+| Gap | Retail | Needed for |
+|---|---|---|
+| Field codecs | Shared object fields `0xa69a0`, unit fields `0x9dfc0`, position grid `0x86d20`, aim code `0xab5e0` | Any update on the wire |
+| Creation and deletion | `0x8a460`, `0x98620`, `0x986d0` | Join and relevance in and out |
+| Events | 26 types, rows from `0x4ced60` (stride `0x14`), `0xa44b0` | Fire, damage, melee, pickups |
+| Control forwarding | The `0x34`-byte control record, `0x69a00`, packers `0x823d0`, `0x824d0`; reuse for up to 2 s `0x84990` | Remote players |
+| Budget | Per machine every 2 s, `0x78ac0`, `0x78e60`; the stream ladder's source (`config + 0x9c`) | Rates per view |
+| Correction | `0xaa260`, `0xa9f70`: local margins 3 and 8 units, remote blend | Prediction |
+| Session messages | 45 types, `0xac800` to `0xb2cc0` | Connect, join, host election |
+| Bridge | `Target` and `ViewerPlayer` from the `World`'s objects and players | Running the layer at all |
+
+Until each is built the lifted group carries play; nothing on the layer
+falls back to it.
+
+## Host settings
+
+`sim_net::HostSettings::RETAIL` has every setting off, and default play is
+retail's. Each is a seam: the envelope already carries what it reads.
+Turning one on panics with its name (`HostSettings::require_built`).
+
+| Setting | What it does | Reads |
+|---|---|---|
+| `validation` | The host checks melee reach and facing, muzzle distance, throw speed. Retail trusts the client (**E**) | Events |
+| `rewind` | A shot is tested against the targets where the shooter saw them, capped at about 200 ms | Tick stamp, a pose ring |
+| `reconciliation` | Numbered inputs; the client replays the unacknowledged ones | Input number, acks |
+| `interpolation` | Remote units drawn between two tick-stamped snapshots | Tick stamp |
+| `delta` | Fields as deltas against the last acknowledged snapshot | Acks |
+
+The send-rate ceiling and target packet size are `NetTuning` values, not
+settings. Higher tick rate, lobbies past 16 players and reconnect are
+gated by the sim and by `Limits`; the layer takes its sizes from
+`NetLimits` (view rows, slot widths) so a wider lobby is a value.
 
 ## Online co-op
 
-Campaign co-op with AI on the host matters most to the owner. It needs the distributed model on a campaign level, which no option above provides by itself. Campaign co-op today is synchronous: every machine runs scripts, cutscenes, AI and physics from the same input ([live-coop.md](live-coop.md), sections 10 to 14; **Code**: `crates/live/coop`). Distributed multiplayer is the other model ([ai-networking.md](../game/ai-networking.md)).
+Co-op is the first mode to move (step 3). Today it is synchronous: every
+machine runs scripts, cutscenes, AI and physics from the same input
+([live-coop.md](live-coop.md), sections 10 to 14; **Code**:
+`crates/live/coop`). Moving it onto the layer is the distributed model on
+a campaign level.
 
-| Need | Retail or today | What it takes | Label |
-|---|---|---|---|
-| AI replication | A distributed client skips AI (`0x1c83c0`); a biped body is a unit entity, firing and melee are events (**E**). Live adds the actor channel for posture and dialogue (`crates/live/actor-net`) | Bodies and events through the layer; actor-net kept beside it. Creatures use entity type 17 in a spare registry slot. Whether a host-made biped with no player reaches a client is probe P1; whether a client can show an actor's fire is P3 | E, Code, S |
-| Scripts, cutscenes, checkpoints, devices | No replication; every machine must run them (live-coop.md section 3) | A replication layer of their own, or the host running them and clients applying results. Neither exists. This is the largest gap | Design |
-| Players and prediction | A client predicts its own unit and takes the host's state past a margin (**E**) | Unchanged under the retail profile; reconciliation matters more here because AI shoves players | E |
-| Host migration | Retail promotes a client's replica world to authority in place: free its views, world mode 4, promote the entity database, objects and players (`0x6aee0`, `0x89a20`) | Works only because every client already holds every object. A promoted client has no AI state, since clients skip AI, so AI must restart from replicated bodies or be replicated whole. Script state has the same question. In-game promotion was read, not run | E, S |
-| Late join | Refused once a game has started (`0x62fe0`, `0x63e00`). A new view is filled by creations for every live entity (probe P6) | Creations for every live entity plus script and checkpoint state. Synchronous co-op already joins by state transfer (`crates/extensions/game/src/coop_jip.rs`); a distributed campaign needs the same transfer of script state | E, S, Code |
-| Dedicated host | The host has no local player; the lease ends the match if it dies, so no successor is elected | Migration only matters for a player-hosted campaign | Design |
-
-Which options serve co-op:
-
-| Option | Co-op effect |
-|---|---|
-| (a) | Helps both models; no new capability |
-| (b) | Required for AI replication to scale beyond retail's 16 players and 1,024 entities; the place migration and late join are written once, over the `World` |
-| (c) | Co-op can move to the layer before multiplayer game types, or after; the choice is open |
-
-The open question under all of this is whether campaign co-op stays synchronous (cheap, proven, every client pays the AI cost, one slow machine gates every tick) or moves to the distributed model (AI cost only on the host, but scripts need a replication design first). [ai-networking.md](../game/ai-networking.md) states why synchronous holds for campaign today.
+| Need | Retail or today | What it takes |
+|---|---|---|
+| AI replication | A distributed client skips AI (`0x1c83c0`); bodies are unit entities, firing and melee are events. Live adds the actor channel (`crates/live/actor-net`) | Bodies and events through the layer; actor-net beside it |
+| Scripts, cutscenes, checkpoints, devices | No replication; every machine runs them | A replication design of their own. The largest gap |
+| Host migration | A client promotes its replica world in place (`0x6aee0`, `0x89a20`) | AI and script state must restart from replicated bodies or be replicated whole |
+| Late join | Refused once a game starts (`0x62fe0`, `0x63e00`) | Creations for every live entity plus script and checkpoint state (`crates/extensions/game/src/coop_jip.rs` does it for lockstep) |
 
 ## Not verified
 
 - Whether the hosting provider passes UDP.
-- Bits per axis of the position grid, and the precision it gives on the largest map.
-- Whether a lost entity update re-marks its fields from the acknowledgement mask.
-- What the host checks before applying a client's grenade release.
-- That in-game host promotion works end to end.
-- Whether a distributed client can run campaign scripts from host results.
-- Paired runs at fixed latency on the lifted host, which become the tests for the retail profile.
+- Retail's order on equal priorities and on a candidate that does not fit.
+- The stream ladder's source block and the budget's numbers (`0x78e60`).
+- Paired packet runs of a scripted tick sequence on the lifted host, which
+  become the tests for the codecs and the scheduler.
 
 ## Related
 
-- [notes/2026-11-29-netcode-map.md](notes/2026-11-29-netcode-map.md): retail's netcode read from the image, and the rows these options come from.
+- [notes/2026-11-29-netcode-map.md](notes/2026-11-29-netcode-map.md): retail's netcode read from the image.
 - [dedicated-host.md](dedicated-host.md), [dedicated-host-ops.md](dedicated-host-ops.md#host-tunnel): the host and its tunnel.
 - [live-coop.md](live-coop.md), [live-coop-join.md](live-coop-join.md): campaign co-op as built.
-- [ai-networking.md](../game/ai-networking.md), [ai-networking-budgets.md](../game/ai-networking-budgets.md): host-run AI and its probes.
+- [ai-networking.md](../game/ai-networking.md): host-run AI and its probes.
 - [lifted-to-rust-map.md](../engine/lifted-to-rust-map.md#network-and-session), [sim-rewrite.md](../engine/sim-rewrite.md): where the network group stands.

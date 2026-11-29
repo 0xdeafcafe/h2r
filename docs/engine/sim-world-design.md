@@ -25,7 +25,7 @@ machine.
 | The Havok heap stays a byte store for good: its addresses are state | "Stores": physics is the one untyped store |
 | First-person, HUD and screen-shake state stay in the sim (saved and hashed); none of it may hold a screen-space value, so the World never depends on resolution or aspect | S1a: each field is checked; a screen-space value moves to `Seats` |
 | The rules VM replaces the retail game engine (row 6); the retail engine path is deleted, not ported | G2 |
-| Lockstep and actor-net input (`TickInput`) replace the retail update record on the paths that run on the World; distributed multiplayer replication stays guest code, successor undecided ([netcode-options.md](../live/netcode-options.md)) | P3a to P3d |
+| Lockstep and actor-net input (`TickInput`) replace the retail update record on the paths that run on the World; distributed multiplayer replication moves to the native layer `sim-net`, a slice over the objects, units and players ([netcode-options.md](../live/netcode-options.md)) | P3a to P3d |
 | AI comes last, after scripts | A1.. |
 | Only 30 Hz until every system is rate-clean | "The tick rate" |
 | Films and co-op peers carry `TickInput`'s own encoding; films recorded before P3b stop playing (pre-launch, no migrator) | P3b |
