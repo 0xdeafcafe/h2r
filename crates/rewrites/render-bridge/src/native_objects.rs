@@ -182,10 +182,15 @@ pub(crate) fn frame_sky(mem: &mut dyn GuestMemory) -> Result<(), guest_layout::m
     }
     let (sky, model) = sky_and_model(&crate::native_world::Mem(mem)).expect("one_frame: selected sky model");
     let nodes = mem.u32(model + 0x48)?;
-    if mem.u32(REST_COUNT)? != nodes {
-        mem.set_u32(REST_COUNT, nodes)?;
-        mem.set_u8(REST_MADE, 0)?;
-    } else if mem.u8(REST_MADE)? != 0 {
+    if mem.u32(REST_COUNT)? != nodes || mem.u8(REST_MADE)? == 0 {
+        // The rest pose is made for this model at the next view setup
+        // (`0x0003ea60`); until then the sky has no pose to draw.
+        if mem.u32(REST_COUNT)? != nodes {
+            mem.set_u32(REST_COUNT, nodes)?;
+            mem.set_u8(REST_MADE, 0)?;
+        }
+        crate::frame_wait::hold("sky");
+    } else {
         let mode = mem.u32(sky + 4)?;
         let host = host().expect("one_frame: selected sky has no model host");
         let inputs = scene_extract::layout::layer_inputs::read(&crate::native_world::Mem(mem));

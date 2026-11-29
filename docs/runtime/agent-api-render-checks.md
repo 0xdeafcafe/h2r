@@ -63,8 +63,10 @@ h2 agent render.parity '{"arm": true}'
   loaded scenario by its zero-based index. The eye is 0.64 world units
   above the start, looking along its facing. `yaw_offset` turns it in
   radians. The reply includes the number of starts and the eye position
-  and heading used for the picture. The method answers when the world
-  renderer accepts the private view. A following `render.capture {}`
+  and heading used for the picture. The method answers after a frame drew the
+  private view with no stage waiting on its map's resources: just after a
+  map loads, the objects, sky or world may still be loading
+  (`render_bridge::frame_wait::held`), and those frames do not count. A following `render.capture {}`
   takes the next tick's frame. The camera stays selected until reset or
   the next game activation. A new selection interrupts a pending request.
   An invalid index gives `INVALID_PARAMS`, a missing or unreadable start
@@ -76,8 +78,9 @@ h2 agent render.parity '{"arm": true}'
   towards +y; `pitch` is up from level, within ±1.55. `fov` is the
   horizontal lens in degrees, 1 to 150; without it the view keeps the
   drawn view's own lens and the reply gives `fov: null`. The reply
-  echoes the pose drawn, with `yaw` wrapped into 0 to 2π. It answers
-  when the world renderer accepts the view, and a following
+  echoes the pose drawn, with `yaw` wrapped into 0 to 2π. It answers,
+  as `render.spawn_view` does, after a frame drew the view with no stage
+  waiting on its map's resources, and a following
   `render.capture {}` takes the next tick's frame from that eye. The
   camera is drawn only while the scenario it was placed in is loaded.
   `render.view` and `render.spawn_view` select one camera: either
