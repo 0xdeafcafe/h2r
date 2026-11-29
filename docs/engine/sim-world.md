@@ -395,8 +395,9 @@ again.
 
 After the row `system::leave` scatters the players, the dirty objects
 and the seed once more, and the bridge imports the game store's inputs. Every
-callee reads the players, the objects and the stream. The callouts that
-write objects declare them in their write set.
+stateful callee reads the players, the objects and the stream. The callouts
+that write objects declare them in their write set. The inline-packet
+transport reads the session and the packet on the frame.
 
 Pure leaves run in Rust over typed records: `14d0a0` (`Entry::applies`),
 `14d040` (`Entry::neutral`), `14f6f0` (`entry::apply_flags`), `162c50`
@@ -416,6 +417,7 @@ indefinite out of range).
 | `damage_reply::owner` and the shared damage data initialiser | `d66d0`, `d6660` | the unit's driver and attribution fields and the damage reply's record |
 | `fade::Existing::tint` and `fade::Existing::flash` | `153bd0` | the slot row and shared screen-effect records, encoded by `players_seam::fade` |
 | `leaves::advance_camo_timer` and `leaves::advance_secondary_timer` | `1521d0` | the two player timers, camouflage expiry on the unit, and its replication flags |
+| `messages::announcement_payload` and `messages::spectate_payload` | `a7c50`, `a9400` | typed player identifiers encoded as inline packets for the session transport |
 | `volumes::contains` | `11c470` | the scenario's trigger volume, its attachment's node pose and the unit's bounds centre |
 
 The remaining seams are:
@@ -429,9 +431,9 @@ The remaining seams are:
 | | `hud_flags` | the bytes `[0x547f70..0x547f73]`, written by the row's callouts handle |
 | | `reply_c`, `reply_d` | `14f820`, `1505f0` |
 | | `may_mark`, `mark` | the mark count, limit and kernel tick in `players_seam::seams` |
-| | `client_mark`, `local_mark` | `a9400`, `162d00` |
+| | `client_mark`, `local_mark` | the inline transport `b5a70`, and `162d00` |
 | `players_after` | `controls`, `holds` | `176780`, `cc460` |
-| | `death_reply` | `a7c50`, `19eb30`, `d7b80` |
+| | `death_reply` | the inline transport `b5a70`, then `19eb30` and `d7b80` |
 | | `entity_flags` | `b58c0` for the player's entity (`a7840` inlined), as `players_seam::env::entity_flags` over the network block's guest memory |
 | | `clear_slot_record` | the `0x88`-byte record at `[0x502120]`, written by the row's callouts handle; `153cd0` (the fade's end) is the same write |
 | | `switch` | `12b850` |

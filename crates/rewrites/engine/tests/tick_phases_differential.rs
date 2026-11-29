@@ -58,6 +58,17 @@ fn lifted_with_result(
     mem: &mut FlatMemory,
     gpr: [u32; 8],
 ) -> (Vec<u32>, u32) {
+    lifted_observe_calls(entry, stubs, pops, mem, gpr, |_, _| {})
+}
+
+fn lifted_observe_calls(
+    entry: u32,
+    stubs: &[u32],
+    pops: &[(u32, u32)],
+    mem: &mut FlatMemory,
+    gpr: [u32; 8],
+    mut observe: impl FnMut(&Cpu, &FlatMemory),
+) -> (Vec<u32>, u32) {
     let pop = |t: u32| pops.iter().find(|p| p.0 == t).map_or(0, |p| p.1);
     let image = lifted::image::Image::get().expect("image");
     let mut code = image.original();
@@ -86,6 +97,7 @@ fn lifted_with_result(
         }
         match lifted::code::step(&mut code, &mut cpu, mem).unwrap_or_else(|e| panic!("{e}")) {
             Flow::Call { target, .. } if stubs.contains(&target) => {
+                observe(&cpu, mem);
                 seen.push(target);
                 let sp = cpu.gpr[4];
                 cpu.eip = mem.read_u32(sp).unwrap();
@@ -1558,5 +1570,70 @@ fn respawn_status_refresh_matches_the_lifted_roster_scan() {
             let update = ENTITIES + 0x20b8 + i as u32 * 0x20;
             assert_eq!(guest.u32(update).unwrap(), ram_u32(&mem, update));
         }
+    }
+}
+
+#[test]
+fn the_inline_event_packet_matches_the_lifted_encoder() {
+    use sim_players::system::messages::{announcement_payload, announces_over_network};
+
+    let Some(initial) = image_ram() else { return };
+    const TRANSPORT: u32 = 0x000b_5a70;
+    const ENGINE: u32 = 0x0060_0000;
+    const EVENT: u32 = 0x0060_1000;
+    const CHANNEL: u32 = 0x8932_6768;
+    let packets = [
+        [0, 0x2e, 0x8000_0015, 0x8302_1342, 0x8071_0001, 0x8092_4321, 0x8000_0003, 0, 0x4598_ffff],
+        [0, 0x2e, u32::MAX, u32::MAX, u32::MAX, 0x8092_4321, u32::MAX, 0, 0xffff],
+    ];
+
+    for mode in [0, 3, 4, 5, 6, u8::MAX] {
+        for packet in packets {
+            let mut mem = initial.clone();
+            put_u32(&mut mem, 0x004e_6948, ENGINE);
+            put(&mut mem, ENGINE + 0xc, &[mode]);
+            put_u32(&mut mem, 0x004c_edf0, CHANNEL);
+            for (i, word) in packet.into_iter().enumerate() {
+                put_u32(&mut mem, EVENT + 4 * i as u32, word);
+            }
+
+            let (calls, _) = lifted_observe_calls(
+                0x000a_7c50, &[TRANSPORT], &[(TRANSPORT, 24)], &mut mem, [0, 0, EVENT, 0, STACK, 0, 0, 0],
+                |cpu, mem| {
+                    assert_eq!(cpu.gpr[0], u32::MAX);
+                    let arg = |n| ram_u32(mem, cpu.gpr[4] + 4 + 4 * n);
+                    assert_eq!([arg(0), arg(1), arg(2), arg(3), arg(5)], [7, 0, 0, 36, CHANNEL]);
+                    let lifted: [u32; 9] = std::array::from_fn(|i| ram_u32(mem, arg(4) + i as u32 * 4));
+                    assert_eq!(lifted, announcement_payload(packet));
+                },
+            );
+            assert_eq!(!calls.is_empty(), announces_over_network(mode));
+            assert!(calls.len() < 2);
+        }
+    }
+}
+
+#[test]
+fn the_inline_spectate_packet_matches_the_lifted_encoder() {
+    use sim_players::system::messages::spectate_payload;
+    use sim_world::Handle;
+
+    let Some(initial) = image_ram() else { return };
+    const TRANSPORT: u32 = 0x000b_5a70;
+    const CHANNEL: u32 = 0x8932_6768;
+    for (player, target) in [(0x8000_0035, 0x8320_0058), (0x1234_0000, u32::MAX)] {
+        let mut mem = initial.clone();
+        put_u32(&mut mem, 0x004c_ef58, CHANNEL);
+        let (calls, _) = lifted_observe_calls(
+            0x000a_9400, &[TRANSPORT], &[(TRANSPORT, 24)], &mut mem, [player, target, 0, 0, STACK, 0, 0, 0],
+            |cpu, mem| {
+                assert_eq!(cpu.gpr[0], u32::MAX);
+                let arg = |n| ram_u32(mem, cpu.gpr[4] + 4 + 4 * n);
+                assert_eq!([arg(0), arg(1), arg(2), arg(3), arg(5)], [0x19, 0, 0, 8, CHANNEL]);
+                let lifted = [ram_u32(mem, arg(4)), ram_u32(mem, arg(4) + 4)];
+                assert_eq!(lifted, spectate_payload(Handle::from_raw(player), target));
+            },
+        );
+        assert_eq!(calls, [TRANSPORT]);
     }
 }

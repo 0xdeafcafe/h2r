@@ -16,7 +16,7 @@ use sim_objects::store::{ObjectStore, lock_objects};
 use sim_players::PlayersState;
 use sim_players::system::after::AfterSeams;
 use sim_players::system::before::BeforeSeams;
-use sim_players::system::{Entry, NONE, Stores, damage_reply, leaves};
+use sim_players::system::{Entry, NONE, Stores, damage_reply, leaves, messages};
 use sim_world::{Access, Handle, Rng, World};
 
 use super::calls as c;
@@ -29,6 +29,9 @@ const LOCALS: u32 = 0x200;
 const ENTRY_AT: u32 = 0;
 const EVENT_AT: u32 = 0x60;
 const REPLY_AT: u32 = 0x90;
+const NETWORK_AT: u32 = 0x120;
+const EVENT_CHANNEL: u32 = 0x004c_edf0;
+const SPECTATE_CHANNEL: u32 = 0x004c_ef58;
 
 /// `[0x510a10]`, the marks taken so far, and `[0x4cf758]`, the most a tick
 /// may take. Neither is a store: the guest keeps them as globals.
@@ -98,6 +101,26 @@ impl<'x, 'y, 'z> Seams<'x, 'y, 'z> {
         let call = build(self.builder(callee), at);
         self.call(st, callee, call).await?;
         *entry = self.callouts.read(|m| read_entry(m, at))?;
+        Ok(())
+    }
+
+    async fn send_message<const WORDS: usize>(
+        &mut self,
+        kind: u32,
+        channel: u32,
+        payload: [u32; WORDS],
+    ) -> Result<(), EntryError> {
+        let at = self.scratch().wrapping_add(NETWORK_AT);
+        let channel = self.callouts.write(|m| -> Result<u32, MemFault> {
+            for (i, word) in payload.into_iter().enumerate() {
+                m.set_u32(at.wrapping_add(i as u32 * 4), word)?;
+            }
+            m.u32(channel)
+        })?;
+        let call = self.builder(&c::NETWORK_MESSAGE)
+            .eax(NONE)
+            .args([kind, 0, 0, WORDS as u32 * 4, at, channel]);
+        self.callouts.call(&mut *self.a, &c::NETWORK_MESSAGE, call).await?;
         Ok(())
     }
 }
@@ -207,10 +230,8 @@ impl BeforeSeams for Seams<'_, '_, '_> {
         Ok(())
     }
 
-    async fn client_mark(&mut self, st: &mut Stores<'_>, player: Handle, found: u32) -> Result<(), EntryError> {
-        let call = self.builder(&c::CLIENT_MARK).eax(player.raw()).ecx(found);
-        self.call(st, &c::CLIENT_MARK, call).await?;
-        Ok(())
+    async fn client_mark(&mut self, _st: &mut Stores<'_>, player: Handle, found: u32) -> Result<(), EntryError> {
+        self.send_message(0x19, SPECTATE_CHANNEL, messages::spectate_payload(player, found)).await
     }
 
     async fn local_mark(&mut self, st: &mut Stores<'_>, found: u32) -> Result<(), EntryError> {
@@ -249,8 +270,16 @@ impl AfterSeams for Seams<'_, '_, '_> {
             m.set_u32(event.wrapping_add(0x1c), 0)?;
             m.set_u16(event.wrapping_add(0x20), 0xffff)
         })?;
-        let call = self.builder(&c::EVENT_SEND).edx(event);
-        self.call(st, &c::EVENT_SEND, call).await?;
+        if messages::announces_over_network(st.players.env.machine) {
+            let words = self.callouts.read(|m| -> Result<[u32; 9], MemFault> {
+                let mut words = [0; 9];
+                for (i, word) in words.iter_mut().enumerate() {
+                    *word = m.u32(event.wrapping_add(i as u32 * 4))?;
+                }
+                Ok(words)
+            })?;
+            self.send_message(7, EVENT_CHANNEL, messages::announcement_payload(words)).await?;
+        }
         let call = self.builder(&c::EVENT_QUEUE).edi(event);
         self.call(st, &c::EVENT_QUEUE, call).await?;
         let arg = self.callouts.read(|m| -> Result<u32, MemFault> {
