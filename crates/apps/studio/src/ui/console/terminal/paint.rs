@@ -70,9 +70,9 @@ pub(super) fn draw(
                 // Keep the cursor glyph legible on an identically coloured cell.
                 if fg == cursor_colour {
                     fg = if cursor_colour[0] + cursor_colour[1] + cursor_colour[2] > 1.5 {
-                        [0., 0., 0., 1.]
+                        theme::CURSOR_INK_DARK
                     } else {
-                        [1.; 4]
+                        theme::CURSOR_INK_LIGHT
                     };
                 }
             }

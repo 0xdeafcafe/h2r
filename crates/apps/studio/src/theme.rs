@@ -306,6 +306,10 @@ pub const HIDDEN_TEXT: [f32; 4] = rgba(0, 0, 0, 0.0);
 /// A button with no fill of its own: the breadcrumb's segments
 /// (`ui::scope`), which read as text until the pointer is on one.
 pub const FLAT_BUTTON: [f32; 4] = rgba(0, 0, 0, 0.0);
+/// Ink for a glyph over a light cursor, and over a dark one
+/// (the Console's terminal).
+pub const CURSOR_INK_DARK: [f32; 4] = rgba(0, 0, 0, 1.0);
+pub const CURSOR_INK_LIGHT: [f32; 4] = rgba(255, 255, 255, 1.0);
 
 /// The script editor's frame, drawn under the text widget.
 pub const SCRIPT_FRAME: [f32; 4] = RAISED;
