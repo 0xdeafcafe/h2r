@@ -179,12 +179,17 @@ pub fn load<R: std::io::Read + std::io::Seek>(
             }
             let mut why: Vec<_> = refused.into_iter().collect();
             why.sort();
-            logging::warn!(
-                target: "native_water", "{} of {edge_materials} layer-6 edge materials translate, {} edge parts eligible ({unlit} without lightmap); {} sorted pool shaders use live layer 15; refusals: {why:?}",
+            let summary = format!(
+                "{} of {edge_materials} layer-6 edge materials translate, {} edge parts eligible ({unlit} without lightmap); {} sorted pool shaders use live layer 15; refusals: {why:?}",
                 programs.len(),
                 parts.len(),
                 pools.len(),
             );
+            if why.is_empty() {
+                logging::info!(target: "native_water", "{summary}");
+            } else {
+                logging::warn!(target: "native_water", "{summary}");
+            }
         } else {
             logging::warn!(target: "native_water", "shader library unreadable for {} transparent materials", materials.len());
         }

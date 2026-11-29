@@ -262,12 +262,17 @@ pub fn load<R: Read + Seek>(
     }
     let mut why: Vec<_> = refused.into_iter().collect();
     why.sort();
-    logging::warn!(
-        target: "native_decorators", "{} decorator shaders, {} of {} passes load; not drawn: {why:?}",
+    let summary = format!(
+        "{} decorator shaders, {} of {} passes load; not drawn: {why:?}",
         shaders.len(),
         looks.values().filter(|l| l.is_ok()).count(),
         looks.len(),
     );
+    if why.is_empty() {
+        logging::info!(target: "native_decorators", "{summary}");
+    } else {
+        logging::warn!(target: "native_decorators", "{summary}");
+    }
     let used: HashSet<_> = looks.values().filter_map(|look| look.as_ref().ok())
         .flat_map(|look| &look.look.textures)
         .filter_map(|stage| match *stage {

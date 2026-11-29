@@ -1851,7 +1851,12 @@ fn load_objects(
         cover.assets.finish(true);
     }
     palette.refresh();
-    logging::warn!(target: "native_objects", "{name}: {loaded} definitions indexed, {refused} failed to preload");
+    // WARN only when a definition failed (each failure is named above).
+    if refused != 0 {
+        logging::warn!(target: "native_objects", "{name}: {loaded} definitions indexed, {refused} failed to preload");
+    } else {
+        logging::info!(target: "native_objects", "{name}: {loaded} definitions indexed, {refused} failed to preload");
+    }
 }
 
 /// Each definition's model for E3's sun tiles
@@ -2021,6 +2026,14 @@ fn override_materials(o: &mut Opened) -> Vec<HashMap<u16, LitMaterial>> {
 /// model, so the same refusal came once per model of a map (a map load's
 /// log repeated the `c[29]` lines by the hundred).
 fn log_implementation_refusal(material: u16, implementation: usize, why: &str) {
+    // Retail's model records never draw implementations 0 and 4, and never
+    // supply lightmap-coordinate streams: those refusals are expected.
+    if matches!(implementation, 0 | 4) || why.contains("lightmap") {
+        if hooks::native_verbose() {
+            logging::info!(target: "native_objects", "material {material} implementation {implementation} not built (retail never draws it): {why}");
+        }
+        return;
+    }
     static SEEN: Mutex<Option<HashSet<(usize, String)>>> = Mutex::new(None);
     let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
     if seen.get_or_insert_with(HashSet::new).insert((implementation, why.to_owned())) {
