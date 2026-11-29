@@ -392,11 +392,8 @@ fn the_attach_matches_the_lifted_ef4f0() {
         writes.push((K_ATTACH_SHORT, f(rng.pick(&[0.5f32, 4.0, 40.0]))));
         writes.push((K_ATTACH_LONG, f(rng.pick(&[1.0f32, 8.0, 80.0]))));
         writes.push((BODY, body));
-        let slid = rng.pick(&reals);
-        let stubs = [
-            Stub::new(0x000e_ec90, 1, 4, 0),
-            Stub { effect: Some((BODY + 0x3dc, slid.to_bits())), ..Stub::new(0x0020_53c0, 2, 8, 0) },
-        ];
+        // The lifted `2053c0` runs: the typed slide is the kernel, not a callout.
+        let stubs = [Stub::new(0x000e_ec90, 1, 4, 0)];
         let case = Case {
             point: 0x000e_f4f0,
             writes: &writes,
