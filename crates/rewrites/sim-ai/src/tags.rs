@@ -348,6 +348,19 @@ impl AiTags {
         })
     }
 
+    /// [`AiTags::load`] over the guest's loaded tags: the scenario at `[0x4e0350]`, the structure bsp
+    /// at `[0x4e0348]`, the globals tag at `[0x4e034c]` and the tag index at `[0x4e3b44]`. Run at
+    /// map load, before the first AI tick.
+    pub fn load_guest<M: guest_layout::Mem + ?Sized>(m: &M) -> Result<AiTags, Fault> {
+        let word = |at: u32| {
+            guest_layout::Off::<u32>::new(0)
+                .read(m, at)
+                .map_err(|f| Fault::Read { at: f.addr, len: f.len })
+        };
+        let tags = sim_objects::defs::GuestTags(m);
+        AiTags::load(&tags, word(0x004e_0350)?, word(0x004e_0348)?, word(0x004e_034c)?)
+    }
+
     /// A character tag, for a fixture: the tag in slot `character & 0xffff`.
     pub fn with_character(mut self, character: u32, tag: CharacterTag) -> Self {
         self.characters.insert(character as u16, tag);
