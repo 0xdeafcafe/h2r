@@ -74,6 +74,28 @@ pub(super) fn cases(h: &mut Harness<'_>) {
         });
     }
 
+    for (seed, handle) in [u32::MAX, 0x0001_ffff, 0x0001_0001, 0x0001_0000, 0x0001_0000]
+        .into_iter()
+        .enumerate()
+    {
+        h.case(0x1daff0, seed as u32, |c, m| {
+            graphs(m);
+            c.edi = GRAPH;
+            word(m, STACK + 4, handle);
+            if seed == 4 {
+                for (offset, value) in [(8, 1), (0xc, VIEW), (0x10, 2), (0x14, VIEW + 4)] {
+                    word(m, PARENTS + offset, value);
+                }
+            }
+        }, |target, _, _, m| {
+            assert!([0x1dd9d0, 0x1daea0].contains(&target));
+            if target == 0x1dd9d0 && seed == 3 {
+                word(m, PARENTS + 0x10, 2);
+            }
+            4
+        });
+    }
+
     for (seed, handle) in [0x0001_ffff, 0x0001_0000, 0x0001_0001, u32::MAX]
         .into_iter()
         .enumerate()

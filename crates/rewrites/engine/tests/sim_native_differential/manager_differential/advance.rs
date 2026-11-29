@@ -42,6 +42,25 @@ fn setup_channels(m: &mut FlatMemory, seed: u32) {
 }
 
 pub(super) fn cases(h: &mut Harness<'_>) {
+    for seed in 0..4 {
+        h.case(0x1ce110, seed, |c, m| {
+            c.ebx = DATA;
+            c.edi = DATA + 0x100;
+            m.bytes[(DATA + 0x6e) as usize] = if seed == 0 { 0 } else { 2 };
+            word(m, DATA + 0x40, if seed == 2 { u32::MAX } else { 1 });
+            half(m, DATA + 0x46, if seed == 3 { u16::MAX } else { 2 });
+            word(m, STACK + 4, 0.75f32.to_bits());
+            for (axis, value) in [0.125f32, -1.5, 42.0].into_iter().enumerate() {
+                word(m, DATA + 0x84 + 4 * axis as u32, value.to_bits());
+                word(m, c.edi + 0x10 + 4 * axis as u32, (value * 0.25).to_bits());
+            }
+        }, |target, _, c, _| {
+            assert_eq!((target, c.esi), (0x1c6e30, DATA + 0x40));
+            c.xmm[0] = u128::from(0.5f32.to_bits()).to_le_bytes();
+            0
+        });
+    }
+
     for (seed, timer) in [
         [2, 0, 0, 0],
         [2, 4, 0, 2],

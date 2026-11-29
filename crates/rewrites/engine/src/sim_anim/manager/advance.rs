@@ -11,6 +11,7 @@ pub const GUEST_CALLS: &[u32] = &[
     SAMPLE,
     0x1cdf00,
     0x1ce110,
+    0x1c6e30,
     MOTION,
     0x20ab60,
     LOOKUP,
@@ -30,6 +31,7 @@ const SAMPLE: u32 = 0x1c6f60;
 const MOTION: u32 = 0x1c6d00;
 
 pub(super) const BODIES: &[Body] = &[
+    body!(0x1ce110, 0x1ce17a, &[0x1ce12e], add_override_translation),
     body!(0x1d9320, 0x1d9366, &[], tick_timer),
     body!(
         0x1cd4e0,
@@ -286,6 +288,43 @@ fn sample_channels(c: &mut CpuAbi, g: &mut Bus<'_>, pc: u32) -> sim_native::Resu
     c.ebp = pop(c, g)?;
     c.ebx = pop(c, g)?;
     g.ret(c, 0x1c)
+}
+
+/// The override adds its weighted displacement to the first pose record.
+fn add_override_translation(c: &mut CpuAbi, g: &mut Bus<'_>, pc: u32) -> sim_native::Result {
+    match pc {
+        0x1ce110 => {
+            if !test_byte(c, g.u8(at(c.ebx, 0x6e))? & 2) {
+                return g.ret(c, 4);
+            }
+            let channel = at(c.ebx, 0x40);
+            c.eax = g.u32(channel)?;
+            let present = !cmp(c, c.eax, u32::MAX, 32);
+            push(c, g, c.esi)?;
+            c.esi = channel;
+            if present && clip_present(c, g, channel, u32::MAX)? {
+                return g.call(c, 0x1c6e30, 0x1ce12e);
+            }
+        }
+        0x1ce12e => {
+            let translation = [g.u32(at(c.ebx, 0x84))?, g.u32(at(c.ebx, 0x88))?, g.u32(at(c.ebx, 0x8c))?];
+            for (axis, delta) in translation.into_iter().enumerate() {
+                sse::load(c, axis + 1, delta);
+            }
+            let weight = g.u32(at(c.esp, 8))?;
+            let scale = sse::ss(c, Ss::Mul, 0, weight);
+            for (axis, offset) in [0x10, 0x14, 0x18].into_iter().enumerate() {
+                sse::ss(c, Ss::Mul, axis + 1, scale);
+                sse::ss(c, Ss::Add, axis + 1, g.u32(at(c.edi, offset))?);
+            }
+            for (axis, offset) in [0x10, 0x14, 0x18].into_iter().enumerate() {
+                g.set_u32(at(c.edi, offset), sse::lane0(c, axis + 1))?;
+            }
+        }
+        _ => return Err(bad(pc)),
+    }
+    c.esi = pop(c, g)?;
+    g.ret(c, 4)
 }
 
 fn motion_call(c: &mut CpuAbi, g: &mut Bus<'_>, site: u32) -> sim_native::Result {

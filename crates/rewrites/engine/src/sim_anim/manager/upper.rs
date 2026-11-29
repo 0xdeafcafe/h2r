@@ -26,6 +26,7 @@ pub const GUEST_CALLS: &[u32] = &[
 ];
 
 pub(super) const BODIES: &[Body] = &[
+    body!(0x27a380, 0x27a3bb, &[], intersect_node_masks),
     body!(0x1c6bb0, 0x1c6bfe, &[], graph),
     body!(0x1c6c00, 0x1c6c75, &[0x1c6c3a], velocity),
     body!(0x1c6c80, 0x1c6cf4, &[0x1c6cdb, 0x1c6cea], sample_velocity),
@@ -457,6 +458,29 @@ fn mask(c: &mut CpuAbi, g: &impl Memory, flags: u16, record: u32, tags: u32) -> 
         }
         NodeMask::None => Ok(0),
     }
+}
+
+/// Combine the masks in forward order, including through aliases.
+fn intersect_node_masks(c: &mut CpuAbi, g: &mut Bus<'_>, _: u32) -> Transfer {
+    c.edx = g.u32(c.ecx)?;
+    push(c, g, c.esi)?;
+    for offset in (0..24).step_by(4) {
+        if offset != 0 {
+            c.edx = g.u32(at(c.ecx, offset))?;
+        }
+        let address = at(c.eax, offset);
+        g.set_u32(address, g.u32(address)? & c.edx)?;
+    }
+    c.edx = g.u32(at(c.ecx, 24))?;
+    c.esi = g.u32(at(c.eax, 24))? & c.edx;
+    c.edx = g.u32(at(c.eax, 28))?;
+    g.set_u32(at(c.eax, 24), c.esi)?;
+    c.ecx = g.u32(at(c.ecx, 28))?;
+    c.edx &= c.ecx;
+    logic(c, c.edx, 1 << 31);
+    g.set_u32(at(c.eax, 28), c.edx)?;
+    c.esi = pop(c, g)?;
+    g.ret(c, 0)
 }
 
 fn copy_mask(c: &mut CpuAbi, g: &mut impl Memory, site: u32) -> Transfer {

@@ -11,6 +11,7 @@ mod lookup;
 pub const GUEST_CALLS: &[u32] = &[0x1dd9d0, 0x1dafc0, 0x1dd840, 0x1236f0, 0x1daea0, 0x1dd7c0, 0x1237e0];
 
 pub(super) const BODIES: &[Body] = &[
+    body!(0x1daff0, 0x1db06d, &[0x1db01d, 0x1db058], remap_view),
     body!(0x1daea0, 0x1daf26, &[0x1daf1f], element),
     body!(0x1dd560, 0x1dd5c3, &[], find_record),
     body!(0x1dd7c0, 0x1dd83e, &[0x1dd830], resource_data),
@@ -208,6 +209,88 @@ fn preload_table(
 fn preload_return(c: &mut CpuAbi, g: &mut Bus<'_>) -> sim_native::Result {
     c.edi = pop(c, g)?;
     c.esi = pop(c, g)?;
+    g.ret(c, 4)
+}
+
+/// A graph's inherited node remap is usable only when both tables exist.
+fn remap_view(c: &mut CpuAbi, g: &mut Bus<'_>, pc: u32) -> sim_native::Result {
+    let mut restore_table_register = true;
+    let mut restore_clip_register = true;
+    match pc {
+        0x1daff0 => {
+            let clip = ClipRef(g.u32(at(c.esp, 4))?);
+            push(c, g, c.ebp)?;
+            c.eax = u32::from(clip.index());
+            c.ebp = 0;
+            logic(c, 0, 1 << 31);
+            sub_flags(c, c.eax, u32::from(NO_INDEX), 16);
+            if clip.is_bound() {
+                push(c, g, c.ebx)?;
+                c.ebx = g.u32(at(c.esp, 12))?;
+                let slot = ClipRef(c.ebx).slot() as i16;
+                logic(c, u32::from(slot as u16), 0x8000);
+                if slot >= 0 {
+                    c.eax = g.u32(at(c.edi, 0x4c))?;
+                    push(c, g, c.esi)?;
+                    c.esi = slot as u32;
+                    sub_flags(c, c.esi, c.eax, 32);
+                    if (c.esi as i32) < (c.eax as i32) {
+                        push(c, g, c.ebx)?;
+                        c.edx = c.edi;
+                        return g.call(c, 0x1dd9d0, 0x1db01d);
+                    }
+                } else {
+                    restore_table_register = false;
+                }
+            } else {
+                restore_table_register = false;
+                restore_clip_register = false;
+            }
+        }
+        0x1db01d => {
+            let table = g.u32(at(c.edi, 0x50))?;
+            c.esi = arithmetic(c, c.esi << 5, table, false);
+            c.eax = c.esi;
+            c.ecx = g.u32(at(c.eax, 4))?;
+            sub_flags(c, c.ecx, u32::MAX, 32);
+            if c.ecx != u32::MAX {
+                let mut complete = true;
+                for offset in [0x10, 8, 0x14, 0xc] {
+                    c.edx = g.u32(at(c.eax, offset))?;
+                    logic(c, c.edx, 1 << 31);
+                    let absent = if offset <= 0x10 && offset != 0xc {
+                        c.edx as i32 <= 0
+                    } else {
+                        c.edx == 0
+                    };
+                    if absent {
+                        complete = false;
+                        break;
+                    }
+                }
+                if complete {
+                    c.esi = pop(c, g)?;
+                    c.ebx = pop(c, g)?;
+                    c.ebp = pop(c, g)?;
+                    return g.ret(c, 4);
+                }
+                sub_flags(c, c.ecx, u32::MAX, 32);
+                push(c, g, c.ebx)?;
+                c.edx = c.edi;
+                return g.call(c, 0x1daea0, 0x1db058);
+            }
+        }
+        0x1db058 => {}
+        _ => return Err(bad(pc)),
+    }
+    c.eax = c.ebp;
+    if restore_table_register {
+        c.esi = pop(c, g)?;
+    }
+    if restore_clip_register {
+        c.ebx = pop(c, g)?;
+    }
+    c.ebp = pop(c, g)?;
     g.ret(c, 4)
 }
 

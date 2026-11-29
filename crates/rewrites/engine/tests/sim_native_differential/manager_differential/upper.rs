@@ -185,6 +185,17 @@ fn events(h: &mut Harness<'_>) {
 }
 
 pub(super) fn cases(h: &mut Harness<'_>) {
+    for seed in 0..3 {
+        h.case(0x27a380, seed, |c, m| {
+            c.ecx = DATA;
+            c.eax = [DATA + 0x100, DATA + 4, DATA - 4][seed as usize];
+            for n in 0..8 {
+                word(m, c.ecx + n * 4, 0xaaaa_5555u32.rotate_right(n));
+                word(m, c.eax + n * 4, 0x7312_9751u32.rotate_left(n * 2));
+            }
+        }, |target, _, _, _| panic!("node mask called {target:#x}"));
+    }
+
     for pc in [
         0x1c6bb0, 0x1c6c00, 0x1c6c80, 0x1c6d00, 0x1c6dc0, 0x1c6e30, 0x1c6ea0, 0x1c6ee0, 0x1c6f60,
         0x1c7100, 0x1c7200, 0x1c7300, 0x1c7340, 0x1c7380, 0x1c73a0,
