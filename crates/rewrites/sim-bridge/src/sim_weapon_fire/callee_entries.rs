@@ -11,9 +11,12 @@
 //! | `103ce0` | `ecx` weapon; stack: trigger | `eax` the holder notice's, else none |
 //! | `103e60` | `eax` weapon; stack: barrel | none |
 //! | `103f60` | stack: weapon, barrel | none |
+//! | `105e80` | stack: weapon | `al` |
+//! | `10d4e0` | `edx` weapon | none |
+//! | `102540` | stack: weapon, barrel, deferred | `al` |
 
 use super::*;
-use sim_objects::weapon_fire::fire as fire_kernel;
+use sim_objects::weapon_fire::{detach, fire as fire_kernel, ready, start};
 
 /// `102f70 (eax: weapon, ecx: barrel)`. No caller reads `eax`.
 pub async fn weapon_stop(cx: Cx) -> EntryResult {
@@ -75,4 +78,30 @@ pub async fn barrel_drain(cx: Cx) -> EntryResult {
     let mut rt = Rt::new(&cx, e.esp);
     fire_kernel::drain(&mut rt, weapon, barrel);
     Ok(Ret::new(e.eax, 8))
+}
+
+/// `105e80 (stack: weapon) -> al`; `ret 4`.
+pub async fn weapon_ready(cx: Cx) -> EntryResult {
+    let e = cx.entry();
+    let weapon = cx.arg(0)?;
+    let mut rt = Rt::new(&cx, e.esp.wrapping_sub(ready::FRAME));
+    let al = ready::ready(&mut rt, e.esp, weapon).await;
+    Ok(Ret::new(u32::from(al), 4))
+}
+
+/// `10d4e0 (edx: weapon)`. `eax` is the last callee's, which no caller reads.
+pub async fn weapon_detached(cx: Cx) -> EntryResult {
+    let e = cx.entry();
+    let mut rt = Rt::new(&cx, e.esp.wrapping_sub(detach::FRAME));
+    detach::detached(&mut rt, e.esp, e.edx).await;
+    Ok(Ret::new(e.eax, 0))
+}
+
+/// `102540 (stack: weapon, barrel, deferred byte) -> al`; `ret 0c`.
+pub async fn weapon_start(cx: Cx) -> EntryResult {
+    let e = cx.entry();
+    let (weapon, barrel, deferred) = (cx.arg(0)?, cx.arg(1)?, cx.arg(2)?);
+    let mut rt = Rt::new(&cx, e.esp.wrapping_sub(start::FRAME));
+    let ok = start::start(&mut rt, e.esp, weapon, barrel, deferred).await;
+    Ok(Ret::new(u32::from(ok), 12))
 }

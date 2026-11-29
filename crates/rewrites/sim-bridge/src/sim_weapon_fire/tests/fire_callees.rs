@@ -6,7 +6,7 @@
 
 use super::*;
 use sim_objects::damage::guest::ONE;
-use sim_objects::weapon_fire::owner::{CLOCK, FEEDBACK, LOOKUP, PLAYERS, SEAT_OF, SEATS};
+use sim_objects::weapon_fire::owner::{CLOCK, NOTIFY_FEEDBACK, OWNER_LOOKUP, PLAYERS, NOTIFY_SEAT_OF, SEATS};
 use sim_objects::weapon_fire::states::{START_EFFECT, TRIGGER_NOTICE};
 use sim_objects::weapon_fire::triggers::RATE_RECORD;
 
@@ -90,7 +90,7 @@ fn owner_test_matches() {
                     put(&mut w, body(1) + 0x24c, last);
                     put(&mut w, body(1) + 0x194, owner);
                     put8(&mut w, body(1) + 0x177, 0x5a);
-                    let stubs = [Stub::new(LOOKUP, 1, 4, found * OBJECT)];
+                    let stubs = [Stub::new(OWNER_LOOKUP, 1, 4, found * OBJECT)];
                     let case = Case {
                         point: points::WEAPON_OWNER_TEST.base,
                         writes: &w,
@@ -129,7 +129,7 @@ fn owner_link_matches() {
                             for i in 0..2u32 {
                                 put8(&mut w, LINKS + 0x1c * i + 0x14, flags);
                             }
-                            let stubs = [Stub::new(LOOKUP, 1, 4, found * OBJECT)];
+                            let stubs = [Stub::new(OWNER_LOOKUP, 1, 4, found * OBJECT)];
                             let case = Case {
                                 point: points::WEAPON_OWNER_LINK.base,
                                 writes: &w,
@@ -169,7 +169,7 @@ fn feedback_matches() {
                         for s in 0..2u32 {
                             put(&mut w, body(2) + 0x218 + 4 * s, held);
                         }
-                        let stubs = [Stub::new(SEAT_OF, 1, 4, seat), Stub::new(FEEDBACK, 1, 4, 0x2468)];
+                        let stubs = [Stub::new(NOTIFY_SEAT_OF, 1, 4, seat), Stub::new(NOTIFY_FEEDBACK, 1, 4, 0x2468)];
                         let case = Case {
                             point: points::WEAPON_FEEDBACK.base,
                             writes: &w,

@@ -13,6 +13,7 @@ mod fire_ammo;
 mod fire_barrel;
 mod fire_barrel_unit;
 mod fire_callees;
+mod fire_start;
 mod fire_effects;
 mod fire_eye;
 mod fire_leaves;

@@ -2699,6 +2699,12 @@ points! { ALL;
     WEAPON_BARREL_RECOVER @ 0x0010_3e60: [fn(weapon: eax, barrel: stack 0) ret 4], Hot; "docs/engine/lifted-to-rust-map.md";
     /// Sets a barrel block to state 3 with the rounds it drains this tick; at zero the barrel clears.
     WEAPON_BARREL_DRAIN @ 0x0010_3f60: [fn(weapon: stack 0, barrel: stack 1) ret 8], Hot; "docs/engine/lifted-to-rust-map.md";
+    /// Whether the weapon's animation graph is ready this tick (animation records built, the action found and run); resets the graph fields when not.
+    WEAPON_READY @ 0x0010_5e80: [fn(weapon: stack 0) -> al ret 4], Hot; "docs/engine/lifted-to-rust-map.md";
+    /// A detached weapon's first tick: spawns the definition's effect and draws its random timer.
+    WEAPON_DETACHED @ 0x0010_d4e0: [fn(weapon: edx) ret 0], Hot; "docs/engine/lifted-to-rust-map.md";
+    /// Whether a barrel may start (flags, state, magazine rounds, the location test); a started magazine installs slot selector 5.
+    WEAPON_START @ 0x0010_2540: [fn(weapon: stack 0, barrel: stack 1, deferred: stack 2) -> al ret 12], Hot; "docs/engine/lifted-to-rust-map.md";
     /// The game-state test the flag leaves ask in game mode 2: `al` from the game engine globals' mode (`+180`) and word (`+22c`).
     GAME_STATE_TEST @ 0x0015_9d40: [fn() -> al ret 0], Hot; "docs/engine/object-update.md";
     // Slice K: the barrel fire's leaves (`sim_objects::weapon_fire::leaves`).

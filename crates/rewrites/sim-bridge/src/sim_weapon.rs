@@ -86,17 +86,14 @@ const OVERHEAT_EFFECT: u32 = 0x000b_a7f0;
 const FTOL: u32 = 0x0032_2b0c;
 
 /// Every guest function the typed entry calls that stays lifted. `FIRST`, `OWNER`,
-/// `VALUE_STARTED`, `OVERHEAT_OWNER`, `EFFECT_NEW`, `CHARGE`, `PLAYING`, `STOPPED`, `FLAGGED`, `CAN_FIRE`, `OWNER_FIRE`, `OWNER_SPARE`, `C103B70`, `C102D60`, `C102E10`, `C102F10`, `C103DD0`, `OWNER_SET` and `C1023D0`, `OVERHEAT_STATE`, `STOP`, `FIRE`, `OWNER_TEST`, `OWNER_LINK`, `C103F60` and `C103E60` are typed entries
+/// `VALUE_STARTED`, `OVERHEAT_OWNER`, `EFFECT_NEW`, `CHARGE`, `PLAYING`, `STOPPED`, `FLAGGED`, `CAN_FIRE`, `OWNER_FIRE`, `OWNER_SPARE`, `C103B70`, `C102D60`, `C102E10`, `C102F10`, `C103DD0`, `OWNER_SET` and `C1023D0`, `OVERHEAT_STATE`, `STOP`, `FIRE`, `OWNER_TEST`, `OWNER_LINK`, `C103F60`, `C103E60`, `READY`, `DETACHED` and `START` are typed entries
 /// (`sim_weapon_fire`), and `EFFECT_STOP` and `EFFECT_END` those of `sim_effect_bodies`, reached through their hooks.
 pub const GUEST_CALLS: &[u32] = &[
-    READY,
     GRAPH,
     ANIMATE,
-    DETACHED,
     OVERHEAT_NOTIFY,
     OVERHEAT_TICKS,
     ENTRY,
-    START,
     INPUTS,
     C102100,
     C102FB0,

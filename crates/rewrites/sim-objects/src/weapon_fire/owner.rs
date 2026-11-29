@@ -19,11 +19,11 @@ use crate::damage::guest::{GuestMem, ONE};
 /// `[510c54]`: the clock record; its word `+2` is the tick rate, its dword `+8` the tick.
 pub const CLOCK: u32 = 0x0051_0c54;
 /// `(eax: handle; stack: type mask) -> eax; ret 4`, the typed object lookup (a second copy of `badc0`).
-pub const LOOKUP: u32 = 0x000b_ae20;
+pub const OWNER_LOOKUP: u32 = 0x000b_ae20;
 /// `(stack: object) -> eax; ret 4`, the local seat that has the object.
-pub const SEAT_OF: u32 = 0x0016_6244;
+pub const NOTIFY_SEAT_OF: u32 = 0x0016_6244;
 /// `(eax: code, edi: seat, esi: other; stack: object); ret 4`, the seat's feedback.
-pub const FEEDBACK: u32 = 0x000e_e680;
+pub const NOTIFY_FEEDBACK: u32 = 0x000e_e680;
 /// `[4e8c20]`: the seats' table, a dword per seat at `+0xc` naming its player.
 pub const SEATS: u32 = 0x004e_8c20;
 /// `[4e8c24]`: the players' array header; a player is `0x21c` bytes, its unit at `+0x2c`.
@@ -60,7 +60,7 @@ pub async fn owner_test<H: Callout>(h: &mut H, weapon: u32, word_at: u32, byte_a
     if owner == NONE {
         return false;
     }
-    if h.call("owner test lookup bae20", GuestCall::new(LOOKUP).eax(owner).args([NONE])).await.eax == 0 {
+    if h.call("owner test lookup bae20", GuestCall::new(OWNER_LOOKUP).eax(owner).args([NONE])).await.eax == 0 {
         return false;
     }
     h.write_u32(word_at, owner);
@@ -82,7 +82,7 @@ pub async fn owner_link<H: Callout>(h: &mut H, weapon: u32, handle_at: u32, byte
     if !(h.f32_at(link.wrapping_add(0x1c)) >= h.f32_at(ONE)) {
         return false;
     }
-    let object = h.call("owner link lookup bae20", GuestCall::new(LOOKUP).eax(handle).args([NONE])).await.eax;
+    let object = h.call("owner link lookup bae20", GuestCall::new(OWNER_LOOKUP).eax(handle).args([NONE])).await.eax;
     if object == 0 {
         return false;
     }
@@ -111,7 +111,7 @@ pub async fn owner_link<H: Callout>(h: &mut H, weapon: u32, handle_at: u32, byte
 
 /// `105fa0`: `eax` leaves as the feedback's.
 pub async fn notify<H: Callout>(h: &mut H, weapon: u32, code: u32) -> u32 {
-    let seat = h.call("notify seat 166244", GuestCall::new(SEAT_OF).args([weapon])).await.eax;
+    let seat = h.call("notify seat 166244", GuestCall::new(NOTIFY_SEAT_OF).args([weapon])).await.eax;
     let mut unit = NONE;
     if seat != NONE {
         let player = h.read_u32(h.read_u32(SEATS).wrapping_add(seat.wrapping_mul(4)).wrapping_add(0xc));
@@ -130,5 +130,5 @@ pub async fn notify<H: Callout>(h: &mut H, weapon: u32, code: u32) -> u32 {
         }
         other = u32::from(held != weapon);
     }
-    h.call("notify feedback ee680", GuestCall::new(FEEDBACK).eax(code).edi(seat).esi(other).args([weapon])).await.eax
+    h.call("notify feedback ee680", GuestCall::new(NOTIFY_FEEDBACK).eax(code).edi(seat).esi(other).args([weapon])).await.eax
 }
