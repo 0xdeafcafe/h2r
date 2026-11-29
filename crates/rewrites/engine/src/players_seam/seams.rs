@@ -30,6 +30,23 @@ const ENTRY_AT: u32 = 0;
 const EVENT_AT: u32 = 0x60;
 const REPLY_AT: u32 = 0x90;
 
+/// `[0x510a10]`, the marks taken so far, and `[0x4cf758]`, the most a tick
+/// may take. Neither is a store: the guest keeps them as globals.
+const MARK_COUNT: u32 = 0x0051_0a10;
+const MARK_LIMIT: u32 = 0x004c_f758;
+/// `[0x502128]`, the tick count of the last mark, and `[0x510819]`, the
+/// byte it sets. `[0x411690]` points at the kernel's tick count, which
+/// `3314b0` reads.
+const MARK_TICK: u32 = 0x0050_2128;
+const MARK_DIRTY: u32 = 0x0051_0819;
+const KE_TICK_COUNT: u32 = 0x0041_1690;
+
+/// `2259f0`: the player holds a spectate slot (`+0x24` is not -1) and the
+/// marks taken have not passed the limit (signed).
+pub(super) fn may_mark(held: bool, count: i32, limit: i32) -> bool {
+    held && count <= limit
+}
+
 /// Swaps the row's stores between the world and the system's hands.
 pub fn exchange(world: &mut World, players: &mut PlayersState, objects: &mut ObjectTable, rng: &mut Rng) {
     std::mem::swap(players, world.get_mut::<PlayersState>());
@@ -176,13 +193,24 @@ impl BeforeSeams for Seams<'_, '_, '_> {
     }
 
     async fn may_mark(&mut self, st: &mut Stores<'_>, player: Handle) -> Result<bool, EntryError> {
-        let call = self.builder(&c::MAY_MARK).eax(player.raw());
-        Ok(self.call(st, &c::MAY_MARK, call).await?.eax & 0xff != 0)
+        let held = st.player(player).is_some_and(|p| p.u32_at(0x24) != NONE);
+        let (count, limit) = self.callouts.read(|m| -> Result<(i32, i32), MemFault> {
+            Ok((m.u32(MARK_COUNT)? as i32, m.u32(MARK_LIMIT)? as i32))
+        })?;
+        Ok(may_mark(held, count, limit))
     }
 
     async fn mark(&mut self, st: &mut Stores<'_>, player: Handle) -> Result<(), EntryError> {
-        let call = self.builder(&c::MARK).eax(player.raw());
-        self.call(st, &c::MARK, call).await?;
+        if !st.player(player).is_some_and(|p| p.u32_at(0x24) != NONE) {
+            return Ok(());
+        }
+        self.callouts.write(|m| -> Result<(), MemFault> {
+            let tick = m.u32(m.u32(KE_TICK_COUNT)?)?;
+            let count = m.u32(MARK_COUNT)?.wrapping_add(1);
+            m.set_u32(MARK_COUNT, count)?;
+            m.set_u32(MARK_TICK, tick)?;
+            m.set_u8(MARK_DIRTY, 1)
+        })?;
         Ok(())
     }
 
@@ -333,6 +361,22 @@ impl AfterSeams for Seams<'_, '_, '_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn may_mark_needs_a_held_slot_and_a_count_within_the_limit() {
+        assert!(may_mark(true, 0, 0), "equal passes: the guest's jg falls through");
+        assert!(may_mark(true, -3, 2));
+        assert!(!may_mark(true, 3, 2));
+        assert!(!may_mark(true, 1, -1), "the compare is signed");
+        assert!(!may_mark(false, 0, 10), "a player holding no slot never may");
+    }
+
+    #[test]
+    fn the_marks_are_no_longer_callouts() {
+        for callee in c::BEFORE.iter().chain(c::AFTER) {
+            assert!(![0x0022_59f0, 0x0022_59a0].contains(&callee.entry), "{} is Rust now", callee.name);
+        }
+    }
 
     /// The swap is its own inverse: the stores the system holds and the
     /// ones the world holds change places, and change back.

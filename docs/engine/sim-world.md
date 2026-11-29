@@ -363,7 +363,7 @@ and `leaves.rs`).
 
 `engine::players_seam` is their adapter: rows 1 and 18 are `World` rows
 (`players_seam::rows::{BEFORE, AFTER}`), and each seam is a callout
-(`players_seam::seams`) to a callee of `players_seam::calls`. Before a row
+(`players_seam::seams`) to a callee of `players_seam::calls` (two, `may_mark` and `mark`, are Rust over the guest's globals: no callout). Before a row
 `players_seam::system::enter` puts the world's dirty slots out to the guest
 and reads the stores again (the guest phases before it wrote the arena beyond
 the sets they declare, so the World's copy may be stale), the `Env` into
@@ -378,7 +378,7 @@ again.
 
 After the row `system::leave` scatters the players, the dirty objects
 and the seed once more, and the bridge imports the game store's inputs. Every
-callee reads the players, the objects and the stream; 19 of the 31 write the
+callee reads the players, the objects and the stream; 19 of the 29 write the
 objects too.
 
 Pure leaves run in Rust over typed records: `14d0a0` (`Entry::applies`),

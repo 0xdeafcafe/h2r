@@ -31,8 +31,6 @@ pub const NO_BODY: Callee = callee(0x0015_0790, "no_body", ALL);
 pub const USER_ENTRY: Callee = callee(0x001e_6b00, "user_entry", PLAYERS);
 pub const REPLY_C: Callee = callee(0x0014_f820, "reply_c", ALL);
 pub const REPLY_D: Callee = callee(0x0015_05f0, "reply_d", ALL);
-pub const MAY_MARK: Callee = callee(0x0022_59f0, "may_mark", PLAYERS);
-pub const MARK: Callee = callee(0x0022_59a0, "mark", PLAYERS);
 pub const CLIENT_MARK: Callee = callee(0x000a_9400, "client_mark", PLAYERS);
 pub const LOCAL_MARK: Callee = callee(0x0016_2d00, "local_mark", PLAYERS);
 
@@ -67,8 +65,6 @@ pub const BEFORE: &[Callee] = &[
     USER_ENTRY,
     REPLY_C,
     REPLY_D,
-    MAY_MARK,
-    MARK,
     CLIENT_MARK,
     LOCAL_MARK,
 ];
@@ -106,8 +102,6 @@ pub const GUEST_CALLS: &[u32] = &[
     USER_ENTRY.entry,
     REPLY_C.entry,
     REPLY_D.entry,
-    MAY_MARK.entry,
-    MARK.entry,
     CLIENT_MARK.entry,
     LOCAL_MARK.entry,
     CONTROLS.entry,
