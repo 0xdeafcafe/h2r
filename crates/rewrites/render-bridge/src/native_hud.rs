@@ -13,7 +13,7 @@ mod screen_draw;
 pub mod seam;
 pub mod sensor;
 pub mod strings;
-mod ui;
+pub(crate) mod ui;
 pub mod ui_overlay;
 pub mod walk;
 

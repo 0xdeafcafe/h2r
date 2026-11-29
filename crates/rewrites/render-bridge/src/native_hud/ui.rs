@@ -84,17 +84,20 @@ fn enter(
         }
         // The virtual call consumes its already-pushed argument.
         let stack = cpu.esp.checked_add(4)?;
-        if draw == Some(MODEL_WIDGET_DRAW) {
+        // While the loading draw is live the model widget's own draw runs:
+        // the loading screen is drawn from inside it ([`model_widget_runs`]).
+        let runs = draw == Some(MODEL_WIDGET_DRAW) && model_widget_runs(&*mem);
+        if draw == Some(MODEL_WIDGET_DRAW) && !runs {
             model_view(&mut *mem, c.cpu.ecx, c.cpu.esp);
         }
         // A widget the overlay draws (`super::ui_overlay`) is left out.
-        if draw.is_some() && let Some(transfer) = super::menu_item(c, &mut *mem, stack) {
+        if draw.is_some() && !runs && let Some(transfer) = super::menu_item(c, &mut *mem, stack) {
             return Some(transfer);
         }
-        if draw.is_some() && let Some(transfer) = replaced(c, &mut *mem, stack) {
+        if draw.is_some() && !runs && let Some(transfer) = replaced(c, &mut *mem, stack) {
             return Some(transfer);
         }
-        if draw == Some(MODEL_WIDGET_DRAW) {
+        if draw == Some(MODEL_WIDGET_DRAW) && !runs {
             unimplemented!("ui model: a model widget the overlay did not take (widget {:#x})", c.cpu.ecx);
         }
         (stack, eligible)
@@ -105,6 +108,20 @@ fn enter(
         host.enter_ui(&mut *mem, scope, stack, eligible);
     }
     None
+}
+
+/// Whether a model widget's own draw runs instead of the overlay's.
+///
+/// Retail draws the loading screen (`0x000289e0`: background, sweep and
+/// spinner) at the start of `render_scene_passes` (`0x0002bd0f`), whose only
+/// caller is the side view `0x0002c560`, which the model widget's draw reaches
+/// at `0x002b0e12`. The loading screen (id `0xd1`, opened by the difficulty
+/// press) holds that widget. While the loading state's clear-black byte
+/// (`0x004670cd`, set by `0x00028980` when the screen opens, cleared by
+/// `0x000289e0` when the sweep ends) is set, the widget must still draw, or no
+/// loading draw runs, the byte stays set and every view clears black.
+pub(crate) fn model_widget_runs(mem: &dyn GuestMemory) -> bool {
+    mem.u8(crate::view_setup::CLEAR_BLACK).is_ok_and(|byte| byte != 0)
 }
 
 /// The HUD's scope, opened before a local user's HUD draw and closed after
