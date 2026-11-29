@@ -16,7 +16,9 @@ pub(crate) fn decompress(bytes: &[u8], capacity: usize) -> io::Result<Vec<u8>> {
     zstd::bulk::decompress(bytes, capacity)
 }
 
+// A Vec, not a slice: zstd fills its spare capacity and sets its length.
 #[cfg(feature = "zstd")]
+#[allow(clippy::ptr_arg)]
 pub(crate) fn decompress_to_buffer(bytes: &[u8], out: &mut Vec<u8>) -> io::Result<usize> {
     zstd::bulk::decompress_to_buffer(bytes, out)
 }
