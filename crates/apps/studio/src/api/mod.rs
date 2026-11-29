@@ -25,6 +25,7 @@ use studio_proto::{code, method as m};
 
 use crate::App;
 
+mod ai;
 mod anim;
 mod assets;
 mod bitmaps;

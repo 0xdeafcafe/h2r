@@ -140,6 +140,8 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::geometry::Geometry));
     // The Textures tool: the open map's bitmaps, paint, import and export.
     api.register(Box::new(super::bitmaps::Bitmaps));
+    // ai.*: the shared AI layer's providers, jobs, budget and provenance.
+    api.register(Box::new(super::ai::AiApi));
     // Image generation: a picture made for a bitmap slot, applied,
     // accepted or discarded through the Textures tool (app::image_gen).
     api.register(Box::new(super::image_gen::ImageGenApi));
