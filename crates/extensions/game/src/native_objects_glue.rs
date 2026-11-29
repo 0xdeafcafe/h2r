@@ -2511,6 +2511,9 @@ impl native_render::stage::Stage for ObjectsPass {
 
     fn name(&self) -> &'static str { "objects" }
 
+    /// The opaque base's objects are layer 3; the late run is the sky's.
+    fn layer(&self) -> Option<u8> { (self.slot == ViewSlot::OpaqueBase).then_some(3) }
+
     fn mirrors(&self) -> bool { true }
 
     fn record_mirrored(

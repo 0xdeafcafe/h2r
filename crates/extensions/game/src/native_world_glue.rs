@@ -968,6 +968,8 @@ pub(crate) fn stage_viewport(view: &native_render::program::ViewInputs, texels: 
 impl native_render::stage::Stage for WorldPass {
     fn name(&self) -> &'static str { "world" }
 
+    fn layer(&self) -> Option<u8> { Some(3) }
+
     fn mirrors(&self) -> bool { true }
 
     fn record_mirrored(
