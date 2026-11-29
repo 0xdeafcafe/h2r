@@ -31,7 +31,7 @@ use guest_layout::memory::{GuestMemory, MemFault};
 use super::object_of;
 use crate::animation_manager::Manager;
 
-use crate::sim_seats::camera_mode::{
+use crate::camera_mode::{
     BLEND_FIRST_PERSON, CAMERAS, CAMERA_LEN, FLYING_MODE, director_kind,
 };
 use sim_players::seats::camera_mode::DirectorKind;
@@ -251,7 +251,7 @@ pub fn filter(
     speed: u32,
     args: [u32; 5],
 ) -> Result<bool, MemFault> {
-    use crate::sim_anim::filter::{In, step};
+    use crate::filter_step::{In, step};
     let mut window = [0u32; 9];
     window[4..].copy_from_slice(&args);
     let mut xmm = [0u128; 8];

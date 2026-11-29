@@ -1,4 +1,5 @@
-//! Retail director record layout for the mode query.
+//! Retail director record layout for the mode query. Guest-free, so it
+//! builds without `runtime-glue`; `sim_seats::camera_mode` re-exports it.
 
 use sim_players::seats::camera_mode::DirectorKind;
 
