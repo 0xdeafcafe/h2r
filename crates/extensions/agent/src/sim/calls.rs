@@ -1195,6 +1195,20 @@ async fn face(cx: &Cx, scratch: u32, unit: u32, body: u32, user: i16, forward: [
     Ok(())
 }
 
+/// The handoff has no return value. Read the player's unit back before
+/// publishing the new role or moving and deleting either body.
+async fn set_forge_unit(
+    cx: &Cx,
+    player: u32,
+    unit: u32,
+) -> Result<Result<bool, RpcError>, EntryError> {
+    cx.call(GuestCall::new(addr::PLAYER_SET_UNIT).ebx(unit).args([player]))
+        .await?;
+    Ok(cx.read(|m| player_unit(m, player))
+        .map(|current| current.is_some_and(|(handle, _, _)| handle == unit))
+        .map_err(unavailable))
+}
+
 /// A Forge body swap's step (module doc, "Forge body"). Each checks the
 /// session guard and the player's unit before its first guest call.
 async fn run_body(
@@ -1228,11 +1242,17 @@ async fn run_body(
                 Ok(made) => made,
                 Err(e) => return Ok(Err(e)),
             };
-            cx.call(GuestCall::new(addr::PLAYER_SET_UNIT).ebx(made).args([player]))
-                .await?;
             let Some(made_body) = cx.read(|m| body_of(m, made)) else {
                 return Ok(Err(unavailable("the Forge body was gone as soon as it was made")));
             };
+            match set_forge_unit(cx, player, made).await? {
+                Ok(true) => {}
+                Ok(false) => {
+                    discard_new(cx, made).await?;
+                    return Ok(Err(refused("the player did not take control of the Forge body")));
+                }
+                Err(why) => return Ok(Err(why)),
+            }
             face(cx, scratch, made, made_body.addr, user, forward).await?;
             Ok(Ok(json!({ "body": hex(made), "biped": hex(unit) })))
         }
@@ -1271,8 +1291,11 @@ async fn run_body(
                 Ok((b.position(m)?, b.forward(m)?))
             })?;
             let (pos, forward) = at;
-            cx.call(GuestCall::new(addr::PLAYER_SET_UNIT).ebx(biped).args([player]))
-                .await?;
+            match set_forge_unit(cx, player, biped).await? {
+                Ok(true) => {}
+                Ok(false) => return Ok(Err(refused("the player did not take back their biped"))),
+                Err(why) => return Ok(Err(why)),
+            }
             cx.write(|m| put_vec(m, scratch + SCRATCH_POS, pos))?;
             let placed = cx
                 .call(

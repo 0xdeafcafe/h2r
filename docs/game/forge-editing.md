@@ -106,9 +106,11 @@ Black and White buttons.
 - The pad gate reads the controller assigned to Xbox port 0 and queues
   D-pad Up on the press edge. The Forge tick consumes that action to
   request a body swap.
-- While a screen is up, ours or the game's, the monitor takes no input:
-  the pad and the keys go to the game's UI (`forge_controls::State`,
-  `screen`).
+- The UI update publishes player one's screen focus even when the
+  simulation is paused (`forge_screens::ui_up`). An active or pending
+  screen on the shared or player-one channel takes the pad and keys.
+  Up navigates GAME MENU. After closing it, release and press Up to
+  swap bodies. A press that starts in the menu stays with the menu.
 - Thrust triples flying while held; manipulating, it does not apply.
 - On the Controls page, up and down, and Tool settings and Overlays, share
   a row each (`bindings::PAIRS`), so the page fits the in-game list's

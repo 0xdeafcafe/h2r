@@ -170,6 +170,14 @@ fn occupied<M: Gm + ?Sized>(m: &M, ch: u32) -> bool {
     m.u32(ch + ACTIVE).is_some_and(|v| v != 0) || m.u32(ch + PENDING).is_some_and(|v| v != 0)
 }
 
+/// Whether the shared or the controller's own channels can take input.
+pub(crate) fn controller_has_screen<M: Gm + ?Sized>(m: &M, controller: u32) -> bool {
+    [SHARED, controller]
+        .into_iter()
+        .flat_map(|slot| (0..6).filter_map(move |window| channel(window, slot)))
+        .any(|ch| occupied(m, ch))
+}
+
 /// A plausible screen id at `screen`.
 fn id_of<M: Gm + ?Sized>(m: &M, screen: u32) -> Option<u32> {
     m.u32(screen + ID).filter(|id| *id < 0x400)
@@ -604,6 +612,23 @@ mod tests {
         f.set_u32(ch + LIST, at);
         f.set_u16(at + MASK, mask);
         f.set_u32(at + ID, id);
+    }
+
+    #[test]
+    fn controller_focus_includes_shared_and_pending_screens() {
+        let mut mem = Fake::default();
+        let other = channel(3, 1).unwrap();
+        let own = channel(3, 0).unwrap();
+        let shared = channel(5, SHARED).unwrap();
+        mem.set_u32(other + ACTIVE, 0x7000);
+        assert!(!controller_has_screen(&mem, 0));
+        mem.set_u32(own + PENDING, 0x8000);
+        assert!(controller_has_screen(&mem, 0));
+        mem.set_u32(own + PENDING, 0);
+        mem.set_u32(shared + ACTIVE, 0x9000);
+        assert!(controller_has_screen(&mem, 0));
+        mem.set_u32(shared + ACTIVE, 0);
+        assert!(!controller_has_screen(&mem, 0));
     }
 
     /// The skulls page's log of window 5 slot 4 around the difficulty

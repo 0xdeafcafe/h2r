@@ -30,7 +30,40 @@ fn guest(what: &str) -> ! {
     unimplemented!("hud: the guest's {what} from the device")
 }
 
+/// Multiplayer uses the second interface where a biped has one.
+fn biped_hud(mem: &dyn GuestMemory, definition: u32) -> Option<u32> {
+    use crate::hud_swap::{HUD_INTERFACE_LEN, UNIT_HUD_INTERFACES};
+
+    let interfaces = definition.checked_add(UNIT_HUD_INTERFACES)?;
+    let slot = mem.u32(interfaces).ok()?.checked_sub(1)?.min(1);
+    let list = mem.u32(interfaces.checked_add(4)?).ok().filter(|&at| at != 0)?;
+    let datum = mem.u32(list.checked_add(slot * HUD_INTERFACE_LEN + 4)?).ok()?;
+    (datum != u32::MAX).then_some(datum)
+}
+
 impl Host for Glue {
+    fn hud_unit_definition(&self, mem: &dyn GuestMemory, user: u32) -> Option<u32> {
+        use guest_layout::{
+            handle::DatumHandle,
+            tags::{self, GroupTag},
+            view::objects,
+        };
+
+        if user != crate::forge_hud::USER {
+            return None;
+        }
+        let unit = sim_state::local_player(mem, user).ok()??.unit(mem).ok()?.get()?;
+        let biped = DatumHandle::from_raw(crate::forge_controls::hud_biped(unit)?)?;
+        let (_, object) = objects::get(mem, biped).ok()??;
+        let definition = tags::tag_get_checked(
+            mem,
+            object.definition(mem).ok()??,
+            GroupTag(u32::from_be_bytes(*b"bipd")),
+        )
+        .ok()??;
+        biped_hud(mem, definition)
+    }
+
     fn rust_hud_quad(&self, mem: &mut dyn GuestMemory, at: &HudTagQuad, vertices: &HudVertices) -> bool {
         crate::hud_native::draw(mem, at, vertices)
     }
@@ -133,6 +166,22 @@ pub fn install() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn forge_uses_the_parked_bipeds_multiplayer_hud_interface() {
+        let mut mem = guest_layout::testing::FakeGuest::new();
+        let biped = 0x6000;
+        let interfaces = biped + crate::hud_swap::UNIT_HUD_INTERFACES;
+        let list = 0x7000;
+        mem.put_u32(interfaces, 0).put_u32(interfaces + 4, list);
+        assert_eq!(biped_hud(&mem, biped), None);
+
+        mem.put_u32(interfaces, 1).put_u32(list + 4, 0x1234_0001);
+        assert_eq!(biped_hud(&mem, biped), Some(0x1234_0001));
+
+        mem.put_u32(interfaces, 2).put_u32(list + 12, 0x1234_0002);
+        assert_eq!(biped_hud(&mem, biped), Some(0x1234_0002));
+    }
 
     /// The loading fans draw nothing and never reach the guest's device: the
     /// fan is taken (true), and the gap is named once.

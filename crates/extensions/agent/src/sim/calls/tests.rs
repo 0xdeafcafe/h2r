@@ -1847,6 +1847,12 @@ fn body_world() -> (World, u32, crate::forge::local::Guard) {
     (w, body_h.raw(), guard)
 }
 
+fn assign_unit(m: &mut dyn GuestMemory, player: u32, unit: u32) {
+    let players = players::array(m).unwrap().unwrap();
+    let record = players.get(m, DatumHandle(player)).unwrap().unwrap();
+    record.set_unit(m, DatumHandle::from_raw(unit)).unwrap();
+}
+
 /// Enter makes the body with the ownerless spawn, gives it to the player
 /// with `player_set_unit_index` and turns it and the view; the biped it
 /// replaced is answered, not deleted.
@@ -1854,7 +1860,7 @@ fn body_world() -> (World, u32, crate::forge::local::Guard) {
 fn a_forge_body_is_made_then_given_to_the_player() {
     let (w, made, guard) = body_world();
     let (player, biped) = (w.player, w.unit);
-    let (out, calls, _) = one(
+    let (out, calls, g) = one(
         w,
         Call::ForgeBody {
             guard,
@@ -1865,16 +1871,19 @@ fn a_forge_body_is_made_then_given_to_the_player() {
                 forward: [0.0, 1.0, 0.0],
             },
         },
-        |c, _| {
-            if c.target == addr::OBJECT_NEW {
-                return al(made);
+        |c, m| match c.target {
+            addr::OBJECT_NEW => al(made),
+            addr::PLAYER_SET_UNIT => {
+                assign_unit(m, c.args[0], c.ebx.unwrap());
+                al(u32::MAX) // EAX is not a handoff result.
             }
-            Regs::default()
+            _ => Regs::default(),
         },
     );
     let out = out.unwrap();
     assert_eq!(out["body"], hex(made));
     assert_eq!(out["biped"], hex(biped));
+    assert_eq!(player_unit(&g, player).unwrap().unwrap().0, made);
     let targets: Vec<u32> = calls.iter().map(|c| c.target).collect();
     assert_eq!(
         targets,
@@ -1899,9 +1908,7 @@ fn leaving_a_forge_body_puts_the_biped_where_the_body_is() {
     const BODY: u32 = 0x8030_0000;
     let (mut w, made, guard) = body_world();
     let (player, biped) = (w.player, w.unit);
-    let players = guest_layout::view::players::array(&w.g).unwrap().unwrap();
-    let p = players.get(&w.g, DatumHandle(player)).unwrap().unwrap();
-    p.set_unit(&mut w.g, DatumHandle::from_raw(made)).unwrap();
+    assign_unit(&mut w.g, player, made);
     Body::at(BODY).set_position(&mut w.g, [4.0, 5.0, 6.0]).unwrap();
     Body::at(BODY).set_forward(&mut w.g, [0.6, 0.0, 0.8]).unwrap();
     let (out, calls, g) = one(
@@ -1911,16 +1918,21 @@ fn leaving_a_forge_body_puts_the_biped_where_the_body_is() {
             player,
             step: BodyStep::Leave { body: made, biped },
         },
-        |c, m| {
-            if c.target == addr::PLAYER_PLACE_NEAR {
-                assert_eq!(vec3(m, c.esi.unwrap()), [4.0, 5.0, 6.0]);
-                return al(1);
+        |c, m| match c.target {
+            addr::PLAYER_SET_UNIT => {
+                assign_unit(m, c.args[0], c.ebx.unwrap());
+                al(u32::MAX)
             }
-            Regs::default()
+            addr::PLAYER_PLACE_NEAR => {
+                assert_eq!(vec3(m, c.esi.unwrap()), [4.0, 5.0, 6.0]);
+                al(1)
+            }
+            _ => Regs::default(),
         },
     );
     let out = out.unwrap();
     assert_eq!(out["placed"], true);
+    assert_eq!(player_unit(&g, player).unwrap().unwrap().0, biped);
     let targets: Vec<u32> = calls.iter().map(|c| c.target).collect();
     assert_eq!(
         targets,
@@ -1950,4 +1962,32 @@ fn leaving_a_forge_body_puts_the_biped_where_the_body_is() {
     );
     assert!(out.unwrap_err().message.contains("not in that Forge body"));
     assert!(calls.is_empty());
+}
+
+#[test]
+fn a_forge_handoff_must_change_the_players_unit() {
+    let (w, made, guard) = body_world();
+    let (player, biped) = (w.player, w.unit);
+    let enter = BodyStep::Enter {
+        tag: 0xe300_0001,
+        pos: [1., 2., 3.],
+        forward: [0., 1., 0.],
+    };
+
+    let (out, calls, g) = one(w, Call::ForgeBody { guard, player, step: enter }, |c, _| {
+        al(if c.target == addr::OBJECT_NEW { made } else { 1 })
+    });
+    assert!(out.unwrap_err().message.contains("did not take control"));
+    assert_eq!(player_unit(&g, player).unwrap().unwrap().0, biped);
+    assert_eq!(calls.last().unwrap().target, addr::OBJECT_DELETE);
+    assert_eq!(calls.last().unwrap().args, [made]);
+
+    let (mut w, made, guard) = body_world();
+    let (player, biped) = (w.player, w.unit);
+    assign_unit(&mut w.g, player, made);
+    let leave = BodyStep::Leave { body: made, biped };
+    let (out, calls, g) = one(w, Call::ForgeBody { guard, player, step: leave }, |_, _| al(1));
+    assert!(out.unwrap_err().message.contains("did not take back"));
+    assert_eq!(player_unit(&g, player).unwrap().unwrap().0, made);
+    assert_eq!(calls.iter().map(|c| c.target).collect::<Vec<_>>(), [addr::PLAYER_SET_UNIT]);
 }
