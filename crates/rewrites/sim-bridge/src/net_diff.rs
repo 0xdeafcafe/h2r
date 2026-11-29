@@ -964,3 +964,235 @@ fn the_object_decode_matches_the_lifted_one() {
     assert_eq!(seen, 0x3ff, "every field was present in some case");
     assert!(good > 100 && bad > 20, "the cases cover both verdicts: {good}, {bad}");
 }
+
+// The unit codec (`0x9dfc0`, `0x9e520`): the object's, then fourteen fields.
+use sim_net::unit::{self, IdList, Slot, Unit, row_allows};
+
+const THIS: u32 = 0x0061_1000; // a cell holding the unit vtable's address
+const ID_TABLE: u32 = 0x0061_1100; // [0x4e0350]: +0x3d8 count, +0x3dc the ids
+const ID_ARRAY: u32 = 0x0061_1800;
+const MANAGER: u32 = 0x0061_2000; // [m] -> [+4] -> [+8] = TABLE; the rows follow
+const MANAGER_1: u32 = 0x0061_2100;
+const MANAGER_2: u32 = 0x0061_2200;
+const TABLE: u32 = 0x0061_2300; // the entity table starts at TABLE + 0x30
+const ROWS: u32 = 0x0061_3000;
+const UNIT_IDS: [u32; 6] = [3, 10, 77, 300, 5000, 0x1000_0777];
+/// Entities the manager knows: (id, row flags, row state); the row is the id's low 10 bits.
+const ENTITIES: [(u32, u8, u16); 4] = [(0x1000_0005, 0, 0), (0x2000_0006, 4, 3), (0x3000_0007, 4, 1), (0x4000_0008, 6, 3)];
+
+fn put_unit_world(ram: &mut FlatMemory) {
+    put_world(ram);
+    put_u32(ram, THIS, 0x451b18);
+    put_u32(ram, 0x4e0350, ID_TABLE);
+    put_u32(ram, ID_TABLE + 0x3d8, UNIT_IDS.len() as u32);
+    put_u32(ram, ID_TABLE + 0x3dc, ID_ARRAY);
+    for (i, id) in UNIT_IDS.iter().enumerate() {
+        put_u32(ram, ID_ARRAY + 4 * i as u32, *id);
+    }
+    put_u32(ram, MANAGER, MANAGER_1);
+    put_u32(ram, MANAGER_1 + 4, MANAGER_2);
+    put_u32(ram, MANAGER_2 + 8, TABLE);
+    let base = TABLE + 0x30;
+    put_u32(ram, base + 0x14, ROWS);
+    for (id, flags, state) in ENTITIES {
+        let idx = id & 0x3ff;
+        put_u32(ram, base + idx * 20 + 0x24, id);
+        put(ram, base + idx * 20 + 0x2c, &state.to_le_bytes());
+        put(ram, ROWS + idx * 8 + 0x44, &[flags]);
+    }
+}
+
+fn manager_gate(id: u32) -> bool {
+    let (row_id, flags, state) =
+        ENTITIES.iter().find(|e| e.0 & 0x3ff == id & 0x3ff).map_or((0, 0, 0), |e| (e.0, e.1, e.2));
+    row_allows(id, row_id, flags, state)
+}
+
+fn random_unit(rng: &mut Rng) -> Unit {
+    let pick = |rng: &mut Rng, lo: i32, n: u32| lo + (rng.next() % n) as i32;
+    let id94 = match rng.next() % 4 {
+        0 => unit::NONE,
+        1 => 0x1000_0005,
+        2 => 0x2000_0006,
+        _ => 0x3000_0007 + rng.next() % 3,
+    };
+    let slot = |rng: &mut Rng| {
+        let id = match rng.next() % 4 {
+            0 => unit::NONE,
+            1 => 12345,
+            _ => UNIT_IDS[rng.next() as usize % UNIT_IDS.len()],
+        };
+        Slot {
+            id,
+            w4: pick(rng, -1, 16) as i16,
+            w6: pick(rng, 0, 256) as i16,
+            w8: pick(rng, 0, 2048) as i16,
+            f0c: (rng.next() % 127) as f32 / 126.0,
+        }
+    };
+    let (w90, w92) = match rng.next() % 3 {
+        0 => (pick(rng, -1, 17) as i16, -1),
+        1 => (-1, pick(rng, -1, 17) as i16),
+        _ => (pick(rng, -1, 17) as i16, pick(rng, -1, 17) as i16),
+    };
+    Unit {
+        object: random_object(rng),
+        w90: w90.min(15),
+        w92: w92.min(15),
+        id94,
+        w98: if id94 == unit::NONE { -1 } else { pick(rng, 0, 32) as i16 },
+        v9c: unit(rng),
+        wa8: pick(rng, -1, 32) as i16,
+        ba_a: pick(rng, -1, 8) as i8,
+        ba_b: pick(rng, -1, 8) as i8,
+        slots: [slot(rng), slot(rng), slot(rng), slot(rng)],
+        raw_ec: [rng.next() as u8, rng.next() as u8],
+        b_ee: rng.next() & 1 != 0,
+        f_f0: (rng.next() % 63) as f32 / 62.0,
+        f_f4: (rng.next() % 63) as f32 / 62.0,
+    }
+}
+
+fn read_unit(ram: &mut FlatMemory) -> Unit {
+    let w = |ram: &mut FlatMemory, at: u32| word(ram, OBJ + at) as u16 as i16;
+    let b = |ram: &mut FlatMemory, at: u32| word(ram, OBJ + at) as u8;
+    let slot = |ram: &mut FlatMemory, i: u32| {
+        let at = 0xac + 0x10 * i;
+        Slot {
+            id: word(ram, OBJ + at),
+            w4: w(ram, at + 4),
+            w6: w(ram, at + 6),
+            w8: w(ram, at + 8),
+            f0c: f32::from_bits(word(ram, OBJ + at + 0xc)),
+        }
+    };
+    Unit {
+        object: read_object(ram),
+        w90: w(ram, 0x90),
+        w92: w(ram, 0x92),
+        id94: word(ram, OBJ + 0x94),
+        w98: w(ram, 0x98),
+        v9c: f3(ram, OBJ + 0x9c),
+        wa8: w(ram, 0xa8),
+        ba_a: b(ram, 0xaa) as i8,
+        ba_b: b(ram, 0xab) as i8,
+        slots: [slot(ram, 0), slot(ram, 1), slot(ram, 2), slot(ram, 3)],
+        raw_ec: [b(ram, 0xec), b(ram, 0xed)],
+        b_ee: b(ram, 0xee) != 0,
+        f_f0: f32::from_bits(word(ram, OBJ + 0xf0)),
+        f_f4: f32::from_bits(word(ram, OBJ + 0xf4)),
+    }
+}
+
+fn write_unit(ram: &mut FlatMemory, u: &Unit) {
+    write_object(ram, &u.object);
+    put(ram, OBJ + 0x70, &[0; 0x90]);
+    put(ram, OBJ + 0x90, &u.w90.to_le_bytes());
+    put(ram, OBJ + 0x92, &u.w92.to_le_bytes());
+    put_u32(ram, OBJ + 0x94, u.id94);
+    put(ram, OBJ + 0x98, &u.w98.to_le_bytes());
+    put_f3(ram, OBJ + 0x9c, u.v9c);
+    put(ram, OBJ + 0xa8, &u.wa8.to_le_bytes());
+    put(ram, OBJ + 0xaa, &[u.ba_a as u8, u.ba_b as u8]);
+    for (i, s) in u.slots.iter().enumerate() {
+        let at = OBJ + 0xac + 0x10 * i as u32;
+        put_u32(ram, at, s.id);
+        put(ram, at + 4, &s.w4.to_le_bytes());
+        put(ram, at + 6, &s.w6.to_le_bytes());
+        put(ram, at + 8, &s.w8.to_le_bytes());
+        put_u32(ram, at + 0xc, s.f0c.to_bits());
+    }
+    put(ram, OBJ + 0xec, &u.raw_ec);
+    put(ram, OBJ + 0xee, &[u8::from(u.b_ee)]);
+    put_u32(ram, OBJ + 0xf0, u.f_f0.to_bits());
+    put_u32(ram, OBJ + 0xf4, u.f_f4.to_bits());
+}
+
+#[test]
+fn the_unit_encode_matches_the_lifted_one() {
+    let Some(image) = Image::get() else { return };
+    let mut rng = Rng(0x1d87_2b41_9e37_79b1);
+    let (mut dropped, mut refused, mut skipped) = (0, 0, 0);
+    for case in 0..600 {
+        let u = random_unit(&mut rng);
+        let requested = rng.next() & 0x00ff_ffff;
+        let size = if rng.next() % 8 == 0 { 2 + rng.next() as usize % 6 } else { 8 + rng.next() as usize % 200 };
+        let extra = (rng.next() % 12) as i32;
+        let flag = rng.next() & 1;
+        let manager = rng.next() % 2 == 0;
+        let mut ram = image.ram.clone();
+        put_unit_world(&mut ram);
+        stream_in(&mut ram, &vec![0; size], 1);
+        write_unit(&mut ram, &u);
+        put_u32(&mut ram, MASK_AT, 0);
+        let mut range = |_: &mut Cpu, _: &mut FlatMemory| panic!("case {case}: retail logged a range error");
+        let cpu = run(
+            0x9dfc0,
+            [0, THIS, 0, 0, 0, 0, 0, 0],
+            &[flag, requested, MASK_AT, 0, OBJ, if manager { MANAGER } else { 0 }, STREAM_AT, extra as u32],
+            &mut ram,
+            &mut [(RANGE_LOG, &mut range)],
+        );
+        let mut w = Stream::writer(size);
+        let gate: &dyn Fn(u32) -> bool = &manager_gate;
+        let want = unit::encode(&u, requested, extra, flag != 0, manager.then_some(gate), IdList(&UNIT_IDS), &space(), &mut w)
+            .unwrap();
+        assert_eq!(cpu.gpr[0] as u8 != 0, want.is_some(), "case {case}: result");
+        match want {
+            None => refused += 1,
+            Some(done) => {
+                assert_eq!(word(&mut ram, MASK_AT), done.written, "case {case}: written");
+                dropped += u32::from(done.dropped != 0);
+                skipped += u32::from(manager && requested & 0x800 != 0 && done.written & 0x800 == 0 && u.id94 != unit::NONE);
+            }
+        }
+        assert_eq!(word(&mut ram, STREAM_AT + 0x10) as i32, w.pos, "case {case}: position");
+        assert_eq!(bytes_of(&mut ram, BUF, size), w.bytes(), "case {case}: bytes");
+    }
+    assert!(dropped > 20 && refused > 5 && skipped > 5, "the cases cover a drop, a refusal and the gate: {dropped}, {refused}, {skipped}");
+}
+
+#[test]
+fn the_unit_decode_matches_the_lifted_one() {
+    let Some(image) = Image::get() else { return };
+    let mut rng = Rng(0x7a3f_5d1b_c0de_f00d);
+    let mut seen = 0u32;
+    let (mut good, mut bad) = (0, 0);
+    for case in 0..600 {
+        let data: Vec<u8> = if rng.next() % 4 == 0 {
+            (0..1 + rng.next() % 80).map(|_| rng.next() as u8).collect()
+        } else {
+            let mut w = Stream::writer(256);
+            unit::encode(&random_unit(&mut rng), rng.next() & 0x00ff_ffff, 0, true, None, IdList(&UNIT_IDS), &space(), &mut w)
+                .unwrap();
+            let keep = if rng.next() % 5 == 0 { 1 + rng.next() as usize % 256 } else { 256 };
+            w.bytes()[..keep].to_vec()
+        };
+        let mut ram = image.ram.clone();
+        put_unit_world(&mut ram);
+        stream_in(&mut ram, &data, 3);
+        let before = random_unit(&mut rng);
+        write_unit(&mut ram, &before);
+        put_u32(&mut ram, MASK_AT, 0);
+        let cpu = run(0x9e520, [0, THIS, 0, 0, 0, 0, 0, 0], &[0, MASK_AT, 0, OBJ, STREAM_AT], &mut ram, &mut []);
+        let mut want = before;
+        let mut r = Stream::reader(&data);
+        let d = unit::decode(&mut want, IdList(&UNIT_IDS), &space(), &mut r);
+        seen |= d.mask;
+        assert_eq!(cpu.gpr[0] as u8 != 0, d.good, "case {case}: good");
+        assert_eq!(word(&mut ram, MASK_AT), d.mask, "case {case}: mask");
+        assert_eq!(word(&mut ram, STREAM_AT + 0x10) as i32, r.pos, "case {case}: position");
+        if d.good {
+            good += 1;
+            let got = read_unit(&mut ram);
+            let (go, wo) = (got.object, want.object);
+            assert!(near3(go.forward, wo.forward, 4) && near3(go.velocity, wo.velocity, 4) && near3(go.angular, wo.angular, 4), "case {case}: object");
+            let strip = |u: Unit| Unit { object: Object { forward: [0.0; 3], velocity: [0.0; 3], angular: [0.0; 3], ..u.object }, ..u };
+            assert_eq!(strip(got), strip(want), "case {case}: fields");
+        } else {
+            bad += 1;
+        }
+    }
+    assert_eq!(seen, 0x00ff_ffff, "every field was present in some case");
+    assert!(good > 100 && bad > 20, "the cases cover both verdicts: {good}, {bad}");
+}

@@ -32,6 +32,7 @@ pub mod space;
 pub mod stream;
 pub mod tags;
 pub mod tuning;
+pub mod unit;
 pub mod vector;
 pub mod view;
 pub mod wire;
