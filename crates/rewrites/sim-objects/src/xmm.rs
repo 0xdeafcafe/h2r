@@ -5,6 +5,8 @@
 
 use std::cmp::Ordering;
 
+use guest_layout::entry::{GuestCall, Regs};
+
 use crate::sse::Sse;
 
 /// The flags a `comiss` or `ucomiss` leaves: the order, `None` when
@@ -86,5 +88,28 @@ impl Xmm {
     /// `ucomiss a, b`.
     pub fn ucmp(&mut self, a: f32, b: f32) -> Flags {
         Flags(self.s.ucmp(a, b))
+    }
+
+    /// `cvttss2si`: the truncated `i32`, the integer indefinite (`0x80000000`)
+    /// for a value out of range or not a number.
+    pub fn cvtt(v: f32) -> u32 {
+        if v.is_nan() || v >= 2_147_483_648.0 || v < -2_147_483_648.0 {
+            0x8000_0000
+        } else {
+            v as i32 as u32
+        }
+    }
+
+    /// `call` with `xmm<n>` (3 to 7) as retail holds them: a callee that
+    /// leaves the high registers alone leaves them to this frame.
+    pub fn pass(&self, call: GuestCall, which: &[usize]) -> GuestCall {
+        which.iter().fold(call, |c, &n| c.xmm(n, u128::from(self.r[n].to_bits())))
+    }
+
+    /// The registers `which` as the callee left them.
+    pub fn adopt(&mut self, regs: &Regs, which: &[usize]) {
+        for &n in which {
+            self.r[n] = f32::from_bits(regs.xmm_hi[n - 3] as u32);
+        }
     }
 }

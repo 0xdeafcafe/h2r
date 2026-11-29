@@ -87,6 +87,7 @@ use guest_layout::entry::{Cx, EntryFuture, EntryResult, GuestCall, Regs, Ret};
 use guest_layout::points;
 use hooks::Builder;
 use sim_objects::biped::impact;
+use sim_objects::biped::state3_step;
 use sim_objects::biped::local_pose::{self, Frame, FrameHost, RootArgs};
 use sim_objects::biped::{self, BipedHost};
 use sim_objects::{ObjectCore, ObjectTable};
@@ -96,6 +97,8 @@ use crate::sim_damage_appliers::callees::Rt;
 
 #[cfg(test)]
 mod impact_tests;
+#[cfg(test)]
+mod state3_step_tests;
 #[cfg(test)]
 mod local_pose_tests;
 
@@ -151,7 +154,6 @@ const FACING_UPDATE: u32 = 0x000e_01d0;
 const MOVEMENT_INPUT: u32 = 0x000d_c5c0;
 const MOVE_VECTORS: u32 = 0x001e_5af0;
 const MOVEMENT_STEP: u32 = 0x000e_24f0;
-const STATE3_STEP: u32 = 0x000e_0ef0;
 const STATE3_TURN: u32 = 0x000e_3910;
 const ANIMATION_READY: u32 = 0x0010_f340;
 const POST_STATE: u32 = 0x0011_3e40;
@@ -586,7 +588,15 @@ impl BipedHost for BipedCalls {
         self.go("biped movement step e24f0", GuestCall::new(MOVEMENT_STEP).args([object, record, out])).await.eax as u8 != 0
     }
     async fn state3_step(&mut self, object: u32) -> bool {
-        self.go("biped state 3 step e0ef0", GuestCall::new(STATE3_STEP).args([object])).await.eax as u8 != 0
+        // `e0ef0`: the kernel over guest memory
+        // (`sim_objects::biped::state3_step`), the table out before and back
+        // after, its guest callees below its frames.
+        self.flush();
+        let entry = self.cx.entry().esp.wrapping_sub(self.held).wrapping_sub(16);
+        let mut rt = Rt::new(&self.cx, entry);
+        let al = state3_step::state3_step(&mut rt, entry, object).await;
+        self.reload();
+        al != 0
     }
     async fn state3_turn(&mut self, object: u32) {
         self.go("biped state 3 turn e3910", GuestCall::new(STATE3_TURN).eax(object)).await;
@@ -728,7 +738,23 @@ const CALLS: &[u32] = &[
     MOVEMENT_INPUT,
     MOVE_VECTORS,
     MOVEMENT_STEP,
-    STATE3_STEP,
+    state3_step::addr::POST_STATE_GATE,
+    state3_step::addr::UNIT_GATE,
+    state3_step::addr::STATE_GATE,
+    state3_step::addr::ANIMATION_READY,
+    state3_step::addr::SETTLE,
+    state3_step::addr::ANIMATION_START,
+    state3_step::addr::CLUSTER,
+    state3_step::addr::CLUSTER_OBJECT,
+    state3_step::addr::RANDOM_RANGE,
+    state3_step::addr::RECORD_WEIGHT,
+    state3_step::addr::IMPULSE,
+    state3_step::addr::RECORD_INDEX,
+    state3_step::addr::FALLBACK,
+    state3_step::addr::PERIODIC,
+    state3_step::addr::TICK,
+    state3_step::addr::WAKE,
+    state3_step::addr::REQUEST,
     STATE3_TURN,
     ANIMATION_READY,
     POST_STATE,

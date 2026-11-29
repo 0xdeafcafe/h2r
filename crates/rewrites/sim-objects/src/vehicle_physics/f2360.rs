@@ -92,7 +92,9 @@ pub async fn f2360<H: Callout>(h: &mut H, entry: u32, object: u32, buffer0: u32)
     x.mul(5, x.r[6]);
     h.put_f32(l(0x38), x.r[5]);
     esi = body.wrapping_add(0x150);
-    h.call("hover root velocity ba1d0", GuestCall::new(ROOT_VELOCITY).eax(object).ecx(l(0x40)).args([out_arg])).await;
+    let call = x.pass(GuestCall::new(ROOT_VELOCITY).eax(object).ecx(l(0x40)).args([out_arg]), &[5, 6, 7]);
+    let r = h.call("hover root velocity ba1d0", call).await;
+    x.adopt(&r, &[5, 6, 7]);
 
     let w134 = h.read_u32(body.wrapping_add(0x134));
     if (w134 >> 23) & 1 != 0 {
