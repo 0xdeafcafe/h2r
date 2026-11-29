@@ -10,8 +10,7 @@
 // Not reproduced: the Territories globals (`T=[0x51eccc]`: owners `T+0x70`,
 // occupants `T+0x95`) are not written; the marker's territory index is not
 // passed as its registration team; a contested or abandoned capture
-// starts again rather than decaying; the score interval is a script
-// option, as retail's is not traced; setting 99 is not read.
+// starts again rather than decaying; setting 99 is not read.
 rules "Territories" 1
 type territories
 requires hud.widgets, hud.waypoints
@@ -31,13 +30,11 @@ waypoint open_mark at ter.mark
 
 option in_play: int 1..most_territories = 3 "Territories" "How many of the map's territories are in play"
 option contest_time: time 1s..30s = 5s "Contest time" "How long a territory is stood in, uncontested, to take it"
-option score_time: time 1s..16s = 1s "Score interval" "Time between points for each territory held"
 
 object var owner: player? = none
 object var live: bool = false
 object var progress: time = 0t
 global var placed: int = 0
-global var pay: timer
 global var banner_left: int = 0
 
 // Someone of another team, or with no teams anyone else.
@@ -58,7 +55,6 @@ on round_start {
             placed = placed + 1
         }
     }
-    pay = score_time
     hud_show(taken_row, false)
 }
 
@@ -90,6 +86,14 @@ on tick {
             m.progress = 0t
         }
     }
+    // Each territory taken pays its owner a point at every whole second of
+    // the game clock, after the tick's captures (0x2c0a90: the game tick
+    // divides by the ticks per second).
+    if now() % 1s == 0t {
+        for each territory m where m.live {
+            if let o = m.owner { score(o, 1) }
+        }
+    }
     for each players p {
         hud_value_for(owned_row, p, count(territory m where m.live and holds(m.owner, p)))
     }
@@ -100,13 +104,6 @@ on tick {
     } else {
         unmark(open_mark)
     }
-}
-
-on timer(pay) {
-    for each territory m where m.live {
-        if let o = m.owner { score(o, 1) }
-    }
-    pay = score_time
 }
 
 // A stale owner holds nothing (0x2bfa3f checks the owner's salt).

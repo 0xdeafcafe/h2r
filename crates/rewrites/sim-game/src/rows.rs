@@ -15,6 +15,7 @@
 //! the calls; the rows' bodies, which make the calls as the driver's
 //! callouts (`engine::sim_tick::Callouts`), are `engine::game_seam::rows`.
 
+use rules::Limits;
 use sim_world::{Access, StoreId, Tick, kind};
 
 use crate::over::{CheckInputs, FadeInputs};
@@ -217,7 +218,7 @@ pub struct Banked {
     /// The game is over: the players' words stay.
     pub finished: bool,
     /// The team words handed over ([`engine::State::bank_scores`]).
-    pub teams: [i16; engine::TEAMS],
+    pub teams: [i16; Limits::RETAIL.teams],
 }
 
 /// Row 17, the game's finish (`0x15dd10`): with an engine playing, the

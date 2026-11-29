@@ -14,8 +14,10 @@
 //! The row bodies make the calls (`engine::game_seam::rows`); this module
 //! holds what they do to the record between them.
 
+use rules::Limits;
+
 use crate::GameState;
-use crate::engine::{Env, State, TEAMS};
+use crate::engine::{Env, State};
 
 /// The round after which state 2 ends the last round instead of changing.
 pub const LAST_ROUND: i16 = 0x1f;
@@ -94,8 +96,8 @@ impl State {
     /// caller adds it to the team's total in the guest's results block,
     /// which no store holds) and, while the game is not over, the word is
     /// cleared. Returns the words handed over, 0 for a team with none.
-    pub fn bank_scores(&mut self, finished: bool) -> [i16; TEAMS] {
-        let mut taken = [0; TEAMS];
+    pub fn bank_scores(&mut self, finished: bool) -> [i16; Limits::RETAIL.teams] {
+        let mut taken = [0; Limits::RETAIL.teams];
         for (score, taken) in self.scores.iter_mut().zip(&mut taken) {
             if *score == 0 {
                 continue;

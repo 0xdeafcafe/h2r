@@ -2068,6 +2068,7 @@ dependencies = [
  "lifted",
  "map",
  "mopp",
+ "rules",
  "runtime",
  "sim-ai",
  "sim-anim",
@@ -6956,6 +6957,7 @@ dependencies = [
 name = "sim-game"
 version = "0.1.0"
 dependencies = [
+ "rules",
  "sim-core",
  "sim-world",
  "simd",

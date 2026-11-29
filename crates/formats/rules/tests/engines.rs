@@ -459,10 +459,12 @@ fn king_scores_time_on_the_hill_unless_contested() {
     ticks(&mut vm, &mut g, 32, 60);
     assert_eq!(scores(&g), vec![(0, 1)]);
 
-    // A teammate does not.
+    // A teammate does not. The side's count (30 ticks alone, kept through the
+    // contest) reaches its second second 30 ticks later, and its longest
+    // standing member, player 0, takes the one point (`0x2beee0`).
     g.players.get_mut(&1).unwrap().team = 0;
     ticks(&mut vm, &mut g, 92, 30);
-    assert_eq!(scores(&g), vec![(0, 1), (0, 1), (1, 1)]);
+    assert_eq!(scores(&g), vec![(0, 1), (0, 1)]);
     // Hill 0 stayed in play throughout, and the script made no call into a
     // retail objective registry.
     assert_eq!(vm.global("hill"), Some(0));
@@ -730,7 +732,7 @@ fn assault_with_one_bomb_is_neutral_and_armed_on_the_defenders_plate() {
 // ---- Territories ----
 
 #[test]
-fn territories_held_score_each_interval() {
+fn territories_held_score_each_second_of_the_game_clock() {
     let mut g = FakeGame::with_players(2);
     g.players.get_mut(&1).unwrap().team = 1;
     // The type area's fields are zero on the script index; they are
@@ -758,15 +760,16 @@ fn territories_held_score_each_interval() {
         vec![&vec![object(600), Arg::Team(None)], &vec![object(601), Arg::Team(None)]]
     );
 
-    // Player 0 takes 600 in a second (contest time 0 reads as 1); the next
-    // interval pays for it, and keeps paying while it is held.
+    // Player 0 takes 600 at tick 31, a second in; the owner is paid at each
+    // whole second of the game clock (`0x2c0a90`), the first at tick 60, for
+    // as long as it holds the territory.
     g.inside.insert((0, 600));
-    ticks(&mut vm, &mut g, 2, 59);
+    ticks(&mut vm, &mut g, 2, 58);
     assert!(scores(&g).is_empty());
-    ticks(&mut vm, &mut g, 61, 1);
+    ticks(&mut vm, &mut g, 60, 1);
     assert_eq!(scores(&g), vec![(0, 1)]);
     g.inside.clear();
-    ticks(&mut vm, &mut g, 62, 30);
+    ticks(&mut vm, &mut g, 61, 30);
     assert_eq!(scores(&g), vec![(0, 1), (0, 1)]);
 
     // A contested territory is not taken.

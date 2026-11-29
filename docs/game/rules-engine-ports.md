@@ -46,10 +46,10 @@ rules CTF, Assault and Oddball follow, with their addresses, are in
 |---|---|---|
 | Slayer | nothing | |
 | Oddball | nothing | the Oddball globals; the carrier's speed and toughness; the ball count is a script option and the reset delay one (retail's 40 seconds by default); a ball out of the world waits for its reset |
-| King of the Hill | nothing: the start maps the record's `king_moving_hill` into the `move_time` option | the KotH globals; how the next hill is chosen (the script takes the next number); the type area's other King settings |
+| King of the Hill | nothing: the start maps the record's `king_moving_hill` into the `move_time` option | the KotH globals; how the next hill is chosen (the script takes the next number); the type area's other King settings; the contest rule is always on (retail's is type-area bit 0, inferred) and a side's every member never scores (bit 1) |
 | Juggernaut | nothing | who takes the role after a suicide or a quit (the script draws one); whether the kill that takes the role scores; the record's own Juggernaut settings (the script's options take their defaults); a Juggernaut out of lives keeps the role |
 | CTF and Assault | nothing | sudden death; the CTF and Assault globals; a team's second plate; detonation after arming; the reset timer's pause while a player stands at the flag; a flag out of the world waits for its reset; the flag type, reset time, touch return, flag at home and arming time are script options |
-| Territories | nothing | the Territories globals; the marker's index as its registration team; a capture's decay; the score interval is a script option |
+| Territories | nothing | the Territories globals; the marker's index as its registration team; a capture's decay; a capture's count is the territory's, retail's the player's own; the points are retail's, one a second of the game clock to each owner after the tick's captures |
 
 **Scoring oracle.** One scenario and one trace per retail game type
 (`crates/formats/rules/tests/oracle/*.json`, run by
@@ -59,7 +59,11 @@ scenario, read from its disassembly, and its `oracle` line cites the
 addresses. Slayer and Juggernaut have scenarios of their own
 (`slayer_scoring.json`, `juggernaut_scoring.json`); the other five use the
 scenarios above. The traces are read, not captured from a running lifted
-engine: a capture replaces a trace file when one is taken.
+engine: a capture replaces a trace file when one is taken. Oddball, King of the
+Hill and Territories compare totals; each scenario is built so the total does
+not turn on a tick (a pickup, a drop and a second pickup; a contest that ends
+with the second player's count past a second; a capture 20 ticks clear of a
+payment), and the scenario's tick is taken as the game tick.
 
 **Parity method.** The lifted engine is the oracle. A headless match is
 recorded once (seed and per-seat inputs), then run twice from the same

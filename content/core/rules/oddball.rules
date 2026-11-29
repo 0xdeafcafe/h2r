@@ -48,8 +48,9 @@ object var slot: int = -1
 object var gone: bool = false
 object var moved: bool = false
 object var idle: time = 0t
-// The time the ball has been held towards its next point; a drop keeps
-// it, as retail's per-ball count (0x2bcae3) does.
+// The time the ball has been held towards its next point; a pickup starts
+// it again, as retail's pickup sets its per-ball count to a second (0x2bc464)
+// and its drop clears it (0x2bc5a6).
 object var held: time = 0t
 global var pending: int = -1
 global var pending_ticks: int = 0
@@ -87,6 +88,7 @@ on pickup(p, o) {
     if is_objective(o) and not o.gone {
         o.moved = true
         o.idle = 0t
+        o.held = 0t
         role_traits(p, true)
         hud_text(ball_row, "BALL TAKEN")
         hud_show(ball_row, true)

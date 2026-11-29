@@ -1,6 +1,6 @@
 {
   "game": "oddball",
   "scenario": "oddball_time_held",
-  "oracle": "ODDBALL_TICK 0x2bcbb0: the carrier scores the setting's points (0x15eaf0(0x17), 0x15b930; 0x2bcaf7 to 0x2bcb42) at each whole second held, a drop keeping the count (docs/game/rules-engine-modes.md, 'Oddball'); held 68 ticks at 30 a second is two seconds",
+  "oracle": "ODDBALL_TICK 0x2bcbb0 -> 0x2bc990 per ball: the carrier scores SCORE_ADD(1) (0x2bce70, 0x2bceb2, called from 0x2bcb13) each time the ball's byte [0x51ecc4]+0x18+n counts down (0x2bcaf1) to 0 from the ticks per second, 30 (0x2bcb23); the pickup 0x2bc440 sets the byte to the ticks per second (0x2bc464) and the drop 0x2bc4f0 to 0xff (0x2bc5a6), 'not counting' (0x2bcae9); so the first hold, 68 ticks (picked up at tick 2, dropped at 70), scores two seconds, and the second, 25 ticks (75 to 100), scores none: a count does not carry over a drop",
   "totals": {"1": 2}
 }

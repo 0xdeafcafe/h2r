@@ -178,7 +178,7 @@ pub(crate) mod tests {
     }
 
     fn banked(finished: bool) -> Banked {
-        let mut teams = [0; sim_game::engine::TEAMS];
+        let mut teams = [0; rules::Limits::RETAIL.teams];
         teams[3] = 7;
         Banked { block: BLOCK, finished, teams }
     }

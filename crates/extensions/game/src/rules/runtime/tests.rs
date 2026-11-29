@@ -33,6 +33,8 @@ mod script_index;
 mod per_tick;
 /// `next_round` and the round reset.
 mod rounds;
+/// Juggernaut's round-start roles, held by the VM.
+mod juggernaut;
 /// The match seed: the same game start draws the same values.
 mod seed;
 
