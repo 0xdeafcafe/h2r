@@ -37,6 +37,10 @@ const PLAYER_GLOBALS_AT: u32 = 0x0062_8100;
 const GLOBALS_AT: u32 = 0x0062_8200;
 const GLOBALS_BLOCK: u32 = 0x0062_8300;
 const SLOTS: u32 = 8;
+/// The tag index header, and the definitions: the unit's, two weapons' and
+/// the vehicle's.
+const TAG_HEADER: u32 = 0x0062_0800;
+const DEF_COUNT: u32 = 4;
 const NONE: u32 = u32::MAX;
 
 /// The unit, its two weapons, its driver and gunner, a vehicle with a node
@@ -58,6 +62,15 @@ fn body_at(slot: u32) -> u32 {
 
 fn def_handle(index: u32) -> u32 {
     ((0xe300 + index) << 16) | index
+}
+
+/// A definition's group: the typed store answers a tag only as its own group.
+fn def_group(index: u32) -> [u8; 4] {
+    match index {
+        1 | 2 => *b"weap",
+        3 => *b"vehi",
+        _ => *b"bipd",
+    }
 }
 
 struct Rng(u64);
@@ -238,7 +251,8 @@ const LINK_NAMES_AT: usize = 0x0046_7430;
 fn leaf_fields(g: &mut Guest, ram: &ir::interp::FlatMemory, seed: u64) {
     let mut r = Rng(seed.wrapping_mul(0x2545_f491_4f6c_dd1d) | 1);
     let imm = |at: usize| u32::from_le_bytes(ram.bytes[at..at + 4].try_into().unwrap());
-    for d in 0..3u32 {
+    for d in 0..DEF_COUNT {
+        w32(g, DEFS + d * DEF + 0x1c8, 4);
         w32(g, DEFS + d * DEF + 0x1cc, SEAT_BLOCK);
     }
     for k in 0..4u32 {
@@ -315,10 +329,28 @@ fn leaf_fields_2(g: &mut Guest, ram: &ir::interp::FlatMemory, seed: u64) {
     w32(g, DELAY_REC + 0x48, r.pick(&[NONE, 0x1234_0005]));
 }
 
+/// The timers' inputs (`c6740`), from a stream of their own so the other
+/// bodies' cases are what they were: the
+/// deferred injury notice (its word, ticks, amount and source) and the
+/// delayed effect's byte. The ticks sit at 0, 1 and 2 so a case counts one
+/// down to nothing and reaches the notice and the delay's callouts.
+fn timer_fields(g: &mut Guest, seed: u64) {
+    let mut r = Rng(seed.wrapping_mul(0xa24b_aed4_963e_e407) | 1);
+    for slot in [UNIT, DRIVER_SLOT, GUNNER_SLOT] {
+        let b = body_at(slot);
+        w16(g, b + 0x19c, r.pick(&[0, 3, 0xffff]) as u16);
+        w16(g, b + 0x19e, r.pick(&[0, 1, 2, 0xffff]) as u16);
+        w32(g, b + 0x1a0, r.pick(&[0, 9, 0x4000_0000]));
+        w32(g, b + 0x1a4, r.pick(&[NONE, handle(DRIVER_SLOT), handle(GUNNER_SLOT)]));
+        w8(g, b + 0xc8, r.pick(&[0, 1, 2]) as u8);
+    }
+}
+
 /// The image a case runs on: the owner's RAM with the pool, the tags and
 /// the globals the two updates read written over it.
 fn pool_image(ram: &ir::interp::FlatMemory, seed: u64) -> Guest {
     let mut r = Rng(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1);
+    crate::tag_store::reset();
     let mut g = Guest::new();
     g.map_zeroed(0, RAM, Permissions::RW).unwrap();
     g.write_bytes(0, &ram.bytes, 1).unwrap();
@@ -328,6 +360,10 @@ fn pool_image(ram: &ir::interp::FlatMemory, seed: u64) -> Guest {
     }
     w32(&mut g, guest_layout::global::OBJECTS.base, ARRAY);
     w32(&mut g, points::TAG_ENTRIES.base, TAGS_AT);
+    // The typed tag store reads through the index: its header, and each
+    // entry's group and full datum.
+    w32(&mut g, guest_layout::global::TAG_INDEX.base, TAG_HEADER);
+    w32(&mut g, TAG_HEADER + 0x18, DEF_COUNT);
     w32(&mut g, points::GAME_TIME.base, TIME);
     w32(&mut g, points::PLAYER_GLOBALS.base, PLAYER_GLOBALS_AT);
     w32(&mut g, points::GLOBALS_TAG.base, GLOBALS_AT);
@@ -339,9 +375,12 @@ fn pool_image(ram: &ir::interp::FlatMemory, seed: u64) -> Guest {
     w32(&mut g, GLOBALS_BLOCK + 0xb8, r.pick(&[0, 1, 3, 5]));
     w32(&mut g, GLOBALS_BLOCK + 0xc8, r.pick(&[NONE, 0x11, 0x12]));
     w32(&mut g, GLOBALS_BLOCK + 0xd0, r.pick(&[NONE, 0x21, 0x22]));
-    // Three definitions: the unit's, a weapon's, and a second weapon's.
-    for d in 0..3u32 {
+    // Four definitions: the unit's, a weapon's, a second weapon's and the
+    // vehicle's.
+    for d in 0..DEF_COUNT {
         let def = DEFS + d * DEF;
+        w32(&mut g, TAGS_AT + 16 * d, u32::from_be_bytes(def_group(d)));
+        w32(&mut g, TAGS_AT + 16 * d + 4, def_handle(d));
         w32(&mut g, TAGS_AT + 16 * d + 8, def);
         let mut flags = 0u32;
         for bit in [10u32, 11, 28] {
@@ -384,6 +423,7 @@ fn pool_image(ram: &ir::interp::FlatMemory, seed: u64) -> Guest {
     unit_body(&mut g, &mut r, GUNNER_SLOT, 0, false);
     leaf_fields(&mut g, ram, seed);
     leaf_fields_2(&mut g, ram, seed);
+    timer_fields(&mut g, seed);
     // The weapons: their definition and links.
     for (slot, d) in [(WEAPON_A, 1), (WEAPON_B, 2)] {
         let b = body_at(slot);
@@ -394,6 +434,7 @@ fn pool_image(ram: &ir::interp::FlatMemory, seed: u64) -> Guest {
     }
     // The vehicle: no links, one node matrix at `0x300 + node * 0x34`.
     let v = body_at(VEHICLE);
+    w32(&mut g, v, def_handle(3));
     for off in [0x0c, 0x10, 0x14] {
         w32(&mut g, v + off, NONE);
     }
