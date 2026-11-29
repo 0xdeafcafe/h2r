@@ -1777,12 +1777,7 @@ impl WorldPipelines {
         shader: ShaderId,
         required: u16,
     ) -> Option<Self> {
-        let module = gfx::program::validated_resource(device, || {
-            device.create_shader_module(wgpu::ShaderModuleDescriptor {
-                label: Some("native world program"),
-                source: wgpu::ShaderSource::Wgsl(source.into()),
-            })
-        })?;
+        let module = crate::shader_cache::module(device, "native world program", source)?;
         let attributes = material_attributes(required)
             .into_iter()
             .map(|(shader_location, offset, format)| wgpu::VertexAttribute {

@@ -983,12 +983,7 @@ impl Shared {
             return Some(shader.clone());
         }
         self.created.shader_modules += 1;
-        let module = gfx::program::validated_resource(device, || {
-            device.create_shader_module(wgpu::ShaderModuleDescriptor {
-                label: Some("native object program"),
-                source: wgpu::ShaderSource::Wgsl(wgsl.into()),
-            })
-        })?;
+        let module = crate::shader_cache::module(device, "native object program", wgsl)?;
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("native object program"),
             bind_group_layouts: &[Some(uniforms), Some(textures.1)],
