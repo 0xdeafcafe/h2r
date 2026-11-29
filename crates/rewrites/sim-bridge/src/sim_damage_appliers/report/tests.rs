@@ -143,7 +143,7 @@ fn sweep(count: u32, seed: u64, forced: bool) {
             Stub::new(EVENT_LIST, 0, 0, list),
             Stub::new(EVENT, 5, 20, 0),
             Stub::new(TABLE_HAS, 0, 0, has),
-            Stub::new(TABLE_APPLY, 0, 0, 0),
+            Stub { edx_low: true, ..Stub::new(TABLE_APPLY, 0, 0, 0) },
             Stub::new(CONTACT, 2, 8, 0),
             Stub::new(DESTROYED, 1, 4, 0),
             Stub::new(FINISH, 1, 4, 0x0a80_f0f0),
