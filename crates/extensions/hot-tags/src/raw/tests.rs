@@ -409,7 +409,7 @@ fn two_bsps() -> Guest {
 /// What a switch does to memory: the loaded index, and the region read
 /// from the file view at its virtual base.
 fn switch_to(g: &mut Guest, fake: &Fake, i: usize) {
-    g.set_u16(engine::sim_collision::layout::BSP_INDEX, i as u16).unwrap();
+    g.set_u16(sim_collision::layout::BSP_INDEX, i as u16).unwrap();
     let bytes = fake.0.lock().unwrap().view(ResourceFile::Local, u64::from(REGION[i]), REGION_SIZE as usize);
     g.write_bytes(REGION_BASE, &bytes, 1).unwrap();
 }

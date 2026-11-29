@@ -1,6 +1,6 @@
 //! Native simulation leaves. The installer uses the original for unmasked
 //! SSE exceptions so the guest can deliver them at the faulting instruction.
-use runtime::{CpuAbi, Guest, GuestFault, TransferAbi};
+use runtime::{CpuAbi, GuestFault, TransferAbi};
 
 pub mod bsp;
 pub mod codec;
@@ -29,12 +29,9 @@ pub use pose::{compose, pose_matrix, rotation_codec};
 
 pub type Result = std::result::Result<TransferAbi, GuestFault>;
 
-pub fn supported(cpu: &CpuAbi) -> bool {
-    cpu.mxcsr & 0x1f80 == 0x1f80
-        && cpu.x87.control & 0x3f == 0x3f
-        && cpu.x87.status & 0x80 == 0
-        && cpu.x87.control & 0x300 != 0x100
-}
+// The memory trait, the fast-path environment test and the EFLAGS helpers
+// moved to `sim_collision::glue` with the collision ABI bodies.
+pub use sim_collision::glue::{Memory, add_flags, logic_flags, sub_flags, supported};
 
 type Vec4 = [u32; 4];
 
@@ -120,20 +117,6 @@ fn szp(v: u32) -> u32 {
     ((v >> 31) << 7) | (u32::from(v == 0) << 6) | (u32::from((v as u8).count_ones() % 2 == 0) << 2)
 }
 
-pub(super) fn logic_flags(c: &mut CpuAbi, v: u32) {
-    flags(c, szp(v), STATUS & !0x10);
-}
-
-pub(super) fn add_flags(c: &mut CpuAbi, a: u32, b: u32) {
-    let (r, carry) = a.overflowing_add(b);
-    let overflow = (!(a ^ b) & (a ^ r)) >> 31;
-    flags(
-        c,
-        szp(r) | u32::from(carry) | ((a ^ b ^ r) & 0x10) | (overflow << 11),
-        STATUS,
-    );
-}
-
 fn at(base: u32, offset: u32) -> u32 {
     base.wrapping_add(offset)
 }
@@ -151,114 +134,12 @@ fn pop(c: &mut CpuAbi, g: &impl Memory) -> std::result::Result<u32, GuestFault> 
     Ok(value)
 }
 
-/// The runtime uses its checked guest bus. The differential harness records
-/// each store here, including temporary stores that later get overwritten.
-pub trait Memory {
-    fn read_bytes(
-        &self,
-        addr: u32,
-        dst: &mut [u8],
-        alignment: u32,
-    ) -> std::result::Result<(), GuestFault>;
-    fn write_bytes(
-        &mut self,
-        addr: u32,
-        src: &[u8],
-        alignment: u32,
-    ) -> std::result::Result<(), GuestFault>;
-    /// Start of a physically contiguous readable span. Flat memory providers
-    /// have identity addresses. A mapped provider must translate aliases.
-    fn physical_read(&self, addr: u32, len: usize) -> Option<u32> {
-        (u64::from(addr).checked_add(len as u64)? <= 1 << 32).then_some(addr)
-    }
-    fn call(&mut self, c: &mut CpuAbi, target: u32, site: u32) -> Result
-    where
-        Self: Sized,
-    {
-        call(c, self, target, site)
-    }
-    fn ret(&self, c: &mut CpuAbi, pop: u32) -> Result
-    where
-        Self: Sized,
-    {
-        ret(self, c, pop)
-    }
-    fn load<const N: usize>(&self, addr: u32) -> std::result::Result<[u8; N], GuestFault> {
-        let mut bytes = [0; N];
-        self.read_bytes(addr, &mut bytes, 1)?;
-        Ok(bytes)
-    }
-    fn u8(&self, a: u32) -> std::result::Result<u8, GuestFault> {
-        Ok(self.load::<1>(a)?[0])
-    }
-    fn u16(&self, a: u32) -> std::result::Result<u16, GuestFault> {
-        Ok(u16::from_le_bytes(self.load(a)?))
-    }
-    fn u32(&self, a: u32) -> std::result::Result<u32, GuestFault> {
-        Ok(u32::from_le_bytes(self.load(a)?))
-    }
-    fn u64(&self, a: u32) -> std::result::Result<u64, GuestFault> {
-        Ok(u64::from_le_bytes(self.load(a)?))
-    }
-    fn u128(&self, a: u32) -> std::result::Result<u128, GuestFault> {
-        Ok(u128::from_le_bytes(self.load(a)?))
-    }
-    fn set_u8(&mut self, a: u32, v: u8) -> std::result::Result<(), GuestFault> {
-        self.write_bytes(a, &[v], 1)
-    }
-    fn set_u16(&mut self, a: u32, v: u16) -> std::result::Result<(), GuestFault> {
-        self.write_bytes(a, &v.to_le_bytes(), 1)
-    }
-    fn set_u32(&mut self, a: u32, v: u32) -> std::result::Result<(), GuestFault> {
-        self.write_bytes(a, &v.to_le_bytes(), 1)
-    }
-    fn set_u64(&mut self, a: u32, v: u64) -> std::result::Result<(), GuestFault> {
-        self.write_bytes(a, &v.to_le_bytes(), 1)
-    }
-}
-
-impl Memory for Guest {
-    fn physical_read(&self, addr: u32, len: usize) -> Option<u32> {
-        plan::SegmentMemory::checked_offset(self, addr, len, runtime::guest::Access::Read, 1)
-    }
-
-    fn read_bytes(
-        &self,
-        a: u32,
-        dst: &mut [u8],
-        alignment: u32,
-    ) -> std::result::Result<(), GuestFault> {
-        Guest::read_bytes(self, a, dst, alignment)
-    }
-    fn write_bytes(
-        &mut self,
-        a: u32,
-        src: &[u8],
-        alignment: u32,
-    ) -> std::result::Result<(), GuestFault> {
-        Guest::write_bytes(self, a, src, alignment)
-    }
-}
-
 fn ret(g: &impl Memory, c: &mut CpuAbi, cleanup: u32) -> Result {
     Ok(TransferAbi::ret({
         let target = pop(c, g)?;
         c.esp = at(c.esp, cleanup);
         target
     }))
-}
-
-pub(crate) fn sub_flags(c: &mut CpuAbi, a: u32, b: u32, width: u32) {
-    let mask = u32::MAX >> (32 - width);
-    let (a, b) = (a & mask, b & mask);
-    let r = a.wrapping_sub(b) & mask;
-    let sign = 1 << (width - 1);
-    let f = (szp(r) & !0x80)
-        | (u32::from(r & sign != 0) << 7)
-        | u32::from(a < b)
-        | ((a ^ b ^ r) & 0x10)
-        | (u32::from((a ^ b) & (a ^ r) & sign != 0) << 11);
-    flags(c, f, STATUS);
 }
 
 fn call(c: &mut CpuAbi, g: &mut impl Memory, target: u32, resume: u32) -> Result {

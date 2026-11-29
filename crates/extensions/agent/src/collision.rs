@@ -5,7 +5,7 @@
 
 use crate::{Access, Agent};
 use agent_proto::collision::{EntryStats, Precision, RayParity, Stats, method};
-use engine::sim_collision::{self as world, Bail, Entry};
+use sim_collision::{self as world, Bail, Entry};
 
 /// Registers `collision.*` on `agent`.
 pub fn install(agent: &Agent) {

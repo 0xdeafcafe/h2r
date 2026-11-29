@@ -379,7 +379,7 @@ impl Portals {
     /// then every block, through `put`. Returns the end address and the
     /// BSP header's address.
     pub fn write(&self, at: u32, mut put: impl FnMut(u32, &[u8])) -> (u32, u32) {
-        use crate::flood::layout::*;
+        use crate::clusters::flood::layout::*;
         let bsp = at + STRUCTURE_BYTES;
         put(at, &[0; STRUCTURE_BYTES as usize]);
         put(bsp, &[0; HEADER_BYTES as usize]);
@@ -567,7 +567,7 @@ impl References {
     /// Write the head table at `heads`, the datum array header at `array`
     /// and the records at `data`. Datum words carry a salt in the high half.
     pub fn write(&self, heads: u32, array: u32, data: u32, mut put: impl FnMut(u32, &[u8])) {
-        use crate::objects::layout::*;
+        use crate::clusters::objects::layout::*;
         let mut index = 0u32;
         put(array, &[0; 0x48]);
         put(array + ELEMENT_SIZE, &Self::SIZE.to_le_bytes());

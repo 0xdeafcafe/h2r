@@ -16,10 +16,10 @@ bodies answer, and their reads are the trap's like any `Guest` access.
 | I | the walk and each terminal's callbacks run in Rust; a callback with no port panics by address |
 | J | commits the result, the flags argument and the mark state |
 
-The adapters live in
-`crates/rewrites/engine/src/sim_collision`, the kernels in
-`crates/rewrites/sim-collision` and the installer in
-`crates/rewrites/sim-bridge/src/sim_native.rs`.
+The kernels and the ABI adapters live in
+`crates/rewrites/sim-collision` (the adapters behind `runtime-glue`, in
+`bsp::abi`, `mopp::abi`, `queries::abi` and `clusters::abi`) and the
+installer in `crates/rewrites/sim-bridge/src/sim_native.rs`.
 [Switch table](../runtime/switches.md) · [Phase 2 design](sim-rewrite-collision.md)
 
 An answering adapter gathers the inputs and checks the writable ranges
@@ -44,6 +44,132 @@ The per-function point, sphere, BSP segment, whole query, ray, visit and
 portal ports serve as differential oracles. The subsystem owns runtime
 dispatch. The hooks that update world caches, subscriptions and
 counters run on the owning executor.
+
+### Register-level ports
+
+These bodies replay the retail function register for register (final flag
+producer per exit, every push and spill) and make each guest call as a
+runner continuation resumed at the retail site after it
+(`sim-bridge/src/collision_ports.rs`; the bodies are
+`sim-collision/src/queries/abi/`). A float environment off the fast path
+is a named `unimplemented!`, not a quiet answer. The cases are in
+`engine/tests/sim_collision_differential/wrappers.rs`.
+
+| Entry | Point | ABI | Body |
+|---|---|---|---|
+| `0x16896f` | `WEAPON_SELECTION_MAP` | `eax` selection; `eax`, `ret` | `selection::map` |
+| `0x16898b` | `WEAPON_SELECTION_INDEX` | `eax` selection; `eax`, `ret` | `selection::index` |
+| `0x168896` | `WEAPON_SLOT_UPDATE` | `ebx` kind; stack: block, flag, slot; `ret 0xc` | `selection::slot` |
+| `0x16b430` | `OBJECT_COLLISION_FLAGS` | `eax` object handle; flags in `eax`, `ret` | `object_flags` |
+| `0x168f40` | `COLLISION_POINT_TEST` | stack: flags, point, ignore A, ignore B; `al`, `ret 0x10` | `point_test` |
+| `0x1691a0` | `COLLISION_PLACEMENT_TEST` | `eax` key, `ebx` result; stack: flags, filter, start, delta; `al`, `ret 0x10` | `placement_test` |
+| `0x169430` | `COLLISION_INSTANCE_QUERY` | `eax` flags, `edi` record; stack: key, start, delta; `al`, `ret 0xc` | `wrappers::instance_query` |
+| `0x1696d0` | `COLLISION_OBJECT_QUERY` | `eax` flags, `edi` record; stack: object, start, delta, ignore A, ignore B; `al`, `ret 0x14` | `wrappers::object_query` |
+| `0x16a040` | `COLLISION_SEGMENT_QUERY` | `eax` start, `ecx` end, `edx` ignore B; stack: flags, ignore A, result; `al`, `ret 0xc` | `wrappers::segment` |
+| `0x16a440` | `COLLISION_VOLUME_QUERY` | stack: flags, centre, radius, three more, result block; `eax`, `ret 0x20` | `volume_query` |
+| `0x16a7c0` | `COLLISION_SEGMENT_CLIP` | `esi` start, `edi` end, `edx` ignore A, `ecx` ignore B; stack: out; `al`, `ret 4` | `wrappers::clip` |
+| `0x16a8e0` | `COLLISION_SPHERE_CONTACT` | stack: flags, point, radius, two more, point out, distance out; `al`, `ret 0x1c`; calls `0x16a440`, `0x2469b0` | `sphere_contact` |
+| `0x11e6f0` | `COLLISION_SPHERE_ROOT` | `eax` centre, `ecx` start, `edx` direction; stack: radius; the root on the x87 stack, `ret 4` | `sphere_root` |
+| `0x11e800` | `COLLISION_RAY_TRIANGLE` | `esi` point, `eax`, `ecx`, `edx` vertices; stack: two weight pointers; `al`, `ret 8`; calls `0x120850` | `ray_triangle` |
+| `0x14a300` | `COLLISION_PLANE_FETCH` | `eax` out, `edx` plane index (bit 15 flips); stack: BSP; `ret 4` | `plane` |
+| `0x14a6d0` | `COLLISION_CONE_FLOOD` | `edx` cluster, `xmm5` scale; stack: point, direction, range, width, capacity, out, count; `ax`, `ret 0x1c` | `cone_flood` |
+| `0x14a8e0` | `COLLISION_MODEL_HIT` | stack: record, render model, hit; `al`, `ret 0xc`; calls `0x12de70`, `0x142700`, `0x1efb40`, `0x1efd80`, `0x23ac30`, `0x11e800` | `model_hit` |
+| `0x211060` | `SLIDE_SWEEP` | `eax` position; stack: ten words (flags, params, output position, velocity, normal and word outputs, two floats, step); `eax`, `ret 0x28`; calls `0x211b70`, `0x211b30`, `0x1697c0`, `0x11bed0`; the x87 `fmul`/`fst`/`fucomip` runs on the lifter's x87 model | `slide_sweep` |
+| `0x212380` | `VARIANT_TEMPLATE` | `ecx` type; stack: unused, name; `eax` slot, `ret 8`; seven templates (types 1, 2, 5, 6, 9, 10, 11; others are named gaps); calls `0x215c00`, `0x1a0180`, `0x3207ed`, `0x19d650`, `0x212ec0`, `0x215e60` | `variant_template` |
+| `0x2116f0` | `OBJECT_COLLECT` | `edx` query; stack: filter, mode, test, out, capacity; `eax`, `ret 0x14`; calls `0xc8a40`, `0x211830`, `0xc8f60` | `object_collect` |
+| `0x2118c0` | `EFFECT_UPDATE` | no arguments; the x87 `fpatan`, `fsqrt`, `fcos`, `fsin` run through `x87::abi` | `effect_update` |
+| `0x211b70` | `EFFECT_OFFSET` | `ax` entry, `edi` out; stack: object, flags; `ret 8`; calls `0x211fd0` | `effect_offset` |
+| `0x212100` | `CURVE_POINT` | `eax`, `edx`, `ecx`, `esi` control points; stack: out, three floats; `ret 0x10` | `curve_point` |
+| `0x212c20` | `VARIANT_FIND` | stack: name, record, handle out; `al`, `ret 0xc`; calls the stack probe `0x320560`, `0x215900`, `0x215b50`, `0x320e4c`, `0x212bc0`, `0x1a0180`, `0x3207ed` | `variant_find` |
+| `0x212f40` | `VARIANT_DEFAULTS` | `esi` record, `edi` kind (28-arm jump table at `0x213308`); calls `0x19d220`, `0x3207ed`, `0xbfe20` | `variant_defaults` |
+
+`effect_update` takes its `fpatan`, `fsin`, `fcos` and `fsqrt` from the
+lifter's x87 crate, which does not claim them correctly rounded
+(`x87::TRANSCENDENTAL_IS_CORRECTLY_ROUNDED`); `sim_core::det::X87` has
+`sqrt` only. The object, effect and variant bodies sit in this address
+range but are not collision proper.
+
+`0x1691a0` is the placement test the instance trace runs in Rust
+(`instance::placement`); the port answers its guest entry. `0x168896`,
+`0x16896f` and `0x16898b` are weapon-slot code that sits in this address
+range; the first-person update reaches them as guest calls. `0x16a440`
+replays the stack probe `0x320560` inline and widens its radius on the
+x87 stack (`fld`, `fadd`, `fstp`) under the guest's control word. The
+sphere contact query `0x16a8e0` (`sphere_contact`) replays its `0xb964`
+byte frame behind the same probe, one read per page. Its volume query
+call and three calls of the contact helper `0x2469b0` are call transfers
+resumed at the retail sites after each. SSE runs under the guest's MXCSR
+and the x87 sequences (`fabs`, `fcomip`, `fsqrt`, `fst`) on the guest's
+x87 state. Its `idiv` leaves EFLAGS undefined, and every exit's last flag
+producer is the epilogue's `add esp`.
+
+### Structure location helpers
+
+The helpers beside `COLLISION_LOCATION` are register-exact bodies in
+`sim-collision/src/clusters/abi/locations.rs`, installed by
+`sim-bridge/src/collision_locations.rs`; their cases are in
+`engine/tests/sim_collision_differential/locations.rs`.
+
+| Entry | Point | ABI | Body |
+|---|---|---|---|
+| `0x11be50` | `STRUCTURE_BSP_RESET` | `0x122af0`, then the published pointers clear | `structure_reset` |
+| `0x11be90` | `COLLISION_LOCATION_FROM_LEAF` | `eax` out, `ecx` leaf | `location_from_leaf` |
+| `0x11bf30` | `LOCATION_CLUSTER_TAG_BIT` | `eax` location; `al` | `cluster_tag_bit` |
+| `0x11bf90` | `COLLISION_POINT_RAISE_TO_LEAF` | `edx` point; `al`; calls `0x14a280` | `point_raise` |
+| `0x11bff0` | `COLLISION_LEAF_CLUSTER` | `eax` leaf; `eax` | `leaf_cluster` |
+| `0x11c010` | `COLLISION_CLUSTER_MATRIX_BIT` | `ecx` column; stack: row; `al`, `ret 4` | `cluster_matrix_bit` |
+| `0x11c050` | `LOCATION_CLUSTER_BIT_A` | `eax` location; `al` | `location_bit_a` |
+| `0x11c080` | `LOCATION_CLUSTER_BIT_B` | `eax` location; `al` | `location_bit_b` |
+| `0x11c0b0` | `COLLISION_NAME_INDEX` | `ecx` block; stack: name; `eax`, `ret 4` | `name_index` |
+| `0x11c120` | `LOCATION_PLANE_TEST` | `ecx` location, `edi` point; stack: out; `al`, `ret 4` | `plane_test` |
+| `0x11c380` | `STRUCTURE_PLACEMENT_APPLY` | `eax` index, `ebx` destination; `al`; calls `0x16da90`, `0x1420f0`, `0x142a60` | `placement_apply` |
+
+### Light cluster lists and animation records
+
+The lists that record which clusters a light touches, and the animation
+manager's two block initialisers, are register-exact bodies in
+`sim-collision/src/clusters/abi/light_lists.rs` and `anim_records.rs`,
+installed by `sim-bridge/src/collision_light_lists.rs`; their cases are in
+`engine/tests/sim_collision_differential/light_lists.rs` and
+`anim_records.rs`. A list record holds the cluster head table (`+0`), the
+cell array (`+4`) and the reference array (`+8`).
+
+The datum array's
+allocate `0x16b840` and free `0x16ba40`, the cluster queries `0x14a550` and
+`0x14a5b0` and the visitor `0x2962e0` run as guest code between the
+segments. The two initialisers are not collision code; they sit here because
+the register-level ABI layer does. The sphere flood branch of `0x1cac60`
+has no differential case.
+
+| Entry | Point | ABI | Body |
+|---|---|---|---|
+| `0x1cac60` | `LIGHT_LIST_ADD` | `eax` cluster set or null; nine stack words; `ret 36` | `light_lists::add` |
+| `0x1cadf0` | `LIGHT_LIST_WALK` | `edi` lists, `eax` first; two stack words; `ret 8` | `light_lists::walk` |
+| `0x1cae40` | `LIGHT_LIST_REMOVE` | `edi` lists; light, head cell; `ret 8` | `light_lists::remove` |
+| `0x1caed0` | `ANIMATION_RECORDS_INIT` | `eax` block; tail-calls `0x1cafc0` | `anim_records::records` |
+| `0x1cafc0` | `ANIMATION_RECORD_INIT` | `eax` block | `anim_records::record` |
+
+### Reference lists and the volume walk
+
+The collision reference lists (`[0x4f55d8]` the heads' datum array,
+`[0x4f55d4]` the node pool) and the plane-tree walk beside them are
+register-exact bodies in `sim-collision/src/clusters/abi/lists.rs` and
+`volume_walk.rs`, installed by `sim-bridge/src/collision_lists.rs`; their
+cases are in `engine/tests/sim_collision_differential/lists.rs`. The pool,
+array and manager callees run as guest code between the segments; `0x1dee80`
+runs inline from its two callers with the return address pushed and popped.
+
+| Entry | Point | ABI | Body |
+|---|---|---|---|
+| `0x1de220` | `COLLISION_VOLUME_WALK` | stack: context, node; `ret 8`; calls itself and `0x1de2c0` | `volume_walk` |
+| `0x1ded00` | `COLLISION_LIST_INIT` | none; allocates through the manager's vtable | `lists::init` |
+| `0x1ded60` | `COLLISION_LIST_RESET` | none; calls `0x16b840`, `0x1deed0` | `lists::reset` |
+| `0x1dedb0` | `COLLISION_LIST_PUSH` | `eax` head; stack: value; `ret 4` | `lists::push_front` |
+| `0x1dee00` | `COLLISION_LIST_REMOVE` | `eax` head, `ecx` value; `al` | `lists::remove` |
+| `0x1dee50` | `COLLISION_LIST_FIRST` | `eax` out, `ecx` node; `eax` | `lists::first` |
+| `0x1dee80` | `COLLISION_LIST_NEXT` | `ebx` cursor; `eax` | `lists::next` |
+| `0x1deed0` | `COLLISION_LIST_PRUNE` | none | `lists::prune` |
+| `0x1defb0` | `COLLISION_LIST_COUNT` | `eax` head; `ax` | `lists::count` |
 
 ### Entry B
 
@@ -308,7 +434,7 @@ paths.
 |---|---|
 | C or D unsplit walk, no surface lookup | every register and stack write replayed; a direct D leaf keeps the incoming XMM values |
 | C or D crossing planes, no surface lookup | the [crossing exit](#crossing-exits) |
-| C or D reaching the matcher | AL, R, D's context, PE and the epilogue's flags (`engine::sim_collision::commit`); ECX, EDX and XMM0–7 keep their entry values, not the matcher's scratch the callers above could forward |
+| C or D reaching the matcher | AL, R, D's context, PE and the epilogue's flags (`sim_collision::bsp::abi::commit`); ECX, EDX and XMM0–7 keep their entry values, not the matcher's scratch the callers above could forward |
 | G contested, E populated | their outputs the same way, without the scratch state |
 
 A/B have no caller-liveness prerequisite.
@@ -328,7 +454,7 @@ A crossing exit is a C or D walk that splits at one or more planes and
 reaches every leaf without the reference matcher. Every such walk misses.
 The kernel records the guest's steps in order
 (`sim_collision::bsp::segment::Step`). The adapter
-(`crates/rewrites/engine/src/sim_collision/crossing.rs`) replays them over
+(`crates/rewrites/sim-collision/src/bsp/abi/crossing.rs`) replays them over
 the instruction sequence of `0x1de630` and `0x1de6d0` and rebuilds:
 
 | State | Source in the replay |

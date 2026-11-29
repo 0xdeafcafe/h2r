@@ -2246,7 +2246,7 @@ fn pick(x: u32, from: &[u32]) -> u32 {
 
 /// A random world; returns the player slot the scan is called with.
 fn objects_world(m: &mut FlatMemory, r: &mut sim_collision::synth::Rng) -> u32 {
-    use engine::sim_collision::layout;
+    use sim_collision::layout;
     use sim_collision::synth::{self, Reference, References};
     m.bytes[layout::OBJECT_MARKS as usize..][..4 * layout::OBJECT_MARK_SLOTS as usize].fill(0);
     m.bytes[layout::CLUSTER_MARKS as usize..][..4 * 512].fill(0);

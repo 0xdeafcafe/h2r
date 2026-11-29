@@ -10,7 +10,7 @@ const BOUNDARIES: u32 = TOPOLOGY + 0x400;
 const MATERIALS: u32 = TOPOLOGY + 0x800;
 const HANDLE: u32 = 0x1234_0005;
 
-fn fixture(image: &[u8], wall: bool, flags: u32, epoch: u32) -> Ram<'_> {
+pub(super) fn fixture(image: &[u8], wall: bool, flags: u32, epoch: u32) -> Ram<'_> {
     let mut m = fresh(image);
     let mut b = Builder::default();
     b.planes.push([1.0, 0.0, 0.0, 0.0]);
@@ -209,7 +209,7 @@ fn query_reaches_model_and_instance_walks_and_compares_their_marks() {
                         super::instance::populate_instance_cluster(&mut m, 2.);
                         put_vector(&mut m, START, [3., 3., 2.]);
                         put_vector(&mut m, DELTA, [0., 4., 0.]);
-                        (3, engine::sim_collision::instance::MARK_BASE)
+                        (3, adapter::instance::MARK_BASE)
                     };
                     let cpu = CpuAbi {
                         esp: STACK,

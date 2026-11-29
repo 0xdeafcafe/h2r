@@ -160,10 +160,10 @@ const BSP_SIZE: u32 = 4;
 const BSP_VIRTUAL_BASE: u32 = 8;
 
 /// The loaded structure BSP's index in the scenario's block (`-1` before
-/// one loads; `engine::sim_collision::layout::BSP_INDEX`): the one BSP
+/// one loads; `sim_collision::layout::BSP_INDEX`): the one BSP
 /// whose region is in guest memory. `None` when it can't be read.
 pub fn loaded_bsp(g: &Guest) -> Option<i16> {
-    g.u16(engine::sim_collision::layout::BSP_INDEX).ok().map(|v| v as i16)
+    g.u16(sim_collision::layout::BSP_INDEX).ok().map(|v| v as i16)
 }
 
 /// A raw write's or eviction's owner, by datum.

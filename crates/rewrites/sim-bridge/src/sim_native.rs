@@ -1,7 +1,7 @@
 //! Independently selectable simulation replacements for the base Xbox image.
 use hooks::{BuildError, Builder, Feature, Manifest, SnapshotPolicy};
 use engine::sim_anim::manager;
-use engine::sim_collision::{Bail, Entry};
+use sim_collision::{Bail, Entry};
 use guest_layout::points;
 use engine::sim_native as sim;
 use runtime::{CpuAbi, ExecCtx, Guest, GuestFault, TransferAbi};
@@ -126,7 +126,7 @@ impl Feature for SimNative {
         // invalidate them.
         b.snapshot(SnapshotPolicy::section(Vec::new, move |_, _| {
             engine::sim_anim::invalidate();
-            engine::sim_collision::invalidate();
+            sim_collision::invalidate();
             Ok(())
         }));
         Ok(())
@@ -445,39 +445,39 @@ pub const COLLISION: &str = "sim.native.collision";
 type CollisionBody = fn(
     &mut CpuAbi,
     &mut Guest,
-    &engine::sim_collision::CollisionWorld,
+    &sim_collision::CollisionWorld,
 ) -> Result<Option<TransferAbi>, GuestFault>;
 
 const COLLISION_ENTRIES: [(&points::Point, Entry, CollisionBody); 9] = [
     (
         &points::COLLISION_POINT_TO_LEAF,
         Entry::PointToLeaf,
-        engine::sim_collision::point_to_leaf,
+        sim_collision::bsp::abi::point_to_leaf,
     ),
     (
         &points::COLLISION_LOCATION,
         Entry::Location,
-        engine::sim_collision::location,
+        sim_collision::bsp::abi::location,
     ),
     (
         &points::COLLISION_VECTOR_TEST,
         Entry::VectorTest,
-        engine::sim_collision::vector_parity::dispatch_vector,
+        sim_collision::bsp::abi::parity::dispatch_vector,
     ),
     (
         &points::COLLISION_BSP_SEGMENT,
         Entry::VectorContext,
-        engine::sim_collision::vector_parity::dispatch_context,
+        sim_collision::bsp::abi::parity::dispatch_context,
     ),
     (
         &points::COLLISION_INSTANCE_TRACE,
         Entry::InstanceTrace,
-        engine::sim_collision::instance::trace,
+        sim_collision::queries::abi::trace,
     ),
     (
         &points::COLLISION_MOPP_BOX,
         Entry::MoppBox,
-        engine::sim_collision::mopp_box,
+        sim_collision::mopp::abi::mopp_box,
     ),
     (
         &points::COLLISION_CLUSTER_FLOOD,
@@ -487,12 +487,12 @@ const COLLISION_ENTRIES: [(&points::Point, Entry, CollisionBody); 9] = [
     (
         &points::SIM_COLLISION_QUERY,
         Entry::Query,
-        engine::sim_collision::query::query,
+        sim_collision::queries::abi::query::query,
     ),
     (
         &points::COLLISION_GEOMETRY_TEST,
         Entry::ObjectSphere,
-        engine::sim_collision::object_sphere_pretest,
+        sim_collision::queries::abi::object_sphere_pretest,
     ),
 ];
 
@@ -500,9 +500,9 @@ const COLLISION_ENTRIES: [(&points::Point, Entry, CollisionBody); 9] = [
 fn cluster_flood(
     c: &mut CpuAbi,
     g: &mut Guest,
-    world: &engine::sim_collision::CollisionWorld,
+    world: &sim_collision::CollisionWorld,
 ) -> Result<Option<TransferAbi>, GuestFault> {
-    engine::sim_collision::spatial::dispatch(Entry::ClusterFlood, c, g, world)
+    sim_collision::clusters::abi::spatial::dispatch(Entry::ClusterFlood, c, g, world)
 }
 
 /// Entries an image's plan may lack.
@@ -534,7 +534,7 @@ fn collision_unhandled(entry: Entry, why: Bail, cpu: &CpuAbi) -> ! {
         )
     }
     if why == Bail::Data
-        && let Some(cause) = engine::sim_collision::take_data_cause()
+        && let Some(cause) = sim_collision::take_data_cause()
     {
         unimplemented!("collision: {}: data ({cause})", entry.name())
     }
@@ -544,25 +544,46 @@ fn collision_unhandled(entry: Entry, why: Bail, cpu: &CpuAbi) -> ! {
 fn install_collision(b: &mut Builder) {
     // The MOPP ray's body runs its callbacks in Rust; no arm runs the guest.
     b.raw().implement(&points::COLLISION_MOPP_RAY, COLLISION, mopp_ray).optional().replaces_guest();
+    // The MOPP box walk's low-side calls and the array's grow run through
+    // runner continuations; the walk answers every caller.
+    b.calls_guest_at(0x002d_91d0, "hk-array-grow");
+    b.raw()
+        .implement(&points::SIM_MOPP_BOX, COLLISION, mopp_box_walk)
+        .optional()
+        .replaces_guest();
+    // BSP_SWITCH's listener callbacks and direct callouts run through
+    // runner continuations (docs/engine/collision-queries.md).
+    b.calls_guest(&points::STRUCTURE_BSP_DEACTIVATE);
+    b.calls_guest(&points::STRUCTURE_BSP_ACTIVATE);
+    b.calls_guest_at(0x0012_2bc0, "structure-bsp-unload");
+    b.calls_guest_at(0x0012_2b40, "structure-bsp-load");
+    b.calls_guest_at(0x0016_e2c0, "structure-bsp-tag-reference");
+    b.raw()
+        .implement(&points::BSP_SWITCH, COLLISION, bsp_switch)
+        .optional()
+        .replaces_guest();
+    // The float MOPP ray interpreter, answering every caller.
+    crate::collision_ray_walk::install(b);
+    install_thunks(b);
     for (point, entry, body) in COLLISION_ENTRIES {
         let hook = b.raw()
             .implement(point, COLLISION, move |cpu, ctx, addr| {
                 if addr != point.base {
                     unimplemented!("collision: {}: entered at {addr:#x}, not {:#x}", entry.name(), point.base);
                 }
-                let world: &'static engine::sim_collision::CollisionWorld = &engine::sim_collision::WORLD;
+                let world: &'static sim_collision::CollisionWorld = &sim_collision::WORLD;
                 world.observe_environment(entry, cpu.mxcsr, cpu.x87.control);
                 let mut mem = ctx.memory();
                 if !sim::supported(cpu) {
                     world.record::<()>(entry, &Err(Bail::Env));
                     collision_unhandled(entry, Bail::Env, cpu);
                 }
-                let _ = engine::sim_collision::take_bail();
+                let _ = sim_collision::take_bail();
                 if let Some(transfer) = body(cpu, &mut mem, world)? {
                     return Ok(transfer);
                 }
                 // A body that does not answer has recorded why.
-                match engine::sim_collision::take_bail() {
+                match sim_collision::take_bail() {
                     Some((_, why)) => collision_unhandled(entry, why, cpu),
                     None => unimplemented!("collision: {}: declined with no cause", entry.name()),
                 }
@@ -576,16 +597,106 @@ fn install_collision(b: &mut Builder) {
     }
     for (point, label) in COLLISION_INVALIDATE {
         b.raw()
-            .observe_before(point, label, |_| engine::sim_collision::invalidate());
+            .observe_before(point, label, |_| sim_collision::invalidate());
     }
+    crate::collision_ports::install(b);
+    crate::collision_sweep_ports::install(b);
+    crate::collision_lists::install(b);
+    crate::collision_locations::install(b);
+    crate::collision_light_lists::install(b);
+    crate::collision_geometry::install(b);
+    crate::collision_object_ports::install(b);
+    crate::display_layout_ports::install(b);
+}
+
+/// `BSP_SWITCH` `0x11c1b0`: the structure switch and its listener loop,
+/// with each callout finished through a runner continuation
+/// ([`sim_collision::clusters::abi::bsp_switch::run`]).
+fn bsp_switch(cpu: &mut CpuAbi, ctx: &mut ExecCtx, pc: u32) -> Result<TransferAbi, GuestFault> {
+    let transfer = {
+        let mut mem = ctx.memory();
+        sim_collision::clusters::abi::bsp_switch::run(cpu, &mut mem, pc)?
+    };
+    crate::port_callout::finish(
+        cpu,
+        ctx,
+        transfer,
+        sim_collision::clusters::abi::bsp_switch::SITES,
+        "BSP_SWITCH",
+        move |cpu, ctx, site| bsp_switch(cpu, ctx, site),
+    )
+}
+
+/// The small family bodies of `sim_collision::clusters::abi::thunks`: each a
+/// register-exact replay with its guest calls as runner continuations.
+fn install_thunks(b: &mut Builder) {
+    use sim_collision::clusters::abi::thunks as t;
+    for (target, name) in [
+        (0x0028_fc50, "object-state-zero-a"),
+        (0x0029_5210, "object-state-one-a"),
+        (0x0028_fd00, "object-state-zero-b"),
+        (0x0029_52e0, "object-state-one-b"),
+        (0x0029_0190, "object-state-zero-c"),
+        (0x0028_fe50, "object-state-zero-d"),
+        (0x0021_61d0, "variant-validate"),
+        (0x0019_d650, "variant-recheck"),
+        (0x0021_6240, "variant-store"),
+        (0x0021_73d0, "variant-load-store"),
+        (0x002d_67c7, "handle-close"),
+        (0x0024_6c60, "collision-model-bsp-physics"),
+    ] {
+        b.calls_guest_at(target, name);
+    }
+    use sim_collision::clusters::abi::model_postprocess;
+    macro_rules! thunk {
+        ($point:ident, $($module:ident)::+, $name:literal) => {{
+            fn body(cpu: &mut CpuAbi, ctx: &mut ExecCtx, pc: u32) -> Result<TransferAbi, GuestFault> {
+                let transfer = {
+                    let mut mem = ctx.memory();
+                    $($module)::+::run(cpu, &mut mem, pc)?
+                };
+                crate::port_callout::finish(cpu, ctx, transfer, $($module)::+::SITES, $name, |cpu, ctx, site| body(cpu, ctx, site))
+            }
+            b.raw().implement(&points::$point, COLLISION, body).optional().replaces_guest();
+        }};
+    }
+    thunk!(OBJECT_STATE_THUNK_A, t::object_a, "OBJECT_STATE_THUNK_A");
+    thunk!(OBJECT_STATE_THUNK_B, t::object_b, "OBJECT_STATE_THUNK_B");
+    thunk!(OBJECT_STATE_THUNK_C, t::object_c, "OBJECT_STATE_THUNK_C");
+    thunk!(OBJECT_STATE_THUNK_D, t::object_d, "OBJECT_STATE_THUNK_D");
+    thunk!(VARIANT_CHECK, t::variant_check, "VARIANT_CHECK");
+    thunk!(VARIANT_SAVE, t::variant_save, "VARIANT_SAVE");
+    thunk!(VARIANT_LOAD, t::variant_load, "VARIANT_LOAD");
+    thunk!(HANDLE_CLOSE, t::handle_close, "HANDLE_CLOSE");
+    thunk!(COLLISION_MODEL_POSTPROCESS, model_postprocess, "COLLISION_MODEL_POSTPROCESS");
+    thunk!(OBJECT_FILTER, t::object_filter, "OBJECT_FILTER");
+    thunk!(RECORD_FLAGS_CLEAR, t::flag_clear, "RECORD_FLAGS_CLEAR");
+}
+
+/// `SIM_MOPP_BOX` `0x2ff8b0`: the integer box interpreter and its array
+/// grow, finished through runner continuations
+/// ([`sim_collision::mopp::abi::walk_box::run`]).
+fn mopp_box_walk(cpu: &mut CpuAbi, ctx: &mut ExecCtx, pc: u32) -> Result<TransferAbi, GuestFault> {
+    let transfer = {
+        let mut mem = ctx.memory();
+        sim_collision::mopp::abi::walk_box::run(cpu, &mut mem, &sim_collision::WORLD, pc)?
+    };
+    crate::port_callout::finish(
+        cpu,
+        ctx,
+        transfer,
+        sim_collision::mopp::abi::walk_box::SITES,
+        "SIM_MOPP_BOX",
+        move |cpu, ctx, site| mopp_box_walk(cpu, ctx, site),
+    )
 }
 
 /// Entry I, `0x301800`: the walk and every terminal's callbacks in Rust
-/// ([`engine::sim_collision::mopp_ray::CollectorCast::run`]), then `ret 0x14`
+/// ([`sim_collision::mopp::abi::CollectorCast::run`]), then `ret 0x14`
 /// with the caller's callee-saved registers. It makes no guest call: a
 /// callback with no port is `unimplemented!` naming its address.
 fn mopp_ray(cpu: &mut CpuAbi, ctx: &mut ExecCtx, addr: u32) -> Result<TransferAbi, GuestFault> {
-    use engine::sim_collision::{WORLD, mopp_ray::CollectorCast};
+    use sim_collision::{WORLD, mopp::abi::CollectorCast};
     if addr != points::COLLISION_MOPP_RAY.base {
         unimplemented!("collision: mopp_ray: entered at {addr:#x}");
     }
@@ -952,7 +1063,7 @@ mod tests {
             ..CpuAbi::default()
         };
         cpu.x87.control = 0x017f; // Reserved PC; rejected before any memory access.
-        let before = engine::sim_collision::stats();
+        let before = sim_collision::stats();
         let entries = COLLISION_ENTRIES
             .iter()
             .map(|&(point, entry, _)| (point, entry))
@@ -972,7 +1083,7 @@ mod tests {
                 "{message}"
             );
         }
-        let after = engine::sim_collision::stats();
+        let after = sim_collision::stats();
         for (_, entry) in entries {
             let old = &before.entries[entry as usize];
             let new = &after.entries[entry as usize];

@@ -4,7 +4,8 @@ use std::sync::Arc;
 
 use agent_proto::collision::{TraceLocation, TraceParams, TraceResult, method};
 use agent_proto::{Boundary, RpcError, code};
-use engine::sim_collision::{Bail, CollisionWorld, EPOCH, query};
+use sim_collision::queries::abi::query;
+use sim_collision::{Bail, CollisionWorld, EPOCH};
 use runtime::Runtime;
 use serde_json::Value;
 
@@ -82,7 +83,7 @@ pub fn install(agent: &Agent, runtime: &Arc<Runtime>) {
 mod tests {
     use super::*;
     use crate::{GameStatus, Reader};
-    use engine::sim_collision::layout;
+    use sim_collision::layout;
     use runtime::{Dispatch, Guest, guest::Permissions};
     use serde_json::json;
     use tags::collision::{Bsp, Child, Leaf, Node3d, Plane};

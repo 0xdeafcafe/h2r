@@ -25,6 +25,8 @@ use sim_core::lanes::compared1;
 use std::cmp::Ordering;
 use std::sync::RwLock;
 
+#[cfg(feature = "runtime-glue")]
+pub mod abi;
 pub mod point;
 mod ring;
 pub mod segment;

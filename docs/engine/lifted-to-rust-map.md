@@ -75,7 +75,11 @@ inside the group (vtables and callback tables).
 
 Left out so far, by group: sound 98 ranges (26 KB), render 21, players 18,
 AI 13, shell 11, D3D8 8, game 6. Sound is the only group whose pruning
-matches its port.
+matches its port. Collision's 66 entries are all answered and marked:
+91 of its 103 functions (29.6 KB) leave the lift, with the two MOPP walks
+(4.7 KB, under Havok); 12 functions (4.6 KB) stay as conservative roots
+(six vtable words, two gap-scan entries inside replaced bodies and their
+four edges).
 
 ### The target tree
 

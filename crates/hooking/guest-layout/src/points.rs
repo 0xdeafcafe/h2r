@@ -391,6 +391,38 @@ points! { ALL;
     COLLISION_CLUSTER_FLOOD @ 0x0014_a5b0: [fn(cluster: stack 0, center: stack 1, radius: stack 2, capacity: stack 3, out: stack 4) -> eax ret 20], Hot; "docs/engine/collision-queries.md";
     /// Location of a point in the structure BSP: leaf, cluster, BSP index.
     COLLISION_LOCATION @ 0x0011_bed0: [fn(point: edx, out: esi) ret 0], Hot; "docs/engine/collision-queries.md";
+    /// Clears the structure BSP's published pointers and the active index after `0x122af0`.
+    STRUCTURE_BSP_RESET @ 0x0011_be50: [fn() ret 0], Optional; "docs/engine/collision-queries.md";
+    /// Fills the location record `out` from a leaf: the leaf, its cluster word and the BSP index.
+    COLLISION_LOCATION_FROM_LEAF @ 0x0011_be90: [fn(out: eax, leaf: ecx) ret 0], Optional; "docs/engine/collision-queries.md";
+    /// Bit 0 of the first byte of the tag a location's cluster references (0 when it has none).
+    LOCATION_CLUSTER_TAG_BIT @ 0x0011_bf30: [fn(location: eax) -> al ret 0], Optional; "docs/engine/collision-queries.md";
+    /// Walks the structure BSP from the point in EDX, raising its z by a step per miss up to 150 times; AL is 1 when the first walk hit a leaf.
+    COLLISION_POINT_RAISE_TO_LEAF @ 0x0011_bf90: [fn(point: edx) -> al ret 0], Optional; "docs/engine/collision-queries.md";
+    /// The cluster word of a leaf (`-1` stays `-1`).
+    COLLISION_LEAF_CLUSTER @ 0x0011_bff0: [fn(leaf: eax) -> eax ret 0], Optional; "docs/engine/collision-queries.md";
+    /// One bit of the structure's cluster bit matrix: row `row`, column CX.
+    COLLISION_CLUSTER_MATRIX_BIT @ 0x0011_c010: [fn(column: ecx, row: stack 0) -> al ret 4], Optional; "docs/engine/collision-queries.md";
+    /// Whether the location's cluster is set in the game globals' first cluster bit set.
+    LOCATION_CLUSTER_BIT_A @ 0x0011_c050: [fn(location: eax) -> al ret 0], Optional; "docs/engine/collision-queries.md";
+    /// Whether the location's cluster is set in the game globals' second cluster bit set.
+    LOCATION_CLUSTER_BIT_B @ 0x0011_c080: [fn(location: eax) -> al ret 0], Optional; "docs/engine/collision-queries.md";
+    /// The index of the 36-byte record whose name equals the string, or `-1`.
+    COLLISION_NAME_INDEX @ 0x0011_c0b0: [fn(block: ecx, name: stack 0) -> eax ret 4], Optional; "docs/engine/collision-queries.md";
+    /// Whether the point lies behind the plane the location's cluster names; stores the plane's second word to `out` when it does.
+    LOCATION_PLANE_TEST @ 0x0011_c120: [fn(location: ecx, point: edi, out: stack 0) -> al ret 4], Optional; "docs/engine/collision-queries.md";
+    /// Applies a structure placement record's frame to an object's marker, composing the transform into EBX's destination.
+    STRUCTURE_PLACEMENT_APPLY @ 0x0011_c380: [fn(index: eax, transform: ebx) -> al ret 0], Optional; "docs/engine/collision-queries.md";
+    /// Adds a light to the clusters a cluster set (or, when the set is null, a sphere) reaches: up to 256 element and cell pairs, and the overflow byte.
+    LIGHT_LIST_ADD @ 0x001c_ac60: [fn(clusters: eax, lists: stack 0, light: stack 1, head: stack 2, centre: stack 3, radius: stack 4, sphere: stack 5, length: stack 6, record: stack 7, overflow: stack 8) ret 36], Optional; "docs/engine/collision-queries.md";
+    /// Calls the list visitor for each element of a light's chain.
+    LIGHT_LIST_WALK @ 0x001c_adf0: [fn(lists: edi, first: eax, a: stack 0, b: stack 1) ret 8], Optional; "docs/engine/collision-queries.md";
+    /// Frees a light's elements and their cluster cells, then clears its head.
+    LIGHT_LIST_REMOVE @ 0x001c_ae40: [fn(lists: edi, light: stack 0, head: stack 1) ret 8], Optional; "docs/engine/collision-queries.md";
+    /// Initialises the animation manager's block (four channels and the tail), then runs the tail initialiser.
+    ANIMATION_RECORDS_INIT @ 0x001c_aed0: [fn(block: eax) ret 0], Optional; "docs/engine/collision-queries.md";
+    /// Initialises the animation manager block's channel records and tail.
+    ANIMATION_RECORD_INIT @ 0x001c_afc0: [fn(block: eax) ret 0], Optional; "docs/engine/collision-queries.md";
     SIM_COLLISION_QUERY @ 0x0016_97c0: [fn(flags: stack 0, start: stack 1, delta: stack 2, ignore_a: stack 3, ignore_b: stack 4, out: stack 5) -> al ret 24], Hot; "docs/perf/sim-budget.md";
     BASE_OBJECT_IMPORT @ 0x000b_cc20: [fn(object: stack 0, name: stack 1, value: stack 2, active: stack 3) -> al ret 16], Hot; "docs/perf/sim-budget.md";
     /// The integer MOPP box query: setup, then the interpreter below.
@@ -419,6 +451,40 @@ points! { ALL;
     ANIM_ADDITIVE_NODES @ 0x0028_0ac0: [fn() ret 0], Hot; "docs/perf/sim-budget.md";
     COLLISION_POINT_TO_LEAF @ 0x0014_a280: [fn(node: eax, bsp: ecx, point: edx) -> eax ret 0], Hot; "docs/perf/sim-budget.md";
     COLLISION_GEOMETRY_TEST @ 0x0011_e5e0: [fn(origin: eax, center: ecx, direction: edx, radius: stack 0) -> al ret 4], Hot; "docs/perf/sim-budget.md";
+    /// The weapon selection the block keeps: mode 2 maps 0 to 2 and 1 to 3.
+    WEAPON_SELECTION_MAP @ 0x0016_896f: [fn(selected: eax) -> eax ret 0], Optional; "docs/engine/collision-queries.md";
+    /// The inverse of [`WEAPON_SELECTION_MAP`]: the weapon-entry index of a selection.
+    WEAPON_SELECTION_INDEX @ 0x0016_898b: [fn(selection: eax) -> eax ret 0], Optional; "docs/engine/collision-queries.md";
+    /// Refresh one weapon slot of a user's block for a slot kind.
+    WEAPON_SLOT_UPDATE @ 0x0016_8896: [fn(kind: ebx, block: stack 0, flag: stack 1, slot: stack 2) ret 12], Optional; "docs/engine/collision-queries.md";
+    /// The collision filter flags of an object, from its type data.
+    OBJECT_COLLISION_FLAGS @ 0x0016_b430: [fn(object: eax) -> eax ret 0], Optional; "docs/engine/collision-queries.md";
+    /// The segment query from `start` to `end`: the delta is built on the stack.
+    COLLISION_SEGMENT_QUERY @ 0x0016_a040: [fn(start: eax, end: ecx, ignore_b: edx, flags: stack 0, ignore_a: stack 1, out: stack 2) -> al ret 12], Optional; "docs/engine/collision-queries.md";
+    /// The segment query from `start` to `end` with the end clipped back to the hit.
+    COLLISION_SEGMENT_CLIP @ 0x0016_a7c0: [fn(start: esi, end: edi, ignore_a: edx, ignore_b: ecx, out: stack 0) -> al ret 4], Optional; "docs/engine/collision-queries.md";
+    /// One instance placement's result record: reset, placement test, location.
+    COLLISION_INSTANCE_QUERY @ 0x0016_9430: [fn(flags: eax, record: edi, key: stack 0, start: stack 1, delta: stack 2) -> al ret 12], Optional; "docs/engine/collision-queries.md";
+    /// One instance placement's hit test: the definition filter, the sphere pretest, the segment in the definition frame and its BSP vector test.
+    COLLISION_PLACEMENT_TEST @ 0x0016_91a0: [fn(key: eax, result: ebx, flags: stack 0, filter: stack 1, start: stack 2, delta: stack 3) -> al ret 16], Optional; "docs/engine/collision-queries.md";
+    /// Whether a point is blocked: the structure leaf's cluster test, its object lists and the object walk.
+    COLLISION_POINT_TEST @ 0x0016_8f40: [fn(flags: stack 0, point: stack 1, ignore_a: stack 2, ignore_b: stack 3) -> al ret 16], Optional; "docs/engine/collision-queries.md";
+    /// The volume query over the structure clusters a sphere reaches and the instances and objects in them; AL (EAX) says whether the result block was set.
+    COLLISION_VOLUME_QUERY @ 0x0016_a440: [fn(flags: stack 0, center: stack 1, radius: stack 2, a3: stack 3, a4: stack 4, a5: stack 5, a6: stack 6, out: stack 7) -> eax ret 32], Optional; "docs/engine/collision-queries.md";
+    /// The sphere contact query: the volume query's records walked for the contact points of a sphere, their average into the point out and the nearest distance into the distance out; AL says whether a contact was found.
+    COLLISION_SPHERE_CONTACT @ 0x0016_a8e0: [fn(flags: stack 0, center: stack 1, radius: stack 2, a3: stack 3, a4: stack 4, point_out: stack 5, distance_out: stack 6) -> al ret 28], Optional; "docs/engine/collision-queries.md";
+    /// An object's result record: reset, object test, location.
+    COLLISION_OBJECT_QUERY @ 0x0016_96d0: [fn(flags: eax, record: edi, object: stack 0, start: stack 1, delta: stack 2, ignore_a: stack 3, ignore_b: stack 4) -> al ret 20], Optional; "docs/engine/collision-queries.md";
+    /// A collision-BSP plane by index (bit 15 flips it) copied to a 16-byte buffer.
+    COLLISION_PLANE_FETCH @ 0x0014_a300: [fn(out: eax, plane: edx, bsp: stack 0) ret 4], Optional; "docs/engine/collision-queries.md";
+    /// The parameter where a segment first meets a sphere, on the x87 stack.
+    COLLISION_SPHERE_ROOT @ 0x0011_e6f0: [fn(center: eax, start: ecx, direction: edx, radius: stack 0) ret 4], Optional; "docs/engine/collision-queries.md";
+    /// Whether a point lies on a triangle, and its two weights.
+    COLLISION_RAY_TRIANGLE @ 0x0011_e800: [fn(point: esi, v0: eax, v1: ecx, v2: edx, weight_a: stack 0, weight_b: stack 1) -> al ret 8], Optional; "docs/engine/collision-queries.md";
+    /// The cluster flood for a cone: listed clusters up to the capacity, the count in `ax`.
+    COLLISION_CONE_FLOOD @ 0x0014_a6d0: [fn(cluster: edx, scale: xmm5, point: stack 0, direction: stack 1, range: stack 2, width: stack 3, capacity: stack 4, out: stack 5, count: stack 6) -> ax ret 28], Optional; "docs/engine/collision-queries.md";
+    /// An object's hit on a lit render model resolved to the triangle under it.
+    COLLISION_MODEL_HIT @ 0x0014_a8e0: [fn(record: stack 0, render: stack 1, hit: stack 2) -> al ret 12], Optional; "docs/engine/collision-queries.md";
     /// The HaloScript evaluator shared by argument-evaluating discarded builtins.
     HS_DISCARDED_EVALUATE @ 0x002a_b6c0: [fn(opcode: stack 0, thread: stack 1, first: stack 2) ret 12]; "docs/halo1/ai-control.md";
     /// How strongly the observing actor prioritizes one candidate.
@@ -2104,6 +2170,98 @@ points! { ALL;
     /// (`0x1c2690`), objects find their locations again (`0xb6bb0`).
     /// `BSP_SWITCH` calls it last (`0x11c345`).
     STRUCTURE_BSP_ACTIVATE @ 0x0013_7d40: [fn() ret 0], Optional; "docs/editor/realtime-edits.md";
+    /// Routes on the object's state word (`+0x134` of the datum the handle
+    /// in EAX names): zero tail-jumps to `0x28fc50`, one calls `0x295210`
+    /// with the handle in EBX, anything else returns.
+    OBJECT_STATE_THUNK_A @ 0x0021_1600: [fn(object: eax, arg: stack 0) ret 4], Optional; "docs/engine/collision-queries.md";
+    /// As [`OBJECT_STATE_THUNK_A`] with the handle in EDX: zero calls `0x28fd00`
+    /// (ESI the handle), one tail-jumps to `0x2952e0`.
+    OBJECT_STATE_THUNK_B @ 0x0021_1640: [fn(object: edx) ret 0], Optional; "docs/engine/collision-queries.md";
+    /// The handle in ECX: a zero state calls `0x290190` (ESI the argument).
+    OBJECT_STATE_THUNK_C @ 0x0021_1680: [fn(object: ecx, arg: stack 0) ret 4], Optional; "docs/engine/collision-queries.md";
+    /// The handle in ECX: a zero state calls `0x28fe50` with it.
+    OBJECT_STATE_THUNK_D @ 0x0021_16c0: [fn(object: ecx, arg: stack 0) ret 8], Optional; "docs/engine/collision-queries.md";
+    /// The collision BSP's plane-tree walk for a volume: a leaf (bit 15 of the node word) goes to `0x1de2c0`; a plane node's front side recurses and its back side iterates, each while the radius reaches it.
+    COLLISION_VOLUME_WALK @ 0x001d_e220: [fn(context: stack 0, node: stack 1) ret 8], Optional; "docs/engine/collision-queries.md";
+    /// Allocates the collision reference lists' heads array through the list manager's vtable (`0x510c2c`) and initialises it and the node pool (`0x4f55d8`, `0x4f55d4`).
+    COLLISION_LIST_INIT @ 0x001d_ed00: [fn() ret 0], Optional; "docs/engine/collision-queries.md";
+    /// Allocates a node from the pool (pruning the lists once when it is full) and clears the head it names.
+    COLLISION_LIST_RESET @ 0x001d_ed60: [fn() ret 0], Optional; "docs/engine/collision-queries.md";
+    /// Allocates a node, links it at the front of the head in EAX with the stack argument, and counts it.
+    COLLISION_LIST_PUSH @ 0x001d_edb0: [fn(head: eax, value: stack 0) ret 4], Optional; "docs/engine/collision-queries.md";
+    /// Finds the value in ECX in the head in EAX and unlinks it; AL is 1 when it was found.
+    COLLISION_LIST_REMOVE @ 0x001d_ee00: [fn(head: eax, value: ecx) -> al ret 0], Optional; "docs/engine/collision-queries.md";
+    /// Stores a node's successor handle to the word at EAX (`-1` for no node) and advances it.
+    COLLISION_LIST_FIRST @ 0x001d_ee50: [fn(out: eax, node: ecx) -> eax ret 0], Optional; "docs/engine/collision-queries.md";
+    /// Advances the handle EBX points at to its node's successor; EAX is the node's value (`-1` for none).
+    COLLISION_LIST_NEXT @ 0x001d_ee80: [fn(cursor: ebx) -> eax ret 0], Optional; "docs/engine/collision-queries.md";
+    /// Visits every used node of the heads' array and recycles the empty heads' lists.
+    COLLISION_LIST_PRUNE @ 0x001d_eed0: [fn() ret 0], Optional; "docs/engine/collision-queries.md";
+    /// The count of a head's objects whose flags byte (`+0x10a`) has bit 2 clear, in AX.
+    COLLISION_LIST_COUNT @ 0x001d_efb0: [fn(head: eax) -> eax ret 0], Optional; "docs/engine/collision-queries.md";
+    /// Validates the variant in EAX (`0x2161d0`), then re-checks a stack copy
+    /// (`0x19d650`); skipped when EDX is `-1`.
+    VARIANT_CHECK @ 0x0021_2bc0: [fn(variant: eax, index: edx) -> al ret 0], Optional; "docs/engine/collision-queries.md";
+    /// Copies the variant in EAX to the stack, `0x19d650`, then `0x216240`
+    /// stores it; skipped when the index is `-1`.
+    VARIANT_SAVE @ 0x0021_2ec0: [fn(variant: eax, index: stack 0) -> al ret 4], Optional; "docs/engine/collision-queries.md";
+    /// `0x19d650` then `0x2173d0` over the variant in EAX; skipped when ECX
+    /// is `-1`.
+    VARIANT_LOAD @ 0x0021_2f10: [fn(variant: eax, index: ecx, arg: stack 0) -> al ret 4], Optional; "docs/engine/collision-queries.md";
+    /// Closes the handle at `0x470024` (`0x2d67c7`) and resets it to `-1`;
+    /// AL is 1 when the close returned zero.
+    HANDLE_CLOSE @ 0x0021_3380: [fn(arg: eax) -> al ret 0], Optional; "docs/engine/collision-queries.md";
+    /// Clears the flag bytes of a record.
+    RECORD_FLAGS_CLEAR @ 0x0021_35c0: [fn(record: eax) ret 0], Optional; "docs/engine/collision-queries.md";
+    /// Refreshes the full-screen notice surface (`0x51ea04`) after a
+    /// language change: releases the old surface, allocates and fits a new
+    /// one when none stands, and shows the notice when either slot's test
+    /// (`0x23e400`) answers.
+    DISPLAY_REFRESH @ 0x0021_33a1: [fn() ret 0], Optional; "docs/engine/collision-queries.md";
+    /// Centres the notice surface on 640 x 480: its size from `0x21350e`,
+    /// the rect `(top, left, bottom, right)` handed to `0x13d50`; an empty
+    /// rect when no surface or size is there.
+    DISPLAY_CENTRE @ 0x0021_3484: [fn() ret 0], Optional; "docs/engine/collision-queries.md";
+    /// The collision-model tag's post-process: for each region and
+    /// permutation, `0x246c60` builds one Havok slot per BSP physics block
+    /// (docs/formats/collision.md, "BSP physics").
+    COLLISION_MODEL_POSTPROCESS @ 0x0021_22b0: [fn(tag: eax) ret 0], Optional; "docs/engine/collision-queries.md";
+    /// Whether the object (EDX) carries bit `arg` in the bit table of the
+    /// record row ECX names (`-1` passes every object); AL is the answer.
+    OBJECT_FILTER @ 0x0021_1830: [fn(key: ecx, object: edx, bit: stack 0) -> al ret 4], Optional; "docs/engine/collision-queries.md";
+    /// Collects the objects of a query (EDX) that pass the object filter and
+    /// the row bit test into the output array; EAX is the count copied, up to
+    /// the capacity.
+    OBJECT_COLLECT @ 0x0021_16f0: [fn(query: edx, filter: stack 0, mode: stack 1, test: stack 2, out: stack 3, capacity: stack 4) -> eax ret 20], Optional; "docs/engine/collision-queries.md";
+    /// The per-tick update of the effect table: each live entry's three
+    /// scalars random-walk and clamp, and its direction is rebuilt (x87
+    /// `fpatan`, `fsqrt`, `fcos`, `fsin`); the entry count is published.
+    EFFECT_UPDATE @ 0x0021_18c0: [fn() ret 0], Optional; "docs/engine/collision-queries.md";
+    /// The offset an effect entry (AX) places on an object: the output vector
+    /// in EDI, the object handle word and a flag byte on the stack.
+    EFFECT_OFFSET @ 0x0021_1b70: [fn(entry: eax, out: edi, object: stack 0, flags: stack 1) ret 8], Optional; "docs/engine/collision-queries.md";
+    /// A point on a curve through four control points (EAX, EDX, ECX, ESI);
+    /// the output vector, two knot spacings and the parameter on the stack.
+    CURVE_POINT @ 0x0021_2100: [fn(p0: eax, p1: edx, p2: ecx, p3: esi, out: stack 0, a: stack 1, b: stack 2, t: stack 3) ret 16], Optional; "docs/engine/collision-queries.md";
+    /// Finds a game variant by name across the nine variant kinds; AL is 1
+    /// when found. An empty name with a record asks for the built-in default.
+    VARIANT_FIND @ 0x0021_2c20: [fn(name: stack 0, record: stack 1, handle: stack 2) -> al ret 12], Optional; "docs/engine/collision-queries.md";
+    /// The built-in default of one game type kind (EDI, `0..=0x1b`) into the
+    /// variant record in ESI.
+    VARIANT_DEFAULTS @ 0x0021_2f40: [fn(record: esi, kind: edi) ret 0], Optional; "docs/engine/collision-queries.md";
+    /// The slide sweep: moves the position vector in EAX along the surfaces
+    /// a swept sphere meets, up to three rounds of the segment test
+    /// (`0x1697c0`), folding each contact into the position, the velocity
+    /// and the step left, or resolving it (`0x11bed0`) when no round runs.
+    /// Ten stack arguments; EAX is the contact flags.
+    SLIDE_SWEEP @ 0x0021_1060: [fn(position: eax, a0: stack 0, params: stack 1, a2: stack 2, a3: stack 3, a4: stack 4, a5: stack 5, a6: stack 6, a7: stack 7, a8: stack 8, step: stack 9) -> eax ret 40], Optional; "docs/engine/collision-queries.md";
+    /// Builds a game variant from its type's template: the type in ECX, the
+    /// variant name at stack 1 (the first stack word is unused). Looks the
+    /// slot up (`0x215c00`), fills a `0x130`-byte record from the template
+    /// for types 1, 2, 5, 6, 9, 10 and 11, seals and saves it (`0x212ec0`),
+    /// and discards the slot (`0x215e60`) when the save fails. EAX is the
+    /// slot, or `-1`.
+    VARIANT_TEMPLATE @ 0x0021_2380: [fn(kind: ecx, unused: stack 0, name: stack 1) -> eax ret 8], Optional; "docs/engine/collision-queries.md";
     /// HaloScript `cinematic_start`.
     CINEMATIC_START @ 0x002a_9740: [opaque], Optional; "docs/runtime/level-boot.md";
     /// HaloScript `cinematic_stop`.

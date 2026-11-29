@@ -1,4 +1,4 @@
-//! `engine::sim_collision` against the lifted guest (ladder step 2 of
+//! `sim_collision`'s ABI bodies against the lifted guest (ladder step 2 of
 //! docs/engine/sim-rewrite-collision.md): each entry, and everything under
 //! it, runs on the IR interpreter with nothing stubbed. Private XBE as the
 //! oracle, synthetic BSPs (`sim_collision::synth`).
@@ -36,17 +36,61 @@ mod model;
 mod query;
 #[path = "sim_collision_differential/spatial.rs"]
 mod spatial;
+#[path = "sim_collision_differential/slide_sweep.rs"]
+mod slide_sweep;
+#[path = "sim_collision_differential/variant_template.rs"]
+mod variant_template;
 #[path = "sim_collision_differential/straight.rs"]
 mod straight;
+#[path = "sim_collision_differential/bsp_switch.rs"]
+mod bsp_switch;
+#[path = "sim_collision_differential/display_layout.rs"]
+mod display_layout;
+#[path = "sim_collision_differential/light_lists.rs"]
+mod light_lists;
+#[path = "sim_collision_differential/anim_records.rs"]
+mod anim_records;
+#[path = "sim_collision_differential/mopp_box_walk.rs"]
+mod mopp_box_walk;
+#[path = "sim_collision_differential/mopp_ray_walk.rs"]
+mod mopp_ray_walk;
+#[path = "sim_collision_differential/sphere.rs"]
+mod sphere;
+#[path = "sim_collision_differential/geometry.rs"]
+mod geometry;
+#[path = "sim_collision_differential/locations.rs"]
+mod locations;
+#[path = "sim_collision_differential/lists.rs"]
+mod lists;
+#[path = "sim_collision_differential/sphere_contact.rs"]
+mod sphere_contact;
+#[path = "sim_collision_differential/thunks.rs"]
+mod thunks;
+#[path = "sim_collision_differential/object_ports.rs"]
+mod object_ports;
+#[path = "sim_collision_differential/wrappers.rs"]
+mod wrappers;
 
-use engine::sim_collision::{self as adapter, CollisionWorld, layout};
+use sim_collision::{CollisionWorld, layout};
+
+/// The adapters under test, gathered from the crate's ABI layer.
+mod adapter {
+    pub use sim_collision::bsp::abi::{
+        crossing, location, point_to_leaf, straight, vector_context, vector_test,
+        parity as vector_parity,
+    };
+    pub use sim_collision::clusters::abi::{cluster_flood, object_spatial_visit, spatial};
+    pub use sim_collision::mopp::abi::mopp_box;
+    pub use sim_collision::preflight::CollisionMemory;
+    pub use sim_collision::queries::abi::{instance, query};
+}
 use guest_layout::points;
 use engine::sim_native as sim;
 use ir::interp::{self, Cpu};
 use lift::harness::HARNESS_EXIT;
 use runtime::{CpuAbi, Guest, GuestFault, TransferAbi, guest::{Access, FaultReason, Permissions}};
 use sim_collision::synth::{self, Builder, Rng};
-use sim_collision::structure::{LeafTable, TableVersion};
+use sim_collision::clusters::structure::{LeafTable, TableVersion};
 use sim_core::Epoch;
 use std::collections::{BTreeMap, BTreeSet};
 

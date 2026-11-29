@@ -6,10 +6,10 @@
 //! snapshot or source change drops the old generation. Index order only
 //! matters to bookkeeping; the tree walk always follows guest node order.
 use crate::bsp::{Bsp, Consts, HEADER_WORDS};
-use crate::flood::{Topology, TopologyKey};
+use crate::clusters::flood::{Topology, TopologyKey};
 use crate::mopp::ray::{Outcome, Unverified};
 use crate::mopp::{self, Tree};
-use crate::structure::{LeafTable, Structure, TableVersion};
+use crate::clusters::structure::{LeafTable, Structure, TableVersion};
 use crate::{BAILS, Bail, GuestRead};
 use sim_core::Epoch;
 use std::collections::{BTreeMap, HashMap};
@@ -866,4 +866,23 @@ mod gate_tests {
         assert_eq!((v.matched, v.mismatched, v.exits_matched), (2, 1, 1));
         assert_eq!(v.first_mismatch.as_deref(), Some("ECX"));
     }
+}
+
+/// Bumped when the collision BSPs in guest memory may have changed: map
+/// load, structure switch, snapshot load.
+pub static EPOCH: Epoch = Epoch::new();
+
+/// The process-wide collision world.
+pub static WORLD: std::sync::LazyLock<CollisionWorld> =
+    std::sync::LazyLock::new(|| CollisionWorld::with_shared_store(&EPOCH));
+
+/// Drop every decoded BSP.
+pub fn invalidate() {
+    EPOCH.bump();
+    WORLD.clear();
+}
+
+/// The process-wide world's counters.
+pub fn stats() -> Stats {
+    WORLD.stats()
 }

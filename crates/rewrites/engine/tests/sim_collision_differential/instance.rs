@@ -2,7 +2,7 @@
 //! a populated cluster's native answer compares AL, the callee-saved
 //! registers, the result and the mark table with the lifted entry.
 use super::*;
-use engine::sim_collision::instance;
+
 
 #[test]
 fn empty_instance_cluster_matches_full_machine_state() {
@@ -29,7 +29,7 @@ fn empty_instance_cluster_matches_full_machine_state() {
                         &e,
                         &c,
                         &m,
-                        |c, g, w| instance::empty_cluster(c, g, w),
+                        |c, g, w| adapter::instance::empty_cluster(c, g, w),
                         None,
                         "count exit"
                     ),
@@ -95,8 +95,8 @@ fn populate(m: &mut Ram<'_>, scale: f32, two_sided: bool) {
     m.word(STRUCTURE + 0x13c, DEF);
     m.word(STRUCTURE + 0x140, 1);
     m.word(STRUCTURE + 0x144, PLACE);
-    m.word(instance::MARK_BASE - 4, EPOCH);
-    m.word(instance::MARK_BASE, 19);
+    m.word(adapter::instance::MARK_BASE - 4, EPOCH);
+    m.word(adapter::instance::MARK_BASE, 19);
     m.word(0x004e_d280, STATE);
     m.word(STATE + 0x201, 1);
     m.float(PLACE, scale);
@@ -135,7 +135,7 @@ fn populated_instance_cluster_against_the_lifted_callbacks() {
                 let mut m = fresh(image);
                 populate(&mut m, scale, matches!(case, "two-sided" | "broken"));
                 if case == "already marked" {
-                    m.word(instance::MARK_BASE, EPOCH);
+                    m.word(adapter::instance::MARK_BASE, EPOCH);
                 }
                 if case == "broken" {
                     m.word(STATE + 0x201, 0);
@@ -177,7 +177,7 @@ fn populated_instance_cluster_against_the_lifted_callbacks() {
                 let entry = m.overlay.clone();
                 static GENERATION: Epoch = Epoch::new();
                 let world = CollisionWorld::new(&GENERATION);
-                let q = instance::Query {
+                let q = adapter::instance::Query {
                     cluster: 0,
                     start: start.map(f32::to_bits),
                     delta: delta.map(f32::to_bits),
@@ -197,12 +197,12 @@ fn populated_instance_cluster_against_the_lifted_callbacks() {
                     bad.word(CODE + 0x24, 4);
                     // Even a declared placement and a word matching this
                     // generation cannot make PLAYER_GLOBALS a mark slot.
-                    bad.word(STRUCTURE + 0x140, instance::MARK_SLOTS + 1);
+                    bad.word(STRUCTURE + 0x140, adapter::instance::MARK_SLOTS + 1);
                     bad.word(points::PLAYER_GLOBALS.base, EPOCH);
                     let bad_world = CollisionWorld::new(&GENERATION);
-                    let bad_query = instance::Query { ..q };
+                    let bad_query = adapter::instance::Query { ..q };
                     assert!(matches!(
-                        instance::predict_with_marks(
+                        adapter::instance::predict_with_marks(
                             &c,
                             &mut bad,
                             &bad_world,
@@ -213,8 +213,8 @@ fn populated_instance_cluster_against_the_lifted_callbacks() {
                         Err(sim_collision::Bail::Data)
                     ));
                 }
-                let observation = instance::ReturnPrediction::gather(&c, &mut m, &world).unwrap();
-                let plan = instance::predict_with_marks(&c, &mut m, &world, q, EPOCH, &[]).unwrap();
+                let observation = adapter::instance::ReturnPrediction::gather(&c, &mut m, &world).unwrap();
+                let plan = adapter::instance::predict_with_marks(&c, &mut m, &world, q, EPOCH, &[]).unwrap();
                 assert_eq!(m.overlay, entry, "predictor wrote memory");
                 let mut guest = m.clone();
                 let mut cpu = ir_cpu(&c);
@@ -232,7 +232,7 @@ fn populated_instance_cluster_against_the_lifted_callbacks() {
                     static NATIVE: Epoch = Epoch::new();
                     let native_world = CollisionWorld::new(&NATIVE);
                     let (mut nc, mut nm) = (c, m.clone());
-                    let t = instance::trace(&mut nc, &mut nm, &native_world)
+                    let t = adapter::instance::trace(&mut nc, &mut nm, &native_world)
                         .unwrap()
                         .unwrap_or_else(|| panic!("{case} {scale}: declined {:?}", sim_collision::take_bail()));
                     assert_eq!(t.target_pc, HARNESS_EXIT, "{case} {scale}");
@@ -248,7 +248,7 @@ fn populated_instance_cluster_against_the_lifted_callbacks() {
                         ),
                         "{case} {scale}: registers"
                     );
-                    let marks = instance::MARK_BASE - 8..instance::MARK_BASE + 4 * instance::MARK_SLOTS;
+                    let marks = adapter::instance::MARK_BASE - 8..adapter::instance::MARK_BASE + 4 * adapter::instance::MARK_SLOTS;
                     for at in (RECORD..RECORD + 0x5c)
                         .chain(marks)
                         .chain(CODE + 0x24..CODE + 0x28)
@@ -262,7 +262,7 @@ fn populated_instance_cluster_against_the_lifted_callbacks() {
                         ("result+", RECORD + 0x26), // padding
                         (
                             "instance marks+",
-                            instance::MARK_BASE + 4 * (instance::MARK_SLOTS - 1),
+                            adapter::instance::MARK_BASE + 4 * (adapter::instance::MARK_SLOTS - 1),
                         ),
                         ("code refcount", CODE + 0x24),
                         ("FS:[0]", c.fs_base),
@@ -290,7 +290,7 @@ fn populated_instance_cluster_against_the_lifted_callbacks() {
                         "{case} {scale} result+{k:#x}"
                     );
                 }
-                for at in [instance::MARK_BASE, CODE + 0x24, c.fs_base] {
+                for at in [adapter::instance::MARK_BASE, CODE + 0x24, c.fs_base] {
                     for k in 0..4 {
                         assert_eq!(m.get(at + k), guest.get(at + k), "{case} word {at:#x}");
                     }
@@ -303,7 +303,7 @@ fn populated_instance_cluster_against_the_lifted_callbacks() {
 #[test]
 #[ignore = "reads the owner's maps and executable"]
 fn every_placement_inverse_matches_the_guest() {
-    use sim_collision::instance::PlacementMatrix;
+    use sim_collision::queries::instance::PlacementMatrix;
     use tags::structure::InstancedGeometryInstance;
     const INVERT: u32 = 0x0014_1590;
     with_oracle("placement inverses", |oracle, image| {

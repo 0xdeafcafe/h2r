@@ -75,8 +75,9 @@ impl<M, F: FnMut(&mut M, u32) -> Result<bool, GuestFault>> Collide<M> for F {
 /// state with ESP at `esp`. A declined plan has no answer here: it is
 /// named and stops.
 pub fn collide(cpu: &CpuAbi, g: &mut runtime::Guest, esp: u32) -> Result<bool, GuestFault> {
-    use crate::sim_collision::{WORLD, query, take_bail};
-    let world: &crate::sim_collision::CollisionWorld = &WORLD;
+    use sim_collision::{WORLD, take_bail};
+    use sim_collision::queries::abi::query;
+    let world: &sim_collision::CollisionWorld = &WORLD;
     let mut c = *cpu;
     c.esp = esp;
     world.observe_environment(sim_collision::Entry::Query, c.mxcsr, c.x87.control);
