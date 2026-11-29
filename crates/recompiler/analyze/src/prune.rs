@@ -433,15 +433,20 @@ fn walk(
                     !in_cold(at) && !coincidental(at) && !own_values.contains(&at) && !(in_cut(at).is_some() && graph.blob_only.contains(&at))
                 })
                 .map(|&at| (at, Why::Stored { at })))
-        // An extra root inside a body that no branch names (a hook's
-        // resume site after a call) keeps the function that holds it.
-        .chain(extra_roots.iter().map(|&at| {
-            let known = graph.functions.contains_key(&at) || graph.interior.contains_key(&at);
-            let owner = if known { at } else { graph.functions.range(..=at).next_back().map_or(at, |(&f, _)| f) };
-            (owner, Why::Extra { at })
-        }));
+        .chain(extra_roots.iter().map(|&at| (at, Why::Extra { at })));
+    // A hook's resume site keeps the function that holds it, even when that
+    // function is itself a replaced entry: the Rust body owns the entry and
+    // the site, and the lifted body must stay for the site's image resume.
+    // (`reach` cuts a replaced entry, so these bypass it.) A site no branch
+    // names resolves to the function before it.
+    let holders = extra_roots.iter().filter_map(|&at| {
+        let owner = graph.interior.get(&at).copied().or_else(|| {
+            graph.functions.contains_key(&at).then_some(at).or_else(|| graph.functions.range(..=at).next_back().map(|(&f, _)| f))
+        })?;
+        (owner != at && replaced.contains(&owner)).then_some((owner, Why::Extra { at }))
+    });
     let mut why: BTreeMap<u32, Why> = BTreeMap::new();
-    let mut work: VecDeque<(u32, Why)> = roots.filter_map(|(va, w)| Some((reach(va)?, w))).collect();
+    let mut work: VecDeque<(u32, Why)> = roots.filter_map(|(va, w)| Some((reach(va)?, w))).chain(holders).collect();
     while let Some((owner, w)) = work.pop_front() {
         if why.contains_key(&owner) {
             continue;

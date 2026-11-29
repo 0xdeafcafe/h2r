@@ -1653,6 +1653,38 @@ fn the_declared_render_entries_are_replaced_by_the_gpu_stages() {
     assert!(missing.is_empty(), "declared for a host, not replaced in a window: {missing:?}");
 }
 
+/// A hook's resume sites only land in its body when the hook is the chain's
+/// implementation at the point's own entry (the install registers its
+/// `implement_resumes` for no other), and no site belongs to two chains (the
+/// second owner would take it from the first). Otherwise a return to the site
+/// runs the lifted continuation, which the replaced body never set up.
+#[test]
+fn every_resume_site_belongs_to_one_implementation_at_its_entry() {
+    for plan in super::profiles::profile_plans() {
+        let mut owner: std::collections::BTreeMap<u32, &'static str> = Default::default();
+        for chain in plan.chains.values() {
+            for hook in chain.hooks() {
+                let (resume, generated) = hook.continuation_sites();
+                if resume.is_empty() && generated.is_empty() {
+                    continue;
+                }
+                let is_implementation = chain.implement.as_ref().is_some_and(|i| std::ptr::eq(i, hook));
+                assert!(
+                    is_implementation && chain.addr == chain.point.base,
+                    "{}: resume sites {resume:x?} / {generated:x?} on a hook that is not the implementation at the entry",
+                    chain.point.name
+                );
+                for &site in resume {
+                    assert_ne!(site, chain.point.base, "{}: site {site:#x} is the entry", chain.point.name);
+                    if let Some(other) = owner.insert(site, chain.point.name) {
+                        panic!("{site:#x} is a resume site of both {other} and {}", chain.point.name);
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// Every native continuation a profile's hooks resume at lies in a function
 /// the lift keeps (docs/lifter/lift-pruning.md, "Boot safety"): otherwise
 /// the install refuses with `requires image resume`. Needs `$H2_XBE`.
