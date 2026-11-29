@@ -3,7 +3,8 @@
 //! A skin of ours is a copy of a skin of the map with its scroll arrows
 //! moved ([`game::ui_kit::skin`]). The item adds the copy as a new `skin`
 //! tag and appends it to the shared UI globals' skins (`wigl +0x138`), so
-//! its index is the map's skin count at that point and a list names it
+//! its index is the map's skin count at that point; the game finds it by
+//! its tag name, and a list names it
 //! with `set_list_skin`. The map's own skins keep their indices.
 
 use game::ui_kit::skin::{self, GLOBALS_SKINS, SKIN_ELEMENT, SkinFile};
@@ -87,15 +88,6 @@ pub fn apply(cx: &mut Cx<'_>, job: &Job<'_>) -> Result<(), Failure> {
     let mut root = cx.read_block(globals)?;
     let (count, skins) = skins_block(&mut root)?;
     let index = *count;
-    if let Some(want) = file.index
-        && i64::from(want) != i64::from(index)
-    {
-        return Err(format!(
-            "skin {}: the map has {index} skins, so it would be skin {index}; the file says {want}",
-            file.name
-        )
-        .into());
-    }
 
     let id = cx.add_tag(&Cx::key(SKIN, &file.name), copy)?;
     skins.share = None;

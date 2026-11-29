@@ -213,6 +213,33 @@ pub fn map_source(vfs: &mut vfs::Vfs, name: &str, slot: Option<&str>) -> Option<
     })
 }
 
+/// The tag datum (salted id, as the guest's tag index carries it) of the
+/// tag named `tag` (a path without its group extension) in map `name` as the
+/// VFS serves it, read off the map's tag-name table: the loaded engine keeps
+/// no names, so the host looks them up. `None` when the map or the tag is not
+/// there.
+pub fn tag_datum_named(vfs: &std::sync::Mutex<vfs::Vfs>, name: &str, tag: &str) -> Option<u32> {
+    use std::io::{BufReader, Cursor};
+    fn find<R: std::io::Read + std::io::Seek>(map: map::Map<R>, tag: &str) -> Option<u32> {
+        map.tags()
+            .iter()
+            .find(|t| t.name.as_deref() == Some(tag))
+            .map(|t| t.id.0)
+    }
+    // The VFS is held to find the file, not to read the name table.
+    let source = map_source(&mut vfs.lock().unwrap_or_else(|e| e.into_inner()), name, None)?;
+    match source {
+        vfs::FileSource::Host(file) => {
+            let reader = BufReader::new(std::fs::File::open(&file.path).ok()?);
+            find(map::Map::from_region(reader, file.offset, file.len).ok()?, tag)
+        }
+        vfs::FileSource::Memory(bytes) => find(map::Map::from_reader(Cursor::new(bytes)).ok()?, tag),
+        vfs::FileSource::Spliced(file) => {
+            find(map::Map::from_reader(BufReader::new(file.reader().ok()?)).ok()?, tag)
+        }
+    }
+}
+
 /// The internal name in a rewritten file's header.
 fn source_header_name(source: &vfs::FileSource) -> Option<String> {
     match source {

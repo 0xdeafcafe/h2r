@@ -34,8 +34,9 @@ maps = ["mainmenu"]
 
 # The list skin of the Display, Graphics and Voice pages: the Controls
 # list's, with the scroll arrows on the list (docs/game/adding-ui.md,
-# "Put a list's scroll arrows elsewhere"). Its index is the main menu
-# map's skin count, which the build checks (`video_screen::PAGE_SKIN`).
+# "Put a list's scroll arrows elsewhere"). It is appended to the main menu
+# map's skins; the game finds its index by the tag name
+# (`video_screen::PAGE_SKIN`), so other items may add skins.
 [[item]]
 kind = "skin"
 source = "skins/page-list.yaml"

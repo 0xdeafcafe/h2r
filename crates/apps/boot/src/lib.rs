@@ -829,6 +829,14 @@ fn run_configured(
             vfs.lock().unwrap_or_else(|e| e.into_inner()).rescan_maps();
         }));
     }
+    // Skins of ours are found by tag name in the main menu map's skins:
+    // the engine keeps no tag names, so the host reads them off the map
+    // the VFS serves (`list_class::NAMED_SKINS`).
+    if let Some(vfs) = k.vfs() {
+        game::list_class::set_tag_by_name(Arc::new(move |tag: &str| {
+            game::map_override::tag_datum_named(&vfs, "mainmenu", tag)
+        }));
+    }
     // The lightmap store reads the loaded map's geometry blocks and
     // lightmap pixels through the VFS, as the guest's caches would
     // (docs/engine/sim-render-split.md, "6. Render scratch and stamps").

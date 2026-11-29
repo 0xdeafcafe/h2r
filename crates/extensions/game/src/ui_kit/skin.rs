@@ -18,12 +18,11 @@
 //! `name` is the new tag's path, `from` the skin it copies, and the
 //! arrows are top-left offsets from the list's animated left and top, in
 //! UI units. The skin's index is the map's skin count when the item is
-//! built, so a `set_list_skin` edit names it by number: the first skin
-//! the package adds is the map's own count, the next that plus one. The
-//! file names its index (`index`) when it must be a given one, and the
-//! build stops, naming the number it would have, when the map differs.
-//! Nothing of the disc is in a file: numbers we chose and names of our
-//! own.
+//! built, so it moves when other items add skins: the game finds a skin
+//! of ours by its tag name in the globals' skins
+//! (`list_class::named_skin`), and a `set_list_skin` edit names it by
+//! number only for the map it is written against. Nothing of the disc is
+//! in a file: numbers we chose and names of our own.
 
 use map::build::Block;
 use serde::{Deserialize, Serialize};
@@ -59,9 +58,6 @@ pub struct SkinFile {
     pub name: String,
     /// The skin of the map it copies.
     pub from: String,
-    /// The skin index the build must give it, when the file cares.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub index: Option<i16>,
     pub arrows: Arrows,
 }
 
@@ -79,14 +75,6 @@ impl SkinFile {
         }
         if self.name.eq_ignore_ascii_case(&self.from) {
             return Err("name: the skin is its own copy; name another tag".into());
-        }
-        if let Some(index) = self.index
-            && !(0..=super::retail_edits::MAX_SKIN).contains(&index)
-        {
-            return Err(format!(
-                "index: {index} is not 0 to {}",
-                super::retail_edits::MAX_SKIN
-            ));
         }
         Ok(())
     }
@@ -142,7 +130,6 @@ mod tests {
     #[test]
     fn a_skin_file_reads_and_writes_the_arrows() {
         let f = parse("wide", GOOD).unwrap();
-        assert_eq!(f.index, None);
         assert_eq!(f.arrows.down, [224, -272]);
         let mut block = Block::zeroed(SKIN_SIZE);
         set_arrows(&mut block, f.arrows).unwrap();
@@ -162,7 +149,7 @@ mod tests {
                 GOOD.replace("ours\\wide", "default\\default"),
                 "its own copy",
             ),
-            (format!("{GOOD}index: 999\n"), "0 to 255"),
+            (format!("{GOOD}index: 23\n"), "unknown field"),
             (format!("{GOOD}extra: 1\n"), "unknown field"),
             (GOOD.replace("[224, 46]", "[224]"), "invalid length"),
         ];
@@ -171,6 +158,5 @@ mod tests {
             assert!(e.starts_with("broken.yaml: "), "{e}");
             assert!(e.contains(want), "{text}: {e}");
         }
-        assert_eq!(parse("ok", &format!("{GOOD}index: 23\n")).unwrap().index, Some(23));
     }
 }
