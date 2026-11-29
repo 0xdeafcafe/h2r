@@ -6,7 +6,7 @@
 //! [`crate::store`] blob: [`Storage::export`] after a step that changed
 //! them, [`Storage::restore`] before the guest starts.
 
-use crate::disc::{DiscReader, DiscSource};
+use crate::disc::{DiscSource, SharedDisc};
 use crate::store;
 use std::sync::{Arc, Mutex, MutexGuard};
 use vfs::{Backend, BasicInfo, DirectoryEntry, Metadata, MemoryBackend, Result, VolumeInfo, Vfs};
@@ -25,9 +25,13 @@ pub fn partition_device(n: u8) -> String {
     format!("\\Device\\Harddisk0\\Partition{n}")
 }
 
-/// The XDVDFS image `source` as the D: backend.
-pub fn open_disc<S: DiscSource + Send>(source: S) -> std::result::Result<vfs::DiscBackend<DiscReader<S>>, String> {
-    vfs::DiscBackend::new(DiscReader::new(source)).map_err(|e| format!("disc: {e:?}"))
+/// The XDVDFS image `source` as the D: backend, read through one shared
+/// reader: its files' `file_source` is a `vfs::FileSource::Stream` region
+/// of that reader, for the host-side readers.
+pub fn open_disc<S: DiscSource + Send + 'static>(
+    source: S,
+) -> std::result::Result<vfs::DiscBackend<vfs::StreamReader>, String> {
+    vfs::DiscBackend::shared(std::sync::Arc::new(SharedDisc::new(source))).map_err(|e| format!("disc: {e:?}"))
 }
 
 /// The whole file at `path` on `backend` (`default.xbe` from the disc).

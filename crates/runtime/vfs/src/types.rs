@@ -103,6 +103,10 @@ pub enum FileSource {
     /// (`docs/runtime/storage.md`, "Filesystem implementations"), whose
     /// unchanged bytes stay in the base.
     Spliced(SplicedFile),
+    /// A region of a file read through a shared reader, not opened by a
+    /// host path: a file on the browser's disc, which the page reads
+    /// (`docs/runtime/web-runtime.md`, "Host services").
+    Stream(crate::StreamFile),
 }
 
 /// A file served as a host region (the original) with an overlay over it:

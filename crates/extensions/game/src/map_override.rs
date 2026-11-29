@@ -182,17 +182,26 @@ pub fn active_map_source(
                 Ok(Box::new(std::io::BufReader::new(file.reader()?)))
             }),
         )),
+        vfs::FileSource::Stream(file) => Some(crate::telemetry::MapFile::opened(
+            format!("{name}.map (read through the disc's reader)"),
+            file.len(),
+            std::sync::Arc::new(move || -> std::io::Result<Box<dyn crate::telemetry::MapRead>> {
+                Ok(Box::new(std::io::BufReader::new(file.reader())))
+            }),
+        )),
     }
 }
 
-/// [`map_file_at`], and where the map has no host file because the VFS
-/// rewrites it, its bytes by the same slot, package and disc names.
+/// [`map_file_at`], and where the map has no host file (the VFS rewrites
+/// it, or the disc is read through a shared reader, as in the browser), its
+/// bytes by the same slot, package and disc names.
 pub fn map_source(vfs: &mut vfs::Vfs, name: &str, slot: Option<&str>) -> Option<vfs::FileSource> {
     if let Some(file) = map_file_at(vfs, name, slot) {
         return Some(vfs::FileSource::Host(file));
     }
     let dir = format!("{}\\maps", vfs::CDROM_DEVICE);
-    // What the VFS rewrites: whole in memory, or spliced over its original.
+    // What has no host file: rewritten whole in memory, spliced over its
+    // original, or a region of the disc's shared reader.
     let rewritten = |vfs: &mut vfs::Vfs, path: &str| match vfs.file_source(path)? {
         vfs::FileSource::Host(_) => None,
         other => Some(other),
@@ -237,11 +246,12 @@ pub fn tag_datum_named(vfs: &std::sync::Mutex<vfs::Vfs>, name: &str, tag: &str) 
         vfs::FileSource::Spliced(file) => {
             find(map::Map::from_reader(BufReader::new(file.reader().ok()?)).ok()?, tag)
         }
+        vfs::FileSource::Stream(file) => find(map::Map::from_reader(BufReader::new(file.reader())).ok()?, tag),
     }
 }
 
-/// The internal name in a rewritten file's header.
-fn source_header_name(source: &vfs::FileSource) -> Option<String> {
+/// The internal name in the header of a file as the VFS serves it.
+pub(crate) fn source_header_name(source: &vfs::FileSource) -> Option<String> {
     match source {
         vfs::FileSource::Memory(bytes) => header_name_of(bytes),
         vfs::FileSource::Spliced(file) => {
@@ -249,7 +259,12 @@ fn source_header_name(source: &vfs::FileSource) -> Option<String> {
             content::patch::Source::read_exact_at(&mut file.open().ok()?, 0, &mut header).ok()?;
             header_name_of(&header)
         }
-        vfs::FileSource::Host(_) => None,
+        vfs::FileSource::Stream(file) => {
+            let mut header = vec![0; 0x198 + 32];
+            file.read_exact_at(0, &mut header).ok()?;
+            header_name_of(&header)
+        }
+        vfs::FileSource::Host(file) => header_name(file),
     }
 }
 

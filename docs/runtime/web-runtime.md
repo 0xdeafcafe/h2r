@@ -1,7 +1,7 @@
 # The runtime in the browser
 
 Status: Partly built. The page contract, the in-memory partitions, the step loop, the lifted module's side of the `wasmgen-abi` contract, the browser's lifter, the page's game worker and the HLE services (XAPI, DirectSound, the D3D entries and the frame step, feature `services`; the canvas behind the present seam, feature `draw`) are written. The feature plan is boot's, built by the same functions (`game::plan::register_game`), and the simulation reads the page's clock (`timeline::host_clock`); the plan does not build for wasm32 until the `game` crate does ([wasm32-port.md](wasm32-port.md), `game`). On the host the retail image lifts and runs to its first unanswered kernel call ("Not verified"); the worker's canvas entry is not written, and no boot has been run in a browser.
-Code: `crates/runtime/web-runtime/src/machine.rs` (`WebMachine::init`, `WebMachine::step`), `src/lifted.rs` (`Lifted`, `register`, `import_table`, `TableHandlers`), `src/exports.rs` (`h2rt_*`), `src/services.rs` (`services::attach`, `services::service`, `services::draw::prepare`, `services::draw::take`, `services::draw::PageDraw`), `src/clock.rs` (`PageClock::install_host_clock`), `crates/extensions/game/src/plan.rs` (`register_game`), `crates/extensions/game/src/registration.rs`, `crates/extensions/game/src/render_glue.rs` (`install_game`, `install_headless`, `take_page_frames`), `crates/rewrites/native-render/src/page.rs` (`PageFrames`), `crates/runtime/timeline/src/host_clock.rs`, `crates/apps/lift-web/src/lib.rs` (`h2lift_*`), `web/halo2/src/gameWorker.ts`, `web/halo2/src/liftCache.ts`, `web/halo2/src/LiftedGame.tsx`, `scripts/game-web.sh`, `crates/runtime/vfs/src/memory.rs` (`MemoryBackend`), `crates/platform/input/src/backend/page.rs` (`PagePads`). Tests: the unit tests in `crates/runtime/web-runtime/src/*.rs`, `crates/runtime/vfs/src/memory.rs` and `crates/platform/input/src/backend/page.rs`, `crates/runtime/web-runtime/tests/retail_boot.rs` (ignored, needs the disc), `web/halo2/test/liftedRun.test.ts`, `web/halo2/test/liftCache.test.ts`.
+Code: `crates/runtime/web-runtime/src/machine.rs` (`WebMachine::init`, `WebMachine::step`), `src/lifted.rs` (`Lifted`, `register`, `import_table`, `TableHandlers`), `src/exports.rs` (`h2rt_*`), `src/services.rs` (`services::attach`, `services::service`, `services::draw::prepare`, `services::draw::take`, `services::draw::PageDraw`), `src/clock.rs` (`PageClock::install_host_clock`), `crates/extensions/game/src/plan.rs` (`register_game`), `crates/extensions/game/src/registration.rs`, `crates/extensions/game/src/render_glue.rs` (`install_game`, `install_headless`, `take_page_frames`), `crates/rewrites/native-render/src/page.rs` (`PageFrames`), `crates/runtime/timeline/src/host_clock.rs`, `crates/apps/lift-web/src/lib.rs` (`h2lift_*`), `web/halo2/src/gameWorker.ts`, `web/halo2/src/liftCache.ts`, `web/halo2/src/LiftedGame.tsx`, `scripts/game-web.sh`, `crates/runtime/vfs/src/memory.rs` (`MemoryBackend`), `crates/runtime/web-runtime/src/storage.rs` (`open_disc`, `SharedDisc`), `crates/runtime/vfs/src/stream.rs` (`StreamFile`), `crates/platform/input/src/backend/page.rs` (`PagePads`). Tests: the unit tests in `crates/runtime/web-runtime/src/*.rs`, `crates/runtime/vfs/src/memory.rs` and `crates/platform/input/src/backend/page.rs`, `crates/runtime/web-runtime/tests/retail_boot.rs` (ignored, needs the disc), `web/halo2/test/liftedRun.test.ts`, `web/halo2/test/liftCache.test.ts`.
 Switch: none. The page passes an options string instead (`src/options.rs`); Play boots the lifted game with `?boot=lifted` on the page's address.
 
 The site's game worker runs the lifted game in the browser: this crate,
@@ -41,8 +41,8 @@ sequenceDiagram
    (`src/host.rs`): `read_at` and `file_size` over the visitor's `File`
    (the shapes `h2-web`'s `h2w` imports have), `now_ms`, `wall_ms` and
    `log`.
-2. `h2rt_disc_xbe` opens the disc as `vfs::DiscBackend` over
-   `disc::DiscReader` (every read a synchronous `read_at`; the image is
+2. `h2rt_disc_xbe` opens the disc as `vfs::DiscBackend::shared` over
+   `storage::SharedDisc` (every read a synchronous `read_at`; the image is
    never loaded whole) and answers `default.xbe`. The lifter
    (`crates/apps/lift-web`, its own instance and memory) runs
    `wasmgen::lift_xbe` on it with `Options::lenient` and the image's
@@ -318,8 +318,18 @@ frame owner's thread drawing.
 ### Host services for the game crates
 
 `game` and `boot` build for wasm32 with every feature; only their host
-services differ ([wasm32-port.md](wasm32-port.md), "Host services"). Two
-seams are this crate's to fill:
+services differ ([wasm32-port.md](wasm32-port.md), "Host services").
+
+Files: the host-side readers (`game::native_map`, `game::map_override`,
+`game::hot_glue`, the rules' sound lookup) read the disc through the page's
+reader. `storage::open_disc` mounts the disc with `vfs::DiscBackend::shared`
+over `storage::SharedDisc`, the page's `File` behind a lock, so
+`Vfs::file_source` gives each disc file as a `vfs::FileSource::Stream`: its
+extent in the image, read through the same `SharedDisc` the guest's reads
+use ([storage.md](storage.md), "Filesystem implementations"). The
+partitions are `MemoryBackend`s and have no source outside the VFS.
+
+Two seams are this crate's to fill:
 
 - Code loading: `recomp::set_loader` takes the `Loader` that `boot`'s
   `load_module` calls in the browser. Its job is what `WebMachine::init`

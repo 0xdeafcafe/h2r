@@ -531,6 +531,9 @@ impl RawGlue {
                 content::patch::Source::read_exact_at(&mut source, offset, &mut buf[..inside])
                     .map_err(|e| e.to_string())?;
             }
+            vfs::FileSource::Stream(f) => {
+                f.read_exact_at(offset, &mut buf[..inside]).map_err(|e| e.to_string())?;
+            }
         }
         let served = self.overlay.apply(name, offset, &mut buf, inside);
         if served < len {
@@ -552,6 +555,7 @@ impl RawGlue {
             vfs::FileSource::Host(h) => h.len,
             vfs::FileSource::Memory(b) => b.len() as u64,
             vfs::FileSource::Spliced(f) => f.len(),
+            vfs::FileSource::Stream(f) => f.len(),
         };
         Ok((source, len))
     }

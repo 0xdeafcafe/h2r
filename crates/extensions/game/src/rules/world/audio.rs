@@ -90,6 +90,10 @@ pub fn install_map(source: Option<vfs::FileSource>) {
             let m = map::Map::from_reader(f.reader().ok()?).ok()?;
             Some(sounds_of(&m))
         }
+        vfs::FileSource::Stream(f) => {
+            let m = map::Map::from_reader(std::io::BufReader::new(f.reader())).ok()?;
+            Some(sounds_of(&m))
+        }
     });
     set_resolver(table.map(|t| Box::new(move |path: &str| t.get(path).copied()) as Resolver));
 }

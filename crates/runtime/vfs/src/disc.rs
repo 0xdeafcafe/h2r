@@ -1,12 +1,14 @@
 use crate::{
-    ATTR_DIRECTORY, ATTR_READONLY, BasicInfo, DirectoryEntry, Error, HostFile, Metadata, Result,
-    Timestamp, VolumeInfo, backend::Backend, path::components,
+    ATTR_DIRECTORY, ATTR_READONLY, BasicInfo, DirectoryEntry, Error, FileSource, HostFile,
+    Metadata, ReadAt, Result, StreamFile, StreamReader, Timestamp, VolumeInfo, backend::Backend,
+    path::components,
 };
 use std::{
     collections::BTreeMap,
     fs::File,
     io::{Read, Seek, SeekFrom},
     path::Path,
+    sync::Arc,
 };
 
 /// Indexes only XDVDFS directory records. Reads seek into the original image; no extraction or full-file buffering.
@@ -17,7 +19,21 @@ pub struct DiscBackend<R> {
     volume_bytes: u64,
     /// The image file, when opened by path ([`Backend::host_file`]).
     image: Option<std::path::PathBuf>,
+    /// The image's shared reader, when opened through one
+    /// ([`Self::shared`]): files' sources for readers outside the VFS.
+    shared: Option<Arc<dyn ReadAt + Send + Sync>>,
     mapping: Option<MappedDisc>,
+}
+impl DiscBackend<StreamReader> {
+    /// The image `reader` reads, with no host path: the browser's disc.
+    /// Its files' [`Backend::file_source`] is a [`FileSource::Stream`]
+    /// region of `reader`, so readers outside the VFS read the same bytes
+    /// the guest does.
+    pub fn shared(reader: Arc<dyn ReadAt + Send + Sync>) -> Result<Self> {
+        let mut disc = Self::new(StreamFile::whole(Arc::clone(&reader)).reader())?;
+        disc.shared = Some(reader);
+        Ok(disc)
+    }
 }
 impl DiscBackend<File> {
     pub(crate) fn film_region(&mut self, path: &str) -> Result<Option<crate::FilmMapSource>> {
@@ -72,6 +88,7 @@ impl<R: Read + Seek> DiscBackend<R> {
             entries,
             volume_bytes,
             image: None,
+            shared: None,
             mapping: None,
         })
     }
@@ -123,6 +140,20 @@ impl<R: Read + Seek + Send> Backend for DiscBackend<R> {
             offset: self.partition_offset + entry.sector as u64 * xiso::SECTOR,
             len: entry.size as u64,
         })
+    }
+    /// The image's region by host path; else, opened through a shared
+    /// reader, the region of that reader.
+    fn file_source(&mut self, path: &str) -> Option<FileSource> {
+        if let Some(file) = self.host_file(path) {
+            return Some(FileSource::Host(file));
+        }
+        let reader = Arc::clone(self.shared.as_ref()?);
+        let entry = self.entry(path).ok().filter(|e| !e.is_dir)?;
+        Some(FileSource::Stream(StreamFile {
+            reader,
+            offset: self.partition_offset + entry.sector as u64 * xiso::SECTOR,
+            len: entry.size as u64,
+        }))
     }
     fn stat(&mut self, path: &str) -> Result<Metadata> {
         Ok(Self::metadata(if path.is_empty() {

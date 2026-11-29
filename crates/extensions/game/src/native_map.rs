@@ -197,7 +197,8 @@ fn read_from(vfs: &Mutex<Vfs>, path: &str) -> Option<Vec<u8>> {
     read_source(source)
 }
 
-/// A VFS file's bytes: a host file's region, or the memory it is served from.
+/// A VFS file's bytes: a host file's region, the memory it is served from,
+/// or a region of the reader it is read through.
 fn read_source(source: FileSource) -> Option<Vec<u8>> {
     match source {
         FileSource::Host(file) => {
@@ -209,6 +210,7 @@ fn read_source(source: FileSource) -> Option<Vec<u8>> {
         }
         FileSource::Memory(bytes) => Some(bytes.to_vec()),
         FileSource::Spliced(file) => file.read_all().ok(),
+        FileSource::Stream(file) => file.read_all().ok(),
     }
 }
 
@@ -338,12 +340,15 @@ fn open_resolved(
     };
     let local = local.or_else(|| {
         candidates.into_iter().find_map(|path| {
-            let file = vfs.lock().unwrap_or_else(|e| e.into_inner()).host_file(&path)?;
+            let file = {
+                let mut mounted = vfs.lock().unwrap_or_else(|e| e.into_inner());
+                mounted.host_file(&path).map(FileSource::Host).or_else(|| mounted.file_source(&path))?
+            };
             // The foreground uses this VFS too. Release it before opening and
             // seeking a candidate, even when every map has a different name.
-            crate::map_override::header_name(&file)
+            crate::map_override::source_header_name(&file)
                 .is_some_and(|n| n.eq_ignore_ascii_case(name))
-                .then_some(FileSource::Host(file))
+                .then_some(file)
         })
     }).ok_or("the map's file is not found")?;
 
@@ -373,6 +378,10 @@ fn open_resolved(
         }
         FileSource::Spliced(file) => {
             let reader: Box<dyn MapReader> = Box::new(BufReader::new(file.reader()?));
+            Map::from_reader(served(reader, 0)?)?
+        }
+        FileSource::Stream(file) => {
+            let reader: Box<dyn MapReader> = Box::new(BufReader::new(file.reader()));
             Map::from_reader(served(reader, 0)?)?
         }
     };
@@ -438,6 +447,10 @@ fn register(files: &mut ResourceFiles, file: ResourceFile, source: FileSource) -
             files.set_source(file, Arc::new(Spliced::new(spliced)));
             Ok(())
         }
+        FileSource::Stream(stream) => {
+            files.set_source(file, Arc::new(Streamed(stream)));
+            Ok(())
+        }
     }
 }
 
@@ -464,6 +477,19 @@ impl assets::ResourceSource for Spliced {
         }
         let source = open.as_mut().expect("opened above");
         content::patch::Source::read_exact_at(source, offset, buf)
+    }
+}
+
+/// A region of a shared reader as a resource file: a map on the browser's
+/// disc, read through the page's reader.
+struct Streamed(vfs::StreamFile);
+
+impl assets::ResourceSource for Streamed {
+    fn len(&self) -> u64 {
+        self.0.len()
+    }
+    fn read_exact_at(&self, offset: u64, buf: &mut [u8]) -> std::io::Result<()> {
+        self.0.read_exact_at(offset, buf)
     }
 }
 

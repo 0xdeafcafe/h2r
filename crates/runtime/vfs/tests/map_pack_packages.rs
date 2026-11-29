@@ -426,6 +426,7 @@ fn source_bytes(vfs: &mut Vfs, name: &str) -> Vec<u8> {
         }
         FileSource::Memory(bytes) => bytes.to_vec(),
         FileSource::Spliced(f) => f.read_all().unwrap(),
+        FileSource::Stream(f) => f.read_all().unwrap(),
     }
 }
 

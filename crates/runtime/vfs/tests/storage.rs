@@ -893,6 +893,38 @@ fn image() -> Vec<u8> {
     image
 }
 
+/// A disc opened through a shared reader, as the browser opens the page's
+/// file, has no host path: readers outside the VFS get a region of that
+/// reader, and read the bytes the guest does.
+#[test]
+fn a_shared_reader_disc_serves_its_files_as_stream_regions() {
+    let reader: Arc<dyn ReadAt + Send + Sync> = Arc::new(image());
+    let mut vfs = Vfs::new();
+    vfs.mount(CDROM_DEVICE, DiscBackend::shared(reader).unwrap())
+        .unwrap();
+    let map = format!("{CDROM_DEVICE}\\maps\\{}.map", "a".repeat(43));
+    assert_eq!(vfs.host_file(&map), None);
+    let Some(FileSource::Stream(file)) = vfs.file_source(&map) else {
+        panic!("the map has no stream source");
+    };
+    assert_eq!((file.offset, file.len), (36 * 2048, 3));
+    assert_eq!(file.read_all().unwrap(), b"map");
+    let mut text = String::new();
+    file.reader().read_to_string(&mut text).unwrap();
+    assert_eq!(text, "map");
+    let Some(FileSource::Stream(xbe)) = vfs.file_source(&format!("{CDROM_DEVICE}\\default.xbe"))
+    else {
+        panic!("default.xbe has no stream source");
+    };
+    let mut r = xbe.reader();
+    r.seek(SeekFrom::Start(2)).unwrap();
+    let mut rest = Vec::new();
+    r.read_to_end(&mut rest).unwrap();
+    assert_eq!(rest, b"ader");
+    assert!(vfs.file_source(&format!("{CDROM_DEVICE}\\maps")).is_none());
+    assert!(vfs.file_source(&format!("{CDROM_DEVICE}\\missing.map")).is_none());
+}
+
 #[test]
 fn synthetic_xiso_reads_enumerates_and_enforces_write_protection() {
     let mut vfs = Vfs::new();

@@ -192,6 +192,27 @@ records. Those values are not a physical DVD geometry or volume ID. Unaddressabl
 record names, and descendants of an unaddressable directory, are skipped
 without failing the whole mount. Structural XISO corruption still fails.
 
+`DiscBackend::shared(reader)` reads an image with no host path through an
+`Arc<dyn vfs::ReadAt>` (`crates/runtime/vfs/src/stream.rs`): the browser's
+disc, which the page holds ([web-runtime.md](web-runtime.md), "Host services
+for the game crates").
+
+Readers outside the VFS (the native map loaders, telemetry, the rules'
+sound lookup) ask `Vfs::file_source` for a file's backing, a
+`vfs::FileSource`:
+
+| Form | What it is | Given by |
+|---|---|---|
+| `Host(HostFile)` | `len` bytes at `offset` of the host file at `path`, which the reader opens itself | `host_file` of the host, disc, override and package backends |
+| `Memory(Arc<[u8]>)` | the bytes, in memory | a rewrite's `Whole` result |
+| `Spliced(SplicedFile)` | a host region with an overlay over it | a rewrite's `Over` result, overlaid map packages |
+| `Stream(StreamFile)` | `len` bytes at `offset` of a shared `ReadAt`, read through `StreamFile::read_at` or its `Read + Seek` view (`StreamFile::reader`) | `DiscBackend::shared`: a disc file with no host path |
+
+A disc opened by path gives `Host` for its files; one opened through a
+shared reader gives `Stream`, a region of the same reader the guest's reads
+go through. An overlay needs a host base, so a rewrite over a `Stream` file
+has no source outside the VFS.
+
 `RewriteBackend::new(inner, rewrite)` serves some of another backend's files
 with different contents (`Vfs::with_disc_rewrite` wraps the disc in one). For
 a path the `Rewrite` wants, `Rewrite::rewrite_streamed` gets the inner file
