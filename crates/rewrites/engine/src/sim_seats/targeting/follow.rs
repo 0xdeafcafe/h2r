@@ -3,6 +3,8 @@
 use super::*;
 use crate::light_constants::X87;
 use crate::sim_physics::spatial::{finish_fpu, load_fpu};
+use sim_core::{det::Fp, math::Vec3};
+use sim_players::seats::aim;
 use x87::abi::{arith_op, unary_op};
 
 pub const GUEST_CALLS: &[u32] = &[
@@ -110,30 +112,36 @@ fn pitch_rate(x: &mut X87, g: &impl Memory, sp: u32) -> Result<u32, GuestFault> 
 
 fn publish(c: &mut CpuAbi, g: &mut impl Memory) -> Transfer {
     let sp = c.esp;
-    let mut s = Sse { mxcsr: c.mxcsr };
-    let mut velocity = |a, b| s.sub(g.u32(at(sp, a))?, g.u32(at(sp, b))?).map_err(fp_error);
-    let dz = velocity(0x30, 0x3c)?;
-    let y = g.u32(at(sp, 0x70))?;
-    let dx = velocity(0x28, 0x34)?;
-    let dy = velocity(0x2c, 0x38)?;
-    g.set_u32(at(sp, 0x18), dz)?;
-    let x = g.u32(at(sp, 0x6c))?;
-    let xx = s.mul(x, x).map_err(fp_error)?;
-    let yy = s.mul(y, y).map_err(fp_error)?;
-    let r2 = s.add(xx, yy).map_err(fp_error)?;
+    let vector = |offset| -> Result<_, GuestFault> {
+        Ok(Vec3([g.u32(at(sp, offset))?, g.u32(at(sp, offset + 4))?, g.u32(at(sp, offset + 8))?]))
+    };
+    let direction = vector(0x6c)?;
+    let mut fp = Fp::guest(c.mxcsr);
+    let motion = aim::target_motion(&mut fp, vector(0x34)?, vector(0x28)?, direction);
+    if !fp.exact() {
+        return Err(fp_error(crate::light_constants::Error::Simd));
+    }
+    let [dx, dy, dz] = motion.relative_velocity.0;
+    let r2 = motion.planar_length_squared;
+    let yy = motion.planar_y_squared;
+    let mut s = Sse { mxcsr: fp.mxcsr().expect("guest float environment") };
     let usable = s.above(r2, g.u32(0x45dbdc)?).map_err(fp_error)?;
-    for (offset, word) in [(0x10, dx), (0x14, dy), (12, r2)] {
+    for (offset, word) in [(0x18, dz), (0x10, dx), (0x14, dy), (12, r2)] {
         g.set_u32(at(sp, offset), word)?;
     }
-    let mut y_component = y;
+    let mut y_component = direction.0[1];
     if usable {
         let mut fpu = load_fpu(c);
-        fpu.fld(g.u32(at(sp, 12))?).map_err(fp_error)?;
+        fpu.fld(r2).map_err(fp_error)?;
         fpu.unary(unary_op::SQRT).map_err(fp_error)?;
-        let x_component = s.mul(x, dy).map_err(fp_error)?;
-        y_component = s.mul(y, dx).map_err(fp_error)?;
-        let cross = s.sub(x_component, y_component).map_err(fp_error)?;
-        g.set_u32(c.esi, s.div(cross, r2).map_err(fp_error)?)?;
+        let mut fp = Fp::guest(s.mxcsr);
+        let (yaw, transverse) = aim::yaw_rate(&mut fp, &motion, direction);
+        if !fp.exact() {
+            return Err(fp_error(crate::light_constants::Error::Simd));
+        }
+        s.mxcsr = fp.mxcsr().expect("guest float environment");
+        y_component = transverse;
+        g.set_u32(c.esi, yaw)?;
         g.set_u32(at(c.esi, 4), pitch_rate(&mut fpu, g, sp)?)?;
         fpu.fstp_st(0).map_err(fp_error)?;
         finish_fpu(c, g, fpu, 0x1a4b85, at(c.esi, 4))?;

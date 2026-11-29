@@ -4,6 +4,8 @@
 use super::*;
 use crate::light_constants::X87;
 use crate::sim_physics::{arithmetic, spatial::{finish_fpu, fp_error, load_fpu}};
+use sim_core::{det::Fp, math::Vec3};
+use sim_players::seats::aim::blend_shot;
 use x87::abi::{arith_op, unary_op};
 
 pub const GUEST_CALLS: &[u32] = &[
@@ -168,34 +170,25 @@ fn blend(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
         c.ecx = g.u32(at(c.edi, 8))?;
         for (offset, word) in [(0x18,c.edx),(0x1c,c.eax),(0x20,c.ecx)] { g.set_u32(at(sp, offset), word)?; }
     }
+    let vector = |offset| -> std::result::Result<_, GuestFault> {
+        Ok(Vec3([g.u32(at(sp, offset))?, g.u32(at(sp, offset + 4))?, g.u32(at(sp, offset + 8))?]))
+    };
     let target_weight = g.u32(at(sp, 0x24))?;
-    sse::load(c, 4, target_weight);
-    sse::load(c, 1, g.u32(ONE)?);
-    let ray_weight = sse::ss(c, Ss::Sub, 1, target_weight);
-    let mut direction = [0; 3];
-    for axis in 0..3 {
-        let ray = g.u32(at(sp, 0x18 + 4*axis))?;
-        let target = g.u32(at(sp, 0x28 + 4*axis))?;
-        // The guest multiplies ray_weight*ray.x and ray.yz*ray_weight.
-        let (a,b) = if axis == 0 { (ray_weight,ray) } else { (ray,ray_weight) };
-        sse::load(c, 0, a);
-        sse::ss(c, Ss::Mul, 0, b);
-        sse::load(c, 1, target);
-        let pull = sse::ss(c, Ss::Mul, 1, target_weight);
-        direction[axis as usize] = sse::ss(c, Ss::Add, 0, pull);
+    let mut fp = Fp::guest(c.mxcsr);
+    let blend = blend_shot(&mut fp, vector(0x18)?, vector(0x28)?, target_weight, g.u32(ONE)?);
+    if !fp.exact() {
+        return Err(fp_error(crate::light_constants::Error::Simd));
     }
-    let [x,y,z] = direction;
+    c.mxcsr = fp.mxcsr().expect("guest float environment");
+    let [x, y, z] = blend.direction.0;
+    let length2 = blend.length_squared;
     sse::load(c, 0, x);
-    sse::load(c, 1, z);
-    sse::ss(c, Ss::Mul, 1, z);
+    sse::load(c, 1, length2);
+    sse::load(c, 2, blend.x_squared);
+    sse::load(c, 3, blend.y_squared);
+    sse::load(c, 4, target_weight);
     g.set_u32(at(sp, 20), z)?;
-    sse::load(c, 3, y);
-    let yy = sse::ss(c, Ss::Mul, 3, y);
     g.set_u32(at(sp, 16), y)?;
-    sse::load(c, 2, x);
-    sse::ss(c, Ss::Add, 1, yy);
-    let xx = sse::ss(c, Ss::Mul, 2, x);
-    let length2 = sse::ss(c, Ss::Add, 1, xx);
     let needs_normalize = nonzero(c, length2, 0);
     g.set_u32(at(sp, 12), x)?;
     g.set_u32(at(sp, 0x40), length2)?;

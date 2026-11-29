@@ -61,7 +61,7 @@ fn cleanup(target: u32) -> u32 {
         0x000c_6ef0 | 0x0010_1090 | 0x0010_11d0 | 0x0010_1160 | 0x0014_ddc0
         | 0x0014_de70 | 0x0018_7b30 | 0x0012_cc10 | 0x0012_dcb0 | 0x0016_e770
         | 0x0016_e890 | 0x0016_e8f0 | 0x000c_6de0 | 0x000b_67a0 | 0x001d_08e0
-        | 0x0011_df30 | 0x000e_4050 | 0x0010_0f70 => 0,
+        | 0x0011_df30 | 0x000e_4050 | 0x0010_0f70 | 0x001a_67f0 | 0x001a_6d30 => 0,
         0x0020_03dc | 0x0013_992a | 0x0003_bcb0 | 0x0016_ea60 | 0x0016_e7b0
         | 0x0016_e820 | 0x0016_e950 | 0x000c_b810 => 4,
         0x0013_a720 | 0x0013_aa27 => 8,
@@ -108,6 +108,9 @@ fn answer(target: u32, boundary: u32, case: u32) -> Answer {
             0x000c_8960 => [0xffff, 1][case as usize % 2],
             // The interaction query's count, at most the fixture's seven.
             0x000b_b050 => [0, 1, 3, 5, 7, 2][case as usize % 6],
+            // The next ranked target is visible. Accept the shot without bending it.
+            0x001a_67f0 => 1,
+            0x001a_6d30 => 0,
             _ => value,
         },
         zoom: (target == 0x0010_1090).then(|| match case {
@@ -214,6 +217,7 @@ fn matches_guest(name: &str, cases: u32, prepare: Prepare) -> BTreeSet<u32> {
             cpu.mxcsr |= (case % 4) << 13;
         }
         prepare(&mut memory, &mut cpu, case);
+        code.prime(cpu.eip);
         compare(seat, &mut code, memory, cpu, case, &mut seen);
     }
     seen
@@ -637,6 +641,85 @@ differential!(hud_seat_update, "sim.seats.hud_seat_update", 3, hud_fixture);
 differential!(predict_resources, "sim.seats.predict_resources", 3, resources_fixture);
 differential!(phantom_action_build, "sim.seats.phantom_action_build", 12, build_fixture);
 differential!(phantom_interaction_search, "sim.seats.phantom_interaction_search", 12, interaction_fixture);
+
+// The caller's frame after the relative-velocity query. The three cases
+// exercise the near-axis guard, a finite angular rate, and a fallback hit
+// with no positive strength.
+fn aim_motion_fixture(m: &mut FlatMemory, c: &mut Cpu, case: u32) {
+    let sp = STACK - 0xc4;
+    let aim = RECORDS;
+    let object = DATA;
+    c.eip = 0x001a_4ad4;
+    c.gpr[3] = aim;
+    c.gpr[4] = sp;
+    c.gpr[6] = RECORDS + 0x80;
+    c.gpr[7] = 0x8333_0000;
+    word(m, aim, u32::MAX);
+    float(m, aim + 0x1c, if case == 1 { 0.75 } else { 0.0 });
+    float(m, aim + 0x20, 0.0);
+    m.bytes[(sp + 0x68) as usize] = u8::from(case == 2);
+    for (i, v) in [1.0, -2.0, 0.75, 0.25, -0.5, 0.0].into_iter().enumerate() {
+        float(m, sp + 0x28 + 4 * i as u32, v);
+    }
+    for (i, v) in if case == 0 { [0.0, 0.0, 1.0] } else { [0.8, 0.6, 0.5] }
+        .into_iter()
+        .enumerate()
+    {
+        float(m, sp + 0x6c + 4 * i as u32, v);
+    }
+    word(m, sp + 0x44, 12);
+    word(m, points::OBJECTS.base, HEADER);
+    word(m, HEADER + 0x44, object);
+    m.bytes[(object + 3) as usize] = 0;
+    word(m, object + 8, object + 0x100);
+    word(m, object + 0x100 + 0x13c, 0x0123_0004);
+}
+
+// The obstruction normalise returned into the shot blend. A zero ray
+// selects the original shot direction, and a full weight records the target.
+fn aim_shot_blend_fixture(m: &mut FlatMemory, c: &mut Cpu, case: u32) {
+    let sp = STACK - 0xdc;
+    let shot = RECORDS;
+    c.eip = 0x001a_4f12;
+    c.gpr[4] = sp;
+    c.gpr[5] = RECORDS + 0x400;
+    c.gpr[7] = shot;
+    c.xmm[0] = u128::from(if case == 0 { 0 } else { 1.0f32.to_bits() });
+    for (i, v) in [1.0, 0.0, 0.0].into_iter().enumerate() {
+        float(m, shot + 4 * i as u32, v);
+    }
+    for (i, v) in [0.0, 1.0, 0.0].into_iter().enumerate() {
+        float(m, sp + 0x18 + 4 * i as u32, v);
+    }
+    for (i, v) in [0.25, 0.5, 0.75].into_iter().enumerate() {
+        float(m, sp + 0x28 + 4 * i as u32, v);
+    }
+    float(m, sp + 0x24, [0.25, 0.5, 1.0][case as usize]);
+    word(m, sp + 0x44, 0x8333_0002);
+    word(m, 0x0051_0c54, PHASE);
+    word(m, PHASE + 8, 42);
+}
+
+// The visibility callback returned after the first ranked target. The
+// fixtures choose it, exhaust the list, or skip to the next candidate.
+fn aim_search_scan_fixture(m: &mut FlatMemory, c: &mut Cpu, case: u32) {
+    let sp = STACK - 0x1818;
+    c.eip = 0x001a_5432;
+    c.gpr[0] = u32::from(case == 0);
+    c.gpr[4] = sp;
+    c.gpr[5] = 0;
+    c.gpr[6] = if case == 2 { 2 } else { 1 };
+    m.bytes[(sp + 19) as usize] = 0;
+    word(m, sp + 20, sp + 0x2c);
+    word(m, sp + 0x182c, RECORDS);
+    for i in 0..48 {
+        word(m, sp + 0x18 + i * 4, 0x8333_0000 + i);
+    }
+}
+
+differential!(aim_target_motion, "sim.seats.aim_target_update", 3, aim_motion_fixture);
+differential!(aim_shot_blend, "sim.seats.shot_aim", 3, aim_shot_blend_fixture);
+differential!(aim_search_scan, "sim.seats.aim_target_search", 3, aim_search_scan_fixture);
 
 // The action builder `0x186ab0` and the interaction search `0x151110`
 // (docs/perf/sim-phantom-build.md, "The builder body in Rust"): a player
