@@ -29,23 +29,18 @@ impl Advance {
         playback: Playback,
         range: EventRange,
     ) -> Result<u16, EntryError> {
-        let mask = cx
-            .call(
-                GuestCall::new(DISPATCH_EVENTS)
-                    .reserve(below)
-                    .ebx(self.callback)
-                    .args([
-                        range.owner,
-                        range.element,
-                        u32::from(playback.0),
-                        range.start,
-                        range.end,
-                        self.context,
-                    ]),
-            )
-            .await?
-            .eax;
-        Ok(mask as u16)
+        super::dispatch::dispatch_events(
+            cx,
+            below,
+            self.callback,
+            range.owner,
+            range.element,
+            u32::from(playback.0),
+            range.start,
+            range.end,
+            self.context,
+        )
+        .await
     }
 }
 

@@ -34,7 +34,7 @@ use sim_world::{Access, StoreId, StoreSet, Tick};
 use super::store::{View, ViewMut};
 use super::{BLOCK, FIRST_PERSON, Host, USER_SIZE, finish, slot};
 use crate::animation_manager::{
-    DISPATCH_EVENTS, INSTALL_TRANSITION, LOOKUP_GRAPH_CLIP, PRELOAD,
+    INSTALL_TRANSITION, LOOKUP_GRAPH_CLIP, PRELOAD,
 };
 use crate::sim_tick::{Callee, Callouts, GUEST_RESERVE, RowFuture, WorldRow};
 
@@ -50,9 +50,8 @@ const fn callee(entry: u32, name: &'static str) -> Callee {
 }
 
 /// Every guest function the row calls, in the order the phase first calls
-/// them. The CRT `fmod` is Rust ([`sim_players::seats::crt::fmod`]). The two callbacks of
-/// [`finish::CALLBACKS`] are handed to the guest, not called, and stay in
-/// [`super::GUEST_CALLS`].
+/// them. The CRT `fmod` is Rust ([`sim_players::seats::crt::fmod`]), as are the event dispatcher and its two callbacks of
+/// [`finish::CALLBACKS`] ([`slot::event_callback`]); the sound start they call is declared.
 pub const CALLEES: &[Callee] = &[
     callee(slot::STATE_EVENT, "fp_state_event"),
     callee(INSTALL_TRANSITION, "fp_install_transition"),
@@ -60,7 +59,7 @@ pub const CALLEES: &[Callee] = &[
     callee(PRELOAD, "fp_preload_clip"),
     callee(slot::CHANNEL_EVENT, "fp_channel_event"),
     callee(slot::TAG_EVENT, "fp_tag_event"),
-    callee(DISPATCH_EVENTS, "fp_dispatch_events"),
+    callee(slot::SOUND_START, "fp_sound_start"),
     callee(finish::SLOT_EVENT, "fp_slot_event"),
     callee(finish::POSE, "fp_pose"),
 ];

@@ -50,7 +50,7 @@ pub const STATE_EVENT: u32 = 0x0017_76e0;
 /// Every function the refresh calls as a guest call, less the manager's
 /// ([`crate::animation_manager::GUEST_CALLS`]).
 pub const GUEST_CALLS: &[u32] = &[
-    CHANNEL_EVENT, TAG_EVENT, STATE_EVENT,
+    CHANNEL_EVENT, TAG_EVENT, STATE_EVENT, SOUND_START,
 ];
 
 /// The frame the guest keeps under its return address: `ebp`, eight locals
@@ -325,4 +325,68 @@ async fn build(cx: &impl Host, below: u32, user: u32, slot: u32) -> Result<(), E
         cx.write(|m| clear(m, user, slot, 1))?;
     }
     Ok(())
+}
+
+/// The sound start `0x189060(id, -1, 1.0f)`, `ret 0xc`: `eax` and `ecx` the
+/// two vectors' addresses `[4687a8]` and `[468788]`, `ebx` the event's
+/// word `+4`. It answers the sound's handle in `eax`.
+pub const SOUND_START: u32 = 0x0018_9060;
+const SOUND_POSITION: u32 = 0x0046_87a8;
+const SOUND_ORIENTATION: u32 = 0x0046_8788;
+
+/// `0x166cd1(eax slot, user, event)`, `ret 8`: the manager's event callback
+/// of the first-person slots (`0x166d50` for slot 0, `0x166d62` for slot 1,
+/// which are `ret 0xc` wrappers that drop the frame argument). `event` is
+/// the event record the dispatcher builds ([`crate::animation_manager`]):
+/// `+0` its kind (word), `+4` the sound id, `+0xc` its flags.
+///
+/// | Step | Guest |
+/// |---|---|
+/// | 1 | the block's address `[4e9bc8] + 0x20cc * user` is 0: return (the guest's `je` after the `add`) |
+/// | 2 | the event's kind is not 1, or its sound id is `-1`: return |
+/// | 3 | the user's camera mode `155760` ([`super::leaves::user_test`]) is not 0 and the event's flags have bit 3: return |
+/// | 4 | the sound start `189060(state, -1, 1.0)` of the slot's weapon state, with the two vectors and the sound id in registers; its answer to `S+0x1008` and the slot's clip name (`S+0x84`, low half) to `S+0x100c` |
+pub async fn event_callback(
+    cx: &impl Host,
+    below: u32,
+    slot: u32,
+    user: u32,
+    event: u32,
+) -> Result<(), EntryError> {
+    let block = cx.read(|m| m.u32(BLOCK))?.wrapping_add(user.wrapping_mul(USER_SIZE));
+    if block == 0 {
+        return Ok(());
+    }
+    let (kind, sound) = cx.read(|m| -> Result<_, MemFault> {
+        Ok((m.u16(event)?, m.u32(event.wrapping_add(4))?))
+    })?;
+    if kind != 1 || sound == NONE {
+        return Ok(());
+    }
+    if cx.read(|m| super::leaves::user_test(m, user))? != 0
+        && cx.read(|m| m.u8(event.wrapping_add(0xc)))? & 8 != 0
+    {
+        return Ok(());
+    }
+    let s = block.wrapping_add(0xc).wrapping_add(slot.wrapping_mul(SLOT_STRIDE));
+    let (position, orientation, state) = cx.read(|m| -> Result<_, MemFault> {
+        Ok((m.u32(SOUND_POSITION)?, m.u32(SOUND_ORIENTATION)?, m.u32(s.wrapping_add(4))?))
+    })?;
+    let one = 1.0f32.to_bits();
+    let handle = cx
+        .call(
+            GuestCall::new(SOUND_START)
+                .reserve(below)
+                .eax(position)
+                .ecx(orientation)
+                .ebx(sound)
+                .args([state, NONE, one]),
+        )
+        .await?
+        .eax;
+    cx.write(|m| -> Result<(), MemFault> {
+        m.set_u32(s.wrapping_add(0x1008), handle)?;
+        let clip = m.u16(s.wrapping_add(0x84))?;
+        m.set_u16(s.wrapping_add(0x100c), clip)
+    })
 }

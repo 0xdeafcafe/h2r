@@ -6,6 +6,8 @@ use guest_layout::points::TAG_ENTRIES;
 
 use crate::players_phases::{Host, blend};
 mod advance;
+mod dispatch;
+pub use dispatch::dispatch_events;
 use advance::Advance;
 pub use advance::DISPATCH_EVENTS;
 
@@ -338,7 +340,6 @@ pub const GUEST_CALLS: &[u32] = &[
     PRELOAD,
     LOOKUP_GRAPH_CLIP,
     INSTALL_TRANSITION,
-    DISPATCH_EVENTS,
 ];
 
 impl Manager {
