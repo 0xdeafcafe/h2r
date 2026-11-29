@@ -1110,15 +1110,13 @@ impl Runner {
     }
 
     /// Runs one tick through [`scenario::step`], the step `h2 rules run`
-    /// takes too, then makes the objectives the script spawned. `start`
+    /// takes too, which makes the objectives the script spawned. `start`
     /// fires `init` and `round_start` on tick 0. False when the run is
     /// over.
     pub fn tick(&mut self, tick: u32, start: bool, inputs: &[Input]) -> bool {
         let vm = &mut self.vm;
         let g = &mut self.game;
-        let calls_before = g.calls.len();
         let stepped = scenario::step(vm, g, tick, start, inputs);
-        world(g, calls_before);
         let mut ran = Vec::new();
         let (last, events) = stepped
             .fired

@@ -442,7 +442,12 @@ pub fn step(vm: &mut Vm, game: &mut FakeGame, tick: u32, start: bool, inputs: &[
     for (object, at) in std::mem::take(&mut game.refused_steps) {
         vm.put_refused(object, at.map(|v| (f64::from(v) / 65536.0) as f32));
     }
+    // The queued calls take effect at the boundary, before the tick's script
+    // reads the objectives (a returned flag has no carrier by then).
+    let flushed = game.calls.len();
     vm.flush_queue(game);
+    crate::workbench::world(game, flushed);
+    let made = game.calls.len();
     let mut out = Stepped::default();
     // The engine's round's end and the gap between rounds take six seconds
     // on a host; the fake makes them at this boundary.
@@ -472,6 +477,9 @@ pub fn step(vm: &mut Vm, game: &mut FakeGame, tick: u32, start: bool, inputs: &[
     }
     let fired = vm.update(game);
     out.fired.push(("tick", fired));
+    // The objectives the script spawned, deleted or returned, as the
+    // workbench's runner makes them.
+    crate::workbench::world(game, made);
     out
 }
 
@@ -652,11 +660,7 @@ pub fn run(ir: Ir, scenario: &Scenario) -> Result<RunResult, RunError> {
             .get(t)
             .map(|st| st.events.iter().filter_map(ScenarioEvent::input).collect())
             .unwrap_or_default();
-        let before = game.calls.len();
         let stepped = step(&mut vm, &mut game, tick, true, &inputs);
-        // The objectives the script spawned, deleted or returned, as the
-        // workbench's runner makes them.
-        crate::workbench::world(&mut game, before);
         for pick in scenario.ticks.get(t).map(|st| st.picks.as_slice()).unwrap_or_default() {
             if !vm.choose(pick.player, pick.slot, pick.row) {
                 refused_picks.push((tick, *pick));
