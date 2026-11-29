@@ -70,7 +70,7 @@ fn cleanup(target: u32) -> u32 {
         0x0015_0e30 => 8,
         // The action builder's and the interaction search's callees.
         0x0012_be90 | 0x000c_fe40 | 0x000c_dff0 | 0x0015_5760 | 0x000c_85c0
-        | 0x000c_8960 | 0x0037_3b6a | 0x0014_d040 => 0,
+        | 0x000c_8960 | 0x0037_3b6a => 0,
         0x0014_8fff => 4,
         0x0018_7510 | 0x0015_1110 | 0x0015_1780 | 0x0015_16c0 | 0x0015_1430
         | 0x0015_15e0 => 8,
@@ -151,8 +151,8 @@ fn original(image: &lifted::image::Image, point: &points::Point) -> lifted::Orig
 }
 
 /// Step the original to its next call out or return. The seat leaves
-/// (`sim_seats::leaf`) are not boundaries: the port answers them in place,
-/// so the original runs each lifted leaf through to its return.
+/// (`sim_seats::leaf` and the action initializer `14d040`) run to
+/// completion inside a segment on both sides.
 fn segment(code: &mut lifted::Original, cpu: &mut Cpu, mem: &mut FlatMemory) -> TransferAbi {
     let mut inside_leaf = 0;
     for _ in 0..500_000 {
@@ -163,6 +163,7 @@ fn segment(code: &mut lifted::Original, cpu: &mut Cpu, mem: &mut FlatMemory) -> 
             Flow::Call { target, continuation }
                 if matches!((target, continuation),
                     (0x001a_6d30, 0x001a_5003) | (0x000b_af40, 0x001a_49d4))
+                    || target == 0x0014_d040
                     || sim_seats::leaf::Leaf::ALL.iter().any(|l| l.target() == target) =>
             {
                 inside_leaf += 1;
@@ -629,6 +630,18 @@ fn tail_fixture(m: &mut FlatMemory, c: &mut Cpu, case: u32) {
     c.eip = 0x0018_61a6;
 }
 
+fn selection_fixture(m: &mut FlatMemory, c: &mut Cpu, case: u32) {
+    tail_fixture(m, c, 0);
+    let sp = STACK - 0xf0;
+    let masks = [(0, 0), (0x8007, 0x8003), (0x000f, 0x00f0), (0xffff, 0xffff)];
+    let (suppressed, latched) = masks[case as usize];
+    half_at(m, CONTROL + 0xc, suppressed);
+    half_at(m, CONTROL + 0xe, latched);
+    for i in 0..16u32 {
+        byte_at(m, sp + 0x6c + i, if i % 3 == 1 { 0x80 } else { 0 });
+    }
+}
+
 macro_rules! differential {
     ($name:ident, $seat:literal, $cases:literal, $prepare:expr) => {
         #[test]
@@ -642,6 +655,7 @@ differential!(player_look_curve, "sim.seats.player_look_curve", 4, curve_fixture
 differential!(unit_apply_control, "sim.seats.unit_apply_control", 3, apply_fixture);
 differential!(player_control_update_unbound, "sim.seats.player_control_update", 3, control_fixture);
 differential!(player_control_update_tail, "sim.seats.player_control_update", 3, tail_fixture);
+differential!(player_control_selection_masks, "sim.seats.player_control_update", 4, selection_fixture);
 differential!(player_action_control, "sim.seats.player_action_control", 3, action_fixture);
 differential!(player_neutral_control, "sim.seats.player_neutral_control", 2, neutral_fixture);
 differential!(aim_target_compare, "sim.seats.aim_target_compare", 3, compare_fixture);
@@ -649,6 +663,13 @@ differential!(aim_assist_params, "sim.seats.aim_assist_params", 4, params_fixtur
 differential!(hud_seat_update, "sim.seats.hud_seat_update", 3, hud_fixture);
 differential!(predict_resources, "sim.seats.predict_resources", 3, resources_fixture);
 differential!(phantom_action_build, "sim.seats.phantom_action_build", 12, build_fixture);
+#[test]
+fn player_action_build_zoom_and_output() {
+    let sites = matches_guest("sim.seats.phantom_action_build", 9, zoom_fixture);
+    if !sites.is_empty() {
+        assert!(sites.contains(&0x0018_6d70), "the builder never reads the next zoom level");
+    }
+}
 differential!(phantom_interaction_search, "sim.seats.phantom_interaction_search", 12, interaction_fixture);
 
 // The cone query returned before the carrier walk. Its carrier is used as
@@ -890,6 +911,27 @@ fn build_fixture(m: &mut FlatMemory, _: &mut Cpu, case: u32) {
     byte_at(m, sp + 0x39, [0x01, 0x00, 0x03][case as usize % 3]);
 }
 
+fn zoom_fixture(m: &mut FlatMemory, c: &mut Cpu, case: u32) {
+    // Keep the fixtures' first-person path with no pause. Cases 1, 2, 5
+    // and 8 also pass the dialog, camera and zoom gates in the child stubs.
+    build_fixture(m, c, 1);
+    word(m, 0x0051_0c50, 0);
+    let block = BUILD_CONTROLS + 0x14 + 0x94;
+    let sp = STACK - 0x64;
+    let (zoom_button, held_ticks) = match case {
+        1 => (0x04, 0),
+        2 => (0x08, 126),
+        5 => (0x00, 16),
+        _ => (0x00, 15),
+    };
+    byte_at(m, sp + 0x34, zoom_button);
+    byte_at(m, block + 0x89, 1);
+    half_at(m, block + 0x8a, 2);
+    half_at(m, block + 0x8c, held_ticks);
+    // Detect stale bytes in the reused output, including reserved padding.
+    assert!(m.load(BUILD_OUT, &[0xa5; 0x5c]));
+}
+
 /// The listed objects: kinds by the jump table (weapon, vehicle, biped,
 /// control), one far, one whose kind is skipped, and a scenery object
 /// with two children.
@@ -935,15 +977,15 @@ fn interaction_fixture(m: &mut FlatMemory, _: &mut Cpu, case: u32) {
     }
 }
 
-/// The builder reaches its interaction search and its copy-out, and the
-/// facing's two `fmod` calls; the search reaches its query and a test.
+/// The builder reaches its interaction search and the facing's two
+/// `fmod` calls; the search reaches its query and a test.
 #[test]
 fn the_phantom_body_reaches_its_children() {
     let build = matches_guest("sim.seats.phantom_action_build", 12, build_fixture);
     if build.is_empty() {
         return; // no image
     }
-    for site in [0x0018_6b1b, 0x0018_6c18, 0x0018_6f0f, 0x0018_6feb, 0x0018_7002, 0x0018_701d] {
+    for site in [0x0018_6b1b, 0x0018_6c18, 0x0018_6f0f, 0x0018_6feb, 0x0018_7002] {
         assert!(build.contains(&site), "the builder never resumes at {site:#x}");
     }
     let search = matches_guest("sim.seats.phantom_interaction_search", 12, interaction_fixture);
