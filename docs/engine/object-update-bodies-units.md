@@ -161,56 +161,47 @@ and `103b70` (4; `eax`), `102d60` (0; `eax`, `ecx`), `102e10` and
 
 ## Slice 10 body
 
-**C** for the control flow and accesses: read at `efde0`, `f1320` and
-`f06c0` with `h2 disasm`, and compared with the lifted original by
-`tests/sim_objects_differential.rs` (root `VEHICLE_UPDATE`, and the type
-update dispatcher over a vehicle), which compare the float state at
-every callout like every root. Field names are ours and **L**. The
-body file's header (`engine::sim_objects::vehicle`) records the frame,
-the registers kept across calls and the order of the calls; this
-section records what a caller or a later lane relies on.
+The vehicle update is typed Rust: `sim_objects::vehicle::{update, gate,
+reset_contacts}` over `VehicleHost`, installed as typed entries by
+`sim_bridge::sim_vehicle` (`sim_vehicle::REPLACED`; "Typed guest
+callouts" in object-update.md). The kernel's module doc has the table of
+each callee's registers and stack. The kind part of the body is
+`VehiclePart`, a `record!` (offsets from `+12c`; its untyped bytes are
+bounded in `sim-bridge/untyped-bytes.toml`). The entries are checked
+against the lifted original by the differential named in
+[sim-world-design.md](sim-world-design.md), slice K4.
 
-**Frame.** The stack probe is a callout, as in `109580`; the body
-resumes at `efdea` with `esp` 1984 bytes down, then pushes `ebx`,
-`ebp`, `esi`, `edi`. All 39 return sites are at that `esp`. The object
-argument is read back from the frame (`[esp+1998]`) where `ebp` was
-reused for the matg record (`[[4e034c]+144]`), so the lifted code and
-the body can take over from each other at any site.
+**Frame.** Retail's `efde0` makes a `1984`-byte frame through the stack
+probe. The typed entry keeps the slots a callee reads or writes through a
+pointer in a `Scratch` of that size, at retail's offsets: the cell
+`ef4f0` writes at `+14`, the velocity change at `+20`, the node matrix at
+`+48`, `d6660`'s record at `+7c` (its word `+f8` none) and the contact
+buffer at `+104`. Every call reserves it.
 
-**Flags and floats.** The body reproduces the arithmetic flags at every
-transfer from the last instruction that sets them (rule 3), as the
-slice 11 bodies do, through `sse.rs` and `alu.rs`. The scalar SSE work
-(the component's rate, the mean of the contact records' floats into
-body `+3fc`, the drag and pull toward the structure's point, the timer
-at body `+2c4`) runs on the guest's `xmm` registers, keeping the upper
-lanes and MXCSR as retail does. Three x87 sequences run on the guest's
-x87 state with their last-instruction pointers: the two loads before
-`372d48` (`fld qword [45e610]`, `fld dword [game time +4]`; the callee
-returns in `st(0)`, stored by `fstp` at `f01f2`), `fsqrt` at `f02f5`,
-and the `fabs`/`fcomip` test at `f04e0`..`f04f2`.
+**Body.** The kernel works on a copy of the object's body
+(`ObjectRecord`). The live host writes the bytes the kernel changed
+before each callout and reads the whole body after it.
+
+**Floats.** `f32` in retail's operand order. The x87 work is `fabs` and
+a compare (exact in `f32`), `fsqrt` stored as `f32`, and the CRT's `pow`
+`372d48`, a callout with its two operands on the x87 stack and its answer
+in `st(0)` (`sim_objects::x80` converts the 80-bit form). From the mean
+of the contacts' floats to the end of `efde0`, `xmm2` is zero, and the
+callees of that stretch leave it so; the kernel uses `0.0`.
 
 **The type physics.** Definition `+1f0` (`i16`) selects, through the
-seven-entry table at `f069c` (read from the image), `f1cd0`
-(`VEHICLE_TREAD_UPDATE`, `ebx` the object), `f1f80`
-(`VEHICLE_WHEEL_UPDATE`), nothing, `f2360`, `f3010` (with `[S+14]`),
-`f4800` or `2056e0` (`VEHICLE_CONTACT_SOLVE`); above 6 none. These stay
-callouts, so the Halo 1 drive model's hooks on them run as before.
-
-**Callees**, every one a callout except the leaves, `bba20`, the unit
-action update `e6830` and the unit animation state `111650` (slice 6c, fused), with the
-bytes `ret` pops: `320560` the probe; `1d2460`, `efc30`, `ef870`,
-`efb60`, `205510`, `1cfb90`, `ba3d0` (a tail jump into `b7360`),
-`f06c0`, `f6010`, `cc380`, `372d48`, `113e40`, `b9ef0` (0); `b9b90`,
-`ba160`, `ba1d0`, `f1cd0`, `f6bd0`, `b77d0`, `d6660`, `e6830` (4);
-`1d24a0`, `ef4f0`, `f6670`, `205be0`, `f1f80`, `f2360`, `f4800` (8); `f3010` (`c`); `ba7f0` (`10`); `2056e0` (`14`); `d7b80`
-(`18`).
+seven-entry table at `f069c` (read from the image by the host),
+`f1cd0` (`VEHICLE_TREAD_UPDATE`, `ebx` the object), `f1f80`
+(`VEHICLE_WHEEL_UPDATE`), nothing, `f2360`, `f3010` (with the cell),
+`f4800` or `2056e0` (`VEHICLE_CONTACT_SOLVE`); above 6 none. A table
+word that is none of these is a named panic. These stay callouts, so the
+Halo 1 drive model's hooks on them run as before.
 
 **Not ported.** The rest of the tree stays guest: the type physics
 `f1cd0`, `f1f80`, `f2360`, `f3010` (162 samples on Waterworks),
 `f4800`, `2056e0`; the contact gather `205be0`; `ef4f0`, `ef870`,
 `efb60`, `f6010`, `f6670`, `f6bd0`; and `eec90` (175 samples), which
-`efde0` does not call directly. Each is a later lane's body; the
-segment keeps every frame slot and register they read.
+`efde0` does not call directly. Each is a later lane's body.
 
 ### Not verified for slice 10
 

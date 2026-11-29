@@ -1,0 +1,528 @@
+//! The vehicle update `efde0`, its gate `f1320` and its contact reset
+//! `f06c0` as typed entries (docs/engine/object-update.md, "Typed guest
+//! callouts"; slice K4 of docs/engine/sim-world-design.md), replacing the
+//! register-level bodies of `engine::sim_objects::vehicle`.
+//!
+//! The kernels are `sim_objects::vehicle::{update, gate, reset_contacts}`;
+//! [`VehicleCalls`] is the live host. The objects walk is a guest row, so
+//! the guest's objects array is the truth while it runs: the host reads the
+//! object's header and body into an [`ObjectRecord`], writes the bytes the
+//! kernel changed before each callout and reads the whole body again after
+//! it (a callee writes the body too).
+//!
+//! The frame the retail function made below its `ESP` (`1984` bytes) is a
+//! [`Scratch`]: the cell `ef4f0` writes at `+14`, the vector at `+20`, the
+//! node matrix at `+48`, `d6660`'s record at `+7c` (its word `+f8` none)
+//! and the contact buffer at `+104`, at the retail offsets. Every call
+//! reserves it, so the callee's frame lies beneath. The callees' registers
+//! are the table in `sim_objects::vehicle`'s docs.
+
+use guest_layout::datum::layout::DATA;
+use guest_layout::entry::{Cx, EntryFuture, EntryResult, GuestCall, Ret, f80_from_f32};
+use guest_layout::points;
+use hooks::Builder;
+use sim_objects::vehicle::{
+    self, Block, Child, Clock, Constants, Definition, Matg, Structure, VehicleHost, MEAN_FIRST, MEAN_STRIDE,
+};
+use sim_objects::x80::{f32_from_f80, f80_from_f64};
+use sim_objects::{ObjectCore, ObjectRecord};
+use guest_layout::Datum;
+
+use crate::callouts::{Scratch, call};
+
+/// The label of the entries.
+pub const LABEL: &str = "vehicle: typed";
+
+const NONE: u32 = u32::MAX;
+/// `efde0`'s frame, and where its slots sit in it.
+const FRAME: u32 = 0x1984;
+const CELL: u32 = 0x14;
+const VECTOR: u32 = 0x20;
+const MATRIX: u32 = 0x48;
+const RECORD: u32 = 0x7c;
+const RECORD_NONE: u32 = 0xf8;
+const CONTACTS: u32 = 0x104;
+
+/// The active structure, and the globals' addresses of the image.
+const ACTIVE_STRUCTURE: u32 = 0x004e_0348;
+const K_ONE: u32 = 0x0045_dbc0;
+const K_RATE_FLOOR: u32 = 0x0045_dbd8;
+const K_STEP_SCALE: u32 = 0x0045_dbfc;
+const K_POW_BASE: u32 = 0x0045_e610;
+/// The instruction words the update compares and stores (`f0619`, `f0640`).
+const IDLE_NAME: u32 = 0x000f_061c;
+const PAIR: u32 = 0x000f_0641;
+/// The jump table over definition `+1f0`.
+const JUMP_TABLE: u32 = 0x000f_069c;
+
+const COMPONENT_RATE: u32 = 0x001d_24a0;
+const COMPONENT_COMMIT: u32 = 0x001d_2460;
+const GATED: u32 = 0x000e_fc30;
+const REATTACH: u32 = 0x000b_9b90;
+const ATTACH: u32 = 0x000e_f4f0;
+const EF870: u32 = 0x000e_f870;
+const EFB60: u32 = 0x000e_fb60;
+const MOVER: u32 = 0x0020_5510;
+const NODE_MATRIX: u32 = 0x000b_a160;
+const MOVER_APPLY: u32 = 0x001c_fb90;
+const F6670: u32 = 0x000f_6670;
+const BA3D0: u32 = 0x000b_a3d0;
+const ROOT_VELOCITY: u32 = points::OBJECT_ROOT_VELOCITY.base;
+const GATHER: u32 = 0x0020_5be0;
+const F2360: u32 = 0x000f_2360;
+const F3010: u32 = 0x000f_3010;
+const F4800: u32 = 0x000f_4800;
+const F6010: u32 = 0x000f_6010;
+const F6BD0: u32 = 0x000f_6bd0;
+const CC380: u32 = 0x000c_c380;
+const POW: u32 = 0x0037_2d48;
+const PULL: u32 = 0x000b_77d0;
+const CHILD_RECORD: u32 = 0x000d_6660;
+const CHILD_APPLY: u32 = 0x000d_7b80;
+const BA7F0: u32 = 0x000b_a7f0;
+const POST_STATE: u32 = 0x0011_3e40;
+const UNIT_ANIMATION: u32 = 0x0011_1650;
+const B9EF0: u32 = 0x000b_9ef0;
+
+/// Every guest function the typed entries call.
+pub const GUEST_CALLS: &[u32] = &[
+    COMPONENT_RATE,
+    COMPONENT_COMMIT,
+    GATED,
+    REATTACH,
+    ATTACH,
+    EF870,
+    EFB60,
+    MOVER,
+    NODE_MATRIX,
+    MOVER_APPLY,
+    F6670,
+    BA3D0,
+    ROOT_VELOCITY,
+    GATHER,
+    points::VEHICLE_TREAD_UPDATE.base,
+    points::VEHICLE_WHEEL_UPDATE.base,
+    F2360,
+    F3010,
+    F4800,
+    points::VEHICLE_CONTACT_SOLVE.base,
+    F6010,
+    F6BD0,
+    CC380,
+    POW,
+    PULL,
+    CHILD_RECORD,
+    CHILD_APPLY,
+    BA7F0,
+    POST_STATE,
+    points::OBJECT_WAKE_FOR_POST.base,
+    points::UNIT_ACTIONS_UPDATE.base,
+    UNIT_ANIMATION,
+    B9EF0,
+];
+
+/// The live host: the object's body read and written through the entry's
+/// `Cx`, each callee one awaited guest call.
+pub struct VehicleCalls {
+    cx: Cx,
+    scratch: Scratch,
+    /// Where the object's body is in guest memory.
+    body_addr: u32,
+    /// The body as the guest holds it: what the kernel's copy is compared
+    /// with, so only its changes are written.
+    synced: Vec<u8>,
+    /// `d6660`'s `edx`, the record `d7b80` is handed.
+    record: u32,
+}
+
+fn fault<T>(what: &str, at: u32, r: Result<T, guest_layout::memory::MemFault>) -> T {
+    r.unwrap_or_else(|e| panic!("vehicle: {what} at {at:#x}: {e:?}"))
+}
+
+impl VehicleCalls {
+    fn u32_at(&self, at: u32) -> u32 {
+        fault("read", at, self.cx.read(|m| m.u32(at)))
+    }
+    fn u16_at(&self, at: u32) -> u16 {
+        fault("read", at, self.cx.read(|m| m.u16(at)))
+    }
+    fn u8_at(&self, at: u32) -> u8 {
+        fault("read", at, self.cx.read(|m| m.u8(at)))
+    }
+    fn f32_at(&self, at: u32) -> f32 {
+        f32::from_bits(self.u32_at(at))
+    }
+    fn put(&self, at: u32, words: &[u32]) {
+        let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
+        fault("write", at, self.cx.write(|m| m.write(at, &bytes)));
+    }
+    fn vector_at(&self, at: u32) -> [f32; 3] {
+        [0, 4, 8].map(|o| self.f32_at(at + o))
+    }
+    fn s(&self, offset: u32) -> u32 {
+        self.scratch.at(offset)
+    }
+
+    /// The header of the live object `handle` names: its address.
+    fn header(&self, handle: u32) -> u32 {
+        let array = self.u32_at(points::OBJECTS.base);
+        let data = self.u32_at(array.wrapping_add(DATA));
+        data.wrapping_add((handle & 0xffff) * 12)
+    }
+
+    /// The object `handle` names, header and body.
+    pub fn record(cx: &Cx, handle: u32) -> (u32, ObjectRecord) {
+        let host = VehicleCalls { cx: cx.clone(), scratch: Scratch::new(cx, FRAME), body_addr: 0, synced: Vec::new(), record: 0 };
+        let header = host.header(handle);
+        let (flags, kind) = (host.u8_at(header + 2), host.u8_at(header + 3));
+        let (cluster, size, body_addr) = (host.u16_at(header + 4), host.u16_at(header + 6), host.u32_at(header + 8));
+        let mut body = vec![0u8; usize::from(size)];
+        fault("read", body_addr, cx.read(|m| m.read(body_addr, &mut body)));
+        (body_addr, ObjectRecord { flags, kind, cluster, body_size: size, body_addr, body })
+    }
+
+    fn new(cx: Cx, body_addr: u32, body: &ObjectRecord) -> Self {
+        let scratch = Scratch::new(&cx, FRAME);
+        VehicleCalls { cx, scratch, body_addr, synced: body.body.clone(), record: 0 }
+    }
+
+    /// Writes the bytes the kernel changed since the guest's copy.
+    fn flush(&mut self, body: &ObjectRecord) {
+        let (addr, synced) = (self.body_addr, &self.synced);
+        let mut at = 0;
+        while at < body.body.len() {
+            if body.body[at] == synced[at] {
+                at += 1;
+                continue;
+            }
+            let end = (at..body.body.len()).find(|&i| body.body[i] == synced[i]).unwrap_or(body.body.len());
+            fault("write", addr + at as u32, self.cx.write(|m| m.write(addr + at as u32, &body.body[at..end])));
+            at = end;
+        }
+        self.synced.clone_from(&body.body);
+    }
+
+    /// Reads the whole body again: the callee may have written any of it.
+    fn reload(&mut self, body: &mut ObjectRecord) {
+        let addr = self.body_addr;
+        fault("read", addr, self.cx.read(|m| m.read(addr, &mut body.body)));
+        self.synced.clone_from(&body.body);
+    }
+
+    /// One call with the body flushed before and reloaded after.
+    async fn on(&mut self, body: &mut ObjectRecord, what: &str, c: GuestCall) -> guest_layout::entry::Regs {
+        self.flush(body);
+        let r = call(&self.cx, what, self.scratch.below(c)).await;
+        self.reload(body);
+        r
+    }
+
+    /// One call that touches no body of this object's.
+    async fn off(&mut self, what: &str, c: GuestCall) -> guest_layout::entry::Regs {
+        call(&self.cx, what, self.scratch.below(c)).await
+    }
+
+    fn definition_address(&self, datum: u32) -> u32 {
+        let tags = self.u32_at(points::TAG_ENTRIES.base);
+        self.u32_at(tags.wrapping_add((datum & 0xffff) << 4).wrapping_add(8))
+    }
+}
+
+impl VehicleHost for VehicleCalls {
+    fn constants(&self) -> Constants {
+        let base = u64::from(self.u32_at(K_POW_BASE)) | u64::from(self.u32_at(K_POW_BASE + 4)) << 32;
+        Constants {
+            one: self.f32_at(K_ONE),
+            rate_floor: self.f32_at(K_RATE_FLOOR),
+            step_scale: self.f32_at(K_STEP_SCALE),
+            pow_base: f64::from_bits(base),
+            idle_name: self.u32_at(IDLE_NAME),
+            pair: self.u32_at(PAIR),
+        }
+    }
+
+    fn definition(&self, datum: Datum) -> Definition {
+        let d = self.definition_address(datum.raw());
+        let count = self.u32_at(d + 0x2f0) as i32;
+        let block = self.u32_at(d + 0x2f4);
+        let blocks = (0..count.max(0) as u32)
+            .map(|i| Block { flags: self.u32_at(block + 0x4c * i + 4), id: self.u32_at(block + 0x4c * i + 0x48) })
+            .collect();
+        Definition {
+            address: d,
+            kind: self.u16_at(d + 0x1f0) as i16,
+            flags_1ec: self.u32_at(d + 0x1ec),
+            speed: self.f32_at(d + 0x214),
+            flier: self.u16_at(d + 0x218),
+            ramp_rate: self.f32_at(d + 0x25c),
+            flags_2ac: self.u8_at(d + 0x2ac),
+            contacts: self.u32_at(d + 0x2e8) as i32,
+            blocks,
+        }
+    }
+
+    fn clock(&self) -> Clock {
+        let t = self.u32_at(points::GAME_TIME.base);
+        Clock { tick: self.u32_at(t + 8), step: self.f32_at(t + 4) }
+    }
+
+    fn network_mode(&self) -> u8 {
+        let g = self.u32_at(points::GAME_GLOBALS.base);
+        self.u8_at(g + 0xc)
+    }
+
+    fn structure(&self) -> Structure {
+        let s = self.u32_at(ACTIVE_STRUCTURE);
+        Structure {
+            top: self.f32_at(s + 0x1c),
+            bottom: self.f32_at(s + 0x20),
+            radius: self.f32_at(s + 0x1c0),
+            point: self.vector_at(s + 0x1c4),
+        }
+    }
+
+    fn matg(&self) -> Matg {
+        let tag = self.u32_at(points::GLOBALS_TAG.base);
+        let m = self.u32_at(tag + 0x144);
+        Matg { link: self.u32_at(m + 0x28), floor: self.f32_at(m + 0x5c) }
+    }
+
+    fn component(&self, index: u32) -> u32 {
+        let array = self.u32_at(points::PHYSICS_COMPONENTS.base);
+        self.u32_at(array + 0x44).wrapping_add(index * 0xa0)
+    }
+
+    fn child(&self, handle: Datum) -> Child {
+        let body = self.u32_at(self.header(handle.raw()) + 8);
+        Child { kind: self.u8_at(body + 0xaa), damage: self.u16_at(body + 0x10a), next: Datum(self.u32_at(body + 0xc)) }
+    }
+
+    fn contact_floats(&self, count: usize) -> Vec<f32> {
+        (0..count as u32).map(|i| self.f32_at(self.s(CONTACTS + MEAN_FIRST + MEAN_STRIDE * i))).collect()
+    }
+
+    fn contacts_reset(&mut self) {
+        let buffer = self.s(CONTACTS);
+        self.cx
+            .write(|m| vehicle::reset_contacts(m, buffer))
+            .unwrap_or_else(|e| panic!("vehicle: reset the contacts at {buffer:#x}: {e:?}"));
+    }
+
+    async fn component_rate(&mut self, component: u32, rate: f32) {
+        self.off("component rate 1d24a0", GuestCall::new(COMPONENT_RATE).args([component, rate.to_bits()])).await;
+    }
+
+    async fn component_commit(&mut self, component: u32) {
+        self.off("component commit 1d2460", GuestCall::new(COMPONENT_COMMIT).ecx(component)).await;
+    }
+
+    async fn gated(&mut self, body: &mut ObjectRecord, object: u32) {
+        self.on(body, "vehicle gated efc30", GuestCall::new(GATED).eax(object)).await;
+    }
+
+    async fn reattach(&mut self, body: &mut ObjectRecord, object: u32) {
+        self.on(body, "reattach b9b90", GuestCall::new(REATTACH).edx(1).args([object])).await;
+    }
+
+    async fn attach(&mut self, body: &mut ObjectRecord, object: u32, cell: &mut f32) {
+        self.put(self.s(CELL), &[cell.to_bits()]);
+        self.on(body, "attach ef4f0", GuestCall::new(ATTACH).args([object, self.s(CELL)])).await;
+        *cell = self.f32_at(self.s(CELL));
+    }
+
+    async fn ef870(&mut self, body: &mut ObjectRecord, object: u32) -> bool {
+        self.on(body, "vehicle ef870", GuestCall::new(EF870).eax(object)).await.eax as u8 != 0
+    }
+
+    async fn efb60(&mut self, body: &mut ObjectRecord, object: u32) -> bool {
+        self.on(body, "vehicle efb60", GuestCall::new(EFB60).eax(object)).await.eax as u8 != 0
+    }
+
+    async fn mover(&mut self, body: &mut ObjectRecord, component: u32, definition: u32, vector: &mut [f32; 3]) -> bool {
+        let r = self
+            .on(
+                body,
+                "early mover 205510",
+                GuestCall::new(MOVER).ecx(self.s(VECTOR)).edx(definition).esi(component),
+            )
+            .await;
+        *vector = self.vector_at(self.s(VECTOR));
+        r.eax as u8 != 0
+    }
+
+    async fn node_matrix(&mut self, body: &mut ObjectRecord, object: u32) -> [u32; 13] {
+        self.on(body, "node matrix ba160", GuestCall::new(NODE_MATRIX).eax(object).args([self.s(MATRIX)])).await;
+        let at = self.s(MATRIX);
+        let mut matrix = [0u32; 13];
+        for (i, word) in matrix.iter_mut().enumerate() {
+            *word = self.u32_at(at + 4 * i as u32);
+        }
+        matrix
+    }
+
+    async fn mover_apply(&mut self, body: &mut ObjectRecord, vector: &[f32; 3], matrix: &[u32; 13]) {
+        self.put(self.s(VECTOR), &vector.map(f32::to_bits));
+        self.put(self.s(MATRIX), matrix);
+        self.on(body, "mover apply 1cfb90", GuestCall::new(MOVER_APPLY).eax(self.s(VECTOR)).ecx(self.s(MATRIX))).await;
+    }
+
+    async fn f6670(&mut self, body: &mut ObjectRecord, object: u32, flag: u32) {
+        self.on(body, "vehicle f6670", GuestCall::new(F6670).args([object, flag])).await;
+    }
+
+    async fn ba3d0(&mut self, body: &mut ObjectRecord, object: u32) {
+        self.on(body, "vehicle ba3d0", GuestCall::new(BA3D0).eax(object)).await;
+    }
+
+    async fn root_velocity(&mut self, body: &mut ObjectRecord, object: u32, vector: &mut [f32; 3]) {
+        self.on(
+            body,
+            "root velocity ba1d0",
+            GuestCall::new(ROOT_VELOCITY).eax(object).ecx(self.s(VECTOR)).args([0]),
+        )
+        .await;
+        *vector = self.vector_at(self.s(VECTOR));
+    }
+
+    async fn gather(&mut self, body: &mut ObjectRecord, object: u32) -> bool {
+        let r = self.on(body, "contact gather 205be0", GuestCall::new(GATHER).args([self.s(CONTACTS), object])).await;
+        r.eax as u8 != 0
+    }
+
+    async fn physics(&mut self, body: &mut ObjectRecord, object: u32, kind: u16, cell: f32) {
+        let buffer = self.s(CONTACTS);
+        let target = self.u32_at(JUMP_TABLE + 4 * u32::from(kind));
+        let c = match target {
+            0xf007f => GuestCall::new(points::VEHICLE_TREAD_UPDATE.base).ebx(object).args([buffer]),
+            0xf0090 => GuestCall::new(points::VEHICLE_WHEEL_UPDATE.base).args([object, buffer]),
+            0xf00a0 => GuestCall::new(F2360).args([object, buffer]),
+            0xf00b0 => GuestCall::new(F3010).args([object, buffer, cell.to_bits()]),
+            0xf00c5 => GuestCall::new(F4800).args([object, buffer]),
+            0xf00d5 => GuestCall::new(points::VEHICLE_CONTACT_SOLVE.base).args([object, buffer, 0, 0, 0]),
+            // Type 2: no physics of its own.
+            0xf00e9 => return,
+            other => unimplemented!("vehicle: type {kind}'s jump table entry {other:#x} is none of the cases of efde0"),
+        };
+        self.on(body, "vehicle type physics", c).await;
+    }
+
+    async fn f6010(&mut self, body: &mut ObjectRecord, object: u32) {
+        self.on(body, "vehicle f6010", GuestCall::new(F6010).ecx(object)).await;
+    }
+
+    async fn f6bd0(&mut self, body: &mut ObjectRecord, object: u32) {
+        self.on(body, "vehicle f6bd0", GuestCall::new(F6BD0).eax(object).args([self.s(CONTACTS)])).await;
+    }
+
+    async fn cc380(&mut self, body: &mut ObjectRecord, object: u32) -> bool {
+        self.on(body, "vehicle cc380", GuestCall::new(CC380).eax(object)).await.eax as u8 != 0
+    }
+
+    async fn pow(&mut self, base: f64, exponent: f32) -> f32 {
+        let r = self
+            .off("pow 372d48", GuestCall::new(POW).st(f80_from_f64(base)).st(f80_from_f32(exponent)))
+            .await;
+        f32_from_f80(r.st0.unwrap_or_else(|| panic!("vehicle: pow 372d48 left nothing in st(0)")))
+    }
+
+    async fn pull(&mut self, body: &mut ObjectRecord, object: u32, vector: &[f32; 3]) {
+        self.put(self.s(VECTOR), &vector.map(f32::to_bits));
+        self.on(body, "vehicle pull b77d0", GuestCall::new(PULL).esi(object).eax(0).args([self.s(VECTOR)])).await;
+    }
+
+    async fn child_record(&mut self, body: &mut ObjectRecord, link: u32) {
+        self.put(self.s(RECORD_NONE), &[0xffff]);
+        let r = self.on(body, "child record d6660", GuestCall::new(CHILD_RECORD).edx(self.s(RECORD)).args([link])).await;
+        self.record = r.edx;
+    }
+
+    async fn child_apply(&mut self, body: &mut ObjectRecord, child: Datum) {
+        let record = self.record;
+        self.on(body, "child apply d7b80", GuestCall::new(CHILD_APPLY).args([record, child.raw(), NONE, NONE, NONE, 0]))
+            .await;
+    }
+
+    async fn ba7f0(&mut self, body: &mut ObjectRecord, object: u32, mask: u32) {
+        self.on(body, "vehicle ba7f0", GuestCall::new(BA7F0).args([object, NONE, 0, mask])).await;
+    }
+
+    async fn post_state(&mut self, body: &mut ObjectRecord, object: u32) -> bool {
+        self.on(body, "post state 113e40", GuestCall::new(POST_STATE).eax(object)).await.eax as u8 != 0
+    }
+
+    async fn wake_for_post(&mut self, body: &mut ObjectRecord, object: u32) {
+        self.on(body, "wake for post bba20", GuestCall::new(points::OBJECT_WAKE_FOR_POST.base).eax(object)).await;
+    }
+
+    async fn unit_actions(&mut self, body: &mut ObjectRecord, object: u32) -> bool {
+        self.on(body, "unit actions e6830", GuestCall::new(points::UNIT_ACTIONS_UPDATE.base).args([object]))
+            .await
+            .eax as u8
+            != 0
+    }
+
+    async fn unit_animation(&mut self, body: &mut ObjectRecord, object: u32, words: [u32; 3]) -> bool {
+        self.put(self.s(VECTOR), &words);
+        self.on(body, "unit animation state 111650", GuestCall::new(UNIT_ANIMATION).args([object, self.s(VECTOR)]))
+            .await
+            .eax as u8
+            != 0
+    }
+
+    async fn b9ef0(&mut self, body: &mut ObjectRecord, object: u32) -> u32 {
+        let at = self.body_addr + 0x3d0;
+        self.on(body, "vehicle b9ef0", GuestCall::new(B9EF0).eax(object).ecx(at)).await.eax
+    }
+}
+
+/// `efde0 (object: stack 0) -> al`; `ret 4`.
+pub async fn update_entry(cx: Cx) -> EntryResult {
+    let object = cx.arg(0)?;
+    let (body_addr, mut body) = VehicleCalls::record(&cx, object);
+    assert!(
+        body.body.len() >= vehicle::BODY_END,
+        "vehicle: the object {object:#x}'s body of {} bytes is shorter than a vehicle's {:#x}",
+        body.body.len(),
+        vehicle::BODY_END
+    );
+    let mut host = VehicleCalls::new(cx, body_addr, &body);
+    let eax = vehicle::update(&mut host, &mut body, object).await;
+    host.flush(&body);
+    Ok(Ret::new(eax, 4))
+}
+
+/// `f1320 (object: eax) -> al`; `ret`. Exit `eax`: the tag offset with `al`
+/// the answer.
+pub async fn gate_entry(cx: Cx) -> EntryResult {
+    let object = cx.entry().eax;
+    let (body_addr, body) = VehicleCalls::record(&cx, object);
+    let host = VehicleCalls::new(cx, body_addr, &body);
+    let datum = body.field(ObjectCore::DEFINITION);
+    let def = host.definition(datum);
+    let al = vehicle::gate(body.field(ObjectCore::DAMAGE_FLAGS), &def);
+    Ok(Ret::new(((datum.raw() & 0xffff) << 4 & !0xff) | u32::from(al), 0))
+}
+
+/// `f06c0 (buffer: eax)`; `ret`.
+pub async fn reset_entry(cx: Cx) -> EntryResult {
+    let buffer = cx.entry().eax;
+    cx.write(|m| vehicle::reset_contacts(m, buffer))
+        .unwrap_or_else(|e| panic!("vehicle: reset the contacts at {buffer:#x}: {e:?}"));
+    Ok(Ret::new(buffer, 0))
+}
+
+/// The points whose register-level bodies this replaces.
+pub const REPLACED: [&points::Point; 3] =
+    [&points::VEHICLE_UPDATE, &points::VEHICLE_UPDATE_GATE, &points::VEHICLE_CONTACTS_RESET];
+
+pub(crate) fn install(b: &mut Builder) {
+    b.calls_guest_slice(GUEST_CALLS);
+    b.raw().implement_async(&points::VEHICLE_UPDATE, LABEL, |cx| -> EntryFuture { Box::pin(update_entry(cx)) });
+    b.raw().implement_async(&points::VEHICLE_UPDATE_GATE, LABEL, |cx| -> EntryFuture { Box::pin(gate_entry(cx)) });
+    b.raw().implement_async(&points::VEHICLE_CONTACTS_RESET, LABEL, |cx| -> EntryFuture {
+        Box::pin(reset_entry(cx))
+    });
+}
+
+#[cfg(test)]
+mod tests;

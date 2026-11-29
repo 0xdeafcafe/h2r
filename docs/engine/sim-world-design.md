@@ -414,7 +414,7 @@ flowchart TD
 | **K1** units | the unit part; `unit.rs`, `unit_rest.rs`, `unit_state/` as typed systems | `sim-objects` | their callouts | differential per body against the lifted function | every K |
 | **K2** unit animation | the channels as a field of the unit part; `unit_anim.rs`, `slot_pose.rs` | `sim-objects`, `sim-anim` | the manager callouts | differential; `anim_reads_the_manager_channels` | every K |
 | **K3** bipeds and creatures | `biped/`, `creature.rs` | `sim-objects` | their callouts | differential | every K |
-| **K4** vehicles | `vehicle.rs`, `vehicle_channels.rs` | `sim-objects` | their callouts | differential | every K |
+| **K4** vehicles (built: the update `efde0`, gate and contact reset as `VehiclePart` and `sim_objects::vehicle` over `VehicleHost`; open: `vehicle_channels.rs`) | `vehicle.rs`, `vehicle_channels.rs` | `sim-objects` | their callouts | differential | every K |
 | **K5** items and weapons | `item.rs`, `weapon/` | `sim-objects` | their callouts | differential | every K |
 | **K6** projectiles | `projectile_step.rs` (2,073 lines: two lanes, flight then impact) | `sim-objects` | `f8de0`'s callouts | differential; `projectile_tests.rs` | every K |
 | **K7** devices, machines, scenery, damage | `device.rs`, `machine.rs`, `scenery.rs`, `damage.rs`, `mover_record.rs` | `sim-objects` | their callouts | differential | every K |

@@ -93,8 +93,7 @@ pub const POINTS: &[&Point] = &[
 /// slice 7b) with every body their trees fuse, the `weap` slot `+40`
 /// (`fdfb0`, slice 9), the `item` slot `+40` (`10b4d0`, which `weap`,
 /// `eqip` and `garb` inherit; `eqip` and `garb` have no slot of their own),
-/// the `vehi` slot `+40` (`efde0`, slice 10) with its gate and contact
-/// reset, the `proj` slot `+40` (`f8de0`) with its step, the `scen` slot
+/// the `proj` slot `+40` (`f8de0`) with its step, the `scen` slot
 /// `+40` (`10a2f0`), the `devi` slot `+40` (`106790`, which `mach`, `ctrl`
 /// and `lifi` inherit; `ctrl` and `lifi` have no slot of their own), the
 /// `mach` slot `+40` (`1152e0`), the `bloc` slot `+40` (`11bce0`)
@@ -152,11 +151,9 @@ pub const TYPES: &[&Point] = &[
     // The item level of a weapon, equipment and garbage; the vehicle,
     // projectile and scenery levels; the device level of a device,
     // machine, control and light fixture, and the machine level; the
-    // crate and the creature.
+    // crate and the creature (the vehicle's is a typed entry,
+    // `sim_bridge::sim_vehicle`).
     &points::ITEM_UPDATE,
-    &points::VEHICLE_UPDATE,
-    &points::VEHICLE_UPDATE_GATE,
-    &points::VEHICLE_CONTACTS_RESET,
     &points::PROJECTILE_UPDATE,
     &points::PROJECTILE_STEP,
     &points::SCENERY_UPDATE,

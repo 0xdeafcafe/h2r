@@ -1,0 +1,154 @@
+//! The typed entries over fake callees: the registers and stack each
+//! callout is given, the body the callee changes read back, and the
+//! answers. The lifted original is the differential's reference
+//! (`engine/tests/sim_vehicle_differential.rs`).
+
+use super::*;
+use guest_layout::entry::{Regs, testing};
+use guest_layout::memory::GuestMemory;
+use guest_layout::testing::FakeGuest;
+
+const STACK: u32 = 0x0070_4000;
+const ARRAY: u32 = 0x0071_0000;
+const DATA_AT: u32 = 0x0071_0100;
+const BODY: u32 = 0x0072_0000;
+const TAGS: u32 = 0x0073_0000;
+const DEF: u32 = 0x0074_0000;
+const OBJECT: u32 = 0x8001_0001;
+const BODY_SIZE: u16 = 0x500;
+
+/// One vehicle in slot 1 whose definition is tag `12`, type `kind`.
+fn image(kind: u16, damage: u16) -> FakeGuest {
+    let mut g = FakeGuest::new();
+    g.map(points::OBJECTS.base, 4)
+        .map(points::TAG_ENTRIES.base, 4)
+        .map(STACK - 0x3000, 0x4000)
+        .map(ARRAY, 0x1000)
+        .map(BODY, 0x1000)
+        .map(TAGS, 0x1000)
+        .map(DEF, 0x1000);
+    for (at, len) in [(K_ONE, 0x40), (K_POW_BASE, 8), (IDLE_NAME, 4), (PAIR, 4)] {
+        g.map(at & !3, len);
+    }
+    g.set_u32(points::OBJECTS.base, ARRAY).unwrap();
+    g.set_u32(ARRAY + DATA, DATA_AT).unwrap();
+    let header = DATA_AT + 12;
+    g.set_u8(header + 2, 0x10).unwrap();
+    g.set_u8(header + 3, 1).unwrap();
+    g.set_u16(header + 6, BODY_SIZE).unwrap();
+    g.set_u32(header + 8, BODY).unwrap();
+    g.set_u32(BODY, 0xe000_0012).unwrap();
+    g.set_u16(BODY + 0x10a, damage).unwrap();
+    g.set_u32(points::TAG_ENTRIES.base, TAGS).unwrap();
+    g.set_u32(TAGS + (0x12 << 4) + 8, DEF).unwrap();
+    g.set_u16(DEF + 0x1f0, kind).unwrap();
+    g.set_u16(DEF + 0x218, 1).unwrap();
+    // Every link in the body is none.
+    for at in [0xc, 0x10, 0x14] {
+        g.set_u32(BODY + at, u32::MAX).unwrap();
+    }
+    g.set_u32(BODY + 0xb4, u32::MAX).unwrap();
+    g.set_u16(BODY + 0x12a, 0x440).unwrap();
+    g.set_u32(IDLE_NAME, 7).unwrap();
+    g.set_u32(PAIR, 9).unwrap();
+    g.set_u32(K_ONE, 1.0f32.to_bits()).unwrap();
+    g
+}
+
+#[test]
+fn the_gate_answers_for_the_type_and_keeps_the_tag_offset_in_eax() {
+    for (damage, kind, yes) in [(4, 5, true), (4, 4, true), (0, 5, false), (4, 2, false)] {
+        let g = image(kind, damage);
+        let f = |cx: Cx| -> EntryFuture { Box::pin(gate_entry(cx)) };
+        let run = testing::run(&f, g, Regs { esp: STACK, eax: OBJECT, ..Default::default() }, |c, _| {
+            panic!("the gate calls nothing: {:#x}", c.target)
+        });
+        assert_eq!(run.result, Ok(Ret::new(0x120 | u32::from(yes), 0)), "damage {damage:#x} type {kind}");
+    }
+}
+
+#[test]
+fn the_contact_reset_marks_sixteen_records_and_leaves_eax() {
+    let mut g = FakeGuest::new();
+    g.map(STACK - 0x100, 0x200).map(0x0080_0000, 0x2000);
+    let f = |cx: Cx| -> EntryFuture { Box::pin(reset_entry(cx)) };
+    let run = testing::run(&f, g, Regs { esp: STACK, eax: 0x0080_0000, ..Default::default() }, |_, _| Regs::default());
+    assert_eq!(run.result, Ok(Ret::new(0x0080_0000, 0)));
+    for i in 0..16 {
+        assert_eq!(run.guest.u16(0x0080_0000 + 0xbc0 + 0xd8 * i).unwrap(), 0xffff);
+    }
+}
+
+/// A vehicle with a parent: no physics, `b9b90`, the wake query, the two
+/// unit calls and `b9ef0`, each given the registers the table gives it.
+#[test]
+fn a_parented_vehicle_makes_the_callouts_with_their_registers() {
+    let mut g = image(2, 0);
+    g.set_u8(BODY + 0xc0, 0x40).unwrap();
+    g.set_u32(BODY + 0x14, 0x8002_0003).unwrap();
+    g.set_u8(BODY + 0xc1, 1).unwrap();
+    let f = |cx: Cx| -> EntryFuture { Box::pin(update_entry(cx)) };
+    let mut seen = Vec::new();
+    let run = testing::run(&f, g, Regs { esp: STACK, ..Default::default() }, |c, m| {
+        seen.push(c.target);
+        match c.target {
+            REATTACH => {
+                assert_eq!((c.edx, c.args.clone()), (Some(1), vec![OBJECT]));
+                Regs::default()
+            }
+            POST_STATE => {
+                assert_eq!(c.eax, Some(OBJECT));
+                Regs { eax: 0, ..Default::default() }
+            }
+            t if t == points::UNIT_ACTIONS_UPDATE.base => {
+                assert_eq!(c.args, vec![OBJECT]);
+                Regs { eax: 1, ..Default::default() }
+            }
+            UNIT_ANIMATION => {
+                assert_eq!(c.args[0], OBJECT);
+                assert_eq!(m.u32(c.args[1] + 4).unwrap(), 9);
+                assert_eq!(m.u32(c.args[1] + 8).unwrap(), 9);
+                Regs::default()
+            }
+            B9EF0 => {
+                assert_eq!((c.eax, c.ecx), (Some(OBJECT), Some(BODY + 0x3d0)));
+                // The four links were written before the call.
+                for at in [0x3bc, 0x3c4, 0x3c8, 0x3cc] {
+                    assert_eq!(m.u32(BODY + at).unwrap(), u32::MAX);
+                }
+                Regs { eax: 0x7700, ..Default::default() }
+            }
+            t => panic!("an unexpected callout {t:#x}"),
+        }
+    });
+    assert_eq!(seen[0], REATTACH);
+    assert_eq!(seen.last(), Some(&B9EF0));
+    assert_eq!(run.result, Ok(Ret::new(0x7701, 4)));
+}
+
+/// A callee's write to the body is read back, and the kernel's writes land
+/// before the next call.
+#[test]
+fn the_body_is_flushed_before_a_callout_and_reloaded_after() {
+    let mut g = image(2, 0);
+    g.set_u8(BODY + 0xc0, 0x40).unwrap();
+    g.set_u32(BODY + 0x14, 0x8002_0003).unwrap();
+    // Unlatched: the update stamps the tick into body `+bc`.
+    let mut g = g;
+    g.map(points::GAME_TIME.base, 4).map(0x0075_0000, 0x10);
+    g.set_u32(points::GAME_TIME.base, 0x0075_0000).unwrap();
+    g.set_u32(0x0075_0008, 77).unwrap();
+    let f = |cx: Cx| -> EntryFuture { Box::pin(update_entry(cx)) };
+    let run = testing::run(&f, g, Regs { esp: STACK, ..Default::default() }, |c, m| match c.target {
+        REATTACH => {
+            assert_eq!(m.u32(BODY + 0xbc).unwrap(), 77, "the stamp is written before the first call");
+            Regs::default()
+        }
+        POST_STATE => Regs::default(),
+        UNIT_ANIMATION | B9EF0 => Regs::default(),
+        t if t == points::UNIT_ACTIONS_UPDATE.base => Regs::default(),
+        t => panic!("an unexpected callout {t:#x}"),
+    });
+    assert!(run.result.is_ok());
+    assert_eq!(run.guest.u32(BODY + 0xbc).unwrap(), 77);
+}

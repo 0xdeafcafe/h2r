@@ -59,8 +59,6 @@ mod lights;
 mod unit;
 // Slice 9: the weapon update.
 mod weapon;
-// Slice 10: the vehicle update.
-mod vehicle;
 // Slice 6b: the unit update's state children.
 mod unit_state;
 // Slice 6c: the rest of the unit update.
@@ -223,11 +221,6 @@ pub const BODIES: &[Body] = &[
     Body { point: &points::UNIT_AIM_UPDATE, sites: unit::AIM_SITES, run: unit::aim },
     // Slice 9: the weapon update (the `weap` descriptor's slot `+40`).
     Body { point: &points::WEAPON_UPDATE, sites: &weapon::WEAPON_SITES, run: weapon::weapon_update },
-    // Slice 10: the vehicle update (the `vehi` descriptor's slot `+40`)
-    // and the two leaves it calls.
-    Body { point: &points::VEHICLE_UPDATE, sites: &vehicle::VEHICLE_SITES, run: vehicle::vehicle_update },
-    Body { point: &points::VEHICLE_UPDATE_GATE, sites: &[], run: vehicle::vehicle_update_gate },
-    Body { point: &points::VEHICLE_CONTACTS_RESET, sites: &[], run: vehicle::vehicle_contacts_reset },
     // Slice 6b: the unit update's control, state and powered seats (its
     // first, second and fourth calls) and the control refresh the seats
     // call (`unit_state`).
@@ -600,7 +593,6 @@ pub const GUEST_CALL_LISTS: &[(&str, &[u32])] = &[
     ("engine::sim_objects::weapon::barrels", weapon::barrels::GUEST_CALLS),
     ("engine::sim_objects::weapon::state", weapon::state::GUEST_CALLS),
     ("engine::sim_objects::weapon::triggers", weapon::triggers::GUEST_CALLS),
-    ("engine::sim_objects::vehicle", vehicle::GUEST_CALLS),
     ("engine::sim_objects::unit_state::control", unit_state::control::GUEST_CALLS),
     ("engine::sim_objects::unit_state::seats", unit_state::seats::GUEST_CALLS),
     ("engine::sim_objects::unit_state::state", unit_state::state::GUEST_CALLS),

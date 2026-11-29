@@ -31,7 +31,6 @@ fn the_table_holds_the_walks_bd090_and_the_multiplayer_type_callbacks_and_nothin
         &points::BIPED_POST_UPDATE,
         &points::WEAPON_UPDATE,
         &points::ITEM_UPDATE,
-        &points::VEHICLE_UPDATE,
         &points::PROJECTILE_UPDATE,
         &points::SCENERY_UPDATE,
         &points::DEVICE_UPDATE,

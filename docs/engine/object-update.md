@@ -323,9 +323,9 @@ Later slices add one block each here, in the same shape.
 
 | Entry | Point | ABI | Kind |
 |---|---|---|---|
-| `efde0` | `VEHICLE_UPDATE` | `(object: stack 0) -> al`; `ret 4`. Slot `+40` of `vehi`. A `1984`-byte frame made through the stack probe `320560` (`eax` = size) | segment |
-| `f1320` | `VEHICLE_UPDATE_GATE` | `(object: eax) -> al`; `ret` | leaf |
-| `f06c0` | `VEHICLE_CONTACTS_RESET` | `(buffer: eax)`; `ret` | leaf |
+| `efde0` | `VEHICLE_UPDATE` | `(object: stack 0) -> al`; `ret 4`. Slot `+40` of `vehi`. Retail's `1984`-byte frame is a `Scratch` below the entry's `ESP` | typed entry |
+| `f1320` | `VEHICLE_UPDATE_GATE` | `(object: eax) -> al`; `ret` | typed entry |
+| `f06c0` | `VEHICLE_CONTACTS_RESET` | `(buffer: eax)`; `ret` | typed entry |
 
 How the bodies keep the contract is in "Slice 10 body" below.
 
