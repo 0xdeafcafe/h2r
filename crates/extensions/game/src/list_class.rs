@@ -1184,6 +1184,73 @@ pub fn set_image(m: &mut dyn GuestMemory, widget: u32, index: u16) -> Result<boo
     Ok(true)
 }
 
+/// The text interface vtables of a text widget's short (32 units) and long
+/// (256 units) text, at `widget + 0x74`; the UTF-16 text is at `+0x44` in it
+/// (`0x22f50d`, `0x22f545`; what `ui.audit` and the native text draw read).
+pub const SHORT_TEXT_VTABLE: u32 = 0x0045_88b0;
+pub const LONG_TEXT_VTABLE: u32 = 0x0045_8930;
+const TEXT_INTERFACE: u32 = 0x74;
+const TEXT_UNITS: u32 = 0x44;
+
+/// Writes `text` into text widget `widget`'s own buffer, as `TEXT_SET`'s
+/// setter leaves it (UTF-16, cut to the buffer, NUL-ended), with no string
+/// lookup. For text of ours on a retail screen whose string list the lookup
+/// does not answer for. `false` for a widget that is not a text.
+pub fn write_literal(m: &mut dyn GuestMemory, widget: u32, text: &str) -> Result<bool, MemFault> {
+    let interface = widget.wrapping_add(TEXT_INTERFACE);
+    let cap = match m.u32(interface)? {
+        SHORT_TEXT_VTABLE => 32,
+        LONG_TEXT_VTABLE => 256,
+        _ => return Ok(false),
+    };
+    let mut bytes = Vec::new();
+    for unit in text.encode_utf16().take(cap - 1) {
+        bytes.extend_from_slice(&unit.to_le_bytes());
+    }
+    bytes.extend_from_slice(&[0, 0]);
+    m.write(interface.wrapping_add(TEXT_UNITS), &bytes)?;
+    Ok(true)
+}
+
+/// A bitmap block's `bitm` datum handle.
+pub fn block_bitmap(block: &[u8; BITMAP_BLOCK_SIZE as usize]) -> u32 {
+    u32::from_le_bytes(block[BITMAP_HANDLE..BITMAP_HANDLE + 4].try_into().unwrap())
+}
+
+/// A bitmap block's image index.
+pub fn block_image(m: &dyn GuestMemory, block: u32) -> Result<i16, MemFault> {
+    Ok(m.u16(block.wrapping_add(BITMAP_IMAGE as u32))? as i16)
+}
+
+/// Shows image `image` of `bitm` datum `datum` on the retail bitmap widget
+/// `widget`, keeping its place and animation: the widget's block is copied
+/// to `scratch` (a tag's block is shared, never written), the copy names
+/// `datum`, and the widget reads the copy. Whether the datum has that image
+/// (then the widget is left as it was).
+pub fn retarget_picture(
+    m: &mut dyn GuestMemory,
+    widget: u32,
+    datum: u32,
+    image: u16,
+    scratch: u32,
+) -> Result<bool, MemFault> {
+    let old = m.u32(widget.wrapping_add(WIDGET_BLOCK))?;
+    if old == 0 {
+        return Ok(false);
+    }
+    let mut block = [0u8; BITMAP_BLOCK_SIZE as usize];
+    m.read(old, &mut block)?;
+    block[BITMAP_HANDLE..BITMAP_HANDLE + 4].copy_from_slice(&datum.to_le_bytes());
+    m.write(scratch, &block)?;
+    m.set_u32(widget.wrapping_add(WIDGET_BLOCK), scratch)?;
+    if set_image(m, widget, image)? {
+        Ok(true)
+    } else {
+        m.set_u32(widget.wrapping_add(WIDGET_BLOCK), old)?;
+        Ok(false)
+    }
+}
+
 /// Points bitmap widget `widget` at `bitm` datum `datum`: its block's
 /// reference ([`BITMAP_HANDLE`]), which the draw reads each frame. The
 /// block is our copy ([`picture_block`]), never a tag's.
@@ -5770,5 +5837,97 @@ mod tests {
         assert_eq!(run.calls, [Gc::new(0x1234).ecx(SCREEN).args([0])]);
         assert_eq!(run.result, Ok(Ret::new(SCREEN, 4)));
         assert_eq!(told.load(Ordering::SeqCst), SCREEN);
+    }
+}
+
+#[cfg(test)]
+mod literal_tests {
+    use super::*;
+    use guest_layout::memory::FlatMemory;
+
+    const BASE: u32 = 0x0040_0000;
+    const WIDGET: u32 = 0x0050_0100;
+    const ENTRIES: u32 = 0x0050_1000;
+    const TAGS: u32 = 0x0050_2000;
+    const BLOCK: u32 = 0x0050_3000;
+    const COPY: u32 = 0x0050_4000;
+    /// The retail bitmap (two images) and ours (eleven), by datum.
+    const RETAIL: u32 = 0xe000_0003;
+    const OURS: u32 = 0xe000_0004;
+
+    fn memory() -> FlatMemory {
+        FlatMemory::new(BASE, 0x0018_0000)
+    }
+
+    #[test]
+    fn a_literal_text_lands_in_the_widgets_buffer_where_the_audit_and_draw_read_it() {
+        let mut m = memory();
+        m.set_u32(WIDGET + 0x74, LONG_TEXT_VTABLE).unwrap();
+        assert!(write_literal(&mut m, WIDGET, "Video").unwrap());
+        assert_eq!(m.utf16(WIDGET + 0x74 + 0x44, 255).unwrap(), "Video");
+        assert!(write_literal(&mut m, WIDGET, "Hi").unwrap());
+        assert_eq!(m.utf16(WIDGET + 0x74 + 0x44, 255).unwrap(), "Hi");
+    }
+
+    #[test]
+    fn a_literal_text_is_cut_to_the_buffer_and_ends_with_a_nul() {
+        let mut m = memory();
+        m.set_u32(WIDGET + 0x74, SHORT_TEXT_VTABLE).unwrap();
+        assert!(write_literal(&mut m, WIDGET, &"x".repeat(100)).unwrap());
+        assert_eq!(m.utf16(WIDGET + 0x74 + 0x44, 255).unwrap(), "x".repeat(31));
+    }
+
+    #[test]
+    fn a_widget_that_is_not_a_text_is_left_alone() {
+        let mut m = memory();
+        m.set_u32(WIDGET + 0x74, 0x1234).unwrap();
+        assert!(!write_literal(&mut m, WIDGET, "Video").unwrap());
+        assert_eq!(m.u16(WIDGET + 0x74 + 0x44).unwrap(), 0);
+    }
+
+    /// A picture widget on a retail block (image 1 of the two-image bitmap).
+    fn picture() -> FlatMemory {
+        let mut m = memory();
+        m.set_u32(points::TAG_ENTRIES.base, ENTRIES).unwrap();
+        for (datum, images) in [(RETAIL, 2u32), (OURS, 11)] {
+            let tag = TAGS + (datum & 0xffff) * 0x100;
+            m.set_u32(ENTRIES + (datum & 0xffff) * 0x10 + 8, tag).unwrap();
+            m.set_u32(tag + BITMAP_IMAGES, images).unwrap();
+        }
+        let mut block = [0u8; BITMAP_BLOCK_SIZE as usize];
+        block[BITMAP_IMAGE] = 1;
+        block[BITMAP_POINT] = 160;
+        block[BITMAP_HANDLE..BITMAP_HANDLE + 4].copy_from_slice(&RETAIL.to_le_bytes());
+        m.write(BLOCK, &block).unwrap();
+        m.set_u32(WIDGET + WIDGET_BLOCK, BLOCK).unwrap();
+        m
+    }
+
+    #[test]
+    fn a_retargeted_picture_reads_a_copy_that_names_our_bitmap() {
+        let mut m = picture();
+        assert_eq!(block_image(&m, BLOCK).unwrap(), 1);
+        assert!(retarget_picture(&mut m, WIDGET, OURS, 7, COPY).unwrap());
+        assert_eq!(m.u32(WIDGET + WIDGET_BLOCK).unwrap(), COPY);
+        assert_eq!(m.u16(WIDGET + WIDGET_IMAGE).unwrap(), 7);
+        let mut copy = [0u8; BITMAP_BLOCK_SIZE as usize];
+        m.read(COPY, &mut copy).unwrap();
+        assert_eq!(block_bitmap(&copy), OURS);
+        // The place and image of the retail block carry over.
+        assert_eq!((copy[BITMAP_POINT], copy[BITMAP_IMAGE]), (160, 1));
+        // The tag's own block is never written.
+        let mut tag = [0u8; BITMAP_BLOCK_SIZE as usize];
+        m.read(BLOCK, &mut tag).unwrap();
+        assert_eq!(block_bitmap(&tag), RETAIL);
+    }
+
+    #[test]
+    fn an_image_the_bitmap_lacks_leaves_the_widget_on_its_block() {
+        let mut m = picture();
+        assert!(!retarget_picture(&mut m, WIDGET, OURS, 11, COPY).unwrap());
+        assert_eq!(m.u32(WIDGET + WIDGET_BLOCK).unwrap(), BLOCK);
+        // The retail bitmap only has two.
+        assert!(!retarget_picture(&mut m, WIDGET, RETAIL, 7, COPY).unwrap());
+        assert_eq!(m.u32(WIDGET + WIDGET_BLOCK).unwrap(), BLOCK);
     }
 }

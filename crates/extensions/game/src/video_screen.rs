@@ -612,6 +612,8 @@ mod tests {
         let video = settings_pane(&m, SETTINGS_SCREEN_ID, 2).unwrap();
         let voice = settings_pane(&m, SETTINGS_SCREEN_ID, 3).unwrap();
         let text = |id: u32| m.strings().iter().find(|(i, _)| *i == id).unwrap().1.as_str();
+        assert_eq!(m.text(video.title), Some("Video"));
+        assert_eq!(m.text(voice.description), Some(VOICE_HELP));
         assert_eq!(text(video.title), "Video");
         assert_eq!(text(video.description), VIDEO_HELP);
         assert_eq!(text(voice.title), "Voice");
