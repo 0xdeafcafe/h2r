@@ -66,16 +66,16 @@ pub struct CharImage {
 /// The raw views of lane 2.
 #[derive(Clone, Debug, Default)]
 pub struct Lane2Tags {
-    chars: BTreeMap<u16, CharImage>,
+    pub(crate) chars: BTreeMap<u16, CharImage>,
     /// The scenario's zone block (`+0x1d8`, stride `0x80`): `None` before a scenario is loaded.
     /// For the first zone, the element count of each of its areas' point block (`+0x20` of each
     /// `0x30`-byte element of the zone's block at `+0`); `None` when the scenario has no zone.
-    zone0_point_counts: Option<Option<Vec<i32>>>,
+    pub(crate) zone0_point_counts: Option<Option<Vec<i32>>>,
     /// The first zone's points as four words each: the `0x10` bytes at `+0x20` of each `0x3c`-byte
     /// element of an area's point block (`+0x24`), by area; the position and the frame word (`+0xc`).
-    zone0_points: Vec<Vec<[u32; 4]>>,
+    pub(crate) zone0_points: Vec<Vec<[u32; 4]>>,
     /// The structure bsp's sound tables; `None` before a bsp is loaded.
-    bsp_sound: Option<BspSound>,
+    pub(crate) bsp_sound: Option<BspSound>,
 }
 
 impl Lane2Tags {
