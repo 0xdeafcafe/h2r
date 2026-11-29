@@ -884,8 +884,9 @@ impl NativeWorld {
         owner: Owner,
         positions: &[[f32; 3]],
         normals: Option<&[[f32; 3]]>,
+        uvs: Option<&[[f32; 2]]>,
     ) -> bool {
-        self.gpu.set_section_vertices(queue, owner, positions, normals)
+        self.gpu.set_section_vertices(queue, owner, positions, normals, uvs)
     }
 
     /// Whether this world drew a section for `owner`.

@@ -81,6 +81,10 @@ impl SectionSource {
         })
     }
 
+    pub fn has_uvs(&self) -> bool {
+        self.streams.iter().any(|s| matches!(s.kind, VertexKind::Texcoord | VertexKind::CompressedTexcoord))
+    }
+
     pub fn vertex_count(&self) -> usize {
         self.positions.len()
     }
@@ -109,6 +113,11 @@ pub(crate) fn rewrite(
     let dirt = |i: usize| corners.map_or(0, |c| c[i].dirty);
     if (0..n).any(|i| dirt(i) & dirty::SKIN != 0) {
         return Err("skin weights are not written in place".into());
+    }
+    if (0..n).any(|i| dirt(i) & dirty::UV != 0)
+        && !src.has_uvs()
+    {
+        return Err("the section has no texture coordinate stream".into());
     }
     let mut data = src.data.clone();
     let field = src.layout.vertex_buffers;

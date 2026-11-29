@@ -837,8 +837,9 @@ impl GpuWorld {
         owner: Owner,
         positions: &[[f32; 3]],
         normals: Option<&[[f32; 3]]>,
+        uvs: Option<&[[f32; 2]]>,
     ) -> bool {
-        let Some(run) = self.world.set_section_vertices(owner, positions, normals) else {
+        let Some(run) = self.world.set_section_vertices(owner, positions, normals, uvs) else {
             return false;
         };
         self.write_run(queue, run);

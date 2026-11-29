@@ -60,6 +60,7 @@ pub struct Preview {
     pub bsp: TagId,
     pub drawn: Vec<Drawn>,
     pub positions: Vec<[f32; 3]>,
+    pub uvs: Vec<[f32; 2]>,
 }
 
 /// Why the session could not do something.
@@ -833,6 +834,17 @@ impl GeometrySession {
         ops: &[MeshOp],
         merge: Option<u64>,
     ) -> Result<OpResult, Error> {
+        if ops.iter().any(|op| matches!(op, MeshOp::UvProject { .. } | MeshOp::UvTransform { .. } | MeshOp::UvPin { .. } | MeshOp::UvSelectIsland)) {
+            let opened = self.find(t).ok_or_else(|| Error::NotOpen(t.id()))?;
+            let section = match &opened.source {
+                Source::Structure { section, .. } => Some(section),
+                Source::Model { model, section, .. } => model.sections[*section].as_ref(),
+                Source::Coll { .. } => None,
+            };
+            if !section.is_some_and(SectionSource::has_uvs) {
+                return Err(Error::Refused { target: t.id(), reason: "the section has no editable texture coordinate stream".into() });
+            }
+        }
         let mut mesh = Mesh::clone(self.mesh(t).ok_or_else(|| Error::NotOpen(t.id()))?);
         let mut last = OpResult::default();
         for (i, op) in ops.iter().enumerate() {
@@ -1403,10 +1415,13 @@ impl GeometrySession {
                         .collect(),
                     TargetKind::ModeSection | TargetKind::Coll => return None,
                 };
+                let (class, _, export) = self.classify(o);
+                if matches!(class, WriteClass::Grown | WriteClass::GrownBlocks) { return None; }
                 Some(Preview {
                     bsp: t.tag,
                     drawn,
-                    positions: self.preview_positions(t)?,
+                    positions: export.positions,
+                    uvs: export.corners.iter().map(|c| c.uv).collect(),
                 })
             })
             .collect()

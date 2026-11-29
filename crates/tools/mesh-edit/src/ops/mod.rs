@@ -16,6 +16,8 @@ mod quads;
 mod sculpt;
 mod surface;
 mod transform;
+mod uv;
+pub use uv::Projection;
 
 pub use sculpt::{Brush, Falloff, MAX_PASSES, MAX_VERTS, Stroke};
 pub use transform::Affine;

@@ -412,7 +412,7 @@ impl ViewportView {
                         geometry_edit::Drawn::Cluster(i) => render::SectionOwner::Cluster(i),
                         geometry_edit::Drawn::Instance(i) => render::SectionOwner::Instance(i),
                     };
-                    vp.set_native_section(gpu.queue, p.bsp, owner, &p.positions, None);
+                    vp.set_native_section(gpu.queue, p.bsp, owner, &p.positions, None, Some(&p.uvs));
                 }
             }
             self.modeling_rev = Some(app.modeling_rev());

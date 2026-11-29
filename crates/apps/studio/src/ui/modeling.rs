@@ -26,7 +26,9 @@ pub struct ModelingPanel {
     /// first opens on a map.
     targets: Option<(u64, Vec<TargetInfo>)>,
     picked: usize,
+    model: Option<map::TagId>,
     physics: physics::Panel,
+    uv: super::uv::Panel,
     collision_source: Option<Target>,
     delta: [f32; 3],
     /// The collision box's corners, world units.
@@ -39,7 +41,9 @@ impl Default for ModelingPanel {
         ModelingPanel {
             targets: None,
             picked: 0,
+            model: None,
             physics: physics::Panel::default(),
+            uv: Default::default(),
             collision_source: None,
             delta: [0.0; 3],
             box_lo: [0.0; 3],
@@ -49,7 +53,7 @@ impl Default for ModelingPanel {
 }
 
 /// The section, under the inspector's fields.
-pub fn section(ui: &Ui, app: &mut App, st: &mut ModelingPanel, actions: &mut Vec<Action>) {
+pub fn section(ui: &Ui, app: &mut App, st: &mut ModelingPanel, gpu: &mut crate::viewport::Gpu<'_>, pictures: &mut super::map_list::MapListUi, actions: &mut Vec<Action>) {
     if !app.session.is_open() {
         return;
     }
@@ -58,8 +62,25 @@ pub fn section(ui: &Ui, app: &mut App, st: &mut ModelingPanel, actions: &mut Vec
     }
     st.physics.draw(ui, app, actions);
     let rev = app.session.world_rev();
-    if st.targets.as_ref().is_none_or(|(r, _)| *r != rev) {
-        let list = app.modeling_targets(None).unwrap_or_default();
+    if st.targets.as_ref().is_some_and(|(r, _)| *r != rev) {
+        st.targets = None;
+        st.model = None;
+    }
+    let label = st.model.and_then(|id| app.tags.tag(id)).map_or("Level geometry", |tag| tag.name.as_str());
+    if let Some(_combo) = ui.begin_combo("Geometry source", label) {
+        if ui.selectable_config("Level geometry").selected(st.model.is_none()).build() {
+            st.model = None;
+            st.targets = None;
+        }
+        for tag in app.tags.tags().iter().filter(|tag| tag.group.0 == *b"mode") {
+            if ui.selectable_config(&tag.name).selected(st.model == Some(tag.id)).build() {
+                st.model = Some(tag.id);
+                st.targets = None;
+            }
+        }
+    }
+    if st.targets.is_none() {
+        let list = app.modeling_targets(st.model).unwrap_or_default();
         st.targets = Some((rev, list));
         st.picked = 0;
         st.collision_source = None;
@@ -142,6 +163,9 @@ pub fn section(ui: &Ui, app: &mut App, st: &mut ModelingPanel, actions: &mut Vec
                 }));
             }
         }
+    }
+    if t.kind != TargetKind::Coll {
+        st.uv.draw(ui, app, t, gpu, pictures, actions);
     }
     let selected = g.mesh(t).map_or(0, |m| m.selection().len());
     ui.text(format!("{selected} selected"));
