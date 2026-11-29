@@ -86,22 +86,24 @@ impl Feature for SimNative {
             let owned = owns_anim(point.base)
                 || crate::sim_objects::owns(point.base)
                 || crate::sim_seats::owns(point.base);
-            crate::shadow::register(name, crate::shadow::SIM_NATIVE, point, !owned);
             if owned {
                 continue;
             }
+            // The Rust answers every call, and the entry has no resume
+            // site: the closure never transfers to the guest body. The
+            // port's correctness is the differential test's
+            // (`engine/tests/sim_native_differential.rs`).
             b.raw()
                 .implement(point, name, move |cpu, ctx, addr| {
-                    if addr != point.base {
-                        return original(cpu, ctx, addr);
-                    }
+                    assert_eq!(addr, point.base, "{name}: entered at {addr:#x}, not its entry");
                     if !sim::supported(cpu) {
                         outside(name);
                     }
                     let mut mem = ctx.memory();
-                    crate::shadow::run(name, cpu, &mut mem, addr, &mut |cpu, mem| body(cpu, mem))
+                    body(cpu, &mut mem)
                 })
-                .context_only();
+                .context_only()
+                .replaces_guest();
         }
         install_anim(b, &self.exported_anim);
         // The native collision world answers every collision query; there

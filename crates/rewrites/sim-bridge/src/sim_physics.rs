@@ -2,7 +2,7 @@
 use hooks::{BuildError, Builder, Feature, Manifest, SnapshotPolicy};
 use guest_layout::points;
 use engine::sim_physics::PORTS;
-use runtime::{CpuAbi, ExecCtx, Guest, GuestFault, Inline, TransferAbi};
+use runtime::{CpuAbi, ExecCtx, GuestFault, Inline, TransferAbi};
 
 /// The contact commit's one resume: the return from its world listener
 /// walk.
@@ -41,24 +41,26 @@ impl Feature for NativePhysics {
             // oracle there, and is the implementation everywhere else.
             let installed = !crate::sim_native::owns_anim(port.point.base)
                 && !crate::sim_objects::owns(port.point.base);
-            crate::shadow::register(port.name, crate::shadow::SIM_PHYSICS, port.point, installed);
             if installed {
+                // Every port here has resume sites, so the plan keeps its
+                // lifted body for them (`hooks::Plan::replaced`). The
+                // closure answers each entry and site in Rust; the port's
+                // correctness is the differential's
+                // (`engine/tests/sim_physics_differential.rs`).
                 b.raw().implement(port.point, port.name, move |cpu, ctx, pc| {
                     let resume = pc != port.point.base && port.resumes.contains(&pc);
-                    if pc != port.point.base && !resume {
-                        return original(cpu, ctx, pc, resume);
-                    }
+                    assert!(
+                        pc == port.point.base || resume,
+                        "{}: entered at {pc:#x}, not its entry or a return site",
+                        port.name
+                    );
                     let mut mem = ctx.memory();
                     // Outside the float environment the port assumes: counted,
                     // and the port still answers.
                     if !engine::sim_physics::supported(port, cpu, &mem) {
                         count_outside(port.name);
                     }
-                    // Entries and resumes alike: each segment is checked from
-                    // the state it starts in.
-                    crate::shadow::run(port.name, cpu, &mut mem, pc, &mut |cpu: &mut CpuAbi, mem: &mut Guest| {
-                        port.invoke(cpu, mem, pc)
-                    })
+                    port.invoke(cpu, &mut mem, pc)
                 }).resumes(port.resumes).generated_resumes(port.generated_sites).context_only();
             }
         }
