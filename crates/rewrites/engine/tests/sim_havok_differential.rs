@@ -2359,7 +2359,7 @@ fn every_disc_surface_polygon_matches_the_lifted_builder() {
     let mut code = builder_code(image);
     let mut mem = base.clone();
     mem.bytes.resize(0x0400_0000, 0);
-    let span = POLY_SHAPE as usize..POLY_SHAPE as usize + 0x20 + 16 * structure::MAX_RING as usize;
+    let span = POLY_SHAPE as usize..POLY_SHAPE as usize + 0x20 + 16 * 256;
     let (mut surfaces, mut bsps, mut declined) = (0u64, 0u64, 0u64);
     let (coll, sbsp) = (FourCC(*b"coll"), FourCC(*b"sbsp"));
     for_each_tag(&[coll, sbsp], |label, group, view, address| {

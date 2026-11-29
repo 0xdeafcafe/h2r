@@ -12,7 +12,7 @@
 //! and scalar SSE under the MXCSR. A non-finite float the x87 code would
 //! load declines ([`Fallback::Float`]). On a [`Fallback`] the journal is
 //! discarded and nothing has been written.
-use crate::fp::Exact;
+use crate::fp::{Arith, Exact};
 use crate::jacobian::{above, below, lane, put_vector, shuf, vector, Fpu, Fx, Sse};
 use crate::mem::Journal;
 use crate::solver::{finite, load};
@@ -50,8 +50,14 @@ pub const MAX_ENTITIES: u32 = 1 << 16;
 pub const OBJECT_HEADERS: u32 = 0x004e_0300;
 pub const OBJECT_DEFINITIONS: u32 = 0x0051_e9b8;
 pub const TAG_INSTANCES: u32 = 0x004e_3b44;
-/// The Halo helper `0x000e5240` tail-calls when its object's flag is 1.
-pub const UNPORTED_HELPER: u32 = 0x000e_4050;
+/// The Halo helper `0x000e5240` tail-calls when its object's flag is 1
+/// ([`object_check`]).
+pub const OBJECT_CHECK: u32 = 0x000e_4050;
+/// The pointer to the game-time record whose half-word `+2` is the count
+/// the check's age limit scales (`0x000e407f`).
+pub const GAME_TIME: u32 = 0x0051_0c54;
+/// The `mulss` constant that turns that count into the age limit.
+pub const AGE_SCALE: u32 = 0x0045_df20;
 
 /// Which of the two references a deactivator compares with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -113,7 +119,8 @@ pub enum Fallback {
     Memory,
     /// A deactivator slot whose target is not a [`Deactivator`].
     Deactivator,
-    /// Halo's object check reaches `0x000e4050` ([`UNPORTED_HELPER`]).
+    /// Reserved: Halo's object check `0x000e4050` is ported
+    /// ([`object_check`]) and no longer declines, so this stays at zero.
     Object,
     /// An unmasked float exception, an x87 stack not empty at the entry,
     /// or a non-finite float the x87 code would load.
@@ -281,7 +288,7 @@ fn run(j: &mut Journal, u: &Unit, class: Deactivator, this: u32, entity: u32) ->
         Deactivator::Never => Ok(false),
         Deactivator::Havok(period) => havok(j, u, period, this, entity),
         Deactivator::Halo(period) => {
-            if halo_awake(j, this)? {
+            if halo_awake(j, u, this)? {
                 Ok(false)
             } else {
                 havok(j, u, period, this, entity)
@@ -332,7 +339,7 @@ fn havok(j: &mut Journal, u: &Unit, period: Period, this: u32, entity: u32) -> R
 }
 
 /// `0x001d1910`: Halo's object keeps the entity awake. Reads only.
-fn halo_awake(j: &Journal, this: u32) -> Result<bool, Fallback> {
+fn halo_awake(j: &Journal, u: &Unit, this: u32) -> Result<bool, Fallback> {
     let headers = word(j, word(j, OBJECT_HEADERS)?.wrapping_add(0x44))?;
     let handle = word(j, this.wrapping_add(0x60))?;
     let header = headers.wrapping_add((handle & 0xffff).wrapping_mul(12));
@@ -349,13 +356,46 @@ fn halo_awake(j: &Journal, this: u32) -> Result<bool, Fallback> {
             } else if pinned {
                 Ok(true)
             } else {
-                // 0x000e5240: flag 1 tail-calls 0x000e4050.
-                if byte(j, object.wrapping_add(0x3dc))? == 1 { Err(Fallback::Object) } else { Ok(false) }
+                // 0x000e5240: flag 1 tail-calls 0x000e4050 with the handle.
+                if byte(j, object.wrapping_add(0x3dc))? == 1 { object_check(j, u, handle) } else { Ok(false) }
             }
         }
         1 => Ok(pinned || moving(j, object)?),
         _ => Ok(pinned),
     }
+}
+
+/// `0x000e4050`, the object handle in eax: true when bit 0 of the object's
+/// byte `+0xc1` is clear, bit 0 of its byte `+0x348` is set, its signed byte
+/// `+0x399` (an age) is not below the game-time half-word times
+/// [`AGE_SCALE`] (`cvtsi2ss`, `mulss` under the MXCSR, then `fld; fistp`
+/// under the control word), its byte `+0x3dc` is 1 or 3 and its word `+0x14`
+/// is `-1`. Reads only.
+fn object_check(j: &Journal, u: &Unit, handle: u32) -> Result<bool, Fallback> {
+    let headers = word(j, word(j, OBJECT_HEADERS)?.wrapping_add(0x44))?;
+    let object = word(j, headers.wrapping_add((handle & 0xffff).wrapping_mul(12)).wrapping_add(8))?;
+    if byte(j, object.wrapping_add(0xc1))? & 1 != 0 || byte(j, object.wrapping_add(0x348))? & 1 == 0 {
+        return Ok(false);
+    }
+    // 0x000e407f: `movsx` of the half-word at `+2` (a half-word within one word).
+    let at = word(j, GAME_TIME)?.wrapping_add(2);
+    if at & 1 != 0 {
+        return Err(Fallback::Memory);
+    }
+    let ticks = (word(j, at & !3)? >> (8 * (at & 2))) as u16 as i16;
+    let mut e = Exact::new(u.mxcsr);
+    let scaled = e.mul(f32::from(ticks).to_bits(), word(j, AGE_SCALE)?);
+    if e.trapped || !finite(scaled) {
+        return Err(Fallback::Float);
+    }
+    let (limit, _) = load(scaled).to_i32(u.x.mode, false);
+    // 0x000e40a1: `movsx ecx, byte [obj+0x399]`, signed against the limit.
+    let age = i32::from(byte(j, object.wrapping_add(0x399))? as i8);
+    if age < limit {
+        return Ok(false);
+    }
+    let kind = byte(j, object.wrapping_add(0x3dc))?;
+    Ok((kind == 1 || kind == 3) && word(j, object.wrapping_add(0x14))? == u32::MAX)
 }
 
 /// `0x000efb60`: any of the object's tag-flagged speeds is not zero

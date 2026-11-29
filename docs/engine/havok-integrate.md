@@ -114,8 +114,9 @@ is dead at the return. **E**
 `sim_physics/deactivation.rs` captures it with eax, ebx, ebp, esi, edi
 and esp, and `physics.island.deactivation` answers with it from the first call.
 Declines (`deactivation::fallbacks`, `havok.islands`'s `deactivation`):
-`memory`, `deactivator` (a slot target below does not list), `object`
-(Halo's check reaches `0x000e4050`), `float`, `monitor`, `unobserved`.
+`memory`, `deactivator` (a slot target the table below does not list; the
+image installs none), `object` (always zero: `0x000e4050` is ported),
+`float`, `monitor`, `unobserved`.
 
 ## Deactivators
 
@@ -142,7 +143,11 @@ through the object's definition (`[[0x0051e9b8]+0x44]`, `+0xa0` each,
 `+0x70`) at node `+0x64` (`0x60` each, `+0x44`). By the entry's type byte
 `+3`: type 0 is not awake when the object's byte `+0x34b` is 1, awake when
 pinned, else `0x000e5240` (awake never, unless the byte `+0x3dc` is 1,
-which tail-calls `0x000e4050`); type 1 is awake when pinned or when
+which tail-calls `0x000e4050`, `deactivation::object_check`: awake when
+the object's byte `+0xc1` bit 0 is clear, byte `+0x348` bit 0 set, the
+signed byte `+0x399` not below the game-time half-word (`[[0x00510c54]+2]`)
+times `[0x0045df20]` (`mulss`, then `fistp` under the control word), the
+byte `+0x3dc` is 1 or 3, and the word `+0x14` is `-1`); type 1 is awake when pinned or when
 `0x000efb60` finds a tag-flagged speed not zero (`ucomiss`, unordered
 counting as not zero; DAZ ignored, as on the Pentium III); any other type
 is awake when pinned. **E**
