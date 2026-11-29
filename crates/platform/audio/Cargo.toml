@@ -7,9 +7,18 @@ description = "DirectSound-level audio model, Xbox ADPCM decoder and software mi
 
 [features]
 default = ["device", "snapshot"]
-# Host output through cpal. The core (everything outside `output`) never
-# touches a device, so a tvOS or Xbox port can disable this and supply its own.
-device = ["dep:cpal"]
+# Host output through cpal, and on macOS the AVAudioEngine spatial output
+# (src/spatial_out.rs). The core (everything outside `output` and
+# `spatial_out`) never touches a device, so a tvOS or Xbox port can disable
+# this and supply its own.
+device = [
+    "dep:cpal",
+    "dep:objc2",
+    "dep:block2",
+    "dep:objc2-foundation",
+    "dep:objc2-avf-audio",
+    "dep:objc2-core-audio-types",
+]
 # The mixer's machine-snapshot section (src/snap.rs). `snapshot` pulls the
 # runtime (guest memory through mmap) and zstd (C), so the wasm32 build
 # leaves it out (docs/runtime/wasm32-port.md).
@@ -19,6 +28,17 @@ snapshot = ["dep:snapshot"]
 thiserror.workspace = true
 snapshot = { path = "../../runtime/snapshot", optional = true }
 cpal = { version = "0.18", optional = true }
+
+# The spatial output (feature `device`).
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = { version = "0.6", optional = true }
+block2 = { version = "0.6", optional = true }
+objc2-foundation = { version = "0.3", optional = true, default-features = false, features = ["std", "NSArray", "NSError", "NSObject", "NSString", "NSValue"] }
+objc2-avf-audio = { version = "0.3", optional = true, default-features = false, features = [
+    "std", "block2", "objc2-core-audio-types", "AVAudioChannelLayout", "AVAudioEngine", "AVAudioEnvironmentNode",
+    "AVAudioFormat", "AVAudioIONode", "AVAudioMixerNode", "AVAudioMixing", "AVAudioNode", "AVAudioSourceNode", "AVAudioTypes",
+] }
+objc2-core-audio-types = { version = "0.3", optional = true, default-features = false, features = ["std", "objc2", "bitflags", "CoreAudioBaseTypes"] }
 
 [[test]]
 name = "snapshot"

@@ -167,9 +167,30 @@ const TRACE_LIMIT: usize = 4096;
 
 /// Opens the default output device on the audio output thread, or a sink
 /// nobody plays (counted as dropped frames) if there is none or `audio` is
-/// off. Either way audio time stays the kernel's.
-fn audio_sink(audio: bool) -> boot::dsound_glue::SinkOpener {
+/// off. Either way audio time stays the kernel's. On macOS, with `spatial`
+/// (`audio.spatial`, on by default), the device is opened through
+/// AVAudioEngine so positioned sounds play as spatial objects; if that
+/// cannot start, the stereo output plays (docs/audio/audio.md, "Spatial
+/// output").
+fn audio_sink(audio: bool, spatial: bool) -> boot::dsound_glue::SinkOpener {
     Box::new(move || -> Box<dyn audio::AudioSink> {
+        #[cfg(target_os = "macos")]
+        if audio && spatial {
+            match audio::spatial_out::SpatialSink::open_default() {
+                Ok(s) => {
+                    eprintln!(
+                        "play: spatial audio on the default output ({} channels, {} objects) at {} Hz",
+                        s.output_channels(),
+                        audio::AudioSink::object_slots(&s),
+                        audio::AudioSink::sample_rate(&s)
+                    );
+                    return Box::new(s);
+                }
+                Err(e) => eprintln!("play: spatial audio unavailable ({e}); stereo output"),
+            }
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = spatial;
         if audio {
             match audio::output::DeviceSink::open_default() {
                 Ok(d) => {
@@ -373,7 +394,7 @@ fn hosted(
         presenter: Some(presenter),
         gfx_view: Some(view),
         unpaced_display: host.pace_policy() == app::PacePolicy::Unpaced,
-        audio_sink: Some(audio_sink(audio)),
+        audio_sink: Some(audio_sink(audio, boot::audio_spatial_wanted())),
         voice_io: Some(voice::host::HostVoiceIo::opener()),
         pad_speaker,
         debug_menu: None,
