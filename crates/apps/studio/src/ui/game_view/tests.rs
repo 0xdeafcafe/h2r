@@ -259,3 +259,40 @@ fn the_pictures_tools_act_only_while_the_game_does_not_hold_the_input() {
     assert!(!editable(true, true), "captured play keeps the mouse");
     assert!(!editable(false, false), "Player has no pose to aim with");
 }
+
+#[test]
+fn an_armed_palette_item_placed_from_the_picture_is_the_viewports() {
+    use crate::app::forge_variants::{Open, Origin, tests::doc};
+    let (_t, mut app) = open("game-view-palette");
+    let target = a_placement(&app).position;
+    floor(&mut app, target[2] - 0.1);
+    let camera = looking_at(target).camera(ASPECT);
+    let mut variant = doc("Castle");
+    variant.base.map = app.loaded_map().expect("the example map is loaded").into();
+    let row = serde_json::json!({
+        "name": "rifle", "source": "tag", "group": "weap", "path": "objects\\invented\\rifle",
+    });
+    // Arm the same row on a fresh copy of the variant before each
+    // surface's click, so both start from the same document.
+    let arm = |app: &mut App| {
+        let open = Open::new("castle", Origin::Store, variant.clone());
+        app.forge_variants.armed = Some((open.asset(), row.clone()));
+        app.forge_variants.open = Some(open);
+        assert!(crate::ui::forge_palette::armed(app));
+    };
+    let placed = |app: &mut App, surface: GizmoSurface| {
+        arm(app);
+        let pointer = Pointer::at(camera, [0.4, 0.6], ASPECT);
+        let mut actions = Vec::new();
+        ViewportView::new().tool_input(app, surface, &pointer, Press::click(false), &BTreeSet::new(), &mut actions);
+        assert!(actions.is_empty(), "the palette places straight into the variant: {actions:?}");
+        assert!(app.forge_variants.armed.is_none(), "placing disarms the palette");
+        let ops = &app.forge_variants.open.as_ref().unwrap().doc.ops;
+        assert_eq!(ops.len(), variant.ops.len() + 1, "one placement");
+        ops.last().unwrap().clone()
+    };
+    *app.session.camera_mut() = camera;
+    let from_viewport = placed(&mut app, GizmoSurface::Viewport);
+    let from_picture = placed(&mut app, GizmoSurface::Picture);
+    assert_eq!(from_viewport, from_picture);
+}

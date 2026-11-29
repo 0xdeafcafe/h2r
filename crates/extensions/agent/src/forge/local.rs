@@ -581,6 +581,9 @@ fn spawned_handles(made: Value, expected: usize) -> Result<Vec<u32>, String> {
 /// Agent proposals complete through the same tick-boundary host as pad edits.
 pub type ProposalReply = mpsc::Receiver<Result<Entry, String>>;
 
+/// All entries of a single accepted local batch.
+pub type BatchReply = mpsc::Receiver<Result<Vec<Entry>, String>>;
+
 /// A ground build's answer: `forge.ground`'s reply with `built` set, or why
 /// the build did not happen.
 pub type GroundReply = mpsc::Receiver<Result<Value, String>>;
@@ -608,6 +611,10 @@ pub trait LocalApi: Send + Sync + 'static {
     fn log(&self, since: u32) -> Result<Vec<Entry>, String>;
     fn input(&self, m: &dyn GuestMemory, input: ::forge::tool::Input) -> Result<(), String>;
     fn propose(&self, tick: u32, op: Op, was: Option<Sha256>) -> Result<ProposalReply, String>;
+    /// Apply a group in one tick-boundary transaction.
+    fn propose_batch(&self, _tick: u32, _ops: Vec<Op>) -> Result<BatchReply, String> {
+        Err("This Forge host does not accept proposal batches.".into())
+    }
     /// `forge.ground`: the ground's state, markers and last report. The
     /// default reads the session and says nothing the game alone knows.
     fn ground(&self) -> Result<Value, String> {
@@ -662,9 +669,21 @@ pub trait LocalApi: Send + Sync + 'static {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Propose {
-    op: Op,
-    was: Option<Sha256>,
+#[serde(untagged)]
+enum Propose {
+    One { op: Op, was: Option<Sha256> },
+    Batch { ops: Vec<Op> },
+}
+
+fn proposal_answer<T: serde::Serialize + Send + 'static>(
+    reply: mpsc::Receiver<Result<T, String>>,
+    key: &'static str,
+) -> crate::exec::Later {
+    Box::new(move |_| match reply.try_recv() {
+        Ok(result) => Some(result.map(|entries| json!({(key): entries})).map_err(refused)),
+        Err(mpsc::TryRecvError::Empty) => None,
+        Err(mpsc::TryRecvError::Disconnected) => Some(Err(super::unavailable("the Forge session ended"))),
+    })
 }
 
 #[derive(Default, Deserialize)]
@@ -913,17 +932,18 @@ pub fn install(agent: &Agent, backend: impl LocalApi) {
             .and_then(|v| u32::try_from(v).ok())
             .ok_or_else(|| super::unavailable("the multiplayer tick is unavailable"))?;
         let p: Propose = serde_json::from_value(v).map_err(|e| super::invalid(e.to_string()))?;
-        let reply = backend.propose(tick, p.op, p.was).map_err(refused)?;
-        ctx.defer(
-            backend.wait_ticks(),
-            Box::new(move |_| match reply.try_recv() {
-                Ok(result) => Some(result.map(|entry| json!({"entry":entry})).map_err(refused)),
-                Err(mpsc::TryRecvError::Empty) => None,
-                Err(mpsc::TryRecvError::Disconnected) => {
-                    Some(Err(super::unavailable("the Forge session ended")))
+        let answer = match p {
+            Propose::One { op, was } => {
+                proposal_answer(backend.propose(tick, op, was).map_err(refused)?, "entry")
+            }
+            Propose::Batch { ops } => {
+                if ops.is_empty() {
+                    return Err(super::invalid("ops must contain at least one edit"));
                 }
-            }),
-        );
+                proposal_answer(backend.propose_batch(tick, ops).map_err(refused)?, "entries")
+            }
+        };
+        ctx.defer(backend.wait_ticks(), answer);
         Ok(Value::Null)
     });
 }

@@ -351,7 +351,8 @@ Moved to [agent-api-workspace.md](agent-api-workspace.md#the-browser).
 
 ### Forge variants and items
 
-Moved to [agent-api-workspace.md](agent-api-workspace.md#forge-variants-and-items).
+Browse the Studio picker with `forge.palette`. Save and place selections with
+`forge.prefab.save` and `forge.prefab.place`. See [Forge variants and items](agent-api-workspace.md#forge-variants-and-items).
 
 ### Packages
 

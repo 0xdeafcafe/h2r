@@ -714,7 +714,7 @@ const MAX_PREFABS: usize = 256;
 
 /// Write `prefab` as `<data>/forge/prefabs/<name>.h2prefab`, canonical
 /// JSON, replacing a prefab of that name.
-pub(crate) fn save_prefab(data: &Path, prefab: &Prefab) -> Result<(), String> {
+pub fn save_prefab(data: &Path, prefab: &Prefab) -> Result<(), String> {
     let bytes = prefab.canonical_json().map_err(|e| e.to_string())?;
     let path =
         std::path::absolute(data.join("forge").join("prefabs")).map_err(|e| e.to_string())?;

@@ -402,3 +402,42 @@ fn forge_items_lists_the_disc_items_the_package_items_and_the_block_out_set() {
     assert_eq!(kind["rows"][0]["asset"], "tag:weap:objects\\weapons\\kit_new");
     assert_eq!(kind["rows"][0]["kind"], "Forge items");
 }
+
+#[test]
+fn studio_palette_lists_items_starter_pieces_and_saved_prefabs() {
+    let (_t, app, _) = setup("forge-palette");
+    assets_tests::tree(&app.tags_root());
+    let prefab = forge_doc::Prefab::capture("rifle-stand", false, &[forge_doc::Captured {
+        block: BlockKind::Weapons,
+        tag: ForgeTag { group: "weap".into(), path: "objects\\weapons\\rifle".into() },
+        pose: ([0.; 3], [0.; 3]),
+        label: None,
+    }]).unwrap();
+    forge::files::save_prefab(&app.data_root(), &prefab).unwrap();
+    let all = app.forge_palette(None, None).unwrap();
+    let rows = all["rows"].as_array().unwrap();
+    assert!(rows.iter().any(|row| row["asset"] == RIFLE && row["category"] == "weapons"));
+    assert_eq!(rows.iter().filter(|row| row["category"] == "blockout").count(), forge_shapes::starter().len());
+    let found = app.forge_palette(Some("prefabs"), Some("RIFLE stand")).unwrap();
+    assert_eq!(found["total"], 1);
+    assert_eq!(found["rows"][0]["name"], "rifle-stand");
+    assert_eq!(found["rows"][0]["parts"], 1);
+    assert_eq!(found["rows"][0]["preview"], json!({"group": "weap", "path": "objects\\weapons\\rifle"}));
+}
+
+#[test]
+fn blockout_palette_place_keeps_the_definition_and_undoes_the_add() {
+    let (_t, mut app, mut api) = setup("palette-piece");
+    open_castle(&mut api, &mut app);
+    let before = app.forge_variants.open.as_ref().unwrap().doc.clone();
+    let def = forge_shapes::starter().into_iter().next().unwrap();
+    app.forge_piece_place(&def.name(), [1.0, 2.0, 3.0]).unwrap();
+    let doc = &app.forge_variants.open.as_ref().unwrap().doc;
+    let additions = &doc.ops[before.ops.len()..];
+    assert_eq!(additions.len(), 2);
+    assert_eq!(additions[1].edit, Edit::Forge(forge_doc::Forge::Piece {
+        target: Endpoint::Added(additions[0].id), def,
+    }));
+    app.dispatch(Action::UndoDoc(Doc::Forge));
+    assert_eq!(app.forge_variants.open.as_ref().unwrap().doc, before);
+}

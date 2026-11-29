@@ -4,7 +4,9 @@
 //! its mouse into a [`Pointer`] (the camera its picture was drawn from
 //! and the ray under the cursor) and a [`Press`], and hands both to
 //! [`ViewportView::tool_input`]: select, place an entry or a ground label
-//! where the cursor meets the level, or draw a trigger volume there. The
+//! where the cursor meets the level, place the armed Forge palette item
+//! there ([`crate::ui::forge_palette::place_at_hit`]), or draw a trigger
+//! volume there. The
 //! edits are actions on the document, so the paired game's sync carries
 //! them live. While a Modeling target is in edit mode the same pointer
 //! selects its vertices, edges and faces instead ([`super::mesh_tool`]).
@@ -178,6 +180,13 @@ impl ViewportView {
     ) {
         if press.cancel && self.tool_armed() {
             self.disarm();
+            return;
+        }
+        // An armed Forge palette item: it goes where the cursor meets the
+        // level, as a placing tool, on either surface.
+        if press.pressed && crate::ui::forge_palette::armed(app) {
+            let hit = self.level_at(app, pointer);
+            crate::ui::forge_palette::place_at_hit(app, hit);
             return;
         }
         if self.drawing_volume {

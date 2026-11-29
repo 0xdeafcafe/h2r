@@ -1077,6 +1077,22 @@ impl Session {
             .clone())
     }
 
+    /// Admit every op together and retain the whole batch as one undo step.
+    pub fn propose_batch(
+        &mut self,
+        world: &mut impl World,
+        tick: u32,
+        ops: Vec<Op>,
+    ) -> Result<(), String> {
+        if self.shared.is_some() {
+            return Err("Batch proposals require a local Forge session.".into());
+        }
+        if ops.is_empty() || ops.iter().any(|op| op.edit == Edit::Undo) {
+            return Err("A proposal batch requires one or more forward edits.".into());
+        }
+        self.edit(world, tick, ops, None)
+    }
+
     pub fn undo(&mut self, world: &mut impl World, tick: u32) -> Result<(), String> {
         if self.shared.is_some() {
             return self.undo_shared();

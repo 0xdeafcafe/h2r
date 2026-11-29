@@ -258,6 +258,30 @@ fn refusal_leaves_log_documents_and_world_alone() {
     assert!(s.propose(&mut w, 4, op, None).is_err());
 }
 
+#[test]
+fn proposal_batch_admits_all_parts_and_undoes_them_together() {
+    let mut source = session(2);
+    let mut fixture = Fake::default();
+    for x in [1., 2.] {
+        source.place(&mut fixture, 1, 0, frame(x, 0.)).unwrap();
+    }
+    let ops = source.document().ops.clone();
+    let mut world = Fake::default();
+    let mut limited = session(1);
+    let head = limited.head();
+    assert!(limited.propose_batch(&mut world, 2, ops.clone()).is_err());
+    assert_eq!(limited.head(), head);
+    assert!(world.objects.is_empty());
+
+    let mut target = session(2);
+    target.propose_batch(&mut world, 2, ops).unwrap();
+    assert_eq!(world.objects.len(), 2);
+    assert_eq!(target.document(), source.document());
+    target.undo(&mut world, 3).unwrap();
+    assert!(world.objects.is_empty());
+    assert!(target.document().ops.is_empty());
+}
+
 struct Files(PathBuf);
 impl Files {
     fn new() -> Self {

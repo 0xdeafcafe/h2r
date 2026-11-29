@@ -60,7 +60,7 @@ const SAVE: MethodDef = def(
 
 const PLACE: MethodDef = def(
     m::FORGE_VARIANT_PLACE,
-    "Place a palette item in the open Forge map variant: an add op of `block` with the palette index `item` and the position `at`. The document must still validate. With the own game in Forge (game.start {forge: true}) the same op goes to it as forge.propose, and forge.things is read again (game.status, forge.variant.read's `live`). One undo step of the document; an undo is not sent to the game. Answers the document as forge.variant.read does",
+    "Place a palette item in the open Forge map variant: an add op of `block` with tag `item` and position `at`. Netgame equipment writes the spawner collection and game types. The document must still validate. With the own game in Forge (game.start {forge: true}) the same op goes to it as forge.propose, and forge.things is read again (game.status, forge.variant.read's `live`). One undo step of the document; an undo is not sent to the game. Answers the document as forge.variant.read does",
     r#"{"block":"string (a scenario block, weapons)","item":"string (<group>:<path>)","at":"[x, y, z]"}"#,
     r#"{"asset":"string","things":"[{target,block,added,removed,item,piece,notes,fields}]","dirty":"boolean","open":"boolean","live":"{things,changed,error}"}"#,
     r#"{"block":"weapons","item":"weap:objects\\weapons\\rifle","at":[1,2,3]}"#,
@@ -80,6 +80,30 @@ const DELETE: MethodDef = def(
     r#"{"target":"string (added:<op> or base:<block>:<index>)"}"#,
     r#"{"asset":"string","things":"[{target,block,added,removed,item,piece,notes,fields}]","dirty":"boolean","open":"boolean","live":"{things,changed,error}"}"#,
     r#"{"target":"added:1"}"#,
+);
+
+const PALETTE: MethodDef = def(
+    m::FORGE_PALETTE,
+    "Browse the Studio Forge palette of placeable tags, blockout pieces and saved prefabs.",
+    r#"{"category?":"weapons|vehicles|scenery|blockout|prefabs","query?":"string"}"#,
+    r#"{"rows":"[{name,category,source,group?,path?,asset,parts?,preview?}]","total":"integer","problems":"[string]"}"#,
+    r#"{"category":"weapons","query":"rifle"}"#,
+);
+
+const PREFAB_PLACE: MethodDef = def(
+    m::FORGE_PREFAB_PLACE,
+    "Place a saved prefab at the world position in the open Forge variant. All parts form one undo step and one proposal to the own game in Forge.",
+    r#"{"name":"string","at":"[x, y, z]"}"#,
+    r#"{"asset":"string","things":"[object]","dirty":"boolean"}"#,
+    r#"{"name":"outpost","at":[1,2,3]}"#,
+);
+
+const PREFAB_SAVE: MethodDef = def(
+    m::FORGE_PREFAB_SAVE,
+    "Save the selected Forge entries as a named .h2prefab file in the data directory.",
+    r#"{"name":"string"}"#,
+    r#"{"name":"string","parts":"integer"}"#,
+    r#"{"name":"outpost"}"#,
 );
 
 const ITEMS: MethodDef = def(
@@ -230,6 +254,20 @@ fn save(app: &mut App, p: &P) -> Reply {
     }))
 }
 
+fn palette(app: &App, p: &P) -> Reply {
+    app.forge_palette(p.opt_str("category")?, p.opt_str("query")?)
+        .map_err(|e| err(code::REFUSED, e))
+}
+
+fn prefab_place(app: &mut App, p: &P) -> Reply {
+    app.forge_prefab_place(p.str("name")?, p.vec3("at")?)
+        .map_err(|e| err(code::REFUSED, e))
+}
+
+fn prefab_save(app: &mut App, p: &P) -> Reply {
+    app.forge_prefab_save(p.str("name")?).map_err(|e| err(code::REFUSED, e))
+}
+
 fn items(app: &mut App, p: &P) -> Reply {
     let custom = p.bool("custom")?;
     let mut text = p.opt_str("query")?.unwrap_or("").to_owned();
@@ -251,7 +289,7 @@ fn items(app: &mut App, p: &P) -> Reply {
 
 impl Provider for ForgeVariants {
     fn methods(&self) -> Vec<MethodDef> {
-        vec![LIST, READ, SET, SAVE, PLACE, MOVE, DELETE, ITEMS]
+        vec![LIST, READ, SET, SAVE, PLACE, MOVE, DELETE, ITEMS, PALETTE, PREFAB_PLACE, PREFAB_SAVE]
     }
 
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
@@ -264,6 +302,9 @@ impl Provider for ForgeVariants {
             m::FORGE_VARIANT_PLACE => Some(place(app, &p)),
             m::FORGE_VARIANT_MOVE => Some(move_to(app, &p)),
             m::FORGE_VARIANT_DELETE => Some(delete(app, &p)),
+            m::FORGE_PALETTE => Some(palette(app, &p)),
+            m::FORGE_PREFAB_PLACE => Some(prefab_place(app, &p)),
+            m::FORGE_PREFAB_SAVE => Some(prefab_save(app, &p)),
             m::FORGE_ITEMS => Some(items(app, &p)),
             _ => None,
         }

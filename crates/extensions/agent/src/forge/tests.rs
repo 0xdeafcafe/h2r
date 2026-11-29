@@ -802,6 +802,18 @@ fn local_agent_reads_the_session_and_reports_a_refused_proposal() {
             tx.send(Err("there is nothing to undo".into())).unwrap();
             Ok(rx)
         }
+        fn propose_batch(&self, tick: u32, ops: Vec<forge_doc::Op>) -> Result<local::BatchReply, String> {
+            let entries = ops.into_iter().enumerate().map(|(i, op)| forge_doc::Entry {
+                seq: i as u32 + 1,
+                tick,
+                op,
+                author: "Studio".into(),
+                prev_hash: forge_doc::Sha256::of(b"fixture"),
+            }).collect();
+            let (tx, rx) = std::sync::mpsc::channel();
+            tx.send(Ok(entries)).unwrap();
+            Ok(rx)
+        }
     }
     let h = Harness::new();
     let mut game = game(1);
@@ -895,6 +907,19 @@ fn local_agent_reads_the_session_and_reports_a_refused_proposal() {
     game.tick += 1;
     h.agent.on_tick(&mut game);
     assert_eq!(h.reply()["error"]["message"], "there is nothing to undo");
+    let ops = json!([{"id":1,"edit":"mesh"},{"id":2,"edit":"mesh"}]);
+    for invalid in [json!({"ops":[]}), json!({"ops": ops, "op":{"id":1,"edit":"undo"}})] {
+        assert_eq!(h.call(&mut game, method::PROPOSE, invalid)["error"]["code"], code::INVALID_PARAMS);
+    }
+    h.send(method::PROPOSE, json!({"ops": ops}));
+    h.agent.on_tick(&mut game);
+    game.tick += 1;
+    h.agent.on_tick(&mut game);
+    let batch = h.reply();
+    let entries = batch["result"]["entries"].as_array().unwrap();
+    assert_eq!(entries.len(), 2);
+    assert_eq!(entries[0]["op"], ops[0]);
+    assert_eq!(entries[1]["op"], ops[1]);
 }
 
 #[test]
