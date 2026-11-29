@@ -1,4 +1,4 @@
-// Messages between the page (disc.ts) and the worker (worker.ts).
+// Messages between the page (disc.ts, editor/doc.ts) and the worker (worker.ts).
 
 type Base = { id: number; wasm: string };
 
@@ -10,6 +10,12 @@ export type Request = Base &
     /** Tags of a loose map (`inside` unset) or of the map at `inside` in a disc image. */
     | { op: "tags"; handle: number; inside?: string }
     | { op: "forget" }
+    /** The web editor (docs/editor/web-editor.md): open a map as `tags` names one. */
+    | { op: "doc.open"; handle: number; inside?: string }
+    /** One of Studio's agent API methods on the open map. */
+    | { op: "doc.call"; method: string; params?: unknown }
+    /** The open map with its edits, as a Blob. */
+    | { op: "doc.save" }
   );
 
 export type Reply = { id: number } & ({ ok: unknown } | { error: string });

@@ -10,6 +10,7 @@ type Item = { label: string; note: string; disabled?: boolean; go?: () => void }
 export function Dashboard(props: { onGame: () => void }) {
   const items: Item[] = [
     { label: "Halo 2", note: "Open your disc or game folder", go: props.onGame },
+    { label: "Editor", note: "Edit your own maps' tags and save a patched copy", go: () => location.assign(`${import.meta.env.BASE_URL}editor/`) },
     { label: "Memory", note: "Nothing is kept: your files stay where they are", disabled: true },
   ];
   const nav = listNav({
