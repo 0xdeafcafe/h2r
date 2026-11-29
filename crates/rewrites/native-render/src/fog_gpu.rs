@@ -249,6 +249,12 @@ pub struct Selection {
     /// texture 1 binds (`0x00019581`). `None`: a stage naming it refuses
     /// the material.
     pub normalization: Option<map::TagId>,
+    /// The draw supplies the render-target engine textures
+    /// (`EngineTexture::Target`, ids 2, 3, 6, 8, 13, 17, 19..=23) from the
+    /// frame graph's targets, and a cleared stage (4) binds nothing: the
+    /// stages stay [`Stage::Engine`] for [`FogSet::supply`]. `false`: such
+    /// a stage refuses the material.
+    pub targets: bool,
 }
 
 /// The cull a layer's draws start with, and keep until a pass sets
@@ -423,7 +429,7 @@ fn passes_of(
         } else {
             imp
         };
-        let mut look = if supplied {
+        let mut look = if supplied || selection.targets {
             // `implementation_look` with the engine stages kept when a
             // per-view supply resolves them.
             let mut textures = [Stage::Empty; 4];
@@ -442,10 +448,11 @@ fn passes_of(
                         }
                     }
                     Some(tags::material::TextureSource::Engine(id)) => {
+                        use crate::screen_look::EngineTexture as E;
                         match crate::screen_look::engine_texture(id) {
-                            crate::screen_look::EngineTexture::View | crate::screen_look::EngineTexture::Target(_) => {
-                                Stage::Engine(id)
-                            }
+                            E::View if supplied => Stage::Engine(id),
+                            E::Target(_) => Stage::Engine(id),
+                            E::Cleared if selection.targets => Stage::Empty,
                             _ => return Err(FogRefusal::Unsupplied { pass: n, stage: n_stage, id }),
                         }
                     }
@@ -793,13 +800,27 @@ pub fn sampled_constants(draw: &crate::layer_pass::LayerDraw) -> Option<Vec<Opti
     }).collect())
 }
 
+/// The engine texture id each stage of `g` samples that a view supplies
+/// ([`FogSet::supply`]); `None` for the others.
+pub(crate) fn engine_stages(program: &MaterialProgram) -> [Option<u8>; 4] {
+    std::array::from_fn(|n| match program.stages[n] {
+        Stage::Engine(id) if program.dims[n].is_some() => Some(id),
+        _ => None,
+    })
+}
+
 struct FogMaterial {
     /// The passes in draw order, a placement's draws with the pass's
     /// rigid program when it compiled one.
     passes: Vec<(Gpu, PassState, Option<Rigid>)>,
     /// Per lightmap page the material's parts use: one texture group per
     /// pass.
-    groups: HashMap<Option<LightmapKey>, Vec<wgpu::BindGroup>>,
+    /// A pass that samples an engine texture ([`engine_stages`]) has
+    /// none: its group is the view's ([`FogMaterial::supplied`]).
+    groups: HashMap<Option<LightmapKey>, Vec<Option<wgpu::BindGroup>>>,
+    /// The texture group of each pass that samples an engine texture, by
+    /// page and pass, made for the view being drawn ([`FogSet::supply`]).
+    supplied: HashMap<(Option<LightmapKey>, usize), wgpu::BindGroup>,
     /// Per pass, every image of each stage an animated frame reaches
     /// ([`FogProgram::frames`]), in image order; empty for the others.
     frame_views: Vec<[Vec<wgpu::TextureView>; 4]>,
@@ -842,12 +863,15 @@ impl FogMaterial {
     /// stage's image count). Refused when the pass has frames and the
     /// sample gives none, or a frame binds the rasterizer default texture.
     fn textures<'a>(
-        &'a self, groups: &'a [wgpu::BindGroup], lightmap: Option<LightmapKey>, n: usize,
+        &'a self, groups: &'a [Option<wgpu::BindGroup>], lightmap: Option<LightmapKey>, n: usize,
         sample: Option<&LayerConstants>,
     ) -> Result<&'a wgpu::BindGroup, &'static str> {
+        if engine_stages(&self.passes[n].0.program).iter().any(Option::is_some) {
+            return self.supplied.get(&(lightmap, n)).ok_or("a layer pass's engine textures were not supplied for the view");
+        }
         let views = &self.frame_views[n];
         if views.iter().all(Vec::is_empty) {
-            return groups.get(n).ok_or("a selected layer pass's textures did not bind");
+            return groups.get(n).and_then(Option::as_ref).ok_or("a selected layer pass's textures did not bind");
         }
         let frames = sample.ok_or("a layer pass with animated frames has no sample")?.frames();
         let mut choice = [None; 4];
@@ -987,6 +1011,11 @@ impl FogSet {
                 if frame_choices(p.frames).is_none() {
                     continue 'material;
                 }
+                // A pass's frame images and its per-view engine textures
+                // are not bound together.
+                if p.frames.iter().any(Option::is_some) && engine_stages(&g.program).iter().any(Option::is_some) {
+                    continue 'material;
+                }
                 frame_views.push(views);
                 // A placement's draws take the rigid program, one holder
                 // per pass with its own pipeline keys
@@ -996,7 +1025,7 @@ impl FogSet {
                 });
                 gpus.push((g, p.state, rigid));
             }
-            materials.insert(material, FogMaterial { passes: gpus, groups: HashMap::new(), frame_views, frame_groups: HashMap::new() });
+            materials.insert(material, FogMaterial { passes: gpus, groups: HashMap::new(), supplied: HashMap::new(), frame_views, frame_groups: HashMap::new() });
         }
         // A placement part draws only when its material compiled a rigid
         // program for every pass; anything else stays on the D3D path (a
@@ -1025,7 +1054,13 @@ impl FogSet {
                 let groups = m
                     .passes
                     .iter()
-                    .map(|(g, _, _)| g.textures(device, page.as_ref()))
+                    .map(|(g, _, _)| {
+                        // Made per view: [`FogSet::supply`].
+                        if engine_stages(&g.program).iter().any(Option::is_some) {
+                            return Some(None);
+                        }
+                        g.textures(device, page.as_ref()).map(Some)
+                    })
                     .collect::<Option<Vec<_>>>();
                 // Every choice of frame images, for each pass with frames.
                 let mut framed = Some(Vec::new());
@@ -1080,6 +1115,43 @@ impl FogSet {
     /// `prepare_copy` check that every selected part will record.
     pub fn draws_part(&self, owner: Owner, part: u8) -> bool {
         self.parts.get(&(owner, part)).is_some_and(|&(_, count, _, _)| count != 0)
+    }
+
+    /// Makes the texture groups of the passes `selected` draws that
+    /// sample engine textures ([`engine_stages`]), each stage's view the
+    /// frame graph's for the texture's target (`views`, by engine texture
+    /// id), for the draws that follow: a group names the view being
+    /// drawn, so this runs before each view's [`FogSet::draws_stencil`].
+    /// Refused when a stage's id has no view or a group does not bind.
+    pub fn supply(
+        &mut self, device: &wgpu::Device, views: &HashMap<u8, wgpu::TextureView>, selected: &[(Owner, u8)],
+    ) -> Result<(), &'static str> {
+        let Self { materials, parts, pages, .. } = self;
+        let wanted: std::collections::BTreeSet<u16> =
+            selected.iter().filter_map(|k| parts.get(k).map(|&(_, _, _, m)| m)).collect();
+        for material in wanted {
+            let Some(m) = materials.get_mut(&material) else { continue };
+            let pages_used: Vec<Option<LightmapKey>> = m.groups.keys().copied().collect();
+            for n in 0..m.passes.len() {
+                let stages = engine_stages(&m.passes[n].0.program);
+                if stages.iter().all(Option::is_none) {
+                    continue;
+                }
+                let mut supplied = HashMap::new();
+                for (stage, id) in stages.iter().enumerate() {
+                    let Some(id) = id else { continue };
+                    let view = views.get(id).ok_or("an engine texture has no frame-graph view")?;
+                    supplied.insert(stage, view.clone());
+                }
+                for &lightmap in &pages_used {
+                    let page = lightmap.and_then(|k| pages.get(&k)).map(|t| t.create_view(&wgpu::TextureViewDescriptor::default()));
+                    let group = m.passes[n].0.textures_supplied(device, page.as_ref(), &supplied)
+                        .ok_or("a pass's engine texture group did not bind")?;
+                    m.supplied.insert((lightmap, n), group);
+                }
+            }
+        }
+        Ok(())
     }
 
     /// The frame's uniforms for every pass, with each material's fog
@@ -1825,11 +1897,11 @@ pub(crate) mod tests {
         // A second run of the layer continues from the first's.
         let mut cull = RunningCull::layer_start();
         let first = gpu
-            .layer_draws_from(15, &ctx.device, F::Rgba8Unorm, F::Depth32Float, (SIZE, SIZE), &selected[..1], &view, &fogs, &off, &LayerSamples::new(), &mut cull)
+            .layer_draws_from(15, &ctx.device, F::Rgba8Unorm, F::Depth32Float, (SIZE, SIZE), &selected[..1], &view, &fogs, &off, &LayerSamples::new(), &HashMap::new(), &mut cull)
             .unwrap();
         assert_eq!(culls(&first), ["front", "back"]);
         let second = gpu
-            .layer_draws_from(15, &ctx.device, F::Rgba8Unorm, F::Depth32Float, (SIZE, SIZE), &selected[1..], &view, &fogs, &off, &LayerSamples::new(), &mut cull)
+            .layer_draws_from(15, &ctx.device, F::Rgba8Unorm, F::Depth32Float, (SIZE, SIZE), &selected[1..], &view, &fogs, &off, &LayerSamples::new(), &HashMap::new(), &mut cull)
             .unwrap();
         assert_eq!(culls(&second), ["back", "back"]);
     }
@@ -2031,12 +2103,12 @@ mod selection_tests {
         let m = material(16, vec![four(&[state(CULL_MODE, CW)])]);
         assert_eq!(layer_passes(&m, 16).unwrap_err(), FogRefusal::Implementations { pass: 0, count: 4 });
         for wanted in 0..4 {
-            let sel = Selection { implementation: Some(wanted), rasterizer: None, normalization: None };
+            let sel = Selection { implementation: Some(wanted), rasterizer: None, normalization: None, targets: false };
             let passes = layer_passes_selected(&m, 16, sel).expect("the selected implementation fits");
             assert_eq!(passes.len(), 1);
             assert_eq!(passes[0].look.implementation, wanted, "the look is the selected implementation's");
         }
-        let past = Selection { implementation: Some(4), rasterizer: None, normalization: None };
+        let past = Selection { implementation: Some(4), rasterizer: None, normalization: None, targets: false };
         assert_eq!(layer_passes_selected(&m, 16, past).unwrap_err(), FogRefusal::Implementations { pass: 0, count: 4 });
         assert!(layer_has_choice(&m, 16));
         assert!(!layer_has_choice(&m, 7), "another layer has no pass");
@@ -2045,7 +2117,7 @@ mod selection_tests {
     #[test]
     fn a_pass_with_one_implementation_ignores_the_selection() {
         let m = material(16, vec![vec![imp(0, &[state(CULL_MODE, CW)])], four(&[state(CULL_MODE, CW)])]);
-        let sel = Selection { implementation: Some(2), rasterizer: None, normalization: None };
+        let sel = Selection { implementation: Some(2), rasterizer: None, normalization: None, targets: false };
         let passes = layer_passes_selected(&m, 16, sel).unwrap();
         let chosen: Vec<_> = passes.iter().map(|p| p.look.implementation).collect();
         assert_eq!(chosen, vec![0, 2], "the single takes 0, the other the selection");
@@ -2151,6 +2223,81 @@ mod selection_tests {
         assert!(set.draws_part(Owner::Cluster(0), 0));
         let set = FogSet::new(&ctx.device, &ctx.queue, &world, parts, [(0, vec![program])].into(), &mut |_| None, &mut |_| None);
         assert!(set.is_empty(), "a 2D image source has no cube to bind");
+    }
+
+    /// A layer-15 implementation sampling engine texture `id` at stage 0.
+    fn engine_pass(id: u8) -> ResolvedImplementation {
+        use tags::material::{StageTexture, TextureSource};
+        let mut i = normalization_pass();
+        i.textures[0] = Some(StageTexture { source: TextureSource::Engine(id), size: None, stage_size: None });
+        i.pixel_shader = PixelShaderDef::default().with_default_final_combiner(false, false).to_bytes();
+        i
+    }
+
+    /// A render-target engine texture (20, the refraction target) refuses
+    /// the material unless the draw supplies targets; with them the stage
+    /// stays an engine stage, and a cleared stage (4) binds nothing.
+    #[test]
+    fn a_layer_15_render_target_stage_is_kept_for_the_draws_supply() {
+        let m = material(15, vec![vec![engine_pass(20)]]);
+        assert_eq!(
+            layer_passes_selected(&m, 15, Selection::default()).unwrap_err(),
+            FogRefusal::Look { pass: 0, refusal: Refusal::EngineTexture(20) }
+        );
+        let targets = Selection { targets: true, ..Selection::default() };
+        let pass = layer_passes_selected(&m, 15, targets).unwrap().remove(0);
+        assert_eq!(pass.look.textures[0], Stage::Engine(20));
+        // Every render-target id of the table is kept; the view's own
+        // target is the water path's alone.
+        for id in (1..=27u8).filter(|&id| matches!(crate::screen_look::engine_texture(id), crate::screen_look::EngineTexture::Target(_))) {
+            let m = material(15, vec![vec![engine_pass(id)]]);
+            assert_eq!(layer_passes_selected(&m, 15, targets).unwrap().remove(0).look.textures[0], Stage::Engine(id), "{id}");
+        }
+        let view = material(15, vec![vec![engine_pass(5)]]);
+        assert_eq!(
+            layer_passes_selected(&view, 15, targets).unwrap_err(),
+            FogRefusal::Unsupplied { pass: 0, stage: 0, id: 5 }
+        );
+        let cleared = material(15, vec![vec![engine_pass(4)]]);
+        assert_eq!(layer_passes_selected(&cleared, 15, targets).unwrap().remove(0).look.textures[0], Stage::Empty);
+        assert!(layer_passes_selected(&cleared, 15, Selection::default()).is_err());
+    }
+
+    /// A pass sampling engine texture 20 binds the view's supplied target:
+    /// the set draws the part only after `supply`, which refuses an id
+    /// with no view.
+    #[test]
+    fn a_layer_15_engine_texture_20_stage_binds_the_supplied_target() {
+        let m = material(15, vec![vec![engine_pass(20)]]);
+        let targets = Selection { targets: true, ..Selection::default() };
+        let pass = layer_passes_selected(&m, 15, targets).unwrap().remove(0);
+        let mut program = FogProgram::compile(&pass, &super::tests::cluster_code()).unwrap();
+        program.program.dims[0] = Some(shaders::psh::TextureDim::D2);
+        assert_eq!(engine_stages(&program.program), [Some(20), None, None, None]);
+        let Ok(ctx) = gfx::GfxContext::headless() else { return };
+        let world = super::tests::world();
+        let parts: super::tests::Parts =
+            super::tests::parts(&world).into_iter().filter(|((o, _), _)| matches!(o, Owner::Cluster(_))).collect();
+        let mut set = FogSet::new(&ctx.device, &ctx.queue, &world, parts, [(0, vec![program])].into(), &mut |_| None, &mut |_| None);
+        assert_eq!(set.len(), 1, "the supplied stage needs no image at the load");
+        let selected = [(Owner::Cluster(0), 0)];
+        assert!(set.draws_part(selected[0].0, selected[0].1));
+        assert!(set.supply(&ctx.device, &HashMap::new(), &selected).is_err(), "no view for 20");
+        let target = ctx.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("refraction"),
+            size: wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
+        let views = HashMap::from([(20u8, target.create_view(&wgpu::TextureViewDescriptor::default()))]);
+        set.supply(&ctx.device, &views, &selected).unwrap();
+        let m = &set.materials[&0];
+        assert!(m.supplied.contains_key(&(None, 0)));
+        assert!(m.textures(&m.groups[&None], None, 0, None).is_ok());
     }
 
     /// Every choice of one image per frame stage, up to the cap.

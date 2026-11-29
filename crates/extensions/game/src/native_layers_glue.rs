@@ -26,7 +26,7 @@ use native_render::camera::RenderCamera;
 use native_render::gpu::PassViewport;
 use native_render::program::ViewInputs;
 use native_render::stage::{FrameOp, Stage, StageWork, frame_builder};
-use frame_types::{Slot, SlotAt};
+use frame_types::{Slot, SlotAt, TargetRef};
 use gfx::external::{ExternalAttachments, ExternalDraws, ExternalEncoded, TargetCopy};
 use native_render::world::Owner;
 use render_bridge::native_layers::Host;
@@ -112,6 +112,13 @@ struct LayerViewPass {
     /// This view in this frame (`native_world_glue::view_token`): the
     /// pyramid its layer 3 built, which the structure's cull may read.
     token: u64,
+    /// The game targets the structure's passes sample as engine textures
+    /// (`native_render::layers_load::LayerData::engine_textures`), as the
+    /// frame graph's targets, in `Stage::samples`' order.
+    targets: Vec<TargetRef>,
+    /// Each engine texture id the structure samples, with its index in
+    /// `targets` (and so in `ExternalAttachments::sampled`).
+    engines: Vec<(u8, usize)>,
 }
 
 impl LayerViewPass {
@@ -153,6 +160,10 @@ impl LayerViewPass {
 impl Stage for LayerViewPass {
     fn name(&self) -> &'static str {
         "layers"
+    }
+
+    fn samples(&self) -> Vec<TargetRef> {
+        self.targets.clone()
     }
 
     /// The layer's draws appended to the pass open on these attachments,
@@ -230,6 +241,16 @@ fn load_pass<'a>(
 }
 
 impl LayerViewPass {
+    /// The frame graph's view of each engine texture the structure's
+    /// passes sample (`LayerViewPass::engines`, in `Stage::samples`'
+    /// order), by engine texture id.
+    fn sampled_views(&self, t: &ExternalAttachments) -> Result<HashMap<u8, wgpu::TextureView>, &'static str> {
+        self.engines.iter().map(|&(id, at)| {
+            let level = t.sampled.get(at).and_then(Option::as_ref).ok_or("an engine texture's target is not sampled in place")?;
+            Ok((id, level.view.clone()))
+        }).collect()
+    }
+
     /// Whether every selected structure part binds in the world's layer set.
     fn parts_bind(&self) -> Result<(), &'static str> {
         let ready = self.ready.as_ref().ok_or("world geometry unavailable")?;
@@ -274,7 +295,7 @@ impl LayerViewPass {
         let gpu = guard.as_mut().ok_or("world geometry unavailable")?;
         gpu.layer_draws_from(
             self.layer, &t.device, t.color_format, t.depth_format, t.size, selected, view,
-            &self.fogs, &self.stencil, &self.samples, cull,
+            &self.fogs, &self.stencil, &self.samples, &self.sampled_views(t)?, cull,
         )
     }
 
@@ -388,7 +409,7 @@ impl LayerViewPass {
             let gpu = guard.as_mut().ok_or("world geometry unavailable")?;
             let (world, dispatch) = gpu.culled_layer_draws(
                 self.layer, &t.uploads, &t.device, &t.queue, t.color_format, t.depth_format, t.size, &world_runs, view,
-                &self.fogs, &self.stencil, &self.samples, &lens, occlusion,
+                &self.fogs, &self.stencil, &self.samples, &lens, occlusion, &self.sampled_views(t)?,
             )?;
             (Some(world.into_iter()), Some(dispatch))
         } else {

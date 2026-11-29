@@ -50,6 +50,25 @@ The late passes of `render_scene_passes` (`0x0002bcd0`), in order. View kinds 1 
 | 8 | target 10 |
 | 14, 15 | the rasterizer data's bitmap at `+0x14` (`0x000197dd`, `0x000197fb`: `[[0x00485a80]+0x14]` through `0x000143c0`): 14 its image 0 (clears `ecx`, the image argument), 15 its image 1 (leaves the 1 loaded at `0x00019538`) |
 
+Every id of the table (`screen_look::engine_texture`) and how each native stage binds it:
+
+| Id | Source | World layers (`layers_load`) | Water, objects, others |
+|---|---|---|---|
+| 1 | rasterizer `+0xc`, normalisation cube | bitmap (`Selection::normalization`) | bitmap |
+| 2, 3 | target 1 (texaccum) | frame graph target (`FogSet::supply`) | objects: the accumulation level |
+| 4 | the stage is cleared | no texture (`Stage::Empty`) | refused |
+| 5 | the view's bound target | refused | water edge blend and objects: a copy of the bound colour |
+| 6, 8, 13, 17, 19, 20, 21, 22, 23 | targets 3, 10, 9, `0x13`, `0x15`, `0x16`, 13, `0x11`, `0x17` | frame graph target (`FogSet::supply`) | water: sampled levels; ocean: 19 and 20; objects: 17 as the scene copy; lights: 8 and 13 |
+| 7, 11 | null jump-table entries | refused | refused |
+| 9 | rasterizer `+4`, attenuation volume | refused | lights |
+| 10, 12 | the light's gel or texture | refused | lights |
+| 14, 15 | rasterizer `+0x14`, image 0 and 1 | bitmap (`Selection::rasterizer`) | bitmap |
+| 16, 18, 26, 27 | chosen at run time | refused (26 resolves to the shader's bitmap in the tag layer) | refused |
+| 24, 25 | the target a global word names | refused | screen effects |
+| 0, above 27 | past the table | refused | refused |
+
+Id 20 is target `0x16`, the refraction target: the sorted handler's `0x000352e0(0x16, 1)` downsamples the bound colour into it before the layer-15 draws. A world layer's pass that samples a render target stays an engine stage (`fog_gpu::Selection::targets`); `native_layers_glue::LayerViewPass::samples` names the frame graph's target for each id (`native_ocean_glue::sampled_targets`, the same lookup as the ocean's 19 and 20), and each view's draw gives `FogSet::supply` the sampled levels, which builds the passes' texture groups before the packets are made (`GpuWorld::layer_draws_from`, `culled_layer_draws`). A target that is not live panics by name in `one_frame`.
+
 The fog and water loaders resolve the rasterizer bitmap from the globals tag (`fog_gpu::Selection::rasterizer`, `look::rasterizer_image`) and sample it as an ordinary bitmap stage. A pass sampling a target the native side has no copy of stays on the D3D path.
 
 The world layers' load (`layers_load::load_with`: 1, 2, 5, 7, 8, 15, 17 and 20) resolves 14, 15 and 1 the same way (`ShaderLibrary::rasterizer_datum`, `fog_gpu::Selection::normalization`). Each stage compiles with its image's own shape (`stage_images::layered_dimension`, `FogProgram::compile_with_dims`): a cube or volume is decoded whole into `LayersView::layered` and bound as one (`FogSet::with_layered`, the layer-3 binding of `program::material_gpu`). A pass whose bitmap frame animates compiles at clock 0 with every image of the frame stage decoded (`FogPass::frames`); each draw binds the image its sampled frame selects (`LayerConstants::frames`, `layer_pass::frame_image`), one texture group per choice, at most `fog_gpu::MAX_FRAME_GROUPS`. What the load still refuses, a boot panic in `one_frame` when a visible part has it:
@@ -57,7 +76,7 @@ The world layers' load (`layers_load::load_with`: 1, 2, 5, 7, 8, 15, 17 and 20) 
 | Refusal (`FogRefusal`) | Cause |
 |---|---|
 | `Implementations` | a pass with more than one implementation: the load does not know the item's |
-| `Look: EngineTexture(id)` | an engine texture other than 1, 14 and 15 (the view, render targets, the light's) |
+| `Unsupplied` | an engine texture other than 1, 4, 14, 15 and the render targets (the view, the light's, run-time ones) |
 | `Look: UnsetSlot`, `DefaultTexture` | a stage left to the previous draw, or the rasterizer default texture |
 | `Look: EngineVertexConstant` | a vertex constant the engine computes per draw |
 | `Look: EngineStates` | engine-driven states from a source other than the instance's |

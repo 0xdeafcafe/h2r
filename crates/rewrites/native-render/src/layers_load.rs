@@ -103,6 +103,27 @@ pub struct LayerData {
     pub material_refused: HashMap<u16, String>,
 }
 
+impl LayerData {
+    /// The engine texture ids `material`'s compiled passes sample, which
+    /// the draw supplies per view as the frame graph's targets
+    /// (`fog_gpu::engine_stages`, `FogSet::supply`), ascending, once each.
+    pub fn engine_textures(&self, material: u16) -> Vec<u8> {
+        let ids: BTreeSet<u8> = self
+            .programs
+            .get(&material)
+            .into_iter()
+            .flatten()
+            .flat_map(|p| {
+                p.program.stages.iter().zip(&p.program.dims).filter_map(|(s, d)| match s {
+                    Stage::Engine(id) if d.is_some() => Some(*id),
+                    _ => None,
+                })
+            })
+            .collect();
+        ids.into_iter().collect()
+    }
+}
+
 /// The layers of one loaded world and what the plan reads of its shaders.
 #[derive(Default)]
 pub struct LayersView {
@@ -254,6 +275,9 @@ pub fn load_with<R: std::io::Read + std::io::Seek>(
             implementation: None,
             rasterizer,
             normalization,
+            // The structure's draw supplies the render-target textures
+            // from the frame graph (`FogSet::supply`).
+            targets: true,
         };
         for (&m, material) in &resolved {
             if !material
@@ -495,8 +519,12 @@ pub fn plan_without_game(
             .words
             .get(&m)
             .is_some_and(|w| w.enable.is_some_and(|e| e != 0));
+        let engine = data.engine_textures(m);
         let why = match layer_pass::plan_item(&pass, &item, &mut Resolved(view)) {
             Err(r) => format!("{}: {r:?}", refusal_name(&r)),
+            Ok(_) if !engine.is_empty() => {
+                format!("engine textures {engine:?}: the frame graph's targets, which the game-free run does not have")
+            }
             Ok(_) if fogged => {
                 "fog: the material enables fog, which the game-free run state does not give"
                     .to_owned()
