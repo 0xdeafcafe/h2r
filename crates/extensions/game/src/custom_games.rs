@@ -755,19 +755,21 @@ const BITMAP_IMAGES: u32 = 0x44;
 /// The pictures of the panes with their own art: images appended after
 /// retail's 0 to 7 in the bitmap
 /// `ui\screens\game_shell\xbox_live\xbox_live_main_menu\xbox_live`, in the
-/// order clankermatch 8, coop 9, forge 10, firefight 11, browser 12, mods 13.
+/// order clankermatch 8, coop 9, forge 10, firefight 11, browser 12, mods 13,
+/// custom games 14.
 /// Each index is the retail count plus the id's position in
 /// [`crate::ui_art::XBOX_LIVE_IDS`], the order the UI package's
 /// `bitmap-images` item appends the PNGs in.
-/// Custom Games keeps retail's picture (not listed). Firefight has no pane
+/// Firefight has no pane
 /// yet; its image 11 is reserved. Mods is retail's Content Download pane
 /// ([`RETAIL_DOWNLOAD_ROW`]), its picture changed only while the Mods row
 /// is on.
-const PANE_PICTURES: [(i16, i16); 5] = [
+const PANE_PICTURES: [(i16, i16); 6] = [
     (CLANKERMATCH_PANE, xbox_live_image("live-clankermatch")),
     (COOP_PANE, xbox_live_image("live-coop")),
     (FORGE_PANE, xbox_live_image("live-forge")),
     (BROWSER_PANE, xbox_live_image("live-browser")),
+    (CUSTOM_GAMES_PANE, xbox_live_image("live-custom-games")),
     (RETAIL_DOWNLOAD_ROW, xbox_live_image("live-mods")),
 ];
 
@@ -1577,10 +1579,10 @@ mod tests {
     }
 
     /// Each added pane names its own image, appended after retail's eight;
-    /// Custom Games keeps retail's picture, and only the picture block moves.
+    /// and only the picture block moves.
     #[test]
     fn each_added_pane_shows_its_own_picture() {
-        let got = extended(Some(14), true);
+        let got = extended(Some(15), true);
         // Retail panes 0 to 2 keep their own; the other block is never touched.
         assert_eq!(&got[..3], &[(0, 0), (1, 1), (2, 2)]);
         // Mods is retail's pane 3, with the Mods row on.
@@ -1590,11 +1592,10 @@ mod tests {
             (COOP_PANE, 9),
             (FORGE_PANE, 10),
             (BROWSER_PANE, 12),
+            (CUSTOM_GAMES_PANE, 14),
         ] {
             assert_eq!(got[pane as usize], (image, 2), "pane {pane}");
         }
-        // Custom Games is the Custom Game pane's own.
-        assert_eq!(got[CUSTOM_GAMES_PANE as usize], (2, 2));
         // Without the Mods row, pane 3 is retail's.
         assert_eq!(extended(Some(14), false)[3], (3, 3));
         // The table's images are all different and appended after retail's.

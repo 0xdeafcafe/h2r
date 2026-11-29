@@ -163,6 +163,7 @@ inputs = [
     "art/live-firefight.png",
     "art/live-browser.png",
     "art/live-mods.png",
+    "art/live-custom-games.png",
 ]
 
 # The menu icons, 40 by 40 like image 0.

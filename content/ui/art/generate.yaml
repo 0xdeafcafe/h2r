@@ -29,6 +29,20 @@ styles:
     pictures. Use a clear silhouette and broad cutouts that read at the
     panel's native size. Keep the surface flat throughout with no interior
     shading, text or logos.
+  # The Xbox Live hub's pane pictures: the three retail matchmaking
+  # illustrations are the look (a Spartan prone behind a scope, three on a
+  # bench, four charging under a flag).
+  hub-illustration: >-
+    Draw a pale-blue, softly glowing render of original armoured
+    science-fiction soldiers in the style of the reference illustrations:
+    real-looking armour, dynamic and relaxed poses, translucent powder-blue
+    shading with a faint soft edge glow, and the dark background left
+    transparent. Add two or three thin horizontal leader lines reaching
+    toward the margins, ending in nothing. Keep the group at the same
+    apparent size and brightness as the references and place it left of
+    centre with room on the right. Avoid text, logos, borders, grids and
+    saturated colour.
+
   # The two retail Settings pictures set the scale, line weight and palette.
   blueprint: >-
     Draw a 2004 console menu technical illustration in a 256 by 512 portrait
@@ -189,6 +203,64 @@ jobs:
     references: [{bitmap: 'ui\screens\game_shell\mp_game_select\mp_games', image: 0}, {bitmap: 'ui\screens\game_shell\mp_game_select\mp_games', image: 1}, {bitmap: 'ui\screens\game_shell\mp_game_select\mp_games', image: 3}]
     prompt: "An original armoured defender behind a broad front-facing riot shield with bevelled corners and a single battlement cutout. Show the angular helmet and shoulders above the shield."
     review: {note: "Compare at 256 by 128 on the Select Game panel beside Slayer, King of the Hill and Oddball."}
+
+  # Xbox Live hub pane pictures: images added to the xbox_live bitmap, shaped
+  # like its image 2. custom_games.rs PANE_PICTURES maps each id to its pane;
+  # the references are the three matchmaking-progress illustrations.
+  - id: live-forge
+    title: Forge picture
+    uses: "Forge row: pane 8 picture, now Custom Game's xbox_live image 2 (custom_games.rs PANE_PICTURES)"
+    bitmap: 'ui\\screens\\game_shell\\xbox_live\\xbox_live_main_menu\\xbox_live'
+    image: new
+    like: 2
+    style: hub-illustration
+    references: [{bitmap: 'ui\\screens\\game_shell\\xbox_live\\matchmaking_progress_dialog\\matchmaking', image: 0}, {bitmap: 'ui\\screens\\game_shell\\xbox_live\\matchmaking_progress_dialog\\matchmaking', image: 1}, {bitmap: 'ui\\screens\\game_shell\\xbox_live\\matchmaking_progress_dialog\\matchmaking', image: 2}]
+    prompt: "A small floating spherical robot with one glowing lens hovering over a stone platform, lowering a supply crate into place with a beam, while an armoured soldier stands to one side with arms folded, watching. Dynamic, relaxed, three-quarter view."
+    review: {note: "Same pale-blue glow, leader lines and footprint as the three matchmaking illustrations. The floating robot and crate must both read."}
+
+  - id: live-coop
+    title: Co-op Campaign picture
+    uses: "Co-op Campaign row: pane 6 picture, now Custom Game's xbox_live image 2 (custom_games.rs PANE_PICTURES)"
+    bitmap: 'ui\\screens\\game_shell\\xbox_live\\xbox_live_main_menu\\xbox_live'
+    image: new
+    like: 2
+    style: hub-illustration
+    references: [{bitmap: 'ui\\screens\\game_shell\\xbox_live\\matchmaking_progress_dialog\\matchmaking', image: 0}, {bitmap: 'ui\\screens\\game_shell\\xbox_live\\matchmaking_progress_dialog\\matchmaking', image: 1}, {bitmap: 'ui\\screens\\game_shell\\xbox_live\\matchmaking_progress_dialog\\matchmaking', image: 2}]
+    prompt: "An armoured human soldier with a battle rifle and a tall armoured alien warrior with an energy sword standing back to back, both braced and looking outward, slight low angle."
+    review: {note: "Two figures, clearly one human and one alien, back to back. Same glow and leader lines as the matchmaking illustrations."}
+
+  - id: live-browser
+    title: Custom Game Browser picture
+    uses: "Custom Game Browser row: pane 5 picture, now Custom Game's xbox_live image 2 (custom_games.rs PANE_PICTURES)"
+    bitmap: 'ui\\screens\\game_shell\\xbox_live\\xbox_live_main_menu\\xbox_live'
+    image: new
+    like: 2
+    style: hub-illustration
+    references: [{bitmap: 'ui\\screens\\game_shell\\xbox_live\\matchmaking_progress_dialog\\matchmaking', image: 0}, {bitmap: 'ui\\screens\\game_shell\\xbox_live\\matchmaking_progress_dialog\\matchmaking', image: 1}, {bitmap: 'ui\\screens\\game_shell\\xbox_live\\matchmaking_progress_dialog\\matchmaking', image: 2}]
+    prompt: "An armoured soldier crouched at a ruggedised field terminal on a folding stand, one hand on its keys, the glowing screen showing a scrolling list of short blank bars. Three-quarter view from the front-left."
+    review: {note: "The terminal screen shows blank bars only, no readable text. Same glow and leader lines as the matchmaking illustrations."}
+
+  - id: live-custom-games
+    title: Custom Games picture
+    uses: "Custom Games row: pane 7 picture, now Custom Game's xbox_live image 2 (custom_games.rs PANE_PICTURES)"
+    bitmap: 'ui\\screens\\game_shell\\xbox_live\\xbox_live_main_menu\\xbox_live'
+    image: new
+    like: 2
+    style: hub-illustration
+    references: [{bitmap: 'ui\\screens\\game_shell\\xbox_live\\matchmaking_progress_dialog\\matchmaking', image: 0}, {bitmap: 'ui\\screens\\game_shell\\xbox_live\\matchmaking_progress_dialog\\matchmaking', image: 1}, {bitmap: 'ui\\screens\\game_shell\\xbox_live\\matchmaking_progress_dialog\\matchmaking', image: 2}]
+    prompt: "Four armoured soldiers gathered around a waist-high holographic map table, two leaning over it and pointing, one with arms crossed, one with a rifle slung. Relaxed group pose, three-quarter view."
+    review: {note: "A squad around a map table, like the bench illustration's relaxed group. Replaces retail's Custom Game picture on this row. Appended as xbox_live image 14."}
+
+  - id: live-mods
+    title: Mod Downloader picture
+    uses: "Mod Downloader row (the Content Download pane, with the Mods row on): pane 3 picture, retail xbox_live image 3 (custom_games.rs PANE_PICTURES)"
+    bitmap: 'ui\\screens\\game_shell\\xbox_live\\xbox_live_main_menu\\xbox_live'
+    image: new
+    like: 2
+    style: hub-illustration
+    references: [{bitmap: 'ui\\screens\\game_shell\\xbox_live\\matchmaking_progress_dialog\\matchmaking', image: 0}, {bitmap: 'ui\\screens\\game_shell\\xbox_live\\matchmaking_progress_dialog\\matchmaking', image: 1}, {bitmap: 'ui\\screens\\game_shell\\xbox_live\\matchmaking_progress_dialog\\matchmaking', image: 2}]
+    prompt: "An armoured soldier crouched beside an open supply pod, lifting a heavy crate out of it with both hands, a second crate already set on the ground. Dynamic pose, three-quarter view."
+    review: {note: "Same glow and leader lines as the matchmaking illustrations. Shown only while the Mods row is on."}
 
   # Pictures: bigger, in the shape of the retail picture they replace.
   - id: skull-base-silver
