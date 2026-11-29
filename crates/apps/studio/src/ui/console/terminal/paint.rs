@@ -127,7 +127,7 @@ fn drawable(text: &str, has: impl Fn(char) -> bool) -> bool {
     text.chars().all(|c| c.is_control() || c.is_whitespace() || has(c))
 }
 
-fn missing_box(list: &dear_imgui_rs::WindowDrawList<'_>, at: [f32; 2], size: [f32; 2], fg: [f32; 4]) {
+fn missing_box(list: &dear_imgui_rs::DrawListMut<'_>, at: [f32; 2], size: [f32; 2], fg: [f32; 4]) {
     let inset = (size[1] * 0.2).round();
     list.add_rect(
         [at[0] + 1.0, at[1] + inset],
