@@ -210,7 +210,7 @@ impl Store for Counter {
     }
 }
 
-/// A store with a shared handle: [`World::get`] reaches it by the handle's type.
+/// A store with a shared handle: [`World::held`] reaches it by the handle's type.
 struct Shared(std::sync::Arc<std::sync::Mutex<u32>>);
 
 impl Store for Shared {
@@ -238,16 +238,16 @@ impl Store for Shared {
 fn a_held_stores_handle_is_reached_by_its_type() {
     type Handle = std::sync::Arc<std::sync::Mutex<u32>>;
     let mut w = World::new(1);
-    assert!(w.get::<Handle>().is_none());
+    assert!(w.held::<Handle>().is_none());
     let shared = Handle::default();
     w.attach(Box::new(Shared(Handle::clone(&shared)))).unwrap();
-    *w.get::<Handle>().unwrap().lock().unwrap() = 7;
+    *w.held::<Handle>().unwrap().lock().unwrap() = 7;
     assert_eq!(*shared.lock().unwrap(), 7);
     // A store with no handle answers none, and another type finds nothing.
     let mut plain = World::new(1);
     plain.attach(Box::new(Counter(1))).unwrap();
-    assert!(plain.get::<Handle>().is_none());
-    assert!(w.get::<std::sync::Arc<std::sync::Mutex<u64>>>().is_none());
+    assert!(plain.held::<Handle>().is_none());
+    assert!(w.held::<std::sync::Arc<std::sync::Mutex<u64>>>().is_none());
 }
 
 fn held(w: &World) -> u32 {

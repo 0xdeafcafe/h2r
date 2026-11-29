@@ -4,7 +4,9 @@
 //! tick (whose seams scatter and import it around a guest call). A `World`
 //! row reaches a table through the store it holds ([`ObjectStore`],
 //! [`LightsStore`]); the seam of a row's callout reaches the same table
-//! through the static, because the world is lent to the row meanwhile.
+//! through the static, because the world is lent to the row then. A world
+//! also finds them by type: `World::get::<ObjectStore>()` for the store, and
+//! `World::held::<SharedObjects>()` for its handle.
 //!
 //! [`import_lights`] and [`scatter_lights`] are the seam's two moves for the
 //! lights array: guest writers that remain (the object update's attachment
@@ -62,6 +64,9 @@ impl Store for ObjectStore {
         Some(&self.0)
     }
     fn as_any_mut(&mut self) -> Option<&mut dyn Any> {
+        Some(self)
+    }
+    fn as_any(&self) -> Option<&dyn Any> {
         Some(self)
     }
 }

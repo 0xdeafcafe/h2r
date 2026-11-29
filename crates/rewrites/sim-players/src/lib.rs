@@ -17,6 +17,7 @@
 mod records;
 pub mod input_random;
 pub mod screen;
+mod store;
 pub mod system;
 
 pub use records::{LEAVING, Player, PlayerGlobals};
@@ -111,6 +112,10 @@ pub struct PlayersState {
     pub globals: Globals,
     /// `0x8330` bytes at `[4e9bc8]`.
     pub first_person: Blob,
+    /// What rows 1 and 18 read from outside the stores, taken when the row
+    /// starts (`engine::players_seam`). Derived: neither saved nor hashed,
+    /// and an import of the arrays leaves it as it was ([`Self::reread`]).
+    pub env: system::Env,
 }
 
 impl Default for PlayersState {
@@ -119,6 +124,7 @@ impl Default for PlayersState {
             players: Pool::new(PLAYER_CAPACITY, PLAYER_NAME),
             globals: Globals::default(),
             first_person: Blob::zeroed(FIRST_PERSON_SIZE),
+            env: system::Env::default(),
         }
     }
 }
@@ -172,7 +178,17 @@ impl PlayersState {
         let globals = Globals::read(&mut r)?;
         let first_person = Blob::read(&mut r, FIRST_PERSON_SIZE)?;
         r.end(KIND)?;
-        Ok(Self { players, globals, first_person })
+        Ok(Self { players, globals, first_person, env: system::Env::default() })
+    }
+
+    /// Replace the arrays with the guest's now ([`Self::import`]; no game
+    /// initialised is the empty state), keeping [`Self::env`].
+    pub fn reread<M: Mem + ?Sized>(&mut self, m: &M) -> Result<(), ImportError> {
+        let fresh = Self::import(m)?.unwrap_or_default();
+        let env = std::mem::take(&mut self.env);
+        *self = fresh;
+        self.env = env;
+        Ok(())
     }
 
     /// The state the guest's arrays hold now: the players array with its
@@ -212,7 +228,7 @@ impl PlayersState {
         let players = Pool::from_parts(capacity, next_salt, scan, parts).map_err(ImportError::Corrupt)?;
         let globals = import_globals(m, guest_layout::global::PLAYER_GLOBALS.pointer(m)?)?;
         let first_person = import_blob(m, guest_layout::global::FIRST_PERSON.pointer(m)?, FIRST_PERSON_SIZE)?;
-        Ok(Some(Self { players, globals, first_person }))
+        Ok(Some(Self { players, globals, first_person, env: system::Env::default() }))
     }
 
     /// The array's header fields as retail stores them, for the allocation

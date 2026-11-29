@@ -71,6 +71,7 @@ pub mod skull_gate;
 pub mod frame_services;
 pub mod game_seam;
 pub mod lights_seam;
+pub mod players_seam;
 pub mod tick_phases;
 pub mod hs_actions;
 pub mod hs_guest;

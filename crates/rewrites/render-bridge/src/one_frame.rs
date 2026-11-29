@@ -29,19 +29,20 @@ pub const FRAME_COUNTER: u32 = 0x004b_a034;
 /// is not kept once the sim owns the players.
 fn sim_locals() -> vr::Locals {
     use guest_layout::Off;
-    let state = sim_bridge::world::lock_players(&sim_bridge::world::PLAYERS_STATE);
-    let m = sim_players::PlayersMem::new(&state);
-    let globals = guest_layout::global::PLAYER_GLOBALS
-        .pointer(&m)
-        .expect("one_frame: unreadable player globals pointer");
-    let Some(globals) = globals else {
-        return vr::Locals::NONE;
-    };
-    let word = |o: u32| Off::<u32>::new(o).read(&m, globals).expect("one_frame: unreadable player globals");
-    vr::Locals {
-        count: Off::<u16>::new(8).read(&m, globals).expect("one_frame: unreadable local user count") as i16,
-        players: [0, 1, 2, 3].map(|i| word(0xc + 4 * i)),
-    }
+    sim_bridge::world::with_players(|state| {
+        let m = sim_players::PlayersMem::new(state);
+        let globals = guest_layout::global::PLAYER_GLOBALS
+            .pointer(&m)
+            .expect("one_frame: unreadable player globals pointer");
+        let Some(globals) = globals else {
+            return vr::Locals::NONE;
+        };
+        let word = |o: u32| Off::<u32>::new(o).read(&m, globals).expect("one_frame: unreadable player globals");
+        vr::Locals {
+            count: Off::<u16>::new(8).read(&m, globals).expect("one_frame: unreadable local user count") as i16,
+            players: [0, 1, 2, 3].map(|i| word(0xc + 4 * i)),
+        }
+    })
 }
 
 async fn draw_record(
@@ -94,7 +95,7 @@ fn game_views(cpu: &mut CpuAbi, ctx: &mut ExecCtx, at: u32) -> Result<TransferAb
             // it; a frame before the first tick (the menu) or after guest
             // writes outside one reads them fresh, as the tick does.
             cx.read(|m| sim_bridge::world::import_objects(m, &sim_bridge::world::objects()));
-            cx.read(|m| sim_bridge::world::import_players(m, &sim_bridge::world::PLAYERS_STATE));
+            cx.read(|m| sim_bridge::world::reread_players(m));
             let call = cx.write(|m| {
                 let built = vr::build(m, float, sim_locals())
                     .unwrap_or_else(|why| panic!("one_frame: view records: {}", why.name()));

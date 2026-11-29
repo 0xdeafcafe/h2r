@@ -15,7 +15,6 @@ pub mod sim_object_writers;
 pub mod sim_sound;
 pub mod sim_ext;
 pub mod sim_physics;
-pub mod sim_players;
 pub mod sim_seats;
 pub mod cache_flush;
 pub mod sim_lightmap;

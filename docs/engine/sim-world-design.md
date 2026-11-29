@@ -42,8 +42,8 @@ Read from the code, so each slice knows what it replaces.
 | The tick imports objects, lights, effects and players at entry and exit, and the Havok heap at exit; nothing scatters at the tick's edge | `sim_bridge::tick::body` (`sim-bridge/src/tick.rs`) |
 | Objects, lights, effects and players are retail-layout bytes: `ObjectRecord.body: Vec<u8>`, `LightRecord.bytes`, `Effect` (a `record!` record), `PlayerRecord.bytes` | `sim-objects/src/table.rs`, `lights.rs`, `sim-effects/src/table.rs`, `sim-players/src/lib.rs` |
 | Sound, scripts and ext are typed records | `sim_sound::instances::Sounds`, `sim_script::ScriptTable`, `sim_world::ext::State` |
-| Each store is a process static behind its own `Mutex`, held by the `World` through `Store`; a row's callee seam reaches it through the handle the lent row's placeholder `World` carries | `sim_objects::store::{OBJECT_TABLE, LIGHTS}`, `sim_bridge::world::{PLAYERS_STATE, HAVOK_HEAP}`, `world::{objects(), effects()}` |
-| 26 rows: 14 Rust, 6 guest (`game_engine`, the three object walks, `havok_step`, `hud`) and 6 `World` rows (`effects`, `lights`, and the game's four) | `engine::sim_tick::SYSTEMS`, `sim-bridge/tick-ledger.toml` |
+| Each store is a process static behind its own `Mutex`, held by the `World` through `Store`; the players are held by value (`World::get::<PlayersState>()`). A row's callout seam reaches a shared table through the process's static, and the players through the world the row has lent (`Callouts::call`) | `sim_objects::store::{OBJECT_TABLE, LIGHTS}`, `sim_bridge::world::{EFFECT_TABLE, HAVOK_HEAP}`, `world::{objects(), effects()}` |
+| 27 rows: 12 Rust, 6 guest (`game_engine`, the three object walks, `havok_step`, `hud`) and 9 `World` rows (the three players rows, `effects`, `lights`, and the game's four) | `engine::sim_tick::SYSTEMS`, `sim-bridge/tick-ledger.toml` |
 | The Rust rows read and write guest memory (`GuestMemory`, `Cx`), not the `World` | `engine/src/tick_phases/*.rs`, `players_before.rs`, `players_after.rs`, `players_phases.rs` |
 | The object bodies are register-level ports over retail frames, 21,500 lines in the top level of `engine/src/sim_objects/` and 39,700 with its subfolders | `engine/src/sim_objects/` |
 | The table writers import, run and scatter around each call | `sim-bridge/src/sim_object_writers.rs` |
@@ -160,7 +160,7 @@ slice fixes its row's sets, and `Access` proves them).
 
 | # | Row | System | Reads | Writes |
 |---|---|---|---|---|
-| 1 | `players_before` | `sim_players::spawn` | game, objects | players, objects |
+| 1 | `players_before` | `sim_players::spawn` | game, objects, input, players | players, objects, rng |
 | 2 | `input_random` | `sim_players::input_random` | input | rng |
 | 3 | `ai` | `sim_ai::update` | objects, players, scripts | ai, objects |
 | 4 | `pool_walk_4f5724` | named by its slice (**S**: no map of it yet) | | |
@@ -177,7 +177,7 @@ slice fixes its row's sets, and `Access` proves them).
 | 15 | `effects` | `sim_effects::walk` | objects | effects, objects, rng |
 | 16 | `lights` | `sim_objects::lights::walk` (a `World` row) | objects | objects, lights |
 | 17 | `post_game` | `sim_game::round` | players | game |
-| 18 | `players_after` | `sim_players::after` | objects, game, input | players |
+| 18 | `players_after` | `sim_players::after` | objects, game, input, players | players, objects, rng |
 | 19 | `state_4f55ec_update` | `sim_game::timers` | | game, ai |
 | 20 | `game_over_check` | `sim_game::game_over` | players | game |
 | 21 | `script_globals_step` | `sim_game::game_over_fade` | | game, sound |
@@ -408,7 +408,7 @@ flowchart TD
 | **L1** lights (built) | `Light` via `record!`; `lights::walk` and `record::update` as a `World` row over accessors; row 16 leaves the guest ledger | `sim-objects` | the import, run, scatter of `sim_bridge::sim_lights`; row 16's guest seam | differential against `c1400` and `c0c80` (`engine/tests/sim_objects_differential.rs`) | O1, G1, P1 |
 | **O1** objects truth flip (built) | the pool is the truth for headers, bodies and placement; the table writers (`b9890`, `bc300`, `bc280`, `18e470`) and `object_new` run on `PoolMem`; the tick's edge imports go | `sim-objects`, `sim-bridge` | the two `import_objects` in `tick::body`; the per-call import and scatter of `sim_object_writers` | `import_reads_the_arena_and_scatter_writes_it_back_bit_for_bit` after every row of a recorded match; trace on one multiplayer map | L1, G1, P1 |
 | **G1** game store (built) | `sim-game`: `Clock`, the timed block, the timers, game-over state; rows 19, 20, 21, 23 as `World` rows, the AI's notice and the end fade their callees; rows 24 and 25 move to `engine::frame_services` | `sim-game` (new) | four `Port` rows | each module's test in `tick_phases_differential.rs`, retargeted: typed system, scatter, compare | L1, O1, P1 |
-| **P1** players store (built: the records, the accessors and the row-2 system; open: the row on F3's driver, and the statics, `PlayersStore` and `PlayersMem` for the HUD, on the World's typed lookup and S1) | `Player` and `PlayerGlobals` via `record!`; `sim-state::players` on accessors; row 2 as a `World` row | `sim-players` | the two `import_players` in `tick::body`; `PlayersMem` for `sim-state` | `scatter_writes_the_state_back_bit_for_bit`; `input_random`'s differential | L1, O1, G1 |
+| **P1** players store (built: the records, the accessors, row 2 as a `World` row on F3's driver, the players held by value and reached through the World's typed lookup, the statics, `PlayersStore` and `import_players` gone; `PlayersMem` stays for the HUD until Z2) | `Player` and `PlayerGlobals` via `record!`; `sim-state::players` on accessors; row 2 as a `World` row | `sim-players` | the two `import_players` in `tick::body`; `PlayersMem` for `sim-state` | `scatter_writes_the_state_back_bit_for_bit`; `input_random`'s differential | L1, O1, G1 |
 | **O2** object core (built) | `ObjectCore` via `record!`; `sim-state`, `walk`, `bounds`, `wake`, `phase` on accessors (`sim_state::table_objects`, `WalkSet::gather_table`, `Bounds::store`, `sim_objects::wake_table`) | `sim-objects`, `sim-state` | `PoolMem` for `sim-state` | `the_object_table_reads_as_the_arena_does`; `the_core_names_the_fields_the_guest_layout_names`; the bounds and wake differentials (`wake_table/tests.rs`, `a_table_gather_has_the_rows_a_guest_gather_has`) | E1, G2, P2 |
 | **E1** effects (built) | `Effect` via `record!`; the table moves to `sim-effects`; the effect walk and its three Rust callees as a `World` row | `sim-effects` | `import_effects`; row 15's port | the effects differentials; 4,096 parts per class against the guest, as [effects-parts.md](effects-parts.md) | O2, K |
 | **K1** units | the unit part; `unit.rs`, `unit_rest.rs`, `unit_state/` as typed systems | `sim-objects` | their callouts | differential per body against the lifted function | every K |
@@ -423,7 +423,7 @@ flowchart TD
 | **H2** the Havok step | row 11's shell in Rust over `Heap`; the heap is written by Rust only | `sim-havok` | row 11; `import_heap` | the heap digest per tick against the trace | G, P |
 | **G2** game engine | game engine globals typed; row 6 and its virtuals | `sim-game` | row 6 | differential per engine virtual; scoring trace per game type | O2, P2 |
 | **G3** results, rounds, checkpoint | rows 7, 17, 22; `round_state`, `post_game` | `sim-game` | their leaves; retail's save `0x12b790` | their differentials | G2 |
-| **P2** players rows | rows 1 and 18 as `World` rows (`players_before` and its `leaves`, `calls`; `players_after`) | `sim-players` | the spawn, respawn and reply leaves | `players_before_matches_lifted`, `players_after_matches_lifted` | G2 |
+| **P2** players rows (built: rows 1 and 18 as `World` rows, their 31 guest calls the callees of `engine::players_seam::calls`; `sim_bridge::sim_players` and `Rows::players` gone; the systems are tested over the stores in `sim-players`, the seam in `engine::players_seam`) | rows 1 and 18 as `World` rows (`players_before` and its `leaves`, `calls`; `players_after`) | `sim-players` | the spawn, respawn and reply leaves | the system tests of `sim-players` (`system/tests.rs`) over fake seams, `engine::players_seam` tests of the seam; no lifted-body differential for either row | G2 |
 | **P3** input | `TickInput` replaces the update record; row 9; the record build, apply and close, with theater's and co-op's hooks as tick rows | `sim-players` | `682e0`, `683a0`, `684e0`; row 9 | `tick_matches_lifted`'s envelope; a co-op lockstep run | G3 |
 | **S1** seats | `Seats` for screen-space values only; rows 26 to 29 as the pass after the table; first-person, HUD and shake state stay in the World, each field checked for screen-space values | `sim-players` | row 28; the first-person leaves | `hash_equal_with_0_and_4_views`; `first_person_slot_refresh_matches_lifted` | G3, P3 |
 | **SC** scripts | the Rust VM answers every thread; builtins as `World` functions; object lists in the scripts store | `sim-script` | `209850` and the evaluators | the hs differential over every disc map (`sim_native/hs_differential.rs`) | A |
@@ -446,14 +446,15 @@ kept as a fallback.
 | L1 | `engine/src/sim_objects/lights/`; the import and scatter in `sim-bridge/src/sim_lights.rs`; `LIGHT_TABLE`, `LightStore`, `import_lights` |
 | O1 | `sim-bridge/src/sim_object_writers.rs`'s `GuestMem` path; `import_objects` at the tick's edges; `OBJECT_TABLE` (the `World` owns the store). Done: the per-call import and scatter (the writers use `*_synced`), the tick's exit import (F1), the pool's block headers in the store (`BlockPool`; the writers touch no guest memory, `GuestMem` is only the hook's seam memory and the compaction of a pool that is not the objects'), `OBJECT_TABLE` (the `World` holds the store, reached by `World::get`; `world::objects()`), the per-row compare (`H2_OBJECTS_COMPARE`, `world::check_objects_level`). Open: `object_new` on `PoolMemMut` (a segment body of 43 guest calls over `Guest`; it moves with the World-row driver, F3), the tick-start `TICK_ENTRY` import (the loader and frame loop still write the arena) |
 | G1 | `engine/src/tick_phases/{time_clock,game_over_check,game_over_fade,state_4f55ec}.rs` (gone); `object_list_update.rs` and `net_flag_decay.rs` (gone: `engine/src/frame_services/`) |
-| P1 | `PLAYERS_STATE`, `PlayersStore`, `import_players`; `engine/src/tick_phases/input_random.rs` |
+| P1 (built) | `PLAYERS_STATE`, `PlayersStore`, `import_players`; `engine/src/tick_phases/input_random.rs` (gone: `engine::players_seam`) |
 | O2 | `PoolMem` for `sim-state` (the re-export; its table views read `ObjectCore`). Open: the offset constants stay in `guest_layout::Object` for the register-level bodies and the guest-memory readers (`scene-extract`, `render-bridge`), which keep `PoolMem` until they move to the table views; a test pins `ObjectCore`'s field list to `Object`'s meanwhile |
-| E1 | `sim-objects/src/effects.rs`; `EFFECT_TABLE`, `EffectStore`, `import_effects`; `engine/src/effects_phase.rs`, `engine/src/effect_update/` (gone; the effects table's import is `sim_effects::table::import`) |
+| E1 | `sim-objects/src/effects.rs`; `EffectStore`, `import_effects`; `engine/src/effects_phase.rs`, `engine/src/effect_update/` (gone; the effects table's import is `sim_effects::table::import`) |
 | K1 to K7 | the matching files of `engine/src/sim_objects/` and their rows in `callouts.rs`; `engine/src/function_eval.rs` once curve kinds 9 and 10 are in the kernel |
 | W1 | `engine/src/sim_objects/{walks,native_walk,object,post,after_root,frame,mod}.rs`; `sim_objects::BODIES`; the `sim_physics::object_update` oracles |
 | H1, H2 | `engine/src/tick_phases/physics_activity.rs`; `HAVOK_HEAP`, `import_heap`; the capture arms of `engine/src/sim_physics/` |
 | G2, G3 | `engine/src/{post_game,round_state}.rs`, `post_game/`, `round_state/`; `tick_phases/{game_results,game_save_policy,sound_history,sound_classes}.rs` |
-| P2, P3 | `engine/src/{players_before,players_after}.rs` and their folders; the update record's constants in `sim_tick.rs` (`RECORD_SIZE`, `RUN_FLAG`) |
+| P2 (built) | `sim-bridge/src/sim_players.rs`, `Rows::players` and `PlayersHook` (the engine files `players_before.rs`, `players_after.rs` were already gone) |
+| P3 | the update record's constants in `sim_tick.rs` (`RECORD_SIZE`, `RUN_FLAG`) |
 | S1 | `engine/src/{players_phases,countdown_requests}.rs`, `players_phases/`, `tick_phases/screen_shake.rs`; `impl.sim.present` and `PRESENT_SEEDS`' swap (the pass owns its seeds) |
 | SC | `engine/src/{hs_update,hs_runtime,hs_guest,hs_pool,hs_syntax,hs_object_lists}.rs` and their folders |
 | A1.. | `engine/src/{ai_update,squad_pool,campaign_squad_pool}.rs`, `ai_update/` |

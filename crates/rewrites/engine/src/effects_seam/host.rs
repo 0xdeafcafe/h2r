@@ -112,7 +112,7 @@ impl<'h, 'w, 'c> Host<'h, 'w, 'c> {
     }
 
     async fn call(&self, callee: &Callee, call: GuestCall) -> Regs {
-        match self.c.call(callee, call).await {
+        match self.c.call_shared(callee, call).await {
             Ok(regs) => regs,
             Err(e) => panic!("effects row: {}: the guest call failed: {e}", callee.name),
         }
@@ -152,7 +152,7 @@ impl<'h, 'w, 'c> Host<'h, 'w, 'c> {
     /// Step 4 of the walk: `1792b0(handle, dt)` with `ebx` the handle.
     pub async fn update(&mut self, dt: u32) -> Result<(), guest_layout::entry::EntryError> {
         let call = self.c.guest_call(&rows::UPDATE).reserve(RESERVE).ebx(self.handle).args([self.handle, dt]);
-        self.c.call(&rows::UPDATE, call).await?;
+        self.c.call_shared(&rows::UPDATE, call).await?;
         Ok(())
     }
 }

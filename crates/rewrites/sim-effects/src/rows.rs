@@ -14,7 +14,7 @@ use crate::table::{EffectTable, Shared, lock};
 /// The effects table's handle, the row declaring `reads` or `writes` of it.
 fn effects_handle(world: &sim_world::World, row: &str) -> Shared {
     world
-        .get::<Shared>()
+        .held::<Shared>()
         .unwrap_or_else(|| panic!("row {row}: the world holds no effects store"))
         .clone()
 }
@@ -39,7 +39,7 @@ pub fn with<R>(a: &mut Access<'_>, f: impl FnOnce(&mut EffectTable) -> R) -> R {
 pub fn with_objects<R>(a: &Access<'_>, f: impl FnOnce(&ObjectTable) -> R) -> R {
     let shared: Arc<Mutex<ObjectTable>> = a
         .read(StoreId::Objects)
-        .get::<Arc<Mutex<ObjectTable>>>()
+        .held::<Arc<Mutex<ObjectTable>>>()
         .unwrap_or_else(|| panic!("row {}: the world holds no objects store", a.row()))
         .clone();
     let table = shared.lock().unwrap_or_else(|e| e.into_inner());

@@ -79,11 +79,12 @@ pub fn with_sim_owned<R>(guest: &dyn GuestMemory, f: impl FnOnce(&dyn GuestMemor
     if guest.sim_objects().is_some() {
         return f(guest);
     }
+    // The world first, then the table: the order a tick's seams take them in.
+    let world = sim_bridge::world::lock(&sim_bridge::world::WORLD);
     let shared = sim_bridge::world::objects();
     let objects = sim_bridge::world::lock_objects(&shared);
-    let players = sim_bridge::world::lock_players(&sim_bridge::world::PLAYERS_STATE);
     let pool = sim_objects::PoolMem::new(&objects);
-    let seats = sim_players::PlayersMem::new(&players);
+    let seats = sim_players::PlayersMem::new(world.get::<sim_players::PlayersState>());
     f(&SimOwned::over(guest, &pool, &seats))
 }
 
@@ -107,8 +108,7 @@ pub fn with_players_of(guest: &dyn GuestMemory, f: &mut dyn FnMut(&dyn Mem)) -> 
         f(players);
         return true;
     }
-    let state = sim_bridge::world::lock_players(&sim_bridge::world::PLAYERS_STATE);
-    f(&sim_players::PlayersMem::new(&state));
+    sim_bridge::world::with_players(|state| f(&sim_players::PlayersMem::new(state)));
     true
 }
 

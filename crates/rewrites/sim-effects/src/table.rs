@@ -314,7 +314,7 @@ fn pointer<M: Mem + ?Sized>(m: &M) -> Result<Option<u32>, Fault> {
 
 /// The shared effect table: the pool is the truth for the effects array
 /// (`[4ea93c]`), and the world saves it in its effects section. The
-/// process's table is the one its `World` holds (`World::get`).
+/// process's table is the one its `World` holds (`World::held`).
 pub type Shared = Arc<Mutex<EffectTable>>;
 
 pub fn lock(t: &Mutex<EffectTable>) -> MutexGuard<'_, EffectTable> {

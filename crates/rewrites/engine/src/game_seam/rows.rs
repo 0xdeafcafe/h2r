@@ -64,7 +64,7 @@ fn timers_body<'a>(a: &'a mut Access<'_>, t: &'a Tick, c: &'a Callouts<'a>) -> R
                 .esi(timers::timer_at(table, n.timer))
                 .edi(n.timer as u16 as u32)
                 .args([u32::from(n.a), u32::from(n.b), 0, 0]);
-            c.call(&AI_NOTICE, call).await?;
+            c.call(a, &AI_NOTICE, call).await?;
         }
         Ok(())
     })
@@ -80,7 +80,7 @@ fn check_body<'a>(a: &'a mut Access<'_>, t: &'a Tick, _: &'a Callouts<'a>) -> Ro
 fn fade_body<'a>(a: &'a mut Access<'_>, t: &'a Tick, c: &'a Callouts<'a>) -> RowFuture<'a> {
     Box::pin(async move {
         if steps::game_over_fade(a, t) {
-            c.call(&END_FADE, c.guest_call(&END_FADE).ebx(c.record())).await?;
+            c.call(a, &END_FADE, c.guest_call(&END_FADE).ebx(c.record())).await?;
             steps::end_fade_done(a);
         }
         Ok(())

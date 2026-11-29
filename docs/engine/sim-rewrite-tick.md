@@ -54,8 +54,8 @@ by another subsystem stays a guest call, named in the module's `GUEST_CALLS`:
 
 | Phase | Rust body | What it still calls in the guest |
 |---|---|---|
-| 1 `players_before` `0x14d3a0` | `crates/rewrites/sim-players/src/system/before.rs`, run by `sim-bridge/src/sim_players.rs` | the seams in [sim-world.md](sim-world.md), "Systems": the prologue `14d2a0`, the spawn gate, the spawn and its follow-up `15ed60`, the respawn `14f0f0`, the co-op walk `14cdd0`, the display test `163b60`, the record replies `1e6b00`, `14f820`, `1505f0`, `150790` and the spectate marks `2259f0`, `2259a0`, `a9400`, `162d00` |
-| 2 `input_random` `0x138db0` | `engine/src/tick_phases/input_random.rs` | nothing |
+| 1 `players_before` `0x14d3a0` | `crates/rewrites/sim-players/src/system/before.rs`, a `World` row (`engine/src/players_seam/`) | the callees in [sim-world.md](sim-world.md), "Systems": the prologue `14d2a0`, the spawn gate, the spawn and its follow-up `15ed60`, the respawn `14f0f0`, the co-op walk `14cdd0`, the display test `163b60`, the record replies `1e6b00`, `14f820`, `1505f0`, `150790` and the spectate marks `2259f0`, `2259a0`, `a9400`, `162d00` |
+| 2 `input_random` `0x138db0` | `engine/src/players_seam/random.rs` | nothing |
 | 3 `ai` `0x1c83c0` | `engine/src/ai_update.rs` | 28 helper entries in `ai_update::GUEST_CALLS`; all six system bodies and teardown run in Rust |
 | 4 `pool_walk_4f5724` `0x1fb510` | `engine/src/tick_phases/recording_playback.rs` | the recording reader and the unit and end-step functions named in the module's `GUEST_CALLS` |
 | 5 `periodic_sound_walk` `0x20b660` | `engine/src/tick_phases/sound_history.rs` | nothing; a zero period (the guest's divide fault) panics by name |
@@ -65,7 +65,7 @@ by another subsystem stays a guest call, named in the module's `GUEST_CALLS`:
 | 14 `game_save_update` `0x2268e0` | `engine/src/tick_phases/physics_activity.rs` | the pool refresh `0x226ce0` and merge pass `0x226f80` (they build Havok records), the update `0x228770` and the release `0x2266a0` (in and out of the physics world); a nearest-player kind past its four-entry jump table panics by name |
 | 15 `effects` `0x176e40` | `engine/src/effects_seam/` (a `World` row) | the walk's 17 callouts |
 | 17 `post_game` `0x15ca10` | `engine/src/post_game.rs` | eleven functions; the round state machine `0x15c550` is `engine/src/round_state.rs`, whose state change still calls its leaves and the engine's state virtual |
-| 18 `players_after` `0x14d8b0` | `crates/rewrites/sim-players/src/system/after.rs`, run by `sim-bridge/src/sim_players.rs` | the seams in [sim-world.md](sim-world.md), "Systems": the controls, the hold test, the reply build and send, the fades and entity flags, the player timers, the volume test and the switch, the per-player steps |
+| 18 `players_after` `0x14d8b0` | `crates/rewrites/sim-players/src/system/after.rs`, a `World` row (`engine/src/players_seam/`) | the callees in [sim-world.md](sim-world.md), "Systems": the controls, the hold test, the reply build and send, the fades and entity flags, the player timers, the volume test and the switch, the per-player steps |
 | 19 `state_4f55ec_update` `0x1df500` | `sim_game::rows::timer_step` under `game_seam::rows::TIMERS`, a `World` row; seam in `engine/src/game_seam/timers.rs` | the AI's notice `0x1c9830(a, b, 0, 0)`, the row's callee (`game_seam::rows::AI_NOTICE`), called after each timer that fires |
 | 20 `game_over_check` `0x138e40` | `sim_game::rows::game_over_check` under `game_seam::rows::CHECK`, a `World` row; seam in `engine/src/game_seam/check.rs` | nothing |
 | 21 `script_globals_step` `0x138eb0` | `sim_game::rows::game_over_fade` under `game_seam::rows::FADE`, a `World` row; seam in `engine/src/game_seam/fade.rs` | the end fade `0x188cd0` (writes the sound classes), the row's callee (`game_seam::rows::END_FADE`) |
