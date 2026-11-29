@@ -107,6 +107,7 @@ pub fn load<R: std::io::Read + std::io::Seek>(
                     // The fog set binds 2D stage images only.
                     normalization: None,
                     implementation: Some(usize::from(LOADED_IMPLEMENTATION)),
+                    targets: false,
                 };
                 for (m, _, mat) in resolved {
                     let compiled = mat

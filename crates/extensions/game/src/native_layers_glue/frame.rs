@@ -103,6 +103,25 @@ pub(super) fn draw(state: &State, mem: &dyn GuestMemory, builder: &mut SceneBuil
         let words = data.words[&material].resolve(&base_fog).expect("one_frame: material fog");
         fogs.insert(material, fog_of(&words));
     }
+    // The render-target engine textures the parts' passes sample, as the
+    // frame graph's targets (`LayerViewPass::samples`).
+    let mut ids: Vec<u8> = parts.iter()
+        .flat_map(|key| data.engine_textures(data.part_set[key].0))
+        .collect();
+    ids.sort_unstable();
+    ids.dedup();
+    let mut wanted: Vec<u8> = Vec::new();
+    let mut engines = Vec::new();
+    for id in ids {
+        let native_render::screen_look::EngineTexture::Target(target) = native_render::screen_look::engine_texture(id) else {
+            panic!("one_frame: BSP layer {layer} samples engine texture {id}, which is not a render target");
+        };
+        let target = u8::try_from(target).expect("one_frame: engine texture target index");
+        let at = wanted.iter().position(|&w| w == target).unwrap_or_else(|| { wanted.push(target); wanted.len() - 1 });
+        engines.push((id, at));
+    }
+    let (targets, _) = crate::native_ocean_glue::sampled_targets(mem, &wanted)
+        .unwrap_or_else(|why| panic!("one_frame: BSP layer {layer} engine texture targets {wanted:?}: {why}"));
     let slot = match layer { 2 => Slot::AfterLights, 15 | 17 => Slot::Transparents, _ => Slot::Opaque };
     if layer == 1 {
         frames.push(FrameOp::Bind { colour: TargetRef::Game(1), depth: TargetRef::SceneDepth });
@@ -111,7 +130,7 @@ pub(super) fn draw(state: &State, mem: &dyn GuestMemory, builder: &mut SceneBuil
         slot: SlotAt { slot, view: view_index },
         stage: Box::new(LayerViewPass {
             ready: Some(ready), objects: None, texaccum: None, layer, runs: vec![LayerRun::World(parts)],
-            samples, fogs, stencil: gfx::state::StencilState::default(), copy_at: None, camera: None, token,
+            samples, fogs, stencil: gfx::state::StencilState::default(), copy_at: None, camera: None, token, targets, engines,
         }),
     });
     if layer == 1 {
