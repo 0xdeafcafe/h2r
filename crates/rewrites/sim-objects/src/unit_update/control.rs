@@ -4,7 +4,7 @@
 
 use guest_layout::Datum;
 
-use super::{UnitHost, fistp, rec, rec_mut};
+use super::{UnitHost, fistp, leaves, rec, rec_mut};
 use crate::kinds::unit::driver_has_actor;
 use crate::unit_part::UnitPart;
 use crate::{ObjectCore, ObjectRecord};
@@ -214,12 +214,12 @@ async fn links<H: UnitHost>(h: &mut H, unit: Datum) -> bool {
     if !driver.is_none() && !damaged(rec(h.table(), "control", u)) {
         let (name, listed) = overlay(h, driver);
         let lend = if listed {
-            let state = h.link_state(driver).await;
+            let state = leaves::link_state(h, driver).await;
             let player = !rec(h.table(), "control", driver.raw()).unit_field(UnitPart::PLAYER).is_none();
             if !player || h.player_globals_flag() { state == 1 } else { state != 2 }
         } else {
             let (a, b) = h.driver_names();
-            if name == a || name == b { h.link_state(driver).await == 2 } else { true }
+            if name == a || name == b { leaves::link_state(h, driver).await == 2 } else { true }
         };
         if lend {
             let (control, facing, throttle) = {
@@ -240,17 +240,17 @@ async fn links<H: UnitHost>(h: &mut H, unit: Datum) -> bool {
     }
 
     let gunner = rec(h.table(), "control", u).unit_field(UnitPart::GUNNER);
-    if !gunner.is_none() && !damaged(rec(h.table(), "control", u)) && h.unit_1143d0(unit).await {
+    if !gunner.is_none() && !damaged(rec(h.table(), "control", u)) && leaves::stance_ok(h, unit).await {
         let (name, listed) = overlay(h, gunner);
         // `held` and `idle`: the two bytes the tests leave.
         let (mut held, mut idle) = (false, false);
         if listed {
-            let state = h.link_state(gunner).await;
+            let state = leaves::link_state(h, gunner).await;
             idle = state == 2 || state == 0;
         } else {
             let (a, b) = h.gunner_names();
             if name == a || name == b {
-                let state = h.link_state(gunner).await;
+                let state = leaves::link_state(h, gunner).await;
                 held = state == 1 || state == 0;
             }
         }

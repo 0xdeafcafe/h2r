@@ -21,6 +21,7 @@
 //! | `c60c0`, `cba50` | [`movement`], [`clamp`] | [`movement`], [`clamp`] |
 //! | `c7840`, `c7300`, `c75d0`, `c7750` | [`aim`] | [`aim`] |
 //! | `111650` (K2) | [`animation_state`] | [`anim`] |
+//! | `10f720`, `1143d0`, `113d20`, `113d60`, `d1540`, `cffc0` | [`leaves`] | [`leaves`] |
 //!
 //! A system reaches everything outside the object table through a
 //! [`UnitHost`]: the stores the table does not hold (the players' team, the
@@ -52,6 +53,7 @@ pub mod control;
 pub mod dialogue;
 pub(crate) mod fx;
 pub mod idle;
+pub mod leaves;
 pub mod light;
 pub mod movement;
 pub mod seats;
@@ -234,32 +236,41 @@ pub trait UnitHost {
     /// `d0080(unit, &desired_facing)`: the facing a parent seat gives,
     /// written into the unit's `desired_facing`.
     async fn seat_facing(&mut self, unit: Datum);
-    /// `10f720(linked, 1) -> eax`.
-    async fn link_state(&mut self, linked: Datum) -> u32;
-    /// `1143d0(unit) -> al`.
-    async fn unit_1143d0(&mut self, unit: Datum) -> bool;
-    /// `113d20(unit, 0.5)`, the half the image's immediate at `c59e2`.
-    async fn unit_113d20(&mut self, unit: Datum);
-    /// `113d60(unit, 0.5)`, the half the image's immediate at `c59fb`.
-    async fn unit_113d60(&mut self, unit: Datum);
+    /// The animation graph's answer for `10f720`: `1daea0` resolves the
+    /// graph `graph`'s element `packed` to its entry, and the entry's
+    /// marker list (`+0x4c` count, `+0x50` words of a kind and a value) is
+    /// scanned for the first of kind 0 (`flag` set, `1dae20`) or kind 1
+    /// (`1dae50`): its value, `-1` for none.
+    async fn animation_marker(&mut self, graph: Datum, packed: u32, flag: bool) -> i16;
+    /// The two scales `10f720` multiplies the channel's time by (`[45dc6c]`,
+    /// `[45dcfc]`).
+    fn link_phase_scales(&self) -> (f32, f32);
+    /// The two overlay names `1143d0` tests (the `imm32`s at `114410`,
+    /// `114424`).
+    fn stance_names(&self) -> (u32, u32);
+    /// `1d9240(block, half)` with `bl` `up`: the animation step over the
+    /// unit's channels block `+0x88`, the half the image's immediate at
+    /// `c59e2` (down, `113d20`) or `c59fb` (up, `113d60`).
+    async fn channel_step(&mut self, unit: Datum, up: bool);
+    /// The flags word of a weapon definition (`+0x12c` of its tag).
+    fn weapon_def_flags(&self, def: Datum) -> u32;
+    /// The effect `cffc0` runs (`[[[4e034c] + 0x144] + 0x48]`), none when
+    /// the globals name none.
+    fn delay_effect(&self) -> Datum;
+    /// `d6660(effect)` then `d7b80(&it, unit, -1, -1, -1, 0)`: builds the
+    /// effect's notice and runs it on the unit.
+    async fn delay_notice(&mut self, unit: Datum, effect: Datum);
     /// `110ab0(unit) -> al`: whether the unit's weapons are held back.
     async fn weapon_ready(&mut self, unit: Datum) -> bool;
-    /// `cbec0(unit, want, 0) -> ax`: the grenade slot to take, all ones
-    /// for none.
-    async fn grenade_pick(&mut self, unit: Datum, want: i8) -> u16;
     /// `189210(name, unit, {none, line, fraction, 0})`: starts the idle
     /// pose's line; `name` is the image's immediate at `c5c04`.
     async fn idle_pose_start(&mut self, unit: Datum, line: u32, fraction: f32);
     /// `100430(weapon, flags, value)`; the guest reads the flags as a
     /// word and its upper half is the stack's leftover.
     async fn weapon_flags(&mut self, weapon: Datum, flags: u16, value: f32);
-    /// `d1540(unit)`: the state update's last call.
-    async fn unit_finish(&mut self, unit: Datum);
     /// `1c9c80(victim: unit, word, amount, 0, 1)`, with `edx` the source:
     /// the deferred injury notice.
     async fn injury(&mut self, unit: Datum, word: u16, amount: u32, source: Datum);
-    /// `cffc0(unit)`: the delayed effect runs.
-    async fn delay_ended(&mut self, unit: Datum);
     /// `100880(weapon, none)`: the held weapon's idle test.
     async fn weapon_test(&mut self, weapon: Datum) -> bool;
     /// `bfe60(team + 0x10, the local player's team record)`: whether the

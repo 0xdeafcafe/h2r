@@ -22,6 +22,8 @@ const GATE_FLAGS: usize = 0x8b;
 /// The seat record's flag bit `c48f0` answers: the seat does not clamp the
 /// rider's aim.
 const SEAT_UNCLAMPED: u32 = 1 << 6;
+/// The header flag `b7360` sets (`guest_layout::object::header::AWAKE`).
+const AWAKE: u8 = 0x02;
 
 impl ObjectRecord {
     /// The body offset of the animation block (the core's
@@ -109,6 +111,149 @@ impl ObjectRecord {
         };
         limit > ran
     }
+}
+
+/// What `10f720` reads of the linked unit's animation block before it asks
+/// the animation graph: the graph's tag (the first channel's name) and the
+/// element word (`+4` of the channel).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PhaseProbe {
+    pub graph: Datum,
+    pub packed: u32,
+}
+
+impl ObjectRecord {
+    /// `10f720`, the first half: the probe it makes, none when it answers 0
+    /// at once. The block's tick word must not be all ones, and the first
+    /// channel must have a name and a clip.
+    pub fn animation_phase_probe(&self) -> Option<PhaseProbe> {
+        let at = self.animation_block("animation_phase_probe");
+        if self.body_u32(at + block::TICKS) == NONE {
+            return None;
+        }
+        let channel = Channel(at + block::CHANNELS[0]);
+        if !channel.named(self) {
+            return None;
+        }
+        Some(PhaseProbe { graph: Datum(channel.name(self)), packed: self.body_u32(at + 4) })
+    }
+
+    /// `10f720`, the second half: `marker` is the graph's answer for the
+    /// probe (`-1` none). The answer is 0 for none, else 1 when the marker
+    /// is not past the first channel's time (the float at `+0x1c`, scaled
+    /// by `time_scale` then `rate_scale`, rounded as `fistp` rounds) and 2
+    /// when it is. The channel is read again: the graph's call may have
+    /// changed it.
+    pub fn animation_phase(&self, marker: i16, time_scale: f32, rate_scale: f32) -> u32 {
+        if marker == -1 {
+            return 0;
+        }
+        let at = self.animation_block("animation_phase");
+        let mut x = 0.0f32;
+        if Channel(at + block::CHANNELS[0]).named(self) {
+            x = f32::from_bits(self.body_u32(at + 0x1c)) * time_scale;
+        }
+        x *= rate_scale;
+        1 + u32::from(i32::from(marker) > crate::unit_update::fistp(x))
+    }
+
+    /// `1143d0`, the part before the state it asks: the state `10f720` must
+    /// answer for the unit to pass, none when it passes whatever it says. A
+    /// unit with no named first channel, or one whose first channel is held
+    /// (`+0x11` bits 1 and 3), passes. Otherwise the overlay name `names.0`
+    /// needs state 2 and `names.1` needs state 1; any other name passes.
+    pub fn stance_state_needed(&self, names: (u32, u32)) -> Option<u32> {
+        let at = self.animation_block("stance_state_needed");
+        let name = self.body_u32(at + block::NAME_B);
+        let channel = Channel(at + block::CHANNELS[0]);
+        if !channel.named(self) || channel.flags_a(self) & 0xa != 0 {
+            return None;
+        }
+        if name == names.0 {
+            Some(2)
+        } else if name == names.1 {
+            Some(1)
+        } else {
+            None
+        }
+    }
+
+    /// `cbec0(unit, want, third)`: the grenade slot to take, all ones for
+    /// none. It walks the slots from `want` (`-1` is 0), taking the first
+    /// whose count is above 0 (the counts are the signed bytes from
+    /// `grenade_counts`, and retail reads the body's bytes after them for a
+    /// slot past two): the slot itself when it is `want` and `third` is
+    /// zero, or any other. The walk steps up (0 and 1 swap, else +1) for a
+    /// non-negative `third` and down for a negative one, and stops where it
+    /// began, answering the last slot taken. A slot outside the body is a
+    /// named stop.
+    pub fn grenade_pick(&self, want: i16, third: i16) -> u16 {
+        let first = if want == -1 { 0 } else { want };
+        let counts = crate::unit_part::BODY_OFFSET as i64 + i64::from(UnitPart::GRENADE_COUNTS.offset);
+        let (mut slot, mut taken) = (first, 0xffffu16);
+        loop {
+            let at = usize::try_from(counts + i64::from(slot))
+                .ok()
+                .filter(|at| *at < self.body.len())
+                .unwrap_or_else(|| panic!("kinds::unit::grenade_pick: slot {slot} is outside the body"));
+            if self.body_u8(at) as i8 > 0 {
+                taken = slot as u16;
+                if slot != first || third == 0 {
+                    return taken;
+                }
+            }
+            slot = if third >= 0 {
+                if slot == 1 { 0 } else { slot.wrapping_add(1) }
+            } else if slot == 0 {
+                1
+            } else {
+                slot.wrapping_sub(1)
+            };
+            if slot == first {
+                return taken;
+            }
+        }
+    }
+
+    /// `d1540`, the unit's two held weapons: both slots set, the weapons'
+    /// handles (`None` unless both are held).
+    pub fn held_pair(&self) -> Option<(Datum, Datum)> {
+        let (a, b) = (self.unit_field(UnitPart::WEAPON_INDEX), self.unit_field(UnitPart::LEFT_WEAPON_INDEX));
+        if a == -1 || b == -1 {
+            return None;
+        }
+        let who = "held_pair";
+        Some((
+            crate::unit_update::weapon_in(self, who, Datum::NONE, a),
+            crate::unit_update::weapon_in(self, who, Datum::NONE, b),
+        ))
+    }
+}
+
+/// `101640`: a weapon definition's flags word (`+0x12c` of its tag) has
+/// bit 22 or bit 23 set.
+pub fn weapon_hand_flag(flags: u32) -> bool {
+    flags >> 22 & 1 != 0 || flags >> 23 & 1 != 0
+}
+
+/// `b7360`: the object's header is marked awake, and its parents'. An
+/// object already marked, or none, is left. Retail does not test the
+/// parents' marks: it sets each up the chain.
+pub fn wake(t: &mut ObjectTable, object: Datum) {
+    if object.is_none() || rec(t, "wake", object.raw()).flags & AWAKE != 0 {
+        return;
+    }
+    let mut at = object;
+    // A parent chain longer than the table loops: retail would not end.
+    for _ in 0..=t.capacity() {
+        let r = crate::unit_update::rec_mut(t, "wake", at.raw());
+        r.flags |= AWAKE;
+        at = r.field(ObjectCore::PARENT);
+        if at.is_none() {
+            return;
+        }
+    }
+    panic!("kinds::unit::wake: the parents of {object:?} loop");
 }
 
 /// `cc380`: the unit's driver, or the unit itself with none, has an actor.

@@ -52,10 +52,12 @@ pub(super) struct Host {
     weapon_lines: IdleLines,
     globals_lines: IdleLines,
     ready: bool,
-    pick: u16,
     link_names: Option<[u32; 5]>,
+    /// The state `10f720` answers: 0 none, 1 or 2 (the marker the graph
+    /// gives is picked to make it so with a zeroed channel time).
     link_value: u32,
-    f1143: bool,
+    /// The flags word `weapon_def_flags` answers.
+    weapon_flags_word: u32,
     pg_flag: bool,
     ramp: [f32; 4],
 }
@@ -188,27 +190,33 @@ impl UnitHost for Host {
         self.log.push("seat_facing".into());
         rec_mut(&mut self.table, "test", unit.raw()).set_unit_field(UnitPart::DESIRED_FACING, [7.0, 8.0, 9.0]);
     }
-    async fn link_state(&mut self, _: Datum) -> u32 {
+    async fn animation_marker(&mut self, _: Datum, _: u32, _: bool) -> i16 {
         self.log.push("link_state".into());
-        self.link_value
+        // A zeroed channel time rounds to 0: a marker of -1 answers 0, 0
+        // answers 1 and 1 answers 2.
+        i16::try_from(self.link_value).expect("a small state") - 1
     }
-    async fn unit_1143d0(&mut self, _: Datum) -> bool {
-        self.log.push("1143d0".into());
-        self.f1143
+    fn link_phase_scales(&self) -> (f32, f32) {
+        (1.0, 1.0)
     }
-    async fn unit_113d20(&mut self, _: Datum) {
-        self.log.push("113d20".into());
+    fn stance_names(&self) -> (u32, u32) {
+        (0xc1, 0xc2)
     }
-    async fn unit_113d60(&mut self, _: Datum) {
-        self.log.push("113d60".into());
+    async fn channel_step(&mut self, _: Datum, up: bool) {
+        self.log.push(if up { "113d60" } else { "113d20" }.into());
+    }
+    fn weapon_def_flags(&self, _: Datum) -> u32 {
+        self.weapon_flags_word
+    }
+    fn delay_effect(&self) -> Datum {
+        Datum::NONE
+    }
+    async fn delay_notice(&mut self, _: Datum, effect: Datum) {
+        self.log.push(format!("delay_notice({:x})", effect.raw()));
     }
     async fn weapon_ready(&mut self, _: Datum) -> bool {
         self.log.push("ready".into());
         self.ready
-    }
-    async fn grenade_pick(&mut self, _: Datum, want: i8) -> u16 {
-        self.log.push(format!("pick({want})"));
-        self.pick
     }
     async fn idle_pose_start(&mut self, _: Datum, line: u32, fraction: f32) {
         self.log.push(format!("idle_pose({line:x},{fraction})"));
@@ -216,14 +224,8 @@ impl UnitHost for Host {
     async fn weapon_flags(&mut self, weapon: Datum, flags: u16, value: f32) {
         self.log.push(format!("weapon_flags({:x},{flags:x},{value})", weapon.raw()));
     }
-    async fn unit_finish(&mut self, _: Datum) {
-        self.log.push("finish".into());
-    }
     async fn injury(&mut self, _: Datum, word: u16, amount: u32, source: Datum) {
         self.log.push(format!("injury({word},{amount:x},{:x})", source.raw()));
-    }
-    async fn delay_ended(&mut self, _: Datum) {
-        self.log.push("delay".into());
     }
     async fn weapon_test(&mut self, weapon: Datum) -> bool {
         self.log.push(format!("weapon({:x})", weapon.raw()));
@@ -372,7 +374,9 @@ fn timers_count_down_and_call_what_runs_out() {
     r.set_unit_field(UnitPart::INJURY_SOURCE, Datum(9));
     r.set_unit_field(UnitPart::DELAY_TICKS, 1);
     assert!(block_on(timers(&mut h, u)));
-    assert_eq!(h.log, ["injury(7,1234,9)", "delay"]);
+    assert_eq!(h.log, ["injury(7,1234,9)"]);
+    // The delay ran in the record: the flags lost, the unit awake, bit 5 set.
+    assert_eq!(h.rec(u).body_u8(0x10a) & 0x20, 0x20);
     let r = h.rec(u);
     assert_eq!(r.unit_field(UnitPart::TIMED_TICKS), 0);
     assert_eq!(r.unit_field(UnitPart::TIMED_VALUE), 0);
@@ -576,14 +580,13 @@ fn the_update_calls_every_callee_in_order_and_ors_the_first_five() {
     assert!(block_on(update(&mut h, u)));
     let at = |h: &Host, what: &str| h.log.iter().position(|l| l == what).unwrap_or_else(|| panic!("{what} not called"));
     assert_eq!(h.log[0], "control_read");
-    assert!(at(&h, "finish") < at(&h, "wake"), "the state update runs between control and movement");
     assert!(at(&h, "wake") < at(&h, "control_begin"));
     assert_eq!(h.log.last().unwrap(), "control_frame");
     let mut h = Host::default();
     let u = h.add(0);
     h.rec(u).set_unit_field(UnitPart::DELAY_TICKS, 1);
     assert!(block_on(update(&mut h, u)), "a delayed effect counts");
-    assert_eq!(h.log.iter().filter(|l| *l == "delay").count(), 1);
+    assert_eq!(h.rec(u).body_u8(0x10a) & 0x20, 0x20, "the delay ran");
 }
 
 /// A campaign player's unit: the player's datum set, the flashlight idle.
@@ -936,7 +939,7 @@ fn state_counts_its_timers_and_sets_two_states_when_the_first_runs_out() {
     r.set_unit_field(UnitPart::TIMER_A, 1);
     r.set_unit_field(UnitPart::TIMER_B, 2);
     assert!(block_on(state(&mut h, u)));
-    assert_eq!(h.log, ["state_set(13)", "state_set(9)", "finish"]);
+    assert_eq!(h.log, ["state_set(13)", "state_set(9)"]);
     assert_eq!(h.rec(u).unit_field(UnitPart::TIMER_A), 0);
     assert_eq!(h.rec(u).unit_field(UnitPart::TIMER_B), 1);
     h.log.clear();
@@ -954,12 +957,12 @@ fn state_runs_the_gate_the_flags_pick() {
     h.rec(u).set_unit_field(UnitPart::CHANNELS_OFFSET, 0x300);
     h.rec(u).body[0x389] = 1;
     assert!(block_on(state(&mut h, u)));
-    assert_eq!(h.log, ["113d20", "finish"], "the clear gate is not clear: step");
+    assert_eq!(h.log, ["113d20"], "the clear gate is not clear: step");
     h.log.clear();
     h.rec(u).set_unit_field(UnitPart::CONTROL_FLAGS, 1 << 27);
     h.rec(u).body[0x38b] = 3;
     assert!(!block_on(state(&mut h, u)), "the set gate is set: no step");
-    assert_eq!(h.log, ["finish"]);
+    assert!(h.log.is_empty());
 }
 
 #[test]
@@ -975,7 +978,7 @@ fn state_tells_each_held_weapon_its_flags() {
     block_on(state(&mut h, u));
     // Bit 17 is the second flag, bit 29 the ninth, the weapon is ready
     // (0x20) and the pose is not none (0x40).
-    assert_eq!(h.log, ["ready", "weapon_flags(42,164,2.5)", "finish"]);
+    assert_eq!(h.log, ["ready", "weapon_flags(42,164,2.5)"]);
     // A count above 0 holds the weapon back, but the record word's bit 8
     // (the first hand) readies it again.
     h.log.clear();
@@ -983,7 +986,7 @@ fn state_tells_each_held_weapon_its_flags() {
     h.ready = false;
     h.rec(u).body[0x304..0x308].copy_from_slice(&0x100u32.to_le_bytes());
     block_on(state(&mut h, u));
-    assert_eq!(h.log, ["ready", "weapon_flags(42,164,2.5)", "finish"]);
+    assert_eq!(h.log, ["ready", "weapon_flags(42,164,2.5)"]);
 }
 
 #[test]
@@ -1120,14 +1123,14 @@ fn control_lends_the_drivers_control_and_the_gunners_aim() {
     h.rec(u).set_unit_field(UnitPart::DRIVER, Datum::NONE);
     h.rec(u).set_unit_field(UnitPart::GUNNER, g);
     h.rec(u).set_unit_field(UnitPart::CONTROL_FLAGS, 0);
-    h.f1143 = true;
     // The gunner's overlay name is one of the image's five.
     let ab = usize::try_from(h.rec(g).field(ObjectCore::ANIMATION_MANAGER)).unwrap();
     h.rec(g).set_body_u32(ab + crate::anim_channels::block::NAME_B, 0x66);
     h.link_names = Some([1, 2, 0x66, 4, 5]);
-    h.link_value = 5;
+    h.link_value = 1;
     assert!(block_on(control(&mut h, u)));
-    assert_eq!(h.log, ["control_read", "1143d0", "link_state"]);
+    // The unit's own stance names none of the two: `1143d0` passes at once.
+    assert_eq!(h.log, ["control_read", "link_state"]);
     let r = h.rec(u);
     assert_eq!(r.unit_field(UnitPart::DESIRED_AIM), [6.0; 3]);
     assert_eq!(r.unit_field(UnitPart::DESIRED_LOOK), [6.0; 3]);

@@ -28,10 +28,10 @@
 //! | `bba20` | `eax` unit | |
 //! | `d0d20` | `eax` unit | |
 //! | `d0080` | `eax` unit, `esi` the unit's `desired_facing` | |
-//! | `10f720` | `eax` linked, stack: 1 | `eax` |
-//! | `1143d0` | `eax` unit | `al` |
+//! | `1daea0` | `edx` the graph's tag data, stack: the element | `eax` the entry |
 //! | `1c9c80` | `eax` unit, `edx` source, stack: word, amount, 0, 1 | |
-//! | `cffc0` | `edi` unit | |
+//! | `d6660` | `edx` the notice out, stack: the effect | |
+//! | `d7b80` | stack: `&notice`, unit, none, none, none, 0 | |
 //! | `100880` | `eax` weapon, `ebx` none | `al` |
 //! | `bfe60` | `edx` team + 0x10, stack: the local player's team record | `al` |
 //! | `b58c0` | stack: entity, flags | |
@@ -45,20 +45,19 @@
 //! | `d0c10` | `ebx` unit | |
 //! | `e68c0` | `ecx` state, stack: unit | |
 //! | `d1080` | `eax` unit, stack: `&frame`, `&gains` | `al`; the frame |
-//! | `113d20`, `113d60` | `eax` unit, stack: the half | |
+//! | `1d9240` | `ecx` the unit's channels block + `0x88`, `bl` up, stack: the half | |
 //! | `110ab0` | stack: unit | `al` |
-//! | `cbec0` | `eax` unit, `cx` the slot, `ebx` 0 | `ax` |
 //! | `189210` | `eax` the image's immediate, `esi` unit, `edi` `&{none, line, fraction, 0}` | |
 //! | `100430` | stack: weapon, flags, value | |
-//! | `d1540` | stack: unit | |
 //! | `138880` | none | `al` |
 //!
 //! The leaves `c4970` (with `c48f0`), `cc380`, `10f5f0`, `c7070`, `f42f0`,
-//! `e4050`, `e6fe0`, `113da0` and `113df0` are typed methods of the kinds' records
-//! (`sim_objects::kinds::{unit, biped}`); the host answers only the tag
-//! data and image constants they read. Their guest bodies stay in the lift
-//! for the callers outside this update (the vehicle's update, the
-//! register-level `unit_anim` and `unit_state`).
+//! `e4050`, `e6fe0`, `113da0`, `113df0`, `cbec0` and `b7360` are typed
+//! methods of the kinds' records (`sim_objects::kinds::{unit, biped}`), and
+//! `10f720`, `1143d0`, `113d20`, `113d60`, `d1540` and `cffc0` typed
+//! functions of `sim_objects::unit_update::leaves`; the host answers only
+//! the tag data and image constants they read, and the three guest
+//! functions behind them (`1daea0`, `1d9240`, `d6660` with `d7b80`).
 //!
 //! The lifted C is `/Volumes/Builds/h2recomp/image/src/shard_*.c`.
 
@@ -112,7 +111,21 @@ const RAMP_LONG: u32 = 0x0046_78bc;
 /// The landing delay `e4050` waits for, in seconds.
 const LANDING_SECONDS: u32 = 0x0045_df20;
 const INJURY: u32 = 0x001c_9c80;
-const DELAY_ENDED: u32 = 0x000c_ffc0;
+/// `1daea0`: resolves an animation graph's element to its entry.
+const GRAPH_ELEMENT: u32 = 0x001d_aea0;
+/// `1d9240`: the animation step over a channels block.
+const CHANNEL_STEP: u32 = 0x001d_9240;
+/// `d6660` and `d7b80`: the delay's notice, built and run.
+const NOTICE_BUILD: u32 = 0x000d_6660;
+const NOTICE_RUN: u32 = 0x000d_7b80;
+/// The scales `10f720` multiplies the channel's time by.
+const PHASE_TIME: u32 = 0x0045_dc6c;
+const PHASE_RATE: u32 = 0x0045_dcfc;
+/// The `imm32`s of the two overlay names `1143d0` compares (`11440e`,
+/// `114422`).
+const STANCE_NAMES: (u32, u32) = (0x0011_4410, 0x0011_4424);
+/// The delay's effect: `[[[4e034c] + 0x144] + 0x48]`.
+const DELAY_GLOBAL: u32 = 0x004e_034c;
 const WEAPON_TEST: u32 = 0x0010_0880;
 const FRIENDLY: u32 = 0x000b_fe60;
 const ENTITY_EVENT: u32 = 0x000b_58c0;
@@ -129,8 +142,6 @@ const CONTROL_FRAME: u32 = 0x000d_1080;
 const VIEW_TEST: u32 = 0x0013_8880;
 const CONTROL_READ: u32 = 0x000d_0d20;
 const SEAT_FACING: u32 = 0x000d_0080;
-const LINK_STATE: u32 = 0x0010_f720;
-const F1143D0: u32 = 0x0011_43d0;
 const VECTOR_A4: u32 = 0x0046_87a4;
 const VECTOR_A8: u32 = 0x0046_87a8;
 const RATE_SCALE: u32 = 0x0045_dc20;
@@ -139,13 +150,9 @@ const PLAYER_GLOBALS: u32 = points::PLAYER_GLOBALS.base;
 /// The `imm32`s of the name tests (`c4cf4`, `c4cfc`, `c4dfc`, `c4e04`).
 const DRIVER_NAMES: (u32, u32) = (0x000c_4cf5, 0x000c_4cfd);
 const GUNNER_NAMES: (u32, u32) = (0x000c_4dfd, 0x000c_4e05);
-const F113D20: u32 = 0x0011_3d20;
-const F113D60: u32 = 0x0011_3d60;
 const WEAPON_READY: u32 = 0x0011_0ab0;
-const GRENADE_PICK: u32 = 0x000c_bec0;
 const IDLE_START: u32 = 0x0018_9210;
 const WEAPON_FLAGS: u32 = 0x0010_0430;
-const FINISH: u32 = 0x000d_1540;
 /// The `imm32`s of the half the two `113d..` steps get (`c59e1`, `c59fa`)
 /// and of the idle line's name (`c5c03`).
 const HALF_A: u32 = 0x000c_59e2;
@@ -422,6 +429,22 @@ impl UnitHost for UnitCalls {
     fn landing_seconds(&self) -> f32 {
         self.f32_at(LANDING_SECONDS)
     }
+    fn link_phase_scales(&self) -> (f32, f32) {
+        (self.f32_at(PHASE_TIME), self.f32_at(PHASE_RATE))
+    }
+    fn stance_names(&self) -> (u32, u32) {
+        (self.u32_at(STANCE_NAMES.0), self.u32_at(STANCE_NAMES.1))
+    }
+    fn weapon_def_flags(&self, def: Datum) -> u32 {
+        self.u32_at(self.tag_data(def).wrapping_add(0x12c))
+    }
+    fn delay_effect(&self) -> Datum {
+        let record = self.u32_at(self.u32_at(DELAY_GLOBAL).wrapping_add(0x144));
+        if record == 0 {
+            return Datum::NONE;
+        }
+        Datum(self.u32_at(record.wrapping_add(0x48)))
+    }
     fn camo_blend_rate(&self) -> f32 {
         self.f32_at(CAMO_BLEND_RATE)
     }
@@ -542,8 +565,17 @@ impl UnitHost for UnitCalls {
         let g = GuestCall::new(INJURY).eax(unit.raw()).edx(source.raw()).args([u32::from(word), amount, 0, 1]);
         self.callout("unit injury 1c9c80", g).await;
     }
-    async fn delay_ended(&mut self, unit: Datum) {
-        self.callout("unit delay cffc0", GuestCall::new(DELAY_ENDED).edi(unit.raw())).await;
+    async fn delay_notice(&mut self, unit: Datum, effect: Datum) {
+        // `d6660` fills a 0x80-byte notice (its word at `+0x7c` is all ones
+        // first), which `d7b80` runs on the unit.
+        let s = Scratch::new(&self.cx, 0x90);
+        self.cx
+            .write(|m| m.write(s.at(0x7c), &0xffffu16.to_le_bytes()))
+            .unwrap_or_else(|e| panic!("units: the notice does not write: {e:?}"));
+        let build = s.below(GuestCall::new(NOTICE_BUILD).edx(s.at(0)).args([effect.raw()]));
+        self.callout("delay notice build d6660", build).await;
+        let run = s.below(GuestCall::new(NOTICE_RUN).args([s.at(0), unit.raw(), NONE, NONE, NONE, 0]));
+        self.callout("delay notice run d7b80", run).await;
     }
     async fn weapon_test(&mut self, weapon: Datum) -> bool {
         let r = self.callout("weapon idle test 100880", GuestCall::new(WEAPON_TEST).eax(weapon.raw()).ebx(u32::MAX)).await;
@@ -632,26 +664,37 @@ impl UnitHost for UnitCalls {
         let at = self.body(unit).wrapping_add((sim_objects::ObjectCore::SIZE as u32) + UnitPart::DESIRED_FACING.offset);
         self.callout("unit seat facing d0080", GuestCall::new(SEAT_FACING).eax(unit.raw()).esi(at)).await;
     }
-    async fn link_state(&mut self, linked: Datum) -> u32 {
-        self.callout("linked unit state 10f720", GuestCall::new(LINK_STATE).eax(linked.raw()).args([1])).await.eax
+    async fn animation_marker(&mut self, graph: Datum, packed: u32, flag: bool) -> i16 {
+        let data = self.tag_data(graph);
+        let g = GuestCall::new(GRAPH_ELEMENT).edx(data).args([packed]);
+        let entry = self.callout("animation element 1daea0", g).await.eax;
+        // `1dae20` (kind 0) and `1dae50` (kind 1): the first word of the
+        // entry's list (`+0x50`, `+0x4c` of them, four bytes each) that
+        // has the kind answers its second half; the end answers -1.
+        let kind = if flag { 0 } else { 1 };
+        let count = self.u32_at(entry.wrapping_add(0x4c)) as i32;
+        let list = self.u32_at(entry.wrapping_add(0x50));
+        (0..count.max(0) as u32)
+            .map(|n| list.wrapping_add(4 * n))
+            .find(|at| self.u16_at(*at) == kind)
+            .map_or(-1, |at| self.u16_at(at.wrapping_add(2)) as i16)
     }
-    async fn unit_1143d0(&mut self, unit: Datum) -> bool {
-        self.callout("unit 1143d0", GuestCall::new(F1143D0).eax(unit.raw())).await.eax as u8 != 0
-    }
-    async fn unit_113d20(&mut self, unit: Datum) {
-        let half = self.u32_at(HALF_A);
-        self.callout("unit 113d20", GuestCall::new(F113D20).eax(unit.raw()).args([half])).await;
-    }
-    async fn unit_113d60(&mut self, unit: Datum) {
-        let half = self.u32_at(HALF_B);
-        self.callout("unit 113d60", GuestCall::new(F113D60).eax(unit.raw()).args([half])).await;
+    async fn channel_step(&mut self, unit: Datum, up: bool) {
+        let r: &ObjectRecord = self
+            .table
+            .at_slot_of(unit.raw())
+            .unwrap_or_else(|| panic!("units: the channel step names {unit:?}, which no object holds"))
+            .1;
+        let block = r
+            .body_addr
+            .wrapping_add(i32::from(r.unit_field(UnitPart::CHANNELS_OFFSET)) as u32)
+            .wrapping_add(0x88);
+        let half = self.u32_at(if up { HALF_B } else { HALF_A });
+        let g = GuestCall::new(CHANNEL_STEP).ecx(block).ebx(u32::from(up)).args([half]);
+        self.callout(if up { "channel step up 113d60" } else { "channel step down 113d20" }, g).await;
     }
     async fn weapon_ready(&mut self, unit: Datum) -> bool {
         self.callout("unit weapon ready 110ab0", GuestCall::new(WEAPON_READY).args([unit.raw()])).await.eax as u8 != 0
-    }
-    async fn grenade_pick(&mut self, unit: Datum, want: i8) -> u16 {
-        let g = GuestCall::new(GRENADE_PICK).eax(unit.raw()).ecx(i16::from(want) as u16 as u32).ebx(0);
-        self.callout("unit grenade pick cbec0", g).await.eax as u16
     }
     async fn idle_pose_start(&mut self, unit: Datum, line: u32, fraction: f32) {
         let name = self.u32_at(IDLE_NAME);
@@ -669,9 +712,6 @@ impl UnitHost for UnitCalls {
     async fn weapon_flags(&mut self, weapon: Datum, flags: u16, value: f32) {
         let g = GuestCall::new(WEAPON_FLAGS).args([weapon.raw(), u32::from(flags), value.to_bits()]);
         self.callout("weapon flags 100430", g).await;
-    }
-    async fn unit_finish(&mut self, unit: Datum) {
-        self.callout("unit finish d1540", GuestCall::new(FINISH).args([unit.raw()])).await;
     }
 
     fn aim_rates(&self, def: Datum) -> [f32; 5] {
@@ -782,6 +822,10 @@ pub async fn movement_entry(cx: Cx) -> EntryResult {
 /// angle, the projection and the wake. (The other callouts' targets are
 /// declared by the engine's lists.)
 pub const GUEST_CALLS: &[u32] = &[
+    GRAPH_ELEMENT,
+    CHANNEL_STEP,
+    NOTICE_BUILD,
+    NOTICE_RUN,
     UNIT_FRAME,
     FRAME_MATRIX,
     PERPENDICULAR,
