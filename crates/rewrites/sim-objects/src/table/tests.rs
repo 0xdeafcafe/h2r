@@ -234,3 +234,69 @@ fn the_writable_view_edits_headers_and_bodies_and_refuses_the_rest() {
     assert_eq!((r.flags, r.body_addr, r.body.len()), (0x44, old + 0x10_0000, before.len()));
     assert!(t.dirty_slots().contains(&1));
 }
+
+/// The guest's body of `slot`, as an import reads it.
+fn guest_body(p: &Synth, slot: u16) -> Vec<u8> {
+    let mut b = vec![0u8; 0x130];
+    Mem::read_bytes(&p.ram, synth::BODIES + u32::from(slot) * synth::BODY_SIZE, &mut b).unwrap();
+    b
+}
+
+/// [`guest`] with the array's live count set, which `agrees_with` compares.
+fn counted() -> Synth {
+    let mut p = guest();
+    p.ram.write_bytes(synth::POOL + 0x3c, &4i32.to_le_bytes()).unwrap();
+    p
+}
+
+/// A table read earlier follows the guest for one object's tree (slot 4
+/// rides in slot 0) and leaves the slots outside it as they were read.
+#[test]
+fn resync_tree_reads_the_tree_again_and_nothing_else() {
+    let mut p = counted();
+    let mut t = ObjectTable::import(&p.ram).unwrap().unwrap();
+    let outside = t.get(t.handle_at(1).unwrap()).unwrap().body.clone();
+    for slot in [0u16, 1, 4] {
+        let b = p.body(slot);
+        b.set(&mut p.ram, Object::HEALTH, 0.25).unwrap();
+        b.set(&mut p.ram, Object::POSITION, [9.0, f32::from(slot), 7.0]).unwrap();
+    }
+    assert!(t.resync_tree(&p.ram, 0xef66_0004).unwrap());
+    for slot in [0u16, 4] {
+        assert_eq!(t.get(t.handle_at(slot).unwrap()).unwrap().body, guest_body(&p, slot), "slot {slot}");
+    }
+    assert_eq!(t.get(t.handle_at(1).unwrap()).unwrap().body, outside);
+    assert_ne!(outside, guest_body(&p, 1));
+    // From the root, the same tree.
+    let b = p.body(4);
+    b.set(&mut p.ram, Object::HEALTH, 0.75).unwrap();
+    assert!(t.resync_tree(&p.ram, 0xef62_0000).unwrap());
+    assert_eq!(t.get(t.handle_at(4).unwrap()).unwrap().body, guest_body(&p, 4));
+}
+
+/// The table cannot stand for the guest after an allocation or a free, for
+/// a tree slot whose salt changed, or for a slot it holds no object in.
+#[test]
+fn resync_tree_refuses_a_table_the_guest_left_behind() {
+    let p = counted();
+    let mut t = ObjectTable::import(&p.ram).unwrap().unwrap();
+    assert!(t.resync_tree(&p.ram, 0xef66_0004).unwrap());
+    // No object in the slot.
+    assert!(!t.resync_tree(&p.ram, 0xef64_0002).unwrap());
+    // The live count moved: something was freed.
+    let mut q = counted();
+    q.ram.write_bytes(synth::POOL + 0x3c, &3i32.to_le_bytes()).unwrap();
+    assert!(!t.resync_tree(&q.ram, 0xef66_0004).unwrap());
+    // The next salt moved: something was allocated.
+    let mut q = counted();
+    q.ram.write_bytes(synth::POOL + 0x40, &0xef68u16.to_le_bytes()).unwrap();
+    assert!(!t.resync_tree(&q.ram, 0xef66_0004).unwrap());
+    // The parent's slot carries another salt.
+    let mut q = counted();
+    let h = q.header(0);
+    h.set(&mut q.ram, ObjectHeader::SALT, 0xef70u16).unwrap();
+    assert!(!t.resync_tree(&q.ram, 0xef66_0004).unwrap());
+    // No array.
+    let empty = FlatRam::new(synth::BASE, 0x10_0000);
+    assert!(!t.resync_tree(&empty, 0xef66_0004).unwrap());
+}

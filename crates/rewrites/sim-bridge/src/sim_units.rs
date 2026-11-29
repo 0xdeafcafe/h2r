@@ -6,7 +6,8 @@
 //! unit animation state `111650` that replaces `unit_anim`.
 //!
 //! The kernel is `unit_update::update`, `async` over [`UnitHost`].
-//! [`UnitCalls`] is the live host. The object table it works on is imported
+//! [`UnitCalls`] is the live host. The object table it works on is the one
+//! the last entry left when it still stands for the arena, else imported
 //! from the arena at the entry; before a callout the slots the kernel
 //! changed are written back ([`ObjectTable::scatter_slots`]) and after it
 //! the slots the update reads (the unit's object tree) are read again, or
@@ -196,13 +197,39 @@ pub struct UnitCalls {
 /// A handle with no object.
 const NONE: u32 = u32::MAX;
 
+/// The table the last unit entry worked on, for the next one
+/// ([`UnitCalls::new`]). An entry takes it and puts its own back at its
+/// end, so an entry that runs inside another's callout imports its own.
+static HELD: std::sync::Mutex<Option<ObjectTable>> = std::sync::Mutex::new(None);
+
 impl UnitCalls {
+    /// The host for one entry. The table is the one the last entry left
+    /// ([`HELD`]) when it still stands for the arena: the allocation state
+    /// agrees and the unit's object tree, the slots the update reads, reads
+    /// again ([`ObjectTable::resync_tree`], what a callout's return does).
+    /// Otherwise the arena is imported in whole. An import per entry costs
+    /// the whole object heap for every unit, every tick.
     pub fn new(cx: Cx, unit: Datum) -> Self {
+        let held = HELD.lock().unwrap_or_else(|e| e.into_inner()).take();
+        if let Some(mut table) = held {
+            if cx.read(|m| table.resync_tree(m, unit.raw())).unwrap_or(false) {
+                // A read again is not a change to write back.
+                table.clear_dirty();
+                return Self { cx, table, unit };
+            }
+        }
         let table = cx
             .read(|m| ObjectTable::import(m))
             .unwrap_or_else(|e| panic!("units: the objects array does not import: {e:?}"))
             .unwrap_or_else(|| panic!("units: the update ran with no objects array"));
         Self { cx, table, unit }
+    }
+
+    /// The entry's end: the changed slots go back to the arena and the
+    /// table is kept for the next entry.
+    pub fn finish(mut self) {
+        self.flush();
+        *HELD.lock().unwrap_or_else(|e| e.into_inner()) = Some(self.table);
     }
 
     /// The changed slots go back to the arena.
@@ -730,7 +757,7 @@ pub async fn update_entry(cx: Cx) -> EntryResult {
     let unit = Datum(cx.arg(0)?);
     let mut host = UnitCalls::new(cx, unit);
     let did = unit_update::update(&mut host, unit).await;
-    host.flush();
+    host.finish();
     Ok(Ret::new(u32::from(did), 4))
 }
 
@@ -740,7 +767,7 @@ pub async fn movement_entry(cx: Cx) -> EntryResult {
     let unit = Datum(cx.arg(0)?);
     let mut host = UnitCalls::new(cx, unit);
     let did = unit_update::movement(&mut host, unit).await;
-    host.flush();
+    host.finish();
     Ok(Ret::new(u32::from(did), 4))
 }
 

@@ -407,6 +407,75 @@ impl ObjectTable {
         Ok(true)
     }
 
+    /// Bring a table read at an earlier time up to the guest for the object
+    /// tree of `raw`: the object, each parent up to the root it rides in,
+    /// and every child below that root, each read again by
+    /// [`Self::refresh`]. `false` when the table cannot stand for the guest
+    /// and a whole [`Self::import`] is due: no array, another array (its
+    /// data address moved), an allocation or a free since
+    /// ([`Self::agrees_with`]), a tree slot the table holds no object in or
+    /// whose salt is not the guest's, or links that loop. Slots outside the
+    /// tree keep what the table read before. The refreshed slots are marked
+    /// changed, as [`Self::refresh`] leaves them.
+    pub fn resync_tree<M: Mem + ?Sized>(&mut self, m: &M, raw: u32) -> Result<bool, Fault> {
+        const NONE: u32 = u32::MAX;
+        let Some(addr) = guest_layout::global::OBJECTS.pointer(m)? else {
+            return Ok(false);
+        };
+        if DatumArray::at(addr).data(m)? != self.data_addr || !self.agrees_with(m)? {
+            return Ok(false);
+        }
+        let cap = self.capacity();
+        let mut root = raw;
+        let mut steps = 0u32;
+        loop {
+            if !self.resync_one(m, root)? {
+                return Ok(false);
+            }
+            let parent = self.tree_link(root, crate::ObjectCore::PARENT);
+            if parent == NONE {
+                break;
+            }
+            steps += 1;
+            if steps > cap {
+                return Ok(false);
+            }
+            root = parent;
+        }
+        let mut stack = vec![root];
+        let mut seen = 0u32;
+        while let Some(o) = stack.pop() {
+            let mut child = self.tree_link(o, crate::ObjectCore::FIRST_CHILD);
+            while child != NONE {
+                seen += 1;
+                if seen > cap || !self.resync_one(m, child)? {
+                    return Ok(false);
+                }
+                stack.push(child);
+                child = self.tree_link(child, crate::ObjectCore::NEXT_SIBLING);
+            }
+        }
+        Ok(true)
+    }
+
+    /// The object in `raw`'s slot read again; `false` when the table holds
+    /// none there or the guest's slot carries another salt.
+    fn resync_one<M: Mem + ?Sized>(&mut self, m: &M, raw: u32) -> Result<bool, Fault> {
+        match self.pool.handle_at(raw as u16) {
+            Some(h) => self.refresh(m, h),
+            None => Ok(false),
+        }
+    }
+
+    /// A link of the object in `raw`'s slot; none when the table holds no
+    /// object there or its body ends before the link.
+    fn tree_link(&self, raw: u32, field: Off<guest_layout::Datum>) -> u32 {
+        match self.at_slot_of(raw) {
+            Some((_, r)) if r.body.len() >= field.offset as usize + 4 => r.field(field).raw(),
+            _ => u32::MAX,
+        }
+    }
+
     /// Write object `h`'s body to the guest at its address, for a system
     /// that changed it before a guest callee reads it. `false` for a stale
     /// handle or an object with no body.
