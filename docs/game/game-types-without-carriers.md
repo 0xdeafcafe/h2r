@@ -129,7 +129,7 @@ flag stand now. What the port of each objective type needs:
 
 ### Retail records
 
-GT7 covers records with no script on engine 1, 3, 4, 7, 8 or 9, including
+GT7 covers records with no script on engine 1, 2, 3, 4, 7, 8 or 9, including
 retail built-ins, saved variants and hopper slots. Its target is an
 index-6 record of the built-in script of that type, with common settings
 preserved and type-area settings mapped into script options. The swap belongs at `GAME_ACTIVATE` entry, before the engine's
@@ -144,8 +144,9 @@ the record names the type's built-in with the options
 (`flag_type`, `reset_time`, `touch_return`, `flag_at_home`, `arm_time`,
 `ball_count`, `move_time`, `in_play`, `contest_time`). A value the option's
 range lacks (a reset time over 300 seconds, no balls) is refused by name,
-not clamped. Slayer, a record that names a script and the script index are
-left as they are. Oddball's `reset_time` has no row and stays at its
+not clamped. Slayer's type area has no row a built-in option reads, so a
+Slayer record plays the built-in Slayer with its default options. A record
+that names a script and the script index are left as they are. Oddball's `reset_time` has no row and stays at its
 default.
 
 A built-in that runs under a retail record (a record with no script, or a
@@ -290,11 +291,16 @@ common settings whole (`script_index.rs`,
 The lobby names a Game Setup list built with no rows on its log instead of
 showing it empty (`lobby_mode::rows_to_write`).
 
-A record with no script on Slayer, or on a type with no built-in, stays. A
-retail record whose type area holds a value the built-in's option cannot
-(a flag reset time over 300 seconds) is refused by name: it stays on its
-retail engine and the reason is logged once per distinct reason. The
-stored record keeps its bytes.
+A record with no script on a type with no built-in stays. A retail record
+whose type area holds a value the built-in's option cannot (a flag reset
+time over 300 seconds) is refused by name: it stays where it is, the reason
+is logged once per distinct reason, and the runtime's start refuses it as a
+blocked game (`Runtime::start`). The stored record keeps its bytes.
+
+Game Setup's Firefight row reads a plain Slayer record on the script index
+(`variants::portable::names_builtin_slayer`) as the plain record it was,
+so a legacy Firefight game on Slayer still starts; its type line is the
+Slayer script's.
 
 Retail records retain their encoding and clean-up rules; the swap is a
 copy made at game start.
@@ -492,8 +498,8 @@ and is stored nowhere but in the built map on each machine.
 ## Rules and limits
 
 - A game on index 6 receives its scores from the script. A script record
-  on another retail index moves to index 6 at game start; the one
-  exception is a record the swap refused, which plays its retail engine.
+  on another retail index moves to index 6 at game start; a record the
+  swap refused plays no rules and ends at its first tick.
 - A type is display and filing. It changes no rule, and two scripts of
   one type need share nothing else.
 - A script names no engine. `variant.engine` is removed; CTF and

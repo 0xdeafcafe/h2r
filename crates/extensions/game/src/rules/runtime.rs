@@ -96,10 +96,6 @@ pub use guest_game::GuestGame;
 use publish::ShowCue;
 pub use work::{Refused, make_calls, run_work};
 
-/// Engine indices whose built-in script runs for a record with no script
-/// mode (rules-engine.md, "A record with no mode"): Juggernaut (7), whose
-/// events and entries this host all delivers and makes.
-pub const PORTED: &[u8] = &[7];
 /// The engine refusals `rules.state` keeps.
 pub const ERRORS_KEPT: usize = 16;
 /// The options mode of a multiplayer game (`[GAME_GLOBALS] + 8`).
@@ -717,7 +713,9 @@ pub enum Status {
     /// not play either. `end`: the game is still to be ended at the next
     /// tick boundary; a Forge session (`forge`) is never ended.
     Blocked {
-        hash: String,
+        /// The script's full hash; none for a record with no script to run
+        /// (`Runtime::unscripted`).
+        hash: Option<String>,
         problems: Vec<String>,
         forge: bool,
         end: bool,
@@ -913,11 +911,28 @@ impl Runtime {
             format!("rules: blocked, the game does not start: {}", problems.join("; "))
         };
         self.status = Status::Blocked {
-            hash: hash.to_string(),
+            hash: Some(hash.to_string()),
             problems,
             forge,
             end: !forge,
             table,
+        };
+        line
+    }
+
+    /// A multiplayer record with no script to run (`why`): blocked, so the
+    /// first tick boundary ends the game on the authority. A Forge
+    /// session's is refused and not ended.
+    fn unscripted(&mut self, why: String) -> String {
+        self.store.remove();
+        let forge = self.forge;
+        let line = format!("rules: blocked, the game does not start: {why}");
+        self.status = Status::Blocked {
+            hash: None,
+            problems: vec![why],
+            forge,
+            end: !forge,
+            table: Table::default(),
         };
         line
     }
@@ -1052,16 +1067,18 @@ impl Runtime {
                     },
                 }
             }
-            Mode::None => {
-                let ported = u8::try_from(engine).ok().filter(|e| PORTED.contains(e));
-                match ported.and_then(|e| builtins().iter().find(|b| b.engine == e)) {
-                    Some(b) => Ok((b.blob.clone(), Source::Builtin)),
-                    None => {
-                        self.status = Status::Idle("the record names no script");
-                        return "rules: idle: the record names no script".into();
-                    }
-                }
+            // Every record of a type with a built-in starts on the script
+            // index naming it (`super::record::move_onto_script_index`), so
+            // a record with no script here is one that could not: a named
+            // error. No rules play, the retail engine's neither: the game
+            // ends at its first tick, as a blocked start's does.
+            // The one record on the script index with no script is the
+            // Forge lobby's Slayer, whose editing session runs no rules.
+            Mode::None if engine == variants::record::SCRIPT_INDEX => {
+                self.status = Status::Idle("an editing session's record runs no rules");
+                return "rules: idle: an editing session's record runs no rules".into();
             }
+            Mode::None => return self.unscripted(guest::unscripted(m, engine)),
             Mode::Firefight => {
                 self.status = Status::Idle("the record names Firefight, which its own feature runs");
                 return "rules: idle: the record names Firefight".into();
@@ -1832,12 +1849,13 @@ impl Runtime {
                 table,
                 ..
             } => wire::State {
-                refused: Some(if *forge {
-                    "the map does not have what the script needs; in a Forge session the script does not run until it does".into()
-                } else {
-                    "the map does not have what the script needs; the game was ended".into()
+                refused: Some(match (hash, *forge) {
+                    (None, true) => "the record has no script to run; in a Forge session nothing is ended".into(),
+                    (None, false) => "the record has no script to run; the game was ended".into(),
+                    (Some(_), true) => "the map does not have what the script needs; in a Forge session the script does not run until it does".into(),
+                    (Some(_), false) => "the map does not have what the script needs; the game was ended".into(),
                 }),
-                hash: Some(hash.clone()),
+                hash: hash.clone(),
                 errors,
                 blocked: problems.clone(),
                 labelled: table.view(),

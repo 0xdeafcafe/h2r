@@ -94,21 +94,15 @@ pub fn network_state(m: &dyn GuestMemory, runtime: &Runtime) -> Option<State> {
     Some(State { prefix: r.record_prefix, mask: r.vm.ext().role_mask, traits })
 }
 
-/// Identity of the active script on a guest, including a no-mode port.
-/// A guest can consume the host's state without having the script blob.
+/// Identity of the active script on a guest. A guest can consume the
+/// host's state without having the script blob. Every record that runs a
+/// script names it by the time the game runs
+/// (`super::record::move_onto_script_index`).
 fn guest_prefix(m: &dyn GuestMemory) -> Option<[u8; 8]> {
     let block = super::guest::block(m).ok()??;
     let script = variants::ext::Ext::in_effect(&block).script;
     match script.mode {
         variants::ext::Mode::Rules => Some(script.prefix),
-        variants::ext::Mode::None => {
-            let engine = u8::try_from(super::guest::engine_index(m).ok()??).ok()?;
-            if !super::runtime::PORTED.contains(&engine) {
-                return None;
-            }
-            let builtin = super::runtime::builtins().iter().find(|b| b.engine == engine)?;
-            builtin.id.0[..8].try_into().ok()
-        }
         _ => None,
     }
 }

@@ -33,19 +33,23 @@ scores; Juggernaut: the killer takes the role; King: time on the hill
 scores, a contest stops it; CTF: a capture scores and the flag returns,
 by reset time and by touch; Assault: a bomb armed on the enemy plate
 scores; Territories: a territory held pays each interval). No port has
-a parity run. Only Slayer's and Juggernaut's entries are all hostable on
-their carriers, and Juggernaut's events are all delivered, so it runs
-for a no-mode Juggernaut record (`runtime::PORTED`); the others run in
-tests only.
+a parity run. Every record of a type with a built-in starts as it on
+the script index (`rules::record::move_onto_script_index`), and the host
+refuses a built-in it cannot run yet (`runtime::host_refusal`): Slayer's,
+Juggernaut's, King's and Territories' entries are hostable; CTF, Assault
+and Oddball wait on `spawn_objective` and the `pickup` and `drop` events,
+so those games play no rules until they land
+(`rules/runtime/tests.rs`,
+`every_builtin_compiles_and_the_hostable_ones_are_named`).
 
 | Script | Waits on | Not reproduced |
 |---|---|---|
 | Slayer | nothing | |
-| Oddball | `spawn_objective` | the Oddball globals; the carrier's speed and toughness; the reset delay and the ball count are script options; a dropped ball returns by `delete` and a new ball at its spawn |
-| King of the Hill | the record's `king_moving_hill`, whose offset the host does not read | the KotH globals; how the next hill is chosen (the script takes the next number); the type area's other King settings |
+| Oddball | `spawn_objective`, the `pickup` and `drop` events | the Oddball globals; the carrier's speed and toughness; the reset delay and the ball count are script options; a dropped ball returns by `delete` and a new ball at its spawn |
+| King of the Hill | nothing: the start maps the record's `king_moving_hill` into the `move_time` option | the KotH globals; how the next hill is chosen (the script takes the next number); the type area's other King settings |
 | Juggernaut | nothing | who takes the role after a suicide or a quit (the script draws one); whether the kill that takes the role scores; the record's own Juggernaut settings (the script's options take their defaults); a Juggernaut out of lives keeps the role |
-| CTF and Assault | `spawn_objective` | sudden death; the CTF and Assault globals; a team's second plate; detonation after arming; the flag type, reset time, touch return, flag at home and arming time are script options, and a flag or bomb returns by `delete` and a new one at its stand |
-| Territories | `register_objective` | the Territories globals; the marker's index as its registration team; a capture's decay; the score interval is a script option |
+| CTF and Assault | `spawn_objective`, the `pickup` and `drop` events | sudden death; the CTF and Assault globals; a team's second plate; detonation after arming; the flag type, reset time, touch return, flag at home and arming time are script options, and a flag or bomb returns by `delete` and a new one at its stand |
+| Territories | nothing | the Territories globals; the marker's index as its registration team; a capture's decay; the score interval is a script option |
 
 **Parity method.** The lifted engine is the oracle. A headless match is
 recorded once (seed and per-seat inputs), then run twice from the same
@@ -62,9 +66,9 @@ port is proven per built-in variant of its engine, on at least three
 maps, with phantom seats filling the roster.
 
 **Variants.** The 39 retail built-ins and the 14 community variants
-differ: each retail record keeps its bytes, has no mode and runs its
-engine's built-in script once the engine is in `runtime::PORTED` ("A
-record with no mode"). The community variants (`rules::builtin::LISTED`) are built
+differ: each retail record keeps its bytes and has no mode; the start
+moves a copy onto the script index naming its engine's built-in script
+([game-types-without-carriers.md](game-types-without-carriers.md#retail-records)). The community variants (`rules::builtin::LISTED`) are built
 from their scripts by `variants::portable::record_for`, and each record
 names its script (mode 2, [rules-variants.md](rules-variants.md)). Rules
 that were honour rules ([community-gametypes.md](community-gametypes.md),
@@ -87,8 +91,12 @@ retail built-ins port from the disc (`--all-builtins`); the community
 variants are built by the game at boot (`community_variants.rs` is in
 the game crate) and are not ported by the tool.
 
-**Until a port passes.** A no-mode record on an engine not in
-`runtime::PORTED` plays the lifted engine, on every kind of session.
+**No lifted fallback.** A multiplayer record with no script at the
+runtime's start is one the swap could not move (its settings do not fit
+the built-in, or its type has none): a named error, `rules: blocked, the
+game does not start: ...`, and the game ends at its first tick
+(`Runtime::unscripted`, `guest::unscripted`). The Forge lobby's record,
+on the script index with no script, runs no rules and is not ended.
 
 **Old films do not replay.** A film replays only with the hook set and
 variant bytes it was recorded with (`simulation_hooks`, film-format.md).

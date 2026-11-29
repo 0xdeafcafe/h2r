@@ -104,6 +104,28 @@ pub fn retail_options(m: &dyn GuestMemory, ir: &::rules::Ir) -> Result<Option<u3
         .map_err(|e| e.to_string())
 }
 
+/// Why the active record, which names no script, has none to run: its
+/// type has no built-in, or its settings do not map onto the built-in's
+/// options, so the start's swap left it where it is
+/// (`super::record::move_onto_script_index`).
+pub fn unscripted(m: &dyn GuestMemory, engine: i32) -> String {
+    let name = variants::GameType::from_engine(engine);
+    if u8::try_from(engine).ok().and_then(variants::portable::builtin_prefix).is_none() {
+        return format!("the record names no script, and engine {engine} ({name:?}) has no built-in script");
+    }
+    let mapped = (|| {
+        let g = globals(m).map_err(|e| format!("{e:?}"))?.ok_or("the game globals are not set")?;
+        let mut raw = [0u8; variants::record::RECORD_SIZE];
+        m.read(g + VARIANT, &mut raw).map_err(|e| format!("{e:?}"))?;
+        let record = variants::GameVariant::from_bytes(&raw).map_err(|e| e.to_string())?;
+        variants::portable::script_record_of_retail(&record).map_err(|e| e.to_string())
+    })();
+    match mapped {
+        Err(why) => format!("the {name:?} record names no script and does not map onto its built-in: {why}"),
+        Ok(_) => format!("the {name:?} record names no script and did not start on the script index"),
+    }
+}
+
 /// A record field by its [`VARIANT_FIELDS_READ`] name; 0 without globals
 /// and for a name not listed (the load refused such a script).
 pub fn variant(m: &dyn GuestMemory, field: &str) -> Result<i32, MemFault> {

@@ -308,14 +308,14 @@ pub(crate) fn map_filter_using<'a>(
 }
 
 /// The script prefix a record's block names: a `Rules` block's prefix, or
-/// for a record with no mode on a ported engine (`runtime::PORTED`), its
-/// built-in's.
+/// for a record with no mode its type's built-in's, which the start moves
+/// it onto the script index to run (`super::record::move_onto_script_index`).
 pub fn script_of(block: &[u8; ext::LEN], engine: i32) -> Option<[u8; 8]> {
     let script = Ext::in_effect(block).script;
     match script.mode {
         Mode::Rules => Some(script.prefix),
         Mode::None => {
-            let e = u8::try_from(engine).ok().filter(|e| super::runtime::PORTED.contains(e))?;
+            let e = u8::try_from(engine).ok()?;
             let b = super::runtime::builtins().iter().find(|b| b.engine == e)?;
             let mut p = [0; 8];
             p.copy_from_slice(&b.id.0[..8]);

@@ -23,7 +23,7 @@ index (`+0x44`):
 | Record | What runs |
 |---|---|
 | mode 2 | the blob whose SHA-256 starts with the record's 8-byte prefix: a compiled-in script (a port or an example of `rules::builtin`, compiled once at first use, `runtime::compiled_in`), else the game-variant store's (source `local`), else Live's by the full hash a store bundle names for the prefix (below); a System Link game takes a built-in or the store's, never Live's |
-| mode 0 | the built-in of the record's engine when the engine is in `runtime::PORTED` (Juggernaut), with the script's default options; on any other engine nothing runs and the engine stays lifted |
+| mode 0 | nothing on the script index (the Forge lobby's record); on any other index a named error: the start's swap moves every record of a type with a built-in onto the script index naming it (`rules::record::move_onto_script_index`), so this record could not, and the game is blocked and ends at its first tick (`Runtime::unscripted`) |
 | mode 1 | nothing: Firefight's own feature runs it |
 | any other | refused: "script mode `n` is unknown to this build" |
 
