@@ -8,6 +8,7 @@
 //! [`leaves`] holds the small callees, leaves first.
 
 pub mod aim_source;
+pub mod ammo;
 pub mod barrel;
 pub mod effects;
 pub mod eye;
@@ -17,6 +18,7 @@ pub mod shots;
 pub mod slot;
 pub mod spread;
 pub mod state;
+pub mod states;
 pub mod support;
 
 /// No handle.
