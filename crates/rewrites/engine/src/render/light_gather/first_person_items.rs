@@ -34,7 +34,7 @@
 //! caller leaves the call to the guest.
 
 use super::guest::{NONE, TAGS};
-use super::items::{ALPHA_SCALE, List, Lod, PART, SCREEN_SCALE, part_visible, record_at, selected};
+use super::items::{ALPHA_SCALE, List, Lod, PART, SCREEN_SCALE, part_visible, subparts_visible, record_at, selected};
 use super::{Refusal, Result, Writes};
 use crate::light_constants::constant::ONE;
 use guest_layout::memory::GuestMemory;
@@ -139,26 +139,122 @@ fn tag_data(m: &dyn GuestMemory, handle: u32) -> Result<u32> {
     Ok(m.u32(table.wrapping_add((handle & 0xffff) * 16 + 8))?)
 }
 
-/// `0x000449e0` (DL 0) for an object's record: its render model and the
-/// geometry of the section the record names, `0` for none.
-fn geometry(m: &dyn GuestMemory, record: u32) -> Result<(u32, u32)> {
+/// Fields used by the item and draw walks from a model's 0x48-byte part.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ModelPart {
+    pub kind: u16,
+    pub flags: u16,
+    pub material: u16,
+    pub first_subpart: i16,
+    pub subpart_count: i16,
+    /// Float bits at +0x2c, before the non-positive size rule.
+    pub size: u32,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SectionParts {
+    pub parts: Vec<ModelPart>,
+    pub has_subparts: bool,
+}
+
+/// Model datum, then section index. Mounted parts retain disc order,
+/// including the undrawn kinds, so item and subpart indices stay retail's.
+pub type MountedParts = std::collections::HashMap<u32, Vec<SectionParts>>;
+
+enum Parts<'a> {
+    Resident { base: u32, count: u32 },
+    Mounted(&'a [ModelPart]),
+}
+
+impl Parts<'_> {
+    fn len(&self) -> usize {
+        match self {
+            Self::Resident { count, .. } => *count as usize,
+            Self::Mounted(parts) => parts.len(),
+        }
+    }
+
+    fn part(&self, index: usize) -> Part {
+        match self {
+            Self::Resident { base, .. } => Part::Resident(base.wrapping_add(index as u32 * PART)),
+            Self::Mounted(parts) => Part::Mounted(parts[index]),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Part {
+    Resident(u32),
+    Mounted(ModelPart),
+}
+
+impl Part {
+    fn size(self, m: &dyn GuestMemory) -> Result<f32> {
+        Ok(match self {
+            Self::Resident(at) => m.f32(at.wrapping_add(0x2c))?,
+            Self::Mounted(p) => f32::from_bits(p.size),
+        })
+    }
+
+    fn material(self, m: &dyn GuestMemory) -> Result<u16> {
+        Ok(match self {
+            Self::Resident(at) => m.u16(at.wrapping_add(4))?,
+            Self::Mounted(p) => p.material,
+        })
+    }
+
+    fn kind(self, m: &dyn GuestMemory) -> Result<u16> {
+        Ok(match self {
+            Self::Resident(at) => m.u16(at)?,
+            Self::Mounted(p) => p.kind,
+        })
+    }
+
+    fn visible(self, m: &dyn GuestMemory, mask: u32) -> Result<bool> {
+        Ok(match self {
+            Self::Resident(at) => part_visible(m, at, mask)?,
+            Self::Mounted(p) => subparts_visible(m, p.first_subpart, p.subpart_count, mask)?,
+        })
+    }
+}
+
+/// `0x000449e0` (DL 0). Native views own their section data in the
+/// mounted model. Retail stores a pointer to that data at section +0x34.
+fn geometry<'a>(m: &dyn GuestMemory, record: u32, mounted: Option<&'a MountedParts>) -> Result<Option<(u32, Parts<'a>)>> {
     let model = m.u32(record + 4)?;
     if model == NONE {
         return Err(Refusal::Unsupported);
     }
     let definition = tag_data(m, model)?;
-    let section = ((m.u32(record + 0xc)? >> 9) & 0x1ff) * 0x5c;
-    let section = m.u32(definition + 0x28)?.wrapping_add(section);
-    Ok((definition, m.u32(section.wrapping_add(0x34))?))
+    let index = (m.u32(record + 0xc)? >> 9) & 0x1ff;
+    let parts = if let Some(mounted) = mounted {
+        let section = mounted.get(&model).and_then(|s| s.get(index as usize)).ok_or(Refusal::Layout)?;
+        if section.parts.len() > 0x1_0000 {
+            return Err(Refusal::Unsupported);
+        }
+        Parts::Mounted(&section.parts)
+    } else {
+        let section = m.u32(definition + 0x28)?.wrapping_add(index * 0x5c);
+        let geometry = m.u32(section.wrapping_add(0x34))?;
+        if geometry == 0 {
+            return Ok(None);
+        }
+        let count = m.i32(geometry)?.max(0) as u32;
+        if count > 0x1_0000 {
+            return Err(Refusal::Unsupported);
+        }
+        Parts::Resident { base: m.u32(geometry.wrapping_add(4))?, count }
+    };
+    Ok(Some((definition, parts)))
 }
 
-/// `0x00045ce0` for part `j` of an object's record: the scratch, or
+/// `0x00045ce0` for an object's part: the scratch, or
 /// `None` when the part is not drawn (section `0xff`).
-fn material(m: &dyn GuestMemory, record: u32, definition: u32, part: u32, kind: u32) -> Result<Option<Scratch>> {
-    let size = m.f32(part + 0x2c)?;
+fn material(m: &dyn GuestMemory, record: u32, definition: u32, part: Part, kind: u32) -> Result<Option<Scratch>> {
+    let size = part.size(m)?;
     // `comiss`, `jbe`: zero, negative or NaN take the image's 1.
     let size = if size > 0.0 { size } else { m.f32(ONE)? };
-    let number = m.u16(part + 4)? as i16 as i32 as u32;
+    let number = part.material(m)? as i16 as i32 as u32;
     let material = m.u32(definition + 0x64)?.wrapping_add(number.wrapping_mul(32));
     let shader = m.u32(material.wrapping_add(0xc))?;
     let section = (m.u32(record + 0xc)? >> 9) & 0x1ff;
@@ -230,7 +326,7 @@ pub fn make(m: &dyn GuestMemory, mode: u32) -> Result<Items> {
     let writes = prologue(m)?;
     let mut list = List::read(m, 0)?;
     list.layers = 0;
-    record_loop(m, mode, writes, list, m.u32(SORTED_COUNT)?)
+    record_loop(m, mode, writes, list, m.u32(SORTED_COUNT)?, None)
 }
 
 /// The record loop's writes and appends (`0x0003fe48`..`0x0003ff93`),
@@ -238,10 +334,22 @@ pub fn make(m: &dyn GuestMemory, mode: u32) -> Result<Items> {
 /// (`super::first_person_effects`) are in memory: list 0 and the sorted
 /// list as they left them.
 pub fn records(m: &dyn GuestMemory, mode: u32) -> Result<Items> {
-    record_loop(m, mode, Writes::new(), List::read(m, 0)?, m.u32(SORTED_COUNT)?)
+    record_loop(m, mode, Writes::new(), List::read(m, 0)?, m.u32(SORTED_COUNT)?, None)
 }
 
-fn record_loop(m: &dyn GuestMemory, mode: u32, writes: Writes, mut list: List, sorted_count: u32) -> Result<Items> {
+/// The same item walk using the native renderer's mounted section parts.
+pub fn mounted_records(m: &dyn GuestMemory, mode: u32, mounted: &MountedParts) -> Result<Items> {
+    record_loop(m, mode, Writes::new(), List::read(m, 0)?, m.u32(SORTED_COUNT)?, Some(mounted))
+}
+
+fn record_loop(
+    m: &dyn GuestMemory,
+    mode: u32,
+    writes: Writes,
+    mut list: List,
+    sorted_count: u32,
+    mounted: Option<&MountedParts>,
+) -> Result<Items> {
     let mut out = Items { writes, ..Items::default() };
     let filter = filter(mode);
     let mut sorted = sorted_count;
@@ -278,21 +386,14 @@ fn record_loop(m: &dyn GuestMemory, mode: u32, writes: Writes, mut list: List, s
             0xff => NONE,
             s => m.u32(OVERRIDES + 4 * u32::from(s))?,
         };
-        let (definition, geometry) = geometry(m, record)?;
-        if geometry == 0 {
-            continue;
-        }
-        let parts = m.i32(geometry)?;
-        if parts > 0x1_0000 {
-            return Err(Refusal::Unsupported);
-        }
-        let base = m.u32(geometry.wrapping_add(4))?;
-        for j in 0..parts.max(0) as u32 {
-            let part = base.wrapping_add(j * PART);
+        let Some((definition, parts)) = geometry(m, record, mounted)? else { continue };
+        for j in 0..parts.len() {
+            let part = parts.part(j);
+            let j = j as u32;
             let Some(scratch) = material(m, record, definition, part, kind)? else {
                 continue;
             };
-            if m.u32(record)? & 0x40 != 0 && !part_visible(m, part, m.u32(record + 0x14)?)? {
+            if m.u32(record)? & 0x40 != 0 && !part.visible(m, m.u32(record + 0x14)?)? {
                 continue;
             }
             let shader = match shader_override {
@@ -303,7 +404,7 @@ fn record_loop(m: &dyn GuestMemory, mode: u32, writes: Writes, mut list: List, s
                 continue;
             }
             // 0x00041040, kind 0, the fifth argument 0, masks -1 and 0.
-            if matches!(m.u16(part)?, 0 | 5) || scratch.shader == NONE {
+            if matches!(part.kind(m)?, 0 | 5) || scratch.shader == NONE {
                 continue;
             }
             let pixels = ((pixel as f32 * scratch.size) * screen) * alpha;

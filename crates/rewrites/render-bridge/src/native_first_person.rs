@@ -484,6 +484,8 @@ pub(crate) fn frame_draw(mem: &mut dyn GuestMemory, key: frame_scene::ViewKey, c
         // asked for and the first person waits for it (`Host::want`
         // panics on one that failed).
         let set = host.native(mem, false);
+        let empty = Default::default();
+        let parts = set.as_deref().map_or(&empty, |s| &s.section_parts);
         let missing = std::cell::Cell::new(None);
         let maps = |model: u32| {
             let found = set.as_deref().and_then(|s| s.node_maps.get(&model)).map(Vec::as_slice);
@@ -495,7 +497,7 @@ pub(crate) fn frame_draw(mem: &mut dyn GuestMemory, key: frame_scene::ViewKey, c
         let mounted = crate::native_scene_lists::DisplayGeometry::Mounted(&maps);
         // The owner and its weapon are the sim's objects (`crate::sim_view`).
         let appended = crate::sim_view::with_sim_owned(&*mem, |m| {
-            crate::native_scene_lists::append_viewmodels(m, camera, mounted, builder)
+            crate::native_scene_lists::append_viewmodels(m, camera, mounted, parts, builder)
         });
         if let Err(why) = appended {
             let Some(model) = missing.get() else {

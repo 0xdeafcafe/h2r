@@ -1,7 +1,7 @@
 # Native objects: the first person
 
 Status: The Rust game frame gathers each local player's pose and submits
-its opaque weapon and arm parts to the graph. Part of stage 2
+its opaque weapon, arm and body parts to the graph. Part of stage 2
 ([native-objects.md](native-objects.md)).
 Code: `crates/rewrites/render-bridge/src/native_first_person.rs` (`frame_prepare`, `frame_draw`), `crates/extensions/game/src/native_first_person_glue.rs`, `native_first_person_load.rs`, `crates/rewrites/engine/src/render/light_gather/{first_person_items,first_person_effects}.rs`. Tests: `crates/rewrites/render-bridge/tests/native_first_person.rs`, `crates/rewrites/engine/tests/light_gather_differential.rs`.
 Switch: `impl.render.native` (on), listed in [switches.md](../runtime/switches.md).
@@ -25,7 +25,12 @@ The first-person weapon and arms are drawn by `0x0003fdf0`, called twice from `r
 
 They have no camera of their own: `0x0003fdf0` and its call site (`0x0002c1d0`..`0x0002c2c2`) set none, so they draw with the render camera record (`0x004b9da0`) and the projection the game view drew with. In first person that record is the player's: the first-person camera update `0x0023c110` takes its field of view from `0x00187130` (its only caller), so the weapon and the world share one field of view. The arms and weapon sit in front of it in world space, posed by their node matrices.
 
-The local player's third-person body draws natively like any biped when the game queues it.
+The look-down body is a separate first-person model. `0x00166198`
+checks the representation's body model against the unit's model node
+count and checksum and tests its camera pitch threshold. At
+`0x0016621f` it writes a row using the unit's world-space node matrices.
+The arm row at `0x001660d8` and the weapon rows at `0x0016617a`
+use camera-relative poses.
 
 ## The cut
 
@@ -37,10 +42,13 @@ models in the existing first-person pass; a missing non-base shader pass
 panics with the shader and its layer mask.
 
 `frame_draw` runs when the gather's model count (`0x004c1bd4`) is
-non-zero, and opens the view before it walks the models. The sections
-remap through the loaded set's node maps (`NativeSet::node_maps`). A
-model not in the set is asked for (`Host::want`) and the view stays
-empty that frame.
+non-zero and opens the view before it walks the models. It requests
+missing models through `Host::want` and leaves the view empty that frame.
+
+The loaded set supplies each section's node map and disc-ordered part
+headers. Retail reads these parts through the resident section pointer
+at `0x00044a33`. The native item and layer walks read the mounted
+headers for part kind, material, size, topology and subpart range.
 
 The loader's set is used from the frame after its
 load finished (`MapState::activate`): `timeline::frames()` must pass the
@@ -55,7 +63,7 @@ its posed matrices. The section chooser uses the highest first-person
 LOD and the model's section remaps. A private record table holds the
 selected sections and their palette offsets for this view.
 
-`first_person_items::records` reads the private record indices, selects
+`first_person_items::mounted_records` reads the private record indices, selects
 the visible parts and their shader levels, and returns their layer masks.
 The scene stores the base parts, their owners, subparts and matrix rows
 under the view's player and viewport.

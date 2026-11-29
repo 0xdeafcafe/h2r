@@ -9,6 +9,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 
+use engine::render::light_gather::first_person_items::{ModelPart, SectionParts};
 use render_bridge::native_objects::{NativeSet, SetPart};
 use map::TagId;
 use native_render::gpu::Image;
@@ -30,6 +31,7 @@ use crate::native_world_glue::{Raw, StageDecoder, StageImages, StagePalettes};
 struct CpuModel {
     nodes: usize,
     node_maps: Vec<Vec<u8>>,
+    section_parts: Vec<SectionParts>,
     lit: LitModelInput,
     normalization: Option<Arc<StaticLightTexture>>,
 }
@@ -174,16 +176,17 @@ pub fn spawn_worker(
                     if !uploads.add_model(&device, &queue, definition, cpu.lit) {
                         return Err("GPU refused the model's programs or textures".into());
                     }
-                    Ok((cpu.nodes, cpu.node_maps, parts))
+                    Ok((cpu.nodes, cpu.node_maps, cpu.section_parts, parts))
                 });
                 // Flush writes even if a later program in the upload failed.
                 queue.submit([]);
                 match result {
-                    Ok((nodes, node_maps, parts)) => {
+                    Ok((nodes, node_maps, section_parts, parts)) => {
                         let part_count = parts.len();
                         let next = Arc::make_mut(&mut set);
                         next.definitions.insert(definition as u16, nodes);
                         next.node_maps.insert(definition, node_maps);
+                        next.section_parts.insert(definition, section_parts);
                         next.parts.retain(|&(model, _, _), _| model != definition as u16);
                         next.parts.extend(parts.into_iter().map(|((section, part), native)| {
                             ((definition as u16, section, part), native)
@@ -409,6 +412,17 @@ fn load_model(opened: &mut Opened, definition: u32) -> Result<CpuModel, load::Er
     Ok(CpuModel {
         nodes,
         node_maps: geometry.sections.iter().map(|section| section.node_map.clone()).collect(),
+        section_parts: geometry.sections.iter().map(|s| SectionParts {
+            has_subparts: !s.geometry.subparts.is_empty(),
+            parts: s.geometry.parts.iter().map(|p| ModelPart {
+                kind: p.kind,
+                flags: p.flags,
+                material: p.material,
+                first_subpart: p.first_subpart as i16,
+                subpart_count: p.subpart_count as i16,
+                size: u32::from_le_bytes(p.raw[0x2c..0x30].try_into().expect("mode part is 0x48 bytes")),
+            }).collect(),
+        }).collect(),
         lit: input,
         normalization,
     })

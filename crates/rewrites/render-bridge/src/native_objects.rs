@@ -43,6 +43,8 @@ pub struct NativeSet {
     /// sections remap their nodes through ([`DisplayGeometry::Mounted`](crate::native_scene_lists::DisplayGeometry)),
     /// since one_frame never fills the guest's geometry cache.
     pub node_maps: HashMap<u32, Vec<Vec<u8>>>,
+    /// The first-person item's section geometry from that same mount.
+    pub section_parts: engine::render::light_gather::first_person_items::MountedParts,
 }
 
 /// One native part: its material's shader (tag index), the
