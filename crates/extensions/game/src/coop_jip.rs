@@ -468,12 +468,14 @@ impl hooks::Feature for CoopJip {
                             let Some(record) = Gm::u32(g, o.cpu.esp.wrapping_add(4)) else {
                                 return;
                             };
-                            let update =
-                                Gm::u32(g, record.wrapping_add(at::RECORD_UPDATE)).unwrap_or(0);
-                            let change = (Gm::u8(g, record.wrapping_add(at::RECORD_SET_CHANGED))
-                                == Some(1))
-                            .then(|| Gm::u32(g, record.wrapping_add(at::RECORD_SET_MASK)))
-                            .flatten();
+                            // The record as a tick input: the update number and
+                            // the player-set change the apply will take.
+                            let input = engine::players_seam::tick_input::import_full(g, record)
+                                .ok();
+                            let update = input.as_ref().map_or(0, |i| i.update);
+                            let change = input
+                                .and_then(|i| i.apply.change)
+                                .map(|c| c.id);
                             let before = Gm::u32(g, at::PLAYERS_GLOBALS)
                                 .and_then(|p| Gm::u32(g, p.wrapping_add(at::PLAYER_MASK)))
                                 .unwrap_or(0);

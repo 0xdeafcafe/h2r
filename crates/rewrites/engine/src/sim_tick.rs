@@ -1280,11 +1280,8 @@ mod tests {
         let f =
             move |cx: Cx| -> EntryFuture { Box::pin(run_rows(cx, ledger, Present::Always, Bodies::ALL, &Rows::TESTS)) };
         crate::envelope::test_globals(&mut g);
+        crate::envelope::test_run(&mut g, true);
         let run = entry::testing::run(&f, g, Regs { esp: STACK, ..Default::default() }, |c, m| {
-            // The gather's test says the tick runs.
-            if c.target == crate::envelope::GATHER_RUN.entry {
-                return Regs { eax: 1, ..Default::default() };
-            }
             answer(c, m)
         });
         assert_eq!(run.result, Ok(Ret::new(0, 0)));
@@ -1456,10 +1453,8 @@ mod tests {
             Box::pin(run_table(cx, ledger, Present::Always, Bodies::NONE, rows, WORLD_TABLE))
         };
         crate::envelope::test_globals(&mut g);
+        crate::envelope::test_run(&mut g, true);
         let run = entry::testing::run(&f, g, Regs { esp: STACK, ..Default::default() }, |c, m| {
-            if c.target == crate::envelope::GATHER_RUN.entry {
-                return Regs { eax: 1, ..Default::default() };
-            }
             if c.target == CALLEE.entry {
                 log.push("call".to_owned());
                 return Regs { eax: 5, ..Default::default() };
@@ -1496,18 +1491,14 @@ mod tests {
                 r#"after test_callee ["rng"]"#
             ]
         );
-        // The envelope's five callouts, all before the rows: the gather's four (engine type 1, a
+        // The envelope's three callouts, all before the rows: the gather's two (engine type 1, a
         // tick that runs) and the edit point. The close has none for this type.
         let words: Vec<String> = envelope.iter().map(|l| l.split(' ').take(2).collect::<Vec<_>>().join(" ")).collect();
         assert_eq!(
             words,
             [
-                "before record_gather_change",
-                "after record_gather_change",
                 "before record_gather_events",
                 "after record_gather_events",
-                "before record_gather_run",
-                "after record_gather_run",
                 "before record_gather_local",
                 "after record_gather_local",
                 "before record_edit",
@@ -1520,8 +1511,8 @@ mod tests {
     fn the_ledger_counts_a_callout_under_its_row() {
         let d = drive_world_row();
         let l = d.ledger.lock().unwrap();
-        // The row's one callout, and the envelope's five under its own row.
-        assert_eq!((l.callouts(0), l.callouts(ENVELOPE_ROW), l.total_callouts(), l.total_calls()), (1, 5, 6, 0));
+        // The row's one callout, and the envelope's three under its own row.
+        assert_eq!((l.callouts(0), l.callouts(ENVELOPE_ROW), l.total_callouts(), l.total_calls()), (1, 3, 4, 0));
         assert_eq!(callout_rows(ENVELOPE_TABLE, S::Objects), 6, "the player-set change and the five event applies");
         assert_eq!((callout_rows(WORLD_TABLE, S::Objects), callout_rows(WORLD_TABLE, S::Rng)), (1, 1));
         assert_eq!(callout_rows(WORLD_TABLE, S::Players), 0);

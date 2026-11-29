@@ -8,9 +8,9 @@
 //! | Step | Retail | Here |
 //! |---|---|---|
 //! | 1 | `682e0`: the record's `0x4048` bytes cleared | the driver fills the stack block |
-//! | 2 | `69260`, the gather: engine type 3 (a recorded update) takes the queued record `6ac30`; otherwise the update number, the game tick and the random seed word go into the record, then `68350` (the player-set change), `83610` (the events), `68250` (whether the tick runs, into `R+4`) and, when it does, `69110` (the local controls); a mode other than 3 or 5 with `[net+0x2e]` set asks for a save (`R+0x403c`, and the flag clears) | [`gather`]; the five callees are guest calls |
+//! | 2 | `69260`, the gather: engine type 3 (a recorded update) takes the queued record `6ac30`; otherwise the update number, the game tick and the random seed word go into the record, then `68350` (the player-set change), `83610` (the events), [`run_gate`] `68250` (whether the tick runs, into `R+4`) and, when it does, `69110` (the local controls); a mode other than 3 or 5 with `[net+0x2e]` set asks for a save (`R+0x403c`, and the flag clears) | [`gather`]; three callees are guest calls |
 //! | 3 | `682e0`'s end: modes 3 and 5 with `[net+0x2c]` clear compare the record's update, tick and seed with the engine's, and a difference sets `[net+0x2c]` | [`mismatch`] |
-//! | 4 | the edit point `0x683a0`: the film and co-op hooks edit the record | [`EDIT`], the hooks' point; its body is a return (`sim_bridge::tick`) |
+//! | 4 | the edit point `0x683a0`: the film and co-op hooks read and write the update as a `TickInput` (`tick_input::{import_full, export}`) | [`EDIT`], the hooks' point; its body is a return (`sim_bridge::tick`) |
 //! | 5 | the apply `0x683a0` | `sim_players::apply_input` over [`sim_world::TickInput`]'s [`sim_world::ApplyInput`], whose seams are [`Seams`] |
 //!
 //! The close, after the last row (`0x684e0`): engine type 2 calls `69880`, type 4 calls
@@ -30,6 +30,7 @@ use sim_objects::store::{ObjectStore, lock_objects};
 use sim_players::apply::{self, ApplySeams, PRE_SAVE};
 use sim_world::{Access, CONTROL_BYTES, EVENT_BYTES, StoreId as S, StoreSet, Tick};
 
+use crate::record_callees;
 use crate::players_seam::tick_input::{self, CHANGE, EVENT_COUNT, EVENT_FIRST};
 use crate::sim_tick::{Callee, Callouts, RECORD_BEFORE, RECORD_SIZE, RowFuture, WorldRow};
 
@@ -53,7 +54,8 @@ const UPDATE: u32 = 0x28;
 const MISMATCH: u32 = 0x2c;
 const SAVE_ASKED: u32 = 0x2e;
 const RUN: u32 = 4;
-const TICK_AT: u32 = 0x4040;
+/// `R+0x4040`: the tick the update was built for (the engine's own).
+pub const TICK_AT: u32 = 0x4040;
 const SEED_AT: u32 = 0x4044;
 const SAVE: u32 = 0x403c;
 const CHANGE_DATA: u32 = CHANGE + 8;
@@ -78,12 +80,8 @@ const fn callee(entry: u32, name: &'static str, reads: StoreSet, writes: StoreSe
 /// `6ac30` (`eax` the record, `ebx` the network block): the recorded update
 /// replaces the record.
 pub const GATHER_QUEUED: Callee = callee(0x0006_ac30, "record_gather_queued", NONE, NONE);
-/// `68350` (`eax` = `R+0xdd4`, one stack argument `R+0xdd0`): the player-set change.
-pub const GATHER_CHANGE: Callee = callee(0x0006_8350, "record_gather_change", NONE, NONE);
 /// `83610(session, R+0xe38, R+0xe3c)`: the events.
 pub const GATHER_EVENTS: Callee = callee(0x0008_3610, "record_gather_events", NONE, NONE);
-/// `68250`: whether the tick runs (`al`).
-pub const GATHER_RUN: Callee = callee(0x0006_8250, "record_gather_run", NONE, NONE);
 /// `69110(network, record)`: the local controls.
 pub const GATHER_LOCAL: Callee = callee(0x0006_9110, "record_gather_local", NONE, NONE);
 /// The edit point, `0x683a0(record)`: film and co-op hooks wrap its body.
@@ -118,9 +116,7 @@ pub const CLOSE_CONTROLS: Callee = callee(0x0006_9b50, "record_close_controls", 
 /// The open's callees.
 pub const OPEN_CALLEES: &[Callee] = &[
     GATHER_QUEUED,
-    GATHER_CHANGE,
     GATHER_EVENTS,
-    GATHER_RUN,
     GATHER_LOCAL,
     EDIT,
     SET_CHANGE,
@@ -130,8 +126,6 @@ pub const OPEN_CALLEES: &[Callee] = &[
     EVENT[3],
     EVENT[4],
     PRE_SAVE_ENTRIES[0],
-    PRE_SAVE_ENTRIES[1],
-    PRE_SAVE_ENTRIES[2],
     PRE_SAVE_ENTRIES[3],
     SAVE_CALLBACK,
 ];
@@ -147,9 +141,7 @@ pub const CLOSE: WorldRow = WorldRow { body: close, callees: CLOSE_CALLEES };
 /// an implementation (`sim_bridge::tick`), not a lifted body.
 pub const GUEST_CALLS: &[u32] = &[
     GATHER_QUEUED.entry,
-    GATHER_CHANGE.entry,
     GATHER_EVENTS.entry,
-    GATHER_RUN.entry,
     GATHER_LOCAL.entry,
     SET_CHANGE.entry,
     EVENT[0].entry,
@@ -158,8 +150,6 @@ pub const GUEST_CALLS: &[u32] = &[
     EVENT[3].entry,
     EVENT[4].entry,
     PRE_SAVE_ENTRIES[0].entry,
-    PRE_SAVE_ENTRIES[1].entry,
-    PRE_SAVE_ENTRIES[2].entry,
     PRE_SAVE_ENTRIES[3].entry,
     SAVE_CALLBACK.entry,
     CLOSE_PEERS.entry,
@@ -205,11 +195,10 @@ async fn gather(a: &mut Access<'_>, c: &Callouts<'_>, record: u32) -> Result<(),
         m.set_u32(record.wrapping_add(SEED_AT), seed)
     })?;
     let session = c.read(|m| m.u32(SESSION))?;
-    let change = call(&GATHER_CHANGE).eax(record.wrapping_add(CHANGE + 4)).args([record.wrapping_add(CHANGE)]);
-    c.call(a, &GATHER_CHANGE, change).await?;
+    c.write(|m| record_callees::gather_change(m, record.wrapping_add(CHANGE)))?;
     let events = call(&GATHER_EVENTS).args([session, record.wrapping_add(EVENT_COUNT), record.wrapping_add(EVENT_FIRST)]);
     c.call(a, &GATHER_EVENTS, events).await?;
-    let runs = c.call(a, &GATHER_RUN, call(&GATHER_RUN)).await?.eax as u8;
+    let runs = u8::from(c.read(run_gate)?);
     c.frame(|m| m.set_u8(record.wrapping_add(RUN), runs))?;
     if runs == 0 {
         return Ok(());
@@ -224,6 +213,32 @@ async fn gather(a: &mut Access<'_>, c: &Callouts<'_>, record: u32) -> Result<(),
         Ok(())
     })?;
     Ok(())
+}
+
+/// `[0x4cf770]`, `[0x4cf772]`: the two flags the run gate reads.
+pub const RUN_ENABLED: u32 = 0x004c_f770;
+pub const RUN_HELD: u32 = 0x004c_f772;
+/// `[0x4e6948]`: the block whose `+2` word and `+0x1120` byte the run gate reads.
+pub const RUN_BLOCK: u32 = 0x004e_6948;
+
+/// The gather's run gate `0x68250` (`h2 disasm`): the tick runs when
+/// `[0x4cf770]` is set, `[0x4e6948]` is non-null with its `+0x1120` byte set
+/// and its word at `+2` not `0xffff`, `[0x4cf772]` is clear, and the network
+/// block's mode (`+0x18`) is 4. Anything else leaves `al` zero. Only `al`
+/// is the answer, as the caller reads it.
+pub fn run_gate(m: &dyn GuestMemory) -> Result<bool, MemFault> {
+    if m.u8(RUN_ENABLED)? == 0 {
+        return Ok(false);
+    }
+    let block = m.u32(RUN_BLOCK)?;
+    if block == 0 || m.u8(block.wrapping_add(0x1120))? == 0 || m.u16(block.wrapping_add(2))? == 0xffff {
+        return Ok(false);
+    }
+    if m.u8(RUN_HELD)? != 0 {
+        return Ok(false);
+    }
+    let network = m.u32(NETWORK)?;
+    Ok(m.u32(network.wrapping_add(0x18))? == 4)
 }
 
 /// The end of the build `0x682e0`: engine types 3 and 5 compare the record's
@@ -289,7 +304,14 @@ impl ApplySeams for Seams<'_, '_, '_> {
     async fn pre_save(&mut self, index: usize) -> Result<(), EntryError> {
         let callee = PRE_SAVE_ENTRIES[index];
         self.expect(PRE_SAVE_TABLE + 4 * index as u32, &callee)?;
-        self.c.call(&mut *self.a, &callee, self.c.guest_call(&callee).args([0])).await?;
+        // Entries 1 and 2 are Rust (`record_callees`), each called with 0.
+        match index {
+            1 => self.c.write(|m| record_callees::pre_save_net(m, 0))?,
+            2 => self.c.write(|m| record_callees::pre_save_leaves(m, 0))?,
+            _ => {
+                self.c.call(&mut *self.a, &callee, self.c.guest_call(&callee).args([0])).await?;
+            }
+        }
         Ok(())
     }
 
@@ -346,6 +368,20 @@ fn close<'a>(a: &'a mut Access<'_>, _: &'a Tick, c: &'a Callouts<'a>) -> RowFutu
 pub fn test_globals(g: &mut guest_layout::testing::FakeGuest) {
     g.map(NETWORK & !0xfff, 0x1000).map(SEED & !0xfff, 0x1000).map(TEST_NETWORK, 0x1000);
     g.put_u32(NETWORK, TEST_NETWORK).put_u32(SEED, TEST_NETWORK + 0x800).put_u32(TEST_NETWORK + MODE, 1);
+    // The session block: no player-set change waiting.
+    g.map(TEST_SESSION, 0x1000).put_u32(SESSION, TEST_SESSION);
+}
+
+/// Where [`test_globals`] puts the session block `[0x4cf780]`.
+pub const TEST_SESSION: u32 = 0x0059_5000;
+
+/// Makes the run gate `0x68250` say `runs` over [`test_globals`]' guest: the
+/// gate's flags, block and the network block's `+0x18` word.
+pub fn test_run(g: &mut guest_layout::testing::FakeGuest, runs: bool) {
+    const BLOCK: u32 = 0x0059_2000;
+    g.map(RUN_BLOCK & !0xfff, 0x1000).map(BLOCK, 0x2000);
+    g.put_u8(RUN_ENABLED, u8::from(runs)).put_u8(RUN_HELD, 0).put_u32(RUN_BLOCK, BLOCK);
+    g.put_u8(BLOCK + 0x1120, 1).put_u16(BLOCK + 2, 0).put_u32(TEST_NETWORK + 0x18, 4);
 }
 
 /// Where [`test_globals`] puts the network block.
@@ -403,6 +439,41 @@ mod tests {
         g.put_u32(R, 1).put_u8(NET + MISMATCH, 1);
         mismatch(&mut g, R).unwrap();
         assert_eq!(g.u8(NET + MISMATCH), Ok(1));
+    }
+
+    /// The run gate takes the first failing test, in the lifted order.
+    #[test]
+    fn the_run_gate_needs_every_condition() {
+        const BLOCK: u32 = 0x0066_2000;
+        let open = || {
+            let mut g = guest(4);
+            g.map(RUN_ENABLED & !0xfff, 0x1000).map(RUN_BLOCK & !0xfff, 0x1000).map(BLOCK, 0x2000);
+            g.put_u32(NETWORK, NET).put_u32(NET + 0x18, 4).put_u8(RUN_ENABLED, 1).put_u8(RUN_HELD, 0);
+            g.put_u32(RUN_BLOCK, BLOCK).put_u8(BLOCK + 0x1120, 1).put_u16(BLOCK + 2, 0);
+            g
+        };
+        assert_eq!(run_gate(&open()), Ok(true));
+        let mut g = open();
+        g.put_u8(RUN_ENABLED, 0);
+        assert_eq!(run_gate(&g), Ok(false));
+        let mut g = open();
+        g.put_u32(RUN_BLOCK, 0);
+        assert_eq!(run_gate(&g), Ok(false));
+        let mut g = open();
+        g.put_u8(BLOCK + 0x1120, 0);
+        assert_eq!(run_gate(&g), Ok(false));
+        let mut g = open();
+        g.put_u16(BLOCK + 2, 0xffff);
+        assert_eq!(run_gate(&g), Ok(false));
+        let mut g = open();
+        g.put_u16(BLOCK + 2, 0xfffe);
+        assert_eq!(run_gate(&g), Ok(true), "only a word of 0xffff stops it");
+        let mut g = open();
+        g.put_u8(RUN_HELD, 1);
+        assert_eq!(run_gate(&g), Ok(false));
+        let mut g = open();
+        g.put_u32(NET + 0x18, 3);
+        assert_eq!(run_gate(&g), Ok(false));
     }
 
     /// The edit point is the apply's own entry, so the hooks keep their point.
