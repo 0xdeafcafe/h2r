@@ -1064,7 +1064,7 @@ const REGION: u32 = PANES_AT + PANES * PANE_LEN;
 /// its description block.
 pub const PANE_LANGUAGE_RET: u32 = 0x002c_9beb;
 /// The language's cache (`0x11cae0` fills it; -1 before).
-const LANGUAGE: u32 = 0x0047_ff38;
+pub(crate) const LANGUAGE: u32 = 0x0047_ff38;
 /// A slot has a description a language (`0x24c..0xb4c`).
 const LANGUAGES: u32 = 9;
 const SLOT_DESC: u32 = tags::ui_levels::MP_DESC as u32;

@@ -157,3 +157,273 @@ fn a_memory_fault_in_a_query_is_reported_at_the_segment_end() {
     assert_eq!(e.object_from_name(1), 0);
     assert!(e.finish(()).is_err());
 }
+
+// The Rust builtin bodies over invented memory. Each is checked against its
+// lifted evaluator in `sim_bridge::sim_native::hs_builtin_differential`.
+
+const PLAYER_POOL: u32 = 0x0064_0000;
+const PLAYER_BITS: u32 = 0x0064_0800;
+const PLAYER_DATA: u32 = 0x0064_1000;
+
+fn builtin(g: &mut FakeGuest, evaluate: u32, arguments: &[Cell]) -> Cell {
+    let body = builtins::lookup(evaluate).expect("a Rust body");
+    let call = EngineCall {
+        index: 0,
+        name: None,
+        evaluate,
+        return_type: HsType::VOID,
+        parameters: &[],
+        arguments,
+        thread: 0,
+    };
+    body(g, &call).expect("no fault")
+}
+
+#[test]
+fn list_get_and_list_count_walk_the_chain_from_its_head() {
+    let mut g = guest();
+    let list = engine(&mut g).object_list_new(&[10, 20, 30]);
+    // The head is the last object put on.
+    for (index, want) in [(0, 30), (1, 20), (2, 10), (3, u32::MAX), (9, u32::MAX), (-4i16, 30)] {
+        let got = builtin(&mut g, 0x002a_1010, &[Cell(list), Cell(index as u16 as u32)]);
+        assert_eq!(got, Cell(want), "index {index}");
+    }
+    assert_eq!(builtin(&mut g, 0x002a_1060, &[Cell(list)]), Cell(3));
+    assert_eq!(builtin(&mut g, 0x002a_1010, &[Cell(u32::MAX), Cell(0)]), Cell(u32::MAX));
+    assert_eq!(builtin(&mut g, 0x002a_1010, &[Cell(u32::MAX), Cell(2)]), Cell(u32::MAX));
+    assert_eq!(builtin(&mut g, 0x002a_1060, &[Cell(u32::MAX)]), Cell(0));
+}
+
+#[test]
+fn players_lists_the_units_of_the_players_that_have_one() {
+    let mut g = guest();
+    pool(&mut g, PLAYER_POOL, PLAYER_BITS, PLAYER_DATA, 0x21c, 3);
+    g.put_u32(crate::players_phases::PLAYERS, PLAYER_POOL);
+    for (slot, unit) in [(0u32, 0x8000_0000u32), (1, u32::MAX), (2, 0x8001_0001)] {
+        g.put_u32(PLAYER_DATA + 0x21c * slot + crate::players_phases::UNIT, unit);
+    }
+    let list = builtin(&mut g, 0x002a_0d10, &[]);
+    assert_eq!(builtin(&mut g, 0x002a_1060, &[list]), Cell(2));
+    assert_eq!(builtin(&mut g, 0x002a_1010, &[list, Cell(0)]), Cell(0x8001_0001));
+    assert_eq!(builtin(&mut g, 0x002a_1010, &[list, Cell(1)]), Cell(0x8000_0000));
+}
+
+#[test]
+fn health_and_shield_read_the_body_unless_dead_or_missing() {
+    let mut g = guest();
+    g.map(0x0045_d000, 0x1000).put_u32(0x0045_dbcc, 0x3f80_0000);
+    g.put_u32(BODIES + 0xec, 0x3f40_0000).put_u32(BODIES + 0xf0, 0x3e80_0000);
+    g.put_u32(BODIES + 0x200 + 0xec, 0x4000_0000).put_u8(BODIES + 0x200 + 0x10a, 4);
+    let object = |h: u32| [Cell(h)];
+    assert_eq!(builtin(&mut g, 0x002a_1a20, &object(0x8000_0000)), Cell(0x3f40_0000));
+    assert_eq!(builtin(&mut g, 0x002a_1a90, &object(0x8000_0000)), Cell(0x3e80_0000));
+    assert_eq!(builtin(&mut g, 0x002a_1a20, &object(0x8001_0001)), Cell(0), "flag bit 2 answers zero");
+    assert_eq!(builtin(&mut g, 0x002a_1a20, &object(u32::MAX)), Cell(0x3f80_0000));
+    assert_eq!(builtin(&mut g, 0x002a_1a20, &object(0x7fff_0000)), Cell(0x3f80_0000), "the wrong salt");
+}
+
+#[test]
+fn device_position_reads_by_index_alone() {
+    let mut g = guest();
+    g.put_u32(BODIES + 0x200 + 0x140, 0x3f00_0000);
+    assert_eq!(builtin(&mut g, 0x002a_4850, &[Cell(0x1234_0001)]), Cell(0x3f00_0000));
+    assert_eq!(builtin(&mut g, 0x002a_4850, &[Cell(u32::MAX)]), Cell(0));
+}
+
+#[test]
+fn a_unit_is_in_a_vehicle_when_its_seat_word_is_not_minus_one() {
+    let mut g = guest();
+    g.put_u16(BODIES + 0x1fc, 0xffff).put_u16(BODIES + 0x200 + 0x1fc, 2);
+    assert_eq!(builtin(&mut g, 0x002a_3ce0, &[Cell(0x8000_0000)]), Cell(0));
+    assert_eq!(builtin(&mut g, 0x002a_3ce0, &[Cell(0x8001_0001)]), Cell(1));
+    assert_eq!(builtin(&mut g, 0x002a_3ce0, &[Cell(u32::MAX)]), Cell(0));
+}
+
+#[test]
+fn the_game_queries_read_the_game_globals() {
+    let mut g = guest();
+    g.map(0x0046_8000, 0x1000).put_u16(0x0046_86c4, 5);
+    assert_eq!(builtin(&mut g, 0x002a_95c0, &[]), Cell(5));
+    for (mode, held, want_difficulty, want_coop) in [(1u32, 3u16, 3u32, 1u32), (1, 0, 1, 1), (2, 3, 1, 0)] {
+        g.put_u32(GAME + 8, mode).put_u16(GAME + 0x132, held).put_u8(GAME + 0x134, 1);
+        assert_eq!(builtin(&mut g, 0x002a_8d30, &[]), Cell(want_difficulty), "mode {mode} held {held}");
+        assert_eq!(builtin(&mut g, 0x002a_9a30, &[]), Cell(want_coop), "mode {mode}");
+    }
+    g.put_u32(GAME + 8, 1).put_u8(GAME + 0x134, 0);
+    assert_eq!(builtin(&mut g, 0x002a_9a30, &[]), Cell(0));
+}
+
+#[test]
+fn the_engine_answers_a_ported_builtin_in_its_segment_and_parks_the_rest() {
+    let mut g = guest();
+    g.map(0x0046_8000, 0x1000).put_u16(0x0046_86c4, 9);
+    let mut e = engine(&mut g);
+    let call = |evaluate| EngineCall {
+        index: 0,
+        name: None,
+        evaluate,
+        return_type: HsType::SHORT,
+        parameters: &[],
+        arguments: &[],
+        thread: 0,
+    };
+    assert_eq!(e.call(call(0x002a_95c0)), Ok(Cell(9)));
+    assert_eq!(e.call(call(0x002a_0000)), Err(EngineError::Pending));
+}
+
+// The volume-test fixture: a scenario block of trigger volumes, the
+// object-name table, the tag-instance table, object 0's definition and
+// model (two markers, `BEEF` and `CAFE`), and its node matrices. Object 0
+// stands at (10,10,10) with node 0 scaled 2 at the origin and node 1 at
+// unit scale at (5,5,5); object 1 at (100,100,100).
+
+const SCENARIO_BLOCK: u32 = 0x0052_6000;
+const VOLUME_BLOCK: u32 = 0x0052_7000;
+const TAG_INSTANCE: u32 = 0x0052_8000;
+const MARKER_BLOCK: u32 = 0x0052_9000;
+const NODE_MATRIX_BLOCK: u32 = 0x0063_7000;
+const BEEF: u32 = 0x0000_beef;
+const CAFE: u32 = 0x0000_cafe;
+
+fn put3(g: &mut FakeGuest, at: u32, v: [f32; 3]) {
+    g.put_u32(at, v[0].to_bits())
+        .put_u32(at + 4, v[1].to_bits())
+        .put_u32(at + 8, v[2].to_bits());
+}
+
+fn node_matrix(g: &mut FakeGuest, at: u32, scale: f32, position: [f32; 3]) {
+    g.put_u32(at, scale.to_bits());
+    put3(g, at + 0x4, [1.0, 0.0, 0.0]);
+    put3(g, at + 0x10, [0.0, 1.0, 0.0]);
+    put3(g, at + 0x1c, [0.0, 0.0, 1.0]);
+    put3(g, at + 0x28, position);
+}
+
+fn volume(
+    g: &mut FakeGuest,
+    index: u32,
+    name: i16,
+    marker: u32,
+    center: [f32; 3],
+    extents: [f32; 3],
+) {
+    let at = VOLUME_BLOCK + index * 0x44;
+    g.put_u16(at + 4, name as u16).put_u32(at + 8, marker);
+    put3(g, at + 0xc, [1.0, 0.0, 0.0]);
+    put3(g, at + 0x18, [0.0, 0.0, 1.0]);
+    put3(g, at + 0x24, center);
+    put3(g, at + 0x30, extents);
+}
+
+/// The volumes: 0 static holding (10,10,10); 1 static holding nothing;
+/// 2 attached to object 0 at `BEEF` (scale 2); 3 with an unknown marker;
+/// 4 whose name has no object; 5 whose name is out of range; 6 attached
+/// at `CAFE` (unit scale); 7 with a negative name.
+fn volumes(g: &mut FakeGuest) {
+    g.map(SCENARIO_BLOCK, 0x1000)
+        .map(VOLUME_BLOCK, 0x1000)
+        .map(TAG_INSTANCE, 0x1000)
+        .map(MARKER_BLOCK, 0x1000)
+        .map(NODE_MATRIX_BLOCK, 0x1000);
+    g.put_u32(0x004e_0350, SCENARIO_BLOCK)
+        .put_u32(SCENARIO_BLOCK + 0x10c, VOLUME_BLOCK);
+    g.put_u32(NAMES, 0x8000_0000).put_u32(NAMES + 4, u32::MAX);
+    g.put_u32(0x004e_3b44, TAG_INSTANCE);
+    g.put_u32(TAG_INSTANCE + 8, TAG_INSTANCE + 0x100)
+        .put_u32(TAG_INSTANCE + 0x18, TAG_INSTANCE + 0x200);
+    g.put_u32(TAG_INSTANCE + 0x100 + 0x38, 0x8000_0001);
+    g.put_u32(TAG_INSTANCE + 0x200 + 0x78, 2)
+        .put_u32(TAG_INSTANCE + 0x200 + 0x7c, MARKER_BLOCK);
+    g.put_u32(MARKER_BLOCK, BEEF)
+        .put_u32(MARKER_BLOCK + 0x5c, CAFE);
+    g.put_u32(BODIES, 0x8000_0000)
+        .put_u16(BODIES + 0x116, 0x7000);
+    node_matrix(g, NODE_MATRIX_BLOCK, 2.0, [0.0, 0.0, 0.0]);
+    node_matrix(g, NODE_MATRIX_BLOCK + 0x34, 1.0, [5.0, 5.0, 5.0]);
+    put3(g, BODIES + 0x30, [10.0, 10.0, 10.0]);
+    put3(g, BODIES + 0x200 + 0x30, [100.0, 100.0, 100.0]);
+    volume(g, 0, -1, 0, [0.0, 0.0, 0.0], [100.0, 100.0, 100.0]);
+    volume(g, 1, -1, 0, [5.0, 5.0, 5.0], [3.0, 3.0, 3.0]);
+    volume(g, 2, 0, BEEF, [1.0, 1.0, 1.0], [30.0, 30.0, 30.0]);
+    volume(g, 3, 0, 0x1234, [1.0, 1.0, 1.0], [30.0, 30.0, 30.0]);
+    volume(g, 4, 1, 0, [1.0, 1.0, 1.0], [30.0, 30.0, 30.0]);
+    volume(g, 5, 0x300, 0, [1.0, 1.0, 1.0], [30.0, 30.0, 30.0]);
+    volume(g, 6, 0, CAFE, [1.0, 1.0, 1.0], [8.0, 8.0, 8.0]);
+    volume(g, 7, -2, 0, [1.0, 1.0, 1.0], [30.0, 30.0, 30.0]);
+}
+
+#[test]
+fn volume_test_object_reads_the_volumes_world_matrix() {
+    let mut g = guest();
+    volumes(&mut g);
+    let test = |g: &mut FakeGuest, v: i16, object: u32| {
+        builtin(g, 0x002a_0e40, &[Cell(v as u16 as u32), Cell(object)])
+    };
+    assert_eq!(test(&mut g, 0, 0x8000_0000), Cell(1), "the static volume holds it");
+    assert_eq!(test(&mut g, 0, 0x8001_0001), Cell(0), "object 1 is outside");
+    assert_eq!(test(&mut g, 1, 0x8000_0000), Cell(0), "past the extents");
+    assert_eq!(test(&mut g, 2, 0x8000_0000), Cell(1), "the scale-2 node divides");
+    assert_eq!(test(&mut g, 6, 0x8000_0000), Cell(1), "the unit-scale node does not");
+    assert_eq!(test(&mut g, 3, 0x8000_0000), Cell(0), "no such marker");
+    assert_eq!(test(&mut g, 4, 0x8000_0000), Cell(0), "no object for the name");
+    assert_eq!(test(&mut g, 5, 0x8000_0000), Cell(0), "the name is out of range");
+    assert_eq!(test(&mut g, 7, 0x8000_0000), Cell(0), "a negative name");
+    assert_eq!(test(&mut g, 0, u32::MAX), Cell(0), "no object");
+    assert_eq!(test(&mut g, 0, 0x1234_0000), Cell(1), "the index alone names it");
+}
+
+#[test]
+fn volume_test_objects_and_objects_all_walk_the_list() {
+    let mut g = guest();
+    volumes(&mut g);
+    let list = engine(&mut g).object_list_new(&[0x8000_0000, 0x8001_0001]);
+    for (v, any, all) in [(0u16, 1u32, 0u32), (1, 0, 0), (2, 1, 0), (3, 0, 0), (6, 1, 0)] {
+        let args = [Cell(v as u32), Cell(list)];
+        assert_eq!(builtin(&mut g, 0x002a_0ec0, &args), Cell(any), "any, volume {v}");
+        assert_eq!(builtin(&mut g, 0x002a_0f20, &args), Cell(all), "all, volume {v}");
+    }
+    let empty = engine(&mut g).object_list_new(&[]);
+    for none in [empty, u32::MAX] {
+        let args = [Cell(0), Cell(none)];
+        assert_eq!(builtin(&mut g, 0x002a_0ec0, &args), Cell(0), "any over nothing");
+        assert_eq!(builtin(&mut g, 0x002a_0f20, &args), Cell(1), "all over nothing");
+    }
+}
+
+/// Object 0 stands at the origin; object 1 rides it at node 1 (scaled 2
+/// at (5,5,5)), its local position (1,1,1) — so at (7,7,7).
+fn positions(g: &mut FakeGuest) {
+    const RIDER_MATRICES: u32 = 0x0063_6000;
+    g.map(0x0044_a000, 0x1000)
+        .put_u32(0x0044_aed4, f32::MAX.to_bits());
+    g.map(0x0045_d000, 0x1000)
+        .put_u32(0x0045_dbcc, (-1.0f32).to_bits());
+    g.map(RIDER_MATRICES, 0x1000);
+    g.put_u32(BODIES + 0x14, u32::MAX);
+    put3(g, BODIES + 0x64, [0.0, 0.0, 0.0]);
+    g.put_u32(BODIES + 0x200 + 0x14, 0x8000_0000);
+    g.put_u8(BODIES + 0x200 + 0x18, 1);
+    put3(g, BODIES + 0x200 + 0x64, [1.0, 1.0, 1.0]);
+    g.put_u16(BODIES + 0x116, (RIDER_MATRICES - BODIES) as u16);
+    node_matrix(g, RIDER_MATRICES, 1.0, [0.0, 0.0, 0.0]);
+    node_matrix(g, RIDER_MATRICES + 0x34, 2.0, [5.0, 5.0, 5.0]);
+}
+
+#[test]
+fn objects_distance_takes_the_closest_list_object() {
+    let mut g = guest();
+    positions(&mut g);
+    let both = engine(&mut g).object_list_new(&[0x8000_0000, 0x8001_0001]);
+    let origin = engine(&mut g).object_list_new(&[0x8000_0000]);
+    let want = ((49.0f64 + 49.0) + 49.0).sqrt() as f32;
+    let distance = |g: &mut FakeGuest, list: u32, object: u32| {
+        builtin(g, 0x002a_2820, &[Cell(list), Cell(object)])
+    };
+    assert_eq!(distance(&mut g, both, 0x8001_0001), Cell(0), "itself in the list");
+    assert_eq!(distance(&mut g, origin, 0x8001_0001), Cell(want.to_bits()), "the parented one");
+    assert_eq!(distance(&mut g, origin, 0x8000_0000), Cell(0), "the same object");
+    let empty = engine(&mut g).object_list_new(&[]);
+    assert_eq!(distance(&mut g, empty, 0x8000_0000), Cell((-1.0f32).to_bits()), "nothing in the list");
+    assert_eq!(distance(&mut g, u32::MAX, 0x8000_0000), Cell((-1.0f32).to_bits()), "no list");
+    assert_eq!(distance(&mut g, origin, u32::MAX), Cell((-1.0f32).to_bits()), "no object");
+}

@@ -224,15 +224,14 @@ pub async fn animation_state<H: AnimHost>(h: &mut H, unit: Datum, request: u32) 
         }
         let f = first.flags_b(rc);
         if f & 0x4000 != 0 && f & 2 != 0 {
-            let rc = rw(h, unit);
-            first.set_flags_a(rc, 0);
+            // `111883` clears the frame's change latch, not the channel's
+            // flag byte: no body write on this break.
             break 'run;
         }
         if f & 0x4000 != 0 && rc.body_u8(lim + 1) & 1 == 0 {
             let rc = rw(h, unit);
             let v = rc.body_u16(ab + block::FLAGS) | 1;
             rc.set_body_u16(ab + block::FLAGS, v);
-            first.set_flags_a(rc, 0);
             break 'run;
         }
 

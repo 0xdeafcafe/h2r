@@ -2,7 +2,7 @@
 use hooks::{BuildError, Builder, Feature, Manifest, SnapshotPolicy};
 use guest_layout::points;
 use engine::sim_physics::PORTS;
-use runtime::{CpuAbi, ExecCtx, Guest, GuestFault, Inline, TransferAbi};
+use runtime::{CpuAbi, ExecCtx, GuestFault, Inline, TransferAbi};
 
 /// The contact commit's one resume: the return from its world listener
 /// walk.
@@ -41,30 +41,37 @@ impl Feature for NativePhysics {
             // oracle there, and is the implementation everywhere else.
             let installed = !crate::sim_native::owns_anim(port.point.base)
                 && !crate::sim_objects::owns(port.point.base);
-            crate::shadow::register(port.name, crate::shadow::SIM_PHYSICS, port.point, installed);
             if installed {
-                b.raw().implement(port.point, port.name, move |cpu, ctx, pc| {
-                    let resume = pc != port.point.base && port.resumes.contains(&pc);
-                    if pc != port.point.base && !resume {
-                        return original(cpu, ctx, pc, resume);
-                    }
-                    let mut mem = ctx.memory();
-                    // Outside the float environment the port assumes: counted,
-                    // and the port still answers.
-                    if !engine::sim_physics::supported(port, cpu, &mem) {
-                        count_outside(port.name);
-                    }
-                    // Entries and resumes alike: each segment is checked from
-                    // the state it starts in.
-                    crate::shadow::run(port.name, cpu, &mut mem, pc, &mut |cpu: &mut CpuAbi, mem: &mut Guest| {
-                        port.invoke(cpu, mem, pc)
+                b.raw()
+                    .implement(port.point, port.name, move |cpu, ctx, pc| {
+                        assert_eq!(pc, port.point.base, "{}", port.name);
+                        standalone(port, cpu, ctx, pc)
                     })
-                }).resumes(port.resumes).generated_resumes(port.generated_sites).context_only();
+                    .context_only()
+                    .replaces_guest();
             }
         }
         install_physics(b);
         Ok(())
     }
+}
+
+fn standalone(
+    port: &'static engine::sim_physics::Port,
+    cpu: &mut CpuAbi,
+    ctx: &mut ExecCtx,
+    pc: u32,
+) -> Result<TransferAbi, GuestFault> {
+    let transfer = {
+        let mut mem = ctx.memory();
+        if !engine::sim_physics::supported(port, cpu, &mem) {
+            count_outside(port.name);
+        }
+        port.invoke(cpu, &mut mem, pc)?
+    };
+    crate::port_callout::finish(cpu, ctx, transfer, port.resumes, port.name, move |cpu, ctx, site| {
+        standalone(port, cpu, ctx, site)
+    })
 }
 
 /// Calls each standalone port ran outside its float environment, by label.
@@ -381,6 +388,10 @@ mod tests {
             let installed = plan.chains.get(&port.point.base).and_then(|c| c.implement.as_ref());
             let free = port.point.base == points::FIRST_PERSON_POSE_UPDATE.base;
             assert_eq!(installed.map(|h| h.label), free.then_some(port.name), "{}", port.name);
+            if let Some(hook) = installed {
+                assert!(hook.replaces_guest());
+                assert!(hook.continuation_sites().0.is_empty());
+            }
         }
         for port in PHYSICS_PORTS.iter().chain([&engine::sim_physics::ISLAND_INTEGRATE]) {
             let chain = &plan.chains[&port.point.base];

@@ -560,7 +560,7 @@ fn pose_fold(g: &mut Guest, at_call: &[u32; 8], sp: u32, target: u32) {
         0xf06e0 => vec![stack(0), stack(1), stack(3), stack(4), stack(5), stack(6)],
         0x1cb9d0 => vec![at_call[0], at_call[2], at_call[7], stack(0)],
         0x1cc1a0 => vec![at_call[0], at_call[2]],
-        0x1c6470 => vec![at_call[2], stack(0), stack(1), stack(2), stack(3), stack(4)],
+        0x1c6470 => vec![at_call[1], at_call[2], stack(0), stack(1), stack(2), stack(3), stack(4)],
         0x1dceb0 => vec![at_call[2]],
         0x1daea0 => vec![at_call[2], stack(0)],
         0x1c7100 => {
@@ -989,6 +989,20 @@ fn transcripts_in(point: &points::Point, cases: u32, table: &Table, mxcsr: Optio
         ::sim_objects::events::clear();
         let fused = h.run(cpu, g, &|_| true);
         check(&format!("{} case {case} fused", point.name), &reference, &fused);
+        for call in &fused.callouts {
+            let Some((owner, sim_objects::Role::Site)) = table.at(call.resume) else { continue };
+            if call.kind == abi::CALL && [
+                points::OBJECTS_PRE_PHYSICS.base,
+                points::OBJECTS_POST_PHYSICS.base,
+                points::OBJECT_NODE_MATRICES.base,
+                points::OBJECT_FUNCTION_VALUE.base,
+                points::UNIT_CLAMP_DIRECTION.base,
+            ].contains(&owner.point.base) {
+                let declared = sim_objects::GUEST_CALL_LISTS.iter().any(|(_, calls)| calls.contains(&call.target))
+                    || engine::sim_physics::OBJECT_GUEST_CALL_LISTS.iter().any(|calls| calls.contains(&call.target));
+                assert!(declared, "{}: undeclared callout {:#x} at {:#x}", owner.point.name, call.target, call.resume);
+            }
+        }
         if point.base == points::OBJECTS_FINALIZE.base && table.owns(point.base) {
             // One `ObjectDeleted` per object finalize deletes, recorded by
             // the body before `b83b0`: the `b9ce0` calls of the shallowest
@@ -4512,6 +4526,7 @@ impl ::sim_objects::vehicle_pose::PoseHost for TypedVehicle<'_> {
         &mut self,
         body: &mut ::sim_objects::ObjectRecord,
         slot: ::sim_objects::vehicle_pose::Slot,
+        graph_datum: u32,
         animation: u32,
     ) -> bool {
         use ::sim_objects::vehicle_pose::Slot;
@@ -4519,7 +4534,7 @@ impl ::sim_objects::vehicle_pose::PoseHost for TypedVehicle<'_> {
         self.al(
             body,
             0x1c6470,
-            [Some(record), None, Some(0), None, None, None],
+            [Some(record), Some(graph_datum), Some(0), None, None, None],
             &[animation, u32::MAX, u32::MAX, u32::MAX, u32::MAX],
         )
     }

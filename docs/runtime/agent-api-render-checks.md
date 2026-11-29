@@ -147,7 +147,12 @@ h2 agent render.parity '{"arm": true}'
   Tests: `private_captures_draw_the_same_pinned_scene_with_each_requested_mode`
   and `retained_stage_uses_the_current_private_attachments_on_every_draw`.
 
-  Without `lighting`, the frame is taken for game tick `tick` (as `at.tick`
+  Before the first game tick, `render.capture {}` takes the next sealed
+  present, including a campaign loading frame. Empty swaps pass over the
+  request. The reply gives the present number and a tick of zero if the
+  game has yet to tick. The PNG is `frames/capture-<pid>-<seq>-boot.png`.
+
+  Once the game ticks, without `lighting`, the frame is taken for game tick `tick` (as `at.tick`
   counts it; default the next one, at most 240 ahead). The frame of a
   tick is the present that follows it: the first present after the tick
   has ended. `tick` in the answer is the last tick that ended before that
@@ -168,8 +173,7 @@ h2 agent render.parity '{"arm": true}'
   | `h2 serve`, `h2 run` with `H2_BOOT_GFX=<dir>` | yes, on a headless GPU (`H2_BOOT_GFX_EVERY=never` writes no other PNGs) |
   | `h2 serve`, `h2 run` without it, light hosts, sim mode | `UNAVAILABLE`: no renderer |
 
-  The capture answers `UNAVAILABLE` when its present sealed no frame (a
-  loading screen's present) or when the display-paced mailbox replaced
+  The capture answers `UNAVAILABLE` when its selected tick's present sealed no frame or when the display-paced mailbox replaced
   the frame before the frame owner drew it; ask again.
 
   With `pass`, the frame recorder (`render.frame`) is armed at the end of the tick
@@ -182,14 +186,15 @@ h2 agent render.parity '{"arm": true}'
   paused game holds it. A new `render.capture` replaces one still waiting,
   which answers `INTERRUPTED`.
 
-  Unasked, the cost is one relaxed load per tick, per present and per
-  sealed frame, and no readback. Capture does not wait for unresident
-  scene content (framescene.md 9.2).
+  A capture reads back only its selected frame. Capture does not wait for
+  unresident scene content (framescene.md 9.2).
+
   For a Live gallery capture, pass the capture session's `game_id` after
   selecting a spawn view. The method waits for a whole frame that draws
   that view at or after the requested tick. The result includes
   `source: {game_id, map_id, map, camera, digest}`. The game resolves the
   draw's cache alias to the installed package's full `MapId` and base map name.
+
   `camera` gives the world-space `position`, `forward` and `up` the renderer
   uses. `digest` is the SHA-256 of the exact PNG the display writer saves.
   The Live CLI adds the capture permit when it submits the image.
@@ -292,6 +297,7 @@ h2 agent render.parity '{"arm": true}'
   `scene_layer_remainder`, `scene_layers_unread` (layer draws whose list
   did not read). The grid producer reports
   `scene_decorator_grid_compared`, `_differ` and `_native`.
+
   The decorator stage reports
   `scene_decorator_views`, `scene_decorator_views_native`,
   `scene_decorator_items_skipped`, `scene_decorator_draws_unready`,

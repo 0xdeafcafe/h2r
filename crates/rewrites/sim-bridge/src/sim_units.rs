@@ -477,6 +477,21 @@ impl UnitHost for UnitCalls {
         let data = self.tag_data(def);
         [0x1d4, 0x1d8, 0x1dc, 0x1e0].map(|o| self.f32_at(data.wrapping_add(o)))
     }
+    fn node_matrix(&self, parent: Datum, node: i8) -> [f32; 9] {
+        // `c4ac2`'s `movsx` sums leave the parent's body, so the floats
+        // come from the guest at the address retail computes.
+        let p = self
+            .table
+            .at_slot_of(parent.raw())
+            .unwrap_or_else(|| panic!("unit_update::control: handle {:08x} names no live object", parent.raw()))
+            .1;
+        let at = p
+            .body_addr
+            .wrapping_add(i32::from(p.field(ObjectCore::NODES_OFFSET)) as u32)
+            .wrapping_add((i32::from(node) * 0x34) as u32)
+            .wrapping_add(4);
+        (0..9).map(|k| self.f32_at(at.wrapping_add(4 * k))).collect::<Vec<_>>().try_into().expect("nine")
+    }
     fn game_time(&self) -> u32 {
         self.u32_at(self.u32_at(TIME).wrapping_add(8))
     }
@@ -529,7 +544,7 @@ impl UnitHost for UnitCalls {
     }
     async fn light_state(&mut self, unit: Datum, state: u16) {
         let body = self.body(unit);
-        self.callout("unit state c5890", GuestCall::new(LIGHT_STATE).eax(u32::from(state)).edi(body)).await;
+        self.callout("unit state c5890", light_state_call(unit, state, body)).await;
     }
     async fn camo_set(&mut self, unit: Datum, on: bool) {
         self.callout("unit camouflage c5740", GuestCall::new(CAMO_SET).eax(unit.raw()).args([u32::from(on)])).await;
@@ -797,6 +812,13 @@ pub(crate) fn install(b: &mut Builder) {
         .implement_async(&points::UNIT_MOVEMENT, LABEL, |cx| -> EntryFuture { Box::pin(movement_entry(cx)) })
         .replaces_guest();
     anim::install(b);
+}
+
+/// `c5890`'s registers: its callers (`c50a0`, `c57a0`) hold the unit in
+/// `esi` and its body in `edi`, and it passes both on to `189210`, whose
+/// marker lookup `b8d30` reads `esi` as the object.
+fn light_state_call(unit: Datum, state: u16, body: u32) -> GuestCall {
+    GuestCall::new(LIGHT_STATE).eax(u32::from(state)).esi(unit.raw()).edi(body)
 }
 
 #[cfg(test)]

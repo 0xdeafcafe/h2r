@@ -277,6 +277,16 @@ pub(crate) fn overlay_view(mem: &dyn GuestMemory, rgba: [f32; 4]) {
     });
 }
 
+/// Open the game camera for a scene consumed by the campaign loading draw.
+pub(crate) fn loading_game_view(mem: &dyn GuestMemory, key: ViewKey, camera: Camera) {
+    let clear = crate::view_setup::game_clear(mem)
+        .unwrap_or_else(|why| panic!("one_frame: loading view {} clear colour: {why}", key.view));
+    with_builder(|builder| {
+        set_game_clear(builder, key, clear);
+        builder.open_view(key, camera).expect("one_frame: loading scene is closed");
+    });
+}
+
 /// Open a game view from its Rust-built record and draw the visible BSP
 /// sections. The graph consumes the queued stage at this view's opaque slot.
 pub(crate) fn game_record(mem: &dyn GuestMemory, key: ViewKey, camera: Camera,
@@ -748,6 +758,29 @@ pub fn seal() {
     // The frame's GPU particle systems, published before the frame graph
     // plans this scene's slot 9 (docs/graphics/native-particles.md).
     crate::native_particle_walk::frame_end();
+    publish(true);
+}
+
+/// The residency wait owns the scene between activation and the first game
+/// frame. Its screen-space overlay needs no camera or world state.
+pub(crate) fn begin_loading(mem: &dyn GuestMemory) {
+    with_step(|step| {
+        step.presentation = None;
+        PRESENT_READY.store(false, Ordering::Release);
+        begin_step(step, &Ro(mem));
+    });
+}
+
+pub(crate) fn finish_loading(placed: bool) {
+    if placed {
+        crate::frame_wait::loading_presented();
+        publish(false);
+    } else {
+        with_step(|step| step.builder.discard(Cut::NONE));
+    }
+}
+
+fn publish(with_sim_effects: bool) {
     let sealed = with_step(|step| {
         let id = step.builder.scene()?.id;
         if id.map_epoch != crate::native_map_work::generation() {
@@ -759,7 +792,9 @@ pub fn seal() {
             .map_or(0, |t| tick.wrapping_sub(t).min(u32::from(u8::MAX)) as u8);
         // The visual effect parts the sim made since the last scene
         // (docs/engine/effects-parts.md).
-        let _ = step.builder.push_part_events(sim_effects::scene::take().into_iter().map(part_event));
+        if with_sim_effects {
+            let _ = step.builder.push_part_events(sim_effects::scene::take().into_iter().map(part_event));
+        }
         let scene = step.builder.seal(Stamp {
             published: Some(Instant::now()),
             ticks_run,

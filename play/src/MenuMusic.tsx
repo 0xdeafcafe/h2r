@@ -132,9 +132,17 @@ export function MenuMusic(props: {
         if (files.length) props.open(files);
       }} />
     <button type="button" class="land-music" aria-label="Menu music" aria-pressed={playing()}
-      disabled={props.busy || loading()} title="Play the soundtrack from your Halo 2 mainmenu.map or disc image"
+      disabled={props.busy || loading()} title={label()}
       onKeyDown={e => { if (e.key === "Enter" || e.key === " ") e.stopPropagation(); }}
-      onClick={toggle}>{label()}</button>
+      onClick={toggle}>
+      <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M4 9h4l5-4v14l-5-4H4z" />
+        <Show when={playing()} fallback={<path d="M17 12h4" />}>
+          <path d="M16 9a5 5 0 0 1 0 6m3-9a9 9 0 0 1 0 12" />
+        </Show>
+      </svg>
+      <span>{error() ? "Retry" : loading() ? "Reading…" : "Music"}</span>
+    </button>
     <Show when={error()}><span role="status">{error()}</span></Show>
   </>;
 }

@@ -5,7 +5,6 @@
 use guest_layout::Datum;
 
 use super::{UnitHost, fistp, rec, rec_mut};
-use crate::table::ObjectTable;
 use crate::unit_part::UnitPart;
 use crate::{ObjectCore, ObjectRecord};
 
@@ -32,31 +31,21 @@ fn not_above(a: f32, b: f32) -> bool {
     !(a > b)
 }
 
-/// The float at body offset `at` of `r`; outside the body is a named panic.
-fn body_f32(r: &ObjectRecord, at: i64) -> f32 {
-    let w = usize::try_from(at).ok().and_then(|a| r.body.get(a..a + 4)).unwrap_or_else(|| {
-        panic!("unit_update::control: the node matrix word at body{at:+#x} is outside the {:#x}-byte body", r.body.len())
-    });
-    f32::from_le_bytes(w.try_into().expect("four bytes"))
-}
-
 /// The unit's forward vector, turned by the matrix of the parent's node
 /// it rides (or as it is with no parent).
-fn parent_facing(t: &ObjectTable, unit: u32) -> [f32; 3] {
-    let r = rec(t, "control", unit);
+fn parent_facing<H: UnitHost>(h: &H, unit: u32) -> [f32; 3] {
+    let r = rec(h.table(), "control", unit);
     let parent = r.field(ObjectCore::PARENT);
     let [x, y, z] = r.field(ObjectCore::FORWARD);
     if parent.is_none() {
         return [x, y, z];
     }
-    let node = i64::from(r.field(ObjectCore::PARENT_NODE));
-    let p = rec(t, "control", parent.raw());
-    let m = i64::from(p.field(ObjectCore::NODES_OFFSET)) + node * 0x34;
-    let f = |k: i64| body_f32(p, m + k);
+    let node = r.field(ObjectCore::PARENT_NODE);
+    let m = h.node_matrix(parent, node);
     [
-        f(0x1c) * z + f(0x10) * y + f(4) * x,
-        f(0x20) * z + f(0x14) * y + f(8) * x,
-        f(0x24) * z + f(0x18) * y + f(0xc) * x,
+        m[6] * z + m[3] * y + m[0] * x,
+        m[7] * z + m[4] * y + m[1] * x,
+        m[8] * z + m[5] * y + m[2] * x,
     ]
 }
 
@@ -86,7 +75,7 @@ pub async fn control<H: UnitHost>(h: &mut H, unit: Datum) -> bool {
     } else if flags & KEEPS_FACING != 0 {
         did = true;
     } else {
-        let v = parent_facing(h.table(), u);
+        let v = parent_facing(h, u);
         let a4 = h.vector_a4();
         let r = rec_mut(h.table_mut(), "control", u);
         r.set_unit_field(UnitPart::DESIRED_LOOK, v);

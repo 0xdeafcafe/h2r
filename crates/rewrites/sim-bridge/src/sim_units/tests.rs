@@ -742,3 +742,15 @@ fn the_typed_aim_update_matches_c7840() {
 fn g_ptr(g: &Guest) -> u32 {
     g.u32(0x4687a4).unwrap()
 }
+
+/// `c5890` hands its `esi` to `189210` as the object `b8d30` looks the
+/// marker up on, so the callout must set it to the unit, not leave the
+/// caller's (the 05b_deltatowers fault read through `0x440af4`).
+#[test]
+fn the_light_state_callout_holds_the_unit_in_esi() {
+    let call = light_state_call(Datum(0xe3c8_0159), 5, 0x0061_0400);
+    assert_eq!(
+        (call.target, call.eax, call.esi, call.edi),
+        (0x000c_5890, Some(5), Some(0xe3c8_0159), Some(0x0061_0400))
+    );
+}

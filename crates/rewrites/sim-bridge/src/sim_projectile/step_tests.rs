@@ -341,6 +341,10 @@ fn fake(g: &mut Guest, i: &In, log: &mut Vec<(u32, u32)>) -> Out {
         0x11_d000 => {
             let v = triple(g, i.ecx);
             put_triple(g, i.eax, [v[1], -v[0], v[2] * 0.5 + 1.0]);
+            // `11d000` writes through `eax` and returns without touching
+            // it, so retail's next normalise (`f9b9f`) takes its buffer
+            // from the register the callee leaves.
+            out.eax = i.eax;
             mix(&bits(v))
         }
         0xb_7740 => {

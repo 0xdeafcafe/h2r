@@ -728,6 +728,25 @@ pub fn vertices(corners: &[[f32; 2]; 4], bounds: &[f32; 4], image: &Image) -> [[
     std::array::from_fn(|i| [corners[i][0], corners[i][1], QUAD_DEPTH, QUAD_DEPTH, uv[i][0], uv[i][1]])
 }
 
+/// [`vertices`] for the overlay, whose textures are sampled by normalised
+/// coordinates: a texel-unit image (a linear Xbox texture) gives its
+/// sprite's bounds as they are, which is what the guest's texel
+/// coordinates divide back to.
+pub fn overlay_vertices(corners: &[[f32; 2]; 4], bounds: &[f32; 4], image: &Image) -> [[f32; 6]; 4] {
+    vertices(corners, bounds, &Image { texels: false, ..*image })
+}
+
+/// Texel-unit coordinates of a guest-built quad (`vertices`' rule) back to
+/// the normalised ones the overlay samples with: `uv` divided by the
+/// image's size when the image asks for texels, untouched otherwise.
+pub fn normalise_uv(uv: [f32; 2], image: &Image) -> [f32; 2] {
+    if image.texels && image.width > 0 && image.height > 0 {
+        [uv[0] / f32::from(image.width), uv[1] / f32::from(image.height)]
+    } else {
+        uv
+    }
+}
+
 /// A screen-effect widget's call of `0x0002d140`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ScreenDraw {

@@ -34,6 +34,9 @@
 //! a view of it ([`hs_guest::mirror`], [`sync_globals`]).
 
 mod ai;
+mod builtins;
+
+pub use builtins::{Body as BuiltinBody, TABLE as RUST_BUILTINS, lookup as rust_builtin};
 
 use crate::hs_guest;
 use crate::hs_object_lists::{self, LISTS, NODES};
@@ -85,10 +88,9 @@ const NODE_NEXT: u32 = 8;
 const CODE_END: u32 = 0x0040_0000;
 /// The word holding the address of the empty string.
 const EMPTY_STRING: u32 = 0x0047_0010;
-/// The conversation dispose the console path runs after it loaded the map.
-const CONVERSATION_DISPOSE: u32 = 0x0020_9290;
-
-pub const GUEST_CALLS: &[u32] = &[points::HS_NEW_MAP.base, CONVERSATION_DISPOSE];
+/// The new-map entry: the console path goes back through the guest's entry
+/// so every hook on the point runs.
+pub const GUEST_CALLS: &[u32] = &[points::HS_NEW_MAP.base];
 /// The scenario header's string-data address.
 const STRINGS: u32 = 0x1b4;
 
@@ -311,6 +313,25 @@ fn begin(m: &mut dyn GuestMemory) -> Result<bool, MemFault> {
     Ok(game == 0 || m.u8(game.wrapping_add(MODE))? != MODE_NO_SCRIPTS)
 }
 
+/// `0x00209290`, the map's script disposal: the thread pool's flag cleared,
+/// every global cell past the external prefix deleted, scripts off. The VM
+/// is left as it is: the next map initialisation replaces it, and with
+/// scripts off nothing runs it.
+pub fn dispose(m: &mut dyn GuestMemory) -> Result<(), MemFault> {
+    let threads = DatumArray::at(m.u32(THREADS)?);
+    let cells = DatumArray::at(m.u32(GLOBALS)?);
+    m.set_u8(threads.addr.wrapping_add(THREADS_FLAG), 0)?;
+    let mut at = cells.next_index(m, 0)?;
+    while let Some(index) = at {
+        if index as u32 >= EXTERNALS {
+            let salt = cells.salt_at(m, index)?;
+            cells.delete(m, DatumHandle::new(salt, index as u32))?;
+        }
+        at = cells.next_index(m, index + 1)?;
+    }
+    m.set_u8(crate::hs_update::ENABLED, 0)
+}
+
 /// A VM over the loaded map's tables, read from memory. The tables are
 /// leaked, one set per map load.
 fn build(m: &dyn GuestMemory) -> Result<(Vm<'static>, u32), String> {
@@ -508,7 +529,7 @@ pub async fn evaluate_console(cx: &Cx, reserve: u32, expr: u32, inspect: bool) -
         }
     }
     if loaded {
-        cx.call(GuestCall::new(CONVERSATION_DISPOSE).reserve(reserve)).await?;
+        cx.write(|m| dispose(m))?;
     }
     Ok(result)
 }
@@ -770,10 +791,18 @@ impl Engine for GuestEngine<'_> {
     fn random_seed(&mut self) -> &mut u32 {
         &mut self.seed
     }
-    /// Every engine-facing builtin runs its lifted evaluator between
-    /// segments ([`hs_guest`]).
-    fn call(&mut self, _: EngineCall<'_>) -> Result<Cell, EngineError> {
-        Err(EngineError::Pending)
+    /// A builtin with a Rust body ([`builtins`]) answers here, inside the
+    /// segment; every other engine-facing builtin runs its lifted evaluator
+    /// between segments ([`hs_guest`]).
+    fn call(&mut self, call: EngineCall<'_>) -> Result<Cell, EngineError> {
+        let Some(body) = builtins::lookup(call.evaluate) else { return Err(EngineError::Pending) };
+        Ok(match body(&mut *self.m, &call) {
+            Ok(value) => value,
+            Err(fault) => {
+                self.fault.get_or_insert(fault);
+                Cell::ZERO
+            }
+        })
     }
     fn object_type(&mut self, object: u32) -> Option<u8> {
         self.at(|m| match Self::object(m, object)? {

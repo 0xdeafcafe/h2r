@@ -315,13 +315,48 @@ impl Table {
 
     /// `0x125b40`'s body: the events since the last frame to the host in
     /// the table's order, then the scene. Nothing here changes the table.
-    pub fn service(&mut self, tick: u32, ear: Option<sim_sound::feed::Ear>) {
+    pub fn service(&mut self, m: &mut dyn GuestMemory, tick: u32, ear: Option<sim_sound::feed::Ear>) {
+        let sources = self.sounds.sources();
+        let mut gains = Vec::new();
+        // A fixed table supplies its own levels for standalone hosts and tests.
+        if self.levels.is_none() {
+            let master = match super::levels::mix_frame(m) {
+                Ok(master) => master,
+                Err(_) => {
+                    self.ledger.refused_unreadable += 1;
+                    None
+                }
+            };
+            let reader = GuestLevels::new(m);
+            let unreadable = &mut self.ledger.refused_unreadable;
+            let mut gain = |tag, selection, source: &SourceParams, drawn| {
+                master.and_then(|master| match reader.channel_mix(master, tag, selection, source, drawn) {
+                    Ok(db) => Some(db),
+                    Err(_) => {
+                        *unreadable += 1;
+                        None
+                    }
+                })
+            };
+            for (handle, source) in &sources {
+                let sound = self.sounds.get(*handle).expect("source belongs to a live sound");
+                gains.push((*handle, gain(sound.tag, sound.selection, source, sound.gain)));
+            }
+            // A start and a played-out end can arrive in the same batch.
+            for event in &self.outbox {
+                if let TableEvent::Started { handle, tag, selection, source, gain: drawn, .. } = *event {
+                    if self.sounds.get(handle).is_none() {
+                        gains.push((handle, gain(tag, selection, &source, drawn)));
+                    }
+                }
+            }
+        }
         let events = std::mem::take(&mut self.outbox);
         self.ledger.service_events += events.len() as u64;
         for e in &events {
             self.host.event(e);
         }
-        let scene = Scene { tick, ear, sources: self.sounds.sources() };
+        let scene = Scene { tick, ear, sources, gains };
         self.host.frame(&scene);
     }
 
@@ -385,10 +420,10 @@ pub fn set_host(host: Box<dyn TableHost>) {
     lock(&SHARED).set_host(host);
 }
 
-/// The table's sounds playing on the mixer's track streams, for
+/// The table's sounds the mixer plays, for
 /// `audio.voices`.
-pub fn track_voices() -> Vec<sim_sound::feed::TrackVoice> {
-    lock(&SHARED).host.track_voices()
+pub fn feed_voices() -> Vec<sim_sound::feed::FeedVoice> {
+    lock(&SHARED).host.voices()
 }
 
 /// The process table's counters, for `sim.ledger`. Empty with the table
@@ -1042,7 +1077,7 @@ pub async fn run(cx: Cx, table: Shared, entry: &'static Entry) -> EntryResult {
         }
         Body::Service => {
             let (tick, ear) = cx.read(|m| (tick_of(m).unwrap_or(0), super::scene::ear(m).unwrap_or(None)));
-            lock(&table).service(tick, ear);
+            cx.write(|m| lock(&table).service(m, tick, ear));
             Ok(Ret::new(0, 0))
         }
         Body::Prefetch | Body::LoadPump => Ok(Ret::new(0, 0)),

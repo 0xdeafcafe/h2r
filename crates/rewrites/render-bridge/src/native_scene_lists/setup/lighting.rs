@@ -174,13 +174,32 @@ pub fn sample_roots(
     handles: &[u32],
     esp: u32,
 ) -> std::result::Result<(), String> {
+    let (frame, roots, drawn) = sample_targets(&*g, handles).map_err(|why| format!("{why:?}"))?;
+    run_samples(g, cpu, esp, frame, roots)?;
+    // 0x0004bac2: once the setup has drawn an object, its record's last-used
+    // frame is this frame, which the next frame's refresh reads (+0xc: a
+    // record used the frame before blends, an older one copies).
+    for handle in drawn {
+        stamp_used(&mut *g, handle, frame).map_err(|why| format!("{why:?}"))?;
+    }
+    Ok(())
+}
+
+/// The roots' samples (`0x0003dfe0` over each root's record), as
+/// [`sample_roots`] and [`sample_first_person`] make them.
+fn run_samples(
+    g: &mut Guest,
+    cpu: &CpuAbi,
+    esp: u32,
+    frame: u32,
+    roots: Vec<(u32, f32)>,
+) -> std::result::Result<(), String> {
     use engine::render::object_lighting::refresh;
     use engine::sim_lightmap::{self as lightmap, Gap, Store, object};
     let fpu = Fpu {
         mxcsr: cpu.mxcsr,
         x87_control: cpu.x87.control,
     };
-    let (frame, roots, drawn) = sample_targets(&*g, handles).map_err(|why| format!("{why:?}"))?;
     let view = g.i32(VIEW_INDEX).map_err(|f| format!("{f:?}"))?;
     let store = if roots.is_empty() {
         None
@@ -229,13 +248,52 @@ pub fn sample_roots(
             .and_then(|()| refresh::refresh(&mut r, esp, args, pixels.to_bits()));
         record_pass(frame, handle, done.map(|_| ()).map_err(SampleCause::Port));
     }
-    // 0x0004bac2: once the setup has drawn an object, its record's last-used
-    // frame is this frame, which the next frame's refresh reads (+0xc: a
-    // record used the frame before blends, an older one copies).
-    for handle in drawn {
-        stamp_used(&mut *g, handle, frame).map_err(|why| format!("{why:?}"))?;
-    }
     Ok(())
+}
+
+/// The pixel size a first-person sample is taken at: past every period
+/// threshold, so the arms and weapon take the shortest period.
+const FIRST_PERSON_PIXELS: f32 = 1.0e6;
+
+/// The roots the first person's arms and weapon are lit by: each lighting
+/// owner of the pose gather's rows and the owner itself, taken to its
+/// root, that is lit by its own record. The first person's owner is hidden
+/// from its own view, so the view's visible objects never name it
+/// ([`sample_targets`] skips what is suppressed); without this its record
+/// is never sampled and the weapon, which copies its root's sample, is lit
+/// by nothing.
+fn first_person_targets(m: &dyn GuestMemory) -> Result<(u32, Vec<(u32, f32)>)> {
+    let objects = Pool::read(m, ptr(m, OBJECTS)?, 12)?;
+    let owner = m.u32(sections::FIRST_PERSON_OWNER)?;
+    let count = (m.u16(sections::FIRST_PERSON_COUNT)? as i16).max(0) as u32;
+    let mut handles = vec![owner];
+    for i in 0..count.min(sections::MODEL_LIMIT) {
+        handles.push(m.u32(at(
+            sections::FIRST_PERSON_MODELS,
+            i * sections::FIRST_PERSON_STRIDE + 4,
+        )?)?);
+    }
+    let mut roots: Vec<(u32, f32)> = Vec::new();
+    for handle in handles.into_iter().filter(|h| *h != NONE) {
+        let root = lights::root_owner(m, handle)?;
+        let body = objects.body(m, root)?;
+        if m.u8(at(body, 7)?)? & 1 != 0
+            || m.u16(at(body, 0xd0)?)? != u16::MAX
+            || roots.iter().any(|(h, _)| *h == root)
+        {
+            continue;
+        }
+        roots.push((root, FIRST_PERSON_PIXELS));
+    }
+    Ok((m.u32(FRAME)?, roots))
+}
+
+/// The light samples of the first person's lighting roots, before its
+/// setup ([`first_person_targets`]); the frame at `esp` as for
+/// [`sample_roots`]. Nothing to sample is not an error.
+pub fn sample_first_person(g: &mut Guest, cpu: &CpuAbi, esp: u32) -> std::result::Result<(), String> {
+    let (frame, roots) = first_person_targets(&*g).map_err(|why| format!("{why:?}"))?;
+    run_samples(g, cpu, esp, frame, roots)
 }
 
 /// The lighting record the object's body names (`+0xcc`) when that record
@@ -511,6 +569,34 @@ mod tests {
             .put_u32(RECORDS + 4, owner)
             .put_u32(RECORDS + LAST_USED, NONE);
         m
+    }
+
+    /// The first person's owner is hidden from its own view, so the lighting
+    /// roots of its arms and weapon are read from the pose gather's rows and
+    /// the owner, not the view's visible objects.
+    #[test]
+    fn the_first_persons_lighting_root_is_sampled_though_its_view_hides_it() {
+        let mut m = world(HANDLE);
+        m.map(sections::FIRST_PERSON_OWNER, 0x20)
+            .map(FRAME, 4)
+            .put_u32(FRAME, 9)
+            .put_u32(SLOT_BODY + 0x14, NONE)
+            .put_u16(SLOT_BODY + 0xd0, u16::MAX)
+            .put_u32(sections::FIRST_PERSON_OWNER, HANDLE)
+            .put_u16(sections::FIRST_PERSON_COUNT, 0);
+        let want = Ok((9, vec![(HANDLE, FIRST_PERSON_PIXELS)]));
+        assert_eq!(first_person_targets(&m), want);
+        // A row's owner names it too, once, with the owner unset.
+        m.put_u32(sections::FIRST_PERSON_OWNER, NONE)
+            .put_u16(sections::FIRST_PERSON_COUNT, 1)
+            .put_u32(sections::FIRST_PERSON_MODELS + 4, HANDLE);
+        assert_eq!(first_person_targets(&m), want);
+        // A root lit by a BSP light is not sampled (the setup copies it).
+        m.put_u16(SLOT_BODY + 0xd0, 0);
+        assert_eq!(first_person_targets(&m), Ok((9, vec![])));
+        // No first person: nothing.
+        m.put_u16(sections::FIRST_PERSON_COUNT, 0);
+        assert_eq!(first_person_targets(&m), Ok((9, vec![])));
     }
 
     /// `0x0004bac2`: a drawn object's own record is stamped with the

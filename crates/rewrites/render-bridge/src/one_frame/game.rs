@@ -169,6 +169,17 @@ pub(super) fn open_view(mem: &mut dyn GuestMemory, addr: u32, fpu: Fpu, stack: u
     Ok((key, camera))
 }
 
+/// At the head of the scene passes (0x2bd0f), an active loading screen
+/// can take this view without reading any of the world's BSP or objects.
+pub(super) fn loading_view(mem: &mut dyn GuestMemory, key: ViewKey, camera: frame_scene::Camera)
+    -> Result<bool, MemFault> {
+    if !crate::native_hud::loading::active(mem)? || !crate::native_hud::loading::draw(mem)? {
+        return Ok(false);
+    }
+    crate::scene_step::loading_game_view(mem, key, camera);
+    Ok(true)
+}
+
 /// The main gather (0x1320f0) selects this view before walking it. Its
 /// object list holds 0x100 rows (0x132026, 0x134a05); the native gather
 /// keeps those rows in Rust. The start is the pair selected by 0x2b720.
@@ -216,6 +227,12 @@ pub(super) fn sample_lighting(
     let mut g = rt.memory();
     crate::native_scene_lists::sample_roots(&mut g, cpu, objects, esp)
         .unwrap_or_else(|why| panic!("one_frame: object light samples: {why}"));
+    // The first person's owner is hidden from its own view, so the visible
+    // roots above never include it; the arms and weapon are lit by its
+    // sample (`first_person_targets`). A gap: they draw unlit.
+    if let Err(why) = crate::native_scene_lists::sample_first_person(&mut g, cpu, esp) {
+        crate::gap::once(format_args!("one_frame: first-person light samples: {why}"));
+    }
 }
 
 pub(super) fn draw_view(

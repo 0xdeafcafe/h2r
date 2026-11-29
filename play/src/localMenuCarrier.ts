@@ -1,5 +1,6 @@
 import { AdditiveBlending, Group, Mesh, MeshStandardMaterial, RepeatWrapping, Texture, TextureLoader, Vector3 } from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { attenuateLight } from "./menuEffects";
 import { CARRIER_SCALE, carrierPoint } from "./menuFlight";
 
 /** Developer preview of an owner's mainmenu.map export (play/scripts/carrier.py). */
@@ -39,6 +40,10 @@ export async function loadLocalMenuCarrier() {
         };
         continue;
       }
+      material.onBeforeCompile = shader => {
+        shader.fragmentShader = shader.fragmentShader.replace("#include <fog_fragment>", attenuateLight);
+      };
+      material.transparent = true;
       material.blending = AdditiveBlending;
       material.depthWrite = false;
       material.color.set("#8397ec");

@@ -1,5 +1,16 @@
 import * as THREE from "three";
 
+// For additive light, fog attenuates the emitted light, without adding a
+// second layer of fog colour on top of the already fogged sky or rooftops.
+export const attenuateLight = `
+  #ifdef FOG_EXP2
+    float haze = fogDensity * vFogDepth;
+    gl_FragColor.a *= exp(-haze * haze);
+  #elif defined(USE_FOG)
+    gl_FragColor.a *= 1.0 - smoothstep(fogNear, fogFar, vFogDepth);
+  #endif
+`;
+
 /** Airbursts and the volume beneath the carrier, in Amsterdam's metre frame. */
 export function createMenuEffects(scene: THREE.Scene, reducedMotion: boolean) {
   const effects = new THREE.Group();
@@ -7,19 +18,23 @@ export function createMenuEffects(scene: THREE.Scene, reducedMotion: boolean) {
   scene.add(effects);
 
   const liftMaterial = new THREE.ShaderMaterial({
-    uniforms: { time: { value: 0 } },
+    fog: true,
+    uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { time: { value: 0 } }]),
     vertexShader: `
+      #include <fog_pars_vertex>
       varying vec2 st;
       varying vec3 towardEye;
       varying vec3 surfaceNormal;
       void main() {
         st = uv;
-        vec4 positionVS = modelViewMatrix * vec4(position, 1.);
-        towardEye = -positionVS.xyz;
+        vec4 mvPosition = modelViewMatrix * vec4(position, 1.);
+        towardEye = -mvPosition.xyz;
         surfaceNormal = normalMatrix * normal;
-        gl_Position = projectionMatrix * positionVS;
+        gl_Position = projectionMatrix * mvPosition;
+        #include <fog_vertex>
       }`,
     fragmentShader: `
+      #include <fog_pars_fragment>
       uniform float time;
       varying vec2 st;
       varying vec3 towardEye;
@@ -33,6 +48,7 @@ export function createMenuEffects(scene: THREE.Scene, reducedMotion: boolean) {
         float density = mix(.02, .19, base) * pow(chord, .7) * (.88 + .12 * grain);
         gl_FragColor = vec4(.49, .57, .95, density);
         #include <colorspace_fragment>
+        ${attenuateLight}
       }`,
     transparent: true,
     depthWrite: false,
@@ -45,16 +61,20 @@ export function createMenuEffects(scene: THREE.Scene, reducedMotion: boolean) {
   // flares_generic2, the bitmap named by the retail cov_flak particle.
   let flareMasks: readonly THREE.Texture[] = [];
   const sparkMaterial = new THREE.ShaderMaterial({
-    uniforms: { strength: { value: 0 }, flareMask: { value: null as THREE.Texture | null } },
+    fog: true,
+    uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { strength: { value: 0 }, flareMask: { value: null as THREE.Texture | null } }]),
     vertexShader: `
+      #include <fog_pars_vertex>
       varying vec2 point;
       void main() {
         point = uv * 2. - 1.;
-        vec4 center = modelViewMatrix * vec4(0., 0., 0., 1.);
-        center.xy += position.xy * length(modelMatrix[0].xyz);
-        gl_Position = projectionMatrix * center;
+        vec4 mvPosition = modelViewMatrix * vec4(0., 0., 0., 1.);
+        mvPosition.xy += position.xy * length(modelMatrix[0].xyz);
+        gl_Position = projectionMatrix * mvPosition;
+        #include <fog_vertex>
       }`,
     fragmentShader: `
+      #include <fog_pars_fragment>
       uniform float strength;
       uniform sampler2D flareMask;
       varying vec2 point;
@@ -66,6 +86,7 @@ export function createMenuEffects(scene: THREE.Scene, reducedMotion: boolean) {
         #endif
         gl_FragColor = vec4(.72, .82, 1., light * strength);
         #include <colorspace_fragment>
+        ${attenuateLight}
       }`,
     transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
   });

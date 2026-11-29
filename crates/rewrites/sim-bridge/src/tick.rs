@@ -427,7 +427,38 @@ mod tests {
         g.put_u32(points::TICK_CLOCK.base, CLOCK).put_f32(CLOCK + 4, 1.0).put_u32(CLOCK + 0x14, 5);
         // The Havok heap's globals (`sim_havok::heap::GLOBALS`): all 0, no heap reserved.
         g.map(sim_havok::heap::GLOBALS & !0xfff, 0x1000);
+        seats_globals(&mut g, zero);
         g
+    }
+
+    /// The globals the seats' `World` rows read (first person, the screen shake, the HUD
+    /// and the countdown requests run in Rust even in the lifted form): no
+    /// hold, no countdown, every user mapped at 4 ticks a second with the
+    /// fade scale 1, the HUD's gate off, no request pending and no unit for
+    /// first person. `zero` is a
+    /// zeroed block of at least `0x3000` bytes.
+    fn seats_globals(g: &mut FakeGuest, zero: u32) {
+        use engine::tick_phases::screen_shake as shake;
+        g.map(shake::ROWS & !0xfff, 0x1000).map(engine::countdown_requests::FIRST & !0xfff, 0x1000);
+        // The screen block (no hold: `0xffff`) and the effects' rows.
+        let (block, rows) = (zero + 0x1000, zero + 0x2000);
+        g.put_u32(shake::BLOCK, block).put_u16(block + 4, 0xffff).put_u32(shake::ROWS, rows);
+        g.put_f32(shake::SCALE, 1.0).put_f32(shake::ONE, 1.0).put_u16(TIME + 2, 4);
+        // The HUD's user states and the overlays' gate record.
+        let hud = engine::players_phases::hud::STATES;
+        g.put_u32(hud, zero + 0x400).put_u32(engine::players_phases::hud::OVERLAY_GATE, zero + 0x800);
+        // First person: every user (mapped above, to player 0) holds the unit its
+        // player holds, none (`-1`), with the selection it maps to: nothing is
+        // refreshed and no slot is read.
+        let (blocks, header, player) = (0x0070_0000, zero + 0x2a00, zero + 0x2c00);
+        g.map(blocks, 0x9000);
+        g.put_u32(engine::players_phases::BLOCK, blocks);
+        for user in 0..4 {
+            let at = blocks + user * engine::players_phases::USER_SIZE;
+            g.put_u32(at + 4, u32::MAX);
+        }
+        g.put_u32(engine::players_phases::PLAYERS, header).put_u32(header + 0x44, player);
+        g.put_u32(player + engine::players_phases::UNIT, u32::MAX);
     }
 
     /// One tick over a fake guest with a fresh ledger. The record's before
@@ -453,6 +484,14 @@ mod tests {
     const PLAYERS_CALLOUTS: [u32; 2] =
         [engine::players_seam::calls::PROLOGUE.entry, engine::players_seam::calls::COOP_WALK.entry];
 
+    /// The HUD row's callouts in a tick over the test guest, after the last
+    /// guest row: the two updates, then each of the four users' states (the
+    /// overlays' gate is off).
+    fn hud_callouts() -> Vec<u32> {
+        use engine::players_phases::hud as h;
+        vec![h::SHARED, h::MESSAGES, h::USER_STATE, h::USER_STATE, h::USER_STATE, h::USER_STATE]
+    }
+
     /// The rows the lifted form calls in the guest: all but the `World` rows,
     /// and the one whose callee is its own entry (the engine's update).
     fn called() -> Vec<&'static sim_tick::System> {
@@ -477,6 +516,11 @@ mod tests {
         // prologue and the co-op walk, as callouts, before the first guest row.
         want.extend(PLAYERS_CALLOUTS);
         want.extend(called().iter().map(|p| p.entry));
+        // The seats' `World` rows come after the last guest row (the game
+        // save's update); first person calls nothing with no mapped user, and
+        // the HUD's four callees are its callouts.
+        assert_eq!(called().last().map(|p| p.name), Some("game_save_update"));
+        want.extend(hud_callouts());
         want.push(sim_tick::RECORD_AFTER);
         assert_eq!(targets, want);
         // `sim_tick::run` is the lifted form: every phase but a `World` row
@@ -500,7 +544,15 @@ mod tests {
         // A callout keeps the row's scratch below the record as well.
         for c in &run.calls {
             let callout = PLAYERS_CALLOUTS.contains(&c.target);
-            let reserve = if callout { sim_tick::GUEST_RESERVE + 0x200 } else { sim_tick::GUEST_RESERVE };
+            let hud = hud_callouts().contains(&c.target);
+            // The HUD keeps the saved `esi` under its return address.
+            let reserve = if callout {
+                sim_tick::GUEST_RESERVE + 0x200
+            } else if hud {
+                sim_tick::GUEST_RESERVE + 4
+            } else {
+                sim_tick::GUEST_RESERVE
+            };
             assert_eq!(c.reserve, reserve, "{:#x}", c.target);
         }
         // The control word's mask is retail's.
@@ -542,7 +594,7 @@ mod tests {
     #[test]
     fn a_close_that_clears_the_flag_holds_the_tick() {
         let (run, _) = tick_with(5, 1, 0);
-        assert_eq!(run.calls.len(), 4 + PLAYERS_CALLOUTS.len() + called().len());
+        assert_eq!(run.calls.len(), 4 + PLAYERS_CALLOUTS.len() + called().len() + hud_callouts().len());
         assert_eq!(run.guest.u32(TIME + 8), Ok(5));
         assert_eq!(run.guest.u32(CLOCK + 0x14), Ok(4));
     }
@@ -708,10 +760,15 @@ mod tests {
             (true, "coop_walk"),
             (false, "coop_walk"),
         ];
+        // The HUD, a `World` row after the last guest row, calls its four
+        // callees: the two updates and each user's state.
+        let hud = ["hud_shared", "hud_messages", "hud_user_state", "hud_user_state", "hud_user_state", "hud_user_state"]
+            .into_iter()
+            .flat_map(|name| [(true, name), (false, name)]);
         let close = [(true, "record_close"), (false, "record_close")];
         assert_eq!(
             log,
-            callouts.into_iter().chain(expected.iter().copied()).chain(close).collect::<Vec<_>>()
+            callouts.into_iter().chain(expected.iter().copied()).chain(hud).chain(close).collect::<Vec<_>>()
         );
         assert_eq!(expected.len(), 2 * called().len());
         for row in SYSTEMS {

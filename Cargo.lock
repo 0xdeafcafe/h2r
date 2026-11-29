@@ -68,7 +68,6 @@ dependencies = [
  "image",
  "input",
  "libc",
- "lifted",
  "live-proto",
  "live-telemetry",
  "logging",
@@ -4021,8 +4020,6 @@ dependencies = [
  "ir",
  "lift",
  "runtime",
- "serde",
- "serde_json",
  "xbe",
 ]
 
@@ -5842,7 +5839,6 @@ dependencies = [
  "ir",
  "libloading",
  "lift",
- "lifted",
  "runtime",
  "rustc-hash 2.1.3",
  "serde",

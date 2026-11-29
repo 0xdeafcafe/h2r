@@ -24,6 +24,13 @@ pub const PAN_MAX_MB: i32 = 10_000;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct BufferId(pub(crate) u32);
 
+impl BufferId {
+    /// The id as a number: `audio.voices` reports it and a snapshot keeps it.
+    pub const fn raw(self) -> u32 {
+        self.0
+    }
+}
+
 /// Identifies a stream inside a [`crate::Mixer`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct StreamId(pub(crate) u32);

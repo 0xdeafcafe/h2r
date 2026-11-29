@@ -326,7 +326,7 @@ fn a_refused_admission_hands_the_transfer_to_the_runtime() {
     let t = table();
     let (mut cpu, mut g) = guest();
     let mut asked = Vec::new();
-    let out = drive_admitting(&mut cpu, &mut g, &t, OUTER.base, |pc| {
+    let out = drive_admitting(&mut cpu, &mut g, &t, OUTER.base, |pc, _| {
         asked.push(pc);
         false
     }, Body::segment)
@@ -337,7 +337,7 @@ fn a_refused_admission_hands_the_transfer_to_the_runtime() {
     // A true callout is never asked about.
     assert_eq!(asked, [INNER.base]);
     let (mut cpu, mut g) = guest();
-    let out = drive_admitting(&mut cpu, &mut g, &t, OUTER.base, |_| true, Body::segment).unwrap();
+    let out = drive_admitting(&mut cpu, &mut g, &t, OUTER.base, |_, _| true, Body::segment).unwrap();
     assert_eq!(out, TransferAbi::call(GUEST, 0x1020));
 }
 

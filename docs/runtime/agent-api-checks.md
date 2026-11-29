@@ -51,28 +51,35 @@ wire types in `crates/extensions/agent-proto/src/sim_arms.rs`.
 | `sim.arms` | read | No parameters. Returns `subsystems`: `physics`, `objects`, `anim`, `collision`, `seats`, `effects`, `sound`, `effects-parts`, in that order. |
 
 Each subsystem has `name`, `switch` (`impl.sim.native.<name>`, or `""`
-for `objects`, `anim`, `effects` and `effects-parts`, which have none),
+for a subsystem with no switch),
 `on` (the switch in this process; always true with no switch), `arms` and `clean`: `checked > 0 && mismatched
-== 0`, summed over the arms. Each arm has `name`, `checked`, `matched`,
+== 0`, summed over the arms. For `seats`, `clean` requires a nonzero
+`answered` count and zero `declined` and `mismatched` counts.
+
+Each arm has `name`, `checked`, `matched`,
 `mismatched`, `answered` (calls Rust answered in the guest's place) and
-`declined` (calls left to the guest unchecked, summed over reasons). The
-sources are `sim_physics::parity::status`, `sim_objects::functions::parity::status`
+`declined` (calls left to the guest unchecked, summed over reasons).
+
+The sources are `sim_physics::parity::status`, `sim_objects::functions::parity::status`
 (`objects.curve`), `sim_objects::functions::arm::status` (`objects.function`,
 whose `declined` adds its `dropped` audits), `sim_objects::native_walk::stats`
 (`objects.walk.<entry>`, one arm per walk-table body: `answered` its
 segments, `declined` its refused calls, nothing `checked`),
 the graph walk's `stats`, `sim_anim::manager::arm::stats`,
-`sim_collision::WORLD.stats`, the shadow registry's `sim.seats` and
-`sim.effects` groups, `sim_seats::aim::arm::status` (`seats.aim`, the
+`sim_collision::WORLD.stats`, `sim_seats::stats` (each seat body's
+segments answered), `sim_seats::aim::arm::status` (`seats.aim`, the
 aim-assist cone's kernel arm) and `sim_seats::respawn::status`
 (`seats.respawn`), whose unported paths panic, `sim_seats::leaf::status`
 (`seats.leaf.<name>`, one arm per leaf callee, whose `declined` adds its
-unwatched audits). A source without a counter reports 0 for that
+unwatched audits) and `sim_effects::outside` (calls made outside a port's
+`supported` check, reported as `declined`).
+
+A source without a counter reports 0 for that
 field: physics and collision have no `checked` (it is `matched` plus
 `mismatched`) and no `answered`; `anim.manager`'s `differed` is
-`mismatched`; the `anim` arms have no `declined` (a decline panics);
-shadow ports have no `answered` and their
-`skipped` is `declined`. `effects-parts` is the effects phase in Rust, always on
+`mismatched`; the `anim` arms have no `declined` (a decline panics).
+
+`effects-parts` is the effects phase in Rust, always on
 with no switch (its `switch` is empty): its
 `effects.damage`, `effects.object`, `effects.sound`,
 `effects.character`, `effects.coln`, `effects.decal` and `effects.light`
@@ -316,37 +323,6 @@ a full ring drops the oldest and counts it in `dropped`.
   a watch already armed; `INVALID_REQUEST` for `read` and `stop` with none
   armed. `guest.watch` and `guest.watch.stop` are `act` (refused when
   another connection holds control); `read` answers any connection.
-
-## Shadow checks
-
-Design: [shadow-exec.md](../engine/shadow-exec.md). Host methods
-(`agent::shadow`, registered by boot's agent glue) over
-`feature::shadow`'s registry. A native sim port is checked against the
-lifted original, each on its own copy of guest memory from the state the
-game reached, then runs on the live Guest as usual. Only installed ports
-are checked, and `shadow.enable` is the only switch for the checks.
-
-Select ports by port label (`sim.port.unit_pose`), object point name
-(`OBJECT_FUNCTION_VALUE`), group (`sim.native`, `sim.physics`,
-`sim.native.objects`) or `all`. The object group samples individual entries
-and resumes, including those reached inside a fused walk.
-
-| Method | Access | What |
-|---|---|---|
-| `shadow.enable` | act | `{ports, every?, step_limit?}`: checks on for those ports, their counts and mismatches reset. `every` checks one call in that many (default 1); `step_limit` caps the original's instructions per check (default 5,000,000). The first call builds the lifted original from the image's cached analysis (a few seconds on the game thread). → `{enabled, not_installed, every, step_limit}`. Unknown names: invalid params; no image in the process: unavailable |
-| `shadow.disable` | act | `{ports?}`: checks off (no ports: all). → `{disabled}`. Counts and mismatches stay |
-| `shadow.status` | read | `{on, ready, every, step_limit, calls, checked, matched, mismatched, skipped, ports, mismatches, mismatches_dropped}`. Each port: `name`, `group`, `point`, `function`, `installed`, `on`, `calls`, `checked`, `matched`, `mismatched`, `skipped`, `skip_reasons`. Each mismatch (at most 64 kept): `port`, `group`, `point`, `function`, `pc` (entry or resume), `tick`, `call` (which call since `enable`), `kind` (`transfer`, `registers`, `memory`, `returned`, `nondeterministic`), `summary`, `transfer` (`port`, `original`), `registers` (`name`, `port`, `original`), `memory` (runs of bytes: `address` folded physical, `virtual_addresses`, `before`, `port`, `original`), `memory_bytes`, `steps`, `entry` (every register at entry, hex) |
-
-```sh
-h2 serve ...
-h2 agent shadow.enable '{"ports":["sim.port.unit_pose"]}'
-h2 agent session.wait '{"until":{"ticks":300}}'
-h2 agent shadow.status
-```
-
-`scripts/shadow-gate.sh` is the scripted disc gate over these methods: a
-headless sim match with the ports installed, checks on for N ticks, and a
-failure on any mismatch ([shadow-exec.md](../engine/shadow-exec.md#the-disc-gate)).
 
 ## Scripted scenarios with a verdict
 

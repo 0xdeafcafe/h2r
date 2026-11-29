@@ -1,0 +1,427 @@
+//! Each HaloScript builtin with a Rust body (`engine::hs_runtime::RUST_BUILTINS`)
+//! against its lifted evaluator, on two copies of the same populated
+//! world. One copy runs the evaluator the way the adapter does (the call's
+//! frame laid out by `hs_guest::provision`, the answer read back by
+//! `hs_guest::answer`); the other runs the Rust body over its memory. The
+//! values agree at the builtin's width, and so does every byte of the world
+//! the body could have changed: the object, list, list node and player
+//! pools and the world region.
+//!
+//! ```sh
+//! H2_XBE=disc/default.xbe cargo xtask test -p sim-bridge --no-ledger -- hs_builtin
+//! ```
+use super::*;
+use engine::hs_guest;
+use engine::hs_runtime::{RUST_BUILTINS, rust_builtin};
+use guest_layout::datum::DatumArray;
+use hs::vm::{Answer, EngineCall, PendingCall};
+
+/// The object array pointer, the players array pointer and the structure
+/// BSP index word.
+const OBJECT_ARRAY: u32 = 0x004e_0300;
+const PLAYERS: u32 = 0x004e_8c24;
+const BSP_INDEX: u32 = 0x0046_86c4;
+/// Room in the world region: the object bodies, then the player pool.
+const BODIES: u32 = WORLD + 0xc000;
+const PLAYER_POOL: u32 = WORLD + 0xd000;
+const PLAYER_SIZE: i32 = 0x21c;
+const BODY_SIZE: u32 = 0x400;
+/// The encounter table and its members.
+const ENCOUNTER: u32 = WORLD + 0xe000;
+/// The volume-test fixture: the trigger-volume block, the object-name
+/// table, the tag-instance table, the definition and model tags and the
+/// marker records.
+const VOLUME_BLOCK: u32 = WORLD + 0xf000;
+const NAME_TABLE: u32 = WORLD + 0xf500;
+const TAG_INSTANCE: u32 = WORLD + 0xf600;
+const DEFINITION: u32 = WORLD + 0xf700;
+const MODEL: u32 = WORLD + 0xf800;
+const MARKER_BLOCK: u32 = WORLD + 0xf900;
+/// The marker ids of object 0's two nodes.
+const BEEF: u32 = 0x0000_beef;
+const CAFE: u32 = 0x0000_cafe;
+
+/// The handles the cases use.
+struct World {
+    objects: [u32; 3],
+    /// An empty list and one holding the three objects.
+    lists: [u32; 2],
+    /// AI references: each squad, the group of both, an actor, a member and
+    /// none.
+    ai: [u32; 6],
+}
+
+/// A datum pool's next handle.
+fn new_datum(m: &mut Shim<'_>, pool: DatumArray) -> u32 {
+    pool.new_datum(m).unwrap().expect("the pool has room").raw()
+}
+
+/// A list holding `objects` (each put at the head, as the engine does).
+fn list(m: &mut Shim<'_>, objects: &[u32]) -> u32 {
+    let lists = DatumArray::at(LISTS);
+    let nodes = DatumArray::at(LIST_NODES);
+    let handle = new_datum(m, lists);
+    let record = lists.element_addr(&*m, (handle & 0xffff) as i32).unwrap();
+    m.set_u32(record + 4, 0).unwrap();
+    m.set_u16(record + 6, 0).unwrap();
+    m.set_u32(record + 8, u32::MAX).unwrap();
+    for &object in objects {
+        let node = new_datum(m, nodes);
+        let at = nodes.element_addr(&*m, (node & 0xffff) as i32).unwrap();
+        let first = m.u32(record + 8).unwrap();
+        m.set_u32(at + 4, object).unwrap();
+        m.set_u32(at + 8, first).unwrap();
+        m.set_u32(record + 8, node).unwrap();
+        let count = m.u16(record + 6).unwrap();
+        m.set_u16(record + 6, count + 1).unwrap();
+    }
+    handle
+}
+
+/// Two squads in one group (the first holds the actor), and the actor, whose
+/// unit is `unit`. Returns the references an AI builtin takes.
+fn populate_ai(m: &mut Shim<'_>, unit: u32) -> [u32; 6] {
+    let (actors, squads, groups) =
+        (DatumArray::at(WORLD + 0x1000), DatumArray::at(WORLD + 0x6000), DatumArray::at(WORLD + 0x7000));
+    let actor = new_datum(m, actors);
+    let at = actors.element_addr(&*m, (actor & 0xffff) as i32).unwrap();
+    m.set_u32(at + 0x18, unit).unwrap();
+    m.set_u32(at + 0x1c, u32::MAX).unwrap();
+    m.set_u32(at + 0x20, u32::MAX).unwrap();
+    m.set_u32(at + 0x38, 7).unwrap();
+    // The AI globals: enabled, the chain starts at the actor.
+    m.set_u8(AI + 1, 1).unwrap();
+    m.set_u32(AI + 0x14, actor).unwrap();
+    let mut made = [0; 2];
+    // members, living, total, strength per member, first actor, next squad
+    for (i, (members, living, total, strength)) in [(3u16, 2u16, 4u16, 0x3fc0_0000u32), (2, 1, 1, 0x3f00_0000)].into_iter().enumerate() {
+        made[i] = new_datum(m, squads);
+        let at = squads.element_addr(&*m, (made[i] & 0xffff) as i32).unwrap();
+        m.set_u16(at + 8, members).unwrap();
+        m.set_u16(at + 0xa, living).unwrap();
+        m.set_u16(at + 0xc, total).unwrap();
+        m.set_u32(at + 0x10, strength).unwrap();
+        m.set_u32(at + 0x68, if i == 0 { actor } else { u32::MAX }).unwrap();
+        m.set_u32(at + 0x70, if i == 0 { unit } else { u32::MAX }).unwrap();
+        m.set_u16(at + 0x74, 0xffff).unwrap();
+    }
+    // The first squad's next is the second, whose index the group's chain uses.
+    let second = (made[1] & 0xffff) as u16;
+    let first = squads.element_addr(&*m, (made[0] & 0xffff) as i32).unwrap();
+    m.set_u16(first + 0x74, second).unwrap();
+    let group = new_datum(m, groups);
+    let at = groups.element_addr(&*m, (group & 0xffff) as i32).unwrap();
+    for (field, value) in [(4, u32::MAX), (8, made[0]), (0xc, u32::MAX), (0x10, u32::MAX)] {
+        m.set_u32(at + field, value).unwrap();
+    }
+    [
+        made[0] & 0xffff,
+        made[1] & 0xffff,
+        (1 << 30) | (group & 0xffff),
+        (2 << 30) | (actor & 0xffff),
+        3 << 30,
+        u32::MAX,
+    ]
+}
+
+/// The populated world: three objects (the second flagged so health and
+/// shield answer zero), the lists, and three players, the middle one
+/// without a unit.
+fn populate(o: &mut Oracle) -> World {
+    let mut m = Shim::new(&mut o.ram);
+    let objects = DatumArray::at(m.u32(OBJECT_ARRAY).unwrap());
+    let mut handles = [0; 3];
+    for (i, slot) in handles.iter_mut().enumerate() {
+        *slot = new_datum(&mut m, objects);
+        let at = objects.element_addr(&m, (*slot & 0xffff) as i32).unwrap();
+        let body = BODIES + i as u32 * BODY_SIZE;
+        m.set_u32(at + 8, body).unwrap();
+        m.set_u32(body + 0xec, 0x3f00_0000 + (i as u32) * 0x10_0000).unwrap();
+        m.set_u32(body + 0xf0, 0x3e00_0000 + (i as u32) * 0x10_0000).unwrap();
+        m.set_u32(body + 0x140, 0x3f80_0000 + (i as u32) * 0x20_0000).unwrap();
+        m.set_u8(body + 0x10a, if i == 1 { 4 } else { 0x13 }).unwrap();
+        m.set_u16(body + 0x1fc, if i == 2 { 3 } else { 0xffff }).unwrap();
+        m.set_u8(body + 0xaa, if i == 2 { 1 } else { 0 }).unwrap();
+        m.set_u32(body + 0x3a8, if i == 1 { 7 } else { 0 }).unwrap();
+    }
+    volumes(&mut m, handles);
+    // The positions `objects_distance_to_object` reads: object 0 rides
+    // object 2 at node 1 (scaled 2 at (5,5,5)), its local position
+    // (1,1,1) — so at (7,7,7); objects 1 and 2 stand at (10,0,0) and the
+    // origin.
+    m.set_u8(BODIES + 0x18, 1).unwrap();
+    put3(&mut m, BODIES + 0x64, [1.0, 1.0, 1.0]);
+    put3(&mut m, BODIES + BODY_SIZE + 0x64, [10.0, 0.0, 0.0]);
+    put3(&mut m, BODIES + 2 * BODY_SIZE + 0x64, [0.0, 0.0, 0.0]);
+    m.set_u16(BODIES + 2 * BODY_SIZE + 0x116, 0x200).unwrap();
+    node_matrix(&mut m, BODIES + 2 * BODY_SIZE + 0x200, 1.0, [0.0, 0.0, 0.0]);
+    node_matrix(&mut m, BODIES + 2 * BODY_SIZE + 0x200 + 0x34, 2.0, [5.0, 5.0, 5.0]);
+    // Unit 0 rides object 2 (type 1); the placed-object chain 0, 1, 2
+    // carries member key 7 on object 1.
+    for i in 0..3 {
+        let body = BODIES + i as u32 * BODY_SIZE;
+        let parent = if i == 0 { handles[2] } else { u32::MAX };
+        let next = handles.get(i + 1).copied().unwrap_or(u32::MAX);
+        m.set_u32(body + 0x14, parent).unwrap();
+        m.set_u32(body + 0x3a4, next).unwrap();
+    }
+    // One encounter with one member (key 7).
+    m.set_u32(SCENARIO + 0x160, 1).unwrap();
+    m.set_u32(SCENARIO + 0x164, ENCOUNTER).unwrap();
+    m.set_u32(ENCOUNTER + 0x48, 1).unwrap();
+    m.set_u32(ENCOUNTER + 0x4c, ENCOUNTER + 0x100).unwrap();
+    m.set_u32(ENCOUNTER + 0x100, 7).unwrap();
+    let lists = [list(&mut m, &[]), list(&mut m, &handles)];
+    let players = DatumArray::at(PLAYER_POOL);
+    players.initialize_contiguous(&mut m, ARENA, 8, PLAYER_SIZE, 0, 0).unwrap();
+    players.make_valid(&mut m).unwrap();
+    m.set_u32(PLAYERS, PLAYER_POOL).unwrap();
+    for unit in [handles[0], u32::MAX, handles[2]] {
+        let player = new_datum(&mut m, players);
+        let at = players.element_addr(&m, (player & 0xffff) as i32).unwrap();
+        m.set_u32(at + 0x2c, unit).unwrap();
+    }
+    let ai = populate_ai(&mut m, handles[0]);
+    World { objects: handles, lists, ai }
+}
+
+/// Three floats at `at`.
+fn put3(m: &mut Shim<'_>, at: u32, v: [f32; 3]) {
+    for (i, word) in v.map(f32::to_bits).into_iter().enumerate() {
+        m.set_u32(at + i as u32 * 4, word).unwrap();
+    }
+}
+
+/// A 13-word node matrix: `scale` on identity axes at `position`.
+fn node_matrix(m: &mut Shim<'_>, at: u32, scale: f32, position: [f32; 3]) {
+    m.set_u32(at, scale.to_bits()).unwrap();
+    put3(m, at + 0x4, [1.0, 0.0, 0.0]);
+    put3(m, at + 0x10, [0.0, 1.0, 0.0]);
+    put3(m, at + 0x1c, [0.0, 0.0, 1.0]);
+    put3(m, at + 0x28, position);
+}
+
+/// The trigger volumes and the attachment they read: object 0 stands at
+/// (10,10,10) with its definition datum, its node-matrix array (node 0
+/// scaled 2 at the origin, node 1 at unit scale at (5,5,5)) and its
+/// model's two markers; object 1 at (100,100,100), object 2 at
+/// (200,200,200). The volumes: 0 static holding object 0; 1 static
+/// holding nothing; 2 attached to object 0 at `BEEF`; 3 with an unknown
+/// marker; 4 whose name has no object; 5 whose name is out of range; 6
+/// attached at `CAFE`; 7 with a negative name.
+fn volumes(m: &mut Shim<'_>, handles: [u32; 3]) {
+    let volume = |m: &mut Shim<'_>,
+                  index: u32,
+                  name: i16,
+                  marker: u32,
+                  center: [f32; 3],
+                  extents: [f32; 3]| {
+        let at = VOLUME_BLOCK + index * 0x44;
+        m.set_u16(at + 4, name as u16).unwrap();
+        m.set_u32(at + 8, marker).unwrap();
+        put3(m, at + 0xc, [1.0, 0.0, 0.0]);
+        put3(m, at + 0x18, [0.0, 0.0, 1.0]);
+        put3(m, at + 0x24, center);
+        put3(m, at + 0x30, extents);
+    };
+    m.set_u32(SCENARIO + 0x10c, VOLUME_BLOCK).unwrap();
+    m.set_u32(0x004d_e2d0, NAME_TABLE).unwrap();
+    m.set_u32(NAME_TABLE, handles[0]).unwrap();
+    m.set_u32(NAME_TABLE + 4, u32::MAX).unwrap();
+    m.set_u32(0x004e_3b44, TAG_INSTANCE).unwrap();
+    m.set_u32(TAG_INSTANCE + 8, DEFINITION).unwrap();
+    m.set_u32(TAG_INSTANCE + 0x18, MODEL).unwrap();
+    m.set_u32(DEFINITION + 0x38, 0x8000_0001).unwrap();
+    m.set_u32(MODEL + 0x78, 2).unwrap();
+    m.set_u32(MODEL + 0x7c, MARKER_BLOCK).unwrap();
+    m.set_u32(MARKER_BLOCK, BEEF).unwrap();
+    m.set_u32(MARKER_BLOCK + 0x5c, CAFE).unwrap();
+    // Object 0's definition datum, node matrices at body + 0x380, and the
+    // positions the tests read.
+    m.set_u32(BODIES, 0x8000_0000).unwrap();
+    m.set_u16(BODIES + 0x116, 0x380).unwrap();
+    node_matrix(m, BODIES + 0x380, 2.0, [0.0, 0.0, 0.0]);
+    node_matrix(m, BODIES + 0x380 + 0x34, 1.0, [5.0, 5.0, 5.0]);
+    put3(m, BODIES + 0x30, [10.0, 10.0, 10.0]);
+    put3(m, BODIES + BODY_SIZE + 0x30, [100.0, 100.0, 100.0]);
+    put3(m, BODIES + 2 * BODY_SIZE + 0x30, [200.0, 200.0, 200.0]);
+    volume(m, 0, -1, 0, [0.0, 0.0, 0.0], [100.0, 100.0, 100.0]);
+    volume(m, 1, -1, 0, [5.0, 5.0, 5.0], [3.0, 3.0, 3.0]);
+    volume(m, 2, 0, BEEF, [1.0, 1.0, 1.0], [30.0, 30.0, 30.0]);
+    volume(m, 3, 0, 0x1234, [1.0, 1.0, 1.0], [30.0, 30.0, 30.0]);
+    volume(m, 4, 1, 0, [1.0, 1.0, 1.0], [30.0, 30.0, 30.0]);
+    volume(m, 5, 0x300, 0, [1.0, 1.0, 1.0], [30.0, 30.0, 30.0]);
+    volume(m, 6, 0, CAFE, [1.0, 1.0, 1.0], [8.0, 8.0, 8.0]);
+    volume(m, 7, -2, 0, [1.0, 1.0, 1.0], [30.0, 30.0, 30.0]);
+}
+
+/// The world's game globals and BSP index: mode, difficulty short, co-op
+/// byte.
+fn set_game(o: &mut Oracle, (mode, difficulty, cooperative, bsp): (u32, u16, u8, u16)) {
+    let mut m = Shim::new(&mut o.ram);
+    m.set_u32(GAME + 8, mode).unwrap();
+    m.set_u16(GAME + 0x132, difficulty).unwrap();
+    m.set_u8(GAME + 0x134, cooperative).unwrap();
+    m.set_u16(BSP_INDEX, bsp).unwrap();
+}
+
+/// The bytes both copies must keep equal.
+fn world_bytes(o: &mut Oracle) -> Vec<u8> {
+    let m = Shim::new(&mut o.ram);
+    let mut bytes = Vec::new();
+    for (from, to) in [(LISTS, TIME), (WORLD, TABLES)] {
+        let mut part = vec![0; (to - from) as usize];
+        m.read(from, &mut part).unwrap();
+        bytes.extend(part);
+    }
+    bytes
+}
+
+fn mask(ty: HsType) -> u32 {
+    match ty.size() {
+        0 => 0,
+        1 => 0xff,
+        2 => 0xffff,
+        _ => u32::MAX,
+    }
+}
+
+struct Case {
+    evaluate: u32,
+    arguments: Vec<u32>,
+    /// Game mode, difficulty, co-op byte and BSP index to set first.
+    game: (u32, u16, u8, u16),
+}
+
+#[test]
+fn the_rust_builtin_bodies_match_their_lifted_evaluators() {
+    let Some(image) = Image::get() else { return };
+    let catalog = Catalog::from_xbe(image.xbe).unwrap();
+    // A static script per ported builtin, whose root is a call of it: the
+    // call node the evaluator's return cast reads.
+    let mut t = Tables::new();
+    let mut calls = BTreeMap::new();
+    for &(evaluate, name, _) in RUST_BUILTINS {
+        let index = catalog
+            .functions()
+            .iter()
+            .position(|f| f.evaluate() == evaluate)
+            .unwrap_or_else(|| panic!("no builtin evaluates at {evaluate:#x} ({name})")) as u16;
+        let ret = catalog.functions()[usize::from(index)].return_type();
+        let node = t.call(index, name, ret, &[]);
+        t.script(name, 3, ret, node);
+        calls.insert(evaluate, (index, node));
+    }
+    let scenario = t.scenario();
+    let (mut lifted, mut rust) = (Oracle::new(image, &scenario), Oracle::new(image, &scenario));
+    lifted.call(CASTS_INITIALIZE);
+    let (a, b) = (populate(&mut lifted), populate(&mut rust));
+    assert_eq!((a.objects, a.lists, a.ai), (b.objects, b.lists, b.ai), "the same world twice");
+    // The calling thread's record, on the lifted copy.
+    let thread = {
+        let mut m = Shim::new(&mut lifted.ram);
+        new_datum(&mut m, DatumArray::at(THREADS))
+    };
+    let w = a;
+
+    let game = (1, 2, 1, 7);
+    let mut cases = Vec::new();
+    let mut case = |evaluate, arguments: &[u32], game| cases.push(Case { evaluate, arguments: arguments.to_vec(), game });
+    for list in [w.lists[0], w.lists[1], u32::MAX] {
+        for index in [0i16, 1, 2, 3, 9, -1, -30000] {
+            case(0x002a_1010, &[list, index as u16 as u32], game);
+        }
+        case(0x002a_1060, &[list], game);
+    }
+    case(0x002a_0d10, &[], game);
+    case(0x002a_0d10, &[], game);
+    for object in [w.objects[0], w.objects[1], w.objects[2], u32::MAX, w.objects[0] ^ 0x0001_0000, 0x8000_0040] {
+        case(0x002a_1a20, &[object], game);
+        case(0x002a_1a90, &[object], game);
+    }
+    for object in [w.objects[0], w.objects[1], w.objects[2], u32::MAX] {
+        case(0x002a_4850, &[object], game);
+        case(0x002a_3ce0, &[object], game);
+    }
+    for evaluate in [0x002a_4e10, 0x002a_5940, 0x002a_5a10, 0x002a_5ad0, 0x002a_5b30, 0x002a_5d70, 0x002a_5db0] {
+        for ai in w.ai {
+            case(evaluate, &[ai], game);
+        }
+    }
+    for volume in [0u32, 1, 2, 3, 4, 5, 6, 7, 0xffff] {
+        let objects = [w.objects[0], w.objects[1], w.objects[2], u32::MAX, w.objects[0] ^ 0x0001_0000];
+        for object in objects {
+            case(0x002a_0e40, &[volume, object], game);
+        }
+        for list in [w.lists[0], w.lists[1], u32::MAX] {
+            case(0x002a_0ec0, &[volume, list], game);
+            case(0x002a_0f20, &[volume, list], game);
+        }
+    }
+    for object in [w.objects[0], w.objects[1], w.objects[2], u32::MAX, w.objects[0] ^ 0x0001_0000] {
+        for list in [w.lists[0], w.lists[1], u32::MAX] {
+            case(0x002a_2820, &[list, object], game);
+        }
+    }
+    for (mode, difficulty, cooperative, bsp) in
+        [(1, 0, 0, 0), (1, 1, 1, 3), (1, 2, 1, 7), (1, 3, 0, 0xffff), (2, 3, 1, 1), (0, 0, 1, 2), (1, 0xfffe, 1, 4)]
+    {
+        for evaluate in [0x002a_8d30, 0x002a_95c0, 0x002a_9a30] {
+            case(evaluate, &[], (mode, difficulty, cooperative, bsp));
+        }
+    }
+
+    let mut ran = BTreeMap::<u32, u32>::new();
+    for c in &cases {
+        let (index, node) = calls[&c.evaluate];
+        let f = &catalog.functions()[usize::from(index)];
+        let ret = HsType(f.return_type());
+        let arguments: Vec<Cell> = c.arguments.iter().map(|&a| Cell(a)).collect();
+        let what = format!("{:#x} {:?} on {:?}", c.evaluate, c.arguments, c.game);
+        set_game(&mut lifted, c.game);
+        set_game(&mut rust, c.game);
+
+        let pending = PendingCall {
+            index,
+            evaluate: c.evaluate,
+            expr: node,
+            thread: (thread & 0xffff) as u16,
+            salt: (thread >> 16) as u16,
+            return_type: ret,
+            node_type: ret,
+            parameters: f.parameters().to_vec(),
+            arguments: arguments.clone(),
+        };
+        let guest = {
+            let mut m = Shim::new(&mut lifted.ram);
+            hs_guest::provision(&mut m, &pending, 0, 0, &[]).unwrap()
+        };
+        lifted.call_with(guest.target, &guest.args);
+        let Answer::AtNodeType(want) = hs_guest::answer(&Shim::new(&mut lifted.ram), &pending).unwrap() else {
+            panic!("{what}: the lifted evaluator left a frame");
+        };
+
+        let body = rust_builtin(c.evaluate).expect("a body");
+        let call = EngineCall {
+            index,
+            name: None,
+            evaluate: c.evaluate,
+            return_type: ret,
+            parameters: f.parameters(),
+            arguments: &arguments,
+            thread: 0,
+        };
+        let got = body(&mut Shim::new(&mut rust.ram), &call).unwrap_or_else(|e| panic!("{what}: {e:?}"));
+
+        assert_eq!(got.0 & mask(ret), want.0 & mask(ret), "{what}: the value");
+        let (x, y) = (world_bytes(&mut lifted), world_bytes(&mut rust));
+        if let Some(at) = x.iter().zip(&y).position(|(p, q)| p != q) {
+            panic!("{what}: the world differs at byte {at:#x} ({:#04x} lifted, {:#04x} Rust)", x[at], y[at]);
+        }
+        *ran.entry(c.evaluate).or_default() += 1;
+    }
+    for &(evaluate, name, _) in RUST_BUILTINS {
+        println!("{name}: {} cases match", ran.get(&evaluate).copied().unwrap_or(0));
+        assert!(ran.contains_key(&evaluate), "{name} has no case");
+    }
+}

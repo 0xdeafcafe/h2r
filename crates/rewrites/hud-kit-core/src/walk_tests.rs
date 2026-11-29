@@ -504,6 +504,25 @@ fn a_quads_vertices_take_texel_coordinates_when_the_image_asks() {
 }
 
 #[test]
+fn the_overlays_vertices_are_normalised_for_a_texel_image() {
+    let corners = [[1.0, 2.0], [3.0, 2.0], [3.0, 4.0], [1.0, 4.0]];
+    let texels = Image { width: 32, height: 16, texels: true };
+    let bounds = [0.25, 0.5, 0.0, 1.0];
+    let v = overlay_vertices(&corners, &bounds, &texels);
+    // The sprite's bounds, not 8..16 texels: a normalised sampler would
+    // clamp those to the image's edge texel and draw one flat colour.
+    assert_eq!(v[0][4..], [0.25, 0.0]);
+    assert_eq!(v[2][4..], [0.5, 1.0]);
+    // The guest's texel coordinates divide back to the same.
+    let guest = vertices(&corners, &bounds, &texels);
+    for i in 0..4 {
+        assert_eq!(normalise_uv([guest[i][4], guest[i][5]], &texels), [v[i][4], v[i][5]]);
+    }
+    let unit = Image { texels: false, ..texels };
+    assert_eq!(normalise_uv([0.25, 1.0], &unit), [0.25, 1.0]);
+}
+
+#[test]
 fn a_text_widget_is_placed_at_its_anchor_plus_its_offset() {
     let mut w = widget(TEXT_SIZE, 1, 0, [0; 4]);
     put_u16(&mut w, 0x1c, 3);

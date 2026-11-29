@@ -2285,6 +2285,9 @@ points! { ALL;
     /// Apply the unit control packet (EAX unit datum, ECX control). The
     /// recording player calls this after its event decoder, at 0x1fb630.
     UNIT_APPLY_CONTROL @ 0x000c_6de0: [fn(unit: eax, control: ecx) ret 0]; "docs/halo1/campaign.md";
+    /// Queue or await a map cache copy. Mode 2 waits on the caller's
+    /// thread, publishing the scenario path and drawing a frame per step.
+    MAP_CACHE_ENSURE @ 0x0016_3890: [fn(path: stack 0, mode: stack 1) -> al ret 8]; "docs/graphics/native-menus-overlay.md";
     /// The map cache copy machine: one state step per call (submit a
     /// 1 MiB read or write job, take its result, checksum, publish), AL
     /// returned and ignored by its callers. They step it only while the

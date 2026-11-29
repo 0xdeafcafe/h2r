@@ -253,7 +253,7 @@ mod tests {
         for b in held {
             pad.state.buttons.set(*b, true);
         }
-        GatedPad { key: (0, HostPadId(id)), pad }
+        GatedPad { key: (0, HostPadId(id)), port: None, pad }
     }
 
     #[test]

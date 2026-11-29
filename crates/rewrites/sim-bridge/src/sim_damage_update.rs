@@ -44,8 +44,9 @@
 //! The lifted C is `/Volumes/Builds/h2recomp/image/src/shard_000d5.c` (the
 //! caller) and the shards of the callees. `dbfb0`'s and `d8b50`'s flag
 //! words carry leftovers of retail's frame in their high bytes; the kernel
-//! reproduces them from its own history (the zero frame at entry), and the
-//! callees read a byte.
+//! starts `d8b50`'s from the stack's own leftover ([`DamageHost::frame_word`])
+//! and reproduces `dbfb0`'s from its own history, and the callees read a
+//! byte.
 
 use guest_layout::RecordImage;
 use guest_layout::datum::layout::DATA;
@@ -466,6 +467,12 @@ impl DamageHost for DamageCalls {
 
     async fn stun_holds(&mut self) -> bool {
         call(&self.cx, "damage stun hold 138880", self.frame().below(GuestCall::new(STUN_HOLD))).await.eax as u8 != 0
+    }
+
+    fn frame_word(&self) -> u32 {
+        // The entry's frame is the guest stack below its `ESP`, so the
+        // word there is the leftover retail's `d5de0` would find.
+        self.u32_at(self.frame().at(0x24))
     }
 
     async fn recent_damage(&mut self, c: Recent) -> u32 {

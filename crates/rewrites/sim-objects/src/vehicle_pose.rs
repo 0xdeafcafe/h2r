@@ -38,7 +38,7 @@
 //! | `1c62f0` | `ecx` `&record` | | |
 //! | `1cb9d0` | `eax` block, `edx` kind, `edi` id, `ebx` `&out` | kind | `eax` `&out` |
 //! | `1cc1a0` | `eax` block, `edx` index, `esi` `&out` | | `eax` `&out` |
-//! | `1c6470` | `eax` `&record`, `edx` 0 | animation, -1 x4 | `al` |
+//! | `1c6470` | `eax` `&record`, `ecx` graph datum, `edx` 0 | animation, -1 x4 | `al` |
 //! | `1dceb0` | `eax` `&iterator`, `edx` the animation's definition | | `al` |
 //! | callback | | object, graph, `&record`, weight, 0, 1.0, frame | |
 //! | `1daea0` | `edx` the record's definition | its word `+4` | `eax` |
@@ -111,8 +111,14 @@ pub trait PoseHost {
     /// `1cc1a0` for the indexed channel `index`: the word at the address
     /// it answers.
     fn indexed(&mut self, body: &mut ObjectRecord, block: u32, index: u32) -> impl Future<Output = u32> + Send;
-    /// `1c6470` over `slot`'s record.
-    fn bind(&mut self, body: &mut ObjectRecord, slot: Slot, animation: u32) -> impl Future<Output = bool> + Send;
+    /// `1c6470` over `slot`'s record with the manager's graph datum in ECX.
+    fn bind(
+        &mut self,
+        body: &mut ObjectRecord,
+        slot: Slot,
+        graph_datum: u32,
+        animation: u32,
+    ) -> impl Future<Output = bool> + Send;
     /// The callback with `(object, graph, &record, weight, 0, 1.0, frame)`.
     fn weigh(
         &mut self,
@@ -258,10 +264,14 @@ pub async fn channels<H: PoseHost>(host: &mut H, body: &mut ObjectRecord, object
     // The six named channels.
     for i in 0..FIND_IDS.len() {
         let animation = body.part_field(VehiclePart::CHANNELS)[i];
-        if animation >> 16 == 0xffff || block(body, at).animation == NONE {
+        if animation >> 16 == 0xffff {
             continue;
         }
-        if !host.bind(body, Slot::Main, animation).await {
+        let graph_datum = block(body, at).animation;
+        if graph_datum == NONE {
+            continue;
+        }
+        if !host.bind(body, Slot::Main, graph_datum, animation).await {
             continue;
         }
         let weight = named_weight(i, body, &facts, &k, velocity);
@@ -271,9 +281,10 @@ pub async fn channels<H: PoseHost>(host: &mut H, body: &mut ObjectRecord, object
     // The graph's channel list.
     let mut more = host.list_begin(body, block(body, at).animation).await;
     while more {
-        if block(body, at).animation != NONE {
+        let graph_datum = block(body, at).animation;
+        if graph_datum != NONE {
             let entry = host.list_animation();
-            if host.bind(body, Slot::List, entry).await {
+            if host.bind(body, Slot::List, graph_datum, entry).await {
                 let index = ANALOG.wrapping_add(host.list_channel()) as usize;
                 let analog = *body.body.get(index).unwrap_or_else(|| {
                     unimplemented!(
@@ -302,10 +313,11 @@ pub async fn channels<H: PoseHost>(host: &mut H, body: &mut ObjectRecord, object
         } else {
             w
         };
-        if block(body, at).animation == NONE {
+        let graph_datum = block(body, at).animation;
+        if graph_datum == NONE {
             continue;
         }
-        if host.bind(body, Slot::Main, animation).await {
+        if host.bind(body, Slot::Main, graph_datum, animation).await {
             host.weigh(body, object, facts.graph, Slot::Main, weight.to_bits(), frame).await;
         }
     }

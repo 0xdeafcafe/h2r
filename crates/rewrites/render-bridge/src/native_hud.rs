@@ -76,6 +76,26 @@ fn vertices(mem: &dyn GuestMemory, frame: u32, colour: u32) -> Option<HudVertice
     Some(vertices)
 }
 
+/// The quad's texture coordinates as the overlay samples them: the guest
+/// gives a texel-unit image (a linear Xbox texture, image flag `0x10`) its
+/// coordinates multiplied by its size, and the overlay's textures take
+/// normalised ones, so they are divided back. Left as they are when the
+/// quad's bitmap or image does not read.
+fn normalise_uv(mem: &dyn GuestMemory, at: &HudTagQuad, vertices: &mut HudVertices) {
+    use scene_extract::hud::{GuestBitmap, walk::Bitmap as _};
+    if at.bitmap == u32::MAX {
+        return;
+    }
+    let Some(data) = scene_extract::hud::tag_data(mem, at.bitmap) else { return };
+    let Some(image) = (GuestBitmap { mem, data }).image(i32::from(at.image)) else { return };
+    for vertex in vertices.iter_mut() {
+        if let [_, (3, uv), _] = vertex {
+            let [u, v] = scene_extract::hud::walk::normalise_uv([uv[0], uv[1]], &image);
+            (uv[0], uv[1]) = (u, v);
+        }
+    }
+}
+
 /// The shader quad at [`HUD_QUAD_SETUP`] (`0x0022a7b3`, jumped to from
 /// `0x0022a664`): drawn from its shader's Rust material, or a gap
 /// ([`crate::gap`]) that draws nothing. Past this site the guest's setup runs the shader draw
@@ -96,10 +116,11 @@ fn setup_quad(mem: &mut dyn GuestMemory, frame: u32, colour: u32) {
         crate::gap::once(format_args!("hud: a shader quad from {caller:#x} has no Rust material"));
         return;
     };
-    let Some(vertices) = vertices(mem, frame, colour) else {
+    let Some(mut vertices) = vertices(mem, frame, colour) else {
         crate::gap::once(format_args!("hud: a shader quad's vertices do not read (shader {:#x})", at.shader));
         return;
     };
+    normalise_uv(mem, &at, &mut vertices);
     let Some(host) = host() else {
         crate::gap::once(format_args!("hud: a shader quad has no host (shader {:#x})", at.shader));
         return;
@@ -154,6 +175,23 @@ pub trait Host: Send + Sync {
     }
 
     fn draw_quad(&self, _mem: &mut dyn GuestMemory, _vertices: &HudVertices) -> bool {
+        false
+    }
+
+    /// Localized title for the scenario selected by the campaign loading widget.
+    fn loading_title(&self, _mem: &dyn GuestMemory) -> Option<Vec<u16>> {
+        None
+    }
+
+    /// Place the campaign overlay using mainmenu's assets while the requested
+    /// scenario is being loaded and its guest tag table is unavailable.
+    fn loading_copy(
+        &self,
+        _mem: &mut dyn GuestMemory,
+        _path: &str,
+        _inputs: loading::Inputs,
+        _timers: &mut loading::Timers,
+    ) -> bool {
         false
     }
 
@@ -251,7 +289,7 @@ pub fn set_host(host: Arc<dyn Host>) {
     *HOST.lock().unwrap_or_else(|e| e.into_inner()) = Some(host);
 }
 
-fn host() -> Option<Arc<dyn Host>> {
+pub(crate) fn host() -> Option<Arc<dyn Host>> {
     // HOST is only held to clone the host: never across its calls.
     HOST.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
@@ -660,15 +698,16 @@ mod walk_tests {
     }
 
     /// A shader quad from a caller with no Rust material does not continue
-    /// into the guest's shader draw (`0x0001bbf0` reads the D3D device):
-    /// it panics, naming its caller.
+    /// into the guest's shader draw (`0x0001bbf0` reads the D3D device): it
+    /// is a gap, logged once by its caller, and draws nothing.
     #[test]
-    #[should_panic(expected = "hud: a shader quad from 0x12345 has no Rust material")]
-    fn a_shader_quad_with_no_rust_material_panics_by_its_caller() {
+    fn a_shader_quad_with_no_rust_material_is_a_gap_not_a_panic() {
         let mut mem = FlatMemory::new(0x1000, 0x1000);
         let frame = 0x1800;
         mem.set_u32(frame + 4, 0x0001_2345).unwrap();
         setup_quad(&mut mem, frame, u32::MAX);
+        // Nothing was written: the quad left no globals behind.
+        assert_eq!(mem.u32(frame + 4).unwrap(), 0x0001_2345);
     }
 }
 

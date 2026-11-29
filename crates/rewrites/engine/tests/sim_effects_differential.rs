@@ -1,7 +1,6 @@
-//! The effect ports with no guest callee, run from one synthetic state
-//! against the user's XBE. Each case runs the Rust port and the lifted
-//! original to their return and compares the transfer, every register and
-//! all memory. Skipped without the image (docs/engine/shadow-exec.md).
+//! Effects function entries and guest callout returns against the XBE.
+//! Each case checks the next transfer, registers and memory. Skipped
+//! without the image (docs/engine/shadow-exec.md).
 #![cfg(feature = "differential")]
 
 use guest_layout::points;
@@ -64,11 +63,13 @@ fn clock_fixture(m: &mut FlatMemory, c: &mut Cpu, case: u32) {
 
 type Fixture = fn(&mut FlatMemory, &mut Cpu, u32);
 
-fn segment(code: &mut lifted::Original, cpu: &mut Cpu, mem: &mut FlatMemory) -> TransferAbi {
+/// To the next call or return, or to a tail jump to `stop_at`.
+fn segment(code: &mut lifted::Original, cpu: &mut Cpu, mem: &mut FlatMemory, stop_at: Option<u32>) -> TransferAbi {
     for _ in 0..100_000 {
         match lifted::code::step(code, cpu, mem).unwrap_or_else(|e| panic!("{e}")) {
             Flow::Return { target } => return TransferAbi::ret(target),
             Flow::Call { target, continuation } => return TransferAbi::call(target, continuation),
+            Flow::Jump { target, .. } if Some(target) == stop_at => return TransferAbi::jump(target),
             _ => {}
         }
     }
@@ -76,6 +77,13 @@ fn segment(code: &mut lifted::Original, cpu: &mut Cpu, mem: &mut FlatMemory) -> 
 }
 
 fn matches_guest(port: &Port, prepare: Fixture) {
+    matches_at(port, port.point.base, None, prepare);
+}
+
+/// [`matches_guest`] from `pc`: the entry, or one of the port's return
+/// sites, with the state `prepare` builds. `stop_at` is a tail-jump target
+/// the port hands the call to.
+fn matches_at(port: &Port, pc: u32, stop_at: Option<u32>, prepare: Fixture) {
     let Some(image) = lifted::image::Image::get() else { return };
     let mut code = image.original();
     code.prime(port.point.base);
@@ -85,7 +93,7 @@ fn matches_guest(port: &Port, prepare: Fixture) {
         word(&mut mem, STACK, EXIT);
         let mut cpu = Cpu {
             gpr: [0x1234_5678, 0x9876_5432, 0xfe3420, 0x7b1c, STACK, 0xaabbcc, 0x5151, 0xe37],
-            eip: port.point.base,
+            eip: pc,
             eflags: 0xa93,
             ..Default::default()
         };
@@ -98,11 +106,11 @@ fn matches_guest(port: &Port, prepare: Fixture) {
         native.write_bytes(0, &mem.bytes, 1).unwrap();
         let start = native.mappings()[0].physical_start as usize;
         let mut regs = abi_cpu(&cpu);
-        let name = port.point.name;
-        let supported = (port.supported)(&regs, &native, port.point.base);
-        let actual = supported.then(|| port.invoke(&mut regs, &mut native, port.point.base).unwrap());
-        let expected = segment(&mut code, &mut cpu, &mut mem);
-        // A declined call is the original's, so there is nothing to compare.
+        let name = format!("{} at {pc:#x}", port.point.name);
+        let supported = (port.supported)(&regs, &native, pc);
+        let actual = supported.then(|| port.invoke(&mut regs, &mut native, pc).unwrap());
+        let expected = segment(&mut code, &mut cpu, &mut mem, stop_at);
+        // Compare the states where the port promises exact parity.
         let Some(actual) = actual else { continue };
         assert_eq!(actual, expected, "{name} case {case}");
         regs.eip = actual.target_pc;
@@ -227,3 +235,770 @@ fn damage_parts_match_lifted() {
         assert_eq!(read32(&mem, esp + 8), damage::NO_OBJECT, "case {case}");
     }
 }
+
+// ---------------------------------------------------------------------------
+// The rest of the ports: every entry, and every return site a port resumes
+// at, from a seeded state. A site case starts the lifted original and the
+// port at the site with the frame the guest leaves there; both consume the
+// same memory and registers, so the frame need only be readable and the
+// chains in it finite.
+// ---------------------------------------------------------------------------
+
+const POINTS_PTR: u32 = 0x004e_a940;
+const TRAILS_PTR: u32 = 0x004e_a944;
+const DECALS_PTR: u32 = 0x004e_a950;
+const CLOCK_PTR: u32 = 0x0051_0c54;
+const CLOCKP: u32 = 0x0064_3000;
+const PHDR: u32 = 0x0064_4000;
+const PDATA: u32 = 0x0064_5000;
+const EHDR: u32 = 0x0064_6000;
+const EDATA: u32 = 0x0064_7000;
+const SYS: u32 = 0x0064_8000;
+const PPH: u32 = 0x0064_a000;
+const PPD: u32 = 0x0064_b000;
+const EMIT: u32 = 0x0064_c000;
+const LIST: u32 = 0x0064_c100;
+const ZDEF: u32 = 0x0064_c200;
+const YDEF: u32 = 0x0064_c300;
+const BOUNDS: u32 = 0x0064_d000;
+const OBJ1: u32 = 0x0064_d100;
+const VTBL: u32 = 0x0064_d200;
+const XOBJ: u32 = 0x0064_d300;
+const SEEDS: u32 = 0x0064_e000;
+const PROPS: u32 = 0x0064_e100;
+const PART0: u32 = 0x0064_e200;
+const EMIT0: u32 = 0x0064_e300;
+const DEFN: u32 = 0x0064_f000;
+const EVENTS: u32 = 0x0064_f100;
+
+const DECAL_ROOT: u32 = 0x0017_cc60;
+const DECAL_CLOCK: u32 = 0x0017_ccd0;
+const DECAL_UNLINK: u32 = 0x0017_d860;
+const DECAL_AFTER_CLOCK: u32 = 0x0017_cc8b;
+const DECAL_AFTER_RELEASE: u32 = 0x0017_cd7b;
+const DECAL_AFTER_CONVERT: u32 = 0x0017_cde4;
+const DELETE_DATUM: u32 = 0x0016_ba40;
+const CONTRAIL_TEARDOWN: u32 = 0x0017_c880;
+const CONTRAIL_FREED: u32 = 0x0017_c8d7;
+const BIRTH: u32 = 0x0024_7950;
+const BIRTH_ALLOCATED: u32 = 0x0024_79a5;
+const BIRTH_SYSTEM_DEF: u32 = 0x0024_79c9;
+const BIRTH_PROPERTIES: u32 = 0x0024_7b74;
+const EVENT_STEP: u32 = 0x0017_92b0;
+const PARTICLE_UPDATE: u32 = 0x0024_7140;
+
+const A: u32 = 0x8100_0001;
+const B: u32 = 0x8200_0002;
+const P: u32 = 0x8300_0003;
+
+fn f(m: &mut FlatMemory, a: u32, v: f32) {
+    word(m, a, v.to_bits());
+}
+
+fn put8(m: &mut FlatMemory, a: u32, v: u8) {
+    m.bytes[a as usize] = v;
+}
+
+fn put16(m: &mut FlatMemory, a: u32, v: u16) {
+    m.bytes[a as usize..a as usize + 2].copy_from_slice(&v.to_le_bytes());
+}
+
+/// `words` from `esp` up, and `esp` itself.
+fn frame(m: &mut FlatMemory, c: &mut Cpu, esp: u32, words: &[u32]) {
+    for (n, w) in words.iter().enumerate() {
+        word(m, esp + 4 * n as u32, *w);
+    }
+    c.gpr[4] = esp;
+}
+
+// Decals.
+
+fn rec(handle: u32) -> u32 {
+    DATA + (handle & 0xffff) * 0x40
+}
+
+fn decal_world(m: &mut FlatMemory) {
+    word(m, DECALS_PTR, HEADER);
+    word(m, 0x004e_a94c, BUCKETS);
+    word(m, HEADER + 0x44, DATA);
+    word(m, HEADER + 0x20, 16);
+    for bucket in 0..2048 {
+        word(m, BUCKETS + 4 * bucket, NONE);
+    }
+}
+
+fn chain(m: &mut FlatMemory, handle: u32, prev: u32, next: u32) {
+    word(m, rec(handle) + 0x30, prev);
+    word(m, rec(handle) + 0x34, next);
+}
+
+/// A decal alone, first, in the middle and last in its bucket, in a mode
+/// and cluster, and in the cluster-less bucket.
+fn unlink_fixture(m: &mut FlatMemory, c: &mut Cpu, case: u32) {
+    decal_world(m);
+    let (shape, mode, cluster) =
+        [(0u8, 1u8, 5u16), (1, 0, 0), (2, 2, 9), (3, 3, 0x1ff), (0, 0, 0xffff), (1, 1, 0xffff), (2, 1, 7), (3, 2, 3)][case as usize];
+    let head = if cluster == 0xffff { BUCKETS + 0x3800 } else { BUCKETS + (u32::from(mode) * 512 + u32::from(cluster)) * 4 };
+    put16(m, rec(A) + 0x0a, cluster);
+    put8(m, rec(A) + 3, mode);
+    match shape {
+        0 => {
+            word(m, head, A);
+            chain(m, A, NONE, B);
+            chain(m, B, A, NONE);
+        }
+        1 => {
+            word(m, head, A);
+            chain(m, A, NONE, NONE);
+        }
+        2 => {
+            word(m, head, P);
+            chain(m, P, NONE, A);
+            chain(m, A, P, B);
+            chain(m, B, A, NONE);
+        }
+        _ => {
+            word(m, head, P);
+            chain(m, P, NONE, A);
+            chain(m, A, P, NONE);
+        }
+    }
+    c.gpr[0] = A;
+}
+
+#[test]
+fn decal_unlink_bucket() {
+    matches_at(at(DECAL_UNLINK), DECAL_UNLINK, Some(DELETE_DATUM), unlink_fixture);
+}
+
+/// The root's entry: the decal is its own root, or another's piece.
+fn root_fixture(m: &mut FlatMemory, c: &mut Cpu, case: u32) {
+    decal_world(m);
+    word(m, rec(A) + 0x38, if case % 2 == 0 { A } else { 0x8200_0009 });
+    put8(m, rec(A) + 0x27, 0x40 + 9 * case as u8);
+    word(m, rec(A) + 0x3c, if case < 4 { NONE } else { B });
+    c.gpr[2] = A;
+}
+
+#[test]
+fn decal_root_entry() {
+    matches_guest(at(DECAL_ROOT), root_fixture);
+}
+
+/// After the clock step: `al` is its answer, `esi` the root's piece chain
+/// and `edi` the opacity byte the pieces take.
+fn root_site_fixture(m: &mut FlatMemory, c: &mut Cpu, case: u32) {
+    decal_world(m);
+    frame(m, c, STACK, &[0x1111_1111, 0x2222_2222, EXIT]);
+    let answer: u32 = if case >= 6 { 1 } else { 0 };
+    c.gpr[0] = answer | 0x5a00;
+    c.gpr[7] = 37 * case;
+    c.gpr[6] = [NONE, B, B, P, B, NONE][case as usize % 6];
+    word(m, rec(B) + 0x24, 0xff10_2030 ^ case);
+    word(m, rec(B) + 0x3c, if case % 2 == 0 { P } else { NONE });
+    word(m, rec(P) + 0x24, 0x0040_5060 + case);
+    word(m, rec(P) + 0x3c, NONE);
+}
+
+#[test]
+fn decal_root_after_clock() {
+    matches_at(at(DECAL_ROOT), DECAL_AFTER_CLOCK, None, root_site_fixture);
+}
+
+/// A decal's clock: a skipped one, a permanent one, one fading, and ones
+/// expired by age, with and without pieces and with a NaN lifetime.
+fn decal_clock_fixture(m: &mut FlatMemory, c: &mut Cpu, case: u32) {
+    decal_world(m);
+    word(m, CLOCK_PTR, CLOCKP);
+    f(m, CLOCKP + 4, 0.25);
+    word(m, CLOCKP + 8, 1000);
+    word(m, 0x0050_9448, 0x0064_3800);
+    word(m, BUCKETS + 0x3804, 5);
+    let (flags, life, window, ticks) = [
+        (2u8, 1.0f32, 0.5f32, 4u32),
+        (0, 0.0, 0.5, 4),
+        (0, 1.0, 0.5, 3),
+        (1, 1.0, 0.5, 8),
+        (0, 1.0, 0.5, 8),
+        (0, 1.0, 0.0, 2),
+        (0, f32::NAN, 0.5, 2),
+        (0, 5.0, 0.5, 4),
+    ][case as usize];
+    let r = rec(A);
+    word(m, r + 0x18, 1000 - ticks);
+    put8(m, r + 2, flags);
+    f(m, r + 0x1c, life);
+    f(m, r + 0x20, window);
+    word(m, r + 4, 0x1234_0000 + case);
+    word(m, r + 0x24, 0x00ff_8040);
+    word(m, r + 0x3c, NONE);
+    if case == 3 {
+        word(m, r + 0x3c, B);
+        put8(m, rec(B) + 2, 1);
+        word(m, rec(B) + 0x3c, NONE);
+    }
+    c.gpr[0] = A;
+}
+
+#[test]
+fn decal_clock_step_entry() {
+    matches_guest(at(DECAL_CLOCK), decal_clock_fixture);
+}
+
+/// After the geometry release or the fade's float-to-integer: the four
+/// saved registers, then the return; `esi` the record, `eax` the integer.
+fn decal_clock_site_fixture(m: &mut FlatMemory, c: &mut Cpu, case: u32) {
+    decal_world(m);
+    word(m, rec(A) + 0x24, 0x00ab_cdef);
+    frame(m, c, STACK, &[0x1111_1110, 0x2222_2220, 0x3333_3330, 0x4444_4440, EXIT]);
+    c.gpr[6] = rec(A);
+    c.gpr[0] = [0, 0x7f, 0xff, 0x80, 1, 0x1234_5678, 0xffff_ffff, 0x55][case as usize];
+    c.gpr[3] = 0x101 * case;
+}
+
+#[test]
+fn decal_clock_step_after_release() {
+    matches_at(at(DECAL_CLOCK), DECAL_AFTER_RELEASE, None, decal_clock_site_fixture);
+}
+
+#[test]
+fn decal_clock_step_after_convert() {
+    matches_at(at(DECAL_CLOCK), DECAL_AFTER_CONVERT, None, decal_clock_site_fixture);
+}
+
+// Contrails.
+
+fn point(handle: u32) -> u32 {
+    PDATA + (handle & 0xffff) * 0x38
+}
+
+/// A trail of four chains of points, filled by the bits of `bits`.
+fn teardown_world(m: &mut FlatMemory, bits: u32) {
+    word(m, TRAILS_PTR, TRAILS);
+    word(m, TRAILS + 0x44, TRAIL_DATA);
+    word(m, POINTS_PTR, PHDR);
+    word(m, PHDR + 0x44, PDATA);
+    let trail = TRAIL_DATA + 0x48;
+    for k in 0..4u32 {
+        let on = (bits >> k) & 1 == 1;
+        let head = 0x8100_0000 + k + 1;
+        word(m, trail + 0x38 + 4 * k, if on { head } else { NONE });
+        put16(m, trail + 0x30 + 2 * k, 3);
+        word(m, point(head) + 0x34, if on && k == 0 && bits >= 4 { 0x8100_0005 } else { NONE });
+    }
+    word(m, point(0x8100_0005) + 0x34, NONE);
+}
+
+fn teardown_fixture(m: &mut FlatMemory, c: &mut Cpu, case: u32) {
+    teardown_world(m, case);
+    c.gpr[0] = 0x8100_0001;
+}
+
+#[test]
+fn contrail_release_chains_entry() {
+    matches_guest(at(CONTRAIL_TEARDOWN), teardown_fixture);
+}
+
+/// After one point goes back to the pool: the registers the walk keeps and
+/// the four it saved.
+fn teardown_site_fixture(m: &mut FlatMemory, c: &mut Cpu, case: u32) {
+    teardown_world(m, case ^ 5);
+    let trail = TRAIL_DATA + 0x48;
+    let k = case % 4;
+    frame(m, c, STACK, &[0x1111_1110, 0x2222_2220, 0x3333_3330, 0x4444_4440, EXIT]);
+    c.gpr[2] = PHDR;
+    c.gpr[7] = trail + 0x38 + 4 * k;
+    c.gpr[3] = trail + 0x30 + 2 * k;
+    c.gpr[5] = 4 - k;
+    c.gpr[6] = if case % 2 == 0 { NONE } else { 0x8100_0005 };
+}
+
+#[test]
+fn contrail_release_chains_after_free() {
+    matches_at(at(CONTRAIL_TEARDOWN), CONTRAIL_FREED, None, teardown_site_fixture);
+}
+
+// Particle birth.
+
+/// The emitter's effect: none, suspended or running; the system holds its
+/// handle and an age.
+fn birth_world(m: &mut FlatMemory, case: u32) {
+    word(m, 0x004e_a93c, EHDR);
+    word(m, EHDR + 0x44, EDATA);
+    word(m, 0x0051_ec84, PPH);
+    word(m, PPH + 0x44, PPD);
+    let (handle, suspended) = [
+        (NONE, false),
+        (0x8100_0001, true),
+        (0x8100_0001, false),
+        (0x8100_0002, true),
+        (0x8100_0002, false),
+        (NONE, true),
+        (0x8100_0001, false),
+        (0x8100_0002, false),
+    ][case as usize];
+    word(m, SYS + 0x18, handle);
+    if handle != NONE {
+        put8(m, EDATA + 0x190 * (handle & 0xffff) + 2, if suspended { 8 } else { 0 });
+    }
+    f(m, SYS + 4, 0.5 * case as f32);
+}
+
+fn birth_fixture(m: &mut FlatMemory, c: &mut Cpu, case: u32) {
+    birth_world(m, case);
+    frame(m, c, STACK, &[EXIT, SYS, 0, 0, 0, 0, 0]);
+    c.gpr[0] = PROPS;
+    c.gpr[1] = EMIT0;
+}
+
+#[test]
+fn particle_birth_entry() {
+    matches_guest(at(BIRTH), birth_fixture);
+}
+
+/// The birth frame at a site: `0xc0` below the entry's `esp`, four saved
+/// registers, then the locals, the return and the arguments.
+const BIRTH_FRAME: u32 = STACK - 0xc0;
+
+fn birth_site_world(m: &mut FlatMemory, c: &mut Cpu, case: u32) {
+    birth_world(m, case);
+    word(m, BIRTH_FRAME + 0xc0, EXIT);
+    word(m, BIRTH_FRAME + 0xc4, SYS);
+    word(m, BIRTH_FRAME + 0xc8, 0x77 + case);
+    word(m, BIRTH_FRAME + 0x20, 0x8100_0003);
+    c.gpr[4] = BIRTH_FRAME;
+    c.gpr[7] = SYS;
+    c.gpr[6] = PROPS;
+    word(m, PROPS + 0x44, 0x11 * case);
+}
+
+fn birth_allocated_fixture(m: &mut FlatMemory, c: &mut Cpu, case: u32) {
+    birth_site_world(m, c, case);
+    c.gpr[0] = if case % 2 == 0 { NONE } else { 0x8100_0001 };
+    c.gpr[2] = PPH;
+}
+
+fn birth_system_def_fixture(m: &mut FlatMemory, c: &mut Cpu, case: u32) {
+    birth_site_world(m, c, case);
+    word(m, 0x004e_7408, SEEDS);
+    word(m, SEEDS + 4, 0x1234_5678 ^ case.wrapping_mul(0x9e37_79b9));
+    word(m, PROPS + 0x48, 0x31);
+    word(m, PROPS + 0x4c, 0x32);
+    word(m, PROPS + 0x50, if case % 2 == 0 { PART0 } else { 0 });
+    word(m, EMIT0 + 4, 0x8100_0004);
+    c.gpr[5] = PART0;
+    c.gpr[3] = EMIT0;
+    c.gpr[0] = 0x8100_0002;
+}
+
+fn birth_properties_fixture(m: &mut FlatMemory, c: &mut Cpu, case: u32) {
+    birth_site_world(m, c, case);
+    c.gpr[5] = PART0;
+    c.gpr[0] = case;
+}
+
+#[test]
+fn particle_birth_after_allocate() {
+    matches_at(at(BIRTH), BIRTH_ALLOCATED, None, birth_allocated_fixture);
+}
+
+#[test]
+fn particle_birth_after_system_definition() {
+    matches_at(at(BIRTH), BIRTH_SYSTEM_DEF, None, birth_system_def_fixture);
+}
+
+#[test]
+fn particle_birth_after_properties() {
+    matches_at(at(BIRTH), BIRTH_PROPERTIES, None, birth_properties_fixture);
+}
+
+/// Frame state after shape initialization and between its finishing calls.
+fn birth_tail_fixture(m: &mut FlatMemory, c: &mut Cpu, case: u32) {
+    birth_site_world(m, c, case);
+    let frame = BIRTH_FRAME;
+    let handle = read32(m, SYS + 0x18);
+    let definition = PROPS + 0x1000;
+    word(m, frame + 0x14, handle);
+    word(m, frame + 0x1c, definition);
+    word(m, frame + 0xc8, definition);
+    word(m, frame + 0xcc, 0x8100_0008);
+    f(m, frame + 0xd0, 0.3);
+    f(m, frame + 0xd4, 0.6);
+    f(m, frame + 0xd8, 1.3);
+    word(m, definition + 4, 3);
+    put16(m, definition + 0xc, (case % 2) as u16);
+    put8(m, definition + 0x16, if case % 2 == 0 { 16 } else { 0 });
+    word(m, definition + 0x78, if case % 2 == 0 { 8 } else { 0 });
+    for (i, value) in [1.5, -2.3, 3.1, -4.2, 0.4, 0.5].into_iter().enumerate() {
+        let offset = 4 * i as u32;
+        f(m, PART0 + 0x1c + offset, value);
+        f(m, EMIT0 + 0x34 + offset, value);
+    }
+    f(m, PART0 + 8, 0.2);
+    f(m, PART0 + 0xc, 2.0);
+    c.gpr[3] = EMIT0;
+    c.gpr[5] = PART0;
+    c.gpr[6] = PART0 + 0x1c;
+    c.gpr[7] = definition;
+}
+
+#[test]
+fn particle_birth_after_shape() {
+    matches_at(at(BIRTH), 0x0024_7b8d, None, birth_tail_fixture);
+}
+
+#[test]
+fn particle_birth_after_position_transform() {
+    matches_at(at(BIRTH), 0x0024_7c8f, None, |m, c, case| {
+        birth_tail_fixture(m, c, case);
+        for (index, value) in [2.0f32, 3.0, 5.0].into_iter().enumerate() {
+            c.xmm[2 + index] = u128::from(value.to_bits());
+        }
+    });
+}
+
+#[test]
+fn particle_birth_after_velocity_transform() {
+    matches_at(at(BIRTH), 0x0024_7cb8, None, |m, c, case| {
+        birth_tail_fixture(m, c, case);
+        word(m, BIRTH_FRAME + 0x14, POSITION);
+        c.xmm[5] = u128::from(1.0f32.to_bits());
+    });
+}
+
+#[test]
+fn particle_birth_after_surface_query() {
+    matches_at(at(BIRTH), 0x0024_7d30, None, |m, c, case| {
+        birth_tail_fixture(m, c, case);
+        c.gpr[0] = case % 2;
+        word(m, c.gpr[4] + 0x14, POSITION);
+        for axis in 0..3 {
+            f(m, c.gpr[4] + 0x44 + 4 * axis, 1.0 + axis as f32);
+            f(m, c.gpr[4] + 0x64 + 4 * axis, -0.5 + axis as f32);
+        }
+    });
+}
+
+#[test]
+fn particle_birth_after_tag_lookup() {
+    matches_at(at(BIRTH), 0x0024_7e32, None, |m, c, case| {
+        birth_tail_fixture(m, c, case);
+        c.gpr[0] = OBJ1;
+        word(m, OBJ1, VTBL);
+        word(m, VTBL + 0x18, 0x0022_4250);
+    });
+}
+
+#[test]
+fn particle_birth_after_attachment_count() {
+    matches_at(at(BIRTH), 0x0024_7e4b, None, |m, c, case| {
+        birth_tail_fixture(m, c, case);
+        c.gpr[0] = case % 3;
+        c.gpr[3] = 0;
+        c.gpr[6] = OBJ1;
+        word(m, OBJ1, VTBL);
+        word(m, VTBL + 0x14, 0x0022_4240);
+        word(m, VTBL + 0x1c, 0x0022_4260);
+    });
+}
+
+#[test]
+fn particle_birth_after_attachment_init() {
+    matches_at(at(BIRTH), 0x0024_7ef4, None, |m, c, case| {
+        birth_tail_fixture(m, c, case);
+        c.gpr[6] = OBJ1;
+        word(m, c.gpr[7], VTBL);
+        word(m, VTBL + 0x18, 0x0022_4250);
+        f(m, PART0 + 0xc, case as f32 - 2.0);
+    });
+}
+
+#[test]
+fn particle_birth_after_event_query() {
+    matches_at(at(BIRTH), 0x0024_7f61, None, |m, c, case| {
+        birth_tail_fixture(m, c, case);
+        c.gpr[0] = if case % 2 == 0 { NONE } else { 3 };
+    });
+}
+
+#[test]
+fn particle_birth_after_attachment_lookup() {
+    matches_at(at(BIRTH), 0x0024_7e7a, None, |m, c, case| {
+        birth_tail_fixture(m, c, case);
+        c.gpr[0] = 0x8100_0009;
+    });
+}
+
+#[test]
+fn particle_birth_after_attachment_allocate() {
+    matches_at(at(BIRTH), 0x0024_7e81, None, |m, c, case| {
+        birth_tail_fixture(m, c, case);
+        word(m, 0x4e3b44, TAGS);
+        word(m, TAGS + 3 * 16, if case % 2 == 0 { 0x70727433 } else { 0x5052544d });
+        c.gpr[0] = if case % 2 == 0 { NONE } else { 0x8100_0001 };
+    });
+}
+
+#[test]
+fn particle_birth_after_attachment_tag() {
+    matches_at(at(BIRTH), 0x0024_7ebe, None, |m, c, case| {
+        birth_tail_fixture(m, c, case);
+        c.gpr[6] = if case % 2 == 0 { NONE } else { 0x8100_0001 };
+        c.gpr[3] = 1;
+        word(m, c.gpr[7], VTBL);
+        word(m, VTBL + 0x18, 0x0022_4250);
+        word(m, 0x510c74, PHDR);
+        word(m, PHDR + 0x44, PDATA);
+    });
+}
+
+#[test]
+fn particle_birth_after_attachment_next() {
+    matches_at(at(BIRTH), 0x0024_7f4e, None, |m, c, case| {
+        birth_tail_fixture(m, c, case);
+        c.gpr[0] = case % 3;
+        c.gpr[3] = 1;
+        word(m, BIRTH_FRAME + 0x10, OBJ1);
+        word(m, OBJ1, VTBL);
+        word(m, VTBL + 0x14, 0x0022_4240);
+        word(m, VTBL + 0x1c, 0x0022_4260);
+    });
+}
+
+#[test]
+fn particle_birth_after_event_position() {
+    matches_at(at(BIRTH), 0x0024_7f86, None, birth_tail_fixture);
+}
+
+#[test]
+fn particle_birth_after_event_system() {
+    matches_at(at(BIRTH), 0x0024_7f92, None, |m, c, case| {
+        birth_tail_fixture(m, c, case);
+        c.gpr[0] = DEFN;
+        c.gpr[6] = OBJ1;
+        word(m, OBJ1, VTBL);
+        word(m, VTBL + 0x14, 0x0022_4240);
+    });
+}
+
+#[test]
+fn particle_birth_after_event_index() {
+    matches_at(at(BIRTH), 0x0024_7f9c, None, |m, c, case| {
+        birth_tail_fixture(m, c, case);
+        c.gpr[0] = case;
+        c.gpr[6] = OBJ1;
+        word(m, OBJ1, VTBL);
+        word(m, VTBL + 0x10, 0x0022_4240);
+    });
+}
+
+#[test]
+fn particle_birth_after_event_handle() {
+    matches_at(at(BIRTH), 0x0024_7fa5, None, birth_tail_fixture);
+}
+
+#[test]
+fn particle_birth_after_event() {
+    matches_at(at(BIRTH), 0x0024_7fb7, None, birth_tail_fixture);
+}
+
+// The effect event step.
+
+/// The effect `0x8100_0001`: its definition holds two events; `(flags,
+/// elapsed, end, dt)` per case: a negative step, a finished effect, a
+/// stopped one, one still waiting, one reaching its end (with equal and
+/// with different duration bounds), one started, one started and
+/// suspended.
+fn events_world(m: &mut FlatMemory, c: &mut Cpu, case: u32) {
+    let (flags, elapsed, end, dt) = [
+        (0u16, 0.0f32, 0.5f32, -0.1f32),
+        (0x40, 0.0, 0.5, 0.1),
+        (0x04, 0.0, 0.5, 0.1),
+        (0x00, 0.0, 0.5, 0.1),
+        (0x00, 0.45, 0.5, 0.1),
+        (0x00, 0.45, 0.5, 0.1),
+        (0x01, 0.0, 1.0, 0.1),
+        (0x09, 0.0, 1.0, 0.1),
+    ][case as usize];
+    word(m, 0x004e_a93c, EHDR);
+    word(m, EHDR + 0x44, EDATA);
+    word(m, points::TAG_ENTRIES.base, TAGS);
+    word(m, TAGS + 3 * 16 + 8, DEFN);
+    word(m, DEFN + 0x14, 2);
+    word(m, DEFN + 0x18, EVENTS);
+    // Event 0 has equal duration bounds on case 4, different on the rest.
+    f(m, EVENTS + 0x10, 0.25);
+    f(m, EVENTS + 0x14, if case == 4 { 0.25 } else { 0.75 });
+    let r = EDATA + 0x190;
+    word(m, r + 4, 0x8100_0003);
+    put16(m, r + 2, flags);
+    put16(m, r + 0x5c, 0);
+    f(m, r + 0x60, elapsed);
+    f(m, r + 0x64, end);
+    word(m, STACK, EXIT);
+    word(m, STACK + 4, A);
+    f(m, STACK + 8, dt);
+    c.gpr[4] = STACK;
+}
+
+#[test]
+fn effect_step_events_entry() {
+    matches_guest(at(EVENT_STEP), events_world);
+}
+
+/// The loop frame: `esp` is `0x1c` below the entry's, the registers the
+/// loop keeps. `eax` is the site's input.
+fn events_site(m: &mut FlatMemory, c: &mut Cpu, case: u32, eax: u32) {
+    events_world(m, c, case);
+    c.gpr[4] = STACK - 0x1c;
+    c.gpr[6] = EDATA + 0x190;
+    c.gpr[5] = DEFN;
+    c.gpr[7] = A;
+    c.gpr[3] = case & 1;
+    c.gpr[0] = eax;
+}
+
+macro_rules! event_site {
+    ($name:ident, $pc:expr, $eax:expr) => {
+        #[test]
+        fn $name() {
+            matches_at(at(EVENT_STEP), $pc, None, |m, c, case| events_site(m, c, case, $eax(case)));
+        }
+    };
+}
+
+event_site!(effect_step_events_after_emitters, 0x0017_93ae, |case: u32| case);
+event_site!(effect_step_events_after_locations, 0x0017_93be, |case: u32| case);
+event_site!(effect_step_events_after_select, 0x0017_93cc, |case: u32| [0, 1, 2, 3, NONE, 5, 1, 2][case as usize]);
+event_site!(effect_step_events_after_start, 0x0017_93e0, |case: u32| case);
+event_site!(effect_step_events_after_random_stream, 0x0017_9430, |case: u32| 0x0001_0000 + case);
+event_site!(effect_step_events_after_parts, 0x0017_944b, |case: u32| case);
+event_site!(effect_step_events_after_beams, 0x0017_9452, |case: u32| case);
+event_site!(effect_step_events_after_end, 0x0017_9481, |case: u32| case % 2);
+
+/// After the duration draw: the value is on top of the x87 stack.
+#[test]
+fn effect_step_events_after_duration() {
+    matches_at(at(EVENT_STEP), 0x0017_9437, None, |m, c, case| {
+        events_site(m, c, case, case);
+        let mut value = [0u8, 0, 0, 0, 0, 0, 0, 0xc0, 0xff, 0x3f];
+        value[7] |= case as u8;
+        c.x87.st[7] = value;
+        c.x87.status = 7 << 11;
+        c.x87.tag = 0x3fff;
+    });
+}
+
+// The particle system update.
+
+/// `esp` after the update's prologue: `0x20` below the return.
+const UPDATE_FRAME: u32 = STACK - 0x20;
+
+/// `(emitter flags, particle flags, age as a fraction of its end, at rest,
+/// empty list)` per case: a plain advance, an aged-out particle, one at
+/// rest, one in motion, the age wrap, an emitter that is not running, an
+/// empty list, a particle flagged expired. Every frame slot holds the
+/// guest's meaning at its offset from [`UPDATE_FRAME`], so the sites below
+/// read the same state at the `esp` the guest has there.
+fn particle_world(m: &mut FlatMemory, case: u32) {
+    let (e_flags, p_flags, frac, at_rest, empty) = [
+        (0x08u8, 0u16, 0.0f32, false, false),
+        (0x08, 0, 1.5, false, false),
+        (0x08, 0x10, 0.2, true, false),
+        (0x08, 0x10, 0.2, false, false),
+        (0x49, 0, 1.5, false, false),
+        (0x00, 0, 0.0, false, false),
+        (0x08, 0x08, 0.3, false, true),
+        (0x08, 1, 0.5, false, false),
+    ][case as usize];
+    let end = f32::from_bits(read32(m, 0x0045_dbc0));
+    word(m, 0x0051_ec84, PPH);
+    word(m, PPH + 0x44, PPD);
+    word(m, points::TAG_ENTRIES.base, TAGS);
+    word(m, TAGS + 3 * 16 + 8, DEFN);
+    for (n, flags, frac, next) in [(1u32, p_flags, frac, if empty { NONE } else { 0x8100_0002 }), (2, 0, 0.1, NONE)] {
+        let p = PPD + 0x40 * n;
+        put16(m, p + 2, flags);
+        word(m, p + 4, next);
+        f(m, p + 8, end * frac);
+        f(m, p + 0xc, end);
+        for axis in 0..3 {
+            f(m, p + 0x1c + 4 * axis, 1.5 * axis as f32 - 2.0);
+            f(m, p + 0x28 + 4 * axis, if at_rest && n == 1 { 1e-5 } else { 3.0 - axis as f32 });
+        }
+        f(m, p + 0x34, 0.25);
+        f(m, p + 0x38, 0.5);
+    }
+    word(m, LIST + 4, if empty { NONE } else { 0x8100_0001 });
+    put8(m, EMIT + 0xc, e_flags);
+    word(m, EMIT + 4, if case % 2 == 0 { 0x8100_0007 } else { NONE });
+    f(m, ZDEF + 0x1c, if case % 2 == 0 { 0.0 } else { 5.0 });
+    put8(m, YDEF + 0x16, 1);
+    put8(m, YDEF + 0x17, (case % 2) as u8);
+    word(m, YDEF + 4, 0x8100_0003);
+    word(m, XOBJ + 4, if case == 5 { NONE } else { 0x8100_0003 });
+    for n in 0..3u32 {
+        f(m, BOUNDS + 8 * n, -1.0);
+        f(m, BOUNDS + 8 * n + 4, 1.0);
+    }
+    word(m, OBJ1, VTBL);
+    word(m, VTBL + 0x34, 0x002b_0000);
+    let b = UPDATE_FRAME;
+    word(m, b, 0x1111_1110);
+    word(m, b + 4, 0x2222_2220);
+    word(m, b + 8, if case % 3 == 0 { NONE } else { 0x8100_0002 });
+    let prev = if case % 2 == 0 { 0 } else { PPD + 0x40 };
+    word(m, b + 0xc, prev);
+    word(m, b + 0x10, prev);
+    word(m, b + 0x14, OBJ1);
+    word(m, b + 0x20, EXIT);
+    word(m, b + 0x24, LIST);
+    word(m, b + 0x28, EMIT);
+    word(m, b + 0x2c, ZDEF);
+    word(m, b + 0x30, YDEF);
+    f(m, b + 0x34, 0.033);
+    word(m, b + 0x38, BOUNDS);
+}
+
+fn update_fixture(m: &mut FlatMemory, c: &mut Cpu, case: u32) {
+    particle_world(m, case);
+    c.gpr[4] = STACK;
+    c.gpr[0] = XOBJ;
+    c.gpr[5] = 0x5555;
+}
+
+#[test]
+fn particle_system_update_entry() {
+    matches_guest(at(PARTICLE_UPDATE), update_fixture);
+}
+
+/// The registers a resumed frame holds: the bounds, the particle, its
+/// handle and the object the lookup answered.
+fn update_site(m: &mut FlatMemory, c: &mut Cpu, case: u32, esp: u32) {
+    particle_world(m, case);
+    c.gpr[4] = esp;
+    c.gpr[5] = BOUNDS;
+    c.gpr[6] = PPD + 0x40;
+    c.gpr[7] = 0x8100_0001;
+    c.gpr[0] = OBJ1;
+    c.gpr[2] = YDEF;
+    c.gpr[3] = 1;
+}
+
+macro_rules! update_site {
+    ($name:ident, $pc:expr, $esp:expr, $eax:expr) => {
+        #[test]
+        fn $name() {
+            matches_at(at(PARTICLE_UPDATE), $pc, None, |m, c, case| {
+                update_site(m, c, case, $esp);
+                c.gpr[0] = $eax(case);
+            });
+        }
+    };
+}
+
+update_site!(particle_system_update_after_lookup, 0x0024_717d, UPDATE_FRAME, |_: u32| OBJ1);
+update_site!(particle_system_update_after_rest_query, 0x0024_7323, UPDATE_FRAME - 8, |case: u32| case % 2);
+update_site!(particle_system_update_after_death, 0x0024_73e8, UPDATE_FRAME - 8, |case: u32| case);
+update_site!(particle_system_update_after_free, 0x0024_73f5, UPDATE_FRAME - 8, |case: u32| case);
+update_site!(particle_system_update_after_movement, 0x0024_744c, UPDATE_FRAME - 4, |case: u32| case);

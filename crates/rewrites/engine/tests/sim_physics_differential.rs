@@ -1100,6 +1100,12 @@ fn compare(
         }
         assert!(port.resumes.contains(&actual.resume_pc), "unregistered return in {}", why());
         let target = expected.target_pc;
+        if PORTS.iter().any(|standalone| standalone.point.base == port.point.base) {
+            let declared = engine::sim_physics::GUEST_CALL_LISTS.iter()
+                .any(|(_, calls)| calls.contains(&target))
+                || engine::sim_anim::palette::GUEST_CALLS.contains(&target);
+            assert!(declared, "{}: undeclared callout {target:#x}", why());
+        }
         let cleanup = match target {
             0xbc470 | 0xbc820 | 0x109580 | 0xc49b0 | 0xc58f0 | 0xc60c0 => 4,
             0x23a160 | 0x108c60 | 0xd5de0 | 0xbe8e0 | 0xbc5e0 | 0xbd090 | 0xbdef0 => 4,

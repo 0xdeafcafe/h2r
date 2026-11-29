@@ -49,7 +49,7 @@ A text widget with no shader capture, no resolved string or no fonts stays inexa
 
 ## Shader state
 
-`game::hud_overlay` takes the selected pixel shader definition and its evaluated constants from the draw snapshot. This covers full shader binds and constants-only updates, including successive instances of the same meter template at different fill values. The vertex program supplies screen positions, texture coordinates and diffuse colour.
+`game::hud_overlay` takes the selected pixel shader definition and its evaluated constants from the draw snapshot. This covers full shader binds and constants-only updates, including successive instances of the same meter template at different fill values. The vertex program supplies screen positions, texture coordinates and diffuse colour. A bitmap whose image flag `0x10` is set (a linear Xbox texture) gives the guest's quad texel-unit coordinates; the overlay samples normalised ones, so a widget's quad takes its sprite's bounds as they are (`hud_kit_core::walk::overlay_vertices`) and a guest-built quad's coordinates are divided by the image's size (`native_hud::normalise_uv`). Left in texels, every texel past the first lands on the image's edge and the quad draws one flat colour.
 
 `native_render::ui_gpu::OverlayGpu` translates the decoded register combiners to WGSL, caches the pipeline by shader state and uploads the current constants for the draw. The pass uses the bound texture, blend, colour write mask and clip ([shader setup trace](notes/2026-11-24-hud-shader-setup.md)).
 
@@ -216,7 +216,7 @@ flowchart LR
 | The widget's shader must predict ([the material in Rust](#the-material-in-rust)); its quads are one overlay pass or none, and one that is not drawn is a gap, logged once by name and drawn as nothing (`hud walk: the host did not draw a bitmap widget`) | a half-drawn widget is never shown |
 | The pass draws under `render_aspect::hud_group_fit` at the widget's anchor and its point, then the enclosing fit is set back | the placement rule is the guest group's (`canvas_fit`) |
 | Rust writes the globals the guest's draw would leave | the next quad's shader reads them |
-| A widget whose image has no texture (`0x0003bcb0` would fetch none) draws nothing (`texture`), as does one with no bitmap, shader or image (`empty`) | the guest's draw makes no quad |
+| A widget with no bitmap, shader or image draws nothing (`empty`); the guest's texture cache is not asked whether the image is resident (`0x0003bcb0`), because the overlay decodes the image from the map | the guest's draw makes no quad; a bitmap only the held weapon's HUD uses is never fetched by the guest |
 | Gaps, logged once by name and drawn as nothing: an emblem type whose player's emblem is not given (`emblem`), an anchor past the centre (`anchor`), an effect input that is not read (`effect`), vertices outside the capture's check (`vertices`), a failed read (`read`), a host that does not draw the widget | each is something the layout does not do |
 
 A text widget takes the bitmap widget's rules:
@@ -256,7 +256,7 @@ The loop (`walk::enter`, `native_hud::own_walk`):
 
 No hook sits at `HUD_WALK`: its one caller, `HUD_DEFINITIONS`, never runs. The quad hooks run inside `native_hud_rust_quad` at `HUD_QUAD_SETUP`.
 
-Counters (`render.scene`, `native_ui_overlay_hud_walk_*`): `loop_owned`, `drawn`, `host`, `text_drawn`, `text_host`, `empty`, `texture`, `text_empty`, `screen_called`.
+Counters (`render.scene`, `native_ui_overlay_hud_walk_*`): `loop_owned`, `drawn`, `host`, `text_drawn`, `text_host`, `empty`, `text_empty`, `screen_called`.
 
 ### The override seam
 
@@ -381,7 +381,7 @@ flowchart LR
 | The draw counter `0x004670c0` moves as the guest's draw moves it (`0x0001f0a2`): past the first two returns | a reader of it sees the guest's count |
 | A string with no glyph draws nothing and returns | the guest pushes no quad |
 
-Not yet ported, each a panic `strings: <cause> (from <site>)`: the HUD's text widget (`hud`, which the walk draws itself), an end point (`end`), leading (`leading`), a scale past 1 (`scale`), the record's extra words (`extra`), a clip rectangle (`clip`), a font past 16 bits (`font`), tab stops (`tabs`), an indent (`indent`), a character limit (`limit`), a unit past 16 bits (`string`), a tab (`tab`), a private-use glyph (`icon`: buttons, the alignment tokens; `icons` swaps their units at the glyph lookup `0x0001f490`, which no longer runs), a string the fonts do not shape (`shape`), a line that would break with no wrap (`overflow`), a colour outside 0..1 (`colour`), a glyph past the window (`clipped`, which `0x0013f700` cuts), a unit or state that does not read (`read`), no host fonts (`no fonts`), and a string the host does not draw. `native_ui_overlay_string_drawn` counts the strings laid out.
+Not yet ported, each a gap logged once as `strings: <cause> (from <site>)` that draws nothing: the HUD's text widget (`hud`, which the walk draws itself), an end point (`end`), leading (`leading`), a scale past 1 (`scale`), the record's extra words (`extra`), a clip rectangle (`clip`), a font past 16 bits (`font`), tab stops (`tabs`), an indent (`indent`), a character limit (`limit`), a unit past 16 bits (`string`), a tab (`tab`), a private-use glyph that is not a button (`icon`: the alignment tokens; a button, `0xe100`..`0xe131`, is laid out by the host's `shape_buttons` and an untinted one is white, as the text widget's are, and a font that does not lay one out gives `shape`), a string the fonts do not shape (`shape`), a line that would break with no wrap (`overflow`), a colour outside 0..1 (`colour`), a glyph past the window (`clipped`, which `0x0013f700` cuts), a unit or state that does not read (`read`), no host fonts (`no fonts`), and a string the host does not draw. `native_ui_overlay_string_drawn` counts the strings laid out.
 
 ## What is kept
 

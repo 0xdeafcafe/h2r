@@ -40,14 +40,14 @@ fn guest() -> FakeGuest {
     g
 }
 
-/// The callees answer 0, in `st(0)` too for the finish's x87 callees.
+/// The callees answer 0, in `st(0)` too for `fmod`.
 fn answer(c: &GuestCall, _: &mut dyn GuestMemory) -> Regs {
-    let st0 = [finish::LENGTH, finish::RANGE, finish::FMOD].contains(&c.target).then(|| entry::f80_from_f32(0.0));
+    let st0 = (c.target == finish::FMOD).then(|| entry::f80_from_f32(0.0));
     Regs { st0, ..Default::default() }
 }
 
-/// The phase's own calls: the finish's left out but for its first, the
-/// seat id's unit test.
+/// The phase's own calls: the finish's left out (the seat id's unit test and
+/// the leaves it calls are Rust).
 fn phase_calls(r: &entry::testing::Run) -> Vec<u32> {
     assert!(r.result.is_ok(), "{:?}", r.result);
     r.calls.iter().map(|c| c.target).filter(|t| !finish::GUEST_CALLS.contains(t) && *t != slot::TAG_EVENT).collect()
@@ -80,7 +80,7 @@ fn a_changed_block_is_refreshed_and_its_slots_checked() {
     // event); the slots' ids (0x40, 0x41) differ from -1 and each is
     // refreshed again, which calls nothing; and the finish.
     let event = slot::STATE_EVENT;
-    let one = [event, event, slot::UNIT_TEST];
+    let one = [event, event];
     assert_eq!(phase_calls(&r), [one, one].concat());
     let events: Vec<_> = r.calls.iter().filter(|c| c.target == event).collect();
     assert_eq!(events[0].args, vec![0, u32::MAX, 1]);
@@ -97,7 +97,7 @@ fn a_current_block_is_not_refreshed() {
     g.put_u32(FP + SLOT_STATE, 0x40).put_u32(FP + SLOT_STATE + SLOT_STRIDE, 0x41);
     g.put_u32(GLOB + 0x14, u32::MAX);
     let r = tick(g);
-    assert_eq!(phase_calls(&r), [slot::UNIT_TEST]);
+    assert!(phase_calls(&r).is_empty());
 }
 
 #[test]
@@ -118,7 +118,7 @@ fn a_block_with_the_unit_but_another_selection_is_left_alone() {
     g.put_u32(GLOB + 0x14, u32::MAX).put_u32(FP + 4, UNIT_HANDLE).put_u32(FP + 8, 3);
     g.put_u32(FP + SLOT_STATE, 0x40).put_u32(FP + SLOT_STATE + SLOT_STRIDE, 0x41);
     let r = tick(g);
-    assert_eq!(phase_calls(&r), [slot::UNIT_TEST]);
+    assert!(phase_calls(&r).is_empty());
     assert_eq!(r.guest.u32(FP + 8).unwrap(), 3);
 }
 
@@ -126,6 +126,27 @@ fn a_block_with_the_unit_but_another_selection_is_left_alone() {
 fn the_selection_maps_only_in_mode_two() {
     assert_eq!([selection(2, 0), selection(2, 1), selection(2, 5), selection(2, u32::MAX)], [2, 3, 5, u32::MAX]);
     assert_eq!([selection(1, 0), selection(1, 1)], [0, 1]);
+}
+
+/// The row runs the phase through its declared callouts: the calls are the
+/// plain host's, and each is one the row declares.
+#[test]
+fn the_row_makes_the_phases_calls_as_declared_callouts() {
+    let f = |cx: Cx| -> EntryFuture {
+        Box::pin(async move {
+            row::run_alone(&cx).await?;
+            Ok(Ret::new(0, 0))
+        })
+    };
+    let run = entry::testing::run(&f, guest(), Regs { esp: STACK, ..Default::default() }, answer);
+    assert!(run.result.is_ok(), "{:?}", run.result);
+    let targets: Vec<u32> = run.calls.iter().map(|c| c.target).collect();
+    assert!(!targets.is_empty());
+    for t in &targets {
+        assert!(row::CALLEES.iter().any(|d| d.entry == *t), "{t:#x} is not declared");
+    }
+    let plain: Vec<u32> = tick(guest()).calls.iter().map(|c| c.target).collect();
+    assert_eq!(targets, plain);
 }
 
 #[test]

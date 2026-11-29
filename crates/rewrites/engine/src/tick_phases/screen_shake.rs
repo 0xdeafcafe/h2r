@@ -16,6 +16,9 @@
 use guest_layout::entry::{Cx, EntryError};
 use guest_layout::memory::{GuestMemory, MemFault};
 use sim_players::screen::{SCREEN, Shake, ShakeInputs, ShakeOutputs, USERS, lock};
+use sim_world::{Access, Tick};
+
+use crate::sim_tick::{Callouts, RowFuture, WorldRow};
 
 /// The phase's guest entry.
 pub const ENTRY: u32 = 0x0015_3950;
@@ -33,7 +36,7 @@ pub const ONE: u32 = 0x0045_dbc0;
 const USER_MAP: u32 = 0xc;
 const RECORDS: u32 = 0x30;
 const RECORD: u32 = 0xa0;
-const ROW: u32 = 0x88;
+const SHAKE: u32 = 0x88;
 
 /// The typed state the guest's block and records hold now.
 pub fn import(m: &dyn GuestMemory) -> Result<Shake, MemFault> {
@@ -129,10 +132,10 @@ pub fn apply(m: &mut dyn GuestMemory, out: &ShakeOutputs) -> Result<(), MemFault
     }
     let one = m.u32(ONE)?;
     for i in 0..USERS as u32 {
-        let q = d.wrapping_add(ROW * i);
+        let q = d.wrapping_add(SHAKE * i);
         if out.reset_users[i as usize] {
             m.fill(a.wrapping_add(RECORDS + RECORD * i), RECORD, 0)?;
-            m.fill(q, ROW, 0)?;
+            m.fill(q, SHAKE, 0)?;
             for k in 0..8 {
                 let t = q.wrapping_add(0xc * k);
                 m.set_u32(t, u32::MAX)?;
@@ -148,21 +151,34 @@ pub fn apply(m: &mut dyn GuestMemory, out: &ShakeOutputs) -> Result<(), MemFault
     Ok(())
 }
 
-/// The phase in the driver: import, step, scatter, seams. The state is
-/// imported at each run (the guest's other code writes the records), and
-/// the store keeps the result.
+/// The `World` row: no callee. It reads the user map, the game time and the
+/// fade scale, and writes the seats' screen records (`StoreId::Seats`, held
+/// in the process's [`SCREEN`] and the guest's block, rows and records),
+/// through the row's callout handle.
+pub const ROW: WorldRow = WorldRow { body: row_body, callees: &[] };
+
+fn row_body<'a>(_: &'a mut Access<'_>, _: &'a Tick, c: &'a Callouts<'a>) -> RowFuture<'a> {
+    Box::pin(async move {
+        // The state is imported at each run (the guest's other code writes
+        // the records), and the store keeps the result.
+        let mut shake = c.read(|m| import(m))?;
+        let inp = c.read(|m| inputs(m, &shake))?;
+        let out = shake.step(&inp).unwrap_or_else(|_| {
+            panic!("screen_shake_players 0x153a41: idiv by 0 (the guest's divide error)")
+        });
+        c.frame(|m| -> Result<(), MemFault> {
+            scatter(m, &shake)?;
+            apply(m, &out)
+        })?;
+        lock(&SCREEN).shake = shake;
+        Ok(())
+    })
+}
+
+/// The phase alone, on `cx`: the row ([`ROW`]) over the tests' lender, for
+/// the differential test and the module's own.
 pub async fn run(cx: &Cx, _reserve: u32, _record: u32) -> Result<(), EntryError> {
-    let mut shake = cx.read(|m| import(m))?;
-    let inp = cx.read(|m| inputs(m, &shake))?;
-    let out = shake.step(&inp).unwrap_or_else(|_| {
-        panic!("screen_shake_players 0x153a41: idiv by 0 (the guest's divide error)")
-    });
-    cx.write(|m| -> Result<(), MemFault> {
-        scatter(m, &shake)?;
-        apply(m, &out)
-    })?;
-    lock(&SCREEN).shake = shake;
-    Ok(())
+    crate::sim_tick::run_row_alone(cx, ENTRY, &Tick::new(0, 30)).await
 }
 
 #[cfg(test)]
@@ -274,22 +290,22 @@ pub(crate) mod tests {
     fn an_unmapped_user_is_reset_in_the_guest_and_the_store_keeps_the_result() {
         let mut g = guest();
         g.put_u32(A + RECORDS + RECORD + 0x10, 9)
-            .put_u32(D + ROW + 0x70, 9);
+            .put_u32(D + SHAKE + 0x70, 9);
         let g = run_phase(g);
         assert_eq!(g.u32(A + RECORDS + RECORD + 0x10).unwrap(), 0);
-        assert_eq!(g.u32(D + ROW + 0x70).unwrap(), 0);
+        assert_eq!(g.u32(D + SHAKE + 0x70).unwrap(), 0);
         let triple = [
-            g.u32(D + ROW).unwrap(),
-            g.u32(D + ROW + 4).unwrap(),
-            g.u32(D + ROW + 8).unwrap(),
+            g.u32(D + SHAKE).unwrap(),
+            g.u32(D + SHAKE + 4).unwrap(),
+            g.u32(D + SHAKE + 8).unwrap(),
         ];
         assert_eq!(triple, [u32::MAX, u32::MAX, 1.0f32.to_bits()]);
         assert_eq!(
-            g.u32(D + ROW + 0x5c).unwrap(),
+            g.u32(D + SHAKE + 0x5c).unwrap(),
             1.0f32.to_bits(),
             "the eighth triple's end"
         );
-        assert_eq!(g.u32(D + ROW + 0x60).unwrap(), 0);
+        assert_eq!(g.u32(D + SHAKE + 0x60).unwrap(), 0);
     }
 
     #[test]

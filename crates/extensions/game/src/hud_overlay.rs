@@ -9,11 +9,12 @@
 //! [`place_menu`] fills before it places. [`menu_text`] shapes a menu label from
 //! the same fonts.
 
+pub(crate) mod loading;
 pub(crate) mod menu_text;
 pub(crate) mod widen;
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 
 use guest_layout::memory::GuestMemory;
@@ -34,6 +35,7 @@ use crate::native_map::NativeMap;
 struct MenuArt {
     map: NativeMap,
     art: Art,
+    loading: Option<loading::Catalogue>,
 }
 
 /// The map whose overlay assets are held, the assets (one generation a
@@ -47,6 +49,14 @@ struct Slot {
 }
 
 static SLOT: LazyLock<Mutex<Slot>> = LazyLock::new(Mutex::default);
+static MAIN_MENU: LazyLock<Mutex<Slot>> = LazyLock::new(Mutex::default);
+
+/// Loading can draw from the menu map and game map in the same map-work
+/// generation. The GPU cache keys both bitmaps and glyph pages by this stamp.
+fn asset_generation() -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    NEXT.fetch_add(1, Ordering::Relaxed)
+}
 
 /// The map's overlay assets, shared by the menus' passes; `None` with no
 /// map loaded.
@@ -61,19 +71,24 @@ pub fn assets(mem: &dyn GuestMemory) -> Option<Arc<Mutex<OverlayAssets>>> {
 /// A loaded map that does not open panics by name.
 fn slot(mem: &dyn GuestMemory) -> Option<(Arc<Mutex<MenuArt>>, Arc<Mutex<OverlayAssets>>)> {
     let name = crate::health::loaded_map_name(mem).ok().filter(|n| !n.is_empty())?;
+    named_slot(&name)
+}
+
+fn named_slot(name: &str) -> Option<(Arc<Mutex<MenuArt>>, Arc<Mutex<OverlayAssets>>)> {
     let generation = render_bridge::native_map_work::generation();
-    let mut slot = SLOT.lock().unwrap_or_else(|e| e.into_inner());
-    if slot.art.is_none() || slot.map.as_ref().is_none_or(|(n, g)| *n != name || *g != generation) {
-        let art = match crate::native_map::open(&name) {
-            Ok((map, files)) => MenuArt { map, art: Art::new(files) },
+    let store = if name.eq_ignore_ascii_case("mainmenu") { &MAIN_MENU } else { &SLOT };
+    let mut slot = store.lock().unwrap_or_else(|e| e.into_inner());
+    if slot.art.is_none() || slot.map.as_ref().is_none_or(|(n, g)| n != name || *g != generation) {
+        let art = match crate::native_map::open(name) {
+            Ok((map, files)) => MenuArt { map, art: Art::new(files), loading: None },
             Err(e) => {
                 render_bridge::gap::once(format_args!("menu overlay: {name}: the loaded map does not open ({e}); menus draw as nothing"));
                 return None;
             }
         };
-        slot.map = Some((name, generation));
+        slot.map = Some((name.to_owned(), generation));
         slot.art = Some(Arc::new(Mutex::new(art)));
-        slot.assets = Arc::new(Mutex::new(OverlayAssets { generation, ..OverlayAssets::default() }));
+        slot.assets = Arc::new(Mutex::new(OverlayAssets { generation: asset_generation(), ..OverlayAssets::default() }));
     }
     let art = slot.art.clone()?;
     Some((art, slot.assets.clone()))
@@ -131,12 +146,7 @@ pub(crate) fn place_text(
         // The pages at the display's density, as `place_menu` keeps them.
         let (scale, side) = atlas_for(crate::render_aspect::layout_output());
         let mut a = assets.lock().unwrap_or_else(|e| e.into_inner());
-        if a.glyphs.side() != side || ATLAS_SCALE.load(Ordering::Relaxed) != scale {
-            a.glyphs = GlyphPages::new(side);
-            a.generation += 1;
-        }
-        ATLAS_SCALE.store(scale, Ordering::Relaxed);
-        ATLAS_SIDE.store(side, Ordering::Relaxed);
+        fit_glyph_pages(&mut a, scale, side);
         if fill_glyphs(&mut a.glyphs, &part, &fonts, scale).is_err() {
             return false;
         }
@@ -145,10 +155,10 @@ pub(crate) fn place_text(
     place(mem, Arc::new(part), assets)
 }
 
-/// The assets strings draw with while no map is loaded (the boot and
-/// loading screens): glyph pages alone, no map art.
-static NO_MAP_ASSETS: std::sync::LazyLock<Arc<Mutex<OverlayAssets>>> =
-    std::sync::LazyLock::new(|| Arc::new(Mutex::new(OverlayAssets::default())));
+/// At cold boot the copy callback's text and campaign art share one atlas.
+fn boot_assets() -> Arc<Mutex<OverlayAssets>> {
+    MAIN_MENU.lock().unwrap_or_else(|e| e.into_inner()).assets.clone()
+}
 
 /// A string's runs (`hud_native::draw_string`) placed like [`place_text`],
 /// but a string always draws: with no map loaded it uses glyph pages of
@@ -156,22 +166,17 @@ static NO_MAP_ASSETS: std::sync::LazyLock<Arc<Mutex<OverlayAssets>>> =
 /// stopped it.
 pub(crate) fn place_string(mem: &mut dyn GuestMemory, mut part: Overlay, view: ViewSlot) -> Result<(), String> {
     part.set_slot(view);
-    let assets = slot(mem).map_or_else(|| NO_MAP_ASSETS.clone(), |(_, a)| a);
+    let assets = slot(mem).map_or_else(boot_assets, |(_, a)| a);
     let fonts = fonts().ok_or("the disc's fonts are not readable yet")?;
     {
         let (scale, side) = atlas_for(crate::render_aspect::layout_output());
         let mut a = assets.lock().unwrap_or_else(|e| e.into_inner());
-        if a.glyphs.side() != side || ATLAS_SCALE.load(Ordering::Relaxed) != scale {
-            a.glyphs = GlyphPages::new(side);
-            a.generation += 1;
-        }
-        ATLAS_SCALE.store(scale, Ordering::Relaxed);
-        ATLAS_SIDE.store(side, Ordering::Relaxed);
+        fit_glyph_pages(&mut a, scale, side);
         match fill_glyphs(&mut a.glyphs, &part, &fonts, scale) {
             Ok(()) => {}
             Err(MissingGlyph { why: GlyphMissing::Room, .. }) => {
                 a.glyphs = GlyphPages::new(side);
-                a.generation += 1;
+                a.generation = asset_generation();
                 fill_glyphs(&mut a.glyphs, &part, &fonts, scale)
                     .map_err(|m| format!("font {} glyph {}: {:?} in empty pages", m.font, m.index, m.why))?;
             }
@@ -265,6 +270,17 @@ pub fn atlas_for(output: (u32, u32)) -> (u32, u32) {
 /// `ui` (docs/runtime/agent-api.md).
 static ATLAS_SCALE: AtomicU32 = AtomicU32::new(0);
 static ATLAS_SIDE: AtomicU32 = AtomicU32::new(0);
+
+/// The loading screen and the active map can each retain an atlas across a resize.
+fn fit_glyph_pages(assets: &mut OverlayAssets, scale: u32, side: u32) {
+    if assets.glyph_scale != scale || assets.glyphs.side() != side {
+        assets.glyphs = GlyphPages::new(side);
+        assets.glyph_scale = scale;
+        assets.generation = asset_generation();
+    }
+    ATLAS_SCALE.store(scale, Ordering::Relaxed);
+    ATLAS_SIDE.store(side, Ordering::Relaxed);
+}
 
 /// The glyph pages' rasterisation scale and page side now.
 pub fn atlas_state() -> (u32, u32) {
@@ -481,41 +497,44 @@ pub fn place_menu(
     part: &Arc<Overlay>,
 ) -> bool {
     let map = slot(mem);
+    let Some(assets) = menu_assets(part, map) else { return false };
+    place_with(mem, Arc::clone(part), assets, true)
+}
+
+fn menu_assets(
+    part: &Overlay,
+    map: Option<(Arc<Mutex<MenuArt>>, Arc<Mutex<OverlayAssets>>)>,
+) -> Option<Arc<Mutex<OverlayAssets>>> {
     let assets = if part.textures().any(|t| matches!(t, OverlayTexture::Bitmap { .. })) {
         // A draw gap, not a stop: the pass is not placed and the cause is
         // named once (`render_bridge::gap`).
         let Some((art, assets)) = map else {
             render_bridge::gap::once("menus: a bitmap draw with no loaded map; it draws as nothing");
-            return false;
+            return None;
         };
         let mut a = art.lock().unwrap_or_else(|e| e.into_inner());
         if let Err(why) = decode_named(&mut a, part, &mut assets.lock().unwrap_or_else(|e| e.into_inner())) {
             render_bridge::gap::once(format_args!("menus: pass: {why}"));
-            return false;
+            return None;
         }
         drop(a);
         assets
     } else {
-        map.map_or_else(|| NO_MAP_ASSETS.clone(), |(_, assets)| assets)
+        map.map_or_else(boot_assets, |(_, assets)| assets)
     };
     // The pages hold the glyphs at the display's density, so text draws
     // near its texels 1:1. A window of another size rasterises them again;
     // the residency drops the old pages with the assets' generation.
     let (scale, side) = atlas_for(crate::render_aspect::layout_output());
     let mut a = assets.lock().unwrap_or_else(|e| e.into_inner());
-    if a.glyphs.side() != side || ATLAS_SCALE.load(Ordering::Relaxed) != scale {
-        a.glyphs = GlyphPages::new(side);
-        a.generation += 1;
-    }
-    ATLAS_SCALE.store(scale, Ordering::Relaxed);
-    ATLAS_SIDE.store(side, Ordering::Relaxed);
+    fit_glyph_pages(&mut a, scale, side);
     // A glyph the fonts do not give leaves its run out of the plan
     // (`refused_glyph`); the rest of the list still draws.
     if let Some(fonts) = fonts() {
         let _ = fill_glyphs(&mut a.glyphs, part, &fonts, scale);
     }
     drop(a);
-    place_with(mem, Arc::clone(part), assets, true)
+    Some(assets)
 }
 
 /// The renderer's overlay programs and resident textures, on the device

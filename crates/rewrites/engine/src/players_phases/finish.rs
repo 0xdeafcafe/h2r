@@ -44,36 +44,23 @@
 //! `st(0)` ([`Regs::st0`]); `fmod` takes both operands on the x87 stack
 //! ([`GuestCall::st`]).
 
-use guest_layout::entry::{Cx, EntryError, GuestCall, Regs, f80_from_f32};
+use guest_layout::entry::{EntryError, GuestCall, Regs, f80_from_f32};
 use guest_layout::memory::{GuestMemory, MemFault};
 use guest_layout::points;
 use x87::abi::arith_op;
 
+use super::{Host, leaves};
 use super::slot::{self, BIND, CHANNEL_EVENT, ONE, SESSION, TAGS};
 use super::{BLOCK, SLOT_STRIDE, USER_SIZE, object_of};
 use crate::light_constants::{Error, Sse, X87};
 
-/// The filter step (`ret 14h`).
-pub const FILTER: u32 = 0x0011_eed0;
-/// `bff60(xmm0 input, stack previous)`: a smoothed seat input in `xmm0`.
-pub const SMOOTH: u32 = 0x000b_ff60;
-/// `155760(eax user)`: nonzero stops the slots animating.
-pub const USER_TEST: u32 = 0x0015_5760;
-pub const ANIMATION_VALID: u32 = points::ANIMATION_VALID.base;
 /// `1cb710(esi manager; fn, user, word, bank + 0x800, bank)`, `ret 14h`.
 pub const UPDATE: u32 = 0x001c_b710;
 /// `16674e(user, slot)`, `ret 8`.
 pub const SLOT_EVENT: u32 = 0x0016_674e;
-/// The 3D vector length, in `st(0)`.
-pub const LENGTH: u32 = points::VECTOR_LENGTH_3D.base;
-/// `c8a10(ecx unit)` and `d03b0(eax unit)`: `al`.
-pub const UNIT_FLAG: u32 = 0x000c_8a10;
-pub const UNIT_FLAG_2: u32 = 0x000d_03b0;
 /// `1cc260(eax manager, esi out; name)`, `ret 4`: the word at `out + 2` is
 /// `0xffff` when the name is not found.
 pub const LOOKUP: u32 = 0x001c_c260;
-/// `b6760(eax channel)`: `al`, whether the channel runs.
-pub const CHANNEL_LIVE: u32 = 0x000b_6760;
 /// `1cb5b0(ecx manager, edx channel; 0, 0)`, `ret 8`.
 pub const CHANNEL_STEP: u32 = 0x001c_b5b0;
 /// `1c6ea0(eax channel)`: its value in `xmm0`.
@@ -82,21 +69,8 @@ pub const CHANNEL_VALUE: u32 = 0x001c_6ea0;
 pub const FMOD: u32 = points::CRT_FMOD.base;
 /// `1c6560(eax channel; value)`, `ret 4`.
 pub const CHANNEL_SET: u32 = 0x001c_6560;
-/// `1cd4e0(esi manager)`.
-pub const MANAGER_STEP: u32 = 0x001c_d4e0;
-/// `187420(eax user)`: the user's speed in `xmm0`.
-pub const SPEED: u32 = 0x0018_7420;
-/// `187a40(ecx user)`: `ax`, `0xffff` when nothing is held.
-pub const HELD: u32 = 0x0018_7a40;
-/// `259d0(ecx seed; lo, hi)`, `ret 8`: a random value in `st(0)`.
-pub const RANGE: u32 = 0x0002_59d0;
-pub const SECONDS: u32 = points::GAME_SECONDS_TO_TICKS.base;
 /// `16760c(user, slot)`, `ret 8`.
 pub const POSE: u32 = points::FIRST_PERSON_POSE_UPDATE.base;
-/// `13cb40()`: `al`, nonzero while paused.
-pub const IDLE_TEST: u32 = 0x0013_cb40;
-/// `1d9320(ecx timer)`.
-pub const TIMER: u32 = 0x001d_9320;
 /// `166c39(eax user, ecx slot; value)`, `ret 4`.
 pub const TRACK: u32 = 0x0016_6c39;
 
@@ -109,29 +83,14 @@ pub const CALLBACKS: [u32; 2] = [0x0016_6d50, 0x0016_6d62];
 pub const GUEST_CALLS: &[u32] = &[
     CALLBACKS[0],
     CALLBACKS[1],
-    FILTER,
-    SMOOTH,
-    USER_TEST,
-    ANIMATION_VALID,
     UPDATE,
     SLOT_EVENT,
-    LENGTH,
-    UNIT_FLAG,
-    UNIT_FLAG_2,
     LOOKUP,
-    CHANNEL_LIVE,
     CHANNEL_STEP,
     CHANNEL_VALUE,
     FMOD,
     CHANNEL_SET,
-    MANAGER_STEP,
-    SPEED,
-    HELD,
-    RANGE,
-    SECONDS,
     POSE,
-    IDLE_TEST,
-    TIMER,
     TRACK,
 ];
 
@@ -186,13 +145,6 @@ fn spill(bits: u32) -> u32 {
     fp("spill", x.fstp_m32())
 }
 
-/// `fstp dword` of a callee's `st(0)`.
-fn narrow(st0: [u8; 10]) -> u32 {
-    let mut x = X87::new(CW);
-    fp("st(0)", X87::ok(x87::abi::ld_f80(&mut x.0, st0)));
-    fp("st(0)", x.fstp_m32())
-}
-
 fn st0(what: &str, r: &Regs) -> [u8; 10] {
     r.st0
         .unwrap_or_else(|| panic!("first-person finish: {what} left nothing in st(0)"))
@@ -208,27 +160,26 @@ fn tag_data(m: &dyn GuestMemory, weapon: u32) -> Result<u32, MemFault> {
     m.u32(m.u32(TAGS)?.wrapping_add(tag << 4).wrapping_add(8))
 }
 
-fn word(cx: &Cx, at: u32) -> Result<u32, MemFault> {
+fn word(cx: &impl Host, at: u32) -> Result<u32, MemFault> {
     cx.read(|m| m.u32(at))
 }
 
-fn half(cx: &Cx, at: u32) -> Result<u16, MemFault> {
+fn half(cx: &impl Host, at: u32) -> Result<u16, MemFault> {
     cx.read(|m| m.u16(at))
 }
 
-fn put(cx: &Cx, at: u32, v: u32) -> Result<(), MemFault> {
+fn put(cx: &impl Host, at: u32, v: u32) -> Result<(), MemFault> {
     cx.write(|m| m.set_u32(at, v))
 }
 
-fn put_half(cx: &Cx, at: u32, v: u16) -> Result<(), MemFault> {
+fn put_half(cx: &impl Host, at: u32, v: u16) -> Result<(), MemFault> {
     cx.write(|m| m.set_u16(at, v))
 }
 
 /// The finish for `user`. `below` is the stack the caller keeps below its
 /// entry; the finish's frame lies under it.
-pub async fn run(cx: &Cx, below: u32, user: u32) -> Result<(), EntryError> {
+pub async fn run(cx: &impl Host, below: u32, user: u32) -> Result<(), EntryError> {
     let inner = below.wrapping_add(FRAME);
-    let call = |target: u32| GuestCall::new(target).reserve(inner);
     let mut sse = Sse { mxcsr: MXCSR };
     let b = word(cx, BLOCK)?.wrapping_add(user.wrapping_mul(USER_SIZE));
     let at = |o: u32| b.wrapping_add(o);
@@ -237,7 +188,7 @@ pub async fn run(cx: &Cx, below: u32, user: u32) -> Result<(), EntryError> {
         return Ok(());
     }
     let unit = cx.read(|m| object_of(m, held))?;
-    let seat = slot::seat_id(cx, inner, user).await?;
+    let seat = slot::seat_id(cx, user)?;
 
     // Step 2: the bounds, the slot 0 weapon's when it sets them.
     let mut bounds = [0u32; 4];
@@ -256,7 +207,7 @@ pub async fn run(cx: &Cx, below: u32, user: u32) -> Result<(), EntryError> {
     }
     let [accel_a, speed_a, accel_b, speed_b] = bounds;
     // `[ebp-10h]` holds the third bound until `1cc260` writes it.
-    let out = cx.entry().esp.wrapping_sub(below).wrapping_sub(LOOKUP_OUT);
+    let out = cx.esp().wrapping_sub(below).wrapping_sub(LOOKUP_OUT);
     put(cx, out, accel_b)?;
 
     // Step 3: the four axes.
@@ -264,22 +215,11 @@ pub async fn run(cx: &Cx, below: u32, user: u32) -> Result<(), EntryError> {
     let one = word(cx, ONE)?;
     let tick = || -> Result<u32, MemFault> { word(cx, word(cx, TIME)?.wrapping_add(4)) };
     let filter = |position: u32, velocity: u32, speed: u32, args: [u32; 5]| {
-        call(FILTER)
-            .edi(position)
-            .esi(velocity)
-            .edx(0)
-            .xmm(5, u128::from(speed))
-            .args(args.map(spill))
+        cx.write(|m| leaves::filter(m, position, velocity, speed, args))
     };
     for (target, position) in [(0x1b0u32, 0x2030u32), (0x1b4, 0x2034)] {
         let target = word(cx, unit.wrapping_add(target))?;
-        cx.call(filter(
-            at(position),
-            at(position + 8),
-            speed_a,
-            [target, tick()?, accel_a, lo, F_ONE],
-        ))
-        .await?;
+        filter(at(position), at(position + 8), speed_a, [target, tick()?, accel_a, lo, F_ONE].map(spill))?;
     }
     let roll = fp("roll", sse.div(word(cx, at(0x2058))?, tick()?));
     let roll = fp("roll", sse.clamp(roll, lo, one));
@@ -287,13 +227,7 @@ pub async fn run(cx: &Cx, below: u32, user: u32) -> Result<(), EntryError> {
     let pitch = fp("pitch", sse.mul(pitch, word(cx, at(0x205c))?));
     let pitch = fp("pitch", sse.clamp(pitch, lo, one));
     for (target, position) in [(roll, 0x2040u32), (pitch, 0x2044)] {
-        cx.call(filter(
-            at(position),
-            at(position + 8),
-            speed_b,
-            [target, tick()?, accel_b, lo, F_ONE],
-        ))
-        .await?;
+        filter(at(position), at(position + 8), speed_b, [target, tick()?, accel_b, lo, F_ONE].map(spill))?;
     }
 
     // Step 4: the seat inputs.
@@ -305,10 +239,8 @@ pub async fn run(cx: &Cx, below: u32, user: u32) -> Result<(), EntryError> {
         for k in 0..2 {
             let input = word(cx, inputs.wrapping_add(4 * k))?;
             let previous = word(cx, at(0x2050 + 4 * k))?;
-            let r = cx
-                .call(call(SMOOTH).xmm0(u128::from(input)).args([spill(previous)]))
-                .await?;
-            put(cx, at(0x2058 + 4 * k), r.xmm0 as u32)?;
+            let smoothed = cx.read(|m| leaves::smooth(m, input, spill(previous)))?;
+            put(cx, at(0x2058 + 4 * k), smoothed)?;
         }
     } else {
         let rest = word(cx, REST)?;
@@ -329,10 +261,8 @@ pub async fn run(cx: &Cx, below: u32, user: u32) -> Result<(), EntryError> {
         }
         let mut on = 0u8;
         if word(cx, at(4))? != NONE && word(cx, sa(4))? != NONE {
-            let r = cx.call(call(USER_TEST).eax(user)).await?;
-            if r.eax == 0 {
-                let r = cx.call(call(ANIMATION_VALID).eax(sa(8))).await?;
-                on = u8::from(r.eax as u8 != 0);
+            if cx.read(|m| leaves::user_test(m, user))? == 0 {
+                on = u8::from(cx.read(|m| leaves::animation_valid(m, sa(8)))?);
             }
         }
         cx.write(|m| slot::clear(m, user, slot, on))?;
@@ -358,7 +288,7 @@ pub async fn run(cx: &Cx, below: u32, user: u32) -> Result<(), EntryError> {
         }
         let t = half(cx, sa(0xf0))?.wrapping_sub(1);
         put_half(cx, sa(0xf0), t)?;
-        if (t as i16) <= 0 && cx.call(call(IDLE_TEST)).await?.eax as u8 == 0 {
+        if (t as i16) <= 0 && cx.read(|m| leaves::paused(m))? == 0 {
             slot::slot_end(cx, inner, user, slot).await?;
         }
     }
@@ -371,7 +301,7 @@ pub async fn run(cx: &Cx, below: u32, user: u32) -> Result<(), EntryError> {
         put(cx, b, flags & !1)?;
     }
     if cx.read(|m| m.u8(at(0x202d)))? != 0 {
-        cx.call(call(TIMER).ecx(at(0x202c))).await?;
+        cx.write(|m| leaves::timer(m, at(0x202c)))?;
     }
     Ok(())
 }
@@ -390,7 +320,7 @@ struct Slot {
 }
 
 /// Step 6, `0x167102..0x1675ad`.
-async fn weapon_slot(cx: &Cx, inner: u32, sse: &mut Sse, v: Slot) -> Result<(), EntryError> {
+async fn weapon_slot(cx: &impl Host, inner: u32, sse: &mut Sse, v: Slot) -> Result<(), EntryError> {
     let call = |target: u32| GuestCall::new(target).reserve(inner);
     let Slot {
         user,
@@ -410,7 +340,7 @@ async fn weapon_slot(cx: &Cx, inner: u32, sse: &mut Sse, v: Slot) -> Result<(), 
             .ecx(slot)
             .args([spill(word(cx, value)?)]))
     };
-    let live = |channel: u32| call(CHANNEL_LIVE).eax(channel);
+    let live = |channel: u32| cx.read(|m| leaves::channel_live(m, channel));
     let weapon = cx.read(|m| object_of(m, state))?;
 
     let bank = word(cx, PALETTES)?.wrapping_add(slot.wrapping_add(user.wrapping_mul(2)) << 12);
@@ -428,8 +358,7 @@ async fn weapon_slot(cx: &Cx, inner: u32, sse: &mut Sse, v: Slot) -> Result<(), 
     }
 
     // The near and far tests.
-    let r = cx.call(call(LENGTH).eax(unit.wrapping_add(0x1b0))).await?;
-    let length = narrow(st0("vector length 24590", &r));
+    let length = cx.read(|m| leaves::length(m, unit.wrapping_add(0x1b0)))?;
     let above = {
         let mut x = X87::new(CW);
         fp("length", x.fld(word(cx, NEAR)?));
@@ -440,8 +369,8 @@ async fn weapon_slot(cx: &Cx, inner: u32, sse: &mut Sse, v: Slot) -> Result<(), 
     };
     let unit_handle = word(cx, b.wrapping_add(4))?;
     let mut near = above;
-    let mut far = above && cx.call(call(UNIT_FLAG).ecx(unit_handle)).await?.eax as u8 != 0;
-    if cx.call(call(UNIT_FLAG_2).eax(unit_handle)).await?.eax as u8 != 0 {
+    let mut far = above && cx.read(|m| leaves::unit_flag(m, unit_handle))? != 0;
+    if cx.read(|m| leaves::unit_flag_2(m, unit_handle))? != 0 {
         near = false;
         far = false;
     }
@@ -455,7 +384,7 @@ async fn weapon_slot(cx: &Cx, inner: u32, sse: &mut Sse, v: Slot) -> Result<(), 
 
     // The channel `S+98`.
     let channel = sa(0x98);
-    if cx.call(live(channel)).await?.eax as u8 != 0 {
+    if live(channel)? {
         if near || far {
             let weight = if far {
                 one
@@ -481,7 +410,7 @@ async fn weapon_slot(cx: &Cx, inner: u32, sse: &mut Sse, v: Slot) -> Result<(), 
             }
         }
     }
-    if (near || far) && cx.call(live(channel)).await?.eax as u8 == 0 {
+    if (near || far) && !live(channel)? {
         let (flags, name) = if far {
             (0x3f, FAR_CLIP)
         } else {
@@ -501,7 +430,7 @@ async fn weapon_slot(cx: &Cx, inner: u32, sse: &mut Sse, v: Slot) -> Result<(), 
 
     // The channel `S+b8`.
     let channel = sa(0xb8);
-    if cx.call(live(channel)).await?.eax as u8 != 0 {
+    if live(channel)? {
         if word(cx, sa(0x84))? != PHASED {
             cx.write(|m| slot::reset_channel(m, channel))?;
         } else {
@@ -547,23 +476,15 @@ async fn weapon_slot(cx: &Cx, inner: u32, sse: &mut Sse, v: Slot) -> Result<(), 
     let dt = word(cx, word(cx, TIME)?.wrapping_add(4))?;
     let damp = [0, dt, word(cx, DAMP_ACCEL)?, 0, F_ONE].map(spill);
     let speed = word(cx, BOUNDS[3])?;
-    cx.call(
-        call(FILTER)
-            .edi(position)
-            .esi(sa(0xe8))
-            .edx(0)
-            .xmm(5, u128::from(speed))
-            .args(damp),
-    )
-    .await?;
+    cx.write(|m| leaves::filter(m, position, sa(0xe8), speed, damp))?;
     if fp("damped", sse.equal(word(cx, position)?, one)) {
         put(cx, sa(0xe8), 0)?;
     }
-    cx.call(call(MANAGER_STEP).esi(sa(8))).await?;
-    let moving = cx.call(call(SPEED).eax(user)).await?.xmm0 as u32;
+    cx.write(|m| leaves::manager_step(m, sa(8)))?;
+    let moving = cx.read(|m| leaves::speed(m, user))?;
     let mut rest = fp("speed", sse.equal(moving, 0));
     if rest {
-        rest = cx.call(call(HELD).ecx(user)).await?.eax as u16 == 0xffff;
+        rest = cx.read(|m| leaves::held(m, user))? == 0xffff;
     }
     if rest {
         for p in [
@@ -596,11 +517,8 @@ async fn weapon_slot(cx: &Cx, inner: u32, sse: &mut Sse, v: Slot) -> Result<(), 
         if half(cx, sa(0xee))? == 0 {
             let lo = spill(word(cx, range.wrapping_add(0x94))?);
             let hi = spill(word(cx, range.wrapping_add(0x98))?);
-            let r = cx
-                .call(call(RANGE).ecx(random.wrapping_add(4)).args([lo, hi]))
-                .await?;
-            let seconds = narrow(st0("random range 259d0", &r));
-            let ticks = cx.call(call(SECONDS).args([seconds])).await?.eax;
+            let seconds = cx.write(|m| leaves::range(m, random.wrapping_add(4), lo, hi))?;
+            let ticks = cx.read(|m| leaves::seconds_to_ticks(m, seconds))?;
             put_half(cx, sa(0xee), ticks as u16)?;
         }
         let n = half(cx, sa(0xec))?.wrapping_add(1);

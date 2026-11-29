@@ -439,8 +439,8 @@ impl Body {
 }
 
 /// As [`drive`], with a caller-supplied runner for each individual segment,
-/// including internal calls and resumes. Shadow checks use this boundary to
-/// compare one segment before running its callee.
+/// including internal calls and resumes. Differential tests can compare one
+/// segment before running its callee.
 pub fn drive_with(
     cpu: &mut CpuAbi,
     g: &mut Guest,
@@ -448,18 +448,18 @@ pub fn drive_with(
     pc: u32,
     run_segment: impl FnMut(&Body, &mut CpuAbi, &mut Guest, u32) -> Result<TransferAbi>,
 ) -> Result<TransferAbi> {
-    drive_admitting(cpu, g, table, pc, |_| true, run_segment)
+    drive_admitting(cpu, g, table, pc, |_, _| true, run_segment)
 }
 
 /// As [`drive_with`], fusing a transfer the table would fuse only when
-/// `admit(target)` says so, asked last; otherwise the transfer goes to the
+/// `admit(target, transfer)` says so, asked last; otherwise the transfer goes to the
 /// runtime. A body's arm admits a segment whose turn is an answer.
 pub fn drive_admitting(
     cpu: &mut CpuAbi,
     g: &mut Guest,
     table: &Table,
     mut pc: u32,
-    mut admit: impl FnMut(u32) -> bool,
+    mut admit: impl FnMut(u32, TransferAbi) -> bool,
     mut run_segment: impl FnMut(&Body, &mut CpuAbi, &mut Guest, u32) -> Result<TransferAbi>,
 ) -> Result<TransferAbi> {
     let (first, mut fused) = (pc, 0);
@@ -472,7 +472,7 @@ pub fn drive_admitting(
             runtime::abi::RETURN => table.resumes(transfer.target_pc),
             _ => false,
         };
-        if !fuse || !table.supports_at(transfer.target_pc, cpu) || !admit(transfer.target_pc) {
+        if !fuse || !table.supports_at(transfer.target_pc, cpu) || !admit(transfer.target_pc, transfer) {
             return Ok(transfer);
         }
         pc = transfer.target_pc;

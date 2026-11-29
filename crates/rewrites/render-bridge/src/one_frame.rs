@@ -69,17 +69,21 @@ async fn draw_record(
         let stack = cx.entry().esp;
         let (key, camera) = cx.write(|m| game::open_view(m, addr, fpu, stack))?;
         if game::scene_setup(cx, addr, fpu).await? {
-            // The pose gather (0x3d2c0) runs after the first-person reset:
-            // the frame runs the first-person effects with it, which the
-            // original runs inside the scene after the reset (0x3fdf0).
-            crate::native_first_person::frame_prepare(cx).await?;
-            let visible = cx.write(|m| game::gather_view(m, key, camera))?;
-            // The visibility pass's effects (0x40f18), after the clusters
-            // are marked: each system's per-view update makes the frame's
-            // particle walk.
-            effects::update(cx).await?;
-            game::sample_lighting(rt, cpu, &visible.objects, stack);
-            cx.write(|m| game::draw_view(m, key, camera, fpu, stack, &visible))?;
+            // 0x2bd0f calls the loading draw before the world passes. Its AL
+            // skips those passes; the HUD, fade and controller widgets follow.
+            if !cx.write(|m| game::loading_view(m, key, camera))? {
+                // The pose gather (0x3d2c0) runs after the first-person reset:
+                // the frame runs the first-person effects with it, which the
+                // original runs inside the scene after the reset (0x3fdf0).
+                crate::native_first_person::frame_prepare(cx).await?;
+                let visible = cx.write(|m| game::gather_view(m, key, camera))?;
+                // The visibility pass's effects (0x40f18), after the clusters
+                // are marked: each system's per-view update makes the frame's
+                // particle walk.
+                effects::update(cx).await?;
+                game::sample_lighting(rt, cpu, &visible.objects, stack);
+                cx.write(|m| game::draw_view(m, key, camera, fpu, stack, &visible))?;
+            }
             alternate::player(cx, addr, fpu, rows).await?;
         }
         cx.write(game::pop_context)?;

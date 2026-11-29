@@ -46,12 +46,32 @@ test("the track starts on its first waypoint and closes on it", () => {
   expect(gap(track.pose(track.duration - 0.01), track.pose(0.01))).toBeLessThan(2);
 });
 
+test("the IJ approach descends towards Centraal before crossing De Negen Straatjes and the Amstel", () => {
+  const track = buildTrack();
+  const opening = track.pose(0);
+  const station = toLocal(52.3792, 4.9001);
+  expect(opening.at).toBe("IJ");
+  expect(opening.n).toBeGreaterThan(station.n);
+  const yaw = (e: number, n: number) => Math.atan2(e - opening.e, n - opening.n);
+  expect(Math.abs(yaw(opening.look.e, opening.look.n) - yaw(station.e, station.n))).toBeLessThan(0.1);
+  const places = new Map<string, number>();
+  for (let t = 0; t < track.duration; t += 0.5) {
+    const p = track.pose(t);
+    if (!places.has(p.at)) places.set(p.at, t);
+  }
+  const stationTime = places.get("Centraal Station")!;
+  expect(track.pose(stationTime).h).toBeLessThan(opening.h - 60);
+  expect(places.get("De Negen Straatjes")!).toBeGreaterThan(stationTime);
+  expect(places.get("Amstel")!).toBeGreaterThan(places.get("De Negen Straatjes")!);
+  expect(places.get("Oosterdok")!).toBeGreaterThan(places.get("Amstel")!);
+});
+
 test("the lap is a few minutes of smooth, low flight", () => {
   const track = buildTrack();
-  expect(track.length).toBeGreaterThan(9000);
-  expect(track.length).toBeLessThan(14000);
-  expect(track.duration).toBeGreaterThan(300);
-  expect(track.duration).toBeLessThan(600);
+  expect(track.length).toBeGreaterThan(7000);
+  expect(track.length).toBeLessThan(9000);
+  expect(track.duration).toBeGreaterThan(250);
+  expect(track.duration).toBeLessThan(350);
   let prev = track.pose(0);
   for (let t = 0.5; t <= track.duration; t += 0.5) {
     const p = track.pose(t);
@@ -59,7 +79,7 @@ test("the lap is a few minutes of smooth, low flight", () => {
     expect(gap(p, prev)).toBeLessThan(0.5 * 44 + 0.5);
     // Above the canal houses, below the clouds.
     expect(p.h).toBeGreaterThan(50);
-    expect(p.h).toBeLessThan(200);
+    expect(p.h).toBeLessThan(245);
     expect(Math.abs(p.roll)).toBeLessThanOrEqual(MAX_ROLL);
     // The camera looks ahead and down.
     expect(Math.hypot(p.look.e - p.e, p.look.n - p.n)).toBeGreaterThan(60);

@@ -119,6 +119,13 @@ impl Callouts<'_> {
         self.cx.entry().esp.wrapping_sub(RECORD_SIZE)
     }
 
+    /// The stack pointer at the row's entry (`record` is `RECORD_SIZE`
+    /// above it): a body that keeps its out-pointers on the guest stack
+    /// below the reserve of its calls addresses them from it.
+    pub fn entry_esp(&self) -> u32 {
+        self.cx.entry().esp
+    }
+
     /// A read of guest memory the World does not hold: the state a callee's
     /// registers name (a tag's data, a record the render step owns). The
     /// row's declared callees are still the only way it writes the guest.
@@ -431,13 +438,17 @@ pub const SYSTEMS: &[System] = &[
     world(0x0013_c680, "time_clock_13c680", NONE, set(&[S::Game]), crate::game_seam::rows::CLOCK),
     // The first-person block's per-user refresh, crate::players_phases. The
     // block is still in the players store, so the row writes it too.
-    rust(0x0016_5dc1, "first_person", set(&[S::Objects, S::Players]), set(&[S::Players, S::Seats])),
-    // crate::tick_phases::screen_shake.
-    rust(0x0015_3950, "screen_shake_players", set(&[S::Objects, S::Players]), set(&[S::Players, S::Seats])),
-    // The HUD update, crate::players_phases::hud: its four callees stay guest calls.
-    rust(0x0019_17b2, "hud", set(&[S::Objects, S::Players]), set(&[S::Players, S::Seats])),
-    // The countdown requests, crate::countdown_requests.
-    rust(0x0016_f200, "countdown_requests", set(&[S::Players, S::Game]), set(&[S::Players, S::Game])),
+    world(0x0016_5dc1, "first_person", set(&[S::Objects, S::Players]), set(&[S::Players, S::Seats]), crate::players_phases::row::ROW),
+    // The screen shake, a World row (crate::tick_phases::screen_shake): no
+    // callee; it reads the user map and the game time, and writes the
+    // seats' screen records.
+    world(0x0015_3950, "screen_shake_players", set(&[S::Players, S::Game]), set(&[S::Seats]), crate::tick_phases::screen_shake::ROW),
+    // The HUD update, a World row (crate::players_phases::hud): its four
+    // callees are the guest's.
+    world(0x0019_17b2, "hud", set(&[S::Objects, S::Players]), set(&[S::Players, S::Seats]), crate::players_phases::hud::ROW),
+    // The countdown requests, a World row (crate::countdown_requests): no
+    // callee; the render's countdown block is the seats'.
+    world(0x0016_f200, "countdown_requests", set(&[S::Game]), set(&[S::Seats]), crate::countdown_requests::ROW),
 ];
 
 /// What a row's seam does around the row, on the driver's behalf. `engine`
@@ -990,6 +1001,20 @@ pub async fn run_world_row(
     done
 }
 
+/// The `World` row of [`SYSTEMS`] at `entry`, run alone over [`Rows::TESTS`]:
+/// the [`GameWorld`] lender and no seam, so a callout is a bare guest call.
+/// The tests' way to run a row's body (the differential tests against the
+/// lifted body; the seats' rows with no store of their own).
+pub async fn run_row_alone(cx: &Cx, entry: u32, tick: &Tick) -> Result<(), EntryError> {
+    let index = SYSTEMS.iter().position(|r| r.entry == entry).expect("a row of the table");
+    let phase = &SYSTEMS[index];
+    let Run::World(row) = phase.run else {
+        panic!("row {} is not a World row", phase.name);
+    };
+    let ledger = Mutex::new(Ledger::new());
+    run_world_row(cx, &Rows::TESTS, &ledger, index, phase, row, tick).await
+}
+
 /// An answer to the tick from a row (hooks' `TickFlow::Answer`): the body
 /// returns in place of the rest of the tick.
 pub type RowAnswer = Box<dyn FnOnce(Cx) -> guest_layout::entry::EntryFuture + Send>;
@@ -1100,24 +1125,12 @@ pub async fn run_table(
                 cx.write(|m| rows.seam.before(phase, m))?;
                 let guest = !bodies.runs(phase)
                     || match phase.entry {
-                        crate::players_phases::FIRST_PERSON => {
-                            crate::players_phases::first_person(&cx, GUEST_RESERVE).await?;
-                            false
-                        }
-                        crate::players_phases::hud::ENTRY => {
-                            crate::players_phases::hud::hud(&cx, GUEST_RESERVE).await?;
-                            false
-                        }
                         crate::ai_update::ENTRY => {
                             crate::ai_update::run(&cx, GUEST_RESERVE).await?;
                             false
                         }
                         crate::hs_update::ENTRY => {
                             crate::hs_update::run(&cx, GUEST_RESERVE).await?;
-                            false
-                        }
-                        crate::countdown_requests::ENTRY => {
-                            cx.write(|m| crate::countdown_requests::run(m))?;
                             false
                         }
                         entry if crate::tick_phases::owns(entry) => {
