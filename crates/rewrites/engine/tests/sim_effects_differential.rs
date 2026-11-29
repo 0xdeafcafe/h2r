@@ -2390,3 +2390,108 @@ fn surface_tests_match_lifted() {
         same_memory(&a, &base, "surface mode", case);
     }
 }
+
+// ---------------------------------------------------------------------------
+// A particle system's creation `0x173fd0` with its leaves, the interface
+// `0x137bd0` (whose virtual set `0x2243a0` it checks by address), the free
+// pair test `0x178af0` and the pair add `0x178b30`
+// (`sim_effects::systems::{create, interface, has_free_pair, add_pair}`),
+// against the lifted functions over the teardown's seeded world: the
+// systems array full or with room, tags of the two interface groups and
+// others.
+// ---------------------------------------------------------------------------
+
+const CR_ENTRY: u32 = 0x0069_3000;
+const CR_TIME: u32 = 0x0069_3100;
+const CR_DEF_PRT3: u32 = 0x0069_3200;
+const CR_DEF_PRTM: u32 = 0x0069_3300;
+
+#[test]
+fn particle_create_matches_lifted() {
+    use sim_effects::systems::{self, InGuest};
+    let Some(image) = lifted::image::Image::get() else { return };
+    let mut code = image.original();
+    for base in [0x0017_3fd0, 0x0013_7bd0, 0x0017_8af0, 0x0017_8b30] {
+        code.prime(base);
+    }
+    let mut rng = lifted::image::Rng(0x5eed_0017_3fd0);
+    for case in 0..PS_CASES {
+        let mut base = image.ram.clone();
+        base.bytes.truncate(RAM);
+        ps_world(&mut base, &mut rng, case);
+        // Tags 2 and 3 are a particle's and a particle model's.
+        word(&mut base, PS_TAGS + 2 * 16, systems::PARTICLE_GROUP);
+        word(&mut base, PS_TAGS + 2 * 16 + 8, CR_DEF_PRT3);
+        word(&mut base, PS_TAGS + 3 * 16, systems::MODEL_GROUP);
+        word(&mut base, PS_TAGS + 3 * 16 + 8, CR_DEF_PRTM);
+        // Room for eight more systems in three cases of four.
+        if case % 4 != 0 {
+            word(&mut base, PS_SYS_HEADER + 0x20, 16);
+        }
+        // Some pairs free.
+        for i in 0..16u32 {
+            if rng.below(3) == 0 {
+                word(&mut base, PS_FX + 0x110 + i * 8, if rng.below(4) == 0 { 1 } else { 0 });
+                word(&mut base, PS_FX + 0x114 + i * 8, NONE);
+            }
+        }
+        word(&mut base, 0x0051_0c54, CR_TIME);
+        put16(&mut base, CR_TIME + 2, 30);
+        word(&mut base, CR_TIME + 8, rng.below(5000));
+        word(&mut base, 0x0047_ff88, rng.below(5000));
+        word(&mut base, EV_STREAM_PTR, EV_STREAM);
+        word(&mut base, EV_STREAM, rng.u32());
+        word(&mut base, EV_STREAM + 4, rng.u32());
+        for o in (0..0x38).step_by(4) {
+            word(&mut base, CR_ENTRY + o, rng.u32());
+        }
+        put8(&mut base, CR_ENTRY + 0x16, rng.u32() as u8 & if case % 3 == 0 { 0xff } else { 0xf7 });
+        word(&mut base, CR_ENTRY + 4, pick(&mut rng, &[NONE, 0x8000_0001, 0x8000_0002, 0x8000_0003, 0x8000_0003]));
+        word(&mut base, CR_ENTRY + 0x30, pick(&mut rng, &[0, 1, 5, NONE]));
+        let owner = pick(&mut rng, &[PS_FX_HANDLE, PS_FX_HANDLE, NONE]);
+        let tag = pick(&mut rng, &[0x9000_0000, 0x9000_0001]);
+        let (index, event) = (rng.below(4) | (rng.u32() & 0xffff_0000), rng.below(3));
+        let junk = [rng.u32(), rng.u32(), rng.u32(), rng.u32()];
+
+        // 173fd0 (edi: entry, stack: owner, tag, index, event) -> eax, ret 10h.
+        let (mut a, mut b) = (base.clone(), base.clone());
+        word(&mut a, STACK, EXIT);
+        for (i, v) in [owner, tag, index, event].iter().enumerate() {
+            word(&mut a, STACK + 4 + i as u32 * 4, *v);
+        }
+        let mut cpu = event_cpu(0x0017_3fd0, [junk[0], junk[1], junk[2], junk[3], STACK, 0x2222, 0x5151, CR_ENTRY]);
+        run_lifted(&mut code, &mut cpu, &mut a, "system create", case);
+        assert_eq!(cpu.gpr[4], STACK + 0x14, "system create case {case}: ret 10h");
+        assert_eq!((cpu.gpr[3], cpu.gpr[5], cpu.gpr[6], cpu.gpr[7]), (junk[3], 0x2222, 0x5151, CR_ENTRY), "system create case {case}: saved registers");
+        let got = kernel_ok("system create", case, systems::create(&mut InGuest, &mut View(&mut b), CR_ENTRY, owner, tag, index, event));
+        assert_eq!(got, cpu.gpr[0], "system create case {case}: eax");
+        same_memory(&a, &b, "system create", case);
+
+        // 137bd0 (edx: tag) -> eax.
+        let t = pick(&mut rng, &[0x8000_0001, 0x8000_0002, 0x8000_0003, 0x8000_0000]);
+        let (mut a, mut b) = (base.clone(), base.clone());
+        word(&mut a, STACK, EXIT);
+        let mut cpu = event_cpu(0x0013_7bd0, [junk[0], junk[1], t, junk[3], STACK, 0x2222, 0x5151, 0xe37]);
+        run_lifted(&mut code, &mut cpu, &mut a, "interface", case);
+        let got = kernel_ok("interface", case, systems::interface(&mut View(&mut b), t));
+        assert_eq!(got, cpu.gpr[0], "interface case {case}: eax");
+        same_memory(&a, &b, "interface", case);
+
+        // 178af0 (eax: effect) -> al; 178b30 (eax: effect, stack: key, system), ret 8.
+        let mut a = base.clone();
+        word(&mut a, STACK, EXIT);
+        let mut cpu = event_cpu(0x0017_8af0, [PS_FX_HANDLE, junk[1], junk[2], junk[3], STACK, 0x2222, 0x5151, 0xe37]);
+        run_lifted(&mut code, &mut cpu, &mut a, "free pair", case);
+        let got = kernel_ok("free pair", case, systems::has_free_pair(&mut InGuest, &View(&mut base.clone()), PS_FX_HANDLE));
+        assert_eq!(u32::from(got), cpu.gpr[0] & 0xff, "free pair case {case}: al");
+        let (mut a, mut b) = (base.clone(), base.clone());
+        word(&mut a, STACK, EXIT);
+        word(&mut a, STACK + 4, junk[0]);
+        word(&mut a, STACK + 8, junk[1]);
+        let mut cpu = event_cpu(0x0017_8b30, [PS_FX_HANDLE, junk[1], junk[2], junk[3], STACK, 0x2222, 0x5151, 0xe37]);
+        run_lifted(&mut code, &mut cpu, &mut a, "add pair", case);
+        assert_eq!(cpu.gpr[4], STACK + 12, "add pair case {case}: ret 8");
+        kernel_ok("add pair", case, systems::add_pair(&mut InGuest, &mut View(&mut b), PS_FX_HANDLE, junk[0], junk[1]));
+        same_memory(&a, &b, "add pair", case);
+    }
+}

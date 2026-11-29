@@ -99,9 +99,12 @@ The update `0x1792b0` stays the guest's, called as a callout with the handle in 
 | `17b270` | `view::wants_system` | an event's particle system is for this view: its `+10` against flag bit 5, and with one local player its `+12` against first person | none |
 | `175070` | `systems::append` | a system onto a list's tail; its previous is the tail system's handle from its salt and address | none |
 | `11c120`, `178020` | `visibility::under_surface`, `surface_allows` | the point under its cluster's surface plane (`[4e0348]` `+a0` clusters, `+68` planes; bit 7 of the plane byte asks the plane's side); the mode 0 always, 1 above, 2 under, 3 never | SSE dot product, its sign only |
+| `173fd0` | `systems::create` | a new particle system for an event's entry: the checks (entry bit 3, tag, interface, count, a free owner pair), the datum, its flags from the entry's bits, two phase draws from the stream's word 4, its fields and links; an `effe` owner pairs it with the entry | `fild`, `fmul`, `fstp`: exact before the store's one rounding |
+| `137bd0` | `systems::interface` | the `prt3` or `PRTM` interface singleton (`0x479868`, `0x479874`) set to the tag by its vtable `+50`, checked to be `0x2243a0` | none |
+| `178af0`, `178b30` | `systems::has_free_pair`, `add_pair` | a free pair (system -1, key 0) of the effect's 16; the first one taken | none |
 | `146320` | `cone::random_in_cone` | the acceleration's direction turned about a random perpendicular (`axis x r`, `r` from the table at `0x4417f0`) by an angle drawn from `[lo, hi]` | x87 cross product, length, angle, `fsin`, `fcos` at the control word's 53 bits; SSE normalise and rotation under MXCSR `0x1f80`, retail's operand order |
 
-`random_in_cone_matches_lifted`, `particle_append_and_views_match_lifted` and `surface_tests_match_lifted` run them against the lifted functions.
+`random_in_cone_matches_lifted`, `particle_append_and_views_match_lifted`, `surface_tests_match_lifted` and `particle_create_matches_lifted` run them against the lifted functions.
 
 **The event clock.** The update's leaves are typed over guest memory (`sim_effects::event`, entries in `sim_bridge::sim_effect_events`): the next event `0x179190` (`EFFECT_NEXT_EVENT`, effect on the stack, `ret 4`), the event start `0x1782a0` (`EFFECT_START_EVENT`, handle in `edx`, event in `di`) with its stream chooser `0x177c20`, and the particle systems' clock `0x17add0` (`EFFECT_EVENT_BEAMS`, datum in `edx`). None calls the guest. `event_leaves_match_lifted` (`engine/tests/sim_effects_differential.rs`) runs each against the lifted original; `effect_end_matches_lifted`, `effect_unlink_matches_lifted` and `change_colour_matches_lifted` do the same for `0x177610`, `0x1773a0` and `0xbad50` (the end's cases never reach the delete).
 

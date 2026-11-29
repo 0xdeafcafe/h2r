@@ -283,6 +283,157 @@ pub fn forget(r: &mut dyn Records, m: &mut dyn GuestMemory, effect: u32, system:
     Ok(())
 }
 
+/// `178af0 (eax: the effect) -> al`: whether one of the effect's 16 pairs
+/// is free (system -1 and key 0).
+pub fn has_free_pair(r: &mut dyn Records, m: &dyn GuestMemory, effect: u32) -> Result<bool, MemFault> {
+    let slot = effect as u16;
+    for i in 0..PAIR_COUNT {
+        let at = PAIRS + i * 8;
+        if r.word(m, slot, at + 4)? == NONE && r.word(m, slot, at)? == 0 {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// `178b30 (eax: the effect, stack: key, system)`: the first free pair
+/// takes `(key, system)`, the system word first; none free changes
+/// nothing.
+pub fn add_pair(r: &mut dyn Records, m: &mut dyn GuestMemory, effect: u32, key: u32, system: u32) -> Result<(), MemFault> {
+    let slot = effect as u16;
+    for i in 0..PAIR_COUNT {
+        let at = PAIRS + i * 8;
+        if r.word(m, slot, at + 4)? == NONE && r.word(m, slot, at)? == 0 {
+            r.set_word(m, slot, at + 4, system)?;
+            return r.set_word(m, slot, at, key);
+        }
+    }
+    Ok(())
+}
+
+/// The two particle definition interfaces `137bd0` answers: C++
+/// singletons whose first word is the vtable, `+4` the tag and `+8` its
+/// data once set.
+pub const PARTICLE_INTERFACE: u32 = 0x0047_9868;
+pub const MODEL_INTERFACE: u32 = 0x0047_9874;
+/// Their groups: `'prt3'` and `'PRTM'` as the guest's words.
+pub const PARTICLE_GROUP: u32 = 0x7072_7433;
+pub const MODEL_GROUP: u32 = 0x5052_544d;
+/// The interfaces' vtable slot `+50`, and the one method both hold there,
+/// `0x2243a0` (`+4` the tag, `+8` its data).
+const SET_TAG_SLOT: u32 = 0x50;
+pub const SET_TAG: u32 = 0x0022_43a0;
+
+/// `137bd0 (edx: a tag) -> eax`: the interface for the tag's group, set
+/// to the tag (its `+4` the tag, `+8` the tag's data), or 0 for another
+/// group. The set is a virtual call; a vtable whose slot `+50` is not
+/// [`SET_TAG`] is a method the typed system has not seen, and panics by
+/// name.
+pub fn interface(m: &mut dyn GuestMemory, tag: u32) -> Result<u32, MemFault> {
+    let tags = m.u32(TAGS)?;
+    let index = i32::from(tag as u16 as i16) as u32;
+    let object = match m.u32(tags.wrapping_add(index << 4))? {
+        MODEL_GROUP => MODEL_INTERFACE,
+        PARTICLE_GROUP => PARTICLE_INTERFACE,
+        _ => return Ok(0),
+    };
+    let method = m.u32(m.u32(object)?.wrapping_add(SET_TAG_SLOT))?;
+    assert!(method == SET_TAG, "effects: particle interface {object:#x}: vtable +50 is {method:#x}, not the tag set {SET_TAG:#x}");
+    m.set_u32(object.wrapping_add(4), tag)?;
+    let data = m.u32(m.u32(TAGS)?.wrapping_add((tag & 0xffff) << 4).wrapping_add(8))?;
+    m.set_u32(object.wrapping_add(8), data)?;
+    Ok(object)
+}
+
+/// The game time's pointer (`[0x510c54]`: `+2` the ticks per second, `+8`
+/// the tick) and the tick of the last full-array note (`0x47ff88`).
+pub const GAME_TIME: u32 = 0x0051_0c54;
+pub const FULL_NOTED: u32 = 0x0047_ff88;
+
+/// `173fd0 (edi: the event's system entry, stack: owner, tag, index,
+/// event) -> eax`: a new particle system for `entry` (`0x38` bytes), or
+/// -1.
+///
+/// None is made when the entry's flag byte `+16` has bit 3, its tag `+4`
+/// is -1, the tag has no interface ([`interface`], which sets it), its
+/// count `+30` is not above 0, the owner is not -1 and has no free pair
+/// ([`has_free_pair`]), or the systems array is full (then, at most once a
+/// minute of ticks, the tick is noted at `0x47ff88`). A new system's flags
+/// `+c` are 9 with bit 4 from the entry's bit 0, bit 5 from bit 1 and bit
+/// 6 from bit 2; `+28` and `+2c` are two draws from the stream's word 4
+/// (`fild`, `fmul [45dc50]`, `fstp`: exact before the store's one
+/// rounding, so the control word's precision does not matter); `+10` the
+/// effect's tag, `+0e` the index, `+14` the event, `+18` the owner; the
+/// links `+30` to `+44` and `+4c` -1, `+48` 0, `+50` `0xff808080`. An owner
+/// whose effect's tag (the index word, sign-extended) is of the
+/// [`EFFECT_GROUP`] pairs the system with the entry's address
+/// ([`add_pair`]).
+#[allow(clippy::too_many_arguments)]
+pub fn create(r: &mut dyn Records, m: &mut dyn GuestMemory, entry: u32, owner: u32, tag: u32, index: u32, event: u32) -> Result<u32, MemFault> {
+    let flags = m.u8(entry.wrapping_add(0x16))?;
+    if (flags >> 3) & 1 != 0 {
+        return Ok(NONE);
+    }
+    let definition = m.u32(entry.wrapping_add(4))?;
+    if definition == NONE || interface(m, definition)? == 0 {
+        return Ok(NONE);
+    }
+    if m.u32(entry.wrapping_add(0x30))? as i32 <= 0 {
+        return Ok(NONE);
+    }
+    if owner != NONE && !has_free_pair(r, m, owner)? {
+        return Ok(NONE);
+    }
+    let header = m.u32(SYSTEMS)?;
+    let Some(handle) = DatumArray::at(header).new_datum(m)? else {
+        let time = m.u32(GAME_TIME)?;
+        let minute = i32::from(m.u16(time.wrapping_add(2))? as i16).wrapping_mul(0x3c);
+        let tick = m.u32(time.wrapping_add(8))?;
+        if (tick.wrapping_sub(m.u32(FULL_NOTED)?) as i32) > minute {
+            m.set_u32(FULL_NOTED, tick)?;
+        }
+        return Ok(NONE);
+    };
+    let handle = handle.raw();
+    let at = m.u32(header.wrapping_add(0x44))?.wrapping_add((handle & 0xffff).wrapping_mul(SYSTEM));
+    m.set_u16(at.wrapping_add(0xc), 9)?;
+    let flags = m.u8(entry.wrapping_add(0x16))?;
+    m.set_u16(at.wrapping_add(0xc), (u16::from(flags & 1) << 4) | 9)?;
+    for (bit, mask) in [(1u8, 0x20u8), (2, 0x40)] {
+        let flags = m.u8(entry.wrapping_add(0x16))?;
+        let b = m.u8(at.wrapping_add(0xc))?;
+        m.set_u8(at.wrapping_add(0xc), if (flags >> bit) & 1 != 0 { b | mask } else { b & !mask })?;
+    }
+    let stream = m.u32(crate::random::STREAM)?;
+    let scale = m.u32(crate::random::SCALE)?;
+    for offset in [0x28u32, 0x2c] {
+        let mut s = crate::event::state();
+        let seed = crate::event::drawn("system phase", crate::random::unit(&mut s, m.u32(stream.wrapping_add(4))?, scale));
+        m.set_u32(stream.wrapping_add(4), seed)?;
+        let v = crate::event::drawn("system phase", crate::random::store_f32(&mut s));
+        m.set_u32(at.wrapping_add(offset), v)?;
+    }
+    m.set_u32(at.wrapping_add(0x10), tag)?;
+    m.set_u32(at.wrapping_add(0x18), owner)?;
+    for link in [0x38u32, 0x3c, 0x30, 0x34] {
+        m.set_u32(at.wrapping_add(link), NONE)?;
+    }
+    m.set_u16(at.wrapping_add(0xe), index as u16)?;
+    m.set_u32(at.wrapping_add(0x14), event)?;
+    m.set_u32(at.wrapping_add(0x40), NONE)?;
+    m.set_u32(at.wrapping_add(0x44), NONE)?;
+    m.set_u32(at.wrapping_add(0x48), 0)?;
+    m.set_u32(at.wrapping_add(0x4c), NONE)?;
+    m.set_u32(at.wrapping_add(0x50), 0xff80_8080)?;
+    if owner != NONE {
+        let group = i32::from(tag as u16 as i16) as u32;
+        if m.u32(m.u32(TAGS)?.wrapping_add(group << 4))? == EFFECT_GROUP {
+            add_pair(r, m, owner, entry, handle)?;
+        }
+    }
+    Ok(handle)
+}
+
 /// `174180 (system: stack 0)`: deletes the system and its descendants.
 /// Its locations are freed ([`free_locations`]); each child, from `+40`
 /// along `+38` (read before it is unlinked), is unlinked from it
