@@ -663,7 +663,7 @@ fn every_row_has_a_help_and_real_picker_copy() {
     let (width, height) = room(PICKER_HELP_TEXT);
     let s = screen(&store());
     let spec = s.spec();
-    assert_eq!(spec.art, [quick_icon(icon::SKULL)]);
+    assert_eq!(spec.art, [quick_icon(icon::named("firefight").unwrap())]);
     let texts: Vec<&str> = spec.texts.iter().map(|t| t.text.as_str()).collect();
     // The about line is the Game Setup row's help: the two always agree.
     assert_eq!(texts, ["Firefight rules", caller().help.as_str()]);

@@ -362,8 +362,8 @@ mod tests {
         let (label, value) = s.rows[0].cells(s.style);
         assert_eq!((label.as_str(), value.as_deref()), ("Sandbox", Some("Halo 1")));
         assert_eq!(s.help, None, "no page line in place of the rows'");
-        assert_eq!(s.art, [quick_icon(icon::HELMET)]);
-        assert_eq!(Rows::picture_image(&p), Some(icon::HELMET));
+        assert_eq!(s.art, [quick_icon(icon::named("halo1").unwrap())]);
+        assert_eq!(Rows::picture_image(&p), Some(icon::named("halo1").unwrap()));
         let texts: Vec<&str> = s.texts.iter().map(|t| t.text.as_str()).collect();
         // The about line is the Game Setup row's help: the two always agree.
         let caller = d.settings.clone().and_then(|s| s.caller).expect("a caller");

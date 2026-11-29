@@ -417,17 +417,39 @@ pub mod icon {
         "banner", "question",
     ];
     /// The icon a doc names (`settings.icon`), if it is one: a name of
-    /// [`NAMES`], or `image-N` for image `N` of `mp_games2`, an image added
-    /// to it in Studio (`bitmap.image.add`, docs/editor/agent-api.md). An
-    /// index the user's `mainmenu.map` does not have leaves the picture's
-    /// image as the widget made it (0, the Spartan):
-    /// `list_class::set_image` refuses it.
+    /// [`NAMES`], one of our own (`crate::ui_art::MP_GAMES2`'s ids, with or
+    /// without the `icon-` prefix: `siege`, `icon-siege`), or `image-N` for
+    /// image `N` of `mp_games2`, an image added to it in Studio
+    /// (`bitmap.image.add`, docs/editor/agent-api.md). An index the user's
+    /// `mainmenu.map` does not have leaves the picture's image as the
+    /// widget made it (0, the Spartan): `list_class::set_image` refuses it.
     pub fn named(name: &str) -> Option<u16> {
         NAMES
             .iter()
             .position(|n| *n == name)
             .map(|i| i as u16)
+            .or_else(|| ours(name))
             .or_else(|| name.strip_prefix("image-")?.parse().ok())
+    }
+
+    /// One of our icons by id, with or without the `icon-` prefix.
+    fn ours(name: &str) -> Option<u16> {
+        let bare = name.strip_prefix("icon-").unwrap_or(name);
+        let id = format!("icon-{bare}");
+        crate::ui_art::MP_GAMES2
+            .image(&id)
+            .and_then(|i| u16::try_from(i).ok())
+    }
+
+    /// The icon of a rules-script mode, by its key, for a list that shows
+    /// a game type's picture: the mode's own where we drew one, else
+    /// `None` (the list keeps the type's retail icon).
+    pub fn for_mode(key: &str) -> Option<u16> {
+        match key {
+            "siege" | "firefight" | "forge" | "clankermatch" => ours(key),
+            "party" | "party-games" | "party_games" => ours("party-games"),
+            _ => None,
+        }
     }
 }
 
@@ -986,6 +1008,15 @@ mod tests {
         assert_eq!(icon::named("crown"), Some(icon::CROWN));
         assert_eq!(icon::named("image-11"), Some(11));
         assert_eq!(icon::named("image-3"), Some(3));
+        // Ours follow the eleven, by id with or without the prefix.
+        assert_eq!(icon::named("firefight"), Some(11));
+        assert_eq!(icon::named("icon-firefight"), Some(11));
+        assert_eq!(icon::named("halo1"), Some(14));
+        assert_eq!(icon::named("siege"), Some(19));
+        assert_eq!(icon::named("party-games"), Some(21));
+        assert_eq!(icon::for_mode("siege"), Some(19));
+        assert_eq!(icon::for_mode("party"), Some(21));
+        assert_eq!(icon::for_mode("slayer"), None);
         for bad in ["moon", "image-", "image-x", "11", "image--1"] {
             assert_eq!(icon::named(bad), None, "{bad}");
         }

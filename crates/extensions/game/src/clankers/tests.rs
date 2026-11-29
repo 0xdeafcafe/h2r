@@ -1283,8 +1283,8 @@ fn the_header_stays_and_the_help_follows_the_focused_row() {
     assert!(p.slots() <= IDS.len);
     let s = p.spec();
     assert_eq!(s.help, None, "no page line in place of the rows'");
-    assert_eq!(s.art, [quick_icon(icon::SPARTAN)]);
-    assert_eq!(Rows::picture_image(&p), Some(icon::SPARTAN));
+    assert_eq!(s.art, [quick_icon(icon::named("clankers").unwrap())]);
+    assert_eq!(Rows::picture_image(&p), Some(icon::named("clankers").unwrap()));
     let texts: Vec<&str> = s.texts.iter().map(|t| t.text.as_str()).collect();
     // The about line is the Game Setup row's help: the two always agree.
     let caller = d.settings.clone().and_then(|s| s.caller).expect("a caller");
