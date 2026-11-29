@@ -538,14 +538,18 @@ mod tests {
         calls
     }
 
-    /// The engine of the test guests: type 2, whose close calls the peers.
+    /// The engine of the test guests: type 2, whose close sends the update to
+    /// each peer of kind 2: one, a view of that kind in the network block's
+    /// peer table.
     fn engine_two(g: &mut FakeGuest) {
+        const VIEW: u32 = engine::envelope::TEST_NETWORK + 0x400;
         engine::envelope::test_globals(g);
         g.put_u32(engine::envelope::TEST_NETWORK + 8, 2);
+        g.put_u32(engine::envelope::TEST_NETWORK + 0x40, VIEW).put_u8(VIEW + 2, 2);
     }
 
-    /// The tick's last guest call: the close's peers.
-    const CLOSE: u32 = engine::envelope::CLOSE_PEERS.entry;
+    /// The tick's last guest call: the close's send to the one peer.
+    const CLOSE: u32 = engine::envelope::CLOSE_SEND.entry;
 
     /// The HUD row's callouts in a tick over the test guest, after the last
     /// guest row: the two updates, then each of the four users' states (the
@@ -830,7 +834,7 @@ mod tests {
         let hud = ["hud_shared", "hud_messages", "hud_user_state", "hud_user_state", "hud_user_state", "hud_user_state"]
             .into_iter()
             .flat_map(|name| [(true, name), (false, name)]);
-        let close = [(true, "record_close_peers"), (false, "record_close_peers")];
+        let close = [(true, "record_close_send"), (false, "record_close_send")];
         assert_eq!(
             log,
             callouts.into_iter().chain(expected.iter().copied()).chain(hud).chain(close).collect::<Vec<_>>()

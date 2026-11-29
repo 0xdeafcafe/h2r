@@ -112,6 +112,7 @@ pub mod sim_objects;
 pub mod sim_seats;
 pub mod envelope;
 pub mod record_callees;
+pub mod record_close;
 pub mod sim_tick;
 pub mod countdown_requests;
 pub mod hs_update;
