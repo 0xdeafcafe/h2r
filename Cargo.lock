@@ -5928,7 +5928,10 @@ dependencies = [
  "frame-types",
  "guest-layout",
  "hooks",
+ "ir",
+ "lifted",
  "logging",
+ "map",
  "native-render",
  "runtime",
  "runtime-test-probe",
@@ -5941,6 +5944,7 @@ dependencies = [
  "sim-players",
  "tags",
  "timeline",
+ "xiso",
 ]
 
 [[package]]

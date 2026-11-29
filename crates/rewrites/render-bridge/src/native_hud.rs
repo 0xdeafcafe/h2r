@@ -9,6 +9,9 @@ pub mod hud_inputs;
 pub mod hud_overlay;
 pub mod kept;
 pub mod loading;
+mod loading_lifecycle;
+pub use loading_lifecycle::CampaignLoading;
+mod loading_progress;
 pub mod modal_blur;
 mod screen_draw;
 pub mod seam;
@@ -184,33 +187,6 @@ pub trait Host: Send + Sync {
         false
     }
 
-    /// Localized title for the scenario selected by the campaign loading widget.
-    fn loading_title(&self, _mem: &dyn GuestMemory) -> Option<Vec<u16>> {
-        None
-    }
-
-    /// Place the campaign overlay using mainmenu's assets while the requested
-    /// scenario is being loaded and its guest tag table is unavailable.
-    fn loading_copy(
-        &self,
-        _mem: &mut dyn GuestMemory,
-        _path: &str,
-        _inputs: loading::Inputs,
-        _timers: &mut loading::Timers,
-    ) -> bool {
-        false
-    }
-
-    fn loading_bitmap_fan(&self, _mem: &mut dyn GuestMemory, _vertices: &[[(u8, [f32; 4]); 2]; 4]) -> bool {
-        false
-    }
-
-    /// The loading screen's spinner fan: a screen draw as
-    /// [`Self::draw_quad`]'s unless the host takes it apart.
-    fn loading_spinner(&self, mem: &mut dyn GuestMemory, vertices: &HudVertices) -> bool {
-        self.draw_quad(mem, vertices)
-    }
-
     /// The motion sensor's call of `HUD_SENSOR_DRAW` worked out in Rust
     /// ([`sensor`]): true when the host drew its target, blips and
     /// composite, so the guest's draw is left out.
@@ -383,13 +359,14 @@ fn left_open() {
 /// pushed, `stack` above it) of a claimed entry: the run's pass placed at
 /// its first, then the draw left out, resuming after the call as a
 /// host-drawn widget does.
-pub(crate) fn menu_item(c: &mut hooks::Call<'_>, mem: &mut runtime::Guest, stack: u32) -> Option<TransferAbi> {
+pub(crate) fn menu_item(c: &mut hooks::Call<'_>, mem: &mut runtime::Guest, stack: u32, loading_model: bool) -> Option<TransferAbi> {
     use guest_layout::points::ui_render::ITEM_CONTINUATION;
     use ui_overlay::Item;
     let (frame, ordinal) = (c.cpu.ebp, c.cpu.ebx);
     match ui_overlay::at_item(frame, ordinal) {
-        Item::Game => return None,
-        Item::Skip => {}
+        Item::Game if !loading_model => return None,
+        Item::Game | Item::Skip => {}
+        Item::Place(run) if loading_model => ui_overlay::placed(frame, run, true),
         Item::Place(run) => {
             let part = {
                 let _extract = timeline::native::Timer::start(Stage::Ui, Metric::ExtractNs);

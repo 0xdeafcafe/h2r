@@ -1076,6 +1076,9 @@ pub struct PlannedDraw {
     /// (`frame_scene::PartFlags::AUX_DEPTH`): the view's rows and clip it
     /// draws with in place of the device's ([`with_aux_depth`]).
     pub aux_depth: Option<AuxDepth>,
+    /// Range in the sealed scene's palette. A draw planned from independent
+    /// geometry keeps the rows already in its vertex block.
+    scene_rows: Range<u32>,
     pub vertex: VertexUniforms,
     pub pixel: PixelUniforms,
     pub state: DrawState,
@@ -1099,6 +1102,19 @@ pub struct PlannedDraw {
     /// `0x00013800`): drawn with the program's stipple variant
     /// ([`crate::object_program::stipple_wgsl`]); `None` without.
     pub stipple: Option<[u32; 32]>,
+}
+
+impl PlannedDraw {
+    /// Bind the pose of the scene being drawn, including the newest tick
+    /// when a blend ends or the frame is captured again at 30 Hz.
+    pub fn set_model_rows(&mut self, scene_rows: &[Row]) {
+        let range = self.scene_rows.start as usize..self.scene_rows.end as usize;
+        if !range.is_empty() {
+            let rows = &scene_rows[range];
+            let first = crate::program::MODEL_ROWS;
+            self.vertex.constants[first..first + rows.len()].copy_from_slice(rows);
+        }
+    }
 }
 
 impl LitBufferInput {
@@ -1624,7 +1640,9 @@ impl LitObjects {
             strip: Some(part.flags.contains(PartFlags::STRIP)),
             time,
         };
-        self.plan_inputs(index, inputs, &part.key, scene.rows_of(part), entry, true)
+        let mut draw = self.plan_inputs(index, inputs, &part.key, scene.rows_of(part), entry, true)?;
+        draw.scene_rows = part.rows.clone();
+        Ok(draw)
     }
 
     fn plan_with_scene_state(
@@ -2315,6 +2333,7 @@ fn plan_layer_part_at_entry<'a>(
         }
         out.push(PlannedDraw {
             instance,
+            scene_rows: 0..0,
             part: at,
             implementation,
             program,
@@ -2508,6 +2527,7 @@ fn plan_indexed_part<'a>(
     };
     Ok(PlannedDraw {
         instance: frame.instance,
+        scene_rows: 0..0,
         part,
         implementation: key.implementation,
         program,
@@ -3838,6 +3858,27 @@ mod tests {
         assert!(refused(key(4, 2, 0)).contains("not a native part"));
         assert!(refused(key(5, 0, 0)).contains("not a native part"));
         assert!(refused(ItemKey { shader: 0xe000_0010, ..key(4, 0, 0) }).contains("shader"));
+    }
+
+    #[test]
+    fn the_display_pose_reaches_the_vertex_constants_on_every_draw() {
+        let pass = equal_pass(0);
+        let parts = [part(4, 0, [Some((0, 0)), None, None, None, None])];
+        let mut rows = [[0.0; 4]; 6];
+        rows[3..].copy_from_slice(&[[1.0, 0.0, 0.0, 1.5], [0.0, 1.0, 0.0, 2.0], [0.0, 0.0, 1.0, 1.25]]);
+        let mut draw = plan_part(&parts, &|_| Some(&pass), &frame(), &key(4, 0, 0), &rows[3..], &entry()).unwrap();
+        draw.scene_rows = 3..6;
+        let first = crate::program::MODEL_ROWS;
+        let before = draw.vertex.constants;
+        // A blend drawn from the newer tick's plan, then that same tick
+        // shown at 30 Hz or captured: both draws use their own pose.
+        for z in [1.0625, 1.125, 1.1875, 1.25] {
+            rows[5][3] = z;
+            draw.set_model_rows(&rows);
+            assert_eq!(draw.vertex.constants[first + 2][3], z);
+            assert_eq!(&draw.vertex.constants[..first], &before[..first]);
+            assert_eq!(&draw.vertex.constants[first + 3..], &before[first + 3..]);
+        }
     }
 
     /// A first-person item draws the topology and subparts its record

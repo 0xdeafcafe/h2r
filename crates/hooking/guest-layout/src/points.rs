@@ -132,6 +132,10 @@ impl Point {
     }
 }
 
+/// The shell has built its root-screen request and is about to call its loader.
+pub const SHELL_ROOT_REQUEST: Point =
+    Point::new("SHELL_ROOT_REQUEST", 0x0014_84df, Sig::Site, "docs/runtime/level-boot.md");
+
 /// Beginning and end of the index build within the sorted dispatcher.
 pub const TRANSPARENT_ORDER_BEGIN: Point = Point::new(
     "TRANSPARENT_ORDER_BEGIN",
@@ -253,15 +257,6 @@ pub mod ui_render {
     pub const FADE_RETURN: Point = Point::new("UI_FADE_RETURN", 0x0004_0dbf, Sig::Site, DOC);
     pub const OVERLAY_RECT_RETURN: Point =
         Point::new("UI_OVERLAY_RECT_RETURN", 0x0013_c1db, Sig::Site, DOC);
-    pub const LOADING_RETURN: Point = Point::new("UI_LOADING_RETURN", 0x0002_906d, Sig::Site, DOC);
-    pub const LOADING_EMPTY_RETURN: Point =
-        Point::new("UI_LOADING_EMPTY_RETURN", 0x0002_9075, Sig::Site, DOC);
-    pub const LOADING_SPINNER_READY: Point =
-        Point::new("UI_LOADING_SPINNER_READY", 0x0002_a1f4, Sig::Site, DOC);
-    pub const LOADING_SPINNER_TAIL: u32 = 0x0002_a2dc;
-    pub const LOADING_BITMAP_READY: Point =
-        Point::new("UI_LOADING_BITMAP_READY", 0x0002_ae60, Sig::Site, DOC);
-    pub const LOADING_BITMAP_TAIL: u32 = 0x0002_af87;
     /// Return from the common inline quad uploader to the overlay/bitmap helper.
     pub const RECT_SUBMIT_RETURN: u32 = 0x0005_2ce7;
     pub const SCREEN_QUAD_READY: Point =
@@ -856,6 +851,12 @@ points! { ALL;
     /// the four corners, packs the colour (`0x00131e50`) and draws the closed
     /// strip of five points.
     UI_WIDGET_OUTLINE @ 0x0023_5d69: [fn(rect: eax, view: esi, depth: xmm0, colour: stack 0) ret 4], Optional; "docs/graphics/native-renderer.md";
+    UI_LOADING_WIDGET_UPDATE @ 0x002c_542b: [fn(screen: ecx) ret 0]; "docs/graphics/native-menus-overlay.md";
+    UI_LOADING_ERROR_ACK @ 0x002c_55c4: [fn(event: stack 0) -> al ret 4]; "docs/graphics/native-menus-overlay.md";
+    UI_LOADING_MUSIC @ 0x0023_5c4a: [fn(music: edi) ret 0]; "docs/graphics/native-menus-overlay.md";
+    UI_LOADING_PROGRESS @ 0x002c_52e7: [fn(path: stack 0) -> xmm0 ret 4]; "docs/graphics/native-menus-overlay.md";
+    UI_LOADING_START @ 0x0002_8980: [fn(progress: ecx) ret 0]; "docs/graphics/native-menus-overlay.md";
+    UI_LOADING_CLOSE @ 0x0002_8950: [fn() ret 0]; "docs/graphics/native-menus-overlay.md";
     UI_LOADING_DRAW @ 0x0002_89e0: [fn() -> al ret 0], Optional; "docs/graphics/native-renderer.md";
     NETWORK_PRE_UPDATE @ 0x0008_df50: [opaque], Optional; "docs/engine/engine-map.md";
     NETWORK_POST_UPDATE @ 0x0008_dfc0: [opaque], Optional; "docs/engine/engine-map.md";
@@ -1220,6 +1221,8 @@ points! { ALL;
     /// setup, its draw callback `0x002233a0` and the view end.
     /// `render_bridge::one_frame` implements it.
     RENDER_LOOP_VIEW @ 0x0002_ca00: [opaque]; "docs/graphics/render-loop.md";
+    /// The blocking cache-copy loop's localized label and percentage callback.
+    CACHE_PROGRESS_DRAW @ 0x0022_33a0: [fn(progress: stack 0) ret 4]; "docs/graphics/native-menus-overlay.md";
     /// A view with its own `render_scene_passes`, from `0x002b0e12`.
     /// `render_bridge::one_frame` implements it.
     RENDER_SIDE_VIEW @ 0x0002_c560: [opaque]; "docs/graphics/render-loop.md";
@@ -1787,6 +1790,12 @@ points! { ALL;
     OPEN_SCREEN @ 0x0014_9f1e: [fn(mask: stack 0, loader: stack 1) ret 8]; "docs/formats/ui.md";
     /// Allocate a UI object of `size` bytes (stdcall); 0 when out of memory.
     UI_ALLOC @ 0x001a_47fd: [fn(size: stack 0) -> eax ret 4]; "docs/formats/ui.md";
+    /// Screen 0xd1's loader, derived constructor and three widget methods.
+    UI_LOADING_WIDGET_LOAD @ 0x002b_1467: [fn(request: stack 0) -> eax ret 4]; "docs/graphics/native-menus-overlay.md";
+    UI_LOADING_WIDGET_CONSTRUCT @ 0x002b_14a3: [fn(screen: eax, window: stack 0, slot: stack 1, mask: stack 2) -> eax ret 12]; "docs/graphics/native-menus-overlay.md";
+    UI_LOADING_WIDGET_LOADER @ 0x002b_14d6: [fn() -> eax ret 0]; "docs/graphics/native-menus-overlay.md";
+    UI_LOADING_WIDGET_INIT @ 0x002c_5224: [fn(screen: ecx, context: stack 0) ret 4]; "docs/graphics/native-menus-overlay.md";
+    UI_LOADING_WIDGET_DISPOSE @ 0x002c_52af: [fn(screen: ecx) ret 0]; "docs/graphics/native-menus-overlay.md";
     /// The Controls screen loader (stdcall, the request).
     CONTROLS_LOADER @ 0x002b_7714: [fn(request: stack 0) -> eax ret 4]; "docs/formats/ui.md";
     /// The Controls screen constructor: the screen in EDI, the request's
@@ -2285,9 +2294,6 @@ points! { ALL;
     /// Apply the unit control packet (EAX unit datum, ECX control). The
     /// recording player calls this after its event decoder, at 0x1fb630.
     UNIT_APPLY_CONTROL @ 0x000c_6de0: [fn(unit: eax, control: ecx) ret 0]; "docs/halo1/campaign.md";
-    /// Queue or await a map cache copy. Mode 2 waits on the caller's
-    /// thread, publishing the scenario path and drawing a frame per step.
-    MAP_CACHE_ENSURE @ 0x0016_3890: [fn(path: stack 0, mode: stack 1) -> al ret 8]; "docs/graphics/native-menus-overlay.md";
     /// The map cache copy machine: one state step per call (submit a
     /// 1 MiB read or write job, take its result, checksum, publish), AL
     /// returned and ignored by its callers. They step it only while the
@@ -2473,6 +2479,8 @@ points! { ALL;
     /// The ground and jump counters at body `+39c` and `+39e`, and the
     /// jump `0xe4770` when the control asks for it; `al` 1 when it jumped.
     BIPED_JUMP_UPDATE @ 0x000e_4680: [fn(object: edi) -> al ret 0], Hot; "docs/engine/object-update.md";
+    /// Apply a jump along the biped's up axis relative to its moving support.
+    BIPED_JUMP @ 0x000e_4770: [fn(object: stack 0) -> al ret 4], Hot; "docs/engine/object-update.md";
     /// Fills the physics step's input record (`0x1e68a0`) and, by the
     /// state, its fields `+44`, `+48`, `+4c`.
     BIPED_PHYSICS_INPUT @ 0x000d_d0d0: [fn(object: stack 0, record: stack 1, flag: stack 2) ret 12], Hot; "docs/engine/object-update.md";

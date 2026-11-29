@@ -309,6 +309,17 @@ pub(super) fn draw(
             .zip(keys)
             .filter_map(|(part, key)| key.map(|key| (part, key)))
             .unzip();
+        // The sorted handler's entry copy (`0x000352e0(0x16, 1)`): the
+        // bound colour downsampled into the refraction target before the
+        // layer-15 draws, what a pool surface's engine texture 20
+        // samples. The stage makes it whether or not a live table entry
+        // or an ocean's first copy already did.
+        if engines.iter().any(|&(id, _)| supplied(layer, id).is_some()) {
+            let to = TargetRef::Game(
+                u8::try_from(render_bridge::water_end::ocean::COPY_INTO).expect("the refraction target's index"),
+            );
+            frames.push(FrameOp::Copy { from: TargetRef::SceneColour, to });
+        }
         let objects = objects.unwrap_or_else(|| ObjectTransparents::empty(token));
         return push_transparents(
             view_index,
@@ -454,14 +465,64 @@ fn engine_targets(
     let targets = match crate::native_ocean_glue::sampled_targets(mem, &wanted) {
         Ok((targets, _)) => targets,
         Err(why) => {
-            render_bridge::gap::once(format_args!(
-                "one_frame: BSP layer {layer} engine texture targets {wanted:?}: {why}"
-            ));
-            unbound.extend(engines.drain(..).map(|(id, _)| id));
-            Vec::new()
+            // A target the stage itself supplies keeps its parts: the
+            // refraction target, which the layer-15 branch's copy fills
+            // ([`supplied_views`]). The rest stay unbound.
+            let ids: Vec<u8> = engines.iter().map(|&(id, _)| id).collect();
+            let (supplied_targets, supplied_engines, left) = supplied_views(layer, &ids);
+            if !left.is_empty() {
+                render_bridge::gap::once(format_args!(
+                    "one_frame: BSP layer {layer} engine texture targets {left:?}: {why}"
+                ));
+            }
+            unbound.extend(left);
+            engines = supplied_engines;
+            supplied_targets
         }
     };
     (targets, engines, world_view, unbound)
+}
+
+/// The engine texture ids whose render target the layer's stage itself
+/// supplies, with the frame-graph targets and the rebuilt `engines`
+/// mapping ([`engine_targets`]' fallback when no live table entry names
+/// them): the sorted layer's refraction target `0x16`, into which the
+/// sorted handler's entry call (`0x000352e0(0x16, 1)`) downsamples the
+/// bound colour before the layer-15 draws — the copy [`draw`]'s layer-15
+/// branch pushes, standing in for that call. A map whose water
+/// definitions draw no ocean (a null shader: Ivory Tower's single
+/// definition) never makes the entry live, and its pool surfaces sample
+/// the copy as engine texture 20. The ids with no supply of the stage's
+/// own are left unbound, as before.
+fn supplied_views(layer: u8, ids: &[u8]) -> (Vec<TargetRef>, Vec<(u8, usize)>, Vec<u8>) {
+    let (mut targets, mut engines, mut unbound) = (Vec::new(), Vec::new(), Vec::new());
+    for &id in ids {
+        match supplied(layer, id) {
+            Some(target) => {
+                engines.push((id, targets.len()));
+                targets.push(target);
+            }
+            None => unbound.push(id),
+        }
+    }
+    (targets, engines, unbound)
+}
+
+/// The frame-graph target the layer's stage supplies for engine texture
+/// `engine` when the guest's table holds no live entry for it: the sorted
+/// layer's refraction target, what engine texture 20 binds
+/// (`screen_look::engine_texture`). Another layer sampling it keeps the
+/// gap: only the sorted layer's stage makes the copy.
+fn supplied(layer: u8, engine: u8) -> Option<TargetRef> {
+    let refraction = u8::try_from(render_bridge::water_end::ocean::COPY_INTO).expect("the refraction target's index");
+    (layer == native_render::layers_load::TRANSPARENT_LAYER)
+        .then(|| match native_render::screen_look::engine_texture(engine) {
+            native_render::screen_look::EngineTexture::Target(target) if target == u32::from(refraction) => {
+                Some(TargetRef::Game(refraction))
+            }
+            _ => None,
+        })
+        .flatten()
 }
 
 /// Slot 9's layer 15: the structure's `world` parts (with their `keys`)
@@ -569,6 +630,28 @@ pub(crate) fn sorted_runs<W: Copy, O>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A pool surface's refraction (engine texture 20, target `0x16`) is
+    /// the one render target the sorted layer's stage supplies itself:
+    /// the copy the layer-15 branch pushes for it, so its parts survive a
+    /// table with no live entry — Ivory Tower's, whose single water
+    /// definition has a null shader and draws no ocean to make one.
+    /// Every other id, and the same id in another layer, stays unbound,
+    /// as the live table alone names its content.
+    #[test]
+    fn the_refraction_target_is_supplied_where_no_table_entry_is_live() {
+        let (targets, engines, unbound) = supplied_views(15, &[17, 20]);
+        assert_eq!(targets, [TargetRef::Game(0x16)]);
+        assert_eq!(engines, [(20, 0)]);
+        assert_eq!(unbound, [17]);
+        let (_, engines, unbound) = supplied_views(15, &[2, 13]);
+        assert!(engines.is_empty());
+        assert_eq!(unbound, [2, 13]);
+        assert!(supplied(15, 20).is_some());
+        assert!(supplied(1, 20).is_none(), "another layer makes no copy of its own");
+        assert!(supplied(15, 5).is_none(), "the view's own colour is a copy, not a target");
+        assert!(supplied(15, 17).is_none(), "the scene copy is the objects', not a layer target");
+    }
 
     fn key(depth: f32) -> SortKey {
         SortKey {

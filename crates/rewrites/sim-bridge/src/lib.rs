@@ -3,6 +3,7 @@
 //! (docs/engine/sim-rewrite.md).
 
 pub mod callouts;
+pub mod parity;
 mod port_callout;
 pub mod sim_frame;
 pub mod sim_native;

@@ -33,6 +33,15 @@ pub trait GuestMemory {
         Ok(Vec::new())
     }
 
+    /// The runtime's whole guest (its physical RAM and mappings) when this
+    /// memory is the runtime's own, for the sim parity capture
+    /// (`sim_bridge::parity`, docs/engine/sim-rewrite.md, "Verification
+    /// ladder"). `None` for any other memory.
+    #[cfg(feature = "runtime-glue")]
+    fn machine(&self) -> Option<&runtime::Guest> {
+        None
+    }
+
     /// The simulation's object pool, as it is read by `sim-state`, when this
     /// memory shows the sim's objects in place of the guest's copies (the
     /// render side's `SimOwned` view). `None` for plain guest memory.
@@ -471,6 +480,10 @@ mod runtime_memory {
     impl GuestMemory for Guest {
         fn take_write_watch(&mut self, id: runtime::WatchId) -> Result<Vec<runtime::DirtyRange>, runtime::WatchError> {
             self.take_dirty(id)
+        }
+
+        fn machine(&self) -> Option<&Guest> {
+            Some(self)
         }
 
         fn read(&self, addr: u32, buf: &mut [u8]) -> Result<(), MemFault> {

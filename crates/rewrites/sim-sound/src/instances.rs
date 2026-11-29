@@ -852,9 +852,9 @@ impl Sounds {
     /// `0x1264c0`'s walk when a class rule spares sounds: every sound in
     /// slot order finishes with `reason` except those in `keep`, whose
     /// start clock restarts at `tick` (retail sets the mixer clock word
-    /// `+0x8c` to -1).
+    /// `+0x8c` to -1). Pending starts and stops precede their ends.
     pub fn finish_except(&mut self, keep: &[Handle], reason: Reason, tick: u32, owners: &mut dyn OwnerHost) -> Vec<TableEvent> {
-        let mut out = Vec::new();
+        let mut out = std::mem::take(&mut self.pending);
         for handle in self.instances.handles() {
             if keep.contains(&handle) {
                 if let Some(i) = self.instances.get_mut(handle) {
@@ -878,9 +878,10 @@ impl Sounds {
 
     /// `0x126400` after its start walk: each sound whose state byte (`+2`)
     /// is 0, that is each one still playing, finished with `reason`; a
-    /// sound already fading is left to end on its own.
+    /// sound already fading is left to end on its own. Pending starts
+    /// and stops precede their ends.
     pub fn finish_playing(&mut self, reason: Reason, tick: u32, owners: &mut dyn OwnerHost) -> Vec<TableEvent> {
-        let mut out = Vec::new();
+        let mut out = std::mem::take(&mut self.pending);
         for handle in self.instances.handles() {
             if self.instances.get(handle).is_some_and(|i| i.phase == Phase::Playing) {
                 out.extend(self.finish(handle, reason, tick, owners));

@@ -220,6 +220,8 @@ Tests: `the_gates_end_with_no_work`, `a_drawn_definition_is_the_ocean`, `the_ret
 
 Every render target the game binds is the frame graph's, keyed by what it is to the game, not by the guest header. A `TargetRole` is the same in every frame, and its frame target (`TargetRole::target`: `TargetRef::Game`, `GameLevel`, `Slot`) is too; the device's own buffers are the scene's (`SceneColour`, `SceneDepth`).
 
+Texture selector 0 at `0x00014fa7` samples the current back buffer: `0x12b82` rebuilds the buffer textures on an odd present count with `0x509354` over the back buffer, so the back buffer at count `n` is `[0x509354 + 4 * ((n - 1) % 2)]`, and selector `0x14fd4` (`n % 2`) is the display. The loading overlay keeps the back buffer in a hold at the head of its list (`OverlayTexture::Held`, `loading::BACK_BUFFER`) and uses the rasterizer's full canvas. The graph rotates its two colour attachments on each game present and keeps them in place for interpolated redraws; `OverlayTexture::PreviousDisplay` samples the prior one. A private capture samples the display's prior colour and writes to its own target.
+
 | Role | What | Made at |
 |---|---|---|
 | `Display(n)` | swap-chain buffer `n` (the back buffers, then the display surface) | `Direct3D_CreateDevice` |

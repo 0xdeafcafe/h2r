@@ -165,6 +165,8 @@ impl SlotTracker {
 pub enum TargetRef {
     SceneColour,
     SceneDepth,
+    /// The colour buffer from the preceding game present (sample only).
+    PreviousDisplay,
     /// Entry `n` of the game's render-target table: its first surface.
     Game(u8),
     /// Level `level` (from 1) of entry `target`.

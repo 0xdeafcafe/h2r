@@ -1,7 +1,7 @@
 # FrameScene: a native renderer that owns the frame (design)
 
 Status: Partly built. Slices 0 to 3 are built; slices 4, 5, 6 and 8 are partly built (per the table below); slices 7, 9 and 10 are design.
-Code: `crates/rewrites/frame-scene` (the type), `crates/rewrites/scene-extract` (guest memory to scene), `crates/rewrites/native-render` (scene to GPU), `crates/rewrites/render-bridge` (the frame step), `crates/platform/d3d` (the device that shrinks).
+Code: `crates/rewrites/frame-scene` (the type), `crates/rewrites/scene-extract` (guest memory to scene), `crates/rewrites/native-render` (scene to GPU), `crates/rewrites/render-bridge` (the frame step).
 Switch: `impl.render.native` (on; `=off` is the D3D path, kept as the reference), `frame-scene.sink` and `frame-scene.census`, listed in [switches.md](../runtime/switches.md).
 
 This page is the spec for change 7 of the [architecture review](../reviews/2026-11-20-architecture.md) (section 4.3 and section 5 item 7) and lane 7 of the [sim review](../reviews/2026-11-20-sim.md) (the presentation snapshot): types, threads, the order of work, the gates for each slice. Evidence labels as in [feature-engine.md](../engine/feature-engine.md): **Code**, **S** (supposed), **Estimate**. Addresses and offsets are research points. No game data.
@@ -16,7 +16,7 @@ This page is the spec for change 7 of the [architecture review](../reviews/2026-
 | 5 | extraction of fog, water and post, fog and water recorded on the render thread; entry replacement not built | [framescene-late-passes.md](framescene-late-passes.md) |
 | 6 | carried census, private draws of sealed scenes, display owner (on for a paced display, opt-in for a locked run); scheduling, parity and timing gates not measured | [framescene-owner.md](framescene-owner.md) |
 | 7 | design | [framescene-display-rate.md](framescene-display-rate.md) |
-| 8 | pure blend and the display-rate loop built; the loop blends view cameras, objects stay at the newer tick | [framescene-display-rate.md](framescene-display-rate.md) |
+| 8 | pure blend and the display-rate loop built; the loop blends view cameras and scene-backed opaque models | [framescene-display-rate.md](framescene-display-rate.md) |
 | 9, 10 | design | [framescene-display-rate.md](framescene-display-rate.md), [framescene-deletion.md](framescene-deletion.md) |
 
 Other pages: [framescene-parity.md](framescene-parity.md) (section 9), [framescene-measure.md](framescene-measure.md) (section 12), [framescene-deletion.md](framescene-deletion.md) (sections 11 and 13).
@@ -464,7 +464,7 @@ Menus, loading screens and movies through `SceneSink` into `Outside` and `Overla
 
 ### Slice 8: 60 and 120 fps
 
-The pure blend and the display-rate loop are built; object palette rows, lights, cluster unions and shadow re-rendering from `Blended` are not. [framescene-display-rate.md](framescene-display-rate.md).
+The display-rate loop blends cameras, scene-backed opaque object and first-person palettes, and light candidates. Cluster unions and shadow re-rendering from blended caster lists are design. [framescene-display-rate.md](framescene-display-rate.md).
 
 #### Fractional grids
 

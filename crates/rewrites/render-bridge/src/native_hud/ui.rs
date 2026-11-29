@@ -1,5 +1,6 @@
 //! Live UI producer boundaries. An unavailable entry, stack or draw keeps
 //! the guest at the original instruction.
+
 use std::sync::Arc;
 
 use guest_layout::memory::GuestMemory;
@@ -9,25 +10,23 @@ use timeline::native::{Metric, Stage, Ui};
 
 use hooks::{Builder, Call, Flow};
 
-use super::{HudVertices, host};
+use super::host;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UiScope {
     Layers,
     Widget,
     Hud,
-    Loading,
     Overlay,
     FrameTail,
 }
 
 // The HUD's scope is not here: the HUD draw is `one_frame`'s Rust, which
 // opens and closes it ([`hud_scope`]).
-const SCOPES: [(UiScope, &Point, &Point, Option<&Point>); 4] = [
-    (UiScope::Layers, &UI_RENDER_LAYERS, &LAYERS_RETURN, None),
-    (UiScope::Widget, &ITEM_CALL, &ITEM_RETURN, None),
-    (UiScope::Loading, &LOADING_DRAW, &LOADING_RETURN, Some(&LOADING_EMPTY_RETURN)),
-    (UiScope::Overlay, &FADE_DRAW, &FADE_RETURN, None),
+const SCOPES: [(UiScope, &Point, &Point); 3] = [
+    (UiScope::Layers, &UI_RENDER_LAYERS, &LAYERS_RETURN),
+    (UiScope::Widget, &ITEM_CALL, &ITEM_RETURN),
+    (UiScope::Overlay, &FADE_DRAW, &FADE_RETURN),
 ];
 
 const WIDGET_COUNT_FROM_EBP: u32 = 4;
@@ -64,13 +63,9 @@ fn enter(
     c: &mut Call<'_>,
     scope: UiScope,
     finish: &Point,
-    alternate: Option<&Point>,
 ) -> Option<TransferAbi> {
     let rt = Arc::clone(c.ctx.runtime());
-    if !rt.read_dispatch(|dispatch| {
-        dispatch.has_generated(finish.base)
-            && alternate.is_none_or(|point| dispatch.has_generated(point.base))
-    }) {
+    if !rt.read_dispatch(|dispatch| dispatch.has_generated(finish.base)) {
         return None;
     }
     let mut mem = rt.memory();
@@ -84,18 +79,18 @@ fn enter(
         }
         // The virtual call consumes its already-pushed argument.
         let stack = cpu.esp.checked_add(4)?;
-        if draw == Some(MODEL_WIDGET_DRAW) {
-            model_view(&mut *mem, c.cpu.ecx, c.cpu.esp);
-        }
+        let loading_model = draw == Some(MODEL_WIDGET_DRAW) && model_view(&mut *mem, c.cpu.ecx, c.cpu.esp);
         // A widget the overlay draws (`super::ui_overlay`) is left out.
-        if draw.is_some() && let Some(transfer) = super::menu_item(c, &mut *mem, stack) {
+        if draw.is_some() && let Some(transfer) = super::menu_item(c, &mut *mem, stack, loading_model) {
             return Some(transfer);
         }
         if draw.is_some() && let Some(transfer) = replaced(c, &mut *mem, stack) {
             return Some(transfer);
         }
         if draw == Some(MODEL_WIDGET_DRAW) {
-            unimplemented!("ui model: a model widget the overlay did not take (widget {:#x})", c.cpu.ecx);
+            crate::gap::once("ui model: the overlay could not place the model widget");
+            c.cpu.esp = stack;
+            return Some(TransferAbi::resume(ITEM_CONTINUATION));
         }
         (stack, eligible)
     } else {
@@ -123,17 +118,27 @@ pub(crate) fn hud_scope(mem: &mut dyn GuestMemory, open: bool, stack: u32) {
 /// A model widget's view, read at its item call against the call's
 /// argument (the parent view at `[esp]`), handed to the host
 /// ([`super::Host::model_view`]).
-fn model_view(mem: &mut dyn GuestMemory, widget: u32, esp: u32) {
-    let Some(host) = host() else { return };
+fn model_view(mem: &mut dyn GuestMemory, widget: u32, esp: u32) -> bool {
     let Ok(parent) = mem.u32(esp) else {
-        unimplemented!("ui model: the item call's argument does not read");
+        crate::gap::once("ui model: the item call viewport does not read");
+        return true;
     };
     let model = match super::ui_overlay::model::view(&super::ui_overlay::Ro(&*mem), widget, parent) {
         Ok(Some(model)) => model,
-        Ok(None) => return,
-        Err(why) => unimplemented!("ui model: the view does not read ({why:?})"),
+        Ok(None) => return false, // 0x2b0c70 branches around the scene call.
+        Err(why) => {
+            crate::gap::once(format_args!("ui model: the view does not read ({why:?})"));
+            return true;
+        }
     };
-    host.model_view(mem, model.viewport, &model.view);
+    let [left, top, right, bottom] = model.viewport.map(|v| v as i16);
+    if super::loading::draw_side(mem, [top, left, bottom, right]) {
+        return true;
+    }
+    if let Some(host) = host() {
+        host.model_view(mem, model.viewport, &model.view);
+    }
+    false
 }
 
 /// A widget the host draws itself ([`super::Host::replace_widget`]): the
@@ -163,58 +168,6 @@ pub(super) fn record(drawn: bool) {
         Stage::Ui.count(Metric::BuildsSkipped, 1);
     }
     Stage::Ui.count(if drawn { Metric::WalkSuppressed } else { Metric::WalkRefusedReservation }, 1);
-}
-
-// The spinner has already computed its two UV pairs per vertex. ESP here
-// includes the primitive argument. The base below is the frame after Begin.
-fn spinner_vertices(mem: &dyn GuestMemory, frame: u32) -> Option<HudVertices> {
-    let f = |offset| mem.u32(frame.checked_add(offset)?).ok().map(f32::from_bits);
-    let [left, right, top, bottom] = [f(0x18)?, f(0x1c)?, f(0x20)?, f(0x24)?];
-    let corners = [[left, top], [right, top], [right, bottom], [left, bottom]];
-    let mut vertices = [[(0, [0.0; 4]); 3]; 4];
-    for (i, (vertex, [x, y])) in vertices.iter_mut().zip(corners).enumerate() {
-        let offset = i as u32 * 8;
-        *vertex = [
-            (1, [f(0x28 + offset)?, f(0x2c + offset)?, 0.0, 1.0]),
-            (2, [f(0x48 + offset)?, f(0x4c + offset)?, 0.0, 1.0]),
-            (0, [x, y, engine::ui_sprite::D24_FULL_SCALE, engine::ui_sprite::D24_FULL_SCALE]),
-        ];
-    }
-    Some(vertices)
-}
-
-fn loading_fan(c: &mut Call<'_>, spinner: bool) -> Option<TransferAbi> {
-    let tail = if spinner { LOADING_SPINNER_TAIL } else { LOADING_BITMAP_TAIL };
-    let rt = Arc::clone(c.ctx.runtime());
-    if !rt.read_dispatch(|dispatch| dispatch.has_resume(tail)) {
-        return None;
-    }
-    let mut mem = rt.memory();
-    if mem.u32(c.cpu.esp).ok()? != 7 { return None; }
-    let esp = c.cpu.esp.checked_add(4)?;
-    Stage::Ui.count(Metric::WalkExamined, 1);
-    let mut mxcsr = c.cpu.mxcsr;
-    let host = host()?;
-    let drawn = if spinner {
-        let Some(vertices) = spinner_vertices(&*mem, esp) else { return geometry_refused() };
-        host.loading_spinner(&mut *mem, &vertices)
-    } else {
-        let vertices = u8::try_from(c.cpu.ebp).ok().and_then(|register| {
-            engine::ui_sprite::mapped_rectangle(
-                &*mem, esp, c.cpu.esi, c.cpu.ebx, register, &mut mxcsr,
-            )
-        });
-        let Some(vertices) = vertices else { return geometry_refused() };
-        host.loading_bitmap_fan(&mut *mem, &vertices)
-    };
-    record(drawn);
-    if drawn {
-        c.cpu.mxcsr = mxcsr;
-        c.cpu.esp = esp;
-        Some(TransferAbi::resume(tail))
-    } else {
-        None
-    }
 }
 
 fn geometry_refused() -> Option<TransferAbi> {
@@ -286,7 +239,7 @@ pub(super) fn place(b: &mut Builder<'_>) {
             Ok(Flow::Continue)
         }).context_only().optional();
     }
-    for (scope, start, end, alternate) in SCOPES {
+    for (scope, start, end) in SCOPES {
         b.raw().before(start, "native_ui_enter", move |c| {
             // The fade made in Rust returns before its scope opens. It
             // always returns (or panics, `fade: <cause>`): the body
@@ -296,24 +249,16 @@ pub(super) fn place(b: &mut Builder<'_>) {
             if start.base == FADE_DRAW.base {
                 return Ok(Flow::Return(super::fade::enter(c)));
             }
-            Ok(enter(c, scope, end, alternate).map_or(Flow::Continue, Flow::Return))
+            Ok(enter(c, scope, end).map_or(Flow::Continue, Flow::Return))
         }).context_only().optional();
-        for end in [Some(end), alternate].into_iter().flatten() {
-            b.raw().before(end, "native_ui_leave", move |c| {
-                leave(c, scope);
-                Ok(Flow::Continue)
-            }).context_only().optional();
-        }
+        b.raw().before(end, "native_ui_leave", move |c| {
+            leave(c, scope);
+            Ok(Flow::Continue)
+        }).context_only().optional();
     }
     b.raw().before(&crate::native_particles::DYNAMIC_QUAD_READY, "native_ui_inline_rect", |c| {
         Ok(overlay_rect(c).map_or(Flow::Continue, Flow::Return))
     }).first().context_only().optional();
-    b.raw().before(&LOADING_SPINNER_READY, "native_ui_loading_spinner", |c| {
-        Ok(loading_fan(c, true).map_or(Flow::Continue, Flow::Return))
-    }).context_only().optional();
-    b.raw().before(&LOADING_BITMAP_READY, "native_ui_loading_bitmap", |c| {
-        Ok(loading_fan(c, false).map_or(Flow::Continue, Flow::Return))
-    }).context_only().optional();
     use guest_layout::points::render_aspect::{ANCHOR, GROUPS};
     b.raw().before(&ANCHOR, "native_hud_bitmap_anchor", |c| {
         // A bitmap widget's anchor id (EAX): the centre's is the reticle
@@ -367,22 +312,5 @@ mod tests {
         assert_eq!(widget_in_order(&mem, frame, 1, item, widget, vtable + 4), None);
         mem.put_u32(frame - WIDGET_COUNT_FROM_EBP, MAX_WIDGETS + 1);
         assert_eq!(widget_in_order(&mem, frame, 1, item, widget, vtable), None);
-    }
-
-    #[test]
-    fn spinner_reads_both_texture_registers_from_the_completed_frame() {
-        let mut mem = FakeGuest::new();
-        let frame = 0x1000;
-        for (i, f) in [-2.0, 3.0, -5.0, 7.0].into_iter().enumerate() {
-            mem.put_f32(frame + 0x18 + 4 * i as u32, f);
-        }
-        for i in 0..16u32 {
-            mem.put_f32(frame + 0x28 + 4 * i, i as f32);
-        }
-        let fan = spinner_vertices(&mem, frame).unwrap();
-        assert_eq!(fan[2][0], (1, [4.0, 5.0, 0.0, 1.0]));
-        assert_eq!(fan[2][1], (2, [12.0, 13.0, 0.0, 1.0]));
-        assert_eq!(&fan[2][2].1[..2], &[3.0, 7.0]);
-        assert_eq!(&fan[3][2].1[..2], &[-2.0, 7.0]);
     }
 }

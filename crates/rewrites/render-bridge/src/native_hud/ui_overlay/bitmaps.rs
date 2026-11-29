@@ -440,7 +440,7 @@ pub fn white_tint(mem: &dyn GuestRead) -> Option<bool> {
 }
 
 /// `0x000142f0`'s blend for mode `mode` (0 or 1 here).
-fn blend(mem: &dyn GuestRead, mode: u32) -> Option<OverlayBlend> {
+pub(super) fn blend(mem: &dyn GuestRead, mode: u32) -> Option<OverlayBlend> {
     let entry = 4 * mode;
     Some(OverlayBlend::On {
         source: word(mem, at::BLEND_SOURCE + entry)?,
@@ -576,7 +576,10 @@ pub fn shared_globals(mem: &dyn GuestRead) -> Option<Option<u32>> {
     let Some(wgtz) = tag_data(mem, word(mem, interface.checked_add(slot)?)?)? else {
         return Some(None);
     };
-    tag_data(mem, word(mem, wgtz.checked_add(globals::WIGL)?)?)
+    if wgtz == 0 {
+        return Some(None);
+    }
+    Some(tag_data(mem, word(mem, wgtz.checked_add(globals::WIGL)?)?)?.filter(|&addr| addr != 0))
 }
 
 /// `_ftol2` (`0x00322b0c`): toward zero through 64 bits, the low word.

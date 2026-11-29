@@ -88,8 +88,6 @@ pub enum UiKind {
     Fade,
     /// A solid rectangle of `0x00052ce7`: a menu fade, a bar, a divider.
     Bar,
-    /// The loading screen's bitmaps and spinner (`0x000289e0`).
-    Loading,
     /// Another widget fan or screen quad outside the HUD.
     Quad,
     /// A menu shader bitmap's quad (`0x002b12ae`).
@@ -101,12 +99,11 @@ pub enum UiKind {
 }
 
 impl UiKind {
-    pub const ALL: [UiKind; 9] = [
+    pub const ALL: [UiKind; 8] = [
         UiKind::Widget,
         UiKind::List,
         UiKind::Fade,
         UiKind::Bar,
-        UiKind::Loading,
         UiKind::Quad,
         UiKind::MenuShader,
         UiKind::Outline,
@@ -120,7 +117,6 @@ impl UiKind {
             UiKind::List => "list",
             UiKind::Fade => "fade",
             UiKind::Bar => "bar",
-            UiKind::Loading => "loading",
             UiKind::Quad => "quad",
             UiKind::MenuShader => "menu_shader",
             UiKind::Outline => "outline",

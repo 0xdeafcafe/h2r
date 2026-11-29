@@ -294,6 +294,33 @@ films and goldens get re-recorded per build.
    entry runs against the lifted code on the IR interpreter from the same
    guest state; compare all memory, return value and registers outside the
    clobber list. The old per-function ports join as extra oracles.
+2b. **Tick parity from real states** (`crates/rewrites/engine/tests/sim_parity.rs`,
+   `#[ignore]`, owner's XBE and a directory of traces). The whole Rust tick
+   against the whole lifted `GAME_TICK`, tick by tick, from real game
+   states. The scenarios are `scripts/sim-parity-scenarios.tsv`.
+
+   | Step | What | Where |
+   |---|---|---|
+   | capture | the machine's RAM and mappings at each Rust tick's entry (before the sim's rows) and exit (after the frame's services), as page deltas; the input and everything else between ticks is the next entry's delta | `sim.parity.capture` ([agent API](../runtime/agent-api-sim.md#simparity-traces-for-the-parity-harness)), `scripts/sim-parity-capture.sh SCENARIO` |
+   | run | for each tick, the lifted `GAME_TICK` on the IR interpreter from the entry state, every callee lifted, `fs` at the trace's KPCR | `run_lifted` |
+   | compare | every mapped byte of physical RAM against the Rust tick's exit, less the dead stack (the current thread's stack limit up to the entry `esp`) | `compare` |
+   | report | the first tick and lowest address that differ, the owner (a named global, a datum array and slot from the globals, the game-state arena, an image section, else the mapping), the lifted row that last wrote it, whether the Rust tick wrote it, and the owners of the rest | `scripts/sim-parity.sh` prints one row per map and scenario |
+
+   The oracle never runs in the game. It follows the driver's two declared
+   presentation rules ([sim-rewrite-tick.md](sim-rewrite-tick.md),
+   "Presentation phases"): with no local user it does not call phases 26,
+   28 and 29, and with one it puts the two sim seed words back after each of
+   them. A tick the oracle cannot finish (a kernel import, an address the
+   lifter has no code for, a fault, the step cap) ends that trace with
+   `oracle` and its reason, by row. `H2_SIM_PARITY_TICKS` caps the ticks
+   per trace, `H2_SIM_PARITY_ONLY` filters the traces by name and
+   `H2_SIM_PARITY_STEPS` caps the lifted steps per tick
+   ([switches.md](../runtime/switches.md#test-bench-and-disc-backed-check-inputs)).
+
+   ```sh
+   scripts/sim-parity-capture.sh walk     # on a running game, per scenario
+   scripts/sim-parity.sh                  # every trace in <agent out>/sim-parity
+   ```
 3. **Disc sweep** (`#[ignore]`, owner's disc). Run the subsystem over every
    relevant tag on every map (for animation: all 77,856 animations at
    frame 0, a middle frame, the last frame and a fractional frame) against

@@ -30,6 +30,7 @@ pub mod hashes;
 pub mod ledger;
 pub mod menu;
 pub mod objects;
+pub mod parity;
 pub mod render_writes;
 
 /// Method names. They are host methods: `session.methods` lists them where
@@ -76,6 +77,12 @@ pub mod method {
     /// The guest phases the Rust tick driver still calls
     /// ([`super::ledger`]).
     pub const LEDGER: &str = "sim.ledger";
+    /// Arm a parity trace of the next N ticks ([`super::parity`]).
+    pub const PARITY_CAPTURE: &str = "sim.parity.capture";
+    /// The parity trace running or last run ([`super::parity`]).
+    pub const PARITY_STATUS: &str = "sim.parity.status";
+    /// End the running parity trace, keeping its ticks ([`super::parity`]).
+    pub const PARITY_STOP: &str = "sim.parity.stop";
     /// The render-writes census ([`super::render_writes`],
     /// docs/engine/sim-render-split.md).
     pub const RENDER_WRITES: &str = "sim.render_writes";
@@ -126,6 +133,9 @@ pub mod method {
         OBJECTS,
         EVENTS,
         LEDGER,
+        PARITY_CAPTURE,
+        PARITY_STATUS,
+        PARITY_STOP,
         RENDER_WRITES,
         PLAYER_MARK,
         PLAYER_RECALL,

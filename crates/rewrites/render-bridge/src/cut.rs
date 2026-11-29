@@ -60,6 +60,14 @@ pub const CUTS: &[Cut] = &[
     },
     // Both calls, argument 0 and 1; no caller reads its answer.
     FIRST_PERSON,
+    // CampaignLoading answers AL from the live widget after advancing the
+    // animation. Only an inactive or completed load returns zero.
+    Cut {
+        name: "loading",
+        entry: guest_layout::points::UI_LOADING_DRAW.base,
+        abi_result: 0,
+        pop: 0,
+    },
 ];
 
 /// The first person's cut: `0x0003fdf0` takes the view in `eax` and the call
@@ -84,7 +92,7 @@ pub const FIRST_PERSON: Cut = Cut {
 /// that body answers the cut itself ([`answer`]) when the scene's own
 /// light path runs ([`crate::native_lights::scene_path_ready`]) and
 /// otherwise gathers as before.
-pub const OWN_PRODUCER: &[&str] = &["dynamic_lights", "first_person", "object_shadows"];
+pub const OWN_PRODUCER: &[&str] = &["dynamic_lights", "first_person", "object_shadows", "loading"];
 
 /// A world layer draw (`LAYER_DRAW`, `0x00044550`) cut to the scene. The
 /// layer draw serves every layer, so these are cut per layer: its producer

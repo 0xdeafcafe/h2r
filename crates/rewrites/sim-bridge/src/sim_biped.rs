@@ -92,7 +92,7 @@ use crate::callouts::{Scratch, call};
 pub const LABEL: &str = "biped: typed";
 
 /// The points whose register-level bodies these replace.
-pub const REPLACED: [&points::Point; 8] = [
+pub const REPLACED: [&points::Point; 9] = [
     &points::UNIT_ACTIONS_UPDATE,
     &points::BIPED_ACTION,
     &points::BIPED_TIMER_UPDATE,
@@ -100,6 +100,7 @@ pub const REPLACED: [&points::Point; 8] = [
     &points::BIPED_ANIMATION_STATE_UPDATE,
     &points::BIPED_LOOK_UPDATE,
     &points::BIPED_POST_UPDATE,
+    &points::BIPED_JUMP,
     &points::BIPED_UPDATE,
 ];
 
@@ -112,7 +113,8 @@ const FALL_IMPACT: u32 = 0x000e_4d90;
 const LOOK_BLOCKED: u32 = 0x0010_f820;
 const LOOK_BASIS: u32 = 0x000d_e080;
 const CROUCH_RATE: u32 = 0x0025_aad0;
-const JUMP: u32 = 0x000e_4770;
+const SUPPORT_VELOCITY: u32 = 0x0010_9e00;
+const ACTOR_JUMP: u32 = 0x001f_5560;
 const CONTACT_ACCEPTS: u32 = 0x000b_adc0;
 const CONTACT_NOTICE: u32 = 0x001c_9c00;
 const CONTACT_TARGET: u32 = 0x001f_b6f0;
@@ -275,7 +277,7 @@ impl BipedHost for BipedCalls {
         self.read32(s.at(0))
     }
     async fn jump(&mut self, object: u32, body: u32) -> bool {
-        let g = GuestCall::new(JUMP).edi(object).esi(body).args([object]);
+        let g = GuestCall::new(points::BIPED_JUMP.base).edi(object).esi(body).args([object]);
         self.go("biped jump e4770", g).await.eax as u8 != 0
     }
     async fn contact_accepts(&mut self, contact: u32) -> u32 {
@@ -431,6 +433,23 @@ impl BipedHost for BipedCalls {
     }
 }
 
+impl biped::jump::JumpHost for BipedCalls {
+    async fn support_velocity(&mut self, object: u32, out: u32) -> bool {
+        self.go("biped support velocity 109e00", GuestCall::new(SUPPORT_VELOCITY).args([object, out, 0])).await.eax as u8 != 0
+    }
+
+    async fn actor_jump(&mut self, actor: u32, velocity: u32) -> bool {
+        self.go("biped actor jump 1f5560", GuestCall::new(ACTOR_JUMP).eax(actor).ecx(velocity)).await.eax as u8 != 0
+    }
+}
+
+/// `e4770 (object: stack 0) -> al`; `ret 4`.
+pub async fn jump(cx: Cx) -> EntryResult {
+    let object = cx.arg(0)?;
+    let did = biped::jump::launch(&mut BipedCalls::new(cx), object).await;
+    Ok(Ret::new(u32::from(did), 4))
+}
+
 /// `e6830 (object: stack 0) -> al`; `ret 4`.
 pub async fn actions_update(cx: Cx) -> EntryResult {
     let object = cx.arg(0)?;
@@ -485,7 +504,8 @@ const CALLS: &[u32] = &[
     points::SIM_MARKER_TRANSFORMS.base,
     points::UNIT_CLAMP_DIRECTION.base,
     CROUCH_RATE,
-    JUMP,
+    SUPPORT_VELOCITY,
+    ACTOR_JUMP,
     CONTACT_ACCEPTS,
     CONTACT_NOTICE,
     CONTACT_TARGET,
@@ -564,6 +584,7 @@ pub(crate) fn install(b: &mut Builder) {
         .implement_async(&points::BIPED_ANIMATION_STATE_UPDATE, LABEL, |cx| -> EntryFuture { Box::pin(animation_state(cx)) })
         .replaces_guest();
     b.raw().implement_async(&points::BIPED_LOOK_UPDATE, LABEL, |cx| -> EntryFuture { Box::pin(look_update(cx)) }).replaces_guest();
+    b.raw().implement_async(&points::BIPED_JUMP, LABEL, |cx| -> EntryFuture { Box::pin(jump(cx)) }).replaces_guest();
     b.raw().implement_async(&points::BIPED_POST_UPDATE, LABEL, |cx| -> EntryFuture { Box::pin(post_update(cx)) }).replaces_guest();
     b.raw().implement_async(&points::BIPED_UPDATE, LABEL, |cx| -> EntryFuture { Box::pin(update(cx)) }).replaces_guest();
 }

@@ -6,10 +6,13 @@ Switch: `--movies`, `--no-movies`, `--no-bink` (command-line flags).
 `crates/platform/bink-hle` replaces the Bink 1.x player that Halo 2 links statically
 (sections `BINK*`, `BINKDATA`). It has no Bink decoder; see
 [movies.md](movies.md) for the optional install-time MOV transcode.
+
 Every host (`h2 run`, `h2 serve`, `h2 play`, the apps) makes the same choice
 at startup (`crates/extensions/game/src/movies_glue.rs`). The decoder plays
 current transcodes, including attract clips prepared from the disc on a
-windowed menu boot. Playback is optional. Headless runs and level boots
+windowed menu boot.
+
+Playback is optional. Headless runs and level boots
 default to skip mode. The log records the selection:
 
 ```text
@@ -41,7 +44,9 @@ run: the HLE overrides the public API at function entries. `BinkOpen`
 obtains a host BGRA frame; `BinkCopyToBuffer` (`0x003e2830`) copies the
 retained picture into the guest's locked texture. `BinkWait`,
 `BinkNextFrame` and `BinkClose` preserve pacing, position, looping and
-lifetime. The engine wrapper remains compiled code. The table below gives
+lifetime.
+
+The engine wrapper remains compiled code. The table below gives
 all ten override addresses. Missing or corrupt transcodes make the source
 decline the open; the HLE's NULL return uses the wrapper's failed-open
 handling. No Bink code is extracted or copied into this repository.
@@ -61,7 +66,9 @@ Call sites `0x156256` / `0x156278` target sound setup / open;
 `0x1562de` and `0x156316` target mix bins; `0x15632f` targets mix-bin
 volumes; `0x155eb9` targets memory setup; and `0x156573` / `0x1566d3`
 target close. Wait is called at `0x155faa` and `0x155fc9`. The decode wrapper calls DoFrame at `0x1568da`, NextFrame at
-`0x1568e6`, then CopyToBuffer at `0x156949`. Only addresses and behavioural
+`0x1568e6`, then CopyToBuffer at `0x156949`.
+
+Only addresses and behavioural
 observations are recorded here, not instruction bytes. Function names are
 inferences from calling convention, call shape and public API behaviour,
 not symbols recovered from the stripped executable.
@@ -158,8 +165,8 @@ default; `H2_FEATURES=-intro-skip` restores skip at any time) wraps the
 skip-button poll `0x156ab0` (`points::MOVIE_SKIP_POLL`), which the service
 `0x155f80` calls. While the wrapper holds a movie started with `0x1c6` or
 `0x3c6` and the loading screen's share through the load
-(`render_bridge::native_hud::loading::share`, the value behind "LOADING
-nn%") is under 1, the poll answers "no button" and never reads the pad.
+(`render_bridge::native_hud::loading::share`) is under 1, the poll answers
+"no button" and never reads the pad.
 At 1 it is the game's own, so the pad's buttons skip. The movie's end and
 every other movie (attract, credits) are the game's. `intro_skip::phase`
 (playing, skippable, done) and `poll` are the tested state machine.
@@ -171,9 +178,13 @@ last input and the attract reset. On the title and main-menu screens, the
 timer closes the music gate a map-configured lead time before the movie
 deadline. The shared UI tag supplies that lead at `wigl +0x1c0` via
 `0x235ca9`. The menu-music controller at `0x235b9c` applies the gate subject
-to its six-second change guard. When frame limiting is active, the same
+to its six-second change guard.
+
+When frame limiting is active, the same
 screen check (`0x14a224`) makes frame timing at `0x12b0e0` use at least two
-vblanks per guest frame. The start path at `0x223a21` selects
+vblanks per guest frame.
+
+The start path at `0x223a21` selects
 `d:\bink\attract_60.bik` and passes the skippable movie flags to the wrapper.
 Its input skip and end-of-movie paths close Bink and reset idle time at
 `0x1565a0`. The next eligible UI update opens the music gate and the
@@ -183,14 +194,18 @@ The `attract` feature (`crates/extensions/game/src/attract.rs`) observes
 the gate before the timer and checks the decoder when the timer first
 closes it. `BinkHle::prepare` validates the selected transcode, decodes its
 first frame and keeps that stream for `BinkOpen`. The guest starts the
-movie and opens its audio voice at the usual deadline. If the clip is
+movie and opens its audio voice at the usual deadline.
+
+If the clip is
 unavailable, the guard keeps the gate open before the music controller
 sees it. At the deadline the guard logs once and resets the idle clock.
 This gives a transcode still being prepared another full idle cycle.
+
 The guard runs in movie playback mode outside film sessions. In skip mode,
 the retail timer can fade the music, call the wrapper's skip stub, then reset
 the idle clock and restart the music. Film recording and playback use the
 retail timer and the film's movie selection.
+
 [`ui.attract`](../runtime/agent-api-host.md#uiattract) reports the timer, asset
 and the wrapper's last attempt. [`audio.loops`](../runtime/agent-api-input.md#audioloops)
 shows the accompanying music transitions.
@@ -266,7 +281,9 @@ missing file is a skip in this mode too.
   (`0x155fc2..0x155fd0`) until it returns 0, and the mixer renders on the
   kernel's logical clock, which moves by executed guest work (1 ns per
   access). One spin iteration charges about 4 ns, so the sound took about
-  8 million `BinkWait` calls to cover one 33 ms frame. On the wall clock a
+  8 million `BinkWait` calls to cover one 33 ms frame.
+
+  On the wall clock a
   spin ends within one frame of real time
   (`a_spin_on_bink_wait_ends_on_the_wall_clock_with_the_sound_frozen`). In
   a paced run (`h2 play`) logical time keeps to the wall, so picture and
@@ -324,6 +341,14 @@ guard for the feature registry. `RunOpts::movies` is a
   installer's job); the size is the cheap tell for another disc. Movies that
   are not current are left out of the source (`TranscodedSource::only`), so
   only they skip.
+- A normal windowed `Auto` boot installs from the booting disc what the
+  movie directory lacks, once (`movies_glue::auto_install`, planned by
+  `plan_install`): the intro first, before the guest runs, so it plays over
+  the initial load as on the Xbox (the log says `movies: installing intro_60
+  from the disc (first run)`); the credits on a worker, playable from the
+  next boot. It needs the user's ffmpeg ([movies.md](movies.md)); without it
+  the movie is skipped with the reason logged. `H2_MOVIE_INSTALL=0` turns
+  this off; `--no-movies`, headless, level and lockstep runs never install.
 - A normal windowed `Auto` boot looks up the attract movie through the same
   VFS that serves the guest. If the disc contains it and the transcode is
   missing or stale, a background worker prepares that one file using the
@@ -355,12 +380,14 @@ sound track. The macOS `AvFoundationDecoder` uses
 duration-rounding errors, gets the rational timebase from track/sample
 metadata, reads sequentially, and recreates the reader for backward requests
 (including loops). It rejects unsupported dimensions and unknown timing.
+
 Only one picture is copied at a time, accounting for native row padding.
 Failed and out-of-range requests leave the destination buffer untouched.
 The sound track is read on a second reader (so video rewinds leave it
 alone) as interleaved 16-bit stereo at the track's own rate; Core Audio
 decodes the AAC. A movie whose track cannot be read plays silent.
 `try_open` exposes diagnostics; the trait's `open` returns `None` on failure.
+
 The Objective-C bridge uses ARC and per-call autorelease pools; its retained
 readers have one Rust owner and are released on drop. Other targets can
 inject their own `MovieDecoder`. `SyntheticDecoder` (optionally with a

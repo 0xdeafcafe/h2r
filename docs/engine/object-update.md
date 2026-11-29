@@ -384,6 +384,7 @@ How the bodies keep the contract is in "Slice 7a bodies" below.
 | `e30c0` | `BIPED_GROUND_PROBE` | `(object: ebx)`; `ret` | segment |
 | `ddf60` | `BIPED_GROUND_FLAG` | `(object: eax) -> al`; `ret` | leaf |
 | `e4680` | `BIPED_JUMP_UPDATE` | `(object: edi) -> al`; `ret` | segment |
+| `e4770` | `BIPED_JUMP` | `(object: stack 0) -> al`; `ret 4` | typed jump launch |
 | `dd0d0` | `BIPED_PHYSICS_INPUT` | `(object: stack 0, record: stack 1, flag: stack 2)`; `ret c` | segment |
 | `e4330` | `BIPED_LANDING_UPDATE` | `(object: eax)`, a speed in `xmm2`; `ret` | leaf |
 | `e2fa0` | `BIPED_CONTACT_UPDATE` | `(object: eax, contact: ebx, stack 0 unread)`; `ret 4` | segment |

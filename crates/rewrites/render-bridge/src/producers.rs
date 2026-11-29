@@ -197,9 +197,9 @@ pub const REGISTRY: &[Row] = &[
     },
     Row {
         name: "loading",
-        entry: 0x0002_89e0,
-        status: Status::Partial,
-        slot: "outside",
+        entry: guest_layout::points::UI_LOADING_DRAW.base,
+        status: Status::Native,
+        slot: "overlay",
     },
     // The movie's tick (docs/graphics/retire-d3d-display.md, "Movies"):
     // its decode and draw are native with a native display; the stop path

@@ -145,7 +145,7 @@ camera (a homography, no depth needed for a pure rotation). The weapon and
 HUD go on top unchanged. Its cost is one full-screen pass per display
 frame, independent of the draw count, so it fits 60 and 120 where D's
 geometry replay (below) can exceed its draw budget. It leaves translation
-and moving objects at their last captured positions. See section 8.
+and moving objects at their last captured positions (section 8).
 
 C is what a mature PC mod does, and it renders more correctly than D. It
 loses here for two reasons. Guest CPU is our bottleneck: a level frame is
@@ -534,6 +534,12 @@ the headroom cap and how many draws blend. See [the render API](../runtime/agent
 ### What a display frame blends
 
 `frame_scene::blend::blend` (`crates/rewrites/frame-scene/src/blend.rs`) gives the values for alpha between the two scenes; `Blended::apply` returns the newer scene with them substituted, and `Renderer::draw` draws that scene (the frame's own is put back after), so every stage reads the blended pose without knowing about display frames. The guest never sees them: nothing is written to the guest or its timing, so section 6's determinism tests stand.
+
+For an on-foot player, the eye helper (`0x0023be08` → `0x000cafc0`) adds the scaled blend of standing and crouching eye heights to the world root (`0x000cb039..0x000cb085`). Its collision queries can adjust that point (`0x000cb172`, `0x000cb1f9`).
+
+The view record copies observer XYZ (`0x0002f814..0x0002f823`). Takeoff and landing use the same linear interpolation of eye Z as walking. A pause, scene cut or publish gap over 45 ms shows the newest eye immediately.
+
+The opaque object, first-person and model light passes take their model palette from the displayed scene on each draw. A weapon held still relative to the eye keeps its offset through the in-between frames.
 
 | What | How | Snaps to the newer tick when |
 | --- | --- | --- |

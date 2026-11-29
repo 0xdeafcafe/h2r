@@ -2,7 +2,7 @@
 //! its plan (context-only hooks).
 #![cfg(feature = "native-render")]
 
-use render_bridge::native_hud::{self, NativeHud};
+use render_bridge::native_hud::{self, CampaignLoading, NativeHud};
 use hooks::plan::Base;
 use hooks::{Registry, Switches};
 
@@ -17,6 +17,12 @@ fn the_native_ui_defaults_on() {
     for (spec, expected) in [("", true), ("impl.render=off", true)] {
         assert_eq!(native_hud::on(&Switches::parse(spec).unwrap()), expected);
     }
+}
+
+#[test]
+fn campaign_loading_cannot_be_switched_to_a_guest_body() {
+    let mut registry = Registry::new(Switches::parse("-campaign-loading").unwrap());
+    assert!(registry.add(&CampaignLoading).unwrap_err().to_string().contains("has no switch"));
 }
 
 /// The Rust HUD material is always placed: its setup hook comes with the
@@ -55,8 +61,7 @@ fn the_ui_hooks_can_run_on_the_render_thread() {
     let plan = plan("");
     let points = [
         "UI_RENDER_LAYERS", "UI_ITEM_CALL", "UI_ITEM_RETURN",
-        "UI_LOADING_SPINNER_READY", "UI_LOADING_BITMAP_READY",
-        "UI_LOADING_RETURN", "UI_LOADING_EMPTY_RETURN", "HUD_QUAD_SETUP",
+        "HUD_QUAD_SETUP",
         "UI_LIST_READY", "UI_LIST_DONE",
     ];
     for point in points {
@@ -75,10 +80,13 @@ fn ui_shares_the_loading_and_effect_points_with_other_features() {
 
     let mut registry = Registry::new(Switches::parse("render-timing").unwrap());
     registry.add(&NativeHud).unwrap();
+    registry.add(&CampaignLoading).unwrap();
     registry.add(&NativeParticles).unwrap();
     registry.add(&RenderTiming::new()).unwrap();
     let plan = registry.build(&Base).unwrap();
-    assert!(std::ptr::eq(plan.chains[&LOADING_DRAW.base].point, &LOADING_DRAW));
+    let loading = &plan.chains[&LOADING_DRAW.base];
+    assert!(std::ptr::eq(loading.point, &LOADING_DRAW));
+    assert!(loading.implement.as_ref().unwrap().replaces_guest());
     assert!(std::ptr::eq(
         plan.chains[&DYNAMIC_QUAD_READY.base].point,
         &DYNAMIC_QUAD_READY,

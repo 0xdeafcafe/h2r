@@ -31,18 +31,18 @@ fn progress_is_the_floats_value_clamped_else_the_fade_over_its_length() {
 #[test]
 fn the_fade_in_keeps_92_parts_and_takes_8_of_the_share() {
     let mut t = Timers::default();
-    near(t.fade_in(0.5), 0.04);
-    near(t.fade_in(0.5), 0.04 * 0.92 + 0.04);
+    near(t.fade_in(0.5, 0.0), 0.04);
+    near(t.fade_in(0.5, 0.0), 0.04 * 0.92 + 0.04);
     // The factor never leaves 0..1.
     let mut t = Timers { smooth: 5.0, sweep: 0.0 };
-    assert_eq!(t.fade_in(0.5), 1.0);
+    assert_eq!(t.fade_in(0.5, 0.0), 1.0);
     // A share of 0.999 is 1 at once, whatever the state.
     let mut t = Timers::default();
-    assert_eq!(t.fade_in(0.999), 1.0);
-    assert_eq!(t.fade_in(1.0), 1.0);
+    assert_eq!(t.fade_in(0.999, 0.0), 1.0);
+    assert_eq!(t.fade_in(1.0, 0.0), 1.0);
     // A negative share adds nothing.
     let mut t = Timers { smooth: 0.5, sweep: 0.0 };
-    near(t.fade_in(-1.0), 0.46);
+    near(t.fade_in(-1.0, 0.0), 0.46);
 }
 
 #[test]
@@ -174,7 +174,7 @@ fn the_other_draws_words_are_the_guests() {
     let w = ring_words(&r);
     assert_eq!((w[53], w[54]), (0x0001_1002, 0x21));
     assert_eq!((w[10], w[18]), (0xff00_0000, 0x8000_0000), "clamped to 0..1");
-    assert_eq!((w[34], w[45], w[8], w[9]), (0x0811_0912, 0xc0, 0xc, 0));
+    assert_eq!((w[34], w[45], w[8], w[9]), (0x0811_0912, 0xc00, 0xc, 0));
 }
 
 #[test]
@@ -219,96 +219,25 @@ fn bitmaps() -> Bitmaps {
 }
 
 #[test]
-fn the_pass_is_the_guests_calls_in_order() {
+fn bitmap_helpers_submit_the_textures_from_the_screen_record() {
     let frame = Frame::new(0.5, [0.1, 0.2, 0.3], 12.0, [0.2, 0.4, 0.6]);
-    let list = plan(&frame, &bitmaps()).unwrap();
-    assert_eq!(list.check(), Ok(()));
-    // The background, three rings, the sweep, the logo, five bands.
-    assert_eq!(list.items.len(), 11);
-    assert!(list.items.iter().all(|i| i.kind == OverlayKind::Quad && i.color_write == OverlayItem::RGB_WRITE));
-    let tags: Vec<u32> = list
-        .items
-        .iter()
-        .map(|i| match i.material.texture {
-            OverlayTexture::Bitmap { tag, .. } => tag,
-            other => panic!("{other:?}"),
-        })
-        .collect();
-    assert_eq!(&tags[..6], &[0xe001_0001, 0xe001_0002, 0xe001_0002, 0xe001_0002, 0xe001_0005, 0xe001_0003]);
-    assert!(tags[6..].iter().all(|&t| t == 0xe001_0004));
-    let blends: Vec<_> = list.items.iter().take(6).map(|i| i.material.blend).collect();
-    let on = |source, dest| OverlayBlend::On { source, dest, equation: ADD };
-    assert_eq!(
-        blends,
-        [on(1, 0x303), on(1, 0x303), on(1, 0x303), on(1, 0x303), on(0x306, 0), on(1, 0x303)],
-        "the sweep multiplies, the rest add premultiplied"
-    );
-    // Every item names its PSDEF and its first stage.
-    for item in &list.items {
-        assert_eq!(item.shader_words.as_deref().map(<[u32]>::len), Some(PSDEF_WORDS));
-        assert_eq!(item.material.program, Program::Shader { tag: 0 });
-        assert_eq!(item.shader_stages[0], Some(item.material.texture));
+    let (background, foreground) = bitmap_passes(&frame, &bitmaps()).unwrap();
+    assert_eq!(background.items.len(), 5);
+    assert_eq!(foreground.items.len(), 6);
+    let bitmap = |tag, image| Some(OverlayTexture::Bitmap { tag, image });
+    for ring in &background.items[1..4] {
+        assert_eq!(ring.shader_stages, [bitmap(0xe001_0002, 0), bitmap(0xe001_0002, 1), None, None]);
     }
-}
-
-#[test]
-fn a_ring_samples_two_images_each_turned_by_its_angle() {
-    let frame = Frame::new(0.5, [1.0, 1.0, 1.0], 0.0, [1.0; 3]);
-    let list = plan(&frame, &bitmaps()).unwrap();
-    let ring = &list.items[1];
-    assert_eq!(ring.shader_stages[0], Some(OverlayTexture::Bitmap { tag: 0xe001_0002, image: 0 }));
-    assert_eq!(ring.shader_stages[1], Some(OverlayTexture::Bitmap { tag: 0xe001_0002, image: 1 }));
-    assert_eq!(ring.material.sampler, Sampler { wrap: false, point: false });
-    let uv = ring.stage_uv.as_ref().unwrap();
-    let r = &frame.rings[0];
-    let (s0, s1) = (rotated_uv(r.angle0, 1.0), rotated_uv(r.angle1, 1.0));
-    for corner in 0..4 {
-        assert_eq!(uv[corner][0], s0[corner]);
-        assert_eq!(uv[corner][1], s1[corner]);
+    assert_eq!(background.items[4].shader_stages[0], bitmap(0xe001_0005, 0));
+    assert_eq!(foreground.items[0].shader_stages, [bitmap(0xe001_0003, 0), None, None, None]);
+    for (image, band) in foreground.items[1..].iter().enumerate() {
+        assert_eq!(band.shader_stages[0], bitmap(0xe001_0004, image as u16));
     }
-    // Centred on the canvas, the first image's size times the ring's scale.
-    let v = list.vertices_of(ring);
-    let (w, h) = (r.scale * 256.0, r.scale * 128.0);
-    near(v[0].position[0], 320.0 - w * 0.5);
-    near(v[2].position[0], 320.0 + w * 0.5);
-    near(v[0].position[1], 240.0 - h * 0.5);
-    near(v[2].position[1], 240.0 + h * 0.5);
-}
-
-#[test]
-fn the_sweep_slides_its_source_window_over_the_whole_canvas() {
-    let frame = Frame::new(0.25, [0.0; 3], 0.0, [1.0; 3]);
-    let list = plan(&frame, &bitmaps()).unwrap();
-    let sweep = &list.items[4];
-    let v = list.vertices_of(sweep);
-    assert_eq!((v[0].position, v[2].position), ([0.0, 0.0], [640.0, 480.0]));
-    // The window starts (1 - 0.25) * 640 = 480 texels in, over a 256 by 128
-    // image.
-    let uv = sweep.stage_uv.as_ref().unwrap();
-    near(uv[0][0][0], 480.0 / 256.0);
-    near(uv[1][0][0], 1120.0 / 256.0);
-    near(uv[2][0][1], 480.0 / 128.0);
-    assert!(sweep.material.sampler.wrap);
-}
-
-#[test]
-fn a_missing_bitmap_leaves_its_draws_out_and_a_spent_screen_draws_none() {
-    let frame = Frame::new(0.5, [0.0; 3], 0.0, [1.0; 3]);
-    let mut art = bitmaps();
-    art.rings = None;
-    art.sweep = None;
-    art.strips = None;
-    // The background and the logo remain.
-    assert_eq!(plan(&frame, &art).unwrap().items.len(), 2);
-    assert!(plan(&frame, &Bitmaps::default()).unwrap().is_empty());
-    // At 1 the logo and the bands are gone; the sweep and rings stay for the
-    // frame that closes it.
-    let list = plan(&Frame::new(1.0, [0.0; 3], 0.0, [1.0; 3]), &bitmaps()).unwrap();
-    assert_eq!(list.items.len(), 5);
+    assert!(foreground.items.iter().chain(&background.items).all(|item| item.kind == OverlayKind::Quad));
 }
 
 fn memory() -> FlatMemory {
-    FlatMemory::new(0x0046_7000, 0x200)
+    FlatMemory::new(0x0046_7000, LAST_FADE as usize + 4 - 0x0046_7000)
 }
 
 #[test]
@@ -339,7 +268,7 @@ fn the_end_zeroes_the_state_words_the_guest_does() {
 /// A guest with the loading byte set, the screen record up and one loaded
 /// bitmap (256 by 128, one image) every handle names.
 fn loaded() -> FlatMemory {
-    let mut mem = FlatMemory::new(0x0046_7000, 0x0010_0000);
+    let mut mem = FlatMemory::new(0x0045_0000, 0x0012_0000);
     let (screen, table, data, images, tint) = (0x0050_0000, 0x0052_0000, 0x0053_0000, 0x0054_0000, 0x0055_0000);
     mem.set_u8(ACTIVE, 1).unwrap();
     mem.set_u32(SCREEN, screen).unwrap();
@@ -355,6 +284,8 @@ fn loaded() -> FlatMemory {
         mem.set_u16(images + n * 0x74 + 6, 128).unwrap();
     }
     mem.set_u32(TINT, tint).unwrap();
+    mem.set_u16(0x0048_564c, 480).unwrap();
+    mem.set_u16(0x0048_564e, 640).unwrap();
     mem
 }
 
@@ -418,8 +349,8 @@ fn the_rasterizer_record_supplies_separate_ring_and_sweep_datums() {
     mem.set_u32(screen + 0x2c, 0xe444_0002).unwrap();
     mem.set_u32(table + 0x10 + 8, data).unwrap();
     mem.set_u32(table + 0x20 + 8, data).unwrap();
-    let art = read_bitmaps(&mem, screen).unwrap();
-    let list = plan(&Frame::new(0.3, [0.0; 3], 1.0, [1.0; 3]), &art).unwrap();
+    let art = read_bitmaps(&mem, screen);
+    let (list, _) = bitmap_passes(&Frame::new(0.3, [0.0; 3], 1.0, [1.0; 3]), &art).unwrap();
     assert_eq!(list.items[1].shader_stages[1], Some(OverlayTexture::Bitmap { tag: 0xe444_0002, image: 1 }));
     assert_eq!(list.items[4].shader_stages[0], Some(OverlayTexture::Bitmap { tag: 0xe333_0001, image: 0 }));
 }
@@ -442,57 +373,99 @@ fn a_completed_progress_load_holds_the_view_until_the_timed_fade_expires() {
 }
 
 #[test]
-fn copy_frames_use_the_progress_argument_elapsed_time_and_localized_title() {
-    use scene_extract::ui::{Justify, UiText};
-
-    struct Title;
-    impl UiText for Title {
-        fn shape(&self, font: u16, units: &[u16], rect: [f32; 4], justify: Justify) -> Option<Vec<frame_scene::OverlayGlyph>> {
-            assert_eq!((font, justify), (3, Justify::Centre));
-            Some(units.iter().map(|&unit| frame_scene::OverlayGlyph { index: u32::from(unit), rect }).collect())
+fn a_model_view_clips_bitmap_draws_and_clears_only_its_piece_of_the_target() {
+    let frame = Frame::new(0.5, [0.1, 0.2, 0.3], 12.0, [0.2, 0.4, 0.6]);
+    let art = bitmaps();
+    let (background, foreground) = bitmap_passes(&frame, &art).unwrap();
+    let rect = [40.0, 180.0, 48.0, 128.0];
+    let clip = frame_scene::ClipRect { x: 40, y: 48, width: 140, height: 80 };
+    for first in [true, false] {
+        let plan = plan(&frame, &art, first, rect).unwrap();
+        let target = &plan.offscreens[0];
+        assert_eq!(target.clear, None);
+        assert_eq!(target.items.items.len(), usize::from(first) + background.items.len() + 1);
+        if first {
+            let clear = &target.items.items[0];
+            assert_eq!(clear.kind, frame_scene::OverlayKind::Fill);
+            assert_eq!(clear.color_write, 0x0101_0101);
+            assert!(target.items.vertices_of(clear).iter().all(|v| v.color == [0.0; 4]));
+        }
+        assert!(target.items.items.iter().all(|i| i.clip == clip));
+        assert_eq!(plan.hold_of(&plan.items[0]), Some(BACK_BUFFER), "the back buffer is kept first");
+        let copy = &plan.items[2];
+        let positions: Vec<_> = plan.vertices_of(copy).iter().map(|v| v.position).collect();
+        assert_eq!(positions, [[40.0, 48.0], [40.0, 128.0], [180.0, 128.0], [180.0, 48.0]]);
+        assert_eq!(copy.clip, clip);
+        for (source, drawn) in foreground.items.iter().zip(&plan.items[3..]) {
+            assert_eq!(drawn.clip, clip);
+            assert_eq!(drawn.material, source.material);
+            assert_eq!(plan.vertices_of(drawn), foreground.vertices_of(source));
         }
     }
-    let title: Vec<u16> = "Niveau".encode_utf16().collect();
-    let i = Inputs { now: 0.0, start: 0.0, progress: Some(0.0), duration: 0.0 };
-    let mut timers = Timers::default();
-    let art = bitmaps();
-    let first = copy_plan(&art, &title, Some(&Title), i, &mut timers, [1.0; 3]).unwrap();
-    let label = first.items.last().unwrap();
-    assert_eq!(label.kind, OverlayKind::TextRun);
-    assert_eq!(first.glyphs.iter().map(|g| g.index).collect::<Vec<_>>(), title.iter().copied().map(u32::from).collect::<Vec<_>>());
-
-    let i = Inputs { now: 2.0, progress: Some(0.8), ..i };
-    for _ in 0..4 {
-        copy_plan(&art, &title, Some(&Title), i, &mut timers, [1.0; 3]).unwrap();
-    }
-    assert_eq!(timers.sweep, 2.0);
-    let later = copy_plan(&art, &title, Some(&Title), Inputs { now: 3.0, ..i }, &mut timers, [1.0; 3]).unwrap();
-    assert_ne!(first.items[1].stage_uv, later.items[1].stage_uv, "the rings turn");
-    assert_ne!(first.items[4].stage_uv, later.items[4].stage_uv, "the sweep tracks the copy's progress");
-    assert_eq!(later.check(), Ok(()));
+    assert!(plan(&frame, &art, true, [40.0, 40.0, 48.0, 128.0]).unwrap().is_empty());
 }
 
 #[test]
-fn the_wordmark_keeps_its_mask_as_the_light_moves_at_constant_progress() {
-    let mut art = bitmaps();
-    art.logo.as_mut().unwrap().images[0] = [512.0, 64.0];
-    art.sweep.as_mut().unwrap().images[0] = [2048.0, 4.0];
-    let i = Inputs { now: 0.0, start: 0.0, progress: Some(1.0), duration: 0.0 };
+fn a_nested_scene_advances_the_same_loading_timer_and_releases_on_its_final_draw() {
+    let mut mem = loaded();
+    let rect = [48, 40, 128, 180];
+    mem.set_u8(STARTED, 1).unwrap();
+    mem.set_f32(START, 0.0).unwrap();
+    mem.set_f32(DURATION, 4.0).unwrap();
+    assert!(draw_side(&mut mem, rect));
+    assert_eq!(mem.u8(STARTED).unwrap(), 0);
+    mem.set_f32(START, -4.0).unwrap();
+    assert!(!draw_side(&mut mem, rect));
+    assert!(!active(&mem).unwrap());
+}
+
+/// The end of a load fades the screen through the share alone: retail has
+/// no other fade-out (`0x28980` and `0x28950`, the only writers of the
+/// timed length `0x4670e0`, store 0). Over a two-second ramp to 1 at 30
+/// frames a second, `0x288e0` lags the share, the wordmark, bands and
+/// spinners fade by `1 - f^2`, the background dims to a quarter once
+/// `f^3` passes 0.25, and a share of 0.999 drops the factor to 1 at once.
+#[test]
+fn the_end_of_a_load_fades_the_screen_out_over_the_share() {
     let mut timers = Timers::default();
-    let start = copy_plan(&art, &[], None, i, &mut timers, [1.0; 3]).unwrap();
-    let later = copy_plan(&art, &[], None, Inputs { now: 1.0, ..i }, &mut timers, [1.0; 3]).unwrap();
-    let item = &start.items[5];
-    let stages = [Some(art.logo.as_ref().unwrap().texture(0)), Some(art.sweep.as_ref().unwrap().texture(0)), None, None];
-    assert_eq!(item.shader_stages, stages);
-    assert_eq!(later.items[5].shader_stages, stages);
-    assert_eq!(item.shader_words.as_deref(), Some(native_render::overlay::lit_bitmap_words(255).as_slice()));
-    let corners = start.vertices_of(item);
-    assert_eq!((corners[0].position, corners[2].position), ([64.0, 194.0], [576.0, 258.0]));
-    let a = item.stage_uv.as_ref().unwrap();
-    let b = later.items[5].stage_uv.as_ref().unwrap();
-    for corner in 0..4 {
-        assert_eq!(a[corner][0], b[corner][0]);
-        assert_ne!(a[corner][1][0], b[corner][1][0]);
+    let mut curve = Vec::new();
+    for n in 1..=61u32 {
+        let share = (n as f32 / 60.0).min(1.0);
+        let look = Look::new(timers.fade_in(share, 0.0));
+        let words = sprite_words(1.0, [1.0; 3], false, &look);
+        curve.push((look.fade, look.keep, words[43], logo_words(look.keep)[10]));
     }
-    near(a[1][1][0] - a[0][1][0], 512.0 / 2048.0);
+    let at = |n: usize| curve[n - 1];
+    for (n, fade, keep) in [
+        (1, 0.001_333, 0.999_998),
+        (15, 0.113_207, 0.987_184),
+        (30, 0.324_044, 0.894_996),
+        (45, 0.562_831, 0.683_221),
+        (59, 0.793_066, 0.371_046),
+    ] {
+        let (f, k, _, _) = at(n);
+        assert!((f - fade).abs() < 1e-4, "frame {n}: fade {f}");
+        assert!((k - keep).abs() < 1e-4, "frame {n}: keep {k}");
+    }
+    // The background keeps its full scale while f^3 is under 0.25.
+    assert_eq!(at(45).2, 0xff00_0000);
+    // Frame 59: 1 - (0.793^3 - 0.25) = 0.7512, 191.6 of 255.
+    assert_eq!(at(59).2, 0xc000_0000);
+    // The share's last step: everything but the dimmed background is gone.
+    for n in [60, 61] {
+        let (f, k, background, logo) = at(n);
+        assert_eq!((f, k, logo), (1.0, 0.0, 0), "frame {n}");
+        assert_eq!(background, pack_alpha(0.25), "frame {n}");
+    }
+    assert_eq!(ring(0, &Look::new(1.0), 0.0).alpha, [0.0, 0.0]);
+    // No timed fade follows: a progress pointer keeps the screen until the
+    // widget's close (`0x2c52e2`, `0x28950`).
+    let mut mem = loaded();
+    const VALUE: u32 = 0x0052_f100;
+    mem.set_u32(PROGRESS, VALUE).unwrap();
+    mem.set_f32(VALUE, 1.0).unwrap();
+    for _ in 0..90 {
+        assert!(draw(&mut mem).unwrap());
+    }
+    assert!(active(&mem).unwrap());
 }

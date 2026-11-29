@@ -1,7 +1,9 @@
 //! Shapes menu labels from the same font records their overlay pages contain.
+use std::collections::HashMap;
+
 use font::Font;
 use frame_scene::OverlayGlyph;
-use render_bridge::native_hud::ui_overlay::{BUTTON_GLYPHS, Justify, TextLayout, UiText};
+use render_bridge::native_hud::ui_overlay::{BUTTON_GLYPHS, Justify, TextLayout, UiGlyph, UiText};
 
 use crate::ui_kit::preview::text_layout;
 
@@ -37,14 +39,27 @@ impl UiText for MenuText {
         rect: [f32; 4],
         alignment: Justify,
         layout: &TextLayout,
-    ) -> Option<Vec<OverlayGlyph>> {
+    ) -> Option<Vec<UiGlyph>> {
         let face = self.0.font(i16::try_from(font).ok()?)?;
-        shape(&face, units, rect, alignment, true, layout, &crate::icons::shown_unit_now)
+        shape_label(&face, units, rect, alignment, true, layout, &crate::icons::shown_unit_now)
     }
 
     fn glyph(&self, font: u16, unit: u16) -> Option<u32> {
         Some(self.0.font(i16::try_from(font).ok()?)?.glyph_index(crate::icons::shown_unit_now(unit)))
     }
+}
+
+fn shape(
+    font: &Font<'_>,
+    units: &[u16],
+    rect: [f32; 4],
+    alignment: Justify,
+    buttons: bool,
+    layout: &TextLayout,
+    shown: &dyn Fn(u16) -> u16,
+) -> Option<Vec<OverlayGlyph>> {
+    Some(shape_label(font, units, rect, alignment, buttons, layout, shown)?
+        .into_iter().map(|g| g.glyph).collect())
 }
 
 /// The line renderer `0x0013f0e0` over one font: the scanner's
@@ -62,7 +77,7 @@ impl UiText for MenuText {
 /// kerning. Row `n`'s baseline is the rectangle's top plus `n` line
 /// heights and the ascent, times the scale; a row is drawn while the
 /// rectangle's bottom is below it (`0x0013f331`).
-fn shape(
+fn shape_label(
     font: &Font<'_>,
     units: &[u16],
     rect: [f32; 4],
@@ -70,7 +85,7 @@ fn shape(
     buttons: bool,
     layout: &TextLayout,
     shown: &dyn Fn(u16) -> u16,
-) -> Option<Vec<OverlayGlyph>> {
+) -> Option<Vec<UiGlyph>> {
     let button = |u: &u16| buttons && BUTTON_GLYPHS.contains(u);
     let laid = |u: &u16| matches!(*u, 9 | 10 | 13 | 32..=123 | 125..=126 | 0x00a0..=0x052f | 0xe405..=0xe407);
     if font.header.unknown[0] != 0
@@ -81,18 +96,22 @@ fn shape(
         return None;
     }
     let [left, top, right, bottom] = rect;
-    // The string is checked as the game wrote it; a button's metrics and
-    // glyph are those of the unit the device in use shows.
-    let swapped: Vec<u16> = units.iter().map(|&u| shown(u)).collect();
-    let string = String::from_utf16(&swapped).ok()?;
+    // The scanner uses the string's code unit for colour (`0x0013f9c2`).
+    // Metrics and texture come from the unit the active device shows.
+    let string = String::from_utf16(units).ok()?;
+    let mut replacement = HashMap::new();
+    for unit in units.iter().copied().filter(button) {
+        replacement.entry(unit).or_insert_with(|| shown(unit));
+    }
+    let shown = |c: char| replacement.get(&(c as u16)).copied().unwrap_or(c as u16);
     let drawn = |c: char| !matches!(c, '\r' | '\n' | '\t' | '\u{e405}'..='\u{e407}');
-    let record = |c: char| font.record(font.glyph_index(c as u16)).ok();
+    let record = |c: char| font.record(font.glyph_index(shown(c))).ok();
     // Prove the metrics before entering the scanner's infallible callback.
     for c in string.chars().filter(|&c| drawn(c)) {
         record(c)?;
     }
     let s = layout.scale;
-    let kern = |prev: Option<char>, c: char| prev.map_or(0, |p| font.kerning(p as u16, c as u16));
+    let kern = |prev: Option<char>, c: char| prev.map_or(0, |p| font.kerning(shown(p), shown(c)));
     let parts = |prev: Option<char>, c: char| {
         let r = record(c).expect("validated label record");
         [f32::from(r.advance) * s, f32::from(r.x_offset) * s, f32::from(kern(prev, c)) * s]
@@ -114,8 +133,8 @@ fn shape(
     for segment in text_layout::segments(&string, &frame, &parts) {
         let baseline = (font.line_height() * segment.row + ascent) as f32 * s + top;
         // `comiss; jbe`: unordered is not drawn.
-        let shown = bottom > baseline;
-        if !shown {
+        let visible = bottom > baseline;
+        if !visible {
             continue;
         }
         let mut x = segment.x;
@@ -126,9 +145,12 @@ fn shape(
             let gx = x + offset + kerning;
             let y = baseline - f32::from(r.y_offset) * s;
             if r.width != 0 && r.height != 0 {
-                glyphs.push(OverlayGlyph {
-                    index: font.glyph_index(c as u16),
-                    rect: [gx, y, gx + f32::from(r.width) * s, y + f32::from(r.height) * s],
+                glyphs.push(UiGlyph {
+                    glyph: OverlayGlyph {
+                        index: font.glyph_index(shown(c)),
+                        rect: [gx, y, gx + f32::from(r.width) * s, y + f32::from(r.height) * s],
+                    },
+                    untinted: hud_kit_core::walk::untinted(c as u16),
                 });
             }
             prev = Some(c);
@@ -209,6 +231,35 @@ mod tests {
         assert_eq!(run[0], OverlayGlyph { index: 1, rect: [10., 20., 26., 38.] });
         assert_eq!(run[1], OverlayGlyph { index: 1, rect: [26., 20., 42., 38.] });
         assert!(BUTTON_GLYPHS.contains(&0xe100) && BUTTON_GLYPHS.contains(&0xe101) && !BUTTON_GLYPHS.contains(&0xe132));
+    }
+
+    #[test]
+    fn the_face_tint_follows_the_logical_unit_even_when_two_buttons_share_a_record() {
+        let data = font::RECORDS_OFFSET + 2 * font::RECORD_LEN;
+        let mut bytes = vec![0; data + 1];
+        let h = font::HEADER_OFFSET;
+        bytes[h..h + 4].copy_from_slice(&font::MAGIC.to_le_bytes());
+        bytes[h + 4] = 4;
+        bytes[h + 6] = 1;
+        bytes[h + 12] = 2;
+        bytes[h + 24] = 1;
+        bytes[font::CHARMAP_OFFSET + usize::from(0xe240u16) * 4] = 1;
+        let r = font::RECORDS_OFFSET + font::RECORD_LEN;
+        bytes[r] = 2;
+        bytes[r + 2] = 1;
+        bytes[r + 4] = 1;
+        bytes[r + 6] = 1;
+        bytes[r + 10] = 2;
+        bytes[r + 12..r + 16].copy_from_slice(&(data as u32).to_le_bytes());
+        let font = Font::parse(&bytes).unwrap();
+
+        // The active keycap supplies the same bitmap for X and the left trigger.
+        let run = shape_label(
+            &font, &[0xe102, 0xe106], [0., 0., 10., 10.], Justify::Left,
+            true, &TextLayout::default(), &|_| 0xe240,
+        ).unwrap();
+        assert_eq!(run.iter().map(|g| g.glyph.index).collect::<Vec<_>>(), [1, 1]);
+        assert_eq!(run.iter().map(|g| g.untinted).collect::<Vec<_>>(), [true, false]);
     }
 
     #[test]

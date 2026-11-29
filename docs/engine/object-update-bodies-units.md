@@ -37,7 +37,9 @@ comes from (`sim_physics::objects::unit`) is an oracle.
 **Movement `c60c0`.** Typed (`sim_objects::unit_update::movement`, with `clamp` and `aim`); no register body remains. Returns 0 at once when definition `+bc` bit 10 or
 body `+10a` bit 2 is set. Otherwise it moves the aim (body `+168`)
 toward the desired aim (`+15c`) and the look (`+18c`) toward the desired
-look (`+180`). With both of a pair's rates zero (definition `+144`,
+look (`+180`).
+
+With both of a pair's rates zero (definition `+144`,
 `+148`; `+150`, `+154`; times `+14c` when body `+1bc` is 1) the
 direction is copied and clamped (`cba50`, typed; for the aim only when
 `c4970` answers) and its velocity (`+174`, `+198`) set from `[4687a4]`.
@@ -69,7 +71,9 @@ it.
 **Aim `c7840`.** `sim_physics::unit_aim::step` computes joint-space
 direction and velocity with scalar SSE and x87. It returns a call or
 return to its driver. The object update can fuse the step when it owns
-aim. With the animation subsystem selected, the object update emits the
+aim.
+
+With the animation subsystem selected, the object update emits the
 call and `sim_anim::unit_aim` plans and commits the segment. Both
 drivers use the guest frame across all nine return sites.
 
@@ -324,6 +328,7 @@ signed `cmp` ladder on B before chooses the seat vector (`bfc90`,
 `1c7380`, `10eea0`, `10ee70`, `13e420`, `ba160`, `1c73a0`, `142570`,
 `b8bd0`, then `e5840`), the three channel marks (`or byte [ebp+11|31|51],
 1`), `e4300`, `11b710`, or the kill test (`10f5f0`, `a7670`, `d6bc0`).
+
 Then `111010` and, with a parent, `c7070` and the parent's seat flags.
 A change of names restarts them (`1103a0` unless given, `10f430`,
 `1ccba0`, `10ee20`); otherwise once in 16 ticks per unit (the counter
@@ -363,7 +368,9 @@ instructions that carry them.
 Bipeds and vehicles share the unit action update at `e6830`. The signed
 offset at unit `+346` locates the action record. Its bitmap starts at
 `+4`. The body visits set bits in ascending order and calls descriptor
-slot `+4` with the object and action index. On return at `e6890`,
+slot `+4` with the object and action index.
+
+On return at `e6890`,
 a zero result clears that action in the current word. The scan then
 reads the bitmap again so it sees changes the callback made to later
 actions. The high byte of saved ECX records whether any callback
@@ -491,9 +498,39 @@ above 6 jumps through whatever follows it in retail, and the body
 returns an unowned fault there instead. The harness keeps the state in
 1 to 6.
 
+**Jump.** `sim_objects::biped::jump::launch` implements `e4770` after
+the input and cooldown checks at `e4680`. Both Chief definitions in
+`shared.map` set `bipd +1f8` to 3.08 world units/s. At `e47f3..e481b`
+a player scales this speed by `1 − player_control[+7c] × body[+2e4]`.
+
+At `e4887..e48fb` the game projects velocity relative to the moving
+support (`109e00`) onto the biped's up vector. It adds the shortfall
+along that axis if the projection is below the requested speed.
+`e57e0` sets body `+348` bit 0 and seeds the airborne count `+399` to
+the threshold used by `e4050`. Launch clears cooldown `+39c` and
+publishes the velocity to both the object and rigid body.
+
+**Air control.** For the player in physics state 1, `dc953` supplies
+`e4050`'s airborne result to `1e5bb0` (input `+14` bit 2).
+`1e62bf` takes the air acceleration from the player control record
+(`[matg +134] +4c`), 1.05 world units/s² on Ascension.
+`1f0a45..1f0ae2` limits the horizontal velocity change towards the
+stick target to 1.05 × 1/30 = 0.035 units/s per tick there.
+
+`1f0ae7..1f0afd` subtracts gravity times the same tick length
+from vertical velocity. Input `+130` comes from `[[51e9c4]]` (`dc8a8`,
+`1e5c86`). The standard gravity loaded at `1eb584` from `4455d8`
+is 4.1712594 world units/s², a loss of 0.139042 units/s per 30 Hz tick.
+
+The disc test `biped_launch_and_free_flight_match_lifted_through_the_apex`
+compares `e4770` and 32 unconstrained Havok steps on separate motion
+states. It checks all three position and velocity components each tick.
+Player steering and contact constraints run outside this fixture.
+
 **Ground contact.** In `biped/post/input.rs`, `dd0d0` gives `ba160` a
 52-byte world matrix. At `dd1fb` the translation at matrix `+28` goes to
 `1e68a0`, which copies all three coordinates into physics record `+1c`.
+These writes fill the contact input without changing the rigid body origin.
 The next vector at record `+28` comes from matrix `+4` when definition
 `+bc` bit 11 is set, and body `+168` otherwise.
 
@@ -506,7 +543,7 @@ early mover; the bodies make every stack store retail makes.
 **Callees** that stay callouts, with the bytes `ret` pops: `1ec500`,
 `1d1c10`, `1e5a60`, `1cfdf0`, `1201a0`, `1c9c00`, `1e20b0` (answers in
 `xmm0`), `1d0870` (0); `d6660`, `b9b90`, `ba160`, `badc0`, `1efb40`,
-`25aad0`, `e4770`, `1fb6f0` (4); `d66d0`, `1c4b00`, `1efd80` (8);
+`25aad0`, `1fb6f0` (4); `d66d0`, `1c4b00`, `1efd80` (8);
 `114b60` (`c`); `d7b80`, `1697c0` (`18`); `1e68a0` (`28`). Fused bodies
 in the tree: `baf80`, `b7360`, `bba20` (slice 1), `ba1d0`, `b7740`,
 `b9dd0` (slice 4), `1469f0`, `e4050` (slice 7a). None reaches `bd090`, so
@@ -514,7 +551,7 @@ no root is in `FLOAT_OPT_OUT`. Function discovery finds no start inside
 any of the ten (`h2 analyze --functions`), so none needs `SPLITS`.
 
 **Not ported.** The AI hooks `1ec500` and `1e5a60`, the damage packet
-`d6660`, `d66d0` and `d7b80`, the jump `e4770`, the physics step
+`d6660`, `d66d0` and `d7b80`, the physics step
 `1e68a0` and the queries below the contact switch and the probe. Each is
 a later lane's body; the segments keep every frame slot and register they
 read.

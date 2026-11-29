@@ -53,10 +53,17 @@ A shader bitmap's draw (`0x002b11c9`) sets its combiner and constants at its qua
 
 Every other draw is the game's, counted by what is not read (`render.stats`, `native_ui_overlay_menu_*`), except these, which the class readers in `render_bridge::native_hud::ui_overlay` list:
 
-- Text and button labels use the live UTF-16 interface, font, justification, colour, clipping rectangle, shadow and flash. The shaper uses the game font's advances and kerning to wrap and justify each line. Each pass fills the same glyph pages as the HUD before the guest draw is skipped ([text draw and interface reads](notes/2026-11-24-menu-text.md)).
+- Text and button labels use the live UTF-16 interface, font, justification, colour, clipping rectangle, shadow and flash. The shaper uses the game font's advances and kerning to wrap and justify each line. The glyph scanner's colour rule (`0x0013f660`) gives coloured button faces such as X white RGB at the label's alpha, preserving the glyph's colours and the separate shadow. Each pass fills the same glyph pages as the HUD before the guest draw is skipped ([text draw and interface reads](notes/2026-11-24-menu-text.md)).
 - The substitution pass `0x0022d2ee` runs in Rust over a copy of the string (`text::substitute`): each named sequence of `0x0044a3f0` becomes its unit, the last match at a position winning, and the scan moves one unit on. A private-use unit with no handler in `0x00470204` stays and is laid out as a character (`UiText::shape_buttons`, the scanner's type 4 at `0x0013f5a0`).
-- The list emits scroll arrows using the bound first and last rows, live row occupancy and the active skin. The sorted children carry the row layout and animated highlight. A button's bitmap uses its focus state and precedes its label in the same claim ([list and button draws](notes/2026-11-24-menu-list-button.md)).
+- The list emits scroll arrows using the bound first and last rows, live row occupancy and the active skin. The sorted children carry the row layout and animated highlight. A button's bitmap uses its focus state and precedes its label in the same claim. Button and arrow art resolve the selected tag image from the mounted map. The quad submit's disable word (`0x00485602`) suppresses the art ([list and button draws](notes/2026-11-24-menu-list-button.md)).
 - An idle model scene or a selection without objects or lights can produce an empty claim. At the nested camera call an active scene records its viewport, camera and ordered object handles as a `ModelView`, and its geometry still draws through the model material hooks ([model selection and camera](notes/2026-11-24-menu-model-selection.md)).
+
+The lobby token handlers in `ui_overlay::text::tokens` read the active session and keep their last result in the guest's original static storage when the draw is skipped.
+
+| Token | Resolution |
+|---|---|
+| `mapname` (`0x0022d5a7`) | The current language's UTF-16 name in the active session's campaign or multiplayer UI level list. A missing session map or level record falls through to the menu's campaign selection, then to the last name. |
+| `active_multiplayer_protocol` (`0x0022d93b`) | The squad's protocol, the active session's campaign map or multiplayer variant, and the squad's Live mode select a string ID. An unrecognized combination retains the previous ID. The UI globals' `unic` supplies the string in the current language. |
 
 ### Gaps
 
@@ -91,7 +98,7 @@ Each text and class refusal is a `ui_overlay::Gap`: the draw and the first check
 | `text_justify`, `text_case`, `text_colour`, `text_font` | an unknown justification; upper case of a non-ASCII unit; a channel outside 0 to 1; a font id past 16 bits |
 | `list_number`, `list_tree` | the arrows' or the art's lookups: a depth, alpha or offset not finite; a parent or sibling chain past 65536 links (a cycle, which hangs the guest) |
 | `button_focus`, `button_class` | a focus accessor not retail's (the button's `+0x2c`, `+0x30`, the screen's `+0x50`, `+0x54`); an image slot (`+0x44`) that is neither the button's `0x00254173` nor the keyboard key's `0x002377f6` |
-| `art_image`, `art_texture`, `art_scale` | image out of range, empty or not resident; projection not finite or not positive |
+| `art_image`, `art_scale` | an out-of-range or empty image, an alpha outside 0 to 1, or a non-finite or non-positive projection |
 | `draw_keyboard`, `draw_class`, `draw_runtime_class`, `draw_custom` | the virtual keyboard's draw (`0x00237c04`, its caret and selection quads); a draw no reader knows; a vtable outside the image's UI tables; a host-drawn picture (`Host::ui_custom_widget`) |
 
 The lookups that find nothing draw nothing, as the guest's do: no screen collection (`0x001482e8`), no UI globals (`0x00148350`), no skin, a none datum, a screen id no `wgit` has. A screen lookup that misses writes the id to `0x0047ff54` (`0x001480ff`); a left-out button or list draw writes it too (`ui_overlay::left_out`).
@@ -150,7 +157,7 @@ Each of these draws is taken at its producer ([native-ui-producers.md](native-ui
 |---|---|
 | Fade `0x00040890` | Its mode `[0x00485870]` (0 draws nothing) picks one of six cases through the table at `0x00040dc0`. The colour at `0x00485878` and its complement, each times the fraction at `0x00485874`, are packed (`0x00131e50`). Mode 1 blends one with one minus source alpha, added. Mode 2 is one with one, reverse-subtracted. Modes 3 to 5 are one minus the destination colour with one minus the constant colour, by maximum, minimum and addition, the packed colour as `BLENDCOLOR`. Mode 6 is one with one minus the constant colour, added, the packed complement as `BLENDCOLOR`. Each case writes its combiner words into the PSDEF at `0x00484f68` before the fan at `0x00040d86`. The overlay item carries the constant (`OverlayItem::blend_constant`), which the pass sets per batch (`fade_quads`). A proven mode is made in Rust instead ([The fade in Rust](#the-fade-in-rust)) |
 | Bars `0x00052ce7`, in `0x00052040` | Menu fade rectangles, cinematic and progress bars and split-screen dividers. A record with no image writes no combiner (`0x00052857` skips to the upload), so the PSDEF at `0x00484f68` is the one the last record with an image wrote; the snapshot at the draw holds that definition, so the bar inherits it as the game's does (`bar_quads`). A fan, quad list or polygon is taken as drawn, a strip with its corners put round the quad (`hud_overlay::corner_order`, [retire-d3d-menus.md](retire-d3d-menus.md#bars)) |
-| Loading screen `0x000289e0` | Made in Rust ([The loading screen in Rust](#the-loading-screen-in-rust)); the guest body never runs. The retail draw is 2D only: its callees (`0x00029b00`, `0x0002a2f0`, `0x0002a8d0`, `0x00034420`) are bitmap and text fans, and it reads no BSP, camera path or world state, so there is no level flythrough to draw |
+| Loading screen `0x000289e0` | Made in Rust ([The loading screen in Rust](#the-loading-screen-in-rust)); the guest body never runs. The retail draw is 2D only: its callees (`0x00029b00`, `0x0002a2f0`, `0x0002a8d0`, `0x00034420`) draw bitmap and render-target fans, and it reads no BSP, camera path or world state, so there is no level flythrough to draw |
 
 The typed `UiDraw::Fade`, `Rect` and `Bitmap` of `scene_extract::ui` are not filled from these draws: a fade's combiner is not one of the overlay's fixed ones.
 
@@ -177,61 +184,90 @@ A fade the plan cannot make is a gap (`fade: <cause>`, logged once, no fill draw
 
 ### The loading screen in Rust
 
-The campaign loading widget (screen `0xd1`) calls `0x00028980` at
-`0x002c529c` with a pointer to its progress float. The game thread's
-scene pass calls `0x000289e0` at `0x0002bd0f` on each rendered view.
-Its return in AL skips the world passes while the loading byte
-`[0x004670cd]` is set. The HUD, fade and widget walk still follow.
-`one_frame::game::loading_view` makes this decision in Rust.
-`native_hud::loading::draw` advances the guest's smoothed progress and
-sweep timestamp and places the art on the 640 by 480 overlay.
+The campaign loading widget (screen `0xd1`) builds its pane, then closes
+and frees its children at `0x22e335` and `0x22e34b`. At `0x2c529c` it
+passes its progress float to `0x28980`. The scene pass calls `0x289e0`
+at `0x2bd0f` on the game thread.
 
-For a selected scenario, `campaigns::selected_loading_title` follows the loading widget's
-lookup (`0x00148d73`), matches the campaign and map IDs in the guest's
-level-select table, and reads the title in the dashboard language. The title
-fades with the wordmark.
+Every boot that installs the render frame
+also installs the `campaign-loading` feature. Its widget, scene draw and
+cache progress callback stay active with the HUD switched off. The light
+host skips these views.
 
-Direct campaign boot queues the scenario before the main menu opens.
-The blocking cache request `0x00163890` publishes its scenario path at
-`[0x004e9bb8]`, steps the copy machine and yields to the I/O worker.
-The caller draws each progress frame through `0x0012b6f0` and presents
-at `0x0012b784`. Its movie branch uses the outside view instead.
+Rust advances the widget's animation and submits the
+following draws through the native overlay stage. An active widget consumes
+the world pass. The HUD and widget walk follow.
 
-`one_frame::menu::loop_view` reads the progress callback's float.
-`hud_overlay::loading` resolves the scenario's localized title and the
-rasterizer bitmaps from the mounted main menu map. A placed campaign
-wordmark replaces the centred percentage callback (`0x002233a0`).
-Campaign activation also presents the overlay while the native renderer
-loads its resources, including when the guest cache is warm.
-See [the native map load](native-map-load.md).
+| Order | Destination | Source and operation |
+|---|---|---|
+| 1 | Target 1 | Background, image 0 at rasterizer record `+0x1c`, tinted by `[[0x4686cc] + 4]`. The first frame clears target 1. |
+| 2–4 | Target 1 | Three spinner rows from `+0x2c`. Each fan samples images 0 and 1 with separately rotated UVs. |
+| 5 | Target 1 | Multiply by the horizontal sweep, image 0 at `+0x24`. Its source window starts at `640 (1 − f)` texels. |
+| 6 | Target 1 | Add the back buffer, as the frame left it before the loading draw, to target 1 at 0.7 (`0x29080`): texture selector 0 (`0x14fa7`), kept by a hold at the head of the list (`loading::BACK_BUFFER`). |
+| 7 | Back buffer | Copy target 1 (`0x296c0`). |
+| 8 | Back buffer | Wordmark, image 0 at `+0x3c`, centred at y = 226 on the 640 × 480 canvas. Its alpha shader uses `1 − f²`. At zero alpha the helper skips this fan. |
+| 9–13 | Back buffer | Five scrolling bands, images 0 through 4 at `+0x44`, with the offsets and speeds of `0x2a2f0`. |
+| 14 | Target 3 | Zoomed copy of target 1 (`0x296c0`). |
+| 15 | Target 1 | Four offset samples of target 3 feed the blur combiner (`0x29370`). Target 1 carries the result into the next frame. |
 
-| Step | Detail |
-|---|---|
-| Share | The float `[0x004670d0]` points at, clamped to 0..1; else the time since `[0x004670d8]` over `[0x004670e0]`; else 0. The clock is `[0x00510c54]` (`0x00146630`) |
-| Fade-in factor `f` | `0x000288e0`: the state keeps 0.92 of itself and takes 0.08 of the share; 1 at a share of 0.999. The sweep starts, stamped with the clock, at the first `f` past 0.15 |
-| Row phase | `0x00028d30`, per row 0..2: `(e / d)^2` until `e = d`, then `1 + 2 (e - d) / d`; `e` the time since the stamp, `d = 1.1 (stamp - open) + 0.5 row`; `2e` when `d` is not past 0; 0 before the stamp |
-| Factors | `keep = 1 - f^2`; `blue = 1 - 0.66 (1 - (2f - 1)^2)^2`; `dim = f^3 - 0.25`; `slide = 640 (1 - f)` |
-| Draws, in the guest's order | the background (screen record `+0x1c`, image 0, tinted by the floats at `[[0x004686cc] + 4]`); three rings (`+0x2c`, images 0 and 1, centred, size `0.72 / (1 - 0.7 f) / (1 + 2 row f)` times image 0, each stage turned by its angle, `0.419 phase (row + 1) 1.1` and `-0.628 phase (row + 1) 1.1`, alpha `keep` times 0.204 and 0.267); the sweep (`+0x24` image 0, source window slid right by `slide`, multiplied into the frame); the logo (`+0x3c`, centred, 14 up, alpha `keep`); five bands (`+0x44`, image `n` across the canvas, offsets and speeds `loading::BANDS`, scrolling with the clock) |
-| End | With no progress float and `f` at 1 the six state words from `0x004670cc` are zeroed (`loading::finish`), as `0x00029008` does, and the frame clears to its own colour again |
+The four composite draws use the fan and vertex callbacks at `0x34420`
+and `0x298f0`. The scene pass retrieves five bitmap handles. It makes no
+string lookup and submits no glyphs. The scenario path read at `0x148d73`
+identifies the map for the widget's cache request.
 
-The centre wordmark uses image 0 at `+0x3c` and the light ramp at
-`+0x24`. The native overlay samples the letters in local UV coordinates
-and the ramp in canvas coordinates. Letter alpha masks the light, so the
-holes and the surrounding canvas remain transparent.
+The widget tick (`0x2c542b`) updates the child widgets before checking
+for a close or a conflicting dialog. It resolves the selected scenario,
+requests cache priority while the map is pending, and opens error
+`0x22` once if the selection is missing or the cache reports failure.
+A ready map starts the campaign when the menu music fade has finished and the
+progress float is within the retail epsilon of 1. The tick then advances
+progress and moves bitmap child 1 across the width of the screen.
 
-This approximates
-the retail target composites at `0x00034420` in the existing overlay
-material. The background, rings and tickers use the shader words from
-their guest draws. During a blocking copy, elapsed time keeps the light
-moving when progress holds, and the wordmark stays visible through 100%.
+The loading music callback (`0x235c4a`) keeps menu music on for an absent
+or failed selection and starts the fade when the map is ready. During a
+copy it starts the fade when the estimated time remaining falls within the
+selected scenario's `wigl` music fade duration.
 
-`render.scene` reports outside-view and copy-loop calls with
-`native_ui_loading_outside_frames` and `native_ui_loading_loop_frames`.
-`native_ui_loading_frames` counts draws from the widget's active state.
-`native_ui_overlay_loading_quads` counts placed passes and
-`native_ui_loading_quads_placed` counts their items across the game view,
-copy loop and native residency wait. Missing screen records, bitmaps and
-refused or unplaced passes have named diagnostics.
+The progress callback (`0x2c52e7`) measures cache progress from its starting
+fraction and mixes it with the menu music timer at weights of 70% and 30%.
+The published progress can only increase. Elapsed kernel ticks and the
+selected scenario's loading duration limit each increase.
+
+The animation clock is the game's tick count times its tick scale
+(`0x146630`). The share is the clamped progress float, or elapsed game
+time divided by the timed fade length when the widget has released the
+pointer. `0x288e0` smooths the share each draw and sets the fade factor
+`f` to 1 at a share of 0.999. The first `f` above 0.15 stamps the sweep
+start.
+
+The end of a load fades out through `f` alone; retail has no separate
+fade-out timer.
+
+| Factor | Drives | At `f = 1` |
+|---|---|---|
+| `1 - f²` | wordmark, band and spinner alpha | 0 |
+| `1 - (f³ - 0.25)`, clamped | background scale (final combiner) | 0.25 |
+| `(1 - f) * 640` | sweep window | 0 |
+
+The widget starts the campaign once the progress float is within the
+retail epsilon of 1 (`0x2c5501`), the same share that sets `f` to 1, and
+its close (`0x2c52e2`) clears the state through `0x28950`. The timed
+length `0x4670e0` is written only by `0x28980` and `0x28950`, both as 0,
+so the timed path never runs in retail. Test:
+`the_end_of_a_load_fades_the_screen_out_over_the_share`.
+
+Each row accelerates quadratically for its own delay, then turns
+linearly. Completing a timed fade clears the loading state and releases
+the world pass on that same draw.
+
+The blocking cache-copy loop has its own view. Its callback (`0x2233a0`)
+draws a localized loading label and an integer percentage. The campaign
+loading widget draws only on the game thread's scene pass.
+See [level boot](../runtime/level-boot.md) and [native map load](native-map-load.md).
+
+`render.scene` counts widget frames, submitted quads, outside-view calls
+and cache-loop calls. A missing screen record, bitmap or render resource
+produces a named gap.
 
 ## Model views
 
@@ -319,7 +355,7 @@ A menu list is placed in the menu fit (`ui_layout::menu_fit`, [high-resolution.m
 |---|---|
 | a quad or fill, axis-aligned, with an edge within 1 of x = 0 or 640 (y = 0 or 480) on a shrunk axis | a strip from its fitted edge to the window's edge, drawn after it, holding the piece's edge column (UVs and colours of the edge held constant); on both axes the eight cells of a nine-slice ring |
 | the same piece with a wrapping sampler and coordinates outside 0 to 1 (a repeating tick row, text band or grid) | its strips continue the repeat at the piece's density (coordinates past its own, which the wrapping sampler repeats), so the art tiles and does not smear |
-| a bar: at least 384 wide, at most 96 tall, starting or ending within 24 of a side of the canvas (the title and button bars) | strips to both window edges, from the bar's own fitted end, though its art stops short of the far canvas edge; the strips continue the art's repeat at the bar's own density (the strip's sampler wraps), so the bar's pattern carries on to the edge instead of its last texel being held — a bar's art is a repeated pattern drawn as one stretched copy, and holding its edge column smears a faded last pixel |
+| a bar: at least 384 wide, at most 96 tall, starting or ending within 24 of a side of the canvas (the title and button bars) | strips to both window edges, from the bar's own fitted end, though its art stops short of the far canvas edge; the strips continue the art's repeat at the bar's own density (the strip's sampler wraps), so the bar's pattern carries on to the edge instead of its last texel being held. A bar's art is a repeated pattern drawn as one stretched copy, and holding its edge column smears a faded last pixel |
 | any other piece (text, model view, a piece away from the edges, a rotated quad) | fitted as it is |
 
 ```

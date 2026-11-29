@@ -84,13 +84,21 @@ fn wide(mem: &dyn GuestRead, at: u32) -> Result<Vec<u16>, Unread> {
 /// The substitution pass `0x0022d2ee` over the draw's copy of the string.
 /// At each unit in turn: a private-use unit whose table entry has a
 /// handler is a token, replaced by what its handler writes
-/// ([`tokens::write`]; a handler not ported panics, named); otherwise
+/// ([`tokens::write`]); otherwise
 /// each named sequence
 /// that starts there is tried, the last that matches replacing it with
 /// its unit, unless the copy would not hold the result. The scan moves
 /// one unit on, past the replacement. Private-use units with no handler
 /// stay: they are the fonts' button glyphs.
 fn substitute(mem: &dyn GuestRead, text: &[u16]) -> Result<Vec<u16>, Gap> {
+    substitute_with_state(mem, text, &mut |_| {})
+}
+
+fn substitute_with_state(
+    mem: &dyn GuestRead,
+    text: &[u16],
+    remember: &mut impl FnMut(tokens::TokenState),
+) -> Result<Vec<u16>, Gap> {
     let mut aliases = Vec::with_capacity(ALIAS_COUNT as usize);
     for i in 0..ALIAS_COUNT {
         let name = wide(mem, word(mem, ALIASES, i * 8)?)?;
@@ -113,7 +121,7 @@ fn substitute(mem: &dyn GuestRead, text: &[u16]) -> Result<Vec<u16>, Gap> {
         if handler != 0 {
             // `0x0022d43d`: the handler's text replaces the one unit, the
             // named sequences not tried.
-            let with = tokens::write(mem, unit, handler)?;
+            let with = tokens::write(mem, unit, handler, remember)?;
             if buf.len() - 1 + with.len() < COPY_UNITS {
                 drop(buf.splice(pos..pos + 1, with));
             }
@@ -219,35 +227,46 @@ fn reveal_style(mem: &dyn GuestRead) -> Result<(u16, u32), Unread> {
     }
 }
 
-/// The interface of a text or button widget whose draw reaches the
-/// reveal cursor with it on: a string not empty in a rectangle with width
-/// and height (`0x0022cd5e` to `0x0022cd8a`).
-fn revealing(mem: &dyn GuestRead, widget: u32, button: bool) -> Result<Option<u32>, Gap> {
-    let (iface, capacity) = interface(mem, widget, button)?;
-    if string(mem, iface, capacity)?.is_empty() || Reveal::read(mem, iface)?.at().is_none() {
-        return Ok(None);
-    }
-    let mut w = ui::read_widget_header(mem, widget, 0.0, UiContent::None)?;
-    offset_rect(&mut w)?;
-    let [top, left, bottom, right] = w.rect;
-    Ok((top != bottom && left != right).then_some(iface))
-}
-
 /// A text or button widget's draw the overlay left out: the reveal
-/// cursor's step its draw makes (`0x0022cdc8`), written as the draw
-/// writes it. A widget with the cursor off writes nothing; one that does
-/// not read is counted and writes nothing.
+/// cursor's step (`0x0022cdc8`) and token writes (`0x0022ce3f`).
 pub(super) fn left_out(mem: &mut dyn GuestMemory, widget: u32, button: bool) {
-    let step = {
+    let mut token_state = Vec::new();
+    let step = (|| -> Result<Option<(u32, Reveal)>, Gap> {
         let ro = super::Ro(&*mem);
-        let read = || -> Result<Option<(u32, Reveal)>, Gap> {
-            let Some(iface) = revealing(&ro, widget, button)? else { return Ok(None) };
-            let (_, ticks) = reveal_style(&ro)?;
-            let clock = word(&ro, UI_CLOCK, 0)?;
-            Ok(Some((iface, Reveal::read(&ro, iface)?.step(clock, ticks))))
+        let (iface, capacity) = interface(&ro, widget, button)?;
+        let mut text = string(&ro, iface, capacity)?;
+        if text.is_empty() {
+            return Ok(None);
+        }
+        let reveal = Reveal::read(&ro, iface)?;
+        // A handler can insert more tokens into the rest of the string.
+        let has_handler_unit = |text: &[u16]| text.iter().any(|u| (0xe408..=0xe45e).contains(u));
+        if reveal.at().is_none() && !has_handler_unit(&text) {
+            return Ok(None);
+        }
+        let mut w = ui::read_widget_header(&ro, widget, 0.0, UiContent::None)?;
+        offset_rect(&mut w)?;
+        let [top, left, bottom, right] = w.rect;
+        if top == bottom || left == right {
+            return Ok(None);
+        }
+        let next = if reveal.at().is_some() {
+            let (glyph, ticks) = reveal_style(&ro)?;
+            reveal.show(&mut text, glyph);
+            Some((iface, reveal.step(word(&ro, UI_CLOCK, 0)?, ticks)))
+        } else {
+            None
         };
-        read()
-    };
+        if has_handler_unit(&text) {
+            // Replay the substitution on the same text the reveal cursor shows.
+            crate::sim_view::with_sim_owned(&*mem, |mem| {
+                let _ = substitute_with_state(&super::Ro(mem), &text, &mut |update| {
+                    token_state.push(update);
+                });
+            });
+        }
+        Ok(next)
+    })();
     match step {
         Ok(None) => {}
         Ok(Some((iface, next))) => {
@@ -258,6 +277,9 @@ pub(super) fn left_out(mem: &mut dyn GuestMemory, widget: u32, button: bool) {
             }
         }
         Err(_) => timeline::native::Ui::OverlayMenuRevealUnwritten.count(),
+    }
+    for update in token_state {
+        update.commit(mem);
     }
 }
 
@@ -869,5 +891,48 @@ mod tests {
         // The handler's text replaces the unit and the scan moves on one.
         assert_eq!(substitute(&m, &[0xe459, 0x61, 0x62]), Ok(vec![0xe12d, 0xe102, 0x62]));
         assert_eq!(substitute(&m, &[0xf000]), Ok(vec![0xf000]), "not in the table: no handler");
+    }
+
+    #[test]
+    fn a_skipped_map_name_draw_keeps_the_last_name_in_guest_memory() {
+        use guest_layout::testing::FakeGuest;
+
+        let (widget, iface, buffer) = (0x1000, 0x1074, 0x0055_c2e4);
+        let mut g = FakeGuest::new();
+        for (at, word) in aliases().0 {
+            g.put_u32(at, word);
+        }
+        g.put_u32(TOKENS, tokens::MAP_NAME.into())
+            .put_u32(TOKENS + 4, 0x0022_d5a7)
+            .put_u32(widget, 0x2000)
+            .put_u32(0x203c, 0x0022_f57f)
+            .put_u32(iface, 0x3000)
+            .put_u32(0x3004, 0x0022_f50d)
+            .put_u32(0x3008, 0x0022_f52e)
+            .put_u32(widget + 0x24, 0x0010_0010)
+            .put_u16(iface + 0x44, tokens::MAP_NAME)
+            .put_u16(iface + 0x3c, 0)
+            .put_u32(0x004e_0350, 0)
+            .put_u32(0x004e_034c, 0x6000)
+            .put_u32(0x6000 + 0x178, 1)
+            .put_u32(0x6000 + 0x17c, 0x6100)
+            .put_u32(0x6100 + 8, 1)
+            .put_u32(0x6100 + 0xc, 0x6200)
+            .put_u32(0x6200 + 4, 19)
+            .put_u16(0x6200 + 0x10, b'M'.into())
+            .put_u32(0x0047_ff38, 0)
+            .put_u32(0x0052_7330, 0)
+            .put_u32(0x0054_e7c0, 1)
+            .put_u32(0x0054_e7c4, 19)
+            .put(buffer, &[0xcc; 0x200]);
+        left_out(&mut g, widget, false);
+        assert_eq!(g.u16(buffer).unwrap(), 0xcccc, "the reveal cursor hides the token");
+        g.put_u16(iface + 0x3c, u16::MAX);
+        left_out(&mut g, widget, false);
+        assert_eq!(g.u16(buffer).unwrap(), u16::from(b'M'));
+        assert_eq!(g.bytes(buffer + 2, 0x1fe).unwrap(), vec![0; 0x1fe]);
+
+        g.put_u32(0x0054_e7c4, u32::MAX);
+        assert_eq!(substitute(&super::super::Ro(&g), &[tokens::MAP_NAME]), Ok(vec![u16::from(b'M')]));
     }
 }

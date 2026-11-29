@@ -12,6 +12,8 @@
 //! (`0x0001f490`, `0x0001f3a0`, `0x000363a0`) never run. What the layout
 //! does not read panics by name.
 
+pub(crate) mod progress;
+
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 
@@ -282,6 +284,14 @@ pub enum Entry {
 /// `0x0001f0c4` takes it, then the layout. `Err`: what Rust does not lay
 /// out, and the call's site.
 pub fn enter(mem: &mut dyn GuestMemory, esp: u32, eax: u32, ecx: u32, fonts: Option<&dyn UiText>) -> Result<Entry, String> {
+    enter_call(mem, |m| StringCall::read(m, esp, eax, ecx), fonts)
+}
+
+fn enter_call(
+    mem: &mut dyn GuestMemory,
+    call: impl FnOnce(&dyn GuestMemory) -> Option<StringCall>,
+    fonts: Option<&dyn UiText>,
+) -> Result<Entry, String> {
     let read = |v: Option<u32>| v.ok_or_else(|| "the draw's state does not read".to_string());
     if read(mem.u8(TEXT_OFF).ok().map(u32::from))? != 0 || read(mem.u16(QUADS_OFF).ok().map(u32::from))? != 0 {
         return Ok(Entry::Off);
@@ -290,7 +300,7 @@ pub fn enter(mem: &mut dyn GuestMemory, esp: u32, eax: u32, ecx: u32, fonts: Opt
     if mem.write(DRAW_COUNT, &moved.to_le_bytes()).is_err() {
         return Err(format!("the draw counter at {DRAW_COUNT:#x} did not take its word"));
     }
-    let Some(call) = StringCall::read(&*mem, esp, eax, ecx) else {
+    let Some(call) = call(mem) else {
         return Err("the call does not read".to_string());
     };
     if read(mem.u8(CACHE_READY).ok().map(u32::from))? == 0 || read(mem.u32(GLYPH_BITMAP).ok())? == 0 {
@@ -409,6 +419,33 @@ mod tests {
         // With no rectangle, the frame less the window's corner.
         let framed = lay_out(&m, &StringCall { rect: 0, ..call }, &Cells).unwrap();
         assert_eq!(framed.quads[1].rect, [32.0, 26.0, 40.0, 36.0]);
+    }
+
+    #[test]
+    fn cache_progress_reads_the_localized_label_and_draws_at_the_retail_offset() {
+        let mut m = plain();
+        let put_text = |m: &mut FakeGuest, at, text: &str| {
+            for (i, unit) in text.encode_utf16().chain([0]).enumerate() {
+                m.put_u16(at + 2 * i as u32, unit);
+            }
+        };
+        m.put_u32(0x0022_3378, 0x3000).put_u32(0x3001, 0x3100);
+        put_text(&mut m, 0x3100, "界");
+        put_text(&mut m, 0x0045_74fc, " %d%%");
+        m.put_f32(0x0044_5420, 100.0).put_f32(0x3400, 0.375);
+        m.put_u32(0x0046_86cc, 0x3500).put_f32(0x3500, 1.0);
+        m.put_u32(0x0046_86d4, 0x3510).put_f32(0x3510, 0.5);
+        m.put_f32(0x0045_df00, 0.75);
+        for at in [0x0045_e514, 0x0045_e510, 0x0045_e50c] { m.put_f32(at, 0.0); }
+        for (i, n) in [6u16, 12, 478, 628].into_iter().enumerate() { m.put_u16(0x0048_5a92 + 2 * i as u32, n); }
+        let call = progress::prepare(&mut m, 1, 0x3400, 0x3600).unwrap().unwrap();
+        let run = lay_out(&m, &call, &Cells).unwrap();
+        assert_eq!(run.font, 3);
+        let foreground: Vec<_> = run.quads.iter().skip(1).step_by(2).map(|q| q.index as u16).collect();
+        assert_eq!(String::from_utf16(&foreground).unwrap(), "界 37%");
+        assert_eq!(run.quads[0].colour, 0x7f00_0000);
+        assert_eq!(run.quads[1].colour, 0xffbf_bfbf);
+        assert_eq!(run.quads[1].rect, [295.0, 208.0, 303.0, 218.0]);
     }
 
     #[test]

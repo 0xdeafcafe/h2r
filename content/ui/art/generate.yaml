@@ -22,23 +22,39 @@ style: >-
   text, no logo, no border, centred with a margin, transparent background.
 
 styles:
-  # The Settings screen's pane pictures: the retail pair's own look (read
-  # off the disc's images 0 and 1): a hero subject as a luminous
-  # schematic, not bare even-weight line art.
+  # The Settings screen's pane pictures: the retail pair's own look, as
+  # measured on the disc's images 0 and 1: thin dim lines (a cut through
+  # the subject crosses 1.2 to 1.5 strokes; bright line ink under 0.2
+  # percent of the frame), fills at a third opacity, a wide faint glow
+  # (20 to 38 pixels), and about a sixth of the frame drawn at all. The
+  # first attempt came out far denser (3.5 to 6.6 strokes a cut, opaque
+  # fills, hard edges), so the style below asks for less, not more.
   blueprint: >-
     A console menu's settings pane picture in the manner of the retail
-    pair: one hero subject, drawn front on as a luminous technical
-    schematic with dense, confident draughtsmanship. Bright ice-blue
-    contour lines (about 148, 203, 247) in two weights — bold outer
-    contours, fainter interior seams and panel lines — each stroke with a
-    soft cyan-white outer glow like phosphor on a drafting screen;
-    interior shapes carry translucent smoky slate-blue fills (about a
-    third opacity, never solid), and recesses go near-black. Thin leader
-    lines run out from the subject towards the frame's edges, ending in
-    small hollow circles, tick marks or a tiny spec block. The drawing
-    fills the upper half of a tall 1:2 frame, centred with clear side
-    margins; the lower 45 percent is empty. No text, no numerals, no
-    logo, no border, fully transparent background.
+    pair, drawn like sparse 2004 vector UI art: one simple hero subject,
+    front on, built from fewer than a dozen thin strokes — its outer
+    silhouette and two or three large interior shapes, nothing more, so
+    that any straight cut through the subject crosses at most two
+    strokes. The lines read clearly: crisp bright threads of pale
+    ice-blue (about 148, 203, 247, their narrow cores may run brighter),
+    each one to two pixels wide, cleanly separated. Each stroke sits
+    inside a soft glow a few times wider than the stroke itself, fading
+    out to nothing within about ten to twenty pixels of its stroke, like
+    light through frosted glass; the glow hugs the strokes and the
+    subject's filled shapes only. The rest of the frame is pitch black
+    and shows nothing at all: no wash, no haze, no faint light. One or
+    two interior
+    shapes carry a flat smoky slate-blue fill at a third opacity, their
+    interior clearly tinted with soft edges; everything else is line
+    only. One thin leader line may run from the subject out towards a
+    frame edge. The subject spans about half the frame's height, from
+    near the top to just past the middle, and about two-thirds of its
+    width, centred; the lower half is empty; about a sixth of the frame
+    carries any ink at all. The background is plain solid black and
+    perfectly empty: no grain, no speckle, no blotches, no aura, no
+    wash, no noise, no mottling. No hatching, no rivets, vents, seams
+    or panel detail, no grid, no gradient, no gloss, no solid areas, no
+    clutter, no text, no numerals, no logo, no border.
 
 jobs:
   # Icons: 40 by 40 images added to mp_games2, shaped like its image 0.
@@ -138,8 +154,8 @@ jobs:
     like: 1
     style: blueprint
     references: [{bitmap: 'ui\screens\game_shell\settings_screen\settings', image: 1}, {bitmap: 'ui\screens\game_shell\settings_screen\settings', image: 0}]
-    prompt: "A picture for a video settings page: a wide holographic display as the hero, angled a touch towards the viewer on a slim articulated stand — bezel, mounting arm and base drawn with their panel seams and vents, the screen carrying a faint test-chart grid and one corner-to-corner diagonal, a small calibration cross beside a corner; as dense and as finished as the references' own subjects."
-    review: {note: "Sits where Game Variants' picture sits: the retail pair's bold glowing contours, smoky fills and leader lines, same place in the frame as settings image 1. Ice-blue on transparent, nothing solid."}
+    prompt: "A picture for a video settings page: a wide display screen on a slim stand — the screen as one rectangle, one inner bezel rectangle, a slim stand column, a flat base, and a single faint diagonal across the glass; no other marks on the glass. The lines must read clearly at a glance, like the references' own lines. Fewer than a dozen strokes in all, closer to a pictogram than a diagram; match the references' sparseness, line brightness, wide soft glow and translucent fills, not any extra detail."
+    review: {note: "Sits where Game Variants' picture sits. Accept only within the retail pair's measured range: bright line ink at most 0.3 percent of the frame, at most 2.2 strokes crossed by a cut through the subject, dim fills at alpha at most 140, a sixth of the frame drawn (13 to 22 percent), glow spreading at least 15 pixels (retail: 0.07 to 0.15 percent, 1.15 to 1.51 strokes, alpha 85, 15 to 20 percent, 24 to 38 pixels)."}
   - id: picture-voice
     title: Voice picture
     uses: "Settings list (screen 19), Voice row's pane: settings image 1 (Game Variants' picture) -> settings image 4"
@@ -148,8 +164,8 @@ jobs:
     like: 1
     style: blueprint
     references: [{bitmap: 'ui\screens\game_shell\settings_screen\settings', image: 1}, {bitmap: 'ui\screens\game_shell\settings_screen\settings', image: 0}]
-    prompt: "A picture for a voice chat settings page: a communications headset as the hero, seen from the front — a padded headband over two rounded ear cups, a boom arm curving from the left cup to a small microphone capsule at the mouth, cups and band drawn with their seams and vents, three faint widening arcs leaving the capsule; as dense and as finished as the references' own subjects."
-    review: {note: "A pair with picture-video: the retail pair's bold glowing contours, smoky fills and leader lines, same weight and place in the frame."}
+    prompt: "A picture for a voice chat settings page: a headset seen from the front — one arc of headband, two round ear cups, a slim boom curving from the left cup to a small microphone capsule, and two faint widening arcs leaving the capsule; one ear cup and the headband pad carry the smoky fill, and the subject spans the upper half of the frame. Fewer than a dozen strokes in all, closer to a pictogram than a diagram; match the references' sparseness, dim line weight, wide soft glow and translucent fills, not any extra detail."
+    review: {note: "A pair with picture-video; same measured acceptance range as its review note."}
 
   # Pictures: bigger, in the shape of the retail picture they replace.
   - id: skull-base-silver

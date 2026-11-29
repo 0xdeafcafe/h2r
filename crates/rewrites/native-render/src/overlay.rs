@@ -18,23 +18,6 @@
 
 use frame_scene::{ClipRect, Overlay, OverlayKind, OverlayMaterial, Program};
 
-/// Overlay shader for a light sweeping across a bitmap. Stage 0 is the
-/// straight-alpha art; stage 1 supplies the travelling light's luminance.
-/// The output is premultiplied for ONE, INV_SRC_ALPHA blending.
-pub fn lit_bitmap_words(opacity: u8) -> [u32; 60] {
-    let mut w = [0; 60];
-    w[53] = 0x0001_1001; // one combiner
-    w[54] = 0x21; // two 2D textures
-    w[34] = 0x0829_0920; // t0.rgb * (1 - t1.rgb) + t1.rgb * 1
-    w[45] = 0xc00; // sum into r0.rgb
-    w[10] = u32::from(opacity) << 24;
-    w[0] = 0x1811_0000; // t0.a * c0.a
-    w[26] = 0xc0; // product into r0.a
-    w[8] = 0x1c0c_0000; // r0.a * r0.rgb
-    w[9] = 0x1c00; // preserve the letter's coverage
-    w
-}
-
 /// A blur between batches: the target as the batches before it left it,
 /// blurred step by step, written back inside the scissor.
 #[derive(Clone, Debug, PartialEq)]
@@ -63,16 +46,23 @@ pub struct PlanHold {
     pub hold: u32,
 }
 
-/// An offscreen target drawn before the batches (`frame_scene::OverlayKind::Offscreen`):
-/// its list planned at its own size, texel for guest pixel, cleared to
-/// `clear` and drawn whole before any batch of the list that holds it, so
-/// a batch after it samples what it drew (`frame_scene::OverlayTexture::Offscreen`).
-/// Nothing on the list's own target feeds it.
+/// A draw into another target in the overlay's command order. Its batches
+/// use its own pixel coordinates and may sample earlier targets.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PlanOffscreen {
     pub target: u32,
-    pub clear: [f32; 4],
+    pub clear: Option<[f32; 4]>,
     pub plan: OverlayPlan,
+}
+
+/// A pass or copy between ordinary overlay batches. The index names its
+/// parameters in the plan, including when several commands share a boundary.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum OverlayCommand {
+    Offscreen(usize),
+    ModelView(usize),
+    Hold(usize),
+    Blur(usize),
 }
 
 /// The six corners a quad draws as two triangles, as indices into its four
@@ -410,8 +400,9 @@ pub struct OverlayPlan {
     pub holds: Vec<PlanHold>,
     /// In list order, as the blurs.
     pub model_views: Vec<crate::model_view::PlanModelView>,
-    /// In list order; each drawn before every batch.
+    /// Offscreen passes, in list order.
     pub offscreens: Vec<PlanOffscreen>,
+    pub(crate) commands: Vec<(usize, OverlayCommand)>,
     pub stats: OverlayStats,
 }
 
@@ -461,6 +452,7 @@ impl OverlayPlan {
                 // Checked by the list: an offscreen item names its entry.
                 if let Some(off) = overlay.offscreen_of(item) {
                     let inner = OverlayPlan::new(&off.items, off.items.size, atlas);
+                    plan.commands.push((plan.batches.len(), OverlayCommand::Offscreen(plan.offscreens.len())));
                     plan.offscreens.push(PlanOffscreen { target: off.target, clear: off.clear, plan: inner });
                 }
                 continue;
@@ -470,7 +462,10 @@ impl OverlayPlan {
                 let planned = overlay.model_view_of(item).ok_or(crate::model_view::Refusal::Camera)
                     .and_then(|view| crate::model_view::plan(view, &item.clip, guest, target, before, plan.blurs.len() as u32));
                 match planned {
-                    Ok(Some(view)) => plan.model_views.push(view),
+                    Ok(Some(view)) => {
+                        plan.commands.push((plan.batches.len(), OverlayCommand::ModelView(plan.model_views.len())));
+                        plan.model_views.push(view);
+                    }
                     // No pixel to draw: the view draws nothing.
                     Ok(None) => {}
                     Err(why) => {
@@ -481,7 +476,10 @@ impl OverlayPlan {
             }
             if item.kind == OverlayKind::Hold {
                 match overlay.hold_of(item) {
-                    Some(hold) => plan.holds.push(PlanHold { before: plan.batches.len() as u32, hold }),
+                    Some(hold) => {
+                        plan.commands.push((plan.batches.len(), OverlayCommand::Hold(plan.holds.len())));
+                        plan.holds.push(PlanHold { before: plan.batches.len() as u32, hold });
+                    }
                     None => plan.stats.refused_hold += 1,
                 }
                 continue;
@@ -502,6 +500,7 @@ impl OverlayPlan {
                     continue;
                 };
                 let (w, h) = (guest[0] as f32, guest[1] as f32);
+                plan.commands.push((plan.batches.len(), OverlayCommand::Blur(plan.blurs.len())));
                 plan.blurs.push(PlanBlur {
                     before: plan.batches.len() as u32,
                     scissor,
@@ -560,12 +559,10 @@ impl OverlayPlan {
                 }
             }
             let count = plan.indices.len() as u32 - start;
-            let after_blur = plan.blurs.last().is_some_and(|b| b.before as usize == plan.batches.len())
-                || plan.holds.last().is_some_and(|h| h.before as usize == plan.batches.len())
-                || plan.model_views.last().is_some_and(|m| m.before as usize == plan.batches.len());
+            let after_command = plan.commands.last().is_some_and(|(before, _)| *before == plan.batches.len());
             let magnified = target[0] > guest[0] || target[1] > guest[1];
             let glyph_cache = if magnified { item.glyph_cache & 15 } else { 0 };
-            let joins = !after_blur && plan.batches.last().is_some_and(|b| {
+            let joins = !after_command && plan.batches.last().is_some_and(|b| {
                 b.material == item.material && b.color_write == item.color_write && b.glyph_cache == glyph_cache
                     && b.alpha_test == item.alpha_test && b.alpha_kill == item.alpha_kill
                     && b.shader_stages == item.shader_stages
@@ -597,7 +594,7 @@ impl OverlayPlan {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.batches.is_empty() && self.blurs.is_empty() && self.holds.is_empty()
+        self.batches.is_empty() && self.commands.is_empty()
     }
 }
 
@@ -605,32 +602,6 @@ impl OverlayPlan {
 mod tests {
     use super::*;
     use frame_scene::{Combiner, OverlayBlend, OverlayGlyph, OverlayMaterial, OverlayTexture, OverlayVertex, Sampler};
-
-    #[cfg(feature = "gpu")]
-    #[test]
-    fn swept_light_whitens_the_bitmap_inside_its_coverage() {
-        use shaders::psh::{PixelOptions, PixelShaderDef, PixelUniforms, TextureDim, interp};
-
-        struct Samples { alpha: f32, light: f32 }
-        impl interp::Sampler for Samples {
-            fn sample(&self, stage: usize, _: TextureDim, _: [f32; 3]) -> [f32; 4] {
-                if stage == 0 { [0.25, 0.5, 0.75, self.alpha] } else { [self.light; 4] }
-            }
-        }
-        let shade = |alpha, light, opacity| {
-            let def = PixelShaderDef::from_words(&lit_bitmap_words(opacity));
-            let (c0, c1) = def.embedded_constants();
-            interp::run(
-                &def, &PixelOptions::default(), &interp::Inputs::default(),
-                &PixelUniforms { c0, c1, ..Default::default() }, &Samples { alpha, light },
-            ).unwrap()
-        };
-        assert_eq!(shade(1.0, 0.0, 255), [0.25, 0.5, 0.75, 1.0]);
-        assert_eq!(shade(1.0, 1.0, 255), [1.0; 4]);
-        assert_eq!(shade(0.0, 1.0, 255), [0.0; 4]);
-        assert_eq!(shade(0.5, 1.0, 255), [0.5; 4]);
-        assert_eq!(shade(1.0, 1.0, 0), [0.0; 4]);
-    }
 
     struct Atlas;
 

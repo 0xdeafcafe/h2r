@@ -71,6 +71,8 @@ pub struct CoreInputs<'a> {
     pub data_root: &'a Path,
     pub packages: &'a Path,
     pub level: Option<level_boot::Request>,
+    /// A player run with a renderer can open the campaign loading widget.
+    pub show_campaign_loading: bool,
     /// `H2_PERF_FROM=level`: wait for the level-loaded mark.
     pub perf_level: bool,
     /// Install bots and the Clankers page (requires XAPI pads).
@@ -414,7 +416,8 @@ pub(crate) fn register_core_film(
         .as_mut()
         .and_then(|level| level.variant.as_mut())
         .and_then(|variant| variant.script.take());
-    level_boot::install(rt, features, level, i.perf_level).context("installing the level boot")?;
+    level_boot::install(rt, features, level, i.perf_level, i.show_campaign_loading && !non_player)
+        .context("installing the level boot")?;
     // Campaign skulls kept per profile: a pickup is remembered and a
     // campaign start turns on the profile's chosen skulls (docs/game/skulls.md).
     // Headless runs (no settings store) leave skulls as retail. Hooks on
@@ -897,6 +900,14 @@ pub(crate) fn register_late_for_profile(
     features
         .add(&render_bridge::display::Display)
         .map_err(|e| anyhow::anyhow!("display: {e}"))?;
+    // RenderFrame runs on every non-light profile in a GPU build. Its loading
+    // callbacks retain their own entries regardless of the HUD feature.
+    #[cfg(feature = "gpu")]
+    if !i.host_light {
+        features
+            .add(&render_bridge::native_hud::CampaignLoading)
+            .map_err(|e| anyhow::anyhow!("campaign loading: {e}"))?;
+    }
     // The frame step leaves the game-state arena as it found it, under
     // impl.sim.frame-guard (off; docs/engine/sim-render-split.md, "The proof").
     features

@@ -107,6 +107,7 @@ pub fn image_entries() -> impl Iterator<Item = u32> {
         .chain(skull_gates::instruction_entries())
         .chain(ai_gates::instruction_entries())
         .chain(cache_wait::instruction_entries())
+        .chain([guest_layout::points::SHELL_ROOT_REQUEST.base])
 }
 
 /// Map the image, attach the kernel, register the generated module and run
@@ -947,6 +948,7 @@ fn run_configured(
             data_root: &opts.data_root,
             packages: &packages,
             level,
+            show_campaign_loading: opts.d3d && host_graphics && !replaying && !lockstep_on,
             perf_level: perf_from == Some(level_boot::PerfFrom::Level),
             bots,
         },
@@ -1685,20 +1687,28 @@ fn run_configured(
         };
         // Film recording and playback use the recorded movie policy and hook plan.
         let allow_attract = why_off.is_none() && film.is_none();
-        let attract_file = if allow_attract && opts.movies != movies_glue::Movies::Off {
-            k.vfs().and_then(|vfs| {
-                vfs.lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .host_file(movies_glue::ATTRACT_VFS_PATH)
-            })
-        } else {
-            None
-        };
+        let disc_files: Vec<(String, vfs::HostFile)> =
+            if allow_attract && opts.movies != movies_glue::Movies::Off {
+                k.vfs()
+                    .map(|vfs| {
+                        let mut vfs = vfs.lock().unwrap_or_else(|e| e.into_inner());
+                        movies_glue::DISC_MOVIES
+                            .iter()
+                            .filter_map(|n| {
+                                vfs.host_file(&movies_glue::vfs_path(n))
+                                    .map(|f| (n.to_string(), f))
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default()
+            } else {
+                Vec::new()
+            };
         let (mode, hle, attract) = movies_glue::install(
             &loaded.runtime,
             &opts.movies,
             &opts.disc,
-            attract_file,
+            disc_files,
             allow_attract,
             why_off.as_deref(),
             #[cfg(feature = "local-io")]

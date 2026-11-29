@@ -689,6 +689,9 @@ pub(crate) fn walk(
                 walk.mirror(&mut ops[..i], mirrored, &words, height, &view);
             }
         } else {
+            if let FrameOp::Stage { stage, .. } = &mut ops[i] {
+                stage.set_model_rows(&scene.rows);
+            }
             walk.op(&mut ops[i], &view);
         }
         for (slot, mut stage) in extra.remove(&i).unwrap_or_default() {
@@ -712,10 +715,9 @@ pub(crate) fn capture(
     gpu: &Gpu<'_>,
     ctx: &gfx::GfxContext,
     frame: &mut Frame,
-    scale: crate::render_scale::RenderScale,
+    mut targets: Targets,
     options: RenderOptions,
 ) -> CapturedFrame {
-    let mut targets = Targets::new(scale);
     let cameras = Cameras::of(&frame.scene, None);
     let report = walk(gpu, &mut targets, frame, &cameras, options);
     let colour = targets.get(gpu.device, TargetRef::SceneColour).expect("scene colour");

@@ -9,7 +9,6 @@
 //! [`place_menu`] fills before it places. [`menu_text`] shapes a menu label from
 //! the same fonts.
 
-pub(crate) mod loading;
 pub(crate) mod menu_text;
 pub(crate) mod widen;
 
@@ -25,7 +24,7 @@ use hud_edit::render::{Art, Fonts};
 use map::TagId;
 use native_render::overlay::{GlyphPages, NoGlyphs, OverlayAssets, OverlayImage, OverlayPlan};
 use native_render::program::ViewInputs;
-use native_render::ui_gpu::{OverlayGpu, OverlayResidency};
+use native_render::ui_gpu::{OverlayGpu, OverlayResidency, OverlayTextures};
 use native_render::{Stage, StageWork};
 
 use crate::native_map::NativeMap;
@@ -35,7 +34,6 @@ use crate::native_map::NativeMap;
 struct MenuArt {
     map: NativeMap,
     art: Art,
-    loading: Option<loading::Catalogue>,
 }
 
 /// The map whose overlay assets are held, the assets (one generation a
@@ -49,10 +47,8 @@ struct Slot {
 }
 
 static SLOT: LazyLock<Mutex<Slot>> = LazyLock::new(Mutex::default);
-static MAIN_MENU: LazyLock<Mutex<Slot>> = LazyLock::new(Mutex::default);
 
-/// Loading can draw from the menu map and game map in the same map-work
-/// generation. The GPU cache keys both bitmaps and glyph pages by this stamp.
+/// The GPU cache keys both bitmaps and glyph pages by this stamp.
 fn asset_generation() -> u64 {
     static NEXT: AtomicU64 = AtomicU64::new(1);
     NEXT.fetch_add(1, Ordering::Relaxed)
@@ -68,25 +64,20 @@ pub fn assets(mem: &dyn GuestMemory) -> Option<Arc<Mutex<OverlayAssets>>> {
 /// overlay assets; `None` with no map loaded. The first ask on a map reads
 /// it on the calling thread, as the game has its bitmaps once the map is
 /// loaded: the first frame that draws the map's widgets has their images.
-/// A loaded map that does not open panics by name.
+/// A failed open logs the map's name and leaves the pass empty.
 fn slot(mem: &dyn GuestMemory) -> Option<(Arc<Mutex<MenuArt>>, Arc<Mutex<OverlayAssets>>)> {
     let name = crate::health::loaded_map_name(mem).ok().filter(|n| !n.is_empty())?;
-    named_slot(&name)
-}
-
-fn named_slot(name: &str) -> Option<(Arc<Mutex<MenuArt>>, Arc<Mutex<OverlayAssets>>)> {
     let generation = render_bridge::native_map_work::generation();
-    let store = if name.eq_ignore_ascii_case("mainmenu") { &MAIN_MENU } else { &SLOT };
-    let mut slot = store.lock().unwrap_or_else(|e| e.into_inner());
-    if slot.art.is_none() || slot.map.as_ref().is_none_or(|(n, g)| n != name || *g != generation) {
-        let art = match crate::native_map::open(name) {
-            Ok((map, files)) => MenuArt { map, art: Art::new(files), loading: None },
+    let mut slot = SLOT.lock().unwrap_or_else(|e| e.into_inner());
+    if slot.art.is_none() || slot.map.as_ref().is_none_or(|(n, g)| *n != name || *g != generation) {
+        let art = match crate::native_map::open(&name) {
+            Ok((map, files)) => MenuArt { map, art: Art::new(files) },
             Err(e) => {
                 render_bridge::gap::once(format_args!("menu overlay: {name}: the loaded map does not open ({e}); menus draw as nothing"));
                 return None;
             }
         };
-        slot.map = Some((name.to_owned(), generation));
+        slot.map = Some((name, generation));
         slot.art = Some(Arc::new(Mutex::new(art)));
         slot.assets = Arc::new(Mutex::new(OverlayAssets { generation: asset_generation(), ..OverlayAssets::default() }));
     }
@@ -155,10 +146,8 @@ pub(crate) fn place_text(
     place(mem, Arc::new(part), assets)
 }
 
-/// At cold boot the copy callback's text and campaign art share one atlas.
-fn boot_assets() -> Arc<Mutex<OverlayAssets>> {
-    MAIN_MENU.lock().unwrap_or_else(|e| e.into_inner()).assets.clone()
-}
+/// Glyph pages for text before the game publishes a map.
+static NO_MAP_ASSETS: LazyLock<Arc<Mutex<OverlayAssets>>> = LazyLock::new(Default::default);
 
 /// A string's runs (`hud_native::draw_string`) placed like [`place_text`],
 /// but a string always draws: with no map loaded it uses glyph pages of
@@ -166,7 +155,7 @@ fn boot_assets() -> Arc<Mutex<OverlayAssets>> {
 /// stopped it.
 pub(crate) fn place_string(mem: &mut dyn GuestMemory, mut part: Overlay, view: ViewSlot) -> Result<(), String> {
     part.set_slot(view);
-    let assets = slot(mem).map_or_else(boot_assets, |(_, a)| a);
+    let assets = slot(mem).map_or_else(|| Arc::clone(&NO_MAP_ASSETS), |(_, a)| a);
     let fonts = fonts().ok_or("the disc's fonts are not readable yet")?;
     {
         let (scale, side) = atlas_for(crate::render_aspect::layout_output());
@@ -271,7 +260,7 @@ pub fn atlas_for(output: (u32, u32)) -> (u32, u32) {
 static ATLAS_SCALE: AtomicU32 = AtomicU32::new(0);
 static ATLAS_SIDE: AtomicU32 = AtomicU32::new(0);
 
-/// The loading screen and the active map can each retain an atlas across a resize.
+/// Resize the glyph pages when their owning atlas first draws at a new density.
 fn fit_glyph_pages(assets: &mut OverlayAssets, scale: u32, side: u32) {
     if assets.glyph_scale != scale || assets.glyphs.side() != side {
         assets.glyphs = GlyphPages::new(side);
@@ -428,9 +417,12 @@ pub fn place(mem: &mut dyn GuestMemory, overlay: Arc<Overlay>, assets: Arc<Mutex
 /// [`place`], with `widen` for a menu's list: its pieces on a canvas edge
 /// grow to the window's edge ([`widen`]).
 fn place_with(mem: &mut dyn GuestMemory, overlay: Arc<Overlay>, assets: Arc<Mutex<OverlayAssets>>, widen: bool) -> bool {
-    let fit = ui_fit().map(|f| f.transform);
+    // The loading fans sample framebuffer coordinates. Keep their geometry
+    // and their offscreen passes in the same rasterizer pixel space.
+    let raster_space = !overlay.offscreens.is_empty();
+    let fit = if raster_space { None } else { ui_fit().map(|f| f.transform) };
     let objects = model_view_objects(&*mem, &overlay);
-    let pass = OverlayPass { overlay, assets: Some(assets), movie: None, objects, fit, tail: false, widen };
+    let pass = OverlayPass { history: Default::default(), overlay, assets: Some(assets), movie: None, objects, fit, tail: false, widen };
     crate::native_targets_glue::push(&*mem, FrameSlot::Overlay, pass);
     true
 }
@@ -453,7 +445,7 @@ fn model_view_objects(mem: &dyn GuestMemory, overlay: &Overlay) -> Option<crate:
 /// the stage records. Whether it was placed.
 pub fn place_movie(mem: &mut dyn GuestMemory, overlay: Overlay, movie: native_render::overlay::MovieImage) -> bool {
     let fit = ui_fit().map(|f| f.transform);
-    let pass = OverlayPass { overlay: Arc::new(overlay), assets: None, movie: Some(movie), objects: None, fit, tail: false, widen: false };
+    let pass = OverlayPass { history: Default::default(), overlay: Arc::new(overlay), assets: None, movie: Some(movie), objects: None, fit, tail: false, widen: false };
     crate::native_targets_glue::push(&*mem, FrameSlot::Overlay, pass);
     true
 }
@@ -470,7 +462,7 @@ pub fn place_blit(mem: &mut dyn GuestMemory, blit: &render_bridge::render_frame:
         height: blit.size[1],
         bgra: Arc::from(blit.bgra.as_slice()),
     };
-    let pass = OverlayPass { overlay: Arc::new(blit::overlay(blit)), assets: None, movie: Some(picture), objects: None, fit: None, tail: false, widen: false };
+    let pass = OverlayPass { history: Default::default(), overlay: Arc::new(blit::overlay(blit)), assets: None, movie: Some(picture), objects: None, fit: None, tail: false, widen: false };
     crate::native_targets_glue::push(&*mem, FrameSlot::Outside, pass);
     Ok(())
 }
@@ -480,7 +472,7 @@ pub fn place_blit(mem: &mut dyn GuestMemory, blit: &render_bridge::render_frame:
 /// unfitted (the guest's quads are the window's, in the target's pixels).
 /// Whether it was placed.
 pub fn place_tail(mem: &mut dyn GuestMemory, overlay: Overlay) -> bool {
-    let pass = OverlayPass { overlay: Arc::new(overlay), assets: None, movie: None, objects: None, fit: None, tail: true, widen: false };
+    let pass = OverlayPass { history: Default::default(), overlay: Arc::new(overlay), assets: None, movie: None, objects: None, fit: None, tail: true, widen: false };
     let (colour, depth) = native_render::frame_graph::FRAME_TARGETS;
     native_render::frame_builder().push(native_render::FrameOp::Bind { colour, depth });
     crate::native_targets_glue::push(&*mem, FrameSlot::Outside, pass);
@@ -490,37 +482,28 @@ pub fn place_tail(mem: &mut dyn GuestMemory, overlay: Overlay) -> bool {
 /// A run of menu widgets (`render_bridge::native_hud::ui_overlay`), drawn
 /// from the overlay at this point in the frame with the map's assets:
 /// whether it was placed. The bitmap images its quads name are decoded
-/// first, from the map read for the menus; an image that does not decode
-/// panics by name.
+/// first from the loaded map. A failed decode logs the cause and skips the pass.
 pub fn place_menu(
     mem: &mut dyn GuestMemory,
     part: &Arc<Overlay>,
 ) -> bool {
     let map = slot(mem);
-    let Some(assets) = menu_assets(part, map) else { return false };
-    place_with(mem, Arc::clone(part), assets, true)
-}
-
-fn menu_assets(
-    part: &Overlay,
-    map: Option<(Arc<Mutex<MenuArt>>, Arc<Mutex<OverlayAssets>>)>,
-) -> Option<Arc<Mutex<OverlayAssets>>> {
     let assets = if part.textures().any(|t| matches!(t, OverlayTexture::Bitmap { .. })) {
         // A draw gap, not a stop: the pass is not placed and the cause is
         // named once (`render_bridge::gap`).
         let Some((art, assets)) = map else {
             render_bridge::gap::once("menus: a bitmap draw with no loaded map; it draws as nothing");
-            return None;
+            return false;
         };
         let mut a = art.lock().unwrap_or_else(|e| e.into_inner());
         if let Err(why) = decode_named(&mut a, part, &mut assets.lock().unwrap_or_else(|e| e.into_inner())) {
             render_bridge::gap::once(format_args!("menus: pass: {why}"));
-            return None;
+            return false;
         }
         drop(a);
         assets
     } else {
-        map.map_or_else(boot_assets, |(_, assets)| assets)
+        map.map_or_else(|| Arc::clone(&NO_MAP_ASSETS), |(_, assets)| assets)
     };
     // The pages hold the glyphs at the display's density, so text draws
     // near its texels 1:1. A window of another size rasterises them again;
@@ -534,7 +517,7 @@ fn menu_assets(
         let _ = fill_glyphs(&mut a.glyphs, part, &fonts, scale);
     }
     drop(a);
-    Some(assets)
+    place_with(mem, Arc::clone(part), assets, true)
 }
 
 /// The renderer's overlay programs and resident textures, on the device
@@ -567,6 +550,7 @@ fn fit_overlay(overlay: &mut Overlay, fit: Option<[f32; 4]>) {
 /// the placed draw's UI fit ([`render_bridge::ui_layout`]): the same
 /// placement the guest's own draws carry at this point in the frame.
 struct OverlayPass {
+    history: native_render::ui_gpu::OverlayHistory,
     overlay: Arc<Overlay>,
     /// The map's images and glyph pages; `None` for a list that names
     /// neither (a movie's frame).
@@ -584,7 +568,35 @@ struct OverlayPass {
     tail: bool,
 }
 
+/// The map textures and the display surface pinned for this stage by the graph.
+struct FrameTextures<'a> {
+    assets: &'a OverlayResidency,
+    previous: Option<&'a wgpu::TextureView>,
+}
+
+impl OverlayTextures for FrameTextures<'_> {
+    fn view(&self, texture: OverlayTexture) -> Option<&wgpu::TextureView> {
+        if texture == OverlayTexture::PreviousDisplay {
+            self.previous
+        } else {
+            self.assets.view(texture)
+        }
+    }
+
+    fn held(&self, hold: u32, size: wgpu::Extent3d, format: wgpu::TextureFormat) -> Option<&wgpu::TextureView> {
+        self.assets.held(hold, size, format)
+    }
+}
+
 impl Stage for OverlayPass {
+    fn samples(&self) -> Vec<frame_types::TargetRef> {
+        if self.overlay.textures().any(|texture| texture == OverlayTexture::PreviousDisplay) {
+            vec![frame_types::TargetRef::PreviousDisplay]
+        } else {
+            Vec::new()
+        }
+    }
+
     fn name(&self) -> &'static str {
         if self.tail { "frame tail overlay" } else { "overlay" }
     }
@@ -627,15 +639,36 @@ impl Stage for OverlayPass {
             }
             None => OverlayPlan::new(overlay, [size.width, size.height], &NoGlyphs),
         };
+        let previous = t.sampled.first().and_then(Option::as_ref).map(|sample| &sample.view);
+        if !t.sampled.is_empty() && previous.is_none() {
+            render_bridge::gap::once("loading: the previous display buffer is unavailable");
+        }
+        let textures = FrameTextures { assets: residency, previous };
         let prepared = match &self.objects {
             Some(planned) => {
                 let mut objects = crate::native_objects_glue::model_view::Objects { planned, t };
-                gpu.prepare_with_objects(&t.device, &t.color, &plan, residency, &mut objects)
+                gpu.prepare_frame(&t.device, &t.color, &plan, &textures, &mut objects, Some(&mut self.history))
             }
-            None => gpu.prepare(&t.device, &t.color, &plan, residency),
+            None => gpu.prepare_frame(&t.device, &t.color, &plan, &textures, &mut native_render::ui_gpu::NoObjects, Some(&mut self.history)),
         };
-        let (encoded, stats) = prepared.unwrap_or_else(|why| unimplemented!("overlay: {why}"));
+        let (encoded, stats) = match prepared {
+            Ok(result) => result,
+            Err(why) => {
+                render_bridge::gap::once(format_args!("overlay: {why}"));
+                return StageWork::Encoded(gfx::external::ExternalEncoded {
+                    ranges: 0, draws: 0, passes: 0, commands: Box::new(|_| {}),
+                });
+            }
+        };
         native_render::ui_gpu::count_overlay(&stats);
+        if !t.sampled.is_empty() {
+            if stats.refused_material != 0 {
+                render_bridge::gap::once("loading: the overlay could not translate a fan's shader");
+            }
+            if stats.refused_texture > u32::from(previous.is_none()) {
+                render_bridge::gap::once("loading: the overlay could not bind a fan's texture or blend");
+            }
+        }
         if self.tail && stats.refused_hold != 0 {
             render_bridge::frame_tail::refused("hold");
         }

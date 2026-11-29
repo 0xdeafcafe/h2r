@@ -191,7 +191,7 @@ mod tests {
         assert_eq!(list.check(), Ok(()));
         assert_eq!(list.items.iter().map(|i| i.kind).collect::<Vec<_>>(), [OverlayKind::Offscreen, OverlayKind::Quad]);
         let off = list.offscreen_of(&list.items[0]).unwrap();
-        assert_eq!((off.target, off.clear, off.items.size), (TARGET, [0.0; 4], TARGET_SIZE));
+        assert_eq!((off.target, off.clear, off.items.size), (TARGET, Some([0.0; 4]), TARGET_SIZE));
         let blends: Vec<_> = off.items.items.iter().map(|i| i.material.blend).collect();
         let on = |source, dest| OverlayBlend::On { source, dest, equation: ADD };
         assert_eq!(blends, [on(1, 1), on(1, 1), on(1, 0x302), on(0, 0x302)]);

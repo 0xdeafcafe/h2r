@@ -303,6 +303,7 @@ pub(crate) fn registry_with_film(
             data_root: nowhere,
             packages: nowhere,
             level: None,
+            show_campaign_loading: !case.light,
             perf_level: case.level,
             bots: case.xapi,
         },

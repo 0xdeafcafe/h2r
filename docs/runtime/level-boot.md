@@ -6,13 +6,11 @@ Switch: `H2_LEVEL`, `H2_DIFFICULTY` (unset), listed in [switches.md](switches.md
 
 `h2 play disc/halo2.iso --level 03a_oldmombasa [--difficulty heroic]`, or
 `H2_LEVEL=03a_oldmombasa [H2_DIFFICULTY=heroic]` for `h2 run` (and `h2
-play`), loads that campaign level in place of the main menu: no title
-screen, profile choice or menus. The difficulty is `easy`, `normal` (the
+play`), starts the requested campaign level without asking for a profile or menu selection. The difficulty is `easy`, `normal` (the
 default), `heroic` or `legendary`. The game gets one default local player,
 as it does for the main menu itself.
 
-The copy loop can draw the campaign
-wordmark, moving light and localized level name before the first game tick.
+A rendered retail campaign opens screen `0xd1` on the main-menu map. Its widget owns the loading clock, progress and transition.
 [Loading screen](../graphics/native-menus-overlay.md#the-loading-screen-in-rust).
 Code: `crates/extensions/game/src/level_boot.rs`.
 
@@ -36,7 +34,6 @@ level requested it waits for the first game that is not the main menu.
 
 ```
 play: starting 03a_oldmombasa heroic (scenarios\solo\03a_oldmombasa\03a_oldmombasa)
-level boot: requesting 03a_oldmombasa heroic (scenario ..., campaign C, map M; in place of the main menu, reason 0)
 level boot: the game's options check passes
 level boot: options queued
 level boot: 03a_oldmombasa loaded at present N
@@ -48,11 +45,15 @@ ascension slayer (scenario scenarios\multi\ascension\ascension, campaign
 -1, map 80; ...)`). The options check line is the game's own validator
 (`0x138180`) on what we built; if it says it rejects them they are queued
 anyway, and the engine will most likely refuse them, so that line is the
-first place to look when the level doesn't load. The `play:` line is
+first place to look when the level doesn't load.
+
+The `play:` line is
 `h2 play` only. A name the disc lacks stops before the build with the
 disc's campaign and multiplayer map names, by kind, one per line. If the globals'
 level list does not name the scenario, a `level boot:` line says so and the
-campaign and map ids stay -1 (the options' own default). A game that
+campaign and map ids stay -1 (the options' own default).
+
+A game that
 activates with another scenario prints `level boot: <map> activated (mode
 N), not the requested level`. The game falls back to the main menu when the
 level's load fails, and the request is made once, so the run stays there;
@@ -76,13 +77,11 @@ ids and difficulty from the menu's selection globals (`0x54e7c0`,
 (`0x19c270`), players from the signed-in profiles (`0x23654b`), and queues
 them through the same `0x18e790`.
 
-The level boot answers the first `request_mainmenu` call itself: the
-game's own clear-and-default, the fields `0x23643f` writes for one player,
-the game's own default player (as `request_mainmenu` does), the game's own
-queue, then `ret 4` with ESI preserved. Everything after (cache slots,
-`single_player_shared.map`, new-map callbacks, BSP 0) is the engine's
-normal path. Later calls go to the original, so a failed level load still
-falls back to the main menu.
+A rendered player launch with a retail campaign and map ID mounts the main-menu map. At `0x1484df` the shell has built its root-screen request. The level boot writes the requested map, campaign and difficulty to the selection globals and selects loader `0x2b1467` on window 5, slot 4 for local player one. The loader opens screen `0xd1`.
+
+Its init at `0x2c529c` passes the widget progress float to `0x28980`, its update at `0x2c552e` advances the float from the cache and UI clock, and its close tail calls `0x28950`. The widget reaches campaign start at `0x2c551b` once the cache and progress are ready. That call builds the direct launch options with the default player. The one-shot state lives beside the options in guest RAM.
+
+A launch without a renderer, a sim, lockstep run, recorded options block, multiplayer map or campaign outside the retail selector queues its options at the first `request_mainmenu` call. Subsequent menu requests use the regular shell. Both paths use the engine's cache slots, new-map callbacks and BSP activation.
 
 ### Multiplayer
 
@@ -133,9 +132,13 @@ the host to show a black screen when a campaign or a
 multiplayer map queues the menu. The display uses a prebuilt picture
 through the [host shell](app.md). It can draw while the guest loads, and
 holds the picture through activation, the first ordinary menu render
-and the render worker's frames in flight. The next successful guest
+and the render worker's frames in flight.
+
+The next successful guest
 present takes over. A host pause here holds the picture until the
-guest resumes presenting. The host's picture leaves guest frame counts
+guest resumes presenting.
+
+The host's picture leaves guest frame counts
 to the actual frames. Exact films and lockstep runs
 keep their original dispatch boundaries.
 
@@ -152,11 +155,12 @@ membership changes at their existing boundaries.
 | Address | Name here | Use |
 | --- | --- | --- |
 | `0x0012b450` | main loop iteration | calls `request_mainmenu(0)` at `0x12b482` when no game runs and none is pending |
-| `0x0018f1c0` | `REQUEST_MAINMENU` | `request_mainmenu(reason)`, stdcall, `ret 4`; **hooked**: the first call builds the level's options instead |
+| `0x0018f1c0` | `REQUEST_MAINMENU` | `request_mainmenu(reason)`, stdcall, `ret 4`; builds and queues options directly for launches outside the loading widget |
 | `0x00138110` | `OPTIONS_NEW` | clear the `0x1118`-byte options (ESI) and default them: mode 1, difficulty 1, ids -1, tick rate, seed |
 | `0x00138640` | `OPTIONS_PLAYERS` | stdcall `(count, options)`, `ret 8`: `count` default local players (`+0x268`, `+0x2cc`, entries at `+0x2d4`, `0xe4` each) |
 | `0x0018e790` | `OPTIONS_QUEUE` | copy options (EAX) to the pending block `0x4ed3a8`, set pending `0x4ed39d` |
-| `0x0023643f` | menu campaign start | the menu's own campaign launch; the fields we write follow it |
+| `0x001484df` | shell root screen request | selects the campaign loading widget for a direct retail campaign |
+| `0x0023643f` | menu campaign start | queues the requested one-player options when the direct launch widget finishes |
 | `0x0006ec80` | session game start | builds options from the network session for every multiplayer start; the multiplayer fields we write follow its local branch |
 | `0x0019d220` | `VARIANT_DEFAULTS` | stdcall `(variant out, goof game type)`, `ret 8`: a default `0x130`-byte variant for the type (0 Slayer); code only, the name lookup is skipped while `0x4e034c` is null; `game.load` hides `matg` for the call when the running map's `matg +0x16c` tag has a null at data `+4` (a campaign map), which the lookup at `0x19d2d7` would read |
 | `0x00138180` | `OPTIONS_CHECK` | stdcall `(options)`, `ret 4`: the game's options validator, AL=1 when valid; called and reported, not enforced |
@@ -195,12 +199,7 @@ Our guest memory: `0xa2f40000` (the activation original's alias, RX) and
 
 Proved by tests over a fake guest (the options fields, the globals read,
 the level match, the perf trigger, the level-list read, the name lookup)
-and the CLI parsing tests. Not yet run against the game. The open question
-for the first run is whether anything the main menu sets up (UI globals,
-the signed-in profile, the selection globals `0x54e7c0`-`0x54e7c8`, which
-we leave alone) matters to a level started without it. A default
-profile's settings (look sensitivity, layout) are whatever the game holds
-before any profile is chosen.
+and the CLI parsing tests. The loading-widget tests cover the first root request, selection globals, clock and one-shot state. A rendered direct launch through widget teardown and first gameplay frame needs a game run.
 
 For multiplayer the open questions are whether a game without a network
 session runs (local games normally have one), and whether the code-only

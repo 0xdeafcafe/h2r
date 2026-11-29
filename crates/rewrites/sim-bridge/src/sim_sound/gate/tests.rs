@@ -249,7 +249,7 @@ fn the_ramp_runs_from_outer_to_inner_and_clamps() {
 #[test]
 fn distance_gain_ramps_inside_the_maximum_and_falls_off_past_it() {
     let g = guest();
-    assert_eq!(f(distance_gain(&g, TAG, SOURCE, b(5.5)).unwrap()), 0.5);
+    assert_eq!(f(distance_gain(&g, TAG, SOURCE, b(5.5)).unwrap()), (1.0 / 5.5) * 0.5);
     assert_eq!(f(distance_gain(&g, TAG, SOURCE, b(0.5)).unwrap()), 1.0);
     assert_eq!(distance_gain(&g, TAG, SOURCE, b(20.0)).unwrap(), 0);
 }

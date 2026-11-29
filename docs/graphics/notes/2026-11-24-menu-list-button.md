@@ -15,7 +15,7 @@ Use 180 instructions for either draw and 60 for its helpers.
 | `0x0023618e`, `0x002360c3`, `0x00235e5e` | Two corners receive the depth projection, X translation and Y inversion. Their source UV span uses the image width and height at image `+4` and `+6`. The packed tint uses the rounded alpha and white RGB. The bitmap descriptor selects blend mode zero through `0x000142f0`. |
 | `0x0023675a`, `0x00012360`, `0x00052040` | Texture lookup before submission can start a resource request. Only the path with a newer residency stamp and a nonnull resident pointer returns directly. The submit routine also checks the word at `0x00485602`. |
 
-The reader accepts full-canvas art with a resident texture. Custom screen
-tag lookup and repositioned list arrows use extension-owned vtables and
-stay on the guest path. A failed screen lookup can record a missing ID at
-`0x00148112`, so the reader preserves that call on a miss.
+The native reader names the selected bitmap by tag and image for
+map-backed loading in the overlay. The quad submit's disable word
+suppresses button and arrow art. A failed screen lookup can record a
+missing ID at `0x00148112`, so the reader preserves the write on a miss.

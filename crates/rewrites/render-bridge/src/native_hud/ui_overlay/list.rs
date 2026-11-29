@@ -1,12 +1,12 @@
 //! Scroll arrows and button art. Row children already have their laid-out
 //! rectangles, bindings and animated highlight in the guest's sorted walk.
-use frame_scene::{Combiner, OverlayBlend, OverlayTexture, Sampler};
+use frame_scene::{Combiner, OverlayTexture, Sampler};
 use scene_extract::{
     GuestRead,
     ui::{UiBitmap, Unread},
 };
 
-use super::Gap;
+use super::{Gap, bitmaps};
 
 type Read<T> = Result<T, Gap>;
 
@@ -325,7 +325,7 @@ impl Reader<'_> {
         image: u16,
         anchor: [f32; 2],
         alpha: f32,
-    ) -> Read<UiBitmap> {
+    ) -> Read<Option<UiBitmap>> {
         // `0x002360c3` centres the art in the view's extent (`i16` top,
         // left, bottom, right): half its width and height. Its corner
         // does not move it; the device's viewport is the screen's.
@@ -344,18 +344,16 @@ impl Reader<'_> {
             .word(bitm, 0x48)?
             .checked_add(u32::from(image) * 0x74)
             .ok_or(Unread::Unreadable)?;
-        // 0x12360 can request a texture on a miss. Only replace the
-        // resident fast path, which returns the existing pointer directly.
-        if self.word(record, 0x70)? as i32 <= self.word(0x004e_6488, 0)? as i32
-            || self.word(record, 0x50)? == 0
-            || self.short(0x0048_5602, 0)? != 0
-        {
-            return Err(Gap::new(Unread::Bitmap, "art_texture"));
-        }
         let width = self.short(record, 4)?;
         let height = self.short(record, 6)?;
         if width <= 0 || height <= 0 || !(0.0..=1.0).contains(&alpha) {
             return Err(Gap::new(Unread::Bitmap, "art_image"));
+        }
+        // 0x00236854 uses 0x00012360 to find or request the guest texture.
+        // The native overlay resolves the tag and image from the map.
+        // Respect the quad submit's own enable word (0x00052051).
+        if self.short(bitmaps::at::QUADS_OFF, 0)? != 0 {
+            return Ok(None);
         }
         let depth = self.float(widget, 0x60)?;
         let mut camera = self.float(0x0054_d5b0, 0)?;
@@ -388,19 +386,16 @@ impl Reader<'_> {
             return Err(Gap::class("art_scale"));
         }
         let byte = (alpha * self.float(0x0045_dc38, 0)?).round_ties_even();
-        Ok(UiBitmap {
+        let [r, g, b] = bitmaps::default_tint(self.0).ok_or(Unread::Unreadable)?;
+        Ok(Some(UiBitmap {
             rect,
             texture: OverlayTexture::Bitmap { tag, image },
             uv: [0.0, 0.0, 1.0, 1.0],
-            color: [1.0, 1.0, 1.0, byte / 255.0],
+            color: [r, g, b, byte / 255.0],
             combiner: Combiner::Texture,
             sampler: Sampler::default(),
-            blend: OverlayBlend::On {
-                source: self.word(0x0045_0718, 0)?,
-                dest: self.word(0x0045_06e8, 0)?,
-                equation: self.word(0x0045_06b8, 0)?,
-            },
-        })
+            blend: bitmaps::blend(self.0, 0).ok_or(Unread::Unreadable)?,
+        }))
     }
 }
 
@@ -473,7 +468,7 @@ pub(super) fn arrows(mem: &dyn GuestRead, widget: u32, viewport: u32) -> Read<Ve
                 },
                 0,
             )?;
-            result.push(r.image(widget, viewport, tag, i as u16, anchor, alpha)?);
+            result.extend(r.image(widget, viewport, tag, i as u16, anchor, alpha)?);
         }
     }
     Ok(result)
@@ -501,7 +496,7 @@ pub(super) fn button_art(
         f32::from(r.short(widget, 0x22)?) + r.float(widget, 0x58)? + f32::from(r.short(def, 0x2c)?);
     let y =
         f32::from(r.short(widget, 0x20)?) + r.float(widget, 0x5c)? - f32::from(r.short(def, 0x2e)?);
-    Ok(Some(r.image(widget, viewport, tag, image, [x, y], r.float(widget, 0x64)?)?))
+    r.image(widget, viewport, tag, image, [x, y], r.float(widget, 0x64)?)
 }
 
 /// The screen id a left-out draw of `widget` (a button or a list) would
@@ -664,25 +659,18 @@ mod tests {
         assert_eq!(missed_screen(&m, button, true), None, "already noted");
     }
 
-    #[test]
-    fn art_uses_the_resident_image_dimensions_and_packed_alpha() {
-        let mut m = Mem::default();
-        let (widget, viewport, table, tag, base) = (0x1000, 0x2000, 0x3000, 0x4000, 0x5000);
-        let image = base + 0x74;
-        m.w(viewport, 0);
-        m.w(viewport + 4, 640 << 16 | 480);
-        m.w(0x004e_3b44, table);
-        m.w(table + 3 * 16 + 8, tag);
-        m.w(tag + 0x44, 2);
-        m.w(tag + 0x48, base);
-        m.w(image + 4, 37 | 13 << 16);
-        m.w(image + 0x70, 8);
-        m.w(image + 0x50, 0x6000);
-        m.w(0x004e_6488, 7);
-        m.w(0x0048_5600, 0);
-        m.f(0x0045_dbbc, 0.5);
-        m.f(widget + 0x60, 0.0);
+    const ART_WIDGET: u32 = 0x1000;
+    const ART_VIEWPORT: u32 = 0x2000;
+    const ART_IMAGE: u32 = 0x5000 + 0x74;
+
+    fn art_state(m: &mut Mem) {
+        m.w(bitmaps::at::QUADS_OFF & !3, 0);
+        m.w(bitmaps::at::DEFAULT_TINT, 0x9000);
+        m.f(0x9000, 1.0);
+        m.f(0x9004, 0.75);
+        m.f(0x9008, 0.5);
         m.f(0x0054_d5b0, 100.0);
+        m.f(0x0045_dbbc, 0.5);
         m.f(0x0045_dbc0, 1.0);
         m.f(0x0045_dbdc, 0.25);
         m.f(0x0045_dbd8, 0.0);
@@ -690,8 +678,31 @@ mod tests {
         for addr in [0x0045_0718, 0x0045_06e8, 0x0045_06b8] {
             m.w(addr, 1);
         }
-        let read = |m: &Mem| Reader(m).image(widget, viewport, 0xcafe_0003, 1, [11.0, 20.0], 0.5);
-        let art = read(&m).unwrap();
+    }
+
+    fn art_fixture() -> Mem {
+        let mut m = Mem::default();
+        let (table, tag, base) = (0x3000, 0x4000, 0x5000);
+        m.w(ART_VIEWPORT, 0);
+        m.w(ART_VIEWPORT + 4, 640 << 16 | 480);
+        m.w(0x004e_3b44, table);
+        m.w(table + 3 * 16 + 8, tag);
+        m.w(tag + 0x44, 2);
+        m.w(tag + 0x48, base);
+        m.w(ART_IMAGE + 4, 37 | 13 << 16);
+        m.f(ART_WIDGET + 0x60, 0.0);
+        art_state(&mut m);
+        m
+    }
+
+    fn read_art(m: &Mem) -> Read<Option<UiBitmap>> {
+        Reader(m).image(ART_WIDGET, ART_VIEWPORT, 0xcafe_0003, 1, [11.0, 20.0], 0.5)
+    }
+
+    #[test]
+    fn art_uses_the_image_dimensions_and_packed_alpha() {
+        let mut m = art_fixture();
+        let art = read_art(&m).unwrap().unwrap();
         assert_eq!(
             art.texture,
             OverlayTexture::Bitmap {
@@ -700,14 +711,32 @@ mod tests {
             }
         );
         assert_eq!(art.rect, [331.0, 220.0, 368.0, 233.0]);
-        assert_eq!(art.color, [1.0, 1.0, 1.0, 128.0 / 255.0]);
-        m.w(image + 0x70, 7);
-        assert_eq!(read(&m), Err(Gap::new(Unread::Bitmap, "art_texture")));
+        assert_eq!(art.color, [1.0, 0.75, 0.5, 128.0 / 255.0]);
         // An inset view centres the art in its own extent, not its corner.
-        m.w(image + 0x70, 8);
-        m.w(viewport, 40 | 20 << 16);
-        m.w(viewport + 4, 240 | 340 << 16);
-        assert_eq!(read(&m).unwrap().rect, [171.0, 80.0, 208.0, 93.0]);
+        m.w(ART_VIEWPORT, 40 | 20 << 16);
+        m.w(ART_VIEWPORT + 4, 240 | 340 << 16);
+        assert_eq!(read_art(&m).unwrap().unwrap().rect, [171.0, 80.0, 208.0, 93.0]);
+    }
+
+    #[test]
+    fn art_uses_the_same_image_without_a_guest_texture() {
+        let mut m = art_fixture();
+        m.w(ART_IMAGE + 0x70, 8);
+        m.w(ART_IMAGE + 0x50, 0x6000);
+        m.w(0x004e_6488, 7);
+        let resident = read_art(&m).unwrap().unwrap();
+        m.w(ART_IMAGE + 0x70, 7);
+        assert_eq!(read_art(&m), Ok(Some(resident.clone())));
+        m.w(ART_IMAGE + 0x70, 8);
+        m.w(ART_IMAGE + 0x50, 0);
+        assert_eq!(read_art(&m), Ok(Some(resident)));
+    }
+
+    #[test]
+    fn quads_off_suppresses_art_without_a_gap() {
+        let mut m = art_fixture();
+        m.w(bitmaps::at::QUADS_OFF & !3, 1 << 16);
+        assert_eq!(read_art(&m), Ok(None));
     }
 
     /// A list's arrows come from its skin's images, placed by the skin's
@@ -764,22 +793,10 @@ mod tests {
         m.w(0x7500 + 0x48, base);
         for image in [base, base + 0x74] {
             m.w(image + 4, 8 | 6 << 16);
-            m.w(image + 0x70, 8);
-            m.w(image + 0x50, 0x6800);
         }
-        m.w(0x004e_6488, 7);
-        m.w(0x0048_5600, 0);
         m.w(viewport, 0);
         m.w(viewport + 4, 640 << 16 | 480);
-        m.f(0x0054_d5b0, 100.0);
-        m.f(0x0045_dbbc, 0.5);
-        m.f(0x0045_dbc0, 1.0);
-        m.f(0x0045_dbdc, 0.25);
-        m.f(0x0045_dbd8, 0.0);
-        m.f(0x0045_dc38, 255.0);
-        for addr in [0x0045_0718, 0x0045_06e8, 0x0045_06b8] {
-            m.w(addr, 1);
-        }
+        art_state(&mut m);
         let art = arrows(&m, widget, viewport).unwrap();
         // Up at the left plus 1 and the bottom plus 2; down plus 3 and
         // less 4, about the canvas's centre with Y down.

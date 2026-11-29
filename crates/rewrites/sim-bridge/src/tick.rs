@@ -120,11 +120,15 @@ async fn body(
         seam: &WorldSeam,
         world: Some(&ProcessWorld),
     };
+    // The parity capture brackets what retail's `GAME_TICK` does: the
+    // sim's rows and the frame's services ([`crate::parity`]).
+    crate::parity::entry(&cx);
     let ret = sim_tick::run_rows(cx.clone(), &LEDGER, present, bodies, &seamed).await?;
     // The lifted reference ([`sim_tick::Bodies::NONE`]) has no Rust services.
     if bodies.rust {
         engine::frame_services::step(&cx, sim_tick::GUEST_RESERVE, &SERVICES_AT).await?;
     }
+    crate::parity::exit(&cx);
     engine::tick_poses::run(&cx, sim_tick::GUEST_RESERVE).await?;
     crate::sim_sound::entries::phase(&cx, &sound).await?;
     Ok(ret)

@@ -1,7 +1,7 @@
 # Movies
 
 Status: Built. Code: `crates/formats/movies/src` (installer), `crates/platform/bink-hle/src`, `crates/extensions/game/src/movies_glue.rs`, `crates/apps/cli/src/movies_cmd.rs` (`h2 movies`). Tests: see "Tests".
-Switch: `--movies`, `--no-movies` (command-line flags).
+Switch: `--movies`, `--no-movies` (command-line flags), `H2_MOVIE_INSTALL=0`. A windowed boot installs the booting disc's movies itself when they are missing ([bink-hle.md](bink-hle.md#host-integration)); `h2 movies` is the manual route.
 
 The retail disc contains three Bink 1 movies: `/bink/intro_60.bik`,
 `/bink/attract_60.bik`, and `/bink/credits_60.bik`. They are 640x480,
