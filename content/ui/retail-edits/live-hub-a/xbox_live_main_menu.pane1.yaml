@@ -50,7 +50,7 @@ edits:
     name: hub_status_counts
   - op: set_rect
     block: text.3
-    rect: [-99, -10, -183, 300]
+    rect: [-96, -10, -194, 304]
 shows:
   hub_friends_hint: '(Y) FRIENDS . CLAN . PLAYERS'
   hub_bulletin_title: 'BULLETIN'

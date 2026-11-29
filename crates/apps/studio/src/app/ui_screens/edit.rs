@@ -76,6 +76,10 @@ pub enum EditAction {
     /// Set the list skin of a retail screen's list, in every pane that
     /// has one ([`retail_tag`]); the skin sets where the scroll arrows sit.
     SetListSkin { skin: i16 },
+    /// Set the rows a retail screen's first list shows at once, as the
+    /// picture draws them (the package's `set_list_rows`; the tag is not
+    /// written).
+    SetListRows { rows: i16 },
     /// Set which image of its bitmap a retail bitmap block draws
     /// ([`retail_tag`]).
     SetImage { id: String, image: i16 },
@@ -134,6 +138,10 @@ pub struct UiEdit {
     pub stand_ins: BTreeMap<String, String>,
     /// [`UiEdit::stand_ins`] by the string IDs the open map gives them.
     pub(super) texts: BTreeMap<u32, String>,
+    /// The rows a retail screen's first list shows at once, by tag, as a
+    /// `set_list_rows` edit gave them (the picture draws them; the tag is
+    /// not written). Cleared by reverting the whole screen.
+    pub(super) list_rows: BTreeMap<String, i16>,
     /// Why the last edit did nothing, if it didn't.
     pub last_error: Option<String>,
 }
@@ -145,6 +153,7 @@ impl UiEdit {
         RetailEdits {
             places: self.places.get(tag).cloned().unwrap_or_default(),
             blocks: self.blocks.get(tag).cloned(),
+            list_rows: self.list_rows.get(tag).copied(),
             texts: self.texts.clone(),
         }
     }
@@ -399,6 +408,18 @@ impl App {
                 self.ui_screens.redraw();
                 Ok(Some(line))
             }
+            EditAction::SetListRows { rows } => {
+                retail_tag::retail_only(&pick, "setting a list's rows")?;
+                let max = boot::ui_kit::retail_edits::MAX_ROWS;
+                if !(1..=max).contains(&rows) {
+                    return Err(format!("rows: {rows} is not 1 to {max}"));
+                }
+                let Pick::Retail { tag, .. } = &pick else { unreachable!() };
+                self.ui_screens.edit.list_rows.insert(tag.clone(), rows);
+                self.ui_screens.rest_for_edit();
+                self.ui_screens.redraw();
+                Ok(Some(format!("{tag}: list shows {rows} rows")))
+            }
             EditAction::SetImage { id, image } => {
                 let tag = retail_tag::retail_only(&pick, "setting a bitmap's image")?;
                 self.ui_screens.rest_for_edit();
@@ -411,7 +432,12 @@ impl App {
                     (Sink::Ours, Pick::Native { screen, .. }) => {
                         self.ui_screens.edit.ours.revert(screen, id.as_deref())?
                     }
-                    (_, Pick::Retail { tag, .. }) => self.ui_retail_revert(tag, id.as_deref())?,
+                    (_, Pick::Retail { tag, .. }) => {
+                        if id.is_none() {
+                            self.ui_screens.edit.list_rows.remove(tag);
+                        }
+                        self.ui_retail_revert(tag, id.as_deref())?
+                    }
                     _ => unreachable!("the sink follows the pick"),
                 };
                 self.ui_screens.redraw();

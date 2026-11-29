@@ -507,3 +507,65 @@ fn write(c: &Canvas, file: &str) {
         eprintln!("drew {}", dir.join(file).display());
     }
 }
+
+/// The Xbox Live screen's list is filled by our hooks: its rows are the
+/// menu's ([`crate::custom_games::Menu::layout`]) at the game's pitch, and
+/// no other screen's list is.
+#[test]
+fn the_live_hub_list_is_the_hooks_menu() {
+    use crate::custom_games::{self, Menu};
+    let tag = custom_games::SCREEN_TAG;
+    let plain = RetailEdits::default();
+    let h = super::hook_list(tag, 0, &plain).expect("the hub's list is hooked");
+    assert_eq!(
+        h.rows,
+        [
+            "Quickmatch",
+            "Optimatch",
+            "Clankermatch",
+            "Co-op Campaign",
+            "Custom Games",
+            "Forge",
+            "Custom Game Browser",
+            "Mod Downloader"
+        ]
+    );
+    assert_eq!(h.rows.len(), Menu::ALL.rows() as usize);
+    assert_eq!((h.visible, h.pitch), (8, custom_games::pitch(8)));
+    // The concept's rows set the count and, with it, the pitch.
+    let five = RetailEdits {
+        list_rows: Some(5),
+        ..RetailEdits::default()
+    };
+    let h = super::hook_list(tag, 0, &five).unwrap();
+    assert_eq!((h.visible, h.pitch, h.rows.len()), (5, custom_games::pitch(5), 8));
+    // More than the menu holds is the menu's.
+    let many = RetailEdits {
+        list_rows: Some(12),
+        ..RetailEdits::default()
+    };
+    assert_eq!(super::hook_list(tag, 0, &many).unwrap().visible, 8);
+    assert!(super::hook_list(tag, 1, &plain).is_none(), "only the first list");
+    assert!(super::hook_list(LOBBY, 0, &plain).is_none(), "another screen's list");
+}
+
+/// With the disc: the hub's picture draws the rows, and the rows move with
+/// `list_rows`.
+#[test]
+fn the_live_hub_picture_draws_the_hooked_rows() {
+    let Some(d) = disc() else { return };
+    let tag = crate::custom_games::SCREEN_TAG;
+    let eight = d.render_retail_edited(&pick(tag, 0), &RetailEdits::default()).unwrap();
+    let five = d
+        .render_retail_edited(
+            &pick(tag, 0),
+            &RetailEdits {
+                list_rows: Some(5),
+                ..RetailEdits::default()
+            },
+        )
+        .unwrap();
+    assert!(eight.rgba != five.rgba, "the pitch changes with the rows set");
+    write(&eight, "retail-live-hub-rows-8.png");
+    write(&five, "retail-live-hub-rows-5.png");
+}
