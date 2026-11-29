@@ -178,7 +178,7 @@ device under it. Without feature `services` it does nothing.
 | DirectSound | `dsound::register`, `dsound::xwma::register` (tables from the XBE), a 48 kHz `audio::Mixer`, `Hle::spawn_output` with `Pacing::Logical`, the completion DPC | `game::dsound_glue::install_parts` |
 | XAPI | `xapi::register` over `xapi::VfsStorage` on the kernel's VFS, an `InputManager` with `PagePads` as its one backend | `game::xapi_glue::register_with` |
 | Movies | `bink_hle::register_skip` (`bink-hle` without `playback`): the movie-start wrapper `0x00156090` starts nothing and the Bink API answers as with no movie | `game::movies_glue::install` with no movie source |
-| Feature plan | `hooks::leaves::EngineLeaves`, `services::CacheFlush`, `render_bridge`'s `Rasterizer`, `DecalPool`, `RenderTiming`, `Display`, `CampaignLoading`, `NativeMapWork`, `FrameSceneStep`, `RenderFrame`, built and installed with `hooks::Registry` | `boot::registration::register_core`, `sim_bridge::cache_flush` (inside `SimNative`) and the boot's frame step |
+| Feature plan | `hooks::leaves::EngineLeaves`, `render_bridge`'s `Rasterizer`, `DecalPool`, `RenderTiming`, `Display`, `CampaignLoading`, `NativeMapWork`, `FrameSceneStep`, `RenderFrame`, built and installed with `hooks::Registry` | `boot::registration::register_core` and the boot's frame step |
 
 `services::service` runs between steps (`h2rt_service`): `xapi::service_input`,
 then `Output::advance_to` at the kernel's logical time. `services::GuestRam`
@@ -251,17 +251,8 @@ The worker builds it once its canvas is up (`GfxContext::for_offscreen_canvas`,
 - Audio time and input move once per step, not per slice as on the host:
   a step is a frame at most.
 - The feature plan has no simulation rows: `sim_bridge`'s tick driver,
-  sound table, World, physics and `SimNative`'s ports are left out,
-  because the tick's ledger reads `Instant` (`engine::sim_tick`), so the
-  lifted tick runs. Of `SimNative` the plan keeps the resource caches'
-  flushes and blocking waits (`services::CacheFlush`, the same bodies and
-  sites as `sim_bridge::cache_flush`): retail opens each with a GPU kick
-  and a read through the D3D device `[0x00407488]`, which is never made,
-  so the lifted flush `0x0012d0a0` reads `[edx+0x934]` at `0x0012d0cf`
-  when the main menu starts a game
-  ([d3d-nv2a.md](../graphics/d3d-nv2a.md), "NV2A register window"). On
-  wasm32 the wait's `yield_now` does nothing; the kernel's preempt moves
-  the guest threads. The game
+  sound table, World and physics are left out, because the tick's ledger
+  reads `Instant` (`engine::sim_tick`), so the lifted tick runs. The game
   crate's rows (agent, HUD, UI kit, the native stages' glue) are not in it
   either; a frame draws what the frame step's scene holds, with no stage
   ops.

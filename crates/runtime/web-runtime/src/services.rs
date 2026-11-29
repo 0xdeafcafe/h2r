@@ -18,9 +18,7 @@
 //! - **D3D**: the guest's Direct3D entries (`render_bridge::guest_entries`),
 //!   the frame wait and the 60 Hz vblank (`render_bridge::frame_wait`), and
 //!   a feature plan with the boot's every-run render rows and the frame step
-//!   (`render_bridge::render_frame`, `scene_step`), and the resource
-//!   caches' flushes and waits without the GPU kick (`CacheFlush`, the
-//!   host's `sim_bridge::cache_flush`). Each `Swap` raises the
+//!   (`render_bridge::render_frame`, `scene_step`). Each `Swap` raises the
 //!   machine's `PresentSignal`, so the step that saw it ends there and
 //!   hands its presenter the frame; with feature `draw`, `draw::PageDraw`
 //!   is that presenter and draws the sealed scene on the canvas.
@@ -420,97 +418,16 @@ mod enabled {
         });
     }
 
-    /// The resource caches' flushes and blocking waits without the GPU kick
-    /// and fence peek (docs/graphics/d3d-nv2a.md, "NV2A register window"):
-    /// the part of the host's `sim_bridge::sim_native::SimNative` that is
-    /// `sim_bridge::cache_flush`, over the same tables
-    /// (`engine::native_cache_flush::TABLE`,
-    /// `guest_layout::points::cache_wait::WAITS`), with the same labels.
-    /// Retail opens each flush and wait with `mov edx,[0x407488]`,
-    /// `CDevice_KickOff` and a read of `[edx+0x934]`; the D3D device is
-    /// never made, so the lifted flush `0x12d0a0`, reached from the frame
-    /// loop when the main menu starts a game, faults at `0x12d0cf`.
-    /// `SimNative`'s other rows (the object, animation, collision, effect
-    /// and seat ports) stay out with the tick driver they run beside.
-    struct CacheFlush;
-
-    impl CacheFlush {
-        /// The body labels, as `sim_bridge::cache_flush` installs them.
-        const LABEL: &'static str = "cache flush";
-        const WAIT_LABEL: &'static str = "cache wait";
-    }
-
-    /// The guest's own code at `pc`: an entry, or a resume `site` (the
-    /// host's `sim_bridge::sim_objects::original`).
-    fn original(
-        cpu: &mut runtime::CpuAbi,
-        ctx: &mut runtime::ExecCtx,
-        pc: u32,
-        site: bool,
-    ) -> Result<runtime::TransferAbi, runtime::GuestFault> {
-        let original = if site {
-            ctx.runtime().resolve_original_resume(pc)
-        } else {
-            ctx.runtime().resolve_original(pc).map(|h| (h, pc))
-        };
-        let (handler, selector) = original.ok_or(runtime::GuestFault {
-            addr: pc,
-            len: 1,
-            access: runtime::guest::Access::Execute,
-            reason: runtime::guest::FaultReason::Unmapped,
-        })?;
-        Ok(handler.invoke(cpu, ctx, selector))
-    }
-
-    impl hooks::Feature for CacheFlush {
-        fn manifest(&self) -> hooks::Manifest {
-            hooks::Manifest::new("cache-flush", "Resource cache flushes and waits without the GPU kick")
-                .always_on()
-                .doc("docs/graphics/d3d-nv2a.md")
-        }
-
-        fn build(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {
-            for &body in engine::native_cache_flush::TABLE.bodies() {
-                let point = body.point;
-                b.raw()
-                    .implement(point, Self::LABEL, move |cpu, ctx, pc| {
-                        let site = pc != point.base && body.sites.contains(&pc);
-                        if pc != point.base && !site {
-                            return original(cpu, ctx, pc, false);
-                        }
-                        let mut mem = ctx.memory();
-                        body.segment(cpu, &mut mem, pc)
-                    })
-                    .resumes(body.sites)
-                    .context_only();
-            }
-            // The wait yields the host thread (a no-op on wasm32; the
-            // kernel's preempt switches guest threads) and resumes after the
-            // guest's `SwitchToThread`, leaving the retries to retail.
-            for wait in &guest_layout::points::cache_wait::WAITS {
-                b.raw()
-                    .before(&wait.site, Self::WAIT_LABEL, move |_| {
-                        std::thread::yield_now();
-                        Ok(hooks::Flow::Return(runtime::TransferAbi::resume(wait.resume)))
-                    })
-                    .context_only();
-            }
-            Ok(())
-        }
-    }
-
     /// The feature plan: the boot's every-run rows that need neither the
     /// game crate nor a clock (`crates/apps/boot/src/registration.rs`,
-    /// `register_core`), the frame step a windowed run adds, and the cache
-    /// flushes of `SimNative` ([`CacheFlush`]). Left out: the simulation
-    /// rows (`sim_bridge`'s tick driver, sound table, World, physics, and
-    /// `SimNative`'s ports), whose tick ledger reads `Instant`
-    /// (`engine::sim_tick`), so the lifted tick runs; and every row of the
-    /// game crate (agent, HUD, UI kit, the native stages' glue).
+    /// `register_core`), and the frame step a windowed run adds. Left out:
+    /// the simulation rows (`sim_bridge`'s tick driver, sound table, World,
+    /// physics), whose tick ledger reads `Instant` (`engine::sim_tick`), so
+    /// the lifted tick runs; and every row of the game crate (agent, HUD,
+    /// UI kit, the native stages' glue).
     fn install_plan(rt: &Runtime) -> Result<hooks::Installed, String> {
         let mut features = hooks::Registry::new(hooks::Switches::defaults());
         let leaves = hooks::leaves::EngineLeaves;
-        let cache_flush = CacheFlush;
         let rasterizer = render_bridge::rasterizer::Rasterizer;
         let decal_pool = render_bridge::decal_pool::DecalPool;
         let cache_flush = render_bridge::cache_flush::CacheFlush;
@@ -522,7 +439,6 @@ mod enabled {
         let frame = render_bridge::render_frame::RenderFrame::default();
         let rows: [&dyn hooks::Feature; 10] = [
             &leaves,
-            &cache_flush,
             &rasterizer,
             &decal_pool,
             &cache_flush,
@@ -729,24 +645,6 @@ mod enabled {
                 assert_eq!(d.override_name(bink_hle::addr::MOVIE_START), Some("bink_hle::movie_start_skip"));
                 assert_eq!(d.override_name(bink_hle::addr::BINK_OPEN), Some("bink_hle::BinkOpen (no movie)"));
             });
-        }
-
-        /// The host's `sim_bridge::cache_flush` test, over the web's row:
-        /// each flush is Rust at its entry with its return sites.
-        #[test]
-        fn every_cache_flush_installs_with_its_sites() {
-            let mut registry = hooks::Registry::new(hooks::Switches::defaults());
-            registry.add(&CacheFlush).unwrap();
-            let plan = registry.build(&hooks::Base).unwrap();
-            for body in engine::native_cache_flush::TABLE.bodies() {
-                let implement = plan.chains[&body.point.base].implement.as_ref().unwrap();
-                assert_eq!(implement.label, CacheFlush::LABEL, "{}", body.point.name);
-                assert_eq!(implement.continuation_sites().0, body.sites, "{}", body.point.name);
-            }
-            for wait in &guest_layout::points::cache_wait::WAITS {
-                let chain = &plan.chains[&wait.site.base];
-                assert!(chain.before.iter().any(|h| h.label == CacheFlush::WAIT_LABEL), "{}", wait.site.name);
-            }
         }
 
         #[test]

@@ -8864,7 +8864,6 @@ dependencies = [
  "audio",
  "bink-hle",
  "dsound",
- "engine",
  "frame-scene",
  "gfx",
  "guest-layout",

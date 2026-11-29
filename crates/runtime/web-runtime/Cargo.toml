@@ -27,7 +27,7 @@ machine = ["dep:runtime", "dep:kernel", "dep:vfs", "dep:x87", "dep:ir", "dep:xbe
 # guest's D3D entries, the frame wait and vblank, and the render rows of the
 # feature plan with the frame step. Not default: the page contract and the
 # machine check without them (docs/runtime/web-runtime.md, "Services").
-services = ["machine", "dep:xapi", "dep:dsound", "dep:audio", "dep:input", "dep:hooks", "dep:guest-layout", "dep:render-bridge", "dep:engine", "dep:bink-hle"]
+services = ["machine", "dep:xapi", "dep:dsound", "dep:audio", "dep:input", "dep:hooks", "dep:guest-layout", "dep:render-bridge", "dep:bink-hle"]
 # The frame step's scenes drawn on the page's canvas: the seal observer and
 # `services::draw::PageDraw` over `native_render::PageFrames` (WebGPU).
 draw = ["services", "dep:native-render", "dep:gfx", "dep:frame-scene"]
@@ -54,9 +54,6 @@ input = { path = "../../platform/input", default-features = false, optional = tr
 hooks = { path = "../../hooking/hooks", optional = true }
 guest-layout = { path = "../../hooking/guest-layout", features = ["runtime-glue"], optional = true }
 render-bridge = { path = "../../rewrites/render-bridge", optional = true }
-# The resource caches' flush bodies (`native_cache_flush`), as render-bridge
-# already builds it.
-engine = { path = "../../rewrites/engine", features = ["runtime-glue"], optional = true }
 # Skip mode only, without `playback` (no decoder, no files): the engine's
 # movie-start wrapper starts nothing, as on a host with no movie source.
 bink-hle = { path = "../../platform/bink-hle", default-features = false, optional = true }
