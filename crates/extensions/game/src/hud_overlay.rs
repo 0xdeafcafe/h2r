@@ -146,12 +146,7 @@ pub(crate) fn place_text(
         // The pages at the display's density, as `place_menu` keeps them.
         let (scale, side) = atlas_for(crate::render_aspect::layout_output());
         let mut a = assets.lock().unwrap_or_else(|e| e.into_inner());
-        if a.glyphs.side() != side || ATLAS_SCALE.load(Ordering::Relaxed) != scale {
-            a.glyphs = GlyphPages::new(side);
-            a.generation = asset_generation();
-        }
-        ATLAS_SCALE.store(scale, Ordering::Relaxed);
-        ATLAS_SIDE.store(side, Ordering::Relaxed);
+        fit_glyph_pages(&mut a, scale, side);
         if fill_glyphs(&mut a.glyphs, &part, &fonts, scale).is_err() {
             return false;
         }
@@ -176,12 +171,7 @@ pub(crate) fn place_string(mem: &mut dyn GuestMemory, mut part: Overlay, view: V
     {
         let (scale, side) = atlas_for(crate::render_aspect::layout_output());
         let mut a = assets.lock().unwrap_or_else(|e| e.into_inner());
-        if a.glyphs.side() != side || ATLAS_SCALE.load(Ordering::Relaxed) != scale {
-            a.glyphs = GlyphPages::new(side);
-            a.generation = asset_generation();
-        }
-        ATLAS_SCALE.store(scale, Ordering::Relaxed);
-        ATLAS_SIDE.store(side, Ordering::Relaxed);
+        fit_glyph_pages(&mut a, scale, side);
         match fill_glyphs(&mut a.glyphs, &part, &fonts, scale) {
             Ok(()) => {}
             Err(MissingGlyph { why: GlyphMissing::Room, .. }) => {
@@ -280,6 +270,17 @@ pub fn atlas_for(output: (u32, u32)) -> (u32, u32) {
 /// `ui` (docs/runtime/agent-api.md).
 static ATLAS_SCALE: AtomicU32 = AtomicU32::new(0);
 static ATLAS_SIDE: AtomicU32 = AtomicU32::new(0);
+
+/// The loading screen and the active map can each retain an atlas across a resize.
+fn fit_glyph_pages(assets: &mut OverlayAssets, scale: u32, side: u32) {
+    if assets.glyph_scale != scale || assets.glyphs.side() != side {
+        assets.glyphs = GlyphPages::new(side);
+        assets.glyph_scale = scale;
+        assets.generation = asset_generation();
+    }
+    ATLAS_SCALE.store(scale, Ordering::Relaxed);
+    ATLAS_SIDE.store(side, Ordering::Relaxed);
+}
 
 /// The glyph pages' rasterisation scale and page side now.
 pub fn atlas_state() -> (u32, u32) {
@@ -526,12 +527,7 @@ fn menu_assets(
     // the residency drops the old pages with the assets' generation.
     let (scale, side) = atlas_for(crate::render_aspect::layout_output());
     let mut a = assets.lock().unwrap_or_else(|e| e.into_inner());
-    if a.glyphs.side() != side || ATLAS_SCALE.load(Ordering::Relaxed) != scale {
-        a.glyphs = GlyphPages::new(side);
-        a.generation = asset_generation();
-    }
-    ATLAS_SCALE.store(scale, Ordering::Relaxed);
-    ATLAS_SIDE.store(side, Ordering::Relaxed);
+    fit_glyph_pages(&mut a, scale, side);
     // A glyph the fonts do not give leaves its run out of the plan
     // (`refused_glyph`); the rest of the list still draws.
     if let Some(fonts) = fonts() {

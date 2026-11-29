@@ -306,6 +306,8 @@ pub struct MovieImage {
 #[derive(Clone, Debug, Default)]
 pub struct OverlayAssets {
     pub generation: u64,
+    /// Rasterization scale of this asset set's glyph pages.
+    pub glyph_scale: u32,
     pub images: std::collections::HashMap<(u32, u16), OverlayImage>,
     pub glyphs: GlyphPages,
 }
