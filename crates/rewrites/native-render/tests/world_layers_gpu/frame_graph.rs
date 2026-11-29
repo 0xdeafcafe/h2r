@@ -117,6 +117,37 @@ fn the_frame_owner_reads_a_frame_back_as_presented() {
     assert!(rx.try_recv().is_err());
 }
 
+/// A Native raster follows the drawable: when the output size the owner
+/// reads changes (a window resize, a move to another display), the next
+/// turn presents at it.
+#[test]
+fn the_frame_owner_follows_the_output_size_each_turn() {
+    let Ok(ctx) = GfxContext::headless() else { return };
+    let presenter = gfx::Presenter::sink(&ctx, (64, 48), Box::new(|_, _, _, _| {}));
+    let renderer = Renderer::new(ctx, (64, 48));
+    let (publisher, frames) = frame_scene::mailbox::channel(frame_scene::mailbox::Mode::Locked);
+    let display = native_render::frame_graph::display_rate::Display::new(|| {
+        frame_scene::pace::Rate::from_setting(30)
+    });
+    let size = std::sync::Arc::new(std::sync::Mutex::new((64u32, 48u32)));
+    let read = size.clone();
+    let mut owner = native_render::FrameOwner::new(renderer, presenter, frames, display)
+        .with_output(Box::new(move || *read.lock().unwrap()));
+    for want in [(64, 48), (96, 72), (48, 36)] {
+        *size.lock().unwrap() = want;
+        let (tx, rx) = std::sync::mpsc::channel();
+        let mut f = frame(vec![clear([0.0, 1.0, 0.0, 1.0])]);
+        f.readback = Some(native_render::Readback::new(move |result| {
+            let _ = tx.send(result);
+        }));
+        assert!(publisher.publish(f).is_ok());
+        assert!(owner.turn());
+        let (got, _) = rx.try_recv().expect("answered").expect("the presented pixels");
+        assert_eq!(got, want);
+        assert_eq!(owner.renderer().output(), want);
+    }
+}
+
 #[test]
 #[should_panic(expected = "targets: aux 0")]
 fn a_target_with_no_home_panics_by_name() {

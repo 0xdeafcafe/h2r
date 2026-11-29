@@ -40,7 +40,13 @@ pub struct FrameOwner {
     newest: Option<Kept>,
     /// The live options, read at the start of each turn.
     options: Option<Options>,
+    /// The live output size, read at the start of each turn.
+    output: Option<Output>,
 }
+
+/// Where the host's current output size (the Resolution setting at the
+/// window's drawable) comes from.
+pub type Output = Box<dyn Fn() -> (u32, u32) + Send>;
 
 /// Where the host's current options come from.
 pub type Options = Box<dyn Fn() -> RenderOptions + Send>;
@@ -48,7 +54,7 @@ pub type Options = Box<dyn Fn() -> RenderOptions + Send>;
 impl FrameOwner {
     pub fn new(renderer: Renderer, presenter: gfx::Presenter, frames: Receiver<Frame>, display: Display) -> Self {
         let (capture_tx, captures) = mpsc::channel();
-        Self { renderer, presenter, frames, display, captures, capture_tx, newest: None, options: None }
+        Self { renderer, presenter, frames, display, captures, capture_tx, newest: None, options: None, output: None }
     }
 
     /// The options each turn draws with, read at its start: a row change
@@ -56,6 +62,15 @@ impl FrameOwner {
     /// "Interfaces"). Without it the renderer keeps its launch options.
     pub fn with_options(mut self, options: Options) -> Self {
         self.options = Some(options);
+        self
+    }
+
+    /// The size each turn draws at, read at its start: a window resize or a
+    /// move to another display remakes the targets and the presented
+    /// surface at it (docs/graphics/high-resolution.md). Without it the
+    /// renderer keeps its launch size.
+    pub fn with_output(mut self, output: Output) -> Self {
+        self.output = Some(output);
         self
     }
 
@@ -93,6 +108,12 @@ impl FrameOwner {
             let now = read();
             if now != self.renderer.options() {
                 self.renderer.set_options(now);
+            }
+        }
+        if let Some(read) = &self.output {
+            let size = read();
+            if size.0 != 0 && size.1 != 0 && size != self.renderer.output() {
+                self.resize(size);
             }
         }
         self.serve_captures();
