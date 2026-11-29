@@ -1,5 +1,6 @@
 //! Shared channel and graph operations for unit and first-person animation.
 
+use guest_layout::entry::{Cx, EntryError, GuestCall};
 use guest_layout::memory::{GuestMemory, MemFault};
 use guest_layout::points::TAG_ENTRIES;
 use sim_anim::manager_channels::ClipRef;
@@ -24,6 +25,10 @@ impl Channel {
     /// Retail 0x1c63f0 leaves the channel's graph and clip unbound.
     pub fn reset(self, memory: &mut dyn GuestMemory) -> Result<(), MemFault> {
         let speed = memory.u32(ONE)?;
+        self.reset_at_speed(memory, speed)
+    }
+
+    fn reset_at_speed(self, memory: &mut dyn GuestMemory, speed: u32) -> Result<(), MemFault> {
         memory.set_u32(self.0, u32::MAX)?;
         memory.set_u16(self.at(4), ClipRef::NONE.slot())?;
         memory.set_u16(self.at(6), ClipRef::NONE.index())?;
@@ -51,12 +56,108 @@ pub(crate) struct GraphBinding {
     pub graph: u32,
 }
 
+pub(crate) const INSTALL_TRANSITION: u32 = 0x1cd070;
+
 impl Manager {
+    /// Initialise a weapon manager, which has no model compatibility check
+    /// and starts with inherited graph lookup disabled.
+    pub(crate) async fn initialize_weapon(
+        self,
+        cx: &Cx,
+        below: u32,
+        graph: u32,
+    ) -> Result<(), EntryError> {
+        let at = |off: u32| self.0.wrapping_add(off);
+        let one = cx.write(|memory| -> Result<u32, MemFault> {
+            memory.set_u8(at(0x6c), memory.u8(at(0x6c))? & !2)?;
+            for off in [0x70, 0x7c, 0x74, 0x78] {
+                memory.set_u32(at(off), u32::MAX)?;
+            }
+            memory.set_u32(at(0x68), graph)?;
+            let speed = memory.u32(ONE)?;
+            for offset in [0, 0x20, 0x40] {
+                Channel(at(offset)).reset_at_speed(memory, speed)?;
+            }
+            Ok(speed)
+        })?;
+        const DEFAULT_MODE: u32 = 0x0700_0001;
+        cx.call(
+            GuestCall::new(INSTALL_TRANSITION)
+                .reserve(below + 12)
+                .eax(DEFAULT_MODE)
+                .ecx(self.0)
+                .edx(u32::MAX)
+                .ebx(0)
+                .esi(self.0)
+                .edi(graph)
+                .xmm0(0)
+                .xmm1(u128::from(one))
+                .args([DEFAULT_MODE, DEFAULT_MODE, DEFAULT_MODE, 0x317, 0x3f]),
+        )
+        .await?;
+        cx.write(|memory| -> Result<(), MemFault> {
+            for off in [0x65, 0x64, 0x67] {
+                memory.set_u8(at(off), 0)?;
+            }
+            memory.set_u8(at(0x66), 1)?;
+            for off in [0x61, 0x60, 0x63] {
+                memory.set_u8(at(off), 0)?;
+            }
+            memory.set_u16(at(0x6e), 0)?;
+            memory.set_u32(at(0x80), 0)
+        })?;
+        Ok(())
+    }
+
     pub(crate) fn graph<E>(self, read: impl Fn(u32) -> Result<u32, E>) -> Result<GraphBinding, E> {
         let handle = read(self.0.wrapping_add(0x68))?;
         let table = read(TAG_ENTRIES.base)?;
         let offset = (handle & 0xffff) << 4;
         let graph = read(table.wrapping_add(offset).wrapping_add(8))?;
-        Ok(GraphBinding { table, offset, graph })
+        Ok(GraphBinding {
+            table,
+            offset,
+            graph,
+        })
+    }
+}
+
+/// A graph node lookup retains the final cursor for the retail ABI adapter.
+pub(crate) struct NodeLookup {
+    pub index: Option<u32>,
+    pub cursor: u32,
+    pub count: u32,
+}
+
+impl GraphBinding {
+    pub(crate) fn find_node<E>(
+        &self,
+        name: u32,
+        read: impl Fn(u32) -> Result<u32, E>,
+        invalid_count: impl FnOnce() -> E,
+    ) -> Result<NodeLookup, E> {
+        let count = read(self.graph.wrapping_add(12))?;
+        let mut cursor = self.graph;
+        if count as i32 > 0 {
+            cursor = read(self.graph.wrapping_add(16))?;
+            for index in 0..count {
+                if read(cursor)? == name {
+                    return Ok(NodeLookup {
+                        index: Some(index),
+                        cursor,
+                        count,
+                    });
+                }
+                cursor = cursor.wrapping_add(32);
+                if index == 0xffff {
+                    return Err(invalid_count());
+                }
+            }
+        }
+        Ok(NodeLookup {
+            index: None,
+            cursor,
+            count,
+        })
     }
 }

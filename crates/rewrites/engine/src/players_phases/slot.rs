@@ -24,7 +24,7 @@
 use guest_layout::entry::{Cx, EntryError, GuestCall};
 use guest_layout::memory::{GuestMemory, MemFault};
 
-use crate::animation_manager::{Channel, Manager};
+use crate::animation_manager::{Channel, INSTALL_TRANSITION, Manager};
 
 use super::{object_of, slot_id, BLOCK, ENGINE, SLOT_BYTE, SLOT_STRIDE, USER_SIZE};
 
@@ -54,7 +54,7 @@ pub const BIND: u32 = 0x001c_b520;
 pub const TRACK: u32 = 0x001c_b9d0;
 /// Every function the refresh calls as a guest call.
 pub const GUEST_CALLS: &[u32] = &[
-    UNIT_TEST, CHANNEL_EVENT, TAG_EVENT, STATE_EVENT, MANAGER_INIT, NODE_NAME, TRANSFORM, BIND, TRACK,
+    UNIT_TEST, CHANNEL_EVENT, TAG_EVENT, STATE_EVENT, INSTALL_TRANSITION, TRANSFORM, BIND, TRACK,
 ];
 
 /// The frame the guest keeps under its return address: `ebp`, eight locals
@@ -238,9 +238,18 @@ async fn build(cx: &Cx, below: u32, cells: u32, user: u32, slot: u32) -> Result<
     })?;
     let graph_id = r32(e2.wrapping_add(0xc))?;
     let mgr = s.wrapping_add(8);
-    cx.call(call(MANAGER_INIT).edx(NONE).edi(graph_id).esi(mgr).args([0])).await?;
+    Manager(mgr).initialize_weapon(cx, below, graph_id).await?;
     if slot == 0 {
-        let node = cx.call(call(NODE_NAME).eax(mgr).esi(NODE)).await?.eax;
+        let node = cx.read(|memory| {
+            let read = |addr| memory.u32(addr);
+            let graph = Manager(mgr).graph(read)?;
+            let found = graph.find_node(NODE, read, || MemFault {
+                addr: graph.graph.wrapping_add(12),
+                len: 4,
+                write: false,
+            })?;
+            Ok::<_, MemFault>(found.index.unwrap_or(NONE))
+        })?;
         cx.write(|m| m.set_u32(ub.wrapping_add(0x2094), node))?;
     }
     // Step 5.

@@ -563,30 +563,19 @@ fn query_transform(c: &mut CpuAbi, g: &mut Bus<'_>, pc: u32) -> sim_native::Resu
 }
 
 fn find_node(c: &mut CpuAbi, g: &mut Bus<'_>, _: u32) -> sim_native::Result {
-    c.ecx = g.u32(at(c.eax, 0x68))?;
-    c.edx = g.u32(guest_layout::points::TAG_ENTRIES.base)?;
-    c.ecx = tag_index(c, c.ecx);
-    c.edx = graph(g, c.edx, c.ecx)?;
-    c.ecx = g.u32(at(c.edx, 12))?;
-    c.eax = 0;
-    if (c.ecx as i32) > 0 {
-        c.edx = g.u32(at(c.edx, 16))?;
-        while c.eax < c.ecx {
-            let name = g.u32(c.edx)?;
-            sub_flags(c, name, c.esi, 32);
-            if name == c.esi {
-                return g.ret(c, 0);
-            }
-            c.eax += 1;
-            c.edx = at(c.edx, 32);
-            // A malformed count must not stall an entire native segment.
-            if c.eax == 0x10000 {
-                return Err(bad(0x1cbde0));
-            }
-        }
+    let graph = crate::animation_manager::Manager(c.eax).graph(|addr| g.u32(addr))?;
+    // On a miss XOR/OR sets the flags anew. On a hit the equal CMP
+    // is the last arithmetic instruction.
+    tag_index(c, graph.offset >> 4);
+    let found = graph.find_node(c.esi, |addr| g.u32(addr), || bad(0x1cbde0))?;
+    c.ecx = found.count;
+    c.edx = found.cursor;
+    c.eax = found.index.unwrap_or(u32::MAX);
+    if found.index.is_some() {
+        sub_flags(c, c.esi, c.esi, 32);
+    } else {
+        logic_flags(c, c.eax);
     }
-    c.eax = u32::MAX;
-    logic_flags(c, c.eax);
     g.ret(c, 0)
 }
 

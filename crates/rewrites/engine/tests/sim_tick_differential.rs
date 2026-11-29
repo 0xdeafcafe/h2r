@@ -785,12 +785,16 @@ mod players {
                 w(mem, 0x0076_0000 + 0x100 * t + 16 * i + 0xc, r.pick(&[u32::MAX, 0x55, 0, 0x55]));
             }
         }
-        // The initialiser is stubbed. Seed the graph handle it would store.
         const GRAPH: u32 = 0x0077_1000;
         w(mem, 0x0074_0000 + 16 * 0x55 + 8, GRAPH);
         w(mem, GRAPH + 0xc, 3);
         w(mem, GRAPH + 0x10, 0x0077_0000);
+        // The fixture can also select graph tag zero, whose offset shares
+        // the weapon definition in this synthetic tag table.
+        w(mem, 0x0075_0000 + 0xc, 3);
+        w(mem, 0x0075_0000 + 0x10, 0x0077_0000);
         for i in 0..3u32 {
+            w(mem, 0x0077_0000 + i * 0x20, if i == 1 { 0x0e00_00e0 } else { i });
             put(mem, 0x0077_0000 + 0x20 * i + 8, &r.pick(&[0xffffu16, 0, 1, 2]).to_le_bytes());
             put(mem, 0x0077_0000 + 0x20 * i + 0xa, &[r.next() as u8]);
         }
@@ -802,7 +806,6 @@ mod players {
             for slot in 0..2u32 {
                 let s = ub + 0xc + slot * 0x1010;
                 w(mem, s, r.next() & 0xff);
-                w(mem, s + 8 + 0x68, 0x55);
                 w(mem, s + 4, r.pick(&[0, u32::MAX, handle(2), 0x41]));
                 w(mem, s + 0xf4, r.pick(&[0, 1, 2]));
                 w(mem, s + 0xf8, r.pick(&[0, 1, 2, 3, u32::MAX]));
@@ -815,13 +818,12 @@ mod players {
     }
 
     /// Calls left at the slot refresh boundary. Graph lookup runs on both sides.
-    const SLOT: [Leaf; 9] = [
+    const SLOT: [Leaf; 8] = [
         Leaf(fp::STATE_EVENT, "", 3, 12),
         Leaf(fp::UNIT_TEST, "a", 0, 0),
         Leaf(fp::CHANNEL_EVENT, "a", 3, 12),
         Leaf(fp::TAG_EVENT, "", 1, 4),
-        Leaf(fp::MANAGER_INIT, "dis", 1, 4),
-        Leaf(fp::NODE_NAME, "as", 0, 0),
+        Leaf(0x1cd070, "ac", 5, 20),
         Leaf(fp::TRANSFORM, "a", 3, 12),
         Leaf(fp::BIND, "cdis", 2, 8),
         Leaf(fp::TRACK, "adib", 1, 4),
