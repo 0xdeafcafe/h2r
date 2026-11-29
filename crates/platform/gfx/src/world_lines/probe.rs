@@ -6,7 +6,7 @@
 use std::collections::VecDeque;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::time::Instant;
+use timeline::host_clock::Instant;
 
 /// The presents kept.
 pub const KEEP: usize = 32;

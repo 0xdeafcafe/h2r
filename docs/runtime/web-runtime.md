@@ -250,7 +250,13 @@ metrics, film and lockstep runs, the light host and `h2 sim`.
 the monotonic and wall clock the code shared with the native host reads:
 the tick driver's ledger (`engine::sim_tick`), the sound phase's time
 (`sim_sound::entries`), the sound seed's `time(0)` (`sim_sound::lifecycle`)
-and the lightmap store's load time (`engine::sim_lightmap`). Natively its
+and the lightmap store's load time (`engine::sim_lightmap`). The world
+marks' API reads it too: `gfx::world_lines` (`ImageMarks`, `ImageSamples`,
+`probe`), the editor lease behind it (`agent::editor`) and the window's mark
+overlay (`app::overlay`) take and return its `Instant`, so a lease deadline
+or a probe's present time means the same on the page.
+
+Natively its
 `Instant` is std's and `since_unix_epoch` reads `SystemTime`, so host
 timings do not change. On wasm32 both read the `Source` installed by
 `h2rt_init` before the machine is made: `PageClock::install_host_clock`, the

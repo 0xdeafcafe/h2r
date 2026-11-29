@@ -8,7 +8,9 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+
+use timeline::host_clock::Instant;
 
 use agent::editor::{EditorLink, MarkAvailability};
 use agent_proto::editor::Mode;

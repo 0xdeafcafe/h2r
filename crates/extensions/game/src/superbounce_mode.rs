@@ -1711,7 +1711,7 @@ pub use gpu::register;
 
 #[cfg(feature = "gpu")]
 mod gpu {
-    use std::time::Instant;
+    use timeline::host_clock::Instant;
 
     use super::*;
     use crate::superbounce_prompts::Callout;

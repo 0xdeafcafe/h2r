@@ -34,7 +34,7 @@ use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::Instant;
+use timeline::host_clock::Instant;
 
 use guest_layout::GuestMemory;
 use gfx::world_lines::{ImageMarks, ImageValidity, LineStyle, WorldLine};

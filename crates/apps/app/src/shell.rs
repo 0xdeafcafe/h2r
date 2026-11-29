@@ -3,6 +3,8 @@
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use timeline::host_clock::Instant as HostInstant;
+
 use gfx::GfxContext;
 use input::backend::keyboard::KeyboardMouse;
 use input::bindings::MouseButton;
@@ -144,9 +146,9 @@ struct Shell {
 /// Keep an expired or changed overlay dirty until a replacement presents.
 #[derive(Default)]
 struct EditorRedraw {
-    expires: Option<Instant>,
+    expires: Option<HostInstant>,
     changed: bool,
-    retry_at: Option<Instant>,
+    retry_at: Option<HostInstant>,
 }
 
 const EDITOR_REDRAW_RETRY: Duration = Duration::from_millis(100);
@@ -156,13 +158,13 @@ impl EditorRedraw {
         self.changed = true;
     }
 
-    fn presented(&mut self, expires: Option<Instant>) {
+    fn presented(&mut self, expires: Option<HostInstant>) {
         self.expires = expires;
         self.changed = false;
         self.retry_at = None;
     }
 
-    fn schedule(&mut self, now: Instant) -> (bool, Option<Instant>) {
+    fn schedule(&mut self, now: HostInstant) -> (bool, Option<HostInstant>) {
         if !self.changed && self.expires.is_none_or(|expires| now < expires) {
             return (false, self.expires);
         }
@@ -539,7 +541,7 @@ impl Shell {
             self.config.filter,
             wgpu::Color::BLACK,
         );
-        let now = Instant::now();
+        let now = HostInstant::now();
         let mut overlay_expires = None;
         let mut mark_status = MarkFrameStatus::Waiting;
         let probing = gfx::world_lines::probe::PRESENTED.armed();
@@ -1339,12 +1341,14 @@ impl ApplicationHandler<UserEvent> for Shell {
         // Above 30 fps, sample the latest guest or replay frame on the display grid.
         let mut wake = self.status.last + Duration::from_secs(1);
         if let Some(g) = &self.gpu {
-            let (redraw, next) = self.editor_redraw.schedule(Instant::now());
+            let host_now = HostInstant::now();
+            let (redraw, next) = self.editor_redraw.schedule(host_now);
             if redraw {
                 g.window.request_redraw();
             }
             if let Some(next) = next {
-                wake = wake.min(next);
+                // `wake` is on std's clock, the redraw deadline on the host's.
+                wake = wake.min(Instant::now() + next.saturating_duration_since(host_now));
             }
         }
         if let Some(theater) = &self.config.theater {
@@ -1407,6 +1411,7 @@ impl ApplicationHandler<UserEvent> for Shell {
 
 #[cfg(test)]
 mod editor_redraw_tests {
+    use super::HostInstant as Instant;
     use super::*;
 
     #[test]

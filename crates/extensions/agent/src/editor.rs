@@ -3,7 +3,9 @@
 
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+
+use timeline::host_clock::Instant;
 
 use agent_proto::editor::{
     FocusResult, LINK_TTL_MS, LinkParams, LinkResult, Mode, TEXT_MAX, TTL_MS_RANGE, method,

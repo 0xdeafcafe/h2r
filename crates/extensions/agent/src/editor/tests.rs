@@ -243,7 +243,8 @@ impl SceneRig {
     }
 
     fn advance(&self, ms: u64) {
-        *self.now.lock().unwrap() += Duration::from_millis(ms);
+        let mut now = self.now.lock().unwrap();
+        *now = *now + Duration::from_millis(ms);
     }
 }
 

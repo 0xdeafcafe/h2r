@@ -2,7 +2,7 @@
 #![cfg(feature = "gpu")]
 
 use std::sync::Arc;
-use std::time::Instant;
+use timeline::host_clock::Instant;
 
 use agent::editor::{EditorLink, MarkFrame};
 use agent_proto::editor::MarkStyle;

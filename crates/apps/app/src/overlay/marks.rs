@@ -1,6 +1,6 @@
 //! World-space lines and labels over the finished frame.
 use std::sync::Arc;
-use std::time::Instant;
+use timeline::host_clock::Instant;
 
 pub use gfx::world_lines::ImageSamples;
 use gfx::world_lines::{Fade, HudMark, LineStyle, Pulse, ShownMarks, TextLayout, WorldLine};

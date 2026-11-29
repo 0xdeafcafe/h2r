@@ -33,7 +33,7 @@ stop at its first file open or clock read.
 | `std::process::id` | compiles; panics | `content`, `sim-collision` |
 | `std::env::var` | compiles; always unset | `native-render` (`RenderOptions::from_env`: unset is the defaults), `host-dirs`; `gfx` takes `GfxOptions` from the caller |
 | `thread::spawn`, `thread::sleep`, `Condvar::wait` | compile; panic (`thread::Builder::spawn` answers an error) | `audio::mix_thread`, `native_render::frame_owner`, `frame_scene::mailbox` |
-| `Instant::now`, `SystemTime::now` | compile; panic | `frame_scene::display`, `input`, `audio::output`, `kernel::pacer`, `timeline`'s gauges; `timeline::now_ns` and `vfs::Timestamp::now` read cells the page's clock sets; the simulation reads `timeline::host_clock`, the page's clock there ([web-runtime.md](web-runtime.md), "The host clock") |
+| `Instant::now`, `SystemTime::now` | compile; panic | `frame_scene::display`, `input`, `audio::output`, `kernel::pacer`, `timeline`'s gauges; `timeline::now_ns` and `vfs::Timestamp::now` read cells the page's clock sets; the simulation and the world marks (`gfx::world_lines`, `agent::editor`) read `timeline::host_clock`, the page's clock there ([web-runtime.md](web-runtime.md), "The host clock") |
 | `Mutex`, atomics, `thread_local!`, `LazyLock` | work, one thread | everywhere |
 | `libc::mmap` and other `libc` items | do not exist: a build error unless gated | `runtime` (`Backing::Heap` off unix and Windows), `hostfault` (`Unsupported`), `vfs` (`cfg(unix)`) |
 | C sources (`zstd-sys`) | need a C compiler for wasm32: a build error here | `snapshot` (feature `zstd`, default on) |

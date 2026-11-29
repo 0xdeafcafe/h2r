@@ -13,7 +13,7 @@
 //! for a restart while the notice offers one.
 
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::Instant;
+use timeline::host_clock::Instant;
 
 pub mod marks;
 

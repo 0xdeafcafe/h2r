@@ -42,7 +42,7 @@
 
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::Instant;
+use timeline::host_clock::Instant;
 
 use guest_layout::GuestMemory;
 use superbounce::view::{self as geo, Geometry, Level, LineOfSight, SightCache};

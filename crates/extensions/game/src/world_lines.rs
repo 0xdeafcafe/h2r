@@ -97,7 +97,7 @@ pub fn add_marks_method(agent: &agent::Agent) {
         }
         Ok(marks_json(
             &gfx::world_lines::probe::PRESENTED,
-            std::time::Instant::now(),
+            Instant::now(),
         ))
     });
 }
@@ -105,7 +105,7 @@ pub fn add_marks_method(agent: &agent::Agent) {
 /// `render.marks`' answer from `probe` at `now`.
 fn marks_json(
     probe: &gfx::world_lines::probe::Probe,
-    now: std::time::Instant,
+    now: Instant,
 ) -> serde_json::Value {
     let (presents, armed) = probe.read();
     let presents: Vec<serde_json::Value> = presents
@@ -127,7 +127,7 @@ fn marks_json(
 #[cfg(test)]
 mod tests {
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-    use std::time::Instant;
+    use timeline::host_clock::Instant;
 
     use super::*;
 

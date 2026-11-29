@@ -33,7 +33,7 @@
 //! scanner and the mode's state give is read in one place, [`contract`].
 
 use std::sync::Mutex;
-use std::time::Instant;
+use timeline::host_clock::Instant;
 
 use guest_layout::GuestMemory;
 use gfx::world_lines::{Fade, Glow, LineStyle, Pulse};
