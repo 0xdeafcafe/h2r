@@ -54,6 +54,63 @@ impl Fx {
     pub(crate) fn faddp(&mut self) {
         ok(abi::arith(&mut self.0, arith_op::ADD | abi::ARITH_POP, 1, src_kind::ST, 0));
     }
+    /// `fadd dword`.
+    pub(crate) fn fadd(&mut self, v: f32) {
+        ok(abi::arith(&mut self.0, arith_op::ADD, 0, src_kind::F32, u64::from(v.to_bits())));
+    }
+    /// `fdiv dword`.
+    pub(crate) fn fdiv(&mut self, v: f32) {
+        ok(abi::arith(&mut self.0, arith_op::DIV, 0, src_kind::F32, u64::from(v.to_bits())));
+    }
+    /// `fadd st, st(i)`.
+    pub(crate) fn add_st(&mut self, i: u32) {
+        ok(abi::arith(&mut self.0, arith_op::ADD, 0, src_kind::ST, u64::from(i)));
+    }
+    /// `fsub st, st(i)`.
+    pub(crate) fn sub_st(&mut self, i: u32) {
+        ok(abi::arith(&mut self.0, arith_op::SUB, 0, src_kind::ST, u64::from(i)));
+    }
+    /// `fmulp st(1), st`.
+    pub(crate) fn fmulp(&mut self) {
+        ok(abi::arith(&mut self.0, arith_op::MUL | abi::ARITH_POP, 1, src_kind::ST, 0));
+    }
+    /// `fsubp st(1), st`: `st(1) - st`, popped once.
+    pub(crate) fn fsubp(&mut self) {
+        ok(abi::arith(&mut self.0, arith_op::SUB | abi::ARITH_POP, 1, src_kind::ST, 0));
+    }
+    /// `fdivp st(1), st`: `st(1) / st`, popped once.
+    pub(crate) fn fdivp(&mut self) {
+        ok(abi::arith(&mut self.0, arith_op::DIV | abi::ARITH_POP, 1, src_kind::ST, 0));
+    }
+    /// `fchs`.
+    pub(crate) fn fchs(&mut self) {
+        self.unary(unary_op::CHS);
+    }
+    /// `fld1`.
+    pub(crate) fn fld1(&mut self) {
+        ok(abi::ld_const(&mut self.0, 0));
+    }
+    /// `_CIacos` (`322bd8`) of the float `x`, left on the stack unrounded:
+    /// `atan2(sqrt((1 + x) * (1 - x)), x)` for `|x| < 1`, and 0 or pi at
+    /// plus or minus one. Outside `[-1, 1]` (a NaN too) the CRT answers its
+    /// domain error, which the typed system does not take.
+    pub(crate) fn acos(&mut self, x: f32) {
+        assert!(x.abs() <= 1.0, "unit_update: acos({x}) is a domain error, which is not modelled");
+        self.fld(x);
+        if x.abs() < 1.0 {
+            self.fld1();
+            self.add_st(1);
+            self.fld1();
+            self.sub_st(2);
+            self.fmulp();
+            self.fsqrt();
+            self.fxch(1);
+            self.fpatan();
+        } else {
+            self.fstp_st(0);
+            ok(abi::ld_const(&mut self.0, if x < 0.0 { 2 } else { 1 }));
+        }
+    }
     /// One unary step (`fsqrt`, `fsin`, `fpatan`, ...).
     pub(crate) fn unary(&mut self, op: u32) {
         ok(abi::unary(&mut self.0, op));

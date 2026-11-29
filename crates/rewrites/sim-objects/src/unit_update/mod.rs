@@ -19,6 +19,7 @@
 //! | `c58f0` | [`state`] | [`state`] |
 //! | `c49b0` | [`control`] | [`control`] |
 //! | `c60c0`, `cba50` | [`movement`], [`clamp`] | [`movement`], [`clamp`] |
+| `c7840`, `c7300`, `c75d0`, `c7750` | `aim` | `aim` |
 //!
 //! A system reaches everything outside the object table through a
 //! [`UnitHost`]: the stores the table does not hold (the players' team, the
@@ -31,16 +32,18 @@
 //! callout and never holds one across it.
 //!
 //! The movement `c60c0` is typed here too ([`movement`], with the clamp
-//! `cba50` in [`clamp`] and the x87 steps and the normalise `30bf0` in
-//! `fx`); its guest callees (the aim update `c7840`, the world turn
-//! `11f0d0`, the unit's frame, the matrix, the angle and the projection)
-//! are host callouts. A callee a host does not know panics by name.
+//! `cba50` in [`clamp`], the aim update `c7840` and its callees `c7300`,
+//! `c75d0` and `c7750` in [`aim`], and the x87 steps and the normalise
+//! `30bf0` in `fx`); its guest callees (the world turn `11f0d0`, the
+//! unit's frame, the matrix, the angle and the projection) are host
+//! callouts. A callee a host does not know panics by name.
 
 use guest_layout::Datum;
 
 use crate::table::ObjectTable;
 use crate::ObjectRecord;
 
+pub(crate) mod aim;
 pub mod camo;
 pub mod clamp;
 pub mod control;
@@ -76,6 +79,28 @@ pub struct IdleLines {
     pub count: i32,
     pub begin: u32,
     pub end: u32,
+}
+
+/// The image's constants of the aim update (`c7840`, `c7300`, `c75d0`,
+/// `c7750`): the turn (`[0x43f17c]`), the span that wraps a yaw
+/// (`[0x45ddfc]`), one and minus one (`[0x45dbc0]`, `[0x45dbcc]`), the
+/// epsilon (`[0x45dbdc]`), the bounds that fold a yaw difference
+/// (`[0x45dddc]`, `[0x45df50]`), the half and the two the profiles scale
+/// by (`[0x45dbbc]`, `[0x45dc0c]`), the quadratic's factor (`[0x45dc10]`)
+/// and the length under which an axis has nothing to walk (`[0x45dc70]`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct AimConstants {
+    pub tau: f32,
+    pub wrap_span: f32,
+    pub one: f32,
+    pub neg_one: f32,
+    pub small: f32,
+    pub hi: f32,
+    pub lo: f32,
+    pub half: f32,
+    pub two: f32,
+    pub c10: f32,
+    pub tiny: f32,
 }
 
 /// What the unit systems need beyond the object table: reads of stores the
@@ -292,12 +317,6 @@ pub trait UnitHost {
     async fn turn(&mut self, _unit: Datum, _look: bool, _tick: f32, _yaw: f32, _pitch: f32) {
         panic!("unit_update: this host does not answer 11f0d0")
     }
-    /// `c7840`: turns the unit's aim (or look) toward its desired one in
-    /// the frame `frame`, at the tick and the two rates, with the unit's
-    /// limits record; leaves its velocity.
-    async fn aim_update(&mut self, _unit: Datum, _look: bool, _frame: [f32; 13], _tick: f32, _yaw: f32, _pitch: f32) {
-        panic!("unit_update: this host does not answer c7840")
-    }
     /// `11ce20(&a, &b) -> xmm0`: the angle between two vectors.
     async fn angle(&mut self, _a: [f32; 3], _b: [f32; 3]) -> f32 {
         panic!("unit_update: this host does not answer 11ce20")
@@ -305,6 +324,10 @@ pub trait UnitHost {
     /// `1201a0(&v, axis)`: the vector projected in place.
     async fn project(&mut self, _v: [f32; 3]) -> [f32; 3] {
         panic!("unit_update: this host does not answer 1201a0")
+    }
+    /// The image's constants of the aim update `c7840` and its callees.
+    fn aim_constants(&self) -> AimConstants {
+        panic!("unit_update: this host does not answer the aim update's constants")
     }
     /// `bba20(unit)`: wakes the unit for the post walk.
     async fn wake_for_post(&mut self, _unit: Datum) {

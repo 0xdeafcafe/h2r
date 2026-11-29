@@ -9,22 +9,23 @@
 //! components moved by `small` or more the unit is woken for the post walk
 //! (`bba20`) and the answer is 1.
 //!
-//! The aim update `c7840` and the turn `11f0d0` stay guest functions, the
-//! host's callouts ([`UnitHost::aim_update`], [`UnitHost::turn`]), as do the
+//! The aim update `c7840` is typed ([`super::aim`]); the turn `11f0d0` stays
+//! a guest function, the host's callout ([`UnitHost::turn`]), as do the
 //! frame, the angle and the projection the fractions take.
 
 use guest_layout::Datum;
 
-use super::clamp::{clamp, left_of, limits_at, rebase};
+use super::clamp::{body_f32, clamp, left_of, limits_at, rebase};
 use super::fx::{Fx, jbe};
+use super::aim::{AimIn, aim_update};
 use super::{UnitHost, rec, rec_mut};
 use crate::{ObjectCore, ObjectRecord, UnitPart};
 
 /// Body offsets of the movement's own words: the velocities the clamp and
 /// the turns leave, the aim fractions' bytes, and the byte that scales the
 /// rates.
-const AIM_VELOCITY: usize = 0x174;
-const LOOK_VELOCITY: usize = 0x198;
+pub(super) const AIM_VELOCITY: usize = 0x174;
+pub(super) const LOOK_VELOCITY: usize = 0x198;
 const SCALE_BYTE: usize = 0x1bc;
 const YAW_BYTE: usize = 0x243;
 const PITCH_BYTE: usize = 0x1f8;
@@ -34,7 +35,7 @@ const DAMAGED: u16 = 1 << 2;
 
 /// Sets the three floats at body offset `at`; outside the body is a named
 /// panic.
-fn set_vec(r: &mut ObjectRecord, at: usize, v: [f32; 3]) {
+pub(super) fn set_vec(r: &mut ObjectRecord, at: usize, v: [f32; 3]) {
     let len = r.body.len();
     let slot = r
         .body
@@ -93,6 +94,38 @@ fn component_moved(before: f32, now: f32, small: f32) -> bool {
     jbe(x.fcomip(1))
 }
 
+/// The aim update `c7840` over the unit's own vectors: the aim (or the
+/// look) turns toward its desired one in `frame`, and its velocity is set.
+fn aim<H: UnitHost>(h: &mut H, unit: Datum, look: bool, frame: [f32; 13], tick: f32, yaw: f32, pitch: f32) {
+    let u = unit.raw();
+    let (desired, current, velocity, first) = if look {
+        (UnitPart::DESIRED_LOOK, UnitPart::LOOK, LOOK_VELOCITY, 0x14)
+    } else {
+        (UnitPart::DESIRED_AIM, UnitPart::AIM, AIM_VELOCITY, 4)
+    };
+    let (input, constants) = {
+        let r = rec(h.table(), "aim", u);
+        let at = limits_at(r, "aim") + first;
+        let at_v = |o: usize| body_f32(r, "aim", velocity as i64 + o as i64);
+        let input = AimIn {
+            desired: r.unit_field(desired),
+            current: r.unit_field(current),
+            velocity: [at_v(0), at_v(4), at_v(8)],
+            frame,
+            limits: [0, 4, 8, 12].map(|k| body_f32(r, "aim", at + k)),
+            tick,
+            rate_a: yaw,
+            rate_b: pitch,
+            zero: h.vector_a4(),
+        };
+        (input, h.aim_constants())
+    };
+    let out = aim_update(&constants, &input);
+    let r = rec_mut(h.table_mut(), "aim", u);
+    r.set_unit_field(current, out.aim);
+    set_vec(r, velocity, out.velocity);
+}
+
 /// The unit's movement. Answers whether the unit moved enough to be woken
 /// for the post walk.
 pub async fn movement<H: UnitHost>(h: &mut H, unit: Datum) -> bool {
@@ -122,7 +155,7 @@ pub async fn movement<H: UnitHost>(h: &mut H, unit: Datum) -> bool {
         if armed(rec(h.table(), "movement", u), limits, 5) {
             let (forward, up) = h.unit_frame(unit).await;
             let m = frame_of(forward, left_of(up, forward), up, h.vector_88());
-            h.aim_update(unit, false, m, tick, yaw_rate, pitch_rate).await;
+            aim(h, unit, false, m, tick, yaw_rate, pitch_rate);
         } else {
             h.turn(unit, false, tick, yaw_rate, pitch_rate).await;
         }
@@ -172,7 +205,7 @@ pub async fn movement<H: UnitHost>(h: &mut H, unit: Datum) -> bool {
             let (_, up) = h.unit_frame(unit).await;
             let aim = rec(h.table(), "movement", u).unit_field(UnitPart::AIM);
             let m = frame_of(aim, left_of(up, aim), rebase(up, aim), h.vector_88());
-            h.aim_update(unit, true, m, tick, look_yaw, look_pitch).await;
+            aim(h, unit, true, m, tick, look_yaw, look_pitch);
         } else {
             h.turn(unit, true, tick, look_yaw, look_pitch).await;
         }

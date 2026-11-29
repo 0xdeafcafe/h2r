@@ -22,7 +22,6 @@
 //! | `1420f0` | `eax` up, `ecx` forward, `edx` matrix out, `esi` the constant vector | |
 //! | `11d000` | `eax` out, `ecx` forward | |
 //! | `11f0d0` | `esi` aim, `edi` desired, `ebx` velocity, stack: tick, yaw rate, pitch rate | |
-//! | `c7840` | `eax` desired, `edi` aim, `esi` frame, stack: tick, velocity, limits, yaw rate, pitch rate | |
 //! | `11ce20` | `ecx`, `edx` the vectors | `xmm0` the angle |
 //! | `1201a0` | `eax` the vector, `ecx` the axis | the vector in place |
 //! | `bba20` | `eax` unit | |
@@ -82,7 +81,16 @@ const UNIT_FRAME: u32 = 0x000b_9fc0;
 const FRAME_MATRIX: u32 = 0x0014_20f0;
 const PERPENDICULAR: u32 = 0x0011_d000;
 const TURN: u32 = 0x0011_f0d0;
-const AIM_UPDATE: u32 = 0x000c_7840;
+const AIM_TAU: u32 = 0x0043_f17c;
+const AIM_WRAP_SPAN: u32 = 0x0045_ddfc;
+const AIM_ONE: u32 = 0x0045_dbc0;
+const AIM_NEG_ONE: u32 = 0x0045_dbcc;
+const AIM_HI: u32 = 0x0045_dddc;
+const AIM_LO: u32 = 0x0045_df50;
+const AIM_HALF: u32 = 0x0045_dbbc;
+const AIM_TWO: u32 = 0x0045_dc0c;
+const AIM_C10: u32 = 0x0045_dc10;
+const AIM_TINY: u32 = 0x0045_dc70;
 const ANGLE: u32 = 0x0011_ce20;
 const PROJECT: u32 = 0x0012_01a0;
 const WAKE_FOR_POST: u32 = 0x000b_ba20;
@@ -676,28 +684,20 @@ impl UnitHost for UnitCalls {
             .args([tick.to_bits(), yaw.to_bits(), pitch.to_bits()]);
         self.callout("unit turn 11f0d0", g).await;
     }
-    async fn aim_update(&mut self, unit: Datum, look: bool, frame: [f32; 13], tick: f32, yaw: f32, pitch: f32) {
-        let body = self.body(unit);
-        let (desired, current, velocity, limits) =
-            if look { (0x180, 0x18c, 0x198, 0x14) } else { (0x15c, 0x168, 0x174, 4) };
-        // The limits record is the body's own, at the offset its word names.
-        let record = i32::from(self.u16_at(body.wrapping_add(0x33e)) as i16) as u32;
-        let s = Scratch::new(&self.cx, 0x40);
-        self.put(s.at(0), &frame);
-        let g = s.below(
-            GuestCall::new(AIM_UPDATE)
-                .eax(body.wrapping_add(desired))
-                .edi(body.wrapping_add(current))
-                .esi(s.at(0))
-                .args([
-                    tick.to_bits(),
-                    body.wrapping_add(velocity),
-                    body.wrapping_add(record).wrapping_add(limits),
-                    yaw.to_bits(),
-                    pitch.to_bits(),
-                ]),
-        );
-        self.callout("unit aim update c7840", g).await;
+    fn aim_constants(&self) -> unit_update::AimConstants {
+        unit_update::AimConstants {
+            tau: self.f32_at(AIM_TAU),
+            wrap_span: self.f32_at(AIM_WRAP_SPAN),
+            one: self.f32_at(AIM_ONE),
+            neg_one: self.f32_at(AIM_NEG_ONE),
+            small: self.f32_at(SMALL),
+            hi: self.f32_at(AIM_HI),
+            lo: self.f32_at(AIM_LO),
+            half: self.f32_at(AIM_HALF),
+            two: self.f32_at(AIM_TWO),
+            c10: self.f32_at(AIM_C10),
+            tiny: self.f32_at(AIM_TINY),
+        }
     }
     async fn angle(&mut self, a: [f32; 3], b: [f32; 3]) -> f32 {
         let s = Scratch::new(&self.cx, 32);

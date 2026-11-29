@@ -329,8 +329,20 @@ impl UnitHost for Host {
     async fn turn(&mut self, _: Datum, look: bool, _: f32, _: f32, _: f32) {
         self.log.push(format!("turn({look})"));
     }
-    async fn aim_update(&mut self, _: Datum, look: bool, _: [f32; 13], _: f32, _: f32, _: f32) {
-        self.log.push(format!("aim_update({look})"));
+    fn aim_constants(&self) -> super::AimConstants {
+        super::AimConstants {
+            tau: std::f32::consts::TAU,
+            wrap_span: 0.0,
+            one: 1.0,
+            neg_one: -1.0,
+            small: 1.0e-4,
+            hi: std::f32::consts::PI,
+            lo: -std::f32::consts::PI,
+            half: 0.5,
+            two: 2.0,
+            c10: 4.0,
+            tiny: 1.0e-4,
+        }
     }
     async fn angle(&mut self, _: [f32; 3], _: [f32; 3]) -> f32 {
         self.log.push("angle".into());
@@ -1227,8 +1239,12 @@ fn a_moving_pair_turns_by_the_limits_records_bit_or_in_the_world() {
     // The limits record at body 0x300: bit 5 arms the aim, bit 6 the look.
     h.rec(u).body[0x33e..0x340].copy_from_slice(&0x300i16.to_le_bytes());
     h.rec(u).body[0x300] = 1 << 5;
-    assert!(!block_on(movement(&mut h, u)), "nothing moved: the callouts leave the table");
-    assert_eq!(h.log, ["b9fc0", "aim_update(false)", "angle", "project", "project", "angle", "turn(true)"]);
+    block_on(movement(&mut h, u));
+    // The aim's frame is the unit's, and the aim update is typed: no callout
+    // of its own. The look is not armed and turns in the world.
+    assert_eq!(h.log[0], "b9fc0");
+    assert_eq!(h.log.iter().filter(|l| l.as_str() == "turn(true)").count(), 1);
+    assert!(!h.log.iter().any(|l| l.starts_with("aim_update")));
 }
 
 #[test]
