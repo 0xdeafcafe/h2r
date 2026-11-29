@@ -10,7 +10,7 @@ use runtime::{CpuAbi, GuestFault};
 
 pub mod arm;
 pub(crate) mod shot;
-pub use shot::{SHOT_ENTRY, SHOT_SITES, shot};
+pub use shot::{SHOT_ENTRY, SHOT_SITES, object_position, shot};
 
 pub const GUEST_CALLS: &[u32] = &[TRACKING, ZOOM, ACQUISITION];
 

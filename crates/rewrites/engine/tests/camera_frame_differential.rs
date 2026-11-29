@@ -107,13 +107,6 @@ fn service(
             }
             vec![state, user, dt]
         }
-        0x172520 => {
-            let mut args = vec![call.eax];
-            args.extend((0..0x2b).map(|i| m.u32(call.eax + 4 * i).unwrap()));
-            // A validator write must remain even on a subsequent submission.
-            m.set_u32(call.eax + 8, 0x12345678).unwrap();
-            args
-        }
         0x16f570 => {
             let user = call.args[0];
             assert_eq!(m.u8(OBSERVER + user * OBSERVER_STRIDE + 0xb4).unwrap(), 1);
@@ -227,8 +220,12 @@ fn differential(point: u32, run: fn(Cx) -> EntryFuture) {
             match lifted::code::step(&mut code, &mut cpu, &mut original).unwrap() {
                 // The port owns these leaves too, so the original executes
                 // their arithmetic and stores before returning to the frame.
+                // The command validator `0x172520` is Rust too (sim_players::
+                // seats::command), so its original runs with its leaves.
                 Flow::Call {
-                    target: 0x16f190 | 0x14a280,
+                    target:
+                        0x16f190 | 0x14a280 | 0x172520 | 0x1724a0 | 0xa74c0 | 0xa7570 | 0xa0190
+                        | 0xa0200 | 0x172350 | 0x172420 | 0x1723e0 | 0x172460 | 0x16f460,
                     ..
                 } => {}
                 Flow::Call {

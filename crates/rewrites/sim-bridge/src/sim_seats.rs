@@ -18,9 +18,9 @@
 //! controller's device read is the kernel `engine::sim_seats::device`,
 //! laid down by the control update's body; the bodies' leaf callees run
 //! through their arms (`engine::sim_seats::leaf`), reset at map load
-//! ([`DEVICE_RESET`]). The phantom seats' action builder stays in the
-//! generated code (the bodies decline it); the phantom executor runs it
-//! in Rust.
+//! ([`DEVICE_RESET`]). The local action builder `0x186ab0` and its
+//! interaction search are entries too, so the live game builds a seat's
+//! action in Rust, as the phantom executor does.
 
 use hooks::Builder;
 use engine::sim_seats::{self, camera::frame};

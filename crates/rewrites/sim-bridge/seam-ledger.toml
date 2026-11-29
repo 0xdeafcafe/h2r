@@ -46,14 +46,20 @@
 #
 # The seats' rows 26 to 29 are `World` rows (slice S1b): the screen shake and
 # the countdown requests declare no callee; the HUD, row 28, declares four
-# (`engine::players_phases::hud`) and first person, row 26, 10 that touch
+# (`engine::players_phases::hud`) and first person, row 26, 27 that touch
 # stores (`engine::players_phases::row`; its CRT `fmod` is Rust,
-# `sim_players::seats::crt`), each reading the players and the objects and writing the players and the
-# seats: 14 lines in each of the three. The checkpoint save's EVERY adds
-# the fifteenth seats line. The manager action lookup 0x1db170,
+# `sim_players::seats::crt`, and so are the slot events `166992`, `16e5e0` and
+# `1776e0` (`engine::players_phases::events`) and the pose `0x16760c`
+# (`engine::players_phases::pose`)). Seventeen read the players and the objects and
+# write the players and the seats (the events declare the sound stop, the state
+# entry start and link delete and nine tag predictions); the pose's nine
+# animation evaluators and matrix builders read and write the players'
+# first-person block only, and its reload frame `0x100b40` reads the objects
+# and the players: 18 lines in the objects, 27 in the players and 17 in the
+# seats from this row, the rest from others. The checkpoint save's EVERY adds a seats line.
+# The manager action lookup 0x1db170,
 # cache requests 0x1236f0 and 0x1237e0, and consumers called by the event
-# dispatcher are nested calls. The dispatcher 0x1c7450 itself is one of
-# row 26's declared callees.
+# dispatcher (Rust, `engine::animation_manager::dispatch_events`) are nested calls.
 
 [port_rows]
 rng = 2
@@ -88,11 +94,11 @@ input = 0
 seats = 0
 
 [callout_rows]
-rng = 18
-objects = 49
+rng = 19
+objects = 60
 physics = 1
 anim = 1
-players = 37
+players = 55
 sound = 2
 effects = 5
 ai = 3
@@ -101,4 +107,4 @@ ext = 3
 lights = 3
 game = 21
 input = 2
-seats = 15
+seats = 23
