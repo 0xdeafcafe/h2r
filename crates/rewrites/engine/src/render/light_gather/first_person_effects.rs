@@ -1,6 +1,9 @@
-//! The first-person effects: `0x00174220` with its argument 1, the call
-//! `0x0003fdf0` makes after its prologue and before its record loop
-//! (`0x0003fe43`; docs/graphics/native-objects.md, "First person").
+//! The effects' per-view update: `0x00174220` with its argument 1 (the
+//! first-person effects, the call `0x0003fdf0` makes after its prologue and
+//! before its record loop, `0x0003fe43`; docs/graphics/native-objects.md,
+//! "First person") or 0 (the main view's, from the visibility pass
+//! `0x00040e90` at `0x00040f2a`, after `0x00176bb0`; [`run_view`],
+//! docs/graphics/native-particles.md, "The per-view update").
 //!
 //! `0x00174220` walks the particle systems (`[0x00510c74]`, a data array
 //! of `0x54`-byte systems) in index order and, for each one it selects,
@@ -34,9 +37,23 @@ pub const ENTRY: u32 = 0x0017_4220;
 pub const VIEW_UPDATE: u32 = 0x0017_4420;
 /// A system's definition, `0x001751d0` (ECX the system).
 pub const DEFINITION: u32 = 0x0017_51d0;
+/// The effects' per-frame update before the systems' (`0x00176bb0`, no
+/// arguments): each effect that is in play and not culled, stopped or
+/// ended takes `0x00179880` and `0x00179e80`.
+pub const EFFECTS_PREPARE: u32 = 0x0017_6bb0;
+/// The same pass in game mode 3, the main menu (`0x00176cb0`): the
+/// director's effects update their systems from it, and `0x00174220` is
+/// not called.
+pub const EFFECTS_PREPARE_KIND_3: u32 = 0x0017_6cb0;
+/// The owner's unit test (`0x0017afd0`, EAX the effect, stack the user,
+/// `ret 4`): reads only.
+pub const UNIT_TEST: u32 = 0x0017_afd0;
+/// The game globals pointer (`GAME_GLOBALS`), whose `+8` is the game
+/// mode (1 campaign, 3 main menu).
+pub const GAME_GLOBALS: u32 = 0x004e_6948;
 
 /// Image entries this module calls.
-pub const GUEST_CALLS: &[u32] = &[DEFINITION, VIEW_UPDATE];
+pub const GUEST_CALLS: &[u32] = &[DEFINITION, VIEW_UPDATE, EFFECTS_PREPARE, EFFECTS_PREPARE_KIND_3, UNIT_TEST];
 
 /// The particle systems' data array.
 pub const SYSTEMS: u32 = 0x0051_0c74;
@@ -152,11 +169,56 @@ fn first_person_camera(m: &dyn GuestMemory, user: u32) -> Result<bool> {
     Ok(m.u32(camera + 0xc)? == FIRST_PERSON_CAMERA && m.f32(camera + 4)? == m.f32(FIRST_PERSON_ZERO)?)
 }
 
-/// What `0x00174220` with argument 1 does for the system with `handle`
-/// at `system` and definition `definition` (`0x00174260`..`0x001743be`):
-/// the update's four arguments when it calls it, else `None`. `esp` is
-/// the cut's entry `ESP`, where the selection bytes' upper bytes are.
-pub fn select(m: &dyn GuestMemory, handle: u32, system: u32, definition: u32, esp: u32) -> Result<Option<[u32; 4]>> {
+/// A system's effect's owner (`+0x58` of the effect at `system + 0x18`), -1
+/// with no effect.
+fn owner(m: &dyn GuestMemory, system: u32) -> Result<u32> {
+    let effect = m.u32(system + 0x18)?;
+    if effect == u32::MAX {
+        return Ok(u32::MAX);
+    }
+    let data = m.u32(m.u32(EFFECTS)? + 0x44)?;
+    Ok(m.u32(data.wrapping_add((effect & 0xffff) * EFFECT).wrapping_add(0x58))?)
+}
+
+/// Whether the system is the current user's in first person (`[esp+0x18]`
+/// at `0x00174353`): its effect's owner is the user, whose camera is the
+/// first-person one.
+fn first_person_owned(m: &dyn GuestMemory, system: u32) -> Result<bool> {
+    let owner = owner(m, system)?;
+    let user = m.u32(USER)?;
+    Ok(owner != u32::MAX && user == owner && user != u32::MAX && first_person_camera(m, user)?)
+}
+
+/// The owner's unit test the selection asks for `system` (`0x0017afd0`,
+/// `0x00174332`..`0x0017433f`): `(effect, user)` when argument 0 meets a
+/// system that is not the user's first-person one under a first-person
+/// camera, so that the answer decides whether the update is skipped
+/// (`0x001743a2`). `None`: the guest makes no such test, or its answer
+/// decides nothing.
+pub fn unit_ask(m: &dyn GuestMemory, system: u32, argument: u32) -> Result<Option<(u32, u32)>> {
+    let effect = m.u32(system + 0x18)?;
+    let user = m.u32(USER)?;
+    if argument as u8 != 0 || effect == u32::MAX || user == u32::MAX || !first_person_camera(m, user)? {
+        return Ok(None);
+    }
+    Ok((!first_person_owned(m, system)?).then_some((effect, user)))
+}
+
+/// What `0x00174220` with `argument` (1 the first person's, 0 the world's)
+/// does for the system with `handle` at `system` and definition
+/// `definition` (`0x00174260`..`0x001743be`): the update's four arguments
+/// when it calls it, else `None`. `esp` is the cut's entry `ESP`, where
+/// the selection bytes' upper bytes are; `unit` the answer of [`unit_ask`]
+/// when it asked, else false.
+pub fn select(
+    m: &dyn GuestMemory,
+    handle: u32,
+    system: u32,
+    definition: u32,
+    esp: u32,
+    argument: u32,
+    unit: bool,
+) -> Result<Option<[u32; 4]>> {
     let cluster = m.u16(system + 0x20)? as i16 as i32;
     if cluster == -1 {
         return Ok(None);
@@ -170,30 +232,25 @@ pub fn select(m: &dyn GuestMemory, handle: u32, system: u32, definition: u32, es
     if m.u32(system + 0x4c)? != u32::MAX || m.u32(system + 0x30)? == u32::MAX {
         return Ok(None);
     }
-    let effect = m.u32(system + 0x18)?;
-    let owner = if effect == u32::MAX {
-        u32::MAX
-    } else {
-        let data = m.u32(m.u32(EFFECTS)? + 0x44)?;
-        m.u32(data.wrapping_add((effect & 0xffff) * EFFECT).wrapping_add(0x58))?
-    };
     let user = m.u32(USER)?;
-    let first_person = user != u32::MAX && first_person_camera(m, user)?;
-    // `[esp+0x18]`: the owner is the user, in first person. With
-    // argument 1 only such a system is updated.
-    if !(owner != u32::MAX && user == owner && first_person) {
+    // `[esp+0x18]`: the owner is the user, in first person.
+    let first = first_person_owned(m, system)?;
+    // `al`: the selection matches the argument.
+    let mut take = u8::from(first) == argument as u8;
+    let mut flag = false;
+    if first {
+        if user != u32::MAX && m.u16(m.u32(USERS)?.wrapping_add(user.wrapping_mul(0x94)).wrapping_add(0x42))? != 0xffff {
+            take = (m.u8(definition + 0x16)? >> 6) & 1 != 0;
+        }
+        flag = m.u16(definition + 0xc)? != 0;
+    } else if unit && m.u16(definition + 0x12)? == 2 {
         return Ok(None);
     }
-    let mut drawn = true;
-    if user != u32::MAX && m.u16(m.u32(USERS)?.wrapping_add(user.wrapping_mul(0x94)).wrapping_add(0x42))? != 0xffff {
-        drawn = (m.u8(definition + 0x16)? >> 6) & 1 != 0;
-    }
-    if !drawn {
+    if !take {
         return Ok(None);
     }
-    let flag = u32::from(m.u16(definition + 0xc)? != 0);
     let high = |slot: u32| -> Result<u32> { Ok(m.u32(esp.wrapping_sub(slot))? & !0xff) };
-    Ok(Some([handle, high(FIRST_PERSON_SLOT)? | 1, high(FLAG_SLOT)? | flag, 0]))
+    Ok(Some([handle, high(FIRST_PERSON_SLOT)? | u32::from(first), high(FLAG_SLOT)? | u32::from(flag), 0]))
 }
 
 /// `0x00174220` with argument 1, from the cut of `0x0003fdf0` entered at
@@ -201,6 +258,12 @@ pub fn select(m: &dyn GuestMemory, handle: u32, system: u32, definition: u32, es
 /// guest makes it. Answers the updates made, or why the walk stopped (a
 /// read that faults, or a definition the guest reads near 0).
 pub async fn run(cx: &Cx, esp: u32) -> std::result::Result<u32, Stop> {
+    run_view(cx, esp, 1).await
+}
+
+/// `0x00174220` with `argument`: 1 the first-person effects, 0 the main
+/// view's (the guest's `0x00040f2a`). See [`run`].
+pub async fn run_view(cx: &Cx, esp: u32, argument: u32) -> std::result::Result<u32, Stop> {
     let mut from = 0;
     let mut made = 0;
     loop {
@@ -215,12 +278,32 @@ pub async fn run(cx: &Cx, esp: u32) -> std::result::Result<u32, Stop> {
         if definition == 0 {
             return Err(Stop::Refused(Refusal::Unsupported));
         }
-        if let Some(args) = cx.read(|m| select(m, handle, system, definition, esp))? {
+        let unit = match cx.read(|m| unit_ask(m, system, argument))? {
+            Some((effect, user)) => {
+                cx.call(GuestCall::new(UNIT_TEST).eax(effect).args([user]).reserve(RESERVE)).await?.eax as u8 != 0
+            }
+            None => false,
+        };
+        if let Some(args) = cx.read(|m| select(m, handle, system, definition, esp, argument, unit))? {
             cx.call(GuestCall::new(VIEW_UPDATE).args(args).reserve(RESERVE)).await?;
             made += 1;
         }
         from = index + 1;
     }
+}
+
+/// The main view's effects (`0x00040f18`..`0x00040f2a` of the visibility
+/// pass): game mode 3 updates through `0x00176cb0` alone, any other
+/// through `0x00176bb0` and then [`run_view`] with argument 0. Answers
+/// the system updates made.
+pub async fn main_view(cx: &Cx, esp: u32) -> std::result::Result<u32, Stop> {
+    let mode = cx.read(|m| -> Result<u32> { Ok(m.u32(m.u32(GAME_GLOBALS)? + 8)?) })?;
+    if mode == 3 {
+        cx.call(GuestCall::new(EFFECTS_PREPARE_KIND_3).reserve(RESERVE)).await?;
+        return Ok(0);
+    }
+    cx.call(GuestCall::new(EFFECTS_PREPARE).reserve(RESERVE)).await?;
+    run_view(cx, esp, 0).await
 }
 
 /// Why [`run`] stopped before the last system.
@@ -342,5 +425,87 @@ mod tests {
         assert_eq!(run.result, Ok(Ret::new(2, 4)));
         assert_eq!(run.calls.iter().filter(|c| c.target == DEFINITION).count(), 3);
         assert_eq!(run.calls[0].ecx, Some(DATA));
+    }
+
+    fn main_body(cx: Cx) -> EntryFuture {
+        Box::pin(async move {
+            let esp = cx.entry().esp;
+            let made = main_view(&cx, esp).await.map_err(|e| match e {
+                Stop::Entry(e) => e,
+                Stop::Refused(_) => EntryError::Stalled,
+            })?;
+            Ok(Ret::new(made, 4))
+        })
+    }
+
+    fn world_body(cx: Cx) -> EntryFuture {
+        Box::pin(async move {
+            let esp = cx.entry().esp;
+            let made = run_view(&cx, esp, 0).await.map_err(|e| match e {
+                Stop::Entry(e) => e,
+                Stop::Refused(_) => EntryError::Stalled,
+            })?;
+            Ok(Ret::new(made, 4))
+        })
+    }
+
+    const VIS: u32 = 0x0068_0000;
+
+    fn with_mode(mut g: FakeGuest, mode: u32) -> FakeGuest {
+        g.put_u32(GAME_GLOBALS, VIS).put_u32(VIS + 8, mode);
+        g
+    }
+
+    #[test]
+    fn the_world_updates_the_systems_the_users_first_person_does_not() {
+        let regs = Regs { esp: STACK, ..Default::default() };
+        let run = entry::testing::run(&world_body, guest(), regs, |_, _| Regs::default());
+        assert_eq!(run.result, Ok(Ret::new(1, 4)));
+        let updates: Vec<_> = run.calls.iter().filter(|c| c.target == VIEW_UPDATE).map(|c| c.args.clone()).collect();
+        // System 1, owned by another: argument 0, flag 0.
+        assert_eq!(updates, [vec![0x0011_0001, 0xaabb_cc00, 0x1122_3300, 0]]);
+    }
+
+    #[test]
+    fn the_owners_unit_test_decides_a_definition_of_kind_two() {
+        let mut g = guest();
+        g.put_u16(DEFS + 0x12, 2);
+        let regs = Regs { esp: STACK, ..Default::default() };
+        let skipped = entry::testing::run(&world_body, g.clone(), regs, |c, _| Regs {
+            eax: u32::from(c.target == UNIT_TEST),
+            ..Default::default()
+        });
+        assert_eq!(skipped.result, Ok(Ret::new(0, 4)));
+        let unit: Vec<_> = skipped.calls.iter().filter(|c| c.target == UNIT_TEST).collect();
+        assert_eq!((unit.len(), unit[0].eax, unit[0].args.clone()), (1, Some(1), vec![0]));
+        let kept = entry::testing::run(&world_body, g, regs, |_, _| Regs::default());
+        assert_eq!(kept.result, Ok(Ret::new(1, 4)));
+    }
+
+    #[test]
+    fn a_third_person_camera_asks_no_unit_and_updates_every_system() {
+        let mut g = guest();
+        g.put_u32(CAMERAS + 0xc, 0x0023_cbb0);
+        let run = entry::testing::run(&world_body, g, Regs { esp: STACK, ..Default::default() }, |_, _| Regs::default());
+        assert_eq!(run.result, Ok(Ret::new(3, 4)));
+        assert!(run.calls.iter().all(|c| c.target != UNIT_TEST));
+    }
+
+    #[test]
+    fn the_main_views_effects_prepare_then_update() {
+        let regs = Regs { esp: STACK, ..Default::default() };
+        let run = entry::testing::run(&main_body, with_mode(guest(), 0), regs, |_, _| Regs::default());
+        assert_eq!(run.result, Ok(Ret::new(1, 4)));
+        assert_eq!(run.calls[0].target, EFFECTS_PREPARE);
+        assert_eq!(run.calls.iter().filter(|c| c.target == VIEW_UPDATE).count(), 1);
+    }
+
+    #[test]
+    fn mode_three_prepares_through_the_directors_pass_alone() {
+        let regs = Regs { esp: STACK, ..Default::default() };
+        let run = entry::testing::run(&main_body, with_mode(guest(), 3), regs, |_, _| Regs::default());
+        assert_eq!(run.result, Ok(Ret::new(0, 4)));
+        let targets: Vec<_> = run.calls.iter().map(|c| c.target).collect();
+        assert_eq!(targets, [EFFECTS_PREPARE_KIND_3]);
     }
 }

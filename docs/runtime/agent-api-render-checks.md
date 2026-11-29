@@ -307,7 +307,13 @@ h2 agent render.parity '{"arm": true}'
   the parts it took), `scene_post_views`, `scene_post_colour`,
   `scene_post_effects` and `scene_post_unplaced` (post calls whose words
   did not read, and colour passes or screen effects with no post call of
-  their view; slice 5), and from `d3d::scene_stage`
+  their view; slice 5), `scene_effect_views`, `scene_effect_system_updates`
+  and `scene_effect_stopped` (the main view's effects update: views run,
+  particle systems given their per-view update, views that stopped at a
+  system they do not read; a running game with particles in view has the
+  second above zero, and `layer_plan_15_particle_walk_taken` follows it;
+  [native-particles.md](../graphics/native-particles.md), "The per-view
+  update"), and from `d3d::scene_stage`
   `scene_stages_<stage>`, the scene stages queued to the render thread,
   and `scene_dropped_<stage>`, those it could not record after the guest
   skipped their items, for `world` and `objects` (framescene.md, slice

@@ -342,6 +342,23 @@ z: the `View`'s `w_row` and `depth` (full scale, clip range, floor and
 clamp flags) give each fragment the depth the guest's programs store
 (`fs_w` and its program variants, [R2's particle mirror](retire-d3d-r2.md#r2s-particle-mirror)).
 
+#### The per-view update
+
+The walk is reached from a system's per-view update `0x00174420`, which
+the guest's visibility pass `0x00040e90` makes for the main view
+(`0x00040f18`..`0x00040f2a`): `0x00176bb0` (each effect in play and not
+culled, stopped or ended takes `0x00179880` and `0x00179e80`), then
+`0x00174220(0)`, which updates each selected system. In game mode 3 (the
+main menu, `[[0x004e6948] + 8]`) it is `0x00176cb0` alone. The native views
+do not run that pass, so `one_frame` makes the step itself after the view's
+clusters are marked (`one_frame::effects::update`,
+`first_person_effects::main_view`): the two prepares are guest calls, and
+the selection of `0x00174220` is Rust (`first_person_effects::select`,
+argument 0 the world's systems, 1 the first person's), each selected update
+a guest call. Without it no walk runs and no particle publishes, in
+gameplay or cutscenes. `render.scene` counts it: `scene_effect_views`,
+`scene_effect_system_updates`, `scene_effect_stopped`.
+
 #### Walking a system's particles
 
 `engine::particle_walk::walk` models the walk `0x00175610(system,
