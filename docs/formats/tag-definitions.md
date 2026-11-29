@@ -109,6 +109,7 @@ review, as a name does: the evidence goes in the line's meaning text.
 | `title=<field>` | a `block` line | The element's field whose value titles each element. It names a field with a value: not a block, data reference, struct, `unknown` or `pad`. |
 | `view=<word>` | a field line | How a rich editor shows the field: `rgb`, `hdr_rgb` (`f32[3]`), `argb` (`f32[4]`), `rgb8`, `argb8`, `xrgb8` (a `u32`) or `function` (a `data` reference). A word on another type, or any other word, fails the parse ([rich-editors.md](../editor/rich-editors.md)). Needs evidence of the stored form in the meaning text. |
 | `applies=frame\|use\|creation` | a field, `block`, `struct`, `group` line | When a live write shows. Inherited, below. |
+| `runtime=1` | a field line | The game writes the field while it plays. The generated structs of the simulation's typed tag store leave it out ([tag-store.md](../engine/tag-store.md)). Needs evidence of the write in the meaning text. |
 
 ```text
 struct shared 0x8 title="Shared kind" applies=use

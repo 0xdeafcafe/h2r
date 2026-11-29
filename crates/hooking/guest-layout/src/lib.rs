@@ -78,7 +78,7 @@ pub use mem::{Fault, FlatRam, Mem, MemMut};
 pub use damage::DamageReport;
 pub use datum_array::DatumArray;
 pub use game::{GameEngine, GameGlobals, GameOptions, GameTime, GameVariant, PlayerGlobals};
-pub use object::{Object, ObjectDefinition, ObjectHeader, ObjectType};
+pub use object::{Object, ObjectHeader, ObjectType};
 pub use player::Player;
 pub use tag::{TagEntry, TagIndex};
 pub use unit::{Biped, Device, Unit, Weapon};

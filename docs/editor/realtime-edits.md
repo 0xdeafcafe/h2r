@@ -629,6 +629,7 @@ reads the new bytes and writes its own copy at the same boundary.
 | Group | Subscriber | What it does |
 |---|---|---|
 | every tag | `native_edits::push(Edit::Tag)` | queues the tag for the native copies |
+| every tag | `sim_bridge::tag_store::written` | drops the simulation's typed copy of the tag and decodes it again ([tag-store.md](../engine/tag-store.md)) |
 | `jmad` | `engine::sim_anim::STORE.flush_range` | drops the clips keyed in the graph's animation record array, including arrays displaced by a move or revert. The next lookup decodes them from the guest |
 | `nhdt` | `hud_kit::tag_written` | copies each retail widget block the range overlaps into the HUD kit's copy the root points at (`hud_kit::recopy`) |
 | `weap`, `matg` | `aim_assist::tag_written` | adopts each edited aim-assist field as retail; later activations leave it unscaled while it holds the edit's bits |

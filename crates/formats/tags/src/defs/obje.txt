@@ -11,8 +11,8 @@ struct obje 0xbc
   0x1a enum8 effect_size_class doc="Selects the size category for the object's sweetener effects."
   0x1b unknown 0x1
   0x1c flags32 runtime_object_flags doc="Holds the object's runtime flag bits."
-  0x20 f32 light_volume_radius doc="Sets the radius of the object's dynamic lighting volume."
-  0x24 f32[3] dynamic_light_sphere_offset
+  0x20 f32 light_volume_radius doc="Sets the radius of the object's dynamic lighting volume." -- E the bounds update 0x000bdef0 scales the second sphere's radius by it when it is positive
+  0x24 f32[3] dynamic_light_sphere_offset -- E the bounds update 0x000bdef0 offsets the second sphere's centre by it
   0x30 string default_variant doc="Selects the model variant when the caller supplies none." applies=creation -- E 0x000ba571: the variant used when none is asked for, passed to the variant lookup 0x0016d180
   0x34 tagref model groups=hlmt doc="Names the model definition resolved during object creation." applies=creation -- E object_new 0x000b7b40 resolves the datum (+0x38) and reads the hlmt through it
   0x3c tagref crate_object groups=bloc -- V: references a bloc where set (bloc, mach)

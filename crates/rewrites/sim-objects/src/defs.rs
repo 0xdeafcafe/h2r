@@ -1,16 +1,19 @@
-//! `DefTable`: object definitions decoded once per map load
-//! (docs/engine/sim-rewrite-objects.md section 4).
+//! `DefTable`: object definitions read through the typed tag store
+//! (docs/engine/sim-rewrite-objects.md section 4, docs/engine/tag-store.md).
 //!
-//! An entry is built the first time an object of that definition is
-//! touched, from the tag bytes resident in guest memory: the bytes the
-//! guest itself would read, so it cannot disagree with them. Map patching
-//! writes tags at load, before any object exists, so building lazily sees
-//! the patched bytes. The table is derived state: it is dropped when the
-//! epoch moves (map load, revert, restore, snapshot load), and dropping it
-//! never changes a result.
+//! A definition is the object header (`sim_tags::generated::Obje`) of the
+//! tag an object names, decoded once per epoch from the tag bytes resident
+//! in guest memory: the bytes the guest itself would read, so it cannot
+//! disagree with them. Map patching writes tags at load, before any object
+//! exists, so decoding on first use sees the patched bytes. The table is
+//! derived state: it is dropped when the epoch moves (map load, revert,
+//! restore, snapshot load) and one tag is decoded again after a tag write
+//! ([`DefTable::written`]); dropping it never changes a result.
 
-use guest_layout::{Datum, Fault, Mem, ObjectDefinition, TagEntry, TagIndex};
+use guest_layout::{Datum, Fault, Mem, TagEntry, TagIndex};
 use sim_core::Epoch;
+use sim_tags::generated::Obje;
+use sim_tags::{TagBytes, TagLoc, TagStore};
 
 /// What the object kernels read from a definition. Slices add fields as
 /// their kernels need them (functions, change colours, attachments,
@@ -28,108 +31,107 @@ pub struct Def {
 }
 
 impl Def {
-    /// Decode the definition whose data is at `addr`.
-    pub fn read<M: Mem + ?Sized>(m: &M, tag: Datum, addr: u32) -> Result<Def, Fault> {
-        let d = ObjectDefinition::at(addr);
-        Ok(Def {
+    /// The definition of `tag` from its decoded header.
+    pub fn from_header(tag: Datum, o: &Obje) -> Def {
+        Def {
             tag,
-            flags: d.flags(m)?,
-            bounding_radius: d.bounding_radius(m)?,
-            bounding_offset: d.bounding_offset(m)?,
-            dynamic_scale: d.dynamic_scale(m)?,
-            dynamic_offset: d.dynamic_offset(m)?,
-        })
+            flags: o.flags,
+            bounding_radius: o.bounding_radius,
+            bounding_offset: o.bounding_offset,
+            dynamic_scale: o.light_volume_radius,
+            dynamic_offset: o.dynamic_light_sphere_offset,
+        }
     }
 }
 
-/// The data address of `tag`: its slot is below the index's count, and
-/// the entry's datum is the whole tag (salt included). `None` otherwise,
-/// and for an entry with no data. The group is not checked; callers pass
-/// a definition the object names.
-pub fn tag_data<M: Mem + ?Sized>(m: &M, tag: Datum) -> Result<Option<u32>, Fault> {
-    let slot = tag.index() as i16;
-    if tag.is_none() || slot < 0 {
-        return Ok(None);
-    }
-    let (Some(index), Some(entries)) = (
-        guest_layout::global::TAG_INDEX.pointer(m)?,
-        guest_layout::global::TAG_ENTRIES.pointer(m)?,
-    ) else {
-        return Ok(None);
-    };
-    if i32::from(slot) >= TagIndex::at(index).tag_count(m)? {
-        return Ok(None);
-    }
-    let entry = TagEntry::at(entries.wrapping_add((slot as u32) * TagEntry::SIZE));
-    if entry.datum(m)? != tag {
-        return Ok(None);
-    }
-    let data = entry.address(m)?;
-    Ok((data != 0).then_some(data))
+/// The guest's tag index as a [`TagBytes`] source: the entry table at
+/// `[0x4e3b44]` and the index header at `[0x547f00]`
+/// (docs/engine/tag_get_checked.md). A slot resolves when it is below the
+/// index's count and its entry has data.
+pub struct GuestTags<'a, M: Mem + ?Sized>(pub &'a M);
+
+fn fault(f: Fault) -> sim_tags::Fault {
+    sim_tags::Fault::Read { at: f.addr, len: f.len }
 }
 
-/// Decoded definitions by tag index, valid for one epoch.
+impl<M: Mem + ?Sized> TagBytes for GuestTags<'_, M> {
+    fn tag_count(&self) -> u32 {
+        let Ok(Some(index)) = guest_layout::global::TAG_INDEX.pointer(self.0) else {
+            return 0;
+        };
+        TagIndex::at(index).tag_count(self.0).map_or(0, |n| n.max(0) as u32)
+    }
+
+    fn locate(&self, index: u16) -> Result<Option<TagLoc>, sim_tags::Fault> {
+        let Some(entries) = guest_layout::global::TAG_ENTRIES.pointer(self.0).map_err(fault)? else {
+            return Ok(None);
+        };
+        let entry = TagEntry::at(entries.wrapping_add(u32::from(index) * TagEntry::SIZE));
+        let address = entry.address(self.0).map_err(fault)?;
+        if address == 0 {
+            return Ok(None);
+        }
+        Ok(Some(TagLoc {
+            datum: entry.datum(self.0).map_err(fault)?.raw(),
+            // The word holds the four characters most significant first.
+            group: entry.group(self.0).map_err(fault)?.to_be_bytes(),
+            address,
+        }))
+    }
+
+    fn read(&self, at: u32, buf: &mut [u8]) -> Result<(), sim_tags::Fault> {
+        self.0
+            .read_bytes(at, buf)
+            .map_err(|f| sim_tags::Fault::Read { at: f.addr, len: f.len })
+    }
+}
+
+/// A store fault as a guest fault, for callers that speak `guest_layout`.
+pub fn guest_fault(f: sim_tags::Fault) -> Fault {
+    match f {
+        sim_tags::Fault::Read { at, len } => Fault { addr: at, len, write: false },
+        sim_tags::Fault::Count { at, .. } => Fault { addr: at, len: 0, write: false },
+    }
+}
+
+/// Definitions by tag, held in a [`TagStore`]: the first reader of it.
 #[derive(Default)]
 pub struct DefTable {
-    /// 0: not decoded; else the index in `defs` plus one.
-    by_tag_index: Vec<u32>,
-    defs: Vec<Def>,
-    epoch: Option<u64>,
+    store: TagStore,
 }
 
 impl DefTable {
     pub const fn new() -> DefTable {
-        DefTable {
-            by_tag_index: Vec::new(),
-            defs: Vec::new(),
-            epoch: None,
-        }
+        DefTable { store: TagStore::new() }
     }
 
-    /// Decoded definitions held now.
+    /// Decoded tags held now.
     pub fn len(&self) -> usize {
-        self.defs.len()
+        self.store.len()
     }
 
     pub fn is_empty(&self) -> bool {
-        self.defs.is_empty()
+        self.store.is_empty()
     }
 
     /// Drop every entry.
     pub fn clear(&mut self) {
-        self.by_tag_index.clear();
-        self.defs.clear();
+        self.store.clear();
     }
 
     /// The definition `tag` names, decoded now if this epoch has not seen
-    /// it. `None` when the tag does not resolve. A stale salt on a decoded
-    /// index resolves again rather than returning the other tag's entry.
-    pub fn get<M: Mem + ?Sized>(&mut self, m: &M, epoch: &Epoch, tag: Datum) -> Result<Option<&Def>, Fault> {
-        let now = epoch.get();
-        if self.epoch != Some(now) {
-            self.clear();
-            self.epoch = Some(now);
-        }
-        if tag.is_none() {
-            return Ok(None);
-        }
-        let i = usize::from(tag.index());
-        if let Some(&n) = self.by_tag_index.get(i)
-            && n != 0
-            && self.defs[n as usize - 1].tag == tag
-        {
-            return Ok(Some(&self.defs[n as usize - 1]));
-        }
-        let Some(addr) = tag_data(m, tag)? else {
-            return Ok(None);
-        };
-        let def = Def::read(m, tag, addr)?;
-        if self.by_tag_index.len() <= i {
-            self.by_tag_index.resize(i + 1, 0);
-        }
-        self.defs.push(def);
-        self.by_tag_index[i] = self.defs.len() as u32;
-        Ok(self.defs.last())
+    /// it. `None` when the tag does not resolve. The group is not checked;
+    /// callers pass a definition the object names. A stale salt resolves
+    /// again rather than returning the other tag's entry.
+    pub fn get<M: Mem + ?Sized>(&mut self, m: &M, epoch: &Epoch, tag: Datum) -> Result<Option<Def>, Fault> {
+        let header = self.store.get::<Obje>(&GuestTags(m), epoch, tag.raw()).map_err(guest_fault)?;
+        Ok(header.map(|o| Def::from_header(tag, &o)))
+    }
+
+    /// The tag's bytes were written (a `hot-tags` `TagWrite`): drop it so
+    /// the next `get` reads the new bytes.
+    pub fn written<M: Mem + ?Sized>(&mut self, m: &M, epoch: &Epoch, tag: Datum) -> Result<(), Fault> {
+        self.store.written(&GuestTags(m), epoch, tag.raw()).map_err(guest_fault)
     }
 }
 
@@ -137,17 +139,16 @@ impl DefTable {
 mod tests {
     use super::*;
     use crate::synth::Pool;
-    
 
     #[test]
     fn a_definition_decodes_once_per_epoch_from_guest_bytes() {
         let epoch = Epoch::new();
         let mut pool = Pool::new();
         let (tag, data) = pool.tag(3, 0xe001, 0.5, [1.0, 2.0, 3.0]);
-        data.set(&mut pool.ram, ObjectDefinition::FLAGS, 0x1000).unwrap();
-        data.set(&mut pool.ram, ObjectDefinition::DYNAMIC_SCALE, 2.0).unwrap();
+        pool.put_u16(data + 2, 0x1000);
+        pool.put_f32s(data + 0x20, &[2.0]);
         let mut t = DefTable::new();
-        let d = *t.get(&pool.ram, &epoch, tag).unwrap().unwrap();
+        let d = t.get(&pool.ram, &epoch, tag).unwrap().unwrap();
         assert_eq!(d.tag, tag);
         assert_eq!((d.flags, d.bounding_radius, d.bounding_offset), (0x1000, 0.5, [1.0, 2.0, 3.0]));
         assert_eq!(d.dynamic_scale, 2.0);
@@ -155,13 +156,16 @@ mod tests {
 
         // Within the epoch the decoded entry stands, even if the bytes
         // move (tags are immutable after load; this shows it is cached).
-        data.set(&mut pool.ram, ObjectDefinition::BOUNDING_RADIUS, 9.0).unwrap();
+        pool.put_f32s(data + 4, &[9.0]);
         assert_eq!(t.get(&pool.ram, &epoch, tag).unwrap().unwrap().bounding_radius, 0.5);
         assert_eq!(t.len(), 1);
 
-        // A new epoch decodes again from what is in memory.
-        epoch.bump();
+        // A tag write decodes it again, and so does a new epoch.
+        t.written(&pool.ram, &epoch, tag).unwrap();
         assert_eq!(t.get(&pool.ram, &epoch, tag).unwrap().unwrap().bounding_radius, 9.0);
+        pool.put_f32s(data + 4, &[4.0]);
+        epoch.bump();
+        assert_eq!(t.get(&pool.ram, &epoch, tag).unwrap().unwrap().bounding_radius, 4.0);
         assert_eq!(t.len(), 1);
     }
 

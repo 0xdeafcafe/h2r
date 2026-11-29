@@ -82,8 +82,8 @@ crate::layout! {
         PARTITION_CENTER partition_center @ 0x40: [f32; 3],
         PARTITION_RADIUS partition_radius @ 0x4c: f32,
         /// The second sphere: centre offset by the definition's
-        /// [`ObjectDefinition::DYNAMIC_OFFSET`], radius scaled by its
-        /// [`ObjectDefinition::DYNAMIC_SCALE`] (`0x000bdef0`).
+        /// `sim_tags::generated::Obje::dynamic_light_sphere_offset`, radius
+        /// scaled by its `light_volume_radius` (`0x000bdef0`).
         DYNAMIC_CENTER dynamic_center @ 0x50: [f32; 3],
         DYNAMIC_RADIUS dynamic_radius @ 0x5c: f32,
         POSITION position @ 0x64: [f32; 3],
@@ -194,25 +194,6 @@ pub mod physics_flags {
     pub const EARLY_MOVER: u8 = 1 << 3;
     /// The physics component is active.
     pub const COMPONENT_ACTIVE: u8 = 1 << 6;
-}
-
-crate::layout! {
-    /// The start of an object definition tag's data (`obje` and every
-    /// type that extends it): the bounds the bounds update `0x000bdef0`
-    /// reads.
-    pub struct ObjectDefinition: 0x30 {
-        /// likely: definition flags; bit 12 picks which sphere the
-        /// partition registers.
-        FLAGS flags @ 0x02: u16,
-        /// The bounding radius before the object's scale.
-        BOUNDING_RADIUS bounding_radius @ 0x04: f32,
-        /// The bounding sphere's centre in the root node's space.
-        BOUNDING_OFFSET bounding_offset @ 0x08: [f32; 3],
-        /// The second sphere's radius scale (used when positive).
-        DYNAMIC_SCALE dynamic_scale @ 0x20: f32,
-        /// The second sphere's centre offset.
-        DYNAMIC_OFFSET dynamic_offset @ 0x24: [f32; 3],
-    }
 }
 
 /// [`Object::DAMAGE_FLAGS`] bit 2: body depleted (`0x000d6800`).

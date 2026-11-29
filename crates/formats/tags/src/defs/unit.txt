@@ -2,7 +2,7 @@
 # each group. Layer bounds: docs/formats/objects.md.
 struct unit 0x1c8
   0x0 struct obje obje -- the obje layer
-  0xbc flags32 flags
+  0xbc flags32 flags -- E bit 11 (no timed or linked control) and bit 28 (the ramp) tested by the control update 0x000c49b0; bit 11 also skips the powered seats 0x000c5eb0
   0xc0 enum16 default_team
   0xc2 enum16 constant_sound_volume
   0xc4 tagref integrated_light_toggle doc="Names the effect for toggling the unit's built-in light." -- V
@@ -14,9 +14,9 @@ struct unit 0x1c8
   0xe0 f32[2] pitch_range unit=degrees
   0xe8 block camera_tracks 0x8 align 4 doc="Lists tracks for the unit camera."
     0x0 tagref track
-  0xf0 f32[3] acceleration_range
-  0xfc f32 action_acceleration_scale doc="Scales the unit's acceleration for actions."
-  0x100 f32 attachment_acceleration_scale doc="Scales acceleration when the unit is attached."
+  0xf0 f32[3] acceleration_range -- E the control frame of an unseated unit takes the five floats from here (0x000d1080)
+  0xfc f32 action_acceleration_scale doc="Scales the unit's acceleration for actions." -- E the fourth of the five floats the control frame 0x000d1080 takes
+  0x100 f32 attachment_acceleration_scale doc="Scales acceleration when the unit is attached." -- E the fifth of the five floats the control frame 0x000d1080 takes
   0x104 f32 minor_hit_threshold doc="Sets the threshold for a minor hit reaction."
   0x108 f32 minor_hit_interrupt_time doc="Sets the duration of the interruption from a minor hit."
   0x10c f32 hard_ping_threshold
@@ -32,11 +32,11 @@ struct unit 0x1c8
   0x134 tagref spawned_turret_character doc="Identifies the character to spawn for the turret."
   0x13c i16[2] spawn_count_bounds doc="Sets the lower and upper limits on the number of actors to spawn."
   0x140 f32 spawned_actor_speed doc="Sets the initial speed of a spawned actor."
-  0x144 f32 aiming_velocity_maximum unit=degrees
-  0x148 f32 aiming_acceleration_maximum unit=degrees
-  0x14c f32 casual_aiming_modifier
-  0x150 f32 look_speed_limit doc="Limits the angular speed of the unit's gaze."
-  0x154 f32 look_acceleration_limit doc="Limits how quickly the unit's gaze can change speed."
+  0x144 f32 aiming_velocity_maximum unit=degrees -- E the movement update 0x000c60c0 turns the aim by it (yaw) and by the next float (pitch), each times the third float when the unit's rate byte is 1
+  0x148 f32 aiming_acceleration_maximum unit=degrees -- E the aim's second rate in 0x000c60c0, with the float before it
+  0x14c f32 casual_aiming_modifier -- E the factor 0x000c60c0 multiplies both pairs by when the unit's rate byte is 1
+  0x150 f32 look_speed_limit doc="Limits the angular speed of the unit's gaze." -- E the look's first rate in 0x000c60c0
+  0x154 f32 look_acceleration_limit doc="Limits how quickly the unit's gaze can change speed." -- E the look's second rate in 0x000c60c0
   0x158 string right_hand_node doc="Names the unit model's right hand node."
   0x15c string left_hand_node doc="Names the unit model's left hand node."
   0x160 string preferred_gun_node doc="Identifies the preferred node for mounting a gun."
@@ -62,7 +62,7 @@ struct unit 0x1c8
   0x1b4 enum16 grenade_type
   0x1b6 i16 grenade_count
   0x1b8 block powered_seats 0x8 align 4 doc="Lists the power transitions available to the driver."
-    0x0 f32 driver_power_rise_time doc="Sets how long driver power takes to rise."
+    0x0 f32 driver_power_rise_time doc="Sets how long driver power takes to rise." -- E the powered seats update 0x000c5eb0 takes each element's first float as the seat's seconds, times the tick rate
     0x4 f32 driver_power_fall_time doc="Sets how long driver power takes to fall."
   0x1c0 block weapons 0x8 align 4 doc="Lists the weapons carried as part of the unit." -- V the unit's weapons: every element of every vehicle on 05a_deltaapproach and coagulation that has one names a weap (the turrets' guns, the warthog's horn, the ghost's, banshee's and phantom's guns)
     0x0 tagref weapon groups=weap -- V
@@ -272,18 +272,18 @@ group bipd 0x314
 group vehi 0x300
   0x0 struct unit unit -- the unit layer
   0x1c8 block seats 0xb0 align 4 doc="Describes the seats available to riders."
-    0x0 flags32 flags
+    0x0 flags32 flags -- E bit 6 (the aim is not clamped) tested by 0x000c48f0; bit 11 (the primary seat, whose occupant's team is the unit's) by the team update 0x000c6990
     0x4 string label doc="Identifies the seat to scripts that select a rider position." -- V the seat's label: scripts select seats by it (the scenario's seat-mapping masks select the seats whose label starts with the script's text, h1scripts::seats, checked on 05a)
-    0x8 string seat_marker_name doc="Names the model marker occupied by the rider."
+    0x8 string seat_marker_name doc="Names the model marker occupied by the rider." -- E the control frame 0x000d1080 of a seated unit takes the marker from here
     0xc string entry_marker_name doc="Names the marker used to enter this seat."
     0x10 string boarding_grenade_marker doc="Locates the grenade marker used during boarding."
     0x14 string boarding_grenade_string doc="Identifies the boarding prompt for a grenade."
     0x18 string boarding_melee_string doc="Identifies the boarding prompt for a melee attack."
     0x1c f32 seat_hit_reaction_scale doc="Scales a hit reaction for the occupant of this seat."
     0x20 f32 turnover_time
-    0x24 f32[3] acceleration_range
-    0x30 f32 seat_action_acceleration_scale doc="Scales acceleration for actions performed from this seat."
-    0x34 f32 seat_attachment_acceleration_scale doc="Scales acceleration applied to the attached rider."
+    0x24 f32[3] acceleration_range -- E the control frame 0x000d1080 of a seated unit takes five floats from here
+    0x30 f32 seat_action_acceleration_scale doc="Scales acceleration for actions performed from this seat." -- E the fourth of those five floats (0x000d1080)
+    0x34 f32 seat_attachment_acceleration_scale doc="Scales acceleration applied to the attached rider." -- E the fifth of those five floats (0x000d1080)
     0x38 f32 ai_threat_rating doc="Sets the threat rating AI assigns to this seat."
     0x3c enum16 ai_seat_role doc="Classifies the seat for AI occupants."
     0x3e i16 boarding_target_seat doc="Identifies the seat targeted during boarding."

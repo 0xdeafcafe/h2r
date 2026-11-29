@@ -6883,6 +6883,7 @@ dependencies = [
  "sim-players",
  "sim-script",
  "sim-sound",
+ "sim-tags",
  "sim-world",
  "simd",
  "sound-clips",
@@ -6951,6 +6952,7 @@ version = "0.1.0"
 dependencies = [
  "guest-layout",
  "sim-core",
+ "sim-tags",
  "sim-world",
  "x87",
 ]
@@ -6990,6 +6992,14 @@ dependencies = [
  "guest-layout",
  "sim-objects",
  "sim-players",
+]
+
+[[package]]
+name = "sim-tags"
+version = "0.1.0"
+dependencies = [
+ "sim-core",
+ "tags",
 ]
 
 [[package]]
