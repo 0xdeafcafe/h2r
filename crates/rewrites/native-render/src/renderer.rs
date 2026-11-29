@@ -20,6 +20,7 @@ pub struct Renderer {
     lighting: Lighting,
     uploads: gfx::ring::UploadPool,
     blitter: gfx::blit::Blitter,
+    timer: gfx::timing::StageTimer,
 }
 
 fn scale_for(output: (u32, u32)) -> RenderScale {
@@ -32,6 +33,7 @@ impl Renderer {
     pub fn new(ctx: gfx::GfxContext, output: (u32, u32)) -> Self {
         let lighting = crate::lighting::lighting().unwrap_or_else(|e| panic!("renderer: {e}"));
         let blitter = gfx::blit::Blitter::new(&ctx);
+        let timer = gfx::timing::StageTimer::new(&ctx.device, &ctx.queue);
         Self {
             ctx,
             output,
@@ -39,6 +41,7 @@ impl Renderer {
             lighting,
             uploads: gfx::ring::UploadPool::default(),
             blitter,
+            timer,
         }
     }
 
@@ -48,6 +51,17 @@ impl Renderer {
 
     pub fn output(&self) -> (u32, u32) {
         self.output
+    }
+
+    /// GPU time per stage of a recent frame, or why there is none
+    /// (docs/runtime/agent-api-render.md, "GPU time per stage").
+    pub fn gpu_timing(&self) -> gfx::timing::Timing {
+        self.timer.latest()
+    }
+
+    /// Frames that went untimed because every query slot was in flight.
+    pub fn gpu_timing_skipped(&self) -> u64 {
+        self.timer.skipped()
     }
 
     pub fn lighting(&self) -> Lighting {
@@ -66,7 +80,7 @@ impl Renderer {
     /// it drew with.
     pub fn draw(&mut self, f: &mut Frame, from: Option<(&FrameScene, f32)>) -> (FrameReport, Cameras) {
         let cameras = Cameras::of(&f.scene, from);
-        let gpu = Gpu { ctx: &self.ctx, device: &self.ctx.device, queue: &self.ctx.queue, uploads: &self.uploads };
+        let gpu = Gpu { ctx: &self.ctx, device: &self.ctx.device, queue: &self.ctx.queue, uploads: &self.uploads, timer: &self.timer };
         let report = frame_graph::walk(&gpu, &mut self.targets, f, &cameras, self.lighting);
         (report, cameras)
     }
@@ -100,7 +114,7 @@ impl Renderer {
 
     /// [`Self::capture`] with the scene it came from and what it drew.
     pub fn capture_frame(&mut self, f: &mut Frame, size: (u32, u32)) -> CapturedFrame {
-        let gpu = Gpu { ctx: &self.ctx, device: &self.ctx.device, queue: &self.ctx.queue, uploads: &self.uploads };
+        let gpu = Gpu { ctx: &self.ctx, device: &self.ctx.device, queue: &self.ctx.queue, uploads: &self.uploads, timer: &self.timer };
         frame_graph::capture(&gpu, &self.ctx, f, scale_for(size), self.lighting)
     }
 }

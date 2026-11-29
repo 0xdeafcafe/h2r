@@ -62,6 +62,7 @@ impl Capabilities {
             | wgpu::Features::TEXTURE_COMPRESSION_BC
             | wgpu::Features::DEPTH32FLOAT_STENCIL8
             | wgpu::Features::DEPTH_CLIP_CONTROL
+            | crate::timing::Support::wanted_features()
     }
 
     /// Reads capabilities from enabled device features.

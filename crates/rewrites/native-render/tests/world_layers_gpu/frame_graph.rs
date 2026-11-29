@@ -31,14 +31,14 @@ impl Stage for Probe {
     }
 }
 
-fn frame(ops: Vec<FrameOp>) -> Frame {
+pub(super) fn frame(ops: Vec<FrameOp>) -> Frame {
     let mut b = SceneBuilder::default();
     b.begin(SceneId::default());
     let scene = b.seal(Stamp::default()).expect("a scene");
     Frame { scene, ops, present: Present::Guest { image: None, reference: false }, readback: None, observe: None }
 }
 
-fn clear(rgba: [f32; 4]) -> FrameOp {
+pub(super) fn clear(rgba: [f32; 4]) -> FrameOp {
     FrameOp::Clear {
         colour: TargetRef::SceneColour,
         depth: TargetRef::SceneDepth,

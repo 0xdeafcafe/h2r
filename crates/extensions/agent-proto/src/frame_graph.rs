@@ -43,6 +43,9 @@ pub struct FrameGraphStats {
     pub render_passes: u64,
     pub backend_draws: u64,
     pub submits: u64,
+    /// The GPU time of each stage, from an earlier frame's timestamp queries.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gpu: Option<GpuTimes>,
 }
 
 /// Backend counters for the most recent native presentation. Available
@@ -59,5 +62,61 @@ pub struct DisplayStats {
     pub e3: Option<E3Report>,
     pub render_passes: u64,
     pub backend_draws: u64,
-    pub submits: u64,
+    pub submits: u64,    /// The GPU time of each stage, from an earlier frame's timestamp queries.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gpu: Option<GpuTimes>,
+}
+
+/// GPU time per frame-graph stage (docs/runtime/agent-api-render.md,
+/// "GPU time per stage"). The queries are read a few frames after the frame
+/// they timed, so `measured_frame` and `frames_late` say which frame this is.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GpuTimes {
+    /// `timed`: `stages` are measurements. `no timestamps`: the adapter has
+    /// none, `reason` says which feature is missing. `pending`: no timed
+    /// frame has been read back yet.
+    pub status: GpuTimingStatus,
+    /// Why there is nothing to report, for `no timestamps` and `pending`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    /// The timed frame's draw number (the renderer's own count of draws).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub measured_frame: Option<u64>,
+    /// How many draws before this one the timed frame was.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub frames_late: Option<u64>,
+    /// Sum of the measured stages, in microseconds.
+    #[serde(default)]
+    pub total_us: u64,
+    /// Frames not timed since the renderer started because every query slot
+    /// was still in flight.
+    #[serde(default)]
+    pub skipped_frames: u64,
+    /// Each stage in the order the walk ran it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stages: Vec<StageGpuTime>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum GpuTimingStatus {
+    #[serde(rename = "timed")]
+    Timed,
+    #[serde(rename = "no timestamps")]
+    NoTimestamps,
+    #[serde(rename = "pending")]
+    Pending,
+}
+
+/// One stage's GPU time.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StageGpuTime {
+    pub view: u8,
+    pub slot: String,
+    pub stage: String,
+    /// Microseconds from the stage's first GPU work to its last; absent when
+    /// `reason` says it could not be timed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub us: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
 }

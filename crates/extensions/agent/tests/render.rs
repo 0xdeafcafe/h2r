@@ -44,6 +44,7 @@ fn walk(present: u64) {
         backend_draws: 0,
         submits: 0,
         e3: None,
+        gpu: None,
     };
     let mut graph = GraphRecording::begin_display_on(&PROBE, DisplayEpoch::current(), stats).expect("armed");
     graph.pass(|| "SceneColour".into(), || Some("SceneDepth".into()));

@@ -21,7 +21,7 @@
 //!    targets and the window-agnostic presenter), [`renderer`] (draw packets
 //!    and their encoder), [`ring`] (upload rings), [`churn`] (resource and
 //!    pass counters), [`blit`], [`readback`], [`depth_bits`], [`raster`]
-//!    (render scale), [`present_camera`] and [`world_lines`] (the editor's
+//!    (render scale), [`timing`] (GPU time per stage), [`present_camera`] and [`world_lines`] (the editor's
 //!    line overlay).
 
 #[cfg(feature = "gpu")]
@@ -59,6 +59,8 @@ pub mod ring;
 pub mod state;
 pub mod swizzle;
 pub mod texture;
+#[cfg(feature = "gpu")]
+pub mod timing;
 #[cfg(feature = "gpu")]
 pub mod translate;
 pub mod vertex;
