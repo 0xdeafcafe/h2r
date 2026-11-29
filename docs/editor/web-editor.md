@@ -1,6 +1,6 @@
 # The editor in the browser
 
-Status: Partly built, not yet compiled. h2r.forbes.red/editor is Studio itself, built for `wasm32-unknown-unknown`: its theme, docking shell and menu bar over one `.map` the page reads into memory, with the tag tree, the tag fields, fixed-length edits with undo, and a patched copy to download. The scenario viewport and every native-only tool are gated (see "Limits"). The Solid editor stays at /editor/lite/ until Studio's build has passed in the Pages workflow.
+Status: Partly built, not yet compiled. live.forbes.red/halo2/editor/ is Studio itself, built for `wasm32-unknown-unknown`: its theme, docking shell and menu bar over one `.map` the page reads into memory, with the tag tree, the tag fields, fixed-length edits with undo, and a patched copy to download. The scenario viewport and every native-only tool are gated (see "Limits"). The Solid editor stays at /editor/lite/ until Studio's build has passed in the Pages workflow.
 Code: `crates/apps/studio/src/web.rs` and `src/web/` (`shell.rs`, `tree.rs`, `gated.rs`, `page.rs`, `run.rs`), `crates/apps/studio-web/src/lib.rs`, `crates/apps/h2-web/src/doc.rs` (`WebDoc`), `crates/apps/h2-web/src/api.rs`, `scripts/studio-web.sh`, `play/public/editor/index.html`. Lite editor: `play/src/editor/`, `play/editor/lite/index.html`. Tests: `crates/apps/studio/src/web.rs` (`tests`), `crates/apps/h2-web/src/api/tests.rs`, `play/test/editor.test.ts`.
 Switch: `STUDIO_WEB_PROVIDER_DIR`, `STUDIO_WEB_SKIP_PROVIDER` (build only; [switches.md](../runtime/switches.md)).
 

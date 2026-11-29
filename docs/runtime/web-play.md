@@ -4,8 +4,8 @@ Status: Partly built. The site reads a disc image or a game folder, browses each
 Code: `play/src/` (`Home.tsx`, `disc.ts`, `worker.ts`, `remember.ts`, `boot.ts`, `Loading.tsx`), `crates/apps/h2-web/src/lib.rs` (the exports), `crates/apps/h2-web/src/report.rs` (the reports), `crates/apps/h2-web/src/boot.rs` (the boot load). Tests: `play/test/`, `crates/apps/h2-web/src/report.rs` (`mod tests`), `crates/apps/h2-web/src/boot/tests.rs`.
 Switch: `H2_PLAY_BASE`, the build's base path ("Base path"). The module's `boot` feature (on by default) holds the boot load.
 
-A static site at h2r.forbes.red, on GitHub Pages, and at live.forbes.red/halo2/,
-beside the Live web app ("On live.forbes.red"). The visitor opens their own
+A static site at live.forbes.red/halo2/, beside the Live web app ("On
+live.forbes.red"). The visitor opens their own
 disc image or game folder; the project's Rust format crates, built to
 WebAssembly, read it in a Web Worker. Disc and folder contents stay on the
 visitor’s machine. The room behind the menu loads its own files from `play/public/room/`.
@@ -143,17 +143,14 @@ step is short and `Loading.tsx` shows where it is.
 | The Rust module | `cd play && bun run wasm` (needs `rustup target add wasm32-unknown-unknown`); writes `play/public/h2-web.wasm` |
 | Dev server | `bun run dev`, http://localhost:5175 |
 | Tests | `bun test`, `bun run typecheck`; `cargo xtask test -p h2-web` |
-| Deploy | `.github/workflows/pages.yml` on a push to master that touches `play/`, `h2-web` or the format and asset crates it builds; `.github/workflows/live-deploy.yml` on every Live deploy, at /halo2/ ("On live.forbes.red") |
-
-`play/public/CNAME` names h2r.forbes.red. The forbes.red DNS zone needs
-`h2r CNAME 0xdeafcafe.github.io`, and the repository's Pages source set to
-GitHub Actions.
+| Check | `.github/workflows/pages.yml` builds and tests the page on a push to master that touches `play/`, `h2-web` or the format and asset crates it builds; it deploys nothing |
+| Deploy | `.github/workflows/live-deploy.yml` on every Live deploy, at /halo2/ ("On live.forbes.red") |
 
 ### Base path
 
 `H2_PLAY_BASE` is Vite's `base` (`play/vite.config.ts`), default `/`; a
-missing slash at either end is added. Pages builds at `/`; the Live deploy
-builds at `/halo2/`:
+missing slash at either end is added. The check and the dev server build at
+`/`; the Live deploy builds at `/halo2/`:
 
 ```sh
 cd play && H2_PLAY_BASE=/halo2/ bun run build
@@ -197,8 +194,7 @@ The page is cross-origin isolated there (`crossOriginIsolated` is true), so
 because every file the page, its workers and Studio load is same-origin;
 `credentialless` would do as well but Safari lacks it. A cross-origin file
 the page loads later needs CORS or a `Cross-Origin-Resource-Policy` header.
-The rest of live.forbes.red is not isolated. h2r.forbes.red is not either:
-Pages can't set headers.
+The rest of live.forbes.red is not isolated.
 
 Everything else under `/halo2/` keeps the assets' default: the content type
 by extension (`application/wasm` for `.wasm`, which streaming compilation
@@ -240,7 +236,7 @@ site ships the World-based game and reads only the disc's data.
 | Frame | `scene-extract`, `frame-scene` | `scene-extract` joins once its sources are guest-free (slice R) |
 | Graphics | `native-render`, `gfx` on wgpu | WebGPU in the worker, drawing to an OffscreenCanvas. The first step is `play-web`'s own small renderer of the main menu's BSP ([web-scene.md](web-scene.md)): `native-render` depends on `scene-extract` and so on guest offsets, which do not build for wasm32 |
 | Host | `crates/platform/audio`, `crates/platform/input` | Web Audio for the mixer, the Gamepad API for `TickInput`, saves in OPFS |
-| Threads | none | the game runs in one worker without SharedArrayBuffer: Pages can't send COOP/COEP headers; live.forbes.red/halo2/ does ("On live.forbes.red") |
+| Threads | none | the game runs in one worker; live.forbes.red/halo2/ is cross-origin isolated ("On live.forbes.red"), so SharedArrayBuffer is there for threads later |
 
 [wasm32-port.md](wasm32-port.md) is the work list: what stops each crate's
 wasm32 build and the fix. The Pages workflow checks the crates that build
@@ -251,7 +247,7 @@ the page can lift the visitor's XBE into one module and run it against the
 runtime's wasm32 port. Lifted code is made in the browser from their disc
 and never served.
 
-The editor at h2r.forbes.red/editor is Studio's own `web` build, a module of
+The editor at live.forbes.red/halo2/editor/ is Studio's own `web` build, a module of
 its own (`crates/apps/studio-web`). The lite editor at /editor/lite/ is a
 Solid UI over the `map` and `tags` crates in this site's worker and module,
 driven by Studio's agent API methods. See [web-editor.md](../editor/web-editor.md).

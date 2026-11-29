@@ -55,7 +55,7 @@ follow [meta/docs-style.md](meta/docs-style.md).
 - [xdk-libraries.md](lifter/xdk-libraries.md): how `h2 symbols` identifies statically linked XDK library code
 - [BUILD-CACHE.md](lifter/BUILD-CACHE.md): generated-source and object caches, locking, iteration builds, `H2_EMIT_TARGET`; read before changing the build
 - [lift-pruning.md](lifter/lift-pruning.md): design for leaving out guest functions that Rust replaces outright and all that only they reach: the replaced list, reachability, the named stop
-- Notes: [2026-11-29-perf-drive.md](lifter/notes/2026-11-29-perf-drive.md) (the ranked plan for faster, smaller builds), [build-perf.md](lifter/notes/build-perf.md) (build-time measurements behind the caches), [fp-census.md](lifter/notes/fp-census.md) (floating-point census of the retail image), [not-adopted.md](lifter/notes/not-adopted.md) (lifter experiments that lost), [precedents.md](lifter/notes/precedents.md) (public lifter projects read), [x87-native.md](lifter/notes/x87-native.md) (guarded native x87 measurements), [x87-transcendentals.md](lifter/notes/x87-transcendentals.md) (guarded transcendental measurements)
+- Notes: [2026-11-29-perf-drive.md](lifter/notes/2026-11-29-perf-drive.md) (the ranked plan for faster, smaller builds), [2026-11-29-wasm-retail-boot.md](lifter/notes/2026-11-29-wasm-retail-boot.md) (the retail XBE lifted to wasm and booted on the browser runtime), [build-perf.md](lifter/notes/build-perf.md) (build-time measurements behind the caches), [fp-census.md](lifter/notes/fp-census.md) (floating-point census of the retail image), [not-adopted.md](lifter/notes/not-adopted.md) (lifter experiments that lost), [precedents.md](lifter/notes/precedents.md) (public lifter projects read), [x87-native.md](lifter/notes/x87-native.md) (guarded native x87 measurements), [x87-transcendentals.md](lifter/notes/x87-transcendentals.md) (guarded transcendental measurements)
 
 ## Runtime: booting and running the game (`runtime/`)
 
@@ -80,7 +80,7 @@ follow [meta/docs-style.md](meta/docs-style.md).
 - [agent-api-session.md](runtime/agent-api-session.md): the agent API, the live mirror and `session.*`
 - [agent-api-world.md](runtime/agent-api-world.md): the agent API, the world, Havok and Superbounce views
 - [agent-api-render.md](runtime/agent-api-render.md): the agent API, profiling and `render.*`
-- [web-play.md](runtime/web-play.md): h2r in the browser at h2r.forbes.red and live.forbes.red/halo2/ (`play/`, `crates/apps/h2-web`): reading a disc in a worker, the Pages and Live deploys, the base path, the cross-origin isolation headers, and the plan for playing in the browser
+- [web-play.md](runtime/web-play.md): h2r in the browser at live.forbes.red/halo2/ (`play/`, `crates/apps/h2-web`): reading a disc in a worker, the build check and the Live deploy, the base path, the cross-origin isolation headers, and the plan for playing in the browser
 - [web-room.md](runtime/web-room.md): the site's Xbox room (`play/src/room.ts`): the phases, the baked room and its console, the dashboard picture on the CRT, depth of field and quality tiers, the synthesised sound, the fallback stills, and rebuilding it in Blender
 - [web-scene.md](runtime/web-scene.md): the main menu's scene in the browser after Play (`crates/apps/play-web`): the BSP, lightmap pages and base maps from the visitor's disc on WebGPU in a worker
 - [web-runtime.md](runtime/web-runtime.md): the runtime in the browser: guest RAM in linear memory, the kernel stepped a frame at a time, the disc and saves through the page, the lifted module's side of the wasm contract, the browser's lifter and game worker, and the renderer's seam
@@ -525,7 +525,7 @@ Reading and converting Halo 1 data:
 - [rules-editors.md](editor/rules-editors.md): game type scripts in VS Code and Zed: the extensions in `editors/`, `h2 rules editors`, the language server's features, CI and troubleshooting
 - [variants.md](editor/variants.md): the game variant record, its schema and saved files (`crates/formats/variants`)
 - [hud-editor.md](editor/hud-editor.md): the HUD tool (`nhdt` tags): placement, checks, the save, what is not modelled
-- [web-editor.md](editor/web-editor.md): the editor in the browser at h2r.forbes.red/editor: Studio's `web` build on the Dear ImGui wasm provider and WebGPU, how files get in, what is gated, the per-crate wasm32 blockers, the shared agent API methods, the lite editor at /editor/lite/, the build, and the slices
+- [web-editor.md](editor/web-editor.md): the editor in the browser at live.forbes.red/halo2/editor/: Studio's `web` build on the Dear ImGui wasm provider and WebGPU, how files get in, what is gated, the per-crate wasm32 blockers, the shared agent API methods, the lite editor at /editor/lite/, the build, and the slices
 - [agent-api.md](editor/agent-api.md): the editor's socket API: JSON methods over maps, tags, placements, variants, playlists and UI screens, and content previews in a paired game (`pair.preview`, `pair.audio`)
 - [agent-api-methods.md](editor/agent-api-methods.md): the editor API, method reference by namespace
 - [agent-api-pairing.md](editor/agent-api-pairing.md): the editor API, pairing, mirror, views and previews in a paired game

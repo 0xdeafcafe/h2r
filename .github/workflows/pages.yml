@@ -1,9 +1,9 @@
 name: Pages
 
-# Builds h2r in the browser (play/, crates/apps/h2-web, and Studio at /editor/
-# from crates/apps/studio-web) and deploys it to GitHub Pages at
-# h2r.forbes.red (docs/runtime/web-play.md, docs/editor/web-editor.md). The site holds
-# our code only: the page reads the visitor's own disc in their browser.
+# Checks h2r in the browser (play/, crates/apps/h2-web, and Studio at /editor/
+# from crates/apps/studio-web) builds and passes its tests on every change. It
+# deploys nothing: the page is served at live.forbes.red/halo2/ by the Live
+# deploy (docs/runtime/web-play.md, docs/editor/web-editor.md).
 
 on:
   push:
@@ -55,8 +55,6 @@ on:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
   group: pages
@@ -131,16 +129,3 @@ jobs:
       - name: Build the site
         working-directory: play
         run: bun run build
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: play/dist
-
-  deploy:
-    needs: build
-    runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - id: deployment
-        uses: actions/deploy-pages@v4

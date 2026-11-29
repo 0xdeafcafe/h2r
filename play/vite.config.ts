@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { defineConfig, type Plugin } from "vite";
 import solid from "vite-plugin-solid";
 
-// h2r.forbes.red: a static site on GitHub Pages (.github/workflows/pages.yml).
+// live.forbes.red/halo2/: a static site in the Live deploy; .github/workflows/pages.yml builds it as a check.
 // The Rust module (crates/apps/h2-web) is built into public/h2-web.wasm by
 // `bun run wasm` or the workflow; the page loads it at run time.
 // Two pages: the site (index.html) and the lite editor (editor/lite/index.html,

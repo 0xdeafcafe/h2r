@@ -14,7 +14,7 @@ Switch: none. The address takes `?tier=high|medium|low`; a dev server also takes
 | The tube | `play/src/crt.ts` | The material that shows the picture on the TV's glass |
 | The stills | `docs/images/web-room/still-*.webp` | Four rendered frames: the page's first paint and its fallback without WebGL |
 
-The home page of h2r.forbes.red is a room with an original Xbox on a TV
+The home page of live.forbes.red/halo2/ is a room with an original Xbox on a TV
 bench. `play/src/Home.tsx` owns the page's state and its controls;
 `startRoom` draws that state. The page's menu is the dashboard on the TV,
 and a line under the room names the selected row. Every control stays a DOM
