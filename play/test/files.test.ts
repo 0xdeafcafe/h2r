@@ -25,6 +25,24 @@ describe("pick", () => {
     expect(p.kind === "folder" && p.xbe === null && p.maps.length === 1).toBe(true);
   });
 
+  test("an executable of any name, default.xbe first", () => {
+    const any = pick([f("h2/halo2.xbe"), f("h2/maps/shared.map")]);
+    expect(any.kind === "folder" && any.xbe?.name).toBe("halo2.xbe");
+    const both = pick([f("h2/halo2.xbe"), f("h2/sub/default.xbe")]);
+    expect(both.kind === "folder" && both.xbe?.name).toBe("default.xbe");
+  });
+
+  test("everything in a fonts folder is a font, extension or not", () => {
+    const p = pick([f("h2/maps/fonts/CONDUIT-13"), f("h2/maps/fonts/font_table.txt"), f("h2/maps/shared.map"), f("h2/fonts.txt")]);
+    if (p.kind !== "folder") throw new Error(p.kind);
+    expect(p.fonts.map((m) => m.name)).toEqual(["CONDUIT-13", "font_table.txt"]);
+    expect(p.maps.length).toBe(1);
+  });
+
+  test("a fonts folder alone still reads", () => {
+    expect(pick([f("fonts/CONDUIT-13")]).kind).toBe("folder");
+  });
+
   test("nothing useful says why", () => {
     const p = pick([f("photos/cat.jpg")]);
     expect(p.kind).toBe("none");
