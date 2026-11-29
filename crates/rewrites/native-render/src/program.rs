@@ -1251,9 +1251,11 @@ impl ViewInputs {
     ///   clips, from `w` (`shaders::vsh` `xvs_fixup`).
     /// - `c[5].w` 0.5, the scale that packs a unit vector into a colour.
     /// - `c[10]`, `c[11]`: the viewport scale and offset from clip x, y
-    ///   over w to guest pixels, y down.
+    ///   over w to guest pixels, y down, as the game view's
+    ///   ([`viewport_constants`] for the viewport `(0, 0, size)`: the
+    ///   depth scale, and the half pixel).
     /// - The rest 0 and not given ([`CAMERA_GIVEN`]): `c[4]`, `c[5].xyz`,
-    ///   `c[6]`, `c[7..9]`, the `w` of `c[10]` and `c[11]`, are not given
+    ///   `c[6]`, `c[7..9]`, are not given
     ///   on a camera alone; a game view gives them ([`game_view_block`])
     ///   and the fog ramps at `c[12..17]` (`0x00025a10`) from its fog
     ///   block ([`GAME_VIEW_GIVEN`]). A pass whose vertex program reads
@@ -1272,9 +1274,9 @@ impl ViewInputs {
         constants[2] = row(3);
         constants[3] = row(3);
         constants[5] = [0.0, 0.0, 0.0, 0.5];
-        let (w, h) = (size.0 as f32, size.1 as f32);
-        constants[10] = [w * 0.5, -h * 0.5, 0.0, 0.0];
-        constants[11] = [w * 0.5, h * 0.5, 0.0, 0.0];
+        let [_, _, c10, c11] = viewport_constants([0, 0, size.1 as i16, size.0 as i16]);
+        constants[10] = c10;
+        constants[11] = c11;
         let near = (camera.near / camera.far * zs).clamp(0.0, zs);
         Self {
             constants,
@@ -1288,9 +1290,8 @@ impl ViewInputs {
 
 /// The view constants' components [`ViewInputs::from_camera`] gives, as
 /// a mask per register (bit `k` component `k`, x first): all of
-/// `c[0..3]`; `c[5].w`; `c[10]` and `c[11]` but `w`. The z lanes there
-/// reach only `oPos.z`, which a W-buffered pass does not use
-/// (`shaders::vsh` `xvs_fixup`).
+/// `c[0..3]`; `c[5].w`; all of `c[10]` and `c[11]`, which are the game
+/// view's ([`viewport_constants`]).
 pub const CAMERA_GIVEN: [u8; VIEW_CONSTANTS] = {
     let mut given = [0u8; VIEW_CONSTANTS];
     given[0] = 0xf;
@@ -1298,8 +1299,8 @@ pub const CAMERA_GIVEN: [u8; VIEW_CONSTANTS] = {
     given[2] = 0xf;
     given[3] = 0xf;
     given[5] = 0b1000;
-    given[10] = 0b0111;
-    given[11] = 0b0111;
+    given[10] = 0xf;
+    given[11] = 0xf;
     given
 };
 
@@ -1327,16 +1328,14 @@ pub const GAME_VIEW_GIVEN: [u8; VIEW_CONSTANTS] = [0xf; VIEW_CONSTANTS];
 pub const SCREEN_GIVEN: [u8; VIEW_CONSTANTS] = [0; VIEW_CONSTANTS];
 
 /// What a shadow caster's program is given of the view (the lights
-/// glue's `caster_view`): the game view's, but `c[10].xy`, `c[11].xy`
-/// the map's own viewport with the `w` lanes 0. The game view's window
-/// mapping `c[8]`, `c[9]` and the `z` lanes of `c[10]`, `c[11]` are not
-/// the map's and are not given.
+/// glue's `caster_view`): the game view's, but `c[10]`, `c[11]` the
+/// map's own viewport ([`viewport_constants`], every lane). The game
+/// view's window mapping `c[8]`, `c[9]` is not the map's and is not
+/// given.
 pub const SHADOW_CASTER_GIVEN: [u8; VIEW_CONSTANTS] = {
     let mut given = GAME_VIEW_GIVEN;
     given[8] = 0;
     given[9] = 0;
-    given[10] = 0b1011;
-    given[11] = 0b1011;
     given
 };
 
@@ -3507,7 +3506,7 @@ mod tests {
             (O::c(12).swz("y"), "c[12].y"),
             (O::c(17).swz("z"), "c[17].z"),
             (O::c(5).swz("xw"), "c[5].x"),
-            (O::c(10).swz("w"), "c[10].w"),
+            (O::c(9).swz("w"), "c[9].w"),
             (O::c_rel(0).swz("x"), "c[a0.x + 0]"),
         ] {
             let why = ungiven_view_read(&reads(mov(operand)), &CAMERA_GIVEN).expect(named);
@@ -3522,6 +3521,36 @@ mod tests {
             ungiven_view_read(&reads(mov(O::c_rel(50))), &CAMERA_GIVEN),
             None
         );
+    }
+
+    /// Retail uploads no view constant before a screen-space draw (none of
+    /// `0x003f7330`'s calls in the screen, bloom, menu and HUD paths
+    /// starts below `c[18]` but the view setup's `0x000132bb`,
+    /// `0x00025c75` and the particles'), so a screen pass is given none
+    /// ([`SCREEN_GIVEN`]), and a shadow caster the game view's but
+    /// `c[8]`, `c[9]` ([`SHADOW_CASTER_GIVEN`]).
+    #[test]
+    fn screen_passes_get_no_view_registers_and_casters_the_viewport_pair() {
+        use shaders::vsh::encode::{Inst, Operand as O, program};
+        use shaders::vsh::{MacOp, OutReg};
+        let reads = |c: O| {
+            let code = program(&[
+                Inst::mac(MacOp::Mov, Some(c), None, None).to_out(false, OutReg::Pos, 0xf),
+                Inst::mac(MacOp::Mov, Some(O::v(1)), None, None).to_out(false, OutReg::T(0), 0xf),
+            ]);
+            vsh::Program::parse(&code).unwrap()
+        };
+        assert_eq!(SCREEN_GIVEN, [0; VIEW_CONSTANTS]);
+        let why = ungiven_read(&reads(O::c(0)), &SCREEN_GIVEN).expect("c[0] is not given");
+        assert!(why.contains("c[0].x"), "{why}");
+        for c in [10, 11] {
+            assert_eq!(SHADOW_CASTER_GIVEN[c], 0xf, "c[{c}] is the map's viewport");
+            assert_eq!(ungiven_read(&reads(O::c(c)), &SHADOW_CASTER_GIVEN), None);
+        }
+        for c in [8, 9] {
+            assert!(ungiven_read(&reads(O::c(c)), &SHADOW_CASTER_GIVEN).is_some());
+        }
+        assert_eq!(SHADOW_CASTER_GIVEN[12], 0xf, "the fog ramps are the view's");
     }
 
     /// Engine vertex shader 3 (`decal`, 01b_spacestation) reads `c[0..3]`,
@@ -3675,7 +3704,18 @@ mod tests {
         assert_eq!(c[5][3], 0.5);
         assert_eq!(
             (c[10], c[11]),
-            ([320.0, -240.0, 0.0, 0.0], [320.0, 240.0, 0.0, 0.0])
+            (
+                [320.0, -240.0, 16_777_215.0, 0.0],
+                [320.5, 240.5, 0.0, 0.0]
+            ),
+            "the game view's viewport constants (viewport_constants)"
+        );
+        assert_eq!(
+            (c[10], c[11]),
+            (
+                viewport_constants([0, 0, 480, 640])[2],
+                viewport_constants([0, 0, 480, 640])[3]
+            )
         );
         // The game's epilogue: window = clip.xy / w * c[10] + c[11].
         let window = |p: [f32; 3]| {

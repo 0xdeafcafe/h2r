@@ -91,6 +91,25 @@ impl Cameras {
         Some(fog.constants(camera.position, camera.forward))
     }
 
+    /// The `c[12..17]` the hardware holds when `view` draws. The view
+    /// setup uploads them only for a view with a fog block (`0x00013445`,
+    /// a call guarded by the view's atmosphere byte, `[view + 0x26c]`;
+    /// `0x00025a10` is its one caller's upload), so a view without one
+    /// draws with the registers the nearest earlier view of the frame
+    /// left, and zeros when none did.
+    pub fn fog_registers(&self, view: u8) -> [[f32; 4]; frame_scene::view_fog::REGISTERS] {
+        let mut held = [[0.0; 4]; frame_scene::view_fog::REGISTERS];
+        for (v, _) in &self.views {
+            if let Some(fog) = self.fog_constants(*v) {
+                held = fog;
+            }
+            if *v == view {
+                break;
+            }
+        }
+        held
+    }
+
     pub fn get(&self, view: u8) -> Option<RenderCamera> {
         self.views.iter().find(|(v, _)| *v == view).map(|(_, c)| *c)
     }
@@ -381,10 +400,9 @@ fn view_inputs(cameras: &Cameras, slot: SlotAt, size: (u32, u32)) -> ViewInputs 
         Some(camera) => {
             let mut inputs = crate::model_view::view_inputs(&camera, [GUEST.0, GUEST.1], [size.0, size.1]);
             crate::program::set_game_view_block(&mut inputs.constants, &camera);
-            if let Some(fog) = cameras.fog_constants(slot.view) {
-                let first = frame_scene::view_fog::FIRST;
-                inputs.constants[first..first + fog.len()].copy_from_slice(&fog);
-            }
+            let fog = cameras.fog_registers(slot.view);
+            let first = frame_scene::view_fog::FIRST;
+            inputs.constants[first..first + fog.len()].copy_from_slice(&fog);
             inputs
         }
         None => ViewInputs {
@@ -498,5 +516,36 @@ mod tests {
     #[test]
     fn a_viewport_scales_from_the_game_frame_to_the_target() {
         assert_eq!(texel_viewport((0, 240, 640, 240), (1280, 960)), [0.0, 480.0, 1280.0, 480.0]);
+    }
+
+    fn camera() -> RenderCamera {
+        RenderCamera {
+            position: [0.0; 3],
+            forward: [1.0, 0.0, 0.0],
+            up: [0.0, 0.0, 1.0],
+            fov: 1.0,
+            projection_xy: None,
+            viewport: [0, 0, 480, 640],
+            near: 0.0625,
+            far: 1024.0,
+        }
+    }
+
+    /// `0x00013445` uploads `c[12..17]` only for a view with a fog block,
+    /// so a view without one draws with the registers the last view that
+    /// had one left; the first of a frame, with none before it, zeros.
+    #[test]
+    fn a_view_without_fog_keeps_the_last_views_fog_registers() {
+        let fog = frame_scene::ViewFog { near: [0.0, 100.0], far: [50.0, 500.0], ..Default::default() };
+        let cameras = Cameras {
+            views: vec![(0, camera()), (1, camera()), (2, camera())],
+            fog: vec![(1, fog)],
+        };
+        let own = cameras.fog_constants(1).unwrap();
+        assert_ne!(own, [[0.0; 4]; frame_scene::view_fog::REGISTERS]);
+        assert_eq!(cameras.fog_registers(0), [[0.0; 4]; frame_scene::view_fog::REGISTERS], "nothing before it");
+        assert_eq!(cameras.fog_registers(1), own);
+        assert_eq!(cameras.fog_registers(2), own, "held from view 1");
+        assert_eq!(cameras.fog_constants(2), None);
     }
 }
