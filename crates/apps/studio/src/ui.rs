@@ -90,6 +90,8 @@ pub struct Studio {
     palette: palette::PaletteUi,
     reset_layout: bool,
     focus_game: bool,
+    /// Docks the Game panel beside the viewport when the own game starts.
+    game_dock: layout::GameDock,
     /// The Map tab asked to the front, with the frames left to ask.
     want_tab: Option<(MapTab, u8)>,
     previous_surface: Option<Surface>,
@@ -135,6 +137,21 @@ pub struct Studio {
 }
 
 impl Studio {
+    /// Dock the Game panel on the next frame, as the own game's start does.
+    #[cfg(test)]
+    pub(crate) fn request_game_dock(&mut self) {
+        self.game_dock.request();
+    }
+
+    /// Whether the Game panel shares the viewport's dock node, and shows
+    /// in front there.
+    #[cfg(test)]
+    pub(crate) fn game_docked_central(&self) -> (bool, bool) {
+        let game = layout::dock_id(&self.keys.game);
+        let central = game.is_some() && game == layout::dock_id(&self.keys.viewport);
+        (central, layout::shows(&self.keys.game))
+    }
+
     pub fn new(fonts: Fonts) -> Self {
         let keys = Keys::new();
         let layout = keys.layout();
@@ -149,6 +166,7 @@ impl Studio {
             palette: Default::default(),
             reset_layout: false,
             focus_game: false,
+            game_dock: Default::default(),
             want_tab: None,
             previous_surface: None,
             previous_map: None,
@@ -206,6 +224,14 @@ impl Studio {
         let focus_game = self.focus_game;
         bar::draw(ui, app, &mut self.play, &self.fonts, &mut actions);
         let reset = self.dockspace(ui);
+        // The game this editor started plays in the central area, a tab
+        // beside the viewport and in front (docs/editor/game-view.md,
+        // "Editing in the panel").
+        let own = self.play.play.displayed_link(app).own.is_some();
+        if self.game_dock.update(own) && layout::dock_beside(&self.keys.game, &self.keys.viewport) {
+            self.game_dock.done();
+            self.focus_game = true;
+        }
         if !app.surface().is_map() {
             self.want_tab = None;
         }
@@ -276,7 +302,7 @@ impl Studio {
             Surface::Hud => self.hud_windows(ui, app, gpu, &mut actions),
             Surface::Textures => self.textures_windows(ui, app, gpu, &mut actions),
         }
-        self.play.window(ui, app, &self.keys.game, gpu);
+        self.play.window(ui, app, &self.keys.game, gpu, &mut self.viewport, &mut self.hint);
         self.previous_surface = Some(app.surface());
         self.previous_map = app.loaded_map().or_else(|| app.loaded_halo1()).map(str::to_owned);
         self.play.pending_window(ui, app, &self.keys.pending_edits);
@@ -314,6 +340,11 @@ impl Studio {
     }
 
     fn shortcuts(&mut self, ui: &Ui, app: &App, actions: &mut Vec<Action>) {
+        // The game has the keyboard: only the release (the Game panel's
+        // Escape) is Studio's (docs/editor/game-view.md, "Input").
+        if app.pairing.input.captured() {
+            return;
+        }
         if self.palette.is_open(ui) {
             return;
         }
@@ -1008,13 +1039,12 @@ impl Studio {
                 volume_outliner(ui, session, &filter, &mut self.volume_shown, actions);
                 label_place = ground_outliner(ui, session, &filter, ground_state, actions);
         });
-                if place.is_some() {
-                    self.viewport.placing = place;
-                    self.viewport.placing_label = None;
+                if let Some((kind, like)) = place {
+                    self.viewport.arm_place(kind, like);
                 }
                 if label_place.is_some() {
+                    self.viewport.disarm();
                     self.viewport.placing_label = label_place;
-                    self.viewport.placing = None;
                 }
             });
     }
@@ -1046,13 +1076,9 @@ impl Studio {
                     viewport.draw(ui, app, gpu, actions);
                     play.overlay(ui, app, viewport.shown().map(|(r, _)| r));
                     if viewport.hovered() || viewport.looking() {
-                        self.hint = Some(match (viewport.placing, viewport.placing_label) {
-                            (Some((kind, _)), _) => format!("Click the level to place {kind:?} · Esc cancels"),
-                            (None, Some(label)) => {
-                                format!("Click the level to place {} · Esc cancels", label.text())
-                            }
-                            (None, None) => "RMB look and fly · Alt+LMB orbit · MMB pan · Wheel dolly".into(),
-                        });
+                        self.hint = Some(viewport.tool_hint().unwrap_or_else(|| {
+                            "RMB look and fly · Alt+LMB orbit · MMB pan · Wheel dolly".into()
+                        }));
                     }
                 } else if app.source().is_some() || app.halo1_source().is_some() {
                     map_list::source_grid(ui, app, &mut self.map_list, gpu, fonts, actions);

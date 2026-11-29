@@ -285,7 +285,9 @@ The window is made of panels that dock together:
   the checks found, and each row opens its asset.
 - **Viewport** (middle) and **Inspector** (right) show the map's level
   and fields. The other editors use their own dockable windows.
-- **Game** (bottom dock) holds session and player details. **Log**
+- **Game** (bottom dock) holds session and player details. When the
+  editor starts its own game, the tab moves beside the Viewport and
+  shows the game's picture with the viewport's tools. **Log**
   beside it shows the editor's messages and errors. Map's **Data and
   bytes** tab lives beside them.
 - **Status bar** (bottom) shows the latest message, a hint for the

@@ -6,7 +6,7 @@ use super::*;
 use crate::play::testing::{StageGame, Temp};
 
 fn at(x: f32) -> Option<Pose> {
-    Some(Pose { eye: [x, 2.0, 3.0], yaw: 0.5, pitch: -0.25 })
+    Some(Pose { eye: [x, 2.0, 3.0], yaw: 0.5, pitch: -0.25, fov: 70.0 })
 }
 
 #[test]
@@ -27,6 +27,7 @@ fn the_viewports_eye_reaches_the_game_each_frame_it_changes_and_not_otherwise() 
     assert_eq!(sent[1]["eye"], json!([2.0, 2.0, 3.0]));
     assert_eq!(sent[1]["yaw"], 0.5);
     assert_eq!(sent[1]["pitch"], -0.25);
+    assert_eq!(sent[1]["fov"], 70.0);
 }
 
 #[test]
@@ -94,14 +95,14 @@ fn the_viewports_camera_is_a_pose_in_render_views_conventions() {
     camera.pitch = 0.0;
     camera.target = [10.0, 0.0, 5.0];
     camera.distance = 4.0;
-    let pose = Pose::of(&camera).unwrap();
+    let pose = Pose::of(&camera, 1.0).unwrap();
     assert!((pose.eye[0] - 6.0).abs() < 1e-4 && (pose.eye[2] - 5.0).abs() < 1e-4);
     assert!(pose.yaw.abs() < 1e-4 && pose.pitch.abs() < 1e-4);
     // Looking down from above is a negative (downward) pitch.
     camera.pitch = 0.5;
-    assert!(Pose::of(&camera).unwrap().pitch < 0.0);
+    assert!(Pose::of(&camera, 1.0).unwrap().pitch < 0.0);
     camera.target = [f32::NAN; 3];
-    assert!(Pose::of(&camera).is_none());
+    assert!(Pose::of(&camera, 1.0).is_none());
 }
 
 #[test]
@@ -110,4 +111,60 @@ fn modes_parse_by_name() {
         assert_eq!(Mode::parse(mode.name()), Some(mode));
     }
     assert_eq!(Mode::parse("orbit"), None);
+}
+
+#[test]
+fn the_lens_sent_is_the_viewports_widened_to_the_picture() {
+    let camera = Camera { fov_y: 60f32.to_radians(), ..Camera::default() };
+    // A square picture: the horizontal lens is the vertical one.
+    assert!((Pose::of(&camera, 1.0).unwrap().fov - 60.0).abs() < 1e-3);
+    let wide = Pose::of(&camera, 16.0 / 9.0).unwrap().fov;
+    let want = (2.0 * (30f32.to_radians().tan() * 16.0 / 9.0).atan()).to_degrees();
+    assert!((wide - want).abs() < 1e-3, "{wide} vs {want}");
+    // The panel's camera for that pose has the viewport's vertical lens back.
+    let back = Pose::of(&camera, 16.0 / 9.0).unwrap().camera(16.0 / 9.0);
+    assert!((back.fov_y - camera.fov_y).abs() < 1e-4);
+}
+
+#[test]
+fn a_picture_pixel_unprojects_to_the_world_point_it_shows() {
+    use scenario_edit::geometry::{dot, scale, sub};
+    let pose = Pose { eye: [10.0, -4.0, 3.0], yaw: 0.7, pitch: -0.3, fov: 78.0 };
+    let aspect = 16.0 / 9.0;
+    let camera = pose.camera(aspect);
+    // The panel's camera looks the way the pose says.
+    let f = camera.forward();
+    let want = [0.7f32.cos() * 0.3f32.cos(), 0.7f32.sin() * 0.3f32.cos(), -(0.3f32.sin())];
+    assert!((0..3).all(|i| (f[i] - want[i]).abs() < 1e-5), "{f:?}");
+    assert_eq!(camera.eye(), pose.eye);
+    // And reads back as the same pose, lens and all.
+    let again = Pose::of(&camera, aspect).unwrap();
+    assert!((again.yaw - pose.yaw).abs() < 1e-4 && (again.pitch - pose.pitch).abs() < 1e-4);
+    assert!((again.fov - pose.fov).abs() < 1e-3);
+    // Project a world point to its pixel, unproject the pixel: the ray
+    // passes through the point.
+    for p in [[20.0, 4.0, 0.0], [14.0, -2.0, 2.5], [30.0, 10.0, -6.0]] {
+        let uv = camera.project(p, aspect).expect("in front");
+        assert!((0.0..=1.0).contains(&uv[0]) && (0.0..=1.0).contains(&uv[1]), "{uv:?}");
+        let ray = camera.ray(uv[0], uv[1], aspect);
+        let to = sub(p, ray.origin);
+        let along = dot(to, ray.dir);
+        let off = sub(to, scale(ray.dir, along));
+        let miss = dot(off, off).sqrt();
+        assert!(along > 0.0 && miss < 1e-3, "{p:?} missed by {miss}");
+    }
+}
+
+#[test]
+fn the_picture_is_drawn_from_the_pose_last_sent() {
+    let t = Temp::new("camera-drawn");
+    let mut game = StageGame::new(&t.0);
+    let mut cam = Sync::default();
+    assert_eq!(cam.drawn(), None);
+    cam.choose(Mode::Editor, None);
+    cam.step(&mut game, at(1.0)).unwrap();
+    assert_eq!(cam.drawn(), at(1.0));
+    cam.choose(Mode::Player, None);
+    cam.step(&mut game, at(2.0)).unwrap();
+    assert_eq!(cam.drawn(), None);
 }

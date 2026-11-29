@@ -207,3 +207,85 @@ fn seed<'a>(anchor: &WindowKey, windows: impl IntoIterator<Item = &'a WindowKey>
         }
     }
 }
+
+/// The dock node the keyed window is in, else the one its saved settings
+/// name.
+pub(super) fn dock_id(key: &WindowKey) -> Option<u32> {
+    let name = window_name(key);
+    // SAFETY: called on the UI thread with an active Dear ImGui context;
+    // the window pointer is only read here.
+    let live = unsafe {
+        let w = sys::igFindWindowByName(name.as_ptr());
+        if w.is_null() { None } else { Some((*w).DockId) }
+    };
+    live.filter(|d| *d != 0)
+        .or_else(|| saved_dock(&name).filter(|d| *d != 0))
+}
+
+/// Dock `window` as a tab of the node `anchor` is in. False while
+/// `anchor` has no live node to join.
+pub(super) fn dock_beside(window: &WindowKey, anchor: &WindowKey) -> bool {
+    let Some(dock) = dock_id(anchor).filter(|d| has_dock_node(*d)) else {
+        return false;
+    };
+    if dock_id(window) == Some(dock) {
+        return true;
+    }
+    let name = window_name(window);
+    // SAFETY: the destination is a live dock node, and the name is a
+    // NUL-terminated string valid for the duration of the call.
+    unsafe { sys::igDockBuilderDockWindow(name.as_ptr(), dock) };
+    true
+}
+
+/// Brings the Game panel into the central area, a tab beside the
+/// viewport, when the game this editor started appears
+/// (docs/editor/game-view.md, "Editing in the panel"). Dear ImGui's
+/// settings keep it there.
+#[derive(Debug, Default)]
+pub(super) struct GameDock {
+    own: bool,
+    pending: bool,
+}
+
+impl GameDock {
+    /// Whether to dock this frame: the own game appeared (`own` turned
+    /// on), or an earlier dock had no viewport node to join yet.
+    pub fn update(&mut self, own: bool) -> bool {
+        if own && !self.own {
+            self.pending = true;
+        }
+        self.own = own;
+        self.pending
+    }
+
+    /// Dock on the next frame, as an own game's start does.
+    #[cfg(test)]
+    pub fn request(&mut self) {
+        self.pending = true;
+    }
+
+    pub fn done(&mut self) {
+        self.pending = false;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::GameDock;
+
+    #[test]
+    fn the_game_panel_docks_once_each_time_the_own_game_starts() {
+        let mut dock = GameDock::default();
+        assert!(!dock.update(false));
+        assert!(dock.update(true), "the own game started");
+        dock.done();
+        assert!(!dock.update(true), "a game that stays up docks nothing again");
+        assert!(!dock.update(false));
+        assert!(dock.update(true), "the next start docks again");
+        // No viewport node to join yet: asked again until it docks.
+        assert!(dock.update(true));
+        dock.done();
+        assert!(!dock.update(true));
+    }
+}
