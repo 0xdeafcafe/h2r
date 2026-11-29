@@ -185,7 +185,7 @@ fn build_fixture_disc(out: &TempDir) -> (PathBuf, crate::BundleOut) {
         sim_stores: None,
         bots: None,
         image: None,
-        firefight: false,
+        firefight: None,
         force: false,
         zstd_level: 3,
     })
@@ -353,7 +353,7 @@ fn the_cache_evicts_least_recently_used_entries() {
             sim_stores: None,
             bots: None,
             image: None,
-            firefight: false,
+            firefight: None,
             force: false,
             zstd_level: 3,
         })
@@ -490,7 +490,7 @@ fn provisioning_places_the_bundles_bot_data_where_the_game_loads_it() {
         sim_stores: None,
         bots: Some(crate::BotData { dir: bots::cache::dir(&built_data), build: false }),
         image: None,
-        firefight: false,
+        firefight: None,
         force: false,
         zstd_level: 3,
     })
@@ -587,6 +587,30 @@ fn only_kit_packages_and_their_index_are_firefight_payload() {
 }
 
 #[test]
+fn a_tag_tree_without_the_campaign_elite_refuses_every_kit_by_name() {
+    let tmp = TempDir::new("kits-no-tree");
+    let disc = tmp.join("disc");
+    testkit::write_disc_dir(&disc);
+    fs::write(disc.join("maps/court.map"), firefight_kit::testkit::court()).unwrap();
+    let tree = tmp.join("no-tags");
+    let built = crate::build(&crate::BundleSpec {
+        disc,
+        out: tmp.join("bundle"),
+        stripped: None,
+        sim_stores: None,
+        bots: None,
+        image: None,
+        firefight: Some(tree),
+        force: false,
+        zstd_level: 1,
+    })
+    .unwrap();
+    assert_eq!(built.kits, 0);
+    let court = built.kits_refused.iter().find(|(map, _)| map == "court").expect("court is refused");
+    assert!(court.1.contains("no-tags"), "{court:?}");
+}
+
+#[test]
 fn the_bundle_carries_each_maps_firefight_kit_and_the_host_places_it() {
     let tmp = TempDir::new("kits");
     let disc = tmp.join("disc");
@@ -601,6 +625,10 @@ fn the_bundle_carries_each_maps_firefight_kit_and_the_host_places_it() {
     copy[end - 16..].fill(0);
     fs::write(stripped.join("court.map"), &copy).unwrap();
     let out = tmp.join("bundle");
+    // The Elite's behaviour rows are the campaign Elite's tag in the tag
+    // tree (here an invented one).
+    let tree = tmp.join("tags");
+    firefight_kit::testkit::write_elite_tree(&tree);
     let built = crate::build(&crate::BundleSpec {
         disc: disc.clone(),
         out: out.clone(),
@@ -608,7 +636,7 @@ fn the_bundle_carries_each_maps_firefight_kit_and_the_host_places_it() {
         sim_stores: None,
         bots: None,
         image: None,
-        firefight: true,
+        firefight: Some(tree),
         force: false,
         zstd_level: 1,
     })

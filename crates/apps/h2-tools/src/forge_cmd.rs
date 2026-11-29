@@ -77,7 +77,9 @@ pub fn run(args: Vec<String>) -> Result<()> {
     };
     let maps = MapSource::disc_maps(&disc)
         .with_context(|| format!("reading maps from {}", disc.display()))?;
-    let built = forge_build::build(&document, |name| {
+    // A document with an AI ground takes the campaign Elite's rows from the
+    // tag tree (`<data>/tags`, `h2 tags extract`).
+    let built = forge_build::build_in(&document, &default_data_root().join("tags"), |name| {
         maps.iter()
             .find(|(map, _)| map.eq_ignore_ascii_case(name))
             .map(|(_, source)| source.clone())

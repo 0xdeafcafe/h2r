@@ -52,6 +52,11 @@ pub struct ClassTable<'a> {
     pub schema: &'a Schema,
     /// `(class name, char path)`.
     pub paths: Vec<(String, String)>,
+    /// The tag tree the ground's Elite takes its behaviour rows from: the
+    /// campaign Elite's tag there (`firefight_kit::EliteRows::from_tree`).
+    /// A document with a ground built over a table without one is refused
+    /// by name.
+    pub tree: Option<std::path::PathBuf>,
 }
 
 impl ClassTable<'static> {
@@ -63,7 +68,16 @@ impl ClassTable<'static> {
                 .iter()
                 .map(|c| (c.name.to_owned(), c.path.to_owned()))
                 .collect(),
+            tree: None,
         }
+    }
+}
+
+impl ClassTable<'_> {
+    /// This table with the Elite's rows read from the tag tree at `tree`.
+    pub fn in_tree(mut self, tree: impl Into<std::path::PathBuf>) -> Self {
+        self.tree = Some(tree.into());
+        self
     }
 }
 

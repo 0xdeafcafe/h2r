@@ -398,10 +398,14 @@ impl App {
         let receipt = Receipt::of(base_of(&name, scenario), &labels, &recipe);
         let bytes = scenario_edit::package::edited_bytes(source, scenario)
             .map_err(|e| format!("the map does not save, so no ground is built over it: {e}"))?;
+        // The Elite's behaviour rows are the campaign Elite's tag in the tag
+        // tree; a tree without it refuses the build by name.
+        let tree = self.tags_root();
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || {
             let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                make(&bytes, &name, &labels, &recipe, receipt)
+                let elite = firefight_kit::EliteRows::from_tree(&tree)?;
+                make(&bytes, &name, &labels, &recipe, receipt, &elite)
             }))
             .unwrap_or_else(|_| Err("the ground builder panicked".into()));
             let _ = tx.send(r);
@@ -568,8 +572,9 @@ fn make(
     labels: &Labels,
     recipe: &Recipe,
     receipt: Receipt,
+    elite: &firefight_kit::EliteRows,
 ) -> Result<Made, String> {
-    let ground = ground::build(bytes, name, labels, recipe).map_err(|e| format!("{e:#}"))?;
+    let ground = ground::build(bytes, name, labels, recipe, elite).map_err(|e| format!("{e:#}"))?;
     let mut map = map::Map::from_reader(Cursor::new(&ground.bytes[..]))
         .map_err(|e| format!("the built map does not read: {e}"))?;
     let pathfinding = LevelPathfinding::read(&mut map)
@@ -597,7 +602,8 @@ pub(super) fn make_for_tests(
     labels: &Labels,
 ) -> Result<(Built, LevelPathfinding), String> {
     let receipt = Receipt::of(Sha256::of(bytes), labels, &recipe());
-    make(bytes, name, labels, &recipe(), receipt).map(|m| (m.built, m.pathfinding))
+    make(bytes, name, labels, &recipe(), receipt, &firefight_kit::testkit::elite_rows())
+        .map(|m| (m.built, m.pathfinding))
 }
 
 #[cfg(test)]

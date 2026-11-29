@@ -40,7 +40,7 @@ one each player gets from their own disc
 ([The kit](../game/firefight.md#the-kit)). A map the kit refuses, for
 lack of headroom or drops, is named and left without one. A kit's patch
 is bound to the disc map's hash, so a map with a kit comes from the disc
-even when `--stripped-maps` has a copy of it. `--no-firefight` leaves the
+even when `--stripped-maps` has a copy of it. `--tags <dir>` (default `<data>/tags`) is the tag tree the kits' Elite is read from; `--no-firefight` leaves the
 kits out; the headless host's own build has no kit builder.
 
 When a lease

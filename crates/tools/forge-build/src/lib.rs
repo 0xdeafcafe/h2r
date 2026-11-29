@@ -211,6 +211,18 @@ pub fn build_for(
     build_with(doc, engine, &ClassTable::retail(), lookup)
 }
 
+/// [`build`] with the tag tree at `tree`, the disc's extracted tags: a
+/// document with an AI ground takes the campaign Elite's behaviour rows
+/// from it ([`ClassTable::in_tree`]); `build` refuses such a document by
+/// name.
+pub fn build_in(
+    doc: &ForgeDoc,
+    tree: &Path,
+    lookup: impl FnMut(&str) -> Option<MapSource>,
+) -> Result<Built, Error> {
+    build_with(doc, None, &ClassTable::retail().in_tree(tree), lookup)
+}
+
 /// [`build_for`] with the ground's enemy classes copied by `table` (the
 /// game's is [`ClassTable::retail`]): the one seam a test uses to copy an
 /// invented donor's classes.
@@ -428,24 +440,22 @@ pub fn build_with(
             specs,
             cut_to_fit: true,
         });
-        // The Elite's behaviour rows are the disc's campaign Elite's
-        // (`firefight_kit::ELITE_DONOR_MAP`, the same on every retail
-        // disc); a disc without that map leaves them to the class donors,
-        // and with none the build is refused by name.
-        let elite_bytes = lookup(firefight_kit::ELITE_DONOR_MAP)
-            .map(|source| source_bytes(firefight_kit::ELITE_DONOR_MAP, &source, false))
-            .transpose()?;
-        let elite = elite_bytes.as_deref().map(|bytes| firefight_kit::Donor {
-            name: firefight_kit::ELITE_DONOR_MAP,
-            bytes,
-        });
-        let built = firefight_kit::ground::build_with_elite(
+        // The Elite's behaviour rows are the campaign Elite's tag in the tag
+        // tree; a table with no tree, or a tree without the tag, refuses
+        // the build by name.
+        let tree = table.tree.as_deref().ok_or_else(|| {
+            Error::Ground(
+                "the AI ground takes the campaign Elite's behaviour rows from the tag tree, and this build was given none".into(),
+            )
+        })?;
+        let elite = firefight_kit::EliteRows::from_tree(tree).map_err(Error::Ground)?;
+        let built = firefight_kit::ground::build_with(
             &output,
             &doc.base.map,
             &labels,
             &ground::recipe(&recipe),
             classes.as_ref(),
-            elite.as_ref(),
+            &elite,
         )
         .map_err(|e| Error::Ground(format!("{e:#}")))?;
         report = Some(GroundReport {

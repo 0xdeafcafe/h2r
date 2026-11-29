@@ -208,7 +208,10 @@ pub fn prepare_maps(data_root: &Path, disc: &Path, loaded: &[workspace::Loaded])
     // The Firefight kit builds the ground a `map` item's ground file asks
     // for; a build without it leaves such a map failed, by name.
     #[cfg(feature = "test-maps")]
-    let fresh = crate::map_ground::AppFresh(stage);
+    let fresh = crate::map_ground::AppFresh {
+        stage,
+        tree: crate::store_status::root(data_root),
+    };
     #[cfg(not(feature = "test-maps"))]
     let fresh = stage;
     let out = workspace::prepare(&content::store::maps_dir(data_root), loaded, &bases, &fresh);

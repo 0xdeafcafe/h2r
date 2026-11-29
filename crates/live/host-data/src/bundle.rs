@@ -55,10 +55,13 @@ pub struct BundleSpec {
     /// module out.
     pub image: Option<PathBuf>,
     /// Build the Firefight kit of every multiplayer map that takes one,
-    /// carried as `firefight/` (needs the `firefight` feature). A kit's
-    /// base map comes from the disc even when a stripped copy is given:
-    /// the kit's patch is bound to the disc map's hash.
-    pub firefight: bool,
+    /// carried as `firefight/` (needs the `firefight` feature), with the
+    /// Elite's behaviour rows read from the tag tree at this path (the
+    /// disc's extracted tags, `h2 tags extract`; a tree without the
+    /// campaign Elite leaves every map refused by name). A kit's base map
+    /// comes from the disc even when a stripped copy is given: the kit's
+    /// patch is bound to the disc map's hash. `None` builds no kits.
+    pub firefight: Option<PathBuf>,
     /// Replace existing bundle files.
     pub force: bool,
     /// zstd compression level, 1..=21.
@@ -106,7 +109,7 @@ pub fn build(spec: &BundleSpec) -> Result<BundleOut, Error> {
     if !(1..=21).contains(&spec.zstd_level) {
         return Err(bundle(format!("zstd level {} is outside 1..=21", spec.zstd_level)));
     }
-    if spec.firefight && !cfg!(feature = "firefight") {
+    if spec.firefight.is_some() && !cfg!(feature = "firefight") {
         return Err(bundle("this h2 was built without the Firefight kit builder".into()));
     }
     let mut disc = Disc::open(&spec.disc)?;
@@ -131,9 +134,6 @@ pub fn build(spec: &BundleSpec) -> Result<BundleOut, Error> {
     // Each multiplayer map's disc copy, its size and whether a stripped
     // copy replaces it in the payload: the kits' bases.
     let mut kit_bases: Vec<(String, Source, u64, bool)> = Vec::new();
-    // The campaign maps, left out of the payload: a kit reads its Elite's
-    // behaviour rows from one (`firefight_kit::ELITE_DONOR_MAP`).
-    let mut campaign: Vec<(String, Source)> = Vec::new();
     for map in disc.files(&["maps"])? {
         if !map.name.to_ascii_lowercase().ends_with(".map") {
             continue;
@@ -143,8 +143,6 @@ pub fn build(spec: &BundleSpec) -> Result<BundleOut, Error> {
         match kind {
             CacheType::Campaign => {
                 campaign_skipped += 1;
-                let key = map.name[..map.name.len() - ".map".len()].to_ascii_lowercase();
-                campaign.push((key, map.source.clone()));
                 continue;
             }
             CacheType::Unknown(ty) => {
@@ -244,8 +242,8 @@ pub fn build(spec: &BundleSpec) -> Result<BundleOut, Error> {
         if let Some(dir) = &spec.image {
             image::stage(dir, &mut payload)?;
         }
-        let kits = if spec.firefight {
-            stage_kits(&kit_bases, &campaign, &staging, &mut payload)?
+        let kits = if let Some(tree) = &spec.firefight {
+            stage_kits(&kit_bases, tree, &staging, &mut payload)?
         } else {
             KitsOut::default()
         };
@@ -309,7 +307,7 @@ struct KitsOut {
 #[cfg(feature = "firefight")]
 fn stage_kits(
     bases: &[(String, Source, u64, bool)],
-    campaign: &[(String, Source)],
+    tree: &Path,
     staging: &Path,
     payload: &mut Vec<Payload>,
 ) -> Result<KitsOut, Error> {
@@ -317,11 +315,9 @@ fn stage_kits(
         .iter()
         .map(|(key, source, _, _)| kits::KitMap { key: key.clone(), source: source.clone() })
         .collect();
-    let elite = campaign
-        .iter()
-        .find(|(key, _)| key == firefight_kit::ELITE_DONOR_MAP)
-        .map(|(_, source)| source);
-    let staged = kits::stage(&maps, elite, staging, payload)?;
+    // The Elite's behaviour rows: the campaign Elite's tag in the tag tree.
+    let elite = firefight_kit::EliteRows::from_tree(tree);
+    let staged = kits::stage(&maps, &elite, staging, payload)?;
     let mut unstripped = 0;
     for (key, source, size, stripped) in bases {
         if !stripped || !staged.index.maps.contains_key(key) {
@@ -349,7 +345,7 @@ fn stage_kits(
 #[cfg(not(feature = "firefight"))]
 fn stage_kits(
     _: &[(String, Source, u64, bool)],
-    _: &[(String, Source)],
+    _: &Path,
     _: &Path,
     _: &mut Vec<Payload>,
 ) -> Result<KitsOut, Error> {
@@ -663,7 +659,7 @@ mod tests {
             sim_stores: None,
             bots: None,
             image: None,
-            firefight: false,
+            firefight: None,
             force: false,
             zstd_level: 3,
         }

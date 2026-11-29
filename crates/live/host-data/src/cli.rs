@@ -7,7 +7,7 @@ use crate::{bundle, BotData, BundleSpec};
 
 const USAGE: &str = "usage: h2 host bundle --disc <iso|dir> --out <dir>
                       [--stripped-maps <dir>] [--sim-stores <dir>] [--data <dir> | --no-bots]
-                      [--image <dir>] [--no-firefight] [--force] [--zstd-level 1..=21]
+                      [--image <dir>] [--tags <dir>] [--no-firefight] [--force] [--zstd-level 1..=21]
 
 Writes <out>/host-data.tar.zst — the files a multiplayer host reads off
 the DVD (default.xbe, mainmenu/shared/single_player_shared and every
@@ -23,7 +23,10 @@ uses. --no-bots leaves the bot data out; a host then has none for a sim
 match, and a light host builds each map's mesh when it is first played.
 
 Every multiplayer map's Firefight kit is built from the disc, as
-`h2 firefight kit` builds it, and carried as firefight/firefight-<map>/
+`h2 firefight kit` builds it (the Elite's behaviour rows are the campaign
+Elite's tag in the tag tree --tags names, default <data>/tags, which
+`h2 tags extract` fills; a tree without it leaves every kit refused by
+name), and carried as firefight/firefight-<map>/
 with firefight/kits.json naming each map's package. A map the kit refuses
 (no headroom, too few drops) is left without one and named. A kit's base
 map comes from the disc even when --stripped-maps has a copy of it: the
@@ -100,6 +103,7 @@ fn parse_args(args: &[String]) -> Result<Option<BundleSpec>, String> {
     let (mut disc, mut out, mut stripped, mut force, mut level) = (None, None, None, false, 3);
     let (mut sim_stores, mut data, mut no_bots, mut image) = (None, None, false, None);
     let mut firefight = cfg!(feature = "firefight");
+    let mut tags = None;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
@@ -121,6 +125,9 @@ fn parse_args(args: &[String]) -> Result<Option<BundleSpec>, String> {
             "--image" => {
                 image = Some(PathBuf::from(it.next().ok_or("--image needs a directory")?));
             }
+            "--tags" => {
+                tags = Some(PathBuf::from(it.next().ok_or("--tags needs a directory")?));
+            }
             "--no-bots" => no_bots = true,
             "--no-firefight" => firefight = false,
             "--force" => force = true,
@@ -140,10 +147,11 @@ fn parse_args(args: &[String]) -> Result<Option<BundleSpec>, String> {
     if no_bots && data.is_some() {
         return Err("--data and --no-bots exclude each other".into());
     }
-    let bots = (!no_bots).then(|| BotData {
-        dir: bots::cache::dir(&data.unwrap_or_else(content::store::default_data_root)),
-        build: true,
-    });
+    let data = data.unwrap_or_else(content::store::default_data_root);
+    // The tag tree the kits' Elite is read from: `--tags`, else the data
+    // root's (`<data>/tags`).
+    let firefight = firefight.then(|| tags.unwrap_or_else(|| data.join("tags")));
+    let bots = (!no_bots).then(|| BotData { dir: bots::cache::dir(&data), build: true });
     Ok(Some(BundleSpec { disc, out, stripped, sim_stores, bots, image, firefight, force, zstd_level: level }))
 }
 
@@ -174,9 +182,21 @@ mod tests {
         assert!(bots.build);
         assert!(spec.image.is_none());
         // Firefight kits by default, where the builder is compiled in.
-        assert_eq!(spec.firefight, cfg!(feature = "firefight"));
+        assert_eq!(spec.firefight.is_some(), cfg!(feature = "firefight"));
         let spec = parse_args(&args(&["--disc", "d", "--out", "o", "--no-firefight"])).unwrap().unwrap();
-        assert!(!spec.firefight);
+        assert!(spec.firefight.is_none());
+    }
+
+    #[test]
+    fn the_kits_tag_tree_is_tags_else_the_data_roots() {
+        if !cfg!(feature = "firefight") {
+            return;
+        }
+        let spec = parse_args(&args(&["--disc", "d", "--out", "o", "--data", "root"])).unwrap().unwrap();
+        assert_eq!(spec.firefight.as_deref(), Some(std::path::Path::new("root/tags")));
+        let spec = parse_args(&args(&["--disc", "d", "--out", "o", "--tags", "own"])).unwrap().unwrap();
+        assert_eq!(spec.firefight.as_deref(), Some(std::path::Path::new("own")));
+        assert!(parse_args(&args(&["--disc", "d", "--out", "o", "--tags"])).is_err());
     }
 
     #[test]

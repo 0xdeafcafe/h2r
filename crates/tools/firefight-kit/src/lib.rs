@@ -43,10 +43,9 @@ pub use transplant::{ClassCost, ClassSpec, Classes, Donor, copy_unit};
 /// The kit's version: the `firefight` crate's, which session data names.
 pub const KIT_VERSION: u32 = firefight::KIT_VERSION;
 
-/// The disc map a build without a class donor reads the campaign Elite's
-/// behaviour rows from (`ai::character::DONOR_ELITE`; every campaign map
-/// carries it, and this one is a ship donor too).
-pub const ELITE_DONOR_MAP: &str = "03a_oldmombasa";
+/// The campaign Elite's behaviour rows, read by tag path from the tag
+/// tree (`EliteRows::from_tree`, `ai::character::ELITE_TAG`).
+pub use ai::character::EliteRows;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -336,15 +335,10 @@ fn build(base: &[u8], base_name: &str, mode: Mode, config: &Config) -> Result<Bu
 /// The kit on `base`, taking its places from `labels` where any are placed
 /// (`ground::build`, docs/game/game-types-without-carriers.md, "Maps for
 /// scripted games"; `labels` is the canonical set, `Labels::canonical`),
-/// with the transplanted `classes`. A build over the tag
-/// headroom takes the [`Fit`] steps in order, then, with `cut_to_fit`,
-/// drops the last class and takes them again, until it fits
-/// (`transplant`); otherwise it is refused with every part's and class's
-/// cost after every step.
-///
-/// The Elite's behaviour rows are the campaign Elite's, from the base or
-/// a class donor ([`elite_rows`]).
-#[allow(dead_code)] // the class-gated kit build; no caller yet
+/// with the transplanted `classes`, and the invented Elite rows
+/// (`ai::character::invented_rows`). The tests' and the testkit's build;
+/// a real one takes its rows from the tag tree ([`build_with_elite`]).
+#[cfg(any(test, feature = "testkit"))]
 fn build_with_classes(
     base: &[u8],
     base_name: &str,
@@ -353,11 +347,25 @@ fn build_with_classes(
     labels: &Labels,
     classes: Option<&Classes<'_>>,
 ) -> Result<Built> {
-    build_with_elite(base, base_name, mode, config, labels, classes, None)
+    build_with_elite(
+        base,
+        base_name,
+        mode,
+        config,
+        labels,
+        classes,
+        &ai::character::invented_rows(),
+    )
 }
 
-/// [`build_with_classes`] with one more map to read the campaign Elite
-/// from, `elite`, tried after the base and before the class donors.
+/// The kit on `base` with the transplanted `classes`. A build over the tag
+/// headroom takes the [`Fit`] steps in order, then, with `cut_to_fit`,
+/// drops the last class and takes them again, until it fits
+/// (`transplant`); otherwise it is refused with every part's and class's
+/// cost after every step.
+///
+/// The Elite's behaviour rows are `elite`'s: the campaign Elite's, read
+/// from the tag tree ([`EliteRows::from_tree`]).
 fn build_with_elite(
     base: &[u8],
     base_name: &str,
@@ -365,40 +373,10 @@ fn build_with_elite(
     config: &Config,
     labels: &Labels,
     classes: Option<&Classes<'_>>,
-    elite: Option<&Donor<'_>>,
+    elite: &EliteRows,
 ) -> Result<Built> {
     let available = headroom(base)?;
-    let rows = elite_rows(base, base_name, classes, elite)?;
-    fit_within(base, base_name, mode, config, labels, classes, &rows, available)
-}
-
-/// The campaign Elite's behaviour rows the kit's Elite takes, from the
-/// first of the base, `elite` and the class donors that carries
-/// [`ai::character::DONOR_ELITE`]. None carrying it, or the one that does
-/// lacking a row, refuses the build by name.
-fn elite_rows(
-    base: &[u8],
-    base_name: &str,
-    classes: Option<&Classes<'_>>,
-    elite: Option<&Donor<'_>>,
-) -> Result<ai::character::DonorRows> {
-    let maps = std::iter::once((base_name, base))
-        .chain(elite.map(|d| (d.name, d.bytes)))
-        .chain(classes.into_iter().flat_map(|c| c.donors.iter().map(|d| (d.name, d.bytes))));
-    let mut looked = Vec::new();
-    for (name, bytes) in maps {
-        let mut map = Map::from_reader(Cursor::new(bytes))
-            .with_context(|| format!("reading {name} for the campaign Elite"))?;
-        if let Some(rows) = ai::character::donor_rows(&mut map, name).map_err(anyhow::Error::msg)? {
-            return Ok(rows);
-        }
-        looked.push(name);
-    }
-    anyhow::bail!(
-        "Firefight's Elite takes its behaviour rows from the campaign Elite {}, and no map given carries it ({}); give a campaign map such as {ELITE_DONOR_MAP}",
-        ai::character::DONOR_ELITE,
-        looked.join(", ")
-    )
+    fit_within(base, base_name, mode, config, labels, classes, elite, available)
 }
 
 /// The most `+0x1c` a kit may take a multiplayer map to:
@@ -439,7 +417,7 @@ fn fit_within(
     config: &Config,
     labels: &Labels,
     classes: Option<&Classes<'_>>,
-    elite: &ai::character::DonorRows,
+    elite: &EliteRows,
     available: u32,
 ) -> Result<Built> {
     let total = classes.map_or(0, |c| c.specs.len());
@@ -549,7 +527,7 @@ fn assemble(
     config: &Config,
     labels: &Labels,
     classes: Option<&Classes<'_>>,
-    elite_rows: &ai::character::DonorRows,
+    elite_rows: &EliteRows,
     keep: usize,
     ships: usize,
     pod: bool,
@@ -1013,16 +991,14 @@ fn install(
 /// Install a versioned file patch in the standard map library. The source
 /// stays on the local machine and is read only. Both modes use the same
 /// builder, packaging and headroom check as the agent recipe. `elite` is
-/// the disc map the Elite's behaviour rows come from (a campaign map, such
-/// as [`ELITE_DONOR_MAP`]); without one, the base must carry the campaign
-/// Elite, which no retail multiplayer map does.
+/// the campaign Elite's behaviour rows, from the tag tree.
 #[allow(clippy::too_many_arguments)]
 pub fn build_package(
     base: &[u8],
     base_name: &str,
     mode: Mode,
     config: &Config,
-    elite: Option<&Donor<'_>>,
+    elite: &EliteRows,
     maps_dir: &Path,
     package_dir: &str,
     replace: bool,
@@ -1032,8 +1008,7 @@ pub fn build_package(
 
 /// [`build_package`] with the transplanted `classes` (stage two). The
 /// package id follows the class list, so machines with the same donors
-/// and list build the same id. The Elite's behaviour rows come from the
-/// base, else `elite`, else a class donor.
+/// and list build the same id. The Elite's behaviour rows are `elite`'s.
 #[allow(clippy::too_many_arguments)]
 pub fn build_package_with(
     base: &[u8],
@@ -1041,7 +1016,7 @@ pub fn build_package_with(
     mode: Mode,
     config: &Config,
     classes: Option<&Classes<'_>>,
-    elite: Option<&Donor<'_>>,
+    elite: &EliteRows,
     maps_dir: &Path,
     package_dir: &str,
     replace: bool,

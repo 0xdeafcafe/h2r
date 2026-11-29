@@ -700,7 +700,7 @@ that id, and each machine loads its own build.
 | Drop zones | the bots' nav mesh (`bots::autonav`): sectors near the map's edge, off the players' spawn clusters, with a path to the middle | 6 to 12 a map; written as zones and areas |
 | Zones, areas, firing positions | sampled from the sectors: cover is a position with a wall toward the middle | the block writers of `h1campaign::ai` (`ScenarioBlocks`) |
 | Squad slots | 16 empty squads the director fills (class, count and zone are set at place time), then the class record: one empty squad `ff_class_<name>` per palette row, on its class's faction's team | the same writers |
-| Characters, stage 1 | `char` tags we author on bipeds and weapons the multiplayer map already has. With no parent, the Elite carries a row of every property block the engine reads unchecked (`ai/character.rs`, `PROPERTY_ROWS`: an empty movement block faulted at `0x1f911a` (`0x1f90f0`, reading the row `0x1e4a50` returns) on an actor's first update). Each row is the retail campaign Elite's (`objects\characters\elite\ai\elite`, walking its parents), read from the base, the disc map `ELITE_DONOR_MAP` (`03a_oldmombasa`) or a class donor (the built-in kits, `h2 firefight kit`, host data, a Forge document's ground and a `map` item's ground all give the disc's), with our tuning table's fields set over it and the donor's tag references null. No map carrying it, or a row missing, refuses the build by name. Every placement checks it again in the game (`guest::character_ready`, from `place_squad` and a ship's boarding): a palette row naming no character, or one whose character and parents have no row of `guest::UNCHECKED_ROWS` (the movement row), is refused by its row before the squad is written, whatever built the kit (a class tag the base already had is reused unchecked) | Elites only; no tag is copied from another map, only the Elite's rows |
+| Characters, stage 1 | `char` tags we author on bipeds and weapons the multiplayer map already has. With no parent, the Elite carries a row of every property block the engine reads unchecked (`ai/character.rs`, `PROPERTY_ROWS`: an empty movement block faulted at `0x1f911a` (`0x1f90f0`, reading the row `0x1e4a50` returns) on an actor's first update). Each row is the retail campaign Elite's (`objects\characters\elite\ai\elite`, walking its parents), read by tag path from the tag tree, the disc's extracted tags (`firefight_kit::EliteRows::from_tree`, over `tags::repo::TagRepo`; the built-in kits, `h2 firefight kit --tags`, host data `--tags`, Studio's ground, a Forge document's ground (`forge_build::ClassTable::tree`) and a `map` item's ground all read `<data>/tags` unless told another), with our tuning table's fields set over it and the campaign Elite's tag references null. A tree that is missing, one without the tag, or a row missing refuses the build by name; no campaign map is read for it. Every placement checks it again in the game (`guest::character_ready`, from `place_squad` and a ship's boarding): a palette row naming no character, or one whose character and parents have no row of `guest::UNCHECKED_ROWS` (the movement row), is refused by its row before the squad is written, whatever built the kit (a class tag the base already had is reused unchecked) | Elites only; no tag is copied from another map, only the Elite's rows |
 | Dropship | the Phantom by stage-2 transplant (the map's own Spirit on a Halo 1-built map), one parked `ff_ship_phantom` placement and, when a donor has it, a `ff_ship_pelican` one, a point set `ff_path_NN` for each drop zone with a clear column ("The dropship", below) | cut before any class when headroom is short |
 | Drop pods | Halo 2's `insertion_pod` by stage-2 transplant when the map lacks it, pools `ff_pod_00..03` (squads) and `ff_ppod_00..07` (players), a point set `ff_fall_NN` per drop zone and `ff_pfall_NN` per starting location with an open column ("Drop pods", below) | cut after the ship, before any class |
 | Characters, stage 2 | `firefight_kit::Classes` (`src/transplant.rs`): `tags::schema::transplant` of a donor's `char` tag and its closure, from the player's own campaign maps, with the sound gestalt merge (`h1_assets::sounds::transplant_from`); the retail class table (`src/retail.rs`) names the donors | each class costs tag headroom; the builder refuses a build that does not fit, naming every class's cost, or cuts classes from the end of the list |
@@ -727,7 +727,8 @@ probe on a running host. There is no separate list of Firefight maps:
 the lobby offers every installed kit package, so building a map's kit
 offers it.
 
-Stage 2 (`firefight_kit::build_package_with`) takes a `Classes`: the
+Stage 2 (`firefight_kit::build_package_with`, with the Elite's rows from
+the tag tree) takes a `Classes`: the
 donor maps (name and file bytes), the schema, and the class list, each a
 donor's `char` tag path. The classes are copied after the Elite, so
 palette row 0 stays the Elite and row N+1 is class N of the list. A tag
@@ -1471,7 +1472,9 @@ team red, no layout). No one runs `h2 firefight kit` for them. At the start of `
 `crates/apps/cli/src/firefight_kits.rs` asks
 `firefight_kit::builtin::pending` which of the eleven packages
 (`<data>/maps/firefight-<map>`) is missing or stale and, if any is, runs
-`firefight_kit::builtin::ensure` on a worker thread while the game boots.
+`firefight_kit::builtin::ensure` on a worker thread while the game boots,
+over the disc's maps and the tag tree (`<data>/tags`) the Elite's rows are
+read from (once, when a kit is built).
 A package is current when its manifest is on disk and the stamp beside it
 (`<data>/maps/.firefight-kit-<map>.stamp`) names the kit version and the
 layout's hash; a package with no stamp, such as one `h2 firefight kit`

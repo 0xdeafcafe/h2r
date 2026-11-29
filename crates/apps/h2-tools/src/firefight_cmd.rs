@@ -9,7 +9,7 @@ use tags::schema::Schema;
 use scenario_edit::{MapSource, recipe};
 
 const USAGE: &str =
-    "usage: h2 firefight kit MAP [--home red|blue] [--disc ISO_OR_EXTRACTED_DISC] [--data DIR] [--probe] [--replace]
+    "usage: h2 firefight kit MAP [--home red|blue] [--disc ISO_OR_EXTRACTED_DISC] [--data DIR] [--tags DIR] [--probe] [--replace]
     [--retail-classes] [--class NAME=DONOR:CHAR_PATH]... [--classes FILE] [--cut]
     [--layout] [--layout-report]
     [--dropship auto|phantom|spirit|none]
@@ -24,6 +24,10 @@ const USAGE: &str =
     each of the map's layout anchors with the point it resolves to, the
     sector it snaps to, its distance to each base, each refusal by name
     and the build's cost table.
+  --tags is the tag tree the disc's tags were extracted to (default
+    <data>/tags, `h2 tags extract`): the Elite's behaviour rows are the
+    campaign Elite's tag there, `objects\\characters\\elite\\ai\\elite`. A
+    tree without it refuses the build by name.
   --probe builds the firefight-probe test map with one squad of two Elites.
   --replace updates an existing package of the same name.
   --class copies a character class from a campaign map on the disc: DONOR is
@@ -58,6 +62,8 @@ struct Args {
     base: String,
     disc: Option<PathBuf>,
     data: Option<PathBuf>,
+    /// `--tags`: the tag tree the Elite's rows are read from.
+    tags: Option<PathBuf>,
     probe: bool,
     replace: bool,
     config: Config,
@@ -178,6 +184,22 @@ fn classes_from<'a>(
     }
 }
 
+/// The campaign Elite's behaviour rows, from the tag tree: `--tags`, else
+/// `<data>/tags`.
+fn elite_rows(
+    tags: Option<&std::path::Path>,
+    data: Option<&std::path::Path>,
+) -> Result<firefight_kit::EliteRows> {
+    let tree = match tags {
+        Some(tags) => tags.to_path_buf(),
+        None => data
+            .map(std::path::Path::to_path_buf)
+            .unwrap_or_else(content::store::default_data_root)
+            .join("tags"),
+    };
+    firefight_kit::EliteRows::from_tree(&tree).map_err(anyhow::Error::msg)
+}
+
 fn read_disc_map(disc: &std::path::Path, name: &str) -> Result<Vec<u8>> {
     let file = vfs::open_disc(disc)
         .with_context(|| format!("opening the disc {}", disc.display()))?
@@ -196,6 +218,7 @@ fn parse(words: Vec<String>) -> Result<Option<Args>> {
     let mut base = None;
     let mut disc = None;
     let mut data = None;
+    let mut tags = None;
     let mut probe = false;
     let mut replace = false;
     let mut config = Config::default();
@@ -239,6 +262,7 @@ fn parse(words: Vec<String>) -> Result<Option<Args>> {
                     it.next().context("--data requires a directory")?,
                 ))
             }
+            "--tags" => tags = Some(PathBuf::from(it.next().context("--tags requires a directory")?)),
             name if base.is_none() && !name.starts_with('-') => {
                 let name = name.to_ascii_lowercase();
                 let name = name.strip_suffix(".map").unwrap_or(&name);
@@ -261,6 +285,7 @@ fn parse(words: Vec<String>) -> Result<Option<Args>> {
         base,
         disc,
         data,
+        tags,
         probe,
         replace,
         config,
@@ -279,11 +304,10 @@ pub fn run(words: Vec<String>) -> Result<()> {
     if args.report {
         let disc = args.disc.map(Ok).unwrap_or_else(crate::default_disc)?;
         let bytes = read_disc_map(&disc, &args.base)?;
-        let elite = read_disc_map(&disc, firefight_kit::ELITE_DONOR_MAP)?;
-        let elite = Donor { name: firefight_kit::ELITE_DONOR_MAP, bytes: &elite };
+        let elite = elite_rows(args.tags.as_deref(), args.data.as_deref())?;
         print!(
             "{}",
-            firefight_kit::builtin::layout_report(&bytes, &args.base, &args.config, Some(&elite))?
+            firefight_kit::builtin::layout_report(&bytes, &args.base, &args.config, &elite)?
         );
         return Ok(());
     }
@@ -337,16 +361,7 @@ pub fn run(words: Vec<String>) -> Result<()> {
         .collect::<Result<Vec<_>>>()?;
     let classes = (!specs.is_empty() || !donor_names.is_empty())
         .then(|| classes_from(Schema::builtin(), &donor_names, &donor_bytes, specs, args.cut));
-    // The campaign map the Elite's behaviour rows come from, unless a
-    // donor already is it.
-    let elite_bytes = if donor_names.iter().any(|d| d == firefight_kit::ELITE_DONOR_MAP) {
-        None
-    } else {
-        Some(read_disc_map(&disc, firefight_kit::ELITE_DONOR_MAP)?)
-    };
-    let elite = elite_bytes
-        .as_deref()
-        .map(|bytes| Donor { name: firefight_kit::ELITE_DONOR_MAP, bytes });
+    let elite = elite_rows(args.tags.as_deref(), args.data.as_deref())?;
     let data = args.data.unwrap_or_else(content::store::default_data_root);
     let maps = content::store::maps_dir(&data);
     let saved = firefight_kit::build_package_with(
@@ -355,7 +370,7 @@ pub fn run(words: Vec<String>) -> Result<()> {
         mode,
         &args.config,
         classes.as_ref(),
-        elite.as_ref(),
+        &elite,
         &maps,
         &dir,
         args.replace,
@@ -396,6 +411,16 @@ mod tests {
 
     fn args(words: &str) -> Result<Option<Args>> {
         parse(words.split_whitespace().map(str::to_owned).collect())
+    }
+
+    #[test]
+    fn the_tag_tree_is_named_by_tags_and_a_missing_one_is_named() {
+        let a = args("kit lockout --tags own-tags").unwrap().unwrap();
+        assert_eq!(a.tags.unwrap(), PathBuf::from("own-tags"));
+        assert!(args("kit lockout").unwrap().unwrap().tags.is_none());
+        assert!(args("kit lockout --tags").is_err());
+        let error = elite_rows(Some(std::path::Path::new("/no/such/tags")), None).unwrap_err();
+        assert!(error.to_string().contains("/no/such/tags"), "{error}");
     }
 
     #[test]

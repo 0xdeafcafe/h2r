@@ -15,15 +15,20 @@ use workspace::stage::fresh::StageFresh;
 use workspace::{Fresh, FreshJob, GroundFile, GroundJob, LabelName, Side};
 
 /// The stage as the `fresh` builder, and the Firefight kit as the ground's.
-pub struct AppFresh<'a>(pub StageFresh<'a>);
+pub struct AppFresh<'a> {
+    pub stage: StageFresh<'a>,
+    /// The tag tree (`store_status::root`): the campaign Elite's tag, whose
+    /// behaviour rows the ground's Elite takes, is read from it.
+    pub tree: std::path::PathBuf,
+}
 
 impl Fresh for AppFresh<'_> {
     fn build(&self, job: &FreshJob<'_>) -> Result<Vec<u8>, String> {
-        self.0.build(job)
+        self.stage.build(job)
     }
 
     fn version(&self) -> String {
-        self.0.version()
+        self.stage.version()
     }
 
     fn ground(&self, job: &GroundJob<'_>) -> Result<Vec<u8>, String> {
@@ -31,20 +36,17 @@ impl Fresh for AppFresh<'_> {
         let map = ::map::Map::from_reader(Cursor::new(job.map))
             .map_err(|e| format!("the map {} does not read: {e}", job.name))?;
         let name = map.header().name.clone();
-        // The Elite's behaviour rows come from the disc's campaign Elite;
-        // a disc without the map leaves the build refused by name.
-        let elite_bytes = self.0.bases.read(firefight_kit::ELITE_DONOR_MAP).ok();
-        let elite = elite_bytes.as_deref().map(|bytes| firefight_kit::Donor {
-            name: firefight_kit::ELITE_DONOR_MAP,
-            bytes,
-        });
-        let built = ground::build_with_elite(
+        // The Elite's behaviour rows are the campaign Elite's tag in the tag
+        // tree; a tree without it leaves the build refused by name.
+        let elite = firefight_kit::EliteRows::from_tree(&self.tree)
+            .map_err(|e| format!("the AI ground of {}: {e}", job.name))?;
+        let built = ground::build_with(
             job.map,
             &name,
             &labels_of(job.ground),
             &recipe_of(job.ground),
             None,
-            elite.as_ref(),
+            &elite,
         )
         .map_err(|e| format!("the AI ground of {}: {e:#}", job.name))?;
         for problem in &built.problems {

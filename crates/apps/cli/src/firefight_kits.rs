@@ -48,9 +48,10 @@ pub fn start(disc: &Path, data: &Path) {
     eprintln!("firefight: preparing the kits for {}", pending.join(", "));
     boot::lobby_start::kit_build_started();
     let disc = disc.to_owned();
+    let tree = boot::store_status::root(data);
     let spawned = std::thread::Builder::new()
         .name("firefight-kits".into())
-        .spawn(move || work(&disc, &maps));
+        .spawn(move || work(&disc, &tree, &maps));
     if let Err(e) = spawned {
         eprintln!("firefight: the kit worker did not start ({e})");
         boot::lobby_start::kit_build_finished(vec![format!("the kit worker did not start: {e}")]);
@@ -78,7 +79,7 @@ fn ensure_map_with(exe: &Path, disc: &Path, data: &Path, map: &str) -> Result<()
             return Ok(());
         }
         eprintln!("firefight: preparing the kits");
-        let reports = builtin::ensure(&Disc(disc.to_owned()), &maps);
+        let reports = builtin::ensure(&Disc(disc.to_owned()), &boot::store_status::root(data), &maps);
         // Only the run's own kit can stop the run; another built-in's
         // refusal is named and the run goes on.
         let (own, others): (Vec<_>, Vec<_>) = reports.into_iter().partition(|r| r.map == base);
@@ -111,9 +112,9 @@ fn named_refusals(reports: &[builtin::Report]) -> Result<()> {
     Ok(())
 }
 
-fn work(disc: &Path, maps: &Path) {
+fn work(disc: &Path, tree: &Path, maps: &Path) {
     let reports = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        builtin::ensure(&Disc(disc.to_owned()), maps)
+        builtin::ensure(&Disc(disc.to_owned()), tree, maps)
     }));
     let failures = match reports {
         Ok(reports) => {

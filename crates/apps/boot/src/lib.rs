@@ -1384,7 +1384,7 @@ fn run_configured(
         // (ground_builder.rs), whose map the game reloads onto.
         #[cfg(feature = "test-maps")]
         forge_glue::ground::install(Box::new(
-            ground_builder::AppGround::disc(opts.disc.clone()).after(Box::new(|built| {
+            ground_builder::AppGround::disc(opts.disc.clone(), store_status::root(&opts.data_root)).after(Box::new(|built| {
                 forge_glue::reload::keep_ground_copy(built.map_bytes().to_vec());
                 Ok(())
             })),
@@ -1393,10 +1393,11 @@ fn run_configured(
         #[cfg(feature = "test-maps")]
         forge_glue::reload::install_builder(Box::new(ground_builder::AppCopy::disc(
             opts.disc.clone(),
+            store_status::root(&opts.data_root),
         )));
         // Generate nav: the bots' nav over the same build (nav_builder.rs).
         #[cfg(feature = "test-maps")]
-        forge_glue::nav::install(Box::new(nav_builder::AppNav::disc(opts.disc.clone())));
+        forge_glue::nav::install(Box::new(nav_builder::AppNav::disc(opts.disc.clone(), store_status::root(&opts.data_root))));
         // The lobby's map variant builds the same way (forge_maps.rs).
         #[cfg(feature = "test-maps")]
         game::map_variant::install(Box::new(forge_maps::DiscMaps::new(

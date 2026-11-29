@@ -62,7 +62,7 @@ fn court_with(spirit: bool) -> Vec<u8> {
             .unwrap();
     }
     // The campaign Elite the kit's Elite takes its behaviour rows from
-    // (`ai::character::DONOR_ELITE`), invented, in two tags: its movement
+    // (`ai::character::ELITE_TAG`), invented, in two tags: its movement
     // row is its parent's, as the engine would find it.
     let parent = set
         .add_tag(
@@ -73,7 +73,7 @@ fn court_with(spirit: bool) -> Vec<u8> {
         .unwrap();
     set.add_tag(
         FourCC(*b"char"),
-        crate::ai::character::DONOR_ELITE,
+        crate::ai::character::ELITE_TAG,
         TagPayload::Built(crate::ai::character::invented_character(&[], &["movement"], parent)),
     )
     .unwrap();
@@ -129,6 +129,32 @@ fn court_with(spirit: bool) -> Vec<u8> {
         .block(0x210, 2, descriptors);
     set.tag_mut(scenario).unwrap().payload = TagPayload::Built(root);
     set.build().unwrap().0
+}
+
+/// The invented campaign Elite's rows, the ones [`court`] holds in its own
+/// tags: what a tag tree gives a real build (`EliteRows::from_tree`).
+pub fn elite_rows() -> crate::EliteRows {
+    crate::ai::character::invented_rows()
+}
+
+/// An invented tag repository at `root` holding [`court`]'s campaign Elite
+/// and its parent as loose tags: what the disc's extracted tags give a real
+/// build, so `EliteRows::from_tree(root)` reads [`elite_rows`].
+pub fn write_elite_tree(root: &std::path::Path) {
+    use tags::repo::{TagKey, TagRepo, TagSource};
+    let bytes = court();
+    let map = Map::from_reader(Cursor::new(&bytes[..])).unwrap();
+    let mut shared = tags::repo::SharedFiles::default();
+    shared.unread_ok = true;
+    let mut source = tags::repo::MapSource::new(tags::schema::Schema::builtin(), map, &mut shared).unwrap();
+    let mut repo = TagRepo::create(root).unwrap();
+    for path in [crate::ai::character::ELITE_TAG, ELITE_PARENT] {
+        let tag = source
+            .read(&TagKey::new(FourCC(*b"char"), path))
+            .unwrap()
+            .expect("court holds its campaign Elite");
+        repo.put(&tag).unwrap();
+    }
 }
 
 /// [`court`] with the stage-one kit built on it (red home): the whole map

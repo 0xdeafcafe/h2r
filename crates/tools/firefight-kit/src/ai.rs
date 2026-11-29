@@ -55,7 +55,7 @@ pub(crate) fn prepare<R: Read + Seek>(
     drops: Vec<Zone>,
     bases: Vec<Zone>,
     elite: TagId,
-    elite_rows: &character::DonorRows,
+    elite_rows: &character::EliteRows,
     classes: &[(&str, TagId, Faction)],
     probe: bool,
 ) -> Result<AiBlocks, String> {
