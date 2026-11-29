@@ -15,6 +15,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 
 try:
     import yaml
@@ -32,6 +33,22 @@ def studio(method, params=None):
     if r.returncode != 0:
         sys.exit(f"ui-art-generate: `h2 studio {method}` failed: {(r.stderr or r.stdout).strip()}")
     return json.loads(r.stdout) if r.stdout.strip() else {}
+
+
+def finish(job):
+    # Studio makes one picture at a time: wait for this one before the next.
+    while True:
+        r = studio("image.result", {"id": job})
+        if r.get("state") != "running":
+            return r
+        time.sleep(5)
+
+
+def wait_idle():
+    # A job already running (an earlier run's, or the owner's) goes first.
+    r = studio("image.result")
+    if r.get("state") == "running":
+        finish(r["id"])
 
 
 def check_studio():
@@ -80,12 +97,15 @@ def main():
         if dry:
             print(f'would run {j["id"]}: {json.dumps(params)[:160]}')
             continue
+        wait_idle()
         r = studio("image.generate", params)
         if r.get("generator") != "codex":
             sys.exit(f'ui-art-generate: Studio generates with {r.get("generator")!r}, not codex; '
                      f'job {j["id"]} was started, discard it in the Review panel')
         queued += 1
-        print(f'queued {j["id"]}: job {r.get("id")}, review {r.get("review")}')
+        done = finish(r["id"])
+        print(f'queued {j["id"]}: job {r.get("id")}, review {r.get("review")}, '
+              f'{done.get("state")} {done.get("error", "")}'.rstrip(), flush=True)
     comp = man.get("composites", {})
     if comp:
         print(f'{len(comp.get("skulls", {}))} skull composites are listed, not run: '
