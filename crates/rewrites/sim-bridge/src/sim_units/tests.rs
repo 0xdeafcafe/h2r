@@ -179,6 +179,12 @@ fn movement_fields(g: &mut Guest, seed: u64) {
             w32(g, b + off + 4 * k, r.float());
         }
     }
+    // The velocities the turns move from, and the unit's up vector.
+    for off in [0x174u32, 0x198, 0x7c] {
+        for k in 0..3 {
+            w32(g, b + off + 4 * k, r.float());
+        }
+    }
     w8(g, b + 0x1bc, r.below(2) as u8);
     w16(g, b + 0x33e, 0x2c0);
     // Bits 5 and 6 arm the aim's and the look's clamp and update.
@@ -332,6 +338,7 @@ type Log = Vec<(u32, Vec<u32>)>;
 struct Raw {
     eax: u32,
     ecx: u32,
+    #[allow(dead_code)]
     edx: u32,
     ebx: u32,
     esi: u32,
@@ -348,7 +355,7 @@ fn words(g: &Guest, at: u32, n: u32) -> Vec<u32> {
 /// memory the pointers it takes point at (never a pointer itself where it
 /// is into either side's own frame).
 fn inputs(g: &Guest, target: u32, r: &Raw) -> Vec<u32> {
-    let Raw { eax, ecx, edx, ebx, esi, edi, a } = *r;
+    let Raw { eax, ecx, edx: _, ebx, esi, edi, a } = *r;
     let w = |at: u32, n: u32| words(g, at, n);
     match target {
         0xe68c0 => vec![ecx, a[0]],
@@ -362,16 +369,9 @@ fn inputs(g: &Guest, target: u32, r: &Raw) -> Vec<u32> {
         0x100880 => vec![eax, ebx],
         0xd0080 => vec![eax, esi],
         0xc7070 => vec![ecx],
-        // The movement's callouts. The unit is the handle; every pointer
-        // is read through.
+        // The movement's callouts.
         0xc4970 => vec![ecx],
         0xbba20 => vec![eax],
-        0xb9fc0 => vec![eax],
-        0x1420f0 => [w(eax, 3), w(ecx, 3), w(esi, 3)].concat(),
-        0x11d000 => w(ecx, 3),
-        0x11f0d0 => [w(esi, 3), w(edi, 3), w(ebx, 3), vec![a[0], a[1], a[2]]].concat(),
-        0x11ce20 => [w(ecx, 3), w(edx, 3)].concat(),
-        0x1201a0 => [w(eax, 3), w(ecx, 3)].concat(),
         t => panic!("the stub does not know callee {t:#x}"),
     }
 }
@@ -380,7 +380,7 @@ fn inputs(g: &Guest, target: u32, r: &Raw) -> Vec<u32> {
 fn pop(target: u32) -> u32 {
     match target {
         0xe68c0 | 0x113d20 | 0x113d60 | 0x110ab0 | 0xd1540 | 0x10f720 => 4,
-        0x100430 | 0x11f0d0 => 12,
+        0x100430 => 12,
         _ => 0,
     }
 }
@@ -393,50 +393,16 @@ struct Ans {
     xmm0: Option<u32>,
 }
 
-/// Writes the floats a callee leaves through a pointer: `n` of them from
-/// the answer's bits `v`, a few sizes each, including zero and negatives.
-fn put_floats(g: &mut Guest, at: u32, v: u64, n: u32) {
-    const SET: [f32; 8] = [0.0, 1.0, -1.0, 0.5, -0.5, 0.25, 2.5, 0.707_106_8];
-    for k in 0..n {
-        let bits = v.rotate_left(5 * k).wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 61;
-        w32(g, at.wrapping_add(4 * k), SET[bits as usize].to_bits());
-    }
-}
-
 /// Answer one callout: `eax`, and the bytes it writes. The same on both
 /// sides: a function of the target, its inputs and the call's index.
-fn answer(g: &mut Guest, ram: &ir::interp::FlatMemory, seed: u64, n: usize, target: u32, i: &[u32], raw: &Raw) -> Ans {
+fn answer(g: &mut Guest, ram: &ir::interp::FlatMemory, seed: u64, n: usize, target: u32, i: &[u32], _raw: &Raw) -> Ans {
     let mut h = (seed ^ u64::from(target)).wrapping_mul(0x9e37_79b9_7f4a_7c15);
     for w in i {
         h = (h ^ u64::from(*w)).wrapping_mul(0x0100_0000_01b3).rotate_left(7);
     }
     h = (h ^ n as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
     let v = (h >> 24) as u32;
-    let wide = h.wrapping_mul(0x2545_f491_4f6c_dd1d);
     let eax = match target {
-        0xb9fc0 => {
-            put_floats(g, raw.esi, wide, 3);
-            put_floats(g, raw.edi, wide.rotate_left(17), 3);
-            0
-        }
-        0x1420f0 => {
-            put_floats(g, raw.edx, wide, 13);
-            0
-        }
-        0x11d000 => {
-            put_floats(g, raw.eax, wide, 3);
-            0
-        }
-        0x11f0d0 => {
-            put_floats(g, raw.esi, wide, 3);
-            put_floats(g, raw.ebx, wide.rotate_left(17), 3);
-            0
-        }
-        0x1201a0 => {
-            put_floats(g, raw.eax, wide, 3);
-            raw.eax
-        }
-        0x11ce20 => 0,
         0xc4970 | 0xbba20 => v & 1,
         0xd0080 => {
             for k in 0..3 {
@@ -454,9 +420,7 @@ fn answer(g: &mut Guest, ram: &ir::interp::FlatMemory, seed: u64, n: usize, targ
         0x113da0 | 0x113df0 | 0x1143d0 | 0xf42f0 | 0xcc380 | 0xc7070 | 0x110ab0 | 0xe6fe0 | 0x100880 => v & 1,
         _ => 0,
     };
-    // The angle: a float in `xmm0`.
-    let xmm0 = (target == 0x11ce20).then(|| [0.0f32, 0.25, 0.5, 1.0, 2.5, 0.001, 3.0, 1.0e-4][(v >> 3 & 7) as usize].to_bits());
-    Ans { eax, xmm0 }
+    Ans { eax, xmm0: None }
 }
 
 /// The lifted function from `root` over `g`, its callouts logged and
@@ -642,8 +606,24 @@ fn the_typed_movement_matches_c60c0() {
     // `_ftol2` the typed side computes itself. The aim update `c7840` is
     // typed in the movement and lifted in the original, with its callees
     // and the CRT's `acos`.
-    // The clamp's test `c4970` and its seat test `c48f0` are typed too.
-    let mut inline = vec![points::UNIT_CLAMP_DIRECTION.base, 0x30bf0, FTOL2, points::UNIT_AIM_UPDATE.base, 0xc4970, 0xc48f0];
+    // The clamp's test `c4970` and its seat test `c48f0` are typed too, and
+    // the world leaves: the unit's frame `b9fc0`, the matrix `1420f0`, the
+    // perpendicular `11d000`, the angle `11ce20` (with the CRT's `acos`, in
+    // the aim's callees), the projection `1201a0` and the turn `11f0d0`.
+    let mut inline = vec![
+        points::UNIT_CLAMP_DIRECTION.base,
+        0x30bf0,
+        FTOL2,
+        points::UNIT_AIM_UPDATE.base,
+        0xc4970,
+        0xc48f0,
+        0xb9fc0,
+        0x1420f0,
+        0x11d000,
+        0x11ce20,
+        0x1201a0,
+        0x11f0d0,
+    ];
     inline.extend(AIM_CALLEES);
     body(&points::UNIT_MOVEMENT, &inline, 400, |cx| movement_entry(cx));
 }

@@ -21,6 +21,7 @@
 //! | `c60c0`, `cba50` | [`movement`], [`clamp`] | [`movement`], [`clamp`] |
 //! | `c7840`, `c7300`, `c75d0`, `c7750` | [`aim`] | [`aim`] |
 //! | `111650` (K2) | [`animation_state`] | [`anim`] |
+//! | `b9fc0`, `1420f0`, `11d000`, `11ce20`, `1201a0`, `11f0d0` | [`world`] | [`world`] |
 //!
 //! A system reaches everything outside the object table through a
 //! [`UnitHost`]: the stores the table does not hold (the players' team, the
@@ -35,9 +36,11 @@
 //! The movement `c60c0` is typed here too ([`movement`], with the clamp
 //! `cba50` in [`clamp`], the aim update `c7840` and its callees `c7300`,
 //! `c75d0` and `c7750` in [`aim`], and the x87 steps and the normalise
-//! `30bf0` in `fx`); its guest callees (the world turn `11f0d0`, the
-//! unit's frame, the matrix, the angle and the projection) are host
-//! callouts. A callee a host does not know panics by name.
+//! `30bf0` in `fx`); the unit's frame `b9fc0`, the matrix `1420f0`, the
+//! perpendicular `11d000`, the angle `11ce20`, the projection `1201a0` and
+//! the world turn `11f0d0` are typed in [`world`]. Its one guest callee is
+//! the wake `bba20`, a host callout. A callee a host does not know panics
+//! by name.
 
 use guest_layout::Datum;
 
@@ -58,6 +61,7 @@ pub mod seats;
 pub mod state;
 pub mod team;
 pub mod timers;
+pub mod world;
 
 #[cfg(test)]
 mod anim_tests;
@@ -314,32 +318,20 @@ pub trait UnitHost {
     fn byte_scale(&self) -> f32 {
         panic!("unit_update: this host does not answer the byte scale")
     }
-    /// `b9fc0(unit, &forward, &up)`: the unit's world frame, `(forward,
-    /// up)`.
-    async fn unit_frame(&mut self, _unit: Datum) -> ([f32; 3], [f32; 3]) {
-        panic!("unit_update: this host does not answer b9fc0")
+    /// The image's float `pi` (`[0x5476c4]`) the angle `11ce20` folds a
+    /// negative dot with.
+    fn pi(&self) -> f32 {
+        panic!("unit_update: this host does not answer pi")
     }
-    /// `1420f0(&up, &forward, &out)` with the constant vector: the frame's
-    /// matrix as thirteen floats (scale, forward, left, up, position).
-    async fn frame_matrix(&mut self, _up: [f32; 3], _forward: [f32; 3]) -> [f32; 13] {
-        panic!("unit_update: this host does not answer 1420f0")
+    /// The factor the world turn `11f0d0` scales its reach test by
+    /// (`[0x45dbf0]`).
+    fn turn_factor(&self) -> f32 {
+        panic!("unit_update: this host does not answer the turn's factor")
     }
-    /// `11d000(&out, &forward)`: a vector perpendicular to `forward`.
-    async fn perpendicular(&mut self, _forward: [f32; 3]) -> [f32; 3] {
-        panic!("unit_update: this host does not answer 11d000")
-    }
-    /// `11f0d0`: turns the unit's aim (or look) toward its desired one in
-    /// the world, at the tick and the two rates, leaving its velocity.
-    async fn turn(&mut self, _unit: Datum, _look: bool, _tick: f32, _yaw: f32, _pitch: f32) {
-        panic!("unit_update: this host does not answer 11f0d0")
-    }
-    /// `11ce20(&a, &b) -> xmm0`: the angle between two vectors.
-    async fn angle(&mut self, _a: [f32; 3], _b: [f32; 3]) -> f32 {
-        panic!("unit_update: this host does not answer 11ce20")
-    }
-    /// `1201a0(&v, axis)`: the vector projected in place.
-    async fn project(&mut self, _v: [f32; 3]) -> [f32; 3] {
-        panic!("unit_update: this host does not answer 1201a0")
+    /// The constant axis the projection `1201a0` answers for a vector
+    /// shorter than `small` (`[[0x4687b0]]`).
+    fn vector_b0(&self) -> [f32; 3] {
+        panic!("unit_update: this host does not answer the projection's axis")
     }
     /// The image's constants of the aim update `c7840` and its callees.
     fn aim_constants(&self) -> AimConstants {

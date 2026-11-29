@@ -284,22 +284,14 @@ impl UnitHost for Host {
     fn byte_scale(&self) -> f32 {
         255.0
     }
-    async fn unit_frame(&mut self, _: Datum) -> ([f32; 3], [f32; 3]) {
-        self.log.push("b9fc0".into());
-        ([1.0, 0.0, 0.0], [0.0, 0.0, 1.0])
+    fn pi(&self) -> f32 {
+        std::f32::consts::PI
     }
-    async fn frame_matrix(&mut self, up: [f32; 3], forward: [f32; 3]) -> [f32; 13] {
-        self.log.push("1420f0".into());
-        let left = [up[1] * forward[2] - up[2] * forward[1], up[2] * forward[0] - up[0] * forward[2], up[0] * forward[1] - up[1] * forward[0]];
-        let mut m = [1.0f32; 13];
-        m[1..4].copy_from_slice(&forward);
-        m[4..7].copy_from_slice(&left);
-        m[7..10].copy_from_slice(&up);
-        m[10..13].copy_from_slice(&[0.0; 3]);
-        m
+    fn turn_factor(&self) -> f32 {
+        4.0
     }
-    async fn turn(&mut self, _: Datum, look: bool, _: f32, _: f32, _: f32) {
-        self.log.push(format!("turn({look})"));
+    fn vector_b0(&self) -> [f32; 3] {
+        [0.0, 0.0, 1.0]
     }
     fn aim_constants(&self) -> super::AimConstants {
         super::AimConstants {
@@ -315,14 +307,6 @@ impl UnitHost for Host {
             c10: 4.0,
             tiny: 1.0e-4,
         }
-    }
-    async fn angle(&mut self, _: [f32; 3], _: [f32; 3]) -> f32 {
-        self.log.push("angle".into());
-        0.5
-    }
-    async fn project(&mut self, v: [f32; 3]) -> [f32; 3] {
-        self.log.push("project".into());
-        v
     }
     async fn wake_for_post(&mut self, _: Datum) {
         self.log.push("wake".into());
@@ -1227,8 +1211,9 @@ fn a_moving_pair_turns_by_the_limits_records_bit_or_in_the_world() {
     block_on(movement(&mut h, u));
     // The aim's frame is the unit's, and the aim update is typed: no callout
     // of its own. The look is not armed and turns in the world.
-    assert_eq!(h.log[0], "b9fc0");
-    assert_eq!(h.log.iter().filter(|l| l.as_str() == "turn(true)").count(), 1);
+    // The look is not armed and turns in the world (`11f0d0`, typed): no
+    // callout of its own.
+    assert!(!h.log.iter().any(|l| l.starts_with("turn")));
     assert!(!h.log.iter().any(|l| l.starts_with("aim_update")));
 }
 
