@@ -3,7 +3,7 @@
 use super::*;
 use sim_collision::{
     Bail, Fault, GuestRead,
-    model::{ObjectQuery, trace_objects},
+    queries::model::{ObjectQuery, trace_objects},
 };
 
 const ENTRY: u32 = 0x0016_9510;
