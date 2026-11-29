@@ -434,7 +434,9 @@ fn the_rust_builtin_bodies_match_their_lifted_evaluators() {
             .unwrap_or_else(|| panic!("no builtin evaluates at {evaluate:#x} ({name})")) as u16;
         let ret = catalog.functions()[usize::from(index)].return_type();
         let node = t.call(index, name, ret, &[]);
-        t.script(name, 3, ret, node);
+        // A script's name is a 32-byte field (31 characters and a nul), which
+        // `object_set_deleted_when_deactivated` is too long for.
+        t.script(&format!("builtin_{index}"), 3, ret, node);
         calls.insert(evaluate, (index, node));
     }
     let scenario = t.scenario();
