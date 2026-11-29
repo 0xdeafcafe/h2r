@@ -272,7 +272,7 @@ fn pack_control(m: &mut dyn GuestMemory, src: u32, unit: u32) -> Result<Packed, 
     let mode = mode();
     let at = |o: u32| src.wrapping_add(o);
     let single = |m: &dyn GuestMemory, o: u32| -> Result<F80, MemFault> { Ok(F80::from_f32_bits(m.u32(at(o))?)) };
-    let (x, y, z) = (single(m, 0x34)?, single(m, 0x38)?, single(m, 0x3c)?);
+    let (x, y, z) = (single(&*m, 0x34)?, single(&*m, 0x38)?, single(&*m, 0x3c)?);
     let yaw = x87::patan(y, x).0.to_f32_bits(mode).0;
     let flat = x87::sqrt(x87::add(x87::mul(y, y, mode).0, x87::mul(x, x, mode).0, mode).0, mode).0;
     let pitch = x87::patan(z, flat).0.to_f32_bits(mode).0;
@@ -402,6 +402,7 @@ fn tied(m: &dyn GuestMemory, unit: u32, want_set: bool) -> Result<u32, MemFault>
 /// form in engine types 3 and 5, the second elsewhere) is not `-1` fills
 /// the out record's tail: the handle (`+0x28`), `src +4` (`+0x2c`) and the
 /// two timers (`+0x20`, `+0x24`).
+#[allow(clippy::neg_cmp_op_on_partial_ord)]
 fn trigger(m: &dyn GuestMemory, src: u32, out: &mut Packed) -> Result<(), MemFault> {
     let (a, b) = (m.f32(src.wrapping_add(0x1c))?, m.f32(src.wrapping_add(0x20))?);
     if !(a > 0.0) && !(b > 0.0) {
