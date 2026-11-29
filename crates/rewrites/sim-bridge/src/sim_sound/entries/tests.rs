@@ -235,7 +235,10 @@ fn a_loop_started_on_map_a_is_stopped_when_map_b_starts() {
     let t = loop_table();
     let _ = loop_update(&t, loop_call(0, LOOP_TAG, 0x55, 0, 0, 0.0, 1));
     let a = lock(&t).sounds.loop_find(LOOP_TAG, 0x55).expect("map A's loop");
-    assert_eq!((lock(&t).sounds.loops().len(), lock(&t).sounds.instances().len()), (1, 1));
+    {
+        let t = lock(&t);
+        assert_eq!((t.sounds.loops().len(), t.sounds.instances().len()), (1, 1));
+    }
     let driver = RECORD + 0x1000;
     let mut g = guest(1);
     g.map(RECORD + 0x1000, 0x4000).map(0x0041_0000, 0x1000).map(0x0051_e000, 0x1000).map(0x0050_2000, 0x1000);
@@ -246,7 +249,7 @@ fn a_loop_started_on_map_a_is_stopped_when_map_b_starts() {
         let t = lock(&t);
         assert!(t.sounds.loops().get(a).is_none(), "the loop is deleted");
         assert!(t.sounds.instances().is_empty(), "its sound is cleared");
-        assert!(matches!(t.outbox.last(), Some(TableEvent::Ended { reason: Reason::Cleared, .. })), "the host is told");
+        assert!(t.outbox.is_empty(), "the flushed loop cannot reach the next map's mixer");
     }
     // Map B asks for the music again: one loop, one sound.
     let _ = loop_update(&t, loop_call(2, LOOP_TAG, 0x55, 0, 0, 0.0, 1));
@@ -1008,8 +1011,7 @@ fn the_stops_flush_clears_the_host_with_the_table() {
 #[test]
 fn stop_flags_with_the_class_rules_keep_what_the_classes_spare() {
     let t = table(Arc::new(Flat(10.0)));
-    // Class 0x20, class 0x26 (without bit 6) and a fading sound of class 3
-    // stay; a playing sound of class 3 and class 4 (fading or playing) end.
+    // Class 0x20 and a fading sound of class 3 survive a class-rules stop.
     let kept = admit_tag(&t, 1, false);
     let fading_kept = admit_tag(&t, 3, true);
     let spared = admit_tag(&t, 2, false);
@@ -1021,17 +1023,68 @@ fn stop_flags_with_the_class_rules_keep_what_the_classes_spare() {
     {
         let t = lock(&t);
         assert!(t.sounds.get(kept).is_some() && t.sounds.get(fading_kept).is_some());
-        assert!(t.sounds.get(spared).is_some(), "class 0x26 stays without bit 6");
+        assert!(t.sounds.get(spared).is_none(), "cinematic music ends without bit 6");
         assert!(ends.iter().all(|h| t.sounds.get(*h).is_none()));
-        assert_eq!(t.sounds.counters().ended(Reason::Cleared), 3);
+        assert_eq!(t.sounds.counters().ended(Reason::Cleared), 4);
         assert_eq!(t.sounds.get(kept).unwrap().start, 1, "a kept sound's clock restarts");
     }
     assert_eq!(r.guest.u8(GLOBALS + sg::PAUSED), Ok(1), "bit 5 leaves the pause");
-    // Bit 6 ends class 0x26 too.
+    // At 0x12658e the two zero tests keep cinematic music when bit 6 is set.
     let t = table(Arc::new(Flat(10.0)));
     let (kept, spared) = (admit_tag(&t, 1, false), admit_tag(&t, 2, false));
     g.put_u32(STACK + 4, (1 << 5) | (1 << 6));
     run_body(&t, Body::StopFlags, g, regs(), |_, _| panic!("no guest call"));
     let t = lock(&t);
-    assert!(t.sounds.get(kept).is_some() && t.sounds.get(spared).is_none());
+    assert!(t.sounds.get(kept).is_some() && t.sounds.get(spared).is_some());
+}
+
+#[test]
+fn a_revert_preserves_event_order_and_the_next_weapon_gain() {
+    use crate::sim_sound::levels::{CLASS_STATES, mix_frame};
+    use crate::sim_sound::mixer_feed::{distance_db, millibels};
+
+    for flags in [0, 0x20, 0x60] {
+        let t = table(Arc::new(Flat(10.0)));
+        let music = admit_tag(&t, 2, false); // cinematic music, class 0x26
+        run_phase(&t, guest(1)); // its start awaits service
+        let old_shot = admit_tag(&t, 4, false); // its start still awaits the phase
+        let mut g = stop_flags_guest();
+        g.put_u32(STACK + 4, flags);
+        let r = run_body(&t, Body::StopFlags, g, regs(), |_, _| Regs::default());
+        assert_eq!(r.result, Ok(Ret::new(0, 4)));
+        let mut g = r.guest;
+        let shot = admit_tag(&t, 4, false);
+        run_phase(&t, guest(2));
+        let t = lock(&t);
+        let events: Vec<_> = t.outbox.iter().map(|e| (e.handle(), matches!(e, TableEvent::Started { .. }))).collect();
+        let mut expected = Vec::new();
+        if flags != 0 {
+            expected.extend([(music, true), (old_shot, true)]);
+            if flags == 0x20 {
+                expected.push((music, false));
+            }
+            expected.push((old_shot, false));
+        }
+        expected.push((shot, true));
+        assert_eq!(events, expected, "queued starts across revert flags {flags:#x}");
+
+        // A fresh class-4 shot uses its -3 dB class and -2 dB permutation.
+        // The revert released both ducks. The [3, 45] WU weapon at 10 WU
+        // gets (35/42) * (3/10) = 0.25 gain from distance.
+        let states = RECORD + 0x1800;
+        let perms = TAGS + 0xb00;
+        g.put_u32(GESTALT, GESTALT_AT)
+            .put_u32(GESTALT_AT + 0xc, GATE_SCALES)
+            .put_u32(GESTALT_AT + 0x24, GATE_ROWS)
+            .put_u32(GESTALT_AT + 0x2c, perms)
+            .put_u8(perms + 4, (-2i8) as u8)
+            .put_u32(CLASS_STATES, states)
+            .put_f32(states + 4 * 16 + 4, -3.0);
+        let master = mix_frame(&mut g).unwrap().unwrap();
+        let sound = t.sounds.get(shot).unwrap();
+        let db = GuestLevels::new(&g).channel_gain(master, sound.tag, sound.selection, &sound.source, sound.gain).unwrap();
+        for (wu, expected_mb) in [(2.0, -500), (10.0, -1704)] {
+            assert_eq!(millibels(db + distance_db([0.0, 0.0, wu], [3.0, 45.0], false)), expected_mb);
+        }
+    }
 }

@@ -302,6 +302,9 @@ impl Table {
     /// sounds the stop ended, in the same call — a voice whose sound is
     /// already gone (a track that played out over a load) included.
     fn flush_host(&mut self) {
+        // finish_except collected starts still awaiting the sound phase. The
+        // next service must not reopen any pre-flush clip on the new map.
+        self.outbox.clear();
         self.host.clear();
     }
 
