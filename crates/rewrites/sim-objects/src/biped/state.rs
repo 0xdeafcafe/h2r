@@ -109,7 +109,8 @@ pub async fn fall_update<H: BipedHost>(host: &mut H, object: u32) {
 /// counts `+39b` up while positive and, past `[45dc68]` seconds, clears it
 /// and reports; 1 sets it to 1; any other clears it. Then, when the
 /// animation block's name (body `+ [+12a] + 7c`) is one of two string IDs
-/// read from the image and the block is unset or its scaled `+1c` is zero,
+/// read from the image and the block is unset or its scaled `+1c` is zero
+/// (a report skips both tests),
 /// the weight `[45dbc0]` (or, when reporting, `+39f` scaled by `[44ac38]`
 /// and clamped to 0..1) goes to `e4d90` (kind 3) and `+39f` is cleared.
 pub async fn animation_state<H: BipedHost>(host: &mut H, object: u32) {
@@ -131,17 +132,21 @@ pub async fn animation_state<H: BipedHost>(host: &mut H, object: u32) {
         1 => host.write8(body.wrapping_add(0x39b), 1),
         _ => host.write8(body.wrapping_add(0x39b), 0),
     }
-    let block = body.wrapping_add(host.read16(body.wrapping_add(0x12a)) as i16 as i32 as u32);
-    let name = host.read32(block.wrapping_add(0x7c));
-    if name != host.read32(STATE_NAME_A) && name != host.read32(STATE_NAME_B) {
-        return;
-    }
-    let proceed = host.read32(block) == NONE
-        || host.read16(block.wrapping_add(6)) == 0xffff
-        // `ucomiss` of the scaled `+1c` with zero: only an exact zero.
-        || f(host, block.wrapping_add(0x1c)) * f(host, K_45DC6C) == 0.0;
-    if !proceed {
-        return;
+    // A report jumps from `e4d56` straight to `e4cd2`, past the name and
+    // block tests.
+    if !report {
+        let block = body.wrapping_add(host.read16(body.wrapping_add(0x12a)) as i16 as i32 as u32);
+        let name = host.read32(block.wrapping_add(0x7c));
+        if name != host.read32(STATE_NAME_A) && name != host.read32(STATE_NAME_B) {
+            return;
+        }
+        let proceed = host.read32(block) == NONE
+            || host.read16(block.wrapping_add(6)) == 0xffff
+            // `ucomiss` of the scaled `+1c` with zero: only an exact zero.
+            || f(host, block.wrapping_add(0x1c)) * f(host, K_45DC6C) == 0.0;
+        if !proceed {
+            return;
+        }
     }
     let one = host.read32(K_45DBC0);
     let weight = if report {
