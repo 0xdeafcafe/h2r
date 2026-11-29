@@ -73,6 +73,9 @@ impl W {
         // The image's constants the kernels read through guest memory
         // (`sim_objects::damage::guest::{ONE, ZERO, SMALL}`): 1.0, 0.0, 1e-4.
         self.f32(ONE, 1.0).f32(ZERO, 0.0).f32(SMALL, 1e-4);
+        // `[0x45dc50]`, the range draw's scale (the image holds 0x37800080,
+        // a hair over 1/65536): `d9b60` reads it when its range is not a point.
+        self.u32(sim_objects::damage::scale::RANGE_SCALE, 0x3780_0080);
         self.u32(points::OBJECTS.base, ARRAY).u32(ARRAY + DATA, DATA_PTR).u32(points::TAG_ENTRIES.base, TAGS);
         for tag in [1u32, 5, 6, 7, 9] {
             self.u32(TAGS + (tag << 4) + 8, Self::def(tag));

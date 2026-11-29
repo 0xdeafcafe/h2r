@@ -169,7 +169,8 @@ pub(crate) fn jbe(flags: u32) -> bool {
 /// `30bf0`: a vector made unit by its length, as the unit's clamp calls
 /// it. The length is `sqrt((x*x + y*y) + z*z)` on the x87, stored as
 /// binary32; a vector whose unrounded length is below `small` stays. The
-/// length is also the guest's answer in `xmm0`.
+/// second value is the guest's answer in `xmm0`: the length, or zero for a
+/// vector that stayed.
 pub(crate) fn normalise(v: [f32; 3], small: f32) -> ([f32; 3], f32) {
     let mut x = Fx::new();
     x.fld(v[2]);
@@ -193,7 +194,7 @@ pub(crate) fn normalise(v: [f32; 3], small: f32) -> ([f32; 3], f32) {
     let short = !jbe(x.fcomip(1));
     x.fstp_st(0);
     if short {
-        return (v, len);
+        return (v, 0.0);
     }
     let inv = 1.0f32 / len;
     ([v[0] * inv, inv * v[1], inv * v[2]], len)
@@ -210,7 +211,7 @@ mod tests {
         let inv = 1.0f32 / 5.0;
         assert_eq!(v, [3.0 * inv, inv * 0.0, inv * 4.0]);
         let (v, len) = normalise([1.0e-4, 0.0, 0.0], 0.001);
-        assert_eq!((v, len), ([1.0e-4, 0.0, 0.0], 1.0e-4));
+        assert_eq!((v, len), ([1.0e-4, 0.0, 0.0], 0.0));
     }
 
     #[test]

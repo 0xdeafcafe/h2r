@@ -87,7 +87,15 @@ fn aim_world(a: &Aim) -> Writes {
             put(&mut w, CLOCK_AT + 4, rate.to_bits());
             put(&mut w, CLOCK_AT + 8, count);
         }
-        None => put(&mut w, target::CLOCK, 0),
+        None => {
+            put(&mut w, target::CLOCK, 0);
+            // The wander mode reads the clock's `+4` and `+8` without a
+            // null test (the pointer is never null in the game); with no
+            // clock they are the words at addresses 4 and 8, zero on both
+            // sides.
+            put(&mut w, 4, 0);
+            put(&mut w, 8, 0);
+        }
     }
     // What the callees leave in the frame: the point, the target's vector.
     let e = STACK - target::FRAME_BYTES - 12;
@@ -106,13 +114,23 @@ fn aim_check(a: &Aim, what: &str) -> bool {
         Stub { xmm0: a.length.to_bits(), ..Stub::new(NORMALIZE, 0, 0, 0) },
         Stub { xmm0: a.noise.to_bits(), ..Stub::new(NOISE, 1, 4, 0) },
     ];
+    // The frame under the three saved registers (`edi`, `esi`, `ebp`, which
+    // are not the kernel's to write). In the wander mode (bit 7 clear, and
+    // bit 9 clear or the body on the point) retail's last steps run after the pops and use the
+    // frame's top two words (`[esp+28h]`, `[esp+2Ch]`) as scratch: dead on
+    // return, so they are left out there.
+    let frame = STACK - target::FRAME_BYTES - 12;
+    let dist = a.point.iter().zip(&a.body).map(|(p, b)| f64::from(p - b).powi(2)).sum::<f64>().sqrt();
+    let wander = a.flags & 0x80 == 0 && (a.flags & 0x200 == 0 || dist <= 1e-4);
+    let kept = if wander { target::FRAME_BYTES - 8 } else { target::FRAME_BYTES };
+    let watch = [(frame + 12, kept), (OUT, 12)];
     let case = Case {
         point: points::PROJECTILE_TARGET_POINT.base,
         writes: &w,
         regs: Regs { ebx: OUT, ..regs(0x77, 0x5678) },
         stack: &[OBJECT],
         stubs: &stubs,
-        watch: &[(STACK - target::FRAME_BYTES - 12, target::FRAME_BYTES + 12), (OUT, 12)],
+        watch: &watch,
     };
     check_masked(&format!("f87f0 {what}"), &case, &target_fn, 0)
 }

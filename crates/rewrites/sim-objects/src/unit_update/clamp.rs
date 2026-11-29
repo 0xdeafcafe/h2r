@@ -76,6 +76,8 @@ pub async fn clamp<H: UnitHost>(h: &mut H, unit: Datum, direction: [f32; 3], loo
         up = rebase(up, aim);
         forward = aim;
         let small = h.small();
+        // `len` is `30bf0`'s answer: 0 for a vector too short to normalise,
+        // so that vector takes the perpendicular like a zero one.
         let (n, len) = normalise(up, small);
         up = n;
         if len == h.clamp_threshold() {
