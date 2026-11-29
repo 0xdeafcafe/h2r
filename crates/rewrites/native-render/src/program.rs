@@ -3543,11 +3543,11 @@ mod tests {
         assert_eq!(SCREEN_GIVEN, [0; VIEW_CONSTANTS]);
         let why = ungiven_read(&reads(O::c(0)), &SCREEN_GIVEN).expect("c[0] is not given");
         assert!(why.contains("c[0].x"), "{why}");
-        for c in [10, 11] {
-            assert_eq!(SHADOW_CASTER_GIVEN[c], 0xf, "c[{c}] is the map's viewport");
+        for c in [10u8, 11] {
+            assert_eq!(SHADOW_CASTER_GIVEN[usize::from(c)], 0xf, "c[{c}] is the map's viewport");
             assert_eq!(ungiven_read(&reads(O::c(c)), &SHADOW_CASTER_GIVEN), None);
         }
-        for c in [8, 9] {
+        for c in [8u8, 9] {
             assert!(ungiven_read(&reads(O::c(c)), &SHADOW_CASTER_GIVEN).is_some());
         }
         assert_eq!(SHADOW_CASTER_GIVEN[12], 0xf, "the fog ramps are the view's");
