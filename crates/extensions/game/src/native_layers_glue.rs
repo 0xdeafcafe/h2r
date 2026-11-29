@@ -287,6 +287,10 @@ impl Stage for LayerViewPass {
         "layers"
     }
 
+    fn layer(&self) -> Option<u8> {
+        Some(self.layer)
+    }
+
     /// The engine textures the structure's passes sample, and the
     /// accumulation target an object draw samples in place, except in
     /// layer 1, which draws into it and samples a copy

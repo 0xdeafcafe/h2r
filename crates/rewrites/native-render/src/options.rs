@@ -7,7 +7,8 @@
 //! [`RenderOptions::default`] is retail everywhere. A value whose stage is
 //! not built panics by name in the walk (`frame_graph::walk`), so the
 //! Graphics page offers only the built ones (Reflections: Planar is
-//! built, `frame_graph::mirror`).
+//! built, `frame_graph::mirror`; Ambient Occlusion: Contact,
+//! `frame_graph::contact`).
 
 use crate::lighting::{Lighting, lighting_from};
 
@@ -219,7 +220,6 @@ impl RenderOptions {
         let rows = [
             ("Shadows", self.shadows == Shadows::Ultra, self.shadows.name()),
             ("Reflections", self.reflections == Reflections::Full, self.reflections.name()),
-            ("Ambient Occlusion", self.ambient_occlusion != AmbientOcclusion::Off, self.ambient_occlusion.name()),
         ];
         rows.into_iter()
             .find(|(_, set, _)| *set)
@@ -360,6 +360,12 @@ mod tests {
             assert_eq!(texture_filtering_clamp(), v.clamp());
         }
         set_texture_filtering(TextureFiltering::Retail);
+    }
+
+    #[test]
+    fn contact_is_built() {
+        let o = RenderOptions { ambient_occlusion: AmbientOcclusion::Contact, ..Default::default() };
+        assert_eq!(o.unbuilt(), None, "Contact has its stage (frame_graph::contact)");
     }
 
     #[test]

@@ -13,6 +13,7 @@
 pub mod display_rate;
 pub mod observe;
 mod bodies;
+mod contact;
 mod markers;
 pub mod mirror;
 mod particles;
@@ -27,7 +28,7 @@ use frame_types::{Slot, SlotAt, TargetRef};
 use gfx::Clear;
 use gfx::external::{ExternalAttachments, ExternalDraws, TargetCopy};
 
-use crate::options::{AntiAliasing, Reflections, RenderOptions};
+use crate::options::{AmbientOcclusion, AntiAliasing, Reflections, RenderOptions};
 use crate::program::ViewInputs;
 use crate::stage::{Frame, FrameOp, Stage, StageWork};
 pub use observe::{DrawNote, Observe, Snapshot, WalkObserver};
@@ -206,13 +207,22 @@ pub(crate) fn last_stages(ops: &[FrameOp], keep: impl Fn(Slot) -> bool) -> Vec<(
 
 /// The graph's own stages, by the index of the op they follow, in the
 /// order they draw there.
-fn graph_stages(ops: &[FrameOp], cameras: &Cameras, scene: &std::sync::Arc<FrameScene>) -> HashMap<usize, Vec<(SlotAt, Box<dyn Stage>)>> {
+fn graph_stages(
+    ops: &[FrameOp],
+    cameras: &Cameras,
+    scene: &std::sync::Arc<FrameScene>,
+    options: &RenderOptions,
+) -> HashMap<usize, Vec<(SlotAt, Box<dyn Stage>)>> {
     let mut after: HashMap<usize, Vec<(SlotAt, Box<dyn Stage>)>> = HashMap::new();
     let mut add = |stages: Vec<(usize, SlotAt, Box<dyn Stage>)>| {
         for (i, at, stage) in stages {
             after.entry(i).or_default().push((at, stage));
         }
     };
+    // Contact occlusion follows the base layers, before the additive ones.
+    if options.ambient_occlusion == AmbientOcclusion::Contact {
+        add(contact::plan(ops, cameras, scene));
+    }
     add(shadows::plan(ops, cameras, scene));
     add(particles::plan(ops, cameras));
     add(ribbons::plan(ops, cameras, scene));
@@ -665,7 +675,7 @@ pub(crate) fn walk(
     targets.set_shadow_floor(crate::lighting::shadow_scale(1, options.shadows));
     let Frame { scene, ops, observe, .. } = frame;
     let observer = observe.take().map(|make| make(scene.id, options));
-    let mut extra = graph_stages(ops, cameras, scene);
+    let mut extra = graph_stages(ops, cameras, scene, &options);
     let view = |slot: SlotAt, size: (u32, u32)| view_inputs(cameras, slot, size);
     let mut walk = Walk::new(gpu, targets, options, scene.id, observer);
     // E3 chooses its lights from every view's candidates, as the stages

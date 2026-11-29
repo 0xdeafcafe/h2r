@@ -105,6 +105,14 @@ pub trait Stage: Send {
         None
     }
 
+    /// The guest layer this stage draws, when it draws one: the frame
+    /// graph places Ambient Occlusion's stage after the last stage of
+    /// layers 3 to 5 and before the first of layer 7 or above
+    /// (docs/graphics/graphics-options.md, "Ambient Occlusion").
+    fn layer(&self) -> Option<u8> {
+        None
+    }
+
     /// The targets the stage samples in place, in the order
     /// `ExternalAttachments::sampled` hands them to [`Stage::record`]
     /// (`None` there for [`TargetRef::None`]). A target bound as the
