@@ -66,6 +66,9 @@ pub mod method {
     pub const STATUS: &str = "session.status";
     pub const METHODS: &str = "session.methods";
     pub const LOG: &str = "session.log";
+    /// Frame timing: frame ms, p95, max, the costliest stages, the
+    /// allocations per frame and the redraw mode (studio's `perf`).
+    pub const STUDIO_PERF: &str = "studio.perf";
 
     pub const JOB_LIST: &str = "job.list";
     pub const JOB_START: &str = "job.start";

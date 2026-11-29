@@ -177,7 +177,7 @@ impl App {
         } else if kind.eq_ignore_ascii_case(crate::app::forge_variants::VARIANTS_KIND) {
             Some(self.forge_variant_list(&q.text, q.limit))
         } else if kind.eq_ignore_ascii_case(ITEMS_KIND) {
-            let set = read_set(&self.data_root());
+            let set = self.package_set();
             Some(forge_items(&self.tags_root(), &set, q))
         } else {
             None

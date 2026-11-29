@@ -11,12 +11,14 @@ use studio::ui::Studio;
 use studio::viewport::Gpu;
 use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
-use winit::event::WindowEvent;
+use winit::event::{ElementState, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::window::{Window, WindowId};
 
+// Counted for `studio.perf`'s allocations per frame (studio::perf).
 #[global_allocator]
-static ALLOCATOR: mem_watch::TaggedAllocator = mem_watch::TaggedAllocator;
+static ALLOCATOR: studio::perf::Counting<mem_watch::TaggedAllocator> =
+    studio::perf::Counting(mem_watch::TaggedAllocator);
 
 const USAGE: &str = "usage: h2-editor call <call> [args] | h2-editor --serve [--socket PATH] [...]
        h2-editor [--socket PATH | --no-listen] [--disc <iso> | --map <file.map> | --folder <maps dir>] \
@@ -522,11 +524,21 @@ fn main() -> Result<()> {
     api.window = true;
     let event_loop = EventLoop::new()?;
     event_loop.set_control_flow(ControlFlow::Poll);
+    // An agent request wakes an idle window (studio::perf::Redraw).
+    let proxy = event_loop.create_proxy();
+    studio::api::server::set_waker(move || {
+        let _ = proxy.send_event(());
+    });
+    let redraw = studio::perf::Redraw::from_env();
+    studio::perf::with(|r| r.mode = redraw.mode());
     let mut runner = Runner {
         app,
         win: None,
         api,
         listening,
+        redraw,
+        keys: Default::default(),
+        buttons: Default::default(),
     };
     event_loop.run_app(&mut runner)?;
     Ok(())
@@ -557,6 +569,12 @@ struct Runner {
         studio::api::server::Listener,
         std::sync::mpsc::Receiver<studio::api::server::Incoming>,
     )>,
+    /// When the window draws: on input, agent requests and motion.
+    redraw: studio::perf::Redraw,
+    /// Keys and mouse buttons held: the viewport's fly keys and drags
+    /// draw at full rate until released.
+    keys: std::collections::HashSet<winit::keyboard::PhysicalKey>,
+    buttons: std::collections::HashSet<winit::event::MouseButton>,
 }
 
 struct Win {
@@ -652,6 +670,14 @@ impl Win {
 
     fn redraw(&mut self, app: &mut App) -> Result<()> {
         let _scope = mem_watch::scope("studio.render");
+        studio::perf::begin_frame();
+        let r = self.draw(app);
+        studio::perf::end_frame();
+        r
+    }
+
+    fn draw(&mut self, app: &mut App) -> Result<()> {
+        let acquire = studio::perf::span("gpu.acquire");
         let (frame, reconfigure) = match self.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(f) => (f, false),
             wgpu::CurrentSurfaceTexture::Suboptimal(f) => (f, true),
@@ -666,6 +692,7 @@ impl Win {
                 bail!("surface acquisition failed with a wgpu validation error")
             }
         };
+        drop(acquire);
         self.platform
             .prepare_frame(&mut self.ctx, &self.window)
             .map_err(imgui_err)?;
@@ -675,10 +702,14 @@ impl Win {
             queue: &self.queue,
             renderer: &mut self.renderer,
         };
-        self.studio.frame(ui, app, &mut gpu);
+        {
+            let _t = studio::perf::span("ui.frame");
+            self.studio.frame(ui, app, &mut gpu);
+        }
         self.platform
             .prepare_render(ui, &self.window)
             .map_err(imgui_err)?;
+        let render = studio::perf::span("gpu.render");
 
         let view = frame.texture.create_view(&Default::default());
         let mut enc = self.device.create_command_encoder(&Default::default());
@@ -710,7 +741,10 @@ impl Win {
                 .map_err(imgui_err)?;
         }
         self.queue.submit([enc.finish()]);
+        drop(render);
+        let present = studio::perf::span("gpu.present");
         self.queue.present(frame);
+        drop(present);
         if reconfigure {
             self.surface.configure(&self.device, &self.config);
         }
@@ -767,6 +801,30 @@ impl ApplicationHandler for Runner {
             event_loop.exit();
             return;
         }
+        match &event {
+            WindowEvent::RedrawRequested => {}
+            WindowEvent::KeyboardInput { event: key, .. } => {
+                match key.state {
+                    ElementState::Pressed => self.keys.insert(key.physical_key),
+                    ElementState::Released => self.keys.remove(&key.physical_key),
+                };
+                self.redraw.wake(std::time::Instant::now(), "input");
+            }
+            WindowEvent::MouseInput { state, button, .. } => {
+                match state {
+                    ElementState::Pressed => self.buttons.insert(*button),
+                    ElementState::Released => self.buttons.remove(button),
+                };
+                self.redraw.wake(std::time::Instant::now(), "input");
+            }
+            // Releases outside the window never arrive.
+            WindowEvent::Focused(false) => {
+                self.keys.clear();
+                self.buttons.clear();
+                self.redraw.wake(std::time::Instant::now(), "input");
+            }
+            _ => self.redraw.wake(std::time::Instant::now(), "input"),
+        }
         match event {
             WindowEvent::Resized(size) => win.resize(size.width, size.height),
             WindowEvent::ScaleFactorChanged { .. } => {
@@ -797,15 +855,40 @@ impl ApplicationHandler for Runner {
         }
     }
 
-    fn about_to_wait(&mut self, _: &ActiveEventLoop) {
+    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         // Agent calls run between frames, on the app the window draws.
-        if let Some((_, rx)) = &self.listening {
-            self.api.pump(&mut self.app, rx);
-        } else {
-            self.api.run_preview_asks(&mut self.app);
+        let served = {
+            let _t = studio::perf::span("agent.pump");
+            if let Some((_, rx)) = &self.listening {
+                self.api.pump(&mut self.app, rx)
+            } else {
+                self.api.run_preview_asks(&mut self.app);
+                0
+            }
+        };
+        let now = std::time::Instant::now();
+        if served > 0 {
+            self.redraw.wake(now, "agent");
         }
-        if let Some(w) = &self.win {
-            w.window.request_redraw();
+        let Some(w) = &self.win else {
+            return;
+        };
+        // Frames at full rate while anything moves or is held; else one
+        // every tick (studio::perf::Redraw, docs/editor/agent-api.md,
+        // "studio.perf").
+        let held = (!self.keys.is_empty() || !self.buttons.is_empty()).then_some("held");
+        let busy = held.or(w.studio.busy());
+        match self.redraw.next(now, busy) {
+            studio::perf::Next::Draw(why) => {
+                self.redraw.drew(now);
+                studio::perf::with(|r| r.reason = why);
+                event_loop.set_control_flow(ControlFlow::Poll);
+                w.window.request_redraw();
+            }
+            studio::perf::Next::Idle(until) => {
+                studio::perf::with(|r| r.skipped += 1);
+                event_loop.set_control_flow(ControlFlow::WaitUntil(until));
+            }
         }
     }
 }

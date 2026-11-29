@@ -18,7 +18,8 @@ pub(crate) struct Crumbs {
 }
 
 pub(crate) fn crumbs(app: &App, id: &str) -> Option<Crumbs> {
-    let set = assets::read_set(&app.data_root());
+    // Read per frame for the chip: the cached set (`app::package_set`).
+    let set = app.package_set();
     match AssetId::parse(id).ok()? {
         AssetId::Tag(key) => {
             let group = tags::defs::fourcc_text(key.group);

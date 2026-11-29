@@ -44,6 +44,7 @@ mod shader_tests;
 mod siege_tests;
 mod new_map_tests;
 mod project_levels_tests;
+mod perf_tests;
 
 struct Temp(PathBuf);
 impl Temp {

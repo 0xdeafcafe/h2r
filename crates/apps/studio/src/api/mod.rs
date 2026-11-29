@@ -62,6 +62,7 @@ mod siege;
 mod nav_mesh;
 mod pair;
 mod params;
+mod perf;
 pub(crate) mod packages;
 mod preview;
 mod playlists;
@@ -1047,6 +1048,11 @@ impl Api {
         check_params(d, &params)?;
         if agent_proto::memory_serve::supports(method) {
             return agent_proto::memory_serve::call(method, params);
+        }
+        // A call may write a package: the window's cached set is read
+        // again (`app::package_set`). The window's own reads do not.
+        if method != m::STUDIO_PERF && !method.starts_with("session.") {
+            app.packages_changed();
         }
         for p in &mut self.providers {
             if let Some(r) = p.call(app, method, &params) {

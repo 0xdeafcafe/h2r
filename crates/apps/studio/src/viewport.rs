@@ -514,17 +514,27 @@ impl ViewportView {
         ];
         let origin = ui.cursor_screen_pos();
         self.hovered = false;
-        let (live, live_changed) = self.live_scene.shown(app);
-        let Some(texture) = self.prepare(gpu, app, &live, live_changed, px) else {
+        let (live, live_changed) = {
+            let _t = crate::perf::span("viewport.live");
+            self.live_scene.shown(app)
+        };
+        let prepared = {
+            let _t = crate::perf::span("viewport.render");
+            self.prepare(gpu, app, &live, live_changed, px)
+        };
+        let Some(texture) = prepared else {
             ui.text_disabled("The viewport could not create its render target.");
             return;
         };
         ui.image(texture, size);
         let rect = [origin[0], origin[1], size[0], size[1]];
         self.shown = Some(rect);
-        mirror::draw_labels(ui, app.session.camera(), rect, &self.labels);
-        live.overlay(ui, app.session.camera(), rect);
-        cinematics::overlay(ui, app, app.session.camera(), rect);
+        {
+            let _t = crate::perf::span("viewport.labels");
+            mirror::draw_labels(ui, app.session.camera(), rect, &self.labels);
+            live.overlay(ui, app.session.camera(), rect);
+            cinematics::overlay(ui, app, app.session.camera(), rect);
+        }
         let hovered = ui.is_item_hovered();
         self.hovered = hovered;
         let aspect = size[0] / size[1].max(1.0);
@@ -612,6 +622,11 @@ impl ViewportView {
         self.camera
             .update_shared(app.session.camera_mut(), &input, app.pairing.camera.mode);
         app.set_fly_speed(self.camera.speed);
+        // A glide or a fly easing out moves with no input: keep drawing
+        // (crate::perf::Redraw).
+        if self.camera.moving() {
+            crate::perf::keep_drawing("camera");
+        }
 
         // The ray under the cursor before the camera moved this frame, as
         // the cursor's hover above.
