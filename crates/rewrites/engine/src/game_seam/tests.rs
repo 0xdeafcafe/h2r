@@ -371,15 +371,35 @@ fn the_end_of_the_game_runs_once_and_builds_its_request_in_the_frame() {
     // The end (4) is queued for the game object's entity, with no call.
     leaves::tests::host(&mut g, 0x77);
     let (run, _) = run_with(g, rounds::ENTRY, 0.25, |_, _| Regs::default());
-    assert_eq!(targets(&run), [rounds::FINISH.entry, rounds::REQUEST.entry]);
+    assert_eq!(targets(&run), [rounds::REQUEST.entry]);
     assert_eq!(leaves::tests::queued(&run.guest, 0x77), 4);
+    assert_eq!(run.guest.u32(G).unwrap() & 0x20, 0x20, "the finish marks the game ranked");
     let at = STACK - RECORD_SIZE - 0x30 + 8;
-    assert_eq!(run.calls[1].eax, Some(at));
+    assert_eq!(run.calls[0].eax, Some(at));
     assert_eq!((run.guest.u32(at + 4).unwrap(), run.guest.u32(at + 8).unwrap(), run.guest.u16(at + 0x20).unwrap()), (0x13, !0, 0xffff));
     assert_eq!(run.guest.u8(G + 0xc08).unwrap(), 1);
     // It ran: the next tick does nothing.
     let (again, _, _) = run_entry(run.guest, rounds::ENTRY, 0.25);
     assert!(again.is_empty());
+}
+
+#[test]
+fn the_end_banks_the_teams_scores_in_the_store_and_the_players_in_the_block() {
+    // The game is over (`E+0x1128`), so the words stay and the totals rise.
+    let mut g = round_guest(0, 0, 0);
+    g.put_u8(E + 0x1128, 1).put_u32(G + 0x28, 0x77);
+    let b = G + 0x304;
+    // Team 2's word (the store's, `G+0x4c8 + 18 * 2`) is 6 on a total of 100;
+    // player 1's pending word is 3.
+    g.put_u16(G + 0x4c8 + 18 * 2, 6).put_u16(b + 0x1c4 + 18 * 2 + 2, 100);
+    g.put_u16(b + 0x1c + 0x1c - 0x18, 3);
+    leaves::tests::host(&mut g, 0x77);
+    let (run, game) = run_with(g, rounds::ENTRY, 0.25, |_, _| Regs::default());
+    assert_eq!(run.guest.u16(G + 0x4c8 + 18 * 2).unwrap(), 6);
+    assert_eq!(run.guest.u16(b + 0x1c4 + 18 * 2 + 2).unwrap(), 106);
+    assert_eq!((run.guest.u16(b + 0x1c + 0x1c - 0x18).unwrap(), run.guest.u16(b + 0x1c + 0x1c - 0x16).unwrap()), (3, 3));
+    assert_eq!(leaves::tests::queued(&run.guest, 0x77), (1 << 1) | (1 << 18));
+    assert!(!sim_game::lock(&game).dirty.any());
 }
 
 #[test]
@@ -392,13 +412,7 @@ fn the_end_with_the_results_up_clears_the_flag_and_holds_the_sound_quiet_around_
     let (run, _) = run_with(g, rounds::ENTRY, 0.25, |_, _| Regs::default());
     assert_eq!(
         targets(&run),
-        [
-            rounds::FINISH.entry,
-            rounds::REQUEST.entry,
-            rounds::QUIET_A.entry,
-            rounds::QUIET_B.entry,
-            rounds::LOUD.entry
-        ]
+        [rounds::REQUEST.entry, rounds::QUIET_A.entry, rounds::QUIET_B.entry, rounds::LOUD.entry]
     );
     assert_eq!((run.guest.u8(flag).unwrap(), run.guest.u8(engine::QUIET).unwrap()), (0, 1));
 }

@@ -63,7 +63,6 @@ macro_rules! leaf {
 
 leaf!(SCORE, 0x0015_b330, "final_score");
 leaf!(SCORED, 0x0015_b3a0, "final_scored");
-leaf!(FINISH, 0x0015_dd10, "game_finish");
 leaf!(REQUEST, 0x0019_eb90, "results_request");
 leaf!(QUIET_A, 0x0015_c6f0, "quiet_a");
 leaf!(QUIET_B, 0x0019_6430, "quiet_b");
@@ -83,7 +82,6 @@ pub const STATE_VIRTUAL: Callee = callee(
 pub const GUEST_CALLS: &[u32] = &[
     SCORE.entry,
     SCORED.entry,
-    FINISH.entry,
     REQUEST.entry,
     QUIET_A.entry,
     QUIET_B.entry,
@@ -97,7 +95,6 @@ pub const POST_GAME: WorldRow = WorldRow {
     callees: &[
         SCORE,
         SCORED,
-        FINISH,
         REQUEST,
         QUIET_A,
         QUIET_B,
@@ -177,7 +174,10 @@ async fn over(a: &mut Access<'_>, c: &Callouts<'_>) -> Result<(), EntryError> {
             round_state(a, c, Some(1)).await?;
         }
     }
-    c.call(a, &FINISH, row_call(c, &FINISH, g).ebx(1)).await?;
+    // `0x15dd10`: the scores are banked, the game marked ranked.
+    if let Some(banked) = steps::finish_scores(a) {
+        c.frame(|m| leaves::bank_scores(m, &banked))?;
+    }
     // The request is an argument block in the row's frame.
     let at = c.record().wrapping_sub(POST_FRAME).wrapping_add(REQUEST_AT);
     c.frame(|m| -> Result<(), MemFault> {

@@ -208,6 +208,34 @@ pub fn last_round(a: &mut Access<'_>) {
     });
 }
 
+/// What the game's finish (`0x15dd10`) leaves to the guest's results block.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Banked {
+    /// The results block (`G+0x304`), whose players' and teams' totals the
+    /// guest's bytes hold.
+    pub block: u32,
+    /// The game is over: the players' words stay.
+    pub finished: bool,
+    /// The team words handed over ([`engine::State::bank_scores`]).
+    pub teams: [i16; engine::TEAMS],
+}
+
+/// Row 17, the game's finish (`0x15dd10`): with an engine playing, the
+/// scores are banked (the teams' words here, the block's totals for the
+/// caller, from the returned [`Banked`]); the game is marked ranked either
+/// way.
+pub fn finish_scores(a: &mut Access<'_>) -> Option<Banked> {
+    let row = a.row();
+    with(a, |g| {
+        let e = engine_env(g, row);
+        let finished = g.over.finished != 0;
+        let banked = e.results_block().map(|block| Banked { block, finished, teams: g.engine.bank_scores(finished) });
+        g.engine.mark_ranked();
+        g.dirty.engine = true;
+        banked
+    })
+}
+
 /// The row's plan (row 17), from the engine's inputs and the end flag.
 pub fn post_plan(a: &mut Access<'_>) -> crate::rounds::Plan {
     with(a, |g| crate::rounds::plan(g))

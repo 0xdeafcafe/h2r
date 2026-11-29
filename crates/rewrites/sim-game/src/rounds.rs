@@ -15,7 +15,7 @@
 //! holds what they do to the record between them.
 
 use crate::GameState;
-use crate::engine::{Env, State};
+use crate::engine::{Env, State, TEAMS};
 
 /// The round after which state 2 ends the last round instead of changing.
 pub const LAST_ROUND: i16 = 0x1f;
@@ -88,6 +88,24 @@ impl State {
         if !e.client {
             self.next = to;
         }
+    }
+
+    /// `0x1e97b0`'s teams: each team with a score word set hands it over (the
+    /// caller adds it to the team's total in the guest's results block,
+    /// which no store holds) and, while the game is not over, the word is
+    /// cleared. Returns the words handed over, 0 for a team with none.
+    pub fn bank_scores(&mut self, finished: bool) -> [i16; TEAMS] {
+        let mut taken = [0; TEAMS];
+        for (score, taken) in self.scores.iter_mut().zip(&mut taken) {
+            if *score == 0 {
+                continue;
+            }
+            *taken = *score;
+            if !finished {
+                *score = 0;
+            }
+        }
+        taken
     }
 
     /// After state 3's change: the game's flags are marked.
