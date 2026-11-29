@@ -34,6 +34,10 @@ sequenceDiagram
   shallowest `.xbe` of any name), every `.map`, and every file in a folder
   named `fonts` (Halo 2's `maps/fonts/` files have no extension). The
   fonts are listed in the report's `fonts`; a disc image's are not.
+- A disc boots to the main menu with a Halo 2 executable, `mainmenu.map`
+  and, for a folder, its fonts (`canBoot` in `play/src/report.ts`).
+  `shared.map` and `single_player_shared.map` are for the levels; the
+  summary says when they're absent, and their absence doesn't stop a boot.
 - Where the browser has the File System Access API (Chromium), the pickers
   are `showOpenFilePicker` and `showDirectoryPicker`, and the handle is
   kept in the site's IndexedDB (`play/src/remember.ts`). The next visit
