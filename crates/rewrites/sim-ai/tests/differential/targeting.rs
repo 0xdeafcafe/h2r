@@ -5,6 +5,7 @@ use sim_ai::case::{Case, Cmp, Fixture};
 use sim_ai::entry::{Args, Reg, Slot};
 use sim_ai::records::{Actor, Prop, PropRef, Track};
 use sim_ai::tags::AiTags;
+use sim_ai::tags_l2::{CHAR_BLOCKS, CharImage, Lane2Tags, RawBlock};
 
 /// One actor (slot 0, AI on), one hostile prop (slot 0) and one reference to it (slot 0, kind 1,
 /// state 1, no track) whose object is a biped; no weapon, no target.
@@ -96,6 +97,35 @@ fn reported_again(f: &mut Fixture) {
     a.set_o394(1000.0);
 }
 
+/// `scored` with the character `seed::CHAR` whose block at `+0x3c` has one element whose float `+0x64` is
+/// `float`, and the reference's `+0x28` at `o28`.
+fn moving(f: &mut Fixture, float: f32, o28: f32) {
+    scored(f);
+    let a = f.ai.actors.handle_at(0).expect("seeded");
+    f.ai.actors.get_mut(a).expect("live").set_character(seed::CHAR);
+    let mut blocks = std::collections::BTreeMap::new();
+    for &(off, stride) in CHAR_BLOCKS {
+        blocks.insert(off, RawBlock { count: 0, stride, data: Vec::new() });
+    }
+    let mut data = vec![0u8; 0x70];
+    data[0x64..0x68].copy_from_slice(&float.to_le_bytes());
+    blocks.insert(0x3c, RawBlock { count: 1, stride: 0x70, data });
+    f.tags.l2 = Lane2Tags::default().with_char(seed::CHAR, CharImage { parent: u32::MAX, blocks });
+    let r = f.ai.prop_refs.handle_at(0).expect("seeded");
+    f.ai.prop_refs.get_mut(r).expect("live").set_o28(o28);
+}
+
+/// `scored` with the prop not hostile, the reference near (+0x28 is 1) and at byte `+0x27` 3.
+fn near(f: &mut Fixture) {
+    scored(f);
+    let p = f.ai.props.handle_at(0).expect("seeded");
+    f.ai.props.get_mut(p).expect("live").set_o23(0);
+    let r = f.ai.prop_refs.handle_at(0).expect("seeded");
+    let rr = f.ai.prop_refs.get_mut(r).expect("live");
+    rr.set_o28(1.0);
+    rr.set_o27(3);
+}
+
 /// The stack arguments: the actor (slot 0), then the reference (slot 0).
 fn args() -> Args {
     Args::none().with_stack(0, 0).with_stack(1, 0)
@@ -111,6 +141,11 @@ pub fn cases() -> Vec<Case> {
         sim_ai::case!(0x265050, "the definition's margin is below the reference's float", seed: |f| reported(f, 0.0, 100.0), args: args(), compare: [Actors]),
         sim_ai::case!(0x265050, "a first report on the object", seed: |f| reported(f, 50.0, 1.0), args: args(), compare: [Actors, Rng]),
         sim_ai::case!(0x265050, "a report already held for the object", seed: reported_again, args: args(), compare: [Actors]),
+        sim_ai::case!(0x265550, "a character without the movement block", seed: scored, args: args(), compare: [Ret, Actors]),
+        sim_ai::case!(0x265550, "the float is too small for the reference", seed: |f| moving(f, 1.0, 100.0), args: args(), compare: [Ret, Actors]),
+        sim_ai::case!(0x265550, "taking the reference", seed: |f| moving(f, 30.0, 1.0), args: args(), compare: [Ret, Actors, Rng]),
+        sim_ai::case!(0x264940, "a hostile prop", seed: scored, args: Args::none().with_reg(Reg::Eax, 0).with_stack(0, 0), compare: [Actors, Props]),
+        sim_ai::case!(0x264940, "a near prop that is not hostile", seed: near, args: Args::none().with_reg(Reg::Eax, 0).with_stack(0, 0), compare: [Actors, Props]),
         sim_ai::case!(0x265c30, "a reference with no track", seed: scored, args: Args::none().with_reg(Reg::Ecx, 0).with_stack(0, 0).with_stack(1, 1), compare: [Tracks]),
         sim_ai::case!(0x265c30, "the time stamped", seed: tracked, args: Args::none().with_reg(Reg::Ecx, 0).with_stack(0, 0).with_stack(1, 1), compare: [Tracks]),
         sim_ai::case!(0x265c30, "the stamp cleared", seed: tracked, args: Args::none().with_reg(Reg::Ecx, 0).with_stack(0, 0).with_stack(1, 0), compare: [Tracks]),

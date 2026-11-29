@@ -11,7 +11,9 @@ use crate::{orders, perception, x};
 /// Guest address to Rust path, one row per ported function of this module.
 pub const PORTS: &[Port] = &[
     (0x264260, "targeting::f264260"),
+    (0x264940, "targeting::f264940"),
     (0x265050, "targeting::f265050"),
+    (0x265550, "targeting::f265550"),
     (0x265c30, "targeting::f265c30"),
     (0x265d30, "targeting::f265d30"),
 ];
@@ -38,6 +40,11 @@ fn vec3(cx: &mut AiCx, at: u32) -> [f32; 3] {
 /// `c` is above 0.5, 3 when above 0, and 4.
 pub fn f264260(cx: &mut AiCx, a: u32, b: u32, scale: f32) -> u32 {
     let (a, b) = (vec3(cx, a), vec3(cx, b));
+    facing(a, b, scale)
+}
+
+/// `264260` over two vectors held in locals (the callers that build theirs on the stack).
+pub fn facing(a: [f32; 3], b: [f32; 3], scale: f32) -> u32 {
     let dot = b[2] * a[2] + b[1] * a[1] + b[0] * a[0];
     let c = 0.0f32 - dot;
     let spread = if !(0.0f32 < c) {
@@ -334,4 +341,99 @@ pub async fn f265c30(cx: &mut AiCx<'_>, reference: u32, actor: Handle, flag: boo
     wr32(l2::track_block_mut(l2::track_mut(&mut cx.ai, track)), 0x50, stamp);
     let score = f265d30(cx, actor, reference).await;
     wrf(l2::track_block_mut(l2::track_mut(&mut cx.ai, track)), 0x3c, score);
+}
+
+/// `265550` (stack 0 an actor, stack 1 a prop reference): as `265050`'s report with the kind 1: true
+/// when the actor takes the reference as its target kind 1. The float is the nearest character tag's
+/// block at `+0x3c` first element's `+0x64` (`1e4a10`; 0 when it has none); the reference needs the float
+/// above 0, its `+0x24` at 1 or more and the float plus 10 above its `+0x28`. A kind at `+0x358` of 1 or
+/// more blocks it unless the kind is 1 on another object and the actor's `+0x394` is above the `+0x28`.
+/// Taking it clears the actor's 88 bytes from `+0x358`, then sets the kind 1, the object (`+0x360`), the
+/// float's bits (`+0x36c`) and the state `+0x35a` (1 when the prop is not hostile), and `25b910` takes
+/// the reference.
+pub async fn f265550(cx: &mut AiCx<'_>, actor: Handle, reference: u32) -> bool {
+    let character = cx.actor(actor).character();
+    let float = match cx.tags.l2.chain_block(character, 0x3c, 0x1e4a10) {
+        Some(b) => rdf(b.element(0).expect("a counted block has its first element"), 0x64),
+        None => 0.0,
+    };
+    let (prop, object, o24, o28) = {
+        let r = l2::prop_ref(&cx.ai, reference);
+        (r.prop(), r.object(), r.o24(), r.o28())
+    };
+    if !(float > 0.0) || o24 < 1 || !(float + f32::from_bits(0x4120_0000) > o28) {
+        return false;
+    }
+    let kind = cx.actor(actor).o358() as i16;
+    if kind >= 1 {
+        if kind != 1 || cx.actor(actor).o360() == object || !(cx.actor(actor).o394() > o28) {
+            return false;
+        }
+    }
+    let hostile = l2::prop(&cx.ai, prop).o23();
+    {
+        let a = cx.actor_mut(actor);
+        a.bytes[0x358..0x358 + 0x58].fill(0);
+        a.set_o358(1);
+        a.set_o360(object);
+        a.set_o36c(float.to_bits());
+        a.set_o35a(u16::from(hostile == 0));
+    }
+    perception::f25b910(cx, actor, reference).await;
+    true
+}
+
+/// `264940` (`eax` a prop reference, stack 0 an actor): the actor looks at a prop that is not hostile,
+/// and near enough (the reference's `+0x28` under 3, its byte `+0x27` 3 or more). The vector from the
+/// actor (`+0x238`) to the prop's object is made a unit vector (the forward vector when it has no
+/// length), and `264260` grades how the object's own vector (`+0x168`) faces it. Until the prop's byte
+/// `+0x31` is set a grade of 2 or less tells the unit (`1fb7e0`, 0xa3) and sets it, clearing the actor's
+/// word `+0x30e`; once it is set, an object with a driver (`+0x13c`) either clears the actor's flag
+/// `+0x30c` and sets its `+0x310` to none when it is faced at all (the word `+0x30e` cleared too), or sets
+/// the flag and the player's slot index. Whatever the first part did, an actor in a clump whose
+/// reference has a track at state 4 or more with the `+0x28` under 25 has the clump told (`268c60`).
+pub async fn f264940(cx: &mut AiCx<'_>, reference: u32, actor: Handle) {
+    let (prop, object, o27, o28, track) = {
+        let r = l2::prop_ref(&cx.ai, reference);
+        (r.prop(), r.object(), r.o27(), r.o28(), r.track())
+    };
+    cx.actor_mut(actor).set_o30c(0);
+    if l2::prop(&cx.ai, prop).o23() == 0 && f32::from_bits(0x4040_0000) > o28 && (o27 as i8) >= 3 {
+        let at = x::obj::fb9dd0(cx, object).await;
+        let a238 = cx.actor(actor).o238();
+        let mut dir = [at[0] - a238[0], at[1] - a238[1], at[2] - a238[2]];
+        let velocity = [0x168, 0x16c, 0x170].map(|o| f32::from_bits(l2::body_u32(cx, object, o)));
+        if crate::x::math::f30bf0(cx, &mut dir) == 0.0 {
+            dir = fp::FORWARD;
+        }
+        let face = facing(velocity, dir, o28) as i16;
+        if l2::prop(&cx.ai, prop).o31() == 0 {
+            if face <= 2 {
+                x::ai::f1fb7e0(cx, 0xa3, actor, None, object, NONE).await;
+                l2::prop_mut(&mut cx.ai, prop).set_o31(1);
+                cx.actor_mut(actor).set_o30e(0);
+            }
+        } else {
+            let driver = l2::body_u32(cx, object, 0x13c);
+            if driver != NONE {
+                if face > 0 {
+                    let a = cx.actor_mut(actor);
+                    a.set_o30c(0);
+                    a.set_o310(0xffff);
+                    a.set_o30e(0);
+                } else {
+                    cx.actor_mut(actor).set_o30c(1);
+                    let slot = crate::notices::f1c8150(cx, driver);
+                    cx.actor_mut(actor).set_o310(slot as u16);
+                }
+            }
+        }
+    }
+    let clump = cx.actor(actor).clump();
+    if clump != NONE && track != NONE {
+        let state = rd16(l2::track_block(l2::track(&cx.ai, track)), 0) as i16;
+        if state >= 4 && f32::from_bits(0x41c8_0000) > o28 {
+            x::ai::f268c60(cx, clump).await;
+        }
+    }
 }

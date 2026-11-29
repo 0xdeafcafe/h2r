@@ -246,6 +246,11 @@ pub async fn f262ba0(cx: &mut AiCx<'_>, actor: Handle) {
     call(cx, 0x262ba0, &[(Reg::Eax, actor.raw())], &[]).await;
 }
 
+/// `268c60` (`eax` a clump): the clump's report of a prop it has not heard.
+pub async fn f268c60(cx: &mut AiCx<'_>, clump: u32) {
+    call(cx, 0x268c60, &[(Reg::Eax, clump)], &[]).await;
+}
+
 /// `265d30` (stack 0 an actor, stack 1 a prop reference): the reference's priority for the actor, in
 /// `xmm0` (lane 2's port, `targeting::f265d30`).
 pub async fn f265d30(cx: &mut AiCx<'_>, actor: Handle, reference: Handle) -> f32 {

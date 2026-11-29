@@ -35,5 +35,7 @@ guest_layout::record! {
         o3c @ 0x3c: u8,
         /// A byte `26b7a0` sets once the clump has been told.
         o30 @ 0x30: u8,
+        /// A byte `264940` sets once the unit has been told the prop faces it.
+        o31 @ 0x31: u8,
     }
 }

@@ -106,6 +106,11 @@ guest_layout::record! {
         o306 @ 0x306: i16,
         /// The tick `1e2570` last told the unit of damage.
         o308 @ 0x308: u32,
+        /// `264940`: whether a unit's driver faces the actor (`+0x30c`), a word it clears (`+0x30e`) and
+        /// the player slot index it found (`+0x310`).
+        o30c @ 0x30c: u8,
+        o30e @ 0x30e: u16,
+        o310 @ 0x310: u16,
         /// The damage `1e2570` has added up.
         o318 @ 0x318: f32,
         /// The player slot `1e2570` last noted, none (-1) or a slot index.
