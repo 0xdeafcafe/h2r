@@ -579,7 +579,7 @@ fn lit_parts(
                 true,
             )
             .ok()?;
-        opened.images.get(&(bitmap, image)).cloned()
+        opened.images.get(&opened.decoder.stage_key((bitmap, image), stage)).cloned()
     };
     // The objects' supplies: the accumulation target as layer 3 binds it
     // for every record, and no view copy, since the first person draws

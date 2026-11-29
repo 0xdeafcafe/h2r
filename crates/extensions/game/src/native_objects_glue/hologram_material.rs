@@ -103,7 +103,7 @@ impl Source {
                     true,
                 )
                 .ok()?;
-            self.images.get(&(bitmap, index)).cloned()
+            self.images.get(&self.decoder.stage_key((bitmap, index), stage)).cloned()
         };
         let mut build = lit_model(
             sections,

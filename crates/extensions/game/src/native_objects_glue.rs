@@ -2263,7 +2263,7 @@ fn lit_parts(o: &mut Opened, geo: &RenderModelGeometry, materials: &HashMap<u16,
     };
     let mut image = |stage: usize, bitmap: TagId, image: u32| -> Option<Image> {
         o.decoder.decode(&mut o.map, &mut o.raw.0, &mut o.images, bitmap, image, stage, true).ok()?;
-        o.images.get(&(bitmap, image)).cloned()
+        o.images.get(&o.decoder.stage_key((bitmap, image), stage)).cloned()
     };
     let engine = object_engine_stages(
         o.normalization.as_ref().is_some_and(Option::is_some),
@@ -2361,7 +2361,7 @@ pub(crate) fn engine_lightmap<R: std::io::Read + std::io::Seek>(
     let bitmap = crate::native_lights_glue::rasterizer_bitmap(&read, matg, native_render::object_program::OBJECT_LIGHTMAP)
         .ok_or("the globals' rasterizer data names no bitmap at +0x64")?;
     decoder.decode(map, files, images, bitmap, 0, stage, false)?;
-    let image = images.get(&(bitmap, 0)).cloned().ok_or("its image does not decode")?;
+    let image = images.get(&decoder.stage_key((bitmap, 0), stage)).cloned().ok_or("its image does not decode")?;
     if !uniform(&image) {
         return Err(format!(
             "the globals' rasterizer bitmap {bitmap:?} ({}x{}) is not uniform, so the coordinates the draw adds or leaves would matter",

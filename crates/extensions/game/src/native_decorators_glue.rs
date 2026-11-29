@@ -226,10 +226,12 @@ pub fn load<R: Read + Seek>(
                     ))
                 };
                 let look = decorator_look(&material, lod, layer, pass, &mut program);
-                let look = look.and_then(|look| {
-                    for (n, s) in look.look.textures.iter().enumerate() {
-                        let Stage::Bitmap { bitmap, image } = *s else { continue };
+                let look = look.and_then(|mut look| {
+                    for n in 0..look.look.textures.len() {
+                        let Stage::Bitmap { bitmap, image } = look.look.textures[n] else { continue };
                         decoder.decode(map, files, &mut images, bitmap, image, n, true)?;
+                        // The stage binds the expansion through its own palette.
+                        look.look.textures[n] = Stage::Bitmap { bitmap, image: decoder.stage_key((bitmap, image), n).1 };
                     }
                     Ok(look)
                 });

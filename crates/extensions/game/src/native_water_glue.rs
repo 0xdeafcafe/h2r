@@ -123,16 +123,18 @@ pub fn load<R: std::io::Read + std::io::Seek>(
                             .collect::<Result<Vec<_>, String>>()
                             .map(|compiled| (ps, compiled))
                     })
-                    .and_then(|(ps, compiled)| {
+                    .and_then(|(ps, mut compiled)| {
                         // Every sampled stage's image, or the material
                         // stays on the D3D path (the compiled program's
                         // dims name what it samples).
-                        for (p, c) in ps.iter().zip(&compiled) {
+                        for (p, c) in ps.iter().zip(&mut compiled) {
                             for (n, s) in p.look.textures.iter().enumerate() {
                                 if let Stage::Bitmap { bitmap, image } = *s
                                     && c.program.dims[n].is_some()
                                 {
                                     decoder.decode(map, files, images, bitmap, image, n, false)?;
+                                    // The stage binds the expansion through its own palette.
+                                    c.program.stages[n] = Stage::Bitmap { bitmap, image: decoder.stage_key((bitmap, image), n).1 };
                                 }
                             }
                         }

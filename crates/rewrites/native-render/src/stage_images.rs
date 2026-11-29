@@ -1,6 +1,6 @@
 //! Stage images for the translated passes: each material stage's bitmap
 //! decoded as its stage samples it, a palettized one (P8, P8 bump)
-//! expanded through the palette bound at its stage, once per image
+//! expanded through the palette bound at its stage, once per palette
 //! ([`StageDecoder`]). The game's glue gives it the device's palettes;
 //! the editor gives it none, so a palettized stage bitmap is refused
 //! there with its cause.
@@ -62,8 +62,8 @@ pub fn layered_dimension<R: std::io::Read + std::io::Seek>(
 /// loads with the world (its layer 3, the transparents; the objects can
 /// take it too): a palettized bitmap (P8, P8 bump) is expanded through the
 /// device palette bound at its stage when the load started
-/// ([`stage_image`]), once per image, and another stage may share that
-/// expansion only when it holds the same palette. Records which palettes
+/// ([`stage_image`]), once per palette it is sampled through; a stage shares
+/// an expansion only when it holds the same palette. Records which palettes
 /// it used (the host checks they stay bound) and which images do not
 /// decode.
 #[derive(Default)]
@@ -72,12 +72,22 @@ pub struct StageDecoder {
     palettes: StagePalettes,
     /// Those an expansion used.
     used: StagePalettes,
-    /// The stage each palettized image was expanded at.
-    expanded_at: HashMap<(TagId, u32), usize>,
+    /// Each palettized image's expansions: the image index each is cached
+    /// under and the stage whose palette made it. The first is under the
+    /// image's own index, one per further palette under
+    /// [`palette_variant`].
+    expanded: HashMap<(TagId, u32), Vec<(u32, usize)>>,
     /// Images that do not decode at any stage.
     failed: HashMap<(TagId, u32), String>,
     /// Cached images whose D3D coordinates are in texels.
     linear: HashSet<(TagId, u32)>,
+}
+
+/// The image index a palettized image's expansion through the palette at
+/// `stage` is cached under, when another stage's palette made the first.
+/// Real image indices are far below the stage bits.
+pub fn palette_variant(image: u32, stage: usize) -> u32 {
+    image | ((stage as u32 + 1) << 28)
 }
 
 /// Image `image` of `bitmap` decoded again as each of `stages` samples it
@@ -161,6 +171,20 @@ impl StageDecoder {
         decoded
     }
 
+    /// The key `key`'s image is cached under as `stage` samples it: its
+    /// own, or the expansion through `stage`'s palette when it is
+    /// palettized and another stage's palette made the first. A program
+    /// stage naming a decoded image takes this index as its `image`.
+    pub fn stage_key(&self, key: (TagId, u32), stage: usize) -> (TagId, u32) {
+        let (Some(variants), Some(palette)) = (self.expanded.get(&key), self.palettes.get(stage)) else {
+            return key;
+        };
+        variants
+            .iter()
+            .find(|&&(_, at)| self.palettes[at] == *palette)
+            .map_or(key, |&(index, _)| (key.0, index))
+    }
+
     /// [`decode`](Self::decode) with the decode itself as `decode` (given
     /// the stage's palette).
     pub fn take(
@@ -174,18 +198,18 @@ impl StageDecoder {
             .palettes
             .get(stage)
             .ok_or_else(|| format!("stage {stage} does not exist"))?;
-        if let Some(&at) = self.expanded_at.get(&key) {
-            // One expansion per image: this stage must hold the same
-            // palette (and stage 3 holds the lightmap's).
-            if stage == 3 || *palette != self.palettes[at] {
-                return Err(format!(
-                    "stage {stage} bitmap is palettized and was expanded through another stage's palette"
-                ));
+        // One expansion per palette: a stage holding the palette an
+        // expansion went through shares it.
+        let mut cached = key;
+        if let Some(variants) = self.expanded.get(&key) {
+            if variants.iter().any(|&(_, at)| self.palettes[at] == *palette) {
+                self.used[stage].clone_from(palette);
+                return Ok(true);
             }
-            self.used[stage].clone_from(palette);
-            return Ok(true);
-        }
-        if images.contains_key(&key) {
+            // Palettized, and none went through this stage's palette: one
+            // more, under its own index.
+            cached = (key.0, palette_variant(key.1, stage));
+        } else if images.contains_key(&key) {
             return Ok(false);
         }
         if let Some(why) = self.failed.get(&key) {
@@ -193,9 +217,9 @@ impl StageDecoder {
         }
         match decode(palette) {
             Ok((i, expanded)) => {
-                images.insert(key, i);
+                images.insert(cached, i);
                 if expanded {
-                    self.expanded_at.insert(key, stage);
+                    self.expanded.entry(key).or_default().push((cached.1, stage));
                     self.used[stage].clone_from(palette);
                 }
                 Ok(expanded)
@@ -273,9 +297,8 @@ pub fn with_blocks(image: Image, blocks: Option<assets::BlockLevels>) -> Image {
 /// they went through its palette. A palettized format (P8, P8 bump)
 /// decodes as its index in every channel, and the D3D path samples it
 /// through the device palette bound at its stage: so it is expanded
-/// through `palette`, and refused at stage 3 (where the structure draw
-/// binds each lightmap's own palette, `0x00015c90`) or without a full
-/// palette. For the world's layer 3, stages 0..2 hold the device's default
+/// through `palette` (stage 3's is the lightmap's, bound by the structure
+/// draw at `0x00015c90`), and refused without a full palette. For the world's layer 3, stages 0..2 hold the device's default
 /// palette (bound on every stage at `0x00015b70`; only the lightmap binder
 /// binds another, at stage 3).
 pub fn stage_image(
@@ -286,11 +309,6 @@ pub fn stage_image(
 ) -> Result<(Image, bool), StageRefusal> {
     let palette: Option<[u32; 256]> =
         if matches!(format, tags::PixelFormat::P8 | tags::PixelFormat::P8Bump) {
-            if stage == 3 {
-                return Err(StageRefusal::Here(
-                    "is palettized at stage 3 (the lightmap's palette is bound there)",
-                ));
-            }
             let p = palette.as_ref().ok_or(StageRefusal::Here(
                 "is palettized and no palette is bound at its stage",
             ))?;
@@ -386,9 +404,9 @@ mod tests {
         assert!(palette(
             stage_image(p8, indexed([0; 4]), 1, &None).unwrap_err()
         ));
-        // Stage 3 holds each lightmap's palette.
+        // Stage 3 without its lightmap palette.
         assert!(palette(
-            stage_image(p8, indexed([0; 4]), 3, &Some(normals())).unwrap_err()
+            stage_image(p8, indexed([0; 4]), 3, &None).unwrap_err()
         ));
         // A palette of fewer entries than the indices can reach.
         assert!(palette(
@@ -399,5 +417,36 @@ mod tests {
             stage_image(tags::PixelFormat::Argb8888, indexed([9, 8, 7, 6]), 3, &None).unwrap();
         assert!(!expanded);
         assert_eq!(&image.rgba[..4], &[9, 9, 9, 0xff]);
+    }
+
+    #[test]
+    fn one_palettized_image_expands_once_per_palette_it_is_sampled_through() {
+        let lightmap: Vec<u32> = (0..256u32).map(|i| 0xff00_0000 | (i << 8)).collect();
+        let mut d = StageDecoder::new([Some(normals()), Some(normals()), None, Some(lightmap.clone())]);
+        let mut images = StageImages::new();
+        let key = (TagId(0xe000_0050), 0);
+        let mut decodes = 0;
+        let mut p8 = |stage: usize, d: &mut StageDecoder, images: &mut StageImages| {
+            d.take(images, key, stage, &mut |pal| {
+                decodes += 1;
+                stage_image(tags::PixelFormat::P8, indexed([1, 2, 3, 4]), stage, pal)
+            })
+        };
+        assert_eq!(p8(0, &mut d, &mut images), Ok(true));
+        // Stage 3 holds another palette: its own expansion, no refusal.
+        assert_eq!(p8(3, &mut d, &mut images), Ok(true));
+        // Stage 1 shares stage 0's.
+        assert_eq!(p8(1, &mut d, &mut images), Ok(true));
+        assert_eq!(decodes, 2);
+        assert_eq!(d.stage_key(key, 0), key);
+        assert_eq!(d.stage_key(key, 1), key);
+        let at3 = d.stage_key(key, 3);
+        assert_eq!(at3, (key.0, palette_variant(0, 3)));
+        assert_eq!(images[&key].rgba[..4], [0x81, 0xfe, 0xfe, 0xff], "stage 0: entry 1 of its palette");
+        assert_eq!(images[&at3].rgba[..4], [0x00, 0x01, 0x00, 0xff], "stage 3: entry 1 of the lightmap's");
+        assert_eq!(d.used(), &[Some(normals()), Some(normals()), None, Some(lightmap)]);
+        // A stage with no palette is still refused, named.
+        let err = p8(2, &mut d, &mut images).unwrap_err();
+        assert!(err.starts_with("stage 2 bitmap is palettized"), "{err}");
     }
 }
