@@ -49,9 +49,9 @@ use guest_layout::memory::{GuestMemory, MemFault};
 use guest_layout::points;
 use x87::abi::arith_op;
 
-use super::slot::{self, BIND, CHANNEL_EVENT, ONE, SESSION, TAGS};
+use super::slot::{self, CHANNEL_EVENT, ONE, SESSION, TAGS};
 use super::{BLOCK, SLOT_STRIDE, USER_SIZE, object_of};
-use crate::animation_manager::{ADVANCE_CHANNEL, CHANNEL_EVENT_MASK, Channel, Manager, RESOLVE_ELEMENT, tick_timer};
+use crate::animation_manager::{ADVANCE_CHANNEL, CHANNEL_EVENT_MASK, Channel, ClipQuery, LOOKUP_GRAPH_CLIP, Manager, RESOLVE_ELEMENT, SELECT_CHANNEL_CLIP, tick_timer};
 use crate::light_constants::{Error, Sse, X87};
 
 /// The filter step (`ret 14h`).
@@ -119,7 +119,8 @@ pub const GUEST_CALLS: &[u32] = &[
     LENGTH,
     UNIT_FLAG,
     UNIT_FLAG_2,
-    LOOKUP,
+    LOOKUP_GRAPH_CLIP,
+    SELECT_CHANNEL_CLIP,
     ADVANCE_CHANNEL,
     RESOLVE_ELEMENT,
     FMOD,
@@ -136,9 +137,7 @@ pub const GUEST_CALLS: &[u32] = &[
 /// The frame the guest keeps under its caller: the argument, the return
 /// word, `ebp`, `0x2c` bytes of locals and three saved registers.
 pub const FRAME: u32 = 0x50;
-/// `[ebp-10h]`, the one local a callee reads through a pointer (`1cc260`),
-/// at this offset below the caller's stack.
-const LOOKUP_OUT: u32 = 0x10;
+
 
 const TIME: u32 = 0x0051_0c54;
 const SEAT_INPUTS: u32 = 0x004e_d284;
@@ -253,9 +252,7 @@ pub async fn run(cx: &Cx, below: u32, user: u32) -> Result<(), EntryError> {
         }
     }
     let [accel_a, speed_a, accel_b, speed_b] = bounds;
-    // `[ebp-10h]` holds the third bound until `1cc260` writes it.
-    let out = cx.entry().esp.wrapping_sub(below).wrapping_sub(LOOKUP_OUT);
-    put(cx, out, accel_b)?;
+
 
     // Step 3: the four axes.
     let lo = word(cx, LO)?;
@@ -348,8 +345,7 @@ pub async fn run(cx: &Cx, below: u32, user: u32) -> Result<(), EntryError> {
                     unit,
                     seat,
                     state,
-                    out,
-                    one,
+                                one,
                 },
             )
             .await?;
@@ -383,7 +379,6 @@ struct Slot {
     unit: u32,
     seat: u32,
     state: u32,
-    out: u32,
     one: u32,
 }
 
@@ -398,7 +393,6 @@ async fn weapon_slot(cx: &Cx, inner: u32, sse: &mut Sse, v: Slot) -> Result<(), 
         unit,
         seat,
         state,
-        out,
         one,
     } = v;
     let sa = |o: u32| s.wrapping_add(o);
@@ -443,13 +437,11 @@ async fn weapon_slot(cx: &Cx, inner: u32, sse: &mut Sse, v: Slot) -> Result<(), 
         near = false;
         far = false;
     }
+    let manager = Manager(sa(8));
     if far {
-        cx.call(call(LOOKUP).eax(sa(8)).esi(out).args([FAR_CLIP]))
-            .await?;
-        if half(cx, out.wrapping_add(2))? == 0xffff {
-            far = false;
-        }
+        far = manager.lookup_named(cx, inner, FAR_CLIP).await?.is_bound();
     }
+    let query = |name| ClipQuery { name, seat, weapon: KEY };
 
     // The channel `S+98`.
     let channel = sa(0x98);
@@ -485,15 +477,7 @@ async fn weapon_slot(cx: &Cx, inner: u32, sse: &mut Sse, v: Slot) -> Result<(), 
         } else {
             (0x803f, NEAR_CLIP)
         };
-        cx.call(
-            call(BIND)
-                .ecx(seat)
-                .edx(KEY)
-                .esi(sa(8))
-                .edi(name)
-                .args([channel, flags]),
-        )
-        .await?;
+        manager.bind(cx, inner, query(name), Channel(channel), flags).await?;
         cx.call(track(TRACK_BOUND)?).await?;
     }
 
@@ -503,15 +487,7 @@ async fn weapon_slot(cx: &Cx, inner: u32, sse: &mut Sse, v: Slot) -> Result<(), 
         if word(cx, sa(0x84))? != PHASED {
             cx.write(|m| slot::reset_channel(m, channel))?;
         } else {
-            cx.call(
-                call(BIND)
-                    .ecx(seat)
-                    .edx(KEY)
-                    .esi(sa(8))
-                    .edi(PHASE_NAME)
-                    .args([channel, 0x803f]),
-            )
-            .await?;
+            manager.bind(cx, inner, query(PHASE_NAME), Channel(channel), 0x803f).await?;
             let dt = word(cx, word(cx, TIME)?.wrapping_add(4))?;
             let phase = {
                 let mut x = X87::new(CW);

@@ -24,7 +24,7 @@
 use guest_layout::entry::{Cx, EntryError, GuestCall};
 use guest_layout::memory::{GuestMemory, MemFault};
 
-use crate::animation_manager::{Channel, INSTALL_TRANSITION, Manager};
+use crate::animation_manager::{Channel, ClipQuery, INSTALL_TRANSITION, LOOKUP_GRAPH_CLIP, Manager, SELECT_CHANNEL_CLIP};
 
 use super::{object_of, slot_id, BLOCK, ENGINE, SLOT_BYTE, SLOT_STRIDE, USER_SIZE};
 
@@ -54,7 +54,7 @@ pub const BIND: u32 = 0x001c_b520;
 pub const TRACK: u32 = 0x001c_b9d0;
 /// Every function the refresh calls as a guest call.
 pub const GUEST_CALLS: &[u32] = &[
-    UNIT_TEST, CHANNEL_EVENT, TAG_EVENT, STATE_EVENT, INSTALL_TRANSITION, TRANSFORM, BIND, TRACK,
+    UNIT_TEST, CHANNEL_EVENT, TAG_EVENT, STATE_EVENT, INSTALL_TRANSITION, TRANSFORM, LOOKUP_GRAPH_CLIP, SELECT_CHANNEL_CLIP,
 ];
 
 /// The frame the guest keeps under its return address: `ebp`, eight locals
@@ -170,16 +170,14 @@ pub async fn slot_end(cx: &Cx, below: u32, user: u32, slot: u32) -> Result<(), E
 /// `0x167e86(user, slot)`. `below` is the stack the caller keeps below its
 /// entry.
 pub async fn refresh(cx: &Cx, below: u32, user: u32, slot: u32) -> Result<(), EntryError> {
-    // The three words the track lookups write their answers to.
-    let cells = cx.entry().esp.wrapping_sub(below).wrapping_sub(0x10);
     let below = below.wrapping_add(FRAME);
-    build(cx, below, cells, user, slot).await?;
+    build(cx, below, user, slot).await?;
     slot_end(cx, below, user, slot).await
 
 }
 
 /// Steps 1 to 7: every early return of the guest is a return from here.
-async fn build(cx: &Cx, below: u32, cells: u32, user: u32, slot: u32) -> Result<(), EntryError> {
+async fn build(cx: &Cx, below: u32, user: u32, slot: u32) -> Result<(), EntryError> {
     let call = |target: u32| GuestCall::new(target).reserve(below);
     let r32 = |a: u32| cx.read(|m| m.u32(a));
     let session = r32(SESSION)?;
@@ -335,12 +333,12 @@ async fn build(cx: &Cx, below: u32, cells: u32, user: u32, slot: u32) -> Result<
         }
         Ok(())
     })?;
-    cx.call(call(BIND).ecx(seat).edx(KEY).esi(mgr).edi(BIND_NAME).args([channel, BIND_FLAGS])).await?;
-    for (k, (name, store)) in TRACKS.into_iter().enumerate() {
-        let out = cells.wrapping_add(4 * k as u32);
-        let at = cx.call(call(TRACK).eax(mgr).edx(KEY).edi(name).ebx(out).args([seat])).await?.eax;
-        let value = r32(at)?;
-        cx.write(|m| m.set_u32(s.wrapping_add(store), value))?;
+    let manager = Manager(mgr);
+    let query = |name| ClipQuery { name, seat, weapon: KEY };
+    manager.bind(cx, below, query(BIND_NAME), Channel(channel), BIND_FLAGS).await?;
+    for (name, store) in TRACKS {
+        let clip = manager.track(cx, below, query(name)).await?;
+        cx.write(|m| m.set_u32(s.wrapping_add(store), clip.0))?;
     }
     if on != 0 {
         cx.write(|m| clear(m, user, slot, 1))?;

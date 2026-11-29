@@ -237,6 +237,46 @@ pub(crate) struct GraphBinding {
     pub graph: u32,
 }
 
+pub(crate) const LOOKUP_GRAPH_CLIP: u32 = 0x1dbc80;
+pub(crate) const SELECT_CHANNEL_CLIP: u32 = 0x1cb410;
+
+#[derive(Clone, Copy)]
+pub(crate) struct ClipQuery {
+    pub name: u32,
+    pub seat: u32,
+    pub weapon: u32,
+}
+
+struct GraphQuery {
+    graph: GraphBinding,
+    mode: u32,
+    clip: ClipQuery,
+}
+
+impl GraphQuery {
+    async fn resolve(self, cx: &Cx, below: u32, result: u32) -> Result<ClipRef, EntryError> {
+        cx.call(
+            GuestCall::new(LOOKUP_GRAPH_CLIP)
+                .reserve(below)
+                .eax(self.clip.name)
+                .ecx(self.graph.table)
+                .edx(self.graph.graph)
+                .args([
+                    self.graph.graph,
+                    result,
+                    self.mode,
+                    self.clip.seat,
+                    self.clip.weapon,
+                    0,
+                    0,
+                    0,
+                ]),
+        )
+        .await?;
+        Ok(ClipRef(cx.read(|memory| memory.u32(result))?))
+    }
+}
+
 pub(crate) const INSTALL_TRANSITION: u32 = 0x1cd070;
 
 impl Manager {
@@ -290,6 +330,108 @@ impl Manager {
         Ok(())
     }
 
+    pub(crate) async fn lookup_named(
+        self,
+        cx: &Cx,
+        below: u32,
+        name: u32,
+    ) -> Result<ClipRef, EntryError> {
+        let query = cx.read(|memory| -> Result<_, MemFault> {
+            let weapon = memory.u32(self.0.wrapping_add(0x78))?;
+            let seat = memory.u32(self.0.wrapping_add(0x74))?;
+            let mode = memory.u32(self.0.wrapping_add(0x70))?;
+            let graph = self.graph(|addr| memory.u32(addr))?;
+            Ok(GraphQuery {
+                graph,
+                mode,
+                clip: ClipQuery { name, seat, weapon },
+            })
+        })?;
+        let result = cx.entry().esp.wrapping_sub(below).wrapping_sub(4);
+        cx.write(|memory| memory.set_u32(result, name))?;
+        query.resolve(cx, below.wrapping_add(8), result).await
+    }
+
+    /// Resolve the named action in the requested graph state and bind its
+    /// clip to a live channel. The graph lookup can change guest state,
+    /// so the selector reads the manager again on entry.
+    pub(crate) async fn bind(
+        self,
+        cx: &Cx,
+        below: u32,
+        mut query: ClipQuery,
+        channel: Channel,
+        flags: u32,
+    ) -> Result<bool, EntryError> {
+        let saved_seat = query.seat;
+        let request = cx.read(|memory| -> Result<_, MemFault> {
+            const DEFAULT: u32 = 0x0700_0101;
+            if matches!(query.seat, DEFAULT | u32::MAX) {
+                query.seat = memory.u32(self.0.wrapping_add(0x74))?;
+            }
+            if matches!(query.weapon, DEFAULT | u32::MAX) {
+                query.weapon = memory.u32(self.0.wrapping_add(0x78))?;
+            }
+            let handle = memory.u32(self.0.wrapping_add(0x68))?;
+            if handle == u32::MAX {
+                return Ok(None);
+            }
+            let mode = memory.u32(self.0.wrapping_add(0x70))?;
+            let graph = GraphBinding::read(handle, |addr| memory.u32(addr))?;
+            Ok(Some(GraphQuery {
+                graph,
+                mode,
+                clip: query,
+            }))
+        })?;
+        let Some(request) = request else {
+            return Ok(false);
+        };
+        let below = below.wrapping_add(20);
+        let result = cx.entry().esp.wrapping_sub(below).wrapping_add(4);
+        cx.write(|memory| memory.set_u32(result, saved_seat))?;
+        let clip = request.resolve(cx, below, result).await?;
+        if !clip.is_bound() {
+            return Ok(false);
+        }
+        let bound = cx
+            .call(
+                GuestCall::new(SELECT_CHANNEL_CLIP)
+                    .reserve(below)
+                    .eax(self.0)
+                    .ebx(flags)
+                    .ecx(channel.0)
+                    .esi(self.0)
+                    .edi(query.name)
+                    .args([channel.0, clip.0, query.name, u32::MAX, u32::MAX, 1]),
+            )
+            .await?
+            .eax as u8
+            != 0;
+        Ok(bound)
+    }
+
+    /// Track lookup binds to an empty temporary channel with special
+    /// playback flags cleared, then returns the packed clip word.
+    pub(crate) async fn track(
+        self,
+        cx: &Cx,
+        below: u32,
+        query: ClipQuery,
+    ) -> Result<ClipRef, EntryError> {
+        if cx.read(|memory| memory.u32(self.0.wrapping_add(0x68)))? == u32::MAX {
+            return Ok(ClipRef::NONE);
+        }
+        let below = below.wrapping_add(48);
+        let channel = Channel(cx.entry().esp.wrapping_sub(below).wrapping_add(8));
+        cx.write(|memory| channel.reset(memory))?;
+        if self.bind(cx, below, query, channel, 0).await? {
+            Ok(ClipRef(cx.read(|memory| memory.u32(channel.at(4)))?))
+        } else {
+            Ok(ClipRef::NONE)
+        }
+    }
+
     pub(crate) async fn step_channel(
         self,
         cx: &Cx,
@@ -324,7 +466,12 @@ impl Manager {
     }
 
     pub(crate) fn graph<E>(self, read: impl Fn(u32) -> Result<u32, E>) -> Result<GraphBinding, E> {
-        let handle = read(self.0.wrapping_add(0x68))?;
+        GraphBinding::read(read(self.0.wrapping_add(0x68))?, read)
+    }
+}
+
+impl GraphBinding {
+    fn read<E>(handle: u32, read: impl Fn(u32) -> Result<u32, E>) -> Result<Self, E> {
         let table = read(TAG_ENTRIES.base)?;
         let offset = (handle & 0xffff) << 4;
         let graph = read(table.wrapping_add(offset).wrapping_add(8))?;
