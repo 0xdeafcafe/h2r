@@ -336,3 +336,24 @@ fn clear_takes_every_voice_at_once() {
     let streams = lock(&mixer).stream_count();
     assert_eq!((h.held(), buffers, streams), (0, 0, 0));
 }
+
+#[test]
+fn a_track_voice_names_its_stream_tag_loop_and_track() {
+    let (mut h, fake, mixer) = host();
+    let run = vec![500i16; (RATE / 10) as usize];
+    fake.set(clip_key(TAG, 0, 0), Answer::Chunks(vec![run.clone(); 2]));
+    fake.set(clip_key(TAG, 0, 1), Answer::Chunks(vec![run; 2]));
+    h.event(&on_track(started(handle(1), (0, 0), 0), None));
+    // A buffer voice is not a track voice.
+    fake.set(clip_key(TAG, 0, 2), Answer::Ready(clip(100)));
+    h.event(&started(handle(3), (0, 2), 0));
+    h.event(&on_track(started(handle(2), (0, 1), 0), None));
+    h.frame(&scene(0));
+    let voices = h.track_voices();
+    assert_eq!(voices.len(), 2, "the buffer is not listed");
+    assert_ne!(voices[0].stream, voices[1].stream, "an unfollowed track has a stream of its own");
+    for v in &voices {
+        assert_eq!((v.tag, v.looping, v.track), (TAG.0, 90, 0));
+    }
+    assert_eq!(lock(&mixer).stream_count(), 2);
+}
