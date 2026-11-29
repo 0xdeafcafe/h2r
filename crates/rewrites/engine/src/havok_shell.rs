@@ -71,6 +71,9 @@ use guest_layout::entry::GuestCall;
 use guest_layout::memory::{GuestMemory, MemFault};
 use sim_world::{Access, StoreId, StoreSet, Tick};
 
+use sim_havok::island_solve;
+
+use crate::havok_array::{ArrayOp, entity_bytes};
 use crate::havok_passes::{Agents, Broadphase, Pairs, Step, frame};
 use crate::havok_split::Split;
 use crate::sim_tick::{Callee as Declared, Callouts, GUEST_RESERVE, RowFuture, WorldRow};
@@ -146,12 +149,6 @@ pub enum Callee {
     Sync,
     /// A pending entry's virtual destructor, `[[e]]` (thiscall, `ret 4`).
     Destroy,
-    /// `0x30d870`: a pair array's constructor (thiscall array, `(allocator)`).
-    ArrayInit,
-    /// `0x30d900`: a pair array's destructor (thiscall array).
-    ArrayFree,
-    /// `0x2d9160`: an array's regrowth (cdecl `(array, capacity, 8)`).
-    ArrayReserve,
     /// The thread LIFO's `vt[+0x24]`: a block past the current one (`(bytes)`).
     LifoBlock,
     /// The LIFO's `vt[+0x28]`: a block back (`(block, bytes)`).
@@ -165,21 +162,9 @@ pub enum Callee {
     /// The broadphase's batch update, `vt[+0x14]` (thiscall broadphase,
     /// `(handles, aabbs, n, &added, &removed)`).
     BroadphaseUpdate,
-    /// `0x372b50`: a pair list's sort (cdecl `(pairs, n)`).
-    Sort,
-    /// `0x30d9a0`: the agent pass's scratch array (thiscall array, `(capacity)`).
-    ScratchInit,
-    /// `0x30da30`: its destructor (thiscall array).
-    ScratchFree,
     /// `0x3728c0`: the pair manager's update, which makes and frees agents
     /// (thiscall manager, `(added, n, removed, m, filter)`).
     PairUpdate,
-    /// `0x317060`: a pair pass's point array (thiscall array, `(0x40)`).
-    PointsInit,
-    /// `0x317100`: its destructor (thiscall array).
-    PointsFree,
-    /// `0x3163c0`: the earliest collected point's time, in `st(0)` (`eax` = the points handle).
-    Earliest,
     /// `0x316460`: a pair's sub-step (thiscall island, `(input, pair, &points, toi)`).
     Substep,
     /// An agent's collide, `vt[+0x10]` (thiscall agent, `(a, b, input, &points)`).
@@ -196,10 +181,6 @@ pub enum Callee {
     EntityStep,
     /// An entity body's `vt[+4]` (thiscall body, `(input + 0x10)`, `ret 4`).
     EntityFinish,
-    /// `0x31c100`: the solver over an island with pairs (cdecl, nine arguments).
-    PairIntegrate,
-    /// `0x2d91d0`: an array's growth (cdecl `(array, 4)`).
-    ArrayGrow,
     /// A deactivation listener's virtual (thiscall, `ecx` = the listener,
     /// one argument, `ret 4`): slot 2 with the island for the world's listeners,
     /// slot 1 with the entity for an entity's.
@@ -208,8 +189,6 @@ pub enum Callee {
     LifoAlloc,
     /// The LIFO's `vt[+4]`: storage freed (thiscall LIFO, `(block)`, `ret 4`).
     LifoFree,
-    /// A body's `vt[+0x14]`: the bytes its island's amount holds (thiscall body, `eax`).
-    EntityBytes,
     /// A constraint's `vt[+0x18]`: its entities into an array (thiscall, `(array)`, `ret 4`).
     ConstraintEntities,
     /// A pair's `vt[+0x28]`: it fills the sixteen-byte scratch (thiscall, `(scratch)`, `ret 4`).
@@ -229,7 +208,7 @@ const fn declared(entry: u32, name: &'static str, reads: StoreSet, writes: Store
 /// The callees the row declares, indexed by [`Callee`]. The step, the
 /// overflow handling and the destructor may run any Halo callback, so they
 /// read and write both stores; the sync writes the object it names.
-pub const CALLEES: [Declared; 44] = [
+pub const CALLEES: [Declared; 32] = [
     declared(0x0014_6bf0, "physics_pressure_check", PHYSICS, PHYSICS),
     declared(0x0032_12d6, "controlfp", StoreSet::EMPTY, StoreSet::EMPTY),
     declared(0x0030_ed40, "havok_pairs_merge", BOTH, BOTH),
@@ -243,9 +222,6 @@ pub const CALLEES: [Declared; 44] = [
     declared(0x001c_4a20, "entity_sync", PHYSICS, OBJECTS),
     // Not a function: the target is the entry's table's, read at the call.
     declared(0, "pending_destroy", BOTH, BOTH),
-    declared(0x0030_d870, "havok_array_init", PHYSICS, PHYSICS),
-    declared(0x0030_d900, "havok_array_free", PHYSICS, PHYSICS),
-    declared(0x002d_9160, "havok_array_reserve", PHYSICS, PHYSICS),
     // Not functions: the targets are the LIFO's, the shape's, the broadphase's
     // and the agents' tables', read at the call.
     declared(0, "havok_lifo_block", PHYSICS, PHYSICS),
@@ -254,13 +230,7 @@ pub const CALLEES: [Declared; 44] = [
     declared(0, "havok_lifo_take", PHYSICS, PHYSICS),
     declared(0, "havok_shape_aabb", BOTH, BOTH),
     declared(0, "havok_broadphase_update", BOTH, BOTH),
-    declared(0x0037_2b50, "havok_pair_sort", PHYSICS, PHYSICS),
-    declared(0x0030_d9a0, "havok_scratch_init", PHYSICS, PHYSICS),
-    declared(0x0030_da30, "havok_scratch_free", PHYSICS, PHYSICS),
     declared(0x0037_28c0, "havok_pair_update", BOTH, BOTH),
-    declared(0x0031_7060, "havok_points_init", PHYSICS, PHYSICS),
-    declared(0x0031_7100, "havok_points_free", PHYSICS, PHYSICS),
-    declared(0x0031_63c0, "havok_earliest_point", PHYSICS, StoreSet::EMPTY),
     declared(0x0031_6460, "havok_pair_substep", BOTH, BOTH),
     declared(0, "havok_agent_collide", BOTH, BOTH),
     declared(0, "havok_agent_process", BOTH, BOTH),
@@ -271,8 +241,6 @@ pub const CALLEES: [Declared; 44] = [
     declared(0, "havok_constraint_step", BOTH, BOTH),
     declared(0, "havok_entity_step", BOTH, BOTH),
     declared(0, "havok_entity_finish", BOTH, BOTH),
-    declared(0x0031_c100, "havok_island_solve", BOTH, BOTH),
-    declared(0x002d_91d0, "havok_array_grow", PHYSICS, PHYSICS),
     // Not a function: the target is the listener's table's, read at the call.
     declared(0, "havok_deactivation_listener", BOTH, BOTH),
     // Not functions: the targets are the LIFO's table's, read at the call.
@@ -280,7 +248,6 @@ pub const CALLEES: [Declared; 44] = [
     declared(0, "havok_lifo_free", PHYSICS, PHYSICS),
     // Not functions: the targets are the body's, the constraint's, the pair's and
     // the islands' tables', read at the call.
-    declared(0, "havok_entity_bytes", BOTH, BOTH),
     declared(0, "havok_constraint_entities", BOTH, BOTH),
     declared(0, "havok_pair_move", BOTH, BOTH),
     declared(0, "havok_constraint_leave", BOTH, BOTH),
@@ -296,19 +263,8 @@ pub const GUEST_CALLS: &[u32] = &[
     0x001c_4260,
     0x0027_97a0,
     0x001c_4a20,
-    0x0030_d870,
-    0x0030_d900,
-    0x002d_9160,
-    0x0037_2b50,
-    0x0030_d9a0,
-    0x0030_da30,
     0x0037_28c0,
-    0x0031_7060,
-    0x0031_7100,
-    0x0031_63c0,
     0x0031_6460,
-    0x0031_c100,
-    0x002d_91d0,
 ];
 
 /// One guest call the shell makes.
@@ -595,7 +551,7 @@ enum Stage {
     /// `0x315c90` is done: `0x30e2c0` takes the entity out of its island (`0x316000`).
     RemoveLeft { object: u32 },
     /// The entity's body answered with its bytes: the island's amount falls by them.
-    RemoveBytes { object: u32, island: u32, table: u32 },
+    RemoveBytes { object: u32, island: u32, table: u32, bytes: u32 },
     /// The island's amount changed: it may now be empty and go.
     RemoveAdjusted { object: u32, island: u32 },
     /// `0x30e2c0`'s last loop: the world's releases.
@@ -652,9 +608,8 @@ pub struct Shell {
     /// Only the step: the checkpoint bracket's (`0x1c2b10`) tail, which
     /// sets the float environment, steps and restores it, and returns.
     step_only: bool,
-    /// The island pass in progress, and the `st(0)` the last call returned.
+    /// The island pass in progress.
     pass: Option<Pass>,
-    st0: Option<[u8; 10]>,
     /// The island the integrate phase just integrated, whose `+0x30` byte clears.
     integrated: Option<u32>,
     /// The island deactivating (`0x30cc60`), the entity whose listeners
@@ -662,6 +617,9 @@ pub struct Shell {
     deact_island: u32,
     deact_entity: u32,
     after_deact: Stage,
+    /// The array operation in progress (`0x2d9160`, `0x2d91d0`, `0x30d870`, `0x30d900`): its LIFO
+    /// calls come first, the stage already set is what runs after.
+    op: Option<ArrayOp>,
 }
 
 /// The four listener walks: the collide phase's (`0x3188c0` over `W+0xa8`,
@@ -701,7 +659,7 @@ enum Pass {
 impl Shell {
     /// A shell whose locals ([`FRAME`] bytes) are at `block`.
     pub fn new(block: u32) -> Self {
-        Shell { block, stage: Stage::Start, world: 0, record: 0, step_world: 0, edit: None, walk: Walk::CollideStep, walk_arg: 0, kept: false, after_remove: Stage::Finished, after_merge: Stage::Finished, after_wake: Stage::Finished, after_int: Stage::Finished, quiet_skip: false, agents_next: Stage::Finished, saved_pass: None, rel_after: None, after_walk: Stage::Finished, after_pass: Stage::Finished, constraints: false, step_only: false, pass: None, st0: None, integrated: None, deact_island: 0, deact_entity: 0, after_deact: Stage::Finished }
+        Shell { block, stage: Stage::Start, world: 0, record: 0, step_world: 0, edit: None, walk: Walk::CollideStep, walk_arg: 0, kept: false, after_remove: Stage::Finished, after_merge: Stage::Finished, after_wake: Stage::Finished, after_int: Stage::Finished, quiet_skip: false, agents_next: Stage::Finished, saved_pass: None, rel_after: None, after_walk: Stage::Finished, after_pass: Stage::Finished, constraints: false, step_only: false, pass: None, integrated: None, deact_island: 0, deact_entity: 0, after_deact: Stage::Finished, op: None }
     }
 
     /// The step alone, from `_controlfp(0x9001f, 0x8001f)` to the
@@ -720,16 +678,16 @@ impl Shell {
         Shell { stage: Stage::Deactivate, step_world: world, deact_island: island, ..Shell::new(block) }
     }
 
-    /// The `st(0)` the last call returned, for the one callee that returns
-    /// a float there (`0x3163c0`).
-    pub fn set_st0(&mut self, st0: Option<[u8; 10]>) {
-        self.st0 = st0;
-    }
-
     /// The next call, or [`Next::Done`]. `eax` is the last call's return
     /// value. A fault is the guest's own.
     pub fn advance(&mut self, m: &mut dyn GuestMemory, eax: u32) -> Result<Next, MemFault> {
         loop {
+            if let Some(op) = self.op.as_mut() {
+                match op.advance(m, eax)? {
+                    Some(want) => return Ok(self.call(want)),
+                    None => self.op = None,
+                }
+            }
             match self.stage {
                 Stage::Start => {
                     let world = m.u32(WORLD)?;
@@ -819,8 +777,7 @@ impl Shell {
                 }
                 Stage::IslandPairing { i, island } => {
                     let Some(Pass::Pairs(pass)) = self.pass.as_mut() else { unreachable!("the pair pass is made before it runs") };
-                    let st0 = self.st0.take();
-                    match pass.advance(m, st0)? {
+                    match pass.advance(m, eax)? {
                         Step::Call(want) => return Ok(self.call(want)),
                         Step::Done => {
                             self.pass = None;
@@ -1015,7 +972,7 @@ impl Shell {
                     let capacity = m.u32(w.wrapping_add(W_ISLAND_COUNT + 4))? & 0x7fff_ffff;
                     self.stage = Stage::WakeLink { island };
                     if count == capacity {
-                        return Ok(self.call(Want::new(Callee::ArrayGrow).args(&[w.wrapping_add(W_ISLANDS), 4])));
+                        self.op = Some(ArrayOp::grow(w.wrapping_add(W_ISLANDS), 4));
                     }
                 }
                 Stage::WakeLink { island } => {
@@ -1126,8 +1083,8 @@ impl Shell {
                             let base = m.u32(a.wrapping_add(0x40))?;
                             let total = m.u32(b.wrapping_add(0x40))?.wrapping_add(base);
                             self.stage = Stage::Merge { a, b, step: 4 };
-                            if let Some(want) = merge_reserve(m, a.wrapping_add(0x3c), a.wrapping_add(0x44), total, 4)? {
-                                return Ok(self.call(want));
+                            if let Some(op) = merge_reserve(m, a.wrapping_add(0x3c), a.wrapping_add(0x44), total, 4)? {
+                                self.op = Some(op);
                             }
                         }
                         4 => {
@@ -1155,8 +1112,8 @@ impl Shell {
                             let base = m.u32(a.wrapping_add(0x50))?;
                             let total = m.u32(b.wrapping_add(0x50))?.wrapping_add(base);
                             self.stage = Stage::Merge { a, b, step: 5 };
-                            if let Some(want) = merge_reserve(m, a.wrapping_add(0x4c), a.wrapping_add(0x54), total, 4)? {
-                                return Ok(self.call(want));
+                            if let Some(op) = merge_reserve(m, a.wrapping_add(0x4c), a.wrapping_add(0x54), total, 4)? {
+                                self.op = Some(op);
                             }
                         }
                         5 => {
@@ -1181,8 +1138,8 @@ impl Shell {
                             let base = m.u32(a.wrapping_add(0x5c))?;
                             let total = m.u32(b.wrapping_add(0x5c))?.wrapping_add(base);
                             self.stage = Stage::Merge { a, b, step: 6 };
-                            if let Some(want) = merge_reserve(m, a.wrapping_add(0x58), a.wrapping_add(0x60), total, 4)? {
-                                return Ok(self.call(want));
+                            if let Some(op) = merge_reserve(m, a.wrapping_add(0x58), a.wrapping_add(0x60), total, 4)? {
+                                self.op = Some(op);
                             }
                         }
                         6 => {
@@ -1213,8 +1170,8 @@ impl Shell {
                             let base = m.u32(a.wrapping_add(0x78))?;
                             let total = m.u32(b.wrapping_add(0x78))?.wrapping_add(base);
                             self.stage = Stage::Merge { a, b, step: 7 };
-                            if let Some(want) = merge_reserve(m, a.wrapping_add(0x74), a.wrapping_add(0x7c), total, 8)? {
-                                return Ok(self.call(want));
+                            if let Some(op) = merge_reserve(m, a.wrapping_add(0x74), a.wrapping_add(0x7c), total, 8)? {
+                                self.op = Some(op);
                             }
                         }
                         7 => {
@@ -1270,7 +1227,7 @@ impl Shell {
                         let full = m.u32(w.wrapping_add(cap))? & 0x7fff_ffff;
                         self.stage = Stage::RemoveQueue { object };
                         if m.u32(w.wrapping_add(count))? == full {
-                            return Ok(self.call(Want::new(Callee::ArrayGrow).args(&[w.wrapping_add(list), 4])));
+                            self.op = Some(ArrayOp::grow(w.wrapping_add(list), 4));
                         }
                     } else if self.constraints {
                         let first = m.u32(object.wrapping_add(0xc))?;
@@ -1320,7 +1277,7 @@ impl Shell {
                     let array = frame(self.block).wrapping_add(REMOVE_ARRAY);
                     let allocator = m.u32(w.wrapping_add(0x234))?;
                     self.stage = Stage::RemoveQueried { object };
-                    return Ok(self.call(Want::new(Callee::ArrayInit).ecx(array).args(&[allocator])));
+                    self.op = Some(ArrayOp::init(array, allocator, 8));
                 }
                 Stage::RemoveQueried { object } => {
                     let w = self.step_world;
@@ -1422,7 +1379,7 @@ impl Shell {
                 Stage::RemoveProxiesEnd { object } => {
                     let array = frame(self.block).wrapping_add(REMOVE_ARRAY);
                     self.stage = Stage::RemoveWalk { object };
-                    return Ok(self.call(Want::new(Callee::ArrayFree).ecx(array)));
+                    self.op = Some(ArrayOp::free(array, 8));
                 }
                 Stage::RemoveWalk { object } => {
                     // `0x3180f0(world, entity)`.
@@ -1505,18 +1462,17 @@ impl Shell {
                     m.set_u32(object.wrapping_add(0x44), 0)?;
                     m.set_u32(object.wrapping_add(0x58), u32::MAX)?;
                     let body = m.u32(object.wrapping_add(0x3c))?;
-                    let body_table = m.u32(body)?;
                     let table = m.u32(island)?;
-                    let target = m.u32(body_table.wrapping_add(0x14))?;
-                    self.stage = Stage::RemoveBytes { object, island, table };
-                    return Ok(self.call(Want::new(Callee::EntityBytes).ecx(body).at(target)));
+                    // The body's `vt[+0x14]` (`0x31aac0`, inline): the bytes the island gives up.
+                    let bytes = entity_bytes(m, body)?;
+                    self.stage = Stage::RemoveBytes { object, island, table, bytes };
                 }
-                Stage::RemoveBytes { object, island, table } => {
+                Stage::RemoveBytes { object, island, table, bytes } => {
                     // The island's `vt[+0x10]` (`0x315fe0`, inline): its amount `+0x14` takes the bytes off.
                     let target = m.u32(table.wrapping_add(0x10))?;
                     assert_eq!(target, ISLAND_ADJUST, "physics.shell: an island's adjust virtual is {target:#x}, not {ISLAND_ADJUST:#x}");
                     let amount = m.u32(island.wrapping_add(0x14))?;
-                    m.set_u32(island.wrapping_add(0x14), amount.wrapping_add(0u32.wrapping_sub(eax)))?;
+                    m.set_u32(island.wrapping_add(0x14), amount.wrapping_add(0u32.wrapping_sub(bytes)))?;
                     self.stage = Stage::RemoveAdjusted { object, island };
                 }
                 Stage::RemoveAdjusted { object, island } => {
@@ -1708,7 +1664,7 @@ impl Shell {
                     self.stage = Stage::DeactLink;
                     if count == capacity {
                         let array = w.wrapping_add(W_INACTIVE);
-                        return Ok(self.call(Want::new(Callee::ArrayGrow).args(&[array, 4])));
+                        self.op = Some(ArrayOp::grow(array, 4));
                     }
                 }
                 Stage::DeactLink => {
@@ -1915,20 +1871,22 @@ impl Shell {
                 Stage::IntegratePairs { island, input } => {
                     let pairs = m.u32(island.wrapping_add(0x5c))?;
                     if pairs != 0 {
+                        // `0x31c100(step, info, pairs, gravity, island, entities, n, constraints, m)`.
                         let w = m.u32(island.wrapping_add(0x20))?.wrapping_add(0xe0);
-                        let args = [
-                            input.wrapping_add(0x10),
-                            input.wrapping_add(0x20),
-                            input.wrapping_add(0x50),
-                            w,
+                        let args = island_solve::Args {
+                            step: input.wrapping_add(0x10),
+                            info: input.wrapping_add(0x20),
+                            pairs: input.wrapping_add(0x50),
+                            gravity: w,
                             island,
-                            m.u32(island.wrapping_add(0x3c))?,
-                            m.u32(island.wrapping_add(0x40))?,
-                            m.u32(island.wrapping_add(0x58))?,
-                            pairs,
-                        ];
+                            entities: m.u32(island.wrapping_add(0x3c))?,
+                            entity_count: m.u32(island.wrapping_add(0x40))?,
+                            constraints: m.u32(island.wrapping_add(0x58))?,
+                            constraint_count: pairs,
+                        };
+                        solve_island(m, &args)?;
                         self.stage = self.after_int;
-                        return Ok(self.call(Want::new(Callee::PairIntegrate).args(&args)));
+                        continue;
                     }
                     stream_off(m, "in the island integrate")?;
                     let b = m.u32(island.wrapping_add(0x40))?.wrapping_sub(1);
@@ -2072,7 +2030,7 @@ impl Shell {
                     let twice = capacity.wrapping_add(capacity);
                     let wanted = if kept < twice { twice } else { kept };
                     self.stage = Stage::PackGrown { k, entity, which, kept: kept as u32 };
-                    return Ok(self.call(Want::new(Callee::ArrayReserve).args(&[array, wanted as u32, 4])));
+                    self.op = Some(ArrayOp::reserve(array, wanted as u32, 4));
                 }
                 Stage::PackGrown { k, entity, which, kept } => {
                     let array = entity.wrapping_add(PACKED_ARRAYS[which as usize]);
@@ -2471,6 +2429,38 @@ fn overflow_close(m: &mut dyn GuestMemory, mark: Mark, subject: u32) -> Result<(
     Ok(())
 }
 
+/// The guest's words, for the island solve's journal.
+struct SolveWords<'a>(&'a dyn GuestMemory);
+
+impl sim_havok::mem::Words for SolveWords<'_> {
+    fn get(&self, addr: u32) -> Option<u32> {
+        self.0.u32(addr).ok()
+    }
+}
+
+/// `0x31c100`, the island solve, is `sim_havok::island_solve`: run on a journal over the guest's
+/// words, then its words stored. The float state is the step's (every exception masked, round to
+/// nearest, [`X87_CONTROL`]). The model answers the classes and shapes retail's solve meets in the
+/// game; one it declines (an unported motion or constraint class, an island past its buffer, a
+/// non-finite operand) has no lifted entry to go to, and is a named stop with the reason. The
+/// timer stream's records have no port, as in the passes.
+fn solve_island(m: &mut dyn GuestMemory, args: &island_solve::Args) -> Result<(), MemFault> {
+    stream_off(m, "in the island solve")?;
+    let writes = {
+        let words = SolveWords(&*m);
+        let mut journal = sim_havok::mem::Journal::new(&words);
+        let fpu = sim_havok::jacobian::Fpu { mxcsr: MXCSR_MASKS, control: X87_CONTROL };
+        match island_solve::solve(&mut journal, args, fpu) {
+            Ok(_) => journal.finish(),
+            Err(reason) => panic!("physics.solve: the island solve declined ({}): 0x31c100 has no lifted fallback, the island {:#x} stops here", reason.name(), args.island),
+        }
+    };
+    for (at, word) in writes {
+        m.set_u32(at, word)?;
+    }
+    Ok(())
+}
+
 /// `0x279740(object)`: whether an object whose count fell to 0 is kept: its address, signed, is
 /// from `0x80061000` up to that plus `[0x54771c]` when `[0x5476f8]` is set (else to `0x80061000`).
 fn pending_kept(m: &dyn GuestMemory, object: u32) -> Result<bool, MemFault> {
@@ -2485,14 +2475,14 @@ fn pending_kept(m: &dyn GuestMemory, object: u32) -> Result<bool, MemFault> {
 /// The array `array` (`+0` data, `+4` count) with its capacity word at `capacity` grows to hold
 /// `total`: `0x2d9160(array, max(2 * capacity, total), size)` when the capacity (signed, top bit
 /// off) is short.
-fn merge_reserve(m: &dyn GuestMemory, array: u32, capacity: u32, total: u32, size: u32) -> Result<Option<Want>, MemFault> {
+fn merge_reserve(m: &dyn GuestMemory, array: u32, capacity: u32, total: u32, size: u32) -> Result<Option<ArrayOp>, MemFault> {
     let cap = (m.u32(capacity)? & 0x7fff_ffff) as i32;
     if cap >= total as i32 {
         return Ok(None);
     }
     let twice = cap.wrapping_add(cap);
     let wanted = if (total as i32) < twice { twice } else { total as i32 };
-    Ok(Some(Want::new(Callee::ArrayReserve).args(&[array, wanted as u32, size])))
+    Ok(Some(ArrayOp::reserve(array, wanted as u32, size)))
 }
 
 pub(crate) fn stream_off(m: &dyn GuestMemory, when: &str) -> Result<(), MemFault> {
@@ -2602,7 +2592,6 @@ fn row_body<'a>(a: &'a mut Access<'_>, _: &'a Tick, c: &'a Callouts<'a>) -> RowF
                     let callee = CALLEES[want.callee as usize];
                     let regs = c.call(a, &callee, want.guest_call()).await?;
                     eax = regs.eax;
-                    shell.set_st0(regs.st0);
                 }
             }
         }
@@ -2619,10 +2608,13 @@ mod tests {
     const REC: u32 = 0x0060_1000;
     const TIME_RECORD: u32 = 0x0060_2000;
     const WORLD_OBJECT: u32 = 0x0060_3000;
+    /// The thread LIFO's object and table, and the page its `vt[+0x10]` hands storage from.
+    const LIFO_OBJECT: u32 = 0x0048_0200;
+    const SPARE: u32 = 0x0062_0000;
 
     fn guest(world: u32) -> FakeGuest {
         let mut g = FakeGuest::new();
-        for page in [0x0055_e000, 0x0054_7000, 0x0051_e000, 0x0051_0000, 0x0047_f000, 0x0047_9000, 0x0046_1000, 0x0045_d000, 0x0048_0000, BLOCK, REC, TIME_RECORD, WORLD_OBJECT] {
+        for page in [0x0055_e000, 0x0054_7000, 0x0051_e000, 0x0051_0000, 0x0047_f000, 0x0047_9000, 0x0046_1000, 0x0045_d000, 0x0048_0000, BLOCK, REC, TIME_RECORD, WORLD_OBJECT, SPARE] {
             g.map(page, 0x1000);
         }
         g.put_u32(WORLD, world).put_u32(TIME, TIME_RECORD).put_f32(TIME_RECORD + 4, 0.25).put_f32(ONE, 1.0);
@@ -2630,7 +2622,25 @@ mod tests {
         g.put_u8(MONITOR_BYTE, 0x55).put_u16(WALK_DEPTH, 7);
         // The timer stream is off; the world's input record is its own page's tail.
         g.put_u32(STREAM_HEAD, 0x10).put_u32(STREAM_END, 0x10).put_u32(WORLD_OBJECT + W_INPUT_SOURCE, WORLD_OBJECT + 0x800);
+        // The LIFO: room inline, a top block no array's is, and the table's slots 4, 5, 9 and 10
+        // (`+0x10`, `+0x14`, `+0x24`, `+0x28`).
+        let table = LIFO_OBJECT + 0x100;
+        g.put_u32(crate::havok_passes::LIFO, LIFO_OBJECT).put_u32(LIFO_OBJECT, table).put_u32(LIFO_OBJECT + 8, 0x0049_0000);
+        g.put_u32(LIFO_OBJECT + 0xc, 0x1000).put_u32(LIFO_OBJECT + 0x14, 0x1234);
+        g.put_u32(table + 0x10, 0x0070_0100).put_u32(table + 0x14, 0x0070_0104).put_u32(table + 0x24, 0x0070_0108).put_u32(table + 0x28, 0x0070_010c);
         g
+    }
+
+    /// The LIFO's `vt[+0x10]` hands out the next 0x100 bytes of [`SPARE`]; the rest answer 0.
+    fn lifo_answers() -> impl FnMut(&Want, &mut FakeGuest) -> u32 {
+        let mut next = SPARE;
+        move |w, _| match w.callee {
+            C::LifoTake | C::LifoBlock => {
+                next += 0x100;
+                next - 0x100
+            }
+            _ => 0,
+        }
     }
 
     /// Run the shell, answering each call with `answer(call, memory)` as `eax`.
@@ -2747,14 +2757,14 @@ mod tests {
         let (array, vt, body) = (WORLD_OBJECT + 0x500, WORLD_OBJECT + 0x600, WORLD_OBJECT + 0x700);
         g.put_u32(island + 0x3c, array).put_u32(island + 0x40, 2).put_u32(island + 0x24, u32::MAX).put_u32(island, vt);
         g.put_u32(array, WORLD_OBJECT + 0xc00).put_u32(array + 4, WORLD_OBJECT + 0xc00);
-        g.put_u32(vt + 0x10, ISLAND_ADJUST).put_u32(vt + 0x14, 0x7000_0014).put_u32(object + 0x3c, body).put_u32(body, vt);
+        g.put_u32(vt + 0x10, ISLAND_ADJUST).put_u32(vt + 0x14, crate::havok_array::BODY_BYTES_ENTRY).put_u32(object + 0x3c, body).put_u32(body, vt);
         g.put_u32(w + W_CONSTRAINTS, constraints).put_u32(w + W_CONSTRAINTS_COUNT, 1).put_u32(constraints, con);
         g.put_u32(con + 0xc, ent3).put_u16(con + 6, 1).put_u32(con, table).put_u32(table, 0x0070_0020);
         g.put_u32(w + W_ITERATIONS, 4).put_f32(w + W_SCALE, 0.5);
         g.put_u32(input, 1).put_u32(input + 4, 2).put_u32(input + 8, 3).put_u32(input + 0xc, 4);
         // A close of the island marks leaves one more pending pair for the second pass.
         let calls = run(&mut g, |call, g| {
-            if call.callee == C::PointsFree {
+            if call.callee == C::Listener && call.args[0] == a {
                 g.put_u32(w + W_PENDING, 2);
             }
             // The collide phase's step listener returned: the integrate phase finds
@@ -2769,13 +2779,11 @@ mod tests {
         assert_eq!(
             order,
             [
-                C::ArrayInit, C::ArrayInit, C::BroadphaseUpdate, C::ArrayFree, C::ArrayFree,
-                C::PointsInit, C::PointsFree, C::Listener,
-                C::ArrayInit, C::ArrayInit, C::BroadphaseUpdate, C::ArrayFree, C::ArrayFree,
-                C::PointsInit, C::PointsFree, C::Listener,
-                C::ArrayInit, C::ArrayFree, C::EntityBytes, C::Destroy, C::Listener,
+                C::BroadphaseUpdate, C::Listener,
+                C::BroadphaseUpdate, C::Listener,
+                C::Destroy, C::Listener,
                 // The integrate phase: the pending pass, the two islands from the last, the removals.
-                C::ArrayInit, C::ArrayFree, C::EntityBytes, C::Destroy,
+                C::Destroy,
             ]
         );
         assert_eq!(calls[2].mxcsr, Some((u32::MAX, 0x1f80)), "the first call after the control word carries the edit");
@@ -2785,8 +2793,7 @@ mod tests {
         assert_eq!((updates[0].ecx, updates[0].target, updates[0].args.len()), (Some(w + 0x900), 0x0070_0050, 5));
         let listeners = of(C::Listener);
         assert_eq!(listeners.iter().map(|l| l.args.clone()).collect::<Vec<_>>(), [vec![a, BLOCK + STEP_ARGS], vec![b, BLOCK + STEP_ARGS], vec![w, BLOCK + STEP_ARGS]]);
-        assert_eq!(of(C::PointsInit)[0].args, [0x40]);
-        assert_eq!(g.u32(island + 0x14).unwrap(), 0, "the island's amount took off the bytes (none)");
+        assert_eq!(g.u32(island + 0x14).unwrap(), 0u32.wrapping_sub(crate::havok_array::BODY_BYTES), "the island's amount took off the body's bytes");
         assert!(of(C::Destroy).iter().all(|d| (d.target, d.ecx, d.args.clone()) == (0x0070_0020, Some(con), vec![1])));
         assert_eq!((g.u32(w + W_PENDING).unwrap(), g.u32(w + W_REMOVALS_COUNT).unwrap(), g.u32(w + W_CONSTRAINTS_COUNT).unwrap()), (0, 0, 0));
         assert_eq!((g.u16(object + 6).unwrap(), g.u16(con + 6).unwrap()), (1, 0));
@@ -2842,15 +2849,19 @@ mod tests {
             }
         }
         g.put_u32(input, 1);
-        let calls = run(&mut g, |_, _| 0);
-        let seen: Vec<_> = calls.iter().filter(|c| matches!(c.callee, C::ArrayGrow | C::Listener1 | C::ArrayReserve | C::Destroy)).collect();
-        assert_eq!(seen.iter().map(|c| c.callee).collect::<Vec<_>>(), [C::ArrayGrow, C::Listener1, C::Listener1, C::ArrayReserve]);
-        assert_eq!(seen[0].args, [w + W_INACTIVE, 4]);
-        assert_eq!((seen[1].ecx, seen[1].target, seen[1].args.clone()), (Some(l), 0x0070_0060, vec![d]));
-        assert_eq!((seen[2].ecx, seen[2].target, seen[2].args.clone()), (Some(m_), 0x0070_0070, vec![e]));
-        assert_eq!(seen[3].args, [r + PACKED_ARRAYS[2], 2, 4]);
+        let calls = run(&mut g, lifo_answers());
+        let seen: Vec<_> = calls.iter().filter(|c| matches!(c.callee, C::LifoTake | C::LifoGrow | C::Listener1 | C::Destroy)).collect();
+        assert_eq!(seen.iter().map(|c| c.callee).collect::<Vec<_>>(), [C::LifoTake, C::LifoGrow, C::Listener1, C::Listener1, C::LifoTake, C::LifoGrow]);
+        // The full inactive array grows to one slot (its empty storage returned); the island's
+        // listeners hear; the third packed array is regrown to two.
+        assert_eq!((seen[0].target, seen[0].args.clone()), (0x0070_0100, vec![4, 0x12]));
+        assert_eq!((seen[1].target, seen[1].args.clone()), (0x0070_0104, vec![w + 0xa80, 0, 0x12]));
+        assert_eq!((seen[2].ecx, seen[2].target, seen[2].args.clone()), (Some(l), 0x0070_0060, vec![d]));
+        assert_eq!((seen[3].ecx, seen[3].target, seen[3].args.clone()), (Some(m_), 0x0070_0070, vec![e]));
+        assert_eq!(seen[4].args, [8, 0x12]);
+        assert_eq!(seen[5].args, [data[2], 4, 0x12]);
         // The inactive array took the island, the active array closed over its slot.
-        assert_eq!((g.u32(w + W_INACTIVE + 4).unwrap(), g.u32(w + 0xa80).unwrap()), (1, d));
+        assert_eq!((g.u32(w + W_INACTIVE + 4).unwrap(), g.u32(g.u32(w + W_INACTIVE).unwrap()).unwrap()), (1, d));
         assert_eq!((g.u32(w + W_ISLAND_COUNT).unwrap(), g.u32(a + ISLAND_INDEX).unwrap()), (0, 0));
         assert_eq!((g.u32(d + ISLAND_INDEX).unwrap(), g.u8(d + ISLAND_ACTIVE).unwrap()), (0, 0));
         // The entity's null listener left its array; the references fell.
@@ -2951,15 +2962,9 @@ mod tests {
                 Next::Done => break,
                 Next::Call(want) => {
                     eax = 0;
-                    if want.callee == C::ArrayReserve {
-                        // `(array, wanted, size)`: new storage with the old words, the capacity word at `+8`.
-                        let (array, wanted, size) = (want.args[0], want.args[1], want.args[2]);
-                        let (old, n) = (g.u32(array).unwrap(), g.u32(array + 4).unwrap());
-                        for k in 0..n * size / 4 {
-                            let word = g.u32(old + 4 * k).unwrap();
-                            g.put_u32(next_spare + 4 * k, word);
-                        }
-                        g.put_u32(array, next_spare).put_u32(array + 8, wanted);
+                    if want.callee == C::LifoTake {
+                        // New storage; the regrowth copies the old words and sets the capacity itself.
+                        eax = next_spare;
                         next_spare += 0x100;
                     }
                     calls.push(want);
@@ -2968,13 +2973,14 @@ mod tests {
         }
         // The pair arrays' merge first, the three reserves (entities 2 + 3 = 5 over a capacity of 2,
         // constraints 1 + 2, records 1 + 1; the pairs had room), the destroy last.
+        // Each reserve takes the new storage and returns the old by its capacity.
         let kinds: Vec<_> = calls.iter().map(|c| c.callee).collect();
-        assert_eq!(kinds, [C::PairsMerge, C::ArrayReserve, C::ArrayReserve, C::ArrayReserve, C::Destroy]);
+        assert_eq!(kinds, [C::PairsMerge, C::LifoTake, C::LifoGrow, C::LifoTake, C::LifoGrow, C::LifoTake, C::LifoGrow, C::Destroy]);
         assert_eq!((calls[0].esi, calls[0].args.clone()), (Some(a + 0x68), vec![b + 0x68]));
-        assert_eq!(calls[1].args, [a + 0x3c, 5, 4]);
-        assert_eq!(calls[2].args, [a + 0x4c, 3, 4]);
-        assert_eq!(calls[3].args, [a + 0x74, 2, 8]);
-        assert_eq!((calls[4].ecx, calls[4].target, calls[4].args.clone()), (Some(b), 0x0070_0020, vec![1]));
+        assert_eq!((calls[1].args.clone(), calls[2].args.clone()), (vec![20, 0x12], vec![a_ents, 8, 0x12]));
+        assert_eq!((calls[3].args.clone(), calls[4].args.clone()), (vec![12, 0x12], vec![a_cons, 4, 0x12]));
+        assert_eq!((calls[5].args.clone(), calls[6].args.clone()), (vec![16, 0x12], vec![a_recs, 8, 0x12]));
+        assert_eq!((calls[7].ecx, calls[7].target, calls[7].args.clone()), (Some(b), 0x0070_0020, vec![1]));
         // The entities: five in a's array, the three from b pointing at a with their slots.
         let ents = g.u32(a + 0x3c).unwrap();
         assert_eq!(g.u32(a + 0x40).unwrap(), 5);
@@ -3028,12 +3034,20 @@ mod tests {
         assert_eq!((calls[2].ecx, calls[2].target, calls[2].args.clone()), (Some(b2), 0x0070_0208, vec![input + 0x10, world + 0xe0]));
         assert_eq!((calls[3].ecx, calls[3].target, calls[3].args.clone()), (Some(b2), 0x0070_0204, vec![input + 0x10]));
         assert_eq!(calls[4].ecx, Some(b1));
-        // With pairs the entities are not stepped: the solver gets the island's words.
-        g.put_u32(island + 0x5c, 3).put_u32(island + 0x58, 0x0061_0f00);
-        let calls = run(&mut g);
-        assert_eq!(calls.len(), 3);
-        assert_eq!(calls[2].callee, C::PairIntegrate);
-        assert_eq!(calls[2].args, [input + 0x10, input + 0x20, input + 0x50, world + 0xe0, island, ents, 2, 0x0061_0f00, 3]);
+    }
+
+    /// `0x31c100` is `sim_havok::island_solve`, run inline, with no lifted entry behind it: an
+    /// island with pairs that the model declines (here, words it cannot read) is a named stop.
+    #[test]
+    #[should_panic(expected = "physics.solve: the island solve declined (")]
+    fn the_island_solve_is_inline_and_a_decline_is_a_named_stop() {
+        let mut g = guest(WORLD_OBJECT);
+        g.map(0x0061_0000, 0x1000);
+        let island = 0x0061_0000;
+        g.put_u32(island + 0x20, WORLD_OBJECT).put_u32(island + 0x5c, 3);
+        let mut shell = Shell::new(BLOCK);
+        (shell.step_world, shell.stage, shell.after_int) = (WORLD_OBJECT, Stage::IntegratePairs { island, input: WORLD_OBJECT + 0x800 }, Stage::Finished);
+        while let Next::Call(_) = shell.advance(&mut g, 0).unwrap() {}
     }
 
     /// `0x316b30`: the island's times grow by `dt`; past the first limit it falls by it and the
@@ -3147,7 +3161,7 @@ mod tests {
             if c.entry != 0 {
                 assert!(seen.insert(c.entry), "{} is declared twice", c.name);
             }
-            let virtual_call = [C::Destroy, C::Listener, C::LifoBlock, C::LifoRelease, C::LifoGrow, C::LifoTake, C::Aabb, C::BroadphaseUpdate, C::AgentCollide, C::AgentProcess, C::Listener1, C::LifoAlloc, C::LifoFree, C::EntityBytes, C::ConstraintEntities, C::PairMove, C::ConstraintLeave, C::EntityBytes]
+            let virtual_call = [C::Destroy, C::Listener, C::LifoBlock, C::LifoRelease, C::LifoGrow, C::LifoTake, C::Aabb, C::BroadphaseUpdate, C::AgentCollide, C::AgentProcess, C::Listener1, C::LifoAlloc, C::LifoFree, C::ConstraintEntities, C::PairMove, C::ConstraintLeave]
                 .iter()
                 .any(|v| *v as usize == i);
             assert_eq!(virtual_call, c.entry == 0, "only the virtuals have no fixed entry");

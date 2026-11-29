@@ -5455,8 +5455,6 @@ const SH_BP_QUERY: u32 = SH_BASE + 0xfb80;
 const SH_QDATA: u32 = SH_BASE + 0xb800;
 /// The three islands the pending pairs, the merges and the removals share, with their arrays.
 const SH_ISLAND: u32 = SH_BASE + 0xd000;
-/// The body's virtual, slot 5 of the shared table: the bytes an entity holds.
-const SH_EBYTES: u32 = SH_BASE + 0xfc80;
 /// The island integrate's virtuals: a constraint's step, a body's `vt[+8]` and `vt[+4]`.
 const SH_CSTEP: u32 = SH_BASE + 0xfb00;
 const SH_ESTEP: u32 = SH_BASE + 0xfa80;
@@ -5481,6 +5479,37 @@ const SH_BROADPHASE_TABLE: u32 = SH_BASE + 0x4f40;
 const SH_BP_UPDATE: u32 = SH_BASE + 0xfd00;
 /// The entities the integrate phase releases (`W+0x114`).
 const SH_RELEASES: u32 = SH_BASE + 0x3c00;
+/// The thread LIFO (`[0x480118]`): its object, table and the four virtuals the arrays call, the
+/// block its cursor starts in, and the heap its `vt[+0x10]` and `vt[+0x24]` hand storage from
+/// (the bump pointer is the word at `+0x10` of the object).
+const SH_LIFO: u32 = 0x007d_0000;
+const SH_LIFO_TABLE: u32 = SH_LIFO + 0x100;
+const SH_LIFO_BLOCK: u32 = SH_LIFO + 0x1000;
+const SH_LIFO_HEAP: u32 = SH_LIFO + 0x8000;
+const SH_LIFO_TAKE: u32 = SH_BASE + 0xf800;
+const SH_LIFO_GROW: u32 = SH_BASE + 0xf840;
+const SH_LIFO_BLOCK_FN: u32 = SH_BASE + 0xf880;
+const SH_LIFO_RELEASE: u32 = SH_BASE + 0xf8c0;
+
+/// The LIFO the arrays take their storage from: inline room that is sometimes short (so
+/// `vt[+0x24]` runs), a top block that is sometimes the cursor's own (so frees go by `vt[+0x28]`),
+/// and the stack arrays' element counts in the worlds that name them.
+fn sh_lifo(r: &mut Rng, mem: &mut FlatMemory) {
+    word(mem, 0x0048_0118, SH_LIFO);
+    word(mem, SH_LIFO, SH_LIFO_TABLE);
+    word(mem, SH_LIFO + 8, SH_LIFO_BLOCK);
+    word(mem, SH_LIFO + 0xc, [0x8000u32, 0x60, 0x10, 0][r.below(4) as usize]);
+    word(mem, SH_LIFO + 0x10, SH_LIFO_HEAP);
+    word(mem, SH_LIFO + 0x14, [0u32, 0x1234, SH_LIFO_BLOCK][r.below(3) as usize]);
+    for (slot, stub) in [(0x10, SH_LIFO_TAKE), (0x14, SH_LIFO_GROW), (0x24, SH_LIFO_BLOCK_FN), (0x28, SH_LIFO_RELEASE)] {
+        word(mem, SH_LIFO_TABLE + slot, stub);
+    }
+    // The count the stack arrays of a world's removal and an island's broadphase pass hold.
+    for world in [SH_WORLD, SH_BASE + 0x4800, SH_BASE + 0x4c00, SH_BASE + 0x5000] {
+        word(mem, world + 0x234, [0u32, 1, 3, 6][r.below(4) as usize]);
+        word(mem, world + 0x238, [0u32, 1, 3, 6][r.below(4) as usize]);
+    }
+}
 
 /// One guest call as both sides log it: the registers and arguments the
 /// callee reads (stack addresses folded to one value) and the MXCSR it runs under.
@@ -5500,14 +5529,13 @@ struct ShellCall {
 
 /// The callees the lifted shell reaches, stubbed: entry, kind, stack
 /// arguments, bytes the callee pops.
-const SH_STUBS: [(u32, ShellCallee, u32, u32); 33] = [
+const SH_STUBS: [(u32, ShellCallee, u32, u32); 25] = [
     (0x0014_6bf0, ShellCallee::Pressure, 0, 0),
     (0x0032_12d6, ShellCallee::Control, 2, 0),
     (0x0030_ed40, ShellCallee::PairsMerge, 1, 0),
     (SH_LISTENER, ShellCallee::Listener, 2, 8),
     (SH_BP_QUERY, ShellCallee::BroadphaseQuery, 2, 8),
     (SH_CLEAVE, ShellCallee::ConstraintLeave, 1, 4),
-    (SH_EBYTES, ShellCallee::EntityBytes, 0, 0),
     (0x0032_12c5, ShellCallee::Clear, 0, 0),
     (0x0027_8f00, ShellCallee::Overflow, 0, 0),
     (0x001c_4260, ShellCallee::Bodies, 0, 0),
@@ -5515,16 +5543,7 @@ const SH_STUBS: [(u32, ShellCallee, u32, u32); 33] = [
     (0x001c_4a20, ShellCallee::Sync, 0, 0),
     (SH_DESTRUCTOR, ShellCallee::Destroy, 1, 4),
     // What the island passes call (they and the agent pass run lifted in the oracle).
-    (0x0030_d870, ShellCallee::ArrayInit, 1, 4),
-    (0x0030_d900, ShellCallee::ArrayFree, 0, 0),
-    (0x002d_9160, ShellCallee::ArrayReserve, 3, 0),
-    (0x0037_2b50, ShellCallee::Sort, 2, 0),
-    (0x0030_d9a0, ShellCallee::ScratchInit, 1, 4),
-    (0x0030_da30, ShellCallee::ScratchFree, 0, 0),
     (0x0037_28c0, ShellCallee::PairUpdate, 5, 0x14),
-    (0x0031_7060, ShellCallee::PointsInit, 1, 4),
-    (0x0031_7100, ShellCallee::PointsFree, 0, 0),
-    (0x0031_63c0, ShellCallee::Earliest, 0, 0),
     (0x0031_6460, ShellCallee::Substep, 4, 0x10),
     (SH_BP_UPDATE, ShellCallee::BroadphaseUpdate, 5, 0x14),
     // What the integrate phase calls (it runs lifted in the oracle, with the islands to
@@ -5535,9 +5554,13 @@ const SH_STUBS: [(u32, ShellCallee, u32, u32); 33] = [
     (SH_CSTEP, ShellCallee::ConstraintStep, 1, 4),
     (SH_ESTEP, ShellCallee::EntityStep, 2, 8),
     (SH_EFINISH, ShellCallee::EntityFinish, 1, 4),
-    (0x0031_c100, ShellCallee::PairIntegrate, 3, 0),
-    (0x002d_91d0, ShellCallee::ArrayGrow, 2, 0),
     (SH_LISTENER1, ShellCallee::Listener1, 1, 4),
+    // The thread LIFO's virtuals, which the arrays (lifted in the oracle, `engine::havok_array`
+    // in the model) call: slots 4, 5, 9 and 10.
+    (SH_LIFO_TAKE, ShellCallee::LifoTake, 2, 8),
+    (SH_LIFO_GROW, ShellCallee::LifoGrow, 3, 12),
+    (SH_LIFO_BLOCK_FN, ShellCallee::LifoBlock, 1, 4),
+    (SH_LIFO_RELEASE, ShellCallee::LifoRelease, 2, 8),
 ];
 
 /// What the stubs answer, drawn once per case so both sides get the same.
@@ -5567,8 +5590,8 @@ enum ShellReply {
     /// The pair manager's update found islands for the removal's collector, when that is its
     /// collector (its table word is the marker).
     Collect { manager: u32, n: u32 },
-    /// An array constructor: its struct (up to 0x1c bytes) zeroed.
-    Zero { at: u32 },
+    /// The LIFO hands out `bytes` (16-aligned) of its heap.
+    Take { bytes: u32 },
 }
 
 impl ShellScript {
@@ -5588,7 +5611,7 @@ impl ShellScript {
         match callee {
             ShellCallee::Next => ShellReply::Iterator { it: ecx, hit: self.hits.pop_front() },
             ShellCallee::Quiet | ShellCallee::QuietRest => ShellReply::Flag { at: arg, byte: self.flags.pop_front().unwrap_or(1) },
-            ShellCallee::ArrayInit | ShellCallee::ScratchInit | ShellCallee::PointsInit => ShellReply::Zero { at: ecx },
+            ShellCallee::LifoTake | ShellCallee::LifoBlock => ShellReply::Take { bytes: arg },
             ShellCallee::PairsMerge | ShellCallee::BroadphaseUpdate => ShellReply::Bump(self.bumps.pop_front().unwrap_or(0)),
             ShellCallee::BroadphaseQuery => ShellReply::Query { array: args[1], n: self.queries.pop_front().unwrap_or(0) },
             ShellCallee::PairUpdate => ShellReply::Collect { manager: ecx, n: self.collects.pop_front().unwrap_or(0) },
@@ -5597,11 +5620,8 @@ impl ShellScript {
     }
 }
 
-/// The solver call's nine arguments: the first two and the rest folded into the third.
-fn sh_wide(callee: ShellCallee, mut args: [u32; 3], arg: &dyn Fn(u32) -> u32) -> [u32; 3] {
-    if callee == ShellCallee::PairIntegrate {
-        args[2] = (2..9).fold(0u32, |acc, i| acc.rotate_left(7) ^ arg(i));
-    }
+/// The stubs' first three arguments as logged.
+fn sh_wide(_callee: ShellCallee, args: [u32; 3], _arg: &dyn Fn(u32) -> u32) -> [u32; 3] {
     args
 }
 
@@ -5647,7 +5667,10 @@ fn sh_world(r: &mut Rng, mem: &mut FlatMemory) {
                 word(mem, body + 0x4c, at);
                 word(mem, body + 0x50, r.below(3));
                 word(mem, body + 0x58, at + 0x100);
-                word(mem, body + 0x5c, [0u32, 0, 0, 1, 2][r.below(5) as usize]);
+                // No pairs: the island solve `0x31c100` is `sim_havok::island_solve` in the model and
+                // has its own differential test over islands it can read; random words would stop it.
+                let _ = r.below(5);
+                word(mem, body + 0x5c, 0);
                 word(mem, body + 0x3c, at + 0x40);
                 word(mem, body + 0x40, r.below(3));
                 // The island's times and count, against the world's limits.
@@ -5720,7 +5743,8 @@ fn sh_world(r: &mut Rng, mem: &mut FlatMemory) {
     word(mem, SH_TABLE + 4, SH_CLEAVE);
     // The islands' adjust is the model's own and runs lifted on the other side.
     word(mem, SH_TABLE + 0x10, 0x0031_5fe0);
-    word(mem, SH_TABLE + 0x14, SH_EBYTES);
+    // The body's bytes (slot 5 of the shared table) is the model's own and runs lifted.
+    word(mem, SH_TABLE + 0x14, 0x0031_aac0);
     for j in 0..3 {
         let island = SH_ISLAND + 0x200 * j;
         word(mem, island, SH_TABLE);
@@ -5835,6 +5859,7 @@ fn sh_world(r: &mut Rng, mem: &mut FlatMemory) {
     let head = u32::from_le_bytes(mem.bytes[0x0048_0154..0x0048_0158].try_into().unwrap());
     word(mem, 0x0048_0158, head);
     word(mem, SH_TABLE, SH_DESTRUCTOR);
+    sh_lifo(r, mem);
     for k in 0..8 {
         let entry = SH_ENTRIES + 0x40 * k;
         word(mem, SH_LIST + 4 * k, SH_ENTRIES + 0x40 * r.below(4));
@@ -5988,9 +6013,11 @@ fn sh_apply(bytes: &mut [u8], reply: ShellReply) -> u32 {
             bytes[at..at + 4].copy_from_slice(&now.to_le_bytes());
             0xdead_beef
         }
-        ShellReply::Zero { at } => {
-            bytes[at as usize..at as usize + 0x1c].fill(0);
-            0xdead_beef
+        ShellReply::Take { bytes: n } => {
+            let heap = sh_word(bytes, SH_LIFO + 0x10);
+            let next = heap.wrapping_add(n.wrapping_add(15) & !15);
+            bytes[SH_LIFO as usize + 0x10..SH_LIFO as usize + 0x14].copy_from_slice(&next.to_le_bytes());
+            heap
         }
     }
 }
@@ -6003,21 +6030,17 @@ fn sh_call(callee: ShellCallee, target: u32, ecx: u32, edi: u32, args: [u32; 3],
     let (mut call, [a0, a1, a2]) = (ShellCall { target, ecx: 0, edi: 0, esi: 0, edx: 0, eax: 0, a0: 0, a1: 0, a2: 0, mxcsr }, args);
     match callee {
         ShellCallee::Control => (call.a0, call.a1) = (a0, a1),
-        ShellCallee::ArrayGrow => (call.a0, call.a1) = (sh_norm(a0), a1),
+        ShellCallee::LifoTake | ShellCallee::LifoRelease => (call.ecx, call.a0, call.a1) = (ecx, a0, a1),
+        ShellCallee::LifoGrow => (call.ecx, call.a0, call.a1, call.a2) = (ecx, a0, a1, a2),
+        ShellCallee::LifoBlock => (call.ecx, call.a0) = (ecx, a0),
         ShellCallee::Listener1 => (call.ecx, call.a0) = (ecx, a0),
         ShellCallee::Quiet | ShellCallee::QuietRest => (call.ecx, call.a0, call.a1) = (ecx, sh_norm(a0), a1),
         ShellCallee::ConstraintStep | ShellCallee::EntityFinish => (call.ecx, call.a0) = (ecx, a0),
         ShellCallee::EntityStep => (call.ecx, call.a0, call.a1) = (ecx, a0, a1),
-        ShellCallee::PairIntegrate => (call.a0, call.a1, call.a2) = (a0, a1, a2),
         ShellCallee::PairsMerge => (call.esi, call.a0) = (edi, a0),
         ShellCallee::BroadphaseQuery => (call.ecx, call.a0, call.a1) = (ecx, a0, sh_norm(a1)),
         ShellCallee::ConstraintLeave => (call.ecx, call.a0) = (sh_norm(ecx), a0),
-        ShellCallee::EntityBytes => call.ecx = ecx,
         // The island passes' callees: stack-held arrays and frames folded to one value.
-        ShellCallee::ArrayInit | ShellCallee::ScratchInit | ShellCallee::PointsInit => (call.ecx, call.a0) = (sh_norm(ecx), a0),
-        ShellCallee::ArrayFree | ShellCallee::ScratchFree | ShellCallee::PointsFree => call.ecx = sh_norm(ecx),
-        ShellCallee::ArrayReserve => (call.a0, call.a1, call.a2) = (sh_norm(a0), a1, a2),
-        ShellCallee::Sort => (call.a0, call.a1) = (a0, a1),
         ShellCallee::PairUpdate | ShellCallee::BroadphaseUpdate | ShellCallee::Substep => (call.ecx, call.a0, call.a1, call.a2) = (ecx, sh_norm(a0), sh_norm(a1), a2),
         ShellCallee::Listener => (call.ecx, call.a0, call.a1) = (ecx, a0, sh_norm(a1)),
         ShellCallee::Next | ShellCallee::Sync => call.ecx = sh_norm(ecx),
@@ -6093,6 +6116,7 @@ fn havok_shell_matches_lifted() {
     code.prime(0x0031_7d30);
     code.prime(0x0031_88c0);
     code.prime(0x0031_5fe0);
+    code.prime(0x0031_aac0);
     code.prime(0x0031_87a0);
     code.prime(0x0030_f6b0);
     code.prime(0x0030_fc30);
@@ -6106,7 +6130,7 @@ fn havok_shell_matches_lifted() {
         code.prime(entry);
     }
     // The island passes run lifted beside the model's machines; their callees are stubbed.
-    for pass in [0x0031_75e0, 0x0031_73f0, 0x0031_7950, 0x0031_7c00] {
+    for pass in [0x0031_75e0, 0x0031_73f0, 0x0031_7950, 0x0031_7c00, 0x0030_d870, 0x0030_d900, 0x002d_9160, 0x002d_91d0, 0x002d_8db0, 0x0037_2b50, 0x0037_2a80, 0x0030_d9a0, 0x0030_da30, 0x0031_7060, 0x0031_7100, 0x0031_63c0] {
         code.prime(pass);
     }
     let (mut walked, mut destroyed, mut empty, mut islands, mut listeners) = (0, 0, 0, 0, 0);
@@ -6142,7 +6166,7 @@ fn havok_shell_matches_lifted() {
         listeners += lifted_log.iter().filter(|c| c.target == SH_LISTENER).count();
         merged += lifted_log.iter().filter(|c| c.target == 0x0030_ed40).count();
         removed += lifted_log.iter().filter(|c| c.target == SH_BP_QUERY || c.target == SH_CLEAVE).count();
-        grown += lifted_log.iter().filter(|c| c.target == 0x002d_91d0).count();
+        grown += lifted_log.iter().filter(|c| c.target == SH_LIFO_TAKE).count();
         heard += lifted_log.iter().filter(|c| c.target == SH_LISTENER1).count();
     }
     assert!(
@@ -6321,6 +6345,7 @@ fn havok_bracket_matches_lifted() {
     code.prime(0x0031_1100);
     code.prime(0x0030_fcb0);
     code.prime(0x0031_5fe0);
+    code.prime(0x0031_aac0);
     code.prime(0x0031_7d30);
     code.prime(0x0031_88c0);
     code.prime(0x0031_87a0);
@@ -6334,7 +6359,7 @@ fn havok_bracket_matches_lifted() {
     for entry in [0x0030_ce20, 0x0030_cc60, 0x0031_8620, 0x0030_d400, 0x0030_d320, 0x0030_d390, 0x0030_e720, 0x0027_8e60, 0x0027_8e80, 0x0027_8eb0, 0x0027_8ed0, 0x0014_7090, 0x0030_bc40, 0x0027_9740, 0x0030_f800, 0x0030_ca30, 0x0031_80f0, 0x0031_82b0, 0x0031_5c90, 0x0030_e2c0, 0x0031_6000, 0x0030_e140, 0x0030_dc80, 0x0030_f030, 0x0030_ccd0, 0x0031_8540, 0x0031_6a20, 0x0031_6b30] {
         code.prime(entry);
     }
-    for pass in [0x0031_75e0, 0x0031_73f0, 0x0031_7950, 0x0031_7c00] {
+    for pass in [0x0031_75e0, 0x0031_73f0, 0x0031_7950, 0x0031_7c00, 0x0030_d870, 0x0030_d900, 0x002d_9160, 0x002d_91d0, 0x002d_8db0, 0x0037_2b50, 0x0037_2a80, 0x0030_d9a0, 0x0030_da30, 0x0031_7060, 0x0031_7100, 0x0031_63c0] {
         code.prime(pass);
     }
     let (mut released, mut overflowed, mut nexts, mut stepped, mut freed) = (0, 0, 0, 0, 0);
@@ -6392,6 +6417,7 @@ const RB_OBJECTS: u32 = RB_BASE + 0x7200;
 /// Seeded islands, entities with component properties, the component and
 /// object pools, and the deactivation listeners.
 fn rb_world(r: &mut Rng, mem: &mut FlatMemory) {
+    sh_lifo(r, mem);
     word(mem, shell::WORLD, RB_WORLD);
     // `0x279740` keeps an object up to `0x80061000` plus the span: never here, or all of RAM.
     word(mem, 0x0054_76f8, r.below(2));
@@ -6508,7 +6534,7 @@ fn rb_model(bytes: Vec<u8>, mut script: ShellScript) -> (Vec<ShellCall>, Vec<u8>
 fn havok_rebuild_matches_lifted() {
     let Some((image, base)) = ram() else { return };
     let mut code = image.original();
-    for entry in [rebuild::ENTRY, 0x0030_cc60, 0x0031_8620, 0x0027_9740] {
+    for entry in [rebuild::ENTRY, 0x0030_cc60, 0x0031_8620, 0x0027_9740, 0x002d_91d0, 0x002d_8db0] {
         code.prime(entry);
     }
     let (mut deactivated, mut grown, mut heard, mut left) = (0, 0, 0, 0);
@@ -6532,7 +6558,7 @@ fn havok_rebuild_matches_lifted() {
         let after = sh_word(&mem.bytes, RB_WORLD + 0xc);
         deactivated += before.saturating_sub(after) as usize;
         left += after as usize;
-        grown += lifted_log.iter().filter(|c| c.target == 0x002d_91d0).count();
+        grown += lifted_log.iter().filter(|c| c.target == SH_LIFO_TAKE).count();
         heard += lifted_log.iter().filter(|c| c.target == SH_LISTENER1).count();
     }
     assert!(deactivated > 256 && left > 128 && grown > 8 && heard > 64, "{deactivated} deactivated, {left} left, {grown} growths, {heard} listeners");
@@ -6581,21 +6607,19 @@ enum SpKind {
     StorageGrow,
     Block,
     Release,
-    EntityBytes,
     ConstraintEntities,
     PairMove,
     Destroy,
 }
 
 /// The callees answered by the harness: entry, kind, stack arguments, bytes the callee pops.
-const SP_STUBS: [(u32, SpKind, u32, u32); 10] = [
+const SP_STUBS: [(u32, SpKind, u32, u32); 9] = [
     (SP_BASE + 0xff00, SpKind::Take, 2, 8),
     (SP_BASE + 0xff10, SpKind::Alloc, 2, 8),
     (SP_BASE + 0xff20, SpKind::Free, 1, 4),
     (SP_BASE + 0xff30, SpKind::StorageGrow, 3, 12),
     (SP_BASE + 0xff40, SpKind::Block, 1, 4),
     (SP_BASE + 0xff50, SpKind::Release, 2, 8),
-    (SP_BASE + 0xff60, SpKind::EntityBytes, 0, 0),
     (SP_BASE + 0xff70, SpKind::ConstraintEntities, 1, 4),
     (SP_BASE + 0xff80, SpKind::PairMove, 1, 4),
     (SH_DESTRUCTOR, SpKind::Destroy, 1, 4),
@@ -6615,7 +6639,6 @@ fn sp_stub(kind: SpKind) -> u32 {
 /// What the stubs answer, drawn once per case.
 #[derive(Clone)]
 struct SpScript {
-    amounts: std::collections::VecDeque<u32>,
     picks: std::collections::VecDeque<u32>,
     counts: Vec<u32>,
 }
@@ -6658,7 +6681,6 @@ impl Sp<'_> {
                 }
                 0xdead_beef
             }
-            SpKind::EntityBytes => self.script.amounts.pop_front().unwrap(),
             SpKind::ConstraintEntities => {
                 // The entities of the island the constraint began in (a constraint is at `4 * i + k`).
                 let array = args[0];
@@ -6720,7 +6742,7 @@ fn sp_world(r: &mut Rng, mem: &mut FlatMemory) -> Vec<u32> {
     // The islands' join and leave are the model's own and run lifted on the other side.
     word(mem, SP_TABLE + 8, 0x0031_5f60);
     word(mem, SP_TABLE + 0xc, 0x0031_5fb0);
-    word(mem, SP_BODY_TABLE + 0x14, stub(SpKind::EntityBytes));
+    word(mem, SP_BODY_TABLE + 0x14, 0x0031_aac0);
     word(mem, SP_CON_TABLE + 0x18, stub(SpKind::ConstraintEntities));
     word(mem, SP_PAIR_TABLE + 0x28, stub(SpKind::PairMove));
     for (slot, kind) in [(0, SpKind::Alloc), (4, SpKind::Free), (0x10, SpKind::Take), (0x14, SpKind::StorageGrow), (0x24, SpKind::Block), (0x28, SpKind::Release)] {
@@ -6862,7 +6884,7 @@ fn sp_model(code: &mut lifted::Original, mem: FlatMemory, script: SpScript) -> (
 fn havok_split_matches_lifted() {
     let Some((image, base)) = ram() else { return };
     let mut code = image.original();
-    for entry in [0x0030_e720, 0x0030_d870, 0x0030_d900, 0x0031_7d90, 0x0037_2200, 0x0037_2390, 0x0037_2300, 0x0037_20c0, 0x0037_2180, 0x002d_9160, 0x002d_91d0, 0x002d_8db0, 0x0031_5f60, 0x0031_5fb0] {
+    for entry in [0x0030_e720, 0x0030_d870, 0x0030_d900, 0x0031_aac0, 0x0031_7d90, 0x0037_2200, 0x0037_2390, 0x0037_2300, 0x0037_20c0, 0x0037_2180, 0x002d_9160, 0x002d_91d0, 0x002d_8db0, 0x0031_5f60, 0x0031_5fb0] {
         code.prime(entry);
     }
     let (mut created, mut grouped, mut destroyed, mut moved) = (0, 0, 0, 0);
@@ -6871,7 +6893,6 @@ fn havok_split_matches_lifted() {
         let mut mem = base.clone();
         let counts = sp_world(&mut r, &mut mem);
         let script = SpScript {
-            amounts: (0..64).map(|_| 1 + r.below(8)).collect(),
             picks: (0..512).map(|_| r.u32() >> 4).collect(),
             counts,
         };

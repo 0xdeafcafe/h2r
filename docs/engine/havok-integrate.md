@@ -102,9 +102,10 @@ loop, on the phase's journal. The shell runs the islands to deactivate first
 `0x0030ce20`, the deactivation `0x0030cc60` with its listener walk
 `0x00318620`, and the release `0x0030d400` with `0x0030d320` and
 `0x0030d390` as stages (`Stage::Deact*`, `Stage::PackArray`), over the
-callouts `ArrayGrow` (`0x002d91d0`, an append to a full array), `ArrayReserve`
-(`0x002d9160`, a packed array whose kept count passes its capacity),
-`Listener1` (a deactivation listener's virtual), `Special` and `Destroy`;
+LIFO's virtuals (the array growth `0x002d91d0` of a full array and the regrowth
+`0x002d9160` of a packed array whose kept count passes its capacity are
+`ArrayOp`s, see "The split pass"), `Listener1` (a deactivation listener's
+virtual), `Special` and `Destroy`;
 nothing is declined to the lifted entries. Halo's own call of `0x0030cc60`
 (`0x001c50c0`) is Rust too (`engine::havok_rebuild`, which runs the same
 stage through `Shell::deactivation`), so the lifted function is pruned.
@@ -154,15 +155,18 @@ one component, a new island per extra component (the constructor `0x003171a0`
 is inline), the entities, constraints, pairs and records that belong to another
 component moved, and the byte cleared. The stack arrays `0x002e1ab0` and
 `0x002e1b40` and the pair store `0x003720a0` are inline; `0x00175f40` is a bare
-`ret` and is not called. The callouts are three virtuals (the body's `vt[+0x14]`,
-the constraint's `vt[+0x18]` and the pair's `vt[+0x28]`) beside the LIFO's virtuals (`vt[0]`, `+4`, `+0x10`, `+0x14`, `+0x24`,
+`ret` and is not called. The body's `vt[+0x14]` is inline (`havok_array::entity_bytes`: the six body tables
+`0x4143bc`, `0x41443c`, `0x415144`, `0x4151c4`, `0x415244` and `0x4152c4` all name `0x0031aac0`,
+`mov eax, 0x80`, and a body whose slot names another function stops the row by name). The callouts are two virtuals (the
+constraint's `vt[+0x18]` and the pair's `vt[+0x28]`) beside the LIFO's virtuals (`vt[0]`, `+4`, `+0x10`, `+0x14`, `+0x24`,
 `+0x28`). The islands' join `0x00315f60` (`vt[+8]`: `+8` the signed maximum with the scratch's first two words, `+0x0c`, `+0x10`, `+0x18` the scratch's `+4`, `+8`, `+0x0c` added) and leave `0x00315fb0` (`vt[+0x0c]`: the same three subtracted) are inline, and an island whose table names other functions stops the row by name. The pair array `A` is a stack array of eight-byte elements
 (`0x0030d870`, `0x0030d900`: the same block, cursor and return as `0x002e1ab0` and
 `0x002e1b40`), and the regrowths `0x002d9160` and `0x002d91d0`
 (`engine::havok_array::ArrayOp`) are inline: the LIFO's take (`vt[+0x10](capacity *
 element, 0x12)`), the elements copied front to back (`0x002d8db0`), the old storage
-returned (`vt[+0x14]`) unless it was borrowed, the words stored. `Shell` still calls
-`ArrayInit`, `ArrayFree`, `ArrayReserve` and `ArrayGrow` outside the split.
+returned (`vt[+0x14]`) unless it was borrowed, the words stored. The shell, the
+broadphase pass and the split run the same `ArrayOp`s (`ArrayOp::init`, `free`,
+`reserve`, `grow`): none of the four array functions is a callout.
 `havok_split_matches_lifted` runs the lifted function beside the machine (the
 collector, the union-find, the array constructors, destructors and regrowths are the
 machine's own: their LIFO calls are compared, and the RAM they leave); the LIFO's and
@@ -269,7 +273,7 @@ one Newton step, the basis, the translation, and `w` of the centre set
 to 1. So types 2 and 3 take the translation through the basis here, where
 type 3's export takes it through the quaternion.
 
-**The shell's stage.** `Stage::Integrate*` in `engine::havok_shell` is the entry itself: the actions' `vt[+0x14]` (`Callee::ConstraintStep`, one argument `input+0x10`), then `0x0031c100` (`Callee::PairIntegrate`, nine arguments) when `I+0x5c` is nonzero, else the entities from the last, each body's `vt[+0x08]` (`Callee::EntityStep`) and `vt[+0x04]` (`Callee::EntityFinish`). The two timer-record sites stop the step by name when the stream is on (`stream_off`). The caller's `I+0x30 = 0` follows in `Stage::IntListeners`. The differential's islands carry constraints, entities and pairs; its stubs fold the solver's nine arguments into three.
+**The shell's stage.** `Stage::Integrate*` in `engine::havok_shell` is the entry itself: the actions' `vt[+0x14]` (`Callee::ConstraintStep`, one argument `input+0x10`), then `0x0031c100` when `I+0x5c` is nonzero (`solve_island`: `sim_havok::island_solve::solve` over a journal on the guest's words, the journal stored; no callout, and an island the model declines is a named stop with its reason, never the lifted entry), else the entities from the last, each body's `vt[+0x08]` (`Callee::EntityStep`) and `vt[+0x04]` (`Callee::EntityFinish`). The timer-record sites stop the step by name when the stream is on (`stream_off`), the solve's included. The caller's `I+0x30 = 0` follows in `Stage::IntListeners`. The shell's differential islands carry constraints and entities and no pairs (random words would stop the solve); the solve has its own differential over islands the model reads (`island_solve`, below).
 
 **The port.** `sim_havok::island_integrate::integrate` runs the entry on
 a write journal: the solve stage of `island_solve`, or `motion_solve`'s
