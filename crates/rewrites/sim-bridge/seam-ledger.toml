@@ -45,16 +45,14 @@
 # services (`engine::frame_services`), not rows of the table.
 #
 # Row 11, the Havok step's shell (`engine::havok_shell`), is a `World` row
-# (slices HV2 and HV3; the step wrapper, the collide phase, the island collide
-# and both listener walks are Rust, so the step callout became seven and the
-# island collide five, with one listener virtual; then the pending pass and the
-# two removal passes became stages of the shell, so three callouts became
-# five, the overflow lock and unlock, the island merge and the two island
-# removals): 23 callees, 20 of them naming the physics store and 16 the
-# objects (the passes, the overflow handling, bodies to objects, the entity
-# sync, the listener virtual and the entry destructor). Their frame replays
-# stay installed for the lifted integrate phase, which is no callout. It left both guest-row lines (physics 3 to 2,
-# objects 4 to 3); the callees fall as the slices after HV2 port them.
+# (slices HV2, HV3 and HV4; the step wrapper, the collide phase, the island
+# collide, the island passes, the pending and removal passes, the integrate
+# phase and all four listener walks are Rust, so the step callout became the
+# passes' and the phase's leaves, the overflow lock and unlock, the island
+# merge, the two island removals, the arrays, the LIFO and the agents'
+# virtuals): 44 callees, 41 of them naming the physics store and 24 the
+# objects. It left both guest-row lines (physics 3 to 2, objects 4 to 3); the
+# callees fall as the slices after HV4 port them.
 #
 # The seats' rows 26 to 29 are `World` rows (slice S1b): the screen shake and
 # the countdown requests declare no callee; the HUD, row 28, declares four
@@ -110,8 +108,8 @@ seats = 0
 
 [callout_rows]
 rng = 19
-objects = 77
-physics = 21
+objects = 85
+physics = 42
 anim = 1
 players = 59
 sound = 2

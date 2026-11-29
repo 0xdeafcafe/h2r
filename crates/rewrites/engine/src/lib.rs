@@ -73,6 +73,7 @@ pub mod skull_gate;
 pub mod frame_services;
 pub mod game_seam;
 pub mod havok_bracket;
+pub mod havok_passes;
 pub mod havok_shell;
 pub mod lights_seam;
 pub mod players_seam;

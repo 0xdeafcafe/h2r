@@ -215,6 +215,13 @@ impl Bracket {
         Bracket { block, stage: Stage::Start, pass: 0, objects: 0, counter: 0, offset: 0, object: 0, pressure: false, step: None }
     }
 
+    /// The `st(0)` the last call returned ([`Shell::set_st0`]).
+    pub fn set_st0(&mut self, st0: Option<[u8; 10]>) {
+        if let Some(step) = self.step.as_mut() {
+            step.set_st0(st0);
+        }
+    }
+
     /// The next call, or [`BracketNext::Done`]. `eax` is the last call's
     /// return value. A fault is the guest's own.
     pub fn advance(&mut self, m: &mut dyn GuestMemory, eax: u32) -> Result<BracketNext, MemFault> {
@@ -400,7 +407,11 @@ pub fn entry(cx: Cx) -> EntryFuture {
             match cx.write(|m| bracket.advance(m, eax))? {
                 BracketNext::Done => return Ok(Ret::new(0, 0)),
                 BracketNext::Call(call) => eax = cx.call(call.guest_call(FRAME)).await?.eax,
-                BracketNext::Step(want) => eax = cx.call(want.guest_call_reserving(FRAME)).await?.eax,
+                BracketNext::Step(want) => {
+                    let regs = cx.call(want.guest_call_reserving(FRAME)).await?;
+                    eax = regs.eax;
+                    bracket.set_st0(regs.st0);
+                }
             }
         }
     })
@@ -521,7 +532,7 @@ mod tests {
         assert_eq!((first.callee, first.args.clone()), (crate::havok_shell::Callee::Control, crate::havok_shell::CONTROL_BEFORE.to_vec()));
         let last = steps.last().unwrap();
         assert_eq!((last.callee, last.args.clone()), (crate::havok_shell::Callee::Control, crate::havok_shell::CONTROL_AFTER.to_vec()));
-        assert!(steps.iter().any(|w| w.callee == crate::havok_shell::Callee::Integrate));
+        assert!(steps.iter().any(|w| w.callee == crate::havok_shell::Callee::Clear));
     }
 
     #[test]
