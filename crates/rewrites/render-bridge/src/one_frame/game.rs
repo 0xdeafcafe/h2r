@@ -235,15 +235,6 @@ pub(super) fn draw_view(
     super::late::draw(mem, key, &visible.placements, fpu, stack.wrapping_sub(80), camera, markers)
 }
 
-/// The loading draw (`0x000289e0`, answering in `al`).
-pub(crate) const LOADING_DRAW: u32 = guest_layout::points::ui_render::LOADING_DRAW.base;
-
-/// The side view skips its passes when the loading draw answers true
-/// (`0x0002bd14`, to `0x0002c327`): the loading screen covers the view.
-fn covers_view(eax: u32) -> bool {
-    eax as u8 != 0
-}
-
 /// The model widget's nested draw. The sorted-list path submits the
 /// same model-view item directly; this entry takes its live selection.
 pub(super) async fn side(cx: guest_layout::entry::Cx)
@@ -253,10 +244,6 @@ pub(super) async fn side(cx: guest_layout::entry::Cx)
     let forward = cx.arg(4)?;
     let fov_y = f32::from_bits(cx.arg(5)?);
     let entry = cx.entry();
-    // `render_scene_passes` opens with the loading draw (`0x0002bd0f`).
-    if covers_view(cx.call(GuestCall::new(LOADING_DRAW)).await?.eax) {
-        return Ok(guest_layout::entry::Ret::new(0, 24));
-    }
     cx.write(|mem| -> Result<(), MemFault> {
         let active = mem.u32(scene_extract::visibility::guest::ACTIVE_VIS)?;
         let list = |offset: u32| -> Result<Vec<u32>, MemFault> {
@@ -303,23 +290,6 @@ pub(super) async fn side(cx: guest_layout::entry::Cx)
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_loading_draw_answers_in_al_only() {
-        assert!(covers_view(1));
-        assert!(covers_view(0x1234_5601));
-        assert!(!covers_view(0x1234_5600));
-        assert!(!covers_view(0));
-    }
-
-    #[test]
-    fn a_model_widget_runs_its_draw_only_while_the_loading_byte_is_set() {
-        let mut mem = frame_memory();
-        assert!(!crate::native_hud::ui::model_widget_runs(&mem));
-        mem.set_u8(crate::view_setup::CLEAR_BLACK, 1).unwrap();
-        assert!(crate::native_hud::ui::model_widget_runs(&mem));
-    }
-
     use engine::render_loop::occlusion::guest::{MAIN_VIS, VIS_OBJECTS};
     use scene_extract::visibility::guest::{ACTIVE_STRUCTURE, ACTIVE_VIS};
 

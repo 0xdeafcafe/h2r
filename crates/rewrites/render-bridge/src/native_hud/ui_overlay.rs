@@ -641,7 +641,7 @@ pub(super) fn claim_list(mem: &dyn GuestMemory, list: &UiList, host: &dyn super:
         crate::gap::hit("menus: the disc's fonts do not read", Ui::OverlayMenuRefusedText);
         return claim_nothing(list);
     };
-    let custom = |widget| host.ui_custom_widget(mem, widget) || loading_model(&Ro(mem), widget);
+    let custom = |widget| host.ui_custom_widget(mem, widget);
     // The tokens read the players: the sim's (`crate::sim_view`).
     let (mut claim, refused) = crate::sim_view::with_sim_owned(mem, |mem| plan_with_text(&Ro(mem), list, &*fonts, &custom));
     for (i, why) in refused.into_iter().filter(|(_, why)| !host_draws(*why)) {
@@ -677,22 +677,6 @@ pub(super) fn claim_nothing(list: &UiList) -> Claim {
         claim.runs.push(Run { entries: drawn, part: empty_part(), placed: None });
     }
     claim
-}
-
-/// Whether `widget` is a model widget drawn while the loading state's byte
-/// (`0x004670cd`, set by `0x00028980`) is set. Retail draws the loading
-/// screen from inside that widget's own draw (`0x002b0e12`, the side view
-/// `0x0002c560`, `render_scene_passes` `0x0002bd0f`, the loading draw
-/// `0x000289e0`), so the overlay must not claim the widget: its guest draw
-/// runs at the item call (`super::ui::model_widget_runs`). A claimed model
-/// widget's draw never runs, so the loading draw never runs and the frame
-/// shows nothing but its clear.
-fn loading_model(mem: &dyn GuestRead, widget: u32) -> bool {
-    let at = crate::view_setup::CLEAR_BLACK;
-    let set = mem
-        .read_u32(at & !3)
-        .is_some_and(|word| (word >> ((at & 3) * 8)) as u8 != 0);
-    set && walk::widget_draw(mem, widget).is_ok_and(|draw| draw == walk::draws::MODEL)
 }
 
 /// Whether a refused entry is drawn by the host at its item call: a
@@ -871,21 +855,6 @@ mod tests {
         assert_eq!(all.runs.len(), 1);
         assert_eq!(all.runs[0].entries, [0, 1, 2, 3, 4]);
         assert!(all.runs[0].part.is_empty());
-    }
-
-    /// The loading screen's model widget is the game's while the loading
-    /// byte is set (its draw reaches the loading draw), the overlay's
-    /// otherwise.
-    #[test]
-    fn a_model_widget_is_the_games_while_the_loading_byte_is_set() {
-        const MODEL_VTABLE: u32 = 0x5200;
-        let mut mem = widgets();
-        mem.w(MODEL_VTABLE + 0x10, draws::MODEL);
-        mem.w(0x1200, MODEL_VTABLE);
-        assert!(!loading_model(&mem, 0x1200), "byte clear");
-        mem.w(crate::view_setup::CLEAR_BLACK & !3, 1 << 8);
-        assert!(loading_model(&mem, 0x1200), "byte set");
-        assert!(!loading_model(&mem, 0x1100), "a container is not a model widget");
     }
 
     #[test]
