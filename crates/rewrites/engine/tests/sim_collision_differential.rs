@@ -42,6 +42,10 @@ mod straight;
 mod bsp_switch;
 #[path = "sim_collision_differential/display_layout.rs"]
 mod display_layout;
+#[path = "sim_collision_differential/light_lists.rs"]
+mod light_lists;
+#[path = "sim_collision_differential/anim_records.rs"]
+mod anim_records;
 #[path = "sim_collision_differential/mopp_box_walk.rs"]
 mod mopp_box_walk;
 #[path = "sim_collision_differential/sphere.rs"]

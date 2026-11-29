@@ -18,7 +18,9 @@ use runtime::{CpuAbi, GuestFault, TransferAbi};
 use sim_core::det;
 use std::sync::Arc;
 
+pub mod anim_records;
 pub mod bsp_switch;
+pub mod light_lists;
 pub mod plane;
 pub mod lists;
 pub mod display_layout;

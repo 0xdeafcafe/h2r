@@ -98,6 +98,29 @@ The helpers beside `COLLISION_LOCATION` are register-exact bodies in
 | `0x11c120` | `LOCATION_PLANE_TEST` | `ecx` location, `edi` point; stack: out; `al`, `ret 4` | `plane_test` |
 | `0x11c380` | `STRUCTURE_PLACEMENT_APPLY` | `eax` index, `ebx` destination; `al`; calls `0x16da90`, `0x1420f0`, `0x142a60` | `placement_apply` |
 
+### Light cluster lists and animation records
+
+The lists that record which clusters a light touches, and the animation
+manager's two block initialisers, are register-exact bodies in
+`sim-collision/src/clusters/abi/light_lists.rs` and `anim_records.rs`,
+installed by `sim-bridge/src/collision_light_lists.rs`; their cases are in
+`engine/tests/sim_collision_differential/light_lists.rs` and
+`anim_records.rs`. A list record holds the cluster head table (`+0`), the
+cell array (`+4`) and the reference array (`+8`). The datum array's
+allocate `0x16b840` and free `0x16ba40`, the cluster queries `0x14a550` and
+`0x14a5b0` and the visitor `0x2962e0` run as guest code between the
+segments. The two initialisers are not collision code; they sit here because
+the register-level ABI layer does. The sphere flood branch of `0x1cac60`
+has no differential case.
+
+| Entry | Point | ABI | Body |
+|---|---|---|---|
+| `0x1cac60` | `LIGHT_LIST_ADD` | `eax` cluster set or null; nine stack words; `ret 36` | `light_lists::add` |
+| `0x1cadf0` | `LIGHT_LIST_WALK` | `edi` lists, `eax` first; two stack words; `ret 8` | `light_lists::walk` |
+| `0x1cae40` | `LIGHT_LIST_REMOVE` | `edi` lists; light, head cell; `ret 8` | `light_lists::remove` |
+| `0x1caed0` | `ANIMATION_RECORDS_INIT` | `eax` block; tail-calls `0x1cafc0` | `anim_records::records` |
+| `0x1cafc0` | `ANIMATION_RECORD_INIT` | `eax` block | `anim_records::record` |
+
 ### Reference lists and the volume walk
 
 The collision reference lists (`[0x4f55d8]` the heads' datum array,

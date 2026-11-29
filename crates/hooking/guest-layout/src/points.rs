@@ -386,6 +386,16 @@ points! { ALL;
     LOCATION_PLANE_TEST @ 0x0011_c120: [fn(location: ecx, point: edi, out: stack 0) -> al ret 4], Optional; "docs/engine/collision-queries.md";
     /// Applies a structure placement record's frame to an object's marker, composing the transform into EBX's destination.
     STRUCTURE_PLACEMENT_APPLY @ 0x0011_c380: [fn(index: eax, transform: ebx) -> al ret 0], Optional; "docs/engine/collision-queries.md";
+    /// Adds a light to the clusters a cluster set (or, when the set is null, a sphere) reaches: up to 256 element and cell pairs, and the overflow byte.
+    LIGHT_LIST_ADD @ 0x001c_ac60: [fn(clusters: eax, lists: stack 0, light: stack 1, head: stack 2, centre: stack 3, radius: stack 4, sphere: stack 5, length: stack 6, record: stack 7, overflow: stack 8) ret 36], Optional; "docs/engine/collision-queries.md";
+    /// Calls the list visitor for each element of a light's chain.
+    LIGHT_LIST_WALK @ 0x001c_adf0: [fn(lists: edi, first: eax, a: stack 0, b: stack 1) ret 8], Optional; "docs/engine/collision-queries.md";
+    /// Frees a light's elements and their cluster cells, then clears its head.
+    LIGHT_LIST_REMOVE @ 0x001c_ae40: [fn(lists: edi, light: stack 0, head: stack 1) ret 8], Optional; "docs/engine/collision-queries.md";
+    /// Initialises the animation manager's block (four channels and the tail), then runs the tail initialiser.
+    ANIMATION_RECORDS_INIT @ 0x001c_aed0: [fn(block: eax) ret 0], Optional; "docs/engine/collision-queries.md";
+    /// Initialises the animation manager block's channel records and tail.
+    ANIMATION_RECORD_INIT @ 0x001c_afc0: [fn(block: eax) ret 0], Optional; "docs/engine/collision-queries.md";
     SIM_COLLISION_QUERY @ 0x0016_97c0: [fn(flags: stack 0, start: stack 1, delta: stack 2, ignore_a: stack 3, ignore_b: stack 4, out: stack 5) -> al ret 24], Hot; "docs/perf/sim-budget.md";
     BASE_OBJECT_IMPORT @ 0x000b_cc20: [fn(object: stack 0, name: stack 1, value: stack 2, active: stack 3) -> al ret 16], Hot; "docs/perf/sim-budget.md";
     /// The integer MOPP box query: setup, then the interpreter below.
