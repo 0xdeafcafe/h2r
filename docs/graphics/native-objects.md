@@ -154,7 +154,6 @@ flowchart TD
 A call the setup cannot build (a refusal of `Refusal`: memory, layout, x87 or MXCSR state, object model, lighting, palette, residency) panics with the refusal's text; the guest body never runs. The causes include:
 
 - a root object's due light sample when no light sample pass ran before the call (`lighting::refresh`, `light_sample` gives `Sample::Due`);
-- a view other than the main view (kind 0) and the light view (kinds 1 and 2), such as a menu's model view (Choose Profile's Spartan);
 - a pose retail changes at setup time, a locked pose, or a palette out of bounds (the sources are below).
 
 `Refusal::Palette` carries a `PaletteRefusal` that names its source and values (`native_scene_lists.rs`), and the one_frame panic prints it (`object ... model or pose extraction: Palette(...)`):
@@ -178,7 +177,7 @@ A call the setup cannot build (a refusal of `Refusal`: memory, layout, x87 or MX
 | Check | Refusal | Retail |
 |---|---|---|
 | MXCSR or the x87 control and tag words are not the setup's | `FloatState`, `X87Control`, `X87State` | runs under any state |
-| a view that is neither the main view (kind 0) nor the light view (1, 2) | `View`, `ViewAddress` | builds the menus' model views |
+| a gather's view that is neither the main view (kind 0) nor the light view (1, 2) | `View`, `ViewAddress` | |
 | the model chooser's inputs or a fade byte out of range; a projection that is not finite | `LodInputs`, `LodByte`, `Projection` | |
 | a render record with the auxiliary-state or stencil bit | `RecordWord` | |
 | a root with camouflage, a function overlay or a variant overlay under `private` | `Overlay` | draws the overlay passes (`Walk::visit`) |

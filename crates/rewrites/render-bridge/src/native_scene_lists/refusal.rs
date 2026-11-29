@@ -15,9 +15,8 @@ pub(super) enum UnsupportedRefusal {
     /// The object setup's x87 control word is not `0x027f`, or its tag
     /// word is not `0xffff` (an empty stack).
     X87State { control: u32, tag: u32 },
-    /// The visibility struct `vis` is not the main view with kind 0 or the
-    /// light view with kind 1 or 2: the menus' model views, Choose
-    /// Profile's.
+    /// A gather's visibility struct `vis` is not the main view with kind 0
+    /// or the light view with kind 1 or 2.
     View { vis: u32, kind: u32 },
     /// A scene-list arm's visibility struct is neither view.
     ViewAddress { vis: u32 },

@@ -1,7 +1,7 @@
 //! The object arm of the shared record writer in the section-emission
 //! loop. Resources and node palettes have already been chosen there.
 
-use super::objects::{ACTIVE_BSP, LIGHT_VIS, MAIN_VIS, VIEW_KIND};
+use super::objects::{ACTIVE_BSP, VIEW_KIND};
 use super::*;
 use native_render::skip::{RENDER_RECORD_SIZE, RENDER_RECORDS};
 
@@ -152,10 +152,10 @@ fn plan_append(
     let placement = selector & 0x7ff;
     let light_class = light_class(m, &mut out, model, placement, lighting, mounted)?;
     let vis = ptr(m, CURRENT_VIS)?;
+    // The writer tests the kind against 0 only (`0x0002cf64`): the main
+    // count advances for the main view, and a light's or a menu model
+    // view's records are the cursor's alone.
     let kind = m.u32(at(vis, VIEW_KIND)?)?;
-    if !matches!((vis, kind), (MAIN_VIS, 0) | (LIGHT_VIS, 1 | 2)) {
-        return Err(Refusal::Unsupported(UnsupportedRefusal::View { vis, kind }));
-    }
 
     let address = at(RENDER_RECORDS, count * RENDER_RECORD_SIZE)?;
     let mut row = [0u8; 0x20];

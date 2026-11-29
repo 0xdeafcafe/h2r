@@ -744,10 +744,9 @@ enum Seam {
 /// call the setup cannot build panics with its cause ([`install`]); the
 /// guest's setup never runs. The causes: a root object's due light sample
 /// when no `sample_roots` pass ran before the call
-/// (`LightingRefusal::SampleDue`), a locked pose (`Refusal::Palette`), a
-/// view other than the main and light views (`Refusal::Unsupported`: the
-/// menus' model views, Choose Profile's Spartan) and a residency request
-/// that needs a new queue entry (`Refusal::Residency`).
+/// (`LightingRefusal::SampleDue`), a locked pose (`Refusal::Palette`) and a
+/// residency request that needs a new queue entry (`Refusal::Residency`).
+/// Any view kind is built, the menus' model views among them.
 fn setup_call(m: &dyn GuestMemory, cpu: &CpuAbi, lod: LodDetail) -> (SceneList, Result<Output>) {
     setup::build(m, cpu, lod)
 }
