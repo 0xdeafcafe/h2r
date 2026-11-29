@@ -1,0 +1,6 @@
+{
+  "game": "oddball",
+  "scenario": "oddball_time_held",
+  "oracle": "ODDBALL_TICK 0x2bcbb0: the carrier scores the setting's points (0x15eaf0(0x17), 0x15b930; 0x2bcaf7 to 0x2bcb42) at each whole second held, a drop keeping the count (docs/game/rules-engine-modes.md, 'Oddball'); held 68 ticks at 30 a second is two seconds",
+  "totals": {"1": 2}
+}

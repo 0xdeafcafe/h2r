@@ -1,0 +1,6 @@
+{
+  "game": "assault",
+  "scenario": "assault_arm",
+  "oracle": "a bomb armed on the enemy plate for the arming time scores the carrier 1 through 0x242e00 (SCORE_ADD 0x242e0e), as a capture does (docs/game/rules-engine-ports.md, 'Porting the seven engines')",
+  "rows": {"0": [1], "1": []}
+}
