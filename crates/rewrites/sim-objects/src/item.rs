@@ -9,8 +9,8 @@
 //!
 //! In order, for an object in the world (body `+04` bit 8):
 //!
-//! 1. Not woken by an early mover ([`LATCH`] bit 0): wake for post
-//!    (`bba20`), at once.
+//! 1. Not woken by an early mover ([`LATCH`] bit 0), at entry or once the
+//!    callees of step 2 have run: wake for post (`bba20`).
 //! 2. Woken, and unless the definition's `+bc` bit 2: while [`FLAGS`] bit 5
 //!    is set and its word [`SPECIAL`] is the image's, the ground test
 //!    `184000` decides the fall (yes: only the result; no: the bit is
@@ -184,10 +184,7 @@ pub async fn update<H: ItemHost>(host: &mut H, body: &mut ObjectRecord, object: 
     let in_world = body.field(ObjectCore::BODY_FLAGS) >> 8 & 1 != 0;
 
     if in_world {
-        if body.field(LATCH) & 1 == 0 {
-            host.wake_for_post(body, object).await;
-            result = true;
-        } else {
+        if body.field(LATCH) & 1 != 0 {
             if def.flags_bc >> 2 & 1 == 0 {
                 result |= fall_or_follow(host, body, object, &k).await;
             }
@@ -197,6 +194,12 @@ pub async fn update<H: ItemHost>(host: &mut H, body: &mut ObjectRecord, object: 
                 host.damped(body, object).await;
                 result = true;
             }
+        }
+        // `10b6e6`: the latch is read again after the callees above, which
+        // can clear it (the first test, `10b524`, jumps straight to `10b6ef`).
+        if body.field(LATCH) & 1 == 0 {
+            host.wake_for_post(body, object).await;
+            result = true;
         }
         let timer = body.field(TIMER);
         if (timer as i16) > 0 {

@@ -11,6 +11,8 @@ struct Fake {
     mode: u8,
     effect: u32,
     follow: u32,
+    /// The fall clears the latch, as a callee that frees the item does.
+    unlatch: bool,
 }
 
 impl ItemHost for Fake {
@@ -42,8 +44,11 @@ impl ItemHost for Fake {
     async fn attached_move(&mut self, _: &mut ObjectRecord, _: u32, edx: u32) {
         self.calls.push(format!("move {edx:#x}"));
     }
-    async fn fall(&mut self, _: &mut ObjectRecord, _: u32, vector: [f32; 3]) {
+    async fn fall(&mut self, body: &mut ObjectRecord, _: u32, vector: [f32; 3]) {
         self.calls.push(format!("fall {vector:?}"));
+        if self.unlatch {
+            body.set_field(LATCH, body.field(LATCH) & !1);
+        }
     }
     async fn damped(&mut self, _: &mut ObjectRecord, _: u32) {
         self.calls.push("damped".into());
@@ -152,6 +157,17 @@ fn a_holder_hands_its_matrices_to_the_attached_move_or_the_item_falls() {
     run(&mut host, &mut body);
     assert_eq!(host.calls, ["lookup 0x0", "fall [0.0, 0.0, -2.0]", "follow"]);
     assert_eq!(body.field(FLAGS), 0);
+}
+
+#[test]
+fn a_latch_a_callee_clears_wakes_the_item_the_same_tick() {
+    // `10b6e6`: `test byte [ebp+c1], 1` again after the fall and the
+    // damping; clear, the item is woken for post (`bba20`) this tick.
+    let mut host = Fake { unlatch: true, ..Default::default() };
+    let mut body = item(true);
+    body.set_field(FLAGS, 0x40);
+    assert_eq!(run(&mut host, &mut body) & 0xff, 1);
+    assert_eq!(host.calls, ["lookup 0x0", "fall [0.0, 0.0, -2.0]", "wake", "follow"]);
 }
 
 #[test]
