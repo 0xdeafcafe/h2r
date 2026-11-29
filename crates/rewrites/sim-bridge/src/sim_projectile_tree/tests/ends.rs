@@ -239,7 +239,10 @@ fn det_check(d: &Det, what: &str) -> bool {
         regs: regs(0x77, 0x5678),
         stack: &[OBJECT, d.flag, d.time_left.to_bits()],
         stubs: &stubs,
-        watch: &[(s + 0x10, 0x184), (body(1), 0x200), (body(2), 0x200), (body(3), 0x200), (body(4), 0x200)],
+        // The frame's locals, but for the word at `+0x48`: retail keeps the
+        // object's slot offset (`slot * 12`) there to reload the body by,
+        // which no callee reads and the typed kernel holds in a variable.
+        watch: &[(s + 0x10, 0x38), (s + 0x4c, 0x148), (body(1), 0x200), (body(2), 0x200), (body(3), 0x200), (body(4), 0x200)],
     };
     check_masked(&format!("fc330 {what}"), &case, &detonation_fn, 0)
 }
