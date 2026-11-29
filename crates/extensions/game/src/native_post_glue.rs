@@ -838,9 +838,14 @@ impl ScreenPass {
             .prepare(target, &draws, self.call.frame.as_ref(), &mut stage_image)
     }
 
-    /// A copy the GPU could not record: there is no guest draw behind it.
-    fn refused(&self, error: screen_gpu::ScreenRefused) -> ! {
-        post_feature::unhandled(format!("screen effect {:#010x} on the graph's targets: {error:?}", self.call.egor.0))
+    /// A copy the GPU could not record: a gap, logged once; the effect
+    /// draws as nothing.
+    fn refused(&self, error: screen_gpu::ScreenRefused) -> StageWork {
+        render_bridge::gap::once(format_args!(
+            "post: screen effect {:#010x} on the graph's targets: {error:?}",
+            self.call.egor.0
+        ));
+        empty_work()
     }
 }
 
@@ -890,7 +895,7 @@ impl Stage for GlowPass {
     // The blur levels are targets of the glow's own: its quads go in the
     // frame's encoder.
     fn record(&mut self, t: &gfx::external::ExternalAttachments, view: &native_render::program::ViewInputs) -> StageWork {
-        let recording = self.prepare(t, view);
+        let Some(recording) = self.prepare(t, view) else { return empty_work() };
         StageWork::Encoded(gfx::external::ExternalEncoded {
             ranges: self.plan.draws.len(),
             draws: recording.passes(),
@@ -909,7 +914,7 @@ impl GlowPass {
     ///
     /// The down-sample's entry reads the view from the frame's colour,
     /// made opaque first where the guest reads it as `X8`.
-    fn prepare(&self, t: &gfx::external::ExternalAttachments, view: &native_render::program::ViewInputs) -> GlowRecording {
+    fn prepare(&self, t: &gfx::external::ExternalAttachments, view: &native_render::program::ViewInputs) -> Option<GlowRecording> {
         let colour = frame_colour(t, view);
         let opaque = self.opaque_entry;
         let intermediates = [GLOW_TARGETS[1], GLOW_TARGETS[2]].map(|r| Some(frame_target(t, &self.refs, r, view)));
@@ -934,10 +939,19 @@ impl GlowPass {
             &self.plan,
         );
         match result {
-            Ok(commands) => GlowRecording { entry, commands },
-            Err(error) => post_feature::unhandled(format!("glow on the frame's targets: {error:?}")),
+            Ok(commands) => Some(GlowRecording { entry, commands }),
+            // A gap: logged once; the glow draws as nothing.
+            Err(error) => {
+                render_bridge::gap::once(format_args!("post: glow on the frame's targets: {error:?}"));
+                None
+            }
         }
     }
+}
+
+/// A stage's work that draws nothing: what a gap leaves.
+fn empty_work() -> StageWork {
+    StageWork::Encoded(gfx::external::ExternalEncoded { ranges: 0, draws: 0, passes: 0, commands: Box::new(|_: &mut wgpu::CommandEncoder| {}) })
 }
 
 /// One copy's glow: the opaque entry it makes first, when it makes one,

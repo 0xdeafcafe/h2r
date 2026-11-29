@@ -60,7 +60,10 @@ impl Stage for FanPass {
                     // A fan that samples the target it draws into reads a copy.
                     match pass.snapshot(&device, encoder, &color) {
                         Ok(v) => views[n] = Some((v, guest)),
-                        Err(why) => native_fog_fans::unported(why),
+                        Err(why) => {
+                            render_bridge::gap::once(format_args!("fog fans: {why}"));
+                            return;
+                        }
                     }
                 }
             }
@@ -73,7 +76,7 @@ impl Stage for FanPass {
                 stages: views.each_ref().map(|v| v.as_ref().map(|(view, size)| (view, *size))),
             };
             if let Err(why) = pass.record(target, encoder, &fan.draw) {
-                native_fog_fans::unported(why);
+                render_bridge::gap::once(format_args!("fog fans: {why}"));
             }
         })
     }
@@ -88,7 +91,7 @@ impl Host for Draw {
             stages[n] = match *s {
                 None => None,
                 Some(Source::Surface(header)) if header == fan.dest => Some(Bound::Dest),
-                Some(Source::Surface(header)) => unimplemented!("fog fans: sampled surface {header:#x}"),
+                Some(Source::Surface(_)) => return Err("sampled_surface"),
                 Some(Source::Bitmap { bitmap, image }) => Some(Bound::Texture(map_bitmap(&*mem, bitmap, image)?)),
             };
         }

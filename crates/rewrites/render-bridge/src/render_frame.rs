@@ -249,7 +249,8 @@ fn loop_present(me: &RenderFrame, cpu: &mut CpuAbi, ctx: &mut ExecCtx) -> Result
         let mut mem = rt.memory();
         let arg = mem.u32(cpu.esp.wrapping_add(4))?;
         if publish::readback(&*mem, arg).map_err(fault)? {
-            unimplemented!("render: the present's readback 0x00013f21 (front buffer to bitmap through D3D surfaces)");
+            // A gap: no bitmap is made.
+            crate::gap::once("render: the present's readback 0x00013f21 (front buffer to bitmap through D3D surfaces)");
         }
         cpu.eax = me.present(&mut *mem).map_err(fault)?.eax;
     }

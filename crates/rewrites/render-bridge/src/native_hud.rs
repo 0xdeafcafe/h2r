@@ -259,7 +259,11 @@ fn host() -> Option<Arc<dyn Host>> {
 pub(crate) fn place_model_view(mem: &mut dyn GuestMemory, part: frame_scene::Overlay) {
     let part = Arc::new(part);
     if let Some(host) = host() {
-        assert!(host.ui_pass(mem, &part), "one_frame: model widget overlay stage");
+        if !host.ui_pass(mem, &part) {
+            // A gap: the model widget draws as nothing.
+            crate::gap::once("one_frame: the graph did not take the model widget overlay stage");
+            return;
+        }
     }
     crate::scene_step::with_overlay(|o| o.append(&part))
         .expect("one_frame: model widget outside a scene")

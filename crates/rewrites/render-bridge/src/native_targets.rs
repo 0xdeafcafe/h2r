@@ -362,7 +362,7 @@ fn select_call(cpu: &mut runtime::CpuAbi, ctx: &mut runtime::ExecCtx, _addr: u32
         cut_select(&mut *mem, &*host, colour, depth, flag)
     };
     if let Err(cause) = made {
-        unhandled("target_select", cause);
+        crate::gap::once(format_args!("target_select: {cause}"));
     }
     // `mov al, 1` after the bind's `eax = 0`, or over the cached colour.
     cpu.eax = 1;
@@ -384,7 +384,7 @@ fn clear_call(cpu: &mut runtime::CpuAbi, ctx: &mut runtime::ExecCtx, _addr: u32)
         cut_clear(&mut *mem, &*host, cpu.eax, colour, z, stencil, cpu.esp.wrapping_sub(SCRATCH))
     };
     if let Err(cause) = made {
-        unhandled("scene_clear", cause);
+        crate::gap::once(format_args!("scene_clear: {cause}"));
     }
     cpu.eax = 0;
     ctx.memory().ret(cpu, 0xc)

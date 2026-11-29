@@ -60,7 +60,7 @@ Every other draw is the game's, counted by what is not read (`render.stats`, `na
 
 ### Gaps
 
-No guest draw runs: the device is never made. A drawn widget the overlay does not make is a gap, and a gap never stops the game. Its guest draw is left out like a claimed one, nothing is drawn in its place, the gap is logged once a run by name (`gap: menus: <draw> <cause>`, one helper, `render_bridge::gap`) and the reason below counts each time in `render.stats`. 
+No guest draw runs: the device is never made. A drawn widget the overlay does not make is a gap, and a gap never stops the game. Its guest draw is left out like a claimed one, nothing is drawn in its place, the gap is logged once a run by name at error level (`gap: menus: <draw> <cause>`, one helper, `render_bridge::gap`) and the reason below counts each time in `render.stats`. 
 
 A refused entry is a run of its own with an empty part (`Claim::leave_out`); a list the host will not place, or whose viewport is not the full screen, is one empty run (`claim_nothing`); a list too long to read is logged and its guest draws run as the game has them. A text token whose body is not ported writes nothing and is logged once (`ui text: token <name> is not ported`). Sim and memory-corruption stops stay panics.
 
@@ -167,7 +167,7 @@ The cut makes no render-state, texture, program or draw call. The device and the
 
 The fill covers the view clipped to the target. A view that is empty, flipped or off the target covers no pixel: the PSDEF is still written and no item is drawn.
 
-A fade the cut cannot make panics as `fade: <cause>`: `mode` past 6 (the body's jump through `0x00040dc0` has no bound, so the game would run the padding after the table), `no scene being built`, `target 0's size`, `unread`, `return`, `PSDEF unwritable`, `append`.
+A fade the plan cannot make is a gap (`fade: <cause>`, logged once, no fill drawn); one whose inputs do not read still panics. The causes: `mode` past 6 (the body's jump through `0x00040dc0` has no bound, so the game would run the padding after the table), `no scene being built`, `target 0's size`, `unread`, `return`, `PSDEF unwritable`, `append`.
 
 ### The loading screen in Rust
 

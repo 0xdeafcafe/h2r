@@ -297,7 +297,8 @@ impl native_render::Stage for OceanPass {
                     Ok(set) => *gpu = Some((device.clone(), set)),
                     Err(why) => {
                         logging::warn!(target: "native_ocean", "the ocean set does not upload ({why})");
-                        water_end::ocean_unported("program");
+                        render_bridge::gap::once("water ocean: program");
+                        return;
                     }
                 }
             }
@@ -327,7 +328,7 @@ impl native_render::Stage for OceanPass {
                 sampled: &sampled,
             };
             if let Err(cause) = set.record(&mut target, &draw) {
-                water_end::ocean_unported(cause);
+                render_bridge::gap::once(format_args!("water ocean: {cause}"));
             }
         })
     }

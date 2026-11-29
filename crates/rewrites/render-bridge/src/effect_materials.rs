@@ -85,7 +85,8 @@ fn on_particle(mem: &dyn GuestMemory, esp: u32, eax: u32) {
 
 /// At a setup's call (`esp` the return address's slot): the host makes
 /// the material and the setup is cut. A call from another caller than
-/// the handler's (`from`), or a material the host cannot make, panics.
+/// the handler's (`from`) panics; a material the host cannot make is a
+/// gap, logged once by name.
 fn cut(mem: &mut dyn GuestMemory, kind: Kind, esp: u32, from: u32) {
     let prefix = kind.prefix();
     let caller = mem.u32(esp).ok();
@@ -95,7 +96,7 @@ fn cut(mem: &mut dyn GuestMemory, kind: Kind, esp: u32, from: u32) {
     let host = crate::native_particles::HOST.lock().unwrap_or_else(|e| e.into_inner()).clone();
     let Some(host) = host else { unimplemented!("{prefix}: no_host") };
     if let Err(cause) = host.material_cut(&mut *mem, kind) {
-        unimplemented!("{prefix}: {cause}");
+        crate::gap::refusal(prefix, cause);
     }
 }
 

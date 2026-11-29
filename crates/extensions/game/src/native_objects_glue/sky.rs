@@ -147,15 +147,26 @@ pub(super) fn draw(glue: &Glue, mem: &dyn GuestMemory, mode: TagId, inputs: fram
         let state = glue.state.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(s) = state.as_ref().filter(|s| s.generation == native_map_work::generation()) {
             if s.published.is_none() && Arc::strong_count(&s.job) == 1 {
-                panic!("one_frame: sky loader for {} finished without resident models", s.name);
+                // A gap: the sky draws as nothing on this map.
+                render_bridge::gap::once(format_args!("one_frame: sky loader for {} finished without resident models", s.name));
+                return;
             }
             s.check_held_back("sky models");
         }
         render_bridge::map_load::not_resident("sky", format_args!("sky model {mode:?}"));
         return;
     };
-    let sections = models.skies.get(&mode).unwrap_or_else(|| panic!("one_frame: sky model {mode:?}"))
-        .as_ref().unwrap_or_else(|why| panic!("one_frame: sky model {mode:?}: {why}"));
+    let Some(sections) = models.skies.get(&mode) else {
+        render_bridge::gap::once(format_args!("one_frame: sky model {mode:?} is not loaded"));
+        return;
+    };
+    let sections = match sections {
+        Ok(sections) => sections,
+        Err(why) => {
+            render_bridge::gap::once(format_args!("one_frame: sky model {mode:?}: {why}"));
+            return;
+        }
+    };
     // `0x0004c690` draws a part only when its shader's template has a
     // layer-15 pass (the mask bit tested at `0x0004c88a`), so a sky with
     // none draws nothing there either: the frame keeps its clear behind
@@ -170,8 +181,13 @@ pub(super) fn draw(glue: &Glue, mem: &dyn GuestMemory, mode: TagId, inputs: fram
     }).expect("one_frame: sky material pass");
     let mut slot = 0;
     for section in sections {
-        let rows = sky_rows::rows_of(&reader, u32::from(section.index))
-            .unwrap_or_else(|why| panic!("one_frame: sky section {} pose: {why}", section.index));
+        let rows = match sky_rows::rows_of(&reader, u32::from(section.index)) {
+            Ok(rows) => rows,
+            Err(why) => {
+                render_bridge::gap::once(format_args!("one_frame: sky section {} pose: {why}", section.index));
+                return;
+            }
+        };
         for &(part, shader, passes) in &section.parts {
             for pass in 0..passes {
                 builder.push_layer_item(LayerItem {
@@ -191,16 +207,29 @@ pub(super) fn draw(glue: &Glue, mem: &dyn GuestMemory, mode: TagId, inputs: fram
     let mut draws = Vec::new();
     {
         let mut lit = models.lit.lock().unwrap_or_else(|e| e.into_inner());
-        let lit = lit.as_mut().expect("one_frame: sky GPU geometry");
+        let Some(lit) = lit.as_mut() else {
+            render_bridge::gap::once("one_frame: sky GPU geometry is not uploaded");
+            return;
+        };
         for item in scene.items_of(pass) {
-            let planned = lit.plan_layer_item(mode.0, LAYER, scene, pass, item, &entry)
-                .unwrap_or_else(|why| panic!("one_frame: sky {:?} pass {}: {why:?}", item.key, item.pass));
+            let planned = match lit.plan_layer_item(mode.0, LAYER, scene, pass, item, &entry) {
+                Ok(planned) => planned,
+                Err(why) => {
+                    render_bridge::gap::once(format_args!("one_frame: sky {:?} pass {}: {why:?}", item.key, item.pass));
+                    return;
+                }
+            };
             draws.extend(planned.into_iter().map(|draw| (mode.0, draw)));
         }
         let (gpu, colour, depth) = crate::native_world_glue::pipeline_target();
-        if !lit.frame_pipelines_ready(&gpu, colour, depth, &draws)
-            .unwrap_or_else(|why| panic!("one_frame: sky pipeline: {why}"))
-        {
+        let ready = match lit.frame_pipelines_ready(&gpu, colour, depth, &draws) {
+            Ok(ready) => ready,
+            Err(why) => {
+                render_bridge::gap::once(format_args!("one_frame: sky pipeline: {why}"));
+                return;
+            }
+        };
+        if !ready {
             render_bridge::native_sky::step("pipeline_held");
             render_bridge::frame_wait::hold("sky");
             return;

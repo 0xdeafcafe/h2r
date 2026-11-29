@@ -13,7 +13,9 @@
 //! `0x00034420` makes (`engine::planar_fog::fan_rect`). [`Host::draw`]
 //! places them as stages (`native_render::fog_quad`).
 //!
-//! What this cannot draw is `unimplemented!("fog quad: <cause>")`: no host
+//! What this cannot draw is a gap, `fog quad: <cause>` (logged once, the
+//! quad not drawn); an unreadable input (`unread`) is a guest memory fault
+//! and still stops (`unimplemented!`). The gaps: no host
 //! (`host`), a fan that is not one quad (`fan_shape`, `fan_unfinite`), an
 //! operand the SSE or x87 model refuses (`simd`, `x87`), an unreadable
 //! input (`unread`), a ramp that binds nothing (`ramp_unbound`,
@@ -47,7 +49,11 @@ fn host() -> Option<Arc<dyn Host>> {
 /// A quad that cannot be drawn, by cause: the host's too, for a quad
 /// placed but not recorded on the GPU.
 pub fn unported(cause: &'static str) -> ! {
-    unimplemented!("fog quad: {cause}")
+    // An unreadable input is a guest memory fault and stays a stop.
+    if cause.starts_with("unread") {
+        unimplemented!("fog quad: {cause}")
+    }
+    crate::gap::raise(format_args!("fog quad: {cause}"))
 }
 
 fn cause(e: engine::light_constants::Error) -> &'static str {
@@ -67,7 +73,7 @@ fn fan(q: &FogQuad) -> [[f32; 4]; 4] {
 /// word the setup writes ([`pf::gate_writes`]). Does nothing for a call
 /// that draws no fan. Returns whether a stage was placed.
 pub fn draw_view(mem: &mut dyn GuestMemory, mxcsr: u32, x87_control: u16) -> bool {
-    draw_with(mem, mxcsr, x87_control, host().as_deref())
+    crate::gap::contain(|| draw_with(mem, mxcsr, x87_control, host().as_deref()), || false)
 }
 
 fn draw_with(mem: &mut dyn GuestMemory, mxcsr: u32, x87_control: u16, host: Option<&dyn Host>) -> bool {

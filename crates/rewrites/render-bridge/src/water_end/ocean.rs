@@ -179,8 +179,13 @@ fn grid_cause(e: FloatError) -> Cause {
     }
 }
 
+/// A grid the native renderer cannot make is a gap (logged once, the ocean
+/// not drawn); a memory fault stays a stop.
 fn grid_unported(cause: Cause) -> ! {
-    unimplemented!("water ocean grid: {cause}")
+    if cause.starts_with("unread") || cause.starts_with("unwritable") {
+        unimplemented!("water ocean grid: {cause}")
+    }
+    crate::gap::raise(format_args!("water ocean grid: {cause}"))
 }
 
 /// The shader's words the body reads (`0x0003c439..0x0003c4d6`).

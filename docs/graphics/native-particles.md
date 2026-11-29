@@ -1,6 +1,6 @@
 # Native particles and effect geometry
 
-Status: Built. The Rust particle walk publishes guest particles as births for the frame graph's slot 9 GPU particle stage (`native_particle_walk::take`, `native_particle_systems::accepts`). A refused walk panics by name. The ribbon stage draws contrails and billboard items for light volumes, trails and lens flare reflections. The weather and material-strip leaves panic by name when reached from an owned caller. Pixel parity and timing are not verified.
+Status: Built. The Rust particle walk publishes guest particles as births for the frame graph's slot 9 GPU particle stage (`native_particle_walk::take`, `native_particle_systems::accepts`). A refused walk is a gap, logged once by name, and draws no particles. The ribbon stage draws contrails and billboard items for light volumes, trails and lens flare reflections. The weather and material-strip leaves panic by name when reached from an owned caller. Pixel parity and timing are not verified.
 Code: `crates/rewrites/render-bridge/src/native_particles.rs`, `native_effects.rs`, `native_billboards.rs`, `crates/extensions/game/src/native_particles_glue.rs`, `native_particles_admission.rs`, `crates/rewrites/native-render/src/particles.rs`, `particle_system.rs`, `particle_definition.rs`, `particle_compute.rs` (`particle_common.wgsl`, `particle_compute.wgsl`, `particle_draw.wgsl`), `effect_geometry.rs`, `effect_immediate.rs`, `ribbon_draw.rs` (`particle_draw.wgsl`'s strip entry points), `effect_bitmaps.rs`, `frame_graph/ribbons.rs`, and `crates/extensions/game/src/native_effect_items.rs`. Tests: `crates/rewrites/render-bridge/tests/native_particles.rs`, `render_bridge::native_effects::tests`, `crates/rewrites/native-render/tests/particles_compute_gpu.rs`, `render_bridge::native_billboards::tests`.
 Switch: `impl.render.native` (on), listed in [switches.md](../runtime/switches.md).
 
@@ -377,7 +377,7 @@ flowchart LR
 | births | `particle_births::births`: the batches and the walk's writes, nothing written yet |
 | accept | the host (`native_particle_systems` in the game) builds each `Key`'s system once a map, or names why not |
 | answer | the writes go to the guest and the walk returns `ret 0x10` without running: the callback never runs, so nothing reaches the D3D emitter or the admission |
-| refuse | any `Err` panics, `particle walk 0x00175610 refused: <name>`; nothing is written |
+| refuse | any `Err` is a gap, logged once as `particle walk 0x00175610 refused: <name>`; nothing is written and the walk is answered with no particles (counted `particle_walk_refused`); a walk that does not read (`fault`) panics |
 | frame | at `scene_step::seal` the frame's batches go to the host's `publish`; a frame `render_views` opens again before a seal drops them |
 
 The host builds a system from the `prt3` tag and its bitmap in guest
@@ -392,7 +392,7 @@ image).
 | Outcome | Counts |
 |---|---|
 | `taken`, `particles` | walks answered, and their births |
-| (panic) `refused: <name>` | the walk's, the mirror's or the host's refusal, named in the panic: `fault`, `no_host`, `no_bitmap`, `tag_unread`, `bitmap_unread`, `sprite_pages`, `map_name`, `map_unopened`, `template_<part>` (a template not drawn, by its path's last part), `template_unnamed`, `bitmap_tag`, `bitmap_decode`, or `particle_definition`'s |
+| `refused` (a gap, `particle walk 0x00175610 refused: <name>`; `fault` panics) | the walk's, the mirror's or the host's refusal, named in the log: `fault`, `no_host`, `no_bitmap`, `tag_unread`, `bitmap_unread`, `sprite_pages`, `map_name`, `map_unopened`, `template_<part>` (a template not drawn, by its path's last part), `template_unnamed`, `bitmap_tag`, `bitmap_decode`, or `particle_definition`'s |
 | `other_callback` | walks with another callback, left to the guest |
 | `write_fault` | a block write that faulted after the host took the batches |
 | `unpublished`, `unbuilt` | batches dropped unsealed, and batches whose system a map change let go |

@@ -55,33 +55,38 @@ fn strokes(points: &[[i16; 2]; 5]) -> Result<Vec<[f32; 4]>, [[i16; 2]; 2]> {
         .collect()
 }
 
-/// `points` as the overlay's fills in `color` (RGBA).
-fn outline(points: &[[i16; 2]; 5], color: [f32; 4]) -> Overlay {
+/// `points` as the overlay's fills in `color` (RGBA); `None`, a gap logged
+/// once, for a slanted segment or a fill the overlay refuses.
+fn outline(points: &[[i16; 2]; 5], color: [f32; 4]) -> Option<Overlay> {
     let size = scene_extract::ui::CANVAS;
     let mut overlay = Overlay::new(size);
-    let rects = strokes(points).unwrap_or_else(|s| unimplemented!("ui outline: a slanted segment {s:?}"));
+    let rects = match strokes(points) {
+        Ok(rects) => rects,
+        Err(s) => {
+            crate::gap::once(format_args!("ui outline: a slanted segment {s:?}"));
+            return None;
+        }
+    };
     for rect in rects {
-        overlay
-            .push_fill(ClipRect::full(size), rect, color, OverlayBlend::ALPHA)
-            .unwrap_or_else(|e| unimplemented!("ui outline: the overlay refused it: {e:?}"));
+        if let Err(e) = overlay.push_fill(ClipRect::full(size), rect, color, OverlayBlend::ALPHA) {
+            crate::gap::once(format_args!("ui outline: the overlay refused it: {e:?}"));
+            return None;
+        }
     }
-    overlay
+    Some(overlay)
 }
 
 /// Place the pass at this point in the graph and keep its items in the
 /// scene: the one way every native UI and HUD draw reaches the sealed frame.
+/// A pass that cannot be placed is a gap ([`try_place_part`]): logged once,
+/// drawn as nothing.
 pub fn place_part(mem: &mut dyn GuestMemory, part: Overlay, what: &str) {
-    let part = Arc::new(part);
-    let host = super::host().unwrap_or_else(|| panic!("{what}: no overlay host"));
-    assert!(host.ui_pass(mem, &part), "{what}: the graph refused the overlay stage");
-    if crate::scene_step::with_overlay(|o| o.append(&part).is_ok()) != Some(true) {
-        unimplemented!("{what}: no scene overlay to list it in");
-    }
+    try_place_part(mem, part, what);
 }
 
-/// [`place_part`] for a draw whose gaps never stop the game: false, with
-/// the cause named once ([`crate::gap`]), when there is no host, the graph
-/// refused the stage, or no scene overlay is open to list it in.
+/// Places `part`: false, with the cause named once ([`crate::gap`]), when
+/// there is no host, the graph refused the stage, or no scene overlay is
+/// open to list it in.
 pub fn try_place_part(mem: &mut dyn GuestMemory, part: Overlay, what: &str) -> bool {
     let part = Arc::new(part);
     let Some(host) = super::host() else {
@@ -111,12 +116,17 @@ fn rect_call(cpu: &mut CpuAbi, ctx: &mut ExecCtx, _addr: u32) -> Result<Transfer
     match bitmaps::rect_bitmap(&read, [left, top, right, bottom], cpu.eax) {
         Ok(Some(quad)) => {
             let mut part = Overlay::new(scene_extract::ui::CANVAS);
-            scene_extract::ui::push_bitmap(&mut part, &quad)
-                .unwrap_or_else(|e| unimplemented!("ui rectangle: the overlay refused it: {e:?}"));
-            place_part(&mut *mem, part, "ui rectangle");
+            match scene_extract::ui::push_bitmap(&mut part, &quad) {
+                Ok(_) => place_part(&mut *mem, part, "ui rectangle"),
+                Err(e) => {
+                    crate::gap::once(format_args!("ui rectangle: the overlay refused it: {e:?}"));
+                }
+            }
         }
         Ok(None) => {}
-        Err(why) => unimplemented!("ui rectangle: {why:?}"),
+        Err(why) => {
+                crate::gap::once(format_args!("ui rectangle: {why:?}"));
+            }
     }
     cpu.esp = esp.wrapping_add(4);
     Ok(TransferAbi::ret(ret))
@@ -144,7 +154,9 @@ fn outline_call(cpu: &mut CpuAbi, ctx: &mut ExecCtx, _addr: u32) -> Result<Trans
         },
         rect,
     );
-    place_part(&mut *mem, outline(&points, bitmaps::rgba(argb)), "ui outline");
+    if let Some(part) = outline(&points, bitmaps::rgba(argb)) {
+        place_part(&mut *mem, part, "ui outline");
+    }
     cpu.esp = esp.wrapping_add(8);
     Ok(TransferAbi::ret(ret))
 }
@@ -191,6 +203,11 @@ fn rect_draw_call(cpu: &mut CpuAbi, ctx: &mut ExecCtx, _addr: u32) -> Result<Tra
     match screen_rect(&*mem, cpu.eax, rect) {
         Ok(Some(part)) => place_part(&mut *mem, part, "hud screen rectangle"),
         Ok(None) => {}
+        // The overlay refusing the fill is a gap; an input that does not read
+        // is a guest memory fault and stops.
+        Err("the overlay") => {
+            crate::gap::once("hud screen rectangle: the overlay refused it");
+        }
         Err(what) => unimplemented!("hud screen rectangle: {what} did not read"),
     }
     cpu.esp = esp.wrapping_add(8);

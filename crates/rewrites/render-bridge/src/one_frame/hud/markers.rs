@@ -167,7 +167,8 @@ async fn marker(cx: &Cx, datum: u32, fpu: Fpu) -> Result<(), EntryError> {
         return Ok(());
     }
     if fpu.x87_control & 0x0c00 != 0 {
-        unimplemented!("hud teammate marker: x87 rounding not to nearest");
+        crate::gap::once("hud teammate marker: x87 rounding not to nearest");
+        return Ok(());
     }
     cx.write(|m| {
         let point = window_point(m, window)?;
@@ -177,7 +178,9 @@ async fn marker(cx: &Cx, datum: u32, fpu: Fpu) -> Result<(), EntryError> {
         match marker_part(m, tag, image, &draw) {
             Ok(Some(part)) => native_hud::place_part(m, part, "hud teammate marker"),
             Ok(None) => {}
-            Err(why) => unimplemented!("hud teammate marker: {why:?}"),
+            Err(why) => {
+                crate::gap::once(format_args!("hud teammate marker: {why:?}"));
+            }
         }
         Ok::<_, MemFault>(())
     })?;
