@@ -1,0 +1,68 @@
+name: Pages
+
+# Builds h2r in the browser (play/, crates/apps/h2-web) and deploys it to
+# GitHub Pages at h2r.forbes.red (docs/runtime/web-play.md). The site holds
+# our code only: the page reads the visitor's own disc in their browser.
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - play/**
+      - crates/apps/h2-web/**
+      - crates/formats/xiso/**
+      - crates/formats/xbe/**
+      - crates/formats/map/**
+      - web/src/styles/theme.css
+      - web/src/assets/fonts/**
+      - .github/workflows/pages.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+env:
+  RUSTC_WRAPPER: ""
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          lfs: true # the dashboard font
+      - name: Install Rust
+        run: scripts/ci/install-rust.sh && rustup target add wasm32-unknown-unknown --toolchain "$RUSTUP_TOOLCHAIN"
+      - uses: Swatinem/rust-cache@9d47c6ad4b02e050fd481d890b2ea34778fd09d6 # v2.7.8
+      - uses: oven-sh/setup-bun@735343b667d3e6f658f44d0eca948eb6282f2b76 # v2.0.2
+      - name: Install
+        working-directory: play
+        run: bun install
+      - name: Test
+        working-directory: play
+        run: bun test && bun run typecheck
+      - name: Build the Rust module
+        working-directory: play
+        run: bun run wasm
+      - name: Build the site
+        working-directory: play
+        run: bun run build
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: play/dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
