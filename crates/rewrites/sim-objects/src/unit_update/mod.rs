@@ -157,6 +157,18 @@ pub trait UnitHost {
     /// The seconds of each of the definition's powered seats (the first
     /// float of the 8-byte entries at `+0x1bc`, `+0x1b8` of them).
     fn powered_seats(&self, def: Datum) -> Vec<f32>;
+    /// The flags word of seat `seat` of the vehicle definition `vehicle`
+    /// (the definition's seat block at `+0x1cc`, `0xb0` bytes a seat).
+    fn seat_flags(&self, vehicle: Datum, seat: i16) -> u32;
+    /// The five names `c7070` compares an animation overlay with (the
+    /// image's table at `0x467430`).
+    fn link_names(&self) -> [u32; 5];
+    /// The ramp limits `f42f0` compares the ramp's age with: the first for
+    /// ramp kinds 1 and 2 (`[0x4678c0]`), the second for kind 3
+    /// (`[0x4678bc]`).
+    fn ramp_limits(&self) -> (f32, f32);
+    /// The seconds the biped's landing delay is (`[0x45df20]`).
+    fn landing_seconds(&self) -> f32;
     /// The game's options mode (`[0x4f5740] + 8`).
     fn game_mode(&self) -> u32;
     /// The game's phase byte (`[0x4f5740] + 0xc`).
@@ -222,24 +234,12 @@ pub trait UnitHost {
     /// `d0080(unit, &desired_facing)`: the facing a parent seat gives,
     /// written into the unit's `desired_facing`.
     async fn seat_facing(&mut self, unit: Datum);
-    /// `10f5f0(linked) -> eax`: the linked unit's name.
-    async fn link_name(&mut self, linked: Datum) -> u32;
-    /// `c7070(linked) -> al`.
-    async fn link_test(&mut self, linked: Datum) -> bool;
     /// `10f720(linked, 1) -> eax`.
     async fn link_state(&mut self, linked: Datum) -> u32;
     /// `1143d0(unit) -> al`.
     async fn unit_1143d0(&mut self, unit: Datum) -> bool;
-    /// `f42f0(unit) -> al`.
-    async fn unit_f42f0(&mut self, unit: Datum) -> bool;
-    /// `cc380(unit) -> al`.
-    async fn unit_cc380(&mut self, unit: Datum) -> bool;
-    /// `113da0(unit) -> al`.
-    async fn unit_113da0(&mut self, unit: Datum) -> bool;
     /// `113d20(unit, 0.5)`, the half the image's immediate at `c59e2`.
     async fn unit_113d20(&mut self, unit: Datum);
-    /// `113df0(unit) -> al`.
-    async fn unit_113df0(&mut self, unit: Datum) -> bool;
     /// `113d60(unit, 0.5)`, the half the image's immediate at `c59fb`.
     async fn unit_113d60(&mut self, unit: Datum);
     /// `110ab0(unit) -> al`: whether the unit's weapons are held back.
@@ -260,8 +260,6 @@ pub trait UnitHost {
     async fn injury(&mut self, unit: Datum, word: u16, amount: u32, source: Datum);
     /// `cffc0(unit)`: the delayed effect runs.
     async fn delay_ended(&mut self, unit: Datum);
-    /// `e6fe0(unit, state)`: one unit state test.
-    async fn state_test(&mut self, unit: Datum, state: u32) -> bool;
     /// `100880(weapon, none)`: the held weapon's idle test.
     async fn weapon_test(&mut self, weapon: Datum) -> bool;
     /// `bfe60(team + 0x10, the local player's team record)`: whether the
@@ -291,8 +289,6 @@ pub trait UnitHost {
     async fn control_begin(&mut self, unit: Datum);
     /// `e68c0(n, unit)`: sets one unit state.
     async fn state_set(&mut self, unit: Datum, n: u32);
-    /// `e4050(unit) -> al`.
-    async fn unit_alive_test(&mut self, unit: Datum) -> bool;
     /// `d1080(unit, frame, gains) -> al`: the unit's control frame, none
     /// when it has none.
     async fn control_frame(&mut self, unit: Datum) -> Option<ControlFrame>;
@@ -317,10 +313,6 @@ pub trait UnitHost {
     /// The fraction to byte scale (`[0x45dc38]`).
     fn byte_scale(&self) -> f32 {
         panic!("unit_update: this host does not answer the byte scale")
-    }
-    /// `c4970(unit) -> al`: whether the aim's clamp runs.
-    async fn clamp_runs(&mut self, _unit: Datum) -> bool {
-        panic!("unit_update: this host does not answer c4970")
     }
     /// `b9fc0(unit, &forward, &up)`: the unit's world frame, `(forward,
     /// up)`.

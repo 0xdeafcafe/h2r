@@ -16,8 +16,10 @@ ProjectilePart = 52
 LightRecord = 249
 # 0x190 - 2 (salt) - 80 named
 Effect = 318
-# 0x2fc - 120 named (body +12c..+428)
-VehiclePart = 644
+# 0x2fc - 122 named (body +12c..+428)
+VehiclePart = 642
+# 0x2b1 - 3 named (body +12c..+3dd)
+BipedPart = 686
 # 0x6c - 12 named (4 fields)
 AnimationBlock = 96
 # 0x20 - 30 named (8 fields)

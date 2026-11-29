@@ -256,6 +256,7 @@ pub const GUEST_CALLS: &[u32] = &[
     engine::animation_manager::BEGIN_BLEND,
     engine::animation_manager::BLEND_FLAGS,
     engine::animation_manager::RESOLVE_ELEMENT,
+    engine::animation_manager::PRELOAD,
     0x000e_6a20,
     0x000e_6b00,
     0x000b_fc90,

@@ -30,7 +30,7 @@ use guest_layout::memory::{GuestMemory, MemFault};
 
 use crate::animation_manager::{Channel, ClipQuery, Manager};
 
-use super::{Host, object_of, slot_id, BLOCK, ENGINE, SLOT_BYTE, SLOT_STRIDE, USER_SIZE};
+use super::{Host, events, object_of, slot_id, BLOCK, ENGINE, SLOT_BYTE, SLOT_STRIDE, USER_SIZE};
 
 /// The session pointer; `+0x138` counts the selection table, `+0x13c` is it.
 pub const SESSION: u32 = 0x004e_034c;
@@ -48,10 +48,9 @@ pub const TAG_EVENT: u32 = 0x0016_e5e0;
 /// The slot state's two events (user, id, on/off).
 pub const STATE_EVENT: u32 = 0x0017_76e0;
 /// Every function the refresh calls as a guest call, less the manager's
-/// ([`crate::animation_manager::GUEST_CALLS`]).
-pub const GUEST_CALLS: &[u32] = &[
-    CHANNEL_EVENT, TAG_EVENT, STATE_EVENT, SOUND_START,
-];
+/// ([`crate::animation_manager::GUEST_CALLS`]): what the three events call
+/// ([`events`]), which are Rust.
+pub const GUEST_CALLS: &[u32] = super::events::GUEST_CALLS;
 
 /// The frame the guest keeps under its return address: `ebp`, eight locals
 /// and three saved registers, and the return word.
@@ -90,13 +89,12 @@ pub async fn set_state(cx: &impl Host, below: u32, user: u32, slot: u32, new: u3
     if old == new {
         return Ok(());
     }
-    let event = |id: u32, on: u32| GuestCall::new(STATE_EVENT).reserve(below).args([user, id, on]);
     if old != NONE {
-        cx.call(event(old, 0)).await?;
+        events::state_event(cx, below, user, old, 0).await?;
     }
     cx.write(|m| m.set_u32(at.wrapping_add(4), new))?;
     if new != NONE {
-        cx.call(event(new, 1)).await?;
+        events::state_event(cx, below, user, new, 1).await?;
     }
     Ok(())
 }
@@ -139,7 +137,7 @@ pub async fn slot_end(cx: &impl Host, below: u32, user: u32, slot: u32) -> Resul
     if state != NONE {
         let tag = cx.read(|m| m.u32(object_of(m, state)?))? & 0xffff;
         let def = cx.read(|m| m.u32(m.u32(TAGS)?.wrapping_add(8).wrapping_add(tag << 4)))?;
-        cx.call(GuestCall::new(TAG_EVENT).reserve(below).edi(0).args([def.wrapping_add(0x2b8)])).await?;
+        events::tag_event(cx, below, def.wrapping_add(0x2b8), 0).await?;
     }
     cx.write(|m| m.set_u16(at.wrapping_add(0xf0), 0x1e))?;
     Ok(())
@@ -302,7 +300,7 @@ async fn build(cx: &impl Host, below: u32, user: u32, slot: u32) -> Result<(), E
         m.set_u32(s.wrapping_add(0xe4), 0)?;
         m.set_u32(s.wrapping_add(0xe8), 0)
     })?;
-    cx.call(call(CHANNEL_EVENT).eax(0x0400_000c).args([user, slot, 1])).await?;
+    events::channel_event(cx, below, 0x0400_000c, user, slot, 1).await?;
     let channel = s.wrapping_add(0xb8);
     cx.write(|m| -> Result<(), MemFault> {
         m.set_u32(s.wrapping_add(0x1008), NONE)?;

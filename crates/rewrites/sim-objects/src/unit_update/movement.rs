@@ -19,6 +19,7 @@ use super::clamp::{body_f32, clamp, left_of, limits_at, rebase};
 use super::fx::{Fx, jbe};
 use super::aim::{AimIn, aim_update};
 use super::{UnitHost, rec, rec_mut};
+use crate::kinds::unit::clamp_runs;
 use crate::{ObjectCore, ObjectRecord, UnitPart};
 
 /// Body offsets of the movement's own words: the velocities the clamp and
@@ -162,7 +163,7 @@ pub async fn movement<H: UnitHost>(h: &mut H, unit: Datum) -> bool {
     } else {
         let desired = rec(h.table(), "movement", u).unit_field(UnitPart::DESIRED_AIM);
         rec_mut(h.table_mut(), "movement", u).set_unit_field(UnitPart::AIM, desired);
-        if h.clamp_runs(unit).await {
+        if clamp_runs(h.table(), unit, |def, seat| h.seat_flags(def, seat)) {
             let (clamped, dir) = clamp(h, unit, desired, false).await;
             if clamped {
                 rec_mut(h.table_mut(), "movement", u).set_unit_field(UnitPart::AIM, dir);

@@ -852,11 +852,21 @@ mod players {
     /// lookups and the manager's initialiser, bind and track lookup are Rust
     /// on our side and run lifted on the other; what the manager still calls
     /// is listed by address.
-    pub const SLOT: [Leaf; 7] = [
-        Leaf(fp::STATE_EVENT, "", 3, 12),
-        Leaf(fp::CHANNEL_EVENT, "a", 3, 12),
-        Leaf(fp::TAG_EVENT, "", 1, 4), // edi is 0 in its low word; the high word is stale
+    pub const SLOT: [Leaf; 16] = [
         Leaf(0x1cd070, "ac", 5, 20),
+        // What the slot events (`166992`, `16e5e0`, `1776e0`, Rust in `players_phases::events`) call.
+        Leaf(0x126360, "b", 0, 0),
+        Leaf(0x178360, "ac", 4, 16),
+        Leaf(0x16ba40, "ad", 0, 0),
+        Leaf(0x12cc10, "acd", 0, 0),
+        Leaf(0x16ea60, "a", 1, 4),
+        Leaf(0x16e950, "a", 1, 4),
+        Leaf(0x12dcb0, "s", 0, 0),
+        Leaf(0x16e770, "ac", 0, 0),
+        Leaf(0x16e890, "d", 0, 0),
+        Leaf(0x16e8f0, "d", 0, 0),
+        Leaf(0x16e7b0, "d", 1, 4),
+        Leaf(0x16e820, "a", 1, 4),
         Leaf(0x1dbc80, "a", 8, 32),
         Leaf(0x1cb3b0, "is", 1, 4),
         Leaf(0x1daea0, "d", 1, 4),
@@ -901,15 +911,27 @@ mod players {
     /// up. The slot clear `168311`, the seat id `166561`, the channel reset
     /// `1c63f0`, the slot's last step `16840e` and the CRT `fmod` `373b6a` are Rust
     /// on our side and run lifted on the other.
-    pub const FINISH: [Leaf; 8] = [
+    pub const FINISH: [Leaf; 19] = [
         Leaf(fin::SLOT_EVENT, "", 2, 8),
         Leaf(0x1dbc80, "a", 8, 32),
         Leaf(0x1c7450, "b", 6, 24),
         Leaf(0x1cb3b0, "is", 1, 4),
         Leaf(0x1daea0, "d", 1, 4),
-        Leaf(fp::CHANNEL_EVENT, "a", 3, 12),
         Leaf(fin::POSE, "", 2, 8),
-        Leaf(fp::TAG_EVENT, "", 1, 4),
+        Leaf(0x1cd070, "ac", 5, 20),
+        // What the slot events (`166992`, `16e5e0`, `1776e0`, Rust in `players_phases::events`) call.
+        Leaf(0x126360, "b", 0, 0),
+        Leaf(0x178360, "ac", 4, 16),
+        Leaf(0x16ba40, "ad", 0, 0),
+        Leaf(0x12cc10, "acd", 0, 0),
+        Leaf(0x16ea60, "a", 1, 4),
+        Leaf(0x16e950, "a", 1, 4),
+        Leaf(0x12dcb0, "s", 0, 0),
+        Leaf(0x16e770, "ac", 0, 0),
+        Leaf(0x16e890, "d", 0, 0),
+        Leaf(0x16e8f0, "d", 0, 0),
+        Leaf(0x16e7b0, "d", 1, 4),
+        Leaf(0x16e820, "a", 1, 4),
     ];
 
     /// The finish's leaves still guest calls that answer in `xmm0`, and in
