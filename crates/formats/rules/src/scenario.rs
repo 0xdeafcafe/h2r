@@ -652,7 +652,11 @@ pub fn run(ir: Ir, scenario: &Scenario) -> Result<RunResult, RunError> {
             .get(t)
             .map(|st| st.events.iter().filter_map(ScenarioEvent::input).collect())
             .unwrap_or_default();
+        let before = game.calls.len();
         let stepped = step(&mut vm, &mut game, tick, true, &inputs);
+        // The objectives the script spawned, deleted or returned, as the
+        // workbench's runner makes them.
+        crate::workbench::world(&mut game, before);
         for pick in scenario.ticks.get(t).map(|st| st.picks.as_slice()).unwrap_or_default() {
             if !vm.choose(pick.player, pick.slot, pick.row) {
                 refused_picks.push((tick, *pick));

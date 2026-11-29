@@ -295,30 +295,68 @@ fn oddball_makes_its_balls_one_at_a_time_and_scores_time_held() {
     assert_eq!(scores(&g), vec![(1, 1)]);
 
     // The second ball is picked up and dropped: no points, and it returns
-    // after the reset time, by the script, to its own spawn.
+    // after retail's 40 seconds (0x2bc9dd) to where it was made, the same
+    // object.
     vm.fire(&mut g, Input::Pickup(0, 101));
     vm.fire(&mut g, Input::Drop(0, 101));
     g.objectives.insert(101, None);
-    ticks(&mut vm, &mut g, 34, 30 * 30 - 1);
+    ticks(&mut vm, &mut g, 34, 40 * 30 - 1);
     vm.flush_queue(&mut g);
-    assert!(g.calls_to("delete").is_empty());
-    ticks(&mut vm, &mut g, 34 + 899, 1);
-    vm.flush_queue(&mut g);
-    assert_eq!(g.calls_to("delete"), vec![&vec![object(101)]]);
-    assert_eq!(
-        g.calls_to("spawn_objective").last(),
-        Some(&&vec![Arg::Tag(Some(BALL.into())), object(41), Arg::Team(None)])
-    );
     assert!(g.calls_to("reset_objective").is_empty());
+    ticks(&mut vm, &mut g, 34 + 1199, 1);
+    vm.flush_queue(&mut g);
+    assert_eq!(g.calls_to("reset_objective"), vec![&vec![object(101)]]);
+    assert!(g.calls_to("delete").is_empty());
+    assert_eq!(g.calls_to("spawn_objective").len(), 2);
     assert_eq!(scores(&g).first(), Some(&(1, 1)));
 
-    // The old object may stay in the registry; it is ignored, and the
-    // replacement takes the spawn the old one had.
-    made(&mut g, 102);
-    ticks(&mut vm, &mut g, 934, 2000);
+    // Back at its spawn it lies unmoved and is not returned again.
+    ticks(&mut vm, &mut g, 1234, 2000);
     vm.flush_queue(&mut g);
-    assert_eq!(g.calls_to("delete"), vec![&vec![object(101)]]);
-    assert_eq!(g.calls_to("spawn_objective").len(), 3);
+    assert_eq!(g.calls_to("reset_objective").len(), 1);
+
+    // A ball whose object is gone is made again at its own spawn.
+    g.objectives.remove(&100);
+    ticks(&mut vm, &mut g, 3234, 1);
+    vm.flush_queue(&mut g);
+    assert_eq!(
+        g.calls_to("spawn_objective").last(),
+        Some(&&vec![Arg::Tag(Some(BALL.into())), object(40), Arg::Team(None)])
+    );
+    made(&mut g, 102);
+    ticks(&mut vm, &mut g, 3235, 2);
+    ticks(&mut vm, &mut g, 3237, 100);
+    vm.flush_queue(&mut g);
+    assert_eq!(g.calls_to("spawn_objective").len(), 3, "made once");
+}
+
+#[test]
+fn oddball_makes_a_refused_ball_again_and_scores_the_balls_own_time() {
+    let mut g = FakeGame::with_players(2);
+    g.labelled.insert("oddball_spawn".into(), vec![Placed { placement: 0, object: 40 }]);
+    let mut vm = start_scripted(builtin::ODDBALL, &mut g, 3, &[]);
+    vm.flush_queue(&mut g);
+    assert_eq!(g.calls_to("spawn_objective").len(), 1);
+    // The host refused the spawn: nothing appears, and the ball is asked
+    // for again once a tick past its boundary shows nothing.
+    ticks(&mut vm, &mut g, 2, 2);
+    vm.flush_queue(&mut g);
+    assert_eq!(g.calls_to("spawn_objective").len(), 1);
+    ticks(&mut vm, &mut g, 4, 1);
+    vm.flush_queue(&mut g);
+    assert_eq!(g.calls_to("spawn_objective").len(), 2);
+    made(&mut g, 100);
+    ticks(&mut vm, &mut g, 5, 1);
+    // Held 20 ticks by player 0, dropped, then held 10 by player 1: the
+    // ball's count goes on, and player 1 scores the second.
+    vm.fire(&mut g, Input::Pickup(0, 100));
+    g.objectives.insert(100, Some(0));
+    ticks(&mut vm, &mut g, 6, 20);
+    vm.fire(&mut g, Input::Drop(0, 100));
+    g.objectives.insert(100, Some(1));
+    vm.fire(&mut g, Input::Pickup(1, 100));
+    ticks(&mut vm, &mut g, 26, 10);
+    assert_eq!(scores(&g), vec![(1, 1)]);
 }
 
 // ---- Juggernaut ----
@@ -500,23 +538,30 @@ fn ctf_capture_scores_and_returns_the_flag() {
     ticks(&mut vm, &mut g, 2, 5);
     assert!(scores(&g).is_empty());
 
-    // At its own flag's spawn: a capture, and the flag goes home: the old
-    // object is removed and another is made at team 1's stand.
+    // At its own flag's spawn: a capture (one point, `0x242e00`), and the
+    // flag goes home through the objective return, the same object.
     g.inside.insert((0, 10));
     ticks(&mut vm, &mut g, 7, 1);
     vm.flush_queue(&mut g);
     assert_eq!(scores(&g), vec![(0, 1)]);
-    assert_eq!(g.calls_to("delete"), vec![&vec![object(21)]]);
-    assert_eq!(g.calls_to("spawn_objective").last(), Some(&&made_at(FLAG, 11, Some(1))));
-    assert!(g.calls_to("reset_objective").is_empty());
+    assert_eq!(g.calls_to("reset_objective"), vec![&vec![object(21)]]);
+    assert!(g.calls_to("delete").is_empty());
+    assert_eq!(g.calls_to("spawn_objective").len(), 2);
     assert_eq!(g.calls_to("role_traits").last(), Some(&&vec![player(0), Arg::Bool(false)]));
 
-    // The removed object may stay in the registry still held; it scores
-    // nothing more.
-    ticks(&mut vm, &mut g, 8, 10);
+    // The return took it from its carrier, whose drop is no drop to
+    // announce; it lies at its stand and scores nothing more.
+    g.objectives.insert(21, None);
+    vm.fire(&mut g, Input::Drop(0, 21));
+    assert!(
+        !g.calls_to("hud_text").iter().any(|a| a.contains(&Arg::Text("FLAG DROPPED".into()))),
+        "{:?}",
+        g.calls_to("hud_text")
+    );
+    ticks(&mut vm, &mut g, 8, 300);
     vm.flush_queue(&mut g);
     assert_eq!(scores(&g), vec![(0, 1)]);
-    assert_eq!(g.calls_to("delete").len(), 1);
+    assert_eq!(g.calls_to("reset_objective").len(), 1);
 }
 
 #[test]
@@ -526,26 +571,26 @@ fn ctf_returns_a_dropped_flag_by_time_and_by_touch() {
         builtin::CTF,
         &mut g,
         2,
-        &[("reset_time", 2), ("touch_return", 1)],
+        &[("reset_time", 6), ("touch_return", 1)],
     );
     vm.flush_queue(&mut g);
 
-    // Dropped, it returns after the reset time.
+    // Dropped, it returns after the reset time, to its stand.
     flag_at(21, 1, &mut g);
     vm.fire(&mut g, Input::Pickup(0, 21));
     vm.fire(&mut g, Input::Drop(0, 21));
     g.objectives.insert(21, None);
-    ticks(&mut vm, &mut g, 2, 59);
+    ticks(&mut vm, &mut g, 2, 179);
     vm.flush_queue(&mut g);
-    assert!(g.calls_to("delete").is_empty());
-    ticks(&mut vm, &mut g, 61, 1);
+    assert!(g.calls_to("reset_objective").is_empty());
+    ticks(&mut vm, &mut g, 181, 1);
     vm.flush_queue(&mut g);
-    assert_eq!(g.calls_to("delete"), vec![&vec![object(21)]]);
-    assert_eq!(g.calls_to("spawn_objective").last(), Some(&&made_at(FLAG, 11, Some(1))));
+    assert_eq!(g.calls_to("reset_objective"), vec![&vec![object(21)]]);
+    assert_eq!(g.calls_to("spawn_objective").len(), 2);
     // It is not returned twice.
-    ticks(&mut vm, &mut g, 62, 120);
+    ticks(&mut vm, &mut g, 182, 400);
     vm.flush_queue(&mut g);
-    assert_eq!(g.calls_to("delete").len(), 1);
+    assert_eq!(g.calls_to("reset_objective").len(), 1);
 
     // With touch return, its own team's touch returns it at once.
     flag_at(22, 1, &mut g);
@@ -554,20 +599,24 @@ fn ctf_returns_a_dropped_flag_by_time_and_by_touch() {
     g.objectives.insert(22, None);
     vm.fire(&mut g, Input::Pickup(1, 22));
     vm.flush_queue(&mut g);
-    assert_eq!(g.calls_to("delete"), vec![&vec![object(21)], &vec![object(22)]]);
-    assert_eq!(g.calls_to("spawn_objective").len(), 4);
+    assert_eq!(g.calls_to("reset_objective"), vec![&vec![object(21)], &vec![object(22)]]);
+    assert!(g.calls_to("delete").is_empty());
     assert!(scores(&g).is_empty());
 
-    // Without it, the touch changes nothing.
+    // Without it, the touch changes nothing, and a reset time under 5
+    // seconds (0 here) is retail's 5 (0x24086b).
     let mut g = ctf_game();
     let mut vm = start_scripted(builtin::CTF, &mut g, 2, &[("reset_time", 0)]);
     flag_at(21, 1, &mut g);
     vm.fire(&mut g, Input::Pickup(0, 21));
     vm.fire(&mut g, Input::Drop(0, 21));
     vm.fire(&mut g, Input::Pickup(1, 21));
-    ticks(&mut vm, &mut g, 2, 1000);
+    ticks(&mut vm, &mut g, 2, 149);
     vm.flush_queue(&mut g);
-    assert!(g.calls_to("delete").is_empty());
+    assert!(g.calls_to("reset_objective").is_empty());
+    ticks(&mut vm, &mut g, 151, 1);
+    vm.flush_queue(&mut g);
+    assert_eq!(g.calls_to("reset_objective"), vec![&vec![object(21)]]);
 }
 
 #[test]
@@ -599,7 +648,7 @@ fn ctf_flag_at_home_needs_the_teams_own_flag_at_its_stand() {
     ticks(&mut vm, &mut g, 7, 1);
     vm.flush_queue(&mut g);
     assert_eq!(scores(&g), vec![(0, 1)]);
-    assert_eq!(g.calls_to("delete"), vec![&vec![object(20)], &vec![object(21)]]);
+    assert_eq!(g.calls_to("reset_objective"), vec![&vec![object(20)], &vec![object(21)]]);
 }
 
 #[test]
@@ -636,9 +685,9 @@ fn assault_arms_a_bomb_on_the_enemy_plate() {
     ticks(&mut vm, &mut g, 31, 1);
     vm.flush_queue(&mut g);
     assert_eq!(scores(&g), vec![(0, 1)]);
-    assert_eq!(g.calls_to("delete"), vec![&vec![object(30)]]);
-    assert_eq!(g.calls_to("spawn_objective").last(), Some(&&made_at(BOMB, 10, Some(0))));
-    assert!(g.calls_to("reset_objective").is_empty());
+    assert_eq!(g.calls_to("reset_objective"), vec![&vec![object(30)]]);
+    assert!(g.calls_to("delete").is_empty());
+    assert_eq!(g.calls_to("spawn_objective").len(), 1);
 }
 
 #[test]
@@ -674,8 +723,8 @@ fn assault_with_one_bomb_is_neutral_and_armed_on_the_defenders_plate() {
     ticks(&mut vm, &mut g, 62, 31);
     vm.flush_queue(&mut g);
     assert_eq!(scores(&g), vec![(1, 1)]);
-    assert_eq!(g.calls_to("delete"), vec![&vec![object(31)]]);
-    assert_eq!(g.calls_to("spawn_objective").last(), Some(&&made_at(BOMB, 14, None)));
+    assert_eq!(g.calls_to("reset_objective"), vec![&vec![object(31)]]);
+    assert_eq!(g.calls_to("spawn_objective").len(), 1);
 }
 
 // ---- Territories ----

@@ -156,20 +156,13 @@ fn drive(shared: &Arc<Shared>, m: FakeGuest, work: Work, authority: bool) -> Vec
 #[test]
 fn every_builtin_compiles_and_the_hostable_ones_are_named() {
     assert_eq!(slayer().id, ::rules::compile(::rules::builtin::SLAYER).unwrap().id());
-    // Every record of a type with a built-in starts as it: Slayer, King,
-    // Juggernaut and Territories need nothing this host lacks.
-    for e in [2u8, 4, 7, 8] {
+    // Every record of a type with a built-in starts as it, and this host
+    // runs all seven: CTF, Slayer, Oddball, King, Juggernaut, Territories
+    // and Assault.
+    for e in [1u8, 2, 3, 4, 7, 8, 9] {
         let b = builtins().iter().find(|b| b.engine == e).expect("a built-in");
         let (ir, _) = verify::load(&b.blob).unwrap();
         assert_eq!(host_refusal(&ir), None, "engine {e}");
-    }
-    // The carried objectives wait on `spawn_objective`, which this host
-    // does not make yet (rules-engine-ports.md, "The scripts").
-    for e in [1u8, 3, 9] {
-        let b = builtins().iter().find(|b| b.engine == e).expect("a built-in");
-        let (ir, _) = verify::load(&b.blob).unwrap();
-        let why = host_refusal(&ir).expect("refused");
-        assert!(why.contains("spawn_objective"), "engine {e}: {why}");
     }
 }
 
@@ -1061,26 +1054,20 @@ fn a_carrier_scored_slayer_script_runs_the_builtin_slayer_under_its_record() {
 #[test]
 fn a_carrier_whose_builtin_this_host_cannot_run_is_refused_by_name() {
     let store = Local::default();
-    // Oddball's built-in answers on pickup and drop, which this host does
-    // not deliver yet.
-    let (s, m, _, line, id) = carried(&store, ::rules::builtin::WHEEEEEE, 3);
-    assert!(line.starts_with("rules: refused"), "{line}");
+    // A built-in this host cannot run is refused before the gate, naming
+    // both scripts: one that calls an entry no host makes.
+    let src = "rules \"Taker\" 1\ntype slayer\nrequires player.weapons\non kill(victim, killer) { if killer != none { take(killer, none) } }\n";
+    let ir = ::rules::compile(src).unwrap();
+    let why = host_refusal(&ir).expect("refused");
+    assert!(why.contains("take"), "{why}");
+    // Wheeeeee! uses the built-in Oddball, which this host runs.
+    let (s, _m, _, line, _) = carried(&store, ::rules::builtin::WHEEEEEE, 3);
     let state = s.lock().state();
-    assert!(!state.running, "{state:?}");
-    let why = state.refused.unwrap();
     assert!(
-        why.starts_with(
-            "Wheeeeee! uses the built-in Oddball script, which this host cannot run yet: "
-        ),
-        "{why}"
+        state.running || !state.blocked.is_empty(),
+        "the Oddball built-in starts or meets the gate: {line}"
     );
-    // Refused before the gate: the map's labels end no game here.
-    assert!(state.blocked.is_empty());
-    assert_eq!(state.hash, Some(id.to_string()));
-    assert_eq!(s.lock().carried(), None);
-    assert_eq!(s.lock().hash(), None);
-    assert_eq!(store.bytes(), None);
-    assert_eq!(s.lock().pre_tick(&m), None);
+    assert!(state.refused.is_none(), "{state:?}");
 }
 
 /// Every listed `uses` script runs the built-in it uses or is refused in
@@ -1099,13 +1086,19 @@ fn every_listed_carrier_script_runs_its_builtin_or_is_refused_by_name() {
         // A listed script is compiled in: found by its prefix.
         let s = shared(&store, Box::new(no_fetch));
         let (mut m, _) = guest(block(prefix(&ir.id()), 0), i32::from(b.engine));
-        // A map with a hill, for the built-in that reads one.
+        // A map with a hill, a ball spawn and each team's flag stand, for
+        // the built-ins that read them.
         let (scnr, flags_at) = (0x1006_0000, 0x1006_0400);
         m.put_u32(points::SCENARIO.base, scnr);
         m.map(scnr, 0x1000);
-        m.put_u32(scnr + engine::objectives::NETGAME_FLAGS, 1)
-            .put_u32(scnr + engine::objectives::NETGAME_FLAGS + 4, flags_at)
-            .put_u16(flags_at + engine::objectives::FLAG_TYPE, 11);
+        let flags: [(u16, u16); 4] = [(11, 0), (4, 0), (0, 0), (0, 1)];
+        m.put_u32(scnr + engine::objectives::NETGAME_FLAGS, flags.len() as u32)
+            .put_u32(scnr + engine::objectives::NETGAME_FLAGS + 4, flags_at);
+        for (i, (ty, team)) in flags.into_iter().enumerate() {
+            let f = flags_at + i as u32 * engine::objectives::NETGAME_FLAG_STRIDE;
+            m.put_u16(f + engine::objectives::FLAG_TYPE, ty)
+                .put_u16(f + engine::objectives::FLAG_TEAM, team);
+        }
         let line = s.lock().start(&m, false);
         let state = s.lock().state();
         assert!(state.blocked.is_empty(), "{name}: {state:?}");

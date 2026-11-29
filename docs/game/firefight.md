@@ -109,10 +109,17 @@ Evidence labels are those of [docs-style.md](../meta/docs-style.md).
 
 ### The game engine underneath
 
-A Firefight match is a retail **Slayer** game, on one team or, with two
-Firefight teams, as a team game (team play on) with the players on
-teams 0 and 1, and our variant extension naming the mode. The actors
-are on a third team. That gives, with no new replication:
+A Firefight record is a **Slayer** record (`GameVariant::firefight`), on
+one team or, with two Firefight teams, as a team game (team play on) with
+the players on teams 0 and 1, and our variant extension naming the mode
+(mode 1). At the game's start it moves onto the script index, as every
+record that names a script does (`rules::record::move_onto_script_index`,
+`variants::record::onto_script_index`): its engine object is Slayer's
+vtable with Slayer's own rule slots emptied
+([game-types-without-carriers.md](game-types-without-carriers.md), "No
+retail engine object"), so no retail kill scoring or start line runs beside
+the director. The actors are on a third team. That gives, with no new
+replication:
 
 | Need | Retail part | Evidence |
 |---|---|---|
@@ -121,8 +128,8 @@ are on a third team. That gives, with no new replication:
 | Rounds and the round timer | the game engine globals entity | **E** (field labels) |
 | Respawn, weapons on the map, vehicles | the variant | **Code**, `crates/formats/variants` |
 
-The host turns off what Slayer would do by itself: the score to win is
-unreachable, team killing scores nothing, and the game ends only when
+Slayer's rules do not run: the score to win is unreachable, a kill scores
+nothing by itself, and the game ends only when
 the director says so (a `Finish` command through the engine's own game
 end). A player kill scores only through the director's `Score`
 commands.

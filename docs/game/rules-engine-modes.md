@@ -1,6 +1,6 @@
 # Rules engine: example modes
 
-Status: part of [the rules engine](rules-engine.md); see there for status, decisions and the roadmap. This page: Slayer, Infection, Firefight, the phased Siege mode and the Forge graph front end.
+Status: part of [the rules engine](rules-engine.md); see there for status, decisions and the roadmap. This page: Slayer, the carried objectives (CTF, Assault, Oddball) and the retail rules they follow, Infection, Firefight, the phased Siege mode and the Forge graph front end.
 
 Code and evidence labels are those of the parent page and [docs-style.md](../meta/docs-style.md).
 
@@ -27,6 +27,39 @@ on kill(victim, killer) {
 `score` is `SCORE_ADD`, which itself adds the team score and tests the
 score limit (**E**, `0x15b7c0`, firefight.md "Guest boundary"), so the
 script has no limit check.
+
+## Capture the Flag and Assault
+
+`content/core/rules/ctf.rules` serves both, as one engine object does
+(`0x459d18`). The script makes, returns and deletes its own flags and
+bombs through the host's objective entries
+([rules-engine-host.md](rules-engine-host.md#objectives)). What retail
+does, read from the disassembly, and what the script does with it:
+
+| Rule | Retail | Script |
+|---|---|---|
+| Spawn | `0x2422d0(team)` clears the team's timers (`[0x51ec80]+0x1a0`, `+0x114`, `+0x126`) and state byte (`+0x170`), takes the flag stand of the team's designator (`+2+2d`; team 8, neutral, `+0x38`), and `0x242210` makes the globals tag's flag or bomb there (`placement_data_new`, the place at `+0x1c`, `object_new`, `0xa7870`); `0x2423d9` registers it with the team | `spawn_objective` at `flag_spawn[t]` or `bomb_spawn[t]`, with the team; a one-bomb game's at the neutral spawn |
+| Round reset | `0x2424c6`..`0x2424f0`: every objective unregistered (`0x15e130`) and deleted (`0xb8540`), then `0x2422d0` for each team with none | `delete` every objective, then spawn again |
+| Capture | the flag return `0x242660` with the capture flag clear: `0x242510` finds the carrier, `0x242e00` scores 1 through `SCORE_ADD` (`0x242e0e`, EAX 1) and posts the capture event | `score(p, flag_points)`, default 1, then `home` |
+| Return | `0x242660` ends in `OBJECTIVE_RETURN` (`0x242b41`) to the team's stand (`0x2421d0`), the same object | `reset_objective(o)` to where it was made |
+| Reset time | the variant's reset (`G+0x230`), never under 5 seconds (`0x24086b`); counted in whole seconds, `+0x114+2t` seconds left and `+0x126+2t` ticks of the second (`0x240a77`..`0x240ac5`); at 0 a flag not carried returns (`0x240b60`) | `o.away` counts ticks lying away from the stand; `max(reset_time, 5s)` returns it |
+| Leaving the world | `0x162b90` true returns the flag at once (`0x240b89`) | not reproduced: it lies until its reset |
+| Standing at the flag | `0x244300` true pauses the countdown (`0x240a6b`) and, after 4 seconds (`+0x138+2t`), posts an event | not reproduced |
+| Touch return | not read | `touch_return`: a team touching its own dropped flag, or an enemy's dropped bomb, returns it |
+
+## Oddball
+
+`content/core/rules/oddball.rules`:
+
+| Rule | Retail | Script |
+|---|---|---|
+| Spawn | the per-tick slot `0x2bcbb0` walks balls 0 to the variant's count (`G+0x230`) that have a spawn, and `0x2bc1f0` makes one whose record is gone: the globals tag's ball at its spawn flag (`0x2bc1b0`), registered with its number (`0x2bc26c`), an event, `0xa7870`; at most three spawns (`0x2bc2e0`) | `spawn_objective` at the spawn of each ball with none in play, one at a time; the ball takes its spawn's number once it is seen |
+| Scoring | while carried, the ball's byte (`[0x51ecc4]+0x18+n`) counts the ticks of a second; at 0 it is set to the ticks per second again, the ball's seconds held (`+0x1b+n`) go up and the carrier scores the setting's points (`0x15eaf0(0x17)`, `0x15b930`; `0x2bcaf7`..`0x2bcb42`); a drop keeps the byte | `b.held` counts the ball's ticks held, a drop keeps it, and each whole second scores 1 |
+| Reset | a ball not carried and away from its spawn (`0x2bd020`) counts idle ticks (`+0x1e+2n`) to 40 seconds of ticks (`0x2bc9d8`..`0x2bc9e4`); then, or at once when it leaves the world (`0x162b90`), the ball return `0x2bc340` (`0x2bcaca`) moves it through `OBJECTIVE_RETURN` | `b.idle` counts ticks lying after a pickup; at `reset_time`, default 40 seconds, `reset_objective(b)` |
+
+The scenarios are in `crates/formats/rules/tests/engines.rs` (the
+built-ins on the fake game) and the host's calls in
+`crates/extensions/game/src/rules/runtime/tests/hosted.rs`.
 
 ## Infection: a team switch
 

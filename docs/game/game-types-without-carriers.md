@@ -37,9 +37,9 @@ engine and settings. See [rules-variants.md](rules-variants.md#the-record-of-a-s
 | The HUD's objective parts and the scoreboard's labels | the replicated engine-globals entity is applied by each client's own engine slots after a type match (`0xa45e0`..`0xa4910`); events and the statborg need no engine; the HUD widget state (`0x13a050`) reads no engine; which widget shows which engine's state is not traced | **E**, partial, [the GT0 note](notes/2026-11-24-game-type-engine-reads.md) | HUD kit HUDs fed by script state ([hud-kit.md](hud-kit.md)); labels from `type`; **E first** for the widget map |
 | The post-game report | the statborg carries scores for every engine; the report's per-engine part is keyed on the record's engine index copied at game start (`0x195a40`, the build at `0x232d77`), and its per-engine stat rows are written only by engine code | **E**, [firefight.md](firefight.md), "The game engine underneath"; [the GT0 note](notes/2026-11-24-game-type-engine-reads.md) | the statborg as it is; labels from `type` |
 
-Firefight already works this way: it is a Slayer game whose rules the
-host makes ([firefight.md](firefight.md)), and its director is a rules
-script (`content/modes/rules/firefight.rules`). Siege is a script on Slayer that
+Firefight already works this way: its record starts on the script index
+and its rules are the host's ([firefight.md](firefight.md)), and its
+director is a rules script (`content/modes/rules/firefight.rules`). Siege is a script on Slayer that
 uses the map's own flags (`content/modes/rules/siege.rules`). This page makes the
 seven retail types the same.
 
@@ -109,8 +109,8 @@ deltas and keys. Guests apply a matching state to their trait queries.
 [Actor replication](ai-networking.md).
 
 The runtime admits a script independently of its header's retail template.
-The retail `reset_objective` implementation still needs the ball spawns in
-an active Oddball record.
+`reset_objective` returns an objective to where `spawn_objective` made it,
+through the objective return every engine shares, so it needs no carrier.
 
 ### Objectives belong to the script
 
@@ -123,7 +123,7 @@ flag stand now. What the port of each objective type needs:
 | Need | State |
 |---|---|
 | Zones from flag polygons, occupants, contest | built for Siege and the King and Territories ports (`tests/engines.rs`) on the fake game |
-| A carried objective: pick up, drop, the holder, return to its stand | built for CTF, Assault and Oddball (`ctf.rules`, `oddball.rules`): the object is a weapon item the player holds (`0x10ca80`), which the weapon system attaches and records in the registry the script reads (`o.carrier`); the engine's slots (`+0x5c`, `+0x60`) only add stat rows and events (**E**, [the GT0 note](notes/2026-11-24-game-type-engine-reads.md)). The script returns an object by removing it (`delete`) and making another at its stand (`spawn_objective`), and ignores the removed object (`gone`) while a registry record of it may remain. Oddball makes one ball at a time and gives each its spawn by its place in the label |
+| A carried objective: pick up, drop, the holder, return to its stand | built for CTF, Assault and Oddball (`ctf.rules`, `oddball.rules`): the object is a weapon item the player holds (`0x10ca80`), which the weapon system attaches and records in the registry the script reads (`o.carrier`); the engine's slots (`+0x5c`, `+0x60`) only add stat rows and events (**E**, [the GT0 note](notes/2026-11-24-game-type-engine-reads.md)). The script makes an object at its stand (`spawn_objective`), returns it there (`reset_objective`, the objective return the engines share) and deletes the last round's at a round's start (`delete`), as retail's round respawn does; the host's `on pickup` and `on drop` observe the registry's own pickup and drop ([rules-engine-host.md](rules-engine-host.md#objectives)) |
 | Holder traits (speed, no vehicle, the damage of a ball) | the host's trait answer, above |
 | The waypoint over an objective | a HUD kit world mark (`hud-kit-core/src/world.rs`) |
 
@@ -272,10 +272,13 @@ area zero, and the rest stays. Three kinds of record move:
 - A record that names its own type's built-in (the matchmaking CTF and
   Assault) maps the same way, so its type-area settings still reach the
   built-in.
-- Any other record that names a script (mode 2), on any retail index,
+- Any other record that names a script (mode 2), and every Firefight
+  record (mode 1, a Slayer record naming a wave set), on any retail index,
   takes index 6 with its block and common settings kept and its type area
-  dropped; no script writes a type-area setting. A Slayer record saved
-  before scripts that ride Slayer took the script index is one.
+  dropped; no script or director writes a type-area setting. A Slayer
+  record saved before scripts that ride Slayer took the script index is
+  one. A Firefight game's base HUD stays hidden: its score plate is the
+  Firefight HUD's (`rules::base_hud::on_script_index`).
 
 Siege has no retail type and no disc record. Its record is the script's own
 (`variants::portable::record_for`), made with team play, one life and no
@@ -291,11 +294,15 @@ common settings whole (`script_index.rs`,
 The lobby names a Game Setup list built with no rows on its log instead of
 showing it empty (`lobby_mode::rows_to_write`).
 
-A record with no script on a type with no built-in stays. A retail record
-whose type area holds a value the built-in's option cannot (a flag reset
-time over 300 seconds) is refused by name: it stays where it is, the reason
-is logged once per distinct reason, and the runtime's start refuses it as a
-blocked game (`Runtime::start`). The stored record keeps its bytes.
+A retail record whose block is not ours plays as one with no script. A
+retail record whose type area holds a value the built-in's option cannot (a
+flag reset time over 300 seconds), or whose block names an unknown mode, is
+refused by name: it moves onto the script index with its type area dropped,
+the reason is logged once per distinct reason, and the runtime's start
+blocks the game with it (`Runtime::start`). No retail engine's rule body
+runs in a multiplayer game, so the lift leaves them out
+(`rules::engine_object::RETAIL_RULE_BODIES`). The stored record keeps its
+bytes.
 
 Game Setup's Firefight row reads a plain Slayer record on the script index
 (`variants::portable::names_builtin_slayer`) as the plain record it was,
@@ -524,7 +531,7 @@ with tests, M under 2,500. Tests are headless on `rules::fake::FakeGame`.
 | GT1 (built) | **The header**: `type`, `points`, `uses`; `carrier`, `list` and `scoring carrier` refused; the IR header; `rules::types::TABLE`; every built-in rewritten; the option count per built-in | M | nothing | every file of `builtin/` compiles with a type; `carrier slayer` is an error naming `type`; an unknown type is refused by name; `tests/modes.rs` passes |
 | GT2 (built) | **Eligible scripts on index 6**. `record_for` moves scripts with the Slayer template and no type-area writes. Any script can set role traits through the VM and the trait query. | M | GT1, GT5, GE1 to GE4 | an eligible script retains its common settings and options with a zero type area. A Juggernaut script transfers its role on index 6, and role membership survives a snapshot and clears on quit and round end |
 | GT3 (built) | **Zones**: King of the Hill and Territories as scripts that own their hills and territories | M | GT2 | the two engines' core rules in `tests/engines.rs` pass with no carrier slot delivered. `koth.rules` owns its hills and takes the move time from `move_time`; `territories.rules` marks its own territories in play (`live`) and takes `in_play` and `contest_time`, with no `register_objective`. The tests run them with `carrier` on the script index, whose type area is zero |
-| GT4 (built) | **Carried objectives**: the flag, bomb and ball as script objects; CTF, Assault and Oddball | M | GT2, GT0 | a capture scores and the flag returns, by time and by touch; a bomb armed on the plate scores; time held scores; with no carrier slot delivered. `ctf.rules` and `oddball.rules` take the flag type, reset time, touch return, flag at home, arming time and ball count from script options, and return an object by `delete` and a new `spawn_objective` at its stand, so `reset_objective` is not called. The tests run them with `carrier` on the script index, whose type area is zero |
+| GT4 (built) | **Carried objectives**: the flag, bomb and ball as script objects; CTF, Assault and Oddball | M | GT2, GT0 | a capture scores and the flag returns, by time and by touch; a bomb armed on the plate scores; time held scores; with no carrier slot delivered. `ctf.rules` and `oddball.rules` take the flag type, reset time, touch return, flag at home, arming time and ball count from script options, and return an object to its stand with `reset_objective`. The tests run them with `carrier` on the script index, whose type area is zero |
 | GT5 (built) | **Filing and the start line**: variants filed by type; the host plays the type's line; clips of ours for our types | S | GT1, GT0 | each built-in lands in its type's row on an invented `goof` block; the round start posts the type's line on the fake game |
 | GT6 (built, but for the label on the game's own scoreboard and post-game, not traced) | **The display**: a HUD kit HUD per objective type, the `points` label on the scoreboard and post-game | M | GT3, GT4, GT0; PK11 of studio-redesign | each HUD compiles and shows its state from an invented script state; the label reaches the fake scoreboard |
 | GT7 (built) | **Retail records**: a no-script record of another engine starts as its type's built-in on index 6, type-area settings mapped | M | GT3, GT4, GT0 | each retail engine's invented record maps to a script record whose settings read back equal; the stored record's bytes are unchanged. `portable::script_record_of_retail` makes the record and `portable::retail_options` the options; the matchmaking `classic_ctf` and `assault` records map the same way |

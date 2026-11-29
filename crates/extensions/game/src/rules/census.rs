@@ -30,9 +30,11 @@ use forge_doc::{BlockKind, CENSUS_ENTRY_LIMIT, CENSUS_FLAG_LIMIT, FlagRow, Label
 
 /// The bit every labelled thing's handle carries.
 pub const HANDLE: u32 = 0x4000_0000;
-/// Engine indices whose objective records' `+4` is a game team (CTF and
-/// Assault); Oddball's holds a ball number, Territories' a territory.
-pub const TEAM_OBJECTIVES: &[i32] = &[1, 9];
+/// Engine indices whose objective records' `+4` is a game team: CTF and
+/// Assault, and the script index, whose objectives `spawn_objective`
+/// registers with their team (`super::objectives::spawn`, neutral 8 for
+/// none). Oddball's holds a ball number, Territories' a territory.
+pub const TEAM_OBJECTIVES: &[i32] = &[1, 9, ::rules::SCRIPT_INDEX as i32];
 
 /// The loaded scenario's rows, as a census reads them. No scenario reads
 /// as an empty map.

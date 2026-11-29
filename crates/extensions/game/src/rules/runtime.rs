@@ -128,6 +128,10 @@ pub const DELIVERED: &[Event] = &[
     // From the tick's `SimEvent::Damage` events (`Runtime::post_tick`,
     // `super::world::data::damage_inputs`).
     Event::Damage,
+    // From the objective registry's pickup and drop (`OBJECTIVE_PICKUP`,
+    // `OBJECTIVE_DROP`; `super::objectives`).
+    Event::Pickup,
+    Event::Drop,
 ];
 /// The read entries this runtime answers.
 pub const READS: &[u16] = &[
@@ -174,7 +178,10 @@ pub const ACTIONS: &[u16] = &[
     id::SET_LIVES,
     id::RESPAWN,
     id::ROLE_TRAITS,
+    // The objective registry and the object list (`super::objectives`).
+    id::SPAWN_OBJECTIVE,
     id::RESET_OBJECTIVE,
+    id::DELETE,
     id::HOVER,
     id::UNLOAD,
     id::BOT_GO,
@@ -345,9 +352,20 @@ pub enum Call {
     Respawn(u8),
     /// `role_traits`: the carrier's role given or taken (`super::roles`).
     RoleTraits { player: u8, on: bool },
-    /// `reset_objective`: the objective (a salted datum) returned
-    /// (`super::objectives`).
+    /// `reset_objective`: the objective (a salted datum) returned to where
+    /// `spawn_objective` made it (`super::objectives::reset`).
     ResetObjective(u32),
+    /// `spawn_objective`: an objective of the map's tag at `path` made at
+    /// `at` (none: the place could not be read) and registered with `team`
+    /// (`super::objectives::spawn`).
+    SpawnObjective {
+        path: String,
+        at: Option<[f32; 3]>,
+        team: Option<u8>,
+    },
+    /// `delete`: the object (a salted datum) unregistered when it is an
+    /// objective, then deleted (`super::objectives::delete`).
+    Delete(u32),
     Vehicle(super::world::vehicles::Action, Option<u32>),
     /// `bot_go`, `bot_hold`, `bot_follow`, `bot_attack` and `bot_free`: an
     /// outside order to the phantom in `player`'s seat, or `None` to free
@@ -411,6 +429,8 @@ impl Call {
             Call::RoleTraits { .. } => "role_traits",
             Call::Vehicle(action, _) => action.name(),
             Call::ResetObjective(_) => "reset_objective",
+            Call::SpawnObjective { .. } => "spawn_objective",
+            Call::Delete(_) => "delete",
             Call::BotOrder { order, .. } => match order {
                 Some(bots::brain::Order::Go(_)) => "bot_go",
                 Some(bots::brain::Order::Hold(..)) => "bot_hold",
@@ -474,16 +494,10 @@ pub fn unhostable_refusal(ir: &Ir) -> Option<String> {
     })
 }
 
-/// The retail ball return looks up a spawn in Oddball's engine globals.
-pub(super) fn record_refusal(ir: &Ir, engine: i32) -> Option<String> {
+/// A record whose engine index no game type has.
+pub(super) fn record_refusal(_ir: &Ir, engine: i32) -> Option<String> {
     if matches!(variants::GameType::from_engine(engine), variants::GameType::Other(_)) {
         return Some(format!("the record has unsupported engine index {engine}"));
-    }
-    if engine != variants::GameType::Oddball.engine()
-        && ir.handlers.iter().flat_map(|h| &h.code)
-            .any(|op| matches!(op, Op::Call { entry, .. } if *entry == id::RESET_OBJECTIVE))
-    {
-        return Some("reset_objective needs the active Oddball record's ball spawns".into());
     }
     None
 }
@@ -1045,9 +1059,16 @@ impl Runtime {
         self.errors.clear();
         self.bodies.clear();
         self.store.remove();
+        super::objectives::forget_made();
         if bots::guest::game_mode(m) != Some(MODE_MULTIPLAYER) {
             self.status = Status::Idle("not a multiplayer game");
             return "rules: idle: not a multiplayer game".into();
+        }
+        // A record the start's swap moved off its retail index but could
+        // not map (`super::record::move_onto_script_index`): no rules play,
+        // the game ends at its first tick.
+        if let Some(why) = super::record::take_unplayable() {
+            return self.unscripted(why);
         }
         let (Ok(Some(block)), Ok(Some(engine))) = (guest::block(m), guest::engine_index(m)) else {
             return self.refuse(None, "the active variant record could not be read".into());
@@ -1079,6 +1100,8 @@ impl Runtime {
                 return "rules: idle: an editing session's record runs no rules".into();
             }
             Mode::None => return self.unscripted(guest::unscripted(m, engine)),
+            // On the script index too (`super::record::move_onto_script_index`):
+            // its director is the Firefight feature's, and no retail rules run.
             Mode::Firefight => {
                 self.status = Status::Idle("the record names Firefight, which its own feature runs");
                 return "rules: idle: the record names Firefight".into();
@@ -1519,6 +1542,24 @@ impl Runtime {
     pub fn quit(&mut self, m: &dyn GuestMemory, player: u8) {
         self.run(m, |vm, g| {
             vm.fire(g, Input::Quit(player));
+        });
+    }
+
+    /// Player `player`'s unit took the objective `object`
+    /// (`OBJECTIVE_PICKUP`): `on pickup`, with its calls kept for the next
+    /// tick boundary.
+    pub fn pickup(&mut self, m: &dyn GuestMemory, player: u8, object: u32) {
+        self.run(m, |vm, g| {
+            vm.fire(g, Input::Pickup(player, object));
+        });
+    }
+
+    /// Player `player`'s unit let the objective `object` go
+    /// (`OBJECTIVE_DROP`, a drop, a death or the objective's unregistering):
+    /// `on drop`, with its calls kept for the next tick boundary.
+    pub fn drop_objective(&mut self, m: &dyn GuestMemory, player: u8, object: u32) {
+        self.run(m, |vm, g| {
+            vm.fire(g, Input::Drop(player, object));
         });
     }
 

@@ -24,7 +24,7 @@ index (`+0x44`):
 |---|---|
 | mode 2 | the blob whose SHA-256 starts with the record's 8-byte prefix: a compiled-in script (a port or an example of `rules::builtin`, compiled once at first use, `runtime::compiled_in`), else the game-variant store's (source `local`), else Live's by the full hash a store bundle names for the prefix (below); a System Link game takes a built-in or the store's, never Live's |
 | mode 0 | nothing on the script index (the Forge lobby's record); on any other index a named error: the start's swap moves every record of a type with a built-in onto the script index naming it (`rules::record::move_onto_script_index`), so this record could not, and the game is blocked and ends at its first tick (`Runtime::unscripted`) |
-| mode 1 | nothing: Firefight's own feature runs it |
+| mode 1 | nothing: the record is on the script index (the start's swap moves it), and Firefight's own feature runs its director |
 | any other | refused: "script mode `n` is unknown to this build" |
 
 **Fetching a blob.** A blob that is neither built in nor in the store
@@ -59,12 +59,12 @@ included. Last, a script is refused when it needs what this runtime does
 not do yet (`runtime::host_refusal`): an event other than `init`,
 `round_start`, `kill`, `quit`, `timer`, `tick`, `bounce`, `bounced`,
 `touchdown`, `launch`, `grounded`, `spawn`, `death`, `enter`, `leave`,
-`arrive` and `damage`; a read other than the scores,
+`arrive`, `damage`, `pickup` and `drop`; a read other than the scores,
 kills, deaths, `alive`, `team_of`, `lives`, `round_time_left`,
 `is_objective`, `carrier_of`, the label reads (`label_number`,
 `label_of`, `zone_id`, `object_team`), `inside`, `player_of`, `object_pos` and `object_vel`; an
 action other than `score`, `end_round`, `next_round`, `set_lives`, `respawn`,
-`role_traits`, `reset_objective`, the bot orders, the messages,
+`role_traits`, `spawn_objective`, `reset_objective`, `delete`, the bot orders, the messages,
 `sound_to`, `sound_to_team`, `sound_to_all`, `set_loadout`, `spawn_areas`, `spawn_near`, `set_body`, `show_area`, `hide_area`, `teleport`, `move_to` and `stop`; a variant field other than `team_play`, `score_limit`,
 `time_limit` and `lives`, whose record offsets are not traced; a
 `grant`; a script that calls `set_loadout` and names a weapon off the
@@ -304,18 +304,33 @@ read sees the team's body and the lobby, the scoreboard and the next
 game keep the player's choice. The spawn is the host's; clients get the
 unit. The evidence is in the same note.
 
-The objective set (`for each objectives`) and `o.carrier` (`carrier_of`)
-read the registry `E+0xc18`/`E+0xc1c` (`rules/objectives.rs`): each
-record's object, and the roster slot of the player carrying it.
-`reset_objective(o)` is Oddball's own ball return,
-`ODDBALL_BALL_RETURN` (`0x2bc340`), with the record's ball number in
-EAX: it drops the ball from its carrier and moves it to its spawn flag
-through the objective return the engines share (`OBJECTIVE_RETURN`,
-`0x15e360`). The ball keeps its datum, so the script's object variables
-stay with it. An object that is not registered, a ball number outside
-the variant's ball count (`G+0x230`) or a ball with no spawn flag is a
-refused call. The evidence is in
-[notes/2026-11-22-script-scoring-and-roles.md](../engine/notes/2026-11-22-script-scoring-and-roles.md).
+### Objectives
+
+The objective registry `E+0xc18`/`E+0xc1c` belongs to the shared
+game-engine code, not to one engine, so a script on the script index
+reads and fills it as a retail engine does (`rules/objectives.rs`). The
+weapon system attaches a carried objective and records its carrier;
+`o.team` reads a record's team on the script index as on CTF and Assault.
+
+| Entry or event | What the host makes | Refused |
+|---|---|---|
+| `for each objectives`, `o.carrier` | each record's object, and the roster slot of the player carrying it | |
+| `spawn_objective(tag, at, team)` | as the CTF flag spawn (`0x2422d0`, `0x242210`) and Oddball's ball spawn (`0x2bc1f0`): `placement_data_new(tag, -1, 0)` in the placement scratch block, the place at its `+0x1c`, `object_new`, `OBJECTIVE_REGISTER` (`0x15e050`) with the team (8, neutral, for `none`), and `SIM_ENROLL_OBJECT` (`0xa7870`). The tag is the map's by path (`world::map_tags`); the place is the labelled flag's (`scnr+0x118`) or the object's root position, read when the handler runs | a path the map lacks, a place with no position, `object_new`'s refusal, a full registry (8) |
+| `reset_objective(o)` | `OBJECTIVE_RETURN` (`0x15e360`, the return CTF's `0x242b41` and Oddball's `0x2bc361` end in), ESI the object, to where `spawn_objective` made it: it drops the object from its carrier and moves it there. The object keeps its datum, so the script's object variables stay with it | an object that is not registered; one this game's `spawn_objective` did not make |
+| `delete(o)` | an objective's `OBJECTIVE_UNREGISTER` (`0x15e130`, EAX), then `OBJECT_DELETE` (`0xb8540`), as the CTF round respawn does (`0x2424c6`); another object's `OBJECT_DELETE` | a labelled flag's handle; an object that is gone |
+| `on pickup(p, o)` | an observer before `OBJECTIVE_PICKUP` (`0x15e250`, the object and unit on the stack), the player the unit's `+0x13c` names | a unit no player drives tells nothing |
+| `on drop(p, o)` | an observer before `OBJECTIVE_DROP` (`0x15e460`, EDI the object, the unit on the stack): a drop, a carrier's death, an unregistering or a return | as `pickup` |
+
+The places `spawn_objective` made its objects at are kept on the game
+thread for the game (`objectives::made_at`) and forgotten at each start:
+a snapshot loaded into another process mid-game has none, and its
+`reset_objective` is refused by name. A handler's calls wait for the
+next tick boundary like every other: a spawned objective is in the
+registry from the tick after its handler ran. The registry's routines
+and the CTF and Oddball spawns are in
+[notes/2026-11-22-script-scoring-and-roles.md](../engine/notes/2026-11-22-script-scoring-and-roles.md);
+the retail rules the built-in scripts follow are in
+[rules-engine-modes.md](rules-engine-modes.md#capture-the-flag-and-assault).
 
 ### The match seed
 
@@ -353,16 +368,21 @@ hooks none of the carriers' routines (`SLAYER_KILL`, `JUGGERNAUT_KILL`,
 `JUGGERNAUT_TICK`, `SCORE_ADD`); the boot registration test
 `the_rules_runtime_hooks_no_retail_scoring_site` holds it to that.
 
-At each multiplayer start every record that names a script, and every
-record with no script on a type that has a built-in, starts on the script
-index (`rules::record::move_onto_script_index`, a `before` of
+At each multiplayer start every record that names a script or a
+Firefight wave set, and every record with no script on a type that has a
+built-in, starts on the script index (`rules::record::move_onto_script_index`, a `before` of
 `GAME_ACTIVATE` on every machine; `variants::record::onto_script_index`
 and `variants::portable::script_record_of_retail`). The record the game is
 about to copy changes in memory only: its index becomes 6, its type area is
 zeroed (a record with no script has it mapped into the built-in's options
 first) and its block names the script; the stored record is not
-rewritten. A record that cannot map stays on its retail engine, whose
-routines then run and score; the reason is logged once.
+rewritten. A record on a retail index that cannot play (a type-area
+value its built-in's option lacks, a script mode this build does not know)
+moves onto the script index too, with its type area dropped, and the start
+blocks the game with the reason (`record::take_unplayable`,
+`Runtime::unscripted`); the reason is logged once. No multiplayer game runs
+a retail engine's rules, and the lift leaves their bodies out
+(`rules::engine_object::RETAIL_RULE_BODIES`).
 
 `role_traits` gives and takes the Juggernaut role through the engine's
 setter on a Juggernaut record. A player who leaves loses the role bit
@@ -407,8 +427,12 @@ Live client and on System Link, a Live variant's script fetched by its
 full hash and run, each fetch failure refused by name, the carrier's
 scoring answered only once a running script's authority is known (and
 never on a guest or for a refused script), `role_traits` making the
-trait-query answer for the current holder and the native role setter's call on Juggernaut, `reset_objective` making Oddball's ball
-return with each refusal named, and the objective set and its carriers
+trait-query answer for the current holder and the native role setter's call on Juggernaut, `reset_objective` making the shared objective return to the
+place its spawn kept and refusing an objective it did not make,
+`spawn_objective` making, placing, registering and enrolling an
+objective (and refused when the registry does not take it), `delete`
+unregistering an objective first and refusing a placement, `on pickup`
+and `on drop` reaching the script, and the objective set and its carriers
 read from the registry; the built-in Juggernaut (`round_start_and_quit`)
 running for a record with no mode, dealing the role at the start and at
 each later round's reset, keeping it on another player's quit and

@@ -15,22 +15,29 @@
 // Both: touch return, the reset timer for a dropped flag or bomb, carrier
 // traits.
 //
-// The script owns its flags and bombs: it makes them at their stands, and
-// returns one by removing it and making another at the stand, so no retail
-// objective return runs (`reset_objective` is the Oddball engine's own).
-// The record's type area is zero on the script index, so the flag type, the
-// reset time, touch return, the flag at home and the arming time are script
-// options. The weapon system attaches a carried item and keeps the
-// objective registry (`o.carrier`, `is_objective`); no engine slot runs.
-// Entries a host cannot make yet (`verify::unhostable`):
-//   spawn_objective  traced (the flag spawn 0x2422d0)
+// The script owns its flags and bombs: it makes them at their stands
+// (`spawn_objective`, retail's flag spawn 0x2422d0) and returns one to its
+// stand (`reset_objective`, the objective return 0x15e360 that retail's
+// flag return 0x242660 ends in) after a capture, a touch or the reset time,
+// so the object keeps its datum. A round's start deletes the last round's
+// and makes them again, as the round respawn 0x2424c6 does. The record's
+// type area is zero on the script index, so the flag type, the reset time,
+// touch return, the flag at home and the arming time are script options.
+// The weapon system attaches a carried item and keeps the objective
+// registry (`o.carrier`, `is_objective`); no engine slot runs. The retail
+// rules it follows are in docs/game/rules-engine-modes.md, "Capture the
+// Flag and Assault".
+// Entries a host cannot make yet (`verify::unhostable`): none.
 // Not reproduced: sudden death (holding the time limit is not in the API);
 // the CTF and Assault globals (`[0x51ec80]`: per-team state bits `+0x170`,
 // timers `+0x1a0`, the defending team `+0x1f4`) are not written; a team's
 // second return point is not used (every enemy plate arms a bomb); a bomb
 // scores when armed, not when it detonates; retail takes the flag and bomb
 // tags from the globals tag's multiplayer block, this script names the
-// paths; touching is read from the pickup event.
+// paths; touching is read from the pickup event; a flag that leaves the
+// world (0x162b90 returns it at once, 0x240b89) lies until its reset; the
+// reset timer's pause while a player stands at the flag (0x244300) is not
+// read.
 
 requires hud.widgets, hud.waypoints
 
@@ -58,14 +65,16 @@ requires objects.delete
 
 option flag_points: int 1..5 = 1 "Capture points" "Points for a capture or an armed bomb"
 option flag_type: int 0..2 = 0 "Flag type" "1 plays one flag or bomb, with one side defending each round; any other value, one for each team"
-option reset_time: time 0s..300s = 30s "Reset time" "How long a dropped flag or bomb lies before it returns; 0 never returns it"
+option reset_time: time 0s..300s = 30s "Reset time" "How long a dropped flag or bomb lies before it returns; at least 5 seconds"
 option touch_return: bool = false "Touch return" "A team touching its own dropped flag, or an enemy's dropped bomb, returns it"
 option flag_at_home: bool = false "Flag at home to score" "A capture needs the team's own flag at its stand"
 option arm_time: time 0s..15s = 5s "Arming time" "How long a bomb is armed on the plate before it scores"
 
 team var at_home: bool = true
-// A returned flag's old object may stay in the registry until the game
-// sweeps it; the script ignores it from then on.
+// Retail's reset is never shorter than 5 seconds (0x24086b).
+const shortest_reset = 5s
+// The last round's flag or bomb, deleted at the round's start: the
+// registry lists it until the boundary makes the delete.
 object var gone: bool = false
 object var moved: bool = false
 object var away: time = 0t
@@ -127,29 +136,14 @@ fn announce_scored() {
 }
 
 // Back to its stand: by touch, by the reset timer, or after a score. The
-// object goes and a new one is made at the stand, for its team (a
-// neutral bomb's stand is the neutral spawn).
+// objective return drops it from its carrier and moves it to where it was
+// made (0x242b41).
 fn home(o: object) {
-    let bomb = assault == 1
-    let owner = o.team
-    o.gone = true
     o.moved = false
     o.away = 0t
     o.arm = 0t
-    delete(o)
-    if let t = owner {
-        t.at_home = true
-        if bomb {
-            if let s = bomb_spawn[t] { spawn_objective("objects/weapons/multiplayer/assault_bomb/assault_bomb", s, t) }
-        } else {
-            if let s = flag_spawn[t] { spawn_objective("objects/weapons/multiplayer/flag/flag", s, t) }
-        }
-    } else {
-        let neutral = first(bomb_spawn s where s.team == none)
-        if bomb and neutral != none {
-            spawn_objective("objects/weapons/multiplayer/assault_bomb/assault_bomb", neutral, none)
-        }
-    }
+    if let t = o.team { t.at_home = true }
+    reset_objective(o)
 }
 
 on round_start {
@@ -198,7 +192,9 @@ on pickup(p, o) {
 on drop(p, o) {
     if is_objective(o) and not o.gone {
         role_traits(p, false)
-        announce_dropped()
+        // A capture's return takes the flag from its carrier too: that is
+        // no drop to announce (`home` has set it unmoved).
+        if o.moved { announce_dropped() }
     }
 }
 
@@ -227,9 +223,9 @@ on tick {
         }
         let p = o.carrier
         if p == none {
-            if o.moved and reset_time > 0t {
+            if o.moved {
                 o.away = o.away + 1t
-                if o.away >= reset_time { home(o) }
+                if o.away >= max(reset_time, shortest_reset) { home(o) }
             }
         } else if not bomb {
             let mine = p.team

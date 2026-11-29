@@ -45,7 +45,8 @@ pub fn set_scratch(at: u32) {
     SCRATCH.store(at, Ordering::SeqCst);
 }
 
-fn scratch() -> Option<u32> {
+/// The guest block the placement is built in, once the feature set it.
+pub(crate) fn scratch() -> Option<u32> {
     Some(SCRATCH.load(Ordering::SeqCst)).filter(|&a| a != 0)
 }
 

@@ -21,6 +21,10 @@
 //!   reset runs inside `GAME_ACTIVATE`, and [`Runtime::start`] delivers it.
 //! - `ENGINE_PLAYER_LEFT`, an observer before: `on quit` with the player
 //!   in ESI, already off the roster ([`Runtime::quit`]).
+//! - `OBJECTIVE_PICKUP` and `OBJECTIVE_DROP`, observers before: `on
+//!   pickup` and `on drop` with the player whose unit takes or lets go of
+//!   the objective ([`Runtime::pickup`], [`Runtime::drop_objective`]); a
+//!   unit no player drives tells nothing.
 //! - `GAME_TICK`, an observer after: timers and `on tick`
 //!   ([`Runtime::post_tick`]).
 //! - `GAME_END`, an observer after: the record is removed.
@@ -377,6 +381,40 @@ impl hooks::Feature for Rules {
                 let mem = o.guest();
                 let m: &dyn GuestMemory = &*mem;
                 s.lock().round_start(m);
+            },
+        );
+        // An objective taken and let go: the registry's own routines, which
+        // the weapon system calls on every index (`super::objectives`).
+        let s = Arc::clone(&self.shared);
+        b.raw().observe_before(
+            &guest_layout::points::OBJECTIVE_PICKUP,
+            "rules: on pickup",
+            move |o| {
+                let esp = o.cpu.esp;
+                let mem = o.guest();
+                let m: &dyn GuestMemory = &*mem;
+                let (Ok(object), Ok(unit)) = (m.u32(esp.wrapping_add(4)), m.u32(esp.wrapping_add(8))) else {
+                    return;
+                };
+                if let Some(player) = super::objectives::player_of_unit(m, unit) {
+                    s.lock().pickup(m, player, object);
+                }
+            },
+        );
+        let s = Arc::clone(&self.shared);
+        b.raw().observe_before(
+            &guest_layout::points::OBJECTIVE_DROP,
+            "rules: on drop",
+            move |o| {
+                let (object, esp) = (o.cpu.edi, o.cpu.esp);
+                let mem = o.guest();
+                let m: &dyn GuestMemory = &*mem;
+                let Ok(unit) = m.u32(esp.wrapping_add(4)) else {
+                    return;
+                };
+                if let Some(player) = super::objectives::player_of_unit(m, unit) {
+                    s.lock().drop_objective(m, player, object);
+                }
             },
         );
         let s = Arc::clone(&self.shared);

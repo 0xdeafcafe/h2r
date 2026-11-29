@@ -892,8 +892,10 @@ pub fn unit_of(slot: u8) -> u32 {
 
 /// What the fake game does about the calls made since `from`:
 /// `spawn_objective` makes an objective (ids from [`SPAWNED_BASE`]) with
-/// its team, and `reset_objective` takes one from its carrier.
-fn world(g: &mut FakeGame, from: usize) {
+/// its team, `reset_objective` takes one from its carrier, and `delete`
+/// takes one out of the registry. `h2 rules run` makes them too
+/// (`scenario::run`).
+pub(crate) fn world(g: &mut FakeGame, from: usize) {
     for i in from..g.calls.len() {
         let spawned = match (g.calls[i].0, g.calls[i].1.as_slice()) {
             ("spawn_objective", args) => Some(match args.get(2) {
@@ -907,10 +909,22 @@ fn world(g: &mut FakeGame, from: usize) {
                 }
                 None
             }
+            // A deleted objective leaves the registry, as the host's
+            // unregistering does.
+            ("delete", [Arg::Object(Some(o)), ..]) => {
+                let o = *o;
+                g.objectives.remove(&o);
+                g.object_teams.remove(&o);
+                None
+            }
             _ => None,
         };
         if let Some(team) = spawned {
-            let mut id = SPAWNED_BASE + g.objectives.len() as u32;
+            // By the spawns made before it in the run, so a deleted
+            // objective's id (and the script's variables on it) is never
+            // another's.
+            let made = g.calls[..i].iter().filter(|(name, _)| *name == "spawn_objective").count();
+            let mut id = SPAWNED_BASE + made as u32;
             while g.objectives.contains_key(&id) {
                 id += 1;
             }

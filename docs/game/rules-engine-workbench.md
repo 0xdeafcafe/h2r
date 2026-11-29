@@ -104,11 +104,11 @@ Game Types**. The layout, its states and its copy are described in
   clears its carrier, and a kill, death or quit takes the player out of
   every zone and drops what they carried. A labelled object may name
   its `team` (`ScenarioLabel::team`), which `o.team` reads. After each
-  tick the Runner makes the objectives the script asked for:
-  `spawn_objective` makes one numbered from `SPAWNED_BASE` (0x4000) with
-  its team, and `reset_objective` clears its carrier; `h2 rules run`
-  does not, so a scenario whose script spawns objectives plays in full
-  only through the workbench. The limits a scenario's `variant` sets
+  tick the Runner, and `h2 rules run` (`scenario::run`), make the
+  objectives the script asked for (`workbench::world`):
+  `spawn_objective` makes one numbered from `SPAWNED_BASE` (0x4000, then
+  one up for each spawn of the run) with its team, `reset_objective`
+  clears its carrier, and `delete` takes it out of the registry. The limits a scenario's `variant` sets
   end the run: `score_limit` (a player's score, or a team's sum with
   `team_play`) and `time_limit` in seconds; the trace's `limit` says
   which. A limit the scenario leaves to the stock record ends

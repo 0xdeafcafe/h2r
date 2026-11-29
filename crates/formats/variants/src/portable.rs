@@ -873,8 +873,10 @@ pub fn retail_options(ir: &rules::Ir, v: &GameVariant) -> Result<u32, PortableEr
 /// The index-6 record a retail record with no script starts as: the
 /// built-in script of its type, with the common settings and extras kept,
 /// the type area mapped into the script's options ([`retail_options`]) and
-/// then zero. `None` for a record that names a script or has an ignored
-/// block, and for the script index and an engine with no built-in. Slayer
+/// then zero. A block that is not ours ([`Block::Ignored`]) is a record
+/// with no script, as the game plays it (`Ext::in_effect`), and the index-6
+/// record carries the default block. `None` for a record that names a
+/// script, and for the script index and an engine with no built-in. Slayer
 /// maps as every other type does: its type area has no setting a script
 /// option reads, so the built-in plays its default options.
 /// `v` is not changed: the stored record and the wire keep its bytes
@@ -885,9 +887,9 @@ pub fn script_record_of_retail(v: &GameVariant) -> Result<Option<GameVariant>, P
         return Ok(None);
     }
     let mut e = match v.ext_state() {
-        Block::None => ext::Ext::in_effect(v.ext_block()),
+        Block::None | Block::Ignored(_) => ext::Ext::default(),
         Block::Ext(e) if e.script.mode == Mode::None => e,
-        _ => return Ok(None),
+        Block::Ext(_) => return Ok(None),
     };
     let Some(src) = u8::try_from(ty.engine()).ok().and_then(rules::builtin::builtin) else {
         return Ok(None);

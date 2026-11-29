@@ -809,13 +809,15 @@ pub fn clean_up(raw: &mut [u8; RECORD_SIZE]) -> CleanUp {
     CleanUp::ResetAsSlayer
 }
 
-/// Moves a record that names a script (mode 2) off a retail index onto the
-/// script index, in place; whether it moved. A retail engine's own rules
-/// would otherwise score beside the script, and the script index's object
-/// has none. Slayer's records saved before scripts that ride Slayer took
-/// the script index are the common case; a script on CTF, Oddball, King of
+/// Moves a record that names a script (mode 2) or a Firefight wave set
+/// (mode 1) off a retail index onto the script index, in place; whether it
+/// moved. A retail engine's own rules would otherwise score beside the
+/// script or the director, and the script index's object has none.
+/// Slayer's records saved before scripts that ride Slayer took the script
+/// index are the common case, and every Firefight record is a Slayer
+/// record ([`GameVariant::firefight`]); a script on CTF, Oddball, King of
 /// the Hill, Juggernaut, Territories or Assault moves the same way. No
-/// script writes a type-area setting, so the area is dropped.
+/// script or director writes a type-area setting, so the area is dropped.
 ///
 /// The index and the type area change; every common setting, the name and
 /// the block stay. A record with no script, whose block is ignored, or
@@ -829,7 +831,7 @@ pub fn onto_script_index(raw: &mut [u8; RECORD_SIZE]) -> bool {
     }
     let block: [u8; LEN] = raw[AT..AT + LEN].try_into().unwrap();
     match Ext::decode(&block) {
-        Block::Ext(e) if e.script.mode == Mode::Rules => {}
+        Block::Ext(e) if matches!(e.script.mode, Mode::Rules | Mode::Firefight) => {}
         _ => return false,
     }
     raw[ENGINE_AT..ENGINE_AT + 4].copy_from_slice(&SCRIPT_INDEX.to_le_bytes());
@@ -1418,6 +1420,21 @@ mod tests {
             assert!(b[TYPE_AREA].iter().all(|&x| x == 0), "{ty:?}");
             assert_eq!(&b[0x4c..0xe0], &was[0x4c..0xe0], "{ty:?}: the common settings stay");
         }
+    }
+
+    #[test]
+    fn a_firefight_record_moves_onto_the_script_index_with_its_wave_set() {
+        let was = GameVariant::firefight("Firefight", 2, [9; 8]).unwrap().to_bytes();
+        let mut b = was;
+        assert!(onto_script_index(&mut b));
+        let v = GameVariant::from_bytes(&b).unwrap();
+        assert_eq!(v.game_type(), GameType::Script);
+        assert!(check(&v).is_empty(), "{:?}", check(&v));
+        let script = v.ext().script;
+        assert_eq!((script.mode, script.prefix), (crate::ext::Mode::Firefight, [9; 8]));
+        assert_eq!(v.team_play(), GameVariant::from_bytes(&was).unwrap().team_play());
+        assert_eq!(&b[0x4c..0xe0], &was[0x4c..0xe0], "the common settings stay");
+        assert!(!onto_script_index(&mut b));
     }
 
     #[test]

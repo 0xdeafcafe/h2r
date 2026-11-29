@@ -59,6 +59,54 @@ pub const OVERRIDES: [(u32, u32); 4] = [
     (0x78, 0x002e_d7f0),
 ];
 
+/// The retail engines' own rule bodies: the slots of the six retail
+/// vtables (docs/engine/notes/2026-11-21-engine-vtables.md, "Layout") that
+/// hold a body of one engine, dispatched only while a game runs on that
+/// engine's index, and Slayer's four [`OVERRIDES`]. Every multiplayer
+/// record starts on the script index (`super::record::move_onto_script_index`,
+/// a record that cannot play blocked by name there), whose object holds
+/// none of them, so nothing runs one: [`register`] declares each with
+/// `replaces_guest_at`, the lift leaves it and what only it reaches out
+/// (docs/lifter/lift-pruning.md, "The replaced list"), and a call that
+/// arrives stops by name.
+///
+/// Not here: the bodies the script index's object keeps (Slayer's `+0x00`,
+/// `+0x04`, `+0x98`, `+0x9c` and the shared ones), each engine's `+0x00`
+/// code and `+0x9c` entity type (the replication reads them), the trait
+/// queries at `+0x8c` (`super::roles` hooks them), and the bodies no slot
+/// map names yet (`+0x04` of the other engines).
+pub const RETAIL_RULE_BODIES: &[(u32, &str)] = &[
+    // Slayer (vtable 0x45c6d8): player added, machine joined, the player
+    // walk, the kill scoring.
+    (0x002b_bf70, "slayer_player_added"),
+    (0x002b_bfa0, "slayer_player_joined"),
+    (0x002b_c110, "slayer_player_walk"),
+    (0x002b_c000, "SLAYER_KILL"),
+    // CTF and Assault (0x459d18): the per-player update (captures), the
+    // tick, the kill events, the kill value, the state step.
+    (0x0024_03b0, "ctf_player_update"),
+    (0x0024_0d70, "CTF_TICK"),
+    (0x0024_0ee0, "ctf_kill"),
+    (0x0024_0f90, "ctf_kill_value"),
+    (0x0024_1fc0, "ctf_state"),
+    // Oddball (0x45c7a8).
+    (0x002b_c920, "oddball_player_update"),
+    (0x002b_cbb0, "ODDBALL_TICK"),
+    (0x002b_cc10, "oddball_kill"),
+    // King of the Hill (0x45c878).
+    (0x002b_d2c0, "koth_player_update"),
+    (0x002b_d680, "KOTH_TICK"),
+    (0x002b_da60, "koth_kill"),
+    // Juggernaut (0x453d38): the per-player update, the tick, the kill
+    // scoring, the enemy test.
+    (0x0019_2420, "juggernaut_player_update"),
+    (0x0019_2530, "JUGGERNAUT_TICK"),
+    (0x0019_22a0, "JUGGERNAUT_KILL"),
+    (0x0019_2670, "juggernaut_enemies"),
+    // Territories (0x45c948): the tick, which tail-jumps to its scoring.
+    (0x002c_0230, "TERRITORIES_TICK"),
+];
+
 /// The table entry the object goes in.
 pub fn table_slot() -> u32 {
     points::ENGINE_TABLE.base + 4 * u32::from(::rules::SCRIPT_INDEX)
@@ -153,9 +201,13 @@ pub fn slayer_case(d: &runtime::Dispatch) -> Option<TransferAbi> {
         .then(|| TransferAbi::jump(SPAWN_TYPE_MASK_SLAYER))
 }
 
-/// The hooks: the object at each game start, and the spawn gather's jump.
+/// The hooks: the object at each game start, and the spawn gather's jump;
+/// and the retail rule bodies the lift leaves out ([`RETAIL_RULE_BODIES`]).
 pub fn register(b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {
     use hooks::Flow;
+    for &(addr, name) in RETAIL_RULE_BODIES {
+        b.replaces_guest_at(addr, name);
+    }
     let object = b.guest_alloc(OBJECT_LEN, ::runtime::guest::Permissions::RW)?;
     b.raw()
         .before(
@@ -207,6 +259,31 @@ pub fn register(b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {
 mod tests {
     use super::*;
     use guest_layout::testing::FakeGuest;
+
+    /// The bodies Slayer's vtable holds that the object keeps, and the
+    /// shared bodies of the overrides (the vtable note's "Layout").
+    const KEPT: &[u32] = &[
+        0x0009_bec0, 0x002b_bf50, 0x002b_cc80, 0x0009_9810, 0x0007_2c70, 0x0024_dc50, 0x002e_d7f0,
+        0x0017_5f40, 0x000a_45d0, 0x000a_5750, 0x0024_dc40, 0x0024_dd50, 0x0024_dd40, 0x0024_dd70,
+        0x0024_dd90, 0x0024_dda0,
+    ];
+
+    #[test]
+    fn the_retail_rule_bodies_are_none_the_object_keeps() {
+        for &(addr, name) in RETAIL_RULE_BODIES {
+            assert!(!KEPT.contains(&addr), "{name} {addr:#x}");
+            assert!(!OVERRIDES.iter().any(|&(_, body)| body == addr), "{name} {addr:#x}");
+        }
+        // Slayer's own rule slots are what the overrides replace.
+        for (offset, name) in [(0x14, "slayer_player_added"), (0x18, "slayer_player_joined"), (0x24, "slayer_player_walk"), (0x78, "SLAYER_KILL")] {
+            assert!(OVERRIDES.iter().any(|&(o, _)| o == offset), "{name}");
+            assert!(RETAIL_RULE_BODIES.iter().any(|&(_, n)| n == name), "{name}");
+        }
+        // The named points are the bodies they name.
+        for p in [&points::SLAYER_KILL, &points::JUGGERNAUT_KILL, &points::JUGGERNAUT_TICK, &points::CTF_TICK, &points::ODDBALL_TICK, &points::KOTH_TICK, &points::TERRITORIES_TICK] {
+            assert!(RETAIL_RULE_BODIES.contains(&(p.base, p.name)), "{}", p.name);
+        }
+    }
 
     const OBJECT: u32 = 0x2000_0000;
 

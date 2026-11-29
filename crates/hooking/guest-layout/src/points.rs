@@ -1178,6 +1178,28 @@ points! { ALL;
     /// floats) with the default orientation, and clears its `+0x14c` and
     /// `+0x150`. No engine, nothing.
     OBJECTIVE_RETURN @ 0x0015_e360: [fn(object: esi, position: stack 0) ret 4], Optional; "docs/engine/notes/2026-11-22-script-scoring-and-roles.md";
+    /// Registers an objective object with a team (a ball's number in
+    /// Oddball): with an engine and fewer than 8 records it sets the
+    /// object's `+0x16c` bit 6, writes the team to `+0x17e`, appends the
+    /// record `E+0xc1c` (object, team, -1, -1), calls the engine's slot
+    /// `+0x54` and, for an object already held, [`OBJECTIVE_PICKUP`]. It
+    /// does not look for the object among the records. The CTF flag spawn
+    /// (`0x2423d9`) and Oddball's ball spawn (`0x2bc26c`) call it.
+    OBJECTIVE_REGISTER @ 0x0015_e050: [fn(object: stack 0, team: stack 1) ret 8], Optional; "docs/engine/notes/2026-11-22-script-scoring-and-roles.md";
+    /// Unregisters the objective in EAX: [`OBJECTIVE_DROP`] when its record
+    /// has a carrier, the engine's slot `+0x58`, the object's bit 6 and
+    /// `+0x17e` cleared, the record removed. An object with no record
+    /// reads through a null record (`0x15e18b`): callers check first. The
+    /// CTF round respawn (`0x2424c6`) calls it before deleting each flag.
+    OBJECTIVE_UNREGISTER @ 0x0015_e130: [fn(object: eax) ret 0], Optional; "docs/engine/notes/2026-11-22-script-scoring-and-roles.md";
+    /// An objective picked up: the record of `object` takes the unit and
+    /// the unit's player (`unit+0x13c`), the object's `+0x16c` bit 7 is
+    /// set, and the engine's slot `+0x5c` is called with both.
+    OBJECTIVE_PICKUP @ 0x0015_e250: [fn(object: stack 0, unit: stack 1) ret 8], Optional; "docs/engine/notes/2026-11-22-script-scoring-and-roles.md";
+    /// An objective dropped: the record of `object` (EDI) loses its unit
+    /// and player, the object's bit 7 clears, and the engine's slot `+0x60`
+    /// is called with the object and the unit that held it.
+    OBJECTIVE_DROP @ 0x0015_e460: [fn(object: edi, unit: stack 0) ret 4], Optional; "docs/engine/notes/2026-11-22-script-scoring-and-roles.md";
     /// One weapon barrel fires: stdcall `(weapon object datum, barrel
     /// index)`. One call is one shot (likely).
     WEAPON_FIRE @ 0x0010_4150: [fn(weapon: stack 0, barrel: stack 1) ret 8], Optional; "docs/live/live-gamestate.md";
@@ -2993,6 +3015,12 @@ mod tests {
                 ..
             }
         ));
+        // The objective registry's routines a script's objectives reach.
+        assert_eq!(OBJECTIVE_UNREGISTER.sig.arg("object"), Some(Loc::Eax));
+        assert_eq!(OBJECTIVE_DROP.sig.arg("object"), Some(Loc::Edi));
+        for (p, pop) in [(&OBJECTIVE_REGISTER, 8), (&OBJECTIVE_UNREGISTER, 0), (&OBJECTIVE_PICKUP, 8), (&OBJECTIVE_DROP, 4)] {
+            assert!(matches!(p.sig, Sig::Fn { ret: None, pop: q, .. } if q == pop), "{}", p.name);
+        }
         assert_eq!(by_base(0x0013_7fe0).map(|p| p.name), Some("GAME_TICK"));
     }
 }

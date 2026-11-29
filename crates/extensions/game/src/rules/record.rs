@@ -24,9 +24,10 @@
 //!   under Slayer's content category (`variants::record::content_category`)
 //!   on a save or a list add; the game's body would jump through a zero
 //!   entry. Any other record goes to the game's body.
-//! - `GAME_ACTIVATE`, a `before` in the last class: the record about to
-//!   start moves onto the script index when it would play beside or in
-//!   place of a script ([`move_onto_script_index`]).
+//! - `GAME_ACTIVATE`, a `before` in the last class: every multiplayer
+//!   record about to start on a retail index moves onto the script index
+//!   ([`move_onto_script_index`]); no retail rule body runs, and the lift
+//!   leaves them out (`super::engine_object::RETAIL_RULE_BODIES`).
 //!
 //! The differential test against the lifted original is
 //! `crates/rewrites/engine/tests/variant_record_differential.rs`.
@@ -161,9 +162,47 @@ pub enum Swap {
     Stayed,
     /// The record moved onto the script index.
     Moved,
-    /// A retail record that cannot map onto its built-in's options (a
-    /// value the option's range lacks); it stays as it is.
+    /// A retail record that cannot play: one that cannot map onto its
+    /// built-in's options (a value the option's range lacks), or one whose
+    /// block names a mode this build does not know. It moves onto the
+    /// script index with its type area dropped, and the runtime's start
+    /// blocks the game with the reason ([`take_unplayable`]): no retail
+    /// rules run.
     Refused(String),
+}
+
+thread_local! {
+    /// The reason the record of the game starting on this thread cannot
+    /// play, from [`move_onto_script_index`] to the runtime's start
+    /// (`runtime::Runtime::start`). Both run on the game's thread at
+    /// `GAME_ACTIVATE`.
+    static UNPLAYABLE: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+
+/// The reason the last record [`move_onto_script_index`] moved cannot
+/// play, once.
+pub fn take_unplayable() -> Option<String> {
+    UNPLAYABLE.with(|u| u.borrow_mut().take())
+}
+
+/// Whether `engine` is a retail game type's index.
+fn retail_index(engine: i32) -> bool {
+    matches!(engine, 1..=4 | 7..=9)
+}
+
+/// Puts `raw` on the script index with its type area dropped and keeps
+/// `why` for the runtime's start.
+fn unplayable(
+    m: &mut dyn GuestMemory,
+    at: u32,
+    mut raw: [u8; RECORD_SIZE],
+    why: String,
+) -> Result<Swap, guest_layout::MemFault> {
+    raw[record::ENGINE_AT..record::ENGINE_AT + 4].copy_from_slice(&record::SCRIPT_INDEX.to_le_bytes());
+    raw[record::TYPE_AREA].fill(0);
+    m.write(at, &raw)?;
+    UNPLAYABLE.with(|u| *u.borrow_mut() = Some(why.clone()));
+    Ok(Swap::Refused(why))
 }
 
 /// The index-6 record of a record that names its type's own built-in
@@ -206,9 +245,13 @@ fn builtin_record(raw: &[u8; RECORD_SIZE]) -> Result<Option<variants::GameVarian
 ///   by the runtime's start, which ends the game
 ///   (`runtime::Runtime::start`);
 /// - a record that names its own type's built-in maps the same way;
-/// - any other record that names a script, on any retail index, takes the
+/// - any other record that names a script, and every Firefight record
+///   (a Slayer record naming a wave set), on any retail index, takes the
 ///   script index with its type area dropped
-///   ([`record::onto_script_index`]).
+///   ([`record::onto_script_index`]);
+/// - any other record on a retail index is [`Swap::Refused`]: it takes the
+///   script index too, and the runtime's start blocks the game by name.
+///   No multiplayer game runs a retail engine's rules.
 ///
 /// Every machine does it from the record it was given, so each starts the
 /// same engine. Only the copy in the options changes; the stored record
@@ -220,6 +263,7 @@ pub fn move_onto_script_index(
     if m.u32(options)? != MODE_MULTIPLAYER {
         return Ok(Swap::Stayed);
     }
+    UNPLAYABLE.with(|u| u.borrow_mut().take());
     let at = options.wrapping_add(crate::variant_ext::OPTIONS_VARIANT);
     let mut raw = [0u8; RECORD_SIZE];
     m.read(at, &mut raw)?;
@@ -251,10 +295,17 @@ pub fn move_onto_script_index(
         Ok(Some(out)) => raw = out.to_bytes(),
         Ok(None) => {
             if !record::onto_script_index(&mut raw) {
-                return Ok(Swap::Stayed);
+                if !retail_index(source.game_type().engine()) {
+                    return Ok(Swap::Stayed);
+                }
+                let why = match source.ext().script.mode {
+                    variants::ext::Mode::Unknown(n) => format!("the record's script mode {n} is unknown to this build"),
+                    _ => format!("the {:?} record has no script this build plays", source.game_type()),
+                };
+                return unplayable(m, at, raw, why);
             }
         }
-        Err(why) => return Ok(Swap::Refused(why)),
+        Err(why) => return unplayable(m, at, raw, why),
     }
     m.write(at, &raw)?;
     Ok(Swap::Moved)
@@ -267,7 +318,7 @@ fn log_refused_once(why: &str) {
     static SEEN: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
     let seen = SEEN.get_or_init(Mutex::default);
     if seen.lock().is_ok_and(|mut s| s.insert(why.to_string())) {
-        logging::info!(target: "rules", "the record stays on its retail engine: {why}");
+        logging::info!(target: "rules", "the record cannot play, the game is blocked: {why}");
     }
 }
 

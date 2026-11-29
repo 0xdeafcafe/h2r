@@ -220,9 +220,6 @@ const fn vm(id: u16, name: &'static str, args: &'static [Ty], result: Ty) -> Ent
 
 use self::Order::{Now, Queued};
 
-/// The carriers of the entries one engine's routine makes.
-const ON_ODDBALL: &[u8] = &[3];
-
 use self::Status::{Named, NotBuilt, Traced, Untraced};
 use crate::ty::Ty::{Bool, Class, Fixed, Int, Label, Object, Player, Squad, Tag, Team, Text};
 
@@ -466,17 +463,16 @@ pub const ENTRIES: &[Entry] = &[
     // datum's unit), so no unit field is read.
     read(id::PLAYER_OF, "player_of", &[Object], Player, Named),
     // Create an objective at a placement and register it with a team, as
-    // the CTF/Assault flag spawn `0x2422d0` and Oddball's `0x2bc1f0` do.
-    act(id::SPAWN_OBJECTIVE, "spawn_objective", &[Tag, Object, Team], None, Queued, Traced),
-    // Return an objective to where it spawned. A host makes it on Oddball,
-    // through the engine's own ball return `ODDBALL_BALL_RETURN` `0x2bc340`
-    // (the ball's spawn flag, then the shared objective return `0x15e360`);
-    // the other engines' return paths are not named
+    // the CTF/Assault flag spawn `0x2422d0` (through `0x242210`) and
+    // Oddball's `0x2bc1f0` do: `placement_data_new`, the place, `object_new`,
+    // `OBJECTIVE_REGISTER` `0x15e050` and the object's enrolment `0xa7870`.
+    act(id::SPAWN_OBJECTIVE, "spawn_objective", &[Tag, Object, Team], None, Queued, Named),
+    // Return an objective to where `spawn_objective` made it, through the
+    // objective return the engines share, `OBJECTIVE_RETURN` `0x15e360`
+    // (CTF's `0x242b41`, Oddball's `0x2bc361`): it drops the object from
+    // its carrier and moves it there
     // (docs/engine/notes/2026-11-22-script-scoring-and-roles.md).
-    Entry {
-        hosts: Some(ON_ODDBALL),
-        ..act(id::RESET_OBJECTIVE, "reset_objective", &[Object], None, Queued, Named)
-    },
+    act(id::RESET_OBJECTIVE, "reset_objective", &[Object], None, Queued, Named),
     // The VM records membership. The host answers the trait query for role holders.
     act(id::ROLE_TRAITS, "role_traits", &[Player, Bool], None, Now, Named),
     // The tick the host began (`Vm::begin_tick`).
@@ -1190,8 +1186,7 @@ mod tests {
         assert!(roles.hostable_on(crate::SCRIPT_INDEX));
         assert!(CARRIERS.iter().all(|&(_, e)| roles.hostable_on(e)));
         let reset = entry(id::RESET_OBJECTIVE, API_VERSION).unwrap();
-        assert!(reset.hostable_on(3));
-        assert!(!reset.hostable_on(1) && !reset.hostable_on(2));
+        assert!(reset.hostable_on(crate::SCRIPT_INDEX) && reset.hostable_on(1) && reset.hostable_on(3));
         // An entry with no carriers named is hostable on every one.
         let score = entry(id::SCORE, API_VERSION).unwrap();
         assert!(CARRIERS.iter().all(|&(_, e)| score.hostable_on(e)));

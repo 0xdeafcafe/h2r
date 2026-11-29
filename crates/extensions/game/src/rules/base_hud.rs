@@ -11,7 +11,7 @@
 //! each tick; the label is the running script's header (`rules::feature::points_label`).
 //! A machine that runs no script (a guest in a Live game) has no header to
 //! read and says [`DEFAULT_LABEL`]. Every other game, and a viewer with no
-//! player, hides both lines. The objective HUDs' feed is the script HUD
+//! player, and a Firefight record's game, hide both lines. The objective HUDs' feed is the script HUD
 //! feed's (`rules::world::hud`), not this one.
 
 use std::sync::Arc;
@@ -68,9 +68,14 @@ fn score_of(m: &dyn GuestMemory, slot: u8) -> i32 {
     guest::player_score(m, slot).unwrap_or(0)
 }
 
-/// Whether the active record is on the script index.
+/// Whether the active record is on the script index and runs a script: a
+/// Firefight record is on it too, and the Firefight HUD's score plate
+/// shows its score (`crate::firefight::hud`).
 pub fn on_script_index(m: &dyn GuestMemory) -> bool {
     guest::engine_index(m).ok().flatten() == Some(i32::from(::rules::SCRIPT_INDEX))
+        && !guest::block(m).ok().flatten().is_some_and(|block| {
+            variants::ext::Ext::in_effect(&block).script.mode == variants::ext::Mode::Firefight
+        })
 }
 
 /// The values for the viewer at roster slot `slot` (None: no player), as
