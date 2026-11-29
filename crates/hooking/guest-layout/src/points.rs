@@ -2465,6 +2465,8 @@ points! { ALL;
     /// Begins a magazine's reload state (the weapon in `edi`) when its state is 0 or 5 and the weapon is idle.
     WEAPON_MAGAZINE_BEGIN @ 0x0010_2cc0: [fn(magazine: stack 0, weapon: edi) -> eax ret 4], Hot; "docs/engine/object-update.md";
     // Slice K: the damage group's appliers (`sim_objects::damage::shield`).
+    /// The area damage's victim pass: the radius, the sphere query, the proximity table's ring, each victim looked up and applied; `eax` the first live victim's handle, else the last applied.
+    DAMAGE_AREA @ 0x000d_6c80: [fn(record: stack 0, skip: stack 1) -> eax ret 8], Hot; "docs/engine/object-update.md";
     /// The object's depletion: its flag set, the announce, the sections' effects, the children's, the shield step, the parent told and the record's effects.
     DAMAGE_DEPLETE @ 0x000d_6800: [fn(object: stack 0, owner: stack 1, notify: stack 2, record: stack 3) ret 16], Hot; "docs/engine/object-update.md";
     /// The shield-depleted step the depletion ends with: the recharge effect, the shield sum cleared, the flag set and the shield effect (the object in `edi`).

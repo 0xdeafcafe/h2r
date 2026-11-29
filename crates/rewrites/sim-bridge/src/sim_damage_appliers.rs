@@ -93,8 +93,9 @@ const ATTACH_WORD: u32 = 0xd4;
 const CHILD_WORD: u32 = 0x1fc;
 
 /// The points whose lifted bodies these replace.
-pub const REPLACED: [&points::Point; 5] = [
+pub const REPLACED: [&points::Point; 6] = [
     &points::DAMAGE_DEPLETE,
+    &points::DAMAGE_AREA,
     &points::DAMAGE_SHIELD_DEPLETED,
     &points::DAMAGE_DESTROYED,
     &points::DAMAGE_CHILDREN_DETACHED,
@@ -120,6 +121,9 @@ pub const GUEST_CALLS: &[u32] = &[
     PARENT_NOTICE,
     RECORD_EFFECT,
 ];
+
+/// The area pass's callees, kept with the others.
+pub const AREA_CALLS: &[u32] = area::CALLS;
 
 fn fault<T>(what: &str, at: u32, r: Result<T, guest_layout::memory::MemFault>) -> T {
     r.unwrap_or_else(|e| panic!("damage appliers: {what} {at:#x}: {e:?}"))
@@ -561,6 +565,8 @@ async fn shield_depleted(cx: Cx) -> EntryResult {
 
 pub(crate) fn install(b: &mut Builder) {
     b.calls_guest_slice(GUEST_CALLS);
+    b.calls_guest_slice(AREA_CALLS);
+    b.raw().implement_async(&points::DAMAGE_AREA, LABEL, |cx| -> EntryFuture { Box::pin(area::entry(cx)) }).replaces_guest();
     b.raw()
         .implement_async(&points::DAMAGE_DEPLETE, LABEL, |cx| -> EntryFuture { Box::pin(deplete_entry(cx)) })
         .replaces_guest();
@@ -577,6 +583,8 @@ pub(crate) fn install(b: &mut Builder) {
         .implement_async(&points::DAMAGE_UNIT_DESTROYED, LABEL, |cx| -> EntryFuture { Box::pin(unit_destroyed_entry(cx)) })
         .replaces_guest();
 }
+
+mod area;
 
 #[cfg(test)]
 mod tests;
