@@ -36,7 +36,7 @@ pub const ONE: u32 = 0x0045_dbc0;
 const USER_MAP: u32 = 0xc;
 const RECORDS: u32 = 0x30;
 const RECORD: u32 = 0xa0;
-const ROW: u32 = 0x88;
+const SHAKE: u32 = 0x88;
 
 /// The typed state the guest's block and records hold now.
 pub fn import(m: &dyn GuestMemory) -> Result<Shake, MemFault> {
@@ -132,10 +132,10 @@ pub fn apply(m: &mut dyn GuestMemory, out: &ShakeOutputs) -> Result<(), MemFault
     }
     let one = m.u32(ONE)?;
     for i in 0..USERS as u32 {
-        let q = d.wrapping_add(ROW * i);
+        let q = d.wrapping_add(SHAKE * i);
         if out.reset_users[i as usize] {
             m.fill(a.wrapping_add(RECORDS + RECORD * i), RECORD, 0)?;
-            m.fill(q, ROW, 0)?;
+            m.fill(q, SHAKE, 0)?;
             for k in 0..8 {
                 let t = q.wrapping_add(0xc * k);
                 m.set_u32(t, u32::MAX)?;
@@ -290,22 +290,22 @@ pub(crate) mod tests {
     fn an_unmapped_user_is_reset_in_the_guest_and_the_store_keeps_the_result() {
         let mut g = guest();
         g.put_u32(A + RECORDS + RECORD + 0x10, 9)
-            .put_u32(D + ROW + 0x70, 9);
+            .put_u32(D + SHAKE + 0x70, 9);
         let g = run_phase(g);
         assert_eq!(g.u32(A + RECORDS + RECORD + 0x10).unwrap(), 0);
-        assert_eq!(g.u32(D + ROW + 0x70).unwrap(), 0);
+        assert_eq!(g.u32(D + SHAKE + 0x70).unwrap(), 0);
         let triple = [
-            g.u32(D + ROW).unwrap(),
-            g.u32(D + ROW + 4).unwrap(),
-            g.u32(D + ROW + 8).unwrap(),
+            g.u32(D + SHAKE).unwrap(),
+            g.u32(D + SHAKE + 4).unwrap(),
+            g.u32(D + SHAKE + 8).unwrap(),
         ];
         assert_eq!(triple, [u32::MAX, u32::MAX, 1.0f32.to_bits()]);
         assert_eq!(
-            g.u32(D + ROW + 0x5c).unwrap(),
+            g.u32(D + SHAKE + 0x5c).unwrap(),
             1.0f32.to_bits(),
             "the eighth triple's end"
         );
-        assert_eq!(g.u32(D + ROW + 0x60).unwrap(), 0);
+        assert_eq!(g.u32(D + SHAKE + 0x60).unwrap(), 0);
     }
 
     #[test]

@@ -115,6 +115,7 @@ mod tests {
     use crate::sim_tick::RECORD_SIZE;
     use guest_layout::entry::{self, EntryFuture, Regs, Ret};
     use guest_layout::testing::FakeGuest;
+    use guest_layout::memory::GuestMemory as _;
 
     const STACK: u32 = 0x0030_0000;
     const STATES_AT: u32 = 0x0063_0000;
