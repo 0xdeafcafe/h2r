@@ -225,6 +225,18 @@ the jobs. No Studio method reports its image source, so the script checks
 its own environment and the first answer's `generator`
 (`image.generate` in [agent-api-media.md](../editor/agent-api-media.md#generating-images)).
 
+Images added to a retail bitmap. The Xbox Live menu's added panes pick
+images 6 to 11 of the retail `xbox_live` bitmap
+(`custom_games::PANE_PICTURES`, table in
+[bots-clankermatch.md](bots-clankermatch.md), "Pane pictures").
+No package item kind appends images to a retail bitmap: `bitmap`
+(`crates/tools/workspace/src/bitmap.rs`) writes a new one-image `bitm`, and
+`screen-edits` edits screens. A kind that does would be a new `Builder` in
+`REGISTRY` (`crates/tools/workspace/src/builders.rs:34`) and a `Kind`
+variant, listed in `content/ui/package.toml`. Until the images exist, an
+index past the bitmap's image count leaves the pane on the Custom Game
+picture, so nothing draws a missing image.
+
 Skulls take two jobs, a silver base and a gold base, then one composite
 per skull: its glyph on the base's forehead. Studio has no call that
 pastes one image on another (`image.edit` is generative), so the composite
