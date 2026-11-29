@@ -570,7 +570,7 @@ pub fn create_entry(j: &mut Journal, fpu: Fpu, request: u32, kind: u32) -> Resul
         let first_index = word(j, request.wrapping_add(8))?;
         let second_index = word(j, request.wrapping_add(0x14))?;
         place_entry(j, fpu, entry, first_index, second_index)?;
-        super::activity_hold::release_hold(j, fpu, entry, handle)?;
+        super::activity_hold::release_hold(j, fpu, &mut super::activity_hold::NoCalls, entry, handle)?;
     }
     Ok(handle)
 }
@@ -617,7 +617,7 @@ pub fn release_entry(j: &mut Journal, fpu: Fpu, handle: u32) -> Result<(), Fallb
     }
     if half(j, entry.wrapping_add(8))? != 0 {
         if byte(j, entry.wrapping_add(0x0d))? != 0xff {
-            super::activity_hold::release_hold(j, fpu, entry, handle)?;
+            super::activity_hold::release_hold(j, fpu, &mut super::activity_hold::NoCalls, entry, handle)?;
         } else {
             let mut i = 0u32;
             while (i as i32) < word(j, component.wrapping_add(0x8c))? as i32 {
@@ -626,7 +626,7 @@ pub fn release_entry(j: &mut Journal, fpu: Fpu, handle: u32) -> Result<(), Fallb
                 }
                 let item = word(j, component.wrapping_add(0x88))?.wrapping_add(i.wrapping_mul(0x48));
                 if word(j, item.wrapping_add(8))? == handle {
-                    super::activity_hold::release_hold(j, fpu, entry, handle)?;
+                    super::activity_hold::release_hold(j, fpu, &mut super::activity_hold::NoCalls, entry, handle)?;
                     put_word(j, item.wrapping_add(8), u32::MAX)?;
                 }
                 i += 1;

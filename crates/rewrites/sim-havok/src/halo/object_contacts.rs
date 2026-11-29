@@ -538,7 +538,7 @@ pub fn remove_contact(j: &mut Journal, fpu: Fpu, component: u32, index: u32) -> 
     let responds = flags >> 5 & 1 != 0;
     if hold != u32::MAX {
         let at = datum(j, ACTIVITY, hold, 0xa0)?;
-        super::activity_hold::release_hold(j, fpu, at, hold)?;
+        super::activity_hold::release_hold(j, fpu, &mut super::activity_hold::NoCalls, at, hold)?;
         put_word(j, entry.wrapping_add(contact::HOLD), u32::MAX)?;
     }
     let count = word(j, component.wrapping_add(component::COUNT))?;

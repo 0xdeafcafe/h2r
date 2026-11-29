@@ -584,12 +584,12 @@ pub fn callback(j: &mut Journal, fpu: Fpu, a: &Args, esp: u32) -> Result<u32, Fa
     // The activity record on the frame (`0x002055f0`), then its holders.
     let record = frame.wrapping_add(0x38);
     fill_record(j, record, entry, [l10, l34, u32::from(s.ids[0]), handle, l30, u32::from(s.ids[1])])?;
-    let mut activity = activity_hold::first_activity(j, fpu, component, record, 1)?;
+    let mut activity = activity_hold::first_hold(j, fpu, component, record, 1)?;
     if activity == u32::MAX {
-        if second != 0 && activity_hold::first_activity(j, fpu, second, record, 0)? != activity {
+        if second != 0 && activity_hold::first_hold(j, fpu, second, record, 0)? != activity {
             return Ok(index);
         }
-        if !activity_hold::both_flagged(j, fpu, l10, handle)? {
+        if !activity_hold::both_flagged(j, l10, handle)? {
             return Ok(index);
         }
         let distance = activity_pool::nearest_player_distance(j, fpu, record.wrapping_add(0x1c), 1)?;
