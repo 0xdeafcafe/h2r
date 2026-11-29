@@ -132,15 +132,9 @@ input = 0
 seats = 0
 
 [callout_rows]
-<<<<<<< HEAD
 rng = 19
 objects = 88
 physics = 47
-=======
-rng = 203
-objects = 267
-physics = 41
->>>>>>> worktree-agent-a25e406707c4d406a
 anim = 1
 players = 59
 sound = 2
