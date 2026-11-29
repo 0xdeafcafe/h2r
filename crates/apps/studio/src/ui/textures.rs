@@ -782,7 +782,7 @@ pub fn inspector(
             });
         }
         ui.set_item_tooltip(
-            "Writes that channel (luma: the Rec. 601 light of the colour) into the channels ticked under Tool, over the selection or the whole layer",
+            "Write that channel into the channels ticked under Tool, over the selection or the layer",
         );
         for (i, (label, turn)) in TURNS.into_iter().enumerate() {
             if ui.button(format!("{label}##tex-turn-{i}")) {
@@ -954,7 +954,7 @@ fn image_shape(
         }
     }
     ui.set_item_tooltip(
-        "Pick the format for this picture at this size: the one it has when that holds its alpha, else DXT1 for opaque and cut-out pictures, DXT5 for blended ones, and a linear format when a side is not a power of two",
+        "Pick the format that suits this picture at this size",
     );
     ui.same_line();
     if ui.button("Resize##tex-resize") {
@@ -968,7 +968,7 @@ fn image_shape(
         }));
     }
     ui.set_item_tooltip(
-        "Save this image at a new size or format: every layer resampled, every mip written again. One undo step.",
+        "Save this image at a new size or format, as one undo step",
     );
     if let Some(r) = asked {
         ui.text_disabled(format!(
@@ -988,7 +988,7 @@ fn image_shape(
         }));
     }
     ui.set_item_tooltip(
-        "Add an image after the last, the size and format of this one, transparent until you paint, import or generate into it",
+        "Add a transparent image after the last, the size and format of this one",
     );
     ui.same_line();
     if ui.button(format!(
@@ -1248,7 +1248,7 @@ fn sequence_rows(
         }));
     }
     ui.set_item_tooltip(
-        "A copy of the last sprite, or over all of the first image. Bounds are fractions of the image; the sprite shows outlined on the canvas.",
+        "A copy of the last sprite, or the whole first image; bounds are fractions of the image",
     );
     d.end();
 }

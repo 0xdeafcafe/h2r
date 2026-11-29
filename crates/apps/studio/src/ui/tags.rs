@@ -320,7 +320,7 @@ fn scenario_rows(
             view.select(t.id, row.placements.as_deref(), actions);
         }
         if issue.is_none() && row.via.is_some() {
-            ui.set_item_tooltip("See the reference in About this tag.");
+            ui.set_item_tooltip("See the reference in About this tag");
         }
         if indent > 0.0 {
             ui.unindent_by(indent);
@@ -732,13 +732,13 @@ fn io_bar(
                 },
             });
         }
-        ui.set_item_tooltip("Save this tag as a tag bundle.");
+        ui.set_item_tooltip("Save this tag as a tag bundle");
         ui.same_line();
         ui.checkbox("references##tag-export-deps", &mut st.export_dependencies);
-        ui.set_item_tooltip("Include referenced tags.");
+        ui.set_item_tooltip("Include referenced tags");
         ui.same_line();
         ui.checkbox("resources##tag-export-raw", &mut st.export_resources);
-        ui.set_item_tooltip("Include resource bytes.");
+        ui.set_item_tooltip("Include resource bytes");
     }
     if app.browsing().is_none() && t.access == Access::Edit {
         ui.same_line();
@@ -763,8 +763,8 @@ fn import_button(ui: &Ui, target: Option<TagId>, dialogs: bool, actions: &mut Ve
         });
     }
     ui.set_item_tooltip(match target {
-        Some(_) => "Replace this tag from a bundle.",
-        None => "Replace matching tags from a bundle.",
+        Some(_) => "Replace this tag from a bundle",
+        None => "Replace matching tags from a bundle",
     });
 }
 
@@ -854,7 +854,7 @@ fn data(
         ));
     }
     if data.len() > RESOURCES_SHOWN || raw.len() > RESOURCES_SHOWN || res["truncated"] == true {
-        ui.text_disabled("(more not listed: tag.resources has them all)");
+        ui.text_disabled("More are not listed here");
     }
     ui.separator();
 }
@@ -951,7 +951,7 @@ fn field_details(
     else {
         return;
     };
-    ui.text_disabled(format!("Path for tag.set: {}", r.path));
+    ui.text_disabled(format!("Field path: {}", r.path));
     ui.text_disabled(format!(
         "Offset +{:#x}, {width} bytes, {}",
         f.offset,

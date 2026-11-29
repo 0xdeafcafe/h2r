@@ -160,7 +160,7 @@ fn transport(ui: &Ui, app: &App, tool: &CinematicsTool, actions: &mut Vec<Action
         actions.push(Action::Cinematic(CinematicAction::Play(r.name.clone())));
     }
     ui.set_item_tooltip(
-        "Run the script from its top in the paired game, on a thread of its own.\nIt plays as the game plays it: sounds, units and effects included.",
+        "Run the script from its top in the paired game, on a thread of its own",
     );
     disabled.end();
     ui.same_line();
@@ -169,7 +169,7 @@ fn transport(ui: &Ui, app: &App, tool: &CinematicsTool, actions: &mut Vec<Action
         actions.push(Action::Cinematic(CinematicAction::Stop));
     }
     ui.set_item_tooltip(
-        "End the played scripts where they stand. The camera and letterbox stay\nas the script left them.",
+        "End the played scripts where they stand; the camera and letterbox stay",
     );
     disabled.end();
     ui.same_line();
@@ -179,7 +179,7 @@ fn transport(ui: &Ui, app: &App, tool: &CinematicsTool, actions: &mut Vec<Action
         actions.push(Action::Cinematic(CinematicAction::LookThrough(look)));
     }
     ui.set_item_tooltip(
-        "Studio's own game (the Game panel) draws from the playhead's camera,\nor from the picked camera point while one is picked. No roll.",
+        "Studio's own game draws from the playhead's camera, or the picked camera point",
     );
     disabled.end();
     ui.same_line();
@@ -203,7 +203,7 @@ fn transport(ui: &Ui, app: &App, tool: &CinematicsTool, actions: &mut Vec<Action
         actions.push(Action::Cinematic(CinematicAction::ShowPoints(shown)));
     }
     ui.set_item_tooltip(
-        "Draw the camera points, the way each looks and the shown cutscene's\ncamera path in the viewport. The picked point takes the gizmo.",
+        "Draw the camera points and the shown cutscene's camera path in the viewport",
     );
     ui.same_line();
     match (&tool.game, paired) {
@@ -309,7 +309,7 @@ fn events(ui: &Ui, tool: &CinematicsTool, row: &Row, actions: &mut Vec<Action>) 
         }
     }
     if !row.flags.is_empty() {
-        ui.text_disabled(format!("cutscene flags: {}", row.flags.join(", ")));
+        ui.text_disabled(format!("Cutscene flags: {}", row.flags.join(", ")));
     }
 }
 

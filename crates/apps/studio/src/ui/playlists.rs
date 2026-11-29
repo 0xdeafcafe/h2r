@@ -533,7 +533,7 @@ fn choice_row(
             .iter()
             .map(|p| format!("+{:#x}: {}", p.offset, p.what))
             .collect();
-        ui.set_item_tooltip(format!("The game would reject it:\n{}", why.join("\n")));
+        ui.set_item_tooltip(format!("The game would reject it: {}", why.join("; ")));
     }
     clicked.then(|| ch.variant.clone())
 }

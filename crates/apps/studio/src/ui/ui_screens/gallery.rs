@@ -152,7 +152,7 @@ pub fn show(ui: &Ui, app: &mut App, st: &mut GalleryUi, gpu: &mut Gpu<'_>, at: B
     let sections = app.ui_screens.sections(&at, states);
     let total: usize = sections.iter().map(|s| s.tiles.len()).sum();
     if total == 0 {
-        ui.text_disabled("No screens here.");
+        crate::ui::states::empty(ui, "No screens here");
         return;
     }
     ui.text_disabled(match at.root {

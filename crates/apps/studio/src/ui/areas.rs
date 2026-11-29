@@ -57,7 +57,7 @@ pub(super) fn picker(ui: &Ui, app: &mut App, id: &str, actions: &mut Vec<Action>
                     actions.push(Action::Area(AreaAction::Select(Some(r.target))));
                 }
                 if !r.local && ui.is_item_hovered() {
-                    ui.set_item_tooltip("In a shared cache: shown, not saved.");
+                    ui.set_item_tooltip("In a shared cache: shown, not saved");
                 }
             }
         };

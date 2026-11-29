@@ -77,6 +77,8 @@ impl Form {
             .params
             .iter()
             .any(|p| p.required && self.values.get(p.name).is_none_or(|v| v.trim().is_empty()));
+        let cancel = ui.button("Cancel");
+        ui.same_line();
         let run = {
             let _disabled = ui.begin_disabled_with_cond(missing);
             ui.button("Run")
@@ -95,8 +97,7 @@ impl Form {
                 Err(e) => self.error = Some(e),
             }
         }
-        ui.same_line();
-        if ui.button("Cancel") {
+        if cancel {
             ui.close_current_popup();
         }
         None

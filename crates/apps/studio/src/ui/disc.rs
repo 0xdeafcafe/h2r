@@ -203,7 +203,7 @@ fn controls(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
             },
         );
     }
-    ui.set_item_tooltip("Match all words (AND) or any word (OR).");
+    ui.set_item_tooltip("Match all words (AND) or any word (OR)");
     ui.same_line();
     if state.value_job.is_some() || state.values.is_some() {
         let label = if state.value_job.is_some() {
@@ -321,7 +321,7 @@ impl Browser {
                     if ui.small_button(format!("{} {}###target-{i}", icon::EYE, target.group)) {
                         open(actions, &h.map, target.tag, None);
                     }
-                    ui.set_item_tooltip("Open the referenced tag.");
+                    ui.set_item_tooltip("Open the referenced tag");
                     ui.same_line();
                 }
                 let val = h

@@ -379,6 +379,53 @@ extensions ([rules-editors.md](rules-editors.md)); **Open in editor**
 - One layout persists in `h2-editor.ini`; **View > Reset layout**
   restores it.
 
+### States
+
+A panel is never blank and never shows a raw error. Before its own
+content, each panel shows one of four states, drawn by the shared
+widgets in `crates/apps/studio/src/ui/states.rs`:
+
+| State | Shows | Widget |
+|---|---|---|
+| loading | a spinner, or a bar when the share done is known, with the step and **Cancel** where the work can stop | `states::loading`, `states::loading_step` |
+| empty | one line saying what goes here, and the one button that fills it | `states::empty`, `states::empty_action` |
+| error | a banner: what failed, why in one plain line, and the fix as a button | `states::error`, `states::error_action`, `states::failed` |
+| stale | what is out of date or away (no game paired), and the button that brings it back | `states::stale`, `states::stale_line` |
+
+```text
+App::panel_state(panel) -> State      crates/apps/studio/src/app/panel_state.rs
+        |                 |
+        v                 v
+states::panel (window)    shell.state (API)
+```
+
+`App::panel_state` reads the state from the document alone, so the
+window and `shell.state` give the same answer, and a headless run
+gives it too. `states::panel` draws a state that is not ready and
+answers whether the panel draws its own content. A fix button names a
+`Fix` (open a source, show the levels, check for problems, new
+playlist, start the game, show the log); `Studio::run_fix` runs it at
+the end of the frame.
+
+| Rule | Where |
+|---|---|
+| An error's reason is one cleaned line of at most 160 characters; the full text stays in the Log, and the banner's fix can open it | `panel_state::plain`, `Failure::new` |
+| A command that stops the window (open a source, pick a map, open a map pack, check for problems) is held one frame behind a notice naming its step, then runs | `Studio::finish_actions`, `Studio::run_held`, `Studio::busy_notice` in `ui.rs` |
+| A tooltip is one line in plain words, at most 90 characters, with no full stop and the shortcut in brackets at its end: `Preview in game (Cmd+Enter)` | `states::tip`, `states::tip_key` |
+| Help longer than a line is behind a **?** beside the control, in a popover | `states::help` |
+| In a dialog the command is the rightmost button, with **Cancel** to its left | `ui.rs`, `ui/browser.rs`, `ui/forge_palette.rs`, `ui/console/form.rs` |
+| Labels are in sentence case and name things as the user sees them: no method names | `ui/`, `fields/` |
+
+The held commands run on the UI thread: the notice is on screen while
+the window is stopped, and they cannot be cancelled.
+
+Tests, in `crates/apps/studio/src/headless.rs`:
+`with_nothing_open_every_panel_draws_its_state` (every panel of every
+scope, nothing open), `a_slow_command_runs_a_frame_after_its_notice_shows`
+and `tooltips_are_one_plain_line` (every tooltip literal in `ui.rs`,
+`ui/`, `fields.rs` and `fields/`). The widgets' own tests are in
+`ui/states.rs` and the states' in `app/panel_state.rs`.
+
 ### The API
 
 Every row above is a method. The shell's own, in
@@ -395,6 +442,7 @@ Every row above is a method. The shell's own, in
 | `shell.open {asset, fields: true}` | Open as fields |
 | `forge.variant.*`, `forge.items` | Forge map variants and the Forge palette |
 | `problems.list {source?}` | the Problems panel |
+| `shell.state` | each panel's state, as above in "States" |
 | `preview.target {doc?, target?}` | the preview switch |
 | `package.*` | below, "Studio's side" |
 

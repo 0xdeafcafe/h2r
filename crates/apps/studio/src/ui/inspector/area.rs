@@ -46,7 +46,7 @@ pub(super) fn rows(ui: &Ui, app: &mut App, index: usize) {
             app.dispatch(Action::ConvertHill(index));
         }
         ui.set_item_tooltip(
-            "Replaces the corners with one flag at their middle whose area is their hull. One undo step.",
+            "Replace the corners with one flag at their middle, its area their hull",
         );
         return;
     }
@@ -115,7 +115,7 @@ pub(super) fn rows(ui: &Ui, app: &mut App, index: usize) {
                 remove = Some(i);
             }
             if n <= MIN_POINTS {
-                ui.set_item_tooltip("A path keeps at least 3 points.");
+                ui.set_item_tooltip("A path keeps at least 3 points");
             }
         }
     }

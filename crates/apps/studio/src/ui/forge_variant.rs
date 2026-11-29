@@ -60,7 +60,7 @@ fn live(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
         if ui.small_button(format!("{}##forge-live-refresh", icon::ROTATE)) {
             actions.push(Action::Forge(ForgeAction::Refresh));
         }
-        ui.set_item_tooltip("Read the game's things again (forge.things)");
+        ui.set_item_tooltip("Read the game's things again");
     } else if ui.small_button(format!("{} Start in Forge##forge-live-start", icon::MAP)) {
         actions.push(Action::Forge(ForgeAction::Play));
     }

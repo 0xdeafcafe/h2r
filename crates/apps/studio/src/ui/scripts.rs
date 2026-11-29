@@ -291,7 +291,7 @@ fn eval_row(ui: &Ui, app: &App, st: &mut ScriptsUi, actions: &mut Vec<Action>) {
     disabled.end();
     if ui.is_item_hovered() {
         ui.tooltip_text(
-            "Compile the expression against the loaded map's scripts and run it in\nthe paired game, over a snapshot of the map's global values. A builtin\nthat needs the game's objects is refused by name.",
+            "Compile the expression and run it in the paired game, over a snapshot of the globals",
         );
     }
     ui.same_line();
@@ -314,15 +314,23 @@ fn external_row(ui: &Ui, app: &App, l: &Loaded, actions: &mut Vec<Action>) {
     }
     if ui.is_item_hovered() {
         ui.tooltip_text(
-            "Write every script and global to a working copy and open it in VS Code\nat the one shown. The extension (h2 rules editors install) checks it\nagainst this map's builtins and names, and asks Studio where a name is\nused. Each save there comes back here; Compile working copy writes what\nit changed into the map.",
+            "Write every script and global to a working copy and open it in VS Code",
         );
     }
+    states::help(
+        ui,
+        "scripts-external",
+        "The working copy opens at the script shown. The extension checks it against this \
+         map's builtins and names, and asks Studio where a name is used; install it with \
+         h2 rules editors install. Each save there comes back here, and Compile working copy \
+         writes what it changed into the map.",
+    );
     ui.same_line();
     if ui.button("Open in Zed##scripts-zed") {
         actions.push(Action::Script(ScriptAction::OpenInEditor(Some("zed"))));
     }
     if ui.is_item_hovered() {
-        ui.tooltip_text("As Open in VS Code, in Zed.");
+        ui.tooltip_text("Write every script and global to a working copy and open it in Zed");
     }
     let Some(w) = app.scripts.external.as_ref().filter(|w| w.map == l.map) else {
         return;
@@ -343,7 +351,7 @@ fn external_row(ui: &Ui, app: &App, l: &Loaded, actions: &mut Vec<Action>) {
     disabled.end();
     if ui.is_item_hovered() {
         ui.tooltip_text(
-            "Compile the definitions the file changed or added into the map's\nscripts. Ones it removed stay: the compiler adds and replaces.",
+            "Compile what the file changed or added into the map; removed definitions stay",
         );
     }
 }
@@ -613,7 +621,7 @@ fn edit_row(
         }
         if ui.is_item_hovered() {
             ui.tooltip_text(
-                "Edit this definition's source here. Compile writes it into the\nmap's scripts: only its nodes change.",
+                "Edit this definition's source here; Compile writes it into the map's scripts",
             );
         }
     } else if let Some(x) = &mut st.edit {
@@ -629,7 +637,7 @@ fn edit_row(
         }
         if ui.is_item_hovered() {
             ui.tooltip_text(
-                "Write the compiled source into the map as one undo step. A new\nstring, script or global, or more nodes than free slots, makes a table\ngrow, which needs Edit > Allow growing full blocks.",
+                "Write the compiled source into the map as one undo step",
             );
         }
         ui.same_line();

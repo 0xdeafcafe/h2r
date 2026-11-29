@@ -101,7 +101,7 @@ impl PaletteUi {
             theme::PALETTE_ROWS,
             || {
                 if results.entries.is_empty() {
-                    ui.text_disabled("No results");
+                    crate::ui::states::empty(ui, "No results: try fewer words");
                     return;
                 }
                 let reveal = opening || changed || self.selected != previous;

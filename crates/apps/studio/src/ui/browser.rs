@@ -868,14 +868,15 @@ impl BrowserUi {
         };
         ui.set_next_item_width(360.0);
         ui.input_text("Tag path", tag).build();
+        let cancel = ui.button("Cancel") || ui.is_key_pressed(dear_imgui_rs::Key::Escape);
+        ui.same_line();
         let disabled = ui.begin_disabled_with_cond(tag.trim().is_empty());
         let submit = ui.button(button);
         drop(disabled);
-        ui.same_line();
         if submit {
             actions.push(Action::CreateAsset(request));
             ui.close_current_popup();
-        } else if ui.button("Cancel") || ui.is_key_pressed(dear_imgui_rs::Key::Escape) {
+        } else if cancel {
             ui.close_current_popup();
         } else {
             self.create = Some(request);

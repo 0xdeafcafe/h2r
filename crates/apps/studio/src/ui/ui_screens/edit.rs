@@ -472,7 +472,7 @@ pub fn selected(
                     actions.push(Action::Image(ImageAction::Open { bitmap: bitmap.clone(), image }));
                 }
                 ui.set_item_tooltip(format!(
-                    "{bitmap} image {image}: make a new picture for it (the bitmap opens from the map open in Studio)"
+                    "Make a new picture for {bitmap} image {image}"
                 ));
                 ui.same_line();
                 if ui.button(format!("{} New image...##ui-sel-new-image", icon::PLUS)) {

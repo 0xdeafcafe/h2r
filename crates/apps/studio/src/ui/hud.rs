@@ -172,7 +172,7 @@ pub fn tree(ui: &Ui, app: &mut App, st: &mut HudUi, fonts: &Fonts, actions: &mut
             let owners: Vec<String> =
                 e.owners.iter().map(|o| format!("{} ({})", o.name, o.at)).collect();
             ui.set_item_tooltip(format!(
-                "{}\n{}",
+                "{}: {}",
                 e.name,
                 if owners.is_empty() {
                     "named by no biped, vehicle, weapon or globals".to_owned()
@@ -380,10 +380,14 @@ fn state_panel(ui: &Ui, s: &mut HudState, fonts: &Fonts, hud: Option<&hud_edit::
     pct(ui, "Battery %", &mut s.battery);
     ui.checkbox("Gate widgets by their state flags", &mut s.gate);
     ui.set_item_tooltip(
-        "The engine shows a widget when one of its four show words meets the state's word \
-         (A, B, C, D) and none of its hide words does (0x13ac87). Which game state sets \
-         which bit is mostly not known: grenade type (A 0x04 frag, 0x08 plasma) and zoom \
-         (A 0x40 unzoomed) are set from the state above; set the rest here.",
+        "Show a widget only when its show flags meet the state and no hide flag does",
+    );
+    states::help(
+        ui,
+        "hud-gate",
+        "The game shows a widget when one of its four show words meets the state's word (A, B, \
+         C or D) and none of its hide words does. Grenade type and zoom are set from the state \
+         above. Which game state sets the other bits is mostly not known, so set those here.",
     );
     if s.gate {
         for (i, w) in s.words.iter_mut().enumerate() {
