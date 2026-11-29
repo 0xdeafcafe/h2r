@@ -6854,6 +6854,7 @@ dependencies = [
  "sim-game",
  "sim-objects",
  "sim-players",
+ "sim-tags",
  "sim-world",
  "x87",
 ]

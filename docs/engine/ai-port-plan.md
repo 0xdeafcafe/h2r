@@ -191,10 +191,18 @@ Not in the store:
 | The behaviour table `0x46eeb8` | `behaviour::TABLE`, a Rust static | code; but each descriptor's `+8` is written: `1a7cc0` stores the stamp there (`1a7e05`) and `1a7030`, `1a73c0` compare it, so the stamp becomes a per-call visited set |
 | `0x4f0a60` and `0x4f2cc0` (`0x50` a behaviour, 131), read by `1a73c0` | beside `behaviour::TABLE`, as `1a6d80` with `1a6ea0` builds them at init from the descriptors and `0x470e70` | static, derived; `1a6d80` lies outside the windows (the owner map gives `0x1a1000` to `0x1a6f70` to players) and only `1c7790` calls it |
 | `0x5044d8` to `0x5047f4` | `Ai::flock_tables` (`flocks::FlockTables`), as `292130` builds it at init (x87 `fsin`, `fcos` through `X87::sin`, `cos`) | static, derived; lane 1 |
-| Characters, styles, dialogue tags, the scenario's squads, zones, firing positions, orders, point sets and flocks | `AiTags`, typed views built at map load, declared as `sim-objects/src/defs.rs` declares object tags | static |
+| Characters, styles, dialogue tags, the scenario's squads, zones, firing positions, orders, point sets and flocks | `AiTags` (`sim-ai/src/tags.rs`), typed views read at map load by `AiTags::load_guest` through `sim_tags::TagBytes` (`sim_objects::defs::GuestTags` over the guest), with the offsets of `crates/formats/tags/src/defs/*.txt`: the scenario's flocks (`scnr+0x350`), the structure bsp's cluster bytes and planes (`sbsp+0x9c`, `+0x64`), the globals tag's AI block (`matg+0xc8`), every vehicle's flags, kind and seats, every character's parent chain and blocks (`+0x34`, `+0x64`, `+0xcc`, `+0xdc`), and the word at `+0xbc` of each unit, item and projectile definition and at `+0xe6` of a projectile's | static |
 | Sectors, links, refs, the 2D BSP, hints, object refs | `Nav`: `tags::pathfinding::PathfindingData` per structure BSP (`crates/formats/tags/src/pathfinding.rs`, [pathfinding.md](../formats/pathfinding.md)) | static |
 | A path being built or searched | `path::Search`, a value on the system's stack (**S**: `2c0bf0` to `2c4e10` name no global of their own) | transient |
 | A path an actor follows | the actor's `movement` block | saved with the actor |
+
+An index past a block that retail does not bound (a seat, a region, a plane,
+a negative stance index) and a tag of the wrong group stop by name in the
+view, where retail reads whatever lies there. `1e3b60` for a character with
+no block at `+0x34` anywhere in its parent chain (`1e4990` returns 0) goes on
+with that null pointer: its only read through it is `test byte [eax], 2`
+(`1e3cc5`), the byte at guest address 0, which the game never writes, so the
+flags are 0 (**S**: the byte is not read from a running image).
 
 ### Behaviours
 
@@ -299,7 +307,7 @@ reaches `HS_THREAD_EXECUTE` `0x209850`.
 |---|---|---|---|
 | Six lanes write | nothing | | `x::`, the skeleton table |
 | Per-function differentials pass | nothing | the oracle runs any callee not yet in Rust | `case!` |
-| Row 3 runs from `Ai` in the game | all six lanes: no `gap!` reachable from the update | a gap panics | none wanted |
+| Row 3 runs from `Ai` in the game | all six lanes: no `gap!` reachable from the update (today `x::ai::f272a00`, `f1fbac0`, `behaviour_hook` and lanes 2 to 6's empty modules), the store kind 8 registered in the sim world with its import and export, and a `Host` over the seam ledger | a gap panics | none wanted |
 | The AI's callout lines reach 0 | units 53, bipeds 9, vehicles 8, weapons 8, devices 13, objects 37, physics 22, `209520` `209580` `209490` | each is a hand-built frame until its owner lands | the lists above go to those lanes as their priority order |
 | `Ai` leaves guest memory | the outside readers in the store table: 11 object-side functions, 2 player functions, 57 builtins, and `226190`, `13bff0`, `13ca80` | they read AI arrays at guest addresses | each becomes an accessor call on `Ai` in its owner's port |
 | The AI group leaves the lift | the builtins and the object-side code that call the 180 entries are Rust | a kept caller holds an entry's body | the prune report |

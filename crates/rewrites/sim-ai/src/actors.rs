@@ -829,13 +829,12 @@ async fn behave(cx: &mut AiCx<'_>, actor: Handle) {
         let a = cx.actor(actor);
         (a.character(), a.unit())
     };
-    // `1e4990` hands back a pointer to the first element: a character with no such block is a crash.
-    if character == NONE {
-        panic!("sim-ai: 1e3b60: the actor has no character");
-    }
-    let Some(character_flags) = cx.tags.character_block_34_flags(character) else {
-        panic!("sim-ai: 1e3b60: the character has no block at +0x34");
-    };
+    // `1e4990` hands back a pointer to the first element, 0 for a character that is -1 or has no
+    // block at `+0x34` anywhere in its parent chain. Retail goes on with that pointer and its only
+    // read through it is `test byte [eax], 2` (`1e3cc5`): the first byte of guest address 0. The
+    // low page is never written by the game, so the byte is 0 and the flags are 0; `f1e4990`
+    // answers that.
+    let character_flags = f1e4990(cx, character);
     let parent = cx.obj(unit).field(foreign::OBJECT_14);
     let unit_kind = cx.obj(unit).field(foreign::OBJECT_AA) as i8;
 

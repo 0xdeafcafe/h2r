@@ -23,6 +23,7 @@ mod orders;
 mod path;
 mod perception;
 mod script_commands;
+mod seed;
 mod squads;
 mod store;
 mod swarms;

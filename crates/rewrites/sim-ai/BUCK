@@ -45,6 +45,7 @@ workspace_library(
         "//crates/rewrites/sim-game:sim-game",
         "//crates/rewrites/sim-objects:sim-objects",
         "//crates/rewrites/sim-players:sim-players",
+        "//crates/rewrites/sim-tags:sim-tags",
         "//crates/rewrites/sim-world:sim-world",
     ],
 )
@@ -66,6 +67,7 @@ workspace_test(
         "//crates/rewrites/sim-game:sim-game",
         "//crates/rewrites/sim-objects:sim-objects",
         "//crates/rewrites/sim-players:sim-players",
+        "//crates/rewrites/sim-tags:sim-tags",
         "//crates/rewrites/sim-world:sim-world",
     ],
 )
@@ -87,6 +89,7 @@ workspace_test(
         "//crates/rewrites/sim-game:sim-game",
         "//crates/rewrites/sim-objects:sim-objects",
         "//crates/rewrites/sim-players:sim-players",
+        "//crates/rewrites/sim-tags:sim-tags",
         "//crates/rewrites/sim-world:sim-world",
         ":sim-ai",
     ],
