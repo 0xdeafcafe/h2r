@@ -706,7 +706,12 @@ impl Feature for RenderAspect {
                     let factor = f32::from_bits(view_lens.load(Ordering::Relaxed));
                     let gather = f32::from_bits(view_gather.load(Ordering::Relaxed));
                     let mut mem = c.ctx.memory();
-                    let fit = if crate::render_rng::networked(&*mem) {
+                    // The players' globals are the sim's (`render_bridge::sim_view`).
+                    #[cfg(feature = "desktop-runtime")]
+                    let networked = render_bridge::sim_view::with_sim_owned(&*mem, crate::render_rng::networked);
+                    #[cfg(not(feature = "desktop-runtime"))]
+                    let networked = crate::render_rng::networked(&*mem);
+                    let fit = if networked {
                         Fit::Networked
                     } else {
                         fit_view_projection(&mut *mem, c.cpu.esp, factor, gather)
