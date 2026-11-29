@@ -344,11 +344,13 @@ pub async fn update<H: RecordHost, O: ObjectAccess>(
     if body_live {
         let root = host.root(owner).await;
         let slot = (root & 0xffff) as u16;
-        if let Some(kind) = objects.body_u8(slot, BODY_KIND) {
+        // Only bipeds and vehicles (kinds 0 and 1) carry the damage word;
+        // other kinds' bodies end before it.
+        if objects.body_u8(slot, BODY_KIND).is_some_and(|kind| (1u32 << (kind & 31)) & 3 != 0) {
             let Some(amount) = objects.body_u32(slot, BODY_DAMAGE) else {
-                unimplemented!("lights: update: root object {root:#x} has no damage word in its body");
+                unimplemented!("lights: update: unit root object {root:#x} has no damage word in its body");
             };
-            if (1u32 << (kind & 31)) & 3 != 0 {
+            {
                 let amount = f(amount);
                 if amount > 0.0 && (definition[def::FLAGS] as i8) >= 0 {
                     let atten = unit(amount, f(k.one));
@@ -603,6 +605,24 @@ mod tests {
         assert_eq!(f(r.u32(at::ATTENUATION)), 0.25);
         // 0.75 of 0.5, 0.25 and 1.
         assert_eq!([f(r.u32(at::COLOUR_A)), f(r.u32(at::COLOUR_A + 4)), f(r.u32(at::COLOUR_A + 8))], [0.375, 0.1875, 0.75]);
+    }
+
+    #[test]
+    fn a_non_unit_owner_with_a_short_body_leaves_the_light_undimmed() {
+        // Scenery (kind 6): its body ends before the damage word.
+        let mut body = vec![0u8; BODY_KIND + 1];
+        body[BODY_KIND] = 6;
+        let mut objects = ObjectTable::new(4, 0x626f);
+        let owner = objects
+            .alloc(ObjectRecord { body_size: body.len() as u16, body_addr: 0x100, body, ..ObjectRecord::default() })
+            .unwrap();
+        let mut t = LightTable::new(4, 0x696c);
+        let h = t.alloc(light(1, owner.raw())).unwrap();
+        let mut host = host();
+        block_on(update(&mut t, &objects, &mut host, h));
+        let r = t.get(h).unwrap();
+        assert_eq!(r.u32(at::ATTENUATION), 0);
+        assert_eq!(f(r.u32(at::COLOUR_A)), 0.5);
     }
 
     #[test]
