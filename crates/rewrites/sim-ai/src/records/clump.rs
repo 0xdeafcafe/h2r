@@ -12,6 +12,10 @@ guest_layout::record! {
         /// actors' `next_in_clump`.
         first_actor @ 0x18: u32,
         /// A count `1c95d0` compares with 3.
+        /// Set while the clump is in use (`268510`).
+        active @ 0x1c: u8,
+        /// Ticks of age `268510` counts, from the oldest.
+        o1e @ 0x1e: i16,
         o26 @ 0x26: i16,
         o30 @ 0x30: u8,
         /// The tick `26b7a0` last stamped.

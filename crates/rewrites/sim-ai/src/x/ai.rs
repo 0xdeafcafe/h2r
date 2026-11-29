@@ -327,7 +327,7 @@ pub async fn f267c50(cx: &mut AiCx<'_>, actor: Handle) {
 
 /// `268510` (no arguments): the squads' second tick pass.
 pub async fn f268510(cx: &mut AiCx<'_>) {
-    call(cx, 0x268510, &[], &[]).await;
+    crate::clumps::f268510(cx).await;
 }
 
 /// `2694d0` (`eax` a clump, `edx` an actor): the clump forgets the actor.
@@ -648,4 +648,29 @@ pub async fn f263810(
         Some(Mem::new(Slot::Stack(1), &eye[3..])),
     ];
     call_mem(cx, 0x263810, &[], &[actor.raw(), 0, 2, mode, u32::from(flag), word], &mut mem).await.eax
+}
+
+/// `268700` (`eax` a clump): the clump's per-tick pass over its props and actors.
+pub async fn f268700(cx: &mut AiCx<'_>, clump: u32) {
+    call(cx, 0x268700, &[(Reg::Eax, clump)], &[]).await;
+}
+
+/// `268840` (no arguments): the clump array's own pass, once a second.
+pub async fn f268840(cx: &mut AiCx<'_>) {
+    call(cx, 0x268840, &[], &[]).await;
+}
+
+/// `269870` (`eax` a clump): the clump's first aging pass.
+pub async fn f269870(cx: &mut AiCx<'_>, clump: u32) {
+    call(cx, 0x269870, &[(Reg::Eax, clump)], &[]).await;
+}
+
+/// `26a210` (`eax` a clump): the clump's second aging pass.
+pub async fn f26a210(cx: &mut AiCx<'_>, clump: u32) {
+    call(cx, 0x26a210, &[(Reg::Eax, clump)], &[]).await;
+}
+
+/// `26b290` (stack 0 a clump): the clump's third aging pass.
+pub async fn f26b290(cx: &mut AiCx<'_>, clump: u32) {
+    call(cx, 0x26b290, &[], &[clump]).await;
 }
