@@ -16,6 +16,7 @@
 mod cast;
 mod catalog;
 mod check;
+pub mod cinematic;
 mod compiler;
 mod expression;
 #[cfg(any(test, feature = "fixture"))]

@@ -61,6 +61,7 @@ mod preview;
 mod playlists;
 mod playtest;
 mod scenario;
+pub(crate) mod cinematics;
 pub(crate) mod recordings;
 pub(crate) mod scripts;
 pub mod seams;

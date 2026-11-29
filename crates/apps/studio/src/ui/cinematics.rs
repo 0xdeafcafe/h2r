@@ -1,0 +1,406 @@
+//! The Cinematics panel in the bottom dock (docs/editor/cinematics.md,
+//! slices 1 and 2): the open map's cutscenes, the shown one's timeline
+//! with a playhead, play and stop in the paired game, and the camera
+//! points' fields. [`bars`] and [`tick_at`] place the timeline from the
+//! document alone, so tests read them without a window.
+use dear_imgui_rs::{MouseButton, Ui};
+use hs::cinematic::{TICKS_PER_SECOND, Timeline, Track};
+
+use crate::app::cinematics::{CinematicAction, CinematicsTool, NONE, Row};
+use crate::app::{Action, App};
+use crate::theme::{self, icon};
+
+/// One call drawn on the timeline: its track's row, where it starts and
+/// ends as fractions of the cutscene's length, and what it says.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Bar {
+    pub track: Track,
+    /// The row, counted over the tracks that have a call.
+    pub row: usize,
+    pub start: f32,
+    pub end: f32,
+    pub label: String,
+    /// Its tick is a lower bound: an untimed wait or a branch precedes it.
+    pub open: bool,
+}
+
+/// The tracks of `timeline` that have a call, in [`Track::ALL`]'s order.
+pub fn tracks(timeline: &Timeline) -> Vec<Track> {
+    Track::ALL
+        .into_iter()
+        .filter(|t| timeline.events.iter().any(|e| e.track == *t))
+        .collect()
+}
+
+/// The timeline's calls as bars. A call with no length of its own is a
+/// mark at its tick (`start == end`).
+pub fn bars(timeline: &Timeline) -> Vec<Bar> {
+    let rows = tracks(timeline);
+    let length = timeline.ticks.max(1) as f32;
+    timeline
+        .events
+        .iter()
+        .map(|e| {
+            let end = e
+                .tick
+                .saturating_add(e.ticks.unwrap_or(0))
+                .min(timeline.ticks.max(e.tick));
+            Bar {
+                track: e.track,
+                row: rows.iter().position(|t| *t == e.track).unwrap_or(0),
+                start: (e.tick as f32 / length).min(1.0),
+                end: (end as f32 / length).min(1.0),
+                label: match e.subject() {
+                    Some(s) => format!("{} {s}", e.call),
+                    None => e.call.clone(),
+                },
+                open: e.after_open,
+            }
+        })
+        .collect()
+}
+
+/// The tick under `x` of a timeline `width` wide and `ticks` long.
+pub fn tick_at(x: f32, width: f32, ticks: u32) -> u32 {
+    if width <= 0.0 || !x.is_finite() {
+        return 0;
+    }
+    ((x / width).clamp(0.0, 1.0) * ticks as f32).round() as u32
+}
+
+/// `ticks` as seconds and ticks: `2.50 s (75)`.
+pub fn clock(ticks: u32) -> String {
+    format!("{:.2} s ({ticks})", ticks as f32 / TICKS_PER_SECOND as f32)
+}
+
+fn colour(track: Track) -> [f32; 4] {
+    match track {
+        Track::Camera => theme::ACCENT,
+        Track::Title => theme::OK,
+        Track::Fade | Track::Recording => theme::WARN,
+        Track::Wait => theme::ERROR,
+        Track::Control | Track::Script => theme::DIM,
+    }
+}
+
+const LABELS: f32 = 84.0;
+const ROW: f32 = 20.0;
+
+pub fn draw(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
+    let tool = &app.cinematics;
+    let Some(rows) = tool.rows.as_ref() else {
+        ui.text_disabled("Open a map to see its cutscenes.");
+        return;
+    };
+    transport(ui, app, tool, actions);
+    ui.separator();
+    theme::panel_body(ui, "##cinematics-body", || {
+        theme::section(ui, "Cutscenes");
+        match rows {
+            Err(why) => ui.text_wrapped(why),
+            Ok(rows) if rows.is_empty() => ui.text_disabled(NONE),
+            Ok(rows) => {
+                for r in rows {
+                    let on = tool.selected.as_deref() == Some(r.name.as_str());
+                    let label = format!("{}  {}##cine-{}", r.name, clock(r.timeline.ticks), r.name);
+                    if ui.selectable_config(label).selected(on).build() && !on {
+                        actions.push(Action::Cinematic(CinematicAction::Select(r.name.clone())));
+                    }
+                }
+            }
+        }
+        for (name, why) in &tool.unread {
+            ui.text_colored(theme::WARN, format!("{name}: {why}"));
+        }
+        if let Some(row) = tool.row() {
+            timeline(ui, tool, row, actions);
+            events(ui, tool, row, actions);
+        }
+        theme::section(ui, "Camera points");
+        match tool.level.as_ref() {
+            Some(Ok(level)) if level.points.is_empty() => ui.text_disabled("This map has none."),
+            Some(Ok(level)) => {
+                for (i, p) in level.points.iter().enumerate() {
+                    let on = tool.point == Some(i);
+                    let mark = if level.edited(i) { " *" } else { "" };
+                    let label = format!("{}{mark}##cine-point-{i}", p.name);
+                    if ui.selectable_config(label).selected(on).build() {
+                        actions.push(Action::Cinematic(CinematicAction::SelectPoint(
+                            (!on).then_some(i),
+                        )));
+                    }
+                }
+            }
+            Some(Err(why)) => ui.text_wrapped(why),
+            None => {}
+        }
+        point(ui, tool, actions);
+    });
+}
+
+/// Play, stop, the playhead, look-through and undo.
+fn transport(ui: &Ui, app: &App, tool: &CinematicsTool, actions: &mut Vec<Action>) {
+    let paired = app
+        .pairing
+        .published
+        .as_ref()
+        .is_some_and(|s| s["state"] == "connected");
+    let row = tool.row();
+    let disabled = ui.begin_disabled_with_cond(!paired || row.is_none());
+    if ui.button(format!("{} Play##cine-play", icon::RUN))
+        && let Some(r) = row
+    {
+        actions.push(Action::Cinematic(CinematicAction::Play(r.name.clone())));
+    }
+    ui.set_item_tooltip(
+        "Run the script from its top in the paired game, on a thread of its own.\nIt plays as the game plays it: sounds, units and effects included.",
+    );
+    disabled.end();
+    ui.same_line();
+    let disabled = ui.begin_disabled_with_cond(!paired);
+    if ui.button(format!("{} Stop##cine-stop", icon::CLOSE)) {
+        actions.push(Action::Cinematic(CinematicAction::Stop));
+    }
+    ui.set_item_tooltip(
+        "End the played scripts where they stand. The camera and letterbox stay\nas the script left them.",
+    );
+    disabled.end();
+    ui.same_line();
+    let mut look = tool.look_through;
+    let disabled = ui.begin_disabled_with_cond(!app.cinematic_can_look() && !look);
+    if ui.checkbox(format!("{} Look through##cine-look", icon::EYE), &mut look) {
+        actions.push(Action::Cinematic(CinematicAction::LookThrough(look)));
+    }
+    ui.set_item_tooltip(
+        "Studio's own game (the Game panel) draws from the playhead's camera,\nor from the picked camera point while one is picked. No roll.",
+    );
+    disabled.end();
+    ui.same_line();
+    let level = tool.level();
+    let disabled = ui.begin_disabled_with_cond(!level.is_some_and(|l| l.can_undo()));
+    if ui.button(format!("{}##cine-undo", icon::UNDO)) {
+        actions.push(Action::Cinematic(CinematicAction::Step { redo: false }));
+    }
+    ui.set_item_tooltip("Undo the last camera point edit");
+    disabled.end();
+    ui.same_line();
+    let disabled = ui.begin_disabled_with_cond(!level.is_some_and(|l| l.can_redo()));
+    if ui.button(format!("{}##cine-redo", icon::REDO)) {
+        actions.push(Action::Cinematic(CinematicAction::Step { redo: true }));
+    }
+    ui.set_item_tooltip("Redo");
+    disabled.end();
+    ui.same_line();
+    let mut shown = !tool.hide_points;
+    if ui.checkbox("In viewport##cine-points", &mut shown) {
+        actions.push(Action::Cinematic(CinematicAction::ShowPoints(shown)));
+    }
+    ui.set_item_tooltip(
+        "Draw the camera points, the way each looks and the shown cutscene's\ncamera path in the viewport. The picked point takes the gizmo.",
+    );
+    ui.same_line();
+    match (&tool.game, paired) {
+        (Some(Ok(line)), _) => ui.text_colored(theme::OK, line),
+        (Some(Err(line)), _) => ui.text_colored(theme::ERROR, line),
+        (None, true) => ui.text_disabled("plays in the paired game"),
+        (None, false) => ui.text_disabled("pair with a game to play it"),
+    }
+    if let Some(r) = row {
+        let mut tick = tool.playhead as i32;
+        let end = r.timeline.ticks.min(i32::MAX as u32) as i32;
+        ui.set_next_item_width(-170.0);
+        if ui.slider_i32("##cine-playhead", &mut tick, 0, end.max(1)) {
+            actions.push(Action::Cinematic(
+                CinematicAction::Scrub(tick.max(0) as u32),
+            ));
+        }
+        ui.same_line();
+        ui.text(format!(
+            "{} / {}",
+            clock(tool.playhead),
+            clock(r.timeline.ticks)
+        ));
+        if r.timeline.open > 0 {
+            ui.text_colored(
+                theme::WARN,
+                format!(
+                    "{} wait{} or branch{} could not be timed: the ticks after are lower bounds.",
+                    r.timeline.open,
+                    if r.timeline.open == 1 { "" } else { "s" },
+                    if r.timeline.open == 1 { "" } else { "es" },
+                ),
+            );
+        }
+    }
+}
+
+/// The tracks, their bars and the playhead; a click or a drag scrubs.
+fn timeline(ui: &Ui, tool: &CinematicsTool, row: &Row, actions: &mut Vec<Action>) {
+    let rows = tracks(&row.timeline);
+    if rows.is_empty() {
+        return;
+    }
+    let origin = ui.cursor_screen_pos();
+    let width = (ui.content_region_avail()[0] - LABELS - 8.0).max(64.0);
+    let height = ROW * rows.len() as f32;
+    let x0 = origin[0] + LABELS;
+    let dl = ui.get_window_draw_list();
+    dl.add_rect(
+        [x0, origin[1]],
+        [x0 + width, origin[1] + height],
+        theme::RAISED,
+    )
+    .filled(true)
+    .build();
+    for (i, t) in rows.iter().enumerate() {
+        dl.add_text(
+            [origin[0], origin[1] + ROW * i as f32 + 3.0],
+            theme::DIM,
+            t.name(),
+        );
+    }
+    for b in bars(&row.timeline) {
+        let y = origin[1] + ROW * b.row as f32;
+        let (a, z) = (x0 + b.start * width, x0 + b.end * width);
+        let c = if b.open { theme::WARN } else { colour(b.track) };
+        dl.add_rect([a, y + 3.0], [z.max(a + 3.0), y + ROW - 3.0], c)
+            .filled(true)
+            .build();
+    }
+    let at = x0 + (tool.playhead as f32 / row.timeline.ticks.max(1) as f32).min(1.0) * width;
+    dl.add_line([at, origin[1]], [at, origin[1] + height], theme::TEXT)
+        .thickness(2.0)
+        .build();
+    ui.set_cursor_screen_pos([x0, origin[1]]);
+    ui.invisible_button("##cine-timeline", [width, height]);
+    if ui.is_item_active() && ui.is_mouse_down(MouseButton::Left) {
+        let tick = tick_at(ui.io().mouse_pos()[0] - x0, width, row.timeline.ticks);
+        if tick != tool.playhead {
+            actions.push(Action::Cinematic(CinematicAction::Scrub(tick)));
+        }
+    }
+}
+
+/// Each call in order; a click puts the playhead on it.
+fn events(ui: &Ui, tool: &CinematicsTool, row: &Row, actions: &mut Vec<Action>) {
+    theme::section(ui, format!("{} ({})", row.name, row.kind));
+    for (i, e) in row.timeline.events.iter().enumerate() {
+        let on = e.tick == tool.playhead;
+        let took = e
+            .ticks
+            .map_or(String::new(), |t| format!("  over {}", clock(t)));
+        let label = format!(
+            "{}{}  {:<9} ({} {}){took}##cine-event-{i}",
+            if e.after_open { ">= " } else { "" },
+            clock(e.tick),
+            e.track.name(),
+            e.call,
+            e.args.join(" "),
+        );
+        if ui.selectable_config(label).selected(on).build() {
+            actions.push(Action::Cinematic(CinematicAction::Scrub(e.tick)));
+        }
+    }
+    if !row.flags.is_empty() {
+        ui.text_disabled(format!("cutscene flags: {}", row.flags.join(", ")));
+    }
+}
+
+/// The picked camera point's fields. The viewport's gizmo moves and turns
+/// the same point.
+fn point(ui: &Ui, tool: &CinematicsTool, actions: &mut Vec<Action>) {
+    let Some((index, p)) = tool
+        .point
+        .and_then(|i| Some((i, tool.level()?.points.get(i)?)))
+    else {
+        return;
+    };
+    theme::section(ui, format!("Camera point {}", p.name));
+    let mut position = p.position;
+    let mut degrees = p.orientation.map(f32::to_degrees);
+    let mut moved = false;
+    let mut turned = false;
+    for (k, axis) in ["x", "y", "z"].into_iter().enumerate() {
+        ui.set_next_item_width(110.0);
+        let mut v = position[k];
+        if ui.input_float(format!("{axis}##cine-pos-{k}"), &mut v)
+            && v.is_finite()
+            && v != position[k]
+        {
+            position[k] = v;
+            moved = true;
+        }
+        ui.same_line();
+    }
+    ui.text_disabled("world units");
+    for (k, axis) in ["yaw", "pitch", "roll"].into_iter().enumerate() {
+        ui.set_next_item_width(110.0);
+        let mut v = degrees[k];
+        if ui.input_float(format!("{axis}##cine-rot-{k}"), &mut v)
+            && v.is_finite()
+            && v != degrees[k]
+        {
+            degrees[k] = v;
+            turned = true;
+        }
+        ui.same_line();
+    }
+    ui.text_disabled("degrees");
+    if moved || turned {
+        actions.push(Action::Cinematic(CinematicAction::PointSet {
+            index,
+            position: moved.then_some(position),
+            orientation: turned.then(|| degrees.map(f32::to_radians)),
+        }));
+    }
+    ui.text_disabled(
+        "A camera point has no field of view: the script's camera_set_field_of_view sets it.",
+    );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn timeline() -> Timeline {
+        let source = "(script static void intro\n  (cinematic_start)\n  (camera_set cam_a 0)\n  (sleep 30)\n  \
+                      (camera_set cam_b 60)\n  (sleep 90))";
+        hs::cinematic::timeline(source, "intro", &|_| false).unwrap()
+    }
+
+    #[test]
+    fn each_call_is_a_bar_on_its_tracks_row() {
+        let t = timeline();
+        assert_eq!(tracks(&t), [Track::Control, Track::Camera]);
+        let b = bars(&t);
+        let rows: Vec<_> = b
+            .iter()
+            .map(|b| (b.row, b.label.as_str(), b.start, b.end))
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                (0, "cinematic_start", 0.0, 0.0),
+                (1, "camera_set cam_a", 0.0, 0.0),
+                (1, "camera_set cam_b", 0.25, 0.75),
+            ]
+        );
+        assert!(b.iter().all(|b| !b.open));
+        // An empty timeline draws nothing and divides by nothing.
+        assert!(bars(&Timeline::default()).is_empty());
+        assert!(tracks(&Timeline::default()).is_empty());
+    }
+
+    #[test]
+    fn a_click_reads_as_the_tick_under_it() {
+        assert_eq!(tick_at(0.0, 200.0, 120), 0);
+        assert_eq!(tick_at(100.0, 200.0, 120), 60);
+        assert_eq!(tick_at(200.0, 200.0, 120), 120);
+        // Outside the bar holds at its ends.
+        assert_eq!(tick_at(-50.0, 200.0, 120), 0);
+        assert_eq!(tick_at(900.0, 200.0, 120), 120);
+        assert_eq!(tick_at(10.0, 0.0, 120), 0);
+        assert_eq!(tick_at(f32::NAN, 200.0, 120), 0);
+        assert_eq!(clock(75), "2.50 s (75)");
+    }
+}

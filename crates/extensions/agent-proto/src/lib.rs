@@ -18,6 +18,7 @@ pub mod discover;
 #[cfg(any(unix, windows))]
 pub mod local_socket;
 pub mod bot_bounce;
+pub mod cinematic;
 pub mod collision;
 pub mod debug;
 pub mod editor;

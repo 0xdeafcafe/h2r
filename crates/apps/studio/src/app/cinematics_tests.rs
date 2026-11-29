@@ -1,0 +1,651 @@
+//! The cutscenes read over the scenario crate's invented map: an invented
+//! script, invented camera points and an invented game, no game data.
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+
+use agent::Access;
+use agent_proto::sim::SessionKind;
+use hs::cinematic::level::{self, CameraPoint, Flag, Title};
+use hs::fixture::{Builtin, Exe, Tables};
+use scenario_edit::fixture;
+use serde_json::{Value, json};
+use studio_proto::{code, method as m};
+
+use super::*;
+use crate::api::Api;
+use crate::app::map_cards_tests::Temp;
+use crate::app::{Action, App};
+use crate::play::testing::fake;
+
+/// Where the invented blocks sit in the scenario payload.
+const POINTS_AT: usize = 0xe00;
+const FLAGS_AT: usize = 0xe80;
+const TITLES_AT: usize = 0xec0;
+
+const CAM_B: ([f32; 3], [f32; 3]) = ([10.0, 0.0, 4.0], [1.0, -0.5, 0.0]);
+
+fn points() -> Vec<CameraPoint> {
+    vec![
+        CameraPoint {
+            name: "cam_a".into(),
+            position: [0.0; 3],
+            orientation: [0.0; 3],
+        },
+        CameraPoint {
+            name: "cam_b".into(),
+            position: CAM_B.0,
+            orientation: CAM_B.1,
+        },
+    ]
+}
+
+/// The invented executable: one builtin a name, 6 takes its own
+/// arguments.
+fn exe() -> Exe {
+    let b = |returns, parameters: &[u16]| Builtin {
+        returns,
+        parameters: parameters.to_vec(),
+        ..Builtin::default()
+    };
+    let mut types: Vec<String> = (0..62).map(|i| format!("invented_{i}")).collect();
+    for (i, n) in [
+        (4, "void"),
+        (5, "boolean"),
+        (7, "short"),
+        (21, "cutscene_camera_point"),
+        (22, "cutscene_flag"),
+        (23, "cutscene_title"),
+    ] {
+        types[i] = n.to_owned();
+    }
+    Exe {
+        types,
+        builtins: vec![
+            b(4, &[]),
+            b(4, &[21, 7]),
+            b(4, &[7]),
+            b(4, &[]),
+            b(4, &[22]),
+            b(4, &[23]),
+            Builtin {
+                returns: 4,
+                flags: 2,
+                ..Builtin::default()
+            },
+        ],
+        ..Exe::default()
+    }
+}
+
+/// `helper` (static) places something at `flag_one` and is no cutscene.
+/// `intro` (static) starts a cinematic, cuts to `cam_a`, half a second
+/// on travels to `cam_b` over 60 ticks with `title_one` up, and stops
+/// three seconds after that.
+fn tables() -> Tables {
+    let mut t = Tables::new();
+    let flag = t.literal(22, "flag_one", 0);
+    let root = t.call(4, "invented_place", 4, &[flag]);
+    t.script("helper", 3, 4, root);
+    let start = t.call(0, "cinematic_start", 4, &[]);
+    let cam = t.literal(21, "cam_a", 0);
+    let zero = t.value(7, 0);
+    let cut = t.call(1, "camera_set", 4, &[cam, zero]);
+    let thirty = t.value(7, 30);
+    let first = t.call(2, "sleep", 4, &[thirty]);
+    let cam = t.literal(21, "cam_b", 1);
+    let sixty = t.value(7, 60);
+    let travel = t.call(1, "camera_set", 4, &[cam, sixty]);
+    let flag = t.literal(22, "flag_one", 0);
+    let place = t.call(4, "invented_place", 4, &[flag]);
+    let title = t.literal(23, "title_one", 0);
+    let titled = t.call(5, "cinematic_set_title", 4, &[title]);
+    let ninety = t.value(7, 90);
+    let second = t.call(2, "sleep", 4, &[ninety]);
+    let helper = t.script_call(0, "helper", 4, &[]);
+    let stop = t.call(3, "cinematic_stop", 4, &[]);
+    let root = t.call(
+        6,
+        "begin",
+        4,
+        &[
+            start, cut, first, travel, place, titled, second, helper, stop,
+        ],
+    );
+    t.script("intro", 3, 4, root);
+    t
+}
+
+/// The invented map with the cutscene, two camera points, a flag and a
+/// title, at `dir/example.map`, with the invented `default.xbe` beside it
+/// when `executable`.
+pub(crate) fn cutscene_source(dir: &Path, executable: bool) -> PathBuf {
+    let mut b = fixture::fixture_at_end();
+    let base = fixture::META + fixture::SCNR as u32;
+    let payload = &mut b[fixture::sfile(0)..fixture::sfile(fixture::SCNR_SIZE)];
+    tables().write(payload, base, 0xa00);
+    let mut block = |field: (usize, usize), at: usize, elements: Vec<Vec<u8>>| {
+        payload[field.0..field.0 + 4].copy_from_slice(&(elements.len() as u32).to_le_bytes());
+        payload[field.0 + 4..field.0 + 8].copy_from_slice(&(base + at as u32).to_le_bytes());
+        for (i, e) in elements.iter().enumerate() {
+            assert_eq!(e.len(), field.1);
+            payload[at + i * field.1..at + (i + 1) * field.1].copy_from_slice(e);
+        }
+    };
+    block(
+        level::CAMERA_POINTS,
+        POINTS_AT,
+        points().iter().map(level::camera_point_element).collect(),
+    );
+    let flag = Flag {
+        name: "flag_one".into(),
+        position: [7.0, 8.0, 9.0],
+        facing: [1.0, 0.0],
+    };
+    block(level::FLAGS, FLAGS_AT, vec![level::flag_element(&flag)]);
+    let title = Title {
+        name_id: 5,
+        seconds: [0.5, 2.0, 0.5],
+    };
+    block(level::TITLES, TITLES_AT, vec![level::title_element(&title)]);
+    let map = dir.join("example.map");
+    std::fs::write(&map, b).unwrap();
+    if executable {
+        std::fs::write(dir.join("default.xbe"), exe().xbe()).unwrap();
+    }
+    map
+}
+
+fn open(map: PathBuf, t: &Temp) -> App {
+    let mut app = App::new();
+    app.set_data_root(t.0.join("data"));
+    app.dispatch(Action::OpenSource(map));
+    assert!(app.session.is_open());
+    app.sync_cinematics();
+    app
+}
+
+fn call(api: &mut Api, app: &mut App, method: &str, params: Value) -> Value {
+    api.call(app, method, params.clone())
+        .unwrap_or_else(|e| panic!("{method} {params}: {e}"))
+}
+
+/// The invented game from `play::testing`, answering the game's
+/// `cinematic.*` acts and keeping what it was asked.
+fn game(tag: &str, cinematics: bool) -> (fake::Game, Arc<Mutex<Vec<(String, Value)>>>) {
+    let game = fake::Game::start(tag, "example", SessionKind::Local);
+    let asked: Arc<Mutex<Vec<(String, Value)>>> = Arc::default();
+    if cinematics {
+        for method in agent_proto::cinematic::ALL.iter().skip(1) {
+            let seen = Arc::clone(&asked);
+            game.agent.add_method(method, Access::Act, move |p| {
+                seen.lock().unwrap().push(((*method).to_owned(), p.clone()));
+                Ok(match *method {
+                    agent_proto::cinematic::PLAY => {
+                        json!({"name": p["name"], "script": 1, "kind": "static", "slot": 3, "tick": 100})
+                    }
+                    agent_proto::cinematic::STOP => json!({"stopped": ["intro"], "note": "left as set"}),
+                    _ => json!({
+                        "index": 1, "name": p["name"],
+                        "position": p["position"], "orientation": p["orientation"],
+                    }),
+                })
+            });
+        }
+    }
+    (game, asked)
+}
+
+fn pair(app: &mut App, game: &fake::Game, paused: bool) {
+    app.pairing.published = Some(json!({
+        "state": "connected", "socket": game.path.display().to_string(),
+        "live_edits": false, "paused": paused, "edit_refusal": null,
+    }));
+}
+
+#[test]
+fn the_cutscenes_list_with_the_points_flags_and_titles_they_name() {
+    let t = Temp::new("cinematics-list");
+    let mut app = open(cutscene_source(&t.0, true), &t);
+    let rows = app.cinematics.rows.as_ref().unwrap().as_ref().unwrap();
+    assert_eq!(rows.len(), 1, "helper takes no camera");
+    let intro = &rows[0];
+    assert_eq!(
+        (intro.name.as_str(), intro.kind.as_str()),
+        ("intro", "static")
+    );
+    assert_eq!((intro.timeline.ticks, intro.timeline.open), (120, 0));
+    assert_eq!(intro.timeline.camera_points(), ["cam_a", "cam_b"]);
+    assert_eq!(intro.timeline.titles(), ["title_one"]);
+    assert_eq!(intro.flags, ["flag_one"]);
+    assert!(app.cinematics.unread.is_empty());
+    assert_eq!(app.cinematics.selected.as_deref(), Some("intro"));
+    let l = app.cinematics.level().unwrap();
+    assert_eq!(l.points, points());
+    assert_eq!(
+        l.points_at,
+        fixture::META + (fixture::SCNR + POINTS_AT) as u32
+    );
+    assert_eq!((l.flags.len(), l.titles.len()), (1, 1));
+    assert_eq!(l.titles[0].ticks(), 90);
+
+    let mut api = Api::new();
+    let v = call(&mut api, &mut app, m::CINEMATIC_LIST, json!({}));
+    assert_eq!(v["cinematics"][0]["name"], "intro");
+    assert_eq!(
+        v["cinematics"][0]["camera_points"],
+        json!(["cam_a", "cam_b"])
+    );
+    assert_eq!(v["camera_points"][1]["name"], "cam_b");
+    assert_eq!(v["camera_points"][1]["edited"], false);
+    assert_eq!(v["flags"][0]["position"], json!([7.0, 8.0, 9.0]));
+    assert_eq!(v["titles"][0]["ticks"], 90);
+    assert!(v.get("unavailable").is_none());
+
+    let v = call(
+        &mut api,
+        &mut app,
+        m::CINEMATIC_READ,
+        json!({"name": "INTRO"}),
+    );
+    let calls: Vec<_> = v["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| {
+            (
+                e["tick"].as_u64().unwrap(),
+                e["track"].as_str().unwrap(),
+                e["call"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        calls,
+        [
+            (0, "control", "cinematic_start"),
+            (0, "camera", "camera_set"),
+            (30, "camera", "camera_set"),
+            (30, "title", "cinematic_set_title"),
+            (120, "script", "helper"),
+            (120, "control", "cinematic_stop"),
+        ]
+    );
+    assert_eq!(v["events"][2]["ticks"], 60);
+    let e = api
+        .call(&mut app, m::CINEMATIC_READ, json!({"name": "helper"}))
+        .unwrap_err();
+    assert_eq!(e.code, code::INVALID_PARAMS);
+}
+
+#[test]
+fn without_the_executable_the_points_read_and_the_cutscenes_say_why_not() {
+    let t = Temp::new("cinematics-no-exe");
+    let mut app = open(cutscene_source(&t.0, false), &t);
+    assert!(app.cinematics.rows.as_ref().unwrap().is_err());
+    assert_eq!(app.cinematics.level().unwrap().points.len(), 2);
+    let mut api = Api::new();
+    let v = call(&mut api, &mut app, m::CINEMATIC_LIST, json!({}));
+    assert!(v["unavailable"].is_string());
+    assert_eq!(v["camera_points"].as_array().unwrap().len(), 2);
+    let e = api
+        .call(&mut app, m::CINEMATIC_READ, json!({"name": "intro"}))
+        .unwrap_err();
+    assert_eq!(e.code, code::REFUSED);
+    // The points still edit.
+    call(
+        &mut api,
+        &mut app,
+        m::CINEMATIC_POINT_SET,
+        json!({"index": 0, "position": [1.0, 1.0, 1.0]}),
+    );
+    assert!(app.session.is_dirty());
+}
+
+#[test]
+fn the_scrubbed_camera_cuts_then_travels_the_straight_line() {
+    let source = "(script static void intro\n  (cinematic_start)\n  (camera_set cam_a 0)\n  (sleep 30)\n  \
+                  (camera_set CAM_B 60)\n  (sleep 90)\n  (camera_set gone 0)\n  (sleep 10))";
+    let timeline = hs::cinematic::timeline(source, "intro", &|_| false).unwrap();
+    let points = points();
+    let at = |tick| pose_at(&timeline, &points, tick);
+    assert_eq!(at(0).unwrap().position, [0.0; 3]);
+    assert_eq!(at(29).unwrap().position, [0.0; 3]);
+    // The travel starts where the camera was and ends at the point.
+    assert_eq!(at(30).unwrap().position, [0.0; 3]);
+    let half = at(60).unwrap();
+    assert_eq!(half.position, [5.0, 0.0, 2.0]);
+    assert_eq!(half.orientation, [0.5, -0.25, 0.0]);
+    assert_eq!(
+        at(90).unwrap(),
+        Placed {
+            position: CAM_B.0,
+            orientation: CAM_B.1
+        }
+    );
+    assert_eq!(at(119).unwrap().position, CAM_B.0);
+    // A point the map does not have gives no camera, not another's.
+    assert_eq!(at(120), None);
+    assert_eq!(path(&timeline, &points), [0, 1]);
+    // The free view has no roll and stops short of straight down.
+    let down = Placed {
+        position: [1.0, 2.0, 3.0],
+        orientation: [0.25, -3.0, 1.0],
+    };
+    let pose = down.pose();
+    assert_eq!((pose.eye, pose.yaw), ([1.0, 2.0, 3.0], 0.25));
+    assert_eq!(pose.pitch, -agent_proto::ViewParams::PITCH_LIMIT);
+}
+
+#[test]
+fn a_turn_goes_the_short_way_round() {
+    let pi = std::f32::consts::PI;
+    assert!((turn(pi - 0.1, -pi + 0.1, 0.5) - pi).abs() < 1e-5);
+    assert!((turn(0.0, 1.0, 0.25) - 0.25).abs() < 1e-6);
+    assert!((turn(1.0, 0.0, 0.5) - 0.5).abs() < 1e-6);
+}
+
+#[test]
+fn the_flags_a_source_names_are_found_once_each_without_case() {
+    let flags = vec![
+        Flag {
+            name: "flag_one".into(),
+            position: [0.0; 3],
+            facing: [0.0; 2],
+        },
+        Flag {
+            name: "flag_two".into(),
+            position: [0.0; 3],
+            facing: [0.0; 2],
+        },
+        Flag {
+            name: String::new(),
+            position: [0.0; 3],
+            facing: [0.0; 2],
+        },
+    ];
+    let source =
+        "(script static void a (begin (place FLAG_TWO) (place flag_one) (place flag_two)))";
+    assert_eq!(flags_named(source, &flags), ["flag_two", "flag_one"]);
+    assert!(flags_named("(script static void a (place flag_three))", &flags).is_empty());
+}
+
+#[test]
+fn a_point_edit_is_the_maps_unsaved_change_and_undoes() {
+    let t = Temp::new("cinematics-edit");
+    let mut app = open(cutscene_source(&t.0, true), &t);
+    let mut api = Api::new();
+    assert!(!app.session.is_dirty());
+    let v = call(
+        &mut api,
+        &mut app,
+        m::CINEMATIC_POINT_SET,
+        json!({"name": "CAM_B", "position": [9.0, 9.5, 10.0]}),
+    );
+    assert_eq!(
+        (v["index"].as_u64(), v["name"].as_str()),
+        (Some(1), Some("cam_b"))
+    );
+    assert_eq!(v["edited"], true);
+    // No game is paired: nothing was written live, and that is not an error.
+    assert!(v["live"].is_null());
+    assert!(app.session.is_dirty());
+    let l = app.cinematics.level().unwrap();
+    // The orientation is kept, and the write is the point's 24 bytes.
+    assert_eq!(l.points[1].orientation, CAM_B.1);
+    let patches = l.patches();
+    assert_eq!(patches.len(), 1);
+    assert_eq!(patches[0].0, l.points_at + 0x40 + 0x28);
+    assert_eq!(patches[0].1.len(), 24);
+    assert_eq!(&patches[0].1[..4], &9.0f32.to_le_bytes()[..]);
+    assert_eq!(&patches[0].1[12..16], &1.0f32.to_le_bytes()[..]);
+
+    let v = call(&mut api, &mut app, m::CINEMATIC_UNDO, json!({}));
+    assert_eq!(v["changed"], true);
+    assert!(!app.session.is_dirty());
+    assert!(app.cinematics.level().unwrap().patches().is_empty());
+    assert_eq!(
+        call(&mut api, &mut app, m::CINEMATIC_UNDO, json!({}))["changed"],
+        false
+    );
+    assert_eq!(
+        call(&mut api, &mut app, m::CINEMATIC_UNDO, json!({"redo": true}))["changed"],
+        true
+    );
+    assert_eq!(
+        app.cinematics.level().unwrap().points[1].position,
+        [9.0, 9.5, 10.0]
+    );
+    assert!(app.session.is_dirty());
+
+    for (params, why) in [
+        (
+            json!({"name": "cam_c", "position": [0.0, 0.0, 0.0]}),
+            "an unknown point",
+        ),
+        (
+            json!({"index": 2, "position": [0.0, 0.0, 0.0]}),
+            "an index past the block",
+        ),
+        (json!({"index": 0}), "nothing to set"),
+        (
+            json!({"index": 0, "name": "cam_a", "position": [0.0, 0.0, 0.0]}),
+            "both keys",
+        ),
+    ] {
+        let e = api
+            .call(&mut app, m::CINEMATIC_POINT_SET, params)
+            .unwrap_err();
+        assert_eq!(e.code, code::INVALID_PARAMS, "{why}");
+    }
+    assert_eq!(app.cinematics.level().unwrap().points[0], points()[0]);
+}
+
+#[test]
+fn a_drag_is_one_undo_step() {
+    let t = Temp::new("cinematics-drag");
+    let mut app = open(cutscene_source(&t.0, true), &t);
+    app.dispatch(Action::Cinematic(CinematicAction::SelectPoint(Some(0))));
+    for x in [1.0, 2.0, 3.0] {
+        app.dispatch(Action::Cinematic(CinematicAction::Gesture {
+            index: 0,
+            position: [x, 0.0, 0.0],
+            orientation: [0.5, 0.0, 0.0],
+        }));
+        assert!(app.cinematic_in_gesture());
+    }
+    app.dispatch(Action::Cinematic(CinematicAction::EndGesture));
+    assert!(!app.cinematic_in_gesture());
+    let l = app.cinematics.level().unwrap();
+    assert_eq!(
+        (l.points[0].position, l.points[0].orientation),
+        ([3.0, 0.0, 0.0], [0.5, 0.0, 0.0])
+    );
+    assert!(l.edited(0) && !l.edited(1));
+    assert!(l.can_undo() && !l.can_redo());
+    app.dispatch(Action::Cinematic(CinematicAction::Step { redo: false }));
+    let l = app.cinematics.level().unwrap();
+    assert_eq!(l.points, points(), "the whole drag came back in one step");
+    assert!(!l.can_undo() && l.can_redo());
+    assert!(!app.session.is_dirty());
+}
+
+#[test]
+fn a_saved_map_reads_back_the_moved_point() {
+    let t = Temp::new("cinematics-save");
+    let mut app = open(cutscene_source(&t.0, true), &t);
+    app.cinematic_point_set(1, Some([4.0, 5.0, 6.0]), Some([0.25, 0.5, 0.75]), false)
+        .unwrap();
+    let saved = t.0.join("saved.map");
+    app.session.save_as(&saved).unwrap();
+    let mut map = map::Map::open(&saved).unwrap();
+    let l = read(&mut map).unwrap();
+    assert_eq!(l.points[0], points()[0]);
+    assert_eq!(l.points[1].name, "cam_b");
+    assert_eq!(
+        (l.points[1].position, l.points[1].orientation),
+        ([4.0, 5.0, 6.0], [0.25, 0.5, 0.75])
+    );
+    assert_eq!((l.flags.len(), l.titles.len()), (1, 1));
+}
+
+#[test]
+fn scrubbing_moves_the_playhead_and_reads_the_camera_there() {
+    let t = Temp::new("cinematics-scrub");
+    let mut app = open(cutscene_source(&t.0, true), &t);
+    let mut api = Api::new();
+    let v = call(
+        &mut api,
+        &mut app,
+        m::CINEMATIC_SCRUB,
+        json!({"name": "intro", "tick": 60}),
+    );
+    assert_eq!(
+        (v["tick"].as_u64(), v["ticks"].as_u64()),
+        (Some(60), Some(120))
+    );
+    assert_eq!(v["camera"]["position"], json!([5.0, 0.0, 2.0]));
+    assert_eq!(v["look_through"], false);
+    // Past the end holds at the end.
+    let v = call(
+        &mut api,
+        &mut app,
+        m::CINEMATIC_SCRUB,
+        json!({"tick": 5000}),
+    );
+    assert_eq!(v["tick"], 120);
+    assert_eq!(app.cinematics.playhead, 120);
+    // A moved point moves the scrubbed camera.
+    call(
+        &mut api,
+        &mut app,
+        m::CINEMATIC_POINT_SET,
+        json!({"name": "cam_b", "position": [20.0, 0.0, 4.0]}),
+    );
+    let v = call(&mut api, &mut app, m::CINEMATIC_SCRUB, json!({"tick": 60}));
+    assert_eq!(v["camera"]["position"], json!([10.0, 0.0, 2.0]));
+    // Looking through needs Studio's own game.
+    let e = api
+        .call(
+            &mut app,
+            m::CINEMATIC_SCRUB,
+            json!({"tick": 0, "look_through": true}),
+        )
+        .unwrap_err();
+    assert_eq!(e.code, code::REFUSED);
+    assert!(!app.cinematics.look_through);
+    let e = api
+        .call(
+            &mut app,
+            m::CINEMATIC_SCRUB,
+            json!({"name": "helper", "tick": 0}),
+        )
+        .unwrap_err();
+    assert_eq!(e.code, code::INVALID_PARAMS);
+}
+
+#[test]
+fn play_stop_and_a_moved_point_reach_the_paired_game() {
+    let t = Temp::new("cinematics-play");
+    let mut app = open(cutscene_source(&t.0, true), &t);
+    let mut api = Api::new();
+    // No game: refused, and nothing is marked as playing.
+    let e = api
+        .call(&mut app, m::CINEMATIC_PLAY, json!({"name": "intro"}))
+        .unwrap_err();
+    assert_eq!(e.code, code::REFUSED);
+    assert_eq!(app.cinematics.playing, None);
+
+    let (game, asked) = game("cine-play", true);
+    pair(&mut app, &game, false);
+    let v = call(
+        &mut api,
+        &mut app,
+        m::CINEMATIC_PLAY,
+        json!({"name": "INTRO"}),
+    );
+    assert_eq!(
+        (v["slot"].as_u64(), v["tick"].as_u64()),
+        (Some(3), Some(100))
+    );
+    assert_eq!(app.cinematics.playing.as_deref(), Some("intro"));
+    // A script that is not one of this map's cutscenes is not sent.
+    let e = api
+        .call(&mut app, m::CINEMATIC_PLAY, json!({"name": "helper"}))
+        .unwrap_err();
+    assert_eq!(e.code, code::INVALID_PARAMS);
+
+    let v = call(
+        &mut api,
+        &mut app,
+        m::CINEMATIC_POINT_SET,
+        json!({"name": "cam_b", "orientation": [0.5, 0.0, 0.0]}),
+    );
+    assert_eq!(v["live"]["ok"], true);
+
+    let v = call(&mut api, &mut app, m::CINEMATIC_STOP, json!({}));
+    assert_eq!(v["stopped"], json!(["intro"]));
+    assert_eq!(app.cinematics.playing, None);
+
+    // The panel's buttons are the same calls.
+    app.dispatch(Action::Cinematic(CinematicAction::Play("intro".into())));
+    assert_eq!(app.cinematics.game, Some(Ok("intro: playing".into())));
+    app.dispatch(Action::Cinematic(CinematicAction::Stop));
+    assert_eq!(app.cinematics.game, Some(Ok("stopped 1".into())));
+
+    let asked = asked.lock().unwrap().clone();
+    let names: Vec<_> = asked.iter().map(|(n, _)| n.as_str()).collect();
+    assert_eq!(
+        names,
+        [
+            "cinematic.play",
+            "cinematic.point.set",
+            "cinematic.stop",
+            "cinematic.play",
+            "cinematic.stop"
+        ]
+    );
+    // The game is asked by the name as the map spells it, and given the
+    // whole point as it is now.
+    assert_eq!(asked[0].1, json!({"name": "intro"}));
+    assert_eq!(
+        asked[1].1,
+        json!({"name": "cam_b", "position": CAM_B.0, "orientation": [0.5, 0.0, 0.0]})
+    );
+    assert_eq!(asked[2].1, json!({}));
+
+    // A paused game answers no act.
+    pair(&mut app, &game, true);
+    let e = api
+        .call(&mut app, m::CINEMATIC_PLAY, json!({"name": "intro"}))
+        .unwrap_err();
+    assert_eq!(e.code, code::REFUSED);
+    assert!(e.message.contains("paused"), "{}", e.message);
+}
+
+#[test]
+fn a_game_without_the_methods_is_refused_by_name() {
+    let t = Temp::new("cinematics-old-game");
+    let mut app = open(cutscene_source(&t.0, true), &t);
+    let mut api = Api::new();
+    let (game, asked) = game("cine-old", false);
+    pair(&mut app, &game, false);
+    let e = api
+        .call(&mut app, m::CINEMATIC_PLAY, json!({"name": "intro"}))
+        .unwrap_err();
+    assert_eq!(e.code, code::REFUSED);
+    assert!(
+        e.message.contains("does not list cinematic.play"),
+        "{}",
+        e.message
+    );
+    // The edit stands; only its live write is said to have failed.
+    let v = call(
+        &mut api,
+        &mut app,
+        m::CINEMATIC_POINT_SET,
+        json!({"index": 0, "position": [1.0, 0.0, 0.0]}),
+    );
+    assert_eq!(v["live"]["ok"], false);
+    assert_eq!(v["edited"], true);
+    assert!(asked.lock().unwrap().is_empty());
+}

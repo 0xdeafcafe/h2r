@@ -200,6 +200,79 @@ pub fn loaded() -> bool {
     with(|_| ()).is_some()
 }
 
+/// A script a tool started ([`play_script`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Played {
+    /// The script's index in the scenario's table.
+    pub script: u16,
+    /// Its name as the map spells it.
+    pub name: String,
+    /// Its kind (0 startup, 1 dormant, 2 continuous, 3 static).
+    pub kind: u16,
+    /// The thread slot it runs on.
+    pub slot: usize,
+}
+
+const NOT_LOADED: &str = "no map's scripts are loaded";
+
+fn script_index(vm: &Vm<'_>, name: &str) -> Result<u16, String> {
+    vm.scenario()
+        .scripts()
+        .iter()
+        .position(|s| s.name().is_ok_and(|n| n.eq_ignore_ascii_case(name)))
+        .map(|i| i as u16)
+        .ok_or_else(|| format!("no script {name:?} in the loaded map"))
+}
+
+/// Run the script `name` (without case) from its top at the next update,
+/// on a thread of its own (`hs::vm::Vm::play_script`): how the agent API
+/// plays one cutscene (`cinematic.play`). The guest's thread pool shows it
+/// after that update.
+pub fn play_script(name: &str) -> Result<Played, String> {
+    let played = with(|r| {
+        let script = script_index(&r.vm, name)?;
+        let slot = r.vm.play_script(script).map_err(|e| e.to_string())?;
+        let s = &r.vm.scenario().scripts()[usize::from(script)];
+        Ok::<_, String>(Played {
+            script,
+            name: s.name().map_err(|e| e.to_string())?.to_owned(),
+            kind: s.kind(),
+            slot,
+        })
+    })
+    .ok_or_else(|| NOT_LOADED.to_owned())??;
+    publish();
+    Ok(played)
+}
+
+/// End the thread of the script `name` (without case) where it stands, or
+/// with no name every played static script's
+/// (`hs::vm::Vm::stop_script`). Returns the names stopped. What the
+/// script had done stays done: a cutscene stopped before its own
+/// `cinematic_stop` leaves the camera and the letterbox as they were.
+pub fn stop_scripts(name: Option<&str>) -> Result<Vec<String>, String> {
+    let stopped = with(|r| {
+        let scripts: Vec<u16> = match name {
+            Some(n) => vec![script_index(&r.vm, n)?],
+            None => r.vm.played_scripts().into_iter().map(|(_, s)| s).collect(),
+        };
+        let mut out = Vec::new();
+        for s in scripts {
+            if r.vm.stop_script(s) {
+                let name = r.vm.scenario().scripts()[usize::from(s)]
+                    .name()
+                    .map_err(|e| e.to_string())?
+                    .to_owned();
+                out.push(name);
+            }
+        }
+        Ok::<_, String>(out)
+    })
+    .ok_or_else(|| NOT_LOADED.to_owned())??;
+    publish();
+    Ok(stopped)
+}
+
 fn reader(m: &dyn GuestMemory) -> impl Fn(u32, usize) -> hs::Result<Vec<u8>> + '_ {
     move |at, len| {
         let mut bytes = vec![0; len];

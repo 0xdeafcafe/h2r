@@ -1635,6 +1635,27 @@ fn the_recordings_blocks_writes_save_with_the_scenario() {
 }
 
 #[test]
+fn the_cutscene_blocks_writes_save_with_the_scenario() {
+    let src = fixture_at_end();
+    let mut s = read(src.clone());
+    let base = META + SCNR as u32;
+    assert!(s.set_cinematic_changes(vec![(base + 0xf40, vec![])]).is_err());
+    assert!(!s.is_modified() && s.changes().is_empty() && s.cinematic_changes().is_empty());
+    s.set_cinematic_changes(vec![(base + 0xf40, vec![7, 8]), (base + 0xf80, vec![9])])
+        .unwrap();
+    let c = s.changes();
+    assert!(c.patches.contains(&(base + 0xf40, vec![7, 8])));
+    assert!(c.patches.contains(&(base + 0xf80, vec![9])));
+    let out = write(&src, &s);
+    assert_eq!(&out[sfile(0xf40)..sfile(0xf40) + 2], [7, 8]);
+    assert_eq!(out[sfile(0xf80)], 9);
+    open(out).validate_checksum().unwrap();
+    // The writes are all of them, not a delta: none takes them back.
+    s.set_cinematic_changes(Vec::new()).unwrap();
+    assert!(s.changes().is_empty());
+}
+
+#[test]
 fn the_script_tables_writes_save_with_the_scenario() {
     let src = fixture_at_end();
     let mut s = read(src.clone());

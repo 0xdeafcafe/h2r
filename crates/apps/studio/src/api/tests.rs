@@ -373,6 +373,19 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
                 c(m::VOLUME_REMOVE, json!({"index": 1}));
             }
         }
+        m::CINEMATIC_LIST
+        | m::CINEMATIC_READ
+        | m::CINEMATIC_PLAY
+        | m::CINEMATIC_STOP
+        | m::CINEMATIC_SCRUB
+        | m::CINEMATIC_POINT_SET
+        | m::CINEMATIC_UNDO => {
+            // The invented map with a cutscene and two camera points.
+            let dir = t.path("cinematics");
+            std::fs::create_dir_all(&dir).unwrap();
+            let map = crate::app::cinematics::tests::cutscene_source(&dir, true);
+            c(m::SOURCE_OPEN, json!({"path": map.display().to_string()}));
+        }
         m::SCRIPT_LIST
         | m::SCRIPT_SOURCE
         | m::SCRIPT_FOLLOW
@@ -1437,6 +1450,8 @@ fn every_method_in_methods_has_a_test() {
                         | m::PACKAGE_PLAY
                         | m::PROJECT_PLAY
                         | m::RECORDING_PLAY
+                        | m::CINEMATIC_PLAY
+                        | m::CINEMATIC_STOP
                         | m::SCRIPT_EVAL
                         // No sim runner is wired to Studio's own API.
                         | m::PLAYTEST_RUN

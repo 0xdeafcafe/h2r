@@ -21,6 +21,7 @@ mod palette;
 mod package;
 mod play;
 mod playlists;
+pub mod cinematics;
 pub mod playtest;
 pub mod problems;
 mod preview_switch;
@@ -283,6 +284,8 @@ impl Studio {
         self.log_window(ui, app);
         self.problems_window(ui, app, &mut actions);
         ui.window(&self.keys.playtest).build(|| playtest::draw(ui, app, &mut actions));
+        app.sync_cinematics();
+        ui.window(&self.keys.cinematics).build(|| cinematics::draw(ui, app, &mut actions));
         if app.surface().is_map() {
             ui.window(&self.keys.bytes).build(|| {
                 tags::hex(ui, app, &self.tags, &self.fonts, gpu, &mut self.map_list, &mut actions);

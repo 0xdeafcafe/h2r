@@ -32,6 +32,7 @@ pub(super) struct Keys {
     pub log: WindowKey,
     pub problems: WindowKey,
     pub playtest: WindowKey,
+    pub cinematics: WindowKey,
     pub game: WindowKey,
     pub pending_edits: WindowKey,
     pub bytes: WindowKey,
@@ -62,6 +63,7 @@ impl Keys {
             log: key("log", icon::LOG, "Log"),
             problems: key("problems", icon::ALERT, "Problems"),
             playtest: key("playtest", icon::CROSSHAIR, "Playtest"),
+            cinematics: key("cinematics", icon::RUN, "Cinematics"),
             game: key("game", icon::ZAP, "Game"),
             pending_edits: key("pending_edits", icon::SLIDERS, "Pending"),
             bytes: key("tag-bytes", icon::INFO, "Data and bytes"),
@@ -108,6 +110,7 @@ impl Keys {
                 &self.log,
                 &self.problems,
                 &self.playtest,
+                &self.cinematics,
                 &self.pending_edits,
                 &self.bytes,
             ]),
@@ -152,7 +155,7 @@ impl Keys {
         seed(&self.inspector, tools.map(|t| &t.inspector));
         seed(
             &self.log,
-            [&self.game, &self.problems, &self.playtest, &self.pending_edits, &self.bytes],
+            [&self.game, &self.problems, &self.playtest, &self.cinematics, &self.pending_edits, &self.bytes],
         );
     }
 }

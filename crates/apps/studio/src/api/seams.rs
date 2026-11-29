@@ -52,6 +52,9 @@
 //!   `script.doc` through `Action::Script` ([`super::scripts`]).
 //! - **Recordings** (the open map's recorded animations, read):
 //!   `recording.list` and `recording.read` ([`super::recordings`]).
+//! - **Cinematics** (the open map's cutscenes): `cinematic.list`, `read`,
+//!   `play`, `stop`, `scrub`, `point.set` and `undo` through
+//!   `Action::Cinematic`'s commands ([`super::cinematics`]).
 //! - **game type scripts** (`app::rules_edit`): `rules.open`, `rules.get`,
 //!   `rules.set`, `rules.save`, `rules.format` and `rules.reload`
 //!   ([`super::game_script`]).
@@ -126,6 +129,9 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::tags::TagGraph));
     // The Recordings tool (read): recording.list and recording.read.
     api.register(Box::new(super::recordings::Recordings));
+    // The Cinematics panel: the open map's cutscenes, camera points and
+    // their play in the paired game (docs/editor/cinematics.md).
+    api.register(Box::new(super::cinematics::Cinematics));
     // strings.list: every unic string by name and language, searched.
     api.register(Box::new(super::strings::Strings));
     // studio-hud: the HUD tool's HUDs, widgets, picture, checks and save.

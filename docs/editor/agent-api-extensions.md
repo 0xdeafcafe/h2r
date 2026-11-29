@@ -108,6 +108,15 @@ the window and the API stay one path.
   answers `{removed, recordings}` and is `REFUSED` while a script plays
   the recording or a later one by its number, and when the scripts do not
   read. `recording.undo {redo?}` answers `{changed}`.
+- **Cinematics.** `api/cinematics.rs` registers `Cinematics` for
+  `cinematic.list`, `read`, `play`, `stop`, `scrub`, `point.set` and
+  `undo`, over `app/cinematics.rs`
+  ([cinematics.md](cinematics.md), "Interfaces"). `play`, `stop` and the
+  live half of `point.set` call the paired game's methods of the same
+  names on a connection of their own (`api::cinematics::game_call`) and
+  are `REFUSED` without a paired, running game that lists them. A point
+  edit is `Action::Cinematic` through the same commands as the panel and
+  the viewport's gizmo, and an unsaved change of the map.
 - **Scripts (rich editors H1).** `api/scripts.rs` registers `Scripts`
   for `script.*`, over `app/scripts.rs`'s `Loaded`; `script.source`,
   `script.follow` and `script.doc` are `Action::Script` through

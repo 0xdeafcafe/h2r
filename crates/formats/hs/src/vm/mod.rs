@@ -659,6 +659,74 @@ impl<'a> Vm<'a> {
         }
     }
 
+    /// Host control: run script `script` from its top on a thread of its
+    /// own at the next update, whatever its kind. A script that already has
+    /// a thread (the map's own, or one played before) starts again on it;
+    /// a static script, which the map never schedules, gets a new one that
+    /// finishes when its body does. Sleeps hold it across updates as they
+    /// hold a startup script. No retail path does this: it is how a tool
+    /// plays one cutscene.
+    pub fn play_script(&mut self, script: u16) -> VmResult<usize> {
+        if self.scenario.scripts.get(usize::from(script)).is_none() {
+            return Err(VmError::Node("script index out of range".into()));
+        }
+        if let Some(t) = self.script_thread(script) {
+            let th = self.th(t);
+            th.frames.truncate(1);
+            th.frames[0] = thread::Frame::new(Datum::NULL);
+            th.flags = 0;
+            th.wake = 0;
+            th.saved_wake = 0;
+            return Ok(t);
+        }
+        self.pool
+            .allocate(Category::Script, Some(script), false)
+            .ok_or(VmError::ThreadPoolFull)
+    }
+
+    /// Host control: end script `script`'s thread where it stands. The
+    /// map's own thread (kinds 0 to 2) is left finished; a played static
+    /// script's is deleted. `false` when the script has no thread.
+    pub fn stop_script(&mut self, script: u16) -> bool {
+        let Some(t) = self.script_thread(script) else {
+            return false;
+        };
+        let scheduled = self
+            .scenario
+            .scripts
+            .get(usize::from(script))
+            .is_some_and(|s| s.kind <= 2);
+        if scheduled {
+            let th = self.th(t);
+            th.frames.truncate(1);
+            th.flags = 0;
+            th.wake = thread::FINISHED;
+        } else {
+            self.pool.delete(t);
+        }
+        true
+    }
+
+    /// The played static scripts' threads: script threads of a kind the
+    /// map does not schedule, as `(slot, script)`.
+    pub fn played_scripts(&self) -> Vec<(usize, u16)> {
+        self.threads()
+            .filter(|(_, t)| t.category() == Category::Script)
+            .filter_map(|(slot, t)| Some((slot, t.script()?)))
+            .filter(|&(_, s)| {
+                self.scenario
+                    .scripts
+                    .get(usize::from(s))
+                    .is_some_and(|d| d.kind > 2)
+            })
+            .collect()
+    }
+
+    /// The builtin catalog the VM dispatches with.
+    pub fn catalog(&self) -> &'a Catalog {
+        self.catalog
+    }
+
     /// Wake a script's thread, as `wake` does (`0x00209c80`).
     pub fn wake_script(&mut self, script: u16) -> VmResult<bool> {
         match self.script_thread(script) {
@@ -771,7 +839,11 @@ impl<'a> Vm<'a> {
         if self.th(t).frames.len() == 1 {
             match category {
                 Category::Script => {
-                    if definition.is_some_and(|d| d.kind <= 1) {
+                    // Only a continuous script (kind 2) starts again. The
+                    // map's own threads are kinds 0 to 2; a played static
+                    // script ([`Self::play_script`]) finishes as a startup
+                    // one does.
+                    if definition.is_some_and(|d| d.kind != 2) {
                         self.th(t).wake = FINISHED;
                     }
                 }

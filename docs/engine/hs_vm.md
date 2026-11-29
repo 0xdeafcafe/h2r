@@ -126,6 +126,13 @@ reached again:
 - category 4: wake -1;
 - category 2: the thread is deleted.
 
+`hs::vm::Vm::play_script` is host control with no retail caller: it gives a
+script a category 0 thread whatever its kind, or starts the script's own
+thread again, for the agent API's `cinematic.play`
+([agent-api-input.md](../runtime/agent-api-input.md#cinematic-play-a-cutscene)).
+Such a thread of a static script gets wake -1 at its root as a startup
+script's does; `Vm::stop_script` ends one.
+
 Because a continuous thread completes at its wake tick and only restarts on
 the next update, `(sleep 10)` in a continuous script repeats every 11 ticks.
 

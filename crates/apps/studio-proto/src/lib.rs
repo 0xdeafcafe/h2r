@@ -409,6 +409,14 @@ pub mod method {
     pub const RECORDING_WRITE: &str = "recording.write";
     pub const RECORDING_REMOVE: &str = "recording.remove";
     pub const RECORDING_UNDO: &str = "recording.undo";
+    // The Cinematics panel (docs/editor/cinematics.md).
+    pub const CINEMATIC_LIST: &str = "cinematic.list";
+    pub const CINEMATIC_READ: &str = "cinematic.read";
+    pub const CINEMATIC_PLAY: &str = "cinematic.play";
+    pub const CINEMATIC_STOP: &str = "cinematic.stop";
+    pub const CINEMATIC_SCRUB: &str = "cinematic.scrub";
+    pub const CINEMATIC_POINT_SET: &str = "cinematic.point.set";
+    pub const CINEMATIC_UNDO: &str = "cinematic.undo";
 
     pub const SCRIPT_LIST: &str = "script.list";
     pub const SCRIPT_SOURCE: &str = "script.source";
