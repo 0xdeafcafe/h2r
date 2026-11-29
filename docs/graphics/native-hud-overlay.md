@@ -216,7 +216,7 @@ flowchart LR
 | The widget's shader must predict ([the material in Rust](#the-material-in-rust)); its quads are one overlay pass or none, and one that is not drawn is a gap, logged once by name and drawn as nothing (`hud walk: the host did not draw a bitmap widget`) | a half-drawn widget is never shown |
 | The pass draws under `render_aspect::hud_group_fit` at the widget's anchor and its point, then the enclosing fit is set back | the placement rule is the guest group's (`canvas_fit`) |
 | Rust writes the globals the guest's draw would leave | the next quad's shader reads them |
-| A widget whose image has no texture (`0x0003bcb0` would fetch none) draws nothing (`texture`), as does one with no bitmap, shader or image (`empty`) | the guest's draw makes no quad |
+| A widget with no bitmap, shader or image draws nothing (`empty`); the guest's texture cache is not asked whether the image is resident (`0x0003bcb0`), because the overlay decodes the image from the map | the guest's draw makes no quad; a bitmap only the held weapon's HUD uses is never fetched by the guest |
 | Gaps, logged once by name and drawn as nothing: an emblem type whose player's emblem is not given (`emblem`), an anchor past the centre (`anchor`), an effect input that is not read (`effect`), vertices outside the capture's check (`vertices`), a failed read (`read`), a host that does not draw the widget | each is something the layout does not do |
 
 A text widget takes the bitmap widget's rules:
@@ -256,7 +256,7 @@ The loop (`walk::enter`, `native_hud::own_walk`):
 
 No hook sits at `HUD_WALK`: its one caller, `HUD_DEFINITIONS`, never runs. The quad hooks run inside `native_hud_rust_quad` at `HUD_QUAD_SETUP`.
 
-Counters (`render.scene`, `native_ui_overlay_hud_walk_*`): `loop_owned`, `drawn`, `host`, `text_drawn`, `text_host`, `empty`, `texture`, `text_empty`, `screen_called`.
+Counters (`render.scene`, `native_ui_overlay_hud_walk_*`): `loop_owned`, `drawn`, `host`, `text_drawn`, `text_host`, `empty`, `text_empty`, `screen_called`.
 
 ### The override seam
 
