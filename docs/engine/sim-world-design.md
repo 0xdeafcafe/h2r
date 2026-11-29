@@ -216,6 +216,16 @@ handle again afterwards, the rule the object views already keep
 slots from the arena, which is correct because the guest was handed the
 truth before it ran.
 
+The import of the objects and effects arrays reads the held table in place
+(`ObjectTable::resync_in_place`, `EffectTable::resync_in_place`): two bulk
+reads of the array, and a slot that already agrees is left alone. The
+guest's allocation state (high water, scan start, live count, next salt)
+and each slot's salt and liveness must agree with the table, or the seam
+falls back to a whole import. A debug build and `H2_OBJECTS_COMPARE` check
+each in-place read against a whole import. The Havok heap reads into its
+held buffer (`Heap::import_in_place`) and only for a row whose `writes`
+name `Physics`.
+
 Callees are declared like rows: `GUEST_CALLS` lists gain each callee's
 `reads` and `writes`. The seam ratchet is `sim-bridge/seam-ledger.toml`
 (new), beside `tick-ledger.toml`: the count of `Port` rows, `Guest` rows
