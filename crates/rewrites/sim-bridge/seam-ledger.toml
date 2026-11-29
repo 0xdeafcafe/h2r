@@ -27,7 +27,11 @@
 # 7, 17 and 22 declare the engine's update `0x15c150`, the results' two calls,
 # the round's fourteen leaves and the engine's state virtual, and the
 # policy's AI blocker, eight safety queries and retail's save `0x12b790`
-# (which reads every store). A slice that makes a row a
+# (which reads every store). The envelope
+# (`engine::sim_tick::ENVELOPE`, outside `SYSTEMS`) declares three callees:
+# the build `0x682e0` and the close `0x684e0` touch no store, and the apply
+# `0x683a0` reads input and objects and writes players, game and objects:
+# one line each in the objects, players, game and input stores. A slice that makes a row a
 # `World` row sets the lines its callees need in the same commit (the row's
 # own port or guest seam leaves the other two tables, which fall by more),
 # and the lines fall as slices port the callees. Rows 24 and 25 are frame
@@ -67,16 +71,16 @@ seats = 0
 
 [callout_rows]
 rng = 34
-objects = 59
+objects = 60
 physics = 1
 anim = 1
-players = 38
+players = 39
 sound = 2
 effects = 15
 ai = 3
 scripts = 1
 ext = 3
 lights = 3
-game = 27
-input = 1
+game = 28
+input = 2
 seats = 1

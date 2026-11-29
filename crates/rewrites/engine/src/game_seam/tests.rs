@@ -5,7 +5,7 @@ use guest_layout::testing::FakeGuest;
 use sim_game::GameStore;
 
 use super::*;
-use crate::sim_tick::RECORD_SIZE;
+use crate::sim_tick::{GUEST_RESERVE, RECORD_SIZE};
 
 const STACK: u32 = 0x0030_0000;
 const S: u32 = 0x0063_8000;
@@ -142,7 +142,7 @@ fn a_fault_in_scatter_leaves_the_record_dirty() {
 fn the_engine_row_calls_the_engines_update_once_with_the_record() {
     let (run, _) = run_with(base(), engine::ENTRY, 0.25, |_, _| Regs::default());
     assert_eq!(targets(&run), [engine::ENTRY]);
-    assert_eq!((run.calls[0].ebx, run.calls[0].reserve), (Some(STACK - RECORD_SIZE), RECORD_SIZE));
+    assert_eq!((run.calls[0].ebx, run.calls[0].reserve), (Some(STACK - RECORD_SIZE), GUEST_RESERVE));
 }
 
 // Row 7.
@@ -176,7 +176,7 @@ fn opening_stamps_the_time_and_the_first_open_local_machine() {
         ..Default::default()
     });
     assert_eq!(targets(&run), [results::TIME]);
-    assert_eq!((run.calls[0].args.clone(), run.calls[0].reserve), (vec![0], RECORD_SIZE + results::OPEN_DEPTH));
+    assert_eq!((run.calls[0].args.clone(), run.calls[0].reserve), (vec![0], GUEST_RESERVE + results::OPEN_DEPTH));
     assert_eq!((run.guest.u8(results::OPENED).unwrap(), run.guest.u32(results::OPENED_AT).unwrap()), (1, 0x1234_5678));
     assert_eq!(run.guest.u8(m2 + 9).unwrap(), 1, "the local machine row opened it");
 }
@@ -198,7 +198,7 @@ fn teams_and_players_are_copied_and_the_ranked_standings_rank_them() {
     });
     assert_eq!(targets(&run), [results::STANDINGS]);
     let c = &run.calls[0];
-    assert_eq!((c.args.clone(), c.reserve), (vec![1, 0], RECORD_SIZE + results::FRAME));
+    assert_eq!((c.args.clone(), c.reserve), (vec![1, 0], GUEST_RESERVE + results::FRAME));
     assert_eq!(c.esi, Some(STACK - RECORD_SIZE - results::FRAME + results::STANDINGS_AT));
     let g = &run.guest;
     assert_eq!(g.u8(results::TEAM_ROWS + 0x18 * 2).unwrap(), 1, "team 2 is marked");
@@ -236,7 +236,7 @@ fn state_three_changes_when_its_countdown_ends_and_marks_the_game_ranked() {
     let (run, game) = run_with(round_guest(3, 3, 1), rounds::ENTRY, 0.25, |_, _| Regs::default());
     assert_eq!(targets(&run), [rounds::STATE_CHANGE.entry]);
     let c = &run.calls[0];
-    assert_eq!((c.edx, c.esi, c.reserve), (Some(1), Some(G), RECORD_SIZE + 0x30));
+    assert_eq!((c.edx, c.esi, c.reserve), (Some(1), Some(G), GUEST_RESERVE + 0x30));
     assert_eq!((run.guest.u32(G).unwrap() & 0x20, run.guest.u32(G + 0xc00).unwrap()), (0x20, 0));
     assert!(!sim_game::lock(&game).dirty.any(), "scattered and clean");
 }
@@ -256,7 +256,7 @@ fn a_new_state_runs_its_arm_then_the_engines_virtual_then_is_stored() {
     let (run, game) = run_with(g, rounds::ENTRY, 0.25, |_, _| Regs::default());
     assert_eq!(targets(&run), [rounds::END.entry, 0x5555, rounds::OBJECT_FLAGS.entry]);
     assert_eq!(run.calls[0].args, [8]);
-    assert_eq!((run.calls[0].reserve, run.calls[0].edi, run.calls[0].esi), (RECORD_SIZE + 0x30 + 0x20, Some(G), Some(G)));
+    assert_eq!((run.calls[0].reserve, run.calls[0].edi, run.calls[0].esi), (GUEST_RESERVE + 0x30 + 0x20, Some(G), Some(G)));
     let v = &run.calls[1];
     assert_eq!((v.eax, v.args.clone()), (Some(3), vec![3]));
     assert_eq!(run.calls[2].args, [0x77, 2]);
@@ -401,5 +401,5 @@ fn a_request_of_three_saves_now_and_tops_up_units_first() {
     let r = policy_run(g, safe_answers);
     assert_eq!(targets(&r), [save::SAVE]);
     assert_eq!((r.guest.f32(UNIT + 0xec).unwrap(), r.guest.u16(UNIT + 0x106).unwrap()), (1.0, 0));
-    assert_eq!(r.calls[0].reserve, RECORD_SIZE + save::FRAME);
+    assert_eq!(r.calls[0].reserve, GUEST_RESERVE + save::FRAME);
 }

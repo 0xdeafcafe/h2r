@@ -113,7 +113,8 @@ pub struct Callouts<'a> {
 
 impl Callouts<'_> {
     /// The tick record's address (`EBX` in every phase after the first): the
-    /// record sits `RECORD_SIZE` below the entry stack.
+    /// record sits `RECORD_SIZE` below the entry stack ([`GUEST_RESERVE`]
+    /// keeps every call clear of it).
     pub fn record(&self) -> u32 {
         self.cx.entry().esp.wrapping_sub(RECORD_SIZE)
     }
@@ -125,10 +126,11 @@ impl Callouts<'_> {
         self.cx.read(f)
     }
 
-    /// A guest call to `callee` with the tick record's stack room reserved;
-    /// the body sets its registers and passes it to [`call`](Self::call).
+    /// A guest call to `callee` with the tick's stack room ([`GUEST_RESERVE`])
+    /// reserved; the body sets its registers and passes it to
+    /// [`call`](Self::call).
     pub fn guest_call(&self, callee: &Callee) -> GuestCall {
-        GuestCall::new(callee.entry).reserve(RECORD_SIZE)
+        GuestCall::new(callee.entry).reserve(GUEST_RESERVE)
     }
 
     /// Reads guest memory no store holds: the tag data, the image's
@@ -156,7 +158,7 @@ impl Callouts<'_> {
     /// [`guest_call`](Self::guest_call) with the `bytes` of
     /// [`scratch`](Self::scratch) kept clear as well.
     pub fn guest_call_below(&self, callee: &Callee, bytes: u32) -> GuestCall {
-        GuestCall::new(callee.entry).reserve(RECORD_SIZE.wrapping_add(bytes.next_multiple_of(16)))
+        GuestCall::new(callee.entry).reserve(GUEST_RESERVE.wrapping_add(bytes.next_multiple_of(16)))
     }
 
     /// The guest's memory around a call: the argument block a row builds for
@@ -376,7 +378,7 @@ pub const SYSTEMS: &[System] = &[
     // The HaloScript scheduler, crate::hs_update; its threads stay guest.
     rust(0x0020_9310, "script_scheduler", EVERY, EVERY),
     // crate::tick_phases::cluster_visibility.
-    rust(0x0013_8c10, "input_record_apply", set(&[S::Input]), set(&[S::Players])),
+    rust(0x0013_8c10, "cluster_visibility", set(&[S::Input]), set(&[S::Players])),
     guest(0x000b_6f10, "objects_before_physics", set(&[S::Physics]), set(&[S::Objects, S::Physics])),
     guest(0x001c_3d30, "havok_step", set(&[S::Objects]), set(&[S::Physics, S::Objects])),
     guest(
@@ -557,7 +559,7 @@ pub const fn guest_phases() -> usize {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Ledger {
     calls: [u32; SYSTEMS.len()],
-    callouts: [u32; SYSTEMS.len()],
+    callouts: [u32; SYSTEMS.len() + 1],
     ticks: u64,
     tick: u32,
     phase_ns: [u64; SYSTEMS.len()],
@@ -580,7 +582,7 @@ impl Ledger {
     pub const fn new() -> Self {
         Ledger {
             calls: [0; SYSTEMS.len()],
-            callouts: [0; SYSTEMS.len()],
+            callouts: [0; SYSTEMS.len() + 1],
             ticks: 0,
             tick: 0,
             phase_ns: [0; SYSTEMS.len()],
@@ -597,7 +599,8 @@ impl Ledger {
     pub fn record(&mut self, phase: usize) {
         self.calls[phase] = self.calls[phase].saturating_add(1);
     }
-    /// A callout from `World` row `phase` (an index into the table).
+    /// A callout from `World` row `phase` (an index into the table, or
+    /// [`ENVELOPE_ROW`] for the envelope).
     pub fn record_callout(&mut self, phase: usize) {
         self.callouts[phase] = self.callouts[phase].saturating_add(1);
     }
@@ -693,12 +696,73 @@ pub const CONTROL_WORD_NEW: u32 = 0x0009_001f;
 pub const CONTROL_WORD_MASK: u32 = 0x000f_ffff;
 /// The simulation update record's size.
 pub const RECORD_SIZE: u32 = 0x4048;
+/// The stack room below the entry `ESP` that every guest call of the tick
+/// keeps clear: the update record sits in it. A call's frame lies beneath
+/// this, whatever the record becomes (docs/engine/sim-world-design.md, P3a).
+pub const GUEST_RESERVE: u32 = RECORD_SIZE;
 /// Clears the record (`EAX` = record).
 pub const RECORD_BUILD: u32 = 0x0006_82e0;
 /// Applies the record (one stack argument, `ret 4`).
 pub const RECORD_BEFORE: u32 = 0x0006_83a0;
 /// Closes the record (`ESI` = record).
 pub const RECORD_AFTER: u32 = 0x0006_84e0;
+
+/// The build `0x682e0`: clears the record and gathers the tick's input into
+/// it. It touches no store.
+pub const RECORD_BUILD_CALLEE: Callee =
+    Callee { entry: RECORD_BUILD, name: "record_build", reads: StoreSet::EMPTY, writes: StoreSet::EMPTY };
+/// The apply `0x683a0`: the players' entries and events in the record,
+/// applied to the players, the game and the objects they name.
+pub const RECORD_APPLY_CALLEE: Callee = Callee {
+    entry: RECORD_BEFORE,
+    name: "record_apply",
+    reads: StoreSet::of(&[StoreId::Input, StoreId::Objects]),
+    writes: StoreSet::of(&[StoreId::Players, StoreId::Game, StoreId::Objects]),
+};
+/// The close `0x684e0`: the record's run flag. It touches no store.
+pub const RECORD_CLOSE_CALLEE: Callee =
+    Callee { entry: RECORD_AFTER, name: "record_close", reads: StoreSet::EMPTY, writes: StoreSet::EMPTY };
+
+/// The envelope's open, a `World` row before row 1: the build, then the
+/// apply. The record stays guest bytes on the stack
+/// (docs/engine/sim-world-design.md, P3a).
+pub const ENVELOPE_OPEN: WorldRow = WorldRow {
+    body: envelope_open,
+    callees: &[RECORD_BUILD_CALLEE, RECORD_APPLY_CALLEE, RECORD_CLOSE_CALLEE],
+};
+/// The envelope's close, the same row after the last: the close call.
+pub const ENVELOPE_CLOSE: WorldRow = WorldRow { body: envelope_close, callees: &[RECORD_CLOSE_CALLEE] };
+
+/// The envelope row. It is not in [`SYSTEMS`], whose rows are the phases;
+/// the driver runs it around them, and the ledger counts its callouts under
+/// [`ENVELOPE_ROW`].
+pub const ENVELOPE: System = System {
+    entry: RECORD_BUILD,
+    name: "envelope",
+    reads: StoreSet::of(&[StoreId::Input, StoreId::Objects]),
+    writes: StoreSet::of(&[StoreId::Players, StoreId::Game, StoreId::Objects]),
+    run: Run::World(ENVELOPE_OPEN),
+    form: Form::EbxRecord,
+};
+/// The envelope's slot in the ledger: after `SYSTEMS`' rows.
+pub const ENVELOPE_ROW: usize = SYSTEMS.len();
+/// The rows outside [`SYSTEMS`] that make callouts, for [`callout_rows`].
+pub const ENVELOPE_TABLE: &[System] = &[ENVELOPE];
+
+fn envelope_open<'a>(a: &'a mut Access<'_>, _: &'a Tick, c: &'a Callouts<'a>) -> RowFuture<'a> {
+    Box::pin(async move {
+        c.call(a, &RECORD_BUILD_CALLEE, c.guest_call(&RECORD_BUILD_CALLEE).eax(c.record())).await?;
+        c.call(a, &RECORD_APPLY_CALLEE, c.guest_call(&RECORD_APPLY_CALLEE).args([c.record()])).await?;
+        Ok(())
+    })
+}
+
+fn envelope_close<'a>(a: &'a mut Access<'_>, _: &'a Tick, c: &'a Callouts<'a>) -> RowFuture<'a> {
+    Box::pin(async move {
+        c.call(a, &RECORD_CLOSE_CALLEE, c.guest_call(&RECORD_CLOSE_CALLEE).esi(c.record())).await?;
+        Ok(())
+    })
+}
 
 const fn guest_call_count() -> usize {
     let mut count = 4;
@@ -990,10 +1054,16 @@ pub async fn run_table(
     #[cfg(feature = "runtime-glue")]
     crate::sim_objects::damage::tick_starts();
     let record = cx.entry().esp.wrapping_sub(RECORD_SIZE);
-    let call = |target: u32| GuestCall::new(target).reserve(RECORD_SIZE);
+    let call = |target: u32| GuestCall::new(target).reserve(GUEST_RESERVE);
     cx.call(call(CONTROL_WORD_FN).args([CONTROL_WORD_NEW, CONTROL_WORD_MASK])).await?;
-    cx.call(call(RECORD_BUILD).eax(record)).await?;
-    cx.call(call(RECORD_BEFORE).args([record])).await?;
+    // The tick number is the game-time record's, or the ledger's when the
+    // record is not mapped.
+    let tick_number = || {
+        cx.read(|m| m.u32(guest_layout::points::GAME_TIME.base).and_then(|t| m.u32(t.wrapping_add(TIME_TICK))))
+            .unwrap_or_else(|_| ledger.lock().unwrap_or_else(|e| e.into_inner()).tick())
+    };
+    // The envelope's open: the build and the apply, callouts of one World row.
+    run_world_row(&cx, rows, ledger, ENVELOPE_ROW, &ENVELOPE, ENVELOPE_OPEN, &Tick::new(tick_number(), rows.rate_hz)).await?;
     let flag_at = record.wrapping_add(RUN_FLAG);
     let runs = cx.read(|m| m.u8(flag_at))? != 0;
     let mut phase_ns = [0u64; SYSTEMS.len()];
@@ -1020,30 +1090,25 @@ pub async fn run_table(
             // slots go to the arena before it, and what it wrote comes back
             // after. A `World` row has none; it runs below over the World.
             if let Run::World(world_row) = phase.run {
-                // The tick number is the game-time record's, or the ledger's
-                // when the record is not mapped.
-                let number = cx
-                    .read(|m| m.u32(guest_layout::points::GAME_TIME.base).and_then(|t| m.u32(t.wrapping_add(TIME_TICK))))
-                    .unwrap_or_else(|_| ledger.lock().unwrap_or_else(|e| e.into_inner()).tick());
-                run_world_row(&cx, rows, ledger, i, phase, world_row, &Tick::new(number, rows.rate_hz)).await?;
+                run_world_row(&cx, rows, ledger, i, phase, world_row, &Tick::new(tick_number(), rows.rate_hz)).await?;
             } else {
                 cx.write(|m| rows.seam.before(phase, m))?;
                 let guest = !bodies.runs(phase)
                     || match phase.entry {
                         crate::players_phases::FIRST_PERSON => {
-                            crate::players_phases::first_person(&cx, RECORD_SIZE).await?;
+                            crate::players_phases::first_person(&cx, GUEST_RESERVE).await?;
                             false
                         }
                         crate::players_phases::hud::ENTRY => {
-                            crate::players_phases::hud::hud(&cx, RECORD_SIZE).await?;
+                            crate::players_phases::hud::hud(&cx, GUEST_RESERVE).await?;
                             false
                         }
                         crate::ai_update::ENTRY => {
-                            crate::ai_update::run(&cx, RECORD_SIZE).await?;
+                            crate::ai_update::run(&cx, GUEST_RESERVE).await?;
                             false
                         }
                         crate::hs_update::ENTRY => {
-                            crate::hs_update::run(&cx, RECORD_SIZE).await?;
+                            crate::hs_update::run(&cx, GUEST_RESERVE).await?;
                             false
                         }
                         crate::countdown_requests::ENTRY => {
@@ -1051,7 +1116,7 @@ pub async fn run_table(
                             false
                         }
                         entry if crate::tick_phases::owns(entry) => {
-                            crate::tick_phases::run(&cx, RECORD_SIZE, record, entry).await?;
+                            crate::tick_phases::run(&cx, GUEST_RESERVE, record, entry).await?;
                             false
                         }
                         _ => true,
@@ -1092,7 +1157,8 @@ pub async fn run_table(
             Ok::<_, guest_layout::memory::MemFault>(())
         })?;
     }
-    cx.call(call(RECORD_AFTER).esi(record)).await?;
+    // The envelope's close.
+    run_world_row(&cx, rows, ledger, ENVELOPE_ROW, &ENVELOPE, ENVELOPE_CLOSE, &Tick::new(tick_number(), rows.rate_hz)).await?;
     // The close may clear the flag; the tick counts only if it is still set.
     let advance = cx.read(|m| m.u8(flag_at))? != 0;
     let tick = cx.write(|m| {
@@ -1135,7 +1201,7 @@ mod tests {
                 "game_engine",
                 "stats_update",
                 "script_scheduler",
-                "input_record_apply",
+                "cluster_visibility",
                 "objects_before_physics",
                 "havok_step",
                 "objects_after_physics",
@@ -1415,12 +1481,27 @@ mod tests {
     fn a_callout_scatters_before_the_call_and_imports_after() {
         let d = drive_world_row();
         // The callee's own sets, around the one guest call; the row has no seam of its own.
+        let log = d.log.0.lock().unwrap();
+        let (envelope, row): (Vec<&str>, Vec<&str>) = log.iter().map(String::as_str).partition(|l| l.contains("record_"));
         assert_eq!(
-            *d.log.0.lock().unwrap(),
+            row,
             [
                 r#"before test_callee ["rng", "objects"]"#,
                 "call",
                 r#"after test_callee ["rng"]"#
+            ]
+        );
+        // The envelope's three callouts: the build and the apply before the rows, the close after.
+        let words: Vec<String> = envelope.iter().map(|l| l.split(' ').take(2).collect::<Vec<_>>().join(" ")).collect();
+        assert_eq!(
+            words,
+            [
+                "before record_build",
+                "after record_build",
+                "before record_apply",
+                "after record_apply",
+                "before record_close",
+                "after record_close"
             ]
         );
     }
@@ -1429,7 +1510,9 @@ mod tests {
     fn the_ledger_counts_a_callout_under_its_row() {
         let d = drive_world_row();
         let l = d.ledger.lock().unwrap();
-        assert_eq!((l.callouts(0), l.total_callouts(), l.total_calls()), (1, 1, 0));
+        // The row's one callout, and the envelope's three under its own row.
+        assert_eq!((l.callouts(0), l.callouts(ENVELOPE_ROW), l.total_callouts(), l.total_calls()), (1, 3, 4, 0));
+        assert_eq!(callout_rows(ENVELOPE_TABLE, S::Objects), 1);
         assert_eq!((callout_rows(WORLD_TABLE, S::Objects), callout_rows(WORLD_TABLE, S::Rng)), (1, 1));
         assert_eq!(callout_rows(WORLD_TABLE, S::Players), 0);
         assert_eq!(callout_rows(SYSTEMS, S::Rng), 0, "no World row of the real table calls out into the RNG");

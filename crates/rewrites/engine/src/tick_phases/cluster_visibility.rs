@@ -1,4 +1,4 @@
-//! Tick phase 9, `0x138c10` (`input_record_apply` in the driver's table):
+//! Tick phase 9, `0x138c10` (`cluster_visibility` in the driver's table):
 //! the engine's side of the tick's cluster sets. Each set is a bit per
 //! cluster of the structure BSP `[0x4e0348]` (`+0x9c` clusters, `+0x58` the
 //! potentially visible rows): the players' set `E+0x1138`, the second set

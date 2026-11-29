@@ -25,7 +25,7 @@ use sim_game::rows as steps;
 use sim_world::{Access, StoreId, StoreSet, Tick};
 
 use super::{engine, results, timers};
-use crate::sim_tick::{Callee, Callouts, RECORD_SIZE, RowFuture, WorldRow};
+use crate::sim_tick::{Callee, Callouts, GUEST_RESERVE, RowFuture, WorldRow};
 
 pub(super) const fn callee(entry: u32, name: &'static str, reads: StoreSet, writes: StoreSet) -> Callee {
     Callee { entry, name, reads, writes }
@@ -69,7 +69,7 @@ fn timers_body<'a>(a: &'a mut Access<'_>, t: &'a Tick, c: &'a Callouts<'a>) -> R
             let table = steps::with(a, |g| g.env.timer_table);
             let call = c
                 .guest_call(&AI_NOTICE)
-                .reserve(RECORD_SIZE.wrapping_add(timers::FRAME))
+                .reserve(GUEST_RESERVE.wrapping_add(timers::FRAME))
                 .eax(0)
                 .ecx(u32::from(n.b))
                 .edx(u32::from(n.a))
@@ -143,12 +143,12 @@ fn results_body<'a>(a: &'a mut Access<'_>, _: &'a Tick, c: &'a Callouts<'a>) -> 
             return Ok(());
         }
         if let Some(row) = steps::results_open(a) {
-            let call = c.guest_call(&TIME_CALL).reserve(RECORD_SIZE.wrapping_add(results::OPEN_DEPTH)).args([0]);
+            let call = c.guest_call(&TIME_CALL).reserve(GUEST_RESERVE.wrapping_add(results::OPEN_DEPTH)).args([0]);
             let now = c.call(a, &TIME_CALL, call).await?.eax;
             steps::results_opened(a, now, row);
         }
         if steps::results_teams(a) {
-            let below = RECORD_SIZE.wrapping_add(results::FRAME);
+            let below = GUEST_RESERVE.wrapping_add(results::FRAME);
             let at = c.record().wrapping_sub(results::FRAME).wrapping_add(results::STANDINGS_AT);
             c.call(a, &STANDINGS, c.guest_call(&STANDINGS).reserve(below).args([1, 0]).esi(at)).await?;
             // The standings are the callee's out-block in the frame.

@@ -1,4 +1,4 @@
-//! Tick phase 9 (`0x138c10`, `input_record_apply`): the tick's cluster
+//! Tick phase 9 (`0x138c10`, `cluster_visibility`): the tick's cluster
 //! sets (docs/engine/sim-world.md, "The phase stores"). Each is a bit per
 //! cluster of the structure BSP: the players' set, a second set gathered
 //! the same way, and the active set (the players' set, the AI's clusters

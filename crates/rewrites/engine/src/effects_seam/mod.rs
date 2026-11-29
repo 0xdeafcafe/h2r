@@ -21,7 +21,7 @@
 pub mod host;
 pub mod rows;
 
-use crate::sim_tick::RECORD_SIZE;
+use crate::sim_tick::GUEST_RESERVE;
 
 /// The stack the phase's callees see below the caller's reserve: retail's
 /// return address, its four saved registers and the tick length.
@@ -29,7 +29,7 @@ pub const FRAME: u32 = 0x18;
 
 /// What every callee is called below: the update record and the phase's
 /// frame.
-pub const RESERVE: u32 = RECORD_SIZE + FRAME;
+pub const RESERVE: u32 = GUEST_RESERVE + FRAME;
 
 /// The guest functions the row calls (its callees and the entries the
 /// typed cull and delete still make for lifted callers), for the lift's

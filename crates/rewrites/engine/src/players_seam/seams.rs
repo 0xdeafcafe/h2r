@@ -21,7 +21,7 @@ use sim_world::{Access, Handle, Rng, World};
 
 use super::calls as c;
 use super::env::{ENGINE_TABLE, GAME, HUD_FLAGS, SESSION, SLOT_RECORDS, read_entry, write_entry};
-use crate::sim_tick::{Callee, Callouts, RECORD_SIZE};
+use crate::sim_tick::{Callee, Callouts, GUEST_RESERVE};
 
 /// The scratch room under the tick record: the entry copy, the event and
 /// the reply.
@@ -55,7 +55,7 @@ impl<'x, 'y, 'z> Seams<'x, 'y, 'z> {
 
     /// A call to `callee` with the record's room and the scratch reserved.
     fn builder(&self, callee: &Callee) -> GuestCall {
-        self.callouts.guest_call(callee).reserve(RECORD_SIZE.wrapping_add(LOCALS))
+        self.callouts.guest_call(callee).reserve(GUEST_RESERVE.wrapping_add(LOCALS))
     }
 
     /// One callout: the stores into the world, the call, the stores back.

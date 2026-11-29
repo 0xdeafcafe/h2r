@@ -123,9 +123,9 @@ async fn body(
     let ret = sim_tick::run_rows(cx.clone(), &LEDGER, present, bodies, &seamed).await?;
     // The lifted reference ([`sim_tick::Bodies::NONE`]) has no Rust services.
     if bodies.rust {
-        engine::frame_services::step(&cx, sim_tick::RECORD_SIZE, &SERVICES_AT).await?;
+        engine::frame_services::step(&cx, sim_tick::GUEST_RESERVE, &SERVICES_AT).await?;
     }
-    engine::tick_poses::run(&cx, sim_tick::RECORD_SIZE).await?;
+    engine::tick_poses::run(&cx, sim_tick::GUEST_RESERVE).await?;
     crate::sim_sound::entries::phase(&cx, &sound).await?;
     Ok(ret)
 }
@@ -133,7 +133,7 @@ async fn body(
 /// The row seams over the process's stores (docs/engine/sim-world-design.md,
 /// "Guest memory and the seams"). Before a `Port` or `Guest` row it scatters
 /// the dirty slots of the row's `reads` and `writes`; after it, it imports
-/// the row's `writes`. The tick's first row also reads [`crate::world::TICK_ENTRY`]
+/// the row's `writes`. The envelope's build, the tick's first seam, also reads [`crate::world::TICK_ENTRY`]
 /// in whole, for what the guest wrote between ticks.
 pub struct WorldSeam;
 
@@ -173,7 +173,7 @@ impl sim_tick::Seam for WorldSeam {
     ) -> Result<(), guest_layout::memory::MemFault> {
         // The tick's first row reads what the guest wrote since the last
         // tick, in whole.
-        if row.entry == sim_tick::SYSTEMS[0].entry {
+        if row.entry == sim_tick::RECORD_BUILD {
             crate::world::import_stores(crate::world::TICK_ENTRY, world, &*m)?;
         }
         engine::players_seam::enter(row, record, world, m)
@@ -361,7 +361,7 @@ mod tests {
                 "game_engine",
                 "stats_update",
                 "script_scheduler",
-                "input_record_apply",
+                "cluster_visibility",
                 "game_save_update",
                 "effects",
                 "lights",
@@ -476,7 +476,7 @@ mod tests {
         // A callout keeps the row's scratch below the record as well.
         for c in &run.calls {
             let callout = PLAYERS_CALLOUTS.contains(&c.target);
-            let reserve = if callout { sim_tick::RECORD_SIZE + 0x200 } else { sim_tick::RECORD_SIZE };
+            let reserve = if callout { sim_tick::GUEST_RESERVE + 0x200 } else { sim_tick::GUEST_RESERVE };
             assert_eq!(c.reserve, reserve, "{:#x}", c.target);
         }
         // The control word's mask is retail's.
@@ -701,7 +701,7 @@ mod tests {
         }
         assert_eq!(allowed.len(), 3 * StoreId::ALL.len(), "every store has a line in all three tables");
         for store in StoreId::ALL {
-            let counted = sim_tick::callout_rows(SYSTEMS, store);
+            let counted = sim_tick::callout_rows(SYSTEMS, store) + sim_tick::callout_rows(sim_tick::ENVELOPE_TABLE, store);
             let name = store.name();
             let line = allowed.get(&("callout_rows".to_owned(), name.to_owned()));
             let line = line.unwrap_or_else(|| panic!("seam-ledger.toml has no callout_rows line for {name}"));
