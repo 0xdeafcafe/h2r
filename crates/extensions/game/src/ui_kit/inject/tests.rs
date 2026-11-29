@@ -238,9 +238,10 @@ fn a_screen_with_no_template_in_the_map_is_left_out_by_name() {
     plan[1].shape = Shape::Dialog { base: 99 };
     let added = add_screens(&menu(), &plan).unwrap();
     assert_eq!(added.injected.len(), 1);
-    assert_eq!(added.skipped.len(), 1);
-    assert_eq!(added.skipped[0].0, "kit.picker");
-    assert!(added.skipped[0].1.contains("99"), "{:?}", added.skipped);
+    // A screen this map's interface cannot hold belongs to another map: it
+    // is absent, not a failure.
+    assert!(added.skipped.is_empty(), "{:?}", added.skipped);
+    assert_eq!(added.absent, ["kit.picker"]);
     // Nothing to add at all is an error, not an unchanged map.
     plan.remove(0);
     assert!(add_screens(&menu(), &plan).is_err());
