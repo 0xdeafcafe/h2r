@@ -490,7 +490,11 @@ pub(crate) fn frame_draw(mem: &mut dyn GuestMemory, key: frame_scene::ViewKey, c
             found
         };
         let mounted = crate::native_scene_lists::DisplayGeometry::Mounted(&maps);
-        if let Err(why) = crate::native_scene_lists::append_viewmodels(mem, camera, mounted, builder) {
+        // The owner and its weapon are the sim's objects (`crate::sim_view`).
+        let appended = crate::sim_view::with_sim_owned(&*mem, |m| {
+            crate::native_scene_lists::append_viewmodels(m, camera, mounted, builder)
+        });
+        if let Err(why) = appended {
             let Some(model) = missing.get() else { panic!("one_frame: first-person sections: {why}") };
             host.want(model);
             return;
