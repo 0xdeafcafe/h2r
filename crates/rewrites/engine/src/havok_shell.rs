@@ -34,7 +34,7 @@
 //! (slice HV3), with the overflow marks `0x278e60`, `0x278e80`, `0x278eb0` and
 //! `0x278ed0` inline over the use sum `0x147090`; what they call (the island
 //! merge, the removals, `0x279740` and the destructor) is a callout
-//! ([`Callee::Merge`] to [`Callee::ConstraintLeave`]). The island collide's
+//! ([`Callee::IslandWake`] to [`Callee::ConstraintLeave`]). The island collide's
 //! passes, the integrate phase `0x30fef0` and all four listener walks are
 //! Rust too, the integrate phase's step terms and island loop over the
 //! callouts [`Callee::Test`] to [`Callee::Listener1`]; its island
@@ -121,8 +121,10 @@ pub enum Callee {
     Pressure,
     /// `0x3212d6`: `_controlfp(new, mask)`.
     Control,
-    /// `0x30f030`: merges two islands (thiscall world, `(a, b)`, `ret 8`).
-    Merge,
+    /// `0x30ccd0`: wakes an island, an inactive one joins the active array (thiscall world, `(island)`, `ret 4`).
+    IslandWake,
+    /// `0x30ed40`: merges the pair arrays of two islands (`esi` = the first's `+0x68`, `(second's)`, cdecl).
+    PairsMerge,
     /// A listener's virtual `[[l] + 4]` (thiscall, `ecx` = the listener,
     /// `(first, step)`, `ret 8`): the island listeners' `(island, step)` and
     /// the step listeners' `(world, step)`.
@@ -228,10 +230,11 @@ const fn declared(entry: u32, name: &'static str, reads: StoreSet, writes: Store
 /// The callees the row declares, indexed by [`Callee`]. The step, the
 /// overflow handling and the destructor may run any Halo callback, so they
 /// read and write both stores; the sync writes the object it names.
-pub const CALLEES: [Declared; 46] = [
+pub const CALLEES: [Declared; 47] = [
     declared(0x0014_6bf0, "physics_pressure_check", PHYSICS, PHYSICS),
     declared(0x0032_12d6, "controlfp", StoreSet::EMPTY, StoreSet::EMPTY),
-    declared(0x0030_f030, "havok_island_merge", BOTH, BOTH),
+    declared(0x0030_ccd0, "havok_island_wake", BOTH, BOTH),
+    declared(0x0030_ed40, "havok_pairs_merge", BOTH, BOTH),
     // Not a function: the target is the listener's table's, read at the call.
     declared(0, "havok_listener", BOTH, BOTH),
     declared(0, "havok_broadphase_query", BOTH, BOTH),
@@ -288,7 +291,8 @@ pub const CALLEES: [Declared; 46] = [
 pub const GUEST_CALLS: &[u32] = &[
     0x0014_6bf0,
     0x0032_12d6,
-    0x0030_f030,
+    0x0030_ccd0,
+    0x0030_ed40,
     0x0032_12c5,
     0x0027_8f00,
     0x001c_4260,
@@ -325,6 +329,7 @@ pub struct Want {
     pub eax: Option<u32>,
     pub ecx: Option<u32>,
     pub edi: Option<u32>,
+    pub esi: Option<u32>,
     /// Stack arguments, first first.
     pub args: Vec<u32>,
     /// MXCSR becomes `(mxcsr & and) | or` before the call.
@@ -333,7 +338,7 @@ pub struct Want {
 
 impl Want {
     pub(crate) fn new(callee: Callee) -> Self {
-        Want { callee, target: CALLEES[callee as usize].entry, eax: None, ecx: None, edi: None, args: Vec::new(), mxcsr: None }
+        Want { callee, target: CALLEES[callee as usize].entry, eax: None, ecx: None, edi: None, esi: None, args: Vec::new(), mxcsr: None }
     }
 
     pub(crate) fn eax(mut self, v: u32) -> Self {
@@ -375,6 +380,9 @@ impl Want {
         }
         if let Some(v) = self.edi {
             call = call.edi(v);
+        }
+        if let Some(v) = self.esi {
+            call = call.esi(v);
         }
         if let Some((and, or)) = self.mxcsr {
             call = call.mxcsr(and, or);
@@ -550,6 +558,8 @@ enum Stage {
     RemoveProxiesEnd { object: u32 },
     /// The agent pass for a removal is running.
     RemoveAgents,
+    /// `0x30f030`: island `b` folds into `a`, in steps between its callouts.
+    Merge { a: u32, b: u32, step: u8 },
     /// The world is locked: the object joins the deferred list.
     RemoveQueue { object: u32 },
     /// The pending merges have run; the entity's broadphase proxies go.
@@ -602,6 +612,8 @@ pub struct Shell {
     walk_arg: u32,
     /// Where a removal returns to, and the pass it interrupted (`0x30f6b0` runs inside it).
     after_remove: Stage,
+    /// Where a merge returns to.
+    after_merge: Stage,
     /// Where an agent pass run for a removal returns to.
     agents_next: Stage,
     /// Where the releases loop returns to, when a removal ran it (else the integrate phase's walk).
@@ -666,7 +678,7 @@ enum Pass {
 impl Shell {
     /// A shell whose locals ([`FRAME`] bytes) are at `block`.
     pub fn new(block: u32) -> Self {
-        Shell { block, stage: Stage::Start, world: 0, record: 0, step_world: 0, edit: None, walk: Walk::CollideStep, walk_arg: 0, kept: false, after_remove: Stage::Finished, agents_next: Stage::Finished, saved_pass: None, rel_after: None, after_walk: Stage::Finished, after_pass: Stage::Finished, constraints: false, step_only: false, pass: None, st0: None, integrated: None, deact_island: 0, deact_entity: 0, after_deact: Stage::Finished }
+        Shell { block, stage: Stage::Start, world: 0, record: 0, step_world: 0, edit: None, walk: Walk::CollideStep, walk_arg: 0, kept: false, after_remove: Stage::Finished, after_merge: Stage::Finished, agents_next: Stage::Finished, saved_pass: None, rel_after: None, after_walk: Stage::Finished, after_pass: Stage::Finished, constraints: false, step_only: false, pass: None, st0: None, integrated: None, deact_island: 0, deact_entity: 0, after_deact: Stage::Finished }
     }
 
     /// The step alone, from `_controlfp(0x9001f, 0x8001f)` to the
@@ -923,8 +935,8 @@ impl Shell {
                     }
                 }
                 Stage::PendingLocked { i, a, b } => {
-                    self.stage = Stage::PendingMerged { i, a };
-                    return Ok(self.call(Want::new(Callee::Merge).ecx(self.step_world).args(&[a, b])));
+                    self.after_merge = Stage::PendingMerged { i, a };
+                    self.stage = Stage::Merge { a, b, step: 0 };
                 }
                 Stage::PendingMerged { i, a } => {
                     // `0x278ed0(a)`, inline.
@@ -968,6 +980,174 @@ impl Shell {
                     if m.u32(entity.wrapping_add(0x44))? != 0 {
                         self.after_remove = Stage::ReleaseCount { i };
                         self.stage = Stage::Remove { object };
+                    }
+                }
+
+                // `0x30f030(world; a, b)`: island `b` folds into island `a`.
+                Stage::Merge { a, b, step } => {
+                    let w = self.step_world;
+                    match step {
+                        0 => {
+                            if a == b {
+                                self.stage = self.after_merge;
+                                continue;
+                            }
+                            self.stage = Stage::Merge { a, b, step: 1 };
+                            if m.u8(a.wrapping_add(0x29))? == 0 {
+                                return Ok(self.call(Want::new(Callee::IslandWake).ecx(w).args(&[a])));
+                            }
+                        }
+                        1 => {
+                            self.stage = Stage::Merge { a, b, step: 2 };
+                            if m.u8(b.wrapping_add(0x29))? == 0 {
+                                return Ok(self.call(Want::new(Callee::IslandWake).ecx(w).args(&[b])));
+                            }
+                        }
+                        2 => {
+                            // `0x30ed40`: the pair arrays, `esi` = a's, its argument b's.
+                            self.stage = Stage::Merge { a, b, step: 3 };
+                            let mut want = Want::new(Callee::PairsMerge).args(&[b.wrapping_add(0x68)]);
+                            want.esi = Some(a.wrapping_add(0x68));
+                            return Ok(self.call(want));
+                        }
+                        3 => {
+                            // The entities (`+0x3c`, count `+0x40`, capacity `+0x44`).
+                            let base = m.u32(a.wrapping_add(0x40))?;
+                            let total = m.u32(b.wrapping_add(0x40))?.wrapping_add(base);
+                            self.stage = Stage::Merge { a, b, step: 4 };
+                            if let Some(want) = merge_reserve(m, a.wrapping_add(0x3c), a.wrapping_add(0x44), total, 4)? {
+                                return Ok(self.call(want));
+                            }
+                        }
+                        4 => {
+                            let mut at = m.u32(a.wrapping_add(0x40))?;
+                            let total = m.u32(b.wrapping_add(0x40))?.wrapping_add(at);
+                            m.set_u32(a.wrapping_add(0x40), total)?;
+                            if (m.u32(b.wrapping_add(0x40))? as i32) > 0 {
+                                let mut i = 0u32;
+                                loop {
+                                    let from = m.u32(m.u32(b.wrapping_add(0x3c))?.wrapping_add(i.wrapping_mul(4)))?;
+                                    let to = m.u32(a.wrapping_add(0x3c))?;
+                                    m.set_u32(to.wrapping_add(at.wrapping_mul(4)), from)?;
+                                    let entity = m.u32(m.u32(b.wrapping_add(0x3c))?.wrapping_add(i.wrapping_mul(4)))?;
+                                    m.set_u32(entity.wrapping_add(0x44), a)?;
+                                    let entity = m.u32(m.u32(b.wrapping_add(0x3c))?.wrapping_add(i.wrapping_mul(4)))?;
+                                    m.set_u32(entity.wrapping_add(0x58), at)?;
+                                    i = i.wrapping_add(1);
+                                    at = at.wrapping_add(1);
+                                    if (i as i32) >= m.u32(b.wrapping_add(0x40))? as i32 {
+                                        break;
+                                    }
+                                }
+                            }
+                            // The constraints (`+0x4c`, `+0x50`, `+0x54`).
+                            let base = m.u32(a.wrapping_add(0x50))?;
+                            let total = m.u32(b.wrapping_add(0x50))?.wrapping_add(base);
+                            self.stage = Stage::Merge { a, b, step: 5 };
+                            if let Some(want) = merge_reserve(m, a.wrapping_add(0x4c), a.wrapping_add(0x54), total, 4)? {
+                                return Ok(self.call(want));
+                            }
+                        }
+                        5 => {
+                            let base = m.u32(a.wrapping_add(0x50))?;
+                            let total = m.u32(b.wrapping_add(0x50))?.wrapping_add(base);
+                            m.set_u32(a.wrapping_add(0x50), total)?;
+                            if (m.u32(b.wrapping_add(0x50))? as i32) > 0 {
+                                let mut i = 0u32;
+                                loop {
+                                    let from = m.u32(m.u32(b.wrapping_add(0x4c))?.wrapping_add(i.wrapping_mul(4)))?;
+                                    let to = m.u32(a.wrapping_add(0x4c))?;
+                                    m.set_u32(to.wrapping_add(base.wrapping_add(i).wrapping_mul(4)), from)?;
+                                    let constraint = m.u32(m.u32(b.wrapping_add(0x4c))?.wrapping_add(i.wrapping_mul(4)))?;
+                                    m.set_u32(constraint.wrapping_add(0x10), a)?;
+                                    i = i.wrapping_add(1);
+                                    if (i as i32) >= m.u32(b.wrapping_add(0x50))? as i32 {
+                                        break;
+                                    }
+                                }
+                            }
+                            // The pairs (`+0x58`, `+0x5c`, `+0x60`).
+                            let base = m.u32(a.wrapping_add(0x5c))?;
+                            let total = m.u32(b.wrapping_add(0x5c))?.wrapping_add(base);
+                            self.stage = Stage::Merge { a, b, step: 6 };
+                            if let Some(want) = merge_reserve(m, a.wrapping_add(0x58), a.wrapping_add(0x60), total, 4)? {
+                                return Ok(self.call(want));
+                            }
+                        }
+                        6 => {
+                            let base = m.u32(a.wrapping_add(0x5c))?;
+                            let total = m.u32(b.wrapping_add(0x5c))?.wrapping_add(base);
+                            m.set_u32(a.wrapping_add(0x5c), total)?;
+                            if (m.u32(b.wrapping_add(0x5c))? as i32) > 0 {
+                                let mut i = 0u32;
+                                loop {
+                                    let from = m.u32(m.u32(b.wrapping_add(0x58))?.wrapping_add(i.wrapping_mul(4)))?;
+                                    let to = m.u32(a.wrapping_add(0x58))?;
+                                    m.set_u32(to.wrapping_add(base.wrapping_add(i).wrapping_mul(4)), from)?;
+                                    m.set_u32(from.wrapping_add(0x14), a)?;
+                                    i = i.wrapping_add(1);
+                                    if (i as i32) >= m.u32(b.wrapping_add(0x5c))? as i32 {
+                                        break;
+                                    }
+                                }
+                            }
+                            // The amounts: the larger depth, the sums of the rest.
+                            let (depth_a, depth_b) = (m.u32(a.wrapping_add(8))? as i32, m.u32(b.wrapping_add(8))? as i32);
+                            m.set_u32(a.wrapping_add(8), depth_a.max(depth_b) as u32)?;
+                            for offset in [0xc, 0x10, 0x18, 0x14] {
+                                let sum = m.u32(a.wrapping_add(offset))?.wrapping_add(m.u32(b.wrapping_add(offset))?);
+                                m.set_u32(a.wrapping_add(offset), sum)?;
+                            }
+                            // The eight-byte records (`+0x74`, `+0x78`, `+0x7c`).
+                            let base = m.u32(a.wrapping_add(0x78))?;
+                            let total = m.u32(b.wrapping_add(0x78))?.wrapping_add(base);
+                            self.stage = Stage::Merge { a, b, step: 7 };
+                            if let Some(want) = merge_reserve(m, a.wrapping_add(0x74), a.wrapping_add(0x7c), total, 8)? {
+                                return Ok(self.call(want));
+                            }
+                        }
+                        7 => {
+                            let base = m.u32(a.wrapping_add(0x78))?;
+                            let total = m.u32(b.wrapping_add(0x78))?.wrapping_add(base);
+                            m.set_u32(a.wrapping_add(0x78), total)?;
+                            if (m.u32(b.wrapping_add(0x78))? as i32) > 0 {
+                                let mut i = 0u32;
+                                loop {
+                                    let from = m.u32(b.wrapping_add(0x74))?.wrapping_add(i.wrapping_mul(8));
+                                    let (lo, hi) = (m.u32(from)?, m.u32(from.wrapping_add(4))?);
+                                    let to = m.u32(a.wrapping_add(0x74))?.wrapping_add(base.wrapping_add(i).wrapping_mul(8));
+                                    m.set_u32(to, lo)?;
+                                    m.set_u32(to.wrapping_add(4), hi)?;
+                                    i = i.wrapping_add(1);
+                                    if (i as i32) >= m.u32(b.wrapping_add(0x78))? as i32 {
+                                        break;
+                                    }
+                                }
+                            }
+                            // Island `b` leaves the world's array: the last takes its slot.
+                            let array = m.u32(w.wrapping_add(8))?;
+                            let n = m.u32(w.wrapping_add(0xc))?;
+                            let last = m.u32(array.wrapping_add(n.wrapping_mul(4)).wrapping_sub(4))?;
+                            let slot = m.u32(b.wrapping_add(0x24))?;
+                            m.set_u32(array.wrapping_add(slot.wrapping_mul(4)), last)?;
+                            let slot = m.u32(b.wrapping_add(0x24))?;
+                            let array = m.u32(w.wrapping_add(8))?;
+                            let moved = m.u32(array.wrapping_add(slot.wrapping_mul(4)))?;
+                            m.set_u32(moved.wrapping_add(0x24), slot)?;
+                            m.set_u32(w.wrapping_add(0xc), n.wrapping_sub(1))?;
+                            // The collided byte and the overflow flag carry over.
+                            let flag = m.u8(a.wrapping_add(0x28))? != 0 || m.u8(b.wrapping_add(0x28))? != 0;
+                            m.set_u8(a.wrapping_add(0x28), u8::from(flag))?;
+                            if m.u8(b.wrapping_add(0xae))? != 0 {
+                                m.set_u8(a.wrapping_add(0xae), 1)?;
+                            }
+                            // `b` is destroyed through its table's first slot.
+                            let table = m.u32(b)?;
+                            let target = m.u32(table)?;
+                            self.stage = self.after_merge;
+                            return Ok(self.call(Want::new(Callee::Destroy).ecx(b).args(&[1]).at(target)));
+                        }
+                        _ => unreachable!("the merge has eight steps"),
                     }
                 }
                 // `0x30f800(world; scratch, entity)` and `0x30ca30(world; scratch, constraint)`.
@@ -2019,6 +2199,19 @@ fn pending_kept(m: &dyn GuestMemory, object: u32) -> Result<bool, MemFault> {
     Ok(object as i32 <= LOW.wrapping_add(span) as i32)
 }
 
+/// The array `array` (`+0` data, `+4` count) with its capacity word at `capacity` grows to hold
+/// `total`: `0x2d9160(array, max(2 * capacity, total), size)` when the capacity (signed, top bit
+/// off) is short.
+fn merge_reserve(m: &dyn GuestMemory, array: u32, capacity: u32, total: u32, size: u32) -> Result<Option<Want>, MemFault> {
+    let cap = (m.u32(capacity)? & 0x7fff_ffff) as i32;
+    if cap >= total as i32 {
+        return Ok(None);
+    }
+    let twice = cap.wrapping_add(cap);
+    let wanted = if (total as i32) < twice { twice } else { total as i32 };
+    Ok(Some(Want::new(Callee::ArrayReserve).args(&[array, wanted as u32, size])))
+}
+
 pub(crate) fn stream_off(m: &dyn GuestMemory, when: &str) -> Result<(), MemFault> {
     let (head, end) = (m.u32(STREAM_HEAD)?, m.u32(STREAM_END)?);
     assert!(head >= end, "physics.step: the timer stream is on ({head:#x} < {end:#x}) {when}; its records have no port");
@@ -2263,6 +2456,8 @@ mod tests {
             (0x0060_3900, 0x0060_3a00, 0x0060_3a40, 0x0060_3a80, 0x0060_3ac0, 0x0060_3b00, 0x0060_3b40, 0x0060_3b80, 0x0060_3bc0);
         g.put_u32(w + W_PAIRS, pairs).put_u32(pairs, e1).put_u32(pairs + 4, e2).put_u32(pairs + 8, e1).put_u32(pairs + 12, e1);
         g.put_u32(pairs + 16, e2).put_u32(pairs + 20, e2).put_u32(e1 + 0x44, 0xaa).put_u32(e2 + 0x44, 0xbb);
+        // The pairs' islands: every pair is of one island, so no merge runs here (see the merge test).
+        g.put_u32(e2 + 0x44, 0xaa);
         g.put_u32(w + W_REMOVALS, removals).put_u32(w + W_REMOVALS_COUNT, 1).put_u32(removals, object);
         g.put_u32(object + 0x44, island).put_u16(object + 6, 3);
         // The entity's island (two entities, slot -1: it stays) and body, over one table.
@@ -2291,15 +2486,13 @@ mod tests {
         assert_eq!(
             order,
             [
-                C::Merge,
                 C::ArrayInit, C::ArrayInit, C::BroadphaseUpdate, C::ArrayFree, C::ArrayFree,
                 C::PointsInit, C::PointsFree, C::Listener,
                 C::ArrayInit, C::ArrayInit, C::BroadphaseUpdate, C::ArrayFree, C::ArrayFree,
                 C::PointsInit, C::PointsFree, C::Listener,
-                C::Merge,
                 C::ArrayInit, C::ArrayFree, C::EntityBytes, C::IslandAdjust, C::Destroy, C::Listener,
                 // The integrate phase: the pending pass, the two islands from the last, the removals.
-                C::Merge, C::IslandIntegrate, C::IslandIntegrate,
+                C::IslandIntegrate, C::IslandIntegrate,
                 C::ArrayInit, C::ArrayFree, C::EntityBytes, C::IslandAdjust, C::Destroy,
             ]
         );
@@ -2311,7 +2504,6 @@ mod tests {
         let listeners = of(C::Listener);
         assert_eq!(listeners.iter().map(|l| l.args.clone()).collect::<Vec<_>>(), [vec![a, BLOCK + STEP_ARGS], vec![b, BLOCK + STEP_ARGS], vec![w, BLOCK + STEP_ARGS]]);
         assert_eq!(of(C::PointsInit)[0].args, [0x40]);
-        assert!(of(C::Merge).iter().all(|m| (m.ecx, m.args.clone()) == (Some(w), vec![0xaa, 0xbb])));
         assert!(of(C::IslandAdjust).iter().all(|a| (a.ecx, a.target, a.args.clone()) == (Some(island), 0x7000_0010, vec![0])));
         assert!(of(C::Destroy).iter().all(|d| (d.target, d.ecx, d.args.clone()) == (0x0070_0020, Some(con), vec![1])));
         assert_eq!(of(C::IslandIntegrate).iter().map(|i| (i.ecx, i.args.clone())).collect::<Vec<_>>(), [(Some(b), vec![w + W_INPUT]), (Some(a), vec![w + W_INPUT])]);
@@ -2428,6 +2620,98 @@ mod tests {
         let synced: Vec<_> = calls.iter().filter(|w| w.callee == C::Sync).map(|w| w.ecx.unwrap()).collect();
         assert_eq!(synced, [0xaaaa, 0xbbbb]);
         assert_eq!(nexts, 3);
+    }
+
+    /// `0x30f030`: island `b` folds into `a`. Both are awake. The entity, constraint and record
+    /// arrays of `a` are short, so each grows through the reserve callout (answered here: new
+    /// storage, the old words copied, the capacity set); the objects point at `a`, the amounts add,
+    /// `b` leaves the world's array and is destroyed.
+    #[test]
+    fn a_merge_moves_the_entities_constraints_pairs_and_records_of_one_island_into_the_other() {
+        let mut g = guest(WORLD_OBJECT);
+        g.map(0x0061_0000, 0x4000);
+        let w = WORLD_OBJECT;
+        let (a, b, c) = (0x0061_0000, 0x0061_0200, 0x0061_0400);
+        let (islands, table, spare) = (0x0061_0800, 0x0061_0900, 0x0061_3000);
+        // The world's island array: a, b, c (b at slot 1).
+        g.put_u32(w + W_ISLANDS, islands).put_u32(w + W_ISLAND_COUNT, 3);
+        g.put_u32(islands, a).put_u32(islands + 4, b).put_u32(islands + 8, c);
+        g.put_u32(a + 0x24, 0).put_u32(b + 0x24, 1).put_u32(c + 0x24, 2);
+        g.put_u8(a + 0x29, 1).put_u8(b + 0x29, 1).put_u32(b, table).put_u32(table, 0x0070_0020);
+        // Entities: a has 2 (capacity 2), b has 3.
+        let objects = 0x0061_2000;
+        for k in 0..5 {
+            g.put_u32(objects + 0x100 * k + 0x44, if k < 2 { a } else { b });
+        }
+        let (a_ents, b_ents) = (0x0061_1000, 0x0061_1100);
+        g.put_u32(a + 0x3c, a_ents).put_u32(a + 0x40, 2).put_u32(a + 0x44, 2);
+        g.put_u32(a_ents, objects).put_u32(a_ents + 4, objects + 0x100);
+        g.put_u32(b + 0x3c, b_ents).put_u32(b + 0x40, 3).put_u32(b + 0x44, 3);
+        for k in 0..3 {
+            g.put_u32(b_ents + 4 * k, objects + 0x100 * (2 + k));
+        }
+        // Constraints: a has 1 (capacity 1), b has 2; pairs: a 0, b 1 (capacity 4 each); records: 1 and 1.
+        let (a_cons, b_cons, a_pairs, b_pairs, a_recs, b_recs) = (0x0061_1200, 0x0061_1240, 0x0061_1280, 0x0061_12c0, 0x0061_1300, 0x0061_1340);
+        g.put_u32(a + 0x4c, a_cons).put_u32(a + 0x50, 1).put_u32(a + 0x54, 1).put_u32(a_cons, objects + 0x600);
+        g.put_u32(b + 0x4c, b_cons).put_u32(b + 0x50, 2).put_u32(b + 0x54, 2).put_u32(b_cons, objects + 0x640).put_u32(b_cons + 4, objects + 0x680);
+        g.put_u32(a + 0x58, a_pairs).put_u32(a + 0x5c, 0).put_u32(a + 0x60, 4);
+        g.put_u32(b + 0x58, b_pairs).put_u32(b + 0x5c, 1).put_u32(b + 0x60, 4).put_u32(b_pairs, objects + 0x6c0);
+        g.put_u32(a + 0x74, a_recs).put_u32(a + 0x78, 1).put_u32(a + 0x7c, 1).put_u32(a_recs, 0x11).put_u32(a_recs + 4, 0x22);
+        g.put_u32(b + 0x74, b_recs).put_u32(b + 0x78, 1).put_u32(b + 0x7c, 1).put_u32(b_recs, 0x33).put_u32(b_recs + 4, 0x44);
+        // The amounts and flags.
+        g.put_u32(a + 8, 3).put_u32(b + 8, 5).put_u32(a + 0xc, 1).put_u32(b + 0xc, 2).put_u32(a + 0x10, 10).put_u32(b + 0x10, 20);
+        g.put_u32(a + 0x14, 100).put_u32(b + 0x14, 200).put_u32(a + 0x18, 7).put_u32(b + 0x18, 8);
+        g.put_u8(b + 0x28, 1).put_u8(b + 0xae, 1);
+        let mut shell = Shell::new(BLOCK);
+        (shell.step_world, shell.stage, shell.after_merge) = (w, Stage::Merge { a, b, step: 0 }, Stage::Finished);
+        let (mut calls, mut eax, mut next_spare) = (Vec::new(), 0, spare);
+        loop {
+            match shell.advance(&mut g, eax).unwrap() {
+                Next::Done => break,
+                Next::Call(want) => {
+                    eax = 0;
+                    if want.callee == C::ArrayReserve {
+                        // `(array, wanted, size)`: new storage with the old words, the capacity word at `+8`.
+                        let (array, wanted, size) = (want.args[0], want.args[1], want.args[2]);
+                        let (old, n) = (g.u32(array).unwrap(), g.u32(array + 4).unwrap());
+                        for k in 0..n * size / 4 {
+                            let word = g.u32(old + 4 * k).unwrap();
+                            g.put_u32(next_spare + 4 * k, word);
+                        }
+                        g.put_u32(array, next_spare).put_u32(array + 8, wanted);
+                        next_spare += 0x100;
+                    }
+                    calls.push(want);
+                }
+            }
+        }
+        // The pair arrays' merge first, the three reserves (entities 2 + 3 = 5 over a capacity of 2,
+        // constraints 1 + 2, records 1 + 1; the pairs had room), the destroy last.
+        let kinds: Vec<_> = calls.iter().map(|c| c.callee).collect();
+        assert_eq!(kinds, [C::PairsMerge, C::ArrayReserve, C::ArrayReserve, C::ArrayReserve, C::Destroy]);
+        assert_eq!((calls[0].esi, calls[0].args.clone()), (Some(a + 0x68), vec![b + 0x68]));
+        assert_eq!(calls[1].args, [a + 0x3c, 5, 4]);
+        assert_eq!(calls[2].args, [a + 0x4c, 3, 4]);
+        assert_eq!(calls[3].args, [a + 0x74, 2, 8]);
+        assert_eq!((calls[4].ecx, calls[4].target, calls[4].args.clone()), (Some(b), 0x0070_0020, vec![1]));
+        // The entities: five in a's array, the three from b pointing at a with their slots.
+        let ents = g.u32(a + 0x3c).unwrap();
+        assert_eq!(g.u32(a + 0x40).unwrap(), 5);
+        for k in 0..5u32 {
+            assert_eq!(g.u32(ents + 4 * k).unwrap(), objects + 0x100 * k);
+        }
+        for k in 2..5u32 {
+            assert_eq!((g.u32(objects + 0x100 * k + 0x44).unwrap(), g.u32(objects + 0x100 * k + 0x58).unwrap()), (a, k));
+        }
+        assert_eq!((g.u32(a + 0x50).unwrap(), g.u32(g.u32(a + 0x4c).unwrap() + 4).unwrap(), g.u32(objects + 0x640 + 0x10).unwrap()), (3, objects + 0x640, a));
+        assert_eq!((g.u32(a + 0x5c).unwrap(), g.u32(g.u32(a + 0x58).unwrap()).unwrap(), g.u32(objects + 0x6c0 + 0x14).unwrap()), (1, objects + 0x6c0, a));
+        let recs = g.u32(a + 0x74).unwrap();
+        assert_eq!((g.u32(a + 0x78).unwrap(), g.u32(recs + 8).unwrap(), g.u32(recs + 12).unwrap()), (2, 0x33, 0x44));
+        // The amounts: the deeper, the sums.
+        assert_eq!((g.u32(a + 8).unwrap(), g.u32(a + 0xc).unwrap(), g.u32(a + 0x10).unwrap(), g.u32(a + 0x14).unwrap(), g.u32(a + 0x18).unwrap()), (5, 3, 30, 300, 15));
+        // b left the array (c took its slot), and its flags carried over.
+        assert_eq!((g.u32(w + W_ISLAND_COUNT).unwrap(), g.u32(islands + 4).unwrap(), g.u32(c + 0x24).unwrap()), (2, c, 1));
+        assert_eq!((g.u8(a + 0x28).unwrap(), g.u8(a + 0xae).unwrap()), (1, 1));
     }
 
     #[test]

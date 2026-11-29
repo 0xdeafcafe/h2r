@@ -127,7 +127,7 @@ declines the phase (`listener`, or `deactivate` inside `0x0030cc60`), and a
 reference count that reaches zero declines it (`pending`); the stages call
 the listener and the destructor instead.
 
-The pending merges are a callout. The entity and constraint removals
+The pending merges are a stage (`Stage::Merge`, `0x0030f030(world; a, b)`). With `a == b` it does nothing. Each asleep island (byte `+0x29` clear) is woken first (`0x0030ccd0`, callout), then the pair arrays merge (`0x0030ed40`, callout: `esi` is `a+0x68`, its argument `b+0x68`). Then `b`'s entities, constraints, pairs and eight-byte records are appended to `a`'s arrays (`+0x3c`, `+0x4c`, `+0x58`, `+0x74`, each reserved through `0x002d9160` to the larger of twice its capacity and the total): the entities and constraints and pairs point at `a` (`+0x44` and `+0x58`, `+0x10`, `+0x14`), `a+8` takes the larger, `+0x0c`, `+0x10`, `+0x14` and `+0x18` the sums. `b` leaves the world's array (`W+8`, count `W+0x0c`, the last takes its slot), `a+0x28` is the or of the two bytes, `+0xae` carries over, and `b` is destroyed through its table. The entity and constraint removals
 `0x0030f800` and `0x0030ca30` are stages (`Stage::Remove`): locked
 (`W+0x12c` is 1) the object joins the deferred list (`+0xf0` or `+0xfc`, grown
 by 4 when full), its reference count rises and the byte is 0.
