@@ -43,8 +43,9 @@ export function createMenuEffects(scene: THREE.Scene, reducedMotion: boolean) {
 
   // A camera-facing flare with the bright centre and concentric halo of
   // flares_generic2, the bitmap named by the retail cov_flak particle.
+  let flareMasks: readonly THREE.Texture[] = [];
   const sparkMaterial = new THREE.ShaderMaterial({
-    uniforms: { strength: { value: 0 } },
+    uniforms: { strength: { value: 0 }, flareMask: { value: null as THREE.Texture | null } },
     vertexShader: `
       varying vec2 point;
       void main() {
@@ -55,10 +56,14 @@ export function createMenuEffects(scene: THREE.Scene, reducedMotion: boolean) {
       }`,
     fragmentShader: `
       uniform float strength;
+      uniform sampler2D flareMask;
       varying vec2 point;
       void main() {
         float r = length(point);
         float light = exp(-7. * r) + .07 * exp(-400. * pow(r - .35, 2.));
+        #ifdef RETAIL_FLARE
+          light = texture2D(flareMask, point * .5 + .5).r;
+        #endif
         gl_FragColor = vec4(.72, .82, 1., light * strength);
         #include <colorspace_fragment>
       }`,
@@ -70,6 +75,11 @@ export function createMenuEffects(scene: THREE.Scene, reducedMotion: boolean) {
   // Hand-place the bursts in open sky, around the ship and clear of the menus.
   const offsets = [[-160, 40, 90], [225, 10, 68], [-85, 65, -125], [146, -12, -170]];
   return {
+    setFlareMasks(textures: readonly THREE.Texture[]) {
+      flareMasks = textures;
+      sparkMaterial.defines = textures.length ? { RETAIL_FLARE: 1 } : {};
+      sparkMaterial.needsUpdate = true;
+    },
     /** The emitter hangs over water at y=0. Pass null until its model is ready. */
     update(seconds: number, origin: THREE.Vector3 | null, hasLiftMesh = false) {
       effects.visible = origin !== null;
@@ -85,6 +95,7 @@ export function createMenuEffects(scene: THREE.Scene, reducedMotion: boolean) {
       const age = seconds % 7.25 - 2.25;
       flash.visible = !reducedMotion && age >= 0 && age < .72;
       if (!flash.visible) return;
+      if (flareMasks.length) sparkMaterial.uniforms.flareMask!.value = flareMasks[cycle % flareMasks.length]!;
       const [x, y, z] = offsets[cycle % offsets.length]!;
       flash.position.set(origin.x + x!, origin.y + y!, origin.z + z!);
       const life = age / .72;

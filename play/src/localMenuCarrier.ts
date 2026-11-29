@@ -1,4 +1,4 @@
-import { AdditiveBlending, Group, Mesh, MeshStandardMaterial, RepeatWrapping, Texture, Vector3 } from "three";
+import { AdditiveBlending, Group, Mesh, MeshStandardMaterial, RepeatWrapping, Texture, TextureLoader, Vector3 } from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { CARRIER_SCALE, carrierPoint } from "./menuFlight";
 
@@ -58,8 +58,22 @@ export async function loadLocalMenuCarrier() {
     }
   });
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const flareFiles = import.meta.glob<string>("../local/cov-flak-*.png", { query: "?url", import: "default" });
+  const loader = new TextureLoader();
+  const flareMasks: Texture[] = [];
+  if (!reduced) {
+    for (const load of Object.values(flareFiles)) {
+      try {
+        const texture = await loader.loadAsync(await load());
+        flareMasks.push(texture);
+        textures.add(texture);
+      } catch (error) {
+        console.warn("Could not load local Covenant flare mask", error);
+      }
+    }
+  }
   return {
-    group, beamOrigin, hasLiftMesh: true,
+    group, beamOrigin, hasLiftMesh: true, flareMasks,
     update() {
       if (particles && !reduced) particles.offset.y = -(performance.now() / 6250) % 1;
     },

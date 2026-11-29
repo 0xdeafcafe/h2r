@@ -5,7 +5,8 @@
     python3 play/scripts/carrier.py --socket /path/to/studio.sock /outside/git/carrier
 
 The output directory receives capital-ship.glb and its source textures/shader
-descriptions. The GLB uses glTF's Y-up coordinates, with the bow toward -X.
+descriptions, plus the flares_generic2 sequence images used by cov_flak.
+The GLB uses glTF's Y-up coordinates, with the bow toward -X.
 The hull uses original colour maps. P8Bump exports are palette indices, so
 they stay with the source files. The lift uses the original transparent mesh
 and bitmaps; glTF represents the static appearance of the animated shaders.
@@ -89,6 +90,17 @@ def triangles(mesh, coordinates):
         yield slot, [positions[v] for v, _ in unique], [
             tuple(x / math.hypot(*normals[v]) for x in normals[v]) for v, _ in unique
         ], [uv for _, uv in unique], [(indices[c],) for c in corners]
+
+
+def export_flak(call, output):
+    particle = call("tag.read", tag=r"prt3:effects\cinematics\c01_outro\cov_flak")["fields"]
+    mask = next(p["bitmap"] for p in particle["parameters"] if p["name"] == "alpha_map_texture")
+    bitmap = call("tag.read", tag=mask)
+    sequences = bitmap["fields"]["block +0x3c"]
+    first = particle["first_sequence"]
+    for index, sequence in enumerate(sequences[first:first + particle["sequence_count"]]):
+        call("bitmap.export", bitmap=bitmap["id"], image=sequence["first_image"],
+             out=str(output / f"cov-flak-{index}.png"))
 
 
 def export(call, output):
@@ -270,6 +282,7 @@ def export(call, output):
         + struct.pack("<I4s", len(payload), b"BIN\0")
         + payload
     )
+    export_flak(call, output)
     print(glb)
 
 
