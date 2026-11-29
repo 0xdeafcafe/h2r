@@ -38,7 +38,11 @@ jobs:
         with:
           lfs: true # the dashboard font
       - name: Install Rust
-        run: scripts/ci/install-rust.sh && rustup target add wasm32-unknown-unknown --toolchain "$RUSTUP_TOOLCHAIN"
+        run: scripts/ci/install-rust.sh
+      # A step after the install: RUSTUP_TOOLCHAIN, which the script writes
+      # to GITHUB_ENV, is set only from the next step on.
+      - name: Add the wasm target
+        run: rustup target add wasm32-unknown-unknown --toolchain "$RUSTUP_TOOLCHAIN"
       - uses: Swatinem/rust-cache@9d47c6ad4b02e050fd481d890b2ea34778fd09d6 # v2.7.8
       - uses: oven-sh/setup-bun@735343b667d3e6f658f44d0eca948eb6282f2b76 # v2.0.2
       - name: Install
