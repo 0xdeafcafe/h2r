@@ -380,13 +380,13 @@ fn an_observer_is_told_each_pass_stage_clear_and_snapshot_in_order() {
 /// Options with no stage panic by name; the default options draw as the
 /// renderer's own (docs/graphics/graphics-options.md, "Rules and limits").
 #[test]
-#[should_panic(expected = "Reflections planar")]
+#[should_panic(expected = "Reflections full")]
 fn an_option_with_no_stage_panics_by_name() {
-    let Ok(ctx) = GfxContext::headless() else { panic!("Reflections planar (no GPU)") };
+    let Ok(ctx) = GfxContext::headless() else { panic!("Reflections full (no GPU)") };
     let mut renderer = Renderer::new(ctx, (640, 480));
     let mut f = frame(vec![clear([0.0, 0.0, 0.0, 1.0])]);
     let options = native_render::RenderOptions {
-        reflections: native_render::options::Reflections::Planar,
+        reflections: native_render::options::Reflections::Full,
         ..Default::default()
     };
     renderer.capture_frame_with(&mut f, (640, 480), options);
