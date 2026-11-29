@@ -55,8 +55,15 @@ pub struct Shared {
 
 impl Shared {
     pub fn new(film: bool, sink: Box<runtime::SkullSink>) -> Self {
+        Self::seeded(film, crate::match_seed::MatchSeed::Guest, sink)
+    }
+
+    /// [`Shared::new`] with the match seed taken from `seed`.
+    pub fn seeded(film: bool, seed: crate::match_seed::MatchSeed, sink: Box<runtime::SkullSink>) -> Self {
+        let mut runtime = Runtime::new(sink);
+        runtime.set_seed(seed);
         Self {
-            runtime: Mutex::new(Runtime::new(sink)),
+            runtime: Mutex::new(runtime),
             reentry: AtomicBool::new(false),
             film,
             pick: Mutex::new(None),
@@ -297,7 +304,7 @@ impl hooks::Feature for Firefight {
 /// a film back. The match is the settings' defaults; [`install_with`] reads
 /// Game Setup's choices.
 pub fn install(registry: &mut hooks::Registry, film: bool) -> anyhow::Result<bool> {
-    install_with(registry, film, None, None, None)
+    install_with(registry, film, crate::match_seed::MatchSeed::Guest, None, None, None)
 }
 
 /// [`install`] with the source of Game Setup's choices
@@ -308,11 +315,12 @@ pub fn install(registry: &mut hooks::Registry, film: bool) -> anyhow::Result<boo
 pub fn install_with(
     registry: &mut hooks::Registry,
     film: bool,
+    seed: crate::match_seed::MatchSeed,
     options: Option<Box<super::options::Source>>,
     reports: Option<Box<runtime::ReportSink>>,
     session: Option<Box<runtime::SessionSink>>,
 ) -> anyhow::Result<bool> {
-    let shared = Arc::new(Shared::new(film, Box::new(write_skulls)));
+    let shared = Arc::new(Shared::seeded(film, seed, Box::new(write_skulls)));
     if let Some(session) = session {
         shared.lock().set_session(session);
     }

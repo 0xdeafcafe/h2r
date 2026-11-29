@@ -198,11 +198,13 @@ fn builtin_record(raw: &[u8; RECORD_SIZE]) -> Result<Option<variants::GameVarian
 /// script index when a retail engine would otherwise run beside its script
 /// or in its place, so each game has one scorer (the script):
 ///
-/// - a record with no script on CTF, Oddball, King of the Hill,
+/// - a record with no script on Slayer, CTF, Oddball, King of the Hill,
 ///   Juggernaut, Territories or Assault becomes the index-6 record of that
 ///   type's built-in, its type area mapped into the built-in's options
 ///   (`variants::portable::script_record_of_retail`); a record that
-///   cannot map is [`Swap::Refused`] and plays on its retail engine;
+///   cannot map is [`Swap::Refused`], stays where it is and is refused
+///   by the runtime's start, which ends the game
+///   (`runtime::Runtime::start`);
 /// - a record that names its own type's built-in maps the same way;
 /// - any other record that names a script, on any retail index, takes the
 ///   script index with its type area dropped

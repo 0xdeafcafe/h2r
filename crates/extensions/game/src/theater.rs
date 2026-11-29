@@ -567,6 +567,16 @@ impl Session {
         self.replaying
     }
 
+    /// Where the rules VMs of this boot take their match seed: the film's
+    /// game start when it plays one back, else the guest
+    /// (`crate::match_seed`).
+    pub fn match_seed(&self) -> crate::match_seed::MatchSeed {
+        match self.lock().play.as_ref() {
+            Some(play) if self.replaying => crate::match_seed::MatchSeed::Film(play.start().random),
+            _ => crate::match_seed::MatchSeed::Guest,
+        }
+    }
+
     /// Something outside the film (a session link joined, an editor write)
     /// is about to change the guest. A default recording carries on: the
     /// session's other games still become films, each played from its own

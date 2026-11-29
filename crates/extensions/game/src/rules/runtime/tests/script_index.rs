@@ -219,10 +219,16 @@ fn pressing_forge_launches_an_unscored_editor_from_custom_games_setup() {
     assert_eq!(editor.get(variants::SettingId(10)), Some(0));
     assert!(crate::lobby_start::forge_session());
 
-    // A subsequent Custom Games press starts the very same lobby record as Slayer.
+    // A subsequent Custom Games press starts the very same lobby record as
+    // the built-in Slayer, with its name and limits.
     switch::set_ours(&switch::plan(Tab::Forge, Row::CustomGames.mode().unwrap()), None).unwrap();
     let mut options = options_with(stock.to_bytes());
-    assert_eq!(crate::rules::record::move_onto_script_index(&mut options, OPTIONS), Ok(Swap::Stayed));
+    let moved = on_script_index(&mut options);
+    let script = variants::ext::Ext::in_effect(&moved).script;
+    assert_eq!((script.mode, script.prefix), (variants::ext::Mode::Rules, prefix(&slayer().id)));
+    let game = variants::GameVariant::from_bytes(&record_at(&options)).unwrap();
+    assert_eq!(game.name(), stock.name());
+    assert_eq!(game.get(variants::SettingId(1)), stock.get(variants::SettingId(1)));
 }
 
 #[test]
@@ -283,12 +289,19 @@ fn a_no_mode_juggernaut_record_starts_its_built_in_on_the_script_index_and_score
 }
 
 #[test]
-fn only_a_multiplayer_games_options_move_and_a_retail_slayer_record_stays() {
+fn only_a_multiplayer_games_options_move_and_a_retail_slayer_record_moves_as_its_built_in() {
     use crate::rules::record::move_onto_script_index;
     let slayer_raw = variants::GameVariant::stock(variants::GameType::Slayer).unwrap().to_bytes();
     let mut options = options_with(slayer_raw);
-    assert_eq!(move_onto_script_index(&mut options, OPTIONS), Ok(Swap::Stayed));
-    assert_eq!(record_at(&options), slayer_raw, "no script: retail Slayer");
+    let moved = on_script_index(&mut options);
+    let script = variants::ext::Ext::in_effect(&moved).script;
+    assert_eq!((script.mode, script.prefix), (variants::ext::Mode::Rules, prefix(&slayer().id)));
+    // It plays as the built-in Slayer.
+    let store = Local::default();
+    let s = shared(&store, Box::new(no_fetch));
+    let (m, _) = script_game(moved);
+    s.lock().start(&m, false);
+    assert_eq!(s.lock().state().script.as_deref(), Some("Slayer"));
     let mut jugg = options_with(variants::GameVariant::stock(variants::GameType::Juggernaut).unwrap().to_bytes());
     let was = record_at(&jugg);
     jugg.put_u32(OPTIONS, 1);

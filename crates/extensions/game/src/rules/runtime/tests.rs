@@ -33,6 +33,8 @@ mod script_index;
 mod per_tick;
 /// `next_round` and the round reset.
 mod rounds;
+/// The match seed: the same game start draws the same values.
+mod seed;
 
 const GAME_GLOBALS: u32 = 0x1000_0000;
 const GAME_TIME: u32 = 0x1000_2000;
@@ -96,9 +98,13 @@ fn block(prefix: [u8; 8], options: u32) -> [u8; LEN] {
     .encode()
 }
 
+/// The shared random words of [`guest`]'s game.
+const WORDS: [u32; 2] = [0x5eed_0001, 0x5eed_0002];
+
 /// A multiplayer game at tick [`TICK`] whose record is engine `engine`
-/// with `block`, free for all. Players 0 and 1 are on teams 0 and 1, with
-/// no unit. Returns their salted datums.
+/// with `block`, free for all, and shared random words [`WORDS`]. Players
+/// 0 and 1 are on teams 0 and 1, with no unit. Returns their salted
+/// datums.
 fn guest(block: [u8; LEN], engine: i32) -> (FakeGuest, [u32; 2]) {
     let mut m = FakeGuest::new();
     m.put_u32(points::GAME_GLOBALS.base, GAME_GLOBALS)
@@ -113,6 +119,7 @@ fn guest(block: [u8; LEN], engine: i32) -> (FakeGuest, [u32; 2]) {
         .put(GAME_GLOBALS + crate::variant_ext::BLOCK, &block)
         .put_u16(GAME_TIME + 2, 30)
         .put_u32(GAME_TIME + 8, TICK);
+    crate::match_seed::testing::put_words(&mut m, WORDS);
     let players = fake::datums::<Player>(&mut m, PLAYERS, 16);
     let mut datums = [0; 2];
     for (i, team) in [0, 1].into_iter().enumerate() {
@@ -147,14 +154,22 @@ fn drive(shared: &Arc<Shared>, m: FakeGuest, work: Work, authority: bool) -> Vec
 }
 
 #[test]
-fn every_builtin_compiles_and_only_hostable_ports_are_ported() {
+fn every_builtin_compiles_and_the_hostable_ones_are_named() {
     assert_eq!(slayer().id, ::rules::compile(::rules::builtin::SLAYER).unwrap().id());
-    // A ported engine's built-in runs for a no-mode record: this host must
-    // deliver every event it answers and make every entry it calls.
-    for &e in PORTED {
+    // Every record of a type with a built-in starts as it: Slayer, King,
+    // Juggernaut and Territories need nothing this host lacks.
+    for e in [2u8, 4, 7, 8] {
         let b = builtins().iter().find(|b| b.engine == e).expect("a built-in");
         let (ir, _) = verify::load(&b.blob).unwrap();
         assert_eq!(host_refusal(&ir), None, "engine {e}");
+    }
+    // The carried objectives wait on `spawn_objective`, which this host
+    // does not make yet (rules-engine-ports.md, "The scripts").
+    for e in [1u8, 3, 9] {
+        let b = builtins().iter().find(|b| b.engine == e).expect("a built-in");
+        let (ir, _) = verify::load(&b.blob).unwrap();
+        let why = host_refusal(&ir).expect("refused");
+        assert!(why.contains("spawn_objective"), "engine {e}: {why}");
     }
 }
 
@@ -493,15 +508,43 @@ fn a_script_runs_on_another_supported_record_and_reports_its_actual_index() {
 }
 
 #[test]
-fn a_record_with_no_mode_runs_nothing_while_no_engine_is_ported() {
+fn a_record_with_no_script_to_run_is_a_named_error_that_ends_the_game() {
     let store = Local::default();
     let s = shared(&store, Box::new(no_fetch));
+    // A Slayer record with no script is one the start's swap could not
+    // move (`record::move_onto_script_index`): no rules play, the retail
+    // engine's neither.
     let (m, _) = guest([0; LEN], SLAYER);
-    s.lock().start(&m, false);
+    let line = s.lock().start(&m, false);
+    assert!(line.contains("blocked"), "{line}");
     let state = s.lock().state();
     assert!(!state.running);
-    assert_eq!(state.refused.as_deref(), Some("the record names no script"));
+    assert_eq!(state.refused.as_deref(), Some("the record has no script to run; the game was ended"));
+    assert_eq!(state.hash, None);
+    assert!(state.blocked[0].contains("Slayer record names no script"), "{:?}", state.blocked);
     assert_eq!(store.bytes(), None);
+    // The first boundary asks for the authority and ends the game.
+    let work = s.lock().pre_tick(&m).expect("the end");
+    assert!(work.ask_authority);
+    assert_eq!(work.calls, [Call::End]);
+    // An engine with no built-in is named too.
+    let (m, _) = guest([0; LEN], 5);
+    s.lock().start(&m, false);
+    let state = s.lock().state();
+    assert!(state.blocked[0].contains("engine 5"), "{:?}", state.blocked);
+}
+
+#[test]
+fn a_forge_sessions_record_on_the_script_index_runs_no_rules() {
+    let store = Local::default();
+    let s = shared(&store, Box::new(no_fetch));
+    // The Forge swap puts the lobby's Slayer on the script index with no
+    // script (`record::move_onto_script_index`).
+    let (m, _) = guest([0; LEN], variants::record::SCRIPT_INDEX);
+    let line = s.lock().start(&m, false);
+    assert!(line.contains("idle"), "{line}");
+    assert!(s.lock().state().blocked.is_empty());
+    assert_eq!(s.lock().pre_tick(&m), None);
 }
 
 #[test]
@@ -1222,13 +1265,12 @@ mod round_start_and_quit {
     }
 
     #[test]
-    fn the_builtin_needs_nothing_this_host_lacks_and_runs_for_a_record_with_no_mode() {
+    fn the_builtin_needs_nothing_this_host_lacks_and_runs_for_the_record_naming_it() {
         let (ir, _) = verify::load(&juggernaut().blob).unwrap();
         assert_eq!(host_refusal(&ir), None);
-        assert!(PORTED.contains(&JUGGERNAUT));
         let store = Local::default();
         let s = shared(&store, Box::new(no_fetch));
-        let (m, datums) = game([0; LEN]);
+        let (m, datums) = game(block(prefix(&juggernaut().id), 0));
         started(&s, &m, datums);
         let state = s.lock().state();
         assert_eq!(state.script.as_deref(), Some("Juggernaut"));

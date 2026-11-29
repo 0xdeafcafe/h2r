@@ -70,6 +70,7 @@ fn guest(kit: bool, world: u32) -> (FakeGuest, u32) {
             b"firefight-probe\0",
         )
         .put_u32(points::SCENARIO.base, SCNR);
+    crate::match_seed::testing::put_words(&mut m, [0x5eed_0001, 0x5eed_0002]);
     m.map(SCNR, 0x300).map(SCRATCH, 0x20);
     if kit {
         pair(&mut m, SCNR + 0x160, 3, SQUADS);

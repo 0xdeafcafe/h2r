@@ -71,6 +71,8 @@ pub mod debug_views;
 pub mod dsound_glue;
 mod editor_glue;
 pub mod firefight;
+/// The match seed the rules VMs start with (`film::start::match_seed`).
+pub mod match_seed;
 // Rules scripts on the authoritative machine (docs/game/rules-engine.md).
 #[cfg(feature = "rules")]
 pub mod rules;

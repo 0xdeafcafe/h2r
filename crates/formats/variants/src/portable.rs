@@ -874,12 +874,14 @@ pub fn retail_options(ir: &rules::Ir, v: &GameVariant) -> Result<u32, PortableEr
 /// built-in script of its type, with the common settings and extras kept,
 /// the type area mapped into the script's options ([`retail_options`]) and
 /// then zero. `None` for a record that names a script or has an ignored
-/// block, and for Slayer, the script index and an engine with no built-in.
+/// block, and for the script index and an engine with no built-in. Slayer
+/// maps as every other type does: its type area has no setting a script
+/// option reads, so the built-in plays its default options.
 /// `v` is not changed: the stored record and the wire keep its bytes
 /// (docs/game/game-types-without-carriers.md, "Retail records").
 pub fn script_record_of_retail(v: &GameVariant) -> Result<Option<GameVariant>, PortableError> {
     let ty = v.game_type();
-    if matches!(ty, GameType::Slayer | GameType::Script | GameType::Other(_)) {
+    if matches!(ty, GameType::Script | GameType::Other(_)) {
         return Ok(None);
     }
     let mut e = match v.ext_state() {
@@ -904,6 +906,33 @@ pub fn script_record_of_retail(v: &GameVariant) -> Result<Option<GameVariant>, P
     out.set_ext(&e)
         .map_err(|e| PortableError::Edit(e.to_string()))?;
     Ok(Some(out))
+}
+
+/// The hash prefix of engine `engine`'s built-in script
+/// (`rules::builtin::ALL`), each compiled once; `None` for an engine with
+/// none.
+pub fn builtin_prefix(engine: u8) -> Option<[u8; 8]> {
+    static PREFIXES: std::sync::OnceLock<Vec<(u8, [u8; 8])>> = std::sync::OnceLock::new();
+    PREFIXES
+        .get_or_init(|| {
+            rules::builtin::ALL
+                .iter()
+                .filter_map(|b| {
+                    let ir = rules::compile(b.source).ok()?;
+                    Some((b.engine, ir.id().0[..8].try_into().ok()?))
+                })
+                .collect()
+        })
+        .iter()
+        .find(|&&(e, _)| e == engine)
+        .map(|&(_, p)| p)
+}
+
+/// Whether `script` names the built-in Slayer script: a plain Slayer
+/// record once the game's start has moved it onto the script index
+/// ([`script_record_of_retail`]).
+pub fn names_builtin_slayer(script: &ext::Script) -> bool {
+    script.mode == Mode::Rules && builtin_prefix(GameType::Slayer.engine() as u8) == Some(script.prefix)
 }
 
 /// Writes one setting of a script into the record or the block.
@@ -1733,6 +1762,7 @@ settings {
                 &[("ball_count", 3), ("reset_time", 30)],
             ),
             (GameType::Juggernaut, &[], &[]),
+            (GameType::Slayer, &[], &[]),
         ];
         for &(ty, area, want) in cases {
             let mut v = retail(ty, area);
@@ -1764,9 +1794,7 @@ settings {
 
     #[test]
     fn a_retail_record_that_does_not_map_is_left_alone_or_refused_by_name() {
-        // Slayer, a record that names a script and an engine with no built-in.
-        let slayer = GameVariant::stock(GameType::Slayer).unwrap();
-        assert_eq!(script_record_of_retail(&slayer), Ok(None));
+        // A record that names a script and an engine with no built-in.
         let mut named = retail(GameType::Ctf, &[]);
         assert!(attach_builtin(&mut named).unwrap());
         assert_eq!(script_record_of_retail(&named), Ok(None));

@@ -521,16 +521,18 @@ fn register_bodies(b: &mut hooks::Builder, shared: &Arc<Shared>) {
 /// Adds the feature. Says why when it is left out. `film`: this run plays
 /// a film back (Theater), so the start gate does not run: the film's host
 /// passed it (docs/game/rules-start-gate.md, "Hoppers, System Link,
-/// offline and Theater").
+/// offline and Theater"). `seed`: where the VM's match seed comes from, the
+/// film's game start when one plays back (`crate::match_seed`).
 pub fn install(
     registry: &mut hooks::Registry,
     hle: Option<Arc<live_hle::Hle>>,
     film: bool,
+    seed: crate::match_seed::MatchSeed,
     vfs: Option<Arc<std::sync::Mutex<vfs::Vfs>>>,
 ) -> anyhow::Result<bool> {
     let scripts = Arc::new(crate::game_variants::GameScripts::in_game(hle.clone()));
     let shared = Arc::new(Shared::new(
-        Runtime::in_game(Arc::clone(&scripts)).with_film(film),
+        Runtime::in_game(Arc::clone(&scripts)).with_film(film).with_seed(seed),
     ));
     shared.set_links(Links {
         hle: hle.clone(),
