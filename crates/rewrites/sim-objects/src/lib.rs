@@ -40,6 +40,7 @@ pub mod projectile;
 pub mod projectile_leaves;
 pub mod projectile_part;
 pub mod projectile_step;
+pub mod projectile_sync;
 pub mod scenery;
 pub mod pool;
 pub mod store;
