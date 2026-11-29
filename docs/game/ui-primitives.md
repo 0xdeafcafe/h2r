@@ -1,7 +1,7 @@
 # UI primitives: widgets a package composes from engine draw ops
 
-Status: Design. The overlay stage's fills, quads, text runs and clips, the floating menu (`floating:`, laid out in Rust) and the host widget seam (`Host::replace_widget`, Skulls only) are built; the base op interpreter, the data-point registry, the `primitives` package item, the example primitives and the ports are not.
-Code: `crates/rewrites/frame-scene/src/overlay.rs` (`OverlayKind`, `OverlayMaterial`, `ClipRect`), `crates/rewrites/native-render/src/overlay.rs` and `ui_gpu.rs` (the plan and its draw), `crates/rewrites/render-bridge/src/native_hud.rs` (`Host::ui_custom_widget`, `Host::replace_widget`, `Host::ui_text`, `Host::ui_pass`), `native_hud/ui_overlay.rs`, `crates/extensions/game/src/hud_overlay.rs` (`place_menu`), `crates/extensions/game/src/ui_kit/` (`data.rs`, `floating.rs`, `card.rs`, `inject/`, `preview.rs`), `crates/rewrites/hud-kit-core/src/` (`model.rs`, `data.rs`, `records.rs`, `world.rs`), `crates/formats/content/src/package/`. Tests: `ui_kit::data` tests, `render-bridge/tests/native_hud.rs`, `hud-kit-core` tests.
+Status: Design. Built: the overlay stage's fills, quads, text runs and clips, the floating menu (`floating:`, laid out in Rust), the host widget seam (`Host::replace_widget`, Skulls only), and slice B1 in `ui-prim` for the ops `fill`, `bitmap`, `text`, `model`, `clip`, `repeat` (by count) and `effect`, with the layout function, the lowering and the native screen stack; the loading screen draws through it ("The loading screen"). Not built: the ops `quad`, `nine-slice`, `line` and `anchor`, `repeat over` a list, states, the data-point registry, the `primitives` package item, the Studio methods, the example primitives and the ports.
+Code: `crates/rewrites/ui-prim/src/` (`doc.rs`, `expr.rs`, `layout.rs`, `lower.rs`, `stack.rs`), `content/ui/primitives/loading.yaml`, `crates/rewrites/render-bridge/src/native_hud/loading/screen.rs`, `crates/rewrites/frame-scene/src/overlay.rs` (`OverlayKind`, `OverlayMaterial`, `ClipRect`), `crates/rewrites/native-render/src/overlay.rs` and `ui_gpu.rs` (the plan and its draw), `crates/rewrites/render-bridge/src/native_hud.rs` (`Host::ui_custom_widget`, `Host::replace_widget`, `Host::ui_text`, `Host::ui_pass`), `native_hud/ui_overlay.rs`, `crates/extensions/game/src/hud_overlay.rs` (`place_menu`), `crates/extensions/game/src/ui_kit/` (`data.rs`, `floating.rs`, `card.rs`, `inject/`, `preview.rs`), `crates/rewrites/hud-kit-core/src/` (`model.rs`, `data.rs`, `records.rs`, `world.rs`), `crates/formats/content/src/package/`. Tests: `ui_prim::tests` (a table test per op), `loading::screen::tests` (the identity check), `render-bridge/tests/loading_differential.rs` (`package_loading_screen_matches_the_original_frame`, on the disc), `ui_kit::data` tests, `render-bridge/tests/native_hud.rs`, `hud-kit-core` tests.
 Switch: none.
 
 A UI primitive is a widget retail tags cannot express: a playback bar, a
@@ -44,6 +44,8 @@ pipeline, a WGSL file or a pass ([native-menus-overlay.md](../graphics/native-me
 | `clip` | its `parts` inside a rect only | `rect`, `parts` | `ClipRect::intersect` on the children |
 | `repeat` | its `parts` once per item | `over` (a list point) or `count`, `step: [dx, dy]` or `around: {radius, from}`; `$index`, `$count`, `$item.<field>` in scope | none: structure |
 | `anchor` | its `parts` placed at a point | `to`: a screen anchor (`top-left` ... `centre`, `FLOATING_ANCHORS`), `world: <point>` (projected by `floating::project`, hidden behind the camera) or `part: <id>` | none: structure |
+| `model` | a model view in a rect | `view` (the point a feature registers for its objects and camera), `rect` | `ModelView`, its clip the rect |
+| `effect` | an engine effect drawn through render targets | `name`, `rect`, `params` (the values the engine reads, retail's in the package) | what the effect's stage appends (Decisions on the base set, row 5) |
 
 Every op takes `id` (for states, checks and the canvas) and `when`
 (a state name or a `$point`; false hides it).
@@ -247,6 +249,52 @@ samples:
 
 The panel bitmap is **S**. `$count` outside a `repeat` is the list's length.
 
+## The native screen stack
+
+`ui_prim::Stack` holds our screens bottom first. Each is a doc, the values
+a feature gives it this tick, and a behaviour whose tick returns a
+`Transition` (`Stay`, `Close`, `Open`, `Replace`). `Stack::draw` lays each
+screen out and lowers it into one overlay list, bottom to top; a screen
+that does not lay out is a gap and the rest still draw. The stack is not
+yet wired to the retail window stack: retail screens still open, tick and
+close through the guest's services.
+
+## The loading screen
+
+The campaign loading screen (retail screen 209, `0xd1`,
+`ui\screens\misc\loading_screen\loading_screen`) is the first screen on the
+primitives: `content/ui/primitives/loading.yaml`, baked into the binary
+(`loading::screen::SOURCE`) until the `primitives` package item (F1) exists.
+
+```mermaid
+flowchart LR
+  Y[loading.yaml<br/>effect: loading.composite<br/>params: logo-offset, rings, bands] --> P[ui_prim::render]
+  P -->|Shape::Effect| H[loading::screen host]
+  H --> C[loading::plan_with<br/>bitmaps, rings, sweep, logo, bands,<br/>four composite fans]
+  C --> O[overlay list]
+```
+
+| Retail tag holds | Retail draws | The package |
+|---|---|---|
+| a text widget (font 3, `stefan_iz_da_best`) and two bitmaps (`globals\loading_screen`, `...\loading_screen\sweep`) | none of them: the open (vtable `+0x48`) builds the pane, then `0x22e34b` zeroes the child list at `+0x14` and frees it | no text or bitmap parts |
+| none | the scene pass's composite `0x289e0` ([native-menus-overlay.md](../graphics/native-menus-overlay.md), "The loading screen in Rust") | one `effect` part, `loading.composite`, with the wordmark offset, the ring rows and the bands' table as `params` |
+
+The behaviour stays in Rust (`loading/widget.rs`, `widget_update.rs`): the
+progress step, the cache requests, error `0x22` and the acknowledgement
+that returns to the menu. The two vtable getters in the close
+(`0x230130`, `0x23012c`) are Rust reads of `+0x78` and `+0x74`. The other
+33 guest call sites in those bodies call shared screen, widget, dialog,
+session and cache services that other screens use too; they go when the
+window stack, the dialogs and the cache queue are Rust.
+
+**Identity.** The overlay list is everything the renderer draws from, so
+the check compares lists item for item:
+
+| Check | Against | Run |
+|---|---|---|
+| `loading::screen::tests::the_package_screen_draws_what_retail_draws` | `loading::plan` (proven against retail by the differential), 90 frames: five load stages, first frame or not, the whole canvas, a widget's view and an empty one, invented art with images missing or not | `cargo xtask test -p render-bridge` |
+| `package_loading_screen_matches_the_original_frame` | retail `0x289e0` run by the interpreter on the XBE, with the disc's tutorial art | `H2_XBE=... H2_DISC=... cargo xtask test -p render-bridge -- --ignored package_loading_screen` |
+
 ## Studio and the agent API
 
 | Need | Method | State |
@@ -271,7 +319,7 @@ Each slice is one lane, code and its tests. Base first, ports last.
 
 | # | Slice | Touches | Done when |
 |---|---|---|---|
-| B1 | Base ops: `ui_kit::primitive` doc types and the one layout function (doc and values to shapes); shapes to `Fill`, `Quad`, `TextRun` and clips; `ui_kit::preview` draws the same shapes | `ui_kit/primitive/`, `ui_kit/preview.rs` | a table test per op against its overlay items; preview and host shapes equal |
+| B1 | **Built for seven ops** (`ui-prim`). Base ops: doc types and the one layout function (doc and values to shapes); shapes to `Fill`, `Quad`, `TextRun`, `ModelView`, effects and clips; `ui_kit::preview` draws the same shapes (not built) | `crates/rewrites/ui-prim/`, `ui_kit/preview.rs` | a table test per op against its overlay items; preview and host shapes equal |
 | B2 | **`value` built** (`ui_kit::points`; the Game Setup gate is its first reader). Data points: the `points::` registry (value, list, point, setter), `focus` from the hosting list, actions on the `act:` table; `card::bound` joins it; `ui.primitive.unbound` | `ui_kit/points.rs`, `ui_kit/card.rs`, `api/ui_check` | an unregistered name is a finding |
 | B3 | Menu seam: placeholder widget (Decision 4), focus rows (Decision 5), a registry behind `Host::ui_custom_widget` and `replace_widget` calling `place_menu` | `ui_kit/inject/`, `native_hud_glue.rs`, `hud_overlay.rs` | a test primitive's `Fill` lands between two runs in order |
 | B4 | HUD seam: placeholder `nhdt` widget in the kit's records, claimed at its HUD walk quad, drawn in the `Hud` slot | `hud-kit-core/src/records.rs`, `game/src/hud_kit.rs`, `native_hud/hud_overlay.rs` | it hides with the HUD in the runtime tests |
@@ -314,6 +362,7 @@ Each slice is one lane, code and its tests. Base first, ports last.
 | 2 | HUD flash and motion | A `flash:` state field naming a `hudg` record, and `ease:` on a value point, so `hud.*` primitives are package data only. |
 | 3 | Expressions | `+ - * /`, `min`, `max` and `clamp`. |
 | 4 | Where Theater's screens and uses live | Its own `content/theater` package, shipped with the feature. |
+| 5 | Retail draws that go through render targets (the loading composite) | An `effect` op: the package places and orders it and gives its values; the engine draws it on the overlay's offscreen and hold items, with no new pipeline. |
 
 ## Not verified
 
@@ -323,6 +372,7 @@ Each slice is one lane, code and its tests. Base first, ports last.
   menu widget is.
 - The tick, playhead and panel bitmaps on the disc.
 - The timeline's hit rect at aspects other than 4:3.
+- The loading screen's disc check (`package_loading_screen_matches_the_original_frame`) has not been run.
 
 ## Related
 

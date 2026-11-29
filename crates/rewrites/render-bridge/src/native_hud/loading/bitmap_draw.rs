@@ -103,7 +103,12 @@ pub(super) fn ring_item(list: &mut Overlay, art: &Art, ring: &Ring) -> Result<()
 /// The ticker at 0x2a775 scrolls once per game-clock tick. The unit of
 /// horizontal speed is texture widths per second.
 pub fn strip(n: usize, art: &Art, now: f32) -> Option<([[f32; 2]; 4], [[f32; 2]; 4])> {
-    let (offset, speed) = *BANDS.get(n)?;
+    strip_in(&BANDS, n, art, now)
+}
+
+/// [`strip`] over a band table of the package's.
+pub fn strip_in(table: &[(i32, f32)], n: usize, art: &Art, now: f32) -> Option<([[f32; 2]; 4], [[f32; 2]; 4])> {
+    let (offset, speed) = *table.get(n)?;
     let [w, h] = art.size(n);
     let half = h * 0.5;
     let y = 240.0 - (offset as f32 - half);
@@ -120,13 +125,14 @@ pub(super) fn bands(
     art: &Art,
     now: f32,
     alpha: f32,
+    table: &[(i32, f32)],
 ) -> Result<(), OverlayError> {
     if art.images.is_empty() {
         crate::gap::once("loading: ticker bitmap has no image");
         return Ok(());
     }
-    for n in 0..BANDS.len() {
-        let Some((corners, uv)) = strip(n, art, now) else {
+    for n in 0..table.len() {
+        let Some((corners, uv)) = strip_in(table, n, art, now) else {
             continue;
         };
         // The size lookup at 0x2a61d uses n, but the texture lookup at

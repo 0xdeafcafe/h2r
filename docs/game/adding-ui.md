@@ -1,6 +1,6 @@
 # Adding UI: screens, lists and setting rows as tag data
 
-Status: Design. The `ui` package, retail tag edits, injected `wgit` tags and the Studio and agent API methods named below are built; screens that read their rows and values from retail data points, and the migration in the second half, are not.
+Status: Design. The `ui` package, retail tag edits, injected `wgit` tags, the Studio and agent API methods named below, and the first screen on the UI primitives (the loading screen, `content/ui/primitives/loading.yaml`, [ui-primitives.md](ui-primitives.md)) are built; screens that read their rows and values from retail data points, the `primitives` package item, and the migration in the second half, are not.
 Code: `content/ui/` (the package), `crates/formats/content/src/package/` (manifest, load order), `crates/apps/boot/src/packages.rs`, `crates/tools/workspace/src/screens.rs` and `skins.rs` (package build), `crates/extensions/game/src/ui_kit/inject/`, `ui_kit/retail_edits/` and `ui_kit/skin.rs` (tags), `crates/apps/studio/src/api/` (`ui_check.rs`, `ui_export.rs`, `preview/`). Tests: `workspace::screen_tests`, `workspace::skin_tests`, `ui_kit::inject::tests`, `ui_kit::retail_edits::tests`, `ui_kit::skin::tests`, `api::ui_check::tests`.
 Switch: none.
 
