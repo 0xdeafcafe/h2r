@@ -254,8 +254,10 @@ uses a simple DirectSound panner.
   distance (beyond it the level holds), `rolloff = listener × source` rolloff
   factors. Halo 2 sets min and max to `FLT_MAX` and rolloff 0 on its
   submixes and the listener, and attenuates through voice and mix-bin
-  volumes, so its submixes come out at unity
-  ([dsound.md](dsound.md#distance-attenuation)).
+  volumes. The table feed uses that same gain split with the retail
+  distance ramp (`0x12ac20`)
+  ([sound-instances.md](../engine/sound-instances.md#mixer-feed),
+  [dsound.md](dsound.md#distance-attenuation)).
 - **Cone**: unity inside half the inner angle, the outside volume (mB)
   beyond half the outer angle, linear in mB between (the DS3D model). Only
   a 360° inner angle (the default) or a zero orientation disables it; a

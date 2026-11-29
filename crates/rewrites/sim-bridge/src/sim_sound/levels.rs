@@ -11,7 +11,7 @@ use guest_layout::memory::{GuestMemory, MemFault};
 use guest_layout::points::{GLOBALS_TAG, SOUND_GLOBALS, TAG_ENTRIES};
 use sim_sound::feed::{ChannelMix, FlatMix};
 use sim_sound::impulse::Selection;
-use sim_sound::instances::{Levels, SourceParams, TagIndex};
+use sim_sound::instances::{Levels, SourceParams, TagIndex, distance_overrides};
 use sim_sound::levels::{Constants, Duck, Ducking, Inputs, level};
 
 /// `[0x51ebd4]`: the sound gestalt; `+0xC` its scale rows (20 bytes a row).
@@ -188,7 +188,11 @@ impl GuestLevels<'_> {
             panner_gains,
             side_bins: [self.m.u32(sides)?, self.m.u32(sides + 4)?, self.m.u32(sides + 8)?],
         };
-        Ok(ChannelMix { db, flat })
+        let playback_index = self.m.u16(def + 6)? as i16 as i32;
+        let playback = self.m.u32(self.m.u32(GESTALT)? + 4)?
+            .wrapping_add((playback_index as u32).wrapping_mul(0x38));
+        let defaults = super::guest_tags::distance(self.m, def, playback)?;
+        Ok(ChannelMix { db, flat, distance: distance_overrides(defaults, source) })
     }
 }
 

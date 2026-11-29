@@ -94,6 +94,23 @@ pub fn millibels(db: f32) -> i32 {
     (fraction * 6400.0 - 6400.0) as i32
 }
 
+/// `0x12ad30` measures the listener-relative vector, then `0x12ac20`
+/// evaluates the linear ramp using the image's minimum and close constants.
+fn distance_db(position: [f32; 3], bounds: [f32; 2], invert: bool) -> f32 {
+    let [right, up, front] = position;
+    let distance = ((front * front + right * right) + up * up).sqrt();
+    let gain = super::gate::distance_gain_with_bounds(
+        bounds.map(f32::to_bits),
+        distance.to_bits(),
+        0.001_f32.to_bits(),
+        0.0001_f32.to_bits(),
+        1.0_f32.to_bits(),
+    );
+    let gain = f32::from_bits(gain);
+    // `0x12aeee`: source flag 9 complements the resulting linear gain.
+    super::levels::gain_db(if invert { 1.0 - gain } else { gain })
+}
+
 /// Flat channel pairs from `0x2aefe0` and `0x2af450`. The driver owns
 /// the three side/reverb mix-ins created at `0x21e7e4`.
 fn flat_bins(mix: FlatMix, channels: u16) -> Vec<(u32, i32)> {
@@ -165,6 +182,7 @@ fn route_bus(
     bus: &mut Option<audio::MixInId>,
     spatial: Option<Source3d>,
     channels: u16,
+    volume_mb: i32,
 ) -> Option<Vec<(u32, i32)>> {
     let Some(source) = spatial else {
         if let Some(id) = bus.take() {
@@ -185,6 +203,7 @@ fn route_bus(
     };
     let mix = mixer.mix_in_mut(id)?;
     mix.set_source_3d(Some(source));
+    mix.set_volume(volume_mb);
     let bin = mix.input_bin();
     let channels = channels.max(1);
     let share = (-2000.0 * f32::from(channels).log10()).round() as i32;
@@ -274,6 +293,7 @@ struct Voice {
     flat: Option<FlatMix>,
     pitch: f32,
     distance: [f32; 2],
+    submix_distance: bool,
     source: SourceParams,
     /// A stop's ramp: since `tick`, over `ticks`.
     fade: Option<(u32, u32)>,
@@ -395,6 +415,7 @@ impl<C: Clips> MixerHost<C> {
         base_db: f32,
         pitch: f32,
         distance: [f32; 2],
+        submix_distance: bool,
         source: SourceParams,
         track: bool,
         follows: Option<u32>,
@@ -405,7 +426,7 @@ impl<C: Clips> MixerHost<C> {
             return;
         }
         let selection = (key.range as u8 as i8, key.permutation as u8 as i8);
-        let voice = |plays| Voice { plays, tag: info.0, selection, track: info.1, base_db: Some(base_db), flat: None, pitch, distance, source, fade: None, ended: false, bus: None };
+        let voice = |plays| Voice { plays, tag: info.0, selection, track: info.1, base_db: Some(base_db), flat: None, pitch, distance, submix_distance, source, fade: None, ended: false, bus: None };
         if track {
             let chunks = match self.clips.stream(key) {
                 Ok(c) => c,
@@ -575,6 +596,9 @@ impl<C: Clips> MixerHost<C> {
             if let Some(mix) = gains.get(handle) {
                 v.base_db = mix.map(|mix| mix.db);
                 v.flat = mix.map(|mix| mix.flat);
+                if let Some(mix) = mix {
+                    v.distance = mix.distance;
+                }
             }
             let fade = match v.fade {
                 Some((since, ticks)) => {
@@ -589,9 +613,15 @@ impl<C: Clips> MixerHost<C> {
                 Heard::At(p) => Some(p),
                 Heard::Flat | Heard::Silent => None,
             };
-            let far = heard == Heard::Silent || at.is_some_and(|p| (p[0] * p[0] + p[1] * p[1] + p[2] * p[2]).sqrt() > v.distance[1]);
+            let invert_distance = v.source.0[0] & (1 << 9) != 0;
+            let distance = at.map_or(0.0, |p| distance_db(p, v.distance, invert_distance));
+            let (channel_db, submix_mb) = if v.submix_distance {
+                (0.0, millibels(distance))
+            } else {
+                (distance, 0)
+            };
             let mb = match v.base_db {
-                Some(db) if !far && fade.is_finite() => millibels(db + fade),
+                Some(db) if heard != Heard::Silent && fade.is_finite() => millibels(db + fade + channel_db),
                 _ => audio::dsound::VOLUME_MIN_MB,
             };
             let spatial = at.map(|p| {
@@ -599,8 +629,9 @@ impl<C: Clips> MixerHost<C> {
                 let to = [0, 1, 2].map(|i| axes[0][i] * p[0] + axes[1][i] * p[1] + axes[2][i] * p[2]);
                 Source3d {
                     position: Vec3::new(to[0], to[1], to[2]),
-                    min_distance: v.distance[0].max(f32::MIN_POSITIVE),
-                    max_distance: v.distance[1].max(v.distance[0]),
+                    min_distance: f32::MAX,
+                    max_distance: f32::MAX,
+                    rolloff_factor: 0.0,
                     mode: Mode3d::HeadRelative,
                     ..Source3d::default()
                 }
@@ -611,7 +642,7 @@ impl<C: Clips> MixerHost<C> {
                     let (rate, channels) = (b.format().sample_rate(), b.format().channels());
                     b.set_frequency(frequency(rate, v.pitch));
                     b.set_volume(mb);
-                    let bins = route_bus(&mut mixer, &mut v.bus, spatial, channels)
+                    let bins = route_bus(&mut mixer, &mut v.bus, spatial, channels, submix_mb)
                         .or_else(|| v.flat.map(|mix| flat_bins(mix, channels)));
                     if let Some(b) = mixer.buffer_mut(id) {
                         b.set_source_3d(None);
@@ -625,7 +656,7 @@ impl<C: Clips> MixerHost<C> {
                         continue;
                     }
                     let (stream, rate, channels) = (track.stream, track.rate, track.channels);
-                    let bins = route_bus(&mut mixer, &mut track.bus, spatial, channels)
+                    let bins = route_bus(&mut mixer, &mut track.bus, spatial, channels, submix_mb)
                         .or_else(|| v.flat.map(|mix| flat_bins(mix, channels)));
                     if let Some(s) = mixer.stream_mut(stream) {
                         s.set_frequency(frequency(rate, v.pitch));
@@ -731,11 +762,11 @@ impl<C: Clips> MixerHost<C> {
 impl<C: Clips> TableHost for MixerHost<C> {
     fn event(&mut self, event: &TableEvent) {
         match *event {
-            TableEvent::Started { handle, tag, selection, gain, pitch, source, level, distance, track, follows, tick, .. } => {
+            TableEvent::Started { handle, tag, selection, gain, pitch, source, level, distance, submix_distance, track, follows, tick, .. } => {
                 let key = clip_key(tag, selection.range, selection.permutation);
                 let base = level + gain;
                 let info = (tag.0, track.map(|(l, i)| (l.raw(), i)));
-                self.start(handle.raw(), info, key, base, pitch, distance, source, track.is_some(), follows.map(|f| f.raw()), tick);
+                self.start(handle.raw(), info, key, base, pitch, distance, submix_distance, source, track.is_some(), follows.map(|f| f.raw()), tick);
             }
             TableEvent::Stopped { handle, fade_ticks, tick } => {
                 if let Some(v) = self.voices.get_mut(&handle.raw()) {

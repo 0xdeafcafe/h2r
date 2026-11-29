@@ -100,6 +100,7 @@ fn started(h: Handle, selection: (i8, i8), tick: u32) -> TableEvent {
         detail: false,
         level: 0.0,
         distance: [1.0, 100.0],
+        submix_distance: false,
         track: None,
         follows: None,
         tick,
@@ -108,7 +109,7 @@ fn started(h: Handle, selection: (i8, i8), tick: u32) -> TableEvent {
 
 fn on_track(e: TableEvent, follows: Option<Handle>) -> TableEvent {
     match e {
-        TableEvent::Started { handle: h, tag, selection, gain, pitch, source, detail, level, distance, tick, .. } => TableEvent::Started {
+        TableEvent::Started { handle: h, tag, selection, gain, pitch, source, detail, level, distance, submix_distance, tick, .. } => TableEvent::Started {
             handle: h,
             tag,
             selection,
@@ -119,6 +120,7 @@ fn on_track(e: TableEvent, follows: Option<Handle>) -> TableEvent {
             detail,
             level,
             distance,
+            submix_distance,
             track: Some((handle(90), 0)),
             follows,
             tick,
@@ -177,7 +179,7 @@ fn current_channel_gain_replaces_the_admission_level() {
     };
     // -2 common plus -6.0206 dry, and -2 common plus -4 room minus 3 stereo.
     assert_eq!(flat_bins(flat, 2), [(23, -802), (24, -802), (25, -900), (25, -900)]);
-    let mix = sim_sound::feed::ChannelMix { db: -7.125, flat };
+    let mix = sim_sound::feed::ChannelMix { db: -7.125, flat, distance: [1.0, 100.0] };
     frame.gains.push((handle, Some(mix)));
     h.frame(&frame);
     assert_eq!(h.voice(handle).unwrap().volume_mb, -712);
@@ -300,6 +302,46 @@ fn a_refused_clip_is_counted_and_nothing_else_plays() {
 }
 
 #[test]
+fn retail_distance_ramp_uses_linear_gain_and_a_near_equal_bound_step() {
+    let db = |distance, bounds| distance_db([0.0, 0.0, distance], bounds, false);
+    assert_eq!(db(1.0, [2.0, 10.0]), 0.0);
+    assert_eq!(millibels(db(6.0, [2.0, 10.0])), -602); // (6 - 10) / (2 - 10) = 0.5.
+    assert_eq!(db(10.0, [2.0, 10.0]), -64.0);
+    assert_eq!(db(12.0, [2.0, 10.0]), -64.0);
+    assert_eq!(distance_db([0.0, 0.0, 12.0], [2.0, 10.0], true), 0.0);
+    assert_eq!(distance_db([0.0, 0.0, 1.0], [2.0, 10.0], true), -64.0);
+    assert_eq!(db(2.9999, [3.00005, 3.0]), 0.0);
+    assert_eq!(db(3.0, [3.00005, 3.0]), -64.0);
+    // An inverted ramp still multiplies by max/d beyond the outer bound.
+    assert_eq!(millibels(db(10.0, [10.0, 5.0])), -602);
+}
+
+#[test]
+fn the_distance_ramp_runs_once_on_the_selected_stage() {
+    let (mut h, fake, mixer) = host();
+    fake.set(clip_key(TAG, 0, 0), Answer::Ready(clip(1000)));
+    for separate in [false, true] {
+        let handle = handle(1 + u32::from(separate));
+        let mut event = started(handle, (0, 0), 0);
+        if let TableEvent::Started { distance, submix_distance, source, .. } = &mut event {
+            *distance = [2.0, 10.0];
+            *submix_distance = separate;
+            source.0[0] = 2 << 24;
+            source.0[3] = 6.0_f32.to_bits();
+        }
+        h.event(&event);
+        h.frame(&scene(0));
+        let bus = h.voices[&handle.raw()].bus.unwrap();
+        let mixer = lock(&mixer);
+        let params = mixer.mix_in(bus).unwrap().params();
+        assert_eq!(params.spatial.unwrap().rolloff_factor, 0.0);
+        assert_eq!(params.volume_mb, if separate { -602 } else { 0 });
+        drop(mixer);
+        assert_eq!(h.voice(handle).unwrap().volume_mb, if separate { 0 } else { -602 });
+    }
+}
+
+#[test]
 fn a_moving_source_follows_its_marker() {
     let (mut h, fake, _) = host();
     fake.set(clip_key(TAG, 0, 0), Answer::Ready(clip(1000)));
@@ -317,10 +359,10 @@ fn a_moving_source_follows_its_marker() {
     s.sources = vec![(handle(1), at(-8.0))];
     h.frame(&s);
     assert_eq!(h.voice(handle(1)).unwrap().position, Some([0.0, 0.0, -8.0]), "behind now");
-    // Past the maximum distance it is silent.
+    // The curve reaches retail's -64 dB floor by the maximum.
     s.sources = vec![(handle(1), at(150.0))];
     h.frame(&s);
-    assert_eq!(h.voice(handle(1)).unwrap().volume_mb, audio::dsound::VOLUME_MIN_MB);
+    assert_eq!(h.voice(handle(1)).unwrap().volume_mb, -6400);
 }
 
 #[test]

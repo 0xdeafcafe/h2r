@@ -34,6 +34,7 @@ pub struct Scene {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ChannelMix {
     pub db: f32,
+    pub distance: [f32; 2],
     pub flat: FlatMix,
 }
 

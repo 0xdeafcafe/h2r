@@ -25,6 +25,8 @@ pub enum TableEvent {
         level: f32,
         /// Minimum and maximum distance ([`crate::instances::distances`]).
         distance: [f32; 2],
+        /// Instance `+6` bit 1 puts the distance term on the submix.
+        submix_distance: bool,
         /// The loop and track that hold it.
         track: Option<(sim_world::Handle, u8)>,
         /// The track sound it continues with no gap (a loop's next segment).
