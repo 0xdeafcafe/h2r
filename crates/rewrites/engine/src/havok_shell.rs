@@ -916,8 +916,9 @@ impl Shell {
                         self.stage = Stage::ReleaseKept { i, o };
                         // `0x279740(o)`, inline.
                         self.kept = pending_kept(m, o)?;
+                    } else {
+                        self.stage = Stage::ReleaseNext { i };
                     }
-                    self.stage = Stage::ReleaseNext { i };
                 }
                 Stage::ReleaseKept { i, o } => {
                     self.stage = Stage::ReleaseNext { i };
@@ -1409,8 +1410,9 @@ impl Shell {
                         self.stage = Stage::Special { entry };
                         // `0x279740(entry)`, inline.
                         self.kept = pending_kept(m, entry)?;
+                    } else {
+                        self.stage = Stage::Flag { entry };
                     }
-                    self.stage = Stage::Flag { entry };
                 }
                 Stage::Special { entry } => {
                     self.stage = Stage::Flag { entry };
