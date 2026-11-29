@@ -324,7 +324,7 @@ flowchart LR
   per-player host state. `prefer_generated` already turns them off in the
   executor; the body's seat at `0x185be0` replaces that chain there, and
   `0x1a50a0` is not a phantom seat, so a phantom never runs them.
-- **Proof counters.** The control update's device and leaf arms keep
+- **Proof counters.** The control update's device arm keeps
   host statics (above), so a phantom's control updates count towards the
   live arms' proof. Until an arm is proven its bound read declines, and
   the guest's control update answers the phantom.

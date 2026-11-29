@@ -113,7 +113,6 @@ pub fn update(cpu: &mut CpuAbi, ram: &mut impl SegmentMemory, pc: u32) -> Checke
 }
 
 fn control_step(c: &mut CpuAbi, m: &mut impl Memory, pc: u32) -> Result {
-    leaf::at_site(c, m, pc);
     let sp = c.esp;
     match pc {
         UPDATE => enter(c, m),

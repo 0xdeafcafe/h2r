@@ -211,7 +211,6 @@ pub fn action(c: &mut CpuAbi, g: &mut Guest, pc: u32) -> Step {
 }
 
 fn action_step(c: &mut CpuAbi, m: &mut impl Memory, pc: u32) -> Result<TransferAbi> {
-    leaf::at_site(c, m, pc);
     match pc {
         0x150651 => movement(c, m),
         0x15066a => {
@@ -264,7 +263,6 @@ pub fn neutral(c: &mut CpuAbi, g: &mut Guest, pc: u32) -> Step {
 }
 
 fn neutral_step(c: &mut CpuAbi, m: &mut impl Memory, pc: u32) -> Result<TransferAbi> {
-    leaf::at_site(c, m, pc);
     match pc {
         0x1507b4 => {
             let packet = at(c.esp, 4);

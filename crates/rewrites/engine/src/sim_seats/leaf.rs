@@ -16,14 +16,14 @@
 //! | [`Leaf::WeaponReady`] | `100f70` | the control update, `0x1866b3` | the weapon can be readied: none of its magazines holds 1 to 6 rounds (its callee `100880`, [`magazine`]) and it has a zoom level |
 //! | [`Leaf::InitPacket`] | `c6ef0` | the action and neutral packet builders, `0x150673`, `0x1507b4` | the whole `0x7c`-byte unit-control packet, as a [`Block`] |
 //!
-//! At the call, [`call`] runs the kernel. Until [`PROVEN_AFTER`] of a
-//! leaf's predictions have matched with no mismatch, the guest's leaf
-//! runs and the prediction is compared at the return site ([`at_site`]):
-//! `eax`, `ecx`, `edx`, the callee-saved registers, `xmm0`, the x87 stack
-//! where the leaf uses it, the words it writes and its [`Block`]. After that the kernel
-//! answers in place and the body goes on at the site in the same segment;
-//! one answerable call in [`AUDIT_EVERY`] still goes to the guest. A
-//! mismatch hands that leaf back to the guest until the next map.
+//! At the call, [`call`] runs the kernel, lays its effect down (`eax`,
+//! `ecx`, `edx`, the callee-saved registers, `xmm0`, the x87 stack where
+//! the leaf uses it, the words it writes and its [`Block`]) and the body
+//! goes on at the site in the same segment. The guest's leaf never runs
+//! for these calls: a case the kernel cannot answer panics, naming the
+//! leaf and the case. `seat_leaves_match_lifted`
+//! (`tests/sim_seats_differential.rs`) holds each kernel to the lifted
+//! leaf.
 
 use crate::light_constants::X87;
 use crate::sim_native::{Memory, Result};
@@ -33,25 +33,8 @@ use crate::sim_physics::{
 };
 use runtime::CpuAbi;
 use sim_core::det::{self, Fp};
-use std::cell::Cell;
 use std::sync::atomic::{AtomicU64, Ordering};
 use x87::abi::{arith_op, unary_op};
-
-pub const GUEST_CALLS: &[u32] = &[
-    Leaf::ALL[0].target(),
-    Leaf::ALL[1].target(),
-    Leaf::ALL[2].target(),
-    Leaf::ALL[3].target(),
-    Leaf::ALL[4].target(),
-    Leaf::ALL[5].target(),
-    Leaf::ALL[6].target(),
-    Leaf::ALL[7].target(),
-];
-
-/// Matched calls of a leaf, with no mismatch, before its kernel answers.
-pub const PROVEN_AFTER: u64 = 4096;
-/// After that, one answerable call in this many is compared.
-pub const AUDIT_EVERY: u64 = 64;
 
 const OBJECT_HEADER: u32 = 0x004e_0300;
 const TICKS: u32 = 0x0051_0c54;
@@ -122,7 +105,7 @@ impl Leaf {
     }
 }
 
-/// Why a call was left to the guest.
+/// Why [`kernel`] cannot answer a call; [`call`] panics with it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Decline {
     /// MXCSR, the x87 or the direction flag not in the pinned state, an
@@ -146,84 +129,21 @@ impl Decline {
 /// One leaf's counters since the map loaded.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Status {
-    pub checked: u64,
-    pub matched: u64,
-    pub mismatched: u64,
     pub answered: u64,
-    /// By [`Decline::ALL`] order.
-    pub declined: [u64; 2],
-    pub dropped: u64,
-}
-
-impl Status {
-    pub fn declined_total(&self) -> u64 {
-        self.declined.iter().sum()
-    }
 }
 
 const N: usize = Leaf::ALL.len();
-static CHECKED: [AtomicU64; N] = [const { AtomicU64::new(0) }; N];
-static MATCHED: [AtomicU64; N] = [const { AtomicU64::new(0) }; N];
-static MISMATCHED: [AtomicU64; N] = [const { AtomicU64::new(0) }; N];
 static ANSWERED: [AtomicU64; N] = [const { AtomicU64::new(0) }; N];
-static ANSWERABLE: [AtomicU64; N] = [const { AtomicU64::new(0) }; N];
-static DROPPED: [AtomicU64; N] = [const { AtomicU64::new(0) }; N];
-static DECLINED: [[AtomicU64; 2]; N] = [const { [const { AtomicU64::new(0) }; 2] }; N];
-
-thread_local! {
-    static PENDING: Cell<Option<Pending>> = const { Cell::new(None) };
-    static FORCE: Cell<bool> = const { Cell::new(false) };
-}
-
-#[derive(Clone, Copy, Debug)]
-struct Pending {
-    leaf: Leaf,
-    site: u32,
-    esp: u32,
-    effect: Effect,
-}
 
 pub fn status(leaf: Leaf) -> Status {
-    let i = leaf.index();
-    let read = |c: &AtomicU64| c.load(Ordering::Relaxed);
-    Status {
-        checked: read(&CHECKED[i]),
-        matched: read(&MATCHED[i]),
-        mismatched: read(&MISMATCHED[i]),
-        answered: read(&ANSWERED[i]),
-        declined: std::array::from_fn(|d| read(&DECLINED[i][d])),
-        dropped: read(&DROPPED[i]),
-    }
+    Status { answered: ANSWERED[leaf.index()].load(Ordering::Relaxed) }
 }
 
-/// Forget every leaf's proof and counters. Called at map load.
+/// Zero every leaf's counter. Called at map load.
 pub fn reset() {
-    for i in 0..N {
-        for c in [
-            &CHECKED[i],
-            &MATCHED[i],
-            &MISMATCHED[i],
-            &ANSWERED[i],
-            &ANSWERABLE[i],
-            &DROPPED[i],
-        ] {
-            c.store(0, Ordering::Relaxed);
-        }
-        for c in &DECLINED[i] {
-            c.store(0, Ordering::Relaxed);
-        }
+    for c in &ANSWERED {
+        c.store(0, Ordering::Relaxed);
     }
-    PENDING.set(None);
-}
-
-/// Answer every leaf on this thread, proof or not: the differential
-/// harness's way to put the kernels against the originals.
-pub fn force_answer(on: bool) {
-    FORCE.set(on);
-}
-
-fn proven(i: usize) -> bool {
-    MISMATCHED[i].load(Ordering::Relaxed) == 0 && MATCHED[i].load(Ordering::Relaxed) >= PROVEN_AFTER
 }
 
 /// What a leaf leaves: the registers, `xmm0` and `xmm1`, the x87 state
@@ -245,7 +165,7 @@ pub struct Effect {
     pub x87: Option<(X87State, u32, u32)>,
     pub writes: [Option<(u32, u32)>; 6],
     /// Laid down before `writes`. Held inline, so an effect with none
-    /// costs one tag test in [`apply`] and [`at_site`], and no allocation.
+    /// costs one tag test in [`apply`], and no allocation.
     pub block: Option<Block>,
 }
 
@@ -289,43 +209,30 @@ pub struct X87State {
     pub status: u16,
 }
 
-/// `call leaf` returning to `site`, through the leaf's arm: the kernel's
-/// answer laid down and `resume` run at the site, or the guest's call.
+/// `call leaf` returning to `site`: the kernel's answer laid down and
+/// `resume` run at the site. A case the kernel cannot answer panics.
 pub fn call<M: Memory>(
     c: &mut CpuAbi,
     m: &mut M,
     leaf: Leaf,
-    site: u32,
+    _site: u32,
     resume: impl FnOnce(&mut CpuAbi, &mut M) -> Result,
 ) -> Result {
-    if let Some(p) = PENDING.take() {
-        DROPPED[p.leaf.index()].fetch_add(1, Ordering::Relaxed);
-    }
-    let i = leaf.index();
-    match kernel(leaf, c, m) {
-        Err(why) => {
-            DECLINED[i][why as usize].fetch_add(1, Ordering::Relaxed);
-        }
-        Ok(effect) => {
-            let slot = if FORCE.get() {
-                1
-            } else {
-                ANSWERABLE[i].fetch_add(1, Ordering::Relaxed)
-            };
-            if FORCE.get() || (proven(i) && slot % AUDIT_EVERY != 0) {
-                apply(c, m, &effect)?;
-                ANSWERED[i].fetch_add(1, Ordering::Relaxed);
-                return resume(c, m);
-            }
-            PENDING.set(Some(Pending {
-                leaf,
-                site,
-                esp: c.esp,
-                effect,
-            }));
-        }
-    }
-    m.call(c, leaf.target(), site)
+    let effect = kernel(leaf, c, m).unwrap_or_else(|why| {
+        panic!(
+            "sim: seats leaf {} at {:#010x}: no answer ({why:?}) with eax {:#010x} ecx {:#010x} \
+             edx {:#010x} esp {:#010x}",
+            leaf.name(),
+            leaf.target(),
+            c.eax,
+            c.ecx,
+            c.edx,
+            c.esp
+        )
+    });
+    apply(c, m, &effect)?;
+    ANSWERED[leaf.index()].fetch_add(1, Ordering::Relaxed);
+    resume(c, m)
 }
 
 /// Lay `e` down: the block in word pieces (a segment's store log takes
@@ -361,64 +268,6 @@ pub fn apply(
     }
     c.eflags_defined &= !ARITH;
     Ok(())
-}
-
-/// At a body's resume `pc`: compare a pending prediction for it.
-pub fn at_site(c: &CpuAbi, m: &impl Memory, pc: u32) {
-    let Some(p) = PENDING.take() else { return };
-    if p.site != pc {
-        PENDING.set(Some(p));
-        return;
-    }
-    let i = p.leaf.index();
-    if p.esp != c.esp {
-        DROPPED[i].fetch_add(1, Ordering::Relaxed);
-        return;
-    }
-    CHECKED[i].fetch_add(1, Ordering::Relaxed);
-    let e = &p.effect;
-    let what = if (c.ebx, c.esi, c.edi) != (e.ebx, e.esi, e.edi) {
-        Some("ebx esi edi")
-    } else if (c.eax, c.ecx, c.edx) != (e.eax, e.ecx, e.edx) {
-        Some("eax ecx edx")
-    } else if c.xmm[0] != e.xmm0 || c.xmm[1] != e.xmm1 {
-        Some("xmm0 xmm1")
-    } else if c.mxcsr != e.mxcsr {
-        Some("mxcsr")
-    } else if e
-        .x87
-        .is_some_and(|(x, ..)| (x.st, x.tag, x.status) != (c.x87.st, c.x87.tag, c.x87.status))
-    {
-        Some("x87")
-    } else if e
-        .writes
-        .iter()
-        .flatten()
-        .any(|(a, v)| m.u32(*a).ok() != Some(*v))
-    {
-        Some("stores")
-    } else if e.block.as_ref().is_some_and(|b| {
-        let mut got = [0u8; BLOCK];
-        m.read_bytes(b.addr, &mut got, 1).is_err() || got != b.bytes
-    }) {
-        Some("block")
-    } else {
-        None
-    };
-    match what {
-        None => {
-            MATCHED[i].fetch_add(1, Ordering::Relaxed);
-        }
-        Some(what) => {
-            if MISMATCHED[i].fetch_add(1, Ordering::Relaxed) == 0 {
-                eprintln!(
-                    "sim: seats leaf {}: the guest's {what} differs from the prediction; \
-                     the guest answers it until the next map",
-                    p.leaf.name()
-                );
-            }
-        }
-    }
 }
 
 /// The leaf's whole effect from the registers at its call.
