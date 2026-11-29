@@ -72,8 +72,8 @@ impl WeaponHost for Fake {
     async fn flagged(&mut self, _: &mut ObjectRecord, _: u32) {
         self.calls.push("flagged".into());
     }
-    async fn value_started(&mut self, _: &mut ObjectRecord, _: u32) {
-        self.calls.push("value started".into());
+    async fn value_started(&mut self, _: &mut ObjectRecord, start: u32, _: u32) {
+        self.calls.push(format!("value started {start:#x}"));
     }
     async fn overheat_owner(&mut self, _: &mut ObjectRecord, _: u32) -> u32 {
         self.calls.push("overheat owner".into());
@@ -269,7 +269,7 @@ fn the_value_moves_toward_its_target_and_clamps() {
     run(&mut host, &mut body);
     assert_eq!(body.bf(VALUE), 1.0, "0 + 4 × 0.5 is past the target");
     assert_eq!(body.b8(FLAGS_16C) & 0x10, 0x10);
-    assert!(!host.calls.contains(&"value started".to_string()), "no start is named");
+    assert!(!host.calls.iter().any(|c| c.starts_with("value started")), "no start is named");
 
     let mut host = Fake { def: Definition { value_rise: 4.0, value_fall: 1.0, value_down_start: 3, ..def() }, ..Default::default() };
     let mut body = weapon();
@@ -277,7 +277,16 @@ fn the_value_moves_toward_its_target_and_clamps() {
     body.putf(TARGET, 0.0);
     run(&mut host, &mut body);
     assert_eq!(body.bf(VALUE), 0.5);
-    assert!(host.calls.contains(&"value started".to_string()));
+    // `1039a0` reads the start in `eax` (`1039a3 mov ebx, eax`): the
+    // falling value hands it definition `+250`, the rising one `+248`.
+    assert!(host.calls.contains(&"value started 0x3".to_string()), "{:?}", host.calls);
+
+    let mut host = Fake { def: Definition { value_rise: 1.0, value_up_start: 5, value_down_start: 3, ..def() }, ..Default::default() };
+    let mut body = weapon();
+    body.putf(VALUE, 0.0);
+    body.putf(TARGET, 1.0);
+    run(&mut host, &mut body);
+    assert!(host.calls.contains(&"value started 0x5".to_string()), "{:?}", host.calls);
 }
 
 #[test]
@@ -427,6 +436,25 @@ fn an_idle_barrel_moves_to_firing_and_fires() {
     assert_eq!(&after_state(&host)[..2], ["102100 0", "102fb0 0"]);
     assert_eq!(body.b8(0x1a4 + 1), 1);
     assert_eq!(body.b8(0x1a4 + 4) & 1, 0, "the start bit is spent");
+}
+
+#[test]
+fn a_barrel_that_fires_a_shot_heats_spins_and_raises_its_value() {
+    // `ff1b6..ff1b8`: `push edi; push ebx; mov byte [esp+1d], 1` sets
+    // `[S+15]`, the fired byte, before `102fb0`. The tick of a shot heats
+    // the barrel and raises its spin and value like any firing tick.
+    let b = barrels::Barrel { heat_up: 0.5, heat_down: 0.5, spin_up: 2.0, spin_down: 2.0, value_up: 1.0, value_down: 1.0, ..Default::default() };
+    let mut host = Fake { def: with_barrel(b), can_fire: true, ..Default::default() };
+    let mut body = weapon();
+    body.put8(0x1a4 + 1, 1);
+    body.putf(0x1a4 + 0x10, 0.5);
+    body.putf(0x1a4 + 0x1c, 0.25);
+    body.putf(0x1a4 + 0x20, 1.0);
+    run(&mut host, &mut body);
+    assert!(host.calls.contains(&"102fb0 0".to_string()), "{:?}", host.calls);
+    assert_eq!(body.bf(0x1a4 + 0x10), 0.75, "the heat rises by heat_up × the tick");
+    assert_eq!(body.bf(0x1a4 + 0x20), 2.0, "the spin rises by spin_up × the tick");
+    assert!(body.bf(0x1a4 + 0x1c) > 0.25, "the value rises");
 }
 
 #[test]

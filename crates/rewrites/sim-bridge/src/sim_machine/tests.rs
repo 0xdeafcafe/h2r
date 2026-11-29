@@ -311,3 +311,39 @@ fn the_typed_update_matches_the_lifted_one() {
         }
     }
 }
+
+/// `b8d30` reads `cl` and `b9fc0` reads edi (`1156f4 xor cl,cl`,
+/// `11571d xor edi,edi`), so the door's forward test sets both: a register
+/// a callout leaves unset is whatever the guest last held, and `b9fc0`
+/// writes twelve bytes through a non-zero edi.
+#[test]
+fn the_door_forward_callouts_zero_cl_and_edi() {
+    use guest_layout::entry::testing;
+    use guest_layout::memory::GuestMemory as _;
+    use guest_layout::testing::FakeGuest;
+
+    let (_, s) = scenes()
+        .into_iter()
+        .find(|(name, _)| *name == "a door, forward test behind, basis")
+        .expect("the basis scene");
+    let st = stubs(&s);
+    let mut g = FakeGuest::new();
+    g.map(STACK - 0x800, 0x1000);
+    for (at, bytes) in writes(&s) {
+        g.put(at, &bytes);
+    }
+    g.put_u32(STACK + 4, OBJECT);
+    let regs = Regs { esp: STACK, ecx: 0x1111, edi: 0x3333, ..Default::default() };
+    let run = testing::run(&entry, g, regs, |c: &GuestCall, mem| {
+        let stub = st.iter().find(|x| x.target == c.target).expect("a stubbed callee");
+        for (at, v) in stub.effect.into_iter().chain(stub.second) {
+            mem.write(at, &v.to_le_bytes()).expect("a mapped effect");
+        }
+        Regs { eax: stub.eax, xmm0: u128::from(stub.xmm0), ..Default::default() }
+    });
+    run.result.clone().expect("the update returns");
+    let marker = run.calls.iter().find(|c| c.target == MARKER_GET).expect("the marker call");
+    assert_eq!(marker.ecx, Some(0), "b8d30's cl");
+    let basis = run.calls.iter().find(|c| c.target == BASIS).expect("the basis call");
+    assert_eq!(basis.edi, Some(0), "b9fc0's edi");
+}

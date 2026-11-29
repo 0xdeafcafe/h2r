@@ -226,7 +226,8 @@ async fn firing<H: WeaponHost>(
             return host.c103e60(body, object, i).await;
         }
         body.put8(st + 4, body.b8(st + 4) & 0xfe);
-        frame.set(0x1d, 1);
+        // `ff1b8`: `mov byte [esp+1d], 1` after two pushes is `[S+15]`.
+        frame.set(FRAME_FIRED, 1);
         return host.c102fb0(body, object, i).await;
     }
     if frame.get(FRAME_OUT_STOP) != 0 || released {

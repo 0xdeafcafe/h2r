@@ -20,7 +20,7 @@
 //! 8. The value at body `+18c` moves toward body `+190` (toggled between
 //!    0 and 1 when body `+16e` bit 0) by definition `+2d8` or `+2dc` ×
 //!    the tick, with `1039a0` the first time (body `+16c` bit 4) when
-//!    definition `+248` or `+250` is set.
+//!    definition `+248` or `+250` is set, which it takes in `eax`.
 //! 9. The heat at body `+180`: above zero and at or over definition `+154`
 //!    it starts overheating (`101f20`, `c86e0` when that answers, `105fa0(0e)`
 //!    unless definition `+292` is 3 with `+16c` bit 3, which is cleared); it
@@ -196,7 +196,8 @@ async fn value<H: WeaponHost>(
     if body.b8(FLAGS_16C) >> 4 & 1 == 0 {
         let start = if rising { def.value_up_start } else { def.value_down_start };
         if start != NONE {
-            host.value_started(body, object).await;
+            // `fe252..fe26f`: `eax` still holds the start at the call.
+            host.value_started(body, start, object).await;
         }
         body.put8(FLAGS_16C, body.b8(FLAGS_16C) | 0x10);
     }

@@ -586,7 +586,7 @@ fn pose_fold(g: &mut Guest, at_call: &[u32; 8], sp: u32, target: u32) {
         0x105800 | 0x105840 => vec![at_call[1]],
         0x10d4e0 => vec![at_call[2]],
         0x1cb710 => vec![stack(0), stack(1), stack(2), stack(3), stack(4)],
-        0x1039a0 => vec![at_call[1], stack(0), stack(1), stack(2)],
+        0x1039a0 => vec![at_call[0], at_call[1], stack(0), stack(1), stack(2)],
         0xc86e0 => vec![at_call[0], stack(0)],
         0x105fa0 => vec![at_call[3], stack(0)],
         0x1685a6 => vec![at_call[1], stack(0), stack(1)],
@@ -4316,8 +4316,8 @@ impl ::sim_objects::weapon::WeaponHost for TypedVehicle<'_> {
     async fn flagged(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32) {
         self.call(Some(body), 0x105840, [None, Some(object), None, None, None, None], &[]);
     }
-    async fn value_started(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32) {
-        self.call(Some(body), 0x1039a0, [None, Some(object), None, None, None, None], &[u32::MAX, 0, 0]);
+    async fn value_started(&mut self, body: &mut ::sim_objects::ObjectRecord, start: u32, object: u32) {
+        self.call(Some(body), 0x1039a0, [Some(start), Some(object), None, None, None, None], &[u32::MAX, 0, 0]);
     }
     async fn overheat_owner(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32) -> u32 {
         self.call(Some(body), 0x101f20, [Some(object), None, None, None, None, None], &[]).0

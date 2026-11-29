@@ -214,11 +214,26 @@ fn spectate_stamps_then_times_out() {
 struct Log {
     calls: Vec<String>,
     spawn_ok: Vec<bool>,
+    /// The unit `user_entry` and `reply_c` each leave in the player's `+0x2c`.
+    next_units: Vec<u32>,
+    /// The units `reply_c` and `reply_d` were handed.
+    reply_units: Vec<u32>,
 }
 
 impl Log {
     fn note(&mut self, s: impl Into<String>) {
         self.calls.push(s.into());
+    }
+
+    /// The next scripted unit, when there is one, into the player's `+0x2c`.
+    fn change_unit(&mut self, st: &mut Stores<'_>, p: Handle) {
+        if self.next_units.is_empty() {
+            return;
+        }
+        let unit = self.next_units.remove(0);
+        if let Some(player) = st.player_mut(p) {
+            player.set_u32(0x2c, unit);
+        }
     }
 }
 
@@ -267,31 +282,35 @@ impl BeforeSeams for Log {
     }
     async fn user_entry(
         &mut self,
-        _: &mut Stores<'_>,
+        st: &mut Stores<'_>,
         p: Handle,
         _: &mut Entry,
     ) -> Result<(), Infallible> {
         self.note(format!("user_entry {}", p.index()));
+        self.change_unit(st, p);
         Ok(())
     }
     async fn reply_c(
         &mut self,
-        _: &mut Stores<'_>,
+        st: &mut Stores<'_>,
         p: Handle,
-        _: u32,
+        unit: u32,
         _: &mut Entry,
     ) -> Result<(), Infallible> {
         self.note(format!("reply_c {}", p.index()));
+        self.reply_units.push(unit);
+        self.change_unit(st, p);
         Ok(())
     }
     async fn reply_d(
         &mut self,
         _: &mut Stores<'_>,
         p: Handle,
-        _: u32,
+        unit: u32,
         _: &mut Entry,
     ) -> Result<(), Infallible> {
         self.note(format!("reply_d {}", p.index()));
+        self.reply_units.push(unit);
         Ok(())
     }
     async fn may_mark(&mut self, _: &mut Stores<'_>, p: Handle) -> Result<bool, Infallible> {
@@ -536,6 +555,25 @@ fn before_the_unit_path_applies_the_entry_then_hands_it_to_the_guest() {
         ]
     );
     assert!(st.touched.contains(&unit));
+}
+
+/// Retail reloads the player's unit (`P+0x2c`) for `14f820` (`14d7cd`) and
+/// again for `1505f0` (`14d7dc`): each takes the unit the call before it
+/// left, not the one the path started with.
+#[test]
+fn before_the_unit_path_reads_the_unit_again_for_each_reply() {
+    let mut ps = PlayersState::default();
+    let mut objects = ObjectTable::default();
+    let mut rng = Rng::new(7);
+    let unit = add_object(&mut objects, |b| b[0x134] = 1);
+    let h = add_player(&mut ps, |p| p.set_u32(0x2c, unit.raw()));
+    let env = Env { mask: 1, entries: entries_for(0, valid_entry()), ..Env::default() };
+    let mut log = Log { next_units: vec![0xe300_0007, u32::MAX], ..Log::default() };
+    let mut st = Stores::new(&mut ps, &mut objects, &mut rng);
+    block_on(before::run(&mut st, &env, &mut log)).unwrap();
+    assert_eq!(log.calls, ["prologue", "coop_walk", "user_entry 0", "reply_c 0", "reply_d 0"]);
+    assert_eq!(log.reply_units, [0xe300_0007, u32::MAX]);
+    assert_eq!(st.player(h).unwrap().u32_at(0x2c), u32::MAX);
 }
 
 #[test]

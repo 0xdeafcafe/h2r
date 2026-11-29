@@ -214,7 +214,7 @@ pub async fn entry(cx: Cx) -> EntryResult {
     let (unit, request) = (Datum(cx.arg(0)?), cx.arg(1)?);
     let mut host = UnitCalls::new(cx, unit);
     let did = unit_update::animation_state(&mut host, unit, request).await;
-    host.flush();
+    host.finish();
     Ok(Ret::new(u32::from(did), 8))
 }
 

@@ -380,7 +380,7 @@ pub async fn update<H: VehicleHost>(host: &mut H, body: &mut ObjectRecord, objec
         }
         children(host, body, object, &def).await;
         ramp(host, body, &def, &k, &mut changed);
-        state(host, body, object, &def, &mut changed).await;
+        state(host, body, object, &def).await;
     }
 
     // `f05c7`: whether the vehicle is its own root, and the wake.
@@ -393,7 +393,10 @@ pub async fn update<H: VehicleHost>(host: &mut H, body: &mut ObjectRecord, objec
         host.wake_for_post(body, object).await;
     }
     let actions = host.unit_actions(body, object).await;
-    let animation = host.unit_animation(body, object, [0, k.pair, k.pair]).await;
+    // `f0632..f064a`: the three words are zeroed, then `[esp+24]` and
+    // `[esp+28]` are written after `push ebp`: the first two get the name,
+    // the third (the request's bytes `+8` and `+9`) stays zero.
+    let animation = host.unit_animation(body, object, [k.pair, k.pair, 0]).await;
     for link in [VehiclePart::LINK_A, VehiclePart::LINK_B, VehiclePart::LINK_C, VehiclePart::LINK_D] {
         body.set_part_field(link, NONE);
     }
@@ -563,13 +566,7 @@ fn ramp<H: VehicleHost>(host: &H, body: &mut ObjectRecord, def: &Definition, k: 
 /// `f04e0`..`f05c0`: the speed against the definition's, and when the
 /// answer differs from the state's bit, the block's flagged elements
 /// (`ba7f0`) and the two state bits.
-async fn state<H: VehicleHost>(
-    host: &mut H,
-    body: &mut ObjectRecord,
-    object: u32,
-    def: &Definition,
-    changed: &mut bool,
-) {
+async fn state<H: VehicleHost>(host: &mut H, body: &mut ObjectRecord, object: u32, def: &Definition) {
     // `fcomip` leaves CF for below and for unordered.
     let fast = body.part_field(VehiclePart::SPEED).abs() >= def.speed;
     let state = body.part_field(VehiclePart::STATE);
@@ -603,8 +600,9 @@ async fn state<H: VehicleHost>(
             state &= !1;
         }
     }
+    // `f057a..f05be` writes the bits and goes to `f05c7`: the result byte
+    // `[S+12]` is not touched.
     body.set_part_field(VehiclePart::STATE, state);
-    *changed = true;
 }
 
 /// `f05ed`: the wake for post, from the animation manager (a record inside

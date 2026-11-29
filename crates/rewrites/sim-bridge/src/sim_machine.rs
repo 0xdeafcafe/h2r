@@ -382,7 +382,9 @@ impl MachineHost for MachineCalls {
         let marker = call(
             &self.cx,
             "machine marker b8d30",
-            frame.below(GuestCall::new(MARKER_GET).ebx(frame.at(MARKER_BLOCK)).args([object, MARKER, 1])),
+            // `1156f4 xor cl,cl`: `b8d30` skips its `b8ca0` call on a set
+            // `cl`, and ecx is zero above it (`115654 mov ecx,1`).
+            frame.below(GuestCall::new(MARKER_GET).ecx(0).ebx(frame.at(MARKER_BLOCK)).args([object, MARKER, 1])),
         )
         .await;
         if (marker.eax as u16 as i16) <= 0 {
@@ -391,7 +393,9 @@ impl MachineHost for MachineCalls {
             call(
                 &self.cx,
                 "machine basis b9fc0",
-                frame.below(GuestCall::new(BASIS).eax(object).esi(frame.at(BASIS_BLOCK))),
+                // `11571d xor edi,edi`: `b9fc0` writes the up vector through
+                // a non-zero edi.
+                frame.below(GuestCall::new(BASIS).eax(object).esi(frame.at(BASIS_BLOCK)).edi(0)),
             )
             .await;
         }

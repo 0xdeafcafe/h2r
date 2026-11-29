@@ -11,7 +11,8 @@
 //! address of body `+3dc` and `bl` body `+c1` bit 0. Then, by the state
 //! (the image's jump table, by the state less 1): 1 stores body `+408` at
 //! record `+44`; 3 the bit `+34b != 0` at `+48`; 4 and 5 the component's
-//! rigid-body index (or none) through `1d0870` into `+4c`; every state sets
+//! rigid-body index (or none) through `1d0870` (which takes the component's
+//! record in `ecx`, as `dd28e` leaves it) into `+4c`; every state sets
 //! record `+14` to 1.
 
 use super::{BipedHost, K_45DD74, NONE, f, landing_test, tick_seconds};
@@ -90,7 +91,7 @@ pub async fn physics_input<H: BipedHost>(host: &mut H, object: u32, record: u32,
             let index = host.read8(at(slot, 0x18));
             let count = host.read32(at(slot, 0x74)) as i32;
             let index = if (index as i8) >= 0 && i32::from(index as i8) < count { u32::from(index) } else { NONE };
-            host.body_velocity(index, vector).await;
+            host.body_velocity(index, slot, vector).await;
             for i in 0..3 {
                 let v = host.read32(at(vector, 4 * i));
                 host.write32(at(record, 0x4c + 4 * i), v);
@@ -98,5 +99,53 @@ pub async fn physics_input<H: BipedHost>(host: &mut H, object: u32, record: u32,
             host.write8(at(record, 0x14), 1);
         }
         other => panic!("biped physics input: state {state} jumps to {other:#x}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::super::fake::{Fake, block_on};
+    use super::*;
+
+    /// A biped at `1000` in `state` whose component is slot 5 of a
+    /// components array at `2000`.
+    fn biped(state: u8, target: u32) -> Fake {
+        let mut f = Fake { body: 0x1000, ..Default::default() };
+        f.write8(0x1000 + 0x3dc, state);
+        f.put(STATE_TABLE + 4 * (u32::from(state) - 1), target);
+        f.put(0x1000 + 0xb4, 0xe300_0005);
+        f.put(points::PHYSICS_COMPONENTS.base, 0x1800);
+        f.put(0x1800 + DATA, 0x2000);
+        f
+    }
+
+    #[test]
+    fn states_4_and_5_hand_1d0870_the_component_record_with_the_rigid_body_index() {
+        // `dd28e`: `add ecx, esi` leaves the record in `ecx`, which
+        // `1d0870` reads at its first instruction (`mov edx, [ecx+4]`).
+        let slot = 0x2000 + 5 * 0xa0;
+        let mut f = biped(4, STATE_BODY);
+        f.write8(slot + 0x18, 2);
+        f.put(slot + 0x74, 3);
+        block_on(physics_input(&mut f, 1, 0x4000, 0));
+        assert_eq!(f.log, [format!("body_velocity(0x2, {slot:#x})")]);
+        assert_eq!(f.read8(0x4000 + 0x14), 1);
+
+        // An index outside the component's bodies is none.
+        let mut f = biped(5, STATE_BODY);
+        f.write8(slot + 0x18, 3);
+        f.put(slot + 0x74, 3);
+        block_on(physics_input(&mut f, 1, 0x4000, 0));
+        assert_eq!(f.log, [format!("body_velocity(0xffffffff, {slot:#x})")]);
+    }
+
+    #[test]
+    fn state_1_stores_the_body_word_and_calls_nothing_more() {
+        let mut f = biped(1, STATE_ONE);
+        f.put(0x1000 + 0x408, 0x1234);
+        block_on(physics_input(&mut f, 1, 0x4000, 0));
+        assert!(f.log.is_empty());
+        assert_eq!(f.read32(0x4000 + 0x44), 0x1234);
+        assert_eq!(f.read8(0x4000 + 0x14), 1);
     }
 }
