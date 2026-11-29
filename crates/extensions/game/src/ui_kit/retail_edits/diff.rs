@@ -6,8 +6,8 @@
 //! header string ID, read once from the loaded map and once as edited
 //! ([`PaneBytes`]), give the edits back: a block whose place differs is
 //! a `set_rect` (a `hide` when it is parked), a string ID that differs a
-//! `set_string`, a block past the loaded count a `duplicate` of the block
-//! it is a copy of. What the format cannot say (another field changed, a
+//! `set_string`, a list on another skin a `set_list_skin`, a block past
+//! the loaded count a `duplicate` of the block it is a copy of. What the format cannot say (another field changed, a
 //! block removed, a string ID with no name) is listed, not dropped.
 
 use super::apply::{is_parked, place_of};
@@ -21,6 +21,8 @@ pub struct PaneBytes {
     pub texts: Vec<u8>,
     pub buttons: Vec<u8>,
     pub bitmaps: Vec<u8>,
+    /// The skin index of the pane's list, `None` for a pane with no list.
+    pub skin: Option<i16>,
 }
 
 impl PaneBytes {
@@ -160,7 +162,22 @@ pub fn diff_pane(
             }
         }
     }
-    let edits: Vec<Edit> = copies.into_iter().chain(places).chain(strings).collect();
+    let mut skins = Vec::new();
+    if now.skin != source.skin {
+        match now.skin {
+            Some(skin) => skins.push(Edit::SetListSkin {
+                block: BlockName::List,
+                skin,
+            }),
+            None => skipped.push("list: removed; a file only sets its skin".to_owned()),
+        }
+    }
+    let edits: Vec<Edit> = copies
+        .into_iter()
+        .chain(places)
+        .chain(strings)
+        .chain(skins)
+        .collect();
     let file = (!edits.is_empty()).then(|| EditFile {
         screen: screen.to_owned(),
         map: map.to_owned(),

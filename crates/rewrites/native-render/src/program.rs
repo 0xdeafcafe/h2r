@@ -699,8 +699,12 @@ pub fn constants_read(program: &vsh::Program) -> Result<Vec<u8>, String> {
 ///   and read no fog (the world is fogged by a later layer), so this
 ///   refuses none of them.
 /// - **Texture modes** that read device state the native pass does not
-///   have: the bump-environment matrices (`D3DTSS_BUMPENV*`), the eye of
-///   the reflection modes, BRDF.
+///   have: the bump-environment matrices (`D3DTSS_BUMPENV*`, which a
+///   later layer's draw takes from the structure's parameter block,
+///   `crate::fog_gpu::fog_parity`), the eye vector register of
+///   `dot_rflct_spec_const`, BRDF. `dot_rflct_diff` and `dot_rflct_spec`
+///   read only the vertex program's `oT1.w` to `oT3.w`, so they are not
+///   refused.
 /// - **Border addressing** on a sampled stage (the D3D path may supply
 ///   the border in the shader).
 pub fn world_parity(look: &PassLook) -> Result<(), String> {
@@ -736,12 +740,7 @@ pub(crate) fn pixel_parity(
         use psh::TexMode as M;
         if matches!(
             m,
-            M::BumpEnvMap
-                | M::BumpEnvMapLum
-                | M::Brdf
-                | M::DotRflctDiff
-                | M::DotRflctSpec
-                | M::DotRflctSpecConst
+            M::BumpEnvMap | M::BumpEnvMapLum | M::Brdf | M::DotRflctSpecConst
         ) {
             return Err(format!("stage {n} texture mode {m:?} reads device state"));
         }
@@ -5661,6 +5660,15 @@ mod tests {
             ..final_look(false)
         };
         assert!(refusal(bump).contains("BumpEnvMap"));
+        // The reflection modes read only the vertex program's oT1.w..oT3.w.
+        let mut reflect = PixelShaderDef::from_bytes(&final_look(false).pixel_shader).unwrap();
+        reflect.texture_modes = 0x0b << 10 | 0x0c << 15;
+        assert_eq!(
+            world_parity(&PassLook { pixel_shader: reflect.to_bytes(), ..final_look(false) }),
+            Ok(())
+        );
+        reflect.texture_modes = 0x12 << 15;
+        assert!(refusal(PassLook { pixel_shader: reflect.to_bytes(), ..final_look(false) }).contains("DotRflctSpecConst"));
         let mut border = stage_states();
         border.address_v = 4;
         let bordered = PassLook {

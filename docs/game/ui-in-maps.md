@@ -1,7 +1,7 @@
 # Our screens as tags in the maps
 
 Status: Partly built. The tags are generated, added to the maps, listed in each map's `wgtz`, cached and opened by the list classes on their own id. The UI package applies retail screen edits before adding our screens; the levels' maps, text and picture blocks in the tag, and the dialog classes are not moved (see "What is not in the tag").
-Code: `crates/tools/workspace/src/screens.rs` and `rewrite.rs` (package builders and cache), `crates/extensions/game/src/ui_kit/inject/` (`mod.rs` the plan and ids, `tag.rs` the tag and the map edit), `crates/extensions/game/src/ui_kit/retail_edits/` (`mod.rs` the format, `apply.rs` the applier, `diff.rs` the export's diff), `content/ui/retail-edits/`, `crates/apps/studio/src/api/ui_export.rs` (`ui.export_edits`), `crates/extensions/game/src/list_class.rs` (`load_with`, `served_tag`). Tests: `workspace::screen_tests`, `ui_kit::inject::tests`, `ui_kit::retail_edits::tests`, `api::tests::ui_export_tests` (studio), and in `list_class` the loader tests named below.
+Code: `crates/tools/workspace/src/screens.rs` and `rewrite.rs` (package builders and cache), `crates/extensions/game/src/ui_kit/inject/` (`mod.rs` the plan and ids, `tag.rs` the tag and the map edit), `crates/extensions/game/src/ui_kit/retail_edits/` (`mod.rs` the format, `apply.rs` the applier, `diff.rs` the export's diff), `content/ui/retail-edits/`, `crates/extensions/game/src/ui_kit/inject/settings.rs` (setting pages, [adding-ui.md](adding-ui.md)), `crates/apps/studio/src/api/ui_export.rs` (`ui.export_edits`), `crates/extensions/game/src/list_class.rs` (`load_with`, `served_tag`). Tests: `workspace::screen_tests`, `ui_kit::inject::tests`, `ui_kit::retail_edits::tests`, `api::tests::ui_export_tests` (studio), and in `list_class` the loader tests named below.
 Switch: none.
 
 Every screen in `ui_kit::screens::NAMES` is a `wgit` tag in the maps the game reads its screens from, listed in that map's `wgtz` under a screen id of ours, so the game finds it by id as it finds a retail screen ([ui.md](../formats/ui.md), "The tag graph"). The tags are made at boot from the user's own map and our docs ([ui-builder.md](ui-builder.md), "Screens in YAML"); nothing of a map is in the repository. A list class opens on its tag instead of a per-open copy of the Controls tag.
@@ -62,6 +62,7 @@ Blocks are named as `h2 ui` and the editor name them: `text.<n>`, `button.<n>`, 
 | `duplicate` | `block`, `rect`, `as` | text, button, bitmap | a byte copy of the block appended to the end of its block, at `rect`; `as` is the copy's name, checked against the block's count, so no block before it changes index |
 | `set_string` | `block`, `name` | title, text, button | the string ID of `name` (lowercase letters, digits and `_`), added to the map's string table when it lacks it |
 | `set_list_rows` | `block`, `rows` | list | how many rows the list shows at once (1 to 12, `retail_edits::MAX_ROWS`), in every pane of the screen that has a list, whatever the file's `pane` |
+| `set_list_skin` | `block`, `skin` | list | which list skin the list draws from, an index into the shared UI globals' skins (0 to `retail_edits::MAX_SKIN`), in every pane that has a list; the skin sets where its scroll arrows sit. A skin of ours is a `skin` item ([adding-ui.md](adding-ui.md), "Put a list's scroll arrows elsewhere") |
 
 **Checks** (`EditFile::check`, at parse, before any map): the fields are known, every block name parses, each edit's block kind is one it takes, rects have top at or above bottom and right at or right of left, names are string ID names, and successive copies of one kind count up by one. `h2 package check` names a malformed file and its error. What only the map can say (the screen exists, the pane exists, the block index is in range, `as` is the next index) is checked when the file is applied.
 
@@ -78,7 +79,28 @@ preserves the map's existing string indices.
 
 **The lobby's mode prompt** (`pregame_lobby.yaml`). On pane 0 of the pregame lobby, a copy of text block 10 becomes block 48 at `[95, -260, 75, 70]`, block 0 moves to `[135, -258, 95, 45]`, and block 48's string is `lobby_mode_change`. The lobby code finds block 48 by its place and index and fills it with the X glyph and "Change Game Mode" for the party leader ([party-lobby.md](party-lobby.md)).
 
-**From the editor** (`ui.export_edits {path, screen?}`, [agent-api.md](../editor/agent-api.md)). The editor keeps a retail screen's edits as writes in the open map's tag document. The method reads every screen tag's panes (texts, buttons, bitmaps and the header) as loaded and as edited, and writes the edits between them (`retail_edits::diff_pane`) as one file per edited pane into the directory `path`, named after the tag's last path part (`pregame_lobby.yaml`, `<name>.pane<N>.yaml` for a pane past the first). A place that differs is a `set_rect` (a `hide` when it is parked), a string ID that differs a `set_string`, a block past the loaded count a `duplicate` of the loaded block it matches in every other byte. What the format cannot hold (another field changed, a block removed, a string ID with no name, a map the UI package does not serve) is listed in `skipped`, never dropped. To ship the change, export into `content/ui/retail-edits/` and list the file as a `screen-edits` item in `content/ui/package.toml`.
+**From the editor** (`ui.export_edits {path, screen?}`, [agent-api.md](../editor/agent-api.md)). The editor keeps a retail screen's edits as writes in the open map's tag document. The method reads every screen tag's panes (texts, buttons, bitmaps, the header and the list's skin) as loaded and as edited, and writes the edits between them (`retail_edits::diff_pane`) as one file per edited pane into the directory `path`, named after the tag's last path part (`pregame_lobby.yaml`, `<name>.pane<N>.yaml` for a pane past the first). A place that differs is a `set_rect` (a `hide` when it is parked), a string ID that differs a `set_string`, a block past the loaded count a `duplicate` of the loaded block it matches in every other byte. What the format cannot hold (another field changed, a block removed, a string ID with no name, a map the UI package does not serve) is listed in `skipped`, never dropped. To ship the change, export into `content/ui/retail-edits/` and list the file as a `screen-edits` item in `content/ui/package.toml`.
+
+## Setting pages as data
+
+A `settings` item (`source: settings/<page>.yaml`, `maps: [mainmenu]`) is one
+page of setting rows. `inject::settings` writes a `sily` tag per row, named
+`multiplayer\game_variant_settings\h2recomp\<page>\<key>`, and a page of the
+main menu's `goof` (`+0x18`, `page_id`) listing them after retail's pages. A
+row has a number from `0x1000` up, a `feed`, a title, help, a default and its
+options (`value`, `label`); its title, help and labels are string ids by name
+(`h2r_<page>_<key>_title`), which `settings::texts` maps to the text for the
+string feed. The `goof` is rebuilt as a block tree with the pages block grown;
+its other blocks keep their addresses in the pinned image, so the build keeps
+the `goof` as a template (`Injection::templates`).
+
+`setting_feed::Feed` answers a row's number: `ext.<field>` reads and writes the
+record's extension block, `store.<key>` a `settings::Store` setting, so the page,
+`h2 settings` and the record share one copy of each value.
+
+A `lists:` entry is a repeat: `max` slots from `number`, each a `sily` of `choices` options
+fed by `list.<source>.<slot>` ([adding-ui.md](adding-ui.md#rows-that-vary)). The page file keeps
+the entry; the build writes the slots (`SettingsDoc::rows`).
 
 ## Interfaces
 

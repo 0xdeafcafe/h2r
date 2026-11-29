@@ -25,7 +25,9 @@
 //!   checks on those (border addressing in `crate::program::pixel_parity`)
 //!   see the driven values;
 //! - `BUMPENV*`: no field; inert while the program has no bump texture
-//!   mode, which `pixel_parity` refuses.
+//!   mode, which `pixel_parity` refuses. A later layer's bump matrices
+//!   are the structure's parameter block upload's
+//!   (`crate::fog_gpu::LayerConstants::with_bump`).
 //!
 //! The passes translated once at the load (decorators, the world's layer
 //! 3, lights, screen effects, fog) take [`apply_static`], whose sources

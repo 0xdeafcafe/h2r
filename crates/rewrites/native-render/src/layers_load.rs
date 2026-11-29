@@ -292,6 +292,10 @@ pub fn load_with<R: std::io::Read + std::io::Seek>(
             // The structure's draw supplies the render-target textures
             // from the frame graph (`FogSet::supply`).
             targets: true,
+            // ...and the structure's parameter block upload, whose bump
+            // matrices a pass with bump stages takes
+            // (`fog_gpu::LayerConstants::with_bump`).
+            structure: true,
         };
         for (&m, material) in &resolved {
             if !material
@@ -566,6 +570,9 @@ pub fn plan_without_game(
             Err(r) => format!("{}: {r:?}", refusal_name(&r)),
             Ok(_) if !engine.is_empty() => {
                 format!("engine textures {engine:?}: the frame graph's targets, which the game-free run does not have")
+            }
+            Ok(_) if data.programs.get(&m).is_some_and(|p| p.iter().any(|p| fog_gpu::has_bump(&p.program.def))) => {
+                "bump matrices: the structure's parameter block, which the game-free run does not have".to_owned()
             }
             Ok(_) if fogged => {
                 "fog: the material enables fog, which the game-free run state does not give"

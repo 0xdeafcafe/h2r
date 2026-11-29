@@ -1,5 +1,5 @@
-//! Tick phase 24, `0x123430` (`object_list_update`): the resource cache's
-//! tick. With the cache on (`0x510c20` and `0x510c21`), its frame counter
+//! The resource cache's tick, `0x123430` (retail's tick phase 24,
+//! `object_list_update`), a frame service ([`super`]). With the cache on (`0x510c20` and `0x510c21`), its frame counter
 //! steps (renormalising the entries' ages at `0x7fffffff`), its eight age
 //! bounds reset, and up to eight pending requests are started
 //! (`0x1239d0`); then the global tick `0x55e720` steps.
@@ -113,7 +113,7 @@ fn import_pool<T: Record>(
     let capacity = (h.maximum_count.max(0) as u32).max(parts.len() as u32);
     let scan = (h.free_scan_start.max(0) as u32).min(first_free);
     Ok(Pool::from_parts(capacity, next_salt, scan, parts)
-        .expect("object_list_update: the guest's datum array disagrees with itself"))
+        .expect("resource_cache: the guest's datum array disagrees with itself"))
 }
 
 fn read_entry(m: &dyn GuestMemory, at: u32) -> Result<Entry, MemFault> {
@@ -252,7 +252,7 @@ async fn start(cx: &Cx, reserve: u32, cache: &mut Cache) -> Result<(), EntryErro
             };
             cache
                 .free_request(handle)
-                .expect("object_list_update: a request freed twice");
+                .expect("resource_cache: a request freed twice");
             cx.write(|m| scatter_free(m, handle))?;
             count += 1;
         }
@@ -260,8 +260,8 @@ async fn start(cx: &Cx, reserve: u32, cache: &mut Cache) -> Result<(), EntryErro
     Ok(())
 }
 
-/// The phase in the driver.
-pub async fn run(cx: &Cx, reserve: u32, _record: u32) -> Result<(), EntryError> {
+/// The service in the frame step.
+pub async fn run(cx: &Cx, reserve: u32) -> Result<(), EntryError> {
     let on = cx.read(|m| -> Result<_, MemFault> { Ok(m.u8(ON)? != 0 && m.u8(LIVE)? != 0) })?;
     if !on {
         return Ok(());
@@ -352,7 +352,7 @@ pub(crate) mod tests {
     fn tick(g: FakeGuest, placed: u32) -> entry::testing::Run {
         let f = |cx: Cx| -> EntryFuture {
             Box::pin(async move {
-                run(&cx, 0x40, 0).await?;
+                run(&cx, 0x40).await?;
                 Ok(Ret::new(0, 0))
             })
         };

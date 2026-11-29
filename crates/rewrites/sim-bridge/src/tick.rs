@@ -30,6 +30,10 @@ pub const ID: &str = "sim-tick";
 /// The process's ledger, over every tick the driver runs.
 pub static LEDGER: Mutex<Ledger> = Mutex::new(Ledger::new());
 
+/// The tick number the frame's services last ran for
+/// ([`engine::frame_services::step`]).
+static SERVICES_AT: Mutex<Option<u32>> = Mutex::new(None);
+
 /// A copy of the ledger now.
 pub fn ledger() -> Ledger {
     *LEDGER.lock().unwrap_or_else(|e| e.into_inner())
@@ -90,6 +94,7 @@ pub async fn run_hosted(
         players: Some(&crate::sim_players::hook),
         after: &after,
         seam: &sim_tick::NoSeam,
+        world: None,
     };
     let ret = body(cx.clone(), &rows, present, bodies, sound).await?;
     if let Some(flow) = run_rows(&host, hooks::At::End)? {
@@ -110,8 +115,18 @@ async fn body(
     // ([`WorldSeam`]): the dirty slots of what it reads and writes go out
     // before it, and what it writes is read back after it. The players'
     // phases are systems over the World's stores.
-    let seamed = sim_tick::Rows { rate_hz: rows.rate_hz, players: rows.players, after: rows.after, seam: &WorldSeam };
+    let seamed = sim_tick::Rows {
+        rate_hz: rows.rate_hz,
+        players: rows.players,
+        after: rows.after,
+        seam: &WorldSeam,
+        world: Some(&ProcessWorld),
+    };
     let ret = sim_tick::run_rows(cx.clone(), &LEDGER, present, bodies, &seamed).await?;
+    // The lifted reference ([`sim_tick::Bodies::NONE`]) has no Rust services.
+    if bodies.rust {
+        engine::frame_services::step(&cx, sim_tick::RECORD_SIZE, &SERVICES_AT).await?;
+    }
     engine::tick_poses::run(&cx, sim_tick::RECORD_SIZE).await?;
     crate::sim_sound::entries::phase(&cx, &sound).await?;
     Ok(ret)
@@ -125,15 +140,40 @@ async fn body(
 pub struct WorldSeam;
 
 impl sim_tick::Seam for WorldSeam {
-    fn before(&self, row: &sim_tick::System, m: &mut dyn guest_layout::memory::GuestMemory) {
+    fn before(
+        &self,
+        row: &sim_tick::System,
+        m: &mut dyn guest_layout::memory::GuestMemory,
+    ) -> Result<(), guest_layout::memory::MemFault> {
         if row.entry == sim_tick::SYSTEMS[0].entry {
-            crate::world::import_stores(crate::world::TICK_ENTRY, &*m);
+            crate::world::import_stores(crate::world::TICK_ENTRY, &*m)?;
         }
-        crate::world::scatter_dirty(row.seam_before(), m);
+        crate::world::scatter_dirty(row.seam_before(), m)
     }
 
-    fn after(&self, row: &sim_tick::System, m: &dyn guest_layout::memory::GuestMemory) {
-        crate::world::import_stores(row.writes, m);
+    fn after(
+        &self,
+        row: &sim_tick::System,
+        m: &dyn guest_layout::memory::GuestMemory,
+    ) -> Result<(), guest_layout::memory::MemFault> {
+        crate::world::import_stores(row.writes, m)
+    }
+}
+
+/// The process's World ([`crate::world::WORLD`]) as the driver lends it to a
+/// `World` row (`sim_tick::WorldLend`): the world is moved out for the row
+/// and put back after it, so the row's future holds no lock guard. `WORLD`
+/// holds an empty placeholder meanwhile; a `World` row and its callees reach
+/// the stores through `Access` and the seam, never through `WORLD`.
+pub struct ProcessWorld;
+
+impl sim_tick::WorldLend for ProcessWorld {
+    fn take(&self) -> sim_world::World {
+        std::mem::replace(&mut *crate::world::lock(&crate::world::WORLD), sim_world::World::new(1))
+    }
+
+    fn put(&self, world: sim_world::World) {
+        *crate::world::lock(&crate::world::WORLD) = world;
     }
 }
 
@@ -174,15 +214,12 @@ pub const GUEST_CALL_LISTS: &[(&str, &[u32])] = &[
     ("engine::post_game", engine::post_game::GUEST_CALLS),
     ("engine::round_state", engine::round_state::GUEST_CALLS),
     ("engine::tick_poses", engine::tick_poses::GUEST_CALLS),
-    ("engine::tick_phases::game_over_fade", engine::tick_phases::game_over_fade::GUEST_CALLS),
     ("engine::tick_phases::game_results", engine::tick_phases::game_results::GUEST_CALLS),
+    ("engine::game_seam", engine::game_seam::GUEST_CALLS),
     ("engine::tick_phases::input_random", engine::tick_phases::input_random::GUEST_CALLS),
-    ("engine::tick_phases::time_clock", engine::tick_phases::time_clock::GUEST_CALLS),
-    ("engine::tick_phases::net_flag_decay", engine::tick_phases::net_flag_decay::GUEST_CALLS),
+    ("engine::frame_services::net_levels", engine::frame_services::net_levels::GUEST_CALLS),
     ("engine::tick_phases::screen_shake", engine::tick_phases::screen_shake::GUEST_CALLS),
-    ("engine::tick_phases::game_over_check", engine::tick_phases::game_over_check::GUEST_CALLS),
-    ("engine::tick_phases::state_4f55ec", engine::tick_phases::state_4f55ec::GUEST_CALLS),
-    ("engine::tick_phases::object_list_update", engine::tick_phases::object_list_update::GUEST_CALLS),
+    ("engine::frame_services::resource_cache", engine::frame_services::resource_cache::GUEST_CALLS),
     ("engine::tick_phases::game_save_policy", engine::tick_phases::game_save_policy::GUEST_CALLS),
     ("engine::tick_phases::physics_activity", engine::tick_phases::physics_activity::GUEST_CALLS),
     ("engine::tick_phases::sound_history", engine::tick_phases::sound_history::GUEST_CALLS),
@@ -202,6 +239,10 @@ fn declare_guest(b: &mut Builder) {
         if matches!(phase.owner(), Owner::Rust) {
             b.replaces_guest_at(phase.entry, name("tick_phase_", phase.name));
         }
+    }
+    // The frame's services are Rust too: their guest entries leave the lift.
+    for &(entry, name) in engine::frame_services::PHASES {
+        b.replaces_guest_at(entry, name);
     }
     for &(_, calls) in GUEST_CALL_LISTS {
         b.calls_guest_slice(calls);
@@ -269,8 +310,6 @@ mod tests {
                 "script_globals_step",
                 "game_save_policy",
                 "time_clock_13c680",
-                "object_list_update",
-                "net_flag_decay",
                 "first_person",
                 "screen_shake_players",
                 "countdown_requests",
@@ -291,6 +330,12 @@ mod tests {
         g.map(STACK - 0x8000, 0x10000).map(0x0051_0000, 0x1000).map(TIME, 0x1000);
         // The Havok memory system's globals: a tick reads the heap in at its exit (no heap: base 0).
         g.map(sim_havok::heap::GLOBALS & !0xfff, 0x1000);
+        // The game store's seam reads its records at the tick's first row and
+        // returns a fault: an engine, a timer table with no timers, the rest zero.
+        let (game, timers) = (0x0063_4000, 0x0063_8000);
+        g.map(game, 0x2000).map(timers, 0x1000).map(0x0045_d000, 0x1000).map(0x004e_3000, 0x5000);
+        g.map(0x004f_5000, 0x1000).map(0x0054_7000, 0x1000);
+        g.put_u32(engine::game_seam::check::ENGINE, game).put_u32(engine::game_seam::timers::TABLE, timers);
         g.put_u32(points::GAME_TIME.base, TIME).put_u32(TIME + 8, tick).put_f32(TIME + 4, 0.25);
         g.put_u32(points::TICK_CLOCK.base, CLOCK).put_f32(CLOCK + 4, 1.0).put_u32(CLOCK + 0x14, 5);
         // The Havok heap's globals (`sim_havok::heap::GLOBALS`): all 0, no heap reserved.
@@ -316,6 +361,11 @@ mod tests {
         (entry::testing::run(&f, guest(from), regs, callee), ledger)
     }
 
+    /// The rows the lifted form calls in the guest: all but the `World` rows.
+    fn called() -> Vec<&'static sim_tick::System> {
+        SYSTEMS.iter().filter(|p| !matches!(p.run, sim_tick::Run::World(_))).collect()
+    }
+
     fn tick(from: u32) -> (entry::testing::Run, &'static Mutex<Ledger>) {
         tick_with(from, 1, 1)
     }
@@ -326,13 +376,14 @@ mod tests {
         assert_eq!(run.result, Ok(hooks::Ret::new(0, 0)));
         let targets: Vec<u32> = run.calls.iter().map(|c| c.target).collect();
         let mut want = vec![sim_tick::CONTROL_WORD_FN, sim_tick::RECORD_BUILD, sim_tick::RECORD_BEFORE];
-        want.extend(SYSTEMS.iter().map(|p| p.entry));
+        want.extend(called().iter().map(|p| p.entry));
         want.push(sim_tick::RECORD_AFTER);
         assert_eq!(targets, want);
-        // `sim_tick::run` is the lifted form: every phase a guest call.
+        // `sim_tick::run` is the lifted form: every phase but a `World` row
+        // (which has no guest body to call) a guest call.
         let l = ledger.lock().unwrap();
         for (i, p) in SYSTEMS.iter().enumerate() {
-            assert_eq!(l.calls(i), 1, "{}", p.name);
+            assert_eq!(l.calls(i), u32::from(!matches!(p.run, sim_tick::Run::World(_))), "{}", p.name);
         }
         assert_eq!((l.ticks(), l.tick()), (1, 6));
         // The phases' times are spans inside the tick: they sum to at most
@@ -350,7 +401,7 @@ mod tests {
         // The control word's mask is retail's.
         assert_eq!(run.calls[0].args, [sim_tick::CONTROL_WORD_NEW, 0x000f_ffff]);
         // Phase 1 takes the record on the stack and in ECX; the rest EBX.
-        let phases = &run.calls[3..3 + SYSTEMS.len()];
+        let phases = &run.calls[3..3 + called().len()];
         assert_eq!((phases[0].args.clone(), phases[0].ecx, phases[0].ebx), (vec![RECORD], Some(RECORD), None));
         for c in &phases[1..] {
             assert_eq!((c.args.len(), c.ecx, c.ebx), (0, None, Some(RECORD)), "{:#x}", c.target);
@@ -385,7 +436,7 @@ mod tests {
     #[test]
     fn a_close_that_clears_the_flag_holds_the_tick() {
         let (run, _) = tick_with(5, 1, 0);
-        assert_eq!(run.calls.len(), 4 + SYSTEMS.len());
+        assert_eq!(run.calls.len(), 4 + called().len());
         assert_eq!(run.guest.u32(TIME + 8), Ok(5));
         assert_eq!(run.guest.u32(CLOCK + 0x14), Ok(4));
     }
@@ -498,16 +549,18 @@ mod tests {
     struct Recorder(Mutex<Vec<(bool, &'static str)>>);
 
     impl sim_tick::Seam for Recorder {
-        fn before(&self, row: &sim_tick::System, _: &mut dyn GuestMemory) {
+        fn before(&self, row: &sim_tick::System, _: &mut dyn GuestMemory) -> Result<(), guest_layout::memory::MemFault> {
             self.0.lock().unwrap().push((true, row.name));
+            Ok(())
         }
-        fn after(&self, row: &sim_tick::System, _: &dyn GuestMemory) {
+        fn after(&self, row: &sim_tick::System, _: &dyn GuestMemory) -> Result<(), guest_layout::memory::MemFault> {
             self.0.lock().unwrap().push((false, row.name));
+            Ok(())
         }
     }
 
     static RECORDER: Recorder = Recorder(Mutex::new(Vec::new()));
-    static RECORDED: sim_tick::Rows<'static> = sim_tick::Rows { rate_hz: 4, players: Some(&sim_tick::no_players), after: &|_| None, seam: &RECORDER };
+    static RECORDED: sim_tick::Rows<'static> = sim_tick::Rows { rate_hz: 4, players: Some(&sim_tick::no_players), after: &|_| None, seam: &RECORDER, world: Some(&sim_tick::GameWorld) };
 
     /// Every `Port` and `Guest` row of a tick gets its seam, before and
     /// after, in table order, and every row names the stores its seam
@@ -531,7 +584,7 @@ mod tests {
         let expected: Vec<_> =
             SYSTEMS.iter().filter(|row| row.is_seam()).flat_map(|row| [(true, row.name), (false, row.name)]).collect();
         assert_eq!(log, expected);
-        assert_eq!(expected.len(), 2 * SYSTEMS.len(), "no row is a World row yet");
+        assert_eq!(expected.len(), 2 * SYSTEMS.iter().filter(|row| !matches!(row.run, sim_tick::Run::World(_))).count());
         for row in SYSTEMS {
             assert!(!row.writes.is_empty(), "{}: a seam imports what the row writes", row.name);
         }
@@ -555,7 +608,14 @@ mod tests {
                 allowed.insert((table.to_owned(), store.trim().to_owned()), n);
             }
         }
-        assert_eq!(allowed.len(), 2 * StoreId::ALL.len(), "every store has a line in both tables");
+        assert_eq!(allowed.len(), 3 * StoreId::ALL.len(), "every store has a line in all three tables");
+        for store in StoreId::ALL {
+            let counted = sim_tick::callout_rows(SYSTEMS, store);
+            let name = store.name();
+            let line = allowed.get(&("callout_rows".to_owned(), name.to_owned()));
+            let line = line.unwrap_or_else(|| panic!("seam-ledger.toml has no callout_rows line for {name}"));
+            assert!(counted <= *line, "callout_rows.{name}: {counted} callouts seam it, seam-ledger.toml allows {line}");
+        }
         let port = |r: &Run| matches!(r, Run::Port);
         let guest = |r: &Run| matches!(r, Run::Guest);
         for store in StoreId::ALL {

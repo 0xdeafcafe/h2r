@@ -120,25 +120,27 @@ pub(crate) fn build(b: &mut Builder) {
     // The setup's body never runs: the particle setup returns AL 1
     // (`ret 0xc`), the contrail's returns (`ret 4`).
     b.raw()
-        .before(&PARTICLE_SETUP, "effect_materials_particle_setup", |c| {
-            let rt = std::sync::Arc::clone(c.ctx.runtime());
-            cut(&mut *rt.memory(), Kind::Particle, c.cpu.esp, PARTICLE_SETUP_RETURN);
-            c.cpu.eax = (c.cpu.eax & !0xff) | 1;
-            c.ret(12).map(hooks::Flow::Return)
+        .implement(&PARTICLE_SETUP, "effect_materials_particle_setup", |cpu, ctx, _| {
+            let rt = std::sync::Arc::clone(ctx.runtime());
+            cut(&mut *rt.memory(), Kind::Particle, cpu.esp, PARTICLE_SETUP_RETURN);
+            cpu.eax = (cpu.eax & !0xff) | 1;
+            ctx.memory().ret(cpu, 12)
         })
         .context_only()
-        .optional();
+        .optional()
+        .replaces_guest();
     b.raw()
-        .before(&CONTRAIL_MATERIAL, "effect_materials_contrail", |c| {
-            let rt = std::sync::Arc::clone(c.ctx.runtime());
+        .implement(&CONTRAIL_MATERIAL, "effect_materials_contrail", |cpu, ctx, _| {
+            let rt = std::sync::Arc::clone(ctx.runtime());
             let mut mem = rt.memory();
-            on_contrail(&*mem, c.cpu.esp);
-            cut(&mut *mem, Kind::Contrail, c.cpu.esp, CONTRAIL_SETUP_RETURN);
+            on_contrail(&*mem, cpu.esp);
+            cut(&mut *mem, Kind::Contrail, cpu.esp, CONTRAIL_SETUP_RETURN);
             drop(mem);
-            c.ret(4).map(hooks::Flow::Return)
+            ctx.memory().ret(cpu, 4)
         })
         .context_only()
-        .optional();
+        .optional()
+        .replaces_guest();
 }
 
 #[cfg(test)]

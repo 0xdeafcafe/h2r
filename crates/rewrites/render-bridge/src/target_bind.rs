@@ -201,8 +201,8 @@ fn prelude_call(cpu: &mut runtime::CpuAbi, ctx: &mut runtime::ExecCtx, _addr: u3
 /// Places the switch's and the prelude's implementations (`native_targets`'
 /// build).
 pub fn place(b: &mut hooks::Builder<'_>) {
-    b.raw().implement(&guest_layout::points::LIGHT_RESTORE_TARGET, "native_target_switch", switch_call).context_only();
-    b.raw().implement(&guest_layout::points::SCENE_CLEAR_PRELUDE, "native_clear_prelude", prelude_call).context_only();
+    b.raw().implement(&guest_layout::points::LIGHT_RESTORE_TARGET, "native_target_switch", switch_call).context_only().replaces_guest();
+    b.raw().implement(&guest_layout::points::SCENE_CLEAR_PRELUDE, "native_clear_prelude", prelude_call).context_only().replaces_guest();
 }
 
 #[cfg(test)]

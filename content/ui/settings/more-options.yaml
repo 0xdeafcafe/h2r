@@ -1,0 +1,141 @@
+page: more-options
+page_id: 4096
+settings:
+  - key: gravity
+    number: 4096
+    feed: ext.gravity
+    title: Gravity
+    help: Gravity for everyone, as a share of the game's. Not on System Link.
+    default: 100
+    options:
+      - { value: 10, label: "10%" }
+      - { value: 25, label: "25%" }
+      - { value: 50, label: "50%" }
+      - { value: 75, label: "75%" }
+      - { value: 100, label: "100%" }
+      - { value: 125, label: "125%" }
+      - { value: 150, label: "150%" }
+      - { value: 200, label: "200%" }
+      - { value: 300, label: "300%" }
+      - { value: 400, label: "400%" }
+  - key: grenades
+    number: 4101
+    feed: ext.unlimited_grenades
+    title: Unlimited Grenades
+    help: Grenades never run out. Everyone keeps at least four of each. Not on System Link.
+    default: 0
+    options:
+      - { value: 0, label: "Off" }
+      - { value: 1, label: "On" }
+  - key: teams
+    number: 4102
+    feed: record.93
+    title: Team Count
+    help: How many teams a team game makes, at most the map's. Every build plays it.
+    default: 0
+    options:
+      - { value: 0, label: "Map Default" }
+      - { value: 2, label: "2" }
+      - { value: 3, label: "3" }
+      - { value: 4, label: "4" }
+      - { value: 5, label: "5" }
+      - { value: 6, label: "6" }
+      - { value: 7, label: "7" }
+      - { value: 8, label: "8" }
+  - key: damage
+    number: 4097
+    feed: ext.damage
+    title: Damage
+    help: Damage every player deals, as a share of the game's. Not on System Link.
+    default: 100
+    options:
+      - { value: 10, label: "10%" }
+      - { value: 25, label: "25%" }
+      - { value: 50, label: "50%" }
+      - { value: 75, label: "75%" }
+      - { value: 100, label: "100%" }
+      - { value: 125, label: "125%" }
+      - { value: 150, label: "150%" }
+      - { value: 200, label: "200%" }
+      - { value: 300, label: "300%" }
+      - { value: 400, label: "400%" }
+  - key: shield
+    number: 4098
+    feed: ext.shield
+    title: Shields
+    help: How much every player's shield holds, as a share of the game's. Not on System Link.
+    default: 100
+    options:
+      - { value: 10, label: "10%" }
+      - { value: 25, label: "25%" }
+      - { value: 50, label: "50%" }
+      - { value: 75, label: "75%" }
+      - { value: 100, label: "100%" }
+      - { value: 125, label: "125%" }
+      - { value: 150, label: "150%" }
+      - { value: 200, label: "200%" }
+      - { value: 300, label: "300%" }
+      - { value: 400, label: "400%" }
+  - key: health
+    number: 4099
+    feed: ext.health
+    title: Health
+    help: How much every player's body holds, as a share of the game's. Not on System Link.
+    default: 100
+    options:
+      - { value: 10, label: "10%" }
+      - { value: 25, label: "25%" }
+      - { value: 50, label: "50%" }
+      - { value: 75, label: "75%" }
+      - { value: 100, label: "100%" }
+      - { value: 125, label: "125%" }
+      - { value: 150, label: "150%" }
+      - { value: 200, label: "200%" }
+      - { value: 300, label: "300%" }
+      - { value: 400, label: "400%" }
+  - key: speed
+    number: 4100
+    feed: ext.speed
+    title: Speed
+    help: How fast every player moves, as a share of the game's. Not on System Link.
+    default: 100
+    options:
+      - { value: 10, label: "10%" }
+      - { value: 25, label: "25%" }
+      - { value: 50, label: "50%" }
+      - { value: 75, label: "75%" }
+      - { value: 100, label: "100%" }
+      - { value: 125, label: "125%" }
+      - { value: 150, label: "150%" }
+      - { value: 200, label: "200%" }
+      - { value: 300, label: "300%" }
+      - { value: 400, label: "400%" }
+  - key: primary
+    number: 4103
+    feed: ext.primary
+    title: Primary Weapon
+    help: A weapon the map's list lacks, given as the starting weapon in place of the one above. The map must carry it. Not on System Link.
+    default: 0
+    options:
+      - { value: 0, label: "Not Used" }
+      - { value: 1, label: "Silenced SMG" }
+      - { value: 2, label: "Gravity Hammer" }
+      - { value: 3, label: "Spiker" }
+  - key: secondary
+    number: 4104
+    feed: ext.secondary
+    title: Secondary Weapon
+    help: A weapon the map's list lacks, given as the secondary weapon in place of the one above. The map must carry it. Not on System Link.
+    default: 0
+    options:
+      - { value: 0, label: "Not Used" }
+      - { value: 1, label: "Silenced SMG" }
+      - { value: 2, label: "Gravity Hammer" }
+      - { value: 3, label: "Spiker" }
+lists:
+  - key: script-option
+    number: 4352
+    source: script_options
+    max: 32
+    choices: 16
+    title: Script option

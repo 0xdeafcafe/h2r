@@ -6,10 +6,10 @@
 //! - **The row.** Retail shows End Game (action 5) only on the console
 //!   that leads the party (`0x592f0`) outside matchmaking (lobby mode
 //!   `0x19989d` not 6). An `after` hook on the list's constructor
-//!   (`MP_MENU_LIST_CTOR`) adds our row ([`SETUP_ACTION`]) just above End
-//!   Game when the list has it, this console hosts the game (or plays it
-//!   offline) and Game Setup has a row to show ([`offered`],
-//!   [`setup_rows`]). One row, not four: GAME MENU's list is not shown to
+//!   (`MP_MENU_LIST_CTOR`) adds our row ([`SETUP_ACTION`]) just under Leave
+//!   Game when the list has End Game and the value point [`GATE_POINT`] is
+//!   true: this console hosts the game (or plays it offline) and Game
+//!   Setup has a row to show ([`gate`], [`offered`], [`setup_rows`]). One row, not four: GAME MENU's list is not shown to
 //!   scroll past its item widgets. The rows' array has room for it:
 //!   `layout_glue` asks [`list_count`] when the array is made.
 //! - **Text and press.** `MP_MENU_ROW_TEXT` draws our label;
@@ -190,22 +190,56 @@ impl Menu {
     }
 }
 
-/// Whether a GAME MENU with these action words gets our row: it has End
-/// Game (the party leader's, outside matchmaking), not ours yet, this
-/// console runs the game, and Game Setup has something to show.
-pub fn offered(actions: &[u16], menu: Menu, can_open: bool) -> bool {
-    actions.contains(&END_GAME)
-        && !actions.contains(&SETUP_ACTION)
-        && menu.runs_the_game()
-        && can_open
+/// The value point that decides whether a GAME MENU gets our row: the
+/// party leader's console runs the game and Game Setup has a row to show
+/// ([`gate`]). The feature registers it ([`register_gate`]) and the row's
+/// hook reads it by name ([`gate_open`]).
+pub const GATE_POINT: &str = "pause.game_setup";
+
+/// Whether the visit gets the row: this console runs the game and Game
+/// Setup has something to show.
+pub fn gate(menu: Menu, can_open: bool) -> bool {
+    menu.runs_the_game() && can_open
 }
 
-/// The words with ours just above End Game (at the end without it).
+/// The gate as the constructor's hook last worked it out; the point
+/// [`GATE_POINT`] answers it.
+static GATE: AtomicBool = AtomicBool::new(false);
+
+/// Registers [`GATE_POINT`] on the shared registry.
+pub fn register_gate() {
+    crate::ui_kit::points::global()
+        .set_value(GATE_POINT, || GATE.load(Ordering::SeqCst).into());
+}
+
+/// Sets the gate for the list being built, then reads it back through the
+/// point, as every reader of the name does.
+fn gate_open(menu: Menu, can_open: bool) -> bool {
+    GATE.store(gate(menu, can_open), Ordering::SeqCst);
+    crate::ui_kit::points::global()
+        .get_bool(GATE_POINT)
+        .unwrap_or_else(|e| {
+            eprintln!("pause game setup: {e}");
+            false
+        })
+}
+
+/// Whether a GAME MENU with these action words gets our row: it has End
+/// Game (the party leader's, outside matchmaking), not ours yet, and the
+/// gate is open (`gate_open`: [`GATE_POINT`]).
+pub fn offered(actions: &[u16], gate_open: bool) -> bool {
+    actions.contains(&END_GAME) && !actions.contains(&SETUP_ACTION) && gate_open
+}
+
+/// Retail's Leave Game, the row ours sits under.
+pub const LEAVE: u16 = 0;
+
+/// The words with ours just under Leave Game (first without it).
 pub fn placed(actions: &[u16]) -> Vec<u16> {
     let at = actions
         .iter()
-        .position(|a| *a == END_GAME)
-        .unwrap_or(actions.len());
+        .position(|a| *a == LEAVE)
+        .map_or(0, |i| i + 1);
     let mut out = actions.to_vec();
     out.insert(at, SETUP_ACTION);
     out
@@ -230,7 +264,7 @@ pub fn actions(m: &dyn GuestMemory, array: u32) -> Result<Vec<u16>, MemFault> {
         .collect()
 }
 
-/// Adds our row to the rows' array at `array`, above End Game: a new
+/// Adds our row to the rows' array at `array`, under Leave Game: a new
 /// datum, then every word written back in slot order ([`placed`]). The
 /// rows the list then has; refused by name when the array is full.
 pub fn add_row(m: &mut dyn GuestMemory, array: u32) -> Result<usize, String> {
@@ -938,6 +972,7 @@ impl Feature for PauseChangeMap {
         let record = b.guest_alloc(0x1000, Permissions::RW)?;
         RECORD_AT.store(record, Ordering::SeqCst);
         INSTALLED.store(true, Ordering::SeqCst);
+        register_gate();
 
         // The row: noted at entry, added once the retail rows are in.
         b.raw()
@@ -957,7 +992,7 @@ impl Feature for PauseChangeMap {
                 };
                 let words = actions(&*mem, array).unwrap_or_default();
                 let (a, _, _) = read_visit(&*mem);
-                if !offered(&words, Menu::read(&*mem), !setup_rows(a).is_empty()) {
+                if !offered(&words, gate_open(Menu::read(&*mem), !setup_rows(a).is_empty())) {
                     return Ok(());
                 }
                 match add_row(&mut *mem, array) {

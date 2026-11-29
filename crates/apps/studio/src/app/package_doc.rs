@@ -255,6 +255,7 @@ fn builds(item: &Item) -> Vec<String> {
         Sound if changes_map(item) => words(&["snd!", "ugh!"]),
         Screens => words(&["wgit", "wgtz"]),
         ScreenEdits => words(&["wgit"]),
+        Skin => words(&["skin", "wigl"]),
         _ => Vec::new(),
     }
 }

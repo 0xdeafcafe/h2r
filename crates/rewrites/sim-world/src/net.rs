@@ -2,7 +2,7 @@
 //! docs/engine/sim-world.md, "The phase stores"), as typed records the world
 //! saves under `kind::NET`. Pure: retail's layout, the kernel's millisecond
 //! clock and the local user's net index are the engine's import
-//! (`engine::tick_phases::net_flag_decay`).
+//! (`engine::frame_services::net_levels`).
 //!
 //! Two levels fall on the clock: a float level by `one` per
 //! `level_every` ms (under `level_low` it clears the player's net byte and

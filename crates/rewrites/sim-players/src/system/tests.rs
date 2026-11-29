@@ -9,7 +9,7 @@ use super::after::{self, AfterSeams};
 use super::before::{self, BeforeSeams};
 use super::entry::{Entry, apply_flags};
 use super::{Env, Stores, SwitchRecord, leaves};
-use crate::{PlayerRecord, PlayersState};
+use crate::{Player, PlayersState};
 
 fn block_on<F: Future>(f: F) -> F::Output {
     let mut f = std::pin::pin!(f);
@@ -21,8 +21,8 @@ fn block_on<F: Future>(f: F) -> F::Output {
     }
 }
 
-fn add_player(ps: &mut PlayersState, f: impl FnOnce(&mut PlayerRecord)) -> Handle {
-    let mut r = PlayerRecord::default();
+fn add_player(ps: &mut PlayersState, f: impl FnOnce(&mut Player)) -> Handle {
+    let mut r = Player::default();
     r.set_u32(0x2c, u32::MAX);
     r.set_u32(0x30, u32::MAX);
     r.set_u16(0x28, 0xffff);
@@ -389,7 +389,7 @@ fn before_picks_among_waiting_players_with_one_draw_each() {
     let mut ps = PlayersState::default();
     let mut objects = ObjectTable::default();
     let mut rng = Rng::new(7);
-    let waiting = |p: &mut PlayerRecord| p.set_u16(2, 1);
+    let waiting = |p: &mut Player| p.set_u16(2, 1);
     add_player(&mut ps, waiting);
     add_player(&mut ps, waiting);
     let env = Env {
