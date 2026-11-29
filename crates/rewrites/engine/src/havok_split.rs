@@ -14,7 +14,7 @@
 //! | 5 | each group from the second: a new island (`vt[+0x10](0xb0, 0x2d)`, its constructor `0x3171a0` inline), appended to the world's array (growth `0x2d91d0`), its index, its `+0x30` byte, its entity array reserved twice (`0x2d9160`), the `+0xae` byte copied; each member entity moved (island `+0x44`, index `+0x58`, its body's `vt[+0x14]` bytes moved from `+0x14` of the old island to the new) | [`Callee::LifoTake`], [`ArrayOp`], [`Callee::EntityBytes`] |
 //! | 6 | the island's entities that left it are squeezed out, the rest re-indexed | [`S::Compact`] |
 //! | 7 | each constraint from the last: its entities (`vt[+0x18]`, into `T`, a sixteen-slot LIFO-borrowed array), the island of the first placed one (else the last) stored at `+0x10`; one outside the island moves to that island's array `+0x4c` | [`Callee::ConstraintEntities`], [`ArrayOp`], [`Callee::LifoGrow`] |
-//! | 8 | each pair `+0x58` from the last: the island of its first entity (the second when the first is unplaced); one outside moves to that island's array `+0x58`, its `+0x14` set, `vt[+0x28](&buf)`, the other island's `vt[+8](p, &buf)` and this island's `vt[+0x0c](p, &buf)` | [`Callee::PairMove`], [`Callee::IslandJoin`], [`Callee::IslandLeave`] |
+//! | 8 | each pair `+0x58` from the last: the island of its first entity (the second when the first is unplaced); one outside moves to that island's array `+0x58`, its `+0x14` set, `vt[+0x28](&buf)`, the other island's `vt[+8](p, &buf)` (`0x315f60`, inline) and this island's `vt[+0x0c](p, &buf)` (`0x315fb0`, inline; another class's slot is a named panic) | [`Callee::PairMove`] |
 //! | 9 | each sixteen-byte record `+0x68`: the island of its first object's entity (the second when unplaced); one outside moves to that island, the others are packed; the array shrinks to the kept count (`0x2d9160`) | [`ArrayOp`] |
 //! | 10 | `G` freed (`0x372300`, inline: each group's members through the LIFO's `vt[+4]`, then the storage `vt[+0x14]` unless borrowed), the split byte cleared; `C`, `B` (`0x2e1b40`: the cursor steps back, or `vt[+0x28]`, then the storage `vt[+0x14]` unless borrowed) and `A` (`0x30d900`) freed | [`Callee::LifoFree`], [`Callee::LifoRelease`], [`Callee::LifoGrow`] |
 //!
@@ -171,6 +171,44 @@ enum S {
     /// The next island, from the last.
     Next,
     Finished,
+}
+
+/// The island class's virtuals this pass calls inline: `vt[+8]` and `vt[+0x0c]`.
+const ISLAND_JOIN: u32 = 0x0031_5f60;
+const ISLAND_LEAVE: u32 = 0x0031_5fb0;
+
+/// `0x00315f60(island; pair, scratch)`, `ret 8`: the island's `+8` takes the larger of itself and the
+/// scratch's first two words (signed), and its `+0x0c`, `+0x10` and `+0x18` take the scratch's `+4`,
+/// `+8` and `+0x0c` added.
+fn island_join(m: &mut dyn GuestMemory, island: u32, scratch: u32) -> R<()> {
+    let at = |off: u32| island.wrapping_add(off);
+    let mut v = m.u32(scratch)?;
+    let held = m.u32(at(8))?;
+    if (held as i32) > (v as i32) {
+        v = held;
+    }
+    m.set_u32(at(8), v)?;
+    let second = m.u32(scratch.wrapping_add(4))?;
+    if (v as i32) <= (second as i32) {
+        v = second;
+    }
+    m.set_u32(at(8), v)?;
+    for (off, word) in [(0x0c, 4), (0x10, 8), (0x18, 0x0c)] {
+        let sum = m.u32(at(off))?.wrapping_add(m.u32(scratch.wrapping_add(word))?);
+        m.set_u32(at(off), sum)?;
+    }
+    Ok(())
+}
+
+/// `0x00315fb0(island; pair, scratch)`, `ret 8`: the scratch's `+4`, `+8` and `+0x0c` come off the island's
+/// `+0x0c`, `+0x10` and `+0x18`.
+fn island_leave(m: &mut dyn GuestMemory, island: u32, scratch: u32) -> R<()> {
+    let at = |off: u32| island.wrapping_add(off);
+    for (off, word) in [(0x0c, 4), (0x10, 8), (0x18, 0x0c)] {
+        let rest = m.u32(at(off))?.wrapping_sub(m.u32(scratch.wrapping_add(word))?);
+        m.set_u32(at(off), rest)?;
+    }
+    Ok(())
 }
 
 /// The union-find's `B` data (`[[uf]]`), read afresh as retail does.
@@ -1051,18 +1089,20 @@ impl Split {
                     return Ok(Step::Call(Want::new(Callee::PairMove).ecx(pair).args(&[self.at(SCRATCH)]).at(target)));
                 }
                 S::PairMoved => {
-                    let (other, pair) = (self.other, self.element);
+                    // The islands' join (`0x315f60`) and leave (`0x315fb0`) are inline; another class's is a stop.
+                    let other = self.other;
                     let table = m.u32(other)?;
                     let target = m.u32(table.wrapping_add(8))?;
+                    assert_eq!(target, ISLAND_JOIN, "physics.split: an island's join virtual is {target:#x}, not {ISLAND_JOIN:#x}");
+                    island_join(m, other, self.at(SCRATCH))?;
                     self.stage = S::PairJoined;
-                    return Ok(Step::Call(Want::new(Callee::IslandJoin).ecx(other).args(&[pair, self.at(SCRATCH)]).at(target)));
                 }
                 S::PairJoined => {
-                    let pair = self.element;
                     let table = m.u32(isl)?;
                     let target = m.u32(table.wrapping_add(0xc))?;
+                    assert_eq!(target, ISLAND_LEAVE, "physics.split: an island's leave virtual is {target:#x}, not {ISLAND_LEAVE:#x}");
+                    island_leave(m, isl, self.at(SCRATCH))?;
                     self.stage = S::PairNext;
-                    return Ok(Step::Call(Want::new(Callee::IslandLeave).ecx(isl).args(&[pair, self.at(SCRATCH)]).at(target)));
                 }
                 S::PairNext => {
                     self.i -= 1;

@@ -6586,13 +6586,11 @@ enum SpKind {
     EntityBytes,
     ConstraintEntities,
     PairMove,
-    Join,
-    Leave,
     Destroy,
 }
 
 /// The callees answered by the harness: entry, kind, stack arguments, bytes the callee pops.
-const SP_STUBS: [(u32, SpKind, u32, u32); 12] = [
+const SP_STUBS: [(u32, SpKind, u32, u32); 10] = [
     (SP_BASE + 0xff00, SpKind::Take, 2, 8),
     (SP_BASE + 0xff10, SpKind::Alloc, 2, 8),
     (SP_BASE + 0xff20, SpKind::Free, 1, 4),
@@ -6602,8 +6600,6 @@ const SP_STUBS: [(u32, SpKind, u32, u32); 12] = [
     (SP_BASE + 0xff60, SpKind::EntityBytes, 0, 0),
     (SP_BASE + 0xff70, SpKind::ConstraintEntities, 1, 4),
     (SP_BASE + 0xff80, SpKind::PairMove, 1, 4),
-    (SP_BASE + 0xff90, SpKind::Join, 2, 8),
-    (SP_BASE + 0xffa0, SpKind::Leave, 2, 8),
     (SH_DESTRUCTOR, SpKind::Destroy, 1, 4),
 ];
 
@@ -6656,6 +6652,14 @@ impl Sp<'_> {
     fn stub(&mut self, kind: SpKind, ecx: u32, args: [u32; 3]) -> u32 {
         match kind {
             SpKind::Take | SpKind::Alloc | SpKind::Block => self.bump(args[0]),
+            SpKind::PairMove => {
+                // The pair's sixteen-byte scratch: words the island's join and leave read.
+                for k in 0..4 {
+                    let v = self.script.picks.pop_front().unwrap();
+                    self.put(args[0] + 4 * k, v);
+                }
+                0xdead_beef
+            }
             SpKind::EntityBytes => self.script.amounts.pop_front().unwrap(),
             SpKind::ConstraintEntities => {
                 // The entities of the island the constraint began in (a constraint is at `4 * i + k`).
@@ -6715,8 +6719,9 @@ fn sp_world(r: &mut Rng, mem: &mut FlatMemory) -> Vec<u32> {
     // The tables the islands, bodies, constraints, pairs and the LIFO object call through.
     let stub = |kind: SpKind| SP_STUBS.iter().find(|s| s.1 == kind).unwrap().0;
     word(mem, SP_TABLE, stub(SpKind::Destroy));
-    word(mem, SP_TABLE + 8, stub(SpKind::Join));
-    word(mem, SP_TABLE + 0xc, stub(SpKind::Leave));
+    // The islands' join and leave are the model's own and run lifted on the other side.
+    word(mem, SP_TABLE + 8, 0x0031_5f60);
+    word(mem, SP_TABLE + 0xc, 0x0031_5fb0);
     word(mem, SP_BODY_TABLE + 0x14, stub(SpKind::EntityBytes));
     word(mem, SP_CON_TABLE + 0x18, stub(SpKind::ConstraintEntities));
     word(mem, SP_PAIR_TABLE + 0x28, stub(SpKind::PairMove));
@@ -6859,7 +6864,7 @@ fn sp_model(code: &mut lifted::Original, mem: FlatMemory, script: SpScript) -> (
 fn havok_split_matches_lifted() {
     let Some((image, base)) = ram() else { return };
     let mut code = image.original();
-    for entry in [0x0030_e720, 0x0030_d870, 0x0030_d900, 0x0031_7d90, 0x0037_2200, 0x0037_2390, 0x0037_2300, 0x0037_20c0, 0x0037_2180, 0x002d_9160, 0x002d_91d0, 0x002d_8db0] {
+    for entry in [0x0030_e720, 0x0030_d870, 0x0030_d900, 0x0031_7d90, 0x0037_2200, 0x0037_2390, 0x0037_2300, 0x0037_20c0, 0x0037_2180, 0x002d_9160, 0x002d_91d0, 0x002d_8db0, 0x0031_5f60, 0x0031_5fb0] {
         code.prime(entry);
     }
     let (mut created, mut grouped, mut destroyed, mut moved) = (0, 0, 0, 0);
@@ -6869,7 +6874,7 @@ fn havok_split_matches_lifted() {
         let counts = sp_world(&mut r, &mut mem);
         let script = SpScript {
             amounts: (0..64).map(|_| 1 + r.below(8)).collect(),
-            picks: (0..256).map(|_| r.u32() >> 4).collect(),
+            picks: (0..512).map(|_| r.u32() >> 4).collect(),
             counts,
         };
         let why = format!("seed {seed}");

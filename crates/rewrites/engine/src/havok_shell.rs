@@ -43,7 +43,7 @@
 //! the release `0x30d400` with `0x30d320` and `0x30d390`
 //! (`sim_havok::island_ops` is their model), and so is the split pass
 //! `0x30e720` ([`crate::havok_split`]), whose callouts are
-//! [`Callee::EntityBytes`] to [`Callee::IslandLeave`] (the pair collector `0x317d90` and the union-find `0x372200`, `0x372390`, `0x372300` are inline). Halo's own call of
+//! [`Callee::EntityBytes`] to [`Callee::PairMove`] (the pair collector `0x317d90` and the union-find `0x372200`, `0x372390`, `0x372300` are inline). Halo's own call of
 //! `0x30cc60`, `0x1c50c0`, runs the same stage ([`Shell::deactivation`],
 //! [`crate::havok_rebuild`]). `0x311100`
 //! and `0x30fcb0` have no hook and no
@@ -211,10 +211,6 @@ pub enum Callee {
     ConstraintEntities,
     /// A pair's `vt[+0x28]`: it fills the sixteen-byte scratch (thiscall, `(scratch)`, `ret 4`).
     PairMove,
-    /// An island's `vt[+8]`: a pair joins (thiscall island, `(pair, scratch)`, `ret 8`).
-    IslandJoin,
-    /// An island's `vt[+0x0c]`: a pair leaves (thiscall island, `(pair, scratch)`, `ret 8`).
-    IslandLeave,
     /// An island's `vt[+4]`: a constraint leaves it (thiscall island, `(constraint)`).
     ConstraintLeave,
     /// An island's `vt[+0x10]`: its amount changes by the entity's bytes, negated (thiscall island, `(delta)`, `ret 4`).
@@ -232,7 +228,7 @@ const fn declared(entry: u32, name: &'static str, reads: StoreSet, writes: Store
 /// The callees the row declares, indexed by [`Callee`]. The step, the
 /// overflow handling and the destructor may run any Halo callback, so they
 /// read and write both stores; the sync writes the object it names.
-pub const CALLEES: [Declared; 47] = [
+pub const CALLEES: [Declared; 45] = [
     declared(0x0014_6bf0, "physics_pressure_check", PHYSICS, PHYSICS),
     declared(0x0032_12d6, "controlfp", StoreSet::EMPTY, StoreSet::EMPTY),
     declared(0x0030_ed40, "havok_pairs_merge", BOTH, BOTH),
@@ -286,8 +282,6 @@ pub const CALLEES: [Declared; 47] = [
     declared(0, "havok_entity_bytes", BOTH, BOTH),
     declared(0, "havok_constraint_entities", BOTH, BOTH),
     declared(0, "havok_pair_move", BOTH, BOTH),
-    declared(0, "havok_island_join", BOTH, BOTH),
-    declared(0, "havok_island_leave", BOTH, BOTH),
     declared(0, "havok_constraint_leave", BOTH, BOTH),
     declared(0, "havok_island_adjust", BOTH, BOTH),
 ];
@@ -3150,7 +3144,7 @@ mod tests {
             if c.entry != 0 {
                 assert!(seen.insert(c.entry), "{} is declared twice", c.name);
             }
-            let virtual_call = [C::Destroy, C::Listener, C::LifoBlock, C::LifoRelease, C::LifoGrow, C::LifoTake, C::Aabb, C::BroadphaseUpdate, C::AgentCollide, C::AgentProcess, C::Listener1, C::LifoAlloc, C::LifoFree, C::EntityBytes, C::ConstraintEntities, C::PairMove, C::IslandJoin, C::IslandLeave, C::ConstraintLeave, C::IslandAdjust, C::EntityBytes]
+            let virtual_call = [C::Destroy, C::Listener, C::LifoBlock, C::LifoRelease, C::LifoGrow, C::LifoTake, C::Aabb, C::BroadphaseUpdate, C::AgentCollide, C::AgentProcess, C::Listener1, C::LifoAlloc, C::LifoFree, C::EntityBytes, C::ConstraintEntities, C::PairMove, C::ConstraintLeave, C::IslandAdjust, C::EntityBytes]
                 .iter()
                 .any(|v| *v as usize == i);
             assert_eq!(virtual_call, c.entry == 0, "only the virtuals have no fixed entry");
