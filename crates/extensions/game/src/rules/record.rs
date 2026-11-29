@@ -227,10 +227,19 @@ fn builtin_record(raw: &[u8; RECORD_SIZE]) -> Result<Option<variants::GameVarian
     if e.script.prefix[..] != ir.id().0[..8] {
         return Ok(None);
     }
+    let (named, slayer) = (e.script.options, v.game_type() == variants::GameType::Slayer);
     e.script.mode = Mode::None;
     let mut plain = v;
     plain.set_ext(&e).map_err(|e| e.to_string())?;
-    variants::portable::script_record_of_retail(&plain).map_err(|e| e.to_string())
+    let mut out = variants::portable::script_record_of_retail(&plain).map_err(|e| e.to_string())?;
+    // Slayer's type area maps to no option, so the options its record names
+    // stay (`guest::retail_options` reads a Slayer record the same way).
+    if slayer && let Some(record) = out.as_mut() {
+        let mut block = record.ext();
+        block.script.options = named;
+        record.set_ext(&block).map_err(|e| e.to_string())?;
+    }
+    Ok(out)
 }
 
 /// Before a multiplayer game starts, the record at `options` moves onto the

@@ -1761,7 +1761,7 @@ settings {
             (
                 GameType::Oddball,
                 &[("oddball_ball_count", 3)],
-                &[("ball_count", 3), ("reset_time", 30)],
+                &[("ball_count", 3), ("reset_time", 40)],
             ),
             (GameType::Juggernaut, &[], &[]),
             (GameType::Slayer, &[], &[]),
