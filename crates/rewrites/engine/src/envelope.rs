@@ -8,9 +8,9 @@
 //! | Step | Retail | Here |
 //! |---|---|---|
 //! | 1 | `682e0`: the record's `0x4048` bytes cleared | the driver fills the stack block |
-//! | 2 | `69260`, the gather: engine type 3 (a recorded update) takes the queued record `6ac30`; otherwise the update number, the game tick and the random seed word go into the record, then `68350` (the player-set change), `83610` (the events), [`run_gate`] `68250` (whether the tick runs, into `R+4`) and, when it does, `69110` (the local controls); a mode other than 3 or 5 with `[net+0x2e]` set asks for a save (`R+0x403c`, and the flag clears) | [`gather`]; four callees are guest calls |
+//! | 2 | `69260`, the gather: engine type 3 (a recorded update) takes the queued record `6ac30`; otherwise the update number, the game tick and the random seed word go into the record, then `68350` (the player-set change), `83610` (the events), [`run_gate`] `68250` (whether the tick runs, into `R+4`) and, when it does, `69110` (the local controls); a mode other than 3 or 5 with `[net+0x2e]` set asks for a save (`R+0x403c`, and the flag clears) | [`gather`]; three callees are guest calls |
 //! | 3 | `682e0`'s end: modes 3 and 5 with `[net+0x2c]` clear compare the record's update, tick and seed with the engine's, and a difference sets `[net+0x2c]` | [`mismatch`] |
-//! | 4 | the edit point `0x683a0`: the film and co-op hooks edit the record | [`EDIT`], the hooks' point; its body is a return (`sim_bridge::tick`) |
+//! | 4 | the edit point `0x683a0`: the film and co-op hooks read and write the update as a `TickInput` (`tick_input::{import_full, export}`) | [`EDIT`], the hooks' point; its body is a return (`sim_bridge::tick`) |
 //! | 5 | the apply `0x683a0` | `sim_players::apply_input` over [`sim_world::TickInput`]'s [`sim_world::ApplyInput`], whose seams are [`Seams`] |
 //!
 //! The close, after the last row (`0x684e0`): engine type 2 calls `69880`, type 4 calls
