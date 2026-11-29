@@ -79,8 +79,9 @@ by another subsystem stays a guest call, named in the module's `GUEST_CALLS`:
 | 24 `object_list_update` `0x123430` | `engine/src/frame_services/resource_cache.rs`, a frame service, not a row | the cache's placement `0x123550` and its I/O read `0x1235b0`, the allocator's and the loader's |
 | 25 `net_flag_decay` `0x225730` | `engine/src/frame_services/net_levels.rs`, a frame service, not a row | the player's net record update `0x18fe9e` (`EDI` = net index), the network's |
 | 26 `first_person` `0x165dc1` | `engine/src/players_phases.rs`, `players_phases/slot.rs`, `players_phases/finish.rs` | the finish `0x166d75` is Rust (`players_phases/finish.rs`) over 24 leaves, with the length `0x24590`, the range `0x259d0` and the CRT `fmod` `0x373b6a` answering in `st(0)`; the selection map `0x16896f`, the block refresh `0x1682bf`, the slot id `0xcbd50`, the slot clear `0x168311` and the slot refresh `0x167e86` (with the state step `0x16834a`, the channel reset `0x1c63f0` and the flag search `0x1dd490`) are Rust; the refresh's own selection index `0x16898b`, seat id `0x166561` and last step `0x16840e` are Rust too, and it still calls ten leaves (the unit test, the channel, state and tag events, the animation manager's initialiser, node lookup, transform query, graph, bind and track lookup) |
-| 27 `screen_shake_players` `0x153950` | `engine/src/tick_phases/screen_shake.rs` | nothing; a zero fade divisor (the guest's divide error) panics by name |
-| 29 `countdown_requests` `0x16f200` | `engine/src/countdown_requests.rs` | nothing |
+| 27 `screen_shake_players` `0x153950` | `engine/src/tick_phases/screen_shake.rs`, a `World` row (`screen_shake::ROW`) | nothing; a zero fade divisor (the guest's divide error) panics by name |
+| 28 `hud` `0x1917b2` | `engine/src/players_phases/hud.rs`, a `World` row (`hud::ROW`) | the shared update `0x1a22b4`, the message queues `0x1391ed`, each user's state `0x24d8d3` (`ret 4`, `esi` the user) and, when the gate byte is set, its overlay `0x24cdd8` (`eax` and `esi` the user); `ebx` is the record at every call. The callouts read the players and the objects and write the players and the seats |
+| 29 `countdown_requests` `0x16f200` | `engine/src/countdown_requests.rs`, a `World` row (`countdown_requests::ROW`) | nothing |
 
 ### The phase stores
 
@@ -130,9 +131,9 @@ the bodies to the lifted functions with the guest callees stubbed. The in-place
 call that avoids the unwind per phase is a later speed-up, not a
 prerequisite.
 
-**Presentation phases.** Phases 26 (first person `0x165dc1`, in Rust: `engine/src/players_phases.rs`), 28 (HUD
+**Presentation phases.** Phases 26 (first person `0x165dc1`, in Rust: `engine/src/players_phases.rs`, a `Port` row), 28 (HUD
 `0x1917b2`, in Rust: `engine/src/players_phases/hud.rs`) and 29 (the countdown requests `0x16f200`, in Rust: `engine/src/countdown_requests.rs`) are the seats'
-views (`impl.sim.present`, on; `Present::LocalOnly`):
+views (`impl.sim.present`, on; `Present::LocalOnly`). Rows 27 to 29 are `World` rows: they declare the seats' store (`StoreId::Seats`, which the World does not hold yet) and reach its guest memory through the row's callout handle, and the HUD's four callees are declared callouts:
 
 | Local users mapped | The three phases | Their random draws |
 |---|---|---|

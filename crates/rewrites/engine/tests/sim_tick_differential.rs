@@ -1152,12 +1152,13 @@ mod players {
     }
 
     /// Phase 28's four callees: the two updates, the user state (`ret 4`,
-    /// the user on the stack) and the overlay (`eax` the user).
+    /// the user on the stack, `esi` the user) and the overlay (`eax` and
+    /// `esi` the user): every register retail holds that a callee could read.
     const HUD: [Leaf; 4] = [
         Leaf(engine::players_phases::hud::SHARED, "", 0, 0),
         Leaf(engine::players_phases::hud::MESSAGES, "", 0, 0),
-        Leaf(engine::players_phases::hud::USER_STATE, "", 1, 4),
-        Leaf(engine::players_phases::hud::USER_OVERLAY, "a", 0, 0),
+        Leaf(engine::players_phases::hud::USER_STATE, "s", 1, 4),
+        Leaf(engine::players_phases::hud::USER_OVERLAY, "as", 0, 0),
     ];
 
     /// `hud` `0x1917b2` against the lifted body over random user states and
@@ -1188,7 +1189,7 @@ mod players {
                 0,
                 &|cx| {
                     Box::pin(async move {
-                        h::hud(&cx, 0x40).await?;
+                        h::run_alone(&cx).await?;
                         Ok(entry::Ret::new(0, 0))
                     })
                 },
