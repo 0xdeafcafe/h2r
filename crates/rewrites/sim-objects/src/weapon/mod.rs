@@ -289,8 +289,9 @@ pub trait WeaponHost {
     /// `102f10(eax: object, edx: trigger)`.
     fn c102f10(&mut self, body: &mut ObjectRecord, object: u32, trigger: u32) -> impl Future<Output = ()> + Send;
 
-    /// `1023d0(object)`: its `al`.
-    fn c1023d0(&mut self, body: &mut ObjectRecord, object: u32) -> impl Future<Output = u8> + Send;
+    /// `1023d0(eax: barrel; object)`: its `al`. The barrel indexes the
+    /// definition's `ec`-byte records at `+2d4` (`imul eax, 0ec` at `1023d7`).
+    fn c1023d0(&mut self, body: &mut ObjectRecord, object: u32, barrel: u32) -> impl Future<Output = u8> + Send;
     /// `102100(eax: barrel; object, &frame[14], &frame[17])`: its `al`.
     fn c102100(
         &mut self,

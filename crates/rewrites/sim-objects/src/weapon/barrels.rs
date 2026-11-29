@@ -4,7 +4,7 @@
 //!
 //! 1. Two timers at `st+14` and `st+18` fall by `bd+d0` and `bd+cc` × the
 //!    tick, floored at 0; the countdown word `st+2` falls by one.
-//! 2. The state byte `st+1`: 0 idle (`1023d0(object)`, or the paired
+//! 2. The state byte `st+1`: 0 idle (`1023d0(object; eax: i)`, or the paired
 //!    barrel's state when `bd+0` bits 9 and 10 ask for it, moves it to 1),
 //!    1 firing (`102100(object, &[S+14], &[S+17]; eax: i)`, then `103e60`
 //!    to stop, `102fb0(object, i)` to fire, or the shot counter `st+0` up to
@@ -176,7 +176,8 @@ async fn idle<H: WeaponHost>(
         return;
     }
     if body.b8(st + 4) & 1 == 0 {
-        if host.c1023d0(body, object).await != 0 {
+        // `ff14c`: `eax` still holds the loop's barrel index.
+        if host.c1023d0(body, object, i).await != 0 {
             frame.set(Frame::RESULT, 1);
         }
         return;

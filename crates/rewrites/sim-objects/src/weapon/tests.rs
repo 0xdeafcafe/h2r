@@ -153,8 +153,8 @@ impl WeaponHost for Fake {
     async fn c102f10(&mut self, _: &mut ObjectRecord, _: u32, t: u32) {
         self.calls.push(format!("102f10 {t}"));
     }
-    async fn c1023d0(&mut self, _: &mut ObjectRecord, _: u32) -> u8 {
-        self.calls.push("1023d0".into());
+    async fn c1023d0(&mut self, _: &mut ObjectRecord, _: u32, barrel: u32) -> u8 {
+        self.calls.push(format!("1023d0 {barrel}"));
         u8::from(self.start_ok)
     }
     async fn c102100(&mut self, _: &mut ObjectRecord, f: &mut Frame, _: u32, b: u32) -> bool {
@@ -427,6 +427,16 @@ fn an_idle_barrel_moves_to_firing_and_fires() {
     assert_eq!(&after_state(&host)[..2], ["102100 0", "102fb0 0"]);
     assert_eq!(body.b8(0x1a4 + 1), 1);
     assert_eq!(body.b8(0x1a4 + 4) & 1, 0, "the start bit is spent");
+}
+
+#[test]
+fn an_unstarted_idle_barrel_asks_1023d0_with_its_own_index() {
+    // Two barrels, neither started: each idle one calls `1023d0` with its
+    // index in `eax` (`ff14c`), which the callee scales by `ec`.
+    let mut host = Fake { def: Definition { barrel_count: 2, barrels: vec![Default::default(); 2], ..def() }, ..Default::default() };
+    run(&mut host, &mut weapon());
+    let asked: Vec<_> = host.calls.iter().filter(|c| c.starts_with("1023d0")).cloned().collect();
+    assert_eq!(asked, ["1023d0 0", "1023d0 1"]);
 }
 
 #[test]
