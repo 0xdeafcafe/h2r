@@ -11,6 +11,7 @@
 //! | Entry | In | Out |
 //! |---|---|---|
 //! | `118700` | stack: object, `ret 4` | `al` |
+//! | `118b80` | stack: object, `ret 4` | |
 //!
 //! | Callee | In | Out |
 //! |---|---|---|
@@ -32,11 +33,17 @@
 //! | `11a140` | `ebx` object | |
 //! | `bba20` | `eax` object | |
 //! | `d6bc0` | stack: object | |
+//! | `baf80` | `ecx` object | `eax` the root |
+//! | `1ec500` | `edi` object | `al` |
+//! | `118b10` | `eax` object | `al` |
+//! | `1d1c10` | `esi` component | `al` |
+//! | `1e68a0` | `eax` `&block`, `ecx` state, `bl` flag, stack: 10 words | the block |
+//! | `1e5a60` | `eax` `&block`, `ecx` `&out`, `ebx` state | the out block |
 
 use guest_layout::entry::{Cx, EntryFuture, EntryResult, GuestCall, Ret};
 use guest_layout::points;
 use hooks::Builder;
-use sim_objects::creature::{self, CreatureHost, UPDATE_FRAME};
+use sim_objects::creature::{self, CreatureHost, POST_FRAME, UPDATE_FRAME};
 
 use crate::callouts::{Scratch, call};
 
@@ -44,7 +51,7 @@ use crate::callouts::{Scratch, call};
 pub const LABEL: &str = "creature: typed";
 
 /// The points whose register-level bodies these replace.
-pub const REPLACED: [&points::Point; 1] = [&points::CREATURE_UPDATE];
+pub const REPLACED: [&points::Point; 2] = [&points::CREATURE_UPDATE, &points::CREATURE_POST_UPDATE];
 
 const FRAME_INIT: u32 = 0x0011_8f90;
 const ATTACHMENTS: u32 = 0x0011_9380;
@@ -61,6 +68,11 @@ const QUERY_AFTER: u32 = 0x0011_95c0;
 const PARENT_CHECK: u32 = 0x0011_9c10;
 const COUNTDOWN_END: u32 = 0x0011_a140;
 const TIMER_END: u32 = 0x000d_6bc0;
+const AI_HOOK: u32 = 0x001e_c500;
+const STATE_FLAG: u32 = 0x0011_8b10;
+const COMPONENT_CHECK: u32 = 0x001d_1c10;
+const AI_POST: u32 = 0x001e_68a0;
+const AI_POST_OUT: u32 = 0x001e_5a60;
 
 /// The live host: the guest's memory and guest calls through the entry's
 /// `Cx`, with the retail frame as scratch.
@@ -172,6 +184,27 @@ impl CreatureHost for CreatureCalls {
     async fn timer_end(&mut self, object: u32) {
         self.go("creature timer end d6bc0", GuestCall::new(TIMER_END).args([object])).await;
     }
+
+    async fn root(&mut self, object: u32) -> u32 {
+        self.go("creature root baf80", GuestCall::new(points::OBJECT_ROOT.base).ecx(object)).await.eax
+    }
+    async fn ai_hook(&mut self, object: u32) -> u8 {
+        self.go("creature ai hook 1ec500", GuestCall::new(AI_HOOK).edi(object)).await.eax as u8
+    }
+    async fn state_flag(&mut self, object: u32) -> u8 {
+        self.go("creature state flag 118b10", GuestCall::new(STATE_FLAG).eax(object)).await.eax as u8
+    }
+    async fn component_check(&mut self, component: u32) -> u8 {
+        self.go("creature component check 1d1c10", GuestCall::new(COMPONENT_CHECK).esi(component)).await.eax as u8
+    }
+    async fn ai_post(&mut self, block: u32, state: u32, flag: u32, args: [u32; 10]) {
+        let g = GuestCall::new(AI_POST).eax(block).ecx(state).ebx(flag).args(args);
+        self.go("creature ai post 1e68a0", g).await;
+    }
+    async fn ai_post_out(&mut self, block: u32, out: u32, state: u32) {
+        let g = GuestCall::new(AI_POST_OUT).eax(block).ecx(out).ebx(state);
+        self.go("creature ai post out 1e5a60", g).await;
+    }
 }
 
 /// `118700 (object: stack 0) -> al`; `ret 4`.
@@ -182,8 +215,16 @@ pub async fn creature_update(cx: Cx) -> EntryResult {
     Ok(Ret::new(u32::from(did), 4))
 }
 
+/// `118b80 (object: stack 0)`; `ret 4`.
+pub async fn creature_post_update(cx: Cx) -> EntryResult {
+    let object = cx.arg(0)?;
+    let mut host = CreatureCalls::new(cx, POST_FRAME);
+    creature::post_update(&mut host, object).await;
+    Ok(Ret::new(0, 4))
+}
+
 /// The guest functions the kernels call, declared so the lift keeps them.
-const CALLS: [u32; 18] = [
+const CALLS: [u32; 24] = [
     points::OBJECT_WORLD_POSITION.base,
     FRAME_INIT,
     ATTACHMENTS,
@@ -202,6 +243,12 @@ const CALLS: [u32; 18] = [
     COUNTDOWN_END,
     points::OBJECT_WAKE_FOR_POST.base,
     TIMER_END,
+    points::OBJECT_ROOT.base,
+    AI_HOOK,
+    STATE_FLAG,
+    COMPONENT_CHECK,
+    AI_POST,
+    AI_POST_OUT,
 ];
 
 pub(crate) fn install(b: &mut Builder) {
@@ -210,4 +257,7 @@ pub(crate) fn install(b: &mut Builder) {
     // answers a replica and otherwise continues into these; it never
     // transfers to the guest body, so they replace it.
     b.raw().implement_async(&points::CREATURE_UPDATE, LABEL, |cx| -> EntryFuture { Box::pin(creature_update(cx)) }).replaces_guest();
+    b.raw()
+        .implement_async(&points::CREATURE_POST_UPDATE, LABEL, |cx| -> EntryFuture { Box::pin(creature_post_update(cx)) })
+        .replaces_guest();
 }

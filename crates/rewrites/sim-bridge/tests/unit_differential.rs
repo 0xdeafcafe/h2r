@@ -985,4 +985,56 @@ mod creature {
             }
         }
     }
+
+    mod post {
+        use super::*;
+
+        fn callees() -> Vec<Callee> {
+            vec![
+                c(0xbaf80, 0, &[ECX], &[], &[]),
+                c(0x1ec500, 0, &[EDI], &[], &[]),
+                c(0xb9dd0, 0, &[EAX, ESI], &[], &[]),
+                c(0x118b10, 0, &[EAX], &[], &[]),
+                c(0x1d1c10, 0, &[ESI], &[], &[]),
+                c(0x1e68a0, 10, &[EAX, ECX, BL], &[], &[(Src::Arg(7), 3), (Src::Arg(8), 3)]),
+                c(0x1e5a60, 0, &[EAX, ECX, EBX], &[], &[]),
+            ]
+        }
+
+        fn answer(seed: u64) -> impl Fn(usize, &Raw, &mut dyn Ram) -> u32 {
+            move |n, s, ram| {
+                let mut r = Rng(u64::from(mix(seed, n, s.target)) | 1);
+                match s.target {
+                    0xbaf80 => r.pick(&[UNIT, PARENT]),
+                    0xb9dd0 => {
+                        floats(ram, s.regs[ESI], 3, &mut r);
+                        0
+                    }
+                    0x118b10 => r.pick(&[0, 1, 2]),
+                    0x1d1c10 => r.pick(&[0, 0, 1, 0x100]),
+                    0x1ec500 => r.pick(&[0, 1]),
+                    // The flags byte `+4` into the block it is given.
+                    0x1e5a60 => {
+                        ram.put(s.regs[ECX] + 4, r.next());
+                        0
+                    }
+                    _ => 0,
+                }
+            }
+        }
+
+        #[test]
+        fn the_creature_post_update_matches_lifted() {
+            let Some(ram) = image_ram() else { return };
+            let f = |cx: entry::Cx| -> EntryFuture { Box::pin(typed::creature_post_update(cx)) };
+            let callees = callees();
+            for seed in 1..=500u64 {
+                let mut r = Rng(seed * 0x9e37_79b9 + 1);
+                let mut mem = ram.clone();
+                world(&mut mem, &mut r);
+                dress(&mut mem, &mut r);
+                case(0x118b80, &f, &[UNIT], Init::default(), Cmp::Skip, &callees, &answer(seed), &mem, &format!("seed {seed}"));
+            }
+        }
+    }
 }

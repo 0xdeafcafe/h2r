@@ -36,7 +36,6 @@ fn the_table_holds_the_walks_bd090_and_the_multiplayer_type_callbacks_and_nothin
         &points::DEVICE_UPDATE,
         &points::MACHINE_UPDATE,
         &points::CRATE_UPDATE,
-        &points::CREATURE_POST_UPDATE,
     ] {
         assert!(TYPES.iter().any(|t| t.base == point.base), "{}", point.name);
     }

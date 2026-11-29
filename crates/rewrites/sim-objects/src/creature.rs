@@ -154,6 +154,22 @@ pub trait CreatureHost {
     async fn wake(&mut self, object: u32);
     /// `d6bc0`: stack: the object.
     async fn timer_end(&mut self, object: u32);
+
+    /// `baf80` (`OBJECT_ROOT`): `ecx` the object; the root's handle.
+    async fn root(&mut self, object: u32) -> u32;
+    /// `1ec500`: `edi` the object; `al`.
+    async fn ai_hook(&mut self, object: u32) -> u8;
+    /// `118b10`: `eax` the object; `al`.
+    async fn state_flag(&mut self, object: u32) -> u8;
+    /// `1d1c10`: `esi` the physics component record; `al`.
+    async fn component_check(&mut self, component: u32) -> u8;
+    /// `1e68a0`, the AI post update: `eax` a block (`S+24`), `ecx` body
+    /// `+17c`, `bl` `flag` (body `+c1` bit 0), stack: the ten words of
+    /// `args`, first argument first.
+    async fn ai_post(&mut self, block: u32, state: u32, flag: u32, args: [u32; 10]);
+    /// `1e5a60`: `eax` the block `1e68a0` filled (`S+24`), `ecx` a block
+    /// (`S+14`) whose flags byte (`+4`) it sets, `ebx` body `+17c`.
+    async fn ai_post_out(&mut self, block: u32, out: u32, state: u32);
 }
 
 fn at(base: u32, off: u32) -> u32 {
@@ -321,4 +337,82 @@ pub async fn update<H: CreatureHost>(host: &mut H, object: u32) -> u8 {
     }
     update_byte(host, at(body, 0x12c), |f| f & 0xbf);
     result
+}
+
+/// `118b80 (object: stack 0)`.
+pub async fn post_update<H: CreatureHost>(host: &mut H, object: u32) {
+    let body = host.body(object);
+    let index = host.read32(at(body, 0xb4));
+    if index == NONE {
+        return;
+    }
+    let s = host.frame();
+    let components = host.read32(points::PHYSICS_COMPONENTS.base);
+    let data = host.read32(at(components, DATA));
+    let component = at(data, (index & 0xffff).wrapping_mul(0xa0));
+    let definition = host.tag_data(host.read32(body));
+
+    let root = host.root(object).await;
+    let root_body = host.body(root);
+    if host.read8(at(root_body, 0xc1)) & 1 == 0 && host.ai_hook(object).await != 0 {
+        update_byte(host, at(body, 0x10a), |f| f | 0x20);
+    }
+    host.world_position(object, at(s, 0x14)).await;
+    let state = host.state_flag(object).await;
+    let checked = host.component_check(component).await;
+    if checked == 0 && state == 0 && (host.read8(at(body, 0xc0)) >> 6) & 1 != 0 {
+        return;
+    }
+
+    // The AI post update.
+    let c0 = host.read16(at(body, 0xc0));
+    let carried = if (c0 as u8 >> 2) & 1 != 0 || (c0 as u8 >> 1) & 1 != 0 { host.read32(at(body, 0xb8)) } else { NONE };
+    let flags = at(definition, 0xd4);
+    let args = [
+        flags,
+        host.read32(at(body, 0xb4)),
+        carried,
+        u32::from((host.read8(at(body, 0x12c)) >> 5) & 1),
+        0,
+        0,
+        (object & 0xffff_ff00) | u32::from(state),
+        at(s, 0x14),
+        at(body, 0x70),
+        at(body, 0x148),
+    ];
+    host.ai_post(at(s, 0x24), at(body, 0x17c), u32::from((c0 >> 8) as u8 & 1), args).await;
+    let word = host.read32(flags);
+    host.write8(at(s, 0x38), 1);
+    if (word >> 4) & 1 == 0 {
+        let v = host.read32(at(body, 0x1a8));
+        host.write32(at(s, 0x68), v);
+    }
+    host.ai_post_out(at(s, 0x24), at(s, 0x14), at(body, 0x17c)).await;
+
+    // The counters: ticks in this state (to `fe`), and the other cleared.
+    let flag = host.read8(at(s, 0x18)) & 1 != 0;
+    let (up, clear) = if flag { (0x130, 0x131) } else { (0x131, 0x130) };
+    let n = (u32::from(host.read8(at(body, up))) + 1).min(0xfe);
+    host.write8(at(body, clear), 0);
+    host.write8(at(body, up), n as u8);
+    update_byte(host, at(body, 0x12d), |f| if flag { f | 1 } else { f & 0xfe });
+    update_byte(host, at(body, 0x12c), |f| if flag { f | 0x80 } else { f & 0x7f });
+
+    let held = (host.read8(at(body, 0x12c)) >> 5) & 1 != 0;
+    let set = (host.read32(flags) >> 3) & 1 != 0;
+    let threshold = float(host, if set { THRESHOLD_SET } else { THRESHOLD_CLEAR });
+    // `counter * [time+4] > threshold * scale`.
+    let past = |host: &H, counter: u32| {
+        let ticks = host.read8(at(body, counter));
+        let time = host.read32(points::GAME_TIME.base);
+        let limit = threshold * float(host, THRESHOLD_SCALE);
+        f32::from(ticks) * float(host, at(time, 4)) > limit
+    };
+    if held {
+        if past(host, 0x131) {
+            update_byte(host, at(body, 0x12c), |f| f & 0xdf);
+        }
+    } else if state != 0 || past(host, 0x130) {
+        update_byte(host, at(body, 0x12c), |f| f | 0x20);
+    }
 }

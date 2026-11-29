@@ -35,7 +35,6 @@ pub mod functions;
 // Slice 11: the small type updates.
 pub(crate) mod alu;
 mod bloc;
-mod creature;
 mod device;
 mod item;
 mod machine;
@@ -188,7 +187,6 @@ pub const BODIES: &[Body] = &[
     Body { point: &points::MACHINE_SLOT_48, sites: &[], run: machine::machine_slot_48 },
     Body { point: &points::PROJECTILE_UPDATE, sites: &projectile::PROJECTILE_SITES, run: projectile::projectile_update },
     Body { point: &points::CRATE_UPDATE, sites: &bloc::CRATE_SITES, run: bloc::crate_update },
-    Body { point: &points::CREATURE_POST_UPDATE, sites: &creature::CREATURE_POST_SITES, run: creature::creature_post_update },
     // Slice 11, the projectile step `f8eb0`: fused into `f8de0`'s call.
     Body { point: &points::PROJECTILE_STEP, sites: &projectile_step::STEP_SITES, run: projectile_step::projectile_step },
     // Slice 4: the post-update shell (`bc820`'s callees: the component
@@ -573,7 +571,6 @@ pub const GUEST_CALL_LISTS: &[(&str, &[u32])] = &[
     ("engine::sim_objects::functions::vehicle", functions::vehicle::GUEST_CALLS),
     ("engine::sim_objects::functions::weapon", functions::weapon::GUEST_CALLS),
     ("engine::sim_objects::bloc", bloc::GUEST_CALLS),
-    ("engine::sim_objects::creature", creature::GUEST_CALLS),
     ("engine::sim_objects::device", device::GUEST_CALLS),
     ("engine::sim_objects::item", item::GUEST_CALLS),
     ("engine::sim_objects::machine", machine::GUEST_CALLS),

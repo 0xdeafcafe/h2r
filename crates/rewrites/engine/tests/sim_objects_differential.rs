@@ -248,7 +248,6 @@ fn object_on_stack(root: u32) -> bool {
         &points::MACHINE_SLOT_48,
         &points::PROJECTILE_UPDATE,
         &points::CRATE_UPDATE,
-        &points::CREATURE_POST_UPDATE,
         // Slice 11, the projectile step.
         &points::PROJECTILE_STEP,
         // Slice 9.
@@ -1891,11 +1890,6 @@ fn projectile_update() {
 #[test]
 fn crate_update() {
     dressed(&points::CRATE_UPDATE, 6);
-}
-
-#[test]
-fn creature_post_update() {
-    dressed(&points::CREATURE_POST_UPDATE, 6);
 }
 
 /// The dispatcher reaches each slice 11 body by its type's slot: every
@@ -4669,8 +4663,8 @@ fn type_post_update_dispatch_reaches_the_biped() {
 /// default (`native_walk::TYPES`): the unit level `c6b30` over the slice
 /// 6a, 6b and 6c dressings, the biped and weapon roots, the item level, the
 /// vehicle, projectile (with its step) and scenery updates, the device and
-/// machine updates (also over [`dress_device`]), the crate and creature
-/// updates, the unit leaves `cba50` and `111650`, and the dispatchers
+/// machine updates (also over [`dress_device`]), the crate
+/// update, the unit leaves `cba50` and `111650`, and the dispatchers
 /// reaching the biped's two, the vehicle, every small type and the device
 /// family over [`dress_device`], with every body outside the
 /// table a callout (the transform setters and getters, the creature's AI
@@ -4718,7 +4712,6 @@ fn walk_table_types() {
         dressed_with_in(&points::MACHINE_UPDATE, 16, dress_device, table, mxcsr);
         dressed_with_in(&points::OBJECT_TYPE_UPDATE, 26, dress_device_family, table, mxcsr);
         dressed_with_in(&points::CRATE_UPDATE, 6, undressed, table, mxcsr);
-        dressed_with_in(&points::CREATURE_POST_UPDATE, 12, undressed, table, mxcsr);
         dressed_with_in(&points::OBJECT_TYPE_POST_UPDATE, 13, undressed, table, mxcsr);
     }
 }
