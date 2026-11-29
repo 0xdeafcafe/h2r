@@ -93,7 +93,7 @@ pub struct Scratch {
 }
 
 /// One part's appends.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Made {
     /// The record index and the part.
     pub record: u16,
@@ -104,11 +104,28 @@ pub struct Made {
     /// The sorted entry's index, for a part with layer 15.
     pub sorted: Option<u32>,
     pub shader: u32,
+    /// The shader's level of detail the part draws at (`0x0001bf50`), the
+    /// list item's byte `+0x15`.
+    pub level: u32,
     pub layers: u32,
+    /// What the sorted entry is keyed by, for a part with layer 15.
+    pub key: Option<SortedKey>,
+}
+
+/// A sorted geometry entry's key as `0x00041390`..`0x00041474` writes
+/// it: `+0` the class (`0x00040e10` on the shader's flags `+0x16`), `+4`
+/// the view depth (the part's centre along the view's forward vector,
+/// negated, less the record's depth bias) and `+0x64` the centre. The
+/// tie word `+8` is 0 and no plane is set (`+0xc` 0).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SortedKey {
+    pub class: u32,
+    pub depth: f32,
+    pub centre: [f32; 3],
 }
 
 /// What one call builds.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Items {
     pub writes: Writes,
     pub made: Vec<Made>,
@@ -307,7 +324,9 @@ fn record_loop(m: &dyn GuestMemory, mode: u32, writes: Writes, mut list: List, s
                 item: None,
                 sorted: None,
                 shader,
+                level,
                 layers,
+                key: None,
             };
             if layers & 0xffff_7fff != 0 && list.count < list.capacity {
                 made.item = Some(list.count as u32);
@@ -328,6 +347,11 @@ fn record_loop(m: &dyn GuestMemory, mode: u32, writes: Writes, mut list: List, s
                 ];
                 let along = d[2] * forward[2] + d[1] * forward[1] + d[0] * forward[0];
                 let depth = (0.0 - along) - scratch.bias;
+                made.key = Some(SortedKey {
+                    class: sorted_class(flags),
+                    depth,
+                    centre: scratch.centre,
+                });
                 out.writes.word(entry + 0x24, shader);
                 out.writes.word(entry + 0x28, argument);
                 out.writes.word(entry, sorted_class(flags));
