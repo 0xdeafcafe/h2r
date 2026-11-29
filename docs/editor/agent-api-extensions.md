@@ -158,8 +158,8 @@ the window and the API stay one path.
   on the edited view; `ui.animate` writes a transition's filmstrip PNG
   (docs/game/ui-builder.md "Editing in the editor").
 - **Retail tag edits.** `api/ui_retail.rs` registers `UiRetail` for
-  `ui.hide {id}`, `ui.duplicate {id, rect?, grow?}` and `ui.set_string
-  {id, string, shows?}`, over the same `Action::UiEdit`
+  `ui.hide {id}`, `ui.duplicate {id, rect?, grow?}`, `ui.set_string
+  {id, string, shows?}` and `ui.set_skin {skin}`, over the same `Action::UiEdit`
   (`app/ui_screens/edit/retail_tag.rs`). They edit the retail screen
   `ui.pick {retail}` shows, in the open `mainmenu` map's tag document:
   `ui.hide` parks a text or bitmap block off screen, `ui.duplicate`
@@ -168,7 +168,9 @@ the window and the API stay one path.
   string ID of the title, a text or a button to a string by name, added
   to the map when it has none. `shows` is the stand-in text the picture
   draws for a string the game's code answers at run time; it is the
-  tool's and is not saved. `grow: true` turns on Edit > Allow growing
+  tool's and is not saved. `ui.set_skin` sets the list skin (an index
+  into the shared UI globals' skins) of the shown screen's list in every
+  pane that has one, which moves the list's scroll arrows. `grow: true` turns on Edit > Allow growing
   full blocks first, which a copy into a full block needs. A screen of
   ours, a button to hide, and a widget with no string ID answer
   `REFUSED` with the owner. `ui.edits` lists the blocks added and edited

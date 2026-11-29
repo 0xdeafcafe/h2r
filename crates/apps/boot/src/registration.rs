@@ -299,9 +299,6 @@ pub(crate) fn register_core_film(
         .add(&crate::h1_recordings::Playback)
         .map_err(|e| anyhow::anyhow!("recorded animation playback: {e}"))?;
     layout_glue::install(rt, features, i.model, i.theater.clone()).context("installing the button layouts")?;
-    features
-        .add(&crate::list_class::ScrollArrowLayout)
-        .map_err(|e| anyhow::anyhow!("list scroll arrows: {e}"))?;
     campaign_menu::install(rt, features, i.campaigns).context("installing the campaigns")?;
     let ui_navigation = Arc::new(ui_back::Navigation::default());
     features

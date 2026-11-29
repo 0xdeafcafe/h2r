@@ -612,9 +612,11 @@ pub struct ScrollArrows {
 /// skin's own length ([`SkinArrows::rows`]): the `default` family puts it
 /// beside the last row, `(rows - 2) * 22` below the anchor (`default5`'s
 /// -66 for its five, `default6`'s -88 for its six, so `default`'s -44
-/// is a four-row list's). On a list of ours of another length,
-/// [`SkinArrows::placed`] moves the down arrow by the difference, so it
-/// keeps its place against the last row.
+/// is a four-row list's). [`SkinArrows::placed`] is where a skin made for
+/// a list of another length puts the down arrow, by the difference, so it
+/// keeps its place against the last row: the editor's picture draws a list
+/// of ours so, and a skin of ours has those offsets
+/// ([`crate::ui_kit::skin`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SkinArrows {
     /// The skin index (`wigl +0x138`).
@@ -698,105 +700,6 @@ impl SkinArrows {
     pub fn for_rows(&self, rows: usize) -> ScrollArrows {
         let rows = i32::try_from(rows).unwrap_or(i32::MAX / 64);
         self.placed(rows * i32::from(self.item_height))
-    }
-}
-
-/// Where a registered class's arrows go: its own, or its skin's moved to
-/// its length.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ArrowPlace {
-    Fixed(ScrollArrows),
-    Skin(SkinArrows),
-}
-
-impl ArrowPlace {
-    /// The offsets for a list rectangle `height` units tall.
-    pub fn at(&self, height: i32) -> ScrollArrows {
-        match self {
-            ArrowPlace::Fixed(a) => *a,
-            ArrowPlace::Skin(s) => s.placed(height),
-        }
-    }
-}
-
-/// The two calls to UI_QUAD_TO_SCREEN in the stock list draw (0x24bda2).
-const SCROLL_UP_RETURN: u32 = 0x0024_beeb;
-const SCROLL_DOWN_RETURN: u32 = 0x0024_bfed;
-
-fn place_scroll_arrow(
-    m: &mut dyn GuestMemory,
-    cpu: &runtime::CpuAbi,
-    arrows_for: impl FnOnce(u32) -> Option<ArrowPlace>,
-) -> Result<(), MemFault> {
-    let up = match m.u32(cpu.esp)? {
-        SCROLL_UP_RETURN => true,
-        SCROLL_DOWN_RETURN => false,
-        _ => return Ok(()),
-    };
-    // The caller saved the list at EBP-0xc and its animated rectangle at
-    // EBP-0x24. List layout (`0x24bc12`) stores the rows' bottom, then the
-    // anchor's left and upper edges (rectangle words 0, 1 and 2).
-    let list = m.u32(cpu.ebp.wrapping_sub(0xc))?;
-    let Some(place) = arrows_for(m.u32(list)?) else {
-        return Ok(());
-    };
-    let word = |offset| m.u16(cpu.ebp.wrapping_sub(offset)).map(|v| f32::from(v as i16));
-    let height = (word(0x20)? - word(0x24)?) as i32;
-    let arrows = place.at(height);
-    let [dx, dy] = if up { arrows.up } else { arrows.down };
-    // Keep the viewport adjustment the drawer made for split screen
-    // (0x2363d4 writes X at EBP-8 and Y at EBP-4).
-    let x = word(0x22)? + f32::from(dx) + word(8)?;
-    let y = word(0x20)? + f32::from(dy) + word(4)?;
-    let quad = cpu.esi;
-    let read = |offset| m.u32(quad.wrapping_add(offset)).map(f32::from_bits);
-    // The transform's float quad is left, right, top, bottom.
-    let width = read(4)? - read(0)?;
-    let height = read(8)? - read(12)?;
-    let mut bytes = [0; 16];
-    for (dst, value) in bytes.chunks_exact_mut(4).zip([x, x + width, y, y - height]) {
-        dst.copy_from_slice(&value.to_le_bytes());
-    }
-    m.write(quad, &bytes)
-}
-
-pub struct ScrollArrowLayout;
-
-impl hooks::Feature for ScrollArrowLayout {
-    fn manifest(&self) -> hooks::Manifest {
-        hooks::Manifest::new("list-scroll-arrows", "Position scroll arrows on moved lists")
-            .doc("docs/formats/ui.md")
-    }
-
-    fn build(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {
-        b.snapshot(hooks::SnapshotPolicy::Stateless);
-        b.raw().before(&points::UI_QUAD_TO_SCREEN, "place scroll arrows", |c| {
-            let mut mem = c.ctx.runtime().memory();
-            place_scroll_arrow(&mut *mem, c.cpu, |vtable| {
-                LAYOUTS
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .iter()
-                    .find(|layout| layout.list_vtable == vtable)
-                    .and_then(RegisteredLayout::arrows)
-            })
-            .map_err(|m| runtime::GuestFault {
-                addr: m.addr,
-                len: m.len as usize,
-                access: if m.write {
-                    runtime::guest::Access::Write
-                } else {
-                    runtime::guest::Access::Read
-                },
-                reason: runtime::guest::FaultReason::Unmapped,
-            })?;
-            Ok(hooks::Flow::Continue)
-        })
-        // It reads the layouts fixed when the lists are set up and edits
-        // only the caller's stack frame and the quad it is about to
-        // transform.
-        .context_only();
-        Ok(())
     }
 }
 
@@ -1094,42 +997,11 @@ const SCREEN_ID_OFFSET: u32 = 0x70;
 struct RegisteredLayout {
     screen: &'static str,
     screen_vtable: u32,
-    list_vtable: u32,
     list: Option<ListLayout>,
     style: TransitionStyle,
-    scroll_arrows: Option<ScrollArrows>,
-}
-
-impl RegisteredLayout {
-    /// Where the class's arrows go: its own ([`ListClass::scroll_arrows`]),
-    /// else, for a moved list on a skin of [`SKIN_ARROWS`], the skin's
-    /// moved to the list's length. A list left where its tag has it keeps
-    /// the game's.
-    fn arrows(&self) -> Option<ArrowPlace> {
-        self.scroll_arrows.map(ArrowPlace::Fixed).or_else(|| {
-            self.list
-                .and_then(|l| SkinArrows::of(l.skin))
-                .map(ArrowPlace::Skin)
-        })
-    }
 }
 
 static LAYOUTS: Mutex<Vec<RegisteredLayout>> = Mutex::new(Vec::new());
-
-/// Where the registered list class `vtable` puts its scroll arrows for a
-/// list rectangle `height` units tall: what the `list-scroll-arrows` hook
-/// moves the game's quads by, for the native menus to place the same
-/// (`render_bridge::native_hud::Host::ui_list_arrows`). `None` for a
-/// class not registered or one that keeps the game's placement.
-pub fn arrows_at(vtable: u32, height: i32) -> Option<ScrollArrows> {
-    LAYOUTS
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .iter()
-        .find(|layout| layout.list_vtable == vtable)
-        .and_then(RegisteredLayout::arrows)
-        .map(|place| place.at(height))
-}
 
 /// The kit screen using this layout vtable, for menu inspection.
 pub fn layout_screen(vtable: u32) -> Option<&'static str> {
@@ -1664,7 +1536,6 @@ pub struct ListClass {
     frame: Option<PictureSpec>,
     layout: Option<ListLayout>,
     animation: TransitionStyle,
-    scroll_arrows: Option<ScrollArrows>,
     action: Option<Action>,
     buttons: Option<Buttons>,
     sideways: bool,
@@ -1699,7 +1570,6 @@ impl ListClass {
             frame: None,
             layout: None,
             animation: TransitionStyle::default(),
-            scroll_arrows: None,
             action: None,
             buttons: None,
             sideways: false,
@@ -1769,12 +1639,6 @@ impl ListClass {
     /// description shows one.
     pub fn frame(mut self, spec: PictureSpec) -> Self {
         self.frame = Some(spec);
-        self
-    }
-    /// Place the stock scroll arrows at these offsets. The list skin
-    /// still supplies their bitmaps and the engine decides when to show them.
-    pub fn scroll_arrows(mut self, arrows: ScrollArrows) -> Self {
-        self.scroll_arrows = Some(arrows);
         self
     }
     /// With art and texts of its own that belong to no row: retail
@@ -3205,10 +3069,8 @@ impl hooks::Feature for ListClass {
                 layouts.push(RegisteredLayout {
                     screen: self.screen,
                     screen_vtable: e.screen_vtable,
-                    list_vtable: e.list_vtable,
                     list: layout,
                     style: animation,
-                    scroll_arrows: self.scroll_arrows,
                 });
             }
         }
@@ -3407,102 +3269,6 @@ mod tests {
         }
         g.map(TABLES, 0x1000).map(STACK - 0x800, 0x1000);
         g
-    }
-
-    #[test]
-    fn scroll_arrows_clear_the_level_select_bracket() {
-        use crate::skulls_menu::{FRAME, FRAME_SIZE, LIST_LAYOUT, PICTURE_BOX, SCROLL_ARROWS};
-
-        let mut g = guest();
-        let frame = STACK + 0x80;
-        let quad = frame - 0x34;
-        let vt = entries().list_vtable;
-        let [anchor_x, anchor_y] = LIST_LAYOUT.anchor;
-        g.put_u32(TABLES, vt)
-            .put_u32(frame - 0xc, TABLES)
-            .put_u16(frame - 0x22, anchor_x as u16)
-            .put_u16(frame - 0x20, anchor_y as u16);
-        let cpu = runtime::CpuAbi {
-            esp: STACK,
-            ebp: frame,
-            esi: quad,
-            ..Default::default()
-        };
-        let frame_right = f32::from(FRAME.at[0]) + f32::from(FRAME_SIZE[0]);
-        let picture_left = f32::from(PICTURE_BOX[1]);
-        let read_quad = |g: &FakeGuest| {
-            [0, 4, 8, 12].map(|offset| f32::from_bits(g.u32(quad + offset).unwrap()))
-        };
-        let arrows_for = |vtable| (vtable == vt).then_some(ArrowPlace::Fixed(SCROLL_ARROWS));
-        for (return_pc, top, expected) in [
-            (SCROLL_UP_RETURN, 154.0_f32, [9.0, 36.0, 176.0, 159.0]),
-            (SCROLL_DOWN_RETURN, 86.0, [9.0, 36.0, -142.0, -159.0]),
-        ] {
-            g.put_u32(STACK, return_pc);
-            let stock = [-245.0_f32, -218.0, top, top - 17.0];
-            for (offset, value) in [0, 4, 8, 12].into_iter().zip(stock) {
-                g.put_u32(quad + offset, value.to_bits());
-            }
-            g.put_u32(TABLES, CONTROLS_LIST_VTABLE.base);
-            place_scroll_arrow(&mut g, &cpu, arrows_for).unwrap();
-            assert_eq!(read_quad(&g), stock, "a different list class");
-            g.put_u32(TABLES, vt);
-            place_scroll_arrow(&mut g, &cpu, arrows_for).unwrap();
-            let placed = read_quad(&g);
-            assert_eq!(placed, expected);
-            assert!(frame_right < placed[0] && placed[1] < picture_left);
-        }
-
-        g.put_u16(frame - 8, 20).put_u16(frame - 4, (-16i16) as u16);
-        place_scroll_arrow(&mut g, &cpu, arrows_for).unwrap();
-        assert_eq!(read_quad(&g), [29.0, 56.0, -158.0, -175.0]);
-
-        g.put_u32(STACK, 0x1234).put_u16(frame - 8, 0);
-        place_scroll_arrow(&mut g, &cpu, arrows_for).unwrap();
-        assert_eq!(read_quad(&g), [29.0, 56.0, -158.0, -175.0], "another draw");
-    }
-
-    /// The list draw's down arrow on a moved list of a skin of ours: the
-    /// skin's own place on a list of the skin's length, beside the last
-    /// row on a shorter or longer one; the up arrow stays the skin's.
-    #[test]
-    fn a_moved_lists_down_arrow_keeps_its_place_by_the_last_row() {
-        let mut g = guest();
-        let frame = STACK + 0x80;
-        let quad = frame - 0x34;
-        let vt = 0x0077_0070;
-        let skin = SkinArrows::of(0).unwrap();
-        let place = |vtable| (vtable == vt).then_some(ArrowPlace::Skin(skin));
-        let [left, top] = [-235_i16, 30];
-        g.put_u32(TABLES, vt)
-            .put_u32(frame - 0xc, TABLES)
-            .put_u16(frame - 0x22, left as u16)
-            .put_u16(frame - 0x20, top as u16);
-        let cpu = runtime::CpuAbi {
-            esp: STACK,
-            ebp: frame,
-            esi: quad,
-            ..Default::default()
-        };
-        let draw = |g: &mut FakeGuest, pc: u32, rows: i16| {
-            g.put_u32(STACK, pc)
-                .put_u16(frame - 0x24, (top - rows * 22) as u16);
-            for (offset, value) in [0, 4, 8, 12].into_iter().zip([0.0_f32, 27.0, 17.0, 0.0]) {
-                g.put_u32(quad + offset, value.to_bits());
-            }
-            place_scroll_arrow(g, &cpu, place).unwrap();
-            [0, 4, 8, 12].map(|o| f32::from_bits(g.u32(quad + o).unwrap()))
-        };
-        // The skin's own four rows: where the skin puts both.
-        assert_eq!(draw(&mut g, SCROLL_UP_RETURN, 4), [-265.0, -238.0, 54.0, 37.0]);
-        assert_eq!(draw(&mut g, SCROLL_DOWN_RETURN, 4), [-265.0, -238.0, -14.0, -31.0]);
-        // Two rows: the down arrow by the second row (its top at that
-        // row's top, the anchor), not two rows below the list.
-        assert_eq!(draw(&mut g, SCROLL_DOWN_RETURN, 2), [-265.0, -238.0, 30.0, 13.0]);
-        assert_eq!(draw(&mut g, SCROLL_UP_RETURN, 2), [-265.0, -238.0, 54.0, 37.0]);
-        // Thirteen rows: by the thirteenth.
-        let down = draw(&mut g, SCROLL_DOWN_RETURN, 13);
-        assert_eq!(down[2], f32::from(top - 11 * 22));
     }
 
     #[test]
@@ -5575,10 +5341,8 @@ mod tests {
         LAYOUTS.lock().unwrap().push(RegisteredLayout {
             screen: "test",
             screen_vtable: TABLES,
-            list_vtable: entries().list_vtable,
             list: Some(LAYOUT),
             style: TransitionStyle::Default,
-            scroll_arrows: None,
         });
         assert!(has_layout(TABLES));
         assert_eq!(served_tag(&mut g, THEIRS, retail), Ok(None));
@@ -5609,10 +5373,8 @@ mod tests {
         LAYOUTS.lock().unwrap().push(RegisteredLayout {
             screen: "test.moved",
             screen_vtable: VTABLE,
-            list_vtable: entries().list_vtable,
             list: Some(LAYOUT),
             style: TransitionStyle::Default,
-            scroll_arrows: None,
         });
         let at = VTABLE + TAG_COPY;
         let list = at + SCREEN_ROOT_SIZE + PANE_SIZE;
