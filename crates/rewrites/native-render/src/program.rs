@@ -1003,9 +1003,9 @@ fn translate_program(
 }
 
 /// The layer-1 vertex program can forward an unstreamed immediate register
-/// to oD0 even when the pixel program only samples textures. For ordinary
-/// projected fetches the texture units read oT, and only a combiner can
-/// consume diffuse. A missing input reaching any other output stays live.
+/// to oD0 even when the pixel program only samples textures. The texture
+/// units read oT and earlier stages, and only a combiner can consume
+/// diffuse. A missing input reaching any other output stays live.
 fn only_unused_diffuse(program: &vsh::Program, missing: u16, def: &PixelShaderDef) -> bool {
     diffuse_unread(def)
         && live_source_read(
@@ -1019,14 +1019,17 @@ fn only_unused_diffuse(program: &vsh::Program, missing: u16, def: &PixelShaderDe
 }
 
 /// Whether the pixel shader leaves the diffuse colour unread: an explicit
-/// final combiner, stages that fetch plainly or not at all, and no
-/// combiner input of `v0`.
+/// final combiner, defined texture modes and no combiner input of `v0`.
+/// No NV2A texture mode reads the diffuse interpolant: each reads its own
+/// `oT` (and, for the dot, dependent and bump modes, earlier stages'
+/// results and coordinates), as `psh::wgsl` translates them. So a cube
+/// or dot stage leaves `oD0` as unread as a plain fetch does; the sky's
+/// `transparent_generic_reflection` pass fetches a cube on stage 0
+/// (docs/graphics/native-objects.md, "The sky's vertex colours").
 fn diffuse_unread(def: &PixelShaderDef) -> bool {
     let c = def.decode();
     c.final_combiner.is_some()
-        && c.texture_modes.iter().all(|m| {
-            matches!(m, psh::TexMode::None | psh::TexMode::Project2d)
-        })
+        && c.texture_modes.iter().all(|m| !matches!(m, psh::TexMode::Reserved(_)))
         && !combiner_reads(&c, psh::Reg::V0)
 }
 
@@ -1251,9 +1254,11 @@ impl ViewInputs {
     ///   clips, from `w` (`shaders::vsh` `xvs_fixup`).
     /// - `c[5].w` 0.5, the scale that packs a unit vector into a colour.
     /// - `c[10]`, `c[11]`: the viewport scale and offset from clip x, y
-    ///   over w to guest pixels, y down.
+    ///   over w to guest pixels, y down, as the game view's
+    ///   ([`viewport_constants`] for the viewport `(0, 0, size)`: the
+    ///   depth scale, and the half pixel).
     /// - The rest 0 and not given ([`CAMERA_GIVEN`]): `c[4]`, `c[5].xyz`,
-    ///   `c[6]`, `c[7..9]`, the `w` of `c[10]` and `c[11]`, are not given
+    ///   `c[6]`, `c[7..9]`, are not given
     ///   on a camera alone; a game view gives them ([`game_view_block`])
     ///   and the fog ramps at `c[12..17]` (`0x00025a10`) from its fog
     ///   block ([`GAME_VIEW_GIVEN`]). A pass whose vertex program reads
@@ -1272,9 +1277,9 @@ impl ViewInputs {
         constants[2] = row(3);
         constants[3] = row(3);
         constants[5] = [0.0, 0.0, 0.0, 0.5];
-        let (w, h) = (size.0 as f32, size.1 as f32);
-        constants[10] = [w * 0.5, -h * 0.5, 0.0, 0.0];
-        constants[11] = [w * 0.5, h * 0.5, 0.0, 0.0];
+        let [_, _, c10, c11] = viewport_constants([0, 0, size.1 as i16, size.0 as i16]);
+        constants[10] = c10;
+        constants[11] = c11;
         let near = (camera.near / camera.far * zs).clamp(0.0, zs);
         Self {
             constants,
@@ -1288,9 +1293,8 @@ impl ViewInputs {
 
 /// The view constants' components [`ViewInputs::from_camera`] gives, as
 /// a mask per register (bit `k` component `k`, x first): all of
-/// `c[0..3]`; `c[5].w`; `c[10]` and `c[11]` but `w`. The z lanes there
-/// reach only `oPos.z`, which a W-buffered pass does not use
-/// (`shaders::vsh` `xvs_fixup`).
+/// `c[0..3]`; `c[5].w`; all of `c[10]` and `c[11]`, which are the game
+/// view's ([`viewport_constants`]).
 pub const CAMERA_GIVEN: [u8; VIEW_CONSTANTS] = {
     let mut given = [0u8; VIEW_CONSTANTS];
     given[0] = 0xf;
@@ -1298,8 +1302,8 @@ pub const CAMERA_GIVEN: [u8; VIEW_CONSTANTS] = {
     given[2] = 0xf;
     given[3] = 0xf;
     given[5] = 0b1000;
-    given[10] = 0b0111;
-    given[11] = 0b0111;
+    given[10] = 0xf;
+    given[11] = 0xf;
     given
 };
 
@@ -1327,16 +1331,14 @@ pub const GAME_VIEW_GIVEN: [u8; VIEW_CONSTANTS] = [0xf; VIEW_CONSTANTS];
 pub const SCREEN_GIVEN: [u8; VIEW_CONSTANTS] = [0; VIEW_CONSTANTS];
 
 /// What a shadow caster's program is given of the view (the lights
-/// glue's `caster_view`): the game view's, but `c[10].xy`, `c[11].xy`
-/// the map's own viewport with the `w` lanes 0. The game view's window
-/// mapping `c[8]`, `c[9]` and the `z` lanes of `c[10]`, `c[11]` are not
-/// the map's and are not given.
+/// glue's `caster_view`): the game view's, but `c[10]`, `c[11]` the
+/// map's own viewport ([`viewport_constants`], every lane). The game
+/// view's window mapping `c[8]`, `c[9]` is not the map's and is not
+/// given.
 pub const SHADOW_CASTER_GIVEN: [u8; VIEW_CONSTANTS] = {
     let mut given = GAME_VIEW_GIVEN;
     given[8] = 0;
     given[9] = 0;
-    given[10] = 0b1011;
-    given[11] = 0b1011;
     given
 };
 
@@ -3507,7 +3509,7 @@ mod tests {
             (O::c(12).swz("y"), "c[12].y"),
             (O::c(17).swz("z"), "c[17].z"),
             (O::c(5).swz("xw"), "c[5].x"),
-            (O::c(10).swz("w"), "c[10].w"),
+            (O::c(9).swz("w"), "c[9].w"),
             (O::c_rel(0).swz("x"), "c[a0.x + 0]"),
         ] {
             let why = ungiven_view_read(&reads(mov(operand)), &CAMERA_GIVEN).expect(named);
@@ -3522,6 +3524,36 @@ mod tests {
             ungiven_view_read(&reads(mov(O::c_rel(50))), &CAMERA_GIVEN),
             None
         );
+    }
+
+    /// Retail uploads no view constant before a screen-space draw (none of
+    /// `0x003f7330`'s calls in the screen, bloom, menu and HUD paths
+    /// starts below `c[18]` but the view setup's `0x000132bb`,
+    /// `0x00025c75` and the particles'), so a screen pass is given none
+    /// ([`SCREEN_GIVEN`]), and a shadow caster the game view's but
+    /// `c[8]`, `c[9]` ([`SHADOW_CASTER_GIVEN`]).
+    #[test]
+    fn screen_passes_get_no_view_registers_and_casters_the_viewport_pair() {
+        use shaders::vsh::encode::{Inst, Operand as O, program};
+        use shaders::vsh::{MacOp, OutReg};
+        let reads = |c: O| {
+            let code = program(&[
+                Inst::mac(MacOp::Mov, Some(c), None, None).to_out(false, OutReg::Pos, 0xf),
+                Inst::mac(MacOp::Mov, Some(O::v(1)), None, None).to_out(false, OutReg::T(0), 0xf),
+            ]);
+            vsh::Program::parse(&code).unwrap()
+        };
+        assert_eq!(SCREEN_GIVEN, [0; VIEW_CONSTANTS]);
+        let why = ungiven_read(&reads(O::c(0)), &SCREEN_GIVEN).expect("c[0] is not given");
+        assert!(why.contains("c[0].x"), "{why}");
+        for c in [10u8, 11] {
+            assert_eq!(SHADOW_CASTER_GIVEN[usize::from(c)], 0xf, "c[{c}] is the map's viewport");
+            assert_eq!(ungiven_read(&reads(O::c(c)), &SHADOW_CASTER_GIVEN), None);
+        }
+        for c in [8u8, 9] {
+            assert!(ungiven_read(&reads(O::c(c)), &SHADOW_CASTER_GIVEN).is_some());
+        }
+        assert_eq!(SHADOW_CASTER_GIVEN[12], 0xf, "the fog ramps are the view's");
     }
 
     /// Engine vertex shader 3 (`decal`, 01b_spacestation) reads `c[0..3]`,
@@ -3563,7 +3595,7 @@ mod tests {
         assert_eq!(ungiven_view_read(&code, &GAME_VIEW_GIVEN), None);
         assert_eq!(
             ungiven_view_read(&code, &CAMERA_GIVEN).as_deref(),
-            Some("vertex program reads c[10].w, which the view does not give")
+            Some("vertex program reads c[12].x, which the view does not give")
         );
         // A game view gives every component of the block; a relative read
         // based inside it is still named.
@@ -3675,7 +3707,18 @@ mod tests {
         assert_eq!(c[5][3], 0.5);
         assert_eq!(
             (c[10], c[11]),
-            ([320.0, -240.0, 0.0, 0.0], [320.0, 240.0, 0.0, 0.0])
+            (
+                [320.0, -240.0, 16_777_215.0, 0.0],
+                [320.5, 240.5, 0.0, 0.0]
+            ),
+            "the game view's viewport constants (viewport_constants)"
+        );
+        assert_eq!(
+            (c[10], c[11]),
+            (
+                viewport_constants([0, 0, 480, 640])[2],
+                viewport_constants([0, 0, 480, 640])[3]
+            )
         );
         // The game's epilogue: window = clip.xy / w * c[10] + c[11].
         let window = |p: [f32; 3]| {
@@ -3699,14 +3742,14 @@ mod tests {
                 "w {w} for depth {depth}"
             );
         };
-        close(window([10.0, 0.0, 0.0]), [320.0, 240.0], 10.0);
-        close(window([10.0, 0.0, 10.0]), [320.0, 0.0], 10.0);
+        close(window([10.0, 0.0, 0.0]), [320.5, 240.5], 10.0);
+        close(window([10.0, 0.0, 10.0]), [320.5, 0.5], 10.0);
         close(
             window([20.0, -20.0 * 640.0 / 480.0, 0.0]),
-            [640.0, 240.0],
+            [640.5, 240.5],
             20.0,
         );
-        close(window([5.0, 5.0 * 640.0 / 480.0, -5.0]), [0.0, 480.0], 5.0);
+        close(window([5.0, 5.0 * 640.0 / 480.0, -5.0]), [0.5, 480.5], 5.0);
         // The game's clip range and size; frame_vertex takes them as given.
         assert_eq!(v.w_clip, Some(([0.0625 / 1024.0 * zs, zs], false)));
         assert_eq!(
@@ -5211,6 +5254,60 @@ mod tests {
         def.rgb_outputs[0] = bits::outputs(bits::REG_T0, 0, 0, 0);
         pass.look.pixel_shader = def.to_bytes();
         refused(&pass, &code);
+    }
+
+    /// The sky's `transparent_generic_reflection` program blends the
+    /// unbound `v10` and `v11` into `oD0` (`r7 = v11 · r11.y`, then
+    /// `oD0 = v10 · r11.x + r7`), and its pass fetches a cube on stage 0
+    /// with a final combiner that never reads `v0`. No texture mode reads
+    /// the diffuse interpolant, so the copy is dead whatever the stages
+    /// fetch; a combiner input of `v0`, a second output or a reserved
+    /// mode keeps it live.
+    #[test]
+    fn an_unbound_colour_into_diffuse_is_dead_behind_any_defined_texture_mode() {
+        use psh::bits;
+        use vsh::encode::{Inst, Operand as O, program};
+        use vsh::{MacOp, OutReg};
+
+        let blend = [
+            Inst::mac(MacOp::Dp4, Some(O::v(0)), Some(O::c(0)), None).to_out(false, OutReg::Pos, 0xf),
+            Inst::mac(MacOp::Mul, Some(O::v(11)), Some(O::c(20)), None).to_temp(7, 0xf),
+            Inst::mac(MacOp::Mad, Some(O::v(10)), Some(O::c(21)), Some(O::r(7))).to_out(false, OutReg::D0, 0xf),
+            Inst::mac(MacOp::Mov, Some(O::v(1)), None, None).to_out(false, OutReg::T(0), 0xf),
+        ];
+        let parse = |insts: &[Inst]| vsh::Program::parse(&program(insts)).unwrap();
+        let code = parse(&blend);
+        let missing = (1 << 10) | (1 << 11);
+        // As the sky's pass: t0 a cube, t1..t3 plain fetches, the final
+        // combiner over t3 and r0.
+        let mut def = PixelShaderDef {
+            texture_modes: bits::TEX_CUBEMAP
+                | bits::TEX_PROJECT2D << 5
+                | bits::TEX_PROJECT2D << 10
+                | bits::TEX_PROJECT2D << 15,
+            final_inputs_abcd: bits::inputs(bits::REG_T3, bits::REG_T3 | bits::CHAN_ALPHA, 0, bits::REG_EF_PROD),
+            final_inputs_efg: bits::final_efg(bits::REG_R0, bits::REG_V1 | bits::CHAN_ALPHA, bits::REG_T3 | bits::CHAN_ALPHA, 0),
+            ..Default::default()
+        };
+        assert!(only_dead_outputs(&code, missing, &def), "a cube stage leaves oD0 unread");
+        assert!(only_unused_diffuse(&code, missing, &def));
+        for mode in [bits::TEX_PROJECT3D, bits::TEX_BUMPENVMAP_LUM, bits::TEX_DOT_RFLCT_SPEC, bits::TEX_DPNDNT_GB] {
+            def.texture_modes = bits::TEX_PROJECT2D | mode << 5;
+            assert!(only_dead_outputs(&code, missing, &def), "mode {mode:#x}");
+        }
+        // A reserved mode is not known to leave it unread.
+        def.texture_modes = 0x1f;
+        assert!(!only_dead_outputs(&code, missing, &def));
+        def.texture_modes = bits::TEX_CUBEMAP;
+        // The final combiner reading v0.
+        let efg = def.final_inputs_efg;
+        def.final_inputs_efg = bits::final_efg(bits::REG_R0, bits::REG_V0 | bits::CHAN_ALPHA, bits::REG_T3 | bits::CHAN_ALPHA, 0);
+        assert!(!only_dead_outputs(&code, missing, &def));
+        def.final_inputs_efg = efg;
+        // The same colour also reaching the specular output.
+        let mut both = blend.to_vec();
+        both.push(Inst::mac(MacOp::Mov, Some(O::v(10)), None, None).to_out(false, OutReg::D1, 0xf));
+        assert!(!only_dead_outputs(&parse(&both), missing, &def));
     }
 
     #[test]

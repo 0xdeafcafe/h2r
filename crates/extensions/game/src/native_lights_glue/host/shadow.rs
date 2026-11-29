@@ -257,9 +257,15 @@ pub(crate) fn map_size([w, h]: [i32; 2]) -> Option<(u32, u32)> {
 pub(crate) fn caster_view(request: &ViewInputs, (w, h): (u32, u32)) -> ViewInputs {
     let mut v = *request;
     v.guest_size = TARGET_9;
-    let (w, h) = (w as f32, h as f32);
-    v.constants[10] = [w * 0.5, -h * 0.5, 0.0, 0.0];
-    v.constants[11] = [w * 0.5, h * 0.5, 0.0, 0.0];
+    // The game view's `c[10]`, `c[11]` for the map's viewport
+    // (`program::viewport_constants`): the depth scale and the half pixel
+    // too. Layer 10 uploads no view constants of its own (`0x00031170`
+    // calls neither `0x00012fa0` nor the constant uploads), so retail's
+    // are the view's.
+    let rect = [0, 0, h as i16, w as i16];
+    let [_, _, c10, c11] = native_render::program::viewport_constants(rect);
+    v.constants[10] = c10;
+    v.constants[11] = c11;
     v.w_clip = None;
     v
 }
@@ -591,6 +597,14 @@ mod tests {
         assert_eq!(v.guest_size, TARGET_9);
         assert_eq!(v.w_clip, None);
         assert_eq!(crate::native_world_glue::view_rect(&v), (0, 0, 256, 128));
+        // As the game view's upload makes them: the depth scale, the half
+        // pixel (`program::viewport_constants`).
+        assert_eq!(v.constants[10], [128.0, -64.0, 16_777_215.0, 0.0]);
+        assert_eq!(v.constants[11], [128.5, 64.5, 0.0, 0.0]);
+        assert_eq!(
+            v.constants[8], [1.0; 4],
+            "the frame's, not given to a caster"
+        );
         assert_eq!(
             native_render::frame_graph::targets::game(9).map(|t| t.size),
             Some(TARGET_9)

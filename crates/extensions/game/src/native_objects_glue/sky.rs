@@ -41,6 +41,21 @@ pub(super) fn model_ids(opened: &Opened) -> HashSet<TagId> {
     }).collect()
 }
 
+/// The one part kind `0x0004c690` draws: transparent. It skips kinds 0, 5
+/// and 1 (`0x0004c836`..`0x0004c84e`), and each pass's strip is drawn
+/// only when `0x0013d9f0(kind)` holds (`0x0004c8c3`), which is for kinds 4
+/// and 5 alone (its table at `0x0013da18`).
+const SKY_PART_KIND: u16 = 4;
+
+/// Whether `0x0004c690` draws part `p`: a transparent part
+/// ([`SKY_PART_KIND`]) with a material (`0x0004c81e`). An empty index
+/// range draws nothing. Of those it draws the passes of the template's
+/// layer 15 only (the mask bit at `0x0004c88a`), which [`load`] reads from
+/// the material.
+fn sky_part(p: &tags::geometry::Part) -> bool {
+    p.kind == SKY_PART_KIND && p.material != u16::MAX && p.index_count != 0
+}
+
 pub(super) fn load(opened: &mut Opened, mode: TagId, device: &wgpu::Device, queue: &wgpu::Queue,
     lit: &mut Option<LitObjects>) -> Result<Vec<Section>, String> {
     let (cpu, _, geo) = load_model(opened, mode).map_err(|e| e.to_string())?;
@@ -50,7 +65,7 @@ pub(super) fn load(opened: &mut Opened, mode: TagId, device: &wgpu::Device, queu
         let geometry = &geo.sections.get(section).ok_or("sky section outside model")?.geometry;
         let mut parts = Vec::new();
         for (i, p) in geometry.parts.iter().enumerate() {
-            if !p.is_drawn() || p.kind == 1 || p.material == u16::MAX || p.index_count == 0 { continue; }
+            if !sky_part(p) { continue; }
             let shader = geo.materials.get(usize::from(p.material)).ok_or("sky part material")?.shader.id;
             if shader == TagId::NULL { continue; }
             let material = opened.lib.material(shader, None).map_err(|e| e.to_string())?;
@@ -63,7 +78,15 @@ pub(super) fn load(opened: &mut Opened, mode: TagId, device: &wgpu::Device, queu
         }
     }
     let models = lit.get_or_insert_with(|| LitObjects::new(device));
-    if !sections.is_empty() && !models.has(mode.0) {
+    if sections.is_empty() {
+        // `0x0004c690` walks the same parts and draws none of them.
+        eprintln!(
+            "native-objects: sky model {:#010x} has no part with a layer-15 pass; it draws nothing, as on the Xbox",
+            mode.0
+        );
+        return Ok(sections);
+    }
+    if !models.has(mode.0) {
         if let Some(texture) = &cpu.normalization { models.set_normalization(device, queue, texture); }
         if !models.add_model(device, queue, mode.0, cpu.lit) { return Err("sky geometry or material upload".into()); }
     }
@@ -72,8 +95,9 @@ pub(super) fn load(opened: &mut Opened, mode: TagId, device: &wgpu::Device, queu
 
 pub(super) fn draw(glue: &Glue, mem: &dyn GuestMemory, mode: TagId, inputs: frame_scene::LayerInputs, builder: &mut SceneBuilder) {
     let Some((models, _)) = glue.load(mem) else {
-        // The selected sky waits on its model: this frame is not the scene.
-        render_bridge::frame_wait::hold("sky");
+        // The selected sky without its model: the map load has it resident
+        // (`render_bridge::map_load`), so after it this stops by name;
+        // before (a load it did not wait on) the frame is held.
         let state = glue.state.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(s) = state.as_ref().filter(|s| s.generation == native_map_work::generation()) {
             if s.published.is_none() && Arc::strong_count(&s.job) == 1 {
@@ -81,11 +105,15 @@ pub(super) fn draw(glue: &Glue, mem: &dyn GuestMemory, mode: TagId, inputs: fram
             }
             s.check_held_back("sky models");
         }
-        // The loader is still running, or published since the last Swap.
+        render_bridge::map_load::not_resident("sky", format_args!("sky model {mode:?}"));
         return;
     };
     let sections = models.skies.get(&mode).unwrap_or_else(|| panic!("one_frame: sky model {mode:?}"))
         .as_ref().unwrap_or_else(|why| panic!("one_frame: sky model {mode:?}: {why}"));
+    // `0x0004c690` draws a part only when its shader's template has a
+    // layer-15 pass (the mask bit tested at `0x0004c88a`), so a sky with
+    // none draws nothing there either: the frame keeps its clear behind
+    // it. The load said so once ([`load`]).
     if sections.is_empty() { return; }
     let reader = crate::native_world_glue::ReadMemory(mem);
     let index = builder.push_layer(LayerPass {
@@ -148,5 +176,26 @@ mod tests {
         assert!(draw.w_clamp);
         let opaque = native_render::object_state::resolve(&[], &opaque_states(), None).unwrap();
         assert!(!opaque.w_clamp, "the opaque pass clips");
+    }
+
+    /// `0x0004c690` draws a sky's transparent parts alone: kinds 0, 1 and
+    /// 5 it skips, and `0x0013d9f0` refuses 2, 3 and any past 5. A part
+    /// without a material it skips too.
+    #[test]
+    fn the_sky_draws_the_parts_the_xbox_does() {
+        let part = |kind, material, index_count| tags::geometry::Part {
+            kind,
+            flags: 0,
+            material,
+            first_index: 0,
+            index_count,
+            first_subpart: 0,
+            subpart_count: 0,
+            raw: Vec::new(),
+        };
+        let walked: Vec<u16> = (0..8).filter(|&kind| sky_part(&part(kind, 0, 6))).collect();
+        assert_eq!(walked, [4]);
+        assert!(!sky_part(&part(4, u16::MAX, 6)), "no material");
+        assert!(!sky_part(&part(4, 0, 0)), "no indices");
     }
 }

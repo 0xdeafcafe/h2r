@@ -69,6 +69,86 @@ pub fn install(state: State) {
     render_bridge::native_layers::set_host(Arc::new(Glue { state }));
 }
 
+/// One object part's layer-15 pass draws, with its entry's key in the
+/// sorted list (`native_objects_glue/frame.rs`).
+pub(crate) struct SortedObject {
+    pub key: native_render::layer_sort::SortKey,
+    pub model: u32,
+    pub draws: Vec<PlannedDraw>,
+}
+
+/// One view's object entries of the sorted list, in the record walk's
+/// order: queued by the objects' producer ([`queue_transparents`]) before
+/// slot 9's layer 15, which draws them in one order with the structure's
+/// (`frame::draw`).
+pub(crate) struct ObjectTransparents {
+    /// The view in its frame (`native_world_glue::view_token`).
+    pub token: u64,
+    pub models: Option<Arc<dyn LayerModels>>,
+    /// The accumulation target's guest size, when a draw samples it.
+    pub texaccum: Option<(u32, u32)>,
+    pub entries: Vec<SortedObject>,
+}
+
+impl ObjectTransparents {
+    fn empty(token: u64) -> Self {
+        Self { token, models: None, texaccum: None, entries: Vec::new() }
+    }
+}
+
+/// The view's queued object entries, until its layer 15 takes them.
+static TRANSPARENTS: Mutex<Option<ObjectTransparents>> = Mutex::new(None);
+
+/// Queues a view's object entries for its layer 15. A view's entries
+/// that its layer 15 never took stop the frame by name.
+pub(crate) fn queue_transparents(queued: ObjectTransparents) {
+    let mut slot = TRANSPARENTS.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(left) = slot.as_ref() {
+        panic!(
+            "one_frame: view {:#x}'s {} object transparents were never drawn: its layer 15 did not run",
+            left.token,
+            left.entries.len()
+        );
+    }
+    *slot = Some(queued);
+}
+
+/// The object entries queued for the view `token`, taken by its layer 15.
+fn take_transparents(token: u64) -> Option<ObjectTransparents> {
+    match TRANSPARENTS.lock().unwrap_or_else(|e| e.into_inner()).take() {
+        Some(q) if q.token != token => {
+            panic!("one_frame: view {:#x}'s object transparents met the layer 15 of view {token:#x}", q.token)
+        }
+        queued => queued,
+    }
+}
+
+/// Pushes a view's object items of world layer `layer` (1, 7, 8 or 20,
+/// `native_objects_glue/frame.rs`) as one stage in the opaque slot, layer
+/// 1's into the accumulation target as the structure's (`frame::draw`).
+/// `texaccum`: the target's guest size, when a draw samples it.
+pub(crate) fn push_object_layer(
+    view: u8, token: u64, layer: u8, models: Arc<dyn LayerModels>, draws: Vec<(u32, PlannedDraw)>,
+    texaccum: Option<(u32, u32)>,
+) {
+    use frame_types::TargetRef;
+    let frames = frame_builder();
+    if layer == 1 {
+        frames.push(FrameOp::Bind { colour: TargetRef::Game(1), depth: TargetRef::SceneDepth });
+    }
+    frames.push(FrameOp::Stage {
+        slot: SlotAt { slot: Slot::Opaque, view },
+        stage: Box::new(LayerViewPass {
+            ready: None, objects: Some(models), texaccum, layer, runs: vec![LayerRun::Objects(draws)],
+            samples: LayerSamples::new(), fogs: HashMap::new(), stencil: gfx::state::StencilState::default(),
+            copy_at: None, camera: None, token, targets: Vec::new(), engines: Vec::new(), world_view: false,
+        }),
+    });
+    if layer == 1 {
+        frames.push(FrameOp::Bind { colour: TargetRef::SceneColour, depth: TargetRef::SceneDepth });
+    }
+}
+
 /// The display's projection factor: the lens the layer culls and the
 /// objects draw by.
 fn display_factor() -> f32 {
@@ -89,9 +169,9 @@ struct LayerViewPass {
     ready: Option<Arc<Ready>>,
     /// The object models the object runs draw from.
     objects: Option<Arc<dyn LayerModels>>,
-    /// The texture accumulation target, when an object draw samples it
-    /// (engine texture 3, bound as layer 3's objects bind it).
-    texaccum: Option<native_render::world_layers::Texaccum>,
+    /// The texture accumulation target's guest size, when an object draw
+    /// samples it (engine texture 3, bound as layer 3's objects bind it).
+    texaccum: Option<(u32, u32)>,
     layer: u8,
     /// The surrendered items' runs, in the list's order.
     runs: Vec<LayerRun>,
@@ -119,6 +199,23 @@ struct LayerViewPass {
     /// Each engine texture id the structure samples, with its index in
     /// `targets` (and so in `ExternalAttachments::sampled`).
     engines: Vec<(u8, usize)>,
+    /// A structure pass samples the view's own colour (engine texture 5):
+    /// the bound colour is copied before the structure's first run, as
+    /// the water edge blend's is.
+    world_view: bool,
+}
+
+/// The scratch textures of the view's colour copies for structure passes
+/// that sample it, kept per device.
+static WORLD_COPIES: Mutex<Option<(wgpu::Device, native_render::snapshot_gpu::ColourCopies)>> = Mutex::new(None);
+
+/// The copy of the bound colour `color` a structure pass samples.
+fn world_colour_copy(device: &wgpu::Device, color: &wgpu::TextureView) -> native_render::snapshot_gpu::ColourCopy {
+    let mut guard = WORLD_COPIES.lock().unwrap_or_else(|e| e.into_inner());
+    if guard.as_ref().is_none_or(|(d, _)| d != device) {
+        *guard = Some((device.clone(), Default::default()));
+    }
+    guard.as_mut().map(|(_, copies)| copies.take(device, color, TargetCopy::Display)).expect("world colour copies")
 }
 
 impl LayerViewPass {
@@ -147,7 +244,7 @@ impl LayerViewPass {
     /// structure target copy: it is then recorded as commands
     /// ([`LayerViewPass::encoded`]).
     fn samples_view(&self) -> bool {
-        self.accumulates() || self.copy_at.is_some() || self.object_draws().any(|d| d.view || d.scene_copy)
+        self.accumulates() || self.world_view || self.copy_at.is_some() || self.object_draws().any(|d| d.view || d.scene_copy)
     }
 
     /// Whether this is layer 1 and a draw samples the accumulation target
@@ -162,8 +259,17 @@ impl Stage for LayerViewPass {
         "layers"
     }
 
-    fn samples(&self) -> Vec<TargetRef> {
-        self.targets.clone()
+    /// The engine textures the structure's passes sample, and the
+    /// accumulation target an object draw samples in place, except in
+    /// layer 1, which draws into it and samples a copy
+    /// ([`LayerViewPass::accumulates`]); each once.
+    fn samples(&self) -> Vec<frame_types::TargetRef> {
+        let mut targets = self.targets.clone();
+        let accum = frame_types::TargetRef::Game(1);
+        if self.texaccum.is_some() && !self.accumulates() && !targets.contains(&accum) {
+            targets.push(accum);
+        }
+        targets
     }
 
     /// The layer's draws appended to the pass open on these attachments,
@@ -244,11 +350,18 @@ impl LayerViewPass {
     /// The frame graph's view of each engine texture the structure's
     /// passes sample (`LayerViewPass::engines`, in `Stage::samples`'
     /// order), by engine texture id.
-    fn sampled_views(&self, t: &ExternalAttachments) -> Result<HashMap<u8, wgpu::TextureView>, &'static str> {
-        self.engines.iter().map(|&(id, at)| {
+    fn sampled_views(
+        &self, t: &ExternalAttachments, colour: Option<&wgpu::TextureView>,
+    ) -> Result<HashMap<u8, wgpu::TextureView>, &'static str> {
+        let mut views: HashMap<u8, wgpu::TextureView> = self.engines.iter().map(|&(id, at)| {
             let level = t.sampled.get(at).and_then(Option::as_ref).ok_or("an engine texture's target is not sampled in place")?;
             Ok((id, level.view.clone()))
-        }).collect()
+        }).collect::<Result<_, &'static str>>()?;
+        if self.world_view {
+            let colour = colour.ok_or("the structure's view copy was not made")?;
+            views.insert(native_render::object_program::VIEW_TEXTURE, colour.clone());
+        }
+        Ok(views)
     }
 
     /// Whether every selected structure part binds in the world's layer set.
@@ -266,14 +379,14 @@ impl LayerViewPass {
     /// The packets of `runs`, in order: the structure's from the world's
     /// layer set, the objects' with the accumulation target's level.
     fn draws(&self, t: &ExternalAttachments, view: &ViewInputs) -> Result<ExternalDraws, &'static str> {
-        let texaccum = crate::native_objects_glue::texaccum_level(t, self.texaccum.map(|t| t.size))?;
+        let texaccum = crate::native_objects_glue::texaccum_level(t, self.texaccum)?;
         let mut out = ExternalDraws { ranges: 0, packets: Vec::new(), discards: false, writes: Vec::new() };
         // The structure runs carry the cull from one to the next
         // (`fog_gpu::RunningCull`).
         let mut cull = native_render::fog_gpu::RunningCull::layer_start();
         for run in &self.runs {
             let draws = match run {
-                LayerRun::World(selected) => self.world_run(t, view, selected, &mut cull)?,
+                LayerRun::World(selected) => self.world_run(t, view, selected, &mut cull, None)?,
                 LayerRun::Objects(draws) => self.object_run(t, view, draws, texaccum, None, None)?,
             };
             out.ranges += draws.ranges;
@@ -288,14 +401,14 @@ impl LayerViewPass {
     /// from the cull the runs before it left (`cull`).
     fn world_run(
         &self, t: &ExternalAttachments, view: &ViewInputs, selected: &[(Owner, u8)],
-        cull: &mut native_render::fog_gpu::RunningCull,
+        cull: &mut native_render::fog_gpu::RunningCull, colour: Option<&wgpu::TextureView>,
     ) -> Result<ExternalDraws, &'static str> {
         let ready = self.ready.as_ref().ok_or("world geometry unavailable")?;
         let mut guard = ready.gpu();
         let gpu = guard.as_mut().ok_or("world geometry unavailable")?;
         gpu.layer_draws_from(
             self.layer, &t.device, t.color_format, t.depth_format, t.size, selected, view,
-            &self.fogs, &self.stencil, &self.samples, &self.sampled_views(t)?, cull,
+            &self.fogs, &self.stencil, &self.samples, &self.sampled_views(t, colour)?, cull,
         )
     }
 
@@ -347,7 +460,9 @@ impl LayerViewPass {
         let mut object = 0usize;
         for run in &self.runs {
             match run {
-                LayerRun::World(parts) => units.extend(parts.iter().map(|_| (false, false))),
+                // The copy is made before the run's pass, so it is the
+                // run's first draw that starts the segment.
+                LayerRun::World(parts) => units.extend((0..parts.len()).map(|n| (self.world_view && n == 0, false))),
                 LayerRun::Objects(draws) => {
                     for (_, d) in draws {
                         units.push((d.view || (self.layer == 1 && d.texaccum), self.copy_at == Some(object)));
@@ -370,13 +485,21 @@ impl LayerViewPass {
             None => None,
         };
         let (mut copy, mut scene, mut structure) = (None, None, None);
-        if copies_colour || needs_scene || target.is_some() {
+        if copies_colour {
+            copy = Some(match self.objects.as_ref() {
+                Some(models) => {
+                    let mut lit = models.lit().lock().unwrap_or_else(|e| e.into_inner());
+                    let lit = lit.as_mut().ok_or("layer object geometry unavailable")?;
+                    let c = lit.view_copy(&t.device, &t.color, TargetCopy::Display);
+                    native_render::snapshot_gpu::ColourCopy { from: c.from, to: c.to, view: c.view, extent: c.extent }
+                }
+                None => world_colour_copy(&t.device, &t.color),
+            });
+        }
+        if needs_scene || target.is_some() {
             let models = self.objects.as_ref().ok_or("layer object geometry unavailable")?;
             let mut lit = models.lit().lock().unwrap_or_else(|e| e.into_inner());
             let lit = lit.as_mut().ok_or("layer object geometry unavailable")?;
-            if copies_colour {
-                copy = Some(lit.view_copy(&t.device, &t.color, TargetCopy::Display));
-            }
             // Once for the handler's call: its layers 18 and 21 draw from
             // one downsample, made before they draw.
             if needs_scene {
@@ -388,10 +511,10 @@ impl LayerViewPass {
         }
         let texaccum = match (&copy, self.accumulates()) {
             (Some(c), true) => {
-                let target = self.texaccum.ok_or("texture accumulation target unavailable")?;
-                Some(Texaccum { view: &c.view, guest_size: target.size })
+                let guest_size = self.texaccum.ok_or("texture accumulation target unavailable")?;
+                Some(Texaccum { view: &c.view, guest_size })
             }
-            _ => crate::native_objects_glue::texaccum_level(t, self.texaccum.map(|t| t.size))?,
+            _ => crate::native_objects_glue::texaccum_level(t, self.texaccum)?,
         };
         let view_copy = copy.as_ref().filter(|_| self.object_draws().any(|d| d.view))
             .map(|c| Texaccum { view: &c.view, guest_size: view.guest_size });
@@ -409,7 +532,8 @@ impl LayerViewPass {
             let gpu = guard.as_mut().ok_or("world geometry unavailable")?;
             let (world, dispatch) = gpu.culled_layer_draws(
                 self.layer, &t.uploads, &t.device, &t.queue, t.color_format, t.depth_format, t.size, &world_runs, view,
-                &self.fogs, &self.stencil, &self.samples, &lens, occlusion, &self.sampled_views(t)?,
+                &self.fogs, &self.stencil, &self.samples, &lens, occlusion,
+                &self.sampled_views(t, copy.as_ref().map(|c| &c.view))?,
             )?;
             (Some(world.into_iter()), Some(dispatch))
         } else {
@@ -443,7 +567,7 @@ impl LayerViewPass {
                         }
                         match culled.as_mut() {
                             Some(world) => world.next().ok_or("a structure run drew nothing")?,
-                            None => self.world_run(t, view, parts, &mut cull)?,
+                            None => self.world_run(t, view, parts, &mut cull, copy.as_ref().map(|c| &c.view))?,
                         }
                     }
                     LayerRun::Objects(draws) => {
@@ -501,7 +625,8 @@ impl LayerViewPass {
 
 #[cfg(test)]
 mod accumulation_tests {
-    use super::{Segment, layer_segments};
+    use super::{HashMap, LayerRun, LayerSamples, LayerViewPass, Segment, TargetRef, layer_segments};
+    use native_render::stage::Stage;
 
     /// Each draw sampling the accumulation target starts a segment with a
     /// copy of the bound colour, so it reads every draw before it; the
@@ -519,5 +644,28 @@ mod accumulation_tests {
         let got = layer_segments([(false, false), (false, true), (false, false), (true, false)]);
         assert_eq!(got, [seg(false, false, 0..1), seg(false, true, 1..3), seg(true, false, 3..4)]);
         assert_eq!(layer_segments([(true, true)]), [seg(true, true, 0..1)]);
+    }
+
+    fn pass(layer: u8, texaccum: bool, targets: Vec<TargetRef>) -> LayerViewPass {
+        LayerViewPass {
+            ready: None, objects: None, texaccum: texaccum.then_some((1, 1)), layer, runs: Vec::new(),
+            samples: LayerSamples::new(), fogs: HashMap::new(), stencil: gfx::state::StencilState::default(),
+            copy_at: None, camera: None, token: 0, targets, engines: Vec::new(), world_view: false,
+        }
+    }
+
+    /// Beaver Creek's layer 15 sorts objects with the structure and samples
+    /// engine texture 20's target: its pass names that target and, for the
+    /// objects' accumulation draws, target 1, each once.
+    #[test]
+    fn a_layer_15_pass_with_objects_samples_the_engine_target_and_the_accumulation_target() {
+        let refraction = TargetRef::Game(5);
+        let mut p = pass(15, true, vec![refraction]);
+        p.runs = vec![LayerRun::World(Vec::new()), LayerRun::Objects(Vec::new())];
+        assert_eq!(p.samples(), [refraction, TargetRef::Game(1)]);
+        // An engine target that is already the accumulation target is not repeated.
+        assert_eq!(pass(15, true, vec![TargetRef::Game(1)]).samples(), [TargetRef::Game(1)]);
+        // Without an accumulating draw, only the engine targets.
+        assert_eq!(pass(15, false, vec![refraction]).samples(), [refraction]);
     }
 }
