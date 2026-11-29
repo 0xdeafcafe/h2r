@@ -295,7 +295,7 @@ pub trait UiText {
         rect: [f32; 4],
         justify: Justify,
     ) -> Option<Vec<OverlayGlyph>> {
-        if text.iter().any(|unit| BUTTON_GLYPHS.contains(unit)) {
+        if text.iter().any(|unit| BUTTON_GLYPHS.contains(unit) || ICON_GLYPHS.contains(unit)) {
             return None;
         }
         self.shape(font, text, rect, justify)
@@ -342,6 +342,14 @@ pub trait UiText {
 /// string draw's table (`0x00470204`) with no handler, to `0xe12b`, and
 /// the two sticks' three frames a control's handler writes (`0x0022e1ed`).
 pub const BUTTON_GLYPHS: std::ops::RangeInclusive<u16> = 0xe100..=0xe131;
+
+/// The fonts' other pictures below the buttons, plain characters of the
+/// font with no handler in the string draw's table (`0x00470204`): the
+/// emoticons and symbols (`0xe000` to `0xe008`), the colour swatches the
+/// Choose Color rows start with (`0xe010` to `0xe027`) and the medals
+/// (`0xe033` to `0xe099`). They are laid out as any character is, each
+/// with its own record (docs/input/button-icons.md).
+pub const ICON_GLYPHS: std::ops::RangeInclusive<u16> = 0xe000..=0xe099;
 
 /// No fonts: no text is listed.
 pub struct NoText;

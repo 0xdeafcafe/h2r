@@ -118,6 +118,19 @@ const EXTRA_SIZE: u32 = 0x1000;
 /// slot per open screen (`video_screen::settings_extra_items`).
 const SETTINGS_EXTRA_BASE: u32 = 0xa2f3_0000;
 const SETTINGS_EXTRA_SIZE: u32 = 0x1000;
+/// The game type list's (Select Game, screens 60 and 207) added item
+/// widgets, one slot per open screen: the list handler (vtable
+/// `0x45cad8`, constructor `0x2c55f8`) embeds nine, and the retail edit
+/// `game_engine_category_listing*.yaml` lays out ten rows for the
+/// retail seven, Party Games, Firefight and Siege.
+const GAME_TYPE_EXTRA_BASE: u32 = 0xa2f5_0000;
+const GAME_TYPE_EXTRA_SIZE: u32 = 0x1000;
+/// The game type list handler's vtable.
+const GAME_TYPE_VTABLE: u32 = 0x0045_cad8;
+/// Item widgets the game type list handler embeds (`0x2c55f8`: `push 9`).
+const GAME_TYPE_EMBEDDED: u32 = 9;
+/// Rows its retail edit lays out (`content/ui/retail-edits/`).
+const GAME_TYPE_ROWS: u32 = 10;
 
 pub const ADDED: [Layout; 3] = [Layout::BumperJumper, Layout::Recon, Layout::WalkieTalkie];
 
@@ -450,8 +463,10 @@ static ALLOC: AtomicU32 = AtomicU32::new(0);
 /// (`community_variants`' hook on `0x1a0180`). That lookup returns before
 /// the locale source is asked when the screen's string list is absent, so a
 /// screen on such a tag drew empty rows and an empty title; answering our
-/// ids there needs no list. The Resolution value's text changes in guest
-/// memory (`Model::resolution_write`), so it is left to the locale source.
+/// ids there needs no list. The Resolution value's text changes, so it is
+/// not in this table: [`served_text`] asks the model for its current label
+/// ([`LIVE_MODEL`]). Left to the locale source it drew empty on the pages,
+/// as every other id did before this table.
 static SERVED_TEXTS: std::sync::OnceLock<std::collections::HashMap<u32, String>> =
     std::sync::OnceLock::new();
 
@@ -460,8 +475,19 @@ pub fn served_text(id: u32) -> Option<String> {
     if !is_ours(id) {
         return None;
     }
-    SERVED_TEXTS.get()?.get(&id).cloned()
+    if let Some(text) = SERVED_TEXTS.get().and_then(|t| t.get(&id)) {
+        return Some(text.clone());
+    }
+    LIVE_MODEL
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .and_then(|model| model.live_text(id))
 }
+
+/// The model whose text changes while a screen is open (the Resolution
+/// value): [`served_text`] asks it for those ids.
+static LIVE_MODEL: std::sync::Mutex<Option<Arc<Model>>> = std::sync::Mutex::new(None);
 
 static STRING_ADDRS: std::sync::OnceLock<Vec<(u32, u32)>> = std::sync::OnceLock::new();
 
@@ -743,6 +769,7 @@ pub fn install(
         if settings_items > 0 {
             mem.map_zeroed(SETTINGS_EXTRA_BASE, SETTINGS_EXTRA_SIZE, Permissions::RW)?;
         }
+        mem.map_zeroed(GAME_TYPE_EXTRA_BASE, GAME_TYPE_EXTRA_SIZE, Permissions::RW)?;
         let mut served = served_strings(with_speaker, with_lightbar);
         served.extend(model.strings().iter().map(|(i, t)| (*i, t.as_str())));
         served.extend(crate::pause_menu::TEXTS.iter().copied());
@@ -791,6 +818,7 @@ pub fn install(
         }
         ALLOC.store(alloc, Ordering::SeqCst);
         model.bind_resolution_slot(&addrs);
+        *LIVE_MODEL.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::clone(&model));
         let _ = STRING_ADDRS.set(addrs);
     }
     let mut shadow = SHADOW_BASE;
@@ -1262,6 +1290,7 @@ pub fn install(
             let live_slots = Arc::new(std::sync::Mutex::new((Vec::new(), 0u32)));
             let theater_slots = Arc::new(std::sync::Mutex::new((Vec::new(), 0u32)));
             let settings_slots = Arc::new(std::sync::Mutex::new((Vec::new(), 0u32)));
+            let game_type_slots = Arc::new(std::sync::Mutex::new((Vec::new(), 0u32)));
             d.register_override(speaker_row::ADD_ITEMS, "speaker:add-items", move |cpu, ctx, _| {
                 announce(&seen, "speaker row: add items");
                 let handler = cpu.ecx;
@@ -1269,6 +1298,7 @@ pub fn install(
                 let live_slots = Arc::clone(&live_slots);
                 let theater_slots = Arc::clone(&theater_slots);
                 let settings_slots = Arc::clone(&settings_slots);
+                let game_type_slots = Arc::clone(&game_type_slots);
                 let rt = Arc::clone(ctx.runtime());
                 let mut mem = rt.memory();
                 let ret_pc = mem.u32(cpu.esp)?;
@@ -1301,6 +1331,23 @@ pub fn install(
                             )
                         };
                         (0..settings_items).map(|i| slot + i * speaker_row::ITEM_SIZE).collect()
+                    } else if vtable == GAME_TYPE_VTABLE {
+                        // Select Game's tenth row: the list lays out ten, the
+                        // handler embeds nine.
+                        let n = GAME_TYPE_ROWS - GAME_TYPE_EMBEDDED;
+                        let slot = {
+                            let mut g = game_type_slots.lock().unwrap_or_else(|e| e.into_inner());
+                            let (table, next) = &mut *g;
+                            speaker_row::extra_slot(
+                                table,
+                                next,
+                                handler,
+                                GAME_TYPE_EXTRA_BASE,
+                                GAME_TYPE_EXTRA_SIZE,
+                                n,
+                            )
+                        };
+                        (0..n).map(|i| slot + i * speaker_row::ITEM_SIZE).collect()
                     } else if menu_rows.any() && vtable == theater_menu::VTABLE {
                         let mut g = theater_slots.lock().unwrap_or_else(|e| e.into_inner());
                         let (table, next) = &mut *g;
