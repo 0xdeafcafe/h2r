@@ -29,9 +29,11 @@
 //! ([`crate::sim_damage_leaves::info_of`]).
 
 use guest_layout::entry::Regs;
+use sim_objects::damage::{apply, notice, report_build, scale, weight};
 use sim_objects::damage::instance::{self, FRAME_BYTES, InstanceArgs, InstanceHost, InstanceLimits, InstanceTuning};
 
 use super::*;
+use super::callees::Rt;
 
 const SCALE: u32 = 0x000d_9b60;
 const END_MARKER: u32 = 0x0015_cd90;
@@ -46,19 +48,10 @@ const BODY_DAMAGE: u32 = 0x000d_8cb0;
 const BUILD_REPORT: u32 = 0x000d_9490;
 const APPLY_REPORT: u32 = 0x000d_9640;
 
-/// The callees, for the lift's keep list.
-pub(super) const CALLS: &[u32] = &[
-    SCALE,
-    END_MARKER,
-    TEAM_TEST,
-    CONTACT_TEST,
-    CHAIN_WEIGHT,
-    SHIELD_DAMAGE,
-    NOTICE,
-    APPLY,
-    BODY_DAMAGE,
-    BUILD_REPORT,
-];
+/// The callees that stay guest code, for the lift's keep list. `d9b60`,
+/// `dc230`, `db210`, `d82e0` and `d9490` run as Rust ([`super::callees`]);
+/// their guest calls are made only by [`entry_guest`], the differential's.
+pub(super) const CALLS: &[u32] = &[END_MARKER, TEAM_TEST, CONTACT_TEST, SHIELD_DAMAGE, BODY_DAMAGE];
 
 /// Retail's frame below the entry's `ESP` (`sub esp, f4` and four pushes)
 /// and where its pieces lie in it.
@@ -70,9 +63,29 @@ const REPORT: u32 = 0xb0;
 struct InstanceCalls {
     cx: Cx,
     scratch: Scratch,
+    /// Whether the five callees that have Rust kernels run as them; the
+    /// differential's entry calls the guest bodies instead, so the kernel is
+    /// compared against the lifted original with its callees stubbed.
+    direct: bool,
 }
 
+/// The top of a nested kernel's frame below the instance's: the argument
+/// words and the return address.
+const NESTED_TOP: u32 = 0x20;
+/// The small kernels' frame below that.
+const NESTED_SMALL: u32 = 0x40;
+
 impl InstanceCalls {
+    /// The host the nested kernels run on, below this frame.
+    fn rt(&self) -> Rt {
+        Rt::new(&self.cx, self.scratch.base.wrapping_sub(NESTED_TOP + NESTED_SMALL))
+    }
+
+    /// The top of a nested kernel's frame, `ESP` as its entry would see it.
+    fn nested_top(&self) -> u32 {
+        self.scratch.base.wrapping_sub(NESTED_TOP)
+    }
+
     async fn go(&mut self, what: &str, c: GuestCall) -> Regs {
         call(&self.cx, what, self.scratch.below(c)).await
     }
@@ -142,6 +155,15 @@ impl InstanceHost for InstanceCalls {
     async fn scale(&mut self, record: u32, damage: u32, object: Datum) -> (f32, bool) {
         let byte = self.scratch.at(BYTE);
         self.write_u8(byte, 0);
+        if self.direct {
+            let mut rt = self.rt();
+            let amount = self.nested_top().wrapping_sub(callees::AMOUNT);
+            let s = scale::scale(&mut rt, amount, record, damage, object).await;
+            if s.flag {
+                self.write_u8(byte, 1);
+            }
+            return (s.value, s.flag);
+        }
         let c = GuestCall::new(SCALE).eax(record).ecx(damage).ebx(object.raw()).args([byte]);
         let r = self.go("damage instance scale d9b60", c).await;
         (low_f32(&r), self.read_u8(byte) != 0)
@@ -163,6 +185,9 @@ impl InstanceHost for InstanceCalls {
     }
 
     async fn chain_weight(&mut self, object: Datum, next: Datum, record: u32) -> f32 {
+        if self.direct {
+            return weight::chain_weight(&mut self.rt(), object, next, record);
+        }
         let c = GuestCall::new(CHAIN_WEIGHT).eax(object.raw()).ecx(next.raw()).edx(record);
         low_f32(&self.go("damage instance weight dc230", c).await)
     }
@@ -183,11 +208,21 @@ impl InstanceHost for InstanceCalls {
     }
 
     async fn notice(&mut self, record: u32, object: Datum) {
+        if self.direct {
+            let f = self.nested_top().wrapping_sub(notice::FRAME_BYTES);
+            notice::notice(&mut self.rt(), f, record, object).await;
+            return;
+        }
         self.go("damage instance notice db210", GuestCall::new(NOTICE).args([record, object.raw()])).await;
     }
 
     async fn apply(&mut self, record: u32, scale: f32, object: Datum) {
         let frame = self.frame();
+        if self.direct {
+            let f = self.nested_top().wrapping_sub(apply::FRAME_BYTES);
+            apply::apply(&mut self.rt(), f, record, scale.to_bits(), object, frame).await;
+            return;
+        }
         let c = GuestCall::new(APPLY).args([record, scale.to_bits(), object.raw(), frame]);
         self.go("damage instance apply d82e0", c).await;
     }
@@ -208,6 +243,10 @@ impl InstanceHost for InstanceCalls {
 
     async fn build_report(&mut self, record: u32, object: Datum) {
         let (report, frame) = (self.report(), self.frame());
+        if self.direct {
+            report_build::build_report(&mut self.rt(), report, frame, record, object).await;
+            return;
+        }
         let c = GuestCall::new(BUILD_REPORT).eax(report).edi(frame).esi(record).args([object.raw()]);
         self.go("damage instance report d9490", c).await;
     }
@@ -225,12 +264,23 @@ impl InstanceHost for InstanceCalls {
 /// `d7b80 (record: stack 0, object: stack 1, node, part, marker, extra:
 /// stack 2 to 5)`; `ret 18h`.
 pub(super) async fn entry(cx: Cx) -> EntryResult {
+    entry_with(cx, true).await
+}
+
+/// [`entry`] with the five Rust callees' guest bodies called, for the
+/// differential.
+#[cfg(test)]
+pub(super) async fn entry_guest(cx: Cx) -> EntryResult {
+    entry_with(cx, false).await
+}
+
+async fn entry_with(cx: Cx, direct: bool) -> EntryResult {
     let (record, object) = (cx.arg(0)?, cx.arg(1)?);
     let args = InstanceArgs { node: cx.arg(2)?, part: cx.arg(3)?, marker: cx.arg(4)?, extra: cx.arg(5)? };
     let esp = cx.entry().esp;
     let scratch = Scratch { base: esp.wrapping_sub(INSTANCE_FRAME), bytes: INSTANCE_FRAME };
     debug_assert!(FRAME + FRAME_BYTES as u32 <= REPORT);
-    let mut host = InstanceCalls { cx: cx.clone(), scratch };
+    let mut host = InstanceCalls { cx: cx.clone(), scratch, direct };
     instance::instance(&mut host, &InstanceTuning::RETAIL, &InstanceLimits::RETAIL, record, Datum(object), args).await;
     Ok(Ret::new(0, 24))
 }

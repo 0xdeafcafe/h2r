@@ -94,8 +94,13 @@ const ATTACH_WORD: u32 = 0xd4;
 const CHILD_WORD: u32 = 0x1fc;
 
 /// The points whose lifted bodies these replace.
-pub const REPLACED: [&points::Point; 8] = [
+pub const REPLACED: [&points::Point; 13] = [
     &points::DAMAGE_INSTANCE,
+    &points::DAMAGE_SCALE,
+    &points::DAMAGE_CHAIN_WEIGHT,
+    &points::DAMAGE_REPORT_BUILD,
+    &points::DAMAGE_SECTION_PASS,
+    &points::DAMAGE_NOTICE,
     &points::DAMAGE_REPORT,
     &points::DAMAGE_DEPLETE,
     &points::DAMAGE_AREA_APPLY,
@@ -131,6 +136,8 @@ pub const AREA_CALLS: &[u32] = area::CALLS;
 pub const REPORT_CALLS: &[u32] = report::CALLS;
 /// The damage instance's callees.
 pub const INSTANCE_CALLS: &[u32] = instance::CALLS;
+/// The instance's callees that run as Rust, and what they call.
+pub const CALLEE_CALLS: &[u32] = callees::CALLS;
 
 fn fault<T>(what: &str, at: u32, r: Result<T, guest_layout::memory::MemFault>) -> T {
     r.unwrap_or_else(|e| panic!("damage appliers: {what} {at:#x}: {e:?}"))
@@ -575,6 +582,12 @@ pub(crate) fn install(b: &mut Builder) {
     b.calls_guest_slice(AREA_CALLS);
     b.calls_guest_slice(REPORT_CALLS);
     b.calls_guest_slice(INSTANCE_CALLS);
+    b.calls_guest_slice(CALLEE_CALLS);
+    b.raw().implement_async(&points::DAMAGE_SCALE, LABEL, |cx| -> EntryFuture { Box::pin(callees::scale_entry(cx)) }).replaces_guest();
+    b.raw().implement_async(&points::DAMAGE_CHAIN_WEIGHT, LABEL, |cx| -> EntryFuture { Box::pin(callees::weight_entry(cx)) }).replaces_guest();
+    b.raw().implement_async(&points::DAMAGE_REPORT_BUILD, LABEL, |cx| -> EntryFuture { Box::pin(callees::build_entry(cx)) }).replaces_guest();
+    b.raw().implement_async(&points::DAMAGE_SECTION_PASS, LABEL, |cx| -> EntryFuture { Box::pin(callees::apply_entry(cx)) }).replaces_guest();
+    b.raw().implement_async(&points::DAMAGE_NOTICE, LABEL, |cx| -> EntryFuture { Box::pin(callees::notice_entry(cx)) }).replaces_guest();
     b.raw().implement_async(&points::DAMAGE_INSTANCE, LABEL, |cx| -> EntryFuture { Box::pin(instance::entry(cx)) }).replaces_guest();
     b.raw().implement_async(&points::DAMAGE_REPORT, LABEL, |cx| -> EntryFuture { Box::pin(report::entry(cx)) }).replaces_guest();
     b.raw().implement_async(&points::DAMAGE_AREA_APPLY, LABEL, |cx| -> EntryFuture { Box::pin(area::entry(cx)) }).replaces_guest();
@@ -596,6 +609,7 @@ pub(crate) fn install(b: &mut Builder) {
 }
 
 mod area;
+pub(crate) mod callees;
 mod instance;
 mod report;
 

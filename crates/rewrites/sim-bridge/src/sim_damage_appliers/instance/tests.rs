@@ -218,7 +218,7 @@ fn stubs(s: &S) -> Vec<Stub> {
 }
 
 fn entry_fn(cx: Cx) -> EntryFuture {
-    Box::pin(entry(cx))
+    Box::pin(entry_guest(cx))
 }
 
 fn run(name: &str, w: &W, s: &S, stack: [u32; 6]) -> bool {

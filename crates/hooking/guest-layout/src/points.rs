@@ -2653,6 +2653,28 @@ points! { ALL;
     DAMAGE_UNIT_DESTROYED @ 0x000e_6460: [fn(object: stack 0) -> eax ret 4], Hot; "docs/engine/object-update.md";
     /// One damage instance applied to an object and its parents (`sim_objects::damage::instance`): the record and the victim on the stack, then the node, part and marker words and an extra dword (`ret 18h`); the scale from `d9b60`, each link from the root down shielded, applied and reported (`d9640`). `eax` is not defined.
     DAMAGE_INSTANCE @ 0x000d_7b80: [fn(record: stack 0, object: stack 1, node: stack 2, part: stack 3, marker: stack 4, extra: stack 5) ret 24], Hot; "docs/engine/object-update.md";
+    /// A damage record's scale (`sim_objects::damage::scale`): the record in `eax`, the damage definition block in `ecx`, the victim in `ebx`, and a byte the callee sets on one path on the stack; the scale in `xmm0`.
+    DAMAGE_SCALE @ 0x000d_9b60: [fn(record: eax, block: ecx, victim: ebx, flag: stack 0) -> xmm0 ret 4], Hot; "docs/engine/object-update.md";
+    /// The weight a chain link passes on (`sim_objects::damage::weight`): the object in `eax`, the next in `ecx`, the record in `edx`; 1.0 or the row's weight in `xmm0`.
+    DAMAGE_CHAIN_WEIGHT @ 0x000d_c230: [fn(object: eax, next: ecx, record: edx) -> xmm0 ret 0], Hot; "docs/engine/object-update.md";
+    /// A damage report built from a record and an instance's frame (`sim_objects::damage::report_build`): the report in `eax`, the frame in `edi`, the record in `esi`, the victim on the stack; `eax` from the last callee.
+    DAMAGE_REPORT_BUILD @ 0x000d_9490: [fn(report: eax, frame: edi, record: esi, victim: stack 0) -> eax ret 4], Hot; "docs/engine/object-update.md";
+    /// A damage record's section pass over an object and its children (`sim_objects::damage::apply`): the record, a scale word that is only handed on, the object and the instance's frame; `eax` from the last callee.
+    DAMAGE_SECTION_PASS @ 0x000d_82e0: [fn(record: stack 0, scale: stack 1, object: stack 2, frame: stack 3) -> eax ret 16], Hot; "docs/engine/object-update.md";
+    /// A damage record's notice of a unit's passengers (`sim_objects::damage::notice`): the record and the object on the stack; `eax` from the last callee.
+    DAMAGE_NOTICE @ 0x000d_b210: [fn(record: stack 0, object: stack 1) -> eax ret 8], Hot; "docs/engine/object-update.md";
+    /// A projectile's attachment handle (`sim_objects::projectile_leaves`): the object in `eax`; the handle, or all ones for none, in `eax`.
+    PROJECTILE_ATTACHMENT @ 0x000f_d410: [fn(object: eax) -> eax ret 0], Hot; "docs/engine/lifted-to-rust-map.md";
+    /// Sets a projectile's attachment handle: the object in `eax`, the handle on the stack; `eax` the body, or the slot's index.
+    PROJECTILE_ATTACHMENT_SET @ 0x000f_d460: [fn(object: eax, handle: stack 0) -> eax ret 4], Hot; "docs/engine/lifted-to-rust-map.md";
+    /// Raises a projectile's state word to the one in `cx` (signed); `eax` the body.
+    PROJECTILE_RAISE_STATE @ 0x000f_aa30: [fn(object: eax, state: ecx) -> eax ret 0], Hot; "docs/engine/lifted-to-rust-map.md";
+    /// A vector perpendicular to the one in `ecx`, written to the one `eax` points at.
+    VECTOR_PERPENDICULAR @ 0x0011_d000: [fn(out: eax, vector: ecx) ret 0], Hot; "docs/engine/lifted-to-rust-map.md";
+    /// Bit 6 of the object's root's header byte `+2`: the object in `eax`, 0 or 1 in `eax`.
+    OBJECT_ROOT_FLAG @ 0x000b_9d20: [fn(object: eax) -> eax ret 0], Hot; "docs/engine/lifted-to-rust-map.md";
+    /// Advances an attachment's effect: the effect in `esi`; the reset byte and the elapsed time on the stack.
+    ATTACHMENT_UPDATE @ 0x0017_bbd0: [fn(effect: esi, reset: stack 0, elapsed: stack 1) ret 8], Hot; "docs/engine/lifted-to-rust-map.md";
     // Slice K: the damage group's section queries (`sim_objects::damage::leaves`).
     /// The object's damage information block: its definition's link (`+38`) names a definition whose block (`+60` count, `+64` data) has an element; 0 for none.
     DAMAGE_INFO @ 0x000d_5b60: [fn(object: ecx) -> eax ret 0], Hot; "docs/engine/object-update.md";
