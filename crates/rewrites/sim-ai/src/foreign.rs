@@ -24,3 +24,24 @@ pub const SWARM_OBJECT_134: Off<u32> = Off::new(0x134);
 pub const SWARM_OBJECT_13A: Off<i16> = Off::new(0x13a);
 /// `[players globals]+6`: a byte `1e4390` tests.
 pub const PLAYERS_GLOBALS_BYTE_6: usize = 6;
+/// Body `+12c`: flag bits; bit 0 is the swarm's hold, bit 5 "not a swarm member" (`28e390`, `28e5c0`, `28ff90`).
+pub const SWARM_FLAGS_12C: Off<u8> = Off::new(0x12c);
+/// Body `+13c`: the control packet of a swarm's object, 12 words (`28ff90`).
+pub const OBJECT_PACKET_13C: Off<[u32; 12]> = Off::new(0x13c);
+/// Body `+17c`: a byte `28e600` compares with 1.
+pub const OBJECT_17C: Off<u8> = Off::new(0x17c);
+
+/// The offset of the swarm block inside an object's body: where it holds the
+/// links `+4`, `+8` and `+0xc` of the chain. None when the object has no block.
+pub fn swarm_block(body: &sim_objects::ObjectRecord) -> Option<u32> {
+    if body.field(SWARM_OBJECT_134) != 0 {
+        None
+    } else {
+        Some(i32::from(body.field(SWARM_OBJECT_13A)) as u32)
+    }
+}
+
+/// A word of the swarm block at `block`, `at` bytes in.
+pub fn block_word(block: u32, at: u32) -> Off<u32> {
+    Off::new(block.wrapping_add(at))
+}
