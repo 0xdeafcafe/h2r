@@ -51,6 +51,12 @@ pub struct Root {
     pub feature: String,
 }
 
+/// A [`Root`]'s feature when the host answers the entry, not a plan hook:
+/// `host:` and the answering layer (`bink`, `d3d`, `xapi`, or `data` for an
+/// address that no code enters). Boot checks these against its switches
+/// instead of its plan (`boot::registration::check_host_answers`).
+pub const HOST_PREFIX: &str = "host:";
+
 /// What the plan lets the lift leave out: the entries replaced in every
 /// boot profile, and the guest functions features' Rust calls, which stay
 /// (`boot::registration::lift_replaced`).
@@ -58,11 +64,12 @@ pub struct Root {
 pub struct Replaced {
     pub entries: BTreeMap<u32, Root>,
     pub calls: BTreeSet<u32>,
-    /// Entries into a library section the host answers without a hook point
-    /// (a runtime override, or a word that is no entry), each counting only
-    /// while its library is cut ([`analyze::prune::keep_libraries`],
-    /// docs/lifter/lift-pruning.md, "Library cuts").
-    pub declared: BTreeSet<u32>,
+    /// Library entries the host answers with an override registered in
+    /// every boot, which [`Self::keep`] reads as answered
+    /// (docs/lifter/lift-pruning.md, "Library cuts"). Each root's feature
+    /// starts with [`HOST_PREFIX`]. An entry outside every library is
+    /// ignored.
+    pub declared: BTreeMap<u32, Root>,
 }
 
 /// Code the image holds that nothing live runs, `[start, end)`
@@ -87,7 +94,9 @@ impl Replaced {
         let graph = analyze::prune::Graph::build(xbe, analysis);
         let extra = self.calls.clone();
         let libs = analyze::prune::libraries(xbe);
-        analyze::prune::keep_libraries(&graph, &replaced, &self.declared, &extra, COLD, &libs)
+        let in_library = |a: u32| libs.iter().any(|l| l.ranges.iter().any(|&(s, e)| (s..e).contains(&a)));
+        let declared: BTreeSet<u32> = self.declared.keys().copied().filter(|&a| in_library(a)).collect();
+        analyze::prune::keep_libraries(&graph, &replaced, &declared, &extra, COLD, &libs)
     }
 }
 
@@ -131,11 +140,15 @@ impl Table {
             }
         }
         let kept = merge(owners.iter().flat_map(|o| o.func.insns().map(|i| (i.pc, i.next_pc()))).collect());
-        Table::from_pieces(
-            replaced.entries.values().filter(|r| keep.dropped.contains_key(&r.entry)).cloned().collect(),
-            pieces,
-            &kept,
-        )
+        let mut roots: Vec<Root> = replaced
+            .entries
+            .values()
+            .chain(replaced.declared.values())
+            .filter(|r| keep.dropped.contains_key(&r.entry))
+            .cloned()
+            .collect();
+        roots.sort_by_key(|r| r.entry);
+        Table::from_pieces(roots, pieces, &kept)
     }
 
     /// `pieces` less `kept` (sorted, disjoint), made disjoint (an earlier

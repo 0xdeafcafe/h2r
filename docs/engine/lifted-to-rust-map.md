@@ -30,7 +30,7 @@ Three states, per guest function (`analyze::prune::keep`,
 | State | Count | What it means |
 |---|---:|---|
 | Left out | 193 ranges, 50 KB, under 69 replaced roots | Rust owns the entry and nothing kept reaches the body; a call stops by name |
-| Lifted, entry answered by Rust | not counted here ("Not verified") | a hook runs first; the body stays because an arm falls back, a site resumes inside it, or kept code holds its address |
+| Lifted, entry answered by Rust | 150 `implement` sites (source census): 129 marked `replaces_guest()`, 21 not; the per-entry count comes from the census test | a hook runs first; the body stays because an arm falls back, a site resumes inside it, or kept code holds its address |
 | Lifted and run | the rest of 18,607 | the guest body is the implementation |
 
 The lifted image is 4,041 KB of 4,091 KB of code. Rust replaces far more
@@ -460,8 +460,16 @@ a multiple of 16 below `0x2d0000` is UI unless its window is first person
 ## Not verified
 
 - How many lifted functions have their entry answered by Rust, and how many
-  never run in a session. The clang tier's per-function accounting and
-  `Plan::chains` would count both.
+  never run in a session. `registration::tests::census_of_rust_entries`
+  counts the first per entry, class and holder (lift-pruning.md, "The
+  census"); it has not been executed against the retail XBE for this page.
+  The source census of the 150 `implement` sites finds 21 unmarked: 9 fallback
+  arms (the Havok model's declined captures, the lightmap sample's gap, the
+  window's frame step), 7 hooks whose segments resume inside the body (cache
+  flush, seats, respawn, the sound tables, the physics ports and contact
+  commit), 2 tables marked in part (animation manager rows, object bodies) and
+  3 test fixtures. Of the 82 entries in the last replaced list, 76 were
+  dropped and 6 stayed lifted.
 - That the host answers every library entry kept code calls (the 347 inbound
   entries of L0, by library: XOnline 97, D3D8 91, XNet 74, DirectSound 63,
   Bink 10, XPP 10, WMA 2). The cut is built; the library prune report

@@ -79,6 +79,10 @@ pub struct RetailEdits {
     pub blocks: Option<RetailBlocks>,
     /// Stand-in texts by string ID, for IDs the game's code answers.
     pub texts: BTreeMap<u32, String>,
+    /// The rows the first list shows at once (a retail edit's
+    /// `set_list_rows`), ahead of the tag's `visible_items`; none draws
+    /// the tag's.
+    pub list_rows: Option<i16>,
 }
 
 impl RetailEdits {
@@ -92,7 +96,10 @@ impl RetailEdits {
 
     /// Whether nothing is edited.
     pub fn is_empty(&self) -> bool {
-        self.places.is_empty() && self.blocks.is_none() && self.texts.is_empty()
+        self.places.is_empty()
+            && self.blocks.is_none()
+            && self.texts.is_empty()
+            && self.list_rows.is_none()
     }
 
     /// `pane` as edited, and the header's string ID (`header` is the
@@ -250,6 +257,7 @@ mod tests {
             places,
             blocks: Some(blocks),
             texts: BTreeMap::from([(0x0a00_2000, "X  Change Mode".to_owned())]),
+            ..RetailEdits::default()
         };
         assert!(!edits.is_empty());
         let mut p = pane();

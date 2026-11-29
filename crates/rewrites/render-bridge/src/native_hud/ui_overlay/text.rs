@@ -344,12 +344,12 @@ pub(super) fn keyboard_left_out(mem: &mut dyn GuestMemory, screen: u32) {
 const KEYBOARD_BUFFER: u32 = 0x818;
 /// The field `0x00238cba` finds (`0x0022edb8` with kind 6, ordinal 2): the
 /// third text widget among the screen's children.
-const KEYBOARD_FIELD_KIND: u32 = 6;
-const KEYBOARD_FIELD: u32 = 2;
+pub(super) const KEYBOARD_FIELD_KIND: u32 = 6;
+pub(super) const KEYBOARD_FIELD: u32 = 2;
 
 /// `0x0022edb8` without recursion: the `n`th (from 0) child of `parent`
 /// whose kind (`+4`) is `kind`; children from `+0x14`, siblings by `+0x18`.
-fn nth_child_of_kind(mem: &dyn GuestRead, parent: u32, kind: u32, n: u32) -> Result<Option<u32>, Gap> {
+pub(super) fn nth_child_of_kind(mem: &dyn GuestRead, parent: u32, kind: u32, n: u32) -> Result<Option<u32>, Gap> {
     let mut at = word(mem, parent, 0x14)?;
     let mut left = n;
     // A cycle in the chain would hang the guest; the draw reads a bounded one.

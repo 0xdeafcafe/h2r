@@ -136,8 +136,12 @@ impl World {
 fn skip_mode_is_the_default_without_a_source() {
     let (mut w, hle, reg, mode) = world(|_| BinkHle::new(None));
     assert_eq!(mode, Mode::Skip);
-    assert_eq!(reg.len(), 1);
+    // The start stub, and the ten API entries answered for no movie.
+    assert_eq!(reg.len(), 11);
     assert_eq!(reg[0].addr, MOVIE_START);
+    // The wrapper's init still calls BinkSetMemory: answered, 2 args popped.
+    assert_eq!(w.call(BINK_SET_MEMORY, &[1, 2]), (0, 0));
+    assert_eq!(w.call(BINK_OPEN, &[SCRATCH, 0]), (0, 0), "no movie: NULL");
     // The engine had a stale movie open; start must leave "none, finished".
     {
         let mut m = w.ctx.memory();

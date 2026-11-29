@@ -110,5 +110,6 @@ fn install_record(b: &mut Builder) {
             Ok(TransferAbi::ret(ret))
         })
         .context_only()
-        .optional();
+        .optional()
+        .replaces_guest();
 }

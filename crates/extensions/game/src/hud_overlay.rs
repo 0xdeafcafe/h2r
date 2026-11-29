@@ -238,53 +238,58 @@ pub struct MissingGlyph {
 pub const MAX_ATLAS_SCALE: u32 = 8;
 
 /// The glyph pages' rasterisation scale and page side for a window
-/// `output`: the guest canvas's uniform fit scale, rounded up to whole
-/// texels so a glyph edge lands on whole output texels, capped at
-/// [`MAX_ATLAS_SCALE`] (1 with no window worth fitting). The page side
-/// doubles past scale 1, so a page still holds a screen's glyphs; the
+/// `output`: the guest canvas's exact uniform fit scale (device pixels per
+/// guest pixel, 4.5 at 3840x2160), so a glyph texel is one device pixel
+/// when the glyph is drawn on a whole pixel (the plan snaps it, and
+/// [`font::coverage::scaled_size`] rounds its size to whole pixels).
+/// Capped at [`MAX_ATLAS_SCALE`], 1 with no window worth fitting. The page
+/// side doubles past scale 1, so a page still holds a screen's glyphs; the
 /// pages' RGBA texels are 16 MB at most per font.
-pub fn atlas_for(output: (u32, u32)) -> (u32, u32) {
+pub fn atlas_for(output: (u32, u32)) -> (f32, u32) {
     let scale = if output.0 == 0 || output.1 == 0 {
-        1
+        1.0
     } else {
-        let uniform = render_bridge::ui_layout::uniform_scale(output);
-        (uniform.ceil().max(1.0).min(MAX_ATLAS_SCALE as f32)) as u32
+        render_bridge::ui_layout::uniform_scale(output).max(1.0).min(MAX_ATLAS_SCALE as f32)
     };
-    let side = if scale > 1 { GlyphPages::PAGE * 2 } else { GlyphPages::PAGE };
+    let side = if scale > 1.0 { GlyphPages::PAGE * 2 } else { GlyphPages::PAGE };
     (scale, side)
 }
 
 /// The glyph pages' rasterisation scale and page side as the last
 /// `place_menu` left them (0, 0 before the first one): `render.stats`'s
 /// `ui` (docs/runtime/agent-api.md).
+/// The scale is an `f32`'s bits.
 static ATLAS_SCALE: AtomicU32 = AtomicU32::new(0);
 static ATLAS_SIDE: AtomicU32 = AtomicU32::new(0);
 
 /// Resize the glyph pages when their owning atlas first draws at a new density.
-fn fit_glyph_pages(assets: &mut OverlayAssets, scale: u32, side: u32) {
+fn fit_glyph_pages(assets: &mut OverlayAssets, scale: f32, side: u32) {
     if assets.glyph_scale != scale || assets.glyphs.side() != side {
         assets.glyphs = GlyphPages::new(side);
         assets.glyph_scale = scale;
         assets.generation = asset_generation();
     }
-    ATLAS_SCALE.store(scale, Ordering::Relaxed);
+    ATLAS_SCALE.store(scale.to_bits(), Ordering::Relaxed);
     ATLAS_SIDE.store(side, Ordering::Relaxed);
 }
 
-/// The glyph pages' rasterisation scale and page side now.
+/// The glyph pages' rasterisation scale (rounded to whole, for the
+/// report) and page side now.
 pub fn atlas_state() -> (u32, u32) {
-    (ATLAS_SCALE.load(Ordering::Relaxed), ATLAS_SIDE.load(Ordering::Relaxed))
+    let scale = f32::from_bits(ATLAS_SCALE.load(Ordering::Relaxed));
+    (scale.round() as u32, ATLAS_SIDE.load(Ordering::Relaxed))
 }
 
 /// A coloured glyph's page texels: each texel of the `wide` page copy
-/// takes the colour of the ARGB4444 pixel it lies in (`pixels`, `width`
-/// to a row, `scale` texels to a pixel, each nibble times 17) and its
-/// own byte of `coverage`.
-fn coloured(pixels: &[u16], width: u16, coverage: &[u8], wide: u16, scale: u32) -> Vec<u8> {
-    let (width, wide, scale) = (usize::from(width), usize::from(wide), scale.max(1) as usize);
+/// takes the colour of the ARGB4444 pixel its centre lies in (`pixels`,
+/// `width` to a row, each nibble times 17, the page copy at any ratio to
+/// the glyph) and its own byte of `coverage`.
+fn coloured(pixels: &[u16], width: u16, coverage: &[u8], wide: u16) -> Vec<u8> {
+    let (width, wide) = (usize::from(width), usize::from(wide).max(1));
+    let (rows, tall) = (coverage.len() / wide, (pixels.len() / width.max(1)).max(1));
     let mut rgba = Vec::with_capacity(coverage.len() * 4);
     for (at, &alpha) in coverage.iter().enumerate() {
-        let (row, col) = (at / wide.max(1) / scale, at % wide.max(1) / scale);
+        let (row, col) = ((2 * (at / wide) + 1) * tall / (2 * rows.max(1)), (2 * (at % wide) + 1) * width / (2 * wide));
         let px = pixels.get(row * width + col).copied().unwrap_or(0xfff);
         let channel = |shift: u16| ((px >> shift & 0xf) * 17) as u8;
         rgba.extend([channel(8), channel(4), channel(0), alpha]);
@@ -309,7 +314,7 @@ pub fn fill_glyphs(
     pages: &mut GlyphPages,
     overlay: &Overlay,
     fonts: &Fonts,
-    atlas_scale: u32,
+    atlas_scale: f32,
 ) -> Result<(), MissingGlyph> {
     // What is not in a page yet, by engine font, in the order first drawn.
     let mut wanted: BTreeMap<u16, BTreeSet<u32>> = BTreeMap::new();
@@ -335,16 +340,13 @@ pub fn fill_glyphs(
                 return Err(missing(GlyphMissing::Decode));
             };
             let alpha: Vec<u8> = glyph.pixels.iter().map(|&px| ((px >> 12) * 17) as u8).collect();
-            let coverage = font::coverage::upsample(&alpha, glyph.record.width, glyph.record.height, atlas_scale);
-            let (width, height) = (
-                glyph.record.width.saturating_mul(atlas_scale as u16),
-                glyph.record.height.saturating_mul(atlas_scale as u16),
-            );
+            let coverage = font::coverage::upsample_to_scale(&alpha, glyph.record.width, glyph.record.height, atlas_scale);
+            let (width, height) = font::coverage::scaled_size(glyph.record.width, glyph.record.height, atlas_scale);
             // The decoder's colour is white until a glyph sets its own.
             let placed = if glyph.pixels.iter().all(|&px| px & 0xfff == 0xfff) {
                 pages.insert(font, index, width, height, &coverage)
             } else {
-                pages.insert_rgba(font, index, width, height, &coloured(&glyph.pixels, glyph.record.width, &coverage, width, atlas_scale))
+                pages.insert_rgba(font, index, width, height, &coloured(&glyph.pixels, glyph.record.width, &coverage, width))
             };
             if !placed {
                 return Err(missing(GlyphMissing::Room));
@@ -690,7 +692,7 @@ mod tests {
     fn a_coloured_glyphs_texels_take_their_pixels_colour_and_their_own_coverage() {
         // A green pixel beside a red one, two texels to a pixel.
         let coverage = [255, 200, 100, 0, 255, 200, 100, 0];
-        let rgba = coloured(&[0xf0f0, 0x7f00], 2, &coverage, 4, 2);
+        let rgba = coloured(&[0xf0f0, 0x7f00], 2, &coverage, 4);
         assert_eq!(rgba.len(), 32);
         assert_eq!(rgba[..8], [0, 255, 0, 255, 0, 255, 0, 200]);
         assert_eq!(rgba[8..16], [255, 0, 0, 100, 255, 0, 0, 0]);
@@ -763,7 +765,7 @@ mod tests {
         let refused = OverlayPlan::new(&overlay, [640, 480], &GlyphPages::default());
         assert_eq!((refused.batches.len(), refused.stats.refused_glyph), (0, 2), "over an empty atlas");
         let mut pages = GlyphPages::new(16);
-        fill_glyphs(&mut pages, &overlay, &fonts, 1).unwrap();
+        fill_glyphs(&mut pages, &overlay, &fonts, 1.0).unwrap();
         assert!(pages.has(0, index(0, a)) && pages.has(0, index(0, one)));
         assert!(pages.has(1, index(1, b)));
         assert_eq!(pages.fonts().collect::<Vec<_>>(), [0, 1]);
@@ -774,7 +776,7 @@ mod tests {
         assert_eq!(texel(5, 1), [255, 255, 255, 136], "1 beside it: alpha 8 of 15");
         assert_eq!(texel(4, 1), [255, 255, 255, 0], "the texel between them: white, clear");
         assert_eq!(pages.page(1).unwrap().2, 1, "B twice is decoded once");
-        fill_glyphs(&mut pages, &overlay, &fonts, 1).unwrap();
+        fill_glyphs(&mut pages, &overlay, &fonts, 1.0).unwrap();
         assert_eq!((pages.page(0).unwrap().2, pages.page(1).unwrap().2), (2, 1), "filled again: nothing added");
         let plan = OverlayPlan::new(&overlay, [640, 480], &pages);
         assert_eq!((plan.batches.len(), plan.stats.refused_glyph, plan.stats.glyphs), (2, 0, 5));
@@ -792,21 +794,22 @@ mod tests {
         let mut overlay = Overlay::new([640, 480]);
         run(&mut overlay, &fonts, 0, "A");
         let mut pages = GlyphPages::new(32);
-        fill_glyphs(&mut pages, &overlay, &fonts, 2).unwrap();
+        fill_glyphs(&mut pages, &overlay, &fonts, 2.0).unwrap();
         let (side, rgba, _) = pages.page(0).unwrap();
         assert_eq!(side, 32);
         let texel = |x: usize, y: usize| rgba[(y * 32 + x) * 4..(y * 32 + x) * 4 + 4].to_vec();
-        // A solid 2x2 glyph resampled to 4x4: solid in the middle, its
-        // edge drawn inside the bitmap's (`font::coverage::EDGE`) and its
-        // corners rounded, white throughout; one cleared texel of space
-        // around it.
-        for (x, y) in [(2, 2), (3, 2), (2, 3), (3, 3)] {
+        // A solid 2x2 glyph resampled to 4x4: solid in the middle and
+        // along its sides (the edge sits `font::coverage::EDGE` of the
+        // stroke's alpha, a tenth of a texel inside a flat boundary, which
+        // a two-texel glyph's sides still cover), its corners rounded,
+        // white throughout; one cleared texel of space around it.
+        for (x, y) in [(2, 2), (3, 2), (2, 3), (3, 3), (2, 1), (4, 2), (1, 3), (3, 4)] {
             assert_eq!(texel(x, y), [255, 255, 255, 255], "solid at {x},{y}");
         }
         let alpha = |x: usize, y: usize| texel(x, y)[3];
-        for (corner, side) in [((1, 1), (2, 1)), ((4, 1), (4, 2)), ((1, 4), (1, 3)), ((4, 4), (3, 4))] {
-            let (c, s) = (alpha(corner.0, corner.1), alpha(side.0, side.1));
-            assert!(0 < c && c < s && s < 255, "the edge at {corner:?}: corner {c}, side {s}");
+        for corner in [(1, 1), (4, 1), (1, 4), (4, 4)] {
+            let c = alpha(corner.0, corner.1);
+            assert!(0 < c && c < 255, "the rounded corner at {corner:?}: {c}");
             assert_eq!(texel(corner.0, corner.1)[..3], [255, 255, 255], "white under its coverage");
         }
         assert_eq!(texel(0, 0), [255, 255, 255, 0], "the space around it: white, clear");
@@ -842,7 +845,7 @@ mod tests {
         let all = frame_scene::ClipRect::full([640, 480]);
         overlay.push_text_run(frame_scene::OverlayMaterial::text(0), all, [1.0; 4], &glyphs).unwrap();
         let mut pages = GlyphPages::new(16);
-        fill_glyphs(&mut pages, &overlay, &fonts, 1).unwrap();
+        fill_glyphs(&mut pages, &overlay, &fonts, 1.0).unwrap();
         let (_, rgba, _) = pages.page(0).unwrap();
         let texel = |x: usize| rgba[(16 + x) * 4..(16 + x) * 4 + 4].to_vec();
         assert_eq!(texel(1), [255, 0, 0, 255], "red, opaque");
@@ -853,17 +856,18 @@ mod tests {
     }
 
     /// The pages' scale and side for a window: the guest canvas's uniform
-    /// fit rounded up to whole texels, capped, and the side that keeps a
+    /// fit at its exact fraction, capped, and the side that keeps a
     /// screen's glyphs in a page.
     #[test]
     fn the_atlas_scales_with_the_window_and_caps() {
-        assert_eq!(atlas_for((0, 0)), (1, GlyphPages::PAGE));
-        assert_eq!(atlas_for((640, 480)), (1, GlyphPages::PAGE));
-        assert_eq!(atlas_for((960, 720)), (2, GlyphPages::PAGE * 2));
-        assert_eq!(atlas_for((1280, 720)), (2, GlyphPages::PAGE * 2));
-        assert_eq!(atlas_for((1920, 1080)), (3, GlyphPages::PAGE * 2));
-        assert_eq!(atlas_for((5120, 2880)), (6, GlyphPages::PAGE * 2));
-        assert_eq!(atlas_for((7680, 4320)), (MAX_ATLAS_SCALE, GlyphPages::PAGE * 2));
+        assert_eq!(atlas_for((0, 0)), (1.0, GlyphPages::PAGE));
+        assert_eq!(atlas_for((640, 480)), (1.0, GlyphPages::PAGE));
+        assert_eq!(atlas_for((960, 720)), (1.5, GlyphPages::PAGE * 2));
+        assert_eq!(atlas_for((1280, 720)), (1.5, GlyphPages::PAGE * 2));
+        assert_eq!(atlas_for((1920, 1080)), (2.25, GlyphPages::PAGE * 2));
+        assert_eq!(atlas_for((3840, 2160)), (4.5, GlyphPages::PAGE * 2));
+        assert_eq!(atlas_for((5120, 2880)), (6.0, GlyphPages::PAGE * 2));
+        assert_eq!(atlas_for((7680, 4320)), (MAX_ATLAS_SCALE as f32, GlyphPages::PAGE * 2));
     }
 
     /// A run drawn at the placed draw's UI fit: the guest canvas's 16:9
@@ -932,19 +936,19 @@ mod tests {
             overlay.push_text_run(frame_scene::OverlayMaterial::text(font), all, [1.0; 4], &glyphs).unwrap();
             overlay
         };
-        let missing = |font: u16, index: u32, why| fill_glyphs(&mut GlyphPages::default(), &list(font, index), &fonts, 1)
+        let missing = |font: u16, index: u32, why| fill_glyphs(&mut GlyphPages::default(), &list(font, index), &fonts, 1.0)
             .unwrap_err() == MissingGlyph { font, index, why };
         assert!(missing(0, 9, GlyphMissing::Decode), "no such record");
         assert!(missing(1, 1, GlyphMissing::Font), "a file that is not a font");
         assert!(missing(3, 1, GlyphMissing::Font), "no such line");
         // Six wide does not fit a four texel page.
         assert_eq!(
-            fill_glyphs(&mut GlyphPages::new(4), &list(0, 1), &fonts, 1),
+            fill_glyphs(&mut GlyphPages::new(4), &list(0, 1), &fonts, 1.0),
             Err(MissingGlyph { font: 0, index: 1, why: GlyphMissing::Room })
         );
         let mut plain = Overlay::new([640, 480]);
         let all = frame_scene::ClipRect::full([640, 480]);
         plain.push_fill(all, [0.0, 0.0, 4.0, 4.0], [1.0; 4], frame_scene::OverlayBlend::Off).unwrap();
-        assert_eq!(fill_glyphs(&mut GlyphPages::default(), &plain, &fonts, 1), Ok(()));
+        assert_eq!(fill_glyphs(&mut GlyphPages::default(), &plain, &fonts, 1.0), Ok(()));
     }
 }

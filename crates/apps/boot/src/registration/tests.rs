@@ -1521,6 +1521,40 @@ fn the_replaced_list_is_written_for_the_prune_report() {
     std::fs::write(out, text).unwrap();
 }
 
+/// Writes the host's declared library entries to `$H2_DECLARED_OUT`, one
+/// `0xENTRY NAME` line each: the file `h2 analyze --prune-report --libraries
+/// --declared FILE` reads beside the `--replaced` list above.
+#[test]
+#[ignore = "writes the file named by $H2_DECLARED_OUT"]
+fn the_declared_list_is_written_for_the_prune_report() {
+    let out = std::env::var_os("H2_DECLARED_OUT").expect("set H2_DECLARED_OUT");
+    let text: String = super::lift_replaced()
+        .declared
+        .values()
+        .map(|r| format!("{:#010x} {}\n", r.entry, r.point))
+        .collect();
+    std::fs::write(out, text).unwrap();
+}
+
+/// Every declared entry names the layer that answers it, and the host's
+/// answers include the Bink API, the D3D entries and XAPI's input.
+#[test]
+fn the_host_answers_name_their_layer() {
+    let declared = super::host_answers();
+    assert!(declared.values().all(|r| r.feature.starts_with(emit::pruned::HOST_PREFIX)), "{declared:?}");
+    for (entry, who) in [(bink_hle::addr::BINK_OPEN, "bink"), (0x003f_a680, "d3d"), (0x0040_9b6c, "xapi"), (0x003e_ab06, "data")] {
+        assert_eq!(declared[&entry].feature, format!("{}{who}", emit::pruned::HOST_PREFIX), "{entry:#x}");
+    }
+    // A host root is checked against the boot's switches, not its plan.
+    let roots: Vec<_> = declared.values().cloned().collect();
+    super::check_host_answers(&roots, super::HostAnswers { bink: true, d3d: true, xapi: true }).unwrap();
+    let err = super::check_host_answers(&roots, super::HostAnswers { bink: false, d3d: true, xapi: true })
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("BinkOpen") && err.contains("--no-bink") && err.contains("H2_LIFT_PRUNE=0"), "{err}");
+    super::check_pruned(&roots, &plan(&Case::full("")).unwrap()).unwrap();
+}
+
 /// What the retail plan must replace at least, and what the walk must then
 /// leave out. MIN_REPLACED is measured: 72 entries are replaced in every
 /// profile (`the_replacing_features_are_replaced_in_every_profile`); the
@@ -1610,4 +1644,101 @@ fn every_hook_resume_site_is_in_a_kept_function() {
     missing.sort();
     missing.dedup();
     assert!(missing.is_empty(), "resume sites in dropped code:\n{}", missing.join("\n"));
+}
+
+/// The census of guest entries Rust implements (docs/lifter/lift-pruning.md,
+/// "The census"): one row per entry that an `implement` hook or a
+/// `replaces_guest_at` declaration names in any boot profile, with the
+/// state in each profile (window, Theater playback, headless host), whether
+/// the lift drops it, and why not. Writes a TSV to `$H2_CENSUS_OUT`.
+/// Needs `$H2_XBE`. Columns: entry, point, feature, label, window,
+/// playback, host (each `absent`, `unmarked`, `resume`, `replaced`),
+/// other hooks in the chain (before/after/observers), class, lift, why.
+/// Classes: `replaced` (dropped from the lift), `kept-replaced` (marked in
+/// every profile, still lifted: `why` names the holder), `unmarked`,
+/// `resume` (a hook resumes inside the body), `profile` (replaced in some
+/// profiles only), `interior` (the point is not a function entry).
+/// A fallback arm inside an unmarked body is not visible here: read the
+/// hook's source.
+#[test]
+#[ignore = "needs the retail default.xbe in $H2_XBE and a file in $H2_CENSUS_OUT"]
+fn census_of_rust_entries() {
+    use std::collections::{BTreeMap, BTreeSet};
+    use std::fmt::Write as _;
+
+    let data = std::fs::read(std::env::var_os("H2_XBE").expect("set H2_XBE")).unwrap();
+    let out = std::env::var_os("H2_CENSUS_OUT").expect("set H2_CENSUS_OUT");
+    let x = xbe::Xbe::parse(&data).unwrap();
+    let a = analyze::analyze(&x).unwrap();
+    let entries: BTreeSet<u32> = a.functions.keys().copied().collect();
+    let mut replaced = super::lift_replaced();
+    replaced.entries.retain(|addr, _| a.functions.contains_key(addr));
+    let keep = replaced.keep(&x, &a);
+    let graph = analyze::prune::Graph::build(&x, &a);
+
+    #[derive(Default)]
+    struct Row {
+        name: &'static str,
+        feature: &'static str,
+        label: &'static str,
+        states: [&'static str; 3],
+        others: [usize; 3],
+    }
+    let mut rows: BTreeMap<u32, Row> = BTreeMap::new();
+    for (i, plan) in super::profiles::profile_plans().iter().enumerate() {
+        let here = plan.replaced(&entries);
+        for chain in plan.chains.values() {
+            let Some(hook) = chain.implement.as_ref() else { continue };
+            let row = rows.entry(chain.addr).or_default();
+            row.name = chain.point.name;
+            row.feature = hook.feature;
+            row.label = hook.label;
+            row.others[i] = chain.hooks().count() - 1;
+            row.states[i] = if here.contains_key(&chain.addr) {
+                "replaced"
+            } else if !hook.replaces_guest() {
+                "unmarked"
+            } else {
+                "resume"
+            };
+        }
+        for (&addr, &(point, feature)) in &plan.replaced_at {
+            let row = rows.entry(addr).or_default();
+            row.name = point.name;
+            row.feature = feature;
+            row.label = "replaces_guest_at";
+            row.states[i] = if here.contains_key(&addr) { "replaced" } else { "unmarked" };
+        }
+    }
+    let mut tsv = String::from("# entry\tpoint\tfeature\tlabel\twindow\tplayback\thost\tothers\tclass\tlift\twhy\n");
+    for (&addr, row) in &rows {
+        let states = row.states.map(|s| if s.is_empty() { "absent" } else { s });
+        let all = states.iter().all(|&s| s == "replaced");
+        let class = if !entries.contains(&addr) {
+            "interior"
+        } else if all {
+            if keep.dropped.contains_key(&addr) { "replaced" } else { "kept-replaced" }
+        } else if states.contains(&"unmarked") {
+            "unmarked"
+        } else if states.contains(&"resume") {
+            "resume"
+        } else {
+            "profile"
+        };
+        let lift = if keep.dropped.contains_key(&addr) { "dropped" } else { "kept" };
+        let why = if lift == "kept" { analyze::prune::why(&graph, &keep, addr).replace('\t', " ").replace('\n', " | ") } else { String::new() };
+        let _ = writeln!(
+            tsv,
+            "{addr:#010x}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{class}\t{lift}\t{}",
+            row.name,
+            row.feature,
+            row.label,
+            states[0],
+            states[1],
+            states[2],
+            row.others.iter().max().unwrap_or(&0),
+            why.trim_end_matches(" | "),
+        );
+    }
+    std::fs::write(out, tsv).unwrap();
 }

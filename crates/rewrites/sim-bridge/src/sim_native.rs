@@ -389,7 +389,8 @@ fn install_anim_points(b: &mut Builder) {
                 Err(why) => unimplemented!("anim stream: {why}"),
             }
         })
-        .context_only();
+        .context_only()
+        .replaces_guest();
     // The marker lookup, run by the register-level port with the Rust
     // kernel inside it (phase 1c). A float environment off the port's is
     // counted and still answered.
@@ -405,7 +406,8 @@ fn install_anim_points(b: &mut Builder) {
             let mut mem = ctx.memory();
             sim::marker::transforms(cpu, &mut *mem)
         })
-        .context_only();
+        .context_only()
+        .replaces_guest();
     // The graph walk `1dd1c0`: the body answers every call
     // (docs/engine/skeleton-walk.md, "The graph walk `1dd1c0`"); a
     // declined plan panics with its reason.
@@ -422,7 +424,8 @@ fn install_anim_points(b: &mut Builder) {
             }
         })
         .context_only()
-        .optional();
+        .optional()
+        .replaces_guest();
 }
 
 /// The marker port's label in [`outside_counts`].

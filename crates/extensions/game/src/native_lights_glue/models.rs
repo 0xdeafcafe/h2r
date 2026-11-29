@@ -437,12 +437,18 @@ fn load(
         }
         out.models.models.insert(mode.0, model);
     }
-    logging::warn!(
-        target: "native_lights", "{name}: {} models, {parts} lit parts for the scene groups' object entries ({refused} models do not read), {} vertex programs, {} stage images",
+    // WARN only when a model did not read; the line names how many.
+    let summary = format!(
+        "{name}: {} models, {parts} lit parts for the scene groups' object entries ({refused} models do not read), {} vertex programs, {} stage images",
         out.models.models.len(),
         out.microcode.len(),
         out.images.len()
     );
+    if refused != 0 {
+        logging::warn!(target: "native_lights", "{summary}");
+    } else {
+        logging::info!(target: "native_lights", "{summary}");
+    }
     static MODELS: mem_watch::Counter = mem_watch::Counter::new("native.light_model_entries");
     out.model_entries = Some(MODELS.track(out.models.models.len() as u64));
     Ok(out)

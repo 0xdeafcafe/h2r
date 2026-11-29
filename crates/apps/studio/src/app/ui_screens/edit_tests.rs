@@ -401,6 +401,26 @@ fn retail_edits_need_the_disc_and_the_menu_map() {
 }
 
 #[test]
+fn set_list_rows_is_kept_for_the_picture_and_reverted_with_the_screen() {
+    let tag = r"ui\screens\x";
+    let mut app = App::new();
+    app.dispatch(Action::SetTool(ToolKind::UiScreens));
+    app.dispatch(Action::UiPick(Pick::retail(tag)));
+    assert_eq!(app.ui_screens.edit.retail_edits(tag).list_rows, None);
+    for bad in [0, 13] {
+        let e = edit(&mut app, EditAction::SetListRows { rows: bad }).unwrap_err();
+        assert!(e.contains("1 to 12"), "{e}");
+    }
+    edit(&mut app, EditAction::SetListRows { rows: 5 }).unwrap();
+    assert_eq!(app.ui_screens.edit.retail_edits(tag).list_rows, Some(5));
+    assert_eq!(app.ui_screens.edit.retail_edits(r"ui\screens\y").list_rows, None);
+    // Reverting the screen puts the list's own rows back, whatever else
+    // the revert says (it has no disc to read here).
+    let _ = edit(&mut app, EditAction::Revert(None));
+    assert_eq!(app.ui_screens.edit.retail_edits(tag).list_rows, None);
+}
+
+#[test]
 fn template_slots_are_found() {
     let s = slots("Welcome {gamertag}, {n} of {total} {{x");
     assert_eq!(

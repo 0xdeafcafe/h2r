@@ -13,7 +13,11 @@ current transcodes, including attract clips prepared from the disc on a
 windowed menu boot.
 
 Playback is optional. Headless runs and level boots
-default to skip mode. The log records the selection:
+default to skip mode. Skip mode answers the Bink API too (`NO_MOVIE_API`: the
+wrapper's init still calls `BinkSetMemory`; the rest serves a movie that is
+never open), so the lift leaves the whole Bink library out
+([lift-pruning.md](../lifter/lift-pruning.md), "Library cuts") and `--no-bink`
+is refused on such an image. The log records the selection:
 
 ```text
 movies: playback (3 transcoded: attract_60, credits_60, intro_60)

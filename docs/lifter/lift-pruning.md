@@ -79,6 +79,10 @@ refusing and comparing arms. Marked so far:
 | `TRANSPARENT_GEOMETRY` (`0x41020`) | `render-bridge` (`native_transparents`) | every entry is answered in Rust, a `shad`, `prt3` or `PRTM` shader alike; a refusal is a gap, logged once, and the entry draws nothing |
 | `PARTICLE_WALK` (`0x00175610`) | `render-bridge` (`native_particle_walk`) | every call is answered in Rust; a refusal or a callback other than `0x00224550` is a gap, logged once, and the walk draws no particles |
 | the collision entries (`COLLISION_*`, `SIM_COLLISION_QUERY`, `COLLISION_MOPP_RAY`) | `sim-native` (`sim_native.rs`, `install_collision`) | every arm answers in Rust; an environment or any other cause the bodies cannot answer is `unimplemented!` naming `collision: <entry>: <cause>`. The sphere pretest answers every caller |
+| `SIM_ANIMATION_STREAM`, `SIM_MARKER_TRANSFORMS`, `ANIM_GRAPH_MATRICES` (`install_anim_points`) | `sim-native` (`sim_native.rs`) | the kernels answer every call and finish by return; a declined plan is `unimplemented!` naming the entry |
+| `FUNCTION_EVALUATE` (`0x13b390`), `RENDER_STATE_RECORD` (`0x3ddd0`) | `sim-native` (`sim_objects.rs`, `install_curve_arm`), `sim-lightmap-store` (`sim_lightmap.rs`) | Rust answers every call and neither entry has a resume site |
+| `HS_NEW_MAP`, `HS_EVALUATE_CONSOLE`, `HS_EVALUATE_IMMEDIATE`, `HS_COMMAND_THREAD_NEW`, `HS_COMMAND_THREAD_RUN` | `hs-runtime` (`crates/extensions/game/src/hs_runtime.rs`) | the Rust VM owns the five entries; the console path re-enters `HS_NEW_MAP` through its hook, never its body |
+| the 22 engine leaves (`guest_layout::abi::OVERRIDES`: datum arrays, tag lookup, locale lookup) | `engine-leaves` (`crates/hooking/hooks/src/leaves.rs`) | each adapter runs `runtime_glue::invoke` and returns; a per-leaf switch turned off refuses to boot a pruned image |
  A feature that refuses to build
 (`BuildError`) contributes nothing, so its entries stay lifted.
 
@@ -93,6 +97,28 @@ with `Builder::calls_guest_slice`. For the Rust tick phases, the tick
 driver declares the lists in `declare_guest`. The registration test
 `every_guest_call_list_is_declared_in_a_boot_plan` checks the inventories
 against the plans without a disc.
+
+### The census
+
+`registration::tests::census_of_rust_entries` (ignored; needs `$H2_XBE`, writes
+`$H2_CENSUS_OUT`) lists every function entry an `implement` hook or a
+`replaces_guest_at` declaration names in the window, Theater playback and
+headless host plans. Each row gives the state in each profile, the class,
+whether the lift drops it and, for a kept entry, the `analyze::prune::why`
+path to its holder.
+
+| Class | Meaning | Fix |
+|---|---|---|
+| `replaced` | marked, no resume site, replaced in every profile, dropped from the lift | none |
+| `kept-replaced` | replaced in every profile, still lifted: a stored word, an interior entry, a kept caller or another hook's resume site holds the body | read `why`; replace the holder, or declare the held body with `replaces_guest_at` once nothing runs it |
+| `unmarked` | an `implement` without `replaces_guest()` | mark it when no arm runs the body; otherwise delete the arm (a gap panics by name) and mark it |
+| `resume` | marked, but a hook in the chain names `resume_sites` or `generated_sites` | port the continuation so no segment resumes in the body |
+| `profile` | replaced in some profiles only | make the other profile's hook marked, or install the same Rust there |
+| `interior` | the point is not an analysis function entry | none: a mid-function point cannot replace a body |
+
+A fallback arm in an unmarked hook shows as `unmarked`; the source says which
+arm. Dispatcher-level `register_generated_rust` registrations are outside the
+plan and are not in the census.
 
 ### Reachability
 
@@ -213,15 +239,33 @@ flowchart TD
   entry into it is answered when it is a replaced entry (a Rust hook stands
   in) or is named in the `declared` set. Calls to answered entries stop at
   the cut as they do for any replaced function.
-- `declared` is `Replaced::declared`, built by
-  `boot::registration::declared` (`crates/apps/boot/src/registration/declared.rs`):
-  every `live_hle::entries::ENTRIES` address, which `live_hle::register`
-  answers with a runtime override, and the words that are no entry
-  (`.XTLID` table words, numbers in data that equal an instruction address).
-  A declared entry is answered only while its own library is cut; in a
+- The `declared` set is `Replaced::declared`, which boot fills from the host
+  (`boot::registration::host_answers`): the Bink API and its DirectSound
+  callback (`bink_hle::addr`, answered in skip mode and playback mode alike),
+  the D3D entries (`render_bridge::guest_entries::ENTRIES`), XAPI's input
+  overrides and XPP static initialisers (`xapi::register`), the Live
+  entries (`live_hle::entries::ENTRIES`, which `live_hle::register` answers
+  only with Live on) with the `.XTLID` and coincident data words of XOnline
+  and XNet (`crates/apps/boot/src/registration/declared.rs`), and the words of
+  data that equal a library address and are no pointer (`LIBRARY_DATA_WORDS`,
+  each with where it lies). An entry outside every library is ignored. Each
+  root's feature is `host:` and its layer; the pruned table lists the ones
+  the lift cut, and boot refuses a switch that leaves a layer out
+  (`--no-bink`, `--no-d3d`, `--no-xapi`) while one of its entries is cut.
+  A declared entry that is reached anyway stops with `Event::Pruned`.
+- A data section only one library owns (`Library::data`: `BINKDATA`) holds its
+  own pointers whatever gaps its tables have: a stored word in it that lands
+  in the library is no root while no code outside the library names an
+  address in the section and no data outside it points in
+  (`Node::data_addrs`, `Graph::data_pointers`).
+- A stored word found only in a metadata section (`prune::METADATA_SECTIONS`:
+  `DOLBY`, `DSPImage`, `$$XTIMAGE`, `$$XSIMAGE`, `.XTLID`) that lands in a cut
+  library is no root (`Graph::blob_only`): those sections hold tables of
+  numbers, images and the XDK's library-ID table, not code pointers.
+- A declared entry is answered only while its own library is cut; in a
   library that stays it is lifted like any other function. A cut of XOnline
-  or XNet is valid only where every boot profile installs the overrides:
-  with Live off, `live_hle::register` installs none.
+  or XNet is valid only where every boot profile installs the Live
+  overrides: with Live off, `live_hle::register` installs none.
 - A library's own vtable is a table of code pointers in a data section
   whose every word that lands in the library is named, by instruction
   displacements or immediates (`Node::data_refs`), only by functions of
@@ -240,7 +284,9 @@ flowchart TD
   table as `range` rows with root 0. `H2_LIFT_PRUNE=0` lifts all of it.
 
 `h2 analyze --prune-report --replaced FILE --libraries [--declared FILE]`
-prints the audit after the usual report: a `library` row per library (name,
+(the declared list is what the ignored boot test
+`the_declared_list_is_written_for_the_prune_report` writes to
+`H2_DECLARED_OUT`) prints the audit after the usual report: a `library` row per library (name,
 `cut` or `kept`, functions, bytes, inbound count) and an `inbound` row per
 entry that keeps a library (library, entry, kind `stored`, `extra`, `edge`
 or `held`, the address, the caller or `-`). The `--replaced` list is the

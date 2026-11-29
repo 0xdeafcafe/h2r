@@ -46,15 +46,53 @@
 pub const EDGE: f32 = 0.62;
 
 /// One glyph's coverage (`width * height` bytes, 0 to 255, row-major) at
-/// `scale` times its size: `width * scale` by `height * scale` bytes.
-/// `scale` 0 or 1 (or an empty glyph) returns the input unchanged: the
-/// reconstruction only pays where the glyph is magnified.
+/// a whole `scale` times its size: `width * scale` by `height * scale`
+/// bytes. `scale` 0 or 1 (or an empty glyph) returns the input unchanged:
+/// the reconstruction only pays where the glyph is magnified.
 pub fn upsample(alpha: &[u8], width: u16, height: u16, scale: u32) -> Vec<u8> {
-    let (w, h) = (u32::from(width) as usize, u32::from(height) as usize);
-    if scale <= 1 || w == 0 || h == 0 || alpha.len() != w * h {
+    if scale <= 1 {
         return alpha.to_vec();
     }
-    let s = scale as f32;
+    let (ow, oh) = (u32::from(width) * scale, u32::from(height) * scale);
+    resample(alpha, width, height, ow as usize, oh as usize)
+}
+
+/// The size in texels a glyph `width` by `height` takes at the display's
+/// fractional `scale` (device pixels per glyph texel): each side rounded
+/// to whole device pixels, so a glyph drawn with its origin on a whole
+/// pixel covers whole pixels and maps texel to pixel 1:1. At least one
+/// texel a side for a glyph with any.
+pub fn scaled_size(width: u16, height: u16, scale: f32) -> (u16, u16) {
+    let side = |v: u16| {
+        if v == 0 {
+            0
+        } else {
+            ((f32::from(v) * scale.max(1.0)).round().max(1.0)).min(f32::from(u16::MAX)) as u16
+        }
+    };
+    (side(width), side(height))
+}
+
+/// [`upsample`] at the display's exact fractional `scale`: the output is
+/// [`scaled_size`] texels, one per device pixel when the glyph is drawn at
+/// that scale. The same reconstruction, with the edge ramp one output
+/// texel wide at the mean of the two axes' scales.
+pub fn upsample_to_scale(alpha: &[u8], width: u16, height: u16, scale: f32) -> Vec<u8> {
+    let (ow, oh) = scaled_size(width, height, scale);
+    resample(alpha, width, height, usize::from(ow), usize::from(oh))
+}
+
+/// The coverage at `ow` by `oh` texels, whatever the ratio to the source.
+fn resample(alpha: &[u8], width: u16, height: u16, ow: usize, oh: usize) -> Vec<u8> {
+    let (w, h) = (usize::from(width), usize::from(height));
+    if w == 0 || h == 0 || alpha.len() != w * h || (ow == w && oh == h) {
+        return alpha.to_vec();
+    }
+    if ow == 0 || oh == 0 {
+        return Vec::new();
+    }
+    let (sx, sy) = (ow as f32 / w as f32, oh as f32 / h as f32);
+    let s = (sx + sy) * 0.5;
     let (w1, h1) = (w as isize, h as isize);
     let at = |x: isize, y: isize| -> f32 {
         if x < 0 || y < 0 || x >= w1 || y >= h1 {
@@ -62,16 +100,16 @@ pub fn upsample(alpha: &[u8], width: u16, height: u16, scale: u32) -> Vec<u8> {
         }
         alpha[y as usize * w + x as usize] as f32 / 255.0
     };
-    let mut out = vec![0u8; w * scale as usize * h * scale as usize];
-    for oy in 0..h * scale as usize {
+    let mut out = vec![0u8; ow * oh];
+    for oy in 0..oh {
         // The output texel's centre in source texel space; the spline
         // runs through the source texels' centres (offset by half a texel).
-        let py = (oy as f32 + 0.5) / s - 0.5;
+        let py = (oy as f32 + 0.5) / sy - 0.5;
         let base_y = py.floor();
         let fy = py - base_y;
         let wy = catmull_rom(fy);
-        for ox in 0..w * scale as usize {
-            let px = (ox as f32 + 0.5) / s - 0.5;
+        for ox in 0..ow {
+            let px = (ox as f32 + 0.5) / sx - 0.5;
             let base_x = px.floor();
             let fx = px - base_x;
             let wx = catmull_rom(fx);
@@ -98,7 +136,7 @@ pub fn upsample(alpha: &[u8], width: u16, height: u16, scale: u32) -> Vec<u8> {
             let m = m.clamp(0.0, 1.0);
             let n = (a / m.max(1e-4)).clamp(0.0, 1.0);
             let alpha_out = m * (((n - EDGE) * s + 0.5).clamp(0.0, 1.0));
-            out[oy * (w * scale as usize) + ox] = (alpha_out * 255.0).round().clamp(0.0, 255.0) as u8;
+            out[oy * ow + ox] = (alpha_out * 255.0).round().clamp(0.0, 255.0) as u8;
         }
     }
     out
@@ -268,5 +306,49 @@ mod tests {
             }
         }
         assert!(a.iter().any(|v| *v == 255) && a.iter().any(|v| *v == 0));
+    }
+
+    /// At the display's own fractional scale each texel of a glyph maps to
+    /// one device pixel: the output is `round(side * scale)` texels, and a
+    /// stem two texels wide, columns 2 to 4 of 8, sits where those columns
+    /// land on the device grid (its half-coverage edges within the edge
+    /// offset and a pixel of `2 * scale` and `4 * scale`, its centroid on
+    /// `3 * scale`), at scales 1, 2, 4.5 and 6.
+    #[test]
+    fn coverage_maps_one_to_one_at_fractional_scales() {
+        for scale in [1.0f32, 2.0, 4.5, 6.0] {
+            let mut alpha = vec![0u8; 8 * 8];
+            for y in 0..8 {
+                for x in 2..4 {
+                    alpha[y * 8 + x] = 255;
+                }
+            }
+            let (ow, oh) = scaled_size(8, 8, scale);
+            assert_eq!((usize::from(ow), usize::from(oh)), ((8.0 * scale).round() as usize, (8.0 * scale).round() as usize));
+            let out = upsample_to_scale(&alpha, 8, 8, scale);
+            assert_eq!(out.len(), usize::from(ow) * usize::from(oh), "one byte per device pixel at {scale}");
+            let (ow, oh) = (usize::from(ow), usize::from(oh));
+            let row = &out[(oh / 2) * ow..(oh / 2 + 1) * ow];
+            let mass: f32 = row.iter().map(|&v| f32::from(v) / 255.0).sum();
+            let centroid = row.iter().enumerate().map(|(i, &v)| (i as f32 + 0.5) * f32::from(v) / 255.0).sum::<f32>() / mass;
+            assert!((centroid - 3.0 * scale).abs() < 0.5, "centroid {centroid} at scale {scale}");
+            let slack = 0.25 * scale + 1.0;
+            let first = row.iter().position(|&v| v >= 128).unwrap() as f32;
+            let last = row.iter().rposition(|&v| v >= 128).unwrap() as f32 + 1.0;
+            assert!((first - 2.0 * scale).abs() <= slack, "left edge {first} at scale {scale}");
+            assert!((last - 4.0 * scale).abs() <= slack, "right edge {last} at scale {scale}");
+            // Nothing leaks outside the stem's own columns, give or take one pixel.
+            assert!(row[..(2.0 * scale - 1.0).max(0.0) as usize].iter().all(|&v| v == 0), "clear left of the stem at {scale}");
+            assert!(row[(4.0 * scale + 1.0).ceil() as usize..].iter().all(|&v| v == 0), "clear right of the stem at {scale}");
+        }
+    }
+
+    /// The whole-scale and fractional paths agree where the scale is whole.
+    #[test]
+    fn a_whole_fractional_scale_is_the_whole_upsample() {
+        let alpha: Vec<u8> = (0..16).map(|i| (i * 17) as u8).collect();
+        for scale in [2u32, 6] {
+            assert_eq!(upsample_to_scale(&alpha, 4, 4, scale as f32), upsample(&alpha, 4, 4, scale));
+        }
     }
 }

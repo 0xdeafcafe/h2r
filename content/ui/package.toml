@@ -166,19 +166,6 @@ inputs = [
     "art/live-custom-games.png",
 ]
 
-# The Xbox Live hub's two plates (512 by 256, like image 7, the retail news
-# plate): the bulletin plate and the roster plate. The same bitmap as the
-# item above, so they come after its six pictures.
-[[item]]
-kind = "bitmap-images"
-tag = 'ui\screens\game_shell\xbox_live\xbox_live_main_menu\xbox_live'
-like = 7
-maps = ["mainmenu"]
-inputs = [
-    "art/live-plate-bulletin.png",
-    "art/live-plate-roster.png",
-]
-
 # The menu icons, 40 by 40 like image 0.
 [[item]]
 kind = "bitmap-images"

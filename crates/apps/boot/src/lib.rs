@@ -1733,6 +1733,11 @@ fn run_configured(
     // A pruned module's cut roots must still be replaced: refused here,
     // before any guest code runs (docs/lifter/lift-pruning.md).
     registration::check_pruned(&module.pruned, &plan)?;
+    // Likewise the library entries the host answers need their layer.
+    registration::check_host_answers(
+        &module.pruned,
+        registration::HostAnswers { bink: opts.bink, d3d: opts.d3d, xapi: opts.xapi },
+    )?;
     let verbose_plan = hooks::plan_verbose();
     let installed = plan
         .install(&loaded.runtime)

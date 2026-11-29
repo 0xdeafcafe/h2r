@@ -165,6 +165,76 @@ pub const OVERRIDES: [Override; 16] = {
     ]
 };
 
+/// XPP's static initialisers, which the CRT's initialiser table calls
+/// (`0x461280`, `0x461294`) before the title runs. They only write guest
+/// memory, so the lift can leave the XPP library out once these are
+/// answered here. Installed by [`register`].
+pub const STATICS: &[(u32, &str)] = &[
+    (0x0040_a04a, "xapi::XPP device-type defaults (0x40a04a)"),
+    (0x0041_130f, "xapi::XPP voice objects 0 (0x41130f)"),
+    (0x0041_133f, "xapi::XPP voice objects 1 (0x41133f)"),
+];
+
+/// The kernel import slot `0x40a04a` copies into the device-type callback
+/// slots, and the slots (`0x4087ec`, `0x4087f0`, `0x4087fc`..`0x408810`,
+/// `0x40881c`, `0x408820`).
+const DEVICE_DEFAULT_SOURCE: u32 = 0x0041_1688;
+const DEVICE_DEFAULT_SLOTS: [u32; 10] = [
+    0x0040_87ec,
+    0x0040_87f0,
+    0x0040_87fc,
+    0x0040_8800,
+    0x0040_8804,
+    0x0040_8808,
+    0x0040_880c,
+    0x0040_8810,
+    0x0040_881c,
+    0x0040_8820,
+];
+/// The vtable `0x41130f` and `0x41133f` store in each of their four
+/// records of this many bytes.
+const VOICE_OBJECT_VTABLE: u32 = 0x0041_7544;
+const VOICE_OBJECT_STRIDE: u32 = 0x1c;
+
+/// What the static initialiser at `entry` does, as retail's body does it:
+/// the writes, the registers it leaves, then `ret`.
+fn xpp_static(entry: u32, cpu: &mut CpuAbi, ctx: &mut ExecCtx) -> std::result::Result<TransferAbi, GuestFault> {
+    let mut mem = ctx.memory();
+    match entry {
+        // `mov eax,[0x411688]`, then ten stores of it.
+        0x0040_a04a => {
+            let value = mem.u32(DEVICE_DEFAULT_SOURCE)?;
+            for slot in DEVICE_DEFAULT_SLOTS {
+                mem.set_u32(slot, value)?;
+            }
+            cpu.eax = value;
+        }
+        // Four records from `base`: the vtable at `-8`, zero at `-4`, a
+        // zero word at `+0`, zero bytes at `+2` and `+3`, zero words at
+        // `+4`, `+8`, `+0xc` and `+0x10`. Leaves EAX one past the array,
+        // ECX and EDX zero.
+        0x0041_130f | 0x0041_133f => {
+            let mut at: u32 = if entry == 0x0041_130f { 0x0048_42b8 } else { 0x0048_4328 };
+            for _ in 0..4 {
+                mem.set_u32(at.wrapping_sub(8), VOICE_OBJECT_VTABLE)?;
+                mem.set_u32(at.wrapping_sub(4), 0)?;
+                mem.set_u16(at, 0)?;
+                mem.set_u8(at.wrapping_add(2), 0)?;
+                mem.set_u8(at.wrapping_add(3), 0)?;
+                for off in [4, 8, 0xc, 0x10] {
+                    mem.set_u32(at.wrapping_add(off), 0)?;
+                }
+                at = at.wrapping_add(VOICE_OBJECT_STRIDE);
+            }
+            cpu.eax = at;
+            cpu.ecx = 0;
+            cpu.edx = 0;
+        }
+        _ => unreachable!("{entry:#x} is not in STATICS"),
+    }
+    mem.ret(cpu, 0)
+}
+
 /// The opt-in save-game overrides, installed by [`register`] only when
 /// `Config::save_games` is set. XFindClose is deliberately absent.
 pub const SAVE_OVERRIDES: [Override; 4] = {
@@ -298,6 +368,9 @@ pub fn register<S: Storage + Send + 'static>(
             call(&xapi, layout, o, cpu, ctx)
         });
         debug_assert!(previous.is_none(), "checked above");
+    }
+    for &(entry, name) in STATICS {
+        let _ = dispatch.register_override(entry, name, move |cpu, ctx, _| xpp_static(entry, cpu, ctx));
     }
     Ok(Registration {
         installed: overrides,

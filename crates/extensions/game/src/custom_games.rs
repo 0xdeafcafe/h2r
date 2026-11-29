@@ -87,6 +87,13 @@ pub const GUEST_CALLS: &[u32] = &[
     LIST_SET_ROW,
 ];
 
+/// The Xbox Live screen's tag in `mainmenu.map`, whose list the hooks fill
+/// ([`Menu::layout`]); the editor draws those rows too.
+pub const SCREEN_TAG: &str =
+    r"ui\screens\game_shell\xbox_live\xbox_live_main_menu\xbox_live_main_menu";
+/// Retail's first two rows' labels, as the screen's table has them.
+pub const RETAIL_QUICKMATCH_TEXT: &str = "Quickmatch";
+pub const RETAIL_OPTIMATCH_TEXT: &str = "Optimatch";
 /// The Xbox Live menu's list name and retail row count.
 pub const LIST_NAME: u32 = 0x0045_8c80;
 pub const VANILLA_ROWS: u32 = 4;
@@ -365,6 +372,26 @@ impl Menu {
             .map(|r| r as i16)
     }
 
+    /// The labels the menu's rows show, top to bottom, as the editor draws
+    /// the list the hooks add ([`Row::label`]). The Mods row is its own
+    /// label: the mod repository's is the running game's.
+    pub fn labels(self) -> Vec<String> {
+        self.layout()
+            .into_iter()
+            .enumerate()
+            .map(|(i, kind)| kind.label(i).to_owned())
+            .collect()
+    }
+
+    /// The rows the list shows at once and the pitch they stand at, as
+    /// the game lays them out: `shown` rows asked for (the tag's
+    /// `visible_items`, set by a retail edit's `set_list_rows`), at most
+    /// the rows there are and [`VISIBLE_ITEMS`], then [`pitch`] of that.
+    pub fn shape(self, shown: u32) -> (u32, i16) {
+        let visible = shown.clamp(1, VISIBLE_ITEMS).min(self.rows());
+        (visible, pitch(visible))
+    }
+
     pub fn row_text_id(self, row: i16) -> Option<u32> {
         let mods = mods_row_enabled()
             .then(crate::mods_screen::repo)
@@ -414,6 +441,21 @@ pub enum Row {
 }
 
 impl Row {
+    /// What the row says: retail's two rows by their place (`index`) in the
+    /// menu, ours by their text.
+    pub fn label(self, index: usize) -> &'static str {
+        match self {
+            Row::Retail if index == 0 => RETAIL_QUICKMATCH_TEXT,
+            Row::Retail => RETAIL_OPTIMATCH_TEXT,
+            Row::Clankermatch => CLANKERMATCH_TEXT,
+            Row::Coop => COOP_TEXT,
+            Row::CustomGames => CUSTOM_GAMES_TEXT,
+            Row::Forge => FORGE_TEXT,
+            Row::Browser => TEXT,
+            Row::Mods => MODS_TEXT,
+        }
+    }
+
     /// The retail row whose press this row's press runs (the press record
     /// rewritten to it): OptiMatch for Clankermatch, retail row 2 (Custom
     /// Game) for the mode rows. `None` for the retail rows themselves and

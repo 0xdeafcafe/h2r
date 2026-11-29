@@ -1318,20 +1318,33 @@ impl Disc {
                 .map(|(rows, focus)| {
                     (rows.iter().map(|t| (*t).to_owned()).collect::<Vec<String>>(), focus)
                 });
-            let Some((rows, focus)) = given.or_else(|| state.rows(i)) else {
+            // The rows our hooks add to the screen's list, laid out by the
+            // hooks' own code ([`hook_list`]).
+            let hooked = given
+                .is_none()
+                .then(|| hook_list(r.tag, i, edits))
+                .flatten();
+            let Some((rows, focus)) = given
+                .or_else(|| hooked.as_ref().map(|h| (h.rows.clone(), 0)))
+                .or_else(|| state.rows(i))
+            else {
                 continue;
             };
             let place = ListPlace::Moved {
                 skin: l.skin,
                 anchor: [l.anchor.x, l.anchor.y],
                 bitmaps_left_of: i16::MIN,
-                visible: l.visible_items.max(1),
+                visible: hooked.as_ref().map_or(l.visible_items, |h| h.visible).max(1),
             };
             let mut s = ScreenSpec::new(r.tag, "");
             s.list = place;
             s.rows = rows.iter().map(|t| RowSpec::action(t)).collect();
             s.focus = focus;
-            let v = view_of(&s, &self.geometry(place)?, &self.fonts, "");
+            let mut g = self.geometry(place)?;
+            if let Some(h) = &hooked {
+                g.item_height = i32::from(h.pitch);
+            }
+            let v = view_of(&s, &g, &self.fonts, "");
             paint(
                 &mut c,
                 v.widgets.iter().filter(|w| w.id.starts_with("row.")),
@@ -1672,6 +1685,40 @@ pub struct Retail<'a> {
     /// [`retail_sample::for_screen_variant`]); None takes the screen's
     /// plain sample. A name the screen has no sample for fails the draw.
     pub sample: Option<&'a str>,
+}
+
+/// A list whose rows our hooks add: the screen's tag has the retail four,
+/// the game shows [`crate::custom_games::Menu::layout`]'s.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct HookList {
+    pub rows: Vec<String>,
+    /// Rows shown at once, and the pitch between them: the game's
+    /// ([`crate::custom_games::Menu::shape`]).
+    pub visible: i16,
+    pub pitch: i16,
+}
+
+/// The hooked rows of list `list` of screen `tag`, if the hooks fill it:
+/// the whole Live menu (every row on) for the Xbox Live screen's first
+/// list. The rows shown at once are the menu's ([`Menu::visible`]: the
+/// game makes the tag's list hold them), or `edits.list_rows`.
+pub(crate) fn hook_list(
+    tag: &str,
+    list: usize,
+    edits: &RetailEdits,
+) -> Option<HookList> {
+    use crate::custom_games::{Menu, SCREEN_TAG};
+    if list != 0 || !tag.eq_ignore_ascii_case(SCREEN_TAG) {
+        return None;
+    }
+    let menu = Menu::ALL;
+    let shown = edits.list_rows.map_or(menu.visible(), |n| n.max(1) as u32);
+    let (visible, pitch) = menu.shape(shown);
+    Some(HookList {
+        rows: menu.labels(),
+        visible: visible as i16,
+        pitch,
+    })
 }
 
 /// The sample `r` is drawn in: its variant, or the screen's plain one.

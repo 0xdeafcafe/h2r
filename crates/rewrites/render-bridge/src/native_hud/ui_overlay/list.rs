@@ -10,6 +10,9 @@ use super::{Gap, bitmaps};
 
 type Read<T> = Result<T, Gap>;
 
+mod keyboard;
+pub(super) use keyboard::quads as keyboard_quads;
+
 /// How far a parent or sibling chain is followed. The guest's walks have
 /// no bound; a chain this long is a cycle, which would hang the guest.
 const CHAIN: usize = 0x1_0000;

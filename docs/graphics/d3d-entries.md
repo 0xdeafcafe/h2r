@@ -81,6 +81,7 @@ The notes under the table record what each retail body does.
 | `0x3f7330` | `D3DDevice_SetVertexShaderConstantNotInlineFast` | yes | ECX = Register + 96, EDX = pConstantData, [esp+4] = DWORD count (pushed in batches of 16, may end mid-register); ret 4 | 30 / 24 | gap |
 | `0x3f7410` | `D3DDevice_SetVertexShaderConstantNotInline` | yes | EBX = Register + 96, EDX = pConstantData, EAX = DWORD count; ret | 1 / 1 | gap |
 | `0x3f7440` | `D3DDevice_SetVertexShaderInput` | yes | stdcall(Handle, StreamCount, pStreamInputs); ret 0xC | 2 / 1 | gap |
+| `0x3f76e0` | `D3D static initialiser (0x3f76e0)` | no | no args; stores the defaults block at `0x48004c`; ret | the CRT initialiser table (`0x2d1d0b`) | answer (`guest_entries::device_defaults`) |
 | `0x3f77c0` | `D3DDevice_Reset` | yes | EBX = pPresentationParameters | 1 / 1 | gap |
 | `0x3f7870` | `D3DDevice_SetRenderTarget` | yes | stdcall(pRenderTarget, pNewZStencil); ret 8 | 1 / 1 | gap |
 | `0x3f7b30` | `D3DDevice_SetRenderTarget (same size, 0x3f7b30)` | no | [esp+4] = target, EBX = depth/stencil; ret 4 | 1 / 1 | gap |

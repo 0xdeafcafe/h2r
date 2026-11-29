@@ -297,7 +297,7 @@ pub struct MovieImage {
 pub struct OverlayAssets {
     pub generation: u64,
     /// Rasterization scale of this asset set's glyph pages.
-    pub glyph_scale: u32,
+    pub glyph_scale: f32,
     pub images: std::collections::HashMap<(u32, u16), OverlayImage>,
     pub glyphs: GlyphPages,
 }
@@ -431,6 +431,33 @@ fn to_clip(position: [f32; 2], guest: [u32; 2]) -> [f32; 2] {
     ]
 }
 
+/// A device pixel position in clip space (`y` up).
+fn to_clip_target(position: [f32; 2], target: [u32; 2]) -> [f32; 2] {
+    [
+        2.0 * position[0] / target[0].max(1) as f32 - 1.0,
+        1.0 - 2.0 * position[1] / target[1].max(1) as f32,
+    ]
+}
+
+/// A glyph's rectangle (guest pixels of a `guest` overlay) in device
+/// pixels of a `target`: the origin rounded to a whole pixel, each side's
+/// length rounded to whole pixels (at least one for a glyph with any), so
+/// a glyph drawn at the display's own scale covers whole pixels. A
+/// shadow, a run of its own at an offset, snaps by the same rule, so its
+/// offset is a whole number of pixels too.
+fn snap_glyph(rect: [f32; 4], guest: [u32; 2], target: [u32; 2]) -> [f32; 4] {
+    if guest[0] == 0 || guest[1] == 0 {
+        return rect;
+    }
+    let (sx, sy) = (target[0] as f32 / guest[0] as f32, target[1] as f32 / guest[1] as f32);
+    let [x0, y0] = [(rect[0] * sx).round(), (rect[1] * sy).round()];
+    let side = |from: f32, to: f32, scale: f32| {
+        let length = (to - from) * scale;
+        if length <= 0.0 { 0.0 } else { length.round().max(1.0) }
+    };
+    [x0, y0, x0 + side(rect[0], rect[2], sx), y0 + side(rect[1], rect[3], sy)]
+}
+
 impl OverlayPlan {
     /// The plan for `overlay` drawn into a `target` of the renderer's own
     /// size. An empty overlay, or one with no target size, plans nothing.
@@ -540,9 +567,13 @@ impl OverlayPlan {
                         continue;
                     };
                     for (n, (g, [u0, v0, u1, v1])) in glyphs.iter().zip(uvs).enumerate() {
-                        let [x0, y0, x1, y1] = g.rect;
+                        // The glyph's origin on a whole device pixel and its
+                        // size in whole pixels: the page holds it at
+                        // `round(size * scale)` texels, so each texel is
+                        // one pixel and no edge straddles two.
+                        let [x0, y0, x1, y1] = snap_glyph(g.rect, guest, target);
                         let corner = |x, y, u, v| PlanVertex {
-                            position: to_clip([x, y], guest),
+                            position: to_clip_target([x, y], target),
                             uv: [u, v],
                             color: item.color,
                             extra_uv: [[0.0; 2]; 3],
@@ -712,6 +743,38 @@ mod tests {
         let off = ClipRect { x: 640, y: 0, width: 4, height: 4 };
         assert_eq!(scissor(&off, [640, 480], [1280, 960]), None);
         assert_eq!(scissor(&clip, [0, 480], [1280, 960]), None);
+    }
+
+    /// A glyph's quad lands on whole device pixels, `round(size * scale)`
+    /// of them a side, at scales 1, 2, 4.5 and 6: the texels the page
+    /// holds for it (`font::coverage::scaled_size`) map 1:1, and a shadow
+    /// a guest pixel off is a whole number of pixels off.
+    #[test]
+    fn a_glyph_quad_covers_whole_device_pixels_at_fractional_scales() {
+        for scale in [1.0f32, 2.0, 4.5, 6.0] {
+            let target = [(640.0 * scale) as u32, (480.0 * scale) as u32];
+            let mut o = Overlay::new([640, 480]);
+            let glyphs = [
+                OverlayGlyph { index: 1, rect: [10.3, 20.7, 17.3, 31.7] },
+                OverlayGlyph { index: 1, rect: [11.3, 21.7, 18.3, 32.7] },
+            ];
+            o.push_text_run(OverlayMaterial::text(2), all(), [1.0; 4], &glyphs).unwrap();
+            let p = OverlayPlan::new(&o, target, &Atlas);
+            let px = |v: &PlanVertex| {
+                [(v.position[0] + 1.0) * 0.5 * target[0] as f32, (1.0 - v.position[1]) * 0.5 * target[1] as f32]
+            };
+            for glyph in 0..2 {
+                let (a, c) = (px(&p.vertices[glyph * 4]), px(&p.vertices[glyph * 4 + 2]));
+                for v in [a[0], a[1], c[0], c[1]] {
+                    assert!((v - v.round()).abs() < 1e-3, "{v} is a whole pixel at scale {scale}");
+                }
+                let (w, h) = font::coverage::scaled_size(7, 11, scale);
+                assert_eq!(((c[0] - a[0]).round() as u16, (c[1] - a[1]).round() as u16), (w, h), "one texel a pixel at {scale}");
+            }
+            let (shadow, face) = (px(&p.vertices[4]), px(&p.vertices[0]));
+            assert!(((shadow[0] - face[0]) - (shadow[0] - face[0]).round()).abs() < 1e-3);
+            assert!((shadow[0] - face[0] - scale).abs() <= 1.0, "the shadow's offset scales with the display at {scale}");
+        }
     }
 
     #[test]
