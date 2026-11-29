@@ -166,8 +166,8 @@ impl BeforeSeams for Seams<'_, '_, '_> {
     }
 
     async fn user_entry(&mut self, st: &mut Stores<'_>, player: Handle, entry: &mut Entry) -> Result<(), EntryError> {
-        let h = player.raw();
-        self.call_entry(st, entry, &c::USER_ENTRY, move |call, e| call.eax(h).args([e])).await
+        self.callouts.write(|m| super::user_input::apply(m, st, player, *entry))?;
+        Ok(())
     }
 
     async fn reply_c(

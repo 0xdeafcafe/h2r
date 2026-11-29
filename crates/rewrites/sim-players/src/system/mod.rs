@@ -21,6 +21,7 @@ pub mod after;
 pub mod before;
 pub mod entry;
 pub mod leaves;
+pub mod user_input;
 
 #[cfg(test)]
 mod tests;

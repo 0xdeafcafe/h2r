@@ -50,6 +50,27 @@ impl Entry {
         self.0[o..o + 4].copy_from_slice(&v.to_le_bytes());
     }
 
+    /// The requested primary weapon slot, or -1.
+    pub fn weapon_slot(&self) -> i8 {
+        self.u8_at(0x20) as i8
+    }
+
+    pub(super) fn action_kind(&self) -> u16 {
+        self.u16_at(0x28)
+    }
+
+    pub(super) fn action_parameter(&self) -> u8 {
+        self.u8_at(0x2a)
+    }
+
+    pub(super) fn action_target(&self) -> u32 {
+        self.u32_at(0x2c)
+    }
+
+    pub(super) fn action_active(&self) -> bool {
+        self.u8_at(0x1c) & 8 != 0
+    }
+
     /// The exponent of the `f32` at `o` is all ones: `and 0x7f800000; cmp
     /// 0x7f800000`.
     fn not_finite(&self, o: usize) -> bool {

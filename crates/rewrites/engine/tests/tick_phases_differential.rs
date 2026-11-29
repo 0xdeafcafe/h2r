@@ -1124,3 +1124,79 @@ fn player_timers_match_the_lifted_leaf() {
         }
     }
 }
+
+#[test]
+fn local_user_input_matches_the_lifted_leaf() {
+    use sim_objects::{ObjectRecord, ObjectTable, UnitPart};
+    use sim_players::system::{Entry, Stores};
+
+    let Some(initial) = image_ram() else { return };
+    const PLAYER_ARRAY: u32 = 0x0060_0000;
+    const PLAYER: u32 = 0x0060_1000;
+    const OBJECT_ARRAY: u32 = 0x0060_2000;
+    const HEADER: u32 = 0x0060_3000;
+    const UNIT: u32 = 0x0060_4000;
+    const CONFIG: u32 = 0x0060_5000;
+    const USERS: u32 = 0x0060_6000;
+    const INPUT: u32 = 0x0060_7000;
+    const USER: u32 = USERS + 0x1b0;
+    let cases: [(i16, bool, i16, i8, i8, u16, u16, bool, bool); 8] = [
+        // local user, has unit, seat, weapon, requested, old kind, new kind, active, changed target
+        (-1, false, -1, 0, 1, 3, 3, true, false),
+        (1, false, -1, 0, 1, 3, 3, true, false),
+        (1, true, 0, 0, 1, 3, 3, true, false),
+        (1, true, -1, 0, -1, 3, 3, false, false),
+        (1, true, -1, 0, 0, 3, 1, true, false),
+        (1, true, -1, 0, 1, 3, 3, true, true),
+        (1, true, -1, 0, 1, 2, 2, true, false),
+        (1, true, -1, 0, 1, 0xffff, 0xffff, true, false),
+    ];
+
+    for (user, has_unit, seat, weapon, requested, old_kind, kind, active, changed_target) in cases {
+        let mut mem = initial.clone();
+        let mut players = sim_players::PlayersState::default();
+        players.env.rate = 151;
+        let mut objects = ObjectTable::default();
+        let mut rng = sim_world::Rng::new(0);
+        let mut unit = ObjectRecord::with_core(0, 0, 0x348);
+        unit.set_unit_field(UnitPart::SEAT, seat);
+        unit.set_unit_field(UnitPart::HELD_LAST, [weapon, -1]);
+        let unit_handle = objects.alloc(unit.clone()).unwrap();
+        let mut player = sim_players::Player::default();
+        player.set_unit(if has_unit { unit_handle.raw() } else { u32::MAX });
+        player.set_local_user(user);
+        let player_handle = players.alloc(player.clone()).unwrap();
+        let mut entry = Entry([0x31; sim_players::system::ENTRY_SIZE]);
+        entry.set_u8(0x1c, u8::from(active) * 8);
+        entry.set_u8(0x20, requested as u8);
+        entry.set_u16(0x28, kind);
+        entry.set_u32(0x2c, if changed_target { 0x10 } else { 0x20 });
+
+        put_u32(&mut mem, 0x004e_8c24, PLAYER_ARRAY);
+        put_u32(&mut mem, PLAYER_ARRAY + 0x44, PLAYER);
+        put(&mut mem, PLAYER, &player.bytes);
+        put_u32(&mut mem, 0x004e_0300, OBJECT_ARRAY);
+        put_u32(&mut mem, OBJECT_ARRAY + 0x44, HEADER);
+        put_u32(&mut mem, HEADER + 8, UNIT);
+        put(&mut mem, UNIT, &unit.body);
+        put_u32(&mut mem, 0x0051_0c54, CONFIG);
+        put(&mut mem, CONFIG + 2, &players.env.rate.to_le_bytes());
+        put_u32(&mut mem, 0x0051_e9c0, USERS);
+        put(&mut mem, USER, &[0x56; 0x1b0]);
+        put(&mut mem, USER + 0x140, &old_kind.to_le_bytes());
+        put_u32(&mut mem, USER + 0x144, 0x20);
+        put(&mut mem, USER + 0x148, &u16::MAX.to_le_bytes());
+        put(&mut mem, USER + 0x197, &[u8::MAX]);
+        put(&mut mem, INPUT, &entry.0);
+        put_u32(&mut mem, STACK + 4, INPUT);
+        let mut guest = FakeGuest::new();
+        guest.put(0, &mem.bytes);
+
+        lifted_with_regs(0x001e_6b00, &[], &[], &mut mem, [player_handle.raw(), 0, 0, 0, STACK, 0, 0, 0]);
+        let stores = Stores::new(&mut players, &mut objects, &mut rng);
+        engine::players_seam::user_input::apply(&mut guest, &stores, player_handle, entry).unwrap();
+        let mut got = [0; 0x360];
+        guest.read(USERS, &mut got).unwrap();
+        assert_eq!(&got[..], &mem.bytes[USERS as usize..USERS as usize + got.len()]);
+    }
+}

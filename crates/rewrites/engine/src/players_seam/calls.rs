@@ -28,7 +28,6 @@ pub const SPAWN_DONE: Callee = callee(0x0015_ed60, "spawn_done", ALL);
 pub const COOP_WALK: Callee = callee(0x0014_cdd0, "coop_walk", ALL);
 pub const DISPLAY_TEST: Callee = callee(0x0016_3b60, "display_test", PLAYERS);
 pub const NO_BODY: Callee = callee(0x0015_0790, "no_body", ALL);
-pub const USER_ENTRY: Callee = callee(0x001e_6b00, "user_entry", PLAYERS);
 pub const REPLY_C: Callee = callee(0x0014_f820, "reply_c", ALL);
 pub const REPLY_D: Callee = callee(0x0015_05f0, "reply_d", ALL);
 pub const CLIENT_MARK: Callee = callee(0x000a_9400, "client_mark", PLAYERS);
@@ -58,7 +57,6 @@ pub const BEFORE: &[Callee] = &[
     COOP_WALK,
     DISPLAY_TEST,
     NO_BODY,
-    USER_ENTRY,
     REPLY_C,
     REPLY_D,
     CLIENT_MARK,
@@ -91,7 +89,6 @@ pub const GUEST_CALLS: &[u32] = &[
     COOP_WALK.entry,
     DISPLAY_TEST.entry,
     NO_BODY.entry,
-    USER_ENTRY.entry,
     REPLY_C.entry,
     REPLY_D.entry,
     CLIENT_MARK.entry,
