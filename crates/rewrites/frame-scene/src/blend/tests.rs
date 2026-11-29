@@ -364,3 +364,28 @@ fn the_blended_camera_is_found_by_key() {
     assert!(out.camera(&b, key(ViewKind::Game)).is_some());
     assert!(out.camera(&b, key(ViewKind::Alternate)).is_none());
 }
+
+#[test]
+fn the_display_frames_scene_is_b_with_the_blended_values() {
+    let (a, b) = world(node([0.0; 3], 0.0), node([2.0, 0.0, 0.0], 1.0));
+    let blended = blend(&a, &b, 0.5);
+    let s = blended.apply(&b);
+    assert!(close(s.nodes[0].position, [1.0, 0.0, 0.0]), "the node is half way");
+    assert_eq!(s.rows, blended.rows);
+    assert_ne!(s.rows, b.rows);
+    assert_eq!(s.views[0].camera, blended.cameras[0]);
+    assert_eq!(s.instances, b.instances, "lists and keys stay B's");
+    assert_eq!(s.parts, b.parts);
+    // At zero it is A's pose in B's lists.
+    let at_zero = blend(&a, &b, 0.0).apply(&b);
+    assert!(close(at_zero.nodes[0].position, a.nodes[0].position));
+    // A teleport and a new object draw as B.
+    let (a, mut b) = world(node([0.0; 3], 0.0), node([2.0, 0.0, 0.0], 0.0));
+    b.instances[0].teleported = true;
+    let s = blend(&a, &b, 0.5).apply(&b);
+    assert_eq!((s.nodes, s.rows), (b.nodes.clone(), b.rows.clone()));
+    let (a, mut b) = world(node([0.0; 3], 0.0), node([2.0, 0.0, 0.0], 0.0));
+    b.instances[0].key = InstanceKey(9);
+    let s = blend(&a, &b, 0.5).apply(&b);
+    assert_eq!((s.nodes, s.rows), (b.nodes.clone(), b.rows.clone()));
+}

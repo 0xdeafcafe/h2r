@@ -95,19 +95,29 @@ pub struct CapturedFrame {
 pub struct Cameras {
     views: Vec<(u8, RenderCamera)>,
     fog: Vec<(u8, frame_scene::ViewFog)>,
+    /// What the blend did to the views, objects, parts and lights; zero
+    /// for a scene drawn as it is.
+    pub counts: frame_scene::blend::BlendCounts,
 }
 
 impl Cameras {
     /// `b`'s cameras, blended from `a` by `alpha` when given.
     pub fn of(b: &FrameScene, from: Option<(&FrameScene, f32)>) -> Self {
         let blended = from.map(|(a, alpha)| frame_scene::blend::blend(a, b, alpha));
+        Self::blended(b, blended.as_ref())
+    }
+
+    /// `b`'s cameras as `blended` (from [`frame_scene::blend::blend`] of
+    /// `b`) has them, or `b`'s own.
+    pub fn blended(b: &FrameScene, blended: Option<&frame_scene::blend::Blended>) -> Self {
+        let counts = blended.map(|bl| bl.counts).unwrap_or_default();
         let views = b
             .views
             .iter()
             .enumerate()
             .filter(|(_, v)| v.key.kind == ViewKind::Game)
             .map(|(i, v)| {
-                let camera = blended.as_ref().and_then(|bl| bl.cameras.get(i).copied()).unwrap_or(v.camera);
+                let camera = blended.and_then(|bl| bl.cameras.get(i).copied()).unwrap_or(v.camera);
                 (v.key.view, camera)
             })
             .collect();
@@ -117,7 +127,7 @@ impl Cameras {
             .filter(|v| v.key.kind == ViewKind::Game)
             .filter_map(|v| Some((v.key.view, v.view_fog?)))
             .collect();
-        Self { views, fog }
+        Self { views, fog, counts }
     }
 
     /// The view's `c[12..17]` for its camera as drawn
@@ -779,6 +789,7 @@ mod tests {
         let cameras = Cameras {
             views: vec![(0, camera()), (1, camera()), (2, camera())],
             fog: vec![(1, fog)],
+            counts: Default::default(),
         };
         let own = cameras.fog_constants(1).unwrap();
         assert_ne!(own, [[0.0; 4]; frame_scene::view_fog::REGISTERS]);

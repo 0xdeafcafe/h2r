@@ -496,6 +496,16 @@ pub struct DisplayRateStats {
     /// Views on display frames whose world marks kept their image's
     /// camera (no drawn view at their viewport).
     pub marks_held: u64,
+    /// Objects on display frames drawn at the blended pose.
+    pub objects_blended: u64,
+    /// Objects that snapped to the newer tick's pose (new, teleported,
+    /// changed, or moved too far in a tick).
+    pub objects_snapped: u64,
+    /// Parts' palette rows blended, and snapped.
+    pub parts_blended: u64,
+    pub parts_snapped: u64,
+    /// Lights drawn at the blended position.
+    pub lights_blended: u64,
 }
 
 /// `render.compare`: two PNG files compared pixel by pixel

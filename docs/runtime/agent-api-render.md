@@ -384,6 +384,9 @@ headless run lock it). Its fields, counted since the loop was installed:
 | `avg_cost_us` | mean render-thread cost of a display frame |
 | `marks_moved` | views on display frames whose world marks were moved onto the camera the frame drew them with |
 | `marks_held` | views on display frames whose world marks kept their image's camera (no drawn view at their viewport) |
+| `objects_blended` / `objects_snapped` | objects on display frames drawn at the blended pose / snapped to the newer tick's (new, teleported, another model, too far in a tick) |
+| `parts_blended` / `parts_snapped` | the same for parts' palette rows |
+| `lights_blended` | lights drawn at the blended position |
 
 At `--fps 60` and above with the frame owner on, `blended` rises with
 play; at 30 it stays 0 and `swaps` still counts. The loop is in

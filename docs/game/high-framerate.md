@@ -1,6 +1,6 @@
 # 60 and 120 fps
 
-Status: Partly built. The setting, the determinism harness and the frame owner's display frames between two scenes (camera blend) are built and tested with fakes; the display frames have not been run in the game. Object blending on display frames, 120 measured in game and variable refresh are design.
+Status: Partly built. The setting, the determinism harness and the frame owner's display frames between two scenes (cameras, objects, first-person viewmodels and lights blended) are built and tested with fakes; the display frames have not been run in the game. Particles and effect geometry placed by blended positions, 120 measured in game and variable refresh are design.
 Code: `crates/extensions/lockstep`, `crates/platform/xapi/src/tap.rs`, `crates/apps/app/src/fps.rs`, `crates/rewrites/frame-scene/src/display.rs`, `crates/rewrites/native-render/src/frame_graph/display_rate.rs`, `crates/extensions/game/src/d3d_glue.rs`, `crates/extensions/game/src/lockstep_glue.rs`. Tests: sections 6, 7 and 9.
 Switch: `H2_FPS`, `frame-scene.sink`, `H2_LOCKSTEP*`, `H2_INPUT_RECORD`, `H2_INPUT_REPLAY`, listed in [switches.md](../runtime/switches.md).
 
@@ -513,11 +513,11 @@ Between guest presents a redraw shows the newest guest frame again, so **above 3
 ## 7. Display frames from two scenes
 
 Status: Built, tested with fakes; not run in the game.
-Code: `crates/rewrites/frame-scene/src/pace.rs`, `crates/rewrites/frame-scene/src/display.rs`, `crates/rewrites/native-render/src/frame_graph/display_rate.rs`, `crates/platform/d3d/src/scene_sink/retarget.rs`, `crates/platform/d3d/src/threaded/owner.rs` (`DisplayRate`).
+Code: `crates/rewrites/frame-scene/src/blend.rs`, `crates/rewrites/frame-scene/src/pace.rs`, `crates/rewrites/frame-scene/src/display.rs`, `crates/rewrites/native-render/src/frame_graph/display_rate.rs`, `crates/platform/d3d/src/scene_sink/retarget.rs`, `crates/platform/d3d/src/threaded/owner.rs` (`DisplayRate`).
 
 Above 30 fps the frames between the guest's are drawn by the native
 renderer's frame owner from the last two sealed scenes, with each game
-view's camera blended between their ticks
+view's camera, objects, first-person viewmodel and lights blended between their ticks
 ([framescene.md](../graphics/framescene.md), section 7 and slice 8).
 The rate is the Frame Rate setting's (60, or 120 while display frames
 fit the render thread, `frame-scene::pace::Headroom`, else 60). It needs
@@ -529,6 +529,24 @@ network play, films and lockstep) are shown once. `render.stats`'
 `display_rate` counts the frames
 ([agent-api.md](../runtime/agent-api.md), "render.stats"). There is no
 D3D-side replay or reprojection, and no switch: the setting drives it.
+
+### What a display frame blends
+
+`frame_scene::blend::blend` (`crates/rewrites/frame-scene/src/blend.rs`) gives the values for alpha between the two scenes; `Blended::apply` returns the newer scene with them substituted, and `Renderer::draw` draws that scene (the frame's own is put back after), so every stage reads the blended pose without knowing about display frames. The guest never sees them: nothing is written to the guest or its timing, so section 6's determinism tests stand.
+
+| What | How | Snaps to the newer tick when |
+| --- | --- | --- |
+| View cameras | position and fov lerp, orientation slerp (shortest path) | the view is cut or has no view of the same key in the older scene |
+| Object nodes (root and every node of the pose) | translation and scale lerp, rotation slerp | the object is new (no same-keyed instance in the older scene), `teleported`, another model or node count, a node moved more than `MAX_MOVE` (5 world units) in the tick, or a node is not a rotation times a scale |
+| Parts' palette rows | as nodes, row by row | the part has no same-keyed part, another row count, a row moved too far or is sheared or mirrored |
+| First-person viewmodel nodes and rows | blended in the blended camera's space, so the weapon stays locked to the view | as above, measured in camera space |
+| Lights | position, colour and intensity lerp, direction nlerp, matched by datum and definition | no matching light |
+
+`render.stats`' `display_rate` counts `objects_blended`, `objects_snapped`, `parts_blended`, `parts_snapped` and `lights_blended` ([agent-api-render.md](../runtime/agent-api-render.md)).
+
+Not blended: particles and effect geometry (ribbons, quads, billboards), decals, decorators and object shadow casters' own node lists draw at the newer tick's positions. They step at 30 Hz while the objects they follow glide.
+
+Tests: `blend` in `frame-scene` (blend, slerp, the teleport guard, the new-object snap, `apply`) and `frame_graph::display_rate` in `native-render`.
 
 ## 8. Reprojection
 
