@@ -113,7 +113,10 @@ disagreed) is sampled whole at its slot.
 Building the retail action in a private executor writes nothing a perception
 read looks at. Between two slots, main memory only gets the slot's action
 record and stamp, the `0x14d0a0` check of `out`, and possibly an
-animation-cache fill.
+animation-cache fill. The private builder delegates resident resource reads to
+the native cache handler. For an outstanding read from the animation-data
+lookup, it recognises the caller by its retail return address or the lookup's
+live continuation token and retries the gather after the host services the read.
 
 Reading every phantom at the first gather therefore reads what each later
 slot would have read. The sim's state hashes should confirm this (§11).
