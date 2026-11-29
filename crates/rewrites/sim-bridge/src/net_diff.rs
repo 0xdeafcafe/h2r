@@ -675,3 +675,59 @@ fn the_player_encode_matches_the_lifted_one() {
     }
     assert!(dropped > 20 && refused > 5, "the cases cover a drop and a refusal: {dropped}, {refused}");
 }
+
+// The unit-vector quantizer (`0x24f590`, `0x24f6b0`, `0x194bc0`).
+const VEC_AT: u32 = 0x0060_d000;
+
+fn random_direction(rng: &mut Rng) -> [f32; 3] {
+    match rng.next() % 8 {
+        // A zero component: the octant's ties.
+        0 => [0.0, rng.float(1.0), 0.0],
+        1 => [rng.float(1.0), 0.0, rng.float(1.0)],
+        // Short and long vectors (the encode does not need unit length).
+        2 => [rng.float(0.01), rng.float(0.01), rng.float(0.01)],
+        3 => [rng.float(50.0), rng.float(50.0), rng.float(50.0)],
+        _ => sim_net::quantize::normalize([rng.float(1.0), rng.float(1.0), rng.float(1.0)]),
+    }
+}
+
+fn put_vec(ram: &mut FlatMemory, v: [f32; 3]) {
+    for (i, f) in v.iter().enumerate() {
+        put_u32(ram, VEC_AT + 4 * i as u32, f.to_bits());
+    }
+}
+
+#[test]
+fn the_direction_code_matches_the_lifted_one() {
+    let Some(image) = Image::get() else { return };
+    let mut rng = Rng(0x2545_f491_4f6c_dd1d);
+    for case in 0..3000 {
+        let v = random_direction(&mut rng);
+        let mut ram = image.ram.clone();
+        put_vec(&mut ram, v);
+        let cpu = run(0x24f590, [0, VEC_AT, 0, 0, 0, 0, 0, 0], &[], &mut ram, &mut []);
+        let want = sim_net::quantize::encode(v).expect("no NaN in the cases");
+        assert_eq!(cpu.gpr[0], want, "case {case}: the code of {v:?}");
+        // The write: the same code in 17 bits.
+        stream_in(&mut ram, &[0; 8], 1);
+        run(0x194bc0, [0, VEC_AT, 0, 0, 0, 0, 0, 0], &[STREAM_AT], &mut ram, &mut []);
+        let mut w = Stream::writer(8);
+        sim_net::quantize::write(&mut w, v);
+        assert_eq!(word(&mut ram, STREAM_AT + 0x10) as i32, w.pos, "case {case}: position");
+        assert_eq!(bytes_of(&mut ram, BUF, 8), w.bytes(), "case {case}: bytes");
+    }
+}
+
+#[test]
+fn the_direction_decode_matches_the_lifted_one() {
+    let Some(image) = Image::get() else { return };
+    // Every code of every face: 20 * 4096.
+    let mut ram = image.ram.clone();
+    for code in 0..20u32 << 12 {
+        put_vec(&mut ram, [f32::NAN; 3]);
+        run(0x24f6b0, [0, code, VEC_AT, 0, 0, 0, 0, 0], &[], &mut ram, &mut []);
+        let got = [0, 4, 8].map(|o| word(&mut ram, VEC_AT + o));
+        let want = sim_net::quantize::decode(code).unwrap().map(f32::to_bits);
+        assert_eq!(got, want, "code {code:#x}");
+    }
+}

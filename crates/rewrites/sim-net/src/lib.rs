@@ -20,6 +20,8 @@ pub mod limits;
 pub mod modes;
 pub mod player;
 pub mod priority;
+pub mod quantize;
+pub(crate) mod quantize_tables;
 pub mod rate;
 pub mod relevance;
 pub mod retail_block;
