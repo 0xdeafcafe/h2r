@@ -52,6 +52,7 @@ segment no longer stalls every later one. The wire and timings are in
 | Packet rate | `0x78090`: the highest ladder step a target-sized packet (payload + 45 bytes) fills; `0x78150`: the bits a rate takes | `rate.rs` | 400 random cases |
 | View | A row per entity slot: created, flags, last sent; a packet takes entities by priority till full | `view.rs` | Unit tests; tie and misfit order is **S** until the packet differential |
 | Correction | `0xa9f70` decides keep, set or blend from the position error: wide margin 3 (a vehicle 8) on the local pass, 2 (5) on the remote pass; tight margin 0.2, or 1.5 or 0.8 for a unit driven here. `0xaa260` mode 2 drops a blend part under a dead band (position 0.06, velocity 0.01, squared lengths) | `correction.rs` | 800 random cases against the lifted `0xa9f70` in session mode 4; the ray test it ends with is the bridge's `blocked` closure and is unit-tested only |
+| Budget split | `0x78e60`: the ceiling is the link's upstream times 3/4 (large) or 1/2, capped, lifted to a share each inside the grace window; a sum over it scales every active stream by `(max(sum, ceiling) - even share) / sum`, floored | `budget.rs` | 600 random cases against the lifted body, its per-stream callee and rate stubbed to capture the shares |
 | Envelope | Retail's channel has a sequence and an ack mask (`0x95e40`, `0x96360`) | `wire.rs`: sequence, ack, 32-bit mask, tick, input number; slot widths from `NetLimits` | Unit tests |
 
 The differentials need the base XBE (`H2_XBE`) and pass without it
@@ -66,7 +67,7 @@ The differentials need the base XBE (`H2_XBE`) and pass without it
 | Creation and deletion | `0x8a460`, `0x98620`, `0x986d0` | Join and relevance in and out |
 | Events | 26 types, rows from `0x4ced60` (stride `0x14`), `0xa44b0` | Fire, damage, melee, pickups |
 | Control forwarding | The `0x34`-byte control record, `0x69a00`, packers `0x823d0`, `0x824d0`; reuse for up to 2 s `0x84990` | Remote players |
-| Budget | Per machine every 2 s, `0x78ac0`, `0x78e60`; the stream ladder's source (`config + 0x9c`) | Rates per view |
+| Budget's driver | The per-machine pass `0x78ac0` every 2 s, the per-stream setter `0x79600`; the stream ladder's source (`config + 0x9c`) | Rates per view |
 | Correction's appliers (the blend `0xaaca0`, the set `0xaab40`, the ray test at the end of `0xa9f70`) | Retail applies the decision through object methods | Prediction |
 | Session messages | 45 types, `0xac800` to `0xb2cc0` | Connect, join, host election |
 | Bridge | `Target` and `ViewerPlayer` from the `World`'s objects and players | Running the layer at all |

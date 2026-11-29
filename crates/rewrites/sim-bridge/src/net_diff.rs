@@ -11,6 +11,7 @@ use lifted::code::{Code, step};
 use lifted::image::Image;
 use runtime::exec::HARNESS_EXIT;
 use sim_net::NetTuning;
+use sim_net::budget::{Config, Link, Share, Stream, split};
 use sim_net::correction::{Facts, Pass, choose};
 use sim_net::priority::{Sending, priority};
 use sim_net::rate::{StreamRates, packet_rate, rate_bits};
@@ -370,4 +371,88 @@ fn the_correction_decision_matches_the_lifted_one() {
         counts[want as usize] += 1;
     }
     assert!(counts.iter().all(|&n| n > 20), "the cases cover every mode: {counts:?}");
+}
+
+#[test]
+fn the_budget_split_matches_the_lifted_one() {
+    let Some(image) = Image::get() else { return };
+    const SESSION: u32 = 0x0061_0000;
+    const CONFIG: u32 = 0x0060_c000;
+    const RATE: u32 = 0x0007_8090;
+    const PER_STREAM: u32 = 0x0007_9600;
+    const TAIL: u32 = 0x0007_908a;
+    let mut rng = Rng(0x3b1f_c4a2_88d7_0e65);
+    let (mut scaled, mut whole) = (0, 0);
+    for case in 0..600 {
+        let cfg = Config {
+            base: (rng.next() % 20_000) as i32,
+            cap: 20_000 + (rng.next() % 150_000) as i32,
+            cap_large: 100_000 + (rng.next() % 500_000) as i32,
+            per_machine: (rng.next() % 8_000) as i32,
+            grace_ms: (rng.next() % 6_000) as i32,
+            floor: (rng.next() % 6_000) as i32,
+            second_floor: (rng.next() % 4_000) as i32,
+        };
+        let link = Link {
+            large: rng.next() & 1 != 0,
+            upstream: (rng.next() % 600_000) as i32,
+            since_reset: (rng.next() % 8_000) as i32,
+        };
+        let streams: Vec<Stream> = (0..15)
+            .map(|_| Stream {
+                active: rng.next() % 3 != 0,
+                measured: [(rng.next() % 80_000) as i32, (rng.next() % 40_000) as i32],
+            })
+            .collect();
+        let start = rng.next() % 100_000;
+        let mut ram = image.ram.clone();
+        put_u32(&mut ram, SESSION + 0x10, CONFIG);
+        for (at, v) in [
+            (0xe0, cfg.second_floor),
+            (0x14c, cfg.floor),
+            (0x154, cfg.grace_ms),
+            (0x158, cfg.base),
+            (0x15c, cfg.cap),
+            (0x160, cfg.cap_large),
+            (0x164, cfg.per_machine),
+        ] {
+            put_u32(&mut ram, CONFIG + at, v as u32);
+        }
+        put(&mut ram, SESSION + 0x4e01, &[u8::from(link.large)]);
+        put_u32(&mut ram, SESSION + 0x4e04, link.upstream as u32);
+        put_u32(&mut ram, SESSION + 0x4f2c, start);
+        put(&mut ram, 0x510548, &[1]);
+        put_u32(&mut ram, 0x51054c, start.wrapping_add(link.since_reset as u32));
+        for (i, s) in streams.iter().enumerate() {
+            let at = SESSION + 0x53c + 0x528 * i as u32;
+            put_u32(&mut ram, at - 0x494, u32::from(s.active));
+            put(&mut ram, at - 8, &[u8::from(s.active)]);
+            put_u32(&mut ram, at, s.measured[0] as u32);
+            put_u32(&mut ram, at + 4, s.measured[1] as u32);
+        }
+        let seen = std::cell::RefCell::new(Vec::new());
+        let mut rate = move |cpu: &mut Cpu, ram: &mut FlatMemory| {
+            cpu.xmm[0] = u128::from(1.0f32.to_bits());
+            ret(cpu, ram, 12);
+        };
+        let mut per_stream = |cpu: &mut Cpu, ram: &mut FlatMemory| {
+            let esp = cpu.gpr[4];
+            let first = word(ram, esp + 4) as i32;
+            let second = word(ram, esp + 8) as i32;
+            seen.borrow_mut().push(Share { machine: cpu.gpr[0] as usize, first, second });
+            ret(cpu, ram, 8);
+        };
+        let mut tail = |cpu: &mut Cpu, _: &mut FlatMemory| cpu.eip = HARNESS_EXIT;
+        run(
+            0x78e60,
+            [0; 8],
+            &[SESSION],
+            &mut ram,
+            &mut [(RATE, &mut rate), (PER_STREAM, &mut per_stream), (TAIL, &mut tail)],
+        );
+        let want = split(&cfg, &link, &streams);
+        assert_eq!(*seen.borrow(), want, "case {case}");
+        if want.is_empty() { whole += 1 } else { scaled += 1 }
+    }
+    assert!(scaled > 50 && whole > 50, "the cases cover both outcomes: {scaled} scaled, {whole} whole");
 }
