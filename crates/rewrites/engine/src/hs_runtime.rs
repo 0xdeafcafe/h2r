@@ -35,9 +35,10 @@
 
 mod ai;
 mod builtins;
+mod host;
 pub(crate) use builtins::volume_marker;
 
-pub use builtins::{Body as BuiltinBody, TABLE as RUST_BUILTINS, lookup as rust_builtin};
+pub use builtins::{Body as BuiltinBody, evaluators as rust_evaluators, run as run_rust_builtin};
 
 use crate::hs_guest;
 use crate::hs_object_lists::{self, LISTS, NODES};
@@ -796,8 +797,8 @@ impl Engine for GuestEngine<'_> {
     /// segment; every other engine-facing builtin runs its lifted evaluator
     /// between segments ([`hs_guest`]).
     fn call(&mut self, call: EngineCall<'_>) -> Result<Cell, EngineError> {
-        let Some(body) = builtins::lookup(call.evaluate) else { return Err(EngineError::Pending) };
-        Ok(match body(&mut *self.m, &call) {
+        let Some(answer) = builtins::run(&mut *self.m, &call) else { return Err(EngineError::Pending) };
+        Ok(match answer {
             Ok(value) => value,
             Err(fault) => {
                 self.fault.get_or_insert(fault);

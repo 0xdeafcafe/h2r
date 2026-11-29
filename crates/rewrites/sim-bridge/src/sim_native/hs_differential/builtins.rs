@@ -1,4 +1,5 @@
-//! Each HaloScript builtin with a Rust body (`engine::hs_runtime::RUST_BUILTINS`)
+//! Each HaloScript builtin with a Rust body (`engine::hs_runtime::rust_evaluators`:
+//! the `sim_script::natives` bodies over `GuestHost` and the legacy table)
 //! against its lifted evaluator, on two copies of the same populated
 //! world. One copy runs the evaluator the way the adapter does (the call's
 //! frame laid out by `hs_guest::provision`, the answer read back by
@@ -12,7 +13,7 @@
 //! ```
 use super::*;
 use engine::hs_guest;
-use engine::hs_runtime::{RUST_BUILTINS, rust_builtin};
+use engine::hs_runtime::{run_rust_builtin, rust_evaluators};
 use guest_layout::datum::DatumArray;
 use hs::vm::{Answer, EngineCall, PendingCall};
 
@@ -40,6 +41,76 @@ const MARKER_BLOCK: u32 = WORLD + 0xf900;
 /// The marker ids of object 0's two nodes.
 const BEEF: u32 = 0x0000_beef;
 const CAFE: u32 = 0x0000_cafe;
+
+/// Blocks the ported `sim_script::natives` bodies reach through pointer
+/// globals, in the free room of the world region below the object bodies
+/// (so the byte compare covers them), and the pointer global each hangs
+/// from. Every block is seeded with a pattern, so a store, or a bit
+/// cleared, shows.
+const HUD_BLOCK: u32 = WORLD + 0xaa00;
+const CINEMATIC_BLOCK: u32 = WORLD + 0xb200;
+const CLOCK_BLOCK: u32 = WORLD + 0xb240;
+const FLASH_BLOCK: u32 = WORLD + 0xb280;
+const OBJECTIVES_BLOCK: u32 = WORLD + 0xb2a0;
+const ACTION_BLOCK: u32 = WORLD + 0xb2c0;
+const CONTROL_BLOCK: u32 = WORLD + 0xb2e0;
+const SOUND_BLOCK: u32 = WORLD + 0xb300;
+const SETTINGS_BLOCK: u32 = WORLD + 0xb600;
+const BLOOM_BLOCK: u32 = WORLD + 0xb800;
+const GROUP_POOL: u32 = WORLD + 0xb810;
+const GROUP_DATA: u32 = WORLD + 0xb880;
+const BLOCK_POINTERS: [(u32, u32); 11] = [
+    (0x0051_e9c0, HUD_BLOCK),
+    (0x0051_0c50, CINEMATIC_BLOCK),
+    (0x0051_0c6c, CLOCK_BLOCK),
+    (0x0051_07e8, FLASH_BLOCK),
+    (0x0050_2248, OBJECTIVES_BLOCK),
+    (0x004e_d284, ACTION_BLOCK),
+    (0x004e_8c20, CONTROL_BLOCK),
+    (0x004e_d288, SOUND_BLOCK),
+    (0x0050_93e0, SETTINGS_BLOCK),
+    (0x0050_93e4, BLOOM_BLOCK),
+    (0x004e_0328, GROUP_POOL),
+];
+/// The image globals the ported bodies write directly: the save request
+/// words, the revert and saving bytes, the texture camera block, its
+/// enable byte and the revert tick.
+const IMAGE_RANGES: [(u32, u32); 5] = [
+    (0x0047_01ec, 0x0047_01fa),
+    (0x0054_7f6f, 0x0054_7f76),
+    (0x004b_9970, 0x004b_99a0),
+    (0x0050_93fc, 0x0050_93fd),
+    (0x004e_6090, 0x004e_6094),
+];
+
+/// Point each block's global at it and seed the blocks.
+fn blocks(m: &mut Shim<'_>) {
+    for (pointer, block) in BLOCK_POINTERS {
+        m.set_u32(pointer, block).unwrap();
+    }
+    for (at, len) in [
+        (HUD_BLOCK, 0x700u32),
+        (CINEMATIC_BLOCK, 0x40),
+        (CLOCK_BLOCK, 0x40),
+        (FLASH_BLOCK, 0x10),
+        (OBJECTIVES_BLOCK, 0x14),
+        (ACTION_BLOCK, 0x20),
+        (CONTROL_BLOCK, 0x10),
+        (SOUND_BLOCK, 0x300),
+        (SETTINGS_BLOCK, 0x200),
+        (BLOOM_BLOCK, 4),
+        (GROUP_DATA, 0x60),
+    ] {
+        for i in 0..len {
+            m.set_u8(at + i, (i as u8).wrapping_mul(7).wrapping_add(3) & 0x7f).unwrap();
+        }
+    }
+    // The group pool's data pointer, at `+0x44`.
+    m.set_u32(GROUP_POOL + 0x44, GROUP_DATA).unwrap();
+    // The tick, and the tick of the last revert.
+    m.set_u32(TIME + 8, 123).unwrap();
+    m.set_u32(0x004e_6090, 123).unwrap();
+}
 
 /// The handles the cases use.
 struct World {
@@ -181,6 +252,7 @@ fn populate(o: &mut Oracle) -> World {
         let at = players.element_addr(&m, (player & 0xffff) as i32).unwrap();
         m.set_u32(at + 0x2c, unit).unwrap();
     }
+    blocks(&mut m);
     let ai = populate_ai(&mut m, handles[0]);
     World { objects: handles, lists, ai }
 }
@@ -269,7 +341,8 @@ fn set_game(o: &mut Oracle, (mode, difficulty, cooperative, bsp): (u32, u16, u8,
 fn world_bytes(o: &mut Oracle) -> Vec<u8> {
     let m = Shim::new(&mut o.ram);
     let mut bytes = Vec::new();
-    for (from, to) in [(LISTS, TIME), (WORLD, TABLES)] {
+    let image = IMAGE_RANGES.into_iter().chain([(GAME, GAME + 0x1300), (AI, AI + 0x40)]);
+    for (from, to) in [(LISTS, TIME), (WORLD, TABLES)].into_iter().chain(image) {
         let mut part = vec![0; (to - from) as usize];
         m.read(from, &mut part).unwrap();
         bytes.extend(part);
@@ -291,6 +364,13 @@ struct Case {
     arguments: Vec<u32>,
     /// Game mode, difficulty, co-op byte and BSP index to set first.
     game: (u32, u16, u8, u16),
+    /// Bytes to put in both copies before the call, as `(address, bytes)`.
+    pokes: Vec<(u32, Vec<u8>)>,
+}
+
+/// A word to poke.
+fn word(at: u32, value: u32) -> (u32, Vec<u8>) {
+    (at, value.to_le_bytes().to_vec())
 }
 
 #[test]
@@ -301,7 +381,7 @@ fn the_rust_builtin_bodies_match_their_lifted_evaluators() {
     // call node the evaluator's return cast reads.
     let mut t = Tables::new();
     let mut calls = BTreeMap::new();
-    for &(evaluate, name, _) in RUST_BUILTINS {
+    for (evaluate, name) in rust_evaluators() {
         let index = catalog
             .functions()
             .iter()
@@ -326,7 +406,9 @@ fn the_rust_builtin_bodies_match_their_lifted_evaluators() {
 
     let game = (1, 2, 1, 7);
     let mut cases = Vec::new();
-    let mut case = |evaluate, arguments: &[u32], game| cases.push(Case { evaluate, arguments: arguments.to_vec(), game });
+    let mut case = |evaluate, arguments: &[u32], game| {
+        cases.push(Case { evaluate, arguments: arguments.to_vec(), game, pokes: Vec::new() })
+    };
     for list in [w.lists[0], w.lists[1], u32::MAX] {
         for index in [0i16, 1, 2, 3, 9, -1, -30000] {
             case(0x002a_1010, &[list, index as u16 as u32], game);
@@ -371,6 +453,8 @@ fn the_rust_builtin_bodies_match_their_lifted_evaluators() {
         }
     }
 
+    ported_cases(&w, game, &mut cases);
+
     let mut ran = BTreeMap::<u32, u32>::new();
     for c in &cases {
         let (index, node) = calls[&c.evaluate];
@@ -380,6 +464,12 @@ fn the_rust_builtin_bodies_match_their_lifted_evaluators() {
         let what = format!("{:#x} {:?} on {:?}", c.evaluate, c.arguments, c.game);
         set_game(&mut lifted, c.game);
         set_game(&mut rust, c.game);
+        for o in [&mut lifted, &mut rust] {
+            let mut m = Shim::new(&mut o.ram);
+            for (at, bytes) in &c.pokes {
+                m.write(*at, bytes).unwrap();
+            }
+        }
 
         let pending = PendingCall {
             index,
@@ -401,7 +491,6 @@ fn the_rust_builtin_bodies_match_their_lifted_evaluators() {
             panic!("{what}: the lifted evaluator left a frame");
         };
 
-        let body = rust_builtin(c.evaluate).expect("a body");
         let call = EngineCall {
             index,
             name: None,
@@ -411,7 +500,9 @@ fn the_rust_builtin_bodies_match_their_lifted_evaluators() {
             arguments: &arguments,
             thread: 0,
         };
-        let got = body(&mut Shim::new(&mut rust.ram), &call).unwrap_or_else(|e| panic!("{what}: {e:?}"));
+        let got = run_rust_builtin(&mut Shim::new(&mut rust.ram), &call)
+            .expect("a body")
+            .unwrap_or_else(|e| panic!("{what}: {e:?}"));
 
         assert_eq!(got.0 & mask(ret), want.0 & mask(ret), "{what}: the value");
         let (x, y) = (world_bytes(&mut lifted), world_bytes(&mut rust));
@@ -420,8 +511,111 @@ fn the_rust_builtin_bodies_match_their_lifted_evaluators() {
         }
         *ran.entry(c.evaluate).or_default() += 1;
     }
-    for &(evaluate, name, _) in RUST_BUILTINS {
+    for (evaluate, name) in rust_evaluators() {
         println!("{name}: {} cases match", ran.get(&evaluate).copied().unwrap_or(0));
         assert!(ran.contains_key(&evaluate), "{name} has no case");
+    }
+}
+
+/// The cases of the `sim_script::natives` bodies: each evaluator over the
+/// argument values that reach each branch, in the order the stateful ones
+/// (the save level, the flashlight byte, the action block) need to be run.
+fn ported_cases(w: &World, game: (u32, u16, u8, u16), cases: &mut Vec<Case>) {
+    let objects = [w.objects[0], w.objects[1], w.objects[2], u32::MAX, w.objects[0] ^ 0x0001_0000];
+    let mut add = |evaluate: u32, arguments: &[u32], pokes: Vec<(u32, Vec<u8>)>, game| {
+        cases.push(Case { evaluate, arguments: arguments.to_vec(), game, pokes })
+    };
+    let none = || Vec::new();
+
+    // Game state.
+    for (mode, difficulty, cooperative, bsp) in [(1, 0, 0, 0), (1, 3, 1, 3), (2, 3, 1, 1), (1, 0xfffe, 1, 4), (0, 1, 0, 2)] {
+        for evaluate in [0x002a_8d70, 0x002a_8d30] {
+            add(evaluate, &[], none(), (mode, difficulty, cooperative, bsp));
+        }
+    }
+    for playtest in [0u8, 1, 7] {
+        add(0x002a_9a70, &[], vec![(GAME + 0x130, vec![playtest])], game);
+    }
+    add(0x002a_9a10, &[], none(), game);
+    // The flashlight byte, against the gate byte set and clear.
+    for (gate, argument) in [(1u8, 1u32), (1, 1), (1, 0), (1, 0), (0, 1), (0, 0x102), (0, 2)] {
+        add(0x002a_9aa0, &[argument], vec![(GAME + 0x1120, vec![gate])], game);
+    }
+    // The save levels in an order that takes and refuses each.
+    for evaluate in [
+        0x002a_9c30, 0x002a_9d10, 0x002a_9c30, 0x002a_9c90, 0x002a_9c30, 0x002a_9cd0, 0x002a_9c90, 0x002a_c3a0,
+        0x002a_9d10, 0x002a_9c70, 0x002a_9d10, 0x002a_9c90, 0x002a_9cd0, 0x002a_c3a0, 0x002a_9c70,
+    ] {
+        add(evaluate, &[], none(), game);
+    }
+    for saving in [0u8, 2] {
+        add(0x002a_9d10, &[], vec![(0x0054_7f70, vec![saving])], game);
+    }
+    for reverted in [123u32, 122] {
+        add(0x002a_9d40, &[], vec![word(0x004e_6090, reverted)], game);
+    }
+    add(0x002a_b810, &[0], none(), game);
+    for n in [1i32, -1, 5, 4, 2, i32::MIN, 100] {
+        add(0x002a_b810, &[n as u32], none(), game);
+    }
+    add(0x002a_b7a0, &[], none(), game);
+
+    // Objects and devices.
+    for object in objects {
+        add(0x002a_1bd0, &[object], none(), game);
+        add(0x002a_2660, &[object], none(), game);
+        add(0x002a_1e20, &[object], none(), game);
+        for on in [0u32, 1, 0x100, 0x101] {
+            add(0x002a_1850, &[object, on], none(), game);
+            add(0x002a_1f90, &[object, on], none(), game);
+        }
+        for fraction in [0.5f32, 0.0, 1.0, -2.0, 7.5, f32::NAN, f32::INFINITY, -0.0] {
+            add(0x002a_2580, &[object, fraction.to_bits()], none(), game);
+        }
+    }
+    for group in [0u32, 1, 2, 0x1234_0001, u32::MAX] {
+        add(0x002a_4910, &[group], none(), game);
+    }
+
+    // Players: the control bytes, the action block and the HUD flags.
+    for on in [0u32, 1, 0x100, 0xff] {
+        for evaluate in [0x002a_8ee0, 0x002a_8f30, 0x002a_8fc0, 0x002a_a7a0, 0x002a_a840] {
+            add(evaluate, &[on], none(), game);
+        }
+    }
+    let held = [0u32, u32::MAX, 1 << 4, 1 << 5, 1 << 6, 1 << 2, 1 << 3, 1 << 0x14, 1 << 0x17, 1 << 0x18, 0x0100_0000];
+    for held in held {
+        for evaluate in [
+            0x002a_9070, 0x002a_90a0, 0x002a_90d0, 0x002a_9190, 0x002a_9200, 0x002a_9240, 0x002a_9470, 0x002a_94b0,
+            0x002a_94f0, 0x002a_9520, 0x002a_9550, 0x002a_9020,
+        ] {
+            add(evaluate, &[], vec![word(ACTION_BLOCK + 4, held), word(ACTION_BLOCK + 0xc, held >> 3)], game);
+        }
+    }
+    for seat in [0u16, 2, 0xffff] {
+        for unit in [w.objects[0], w.objects[1], u32::MAX] {
+            add(0x002a_3ce0, &[unit], vec![(BODIES + 0x1fc, seat.to_le_bytes().to_vec())], game);
+        }
+    }
+
+    // The camera, the cinematic block, sound and AI.
+    for (clock, seconds) in [(45i32, 1.0f32 / 30.0), (1, 0.25), (3, 0.25), (70_000, 0.25), (-5, 0.25), (0, 0.0), (1, 1e10)] {
+        add(0x002a_8bd0, &[], vec![word(CLOCK_BLOCK + 0x14, clock as u32), word(TIME + 4, seconds.to_bits())], game);
+    }
+    for object in objects {
+        add(0x002a_8dc0, &[object], none(), game);
+    }
+    for evaluate in [0x002a_8e70, 0x002a_2f50, 0x002a_9780, 0x002a_97a0, 0x002a_c3e0, 0x002a_c9f0] {
+        add(evaluate, &[], vec![(0x004b_9970, vec![0x55; 0x30]), (0x0050_93fc, vec![1])], game);
+    }
+    for settings in [SETTINGS_BLOCK, 0] {
+        for distance in [1.5f32, 0.0, -3.0] {
+            add(0x002a_b400, &[distance.to_bits()], vec![word(0x0050_93e0, settings)], game);
+        }
+    }
+    for on in [0u32, 1, 0x100] {
+        for evaluate in [0x002a_c620, 0x002a_9810, 0x002a_4dc0] {
+            add(evaluate, &[on], none(), game);
+        }
     }
 }
