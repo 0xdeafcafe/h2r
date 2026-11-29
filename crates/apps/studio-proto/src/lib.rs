@@ -468,6 +468,7 @@ pub mod method {
     pub const IMAGE_APPLY: &str = "image.apply";
     pub const IMAGE_ACCEPT: &str = "image.accept";
     pub const IMAGE_DISCARD: &str = "image.discard";
+    pub const IMAGE_REFIT: &str = "image.refit";
     // Reviews (docs/editor/agent-api.md, "Reviews"; api/review.rs).
     pub const REVIEW_ADD: &str = "review.add";
     pub const REVIEW_LIST: &str = "review.list";

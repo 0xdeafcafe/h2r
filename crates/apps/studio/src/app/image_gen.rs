@@ -410,6 +410,60 @@ impl App {
         Ok(written)
     }
 
+    /// Fits job `id`'s kept picture again with `alpha` (`image.refit`).
+    /// The fitted picture is rewritten in place, so a review candidate
+    /// shows it at once; a job in its slot has the new fit written as an
+    /// undo step of its own: when its import is still the bitmap's newest
+    /// step it is undone first, so the slot's original pixels stay the
+    /// original, else the fit is imported over the slot and a discard
+    /// imports the original back.
+    pub fn image_refit(&mut self, id: u64, alpha: Alpha) -> Result<String, String> {
+        self.imagegen.poll();
+        let job = self
+            .imagegen
+            .job_mut(id)
+            .ok_or_else(|| format!("no image {id} (image.result lists the last ones)"))?;
+        job.refit(alpha)?;
+        let used = job.outcome().map_or(alpha, |o| o.alpha);
+        let applied = job.applied.clone();
+        let slot = job.spec.slot.clone();
+        let mut how = "the fitted picture is rewritten";
+        if let (Some(applied), Some(slot)) = (applied, slot) {
+            self.sync_textures();
+            let rev = self.textures.open.get(&applied.tag).map(|o| o.bitmap.rev());
+            if rev == Some(applied.rev) && self.textures.last_step() == Some(applied.tag) {
+                self.bitmap_action(BitmapAction::Undo)?;
+                if let Some(job) = self.imagegen.job_mut(id) {
+                    job.applied = None;
+                }
+                self.image_apply(id)?;
+            } else {
+                let fitted = self
+                    .imagegen
+                    .job(id)
+                    .and_then(|j| j.outcome())
+                    .map(|o| o.fitted.clone())
+                    .ok_or_else(|| format!("image {id} has no picture"))?;
+                self.bitmap_action(BitmapAction::Import {
+                    tag: applied.tag,
+                    layer: LayerId::new(applied.image as u32, 0, 0),
+                    rect: None,
+                    path: fitted.clone(),
+                })?;
+                self.show_in_ui(&slot, Some(&fitted));
+                // Never the bitmap's revision: a discard imports the
+                // original back, as after any later edit.
+                if let Some(a) = self.imagegen.job_mut(id).and_then(|j| j.applied.as_mut()) {
+                    a.rev = u64::MAX;
+                }
+            }
+            how = "the slot has the new fit as one undo step";
+        }
+        let line = format!("image {id}: fitted again with alpha {}; {how}", used.name());
+        self.info(line.clone());
+        Ok(line)
+    }
+
     /// Takes job `id`'s picture out of its slot.
     pub fn image_discard(&mut self, id: u64) -> Result<String, String> {
         self.imagegen.poll();

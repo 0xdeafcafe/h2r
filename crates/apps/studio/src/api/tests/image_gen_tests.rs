@@ -467,3 +467,101 @@ fn png_mask_alpha_selects_the_editable_region() {
     assert_ne!(floor_pixel(&mut api, &mut app, 1, 1), "c83c14ff");
     assert_eq!(floor_pixel(&mut api, &mut app, 2, 1), "c83c14ff");
 }
+
+fn alpha_bytes(path: &str) -> Vec<u8> {
+    let (_, _, rgba) = bitmap_edit::decode_png(&std::fs::read(path).unwrap()).unwrap();
+    rgba.chunks_exact(4).map(|p| p[3]).collect()
+}
+
+#[test]
+fn refit_fits_the_kept_picture_again_and_the_slot_follows_as_an_undo_step() {
+    let t = Temp::new("imagegen-refit");
+    let (mut api, mut app) = textured(&t);
+    fake(&mut app, &t);
+    let before = floor_pixel(&mut api, &mut app, 0, 0);
+    let id = call(
+        &mut api,
+        &mut app,
+        m::IMAGE_GENERATE,
+        json!({"prompt": "a round blue badge", "references": [], "bitmap": "floor", "alpha": "image"}),
+    )["id"]
+        .as_u64()
+        .unwrap();
+    wait(&mut app, id);
+    let r = call(&mut api, &mut app, m::IMAGE_RESULT, json!({"id": id}));
+    assert_eq!(r["fitted"]["alpha"], "image");
+    let path = r["fitted"]["path"].as_str().unwrap().to_owned();
+    assert!(alpha_bytes(&path).contains(&0), "the badge's corners are clear");
+    call(&mut api, &mut app, m::IMAGE_APPLY, json!({"id": id}));
+    let applied = floor_pixel(&mut api, &mut app, 0, 0);
+
+    let f = call(&mut api, &mut app, m::IMAGE_REFIT, json!({"id": id, "alpha": "opaque"}));
+    assert_eq!(f["alpha"], "opaque");
+    let r = call(&mut api, &mut app, m::IMAGE_RESULT, json!({"id": id}));
+    assert_eq!(r["fitted"]["alpha"], "opaque");
+    assert_eq!(r["applied"], true);
+    assert!(alpha_bytes(&path).iter().all(|a| *a == 255));
+    let refit = floor_pixel(&mut api, &mut app, 0, 0);
+    assert_ne!(refit, applied);
+    assert!(refit.ends_with("ff"), "{refit}");
+
+    // The refit replaced the import as one undo step: discard takes the
+    // slot back to its original pixels.
+    let d = call(&mut api, &mut app, m::IMAGE_DISCARD, json!({"id": id}));
+    assert!(d["line"].as_str().unwrap().contains("undone"), "{d}");
+    assert_eq!(floor_pixel(&mut api, &mut app, 0, 0), before);
+}
+
+#[test]
+fn refit_of_a_review_candidate_rewrites_the_picture_the_item_holds() {
+    let t = Temp::new("imagegen-refit-review");
+    let (mut api, mut app) = textured(&t);
+    fake(&mut app, &t);
+    let r = call(
+        &mut api,
+        &mut app,
+        m::IMAGE_GENERATE,
+        json!({"prompt": "a badge", "references": [], "bitmap": "floor", "alpha": "image",
+               "review": {"title": "Floor badge"}}),
+    );
+    let id = r["id"].as_u64().unwrap();
+    wait(&mut app, id);
+    call(&mut api, &mut app, m::IMAGE_REFIT, json!({"id": id, "alpha": "opaque"}));
+    let path = app.imagegen.job(id).unwrap().outcome().unwrap().fitted.display().to_string();
+    assert!(alpha_bytes(&path).iter().all(|a| *a == 255));
+    // Still out of the slot: the owner has not accepted it.
+    assert!(app.imagegen.job(id).unwrap().applied.is_none());
+}
+
+#[test]
+fn refit_is_refused_by_name_for_a_running_or_discarded_job_and_a_bad_alpha() {
+    let t = Temp::new("imagegen-refit-refused");
+    let (mut api, mut app) = textured(&t);
+    let (source, go) = FakeSource::gated();
+    use_source(&mut app, &t, Arc::new(source));
+    let id = call(
+        &mut api,
+        &mut app,
+        m::IMAGE_GENERATE,
+        json!({"prompt": "a badge", "references": [], "bitmap": "floor"}),
+    )["id"]
+        .as_u64()
+        .unwrap();
+    let e = api
+        .call(&mut app, m::IMAGE_REFIT, json!({"id": id, "alpha": "key"}))
+        .unwrap_err();
+    assert_eq!(e.code, code::REFUSED);
+    assert!(e.message.contains("still being generated"), "{}", e.message);
+    go.send(()).unwrap();
+    wait(&mut app, id);
+    let bad = api.call(&mut app, m::IMAGE_REFIT, json!({"id": id, "alpha": "sparkle"}));
+    assert_eq!(code_of(bad), code::INVALID_PARAMS);
+    let none = api.call(&mut app, m::IMAGE_REFIT, json!({"id": 99, "alpha": "key"}));
+    assert_eq!(code_of(none), code::INVALID_PARAMS);
+    call(&mut api, &mut app, m::IMAGE_DISCARD, json!({"id": id}));
+    let e = api
+        .call(&mut app, m::IMAGE_REFIT, json!({"id": id, "alpha": "key"}))
+        .unwrap_err();
+    assert_eq!(e.code, code::REFUSED);
+    assert!(e.message.contains("was discarded"), "{}", e.message);
+}

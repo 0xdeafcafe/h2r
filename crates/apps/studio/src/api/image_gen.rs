@@ -32,7 +32,7 @@ const METHODS: &[MethodDef] = &[
     def(
         m::IMAGE_GENERATE,
         "Generate a picture from a prompt and reference pictures (PNG paths, or {bitmap, image} of the open map, exported for the generator), for image `image` of `bitmap` (fitted to its size, format and alpha) or a `size`. `image: \"new\"` first adds an image to `bitmap` (bitmap.image.add, shaped like image `like`, default 0, or at `size`) and generates into it; `slot` names it. The references are the user's picks. Runs as a job: answers with its id at once; image.result has the outcome. `review` queues the picture as a Review item for the owner (review.add with this job) and answers the item's id: the picture stays out of its slot until the owner accepts it, so no image.apply or image.accept follows. With `from` the candidate of an open item, that item takes the new picture and is pending again",
-        r#"{"prompt":"string","references":"[path | {bitmap, image?}]","bitmap?":"string","image?":"integer|\"new\"","like?":"integer","size?":"[w,h]","alpha?":"auto|image|luma|opaque","out?":"string","from?":"integer","review?":"{title, note?}"}"#,
+        r#"{"prompt":"string","references":"[path | {bitmap, image?}]","bitmap?":"string","image?":"integer|\"new\"","like?":"integer","size?":"[w,h]","alpha?":"auto|image|luma|key|opaque","out?":"string","from?":"integer","review?":"{title, note?}"}"#,
         r#"{"id":"integer","state":"running","generator":"string","slot":"{bitmap,image}|null","review?":"integer"}"#,
         r#"{"prompt":"a round blue badge","references":[],"bitmap":"floor"}"#,
     ),
@@ -78,6 +78,13 @@ const METHODS: &[MethodDef] = &[
         r#"{"id":"integer","discarded":"boolean","line":"string"}"#,
         r#"{"id":1}"#,
     ),
+    def(
+        m::IMAGE_REFIT,
+        "Fit a finished job's kept generated.png into its slot again with another `alpha` (auto, image, luma, key or opaque): rewrites fitted.png, and a job in its slot (one more undo step) or queued for review shows the new fit. Refused for a running or discarded job",
+        r#"{"id":"integer","alpha":"auto|image|luma|key|opaque"}"#,
+        r#"{"id":"integer","alpha":"image|luma|key|opaque","line":"string"}"#,
+        r#"{"id":1,"alpha":"key"}"#,
+    ),
 ];
 
 impl Provider for ImageGenApi {
@@ -116,6 +123,17 @@ impl Provider for ImageGenApi {
                 app.image_discard(id)
                     .map(|line| json!({"id": id, "discarded": true, "line": line}))
                     .map_err(refused)
+            }),
+            m::IMAGE_REFIT => id(&p).and_then(|id| {
+                let alpha = Alpha::parse(p.str("alpha")?)
+                    .ok_or_else(|| bad("alpha is auto, image, luma, key or opaque"))?;
+                let line = app.image_refit(id, alpha).map_err(refused)?;
+                let used = app
+                    .image_jobs()
+                    .job(id)
+                    .and_then(|j| j.outcome())
+                    .map_or("image", |o| o.alpha.name());
+                Ok(json!({"id": id, "alpha": used, "line": line}))
             }),
             _ => return None,
         })
@@ -281,7 +299,7 @@ fn generate(app: &mut App, p: &P) -> Reply {
     }
     let alpha = match p.opt_str("alpha")? {
         None => Alpha::Auto,
-        Some(s) => Alpha::parse(s).ok_or_else(|| bad("alpha is auto, image, luma or opaque"))?,
+        Some(s) => Alpha::parse(s).ok_or_else(|| bad("alpha is auto, image, luma, key or opaque"))?,
     };
     let out = p.opt_str("out")?.map(PathBuf::from);
     let from = p.opt_u64("from")?;
