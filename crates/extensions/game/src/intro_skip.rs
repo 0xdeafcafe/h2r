@@ -77,7 +77,7 @@ pub async fn gated(cx: Cx, share: impl Fn(&dyn guest_layout::memory::GuestMemory
 }
 
 fn loading_share(m: &dyn guest_layout::memory::GuestMemory) -> f32 {
-    render_bridge::native_hud::loading::share(m).unwrap_or(0.0)
+    render_bridge::loading_share::share(m).unwrap_or(0.0)
 }
 
 pub struct IntroSkip;

@@ -398,7 +398,6 @@ fn check(oracle: &mut Oracle<'_>, c: &CpuAbi, m: &Ram<'_>, case: &str) -> bool {
 #[test]
 fn marker_transforms_match_the_guest() {
     with_oracle("marker differential test", |oracle, image| {
-        adapter::set_enabled(true);
         const CASES: u32 = 200;
         let (mut filled, mut declined) = (0u32, 0u32);
         for n in 0..CASES {

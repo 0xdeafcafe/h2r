@@ -16,6 +16,7 @@ use frame_scene::{
     Sampler,
 };
 use guest_layout::memory::{GuestMemory, MemFault};
+pub use crate::loading_share::{CLOCK, DURATION, Inputs, PROGRESS, START, clock, inputs, progress, share};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use timeline::native::Ui;
 
@@ -23,15 +24,6 @@ use timeline::native::Ui;
 /// first draw, `+1` the clear-black byte ([`crate::view_setup::CLEAR_BLACK`]).
 pub const STARTED: u32 = 0x0046_70cc;
 pub const ACTIVE: u32 = crate::view_setup::CLEAR_BLACK;
-/// A pointer to the load's progress float, or 0 (`0x00028980`'s ECX).
-pub const PROGRESS: u32 = 0x0046_70d0;
-/// The clock when the screen opened.
-pub const START: u32 = 0x0046_70d8;
-/// The fade's length in seconds when there is no progress float.
-pub const DURATION: u32 = 0x0046_70e0;
-/// The game clock (`0x00146630`): a flag byte, its tick scale at `+4`, the
-/// tick count at `+8`.
-pub const CLOCK: u32 = 0x0051_0c54;
 /// The screen record: the bitmaps the draw names.
 pub const SCREEN: u32 = 0x0048_5a80;
 /// A pointer to the colour block; the tint is its floats at `+4`.
@@ -80,34 +72,6 @@ impl Layout {
     pub fn retail() -> Layout {
         Layout { logo_offset: LOGO_OFFSET, bands: BANDS.to_vec() }
     }
-}
-
-/// What the timers need from the guest each frame.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Inputs {
-    /// The game clock, seconds (`0x00146630`).
-    pub now: f32,
-    /// The clock when the screen opened.
-    pub start: f32,
-    /// The load's progress float, when the loader named one.
-    pub progress: Option<f32>,
-    /// The fade's length when it did not.
-    pub duration: f32,
-}
-
-/// The share through the screen, 0 to 1 (`0x00028b1b`): the progress
-/// float's value clamped, else the time since the screen opened over the
-/// fade's length, else 0.
-pub fn progress(i: &Inputs) -> f32 {
-    if let Some(p) = i.progress {
-        return if p < 0.0 { 0.0 } else if p > 1.0 { 1.0 } else { p };
-    }
-    if i.duration > 0.0 {
-        let elapsed = (i.now - i.start).max(0.0);
-        let share = elapsed / i.duration;
-        return if share < 0.0 { 0.0 } else if share > 1.0 { 1.0 } else { share };
-    }
-    0.0
 }
 
 /// Animation state corresponding to the guest's `[0x004b99a8]` and `[0x004670dc]`.
@@ -546,33 +510,6 @@ const SMOOTH: u32 = 0x004b_99a8;
 const SWEEP_START: u32 = 0x0046_70dc;
 const LAST_FADE: u32 = 0x004b_99f8;
 const DRAW_STATE: u32 = 0x004b_99b0;
-
-/// `0x00146630`: the game clock in seconds, 0 with no clock running.
-pub(super) fn clock(mem: &dyn GuestMemory) -> Result<f32, MemFault> {
-    let at = mem.u32(CLOCK)?;
-    if at == 0 || mem.u8(at)? == 0 {
-        return Ok(0.0);
-    }
-    Ok(mem.i32(at + 8)? as f32 * mem.f32(at + 4)?)
-}
-
-/// The loading screen's share through the load, 0 to 1, as the screen
-/// reads it ([`progress`] over the state at [`START`], [`PROGRESS`] and
-/// [`DURATION`]). A completed load reports 1.
-pub fn share(mem: &dyn GuestMemory) -> Result<f32, MemFault> {
-    Ok(progress(&inputs(mem)?))
-}
-
-fn inputs(mem: &dyn GuestMemory) -> Result<Inputs, MemFault> {
-    let pointer = mem.u32(PROGRESS)?;
-    let progress_in = if pointer == 0 { None } else { Some(mem.f32(pointer)?) };
-    Ok(Inputs {
-        now: clock(mem)?,
-        start: mem.f32(START)?,
-        progress: progress_in,
-        duration: mem.f32(DURATION)?,
-    })
-}
 
 /// A bitmap tag's image sizes by its datum, `None` for no handle or a tag
 /// not in the table (`0x00029b28`).

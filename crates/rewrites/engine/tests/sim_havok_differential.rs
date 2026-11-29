@@ -4598,7 +4598,7 @@ const CM_ARGS: [u32; 4] = [CM_A, CM_B, CM_INPUT, CM_CONTACT];
 /// The island vtable (`vt[+0x08]` `0x00315f60`) and a sphere motion's
 /// (`vt[+0x58]` `0x003198b0`), from the image.
 const ISLAND_VTABLE: u32 = 0x0041_4fd0;
-const SPHERE_VTABLE: u32 = 0x0041_43a8;
+const SPHERE_MOTION_VTABLE: u32 = 0x0041_43a8;
 
 fn commit_code(image: &Image) -> lifted::Original {
     let mut code = image.original();
@@ -4763,7 +4763,7 @@ fn commit_world(r: &mut Rng, m: &mut FlatMemory, seed: u64) {
         word(m, e + commit::entity::RESTITUTION, bits(r, 0.0, 1.0));
         word(m, e + commit::entity::LISTENERS, CM_LISTENERS + 0x40);
         word(m, e + commit::entity::LISTENERS + 4, 0);
-        word(m, motion, SPHERE_VTABLE);
+        word(m, motion, SPHERE_MOTION_VTABLE);
         word(m, motion + 0x2c, if r.below(4) == 0 { 0 } else { bits(r, 0.0, 2.0) });
         for o in [0x40, 0x50, 0x70] {
             seed_vector(r, m, motion + o);
