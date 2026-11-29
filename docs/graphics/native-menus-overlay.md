@@ -197,6 +197,12 @@ also installs the `campaign-loading` feature. Its widget, scene draw and
 cache progress callback stay active with the HUD switched off. The light
 host skips these views.
 
+The screen is package data, `content/ui/primitives/loading.yaml`, laid
+out through the UI primitives: its one part is the `loading.composite`
+effect, whose `params` give the wordmark offset and the bands' table
+below (`loading::screen`, [ui-primitives.md](../game/ui-primitives.md),
+"The loading screen").
+
 Rust advances the widget's animation and submits the
 following draws through the native overlay stage. An active widget consumes
 the world pass. The HUD and widget walk follow.
@@ -226,7 +232,10 @@ A ready map starts the campaign when the menu music fade has finished and the
 progress float is within the retail epsilon of 1. The tick then advances
 progress with a direct Rust call to the progress step (`loading_progress::advance`,
 the body of `0x2c52e7`; no guest call) and moves bitmap child 1 across the
-width of the screen. The widget bodies still call the common screen, window,
+width of the screen (a list the open emptied, so the lookup finds none).
+
+The close reads the slot and window at `+0x78` and `+0x74` in Rust, after
+checking the vtable holds the getters `0x230130` and `0x23012c`. The widget bodies still call the common screen, window,
 dialog and session services through `GuestCall` (`UPDATE_CHILDREN 0x22e391`,
 `0x22e957`, `0x22e9c6`, `ITEM_TEXT`, `0x14800c`, `0x19b527`, `0x1901fc`, the
 cache queue and the map-status reads); these are shared engine code, not
