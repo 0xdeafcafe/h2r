@@ -547,6 +547,20 @@ fn clock(mem: &dyn GuestMemory) -> Result<f32, MemFault> {
     Ok(mem.i32(at + 8)? as f32 * mem.f32(at + 4)?)
 }
 
+/// The loading screen's share through the load, 0 to 1, as the screen
+/// reads it ([`progress`] over the state at [`START`], [`PROGRESS`] and
+/// [`DURATION`]). 1 is the "100%" the screen shows; 0 with no screen open.
+pub fn share(mem: &dyn GuestMemory) -> Result<f32, MemFault> {
+    let pointer = mem.u32(PROGRESS)?;
+    let progress_in = if pointer == 0 { None } else { Some(mem.f32(pointer)?) };
+    Ok(progress(&Inputs {
+        now: clock(mem)?,
+        start: mem.f32(START)?,
+        progress: progress_in,
+        duration: mem.f32(DURATION)?,
+    }))
+}
+
 /// A bitmap tag's image sizes by its datum, `None` for no handle or a tag
 /// not in the table (`0x00029b28`).
 fn art(mem: &dyn GuestMemory, handle: u32) -> Result<Option<Art>, MemFault> {

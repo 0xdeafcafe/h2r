@@ -2298,6 +2298,10 @@ points! { ALL;
     /// and the CRT locale; writes only its own stack. The frame poll
     /// `0x163680` asks it three to five times a frame.
     MAP_STATUS @ 0x0021_3f10: [fn(path: eax) -> eax ret 0], Optional; "docs/runtime/cache-slots.md";
+    /// The movie wrapper's skip-button poll: AL true when any of ten
+    /// controller buttons is down. The service `0x155f80` stops a movie
+    /// started skippable (flag bit 1) on it.
+    MOVIE_SKIP_POLL @ 0x0015_6ab0: [fn() -> al ret 0]; "docs/audio/bink-hle.md";
     // Slice 11 of docs/engine/sim-rewrite-objects.md: the small type updates.
     /// Item update: slot `+40` of `item` (weapons, equipment and garbage inherit it).
     ITEM_UPDATE @ 0x0010_b4d0: [fn(object: stack 0) -> al ret 4], Hot; "docs/engine/object-update.md";
