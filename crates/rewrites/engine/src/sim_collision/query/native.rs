@@ -23,9 +23,6 @@ struct Ready {
 }
 
 fn ready(cpu: &CpuAbi, g: &mut impl CollisionMemory, world: &CollisionWorld) -> Result<Ready, Bail> {
-    if g.trapped() {
-        return Err(Bail::Trap);
-    }
     let m = Read(&*g, (0, 0));
     let arg = |i: u32| m.u32(cpu.esp.wrapping_add(4 * i));
     let flags = arg(1)?;

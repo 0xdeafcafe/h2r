@@ -24,7 +24,7 @@ use engine::particle_emission as pe;
 use engine::particle_emission::constant::TINT;
 use engine::particle_walk::{self as pw, Call};
 use guest_layout::points::{Loc, Point, Sig};
-use hooks::{Builder, Flow};
+use hooks::Builder;
 use native_render::particle_mirror as nm;
 
 use crate::particle_births::{self, Batch, Births};
@@ -49,7 +49,7 @@ pub const POP: u32 = 0x10;
 pub trait Host: Send + Sync {
     /// Whether every batch of one walk can be drawn: each key's system
     /// built (definition, sprites, blend, bitmap). `Err` names why not,
-    /// and the guest's walk runs.
+    /// and the walk draws nothing.
     fn accept(&self, m: &dyn GuestMemory, batches: &[Batch]) -> Result<(), &'static str>;
     /// The refusal kept this map for the system of `definition` and
     /// `bitmap` (`[draw]`, `[draw + 4]`), if one was refused: one lookup,
@@ -121,19 +121,20 @@ fn tested(outcome: &str) -> u64 {
 }
 
 /// The walk entered with ESP `esp` (its return address) and EDI `edi`,
-/// under `mxcsr` and `fcw`: `true` when it is answered here (its batches
-/// taken for the frame, its writes made), so the guest's walk must not
-/// run. `false` is another callback's walk, which the guest runs. A
-/// refusal of this callback's walk is a gap, logged once by name, and the
-/// walk is answered with no particles; a walk that does not read panics.
-pub fn answer(mem: &mut dyn GuestMemory, esp: u32, edi: u32, mxcsr: u32, fcw: u16) -> bool {
+/// under `mxcsr` and `fcw`: it is always answered here (its batches taken
+/// for the frame, its writes made) and the guest's walk never runs. A
+/// refusal, or a callback other than `0x00224550` (`0x00224fd0` draws a
+/// particle as a model part: no stage takes it), is a gap, logged once by
+/// name, and the walk is answered with no particles; a walk that does not
+/// read panics.
+pub fn answer(mem: &mut dyn GuestMemory, esp: u32, edi: u32, mxcsr: u32, fcw: u16) {
     let Ok(call) = Call::at(&*mem, esp, edi) else {
         // A guest memory fault stops.
         panic!("particle walk 0x00175610 refused: fault (no guest walk or draw is left; fix the refusal)");
     };
     if call.callback != pe::ENTRY {
         count("other_callback", 1);
-        return false;
+        return refused(&format!("callback_{:#x}", call.callback));
     }
     if let Some(name) = known_refusal(&*mem, call.draw) {
         return refused(name);
@@ -154,15 +155,13 @@ pub fn answer(mem: &mut dyn GuestMemory, esp: u32, edi: u32, mxcsr: u32, fcw: u1
     count("taken", 1);
     count("particles", batches.iter().map(|b| b.spawns.len() as u64).sum());
     with_frame(|f| f.extend(batches));
-    true
 }
 
 /// A walk nothing can draw: a gap, logged once by name. The guest's walk is
-/// not run in its place (`true`), and its particles draw as nothing.
-fn refused(name: &str) -> bool {
+/// not run in its place, and its particles draw as nothing.
+fn refused(name: &str) {
     crate::gap::once(format_args!("particle walk 0x00175610 refused: {name}"));
     count("refused", 1);
-    true
 }
 
 /// Why the draw `draw`'s system cannot be taken, known before the walk:
@@ -227,17 +226,16 @@ pub fn frame_begin() {
 /// The walk's hook, inside `native_particles`' build (on with the native
 /// renderer, `impl.render.native`).
 pub(crate) fn build(b: &mut Builder) {
+    // The guest's walk never runs: every call is answered above.
     b.raw()
-        .before(&WALK, "native_particle_walk", |c| {
-            let rt = Arc::clone(c.ctx.runtime());
-            let answered = answer(&mut *rt.memory(), c.cpu.esp, c.cpu.edi, c.cpu.mxcsr, c.cpu.x87.control);
-            if !answered {
-                return Ok(Flow::Continue);
-            }
-            c.ret(POP).map(Flow::Return)
+        .implement(&WALK, "native_particle_walk", |cpu, ctx, _| {
+            let rt = Arc::clone(ctx.runtime());
+            answer(&mut *rt.memory(), cpu.esp, cpu.edi, cpu.mxcsr, cpu.x87.control);
+            ctx.memory().ret(cpu, POP)
         })
         .context_only()
-        .optional();
+        .optional()
+        .replaces_guest();
 }
 
 #[cfg(test)]
@@ -307,17 +305,20 @@ mod tests {
     fn the_hosts_refusal_is_a_gap_by_its_name() {
         let mut m = world(pe::ENTRY, true);
         set_host(Arc::new(Recorder { refuse: Some("template"), ..Default::default() }));
-        assert!(answer(&mut m, ESP, STATE, 0x1f80, 0x027f));
+        answer(&mut m, ESP, STATE, 0x1f80, 0x027f);
         assert!(!crate::gap::once("particle walk 0x00175610 refused: template"), "logged");
         assert_eq!(tested("taken"), 0);
     }
 
     #[test]
-    fn another_callback_is_the_guests_not_a_refusal() {
-        let mut m = world(0x0022_0000, true);
+    fn another_callback_is_a_gap_by_its_address_and_never_the_guests() {
+        // The callback that draws a particle as a model part.
+        let mut m = world(0x0022_4fd0, true);
         set_host(Arc::new(Recorder::default()));
-        assert!(!answer(&mut m, ESP, STATE, 0x1f80, 0x027f));
+        answer(&mut m, ESP, STATE, 0x1f80, 0x027f);
+        assert!(!crate::gap::once("particle walk 0x00175610 refused: callback_0x224fd0"), "logged");
         assert_eq!(tested("other_callback"), 1);
+        assert_eq!(tested("refused"), 1);
         assert_eq!(tested("taken"), 0);
     }
 
@@ -335,7 +336,7 @@ mod tests {
     fn a_definition_known_refused_is_a_gap_at_the_entry_by_the_kept_name() {
         set_host(Arc::new(Recorder { kept: Some("input_the_gpu_lacks_12"), ..Default::default() }));
         let mut m = drawn(0);
-        assert!(answer(&mut m, ESP, STATE, 0x1f80, 0x027f));
+        answer(&mut m, ESP, STATE, 0x1f80, 0x027f);
         assert!(!crate::gap::once("particle walk 0x00175610 refused: input_the_gpu_lacks_12"), "logged");
     }
 
@@ -343,7 +344,7 @@ mod tests {
     fn the_mirrors_check_needs_no_host() {
         set_host(Arc::new(Recorder::default()));
         let mut m = drawn(2);
-        assert!(answer(&mut m, ESP, STATE, 0x1f80, 0x027f));
+        answer(&mut m, ESP, STATE, 0x1f80, 0x027f);
         assert!(!crate::gap::once("particle walk 0x00175610 refused: orientation"), "logged");
     }
 
@@ -351,7 +352,7 @@ mod tests {
     fn no_host_is_a_gap() {
         let mut m = world(pe::ENTRY, true);
         HOST.with(|h| *h.borrow_mut() = None);
-        assert!(answer(&mut m, ESP, STATE, 0x1f80, 0x027f));
+        answer(&mut m, ESP, STATE, 0x1f80, 0x027f);
         assert!(!crate::gap::once("particle walk 0x00175610 refused: no_host"), "logged");
     }
 
@@ -360,7 +361,7 @@ mod tests {
         let host = Arc::new(Recorder::default());
         set_host(host.clone());
         let mut m = world(pe::ENTRY, true);
-        assert!(answer(&mut m, ESP, STATE, 0x1f80, 0x027f), "answered");
+        answer(&mut m, ESP, STATE, 0x1f80, 0x027f);
         // A new system and location take the block's records.
         assert_eq!(m.u32(STATE + 0x48).unwrap(), SYSTEM);
         assert_eq!(m.u32(STATE + 0x4c).unwrap(), LOCATION);

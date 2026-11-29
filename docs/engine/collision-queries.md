@@ -3,8 +3,10 @@
 The native collision world is always installed (`sim_native::install_collision`)
 and answers every call of entries A to J in Rust. No entry runs the lifted
 function to compare at its return. A call no kernel can answer panics with
-`collision: <entry>: <cause>` (`env` names the MXCSR and the x87 words);
-only a debugger trap runs the original.
+`collision: <entry>: <cause>` (`env` names the MXCSR and the x87 words).
+No hook runs its lifted body: every collision hook is `replaces_guest()`, so
+the lift drops the bodies. An installed access trap does not change that: the
+bodies answer, and their reads are the trap's like any `Guest` access.
 
 | Entry | Exits |
 |---|---|
@@ -393,8 +395,7 @@ through every indirect caller or exception path.
 
 A bail in any entry panics `collision: <entry>: <reason>` (`sim-bridge`
 `collision_unhandled`; an `env` names the MXCSR and the x87 words); no
-lifted body runs the call. Only `trap` runs the original, for the
-debugger. A bail in I after a callback has run panics the same way: the
+lifted body runs the call, including under a debugger trap. A bail in I after a callback has run panics the same way: the
 walk cannot be handed back to the lifted interpreter mid-query. Each
 bail is also the thread's last (`sim_collision::take_bail`), which the
 hook reads for the panic.
@@ -407,7 +408,7 @@ hook reads for the panic.
 | `data` | invalid block sizes or indices, a ring that cannot be decoded, a walk exceeding the available node count, or an epoch change during decode; for F, a bad program size, an array size past its capacity, a reached trap, a `guest_only` program, or an inverted or far box |
 | `depth` | the walk went deeper than 256 levels, or F's query nests more than 256 self-calls |
 | `alias` | overlap, or a physically contiguous span cannot be established |
-| `trap` | the debugger observes guest memory accesses and needs the lifted instruction sequence |
+| `trap` | only the parity comparisons (`vector_parity`, `source_audit`, the agent's trace query) decline under a trap; no hook reports it |
 | `budget` | the essential decoded BSP and its index entry exceed the remaining map budget, or the index is full; for F, the decoded tree does not fit or 16,384 programs are held |
 | `grow` | F's array is full and the growth `0x2d91d0` would take a memory-system route `sim_havok::mem` does not model (another dispatcher, a null block, the overflow object) |
 

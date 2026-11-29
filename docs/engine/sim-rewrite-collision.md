@@ -425,8 +425,8 @@ family.
 
 The segment–sphere kernel in `sim_collision::sphere` answers the
 `0x0011e5e0` call in J through the adapter in
-`engine::sim_collision::sphere`. The adapter keys on J's return PC,
-`0x00169d3f`. E and the volume query continue through the lifted function.
+`engine::sim_collision::sphere`. The adapter answers every caller (J, E and
+the volume query) and returns to the word at ESP.
 
 #### The BSP result record R (entry C and D) (E)
 

@@ -142,9 +142,6 @@ fn gather(
     world: &CollisionWorld,
     entry: Entry,
 ) -> Result<(Plan, bool), Bail> {
-    if g.has_trap() {
-        return Err(Bail::Trap);
-    }
     if entry == Entry::VectorContext {
         super::vector_env(c)?;
         let caller = Read(&*g, (0, 0)).u32(c.esp)?;

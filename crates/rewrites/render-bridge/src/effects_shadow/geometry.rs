@@ -15,9 +15,10 @@
 //! are made in Rust and the build returns (`ret 28`), and a BSP
 //! cluster's, a placement's or an object's entry is drawn natively by the
 //! answer host ([`answer_handler`]). No frame is the guest's for
-//! comparison. Shaders in the particle material groups (`PRTM`, `prt3`, a
-//! virtual call) are refused by name (`scene_kept_15_geometry_<name>`)
-//! and left to the particle path.
+//! comparison. A shader in a particle material group (`PRTM`, `prt3`) is
+//! answered like a `shad`: the handler and the build get its material
+//! instance through the group's singleton (`0x00137bd0`, then
+//! `[vtable + 0x28]`), which [`instance`] reads as data.
 
 use std::sync::{Arc, Mutex};
 
@@ -46,8 +47,9 @@ const SHAD: u32 = u32::from_be_bytes(*b"shad");
 pub enum Refusal {
     /// A guest read faulted.
     Fault,
-    /// The shader is a particle material (`PRTM`, `prt3`): the guest calls its virtual function.
-    ParticleMaterial,
+    /// A particle material's singleton has not the retail vtable, so its
+    /// `[vtable + 0x28]` is not the one [`instance`] reads.
+    Singleton,
     /// The shader datum is not a `shad` tag.
     NotShader,
     /// The render argument's record index is out of range.
@@ -62,7 +64,7 @@ impl Refusal {
     pub const fn name(self) -> &'static str {
         match self {
             Self::Fault => "fault",
-            Self::ParticleMaterial => "particle_material",
+            Self::Singleton => "singleton_vtable",
             Self::NotShader => "not_shader",
             Self::Record => "record",
             Self::Passes => "passes",
@@ -104,11 +106,40 @@ fn tag_group(m: &dyn GuestMemory, table: u32, datum: u32) -> Result<u32, Refusal
     m.u32(at).map_err(|_| Refusal::Fault)
 }
 
-fn shader_group(m: &dyn GuestMemory, shader: u32) -> Result<(), Refusal> {
-    let table = m.u32(guest_layout::tags::TAG_ENTRIES_GLOBAL).map_err(|_| Refusal::Fault)?;
-    match tag_group(m, table, shader)? {
-        PRTM | PRT3 => Err(Refusal::ParticleMaterial),
-        SHAD => Ok(()),
+/// The material instance of `shader`, whose first word is the template's
+/// datum: what the handler `0x00040f60` and the build `0x0004cbf0` find
+/// before reading the template. A `shad`'s is its `+0x24`. A `prt3` or
+/// `PRTM` goes through the group's singleton (`0x00137bd0` points it at the
+/// shader's tag, then calls `[vtable + 0x28]`): `0x002242a0` reads the
+/// tag data's `+0x90`, `0x00224d70` the `+0x24` of the tag its `+0x1c`
+/// names. The singleton's `+4` and `+8` are not written: every reader of
+/// them goes through `0x00137bd0`, which sets them first.
+pub(crate) fn instance(m: &dyn GuestMemory, shader: u32) -> Result<u32, Refusal> {
+    let rd = |at: Option<u32>| at.ok_or(Refusal::Layout).and_then(|a| m.u32(a).map_err(|_| Refusal::Fault));
+    let table = rd(Some(guest_layout::tags::TAG_ENTRIES_GLOBAL))?;
+    let group = tag_group(m, table, shader)?;
+    let data = |datum: u32| -> Result<u32, Refusal> {
+        match rd(table.checked_add((datum & 0xffff) * 16 + 8))? {
+            0 => Err(Refusal::Layout),
+            data => Ok(data),
+        }
+    };
+    match group {
+        SHAD => rd(data(shader)?.checked_add(0x24)),
+        PRTM | PRT3 => {
+            let &(_, object, vtable, _) =
+                engine::particle_walk::SINGLETONS.iter().find(|s| s.0 == group).ok_or(Refusal::Layout)?;
+            if rd(Some(object))? != vtable {
+                return Err(Refusal::Singleton);
+            }
+            let material = data(shader)?;
+            if group == PRT3 {
+                rd(material.checked_add(0x90))
+            } else {
+                let named = rd(material.checked_add(0x1c))?;
+                rd(data(named)?.checked_add(0x24))
+            }
+        }
         _ => Err(Refusal::NotShader),
     }
 }
@@ -116,13 +147,11 @@ fn shader_group(m: &dyn GuestMemory, shader: u32) -> Result<(), Refusal> {
 /// The passes the handler runs for `shader`: the template's layer-15 word
 /// `>> 9` (`0x00040fbb..0x00040fd6`), with the first LOD's layer base.
 pub fn passes(m: &dyn GuestMemory, shader: u32) -> Result<u32, Refusal> {
-    shader_group(m, shader)?;
     let rd = |at: Option<u32>| at.ok_or(Refusal::Layout).and_then(|a| m.u32(a).map_err(|_| Refusal::Fault));
     let nonzero = |v: u32| if v == 0 { Err(Refusal::Layout) } else { Ok(v) };
+    let instance = nonzero(instance(m, shader)?)?;
     let table = nonzero(rd(Some(guest_layout::tags::TAG_ENTRIES_GLOBAL))?)?;
     let data = |datum: u32| nonzero(rd(table.checked_add((datum & 0xffff) * 16 + 8))?);
-    let material = data(shader)?;
-    let instance = nonzero(rd(material.checked_add(0x24))?)?;
     let template = data(rd(Some(instance))?)?;
     let header = nonzero(rd(template.checked_add(0x5c))?)?;
     let lods = nonzero(rd(header.checked_add(4))?)?;
@@ -152,7 +181,7 @@ pub fn predict(m: &dyn GuestMemory, a: &Args) -> Result<Built, Refusal> {
 
 /// [`predict`] with the slot's bytes as given (the slot itself is not read).
 pub fn predict_from(m: &dyn GuestMemory, a: &Args, old: [u8; SLOT]) -> Result<Built, Refusal> {
-    shader_group(m, a.shader)?;
+    instance(m, a.shader)?;
     if (a.argument >> 8) as u16 >= 0x352 {
         return Err(Refusal::Record);
     }
@@ -224,15 +253,14 @@ fn kept(cause: &str) {
 }
 
 /// Submit the resident part at this handler's place in the sorted dispatch.
-pub(crate) fn answer_handler(m: &mut dyn GuestMemory, esp: u32) -> Result<bool, &'static str> {
+pub(crate) fn answer_handler(m: &mut dyn GuestMemory, esp: u32) -> Result<(), &'static str> {
     use scene_extract::transparent::read_entry;
 
     let data = esp.checked_add(4).and_then(|a| m.u32(a).ok()).ok_or("entry")?;
     let shader = m.u32(data).map_err(|_| "shader")?;
     let passes = match passes(&*m, shader) {
-        Ok(0) => return Ok(true),
+        Ok(0) => return Ok(()),
         Ok(n) => n,
-        Err(Refusal::ParticleMaterial) => return Ok(false),
         Err(why) => return Err(why.name()),
     };
     let entry = read_entry(&Ro(&*m), data).ok_or("entry")?;
@@ -249,7 +277,7 @@ pub(crate) fn answer_handler(m: &mut dyn GuestMemory, esp: u32) -> Result<bool, 
         }
     }
     if accepted == 0 {
-        return Ok(true);
+        return Ok(());
     }
     if accepted != passes {
         return Err("partial_passes");
@@ -262,7 +290,7 @@ pub(crate) fn answer_handler(m: &mut dyn GuestMemory, esp: u32) -> Result<bool, 
         return Err(cause);
     }
     count("answer_geometry_draw", 1);
-    Ok(true)
+    Ok(())
 }
 
 /// A snapshot load: the arm holds nothing across frames.

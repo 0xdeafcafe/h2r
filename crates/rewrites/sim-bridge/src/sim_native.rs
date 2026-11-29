@@ -470,23 +470,17 @@ fn collision_unhandled(entry: Entry, why: Bail, cpu: &CpuAbi) -> ! {
 }
 
 fn install_collision(b: &mut Builder) {
-    // The MOPP ray's body awaits guest callbacks.
-    b.raw().implement(&points::COLLISION_MOPP_RAY, COLLISION, mopp_ray).optional();
+    // The MOPP ray's body runs its callbacks in Rust; no arm runs the guest.
+    b.raw().implement(&points::COLLISION_MOPP_RAY, COLLISION, mopp_ray).optional().replaces_guest();
     for (point, entry, body) in COLLISION_ENTRIES {
         let hook = b.raw()
             .implement(point, COLLISION, move |cpu, ctx, addr| {
                 if addr != point.base {
-                    return original(cpu, ctx, addr);
+                    unimplemented!("collision: {}: entered at {addr:#x}, not {:#x}", entry.name(), point.base);
                 }
                 let world: &'static engine::sim_collision::CollisionWorld = &engine::sim_collision::WORLD;
                 world.observe_environment(entry, cpu.mxcsr, cpu.x87.control);
                 let mut mem = ctx.memory();
-                if mem.has_trap() {
-                    // The debugger needs the guest's own access sequence.
-                    world.record::<()>(entry, &Err(Bail::Trap));
-                    drop(mem);
-                    return original(cpu, ctx, addr);
-                }
                 if !sim::supported(cpu) {
                     world.record::<()>(entry, &Err(Bail::Env));
                     collision_unhandled(entry, Bail::Env, cpu);
@@ -495,16 +489,13 @@ fn install_collision(b: &mut Builder) {
                 if let Some(transfer) = body(cpu, &mut mem, world)? {
                     return Ok(transfer);
                 }
-                if let Some((_, why)) = engine::sim_collision::take_bail()
-                    && why != Bail::Trap
-                {
-                    collision_unhandled(entry, why, cpu);
+                // A body that does not answer has recorded why.
+                match engine::sim_collision::take_bail() {
+                    Some((_, why)) => collision_unhandled(entry, why, cpu),
+                    None => unimplemented!("collision: {}: declined with no cause", entry.name()),
                 }
-                // No bail: the sphere pretest from a caller other than J,
-                // which is the lifted function's.
-                drop(mem);
-                original(cpu, ctx, addr)
-            });
+            })
+            .replaces_guest();
         // As before they were answered here, these points may be absent
         // from an image's plan.
         if OPTIONAL_COLLISION.contains(&entry) {
@@ -524,16 +515,11 @@ fn install_collision(b: &mut Builder) {
 fn mopp_ray(cpu: &mut CpuAbi, ctx: &mut ExecCtx, addr: u32) -> Result<TransferAbi, GuestFault> {
     use engine::sim_collision::{WORLD, mopp_ray::CollectorCast};
     if addr != points::COLLISION_MOPP_RAY.base {
-        return original(cpu, ctx, addr);
+        unimplemented!("collision: mopp_ray: entered at {addr:#x}");
     }
     WORLD.observe_environment(Entry::MoppRay, cpu.mxcsr, cpu.x87.control);
     let rt = Arc::clone(ctx.runtime());
     let mut mem = rt.memory();
-    if mem.has_trap() {
-        WORLD.record::<()>(Entry::MoppRay, &Err(Bail::Trap));
-        drop(mem);
-        return original(cpu, ctx, addr);
-    }
     if !sim::supported(cpu) {
         WORLD.record::<()>(Entry::MoppRay, &Err(Bail::Env));
         collision_unhandled(Entry::MoppRay, Bail::Env, cpu);
@@ -543,13 +529,8 @@ fn mopp_ray(cpu: &mut CpuAbi, ctx: &mut ExecCtx, addr: u32) -> Result<TransferAb
     WORLD.record(Entry::MoppRay, &cast);
     let mut cast = match cast {
         Ok(cast) => cast,
-        // Nothing is written before the setup succeeds: the lifted ray
-        // answers this cast, and the cause is logged once.
-        Err(why) => {
-            logging::error_once!(target: "sim_collision", "collision: mopp_ray: setup declined ({}); the lifted ray answers", why.name());
-            drop(mem);
-            return original(cpu, ctx, addr);
-        }
+        // Nothing is written before the setup succeeds; no guest ray answers.
+        Err(why) => collision_unhandled(Entry::MoppRay, why, cpu),
     };
     let entry = *cpu;
     if let Err(why) = cast.run(g, cpu) {
@@ -935,8 +916,11 @@ mod tests {
         }
     }
 
+    /// An access trap does not hand a query to the guest: the body answers
+    /// (or panics for its own cause), and every collision hook is marked as
+    /// one whose guest body never runs.
     #[test]
-    fn collision_leaves_memory_traps_to_the_lifted_instructions() {
+    fn collision_under_a_memory_trap_never_declines_to_the_guest() {
         let mut registry = Registry::new(Switches::defaults());
         registry.add(&SimNative::for_tests()).unwrap();
         let plan = registry.build(&Base).unwrap();
@@ -944,19 +928,25 @@ mod tests {
         guest.install_trap(4);
         let rt = runtime::Runtime::new(guest, runtime::Dispatch::default());
         let mut ctx = ExecCtx::new(rt, 1);
-        let mut cpu = CpuAbi { mxcsr: 0x1fa0, ..CpuAbi::default() };
-        let before = engine::sim_collision::stats();
-        for (point, _, _) in COLLISION_ENTRIES {
-            let hook = plan.chains[&point.base].implement.as_ref().unwrap();
+        let mut points: Vec<u32> = COLLISION_ENTRIES.iter().map(|(p, _, _)| p.base).collect();
+        points.push(points::COLLISION_MOPP_RAY.base);
+        for base in points {
+            let hook = plan.chains[&base].implement.as_ref().unwrap();
+            assert!(hook.replaces_guest(), "{base:#x}");
             let hooks::Run::Implement(run) = &hook.run else { unreachable!() };
-            let input = cpu;
-            run(&mut cpu, &mut ctx, point.base).unwrap();
-            assert_eq!(cpu, input);
-        }
-        let after = engine::sim_collision::stats();
-        for (_, entry, _) in COLLISION_ENTRIES {
-            let trap = Bail::Trap as usize;
-            assert!(after.entries[entry as usize].bails[trap] > before.entries[entry as usize].bails[trap]);
+            let mut cpu = CpuAbi { mxcsr: 0x1fa0, ..CpuAbi::default() };
+            let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                let _ = run(&mut cpu, &mut ctx, base);
+            }));
+            if let Err(payload) = caught {
+                let text = payload
+                    .downcast_ref::<String>()
+                    .cloned()
+                    .or_else(|| payload.downcast_ref::<&str>().map(|s| s.to_string()))
+                    .unwrap_or_default();
+                assert!(text.starts_with("not implemented: collision: "), "{base:#x}: {text}");
+                assert!(!text.contains(": trap"), "{base:#x}: {text}");
+            }
         }
     }
 

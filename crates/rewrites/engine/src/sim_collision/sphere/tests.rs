@@ -9,6 +9,8 @@ const CENTER: u32 = BASE + 0x40;
 const DELTA: u32 = BASE + 0x60;
 const STACK: u32 = BASE + 0x800;
 const UNMAPPED: u32 = BASE + 0x2000;
+/// The whole query's call site.
+const AFTER_OBJECT_SPHERE: u32 = 0x0016_9d3f;
 static EPOCH: Epoch = Epoch::new();
 
 fn fixture(start: [f32; 3], center: [f32; 3], delta_at: u32, delta: [f32; 3]) -> (Guest, CpuAbi) {
@@ -80,10 +82,9 @@ fn object_sphere_replays_the_scalar_ports_cpu_and_memory() {
 #[test]
 fn object_sphere_declines_before_changing_cpu_or_memory() {
     let world = CollisionWorld::new(&EPOCH);
-    for case in [0, 1, 2, 4] {
+    for case in [1, 2, 4] {
         let (mut g, mut cpu) = fixture([2.0, 0.0, 0.0], [0.0; 3], DELTA, [-2.0, 0.0, 0.0]);
         match case {
-            0 => g.set_u32(STACK, BASE).unwrap(),
             // Rounding toward zero; PE clear alone runs (the live MXCSR).
             1 => cpu.mxcsr |= 0x6000,
             2 => cpu.edx = UNMAPPED,
@@ -124,5 +125,25 @@ fn object_sphere_runs_denormal_and_nan_operands_as_the_scalar_port_does() {
         assert_eq!(object_sphere_pretest(&mut cpu, &mut guest, &world).unwrap(), Some(transfer), "{word:#x}");
         assert_eq!(cpu, oracle_cpu, "{word:#x}");
         assert_eq!(bytes(&guest), bytes(&oracle_guest), "{word:#x}");
+    }
+}
+
+/// The pretest answers every caller: the return word, not the whole
+/// query's call site, is where it returns, and the rest of the exit state is
+/// the scalar port's.
+#[test]
+fn object_sphere_answers_every_caller_and_returns_to_its_word() {
+    let world = CollisionWorld::new(&EPOCH);
+    for caller in [0x0024_4f12, 0x0016_9d3f, BASE] {
+        for (start, delta) in [([2.0, 0.0, 0.0], [-3.0, 0.0, 0.0]), ([0.0; 3], [0.0; 3])] {
+            let (mut guest, mut cpu) = fixture(start, [0.0; 3], DELTA, delta);
+            let (mut oracle_guest, mut oracle_cpu) = fixture(start, [0.0; 3], DELTA, delta);
+            guest.set_u32(STACK, caller).unwrap();
+            oracle_guest.set_u32(STACK, caller).unwrap();
+            let transfer = geometry_test(&mut oracle_cpu, &mut oracle_guest).unwrap();
+            assert_eq!(object_sphere_pretest(&mut cpu, &mut guest, &world).unwrap(), Some(transfer), "{caller:#x}");
+            assert_eq!(cpu, oracle_cpu, "{caller:#x}");
+            assert_eq!(bytes(&guest), bytes(&oracle_guest), "{caller:#x}");
+        }
     }
 }

@@ -237,9 +237,6 @@ impl<'w> CollectorCast<'w> {
         g: &mut impl CollisionMemory,
         cpu: &CpuAbi,
     ) -> Result<Option<GuestCall>, Bail> {
-        if g.trapped() {
-            return Err(Bail::Trap);
-        }
         let eax = cpu.eax;
         match std::mem::replace(&mut self.resume, Resume::Walk) {
             Resume::Filter(t) => {
