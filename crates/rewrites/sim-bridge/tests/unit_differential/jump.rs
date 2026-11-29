@@ -42,7 +42,9 @@ fn fixture(mem: &mut FlatMemory, initial_z: f32, slowdown: f32) {
     }
     put(mem, STEP, (1f32 / 30.0).to_bits());
     put(mem, STEP + 4, 30f32.to_bits());
-    put(mem, GRAVITY + 8, (-4.171f32).to_bits());
+    // Standard gravity loaded when retail initialises physics at 0x1eb584.
+    let gravity = f32::from_bits(mem.read_u32(0x0044_55d8).unwrap());
+    put(mem, GRAVITY + 8, (-gravity).to_bits());
 }
 
 // The moving-support query, velocity access, effects and wakes are the
