@@ -162,8 +162,6 @@ pub const BODIES: &[Body] = &[
     Body { point: &points::PROJECTILE_FUNCTION_IMPORT, sites: &[], run: functions::projectile::projectile },
     Body { point: &points::DEVICE_FUNCTION_IMPORT, sites: &[], run: functions::device::device },
     Body { point: &points::MACHINE_FUNCTION_IMPORT, sites: &functions::machine::MACHINE_SITES, run: functions::machine::machine },
-    // Slice 8: the object damage update.
-    Body { point: &points::OBJECT_DAMAGE_UPDATE, sites: &damage::SITES, run: damage::update },
     // Slice 11: the small type updates (the descriptors' slots `+40`,
     // `+44` and `+48` for item, scenery, device, machine, crate, creature
     // and projectile).
@@ -317,8 +315,7 @@ impl Table {
     }
 
     /// Send calls into the body at `entry` through the runtime from now
-    /// on: another feature hooks its point too (the Halo 1 health model's
-    /// `before` and `after` on the damage update), and a call [`drive`]
+    /// on: another feature hooks its point too, and a call [`drive`]
     /// fused would skip those hooks. The body still runs, entered by the
     /// point's chain. False when no body starts at `entry`. The installer
     /// guards every such point when the plan is installed; a guard is
@@ -490,7 +487,6 @@ mod tests;
 mod projectile_tests;
 
 pub const GUEST_CALL_LISTS: &[(&str, &[u32])] = &[
-    ("engine::sim_objects::damage", damage::GUEST_CALLS),
     ("engine::sim_objects::object", object::GUEST_CALLS),
     ("engine::sim_objects::after_root", after_root::GUEST_CALLS),
     ("engine::sim_objects::wake", wake::GUEST_CALLS),

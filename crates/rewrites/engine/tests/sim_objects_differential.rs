@@ -238,8 +238,6 @@ fn object_on_stack(root: u32) -> bool {
         &points::OBJECT_TYPE_UPDATE,
         &points::OBJECT_WAKE_CHILDREN,
         &points::OBJECT_EARLY_MOVER_WAKE,
-        // Slice 8.
-        &points::OBJECT_DAMAGE_UPDATE,
         // Slice 11.
         &points::ITEM_UPDATE,
         &points::PROJECTILE_UPDATE,
@@ -406,10 +404,10 @@ fn cleanup(target: u32) -> u32 {
 }
 
 /// Callouts after which the live set changes: type callbacks, damage,
-/// deletion, deferred weapon fire and the early-mover record (a typed
-/// entry, so a callout here).
+/// deletion, deferred weapon fire, the early-mover record and the damage
+/// update (typed entries, so callouts here).
 fn mutates(target: u32) -> bool {
-    matches!(target, 0xbc470 | 0xbc820 | 0x109580 | 0xb83b0 | 0xdbfb0 | 0xd6800 | 0xfd910 | 0x109660)
+    matches!(target, 0xbc470 | 0xbc820 | 0x109580 | 0xb83b0 | 0xdbfb0 | 0xd6800 | 0xfd910 | 0x109660 | 0xd5de0)
         // The callees of the walks' callouts that change the live set:
         // the deferred fire, the datum free, the record's body transform.
         || matches!(target, 0xfd980 | 0xbc300 | 0x1d08e0)
@@ -1292,11 +1290,6 @@ fn walk_table_roots() {
     for mxcsr in [None, Some(outside)] {
         transcripts_in(&points::OBJECTS_FINALIZE, 24, table, mxcsr);
     }
-}
-
-#[test]
-fn object_damage_update() {
-    transcripts(&points::OBJECT_DAMAGE_UPDATE, 6);
 }
 
 // Slice 3: function values, the imports and change colours.

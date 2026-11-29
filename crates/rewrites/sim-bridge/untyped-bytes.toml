@@ -42,6 +42,16 @@ MoverRigid = 68
 MoverBody = 60
 # 0x7c - 36 named (3 fields)
 MoverState = 88
+# 0x5c - 54 named (13 fields)
+DamageBody = 38
+# 0xa0 - 24 named (6 fields)
+DamageInfo = 136
+# 0x5c - 12 named (3 fields)
+ActorRecord = 80
+# 0x8 - 5 named (3 fields)
+DamageSection = 3
+# 0x30 - 4 named (1 field)
+SectionDefinition = 44
 # 0x21c - 2 (salt) - 88 named
 Player = 450
 # 0x130 - 18 named

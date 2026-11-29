@@ -7,7 +7,7 @@
 //! return sites ([`table`]): the walks, the per-object updates with
 //! `bd090`, the type dispatchers and callbacks with their trees, the wake
 //! leaves, the pose and after-root dispatchers, function values with
-//! their imports, change colours, the damage update, the post-update
+//! their imports, change colours, the post-update
 //! shell, lights and the machine's slot `+48` query. At either, the Rust
 //! runs the body and every body it reaches ([`objects::drive_with`]); a
 //! true callout to code with no body is made in place where the runtime
@@ -18,10 +18,11 @@
 //! answered. The per-function ports at a point a body owns
 //! (`sim_physics::PORTS`, `sim_native::ENTRIES`) stay test oracles.
 //!
-//! A body whose point another feature hooks too (the Halo 1 health
-//! model's `before` and `after` on the damage update) is guarded when the
-//! plan is installed (`hooks::install::guard_shared_bodies`): calls into
-//! it go through its chain, so those hooks run around the body.
+//! A body whose point another feature hooks too is guarded when the plan
+//! is installed (`hooks::install::guard_shared_bodies`): calls into it go
+//! through its chain, so those hooks run around the body. The damage
+//! update is a typed entry (`crate::sim_damage_update`), so the Halo 1 health
+//! model's `before` and `after` on it run around the entry by the chain.
 //!
 //! The tick's combat events (`sim_state::events`) are recorded by
 //! observers at the damage report and the player kill credit, and the
@@ -81,7 +82,8 @@ pub fn typed(entry: u32) -> Option<&'static str> {
     let leaves = crate::sim_biped_leaves::REPLACED.iter().map(|p| (p.base, crate::sim_biped_leaves::LABEL));
     let biped = crate::sim_biped::REPLACED.iter().map(|p| (p.base, crate::sim_biped::LABEL));
     let creature = crate::sim_creature::REPLACED.iter().map(|p| (p.base, crate::sim_creature::LABEL));
-    projectile.chain(units).chain(leaves).chain(biped).chain(creature).chain(vehicle).chain(item).chain(weapon).chain(scenery).chain(device).chain(machine).chain(mover).find(|&(base, _)| base == entry).map(|(_, label)| label)
+    let damage = crate::sim_damage_update::REPLACED.iter().map(|p| (p.base, crate::sim_damage_update::LABEL));
+    projectile.chain(units).chain(leaves).chain(biped).chain(creature).chain(vehicle).chain(item).chain(weapon).chain(scenery).chain(device).chain(machine).chain(mover).chain(damage).find(|&(base, _)| base == entry).map(|(_, label)| label)
 }
 
 /// Whether a body owns `addr`, so the per-function port there stands down.
@@ -123,6 +125,7 @@ pub(crate) fn install(b: &mut Builder) {
     crate::sim_device::install(b);
     crate::sim_machine::install(b);
     crate::sim_mover_record::install(b);
+    crate::sim_damage_update::install(b);
     install_events(b);
     install_curve_arm(b);
     // The arms' data and counters are the map's: a new map starts over.
@@ -501,7 +504,6 @@ mod tests {
         for point in [
             &points::OBJECTS_PRE_PHYSICS,
             &points::OBJECT_FUNCTION_VALUE,
-            &points::OBJECT_DAMAGE_UPDATE,
             &points::OBJECT_TYPE_POSE,
             &points::OBJECT_TYPE_AFTER_ROOT,
         ] {
@@ -592,7 +594,6 @@ mod tests {
         registry.add(&SimNative::for_tests()).unwrap();
         let plan = registry.build(&Base).unwrap();
         for point in [
-            &points::OBJECT_DAMAGE_UPDATE,
             &points::OBJECT_FUNCTION_VALUE,
             &points::OBJECT_TYPE_POSE,
             &points::OBJECT_TYPE_AFTER_ROOT,
@@ -616,6 +617,7 @@ mod tests {
             .chain(&crate::sim_device::REPLACED)
             .chain(&crate::sim_machine::REPLACED)
             .chain(&crate::sim_mover_record::REPLACED)
+            .chain(&crate::sim_damage_update::REPLACED)
         {
             let implement = plan.chains[&point.base].implement.as_ref().unwrap();
             assert_eq!(Some(implement.label), typed(point.base), "{}", point.name);

@@ -40,11 +40,18 @@ pub struct Stub {
     /// The callee reads only `dl`: the typed call's `edx` is compared on
     /// its low byte.
     pub edx_low: bool,
+    /// The callee reads only `al`: the typed call's `eax` is compared on
+    /// its low byte.
+    pub eax_low: bool,
+    /// A second word the callee writes (address, value), on both sides.
+    pub second: Option<(u32, u32)>,
+    /// The low lane of the `xmm0` the callee answers.
+    pub xmm0: u32,
 }
 
 impl Stub {
     pub const fn new(target: u32, args: usize, pop: u32, eax: u32) -> Self {
-        Stub { target, args, pop, eax, effect: None, edx_low: false }
+        Stub { target, args, pop, eax, effect: None, edx_low: false, eax_low: false, second: None, xmm0: 0 }
     }
 }
 
@@ -107,7 +114,8 @@ pub fn check(name: &str, case: &Case<'_>, entry: &EntryFn) -> bool {
             cpu.eip = word(&mut ram, esp);
             cpu.gpr[4] = esp + 4 + stub.pop;
             cpu.gpr[0] = stub.eax;
-            if let Some((at, v)) = stub.effect {
+            cpu.xmm[0] = u128::from(stub.xmm0);
+            for (at, v) in stub.effect.into_iter().chain(stub.second) {
                 assert!(ram.load(at, &v.to_le_bytes()), "{name}: {at:#x} is outside the image's RAM");
             }
             continue;
@@ -132,10 +140,10 @@ pub fn check(name: &str, case: &Case<'_>, entry: &EntryFn) -> bool {
             .iter()
             .find(|s| s.target == c.target)
             .unwrap_or_else(|| panic!("{name}: the typed entry called {:#x}, which is no stub", c.target));
-        if let Some((at, v)) = stub.effect {
+        for (at, v) in stub.effect.into_iter().chain(stub.second) {
             mem.write(at, &v.to_le_bytes()).unwrap_or_else(|e| panic!("{name}: effect at {at:#x}: {e:?}"));
         }
-        Regs { eax: stub.eax, ..Default::default() }
+        Regs { eax: stub.eax, xmm0: u128::from(stub.xmm0), ..Default::default() }
     });
     let ret = run.result.clone().unwrap_or_else(|e| panic!("{name}: the typed entry: {e}"));
     assert_eq!((ret.eax, u32::from(ret.pop)), lifted_ret, "{name}: eax and the bytes popped");
@@ -154,7 +162,8 @@ pub fn check(name: &str, case: &Case<'_>, entry: &EntryFn) -> bool {
             ("edi", t.edi, l.regs[7]),
         ] {
             if let Some(v) = set {
-                let low = what == "edx" && case.stubs.iter().any(|s| s.target == t.target && s.edx_low);
+                let low = (what == "edx" && case.stubs.iter().any(|s| s.target == t.target && s.edx_low))
+                    || (what == "eax" && case.stubs.iter().any(|s| s.target == t.target && s.eax_low));
                 let (v, lifted) = if low { (v & 0xff, lifted & 0xff) } else { (v, lifted) };
                 assert_eq!(v, lifted, "{at}: {what}");
             }

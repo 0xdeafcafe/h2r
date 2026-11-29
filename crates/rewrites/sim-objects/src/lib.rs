@@ -21,6 +21,7 @@ pub mod body_access;
 pub mod creature;
 pub mod object_core;
 pub mod damage;
+pub mod damage_update;
 pub mod defs;
 pub mod device;
 pub mod events;

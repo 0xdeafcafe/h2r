@@ -4,6 +4,7 @@
 
 use guest_layout::RecordImage;
 use sim_effects::Effect;
+use sim_objects::damage_update::{ActorRecord, DamageBody, DamageInfo, DamageSection, SectionDefinition};
 use sim_objects::device::{DeviceAnimation, DeviceBody, DeviceDefinition};
 use sim_objects::machine::{MachineDefinition, MachineDoor, MachinePower};
 use sim_objects::mover_record::{MoverBody, MoverComponent, MoverRecord, MoverRigid, MoverState};
@@ -31,6 +32,11 @@ const RECORDS: &[(&str, usize)] = &[
     (MoverRigid::NAME, MoverRigid::UNTYPED),
     (MoverBody::NAME, MoverBody::UNTYPED),
     (MoverState::NAME, MoverState::UNTYPED),
+    (DamageBody::NAME, DamageBody::UNTYPED),
+    (DamageInfo::NAME, DamageInfo::UNTYPED),
+    (ActorRecord::NAME, ActorRecord::UNTYPED),
+    (DamageSection::NAME, DamageSection::UNTYPED),
+    (SectionDefinition::NAME, SectionDefinition::UNTYPED),
     (Player::NAME, Player::UNTYPED),
     (PlayerGlobals::NAME, PlayerGlobals::UNTYPED),
 ];
