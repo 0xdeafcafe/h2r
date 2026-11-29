@@ -27,7 +27,7 @@ use sim_world::{Access, StoreId, StoreSet, Tick};
 
 use super::rows::callee;
 use super::save;
-use crate::sim_tick::{Callee, Callouts, RECORD_SIZE, RowFuture, WorldRow};
+use crate::sim_tick::{Callee, Callouts, GUEST_RESERVE, RowFuture, WorldRow};
 
 const GAME: StoreSet = StoreSet::of(&[StoreId::Game]);
 
@@ -107,7 +107,7 @@ fn save_body<'a>(a: &'a mut Access<'_>, _: &'a Tick, c: &'a Callouts<'a>) -> Row
 async fn save(a: &mut Access<'_>, c: &Callouts<'_>) -> Result<(), EntryError> {
     steps::save_take(a);
     c.frame(|m| save::top_up(m))?;
-    c.call(a, &SAVE_CALL, c.guest_call(&SAVE_CALL).reserve(RECORD_SIZE.wrapping_add(save::FRAME))).await?;
+    c.call(a, &SAVE_CALL, c.guest_call(&SAVE_CALL).reserve(GUEST_RESERVE.wrapping_add(save::FRAME))).await?;
     steps::save_saved(a);
     Ok(())
 }
@@ -115,7 +115,7 @@ async fn save(a: &mut Access<'_>, c: &Callouts<'_>) -> Result<(), EntryError> {
 /// `0x226190`, after its first step: the AI, then the eight queries, each
 /// told the blocker's address. `false` is unsafe.
 async fn safe(a: &mut Access<'_>, c: &Callouts<'_>) -> Result<bool, EntryError> {
-    let below = RECORD_SIZE.wrapping_add(save::SAFETY_FRAME);
+    let below = GUEST_RESERVE.wrapping_add(save::SAFETY_FRAME);
     let actor = c.call(a, &AI_BLOCKER, c.guest_call(&AI_BLOCKER).reserve(below).args([0])).await?.eax;
     if actor != u32::MAX {
         // The AI's actor names itself: its `+0x18` is the blocker. The

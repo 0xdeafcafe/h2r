@@ -15,7 +15,10 @@ original's order:
 1. the x87 control word through the CRT (`0x003212d6`, `_controlfp` with new
    word `0x9001f` and mask `0xfffff`);
 2. the `0x4048`-byte update record on the guest stack below the entry `ESP`,
-   built by `0x000682e0` and applied by `0x000683a0`;
+   built by `0x000682e0` and applied by `0x000683a0`: the open of the
+   `envelope` `World` row (`engine::sim_tick::ENVELOPE`, outside `SYSTEMS`),
+   whose callouts are the build, the apply and the close. The record stays
+   guest bytes; `GUEST_RESERVE` is the stack every guest call keeps clear;
 3. the run flag, the byte at record `+4` (`RUN_FLAG`). When it is clear the
    phases and the clock step are skipped;
 4. the 27 phases (retail's 29, less the two frame services) of [the sim review](../reviews/2026-11-20-sim.md) section 2.1
@@ -25,8 +28,8 @@ original's order:
 5. the clock step (`0x001380b4`), inside the run branch: `[*TICK_CLOCK + 0x14]`
    falls by one to zero and `[*TICK_CLOCK + 4]` gains the f32 tick length
    `[*GAME_TIME + 4]`;
-6. the record's close `0x000684e0` (`ESI` = record), which runs whether or
-   not the flag was set;
+6. the record's close `0x000684e0` (`ESI` = record), the envelope's third
+   callout, which runs whether or not the flag was set;
 7. the tick count at game time `+8`, which advances only if the flag is still
    set after the close.
 
@@ -37,7 +40,7 @@ code (`input_random` `0x138db0` steps the shared seed per action axis;
 `game_save_policy` `0x226050` (the save module); `screen_shake_players`
 `0x153950`; `net_flag_decay` `0x225730`; the rest carry the global they
 walk: `pool_walk_4f5724`, `state_4f55ec_update`, `time_clock_13c680`,
-`object_list_update`, `script_globals_step`, `input_record_apply`,
+`object_list_update`, `script_globals_step`, `cluster_visibility`,
 `stats_update`). `the_rows_are_retail_order` pins the names in order.
 
 **The rate.** `TICK_RATE_HZ` is 30 and `tick_length(rate)` is the one place
@@ -62,7 +65,7 @@ by another subsystem stays a guest call, named in the module's `GUEST_CALLS`:
 | 6 `game_engine` `0x15c150` | `game_seam::rows::ENGINE`, a `World` row; seam in `engine/src/game_seam/engine.rs` | its own lifted body, the row's one callee, and through it the engine's virtuals (the rules VM replaces them) |
 | 7 `stats_update` `0x195ed0` | `sim_game::rows::results_*` under `game_seam::rows::RESULTS`, a `World` row; seam in `engine/src/game_seam/results.rs` | the CRT `time` `0x321aae` when the block opens; the engine's standings `0x23f3e0` (the game engine's sort), read back from the frame |
 | 8 `script_scheduler` `0x209310` | `engine/src/hs_update.rs` | the evaluators of engine-facing builtins, parked by the Rust VM (`engine/src/hs_runtime.rs`); its tail call, the object-list sweep `0x1deed0`, is `engine/src/hs_object_lists.rs` |
-| 9 `input_record_apply` `0x138c10` | `engine/src/tick_phases/cluster_visibility.rs` | the cluster listeners (68 rows at `0x440df4`) and the BSP row reads, named seams |
+| 9 `cluster_visibility` `0x138c10` | `engine/src/tick_phases/cluster_visibility.rs` | the cluster listeners (68 rows at `0x440df4`) and the BSP row reads, named seams |
 | 14 `game_save_update` `0x2268e0` | `engine/src/tick_phases/physics_activity.rs` | the pool refresh `0x226ce0` and merge pass `0x226f80` (they build Havok records), the update `0x228770` and the release `0x2266a0` (in and out of the physics world); a nearest-player kind past its four-entry jump table panics by name |
 | 15 `effects` `0x176e40` | `engine/src/effects_seam/` (a `World` row) | the walk's 17 callouts |
 | 17 `post_game` `0x15ca10` | `sim_game::rounds` under `game_seam::rounds::POST_GAME`, a `World` row; seam in `engine/src/game_seam/rounds.rs` | the round leaves in `game_seam::rounds::GUEST_CALLS` (state change, the ends, the score, the request post, the quiet and loud steps) and the engine's state virtual `+0x90`, a dynamic callee |
@@ -105,7 +108,7 @@ a byte view of guest memory.
 | 4 `pool_walk_4f5724` | `Playbacks`, a `Pool` of recording playbacks | `sim-players` `screen.rs` | `SCREEN` |
 | 5 `periodic_sound_walk` | `History`, the snd! history bit cells | `sim-sound` `history.rs` | `SOUND_HISTORY` |
 | 7 `stats_update` | `results::State`, the post-game results block | `sim-game` `results.rs` | `GAME` |
-| 9 `input_record_apply` | `clusters::State`, the three cluster sets | `sim-game` `clusters.rs` | `GAME` |
+| 9 `cluster_visibility` | `clusters::State`, the three cluster sets | `sim-game` `clusters.rs` | `GAME` |
 | 14 `game_save_update` | `Activity`, the activity `Pool` and rank list | `sim-havok` `activity.rs` | `ACTIVITY` |
 | 19 `state_4f55ec_update` | `timers::State`, the timers and the pair tables | `sim-game` `timers.rs` | `GAME` |
 | 20, 21 | `over::State`, the game-over flag, countdown and fade | `sim-game` `over.rs` | `GAME` |
