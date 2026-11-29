@@ -1,3 +1,6 @@
 node_modules/
 dist/
 public/h2-web.wasm
+
+# Owner-supplied retail Studio exports for the local menu preview.
+/local/
