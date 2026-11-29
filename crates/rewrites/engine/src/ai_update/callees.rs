@@ -32,6 +32,7 @@ pub const TABLE: &[Callee] = &[
     callee(0x000b9a90, "obj_b9a90"),
     callee(0x000b9dd0, "obj_b9dd0"),
     callee(0x000b9fc0, "obj_b9fc0"),
+    callee(0x000ba1d0, "obj_ba1d0"),
     callee(0x000badc0, "obj_badc0"),
     callee(0x000baf40, "obj_baf40"),
     callee(0x000baf80, "obj_baf80"),
@@ -117,6 +118,7 @@ pub const TABLE: &[Callee] = &[
     callee(0x001b74c0, "behaviour_1b74c0"),
     callee(0x001b75a0, "behaviour_1b75a0"),
     callee(0x001b7650, "behaviour_1b7650"),
+    callee(0x001b9190, "obj_1b9190"),
     callee(0x001b9500, "behaviour_1b9500"),
     callee(0x001b9540, "behaviour_1b9540"),
     callee(0x001b9640, "behaviour_1b9640"),
@@ -138,16 +140,25 @@ pub const TABLE: &[Callee] = &[
     callee(0x001c1640, "behaviour_1c1640"),
     callee(0x001c1990, "behaviour_1c1990"),
     callee(0x001caa10, "ai_1caa10"),
+    callee(0x001caa40, "ai_1caa40"),
     callee(0x001df950, "ai_1df950"),
     callee(0x001e1de0, "ai_1e1de0"),
+    callee(0x001e2030, "ai_1e2030"),
     callee(0x001e3480, "ai_1e3480"),
     callee(0x001e3a00, "ai_1e3a00"),
+    callee(0x001e4290, "ai_1e4290"),
+    callee(0x001e4f90, "ai_1e4f90"),
     callee(0x001e51a0, "ai_1e51a0"),
+    callee(0x001e5240, "ai_1e5240"),
     callee(0x001f3190, "ai_1f3190"),
     callee(0x001f38c0, "ai_1f38c0"),
+    callee(0x001f4460, "ai_1f4460"),
     callee(0x001f57f0, "ai_1f57f0"),
+    callee(0x001f8660, "ai_1f8660"),
     callee(0x001f86a0, "ai_1f86a0"),
+    callee(0x001fa7f0, "ai_1fa7f0"),
     callee(0x001fb7e0, "ai_1fb7e0"),
+    callee(0x001fbac0, "ai_1fbac0"),
     callee(0x001fc7e0, "ai_1fc7e0"),
     callee(0x00200930, "ai_200930"),
     callee(0x00200b30, "ai_200b30"),
@@ -162,6 +173,7 @@ pub const TABLE: &[Callee] = &[
     callee(0x0020fb30, "ai_20fb30"),
     callee(0x0020ff50, "ai_20ff50"),
     callee(0x00210180, "ai_210180"),
+    callee(0x00210850, "game_210850"),
     callee(0x0024dc50, "behaviour_24dc50"),
     callee(0x00255520, "behaviour_255520"),
     callee(0x00256070, "behaviour_256070"),
@@ -182,19 +194,32 @@ pub const TABLE: &[Callee] = &[
     callee(0x0025d810, "ai_25d810"),
     callee(0x002628f0, "ai_2628f0"),
     callee(0x00262ba0, "ai_262ba0"),
+    callee(0x00263810, "ai_263810"),
     callee(0x00264210, "ai_264210"),
     callee(0x00265d30, "ai_265d30"),
     callee(0x00266640, "ai_266640"),
     callee(0x00267370, "ai_267370"),
     callee(0x00267c50, "ai_267c50"),
     callee(0x00268510, "ai_268510"),
+    callee(0x00268700, "ai_268700"),
+    callee(0x00268840, "ai_268840"),
+    callee(0x00268c60, "ai_268c60"),
     callee(0x002694d0, "ai_2694d0"),
+    callee(0x00269870, "ai_269870"),
+    callee(0x0026a210, "ai_26a210"),
+    callee(0x0026ace0, "ai_26ace0"),
     callee(0x0026ae30, "ai_26ae30"),
     callee(0x0026b230, "ai_26b230"),
+    callee(0x0026b290, "ai_26b290"),
     callee(0x0026ba40, "ai_26ba40"),
+    callee(0x0026ba60, "ai_26ba60"),
     callee(0x0026bf10, "ai_26bf10"),
+    callee(0x0026bfa0, "ai_26bfa0"),
     callee(0x0026c120, "ai_26c120"),
+    callee(0x0026c180, "ai_26c180"),
     callee(0x0026c240, "ai_26c240"),
+    callee(0x0026c2d0, "ai_26c2d0"),
+    callee(0x0026d0e0, "ai_26d0e0"),
     callee(0x0026dc20, "ai_26dc20"),
     callee(0x0026dde0, "ai_26dde0"),
     callee(0x0026e4b0, "behaviour_26e4b0"),
@@ -220,6 +245,7 @@ pub const ADDRESSES: &[u32] = &[
     0x000b9a90,
     0x000b9dd0,
     0x000b9fc0,
+    0x000ba1d0,
     0x000badc0,
     0x000baf40,
     0x000baf80,
@@ -305,6 +331,7 @@ pub const ADDRESSES: &[u32] = &[
     0x001b74c0,
     0x001b75a0,
     0x001b7650,
+    0x001b9190,
     0x001b9500,
     0x001b9540,
     0x001b9640,
@@ -326,16 +353,25 @@ pub const ADDRESSES: &[u32] = &[
     0x001c1640,
     0x001c1990,
     0x001caa10,
+    0x001caa40,
     0x001df950,
     0x001e1de0,
+    0x001e2030,
     0x001e3480,
     0x001e3a00,
+    0x001e4290,
+    0x001e4f90,
     0x001e51a0,
+    0x001e5240,
     0x001f3190,
     0x001f38c0,
+    0x001f4460,
     0x001f57f0,
+    0x001f8660,
     0x001f86a0,
+    0x001fa7f0,
     0x001fb7e0,
+    0x001fbac0,
     0x001fc7e0,
     0x00200930,
     0x00200b30,
@@ -350,6 +386,7 @@ pub const ADDRESSES: &[u32] = &[
     0x0020fb30,
     0x0020ff50,
     0x00210180,
+    0x00210850,
     0x0024dc50,
     0x00255520,
     0x00256070,
@@ -370,19 +407,32 @@ pub const ADDRESSES: &[u32] = &[
     0x0025d810,
     0x002628f0,
     0x00262ba0,
+    0x00263810,
     0x00264210,
     0x00265d30,
     0x00266640,
     0x00267370,
     0x00267c50,
     0x00268510,
+    0x00268700,
+    0x00268840,
+    0x00268c60,
     0x002694d0,
+    0x00269870,
+    0x0026a210,
+    0x0026ace0,
     0x0026ae30,
     0x0026b230,
+    0x0026b290,
     0x0026ba40,
+    0x0026ba60,
     0x0026bf10,
+    0x0026bfa0,
     0x0026c120,
+    0x0026c180,
     0x0026c240,
+    0x0026c2d0,
+    0x0026d0e0,
     0x0026dc20,
     0x0026dde0,
     0x0026e4b0,
@@ -400,3 +450,39 @@ pub const ADDRESSES: &[u32] = &[
     0x00294380,
     0x00298370,
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::{ADDRESSES, TABLE};
+
+    #[test]
+    fn addresses_are_the_table() {
+        let table: Vec<u32> = TABLE.iter().map(|c| c.entry).collect();
+        assert_eq!(table, ADDRESSES);
+        assert!(table.windows(2).all(|w| w[0] < w[1]), "TABLE is in address order, each once");
+    }
+
+    /// Every address a `sim_ai::x` wrapper calls has a row, so no port reaches the row's
+    /// named panic at run time.
+    #[test]
+    fn every_wrapper_has_a_row() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../sim-ai/src/x");
+        let mut missing = Vec::new();
+        for file in std::fs::read_dir(&dir).unwrap() {
+            let path = file.unwrap().path();
+            let text = std::fs::read_to_string(&path).unwrap();
+            for at in text.match_indices("cx, 0x").map(|(i, _)| i + 6) {
+                let pre = &text[..at - 6];
+                if !(pre.ends_with("call(") || pre.ends_with("call_mem(")) {
+                    continue;
+                }
+                let hex: String = text[at..].chars().take_while(|c| c.is_ascii_hexdigit() || *c == '_').filter(|c| *c != '_').collect();
+                let addr = u32::from_str_radix(&hex, 16).unwrap();
+                if !ADDRESSES.contains(&addr) {
+                    missing.push(format!("{addr:#x} ({})", path.display()));
+                }
+            }
+        }
+        assert!(missing.is_empty(), "wrappers call addresses with no TABLE row: {missing:?}");
+    }
+}
