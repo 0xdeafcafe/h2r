@@ -104,8 +104,16 @@ pub enum Callee {
     Control,
     /// `0x30f6b0`: the pending operations pass (thiscall world).
     Pending,
-    /// `0x317d30`: one island's collide (thiscall island, `(broadphase, input)`, `ret 8`).
-    IslandCollide,
+    /// `0x278e60`: opens the overflow mark of an island (cdecl `(island)`).
+    MarkOpen,
+    /// `0x3175e0`: an island's broadphase pass (thiscall island, `(broadphase, input)`, `ret 8`).
+    Broadphase,
+    /// `0x317950`: an island's adaptive pair pass (thiscall island, `(input)`, `ret 4`).
+    PairAdaptive,
+    /// `0x317c00`: an island's plain pair pass (thiscall island, `(input)`, `ret 4`).
+    PairPlain,
+    /// `0x278e80`: closes the overflow mark of an island (cdecl `(island)`).
+    MarkClose,
     /// `0x3188c0`: the island listeners (cdecl `(world, island, step)`).
     IslandListeners,
     /// `0x30fc30`: the pending merges (thiscall world).
@@ -147,11 +155,15 @@ const fn declared(entry: u32, name: &'static str, reads: StoreSet, writes: Store
 /// The callees the row declares, indexed by [`Callee`]. The step, the
 /// overflow handling and the destructor may run any Halo callback, so they
 /// read and write both stores; the sync writes the object it names.
-pub const CALLEES: [Declared; 18] = [
+pub const CALLEES: [Declared; 22] = [
     declared(0x0014_6bf0, "physics_pressure_check", PHYSICS, PHYSICS),
     declared(0x0032_12d6, "controlfp", StoreSet::EMPTY, StoreSet::EMPTY),
     declared(0x0030_f6b0, "havok_pending_pass", BOTH, BOTH),
-    declared(0x0031_7d30, "havok_island_collide", BOTH, BOTH),
+    declared(0x0027_8e60, "havok_overflow_mark_open", BOTH, BOTH),
+    declared(0x0031_75e0, "havok_island_broadphase", BOTH, BOTH),
+    declared(0x0031_7950, "havok_pair_pass_adaptive", BOTH, BOTH),
+    declared(0x0031_7c00, "havok_pair_pass", BOTH, BOTH),
+    declared(0x0027_8e80, "havok_overflow_mark_close", BOTH, BOTH),
     declared(0x0031_88c0, "havok_island_listeners", BOTH, BOTH),
     declared(0x0030_fc30, "havok_pending_merges", BOTH, BOTH),
     declared(0x0030_cda0, "havok_operation_queue", BOTH, BOTH),
@@ -174,7 +186,11 @@ pub const GUEST_CALLS: &[u32] = &[
     0x0014_6bf0,
     0x0032_12d6,
     0x0030_f6b0,
-    0x0031_7d30,
+    0x0027_8e60,
+    0x0031_75e0,
+    0x0031_7950,
+    0x0031_7c00,
+    0x0027_8e80,
     0x0031_88c0,
     0x0030_fc30,
     0x0030_cda0,
@@ -257,8 +273,14 @@ enum Stage {
     Step,
     /// The first pending pass returned.
     CollideIslands,
-    /// Island `i`'s collide is next.
+    /// Island `i`'s collide (`0x317d30`, inline) is next.
     IslandCall { i: u32 },
+    /// Island `i`'s overflow mark is open: its broadphase pass is next.
+    IslandOpened { i: u32, island: u32, broadphase: u32 },
+    /// The broadphase pass returned: the pair pass the world's flag picks.
+    IslandBroadphased { i: u32, island: u32 },
+    /// The pair pass returned: the mark closes.
+    IslandPaired { i: u32, island: u32 },
     /// Island `i`'s collide returned.
     IslandReturned { i: u32 },
     /// Island `i`'s listeners returned.
@@ -391,9 +413,26 @@ impl Shell {
                     let broadphase = m.u32(w.wrapping_add(W_BROADPHASE))?;
                     let islands = m.u32(w.wrapping_add(W_ISLANDS))?;
                     let island = m.u32(islands.wrapping_add(i.wrapping_mul(4)))?;
+                    self.stage = Stage::IslandOpened { i, island, broadphase };
+                    return Ok(self.call(Want::new(Callee::MarkOpen).args(&[island])));
+                }
+                Stage::IslandOpened { i, island, broadphase } => {
+                    let input = self.step_world.wrapping_add(W_INPUT);
+                    self.stage = Stage::IslandBroadphased { i, island };
+                    return Ok(self.call(Want::new(Callee::Broadphase).ecx(island).args(&[broadphase, input])));
+                }
+                Stage::IslandBroadphased { i, island } => {
+                    // `0x317d4e`: the island's world says which pair pass runs.
+                    let world = m.u32(island.wrapping_add(W_ISLAND_WORLD))?;
+                    let adaptive = m.u8(world.wrapping_add(W_ADAPTIVE))? != 0;
+                    let input = self.step_world.wrapping_add(W_INPUT);
+                    self.stage = Stage::IslandPaired { i, island };
+                    let pass = if adaptive { Callee::PairAdaptive } else { Callee::PairPlain };
+                    return Ok(self.call(Want::new(pass).ecx(island).args(&[input])));
+                }
+                Stage::IslandPaired { i, island } => {
                     self.stage = Stage::IslandReturned { i };
-                    let want = Want::new(Callee::IslandCollide).ecx(island).args(&[broadphase, w.wrapping_add(W_INPUT)]);
-                    return Ok(self.call(want));
+                    return Ok(self.call(Want::new(Callee::MarkClose).args(&[island])));
                 }
                 Stage::IslandReturned { i } => {
                     let w = self.step_world;
@@ -605,6 +644,9 @@ impl Shell {
 
 /// The world words the collide phase reads and writes
 /// (docs/engine/havok-collide.md).
+/// The island's world pointer, and the world's adaptive-step byte.
+const W_ISLAND_WORLD: u32 = 0x20;
+const W_ADAPTIVE: u32 = 0x23e;
 const W_ISLANDS: u32 = 0x08;
 const W_ISLAND_COUNT: u32 = 0x0c;
 const W_PENDING: u32 = 0x24;
@@ -782,6 +824,9 @@ mod tests {
         let (islands, a, b) = (w + 0x400, 0x0060_3500, 0x0060_3600);
         let input = w + 0x800;
         g.put_u32(w + W_ISLANDS, islands).put_u32(islands, a).put_u32(islands + 4, b);
+        // The first island's world has the plain pair pass, the second's the adaptive one.
+        let other = 0x0060_3700;
+        g.put_u32(a + W_ISLAND_WORLD, w).put_u32(b + W_ISLAND_WORLD, other).put_u8(other + W_ADAPTIVE, 1);
         g.put_u32(w + W_ISLAND_COUNT, 2).put_u32(w + W_PENDING, 3).put_u32(w + W_ISLAND_LISTENERS, 1);
         g.put_u32(w + W_BROADPHASE, 0xb0b0).put_u32(w + W_MERGES, 1).put_u32(w + W_QUEUE, 1);
         g.put_u32(w + W_ITERATIONS, 4).put_f32(w + W_SCALE, 0.5);
@@ -791,8 +836,9 @@ mod tests {
         assert_eq!(
             order,
             [
-                C::Pending, C::IslandCollide, C::IslandListeners, C::IslandCollide, C::IslandListeners, C::Pending, C::Merges, C::Queue,
-                C::Pending, C::StepListeners, C::Integrate,
+                C::Pending, C::MarkOpen, C::Broadphase, C::PairPlain, C::MarkClose, C::IslandListeners,
+                C::MarkOpen, C::Broadphase, C::PairAdaptive, C::MarkClose, C::IslandListeners,
+                C::Pending, C::Merges, C::Queue, C::Pending, C::StepListeners, C::Integrate,
             ]
         );
         let at = |n: usize| &calls[2 + n];

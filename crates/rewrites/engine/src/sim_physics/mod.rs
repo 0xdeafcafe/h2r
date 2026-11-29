@@ -102,15 +102,15 @@ pub const ISLAND_INTEGRATE: Port =
     port(&points::HAVOK_ISLAND_INTEGRATE, "sim.native.physics", Controls::World, world::INTEGRATE_SITES, world::integrate_island);
 
 /// The Havok world entries of phase 5, always installed
-/// (docs/engine/sim-rewrite-havok.md §7.8): the island collide, which
-/// replays the retail frame, and the leaves below. The step wrapper and
-/// the collide phase are Rust in `crate::havok_shell`. The integrate phase is its arm
+/// (docs/engine/sim-rewrite-havok.md §7.8): the island's broadphase and
+/// pair passes and the world passes, which replay the retail frame, and the
+/// leaves below. The step wrapper, the collide phase and the island collide
+/// are Rust in `crate::havok_shell`. The integrate phase is its arm
 /// (`parity`, [`integrate_phase`]); the island integrate is
 /// [`ISLAND_INTEGRATE`].
 pub const PHYSICS_PORTS: &[Port] = {
     use points::*;
     &[
-        port(&HAVOK_ISLAND_COLLIDE, "sim.native.physics", Controls::World, world::ISLAND_SITES, world::collide_island),
         port(&HAVOK_ISLAND_BROADPHASE, "sim.native.physics", Controls::World, island_broadphase::SITES, island_broadphase::run),
         port(&HAVOK_PAIR_PASS_ADAPTIVE, "sim.native.physics", Controls::World, pair_pass::ADAPTIVE_SITES, pair_pass::adaptive),
         port(&HAVOK_PAIR_PASS, "sim.native.physics", Controls::World, pair_pass::PLAIN_SITES, pair_pass::plain),

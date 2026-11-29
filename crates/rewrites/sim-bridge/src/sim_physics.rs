@@ -7,8 +7,8 @@ use runtime::{CpuAbi, ExecCtx, GuestFault, TransferAbi};
 pub struct NativePhysics;
 
 /// The Havok world step, phase 5 of the simulation rewrite
-/// (docs/engine/sim-rewrite-havok.md), with no switch. The island collide
-/// replays the retail frame at its resume sites,
+/// (docs/engine/sim-rewrite-havok.md), with no switch. The broadphase and pair
+/// passes and the world passes replay the retail frame at their resume sites,
 /// and the kernels they absorb answer every call they cover
 /// (`engine::sim_physics::parity`): the broadphase batch update, the
 /// island integrate, the integrate phase, the deactivation test, the
@@ -115,15 +115,17 @@ fn replay(port: &'static engine::sim_physics::Port, cpu: &mut CpuAbi, ctx: &mut 
 }
 
 /// The checkpoint bracket `0x1c2b10` is Rust (`engine::havok_bracket`), and
-/// the step wrapper `0x311100` and collide phase `0x30fcb0` are the shell's
-/// (`engine::havok_shell`): the bracket was their last lifted caller, so
-/// neither has a hook and both leave the lift. What the bracket and the
+/// the step wrapper `0x311100`, collide phase `0x30fcb0` and island collide
+/// `0x317d30` are the shell's (`engine::havok_shell`): the bracket was the
+/// last lifted caller of the first, so none has a hook and all three leave
+/// the lift. What the bracket and the
 /// step call stays lifted, each to its own slice (the shell's list is the
 /// tick driver's, `sim_bridge::tick::GUEST_CALL_LISTS`).
 fn install_bracket(b: &mut Builder) {
     b.calls_guest_slice(engine::havok_bracket::GUEST_CALLS);
     b.replaces_guest_at(0x0031_1100, "havok_world_step");
     b.replaces_guest_at(0x0030_fcb0, "havok_collide_phase");
+    b.replaces_guest_at(0x0031_7d30, "havok_island_collide");
     b.raw()
         .implement_async(&points::HAVOK_CHECKPOINT_BRACKET, PHYSICS, engine::havok_bracket::entry)
         .replaces_guest();
@@ -408,7 +410,7 @@ mod tests {
         // and the collide phase have no hook: Rust owns both.
         let bracket = plan.chains[&points::HAVOK_CHECKPOINT_BRACKET.base].implement.as_ref().unwrap();
         assert!(bracket.replaces_guest() && bracket.continuation_sites().0.is_empty());
-        for gone in [0x0031_1100, 0x0030_fcb0] {
+        for gone in [0x0031_1100, 0x0030_fcb0, 0x0031_7d30] {
             assert!(!plan.chains.contains_key(&gone), "{gone:#x} has a hook");
         }
         // The integrate phase and the deactivation test are implementations

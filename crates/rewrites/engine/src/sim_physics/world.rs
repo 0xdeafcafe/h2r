@@ -1,12 +1,12 @@
-//! Havok island callbacks and the Halo overflow bookkeeping. Every
-//! transfer parks the cursor in the caller's real frame. A callback can
-//! replace an island's arrays or the current motion's vtable. The step
-//! wrapper and the collide phase are Rust (`crate::havok_shell`); the
-//! integrate phase is an arm (`integrate_phase`). Both call the island
-//! entries below through the dispatcher.
+//! The island integrate's frame replay. Every transfer parks the cursor in
+//! the caller's real frame. A callback can replace an island's arrays or
+//! the current motion's vtable. The step wrapper, the collide phase and
+//! the island collide are Rust (`crate::havok_shell`); the integrate phase
+//! is an arm (`integrate_phase`) that calls the island integrate through the
+//! dispatcher.
 use super::*;
 
-pub const GUEST_CALLS: &[u32] = &[0x278e60, 0x3175e0, 0x317950, 0x317c00, 0x278e80, 0x31c100];
+pub const GUEST_CALLS: &[u32] = &[0x31c100];
 
 const MONITOR_HEAD: u32 = 0x0048_0154;
 const MONITOR_END: u32 = 0x0048_0158;
@@ -21,7 +21,6 @@ pub(super) fn monitor_off(g: &Guest) -> bool {
         .is_ok_and(|head| g.u32(MONITOR_END).is_ok_and(|end| head >= end))
 }
 
-pub(super) const ISLAND_SITES: &[u32] = &[0x317d3a, 0x317d4e, 0x317d63, 0x317d69, 0x317d76, 0x317d7c];
 pub(super) const INTEGRATE_SITES: &[u32] = &[0x316a48, 0x316aac, 0x316ab4, 0x316b16];
 
 fn advance_stack(c: &mut CpuAbi, n: u32) {
@@ -34,77 +33,6 @@ fn decrement(c: &mut CpuAbi, x: u32) -> u32 {
     c.eflags = (c.eflags & !1) | carry.0;
     c.eflags_defined = (c.eflags_defined & !1) | carry.1;
     out
-}
-
-fn restore_island(c: &mut CpuAbi, g: &Guest, cleanup: u32) -> Result<TransferAbi> {
-    c.edi = pop(c, g)?;
-    c.esi = pop(c, g)?;
-    g.ret(c, cleanup)
-}
-
-pub(super) fn collide_island(c: &mut CpuAbi, g: &mut Guest, pc: u32) -> Result<TransferAbi> {
-    match pc {
-        0x317d30 => {
-            push(c, g, c.esi)?;
-            c.esi = c.ecx;
-            push(c, g, c.edi)?;
-            call_arg(c, g, c.esi, 0x278e60, ISLAND_SITES[0])
-        }
-        0x317d3a => {
-            c.edi = g.u32(c.esp.wrapping_add(20))?;
-            c.eax = g.u32(c.esp.wrapping_add(16))?;
-            advance_stack(c, 4);
-            push(c, g, c.edi)?;
-            c.ecx = c.esi;
-            call_arg(c, g, c.eax, 0x3175e0, ISLAND_SITES[1])
-        }
-        0x317d4e => {
-            let world = g.u32(c.esi.wrapping_add(WORLD))?;
-            let adaptive = g.u8(world.wrapping_add(0x23e))?;
-            c.eax = byte(c.eax, adaptive);
-            logic(c, u32::from(adaptive), 0x80);
-            c.ecx = c.esi;
-            let (target, resume) = if adaptive != 0 {
-                (0x317950, ISLAND_SITES[2])
-            } else {
-                (0x317c00, ISLAND_SITES[4])
-            };
-            call_arg(c, g, c.edi, target, resume)
-        }
-        0x317d63 | 0x317d76 => {
-            let resume = if pc == ISLAND_SITES[2] { ISLAND_SITES[3] } else { ISLAND_SITES[5] };
-            call_arg(c, g, c.esi, 0x278e80, resume)
-        }
-        0x317d69 | 0x317d7c => {
-            advance_stack(c, 4);
-            restore_island(c, g, 8)
-        }
-        _ => unreachable!(),
-    }
-}
-
-fn finish_motion_pass(c: &mut CpuAbi, g: &Guest) -> Result<TransferAbi> {
-    c.edi = pop(c, g)?;
-    c.esi = pop(c, g)?;
-    c.ebp = pop(c, g)?;
-    c.ebx = pop(c, g)?;
-    c.ecx = pop(c, g)?;
-    g.ret(c, 4)
-}
-
-fn apply_motion(c: &mut CpuAbi, g: &mut Guest) -> Result<TransferAbi> {
-    // Entity membership and gravity are live across both virtuals.
-    let entities = g.u32(c.edi.wrapping_add(0x3c))?;
-    c.edx = g.u32(entities.wrapping_add(c.ebx.wrapping_mul(4)))?;
-    let world = g.u32(c.edi.wrapping_add(WORLD))?;
-    c.esi = g.u32(c.edx.wrapping_add(0x3c))?;
-    c.eax = g.u32(c.esi)?;
-    let gravity = arithmetic(c, world, GRAVITY, false);
-    push(c, g, gravity)?;
-    push(c, g, c.ebp)?;
-    c.ecx = c.esi;
-    let target = g.u32(c.eax.wrapping_add(8))?;
-    g.call(c, target, INTEGRATE_SITES[1])
 }
 
 pub(super) fn integrate_island(c: &mut CpuAbi, g: &mut Guest, pc: u32) -> Result<TransferAbi> {
@@ -235,58 +163,6 @@ mod tests {
         let _ = g.u32(c.esp).unwrap();
         c.esp += 4 + N;
         c.eip = pc;
-    }
-
-    #[test]
-    fn collide_island_brackets_the_guest_updates_with_the_halo_hooks() {
-        let mut g = guest();
-        g.set_u32(ISLAND + WORLD, WORLD_AT).unwrap();
-        let broadphase = 0x0024_0000;
-        let mut c = cpu(&mut g, STACK, 0x1234_5678);
-        g.set_u32(STACK + 4, broadphase).unwrap();
-        g.set_u32(STACK + 8, INPUT).unwrap();
-        assert_eq!(
-            collide_island(&mut c, &mut g, 0x317d30).unwrap(),
-            TransferAbi::call(0x278e60, ISLAND_SITES[0])
-        );
-        assert_eq!(g.u32(c.esp + 4).unwrap(), ISLAND);
-        ret::<0>(&mut c, &mut g, ISLAND_SITES[0]);
-        // The island broadphase update takes (broadphase, input).
-        assert_eq!(
-            collide_island(&mut c, &mut g, ISLAND_SITES[0]).unwrap(),
-            TransferAbi::call(0x3175e0, ISLAND_SITES[1])
-        );
-        assert_eq!((g.u32(c.esp + 4).unwrap(), g.u32(c.esp + 8).unwrap()), (broadphase, INPUT));
-        ret::<8>(&mut c, &mut g, ISLAND_SITES[1]);
-        // Adaptive processing is off: the ordinary pair pass runs.
-        g.set_u8(WORLD_AT + 0x23e, 0).unwrap();
-        assert_eq!(
-            collide_island(&mut c, &mut g, ISLAND_SITES[1]).unwrap(),
-            TransferAbi::call(0x317c00, ISLAND_SITES[4])
-        );
-        assert_eq!(g.u32(c.esp + 4).unwrap(), INPUT);
-        ret::<4>(&mut c, &mut g, ISLAND_SITES[4]);
-        assert_eq!(
-            collide_island(&mut c, &mut g, ISLAND_SITES[4]).unwrap(),
-            TransferAbi::call(0x278e80, ISLAND_SITES[5])
-        );
-        assert_eq!(g.u32(c.esp + 4).unwrap(), ISLAND);
-        ret::<0>(&mut c, &mut g, ISLAND_SITES[5]);
-        assert_eq!(collide_island(&mut c, &mut g, ISLAND_SITES[5]).unwrap(), TransferAbi::ret(0x1234_5678));
-        assert_eq!(c.esp, STACK + 12);
-        // The adaptive pass takes the other branch and its own sites.
-        let mut c = cpu(&mut g, STACK, 0x1234_5678);
-        g.set_u32(STACK + 4, broadphase).unwrap();
-        g.set_u32(STACK + 8, INPUT).unwrap();
-        let _ = collide_island(&mut c, &mut g, 0x317d30).unwrap();
-        ret::<0>(&mut c, &mut g, ISLAND_SITES[0]);
-        let _ = collide_island(&mut c, &mut g, ISLAND_SITES[0]).unwrap();
-        ret::<8>(&mut c, &mut g, ISLAND_SITES[1]);
-        g.set_u8(WORLD_AT + 0x23e, 1).unwrap();
-        assert_eq!(
-            collide_island(&mut c, &mut g, ISLAND_SITES[1]).unwrap(),
-            TransferAbi::call(0x317950, ISLAND_SITES[2])
-        );
     }
 
     #[test]
