@@ -9,7 +9,7 @@
 
 use std::path::{Path, PathBuf};
 #[cfg(feature = "desktop-runtime")]
-use std::time::Instant;
+use emit::usage::Stage;
 
 #[cfg(feature = "desktop-runtime")]
 use anyhow::Context;
@@ -241,50 +241,88 @@ pub fn check_fast_target(arch: emit::compile::Arch) -> Result<()> {
 #[cfg(feature = "desktop-runtime")]
 pub fn build_fast_for(xbe_bytes: &[u8], out: &Path, jobs: usize, arch: emit::compile::Arch) -> Result<PathBuf> {
     check_fast_target(arch)?;
-    let total = Instant::now();
+    let total = Stage::start();
     let x = xbe::Xbe::parse(xbe_bytes)?;
     let lib = fast_dylib(out);
     let dir = lib.parent().expect("fast_dylib has a parent").to_path_buf();
     let _ = std::fs::remove_file(crate::stamp_path(&lib));
-    let t = Instant::now();
+    let t = Stage::start();
     let (a, cached) = crate::analyze_cached(&x, crate::analysis_cache(xbe_bytes).as_deref())?;
     eprintln!(
-        "analyze: {:.1}s, {} functions{}",
-        t.elapsed().as_secs_f64(),
+        "analyze: {:.1}s, {} functions in {} discovery rounds{}; {}",
+        t.secs(),
         a.functions.len(),
-        if cached { " (cached)" } else { "" }
+        a.rounds,
+        if cached { " (cached)" } else { "" },
+        t.cost()
     );
-    let t = Instant::now();
+    let t = Stage::start();
     let prune = crate::prune::plan(&x, &a)?;
     let lifter = lift::Lifter::new(&a, &x)?;
     let entries = emit::lifted_entries(&a, prune.as_ref().map(|p| &p.keep));
     let funcs: Vec<_> = emit::par::map(&entries, |&e| lifter.lift(e)).into_iter().flatten().collect();
-    eprintln!("lift: {:.1}s, {} of {} lifted", t.elapsed().as_secs_f64(), funcs.len(), entries.len());
-    let t = Instant::now();
+    eprintln!("lift: {:.1}s, {} of {} lifted; {}", t.secs(), funcs.len(), entries.len(), t.cost());
+    let t = Stage::start();
     let owners = emit::plan(funcs);
-    eprintln!("plan: {:.1}s", t.elapsed().as_secs_f64());
+    eprintln!("plan: {:.1}s; {}", t.secs(), t.cost());
     let table = prune.as_ref().map(|p| p.table(&x, &a, &owners));
     if let (Some(p), Some(table)) = (&prune, &table) {
         eprintln!("{}", p.summary(table));
     }
     // No C compiler: the shards, the registry, the bridge and the pruned
     // table are all Cranelift objects, linked by the platform's linker.
-    let r = clif::build_dylib_pruned(&owners, &dir, &lib, jobs, table.as_ref()).map_err(anyhow::Error::msg)?;
+    // Unchanged shards come from the object cache, shared with clang's
+    // (`H2_OBJ_CACHE`, else `<out>/obj`), unless `H2_CLIF_CACHE=off`.
+    let cache = clif::cache::enabled()
+        .map_err(anyhow::Error::msg)?
+        .then(|| clif::ObjCache { dir: emit::compile::obj_dir(out), codegen: fast_codegen_identity() });
+    let t = Stage::start();
+    let (r, used) = clif::build_dylib_with(&owners, &dir, &lib, jobs, None, table.as_ref(), cache.as_ref())
+        .map_err(anyhow::Error::msg)?;
     eprintln!(
-        "cranelift: {} owners in {} shards, {:.1}s compiling, {:.1}s writing, {:.1}s linking, {:.1} MB of objects -> {}",
+        "cranelift: {} owners in {} shards ({} compiled, {} reused{}), {:.1}s compiling, {:.1}s cpu keying, {:.1}s writing, {:.1}s linking, {:.1} MB of objects -> {}; {}",
         r.owners,
         r.shards,
+        r.compiled,
+        r.reused,
+        if cache.is_some() { "" } else { ", cache off" },
         r.compile_secs,
+        r.key_cpu_secs,
         r.write_secs,
         r.link_secs,
         r.object_bytes as f64 / 1e6,
-        lib.display()
+        lib.display(),
+        t.cost()
     );
-    // The objects are only the link's input; the module stands alone.
+    // The objects are only the link's input; the module stands alone. The
+    // cache entries they were linked from stay.
     let _ = std::fs::remove_dir_all(dir.join("obj"));
+    if let Some(c) = &cache
+        && let Some(max) = emit::compile::obj_cache_max().map_err(anyhow::Error::msg)?
+    {
+        let keep: std::collections::HashSet<PathBuf> = used.into_iter().collect();
+        match emit::compile::prune_obj_cache(&c.dir, max, &keep) {
+            Ok(p) if p.removed > 0 => eprintln!(
+                "object cache: removed {} objects ({:.1} MB), {:.1} MB kept",
+                p.removed,
+                p.freed as f64 / 1e6,
+                p.kept as f64 / 1e6
+            ),
+            Ok(_) => {}
+            Err(e) => eprintln!("object cache: not pruned: {e}"),
+        }
+    }
     std::fs::write(crate::stamp_path(&lib), fast_stamp(xbe_bytes)).with_context(|| format!("stamping {}", lib.display()))?;
-    eprintln!("build (fast tier): {:.1}s", total.elapsed().as_secs_f64());
+    eprintln!("build (fast tier): {:.1}s; {}", total.secs(), total.cost());
     Ok(lib)
+}
+
+/// The fast tier's code generator, for the shard object cache's keys
+/// (`clif::ObjCache::codegen`): what lowers an owner to an object
+/// (`CLIF_CODEGEN_SOURCE_HASH`, build.rs) and the module ABI.
+#[cfg(feature = "desktop-runtime")]
+fn fast_codegen_identity() -> String {
+    format!("clif codegen {} abi {}", env!("CLIF_CODEGEN_SOURCE_HASH"), runtime::cpu::ABI_VERSION)
 }
 
 /// The lock a background build of clang's module holds under `out`

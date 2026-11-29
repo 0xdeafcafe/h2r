@@ -14,8 +14,13 @@ export function liftedGameRequested(search: string): boolean {
   return new URLSearchParams(search).get("boot") === "lifted";
 }
 
-/** The page to the worker. */
-export type GameRequest = { op: "start"; disc: File; runtime: string; lifter: string; options: string };
+/** The page to the worker. `liftCache: false` lifts even when this browser kept the module (liftCache.ts). */
+export type GameRequest = { op: "start"; disc: File; runtime: string; lifter: string; options: string; liftCache?: boolean };
+
+/** `?nocache` on the page's address: lift again rather than take the module this browser kept. */
+export function liftCacheWanted(search: string): boolean {
+  return !new URLSearchParams(search).has("nocache");
+}
 
 /** The worker to the page: a log line, a step, or the end. */
 export type GameReply =

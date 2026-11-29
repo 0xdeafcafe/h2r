@@ -18,14 +18,21 @@ pub fn lift(xbe: &[u8]) -> Result<(Vec<u8>, String), String> {
     };
     let (out, r) = wasmgen::lift_xbe(xbe, &opts)?;
     let report = format!(
-        "functions={} lifted={} owners={} entries={} resumes={} stubbed={} bytes={}",
+        "functions={} lifted={} owners={} entries={} resumes={} stubbed={} bytes={} code={} registry={} largest={} peak_analyse={} peak_lift={} peak_plan={} peak_lower={}",
         r.functions,
         r.lifted,
         r.owners,
         out.registry.entries.len(),
         out.registry.resumes.len(),
         out.stubbed.len(),
-        out.bytes.len()
+        out.bytes.len(),
+        out.sizes.code,
+        out.sizes.registry,
+        out.sizes.largest_body,
+        r.analyze_peak_bytes,
+        r.lift_peak_bytes,
+        r.plan_peak_bytes,
+        r.lower_peak_bytes
     );
     Ok((out.bytes, report))
 }

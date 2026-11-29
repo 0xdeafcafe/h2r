@@ -579,6 +579,9 @@ pub fn architectures(selection: Option<&str>) -> Result<Vec<Arch>, Error> {
     }
 }
 
+/// How many of the slowest sources [`Build::slowest`] names.
+pub const SLOWEST: usize = 5;
+
 /// Result of building one architecture.
 #[derive(Debug, Clone)]
 pub struct Build {
@@ -596,6 +599,15 @@ pub struct Build {
     pub cold: usize,
     /// Wall time for compiling (not archiving).
     pub compile_secs: f64,
+    /// CPU seconds of the compiler processes, user plus system
+    /// ([`crate::usage`]).
+    pub compile_cpu_secs: f64,
+    /// The largest peak resident set of any compiler process this
+    /// process has waited for, in bytes.
+    pub compile_peak_bytes: u64,
+    /// The sources that took longest to compile, slowest first, with
+    /// their wall seconds: at most [`SLOWEST`].
+    pub slowest: Vec<(String, f64)>,
     /// Toolchain probes, source hashing and pin management.
     pub cache_secs: f64,
     /// Archive validation or creation.
@@ -1109,7 +1121,9 @@ pub fn build_tiered(
     let todo: Vec<_> = jobs_list.iter().filter(|j| j.3).collect();
     let next = AtomicUsize::new(0);
     let failures = Mutex::new(Vec::new());
+    let times: Mutex<Vec<(String, f64)>> = Mutex::new(Vec::new());
     let start = Instant::now();
+    let usage = crate::usage::Stage::start();
     // Largest first, so a big shard doesn't start last.
     let mut order: Vec<usize> = (0..todo.len()).collect();
     order.sort_by_key(|&i| std::cmp::Reverse(std::fs::metadata(&todo[i].0).map(|m| m.len()).unwrap_or(0)));
@@ -1130,6 +1144,7 @@ pub fn build_tiered(
                         }
                     };
                     // Not in the key: every tree maps to the same `.`.
+                    let t = Instant::now();
                     let out = Command::new(cc)
                         .args(flags)
                         .arg(&prefix_map)
@@ -1139,6 +1154,7 @@ pub fn build_tiered(
                         .arg("-o")
                         .arg(tmp.path())
                         .output();
+                    times.lock().unwrap().push((src.file_name().unwrap().to_string_lossy().into_owned(), t.elapsed().as_secs_f64()));
                     match out {
                         Ok(o) if o.status.success() => {
                             // Pin before publishing, so a pruner never sees
@@ -1159,6 +1175,10 @@ pub fn build_tiered(
         }
     });
     let compile_secs = start.elapsed().as_secs_f64();
+    let compile_cost = usage.cost();
+    let mut slowest = times.into_inner().unwrap();
+    slowest.sort_by(|a, b| b.1.total_cmp(&a.1));
+    slowest.truncate(SLOWEST);
     let failures = failures.into_inner().unwrap();
     if !failures.is_empty() {
         return Err(Error(format!("{} files failed to compile:\n{}", failures.len(), failures.join("\n"))));
@@ -1191,6 +1211,9 @@ pub fn build_tiered(
         objects,
         cache_objects,
         compile_secs,
+        compile_cpu_secs: compile_cost.child_cpu_secs,
+        compile_peak_bytes: compile_cost.child_peak_bytes,
+        slowest,
         cache_secs,
         archive_secs: archive_start.elapsed().as_secs_f64(),
         object_bytes,

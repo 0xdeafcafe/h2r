@@ -88,6 +88,7 @@ build and run (`crates/recompiler/emit/src/compile.rs`,
 | `H2_PERF`, `H2_COLD_STATS` | generated-code counters for profiling |
 | `H2_PGO_OUT` | Path for the raw profile from an instrumented clang module (`crates/recompiler/emit/src/compile/pgo.rs`). |
 | `H2_CLIF_VERIFY`, `H2_TRACE` | Cranelift verifier; analysis diagnostics |
+| `H2_CLIF_CACHE` | The fast tier's shard object cache, in `H2_OBJ_CACHE` or `<out>/obj`: on by default, `off` compiles every shard ([fast tier](../lifter/cranelift-tier.md#the-object-cache)). |
 
 ## Tools
 
@@ -393,7 +394,7 @@ The family rows in the tables here cover these names.
 | `H2_BOOT_*` | The headless boot names: `H2_BOOT_GFX`, `_GFX_EVERY`, `_GFX_BETWEEN`, `_GFX_SIZE`, `_GFX_SHADOWS` (also write the first N frames that sample shadows), `_GFX_LIGHTING_AB` (draw a retail and an E3 view of one run), `H2_BOOT_CAPTURE`, `_CAPTURE_FRAME`, `_CAPTURE_SNAP`, `_CAPTURE_SKIP`, `_CAPTURE_LITE`, `_CAPTURE_TEX`, `H2_BOOT_DRAWLOG`, `_DRAWLOG_FRAMES`, `_DRAWLOG_VERTS`, `H2_BOOT_INPUT`, `_INPUT_FILE` ([BOOT.md](BOOT.md)). |
 | `H2_PROFILE*`, `H2_TIMELINE*`, `H2_FRAME_STATS*`, `H2_SAMPLE_*` | `H2_PROFILE` (output directory), `_HZ`, `_TOP`, `_CPU`; `H2_TIMELINE` (output file), `_CATS`; `H2_FRAME_STATS`, `_CSV`, `_FROM`; `H2_SAMPLE_DIR`, `H2_SAMPLE_SECONDS` ([profiling.md](../perf/profiling.md)). |
 | `H2_PAD_*`, `H2_STEAM_*`, `H2_TOUCH_*`, `H2_VOICE_*` | Setting env names defined in `crates/extensions/game/src/setting_defs.rs`; `H2_PAD_SPEAKER*` and `H2_PAD_MUTE` are in [playstation-audio.md](../audio/playstation-audio.md), `H2_PAD_CHECKPOINT` is a test input. |
-| `H2_OBJ_CACHE*` | `H2_OBJ_CACHE` (the shared clang object directory) and `H2_OBJ_CACHE_MAX` (its size cap). |
+| `H2_OBJ_CACHE*` | `H2_OBJ_CACHE` (the object directory clang's objects and the fast tier's shard objects share) and `H2_OBJ_CACHE_MAX` (its size cap). |
 
 ## Waiting for a measurement
 

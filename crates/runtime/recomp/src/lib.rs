@@ -22,7 +22,7 @@ pub mod x87;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 #[cfg(feature = "desktop-runtime")]
-use std::time::Instant;
+use emit::usage::Stage;
 
 use anyhow::{Context, Result, bail};
 
@@ -318,20 +318,22 @@ fn build_selected(
     arch: emit::compile::Arch,
     coverage: Option<&host_coverage::Coverage>,
 ) -> Result<PathBuf> {
-    let total = Instant::now();
+    let total = Stage::start();
     let x = xbe::Xbe::parse(xbe_bytes)?;
     let lib = out.join(arch.module_file_name());
     // A failed build must not leave an old stamp vouching for a new dylib.
     let _ = std::fs::remove_file(stamp_path(&lib));
-    let t = Instant::now();
+    let t = Stage::start();
     let (a, cached) = analyze_cached(&x, analysis_cache(xbe_bytes).as_deref())?;
     eprintln!(
-        "analyze: {:.1}s, {} functions{}",
-        t.elapsed().as_secs_f64(),
+        "analyze: {:.1}s, {} functions in {} discovery rounds{}; {}",
+        t.secs(),
         a.functions.len(),
-        if cached { " (cached)" } else { "" }
+        a.rounds,
+        if cached { " (cached)" } else { "" },
+        t.cost()
     );
-    let t = Instant::now();
+    let t = Stage::start();
     let prune = prune::plan(&x, &a)?;
     let lifter = lift::Lifter::new(&a, &x)?;
     let entries = emit::lifted_entries(&a, prune.as_ref().map(|p| &p.keep));
@@ -345,24 +347,22 @@ fn build_selected(
         }
     }
     eprintln!(
-        "lift: {:.1}s, {} lifted, {} not lifted{}",
-        t.elapsed().as_secs_f64(),
+        "lift: {:.1}s, {} lifted, {} not lifted{}; {}",
+        t.secs(),
         funcs.len(),
         unlifted.len(),
         if unlifted.is_empty() {
             String::new()
         } else {
             format!(" (first: {:x?})", &unlifted[..unlifted.len().min(8)])
-        }
+        },
+        t.cost()
     );
-    let t = Instant::now();
+    let t = Stage::start();
     let owners = emit::plan(funcs);
-    eprintln!(
-        "plan: {:.1}s (IR passes and owner shapes)",
-        t.elapsed().as_secs_f64()
-    );
+    eprintln!("plan: {:.1}s (IR passes and owner shapes); {}", t.secs(), t.cost());
     let src = out.join("src");
-    let t = Instant::now();
+    let t = Stage::start();
     let table = prune.as_ref().map(|p| p.table(&x, &a, &owners));
     if let (Some(p), Some(table)) = (&prune, &table) {
         eprintln!("{}", p.summary(table));
@@ -384,22 +384,24 @@ fn build_selected(
         emit::write_module_with_hot(&owners, &src, codegen, hot.as_ref())?
     };
     eprintln!(
-        "emit: {:.1}s, {} owners ({} cut into parts), {} files ({} rewritten), {:.1} MB of C, {} entries, {} resumes",
-        t.elapsed().as_secs_f64(),
+        "emit: {:.1}s, {} owners ({} cut into parts), {} files ({} rewritten), {:.1} MB of C, {} entries, {} resumes; {}",
+        t.secs(),
         w.owners,
         w.split,
         w.files.len(),
         w.written,
         w.bytes as f64 / 1e6,
         w.entries,
-        w.resumes
+        w.resumes,
+        t.cost()
     );
     drop(owners);
     emit::pruned::write_c(&src, table.as_ref())?;
     install_abi_header(&src)?;
+    let t = Stage::start();
     let b = emit::compile::build(&src, out, arch, jobs).map_err(anyhow::Error::msg)?;
     eprintln!(
-        "clang ({}): {} compiled, {} reused{}, {:.1}s keying (dependency scans, hashing, pins), {:.1}s compiling, {:.1}s archive, {:.1} MB of objects",
+        "clang ({}): {} compiled, {} reused{}, {:.1}s keying (dependency scans, hashing, pins), {:.1}s compiling, {:.1}s archive, {:.1} MB of objects; {}",
         arch.name(),
         b.compiled,
         b.reused,
@@ -411,9 +413,20 @@ fn build_selected(
         b.cache_secs,
         b.compile_secs,
         b.archive_secs,
-        b.object_bytes as f64 / 1e6
+        b.object_bytes as f64 / 1e6,
+        t.cost()
     );
-    let t = Instant::now();
+    if b.compiled > 0 {
+        eprintln!(
+            "clang ({}): {:.1}s cpu in {} compiles (largest compiler peak {:.2} GB); slowest: {}",
+            arch.name(),
+            b.compile_cpu_secs,
+            b.compiled,
+            b.compile_peak_bytes as f64 / 1e9,
+            b.slowest.iter().map(|(f, s)| format!("{f} {s:.1}s")).collect::<Vec<_>>().join(", ")
+        );
+    }
+    let t = Stage::start();
     emit::compile::host_dylib(
         &b,
         &src,
@@ -425,9 +438,10 @@ fn build_selected(
     )
     .map_err(anyhow::Error::msg)?;
     eprintln!(
-        "link: {:.1}s -> {}",
-        t.elapsed().as_secs_f64(),
-        lib.display()
+        "link: {:.1}s -> {}; {}",
+        t.secs(),
+        lib.display(),
+        t.cost()
     );
     let stamp = match coverage {
         Some(coverage) => slim_stamp(xbe_bytes, arch, coverage),
@@ -435,7 +449,7 @@ fn build_selected(
     };
     std::fs::write(stamp_path(&lib), stamp)
         .with_context(|| format!("stamping {}", lib.display()))?;
-    eprintln!("build: {:.1}s", total.elapsed().as_secs_f64());
+    eprintln!("build: {:.1}s; {}", total.secs(), total.cost());
     Ok(lib)
 }
 
