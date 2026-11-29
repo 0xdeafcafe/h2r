@@ -47,6 +47,13 @@ struct Host {
     actor_team: i16,
     /// Seats the vehicle definition marks.
     primary: Vec<i16>,
+    def_flags: u32,
+    time: u32,
+    weapon_lines: IdleLines,
+    globals_lines: IdleLines,
+    gate_yes: bool,
+    ready: bool,
+    pick: u16,
 }
 
 impl UnitHost for Host {
@@ -121,6 +128,49 @@ impl UnitHost for Host {
     }
     fn dialogue_step(&self) -> (f32, f32) {
         (-0.5, 0.25)
+    }
+    fn game_time(&self) -> u32 {
+        self.time
+    }
+    fn unit_def_flags(&self, _: Datum) -> u32 {
+        self.def_flags
+    }
+    fn weapon_idle_lines(&self, _: Datum) -> IdleLines {
+        self.weapon_lines
+    }
+    fn globals_idle_lines(&self) -> IdleLines {
+        self.globals_lines
+    }
+    async fn unit_113da0(&mut self, _: Datum) -> bool {
+        self.log.push("113da0".into());
+        self.gate_yes
+    }
+    async fn unit_113d20(&mut self, _: Datum) {
+        self.log.push("113d20".into());
+    }
+    async fn unit_113df0(&mut self, _: Datum) -> bool {
+        self.log.push("113df0".into());
+        self.gate_yes
+    }
+    async fn unit_113d60(&mut self, _: Datum) {
+        self.log.push("113d60".into());
+    }
+    async fn weapon_ready(&mut self, _: Datum) -> bool {
+        self.log.push("ready".into());
+        self.ready
+    }
+    async fn grenade_pick(&mut self, _: Datum, want: i8) -> u16 {
+        self.log.push(format!("pick({want})"));
+        self.pick
+    }
+    async fn idle_pose_start(&mut self, _: Datum, line: u32, fraction: f32) {
+        self.log.push(format!("idle_pose({line:x},{fraction})"));
+    }
+    async fn weapon_flags(&mut self, weapon: Datum, flags: u16, value: f32) {
+        self.log.push(format!("weapon_flags({:x},{flags:x},{value})", weapon.raw()));
+    }
+    async fn unit_finish(&mut self, _: Datum) {
+        self.log.push("finish".into());
     }
     async fn injury(&mut self, _: Datum, word: u16, amount: u32, source: Datum) {
         self.log.push(format!("injury({word},{amount:x},{:x})", source.raw()));
@@ -430,7 +480,11 @@ fn the_update_calls_every_callee_in_order_and_ors_the_first_five() {
     let mut h = Host { untyped_yes: Some(Untyped::Movement), ..Default::default() };
     let u = h.add(0);
     assert!(block_on(update(&mut h, u)));
-    assert_eq!(h.log, ["Control", "State", "Movement", "control_begin", "control_frame"]);
+    let at = |h: &Host, what: &str| h.log.iter().position(|l| l == what).unwrap_or_else(|| panic!("{what} not called"));
+    assert_eq!(h.log[0], "Control");
+    assert!(at(&h, "finish") < at(&h, "Movement"), "the state update runs between control and movement");
+    assert!(at(&h, "Movement") < at(&h, "control_begin"));
+    assert_eq!(h.log.last().unwrap(), "control_frame");
     let mut h = Host::default();
     let u = h.add(0);
     h.rec(u).set_unit_field(UnitPart::DELAY_TICKS, 1);
@@ -765,4 +819,111 @@ fn a_dead_unit_with_a_body_kind_or_a_failed_test_has_no_response() {
     block_on(refresh(&mut h, u));
     assert_eq!(h.log, ["alive", "control_frame"]);
     assert_ne!(h.rec(u).unit_field(UnitPart::CONTROL_RESPONSE), [0.0; 3]);
+}
+
+/// A unit whose weapon states stay as they are (the damage gate), so a
+/// test of the timers sees only them.
+fn kept_unit(h: &mut Host) -> Datum {
+    let u = h.add(0);
+    h.rec(u).set_field(ObjectCore::DAMAGE_FLAGS, 4);
+    u
+}
+
+#[test]
+fn state_counts_its_timers_and_sets_two_states_when_the_first_runs_out() {
+    let mut h = Host::default();
+    let u = kept_unit(&mut h);
+    let r = h.rec(u);
+    r.set_unit_field(UnitPart::TIMER_A, 1);
+    r.set_unit_field(UnitPart::TIMER_B, 2);
+    assert!(block_on(state(&mut h, u)));
+    assert_eq!(h.log, ["state_set(13)", "state_set(9)", "finish"]);
+    assert_eq!(h.rec(u).unit_field(UnitPart::TIMER_A), 0);
+    assert_eq!(h.rec(u).unit_field(UnitPart::TIMER_B), 1);
+    h.log.clear();
+    assert!(block_on(state(&mut h, u)), "a running timer counts");
+    assert_eq!(h.rec(u).unit_field(UnitPart::TIMER_B), 0);
+    assert!(!block_on(state(&mut h, u)), "nothing left to count");
+}
+
+#[test]
+fn state_runs_the_gate_the_flags_pick() {
+    let mut h = Host::default();
+    let u = kept_unit(&mut h);
+    h.rec(u).set_unit_field(UnitPart::FLAGS, 2);
+    assert!(block_on(state(&mut h, u)));
+    assert_eq!(h.log, ["113da0", "113d20", "finish"]);
+    h.log.clear();
+    h.rec(u).set_unit_field(UnitPart::CONTROL_FLAGS, 1 << 27);
+    h.gate_yes = true;
+    assert!(!block_on(state(&mut h, u)), "the gate answered yes: no step");
+    assert_eq!(h.log, ["113df0", "finish"]);
+}
+
+#[test]
+fn state_tells_each_held_weapon_its_flags() {
+    let mut h = Host { ready: true, ..Default::default() };
+    let u = kept_unit(&mut h);
+    let r = h.rec(u);
+    r.set_unit_field(UnitPart::WEAPON_INDEX, 1);
+    r.set_unit_field(UnitPart::WEAPONS, [Datum::NONE, Datum(0x42), Datum::NONE, Datum::NONE]);
+    r.set_unit_field(UnitPart::CONTROL_FLAGS, (1 << 17) | (1 << 29));
+    r.set_unit_field(UnitPart::WEAPON_VALUE, [2.5, 0.0]);
+    r.set_unit_field(UnitPart::RECORD_OFFSET, 0x300);
+    block_on(state(&mut h, u));
+    // Bit 17 is the second flag, bit 29 the ninth, the weapon is ready
+    // (0x20) and the pose is not none (0x40).
+    assert_eq!(h.log, ["ready", "weapon_flags(42,164,2.5)", "finish"]);
+    // A count above 0 holds the weapon back, but the record word's bit 8
+    // (the first hand) readies it again.
+    h.log.clear();
+    h.rec(u).set_unit_field(UnitPart::WEAPON_COUNT, 1);
+    h.ready = false;
+    h.rec(u).body[0x304..0x308].copy_from_slice(&0x100u32.to_le_bytes());
+    block_on(state(&mut h, u));
+    assert_eq!(h.log, ["ready", "weapon_flags(42,164,2.5)", "finish"]);
+}
+
+#[test]
+fn state_follows_the_idle_pose_and_names_its_line() {
+    let mut h = Host {
+        def_flags: 1 << 11,
+        globals_lines: IdleLines { count: 5, begin: 0x11, end: 0x22 },
+        ..Default::default()
+    };
+    let u = h.add(0);
+    let r = h.rec(u);
+    r.set_unit_field(UnitPart::HELD_LAST, [-1, -1]);
+    r.set_unit_field(UnitPart::IDLE_POSE, -1);
+    r.set_unit_field(UnitPart::IDLE_POSE_WANT, 3);
+    r.set_unit_field(UnitPart::RECORD_OFFSET, 0x300);
+    r.set_unit_field(UnitPart::IDLE_PHASE, 7.0);
+    assert!(!block_on(state(&mut h, u)));
+    assert_eq!(
+        h.log,
+        ["state(22)", "state(8)", "state(18)", "state(0)", "state(1)", "state(10)", "state(11)", "idle_pose(11,0.75)"]
+    );
+    assert_eq!(h.rec(u).unit_field(UnitPart::IDLE_POSE), 3);
+    // Not idle: the pose goes back to none, the phase to zero, and the
+    // end line starts.
+    h.log.clear();
+    h.state_yes = Some(0);
+    block_on(state(&mut h, u));
+    assert_eq!(h.rec(u).unit_field(UnitPart::IDLE_POSE), -1);
+    assert_eq!(h.rec(u).unit_field(UnitPart::IDLE_PHASE), 0.0);
+    assert_eq!(h.log.last().unwrap(), "idle_pose(22,1)");
+}
+
+#[test]
+fn state_stamps_the_held_slot_and_sets_the_state_of_a_changed_hand() {
+    let mut h = Host { time: 99, ..Default::default() };
+    let u = h.add(0);
+    let r = h.rec(u);
+    r.set_unit_field(UnitPart::WEAPON_INDEX, 2);
+    r.set_unit_field(UnitPart::HELD_LAST, [2, 0]);
+    r.set_unit_field(UnitPart::RECORD_OFFSET, 0x300);
+    block_on(state(&mut h, u));
+    assert_eq!(h.rec(u).unit_field(UnitPart::WEAPON_STAMPS), [0, 0, 99, 0]);
+    // The left hand has no weapon (-1) against slot 0 last time: state 0x12.
+    assert_eq!(h.log.iter().filter(|l| l.starts_with("state_set")).collect::<Vec<_>>(), ["state_set(12)"]);
 }

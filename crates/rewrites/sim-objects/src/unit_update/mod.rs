@@ -16,6 +16,7 @@
 //! | `114c60` | [`dialogue`] | [`dialogue`] |
 //! | `c50a0` | [`light`] | [`light`] |
 //! | `c5eb0`, `ce0c0` | [`seats`], [`refresh`] | [`seats`] |
+//! | `c58f0` | [`state`] | [`state`] |
 //!
 //! A system reaches everything outside the object table through a
 //! [`UnitHost`]: the stores the table does not hold (the players' team, the
@@ -27,7 +28,7 @@
 //! and imports what it wrote, so a system re-reads a record after each
 //! callout and never holds one across it.
 //!
-//! The bodies of `c6b30` that are still register-level (`c49b0`, `c58f0`,
+//! The bodies of `c6b30` that are still register-level (`c49b0`,
 //! `c60c0`) are the host's [`Untyped`] callees,
 //! K1's open part; the host answers each by the guest function until
 //! its slice types it, and a callee a host does not know panics by name.
@@ -42,6 +43,7 @@ pub mod dialogue;
 pub mod idle;
 pub mod light;
 pub mod seats;
+pub mod state;
 pub mod team;
 pub mod timers;
 
@@ -53,17 +55,25 @@ pub use dialogue::dialogue;
 pub use idle::idle;
 pub use light::light;
 pub use seats::{ControlFrame, refresh, seats};
+pub use state::state;
 pub use team::{SeatWalk, team};
 pub use timers::timers;
 
 /// The unit update's callees that are not typed yet, each `(unit)` and
-/// answering `al`: `c49b0` the control update, `c58f0` the state update,
-/// and `c60c0` the movement.
+/// answering `al`: `c49b0` the control update and `c60c0` the movement.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Untyped {
     Control,
-    State,
     Movement,
+}
+
+/// An idle pose's lines: how many poses there are, the line a pose starts
+/// and the line the pose ends with (all-ones for none).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct IdleLines {
+    pub count: i32,
+    pub begin: u32,
+    pub end: u32,
 }
 
 /// What the unit systems need beyond the object table: reads of stores the
@@ -126,7 +136,39 @@ pub trait UnitHost {
     /// immediate at `c6919`).
     fn camo_event_flags(&self) -> u32;
 
+    /// The game time's tick count (`[[0x510c54] + 8]`).
+    fn game_time(&self) -> u32;
+    /// The unit definition's flags word (`+0xbc`).
+    fn unit_def_flags(&self, def: Datum) -> u32;
+    /// The idle pose lines of a weapon definition (the count a signed
+    /// word at `+0x1fe`, the lines at `+0x270` and `+0x278`).
+    fn weapon_idle_lines(&self, def: Datum) -> IdleLines;
+    /// The idle pose lines of the globals (the block `+0x134` of the
+    /// globals tag: the count at `+0xb8`, the lines at `+0xc8`, `+0xd0`).
+    fn globals_idle_lines(&self) -> IdleLines;
+
     // Callouts: guest functions.
+    /// `113da0(unit) -> al`.
+    async fn unit_113da0(&mut self, unit: Datum) -> bool;
+    /// `113d20(unit, 0.5)`, the half the image's immediate at `c59e2`.
+    async fn unit_113d20(&mut self, unit: Datum);
+    /// `113df0(unit) -> al`.
+    async fn unit_113df0(&mut self, unit: Datum) -> bool;
+    /// `113d60(unit, 0.5)`, the half the image's immediate at `c59fb`.
+    async fn unit_113d60(&mut self, unit: Datum);
+    /// `110ab0(unit) -> al`: whether the unit's weapons are held back.
+    async fn weapon_ready(&mut self, unit: Datum) -> bool;
+    /// `cbec0(unit, want, 0) -> ax`: the grenade slot to take, all ones
+    /// for none.
+    async fn grenade_pick(&mut self, unit: Datum, want: i8) -> u16;
+    /// `189210(name, unit, {none, line, fraction, 0})`: starts the idle
+    /// pose's line; `name` is the image's immediate at `c5c04`.
+    async fn idle_pose_start(&mut self, unit: Datum, line: u32, fraction: f32);
+    /// `100430(weapon, flags, value)`; the guest reads the flags as a
+    /// word and its upper half is the stack's leftover.
+    async fn weapon_flags(&mut self, weapon: Datum, flags: u16, value: f32);
+    /// `d1540(unit)`: the state update's last call.
+    async fn unit_finish(&mut self, unit: Datum);
     /// `1c9c80(victim: unit, word, amount, 0, 1)`, with `edx` the source:
     /// the deferred injury notice.
     async fn injury(&mut self, unit: Datum, word: u16, amount: u32, source: Datum);
@@ -200,6 +242,18 @@ pub(crate) fn rec_mut<'a>(t: &'a mut ObjectTable, who: &str, unit: u32) -> &'a m
         .unwrap_or_else(|| panic!("unit_update::{who}: slot of {unit:08x} has no record"))
 }
 
+/// The weapon word of slot `slot` of a unit: retail indexes the four
+/// words by the signed byte whatever its value, so a slot outside them
+/// reads the words around; one outside the body is a named panic.
+pub(crate) fn weapon_in(r: &ObjectRecord, who: &str, unit: Datum, slot: i8) -> Datum {
+    let at = (crate::unit_part::BODY_OFFSET + crate::unit_part::UnitPart::WEAPONS.offset as usize) as i64
+        + i64::from(slot) * 4;
+    let word = usize::try_from(at).ok().and_then(|a| r.body.get(a..a + 4)).unwrap_or_else(|| {
+        panic!("unit_update::{who}: weapon slot {slot} of {unit:?} at body{at:+#x} is outside the body")
+    });
+    Datum(u32::from_le_bytes(word.try_into().expect("four bytes")))
+}
+
 /// `c6b30 (unit) -> al`: the unit's update. Every callee runs, whatever an
 /// earlier one answered; the answer is the OR of the first five (control,
 /// state, movement, powered seats, timers): whether the unit did something
@@ -207,7 +261,7 @@ pub(crate) fn rec_mut<'a>(t: &'a mut ObjectTable, who: &str, unit: u32) -> &'a m
 /// light answer nothing.
 pub async fn update<H: UnitHost>(h: &mut H, unit: Datum) -> bool {
     let mut did = h.untyped(Untyped::Control, unit).await;
-    did |= h.untyped(Untyped::State, unit).await;
+    did |= state(h, unit).await;
     did |= h.untyped(Untyped::Movement, unit).await;
     did |= seats(h, unit).await;
     did |= timers(h, unit).await;

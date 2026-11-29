@@ -33,10 +33,13 @@ guest_layout::record! {
         team @ 0x00c: i16,
         /// The controlling player, none for AI or an unattended unit.
         player @ 0x010: Datum,
-        /// The control flags' byte. Bit 2: the light toggle (or the
+        /// The control flags (the word; the light toggle is in its low
+        /// byte). Bits 16 to 20 and 30 are the first held weapon's request,
+        /// 21 to 25 and 31 the second's, 29 both; bit 27 picks the sprint
+        /// gate (`113df0`), 28 sets states 0 and 10. Bit 2: the light toggle (or the
         /// camouflage toggle for a unit with the player's flag or the Envy
         /// skull).
-        control_flags @ 0x01c: u8,
+        control_flags @ 0x01c: u32,
         desired_facing @ 0x024: [f32; 3],
         desired_aim @ 0x030: [f32; 3],
         aim @ 0x03c: [f32; 3],
@@ -44,8 +47,18 @@ guest_layout::record! {
         look @ 0x060: [f32; 3],
         /// Forward, left and up throttle.
         throttle @ 0x084: [f32; 3],
+        /// The value `100430` gets for the first and the second held
+        /// weapon (`c58f0`).
+        weapon_value @ 0x094: [f32; 2],
+        /// A count; while above 0 the held weapons are not ready (`c58f0`).
+        weapon_count @ 0x0c0: i32,
         /// Ticks until the delayed effect (`cffc0`) runs; counts down.
         delay_ticks @ 0x0c8: u8,
+        /// Counts down; running out sets states 0x13 and 9 (`c58f0`).
+        timer_a @ 0x0c9: u8,
+        /// Count down to 0 (`c58f0`).
+        timer_b @ 0x0ce: u8,
+        timer_c @ 0x0cf: u8,
         /// The seat in the vehicle it rides, -1 none.
         seat @ 0x0d0: i16,
         /// The dialogue's drift, moved toward zero each tick by a clamped
@@ -55,19 +68,31 @@ guest_layout::record! {
         weapon_index @ 0x0e6: i8,
         /// The left-hand weapon's slot when dual wielding, -1 none.
         left_weapon_index @ 0x0e7: i8,
+        /// The weapon slots as of the last state update (`c58f0` compares
+        /// them with `weapon_index` and `left_weapon_index`).
+        held_last @ 0x0ea: [i8; 2],
         weapons @ 0x0ec: [Datum; 4],
+        /// Per slot, the game time the slot was last held.
+        weapon_stamps @ 0x0fc: [u32; 4],
         grenade_index @ 0x110: i8,
+        /// The grenade slot wanted, -1 none.
+        grenade_want @ 0x111: i8,
         grenade_counts @ 0x112: [i8; 2],
         /// The driver's seat's occupant, none when empty.
         driver @ 0x11c: Datum,
         /// The gunner's seat's occupant, none when empty.
         gunner @ 0x120: Datum,
+        /// The idle pose, -1 none, and the one wanted.
+        idle_pose @ 0x114: i8,
+        idle_pose_want @ 0x115: i8,
         /// How far each powered seat's power has risen, 0 to 1.
         seat_power @ 0x130: [f32; 2],
         /// The flashlight level, 0 off to 1 on.
         light_level @ 0x138: f32,
         /// Seconds the flashlight stays on (counts down).
         light_timer @ 0x13c: f32,
+        /// Zeroed when the idle pose ends (`c58f0`).
+        idle_phase @ 0x140: f32,
         /// Where the control frame put the unit at the last refresh
         /// (`ce0c0`), and its velocity then: the refresh differences them.
         control_position @ 0x144: [f32; 3],

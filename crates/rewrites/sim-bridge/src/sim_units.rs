@@ -16,7 +16,7 @@
 //!
 //! | Callee | In | Out |
 //! |---|---|---|
-//! | `c49b0`, `c58f0`, `c60c0` | stack: unit | `al` did something |
+//! | `c49b0`, `c60c0` | stack: unit | `al` did something |
 //! | `1c9c80` | `eax` unit, `edx` source, stack: word, amount, 0, 1 | |
 //! | `cffc0` | `edi` unit | |
 //! | `e6fe0` | `eax` unit, `ecx` state | `al` |
@@ -34,6 +34,13 @@
 //! | `e68c0` | `ecx` state, stack: unit | |
 //! | `e4050` | `eax` unit | `al` |
 //! | `d1080` | `eax` unit, stack: `&frame`, `&gains` | `al`; the frame |
+//! | `113da0`, `113df0` | `eax` unit | `al` |
+//! | `113d20`, `113d60` | `eax` unit, stack: the half | |
+//! | `110ab0` | stack: unit | `al` |
+//! | `cbec0` | `eax` unit, `cx` the slot, `ebx` 0 | `ax` |
+//! | `189210` | `eax` the image's immediate, `esi` unit, `edi` `&{none, line, fraction, 0}` | |
+//! | `100430` | stack: weapon, flags, value | |
+//! | `d1540` | stack: unit | |
 //! | `138880` | none | `al` |
 //!
 //! The lifted C is `/Volumes/Builds/h2recomp/image/src/shard_*.c`.
@@ -41,7 +48,7 @@
 use guest_layout::entry::{Cx, EntryFuture, EntryResult, GuestCall, Ret};
 use guest_layout::{Datum, points};
 use hooks::Builder;
-use sim_objects::unit_update::{self, ControlFrame, Untyped, UnitHost};
+use sim_objects::unit_update::{self, ControlFrame, IdleLines, Untyped, UnitHost};
 use sim_objects::{ObjectRecord, ObjectTable};
 
 use crate::callouts::{Scratch, call};
@@ -55,7 +62,6 @@ pub const LABEL: &str = "units: typed";
 pub const REPLACED: [&points::Point; 1] = [&points::UNIT_UPDATE];
 
 const CONTROL: u32 = points::UNIT_UPDATE_CONTROL.base;
-const STATE: u32 = points::UNIT_UPDATE_STATE.base;
 const MOVEMENT: u32 = points::UNIT_MOVEMENT.base;
 const INJURY: u32 = 0x001c_9c80;
 const DELAY_ENDED: u32 = 0x000c_ffc0;
@@ -75,12 +81,27 @@ const STATE_SET: u32 = 0x000e_68c0;
 const ALIVE_TEST: u32 = 0x000e_4050;
 const CONTROL_FRAME: u32 = 0x000d_1080;
 const VIEW_TEST: u32 = 0x0013_8880;
+const F113DA0: u32 = 0x0011_3da0;
+const F113D20: u32 = 0x0011_3d20;
+const F113DF0: u32 = 0x0011_3df0;
+const F113D60: u32 = 0x0011_3d60;
+const WEAPON_READY: u32 = 0x0011_0ab0;
+const GRENADE_PICK: u32 = 0x000c_bec0;
+const IDLE_START: u32 = 0x0018_9210;
+const WEAPON_FLAGS: u32 = 0x0010_0430;
+const FINISH: u32 = 0x000d_1540;
+/// The `imm32`s of the half the two `113d..` steps get (`c59e1`, `c59fa`)
+/// and of the idle line's name (`c5c03`).
+const HALF_A: u32 = 0x000c_59e2;
+const HALF_B: u32 = 0x000c_59fb;
+const IDLE_NAME: u32 = 0x000c_5c04;
 
 /// The globals and constants the kernel reads.
 const TIME: u32 = points::GAME_TIME.base;
 const GAME: u32 = points::GAME_GLOBALS.base;
 const PLAYERS: u32 = points::PLAYERS.base;
 const ACTORS: u32 = points::ACTORS.base;
+const GLOBALS_TAG: u32 = points::GLOBALS_TAG.base;
 const TAGS: u32 = points::TAG_ENTRIES.base;
 /// The skull bytes: Envy at `+0`, Assassins at `+2`.
 const SKULLS: u32 = points::SKULLS.base;
@@ -271,6 +292,28 @@ impl UnitHost for UnitCalls {
     fn game_phase(&self) -> u8 {
         self.u8_at(self.u32_at(GAME).wrapping_add(0xc))
     }
+    fn game_time(&self) -> u32 {
+        self.u32_at(self.u32_at(TIME).wrapping_add(8))
+    }
+    fn unit_def_flags(&self, def: Datum) -> u32 {
+        self.u32_at(self.tag_data(def).wrapping_add(0xbc))
+    }
+    fn weapon_idle_lines(&self, def: Datum) -> IdleLines {
+        let data = self.tag_data(def);
+        IdleLines {
+            count: i32::from(self.u16_at(data.wrapping_add(0x1fe)) as i16),
+            begin: self.u32_at(data.wrapping_add(0x270)),
+            end: self.u32_at(data.wrapping_add(0x278)),
+        }
+    }
+    fn globals_idle_lines(&self) -> IdleLines {
+        let block = self.u32_at(self.u32_at(GLOBALS_TAG).wrapping_add(0x134));
+        IdleLines {
+            count: self.u32_at(block.wrapping_add(0xb8)) as i32,
+            begin: self.u32_at(block.wrapping_add(0xc8)),
+            end: self.u32_at(block.wrapping_add(0xd0)),
+        }
+    }
     fn blend_weights(&self, reset: bool) -> (f32, f32) {
         let (a, b) = if reset { BLEND_RESET } else { BLEND };
         (self.f32_at(a), self.f32_at(b))
@@ -368,10 +411,50 @@ impl UnitHost for UnitCalls {
     async fn view_test(&mut self, _: Datum) -> bool {
         self.callout("unit view test 138880", GuestCall::new(VIEW_TEST)).await.eax as u8 != 0
     }
+    async fn unit_113da0(&mut self, unit: Datum) -> bool {
+        self.callout("unit 113da0", GuestCall::new(F113DA0).eax(unit.raw())).await.eax as u8 != 0
+    }
+    async fn unit_113d20(&mut self, unit: Datum) {
+        let half = self.u32_at(HALF_A);
+        self.callout("unit 113d20", GuestCall::new(F113D20).eax(unit.raw()).args([half])).await;
+    }
+    async fn unit_113df0(&mut self, unit: Datum) -> bool {
+        self.callout("unit 113df0", GuestCall::new(F113DF0).eax(unit.raw())).await.eax as u8 != 0
+    }
+    async fn unit_113d60(&mut self, unit: Datum) {
+        let half = self.u32_at(HALF_B);
+        self.callout("unit 113d60", GuestCall::new(F113D60).eax(unit.raw()).args([half])).await;
+    }
+    async fn weapon_ready(&mut self, unit: Datum) -> bool {
+        self.callout("unit weapon ready 110ab0", GuestCall::new(WEAPON_READY).args([unit.raw()])).await.eax as u8 != 0
+    }
+    async fn grenade_pick(&mut self, unit: Datum, want: i8) -> u16 {
+        let g = GuestCall::new(GRENADE_PICK).eax(unit.raw()).ecx(i16::from(want) as u16 as u32).ebx(0);
+        self.callout("unit grenade pick cbec0", g).await.eax as u16
+    }
+    async fn idle_pose_start(&mut self, unit: Datum, line: u32, fraction: f32) {
+        let name = self.u32_at(IDLE_NAME);
+        let s = Scratch::new(&self.cx, 16);
+        self.cx
+            .write(|m| {
+                let words: Vec<u8> =
+                    [u32::MAX, line, fraction.to_bits(), 0].iter().flat_map(|w| w.to_le_bytes()).collect();
+                m.write(s.at(0), &words)
+            })
+            .unwrap_or_else(|e| panic!("units: the idle record does not write: {e:?}"));
+        let g = s.below(GuestCall::new(IDLE_START).eax(name).esi(unit.raw()).edi(s.at(0)));
+        self.callout("unit idle pose 189210", g).await;
+    }
+    async fn weapon_flags(&mut self, weapon: Datum, flags: u16, value: f32) {
+        let g = GuestCall::new(WEAPON_FLAGS).args([weapon.raw(), u32::from(flags), value.to_bits()]);
+        self.callout("weapon flags 100430", g).await;
+    }
+    async fn unit_finish(&mut self, unit: Datum) {
+        self.callout("unit finish d1540", GuestCall::new(FINISH).args([unit.raw()])).await;
+    }
     async fn untyped(&mut self, callee: Untyped, unit: Datum) -> bool {
         let (what, target) = match callee {
             Untyped::Control => ("unit control update c49b0", CONTROL),
-            Untyped::State => ("unit state update c58f0", STATE),
             Untyped::Movement => ("unit movement c60c0", MOVEMENT),
         };
         self.callout(what, GuestCall::new(target).args([unit.raw()])).await.eax as u8 != 0
