@@ -841,26 +841,13 @@ impl Host for Glue {
     ) -> Result<(), ObjectWalk> {
         self.draw_run(mem, view, slot, first, run, display_lod, consume, false)
     }
-
-    fn draw_before(
-        &self, mem: &mut dyn GuestMemory, view: Option<(&FrameScene, &View)>, slot: ViewSlot, first: usize,
-        run: &[Entry], display_lod: Option<render_bridge::native_scene_lists::LodDetail>,
-        consume: &mut dyn FnMut(&mut dyn GuestMemory) -> bool,
-    ) -> Result<(), ObjectWalk> {
-        self.draw_run(mem, view, slot, first, run, display_lod, consume, true)
-    }
-
-    fn entry_state(&self, mem: &dyn GuestMemory, predict: bool) -> Option<Vec<render_bridge::native_objects::before::Field>> {
-        Some(entry_fields(mem, predict))
-    }
 }
 
 impl Glue {
-    /// A run of layer 3's objects: at its first geometry handler
-    /// (`before` false, the guest's layer setup run), or before the layer
-    /// draw from the Rust-built list (`before` true): then the layer
-    /// begin's `ZENABLE` is applied first and the shader cache is the
-    /// cleared one `0x00016b10` leaves (`render_bridge::native_objects::before`).
+    /// A run of layer 3's objects, at its first geometry handler
+    /// (`before` false), or before the layer draw (`before` true): then the
+    /// layer begin's `ZENABLE` is applied first and the shader cache is the
+    /// cleared one `0x00016b10` leaves.
     #[allow(clippy::too_many_arguments)]
     fn draw_run(
         &self, mem: &mut dyn GuestMemory, view: Option<(&FrameScene, &View)>, slot: ViewSlot, first: usize,
@@ -1308,43 +1295,6 @@ pub(crate) fn structure_at_rest_with(
     let fog = fog_colour == Some(p.fog_colour);
     let scratch = (0..13u32).all(|n| mem.u32(SCRATCH + 4 * n).ok() == Some(p.scratch[n as usize]));
     stages && constants && fog && scratch
-}
-
-/// What a layer-3 run's plan reads of the draw state and the engine
-/// ([`plan_walk`], [`Glue::draw_run`]), by field: the entry render states,
-/// the W buffer, the stencil words, the stipple, specular, two-sided
-/// lighting and shade mode, the shader cache, the fog words and the
-/// auxiliary toggle's byte. `predict`: as they will be at the layer's first
-/// geometry handler, from the draw state before the layer draw: the layer
-/// begin's `ZENABLE` (`D3DZB_USEW`, which W-buffers) and the cache
-/// `0x00016b10` clears (`render_bridge::native_objects::before`).
-fn entry_fields(mem: &dyn GuestMemory, predict: bool) -> Vec<render_bridge::native_objects::before::Field> {
-    use gfx::state::RenderStateType as R;
-    let entry = LayerEntry::read(mem);
-    let raw = |state| STATE_TABLE.canonical_to_guest(state).and_then(|slot| device_state::render_state(mem, slot));
-    let mut out: Vec<render_bridge::native_objects::before::Field> = Vec::with_capacity(48);
-    for t in native_render::object_state::FIELDS {
-        let value = if predict && t == R::ZEnable { Some(LAYER_BEGIN_ZENABLE) } else { entry.states.get(t) };
-        out.push((format!("{t:?}"), value));
-    }
-    let w = if predict { true } else { entry.w_buffered };
-    out.push(("w_buffered".into(), Some(u32::from(w))));
-    out.push(("stencil_off_flags".into(), mem.u32(native_render::skip::STENCIL_OFF_FLAGS).ok()));
-    out.push(("stencil_mode".into(), mem.u16(SCENE_STENCIL_MODE).ok().map(u32::from)));
-    out.push(("stencil_mode_1".into(), Some(u32::from(device_state::stencil(mem) == Some(scene_stencil())))));
-    out.push(("stipple".into(), stipple_switch(mem)));
-    out.push(("stipple_at_rest".into(), Some(u32::from(stipple_at_rest(mem)))));
-    out.push(("specular".into(), raw(SPECULAR_ENABLE)));
-    out.push(("two_sided_lighting".into(), raw(TWO_SIDED_LIGHTING)));
-    out.push(("shade_mode".into(), raw(R::ShadeMode.index())));
-    for (name, at) in [("cached_implementation", CACHED_IMPLEMENTATION), ("cached_descriptor", CACHED_PASS_DESCRIPTOR)] {
-        out.push((name.into(), if predict { Some(0) } else { mem.u32(at).ok() }));
-    }
-    for (n, word) in device_state::fog_words(mem).into_iter().enumerate() {
-        out.push((format!("fog_{n}"), word));
-    }
-    out.push(("aux_cached".into(), mem.u8(native_render::aux_depth::CACHED).ok().map(u32::from)));
-    out
 }
 
 /// Stencil mode 1, which layer 3's stencil switches leave.

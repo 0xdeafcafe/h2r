@@ -104,8 +104,6 @@ pub mod one_frame;
 pub mod render_frame;
 pub mod producers;
 pub mod rasterizer;
-#[cfg(feature = "native-render")]
-pub mod render_loop;
 pub mod render_timing;
 #[cfg(feature = "native-render")]
 pub mod scene_step;

@@ -11,8 +11,6 @@ use timeline::native::{ObjectWalk, ReservationCause, Stage};
 
 use hooks::{BuildError, Builder, Feature, Manifest};
 
-pub mod before;
-
 pub const ID: &str = "native-objects";
 
 /// The view slot the layer-3 objects draw in: slot 1, with the opaque base.
@@ -162,33 +160,6 @@ pub trait Host: Send + Sync {
         Stage::Objects.reservation_cause(ReservationCause::Declined);
         Err(ObjectWalk::Reservation)
     }
-
-    /// [`Host::draw_walk`] before the layer draw, from the Rust-built
-    /// list ([`before`]): the layer begin's `ZENABLE` applied and the
-    /// shader cache the cleared one the layer setup leaves. `consume`
-    /// clears the run's items' bit 3.
-    #[allow(clippy::too_many_arguments)]
-    fn draw_before(
-        &self,
-        _mem: &mut dyn GuestMemory,
-        _view: Option<(&FrameScene, &View)>,
-        _slot: ViewSlot,
-        _first: usize,
-        _run: &[Entry],
-        _display_lod: Option<LodDetail>,
-        _consume: &mut dyn FnMut(&mut dyn GuestMemory) -> bool,
-    ) -> Result<(), ObjectWalk> {
-        Stage::Objects.reservation_cause(ReservationCause::Declined);
-        Err(ObjectWalk::Reservation)
-    }
-
-    /// What a run's plan reads of the device and the engine, by field
-    /// ([`before::Field`]): as the device holds it now, or `predict`ed for
-    /// the layer's first geometry handler from the device before the call.
-    /// `None` without a device.
-    fn entry_state(&self, _mem: &dyn GuestMemory, _predict: bool) -> Option<Vec<before::Field>> {
-        None
-    }
 }
 
 fn host() -> Option<Arc<dyn Host>> {
@@ -327,13 +298,6 @@ pub fn set_host(host: Arc<dyn Host>) {
     *HOST.lock().unwrap_or_else(|e| e.into_inner()) = Some(host);
 }
 
-/// Drops the walk's layer: a snapshot load, whose guest RAM is not the
-/// memory it was read from. The loaded item lists are the loaded
-/// render's, built again each frame.
-pub fn forget_pending() {
-    before::forget();
-}
-
 pub(crate) fn retire_map() {
     if let Some(host) = host() { host.retire_map(); }
 }
@@ -367,16 +331,12 @@ impl Feature for SceneObjects {
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
         // Switched off: no hooks, nothing held. On: the host's models are
         // keyed by the map name it reads from guest RAM at every ask, so
-        // a load re-keys them. The walk's layer is dropped at a load
-        // ([`forget_pending`]).
+        // a load re-keys them.
         if !on(b.switches()) {
             b.snapshot(hooks::SnapshotPolicy::Stateless);
             return Ok(());
         }
-        b.snapshot(hooks::SnapshotPolicy::section(Vec::new, |_, _| {
-            forget_pending();
-            Ok(())
-        }));
+        b.snapshot(hooks::SnapshotPolicy::section(Vec::new, |_, _| Ok(())));
         b.game()
             .on_start("native_objects_preload", |o| {
                 if let Some(host) = host() {

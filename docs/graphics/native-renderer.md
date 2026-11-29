@@ -219,18 +219,22 @@ for resource accounting. Legacy enqueues have no suppression promise.
 
 ## Render front-end plan
 
-1. Compare the Rust portal and object gather with the guest for each view.
-   A set match admits membership tests. A consumer that draws in list
-   order also needs matching order and multiplicity.
-2. Build world and object draw lists from those regions, placements and
-   object records. Compare the ordered draw keys and per-draw setup before
-   selecting a Rust list under `impl.render.native`.
-3. Build sorted transparent entries, including layer 15 for BSP geometry
-   visible only through the display lens. Check the shared entries against
-   the reference queue and keep display-only entries on the display copy.
-4. Resolve decorator placements and instance ranges from the scene.
-   Compare each placement, its order and its instance data at the draw
-   boundary. Keep the guest path for any input the Rust builder declines.
+The frame step builds every list a view draws in Rust. The guest's gathers,
+layer builders and sorts never run, nothing compares a Rust list with a
+guest one, and no producer hands a call back to the guest: an input a
+producer cannot read is logged once and draws nothing.
+
+| Step | List | Producer |
+|---|---|---|
+| 1 | Visible clusters, placements, objects and lights | the portal walk, regions and windows, sphere and PVS rows (`scene-extract/src/visibility`), joined in `scene_step::game_record` |
+| 2 | World and object draw lists | BSP layers from the regions and placements (`native_layers::frame_layer`, the host's plan); objects from the object records (`native_objects::frame_objects`, with the object setup and render records of `native_scene_lists`); each layer's order is `scene_extract::layer_sort::geometry` |
+| 3 | Sorted transparents, layer 15 | `native_layers::frame_late` for layer 15: the structure's parts and the objects' entries in one order (`layer_sort::transparent_order`, the comparator `0x0001e700`), cut into runs where the owner changes (`native_layers_glue::frame::sorted_runs`). A part only the display lens sees keys with `native_scene_lists::display_sort_key`, the same class and depth, and enters the same order |
+| 4 | Decorator placements and instance ranges | the decorator grid (`native_decorators/grid.rs`) |
+
+The tests build invented scenes: `layer_sort` (equal keys, partition swaps,
+class then depth), `native_scene_lists::transparents::tests` (a display
+part's key, every part once), `native_layers_glue::frame::tests` (objects
+interleaved with the structure by depth, every entry in exactly one run).
 
 Every stage reads the scene's own projection for the frame (the view's
 camera and render scale), never a constant lens: the display copy's tangent
@@ -238,13 +242,16 @@ bounds widen around the same lens centre as the retail copy. Visibility
 tests run at a widened FOV and render scale 0.75
 (`scene-extract/src/visibility/tests.rs`).
 
-Steps 1 and 4 have Rust producers that replace the guest's after an
-identical compare: the portal walk, regions and windows, sphere and PVS
-rows, and the decorator grid (`render-bridge/src/native_decorators/grid.rs`).
-For step 3, the display lens's layer-15 cluster parts join the sorted
-entries `one_frame` builds; the water set holds layer-6 edge passes only,
-not the layer-15 pool programs, so a display-only part is drawn with its
-edge passes at its sorted position.
+The layer-15 display lens's cluster parts join the sorted entries; the
+water set holds layer-6 edge passes only, not the layer-15 pool programs,
+so a display-only part is drawn with its edge passes at its sorted position.
+
+The guest builders these producers replace are declared with
+`replaces_guest_at` in every profile
+(`render_bridge::render_unreached::LIST_BUILDERS`: `RENDER_SCENE_PASSES`,
+`RENDER_LIGHT_PASSES`, `SCENE_ITEMS`, `LAYER_DRAW`, `LAYER_ENTRIES`,
+`LAYER_BUILD`, `WORLD_GEOMETRY_BUILD`), so the lift leaves them out and a
+call that arrives stops by name ([lift-pruning.md](../lifter/lift-pruning.md)).
 
 ## Scene list builders
 
