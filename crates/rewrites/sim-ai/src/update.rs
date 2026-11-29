@@ -18,7 +18,7 @@ pub const PORTS: &[Port] = &[
 ];
 
 /// Functions of this module called from outside the AI: the tick row. Not marked
-/// `replaces_guest`: the update reaches `x::ai::f272a00`, `f1fbac0` and `behaviour_hook`, which are
+/// `replaces_guest`: the update reaches `x::ai::f1fbac0` and `behaviour_hook`, which are
 /// `gap!`, and lanes 2 to 6 have no ports (docs/engine/ai-port-plan.md, the table of what row 3 needs).
 pub const ENTRIES: &[Entry] = &[Entry::new(
     0x1c83c0,
