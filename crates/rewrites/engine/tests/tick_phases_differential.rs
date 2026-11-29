@@ -646,7 +646,7 @@ fn game_over_check_matches_lifted() {
                     for was in [0u8, 1] {
                         for left in [0i32, 1, 7] {
                             for gate in [[0u8, 0], [1, 1]] {
-                                for since in [4999u32, 5000 - 10_000, 5001] {
+                                for since in [4999u32, 5000u32.wrapping_sub(10_000), 5001] {
                                     let why = format!(
                                         "mode {mode} late {late} held {held} bytes {bytes:?} was {was} left {left} gate {gate:?} since {since}"
                                     );
@@ -1601,7 +1601,7 @@ fn the_inline_event_packet_matches_the_lifted_encoder() {
                 0x000a_7c50, &[TRANSPORT], &[(TRANSPORT, 24)], &mut mem, [0, 0, EVENT, 0, STACK, 0, 0, 0],
                 |cpu, mem| {
                     assert_eq!(cpu.gpr[0], u32::MAX);
-                    let arg = |n| ram_u32(mem, cpu.gpr[4] + 4 + 4 * n);
+                    let arg = |n: u32| ram_u32(mem, cpu.gpr[4] + 4 + 4 * n);
                     assert_eq!([arg(0), arg(1), arg(2), arg(3), arg(5)], [7, 0, 0, 36, CHANNEL]);
                     let lifted: [u32; 9] = std::array::from_fn(|i| ram_u32(mem, arg(4) + i as u32 * 4));
                     assert_eq!(lifted, announcement_payload(packet));
@@ -1628,7 +1628,7 @@ fn the_inline_spectate_packet_matches_the_lifted_encoder() {
             0x000a_9400, &[TRANSPORT], &[(TRANSPORT, 24)], &mut mem, [player, target, 0, 0, STACK, 0, 0, 0],
             |cpu, mem| {
                 assert_eq!(cpu.gpr[0], u32::MAX);
-                let arg = |n| ram_u32(mem, cpu.gpr[4] + 4 + 4 * n);
+                let arg = |n: u32| ram_u32(mem, cpu.gpr[4] + 4 + 4 * n);
                 assert_eq!([arg(0), arg(1), arg(2), arg(3), arg(5)], [0x19, 0, 0, 8, CHANNEL]);
                 let lifted = [ram_u32(mem, arg(4)), ram_u32(mem, arg(4) + 4)];
                 assert_eq!(lifted, spectate_payload(Handle::from_raw(player), target));

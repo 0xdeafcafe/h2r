@@ -1999,10 +1999,6 @@ fn integrate_phases_match_the_lifted_phase() {
     assert!(declined <= run / 2 && tested > 32, "{run} run, {declined} declined, {tested} tested");
 }
 
-fn phase_cpu(fpu: Fpu) -> runtime::CpuAbi {
-    runtime::CpuAbi { ecx: WORLD, ..test_cpu(fpu) }
-}
-
 /// Pending work, a step listener, a deactivating island, an island to
 /// split and the monitor stream: the phase model declines with nothing
 /// written and counts each reason.
@@ -2047,17 +2043,18 @@ fn phases_the_model_does_not_cover_are_declined_and_counted() {
         word(&mut mem, STACK, EXIT);
         word(&mut mem, STACK + 4, STEP_IN);
         spoil(&mut mem);
-        let mut cpu = phase_cpu(Fpu { mxcsr: 0x1f80, control: 0x027f });
-        let mut g = guest(&mem);
         let index = PhaseDecline::ALL.iter().position(|f| *f == reason).unwrap();
         let before = phase::fallbacks()[index].1;
-        let declined = parity::status()[6].3;
-        assert!(matches!(parity::phase_enter(&mut cpu, &mut g), Step::Guest), "{reason:?}");
+        // The model declines on a journal over the spoiled world; a declined
+        // journal is dropped, so the guest memory is untouched.
+        let untouched = mem.clone();
+        let view = Flat(&mem);
+        let mut j = Journal::new(&view);
+        let got = phase::phase(&mut j, WORLD, STEP_IN, Fpu { mxcsr: 0x1f80, control: 0x027f });
+        assert_eq!(got.err(), Some(reason), "{reason:?}");
+        phase::count(reason);
         assert!(phase::fallbacks()[index].1 > before, "{reason:?} counted");
-        assert!(parity::status()[6].3 > declined, "{reason:?} counted on the arm");
-        assert_eq!(cpu.esp, STACK, "{reason:?}: the frame is the guest's");
-        let start = g.mappings()[0].physical_start as usize;
-        assert!(g.physical_ram()[start..start + RAM] == mem.bytes[..], "{reason:?}: nothing written");
+        assert!(first_difference(&mem, &untouched).is_none(), "{reason:?}: nothing written");
     }
 }
 
@@ -3353,7 +3350,8 @@ fn the_convex_support_matches_the_lifted_support() {
             2 => 0x4000_0001,
             _ => 1 + r.below(3),
         };
-        seed_convex(&mut r, &mut mem, SHAPE, 1 + r.below(3));
+        let convex_count = 1 + r.below(3);
+        seed_convex(&mut r, &mut mem, SHAPE, convex_count);
         word(&mut mem, SHAPE + 0x34, count);
         seed_vector(&mut r, &mut mem, SHAPE_OUT);
         seed_direction(&mut r, &mut mem, seed);

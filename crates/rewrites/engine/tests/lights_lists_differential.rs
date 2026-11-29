@@ -170,7 +170,7 @@ fn lifted_call(entry: u32, mem: &mut FlatMemory, args: &[u32], setup: impl FnOnc
     let image = lifted::image::Image::get().expect("image");
     let mut code = image.original();
     for f in [entry, 0x16ba40] {
-        code.prime(f);
+        lifted::Code::prime(&mut code, f);
     }
     for (at, v) in [(STACK, EXIT)].into_iter().chain(args.iter().enumerate().map(|(i, &a)| (STACK + 4 + 4 * i as u32, a))) {
         assert!(mem.load(at, &v.to_le_bytes()));
