@@ -175,7 +175,7 @@ fn lit_fraction(ctx: &GfxContext, ground: &Geometry, world: &Geometry, casters: 
             module: &module,
             entry_point: Some("vs"),
             compilation_options: Default::default(),
-            buffers: &[wgpu::VertexBufferLayout { array_stride: 12, step_mode: wgpu::VertexStepMode::Vertex, attributes: &attributes }],
+            buffers: &[Some(wgpu::VertexBufferLayout { array_stride: 12, step_mode: wgpu::VertexStepMode::Vertex, attributes: &attributes })],
         },
         primitive: wgpu::PrimitiveState::default(),
         depth_stencil: None,

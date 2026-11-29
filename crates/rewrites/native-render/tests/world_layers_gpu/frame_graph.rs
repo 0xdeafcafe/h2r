@@ -1133,6 +1133,8 @@ mod reflections_full {
         assert_eq!([f(8), f(9), f(10)], [1.0, 0.0, 0.0]);
         assert_eq!(f(14), 100.0);
     }
+}
+
 /// The view's flashlight, a cone the guest drew unshadowed (its passes are
 /// in the guest's frame, the content flagged its shadow off): the walk's
 /// ops are what `native_lights_glue::host` pushes for it, the shadowed

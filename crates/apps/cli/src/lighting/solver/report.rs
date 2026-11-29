@@ -387,7 +387,7 @@ mod tests {
     use std::collections::BTreeMap;
 
     #[test]
-    fn a_partial_alpha_page_has_three_display_products_and_an_honest_missing_fit_report() {
+    fn a_partial_alpha_page_has_four_display_products_and_an_honest_missing_fit_report() {
         let mip = Mip {
             level: 0,
             width: 1,
@@ -429,6 +429,7 @@ mod tests {
                 Sha256::of(&[135, 40, 27, 0]),
                 Sha256::of(&[135, 40, 27, 0]),
                 Sha256::of(&[15, 40, 27, 0]),
+                Sha256::of(&[120, 0, 0, 0]),
             ]);
             assert_eq!(digests, expected);
             let result = report.finish([evidence; 2], &mut write).unwrap();
