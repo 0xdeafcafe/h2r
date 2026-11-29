@@ -32,8 +32,10 @@ from Kadaster's 3D Basisvoorziening via PDOK 3D Tiles (CC BY 4.0, credited
 on screen). Coarse tiles arrive first, then finer tiles fade in as a
 second camera requests tiles ahead of the flight.
 
-The title camera looks along the Amstel over the Magere Brug. Opening the menu cuts to an
-overhead shot, then alternates between the ship and the canal flight.
+The title camera approaches the Magere Brug from river level. Opening
+the menu takes the camera alongside the carrier’s bow. Both screens
+cycle through the bridge approach, hull pass and aerial canal flight in
+96 seconds, with blue-grey mist at the changes in viewpoint.
 The camera positions are in `play/src/menuFlight.ts`.
 
 The carrier comes
@@ -61,6 +63,23 @@ the water soften the city into the indigo sky. On slower devices the renderer us
 fewer pixels and coarser tiles. Flight holds still with reduced motion
 enabled, slows during disc loading or the report and pauses in a hidden
 tab.
+
+## Menu music
+
+Choose **Load menu music** and select a retail `mainmenu.map` or a disc
+image. Opening a game folder or ISO through the main menu also supplies
+the music. The worker reads the intro and four loop permutations of
+`sound\ui\main_menu_music` from the map’s sound gestalt.
+
+The player plays the intro once and cycles through the four loops at the
+authored −6 dB gain. It decodes the next WAV while the current one plays.
+The five compressed streams stay in this browser’s IndexedDB so pressing
+Start on a later visit can play the music. **Forget menu music** or
+**Forget this disc** removes the saved score.
+
+`play/src/menuAsf.ts` loads the
+[ASF/WMA decoder](https://github.com/audiojs/decode/tree/master/packages/decode-wma)
+in the disc worker. The decoder is licensed under LGPL-2.1-or-later.
 
 ## How it works
 
@@ -104,6 +123,7 @@ sequenceDiagram
 | `h2w_iso_map(handle, path)` | `MapReport` for one map inside the image |
 | `h2w_inspect_xbe(handle, path)` | `XbeReport` |
 | `h2w_inspect_map(handle, path)` | `MapReport`: name, kind, scenario, tag count per group |
+| `h2w_menu_music(handle, iso, looping, permutation)` | one original ASF stream, copied from the saved-byte buffer |
 | `h2w_map_tags(handle, path)` | every tag's group and name; `path` empty for a loose map, else the map's path in the image |
 | `h2w_alloc`, `h2w_free` | memory for a string argument |
 

@@ -100,7 +100,7 @@ button.link { background: none; border: 0; color: var(--g-amber); cursor: pointe
   min-height: 100%;
   display: grid;
   grid-template-rows: 1fr auto auto;
-  background: #495482;
+  background: #354161;
   color: #e8eeff;
   font-family: var(--font-ui);
 }
@@ -220,6 +220,8 @@ button.link { background: none; border: 0; color: var(--g-amber); cursor: pointe
 .land-controls { justify-content: center; color: #bec9e2; font-size: .68rem; }
 .land-title .land-foot { grid-row: 3; }
 .land-foot { position: relative; z-index: 1; align-self: end; padding-bottom: max(.8rem, env(safe-area-inset-bottom)); }
+.land-music { align-self: center; padding: .2em .4em; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.land-music:hover, .land-music:focus-visible { color: white; text-decoration: underline; }
 .land-credit { margin-left: auto; color: inherit; text-underline-offset: 3px; }
 .land.dragging .land-shade { background: #1635699e; outline: 2px dashed #9fd4ff; outline-offset: -12px; }
 .land-err { margin: .65rem 0 0; font-size: .85rem; color: #ffb39b; }

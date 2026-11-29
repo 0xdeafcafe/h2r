@@ -370,7 +370,9 @@ export function startCity(canvas: HTMLCanvasElement, events: CityEvents = {}): C
       carrierCamera(cam, close ? shot - wideEnd : shot, close);
       return "Amstel";
     }
-    const p = track.pose((shot - closeEnd) * 0.78);
+    const lap = Math.floor((t - reelStart) / period);
+    const canalTime = lap * (period - closeEnd) + shot - closeEnd;
+    const p = track.pose(canalTime * 0.78);
     cam.position.copy(place(p, eye));
     cam.position.y += 80;
     cam.lookAt(place(p.look, target));
