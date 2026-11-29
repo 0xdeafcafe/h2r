@@ -209,7 +209,10 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         m::FORGE_VARIANT_LIST
         | m::FORGE_VARIANT_READ
         | m::FORGE_VARIANT_SET
-        | m::FORGE_VARIANT_SAVE => {
+        | m::FORGE_VARIANT_SAVE
+        | m::FORGE_VARIANT_PLACE
+        | m::FORGE_VARIANT_MOVE
+        | m::FORGE_VARIANT_DELETE => {
             // The invented map variant `Castle` of the map `fixture`, open.
             forge_tests::open_castle(api, app);
         }
