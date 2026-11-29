@@ -833,7 +833,7 @@ mod tests {
         app.dispatch(Action::OpenSource(map));
         // The ids of `theme::panel_body` and `theme::bounded_list` callers
         // (and the empty card).
-        const ALLOWED: [&str; 11] = [
+        const ALLOWED: [&str; 14] = [
             "##outliner-body",
             // The script editor's text scrolls on its own, as an editor does.
             "##rules-body",
@@ -846,6 +846,10 @@ mod tests {
             "##empty-card",
             "##bsp-bytes",
             "##browser-rows",
+            // The Console's panes, each its own scroll (`theme::panel_pane`).
+            "##console-jobs",
+            "##console-view",
+            "##job-lines",
         ];
         let check = |h: &Headless, what: &str| {
             for window in &h.scene.windows {

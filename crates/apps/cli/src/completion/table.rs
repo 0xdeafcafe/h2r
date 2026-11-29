@@ -90,7 +90,12 @@ impl Table {
             return;
         };
         let text = word.text.as_str();
-        if text.starts_with(['(', '{']) || text == "--" || text == "..." {
+        if text.starts_with(['(', '{']) || text == "--" {
+            return;
+        }
+        // "[--env KEY=VALUE]..." repeats the option; the form goes on.
+        if text == "..." {
+            self.add(rest, position, positional, path);
             return;
         }
         let choices = text.split('|').collect::<Vec<_>>();

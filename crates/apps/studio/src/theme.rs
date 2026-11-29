@@ -4,7 +4,7 @@
 //! and Dear ImGui's own ProggyVector for code.
 use dear_imgui_rs::{
     ChildFlags, Context, FontConfig, FontId, FontSource, StbTrueTypeFontData, Style, StyleColor,
-    StyleVar, Ui,
+    StyleVar, Ui, WindowFlags,
 };
 
 use crate::play::LinkTone;
@@ -585,6 +585,20 @@ pub fn panel_body_with(ui: &Ui, id: &str, flags: ChildFlags, body: impl FnOnce()
     ui.child_window(id)
         .size([0.0, height])
         .child_flags(flags)
+        .build(ui, body);
+}
+
+/// A pane that scrolls on its own beside others in one panel (the
+/// Console's job list, its log and its shell): `width` wide (0 takes what
+/// is left), the height left in the panel, never less than four lines,
+/// with window `flags`.
+pub fn panel_pane(ui: &Ui, id: &str, width: f32, flags: WindowFlags, body: impl FnOnce()) {
+    let height = ui
+        .content_region_avail()[1]
+        .max(ui.text_line_height_with_spacing() * 4.0);
+    ui.child_window(id)
+        .size([width, height])
+        .flags(flags)
         .build(ui, body);
 }
 

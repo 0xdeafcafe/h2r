@@ -6,6 +6,7 @@ mod session;
 mod streams;
 
 use crate::app::App;
+use crate::theme;
 use dear_imgui_rs::{Ui, WindowFlags};
 use portable_pty::PtySize;
 use session::Session;
@@ -31,9 +32,7 @@ impl Terminal {
         let flags = WindowFlags::NO_NAV_INPUTS
             | WindowFlags::NO_SCROLLBAR
             | WindowFlags::NO_SCROLL_WITH_MOUSE;
-        ui.child_window("Shell##studio-pty")
-            .flags(flags)
-            .build(ui, || {
+        theme::panel_pane(ui, "Shell##studio-pty", 0.0, flags, || {
                 if let Some(error) = &self.error {
                     ui.text_wrapped(error);
                     if ui.button("Restart shell") {

@@ -239,11 +239,17 @@ mod tests {
         let set = row_json(&app.tags, weap, "parts[0].item").unwrap();
         assert_eq!(set["target"]["name"], "objects\\test\\kit");
         assert_eq!(set["missing"], false);
+        // The kit's group has no layout in the invented registry, so a
+        // bundle cannot replace it: Import says so, and the rest are on.
+        let no_layout = crate::app::tag_doc::NO_LAYOUT;
         assert_eq!(
             set["buttons"],
-            json!({"pick": null, "open": null, "import": null, "clear": null})
+            json!({"pick": null, "open": null, "import": no_layout, "clear": null})
         );
-        assert_eq!(buttons(&app.tags, None, kit.0), Buttons::default());
+        assert_eq!(
+            buttons(&app.tags, None, kit.0),
+            Buttons { import: Some(no_layout), ..Buttons::default() }
+        );
 
         let none = row_json(&app.tags, weap, "parts[1].item").unwrap();
         assert_eq!(none["target"], Value::Null);
