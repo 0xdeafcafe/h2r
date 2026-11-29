@@ -219,7 +219,9 @@ button.link { background: none; border: 0; color: var(--g-amber); cursor: pointe
 .land-foot a { color: inherit; }
 .land-music { display: inline-flex; align-items: center; gap: .4em; min-height: 32px; padding: .15em .2em; color: inherit; font: inherit; border: 0; background: none; cursor: pointer; }
 .land-music:hover, .land-music:focus-visible, .land-foot a:hover, .land-credits summary:hover { color: #fff; }
-.land-notice { flex: 1 1 22rem; margin: 0 0 0 auto; max-width: 46rem; text-align: right; text-wrap: balance; }
+.land-notice { flex: 1 1 22rem; margin: 0 0 0 auto; max-width: 40rem; text-align: right; text-wrap: balance; font-size: .7rem; line-height: 1.45; letter-spacing: .01em; color: #8c8578; }
+.land-notice a { text-decoration: none; border-bottom: 1px dotted #8c857888; }
+.land-notice a:hover { color: #d9d3c4; }
 .land-credits { position: relative; }
 .land-credits summary { cursor: pointer; padding-block: .4rem; list-style: none; text-decoration: underline; text-underline-offset: 2px; }
 .land-credits summary::-webkit-details-marker { display: none; }

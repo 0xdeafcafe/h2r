@@ -133,7 +133,7 @@ export function Home() {
       { label: "Continue", hint: `Your last ${r.kind === "iso" ? "disc image" : "game folder"}: ${r.name}`, go: () => void resume(r) },
       ...open,
       editor,
-      { label: "Forget this disc", hint: `Stop remembering ${r.name} in this browser`, go: () => { void forget(); setKept(null); nav.setSel(0); } },
+      { label: "Clear Continue", hint: `Take ${r.name} off Continue (the file itself stays where it is)`, go: () => { void forget(); setKept(null); nav.setSel(0); } },
     ];
   };
   const eject = () => { setOpened(null); setLoading(false); nav.setSel(0); };

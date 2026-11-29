@@ -65,7 +65,7 @@ sequenceDiagram
   are `showOpenFilePicker` and `showDirectoryPicker`, and the handle is
   kept in the site's IndexedDB (`play/src/remember.ts`). The next visit
   offers "Continue", which asks the browser for read permission again on
-  that click; "Forget this disc" drops the handle. Elsewhere the page uses
+  that click; "Clear Continue" drops the handle. Elsewhere the page uses
   a plain file input and remembers nothing.
 - The worker keeps each `File` under a handle. The module's `h2w.read_at`
   import reads through `FileReaderSync`, which only a worker has, so the
