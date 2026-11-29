@@ -1,5 +1,6 @@
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { defineConfig } from "vite";
+import { defineConfig, type Plugin } from "vite";
 import solid from "vite-plugin-solid";
 
 // h2r.forbes.red: a static site on GitHub Pages (.github/workflows/pages.yml).
@@ -12,8 +13,29 @@ import solid from "vite-plugin-solid";
 // Static files all, so Pages needs no SPA fallback.
 const page = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 
+/** three.js's Basis Universal transcoder, served at /basis/ for the room's
+ * KTX2 textures (src/room.ts): KTX2Loader fetches the two files by name. */
+function basisTranscoder(): Plugin {
+  const files = { "basis_transcoder.js": "text/javascript", "basis_transcoder.wasm": "application/wasm" };
+  const read = (name: string) => readFileSync(page(`./node_modules/three/examples/jsm/libs/basis/${name}`));
+  return {
+    name: "basis-transcoder",
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        const name = req.url?.startsWith("/basis/") ? req.url.slice(7).split("?")[0]! : "";
+        if (!(name in files)) return next();
+        res.setHeader("Content-Type", files[name as keyof typeof files]);
+        res.end(read(name));
+      });
+    },
+    generateBundle() {
+      for (const name of Object.keys(files)) this.emitFile({ type: "asset", fileName: `basis/${name}`, source: read(name) });
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [solid()],
+  plugins: [solid(), basisTranscoder()],
   base: "/",
   // The dashboard's tokens and font come from the Live web app (../web).
   server: { port: 5175, fs: { allow: [".."] } },

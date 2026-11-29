@@ -1,11 +1,15 @@
-// The site's one screen (docs/runtime/web-play.md): our menu over
-// Amsterdam's real buildings (./city.ts). Before a disc it opens one, by
-// picker or by drop; after, it offers Play (once the browser build can run
-// the game), the tag browser and another disc. The disc report opens over
-// it, so the city keeps drifting underneath.
+// The site's one screen (docs/runtime/web-play.md): a living room around
+// 2002 with an Xbox in it (./room.ts, docs/runtime/web-room.md), and our
+// menu as the dashboard on its TV. Before a disc it opens one, by picker, by
+// drop or by a click on the console; after, it offers Play (once the browser
+// build can run the game), the tag browser and another disc. The disc report
+// opens over it. The same menu is a plain list in the page, for a keyboard,
+// a screen reader, and a browser that cannot draw the room.
 
 import { For, Show, createEffect, createSignal, onCleanup, onMount } from "solid-js";
-import type { City } from "./city";
+import type { Room } from "./room";
+import { DISC_ROWS, phaseOf, type Phase } from "./roomState";
+import credits from "./roomCredits.json";
 import { H2rMark } from "./H2rMark";
 import { MenuMusic } from "./MenuMusic";
 import { listNav } from "./nav";
@@ -18,17 +22,23 @@ import { MenuScene } from "./MenuScene";
 import { Report } from "./DiscReport";
 import { canRemember, forget, last, discardLegacyScore, pickFolder, pickIso, reopen, type Remembered } from "./remember";
 
-type Item = { label: string; hint: string; disabled?: boolean; go: () => void };
+/** `row` is the item's name on the dashboard, where it differs from its label. */
+type Item = { label: string; row?: string; hint: string; disabled?: boolean; go: () => void };
 
-const ATTRIBUTION = "Buildings © Kadaster (CC BY 4.0) · Aerial imagery via PDOK";
+const RULES = "https://www.xbox.com/en-US/developers/rules";
+/** In development, `?room=disc` (or title, nodisc, reading, boot) shows the room in that phase without a disc. */
+const DEMO = import.meta.env.DEV ? (new URLSearchParams(location.search).get("room") as Phase | null) : null;
 
 export function Home() {
   let canvas!: HTMLCanvasElement;
+  let main!: HTMLElement;
+  let music: { toggle(): void } | undefined;
   let isoInput!: HTMLInputElement;
   let dirInput!: HTMLInputElement;
-  const [city, setCity] = createSignal<City>();
-  const [cityReady, setCityReady] = createSignal(false);
-  const [cityErr, setCityErr] = createSignal(false);
+  const [room, setRoom] = createSignal<Room>();
+  const [roomReady, setRoomReady] = createSignal(false);
+  const [roomErr, setRoomErr] = createSignal(false);
+  const [quiet, setQuiet] = createSignal(false);
   const [started, setStarted] = createSignal(false);
   const [opened, setOpened] = createSignal<Opened | null>(null);
   const [report, setReport] = createSignal(false);
@@ -43,16 +53,36 @@ export function Home() {
 
   let gone = false;
   onMount(() => {
+    if (DEMO) {
+      setStarted(DEMO !== "title");
+      if (DEMO === "reading") { setBusy("Reading the disc image"); setProg({ step: "maps", done: 5, total: 13, current: "coagulation.map" }); }
+      if (DEMO === "disc" || DEMO === "boot") void import("./roomDemo").then(({ demoDisc }) => { setOpened(demoDisc()); nav.setSel(0); });
+    }
     void last().then(setKept);
     void discardLegacyScore();
-    import("./city")
-      .then(({ startCity }) => {
-        if (!gone) setCity(startCity(canvas, { ready: () => setCityReady(true) }));
+    import("./room")
+      .then(({ startRoom }) => {
+        if (gone) return;
+        const started = startRoom(canvas, main, {
+          ready: () => setRoomReady(true),
+          failed: () => { setRoomErr(true); setRoomReady(false); },
+          hover: (row) => nav.setSel(row),
+          pick: (row) => { if (!busy() && !items()[row]?.disabled) items()[row]?.go(); },
+          act: (act) => {
+            if (act === "start") setStarted(true);
+            else if (act === "open") void choose(pickIso, isoInput, "Reading the disc image");
+            else eject();
+          },
+        });
+        setQuiet(started.sound.muted);
+        setRoom(started);
+        if (import.meta.env.DEV) (window as unknown as { h2rRoom?: Room }).h2rRoom = started;
       })
-      .catch(() => setCityErr(true));
+      .catch(() => setRoomErr(true));
   });
-  onCleanup(() => { gone = true; city()?.stop(); });
-  createEffect(() => city()?.cover(report() || busy() !== null || scene() || lifted()));
+  onCleanup(() => { gone = true; room()?.stop(); });
+  createEffect(() => room()?.cover(report() || scene() || lifted()));
+  const live = () => roomReady() && !roomErr();
 
   async function take(files: File[], what: string) {
     if (!files.length || busy()) return;
@@ -106,14 +136,17 @@ export function Home() {
       { label: "Forget this disc", hint: `Stop remembering ${r.name} in this browser`, go: () => { void forget(); setKept(null); nav.setSel(0); } },
     ];
   };
+  const eject = () => { setOpened(null); setLoading(false); nav.setSel(0); };
   const items = (): Item[] => {
     if (!started()) return [{ label: "Press start to continue", hint: "Enter, Space or A", go: () => setStarted(true) }];
     const o = opened();
     if (!o) return before();
     return [
-      { label: "Play", hint: canBoot(o.report) ? "Load the game from your disc" : "This disc can't boot yet (see below)", disabled: !canBoot(o.report), go: () => (liftedGameRequested(location.search) ? setLifted(true) : setLoading(true)) },
-      { label: "Browse tags", hint: `${o.report.maps.length} maps on this disc`, go: () => setReport(true) },
-      { label: "Open another disc", hint: "Pick a different image or folder", go: () => { setOpened(null); setLoading(false); nav.setSel(0); } },
+      { label: "Play", row: DISC_ROWS.play, hint: canBoot(o.report) ? "Load the game from your disc" : "This disc can't boot yet (see below)", disabled: !canBoot(o.report), go: () => (liftedGameRequested(location.search) ? setLifted(true) : setLoading(true)) },
+      { label: "Browse tags", row: DISC_ROWS.tags, hint: `${o.report.maps.length} maps on this disc`, go: () => setReport(true) },
+      { label: "Music", row: DISC_ROWS.music, hint: "Turn the menu music on or off", go: () => music?.toggle() },
+      { label: "h2 live", row: DISC_ROWS.live, hint: "Games, players and maps at live.forbes.red", go: () => { location.href = "https://live.forbes.red/"; } },
+      { label: "Open another disc", row: DISC_ROWS.another, hint: "Pick a different image or folder", go: eject },
     ];
   };
   const nav = listNav({
@@ -122,6 +155,27 @@ export function Home() {
     back: () => { if (opened()) setOpened(null); else setStarted(false); nav.setSel(0); },
     startSelects: () => !started(),
     paused: () => busy() !== null || report() || (loading() && !!opened()) || scene() || (lifted() && !!opened()),
+  });
+
+  // The room follows the page: its phase, the dashboard's rows, the selection, how far a read has got.
+  createEffect(() => {
+    const o = opened(), p = prog(), sel = nav.sel();
+    const phase = phaseOf({ started: started(), busy: busy() !== null, opened: !!o, booting: loading() || scene() || lifted() || DEMO === "boot" });
+    const notes: Record<Phase, string> = {
+      title: "Press start",
+      nodisc: "Insert a disc, or drop one on the page",
+      reading: stepText(),
+      disc: o ? `${o.report.source === "iso" ? "Disc image" : "Game folder"}  ·  ${o.report.maps.length} maps` : "",
+      boot: "",
+    };
+    room()?.set({
+      phase,
+      rows: items().map((it) => ({ label: (it.row ?? (started() ? it.label : "Press start")).toUpperCase(), off: it.disabled })),
+      sel,
+      title: o ? "Halo 2" : "",
+      note: notes[phase],
+      progress: p && p.step === "maps" && p.total > 0 ? p.done / p.total : null,
+    });
   });
 
   const pct = () => {
@@ -146,8 +200,9 @@ export function Home() {
   let dragDepth = 0;
   return (
     <main
+      ref={main}
       class="land"
-      classList={{ dragging: drag(), "land-title": !started() }}
+      classList={{ dragging: drag(), "land-title": !started(), "land-live": live(), "land-disc": !!opened() }}
       onDragEnter={(e) => {
         if (e.dataTransfer?.types.includes("Files")) { dragDepth++; setDrag(true); }
       }}
@@ -160,11 +215,10 @@ export function Home() {
         void take([...(e.dataTransfer?.files ?? [])], "Reading what you dropped");
       }}
     >
-      <canvas ref={canvas} class="land-city" classList={{ ready: cityReady() }} aria-hidden="true" />
+      <canvas ref={canvas} class="land-room" classList={{ ready: live() }} aria-hidden="true" />
       <Show when={drag()}><p class="land-drop-message">Drop to open your disc</p></Show>
       <div class="land-shade" aria-hidden="true" />
-      <div class="land-signal" aria-hidden="true"><i /><i /><i /><i /><i /></div>
-      <Show when={!report() && !(loading() && opened()) && !(lifted() && opened())}>
+      <Show when={!report() && !(loading() && opened()) && !(lifted() && opened()) && DEMO !== "boot"}>
         <nav class="land-menu" aria-label="Main menu">
           <header class="land-head">
             <h1 class="land-mark" aria-label="H2R"><H2rMark /></h1>
@@ -195,7 +249,7 @@ export function Home() {
               )}
             </For>
           </ul>
-          <p id="land-hint" class="land-sr-only">{busy() ? "" : items()[nav.sel()]?.hint}</p>
+          <p id="land-hint" class="land-hint"><b>{busy() ? "" : items()[nav.sel()]?.label}</b> {busy() ? "" : items()[nav.sel()]?.hint}</p>
           <Show when={err()}><p class="land-err" role="alert">{err()}</p></Show>
           <Show when={warnings().length && !busy()}>
             <ul class="checks">
@@ -210,7 +264,7 @@ export function Home() {
         {(o) => <div class="land-report"><Report opened={o()} onBack={() => setReport(false)} /></div>}
       </Show>
       <Show when={loading() && opened()}>
-        {(o) => <div class="land-report"><Loading opened={o()} onBack={() => setLoading(false)} onDone={() => { setLoading(false); setScene(true); }} /></div>}
+        {(o) => <div class="land-report land-boot"><Loading opened={o()} onBack={() => setLoading(false)} onDone={() => { setLoading(false); setScene(true); }} /></div>}
       </Show>
       <Show when={scene() && opened()}>
         {(o) => <MenuScene opened={o()} onBack={() => setScene(false)} />}
@@ -218,17 +272,34 @@ export function Home() {
       <Show when={lifted() && opened()}>
         {(o) => <div class="land-report"><LiftedGame opened={o()} onBack={() => setLifted(false)} /></div>}
       </Show>
-      <footer class="land-foot">
-        <MenuMusic started={started()} />
-        <a
-          class="land-credit"
-          title={ATTRIBUTION}
-          href="https://www.pdok.nl/introductie/-/article/3d-basisvoorziening-1"
-          onKeyDown={(e) => { if (e.key === "Enter") e.stopPropagation(); }}
-        >
-          © Kadaster / PDOK · CC BY 4.0
-        </a>
-        <Show when={cityErr()}><span role="status">3D backdrop unavailable</span></Show>
+      <footer class="land-foot" onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") e.stopPropagation(); }}>
+        <MenuMusic started={started()} control={(api) => { music = api; }} />
+        <Show when={room()}>
+          {(r) => (
+            <button type="button" class="land-music" aria-label="Room sound" aria-pressed={!quiet()}
+              title={quiet() ? "Turn the TV and console sounds on" : "Turn the TV and console sounds off"}
+              onClick={() => { r().sound.mute(!quiet()); setQuiet(!quiet()); }}>
+              <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="5" width="18" height="13" rx="2" /><path d="M8 21h8" />
+                <Show when={quiet()}><path d="M8 9l8 5m0-5l-8 5" /></Show>
+              </svg>
+              <span>TV sound</span>
+            </button>
+          )}
+        </Show>
+        <Show when={roomErr()}><span role="status">3D room unavailable</span></Show>
+        <p class="land-notice">
+          Halo 2 © Microsoft Corporation. h2r was created under Microsoft's <a href={RULES}>"Game Content Usage Rules"</a> using
+          assets from Halo 2, and it is not endorsed by or affiliated with Microsoft.
+        </p>
+        <details class="land-credits">
+          <summary>Credits</summary>
+          <ul>
+            <For each={credits}>
+              {(c) => <li><a href={c.href}>{c.what}</a> by {c.by} · <a href={c.licenceHref}>{c.licence}</a></li>}
+            </For>
+          </ul>
+        </details>
       </footer>
       <input ref={isoInput} type="file" accept=".iso,.xiso" hidden onChange={(e) => void take([...(e.currentTarget.files ?? [])], "Reading the disc image")} />
       <input
