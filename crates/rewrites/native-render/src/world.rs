@@ -321,10 +321,11 @@ impl World {
         owner: Owner,
         positions: &[[f32; 3]],
         normals: Option<&[[f32; 3]]>,
+        uvs: Option<&[[f32; 2]]>,
     ) -> Option<SectionRun> {
         let run = *self.section(owner)?;
         let n = run.vertex_count as usize;
-        if positions.len() != n || normals.is_some_and(|v| v.len() != n) {
+        if positions.len() != n || normals.is_some_and(|v| v.len() != n) || uvs.is_some_and(|v| v.len() != n) {
             return None;
         }
         let first = run.first_vertex as usize;
@@ -339,6 +340,7 @@ impl World {
             if let Some(normals) = normals {
                 v.normal = run.place.normal(normals[i]);
             }
+            if let Some(uvs) = uvs { v.uv = uvs[i]; }
             v.packed = pack_frame(v.normal, v.binormal, v.tangent, v.lighting);
             if programs {
                 let p = &mut self.program_vertices[first + i];
@@ -346,6 +348,7 @@ impl World {
                 if let Some(normals) = normals {
                     p.normal = normals[i];
                 }
+                p.uv = v.uv;
                 p.packed = pack_frame(p.normal, p.binormal, p.tangent, p.lighting);
             }
         }
@@ -853,14 +856,16 @@ mod tests {
         assert_eq!(w.sections.len(), 2);
         let before = w.vertices[..4].to_vec();
         let moved = [[0.0, 0.0, 1.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [1.0, 1.0, 0.0]];
-        let run = w.set_section_vertices(Owner::Instance(3), &moved, None).unwrap();
+        let run = w.set_section_vertices(Owner::Instance(3), &moved, None, Some(&[[0.25,0.75];4])).unwrap();
         assert_eq!((run.first_vertex, run.vertex_count), (4, 4));
+        assert_eq!(w.vertices[4].uv, [0.25,0.75]);
+        assert_eq!(w.program_vertices[4].uv, [0.25,0.75]);
         assert_eq!(w.vertices[4].position, [10.0, 0.0, 1.0]);
         assert_eq!(w.program_vertices[4].position, [0.0, 0.0, 1.0]);
         assert_eq!(w.vertices[5].position, [10.0, 1.0, 0.0], "placed as added");
         assert_eq!(w.vertices[..4], before[..]);
-        assert!(w.set_section_vertices(Owner::Cluster(0), &moved[..3], None).is_none());
-        assert!(w.set_section_vertices(Owner::Cluster(9), &moved, None).is_none());
+        assert!(w.set_section_vertices(Owner::Cluster(0), &moved[..3], None, None).is_none());
+        assert!(w.set_section_vertices(Owner::Cluster(9), &moved, None, None).is_none());
     }
 
     /// A live edit's replacement leaves the world equal to one built from

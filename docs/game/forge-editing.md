@@ -8,7 +8,9 @@ What a player can do as a monitor in a Forge session, and which button
 does it. The behaviour takes after Halo 3's and Halo: Reach's Forge,
 with the parts of Halo Infinite's that Halo 2's engine can carry. The
 look is Halo 2's: every screen and HUD piece named here is drawn as
-[forge-firefight-ui.md](forge-firefight-ui.md) says. The architecture
+[forge-firefight-ui.md](forge-firefight-ui.md) says.
+
+The architecture
 under it (the document, the log, the kit, the network modes) is
 [forge-design.md](forge-design.md). The rule that must hold: **every
 edit is one op in the session's log**, made by `forge::Session` from a
@@ -152,6 +154,29 @@ tool draws them in the game while the Nav overlay is on
 carries `overlays`, a map of each overlay's name to whether it is on;
 `forge.input` takes `overlays` to open the page.
 
+## How Forge things look
+
+| Marker | What the monitor shows |
+|---|---|
+| Player spawn | The player biped stands on a team-coloured ring. Halo 2's layer 21 hologram shader draws the body. Two chevrons on the floor point along the spawn's facing. |
+| Flag | A flag stand has a pennant above its ring. The low rim marks a flag return or bomb site in play. Its full scoring boundary and floor grid appear while editing. |
+| Hill or territory | A wall fades towards its upper edge. In edit mode a square grid follows the footprint, including the recesses of a custom hill. The raised plate identifies the objective. |
+| Teleporter | The sender has an amber portal and an upward arrow. The receiver has a cyan portal, a downward arrow and floor chevrons pointing along the exit. |
+| Weapon spawn | A feathered ring marks the pickup and chevrons show its facing. The ring takes the team colour, or amber for an unassigned weapon. |
+| Held marker or object | A carried marker keeps its colour and becomes translucent at the proposed position. A palette object's model follows the proposed position and rotation as a hologram. |
+
+| View | Where to see it |
+|---|---|
+| Forge monitor and Studio's paired Game panel | The running game's object stage draws the biped and placement model. The marker pass draws the rings, grids and faces. |
+| Studio map viewport and `view.snapshot` | The shared markers show the spawn pad, facing and icon. A loaded pickup model stands above its pad. Trigger volumes use the same fading walls and grid. |
+| Studio `markers.render` | The contact sheet shows the authored marker shapes in edit and play forms. Use a top view for the grid and an angled view for the wall fade. |
+
+On multiplayer maps without a layer 21 material, the object stage reads
+`regret_holo` and its textures from the mounted `00a_introduction` map.
+Marker dimensions, colours and opacities live in `game-markers/src/look.rs`.
+The session's marker budget and selection order are in `forge_glue::markers_world`.
+See [game type markers](gametype-markers-drawing.md).
+
 ## Precision
 
 Tool settings are per player and are presentation: they are never in
@@ -266,6 +291,23 @@ block's objects have a group (`Group::of_block`).
     the kit it takes a spare flag row.
   - A game with no map builder (`map_variant::install`) has no kit start:
     Forge runs on the map as it is.
+
+## Studio palette
+
+Open a Forge variant in Studio and choose a palette entry. Search by name
+or tag path, or pick Weapons, Vehicles, Scenery, Blockout or Prefabs.
+Click a surface in the map viewport or in the own game's Forge view to
+place the entry at the hit position. A click into empty space leaves the
+document alone.
+
+Ctrl-click or Command-click object rows to extend the selection. The first
+object is the pivot for **Save selection as prefab**.
+Studio writes the relative poses to `<data>/forge/prefabs/*.h2prefab`.
+
+Placing a prefab puts its pivot at the hit and adds its parts in one
+document undo step. With the own game running in Forge, Studio sends
+the whole placement in one `forge.propose` request. Document undo applies
+to Studio's copy. See the [Studio calls](../editor/agent-api-workspace.md#forge-variants-and-items).
 
 ## Properties
 

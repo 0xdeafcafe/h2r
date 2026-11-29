@@ -1,11 +1,9 @@
-//! The primitives the markers are made of. Each adds to a mesh, in the
-//! colour given: lines at [`LINE_ALPHA`], faces at [`FILL_ALPHA`]. The
-//! doc of each gives the lines and triangles it adds, which
-//! `tests::every_kind_has_its_lines_faces_and_bounds` counts on.
+//! Lines and per-vertex translucent surfaces shared by the marker drawers.
 use std::f32::consts::TAU;
 
 use crate::area::{Area, Shape};
-use crate::form::{WALL_HIGH, WALL_LOW};
+use crate::form::RIM;
+use crate::look::{self, WALL_HIGH, WALL_LOW};
 use crate::mesh::{Line, Mesh, Tri, Vec3};
 use crate::{FILL_ALPHA, LINE_ALPHA};
 
@@ -118,36 +116,112 @@ pub fn disc_in(
     }
 }
 
-/// A pad a marker stands on: a ring of `n` lines and its disc of `n`
-/// triangles, lifted off the floor.
-pub fn pad(mesh: &mut Mesh, radius: f32, n: usize, colour: [f32; 3]) {
-    let centre = [0.0, 0.0, crate::LIFT];
-    ring(mesh, centre, radius, n, Plane::Floor, colour);
-    disc(mesh, centre, radius, n, colour);
+/// The ground rim. The outside holds its colour while the band fades towards its open centre.
+pub fn rim(mesh: &mut Mesh, radius: f32, segments: usize, rgb: [f32; 3]) {
+    let outer = circle(radius, segments);
+    let inner = shrunk(&outer, look::RIM_INNER_FRACTION);
+    ribbon(
+        mesh,
+        &level(&outer, crate::LIFT),
+        &level(&inner, crate::LIFT),
+        rgb,
+        look::RIM_EDGE_ALPHA,
+        look::RIM_INNER_ALPHA,
+    );
 }
 
-/// The upright prism over the floor outline `outline` between the
-/// heights `low` and `high`: for an outline of k points, 3k lines (the
-/// bottom, the top and a post at each point) and 2k triangles (the
-/// walls). It has no floor and no lid.
-pub fn prism(mesh: &mut Mesh, outline: &[[f32; 2]], low: f32, high: f32, colour: [f32; 3]) {
-    path(mesh, &level(outline, low), true, colour);
-    sides(mesh, outline, low, high, colour);
+/// A strip between two corresponding, closed contours.
+pub(crate) fn ribbon(
+    mesh: &mut Mesh,
+    from: &[Vec3],
+    to: &[Vec3],
+    [r, g, b]: [f32; 3],
+    start: f32,
+    end: f32,
+) {
+    let (lo, hi) = ([r, g, b, start], [r, g, b, end]);
+    for i in 0..from.len() {
+        let j = (i + 1) % from.len();
+        mesh.tris.push(Tri {
+            points: [from[i], from[j], to[j]],
+            colours: [lo, lo, hi],
+        });
+        mesh.tris.push(Tri {
+            points: [from[i], to[j], to[i]],
+            colours: [lo, hi, hi],
+        });
+    }
 }
 
-/// A prism with no bottom edge: for an outline of k points, 2k lines (the
-/// top and a post at each point) and 2k triangles. A teleporter's column
-/// stands on the portal's ring, which is drawn once.
-pub fn sides(mesh: &mut Mesh, outline: &[[f32; 2]], low: f32, high: f32, colour: [f32; 3]) {
-    let (bottom, top) = (level(outline, low), level(outline, high));
-    path(mesh, &top, true, colour);
-    let k = outline.len();
-    for i in 0..k {
-        line(mesh, bottom[i], top[i], colour);
-        let j = (i + 1) % k;
-        for points in [[bottom[i], bottom[j], top[j]], [bottom[i], top[j], top[i]]] {
-            mesh.tris.push(Tri::flat(points, fill_colour(colour)));
+/// Square grid at a horizontal slice of a zone. Even–odd crossings clip each line against
+/// the actual outline, including gaps between the arms of a concave hill.
+pub fn ground_grid(mesh: &mut Mesh, outline: &[[f32; 2]], z: f32, [r, g, b]: [f32; 3]) {
+    let Some(&first) = outline.first() else {
+        return;
+    };
+    let mut min = first;
+    let mut max = first;
+    for p in outline {
+        for axis in 0..2 {
+            min[axis] = min[axis].min(p[axis]);
+            max[axis] = max[axis].max(p[axis]);
         }
+    }
+    let span = [max[0] - min[0], max[1] - min[1]];
+    let step = look::grid_step(span[0].max(span[1]));
+    if !step.is_finite() || step <= 0.0 {
+        return;
+    }
+    let mut hits = Vec::with_capacity(outline.len());
+    for axis in 0..2 {
+        let along = 1 - axis;
+        let centre = min[axis] + span[axis] * 0.5;
+        let count = (span[axis] * 0.5 / step).ceil() as i32;
+        for i in -count..=count {
+            let cut = centre + i as f32 * step;
+            if cut <= min[axis] || cut >= max[axis] {
+                continue;
+            }
+            hits.clear();
+            for (&a, &b) in outline.iter().zip(outline.iter().cycle().skip(1)) {
+                // Half-open intervals count a vertex once when the line crosses it.
+                if (a[axis] > cut) != (b[axis] > cut) {
+                    let t = (cut - a[axis]) / (b[axis] - a[axis]);
+                    hits.push(a[along] + t * (b[along] - a[along]));
+                }
+            }
+            hits.sort_by(f32::total_cmp);
+            let point = |v| if axis == 0 { [cut, v, z] } else { [v, cut, z] };
+            for ends in hits.chunks_exact(2) {
+                if ends[0] < ends[1] {
+                    mesh.lines.push(Line {
+                        a: point(ends[0]),
+                        b: point(ends[1]),
+                        colour: [r, g, b, look::GRID_ALPHA],
+                    });
+                }
+            }
+        }
+    }
+}
+
+/// Paired chevrons on the floor point in the marker's local +x.
+pub fn facing(mesh: &mut Mesh, from: f32, to: f32, rgb: [f32; 3]) {
+    let length = to - from;
+    let depth = length * look::CHEVRON_DEPTH;
+    let width = length * look::CHEVRON_HALF_WIDTH;
+    for tip in [from + depth, to] {
+        let shoulder = tip - depth;
+        path(
+            mesh,
+            &[
+                [shoulder, -width, crate::LIFT],
+                [tip, 0.0, crate::LIFT],
+                [shoulder, width, crate::LIFT],
+            ],
+            false,
+            rgb,
+        );
     }
 }
 
@@ -191,22 +265,46 @@ pub fn wall(mesh: &mut Mesh, area: &Area, colour: [f32; 3]) {
     );
 }
 
-/// The boundary of a sphere of `radius` whose equator is `equator`: the
-/// equator and two rings at 0.7 of the radius above and below it, each at
-/// [`wall_of`]'s line alpha, and a meridian through the three rings at every
-/// fourth point. A sphere has no floor to stand a wall on, so it has no skin.
-fn sphere_wall(mesh: &mut Mesh, equator: &[[f32; 2]], radius: f32, colour: [f32; 3]) {
-    const RING: f32 = 0.7;
-    let across = (1.0 - RING * RING).sqrt();
-    let upper = level(&shrunk(equator, across), RING * radius);
-    let middle = level(equator, 0.0);
-    let lower = level(&shrunk(equator, across), -RING * radius);
-    for ring in [&upper, &middle, &lower] {
-        path(mesh, ring, true, colour);
+/// Full edit boundary around a capture or plant plate. Its play rim already draws the
+/// interval from the floor to the rim top on a prism's sides.
+pub fn plate_boundary(mesh: &mut Mesh, area: &Area, colour: [f32; 3]) {
+    let outline = area.outline();
+    if let Shape::Sphere(radius) = area.shape {
+        sphere_wall(mesh, &outline, radius, colour);
+    } else {
+        prism_wall(
+            mesh,
+            &outline,
+            [-area.below, area.above],
+            post_step(area),
+            colour,
+            Some([crate::LIFT, crate::LIFT + RIM]),
+        );
     }
-    for i in (0..equator.len()).step_by(4) {
-        line(mesh, lower[i], middle[i], colour);
-        line(mesh, middle[i], upper[i], colour);
+}
+
+/// Latitude bands fade towards both poles. Their shared equator marks the true radius.
+pub fn sphere_wall(mesh: &mut Mesh, equator: &[[f32; 2]], radius: f32, [r, g, b]: [f32; 3]) {
+    let middle = level(equator, 0.0);
+    path(mesh, &middle, true, [r, g, b]);
+    for sign in [-1.0, 1.0] {
+        let mut previous = middle.clone();
+        let mut alpha = WALL_LOW;
+        for latitude in [22.5_f32, 45.0, 67.5] {
+            let (sine, cosine) = latitude.to_radians().sin_cos();
+            let ring = level(&shrunk(equator, cosine), sign * sine * radius);
+            let next = WALL_LOW + sine * (WALL_HIGH - WALL_LOW);
+            ribbon(mesh, &previous, &ring, [r, g, b], alpha, next);
+            previous = ring;
+            alpha = next;
+        }
+        let pole = [0.0, 0.0, sign * radius];
+        for (i, &p) in previous.iter().enumerate() {
+            mesh.tris.push(Tri {
+                points: [p, previous[(i + 1) % previous.len()], pole],
+                colours: [[r, g, b, alpha], [r, g, b, alpha], [r, g, b, WALL_HIGH]],
+            });
+        }
     }
 }
 
@@ -229,32 +327,51 @@ pub fn wall_of(
     step: usize,
     colour: [f32; 3],
 ) {
-    let (bottom, top) = (level(outline, low), level(outline, high));
+    prism_wall(mesh, outline, [low, high], step, colour, None);
+}
+
+fn prism_wall(
+    mesh: &mut Mesh,
+    outline: &[[f32; 2]],
+    [low, high]: [f32; 2],
+    step: usize,
+    colour: [f32; 3],
+    play_rim: Option<[f32; 2]>,
+) {
     let [r, g, b] = colour;
-    path(mesh, &bottom, true, colour);
-    let faint = [r, g, b, LINE_ALPHA / 3.0];
-    let k = outline.len();
-    for i in 0..k {
-        mesh.lines.push(Line {
-            a: top[i],
-            b: top[(i + 1) % k],
-            colour: faint,
-        });
+    for (z, alpha) in [(low, LINE_ALPHA), (high, LINE_ALPHA / 3.0)] {
+        if play_rim.is_some_and(|rim| rim.contains(&z)) {
+            continue;
+        }
+        let points = level(outline, z);
+        for (&from, &to) in points.iter().zip(points.iter().cycle().skip(1)) {
+            mesh.lines.push(Line {
+                a: from,
+                b: to,
+                colour: [r, g, b, alpha],
+            });
+        }
     }
-    for i in (0..k).step_by(step.max(1)) {
-        line(mesh, bottom[i], top[i], colour);
-    }
-    let (lo, hi) = ([r, g, b, WALL_LOW], [r, g, b, WALL_HIGH]);
-    for i in 0..k {
-        let j = (i + 1) % k;
-        mesh.tris.push(Tri {
-            points: [bottom[i], bottom[j], top[j]],
-            colours: [lo, lo, hi],
-        });
-        mesh.tris.push(Tri {
-            points: [bottom[i], top[j], top[i]],
-            colours: [lo, hi, hi],
-        });
+    // Split the surface and the vertical seams at the shared scoring rim. Preserve
+    // the full wall's fade across the gap, including for zones lower than the rim.
+    let [rim_low, rim_high] = play_rim.unwrap_or([high, high]);
+    let alpha = |z: f32| {
+        let t = (z - low) / (high - low);
+        (1.0 - t) * WALL_LOW + t * WALL_HIGH
+    };
+    for [from, to] in [[low, high.min(rim_low)], [low.max(rim_high), high]] {
+        if to <= from {
+            continue;
+        }
+        let (bottom, top) = (level(outline, from), level(outline, to));
+        for i in (0..outline.len()).step_by(step.max(1)) {
+            mesh.lines.push(Line {
+                a: bottom[i],
+                b: top[i],
+                colour: [r, g, b, look::WALL_POST_ALPHA],
+            });
+        }
+        ribbon(mesh, &bottom, &top, colour, alpha(from), alpha(to));
     }
 }
 
@@ -296,19 +413,5 @@ pub fn diamond(mesh: &mut Mesh, centre: Vec3, radius: f32, colour: [f32; 3]) {
 pub fn ball(mesh: &mut Mesh, centre: Vec3, radius: f32, n: usize, colour: [f32; 3]) {
     for plane in [Plane::Floor, Plane::Side, Plane::Front] {
         ring(mesh, centre, radius, n, plane, colour);
-    }
-}
-
-/// A box of half sizes `half` round the origin: 12 lines and 12
-/// triangles.
-pub fn cuboid(mesh: &mut Mesh, half: Vec3, colour: [f32; 3]) {
-    let [x, y, z] = half;
-    let outline = [[-x, -y], [x, -y], [x, y], [-x, y]];
-    // The four walls: 12 lines and 8 triangles.
-    prism(mesh, &outline, -z, z, colour);
-    // The floor and the lid: 2 triangles each.
-    for h in [-z, z] {
-        let face: Vec<Vec3> = outline.iter().map(|p| [p[0], p[1], h]).collect();
-        fan(mesh, &face, colour);
     }
 }

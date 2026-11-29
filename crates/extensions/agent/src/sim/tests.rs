@@ -2142,3 +2142,47 @@ fn recording_play_finds_the_recording_by_name_and_queues_the_players_call() {
         assert_eq!(e["code"], want, "{p}: {e}");
     }
 }
+
+/// `cinematic.*` (crate::cinematic): the acts are host writes, refused in
+/// a co-op session; a camera point's move lands in the loaded scenario;
+/// with no map's scripts in the VM the list and the play say so.
+#[test]
+fn cinematic_acts_follow_the_host_write_rule() {
+    use agent_proto::cinematic as cine;
+    use hs::cinematic::level;
+    let h = Harness::new();
+    let mut game = game();
+    let point = level::CameraPoint {
+        name: "cam_a".into(),
+        position: [1.0, 2.0, 3.0],
+        orientation: [0.5, 0.0, 0.0],
+    };
+    game.g.put_u32(0x8110_0000 + level::CAMERA_POINTS.0 as u32, 1);
+    game.g.put_u32(0x8110_0000 + level::CAMERA_POINTS.0 as u32 + 4, 0x8114_0000);
+    game.g.put(0x8114_0000, &level::camera_point_element(&point));
+    let set = json!({"name": "cam_a", "position": [4.0, 5.0, 6.0]});
+    let r = h.ok(&mut game, cine::POINT_SET, set.clone());
+    assert_eq!(r["index"], 0);
+    assert_eq!(r["position"], json!([4.0, 5.0, 6.0]));
+    assert_eq!(r["orientation"], json!([0.5, 0.0, 0.0]));
+    assert_eq!(
+        game.g.f32(0x8114_0000 + level::POINT_POSITION as u32 + 4).unwrap(),
+        5.0
+    );
+    // No test of this crate loads the engine's VM.
+    let e = h.err(&mut game, cine::PLAY, json!({"name": "intro"}));
+    assert_eq!(e["code"], code::UNAVAILABLE, "{e}");
+    let e = h.err(&mut game, cine::LIST, json!({}));
+    assert_eq!(e["code"], code::UNAVAILABLE, "{e}");
+    let e = h.err(&mut game, cine::PLAY, json!({"script": "intro"}));
+    assert_eq!(e["code"], code::INVALID_PARAMS, "{e}");
+    *h.kind.lock().unwrap() = SessionKind::CoopHost;
+    for (m, p) in [
+        (cine::PLAY, json!({"name": "intro"})),
+        (cine::STOP, json!({})),
+        (cine::POINT_SET, set),
+    ] {
+        let e = h.err(&mut game, m, p);
+        assert_eq!(e["code"], code::INVALID_REQUEST, "{m}: {e}");
+    }
+}

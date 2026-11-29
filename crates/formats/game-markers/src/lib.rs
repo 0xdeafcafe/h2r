@@ -21,6 +21,7 @@ pub mod digits;
 pub mod form;
 pub mod icon;
 pub mod kind;
+pub mod look;
 pub mod mesh;
 pub mod palette;
 pub mod record;

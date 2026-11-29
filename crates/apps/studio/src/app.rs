@@ -25,12 +25,14 @@ mod library;
 mod navigation;
 pub mod map_cards;
 pub mod map_pack;
+pub mod mesh_tool;
 pub mod modeling;
 pub mod playtest;
 pub mod playtest_shown;
 pub mod playtest_static;
 pub mod external;
 pub mod rules_edit;
+pub mod cinematics;
 pub mod recordings;
 pub mod script_edit;
 pub mod scripts;
@@ -60,6 +62,7 @@ pub mod textures;
 pub mod ui_screens;
 pub mod voice_batch;
 pub mod voices;
+pub mod forge_palette;
 pub mod forge_variants;
 pub mod workspace;
 pub use commands::{PlaylistEdit, Refused};
@@ -71,6 +74,7 @@ pub use convert::{
 pub use h1convert::convert::Sandbox as ConvertSandbox;
 pub use library::{Compare, block_of, kind_of, markers as library_markers, tris as library_tris};
 pub use hud::HudTool;
+pub use cinematics::{CinematicAction, CinematicsTool};
 pub use scripts::{ScriptAction, ScriptsTool};
 pub use shell::{Doc, Surface, Tab};
 pub use navigation::{NavAction, NavHistory, NavLocation};
@@ -517,6 +521,9 @@ pub enum Action {
     /// A Scripts tool command: show a definition, follow a link, name
     /// builtins from a documentation listing.
     Script(ScriptAction),
+    /// A Cinematics panel command: show a cutscene, scrub it, play it in
+    /// the paired game, move a camera point (docs/editor/cinematics.md).
+    Cinematic(CinematicAction),
 
     // Playlists.
     /// Open a `multiplayer_hopper.dat` (either form).
@@ -721,6 +728,8 @@ pub struct App {
     pub hud: HudTool,
     /// The Scripts tool: the open map's scripts, read.
     pub scripts: ScriptsTool,
+    /// The Cinematics panel: the open map's cutscenes and camera points.
+    pub cinematics: CinematicsTool,
     /// Pairing with a running game: what the agent API asks of it and what
     /// it publishes back (`crate::play::pair`).
     pub pairing: crate::play::pair::Bridge,
@@ -849,6 +858,7 @@ impl App {
             ui_screens: UiScreens::default(),
             hud: HudTool::default(),
             scripts: ScriptsTool::default(),
+            cinematics: CinematicsTool::default(),
             pairing: Default::default(),
             tags: TagDoc::default(),
             live: Default::default(),
@@ -1548,6 +1558,7 @@ impl App {
             Action::HudRefused(why) => self.error(why),
             Action::Tag(a) => self.run_tag(a),
             Action::Script(a) => self.run_script(a),
+            Action::Cinematic(a) => self.run_cinematic(a),
             Action::InspectorTag(action) => {
                 self.sync_tags();
                 self.run_map_tag(action);

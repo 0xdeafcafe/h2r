@@ -54,6 +54,14 @@ impl Loaded {
         );
         let package =
             Package::new(manifest, lock).map_err(|e: PackageError| fail(e.to_string()))?;
+        // The package's shared assets are not an item: kept apart from the
+        // lock, for the tag workspace's project (`maps::SharedSpec`).
+        let shared = dir.join(crate::maps::SHARED_FILE);
+        if shared.is_file() {
+            let bytes = std::fs::read(&shared)
+                .map_err(|e| fail(format!("{}: {e}", crate::maps::SHARED_FILE)))?;
+            files.insert(crate::maps::SHARED_FILE.to_owned(), bytes);
+        }
         Ok(Self { package, files })
     }
 }

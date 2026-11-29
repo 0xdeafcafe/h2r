@@ -12,7 +12,8 @@ mod setup;
 mod sim_view_tests;
 pub(crate) use setup::append_viewmodels;
 pub use setup::{
-    DisplayGeometry, DisplaySection, SAMPLE_FRAME_DEPTH, display_model, frame_models, sample_roots,
+    DisplayGeometry, DisplayPart, DisplaySection, SAMPLE_FRAME_DEPTH, display_model, frame_models,
+    sample_roots,
 };
 mod transparents;
 pub(crate) mod visibility_setup;
@@ -225,6 +226,10 @@ enum Refusal {
     Lighting(LightingRefusal),
     Palette(PaletteRefusal),
     ObjectModel,
+    /// The main view's part items (`0x00041040`, `setup::frame_models`)
+    /// do not read for a record: a shader of a virtual group, a level
+    /// table with no levels, or a record with no node matrices.
+    PartItems,
 }
 
 /// Why the object setup cannot build an object's lighting: the source and
@@ -748,7 +753,7 @@ fn result_of(reason: Refusal) -> SceneListResult {
         Refusal::Residency => SceneListResult::Residency,
         Refusal::Lighting(_) => SceneListResult::Lighting,
         Refusal::Palette(_) => SceneListResult::Palette,
-        Refusal::ObjectModel => SceneListResult::ObjectModel,
+        Refusal::ObjectModel | Refusal::PartItems => SceneListResult::ObjectModel,
     }
 }
 

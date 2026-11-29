@@ -13,8 +13,8 @@ const SPARES: u32 = 8;
 const INDEX_LIMIT: u32 = i16::MAX as u32 + 1;
 
 /// The kit's block-out starter set (docs/game/forge-blockout.md,
-/// "Materialising"): `forge_shapes::STARTER`, every role `Dev`, in its
-/// order. `crate::blockout` installs each after the document's own
+/// "Materialising"): `forge_shapes::STARTER` in order, followed by the
+/// collision-only barrier. `crate::blockout` installs each after the document's own
 /// definitions and gives it a crate palette row after theirs, so a session
 /// places it with `object_new` and no rebuild; it is the first thing cut
 /// when the kit does not fit ("The cut order").
@@ -22,6 +22,7 @@ pub(super) fn starter() -> Vec<PieceDef> {
     STARTER
         .iter()
         .map(|&(shape, size, param)| PieceDef::dev(shape, size, param))
+        .chain(std::iter::once(PieceDef::barrier()))
         .collect()
 }
 

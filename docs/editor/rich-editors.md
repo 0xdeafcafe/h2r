@@ -856,7 +856,7 @@ yet; the method is the viewer.
 | **Sky and fog** | medium | `tags::lighting`; the viewport already uses the sky's colour, sun and fog | nothing beyond colours and the field panel; no slice of its own |
 | **Damage, ballistics, weapon tuning** | medium | definitions only | these are number sheets: tag-editing's units and names serve them better than a custom view |
 | **AI squads, zones and orders** | high | nothing | the engine's AI readers are not disassembled ([scenario-editor.md](scenario-editor.md) §6) |
-| **Camera tracks and cinematics** | low until scripts and recordings exist | `defs/trak.txt` | scripts first |
+| **Camera tracks and cinematics** | medium | `defs/trak.txt`; the Cinematics panel | its own page: [cinematics.md](cinematics.md) |
 
 ## Interfaces
 

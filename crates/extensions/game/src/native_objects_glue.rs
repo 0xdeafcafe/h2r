@@ -34,6 +34,8 @@ use crate::native_map::{self, NativeMap};
 use crate::native_world_glue::{Raw, StageDecoder, StageImages, StagePalettes, palettes_hold, scene_load_palettes, stage_palette};
 
 mod display;
+mod hologram;
+mod hologram_material;
 mod sky;
 mod frame;
 pub(crate) use frame::opaque_states;
@@ -72,7 +74,12 @@ impl PartRange {
 }
 
 struct ModelCoverage {
+    hologram: hologram::Geometry,
     display_parts: HashMap<u16, Vec<(u8, u32)>>,
+    /// Whether each drawn part (section, part) is a triangle list; a
+    /// strip otherwise. one_frame's layer items take their topology from
+    /// it (`native_objects_glue/frame.rs`).
+    triangle_lists: HashMap<(u16, u8), bool>,
     node_maps: Vec<Vec<u8>>,
     nodes: usize,
     assets: Arc<palette::GpuAssets>,
@@ -82,16 +89,27 @@ struct ModelCoverage {
 
 #[derive(Default)]
 struct Models {
+    marker_variants: HashMap<u32, Vec<tags::object::RegionChoice>>,
     skies: HashMap<TagId, Result<Vec<sky::Section>, String>>,
     retire: Option<native_map::RetireQueue>,
     sun_models: Option<native_render::sun_casters::SharedModels>,
     lit: Mutex<Option<LitObjects>>,
     /// Definition index to render-model datum, shared across definitions.
     index: HashMap<u16, u32>,
+    /// The Dev view model, selected by the live scene records.
+    dev_models: HashMap<u16, u32>,
     /// Per render model, what the walk checks a part against; a live
     /// edit's refresh replaces a model's ([`refresh_models`]).
     coverage: RwLock<HashMap<TagId, ModelCoverage>>,
     palettes: StagePalettes,
+}
+
+impl Models {
+    fn supports_model(&self, definition: u32, model: u32) -> bool {
+        let definition = definition as u16;
+        self.index.get(&definition) == Some(&model)
+            || self.dev_models.get(&definition) == Some(&model)
+    }
 }
 
 impl Drop for Models {
@@ -562,6 +580,10 @@ fn refresh_models(
 }
 
 impl Host for Glue {
+    fn prepare_markers(&self, mem: &dyn GuestMemory, scene: &frame_scene::SceneBuilder) -> Option<render_bridge::native_objects::MarkerDraw> {
+        hologram::prepare(self, mem, scene)
+    }
+
     fn frame_sky(&self, mem: &dyn GuestMemory, model: u32, inputs: frame_scene::LayerInputs, scene: &mut frame_scene::SceneBuilder) {
         sky::draw(self, mem, TagId(model), inputs, scene);
     }
@@ -844,9 +866,12 @@ fn plan_walk(
             _ => return Err(ObjectWalk::Unsupported),
         };
         let instance = scene.instance(view, InstanceKey(handle)).ok_or(ObjectWalk::Inputs)?;
-        let model = *models.index.get(&(instance.definition as u16)).ok_or(ObjectWalk::Model)?;
+        let model = part.mode;
+        if !models.supports_model(instance.definition, model) {
+            return Err(ObjectWalk::Model);
+        }
         let cover = coverage.get(&TagId(model)).ok_or(ObjectWalk::Model)?;
-        if model != part.mode || instance.nodes.len() != cover.nodes {
+        if instance.nodes.len() != cover.nodes {
             return Err(ObjectWalk::Model);
         }
         if !cover.ranges.get(&(part.key.section, part.key.part)).is_some_and(|range| range.matches(part)) {
@@ -1128,11 +1153,64 @@ pub fn install() {
     let gpu = crate::native_world_glue::upload_device();
     let state = Arc::new(Mutex::new(None));
     *LAYER_SOURCE.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::clone(&state));
-    render_bridge::native_objects::set_host(Arc::new(Glue {
+    let glue = Arc::new(Glue {
         gpu,
         state,
         refreshing: Arc::default(),
-    }));
+    });
+    render_bridge::native_objects::set_host(Arc::clone(&glue) as Arc<dyn Host>);
+    render_bridge::map_load::register(glue);
+}
+
+/// The map's object and sky models are part of the map load
+/// (`render_bridge::map_load`): the load starts at the poll ([`Glue::load`])
+/// and is in once the worker publishes; the frame clock's tick at the load's
+/// end makes it resident for the first game frame.
+impl render_bridge::map_load::Set for Glue {
+    fn name(&self) -> &'static str {
+        "objects"
+    }
+
+    fn poll(&self, mem: &dyn GuestMemory) -> render_bridge::map_load::Poll {
+        use render_bridge::map_load::Poll;
+        if self.load(mem).is_some() {
+            return Poll::Resident;
+        }
+        let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        // No load of this map: its name does not read.
+        let Some(s) = state
+            .as_ref()
+            .filter(|s| s.generation == native_map_work::generation())
+        else {
+            return Poll::Idle;
+        };
+        load_poll(
+            s.published.is_some(),
+            Arc::strong_count(&s.job) == 1,
+            native_map_work::Stage::Objects.standing_down(),
+            &s.name,
+        )
+    }
+}
+
+/// Where the objects' load is: published, or ended with nothing for a map
+/// with no object or sky models (the stage stands down), or running. A
+/// loader that ended without either never publishes, so it stops by name.
+fn load_poll(
+    published: bool,
+    ended: bool,
+    standing_down: bool,
+    map: &str,
+) -> render_bridge::map_load::Poll {
+    use render_bridge::map_load::Poll;
+    match (published, ended) {
+        (true, _) => Poll::Resident,
+        (false, true) if standing_down => Poll::Idle,
+        (false, true) => {
+            panic!("map load: object loader for {map} finished without resident models")
+        }
+        (false, false) => Poll::Loading,
+    }
 }
 
 /// The objects host's map state, which the world layers' object items
@@ -1388,11 +1466,20 @@ fn load_objects(
         }
         return;
     }
+    let blockout_modes: HashMap<_, _> = opened.map.tags().iter()
+        .filter(|tag| tag.group == map::FourCC(*b"mode"))
+        .filter_map(|tag| {
+            let path = tag.name.as_ref().filter(|path| path.starts_with(r"forge\blockout\"))?;
+            Some((path.clone(), tag.id))
+        })
+        .collect();
     let mut index = HashMap::new();
+    let mut dev_models = HashMap::new();
     let mut coverage = HashMap::<TagId, Result<ModelCoverage, String>>::new();
     let mut lit = None;
     let mut refused = 0;
     let mut casters = CasterSet::default();
+    let mut marker_variants = HashMap::new();
     for definition in definitions {
         if !state.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(owns) {
             return;
@@ -1409,22 +1496,14 @@ fn load_objects(
             // The geometry read for the first definition of a render model.
             let mut fresh = None;
             let cover = coverage.entry(mode).or_insert_with(|| {
-                let (cpu, cover, geo) = load_model(&mut opened, mode).map_err(|e| e.to_string())?;
+                let (cover, geo) = preload_model(&mut opened, &mut lit, &device, &queue, mode)?;
                 fresh = Some(geo);
-                let lit = lit.get_or_insert_with(|| LitObjects::new(&device));
-                if let Some(texture) = &cpu.normalization {
-                    lit.set_normalization(&device, &queue, texture);
-                }
-                // Model-local geometry and material ranges are validated
-                // before the model counts as resident.
-                if !lit.add_model(&device, &queue, mode.0, cpu.lit) || !lit.has(mode.0) {
-                    return Err("GPU refused the model's programs or textures".into());
-                }
                 Ok(cover)
             }).as_ref().map_err(Clone::clone)?;
             if model.node_count as usize != cover.nodes {
                 return Err("model and render model disagree on the node count".into());
             }
+            marker_variants.insert(definition.0, model.regions.clone());
             casters.add(definition, mode, &model, fresh.take(), &mut opened);
             Ok(Some((mode, Arc::clone(&cover.assets), cover.all_parts)))
         })();
@@ -1435,6 +1514,20 @@ fn load_objects(
             Ok(Some((mode, gpu, all_parts))) => {
                 palette.resolve(definition, palette::Definition::Model { gpu, all_parts });
                 index.insert(definition.0 as u16, mode.0);
+                let twin = opened.map.tag(definition).ok()
+                    .and_then(|tag| tag.name.as_deref())
+                    .and_then(crate::forge_glue::dev_view::dev_model_path)
+                    .and_then(|path| blockout_modes.get(&path).copied())
+                    .filter(|twin| *twin != mode);
+                if let Some(twin) = twin {
+                    let result = coverage.entry(twin).or_insert_with(|| {
+                        preload_model(&mut opened, &mut lit, &device, &queue, twin)
+                            .map(|(cover, _)| cover)
+                    });
+                    if result.is_ok() {
+                        dev_models.insert(definition.0 as u16, twin.0);
+                    }
+                }
             }
             Err(why) => {
                 palette.resolve(definition, palette::Definition::Failed);
@@ -1454,11 +1547,13 @@ fn load_objects(
         queue.submit([]);
     }
     let models = Arc::new(Models {
+        marker_variants,
         skies,
         retire: Some(retire),
         lit: Mutex::new(lit),
         coverage: RwLock::new(coverage.into_iter().filter_map(|(mode, result)| Some((mode, result.ok()?))).collect()),
         index,
+        dev_models,
         palettes: opened.decoder.used().clone(),
         sun_models: Some(Arc::new(casters.finish())),
     });
@@ -1554,6 +1649,8 @@ struct Opened {
     /// ([`override_materials`]), each as the materials map of its own
     /// build, read at the first lit model.
     overrides: Option<Vec<HashMap<u16, LitMaterial>>>,
+    /// The mounted projection material when this multiplayer cache lacks one.
+    hologram_material: Option<hologram_material::Source>,
 }
 
 fn open(name: &str, palettes: StagePalettes, formats: Option<StreamFormats>) -> Result<Opened, load::Error> {
@@ -1570,6 +1667,7 @@ fn open(name: &str, palettes: StagePalettes, formats: Option<StreamFormats>) -> 
         normalization: None,
         lightmap: None,
         overrides: None,
+        hologram_material: None,
         formats,
     })
 }
@@ -1604,6 +1702,15 @@ fn override_materials(o: &mut Opened) -> Vec<HashMap<u16, LitMaterial>> {
             Err(why) => eprintln!("native-objects: shader {:#010x}'s camouflage passes failed to preload: {why}", id.0),
         }
     }
+    if o.map.header().cache_type == map::CacheType::Multiplayer && o.formats.is_some()
+        && !found.iter().flat_map(|materials| materials.values()).any(|m| m.material.layers.iter()
+            .any(|l| l.layer == usize::from(native_render::object_program_gpu::HOLOGRAM_LAYER)))
+    {
+        match hologram_material::Source::read(o.decoder.palettes().clone()) {
+            Ok(source) => o.hologram_material = Some(source),
+            Err(why) => eprintln!("native-objects: Forge hologram material from {} is unavailable: {why}", hologram_material::MAP),
+        }
+    }
     if hooks::native_verbose() {
         eprintln!("native-objects: {} shaders with camouflage passes compile over every model's parts", found.len());
     }
@@ -1625,6 +1732,24 @@ fn log_override_refusal(shader: u32, layer: u8, why: &str) {
 /// uses the live indexed range, and the game never submits kinds 0 or 5.
 fn needs_object_program(part: &tags::geometry::Part) -> bool {
     part.is_drawn() && part.kind != load::PART_TRANSPARENT
+}
+
+fn preload_model(
+    opened: &mut Opened,
+    lit: &mut Option<LitObjects>,
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    mode: TagId,
+) -> Result<(ModelCoverage, RenderModelGeometry), String> {
+    let (cpu, cover, geometry) = load_model(opened, mode).map_err(|error| error.to_string())?;
+    let lit = lit.get_or_insert_with(|| LitObjects::new(device));
+    if let Some(texture) = &cpu.normalization {
+        lit.set_normalization(device, queue, texture);
+    }
+    if !lit.add_model(device, queue, mode.0, cpu.lit) || !lit.has(mode.0) {
+        return Err("GPU refused the model's programs or textures".into());
+    }
+    Ok((cover, geometry))
 }
 
 /// Compile all sections, including runtime-selected damage variants,
@@ -1692,8 +1817,16 @@ fn load_model(o: &mut Opened, mode: TagId) -> Result<(CpuModel, ModelCoverage, R
             display_parts.insert(section, keys);
         }
     }
+    let triangle_lists = geo.sections.iter().enumerate().flat_map(|(section, s)| {
+        s.geometry.parts.iter().enumerate().filter(|(_, p)| p.is_drawn()).filter_map(move |(part, p)| {
+            Some(((u16::try_from(section).ok()?, u8::try_from(part).ok()?), p.is_triangle_list()))
+        })
+    }).collect();
     let node_maps = geo.sections.iter().map(|section| section.node_map.clone()).collect();
-    let cover = ModelCoverage { display_parts, node_maps, nodes: geo.nodes.len(), assets, all_parts, ranges };
+    let cover = ModelCoverage {
+        hologram: hologram::Geometry::from_model(&geo, &lit),
+        display_parts, triangle_lists, node_maps, nodes: geo.nodes.len(), assets, all_parts, ranges,
+    };
     let cpu = CpuModel { lit, normalization: o.normalization.clone().flatten() };
     Ok((cpu, cover, geo))
 }
@@ -1735,13 +1868,21 @@ fn lit_material(o: &Opened, material: tags::material::Material) -> Result<LitMat
     if o.formats.is_none() {
         return Err("the game's stream formats do not read".into());
     }
+    shader_material(&o.map, &o.lib, material)
+}
+
+fn shader_material(
+    map: &NativeMap,
+    lib: &tags::material::ShaderLibrary,
+    material: tags::material::Material,
+) -> Result<LitMaterial, String> {
     let shader = material.shader;
-    let address = o.map.tag(shader).ok().and_then(|t| t.location).map(|l| l.address).ok_or("its shader tag has no address")?;
-    let values = o.lib.metadata().bytes(address + SHADER_VALUES, 8).map_err(|_| "its shader values do not read")?;
+    let address = map.tag(shader).ok().and_then(|t| t.location).map(|l| l.address).ok_or("its shader tag has no address")?;
+    let values = lib.metadata().bytes(address + SHADER_VALUES, 8).map_err(|_| "its shader values do not read")?;
     let word = |k: usize| u32::from_le_bytes([values[k], values[k + 1], values[k + 2], values[k + 3]]);
     Ok(LitMaterial {
         shader: ShaderValues { scalar_21: word(0), vector_24: word(4) },
-        properties: native_render::layer_pass::instance_properties(&o.lib, shader),
+        properties: native_render::layer_pass::instance_properties(lib, shader),
         material,
     })
 }
@@ -1870,7 +2011,7 @@ fn lit_parts(o: &mut Opened, geo: &RenderModelGeometry, materials: &HashMap<u16,
     let mut build = lit_model(&sections, materials, &formats, &engine, &mut vertex, &mut image);
     // A record can override any drawn part, including one whose own
     // material has no base pass.
-    if !overrides.is_empty() && sections.iter().any(|s| !s.parts.is_empty()) {
+    if (!overrides.is_empty() || o.hologram_material.is_some()) && sections.iter().any(|s| !s.parts.is_empty()) {
         let every_part = override_sections(&sections);
         for m in &overrides {
             let theirs = lit_model(&every_part, m, &formats, &engine, &mut vertex, &mut image);
@@ -1879,6 +2020,9 @@ fn lit_parts(o: &mut Opened, geo: &RenderModelGeometry, materials: &HashMap<u16,
                 log_override_refusal(shader, *layer, why);
             }
             build.input.append(theirs.input);
+        }
+        if let Some(source) = &mut o.hologram_material {
+            build.input.append(source.compile(&every_part, &formats, &engine).input);
         }
     }
     o.overrides = Some(overrides);
@@ -2101,6 +2245,24 @@ pub(crate) fn accumulation_target(mem: &dyn GuestMemory) -> Option<native_render
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The map load waits for the object loader to publish; a map with no
+    /// object or sky model is not waited for; a loader that ended without
+    /// either stops the load by name.
+    #[test]
+    fn the_map_load_waits_for_the_object_models() {
+        use render_bridge::map_load::Poll;
+        assert_eq!(load_poll(true, true, false, "zanzibar"), Poll::Resident);
+        assert_eq!(load_poll(true, false, false, "zanzibar"), Poll::Resident);
+        assert_eq!(load_poll(false, false, false, "zanzibar"), Poll::Loading);
+        assert_eq!(load_poll(false, true, true, "zanzibar"), Poll::Idle);
+        let ended = std::panic::catch_unwind(|| load_poll(false, true, false, "zanzibar"));
+        let why = ended.expect_err("a loader that ended with nothing stops the load");
+        assert!(
+            why.downcast_ref::<String>()
+                .is_some_and(|w| w.contains("object loader for zanzibar"))
+        );
+    }
 
     /// Every `Swap` ticks the frame clock, so it is never behind the
     /// `Swap` count; a clock left at 0 while frames swap (as when the D3D

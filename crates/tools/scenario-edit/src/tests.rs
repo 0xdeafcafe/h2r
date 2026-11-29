@@ -757,6 +757,7 @@ fn xray_draws_a_box_behind_a_wall_at_quarter_strength() {
                     center: position,
                     normal: [1.0, 0.0, 0.0],
                     color: [0.0, 0.0, 1.0],
+                    alpha: OVERLAY_ALPHA as f32,
                 }
             })
             .collect()
@@ -1632,6 +1633,27 @@ fn the_recordings_blocks_writes_save_with_the_scenario() {
     assert!(at > META);
     assert_eq!(&out[src.len()..src.len() + 3], [1, 2, 3]);
     open(out).validate_checksum().unwrap();
+}
+
+#[test]
+fn the_cutscene_blocks_writes_save_with_the_scenario() {
+    let src = fixture_at_end();
+    let mut s = read(src.clone());
+    let base = META + SCNR as u32;
+    assert!(s.set_cinematic_changes(vec![(base + 0xf40, vec![])]).is_err());
+    assert!(!s.is_modified() && s.changes().is_empty() && s.cinematic_changes().is_empty());
+    s.set_cinematic_changes(vec![(base + 0xf40, vec![7, 8]), (base + 0xf80, vec![9])])
+        .unwrap();
+    let c = s.changes();
+    assert!(c.patches.contains(&(base + 0xf40, vec![7, 8])));
+    assert!(c.patches.contains(&(base + 0xf80, vec![9])));
+    let out = write(&src, &s);
+    assert_eq!(&out[sfile(0xf40)..sfile(0xf40) + 2], [7, 8]);
+    assert_eq!(out[sfile(0xf80)], 9);
+    open(out).validate_checksum().unwrap();
+    // The writes are all of them, not a delta: none takes them back.
+    s.set_cinematic_changes(Vec::new()).unwrap();
+    assert!(s.changes().is_empty());
 }
 
 #[test]

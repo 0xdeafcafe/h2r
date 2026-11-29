@@ -114,6 +114,16 @@ ends. Material images share their backing allocation across passes, object
 and shader readers share ordinary tag metadata within a model load, and sun
 caster and receiver lookup holds weak references to the owning map state.
 
+### The map load
+
+The map load waits for every native stage's set (world, objects and sky,
+model lights, screen effects) on the guest's thread before the first game
+frame, as retail's reads the whole cache file; after it, a set not
+resident in a game view stops the frame by name
+([native-map-load.md](native-map-load.md), `render_bridge::map_load`).
+
+### Waits
+
 A stage that finds its resources not yet loaded draws nothing that frame
 and waits. Every such wait is bounded: when what it waits for can no
 longer arrive, the frame stops by name instead of drawing nothing.
@@ -127,10 +137,11 @@ longer arrive, the frame stops by name instead of drawing nothing.
 | Screen effects (`native_post_glue::EffectsSlot::ask`) | the loader finishes | it failed |
 | A loader or worker thread | it starts | it could not start, or the retire queue is gone (`native_map::begin_load`) |
 
-A world, opaque-object or sky stage that waits records itself for the
-frame (`render_bridge::frame_wait::hold`, cleared as the game views
-start, read with `held`): its pipelines compiling, its models loading or
-the sky's rest pose not made yet. Retail reads its geometry cache inside
+A world, opaque-object, sky, lights or post stage that waits records
+itself for the frame (`render_bridge::frame_wait::hold`, cleared as the
+game views start, read with `held`): its pipelines compiling, its set
+loading outside a map load `finish` waited on, or the sky's rest pose
+not made yet. Retail reads its geometry cache inside
 the frame, so no retail frame lacks them; a held frame is not the scene,
 and `render.spawn_view` and `render.view` answer only after a frame that
 held nothing (`agent_spawn_view::View::frame_ended`).

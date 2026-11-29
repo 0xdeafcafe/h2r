@@ -63,11 +63,11 @@ the data root and the checkout Studio was built from.
 
 | Method | Does | Answers |
 |---|---|---|
-| `project.list` | every `map` item of the packages `content/*/` in the checkout, then `<data>/packages/*/` | `{projects: [{name, path, origin, package, item, mode, base, error}]}` |
+| `project.list` | every `map` item of the packages `content/*/` in the checkout, then `<data>/packages/*/` | `{projects: [{name, path, origin, package, item, level, mode, base, error}], packages: [{package, path, origin, levels, shared_edits, shared_imports, error}]}` |
 | `project.read {project, closure?}` | resolves a project (a map's name, or a package directory with one map item) without building it or writing anything | `{project, file, package, item, origin, layers, authored, edit_files, edited, kits, scenario_from, lossy, problems}` |
 | `project.build {project}` | builds and writes the map package `<data>/maps/<name>/` with `receipt.json`; the authored layer is kept under `<data>/workspace/generated/` | `{dir, map_id, file, unchanged, took_ms, receipt, cache}`; `cache` is the build cache's `{reused, rebuilt, dropped, changed, laid_out, laid_reused, output_reused}` ([tag-workspace.md](tag-workspace.md#build-speed)) |
 | `project.play {project}` | refused (`REFUSED`) with no paired game, before anything is built; builds and writes as `project.build`, then calls the paired game's `maps.load {map_id}` | `{dir, map_id, file, unchanged, took_ms, game}` (`game`: `maps.load`'s answer) |
-| `doc.open {project, discard?}` | builds and writes as `project.build`, opens the output as the map; each edit, undo and `doc.save` then writes the map's changes as lines in the project's own edit file, over the lines the build was made with (docs/editor/tag-workspace.md, "Edits are data") | `{doc, name, log, project: {name, edit_file, dir, map_id, file, unchanged}}`; `doc.save` answers `{saved, project, path, log}` |
+| `doc.open {project, level?, discard?}` | builds and writes as `project.build`, opens the output as the map; each edit, undo and `doc.save` then writes the map's changes as lines in the project's own edit file, over the lines the build was made with (docs/editor/tag-workspace.md, "Edits are data") | `{doc, name, log, project: {name, edit_file, dir, map_id, file, unchanged}}`; `doc.save` answers `{saved, project, path, log}` |
 | `edits.list` | every `assets/tag-edits/*.yaml`, then `<data>/workspace/edits/*.yaml` | `{files: [{name, origin, path, entries, tags, problems}]}` |
 | `edits.check {project}` | applies every edit of the project once over its layers | `{project, files, edited, problems: [{file, line, tag, why}], overrides}` |
 | `edits.set {file, tag, path, value, project?}` | writes one `set` line into local file `file`; `project` records the tag's hash as `was` | `{file, path, line, replaced, was}` |
@@ -305,6 +305,9 @@ h2 studio asset.edits '{"asset":"package:pogo"}'
 | `forge.variant.set {asset?, target, field, value}` | sets a field the variant writes; one undo step of the document. `asset` opens that variant first |
 | `forge.variant.save {package?}` | writes the open variant as a `map-variant` item of `package`, else of the edit target: `{asset, saved, dirty, edit_target, path, log}` |
 | `forge.variant.place {block, item, at}` | adds an add op: `item` (`<group>:<path>`) in `block` at `at` |
+| `forge.palette {category?, query?}` | lists matching `rows`, their `total` and any library `problems`. Categories are `weapons`, `vehicles`, `scenery`, `blockout` and `prefabs` |
+| `forge.prefab.save {name}` | writes the selected added objects to a prefab in the Forge data directory, relative to the first selected object |
+| `forge.prefab.place {name, at}` | places the saved prefab with its pivot at world coordinates `[x,y,z]`. All parts share one undo step and one proposal to the own game in Forge |
 | `forge.variant.move {target, at}` | adds an entry op setting `target`'s position |
 | `forge.variant.delete {target}` | adds an entry op removing `target` |
 | `forge.items {query?, map?, custom?, limit?}` | the Forge palette, the rows of `asset.list {kind: "Forge items"}`: tag rows with `forge: {menu, custom, source}` |

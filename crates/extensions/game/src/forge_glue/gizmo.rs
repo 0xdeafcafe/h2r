@@ -29,6 +29,18 @@ fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
     ]
 }
 
+/// The object's axes in the scene, using the same turn as a Forge move.
+pub(super) fn object_place(frame: forge::Frame) -> game_markers::Place {
+    let (forward, up) = live_telemetry::rotation_axes(frame.rotation.map(f64::from));
+    let left = cross(up, forward);
+    game_markers::Place {
+        at: frame.position,
+        forward: forward.map(|v| v as f32),
+        left: left.map(|v| v as f32),
+        up: up.map(|v| v as f32),
+    }
+}
+
 impl Axes {
     /// The axes at `frame`, seen from `eye`: the object's own when `local`,
     /// else the world's. A frame or an eye that is not a number gives none.
@@ -42,20 +54,18 @@ impl Axes {
         if !finite {
             return None;
         }
-        let (x, z) = if local {
-            live_telemetry::rotation_axes(frame.rotation.map(f64::from))
+        let place = if local {
+            object_place(frame)
         } else {
-            ([1.0, 0.0, 0.0], [0.0, 0.0, 1.0])
+            game_markers::Place::facing(frame.position, 0.0)
         };
-        let y = cross(z, x);
         let away = std::array::from_fn::<f32, 3, _>(|i| frame.position[i] - eye[i]);
         let distance = away.iter().map(|d| d * d).sum::<f32>().sqrt();
         let length = (distance * ARM_SHARE).clamp(ARM_MIN, ARM_MAX);
-        let end =
-            |axis: [f64; 3]| std::array::from_fn(|i| frame.position[i] + length * axis[i] as f32);
+        let end = |axis: [f32; 3]| std::array::from_fn(|i| frame.position[i] + length * axis[i]);
         Some(Axes {
             origin: frame.position,
-            ends: [end(x), end(y), end(z)],
+            ends: [end(place.forward), end(place.left), end(place.up)],
         })
     }
 }

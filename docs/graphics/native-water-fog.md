@@ -50,22 +50,28 @@ The late passes of `render_scene_passes` (`0x0002bcd0`), in order. View kinds 1 
 | 8 | target 10 |
 | 14, 15 | the rasterizer data's bitmap at `+0x14` (`0x000197dd`, `0x000197fb`: `[[0x00485a80]+0x14]` through `0x000143c0`): 14 its image 0 (clears `ecx`, the image argument), 15 its image 1 (leaves the 1 loaded at `0x00019538`) |
 
-Every id of the table (`screen_look::engine_texture`) and how each native stage binds it:
+Every id of the table (`screen_look::engine_texture`, chosen per draw by `screen_look::bound` over the words the switch reads, `EngineWords`) and how each native stage binds it. Entries 7 and 11 of the jump table are zero (`h2 disasm 0x19b68`), so `engine_texture` panics on them by name; 0 and ids above 27 are past the table.
 
 | Id | Source | World layers (`layers_load`) | Water, objects, others |
 |---|---|---|---|
 | 1 | rasterizer `+0xc`, normalisation cube | bitmap (`Selection::normalization`) | bitmap |
-| 2, 3 | target 1 (texaccum) | frame graph target (`FogSet::supply`) | objects: the accumulation level |
-| 4 | the stage is cleared | no texture (`Stage::Empty`) | refused |
-| 5 | the view's bound target | refused | water edge blend and objects: a copy of the bound colour |
+| 2, 3 | target 1 (texaccum) | frame graph target (`FogSet::supply`) | objects: the accumulation level (`object_program::object_look_stages`, both ids) |
+| 4 | the stage is cleared | no texture (`Stage::Empty`) | objects: no texture; others refused |
+| 5 | the view's bound target (`0x00019604`: target `[0x004858b8]`) | a copy of the bound colour made before the structure's first run (`LayerViewPass::world_view`, `snapshot_gpu::ColourCopies`), supplied as id 5 | water edge blend and objects: a copy of the bound colour |
 | 6, 8, 13, 17, 19, 20, 21, 22, 23 | targets 3, 10, 9, `0x13`, `0x15`, `0x16`, 13, `0x11`, `0x17` | frame graph target (`FogSet::supply`) | water: sampled levels; ocean: 19 and 20; objects: 17 as the scene copy; lights: 8 and 13 |
-| 7, 11 | null jump-table entries | refused | refused |
-| 9 | rasterizer `+4`, attenuation volume | refused | lights |
-| 10, 12 | the light's gel or texture | refused | lights |
+| 7, 11 | null jump-table entries | named panic | named panic |
+| 9 | rasterizer `+4`, attenuation volume, image 0 (`0x00019673`) | bitmap (`Selection::attenuation`) | lights |
+| 10 | with a light context (`[0x004858c8]`) the light's gel (or texture 18's target, by the definition's flag `0x80000`); without, the rasterizer default `+0x64`, image 1 (`0x000196d3` leaves the 1 `0x00019538` loaded) | bitmap (`Selection::default_texture`, image 1) | lights |
+| 12 | with a light context the gel at the light's `+0x7c`; without, rasterizer `+4`, image 0 (`0x00019716`) | bitmap (`Selection::attenuation`) | lights |
 | 14, 15 | rasterizer `+0x14`, image 0 and 1 | bitmap (`Selection::rasterizer`) | bitmap |
-| 16, 18, 26, 27 | chosen at run time | refused (26 resolves to the shader's bitmap in the tag layer) | refused |
-| 24, 25 | the target a global word names | refused | screen effects |
-| 0, above 27 | past the table | refused | refused |
+| 16 | the widget's bitmap `[0x004e6978]`, image `[0x004e697c]` (`0x00019817` into `0x000143c0`, which takes datum -1 as the default `+0x64`, image 0) | engine stage; the frame reads the datum: -1 binds the default texture as 18 and 27 do, another bitmap panics by name (no frame-time decoder for a widget's bitmap) | HUD (`hud_material`) |
+| 18 | target `0x14` or `0x12` when live (`0x00025960`) and `[0x00485607]` is clear; else the default `+0x64`, image 0 | engine stage; the frame's words choose the target (`native_layers_glue::frame::engine_words`), or the default texture the set holds (`FogSet::set_default_texture`, decoded by `layers_load`) | refused |
+| 26 | the drawn shader's bitmap parameter (`0x00019a68`) | resolved to a bitmap by `tags::material` | resolved by `tags::material` |
+| 24, 25 | the target the word `[0x00485a18 + 4 id]` names (`0x00019a33`) | engine stage; the slot's word names the target | screen effects |
+| 27 | target `0x10` when the fog byte `0x00485a76` is set; else the default `+0x64`, image 0 (`0x00019ad5`) | engine stage; as 18 | refused |
+| 0, above 27 | past the table | panic | refused |
+
+A world layer's 16, 18 or 27 whose frame words choose the default texture gives the draw no view for the id, and `FogSet::supply` binds the set's own default bitmap there (the layer's load decodes it as a 2D image from `Selection::default_texture`). The object binder (`object_look_stages`) classifies each id through `screen_look::bound` too, and gives an object draw only the normalisation cube (1), the accumulation target (2, 3), the view copy (5) and the scene copy (17); the other ids stay refused in objects.
 
 Id 20 is target `0x16`, the refraction target: the sorted handler's `0x000352e0(0x16, 1)` downsamples the bound colour into it before the layer-15 draws. A world layer's pass that samples a render target stays an engine stage (`fog_gpu::Selection::targets`); `native_layers_glue::LayerViewPass::samples` names the frame graph's target for each id (`native_ocean_glue::sampled_targets`, the same lookup as the ocean's 19 and 20), and each view's draw gives `FogSet::supply` the sampled levels, which builds the passes' texture groups before the packets are made (`GpuWorld::layer_draws_from`, `culled_layer_draws`). A target that is not live panics by name in `one_frame`.
 
@@ -76,7 +82,7 @@ The world layers' load (`layers_load::load_with`: 1, 2, 5, 7, 8, 15, 17 and 20) 
 | Refusal (`FogRefusal`) | Cause |
 |---|---|
 | `Implementations` | a pass with more than one implementation: the load does not know the item's |
-| `Unsupplied` | an engine texture other than 1, 4, 14, 15 and the render targets (the view, the light's, run-time ones) |
+| `Unsupplied` | an engine texture with no supply in the pass's kind: the rasterizer bitmaps the selection lacks |
 | `Look: UnsetSlot`, `DefaultTexture` | a stage left to the previous draw, or the rasterizer default texture |
 | `Look: EngineVertexConstant` | a vertex constant the engine computes per draw |
 | `Look: EngineStates` | engine-driven states from a source other than the instance's |
@@ -273,6 +279,7 @@ Every layer goes through the layer begin `0x00044370`, the layer draw `0x0004455
 | Input | Where | How it is supplied |
 |---|---|---|
 | Override shaders | `object_program_gpu::override_sections`, `native_objects_glue::override_materials` | The map's shaders with passes in layer 18, 19 or 21 (`OVERRIDE_LAYERS`) are read once per map. Each model compiles their passes over every drawn part, after its own (`LitModelInput::append`), keyed by part and shader, so an item draws the passes of the shader its record names. One whose passes do not compile keeps its D3D draws, and the first reason per shader and layer is logged. |
+| Forge holograms | `native_objects_glue::hologram_material` | When a multiplayer map has no layer 21 override, Forge uses `objects\characters\prophet\shaders\regret_holo` from the mounted `00a_introduction` map. The loader reads its vertex programs, animated properties and scanline and noise textures from that cache and its disc resources. The object stage binds the current model's vertex streams and the current view's scene copy. Stage images are keyed by source map as well as bitmap datum. |
 | The view's own target (engine texture 5, `object_program::VIEW_TEXTURE`) | `LitObjects::view_copy`, one scratch texture per target copy | A stage of layer 18, 19 or 21 that samples it binds a copy of the bound colour. The pass is recorded as commands (`record_encoded`): the copy first, then a render pass of its own on the bound attachments with the draws (`gfx::renderer::encode_in_pass`). Coordinates are texels of the target's guest size, as a linear render target is read (`texaccum_dimensions`, `texaccum_scale`). In any other layer a stage sampling the view refuses at load. |
 | The scene copy (engine texture 17, `object_program::SCENE_COPY_TEXTURE`, `EngineBound::scene_copy`, `EngineStages::scene_copy`) | `LitObjects::scene_copy`, `SceneCopy::record` | The camouflage bump (layer 18) and the hologram projection (layer 21) sample the downsample the guest's `0x000352e0` makes at a sorted handler's entry with a four-stage copy of the view's colour: 320 by 240 times the render scale (`object_program_gpu::scene_copy_extent`). A layer 18 or 21 pass that samples it makes the copy once (a linear `gfx::blit::Blitter` read into a scratch texture per target copy, recorded ahead of the pass's draws), and every draw of the call binds it, its coordinates texels of 320 by 240 (`object_program::SCENE_COPY_SIZE`, `texaccum_scale`). In any other layer a stage sampling it refuses at load. |
 
@@ -281,7 +288,7 @@ Every layer goes through the layer begin `0x00044370`, the layer draw `0x0004455
 - The fog pass applies the layer draw's own gate (`[0x0048574c] == 3` or a fog byte set); otherwise it would fog views the game left clear.
 - Objects retain their layer-16 mask. In a mixed list, range admission uses the shader, geometry and texture bindings established by the sorted guest handler. A range that cannot sample its bound textures safely stays on the guest path.
 - Any engine texture id that is run-time chosen, the light's, a rasterizer bitmap other than 14 and 15 (which resolve) or a cleared stage refuses the material at load (`FogRefusal::Unsupplied`). The load line names the materials left on D3D and why, and every 1,800 layer-16 views a line gives the skip counts.
-- Layers 18 and 19 are taken only from the camouflage handler's calls (returns `0x00042015` and `0x0004205f`), 21 only from the hologram handler's (`0x00042721`). The handlers' regular layer replays run through the sorted indexed draw path.
+- The retail camouflage handler submits layers 18 and 19 (returns `0x00042015` and `0x0004205f`), and the retail hologram handler submits layer 21 (`0x00042721`). Forge also submits layer 21 for its spawn and held-object records after the view's transparent geometry. These records use the same scene copy and compiled object programs. See [How Forge things look](../game/forge-editing.md#how-forge-things-look).
 - A refused item (such as a fade byte while the device's stipple is on, a missing resident model or a shader that cannot compile) leaves that item and the remaining items to the guest dispatcher. Its resolved indexed ranges can still submit natively with the live material and stipple state.
 
 ## Not verified

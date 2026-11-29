@@ -2,7 +2,11 @@
 
 Status: Partly built. The mesh kernel (slice 1), the in-place
 geometry path (slices 2 and 3, for clusters, instanced definitions and
-`mode` sections), grown raw writes (slice 7, with
+`mode` sections), edit mode in the viewport and the Game panel's picture
+(slice 2: vertex, edge and face selection by click, box and loop, the
+component gizmo, the overlays, the Blender keymap, the tool panel and
+its redo panel), the loop tools (slice 4), sculpting (slice 14), the
+level collision rebuilt with a stroke (slice 13), grown raw writes (slice 7, with
 `MapEditor::append_raw` and **Use for lower LODs**, a checkbox on a model
 section and `geometry.lower_lods`), the collision compiler with `coll`
 BSPs as meshes, `coll_bsp` targets and **From render** (slice 8),
@@ -11,8 +15,10 @@ adding solids to a structure's level collision (slice 11, with a box
 solid as the editor's one level collision control) and the Textures tool
 (slices 5 and 6: painting, exporting, and writing edited images with
 the map's save) are
-implemented; the Modeling window is a section of the map inspector with
-buttons, not yet the gizmo, overlays and keymap below. A structure's
+implemented; the Modeling window is a section of the map inspector, and
+its outliner, object mode, the circle and lasso selections, the *Editor*
+key preset and the overlays past wire, selection and normals are
+designs. A structure's
 level collision is not a `geometry-edit` target, so the mesh session does
 not reach it; a `coll` BSP is (`coll_bsp:<tag>:<n>`). The one level collision edit is a box:
 **Add collision box** in the section (two corners) and
@@ -20,9 +26,9 @@ not reach it; a `coll` BSP is (`coll_bsp:<tag>:<n>`). The one level collision ed
 target's structure (`ModelAction::AddCollisionBox`), onto the boxes added
 before; `geometry.collision.clear` drops them. `Modeling::level_collision`
 holds the edit (`App::set_level_collision`), the save writes it, and Play
-sends it to a paired game (realtime-edits.md, "The editor"). Rebuilding a
-level's collision, converted map overlays, lightmap relighting for
-mesh edits and markers are designs. The physics tool edits the local
+sends it to a paired game (realtime-edits.md, "The editor"). Converted
+map overlays, lightmap relighting for mesh edits and markers are
+designs. The physics tool edits the local
 `phmo` tag in Modeling’s **Physics shapes** panel or through
 `model.physics.shapes` and `model.physics.set`. Each edit is one step
 in the tag document's undo history and saves with the map.
@@ -35,7 +41,9 @@ Code: `crates/tools/mesh-edit`, `crates/tools/geometry-edit`,
 `crates/formats/map/src/writer.rs` (`append_raw`, `append_metadata`),
 `crates/tools/scenario-edit/src/save.rs`,
 `crates/platform/assets/src/{encode,write}.rs`,
-`crates/apps/studio/src/app/{modeling,textures}.rs`,
+`crates/apps/studio/src/app/{modeling,mesh_tool,textures}.rs`,
+`crates/apps/studio/src/viewport/{mesh_tool,tools,sculpt}.rs`,
+`crates/apps/studio/src/ui/modeling/tools.rs`,
 `crates/apps/studio/src/api/bitmaps.rs`,
 `crates/apps/studio/src/api/geometry.rs`,
 `crates/apps/studio/src/api/geometry/physics.rs`,
@@ -51,7 +59,9 @@ tests in `crates/formats/map/src/tests.rs`,
 `a_geometry_raw_append_*`, `a_geometry_grown_block_*` and `bitmap_changes_*` in
 `crates/tools/scenario-edit/src/tests.rs`,
 `crates/platform/assets/src/encode_tests.rs`, the write tests in
-`crates/apps/studio/src/api/tests/bitmaps_tests.rs`, the `geometry_*` and `doc_undo_on_the_map_*` tests in
+`crates/apps/studio/src/api/tests/bitmaps_tests.rs`,
+`crates/apps/studio/src/app/mesh_tool_tests.rs`,
+`crates/apps/studio/src/api/tests/mesh_tool_tests.rs`, the `geometry_*` and `doc_undo_on_the_map_*` tests in
 `crates/apps/studio/src/api/tests.rs`.
 Switch: none in the environment. Two session switches in the Edit menu: **Allow growing full blocks** (the existing one) and **Allow unverified geometry writes** (off by default).
 
@@ -169,7 +179,10 @@ selected face on one side only), `Vb` the verts on `B`.
 | `RecalcNormals` | per connected component, orient faces alike across two-face edges; a closed component faces out (positive volume), an open one agrees with the majority of its source normals. Then every fan is recomputed | none |
 | `TrisToQuads` | pairs of selected triangles sharing a two-face edge join when their normals differ by at most `angle` degrees (default 1), they are of one material and group, continuous in both coordinates across the edge, and the quad is convex; flattest pair first, ties by lowest edge id, a triangle joins once. The lower face id keeps its id and corners; it refuses when nothing joins (`crates/tools/mesh-edit/src/ops/quads.rs`) | F -pairs, E -pairs |
 | `Triangulate` | a convex face as a fan from its first corner, any other by ear clipping from its first corner | F +(n-3) per face |
-| `SetMaterial`, `UvTransform`, `UvProject` | face material; a 3x2 matrix on selected corners' coordinates; planar or box projection | none |
+| `SetMaterial` | assigns the face material | none |
+| `UvTransform` | applies two affine rows to selected, unpinned corners in UV space | none |
+| `UvProject` | projects in mesh space onto XY (planar), the face normal's dominant plane (box), or around Z with Z as V (cylindrical) | none |
+| `UvSelectIsland`, `UvPin` | extends the selection across edges whose UVs match at both ends, or pins and unpins selected corners for subsequent UV operations | none |
 | `Inset` | the selected faces as one region (or with `individual`, each alone) are rewired to copies of their border verts, as `ExtrudeFaces` does, and a quad joins each border edge to its copy; the copies then move into the face by `thickness` (measured across the plane from each border edge, so a corner runs along its bisector, at most four times as far) and the region's verts move along its normal by `depth`. Coordinates stay on the faces: the inset face keeps its own, a side takes the border's. Refuses a region with no border (`ops/inset.rs`) | V +\|Vb\|, E +\|B\|+\|Vb\|, F +\|B\| per region |
 | `Bevel` | each selected edge with two faces that run it in opposite directions is replaced by one strip face. At each end the two faces' other edges are cut `width` from the end (at most half the edge, new verts interpolating position, coordinates and skin); a face round the end between the cuts takes them in place of the end, an end no face is left on goes, and any other end stays with the strip passing through it. The strip takes material and group from the first face and a flat normal. The bevelled edges may not share an end, and no edge may be cut by two of them (`ops/bevel.rs`) | edge whose ends each have three edges: V +2, E +3, F +1 |
 
@@ -282,6 +295,9 @@ later edit of that structure:
 The save (`StructureLevel::writes`) patches each block whose count
 holds and grows the rest in the ordinary metadata. `GeometrySession::
 level_change` gives the rebuilt level while the undo state holds it.
+
+A paired game gets the rebuilt level as a collision swap and the
+portals as writes ("In a running game").
 
 A stroke is refused as `Error::Refused`, naming the target, and nothing
 is logged or stepped, when the level cannot be read (not one collision
@@ -448,8 +464,8 @@ the slot's box as patches and its MOPP over the old program when it fits
 (`LevelWrites::mopp`). A BSP whose polygons are as imported writes
 nothing, so an undone edit is unedited. A compile the tag cannot hold (a
 material past its list, the limits) refuses the save naming the target. A
-paired game is not patched half way: the live path freezes geometry with
-a `reload` row until the map is reloaded.
+paired game gets the compiled BSP as a collision swap ("In a running
+game").
 
 **From render** replaces an open `coll_bsp` mesh with polygons made from
 an open render section's current mesh. Open the render section, then the
@@ -485,6 +501,31 @@ written and recomputed, the limits and the risks. In short:
 | `mode` section | triangle mesh with skin | requantised vertices in place | the model's one compression box; other LODs go stale |
 | `coll` BSP | polygon mesh | recompiled, blocks grown | the compiler; BSP physics slots |
 | `phmo` shape | primitive, or hull points | fixed patches | mass and inertia stay as they were |
+
+### In a running game
+
+Collision a geometry edit compiles again reaches a paired game whole, as
+a collision swap (`edit.collision.stage`, then `edit.collision.commit`;
+[agent-api-edit.md](../runtime/agent-api-edit.md), "Collision edits"),
+not as patches. `GeometrySession::live_collision`
+(`crates/tools/geometry-edit/src/live.rs`) lists each BSP to swap:
+
+| Edit | Swapped | Left to the save | Shows |
+|---|---|---|---|
+| Sculpt a structure cluster | the rebuilt level: eight blocks, per-leaf block, MOPP | the pathfinding (the game keeps the file's, `keep_pathfinding`) | rays next tick; bodies and object locations after the structure activation |
+| Edit a `coll` BSP | its eight blocks | the physics slot's box and MOPP | rays next tick; bodies when the object is made again |
+
+`GeometrySession::changes_live` is the save without them, which
+`play/raw_sync.rs` sends as raw entries and writes: the render mesh, and
+a sculpted structure's portals, whose planes are numbered in the rebuilt
+BSP. A portal polygon that grows is an **After reload** row.
+`play/collision_sync.rs` stages a BSP once its want has held still for
+250 ms (`QUIET`), so a stroke, a drag or a run of quick strokes is one
+stage and one commit; undo stages the file's blocks again. Only a
+structure's commit asks for the activation, and only when the stage's
+reply offers it: the game refuses it for a structure that is not the
+active one, where the swap goes without and the next BSP switch builds
+its bodies.
 
 `geometry_edit::GeometrySession` holds the open targets with no UI and
 hands its changes to the map's save, so the dirty mark, **Save map
@@ -684,36 +725,64 @@ pages open read-only.
   `phmo`, through `tags::object`), each with its write class and stale
   marks. The viewport is the scenario's, with the level drawn.
   **Object mode** selects targets and moves instances and markers with
-  the existing gizmo. **Edit mode** (Tab) opens the selected targets'
-  meshes; the scene draws them from the edit mesh's own export, so the
-  viewport shows what a save writes. The inspector's Modeling section
-  has buttons for `Bevel`, `Inset` and `TrisToQuads`, each with its
-  width, thickness, depth or angle, applying one op to the selection.
-  Its **Sculpt** part sets the brush (a picker), radius, strength,
-  falloff (a picker), flatten's height and the detail, and turns
-  **Brush in the viewport** on.
+  the existing gizmo (design). **Edit mode** opens the picked target's
+  mesh (**Edit mode** in the inspector's Modeling section; Tab leaves
+  it); the scene draws it from the edit mesh's own export, so the
+  viewport shows what a save writes. While a target is in edit mode the
+  pointer and the keys below are the mesh's, on the viewport and on the
+  Game panel's picture alike (`viewport/tools.rs`, `tool_input`).
+- **Tool panel** (`ui/modeling/tools.rs`). In edit mode the section
+  shows the mode (vertex, edge, face), the selection commands, and each
+  op with its parameters and its key: Extrude (distance along the
+  selection's normal), Inset (thickness, depth, each face alone), Bevel
+  (width), Loop cut (cuts, and where one cut sits), Subdivide (cuts),
+  Merge (a picker: centre, first, last), Weld (distance), Delete (a
+  picker: the mode's kind, or faces, edges, vertices, only faces),
+  Dissolve, Fill or bridge, Duplicate, Triangles to quads (angle),
+  Triangulate, Flip and Recalculate normals. A button applies what its
+  key does (`app/mesh_tool.rs`, `key_ops`), as one `ModelAction::Apply`:
+  one undo step, one entry of the op log, and the mesh the live raw sync
+  sends (`play/raw_sync.rs`). **Last operation** shows the last op with
+  its parameters while nothing has changed the mesh since; a change
+  takes that step back and applies the op with the new values
+  (`ModelAction::RedoLast`), one step again. Its **Sculpt** part sets
+  the brush (a picker), radius, strength, falloff (a picker), flatten's
+  height and the detail, and turns **Brush in the viewport** on.
 - **Brush** (`viewport/sculpt.rs`). On, over a structure cluster in edit
   mode, the cursor's hit on the edit mesh (`Mesh::raycast`) carries the
   brush ring, falloff rings where the weight is 0.75, 0.5 and 0.25
   (`Falloff::radius_at`), and a dot at the centre. A left drag collects
   the path, a point each quarter radius, drawn as it goes; the release
   applies one `Sculpt` op as one undo step. Alt+drag still orbits.
-- **Selection.** Click, Cmd/Ctrl+click and Shift+click as the outliner's
-  rules; box (drag), circle (C) and lasso (Ctrl+drag); through-mesh
-  selection in wireframe only. The viewport turns a pick into ids and
-  dispatches `Action::Mesh(MeshOp::Select)`; the kernel never sees a
-  ray.
-- **Gizmo.** `dear-imguizmo`, as the scenario's: one drag is
-  `MeshOp::Transform`s coalesced into one step. Pivot: selection centre,
-  active element, or 3D cursor; local axes are the active face's.
-  Grid and angle snapping are the toolbar's; vertex snapping (hold
-  Ctrl) snaps to the nearest vert under the cursor.
-- **Overlays.** Wire, verts and face dots by mode; selection; normals;
-  boundary and three-face edges; part and cluster colours; the collision
-  mesh; portals; lightmap-stale and out-of-cluster tints; texel density.
-  A budget line in the status bar: vertices of 65,535, the block's
-  bytes against its in-place size, the write class, the map's headroom
-  under its file and tag-memory bounds.
+- **Selection** (`viewport/mesh_tool.rs`). A click selects the element
+  of the mode's kind under the cursor: the face the ray meets first
+  (`Mesh::raycast`), or that face's vertex or edge nearest the point it
+  is met at. Cmd/Ctrl+click adds it or takes it out; a click off the
+  mesh clears. A drag is a box: a vertex is in it by where the picture
+  draws it, an edge with both ends in it, a face with every corner
+  (Cmd/Ctrl adds). A double-click selects the loop through the edge
+  under the cursor: the edge loop in edge mode, its vertices in vertex
+  mode, the faces its ring crosses in face mode. The viewport turns a
+  pick into ids and dispatches `MeshOp::Select` (or `SelectLoop`); the
+  kernel never sees a ray. Picking and the overlay take the mesh's
+  coordinates as the level's, which holds for a cluster. Circle (C),
+  lasso and through-mesh selection are design.
+- **Gizmo.** The viewport's `dear-imguizmo` gizmo (`gizmo_at` in
+  `viewport.rs`, the one placements use, on either picture) stands at
+  the centre of the selected vertices. G, R and S choose move, rotate
+  and scale; a drag is `MeshOp::Transform`s merged into one undo step,
+  each the change of the gizmo's matrix that frame
+  (`mesh_tool::gizmo_delta`), sealed on release. Grid and angle snapping
+  are the toolbar's. Other pivots, the active face's axes and vertex
+  snapping are design.
+- **Overlays.** Drawn over the picture, not depth tested: the mesh's
+  wire with its vertices (vertex mode) or face centres (face mode) while
+  it has at most 6,000 edges, the selected vertices, edges and faces
+  always, and with **Normals** on a line from each face's centre along
+  its normal (**Normal length**). Boundary and three-face edges, part
+  and cluster colours, the collision mesh, portals, lightmap-stale and
+  out-of-cluster tints, texel density and the status bar's budget line
+  are design.
 - **Textures** (`ToolKind::Textures`). The outliner lists the map's
   bitmaps, filtered by a substring, an edited one marked `*` (listing
   them by shader use of the selected object is design). The centre is
@@ -728,19 +797,34 @@ pages open read-only.
   and **New image, generated...** after it, and the bitmap's sequences
   with **Add a sequence** for the selected image ("Adding images and
   sequences" above).
-- **Keys.** A table in the editor keymap, two
-  presets. *Blender* (default in Edit mode): Tab mode; 1, 2, 3 vert,
-  edge, face; G, R, S move, rotate, scale, then X, Y, Z to constrain; E
-  extrude; Shift+D duplicate; X or Delete the delete menu; M merge;
-  Ctrl+R loop cut; Alt+click (or double-click) loop, Ctrl+Alt+click
-  ring; A all, Alt+A none, Ctrl+I invert, L linked under the cursor,
-  Ctrl+L linked, Ctrl+Plus and Ctrl+Minus more and less; F fill; Ctrl+B
-  bevel, I inset; Alt+N the normals menu; Ctrl+T triangulate, Alt+J
-  tris to quads; H hide, Alt+H show; Z shading; numpad period or Home
-  frame. *Editor* keeps W, E, R and X as the scenario tool has them and
-  puts every op on the toolbar and the context menu. The camera is
-  unchanged (right button to fly; Alt+left drag orbits, and a click
-  without a drag is the loop select). Textures: B brush, E eraser, S
+- **Keys.** The Blender preset, `mesh_tool::KEYMAP`, has the keyboard
+  while a target is in edit mode and no text field has it (Ctrl is Cmd
+  on a Mac); the scenario's W, E, R, X, F and Delete stand down.
+
+  | Key | Does |
+  |---|---|
+  | Tab | leaves edit mode |
+  | 1, 2, 3 | vertex, edge, face mode (`Mode`, converting the selection) |
+  | G, R, S | the gizmo moves, rotates, scales |
+  | E | `ExtrudeFaces` in face mode, else `ExtrudeEdges`, by the panel's distance along the selection's normal; the gizmo then moves the result |
+  | I | `Inset` |
+  | Ctrl+B | `Bevel` |
+  | Ctrl+R | `LoopCut` through the edge under the cursor, else the lowest selected edge |
+  | X, Delete | `Delete`: the mode's kind, or the panel's choice |
+  | Ctrl+X | `Dissolve` |
+  | M | `Merge` at the panel's choice |
+  | F | `Bridge` when the selected edges are two boundary chains, else `Fill` |
+  | Shift+D | `Duplicate` |
+  | Ctrl+T, Alt+J | `Triangulate`, `TrisToQuads` |
+  | A, Alt+A, Ctrl+I | all, none, invert |
+  | L, Ctrl+L | linked |
+  | Ctrl+=, Ctrl+- | more, less |
+
+  Subdivide, Weld, Flip and Recalculate normals are panel buttons. The
+  modal G, R and S (then X, Y, Z to constrain), the delete and normals
+  menus, H and Alt+H, Z shading, the ring select and the *Editor* preset
+  are design. The camera is unchanged (right button to fly; Alt+left
+  drag orbits). Textures: B brush, E eraser, S
   clone, G fill, I eyedropper, `[` and `]` size, X swap colours;
   Shift+click a line from the last point, Alt+click moves the clone
   source, the middle button pans.
@@ -861,7 +945,7 @@ the window does.
 - Multiplayer peers must load the same bytes
   ([scenario-editor.md](scenario-editor.md) §5).
 
-Out of scope: sculpting, modifiers, boolean operations, subdivision
+Out of scope: modifiers, boolean operations, subdivision
 surfaces, animation and rigging (`jmad`, nodes, weight painting), new
 tags (a new model, bitmap or shader; tags are made by the converters and
 `map::build`), shader editing beyond the Tags tool's fields, decorators,
@@ -910,7 +994,7 @@ more. Every acceptance test is on invented data; a disc test is
 | # | Slice | Size | Needs | Acceptance |
 |---|---|---|---|---|
 | 1 | **Mesh kernel**: arenas, `validate`, selection, `Transform`, `ExtrudeFaces`, `ExtrudeEdges`, `Duplicate`, `Delete`, `Merge`, `Weld`, `Fill`, `Flip`, `RecalcNormals`, `Triangulate`, `MeshOp`, import and stable export | L | nothing | every op's count row on a cube, a plane grid, an open shell and a three-face edge; `validate` after every op of a seeded random op sequence; an unedited import exports the source; replaying the op log reproduces the mesh; an op that fails changes nothing |
-| 2 | **Preview, no write**: `geometry-edit` targets for a `mode` section and a cluster; `tags::geometry_write::encode_section`; the Modeling tool (object and edit mode, overlays, gizmo, keymap); `geometry.*` and `mesh.*`; `doc` `geometry` with undo | L | 1 | `decode(encode(x)) == x` and `encode(decode(block)) == block` on invented sections of both layouts; every method's example runs (`every_method_in_methods_has_a_test`); the window's path and the API's make the same mesh; undo and redo through `doc.*`; a save with geometry edits is refused with a named reason; headless snapshot differs after an extrude |
+| 2 | **Preview, no write**: `geometry-edit` targets for a `mode` section and a cluster; `tags::geometry_write::encode_section`; the Modeling tool (edit mode: click, box and loop selection, the component gizmo, the wire, selection and normals overlays, the Blender keymap, the tool panel and its redo panel); `geometry.*` and `mesh.*`; `doc` `geometry` with undo | L | 1 | built; in `app/mesh_tool_tests.rs` on invented grids: each key's `MeshOp` with the panel's parameters, loop select by mode, box select by projected verts, the mode switch keeping the selection, the gizmo's frame as a `Transform`; in `api/tests/mesh_tool_tests.rs`: a key as one undo step, the redo panel, the pointer on the viewport and the picture; `decode(encode(x)) == x` and `encode(decode(block)) == block` on invented sections of both layouts; every method's example runs (`every_method_in_methods_has_a_test`); the window's path and the API's make the same mesh; undo and redo through `doc.*`; a save with geometry edits is refused with a named reason; headless snapshot differs after an extrude |
 | 3 | **Write, in place**: `MapEditor::patch_raw`; moved vertices for clusters, instance definitions and `mode` sections; compression box growth; part and cluster bounds; instance placements and markers; stale marks | M | 2 | the saved map differs from the source only in the moved vertices' bytes, the bounds and the checksum; it reads back to the edited positions within quantisation; a box growth rewrites every section at its own size; a count change is refused; package round trip (PPF3) |
 | 4 | **Loop tools**: `SelectLoop`, `SelectRing`, `LoopCut`, `TrisToQuads`, `Dissolve`; then `Bevel` and `Inset` | M | 1 | built in `crates/tools/mesh-edit` with synthetic fixtures: counts on a quad cylinder and open strip; loops stop at poles and three-face edges; cut attributes interpolate, including weights normalised to 255; joining and triangulating restores an untouched pair |
 | 5 | **Textures, paint and export**: `bitmap-edit` canvas, tools, PNG in and out, the Textures tool, live preview, `bitmap.*` without write | M | nothing | built in `crates/tools/bitmap-edit` and Studio on invented bitmaps: stamp, line, clone, fill, channel copy and turn pixel tests (`tests/stamp_fill.rs`); an undo snapshot shares untouched tiles and an edit that changed nothing is no step (`tests/history.rs`); import resample (`tests/import.rs`); `bitmap.pixels` after `bitmap.paint` with a line and a clone stroke, and the window's own line and clone drag (`api/tests/bitmaps_tests.rs`); export refused in a Git checkout |

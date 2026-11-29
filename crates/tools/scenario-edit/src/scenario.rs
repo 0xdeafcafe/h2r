@@ -457,6 +457,8 @@ pub struct Scenario {
     /// The script tables' writes. See [`Self::set_script_changes`].
     script_patches: Vec<(u32, Vec<u8>)>,
     script_grown: Vec<TagGrown>,
+    /// The cutscene blocks' writes. See [`Self::set_cinematic_changes`].
+    cinematic_patches: Vec<(u32, Vec<u8>)>,
     /// The payload as read, for the source of a resized data reference.
     payload: std::sync::Arc<[u8]>,
     /// Resized data references: each one's whole current payload, by the
@@ -692,6 +694,7 @@ impl Scenario {
             recording_grown: Vec::new(),
             script_patches: Vec::new(),
             script_grown: Vec::new(),
+            cinematic_patches: Vec::new(),
             payload: bytes.into(),
             data: std::collections::BTreeMap::new(),
             geometry: GeometryChanges::default(),
@@ -986,6 +989,7 @@ impl Scenario {
         out.tag_grown.extend(self.recording_grown.iter().cloned());
         out.patches.extend(self.script_patches.iter().cloned());
         out.tag_grown.extend(self.script_grown.iter().cloned());
+        out.patches.extend(self.cinematic_patches.iter().cloned());
         out.patches.extend(self.geometry.patches.iter().cloned());
         out.bsp_patches
             .extend(self.geometry.bsp_patches.iter().cloned());
@@ -1258,6 +1262,24 @@ impl Scenario {
     /// The script tables' in-place writes and grown tables.
     pub fn script_changes(&self) -> (&[(u32, Vec<u8>)], &[TagGrown]) {
         (&self.script_patches, &self.script_grown)
+    }
+
+    /// Replace the cutscene blocks' writes (all of them, not a delta):
+    /// patches to the scenario's own camera point, cutscene flag and
+    /// title elements, written in place (`hs::cinematic::level`; the
+    /// editor's Cinematics panel diffs its edited elements against the
+    /// source's). They are the scenario's bytes but no placement block's,
+    /// so they go out beside the blocks' own. An empty patch is refused.
+    pub fn set_cinematic_changes(&mut self, patches: Vec<(u32, Vec<u8>)>) -> Result<()> {
+        if patches.iter().any(|(_, b)| b.is_empty()) {
+            return Err(Error::Refused("a cutscene patch has no bytes"));
+        }
+        self.cinematic_patches = patches;
+        Ok(())
+    }
+    /// The cutscene blocks' in-place writes.
+    pub fn cinematic_changes(&self) -> &[(u32, Vec<u8>)] {
+        &self.cinematic_patches
     }
 
     /// Replace the other tags' grown blocks (all of them, not a delta).

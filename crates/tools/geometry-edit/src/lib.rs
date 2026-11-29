@@ -30,12 +30,16 @@
 //!   (`collision_build::level`), read from the map and written back as
 //!   patches and grown blocks in the ordinary metadata, or staged for the
 //!   live game.
+//! - [`live`]: the collision a geometry edit swaps into a running game
+//!   ([`GeometrySession::live_collision`]), and the save without it
+//!   ([`GeometrySession::changes_live`]).
 
 pub mod coll_target;
 mod grow;
 mod import;
 pub mod level_collision;
 pub mod level_rebuild;
+pub mod live;
 mod session;
 mod target;
 mod visibility;

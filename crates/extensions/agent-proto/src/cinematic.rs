@@ -1,0 +1,214 @@
+//! `cinematic.*`: the loaded map's cutscenes listed, played and stopped,
+//! and a camera point moved (docs/runtime/agent-api-input.md,
+//! "`cinematic`: play a cutscene"; the methods are
+//! `agent::cinematic`, the reading of a script as a cutscene
+//! `hs::cinematic`). Wire types only.
+
+use serde::{Deserialize, Serialize};
+
+/// `cinematic.list`: the scripts that are cutscenes, each with its
+/// timeline and whether it is running, and the map's camera points and
+/// cutscene flags. A read; no params.
+pub const LIST: &str = "cinematic.list";
+/// `cinematic.play`: run one script from its top on a thread of its own
+/// at the next tick ([`PlayParams`]). An act.
+pub const PLAY: &str = "cinematic.play";
+/// `cinematic.stop`: end a played script where it stands
+/// ([`StopParams`]). An act.
+pub const STOP: &str = "cinematic.stop";
+/// `cinematic.point.set`: move a camera point of the loaded scenario
+/// ([`PointSetParams`]). An act.
+pub const POINT_SET: &str = "cinematic.point.set";
+
+/// The methods above.
+pub const ALL: &[&str] = &[LIST, PLAY, STOP, POINT_SET];
+
+/// `cinematic.play`'s params.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PlayParams {
+    /// The script's name (without case). Any script of the map plays, not
+    /// only the ones `cinematic.list` names.
+    pub name: String,
+}
+
+/// `cinematic.stop`'s params.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StopParams {
+    /// The script to stop; absent, every played static script.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+}
+
+/// `cinematic.point.set`'s params: a camera point by its index or its
+/// name, and what to give it.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PointSetParams {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub index: Option<u32>,
+    /// The point's name (without case), when `index` is absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// World units.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub position: Option<[f32; 3]>,
+    /// Yaw, pitch and roll, radians.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub orientation: Option<[f32; 3]>,
+}
+
+/// A camera point of the loaded scenario.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Point {
+    pub index: u32,
+    pub name: String,
+    pub position: [f32; 3],
+    /// Yaw, pitch and roll, radians.
+    pub orientation: [f32; 3],
+}
+
+/// A cutscene flag of the loaded scenario.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Flag {
+    pub index: u32,
+    pub name: String,
+    pub position: [f32; 3],
+    /// Yaw and pitch, radians.
+    pub facing: [f32; 2],
+}
+
+/// One call on a cutscene's timeline (`hs::cinematic::Event`).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Event {
+    pub tick: u32,
+    /// `control`, `camera`, `title`, `fade`, `recording`, `script` or
+    /// `wait`.
+    pub track: String,
+    pub call: String,
+    pub args: Vec<String>,
+    /// How long the call's effect takes, when an argument says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ticks: Option<u32>,
+    /// An untimed wait or a branch came before it: `tick` is a lower
+    /// bound.
+    #[serde(default)]
+    pub after_open: bool,
+}
+
+/// One script that is a cutscene.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Cinematic {
+    pub name: String,
+    /// The script's index in the scenario's table.
+    pub script: u32,
+    /// `startup`, `dormant`, `continuous`, `static`, `stub` or `command`.
+    pub kind: String,
+    /// Ticks its literal sleeps and timed calls add up to.
+    pub ticks: u32,
+    /// Waits and branches the walk could not time (`ticks` is then a
+    /// lower bound).
+    pub open: u32,
+    pub events: Vec<Event>,
+    /// The camera points its `camera_set` calls name, in order.
+    pub camera_points: Vec<String>,
+    /// The titles its `cinematic_set_title` calls name, in order.
+    pub titles: Vec<String>,
+    /// `idle` (no thread, or a finished one), `running`, `sleeping`
+    /// (until `wake`) or `dormant`.
+    pub state: String,
+    /// The thread's wake tick while `sleeping`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wake: Option<i32>,
+}
+
+/// `cinematic.list`'s result.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct List {
+    pub cinematics: Vec<Cinematic>,
+    pub camera_points: Vec<Point>,
+    pub flags: Vec<Flag>,
+    /// Scripts of the map in all.
+    pub scripts: u32,
+    /// The game's tick, to place `wake` against.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tick: Option<u64>,
+}
+
+/// `cinematic.play`'s result.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Played {
+    pub name: String,
+    pub script: u32,
+    pub kind: String,
+    /// The thread slot it runs on.
+    pub slot: u32,
+    /// The game's tick when it was started; it runs from the next one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tick: Option<u64>,
+}
+
+/// `cinematic.stop`'s result.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Stopped {
+    /// The scripts whose threads were ended.
+    pub stopped: Vec<String>,
+    /// What the game is left with: a stopped script never reaches its own
+    /// `cinematic_stop` or `camera_control off`.
+    pub note: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn params_read_and_refuse_unknown_fields() {
+        let p: PlayParams = serde_json::from_value(json!({"name": "intro"})).unwrap();
+        assert_eq!(p.name, "intro");
+        assert!(serde_json::from_value::<PlayParams>(json!({})).is_err());
+        assert!(serde_json::from_value::<PlayParams>(json!({"name": "a", "from": 3})).is_err());
+        let s: StopParams = serde_json::from_value(json!({})).unwrap();
+        assert_eq!(s.name, None);
+        let p: PointSetParams =
+            serde_json::from_value(json!({"name": "cam_a", "position": [1.0, 2.0, 3.0]})).unwrap();
+        assert_eq!(
+            (p.index, p.position, p.orientation),
+            (None, Some([1.0, 2.0, 3.0]), None)
+        );
+        assert!(serde_json::from_value::<PointSetParams>(json!({"fov": 70})).is_err());
+    }
+
+    #[test]
+    fn a_list_round_trips_and_leaves_out_what_is_absent() {
+        let list = List {
+            cinematics: vec![Cinematic {
+                name: "intro".into(),
+                script: 2,
+                kind: "static".into(),
+                ticks: 135,
+                events: vec![Event {
+                    tick: 30,
+                    track: "camera".into(),
+                    call: "camera_set".into(),
+                    args: vec!["cam_b".into(), "60".into()],
+                    ticks: Some(60),
+                    after_open: false,
+                }],
+                camera_points: vec!["cam_b".into()],
+                state: "idle".into(),
+                ..Default::default()
+            }],
+            scripts: 3,
+            ..Default::default()
+        };
+        let v = serde_json::to_value(&list).unwrap();
+        assert_eq!(v["cinematics"][0]["events"][0]["ticks"], 60);
+        assert!(v["cinematics"][0].get("wake").is_none());
+        assert!(v.get("tick").is_none());
+        assert_eq!(serde_json::from_value::<List>(v).unwrap(), list);
+        assert_eq!(ALL.len(), 4);
+    }
+}

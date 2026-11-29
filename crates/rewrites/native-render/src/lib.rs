@@ -194,9 +194,12 @@ pub mod weather_scene;
 pub mod world;
 
 pub use scene_extract::layout::{
-    aux_depth, light_passes, object_lighting, object_nodes, object_walk, objects, post, skip, sky_rows,
+    aux_depth, layer_inputs, light_passes, object_lighting, object_nodes, object_walk, objects, post, skip, sky_rows,
     structure_parameters, world_layers, world_ranges,
 };
+/// The sorted list's order, which the one frame's layer 15 draws
+/// structure and object parts in (docs/graphics/native-objects.md).
+pub use scene_extract::layer_sort;
 
 #[cfg(feature = "gpu")]
 pub use lighting::Lighting;

@@ -14,7 +14,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use forge::piece::{PieceInfo, PieceState, turned};
 use forge::{Frame, Material, PieceDef};
 use forge_shapes::Role;
-use game_markers::Tri;
+use game_markers::{Line, Tri};
 
 use super::markers_world::Group;
 
@@ -49,12 +49,6 @@ pub struct Draw {
     pub look: Look,
 }
 
-fn all_clip(def: &PieceDef) -> bool {
-    Role::ALL
-        .iter()
-        .all(|r| *def.materials.get(*r) == Material::Clip)
-}
-
 fn any_nodraw(def: &PieceDef) -> bool {
     Role::ALL
         .iter()
@@ -72,7 +66,7 @@ pub fn draws(pieces: &[PieceInfo], overlay: bool, ghost: Option<(PieceDef, Frame
                 Look::Pending
             } else if !overlay {
                 return None;
-            } else if all_clip(&p.def) {
+            } else if p.def.is_barrier() {
                 Look::Barrier
             } else if any_nodraw(&p.def) {
                 Look::Nodraw
@@ -117,7 +111,11 @@ pub fn group(d: &Draw) -> Option<Group> {
         }
         let ring: Vec<[f32; 3]> = face.ring.iter().map(|p| world(*p)).collect();
         for i in 0..ring.len() {
-            edges.push([ring[i], ring[(i + 1) % ring.len()]]);
+            edges.push(Line {
+                a: ring[i],
+                b: ring[(i + 1) % ring.len()],
+                colour: [colour[0], colour[1], colour[2], LINE_ALPHA],
+            });
         }
         for i in 1..ring.len().saturating_sub(1) {
             tris.push(Tri::flat([ring[0], ring[i], ring[i + 1]], skin));
@@ -126,7 +124,7 @@ pub fn group(d: &Draw) -> Option<Group> {
     if edges.is_empty() {
         return None;
     }
-    let anchor = edges[0][0];
+    let anchor = edges[0].a;
     Some(Group {
         edges,
         dim: Vec::new(),

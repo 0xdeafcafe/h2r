@@ -14,6 +14,7 @@ pub(super) fn draw(
     fp: Fpu,
     scratch: u32,
     camera: frame_scene::Camera,
+    markers: Option<crate::native_objects::MarkerDraw>,
 ) -> Result<bool, MemFault> {
     let clusters = scene_step::with_open(|open| {
         let (scene, view) = open.expect("one_frame: late view");
@@ -41,6 +42,7 @@ pub(super) fn draw(
     }
 
     crate::native_layers::frame_late(mem, placements, 15);
+    if let Some(markers) = markers { scene_step::with_builder(markers.submit); }
     let primary = mem.u16(0x0048_5602)? != 2;
     let late = primary && mem.u32(colour_pass::global::VIEW_KIND)? != 6;
     let colour = primary

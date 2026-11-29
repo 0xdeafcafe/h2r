@@ -4,6 +4,7 @@
 //! session, but for a reload of the session's own (**Rebuild map**, the
 //! reload after **Build AI ground**): the driver carries the editor across
 //! it and the session goes on over the reloaded map ([`reload`]).
+pub(crate) mod dev_view;
 mod editing;
 pub mod gizmo;
 pub mod ground;
@@ -90,6 +91,21 @@ pub fn requested() -> Result<bool, String> {
 
 fn current() -> Option<Shared> {
     CURRENT.lock().unwrap_or_else(|e| e.into_inner()).upgrade()
+}
+
+/// A palette object's proposed pose. A carried object names its live body
+/// so the object stage can replace that draw with the preview.
+#[cfg(any(feature = "gpu", test))]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct PlacementGhost {
+    pub(crate) definition: u32,
+    pub(crate) place: game_markers::Place,
+    pub(crate) handle: Option<u32>,
+}
+
+#[cfg(feature = "gpu")]
+pub(crate) fn placement_ghost() -> Option<PlacementGhost> {
+    current()?.lock().unwrap_or_else(|e| e.into_inner()).placement_ghost
 }
 
 /// The other seats' drawn bodies, as the last tick left them: the
@@ -258,6 +274,8 @@ struct Driver {
     marks: Arc<Vec<markers_world::Entry>>,
     marks_at: Option<u32>,
     marks_preview: bool,
+    #[cfg(feature = "gpu")]
+    placement_ghost: Option<PlacementGhost>,
     /// The other seats' drawn bodies as the last tick left them, for the
     /// native renderer's object pass ([`monitor_bodies`]).
     bodies: Vec<forge::look::body::Draw>,
@@ -291,6 +309,10 @@ impl Driver {
         self.marks = Arc::default();
         self.marks_at = None;
         self.marks_preview = false;
+        #[cfg(feature = "gpu")]
+        {
+            self.placement_ghost = None;
+        }
         markers_world::clear();
         pieces_world::clear();
         nav_world::clear();
@@ -378,7 +400,8 @@ impl Driver {
         }
     }
 
-    fn tick(&mut self, m: &dyn guest_layout::GuestMemory) {
+    fn tick(&mut self, guest: &mut runtime::Guest) {
+        let m: &dyn guest_layout::GuestMemory = &*guest;
         // The co-op link offers its lanes before anything else, so a
         // session that opens this tick finds them.
         self.link.tick(m);
@@ -523,6 +546,8 @@ impl Driver {
                     }
                 }
             }
+            e.apply_dev_view(guest, tick);
+            let m: &dyn guest_layout::GuestMemory = &*guest;
             let now = tick as f32 / 30.;
             crate::forge_readout::publish(e.readout_scene(game));
             crate::forge_hud::publish(e.monitor_hud(now));
@@ -538,6 +563,10 @@ impl Driver {
                 pieces_world::publish(&e.piece_draws());
             }
             self.marks_preview = preview;
+            #[cfg(feature = "gpu")]
+            {
+                self.placement_ghost = e.placement_ghost(m);
+            }
             let (aimed, held) = e.marker_pins();
             markers_world::publish(&self.marks, aimed, held);
             nav_world::publish(e.nav_lines());
@@ -630,11 +659,12 @@ impl Feature for Hooks {
             }
         });
         let driver = self.0.clone();
-        b.frame().on_tick("apply Forge input", move |o| {
+        b.tick().after("apply Forge input", move |c| {
             driver
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
-                .tick(&*o.guest());
+                .tick(&mut *c.ctx.memory());
+            Ok(())
         });
         let driver = self.0.clone();
         b.snapshot(SnapshotPolicy::forbid_while(move || {
@@ -732,6 +762,8 @@ pub fn install(
         marks: Arc::default(),
         marks_at: None,
         marks_preview: false,
+        #[cfg(feature = "gpu")]
+        placement_ghost: None,
         bodies: Vec::new(),
         reason: "Waiting for a local multiplayer map.".into(),
         reloader: None,
@@ -894,6 +926,14 @@ impl LocalApi for Backend {
         };
         e.propose(tick, op, was)
     }
+
+    fn propose_batch(&self, tick: u32, ops: Vec<Op>) -> Result<local::BatchReply, String> {
+        let mut driver = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(editor) = driver.editor.as_mut() else {
+            return Err(driver.reason.clone());
+        };
+        editor.propose_batch(tick, ops)
+    }
 }
 
 #[cfg(test)]
@@ -917,6 +957,8 @@ mod tests {
             marks: Default::default(),
             marks_at: None,
             marks_preview: false,
+            #[cfg(feature = "gpu")]
+            placement_ghost: None,
             bodies: Vec::new(),
             reason: String::new(),
             reloader: None,

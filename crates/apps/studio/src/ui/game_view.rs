@@ -2,10 +2,15 @@
 //! the picture ring (`play::picture`) to a texture and drawn above the
 //! session controls (docs/editor/game-view.md, "Attached mode").
 //!
-//! The game keeps its window and its input. With a pose Studio sent
-//! (Free and Editor cameras), the picture is edited like the viewport: a
-//! click selects what is under it and the viewport's gizmo is drawn over
-//! the selection (docs/editor/game-view.md, "Editing in the panel").
+//! With a pose Studio sent (Free and Editor cameras), the picture is
+//! edited like the viewport: the viewport's toolbar sits over it, and its
+//! tools (select, the gizmo, place, draw a trigger volume, delete,
+//! duplicate, what is shown) take the picture's clicks through the same
+//! code (`viewport::tools`) while the game does not hold the input
+//! (docs/editor/game-view.md, "Editing in the panel"). An armed Forge
+//! palette item is one of those tools; without a pose (Player, or an
+//! attached game) its ray comes from the game's camera sample for the
+//! displayed frame instead.
 
 use std::collections::BTreeSet;
 use std::time::Instant;
@@ -20,7 +25,7 @@ use crate::play::camera::Mode;
 use crate::play::input::{Frame, PadSample};
 use crate::play::picture::{Picture, State, Stats};
 use crate::theme;
-use crate::viewport::{self, Gpu, ViewportView};
+use crate::viewport::{GizmoSurface, Gpu, Pointer, Press, ViewportView};
 
 struct Texture {
     texture: wgpu::Texture,
@@ -43,7 +48,8 @@ pub struct GameViewUi {
 impl GameViewUi {
     /// Draws the picture, or why there is none. `header` is the game's map,
     /// phase and the link plate's state.
-    /// `viewport` lends the picture its gizmo and its settings.
+    /// `viewport` lends the picture its tools, its gizmo and its
+    /// settings; `hint` is the status bar's.
     pub fn draw(
         &mut self,
         ui: &Ui,
@@ -51,6 +57,7 @@ impl GameViewUi {
         header: &str,
         gpu: &mut Gpu<'_>,
         viewport: &mut ViewportView,
+        hint: &mut Option<String>,
     ) {
         let now = Instant::now();
         let Some(picture) = app.pairing.picture.as_mut() else {
@@ -76,6 +83,7 @@ impl GameViewUi {
             _ => {}
         }
         if let Some(texture) = self.upload(picture, gpu) {
+            toolbar(ui, app, viewport, hint);
             let (w, h) = self.texture.as_ref().map_or((1, 1), |t| t.size);
             let wide = ui.content_region_avail()[0].max(64.0);
             let size = [wide, wide * h as f32 / w as f32];
@@ -83,7 +91,7 @@ impl GameViewUi {
             ui.image(texture, size);
             let hovered = ui.is_item_hovered();
             if !play_input(ui, app, hovered) {
-                edit(ui, app, viewport, origin, size, hovered);
+                edit(ui, app, viewport, origin, size, hovered, stats.tick);
             }
         } else if stats.frames == 0 {
             ui.text_disabled("Waiting for the first frame...");
@@ -119,10 +127,7 @@ impl GameViewUi {
             let view = texture.create_view(&Default::default());
             // A new size keeps the registered id and swaps its view.
             let id = match self.texture.as_ref().map(|t| t.id) {
-                Some(id) => gpu
-                    .renderer
-                    .update_external_texture(id, &view)
-                    .map(|()| id),
+                Some(id) => gpu.renderer.update_external_texture(id, &view).map(|()| id),
                 None => gpu.renderer.register_external_texture(&view),
             };
             let id = match id {
@@ -253,7 +258,7 @@ fn sample(ui: &Ui) -> Frame {
 /// has no pose to edit from) captures. Returns true when the input is held,
 /// so the picture is not also edited.
 fn play_input(ui: &Ui, app: &mut App, hovered: bool) -> bool {
-    let player = app.pairing.view.mode() == Mode::Player;
+    let player = app.pairing.view.mode() == Mode::Player && !palette_on_game(app);
     let input = &mut app.pairing.input;
     if input.captured() {
         if ui.is_key_pressed_with_repeat(Key::Escape, false) || !ui.is_window_focused() {
@@ -270,9 +275,44 @@ fn play_input(ui: &Ui, app: &mut App, hovered: bool) -> bool {
     false
 }
 
+/// Whether a Forge palette item is armed for the paired Forge game: a
+/// click on the picture places it, even with no pose to edit from.
+fn palette_on_game(app: &App) -> bool {
+    app.forge_game() && super::forge_palette::armed(app)
+}
+
+/// The viewport's editing tools over the picture
+/// ([`super::toolbar::edit_tools`]): off while the game holds the input,
+/// and in Player, which has no pose to edit from.
+fn toolbar(ui: &Ui, app: &mut App, viewport: &mut ViewportView, hint: &mut Option<String>) {
+    let off = !editable(app.pairing.input.captured(), app.pairing.view.drawn().is_some());
+    let disabled = ui.begin_disabled_with_cond(off);
+    let right = ui.cursor_screen_pos()[0] + ui.content_region_avail()[0];
+    let mut actions = Vec::new();
+    super::toolbar::edit_tools(ui, app, viewport, &mut actions, hint, right);
+    drop(disabled);
+    if off {
+        return;
+    }
+    super::dispatch_actions(app, actions);
+    if let Some(armed) = viewport.tool_hint()
+        && ui.is_window_hovered()
+    {
+        *hint = Some(armed);
+    }
+}
+
+/// Whether the picture's tools act: captured play keeps the mouse and
+/// keys, and only a pose Studio sent has a camera to aim them with.
+pub(crate) fn editable(captured: bool, posed: bool) -> bool {
+    !captured && posed
+}
+
 /// Editing in the picture, drawn from the pose Studio last sent: the
-/// gizmo over the selection, and a click that selects. In Player there
-/// is no pose to draw from, so the picture is only shown.
+/// gizmo over the selection, and the tools' presses. In Player there is
+/// no pose to draw from, so the picture is only shown, bar an armed Forge
+/// palette item, whose ray comes from the game's camera sample for the
+/// displayed frame (`tick`).
 fn edit(
     ui: &Ui,
     app: &mut App,
@@ -280,8 +320,20 @@ fn edit(
     origin: [f32; 2],
     size: [f32; 2],
     hovered: bool,
+    tick: Option<u64>,
 ) {
     let Some(pose) = app.pairing.view.drawn() else {
+        if palette_on_game(app) {
+            if hovered && ui.is_mouse_clicked(MouseButton::Left) {
+                let m = ui.io().mouse_pos();
+                let uv = [(m[0] - origin[0]) / size[0], (m[1] - origin[1]) / size[1]];
+                match sampled_pointer(app, tick, uv, size[0] / size[1].max(1.0)) {
+                    Ok(pointer) => press_pointer(app, viewport, &pointer, Press::click(false)),
+                    Err(e) => app.error(e),
+                }
+            }
+            return;
+        }
         if hovered {
             ui.set_item_tooltip("Choose the Free or Editor camera to edit in the picture.");
         }
@@ -290,29 +342,50 @@ fn edit(
     let aspect = size[0] / size[1].max(1.0);
     let camera = pose.camera(aspect);
     let (over, using) = viewport.picture_gizmo(ui, app, &camera, origin, size);
+    // Edit mode's wire and selection, over the game's picture.
+    viewport.mesh_overlay(ui, app, GizmoSurface::Picture, &camera, origin, size);
     let io = ui.io();
-    let clicked = hovered
-        && !over
-        && !using
-        && !io.key_alt()
-        && ui.is_mouse_clicked(MouseButton::Left);
-    if clicked {
-        let m = io.mouse_pos();
-        let uv = [(m[0] - origin[0]) / size[0], (m[1] - origin[1]) / size[1]];
-        let extend = io.key_ctrl() || io.key_super();
-        click_picture(app, &camera, uv, aspect, extend);
-    }
+    let m = io.mouse_pos();
+    let uv = [(m[0] - origin[0]) / size[0], (m[1] - origin[1]) / size[1]];
+    let press = Press {
+        pressed: hovered
+            && !over
+            && !using
+            && !io.key_alt()
+            && ui.is_mouse_clicked(MouseButton::Left),
+        released: ui.is_mouse_released(MouseButton::Left),
+        extend: io.key_ctrl() || io.key_super(),
+        cancel: hovered && ui.is_key_pressed(Key::Escape),
+        double: hovered
+            && !over
+            && !using
+            && !io.key_alt()
+            && ui.is_mouse_double_clicked(MouseButton::Left),
+    };
+    press_picture(app, viewport, &camera, uv, aspect, press);
 }
 
-/// A left click on the picture at `uv` (0..1, x right, y down), drawn by
-/// `camera` at `aspect`: the selection a viewport click there makes, with
-/// `extend` (Ctrl/Cmd) adding to or taking from it.
-pub(crate) fn click_picture(app: &mut App, camera: &Camera, uv: [f32; 2], aspect: f32, extend: bool) {
-    let ray = camera.ray(uv[0], uv[1], aspect);
+/// The left button on the picture at `uv` (0..1, x right, y down), drawn
+/// by `camera` at `aspect`: what the same press in the viewport does
+/// with the viewport's armed tool, through the same
+/// [`ViewportView::tool_input`].
+pub(crate) fn press_picture(
+    app: &mut App,
+    viewport: &mut ViewportView,
+    camera: &Camera,
+    uv: [f32; 2],
+    aspect: f32,
+    press: Press,
+) {
+    press_pointer(app, viewport, &Pointer::at(*camera, uv, aspect), press);
+}
+
+/// A press on the picture at `pointer`, through the viewport's tools.
+fn press_pointer(app: &mut App, viewport: &mut ViewportView, pointer: &Pointer, press: Press) {
     let mut actions = Vec::new();
     // The game draws every placement itself: none is drawn by a live
     // object in Studio's place.
-    viewport::pick_click(app, &ray, extend, &BTreeSet::new(), &mut actions);
+    viewport.tool_input(app, GizmoSurface::Picture, pointer, press, &BTreeSet::new(), &mut actions);
     super::dispatch_actions(app, actions);
 }
 
@@ -334,9 +407,60 @@ pub fn line(stats: &Stats) -> String {
             "{size}{:.0} fps · {} dropped{}",
             stats.fps,
             stats.dropped,
-            stats.tick.map_or_else(String::new, |t| format!(" · tick {t}")),
+            stats
+                .tick
+                .map_or_else(String::new, |t| format!(" · tick {t}")),
         ),
     }
+}
+
+/// The pointer through the clicked player's part of the paired picture,
+/// from the game's camera sample for the displayed frame: the palette
+/// tool's ray source when Studio sent no pose to draw from (Player, or
+/// an attached game).
+fn sampled_pointer(
+    app: &App,
+    tick: Option<u64>,
+    uv: [f32; 2],
+    aspect: f32,
+) -> Result<Pointer, &'static str> {
+    if !crate::play::select::matching(app) {
+        return Err("Open the paired game's map to place a Forge item");
+    }
+    let tick = tick.ok_or("The displayed game frame has no tick")?;
+    let exact = app.pairing.mirror.as_ref().and_then(|s| s.at_tick(tick));
+    let sample = exact
+        .as_ref()
+        .or(app.pairing.shown.as_ref())
+        .ok_or("Waiting for the game's camera")?;
+    let cameras = &sample.cameras;
+    let views = || cameras.iter().filter(|v| v.is_game());
+    let width = views()
+        .map(|v| f32::from(v.viewport[3]))
+        .reduce(f32::max)
+        .ok_or("The game hasn't supplied a world camera")?;
+    let height = views()
+        .map(|v| f32::from(v.viewport[2]))
+        .reduce(f32::max)
+        .ok_or("The game hasn't supplied a world camera")?;
+    let [x, y] = [uv[0] * width, uv[1] * height];
+    let view = views()
+        .find(|v| {
+            let [t, l, b, r] = v.viewport.map(f32::from);
+            l <= x && x < r && t <= y && y < b
+        })
+        .ok_or("Click inside a player's view")?;
+    if sample.tick != tick && u64::from(view.scene_tick) != tick {
+        return Err("No camera sample for this frame. Pause the game to place precisely");
+    }
+    let [t, l, b, r] = view.viewport.map(f32::from);
+    let mut camera = *app.session.camera();
+    crate::play::presence::game_view(&mut camera, view);
+    Ok(Pointer::at(
+        camera,
+        [(x - l) / (r - l), (y - t) / (b - t)],
+        aspect * ((r - l) / width) / ((b - t) / height),
+    ))
 }
 
 #[cfg(test)]

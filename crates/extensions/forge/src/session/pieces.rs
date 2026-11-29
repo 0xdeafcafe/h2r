@@ -14,6 +14,8 @@
 //! holds ([`crate::World::piece_loaded`]) and no other, so a piece whose
 //! definition the map lacks is pending; [`Session::adopt_copy`] takes the
 //! objects of a rebuilt map and nothing is pending after.
+use std::collections::BTreeSet;
+
 use forge_doc::{BlockKind, Edit, Endpoint, FieldWrite, Forge, OpId, Placement};
 use forge_shapes::PieceDef;
 
@@ -39,6 +41,7 @@ impl Session {
             .iter()
             .filter_map(|o| {
                 let def = o.piece.clone()?;
+                let disabled = def.is_barrier() && self.disabled_barriers.contains(&o.id);
                 let live = self.objects.iter().any(|p| p.id == o.id);
                 Some(PieceInfo {
                     id: o.id,
@@ -46,7 +49,9 @@ impl Session {
                     name: def.name(),
                     bounds: piece::bounds(&def, o.frame),
                     def,
-                    state: if live {
+                    state: if disabled {
+                        PieceState::Disabled
+                    } else if live {
                         PieceState::Live
                     } else {
                         PieceState::Pending
@@ -163,6 +168,40 @@ impl Session {
         }
         let ops = self.ops(edits)?;
         self.edit(world, tick, ops, None)
+    }
+
+    /// Remake only the live objects whose definition's model reference changed.
+    pub fn respawn_piece_models(
+        &mut self,
+        world: &mut impl World,
+        paths: &BTreeSet<String>,
+    ) -> Result<(), String> {
+        self.restore(world)?;
+        let before: Vec<_> = self.objects.iter().map(scene::Object::from).collect();
+        let mut index = 0;
+        while index < self.objects.len() {
+            let object = &self.objects[index];
+            if !paths.contains(&object.item.tag.path) || !piece::is_piece_item(&object.item) {
+                index += 1;
+                continue;
+            }
+            world.delete(object.handle)?;
+            let mut object = self.objects.remove(index);
+            match world.respawn(&object.item, object.frame) {
+                Ok(handle) => {
+                    object.handle = handle;
+                    self.objects.insert(index, object);
+                }
+                Err(error) => {
+                    if scene::reconcile(world, &mut self.objects, &before, true).is_err() {
+                        self.repair = Some(before);
+                    }
+                    return Err(error);
+                }
+            }
+            index += 1;
+        }
+        Ok(())
     }
 
     /// Duplicate the piece `source` at `frame`: a piece of the same

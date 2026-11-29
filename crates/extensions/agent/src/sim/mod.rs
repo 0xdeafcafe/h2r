@@ -244,6 +244,8 @@ pub fn install(agent: &Agent, bots: Box<dyn Bots>, probe: Option<SessionProbe>) 
     quit::install(agent, agent_proto::host_quit::hub());
     shot::install(agent, agent_proto::host_shot::hub());
     window::install(agent, agent_proto::host_window::hub());
+    // The cutscene methods share the host-write rule (`cinematic.rs`).
+    crate::cinematic::install(agent, h.clone());
     h
 }
 

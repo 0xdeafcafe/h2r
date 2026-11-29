@@ -259,7 +259,7 @@ fn rgb(c: [u8; 3]) -> [f32; 3] {
 }
 
 fn vertex(position: [f32; 3], normal: [f32; 3], color: [f32; 3]) -> Vertex {
-    Vertex { position, normal, color, center: position }
+    Vertex { position, normal, color, alpha: 1.0, center: position }
 }
 
 fn lerp(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {

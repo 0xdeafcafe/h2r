@@ -110,9 +110,9 @@ pub enum Supply {
 /// `crate::screen_look::engine_texture` maps).
 pub fn supply_of(stage: Stage) -> Option<Supply> {
     match stage {
-        Stage::Engine(id) => match crate::screen_look::engine_texture(id) {
-            crate::screen_look::EngineTexture::View => Some(Supply::View),
-            crate::screen_look::EngineTexture::Target(t) => Some(Supply::Target(t)),
+        Stage::Engine(id) => match crate::screen_look::bound(id, &crate::screen_look::EngineWords::LAYER) {
+            crate::screen_look::Bound::View => Some(Supply::View),
+            crate::screen_look::Bound::Target(t) => Some(Supply::Target(t)),
             _ => None,
         },
         _ => None,

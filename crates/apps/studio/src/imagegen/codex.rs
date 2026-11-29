@@ -199,8 +199,13 @@ pub fn instructions(req: &GenRequest) -> String {
         Some(_) => " Make it square (1024x1024).",
         None => "",
     };
+    let edit = if req.edit.is_some() {
+        " Edit the first attached image. The second attachment is its mask: change the transparent region and preserve the opaque region. Any further attachments are style references."
+    } else {
+        ""
+    };
     format!(
-        "Use your image generation tool to make exactly one image.{size} Do not write code, browse, or change any file except as said here.\n\n\
+        "Use your image generation tool to make exactly one image.{size}{edit} Do not write code, browse, or change any file except as said here.\n\n\
          The image:\n{prompt}\n\n\
          When it is made, copy the generated PNG file to ./{OUT_FILE} in the working directory and reply with only its absolute path.",
         prompt = req.prompt.trim(),
@@ -211,7 +216,8 @@ pub fn instructions(req: &GenRequest) -> String {
 /// flags after them end the image list; the prompt goes on stdin.
 pub fn exec_args(req: &GenRequest, model: Option<&str>) -> Vec<String> {
     let mut a = vec!["exec".to_owned()];
-    for r in &req.references {
+    let edit_files = req.edit.iter().flat_map(|e| [&e.image, &e.mask]);
+    for r in edit_files.chain(&req.references) {
         a.push("--image".into());
         a.push(r.display().to_string());
     }

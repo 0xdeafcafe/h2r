@@ -17,7 +17,7 @@ use studio_proto::{code, method as m};
 
 use super::{MethodDef, P, Provider, Reply, def, err};
 use crate::App;
-use crate::app::image_gen::{GenInput, RefInput};
+use crate::app::image_gen::{EditMask, GenInput, RefInput};
 use crate::imagegen::Alpha;
 
 /// The `image.*` provider. Its jobs live on the app
@@ -34,6 +34,20 @@ const METHODS: &[MethodDef] = &[
         r#"{"prompt":"string","references":"[path | {bitmap, image?}]","bitmap?":"string","image?":"integer|\"new\"","like?":"integer","size?":"[w,h]","alpha?":"auto|image|luma|opaque","out?":"string","from?":"integer"}"#,
         r#"{"id":"integer","state":"running","generator":"string","slot":"{bitmap,image}|null"}"#,
         r#"{"prompt":"a round blue badge","references":[],"bitmap":"floor"}"#,
+    ),
+    def(
+        m::IMAGE_EDIT,
+        "Edit the masked pixels of a bitmap image. Give a slot-sized PNG (transparent pixels are editable) or rectangles in slot pixels. Read the fitted preview with image.result and write it with image.accept",
+        r#"{"bitmap":"string","image?":"integer","mask":"PNG path | [{x,y,w,h}]","prompt":"string","references?":"[path | {bitmap,image?}]"}"#,
+        r#"{"id":"integer","state":"running"}"#,
+        r#"{"bitmap":"floor","mask":[{"x":1,"y":1,"w":2,"h":2}],"prompt":"paint these tiles blue"}"#,
+    ),
+    def(
+        m::IMAGE_VARIATIONS,
+        "Make 1 to 8 alternate pictures from the same bitmap image. Each id identifies an independent preview for image.result and image.accept",
+        r#"{"bitmap":"string","image?":"integer","n?":"integer"}"#,
+        r#"{"ids":"[integer]","state":"running"}"#,
+        r#"{"bitmap":"floor","n":2}"#,
     ),
     def(
         m::IMAGE_RESULT,
@@ -74,6 +88,8 @@ impl Provider for ImageGenApi {
         let p = P(params);
         Some(match method {
             m::IMAGE_GENERATE => generate(app, &p),
+            m::IMAGE_EDIT => edit(app, &p),
+            m::IMAGE_VARIATIONS => variations(app, &p),
             m::IMAGE_RESULT => result(app, &p),
             m::IMAGE_APPLY => {
                 let id = id(&p);
@@ -145,6 +161,69 @@ fn reference(v: &Value) -> Result<RefInput, RpcError> {
         bitmap: bitmap.to_owned(),
         image,
     })
+}
+
+fn edit_input(p: &P, prompt: &str) -> Result<GenInput, RpcError> {
+    let bitmap = p.str("bitmap")?;
+    if bitmap.trim().is_empty() || prompt.trim().is_empty() {
+        return Err(bad("bitmap and prompt must contain text"));
+    }
+    Ok(GenInput {
+        prompt: prompt.to_owned(),
+        references: Vec::new(),
+        slot: Some((bitmap.to_owned(), p.opt_usize("image")?.unwrap_or(0))),
+        size: None,
+        alpha: Alpha::Auto,
+        out: None,
+        from: None,
+    })
+}
+
+fn mask_param(p: &P) -> Result<EditMask, RpcError> {
+    let mask = p.get("mask").ok_or_else(|| bad("mask is required"))?;
+    if let Some(path) = mask.as_str() {
+        if path.is_empty() {
+            return Err(bad("mask PNG path is empty"));
+        }
+        return Ok(EditMask::Png(PathBuf::from(path)));
+    }
+    let rects = mask.as_array().filter(|r| !r.is_empty())
+        .ok_or_else(|| bad("mask is a PNG path or a non-empty list of {x,y,w,h} rectangles"))?;
+    let mut result = Vec::with_capacity(rects.len());
+    for rect in rects {
+        let rect = P(rect);
+        let component = |k| u32::try_from(rect.u64(k)?).map_err(|_| bad(format!("mask {k} is too large")));
+        let xywh = [component("x")?, component("y")?, component("w")?, component("h")?];
+        if xywh[2] == 0 || xywh[3] == 0 {
+            return Err(bad("mask rectangle width and height must be positive"));
+        }
+        result.push(xywh);
+    }
+    Ok(EditMask::Rects(result))
+}
+
+fn edit(app: &mut App, p: &P) -> Reply {
+    let mut input = edit_input(p, p.str("prompt")?)?;
+    let mask = mask_param(p)?;
+    if let Some(refs) = p.get("references") {
+        let refs = refs.as_array().ok_or_else(|| bad("references is a list"))?;
+        if refs.len() > 10 {
+            return Err(bad("at most 10 references"));
+        }
+        input.references = refs.iter().map(reference).collect::<Result<_, _>>()?;
+    }
+    let id = app.image_edit(input, mask).map_err(refused)?;
+    Ok(json!({"id": id, "state": "running"}))
+}
+
+fn variations(app: &mut App, p: &P) -> Reply {
+    let input = edit_input(p, "Make a variation of this image, preserving its subject, palette and framing.")?;
+    let n = p.opt_usize("n")?.unwrap_or(1);
+    if !(1..=8).contains(&n) {
+        return Err(bad("n must be between 1 and 8"));
+    }
+    let ids = app.image_variations(input, n).map_err(refused)?;
+    Ok(json!({"ids": ids, "state": "running"}))
 }
 
 fn generate(app: &mut App, p: &P) -> Reply {

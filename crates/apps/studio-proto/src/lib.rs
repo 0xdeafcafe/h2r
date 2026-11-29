@@ -103,6 +103,9 @@ pub mod method {
     pub const FORGE_VARIANT_PLACE: &str = "forge.variant.place";
     pub const FORGE_VARIANT_MOVE: &str = "forge.variant.move";
     pub const FORGE_VARIANT_DELETE: &str = "forge.variant.delete";
+    pub const FORGE_PALETTE: &str = "forge.palette";
+    pub const FORGE_PREFAB_PLACE: &str = "forge.prefab.place";
+    pub const FORGE_PREFAB_SAVE: &str = "forge.prefab.save";
     pub const FORGE_ITEMS: &str = "forge.items";
     pub const ASSET_REVERT: &str = "asset.revert";
     // The package document (api/packages.rs).
@@ -373,6 +376,9 @@ pub mod method {
     pub const GEOMETRY_COLLISION_CLEAR: &str = "geometry.collision.clear";
     pub const MESH_MODE: &str = "mesh.mode";
     pub const MESH_SELECT: &str = "mesh.select";
+    pub const MESH_UV_GET: &str = "mesh.uv.get";
+    pub const MESH_UV_PROJECT: &str = "mesh.uv.project";
+    pub const MESH_UV_TRANSFORM: &str = "mesh.uv.transform";
     pub const MESH_TRANSFORM: &str = "mesh.transform";
     pub const MESH_OPS: &str = "mesh.ops";
     pub const MESH_APPLY: &str = "mesh.apply";
@@ -402,6 +408,8 @@ pub mod method {
 
     // Image generation (docs/editor/agent-api.md, "Generating images").
     pub const IMAGE_GENERATE: &str = "image.generate";
+    pub const IMAGE_EDIT: &str = "image.edit";
+    pub const IMAGE_VARIATIONS: &str = "image.variations";
     pub const IMAGE_RESULT: &str = "image.result";
     pub const IMAGE_APPLY: &str = "image.apply";
     pub const IMAGE_ACCEPT: &str = "image.accept";
@@ -416,6 +424,14 @@ pub mod method {
     pub const RECORDING_WRITE: &str = "recording.write";
     pub const RECORDING_REMOVE: &str = "recording.remove";
     pub const RECORDING_UNDO: &str = "recording.undo";
+    // The Cinematics panel (docs/editor/cinematics.md).
+    pub const CINEMATIC_LIST: &str = "cinematic.list";
+    pub const CINEMATIC_READ: &str = "cinematic.read";
+    pub const CINEMATIC_PLAY: &str = "cinematic.play";
+    pub const CINEMATIC_STOP: &str = "cinematic.stop";
+    pub const CINEMATIC_SCRUB: &str = "cinematic.scrub";
+    pub const CINEMATIC_POINT_SET: &str = "cinematic.point.set";
+    pub const CINEMATIC_UNDO: &str = "cinematic.undo";
 
     pub const SCRIPT_LIST: &str = "script.list";
     pub const SCRIPT_SOURCE: &str = "script.source";

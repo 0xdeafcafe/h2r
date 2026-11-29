@@ -46,7 +46,7 @@ fn a_pending_piece_gives_its_shell_as_lines_and_a_skin_in_the_pending_tint() {
     let min = group
         .edges
         .iter()
-        .flatten()
+        .flat_map(|line| [line.a, line.b])
         .fold([f32::INFINITY; 3], |m, p| std::array::from_fn(|i| m[i].min(p[i])));
     assert_eq!(min, [1., 2., 3.]);
 }

@@ -67,13 +67,16 @@ const fn rust_first(entry: u32, name: &'static str) -> System {
 pub const SYSTEMS: &[System] = &[
     // The spawn scans and the per-player records, crate::players_before.
     rust_first(0x0014_d3a0, "players_before"),
-    guest(0x0013_8db0, "input_random"),
+    // crate::tick_phases::input_random.
+    rust(0x0013_8db0, "input_random"),
     // The AI update, crate::ai_update; its seven systems stay guest.
     rust(0x001c_83c0, "ai"),
     guest(0x001f_b510, "pool_walk_4f5724"),
-    guest(0x0020_b660, "periodic_sound_walk"),
+    // crate::tick_phases::sound_history.
+    rust(0x0020_b660, "periodic_sound_walk"),
     guest(0x0015_c150, "game_engine"),
-    guest(0x0019_5ed0, "stats_update"),
+    // crate::tick_phases::game_results.
+    rust(0x0019_5ed0, "stats_update"),
     // The HaloScript scheduler, crate::hs_update; its threads stay guest.
     rust(0x0020_9310, "script_scheduler"),
     guest(0x0013_8c10, "input_record_apply"),
@@ -81,7 +84,8 @@ pub const SYSTEMS: &[System] = &[
     guest(0x001c_3d30, "havok_step"),
     guest(0x000b_7060, "objects_after_physics"),
     guest(0x000b_7150, "objects_final"),
-    guest(0x0022_68e0, "game_save_update"),
+    // crate::tick_phases::physics_activity.
+    rust(0x0022_68e0, "game_save_update"),
     // The effect walk, crate::effects_phase (docs/engine/effects-parts.md).
     rust(0x0017_6e40, "effects"),
     guest(0x000c_1400, "lights"),
@@ -89,16 +93,24 @@ pub const SYSTEMS: &[System] = &[
     rust(0x0015_ca10, "post_game"),
     // The players' counters, replies and records, crate::players_after.
     rust(0x0014_d8b0, "players_after"),
-    guest(0x001d_f500, "state_4f55ec_update"),
-    guest(0x0013_8e40, "game_over_check"),
-    guest(0x0013_8eb0, "script_globals_step"),
-    guest(0x0022_6050, "game_save_policy"),
-    guest(0x0013_c680, "time_clock_13c680"),
-    guest(0x0012_3430, "object_list_update"),
-    guest(0x0022_5730, "net_flag_decay"),
+    // crate::tick_phases::state_4f55ec.
+    rust(0x001d_f500, "state_4f55ec_update"),
+    // crate::tick_phases::game_over_check.
+    rust(0x0013_8e40, "game_over_check"),
+    // The after-game countdown and the end fade, crate::tick_phases.
+    rust(0x0013_8eb0, "script_globals_step"),
+    // crate::tick_phases::game_save_policy.
+    rust(0x0022_6050, "game_save_policy"),
+    // crate::tick_phases::time_clock.
+    rust(0x0013_c680, "time_clock_13c680"),
+    // crate::tick_phases::object_list_update.
+    rust(0x0012_3430, "object_list_update"),
+    // crate::tick_phases::net_flag_decay.
+    rust(0x0022_5730, "net_flag_decay"),
     // The first-person block's per-user refresh, crate::players_phases.
     rust(0x0016_5dc1, "first_person"),
-    guest(0x0015_3950, "screen_shake_players"),
+    // crate::tick_phases::screen_shake.
+    rust(0x0015_3950, "screen_shake_players"),
     guest(0x0019_17b2, "hud"),
     // The countdown requests, crate::countdown_requests.
     rust(0x0016_f200, "countdown_requests"),
@@ -560,6 +572,10 @@ pub async fn run_rows(
                         cx.write(|m| crate::countdown_requests::run(m))?;
                         false
                     }
+                    entry if crate::tick_phases::owns(entry) => {
+                        crate::tick_phases::run(&cx, RECORD_SIZE, record, entry).await?;
+                        false
+                    }
                     _ => true,
                 };
             if guest {
@@ -707,6 +723,8 @@ mod tests {
         for user in 0..4 {
             g.put_u32(PLAYERS_GLOBALS + 0xc + 4 * user, u32::MAX);
         }
+        // The phases in crate::tick_phases, each with nothing to do.
+        crate::tick_phases::idle(&mut g);
         // Players before: an empty players array (count 0).
         g.map(crate::players_phases::PLAYERS, 4).put_u32(crate::players_phases::PLAYERS, GAME_GLOBALS);
         let ledger: &'static Mutex<Ledger> = Box::leak(Box::new(Mutex::new(Ledger::new())));
@@ -736,9 +754,12 @@ mod tests {
         assert_eq!(l.total_calls(), guest_phases() as u64);
         let targets: Vec<u32> = run.calls.iter().map(|c| c.target).collect();
         assert!(!targets.contains(&EFFECTS));
-        // The walk runs between the phases either side of it.
+        // The walk runs between the phases either side of it: the one
+        // before is Rust (crate::tick_phases::physics_activity), whose
+        // last guest call is its merge pass.
         let at = targets.iter().position(|&t| t == sim_effects::walk::ALIVE).unwrap();
-        assert_eq!(targets[at - 1], SYSTEMS[effects - 1].entry);
+        assert_eq!(SYSTEMS[effects - 1].entry, crate::tick_phases::physics_activity::ENTRY);
+        assert_eq!(targets[at - 1], crate::tick_phases::physics_activity::MERGE);
         let after = targets.iter().position(|&t| t == SYSTEMS[effects + 1].entry).unwrap();
         assert_eq!(after - at, 9, "the walk's nine callees");
     }

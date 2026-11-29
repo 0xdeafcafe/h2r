@@ -604,6 +604,15 @@ impl Session {
     pub fn source(&self) -> Option<&MapSource> {
         self.doc.as_ref().map(|d| &d.source)
     }
+    /// Give the open map a level to hit, for tests of tools that act
+    /// where the cursor meets the level: the invented map has no BSP.
+    #[doc(hidden)]
+    pub fn set_world_for_tests(&mut self, tris: Vec<Tri>) {
+        if let Some(d) = self.doc.as_mut() {
+            d.world = tris;
+        }
+    }
+
     /// The structure BSP's triangles, and how many sections failed to load.
     pub fn world(&self) -> (&[Tri], usize) {
         match (&self.doc, &self.reference) {
@@ -637,6 +646,13 @@ impl Session {
     /// built).
     pub fn native_models(&self) -> Option<&Arc<crate::native_view::NativeModels>> {
         self.doc.as_ref().map(|d| &d.native_models)
+    }
+
+    /// Whether a placement has a drawable model in this map.
+    pub fn has_placement_model(&self, marker: &Marker) -> bool {
+        self.scene().is_some_and(|s| s.model_of(marker).is_some())
+            || (self.native_world().is_some_and(|w| !w.is_empty())
+                && marker.object.is_some_and(|o| self.native_models().is_some_and(|n| n.of(o).is_some())))
     }
 
     /// The cached scene of a map, else a new one (cached).
@@ -998,6 +1014,14 @@ impl Session {
         }
         let doc = self.doc.as_mut().ok_or(Error::Save("no map is open"))?;
         doc.scenario.set_recording_changes(patches, grown)
+    }
+
+    /// Replace the cutscene blocks' writes (see
+    /// [`Scenario::set_cinematic_changes`]), which save with the map and
+    /// count toward [`Self::is_dirty`].
+    pub fn set_cinematic_changes(&mut self, patches: Vec<(u32, Vec<u8>)>) -> Result<()> {
+        let doc = self.doc.as_mut().ok_or(Error::Save("no map is open"))?;
+        doc.scenario.set_cinematic_changes(patches)
     }
 
     /// Replace the script tables' writes (see

@@ -80,7 +80,7 @@ between them and never changes with the selection.
 | Scope | Shows | Tools in it | Opens on |
 |---|---|---|---|
 | Project | the levels of the source, the browser | none: its home | start, with nothing open |
-| Level | the outliner, scripts, viewport, inspector, Game, Playtest | Scenario, Scripts, Textures; Forge variants | a level opening |
+| Level | the outliner, scripts, viewport, inspector, Game, Playtest, Cinematics, Pending | Scenario, Scripts, Textures; Forge variants | a level opening |
 | Engine | game types, playlists, screens, HUDs, the script editor, voices, Game | Variants, Playlists, UI screens, HUD | one of its editors or documents |
 | Disc | every tag field by field, bytes, the sound and animation editors, Game | Tags | a tag's tab, **Open as fields** |
 | Package | the package document, the browser | Package | a package opening |
@@ -102,11 +102,11 @@ Package have no right column and no Game):
 |   battle rifle |                                                   | > Placement     |
 | v Vehicles     |                                                   |                 |
 |   warthog      +---------------------------------------------------+ Where used (3)  |
-| v Crates       | Playtest | Pending | [Game]                       | Changed by: pogo|
+| v Crates       | Playtest | [Game]                                 | Changed by: pogo|
 |   crate large  |                                                   |                 |
 |   crate small  |            the paired game, live                  |                 |
 +----------------+---------------------------------------------------+-----------------+
-| Log | [Problems (2)]                                                                 |
+| Cinematics | Pending | Log | [Problems (2)]                                          |
 |  ! pogo  weapons\pogo_unsc.weap  barrels[0].rounds_per_second: no such field         |
 +--------------------------------------------------------------------------------------+
 | pogo: 14 items, built 0.8 s ago                         hint under the pointer  60fps|
@@ -146,7 +146,9 @@ Package have no right column and no Game):
   (`disc-viewport`, `engine-game`). The viewport's camera is the map's
   and is shared by Level and Disc.
 - **Game** is docked under the centre in Level, Engine and Disc, with
-  Pending beside it, and Playtest in Level.
+  Playtest beside it in Level and Pending beside it in Engine and Disc.
+  The game Studio started moves it to a tab beside the viewport, in
+  front ([game-view.md](game-view.md), "Editing in the panel").
 - **Editors as centre tabs.** The sound and animation editors dock
   beside Disc's viewport, the voice document in Engine's centre, a Forge
   variant in its level's. The Generate image window floats.
@@ -172,7 +174,8 @@ Package have no right column and no Game):
   **Log** is beside it in every scope. **Playtest** (`ui/playtest.rs`),
   the result of the last playtest run
   ([playtest.md](playtest.md#the-layers-and-the-panel)), is beside Game
-  in Level.
+  in Level. Level's bottom dock has **Cinematics** (`ui/cinematics.rs`,
+  [cinematics.md](cinematics.md)) and **Pending** too.
 - **Go to anything** (`ui/palette.rs`) searches every tag, package,
   item and command (`asset.list`'s rows), with no map open.
 

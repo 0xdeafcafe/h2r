@@ -1,20 +1,24 @@
 //! The Modeling section of the map inspector (docs/editor/modeling.md):
-//! pick a cluster or instanced definition, open it in edit mode, select
-//! and move its vertices with undo, and add a collision box to its
-//! structure's level collision. The controls share Modeling and tag
-//! commands with the agent API. Undo and Redo use the map document.
+//! pick a cluster or instanced definition, open it in edit mode, and add
+//! a collision box to its structure's level collision. In edit mode it is
+//! the tool panel (`tools`): the selection mode, every op with its
+//! parameters and its key, the overlays, and the last op to apply again
+//! with other parameters. A button applies what its key does in the
+//! viewport (`app::mesh_tool::key_ops`). The controls share Modeling and
+//! tag commands with the agent API. Undo and Redo use the map document.
 
 use dear_imgui_rs::{TreeNodeFlags, Ui};
 use geometry_edit::{Target, TargetInfo, TargetKind};
-use geometry_edit::mesh_edit::{Brush, Falloff, MeshOp, SelectMode};
+use geometry_edit::mesh_edit::{Brush, Falloff, MeshOp};
 
 use crate::App;
 use crate::app::Action;
 use crate::app::Doc;
-use crate::app::modeling::{BrushSettings, ModelAction};
+use crate::app::modeling::{self as model, BrushSettings, ModelAction};
 use crate::theme;
 
 mod physics;
+mod tools;
 
 /// What the section keeps between frames.
 pub struct ModelingPanel {
@@ -22,20 +26,14 @@ pub struct ModelingPanel {
     /// first opens on a map.
     targets: Option<(u64, Vec<TargetInfo>)>,
     picked: usize,
+    model: Option<map::TagId>,
     physics: physics::Panel,
+    uv: super::uv::Panel,
     collision_source: Option<Target>,
     delta: [f32; 3],
     /// The collision box's corners, world units.
     box_lo: [f32; 3],
     box_hi: [f32; 3],
-    /// `Bevel`'s width.
-    bevel_width: f32,
-    /// `Inset`'s thickness, depth, and whether each face goes alone.
-    inset_thickness: f32,
-    inset_depth: f32,
-    inset_individual: bool,
-    /// `TrisToQuads`' flatness, degrees.
-    quad_angle: f32,
 }
 
 impl Default for ModelingPanel {
@@ -43,22 +41,19 @@ impl Default for ModelingPanel {
         ModelingPanel {
             targets: None,
             picked: 0,
+            model: None,
             physics: physics::Panel::default(),
+            uv: Default::default(),
             collision_source: None,
             delta: [0.0; 3],
             box_lo: [0.0; 3],
             box_hi: [0.0; 3],
-            bevel_width: 0.1,
-            inset_thickness: 0.1,
-            inset_depth: 0.0,
-            inset_individual: false,
-            quad_angle: 1.0,
         }
     }
 }
 
 /// The section, under the inspector's fields.
-pub fn section(ui: &Ui, app: &mut App, st: &mut ModelingPanel, actions: &mut Vec<Action>) {
+pub fn section(ui: &Ui, app: &mut App, st: &mut ModelingPanel, gpu: &mut crate::viewport::Gpu<'_>, pictures: &mut super::map_list::MapListUi, actions: &mut Vec<Action>) {
     if !app.session.is_open() {
         return;
     }
@@ -67,8 +62,25 @@ pub fn section(ui: &Ui, app: &mut App, st: &mut ModelingPanel, actions: &mut Vec
     }
     st.physics.draw(ui, app, actions);
     let rev = app.session.world_rev();
-    if st.targets.as_ref().is_none_or(|(r, _)| *r != rev) {
-        let list = app.modeling_targets(None).unwrap_or_default();
+    if st.targets.as_ref().is_some_and(|(r, _)| *r != rev) {
+        st.targets = None;
+        st.model = None;
+    }
+    let label = st.model.and_then(|id| app.tags.tag(id)).map_or("Level geometry", |tag| tag.name.as_str());
+    if let Some(_combo) = ui.begin_combo("Geometry source", label) {
+        if ui.selectable_config("Level geometry").selected(st.model.is_none()).build() {
+            st.model = None;
+            st.targets = None;
+        }
+        for tag in app.tags.tags().iter().filter(|tag| tag.group.0 == *b"mode") {
+            if ui.selectable_config(&tag.name).selected(st.model == Some(tag.id)).build() {
+                st.model = Some(tag.id);
+                st.targets = None;
+            }
+        }
+    }
+    if st.targets.is_none() {
+        let list = app.modeling_targets(st.model).unwrap_or_default();
         st.targets = Some((rev, list));
         st.picked = 0;
         st.collision_source = None;
@@ -152,27 +164,15 @@ pub fn section(ui: &Ui, app: &mut App, st: &mut ModelingPanel, actions: &mut Vec
             }
         }
     }
-    let apply = |ops: Vec<MeshOp>| {
-        Action::Model(ModelAction::Apply {
-            target: t,
-            ops,
-            merge: None,
-        })
-    };
+    if t.kind != TargetKind::Coll {
+        st.uv.draw(ui, app, t, gpu, pictures, actions);
+    }
     let selected = g.mesh(t).map_or(0, |m| m.selection().len());
     ui.text(format!("{selected} selected"));
-    if ui.button("Select all##modeling-all") {
-        actions.push(apply(vec![
-            MeshOp::Mode {
-                mode: SelectMode::Vert,
-            },
-            MeshOp::SelectAll,
-        ]));
+    if let Some(mesh) = g.mesh(t) {
+        tools::panel(ui, &mut app.modeling.tool, mesh, t, g.rev(), actions);
     }
-    ui.same_line();
-    if ui.button("Select none##modeling-none") {
-        actions.push(apply(vec![MeshOp::SelectNone]));
-    }
+    ui.separator();
     for (axis, name) in ["x", "y", "z"].iter().enumerate() {
         let mut v = st.delta[axis];
         if ui.input_float(format!("Move {name}##modeling-delta-{name}"), &mut v) && v.is_finite() {
@@ -182,46 +182,17 @@ pub fn section(ui: &Ui, app: &mut App, st: &mut ModelingPanel, actions: &mut Vec
     let finite = st.delta.iter().all(|v| v.is_finite());
     if ui.button("Move selection##modeling-move") && finite && selected > 0 {
         let d = st.delta;
-        actions.push(apply(vec![MeshOp::Transform {
-            matrix: [
-                [1.0, 0.0, 0.0, d[0]],
-                [0.0, 1.0, 0.0, d[1]],
-                [0.0, 0.0, 1.0, d[2]],
-            ],
-            pivot: None,
-        }]));
-    }
-    ui.separator();
-    ui.text("Edge and face tools");
-    let mut width = st.bevel_width;
-    if ui.input_float("Bevel width##modeling-bevel-width", &mut width) && width.is_finite() {
-        st.bevel_width = width;
-    }
-    if ui.button("Bevel selected edges##modeling-bevel") && st.bevel_width > 0.0 && selected > 0 {
-        actions.push(apply(vec![MeshOp::Bevel { width: st.bevel_width }]));
-    }
-    let mut thickness = st.inset_thickness;
-    if ui.input_float("Inset thickness##modeling-inset-thickness", &mut thickness) && thickness.is_finite() {
-        st.inset_thickness = thickness;
-    }
-    let mut depth = st.inset_depth;
-    if ui.input_float("Inset depth##modeling-inset-depth", &mut depth) && depth.is_finite() {
-        st.inset_depth = depth;
-    }
-    ui.checkbox("Each face alone##modeling-inset-individual", &mut st.inset_individual);
-    if ui.button("Inset selected faces##modeling-inset") && st.inset_thickness >= 0.0 && selected > 0 {
-        actions.push(apply(vec![MeshOp::Inset {
-            thickness: st.inset_thickness,
-            depth: st.inset_depth,
-            individual: st.inset_individual,
-        }]));
-    }
-    let mut angle = st.quad_angle;
-    if ui.input_float("Flat within (degrees)##modeling-quad-angle", &mut angle) && angle.is_finite() {
-        st.quad_angle = angle.clamp(0.0, 180.0);
-    }
-    if ui.button("Triangles to quads##modeling-quads") && selected > 0 {
-        actions.push(apply(vec![MeshOp::TrisToQuads { angle: st.quad_angle }]));
+        actions.extend(model::step(
+            t,
+            vec![MeshOp::Transform {
+                matrix: [
+                    [1.0, 0.0, 0.0, d[0]],
+                    [0.0, 1.0, 0.0, d[1]],
+                    [0.0, 0.0, 1.0, d[2]],
+                ],
+                pivot: None,
+            }],
+        ));
     }
     ui.separator();
     sculpt(ui, &mut app.modeling.brush, t.kind);

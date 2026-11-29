@@ -16,6 +16,18 @@ The Tags tool (`tag.*`), the HUD tool (`hud.*`) and the models provider
 `custom.*` are planned: listed by `session.methods` as `planned` and
 answering `NOT_YET` until their tools register.
 
+## UV layouts
+
+Open a render section with `geometry.open` and select elements with
+`mesh.select`. Each UV method accepts an optional `target` and otherwise
+uses the active target. The Modeling inspector uses the same mesh operations.
+
+| Method | Example params | Result |
+|---|---|---|
+| `mesh.uv.get` | `{}` | Target and selected corners in face winding order, each with face ID, loop ID and UV |
+| `mesh.uv.transform` | `{"matrix":[[1,0,0.25],[0,1,0]]}` | Advances U by a quarter tile. The two affine rows also express rotation and scale. An optional integer `merge` groups drag updates for undo. |
+| `mesh.uv.project` | `{"projection":"box"}` | Applies planar, box or cylindrical projection to the selection. Both edit methods return the target, write class and count of moved positions. |
+
 ## Running it
 
 Two ways to have an editor to talk to:
@@ -340,7 +352,8 @@ Moved to [agent-api-workspace.md](agent-api-workspace.md#the-browser).
 
 ### Forge variants and items
 
-Moved to [agent-api-workspace.md](agent-api-workspace.md#forge-variants-and-items).
+Browse the Studio picker with `forge.palette`. Save and place selections with
+`forge.prefab.save` and `forge.prefab.place`. See [Forge variants and items](agent-api-workspace.md#forge-variants-and-items).
 
 ### Packages
 

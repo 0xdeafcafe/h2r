@@ -157,12 +157,14 @@ skin in their family's colour.
 
 ## In the monitor
 
-- **The object menu** gains two groups (`forge_screens::blockout::with_groups`; the Barrier row is slice BO12's)
+- **The object menu** gains two groups (`forge_screens::blockout::with_groups`)
   ([forge-editing.md](forge-editing.md), "The object menu"):
   **Structure** (Block, Wall, Floor plate, Ramp, Wedge, Stairs,
   Cylinder, Arch, Barrier) and **Natural** (the five shapes, eight
-  seeds each). A row places the shape at its starting size, `Dev`, and
-  holds it.
+  seeds each). A row places the shape at its starting size and holds it.
+  Barriers use `Clip` on every role. The other shapes start with `Dev`.
+- **Volumes** lists placed barriers and offers **Place barrier**. Selecting
+  a listed barrier flies the monitor to its position.
 - **Holding a piece** rounds its origin to the block-out grid on the
   world's axes when the piece stands at a quarter turn, and otherwise
   rounds as any object does. The Rotation snap applies as it is.
@@ -256,10 +258,10 @@ adds a method, the agent API's page.
 | **BO6** | **Materialising**: definitions collected and installed once, the crate palette, the starter set and the cut order in the kit, the palette survey | M | `crates/tools/forge-build/src/blockout.rs` (new), `lib.rs` (the dispatch), `kit.rs` (the palette rows), `tests/blockout.rs`; `crates/tools/content-kit/src/blockout/palette.rs` | BO4, BO5 | two builds are byte-equal; three pieces of two definitions add two tag sets and resolve to their palette rows; a `Map` shader the base lacks is refused by name; with headroom set low the cut order is the page's and the refusal names the cost; the survey on an invented structure ranks by area and gives the repeat length |
 | **BO7** | **The session**: placing, changing and dropping pieces, the three states, pending, `forge.pieces`, pieces as nav solids | M | `crates/extensions/forge/src/{piece,piece_tests}.rs` (new), `session/pieces.rs` (new), `things.rs` (the kind), `crates/extensions/agent/src/forge/pieces.rs` (new), `crates/extensions/agent-proto/src/forge.rs` | BO5; BO6 for names only | over a fake game: placing a loaded definition is two ops, one undo step and one `object_new` on its `bloc`; a definition not loaded makes no engine call and one pending piece; after `adopt_copy` nothing is pending; a drop deletes and makes the object; undo restores the definition |
 | **BO8** | **The monitor**: the Structure and Natural groups, Resize and its draft, Size, Material, Reroll, the Block-out grid, the ghost and the Block-out overlay | M | `crates/extensions/game/src/forge_screens/blockout.rs` (new), the groups in `forge_screens`' sheet, `crates/extensions/forge/src/tool.rs` (the grid and the draft) with `tool_tests.rs`, `crates/extensions/game/src/forge_glue/{editing/resize,pieces_world}.rs` (new), one call in `forge_glue/markers_world.rs`, the two settings' definitions | BO7 | `Page` tables for each screen; a held piece's origin rounds to each grid; a push by one step is one `Forge::Piece`; a pull past the minimum is refused and the document unchanged; a pending piece and a barrier each give their batch |
-| **BO9** | **Dev view**: the second render model's write and its undo, on every loaded definition, again after a rebuild | S | `crates/extensions/game/src/forge_glue/dev_view.rs` (new) and its tests | BO6, BO8 | on synthetic guest memory: On writes one reference a textured definition and asks for its respawn, Off restores the bytes; an all-`Dev` definition is untouched; the document and the log are unchanged |
+| **BO9** | **Dev view** (built): switches the render model on every loaded definition with a dev twin, including after a rebuild | S | `crates/extensions/game/src/forge_glue/dev_view.rs` (new) and its tests | BO6, BO8 | on synthetic guest memory: On writes one reference for a textured definition and asks for its respawn, Off restores the bytes; an all-`Dev` definition is untouched; the document and the log are unchanged |
 | **BO10** | **Slots**: the stand-in tags, `slot::plan`, taking and freeing, the live writes | L | `crates/tools/content-kit/src/blockout/slot.rs` (new), `crates/extensions/agent/src/forge/slots.rs` (new), `crates/extensions/forge/src/session/slots.rs` (new), the reservation in `forge-build/src/kit.rs` | BO6, BO7; realtime-edits R4, R7, R12 | for a sweep of sizes a class's counts are equal; a plan applied to the stand-in's bytes on synthetic memory decodes to the tags BO4 makes for that definition; the seventeenth box is pending; a rebuild frees every slot; two sessions fed one log hold the same slots |
 | **BO11** | **Studio**: `blockout.render`, `blockout.describe`, the contact sheet | S | `crates/apps/studio/src/api/blockout.rs` (new), its tests, the method table, `docs/editor/agent-api.md` | BO4 | `every_method_in_methods_has_a_test`; the sheet holds every shape in every family; a render of a block differs from the background where its plate projects; `describe` gives the labels BO2's layout gives |
-| **BO12** | **Barriers**: the Barrier row, the Volumes tool's listing, what a barrier blocks, its enable input | S | `crates/extensions/forge/src/barrier.rs` (new) and its tests; the Volumes rows in `forge_screens/blockout.rs` | BO8; F7 for the input | a barrier is a piece with `Clip` on every role and no `mode`; its enable input removes and makes its object over a fake game |
+| **BO12** | **Barriers**: the Barrier row, the Volumes tool's listing and the session enable sink are built. The graph connection needs F7 and collision group options need game evidence. | S | `crates/extensions/forge/src/barrier.rs` (new) and its tests; the Volumes rows in `forge_screens/blockout.rs` | BO8; F7 for the input | a barrier is a piece with `Clip` on every role and no `mode`; its enable input removes and makes its object over a fake game |
 
 BO1 and BO2 start together. BO3 and BO5 follow BO1; BO4 follows BO1
 and BO2; BO11 follows BO4. BO6, BO7, BO8 and BO9 run in that order.

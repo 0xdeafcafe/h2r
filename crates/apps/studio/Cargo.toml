@@ -92,6 +92,7 @@ sim-bench = { path = "../../live/sim-bench" }
 # The Map Pack's content directory (`T:\$c`) on the host.
 vfs.workspace = true
 serde_json.workspace = true
+base64 = "0.22"
 # Playtest's static checks (src/app/playtest_static.rs): the start gate's
 # census of the open scenario (docs/game/rules-start-gate.md).
 forge-doc.workspace = true

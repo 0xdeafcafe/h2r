@@ -89,6 +89,7 @@ pub(super) struct Keys {
     pub scripts: WindowKey,
     pub outliner: WindowKey,
     pub playtest: WindowKey,
+    pub cinematics: WindowKey,
     pub bytes: WindowKey,
     /// The game type script editor, beside the Variants tool's settings.
     pub rules: WindowKey,
@@ -121,6 +122,7 @@ impl Keys {
             scripts: key("scripts", icon::FILE, "Scripts"),
             outliner: key("outliner", icon::TREE, "Scene"),
             playtest: key("playtest", icon::CROSSHAIR, "Playtest"),
+            cinematics: key("cinematics", icon::RUN, "Cinematics"),
             bytes: key("tag-bytes", icon::INFO, "Data and bytes"),
             rules: key("rules-script", icon::FILE, "Game type script"),
             variants: ToolWindows::new(
@@ -169,19 +171,24 @@ impl Keys {
     /// | left +----------------+ right     |
     /// |      | under (Game)   |           |
     /// +------+----------------+-----------+
-    /// | bottom (Log, Problems)            |
+    /// | bottom (Log, Problems; in Level   |
+    /// | Cinematics and Pending too)       |
     /// +-----------------------------------+
     /// ```
     pub fn layout(&self, scope: Scope) -> DockLayout {
         let p = self.panels(scope);
         let engine = [&self.variants, &self.playlists, &self.screens, &self.hud];
-        let bottom = vec![&p.log, &p.problems];
+        // Level's bottom node has the cinematics and the pending edits too.
+        let bottom = match scope {
+            Scope::Level => vec![&self.cinematics, &p.pending_edits, &p.log, &p.problems],
+            _ => vec![&p.log, &p.problems],
+        };
         let (left, centre, under, right): (Vec<_>, Vec<_>, Vec<_>, Vec<_>) = match scope {
             Scope::Project => (vec![&p.browser], vec![&self.home], vec![], vec![]),
             Scope::Level => (
                 vec![&self.textures.list, &p.browser, &self.scripts, &self.outliner],
                 vec![&self.forge_variant, &self.textures.center, &p.viewport],
-                vec![&self.playtest, &p.pending_edits, &p.game],
+                vec![&self.playtest, &p.game],
                 vec![&self.textures.inspector, &p.inspector],
             ),
             Scope::Engine => (
@@ -223,6 +230,21 @@ impl Keys {
             DockLayout::split(DockSplit::Left, 0.2, DockLayout::tabs(left), middle),
         )
     }
+
+    /// Give a scope's windows that a saved layout does not know a home in
+    /// it, beside the tab they dock with by default. A saved window can be
+    /// intentionally undocked.
+    pub fn seed_saved_layout(&self, scope: Scope) {
+        let p = self.panels(scope);
+        match scope {
+            Scope::Level => {
+                seed(&p.log, [&self.cinematics, &p.pending_edits]);
+                seed(&self.playtest, [&p.game]);
+            }
+            Scope::Engine | Scope::Disc => seed(&p.game, [&p.pending_edits]),
+            Scope::Project | Scope::Package => {}
+        }
+    }
 }
 
 /// The share of the centre column the Game panel's node takes under the
@@ -259,6 +281,94 @@ fn window_name(key: &WindowKey) -> CString {
     CString::new(focus_name(key)).expect("an ImGui window name")
 }
 
+fn saved_dock(name: &std::ffi::CStr) -> Option<u32> {
+    // SAFETY: the context is active on this thread and the settings
+    // pointer stays valid until the next settings mutation.
+    unsafe {
+        let id = sys::igImHashStr(name.as_ptr(), 0, 0);
+        sys::igFindWindowSettingsByID(id).as_ref().map(|s| s.DockId)
+    }
+}
+
+fn seed<'a>(anchor: &WindowKey, windows: impl IntoIterator<Item = &'a WindowKey>) {
+    let Some(dock) = saved_dock(&window_name(anchor)) else {
+        return;
+    };
+    if dock == 0 || !has_dock_node(dock) {
+        return;
+    }
+    for window in windows {
+        let window = window_name(window);
+        if saved_dock(&window).is_none() {
+            // SAFETY: the destination is a live dock node, and the name
+            // is a NUL-terminated string valid for the duration of the call.
+            unsafe { sys::igDockBuilderDockWindow(window.as_ptr(), dock) };
+        }
+    }
+}
+
+/// The dock node the keyed window is in, else the one its saved settings
+/// name.
+pub(super) fn dock_id(key: &WindowKey) -> Option<u32> {
+    let name = window_name(key);
+    // SAFETY: called on the UI thread with an active Dear ImGui context;
+    // the window pointer is only read here.
+    let live = unsafe {
+        let w = sys::igFindWindowByName(name.as_ptr());
+        if w.is_null() { None } else { Some((*w).DockId) }
+    };
+    live.filter(|d| *d != 0)
+        .or_else(|| saved_dock(&name).filter(|d| *d != 0))
+}
+
+/// Dock `window` as a tab of the node `anchor` is in. False while
+/// `anchor` has no live node to join.
+pub(super) fn dock_beside(window: &WindowKey, anchor: &WindowKey) -> bool {
+    let Some(dock) = dock_id(anchor).filter(|d| has_dock_node(*d)) else {
+        return false;
+    };
+    if dock_id(window) == Some(dock) {
+        return true;
+    }
+    let name = window_name(window);
+    // SAFETY: the destination is a live dock node, and the name is a
+    // NUL-terminated string valid for the duration of the call.
+    unsafe { sys::igDockBuilderDockWindow(name.as_ptr(), dock) };
+    true
+}
+
+/// Brings the Game panel into the central area, a tab beside the
+/// viewport, when the game this editor started appears
+/// (docs/editor/game-view.md, "Editing in the panel"). Dear ImGui's
+/// settings keep it there.
+#[derive(Debug, Default)]
+pub(super) struct GameDock {
+    own: bool,
+    pending: bool,
+}
+
+impl GameDock {
+    /// Whether to dock this frame: the own game appeared (`own` turned
+    /// on), or an earlier dock had no viewport node to join yet.
+    pub fn update(&mut self, own: bool) -> bool {
+        if own && !self.own {
+            self.pending = true;
+        }
+        self.own = own;
+        self.pending
+    }
+
+    /// Dock on the next frame, as an own game's start does.
+    #[cfg(test)]
+    pub fn request(&mut self) {
+        self.pending = true;
+    }
+
+    pub fn done(&mut self) {
+        self.pending = false;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -290,6 +400,7 @@ mod tests {
             &keys.scripts,
             &keys.outliner,
             &keys.playtest,
+            &keys.cinematics,
             &keys.bytes,
             &keys.rules,
             &keys.package,
@@ -327,5 +438,20 @@ mod tests {
             keys.layout(scope).validate().unwrap();
             assert!(names.insert(dock_name(scope)));
         }
+    }
+
+    #[test]
+    fn the_game_panel_docks_once_each_time_the_own_game_starts() {
+        let mut dock = GameDock::default();
+        assert!(!dock.update(false));
+        assert!(dock.update(true), "the own game started");
+        dock.done();
+        assert!(!dock.update(true), "a game that stays up docks nothing again");
+        assert!(!dock.update(false));
+        assert!(dock.update(true), "the next start docks again");
+        // No viewport node to join yet: asked again until it docks.
+        assert!(dock.update(true));
+        dock.done();
+        assert!(!dock.update(true));
     }
 }

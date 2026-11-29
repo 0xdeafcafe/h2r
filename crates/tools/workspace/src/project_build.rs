@@ -12,6 +12,15 @@
 //! | 5 | the other items the map takes (not `tag`: those are the authored layer), applied as the game applies them ([`crate::build_map`]) | the same |
 //! | 6 | read it back; tag memory against the bound for its type | the same |
 //!
+//! The build key covers the project, its edit files, the authored layer, the
+//! kits, the other items it takes and the base's manifest and header. A
+//! package's shared edit files ([`crate::project::Shared`]) are in it by
+//! the entries whose tag the level reaches: a fresh level's closure, an
+//! onto level's every edited tag. A shared edit to a tag a level does not
+//! reach leaves that level's key as it was, so it hits the cache and the
+//! levels that reach the tag build again. [`build_levels`] builds a package's
+//! levels one by one and reports each.
+//!
 //! The incremental cache ([`crate::cache`]) sees every tag step 2 reads
 //! and gives the last output back whole when the build key and the tree's
 //! inputs are the last build's (then steps 2 to 6 do not run).
@@ -169,6 +178,9 @@ pub struct Receipt {
     /// The package and `map` item the project is.
     pub package: String,
     pub item: usize,
+    /// The package's shared edit files the stack applied, which are the
+    /// first of `edit_files`.
+    pub shared_edit_files: Vec<String>,
     pub mode: Mode,
     pub base: String,
     pub layers: Vec<LayerInfo>,
@@ -370,6 +382,7 @@ pub const TREE_BUILD_VERSION: u32 = 1;
 fn build_key(
     project: &Project,
     opened: &Opened,
+    reach: Option<&BTreeSet<String>>,
     kits: &[&dyn Kit],
     taken: &[crate::Loaded],
     manifest: &str,
@@ -382,9 +395,33 @@ fn build_key(
     };
     part(&TREE_BUILD_VERSION.to_le_bytes());
     part(toml::to_string(project).unwrap_or_default().as_bytes());
-    for f in opened.stack.files() {
-        part(f.name.as_bytes());
-        part(f.text.as_bytes());
+    for (i, f) in opened.stack.files().iter().enumerate() {
+        if i >= opened.shared_edits {
+            part(f.name.as_bytes());
+            part(f.text.as_bytes());
+            continue;
+        }
+        // A shared file: the entries for the tags this level reaches.
+        let mut reached = Vec::new();
+        for (e, _) in &f.entries {
+            let reaches = reach.is_none_or(|r| {
+                crate::edits::parse_key(&e.tag).is_ok_and(|k| r.contains(&key_text(&k)))
+            });
+            if reaches {
+                reached.push(serde_json::to_string(e).unwrap_or_default());
+            }
+        }
+        if !reached.is_empty() {
+            part(f.name.as_bytes());
+            for r in &reached {
+                part(r.as_bytes());
+            }
+        }
+    }
+    for l in &opened.layers {
+        if l.kind == "import" {
+            part(l.name.as_bytes());
+        }
     }
     part(opened.authored.as_ref().map_or("", |(fp, _)| fp).as_bytes());
     for p in taken {
@@ -460,7 +497,29 @@ pub fn build(roots: &Roots, file: &ProjectFile, tools: &Tools<'_>) -> Result<Bui
     let header = top.header(&project.base)?;
     let memory_max = map::writer::max_metadata_size(m.cache_type())
         .map_err(|e| invalid(format!("the tag memory bound: {e}")))?;
-    let key = build_key(project, &opened, &kits, &taken, &m.to_text(), &header);
+    // A fresh level's closure, walked first when shared edits are to be
+    // filtered by it; the build below takes it as walked.
+    let mut walked = None;
+    let reach: Option<BTreeSet<String>> = match project.mode {
+        Mode::Fresh if opened.shared_edits > 0 => {
+            let c = fresh_closure(roots, project, &mut opened, tools.keep)?;
+            let keys = c
+                .as_ref()
+                .map(|c| c.tags.iter().map(|t| key_text(&t.key)).collect());
+            walked = Some(c);
+            keys
+        }
+        _ => None,
+    };
+    let key = build_key(
+        project,
+        &opened,
+        reach.as_ref(),
+        &kits,
+        &taken,
+        &m.to_text(),
+        &header,
+    );
     let mut cache = BuildCache::for_build(
         roots,
         &project.name,
@@ -484,7 +543,10 @@ pub fn build(roots: &Roots, file: &ProjectFile, tools: &Tools<'_>) -> Result<Bui
     let mut rebuilt = Vec::new();
     let mut added = Vec::new();
     let set = match project.mode {
-        Mode::Fresh => match fresh_closure(roots, project, &mut opened, tools.keep)? {
+        Mode::Fresh => match match walked.take() {
+            Some(c) => c,
+            None => fresh_closure(roots, project, &mut opened, tools.keep)?,
+        } {
             None => None,
             Some(c) => {
                 let bad = lossy(&c.tags);
@@ -687,6 +749,12 @@ fn receipt_of(
         project: project.name.clone(),
         package: file.package.clone(),
         item: file.item,
+        shared_edit_files: stack
+            .files()
+            .iter()
+            .take(opened.shared_edits)
+            .map(|f| f.name.clone())
+            .collect(),
         mode: project.mode,
         base: project.base.clone(),
         layers: opened.layers.clone(),
@@ -767,6 +835,63 @@ pub fn write(roots: &Roots, built: &Built) -> Result<Wrote, ProjectError> {
         file,
         unchanged: how == crate::maps::Wrote::Unchanged,
     })
+}
+
+/// One level of a package's build ([`build_levels`]).
+#[derive(Debug)]
+pub struct LevelBuild {
+    /// The level's map name, or `item <n>` when its `map.toml` does not read.
+    pub level: String,
+    /// The `map` item's index.
+    pub item: usize,
+    /// The project, when it loaded.
+    pub file: Option<ProjectFile>,
+    /// The build and where it was written, or why it did not build.
+    pub result: Result<(Built, Wrote), ProjectError>,
+    pub took_ms: u64,
+}
+
+/// Build and [`write`] every level of the package `package` names (an id or
+/// a directory), one by one, in item order: each level's map goes to
+/// `<data>/maps/<name>/` and reports on its own, and a level that fails
+/// does not stop the others. A package that is not found, does not load or
+/// has no `map` item is the error.
+pub fn build_levels(
+    roots: &Roots,
+    package: &str,
+    tools: &Tools<'_>,
+) -> Result<Vec<LevelBuild>, ProjectError> {
+    let levels = crate::project::levels(roots, package)?;
+    if levels.is_empty() {
+        return Err(invalid(format!("package {package} has no map item")));
+    }
+    let mut out = Vec::new();
+    for l in levels {
+        let item = l.item.unwrap_or_default();
+        let started = std::time::Instant::now();
+        let (level, file, result) = match &l.project {
+            Err(why) => (format!("item {item}"), None, Err(invalid(why.clone()))),
+            Ok(p) => {
+                let which = format!("{package}/{}", p.name);
+                match crate::project::load(roots, &which) {
+                    Err(e) => (p.name.clone(), None, Err(e)),
+                    Ok(file) => {
+                        let result = build(roots, &file, tools)
+                            .and_then(|built| write(roots, &built).map(|w| (built, w)));
+                        (p.name.clone(), Some(file), result)
+                    }
+                }
+            }
+        };
+        out.push(LevelBuild {
+            level,
+            item,
+            file,
+            result,
+            took_ms: started.elapsed().as_millis() as u64,
+        });
+    }
+    Ok(out)
 }
 
 /// What `project.read` gives: a project and what it resolves to.
