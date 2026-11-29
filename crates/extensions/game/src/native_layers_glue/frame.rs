@@ -122,6 +122,23 @@ pub(super) fn draw(state: &State, mem: &dyn GuestMemory, builder: &mut SceneBuil
             Bound::Target(t) => t,
             Bound::Slot(address) => mem.u32(address)
                 .unwrap_or_else(|_| panic!("one_frame: BSP layer {layer} engine texture {id}: the slot word {address:#x} does not read")),
+            // The words choose the rasterizer default texture (18, 27):
+            // the set binds it as a tag bitmap, so the draw gives no view
+            // (`FogSet::supply`).
+            Bound::Bitmap { offset, image: 0 } if offset == tags::material::RASTERIZER_DEFAULT && matches!(id, 18 | 27) => continue,
+            // The widget's bitmap (16, `0x00019817` into `0x000143c0`): a
+            // datum of -1 binds the default texture, as 18 and 27 do.
+            Bound::Global => {
+                let datum = mem.u32(0x004e_6978)
+                    .unwrap_or_else(|_| panic!("one_frame: BSP layer {layer} engine texture {id}: the widget bitmap word does not read"));
+                if datum != u32::MAX {
+                    panic!(
+                        "one_frame: BSP layer {layer} samples engine texture {id} with the widget bitmap {datum:#x} set: \
+                         a layer pass is not given a widget's bitmap"
+                    );
+                }
+                continue;
+            }
             // The bound colour, copied before the layer's pass.
             Bound::View => {
                 world_view = true;

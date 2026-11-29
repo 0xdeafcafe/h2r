@@ -130,6 +130,10 @@ impl LayerData {
 #[derive(Default)]
 pub struct LayersView {
     pub layers: HashMap<u8, LayerData>,
+    /// The rasterizer data's default texture, decoded at image 0 for the
+    /// engine stages 16, 18 and 27 whose frame words choose it
+    /// ([`upload_layers`] gives it to each set).
+    pub default_texture: Option<TagId>,
     /// Each world material's shader, resolved with its own inputs.
     pub materials: HashMap<u32, Arc<Material>>,
     pub instances: HashMap<u32, Arc<Instance>>,
@@ -240,6 +244,7 @@ pub fn load_with<R: std::io::Read + std::io::Seek>(
     // (`screen_look::bound`).
     let attenuation = lib.rasterizer_datum(tags::material::RASTERIZER_ATTENUATION);
     let default_texture = lib.rasterizer_datum(tags::material::RASTERIZER_DEFAULT);
+    out.default_texture = default_texture;
     let mut resolved: HashMap<u16, Arc<Material>> = HashMap::new();
     for &m in &materials {
         let Some(&shader) = shaders.get(usize::from(m)) else {
@@ -421,6 +426,21 @@ fn compile<R: std::io::Read + std::io::Seek>(
             program.rigid = Some(r);
         }
         for (n, s) in program.program.stages.iter().enumerate() {
+            // An engine stage 16, 18 or 27 binds the default texture when the
+            // frame's words choose it: decode it as a 2D image for the
+            // set to hold ([`upload_layers`]).
+            if let Stage::Engine(16 | 18 | 27) = *s
+                && program.program.dims[n].is_some()
+            {
+                let default = selection.default_texture.ok_or_else(|| format!("stage {n}: the rasterizer default texture is absent"))?;
+                let dim = crate::stage_images::layered_dimension(map, files, default, 0, layered)
+                    .map_err(|why| format!("stage {n}: default texture: {why}"))?;
+                if dim != crate::light_gpu::TextureDim::D2 {
+                    return Err(format!("stage {n}: the default texture is not 2D"));
+                }
+                decoder.decode(map, files, images, default, 0, n, false)?;
+                continue;
+            }
             let Stage::Bitmap { bitmap, image } = *s else { continue };
             if program.program.dims[n].is_none() {
                 continue;
@@ -909,12 +929,12 @@ pub fn upload_layers(
     lightmap: &mut dyn FnMut(LightmapKey) -> Option<Image>,
 ) -> Vec<(u8, fog_gpu::FogSet)> {
     let mut sets = Vec::new();
-    let LayersView { layers, layered, .. } = view;
+    let LayersView { layers, layered, default_texture, .. } = view;
     for (&layer, data) in layers {
         if data.programs.is_empty() {
             continue;
         }
-        let set = fog_gpu::FogSet::with_layered(
+        let mut set = fog_gpu::FogSet::with_layered(
             device,
             queue,
             world,
@@ -926,6 +946,9 @@ pub fn upload_layers(
         );
         data.part_set
             .retain(|&(owner, part), _| set.draws_part(owner, part));
+        if let Some(image) = default_texture.and_then(|b| stage_image(Stage::Bitmap { bitmap: b, image: 0 })) {
+            set.set_default_texture(crate::gpu::texture(device, queue, &image, "native layers default texture"));
+        }
         sets.push((layer, set));
     }
     sets
