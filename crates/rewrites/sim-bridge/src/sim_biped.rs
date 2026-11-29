@@ -128,7 +128,7 @@ const LANDING_GATE: u32 = 0x001c_fdf0;
 const CONTACT_ORIENT: u32 = 0x0012_01a0;
 const ACTOR_SPEED: u32 = 0x001e_20b0;
 const STUCK_REPORT: u32 = 0x0011_4b60;
-const INPUT_VELOCITY: u32 = 0x000b_a160;
+const WORLD_MATRIX: u32 = 0x000b_a160;
 const PHYSICS_PREPARE: u32 = 0x001e_68a0;
 const BODY_VELOCITY: u32 = 0x001d_0870;
 const SEAT_UPDATE: u32 = 0x000e_3380;
@@ -373,8 +373,8 @@ impl BipedHost for BipedCalls {
         let g = GuestCall::new(STUCK_REPORT).eax(NONE).edx(0xe).args([object, 0xd, 0]);
         self.go("biped stuck report 114b60", g).await;
     }
-    async fn input_velocity(&mut self, object: u32, out: u32) {
-        self.go("biped input velocity ba160", GuestCall::new(INPUT_VELOCITY).eax(object).args([out])).await;
+    async fn world_matrix(&mut self, object: u32, out: u32) {
+        self.go("biped world matrix ba160", GuestCall::new(WORLD_MATRIX).eax(object).args([out])).await;
     }
     async fn physics_prepare(&mut self, record: u32, state: u32, supported: bool, args: [u32; 10]) {
         let g = GuestCall::new(PHYSICS_PREPARE).eax(record).ecx(state).ebx(u32::from(supported)).args(args);
@@ -509,7 +509,7 @@ const CALLS: &[u32] = &[
     ACTOR_SPEED,
     points::SIM_COLLISION_QUERY.base,
     STUCK_REPORT,
-    INPUT_VELOCITY,
+    WORLD_MATRIX,
     PHYSICS_PREPARE,
     BODY_VELOCITY,
     SEAT_UPDATE,

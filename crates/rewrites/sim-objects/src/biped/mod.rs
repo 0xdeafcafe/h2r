@@ -141,9 +141,9 @@ pub trait BipedHost {
     async fn collision_query(&mut self, flags: u32, start: u32, delta: u32, out: u32) -> bool;
     /// `114b60`: `eax` -1, `edx` `e`, stack: the object, `d`, 0.
     async fn stuck_report(&mut self, object: u32);
-    /// `ba160`: `eax` the object, stack: `out` (a 16-byte block it fills,
-    /// the velocity at `+4`).
-    async fn input_velocity(&mut self, object: u32, out: u32);
+    /// `ba160`: `eax` the object, stack: `out` (a 0x34-byte world matrix
+    /// with the forward axis at `+4` and translation at `+28`).
+    async fn world_matrix(&mut self, object: u32, out: u32);
     /// `1e68a0`: `eax` the physics record, `ecx` `state` (the address of
     /// body `+3dc`), `bl` `supported`, stack: `args`, first first.
     async fn physics_prepare(&mut self, record: u32, state: u32, supported: bool, args: [u32; 10]);
@@ -353,7 +353,7 @@ pub(crate) mod fake {
         async fn stuck_report(&mut self, object: u32) {
             self.log.push(format!("stuck_report({object:#x})"));
         }
-        async fn input_velocity(&mut self, _: u32, _: u32) {}
+        async fn world_matrix(&mut self, _: u32, _: u32) {}
         async fn physics_prepare(&mut self, _: u32, _: u32, _: bool, _: [u32; 10]) {}
         async fn body_velocity(&mut self, index: u32, component: u32, _: u32) {
             self.log.push(format!("body_velocity({index:#x}, {component:#x})"));
