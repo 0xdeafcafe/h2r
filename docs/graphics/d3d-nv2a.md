@@ -81,6 +81,10 @@ at the `jmp` after the yield's call, so the kick and the peek never run
 `crates/rewrites/render-bridge/src/cache_flush.rs`); the retries, the pump and
 the timeout stay retail's.
 
+The browser's plan, which has no `SimNative`,
+installs the same flushes and waits from
+`crates/runtime/web-runtime/src/services.rs` (`CacheFlush`).
+
 | site | |
 |---|---|
 | game | `0x6a932`, `0x80eca`, `0x8638c`, `0x86448`, `0x8c892`, `0x12429d`, `0x12d0cf`, `0x12d4ee`, `0x12e0d6`, `0x12e15b`, `0x146f19`, `0x1561f6`, `0x18f31a`, `0x1941f2`, `0x194362`, `0x199646`, `0x1997d2` |
