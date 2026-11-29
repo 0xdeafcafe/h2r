@@ -143,6 +143,7 @@ fn player_at<M: Mem + ?Sized>(m: &M, player: Datum) -> Option<Player> {
 }
 
 pub mod leaves;
+pub mod shield;
 
 #[cfg(test)]
 mod tests;

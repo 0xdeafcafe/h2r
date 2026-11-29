@@ -28,6 +28,7 @@ pub mod sim_machine;
 pub mod sim_mover_record;
 pub mod sim_damage_update;
 pub mod sim_damage_leaves;
+pub mod sim_damage_appliers;
 pub mod sim_object_writers;
 pub mod sim_sound;
 pub mod sim_ext;
