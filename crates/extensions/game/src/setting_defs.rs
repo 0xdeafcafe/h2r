@@ -1046,6 +1046,23 @@ mod tests {
         }
     }
 
+    /// Every Graphics row starts at Retail (Off for the rows with no
+    /// retail look), so a fresh install draws as the game shipped
+    /// (docs/graphics/graphics-options.md, "Decisions" 1); the preset
+    /// reads Retail.
+    #[test]
+    fn every_graphics_row_defaults_to_retail() {
+        use crate::graphics_options::{DEFS, PRESET, choice_name};
+        let store = std::sync::Arc::new(Store::defaults(ALL));
+        crate::graphics_options::install(&store);
+        for d in DEFS {
+            assert_eq!(d.default, Value::Int(0), "{}", d.key);
+            assert_eq!(store.get(d.key), Some(Value::Int(0)), "{}", d.key);
+            assert!(matches!(choice_name(d, 0), Some("retail" | "off")), "{}: {:?}", d.key, choice_name(d, 0));
+        }
+        assert_eq!(store.get(PRESET.key), Some(Value::Int(0)));
+    }
+
     #[test]
     fn the_superbounce_tutorial_shows_until_seen_or_when_forced() {
         assert!(superbounce_tutorial_shows(false, None));
