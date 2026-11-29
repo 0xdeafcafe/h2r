@@ -198,7 +198,8 @@ mod tests {
         }
         let line = c.to_string();
         assert!(line.starts_with("cpu ") && line.contains(" GB"), "{line}");
-        assert!(!line.contains("children"), "no child ran: {line}");
+        // No "children" check: the counters are the process's, and another
+        // test in this binary waits for a child.
         drop(v);
     }
 

@@ -13,6 +13,8 @@
 //!   brings audio time up to the kernel's logical clock; the rendered
 //!   stereo samples wait in a ring for the page (`take_samples`,
 //!   `h2rt_audio_take`), which an AudioWorklet plays.
+//! - **Movies** (`bink_hle::register_skip`): every movie skipped at the
+//!   engine's movie-start wrapper, as on a host with no movie source.
 //! - **D3D**: the guest's Direct3D entries (`render_bridge::guest_entries`),
 //!   the frame wait and the 60 Hz vblank (`render_bridge::frame_wait`), and
 //!   a feature plan with the boot's every-run render rows and the frame step
@@ -101,6 +103,7 @@ mod enabled {
         install_d3d(&runtime, &kernel, web.present_signal())?;
         let audio = install_dsound(&runtime, &kernel, xbe)?;
         let (xapi, pads) = install_xapi(&runtime, &kernel)?;
+        install_movies(&runtime);
         let plan = install_plan(&runtime)?;
         SERVICES.with(|s| {
             *s.borrow_mut() = Some(Services {
@@ -401,6 +404,20 @@ mod enabled {
         Ok((x, pads))
     }
 
+    /// Every movie skipped: `bink_hle`'s skip mode, the engine's movie-start
+    /// wrapper (`0x00156090`) starting nothing and the Bink API answered as
+    /// with no movie (the host's `movies_glue::install` with no movie
+    /// source). Without it the retail player opens `intro_60.bik` and the
+    /// movie's draw (`0x00156960`) begins its screen-quad batch through the
+    /// D3D device `[0x00407488]`, which no one makes: a read of address 0 at
+    /// `0x00035c51`.
+    fn install_movies(rt: &Runtime) {
+        let hle = bink_hle::BinkHle::skip_only();
+        rt.edit_dispatch(|d| {
+            bink_hle::register_skip(d, &hle);
+        });
+    }
+
     /// The feature plan: the boot's every-run rows that need neither the
     /// game crate nor a clock (`crates/apps/boot/src/registration.rs`,
     /// `register_core`), and the frame step a windowed run adds. Left out:
@@ -616,6 +633,16 @@ mod enabled {
             assert_eq!(g.analog, [0xff, 2, 3, 4, 5, 6, 7, 8]);
             assert_eq!((g.thumb_lx, g.thumb_ly), (i16::MAX, i16::MIN));
             assert_eq!((g.thumb_rx, g.thumb_ry), (-1, 1));
+        }
+
+        #[test]
+        fn movies_are_skipped_at_the_wrapper_and_the_bink_api() {
+            let rt = Runtime::new(Guest::new(), Dispatch::default());
+            install_movies(&rt);
+            rt.read_dispatch(|d| {
+                assert_eq!(d.override_name(bink_hle::addr::MOVIE_START), Some("bink_hle::movie_start_skip"));
+                assert_eq!(d.override_name(bink_hle::addr::BINK_OPEN), Some("bink_hle::BinkOpen (no movie)"));
+            });
         }
 
         #[test]

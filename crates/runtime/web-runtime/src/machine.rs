@@ -226,9 +226,14 @@ impl WebMachine {
                         .or_else(|| self.machine.dpc_thread().filter(|_| thread == kernel::threads::DPC_THREAD_ID))
                         .and_then(|t| t.ctx.event(transfer.event_id))
                         .map(|e| format!("{e:?}"));
+                    // A fault's or a stop's transfer has no target (0): the
+                    // guest pc is the event's (decimal in its Debug).
+                    let at = match transfer.target_pc {
+                        0 => String::new(),
+                        pc => format!(" at {pc:#010x}"),
+                    };
                     let detail = format!(
-                        "thread {thread} stopped at {:#010x}: {}",
-                        transfer.target_pc,
+                        "thread {thread} stopped{at}: {}",
                         event.unwrap_or_else(|| format!("event {}", transfer.event_id))
                     );
                     self.finish(StepOutcome::Stopped, detail);
