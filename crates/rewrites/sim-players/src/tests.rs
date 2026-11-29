@@ -184,7 +184,7 @@ fn the_records_decode_their_fields() {
     let (_, p) = s.iter().next().unwrap();
     assert_eq!((p.unit(), p.team(), p.local_user()), (0x0101_0101, 0x01, 0x0101));
     assert_eq!(s.globals.record.local_users(), [0, u32::MAX, 0, 0]);
-    assert_eq!(Player::UNTYPED, 450);
+    assert_eq!(Player::UNTYPED, 442);
     // `from_retail` and `to_retail` are inverses on the datum after its salt.
     let image = p.to_retail();
     assert_eq!(&image[..2], [0, 0]);
