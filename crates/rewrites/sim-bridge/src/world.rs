@@ -71,13 +71,39 @@ pub fn import_objects(m: &(impl guest_layout::Mem + ?Sized), objects: &Mutex<Obj
 
 /// [`import_objects`] for the object table alone: what a callout whose
 /// callee writes objects (not lights or effects) reads back.
+///
+/// The table the world holds is read in place ([`ObjectTable::resync_in_place`]:
+/// bulk header reads, no change to a slot that agrees) when the guest has
+/// not allocated or freed since, and replaced by a whole import otherwise.
+/// A debug build, and a run with `H2_OBJECTS_COMPARE`, checks each in-place
+/// result against a whole import.
 pub fn import_object_table(m: &(impl guest_layout::Mem + ?Sized), objects: &Mutex<ObjectTable>) {
+    {
+        let mut held = lock_objects(objects);
+        if matches!(held.resync_in_place(m), Ok(true)) {
+            if cfg!(debug_assertions) || objects_compare_on() {
+                assert_resync_is_import(m, &held);
+            }
+            return;
+        }
+    }
     let table = match ObjectTable::import(m) {
         Ok(Some(t)) => t,
         Ok(None) | Err(sim_objects::ImportError::Fault(_)) => ObjectTable::default(),
         Err(e) => panic!("objects: the guest's objects array is corrupt: {e:?}"),
     };
     *lock_objects(objects) = table;
+}
+
+/// The in-place read `held` is a whole import of the arena, bit for bit: a
+/// difference is a bug in [`ObjectTable::resync_in_place`], and panics.
+fn assert_resync_is_import(m: &(impl guest_layout::Mem + ?Sized), held: &ObjectTable) {
+    let full = ObjectTable::import(m).ok().flatten().expect("objects: the arena imports after an in-place read");
+    assert!(
+        held.encode() == full.encode() && !held.is_dirty(),
+        "objects: an in-place read differs from a whole import: {:?}",
+        held.differences(&full).iter().take(5).collect::<Vec<_>>()
+    );
 }
 
 /// The shared effect table: the pool is the truth for the effects array
@@ -496,6 +522,45 @@ mod tests {
         assert_eq!(lock_objects(&b).encode(), lock_objects(&a).encode());
         assert_eq!(world.save(), saved);
         assert_eq!(lock_objects(&b).alloc(rec(0x300)), lock_objects(&a).alloc(rec(0x300)));
+    }
+
+    /// A callout's import of the object table reads the held table in place
+    /// when the guest allocated and freed nothing, and a whole import
+    /// otherwise; either way the table is a whole import's.
+    #[test]
+    fn the_object_table_import_is_in_place_unless_the_guest_allocated() {
+        use guest_layout::object::header;
+        use guest_layout::{Object, ObjectHeader, ObjectType};
+        use sim_objects::synth;
+
+        let mut p = synth::Pool::new();
+        p.add(0, 0xef62, ObjectType::Biped, header::ACTIVE | header::AWAKE);
+        p.add(1, 0xef63, ObjectType::Scenery, header::ACTIVE);
+        p.add(3, 0xef65, ObjectType::Weapon, header::ACTIVE);
+        for slot in [0, 1, 3] {
+            let h = p.header(slot);
+            h.set(&mut p.ram, ObjectHeader::BODY_SIZE, 0x130).unwrap();
+        }
+        p.free(2);
+        let w = |p: &mut synth::Pool, at: u32, v: &[u8]| guest_layout::MemMut::write_bytes(&mut p.ram, synth::POOL + at, v).unwrap();
+        w(&mut p, 0x34, &2i32.to_le_bytes());
+        w(&mut p, 0x3c, &3i32.to_le_bytes());
+        w(&mut p, 0x40, &0xef67u16.to_le_bytes());
+        let table = Mutex::new(ObjectTable::default());
+        import_object_table(&p.ram, &table);
+        assert_eq!(lock_objects(&table).len(), 3);
+        // A body written by a callee: read in place, equal to a whole import.
+        let b = p.body(1);
+        b.set(&mut p.ram, Object::HEALTH, 0.25).unwrap();
+        import_object_table(&p.ram, &table);
+        let full = ObjectTable::import(&p.ram).unwrap().unwrap();
+        assert_eq!(lock_objects(&table).encode(), full.encode());
+        // An object freed by the callee: a whole import.
+        p.free(1);
+        w(&mut p, 0x3c, &2i32.to_le_bytes());
+        import_object_table(&p.ram, &table);
+        assert_eq!(lock_objects(&table).len(), 2);
+        assert_eq!(lock_objects(&table).encode(), ObjectTable::import(&p.ram).unwrap().unwrap().encode());
     }
 
     /// The light pool is the world's lights section, like the objects.

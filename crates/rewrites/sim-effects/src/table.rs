@@ -384,7 +384,21 @@ pub fn lock(t: &Mutex<EffectTable>) -> MutexGuard<'_, EffectTable> {
 /// is the arena's live effects. No map loaded, or the global unreadable,
 /// leaves an empty table. An array that disagrees with itself is a bug in
 /// the writer that left it so.
+///
+/// The held table is read in place ([`EffectTable::resync_in_place`]) when
+/// the guest has not allocated or freed since; a debug build checks the
+/// result against a whole import.
 pub fn import(m: &(impl Mem + ?Sized), effects: &Mutex<EffectTable>) {
+    {
+        let mut held = lock(effects);
+        if matches!(held.resync_in_place(m), Ok(true)) {
+            if cfg!(debug_assertions) {
+                let full = EffectTable::import(m).ok().flatten().expect("effects: the arena imports after an in-place read");
+                assert!(held.encode() == full.encode(), "effects: an in-place read differs from a whole import");
+            }
+            return;
+        }
+    }
     let table = match EffectTable::import(m) {
         Ok(Some(t)) => t,
         Ok(None) | Err(ImportError::Fault(_)) => EffectTable::default(),
