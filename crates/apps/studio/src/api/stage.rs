@@ -60,7 +60,7 @@ const METHODS: [MethodDef; 6] = [
     def(
         m::STAGE_LISTEN,
         "Play one of our host cues (pogo/spring, announcer/<medal>) on the own game and meter it through the mixer's output bus (audio.meter {play}), with the loud check against the loudness reference (<cache>/studio/stage/loudness.json, else a stand-in of -20 LUFS, 6 dB above and 18 below). Host cues play unplaced, so at is null. REFUSED for tag and at (the game has no method that plays a sound tag at a point) and with no own game",
-        r#"{"cue":"string","tag?":"string","at?":"[number]"}"#,
+        r#"{"cue?":"string","tag?":"string","at?":"[number]"}"#,
         r#"{"levels":"[{cue,at,peak_db,rms_db,lufs,clipped}]","reference":"{lufs,above,below,source}","loud":"{name,ok,value,bar,shot,over,failed}"}"#,
         r#"{"cue":"pogo/spring"}"#,
     ),

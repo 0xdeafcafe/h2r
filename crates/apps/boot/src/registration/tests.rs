@@ -621,6 +621,10 @@ const BOOT_SITES: &[(&str, &str)] = &[
     ),
     ("Theater::install", "Case::theater"),
     (
+        "editor_bots::host::install",
+        "not covered: an editor level with --bots hosts a loopback System Link lobby (game::editor_bots tests cover its seating)",
+    ),
+    (
         "register_core_film",
         "registry_for_profile (a film's session is not covered: it needs a recording)",
     ),

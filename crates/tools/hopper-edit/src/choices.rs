@@ -270,7 +270,7 @@ mod tests {
         let c = Choices::new(&schema(), None);
         let defs = firefight::builtin::definitions();
         assert_eq!(c.firefight.len(), defs.len());
-        assert_eq!(c.firefight.len(), 4);
+        assert_eq!(c.firefight.len(), 6);
         let names: Vec<&str> = c
             .firefight
             .iter()
@@ -279,7 +279,7 @@ mod tests {
                 other => panic!("{other:?}"),
             })
             .collect();
-        assert_eq!(names, ["Holdout", "Attrition", "Last Stand", "Crossfire"]);
+        assert_eq!(names, ["Holdout", "Attrition", "Last Stand", "Crossfire", "Endless", "Outbreak"]);
         for (ch, def) in c.firefight.iter().zip(&defs) {
             assert!(ch.usable(), "{}: {:?}", def.name, ch.problems);
             let v = &ch.variant;
