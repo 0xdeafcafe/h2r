@@ -100,7 +100,8 @@ const CHILD_APPLY: u32 = 0x000d_7b80;
 const BA7F0: u32 = 0x000b_a7f0;
 const POST_STATE: u32 = 0x0011_3e40;
 const UNIT_ANIMATION: u32 = 0x0011_1650;
-const B9EF0: u32 = 0x000b_9ef0;
+/// `b9dd0` (`eax` the object, `esi` the out words): the position `b9ef0` answers when the root has no model node.
+const B9DD0: u32 = 0x000b_9dd0;
 
 /// Every guest function the typed entries call.
 pub const GUEST_CALLS: &[u32] = &[
@@ -132,7 +133,7 @@ pub const GUEST_CALLS: &[u32] = &[
     points::OBJECT_WAKE_FOR_POST.base,
     points::UNIT_ACTIONS_UPDATE.base,
     UNIT_ANIMATION,
-    B9EF0,
+    B9DD0,
 ];
 
 /// The live host: the object's body read and written through the entry's
@@ -569,8 +570,22 @@ impl VehicleHost for VehicleCalls {
     }
 
     async fn b9ef0(&mut self, body: &mut ObjectRecord, object: u32) -> u32 {
+        // `b9ef0` is `root_position` over the guest's memory; a root with no
+        // node falls to `b9dd0`. Either way `eax` is the out block.
         let at = self.body_addr + 0x3d0;
-        self.on(body, "vehicle b9ef0", GuestCall::new(B9EF0).eax(object).ecx(at)).await.eax
+        self.flush(body);
+        let position =
+            fault("object position", object, self.cx.read(|m| sim_objects::object_position::root_position(m, object)));
+        match position {
+            Some(words) => {
+                self.put(at, &words);
+                self.reload(body);
+            }
+            None => {
+                self.on(body, "vehicle position b9dd0", GuestCall::new(B9DD0).eax(object).esi(at)).await;
+            }
+        }
+        at
     }
 }
 
