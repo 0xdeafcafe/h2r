@@ -1,0 +1,312 @@
+//! The web build's window loop (docs/editor/web-editor.md, "How it
+//! runs"): winit on the page's canvas, wgpu on WebGPU, Dear ImGui through
+//! the `imgui-sys-v1` provider, and the shell's frame. It follows
+//! `h2-editor`'s own loop (`src/main.rs`, `Win`) with the parts the browser
+//! changes: the device is made asynchronously, the canvas is the page's,
+//! and the layout starts from the default every visit.
+
+use std::cell::RefCell;
+use std::sync::Arc;
+
+use dear_imgui_rs::Context;
+use dear_imgui_wgpu::{FramebufferExtent, GammaMode, WgpuInitInfo, WgpuRenderer};
+use dear_imgui_winit::{HiDpiMode, WinitPlatform};
+use wasm_bindgen::JsCast;
+use winit::application::ApplicationHandler;
+use winit::event::WindowEvent;
+use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
+use winit::platform::web::{EventLoopExtWebSys, WindowAttributesExtWebSys};
+use winit::window::{Window, WindowId};
+
+use super::page;
+use super::shell::{Incoming, Request, WebStudio};
+
+/// The page's canvas (`play/public/editor/index.html`).
+const CANVAS_ID: &str = "studio-canvas";
+
+/// The window once the GPU is ready.
+struct Win {
+    window: Arc<Window>,
+    surface: wgpu::Surface<'static>,
+    config: wgpu::SurfaceConfiguration,
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+    platform: WinitPlatform,
+    renderer: WgpuRenderer,
+    studio: WebStudio,
+    title: String,
+    // Declared last: dropped after the platform and renderer.
+    ctx: Context,
+}
+
+thread_local! {
+    /// The window, from the task that made the device to the event loop.
+    static READY: RefCell<Option<Result<Win, String>>> = const { RefCell::new(None) };
+}
+
+fn err(what: &str, e: impl std::fmt::Display) -> String {
+    format!("{what}: {e}")
+}
+
+impl Win {
+    async fn new(window: Arc<Window>) -> Result<Self, String> {
+        let instance =
+            wgpu::util::new_instance_with_webgpu_detection(wgpu::InstanceDescriptor::new_without_display_handle())
+                .await;
+        let surface = instance.create_surface(window.clone()).map_err(|e| err("create_surface", e))?;
+        let adapter = instance
+            .request_adapter(&wgpu::RequestAdapterOptions {
+                power_preference: wgpu::PowerPreference::HighPerformance,
+                compatible_surface: Some(&surface),
+                ..Default::default()
+            })
+            .await
+            .map_err(|e| format!("Studio in the browser needs WebGPU, and this browser offers no adapter ({e})."))?;
+        // Dear ImGui needs no compute or storage: WebGL2-sized limits with
+        // the adapter's own texture sizes and alignment, as the
+        // dear-imgui-rs web demo asks for.
+        let required_limits = wgpu::Limits::downlevel_webgl2_defaults()
+            .using_resolution(adapter.limits())
+            .using_alignment(adapter.limits());
+        let (device, queue) = adapter
+            .request_device(&wgpu::DeviceDescriptor { required_limits, ..Default::default() })
+            .await
+            .map_err(|e| err("request_device", e))?;
+        let caps = surface.get_capabilities(&adapter);
+        let format = caps
+            .formats
+            .iter()
+            .copied()
+            .find(|f| f.is_srgb())
+            .or_else(|| caps.formats.first().copied())
+            .ok_or("the canvas offers no surface format")?;
+        let size = window.inner_size();
+        let config = wgpu::SurfaceConfiguration {
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            format,
+            color_space: wgpu::SurfaceColorSpace::Auto,
+            width: size.width.max(1),
+            height: size.height.max(1),
+            present_mode: wgpu::PresentMode::Fifo,
+            alpha_mode: wgpu::CompositeAlphaMode::Auto,
+            view_formats: vec![],
+            desired_maximum_frame_latency: 2,
+        };
+        surface.configure(&device, &config);
+
+        let (mut ctx, _fonts) = crate::context(None);
+        let mut platform = WinitPlatform::new(&mut ctx).map_err(|e| err("platform", e))?;
+        platform
+            .attach_window(window.clone(), HiDpiMode::Default, &mut ctx)
+            .map_err(|e| err("attach window", e))?;
+        let mut renderer = WgpuRenderer::new(WgpuInitInfo::new(device.clone(), queue.clone(), format), &mut ctx)
+            .map_err(|e| err("renderer", e))?;
+        renderer.set_gamma_mode(GammaMode::Auto);
+        let studio = WebStudio::new();
+        let title = studio.title();
+        Ok(Self { window, surface, config, device, queue, platform, renderer, studio, title, ctx })
+    }
+
+    fn resize(&mut self, w: u32, h: u32) {
+        if w > 0 && h > 0 {
+            self.config.width = w;
+            self.config.height = h;
+            self.surface.configure(&self.device, &self.config);
+        }
+    }
+
+    fn draw(&mut self) -> Result<(), String> {
+        for event in page::take() {
+            self.studio.incoming(event);
+        }
+        let size = self.window.inner_size();
+        if size.width == 0 || size.height == 0 {
+            return Ok(());
+        }
+        if size.width != self.config.width || size.height != self.config.height {
+            self.resize(size.width, size.height);
+        }
+        let (frame, reconfigure) = match self.surface.get_current_texture() {
+            wgpu::CurrentSurfaceTexture::Success(f) => (f, false),
+            wgpu::CurrentSurfaceTexture::Suboptimal(f) => (f, true),
+            wgpu::CurrentSurfaceTexture::Lost | wgpu::CurrentSurfaceTexture::Outdated => {
+                self.surface.configure(&self.device, &self.config);
+                return Ok(());
+            }
+            wgpu::CurrentSurfaceTexture::Timeout | wgpu::CurrentSurfaceTexture::Occluded => return Ok(()),
+            wgpu::CurrentSurfaceTexture::Validation => {
+                return Err("surface acquisition failed with a wgpu validation error".into());
+            }
+        };
+        self.platform.prepare_frame(&mut self.ctx, &self.window).map_err(|e| err("prepare frame", e))?;
+        let ui = self.ctx.frame();
+        self.studio.frame(ui);
+        self.platform.prepare_render(ui, &self.window).map_err(|e| err("prepare render", e))?;
+
+        let view = frame.texture.create_view(&Default::default());
+        let mut enc = self.device.create_command_encoder(&Default::default());
+        {
+            let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("h2r-studio"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            let consumer = self.renderer.renderer_consumer().map_err(|e| err("renderer", e))?;
+            let pending = self.ctx.try_render(consumer).map_err(|e| err("render", e))?;
+            self.renderer
+                .render(pending, &mut pass, FramebufferExtent::from_texture(&frame.texture))
+                .map_err(|e| err("render", e))?;
+        }
+        self.queue.submit([enc.finish()]);
+        self.queue.present(frame);
+        if reconfigure {
+            self.surface.configure(&self.device, &self.config);
+        }
+
+        for request in self.studio.take_requests() {
+            match request {
+                Request::PickMap => page::pick(),
+                Request::Download { name, bytes } => {
+                    if let Err(e) = page::download(&name, &bytes) {
+                        self.studio.incoming(Incoming::Failed(format!("download: {e}")));
+                    }
+                }
+                Request::Navigate(href) => page::navigate(&href),
+            }
+        }
+        let title = self.studio.title();
+        if title != self.title {
+            if let Some(d) = web_sys::window().and_then(|w| w.document()) {
+                d.set_title(&title);
+            }
+            self.title = title;
+        }
+        Ok(())
+    }
+}
+
+#[derive(Default)]
+struct Runner {
+    win: Option<Win>,
+    started: bool,
+}
+
+impl Runner {
+    /// The window, once the task that makes the device has finished.
+    fn pick_up(&mut self, event_loop: &ActiveEventLoop) {
+        if self.win.is_some() {
+            return;
+        }
+        match READY.with_borrow_mut(Option::take) {
+            Some(Ok(w)) => {
+                page::status(None);
+                w.window.request_redraw();
+                self.win = Some(w);
+            }
+            Some(Err(e)) => {
+                page::status(Some(&e));
+                web_sys::console::error_1(&e.as_str().into());
+                event_loop.exit();
+            }
+            None => {}
+        }
+    }
+}
+
+impl ApplicationHandler for Runner {
+    fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+        if self.started {
+            return;
+        }
+        self.started = true;
+        let canvas = web_sys::window()
+            .and_then(|w| w.document())
+            .and_then(|d| d.get_element_by_id(CANVAS_ID))
+            .and_then(|el| el.dyn_into::<web_sys::HtmlCanvasElement>().ok());
+        let Some(canvas) = canvas else {
+            page::status(Some("The page has no #studio-canvas."));
+            event_loop.exit();
+            return;
+        };
+        if let Err(e) = page::install(&canvas) {
+            page::status(Some(&format!("The page's file input: {e}")));
+        }
+        // The page sizes the canvas with CSS; winit follows its size and
+        // pixel density.
+        let attrs = Window::default_attributes().with_title("h2r Studio").with_canvas(Some(canvas));
+        let window = match event_loop.create_window(attrs) {
+            Ok(w) => Arc::new(w),
+            Err(e) => {
+                page::status(Some(&format!("create window: {e}")));
+                event_loop.exit();
+                return;
+            }
+        };
+        page::status(Some("Starting WebGPU..."));
+        let wake = window.clone();
+        wasm_bindgen_futures::spawn_local(async move {
+            let made = Win::new(window).await;
+            READY.with_borrow_mut(|r| *r = Some(made));
+            wake.request_redraw();
+        });
+    }
+
+    fn window_event(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
+        self.pick_up(event_loop);
+        let Some(win) = self.win.as_mut() else {
+            return;
+        };
+        if let Err(e) = win.platform.handle_window_event(&mut win.ctx, id, &event) {
+            web_sys::console::error_1(&format!("h2r Studio: {e}").into());
+            return;
+        }
+        match event {
+            WindowEvent::Resized(size) => {
+                win.resize(size.width, size.height);
+                win.window.request_redraw();
+            }
+            WindowEvent::RedrawRequested => {
+                if let Err(e) = win.draw() {
+                    web_sys::console::error_1(&format!("h2r Studio: {e}").into());
+                }
+                win.window.request_redraw();
+            }
+            _ => {}
+        }
+    }
+
+    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        self.pick_up(event_loop);
+    }
+}
+
+/// Start Studio on the page's `#studio-canvas`. Called once by
+/// `studio-web`'s start function.
+pub fn start() {
+    std::panic::set_hook(Box::new(|info| {
+        let message = format!("h2r Studio stopped: {info}");
+        web_sys::console::error_1(&message.as_str().into());
+        page::status(Some(&message));
+    }));
+    let event_loop = match EventLoop::new() {
+        Ok(l) => l,
+        Err(e) => {
+            page::status(Some(&format!("event loop: {e}")));
+            return;
+        }
+    };
+    // Redrawn on each animation frame (RedrawRequested asks for the next).
+    event_loop.set_control_flow(ControlFlow::Wait);
+    event_loop.spawn_app(Runner::default());
+}

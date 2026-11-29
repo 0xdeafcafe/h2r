@@ -1,0 +1,30 @@
+[package]
+name = "studio-web"
+description = "Studio in the browser: the wasm32-unknown-unknown module of the editor at /editor/ (docs/editor/web-editor.md)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+[package.metadata.h2]
+status = "in progress"
+doc = ["editor/web-editor.md"]
+
+[lib]
+# The module the page at /editor/ loads (play/public/editor/index.html),
+# built by scripts/studio-web.sh. On a native target the crate is empty.
+crate-type = ["cdylib"]
+
+[dependencies]
+# Studio's web build: the shell, the theme and the tag document, without
+# any native part (crates/apps/studio, `web`).
+studio = { path = "../studio", default-features = false, features = ["web"] }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+# The provider allocator: Rust and the imgui-sys-v1 provider share one memory
+# (dear-imgui-rs docs/WASM.md).
+dear-imgui-rs = { version = "0.23", features = ["wasm"] }
+wasm-bindgen = "0.2.130"
+
+[lints]
+workspace = true

@@ -1741,9 +1741,9 @@ checksum = "4583a4551df46e2792f82ceeac45e850d2e2d5debba0b91f102385cda5b11f06"
 
 [[package]]
 name = "dear-imgui-build-support"
-version = "0.22.0"
+version = "0.23.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5d2683d46e026a93eceeb815ca0f5709b21e089bd99029adc2e52eb1029c5ecb"
+checksum = "f9b6f9397ddc6d4f900d56814b7015a93b5dd389a2e3a03f37b102d6098e167d"
 dependencies = [
  "cc",
  "serde",
@@ -1752,9 +1752,9 @@ dependencies = [
 
 [[package]]
 name = "dear-imgui-rs"
-version = "0.22.0"
+version = "0.23.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ad13a535a4e605dbab22a3e3870bfbcf4e53d9873fdb7f7d713895da511879ad"
+checksum = "262df86c99f316a4bc451946cb43a60c8783acdfec7520d71794a958789ab66a"
 dependencies = [
  "bitflags 2.13.2",
  "dear-imgui-sys",
@@ -1764,9 +1764,9 @@ dependencies = [
 
 [[package]]
 name = "dear-imgui-sys"
-version = "0.22.0"
+version = "0.23.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7b82f66d6c4165fb1e40888e48765d7175ecf96b7c411d351304c8fa8ca6f365"
+checksum = "d0720bb68e5c57787f094f8d71400cdbfccdae684cdadd686a3aa76ad03fe50e"
 dependencies = [
  "cc",
  "dear-imgui-build-support",
@@ -1775,9 +1775,9 @@ dependencies = [
 
 [[package]]
 name = "dear-imgui-wgpu"
-version = "0.22.0"
+version = "0.23.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "dd1cda5fb3f24d21cefbd0571cc8c03c7ac52ebe2696bd578967f0dc194f1432"
+checksum = "745a09c2da0aa965d9902d7f36fd17cceced42c577117d59ed05bdac2eb9e7f7"
 dependencies = [
  "bytemuck",
  "dear-imgui-rs",
@@ -1787,9 +1787,9 @@ dependencies = [
 
 [[package]]
 name = "dear-imgui-winit"
-version = "0.22.0"
+version = "0.23.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9ae7e00eb8be05f5aee2fab146374cf0e8962f293cb6937e878df8971b7ae756"
+checksum = "a16bce4a131939cd0a3c9b2dea5ab4a825c145f87adfe998670d2047832ef8dd"
 dependencies = [
  "dear-imgui-rs",
  "thiserror 2.0.21",
@@ -1800,9 +1800,9 @@ dependencies = [
 
 [[package]]
 name = "dear-imguizmo"
-version = "0.22.0"
+version = "0.23.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a27078cf884a2eb7451126a91a202b0575d97e3de269122f2573e3371ae47544"
+checksum = "5a71658103a730e56cbf1c0fb8e2536d060ecbb230b28267fe8c37ccbd51e349"
 dependencies = [
  "bitflags 2.13.2",
  "dear-imgui-rs",
@@ -1813,9 +1813,9 @@ dependencies = [
 
 [[package]]
 name = "dear-imguizmo-sys"
-version = "0.22.0"
+version = "0.23.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "aa647f05238bac32ac56baaa68cb58f697aeab335858413d3d0fd55cec71735b"
+checksum = "b749f11163120d7bfccd8753c5c682e9010cd60693f05b38697d41e5cde92cdb"
 dependencies = [
  "cc",
  "dear-imgui-build-support",
@@ -7431,11 +7431,13 @@ dependencies = [
  "h1convert",
  "h1map",
  "h1objects",
+ "h2-web",
  "hopper-edit",
  "hs",
  "hud-edit",
  "hud-kit",
  "input",
+ "js-sys",
  "libc",
  "live-mirror",
  "live-proto",
@@ -7463,6 +7465,9 @@ dependencies = [
  "variants",
  "vfs",
  "vt100",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
  "wgpu",
  "winit",
  "wma",
@@ -7478,6 +7483,15 @@ dependencies = [
  "agent-proto",
  "anyhow",
  "serde_json",
+]
+
+[[package]]
+name = "studio-web"
+version = "0.1.0"
+dependencies = [
+ "dear-imgui-rs",
+ "studio",
+ "wasm-bindgen",
 ]
 
 [[package]]
