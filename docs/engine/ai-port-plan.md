@@ -1,0 +1,547 @@
+# AI: design and port plan
+
+Status: Design. Nothing here is built; the six systems of `engine/src/ai_update/` are the only AI Rust and they run over guest memory.
+Code: `crates/rewrites/sim-ai` (new). Tests: `crates/rewrites/sim-ai/tests/differential/` (new).
+Switch: none.
+
+Measured at: `5348c1698`, on the clang tier's C shards built 2026-11-28 ([the census](notes/2026-11-29-ai-census.md)).
+
+```text
+ AI in the lift: 1,485 functions, 471 KB, 180 entries called from outside, 418 table roots
+
+ lane 6 behaviours            ██████████████████████████  123 KB  491 fn   115 descriptors, shallow
+ lane 2 perception, targets   █████████████████            81 KB  231 fn   tallest tree (13)
+ lane 1 store, top, actors    ████████████████             74 KB  257 fn   46 entries, swarms, flocks
+ lane 3 paths, movement       ██████████████               67 KB  137 fn   most x87 trigonometry
+ lane 4 aim, fire, dialogue   ██████████████               65 KB  133 fn   unit control
+ lane 5 squads, scripts       █████████████                61 KB  236 fn   85 HaloScript entries
+```
+
+Slice A of [lifted-to-rust-map.md](lifted-to-rust-map.md) as six lanes that
+write at once and wait for nobody. `sim-ai` owns store kind 8, `Ai`, and row
+3 of the schedule. The one rule: a call that leaves a lane's own function
+list is written against a name the coordinator binds, so no lane needs
+another lane's code, the unit lanes' code or the script lanes' code to
+finish its port.
+
+## How it works
+
+### The census
+
+A function belongs to a lane by its address window; the note lists every
+function by lane and height, each lane's entries by caller, and the data
+tables that root functions no code calls.
+
+| Lane | Pieces (windows in the note) | Fn | KB | Tallest | Entries from outside | Table roots | Called by other lanes | Draw the seed | Use x87 |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1 | top, actors, swarms, flocks | 257 | 74 | 8 | 46 | 19 | 92 | 15 | 37 |
+| 2 | perception, targeting, clumps, firing positions | 231 | 81 | 13 | 1 | 23 | 96 | 2 | 52 |
+| 3 | path refs, path build, path search, movement | 137 | 67 | 7 | 8 | 9 | 55 | 3 | 43 |
+| 4 | look and aim, fire, dialogue | 133 | 65 | 9 | 15 | 0 | 53 | 11 | 36 |
+| 5 | squads, orders, command scripts, script commands, recorded animation | 236 | 61 | 6 | 102 | 10 | 57 | 3 | 35 |
+| 6 | behaviours, action behaviours, joint behaviours | 491 | 123 | 5 | 8 | 357 | 16 | 38 | 107 |
+
+The count differs from the map's 1,426 functions and 456 KB. This census
+counts the 40 tails the lifter split at unaligned addresses inside AI
+windows, and two ranges the owner map gives to the UI that the behaviour
+table roots: `0x2551c0` to `0x255b10` and `0x1c2130` to `0x1c2330`.
+`0x1c7450`, first in the top window, is the animation group's event
+dispatch and stays there.
+
+Who calls in, and what the AI calls out to (distinct functions):
+
+| Direction | Group: functions |
+|---|---|
+| In (180) | HaloScript builtins 95, units 29, bipeds 12, collision 12, the tick and lifecycle 7, physics glue 6, players 5, weapons 4, devices 4, others 16; a function two groups call counts in both |
+| Out (267) | units 53, objects 37, maths 26, collision 19, physics glue 19, devices 13, cache 10, bipeds 9, weapons 8, vehicles 8, UI and seat state 8, debug draw 7, datum primitives 7, sound 7, game time 6, CRT 6, allegiance 5, network 5, HaloScript 4, Havok 3, animation 2, models 2, players 1, damage 1, effects 1 |
+
+Three facts shape the lanes.
+
+| Fact | Consequence |
+|---|---|
+| 454 AI functions have no direct caller; 418 are rooted by a data table, 346 of them by the behaviour table `0x46eeb8` | lane 6 ports descriptors, not call trees; its tallest tree is 5 and 334 of its 491 functions call nothing else in the lane |
+| 95 of the 180 entries are HaloScript builtins, 85 of them into lane 5 | lane 5 is the script-facing lane; the others have almost no inbound seam |
+| Lanes call each other through 369 functions | the `x::` rule below; no lane order can remove them |
+
+### The update
+
+```mermaid
+flowchart TD
+  U[row 3: 1c83c0] --> P[1c81c0 player slots L1]
+  P --> S[201c80 squads L5]
+  S --> M[268510 clump maintenance L2]
+  M --> A[1e2f50 actors L1]
+  A --> D[20fb30 dialogue queues L4]
+  D --> F[293830 flock slots L1]
+  A --> A1[pass 1 per selected actor: 1e3b60]
+  A1 --> A2[pass 2: 1e34e0]
+  A2 --> T[262ba0 266640 267c50 targeting L2]
+  T --> C[258660 command script L5]
+  C --> B[1a7cc0 behaviours L6]
+  B --> PC[25a380 perception L2]
+  PC --> LA[1f3190 1f38c0 look and aim L4]
+  LA --> MV[298370 movement L3]
+  MV --> FR[1fc7e0 fire L4]
+  FR --> UC[1e4390 unit control L1]
+```
+
+Five active actors a tick get the full update, picked by a cursor in the AI
+globals; `engine/src/ai_update/actors.rs` documents the rotation. Pass 2
+calls, in address order, `1a6f70`, `1e3790`, `262ba0`, `204ca0`, `26dde0`,
+`266640`, `267c50`, `1e36d0`, `258660`, `1a7cc0`, `1a82d0`, `1e3860`,
+`1a8320`, `28f700`, then after a conditional return `25a380`, `1f3190`,
+`1f38c0`, `298370`, `1fc7e0` and `1e4390` (**E**). The teardown `1e3240`
+runs once when AI goes off.
+
+AI state also changes outside row 3: the script row calls the 95 builtin
+entries, the object walks and damage call the notices (`1c95d0`, `1c9c80`
+and the other unit entries), and row 4 is the recorded animation update
+`1fb510`. Those rows name `ai` in their `writes`.
+
+### The store
+
+`Ai` is one `Pool` per retail datum array plus the fixed blocks, in retail's
+slot order with retail's salts. Sizes and counts are the arguments of the
+allocator calls (**E**, `h2 disasm` at the store address; the data
+primitive `16b5f0` takes the element size in `edx` and the count in `ebx`).
+Record names are ours (**Design**); a role marked **S** is from which
+windows use the array.
+
+| Global | Record | Element | Slots | Stored at | Module | AI users | Read from outside the AI |
+|---|---|---:|---:|---|---|---:|---|
+| `[0x4f55d0]` | `AiGlobals` | `0x374` | 1 | `1c77d2` | `store` | 114 | units `ca700`, weapons `fd560`, cache `13bff0` `13ca80`, 5 builtins |
+| `[0x4f55cc]` | `PlayerSlots` | `0x38` | 1 | `1c77f9` | `notices` | 12 | players `14c320` `14c540` |
+| `[0x4f55f0]` | `Actor` | `0x888` | 256 | `1dfb22` | `actors` | 767 | units `c6990` `c96b0` `caa60` `1147e0`, damage `d5de0` `d8cb0` `d91f4`, biped `dd7d0`, weapon `104150`, `226190`, builtin `2a7240` |
+| `[0x50241c]` | `Prop` (**S**) | `0xc4` | 256 | `25c1b3` | `perception` | 77 | none |
+| `[0x502418]` | `PropRef` (**S**) | `0x3c` | 1024 | `25c1ec` | `perception` | 237 | none |
+| `[0x502414]` | `Track` (**S**) | `0x124` | 100 | `25c219` | `perception` | 82 | none |
+| `[0x502420]` | `Clump` | `0x14` | 80 | `1c788a` | `clumps` | 80 | none |
+| `[0x502424]` | `Joint` | `0x14` | 188 | `1c78c3` | `behaviour::joint` | 52 | none |
+| `[0x51eca4]` | `FiringSet` (**S**) | `0x484` | 15 | `1c78f8` | `firing_positions` | 18 | none |
+| `[0x51e9d8]` | `Squad` | `0x98` | 335 | `20098f` | `squads` | 78 | none |
+| `[0x51e9dc]` | `SquadGroup` | `0x38` | 100 | `2009bc` | `squads` | 20 | none |
+| `[0x5044c8]` | `Swarm` | `0x34` | 32 | `28d973` | `swarms` | 42 | none |
+| `[0x5044c4]` | `SwarmSpawner` | `0x50` | 5 | `28d9a2` | `swarms` | 6 | none |
+| `[0x51ecb4]` | `Flock` | `0x28` | 10 | `1c7982` | `flocks` | 19 | builtins `2a6200` `2a6270` |
+| `[0x502408]` | `CommandScript` | `0xd4` | 40 | `257d43` | `command_scripts` | 54 | 50 builtins, `2a6980` to `2a8910` |
+| `[0x502404]` | `CsRecord` (**S**) | `0x8c` | 10 | `257d70` | `command_scripts` | 10 | none |
+| `0x50240c`, `0x502410`, `0x502428`, `0x50242c` | `CsContext` | words | | `2588f3` | `command_scripts` | 21 | the same builtins |
+| `[0x4f9398]` | `Vocalisation` | `0x54` | 15 | `20b9a2` | `dialogue` | 20 | none |
+| `[0x4f939c]` | `DialogueGlobals` | `0xfb8` | 1 | `20b973` | `dialogue` | 12 | none |
+| `[0x4f93a0]` | `PathRefs` (**S**) | `0x640` | 1 | `1dfb70` | `path::refs` | 8 | none |
+| `[0x557c6c]` | `SightCache` (**S**) | 256 entries | | `1dfb7d` | `targeting` | 7 | none |
+| `[0x5044cc]`, `[0x5044d0]`, `[0x5047f4]` | `SwarmGlobals`, `FlockGlobals`, `ScriptGlobals` (**S**) | `0x20`, `0x10`, `0x24` | 1 | `1c7851`, `1c7934`, `1c79aa` | `swarms`, `flocks`, `command_scripts` | 15 | none |
+| `[0x4f5724]` | `RecordedAnimation` | `0xa0` | | `1fb328` | `sim_script::recorded` | 7 | none |
+
+The squad pool's retail capacity is raised by `engine/src/campaign_squad_pool.rs`;
+that capacity becomes the `Pool`'s.
+
+The actor is one record of nested blocks. The boundaries are **S**: they
+are the bucketed displacements of the functions that index the actor array,
+and each lane fixes its own block from its disassembly.
+
+| Offsets | Block | Mostly used by | Known fields (**Code**: `guest-layout/src/actor.rs`, `ai_update/actors.rs`) |
+|---|---|---|---|
+| `0x000` to `0x090` | `meta` | actors, every lane | active `+9`, team `+0x24`, squad `+0x30`, selected `+0x48`, update level `+0x84` |
+| `0x090` to `0x1c4` | `stack`: behaviour layers, `0x40` each | behaviours | the layer's behaviour index is its first word (**E** `1a7cc0`) |
+| `0x1c4` to `0x200` | `impulses`: three `0xc` records | behaviours | read by `1a7cc0` |
+| `0x200` to `0x4c0` | `state`, `target` | behaviours, targeting | |
+| `0x4c0` to `0x640` | `look` | look and aim | |
+| `0x640` to `0x700` | `movement` | movement, path | |
+| `0x700` to `0x800` | `firing` | fire | |
+| `0x800` to `0x888` | `control`, `script` | actors, command scripts | |
+
+Records convert as [sim-world-design.md](sim-world-design.md) "Converting a
+byte store to typed records" sets it:
+
+| Step | `Ai` records | Guest readers | Ends when |
+|---|---|---|---|
+| Port | `record!` with `storage = bytes`; a lane adds a field the first time it reads one | import and scatter are byte copies | every lane has landed |
+| Flip | `storage = fields`; `sim-bridge/untyped-bytes.toml` reads 0 for every AI record | none | the outside readers above call `sim_ai` |
+
+Not in the store:
+
+| State | Home | Why |
+|---|---|---|
+| Behaviour scratch: `0x46f348`, `0x4ee4ec` to `0x4f0a5c`, `0x46fbe4`, `0x46fbe8`, `0x46fc80`, `0x557c40` | locals of `behaviour::update` (**S**: `1a7cc0` rebuilds them per call; the stamp `0x46f348` only needs to differ between calls) | transient |
+| The behaviour table `0x46eeb8` | `behaviour::TABLE`, a Rust static | code |
+| Characters, styles, dialogue tags, the scenario's squads, zones, firing positions, orders, point sets and flocks | `AiTags`, typed views built at map load, declared as `sim-objects/src/defs.rs` declares object tags | static |
+| Sectors, links, refs, the 2D BSP, hints, object refs | `Nav`: `tags::pathfinding::PathfindingData` per structure BSP (`crates/formats/tags/src/pathfinding.rs`, [pathfinding.md](../formats/pathfinding.md)) | static |
+| A path being built or searched | `path::Search`, a value on the system's stack (**S**: `2c0bf0` to `2c4e10` name no global of their own) | transient |
+| A path an actor follows | the actor's `movement` block | saved with the actor |
+
+### Behaviours
+
+```text
+ actor.stack[layer].behaviour: u16 ──> TABLE[131] ──> &dyn Behaviour
+                                        16 null        leaf:  1 hook  (0x14-byte descriptor, 44 of them)
+                                                       group: up to 13 hooks, slots +0x10 to +0x4c (71 of them)
+```
+
+`BehaviourId` is a `u8` enum with retail's indices, because the actor
+record stores them. `trait Behaviour` has one method per used slot (`+0x10`,
+`+0x14`, `+0x18`, `+0x1c`, `+0x24`, `+0x28`, `+0x2c`, `+0x30`, `+0x34`,
+`+0x40`, `+0x44`, `+0x48`, `+0x4c`); a default body returns what the
+dispatcher does for a null slot. Hook names come from the dispatcher's call
+sites (`1a7cc0`, `1a80e0`, `1a82d0`, `1a8320`), which lane 6 ports first. A
+callback shared by several descriptors (`1a8370` by 7, the joint set
+`26e4b0` to `26e710` by 8) is one function several impls call.
+
+### The skeleton
+
+Lane 1's first push. The other lanes write against this table and do not
+wait for it.
+
+| Item | Shape |
+|---|---|
+| `AiCx<'a>` | `ai: &mut Ai`, `objects: &mut Objects`, `players: &Players`, `game: &Game`, `rng: &mut Rng`, `tick: Tick`, `tags: &AiTags`, `nav: &Nav`, `host: &mut dyn x::Host` |
+| A ported function | `pub fn name(cx: &mut AiCx, <register arguments in the order eax, ecx, edx, ebx, esi, edi, ebp>, <stack arguments, lowest first>) -> R`; `al` is `bool`, `eax` an integer or `Handle`, `st0` or `xmm0` an `f32`; a datum argument is a `Handle`, a record pointer is that record's `Handle` |
+| `PORTS` | per module: `&[(u32, &str)]`, guest address to Rust path, one row per function |
+| `x::<group>::f<addr>(cx, ...)` | every call that leaves the lane's list; groups are `ai`, `unit`, `obj`, `biped`, `veh`, `weap`, `dev`, `dmg`, `coll`, `havok`, `anim`, `sound`, `fx`, `game`, `players`, `hs`, `seat`, `cache`, `math` |
+| `gap!(name, addr)` | panics `sim-ai gap: <name> (<addr>)`; the only body an unported case may have |
+| `ENTRIES` | per module: the address, its `Sig` and the typed function, for each function called from outside the AI |
+| `case!` | one differential case: the address, typed seed records, the arguments, the stores compared |
+
+## Interfaces
+
+### How `x::` is bound
+
+`sim-ai/src/x/` is generated by the coordinator from the `PORTS` tables and
+the object and script crates' own tables. A lane never edits it.
+
+| Callee | In a differential test | In the game |
+|---|---|---|
+| An AI function another lane has landed | the Rust port | the Rust port |
+| An AI function not landed | the lifted callee on the IR interpreter: scatter, run, import | `gap!` |
+| A unit, object, script or physics function with a typed port | the typed call | the typed call |
+| The same, not ported by its owner | the lifted callee on the interpreter | a callout seam: a line in `sim-bridge/seam-ledger.toml`, scatter and import of the callee's declared stores |
+| Debug draw `259a0` `259d0` `3ea30`, the console evaluator `2093d0`, the network predicates `6b380` `a7b30` `a7bc0` `690d0` `a7870` | a no-op the case asserts the lifted side matches | not ported: the draw is deleted; `6b380` is `false` under `TickInput` (**S**) |
+
+The interpreter oracle is test code, as the old per-function ports are in
+`engine/tests/differential.rs`. A callout seam is another group's lifted
+function reached through the ledger; it is never an arm inside an AI
+function. When a group's typed port lands its `f<addr>` rebinds and the
+ledger line goes. `x` is deleted by a mechanical pass that rewrites each
+call site to the bound path, so the final code names no address.
+
+### Units, bipeds, vehicles, weapons
+
+| | |
+|---|---|
+| AI calls | 53 unit, 9 biped, 8 vehicle, 8 weapon, 13 device and 1 damage functions |
+| Most called | units `110ab0` (26 callers), `c8a40` (12), `c8f60` (10), `10f630` (8), `114b60` `cbf60` (7), `d0620` `d0690` `cbd50` (6); bipeds `e6900` (29), `e68c0` (17); vehicles `f5dc0` (4); weapons `fa1a0` (5) |
+| The control hand-off | `1e4390` writes the unit's control packet through `c6de0`, `c6ef0`, `cbf60`; the typed target is `UnitPart`'s `control_flags` to `control_aim_assist` (`sim-objects/src/unit_part.rs`), which exists |
+| They call AI | 29 unit, 12 biped, 4 weapon, 4 device, 2 damage, 2 vehicle entries: the notices in lane 1, dialogue in lane 4 (`20b140` `20b3c0` `20b5c0` `20ba00` `20d220` `20d570` `20fd50` `20fec0`), seven behaviour queries in lane 6 |
+| They read AI memory | the nine object-side functions in the `Actor` row, and `ca700`, `fd560` for the globals |
+
+`sim-ai` depends on `sim-objects`, so the reverse calls cannot be direct.
+`sim-objects` declares `trait AiHooks` with one method per entry it calls
+(**Design**); `Ai` implements it and the driver passes it to the object
+rows. The calls stay synchronous, as retail's are: a queue would move the
+notice past reads later in the same object update.
+
+### HaloScript
+
+| | |
+|---|---|
+| Builtins call AI | 95 entries: 85 in lane 5 (orders `272c90` to `275fc0`, script commands `276050` to `277680`, `201520`, `258340`, `259e70`, the recorded animation's `1fb360` `1fb4c0` `1fb760`), 9 in lane 1, `2963b0` in lane 3 |
+| AI calls the VM | `209520` creates a command script's thread (from `257d80`, `257e70`); `209580` runs it (from `258880`); `209490` evaluates an expression (from `290f60`) ([hs_vm.md](hs_vm.md)) |
+| Builtins read AI memory | 50 command script builtins read `[0x502408]` or the `CsContext` words (`2a7240` also reads an actor); 5 read the AI globals; 2 read flocks |
+| Shared state | a `CommandScript` holds its thread's handle in `ScriptTable`; the thread's frames stay the script store's |
+
+The typed side is `sim_script::natives::ai`, one function per builtin that
+unpacks arguments and calls the entry's Rust function. `x::hs::f209580` is
+the seam that pins every store while the interpreter is lifted, since it
+reaches `HS_THREAD_EXECUTE` `0x209850`.
+
+### Objects, collision, Havok and the rest
+
+| Group | AI calls | Notes |
+|---|---|---|
+| Object core | 37: `b9dd0` (63 callers), `bfe60` (21), `badc0` `b8d30` (20), `baf80` (17), `b8540` (16), `b9fc0` (11), `baf40` (10), `b7360` (8) | reads of the object record, the world basis and the walks' helpers; `ObjectCore` accessors cover the field reads |
+| Collision | 19: `1697c0` (13), `14a280` (6), `1dee80` (5), `11c010`, `11bed0` | `sim_collision::queries`; line of sight `29dd50` is lane 3's and calls `1697c0` |
+| Physics glue and Havok | 22, one caller each: 13 from lane 5 (recorded animation, squad placement), 3 from lane 1, 2 from lane 4, 1 from lane 3 | physics calls back into `1fc4b0` `1fc620` (lane 4), `1fa810` `1faa20` `1faeb0` `277840` (lane 5) |
+| Game | allegiance `1df560` (29), `15e020` (20); game time `1469f0` (16) | `sim_game`; `Tick` replaces the time reads |
+| Sound | 7: `219430` (6) | `sim_sound`, from dialogue |
+| Seats | `1e9700`, `1e96a0`, `1e9720` | per-player targeting state, read by lanes 4 and 6 (**S**: lifecycle 21 in the owner map) |
+| Datum primitives, maths, CRT | 7, 26, 6 | `Pool`, `sim-core`; `320560` is the stack probe |
+
+### Where the AI waits
+
+| Step | Waits on | Why | The cut |
+|---|---|---|---|
+| Six lanes write | nothing | | `x::`, the skeleton table |
+| Per-function differentials pass | nothing | the oracle runs any callee not yet in Rust | `case!` |
+| Row 3 runs from `Ai` in the game | all six lanes: no `gap!` reachable from the update | a gap panics | none wanted |
+| The AI's callout lines reach 0 | units 53, bipeds 9, vehicles 8, weapons 8, devices 13, objects 37, physics 22, `209520` `209580` `209490` | each is a hand-built frame until its owner lands | the lists above go to those lanes as their priority order |
+| `Ai` leaves guest memory | the outside readers in the store table: 11 object-side functions, 2 player functions, 57 builtins, and `226190`, `13bff0`, `13ca80` | they read AI arrays at guest addresses | each becomes an accessor call on `Ai` in its owner's port |
+| The AI group leaves the lift | the builtins and the object-side code that call the 180 entries are Rust | a kept caller holds an entry's body | the prune report |
+
+An entry is marked `replaces_guest()` as soon as its Rust body has no
+`gap!`: the hook stays while lifted callers exist, and the body leaves the
+lift. Marking does not wait on the callers.
+
+## Port order and lanes
+
+```mermaid
+flowchart LR
+  SK[lane 1: skeleton push] -.-> L2 & L3 & L4 & L5 & L6
+  L1[lane 1] --> G1
+  L2[lane 2] --> G1
+  L3[lane 3] --> G1
+  L4[lane 4] --> G1
+  L5[lane 5] --> G1
+  L6[lane 6] --> G1
+  G1[compile, bind x, per-function differentials] --> G2[the seven system differentials, retargeted]
+  G2 --> G3[row 3 from Ai; campaign tick parity]
+  G3 --> G4[flip to fields; delete x and engine/src/ai_update]
+```
+
+Every lane ports leaf first: height 0 of its list in the note, then 1, and
+so on. Lanes push per height, so the coordinator compiles and runs cases
+while the lane continues.
+
+### Rules for every lane
+
+1. The source is `target/play/h2 disasm <addr> <count>` on the retail XBE. One Rust function per guest function, its doc comment opening with the address, a row in the module's `PORTS`.
+2. State is read and written through record fields. A field a lane needs is added to the record in `sim-ai/src/records/<record>.rs` at its retail offset; no offset appears anywhere else.
+3. A call to a function outside the lane's list in the note is `x::<group>::f<addr>(cx, ...)`, with the arguments the callee's own prologue shows.
+4. A case the lane cannot port is `gap!`. Never a call to lifted code, never a default value, never a skipped branch.
+5. Floats follow "Float rules for every Rust sim kernel" in [sim-rewrite.md](sim-rewrite.md): operations in instruction order, x87 code through `sim_core::det` and the `x87` crate, comparisons through `det::comiss` or `det::ucomiss` as the instruction is, no `mul_add`, no `std` transcendental.
+6. A site that updates `[0x4e7408]` is one `cx.rng.next_u32()`, at the same place in the control flow. Conditions keep the instruction order, so a short circuit skips the same draws.
+7. Walks go in slot order through `Pool::iter`. No record borrow is held across a call; the handle is resolved again.
+8. Each function gets `case!` rows in `sim-ai/tests/differential/<module>.rs`: its early exit, each branch family, a zero-length or NaN vector where it normalises, and a draw where it draws.
+9. A function called from outside the AI gets an `ENTRIES` row, and `replaces_guest()` when no `gap!` remains under it.
+10. The lane does not compile, build or run. Its report lists functions ported, gaps by name, entries marked and open questions.
+
+### Lane 1: store, top, actors, swarms, flocks
+
+| | |
+|---|---|
+| Systems | `1c83c0`, `1c81c0`, `1e2f50` (with `1e3b60`, `1e34e0`, `1e46c0`), `293830`, teardown `1e3240`, unit control `1e4390` |
+| Lifecycle roots | `1c79c0`, `1c79e0`, `1c7b20`, `1c7bb0`, `1c7f60`, `1c7f80`, `1c8560`, `1c8700`, `1c88c0`, `1c9f30`; the swarm table's `28d090` `28d170` `28d180` `28d320` `28d470` `28d560` `28d6f0` `28d840` |
+| Allocation | `1c7790` with `1dfae0`, `28d930`, `25c170`, `200930`, `257d00`, `20b930` becomes `Ai::new`; lane 1 ports all seven |
+| Entries | units `1c9500` `1c95d0` `1c9c80` `1c9e10` `1ca260` `1e2a90` `1e3370` `1e4a10` `1e4f90` `1e5240` `1e54d0`; builtins `1c84a0` `1df5d0` `1df770` `1e1a00` `291b40` `291ea0` `292080` `2937a0` `2958a0`; players `1c7e70` `1c7fe0` `1c80f0` `1ca670`; damage `1c8440`; the rest in the note |
+| Folds | `engine/src/ai_update.rs` and its `player_slots`, `actors`, `slot_updates`, `teardown` |
+
+```text
+Lane 1 of docs/engine/ai-port-plan.md: sim-ai skeleton, store, top, actors, swarms, flocks.
+Read: that page's "The skeleton", "The store", "Rules for every lane", "Lane 1";
+  docs/engine/notes/2026-11-29-ai-census.md "Lane 1"; crates/rewrites/engine/src/ai_update/actors.rs.
+Push 1 (before any port): crates/rewrites/sim-ai with AiCx, gap!, PORTS, ENTRIES, case!, x::Host,
+  and records/*.rs: one record! (storage = bytes) per row of "The store", sizes and slots as listed.
+Then port, leaf first by the note's heights: windows 0x1c7450-0x1cac00 (not 1c7450 itself),
+  0x1df5d0-0x1e5500, 0x28d000-0x296000. Modules: store, update, notices, actors, swarms, flocks.
+Systems: 1c83c0 1c81c0 1e2f50 1e3b60 1e34e0 1e46c0 293830 1e3240 1e4390. Allocation: 1c7790 1dfae0.
+Re-express engine/src/ai_update/{player_slots,actors,slot_updates,teardown}.rs over Ai; keep their order.
+The actor's meta and control blocks are yours; other blocks belong to the lane that reads them most.
+Source: target/play/h2 disasm <addr> <count>. A call outside your list: x::<group>::f<addr>(cx, ..).
+  An unported case: gap!(name, addr). No lifted call, no default. Rules 5 and 6 for floats and RNG.
+Tests: case! rows per function in sim-ai/tests/differential/; ENTRIES row and replaces_guest() per entry.
+Do not compile or run. Push after each height. No docs.
+Report in 12 lines: ported, gaps by name, entries marked, questions.
+```
+
+### Lane 2: perception, targeting, clumps, firing positions
+
+| | |
+|---|---|
+| Systems | `268510` (with `268700`, `268840`, `269870`, `26a210`, `26b290`); per actor `25a380`, `262ba0`, `266640`, `267c50`, `26dde0` |
+| Named points | `AI_TARGET_SCORE` `265d30`, `AI_SELECT_INTEREST` `266640` |
+| Entries | biped `25aad0`; table roots `25e430` to `25ff90` (16, table `0x44ad94`), `26b630` to `26b750` (6, table `0x470fb4`), `25dd50`; cache callbacks `25dd20`, `25dd30` |
+| Folds | `engine/src/ai_update/maintenance.rs` |
+
+```text
+Lane 2 of docs/engine/ai-port-plan.md: perception, targeting, clumps, firing positions.
+Read: that page's "The skeleton", "The store", "Rules for every lane", "Lane 2";
+  docs/engine/notes/2026-11-29-ai-census.md "Lane 2"; docs/halo1/ai-control.md for 265d30 and 266640.
+Port, leaf first by the note's heights: windows 0x25a000-0x26e3d0.
+  Modules: perception (0x25a000), targeting (0x25e000), clumps (0x268000), firing_positions (0x26c000).
+Systems: 268510 and its five callees; per actor 25a380 262ba0 266640 267c50 26dde0.
+Records you own: Prop, PropRef, Track, Clump, FiringSet, SightCache, and the actor's target block.
+  Add each field at its retail offset in sim-ai/src/records/ the first time you read it.
+Tables: 0x44ad94 (16 targeting roots) and 0x470fb4 (6 clump roots) become a match on the index.
+267c50 uses x87 f2xm1 and fscale; 263740 fpatan: use the x87 crate's exact operations.
+Source: target/play/h2 disasm <addr> <count>. A call outside your list: x::<group>::f<addr>(cx, ..).
+  An unported case: gap!(name, addr). No lifted call, no default. Rules 5 and 6 for floats and RNG.
+Tests: case! rows per function in sim-ai/tests/differential/; ENTRIES row and replaces_guest() per entry.
+Write against the skeleton table; do not wait for lane 1. Do not compile or run. Push after each height. No docs.
+Report in 12 lines: ported, gaps by name, entries marked, questions.
+```
+
+### Lane 3: paths and movement
+
+| | |
+|---|---|
+| Roots | per actor `298370`; line of sight `AI_LINE_OF_SIGHT` `29dd50`; the search `2c0bf0` to `2c4e10`; path build `26f150` to `272000` |
+| Entries | collision `296270` `2962e0` `296330` `296370` `2963b0` `296520`; device `2101d0`; animation `2963f0`; builtin `2963b0`; table roots `29ec30` to `29ecd0` (6), `2c4d60` `2c4da0` `2c4de0` |
+| Static data | `Nav` over `tags::pathfinding::PathfindingData`; no new parser |
+
+```text
+Lane 3 of docs/engine/ai-port-plan.md: paths, the path search, movement.
+Read: that page's "The skeleton", "The store" (with "Not in the store"), "Rules for every lane", "Lane 3";
+  docs/engine/notes/2026-11-29-ai-census.md "Lane 3"; crates/formats/tags/src/pathfinding.rs.
+Port, leaf first by the note's heights: windows 0x210000-0x210db0, 0x26f150-0x272000,
+  0x296000-0x29ed00, 0x2c0bf0-0x2c4e10. Modules: path::{refs, build, search}, action::movement.
+Roots: 298370 (per actor), 29dd50 (line of sight), the table roots 2c4d60 2c4da0 2c4de0, 29ec30-29ecd0.
+Sectors, links and refs come from Nav (PathfindingData), never from a guest address.
+Records you own: PathRefs and the actor's movement block. A search's working set is a local value.
+33 functions use x87 sqrt, sin, cos or atan: each through the x87 crate, operand order kept.
+The open list's comparison and tie order decide the path: keep both exactly.
+Source: target/play/h2 disasm <addr> <count>. A call outside your list: x::<group>::f<addr>(cx, ..).
+  An unported case: gap!(name, addr). No lifted call, no default. Rules 5 and 6 for floats and RNG.
+Tests: case! rows per function in sim-ai/tests/differential/; ENTRIES row and replaces_guest() per entry.
+Write against the skeleton table; do not wait for lane 1. Do not compile or run. Push after each height. No docs.
+Report in 12 lines: ported, gaps by name, entries marked, questions.
+```
+
+### Lane 4: aim, fire, dialogue
+
+| | |
+|---|---|
+| Systems | `20fb30` (with `20d570`, `20f960`, `20fda0`, `20fe20`); per actor `1f3190`, `1f38c0`, `1fc7e0` |
+| Named points | `AI_FIRE_BURST` `1fe620`, `AI_FIRE_PAUSE` `1fed70`, `AI_DIALOGUE_ENQUEUE` `20d0c0` |
+| Entries | units `1ff360` `20b140` `20b3c0` `20b5c0` `20ba00` `20d220` `20d570` `20fd50` `20fec0`; bipeds `1f5560` `1f55e0`; physics `1fc4b0` `1fc620`; weapon `1fddd0`; lifecycle `20b660` |
+| Folds | `engine/src/ai_update/dialogue_queues.rs` |
+
+```text
+Lane 4 of docs/engine/ai-port-plan.md: look and aim, fire, dialogue.
+Read: that page's "The skeleton", "The store", "Rules for every lane", "Lane 4";
+  docs/engine/notes/2026-11-29-ai-census.md "Lane 4"; docs/halo1/ai-control.md for 1fe620 and 1fed70;
+  crates/rewrites/sim-objects/src/unit_part.rs (the control fields).
+Port, leaf first by the note's heights: windows 0x1f2fe0-0x1fa000, 0x1fc000-0x200000,
+  0x20afb0-0x210000. Modules: action::aim, action::fire, dialogue.
+Systems: 20fb30 and its callees; per actor 1f3190 1f38c0 1fc7e0.
+Records you own: Vocalisation, DialogueGlobals, and the actor's look and firing blocks.
+11 functions draw the seed (burst, spread, pause, line choice). 1fe620 uses x87 fptan and fpatan.
+Unit calls (26 targets, 110ab0 most) are x::unit::f<addr>; write no unit field yourself.
+Source: target/play/h2 disasm <addr> <count>. A call outside your list: x::<group>::f<addr>(cx, ..).
+  An unported case: gap!(name, addr). No lifted call, no default. Rules 5 and 6 for floats and RNG.
+Tests: case! rows per function in sim-ai/tests/differential/; ENTRIES row and replaces_guest() per entry.
+Write against the skeleton table; do not wait for lane 1. Do not compile or run. Push after each height. No docs.
+Report in 12 lines: ported, gaps by name, entries marked, questions.
+```
+
+### Lane 5: squads, orders, command scripts, recorded animation
+
+| | |
+|---|---|
+| Systems | `201c80` (with `201df0`, `201ea0`, `202370`, `2024c0`, `202720`, `203360`); row 4 `1fb510`; per actor `204ca0`, `258660`; `AI_COMMAND_UPDATE` `259430`; lifecycle `200d80` |
+| Named points | `AI_SQUAD_PLACE` `201520`, `AI_ERASE` `2736c0`, `AI_SET_TEAM` `275b60`, `AI_SET_ORDERS` `275cb0` |
+| Entries | the 85 builtin entries (the note lists each); bipeds `1fa3a0` `1faf30` `1faf80` `1fb6f0` `1fb7e0`; physics `1fa810` `1faa20` `1faeb0` `277840`; vehicle `2053c0` |
+| Folds | `engine/src/ai_update/squads.rs`, `engine/src/campaign_squad_pool.rs`; the recorded animation lands in `sim_script::recorded` |
+
+```text
+Lane 5 of docs/engine/ai-port-plan.md: squads, orders, command scripts, recorded animation.
+Read: that page's "The skeleton", "The store", "HaloScript", "Rules for every lane", "Lane 5";
+  docs/engine/notes/2026-11-29-ai-census.md "Lane 5"; docs/engine/hs_vm.md "Re-entry";
+  docs/game/firefight.md for 201520, 2736c0, 275b60, 275cb0.
+Port, leaf first by the note's heights: windows 0x1fa000-0x1fc000 (into sim-script/src/recorded.rs),
+  0x200000-0x205400, 0x257d00-0x25a000, 0x272000-0x278000. Modules: squads, orders, command_scripts.
+Systems: 201c80 and its six callees; row 4 1fb510; 259430; per actor 204ca0 258660.
+Records: Squad, SquadGroup, CommandScript, CsRecord, CsContext, ScriptGlobals, RecordedAnimation, actor script block.
+85 builtins call you: one ENTRIES row with its Sig each. The VM is x::hs::f209520 (create thread),
+  f209580 (run), f209490 (evaluate); never interpret script yourself.
+Source: target/play/h2 disasm <addr> <count>. A call outside your list: x::<group>::f<addr>(cx, ..).
+  An unported case: gap!(name, addr). No lifted call, no default. Rules 5 and 6 for floats and RNG.
+Tests: case! rows per function in sim-ai/tests/differential/; ENTRIES row and replaces_guest() per entry.
+Write against the skeleton table; do not wait for lane 1. Do not compile or run. Push per height. No docs.
+Report in 12 lines: ported, gaps by name, entries marked, questions.
+```
+
+### Lane 6: behaviours
+
+| | |
+|---|---|
+| Dispatch | `1a7cc0`, `1a6f70`, `1a7ad0`, `1a7b30`, `1a8080`, `1a80e0`, `1a82d0`, `1a8320` |
+| Roots | the 115 descriptors of `0x46eeb8` (the note's "The behaviour table"): 357 callbacks |
+| Entries | units `1bb570` `1bba20` `1bba70` `1bbc00` `1bbcc0` `1bbdf0` `1c1540`; `1b8c80` |
+| Named points | the behaviour update `1a7cc0`, the uncover set `1b44d0`, `1b84a0`, `1b8540`, `1b85a0`, `1b89d0`, `1b8ae0` |
+
+```text
+Lane 6 of docs/engine/ai-port-plan.md: the behaviour table and its 115 behaviours.
+Read: that page's "The skeleton", "Behaviours", "Rules for every lane", "Lane 6";
+  docs/engine/notes/2026-11-29-ai-census.md "Lane 6" and "The behaviour table".
+Pass 1: the dispatch 1a7cc0 1a6f70 1a7ad0 1a7b30 1a8080 1a80e0 1a82d0 1a8320; trait Behaviour (one
+  method per slot +0x10 to +0x4c, named from the dispatch's call sites); BehaviourId (u8, retail
+  indices); TABLE[131]; the shared callbacks 1a8370 1adcd0 1ad550 1b75a0 1bced0 26e4b0-26e710.
+Pass 2: indices 1 to 65. Pass 3: 66 to 130. One file per behaviour in sim-ai/src/behaviour/, leaf first.
+Windows: 0x1a6f70-0x1c2330, 0x2551c0-0x257d00, 0x26e3d0-0x26f150.
+Records: Joint; the actor's stack, impulses and state blocks. Scratch globals (0x46f348,
+  0x4ee4ec-0x4f0a5c, 0x46fbe4, 0x46fbe8) are locals. 38 functions draw the seed. A null slot is the default.
+Source: target/play/h2 disasm <addr> <count>. A call outside your list: x::<group>::f<addr>(cx, ..).
+  An unported case: gap!(name, addr). No lifted call, no default. Rules 5 and 6 for floats and RNG.
+Tests: case! rows per function in sim-ai/tests/differential/; ENTRIES row and replaces_guest() per entry.
+Write against the skeleton table; do not wait for lane 1. Do not compile or run. Push per pass. No docs.
+Report in 12 lines: behaviours ported by index, gaps by name, questions.
+```
+
+### After the lanes
+
+| Gate | The coordinator does | Proof |
+|---|---|---|
+| G1 | compiles, generates `x`, runs every `case!` against the lifted body with `H2_XBE` | per-function differentials; a failing case goes back to its lane with the first differing field |
+| G2 | retargets `engine/tests/ai_update/*` to the typed systems: import, run, scatter, compare | the seven system differentials |
+| G3 | row 3 and row 4 become `World` rows; remaining seams are ledger lines | `scripts/sim-parity.sh` on the `ai-combat` scenario and on new ones with actors in a vehicle, in a command script and dying |
+| G4 | records flip to `fields`; `x` is rewritten away; `engine/src/ai_update/`, `ai_update.rs` and `campaign_squad_pool.rs` are deleted; each case's expected values become a golden file | `h2 analyze --prune-report` drops the AI windows; `untyped-bytes.toml` reads 0 |
+
+## Rules and limits
+
+- Faithful means the differential passes with no tolerance: every byte of every AI record, the seed word and the return value.
+- No AI function has a lifted arm. `gap!` is the only stand-in, and row 3 does not run from `Ai` while one is reachable.
+- `Pool` keeps retail's slot order, salts and free-scan start, so actor, prop and squad handles match retail's in every record that stores one.
+- Not ported: debug draws and the AI's console commands, the editor-only path checks, the network predicates. The behaviour table walk becomes `TABLE`.
+- The lane windows are the port's unit, not ownership forever: after G4 a function lives where its data does.
+
+### Risks
+
+| Risk | Where | Hold |
+|---|---|---|
+| Randomness | 72 functions update `[0x4e7408]` in line (lane 6: 38, lane 1: 15, lane 4: 11); a draw behind a short circuit happens or not by operand order | rule 6; every case compares the seed word; the store compare catches a missed draw one function later at worst |
+| Tick order inside the update | five actors a tick by cursor; two passes; a callee can delete a later actor or switch AI off mid-walk | the walks re-read the enabled byte and resolve handles per step, as `ai_update/actors.rs` does |
+| Tick order outside the update | notices arrive during the object walks, builtins during the script row, row 4 after row 3 | synchronous `AiHooks`; `ai` in those rows' `writes`; no queue |
+| Cadence | `268510` and `201c80` act on the tick count modulo a period; firing and dialogue timers are tick counts | `Tick` supplies the count; periods stay ticks ("The tick rate" in sim-world-design.md) |
+| x87 | 310 functions use x87; 104 take a square root, 26 a cosine, 23 a sine, 3 `fpatan`, 1 `fptan`; `267c50` raises a power with `f2xm1` and `fscale` | `sim_core::det` and the `x87` crate at the game's control word; no `f32::sqrt` where retail's is x87 |
+| SSE and x87 mixed | 458 functions use scalar SSE; a value can cross from one to the other inside a function | the port keeps each operation in its unit; a store to memory rounds to `f32` exactly where the instruction does |
+| Float to integer | CRT helpers `322bd8` (9 callers), `321460`, `322b0c`, `321379` and in-line `fistp` | **S** until read: each is truncation or the current rounding mode; the lane names which per site |
+| NaN and comparisons | `comiss` against `ucomiss`, and x87 `fcom` flags, branch differently on NaN | `det::comiss`, `det::ucomiss`; a NaN case per normalising function |
+| Blind signatures | caller and owner each derive a callee's arguments | both read the callee's prologue; a mismatch is a compile error at G1, never a silent register |
+| Indirect calls | 62 sites: the behaviour slots, 5 other tables, lifecycle | each table is a `match` or a trait; the note lists every table root |
+| Search order | the path search's open list and tie order pick the path | lane 3 ports comparison for comparison; a case with equal costs |
+| Sight cache | a hit or a miss moves a ray to another tick | **S**: `SightCache` is saved and hashed until shown to be derived |
+| Lane 6's size | 123 KB, twice lane 5 | three passes; a seventh lane may take indices 66 to 130 without touching pass 1's files |
+| Hooks on hot entries | the Halo 1 features hook `265d30`, `266640`, `1a7cc0`, `1e4390` and the uncover set (`crates/extensions/game/src/h1_ai_control.rs`) | each hook becomes a call on the Rust function in the commit that marks the entry |
+
+## Evidence
+
+| Fact | Label | Source |
+|---|---|---|
+| Functions, sizes, heights, entries, lane-to-lane calls | **Code** | [the census](notes/2026-11-29-ai-census.md): direct calls and indirect sites in the clang tier's shards |
+| Array element sizes, counts and store sites | **E** | `h2 disasm` at each "Stored at" address; `16b5f0`'s `edx` and `ebx` |
+| The behaviour table: 131 slots, 115 descriptors, 357 callbacks | **E** | the words at `0x46eeb8` and at each descriptor, read through `h2 disasm`'s byte column; the index bound `0x83` in `1a7cc0` |
+| The update order and pass 2's calls | **E** | `h2 disasm 0x1c83c0 60`, `0x1e2f50 220`, `0x1e34e0 110` |
+| Who reads AI arrays from outside | **Code** | functions outside the windows whose lifted body loads the array's global |
+| Seed, x87 and SSE counts | **Code** | bodies that load or store `0x4e7408`; `H2X87` and `H2_SSE_RUN` lines; `h2x87n_unary` selectors |
+| Actor block boundaries | **S** | displacement counts per window; fixed by each lane's disassembly |
+| `x`, `AiCx`, `AiHooks`, `TABLE`, the record names | **Design** | |
+
+## Not verified
+
+- The record roles marked **S**, the `RecordedAnimation` count, and whether `0x4f93a0` holds path refs or another per-actor table.
+- That the behaviour scratch globals carry nothing between ticks. A write watch on `0x46f348` to `0x4f0a5c` across two ticks of a parity trace would show it.
+- That `6b380` is constant under `TickInput`, and what the four other network calls do.
+- The 36 AI functions with neither a direct caller nor a table word, 14 of them at aligned addresses (`259430` is one). They are tails, dead code, or reached from a table outside `0x43f000` to `0x4800fc`.
+- The CRT helpers' rounding and the control word in force at each x87 site.
+- That one parity scenario is enough. `scripts/sim-parity-scenarios.tsv` has `ai-combat`; G3 also names a vehicle, a command script and a death, which have none.
+- Whether the three seat functions `1e9700`, `1e96a0`, `1e9720` read presentation state. If they do, AI results depend on a local user and the seam needs a sim-side copy.
+- The lane sizes as work: 25 KB a lane is the map's guess, and these lanes are 61 to 123 KB each, run as a class over many pushes.
+
+## Related
+
+- [lifted-to-rust-map.md](lifted-to-rust-map.md): the AI rows and "The order" this page implements.
+- [sim-world-design.md](sim-world-design.md): the stores, `record!`, the seams and the seam ledger.
+- [sim-rewrite.md](sim-rewrite.md): the float rules, the verification ladder and the built six systems.
+- [hs_vm.md](hs_vm.md): the script VM the command scripts enter.
+- [notes/2026-11-29-ai-census.md](notes/2026-11-29-ai-census.md): every function by lane and height, and the behaviour table.
+- [notes/2026-11-28-ai-function-list.md](notes/2026-11-28-ai-function-list.md): the 326 functions only the update reaches.
+- [pathfinding.md](../formats/pathfinding.md): the navigation data `Nav` reads.
