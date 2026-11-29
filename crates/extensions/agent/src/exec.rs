@@ -2151,6 +2151,7 @@ mod tick_count_tests {
         let c = tick_counts(&l);
         assert_eq!(c["sim_tick_phase_1_ns"], 3_000.0);
         assert_eq!(c["sim_tick_ns"], 5_000.0);
-        assert!(c.contains_key("sim_tick_phase_29_ns") && !c.contains_key("sim_loop_ms"));
+        assert!(c.contains_key(&format!("sim_tick_phase_{}_ns", SYSTEMS.len())), "one counter per row of the table");
+        assert!(!c.contains_key(&format!("sim_tick_phase_{}_ns", SYSTEMS.len() + 1)) && !c.contains_key("sim_loop_ms"));
     }
 }
