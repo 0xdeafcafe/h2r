@@ -1,4 +1,4 @@
-//! Build the per-seat weapon sections and palette in private record scratch.
+//! Build the per-seat arms, weapon and look-down body sections in private record scratch.
 use super::*;
 use engine::render::light_gather::first_person_items as items;
 use frame_scene::{InstanceInput, InstanceKey, ItemKey, SceneBuilder};
@@ -7,11 +7,23 @@ use scene_extract::GuestRead;
 
 /// `mounted` holds the first-person models' section node maps: one_frame
 /// never fills the guest's geometry cache.
-pub(crate) fn append(m: &dyn GuestMemory, camera: frame_scene::Camera, mounted: DisplayGeometry<'_>, builder: &mut SceneBuilder) -> std::result::Result<(), String> {
-    extract(m, camera, mounted, builder).map_err(|why| format!("{why:?}"))
+pub(crate) fn append(
+    m: &dyn GuestMemory,
+    camera: frame_scene::Camera,
+    mounted: DisplayGeometry<'_>,
+    parts: &items::MountedParts,
+    builder: &mut SceneBuilder,
+) -> std::result::Result<(), String> {
+    extract(m, camera, mounted, parts, builder).map_err(|why| format!("{why:?}"))
 }
 
-fn extract(m: &dyn GuestMemory, camera: frame_scene::Camera, mounted: DisplayGeometry<'_>, builder: &mut SceneBuilder) -> Result<()> {
+fn extract(
+    m: &dyn GuestMemory,
+    camera: frame_scene::Camera,
+    mounted: DisplayGeometry<'_>,
+    parts: &items::MountedParts,
+    builder: &mut SceneBuilder,
+) -> Result<()> {
     let owner = m.u32(sections::FIRST_PERSON_OWNER)?;
     let objects = Pool::read(m, ptr(m, OBJECTS)?, 12)?;
     let body = objects.body(m, owner)?;
@@ -40,11 +52,11 @@ fn extract(m: &dyn GuestMemory, camera: frame_scene::Camera, mounted: DisplayGeo
     for i in 0..count {
         scratch.set_u16(items::RECORDS + 2 * i, i as u16)?;
     }
-    let parts = items::records(&scratch, 0)
+    let selected = items::mounted_records(&scratch, 0, parts)
         .map_err(|_| Refusal::ObjectModel(ObjectModelRefusal::FirstPersonItems))?;
     let mem = crate::native_world::Mem(&mut scratch);
     let mut last = None;
-    for (slot, part) in parts.made.into_iter().enumerate() {
+    for (slot, part) in selected.made.into_iter().enumerate() {
         if part.layers & (1 << 3) == 0 {
             crate::gap::once(format_args!(
                 "first-person: shader {:#x} layers {:#x} has no layer-3 pass; the part draws nothing",
@@ -77,7 +89,9 @@ fn extract(m: &dyn GuestMemory, camera: frame_scene::Camera, mounted: DisplayGeo
         let key = ItemKey { record: part.record, shader: part.shader,
             section: ((mem.read_u32(address + object_nodes::RECORD_KEY).ok_or(Refusal::Layout)? >> 9) & 0x1ff) as u16,
             part: u8::try_from(part.part).map_err(|_| Refusal::Layout)?, implementation: object_nodes::record_implementation(flags) };
-        let (flags, subparts) = object_walk::layer_part(&mem, 3, 0, address, key).map_err(|_| {
+        let section = parts.get(&model).and_then(|sections| sections.get(usize::from(key.section)))
+            .ok_or(Refusal::ObjectModel(ObjectModelRefusal::FirstPersonItems))?;
+        let (flags, subparts) = object_walk::mounted_layer_part(&mem, 3, address, key, section).map_err(|_| {
             Refusal::ObjectModel(ObjectModelRefusal::FirstPersonLayer {
                 record: part.record.into(),
             })

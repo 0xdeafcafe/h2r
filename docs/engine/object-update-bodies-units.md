@@ -491,6 +491,12 @@ above 6 jumps through whatever follows it in retail, and the body
 returns an unowned fault there instead. The harness keeps the state in
 1 to 6.
 
+**Ground contact.** In `biped/post/input.rs`, `dd0d0` gives `ba160` a
+52-byte world matrix. At `dd1fb` the translation at matrix `+28` goes to
+`1e68a0`, which copies all three coordinates into physics record `+1c`.
+The next vector at record `+28` comes from matrix `+4` when definition
+`+bc` bit 11 is set, and body `+168` otherwise.
+
 **Stores that look dead.** `e4330` stores body `+348` bit 6 at
 `[E+3]`, which nothing reads. `dd990` sets the damage packet's word at
 `[S+bc]` and its byte at `[S+c4]` before `d66d0`, and `dd0d0` reuses the

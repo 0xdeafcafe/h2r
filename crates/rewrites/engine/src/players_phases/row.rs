@@ -11,10 +11,8 @@
 //! through the callout handle ([`Host::read`], [`Host::write`]).
 //!
 //! **Registers.** Each call sets what its callee reads, as the lifted body
-//! does (the tables of [`super::finish`] and [`super::slot`] list them). No
-//! callee reads `ebx` as it is entered: each saves it first (`1cb9d0` takes
-//! its out-pointer in `ebx`, which [`super::slot`] sets), so the record in
-//! `ebx` of the other rows is not passed.
+//! does (the tables of [`super::finish`] and [`super::slot`] list them). The track
+//! lookup `1cb9d0` takes its out-pointer in `ebx`, which [`super::slot`] sets.
 
 use std::sync::Mutex;
 

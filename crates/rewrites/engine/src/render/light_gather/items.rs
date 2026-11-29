@@ -343,8 +343,11 @@ fn material_visible(m: &dyn GuestMemory, bit: u8, placement: u32) -> Result<bool
 /// `0x000460d0` for a record with flag bit 6: any of the part's subparts
 /// set in the record's mask.
 pub(super) fn part_visible(m: &dyn GuestMemory, part: u32, mask: u32) -> Result<bool, MemFault> {
-    let first = i32::from(m.u16(part.wrapping_add(0xa))? as i16);
-    let count = i32::from(m.u16(part.wrapping_add(0xc))? as i16);
+    subparts_visible(m, m.u16(part.wrapping_add(0xa))? as i16, m.u16(part.wrapping_add(0xc))? as i16, mask)
+}
+
+pub(super) fn subparts_visible(m: &dyn GuestMemory, first: i16, count: i16, mask: u32) -> Result<bool, MemFault> {
+    let (first, count) = (i32::from(first), i32::from(count));
     for d in first..first + count {
         let word = m.u32(mask.wrapping_add(((d >> 5) as u32).wrapping_mul(4)))?;
         if word & (1 << (d & 31)) != 0 {

@@ -2,8 +2,9 @@
 //! K3): the record the physics step `1e68a0` takes, and the state's share of
 //! its answer.
 //!
-//! The input velocity is `ba160`'s when definition `+bc` bit 11 is set, else
-//! body `+168`. `1e68a0` takes it with the body's `+1b0`, a buffer, the
+//! `ba160` fills the object's world matrix. The input direction is its
+//! forward axis when definition `+bc` bit 11 is set, else body `+168`.
+//! `1e68a0` takes it with the body's `+1b0`, the matrix translation, the
 //! flag, whether the counter `+39c` is below `[45dd74]` seconds, whether the
 //! word at body `+ (i16) [+33e]` has bits 2 and 4, the landing test `e4050`,
 //! the early mover (body `+b8` when `+c0` bit 1 or 2 is set, else none),
@@ -38,11 +39,10 @@ pub async fn physics_input<H: BipedHost>(host: &mut H, object: u32, record: u32,
     let d = host.tag_data(host.read32(b));
     let word = at(b, host.read16(at(b, 0x33e)) as i16 as i32 as u32);
 
-    let velocity = host.frame(16);
+    let matrix = host.frame(guest_layout::object::NODE_MATRIX_SIZE);
     let vector = host.frame(16);
-    let buffer = host.frame(16);
-    host.input_velocity(object, velocity).await;
-    let source = if (host.read32(at(d, 0xbc)) >> 11) & 1 != 0 { at(velocity, 4) } else { at(b, 0x168) };
+    host.world_matrix(object, matrix).await;
+    let source = if (host.read32(at(d, 0xbc)) >> 11) & 1 != 0 { at(matrix, 4) } else { at(b, 0x168) };
     for i in 0..3 {
         let v = host.read32(at(source, 4 * i));
         host.write32(at(vector, 4 * i), v);
@@ -65,7 +65,7 @@ pub async fn physics_input<H: BipedHost>(host: &mut H, object: u32, record: u32,
         u32::from(both),
         u32::from(short),
         flag,
-        buffer,
+        at(matrix, 0x28),
         vector,
         at(b, 0x1b0),
     ];

@@ -1120,8 +1120,10 @@ mod biped {
                 c(0x1697c0, 6, &[], &[(1, 0), (2, 0), (5, 0)], &[(Src::Arg(1), 3), (Src::Arg(2), 3)]),
                 c(0x114b60, 3, &[EAX, EDX], &[], &[]),
                 c(0xba160, 1, &[EAX], &[(0, 0)], &[]),
-                // The booleans are bytes and the pointers frames.
-                c(0x1e68a0, 10, &[ECX, BL], &[(3, 0xff), (4, 0xff), (5, 0xff), (7, 0), (8, 0)], &[]),
+                // dd1fb passes the translation at matrix + 0x28. 1e6937
+                // reads it and the selected direction before the physics step.
+                c(0x1e68a0, 10, &[ECX, BL], &[(3, 0xff), (4, 0xff), (5, 0xff), (7, 0), (8, 0)],
+                    &[(Src::Arg(7), 3), (Src::Arg(8), 3)]),
                 // `1d0870` reads the component record in `ecx` first.
                 c(0x1d0870, 0, &[EAX, ECX], &[], &[]),
                 c(0x25aad0, 1, &[EAX, EDX], &[(0, 0)], &[(Src::Arg(0), 1)]),
@@ -1166,7 +1168,7 @@ mod biped {
                     }
                     0x1e20b0 => { let extra = r.float(); r.pick(&[0.0f32.to_bits(), 0.5f32.to_bits(), 6.0f32.to_bits(), extra]) },
                     0xba160 => {
-                        for i in 0..4 {
+                        for i in 0..13 {
                             ram.put(s.args[0] + 4 * i, r.float());
                         }
                         0
@@ -1371,6 +1373,28 @@ mod biped {
             put(mem, b + 0x404, r.pick(&[NONE, 1]));
             put(mem, b + 0x408, r.next());
             put(mem, b + 0x45c, r.pick(&[2.5f32.to_bits(), 0.0f32.to_bits(), 6.0f32.to_bits()]));
+        }
+
+        #[test]
+        fn biped_physics_input_passes_the_matrix_translation_with_either_direction_source() {
+            let Some(ram) = image_ram() else { return };
+            let f = |cx: entry::Cx| -> EntryFuture {
+                Box::pin(async move {
+                    let (object, record, flag) = (cx.arg(0)?, cx.arg(1)?, cx.arg(2)?);
+                    sim_objects::biped::post::input::physics_input(&mut typed::BipedCalls::new(cx), object, record, flag).await;
+                    Ok(entry::Ret::new(0, 12))
+                })
+            };
+            for flags in [0, 1 << 11] {
+                let mut mem = ram.clone();
+                world(&mut mem, &mut Rng(5));
+                put(&mut mem, UNIT_BODY, 0xe300_0000);
+                put(&mut mem, DEFS + 0xbc, flags);
+                put8(&mut mem, UNIT_BODY + 0x3dc, &[1]);
+                put(&mut mem, points::GAME_TIME.base, TIME);
+                f32s(&mut mem, TIME + 4, 1.0 / 30.0);
+                case(0xdd0d0, &f, &[UNIT, RECORD_BLOCK, 0], Init::default(), Cmp::Skip, &callees(), &answer(17), &mem, "ground input");
+            }
         }
 
         #[test]

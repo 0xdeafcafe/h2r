@@ -118,6 +118,8 @@ flowchart LR
 | Tiles | Each caster skinned on the CPU and drawn into its tile of one depth atlas along its lighting sample's direction; the frame's first stage plans every view's tiles and redraws the changed ones | `sun_tiles`, `sun_tiles_gpu::SunShadows` |
 | Receivers | The structure parts of the view's clusters and the view's instances (the caster too) that the tile reaches, at the scene's W-buffer depth | `sun_casters::WorldReceivers::shadow_parts`, `SunShadows::prepare_receivers` |
 
+The caster walk includes the local biped independently of its first-person colour draw. The sphere sweeps along the lighting sample’s forward vector. The tile and its receiver use the opposite direction, towards the light, as in retail’s `c[41]` at `0x00048f85`.
+
 The design of the tiles is [e3-lighting-sun.md](e3-lighting-sun.md). The mask chain above (layers 10 and 11 with the filter) is not drawn by the one frame. Limits: the shadows draw after the opaque block, so layer 7 is shadowed too (retail draws its shadows before layer 7); retail's distance fade and its four-caster ranking are not applied; creatures' ground shadows are not drawn. Tests: `a_view_with_casters_gets_the_shadow_stage_after_its_last_opaque_stage` (`frame_graph/shadows.rs`), `the_shadow_stage_runs_for_a_view_with_casters` (`tests/world_layers_gpu/frame_graph.rs`).
 
 ### Shadow entries

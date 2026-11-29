@@ -1519,6 +1519,53 @@ mod setup_tests {
         );
     }
 
+    /// The look-down body row at 0x16621f has the unit as its owner and
+    /// flag 0. Its geometry lives in the native mount, including the
+    /// part numbering, the material, and the strip/list bit.
+    #[test]
+    fn the_look_down_body_draws_from_its_mounted_section() {
+        use engine::render::light_gather::first_person_items::{ModelPart, MountedParts, SectionParts};
+        use frame_scene::{Camera, PartFlags, SceneBuilder, SceneId, ViewKey, ViewKind};
+        let (mut mem, _) = fixture();
+        let model = 0x4141_0003;
+        let shader = 0x4141_0004;
+        let row = sections::FIRST_PERSON_MODELS;
+        let pose = mem.bytes(ROOT + 0x200, 0x34).unwrap();
+        mem.put_u32(sections::FIRST_PERSON_OWNER, ROOT_HANDLE)
+            .put_u32(sections::FIRST_PERSON_COUNT, 1)
+            .put_u32(row, model)
+            .put_u32(row + 4, ROOT_HANDLE)
+            .put_u32(row + 8, 0)
+            .put(row + 0xc, &pose)
+            .put_u32(0x004b_9ed8, NONE)
+            .put_u32(TAG_TABLE + 0x40, u32::from_be_bytes(*b"shad"))
+            .put_f32(MIN_DEPTH, 0.125)
+            .put_u32(SECTIONS + 0x34, 0);
+        let part = ModelPart {
+            kind: 0, flags: 0, material: 0, first_subpart: 0, subpart_count: 0, size: 1f32.to_bits(),
+        };
+        let parts = MountedParts::from([(model, vec![SectionParts {
+            parts: vec![part, ModelPart { kind: 1, flags: 8, ..part }],
+            has_subparts: false,
+        }])]);
+        let camera = Camera {
+            position: [-1., 0., 1.], forward: [1., 0., 0.], up: [0., 0., 1.],
+            fov: 1., projection_xy: None, viewport: [0, 0, 480, 640], near: 0.125, far: 512.,
+        };
+        let mut builder = SceneBuilder::default();
+        builder.begin(SceneId::default());
+        builder.open_view(ViewKey { player: 0, view: 0, kind: ViewKind::FirstPerson }, camera).unwrap();
+        append_viewmodels(&mem, camera, TEST_MOUNTED, &parts, &mut builder).unwrap();
+        let (scene, view) = builder.open().unwrap();
+        let instances = scene.instances_of(view);
+        assert_eq!(instances.len(), 1);
+        assert_eq!(instances[0].model, model);
+        let drawn = scene.parts_of(&instances[0]);
+        assert_eq!(drawn.len(), 1);
+        assert_eq!((drawn[0].key.part, drawn[0].key.shader, drawn[0].layer), (1, shader, 3));
+        assert!(!drawn[0].flags.contains(PartFlags::STRIP));
+    }
+
     /// A menu model view's object: `sample_roots` runs over it before the
     /// host plans it (`native_hud::sample_model_views`), so the setup finds
     /// the pass's result for the frame and no longer refuses the due

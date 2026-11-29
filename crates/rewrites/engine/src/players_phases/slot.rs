@@ -88,11 +88,11 @@ pub async fn set_state(cx: &impl Host, below: u32, user: u32, slot: u32, new: u3
         return Ok(());
     }
     let event = |id: u32, on: u32| GuestCall::new(STATE_EVENT).reserve(below).args([user, id, on]);
-    if old != 0 {
+    if old != NONE {
         cx.call(event(old, 0)).await?;
     }
     cx.write(|m| m.set_u32(at.wrapping_add(4), new))?;
-    if new != 0 {
+    if new != NONE {
         cx.call(event(new, 1)).await?;
     }
     Ok(())

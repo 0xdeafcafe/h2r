@@ -502,6 +502,22 @@ fn read_part(
 pub fn layer_part(
     mem: &dyn GuestRead, layer: u8, _item: u32, record: u32, key: ItemKey,
 ) -> Result<(PartFlags, Option<Subparts>), frame_scene::LayerObjectRefusal> {
+    layer_part_geometry(mem, layer, record, key, None)
+}
+
+/// A native first-person record refers to a mounted section. Material,
+/// flags and the visibility mask still come from the live record.
+pub fn mounted_layer_part(
+    mem: &dyn GuestRead, layer: u8, record: u32, key: ItemKey,
+    section: &engine::render::light_gather::first_person_items::SectionParts,
+) -> Result<(PartFlags, Option<Subparts>), frame_scene::LayerObjectRefusal> {
+    layer_part_geometry(mem, layer, record, key, Some(section))
+}
+
+fn layer_part_geometry(
+    mem: &dyn GuestRead, layer: u8, record: u32, key: ItemKey,
+    mounted: Option<&engine::render::light_gather::first_person_items::SectionParts>,
+) -> Result<(PartFlags, Option<Subparts>), frame_scene::LayerObjectRefusal> {
     use frame_scene::LayerObjectRefusal as R;
     let fade = (half(mem, record, RECORD_DRAW_FLAGS).ok_or(R::Unread)? as u8) != u8::MAX;
     let tag_table = word(mem, TAG_INSTANCES, 0).ok_or(R::Unread)?;
@@ -522,32 +538,19 @@ pub fn layer_part(
         }
     }
     let flags = word(mem, record, 0).ok_or(R::Unread)?;
-    let mode = word(mem, record, objects::RECORD_MODEL).ok_or(R::Unread)?;
-    let model = word(mem, tag_table, 16 * (mode & 0xffff) + 8).ok_or(R::Unread)?;
-    if u32::from(key.section) >= word(mem, model, SECTION_COUNT).ok_or(R::Unread)? {
-        return Err(R::Unread);
-    }
-    let sections = word(mem, model, MODEL_SECTIONS).ok_or(R::Unread)?;
-    let section = sections.checked_add(SECTION_STRIDE * u32::from(key.section)).ok_or(R::Unread)?;
-    let geometry = word(mem, section, SECTION_GEOMETRY).ok_or(R::Unread)?;
-    if u32::from(key.part) >= word(mem, geometry, SECTION_PART_COUNT).ok_or(R::Unread)? {
-        return Err(R::Unread);
-    }
-    let part = word(mem, geometry, SECTION_PARTS)
-        .and_then(|p| p.checked_add(PART_SIZE * u32::from(key.part)))
-        .ok_or(R::Unread)?;
-    let triangle_list = half(mem, part, PART_FLAGS).ok_or(R::Unread)? & PART_TRIANGLE_LIST != 0;
-    let mut conditional = None;
-    if flags & RECORD_SUBPARTS != 0 {
-        let mask = word(mem, record, RECORD_SUBPART_MASK).ok_or(R::Unread)?;
-        if mask != 0 && word(mem, geometry, GEOMETRY_SUBPART_COUNT).ok_or(R::Unread)? != 0 {
-            conditional = Some(Conditional {
-                mask,
-                first: half(mem, part, PART_FIRST_SUBPART).ok_or(R::Unread)? as i16,
-                count: half(mem, part, PART_SUBPART_COUNT).ok_or(R::Unread)? as i16,
-            });
+    let (triangle_list, conditional) = if let Some(section) = mounted {
+        let part = section.parts.get(usize::from(key.part)).ok_or(R::Unread)?;
+        let mut conditional = None;
+        if flags & RECORD_SUBPARTS != 0 && section.has_subparts {
+            let mask = word(mem, record, RECORD_SUBPART_MASK).ok_or(R::Unread)?;
+            if mask != 0 {
+                conditional = Some(Conditional { mask, first: part.first_subpart, count: part.subpart_count });
+            }
         }
-    }
+        (part.flags & PART_TRIANGLE_LIST != 0, conditional)
+    } else {
+        resident_layer_geometry(mem, tag_table, record, key, flags)?
+    };
     let named = |why: Refusal| match why {
         Refusal::AuxState => R::AuxState,
         Refusal::Subparts => R::Subparts,
@@ -578,6 +581,39 @@ pub fn layer_part(
         _ => None,
     };
     Ok((out, subparts))
+}
+
+fn resident_layer_geometry(
+    mem: &dyn GuestRead, tag_table: u32, record: u32, key: ItemKey, flags: u32,
+) -> Result<(bool, Option<Conditional>), frame_scene::LayerObjectRefusal> {
+    use frame_scene::LayerObjectRefusal as R;
+    let mode = word(mem, record, objects::RECORD_MODEL).ok_or(R::Unread)?;
+    let model = word(mem, tag_table, 16 * (mode & 0xffff) + 8).ok_or(R::Unread)?;
+    if u32::from(key.section) >= word(mem, model, SECTION_COUNT).ok_or(R::Unread)? {
+        return Err(R::Unread);
+    }
+    let sections = word(mem, model, MODEL_SECTIONS).ok_or(R::Unread)?;
+    let section = sections.checked_add(SECTION_STRIDE * u32::from(key.section)).ok_or(R::Unread)?;
+    let geometry = word(mem, section, SECTION_GEOMETRY).ok_or(R::Unread)?;
+    if u32::from(key.part) >= word(mem, geometry, SECTION_PART_COUNT).ok_or(R::Unread)? {
+        return Err(R::Unread);
+    }
+    let part = word(mem, geometry, SECTION_PARTS)
+        .and_then(|p| p.checked_add(PART_SIZE * u32::from(key.part)))
+        .ok_or(R::Unread)?;
+    let triangle_list = half(mem, part, PART_FLAGS).ok_or(R::Unread)? & PART_TRIANGLE_LIST != 0;
+    let mut conditional = None;
+    if flags & RECORD_SUBPARTS != 0 {
+        let mask = word(mem, record, RECORD_SUBPART_MASK).ok_or(R::Unread)?;
+        if mask != 0 && word(mem, geometry, GEOMETRY_SUBPART_COUNT).ok_or(R::Unread)? != 0 {
+            conditional = Some(Conditional {
+                mask,
+                first: half(mem, part, PART_FIRST_SUBPART).ok_or(R::Unread)? as i16,
+                count: half(mem, part, PART_SUBPART_COUNT).ok_or(R::Unread)? as i16,
+            });
+        }
+    }
+    Ok((triangle_list, conditional))
 }
 
 /// Whether the prologue of a shader with flag bit 0 (the module notes)

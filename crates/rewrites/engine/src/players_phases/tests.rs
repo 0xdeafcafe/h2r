@@ -77,17 +77,40 @@ fn a_changed_block_is_refreshed_and_its_slots_checked() {
     let r = tick(guest());
     assert!(r.result.is_ok());
     // User 0 (player 1): the refresh sets each slot's state to -1 (a state
-    // event); the slots' ids (0x40, 0x41) differ from -1 and each is
+    // exit for the old state 0); the slots' ids (0x40, 0x41) differ from -1 and each is
     // refreshed again, which calls nothing; and the finish.
     let event = slot::STATE_EVENT;
     let one = [event, event];
     assert_eq!(phase_calls(&r), [one, one].concat());
     let events: Vec<_> = r.calls.iter().filter(|c| c.target == event).collect();
-    assert_eq!(events[0].args, vec![0, u32::MAX, 1]);
-    assert_eq!(events[2].args, vec![2, u32::MAX, 1], "user 2's first slot event");
+    assert_eq!(events[0].args, vec![0, 0, 0]);
+    assert_eq!(events[2].args, vec![2, 0, 0], "user 2's first slot event");
     // The block holds the unit and the selection, which sign-extends.
     assert_eq!(r.guest.u32(FP + 4).unwrap(), UNIT_HANDLE);
     assert_eq!(r.guest.u32(FP + 8).unwrap(), 0xffff_fffe);
+}
+
+#[test]
+fn slot_state_events_use_minus_one_for_an_empty_slot() {
+    let mut g = guest();
+    g.put_u32(FP + SLOT_STATE, u32::MAX);
+    let f = |cx: Cx| -> EntryFuture {
+        Box::pin(async move {
+            for state in [0, UNIT_HANDLE, u32::MAX, u32::MAX] {
+                slot::set_state(&cx, 0x40, 0, 0, state).await?;
+            }
+            Ok(Ret::new(0, 0))
+        })
+    };
+    let r = entry::testing::run(&f, g, Regs { esp: STACK, ..Default::default() }, answer);
+    assert!(r.result.is_ok(), "{:?}", r.result);
+    let events: Vec<_> = r.calls.iter().map(|c| (c.target, c.args.as_slice())).collect();
+    let event = slot::STATE_EVENT;
+    assert_eq!(events, [
+        (event, &[0, 0, 1][..]), (event, &[0, 0, 0][..]),
+        (event, &[0, UNIT_HANDLE, 1][..]), (event, &[0, UNIT_HANDLE, 0][..]),
+    ]);
+    assert_eq!(r.guest.u32(FP + SLOT_STATE).unwrap(), u32::MAX);
 }
 
 #[test]
