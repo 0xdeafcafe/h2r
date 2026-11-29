@@ -29,6 +29,7 @@ mod outliner;
 mod palette;
 mod menu_commands;
 mod package;
+mod perf_overlay;
 mod play;
 mod playlists;
 pub mod cinematics;
@@ -54,8 +55,8 @@ mod game_script;
 use std::path::PathBuf;
 
 use dear_imgui_rs::{
-    Condition, DockLayout, DockLayoutApply, DockNodeFlags, Key, MouseButton, StyleColor, StyleVar,
-    Ui, WindowFlags, WindowHoveredFlags,
+    Condition, DockLayout, DockLayoutApply, DockNodeFlags, Key, ListClipper, MouseButton,
+    StyleColor, StyleVar, Ui, WindowFlags, WindowHoveredFlags,
 };
 use editor_core::Status;
 use scenario_edit::BlockKind;
@@ -162,6 +163,11 @@ pub struct Studio {
     /// The tag workspace's start page and status-line bar
     /// (`app::workspace`).
     workspace: workspace::WorkspaceUi,
+    /// View > Performance (`crate::perf`).
+    perf: perf_overlay::PerfOverlay,
+    /// What moved in the last frame, so the next is drawn at full rate
+    /// (`crate::perf::Redraw`).
+    busy: Option<&'static str>,
 }
 
 impl Studio {
@@ -230,7 +236,33 @@ impl Studio {
             forge_variant: Default::default(),
             forge_palette: Default::default(),
             workspace: workspace::WorkspaceUi::default(),
+            perf: Default::default(),
+            busy: None,
         }
+    }
+
+    /// What moved in the last frame and wants the next one now: a game
+    /// on the link, a sound playing, the camera gliding, an extraction's
+    /// progress. `None`: the window may idle (`crate::perf::Redraw`).
+    pub fn busy(&self) -> Option<&'static str> {
+        self.busy
+    }
+
+    /// [`Self::busy`] for the frame just built.
+    fn moving(&self, app: &App, own_game: bool) -> Option<&'static str> {
+        if let Some(why) = crate::perf::take_keep_drawing() {
+            return Some(why);
+        }
+        if own_game || self.play.play.is_paired() {
+            return Some("game");
+        }
+        if app.audition.is_playing() {
+            return Some("sound");
+        }
+        if app.workspace.progress().is_some() {
+            return Some("workspace");
+        }
+        None
     }
 
     /// Build one frame of UI and run the actions it produced.
@@ -264,10 +296,14 @@ impl Studio {
         if !self.palette.is_open(ui) && !self.console.keyboard_active() {
             self.play.shortcuts(ui);
         }
-        self.menu_bar(ui, app, &mut actions);
+        {
+            let _t = span("ui.menu");
+            self.menu_bar(ui, app, &mut actions);
+        }
         // Asked for by the frame before (once its tabs exist).
         self.focus_game |= std::mem::take(&mut app.preview.focus_game);
         let focus_game = self.focus_game;
+        let bar_span = span("ui.bar");
         if let Some(asked) = bar::draw(
             ui,
             app,
@@ -278,6 +314,7 @@ impl Studio {
         ) {
             self.asked = Some(asked);
         }
+        drop(bar_span);
         let reset = self.dockspace(ui);
         self.hint = None;
         let surface = app.surface();
@@ -341,55 +378,107 @@ impl Studio {
         };
         match scope {
             Scope::Project => {
-                self.browser_window(ui, app, gpu, false, &mut actions);
+                {
+                    let _t = span("ui.browser");
+                    self.browser_window(ui, app, gpu, false, &mut actions);
+                }
+                let _t = span("ui.home");
                 self.home_window(ui, app, gpu, &mut actions);
             }
             Scope::Level => {
                 if surface == Surface::Textures {
+                    let _t = span("ui.textures");
                     self.textures_windows(ui, app, gpu, &mut actions);
                 } else {
-                    self.browser_window(ui, app, gpu, want == Some(MapTab::Browser), &mut actions);
-                    self.scripts_window(ui, app, want == Some(MapTab::Scripts), &mut actions);
-                    self.outliner_window(ui, app, want == Some(MapTab::Scene), &mut actions);
-                    self.viewport_window(ui, app, gpu, &mut actions);
+                    {
+                        let _t = span("ui.browser");
+                        self.browser_window(ui, app, gpu, want == Some(MapTab::Browser), &mut actions);
+                    }
+                    {
+                        let _t = span("ui.scripts");
+                        self.scripts_window(ui, app, want == Some(MapTab::Scripts), &mut actions);
+                    }
+                    {
+                        let _t = span("ui.outliner");
+                        self.outliner_window(ui, app, want == Some(MapTab::Scene), &mut actions);
+                    }
+                    {
+                        let _t = span("ui.viewport");
+                        self.viewport_window(ui, app, gpu, &mut actions);
+                    }
+                    let _t = span("ui.inspector");
                     self.inspector_window(ui, app, gpu, &mut actions);
                 }
-                ui.window(&self.keys.playtest).build(|| playtest::draw(ui, app, &mut actions));
-                app.sync_cinematics();
-                ui.window(&self.keys.cinematics).build(|| cinematics::draw(ui, app, &mut actions));
+                {
+                    let _t = span("ui.playtest");
+                    ui.window(&self.keys.playtest).build(|| playtest::draw(ui, app, &mut actions));
+                }
+                {
+                    let _t = span("ui.cinematics");
+                    app.sync_cinematics();
+                    ui.window(&self.keys.cinematics).build(|| cinematics::draw(ui, app, &mut actions));
+                }
                 // A Forge variant is a centre tab of its level, with its
                 // palette's window.
+                let _t = span("ui.forge");
                 self.forge_palette.draw(ui, app, gpu, &mut self.map_list);
                 forge_variant::window(ui, app, &mut self.forge_variant, &mut actions);
             }
             Scope::Engine => {
-                match surface {
-                    Surface::Variants => self.variant_windows(ui, app, &mut actions),
-                    Surface::Playlists => self.playlist_windows(ui, app, &mut actions),
-                    Surface::UiScreens => self.ui_screen_windows(ui, app, gpu, &mut actions),
-                    Surface::Hud => self.hud_windows(ui, app, gpu, &mut actions),
-                    // A voice in front has no panels but its own.
-                    _ => {}
+                {
+                    let _t = span("ui.engine");
+                    match surface {
+                        Surface::Variants => self.variant_windows(ui, app, &mut actions),
+                        Surface::Playlists => self.playlist_windows(ui, app, &mut actions),
+                        Surface::UiScreens => self.ui_screen_windows(ui, app, gpu, &mut actions),
+                        Surface::Hud => self.hud_windows(ui, app, gpu, &mut actions),
+                        // A voice in front has no panels but its own.
+                        _ => {}
+                    }
                 }
+                let _t = span("ui.voices");
                 voices::window(ui, app, &mut self.voices, self.dialogs);
             }
             Scope::Disc => {
-                self.browser_window(ui, app, gpu, false, &mut actions);
-                self.tags_window(ui, app, want == Some(MapTab::Tags), &mut actions);
-                self.viewport_window(ui, app, gpu, &mut actions);
-                self.inspector_window(ui, app, gpu, &mut actions);
-                ui.window(&self.keys.bytes).build(|| {
-                    tags::hex(ui, app, &self.tags, &self.fonts, gpu, &mut self.map_list, &mut actions);
-                });
+                {
+                    let _t = span("ui.browser");
+                    self.browser_window(ui, app, gpu, false, &mut actions);
+                }
+                {
+                    let _t = span("ui.tags");
+                    self.tags_window(ui, app, want == Some(MapTab::Tags), &mut actions);
+                }
+                {
+                    let _t = span("ui.viewport");
+                    self.viewport_window(ui, app, gpu, &mut actions);
+                }
+                {
+                    let _t = span("ui.inspector");
+                    self.inspector_window(ui, app, gpu, &mut actions);
+                }
+                {
+                    let _t = span("ui.bytes");
+                    ui.window(&self.keys.bytes).build(|| {
+                        tags::hex(ui, app, &self.tags, &self.fonts, gpu, &mut self.map_list, &mut actions);
+                    });
+                }
                 // The seam for sound audition until the tag view tabs exist
                 // (docs/editor/rich-editors.md, "One seam for every rich
                 // view"), and the same seam for model poses (that page's
                 // slice M1): centre tabs beside the viewport.
-                sound::window(ui, app, gpu, &mut self.sound);
+                {
+                    let _t = span("ui.sound");
+                    sound::window(ui, app, gpu, &mut self.sound);
+                }
+                let _t = span("ui.anim");
                 anim::window(ui, app, gpu, &mut self.anim);
             }
             Scope::Package => {
-                self.browser_window(ui, app, gpu, false, &mut actions);
+                {
+                    let _t = span("ui.browser");
+                    self.browser_window(ui, app, gpu, false, &mut actions);
+                }
+                let _t = span("ui.package");
                 package::window(ui, app, &self.keys.package, &mut self.package, &mut self.browser, self.dialogs, &mut actions);
             }
         }
@@ -408,21 +497,37 @@ impl Studio {
         // Game is in front of the node the two share in Engine and Disc,
         // as `Keys::layout` lists them.
         if let Some((game, pending)) = &game {
+            let _t = span("ui.game");
             self.play.pending_window(ui, app, pending);
             self.play.window(ui, app, game, gpu, &mut self.viewport, &mut self.hint);
         }
         self.previous_surface = Some(surface);
         self.previous_scope = Some(scope);
         self.previous_map = app.loaded_map().or_else(|| app.loaded_halo1()).map(str::to_owned);
-        self.log_window(ui, app);
-        self.problems_window(ui, app, &mut actions);
-        self.console.window(ui, app, scope, &self.keys.panels(scope).log, &self.fonts);
-        // The tag workspace's first-start page (a floating window; the
-        // shell is another lane's).
-        workspace::start_page(ui, app, &mut self.workspace, &self.fonts, self.dialogs);
-        // Image generation: the Generate window over any tool, opened from
-        // a bitmap's slot (app::image_gen).
-        image_gen::window(ui, app, self.dialogs, &mut actions, &mut self.image_editor, gpu);
+        {
+            let _t = span("ui.log");
+            self.log_window(ui, app);
+        }
+        {
+            let _t = span("ui.problems");
+            self.problems_window(ui, app, &mut actions);
+        }
+        {
+            let _t = span("ui.console");
+            self.console.window(ui, app, scope, &self.keys.panels(scope).log, &self.fonts);
+        }
+        {
+            let _t = span("ui.workspace");
+            // The tag workspace's first-start page (a floating window; the
+            // shell is another lane's).
+            workspace::start_page(ui, app, &mut self.workspace, &self.fonts, self.dialogs);
+        }
+        {
+            let _t = span("ui.image_gen");
+            // Image generation: the Generate window over any tool, opened from
+            // a bitmap's slot (app::image_gen).
+            image_gen::window(ui, app, self.dialogs, &mut actions, &mut self.image_editor, gpu);
+        }
         // After the Map tab: Game in the same frame would take its focus.
         if focus_game && self.want_tab.is_none() {
             self.focus_game = false;
@@ -456,6 +561,23 @@ impl Studio {
         if let Some(asked) = self.asked.take() {
             scope::run(app, asked);
         }
+        {
+            let _t = span("ui.modals");
+            self.browser.create_modal(ui, &mut actions);
+            self.modals(ui, app, &mut actions);
+            actions.extend(self.palette.draw(ui, app));
+        }
+        self.perf.draw(ui);
+        {
+            let _t = span("actions");
+            dispatch_actions(app, actions);
+            // After the frame's actions: the scope asked for wins over the
+            // one they left in front.
+            if let Some(asked) = self.asked.take() {
+                scope::run(app, asked);
+            }
+        }
+        self.busy = self.moving(app, own);
     }
 
     /// Project's centre: the levels of the open source as cards, as the
@@ -1150,7 +1272,10 @@ impl Studio {
                         place = entry_menu(ui, session, kind, None, actions).or(place);
                     }
                     let Some(_node) = node else { continue };
-                    for &i in &shown {
+                    // Only the rows in view are built: a block can hold
+                    // hundreds of placements.
+                    for row in ListClipper::new(shown.len()).begin(ui).iter() {
+                        let i = shown[row];
                         let label = outliner::label(scenario, kind, i);
                         if let Some(reference) = scenario.object_tag(kind, i).filter(|r| !r.is_none()) {
                             theme::link_badge(ui, crate::play::LinkTone::View, &crate::app::kinds::group_id(reference.group));
@@ -1306,7 +1431,10 @@ impl Studio {
         let key = self.keys.panels(self.scope).log.clone();
         ui.window(&key).build(|| {
             theme::panel_body(ui, "##log-lines", || {
-                for line in app.log() {
+                // Only the rows in view are built: the log only grows.
+                let log = app.log();
+                for i in ListClipper::new(log.len()).begin(ui).iter() {
+                    let line = &log[i];
                     let (color, mark) = match &line.status {
                         Status::Info(_) => (theme::DIM, icon::INFO),
                         Status::Error(_) => (theme::ERROR, icon::ALERT),

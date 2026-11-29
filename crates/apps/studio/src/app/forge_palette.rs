@@ -30,7 +30,7 @@ impl App {
             return Err(format!("unknown Forge palette category {category:?}"));
         }
         let data = self.data_root();
-        let set = assets::read_set(&data);
+        let set = self.package_set();
         let mut items = assets::forge_items(
             &self.tags_root(),
             &set,

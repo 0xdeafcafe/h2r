@@ -57,6 +57,7 @@ mod doc_save;
 pub mod edit_target;
 pub mod mods;
 pub mod package_doc;
+pub mod package_set;
 pub mod preview_switch;
 pub mod problems;
 pub mod jobs;
@@ -815,6 +816,9 @@ pub struct App {
     /// The tag workspace: the tree's root, the plan, extraction and
     /// prune (`app::workspace`, docs/editor/tag-workspace.md).
     pub workspace: workspace::Workspace,
+    /// The package set the window reads each frame, read once per change
+    /// (`app::package_set`).
+    pub(crate) package_sets: package_set::Cache,
 }
 
 impl Default for App {
@@ -918,6 +922,7 @@ impl App {
             tabs: Default::default(),
             command_panel: None,
             workspace: Default::default(),
+            package_sets: Default::default(),
         }
     }
 
@@ -1264,7 +1269,11 @@ impl App {
 
     /// Run one action, then give the tabs what it opened or closed.
     fn run(&mut self, action: Action) {
+        // Any action may write a package: the cached set is read again
+        // (`app::package_set`).
+        self.packages_changed();
         self.run_action(action);
+        self.packages_changed();
         self.sync_tabs();
     }
 

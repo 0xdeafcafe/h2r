@@ -38,7 +38,8 @@ Two ways to have an editor to talk to:
   sees each edit land (the outliner, inspector, viewport and title update;
   the log has a line per call that logs). `--no-listen` turns it off. When
   another editor already listens on the path, the window starts without
-  the API and says so in its log.
+  the API and says so in its log. A request wakes an idle window
+  ([redraw](agent-api-perf.md#redraw)).
 - **Headless.** `h2-editor --serve [--socket PATH] [--data DIR] [--map
   file.map | --disc iso ...]` runs the same API with no window and no GPU
   session. Every start-up flag still applies (`--map`, `--pick`,
@@ -70,6 +71,13 @@ A call is a method and JSON params, or a short form (`h2 studio --help`
 lists them). Results print as pretty JSON, one compact line per call in a
 `-` script. An error prints to stderr as JSON (`{"code", "message",
 "data"}`) and exits 1; a script stops at its first error.
+
+## studio.perf
+
+Frame time, p95, max, fps, allocations a frame, the costliest stages and
+the redraw mode, as View > Performance shows them:
+[agent-api-perf.md](agent-api-perf.md). Measure with
+`h2 studio studio.perf '{"reset":true}'`, act, then `h2 studio studio.perf`.
 
 ## The command layer
 

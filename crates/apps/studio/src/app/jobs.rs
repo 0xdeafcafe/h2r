@@ -58,6 +58,8 @@ impl Entry {
             }
         };
         self.task = None;
+        // A finished job may have written a package (`app::package_set`).
+        app.packages_changed();
         self.log.line("system", end.into());
         self.log.flush();
         self.state = if self.log.disk_error.is_some() {

@@ -28,6 +28,25 @@ static PENDING_REQUESTS: mem_watch::Counter =
 #[cfg(any(unix, windows))]
 static REPLY_BYTES: mem_watch::Counter = mem_watch::Counter::new("studio.agent.reply_buffer_bytes");
 
+/// What a queued request calls to wake whoever answers the queue: the
+/// window's event loop, idle between frames (`main.rs`).
+static WAKER: std::sync::OnceLock<std::sync::Mutex<Box<dyn Fn() + Send>>> =
+    std::sync::OnceLock::new();
+
+/// Sets the wake call for queued requests (once; later calls are ignored).
+pub fn set_waker(wake: impl Fn() + Send + 'static) {
+    let _ = WAKER.set(std::sync::Mutex::new(Box::new(wake)));
+}
+
+#[cfg(any(unix, windows))]
+fn wake() {
+    if let Some(w) = WAKER.get()
+        && let Ok(w) = w.lock()
+    {
+        w();
+    }
+}
+
 /// One request waiting for the app, and where its answer goes.
 pub struct Incoming {
     pub request: Request,
@@ -160,6 +179,7 @@ fn serve(conn: UnixStream, tx: mpsc::Sender<Incoming>) {
                     {
                         return;
                     }
+                    wake();
                     match rrx.recv() {
                         Ok(r) => r,
                         Err(_) => return,

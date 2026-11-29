@@ -143,7 +143,7 @@ fn root_id(root: Root) -> u8 {
 
 /// The list for `st`'s filters, and the local packages beside it.
 fn load(app: &App, st: &BrowserUi) -> Listing {
-    let set = assets::read_set(&app.data_root());
+    let set = app.package_set();
     let tags = st.root == Root::Tags;
     let q = Query {
         root: st.root,

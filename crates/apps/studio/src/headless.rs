@@ -119,7 +119,12 @@ impl Headless {
             queue: &self.queue,
             renderer: &mut self.renderer,
         };
-        self.studio.frame(ui, app, &mut self.api, &mut gpu);
+        crate::perf::begin_frame();
+        {
+            let _t = crate::perf::span("ui.frame");
+            self.studio.frame(ui, app, &mut self.api, &mut gpu);
+        }
+        crate::perf::end_frame();
         self.scene = Scene {
             items: probe::items(),
             windows: probe::windows(),

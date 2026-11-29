@@ -516,6 +516,7 @@ Reading and converting Halo 1 data:
 - [agent-api-media.md](editor/agent-api-media.md): the editor API, image generation, content checks, announcer and voices
 - [agent-api-extensions.md](editor/agent-api-extensions.md): the editor API, provider extension points per tool
 - [agent-api-models.md](editor/agent-api-models.md): the editor API, `model.*`, poses and customisation
+- [agent-api-perf.md](editor/agent-api-perf.md): the editor API, `studio.perf` frame timing and when the window redraws
 - The [Studio content skill](../.claude/skills/h2-studio-content/SKILL.md) guides coding agents through building content in Studio: render, `check.run`, then preview it in a running game.
 - [live-mirror.md](editor/live-mirror.md): paired game discovery, live world state, conditional edit batches, undo and conflict handling
 - [click-to-edit.md](editor/click-to-edit.md): placement-to-tag navigation, editable tag documents, references and the remaining unified Map work

@@ -385,6 +385,12 @@ pub struct Audition {
 }
 
 impl Audition {
+    /// Whether a sound is playing: the window draws its playhead at full
+    /// rate (`crate::perf::Redraw`).
+    pub fn is_playing(&self) -> bool {
+        self.output.as_ref().is_some_and(Output::playing)
+    }
+
     fn output(&mut self) -> Result<&Output, SoundError> {
         if self.output.is_none() {
             self.output = Some(if self.headless {
