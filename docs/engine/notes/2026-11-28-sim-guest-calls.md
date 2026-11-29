@@ -19,7 +19,7 @@ which.
 | `eng/sim_tick.rs:417` | `682e0` | the update record: zero `0x4048` bytes, gather it (`69260`), flag a mismatch at `[4cf77c]+0x2c` | lifted |
 | `eng/sim_tick.rs:417` | `683a0` | `SIM_UPDATE_APPLY`: the record's actions (theater and co-op hook it) | lifted |
 | `eng/sim_tick.rs:417` | `684e0` | the record's close; may clear the run flag | lifted |
-| `eng/sim_tick.rs:417` | `14d3a0` | phase 1, `players_before` | lifted ([players note](2026-11-28-players-phases-map.md)) |
+| `eng/sim_tick.rs:417` | `14d3a0` | phase 1, `players_before` | Rust (`engine::players_before`, its callees in `players_before/leaves.rs` and `calls.rs`); `14f0f0`, `15ed60`, `163b60` and `14f820` are lifted ([players note](2026-11-28-players-phases-map.md)) |
 | `eng/sim_tick.rs:417` | `138db0` | phase 2, `input_random`: in mode 1 with the game running, each of the record's 16 slots whose bit is set in `R+8` steps the shared seed `[[0x4e7408]]` once per its stick code (4 to 10 draws) | **ported**: `engine::tick_phases::input_random` |
 | `eng/sim_tick.rs:417` | `1fb510` | phase 4, `pool_walk_4f5724` | lifted |
 | `eng/sim_tick.rs:417` | `20b660` | phase 5, `periodic_sound_walk`: on a local game, every `round((i16) [T+2] * [0x45e028])` ticks, each `snd!` tag whose class keeps a history counts its 5-bit history counter in `[0x51e9ec]` down by one (the tag iterator `122c70` and the history lookup `219430` ported) | **ported**: `engine::tick_phases::sound_history` |
