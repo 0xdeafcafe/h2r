@@ -20,11 +20,11 @@
 //! - a read or write that faults.
 //!
 //! The callees [`GUEST_CALLS`] names stay the guest's, made in place by the
-//! caller's driver: the dialog test `0x148fff`, weapon selection `0xcdeb0`
-//! and the script look `0x187510`, beside the control update `0x185be0`
-//! ([`super::look`]) and the interaction search `0x151110`
-//! ([`super::interaction`]), which are seats. The zoom test and next level
-//! (`sim_players::seats::zoom`) and the CRT `fmod` are Rust. The zoom latch
+//! caller's driver: weapon selection `0xcdeb0` and the script look
+//! `0x187510`, beside the control update `0x185be0` ([`super::look`]) and
+//! the interaction search `0x151110` ([`super::interaction`]), which are
+//! seats. The dialog test (`sim_players::seats::dialog`), the zoom test and
+//! next level (`sim_players::seats::zoom`) and the CRT `fmod` are Rust. The zoom latch
 //! and the final action are typed records in `sim_players::seats::action`.
 use super::camera_mode::{self, director_kind};
 use crate::light_constants::X87;
@@ -45,14 +45,13 @@ use sim_players::{
 };
 use x87::abi::{arith_op, unary_op};
 
-/// The callees the body still makes in the guest. The zoom test and
-/// next level (`0xc85c0`, `0xc8960`, with their leaves `0xe6fe0`,
+/// The callees the body still makes in the guest. The dialog test
+/// (`0x148fff`, [`dialog_blocked`]), the zoom test and next level (`0xc85c0`, `0xc8960`, with their leaves `0xe6fe0`,
 /// `0x100880`, `0x101010`) and the CRT `fmod` are Rust here
 /// ([`sim_players::seats::zoom`], [`fmod`]); the control update and the
 /// interaction search are seats of their own ([`super::look`],
 /// [`super::interaction`]).
 pub const GUEST_CALLS: &[u32] = &[
-    DIALOG_TEST,
     CONTROL_UPDATE,
     WEAPON_SELECT,
     SCRIPT_LOOK,
@@ -61,14 +60,14 @@ pub const GUEST_CALLS: &[u32] = &[
 
 pub const BUILD: u32 = 0x0018_6ab0;
 /// The return sites of the body's calls, sorted.
-pub const SITES: &[u32] = &[0x186b1b, 0x186b24, 0x186c05, 0x186e03, 0x186f0f];
+pub const SITES: &[u32] = &[0x186b1b, 0x186c05, 0x186e03, 0x186f0f];
 const TEXT: std::ops::Range<u32> = BUILD..0x0018_709b;
 
 /// The callees, in the body's order.
 pub const CONTROL_UPDATE: u32 = super::look::UPDATE;
+/// The ported callees, for the differentials.
 pub const DIALOG_TEST: u32 = 0x0014_8fff;
 pub const WEAPON_SELECT: u32 = 0x000c_deb0;
-/// The ported callees, for the differentials.
 pub const ZOOM_ALLOWED: u32 = 0x000c_85c0;
 pub const ZOOM_NEXT: u32 = 0x000c_8960;
 pub const SCRIPT_LOOK: u32 = 0x0018_7510;
@@ -184,10 +183,8 @@ fn step(c: &mut CpuAbi, m: &mut impl Memory, pc: u32) -> Result {
         BUILD => enter(c, m),
         0x186b1b => {
             c.eax = m.u32(at(c.esi, 0x24))?;
-            push(c, m, c.eax)?;
-            m.call(c, DIALOG_TEST, 0x186b24)
-        }
-        0x186b24 => {
+            let held = dialog_blocked(m, c.eax)?;
+            c.eax = byte(c.eax, u8::from(held));
             c.edx = byte(c.edx, c.eax as u8);
             let cinematic = super::input::cinematic_barrier(|a| m.u8(a), |a| m.u32(a))?;
             push(c, m, 0x186b2b)?;
@@ -573,6 +570,23 @@ fn after_camera(c: &mut CpuAbi, m: &mut impl Memory, sp: u32) -> Result {
     let allowed = zoom_permitted(m, c.eax)?;
     c.eax = byte(c.eax, u8::from(allowed));
     after_zoom_allowed(c, m, sp)
+}
+
+/// `0x148fff(index)`: the dialog sources hold the user's input blocked
+/// (`sim_players::seats::dialog`). The sources are guest memory
+/// (`[g+8]`, `[g+0xc]`; the mask record `[g+0x34]`, its `i16` at `+8`).
+pub fn dialog_blocked(m: &impl Memory, index: u32) -> std::result::Result<bool, GuestFault> {
+    sim_players::seats::dialog::dialog_blocked(
+        index,
+        |g| Ok(m.u32(at(g, 8))? != 0 || m.u32(at(g, 0xc))? != 0),
+        |g| {
+            let record = m.u32(at(g, 0x34))?;
+            if record == 0 {
+                return Ok(false);
+            }
+            Ok(sim_players::seats::dialog::mask_has(m.u16(at(record, 8))? as i16, index))
+        },
+    )
 }
 
 /// The object body a handle names.

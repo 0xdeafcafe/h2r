@@ -15,6 +15,9 @@
 //!   builder's zoom leaves `0xc85c0` and `0xc8960` (with `0xe6fe0`,
 //!   `0x100880`, `0x101010`) on random worlds of objects against
 //!   `engine::sim_seats::builder::{zoom_permitted, next_zoom}`.
+//! - `dialog_test_matches_lifted`: the dialog test `0x148fff` (with
+//!   `0x1910b8`, `0x1473b6`, `0x235276`) on random dialog blocks against
+//!   `engine::sim_seats::builder::dialog_blocked`.
 //!
 //! Needs the user's XBE (`H2_XBE`, or `disc/default.xbe`); skipped without it.
 #![cfg(feature = "differential")]
@@ -409,4 +412,62 @@ fn zoom_next_matches_lifted() {
     }
     // The levels, the no-zoom answer and a step all came up.
     assert!(seen.contains(&-1) && seen.contains(&0) && seen.contains(&1), "{seen:?}");
+}
+
+#[test]
+fn dialog_test_matches_lifted() {
+    use engine::sim_seats::builder::{DIALOG_TEST, dialog_blocked};
+    use sim_players::seats::dialog::sources;
+    use zoom_world::{Lcg, Ram};
+    let Some(ram) = image_ram() else {
+        eprintln!("SKIPPED dialog_test_matches_lifted: no XBE (set H2_XBE)");
+        return;
+    };
+    /// Mask records the blocks point at.
+    const RECORDS: u32 = 0x007a_0000;
+    let mut rng = Lcg(3);
+    let mut blocked = 0;
+    let mut cases = 0;
+    for round in 0..400u32 {
+        let mut mem = ram.clone();
+        // Every block of the five controllers: two words, a record or none.
+        let mut record = RECORDS;
+        let mut blocks = Vec::new();
+        for controller in 0..5 {
+            blocks.extend(sources(controller));
+        }
+        blocks.sort_unstable();
+        blocks.dedup();
+        for &block in &blocks {
+            // Mostly idle blocks, so the walk goes deep.
+            let (a, b) = match rng.next(6) {
+                0 => (1u32, 0u32),
+                1 => (0, 1),
+                2 => (3, 9),
+                _ => (0, 0),
+            };
+            put(&mut mem, block + 8, &a.to_le_bytes());
+            put(&mut mem, block + 0xc, &b.to_le_bytes());
+            let pointer = if rng.next(5) == 0 {
+                0
+            } else {
+                let mask = [0u16, 0xffff, 0x0001, 0x0002, 0x0010, 0x8000][rng.next(6) as usize];
+                put(&mut mem, record + 8, &mask.to_le_bytes());
+                record += 0x10;
+                record - 0x10
+            };
+            put(&mut mem, block + 0x34, &pointer.to_le_bytes());
+        }
+        for index in [0u32, 1, 2, 3, 4, 5, 15, 16, 31, 32, u32::MAX] {
+            let mut run = mem.clone();
+            // `ret 4`: the index is the one stack word.
+            let cpu = lifted_call(DIALOG_TEST, &mut run, &[index], |_| {});
+            assert_eq!(cpu.gpr[4], STACK + 8, "ret 4");
+            let want = dialog_blocked(&Ram(&mut run), index).unwrap();
+            assert_eq!(cpu.gpr[0] as u8, u8::from(want), "round {round}, index {index}");
+            blocked += usize::from(want);
+            cases += 1;
+        }
+    }
+    assert!(blocked > 100 && blocked < cases - 100, "{blocked} of {cases}");
 }
