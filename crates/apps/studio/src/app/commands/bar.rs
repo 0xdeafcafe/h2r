@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use super::{
     Action, App, MenuCommand, Palette, QuickTags, Selection, assets, levels, other_assets,
 };
-use crate::app::{disc_search::Query, shell::Scope};
+use crate::app::disc_search::Query;
 
 #[derive(Clone)]
 pub(crate) enum BarTarget {
@@ -87,10 +87,10 @@ impl Mode {
                 kind,
                 "level" | "project" | "tag" | "object" | "recent" | "package" | "item" | "voice"
             ),
-            Self::Commands => matches!(kind, "command" | "scope"),
+            Self::Commands => matches!(kind, "command" | "tab"),
             Self::Tags => kind == "tag",
             Self::Objects => kind == "object",
-            Self::Shell => matches!(kind, "scope" | "panel"),
+            Self::Shell => matches!(kind, "tab" | "panel"),
             Self::Chat => kind == "chat",
         }
     }
@@ -165,17 +165,15 @@ fn objects(app: &App) -> Vec<BarEntry> {
 }
 
 fn add_shell(app: &App, add: &mut impl FnMut(BarEntry, i32)) {
-    for scope in Scope::ALL {
-        let mut row = BarEntry::new(
-            format!("scope:{}", scope.id()),
-            "scope",
-            scope.title(),
-            "Switch scope",
-            method("shell.scope", json!({"scope":scope.id()})),
-        );
-        row.shortcut = format!("Cmd+{}", scope.index() + 1);
-        add(row, 0);
-    }
+    let mut row = BarEntry::new(
+        "tab:home".to_owned(),
+        "tab",
+        "Home",
+        "Show the levels and the packages",
+        method("shell.front", json!({"tab":"home"})),
+    );
+    row.shortcut = crate::app::shortcuts::text(crate::app::shortcuts::Command::Home);
+    add(row, 0);
     for panel in super::panels::PANELS {
         // An editor opens on its main panel. Keep the View editor names
         // searchable without showing a second destination for the same panel.
@@ -220,7 +218,7 @@ fn add_shell(app: &App, add: &mut impl FnMut(BarEntry, i32)) {
 fn priority(kind: &str) -> u8 {
     match kind {
         "recent" => 0,
-        "scope" => 1,
+        "tab" => 1,
         "project" => 2,
         "level" => 3,
         "panel" => 4,
@@ -300,7 +298,7 @@ pub(crate) fn command_rows(
             add(entry, 0);
         }
     }
-    if mode.includes("scope") || mode.includes("command") {
+    if mode.includes("tab") || mode.includes("command") {
         add_shell(app, &mut add);
     }
     if mode.includes("level") {

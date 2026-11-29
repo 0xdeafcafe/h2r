@@ -1,13 +1,14 @@
 //! `shell.*`: the document tabs (docs/editor/studio-redesign.md, "The
 //! shell"). Every call runs the window's own command
-//! ([`Action::OpenDoc`], [`Action::FocusDoc`], [`Action::CloseDoc`]), so a
-//! click on the tab strip and the call leave the same state. A tab's id
-//! is what `doc.*` takes for it. `shell.open {asset, fields: true}` is the
-//! Browser's **Open as fields** ([`Action::OpenFields`]). `shell.scope`
-//! reads the scope shown and shows another, as the scope bar does
-//! ([`App::set_scope`]). `shell.state` lists each panel the window draws
-//! with its state ([`App::panel_states`]; docs/editor/studio-redesign.md,
-//! "States").
+//! ([`Action::OpenDoc`], [`Action::FocusDoc`], [`Action::CloseDoc`],
+//! [`Action::ShowHome`]), so a click on the tab strip and the call leave
+//! the same state. A tab's id is what `doc.*` takes for it. `shell.open
+//! {asset, fields: true}` is the Browser's **Open as fields**
+//! ([`Action::OpenFields`]). `shell.front` reads the tab in front, `home`
+//! or a document, and brings another forward as a click does; the layout
+//! follows the tab and no call sets it. `shell.state` lists each panel the
+//! window draws with its state ([`App::panel_states`];
+//! docs/editor/studio-redesign.md, "States").
 
 use agent_proto::RpcError;
 use serde_json::{Value, json};
@@ -16,73 +17,59 @@ use studio_proto::{code, method as m};
 use super::scenario::refused;
 use super::{P, Reply, err};
 use crate::App;
-use crate::app::shell::Scope;
 use crate::app::{Action, Doc, Refused};
 
-/// The tabs, in order, and the one in front.
+/// The name the Home tab answers to.
+pub const HOME: &str = "home";
+
+/// The tabs, in order, and the one in front. `front` is null when the Home
+/// tab is in front.
 pub fn tabs(app: &mut App) -> Value {
     app.sync_tabs();
-    let front = app.front_doc().map(|d| app.doc_id(d));
+    let front = app.front_doc().filter(|_| !app.home_front()).map(|d| app.doc_id(d));
     let tabs: Vec<Value> = app.tabs().iter().map(|t| app.tab_json(t)).collect();
     json!({
         "front": front,
+        "home": app.home_front(),
         "tool": super::tool_name(app.tool),
         "scope": app.scope().id(),
         "tabs": tabs,
     })
 }
 
-/// One scope as `shell.scope` lists it: what it keeps and its tabs.
-fn scope_json(app: &App, scope: Scope) -> Value {
-    let kept = app.scope_state(scope);
-    let tabs: Vec<String> = app.scope_tabs(scope).map(|t| app.doc_id(t.doc)).collect();
-    json!({
-        "id": scope.id(),
-        "title": scope.title(),
-        "shortcut": format!("Cmd+{}", scope.index() + 1),
-        "shown": app.scope() == scope,
-        "front": kept.front.filter(|&d| app.tabs().iter().any(|t| t.doc == d)).map(|d| app.doc_id(d)),
-        "tool": kept.tool.map(super::tool_name),
-        "tabs": tabs,
-    })
-}
-
-/// `shell.scope`: the scope shown and what each scope keeps; with `scope`,
-/// show that one first ([`App::set_scope`], the scope bar's own command).
-fn scope(app: &mut App, p: &P) -> Reply {
+/// `shell.front`: the tab in front (`home` or a document's id) and every
+/// tab's id with `home` first; with `tab`, bring that one forward first
+/// ([`Action::ShowHome`], [`Action::FocusDoc`]: the strip's own commands).
+fn front(app: &mut App, p: &P) -> Reply {
     app.sync_tabs();
-    if let Some(id) = p.opt_str("scope")? {
-        let Some(scope) = Scope::parse(id) else {
-            let known: Vec<&str> = Scope::ALL.into_iter().map(Scope::id).collect();
-            return Err(err(
-                code::INVALID_PARAMS,
-                format!("no scope {id:?} (scopes: {})", known.join(", ")),
-            ));
-        };
-        app.set_scope(scope);
+    if let Some(id) = p.opt_str("tab")? {
+        if id == HOME {
+            run(app, Action::ShowHome, false)?;
+        } else {
+            let doc = tab_named(app, id)?;
+            run(app, Action::FocusDoc(doc), false)?;
+        }
+        app.sync_tabs();
     }
-    // The breadcrumb as the bar draws it, with the edit target for the
-    // project's name.
-    let project = app.edit_target();
-    let breadcrumb: Vec<String> = app
-        .breadcrumb(project.as_deref())
-        .into_iter()
-        .map(|c| c.text)
+    let ids: Vec<String> = std::iter::once(HOME.to_owned())
+        .chain(app.tabs().iter().map(|t| app.doc_id(t.doc)))
         .collect();
-    let scopes: Vec<Value> = Scope::ALL.into_iter().map(|s| scope_json(app, s)).collect();
+    let front = match app.front_doc() {
+        Some(doc) if !app.home_front() => app.doc_id(doc),
+        _ => HOME.to_owned(),
+    };
     Ok(json!({
+        "front": front,
+        "home": app.home_front(),
         "scope": app.scope().id(),
-        "front": app.front_doc().map(|d| app.doc_id(d)),
         "tool": super::tool_name(app.tool),
-        "breadcrumb": breadcrumb,
-        "scopes": scopes,
+        "tabs": ids,
     }))
 }
 
-/// The open tab a `doc` param names.
-pub fn doc_param(app: &mut App, p: &P) -> Result<Doc, RpcError> {
+/// The open tab `id` names.
+fn tab_named(app: &mut App, id: &str) -> Result<Doc, RpcError> {
     app.sync_tabs();
-    let id = p.str("doc")?;
     app.find_doc(id).ok_or_else(|| {
         let open: Vec<String> = app.tabs().iter().map(|t| app.doc_id(t.doc)).collect();
         err(
@@ -97,6 +84,11 @@ pub fn doc_param(app: &mut App, p: &P) -> Result<Doc, RpcError> {
             ),
         )
     })
+}
+
+/// The open tab a `doc` param names.
+pub fn doc_param(app: &mut App, p: &P) -> Result<Doc, RpcError> {
+    tab_named(app, p.str("doc")?)
 }
 
 /// Runs a tab command; a failure is refused with the log's reason.
@@ -193,7 +185,7 @@ pub fn call(app: &mut App, method: &str, p: &P) -> Reply {
             Ok(json!({"panel": id, "scope": app.scope().id()}))
         }
         m::SHELL_TABS => Ok(tabs(app)),
-        m::SHELL_SCOPE => scope(app, p),
+        m::SHELL_FRONT => front(app, p),
         m::SHELL_STATE => {
             app.sync_tabs();
             Ok(app.panel_states())

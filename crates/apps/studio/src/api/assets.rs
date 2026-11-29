@@ -11,6 +11,7 @@ use super::{P, Reply, err};
 use crate::App;
 use crate::app::{Action, Refused};
 use crate::app::assets::{self, AssetId, CreateAsset, Query, Root, ThumbRefusal};
+use crate::app::content_tree::{self, ContentTree};
 use crate::app::mods;
 use crate::app::package_doc::{self, Refusal};
 use ::workspace::SetLine;
@@ -47,6 +48,24 @@ fn list(app: &mut App, p: &P) -> Reply {
     }
     let set = assets::read_set(&app.data_root());
     assets::list(&app.tags_root(), &set, &q).map_err(|e| err(code::REFUSED, e))
+}
+
+/// `assets.tree`: the Content tree's model (`app::content_tree`) over the
+/// tags tree and the packages on.
+fn content_tree(app: &mut App, p: &P) -> Reply {
+    let path = p.opt_str("path")?.unwrap_or("");
+    let depth = p.opt_usize("depth")?.unwrap_or(1).min(16);
+    let data = app.data_root();
+    let set = assets::read_set(&data);
+    let project = package_doc::target(&data);
+    let rows = content_tree::listing(&app.tags_root(), &set, project.as_deref())
+        .map_err(|e| err(code::REFUSED, e))?;
+    let mut tree = ContentTree::new();
+    let revision = content_tree::revision_of(&rows);
+    tree.set_listing(rows, revision);
+    tree.set_filter(p.opt_str("filter")?.unwrap_or(""));
+    tree.describe(path, depth)
+        .map_err(|e| err(code::INVALID_PARAMS, e))
 }
 
 fn thumb(app: &mut App, p: &P) -> Reply {
@@ -229,6 +248,7 @@ pub fn call(app: &mut App, method: &str, p: &P) -> Reply {
         m::ASSET_FORK => fork(app, p),
         m::ASSET_REVERT => revert(app, p),
         m::ASSET_LIST => list(app, p),
+        m::ASSETS_TREE => content_tree(app, p),
         m::ASSET_THUMB => thumb(app, p),
         m::ASSET_COPY => copy(app, p),
         m::ASSET_LINKS => links(app, p),

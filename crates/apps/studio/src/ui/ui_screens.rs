@@ -493,7 +493,7 @@ pub fn inspector(
     }
     if s.pick.is_some() {
         edit::selected(ui, app, &mut st.edit, fonts, actions);
-        if ui.collapsing_header("Widgets##ui-widgets", dear_imgui_rs::TreeNodeFlags::empty()) {
+        if theme::fold(ui, "Widgets##ui-widgets", false) {
             edit::widget_list(ui, app, &mut st.edit, actions);
         }
         ui.spacing();

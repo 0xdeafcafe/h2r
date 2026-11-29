@@ -134,7 +134,7 @@ impl Cx<'_, '_> {
             self.st.settings_changed = true;
         }
         let title = ui.calc_text_size(&r.label)[0];
-        ui.same_line_with_pos((x0 + DOT + ui.frame_height() + title + 2.0 * GAP).max(LABEL));
+        ui.same_line_with_pos((x0 + DOT + ui.frame_height() + title + 2.0 * GAP).max(crate::fields::label_col(ui)));
         if n == 0 {
             ui.align_text_to_frame_padding();
             ui.text_disabled(form::position(0, 0));

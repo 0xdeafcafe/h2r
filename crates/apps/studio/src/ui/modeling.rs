@@ -7,11 +7,12 @@
 //! viewport (`app::mesh_tool::key_ops`). The controls share Modeling and
 //! tag commands with the agent API. Undo and Redo use the map document.
 
-use dear_imgui_rs::{TreeNodeFlags, Ui};
+use dear_imgui_rs::Ui;
 use geometry_edit::{Target, TargetInfo, TargetKind};
 use geometry_edit::mesh_edit::{Brush, Falloff, MeshOp};
 
 use crate::App;
+use crate::theme;
 use crate::app::Action;
 use crate::app::Doc;
 use crate::app::modeling::{self as model, BrushSettings, ModelAction};
@@ -56,7 +57,7 @@ pub fn section(ui: &Ui, app: &mut App, st: &mut ModelingPanel, gpu: &mut crate::
     if !app.session.is_open() {
         return;
     }
-    if !ui.collapsing_header("Modeling##modeling", TreeNodeFlags::NONE) {
+    if !theme::fold(ui, "Modeling##modeling", false) {
         return;
     }
     super::areas::picker(ui, app, "inspector", actions);

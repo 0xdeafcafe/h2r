@@ -1,13 +1,13 @@
 //! The Dear ImGui shell (docs/editor/studio-redesign.md, "The shell"):
-//! the menu, the bar with the scope bar, the dockspace of the scope shown,
-//! the status line and the modals. Each scope has its own dock layout and
-//! windows (`layout`); a frame draws the panels of one scope
-//! ([`App::scope`]). Document edits go back to [`App`] as [`Action`]s.
+//! the menu with the project chip, the bar with the tab strip (Home and the
+//! open documents), the dockspace, the status line and the modals. The tab
+//! in front picks the layout (`layout`, [`App::scope`]), which has its own
+//! dock tree and windows; a frame draws the panels of one. Document edits go
+//! back to [`App`] as [`Action`]s.
 
 mod bar;
 mod console;
 pub mod interact;
-mod scope;
 pub mod browser;
 pub mod forge_variant;
 pub(crate) mod forge_palette;
@@ -135,11 +135,12 @@ pub struct Studio {
     scope: Scope,
     /// The scope the frame before drew.
     previous_scope: Option<Scope>,
-    /// The scope bar and the breadcrumb.
-    scope_bar: scope::ScopeBar,
-    /// What the scope bar, the breadcrumb, a shortcut or the View menu
-    /// asked for this frame: run when its windows are built.
-    asked: Option<scope::Asked>,
+    /// The project chip's name, and the frames left before it is read.
+    project_name: (u32, Option<String>),
+    /// The Review and Chat panels float over the layout when View shows
+    /// them; the bottom drawer holds the Log, Problems and Console.
+    show_review: bool,
+    show_chat: bool,
     fonts: Fonts,
     pub viewport: ViewportView,
     show_open_package: bool,
@@ -299,7 +300,7 @@ impl Studio {
     fn run_fix(&mut self, ui: &Ui, fix: Fix, actions: &mut Vec<Action>) {
         match fix {
             Fix::OpenSource => self.open_source_dialog(actions),
-            Fix::ShowLevels => self.asked = Some(scope::Asked::Scope(Scope::Project)),
+            Fix::ShowLevels => actions.push(Action::ShowHome),
             Fix::CheckProblems => actions.push(Action::RefreshProblems(None)),
             Fix::NewPlaylist => actions.push(Action::NewHopper),
             Fix::StartGame => {
@@ -321,8 +322,9 @@ impl Studio {
             layouts,
             scope: Scope::Project,
             previous_scope: None,
-            scope_bar: Default::default(),
-            asked: None,
+            project_name: (0, None),
+            show_review: false,
+            show_chat: false,
             fonts,
             viewport: ViewportView::new(),
             show_open_package: false,
@@ -448,26 +450,19 @@ impl Studio {
         self.focus_game |= std::mem::take(&mut app.preview.focus_game);
         let focus_game = self.focus_game;
         let bar_span = span("ui.bar");
-        if let Some(asked) = bar::draw(
-            ui,
-            app,
-            &mut self.play,
-            &mut self.scope_bar,
-            &self.fonts,
-            &mut actions,
-        ) {
-            self.asked = Some(asked);
-        }
+        bar::draw(ui, app, &mut self.play, &self.fonts, &mut actions);
         drop(bar_span);
-        let reset = self.dockspace(ui, bar::height(app));
+        let reset = self.dockspace(ui, bar::height());
         self.hint = None;
         let surface = app.surface();
         let panels = self.keys.panels(scope);
-        // The game this editor started plays in the central area, a tab
-        // beside the viewport and in front (docs/editor/game-view.md,
-        // "Editing in the panel"), in a scope that has both.
-        let own = self.play.play.displayed_link(app).own.is_some();
-        if self.game_dock.update(own)
+        // A game that appears, the one this editor started or one paired
+        // to it, plays in the central area: a tab beside the viewport and
+        // in front (docs/editor/game-view.md, "Editing in the panel"), in a
+        // layout that has both. The tab can be dragged anywhere after.
+        let link = self.play.play.displayed_link(app);
+        let own = link.own.is_some();
+        if self.game_dock.update(own || link.paired)
             && matches!(scope, Scope::Level | Scope::Disc)
             && layout::dock_beside(&panels.game, &panels.viewport)
         {
@@ -687,12 +682,19 @@ impl Studio {
         self.status_bar(ui, app);
         self.browser.create_modal(ui, &mut actions);
         self.modals(ui, app, &mut actions);
-        if scope_changed || self.asked.is_some() || !actions.is_empty()
+        if scope_changed || !actions.is_empty()
             || ui.is_mouse_clicked(MouseButton::Left) || self.palette.is_open(ui)
         {
             self.want_panel = None;
         }
         if let Some(id) = app.command_panel.take() {
+            // Review and Chat float: asking for one shows it.
+            // The id is the scope's: `review`, `disc-review`, ...
+            if id == "review" || id.ends_with("-review") {
+                self.show_review = true;
+            } else if id == "chat" || id.ends_with("-chat") {
+                self.show_chat = true;
+            }
             self.want_tab = None;
             self.focus_game = false;
             self.want_panel = Some((format!("###{id}"), MapTab::TRIES));
@@ -715,11 +717,6 @@ impl Studio {
         let actions_span = span("actions");
         self.finish_actions(app, actions);
         drop(actions_span);
-        // After the frame's actions: the scope asked for wins over the
-        // one they left in front.
-        if let Some(asked) = self.asked.take() {
-            scope::run(app, asked);
-        }
         self.busy = self.moving(app, own);
     }
 
@@ -889,7 +886,7 @@ impl Studio {
                     | C::Quit
                     | C::Undo
                     | C::Redo
-                    | C::Scope(_)
+                    | C::Home
                     | C::PreviewInGame
             );
             if popup && !everywhere {
@@ -918,11 +915,7 @@ impl Studio {
                 C::Quit => actions.push(Action::Quit),
                 C::Undo => actions.push(Action::Undo),
                 C::Redo => actions.push(Action::Redo),
-                C::Scope(n) => {
-                    if let Some(scope) = Scope::ALL.get(usize::from(n)) {
-                        self.asked = Some(scope::Asked::Scope(*scope));
-                    }
-                }
+                C::Home => actions.push(Action::ShowHome),
                 C::PreviewInGame => actions.push(Action::PreviewInGame(None)),
                 C::NavBack | C::NavForward => {
                     if app.session.is_open() {
@@ -1130,17 +1123,21 @@ impl Studio {
             }
             menu_action(ui, app, MenuCommand::Overlay, None, app.overlay_shown(), actions);
             ui.separator();
-            // The scopes, as the scope bar has them.
-            for scope in Scope::ALL {
-                if ui.menu_item_enabled_selected_with_shortcut(
-                    scope.title(),
-                    scope::shortcut_text(scope),
-                    scope == self.scope,
-                    true,
-                ) && scope != self.scope
-                {
-                    self.asked = Some(scope::Asked::Scope(scope));
-                }
+            // The Home tab, and the panels the bottom drawer does not hold.
+            if ui.menu_item_enabled_selected_with_shortcut(
+                "Home",
+                shortcuts::text(shortcuts::Command::Home),
+                app.home_front(),
+                true,
+            ) && !app.home_front()
+            {
+                actions.push(Action::ShowHome);
+            }
+            if ui.menu_item_enabled_selected_no_shortcut("Review", self.show_review, true) {
+                self.show_review = !self.show_review;
+            }
+            if ui.menu_item_enabled_selected_no_shortcut("Chat", self.show_chat, true) {
+                self.show_chat = !self.show_chat;
             }
             ui.separator();
             // What the Preview and Game menus held: submenus here, so the
@@ -1151,7 +1148,7 @@ impl Studio {
             self.game_menu(ui, app, actions);
             ui.separator();
             self.window_menu_item(ui, app, ResetLayout, actions);
-            ui.set_item_tooltip("Put this scope's panels back where they start");
+            ui.set_item_tooltip("Put this layout's panels back where they start");
         }
         if let Some(_m) = ui.begin_menu("Help") {
             self.window_menu_item(ui, app, CommandBar, actions);
@@ -1164,10 +1161,8 @@ impl Studio {
                 interact::toggle_sheet();
             }
             ui.separator();
-            ui.text_disabled("Scopes");
-            for scope in Scope::ALL {
-                ui.text_disabled(format!("  {}  {}", scope::shortcut_text(scope), scope.title()));
-            }
+            ui.text_disabled("Tabs");
+            ui.text_disabled(format!("  {}  Home", shortcuts::text(shortcuts::Command::Home)));
             ui.separator();
             ui.text_disabled("Viewport");
             for line in [
@@ -1184,6 +1179,54 @@ impl Studio {
                 ui.text_disabled(line);
             }
         }
+        self.project_chip(ui, app, actions);
+    }
+
+    /// How many frames the project's name is kept before it is read again:
+    /// the edit target is a file under the data root.
+    const PROJECT_NAME_FRAMES: u32 = 120;
+
+    /// The project chip at the end of the menu bar (docs/editor/studio-redesign.md,
+    /// "The shell"): the package edits land in, with a menu to switch it,
+    /// start a new one and reach Manage packages.
+    fn project_chip(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
+        if self.project_name.0 == 0 {
+            let target = app.edit_target();
+            let name = target.as_ref().map(|id| {
+                app.local_packages()
+                    .into_iter()
+                    .find(|(p, _)| p == id)
+                    .map_or_else(|| id.clone(), |(_, name)| name)
+            });
+            self.project_name.1 = name;
+        }
+        self.project_name.0 = (self.project_name.0 + 1) % Self::PROJECT_NAME_FRAMES;
+        let label = format!(
+            "{}###project-chip",
+            self.project_name.1.as_deref().unwrap_or("No project")
+        );
+        let Some(_m) = ui.begin_menu(label) else {
+            return;
+        };
+        ui.text_disabled("Edits go to");
+        let target = app.edit_target();
+        for (id, name) in app.local_packages() {
+            let on = target.as_deref() == Some(id.as_str());
+            if ui.menu_item_enabled_selected_no_shortcut(format!("{name}###project-{id}"), on, true)
+                && !on
+            {
+                actions.push(Action::ChooseEditTarget(crate::app::EditChoice::Existing(id)));
+                // Read again on the next frame.
+                self.project_name.0 = 0;
+            }
+        }
+        ui.separator();
+        if ui.menu_item("New project...") {
+            app.edits.open_picker();
+            self.project_name.0 = 0;
+        }
+        // Packages and Live become one window in a later slice.
+        ui.menu_item_enabled_selected_no_shortcut("Manage packages...", false, false);
     }
 
     /// The dockspace host between the bar and the status bar: the dock
@@ -1661,7 +1704,6 @@ impl Studio {
         let padding = ui.push_style_var(StyleVar::WindowPadding([0.0, 0.0]));
         let viewport = &mut self.viewport;
         let play = &mut self.play;
-        let fonts = &self.fonts;
         let key = self.keys.panels(self.scope).viewport.clone();
         ui.window(&key)
             .flags(WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE)
@@ -1694,8 +1736,6 @@ impl Studio {
                             "RMB look and fly · Alt+LMB orbit · MMB pan · Wheel dolly".into()
                         }));
                     }
-                } else if app.source().is_some() || app.halo1_source().is_some() {
-                    map_list::source_grid(ui, app, &mut self.map_list, gpu, fonts, actions);
                 } else {
                     states::panel(ui, app, Panel::Viewport);
                 }
@@ -1802,9 +1842,9 @@ impl Studio {
         self.problems = st;
     }
 
-    /// The Review panel (`ui/review.rs`): in every scope's bottom node. An
-    /// item opened from another scope brings the panel to the front in the
-    /// scope its target is in.
+    /// The Review panel (`ui/review.rs`): a floating window View shows. An
+    /// item opened from elsewhere, or `shell.panel review`, shows it and
+    /// brings it forward.
     fn review_window(
         &mut self,
         ui: &Ui,
@@ -1815,21 +1855,40 @@ impl Studio {
         let mut st = std::mem::take(&mut self.review);
         if std::mem::take(&mut app.reviews.focus) {
             st.focus = 3;
+            self.show_review = true;
+        }
+        if !self.show_review {
+            self.review = st;
+            return;
         }
         let focus = st.focus > 0;
         st.focus = st.focus.saturating_sub(1);
         let key = self.keys.panels(self.scope).review.clone();
-        ui.window(&key).focused(focus).build(|| {
-            review::draw(ui, app, &mut st, actions, gpu);
-        });
+        let mut open = true;
+        ui.window(&key)
+            .opened(&mut open)
+            .size([520.0, 360.0], Condition::FirstUseEver)
+            .focused(focus)
+            .build(|| {
+                review::draw(ui, app, &mut st, actions, gpu);
+            });
+        self.show_review = open;
         self.review = st;
     }
 
-    /// The Chat panel (`ui/chat.rs`): in every scope's bottom node.
+    /// The Chat panel (`ui/chat.rs`): a floating window View shows.
     fn chat_window(&mut self, ui: &Ui, app: &mut App) {
+        if !self.show_chat {
+            return;
+        }
         let key = self.keys.panels(self.scope).chat.clone();
         let mut st = std::mem::take(&mut self.chat);
-        ui.window(&key).build(|| chat::draw(ui, app, &mut st));
+        let mut open = true;
+        ui.window(&key)
+            .opened(&mut open)
+            .size([480.0, 420.0], Condition::FirstUseEver)
+            .build(|| chat::draw(ui, app, &mut st));
+        self.show_chat = open;
         self.chat = st;
     }
 

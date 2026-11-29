@@ -367,7 +367,11 @@ pub fn fields(
                 disc::chip(ui, &crate::app::kinds::group_id(t.group));
             }
             Tone::Note => ui.text_disabled(text),
-            Tone::Warn => ui.text_colored(theme::WARN, text),
+            Tone::Warn => {
+                // A long notice wraps at the Inspector's edge.
+                let _warn = ui.push_style_color(dear_imgui_rs::StyleColor::Text, theme::WARN);
+                ui.text_wrapped(text);
+            }
         }
     }
     let pinned = app.tag_is_favourite(id);
@@ -811,10 +815,7 @@ fn data(
     if data.is_empty() && raw.is_empty() && !is_bitmap {
         return;
     }
-    if !ui.collapsing_header(
-        format!("{} Data and resources##tag-data", icon::LAYERS),
-        dear_imgui_rs::TreeNodeFlags::DEFAULT_OPEN,
-    ) {
+    if !theme::fold(ui, format!("{} Data and resources##tag-data", icon::LAYERS), true) {
         return;
     }
     if is_bitmap {
@@ -909,10 +910,7 @@ fn field_details(
     fonts: &Fonts,
     actions: &mut Vec<Action>,
 ) {
-    if !ui.collapsing_header(
-        "Field details##tag-field",
-        dear_imgui_rs::TreeNodeFlags::DEFAULT_OPEN,
-    ) {
+    if !theme::fold(ui, "Field details##tag-field", true) {
         return;
     }
     let f = r.field;
@@ -997,7 +995,7 @@ fn element_bytes(ui: &Ui, doc: &TagDoc, id: TagId, p: &PanelState, lit: Option<(
     if p.open_bytes.take() {
         ui.set_next_item_open(true);
     }
-    if !ui.collapsing_header("Bytes##tag-bytes", dear_imgui_rs::TreeNodeFlags::NONE) {
+    if !theme::fold(ui, "Bytes##tag-bytes", false) {
         return;
     }
     ui.text_disabled(format!("{name}: {size} bytes"));

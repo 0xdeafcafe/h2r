@@ -254,6 +254,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             );
         }
         m::ASSET_LIST
+        | m::ASSETS_TREE
         | m::ASSET_THUMB
         | m::ASSET_COPY
         | m::ASSET_LINKS

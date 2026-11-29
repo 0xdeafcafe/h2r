@@ -92,13 +92,14 @@ pub mod method {
     pub const SHELL_OPEN: &str = "shell.open";
     pub const SHELL_FOCUS: &str = "shell.focus";
     pub const SHELL_CLOSE: &str = "shell.close";
-    pub const SHELL_SCOPE: &str = "shell.scope";
+    pub const SHELL_FRONT: &str = "shell.front";
     // What each panel shows before its content
     // (docs/editor/studio-redesign.md, "States").
     pub const SHELL_STATE: &str = "shell.state";
     // The browser (docs/editor/studio-redesign.md, "The browser";
     // api/assets.rs).
     pub const ASSET_LIST: &str = "asset.list";
+    pub const ASSETS_TREE: &str = "assets.tree";
     pub const ASSET_THUMB: &str = "asset.thumb";
     pub const ASSET_COPY: &str = "asset.copy";
     pub const ASSET_LINKS: &str = "asset.links";

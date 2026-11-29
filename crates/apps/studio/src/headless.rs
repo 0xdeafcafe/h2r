@@ -814,6 +814,37 @@ mod tests {
         check(&src.join("ui"));
     }
 
+    /// `theme::fold` is the only caller of `collapsing_header`.
+    #[test]
+    fn folds_come_from_the_theme() {
+        fn check(file: &Path) {
+            if file.is_dir() {
+                for entry in file.read_dir().unwrap() {
+                    check(&entry.unwrap().path());
+                }
+                return;
+            }
+            if file.extension().and_then(|e| e.to_str()) != Some("rs")
+                || matches!(file.file_name().and_then(|n| n.to_str()), Some("theme.rs" | "headless.rs"))
+            {
+                return;
+            }
+            let source = std::fs::read_to_string(file).unwrap();
+            let code = source
+                .lines()
+                .map(|line| line.split_once("//").map_or(line, |(code, _)| code))
+                .collect::<Vec<_>>()
+                .join("\n");
+            assert!(
+                !code.contains("collapsing_header"),
+                "{} calls collapsing_header; use theme::fold",
+                file.display()
+            );
+        }
+
+        check(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src"));
+    }
+
     /// `theme::panel_body` and `theme::bounded_list` are the only callers of
     /// `child_window` in `ui.rs`, `ui/`, `fields.rs` and `fields/`.
     #[test]
@@ -1031,8 +1062,8 @@ mod tests {
         assert_eq!(window.front_doc(), Some(weap), "a double-click opens the tag");
         window.dispatch(Action::OpenDoc(kit));
         h.frames(&mut window, 3).unwrap();
-        // The strip shows Disc's tabs, the two tags; the map's is Level's.
-        assert!(h.scene.find("##studio-bar>###doc-tab-map").is_err());
+        // One strip holds every open document, the map's too.
+        assert!(h.scene.find("##studio-bar>###doc-tab-map").is_ok());
         let weap_id = window.doc_id(weap);
         h.step(&mut window, &click(&format!("##studio-bar>###doc-tab-{weap_id}")))
             .unwrap();
@@ -1329,13 +1360,13 @@ mod tests {
         h.step(&mut app, &Step::Key(Key::P, 1)).unwrap();
         h.ctx.io_mut().add_key_event(Key::ModCtrl, false);
         h.frames(&mut app, 2).unwrap();
-        h.step(&mut app, &Step::Type(">shell.scope".into())).unwrap();
+        h.step(&mut app, &Step::Type(">shell.front".into())).unwrap();
         h.step(&mut app, &Step::Key(Key::Tab, 1)).unwrap();
         h.frames(&mut app, 2).unwrap();
-        h.step(&mut app, &Step::Type("disc".into())).unwrap();
+        h.step(&mut app, &Step::Type("home".into())).unwrap();
         h.step(&mut app, &Step::Key(Key::Enter, 1)).unwrap();
         h.frames(&mut app, 2).unwrap();
-        assert_eq!(app.scope(), crate::app::shell::Scope::Disc);
+        assert!(app.home_front());
         assert!(h.scene.find("win:###palette").is_err());
     }
 
@@ -1514,8 +1545,10 @@ mod tests {
 
         // A reference in the list's first element: No tag, then the kit
         // again.
-        h.step(&mut app, &click("Parts")).unwrap();
-        h.step(&mut app, &click("...##change")).unwrap();
+        // The header's left end: the element's title shares its row.
+        h.step(&mut app, &click("Parts@8,8")).unwrap();
+        h.step(&mut app, &click("...##more")).unwrap();
+        h.step(&mut app, &click("Pick...##ref-pick")).unwrap();
         let item = api
             .call(&mut app, m::TAG_CHOICES, serde_json::json!({"tag": id, "path": "parts[0].item"}))
             .unwrap();
@@ -1525,7 +1558,8 @@ mod tests {
         let none = bytes_at(&app, tag_tests::PARTS, 8);
         assert_eq!(none[..4], map::FourCC(*b"itmc").as_u32().to_le_bytes(), "No tag keeps the kind");
         assert_eq!(none[4..], u32::MAX.to_le_bytes());
-        h.step(&mut app, &click("...##change")).unwrap();
+        h.step(&mut app, &click("...##more")).unwrap();
+        h.step(&mut app, &click("Pick...##ref-pick")).unwrap();
         h.step(&mut app, &click("objects\\test\\kit##pick-t0")).unwrap();
         assert_eq!(bytes_at(&app, tag_tests::PARTS + 4, 4), fixture::id(3).0.to_le_bytes());
 
@@ -1628,7 +1662,8 @@ mod tests {
         // The bar opens on the list's first element, named on the
         // element drop-down.
         assert!(!drawn(&h).iter().any(|p| p.starts_with("parts[")), "folded at first");
-        h.step(&mut app, &click("Parts")).unwrap();
+        // The header's left end: the element's title shares its row.
+        h.step(&mut app, &click("Parts@8,8")).unwrap();
         assert!(h.scene.items.iter().any(|i| i.label == "0  kit##element"), "titled by its item");
         assert!(!h.scene.items.iter().any(|i| i.label.starts_with("element")), "no number box");
         let open = drawn(&h);
@@ -1915,58 +1950,63 @@ mod tests {
         assert_eq!(app.session.selected_volume(), None);
     }
 
-    /// docs/editor/studio-redesign.md, "The shell": the scope bar is the
-    /// five scopes in order and nothing else (no stray arrow button, no
-    /// breadcrumb that only says the scope again), and no hint row sits
-    /// under it while the scope has no tabs. Skipped without a wgpu
-    /// adapter.
+    /// docs/editor/studio-redesign.md, "The shell": the bar is one row.
+    /// Home is its first tab and has no close button, the open documents
+    /// follow with theirs, and neither a scope button nor a breadcrumb is
+    /// drawn. Skipped without a wgpu adapter.
     #[test]
-    fn the_scope_bar_is_the_five_scopes_in_order_and_nothing_else() {
-        use crate::app::shell::Scope;
+    fn the_bar_is_one_row_with_home_first_and_the_documents_after_it() {
         let Some((_turn, mut h)) = headless() else { return };
-        let dir = crate::play::testing::Temp::new("scope-bar");
+        let dir = crate::play::testing::Temp::new("home-bar");
         let mut app = App::new();
         app.set_data_root(dir.0.join("data"));
         h.frames(&mut app, 4).unwrap();
         let top = |h: &Headless| {
             h.scene.windows.iter().find(|w| w.name.contains("##studio-bar")).map_or(0.0, |w| w.rect[1])
         };
-        let bar = |h: &Headless| -> Vec<(f32, String)> {
+        let tabs = |h: &Headless| -> Vec<String> {
             let mut items: Vec<_> = h
                 .scene
                 .items
                 .iter()
-                .filter(|i| i.window == "##studio-bar" && i.rect[1] < top(h) + crate::theme::BAR)
+                .filter(|i| i.window == "##studio-bar" && i.label.contains("###doc-"))
                 .map(|i| (i.rect[0], i.label.clone()))
                 .collect();
             items.sort_by(|a, b| a.0.total_cmp(&b.0));
-            items.into_iter().filter(|(_, l)| l.contains("###scope-")).collect()
+            items.into_iter().map(|(_, l)| l).collect()
         };
-        let ids: Vec<String> = Scope::ALL.into_iter().map(|s| format!("###scope-{}", s.id())).collect();
-        let shown = bar(&h);
-        assert_eq!(shown.len(), 5, "{shown:?}");
-        for ((_, label), id) in shown.iter().zip(&ids) {
-            assert!(label.ends_with(id.as_str()), "{label} should end {id}");
-        }
-        // Every item in the bar's first row is a scope, the game link or
-        // a breadcrumb segment; none is the old arrow button.
+        let one_row = |h: &Headless| {
+            h.scene
+                .items
+                .iter()
+                .all(|i| i.window != "##studio-bar" || i.rect[1] < top(h) + crate::theme::BAR)
+        };
+        // Nothing open: Home alone, and no scope button or breadcrumb.
+        let shown = tabs(&h);
+        assert_eq!(shown.len(), 1, "{shown:?}");
+        assert!(shown[0].ends_with("###doc-tab-home"), "{shown:?}");
         assert!(
-            !h.scene.items.iter().any(|i| i.label.contains("###scope-levels")),
-            "a separate levels button is back"
+            !h.scene.items.iter().any(|i| i.label.contains("###scope-") || i.label.contains("###crumb-")),
+            "the scope bar or its breadcrumb is back"
         );
-        // Nothing open, nothing to say twice: no breadcrumb and no tabs, so
-        // the bar is one row.
-        assert!(app.shown_breadcrumb(None).is_empty());
-        assert!(h.scene.items.iter().all(|i| i.window != "##studio-bar" || i.rect[1] < top(&h) + crate::theme::BAR));
-        // With a level open the Level button names it and is still one
-        // button of the five.
+        assert!(one_row(&h));
+        // A level open: Home, the map's tab and its close button, still
+        // one row. Home has no close button.
         app.dispatch(Action::OpenSource(dir.map("example")));
-        app.set_scope(Scope::Level);
         h.frames(&mut app, 4).unwrap();
-        let shown = bar(&h);
-        assert_eq!(shown.len(), 5, "{shown:?}");
-        assert!(shown[1].1.starts_with("Level: "), "{shown:?}");
-        assert!(shown[1].1.ends_with("###scope-level"), "{shown:?}");
+        let shown = tabs(&h);
+        assert_eq!(shown.len(), 3, "{shown:?}");
+        assert!(shown[0].ends_with("###doc-tab-home"), "{shown:?}");
+        assert!(shown[1].ends_with("###doc-tab-map"), "{shown:?}");
+        assert!(shown[2].ends_with("###doc-close-map"), "{shown:?}");
+        assert!(one_row(&h));
+        assert!(!app.home_front());
+        // Home in front keeps the tabs and the one row.
+        app.dispatch(Action::ShowHome);
+        h.frames(&mut app, 4).unwrap();
+        assert_eq!(tabs(&h).len(), 3);
+        assert!(one_row(&h));
+        assert!(app.home_front());
     }
 
     /// docs/editor/studio-redesign.md, "States": with nothing open, no

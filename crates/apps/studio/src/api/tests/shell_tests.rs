@@ -331,92 +331,70 @@ fn shell_state_lists_each_panel_of_the_scope_with_its_state() {
     assert_eq!(panel(&got, "viewport")["state"], "ready");
     let game = panel(&got, "game");
     assert_eq!((game["state"].as_str(), game["action"]["id"].as_str()), (Some("stale"), Some("start_game")));
-    // Disc's own windows carry the scope's name.
-    call(&mut api, &mut app, m::SHELL_SCOPE, json!({"scope": "disc"}));
+    // Disc's own windows carry the layout's name: a tag's tab brings it.
+    call(&mut api, &mut app, m::SHELL_OPEN, json!({"tag": "itmc"}));
     let got = call(&mut api, &mut app, m::SHELL_STATE, Value::Null);
     assert_eq!(got["scope"], "disc");
     assert_eq!(panel(&got, "disc-viewport")["state"], "ready");
     assert_eq!(panel(&got, "tag-bytes")["title"], "Data and bytes");
 }
 
-/// `shell.scope` reads the scope shown and what each scope keeps, and
-/// shows another as the scope bar does: each brings its own front
-/// document back, no tab closes, and a focus moves the scope with it.
+/// `shell.front` reads the tab in front, `home` or a document, and brings
+/// another forward as a click on the strip does: Home first in the list,
+/// no tab closes, and the layout follows the tab.
 #[test]
-fn shell_scope_reads_the_scope_and_shows_another() {
-    let t = Temp::new("shell-scope");
+fn shell_front_reads_the_front_tab_and_brings_another_forward() {
+    let t = Temp::new("shell-front");
     let mut app = app(&t);
     let mut api = Api::new();
-    let scope = |api: &mut Api, app: &mut App, params: Value| call(api, app, m::SHELL_SCOPE, params);
+    let front = |api: &mut Api, app: &mut App, params: Value| call(api, app, m::SHELL_FRONT, params);
 
-    // The open level shows Level.
-    let got = scope(&mut api, &mut app, Value::Null);
-    assert_eq!(got["scope"], "level");
+    // The open level's tab is in front, and Home leads the list.
+    let got = front(&mut api, &mut app, Value::Null);
     assert_eq!(got["front"], "map");
+    assert_eq!(got["home"], false);
+    assert_eq!(got["scope"], "level");
     assert_eq!(got["tool"], "scenario");
-    assert_eq!(got["breadcrumb"].as_array().unwrap().last(), Some(&json!("example")));
-    let scopes = got["scopes"].as_array().unwrap();
-    let ids: Vec<&str> = scopes.iter().map(|s| s["id"].as_str().unwrap()).collect();
-    assert_eq!(ids, ["project", "level", "engine", "disc", "package"]);
-    assert_eq!(
-        (scopes[1]["shown"].clone(), scopes[1]["front"].clone(), scopes[1]["tabs"].clone()),
-        (json!(true), json!("map"), json!(["map"]))
-    );
-    assert_eq!(scopes[1]["shortcut"], "Cmd+2");
-    assert_eq!(scopes[0]["shown"], false);
-    assert_eq!(scopes[3]["tabs"], json!([]));
+    assert_eq!(got["tabs"], json!(["home", "map"]));
 
-    // A tag's tab is the disc's: opening it moves the scope there, and
-    // Level keeps the map.
+    // A tag's tab is the disc's: opening it brings it forward.
     call(&mut api, &mut app, m::SHELL_OPEN, json!({"tag": "itmc"}));
-    let got = scope(&mut api, &mut app, json!({}));
-    assert_eq!(got["scope"], "disc");
-    assert_eq!(got["scopes"][3]["front"], KIT);
-    assert_eq!(got["scopes"][3]["tabs"], json!([KIT]));
-    assert_eq!(got["scopes"][3]["tool"], "tags");
-    assert_eq!(got["scopes"][1]["front"], "map");
-    assert_eq!(got["breadcrumb"][0], "Disc");
+    let got = front(&mut api, &mut app, json!({}));
+    assert_eq!((got["front"].clone(), got["scope"].clone()), (json!(KIT), json!("disc")));
+    assert_eq!(got["tabs"], json!(["home", "map", KIT]));
 
-    // Each scope brings its own document back.
-    let level = scope(&mut api, &mut app, json!({"scope": "level"}));
+    // A document id brings its tab forward, with its own layout.
+    let map = front(&mut api, &mut app, json!({"tab": "map"}));
     assert_eq!(
-        (level["scope"].clone(), level["front"].clone(), level["tool"].clone()),
-        (json!("level"), json!("map"), json!("scenario"))
+        (map["front"].clone(), map["scope"].clone(), map["tool"].clone()),
+        (json!("map"), json!("level"), json!("scenario"))
     );
-    let disc = scope(&mut api, &mut app, json!({"scope": "disc"}));
-    assert_eq!(
-        (disc["scope"].clone(), disc["front"].clone(), disc["tool"].clone()),
-        (json!("disc"), json!(KIT), json!("tags"))
-    );
+    let kit = front(&mut api, &mut app, json!({"tab": KIT}));
+    assert_eq!((kit["front"].clone(), kit["tool"].clone()), (json!(KIT), json!("tags")));
 
-    // Project closes nothing, and `shell.tabs` names the scope.
-    let project = scope(&mut api, &mut app, json!({"scope": "project"}));
-    assert_eq!(project["scope"], "project");
-    assert_eq!(project["scopes"][0]["shown"], true);
-    assert_eq!(project["breadcrumb"].as_array().unwrap().len(), 1);
+    // Home closes nothing; `shell.tabs` says it is in front and has no
+    // front document.
+    let home = front(&mut api, &mut app, json!({"tab": "home"}));
+    assert_eq!((home["front"].clone(), home["home"].clone()), (json!("home"), json!(true)));
+    assert_eq!(home["tabs"], json!(["home", "map", KIT]));
     let tabs = call(&mut api, &mut app, m::SHELL_TABS, Value::Null);
-    assert_eq!(tabs["scope"], "project");
+    assert_eq!((tabs["front"].clone(), tabs["home"].clone()), (Value::Null, json!(true)));
     assert_eq!(tabs["tabs"].as_array().unwrap().len(), 2);
+    assert!(tabs["tabs"].as_array().unwrap().iter().all(|t| t["front"] == false));
 
-    // A focus shows the document's scope.
+    // A focus leaves Home: the document's tab is in front again.
     call(&mut api, &mut app, m::SHELL_FOCUS, json!({"doc": "map"}));
-    assert_eq!(scope(&mut api, &mut app, Value::Null)["scope"], "level");
+    let got = front(&mut api, &mut app, Value::Null);
+    assert_eq!((got["front"].clone(), got["home"].clone()), (json!("map"), json!(false)));
     assert_eq!(app.scope(), crate::app::shell::Scope::Level);
 
-    // A scope with no document shows its home tool.
-    let engine = scope(&mut api, &mut app, json!({"scope": "engine"}));
-    assert_eq!((engine["scope"].clone(), engine["tool"].clone()), (json!("engine"), json!("variants")));
-    assert_eq!(engine["scopes"][2]["shown"], true);
-
-    // An unknown scope names the five; a scope that is not a string is
-    // refused as a parameter.
-    let unknown = api.call(&mut app, m::SHELL_SCOPE, json!({"scope": "forge"})).unwrap_err();
+    // A tab that is not open is refused by name, and the front stays.
+    let unknown = api.call(&mut app, m::SHELL_FRONT, json!({"tab": "forge"})).unwrap_err();
     assert_eq!(unknown.code, code::INVALID_PARAMS);
-    assert!(unknown.message.contains("project, level, engine, disc, package"), "{}", unknown.message);
+    assert!(unknown.message.contains("no tab"), "{}", unknown.message);
     assert_eq!(
-        code_of(api.call(&mut app, m::SHELL_SCOPE, json!({"scope": 2}))),
+        code_of(api.call(&mut app, m::SHELL_FRONT, json!({"tab": 2}))),
         code::INVALID_PARAMS
     );
-    // A refused call leaves the scope as it was.
-    assert_eq!(scope(&mut api, &mut app, Value::Null)["scope"], "engine");
+    assert_eq!(front(&mut api, &mut app, Value::Null)["front"], "map");
 }

@@ -15,7 +15,7 @@
 
 use std::path::PathBuf;
 
-use dear_imgui_rs::{MouseButton, TextureId, TreeNodeFlags, Ui};
+use dear_imgui_rs::{MouseButton, TextureId, Ui};
 use dear_imgui_wgpu::ExternalTextureId;
 use editor_core::map_groups::MapGroup;
 
@@ -151,7 +151,7 @@ pub fn tree(ui: &Ui, app: &mut App, st: &mut HudUi, fonts: &Fonts, actions: &mut
     let current = s.current;
     let edited = s.edited();
     let bold = ui.push_font(fonts.bold);
-    let huds_open = ui.collapsing_header("HUDs##hud-huds-header", TreeNodeFlags::DEFAULT_OPEN);
+    let huds_open = theme::fold(ui, "HUDs##hud-huds-header", true);
     bold.pop();
     if huds_open {
         let mut last = "";
@@ -185,7 +185,7 @@ pub fn tree(ui: &Ui, app: &mut App, st: &mut HudUi, fonts: &Fonts, actions: &mut
     let Some(hud) = s.hud() else { return };
     let selected = app.hud.selected;
     let bold = ui.push_font(fonts.bold);
-    let widgets_open = ui.collapsing_header("Widgets##hud-widgets-header", TreeNodeFlags::DEFAULT_OPEN);
+    let widgets_open = theme::fold(ui, "Widgets##hud-widgets-header", true);
     bold.pop();
     if widgets_open {
         for w in hud.widgets.iter().filter(|w| keep(&w.name)) {
@@ -406,7 +406,7 @@ fn state_panel(ui: &Ui, s: &mut HudState, fonts: &Fonts, hud: Option<&hud_edit::
     let mut used: Vec<u8> = hud.widgets.iter().flat_map(|w| w.inputs()).filter(|i| *i != 0).collect();
     used.sort_unstable();
     used.dedup();
-    if used.is_empty() || !ui.collapsing_header("Inputs##hud-inputs", TreeNodeFlags::NONE) {
+    if used.is_empty() || !theme::fold(ui, "Inputs##hud-inputs", false) {
         return;
     }
     for n in used {
@@ -539,7 +539,7 @@ pub fn inspector(
     ui.separator();
     // HUDs drawn with this one: the engine draws a unit's and its weapons'
     // together (0x1394b9).
-    if ui.collapsing_header("Draw with (weapon held, vehicle seat)##hud-with", TreeNodeFlags::NONE) {
+    if theme::fold(ui, "Draw with (weapon held, vehicle seat)##hud-with", false) {
         let s = app.hud.session.as_ref().unwrap();
         let current = s.current;
         for e in s.huds.iter().filter(|e| Some(e.id) != current) {
@@ -590,7 +590,7 @@ pub fn save_dialog(dialogs: bool, app: &App) -> Option<PathBuf> {
 }
 
 fn rules(ui: &Ui, _fonts: &Fonts) {
-    if !ui.collapsing_header("Placement rules and their proof##hud-rules", TreeNodeFlags::NONE) {
+    if !theme::fold(ui, "Placement rules and their proof##hud-rules", false) {
         return;
     }
     for r in place::RULES {

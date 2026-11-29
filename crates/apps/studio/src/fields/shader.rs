@@ -20,7 +20,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use dear_imgui_rs::{
-    ColorButtonFlags, InputTextMultilineFlags, ListClipper, TreeNodeFlags, Ui, WindowFlags,
+    ColorButtonFlags, InputTextMultilineFlags, ListClipper, Ui, WindowFlags,
 };
 use dear_imgui_wgpu::ExternalTextureId;
 use map::{FourCC, TagId};
@@ -140,40 +140,28 @@ pub fn draw(ui: &Ui, app: &App, tag: TagId, cx: &mut ViewCx<'_, '_>, actions: &m
         ui.text_disabled(NAMES_NOT_READ);
     }
     if !read.bitmaps.is_empty()
-        && ui.collapsing_header(
-            format!("Bitmaps ({})##shader-bitmaps", read.bitmaps.len()),
-            TreeNodeFlags::DEFAULT_OPEN,
-        )
+        && theme::fold(ui, format!("Bitmaps ({})##shader-bitmaps", read.bitmaps.len()), true)
     {
         for s in &read.bitmaps {
             bitmap_row(ui, app, &read, s, cx.gpu, cx.pictures, cx.shader, actions);
         }
     }
     if !read.colours.is_empty()
-        && ui.collapsing_header(
-            format!("Colours ({})##shader-colours", read.colours.len()),
-            TreeNodeFlags::DEFAULT_OPEN,
-        )
+        && theme::fold(ui, format!("Colours ({})##shader-colours", read.colours.len()), true)
     {
         for s in &read.colours {
             colour_row(ui, doc, &read, s, cx.panel);
         }
     }
     if !read.vectors.is_empty()
-        && ui.collapsing_header(
-            format!("Vectors ({})##shader-vectors", read.vectors.len()),
-            TreeNodeFlags::DEFAULT_OPEN,
-        )
+        && theme::fold(ui, format!("Vectors ({})##shader-vectors", read.vectors.len()), true)
     {
         for s in &read.vectors {
             vector_row(ui, &read, s, cx.panel, actions);
         }
     }
     if !read.animations.is_empty()
-        && ui.collapsing_header(
-            format!("Animation ({})##shader-animation", read.animations.len()),
-            TreeNodeFlags::empty(),
-        )
+        && theme::fold(ui, format!("Animation ({})##shader-animation", read.animations.len()), false)
     {
         let values = read.values_at(cx.shader.time);
         for (a, v) in read.animations.iter().zip(&values) {
@@ -285,10 +273,7 @@ fn code_section(
 ) {
     let total: usize = read.passes.values().sum();
     if total == 0
-        || !ui.collapsing_header(
-            format!("Code ({total})##shader-code"),
-            TreeNodeFlags::empty(),
-        )
+        || !theme::fold(ui, format!("Code ({total})##shader-code"), false)
     {
         return;
     }

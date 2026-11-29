@@ -7,11 +7,12 @@
 //! widget ids apart); the commands are `Action::Area`, the same as the
 //! agent API's `area.select`.
 
-use dear_imgui_rs::{TreeNodeFlags, Ui};
+use dear_imgui_rs::Ui;
 use geometry_edit::areas::{AreaRow, faces_label};
 
 use crate::app::bsp_areas::AreaAction;
 use crate::app::{Action, App};
+use crate::theme;
 
 pub(super) fn picker(ui: &Ui, app: &mut App, id: &str, actions: &mut Vec<Action>) {
     if !app.session.is_open() {
@@ -21,7 +22,7 @@ pub(super) fn picker(ui: &Ui, app: &mut App, id: &str, actions: &mut Vec<Action>
     if groups.is_empty() {
         return;
     }
-    if !ui.collapsing_header(format!("BSP areas##{id}-areas"), TreeNodeFlags::DEFAULT_OPEN) {
+    if !theme::fold(ui, format!("BSP areas##{id}-areas"), true) {
         return;
     }
     let selected = app.areas.selected;

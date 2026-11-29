@@ -158,7 +158,7 @@ its id is a `doc`, and `doc.list` lists it after the tools' documents.
 
 ### Document tabs
 
-Every open document is a tab in the bar (`app/shell.rs`,
+Every open document is a tab in the bar, after the Home tab (`app/shell.rs`,
 `ui/doc_tabs.rs`). A tool's document (`map`, `variant`, `playlists`,
 `ui`, `hud`) gets its tab when its tool opens it and loses it when the
 tool closes it. A tag of the open map gets a tab from `shell.open` or a
@@ -178,8 +178,8 @@ Each tab has its own undo stack:
 
 | Method | Does |
 |---|---|
-| `shell.tabs` | the tabs in order, the `front` one and the `scope` shown; per tab its `doc` id, `kind`, `title`, the `tool` it shows in, `dirty`, `can_undo`, `can_redo`, and for a tag its `editor`, `id`, `group` and `map` |
-| `shell.scope {scope?}` | the scope the window shows (`project`, `level`, `engine`, `disc` or `package`), its `front` tab, `tool` and `breadcrumb`, and per scope in `scopes` its `id`, `title`, `shortcut`, whether it is `shown`, the `front` tab and `tool` it keeps, and its `tabs`. With `scope`, shows that one first, as its scope bar button and Cmd+1 to Cmd+5 do: the scope brings back the tab it had in front, else its newest tab, else the tool it last showed; no tab closes. An unknown scope is `INVALID_PARAMS` and names the five. `shell.open` and `shell.focus` move the scope to their tab's |
+| `shell.tabs` | the tabs in order (the Home tab is not listed), the `front` one (null when Home is in front, with `home` true) and the `scope` shown; per tab its `doc` id, `kind`, `title`, the `tool` it shows in, `dirty`, `can_undo`, `can_redo`, and for a tag its `editor`, `id`, `group` and `map` |
+| `shell.front {tab?}` | the `front` tab, `home` or a document tab's id, the `home` flag, the `tool` shown, the `scope` (the layout the front tab picks, read only: no call sets it) and every tab's id in `tabs`, `home` first. With `tab`, brings that one forward as a click on it does: `home` shows the levels and the packages and leaves every document open; a document id is `shell.focus`. An unknown tab is `INVALID_PARAMS` and lists the open ones |
 | `shell.state` | each panel the window draws for the scope and tool shown, by its window id (`panel`) and tab `title`, with its `state` before its own content: `ready`, `loading`, `empty`, `error` or `stale`. A state that is not `ready` has its one line in `text`; `loading` adds `fraction` (null when the share done is unknown) and `cancel`, `error` adds `why`, and `action` is the one command the state offers, as `{id, label}`. Read from the document state alone (`App::panel_state`), so it answers the same headless ([studio-redesign.md](studio-redesign.md), "States") |
 | `shell.open {asset?, fields?, tag?, map?, discard?}` | opens a tag of the open map (with `map`, that map opens first; refused over unsaved edits unless `discard`), or brings a map's tab forward; `asset` takes a `tag:`, `voice:`, `item:` or `package:` id. A package opens in the `package` tab. A voice opens on Setup while it has no dataset. A package item opens the editor of what it builds, with `item:` tab IDs for scripts and variants. A local authored tag, WAV or model can open in a source tab before its tag is available in a map. Playlist fragments are refused. `forge:<map>:<file>` opens a Forge map variant. With `fields`, a `tag:` asset opens as fields (the Browser's **Open as fields**): its tab shows the field panel in place of its group's editor, a bitmap's leaving the Textures canvas and a sound's the sound editor, and says `editor: field_panel` and `fields: true` until the tag is opened without `fields` or the tab closes; a scenario and an asset that is no tag are refused. The call answers the `tab`, the `front` and the `log` |
 | `shell.focus {doc}` | brings a tab forward: its document shows in its editor |
@@ -222,11 +222,11 @@ Cmd/Ctrl+K opens the command bar. Cmd/Ctrl+P opens the same bar in destination m
 |---|---|
 | `command.list` | Pass `query`, optional `mode` (`all` or `open`) and `limit` (default 80, max 500). Each row in `entries` has an `id`, `kind`, `label`, preview `detail`, `shortcut`, `enabled` and argument `fields` with name, shape, required flag and example. |
 | `command.run` | Pass the selected `id`, original `query` and `mode`, and the form's typed values in `params`. The reply wraps the target's answer in `result`; validation and unsaved-edit errors propagate. |
-| `shell.panel` | Pass a `panel` id to show its scope and focus its dock tab. Returns `{panel, scope}`. |
+| `shell.panel` | Pass a `panel` id to show its layout and focus its dock tab (`review` and `chat` float: this shows them). Returns `{panel, scope}`. |
 | `shell.menu` | Pass an `item` id to queue a window menu item for the next frame. Returns `{queued}` or `REFUSED` without a window. |
 | `ai.ask` | Receives `{prompt}` from the chat row and returns `NOT_YET` until Studio registers a chat provider. |
 
-For example, `command.list {"query":">shell.scope"}` includes `method:shell.scope`. Call `command.run {"query":">shell.scope","id":"method:shell.scope","params":{"scope":"disc"}}` to switch to Disc.
+For example, `command.list {"query":">shell.front"}` includes `method:shell.front`. Call `command.run {"query":">shell.front","id":"method:shell.front","params":{"tab":"home"}}` to show Home.
 
 `ui.palette {query, run?}` provides indexed access to maps, tags, packages, items, voices, placements and editor commands. It returns `{entries, totals}` with at most 20 `{kind,label,detail}` entries per kind and untruncated totals. Pass a zero-based `run` index to execute an entry and receive `ran`; an invalid index returns `INVALID_PARAMS` and unsaved edits return `UNSAVED`.
 
@@ -392,6 +392,26 @@ Moved to [agent-api-workspace.md](agent-api-workspace.md#pictures-into-a-package
 ### Errors
 
 Moved to [agent-api-workspace.md](agent-api-workspace.md#errors).
+
+## The Content tree
+
+`assets.tree {path?, filter?, depth?}` answers the Content tree's model
+(`crates/apps/studio/src/app/content_tree.rs`): one row per tag path under
+the roots `levels`, `tags`, `rules`, `ui` and `voices`, with the folders as
+the tag paths.
+
+| Param | Meaning |
+|---|---|
+| `path` | a folder such as `tags/objects/weapons`; none is above the roots |
+| `depth` | folder levels below `path` to list, default 1, at most 16 |
+| `filter` | words that must all be in a row's path, group or package; folders above a match stay, counted by matches |
+
+The result is `{path, filter, count, folders, rows, revision}`. A folder is
+`{path, name, count, depth}`. A row, one of those directly in `path`, is
+`{asset, name, group, origin, package, versions}`: `origin` is `disc`,
+`project` (edited by the edit target) or `package` (added or edited by
+`package`), and `versions` is the number of versions across the maps. The
+filtered folders are built once per filter text and listing revision.
 
 ## Content checks
 

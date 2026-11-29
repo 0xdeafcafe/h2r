@@ -17,7 +17,7 @@
 use std::path::PathBuf;
 
 use bitmap_edit::{Adjust, BitmapOp, Channel, LayerId, Rect, Turn};
-use dear_imgui_rs::{Key, MouseButton, TextureId, TreeNodeFlags, Ui};
+use dear_imgui_rs::{Key, MouseButton, TextureId, Ui};
 use dear_imgui_wgpu::ExternalTextureId;
 use map::TagId;
 use tags::PixelFormat;
@@ -662,7 +662,7 @@ pub fn inspector(
         return;
     };
     let editable = head(app, tag, layer).is_some_and(|h| h.locked.is_none() && h.error.is_none());
-    if ui.collapsing_header("Tool##tex-tool", TreeNodeFlags::DEFAULT_OPEN) {
+    if theme::fold(ui, "Tool##tex-tool", true) {
         let t = &mut app.textures;
         ui.slider_f32("Size##tex-size", &mut t.brush.size, 1.0, 256.0);
         ui.slider_f32("Hardness##tex-hardness", &mut t.brush.hardness, 0.0, 1.0);
@@ -702,7 +702,7 @@ pub fn inspector(
             }
         }
     }
-    if ui.collapsing_header("Selection##tex-sel", TreeNodeFlags::DEFAULT_OPEN) {
+    if theme::fold(ui, "Selection##tex-sel", true) {
         match app.textures.selection {
             Some(r) => {
                 ui.text(format!("{} by {} at {}, {}", r.w, r.h, r.x, r.y));
@@ -714,7 +714,7 @@ pub fn inspector(
         }
     }
     let d = ui.begin_disabled_with_cond(!editable);
-    if ui.collapsing_header("Adjust##tex-adjust", TreeNodeFlags::NONE) {
+    if theme::fold(ui, "Adjust##tex-adjust", false) {
         let (rect, channels) = (app.textures.selection, app.textures.channels);
         let mut apply = |op: BitmapOp| {
             actions.push(Action::Bitmap(BitmapAction::Apply { tag, op }));
@@ -795,7 +795,7 @@ pub fn inspector(
         ui.text_disabled("A quarter turn needs a square: the image or the selection.");
     }
     d.end();
-    if ui.collapsing_header("Image##tex-image-info", TreeNodeFlags::DEFAULT_OPEN) {
+    if theme::fold(ui, "Image##tex-image-info", true) {
         if let Some(info) = app
             .textures
             .open
@@ -822,7 +822,7 @@ pub fn inspector(
             "Edits stay in the editor until the map is saved. An added image or sequence moves the whole bitmap tag to the end of the map's metadata when it is saved.",
         );
     }
-    if ui.collapsing_header("PNG##tex-png", TreeNodeFlags::DEFAULT_OPEN) {
+    if theme::fold(ui, "PNG##tex-png", true) {
         let d = ui.begin_disabled_with_cond(!editable);
         if ui.button(format!("{} Import...##tex-import", icon::FOLDER_OPEN))
             && let Some(path) = import_dialog(dialogs)

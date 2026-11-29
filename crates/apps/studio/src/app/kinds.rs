@@ -280,6 +280,107 @@ pub fn kind(group: FourCC) -> &'static KindRow {
         .unwrap_or(&DEFAULT)
 }
 
+/// The extension Guerilla shows for a group (`weapon` for `weap`), when
+/// the table names it.
+pub fn extension_known(group: FourCC) -> Option<&'static str> {
+    Some(match &group.0 {
+        b"adlg" => "ai_dialogue_globals",
+        b"ant!" => "antenna",
+        b"bipd" => "biped",
+        b"bitm" => "bitmap",
+        b"bloc" => "crate",
+        b"bsdt" => "breakable_surface",
+        b"char" => "character",
+        b"clwd" => "cloth",
+        b"coll" => "collision_model",
+        b"colo" => "color_table",
+        b"cont" => "contrail",
+        b"crea" => "creature",
+        b"ctrl" => "device_control",
+        b"deca" => "decal",
+        b"DECR" => "decorator_set",
+        b"devi" => "device",
+        b"effe" => "effect",
+        b"egor" => "screen_effect",
+        b"eqip" => "equipment",
+        b"fog " => "planar_fog",
+        b"foot" => "material_effects",
+        b"fpch" => "patchy_fog",
+        b"garb" => "garbage",
+        b"gldf" => "chocolate_mountain",
+        b"goof" => "multiplayer_variant_settings_interface_definition",
+        b"hlmt" => "model",
+        b"hmt " => "hud_message_text",
+        b"hudg" => "hud_globals",
+        b"item" => "item",
+        b"itmc" => "item_collection",
+        b"jmad" => "model_animation_graph",
+        b"jpt!" => "damage_effect",
+        b"lens" => "lens_flare",
+        b"ligh" => "light",
+        b"lsnd" => "sound_looping",
+        b"ltmp" => "scenario_lightmap",
+        b"mach" => "device_machine",
+        b"matg" => "globals",
+        b"mdlg" => "ai_mission_dialogue",
+        b"mode" => "render_model",
+        b"MGS2" => "light_volume",
+        b"mulg" => "multiplayer_globals",
+        b"nhdt" => "new_hud_definition",
+        b"phmo" => "physics_model",
+        b"phys" => "physics",
+        b"pixl" => "pixel_shader",
+        b"pmov" => "particle_physics",
+        b"pphy" => "point_physics",
+        b"proj" => "projectile",
+        b"prt3" => "particle",
+        b"PRTM" => "particle_model",
+        b"sbsp" => "scenario_structure_bsp",
+        b"scen" => "scenery",
+        b"scnr" => "scenario",
+        b"sfx+" => "sound_effect_collection",
+        b"shad" => "shader",
+        b"sily" => "text_value_pair_definition",
+        b"skin" => "skin",
+        b"sky " => "sky",
+        b"sncl" => "sound_classes",
+        b"snd!" => "sound",
+        b"snde" => "sound_environment",
+        b"snmx" => "sound_mix",
+        b"spas" => "shader_pass",
+        b"spk!" => "sound_dialogue_constants",
+        b"ssce" => "sound_scenery",
+        b"stem" => "shader_template",
+        b"styl" => "style",
+        b"tdtl" => "tag_database",
+        b"trak" => "camera_track",
+        b"udlg" => "dialogue",
+        b"ugh!" => "sound_cache_file_gestalt",
+        b"unic" => "multilingual_unicode_string_list",
+        b"vehc" => "vehicle_collection",
+        b"vehi" => "vehicle",
+        b"vrtx" => "vertex_shader",
+        b"weap" => "weapon",
+        b"weat" => "weather_system",
+        b"wgit" => "user_interface_shared_globals_definition",
+        b"wgtz" => "user_interface_globals_definition",
+        b"wigl" => "user_interface_list_skin_definition",
+        b"<fx>" => "effect_collection",
+        _ => return None,
+    })
+}
+
+/// A group's extension: the table's name, else its four-character code
+/// with trailing spaces dropped.
+pub fn extension(group: FourCC) -> String {
+    extension_known(group).map_or_else(|| group_id(group), str::to_owned)
+}
+
+/// A tag's name as the Content tree writes it: `battle_rifle.weapon`.
+pub fn file_name(stem: &str, group: FourCC) -> String {
+    format!("{stem}.{}", extension(group))
+}
+
 /// A group's four-character code as the API writes it (trailing spaces
 /// dropped).
 pub fn group_id(group: FourCC) -> String {
@@ -368,5 +469,22 @@ mod tests {
         assert_eq!(sky["default"], false);
         let matg = group_json(FourCC(*b"matg"));
         assert_eq!((matg["kind"].clone(), matg["default"].clone()), (json!("Any tag"), json!(true)));
+    }
+
+    #[test]
+    fn every_schema_group_has_an_extension_name() {
+        for g in Registry::builtin().groups.keys() {
+            let name = extension_known(*g).unwrap_or_else(|| panic!("{g}: no extension name"));
+            assert!(
+                !name.is_empty() && name.bytes().all(|b| b.is_ascii_lowercase() || b == b'_'),
+                "{g}: {name:?}"
+            );
+        }
+        let mut names = BTreeSet::new();
+        for g in Registry::builtin().groups.keys() {
+            assert!(names.insert(extension(*g)), "{g}: extension name is shared");
+        }
+        assert_eq!(file_name("battle_rifle", FourCC(*b"weap")), "battle_rifle.weapon");
+        assert_eq!(extension(FourCC(*b"zzzz")), "zzzz");
     }
 }

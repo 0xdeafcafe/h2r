@@ -556,6 +556,24 @@ pub fn section_title(layout: &Layout, section: &str) -> String {
     }
 }
 
+/// A section rule's words, as [`section_title`], but a section named by a
+/// parent group's code (`unit.obje`) reads that group's title (`Object`)
+/// when the definition gives the section none.
+pub fn section_label(doc: &TagDoc, layout: &Layout, section: &str) -> String {
+    if !layout.section_titles.contains_key(section) {
+        let last = section.rsplit('.').next().unwrap_or(section);
+        if let Ok(code) = <[u8; 4]>::try_from(last.as_bytes()) {
+            let group = map::FourCC(code);
+            if let Some(tags::registry::Title::Text(t)) =
+                doc.registry().group(group).and_then(|l| l.title.as_ref())
+            {
+                return t.clone();
+            }
+        }
+    }
+    section_title(layout, section)
+}
+
 /// An element's title: the value of its block's `title=` field, else of
 /// its first named name or tag reference; none when that has no value or
 /// the element has neither (the row shows the index alone).

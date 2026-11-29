@@ -1,5 +1,5 @@
 //! The selected face corners in texture space. One drag is one modeling action.
-use dear_imgui_rs::{TreeNodeFlags, Ui};
+use dear_imgui_rs::Ui;
 use geometry_edit::{
     Target, TargetKind,
     mesh_edit::{MeshOp, Projection},
@@ -61,7 +61,7 @@ impl Panel {
         pictures: &mut MapListUi,
         actions: &mut Vec<Action>,
     ) {
-        if !ui.collapsing_header("UV layout", TreeNodeFlags::NONE) {
+        if !theme::fold(ui, "UV layout", false) {
             return;
         }
         let Some(mesh) = app.modeling.session.mesh(target) else {
