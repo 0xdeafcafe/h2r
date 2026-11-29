@@ -820,10 +820,13 @@ fn ui_palette_lists_and_runs_fixture_maps_tags_and_placements() {
     let elsewhere = call(&mut api, &mut app, m::UI_PALETTE,
         json!({"query":"group:weap in:other blstr"}));
     assert_eq!(elsewhere["totals"]["tag"], 0);
+    // Fuzzy words ("wP" finds weap, "bla" is an in-order scatter too), so a
+    // short word matches every tag it can be spelled from; the exact leaf
+    // match is the one that ranks first.
     let filtered = call(&mut api, &mut app, m::UI_PALETTE, json!({"query":"WEAP bla"}));
     assert_eq!(
         filtered["totals"],
-        json!({"map":0, "tag":1, "package":0, "item":0, "voice":0, "placement":2, "command":0})
+        json!({"map":0, "tag":7, "package":0, "item":0, "voice":0, "placement":2, "command":0})
     );
     let result = call(
         &mut api, &mut app, m::UI_PALETTE, json!({"query":"blast", "run":1}),

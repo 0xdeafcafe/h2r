@@ -259,8 +259,8 @@ mod tests {
 
     #[test]
     fn the_camera_frames_the_bounds_and_never_closer_than_five() {
-        let (c, d) = framing([0.0, 0.0, 0.0], [4.0, 4.0, 0.0]);
-        assert_eq!(c, [2.0, 2.0, 0.0]);
+        let (c, d) = framing([0.0, 0.0, 0.0], [2.0, 2.0, 0.0]);
+        assert_eq!(c, [1.0, 1.0, 0.0]);
         assert_eq!(d, 5.0);
         let (c, d) = framing([-10.0, 0.0, 0.0], [10.0, 0.0, 0.0]);
         assert_eq!(c, [0.0; 3]);

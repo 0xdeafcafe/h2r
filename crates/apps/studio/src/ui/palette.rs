@@ -173,9 +173,7 @@ impl PaletteUi {
         let wide = width >= 540.0;
         let list_width = if wide { width * 0.64 } else { width };
         let mut activated = false;
-        ui.child_window("##palette-results")
-            .size([list_width, height])
-            .build(ui, || {
+        theme::fixed_pane(ui, "##palette-results", [list_width, height], || {
                 if self.entries.is_empty() {
                     ui.text_disabled("No results");
                 }
@@ -204,9 +202,7 @@ impl PaletteUi {
         } else {
             width
         };
-        ui.child_window("##palette-preview")
-            .size([preview_width, preview_height])
-            .build(ui, || {
+        theme::fixed_pane(ui, "##palette-preview", [preview_width, preview_height], || {
                 if let Some(entry) = self.entries.get(self.selected) {
                     ui.text_colored(theme::DIM, field(entry, "kind"));
                     ui.text_wrapped(field(entry, "label"));
@@ -324,9 +320,7 @@ fn draw_fields(
     ui.separator();
     let line = ui.frame_height_with_spacing() + ui.text_line_height_with_spacing();
     let height = (line * fields.len() as f32).min(ui.main_viewport().work_size()[1] * 0.45);
-    ui.child_window("##command-args")
-        .size([width, height])
-        .build(ui, || {
+    theme::fixed_pane(ui, "##command-args", [width, height], || {
             for (i, (field_def, input)) in fields.iter().zip(inputs).enumerate() {
                 let name = field(field_def, "name");
                 let shape = field(field_def, "shape");
