@@ -14,7 +14,7 @@ pub fn players_ready(m: &dyn GuestMemory) -> bool {
     let Ok(Some(players)) = guest_layout::view::players::array(m) else {
         return false;
     };
-    let Ok(listed) = players.live_iter(m, 16) else {
+    let Ok(listed) = players.live_iter(m, ::rules::Limits::RETAIL.players as i32) else {
         return false;
     };
     let mut seated = false;

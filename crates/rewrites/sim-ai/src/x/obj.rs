@@ -40,9 +40,9 @@ pub async fn fbaf40(cx: &mut AiCx<'_>, object: impl Word) -> u32 {
     call(cx, 0xbaf40, &[(Reg::Eax, object.word())], &[]).await.eax
 }
 
-/// `baf80` (`eax` an object): the object's outermost parent.
+/// `baf80` (`ecx` an object): the object's outermost parent.
 pub async fn fbaf80(cx: &mut AiCx<'_>, object: Handle) -> u32 {
-    call(cx, 0xbaf80, &[(Reg::Eax, object.raw())], &[]).await.eax
+    call(cx, 0xbaf80, &[(Reg::Ecx, object.raw())], &[]).await.eax
 }
 
 /// `badc0` (`eax` an object, stack 0 a type mask): whether the object's type is in the mask (`eax`
@@ -96,4 +96,22 @@ pub async fn fdf5f0(cx: &mut AiCx<'_>, object: impl Word) -> ([f32; 3], f32, f32
     call_mem(cx, 0xdf5f0, &[(Reg::Eax, object.word())], &[], &mut mem).await;
     let out = |i: usize| mem[i].expect("the block comes back");
     (out(0).to_floats::<3>(), f32::from_bits(out(1).words[0]), f32::from_bits(out(2).words[0]))
+}
+
+/// `1b9190` (`ecx` an object, `edi` a pointer to a word, written): walks the object's children (the
+/// head at `+0x10`, each next at `+0xc`) for the first biped (kind byte `+0xaa` zero) whose word
+/// `+0x13c` is not none; the word gets its handle, none (all ones) when it finds no such.
+pub async fn f1b9190(cx: &mut AiCx<'_>, object: u32) -> u32 {
+    let mut mem = [Some(Mem::new(Slot::Reg(Reg::Edi), &[u32::MAX]))];
+    call_mem(cx, 0x1b9190, &[(Reg::Ecx, object)], &[], &mut mem).await;
+    mem[0].expect("the word comes back").words[0]
+}
+
+/// `ba1d0` (`eax` an object, `ecx` a pointer to three floats, written, stack 0 a second such pointer,
+/// null here): the object's forward vector, taken from its root object's. The AI's callers pass
+/// no second pointer.
+pub async fn fba1d0(cx: &mut AiCx<'_>, object: impl Word) -> [f32; 3] {
+    let mut mem = [Some(Mem::new(Slot::Reg(Reg::Ecx), &[0; 3])), None];
+    call_mem(cx, 0xba1d0, &[(Reg::Eax, object.word())], &[0], &mut mem).await;
+    mem[0].expect("the block comes back").to_floats::<3>()
 }

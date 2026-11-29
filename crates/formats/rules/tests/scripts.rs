@@ -115,7 +115,8 @@ fn slayer_scores_kills_suicides_and_betrayals() {
     let defaults = ir.default_options();
     let mut vm = Vm::new(ir.clone(), defaults, 7).unwrap();
     vm.begin_tick(1);
-    // A betrayal, a kill, a suicide by the world and by the player.
+    // A betrayal, a kill, a death by the world (retail charges nothing: its
+    // kill callback skips a missing attacker, 0x2bc01a) and a suicide.
     for input in [
         Input::Kill { victim: 1, killer: Some(0) },
         Input::Kill { victim: 2, killer: Some(0) },
@@ -130,10 +131,21 @@ fn slayer_scores_kills_suicides_and_betrayals() {
             &vec![player(0), Arg::Int(-1)],
             &vec![player(0), Arg::Int(1)],
             &vec![player(3), Arg::Int(-1)],
-            &vec![player(3), Arg::Int(-1)],
         ]
     );
     assert_eq!(g.players[&0].score, 0);
+
+    // The death penalty (type-area bit 2) takes a point from any victim,
+    // the world's included.
+    let mut g = FakeGame::with_players(4);
+    let mut vm = Vm::new(ir.clone(), defaults | (1 << 4), 7).unwrap();
+    vm.begin_tick(1);
+    vm.fire(&mut g, Input::Kill { victim: 3, killer: None });
+    vm.fire(&mut g, Input::Kill { victim: 2, killer: Some(0) });
+    assert_eq!(
+        g.calls_to("score"),
+        vec![&vec![player(3), Arg::Int(-1)], &vec![player(0), Arg::Int(1)], &vec![player(2), Arg::Int(-1)]]
+    );
 
     // Kill points 3 (raw 2 in bits 0..3), suicides free (bit 3 clear).
     let mut g = FakeGame::with_players(4);

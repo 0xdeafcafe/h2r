@@ -507,6 +507,15 @@ pub(crate) fn beyond_guest() -> Vec<frame_scene::Light> {
     })
 }
 
+/// The handles of the guest's unshadowed cones the open game view's
+/// renderer shadows ([`crate::native_lights::chosen::guest_casts`]).
+pub(crate) fn guest_casts() -> Vec<u32> {
+    with_step(|step| {
+        let Some((scene, view)) = step.builder.open() else { return Vec::new() };
+        crate::native_lights::chosen::guest_casts(scene, view, step.builder.previous_views())
+    })
+}
+
 /// The game view's key of the guest view being drawn, with a view of
 /// that key in the scene: opened when it has none (a late pass with no
 /// layer 3 before it this frame). `None` when no view opens.
@@ -789,6 +798,12 @@ pub fn seal() {
     let Some((sequence, scene, old, free)) = sealed else {
         return;
     };
+    announce(sequence, scene, old, free);
+}
+
+/// A sealed scene published: counted, told to the observer, and the one it
+/// replaces recycled.
+fn announce(sequence: u64, scene: Arc<FrameScene>, old: Option<Arc<FrameScene>>, free: frame_scene::FreeList) {
     SEALED.fetch_add(1, Ordering::Relaxed);
     let observer = *OBSERVER.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(o) = observer {
@@ -797,6 +812,32 @@ pub fn seal() {
     if let Some(old) = old {
         free.recycle(old);
     }
+}
+
+/// A scene the caller builds from its own state, published as the frame's
+/// in place of the guest-read step: Theater's playback of a film's state
+/// track (docs/game/theater.md). `build` is given the step's builder and
+/// the scene's id (the map epoch and the next frame; it sets the tick) and
+/// returns the sealed scene. Nothing of the guest is read.
+pub fn publish_with(build: impl FnOnce(&mut SceneBuilder, SceneId) -> Option<Arc<FrameScene>>) -> bool {
+    let published = with_step(|step| {
+        step.sequence = step.sequence.wrapping_add(1);
+        let mut id = SceneId { map_epoch: crate::native_map_work::generation(), frame: step.sequence, tick: step.tick.unwrap_or(0) };
+        id.tick = id.tick.wrapping_add(1);
+        step.menu = false;
+        if step.builder.is_building() {
+            UNSEALED.fetch_add(1, Ordering::Relaxed);
+        }
+        let scene = build(&mut step.builder, id)?;
+        step.tick = Some(scene.id.tick);
+        let old = LAST.lock().unwrap_or_else(|e| e.into_inner()).replace(Arc::clone(&scene));
+        Some((step.sequence, scene, old, step.builder.free_list().clone()))
+    });
+    let Some((sequence, scene, old, free)) = published else {
+        return false;
+    };
+    announce(sequence, scene, old, free);
+    true
 }
 
 fn reset_timeline(why: Cut) {

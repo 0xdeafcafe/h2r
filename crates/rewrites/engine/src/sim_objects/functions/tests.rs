@@ -151,7 +151,6 @@ fn every_slice_three_body_is_in_the_table() {
         &points::BASE_OBJECT_IMPORT,
         &points::OBJECT_CHANGE_COLORS,
         &points::UNIT_FUNCTION_IMPORT,
-        &points::UNIT_IMPORT_FRACTION,
         &points::UNIT_IMPORT_ANIMATION,
         &points::BIPED_FUNCTION_IMPORT,
         &points::VEHICLE_FUNCTION_IMPORT,

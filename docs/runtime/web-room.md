@@ -8,6 +8,8 @@ Switch: none. The address takes `?tier=high|medium|low`; a dev server also takes
 |---|---|---|
 | The room | `web/halo2/public/room/room.glb` | A living room by lamplight around a CRT on a walnut bench, with a beige PC on a desk, its light baked into textures |
 | The console | `web/halo2/public/room/xbox.glb` | The Xbox, with the tray, eject button, power button, ring and jewel as nodes of their own |
+| The console's boot animation | `web/halo2/public/room/xbox-boot.mp4` | The owner's recreated boot animation, the 16:9 original letterboxed to the tube's 640 x 480, played once on the tube as the page loads, its own audio with it |
+| The console's sounds | `web/halo2/public/room/sound/` | The owner's recreated sounds: three dashboard ambience beds and the drive's buzz, looped mixed once the console has booted |
 | What the console reflects | `web/halo2/public/room/env.webp` | A panorama of the room from the console's place |
 | The game case's cover | `web/halo2/public/room/cover.webp` | Our drawing of a Halo 2 cover, or the owner's own picture, 540 by 760, for the dashboard's picture orb |
 | The picture | `web/halo2/src/dashboard.ts` | The TV's picture, 640 by 480: the render target, the fades and the picture's light on the room |
@@ -35,6 +37,14 @@ without the room.
 
 The tray rests shut in every phase and comes out only to take a disc or give
 one back ("The pointer").
+
+When the page loads, the console boots on the tube: the set's switch-on
+leads (the warming line and the thump), then the boot animation
+(`xbox-boot.mp4`) plays once with its own sound, `ANIM.after` behind the
+switch-on; when it ends the dashboard takes the picture and the console's
+recorded sound starts ("Sound"). If the file cannot be had in `ANIM.patience`
+the console comes on anyway, and reduced motion skips the animation
+altogether.
 
 `phaseOf` in `roomState.ts` derives the phase from four of `Home.tsx`'s
 signals (started, busy, a disc opened, booting). `Home.tsx` passes it to
@@ -82,11 +92,18 @@ chosen row's words, and with no disc in shows the list that asks for one.
 Moving the pointer hands both back to it. Reduced motion keeps the glow and
 the label, holds the tray shut and sets the disc where it would come to rest.
 
-The camera has three views a shape, in `roomLayout.json`: `views` for a wide
+The camera has four views a shape, in `roomLayout.json`: `views` for a wide
 window and `portrait` for one narrower than 4:5. It travels
 between them in `ATTENTION.travelTime`, sways by `BOB`, and leans toward
-what the pointer is over, pulling focus to it. With reduced motion it cuts
-between views, holds still, and draws only when something changes.
+what the pointer is over, pulling focus to it.
+
+A click on the console leans it in on the fourth, `console` (`viewOf`,
+`restOn`). A click anywhere else stands it back, on the empty room as on a
+thing, and so does a click on the console's body once leaned in (its label
+says "sit back"; the tray and the eject button keep their acts). A disc
+reading or the boot load takes the view back for their own. With reduced
+motion it cuts between views, holds still, and draws only when something
+changes.
 
 ## The room
 
@@ -188,7 +205,8 @@ and the game case are their own meshes and need none.
 `power`, `ring` and `jewel`, at the 2001 console's size, 324 x 100 x 265 mm,
 its base on y = 0 and its front toward +Z. `room.ts` slides `tray` by
 `xbox.trayTravel`, sets the disc on `disc_seat`, and lights `ring` and
-`jewel`.
+`jewel`. A click on any of the console's parts leans the camera in on it
+(the `console` view; "The pointer"), on top of whatever the click does.
 
 | Script | Makes |
 |---|---|
@@ -225,7 +243,14 @@ scales it to cover 540 by 760 and crops it about its middle. That picture is
 baked onto the case and written as `cover.webp`, so the dashboard's orb
 shows it too. `room:cover` runs the whole rebuild with it ("Rebuilding the
 room"). The repository holds no picture for this and downloads none; the
-picture is the owner's to supply and to have the right to publish.
+picture is the owner's to supply and to have the right to publish. The cover
+the site ships is such a picture, the game's box art, and it is what the
+disc's face and the orb carry (THIRD_PARTIES.md).
+
+The game disc's printed face is the same cover: `room.ts` (`coverTheDisc`)
+centre-crops the square of its middle onto the disc's circle and lays it
+over a little of its own light, so it reads in the dim room and leaned in
+close. The drawn print (`discLabel`) shows until it loads.
 
 The framed poster left of the TV takes a picture the same way:
 
@@ -320,6 +345,13 @@ is switched on (`warmUp`), and the glass's reflection of the room.
 `screen.gain` in the layout sets the picture's brightness against the baked
 room.
 
+The console's boot animation plays once through the tube as the page loads:
+`room.ts` swaps the material's `picture` for the video's texture
+(`xbox-boot.mp4`, the 16:9 original letterboxed to the 4:3 picture when it
+was imported) once the set's switch-on has led by `ANIM.after`, lights the
+room with `ANIM.light` while it plays, and gives the tube back to the
+dashboard's render target when it ends ("States").
+
 ## Depth of field
 
 The `high` tier draws the room to a half-float target with a depth texture,
@@ -341,8 +373,9 @@ take over 24 ms, the room first lowers its pixel ratio, then its tier.
 
 ## Sound
 
-`crtAudio.ts` synthesises the set with Web Audio; no sound file is loaded.
-`SOUND` holds the levels: a 60 Hz hum with two harmonics, the 15,734 Hz
+`crtAudio.ts` synthesises the set with Web Audio; the console's own sound
+("The console's mix" below) is the one thing loaded as files. `SOUND` holds
+the levels: a 60 Hz hum with two harmonics, the 15,734 Hz
 line whine, hiss, the thump at switch-on, the tray's motor, and a tick for
 moving and choosing a row.
 
@@ -355,6 +388,25 @@ runs whether the set is on or off:
 | The power supply's fan | noise in a band about 2.6 kHz |
 | The disk's spindle | two faint tones at 5,400 Hz, 2.7 Hz apart, so the whine beats |
 | The disk seeking | every 10 to 40 s, 3 to 9 short clicks of band-passed noise |
+
+### The console's mix
+
+The console's own sound is the owner's recreated recordings (`SOUND.mix`,
+`web/halo2/public/room/sound/`), the one sound the room loads as files: the
+dashboard's three ambience beds, looped and played mixed, and the drive's
+buzz beneath them. Each file's level in `SOUND.mix.files` is set against
+its measured loudness, so the three beds land about equal and the buzz sits
+under. The mix starts when the console has booted, at the boot animation's
+end, and runs from then on, the console never being switched off.
+
+The mix leans in: from `SOUND.mix.rest` up to `SOUND.mix.focus` over about
+half a second while the pointer is on the console (`room.ts` calls `focus`
+from `attend`). The boot animation's own audio joins through the room's
+master (`play`), so the mute button and the tab's pause hold it too.
+
+The switch-on's thump lands as the picture warms and the animation starts;
+a first key or click while the set is still coming on gets it as well
+(`room.ts`, `onGesture`), since nothing plays before that first gesture.
 
 All of the room's sound starts with the visitor's first key or
 click and stops while the tab is hidden. The footer's **TV sound** button mutes all of it and the choice is kept in
@@ -445,26 +497,36 @@ dashboard's picture alone, the pointer resting on each thing in the room
 
 - The room draws state and reports intent. It holds no page state, and no
   action exists only in the room.
-- Dashboard files, fonts and sounds from the console are not used. The
-  dashboard is Seton Kim's designs under his permission, with our drawing
-  as its fallback.
+- Dashboard files and fonts from the console are not used. The dashboard is
+  Seton Kim's designs under his permission, with our drawing as its
+  fallback. The console's own sound and boot animation
+  (`public/room/sound/`, `public/room/xbox-boot.mp4`) are the owner's
+  recreated recordings, supplied the way `--cover`'s picture is: the
+  owner's to supply and to have the right to publish.
 - Seton Kim's screens are used non-commercially, with his credit and link
   in the footer, and come out if he asks ("Credits"). Nothing of anyone
   else's that his mock-ups show is shipped: no portrait, no other game's
   name, no film still, no album or track name.
-- The game case's cover is drawn by this project, or is a picture the owner
-  supplies with `--cover`. The game's box art, and any picture of its
-  characters, is not in the repository, no script fetches one, and none is
-  used in the room or on the dashboard.
-- The footer carries Microsoft's Game Content Usage Rules notice and the
-  credits in `roomCredits.json` ("Credits"). A CC BY model is credited there
-  before it ships.
+- The game case's cover is whatever the owner last built it as with
+  `--cover`: the game's box art at present, shown on the case, the disc's
+  face and the dashboard's orb. No script fetches a picture; it is the
+  owner's to supply and to have the right to publish. What ships is listed
+  in THIRD_PARTIES.md.
+- The footer asks for the visitor's own disc or points to the repository to
+  download h2r; it shows no credits and no notice. `roomCredits.json`
+  remains what the build scripts write a model's credit into, and the record
+  of what the room's files contain.
 - The room pauses while the tab is hidden, and while the report, the scene
   or the lifted game covers it.
 
 ## Credits
 
-`web/halo2/src/roomCredits.json` is the list the footer shows.
+`web/halo2/src/roomCredits.json` is the record of what the room's files
+contain. The footer shows none of it, asking instead for the visitor's own
+disc or pointing at the repository, but the scripts write to it
+(`xbox_import.py` adds a model's credit) and it says what ships. The
+repo-wide list, including the game's media and the recreated console media,
+is [`THIRD_PARTIES.md`](../../THIRD_PARTIES.md).
 
 | What | Whose | Terms |
 |---|---|---|
@@ -481,11 +543,11 @@ why the plates are cleaned ("Seton Kim's screens").
 To honour a request to remove his work:
 
 1. Delete `web/halo2/public/room/seton/`, `web/halo2/src/setonSkin.ts`,
-   `web/halo2/src/setonLoad.ts` and the two `web/halo2/scripts/seton-plates` scripts.
+   `web/halo2/src/setonLoad.ts` and the two `seton-plates` scripts
+   (`web/halo2/scripts/seton-plates.mjs` and `seton-plates.ts`).
 2. In `room.ts`, drop the `loadSeton` import and the third argument to
    `createDashboard`. The TV then shows the dashboard's own drawing.
-3. Take the footer's "Dashboard design by Seton Kim" line out of `Home.tsx`
-   and the Share Tech Mono row out of `roomCredits.json`. His row there
+3. Take the Share Tech Mono row out of `roomCredits.json`. His row there
    stays as long as the fallback drawing follows his designs, unless he asks
    for that to go too.
 4. Run `bun run room` so the stills show the new picture, and deploy.
@@ -497,6 +559,8 @@ To honour a request to remove his work:
 - The frame-time rule and the tier choice on a phone or an integrated GPU.
 - The sound on Safari and on iOS.
 - The PC's sound by ear: its levels are set by arithmetic against the hum's.
+- The console's mix by ear: the beds' levels are set by measured loudness,
+  and the lean from `rest` to `focus` by feel.
 - `xbox_import.py` on the chosen model; it has run only on a stand-in.
 
 ## Related

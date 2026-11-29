@@ -258,12 +258,11 @@ IDs continue through the game's query.
 On a script record the default role gives extra damage. Scripts can
 expose the booleans `role_active_camo`, `role_extra_damage` and
 `role_damage_resistance` as ordinary variant options. Their defaults
-without an option are false, true and false. A physical Juggernaut
-record keeps its edited Juggernaut flags. Its native setter
-(`JUGGERNAUT_ROLE_SET`) also announces a newly crowned player and
-updates the retail teams and role mask. Distributed viewers on the Live
-actor channel receive the membership and trait bits with the selected
-script’s prefix. [Actor replication](ai-networking.md).
+without an option are false, true and false. No engine setter runs: a
+role is the VM's mask alone, and the engine's Juggernaut role setter
+(`JUGGERNAUT_ROLE_SET`) is called by nothing in the host. Distributed
+viewers on the Live actor channel receive the membership and trait bits
+with the selected script’s prefix. [Actor replication](ai-networking.md).
 
 `spawn_areas(team, label, n)` and `spawn_near(team, zone, n)`
 (`rules/world/spawns.rs`) set the team's spawn rule, which the VM keeps
@@ -384,11 +383,9 @@ blocks the game with the reason (`record::take_unplayable`,
 a retail engine's rules, and the lift leaves their bodies out
 (`rules::engine_object::RETAIL_RULE_BODIES`).
 
-`role_traits` gives and takes the Juggernaut role through the engine's
-setter on a Juggernaut record. A player who leaves loses the role bit
-through the engine's own slot `+0x1c` (`0x1921f0`, from
-`ENGINE_PLAYER_LEFT`, which no feature answers). The evidence for the
-role and quit paths is in
+`role_traits` gives and takes the role in the VM's mask alone; no engine
+call is made. A player who leaves loses the role bit in the VM (`on
+quit`). The retail evidence for the role and quit paths is in
 [notes/2026-11-23-round-start-and-player-quit.md](../engine/notes/2026-11-23-round-start-and-player-quit.md)
 and [notes/2026-11-22-script-scoring-and-roles.md](../engine/notes/2026-11-22-script-scoring-and-roles.md).
 `PLAYER_KILLED`'s kill feed, medals and statistics run on every index.
@@ -427,7 +424,7 @@ Live client and on System Link, a Live variant's script fetched by its
 full hash and run, each fetch failure refused by name, the carrier's
 scoring answered only once a running script's authority is known (and
 never on a guest or for a refused script), `role_traits` making the
-trait-query answer for the current holder and the native role setter's call on Juggernaut, `reset_objective` making the shared objective return to the
+trait-query answer for the current holder, `reset_objective` making the shared objective return to the
 place its spawn kept and refusing an objective it did not make,
 `spawn_objective` making, placing, registering and enrolling an
 objective (and refused when the registry does not take it), `delete`

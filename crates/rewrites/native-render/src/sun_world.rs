@@ -1,0 +1,698 @@
+//! The live sun on the world (docs/graphics/dynamic-lighting.md, "The
+//! frame"): the cascades the layer-3 passes read, and the block that tells
+//! a pass where a fragment is.
+//!
+//! The Lighting row's Dynamic value takes the sun out of the baked
+//! lightmap. The offline split ([`crate::lighting`], `h2 lighting split`)
+//! gives two pages per lightmap page: the indirect `I` and the unshadowed
+//! direct `D`. The world's layer-3 programs are translated with
+//! `shaders::psh::PixelOptions::sun_stage`, which fetches `I + D * S`,
+//! `S` the lit fraction this module's cascades give at the fragment.
+//!
+//! | Piece | Where |
+//! |---|---|
+//! | Cascade fit: three spheres over the view's frustum slices, snapped to their texel grids | [`fit`] |
+//! | The block the programs read (fragment to world, splits, rows) | [`SunBlock`] |
+//! | The depth array, the comparison sampler, the block's buffer | [`SunShared`] |
+//! | The depth pass: the static world, then the scene's casters | [`SunDepth`] |
+//!
+//! The block is rebuilt for each view from that view's own constants
+//! ([`SunBlock::new`]), so the reconstruction agrees with whatever the
+//! vertex programs computed. Everything is a pure function of the camera
+//! and the view: at `alpha = 1` of the display-rate blend the frame is the
+//! 30 fps frame of that tick.
+
+use std::ops::Range;
+use std::sync::Arc;
+
+use bytemuck::{Pod, Zeroable};
+
+use crate::camera::RenderCamera;
+use crate::program::ViewInputs;
+use crate::sun_tiles_gpu::SunMesh;
+use crate::world::WorldVertex;
+
+/// The cascades of the shader's lookup.
+pub const CASCADES: usize = shaders::psh::SUN_CASCADES;
+/// Each cascade's edge in texels.
+pub const EDGE: u32 = 2048;
+/// The cascades' texel format.
+pub const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
+/// How far from the eye the sun's shadow reaches, in world units.
+pub const DISTANCE: f32 = 150.0;
+/// The weight of the logarithmic split in the practical split scheme.
+const SPLIT_LAMBDA: f32 = 0.7;
+/// The caster side of a cascade's depth, in world units, when the world's
+/// own extent is unknown.
+pub const DEFAULT_REACH: f32 = 400.0;
+
+/// One cascade: the world to its (x, y, depth, 1) rows and what the
+/// lookup needs of it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Cascade {
+    /// Rows, x and y in `[-1, 1]` and depth in `[0, 1]` over the cascade.
+    pub rows: [[f32; 4]; 4],
+    /// World size of one texel.
+    pub texel: f32,
+    /// One texel as depth.
+    pub bias: f32,
+    /// The view depth, in world units, at which the cascade ends.
+    pub end: f32,
+}
+
+/// Where the cascades end along the view depth: the practical split of
+/// `near` to the shorter of `far` and [`DISTANCE`] past it.
+pub fn split_ends(near: f32, far: f32) -> [f32; CASCADES] {
+    let far = far.min(near + DISTANCE).max(near * 1.01);
+    std::array::from_fn(|k| {
+        let t = (k + 1) as f32 / CASCADES as f32;
+        let log = near * (far / near).powf(t);
+        let linear = near + (far - near) * t;
+        SPLIT_LAMBDA * log + (1.0 - SPLIT_LAMBDA) * linear
+    })
+}
+
+fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+}
+
+fn unit(a: [f32; 3]) -> Option<[f32; 3]> {
+    let l = dot(a, a).sqrt();
+    (l.is_finite() && l > 1e-6).then(|| [a[0] / l, a[1] / l, a[2] / l])
+}
+
+/// The four corners of the view's frustum at view depth `d`.
+fn corners(camera: &RenderCamera, d: f32) -> [[f32; 3]; 4] {
+    let (p, v) = (camera.projection(), camera.view());
+    let (xs, ys, dx, dy) = (p[0][0], p[1][1], p[2][0], p[2][1]);
+    let right = [v[0][0], v[1][0], v[2][0]];
+    let up = [v[0][1], v[1][1], v[2][1]];
+    let forward = [-v[0][2], -v[1][2], -v[2][2]];
+    let at = |nx: f32, ny: f32| {
+        let (x, y) = (d * (nx + dx) / xs, d * (ny + dy) / ys);
+        std::array::from_fn(|i| camera.position[i] + right[i] * x + up[i] * y + forward[i] * d)
+    };
+    [at(-1.0, -1.0), at(1.0, -1.0), at(1.0, 1.0), at(-1.0, 1.0)]
+}
+
+/// The light's axes: `u` and `v` across the map, `w` away from the sun.
+fn light_axes(to_sun: [f32; 3]) -> ([f32; 3], [f32; 3], [f32; 3]) {
+    let w = unit([-to_sun[0], -to_sun[1], -to_sun[2]]).unwrap_or([0.0, 0.0, -1.0]);
+    let reference = if w[2].abs() < 0.9 { [0.0, 0.0, 1.0] } else { [1.0, 0.0, 0.0] };
+    let u = unit(cross(reference, w)).unwrap_or([1.0, 0.0, 0.0]);
+    (u, cross(w, u), w)
+}
+
+/// The cascades over `camera`'s frustum for a sun towards `to_sun`. Each is
+/// the bounding sphere of its slice (so the fit does not change as the
+/// camera turns), its centre snapped to the texel grid across the map (so
+/// edges do not crawl as the camera moves). `reach` is how far towards the
+/// sun a caster can be and still shadow the slice.
+pub fn fit(camera: &RenderCamera, to_sun: [f32; 3], reach: f32) -> [Cascade; CASCADES] {
+    let (u, v, w) = light_axes(to_sun);
+    let ends = split_ends(camera.near, camera.far);
+    std::array::from_fn(|k| {
+        let near = if k == 0 { camera.near } else { ends[k - 1] };
+        let pts: Vec<[f32; 3]> = corners(camera, near).into_iter().chain(corners(camera, ends[k])).collect();
+        let n = pts.len() as f32;
+        let centre = std::array::from_fn(|i| pts.iter().map(|p| p[i]).sum::<f32>() / n);
+        let radius = pts
+            .iter()
+            .map(|p| dot(std::array::from_fn(|i| p[i] - centre[i]), std::array::from_fn(|i| p[i] - centre[i])).sqrt())
+            .fold(0.0, f32::max);
+        // Steps of a sixteenth of a unit: a sphere that grows a little
+        // does not move every texel.
+        let radius = ((radius * 16.0).ceil() / 16.0).max(0.5);
+        let texel = 2.0 * radius / EDGE as f32;
+        let snap = |a: [f32; 3]| (dot(a, centre) / texel).round() * texel;
+        let (cu, cv) = (snap(u), snap(v));
+        let depth = reach + radius;
+        let row = |a: [f32; 3], scale: f32, offset: f32| [a[0] * scale, a[1] * scale, a[2] * scale, offset];
+        Cascade {
+            rows: [
+                row(u, 1.0 / radius, -cu / radius),
+                row(v, 1.0 / radius, -cv / radius),
+                row(w, 1.0 / depth, (reach - dot(w, centre)) / depth),
+                [0.0, 0.0, 0.0, 1.0],
+            ],
+            texel,
+            bias: texel / depth,
+            end: ends[k],
+        }
+    })
+}
+
+/// The block the programs read (`shaders::psh::SUN_WGSL`, `XpsSun`).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
+pub struct SunBlock {
+    /// Rows of the inverse of the 3 by 3 part of the view's clip x, y and w.
+    pub inverse: [[f32; 4]; 3],
+    /// Their translation terms, and 1 in `w` when the sun term is live.
+    pub offset: [f32; 4],
+    /// Clip x, y over w from the host's pixels: `position.xy * pix.xy + pix.zw`.
+    pub pixel: [f32; 4],
+    /// The clip w (the W-buffer's scale) at which each cascade ends.
+    pub split: [f32; 4],
+    /// The unit vector towards the sun.
+    pub light: [f32; 4],
+    /// Per cascade: the texel's world size, and its depth bias.
+    pub info: [[f32; 4]; CASCADES],
+    /// Per cascade, its four rows.
+    pub cascade: [[f32; 4]; 4 * CASCADES],
+}
+
+/// The inverse of a 3 by 3 matrix by rows, `None` when it has none.
+fn invert3(m: [[f32; 3]; 3]) -> Option<[[f32; 3]; 3]> {
+    let c = [cross(m[1], m[2]), cross(m[2], m[0]), cross(m[0], m[1])];
+    let det = dot(m[0], c[0]);
+    if !det.is_finite() || det.abs() < 1e-30 {
+        return None;
+    }
+    // The inverse's columns are the cofactor rows over the determinant.
+    Some(std::array::from_fn(|r| std::array::from_fn(|k| c[k][r] / det)))
+}
+
+impl SunBlock {
+    /// The block for `view` (the constants its vertex programs read and the
+    /// target it draws), `camera` the lens the cascades were fitted to
+    /// ([`fit`]) and the sun towards `to_sun`. `None` when the view's clip
+    /// rows cannot be inverted: the sun is then not drawn for it.
+    pub fn new(view: &ViewInputs, camera: &RenderCamera, cascades: &[Cascade; CASCADES], to_sun: [f32; 3]) -> Option<Self> {
+        let c = &view.constants;
+        let (r0, r1, r3) = (c[0], c[1], c[3]);
+        let inv = invert3([[r0[0], r0[1], r0[2]], [r1[0], r1[1], r1[2]], [r3[0], r3[1], r3[2]]])?;
+        let ([sx, sy, ..], [cx, cy, ..]) = (c[10], c[11]);
+        if sx == 0.0 || sy == 0.0 || view.guest_size.0 == 0 || view.guest_size.1 == 0 {
+            return None;
+        }
+        // Host pixels to guest pixels, then the viewport's map back to clip.
+        let scale = [view.size.0 as f32 / view.guest_size.0 as f32, view.size.1 as f32 / view.guest_size.1 as f32];
+        let to_w = view.z_scale / camera.far;
+        let mut b = Self {
+            inverse: inv.map(|r| [r[0], r[1], r[2], 0.0]),
+            offset: [r0[3], r1[3], r3[3], 1.0],
+            pixel: [1.0 / (scale[0] * sx), 1.0 / (scale[1] * sy), -cx / sx, -cy / sy],
+            split: [cascades[0].end * to_w, cascades[1].end * to_w, cascades[2].end * to_w, 0.0],
+            light: [to_sun[0], to_sun[1], to_sun[2], 0.0],
+            ..Default::default()
+        };
+        for (k, cascade) in cascades.iter().enumerate() {
+            b.info[k] = [cascade.texel, cascade.bias, 0.0, 0.0];
+            b.cascade[4 * k..4 * k + 4].copy_from_slice(&cascade.rows);
+        }
+        Some(b)
+    }
+
+    /// The block with the sun term off: a view drawn without it.
+    pub fn off() -> Self {
+        Self::default()
+    }
+
+    /// The world position of the fragment at host pixel `pixel` whose
+    /// clip w is `w` (the shader's `xps_sun_world`).
+    pub fn world(&self, pixel: [f32; 2], w: f32) -> [f32; 3] {
+        let ndc = [pixel[0] * self.pixel[0] + self.pixel[2], pixel[1] * self.pixel[1] + self.pixel[3]];
+        let r = [ndc[0] * w - self.offset[0], ndc[1] * w - self.offset[1], w - self.offset[2]];
+        std::array::from_fn(|i| dot([self.inverse[i][0], self.inverse[i][1], self.inverse[i][2]], r))
+    }
+}
+
+/// The depth array, the comparison sampler and the block's buffer, shared by
+/// every program the sun draws through.
+#[derive(Clone)]
+pub struct SunShared {
+    /// The block ([`SunBlock`]); written ahead of each view's passes.
+    pub block: wgpu::Buffer,
+    /// The cascades as a depth array, for the programs.
+    pub map: wgpu::TextureView,
+    layers: Arc<Vec<wgpu::TextureView>>,
+    /// Compares a depth with a cascade's, `LessEqual`, linear (2 by 2).
+    pub compare: wgpu::Sampler,
+    /// A black page: the direct page of a batch the sun does not light,
+    /// and of every batch while the row is not Dynamic.
+    pub black: wgpu::TextureView,
+}
+
+impl SunShared {
+    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Self {
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("sun cascades"),
+            size: wgpu::Extent3d { width: EDGE, height: EDGE, depth_or_array_layers: CASCADES as u32 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: FORMAT,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
+        let map = texture.create_view(&wgpu::TextureViewDescriptor {
+            label: Some("sun cascades"),
+            dimension: Some(wgpu::TextureViewDimension::D2Array),
+            ..Default::default()
+        });
+        let layers = (0..CASCADES as u32)
+            .map(|k| {
+                texture.create_view(&wgpu::TextureViewDescriptor {
+                    label: Some("sun cascade"),
+                    dimension: Some(wgpu::TextureViewDimension::D2),
+                    base_array_layer: k,
+                    array_layer_count: Some(1),
+                    ..Default::default()
+                })
+            })
+            .collect();
+        let block = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("sun block"),
+            size: std::mem::size_of::<SunBlock>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC,
+            mapped_at_creation: false,
+        });
+        queue.write_buffer(&block, 0, bytemuck::bytes_of(&SunBlock::off()));
+        let compare = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("sun compare"),
+            address_mode_u: wgpu::AddressMode::ClampToEdge,
+            address_mode_v: wgpu::AddressMode::ClampToEdge,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            compare: Some(wgpu::CompareFunction::LessEqual),
+            ..Default::default()
+        });
+        let black = crate::gpu::texture(
+            device,
+            queue,
+            &crate::gpu::Image::from_levels(vec![(1, 1, vec![0; 4])]).expect("one black texel"),
+            "sun black page",
+        );
+        Self { block, map, layers: Arc::new(layers), compare, black }
+    }
+
+    /// The layout entries a program with a sun stage adds to its texture
+    /// group ([`shaders::psh::SUN_BINDINGS`], from the second: the first is
+    /// the direct page, whose type is the page's).
+    pub fn layout_entries() -> [wgpu::BindGroupLayoutEntry; 4] {
+        let [d, block, map, compare] = shaders::psh::SUN_BINDINGS;
+        [
+            wgpu::BindGroupLayoutEntry {
+                binding: d,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: block,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: std::num::NonZeroU64::new(std::mem::size_of::<SunBlock>() as u64),
+                },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: map,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Depth,
+                    view_dimension: wgpu::TextureViewDimension::D2Array,
+                    multisampled: false,
+                },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: compare,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Comparison),
+                count: None,
+            },
+        ]
+    }
+
+    /// The bind group entries for a texture group: `direct` the direct
+    /// page the batch's lightmap pairs with (`None`: [`Self::black`]).
+    pub fn entries<'a>(&'a self, direct: Option<&'a wgpu::TextureView>) -> [wgpu::BindGroupEntry<'a>; 4] {
+        let [d, block, map, compare] = shaders::psh::SUN_BINDINGS;
+        [
+            wgpu::BindGroupEntry { binding: d, resource: wgpu::BindingResource::TextureView(direct.unwrap_or(&self.black)) },
+            wgpu::BindGroupEntry { binding: block, resource: self.block.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: map, resource: wgpu::BindingResource::TextureView(&self.map) },
+            wgpu::BindGroupEntry { binding: compare, resource: wgpu::BindingResource::Sampler(&self.compare) },
+        ]
+    }
+}
+
+/// Each device's [`SunShared`], made when a world with a sun bake loads
+/// and read where a sun program's texture groups are made.
+static SHARED: std::sync::Mutex<Vec<(wgpu::Device, SunShared)>> = std::sync::Mutex::new(Vec::new());
+
+/// `device`'s sun resources, made at the first call.
+pub fn shared(device: &wgpu::Device, queue: &wgpu::Queue) -> SunShared {
+    let mut all = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((_, s)) = all.iter().find(|(d, _)| d == device) {
+        return s.clone();
+    }
+    let made = SunShared::new(device, queue);
+    all.push((device.clone(), made.clone()));
+    made
+}
+
+/// `device`'s sun resources, when [`shared`] made them.
+pub fn registered(device: &wgpu::Device) -> Option<SunShared> {
+    let all = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    all.iter().find(|(d, _)| d == device).map(|(_, s)| s.clone())
+}
+
+const DEPTH_WGSL: &str = r#"
+struct Rows { m: array<vec4f, 4> };
+@group(0) @binding(0) var<uniform> rows: Rows;
+
+@vertex
+fn vs_main(@location(0) p: vec3f) -> @builtin(position) vec4f {
+    let q = vec4f(p, 1.0);
+    return vec4f(dot(rows.m[0], q), dot(rows.m[1], q), dot(rows.m[2], q), 1.0);
+}
+"#;
+
+/// The cascades' depth pass: one pipeline over the world's vertices, one
+/// over a caster's mesh (positions and normals, [`SunMesh`]).
+pub struct SunDepth {
+    world: wgpu::RenderPipeline,
+    mesh: wgpu::RenderPipeline,
+    rows: Vec<wgpu::Buffer>,
+    groups: Vec<wgpu::BindGroup>,
+}
+
+impl SunDepth {
+    pub fn new(device: &wgpu::Device) -> Self {
+        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("sun cascade depth"),
+            source: wgpu::ShaderSource::Wgsl(DEPTH_WGSL.into()),
+        });
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("sun cascade rows"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::VERTEX,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: std::num::NonZeroU64::new(64),
+                },
+                count: None,
+            }],
+        });
+        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("sun cascade depth"),
+            bind_group_layouts: &[Some(&layout)],
+            immediate_size: 0,
+        });
+        let pipeline = |label, stride: u64| {
+            let attributes = [wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x3, offset: 0, shader_location: 0 }];
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(label),
+                layout: Some(&pipeline_layout),
+                vertex: wgpu::VertexState {
+                    module: &module,
+                    entry_point: Some("vs_main"),
+                    compilation_options: Default::default(),
+                    buffers: &[Some(wgpu::VertexBufferLayout {
+                        array_stride: stride,
+                        step_mode: wgpu::VertexStepMode::Vertex,
+                        attributes: &attributes,
+                    })],
+                },
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: FORMAT,
+                    depth_write_enabled: Some(true),
+                    depth_compare: Some(wgpu::CompareFunction::Less),
+                    stencil: wgpu::StencilState::default(),
+                    // The slope term keeps a surface from shadowing itself
+                    // at a grazing angle; the lookup's normal offset does
+                    // the rest.
+                    bias: wgpu::DepthBiasState { constant: 2, slope_scale: 2.0, clamp: 0.0 },
+                }),
+                multisample: wgpu::MultisampleState::default(),
+                fragment: None,
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        let world = pipeline("sun cascade world", std::mem::size_of::<WorldVertex>() as u64);
+        let mesh = pipeline("sun cascade caster", 24);
+        let rows: Vec<wgpu::Buffer> = (0..CASCADES)
+            .map(|_| {
+                device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("sun cascade rows"),
+                    size: 64,
+                    usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC,
+                    mapped_at_creation: false,
+                })
+            })
+            .collect();
+        let groups = rows
+            .iter()
+            .map(|buffer| {
+                device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("sun cascade rows"),
+                    layout: &layout,
+                    entries: &[wgpu::BindGroupEntry { binding: 0, resource: buffer.as_entire_binding() }],
+                })
+            })
+            .collect();
+        Self { world, mesh, rows, groups }
+    }
+
+    /// The writes that put `cascades`' rows where the pass reads them, to
+    /// run ahead of it in the same submission.
+    pub fn writes(&self, cascades: &[Cascade; CASCADES]) -> Vec<(wgpu::Buffer, u64, Vec<u8>)> {
+        self.rows
+            .iter()
+            .zip(cascades)
+            .map(|(buffer, c)| (buffer.clone(), 0, bytemuck::bytes_of(&c.rows).to_vec()))
+            .collect()
+    }
+
+    /// Draws every cascade: the world's `ranges` of `indices`, then each of
+    /// `casters`. The depth array is cleared first.
+    pub fn record(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        shared: &SunShared,
+        world: &SunGeometry,
+        casters: &[SunMesh],
+    ) {
+        for (k, layer) in shared.layers.iter().enumerate() {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("sun cascade"),
+                color_attachments: &[],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: layer,
+                    depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }),
+                    stencil_ops: None,
+                }),
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_bind_group(0, &self.groups[k], &[]);
+            if !world.ranges.is_empty() {
+                pass.set_pipeline(&self.world);
+                pass.set_vertex_buffer(0, world.vertices.slice(..));
+                pass.set_index_buffer(world.indices.slice(..), wgpu::IndexFormat::Uint32);
+                for range in world.ranges.iter() {
+                    // Indices are absolute: the vertex offset is zero.
+                    pass.draw_indexed(range.clone(), 0, 0..1);
+                }
+            }
+            if !casters.is_empty() {
+                pass.set_pipeline(&self.mesh);
+                for mesh in casters {
+                    pass.set_vertex_buffer(0, mesh.vertices.slice(..));
+                    pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+                    pass.draw_indexed(0..mesh.count, 0, 0..1);
+                }
+            }
+        }
+    }
+}
+
+/// The scene's casters as the cascades draw them: each object of `casters`
+/// (a view's `FrameScene::nearby_casters`) above retail's draw threshold,
+/// skinned by the nodes the scene holds (at the display rate these are the
+/// blended rows, so a shadow moves with the object it falls from), in
+/// world space. An object whose model has not loaded for map `map_epoch`,
+/// whose nodes are not finite or that has no triangle is left out, as the
+/// object shadows' casters are ([`crate::sun_casters::gather`]).
+pub fn caster_meshes<'a>(
+    device: &wgpu::Device,
+    map_epoch: u64,
+    casters: impl IntoIterator<Item = &'a frame_scene::NearbyCaster>,
+) -> Vec<SunMesh> {
+    use crate::sun_casters::CasterModels;
+    let Some(models) = crate::sun_casters::models_for(map_epoch) else {
+        return Vec::new();
+    };
+    casters
+        .into_iter()
+        .filter(|c| c.strength > crate::sun_casters::DRAW_THRESHOLD)
+        .filter(|c| !c.nodes.is_empty() && c.nodes.iter().all(frame_scene::NodeMatrix::is_finite))
+        .filter_map(|c| {
+            let mesh = crate::sun_casters::skin(models.model(c.definition)?, &c.nodes);
+            SunMesh::new(device, &mesh.positions, &mesh.normals, &mesh.indices).ok()
+        })
+        .collect()
+}
+
+/// The static world as the depth pass draws it: the placed vertices, the
+/// indices and the index ranges of every opaque part, adjacent parts
+/// joined ([`coalesce`]).
+#[derive(Clone)]
+pub struct SunGeometry {
+    pub vertices: wgpu::Buffer,
+    pub indices: wgpu::Buffer,
+    pub ranges: Arc<Vec<Range<u32>>>,
+}
+
+/// `parts` (first index, count) as the fewest ranges that draw the same
+/// indices: sorted, empty parts dropped, touching ones joined.
+pub fn coalesce(parts: impl IntoIterator<Item = (u32, u32)>) -> Vec<Range<u32>> {
+    let mut all: Vec<Range<u32>> = parts
+        .into_iter()
+        .filter(|&(_, n)| n > 0)
+        .map(|(first, n)| first..first + n)
+        .collect();
+    all.sort_by_key(|r| (r.start, r.end));
+    let mut out: Vec<Range<u32>> = Vec::with_capacity(all.len());
+    for r in all {
+        match out.last_mut() {
+            Some(last) if r.start <= last.end => last.end = last.end.max(r.end),
+            _ => out.push(r),
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn camera() -> RenderCamera {
+        RenderCamera {
+            position: [3.0, -7.0, 2.0],
+            forward: [0.6, 0.8, -0.1],
+            up: [0.0, 0.0, 1.0],
+            fov: 1.1,
+            projection_xy: None,
+            viewport: [0, 0, 480, 640],
+            near: 0.2,
+            far: 500.0,
+        }
+    }
+
+    const SUN: [f32; 3] = [0.3, -0.2, 0.93];
+
+    #[test]
+    fn the_splits_rise_and_stop_at_the_shadow_distance() {
+        let e = split_ends(0.2, 500.0);
+        assert!(0.2 < e[0] && e[0] < e[1] && e[1] < e[2]);
+        assert!((e[2] - (0.2 + DISTANCE)).abs() < 1.0, "{e:?}");
+        let near = split_ends(0.2, 40.0);
+        assert!((near[2] - 40.0).abs() < 1e-3, "{near:?}");
+    }
+
+    #[test]
+    fn each_cascade_holds_its_slice_in_its_texture_and_depth_range() {
+        let cam = camera();
+        let cascades = fit(&cam, SUN, 300.0);
+        for (k, c) in cascades.iter().enumerate() {
+            let near = if k == 0 { cam.near } else { cascades[k - 1].end };
+            for d in [near, c.end] {
+                for p in corners(&cam, d) {
+                    let at = |row: [f32; 4]| row[0] * p[0] + row[1] * p[1] + row[2] * p[2] + row[3];
+                    let (x, y, z) = (at(c.rows[0]), at(c.rows[1]), at(c.rows[2]));
+                    assert!(x.abs() <= 1.0 + 1e-4 && y.abs() <= 1.0 + 1e-4, "cascade {k} depth {d}: {x} {y}");
+                    assert!((0.0..=1.0).contains(&z), "cascade {k}: depth {z}");
+                }
+            }
+            assert!(c.texel > 0.0 && c.bias > 0.0);
+        }
+    }
+
+    #[test]
+    fn a_caster_towards_the_sun_is_in_front_of_the_receiver_in_depth() {
+        let cam = camera();
+        let c = fit(&cam, SUN, 300.0)[0];
+        let receiver = [3.5, -6.0, 2.0];
+        let caster = [receiver[0] + SUN[0] * 40.0, receiver[1] + SUN[1] * 40.0, receiver[2] + SUN[2] * 40.0];
+        let z = |p: [f32; 3]| c.rows[2][0] * p[0] + c.rows[2][1] * p[1] + c.rows[2][2] * p[2] + c.rows[2][3];
+        assert!(z(caster) < z(receiver), "a point nearer the sun has the smaller depth");
+        assert!(z(caster) > 0.0, "and is inside the cascade's reach");
+    }
+
+    #[test]
+    fn a_camera_that_moves_less_than_a_texel_keeps_the_cascade_still() {
+        let mut cam = camera();
+        let a = fit(&cam, SUN, 300.0)[1];
+        let (u, ..) = light_axes(SUN);
+        // A thousandth of a texel along the map's axis.
+        let step = a.texel * 0.001;
+        for i in 0..3 {
+            cam.position[i] += u[i] * step;
+        }
+        let b = fit(&cam, SUN, 300.0)[1];
+        assert_eq!(a.rows[0][3], b.rows[0][3], "the snapped centre holds");
+        assert_eq!(a.rows[0][0], b.rows[0][0]);
+    }
+
+    #[test]
+    fn the_programs_rebuild_a_world_point_from_its_pixel_and_depth() {
+        let cam = camera();
+        for size in [(640u32, 480u32), (1280, 960)] {
+            let view = ViewInputs::from_camera(&cam, (640, 480));
+            let view = ViewInputs { size, ..view };
+            let block = SunBlock::new(&view, &cam, &fit(&cam, SUN, 300.0), SUN).unwrap();
+            for p in [[8.0f32, -2.0, 1.0], [5.0, -1.5, 3.0], [20.0, 10.0, -4.0]] {
+                let c = &view.constants;
+                let at = |r: [f32; 4]| r[0] * p[0] + r[1] * p[1] + r[2] * p[2] + r[3];
+                let (cx, cy, cw) = (at(c[0]), at(c[1]), at(c[3]));
+                assert!(cw > 0.0);
+                let guest = [cx / cw * c[10][0] + c[11][0], cy / cw * c[10][1] + c[11][1]];
+                let host = [guest[0] * size.0 as f32 / 640.0, guest[1] * size.1 as f32 / 480.0];
+                let q = block.world(host, cw);
+                for i in 0..3 {
+                    assert!((q[i] - p[i]).abs() < 1e-2, "{size:?} {p:?} came back as {q:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_singular_view_draws_no_sun() {
+        let cam = camera();
+        let mut view = ViewInputs::from_camera(&cam, (640, 480));
+        view.constants[0] = [0.0; 4];
+        assert!(SunBlock::new(&view, &cam, &fit(&cam, SUN, 300.0), SUN).is_none());
+    }
+
+    #[test]
+    fn the_block_is_the_size_the_shader_declares() {
+        // inv 3, off, pix, split, light, info 3, cascade 12 vectors.
+        assert_eq!(std::mem::size_of::<SunBlock>(), 16 * (3 + 4 + 3 + 12));
+    }
+
+    #[test]
+    fn touching_parts_make_one_range() {
+        assert_eq!(coalesce([(10, 5), (0, 3), (15, 5), (3, 2), (40, 0), (30, 3)]), vec![0..5, 10..20, 30..33]);
+        assert_eq!(coalesce([(4, 4), (6, 4)]), vec![4..10]);
+        assert!(coalesce([(0, 0)]).is_empty());
+    }
+}

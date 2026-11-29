@@ -7,6 +7,12 @@ guest_layout::record! {
         actor @ 0x4: u32,
         /// The prop the reference is to (`1c9a00`).
         prop @ 0x8: u32,
+        /// A float the reference's owner clears when it lets go (`25c820`).
+        o10 @ 0x10: f32,
+        /// A word `25c230` sets to the larger of the prop's `+0xc` and the given level.
+        o1a @ 0x1a: i16,
+        /// A word `25cca0` tests for 3.
+        o1c @ 0x1c: i16,
         /// The object of the prop (`1c9a00`).
         object @ 0x20: u32,
         /// The track the reference holds, none when it has none (`1e1a00`).
@@ -17,6 +23,10 @@ guest_layout::record! {
         o18 @ 0x18: i16,
         /// A kind of the reference (`295bd0`: 1 and 2 count the same).
         o24 @ 0x24: i16,
+        /// A byte `264330` tests: above zero, a reference past state 2 takes the observation.
+        o26 @ 0x26: u8,
+        /// A byte `264940` compares with 3.
+        o27 @ 0x27: u8,
         /// A time the reference has run (`295bd0`).
         o28 @ 0x28: f32,
     }

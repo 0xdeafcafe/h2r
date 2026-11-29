@@ -172,14 +172,192 @@ pub struct TickInput {
     /// slots in slot order ([`TickInput::sticks`]). `None` while a gate is
     /// closed (no game engine, the game not running, or a mode other than 1).
     pub random: Option<Vec<(f32, f32)>>,
+    /// `R+0`: the update's number (the game's update counter when the
+    /// record was built); the close sets the counter to it plus one.
+    pub update: u32,
+    /// What the apply `0x683a0` reads of the record
+    /// (`sim_players::apply::apply_input`).
+    pub apply: ApplyInput,
 }
 
 /// Bytes of one record entry.
 pub const ENTRY_BYTES: usize = 0x5c;
 /// Entries in the record, one per player slot.
 pub const ENTRIES: usize = 16;
+/// Bytes of one unit control packet (`R+0x610 + 0x7c * i`).
+pub const CONTROL_BYTES: usize = 0x7c;
+/// Bytes of one queued event (`R+0xe3c + 0xc8 * i`).
+pub const EVENT_BYTES: usize = 0xc8;
+/// Events a record holds: the room between `R+0xe3c` and the save flag at `R+0x403c`.
+pub const EVENTS: usize = 64;
+/// Bytes of a player-set change's data (`R+0xdd8`, `0x18` words).
+pub const PROFILE_BYTES: usize = 0x60;
+
+/// A player-set change the update carries (`R+0xdd0` flag, `R+0xdd4` id,
+/// `R+0xdd8` data), applied by `0x14c630`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SetChange {
+    pub id: u32,
+    pub data: [u8; PROFILE_BYTES],
+}
+
+/// The apply's part of the tick input: the unit controls, the player-set
+/// change, the queued events and the save flag. Retail's record keeps them
+/// at `R+0x5cc`, `R+0xdd0`, `R+0xe38` and `R+0x403c`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ApplyInput {
+    /// `R+0x5cc`: the slots that carry a unit control, bit `i` for slot `i`.
+    pub set: u32,
+    /// `R+0x5d0`: each slot's unit handle ([`ENTRIES`] once built).
+    pub units: Vec<u32>,
+    /// `R+0x610`: each slot's control packet ([`ENTRIES`] once built).
+    pub controls: Vec<[u8; CONTROL_BYTES]>,
+    /// `R+0xdd0`: the player-set change, if the flag byte is set.
+    pub change: Option<SetChange>,
+    /// `R+0xe38` events of `R+0xe3c`, in order (at most [`EVENTS`]).
+    pub events: Vec<[u8; EVENT_BYTES]>,
+    /// `R+0x403c`: the update asks for a save.
+    pub save: bool,
+}
+
+/// Why a tick input's bytes did not decode.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DecodeError(pub &'static str);
+
+impl std::fmt::Display for DecodeError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "tick input: {}", self.0)
+    }
+}
+
+impl std::error::Error for DecodeError {}
+
+/// A reader over a tick input's bytes.
+struct Cursor<'a>(&'a [u8]);
+
+impl<'a> Cursor<'a> {
+    fn take(&mut self, n: usize) -> Result<&'a [u8], DecodeError> {
+        if self.0.len() < n {
+            return Err(DecodeError("short"));
+        }
+        let (head, tail) = self.0.split_at(n);
+        self.0 = tail;
+        Ok(head)
+    }
+    fn u32(&mut self) -> Result<u32, DecodeError> {
+        Ok(u32::from_le_bytes(self.take(4)?.try_into().expect("four bytes")))
+    }
+    fn count(&mut self, most: usize) -> Result<usize, DecodeError> {
+        let n = self.u32()? as usize;
+        if n > most { Err(DecodeError("count above the record's room")) } else { Ok(n) }
+    }
+}
+
+fn word(out: &mut Vec<u8>, v: u32) {
+    out.extend_from_slice(&v.to_le_bytes());
+}
+
+impl ApplyInput {
+    /// The most bytes [`encode`](Self::encode) writes: the film's body column
+    /// is this long, zero-padded (`film::columns::BODY_BYTES`).
+    pub const ENCODED_MAX: usize = 4
+        + (4 + 4 * ENTRIES)
+        + (4 + CONTROL_BYTES * ENTRIES)
+        + (1 + 4 + PROFILE_BYTES)
+        + (4 + EVENT_BYTES * EVENTS)
+        + 1;
+
+    /// The apply's own bytes: the set, the units, the controls, the change,
+    /// the events and the save flag. Every count is a `u32`.
+    pub fn encode(&self) -> Vec<u8> {
+        let mut out = Vec::new();
+        word(&mut out, self.set);
+        word(&mut out, self.units.len() as u32);
+        self.units.iter().for_each(|&u| word(&mut out, u));
+        word(&mut out, self.controls.len() as u32);
+        self.controls.iter().for_each(|c| out.extend_from_slice(c));
+        match &self.change {
+            Some(c) => {
+                out.push(1);
+                word(&mut out, c.id);
+                out.extend_from_slice(&c.data);
+            }
+            None => out.push(0),
+        }
+        word(&mut out, self.events.len() as u32);
+        self.events.iter().for_each(|e| out.extend_from_slice(e));
+        out.push(u8::from(self.save));
+        out
+    }
+
+    /// The input [`encode`](Self::encode) wrote, read from the front of
+    /// `bytes` with the length it used; the rest is the caller's (a
+    /// zero-padded column).
+    pub fn decode_prefix(bytes: &[u8]) -> Result<(ApplyInput, usize), DecodeError> {
+        let mut c = Cursor(bytes);
+        let apply = Self::read(&mut c)?;
+        Ok((apply, bytes.len() - c.0.len()))
+    }
+
+    fn read(c: &mut Cursor<'_>) -> Result<ApplyInput, DecodeError> {
+        let set = c.u32()?;
+        let mut units = Vec::new();
+        for _ in 0..c.count(ENTRIES)? {
+            units.push(c.u32()?);
+        }
+        let mut controls = Vec::new();
+        for _ in 0..c.count(ENTRIES)? {
+            controls.push(c.take(CONTROL_BYTES)?.try_into().expect("a control"));
+        }
+        let change = match c.take(1)?[0] {
+            0 => None,
+            1 => Some(SetChange { id: c.u32()?, data: c.take(PROFILE_BYTES)?.try_into().expect("the data") }),
+            _ => return Err(DecodeError("change flag")),
+        };
+        let mut events = Vec::new();
+        for _ in 0..c.count(EVENTS)? {
+            events.push(c.take(EVENT_BYTES)?.try_into().expect("an event"));
+        }
+        let save = match c.take(1)?[0] {
+            0 => false,
+            1 => true,
+            _ => return Err(DecodeError("save flag")),
+        };
+        Ok(ApplyInput { set, units, controls, change, events, save })
+    }
+}
 
 impl TickInput {
+    /// The input's own bytes, the encoding films and co-op peers carry: the
+    /// update number, the mask, the entries, then the apply's part
+    /// ([`ApplyInput::encode`]). `random` is derived and not carried. Every
+    /// count is a `u32`.
+    pub fn encode(&self) -> Vec<u8> {
+        let mut out = Vec::new();
+        word(&mut out, self.update);
+        word(&mut out, self.mask);
+        word(&mut out, self.entries.len() as u32);
+        self.entries.iter().for_each(|e| out.extend_from_slice(e));
+        out.extend_from_slice(&self.apply.encode());
+        out
+    }
+
+    /// The input [`encode`](Self::encode) wrote. Counts above the record's
+    /// room, short bytes and trailing bytes are refused.
+    pub fn decode(bytes: &[u8]) -> Result<TickInput, DecodeError> {
+        let mut c = Cursor(bytes);
+        let (update, mask) = (c.u32()?, c.u32()?);
+        let mut entries = Vec::new();
+        for _ in 0..c.count(ENTRIES)? {
+            entries.push(c.take(ENTRY_BYTES)?.try_into().expect("an entry"));
+        }
+        let apply = ApplyInput::read(&mut c)?;
+        if !c.0.is_empty() {
+            return Err(DecodeError("trailing bytes"));
+        }
+        Ok(TickInput { mask, entries, random: None, update, apply })
+    }
+
     /// The sticks `(x, y)` (entry `+4`, `+8`) of the slots `mask` sets, in
     /// slot order. A set slot with no entry is skipped.
     pub fn sticks(&self) -> Vec<(f32, f32)> {
@@ -210,6 +388,58 @@ impl Tick {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn sample() -> TickInput {
+        let mut input = TickInput { mask: 5, update: 77, ..TickInput::default() };
+        input.entries = (0..ENTRIES).map(|i| [i as u8; ENTRY_BYTES]).collect();
+        input.apply = ApplyInput {
+            set: 0b101,
+            units: (0..ENTRIES as u32).map(|i| 0x8000_0000 | i).collect(),
+            controls: (0..ENTRIES).map(|i| [0x40 + i as u8; CONTROL_BYTES]).collect(),
+            change: Some(SetChange { id: 9, data: [3; PROFILE_BYTES] }),
+            events: vec![[1; EVENT_BYTES], [2; EVENT_BYTES]],
+            save: true,
+        };
+        input
+    }
+
+    #[test]
+    fn an_input_round_trips_through_its_bytes() {
+        let input = sample();
+        assert_eq!(TickInput::decode(&input.encode()), Ok(input));
+        assert_eq!(TickInput::decode(&TickInput::default().encode()), Ok(TickInput::default()));
+    }
+
+    #[test]
+    fn the_apply_part_fits_its_maximum_and_reads_from_a_padded_column() {
+        let mut full = ApplyInput {
+            units: vec![1; ENTRIES],
+            controls: vec![[7; CONTROL_BYTES]; ENTRIES],
+            change: Some(SetChange { id: 1, data: [1; PROFILE_BYTES] }),
+            events: vec![[9; EVENT_BYTES]; EVENTS],
+            ..ApplyInput::default()
+        };
+        assert_eq!(full.encode().len(), ApplyInput::ENCODED_MAX);
+        let mut padded = full.encode();
+        padded.resize(ApplyInput::ENCODED_MAX + 5, 0);
+        let (read, used) = ApplyInput::decode_prefix(&padded).unwrap();
+        assert_eq!((read, used), (full.clone(), ApplyInput::ENCODED_MAX));
+        full.save = true;
+        assert!(ApplyInput::decode_prefix(&full.encode()).unwrap().0.save);
+        assert!(ApplyInput::decode_prefix(&[0; 3]).is_err());
+    }
+
+    #[test]
+    fn short_long_and_oversized_bytes_are_refused() {
+        let bytes = sample().encode();
+        assert!(TickInput::decode(&bytes[..bytes.len() - 1]).is_err());
+        let mut long = bytes.clone();
+        long.push(0);
+        assert_eq!(TickInput::decode(&long), Err(DecodeError("trailing bytes")));
+        let mut big = bytes;
+        big[8..12].copy_from_slice(&17u32.to_le_bytes());
+        assert_eq!(TickInput::decode(&big), Err(DecodeError("count above the record's room")));
+    }
 
     #[test]
     fn sets_hold_the_stores_they_name() {

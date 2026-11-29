@@ -310,10 +310,7 @@ impl Frame<'_> {
                 push(self.c, g, self.c.ebx)?;
                 push(self.c, g, self.c.esi)?;
                 self.c.ecx = self.c.ebp;
-                return Ok(Next::Call(TransferAbi::call(
-                    guest_layout::points::SIM_MOPP_BOX.base,
-                    RESUME_SPLIT,
-                )));
+                return call(self.c, g, guest_layout::points::SIM_MOPP_BOX.base, RESUME_SPLIT);
             }
             self.c.ebx = self.c.ebx.wrapping_add(self.c.edi);
             return Ok(Next::BackEdge);
@@ -349,10 +346,7 @@ impl Frame<'_> {
             push(self.c, g, first)?;
             push(self.c, g, self.c.esi)?;
             self.c.ecx = self.c.ebp;
-            return Ok(Next::Call(TransferAbi::call(
-                guest_layout::points::SIM_MOPP_BOX.base,
-                RESUME_TWO_PLANE,
-            )));
+            return call(self.c, g, guest_layout::points::SIM_MOPP_BOX.base, RESUME_TWO_PLANE);
         }
         sub_flags(self.c, upper, low_max, 32);
         if (upper as i32) >= (low_max as i32) {
@@ -461,10 +455,7 @@ impl Frame<'_> {
         push(self.c, g, first)?;
         push(self.c, g, self.c.esi)?;
         self.c.ecx = self.c.ebp;
-        Ok(Next::Call(TransferAbi::call(
-            guest_layout::points::SIM_MOPP_BOX.base,
-            RESUME_ONE_PLANE,
-        )))
+        call(self.c, g, guest_layout::points::SIM_MOPP_BOX.base, RESUME_ONE_PLANE)
     }
 
     /// 0x23..0x25: the wide two-plane split with two-byte offsets.
@@ -498,10 +489,7 @@ impl Frame<'_> {
             push(self.c, g, first)?;
             push(self.c, g, self.c.esi)?;
             self.c.ecx = self.c.ebp;
-            return Ok(Next::Call(TransferAbi::call(
-                guest_layout::points::SIM_MOPP_BOX.base,
-                RESUME_WIDE,
-            )));
+            return call(self.c, g, guest_layout::points::SIM_MOPP_BOX.base, RESUME_WIDE);
         }
         self.c.ecx = b1;
         sub_flags(self.c, upper, b1, 32);
@@ -564,7 +552,7 @@ impl Frame<'_> {
         if size == capacity {
             push(self.c, g, 4)?;
             push(self.c, g, self.c.ebp)?;
-            return Ok(Next::Call(TransferAbi::call(GROW, AFTER_GROW)));
+            return call(self.c, g, GROW, AFTER_GROW);
         }
         self.append(g, size)
     }
@@ -591,6 +579,13 @@ impl Frame<'_> {
         self.c.esp += 0x38;
         ret(g, self.c, 8).map(Next::Call)
     }
+}
+
+/// A `call` from the walk: push the retail return PC, then hand the call
+/// out. The runner's callout replaces that slot with its continuation.
+fn call(c: &mut CpuAbi, g: &mut impl Memory, target: u32, site: u32) -> Result<Next, GuestFault> {
+    push(c, g, site)?;
+    Ok(Next::Call(TransferAbi::call(target, site)))
 }
 
 /// The prologue and the dispatch loop, run from the entry.

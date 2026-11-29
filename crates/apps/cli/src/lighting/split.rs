@@ -7,11 +7,13 @@ use super::solver::{self as split, LightId};
 
 const USAGE: &str = "usage: h2 lighting split <map> [--bsp N] [--light ID] [--disc ISO] --out DIR
        h2 lighting split <map> [--bsp N] --list-lamps [--disc ISO]
-       h2 lighting split <map> [--bsp N] --light placed:N --install [--disc ISO]
+       h2 lighting split <map> [--bsp N] --light (placed:N | ID) --install [--disc ISO]
 BSP and light default to 0. A number selects a sky light in BSP sky order.
 placed:N selects spherical lamp placement N in the scenario. Indices start at zero.
 --list-lamps lists the supported baked spheres and refusals, with placement IDs.
---install uses the relighting directory under the current data root.
+--install of a placed lamp uses the relighting directory under the current data root;
+--install of a sky light writes the live sun's pages to the sunlight directory there,
+one per map and BSP, which the Lighting row's Dynamic value reads.
 DIR must be new or empty and outside Git. Open DIR/index.html to judge the fit.";
 
 pub(super) fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
@@ -57,8 +59,14 @@ pub(super) fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
     }
     let out = if install {
         ensure!(out.is_none(), "choose --out DIR or --install");
-        ensure!(matches!(light, Some(LightId::Placed(_))), "--install requires --light placed:N");
-        content::store::default_data_root().join(content::relight::DIRECTORY)
+        let chosen = light.context("--install requires --light placed:N or a sky light ID")?;
+        let root = content::store::default_data_root();
+        match chosen {
+            LightId::Placed(_) => root.join(content::relight::DIRECTORY),
+            LightId::Sky(_) => root
+                .join(content::relight::SUN_DIRECTORY)
+                .join(content::relight::sun_directory(&name, u16::try_from(bsp)?)),
+        }
     } else {
         out.context(USAGE)?
     };
@@ -142,10 +150,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn install_requires_a_placed_light_and_a_single_destination() {
+    fn install_requires_a_light_and_a_single_destination() {
         for (args, error) in [
-            ("invented --install", "--install requires --light placed:N"),
-            ("invented --light 1 --install", "--install requires --light placed:N"),
+            ("invented --install", "--install requires --light placed:N or a sky light ID"),
             ("invented --light placed:2 --install --out invented-out", "choose --out DIR or --install"),
             ("invented --list-lamps --install", "--list-lamps takes no output or light selection"),
         ] {

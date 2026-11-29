@@ -14,7 +14,7 @@ use guest_layout::memory::{GuestMemory, MemFault};
 use sim_script::natives::{
     Fault, HostResult, NONE, ai::{AiHost, Counts}, camera::CameraHost, cinematic::CinematicHost, game::GameHost,
     object::{Access, ObjectHost, Vitality, Width}, player::PlayerHost, sound::SoundHost, unit::{ActionWord, UnitHost},
-    volume::VolumeHost,
+    volume::VolumeHost, cs::CommandScriptHost, world::WorldHost,
 };
 
 /// The time globals (`[[0x00510c54] + 8]` the tick, `+4` the tick length).
@@ -53,6 +53,29 @@ const TEXTURE_CAMERA_BYTES: usize = 0x30;
 const TEXTURE_CAMERA_ENABLE: u32 = 0x0050_93fc;
 const CAMERA_SETTINGS: u32 = 0x0050_93e0;
 const BLOOM_OVERRIDE: u32 = 0x0050_93e4;
+
+/// The effect blocks: the fade and player effect block pointer, the
+/// player-control block's fade colour words, the rumble block pointer, the
+/// physics globals pointer, the kill-volume bit set pointer and the
+/// scenario pointer.
+const EFFECT_BLOCK: u32 = 0x0051_0c5c;
+const FADE_COLOUR: u32 = 0x004e_8c28;
+const RUMBLE: u32 = 0x0050_2120;
+const PHYSICS: u32 = 0x0051_e9c4;
+const KILL_VOLUMES: u32 = 0x0051_e9c8;
+const SCENARIO: u32 = 0x004e_0350;
+/// The single bytes the render and sound flags live in.
+const SCREEN_EFFECT_STOP_FLAG: u32 = 0x004b_5690;
+const SCREEN_EFFECT_STOP_DONE: u32 = 0x004b_569d;
+const LIGHTMAP_SHADOWS: u32 = 0x0050_9415;
+const CACHE_BLOCK: u32 = 0x004e_a936;
+const ICE_CREAM: u32 = 0x004f_55dc;
+/// The command script array, the current script's index, the actor
+/// array's index word and the actor array.
+const COMMAND_SCRIPTS: u32 = 0x0050_2408;
+const COMMAND_SCRIPT_CURRENT: u32 = 0x0050_2410;
+const COMMAND_SCRIPT_ACTOR: u32 = 0x0050_240c;
+const ACTORS: u32 = 0x004f_55f0;
 
 /// Game globals fields.
 const GAME_MODE: u32 = 8;
@@ -534,5 +557,173 @@ impl CinematicHost for GuestHost<'_> {
 impl SoundHost for GuestHost<'_> {
     fn suppress_ambience_update_on_revert(&mut self) -> HostResult<()> {
         self.at(|m| m.set_u8(record(m, SOUND_GLOBALS, 0x241)?, 1))
+    }
+}
+
+impl WorldHost for GuestHost<'_> {
+    fn set_letterbox_shown(&mut self, shown: u8) -> HostResult<()> {
+        self.at(|m| m.set_u8(record(m, CINEMATIC, 4)?, shown))
+    }
+    fn start_fade_out(&mut self, colour: [u32; 3], ticks: u16, start: i32) -> HostResult<()> {
+        self.at(|m| {
+            for (i, word) in colour.into_iter().enumerate() {
+                m.set_u32(FADE_COLOUR + i as u32 * 4, word)?;
+            }
+            let block = m.u32(EFFECT_BLOCK)?;
+            m.set_u16(block.wrapping_add(4), ticks)?;
+            m.set_u8(block.wrapping_add(6), 1)?;
+            m.set_u32(block, start as u32)
+        })
+    }
+    fn set_training_text(&mut self, id: u32) -> HostResult<()> {
+        self.at(|m| m.set_u32(record(m, HUD, 0x6c0)?, id))
+    }
+    fn set_player_effect_rotation(&mut self, rotation: [u32; 3]) -> HostResult<()> {
+        self.at(|m| {
+            let block = m.u32(EFFECT_BLOCK)?;
+            for (i, word) in rotation.into_iter().enumerate() {
+                m.set_u32(block.wrapping_add(0x14 + i as u32 * 4), word)?;
+            }
+            Ok(())
+        })
+    }
+    fn set_player_effect_rumble(&mut self, low: u32, high: u32) -> HostResult<()> {
+        self.at(|m| {
+            let block = m.u32(RUMBLE)?;
+            m.set_u32(block.wrapping_add(0x220), low)?;
+            m.set_u32(block.wrapping_add(0x224), high)
+        })
+    }
+    fn start_player_effect(&mut self, intensity: u32, ticks: u16) -> HostResult<()> {
+        self.at(|m| {
+            let block = m.u32(EFFECT_BLOCK)?;
+            m.set_u32(block.wrapping_add(0x20), intensity)?;
+            let flags = m.u32(block.wrapping_add(0x28))?;
+            m.set_u16(block.wrapping_add(0x24), ticks)?;
+            m.set_u16(block.wrapping_add(0x26), ticks)?;
+            m.set_u32(block.wrapping_add(0x28), (flags & !2) | 1)
+        })
+    }
+    fn stop_player_effect(&mut self, ticks: u16) -> HostResult<()> {
+        self.at(|m| {
+            let block = m.u32(EFFECT_BLOCK)?;
+            m.set_u16(block.wrapping_add(0x24), ticks)?;
+            m.set_u16(block.wrapping_add(0x26), ticks)?;
+            let flags = m.u32(block.wrapping_add(0x28))?;
+            m.set_u32(block.wrapping_add(0x28), flags | 2)
+        })
+    }
+    fn start_screen_effect(&mut self, reset: bool) -> HostResult<()> {
+        self.at(|m| {
+            let block = m.u32(CAMERA_SETTINGS)?;
+            if block == 0 {
+                return Ok(());
+            }
+            if reset || m.u8(block.wrapping_add(0xad))? == 0 {
+                m.write(block, &[0u8; 0xac])?;
+                m.set_u8(block.wrapping_add(0xad), 1)?;
+            }
+            m.set_u8(block.wrapping_add(0xac), 1)
+        })
+    }
+    fn stop_screen_effect(&mut self) -> HostResult<()> {
+        self.at(|m| {
+            let block = m.u32(CAMERA_SETTINGS)?;
+            if block == 0 {
+                return Ok(());
+            }
+            m.write(block, &[0u8; 0x3fc])?;
+            if m.u32(SCREEN_EFFECT_STOP_FLAG)? != 0 && m.u8(SCREEN_EFFECT_STOP_DONE)? == 0 {
+                m.set_u8(SCREEN_EFFECT_STOP_DONE, 1)?;
+            }
+            Ok(())
+        })
+    }
+    fn set_ambience_details(&mut self, on: u8) -> HostResult<()> {
+        self.at(|m| m.set_u8(record(m, SOUND_GLOBALS, 0x240)?, on))
+    }
+    fn set_bloom_threshold(&mut self, bits: u32) -> HostResult<()> {
+        self.at(|m| m.set_u32(record(m, BLOOM_OVERRIDE, 8)?, bits))
+    }
+    fn set_bloom_brightness(&mut self, bits: u32) -> HostResult<()> {
+        self.at(|m| m.set_u32(record(m, BLOOM_OVERRIDE, 0xc)?, bits))
+    }
+    fn set_lightmap_shadows(&mut self, on: u8) -> HostResult<()> {
+        self.at(|m| m.set_u8(LIGHTMAP_SHADOWS, on))
+    }
+    fn block_cache_one_frame(&mut self) -> HostResult<()> {
+        self.at(|m| m.set_u8(CACHE_BLOCK, 1))
+    }
+    fn ice_cream_flavour(&mut self, index: i32) -> HostResult<u8> {
+        self.at(|m| m.u8(ICE_CREAM.wrapping_add(index as u32)))
+    }
+    fn set_gravity(&mut self, bits: u32) -> HostResult<()> {
+        self.at(|m| m.set_u32(record(m, PHYSICS, 0)?, bits))
+    }
+    fn set_velocity_frame(&mut self, frame: [u32; 3]) -> HostResult<()> {
+        self.at(|m| {
+            let block = m.u32(PHYSICS)?;
+            for (i, word) in frame.into_iter().enumerate() {
+                m.set_u32(block.wrapping_add(0xc + i as u32 * 4), word)?;
+            }
+            Ok(())
+        })
+    }
+    fn set_adhesion_until(&mut self, tick: i32) -> HostResult<()> {
+        self.at(|m| m.set_u32(record(m, PHYSICS, 0x18)?, tick as u32))
+    }
+    fn set_ambient_light(&mut self, light: [u32; 3]) -> HostResult<()> {
+        self.at(|m| {
+            let scene = m.u32(SCENE)?;
+            for (i, word) in light.into_iter().enumerate() {
+                m.set_u32(scene.wrapping_add(0x1c + i as u32 * 4), word)?;
+            }
+            Ok(())
+        })
+    }
+    fn disable_kill_volume(&mut self, volume: i16) -> HostResult<()> {
+        self.at(|m| {
+            if volume == -1 {
+                return Ok(());
+            }
+            let volumes = m.u32(m.u32(SCENARIO)?.wrapping_add(0x10c))?;
+            let at = volumes.wrapping_add((i32::from(volume) as u32).wrapping_mul(0x44));
+            let kill = m.u16(at.wrapping_add(0x40))? as i16;
+            if kill == -1 {
+                return Ok(());
+            }
+            let word = m.u32(KILL_VOLUMES)?.wrapping_add(((i32::from(kill) >> 5) as u32).wrapping_mul(4));
+            let bits = m.u32(word)?;
+            m.set_u32(word, bits | 1u32 << (kill as u32 & 0x1f))
+        })
+    }
+}
+
+impl CommandScriptHost for GuestHost<'_> {
+    fn command_script_store(&mut self, at: u32, bytes: &[u8]) -> HostResult<bool> {
+        self.at(|m| {
+            let index = m.u32(COMMAND_SCRIPT_CURRENT)?;
+            if index == NONE {
+                return Ok(false);
+            }
+            let data = m.u32(m.u32(COMMAND_SCRIPTS)?.wrapping_add(0x44))?;
+            let script = data.wrapping_add((index & 0xffff).wrapping_mul(0xd4));
+            m.write(script.wrapping_add(at), bytes)?;
+            Ok(true)
+        })
+    }
+    fn command_script_moving(&mut self) -> HostResult<bool> {
+        self.at(|m| {
+            let index = m.u32(COMMAND_SCRIPT_ACTOR)?;
+            if index == NONE {
+                return Ok(false);
+            }
+            let data = m.u32(m.u32(ACTORS)?.wrapping_add(0x44))?;
+            let actor = data.wrapping_add((index & 0xffff).wrapping_mul(0x888));
+            if m.u8(actor.wrapping_add(0x50c))? == 0 {
+                return Ok(false);
+            }
+            Ok(m.u16(actor.wrapping_add(0x504))? == 1)
+        })
     }
 }

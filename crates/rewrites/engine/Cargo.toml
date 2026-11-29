@@ -35,7 +35,10 @@ sim-objects.workspace = true
 # The small tick phases run as systems in their owning crates; src/tick_phases
 # is the import, scatter and seams (docs/engine/sim-world.md). sim-world is the
 # tick table's store sets and the World rows' borrow (docs/engine/sim-world-design.md).
+sim-ai.workspace = true
 sim-game.workspace = true
+# The game limits (`rules::Limits`) the game seam reads the engine globals by.
+rules.workspace = true
 sim-players.workspace = true
 # The HaloScript builtins with Rust bodies: src/hs_runtime/host.rs gives their
 # area traits to guest memory (docs/engine/hs_vm.md, "Builtins in Rust").

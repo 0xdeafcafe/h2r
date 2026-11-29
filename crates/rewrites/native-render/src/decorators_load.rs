@@ -276,6 +276,7 @@ fn compile_with_inputs(
             w_buffer: true,
             shadow: [None; 4],
             sharp_shadow: 0,
+            sun_stage: None,
             view: ViewGiven::game_view("decorators"),
         },
         two_sided,

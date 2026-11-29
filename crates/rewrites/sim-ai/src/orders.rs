@@ -18,6 +18,12 @@ pub const ENTRIES: &[Entry] = &[];
 /// slot at `+0x88`); otherwise the style of the squad's scenario entry (`2729b0`: the palette index
 /// at `+0x20` of the entry at the squad's `+0x2a`).
 pub fn f272a00(cx: &mut AiCx, actor: Handle) -> Option<(u8, u16)> {
+    style_of(cx, actor).map(|s| (s.byte_32, s.word_24))
+}
+
+/// The style tag `272a00` finds for the actor (the whole tag view, for the callers that read more
+/// of it than the stance pair).
+pub fn style_of(cx: &mut AiCx, actor: Handle) -> Option<crate::tags::StyleTag> {
     let script = cx.actor(actor).command_script();
     if script != NONE {
         let Some(h) = cx.ai.command_scripts.handle_at(script as u16) else {
@@ -25,8 +31,7 @@ pub fn f272a00(cx: &mut AiCx, actor: Handle) -> Option<(u8, u16)> {
         };
         let c = cx.ai.command_scripts.get(h).expect("live");
         if c.style_set() != 0 {
-            let s = cx.tags.style(c.style_tag());
-            return Some((s.byte_32, s.word_24));
+            return Some(cx.tags.style(c.style_tag()));
         }
     }
     let squad = cx.actor(actor).squad();
@@ -40,5 +45,5 @@ pub fn f272a00(cx: &mut AiCx, actor: Handle) -> Option<(u8, u16)> {
     if scenario_squad == -1 {
         return None;
     }
-    cx.tags.squad_style(scenario_squad).map(|s| (s.byte_32, s.word_24))
+    cx.tags.squad_style(scenario_squad)
 }

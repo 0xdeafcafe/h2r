@@ -16,3 +16,4 @@ Everything about Live and playing with other people: the wire types and server, 
 | [`live-telemetry`](live-telemetry/) | Guest-state telemetry and live ingest. |
 | [`live-worker`](live-worker/) | The Live server as a Cloudflare Worker. |
 | [`sim-bench`](sim-bench/) | Sim mode's pure parts: match files, clock, metrics, A/B comparison. |
+| [`theater-state`](theater-state/) | Theater from recorded state: the state track's capture and its playback into a FrameScene. |

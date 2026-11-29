@@ -237,7 +237,7 @@ pub async fn f1c95d0(cx: &mut AiCx<'_>, object: u32, source: u32, kind: i16, amo
         return;
     }
     let actor = Handle::from_raw(owner);
-    crate::x::ai::f1fbac0(cx, actor, Handle::from_raw(object), 1, 1, [0x0001_0000, 6, NONE, 0, 0, 0]);
+    crate::x::ai::f1fbac0(cx, actor, Handle::from_raw(object), 1, 1, [0x0001_0000, 6, NONE, 0, 0, 0]).await;
     let clump = cx.actor(actor).clump();
     if clump == NONE {
         return;

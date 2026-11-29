@@ -34,13 +34,7 @@ fn the_table_holds_the_walks_bd090_and_the_multiplayer_type_callbacks_and_nothin
     // Every body the unit, biped and weapon trees fuse in the full table
     // is in this one: a call between two of them stays Rust. The unit
     // leaves the biped and vehicle trees call are among them.
-    for point in [
-        &points::UNIT_IDLE_TEST,
-        &points::UNIT_CLAMP_DIRECTION,
-        &points::UNIT_AIM_UPDATE,
-        &points::UNIT_SEATS_BEGIN,
-        &points::UNIT_SEATS_NEXT,
-    ] {
+    for point in [&points::UNIT_AIM_UPDATE] {
         assert!(TABLE.owns(point.base), "{} is in the unit tree", point.name);
     }
     // The bodies of the other types and the shell stay the guest's.

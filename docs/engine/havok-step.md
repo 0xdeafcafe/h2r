@@ -63,8 +63,10 @@ What each must still write, beyond §7.8's list:
   tick, with the image's fixed step. A port at this entry covers both
   callers; the float environment check runs for both.
 - `0x0030cc60`: Halo calls it directly (`0x001c50c0`) when it rebuilds
-  bodies after a revert. Slice 3's integrate entry contains it but must
-  not assume it runs only inside the step.
+  bodies after a revert. `0x001c50c0` is an async entry
+  (`engine::havok_rebuild`, `HAVOK_ISLAND_REBUILD`) that runs the shell's
+  deactivation stage (`Shell::deactivation`) outside the step, so the
+  lifted `0x0030cc60` has no caller and is pruned.
 - `0x0031c100`, `0x00316a20`, `0x00316b30`, `0x0030fef0`, `0x00317d30`,
   `0x0030fcb0`: each has exactly one direct caller, its parent in the
   tree, and no address-taken reference anywhere in `.text`. **E**

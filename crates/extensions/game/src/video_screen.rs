@@ -206,7 +206,7 @@ pub static DISPLAY_HELP: [(&str, &str); 5] = [
 pub static GRAPHICS_HELP: [(&str, &str); 7] = [
     (
         "graphics.preset",
-        "Retail is the game as it shipped. Custom shows when a row below was changed.",
+        "Retail is the game as it shipped. Enhanced turns on the sharper rows. Custom shows when a row below was changed.",
     ),
     (
         "graphics.lighting",
@@ -214,7 +214,7 @@ pub static GRAPHICS_HELP: [(&str, &str); 7] = [
     ),
     (
         "graphics.shadows",
-        "Retail is the game's own shadows. High draws them larger with a sharp edge, about 0.4 ms more.",
+        "Retail is the game's own. High is larger and sharp, 0.4 ms more. Ultra lets lamps cast, 0.8 ms more.",
     ),
     (
         "graphics.reflections",
@@ -230,7 +230,7 @@ pub static GRAPHICS_HELP: [(&str, &str); 7] = [
     ),
     (
         "graphics.ambient_occlusion",
-        "Off draws as the game does, at no extra cost.",
+        "Off draws as the game does. Contact shades the ground around objects, 1 to 1.5 ms more.",
     ),
 ];
 

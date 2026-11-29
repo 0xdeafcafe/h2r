@@ -119,3 +119,24 @@ fn a_damaged_section_is_a_typed_error() {
     saved.pop();
     assert!(world.restore_into(&saved).is_err());
 }
+
+#[test]
+fn the_thread_limit_is_a_parameter_of_the_runtime() {
+    use hs::vm::VmLimits;
+    let (scenario, catalog) = world_of_scripts();
+    let image = VmImage::without_stubs();
+    let mut rt = ScriptRuntime::new(&scenario, &catalog, &image, new_shared()).unwrap();
+    assert_eq!(rt.limits(), VmLimits::RETAIL);
+    let mut engine = RecordingEngine::new(Policy::Neutral);
+    rt.initialize(&mut engine).unwrap();
+    let state = rt.vm.export_state();
+
+    // A state with threads does not fit a pool of none; a larger pool takes it.
+    let none = VmLimits { thread_slots: 0, ..VmLimits::RETAIL };
+    let mut small = hs::vm::Vm::with_limits(&scenario, &catalog, &image, none);
+    assert!(small.import_state(state.clone()).is_err());
+    let more = VmLimits { thread_slots: 4096, ..VmLimits::RETAIL };
+    let mut big = hs::vm::Vm::with_limits(&scenario, &catalog, &image, more);
+    big.import_state(state).unwrap();
+    assert_eq!(big.limits(), more);
+}

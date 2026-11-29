@@ -149,13 +149,6 @@ button.link { background: none; border: 0; color: var(--g-amber); cursor: pointe
   padding: 42.8svh 0 1.5rem;
   text-align: center;
 }
-.land-head { display: grid; justify-items: center; gap: .3rem; margin-bottom: 2.6svh; }
-/* The mark sits small in the top-left corner from the first paint, not only
-   once the room is live: a centred mark the size of the screen flashed up
-   while the room loaded. */
-.land-head { position: fixed; top: max(1.1rem, env(safe-area-inset-top)); left: max(1.25rem, env(safe-area-inset-left)); margin: 0; }
-.land-mark { margin: 0; width: clamp(84px, 9vw, 132px); line-height: 0; opacity: .92; }
-.land-mark svg { display: block; width: 100%; height: auto; }
 .land-title .land-options { max-width: 100%; }
 .land-title .land-options button { white-space: nowrap; }
 .land-title .land-options button.on { background: none; color: #fbfff3; text-shadow: 0 1px 3px #0a1404; }
@@ -181,7 +174,7 @@ button.link { background: none; border: 0; color: var(--g-amber); cursor: pointe
     radial-gradient(ellipse 47% 43% at 50% 54%, #8fe02a8a 0%, #58a0103b 48%, transparent 100%);
   text-shadow: 0 0 10px #b6ff2a, 0 1px 5px #050a02;
 }
-.land-options button:focus-visible, .land-foot a:focus-visible, .land-credits summary:focus-visible { outline: 1px solid #d6ffa0; outline-offset: 2px; }
+.land-options button:focus-visible, .land-foot a:focus-visible { outline: 1px solid #d6ffa0; outline-offset: 2px; }
 .land-options button.off { opacity: .68; cursor: default; }
 .land-options button:disabled { cursor: default; }
 .land-sr-only, .land-hint { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
@@ -222,9 +215,7 @@ button.link { background: none; border: 0; color: var(--g-amber); cursor: pointe
 }
 .land-foot a { color: inherit; }
 .land-music { display: inline-flex; align-items: center; gap: .4em; min-height: 32px; padding: .15em .2em; color: inherit; font: inherit; border: 0; background: none; cursor: pointer; }
-.land-music:hover, .land-music:focus-visible, .land-foot a:hover, .land-credits summary:hover { color: #fff; }
-.land-link { padding: .15em .2em; text-underline-offset: 2px; }
-.land-seton { color: #b9d99a; }
+.land-music:hover, .land-music:focus-visible, .land-foot a:hover { color: #fff; }
 /* The label by the pointer in the room (src/roomHover.ts): a dashboard badge and what a click does. */
 .room-tip {
   position: fixed; left: 0; top: 0; z-index: 2;
@@ -246,15 +237,6 @@ button.link { background: none; border: 0; color: var(--g-amber); cursor: pointe
 .land-notice { flex: 1 1 22rem; margin: 0 0 0 auto; max-width: 40rem; text-align: right; text-wrap: balance; font-size: .7rem; line-height: 1.45; letter-spacing: .01em; color: #8c8578; }
 .land-notice a { text-decoration: none; border-bottom: 1px dotted #8c857888; }
 .land-notice a:hover { color: #d9d3c4; }
-.land-credits { position: relative; }
-.land-credits summary { cursor: pointer; padding-block: .4rem; list-style: none; text-decoration: underline; text-underline-offset: 2px; }
-.land-credits summary::-webkit-details-marker { display: none; }
-.land-credits ul {
-  position: absolute; right: 0; bottom: 100%; z-index: 3;
-  width: max-content; max-width: min(30rem, 92vw);
-  margin: 0; padding: .7rem .9rem; list-style: none; display: grid; gap: .35rem;
-  background: #0d0b09f2; border: 1px solid #ffffff24; border-radius: 4px; text-shadow: none; color: #d9d3c4;
-}
 .land-drop-message { position: fixed; z-index: 4; inset: 0; margin: 0; display: grid; place-content: center; background: #0a1404dc; color: white; font: 700 1.4rem "Chakra Petch", sans-serif; pointer-events: none; }
 .land.dragging .land-shade { background: #1b3a0a8f; outline: 2px dashed #b6ff2a; outline-offset: -12px; }
 .land-err { margin: .65rem 0 0; font-size: .85rem; color: #ffb39b; }

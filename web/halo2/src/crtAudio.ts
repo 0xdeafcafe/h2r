@@ -2,9 +2,12 @@
 // TV's mains hum and line whine with a little hiss, the thump and rising
 // whine when the set comes on, the tray's motor, the dashboard's move and
 // select cues, and the beige PC on the desk: its fans, its disk's spindle
-// and now and then the disk seeking. A browser plays nothing before the
-// visitor's first key or click, so `wake` is called from one. See
+// and now and then the disk seeking. The console's own sound is the one
+// exception, as recorded files (SOUND.mix). A browser plays nothing before
+// the visitor's first key or click, so `wake` is called from one. See
 // docs/runtime/web-room.md, "Sound".
+
+import { siteUrl } from "./siteBlobs";
 
 export const SOUND = {
   /** Overall level, 0 to 1. */
@@ -40,6 +43,24 @@ export const SOUND = {
     clicks: [3, 9],
     click: 0.016,
   },
+  /** The console's own sound, as the owner's recorded files (its boot
+   * animation's audio with it): the dashboard's three ambience beds, played
+   * mixed once the console has booted, and the drive's buzz under them. The
+   * mix leans in while the pointer is on the console. */
+  mix: {
+    /** Where the files live, under the site's base. */
+    dir: "room/sound",
+    /** Each file and its level, set against the files' measured loudness
+     * (mean dBFS: -31, -19, -22, -17) so the three beds land about equal and
+     * the buzz sits under them. */
+    files: [["bussy", 1.8], ["dash-1", 0.9], ["dash-2", 1.3], ["dash-3", 0.75]] as const,
+    /** The mix's level once the console is on, at rest and leaned in over the console. */
+    rest: 0.4,
+    focus: 1,
+    /** Seconds for the mix to come up when the console comes on, and to lean in and out. */
+    rise: 2.5,
+    lean: 0.45,
+  },
   key: "h2r-room-sound",
 } as const;
 
@@ -55,6 +76,16 @@ export interface RoomSound {
   /** The tray runs out or in. */
   tray(out: boolean): void;
   cue(kind: Cue): void;
+  /** The console has finished booting, or been switched off: its recorded
+   * sound (SOUND.mix) runs or stops. Called before the first gesture, it
+   * waits for one, like everything else. */
+  xbox(on: boolean): void;
+  /** The pointer is on the console: its sound leans in. */
+  focus(on: boolean): void;
+  /** A file the set itself is playing (the boot animation, its picture on
+   * the tube): its sound joins the room's through the master, and follows
+   * the room's mute and the tab's pause. Silent until the first gesture. */
+  play(el: HTMLMediaElement): void;
   readonly muted: boolean;
   mute(on: boolean): void;
   /** The tab is hidden, or back. */
@@ -72,6 +103,11 @@ export function createRoomSound(): RoomSound {
   let muted = stored(), level = 0, paused = false;
   const sources: AudioScheduledSourceNode[] = [];
   let seekTimer: ReturnType<typeof setTimeout> | undefined;
+  // The console's recorded sound: the beds, mixed through one gain, and the boot animation's own audio.
+  let mixGain: GainNode | undefined;
+  const beds: HTMLAudioElement[] = [];
+  let xboxOn = false, focused = false, mixAt = 0;
+  let carried: HTMLMediaElement | undefined, carriedWired = false;
 
   function build(): boolean {
     if (ctx) return true;
@@ -148,8 +184,57 @@ export function createRoomSound(): RoomSound {
       osc.connect(gain).connect(master);
       start(osc);
     }
+
+    // The console's beds: looped files, each through its level, all through
+    // one gain that `xbox` and `focus` move. Straight to the master: the
+    // console hums whether the set is on or off.
+    const M = SOUND.mix;
+    mixGain = ctx.createGain();
+    mixGain.gain.value = 0;
+    mixGain.connect(master);
+    for (const [name, level] of M.files) {
+      const el = document.createElement("audio");
+      el.loop = true;
+      el.preload = "auto";
+      void siteUrl(`${M.dir}/${name}.mp3`).then((url) => {
+        el.src = url;
+        if (xboxOn && !paused) void el.play().catch(() => {});
+      }).catch(() => {});
+      const gain = ctx.createGain();
+      gain.gain.value = level;
+      ctx.createMediaElementSource(el).connect(gain).connect(mixGain);
+      beds.push(el);
+    }
+    carry();
+    applyMix();
     seekLater();
     return true;
+  }
+
+  /** The boot animation's sound, once the graph can carry it. */
+  function carry() {
+    if (!ctx || !master || !carried || carriedWired) return;
+    carriedWired = true;
+    ctx.createMediaElementSource(carried).connect(master);
+    carried.muted = false; // until now, unmuting it could only bypass the room's mute
+  }
+
+  /** The beds' level: off, rested on, or leaned in; rising slowly when the console comes on. */
+  function applyMix() {
+    if (!mixGain || !ctx) return;
+    const want = !xboxOn ? 0 : focused ? SOUND.mix.focus : SOUND.mix.rest;
+    const turn = (mixAt === 0) !== (want === 0);
+    mixAt = want;
+    mixGain.gain.setTargetAtTime(want, ctx.currentTime, (turn ? SOUND.mix.rise : SOUND.mix.lean) / 3);
+  }
+
+  /** Start or stop the beds where they are, once their files are in. */
+  function run() {
+    for (const el of beds) {
+      if (!el.src) continue;
+      if (xboxOn && !paused) void el.play().catch(() => {});
+      else el.pause();
+    }
   }
 
   /** The disk seeks at uneven intervals, a short run of clicks each time. */
@@ -208,6 +293,7 @@ export function createRoomSound(): RoomSound {
     wake() {
       if (!build() || paused) return;
       if (ctx!.state === "suspended") void ctx!.resume().catch(() => {});
+      carry();
     },
     tv(next) {
       level = next;
@@ -235,6 +321,21 @@ export function createRoomSound(): RoomSound {
       else if (kind === "select") { tone(t, "sine", 520, 1040, 0.04, 0.16); burst(t, "highpass", 5000, 0.012, 0.004, 0.12); }
       else tone(t, "sine", 620, 310, 0.035, 0.14);
     },
+    xbox(on) {
+      xboxOn = on;
+      run();
+      applyMix();
+    },
+    focus(on) {
+      if (focused === on) return;
+      focused = on;
+      applyMix();
+    },
+    play(el) {
+      carried = el;
+      carriedWired = false;
+      carry();
+    },
     mute(on) {
       muted = on;
       try { localStorage.setItem(SOUND.key, on ? "off" : "on"); } catch { /* Storage unavailable. */ }
@@ -243,11 +344,24 @@ export function createRoomSound(): RoomSound {
     pause(on) {
       paused = on;
       if (!ctx) return;
-      if (on) void ctx.suspend().catch(() => {});
-      else void ctx.resume().catch(() => {});
+      if (on) {
+        void ctx.suspend().catch(() => {});
+        for (const el of [...beds, ...(carried ? [carried] : [])]) el.pause();
+      } else {
+        void ctx.resume().catch(() => {});
+        run();
+        if (carried && !carried.ended) void carried.play().catch(() => {});
+      }
     },
     dispose() {
       clearTimeout(seekTimer);
+      for (const el of [...beds, ...(carried ? [carried] : [])]) {
+        el.pause();
+        el.removeAttribute("src");
+        el.load();
+      }
+      beds.length = 0;
+      carried = undefined;
       for (const s of sources) { try { s.stop(); } catch { /* Not started. */ } }
       void ctx?.close().catch(() => {});
       ctx = undefined;

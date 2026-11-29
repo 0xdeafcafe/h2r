@@ -49,6 +49,7 @@ pub const PORTS: &[Port] = &[
     (0x1e4990, "actors::f1e4990"),
     (0x1e23c0, "actors::f1e23c0"),
     (0x1e1500, "actors::f1e1500"),
+    (0x1e4500, "actors::f1e4500"),
 ];
 
 /// Functions of this module called from outside the AI.
@@ -190,14 +191,14 @@ pub async fn f1e13f0(cx: &mut AiCx<'_>, actor: Handle) -> bool {
 
 /// `1e1740` (`ebx` an actor, `arg` on the stack): clears `+0x3cc` when it is `arg`, then
 /// runs the behaviour hook at slot `+0x24` of every layer, top to bottom.
-pub fn f1e1740(cx: &mut AiCx, actor: Handle, arg: u32) {
+pub async fn f1e1740(cx: &mut AiCx<'_>, actor: Handle, arg: u32) {
     if cx.actor(actor).o3cc() == arg {
         cx.actor_mut(actor).set_o3cc(NONE);
     }
     let mut layer: i16 = 0;
     while cx.actor(actor).stack_top() >= layer {
         let id = cx.actor(actor).layer_behaviour(layer);
-        x::ai::behaviour_hook(cx, 0x24, id, actor, (layer < 4).then_some(layer), arg);
+        x::ai::behaviour_hook(cx, 0x24, id, actor, (layer < 4).then_some(layer), arg).await;
         layer += 1;
     }
 }
@@ -245,7 +246,7 @@ pub async fn f1e22d0(cx: &mut AiCx<'_>, flag: bool, actor: Handle) {
     let mut layer: i16 = 0;
     while cx.actor(actor).stack_top() >= layer {
         let id = cx.actor(actor).layer_behaviour(layer);
-        x::ai::behaviour_hook(cx, 0x34, id, actor, (layer < 4).then_some(layer), u32::from(flag));
+        x::ai::behaviour_hook(cx, 0x34, id, actor, (layer < 4).then_some(layer), u32::from(flag)).await;
         layer += 1;
     }
 }
@@ -590,7 +591,7 @@ pub fn f1e4b50(cx: &mut AiCx, actor: Handle) -> Option<crate::tags::CharBlock68>
 
 /// `1e2150` (`eax` a prop reference, `ebx` an actor): the actor lets go of the prop reference
 /// wherever it holds it, in its swarm and in every behaviour layer's hook at slot `+0x28`.
-pub fn f1e2150(cx: &mut AiCx, prop_ref: u32, actor: Handle) {
+pub async fn f1e2150(cx: &mut AiCx<'_>, prop_ref: u32, actor: Handle) {
     let a = cx.actor_mut(actor);
     if a.o338() == prop_ref {
         a.set_o338(NONE);
@@ -635,7 +636,7 @@ pub fn f1e2150(cx: &mut AiCx, prop_ref: u32, actor: Handle) {
     let mut layer: i16 = 0;
     while cx.actor(actor).stack_top() >= layer {
         let id = cx.actor(actor).layer_behaviour(layer);
-        x::ai::behaviour_hook(cx, 0x28, id, actor, (layer < 4).then_some(layer), prop_ref);
+        x::ai::behaviour_hook(cx, 0x28, id, actor, (layer < 4).then_some(layer), prop_ref).await;
         layer += 1;
     }
 }
@@ -648,7 +649,7 @@ pub async fn f1e1a00(cx: &mut AiCx<'_>, actor: Handle, flag: u32) {
     let mut layer: i16 = 0;
     while cx.actor(actor).stack_top() >= layer {
         let id = cx.actor(actor).layer_behaviour(layer);
-        x::ai::behaviour_hook(cx, 0x1c, id, actor, (layer < 4).then_some(layer), 0);
+        x::ai::behaviour_hook(cx, 0x1c, id, actor, (layer < 4).then_some(layer), 0).await;
         layer += 1;
     }
     cx.actor_mut(actor).set_stack_top(-1);
@@ -694,7 +695,7 @@ pub async fn f1e1a00(cx: &mut AiCx<'_>, actor: Handle, flag: u32) {
             };
             cx.ai.prop_refs.get(h).expect("live").next()
         };
-        f1e2150(cx, pr, actor);
+        f1e2150(cx, pr, actor).await;
         let h = cx.ai.prop_refs.handle_at(slot).expect("the reference is still live");
         let track = cx.ai.prop_refs.get(h).expect("live").track();
         if track != NONE {
@@ -716,7 +717,7 @@ pub async fn f1e1a00(cx: &mut AiCx<'_>, actor: Handle, flag: u32) {
     let mut it = ActorIter::new(true);
     while let Some(other) = f1e46c0(cx, &mut it) {
         if other.index() != actor.index() {
-            f1e1740(cx, other, actor.raw());
+            f1e1740(cx, other, actor.raw()).await;
         }
     }
     x::ai::f2628f0(cx, actor).await;
@@ -1418,7 +1419,7 @@ fn reset_track_block(t: &mut crate::records::Track) {
 /// `1e23c0` (stdcall: `actor`): clears the actor's perception for a reset: its location, its
 /// notice words and its state, the behaviour layers' hook at slot `+0x30`, and each prop
 /// reference's position record (location none, no bsp, the dword at `+0x44` none) and track block.
-pub fn f1e23c0(cx: &mut AiCx, actor: Handle) {
+pub async fn f1e23c0(cx: &mut AiCx<'_>, actor: Handle) {
     let bsp = cx.ai.word_4686c4;
     {
         let a = cx.actor_mut(actor);
@@ -1447,7 +1448,7 @@ pub fn f1e23c0(cx: &mut AiCx, actor: Handle) {
     let mut layer: i16 = 0;
     while cx.actor(actor).stack_top() >= layer {
         let id = cx.actor(actor).layer_behaviour(layer);
-        x::ai::behaviour_hook(cx, 0x30, id, actor, (layer < 4).then_some(layer), 0u32);
+        x::ai::behaviour_hook(cx, 0x30, id, actor, (layer < 4).then_some(layer), 0u32).await;
         layer += 1;
     }
     let mut pr = cx.actor(actor).prop_refs();
@@ -1480,7 +1481,7 @@ pub fn f1e23c0(cx: &mut AiCx, actor: Handle) {
 /// reference's are set again from where they are, a tenth of a unit above. True when the
 /// actor's object is still there (`1e13f0`).
 pub async fn f1e1500(cx: &mut AiCx<'_>, actor: Handle) -> bool {
-    f1e23c0(cx, actor);
+    f1e23c0(cx, actor).await;
     f1e22d0(cx, false, actor).await;
     {
         let (o3f8, o3f4) = {
@@ -1544,4 +1545,22 @@ pub async fn f1e1500(cx: &mut AiCx<'_>, actor: Handle) -> bool {
         pr = next;
     }
     true
+}
+
+/// `1e4500` (`eax` an actor, `di` a level): a level above 3 is left alone. Level 0 or 1 lets go of
+/// every reference of the actor at state 3 or above (`25d580`), level 2 marks those with a track
+/// (`25d510`); every level of 3 or less, negative ones too, is then stored in the actor's word
+/// `+0x86`, with the dword `+0x88` cleared.
+pub fn f1e4500(cx: &mut AiCx, actor: Handle, level: i16) {
+    if level > 3 {
+        return;
+    }
+    match level {
+        0 | 1 => crate::perception::f25d580(cx, actor),
+        2 => crate::perception::f25d510(cx, actor),
+        _ => {}
+    }
+    let a = cx.actor_mut(actor);
+    a.set_level2(level);
+    a.set_o88(0);
 }

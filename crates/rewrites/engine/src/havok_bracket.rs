@@ -215,13 +215,6 @@ impl Bracket {
         Bracket { block, stage: Stage::Start, pass: 0, objects: 0, counter: 0, offset: 0, object: 0, pressure: false, step: None }
     }
 
-    /// The `st(0)` the last call returned ([`Shell::set_st0`]).
-    pub fn set_st0(&mut self, st0: Option<[u8; 10]>) {
-        if let Some(step) = self.step.as_mut() {
-            step.set_st0(st0);
-        }
-    }
-
     /// The next call, or [`BracketNext::Done`]. `eax` is the last call's
     /// return value. A fault is the guest's own.
     pub fn advance(&mut self, m: &mut dyn GuestMemory, eax: u32) -> Result<BracketNext, MemFault> {
@@ -410,7 +403,6 @@ pub fn entry(cx: Cx) -> EntryFuture {
                 BracketNext::Step(want) => {
                     let regs = cx.call(want.guest_call_reserving(FRAME)).await?;
                     eax = regs.eax;
-                    bracket.set_st0(regs.st0);
                 }
             }
         }

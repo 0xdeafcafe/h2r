@@ -13,9 +13,11 @@
 pub mod display_rate;
 pub mod observe;
 mod bodies;
+mod contact;
 mod markers;
 pub mod mirror;
 mod particles;
+pub mod reflections;
 mod ribbons;
 mod shadows;
 pub mod targets;
@@ -27,9 +29,9 @@ use frame_types::{Slot, SlotAt, TargetRef};
 use gfx::Clear;
 use gfx::external::{ExternalAttachments, ExternalDraws, TargetCopy};
 
-use crate::options::{AntiAliasing, Reflections, RenderOptions};
+use crate::options::{AmbientOcclusion, AntiAliasing, Reflections, RenderOptions};
 use crate::program::ViewInputs;
-use crate::stage::{Frame, FrameOp, Stage, StageWork};
+use crate::stage::{ConeMark, Cones, Frame, FrameOp, Stage, StageWork};
 pub use observe::{DrawNote, Observe, Snapshot, WalkObserver};
 pub use targets::{GUEST, Target, Targets};
 
@@ -65,6 +67,19 @@ pub struct E3Counts {
     /// Draws of the lights only E3 records: the beyond-guest lights and
     /// the first-person set.
     pub light_draws: u32,
+    /// Shadows Ultra (docs/graphics/e3-lighting-cones.md): the cones the
+    /// renderer shadows itself, of which the content flagged off, the
+    /// views whose flashlight holds a slot, the lit cones the four slots
+    /// left unshadowed, and the frustums that make no projection.
+    pub cones_shadowed: u32,
+    pub cones_flagged_off: u32,
+    pub flashlight_shadowed: u32,
+    pub shadows_over_cap: u32,
+    pub cones_refused: u32,
+    /// Chosen cones whose shadow sequence the frame carries, and those it
+    /// could not carry and draws unshadowed (`FrameOp::Cone`).
+    pub cones_drawn: u32,
+    pub cones_kept: u32,
 }
 
 impl E3Counts {
@@ -76,6 +91,19 @@ impl E3Counts {
             lights_beyond_guest: choice.beyond_guest(),
             first_person_lights: choice.first_person(),
             light_draws: 0,
+            ..Self::default()
+        }
+    }
+
+    /// These counts with the choice of cones to shadow `work` records.
+    pub fn with_cones(self, work: crate::cone_shadows::ConeWork) -> Self {
+        Self {
+            cones_shadowed: work.cones_shadowed,
+            cones_flagged_off: work.cones_flagged_off,
+            flashlight_shadowed: work.flashlight_shadowed,
+            shadows_over_cap: work.shadows_over_cap,
+            cones_refused: work.cones_refused,
+            ..self
         }
     }
 }
@@ -206,13 +234,23 @@ pub(crate) fn last_stages(ops: &[FrameOp], keep: impl Fn(Slot) -> bool) -> Vec<(
 
 /// The graph's own stages, by the index of the op they follow, in the
 /// order they draw there.
-fn graph_stages(ops: &[FrameOp], cameras: &Cameras, scene: &std::sync::Arc<FrameScene>) -> HashMap<usize, Vec<(SlotAt, Box<dyn Stage>)>> {
+fn graph_stages(
+    ops: &[FrameOp],
+    cameras: &Cameras,
+    scene: &std::sync::Arc<FrameScene>,
+    options: &RenderOptions,
+) -> HashMap<usize, Vec<(SlotAt, Box<dyn Stage>)>> {
     let mut after: HashMap<usize, Vec<(SlotAt, Box<dyn Stage>)>> = HashMap::new();
     let mut add = |stages: Vec<(usize, SlotAt, Box<dyn Stage>)>| {
         for (i, at, stage) in stages {
             after.entry(i).or_default().push((at, stage));
         }
     };
+    // Contact occlusion follows the base layers, before the additive ones.
+    if options.ambient_occlusion == AmbientOcclusion::Contact {
+        add(contact::plan(ops, cameras, scene));
+    }
+    add(reflections::plan(ops, cameras, *options, reflections::march()));
     add(shadows::plan(ops, cameras, scene));
     add(particles::plan(ops, cameras));
     add(ribbons::plan(ops, cameras, scene));
@@ -342,6 +380,18 @@ impl<'a, 'g> Walk<'a, 'g> {
         self.targets.get(self.gpu.device, r)
     }
 
+    /// The edges of a cone's tile in target 9, `[ordinary, flashlight]`
+    /// ([`crate::cone_shadows::tile_edge`]) in a frame that shadows cones;
+    /// `[0, 0]` in one that does not.
+    fn tile_edges(&self) -> [u32; 2] {
+        if !self.options.cones_shadowed() {
+            return [0, 0];
+        }
+        let scale = self.targets.scale().uniform_integer().unwrap_or(1);
+        let factor = crate::lighting::shadow_scale(scale, self.options.shadows);
+        [crate::cone_shadows::tile_edge(factor, false), crate::cone_shadows::tile_edge(factor, true)]
+    }
+
     fn submit(&mut self) {
         let encoder = std::mem::replace(&mut self.encoder, self.gpu.device.create_command_encoder(&Default::default()));
         let uploads = self.arena.upload_commands(self.gpu.queue);
@@ -359,6 +409,19 @@ impl<'a, 'g> Walk<'a, 'g> {
             FrameOp::Stage { slot, stage } => self.stage(*slot, &mut **stage, view),
             // Drawn by the walk, which holds the ops before it.
             FrameOp::Mirror { .. } => {}
+            FrameOp::OnCones(inner) => {
+                if self.options.cones_shadowed() {
+                    self.op(inner, view);
+                }
+            }
+            FrameOp::Cone(mark) => {
+                if let (true, Some(e3)) = (self.options.cones_shadowed(), self.report.e3.as_mut()) {
+                    match mark {
+                        ConeMark::Drawn => e3.cones_drawn += 1,
+                        ConeMark::Kept => e3.cones_kept += 1,
+                    }
+                }
+            }
         }
     }
 
@@ -446,6 +509,9 @@ impl<'a, 'g> Walk<'a, 'g> {
         if stage.lighting_only().is_some_and(|m| m != self.options.lighting) {
             return;
         }
+        if stage.cones().is_some_and(|c| (c == Cones::Shadowed) != self.options.cones_shadowed()) {
+            return;
+        }
         let (colour, depth) = self.bound;
         let Some(c) = self.target(colour) else {
             logging::error_once!(target: "native_render", "frame graph: stage {} with no colour bound; it draws nothing", stage.name());
@@ -465,6 +531,12 @@ impl<'a, 'g> Walk<'a, 'g> {
             },
         };
         let sampled = self.sampled(&*stage, (colour, depth));
+        // Reflections: Full's copies are the scene's: a stage on another
+        // target of another size has none.
+        let reflections = (self.options.reflections == Reflections::Full
+            && colour == TargetRef::SceneColour
+            && c.size == self.targets.size())
+        .then(|| self.targets.reflection(self.gpu.device));
         let attachments = ExternalAttachments {
             uploads: self.arena.clone(),
             device: self.gpu.device.clone(),
@@ -480,10 +552,15 @@ impl<'a, 'g> Walk<'a, 'g> {
             single_display: true,
             lighting: self.options.lighting,
             sharp_shadows: self.options.shadows != crate::options::Shadows::Retail,
+            reflections,
+            tile_edges: self.tile_edges(),
             copy: TargetCopy::Display,
         };
         let inputs = view(slot, c.size);
-        let key = gfx::timing::StageKey { stage: stage.name(), view: slot.view, slot: slot.slot.name() };
+        // The layer-8 stage that marches the copies is timed apart from the
+        // layers that do not (`reflections`).
+        let timed = if stage.marches() && attachments.reflections.is_some() { "reflection_march" } else { stage.name() };
+        let key = gfx::timing::StageKey { stage: timed, view: slot.view, slot: slot.slot.name() };
         let inputs = match mirrored {
             Some((words, height)) => mirror::inputs(&inputs, words, height),
             None => inputs,
@@ -662,16 +739,25 @@ pub(crate) fn walk(
     crate::options::set_texture_filtering(options.texture_filtering);
     // The guest's shadow maps are tiles at `shadow_scale` of the guest's
     // size ("Shadows"): the map target is made at least that big.
-    targets.set_shadow_floor(crate::lighting::shadow_scale(1, options.shadows));
+    // A frame that shadows cones makes it at least the flashlight's tile.
+    let floor = crate::lighting::shadow_scale(1, options.shadows);
+    targets.set_shadow_floor(if options.cones_shadowed() { floor.max(crate::cone_shadows::FLASHLIGHT_FACTOR) } else { floor });
     let Frame { scene, ops, observe, .. } = frame;
     let observer = observe.take().map(|make| make(scene.id, options));
-    let mut extra = graph_stages(ops, cameras, scene);
+    let mut extra = graph_stages(ops, cameras, scene, &options);
     let view = |slot: SlotAt, size: (u32, u32)| view_inputs(cameras, slot, size);
     let mut walk = Walk::new(gpu, targets, options, scene.id, observer);
     // E3 chooses its lights from every view's candidates, as the stages
     // beyond the guest's were chosen when the frame was built.
     walk.report.e3 = (options.lighting == crate::lighting::Lighting::E3)
-        .then(|| E3Counts::of(&crate::light_choice::choose(scene)));
+        .then(|| {
+            let lit = crate::light_choice::choose(scene);
+            let counts = E3Counts::of(&lit);
+            match options.shadows {
+                crate::options::Shadows::Ultra => counts.with_cones(crate::cone_shadows::choose(scene, &lit).work),
+                _ => counts,
+            }
+        });
     // The graph opens every frame on the scene's targets, cleared: no
     // guest view setup binds or clears them (`render_bridge::one_frame`).
     let (colour, depth) = FRAME_TARGETS;

@@ -10,6 +10,8 @@ status = "in progress"
 doc = ["engine/sim-world.md", "engine/sim-rewrite.md"]
 
 [dependencies]
+# The game limits (`rules::Limits`: players and teams) the game stores are sized by.
+rules.workspace = true
 sim-core.workspace = true
 sim-world.workspace = true
 simd.workspace = true

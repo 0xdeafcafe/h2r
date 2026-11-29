@@ -30,7 +30,7 @@ use native_render::lights::LightConstants;
 use native_render::look;
 use native_render::program::InheritedCull;
 use native_render::program::ViewInputs;
-use native_render::stage::{FrameOp, Stage, StageWork, frame_builder};
+use native_render::stage::{ConeMark, Cones, FrameOp, Stage, StageWork, frame_builder};
 use native_render::shadow_look::{CASTER_LAYER, OPACITY_LAYER, RECEIVER_LAYER};
 use native_render::world::{ModelRows, Owner, World, WorldDraw};
 use render_bridge::native_lights::Host;
@@ -189,6 +189,7 @@ impl Glue {
             binding,
             projection: None,
             caster_map: None,
+            tile: None,
             frozen: None,
         })
     }
@@ -303,12 +304,13 @@ impl Host for Glue {
         lights: &[frame_scene::Light],
         host_lights: &[frame_scene::Light],
         beyond_guest: &[frame_scene::Light],
+        guest_casts: &[u32],
         clusters: &[u16],
         placements: &[u16],
         fpu: engine::light_constants::Fpu,
     ) {
         self.refresh_edits(&*mem);
-        self.frame_light_items(mem, lights, host_lights, beyond_guest, clusters, placements, fpu);
+        self.frame_light_items(mem, lights, host_lights, beyond_guest, guest_casts, clusters, placements, fpu);
     }
 
     fn draw_first_person_lights(
@@ -1326,6 +1328,10 @@ struct PreparedLight {
     /// A caster run's shadow map size in target 9's guest texels: the run
     /// draws in that viewport of target 9 ([`host::shadow`]).
     caster_map: Option<(u32, u32)>,
+    /// The caster run of a cone the renderer shadows: its map is a square
+    /// of the frame's tile edge, not the guest's size
+    /// ([`host::shadow::Tile::map`]).
+    tile: Option<host::shadow::Tile>,
     /// A receiver run's map, frozen by its light's caster run before it.
     frozen: Option<host::shadow::Frozen>,
 }
@@ -1400,15 +1406,24 @@ struct RunPass {
     /// The lighting whose frames draw the pass, `None` for every one
     /// (E3's own lights draw in E3 alone, `Stage::lighting_only`).
     only: Option<native_render::lighting::Lighting>,
+    /// Whether the pass is a shadowed cone's or the unshadowed draw of a
+    /// cone the renderer shadows (`Stage::cones`).
+    cones: Option<Cones>,
 }
 
 impl RunPass {
     fn new(light: PreparedLight) -> Self {
-        Self { light, only: None }
+        Self { light, only: None, cones: None }
     }
 
     fn only(light: PreparedLight, lighting: native_render::lighting::Lighting) -> Self {
-        Self { light, only: Some(lighting) }
+        Self { light, only: Some(lighting), cones: None }
+    }
+
+    /// A pass of a cone's shadow sequence: drawn in E3 frames that shadow
+    /// cones alone.
+    fn shadowed_cone(light: PreparedLight) -> Self {
+        Self { light, only: Some(native_render::lighting::Lighting::E3), cones: Some(Cones::Shadowed) }
     }
 }
 
@@ -1427,6 +1442,10 @@ impl Stage for RunPass {
 
     fn lighting_only(&self) -> Option<native_render::lighting::Lighting> {
         self.only
+    }
+
+    fn cones(&self) -> Option<Cones> {
+        self.cones
     }
 
     fn record(&mut self, t: &gfx::external::ExternalAttachments, view: &native_render::program::ViewInputs) -> StageWork {
@@ -1463,6 +1482,7 @@ impl RunPass {
     ) -> Result<gfx::external::ExternalDraws, &'static str> {
         let (request, clip) = match self.light.caster_map {
             Some(map) => {
+                let map = host::shadow::Tile::map(self.light.tile, t, map);
                 let view = host::shadow::caster_view(request, map);
                 let (w, h) = map;
                 (view, gfx::external::PixelRect { x: 0, y: 0, width: w, height: h })

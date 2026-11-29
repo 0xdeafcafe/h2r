@@ -357,7 +357,8 @@ fn the_attach_matches_the_lifted_ef4f0() {
     let reals = [0.0f32, 0.5, -0.5, 1.0, -1.0, 5.0, f32::NAN];
     for n in 0..600 {
         let kind = rng.pick(&[5u16, 5, 2]);
-        let style = rng.pick(&[0u16, 2, 1]);
+        // Style 2's `ef070` is a typed kernel, with its own differential.
+        let style = rng.pick(&[0u16, 1]);
         let mut body = vec![0u8; SIZE];
         body[..4].copy_from_slice(&0xe000_0012u32.to_le_bytes());
         let b148 = rng.pick(&[0u32, 2, 0x800, 0x802]);
@@ -366,7 +367,8 @@ fn the_attach_matches_the_lifted_ef4f0() {
             body[at..at + 4].copy_from_slice(&rng.pick(&reals).to_bits().to_le_bytes());
         }
         body[0x348] = rng.next() as u8;
-        body[0x350] = rng.pick(&[0u8, 1, 2, 3]);
+        body[0x350] = rng.pick(&[0u8, 1, 2, 3, 4]);
+        body[0x351] = rng.pick(&[0u8, 2, 30, 255]);
         body[0x116..0x118].copy_from_slice(&0x418i16.to_le_bytes());
         for n in 0..3 {
             let at = 0x440 + 4 * n;
@@ -387,15 +389,35 @@ fn the_attach_matches_the_lifted_ef4f0() {
             writes.push((ptr, vector_bytes([rng.pick(&reals), rng.pick(&reals), rng.pick(&reals)])));
         }
         writes.push((CELL_AT, f(7.0)));
+        // What `eec90`, `2053c0` and `d1210` read besides the body.
+        let plain = [0.0f32, 0.25, -0.5, 1.0, -1.0, 5.0];
+        for at in [0x1d4u32, 0x1d8, 0x1dc, 0x1e0, 0x1fc, 0x200, 0x204, 0x208, 0x210, 0x234, 0x238] {
+            writes.push((DEFINITION + at, f(rng.pick(&reals))));
+        }
+        for at in [0x250u32, 0x254] {
+            writes.push((DEFINITION + at, f(rng.pick(&[0.0f32, 0.5, 2.0, -1.0, 1.5]))));
+        }
+        for (at, v) in [(K_ONE, 1.0f32), (0x0045_dbcc, -1.0), (0x0045_dc54, 0.5), (0x0045_df50, -1.5), (0x0045_dddc, 1.5)] {
+            writes.push((at, f(v)));
+        }
+        for (at, v) in [(0x0045_dcc0u32, 1.0f64), (0x0045_e0a0, rng.pick(&[0.5f64, 2.0, 57.29]))] {
+            writes.push((at, v.to_bits().to_le_bytes().to_vec()));
+        }
+        for at in [0x70u32, 0x74, 0x78, 0x7c, 0x80, 0x84, 0x150, 0x154, 0x158] {
+            let at = at as usize;
+            body[at..at + 4].copy_from_slice(&rng.pick(&plain).to_bits().to_le_bytes());
+        }
+        for at in [0x1b4usize, 0x35c] {
+            body[at..at + 4].copy_from_slice(&rng.pick(&reals).to_bits().to_le_bytes());
+        }
+        body[0x38b] = rng.pick(&[0u8, 1, 0xff]);
+        writes.push((K_ATTACH_SHORT, f(rng.pick(&[0.5f32, 4.0, 40.0]))));
+        writes.push((K_ATTACH_LONG, f(rng.pick(&[1.0f32, 8.0, 80.0]))));
         writes.push((BODY, body));
-        let found = rng.pick(&[0u32, 1]);
-        let slid = rng.pick(&reals);
-        let stubs = [
-            Stub::new(0x000f_42f0, 0, 0, found),
-            Stub::new(0x000e_ec90, 1, 4, 0),
-            Stub::new(0x000e_f070, 0, 0, 0),
-            Stub { effect: Some((BODY + 0x3dc, slid.to_bits())), ..Stub::new(0x0020_53c0, 2, 8, 0) },
-        ];
+        // The lifted `eec90`, `2053c0`, `2054b0`, `d1210` and `f42f0` run:
+        // the typed ones are kernels. The CRT's `pow` is the one callee.
+        let pow = rng.pick(&[0.0f64, 0.5, 1.0, 2.5, -1.0, 1e-3, 40.0]);
+        let stubs = [Stub { st0: Some(sim_objects::x80::f80_from_f64(pow)), ..Stub::new(0x0037_2d48, 0, 0, 0) }];
         let case = Case {
             point: 0x000e_f4f0,
             writes: &writes,
@@ -404,6 +426,113 @@ fn the_attach_matches_the_lifted_ef4f0() {
             stubs: &stubs,
             watch: &[(BODY, SIZE as u32), (CELL_AT, 4)],
         };
-        check_masked(&format!("ef4f0 case {n} type {kind} style {style} found {found}"), &case, &attach_entry, 0);
+        check_masked(&format!("ef4f0 case {n} type {kind} style {style}"), &case, &attach_entry, 0);
+    }
+}
+
+const MOVER_RECORD: u32 = 0x0060_c000;
+const MOVER_ELEMENT: u32 = 0x0060_c200;
+const MOVER_OUT: u32 = 0x0060_d000;
+
+/// `205510 (out: ecx, record: edx) -> al`, the out block placed where the
+/// caller says.
+fn mover_entry(cx: Cx) -> EntryFuture {
+    Box::pin(async move {
+        let (out, record) = (cx.entry().ecx, cx.entry().edx);
+        let (addr, mut body) = VehicleCalls::record(&cx, OBJECT);
+        let mut host = VehicleCalls::new(cx, addr, &body);
+        host.scratch.base = out - VECTOR;
+        let mut vector = [0.0f32; 3];
+        let moved = host.mover(&mut body, 0, record, &mut vector).await;
+        Ok(Ret::new(u32::from(moved), 0))
+    })
+}
+
+#[test]
+fn the_early_mover_matches_the_lifted_205510() {
+    let mut rng = Rng(0x0e41_1e57_0005_5510);
+    for n in 0..300 {
+        let count = rng.pick(&[0u32, 1, 3]);
+        let flags = rng.pick(&[0u8, 1, 2, 3]);
+        let mut writes = world(0);
+        writes.push((BODY, vec![0u8; SIZE]));
+        writes.push((MOVER_RECORD + 0x4c, le(count)));
+        writes.push((MOVER_RECORD + 0x50, le(MOVER_ELEMENT)));
+        let mut element = vec![0u8; 0x60];
+        element[0x3c] = flags;
+        for at in (0x48..0x60).step_by(4) {
+            element[at..at + 4].copy_from_slice(&rng.next().to_le_bytes());
+        }
+        writes.push((MOVER_ELEMENT, element));
+        let case = Case {
+            point: 0x0020_5510,
+            writes: &writes,
+            regs: Regs { ecx: MOVER_OUT, edx: MOVER_RECORD, esi: 0x3333, ..Default::default() },
+            stack: &[],
+            stubs: &[],
+            watch: &[(MOVER_OUT, 0x18)],
+        };
+        check_masked(&format!("205510 case {n} count {count} flags {flags}"), &case, &mover_entry, 0xff);
+    }
+}
+
+const STEER_DIR: u32 = 0x0060_e000;
+
+/// `ef070 (object: eax)`: the steering follow.
+fn steer_entry(cx: Cx) -> EntryFuture {
+    Box::pin(async move {
+        let object = cx.entry().eax;
+        let (addr, mut body) = VehicleCalls::record(&cx, object);
+        let mut host = VehicleCalls::new(cx, addr, &body);
+        host.ef070(&mut body, object).await;
+        host.flush(&body);
+        Ok(Ret::new(0, 0))
+    })
+}
+
+#[test]
+fn the_steering_matches_the_lifted_ef070() {
+    let mut rng = Rng(0x00ef_0700_5eed_0070);
+    let reals = [0.0f32, 0.5, -0.5, 1.0, -1.0, 0.001, 3.0, -2.0, 100.0, 1e-6];
+    for n in 0..600 {
+        let mut body = vec![0u8; SIZE];
+        body[..4].copy_from_slice(&0xe000_0012u32.to_le_bytes());
+        for at in [0x70usize, 0x74, 0x150, 0x154, 0x1b0, 0x1b4, 0x1b8, 0x358] {
+            body[at..at + 4].copy_from_slice(&rng.pick(&reals).to_bits().to_le_bytes());
+        }
+        body[0x38b] = rng.next() as u8;
+        body[0x349] = rng.next() as u8;
+        let mut writes = world(0);
+        writes.push((DEFINITION + 0x220, f(rng.pick(&reals))));
+        for at in [0x22cu32, 0x230, 0x234, 0x238] {
+            writes.push((DEFINITION + at, f(rng.pick(&reals))));
+        }
+        for (at, v) in [
+            (K_ONE, 1.0f32),
+            (K_WAKE, 0.01),
+            (0x0045_e098, 1.0),
+            (0x0045_df50, 3.14),
+            (0x0045_dddc, -3.14),
+            (0x0045_dfe0, -1.0),
+            (0x0045_e01c, 1.0),
+            (0x0045_e094, 2.0),
+            (0x0045_df88, 1.0),
+        ] {
+            writes.push((at, f(v)));
+        }
+        writes.push((G_DEFAULT_DIRECTION, le(STEER_DIR)));
+        writes.push((STEER_DIR, [f(0.0), f(1.0)].concat()));
+        writes.push((points::GAME_TIME.base, le(TIME)));
+        writes.push((TIME + 4, f(rng.pick(&[0.0333f32, 1.0]))));
+        writes.push((BODY, body));
+        let case = Case {
+            point: 0x000e_f070,
+            writes: &writes,
+            regs: Regs { eax: OBJECT, ecx: 0x1111, edx: 0x2222, ..Default::default() },
+            stack: &[],
+            stubs: &[],
+            watch: &[(BODY, SIZE as u32)],
+        };
+        check_masked(&format!("ef070 case {n}"), &case, &steer_entry, 0);
     }
 }

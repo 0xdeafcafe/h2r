@@ -110,7 +110,7 @@ refers to:
 | 25 | request to boot a player | `0x4529a0` | 8 | 0 |
 
 Payload sizes are the in-memory records, not the encoded bits; the
-encoders were not read.
+encoders are in [the netcode options](../../live/netcode-options.md).
 
 **Event generation.** `0xb5a70` is the one entry that queues an event:
 type and reference count are its first two stack arguments, then the

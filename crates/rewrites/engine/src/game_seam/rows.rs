@@ -1,4 +1,4 @@
-//! Rows 6, 7, 17, 19, 20, 21, 22 and 23 as the driver's `World` rows
+//! Rows 7, 17, 19, 20, 21, 22 and 23 as the driver's `World` rows
 //! (docs/engine/sim-world.md, "World rows and callouts"). The steps are
 //! `sim_game::rows` and `sim_game::rounds`, pure over the game store; these
 //! bodies run them over the `Access` the driver builds and make the guest
@@ -6,7 +6,6 @@
 //!
 //! | Row | Callees | Called |
 //! |---|---|---|
-//! | 6 `game_engine` | the engine's update `0x15c150` ([`ENGINE_UPDATE`]) | once; its virtuals are the guest's |
 //! | 7 `stats_update` | the CRT `time`, the engine's standings `0x23f3e0` | the clock when the block opens; the standings when the game is ranked |
 //! | 17 `post_game` | the round's leaves and the engine's state virtual | by the round state, see [`post_game_body`] |
 //! | 19 `state_4f55ec_update` | the AI's notice `0x1c9830` ([`AI_NOTICE`]) | once per timer that fires, after that timer |
@@ -24,7 +23,7 @@
 use sim_game::rows as steps;
 use sim_world::{Access, StoreId, StoreSet, Tick};
 
-use super::{engine, results, timers};
+use super::{results, timers};
 use crate::sim_tick::{Callee, Callouts, GUEST_RESERVE, RowFuture, WorldRow};
 
 pub(super) const fn callee(entry: u32, name: &'static str, reads: StoreSet, writes: StoreSet) -> Callee {
@@ -103,26 +102,6 @@ fn fade_body<'a>(a: &'a mut Access<'_>, t: &'a Tick, c: &'a Callouts<'a>) -> Row
 fn clock_body<'a>(a: &'a mut Access<'_>, t: &'a Tick, _: &'a Callouts<'a>) -> RowFuture<'a> {
     Box::pin(async move {
         steps::time_clock(a, t);
-        Ok(())
-    })
-}
-
-/// The engine's update: the game type's round logic, the engine's virtuals
-/// and the leaves under them are the guest's lifted body. It reads the
-/// players and the objects and writes the game and the extensions' state.
-pub const ENGINE_UPDATE: Callee = callee(
-    engine::ENTRY,
-    "game_engine",
-    StoreSet::of(&[StoreId::Players, StoreId::Objects]),
-    StoreSet::of(&[StoreId::Game, StoreId::Ext]),
-);
-
-/// Row 6: the engine's update, called once.
-pub const ENGINE: WorldRow = WorldRow { body: engine_body, callees: &[ENGINE_UPDATE] };
-
-fn engine_body<'a>(a: &'a mut Access<'_>, _: &'a Tick, c: &'a Callouts<'a>) -> RowFuture<'a> {
-    Box::pin(async move {
-        c.call(a, &ENGINE_UPDATE, c.guest_call(&ENGINE_UPDATE).ebx(c.record())).await?;
         Ok(())
     })
 }

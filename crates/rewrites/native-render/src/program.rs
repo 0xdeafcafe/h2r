@@ -373,6 +373,18 @@ fn compile_with_textures(
     alpha_test: Option<(wgpu::CompareFunction, u8)>,
     dims: [Option<TextureDim>; 4],
 ) -> Result<MaterialProgram, String> {
+    compile_with_sun(look, microcode, alpha_test, dims, None)
+}
+
+/// [`compile_with_textures`] with the lightmap stage `sun_stage` fetching
+/// `I + D * S` (docs/graphics/dynamic-lighting.md, "The frame").
+fn compile_with_sun(
+    look: &PassLook,
+    microcode: &[u8],
+    alpha_test: Option<(wgpu::CompareFunction, u8)>,
+    dims: [Option<TextureDim>; 4],
+    sun_stage: Option<u8>,
+) -> Result<MaterialProgram, String> {
     if look.per_draw_inputs {
         // Resolved with the instance's inputs only; per-draw ones (object
         // functions, lighting, time) are not evaluated here.
@@ -393,12 +405,16 @@ fn compile_with_textures(
         w_buffer: true,
         shadow: [None; 4],
         sharp_shadow: 0,
+        sun_stage,
         // The world's, the layers', the fog's and the water's passes draw
         // in a game view (an editor's layers check their own mask first,
         // `layers_load::load_with`).
         view: ViewGiven::game_view("material pass"),
     };
     let t = translate_program(&parts, psh::translate, Unsupplied::UnusedDiffuse)?;
+    if sun_stage.is_some() && !t.wgsl.contains("xps_sun_lit(xps_frag") {
+        return Err("the lightmap stage is not a plain projective fetch, which the live sun replaces".into());
+    }
     Ok(MaterialProgram {
         wgsl: t.wgsl,
         stages: look.textures,
@@ -441,9 +457,26 @@ pub fn compile_section(
     microcode: &[u8],
     dims: [Option<TextureDim>; 4],
 ) -> Result<MaterialProgram, String> {
+    compile_section_lit(pass, microcode, dims, false)
+}
+
+/// [`compile_section`] for a BSP with a sun bake (`sun`): a pass that
+/// samples the lightmap fetches `I + D * S` there, and a pass whose
+/// lightmap fetch cannot be replaced is refused by name. A pass that does
+/// not sample the lightmap is the retail program.
+pub fn compile_section_lit(
+    pass: &WorldPass,
+    microcode: &[u8],
+    dims: [Option<TextureDim>; 4],
+    sun: bool,
+) -> Result<MaterialProgram, String> {
     world_parity(&pass.look)?;
     world_constants_read(&pass.look, microcode)?;
-    let mut p = compile_with_textures(&pass.look, microcode, pass.state.alpha_test, dims)?;
+    let sun_stage = sun
+        .then(|| pass.look.textures.iter().position(|s| *s == Stage::Lightmap))
+        .flatten()
+        .and_then(|n| u8::try_from(n).ok());
+    let mut p = compile_with_sun(&pass.look, microcode, pass.state.alpha_test, dims, sun_stage)?;
     p.texaccum_dimensions.clone_from(&pass.texaccum_dimensions);
     // The pass's polygon offset is its fragments' (`frame_pixel` keeps it).
     crate::pass_state::DepthOffset::apply(pass.state.depth_offset, &mut p.pixel);
@@ -614,6 +647,19 @@ pub fn compile_section_rigid(
     microcode: &[u8],
     dims: [Option<TextureDim>; 4],
 ) -> Result<RigidProgram, String> {
+    compile_section_rigid_lit(look, alpha_test, microcode, dims, false)
+}
+
+/// [`compile_section_rigid`] with the live sun's lightmap fetch where
+/// `sun` ([`compile_section_lit`]): a placement shares its material's
+/// texture group, so it must read the same bindings.
+pub fn compile_section_rigid_lit(
+    look: &PassLook,
+    alpha_test: Option<(wgpu::CompareFunction, u8)>,
+    microcode: &[u8],
+    dims: [Option<TextureDim>; 4],
+    sun: bool,
+) -> Result<RigidProgram, String> {
     let program =
         vsh::Program::parse(microcode).map_err(|e| format!("rigid vertex program: {e:?}"))?;
     let read = constants_read(&program)?;
@@ -626,7 +672,11 @@ pub fn compile_section_rigid(
             "rigid vertex program reads c[{c}], which the native pass does not set"
         ));
     }
-    let p = compile_with_textures(look, microcode, alpha_test, dims)?;
+    let sun_stage = sun
+        .then(|| look.textures.iter().position(|s| *s == Stage::Lightmap))
+        .flatten()
+        .and_then(|n| u8::try_from(n).ok());
+    let p = compile_with_sun(look, microcode, alpha_test, dims, sun_stage)?;
     let words = microcode[4..4 + 16 * program.instructions.len()]
         .chunks_exact(4)
         .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
@@ -854,6 +904,9 @@ pub(crate) struct PassParts<'a> {
     /// The shadow stages (bit `n` for stage `n`) that compare with the
     /// Sharp edge ([`psh::PixelOptions::sharp_shadow`]); 0 is retail's.
     pub sharp_shadow: u8,
+    /// The lightmap stage the live sun puts `I + D * S` in
+    /// ([`psh::PixelOptions::sun_stage`]); `None` is retail's.
+    pub sun_stage: Option<u8>,
     /// The view constants the stage drawing the pass gives it: a program
     /// reading another is refused, named ([`ViewGiven::check`]).
     pub view: ViewGiven,
@@ -946,6 +999,7 @@ fn translate_program(
         alpha_test: p.alpha_test.map(|(f, _)| alpha_func(f)),
         shadow: p.shadow,
         sharp_shadow: p.sharp_shadow,
+        sun_stage: p.sun_stage,
         ..Default::default()
     };
     let mut signed = [[false; 4]; 4];
@@ -1859,6 +1913,9 @@ pub struct ProgramSet {
     /// Only groups sampling the structure lightmap have alternate bindings.
     /// `None` keeps ordinary loads free of replacement textures and groups.
     relit: Option<Vec<Option<RelitBatch>>>,
+    /// The Dynamic lighting row's groups: each lightmap batch with its
+    /// indirect and direct pages bound. `None` without a sun bake.
+    sun: Option<SunBatches>,
     /// The cull the passes that inherit it draw with
     /// ([`ProgramSet::pipelines`]).
     cull: InheritedCull,
@@ -1867,6 +1924,14 @@ pub struct ProgramSet {
     /// ([`ProgramSet::refresh`]) and a live edit rewrites
     /// ([`ProgramSet::page_textures`]).
     pages: HashMap<LightmapKey, Option<wgpu::TextureView>>,
+}
+
+/// What [`ProgramSet::install_sun`] publishes.
+struct SunBatches {
+    /// Per batch of the world, as `batch_groups`.
+    batches: Vec<Option<BatchTextures>>,
+    /// The unit vector towards the sun.
+    to_sun: [f32; 3],
 }
 
 #[derive(Clone)]
@@ -2043,6 +2108,9 @@ impl Gpu {
                 count: None,
             });
         }
+        if program.pixel_options.sun_stage.is_some() {
+            entries.extend(crate::sun_world::SunShared::layout_entries());
+        }
         let textures_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("native world program textures"),
             entries: &entries,
@@ -2131,7 +2199,7 @@ impl Gpu {
         page: Option<&wgpu::TextureView>,
         supplied: &HashMap<usize, wgpu::TextureView>,
     ) -> Option<wgpu::BindGroup> {
-        self.textures_with(device, page, supplied, [None; 4])
+        self.textures_with(device, page, supplied, [None; 4], None)
     }
 
     /// [`Gpu::textures`] with `frames`' views in place of their stages'
@@ -2143,7 +2211,7 @@ impl Gpu {
         page: Option<&wgpu::TextureView>,
         frames: [Option<&wgpu::TextureView>; 4],
     ) -> Option<wgpu::BindGroup> {
-        self.textures_with(device, page, &HashMap::new(), frames)
+        self.textures_with(device, page, &HashMap::new(), frames, None)
     }
 
     /// Uploads `image` as stage `n` samples it (its signed channels
@@ -2170,12 +2238,25 @@ impl Gpu {
             .clone()
     }
 
+    /// The texture group of a sun program (docs/graphics/dynamic-lighting.md)
+    /// with `page` its indirect page and `direct` its direct page: a black
+    /// page when `direct` is `None`.
+    pub(crate) fn textures_sun(
+        &self,
+        device: &wgpu::Device,
+        page: Option<&wgpu::TextureView>,
+        direct: Option<&wgpu::TextureView>,
+    ) -> Option<wgpu::BindGroup> {
+        self.textures_with(device, page, &HashMap::new(), [None; 4], direct)
+    }
+
     fn textures_with(
         &self,
         device: &wgpu::Device,
         page: Option<&wgpu::TextureView>,
         supplied: &HashMap<usize, wgpu::TextureView>,
         frames: [Option<&wgpu::TextureView>; 4],
+        direct: Option<&wgpu::TextureView>,
     ) -> Option<wgpu::BindGroup> {
         let mut views = Vec::new();
         for (n, d) in self.program.dims.iter().enumerate() {
@@ -2203,6 +2284,15 @@ impl Gpu {
                 binding: 2 * *n as u32 + 1,
                 resource: wgpu::BindingResource::Sampler(raised[*n].as_ref().unwrap_or(&self.samplers[*n])),
             });
+        }
+        // A sun program also binds the direct page, the sun's block and the
+        // cascades; with no sun resources on the device it has no group.
+        let sun = match self.program.pixel_options.sun_stage {
+            Some(_) => Some(crate::sun_world::registered(device)?),
+            None => None,
+        };
+        if let Some(sun) = &sun {
+            entries.extend(sun.entries(direct));
         }
         Some(gfx::churn::create_bind_group(
             device,
@@ -2662,6 +2752,10 @@ impl ProgramSet {
         let mut materials = HashMap::new();
         let mut rigid = HashMap::new();
         let mut images = HashMap::new();
+        // A program with a sun stage binds the device's sun resources.
+        if programs.values().any(|p| p.pixel_options.sun_stage.is_some()) {
+            crate::sun_world::shared(device, queue);
+        }
         for (material, program) in programs {
             let g = material_gpu(device, queue, program, stage_image, layered, &mut images);
             if let Some(g) = g {
@@ -2701,6 +2795,7 @@ impl ProgramSet {
             rigid,
             batch_groups,
             relit: None,
+            sun: None,
             cull: InheritedCull::default(),
             pages,
         }
@@ -2749,6 +2844,69 @@ impl ProgramSet {
         Ok(())
     }
 
+    /// Bind the split's pages for the Dynamic row: every batch that samples
+    /// the lightmap gets a group with its indirect page `I` (`pages[0]`) and
+    /// its direct page `D` (`pages[1]`), and the sun's direction
+    /// `to_sun` is kept for the view's block. Published only when every
+    /// lightmap batch has its group, and every lightmap material's program
+    /// is a sun program ([`compile_section_lit`]).
+    pub fn install_sun(
+        &mut self, device: &wgpu::Device, queue: &wgpu::Queue, world: &World,
+        [indirect, direct]: &[HashMap<LightmapKey, Image>; 2], to_sun: [f32; 3],
+    ) -> Result<(), &'static str> {
+        let mut pages: HashMap<LightmapKey, (wgpu::TextureView, wgpu::TextureView)> = HashMap::new();
+        let mut groups: HashMap<(u16, LightmapKey), BatchTextures> = HashMap::new();
+        let mut batches = Vec::with_capacity(world.batches.len());
+        for batch in &world.batches {
+            let gpu = self.materials.get(&batch.material).ok_or("world material unavailable")?;
+            if !gpu.program.samples_lightmap() {
+                batches.push(None);
+                continue;
+            }
+            if gpu.program.pixel_options.sun_stage.is_none() {
+                return Err("a world material that samples the lightmap is not a sun program");
+            }
+            if gpu.program.texaccum_stages().contains(&true) {
+                return Err("a world material that samples the lightmap also accumulates");
+            }
+            let key = batch.lightmap.ok_or("world batch has no lightmap key")?;
+            if !pages.contains_key(&key) {
+                let i = indirect.get(&key).ok_or("indirect lightmap page missing")?;
+                let d = direct.get(&key).ok_or("direct lightmap page missing")?;
+                pages.insert(key, (texture(device, queue, i, "sun indirect"), texture(device, queue, d, "sun direct")));
+            }
+            let (i, d) = &pages[&key];
+            let group = match groups.get(&(batch.material, key)) {
+                Some(group) => group.clone(),
+                None => {
+                    let group = gpu.textures_sun(device, Some(i), Some(d)).ok_or("sun binding unavailable")?;
+                    let group = BatchTextures::Resident(group);
+                    groups.insert((batch.material, key), group.clone());
+                    group
+                }
+            };
+            batches.push(Some(group));
+        }
+        if batches.iter().flatten().next().is_none() {
+            return Err("no native world batch samples a lightmap page");
+        }
+        self.sun = Some(SunBatches { batches, to_sun });
+        Ok(())
+    }
+
+    pub(crate) fn has_sun(&self) -> bool {
+        self.sun.is_some()
+    }
+
+    /// The unit vector towards the installed sun.
+    pub(crate) fn sun_direction(&self) -> Option<[f32; 3]> {
+        self.sun.as_ref().map(|s| s.to_sun)
+    }
+
+    pub(crate) fn discard_sun(&mut self) -> bool {
+        self.sun.take().is_some()
+    }
+
     pub(crate) fn has_relight(&self) -> bool {
         self.relit.is_some()
     }
@@ -2767,6 +2925,11 @@ impl ProgramSet {
     }
 
     pub(crate) fn lit_batch_binding(&self, index: usize, lighting: crate::lighting::Lighting) -> Option<&BatchTextures> {
+        if lighting == crate::lighting::Lighting::Dynamic
+            && let Some(batch) = self.sun.as_ref().and_then(|s| s.batches.get(index)).and_then(Option::as_ref)
+        {
+            return Some(batch);
+        }
         if let Some(batch) = self.relit.as_ref().and_then(|v| v.get(index)).and_then(Option::as_ref) {
             match lighting {
                 crate::lighting::Lighting::RelightOn => return Some(&batch.on),
@@ -2886,6 +3049,9 @@ impl ProgramSet {
                         }
                     }
                     done.rebuilt.push(m);
+                    // The sun's groups were made for the program they
+                    // replace; its pages bind again at the next load.
+                    self.sun = None;
                 }
             }
         }

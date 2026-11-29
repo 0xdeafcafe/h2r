@@ -25,7 +25,8 @@ pub async fn f10e9f0(cx: &mut AiCx<'_>, unit: u32, level: f32, scale: f32, count
     args.regs[Reg::Esi as usize] = count;
     args.stack[0] = scale.to_bits();
     args.xmm0 = level.to_bits();
-    cx.host.callout(0x10e9f0, &mut args).await;
+    let st = super::Stores { ai: &mut *cx.ai, objects: &mut *cx.objects, rng: &mut *cx.rng };
+    cx.host.callout(0x10e9f0, &mut args, st).await;
 }
 
 /// `118e80` (`eax` a unit, `esi` a pointer to three floats, written): the unit's position vector.
@@ -96,4 +97,30 @@ pub async fn fe6900(cx: &mut AiCx<'_>, unit: u32, block: &mut [u32; 8]) -> bool 
     let r = call_mem(cx, 0xe6900, &[(Reg::Eax, unit)], &[], &mut mem).await;
     block.copy_from_slice(&mem[0].expect("the block comes back").words[..8]);
     r.eax as u8 != 0
+}
+
+/// `10f8f0` (`eax` an object): the word at `+8` of the element of the object's block at the offset
+/// held in the body's word `+0x33e` (sign extended, plus `0x9c`), none (all ones) when the element's
+/// first word is none or its word `+6` is `0xffff`. A negative offset stops by name: retail reads
+/// before the body.
+pub fn f10f8f0(cx: &mut AiCx, object: u32) -> u32 {
+    let base = i32::from(crate::l2::body_u16(cx, object, 0x33e) as i16) + 0x9c;
+    let Ok(at) = u32::try_from(base) else {
+        panic!("sim-ai gap: 10f8f0 reads before the object body: offset {base:#x} (0x10f8f0)")
+    };
+    if crate::l2::body_u32(cx, object, at) == u32::MAX {
+        return u32::MAX;
+    }
+    if crate::l2::body_u16(cx, object, at + 6) == 0xffff {
+        return u32::MAX;
+    }
+    crate::l2::body_u32(cx, object, at + 8)
+}
+
+/// `118e10` (`eax` a unit, `esi` a pointer to three floats, written): the unit's eye position: the
+/// marker `b8d30` finds, else the object's own `+0x30`.
+pub async fn f118e10(cx: &mut AiCx<'_>, unit: u32) -> [f32; 3] {
+    let mut mem = [Some(Mem::new(Slot::Reg(Reg::Esi), &[0; 3])), None];
+    call_mem(cx, 0x118e10, &[(Reg::Eax, unit)], &[], &mut mem).await;
+    mem[0].expect("the block comes back").to_floats::<3>()
 }

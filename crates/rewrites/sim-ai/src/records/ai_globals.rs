@@ -27,6 +27,8 @@ guest_layout::record! {
         pending_10 @ 0x10: u8,
         /// A handle the level init sets to none (`1c8010`).
         o14 @ 0x14: u32,
+        /// The age `268510` next gives the passes to, and the largest age it saw.
+        o18 @ 0x18: u32,
         /// A flag the level init sets (`1c8010`).
         o20 @ 0x20: u8,
         /// Spent one a tick when positive (`1c83c0`).
@@ -43,5 +45,7 @@ guest_layout::record! {
         active_actors @ 0x36a: i16,
         /// The rotating update cursor: the last selected actor slot, or -1 (`1e2f50`).
         cursor @ 0x368: i16,
+        /// The tick before which `25db60` makes no room in the tracks.
+        o370 @ 0x370: u32,
     }
 }

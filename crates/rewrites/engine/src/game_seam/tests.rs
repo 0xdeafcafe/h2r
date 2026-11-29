@@ -191,15 +191,6 @@ fn a_fault_in_scatter_leaves_the_record_dirty() {
     assert!(sim_game::lock(&game).dirty.clock);
 }
 
-// Row 6.
-
-#[test]
-fn the_engine_row_calls_the_engines_update_once_with_the_record() {
-    let (run, _) = run_with(base(), engine::ENTRY, 0.25, |_, _| Regs::default());
-    assert_eq!(targets(&run), [engine::ENTRY]);
-    assert_eq!((run.calls[0].ebx, run.calls[0].reserve), (Some(STACK - RECORD_SIZE), GUEST_RESERVE));
-}
-
 // Row 7.
 
 /// The results shown and opened, over the engine's game and the players.

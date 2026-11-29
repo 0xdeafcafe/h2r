@@ -13,21 +13,36 @@
 
 pub mod budget;
 pub mod candidate;
+pub mod control;
 pub mod correction;
+pub mod device;
+pub mod event;
+pub mod events;
+pub mod fill;
 pub(crate) mod frame;
 pub mod globals;
 pub mod limits;
 pub mod modes;
 pub mod player;
 pub mod priority;
+pub mod aim;
+pub mod kinds;
+pub mod object;
+pub mod quantize;
+pub(crate) mod range;
+pub(crate) mod quantize_tables;
 pub mod rate;
 pub mod relevance;
+pub mod replicate;
 pub mod retail_block;
 pub mod settings;
 pub mod statborg;
+pub mod space;
 pub mod stream;
 pub mod tags;
 pub mod tuning;
+pub mod unit;
+pub mod vector;
 pub mod view;
 pub mod wire;
 

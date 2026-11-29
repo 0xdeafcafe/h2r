@@ -19,5 +19,11 @@ sim-tags.workspace = true
 sim-world.workspace = true
 x87.workspace = true
 
+[dev-dependencies]
+# tests/differential/lifted.rs: the lifted original the cases run against.
+lifted = { path = "../../runtime/lifted" }
+ir.workspace = true
+runtime.workspace = true
+
 [lints]
 workspace = true

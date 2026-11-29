@@ -1,0 +1,6 @@
+{
+  "game": "territories",
+  "scenario": "territories_capture",
+  "oracle": "TERRITORIES_TICK 0x2c0230: the capture step 0x2bff80 counts each player's own ticks in an unowned territory (+0x92, 0x2c01be) and takes it at the contest time in ticks (T+0x112, 0x2c01d5; 150 at 5 seconds), then the tail jump 0x2c0a90 pays every owned territory's owner SCORE_ADD(1) (0x2c0b32) in the same tick when the game tick divides by the ticks per second (0x2c0a9e): player 0 enters at tick 11 and takes the territory at tick 160, and is paid at the game ticks 180 and 210 (the scenario tick is the game tick, 215 ticks), twice; the capture falls 20 ticks short of the next payment, so the count does not turn on one tick (docs/game/rules-engine-ports.md, 'Porting the seven engines')",
+  "totals": {"0": 2, "1": 0}
+}

@@ -18,7 +18,10 @@ pub use hash::Fnv64;
 pub use pool::{Handle, Pool, Record, StaleHandle};
 pub use rng::Rng;
 pub use save::{BUILD_STAMP, Reader, RestoreError, Writer};
-pub use schedule::{Access, ENTRIES, ENTRY_BYTES, StoreId, StoreSet, Tick, TickInput};
+pub use schedule::{
+    Access, ApplyInput, CONTROL_BYTES, DecodeError, ENTRIES, ENTRY_BYTES, EVENT_BYTES, EVENTS, PROFILE_BYTES, SetChange,
+    StoreId, StoreSet, Tick, TickInput,
+};
 
 use std::any::Any;
 use std::cell::Cell;
@@ -55,6 +58,9 @@ pub mod kind {
     pub const CACHE: u16 = 16;
     /// The net levels (`sim_world::net`).
     pub const NET: u16 = 17;
+    /// The particle, emitter and particle system pools
+    /// (`sim_effects::particle::table`).
+    pub const PARTICLES: u16 = 18;
     /// The test store; the one store wave 1 fills.
     pub const PROBE: u16 = 0x100;
 }

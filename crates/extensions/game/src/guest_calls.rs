@@ -77,7 +77,6 @@ pub const GUEST_CALL_LISTS: &[(&str, &[u32])] = &[
     #[cfg(feature = "rules")]
     ("rules::objectives", crate::rules::objectives::GUEST_CALLS),
     #[cfg(feature = "rules")]
-    ("rules::roles", crate::rules::roles::GUEST_CALLS),
     #[cfg(feature = "rules")]
     ("rules::runtime::work", crate::rules::runtime::work::GUEST_CALLS),
     #[cfg(feature = "rules")]

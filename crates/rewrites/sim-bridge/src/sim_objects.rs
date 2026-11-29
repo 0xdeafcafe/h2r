@@ -79,6 +79,7 @@ pub fn typed(entry: u32) -> Option<&'static str> {
     let machine = crate::sim_machine::REPLACED.iter().map(|p| (p.base, crate::sim_machine::LABEL));
     let mover = crate::sim_mover_record::REPLACED.iter().map(|p| (p.base, crate::sim_mover_record::LABEL));
     let units = crate::sim_units::REPLACED.iter().map(|p| (p.base, crate::sim_units::LABEL));
+    let unit_leaves = crate::sim_units::leaves::REPLACED.iter().map(|p| (p.base, crate::sim_units::leaves::LABEL));
     let leaves = crate::sim_biped_leaves::REPLACED.iter().map(|p| (p.base, crate::sim_biped_leaves::LABEL));
     let biped = crate::sim_biped::REPLACED.iter().map(|p| (p.base, crate::sim_biped::LABEL));
     let creature = crate::sim_creature::REPLACED.iter().map(|p| (p.base, crate::sim_creature::LABEL));
@@ -91,7 +92,7 @@ pub fn typed(entry: u32) -> Option<&'static str> {
     let projectile_leaves = crate::sim_projectile_leaves::REPLACED.iter().map(|p| (p.base, crate::sim_projectile_leaves::LABEL));
     let projectile_tree = crate::sim_projectile_tree::REPLACED.iter().map(|p| (p.base, crate::sim_projectile_tree::LABEL));
     let weapon_fire = crate::sim_weapon_fire::REPLACED.iter().map(|p| (p.base, crate::sim_weapon_fire::LABEL));
-    projectile.chain(units).chain(leaves).chain(biped).chain(creature).chain(vehicle).chain(item).chain(weapon).chain(scenery).chain(device).chain(machine).chain(mover).chain(damage).chain(weapon_leaves).chain(damage_leaves).chain(walks).chain(weapon_writers).chain(damage_appliers).chain(projectile_leaves).chain(projectile_tree).chain(weapon_fire).find(|&(base, _)| base == entry).map(|(_, label)| label)
+    projectile.chain(units).chain(unit_leaves).chain(leaves).chain(biped).chain(creature).chain(vehicle).chain(item).chain(weapon).chain(scenery).chain(device).chain(machine).chain(mover).chain(damage).chain(weapon_leaves).chain(damage_leaves).chain(walks).chain(weapon_writers).chain(damage_appliers).chain(projectile_leaves).chain(projectile_tree).chain(weapon_fire).find(|&(base, _)| base == entry).map(|(_, label)| label)
 }
 
 /// Whether a body owns `addr`, so the per-function port there stands down.
@@ -118,6 +119,7 @@ pub(crate) fn install(b: &mut Builder) {
     crate::sim_scenery::install(b);
     crate::sim_device::install(b);
     crate::sim_machine::install(b);
+    crate::sim_ai_entries::install(b);
     crate::sim_mover_record::install(b);
     crate::sim_damage_update::install(b);
     crate::sim_weapon_leaves::install(b);
@@ -149,7 +151,6 @@ const FUNCTION_ARM_RESET: &str = "objects: reset the function arm";
 const CONTINUED_BODIES: &[u32] = &[
     points::OBJECT_NODE_MATRICES.base,
     points::OBJECT_FUNCTION_VALUE.base,
-    points::UNIT_CLAMP_DIRECTION.base,
 ];
 
 fn continued_body(table: &Table, site: u32) -> Option<&'static objects::Body> {
@@ -571,6 +572,7 @@ mod tests {
         for point in crate::sim_projectile::REPLACED
             .iter()
             .chain(&crate::sim_units::REPLACED)
+            .chain(&crate::sim_units::leaves::REPLACED)
             .chain(&crate::sim_biped_leaves::REPLACED)
             .chain(&crate::sim_biped::REPLACED)
             .chain(&crate::sim_creature::REPLACED)

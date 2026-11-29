@@ -14,6 +14,8 @@ mod collision_ports;
 mod collision_ray_walk;
 mod collision_sweep_ports;
 mod display_layout_ports;
+pub mod sim_ai_host;
+mod sim_ai_entries;
 pub mod sim_frame;
 pub mod sim_native;
 pub mod sim_effects;
@@ -53,6 +55,7 @@ pub mod sim_status_poll;
 pub mod present;
 pub mod tick;
 pub mod unit_mouth;
+pub mod net_world;
 pub mod world;
 #[cfg(test)]
 mod untyped;

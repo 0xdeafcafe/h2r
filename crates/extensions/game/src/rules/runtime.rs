@@ -350,8 +350,6 @@ pub enum Call {
     Score { player: u8, delta: i32 },
     SetLives { player: u8, lives: i32 },
     Respawn(u8),
-    /// `role_traits`: the carrier's role given or taken (`super::roles`).
-    RoleTraits { player: u8, on: bool },
     /// `reset_objective`: the objective (a salted datum) returned to where
     /// `spawn_objective` made it (`super::objectives::reset`).
     ResetObjective(u32),
@@ -426,7 +424,6 @@ impl Call {
             Call::Score { .. } => "score",
             Call::SetLives { .. } => "set_lives",
             Call::Respawn(_) => "respawn",
-            Call::RoleTraits { .. } => "role_traits",
             Call::Vehicle(action, _) => action.name(),
             Call::ResetObjective(_) => "reset_objective",
             Call::SpawnObjective { .. } => "spawn_objective",
@@ -1528,27 +1525,12 @@ impl Runtime {
     pub fn round_start(&mut self, m: &dyn GuestMemory) {
         let Some(r) = self.running() else { return };
         let ty = r.game_type;
-        let projects_role = r.record_engine == super::roles::JUGGERNAUT;
         // The scores as the new round opens, before the handler's own.
         crate::sim_rounds::push(crate::sim_rounds::read(m, r.vm.ext().tick));
         self.run(m, |vm, g| {
-            let before = vm.ext().role_mask;
             vm.fire(g, Input::RoundEnd);
             vm.clear_roles();
-            let first_call = g.calls.len();
             vm.round_start_as(g, ty);
-            // Retail Juggernaut keeps its native mask across round resets.
-            // Release any old holder the new round's handler did not clear
-            // explicitly or crown again.
-            if projects_role {
-                let expired = before & !vm.ext().role_mask;
-                for player in 0u8..16 {
-                    let clear = Call::RoleTraits { player, on: false };
-                    if expired & (1 << player) != 0 && !g.calls[first_call..].contains(&clear) {
-                        g.calls.push(clear);
-                    }
-                }
-            }
         });
     }
 

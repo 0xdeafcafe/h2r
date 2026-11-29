@@ -1,6 +1,6 @@
 //! The per-tick script update over the world's scripts section.
 use crate::table::{Shared, lock};
-use hs::vm::{Answer, Engine, Fault, Pass, Vm, VmImage, VmResult, VmState};
+use hs::vm::{Answer, Engine, Fault, Pass, Vm, VmImage, VmLimits, VmResult, VmState};
 use hs::{Catalog, Scenario};
 
 /// A VM bound to the world's scripts section: it reads the section before
@@ -20,7 +20,20 @@ impl<'a> ScriptRuntime<'a> {
         image: &'a VmImage,
         shared: Shared,
     ) -> Result<Self, hs::vm::StateError> {
-        let mut rt = Self { vm: Vm::new(scenario, catalog, image), shared, seen: 0 };
+        Self::with_limits(scenario, catalog, image, shared, VmLimits::RETAIL)
+    }
+
+    /// [`Self::new`] under `limits` (thread slots, stack, step bound):
+    /// retail's are [`VmLimits::RETAIL`]. A state the section holds that
+    /// needs more slots than `limits` allows is refused.
+    pub fn with_limits(
+        scenario: &'a Scenario,
+        catalog: &'a Catalog,
+        image: &'a VmImage,
+        shared: Shared,
+        limits: VmLimits,
+    ) -> Result<Self, hs::vm::StateError> {
+        let mut rt = Self { vm: Vm::with_limits(scenario, catalog, image, limits), shared, seen: 0 };
         rt.pull()?;
         Ok(rt)
     }

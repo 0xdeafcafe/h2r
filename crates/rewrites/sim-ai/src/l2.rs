@@ -68,6 +68,12 @@ pub fn firing_set(ai: &Ai, raw: u32) -> &FiringSet {
 pub fn firing_set_mut(ai: &mut Ai, raw: u32) -> &mut FiringSet {
     slot_mut(&mut ai.firing_sets, raw, "firing set")
 }
+pub fn squad(ai: &Ai, raw: u32) -> &crate::records::Squad {
+    slot(&ai.squads, raw, "squad")
+}
+pub fn squad_mut(ai: &mut Ai, raw: u32) -> &mut crate::records::Squad {
+    slot_mut(&mut ai.squads, raw, "squad")
+}
 pub fn joint(ai: &Ai, raw: u32) -> &Joint {
     slot(&ai.joints, raw, "joint")
 }
@@ -117,4 +123,93 @@ pub fn wr_vec(b: &mut [u8], o: usize, v: [f32; 3]) {
     wrf(b, o, v[0]);
     wrf(b, o + 4, v[1]);
     wrf(b, o + 8, v[2]);
+}
+
+/// The rows of the perception-kind table (`0x470f10`, 16 bytes a row, 9 rows): the words at `+6`
+/// and `+8` are the ones the AI reads. An index outside the table stops by name.
+const KIND_ROWS: [(i16, i16); 9] = [(-1, -1), (2, 2), (1, 0), (1, 0), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0)];
+
+/// `(word +6, word +8)` of the kind's row of the table at `0x470f10`.
+pub fn kind_row(kind: i16, addr: u32) -> (i16, i16) {
+    match usize::try_from(kind).ok().and_then(|k| KIND_ROWS.get(k)) {
+        Some(&r) => r,
+        None => panic!("sim-ai gap: the perception-kind table beyond its nine rows: kind {kind} ({addr:#x})"),
+    }
+}
+
+/// The word at `+4` of each kind's row of the table at `0x470f10`.
+const KIND_ROWS4: [i16; 9] = [-1, 2, 2, 2, 1, 1, 1, 1, 1];
+
+/// The word at `+4` of the kind's row: 1 for the kinds whose prop's observation is made when an actor
+/// first notices it (`25c230`). An index outside the table stops by name.
+pub fn kind_row4(kind: i16, addr: u32) -> i16 {
+    match usize::try_from(kind).ok().and_then(|k| KIND_ROWS4.get(k)) {
+        Some(&r) => r,
+        None => panic!("sim-ai gap: the perception-kind table beyond its nine rows: kind {kind} ({addr:#x})"),
+    }
+}
+
+/// The bytes of an observation block: `0x6a`, inside a prop at `+0x58` or a track at `+4`.
+pub const OBS_LEN: usize = 0x6a;
+
+/// Where an observation block lives (`25d690`): in a prop's bytes at `+0x58` or a track's at `+4`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Obs {
+    /// The prop in the slot the word names.
+    Prop(u32),
+    /// The track in the slot the word names.
+    Track(u32),
+}
+
+impl Obs {
+    /// The block's bytes.
+    pub fn bytes<'a>(&self, ai: &'a Ai) -> &'a [u8] {
+        match *self {
+            Obs::Prop(p) => &prop(ai, p).bytes[0x58..0x58 + OBS_LEN],
+            Obs::Track(t) => &track(ai, t).bytes[4..4 + OBS_LEN],
+        }
+    }
+
+    /// The block's bytes, writable.
+    pub fn bytes_mut<'a>(&self, ai: &'a mut Ai) -> &'a mut [u8] {
+        match *self {
+            Obs::Prop(p) => &mut prop_mut(ai, p).bytes[0x58..0x58 + OBS_LEN],
+            Obs::Track(t) => &mut track_mut(ai, t).bytes[4..4 + OBS_LEN],
+        }
+    }
+}
+
+/// The block of a track at `+0x70` (`0xb4` bytes), as `25d700` returns it.
+pub fn track_block(t: &Track) -> &[u8] {
+    &t.bytes[0x70..0x70 + 0xb4]
+}
+
+/// As [`track_block`], writable.
+pub fn track_block_mut(t: &mut Track) -> &mut [u8] {
+    &mut t.bytes[0x70..0x70 + 0xb4]
+}
+
+/// The block of the track in the slot `raw` names, writable: `track_block_mut` of `track_mut`.
+pub fn tb<'a>(cx: &'a mut crate::cx::AiCx<'_>, raw: u32) -> &'a mut [u8] {
+    track_block_mut(track_mut(&mut cx.ai, raw))
+}
+
+/// A byte of an object's body.
+pub fn body_u8(cx: &crate::cx::AiCx, object: u32, off: u32) -> u8 {
+    cx.obj(object).field(guest_layout::Off::<u8>::new(off))
+}
+
+/// A word of an object's body.
+pub fn body_u16(cx: &crate::cx::AiCx, object: u32, off: u32) -> u16 {
+    cx.obj(object).field(guest_layout::Off::<u16>::new(off))
+}
+
+/// A dword of an object's body.
+pub fn body_u32(cx: &crate::cx::AiCx, object: u32, off: u32) -> u32 {
+    cx.obj(object).field(guest_layout::Off::<u32>::new(off))
+}
+
+/// A float of an object's body.
+pub fn body_f32(cx: &crate::cx::AiCx, object: u32, off: u32) -> f32 {
+    cx.obj(object).field(guest_layout::Off::<f32>::new(off))
 }

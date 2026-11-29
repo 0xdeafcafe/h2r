@@ -154,7 +154,7 @@ pub fn decode(out: &mut PlayerFields, r: &mut Stream) -> u32 {
     mask
 }
 
-fn fit(field: &'static str, value: i64, limit: i64) -> Result<u32, FieldRange> {
+pub(crate) fn fit(field: &'static str, value: i64, limit: i64) -> Result<u32, FieldRange> {
     if !(0..limit).contains(&value) { Err(FieldRange { field, value, limit }) } else { Ok(value as u32) }
 }
 

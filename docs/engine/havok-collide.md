@@ -47,13 +47,14 @@ that change the island count, the pending count and the removal counts).
 `0x003175e0` (thiscall island, `(broadphase, input)`, `ret 8`), which the
 island collide `0x00317d30` calls first, is `havok_passes::Broadphase`, a
 stage machine the shell drives. Rust runs the LIFO blocks, the tolerance
-(x87), the AABB loop and the queued-pair copy; every call is a callout of
-row 11. The added and removed arrays sit in the shell's block
+(x87), the AABB loop and the queued-pair copy; the calls left are the
+LIFO's virtuals, the broadphase's, the shapes' and the agents' (callouts of
+row 11). The added and removed arrays sit in the shell's block
 (`havok_passes::frame`); retail's exception record is not kept. **E**
 
 | Order | Does | Guest call |
 |---|---|---|
-| 1 | the added and removed pair arrays at `S+0x28`, `S+0x3c` | `0x0030d870(W+0x238)` each |
+| 1 | the added and removed pair arrays at `S+0x28`, `S+0x3c` | `0x0030d870(W+0x238)` each, inline (`ArrayOp::init`) |
 | 2 | LIFO blocks from `[0x00480118]`: 32 bytes an entity (AABBs), 4 (handles), 16-aligned; inline when they fit in `+0x0c`, else `vt[+0x24](bytes)` | |
 | 3 | tolerance `input[+8] * [0x0045dbbc]`, x87 under the caller's control word | |
 | 4 | per entity `e`: handle `e+0x1c` (0 when `e+0x0c` is 0), AABB | `shape vt[+0x18](motion+0x20, tolerance, out)` |
@@ -78,13 +79,13 @@ broadphase machine. It returns at once when both counts are 0. **E**
 
 | Order | Does | Guest call |
 |---|---|---|
-| 1 | sort the added, then the removed pairs | cdecl `0x00372b50(pairs, n)` each |
-| 2 | scratch array for `I+0x6c + n` pairs | `0x0030d9a0` |
+| 1 | sort the added, then the removed pairs | cdecl `0x00372b50(pairs, n)` each, inline (`havok_array::sort_pairs`) |
+| 2 | scratch array for `I+0x6c + n` pairs | `0x0030d9a0`, inline (`ArrayOp::init`, 16 bytes an element) |
 | 3 | the collector: `I+0x9c`/`+0xa0` the old pairs' cursor and end, `I+0xa4` the scratch cursor, `I+0x98 = W+0xcc`; the manager's `+0x24 = I+0x1c` | |
 | 4 | the update, which creates and destroys agents through the collector | `[W+0x138].0x003728c0(added, n, removed, m, W+0xd0 ? W+0xd0 + 8 : 0)` |
 | 5 | manager `+0x24` back to its own `+0x100`; the old pairs left after the cursor copied on, 16 bytes each | |
 | 6 | when the new count passes `I+0x70 & 0x7fffffff`: free the owned storage (sign bit clear), allocate `count * 16` | LIFO `vt[+0x14](storage, bytes, 0x12)`, `vt[+0x10](bytes, 0x12)` |
-| 7 | the scratch pairs into `I+0x68`, the count to `I+0x6c`, the scratch array destroyed | `0x0030da30` |
+| 7 | the scratch pairs into `I+0x68`, the count to `I+0x6c`, the scratch array destroyed | `0x0030da30`, inline (`ArrayOp::free`) |
 
 ## The pair passes
 
@@ -94,8 +95,8 @@ the agent, the pair's step state). Both are stages in
 `havok_passes::Pairs`: `0x00317950` when the
 world's byte `+0x23e` is set, else `0x00317c00`;
 thiscall island, `(input)`, `ret 4`. A point array (`0x00317060`, 64
-points of 48 bytes; `0x00317100` destroys it) collects each pair's
-points. **E**
+points of 48 bytes; `0x00317100` destroys it; both inline, `ArrayOp`)
+collects each pair's points. **E**
 
 Per pair with an agent, the point count is cleared, the agent's
 `vt[+0x10](a, b, input, &points)` collides, and the agent's manager
@@ -109,7 +110,7 @@ of the state). After the collide, with `+0x0c` still set:
 | Pair state | Points | Then |
 |---|---|---|
 | ≥ 0 | one nearer (a point's `+0x0c` below the time of impact, ordered) | state + 1, `0x00316460(input, pair, &points, toi + W+0x248)` |
-| ≥ 0 | none nearer | when state > 0 and the earliest point (`0x003163c0`, in `st0`) is above `(state - 1) * W+0x248 + W+0x244`: state - 1 |
+| ≥ 0 | none nearer | when state > 0 and the earliest point (`0x003163c0`, inline, `havok_passes::earliest`: the least time from `[0x00414fb4]`, a point replacing it only when it is above that point's, ordered) is above `(state - 1) * W+0x248 + W+0x244`: state - 1 |
 | < 0 | | time of impact -1000; when the state is -2 and no point is below `[0x0045dbd8]`, state 0 |
 
 A collide that clears `+0x0c` goes straight to the queue call. The x87
@@ -127,7 +128,7 @@ with every call inside a guest call. **E**
 
 | Pass | Point | Does |
 |---|---|---|
-| `0x0030f6b0` (thiscall W) | `HAVOK_PENDING_MERGES` | per pending pair at `W+0x20` (count `W+0x24`, read again each pair) whose islands (`entity+0x44`) differ: `0x00278eb0(a)`, `W.0x0030f030(a, b)`, `0x00278ed0(a)`; then the count is 0 |
+| `0x0030f6b0` (thiscall W) | `HAVOK_PENDING_MERGES` | per pending pair at `W+0x20` (count `W+0x24`, read again each pair) whose islands (`entity+0x44`) differ: `0x00278eb0(a)` (inline in the shell), `W.0x0030f030(a, b)`, `0x00278ed0(a)` (inline); then the count is 0 |
 | `0x0030fc30` (thiscall W) | `HAVOK_ENTITY_REMOVALS` | per entity at `W+0xf0` (count `W+0xf4`): in an island, `W.0x0030f800(&scratch, e)`; reference count `+6` down; at 0, `0x00279740(e)` keeps it (count 1) or `vt[0](1)` destroys it; then the count is 0 |
 | `0x0030cda0` (thiscall W) | `HAVOK_CONSTRAINT_REMOVALS` | as above over `W+0xfc`/`+0x100`, the island read through `+0x0c` (the first entity), removal `W.0x0030ca30` |
 | `0x003188c0` (cdecl W, island, step) | `HAVOK_ISLAND_LISTENERS` | listeners at `W+0xa8` (count `W+0xac`), last first: `vt[+4](island, step)` |
