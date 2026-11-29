@@ -2,11 +2,9 @@
 //! drop ship"): a squad arrives by ship when the zone has a path and the
 //! ship is free, and every other squad arrives on foot.
 
-mod common;
-
-use common::*;
-use firefight::director::ShipSeen;
-use firefight::{Arrival, Command, Def, Outcome, ScriptDirector, ShipKind};
+use crate::rules::firefight::{FirefightHost, ShipSeen};
+use super::common::*;
+use ::firefight::{Arrival, Command, Def, Outcome, ShipKind};
 
 /// A ship, and a path for the first of `two_zones`.
 fn ship() -> ShipSeen {
@@ -38,7 +36,7 @@ fn is_ship(command: &Command) -> bool {
 #[test]
 fn a_squad_arrives_by_ship_when_the_zone_has_a_path() {
     // One squad of one, never killed: the match stays on its first wave.
-    let mut director = ScriptDirector::new(small_def(1, true), settings(7)).unwrap();
+    let mut director = FirefightHost::start(small_def(1, true), settings(7)).unwrap();
     let mut world = World::new(1, two_zones());
     world.ship = ship();
     let run = run(&mut director, &mut world, 600, |_, _| {}, |_, _, _, _, _| {});
@@ -84,7 +82,7 @@ fn a_busy_ship_never_stalls_a_wave() {
     // The ship takes the first squad and is away for the rest of the match
     // (it is out for 600 ticks, the match is 30 long): the four other
     // waves place on foot on the golden's ticks and the match is won.
-    let mut director = ScriptDirector::new(small_def(1, true), settings(7)).unwrap();
+    let mut director = FirefightHost::start(small_def(1, true), settings(7)).unwrap();
     let mut world = World::new(1, two_zones());
     world.ship = ship();
     let run = run(
@@ -120,7 +118,7 @@ fn a_ship_that_is_back_takes_the_next_squad() {
     for wave in &mut def.rounds[0].waves {
         wave.gap_ticks = 300;
     }
-    let mut director = ScriptDirector::new(def, settings(7)).unwrap();
+    let mut director = FirefightHost::start(def, settings(7)).unwrap();
     let mut world = World::new(1, two_zones());
     world.ship = ship();
     let run = run(
@@ -151,7 +149,7 @@ fn a_ship_that_is_back_takes_the_next_squad() {
 
 /// The run of a one-squad-of-one match of `def` on `ship`.
 fn flown(def: Def, ship: ShipSeen) -> Vec<(u32, Command)> {
-    let mut director = ScriptDirector::new(def, settings(7)).unwrap();
+    let mut director = FirefightHost::start(def, settings(7)).unwrap();
     let mut world = World::new(1, two_zones());
     world.ship = ship;
     run(&mut director, &mut world, 600, |_, _| {}, |_, _, _, _, _| {})

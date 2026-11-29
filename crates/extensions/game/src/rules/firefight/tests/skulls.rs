@@ -1,12 +1,12 @@
 //! The skull schedule and the score multipliers, on invented definitions.
 
+use crate::rules::firefight::{FirefightHost, GameState, PlayerSeen, ZoneSeen};
 use std::collections::{BTreeMap, BTreeSet};
 
-use firefight::director::{Kill, PlayerSeen, SQUAD_SLOTS, ZoneSeen};
-use firefight::scoring::kill_points;
-use firefight::{
-    Caps, Command, Count, Def, Difficulty, DifficultyMultipliers, Drop, FORMAT, Lives, Observed,
-    Round, Scoring, ScriptDirector, Side, Skull, SquadSpec, Wave,
+use ::firefight::director::{Kill, SQUAD_SLOTS};
+use ::firefight::scoring::kill_points;
+use ::firefight::{
+    Caps, Command, Count, Def, Difficulty, DifficultyMultipliers, Drop, FORMAT, Lives, Round, Scoring, Side, Skull, SquadSpec, Wave,
 };
 
 fn round(skulls_on: Vec<Skull>) -> Round {
@@ -60,7 +60,7 @@ fn three_rounds() -> Def {
             round(vec![Skull::Mythic, Skull::Angry]),
             round(vec![Skull::Ghost]),
         ],
-        set: firefight::SetRules::finite(),
+        set: ::firefight::SetRules::finite(),
         lives: Lives {
             pool_start: 3,
             per_round_bonus: 0,
@@ -78,9 +78,9 @@ fn three_rounds() -> Def {
 /// Runs a match in which every squad dies to player 0 a tick after it
 /// appears, and returns the commands with their tick.
 fn play(def: Def, skulls: BTreeSet<Skull>) -> Vec<(u32, Command)> {
-    let mut director = ScriptDirector::new(
+    let mut director = FirefightHost::start(
         def,
-        firefight::Settings {
+        ::firefight::Settings {
             seed: 3,
             difficulty: Difficulty::Normal,
             skulls,
@@ -120,7 +120,7 @@ fn play(def: Def, skulls: BTreeSet<Skull>) -> Vec<(u32, Command)> {
                 alive[slot] = 0;
             }
         }
-        let seen = Observed {
+        let seen = GameState {
             players: vec![PlayerSeen {
                 slot: 0,
                 alive: true,
@@ -131,7 +131,7 @@ fn play(def: Def, skulls: BTreeSet<Skull>) -> Vec<(u32, Command)> {
                 seen: false,
                 distance: 10,
                 team_distance: [10, 10],
-                roles: firefight::ALL_ZONE_ROLES,
+                roles: ::firefight::ALL_ZONE_ROLES,
             }],
             kills,
             player_kills: Vec::new(),

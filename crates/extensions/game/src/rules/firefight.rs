@@ -700,3 +700,6 @@ fn command(call: &Call) -> Option<Command> {
         _ => return None,
     })
 }
+
+#[cfg(test)]
+mod tests;

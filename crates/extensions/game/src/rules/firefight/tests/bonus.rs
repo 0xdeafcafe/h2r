@@ -1,15 +1,14 @@
 //! The bonus round after a set, Iron, the lives it grants, and the
 //! `zero_holds` rule, on the compiled rules script.
 
-mod common;
-
+use crate::rules::firefight::{FirefightHost, GameState};
 use std::collections::BTreeSet;
 
-use common::*;
-use firefight::director::SQUAD_SLOTS;
-use firefight::{
-    BONUS_SKULLS, Bonus, Command, Count, Def, Drop, Observed, Outcome, Refusal,
-    ScriptDirector, Settings, Side, Skull, SquadSpec, validate,
+use super::common::*;
+use ::firefight::director::SQUAD_SLOTS;
+use ::firefight::{
+    BONUS_SKULLS, Bonus, Command, Count, Def, Drop, Outcome, Refusal,
+    Settings, Side, Skull, SquadSpec, validate,
 };
 
 const BONUS_TICKS: u32 = 20;
@@ -53,9 +52,9 @@ fn play(
     def: &Def,
     players: u8,
     mut script: impl FnMut(u32, &mut World),
-    check: impl FnMut(u32, &ScriptDirector, &World, &Observed, &[Command]),
+    check: impl FnMut(u32, &FirefightHost, &World, &GameState, &[Command]),
 ) -> Run {
-    let mut director = ScriptDirector::new(def.clone(), settings(7)).unwrap();
+    let mut director = FirefightHost::start(def.clone(), settings(7)).unwrap();
     let mut world = World::new(players, two_zones());
     let run = run(&mut director, &mut world, 600, &mut script, check);
     assert_eq!(director.error(), None);
@@ -65,8 +64,8 @@ fn play(
 }
 
 /// What the fresh script says to the observed ticks.
-fn replay(def: &Def, settings: &Settings, observed: &[Observed]) -> Vec<(u32, Command)> {
-    let mut script = ScriptDirector::new(def.clone(), settings.clone()).unwrap();
+fn replay(def: &Def, settings: &Settings, observed: &[GameState]) -> Vec<(u32, Command)> {
+    let mut script = FirefightHost::start(def.clone(), settings.clone()).unwrap();
     let mut log = Vec::new();
     for (tick, seen) in observed.iter().enumerate() {
         let tick = tick as u32;
@@ -76,7 +75,7 @@ fn replay(def: &Def, settings: &Settings, observed: &[Observed]) -> Vec<(u32, Co
     log
 }
 
-fn no_check(_: u32, _: &ScriptDirector, _: &World, _: &Observed, _: &[Command]) {}
+fn no_check(_: u32, _: &FirefightHost, _: &World, _: &GameState, _: &[Command]) {}
 
 /// The ticks the bonus round starts and ends, in a match where every squad
 /// dies to player 0 three ticks after it appears.
@@ -436,7 +435,7 @@ fn bonus_rounds_give_the_same_commands() {
         def.lives.zero_holds = seed % 3 == 0;
         def.lives.shared = seed % 5 != 0;
         let players = 1 + (seed % 3) as u8;
-        let mut director = ScriptDirector::new(def.clone(), settings(seed)).unwrap();
+        let mut director = FirefightHost::start(def.clone(), settings(seed)).unwrap();
         let mut world = World::new(players, eight_zones());
         let run = run(&mut director, &mut world, 4_000, random_script(seed), no_check);
         assert_eq!(director.error(), None, "seed {seed}");
@@ -468,7 +467,7 @@ fn two_teams_each_earn_their_own_bonus_lives() {
 
 #[test]
 fn the_bonus_definition_is_checked() {
-    let limits = firefight::Limits::new(["elite"]);
+    let limits = ::firefight::Limits::new(["elite"]);
     let good = bonus_def(START_POOL, &[(100, 1), (200, 2)]);
     validate(&good, &limits).unwrap();
     assert_eq!(

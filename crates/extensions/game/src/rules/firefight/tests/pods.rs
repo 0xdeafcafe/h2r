@@ -2,18 +2,17 @@
 //! "Drop pods"): a pod class falls where a zone has a fall and a pod is
 //! free, and every other case is on foot.
 
-mod common;
-
-use common::*;
-use firefight::director::PodsSeen;
-use firefight::{Arrival, Command, ScriptDirector};
+use crate::rules::firefight::{FirefightHost};
+use super::common::*;
+use crate::rules::firefight::PodsSeen;
+use ::firefight::{Arrival, Command};
 
 fn pods(free: u8, falls: Vec<bool>) -> PodsSeen {
     PodsSeen { free, free_flood: free, falls, classes: ["elite".to_string()].into(), flood_classes: Default::default() }
 }
 
 fn first_arrival(pods: PodsSeen) -> Command {
-    let mut director = ScriptDirector::new(small_def(1, true), settings(7)).unwrap();
+    let mut director = FirefightHost::start(small_def(1, true), settings(7)).unwrap();
     let mut world = World::new(1, two_zones());
     world.pods = pods;
     let run = run(&mut director, &mut world, 60, |_, _| {}, |_, _, _, _, _| {});

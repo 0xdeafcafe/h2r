@@ -1,10 +1,9 @@
-mod common;
-
+use crate::rules::firefight::{FirefightHost, GameState, ShipSeen};
 use std::collections::BTreeSet;
 
-use common::*;
-use firefight::director::{Kill, ShipSeen};
-use firefight::{Command, Observed, Outcome, ScoreReason, ScriptDirector, Skull};
+use super::common::*;
+use ::firefight::director::{Kill};
+use ::firefight::{Command, Outcome, ScoreReason, Skull};
 
 fn place(slot: u8) -> Command {
     Command::PlaceSquad {
@@ -27,7 +26,7 @@ fn score(points: u32) -> Command {
 /// The golden match: one player who dies on tick 4, a squad of one killed
 /// three ticks after it appears, and the drop ship as the kit reports it.
 fn golden_match(ship: ShipSeen) -> Run {
-    let mut director = ScriptDirector::new(small_def(1, true), settings(7)).unwrap();
+    let mut director = FirefightHost::start(small_def(1, true), settings(7)).unwrap();
     let mut world = World::new(1, two_zones());
     world.ship = ship;
     run(
@@ -181,7 +180,7 @@ fn zone_choice_follows_the_definition_and_the_seed() {
     let def = zone_choice_def();
     let zones = six_zones;
     let picks = |seed| {
-        let mut director = ScriptDirector::new(def.clone(), settings(seed)).unwrap();
+        let mut director = FirefightHost::start(def.clone(), settings(seed)).unwrap();
         let mut world = World::new(1, zones());
         run(
             &mut director,
@@ -224,7 +223,7 @@ fn same_seed_same_commands() {
 #[test]
 fn a_replay_of_the_observed_sequence_issues_the_same_commands() {
     let (def, original) = random_match(5, |_, _, _, _, _| {});
-    let mut director = ScriptDirector::new(def, settings(5)).unwrap();
+    let mut director = FirefightHost::start(def, settings(5)).unwrap();
     let mut replayed = Vec::new();
     for (tick, seen) in original.observed.iter().enumerate() {
         let tick = tick as u32;
@@ -240,7 +239,7 @@ fn a_replay_of_the_observed_sequence_issues_the_same_commands() {
 
 #[test]
 fn the_pool_at_zero_holds_respawns_until_the_wave_ends() {
-    let mut director = ScriptDirector::new(small_def(0, true), settings(1)).unwrap();
+    let mut director = FirefightHost::start(small_def(0, true), settings(1)).unwrap();
     let mut world = World::new(2, two_zones());
     let run = run(
         &mut director,
@@ -266,7 +265,7 @@ fn the_pool_at_zero_holds_respawns_until_the_wave_ends() {
 
 #[test]
 fn everyone_dead_and_no_lives_finishes_lost() {
-    let mut director = ScriptDirector::new(small_def(0, true), settings(1)).unwrap();
+    let mut director = FirefightHost::start(small_def(0, true), settings(1)).unwrap();
     let mut world = World::new(1, two_zones());
     let run = run(
         &mut director,
@@ -290,12 +289,12 @@ fn everyone_dead_and_no_lives_finishes_lost() {
     );
     assert_eq!(run.outcome, Some(Outcome::Lost));
     // A finished director issues nothing more.
-    assert!(director.step(5, &Observed::default()).is_empty());
+    assert!(director.step(5, &GameState::default()).is_empty());
 }
 
 #[test]
 fn unshared_lives_are_counted_per_player() {
-    let mut director = ScriptDirector::new(small_def(1, false), settings(1)).unwrap();
+    let mut director = FirefightHost::start(small_def(1, false), settings(1)).unwrap();
     let mut world = World::new(2, two_zones());
     let run = run(
         &mut director,
@@ -345,7 +344,7 @@ fn unshared_lives_are_counted_per_player() {
 
 #[test]
 fn kills_score_by_the_definition_with_assists() {
-    let mut director = ScriptDirector::new(small_def(1, true), settings(1)).unwrap();
+    let mut director = FirefightHost::start(small_def(1, true), settings(1)).unwrap();
     let mut world = World::new(2, two_zones());
     let mut seen = world.observe();
     seen.kills = vec![
