@@ -366,6 +366,9 @@ pub mod method {
     pub const GEOMETRY_COLLISION_CLEAR: &str = "geometry.collision.clear";
     pub const MESH_MODE: &str = "mesh.mode";
     pub const MESH_SELECT: &str = "mesh.select";
+    pub const MESH_UV_GET: &str = "mesh.uv.get";
+    pub const MESH_UV_PROJECT: &str = "mesh.uv.project";
+    pub const MESH_UV_TRANSFORM: &str = "mesh.uv.transform";
     pub const MESH_TRANSFORM: &str = "mesh.transform";
     pub const MESH_OPS: &str = "mesh.ops";
     pub const MESH_APPLY: &str = "mesh.apply";

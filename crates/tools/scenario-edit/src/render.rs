@@ -1381,11 +1381,12 @@ impl Viewport {
         owner: native_render::world::Owner,
         positions: &[[f32; 3]],
         normals: Option<&[[f32; 3]]>,
+        uvs: Option<&[[f32; 2]]>,
     ) -> bool {
         // Every matching world takes the vertices: no short-circuit.
         let mut done = false;
         for w in self.native.iter_mut().filter(|w| w.bsp() == bsp) {
-            done |= w.set_section_vertices(queue, owner, positions, normals);
+            done |= w.set_section_vertices(queue, owner, positions, normals, uvs);
         }
         done
     }

@@ -298,3 +298,15 @@ fn a_count_change_is_refused() {
     positions.push([0.0; 3]);
     assert!(rewrite(&src, &positions, None, None, false).is_err());
 }
+
+#[test]
+fn uv_transform_writes_the_texcoord_stream() {
+    let (s, info) = floor();
+    let (mut mesh, src) = opened(&s, &info, STRUCTURE_SECTION, None);
+    mesh.apply(&MeshOp::SelectAll).unwrap();
+    mesh.apply(&MeshOp::UvTransform { matrix: [[1.,0.,2.],[0.,1.,3.]] }).unwrap();
+    let e = mesh.export();
+    let mut data = rewrite(&src, &e.positions, Some(&e.corners), None, false).unwrap();
+    assert_eq!(*data.resource_mut(ResourceKind::VertexBuffer, 0x38, 1).unwrap(),
+        floats(&[2.,3.,3.,3.,2.,4.,3.,4.]));
+}

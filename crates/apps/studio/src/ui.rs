@@ -16,6 +16,7 @@ pub(crate) mod inspector;
 mod layers;
 pub mod map_list;
 mod modeling;
+mod uv;
 mod outliner;
 mod palette;
 mod package;
@@ -1115,7 +1116,7 @@ impl Studio {
                 compare_banner(ui, c);
             }
             inspector::draw(ui, &self.fonts, app, &mut state);
-            modeling::section(ui, app, &mut self.modeling, actions);
+            modeling::section(ui, app, &mut self.modeling, gpu, &mut self.map_list, actions);
         });
         self.inspector = state;
     }

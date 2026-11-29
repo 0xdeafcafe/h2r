@@ -434,6 +434,9 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         | m::GEOMETRY_LOWER_LODS
         | m::MESH_MODE
         | m::MESH_SELECT
+        | m::MESH_UV_GET
+        | m::MESH_UV_TRANSFORM
+        | m::MESH_UV_PROJECT
         | m::MESH_TRANSFORM
         | m::MESH_OPS
         | m::MESH_APPLY
@@ -453,7 +456,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             if !matches!(name, m::GEOMETRY_LIST | m::GEOMETRY_OPEN) {
                 c(m::GEOMETRY_OPEN, json!({"target": "cluster:e1000004:0"}));
             }
-            if name == m::MESH_TRANSFORM {
+            if matches!(name, m::MESH_TRANSFORM | m::MESH_UV_TRANSFORM | m::MESH_UV_PROJECT | m::MESH_UV_GET) {
                 c(m::MESH_SELECT, json!({"all": true}));
             }
         }

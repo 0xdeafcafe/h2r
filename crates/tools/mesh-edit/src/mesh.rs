@@ -68,6 +68,7 @@ pub(crate) struct Loop {
     pub(crate) radial_next: LoopId,
     pub(crate) radial_prev: LoopId,
     pub(crate) attrs: Corner,
+    pub(crate) uv_pinned: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -641,6 +642,7 @@ impl Mesh {
                 radial_next: LoopId(base + i as u32),
                 radial_prev: LoopId(base + i as u32),
                 attrs: poly.corners[i],
+                uv_pinned: false,
             }));
         }
         for (i, &e) in edges.iter().enumerate() {

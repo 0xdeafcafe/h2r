@@ -360,3 +360,23 @@ fn a_stroke_sends_its_tiles() {
         }
     }
 }
+
+#[test]
+fn uv_drag_sends_raw_and_undo_restores_the_layout() {
+    let (_t, _game, raw, mut app, mut play, mut api) = paired("raw-uv");
+    play.apply_edits(&mut app, Apply::Send).unwrap();
+    call(&mut api, &mut app, m::GEOMETRY_OPEN, json!({"target": CLUSTER}));
+    call(&mut api, &mut app, m::MESH_SELECT, json!({"all":true}));
+    let before = call(&mut api, &mut app, m::MESH_UV_GET, Value::Null);
+    for _ in 0..2 {
+        call(&mut api, &mut app, m::MESH_UV_TRANSFORM,
+            json!({"matrix":[[1,0,0.25],[0,1,0]],"merge":42}));
+    }
+    until(&mut play, &mut app, "the UV batch", |p, _| raw.calls("edit.batch").len()==1 && idle(p));
+    let batch = &raw.calls("edit.batch")[0];
+    assert!(!batch["raw"].as_array().unwrap().is_empty());
+    assert!(batch["raw"].as_array().unwrap().iter().all(|r| r["owner"]==section_owner()));
+    call(&mut api, &mut app, m::DOC_UNDO, json!({"doc":"map"}));
+    assert_eq!(call(&mut api,&mut app,m::MESH_UV_GET,Value::Null),before);
+    until(&mut play, &mut app, "the UV undo", |p, _| raw.calls("edit.batch").len()==2 && idle(p));
+}
