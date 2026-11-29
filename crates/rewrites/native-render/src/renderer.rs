@@ -66,7 +66,7 @@ impl Renderer {
     /// it drew with.
     pub fn draw(&mut self, f: &mut Frame, from: Option<(&FrameScene, f32)>) -> (FrameReport, Cameras) {
         let cameras = Cameras::of(&f.scene, from);
-        let gpu = Gpu { device: &self.ctx.device, queue: &self.ctx.queue, uploads: &self.uploads };
+        let gpu = Gpu { ctx: &self.ctx, device: &self.ctx.device, queue: &self.ctx.queue, uploads: &self.uploads };
         let report = frame_graph::walk(&gpu, &mut self.targets, f, &cameras, self.lighting);
         (report, cameras)
     }
@@ -100,7 +100,7 @@ impl Renderer {
 
     /// [`Self::capture`] with the scene it came from and what it drew.
     pub fn capture_frame(&mut self, f: &mut Frame, size: (u32, u32)) -> CapturedFrame {
-        let gpu = Gpu { device: &self.ctx.device, queue: &self.ctx.queue, uploads: &self.uploads };
+        let gpu = Gpu { ctx: &self.ctx, device: &self.ctx.device, queue: &self.ctx.queue, uploads: &self.uploads };
         frame_graph::capture(&gpu, &self.ctx, f, scale_for(size), self.lighting)
     }
 }

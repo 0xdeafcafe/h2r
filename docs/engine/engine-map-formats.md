@@ -262,6 +262,20 @@ D3D identities are XDK signature matches (`h2 symbols`).
 | `0x0001b0a0`, `0x000143c0`, `0x00014390`, `0x00014f60`, `0x0001cf50` | Confirmed | Frame/mip selection and bitmap binding; engine texture binding by source index; pending textures `0x51f3d8[4]` flushed to `D3DDevice_SetTexture` (`0x003f8320`). |
 | `0x0001b050` | Confirmed | `D3DDevice_SetPixelShader` (`0x003fa3d0`) with the patched PSDEF copy at state `+0x1424`. |
 
+## Decorator sets (`DECR`)
+
+A set's geometry is in its tag, read by `native_render::decorators_load::load_set_geometry`. Offsets are from the `0x6c`-byte root, checked against the zanzibar map on disc.
+
+| Offset | Field |
+|---|---|
+| `+0x00` | Block of shader references (8 bytes each, the datum at `+4`) |
+| `+0x20` | Block of inline vertices (`0x38` bytes each) |
+| `+0x28` | Block of u16 indices (count `+0x28`, address `+0x2c`) |
+| `+0x30`, `+0x34` | Zero on disc; the guest keeps the set's vertex buffer descriptor at `+0x34` |
+| `+0x38` | `tags::geometry::GeometryBlockInfo` (`0x24` bytes): the raw block, its section size (`0x20`) and one resource |
+
+The raw block's section is one vertex buffer descriptor at offset 0: byte `+0` the stream type (`0x33`), byte `+1` the stride (`0x20`), `+8` the byte offset into the buffer, `+0x10` the D3D buffer (runtime). Its one resource is a vertex buffer at field 0 (secondary `0xffff`) of vertex count times stride bytes. The set draws vertices `0..=max index`.
+
 ## Related
 
 - [engine-map.md](engine-map.md): the page this was split from.

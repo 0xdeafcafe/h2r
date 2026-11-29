@@ -11,6 +11,7 @@
 //! drawn again with each view's camera blended from the frame before.
 
 pub mod display_rate;
+pub mod observe;
 mod bodies;
 mod markers;
 mod particles;
@@ -28,6 +29,7 @@ use gfx::external::{ExternalAttachments, ExternalDraws, TargetCopy};
 use crate::lighting::Lighting;
 use crate::program::ViewInputs;
 use crate::stage::{Frame, FrameOp, Stage, StageWork};
+pub use observe::{DrawNote, Observe, Snapshot, WalkObserver};
 pub use targets::{GUEST, Target, Targets};
 
 /// What a draw of a frame submitted.
@@ -161,6 +163,7 @@ pub(crate) fn nothing() -> gfx::external::ExternalEncoded {
 
 /// The device and arena one draw records with.
 pub(crate) struct Gpu<'a> {
+    pub ctx: &'a gfx::GfxContext,
     pub device: &'a wgpu::Device,
     pub queue: &'a wgpu::Queue,
     pub uploads: &'a gfx::ring::UploadPool,
@@ -178,10 +181,24 @@ struct Walk<'a, 'g> {
     written: HashMap<(wgpu::Buffer, u64), Vec<u8>>,
     bound: (TargetRef, TargetRef),
     report: FrameReport,
+    watch: Watch,
+}
+
+/// The frame's observer and where it is in the frame's passes.
+struct Watch {
+    observer: Option<Box<dyn WalkObserver>>,
+    /// The observer wants the per-pass calls.
+    recording: bool,
+    /// The attachments of the run in progress, and its index.
+    run: Option<(usize, TargetRef, TargetRef)>,
+    passes: usize,
+    /// The stage in progress.
+    stage: Option<(&'static str, Option<std::sync::Arc<[[f32; 4]]>>)>,
 }
 
 impl<'a, 'g> Walk<'a, 'g> {
-    fn new(gpu: &'a Gpu<'g>, targets: &'a mut Targets, lighting: Lighting, id: SceneId) -> Self {
+    fn new(gpu: &'a Gpu<'g>, targets: &'a mut Targets, lighting: Lighting, id: SceneId, observer: Option<Box<dyn WalkObserver>>) -> Self {
+        let recording = observer.as_ref().is_some_and(|o| o.recording());
         Self {
             gpu,
             targets,
@@ -191,7 +208,55 @@ impl<'a, 'g> Walk<'a, 'g> {
             written: HashMap::new(),
             bound: (TargetRef::SceneColour, TargetRef::SceneDepth),
             report: FrameReport { id, lighting, stages: 0, draws: 0, render_passes: 0, submits: 0 },
+            watch: Watch { observer, recording, run: None, passes: 0, stage: None },
         }
+    }
+
+    /// Work goes to these attachments: a new pass for the observer unless
+    /// it is on the run's own.
+    fn enter(&mut self, colour: TargetRef, depth: TargetRef) {
+        if !self.watch.recording || self.watch.run.is_some_and(|(_, c, d)| (c, d) == (colour, depth)) {
+            return;
+        }
+        self.end_run();
+        let index = self.watch.passes;
+        self.watch.passes += 1;
+        self.watch.run = Some((index, colour, depth));
+        if let Some(o) = &mut self.watch.observer {
+            o.pass(colour, depth);
+        }
+    }
+
+    /// The run in progress ended: the observer may read its colour.
+    fn end_run(&mut self) {
+        let Some((index, colour, _)) = self.watch.run.take() else { return };
+        let Some(mut observer) = self.watch.observer.take() else { return };
+        let mut read = || {
+            self.submit();
+            let target = self.target(colour).ok_or_else(|| format!("pass {index} has no colour target"))?;
+            if target.level != 0 {
+                return Err(format!("pass {index}'s colour is mip level {}", target.level));
+            }
+            let rgba = gfx::readback::try_read_texture(self.gpu.ctx, &target.texture, wgpu::TextureAspect::All, 4, target.size)?;
+            Ok(Snapshot { size: target.size, rgba })
+        };
+        observer.snapshot(index, &mut read);
+        self.watch.observer = Some(observer);
+    }
+
+    /// The observer, when it wants the per-pass calls.
+    fn watching(&mut self) -> Option<&mut Box<dyn WalkObserver>> {
+        if self.watch.recording { self.watch.observer.as_mut() } else { None }
+    }
+
+    /// Ends the last run, submits and tells the observer the report.
+    fn finish(mut self, scene: &FrameScene) -> FrameReport {
+        self.end_run();
+        self.submit();
+        if let Some(observer) = self.watch.observer.take() {
+            observer.complete(&self.report, summary_hash(scene));
+        }
+        self.report
     }
 
     fn target(&mut self, r: TargetRef) -> Option<Target> {
@@ -220,6 +285,10 @@ impl<'a, 'g> Walk<'a, 'g> {
         let (c, d) = (self.target(colour), self.target(depth));
         if c.is_none() && d.is_none() {
             return;
+        }
+        self.enter(colour, depth);
+        if let Some(o) = self.watching() {
+            o.clear();
         }
         let colour_ops = wgpu::Operations {
             load: clear.color.map_or(wgpu::LoadOp::Load, |[r, g, b, a]| {
@@ -255,8 +324,8 @@ impl<'a, 'g> Walk<'a, 'g> {
         self.report.render_passes += 1;
     }
 
-    fn copy(&mut self, from: TargetRef, to: TargetRef) {
-        let (Some(from), Some(to)) = (self.target(from), self.target(to)) else {
+    fn copy(&mut self, from_ref: TargetRef, to_ref: TargetRef) {
+        let (Some(from), Some(to)) = (self.target(from_ref), self.target(to_ref)) else {
             return;
         };
         let size = wgpu::Extent3d {
@@ -265,6 +334,9 @@ impl<'a, 'g> Walk<'a, 'g> {
             depth_or_array_layers: 1,
         };
         self.encoder.copy_texture_to_texture(from.image_copy(), to.image_copy(), size);
+        if let Some(o) = self.watching() {
+            o.copy(from_ref, to_ref);
+        }
     }
 
     fn stage(&mut self, slot: SlotAt, stage: &mut dyn Stage, view: &dyn Fn(SlotAt, (u32, u32)) -> ViewInputs) {
@@ -302,12 +374,24 @@ impl<'a, 'g> Walk<'a, 'g> {
         };
         let inputs = view(slot, c.size);
         self.report.stages += 1;
+        if self.watch.recording {
+            self.enter(colour, depth);
+            let constants: std::sync::Arc<[[f32; 4]]> = inputs.constants.as_slice().into();
+            self.watch.stage = Some((stage.name(), Some(constants)));
+            if let Some(o) = self.watching() {
+                o.slot(slot.view, slot.slot.name());
+                o.stage(stage.name());
+            }
+        }
         match stage.record(&attachments, &inputs) {
             StageWork::Draws(draws) => self.draws(&c, &d, draws, stage.name()),
             StageWork::Encoded(encoded) => {
                 (encoded.commands)(&mut self.encoder);
                 self.report.draws += encoded.draws as u64;
                 self.report.render_passes += encoded.passes as u64;
+                for _ in 0..encoded.draws {
+                    self.note_draw(&c, gfx::DrawSummary::default());
+                }
             }
         }
     }
@@ -326,9 +410,28 @@ impl<'a, 'g> Walk<'a, 'g> {
             .collect()
     }
 
+    /// Tells the observer of one draw of the stage in progress.
+    fn note_draw(&mut self, colour: &Target, summary: gfx::DrawSummary) {
+        let Some((stage, constants)) = self.watch.stage.clone() else { return };
+        let note = DrawNote {
+            stage,
+            target: format!("{}x{} {:?}", colour.size.0, colour.size.1, colour.format),
+            summary,
+            constants,
+        };
+        if let Some(o) = self.watching() {
+            o.draw(&note);
+        }
+    }
+
     fn draws(&mut self, c: &Target, d: &Target, draws: ExternalDraws, name: &str) {
         if draws.packets.is_empty() {
             return;
+        }
+        if self.watch.recording {
+            for packet in &draws.packets {
+                self.note_draw(c, packet.summary());
+            }
         }
         // A range already written this submission with other bytes: the
         // work before reads the old bytes, so it goes first.
@@ -415,10 +518,11 @@ pub(crate) fn walk(
     if lighting == Lighting::E3 {
         unimplemented!("frame graph: E3 sun tiles and cone shadows, which read the guest's object shadows");
     }
-    let Frame { scene, ops, .. } = frame;
+    let Frame { scene, ops, observe, .. } = frame;
+    let observer = observe.take().map(|make| make(scene.id, lighting));
     let mut extra = graph_stages(ops, cameras, scene);
     let view = |slot: SlotAt, size: (u32, u32)| view_inputs(cameras, slot, size);
-    let mut walk = Walk::new(gpu, targets, lighting, scene.id);
+    let mut walk = Walk::new(gpu, targets, lighting, scene.id, observer);
     // The graph opens every frame on the scene's targets, cleared: no
     // guest view setup binds or clears them (`render_bridge::one_frame`).
     let (colour, depth) = FRAME_TARGETS;
@@ -430,8 +534,7 @@ pub(crate) fn walk(
             walk.stage(slot, &mut *stage, &view);
         }
     }
-    walk.submit();
-    walk.report
+    walk.finish(scene)
 }
 
 /// `f` drawn on `r`'s display targets, each view's camera blended from
