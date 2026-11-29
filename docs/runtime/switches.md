@@ -199,7 +199,7 @@ the final result through that directory.
 | `H2_HOST_COVERAGE` | `deploy/host/build.sh --module`: the coverage list for a slim module ([slim host](../live/dedicated-host-build.md#slim-host)) |
 | `H2_LIVE_*` | Live account, server and storage settings (`crates/apps/cli/src/play_live.rs`, `crates/live/live-server/src/standalone.rs`, `crates/live/live-worker/src/settings.rs`). |
 | `H2_XNET_*`, `H2_COOP_*` | XNet endpoint and network diagnostics, co-op overrides and test controls (`crates/live/live-hle/src/network_config.rs`, `crates/extensions/game/src/coop_live.rs`, `crates/apps/cli/src/coop_test_cmd.rs`). |
-| `H2_DATA`, `H2_DISC`, `H2_XBE`, `H2_BENCH_*`, `H2_REPLACED_OUT` | Data directory, local disc and executable inputs, and parameters for individual test or benchmark harnesses. |
+| `H2_DATA`, `H2_DISC`, `H2_XBE`, `H2_BENCH_*`, `H2_REPLACED_OUT`, `H2_CENSUS_OUT` (the census test, lift-pruning.md) | Data directory, local disc and executable inputs, and parameters for individual test or benchmark harnesses. |
 
 ## Boot runner
 

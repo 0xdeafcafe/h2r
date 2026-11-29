@@ -73,7 +73,8 @@ impl Feature for EngineLeaves {
                         }
                         guest_layout::runtime_glue::invoke(o, cpu, &mut guest)
                     })
-                    .context_only();
+                    .context_only()
+                    .replaces_guest();
                 continue;
             }
             b.raw()
@@ -81,7 +82,8 @@ impl Feature for EngineLeaves {
                     let mut guest = ctx.memory();
                     guest_layout::runtime_glue::invoke(o, cpu, &mut guest)
                 })
-                .context_only();
+                .context_only()
+                .replaces_guest();
         }
         // Every adapter is a function of its registers and the memory of
         // the context it runs on (the string sources answer from state
