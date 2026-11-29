@@ -14,7 +14,7 @@ mod sim_view_tests;
 pub(crate) use setup::append_viewmodels;
 pub use setup::{
     DisplayGeometry, DisplayPart, DisplaySection, SAMPLE_FRAME_DEPTH, display_model, display_model_why, frame_models, FrameModelsError,
-    sample_roots,
+    sample_first_person, sample_roots,
 };
 mod transparents;
 pub(crate) mod visibility_setup;
