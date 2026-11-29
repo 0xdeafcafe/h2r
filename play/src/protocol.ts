@@ -13,6 +13,8 @@ export type Request = Base &
     | { op: "map"; file: File; path: string }
     /** Tags of a loose map (`inside` unset) or of the map at `inside` in a disc image. */
     | { op: "tags"; handle: number; inside?: string }
+    | { op: "menuAudioSource"; handle: number; iso: boolean; part: "intro" | "loop"; permutation: number }
+    | { op: "decodeMenuAudio"; source: Blob }
     | { op: "forget" }
     /** The web editor (docs/editor/web-editor.md): open a map as `tags` names one. */
     | { op: "doc.open"; handle: number; inside?: string }

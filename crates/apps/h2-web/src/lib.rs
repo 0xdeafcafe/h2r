@@ -20,6 +20,8 @@
 
 pub mod api;
 pub mod doc;
+#[cfg(feature = "module")]
+pub mod music;
 pub mod report;
 
 use serde::Serialize;
@@ -170,7 +172,7 @@ mod editor {
 
     thread_local! {
         static OPEN: RefCell<Option<Open>> = const { RefCell::new(None) };
-        /// The last saved copy, until the page frees it.
+        /// Binary result for a saved map or an extracted cue, until the page copies it.
         static SAVED: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
     }
 
@@ -208,6 +210,23 @@ mod editor {
         // SAFETY: the caller's contract.
         let text = unsafe { arg(ptr, len) };
         answer(OPEN.with_borrow_mut(|o| api::call_text(o.as_mut().map(|o| &mut o.doc), &text)))
+    }
+
+    /// Read the retail ASF for one cue into the binary result buffer. The
+    /// handle is either mainmenu.map itself or the ISO containing it.
+    #[unsafe(no_mangle)]
+    pub extern "C" fn h2w_menu_music(handle: u32, iso: u32, looping: u32, permutation: u32) -> u32 {
+        answer((|| -> Result<(), String> {
+            let file = PageFile::new(handle);
+            let (base, length) = if iso == 0 {
+                (0, file.len)
+            } else {
+                report::iso_file(file, "/maps/mainmenu.map")?
+            };
+            let bytes = music::encoded(file, base, length, looping != 0, permutation as usize)?;
+            SAVED.with_borrow_mut(|s| *s = bytes);
+            Ok(())
+        })())
     }
 
     /// Write the open map with its edits into the saved buffer

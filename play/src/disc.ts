@@ -31,6 +31,11 @@ export function ask<T>(q: Ask): Promise<T> {
   });
 }
 
+/** Decode a complete retail WMAv2 permutation without retaining it in the worker. */
+export function decodeMenuAudio(source: Blob): Promise<Blob> {
+  return ask({ op: "decodeMenuAudio", source });
+}
+
 /** Where the worker holds a map: a loose map's handle, or a disc image's and the map's path in it. */
 export interface Where {
   handle: number;
@@ -42,6 +47,7 @@ export interface Opened {
   report: DiscReport;
   tags(map: MapReport): Promise<TagRow[]>;
   where(map: MapReport): Where;
+  menuAudioSource(part: "intro" | "loop", permutation?: number): Promise<Blob>;
 }
 
 type Held<R> = { handle: number; report: R };
@@ -79,6 +85,7 @@ export async function open(files: readonly File[], progress: (p: Progress) => vo
       report: { source: "iso", partition_offset: l.partition_offset, files: l.files, xbe: l.xbe, maps, problems },
       tags: (m) => ask<TagRow[]>({ op: "tags", handle, inside: m.path }),
       where: (m) => ({ handle, inside: m.path }),
+      menuAudioSource: (part, permutation = 0) => ask({ op: "menuAudioSource", handle, iso: true, part, permutation }),
     };
   }
   const problems: Problem[] = [];
@@ -108,5 +115,10 @@ export async function open(files: readonly File[], progress: (p: Progress) => vo
     report: { source: "folder", partition_offset: 0, files: files.length, xbe, maps, problems },
     tags: (m) => ask<TagRow[]>({ op: "tags", handle: handles.get(m.path)! }),
     where: (m) => ({ handle: handles.get(m.path)! }),
+    menuAudioSource: async (part, permutation = 0) => {
+      const menu = maps.find(m => m.kind === "main menu");
+      if (!menu) throw new Error("The menu music needs mainmenu.map.");
+      return ask({ op: "menuAudioSource", handle: handles.get(menu.path)!, iso: false, part, permutation });
+    },
   };
 }
