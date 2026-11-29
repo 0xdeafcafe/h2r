@@ -446,6 +446,16 @@ points! { ALL;
     COLLISION_VOLUME_QUERY @ 0x0016_a440: [fn(flags: stack 0, center: stack 1, radius: stack 2, a3: stack 3, a4: stack 4, a5: stack 5, a6: stack 6, out: stack 7) -> eax ret 32], Optional; "docs/engine/collision-queries.md";
     /// An object's result record: reset, object test, location.
     COLLISION_OBJECT_QUERY @ 0x0016_96d0: [fn(flags: eax, record: edi, object: stack 0, start: stack 1, delta: stack 2, ignore_a: stack 3, ignore_b: stack 4) -> al ret 20], Optional; "docs/engine/collision-queries.md";
+    /// A collision-BSP plane by index (bit 15 flips it) copied to a 16-byte buffer.
+    COLLISION_PLANE_FETCH @ 0x0014_a300: [fn(out: eax, plane: edx, bsp: stack 0) ret 4], Optional; "docs/engine/collision-queries.md";
+    /// The parameter where a segment first meets a sphere, on the x87 stack.
+    COLLISION_SPHERE_ROOT @ 0x0011_e6f0: [fn(center: eax, start: ecx, direction: edx, radius: stack 0) ret 4], Optional; "docs/engine/collision-queries.md";
+    /// Whether a point lies on a triangle, and its two weights.
+    COLLISION_RAY_TRIANGLE @ 0x0011_e800: [fn(point: esi, v0: eax, v1: ecx, v2: edx, weight_a: stack 0, weight_b: stack 1) -> al ret 8], Optional; "docs/engine/collision-queries.md";
+    /// The cluster flood for a cone: listed clusters up to the capacity, the count in `ax`.
+    COLLISION_CONE_FLOOD @ 0x0014_a6d0: [fn(cluster: edx, scale: xmm5, point: stack 0, direction: stack 1, range: stack 2, width: stack 3, capacity: stack 4, out: stack 5, count: stack 6) -> ax ret 28], Optional; "docs/engine/collision-queries.md";
+    /// An object's hit on a lit render model resolved to the triangle under it.
+    COLLISION_MODEL_HIT @ 0x0014_a8e0: [fn(record: stack 0, render: stack 1, hit: stack 2) -> al ret 12], Optional; "docs/engine/collision-queries.md";
     /// The HaloScript evaluator shared by argument-evaluating discarded builtins.
     HS_DISCARDED_EVALUATE @ 0x002a_b6c0: [fn(opcode: stack 0, thread: stack 1, first: stack 2) ret 12]; "docs/halo1/ai-control.md";
     /// How strongly the observing actor prioritizes one candidate.

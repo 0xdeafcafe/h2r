@@ -7,7 +7,7 @@ pub mod object_flags;
 pub mod placement_test;
 pub mod point_test;
 pub mod query;
-pub(crate) pub(crate) mod regs;
+pub(crate) mod regs;
 pub mod ray_triangle;
 pub mod sphere_root;
 pub mod selection;

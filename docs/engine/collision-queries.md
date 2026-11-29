@@ -68,6 +68,11 @@ is a named `unimplemented!`, not a quiet answer. The cases are in
 | `0x16a040` | `COLLISION_SEGMENT_QUERY` | `eax` start, `ecx` end, `edx` ignore B; stack: flags, ignore A, result; `al`, `ret 0xc` | `wrappers::segment` |
 | `0x16a440` | `COLLISION_VOLUME_QUERY` | stack: flags, centre, radius, three more, result block; `eax`, `ret 0x20` | `volume_query` |
 | `0x16a7c0` | `COLLISION_SEGMENT_CLIP` | `esi` start, `edi` end, `edx` ignore A, `ecx` ignore B; stack: out; `al`, `ret 4` | `wrappers::clip` |
+| `0x11e6f0` | `COLLISION_SPHERE_ROOT` | `eax` centre, `ecx` start, `edx` direction; stack: radius; the root on the x87 stack, `ret 4` | `sphere_root` |
+| `0x11e800` | `COLLISION_RAY_TRIANGLE` | `esi` point, `eax`, `ecx`, `edx` vertices; stack: two weight pointers; `al`, `ret 8`; calls `0x120850` | `ray_triangle` |
+| `0x14a300` | `COLLISION_PLANE_FETCH` | `eax` out, `edx` plane index (bit 15 flips); stack: BSP; `ret 4` | `plane` |
+| `0x14a6d0` | `COLLISION_CONE_FLOOD` | `edx` cluster, `xmm5` scale; stack: point, direction, range, width, capacity, out, count; `ax`, `ret 0x1c` | `cone_flood` |
+| `0x14a8e0` | `COLLISION_MODEL_HIT` | stack: record, render model, hit; `al`, `ret 0xc`; calls `0x12de70`, `0x142700`, `0x1efb40`, `0x1efd80`, `0x23ac30`, `0x11e800` | `model_hit` |
 
 `0x1691a0` is the placement test the instance trace runs in Rust
 (`instance::placement`); the port answers its guest entry. `0x168896`,
