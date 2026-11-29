@@ -218,8 +218,12 @@ h2 agent render.parity '{"arm": true}'
   stage draws, whether the stage took the layer, the items the guest
   still draws, the device fog words of 7 that read), and `post`,
   `{colour, late, view_kind, screen_effects, screen_effects_gated,
-  colour_pass, effects}` (`render_screen_effects`' arguments and gates,
-  whether the colour pass ran, the screen effects drawn under it); each
+  colour_pass, effects, functions}` (`render_screen_effects`' arguments
+  and gates, whether the colour pass ran, the screen effects drawn under
+  it, and `functions`: every screen-effect entry of the scenario, drawn
+  or not, as `{entry, datum, indices, inputs, values}`, its two scenario
+  function indices (65535 for none), their state inputs and their
+  values; an entry draws when either value is not 0); each
   absent when its draw did not run in the view; `carried`, its ops by
   slot from the scene sink's last frame (empty without
   `frame-scene.sink`, and for a first-person view), and `camera_use`

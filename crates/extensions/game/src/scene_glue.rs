@@ -198,6 +198,17 @@ fn summary(scene: &FrameScene, counters: BTreeMap<String, u64>) -> SceneReply {
                         screen_effects_gated: p.screen_effects_gated,
                         colour_pass: p.colour_pass.is_some(),
                         effects: p.effects.len() as u32,
+                        functions: p
+                            .functions
+                            .iter()
+                            .map(|f| agent_proto::ScenePostFunction {
+                                entry: f.entry,
+                                datum: f.datum,
+                                indices: f.indices,
+                                inputs: f.inputs.map(f32::from_bits),
+                                values: f.values.map(f32::from_bits),
+                            })
+                            .collect(),
                     }),
                 }
             })
@@ -432,7 +443,7 @@ mod tests {
         b.set_late(key, 16, frame_scene::LateInput { draws: true, device, items: Some(4), materials: &[], parts: &parts }).unwrap();
         b.late_drawn(key, 16).unwrap();
         b.set_post(key, frame_scene::PostParams {
-            colour: true, late: false, view_kind: 1, screen_effects: 1, screen_effects_gated: true, colour_pass: None, effects: 0..0,
+            colour: true, late: false, view_kind: 1, screen_effects: 1, screen_effects_gated: true, colour_pass: None, effects: 0..0, functions: Vec::new(),
         })
         .unwrap();
         b.post_colour(key, [0; 7]).unwrap();
