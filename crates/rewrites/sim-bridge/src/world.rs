@@ -110,10 +110,10 @@ pub fn lock_heap(h: &Mutex<Heap>) -> MutexGuard<'_, Heap> {
 /// faults or whose size word is not retail's is a bug in what wrote it.
 pub fn import_heap(m: &(impl guest_layout::Mem + ?Sized), heap: &Mutex<Heap>) {
     let read = |at: u32, buf: &mut [u8]| m.read_bytes(at, buf).ok();
-    let Some(h) = Heap::import(read) else {
+    // Into the shared copy's own buffer: no megabyte allocated per import.
+    if lock_heap(heap).import_in_place(read).is_none() {
         panic!("physics: the Havok heap at [{:#x}] is unreadable or not retail's size", sim_havok::heap::BASE_GLOBAL);
-    };
-    *lock_heap(heap) = h;
+    }
 }
 
 /// The Havok heap as the world's physics store. As with the objects, a

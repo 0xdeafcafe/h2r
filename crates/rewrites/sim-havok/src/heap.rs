@@ -61,6 +61,25 @@ impl Heap {
         (heap.size() == Some(HEAP_SIZE)).then_some(heap)
     }
 
+    /// [`Self::import`] into this heap's own buffer: the same heap, without
+    /// allocating and zeroing a megabyte for every import. `None` as
+    /// `import` is, leaving the heap unspecified (the caller panics).
+    pub fn import_in_place(&mut self, mut read: impl FnMut(u32, &mut [u8]) -> Option<()>) -> Option<()> {
+        let mut raw = [0u8; 4 * GLOBAL_WORDS];
+        read(GLOBALS, &mut raw)?;
+        for (g, w) in self.globals.iter_mut().zip(raw.chunks_exact(4)) {
+            *g = u32::from_le_bytes(w.try_into().unwrap());
+        }
+        if self.base() == 0 {
+            self.bytes.clear();
+            return Some(());
+        }
+        let start = self.base().checked_sub(HEADER)?;
+        self.bytes.resize((HEADER + HEAP_SIZE) as usize, 0);
+        read(start, &mut self.bytes)?;
+        (self.size() == Some(HEAP_SIZE)).then_some(())
+    }
+
     /// The size word below the base.
     pub fn size(&self) -> Option<u32> {
         Some(u32::from_le_bytes(self.bytes.get(..4)?.try_into().ok()?))
@@ -170,6 +189,21 @@ mod tests {
             back.put(at, &data);
         }
         assert_eq!(Heap::import(|a, b| back.read(a, b)).unwrap(), heap);
+    }
+
+    #[test]
+    fn an_import_in_place_is_an_import() {
+        let mut m = guest();
+        let mut heap = Heap::import(|a, b| m.read(a, b)).unwrap();
+        m.put(BASE + 0x30, &[9, 9, 9, 9]);
+        m.put(GLOBALS + 4, &0x22u32.to_le_bytes());
+        heap.import_in_place(|a, b| m.read(a, b)).unwrap();
+        assert_eq!(heap, Heap::import(|a, b| m.read(a, b)).unwrap());
+        // No base: an empty heap, as an import gives.
+        m.put(GLOBALS, &0u32.to_le_bytes());
+        heap.import_in_place(|a, b| m.read(a, b)).unwrap();
+        assert_eq!(heap, Heap::import(|a, b| m.read(a, b)).unwrap());
+        assert!(heap.bytes.is_empty());
     }
 
     #[test]
