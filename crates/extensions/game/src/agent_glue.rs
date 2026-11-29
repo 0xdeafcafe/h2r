@@ -260,6 +260,8 @@ impl AgentGlue {
         agent::collision::install(&agent);
         // The animation graph walk's arm and body (impl.sim.native.anim).
         agent::anim::install(&agent);
+        // `log.read`: recent log lines (docs/runtime/logging.md).
+        agent::logs::install(&agent);
         // Every native-sim arm in one read (`sim.arms`, the phase gate).
         agent::sim_arms::install(&agent);
         agent::raw::install(&agent, &sim);
