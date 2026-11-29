@@ -31,6 +31,8 @@ Studio embeds the MIT-licensed Rust core from [Terminal Decline v0.4.0](https://
 
 The PTY reader feeds byte chunks to `Term::advance` and sends terminal replies back to the foreground program. Dear ImGui draws glyphs, backgrounds, selection and cursor from a reusable viewport snapshot. The core retains up to 2,000 history rows. A selection follows its text into scrollback as new output arrives.
 
+The shell draws in `Fonts::terminal` (`crates/apps/studio/src/theme.rs`): ProggyVector at the text size with Symbols Nerd Font Mono (OFL) merged in for `TERMINAL_SYMBOLS`, which covers Powerline, the Nerd Font private-use blocks, box drawing, block elements, arrows, geometric shapes, miscellaneous symbols and Braille. The font is read from `crates/apps/studio/assets/fonts/SymbolsNerdFontMono-Regular.ttf`, or from the path in `H2_TERMINAL_SYMBOLS_FONT`; without it the terminal keeps ProggyVector alone. A cell whose glyph no font has draws one hollow box (two for a wide glyph) rather than a `?`. Nerd Font codepoints above U+FFFF are drawn as that box.
+
 On macOS, Terminal Decline’s `term-keys` encodes keyboard input using the active terminal modes. Other platforms use Studio’s xterm key mapping. Building `studio` with `--no-default-features` selects the `vt100` backend. Both backends use the same PTY, renderer and clipboard shortcuts.
 
 The CLI generates its completion forms from its command declarations and the tools it forwards to. Studio supplies tag names for the active workspace. For example, `h2 complete -- tags project ''` lists the next words after `h2 tags project `. An empty final argument places the cursor after the space.
