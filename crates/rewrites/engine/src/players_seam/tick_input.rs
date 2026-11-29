@@ -22,12 +22,12 @@
 //! (`sim_players::apply_input`).
 
 use guest_layout::memory::{GuestMemory, MemFault};
-use sim_players::system::entry::{ENTRIES, ENTRY_BASE, ENTRY_SIZE};
+use sim_players::system::entry::{ENTRIES, ENTRY_BASE, ENTRY_SIZE, Entry};
 use sim_world::{
     ApplyInput, CONTROL_BYTES, EVENT_BYTES, EVENTS, SetChange, TickInput, PROFILE_BYTES,
 };
 
-use super::env::read_entry;
+use super::env::{read_entry, write_entry};
 
 /// `R+8`: the record's slot mask.
 const MASK: u32 = 8;
@@ -63,9 +63,60 @@ pub fn import_full(m: &dyn GuestMemory, record: u32) -> Result<TickInput, MemFau
     Ok(TickInput { apply: import_apply(m, record)?, ..import(m, record)? })
 }
 
+/// `input` over the record at `record`: the mask, the entries it holds, the
+/// apply's part. The update number is the engine's own and is left. The
+/// film and co-op hooks edit a [`TickInput`] ([`import_full`]) and put it
+/// back with this at the edit point; the record is still what the callouts
+/// of the apply take pointers into.
+pub fn export(m: &mut dyn GuestMemory, record: u32, input: &TickInput) -> Result<(), MemFault> {
+    export_actions(m, record, input)?;
+    export_apply(m, record, &input.apply)
+}
+
+/// The mask and the entries of `input` over the record at `record`
+/// ([`export`]'s first half).
+pub fn export_actions(m: &mut dyn GuestMemory, record: u32, input: &TickInput) -> Result<(), MemFault> {
+    let at = |offset: u32| record.wrapping_add(offset);
+    assert!(input.entries.len() <= ENTRIES, "a tick input holds {} entries; the record holds {ENTRIES}", input.entries.len());
+    m.set_u32(at(MASK), input.mask)?;
+    for (i, entry) in input.entries.iter().enumerate() {
+        write_entry(m, at(ENTRY_BASE + ENTRY_SIZE as u32 * i as u32), &Entry(*entry))?;
+    }
+    Ok(())
+}
+
+/// `a` over the record at `record` ([`export`]'s second half). A change of
+/// `None` clears the flag and leaves the id and data; events past the count
+/// are left, as retail's build leaves them.
+pub fn export_apply(m: &mut dyn GuestMemory, record: u32, a: &ApplyInput) -> Result<(), MemFault> {
+    let at = |offset: u32| record.wrapping_add(offset);
+    assert!(a.units.len() <= ENTRIES && a.controls.len() <= ENTRIES, "a tick input holds more units or controls than slots");
+    assert!(a.events.len() <= EVENTS, "a tick input holds {} events; the record holds {EVENTS}", a.events.len());
+    m.set_u32(at(SET), a.set)?;
+    for (i, unit) in a.units.iter().enumerate() {
+        m.set_u32(at(UNITS + 4 * i as u32), *unit)?;
+    }
+    for (i, packet) in a.controls.iter().enumerate() {
+        m.write(at(CONTROLS + CONTROL_BYTES as u32 * i as u32), packet)?;
+    }
+    match &a.change {
+        Some(change) => {
+            m.set_u8(at(CHANGE), 1)?;
+            m.set_u32(at(CHANGE + 4), change.id)?;
+            m.write(at(CHANGE + 8), &change.data)?;
+        }
+        None => m.set_u8(at(CHANGE), 0)?,
+    }
+    m.set_u32(at(EVENT_COUNT), a.events.len() as u32)?;
+    for (i, event) in a.events.iter().enumerate() {
+        m.write(at(EVENT_FIRST + EVENT_BYTES as u32 * i as u32), event)?;
+    }
+    m.set_u8(at(SAVE), u8::from(a.save))
+}
+
 /// The apply's part of the record. A count above the record's room is a
 /// named panic: the apply would read past the events into the save flag.
-fn import_apply(m: &dyn GuestMemory, record: u32) -> Result<ApplyInput, MemFault> {
+pub fn import_apply(m: &dyn GuestMemory, record: u32) -> Result<ApplyInput, MemFault> {
     let at = |offset: u32| record.wrapping_add(offset);
     let mut apply = ApplyInput { set: m.u32(at(SET))?, save: m.u8(at(SAVE))? != 0, ..ApplyInput::default() };
     for i in 0..ENTRIES as u32 {
@@ -167,6 +218,31 @@ pub(crate) mod tests {
         g.put_u32(R + CHANGE, 0);
         let input = import_full(&g, R).unwrap();
         assert!(input.apply.events.is_empty() && input.apply.change.is_none());
+    }
+
+    /// What [`export`] writes, [`import_full`] reads back, and the bytes
+    /// outside the input are left.
+    #[test]
+    fn an_exported_input_imports_as_it_was() {
+        let mut g = record(0, &[]);
+        g.put_u32(R, 41).put_u32(R + 0x4040, 0xfeed);
+        let mut input = import_full(&g, R).unwrap();
+        input.mask = 0b1001;
+        input.entries[3][4..8].copy_from_slice(&1.5f32.to_le_bytes());
+        input.apply.set = 0b11;
+        input.apply.units[2] = 0xe002;
+        input.apply.controls[1][8] = 0x5a;
+        input.apply.change = Some(SetChange { id: 12, data: [4; PROFILE_BYTES] });
+        input.apply.events = vec![[6; EVENT_BYTES], [8; EVENT_BYTES]];
+        input.apply.save = true;
+        export(&mut g, R, &input).unwrap();
+        assert_eq!(import_full(&g, R).unwrap(), input);
+        assert_eq!((g.u32(R), g.u32(R + 0x4040)), (Ok(41), Ok(0xfeed)), "the update number and the stamp are the engine's");
+        input.apply.change = None;
+        input.apply.events.clear();
+        input.apply.save = false;
+        export(&mut g, R, &input).unwrap();
+        assert_eq!(import_full(&g, R).unwrap(), input);
     }
 
     /// More events than the record holds is a named gap.

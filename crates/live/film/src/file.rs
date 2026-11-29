@@ -7,7 +7,7 @@
 //! ```text
 //! header, 64 bytes, little-endian
 //!    0   8  "H2FILM4!"
-//!    8   u16 version (4), u16 flags (bit 0 unused, bit 1 sealed,
+//!    8   u16 version (5), u16 flags (bit 0 unused, bit 1 sealed,
 //!           bit 2 begins at a start point, bit 3 holds a game start,
 //!           bit 4 holds a machine tape, bit 5 holds a state track)
 //!   12   u8 ticks per second, u8 seat limit (16), u16 ticks per chunk (256)
@@ -49,7 +49,7 @@ use std::{
 };
 
 pub const MAGIC: &[u8; 8] = b"H2FILM4!";
-pub const VERSION: u16 = 4;
+pub const VERSION: u16 = 5;
 pub const HEADER_BYTES: usize = 64;
 pub const FLAG_SEALED: u16 = 2;
 pub const FLAG_START_POINT: u16 = 4;

@@ -22,11 +22,21 @@ pub fn mode(m: &dyn GuestMemory) -> Option<u32> {
         .ok()
 }
 
+/// The facing of a record entry (`+4` yaw, `+8` pitch), when it is one.
+pub(super) fn entry_aim(entry: &[u8; sim_world::ENTRY_BYTES]) -> Option<Aim> {
+    let word = |at: usize| f32::from_le_bytes([entry[at], entry[at + 1], entry[at + 2], entry[at + 3]]);
+    aim_of(word(4), word(8))
+}
+
+fn aim_of(yaw: f32, pitch: f32) -> Option<Aim> {
+    (yaw.is_finite() && yaw.abs() <= TAU + 0.001 && pitch.abs() <= FRAC_PI_2 + 0.001)
+        .then_some(Aim { yaw, pitch })
+}
+
 pub(super) fn angles(m: &dyn GuestMemory, at: u32) -> Option<Aim> {
     let yaw = m.f32(at).ok()?;
     let pitch = m.f32(at.checked_add(4)?).ok()?;
-    (yaw.is_finite() && yaw.abs() <= TAU + 0.001 && pitch.abs() <= FRAC_PI_2 + 0.001)
-        .then_some(Aim { yaw, pitch })
+    aim_of(yaw, pitch)
 }
 
 pub fn control(m: &dyn GuestMemory, user: usize) -> Option<u32> {

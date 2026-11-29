@@ -232,24 +232,51 @@ impl std::fmt::Display for DecodeError {
 
 impl std::error::Error for DecodeError {}
 
-impl TickInput {
-    /// The input's own bytes, the encoding films and co-op peers carry: the
-    /// update number, the mask, the entries, then the apply's part. `random`
-    /// is derived and not carried. Every count is a `u32`.
+/// A reader over a tick input's bytes.
+struct Cursor<'a>(&'a [u8]);
+
+impl<'a> Cursor<'a> {
+    fn take(&mut self, n: usize) -> Result<&'a [u8], DecodeError> {
+        if self.0.len() < n {
+            return Err(DecodeError("short"));
+        }
+        let (head, tail) = self.0.split_at(n);
+        self.0 = tail;
+        Ok(head)
+    }
+    fn u32(&mut self) -> Result<u32, DecodeError> {
+        Ok(u32::from_le_bytes(self.take(4)?.try_into().expect("four bytes")))
+    }
+    fn count(&mut self, most: usize) -> Result<usize, DecodeError> {
+        let n = self.u32()? as usize;
+        if n > most { Err(DecodeError("count above the record's room")) } else { Ok(n) }
+    }
+}
+
+fn word(out: &mut Vec<u8>, v: u32) {
+    out.extend_from_slice(&v.to_le_bytes());
+}
+
+impl ApplyInput {
+    /// The most bytes [`encode`](Self::encode) writes: the film's body column
+    /// is this long, zero-padded (`film::columns::BODY_BYTES`).
+    pub const ENCODED_MAX: usize = 4
+        + (4 + 4 * ENTRIES)
+        + (4 + CONTROL_BYTES * ENTRIES)
+        + (1 + 4 + PROFILE_BYTES)
+        + (4 + EVENT_BYTES * EVENTS)
+        + 1;
+
+    /// The apply's own bytes: the set, the units, the controls, the change,
+    /// the events and the save flag. Every count is a `u32`.
     pub fn encode(&self) -> Vec<u8> {
         let mut out = Vec::new();
-        let word = |out: &mut Vec<u8>, v: u32| out.extend_from_slice(&v.to_le_bytes());
-        word(&mut out, self.update);
-        word(&mut out, self.mask);
-        word(&mut out, self.entries.len() as u32);
-        self.entries.iter().for_each(|e| out.extend_from_slice(e));
-        let a = &self.apply;
-        word(&mut out, a.set);
-        word(&mut out, a.units.len() as u32);
-        a.units.iter().for_each(|&u| word(&mut out, u));
-        word(&mut out, a.controls.len() as u32);
-        a.controls.iter().for_each(|c| out.extend_from_slice(c));
-        match &a.change {
+        word(&mut out, self.set);
+        word(&mut out, self.units.len() as u32);
+        self.units.iter().for_each(|&u| word(&mut out, u));
+        word(&mut out, self.controls.len() as u32);
+        self.controls.iter().for_each(|c| out.extend_from_slice(c));
+        match &self.change {
             Some(c) => {
                 out.push(1);
                 word(&mut out, c.id);
@@ -257,39 +284,22 @@ impl TickInput {
             }
             None => out.push(0),
         }
-        word(&mut out, a.events.len() as u32);
-        a.events.iter().for_each(|e| out.extend_from_slice(e));
-        out.push(u8::from(a.save));
+        word(&mut out, self.events.len() as u32);
+        self.events.iter().for_each(|e| out.extend_from_slice(e));
+        out.push(u8::from(self.save));
         out
     }
 
-    /// The input [`encode`](Self::encode) wrote. Counts above the record's
-    /// room, short bytes and trailing bytes are refused.
-    pub fn decode(bytes: &[u8]) -> Result<TickInput, DecodeError> {
-        struct Cursor<'a>(&'a [u8]);
-        impl<'a> Cursor<'a> {
-            fn take(&mut self, n: usize) -> Result<&'a [u8], DecodeError> {
-                if self.0.len() < n {
-                    return Err(DecodeError("short"));
-                }
-                let (head, tail) = self.0.split_at(n);
-                self.0 = tail;
-                Ok(head)
-            }
-            fn u32(&mut self) -> Result<u32, DecodeError> {
-                Ok(u32::from_le_bytes(self.take(4)?.try_into().expect("four bytes")))
-            }
-            fn count(&mut self, most: usize) -> Result<usize, DecodeError> {
-                let n = self.u32()? as usize;
-                if n > most { Err(DecodeError("count above the record's room")) } else { Ok(n) }
-            }
-        }
+    /// The input [`encode`](Self::encode) wrote, read from the front of
+    /// `bytes` with the length it used; the rest is the caller's (a
+    /// zero-padded column).
+    pub fn decode_prefix(bytes: &[u8]) -> Result<(ApplyInput, usize), DecodeError> {
         let mut c = Cursor(bytes);
-        let (update, mask) = (c.u32()?, c.u32()?);
-        let mut entries = Vec::new();
-        for _ in 0..c.count(ENTRIES)? {
-            entries.push(c.take(ENTRY_BYTES)?.try_into().expect("an entry"));
-        }
+        let apply = Self::read(&mut c)?;
+        Ok((apply, bytes.len() - c.0.len()))
+    }
+
+    fn read(c: &mut Cursor<'_>) -> Result<ApplyInput, DecodeError> {
         let set = c.u32()?;
         let mut units = Vec::new();
         for _ in 0..c.count(ENTRIES)? {
@@ -313,10 +323,39 @@ impl TickInput {
             1 => true,
             _ => return Err(DecodeError("save flag")),
         };
+        Ok(ApplyInput { set, units, controls, change, events, save })
+    }
+}
+
+impl TickInput {
+    /// The input's own bytes, the encoding films and co-op peers carry: the
+    /// update number, the mask, the entries, then the apply's part
+    /// ([`ApplyInput::encode`]). `random` is derived and not carried. Every
+    /// count is a `u32`.
+    pub fn encode(&self) -> Vec<u8> {
+        let mut out = Vec::new();
+        word(&mut out, self.update);
+        word(&mut out, self.mask);
+        word(&mut out, self.entries.len() as u32);
+        self.entries.iter().for_each(|e| out.extend_from_slice(e));
+        out.extend_from_slice(&self.apply.encode());
+        out
+    }
+
+    /// The input [`encode`](Self::encode) wrote. Counts above the record's
+    /// room, short bytes and trailing bytes are refused.
+    pub fn decode(bytes: &[u8]) -> Result<TickInput, DecodeError> {
+        let mut c = Cursor(bytes);
+        let (update, mask) = (c.u32()?, c.u32()?);
+        let mut entries = Vec::new();
+        for _ in 0..c.count(ENTRIES)? {
+            entries.push(c.take(ENTRY_BYTES)?.try_into().expect("an entry"));
+        }
+        let apply = ApplyInput::read(&mut c)?;
         if !c.0.is_empty() {
             return Err(DecodeError("trailing bytes"));
         }
-        Ok(TickInput { mask, entries, random: None, update, apply: ApplyInput { set, units, controls, change, events, save } })
+        Ok(TickInput { mask, entries, random: None, update, apply })
     }
 
     /// The sticks `(x, y)` (entry `+4`, `+8`) of the slots `mask` sets, in
@@ -369,6 +408,25 @@ mod tests {
         let input = sample();
         assert_eq!(TickInput::decode(&input.encode()), Ok(input));
         assert_eq!(TickInput::decode(&TickInput::default().encode()), Ok(TickInput::default()));
+    }
+
+    #[test]
+    fn the_apply_part_fits_its_maximum_and_reads_from_a_padded_column() {
+        let mut full = ApplyInput {
+            units: vec![1; ENTRIES],
+            controls: vec![[7; CONTROL_BYTES]; ENTRIES],
+            change: Some(SetChange { id: 1, data: [1; PROFILE_BYTES] }),
+            events: vec![[9; EVENT_BYTES]; EVENTS],
+            ..ApplyInput::default()
+        };
+        assert_eq!(full.encode().len(), ApplyInput::ENCODED_MAX);
+        let mut padded = full.encode();
+        padded.resize(ApplyInput::ENCODED_MAX + 5, 0);
+        let (read, used) = ApplyInput::decode_prefix(&padded).unwrap();
+        assert_eq!((read, used), (full.clone(), ApplyInput::ENCODED_MAX));
+        full.save = true;
+        assert!(ApplyInput::decode_prefix(&full.encode()).unwrap().0.save);
+        assert!(ApplyInput::decode_prefix(&[0; 3]).is_err());
     }
 
     #[test]

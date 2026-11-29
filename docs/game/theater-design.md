@@ -217,9 +217,9 @@ at its head). The film stores that record, as Halo 3's film does.
 | Player entries, the player-set change, the event list, the save flag | players whose properties change, a join or leave with its identifiers, queued simulation events, "save the game state on this tick" | stored, as the bytes that differ from the update before |
 | Stamp | the tick count and the game's random word | the tick is checked, not stored; the random word is covered by the digest |
 
-- **The recorder** reads the action block and the body (the bytes from
-  the player-state mask at `+0x5cc` to the stamp at `+0x4040`) at entry
-  to `SIM_UPDATE_APPLY` (`actions.rs`, `capture`, `capture_body`), once
+- **The recorder** reads the tick input (`TickInput`: the action block as its entries and mask, and the apply part as the body, `ApplyInput::encode`) at entry
+  to `SIM_UPDATE_APPLY`
+  (`actions.rs`, `capture`, `capture_body`), once
   for each application, and never writes the head or the stamp. A game
   tick that applies two updates, as a synchronous client catching up
   does, gives two records, each a film tick (`record.rs`,

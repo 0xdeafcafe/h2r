@@ -53,7 +53,8 @@ const UPDATE: u32 = 0x28;
 const MISMATCH: u32 = 0x2c;
 const SAVE_ASKED: u32 = 0x2e;
 const RUN: u32 = 4;
-const TICK_AT: u32 = 0x4040;
+/// `R+0x4040`: the tick the update was built for (the engine's own).
+pub const TICK_AT: u32 = 0x4040;
 const SEED_AT: u32 = 0x4044;
 const SAVE: u32 = 0x403c;
 const CHANGE_DATA: u32 = CHANGE + 8;
