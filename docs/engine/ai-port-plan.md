@@ -190,7 +190,7 @@ Not in the store:
 | `0x46fbe4` (`0xffff`), `0x46fbe8` (`0xfffe`) | constants | nothing stores to them; 111 and 54 AI readers |
 | The behaviour table `0x46eeb8` | `behaviour::TABLE`, a Rust static | code; but each descriptor's `+8` is written: `1a7cc0` stores the stamp there (`1a7e05`) and `1a7030`, `1a73c0` compare it, so the stamp becomes a per-call visited set |
 | `0x4f0a60` and `0x4f2cc0` (`0x50` a behaviour, 131), read by `1a73c0` | beside `behaviour::TABLE`, as `1a6d80` with `1a6ea0` builds them at init from the descriptors and `0x470e70` | static, derived; `1a6d80` lies outside the windows (the owner map gives `0x1a1000` to `0x1a6f70` to players) and only `1c7790` calls it |
-| `0x5044e4`, `0x5046a0` to `0x5047f4` | a static of `flocks`, as `292130` (x87 `fsin`, `fcos`) builds it at init | static, derived; lane 1 |
+| `0x5044d8` to `0x5047f4` | `Ai::flock_tables` (`flocks::FlockTables`), as `292130` builds it at init (x87 `fsin`, `fcos` through `X87::sin`, `cos`) | static, derived; lane 1 |
 | Characters, styles, dialogue tags, the scenario's squads, zones, firing positions, orders, point sets and flocks | `AiTags`, typed views built at map load, declared as `sim-objects/src/defs.rs` declares object tags | static |
 | Sectors, links, refs, the 2D BSP, hints, object refs | `Nav`: `tags::pathfinding::PathfindingData` per structure BSP (`crates/formats/tags/src/pathfinding.rs`, [pathfinding.md](../formats/pathfinding.md)) | static |
 | A path being built or searched | `path::Search`, a value on the system's stack (**S**: `2c0bf0` to `2c4e10` name no global of their own) | transient |
@@ -220,12 +220,13 @@ wait for it.
 
 | Item | Shape |
 |---|---|
-| `AiCx<'a>` | `ai: &mut Ai`, `objects: &mut ObjectTable` (`sim-objects/src/table.rs`; `sim_objects::view::Objects` is the guest view), `players: &PlayersState`, `game: &GameState`, `rng: &mut sim_world::Rng`, `tick: Tick`, `tags: &AiTags`, `nav: &Nav`, `host: &mut dyn x::Host` |
-| A ported function | `pub fn name(cx: &mut AiCx, <register arguments in the order eax, ecx, edx, ebx, esi, edi, ebp>, <stack arguments, lowest first>) -> R`; `al` is `bool`, `eax` an integer or `Handle`, `st0` or `xmm0` an `f32`; a datum argument is a `Handle`, a record pointer is that record's `Handle` |
+| `AiCx<'a>` | `ai: &mut Ai`, `objects: &mut ObjectTable` (`sim-objects/src/table.rs`; `sim_objects::view::Objects` is the guest view), `players: &PlayersState`, `game: &GameState`, `rng: &mut sim_world::Rng`, `tick: Tick`, `tags: &AiTags`, `nav: &Nav`, `host: &mut dyn x::Host` (`Host: Send`; `callout` returns a boxed `Send` future) |
+| A ported function | `pub async fn name(cx: &mut AiCx, <register arguments in the order eax, ecx, edx, ebx, esi, edi, ebp>, <stack arguments, lowest first>) -> R`; a function that reaches no callout stays `fn`; `al` is `bool`, `eax` an integer or `Handle`, `st0` or `xmm0` an `f32`; a datum argument is a `Handle`, a record pointer is that record's `Handle` |
 | `PORTS` | per module: `&[(u32, &str)]`, guest address to Rust path, one row per function |
 | `x::<group>::f<addr>(cx, ...)` | every call that leaves the lane's list; groups are `ai`, `unit`, `obj`, `biped`, `veh`, `weap`, `dev`, `dmg`, `coll`, `havok`, `anim`, `sound`, `fx`, `game`, `players`, `hs`, `seat`, `cache`, `math` |
 | `gap!(name, addr)` | panics `sim-ai gap: <name> (<addr>)`; the only body an unported case may have |
-| `ENTRIES` | per module: the address, its `Sig` and the typed function, for each function called from outside the AI |
+| `ENTRIES` | per module: the address, its `Sig` and a thunk returning a boxed future (`Thunk`), for each function called from outside the AI |
+| `Mem` | a pointer argument: up to `entry::MEMS` (4) blocks per call, each in a register or stack slot, passed by address and read back (`Args::with_mem`, `x::call_mem`); the case compares them with `Cmp::Mem` |
 | `case!` | one differential case: the address, typed seed records, the arguments, the stores compared |
 
 ## Interfaces

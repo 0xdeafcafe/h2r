@@ -11,7 +11,7 @@
 //! the AI; no wrapper reaches lifted code another way.
 
 use crate::cx::AiCx;
-use crate::entry::{Args, Mem, Reg, Ret, Slot};
+use crate::entry::{Args, MEMS, Mem, Reg, Ret, Slot};
 
 pub mod ai;
 pub mod anim;
@@ -40,16 +40,23 @@ pub mod weap;
 /// A [`Mem`] block in `args` is put in guest scratch for the call: the host
 /// writes its words, passes the address in the block's slot and reads the
 /// words back into the block when the callee returns.
-pub trait Host {
+///
+/// The call is `async`, as the sim-objects hosts' are: a host that reaches a `Callouts::call` seam
+/// suspends on it, and a host that answers at once returns a ready future. The future is `Send`, so
+/// a port can run on any executor thread (no `X87` or borrowed table is held across a suspension).
+pub trait Host: Send {
     /// Calls the guest function at `addr` with `args`.
-    fn callout(&mut self, addr: u32, args: &mut Args) -> Ret;
+    fn callout<'a>(&'a mut self, addr: u32, args: &'a mut Args) -> HostFuture<'a>;
 }
+
+/// What [`Host::callout`] returns.
+pub type HostFuture<'a> = std::pin::Pin<Box<dyn std::future::Future<Output = Ret> + Send + 'a>>;
 
 /// A host that answers no call: a test whose function reaches no callout uses it.
 pub struct NoHost;
 
 impl Host for NoHost {
-    fn callout(&mut self, addr: u32, _args: &mut Args) -> Ret {
+    fn callout<'a>(&'a mut self, addr: u32, _args: &'a mut Args) -> HostFuture<'a> {
         panic!("sim-ai: callout {addr:#x} reached with no host")
     }
 }
@@ -94,32 +101,33 @@ impl Word for sim_world::Handle {
 }
 
 /// A call with no pointer argument: `regs` and `stack` as the callee's prologue reads them.
-pub(crate) fn call(cx: &mut AiCx, addr: u32, regs: &[(Reg, u32)], stack: &[u32]) -> Ret {
+pub(crate) async fn call(cx: &mut AiCx, addr: u32, regs: &[(Reg, u32)], stack: &[u32]) -> Ret {
     let mut args = Args::none();
     for &(r, v) in regs {
         args.regs[r as usize] = v;
     }
     args.stack[..stack.len()].copy_from_slice(stack);
-    cx.host.callout(addr, &mut args)
+    cx.host.callout(addr, &mut args).await
 }
 
 /// A call with pointer arguments: each [`Mem`] block is passed by address in its slot and
 /// comes back in `mem` as the callee left it.
-pub(crate) fn call_mem(
+pub(crate) async fn call_mem(
     cx: &mut AiCx,
     addr: u32,
     regs: &[(Reg, u32)],
     stack: &[u32],
-    mem: &mut [Option<Mem>; 2],
+    mem: &mut [Option<Mem>],
 ) -> Ret {
     let mut args = Args::none();
     for &(r, v) in regs {
         args.regs[r as usize] = v;
     }
     args.stack[..stack.len()].copy_from_slice(stack);
-    args.mem = *mem;
-    let ret = cx.host.callout(addr, &mut args);
-    *mem = args.mem;
+    assert!(mem.len() <= MEMS, "sim-ai: a call passes at most {MEMS} pointers");
+    args.mem[..mem.len()].copy_from_slice(mem);
+    let ret = cx.host.callout(addr, &mut args).await;
+    mem.copy_from_slice(&args.mem[..mem.len()]);
     ret
 }
 

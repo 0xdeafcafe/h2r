@@ -18,20 +18,27 @@ pub const PORTS: &[Port] = &[
 ];
 
 /// Functions of this module called from outside the AI: the tick row. Not marked
-/// `replaces_guest`: `1e3b60`, `1e1a00`, `1e1500`, `28e770` and the flock systems still hold gaps.
+/// `replaces_guest` while the tag views `AiTags` still holds gaps.
 pub const ENTRIES: &[Entry] = &[Entry::new(
     0x1c83c0,
     crate::entry::Sig::new(&[], 0, crate::entry::RetKind::None),
-    |cx, _| {
-        ai_update(cx);
-        crate::entry::Ret::none()
-    },
+    thunk_1c83c0,
 )];
+
+fn thunk_1c83c0<'a>(
+    cx: &'a mut AiCx<'_>,
+    _: &'a crate::entry::Args,
+) -> std::pin::Pin<Box<dyn std::future::Future<Output = crate::entry::Ret> + Send + 'a>> {
+    Box::pin(async move {
+        ai_update(cx).await;
+        crate::entry::Ret::none()
+    })
+}
 
 /// `1c83c0` (`AI_UPDATE`), tick row 3: nothing when AI is disabled or this
 /// machine is a client; the teardown once when AI goes off; otherwise the six
 /// systems in retail order and the "ran" byte.
-pub fn ai_update(cx: &mut AiCx) {
+pub async fn ai_update(cx: &mut AiCx) {
     if cx.ai.globals.enabled() == 0 {
         return;
     }
@@ -40,22 +47,22 @@ pub fn ai_update(cx: &mut AiCx) {
     }
     if cx.ai.globals.on() == 0 {
         if cx.ai.globals.ran() != 0 {
-            crate::actors::teardown(cx);
+            crate::actors::teardown(cx).await;
             cx.ai.globals.set_ran(0);
         }
         return;
     }
-    player_slots(cx);
+    player_slots(cx).await;
     // `ax = countdown; test ax,ax; jle; dec`: spent one a tick when positive.
     let left = cx.ai.globals.countdown();
     if left > 0 {
         cx.ai.globals.set_countdown(left - 1);
     }
-    x::ai::f201c80(cx);
-    x::ai::f268510(cx);
-    crate::actors::actor_update(cx);
-    x::ai::f20fb30(cx);
-    crate::flocks::f293830(cx);
+    x::ai::f201c80(cx).await;
+    x::ai::f268510(cx).await;
+    crate::actors::actor_update(cx).await;
+    x::ai::f20fb30(cx).await;
+    crate::flocks::f293830(cx).await;
     cx.ai.globals.set_ran(1);
 }
 
@@ -63,7 +70,7 @@ pub fn ai_update(cx: &mut AiCx) {
 /// the object the player was near once it is 3 world units away for the timer's
 /// length, and tell a player in a vehicle when it flips (`20ba60` with `0x55`)
 /// or lands upright again (`0x57`).
-pub fn player_slots(cx: &mut AiCx) {
+pub async fn player_slots(cx: &mut AiCx) {
     for i in 0..crate::records::PLAYER_SLOTS {
         let mut s = cx.ai.player_slots.slot(i);
         if s.player() == NONE {
@@ -108,13 +115,13 @@ pub fn player_slots(cx: &mut AiCx) {
         let vehicle = cx.obj(parent).clone();
         let mut up = [0f32; 3];
         let mut forward = [0f32; 3];
-        x::obj::fb9fc0(cx, parent, Some(&mut forward), Some(&mut up));
+        x::obj::fb9fc0(cx, parent, Some(&mut forward), Some(&mut up)).await;
         let up_z = up[2];
         if vehicle.field(foreign::VEHICLE_CARRIER) == player_unit {
             let live = vehicle.field(foreign::VEHICLE_SECOND) != 0;
             if live && i16::from(s.seat_state()) > cx.tick.rate_hz as i16 && up_z > f32::from_bits(0x3f3504f3) {
                 cx.ai.player_slots.set_slot(i, &s);
-                x::ai::f20ba60(cx, 0x55, player_unit, NONE, NONE, NONE, None);
+                x::ai::f20ba60(cx, 0x55, player_unit, NONE, NONE, NONE, None).await;
                 s = cx.ai.player_slots.slot(i);
                 s.set_seat_state(vehicle.field(foreign::VEHICLE_FIRST) as i8);
                 cx.ai.player_slots.set_slot(i, &s);
@@ -122,7 +129,7 @@ pub fn player_slots(cx: &mut AiCx) {
             }
             if 0.0 > up_z && s.flipped_notice() == 0 {
                 cx.ai.player_slots.set_slot(i, &s);
-                let r = x::ai::f20ba60(cx, 0x57, player_unit, NONE, NONE, NONE, None);
+                let r = x::ai::f20ba60(cx, 0x57, player_unit, NONE, NONE, NONE, None).await;
                 s = cx.ai.player_slots.slot(i);
                 s.set_flipped_notice(r);
             }

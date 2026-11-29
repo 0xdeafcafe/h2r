@@ -1,6 +1,6 @@
 //! `x::coll`: collision (`0x11b....`), as the AI calls it.
 
-use super::call_mem;
+use super::{call_mem, vec3};
 use crate::cx::AiCx;
 use crate::entry::{Mem, Reg, Slot};
 
@@ -15,13 +15,61 @@ pub struct Location {
 /// `11bed0` (`esi` a pointer to two words, written: the leaf, then the cluster and bsp; `edx` a
 /// pointer to the point's three floats): the point's location. With no bsp loaded (`[0x4686c4]` is
 /// -1) the callee is not called and the location is none, -1, -1.
-pub fn f11bed0(cx: &mut AiCx, point: [f32; 3]) -> Location {
+pub async fn f11bed0(cx: &mut AiCx, point: [f32; 3]) -> Location {
     if cx.ai.word_4686c4 == -1 {
         return Location { leaf: u32::MAX, cluster: -1, bsp: -1 };
     }
     let bits = point.map(f32::to_bits);
     let mut mem = [Some(Mem::new(Slot::Reg(Reg::Esi), &[0; 2])), Some(Mem::new(Slot::Reg(Reg::Edx), &bits))];
-    call_mem(cx, 0x11bed0, &[], &[], &mut mem);
+    call_mem(cx, 0x11bed0, &[], &[], &mut mem).await;
     let out = mem[0].expect("the block comes back");
     Location { leaf: out.words[0], cluster: out.words[1] as u16 as i16, bsp: (out.words[1] >> 16) as u16 as i16 }
+}
+
+/// `11e5e0` (`eax` a sphere's centre, `ecx` a ray's origin, `edx` the ray's direction: three floats
+/// each, read; stack 0 the radius): whether the ray from the origin along the direction meets
+/// the sphere within its length (`al`).
+pub async fn f11e5e0(cx: &mut AiCx, centre: [f32; 3], origin: [f32; 3], direction: [f32; 3], radius: f32) -> bool {
+    let mut mem = [
+        vec3(Slot::Reg(Reg::Eax), centre),
+        vec3(Slot::Reg(Reg::Ecx), origin),
+        vec3(Slot::Reg(Reg::Edx), direction),
+    ];
+    call_mem(cx, 0x11e5e0, &[], &[radius.to_bits()], &mut mem).await.eax as u8 != 0
+}
+
+/// `11ea30` (`ecx` and `edx` the origin and the direction of the first segment, `edi` and `esi`
+/// those of the second: three floats each, read; stack 0 the radius): whether the two segments
+/// pass within the radius of each other (`al`).
+pub async fn f11ea30(
+    cx: &mut AiCx,
+    first_origin: [f32; 3],
+    first_direction: [f32; 3],
+    second_origin: [f32; 3],
+    second_direction: [f32; 3],
+    radius: f32,
+) -> bool {
+    let mut mem = [
+        vec3(Slot::Reg(Reg::Ecx), first_origin),
+        vec3(Slot::Reg(Reg::Edx), first_direction),
+        vec3(Slot::Reg(Reg::Edi), second_origin),
+        vec3(Slot::Reg(Reg::Esi), second_direction),
+    ];
+    call_mem(cx, 0x11ea30, &[], &[radius.to_bits()], &mut mem).await.eax as u8 != 0
+}
+
+/// `1697c0` (stack 0 the test flags, stack 1 and 2 pointers to the origin and the vector, stack 3
+/// an object to pass through, stack 4 a second (all ones), stack 5 a pointer to the result): the
+/// collision test along a vector against the level and objects; `al` is whether it hit. The result
+/// record (`0x5c` bytes the callee writes) is not read by the AI, so it stays in the block. The
+/// caller sets the word at the result's `+0x24` to `0xffff` first, as `1c9290` does.
+pub async fn f1697c0(cx: &mut AiCx, flags: u32, origin: [f32; 3], vector: [f32; 3], pass: u32) -> bool {
+    let mut result = [0u32; 24];
+    result[9] = 0xffff;
+    let mut mem = [
+        vec3(Slot::Stack(1), origin),
+        vec3(Slot::Stack(2), vector),
+        Some(Mem::new(Slot::Stack(5), &result)),
+    ];
+    call_mem(cx, 0x1697c0, &[], &[flags, 0, 0, pass, u32::MAX, 0], &mut mem).await.eax as u8 != 0
 }

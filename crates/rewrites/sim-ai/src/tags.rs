@@ -46,6 +46,14 @@ pub struct CharBlock3c {
 /// the fields `28f3b0` reads.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CharBlock68 {
+    /// `+0x0`: a distance `28e770` tests a swarm object's pace against.
+    pub f00: f32,
+    /// `+0x4`: a distance.
+    pub f04: f32,
+    /// `+0xc`: a distance.
+    pub f0c: f32,
+    /// `+0x10`: a distance.
+    pub f10: f32,
     /// `+0x14`: a speed.
     pub f14: f32,
     /// `+0x18`: the low end of the wander period, seconds.
@@ -67,6 +75,27 @@ pub struct ScenarioAi {
     pub f4: f32,
     /// `+0x8`: seconds.
     pub f8: f32,
+}
+
+/// One element of the scenario's flock block (stride `0x84`; the block's count is at `[0x4e0350] + 0x350`):
+/// the fields `293b30` reads.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ScenarioFlock {
+    /// `+0x0`: the structure bsp the flock belongs to.
+    pub bsp: i16,
+    /// `+0x1c`: how many objects a second the flock spawns.
+    pub f1c: f32,
+    /// `+0x32`: the most objects the flock holds.
+    pub max_objects: i16,
+}
+
+/// What `1e3b60` reads of a vehicle definition.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct VehicleDefinition {
+    /// `+0x1ec`.
+    pub flags: u32,
+    /// `+0x1f0`.
+    pub kind: i16,
 }
 
 impl AiTags {
@@ -119,5 +148,38 @@ impl AiTags {
     pub fn character_block_3c(&self, character: u32, key: i16) -> Option<CharBlock3c> {
         let _ = (character, key);
         gap!("AiTags::character_block_3c: the character tag's block at +0xdc", 0x1e53e0)
+    }
+
+    /// The scenario's flock `index` names, `None` for an index outside its block (`293b30`).
+    pub fn scenario_flock(&self, index: i16) -> Option<ScenarioFlock> {
+        let _ = index;
+        gap!("AiTags::scenario_flock: the scenario's flock block at +0x350", 0x293b30)
+    }
+
+    /// A vehicle definition's flags (`+0x1ec`) and kind (`+0x1f0`), `1e3b60`. Bit 8 "the rider aims from
+    /// the vehicle", 11 "the rider drives it", 12 and 13 "how".
+    pub fn vehicle_definition(&self, definition: u32) -> VehicleDefinition {
+        let _ = definition;
+        gap!("AiTags::vehicle_definition: the vehicle definition's flags at +0x1ec and kind at +0x1f0", 0x1e3b60)
+    }
+
+    /// The flags dword of the seat `seat` of the vehicle definition (`+0x1cc`, stride `0xb0`), `1e3b60`.
+    pub fn vehicle_seat_flags(&self, definition: u32, seat: i16) -> u32 {
+        let _ = (definition, seat);
+        gap!("AiTags::vehicle_seat_flags: the vehicle definition's seat block at +0x1cc", 0x1e3b60)
+    }
+
+    /// The byte at `+0x70` of element `index` of the scenario's block at `[0x4e0348] + 0xa0` (stride
+    /// `0xb0`), `1e3b60`; `0xff` for none.
+    pub fn scenario_region_plane(&self, index: i16) -> u8 {
+        let _ = index;
+        gap!("AiTags::scenario_region_plane: the scenario's block at +0xa0", 0x1e3b60)
+    }
+
+    /// The plane `(nx, ny, nz, d)` of element `index & 0x7f` of the scenario's block at `[0x4e0348] + 0x68`
+    /// (stride 24: a word at `+2`, the plane at `+4`), `None` when its word at `+2` is -1 (`1e3b60`).
+    pub fn scenario_plane(&self, index: u8) -> Option<[f32; 4]> {
+        let _ = index;
+        gap!("AiTags::scenario_plane: the scenario's block at +0x68", 0x1e3b60)
     }
 }

@@ -25,6 +25,13 @@ fn active_actor(f: &mut Fixture) {
     a.set_clump(u32::MAX);
 }
 
+/// An active actor with `o7` set and no unit.
+fn other_object_actor(f: &mut Fixture) {
+    active_actor(f);
+    let h = f.ai.actors.handle_at(0).expect("slot 0 is live");
+    f.ai.actors.get_mut(h).expect("live").set_o7(1);
+}
+
 fn actor_in_eax() -> Args {
     Args::none().with_reg(Reg::Eax, 0)
 }
@@ -46,6 +53,9 @@ pub fn cases() -> Vec<Case> {
         sim_ai::case!(0x1e3240, "teardown", seed: active_actor, args: Args::none(), compare: [Actors, Objects, Swarms]),
         sim_ai::case!(0x1e34e0, "full update of an updating actor", seed: active_actor, args: actor_in_eax(), compare: [Actors, Globals, Rng, Objects]),
         sim_ai::case!(0x1e35f0, "prelude of an actor", seed: active_actor, args: actor_in_eax(), compare: [Ret, Actors, Globals, Objects]),
+        // Stack 0: the actor. One that holds the other object only (`o7`, no unit): the upkeep and the tail.
+        // The unit path is the harness's to seed with a unit, a vehicle and the scenario's blocks.
+        sim_ai::case!(0x1e3b60, "behaviour update, other-object path", seed: other_object_actor, args: Args::none().with_stack(0, 0), compare: [Actors, Objects]),
         sim_ai::case!(0x1e36d0, "count the timers", seed: active_actor, args: actor_in_eax(), compare: [Actors]),
         sim_ai::case!(0x1e3790, "notice counters", seed: active_actor, args: actor_in_eax(), compare: [Actors, Globals]),
         sim_ai::case!(0x1e3860, "reset the control block", seed: active_actor, args: actor_in_eax(), compare: [Actors]),

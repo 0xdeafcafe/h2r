@@ -35,6 +35,8 @@ impl Default for Fixture {
 pub enum Cmp {
     /// The return value.
     Ret,
+    /// Every pointer block the call passes, as the callee left it.
+    Mem,
     /// The shared random stream: how many draws, and where it ends.
     Rng,
     Objects,
@@ -61,6 +63,8 @@ pub enum Cmp {
     SightCache,
     SwarmGlobals,
     FlockGlobals,
+    /// The direction tables `292130` fills in (`Ai::flock_tables`).
+    FlockTables,
     ScriptGlobals,
     Recorded,
 }

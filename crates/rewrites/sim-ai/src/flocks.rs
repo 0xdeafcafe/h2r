@@ -4,6 +4,7 @@ use sim_world::Handle;
 
 use crate::cx::AiCx;
 use crate::entry::{Entry, Port};
+use crate::foreign;
 use crate::fp;
 use crate::x;
 
@@ -12,6 +13,9 @@ const NONE: u32 = u32::MAX;
 /// Guest address to Rust path, one row per ported function of this module.
 pub const PORTS: &[Port] = &[
     (0x293830, "flocks::f293830"),
+    (0x292130, "flocks::f292130"),
+    (0x293b30, "flocks::f293b30"),
+    (0x2955b0, "flocks::f2955b0"),
     (0x295600, "flocks::f295600"),
     (0x295970, "flocks::f295970"),
     (0x295bd0, "flocks::f295bd0"),
@@ -67,7 +71,7 @@ impl Wander {
 
 /// `293830`: the sixth system: each flock of the array is stepped (`293b30`) in slot order,
 /// for as long as the AI update stays enabled.
-pub fn f293830(cx: &mut AiCx) {
+pub async fn f293830(cx: &mut AiCx) {
     let mut at: i32 = -1;
     while cx.ai.globals.enabled() != 0 {
         let from = at + 1;
@@ -77,14 +81,130 @@ pub fn f293830(cx: &mut AiCx) {
         };
         let h = cx.ai.flocks.handle_at(i as u16).expect("a slot just found is live");
         at = i;
-        f293b30(cx, h);
+        f293b30(cx, h).await;
     }
 }
 
-/// `293b30` (`ebx` a flock handle, `ecx` its record): one flock's step.
-pub fn f293b30(cx: &mut AiCx, flock: Handle) {
-    let _ = (cx, flock);
-    crate::gap!("flocks::f293b30: one flock's step", 0x293b30u32)
+/// The two words `2955b0` walks a flock's objects with, on its caller's stack: the next object
+/// to yield and the one it just yielded.
+#[derive(Clone, Copy, Debug)]
+pub struct FlockIter {
+    /// `+0`: the next object, none at the end of the chain.
+    pub next: u32,
+    /// `+4`: the object the last call returned.
+    pub current: u32,
+}
+
+/// `2955b0` (`edx` the iterator): the next object of a flock's chain. `current` becomes `next`; with
+/// none there the call yields nothing. Otherwise the object is yielded, and `next` becomes the link
+/// at `+8` of the swarm block in its body when the body holds one (its word at `+0x134` is 1, the block
+/// at the signed offset `+0x13a`), none when it does not. Retail yields the body's address; this is
+/// the object, which `current` also names. (A block at address zero would end the chain too; a body
+/// never starts there.)
+pub fn f2955b0(cx: &mut AiCx, it: &mut FlockIter) -> Option<Handle> {
+    let at = it.next;
+    it.current = at;
+    if at == NONE {
+        return None;
+    }
+    let body = cx.obj(at);
+    if body.field(foreign::FLOCK_OBJECT_134) == 1 {
+        let block = i32::from(body.field(foreign::FLOCK_OBJECT_13A)) as u32;
+        it.next = body.field(foreign::block_word(block, 8));
+    } else {
+        it.next = NONE;
+    }
+    Some(Handle::from_raw(at))
+}
+
+/// The flock a handle names.
+fn flock_of<'a>(cx: &'a AiCx<'_>, flock: Handle) -> &'a crate::records::Flock {
+    cx.ai.flocks.get(flock).expect("the flock is live")
+}
+
+/// `293b30` (`ebx` a flock handle): one flock's step. A flock whose definition lies in the loaded
+/// bsp runs `2938c0`, which marks its objects; if that says so, its spawn timer runs down and, when
+/// the flock has room and spawns, `293130` makes an object and the timer is drawn between one and
+/// one and a half times the ticks of `1 / rate` seconds. Then, while it holds any object, `293a20`
+/// runs and each object's swarm block is stepped: a block flagged `+0xc` has its object released
+/// (`b8540`), a block flagged `+0xe` is handed to `294380` and its counter cleared, any other
+/// counts a tick in `+0x10` and is flagged `+0xc` once the count passes three seconds of ticks.
+pub async fn f293b30(cx: &mut AiCx, flock: Handle) {
+    let definition = flock_of(cx, flock).definition();
+    if definition < 0 {
+        return;
+    }
+    let Some(def) = cx.tags.scenario_flock(definition) else {
+        return;
+    };
+    if def.bsp != cx.ai.word_4686c4 {
+        cx.ai.flocks.get_mut(flock).expect("live").set_o0c(0);
+        return;
+    }
+    if x::ai::f2938c0(cx, flock).await {
+        {
+            let f = cx.ai.flocks.get_mut(flock).expect("live");
+            let timer = f.spawn_timer();
+            if timer > 0 {
+                f.set_spawn_timer(timer - 1);
+            }
+        }
+        let (room, timer, spawning, count) = {
+            let f = flock_of(cx, flock);
+            (f.o10(), f.spawn_timer(), f.spawning(), f.count())
+        };
+        if room > 0 && count < def.max_objects && !(timer > 0) && spawning != 0 {
+            let mut rate = 1.0f32;
+            if def.f1c > 0.0 {
+                rate = def.f1c;
+            }
+            if x::ai::f293130(cx, flock).await != NONE {
+                let ticks = x::game::f1469f0(cx, 1.0f32 / rate);
+                let r = cx.rng.next_u32() >> 16;
+                let whole = ticks.wrapping_mul(3);
+                let one_and_half = (whole - (whole >> 31)) >> 1;
+                let spread = i32::from(one_and_half as i16) - i32::from(ticks as i16);
+                let scaled = (spread.wrapping_mul(r as i32) as u32) >> 16;
+                let timer = scaled.wrapping_add(ticks as u32) as u16 as i16;
+                cx.ai.flocks.get_mut(flock).expect("live").set_spawn_timer(timer);
+            }
+        }
+    }
+    if flock_of(cx, flock).count() <= 0 {
+        return;
+    }
+    x::ai::f293a20(cx, flock).await;
+    let mut it = FlockIter { next: flock_of(cx, flock).first_object(), current: NONE };
+    let x = fp::x87();
+    while let Some(object) = f2955b0(cx, &mut it) {
+        let body = cx.obj(object.raw());
+        if body.field(foreign::FLOCK_OBJECT_134) != 1 {
+            continue;
+        }
+        let block = i32::from(body.field(foreign::FLOCK_OBJECT_13A)) as u32;
+        let (released, handed) = (
+            body.field(foreign::block_at::<u8>(block, 0xc)),
+            body.field(foreign::block_at::<u8>(block, 0xe)),
+        );
+        if released != 0 {
+            x::obj::fb8540(cx, object).await;
+        } else if handed != 0 {
+            x::ai::f294380(cx, flock, object).await;
+            cx.obj_mut(object.raw()).set_field(foreign::block_at::<i16>(block, 0x10), 0);
+        } else {
+            let rate = f32::from(cx.tick.rate_hz as i16);
+            let counter = {
+                let b = cx.obj_mut(object.raw());
+                let v = b.field(foreign::block_at::<i16>(block, 0x10)).wrapping_add(1);
+                b.set_field(foreign::block_at::<i16>(block, 0x10), v);
+                v
+            };
+            let limit = x.fist32(fp::ld(&x, rate * 3.0));
+            if i32::from(counter) > limit {
+                cx.obj_mut(object.raw()).set_field(foreign::block_at::<u8>(block, 0xc), 1);
+            }
+        }
+    }
 }
 
 /// `295970`: the script globals' state is reset: mode, ticks and counts zero, no pick time, nobody picked.
@@ -99,11 +219,85 @@ pub fn f295970(cx: &mut AiCx) {
     g.set_picked([NONE; 3]);
 }
 
-/// `292130`: the flock direction tables at `0x5046a0..0x504860`, computed once from the static
-/// angle tables at `0x44af38..` and `0x55e5b0..` with `fsin` and `fcos`.
+/// The flock direction tables `292130` fills in (`0x5044d8` to `0x5047f4`, contiguous): static and
+/// derived, so they are the store's and never saved.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct FlockTables {
+    /// `0x5044d8`: sixteen entries of seven floats, the entry for `(o, j)` at index `o + 2 j`:
+    /// `[0.7, 0.0 * f, cos g * f, sin g * f, cos e, cos g * sin e, sin g * sin e]` with `e` the
+    /// `o`th of two angles, `f` the `o`th of two scales and `g` the `j`th of eight angles.
+    pub rings: [[f32; 7]; 16],
+    /// `0x504698`: eight entries of three floats, `[0.0, cos g, sin g]`.
+    pub circle: [[f32; 3]; 8],
+    /// `0x5046f8`: nine entries of seven floats: `[1.0, 0.0, cos a * d * 0.7, sin a * d * 0.7,
+    /// cos t, sin t * cos a, sin t * sin a]` with `t` the product of a base angle and the `i`th
+    /// of nine factors.
+    pub fans: [[f32; 7]; 9],
+}
+
+/// `[0x44af84]`: the nine angles `a` of the fans.
+const FAN_ANGLES: [u32; 9] = [
+    0x0000_0000, 0x0000_0000, 0x3fc9_0fdb, 0x4049_0fdb, 0x4096_cbe4, 0x0000_0000, 0x3fc9_0fdb, 0x4049_0fdb, 0x4096_cbe4,
+];
+/// `[0x44af60]`: the nine factors `c` of the fans' tilt `t`.
+const FAN_TILT: [u32; 9] = [
+    0x0000_0000, 0x3e99_999a, 0x3e99_999a, 0x3e99_999a, 0x3e99_999a, 0x3f80_0000, 0x3f80_0000, 0x3f80_0000, 0x3f80_0000,
+];
+/// `[0x44af3c]`: the nine factors `d` of the fans' spread.
+const FAN_SPREAD: [u32; 9] = [
+    0x0000_0000, 0x3f00_0000, 0x3f00_0000, 0x3f00_0000, 0x3f00_0000, 0x3f80_0000, 0x3f80_0000, 0x3f80_0000, 0x3f80_0000,
+];
+/// `[0x44afac]`: the eight angles `g` of the rings and the circle.
+const RING_ANGLES: [u32; 8] = [
+    0x0000_0000, 0x3f49_0fdb, 0x3fc9_0fdb, 0x4016_cbe4, 0x4049_0fdb, 0x407b_53d2, 0x4096_cbe4, 0x40af_ede0,
+];
+/// `[0x44afcc]`: the two scales `f` of the rings.
+const RING_SCALE: [u32; 2] = [0x3f33_3333, 0x3f80_0000];
+/// `[0x55e5b4]`, `[0x55e5b8]`: the two angles `e` of the rings, set before the AI runs by the
+/// image's static initialisers (`0x3785f0`, from `[0x45dcd4]` and `[0x45e650]`).
+const RING_TILT: [u32; 2] = [0x3f06_0a92, 0x3f75_be0b];
+/// `[0x55e5b0]`: the fans' base angle, set the same way (`0x3785d0`, from `[0x45e64c]`).
+const FAN_BASE: u32 = 0x3d56_7750;
+/// `[0x45dd1c]`: 0.7.
+const SEVEN_TENTHS: u32 = 0x3f33_3333;
+
+/// `292130`: the flock direction tables at `0x5044d8..0x5047f4` (`Ai::flock_tables`), computed once
+/// at init from the static angle tables with `fsin` and `fcos` on the x87, each result stored as an
+/// `f32` and the products in the unit the instructions are in: the fans' in the x87, the rings' in SSE.
 pub fn f292130(cx: &mut AiCx) {
-    let _ = cx;
-    crate::gap!("flocks::f292130: the flock direction tables (static data and fsin)", 0x292130u32)
+    let x = fp::x87();
+    let ld = |bits: u32| x.load32(bits);
+    let f = |bits: u32| f32::from_bits(bits);
+    let tables = &mut cx.ai.flock_tables;
+    for i in 0..9 {
+        let sin_a = x.sin(ld(FAN_ANGLES[i]));
+        let cos_a = x.cos(ld(FAN_ANGLES[i]));
+        let tilt = x.mul(ld(FAN_BASE), ld(FAN_TILT[i]));
+        let sin_t = f(x.store32(x.sin(tilt)));
+        let spread_cos = x.mul(x.mul(cos_a, ld(FAN_SPREAD[i])), ld(SEVEN_TENTHS));
+        let spread_sin = x.mul(x.mul(sin_a, ld(FAN_SPREAD[i])), ld(SEVEN_TENTHS));
+        let cos_t = x.cos(tilt);
+        tables.fans[i] = [
+            1.0,
+            0.0,
+            f(x.store32(spread_cos)),
+            f(x.store32(spread_sin)),
+            f(x.store32(cos_t)),
+            f(x.store32(x.mul(ld(sin_t.to_bits()), cos_a))),
+            f(x.store32(x.mul(ld(sin_t.to_bits()), sin_a))),
+        ];
+    }
+    for o in 0..2 {
+        let scale = f(RING_SCALE[o]);
+        let sin_e = f(x.store32(x.sin(ld(RING_TILT[o]))));
+        let cos_e = f(x.store32(x.cos(ld(RING_TILT[o]))));
+        for j in 0..8 {
+            let cos_g = f(x.store32(x.cos(ld(RING_ANGLES[j]))));
+            let sin_g = f(x.store32(x.sin(ld(RING_ANGLES[j]))));
+            tables.circle[j] = [0.0, cos_g, sin_g];
+            tables.rings[o + 2 * j] = [f(SEVEN_TENTHS), 0.0 * scale, cos_g * scale, sin_g * scale, cos_e, cos_g * sin_e, sin_g * sin_e];
+        }
+    }
 }
 
 /// `295600` (`eax` the wander, `edi` the output, `bl` `flat`; stack `amp`, `lo`, `hi`): one tick of a
@@ -251,7 +445,7 @@ pub fn f295bd0(cx: &mut AiCx, flag: bool) {
 /// `2959c0`: the command scripts' notice state for the tick: the countdowns of the three picked
 /// actors run down and send the actor's unit the notice when one ends; then the mode
 /// (waiting or running) decides, from the scenario's three durations, whether to pick again.
-pub fn f2959c0(cx: &mut AiCx) {
+pub async fn f2959c0(cx: &mut AiCx) {
     let now = cx.tick.tick;
     let Some(block) = cx.tags.scenario_ai() else {
         return;
@@ -282,7 +476,7 @@ pub fn f2959c0(cx: &mut AiCx) {
                 let unit = cx.actor(Handle::from_raw(picked)).unit();
                 if unit != NONE {
                     let code = if cx.ai.script_globals.mode() != 0 { 0x11 } else { 0x10 };
-                    x::unit::f114b60(cx, NONE, code, Handle::from_raw(unit), 0xe, 0);
+                    x::unit::f114b60(cx, NONE, code, Handle::from_raw(unit), 0xe, 0).await;
                 }
             }
         }

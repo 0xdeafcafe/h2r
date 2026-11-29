@@ -289,6 +289,14 @@ impl X87 {
         self.settle(r)
     }
 
+    /// `fsin`: the sine in the model's extended result, its exceptions raised. An operand
+    /// out of range (2^63 or more) is left as it is, as the instruction leaves it.
+    pub fn sin(&self, a: St) -> St {
+        let t = x87::sin(a.wide());
+        self.raise(t.flags);
+        self.settle(t.value)
+    }
+
     /// `fcos`: the cosine in the model's extended result, its exceptions raised. An operand
     /// out of range (2^63 or more) is left as it is, as the instruction leaves it.
     pub fn cos(&self, a: St) -> St {

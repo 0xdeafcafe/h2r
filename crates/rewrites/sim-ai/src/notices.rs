@@ -30,8 +30,8 @@ pub const PORTS: &[Port] = &[
 /// Functions of this module called from outside the AI.
 pub const ENTRIES: &[Entry] = &[Entry::new(0x1ca670, Sig::new(&[], 0, RetKind::Al), thunk_1ca670)];
 
-fn thunk_1ca670(cx: &mut AiCx, _: &Args) -> Ret {
-    Ret::al(f1ca670(cx))
+fn thunk_1ca670<'a>(cx: &'a mut AiCx<'_>, _: &'a Args) -> std::pin::Pin<Box<dyn std::future::Future<Output = Ret> + Send + 'a>> {
+    Box::pin(async move { Ret::al(f1ca670(cx).await) })
 }
 
 /// Frees every element of `pool`, as `16b7a0` (`datum_delete_all`) leaves an array: none live.
@@ -43,7 +43,7 @@ fn delete_all<T>(pool: &mut Pool<T>) {
 
 /// `1c79f6`: the AI's reset for a level: the globals are set to their level defaults (`1c8010`),
 /// every array is emptied, the swarm, flock and script globals zeroed, and the AI enabled.
-pub fn f1c79f6(cx: &mut AiCx) {
+pub async fn f1c79f6(cx: &mut AiCx) {
     f1c8010(cx);
     delete_all(&mut cx.ai.actors);
     // `13e210`: the sight cache is emptied; here it is the store's own.
@@ -52,7 +52,7 @@ pub fn f1c79f6(cx: &mut AiCx) {
     delete_all(&mut cx.ai.props);
     delete_all(&mut cx.ai.prop_refs);
     delete_all(&mut cx.ai.tracks);
-    crate::x::ai::f200b30(cx);
+    crate::x::ai::f200b30(cx).await;
     cx.ai.swarm_globals = crate::records::SwarmGlobals::default();
     delete_all(&mut cx.ai.clumps);
     delete_all(&mut cx.ai.joints);
@@ -61,7 +61,7 @@ pub fn f1c79f6(cx: &mut AiCx) {
     delete_all(&mut cx.ai.cs_records);
     cx.ai.cs_context.set_third(NONE);
     cx.ai.cs_context.set_fourth(NONE);
-    crate::x::ai::f20b9b0(cx);
+    crate::x::ai::f20b9b0(cx).await;
     cx.ai.flock_globals = crate::records::FlockGlobals::default();
     delete_all(&mut cx.ai.flocks);
     crate::flocks::f295970(cx);
@@ -123,7 +123,7 @@ pub fn f1c80f0(cx: &mut AiCx, player: u32) {
 
 /// `1c9500` (`ecx` an object, stdcall: `actor`, `flag`): whether the object is a unit driven by
 /// an actor of another team (`1df560`); with `flag`, that actor is also told of this one (`25c050`).
-pub fn f1c9500(cx: &mut AiCx, object: u32, actor: Handle, flag: bool) -> bool {
+pub async fn f1c9500(cx: &mut AiCx, object: u32, actor: Handle, flag: bool) -> bool {
     if object == NONE {
         return false;
     }
@@ -135,11 +135,11 @@ pub fn f1c9500(cx: &mut AiCx, object: u32, actor: Handle, flag: bool) -> bool {
         return false;
     }
     let team = cx.actor(actor).team();
-    if crate::x::game::f1df560(cx, team, other_team) {
+    if crate::x::game::f1df560(cx, team, other_team).await {
         return false;
     }
     if flag {
-        crate::x::ai::f25c050(cx, link, actor);
+        crate::x::ai::f25c050(cx, link, actor).await;
     }
     true
 }
@@ -147,11 +147,11 @@ pub fn f1c9500(cx: &mut AiCx, object: u32, actor: Handle, flag: bool) -> bool {
 /// `1c9580` (`edi` an object, `flag` on the stack): the object that carries it (a unit's driver,
 /// or its vehicle with `flag`: `+0x24c`, else `+0x248`), the object itself when nothing carries it,
 /// none for a non-unit.
-pub fn f1c9580(cx: &mut AiCx, object: u32, flag: bool) -> u32 {
+pub async fn f1c9580(cx: &mut AiCx, object: u32, flag: bool) -> u32 {
     if object == NONE {
         return NONE;
     }
-    if !crate::x::obj::fbadc0(cx, Handle::from_raw(object), 3) {
+    if !crate::x::obj::fbadc0(cx, Handle::from_raw(object), 3).await {
         return NONE;
     }
     let body = cx.obj(object);
@@ -169,7 +169,7 @@ pub fn f1c9580(cx: &mut AiCx, object: u32, flag: bool) -> u32 {
 /// notice): when the unit's actor and the source's carrier are on teams in relation, a notice goes to
 /// the unit (`20ba60`), the unit's actor is told (`1fbac0`) and the actor's clump raises the carrier's
 /// prop by `amount` (at most 1).
-pub fn f1c95d0(cx: &mut AiCx, object: u32, source: u32, kind: i16, amount: f32) {
+pub async fn f1c95d0(cx: &mut AiCx, object: u32, source: u32, kind: i16, amount: f32) {
     if cx.ai.globals.enabled() == 0 {
         return;
     }
@@ -180,7 +180,7 @@ pub fn f1c95d0(cx: &mut AiCx, object: u32, source: u32, kind: i16, amount: f32) 
     if owner == NONE && link == NONE {
         return;
     }
-    let carrier = f1c9580(cx, source, kind != 9);
+    let carrier = f1c9580(cx, source, kind != 9).await;
     let mut notice: Option<[u32; 3]> = None;
     'pick: {
         if owner == NONE || carrier == NONE {
@@ -192,7 +192,7 @@ pub fn f1c95d0(cx: &mut AiCx, object: u32, source: u32, kind: i16, amount: f32) 
         if obj_team == carrier_team {
             break 'pick;
         }
-        if !crate::actors::f1df5d0(cx, obj_team, carrier_team) {
+        if !crate::actors::f1df5d0(cx, obj_team, carrier_team).await {
             break 'pick;
         }
         let clump = cx.actor(actor).clump();
@@ -227,11 +227,11 @@ pub fn f1c95d0(cx: &mut AiCx, object: u32, source: u32, kind: i16, amount: f32) 
         ]);
         let _ = cl;
     }
-    crate::x::ai::f20ff50(cx, Handle::from_raw(object));
+    crate::x::ai::f20ff50(cx, Handle::from_raw(object)).await;
     if cx.obj(object).field(foreign::UNIT_ACTOR_13C) != NONE {
-        crate::x::ai::f210180(cx, Handle::from_raw(object));
+        crate::x::ai::f210180(cx, Handle::from_raw(object)).await;
     }
-    crate::x::ai::f20ba60(cx, 0, Handle::from_raw(object), carrier, NONE, kind, notice);
+    crate::x::ai::f20ba60(cx, 0, Handle::from_raw(object), carrier, NONE, kind, notice).await;
     let owner = cx.obj(object).field(foreign::BODY_12C_WORD);
     if owner == NONE {
         return;
@@ -242,7 +242,7 @@ pub fn f1c95d0(cx: &mut AiCx, object: u32, source: u32, kind: i16, amount: f32) 
     if clump == NONE {
         return;
     }
-    let prop = crate::x::ai::f26b230(cx, clump, carrier);
+    let prop = crate::x::ai::f26b230(cx, clump, carrier).await;
     if prop == NONE {
         return;
     }
@@ -257,7 +257,7 @@ pub fn f1c95d0(cx: &mut AiCx, object: u32, source: u32, kind: i16, amount: f32) 
 /// `1c9a00`: each active actor refreshes the props it holds references to: the team of the prop's object,
 /// whether the actor's team is hostile to it (`1df560`) and its other relation (`1df5d0`), and the
 /// reference's track gets `265d30`'s value.
-pub fn f1c9a00(cx: &mut AiCx) {
+pub async fn f1c9a00(cx: &mut AiCx) {
     let mut it = crate::actors::ActorIter::new(true);
     while let Some(a) = crate::actors::f1e46c0(cx, &mut it) {
         let team = cx.actor(a).team();
@@ -275,15 +275,15 @@ pub fn f1c9a00(cx: &mut AiCx) {
                 let Some(h) = cx.ai.props.handle_at(prop as u16) else {
                     panic!("sim-ai: prop slot {:#x} is free", prop & 0xffff);
                 };
-                let hostile = crate::x::game::f1df560(cx, team, object_team);
-                let other = crate::actors::f1df5d0(cx, team, object_team);
+                let hostile = crate::x::game::f1df560(cx, team, object_team).await;
+                let other = crate::actors::f1df5d0(cx, team, object_team).await;
                 let p = cx.ai.props.get_mut(h).expect("live");
                 p.set_team(object_team);
                 p.set_o23(u8::from(hostile));
                 p.set_o24(u8::from(other));
             }
             if track != NONE {
-                let value = crate::x::ai::f265d30(cx, a, Handle::from_raw(pr));
+                let value = crate::x::ai::f265d30(cx, a, Handle::from_raw(pr)).await;
                 let Some(t) = cx.ai.tracks.handle_at(track as u16) else {
                     panic!("sim-ai: track slot {:#x} is free", track & 0xffff);
                 };
@@ -312,7 +312,7 @@ pub fn f1c8180(cx: &mut AiCx, player: u32) -> Option<usize> {
 /// `1c9c80` (`eax` the hurt object, `edx` the source; stdcall: `kind`, `amount`, `a`, `b`): a unit
 /// has been hurt by `source` for at least the least amount: the carrier's actor raises its prop of
 /// the object and the track, a player's slot notes the tick, and the object's actor is told (`1e2570`).
-pub fn f1c9c80(cx: &mut AiCx, object: u32, source: u32, kind: i16, amount: f32, a: u32, b: bool) {
+pub async fn f1c9c80(cx: &mut AiCx, object: u32, source: u32, kind: i16, amount: f32, a: u32, b: bool) {
     if cx.ai.globals.enabled() == 0 {
         return;
     }
@@ -320,11 +320,11 @@ pub fn f1c9c80(cx: &mut AiCx, object: u32, source: u32, kind: i16, amount: f32, 
     if amount < 0.0 {
         return;
     }
-    let carrier = f1c9580(cx, source, kind != 9);
+    let carrier = f1c9580(cx, source, kind != 9).await;
     let have_carrier = carrier != NONE;
     let carrier_actor = if have_carrier { cx.obj(carrier).field(foreign::BODY_12C_WORD) } else { NONE };
     if have_carrier && carrier_actor != NONE {
-        let r = crate::x::ai::f25d770(cx, carrier_actor, object);
+        let r = crate::x::ai::f25d770(cx, carrier_actor, object).await;
         if r != NONE {
             let Some(rh) = cx.ai.prop_refs.handle_at(r as u16) else {
                 panic!("sim-ai: prop reference slot {:#x} is free", r & 0xffff);
@@ -346,11 +346,11 @@ pub fn f1c9c80(cx: &mut AiCx, object: u32, source: u32, kind: i16, amount: f32, 
         if link != NONE && object_word != -1 {
             let object_team: i16 = cx.obj(object).field(foreign::UNIT_TEAM_138);
             let carrier_team: i16 = cx.obj(carrier).field(foreign::UNIT_TEAM_138);
-            if !crate::x::game::f1df560(cx, carrier_team, object_team) {
+            if !crate::x::game::f1df560(cx, carrier_team, object_team).await {
                 if let Some(i) = f1c8180(cx, link) {
                     let tick = cx.tick.tick;
                     let word = cx.obj(object).field(foreign::OBJECT_14);
-                    let value = crate::x::obj::fbaf40(cx, word);
+                    let value = crate::x::obj::fbaf40(cx, word).await;
                     let mut s = cx.ai.player_slots.slot(i);
                     s.set_noticed_at(tick);
                     s.set_noticed_value(value);
@@ -364,12 +364,12 @@ pub fn f1c9c80(cx: &mut AiCx, object: u32, source: u32, kind: i16, amount: f32, 
         return;
     }
     if !b && kind != 1 {
-        crate::actors::f1e2570(cx, Handle::from_raw(actor), kind, carrier, amount, a);
+        crate::actors::f1e2570(cx, Handle::from_raw(actor), kind, carrier, amount, a).await;
     }
     if have_carrier {
         let object_team: i16 = cx.obj(object).field(foreign::UNIT_TEAM_138);
         let carrier_team: i16 = cx.obj(carrier).field(foreign::UNIT_TEAM_138);
-        crate::x::ai::f1df950(cx, object_team, carrier_team);
+        crate::x::ai::f1df950(cx, object_team, carrier_team).await;
     }
 }
 
@@ -410,7 +410,7 @@ pub(crate) fn track_at_mut<'a>(cx: &'a mut AiCx<'_>, raw: u32) -> &'a mut crate:
 /// held back by a flagged unit, and the object is near or was seen lately. Returns the holder's
 /// actor handle, none when no reference qualifies. `flag` also asks that a reference whose value
 /// is over 15 be its holder's target.
-pub fn f1ca2d0(cx: &mut AiCx, flag: bool) -> u32 {
+pub async fn f1ca2d0(cx: &mut AiCx, flag: bool) -> u32 {
     let fpu = crate::fp::x87();
     let now = cx.tick.tick as i32;
     let rate = f32::from(cx.tick.rate_hz as i16);
@@ -467,7 +467,7 @@ pub fn f1ca2d0(cx: &mut AiCx, flag: bool) -> u32 {
         if blocked {
             continue;
         }
-        let at = crate::x::obj::fb9dd0(cx, object_raw);
+        let at = crate::x::obj::fb9dd0(cx, object_raw).await;
         let dz = fpu.sub(crate::fp::ld(&fpu, at[2]), crate::fp::ld(&fpu, position[2]));
         let dy = fpu.sub(crate::fp::ld(&fpu, at[1]), crate::fp::ld(&fpu, position[1]));
         let dx = fpu.sub(crate::fp::ld(&fpu, at[0]), crate::fp::ld(&fpu, position[0]));
@@ -522,8 +522,8 @@ pub fn f1ca2d0(cx: &mut AiCx, flag: bool) -> u32 {
 }
 
 /// `1ca630` (stdcall: `out`): `1ca2d0` without the flag; when it finds an actor, its unit goes to `out`.
-pub fn f1ca630(cx: &mut AiCx, out: &mut u32) -> bool {
-    let found = f1ca2d0(cx, false);
+pub async fn f1ca630(cx: &mut AiCx, out: &mut u32) -> bool {
+    let found = f1ca2d0(cx, false).await;
     if found == NONE {
         return false;
     }
@@ -532,6 +532,6 @@ pub fn f1ca630(cx: &mut AiCx, out: &mut u32) -> bool {
 }
 
 /// `1ca670`: whether `1ca2d0` with the flag finds an actor.
-pub fn f1ca670(cx: &mut AiCx) -> bool {
-    f1ca2d0(cx, true) != NONE
+pub async fn f1ca670(cx: &mut AiCx) -> bool {
+    f1ca2d0(cx, true).await != NONE
 }

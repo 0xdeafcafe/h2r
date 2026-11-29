@@ -23,6 +23,7 @@ pub const PORTS: &[Port] = &[
     (0x28ff90, "swarms::f28ff90"),
     (0x290040, "swarms::f290040"),
     (0x28e600, "swarms::f28e600"),
+    (0x28e770, "swarms::f28e770"),
     (0x28f3b0, "swarms::f28f3b0"),
     (0x28f600, "swarms::f28f600"),
     (0x28fd90, "swarms::f28fd90"),
@@ -91,7 +92,7 @@ pub fn f28e160(cx: &mut AiCx, actor: Handle) {
 /// `28e390` (stdcall: `swarm`, `object`, `release`, `finish`): takes `object` out of the swarm's chain.
 /// `release` has `26ae30` and `b8540` let the object go; `finish` (the swarm now empty) has the swarm's
 /// actor reset by `1e1a00` and the swarm freed. Whether the object was in the chain.
-pub fn f28e390(cx: &mut AiCx, sw: Handle, object: u32, release: bool, finish: bool) -> bool {
+pub async fn f28e390(cx: &mut AiCx, sw: Handle, object: u32, release: bool, finish: bool) -> bool {
     let swarm_raw = sw.raw();
     let first = swarm(cx, swarm_raw).object();
     if first == NONE {
@@ -136,8 +137,8 @@ pub fn f28e390(cx: &mut AiCx, sw: Handle, object: u32, release: bool, finish: bo
         body.set_field(foreign::SWARM_FLAGS_12C, f & 0xfe);
     }
     if release {
-        x::ai::f26ae30(cx, Handle::from_raw(object));
-        x::obj::fb8540(cx, Handle::from_raw(object));
+        x::ai::f26ae30(cx, Handle::from_raw(object)).await;
+        x::obj::fb8540(cx, Handle::from_raw(object)).await;
     }
     // Retail writes the block through the pointer it took before `b8540`; a body the release
     // freed is dead memory it writes harmlessly, so the write is skipped there.
@@ -158,21 +159,21 @@ pub fn f28e390(cx: &mut AiCx, sw: Handle, object: u32, release: bool, finish: bo
     if left == 0 && finish {
         let actor = swarm(cx, swarm_raw).actor();
         if actor != NONE {
-            crate::actors::f1e1a00(cx, Handle::from_raw(actor), 0);
+            crate::actors::f1e1a00(cx, Handle::from_raw(actor), 0).await;
         }
-        f28e200(cx, sw);
+        Box::pin(f28e200(cx, sw)).await;
     }
     true
 }
 
 /// `28e200` (`swarm` on the stack): frees the swarm: its objects are taken out one by one (released,
 /// without finishing), its actor and spawner links cleared, the datum deleted.
-pub fn f28e200(cx: &mut AiCx, sw: Handle) {
+pub async fn f28e200(cx: &mut AiCx, sw: Handle) {
     let raw = sw.raw();
     if swarm(cx, raw).objects() > 0 {
         let mut object = swarm(cx, raw).object();
         while object != NONE {
-            f28e390(cx, sw, object, true, false);
+            Box::pin(f28e390(cx, sw, object, true, false)).await;
             object = swarm(cx, raw).object();
         }
     }
@@ -195,13 +196,13 @@ pub fn f28e200(cx: &mut AiCx, sw: Handle) {
 
 /// `28ff90` (`eax` an object): hands the object an idle control packet: the animation mode
 /// `0x6000086`, flags `0x400000c`, the object's forward and up vectors; clears the hold bit.
-pub fn f28ff90(cx: &mut AiCx, object: u32) {
+pub async fn f28ff90(cx: &mut AiCx, object: u32) {
     let mut packet = [0u32; 12];
     let mut forward = fp::FORWARD;
     let mut up = fp::UP;
     packet[0] = 0x0600_0086;
     packet[1] = 0x0400_000c;
-    x::obj::fb9fc0(cx, Handle::from_raw(object), Some(&mut forward), Some(&mut up));
+    x::obj::fb9fc0(cx, Handle::from_raw(object), Some(&mut forward), Some(&mut up)).await;
     for i in 0..3 {
         packet[6 + i] = forward[i].to_bits();
         packet[9 + i] = up[i].to_bits();
@@ -213,11 +214,11 @@ pub fn f28ff90(cx: &mut AiCx, object: u32) {
 }
 
 /// `290040` (`eax` a swarm): gives every object of the swarm its idle control packet.
-pub fn f290040(cx: &mut AiCx, sw: Handle) {
+pub async fn f290040(cx: &mut AiCx, sw: Handle) {
     let mut object = swarm(cx, sw.raw()).object();
     while object != NONE {
         let next = next_object(cx, object);
-        f28ff90(cx, object);
+        f28ff90(cx, object).await;
         object = next;
     }
 }
@@ -243,7 +244,7 @@ pub fn f28fd90(cx: &mut AiCx, sw: u32, prop_ref: u32) {
 
 /// `28f600` (`eax` an object): hands the object the control packet its swarm block holds: the
 /// block's flags, aim, up and move vectors, and its pending animation mode when it has one.
-pub fn f28f600(cx: &mut AiCx, object: u32) {
+pub async fn f28f600(cx: &mut AiCx, object: u32) {
     let (block, hold, v80, v8c, v98, pending, mode) = {
         let body = cx.obj(object);
         let Some(block) = foreign::swarm_block(body) else {
@@ -260,7 +261,7 @@ pub fn f28f600(cx: &mut AiCx, object: u32) {
         )
     };
     let mut p = [0u32; 12];
-    x::obj::f118f90(cx, &mut p);
+    x::obj::f118f90(cx, &mut p).await;
     if hold != 0 {
         p[2] |= 0x10;
     } else {
@@ -284,7 +285,7 @@ pub fn f28f600(cx: &mut AiCx, object: u32) {
 /// `28e600` (`ecx` the swarm block, `object` on the stack): re-derives the block's aim and up
 /// vectors from the object's own up vector `+0x1f0`: the aim is made square to it; when that
 /// leaves no aim, the object's own forward and up are taken.
-pub fn f28e600(cx: &mut AiCx, block: u32, object: u32) {
+pub async fn f28e600(cx: &mut AiCx, block: u32, object: u32) {
     {
         let body = cx.obj(object);
         if body.field(foreign::OBJECT_17C) != 1 || body.field(foreign::SWARM_FLAGS_12C) >> 5 & 1 != 0 {
@@ -317,7 +318,7 @@ pub fn f28e600(cx: &mut AiCx, block: u32, object: u32) {
     if fallback {
         let mut aim = cx.obj(object).field(foreign::block_at::<[f32; 3]>(block, 0x80));
         let mut upv = v;
-        x::obj::fb9fc0(cx, Handle::from_raw(object), Some(&mut aim), Some(&mut upv));
+        x::obj::fb9fc0(cx, Handle::from_raw(object), Some(&mut aim), Some(&mut upv)).await;
         let body = cx.obj_mut(object);
         body.set_field(foreign::block_at::<[f32; 3]>(block, 0x80), aim);
         body.set_field(foreign::block_at::<[f32; 3]>(block, 0x8c), upv);
@@ -328,7 +329,7 @@ pub fn f28e600(cx: &mut AiCx, block: u32, object: u32) {
 /// gives a wandering target (`295600`), whose small components are dropped; it becomes the object's
 /// aim (when its block has no smoothing) or is added to the move vector, which is then held to
 /// the cube of side 2.
-pub fn f28f3b0(cx: &mut AiCx, actor: Handle, object: u32) {
+pub async fn f28f3b0(cx: &mut AiCx, actor: Handle, object: u32) {
     let block = {
         let body = cx.obj(object);
         match foreign::swarm_block(body) {
@@ -356,7 +357,7 @@ pub fn f28f3b0(cx: &mut AiCx, actor: Handle, object: u32) {
     if smoothing == 0 {
         if x::math::f30bf0(cx, &mut out) > 0.0 {
             cx.obj_mut(object).set_field(foreign::block_at::<[f32; 3]>(block, 0x80), out);
-            f28e600(cx, block, object);
+            f28e600(cx, block, object).await;
             let body = cx.obj_mut(object);
             body.set_field(foreign::block_at::<[f32; 3]>(block, 0x98), [elem.f14, 0.0, 0.0]);
         }
@@ -383,16 +384,298 @@ pub fn f28f3b0(cx: &mut AiCx, actor: Handle, object: u32) {
     body.set_field(foreign::block_at::<[f32; 3]>(block, 0x98), m);
 }
 
-/// `28e770` (`eax` an actor, `object` on the stack): the swarm object's state machine.
-pub fn f28e770(cx: &mut AiCx, actor: Handle, object: u32) {
-    let _ = (cx, actor, object);
-    crate::gap!("swarms::f28e770: the swarm object's state machine", 0x28e770u32)
+/// A field of the object's swarm block `block`, `at` bytes in.
+fn bget<T: guest_layout::Field>(cx: &AiCx, object: u32, block: u32, at: u32) -> T {
+    cx.obj(object).field(foreign::block_at::<T>(block, at))
+}
+
+fn bset<T: guest_layout::Field>(cx: &mut AiCx, object: u32, block: u32, at: u32, v: T) {
+    cx.obj_mut(object).set_field(foreign::block_at::<T>(block, at), v);
+}
+
+fn swarm_vec(cx: &AiCx, sw: u32, at: usize) -> [f32; 3] {
+    let b = &swarm(cx, sw).bytes;
+    std::array::from_fn(|i| f32::from_bits(u32::from_le_bytes([b[at + 4 * i], b[at + 4 * i + 1], b[at + 4 * i + 2], b[at + 4 * i + 3]])))
+}
+
+fn swarm_set_vec(cx: &mut AiCx, sw: u32, at: usize, v: [f32; 3]) {
+    let b = &mut swarm_mut(cx, sw).bytes;
+    for (i, f) in v.iter().enumerate() {
+        b[at + 4 * i..at + 4 * i + 4].copy_from_slice(&f.to_bits().to_le_bytes());
+    }
+}
+
+fn sub3(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+
+/// `28e5c0` (`eax` an object, `ecx` its swarm block): the block's pause ticks (`+0x4c`) count down by
+/// one while it is not holding (`+0x57`) and the object is a swarm member.
+fn f28e5c0(cx: &mut AiCx, object: u32, block: u32) {
+    if bget::<u8>(cx, object, block, 0x57) != 0 || cx.obj(object).field(foreign::SWARM_FLAGS_12C) >> 5 & 1 != 0 {
+        return;
+    }
+    let w: i16 = bget(cx, object, block, 0x4c);
+    if w > 0 {
+        bset(cx, object, block, 0x4c, w - 1);
+    }
+}
+
+/// `28eb1f` (modes 1 and 2 once their pause is over, and 3): the object steers at the target `p`, its
+/// pace and turn rates held down by what the character block allows.
+fn follow(cx: &mut AiCx, object: u32, block: u32, cb: &crate::tags::CharBlock68, found: bool, p: [f32; 3]) {
+    if !found {
+        return;
+    }
+    let mut e = sub3(p, bget(cx, object, block, 0x14));
+    let len = x::math::f30bf0(cx, &mut e);
+    if !(len > 0.0) {
+        return;
+    }
+    bset(cx, object, block, 0x80, e);
+    if len > cb.f10 {
+        bset(cx, object, block, 0x98, fp::FORWARD);
+        if 0.0 > bget::<f32>(cx, object, block, 0x68) {
+            bset(cx, object, block, 0x68, 0.0f32);
+        }
+        if 0.0 > bget::<f32>(cx, object, block, 0x74) {
+            bset(cx, object, block, 0x74, 0.0f32);
+        }
+    } else if cb.f0c > len {
+        bset(cx, object, block, 0x98, [-1.0f32, 0.0, 0.0]);
+        if bget::<f32>(cx, object, block, 0x68) > 0.0 {
+            bset(cx, object, block, 0x68, 0.0f32);
+        }
+        if bget::<f32>(cx, object, block, 0x74) > 0.0 {
+            bset(cx, object, block, 0x74, 0.0f32);
+        }
+    }
+}
+
+/// `28e770` (`eax` an actor, `object` on the stack): the swarm object's state machine. The block's
+/// mode (`+0x24`) is the actor's mode (`+0x4a4`), the object's own (4: it has a parent) or the target's
+/// (5); each tick the block gets its move vector (`+0x80`), up vector (`+0x98`), pace and hold from the
+/// mode, then `28e600` squares the aim. The modes are the eight of the jump table at `0x28f0c0`.
+pub async fn f28e770(cx: &mut AiCx, actor: Handle, object: u32) {
+    let cb = crate::actors::f1e4b50(cx, actor);
+    let Some(block) = foreign::swarm_block(cx.obj(object)) else {
+        return;
+    };
+    let Some(cb) = cb else {
+        return;
+    };
+    let sw = cx.actor(actor).other();
+    f28e5c0(cx, object, block);
+
+    let (mode, kind, target): (i16, i16, u32) = {
+        let a = cx.actor(actor);
+        let m = i16::from(a.bytes[0x4a4] as i8);
+        let k = i16::from(a.bytes[0x4a5] as i8);
+        let t = u32::from_le_bytes([a.bytes[0x4a8], a.bytes[0x4a9], a.bytes[0x4aa], a.bytes[0x4ab]]);
+        if bget::<u8>(cx, object, block, 0) & 1 != 0 {
+            (4, 1, cx.obj(object).field(foreign::OBJECT_14))
+        } else {
+            let w: u32 = bget(cx, object, block, 0x50);
+            if w != NONE { (5, 2, w) } else { (m, k, t) }
+        }
+    };
+    let (found, handle, p, q) = x::ai::f28e4b0(cx, target, kind).await;
+
+    let v70: [f32; 3] = cx.obj(object).field(foreign::OBJECT_70);
+    let v7c: [f32; 3] = cx.obj(object).field(foreign::OBJECT_7C);
+    bset(cx, object, block, 0x80, v70);
+    bset(cx, object, block, 0x8c, v7c);
+    bset(cx, object, block, 0x98, fp::ZERO);
+    if mode != bget::<i16>(cx, object, block, 0x24) {
+        bset(cx, object, block, 0x26, 0i16);
+    } else {
+        let n: i16 = bget(cx, object, block, 0x26);
+        bset(cx, object, block, 0x26, n.wrapping_add(1));
+    }
+    let timed = f32::from(bget::<i16>(cx, object, block, 0x26)) * cx.tick.dt;
+
+    match mode {
+        0 => {
+            if swarm(cx, sw).bytes[0x30] == 0 {
+                let home = swarm_vec(cx, sw, 8);
+                swarm_set_vec(cx, sw, 0x24, home);
+                swarm_mut(cx, sw).bytes[0x30] = 1;
+            }
+            let at: [f32; 3] = bget(cx, object, block, 0x14);
+            let d = sub3(swarm_vec(cx, sw, 0x24), at);
+            let held: u8 = bget(cx, object, block, 0x56);
+            let sum = (d[2] * d[2] + d[1] * d[1]) + d[0] * d[0];
+            if held == 0 && !(sum > 9.0) {
+                // Close enough that it was not moving: nothing.
+            } else if 1.0 > sum {
+                bset(cx, object, block, 0x56, 0u8);
+            } else {
+                let mut d = sub3(swarm_vec(cx, sw, 0x24), at);
+                if x::math::f30bf0(cx, &mut d) > 0.0 {
+                    bset(cx, object, block, 0x80, d);
+                    bset(cx, object, block, 0x98, fp::FORWARD);
+                }
+                bset(cx, object, block, 0x56, 1u8);
+            }
+        }
+        1 | 2 => 'm: {
+            if !found {
+                break 'm;
+            }
+            let at: [f32; 3] = bget(cx, object, block, 0x14);
+            let mut e = sub3(p, at);
+            if !(x::math::f30bf0(cx, &mut e) > 0.0) {
+                break 'm;
+            }
+            if bget::<u8>(cx, object, block, 0x57) != 0 || cx.obj(object).field(foreign::SWARM_FLAGS_12C) >> 5 & 1 != 0 {
+                break 'm;
+            }
+            if bget::<i16>(cx, object, block, 0x4c) > 0 {
+                follow(cx, object, block, &cb, found, p);
+                break 'm;
+            }
+            bset(cx, object, block, 0x80, e);
+            bset(cx, object, block, 0x98, fp::FORWARD);
+            let v: [f32; 3] = cx.obj(object).field(foreign::OBJECT_70);
+            let dot = (e[2] * v[2] + e[1] * v[1]) + v[0] * e[0];
+            if !(dot > 0.95) {
+                break 'm;
+            }
+            let mut out: [f32; 3] = bget(cx, object, block, 0x58);
+            let reached = x::ai::f2900b0(cx, object, q, &mut out, 0.9, 2.7).await;
+            bset(cx, object, block, 0x58, out);
+            if !reached {
+                break 'm;
+            }
+            let x87 = fp::x87();
+            let pause = fp::rand_range(&x87, &mut *cx.rng, 1.0, 3.0);
+            let pause = f32::from_bits(x87.store32(pause));
+            bset(cx, object, block, 0x57, 1u8);
+            let ticks = x::game::f1469f0(cx, pause);
+            bset(cx, object, block, 0x4c, ticks as i16);
+        }
+        3 => follow(cx, object, block, &cb, found, p),
+        4 => 'm: {
+            if cx.obj(object).field(foreign::SWARM_FLAGS_12C) >> 1 & 1 != 0 {
+                break 'm;
+            }
+            if !(timed > 1.0) {
+                break 'm;
+            }
+            x::obj::fb9a90(cx, object).await;
+            if !found {
+                break 'm;
+            }
+            let here = x::obj::fb9dd0(cx, object).await;
+            let mut e = [here[0] - p[0], here[1] - p[1], 0.0];
+            if !(x::math::f30bf0(cx, &mut e) > 0.0) {
+                break 'm;
+            }
+            let next = [e[0] + here[0], here[1] + e[1], here[2] + e[2]];
+            let mut out: [f32; 3] = bget(cx, object, block, 0x58);
+            let reached = x::ai::f2900b0(cx, object, next, &mut out, 0.9, 2.7).await;
+            bset(cx, object, block, 0x58, out);
+            if reached {
+                bset(cx, object, block, 0x57, 1u8);
+            }
+        }
+        5 => 'm: {
+            if !found {
+                break 'm;
+            }
+            let (marker, count) = match bget::<i16>(cx, object, block, 0x54) {
+                0 => x::obj::fb8d30(cx, handle, 0x0f00_05b4).await,
+                1 => x::obj::fb8d30(cx, handle, 0x0e00_05b5).await,
+                _ => {
+                    bset(cx, object, block, 0x50, NONE);
+                    break 'm;
+                }
+            };
+            if count <= 0 {
+                bset(cx, object, block, 0x50, NONE);
+                break 'm;
+            }
+            let here = x::obj::fb9dd0(cx, object).await;
+            let m = [f32::from_bits(marker[24]), f32::from_bits(marker[25]), f32::from_bits(marker[26])];
+            let mut d = sub3(m, here);
+            let len = x::math::f30bf0(cx, &mut d);
+            if !(len > 0.0) {
+                break 'm;
+            }
+            bset(cx, object, block, 0x80, d);
+            bset(cx, object, block, 0x98, fp::FORWARD);
+            if 0.2 > len {
+                x::ai::f28f0e0(cx, d, &marker, object, handle).await;
+                break 'm;
+            }
+            let (flag, up): (u8, [f32; 3]) = {
+                let body = cx.obj(object);
+                (body.field(foreign::OBJECT_17C), body.field(foreign::OBJECT_VECTOR_1F0))
+            };
+            if flag != 1 || cx.obj(object).field(foreign::SWARM_FLAGS_12C) >> 5 & 1 != 0 {
+                break 'm;
+            }
+            let dot = (up[1] * d[1] + up[0] * d[0]) + d[2] * up[2];
+            if -0.99 > dot || (up[2] > 0.707_106_77 && dot > 0.99) {
+                bset(cx, object, block, 0x50, NONE);
+            }
+        }
+        6 => 'm: {
+            if !found {
+                break 'm;
+            }
+            let at: [f32; 3] = bget(cx, object, block, 0x14);
+            let mut e = sub3(at, p);
+            let len = x::math::f30bf0(cx, &mut e);
+            if !(len > 0.0) {
+                break 'm;
+            }
+            if cb.f04 > len {
+                bset(cx, object, block, 0x80, e);
+                bset(cx, object, block, 0x98, fp::FORWARD);
+                let mut f = sub3(at, swarm_vec(cx, sw, 8));
+                if !(x::math::f30bf0(cx, &mut f) > 0.0) {
+                    break 'm;
+                }
+                let mut t = timed;
+                if 0.0 > t {
+                    t = 0.0;
+                } else if t > 5.0 {
+                    t = 5.0;
+                }
+                let scale = (1.0 - t * 0.333_333_34) * 2.0;
+                let v: [f32; 3] = bget(cx, object, block, 0x80);
+                let mut v = [v[0] + scale * f[0], v[1] + f[1] * scale, v[2] + f[2] * scale];
+                if x::math::f30bf0(cx, &mut v) == 0.0 {
+                    bset(cx, object, block, 0x80, e);
+                } else {
+                    bset(cx, object, block, 0x80, v);
+                }
+            } else {
+                bset(cx, object, block, 0x80, [e[0] * -1.0, e[1] * -1.0, e[2] * -1.0]);
+                bset(cx, object, block, 0x98, fp::ZERO);
+            }
+        }
+        7 => {
+            let mut aim: [f32; 3] = bget(cx, object, block, 0x80);
+            let mut up: [f32; 3] = bget(cx, object, block, 0x98);
+            x::ai::f28f290(cx, object, &mut aim, &mut up).await;
+            bset(cx, object, block, 0x80, aim);
+            bset(cx, object, block, 0x98, up);
+        }
+        _ => {}
+    }
+    bset(cx, object, block, 0x24, mode);
+    if mode != 0 {
+        swarm_mut(cx, sw).bytes[0x30] = 0;
+    }
+    f28e600(cx, block, object).await;
 }
 
 /// `28f700` (`actor` on the stack): the actor's swarm for the tick: its idle count is cleared once two
 /// seconds have gone, each object has its state machine stepped (`28e770`) and steered (`28f3b0`), and
 /// is handed its control packet (`28f600`).
-pub fn f28f700(cx: &mut AiCx, actor: Handle) {
+pub async fn f28f700(cx: &mut AiCx, actor: Handle) {
     let sw = cx.actor(actor).other();
     let since = swarm(cx, sw).since();
     let elapsed = cx.tick.tick.wrapping_sub(since) as i32 as f32 * cx.tick.dt;
@@ -402,19 +685,19 @@ pub fn f28f700(cx: &mut AiCx, actor: Handle) {
     let mut object = swarm(cx, cx.actor(actor).other()).object();
     while object != NONE {
         let next = next_object(cx, object);
-        f28e770(cx, actor, object);
+        f28e770(cx, actor, object).await;
         object = next;
     }
     let mut object = swarm(cx, cx.actor(actor).other()).object();
     while object != NONE {
         let next = next_object(cx, object);
-        f28f3b0(cx, actor, object);
+        f28f3b0(cx, actor, object).await;
         object = next;
     }
     let mut object = swarm(cx, cx.actor(actor).other()).object();
     while object != NONE {
         let next = next_object(cx, object);
-        f28f600(cx, object);
+        f28f600(cx, object).await;
         object = next;
     }
 }
@@ -426,7 +709,7 @@ const ZERO_VECTOR_PTR: u32 = 0x0044_0af4;
 /// swarm is hurt: its block's actor is told (`1e2570`) the share each of its objects takes, one over
 /// the swarm's count, and the swarm notes the tick and one more hit. Nothing happens for an object
 /// with no block or no swarm.
-pub fn f28fc50(cx: &mut AiCx, object: u32, source: u32, kind: i16) {
+pub async fn f28fc50(cx: &mut AiCx, object: u32, source: u32, kind: i16) {
     let block = {
         let body = cx.obj(object);
         match foreign::swarm_block(body) {
@@ -442,7 +725,7 @@ pub fn f28fc50(cx: &mut AiCx, object: u32, source: u32, kind: i16) {
         return;
     }
     // `1c9580`'s answer is the carrier; its flag is "not a flag-9 damage".
-    let carrier = crate::notices::f1c9580(cx, source, kind != 9);
+    let carrier = crate::notices::f1c9580(cx, source, kind != 9).await;
     let now = cx.tick.tick;
     let share = {
         let s = swarm_mut(cx, swarm_raw);
@@ -450,7 +733,7 @@ pub fn f28fc50(cx: &mut AiCx, object: u32, source: u32, kind: i16) {
         s.set_since(now);
         1.0f32 / f32::from(s.objects())
     };
-    crate::actors::f1e2570(cx, Handle::from_raw(actor), kind, carrier, share, ZERO_VECTOR_PTR);
+    crate::actors::f1e2570(cx, Handle::from_raw(actor), kind, carrier, share, ZERO_VECTOR_PTR).await;
 }
 
 /// `28fdf0` (`eax` a swarm): every object of the swarm's chain that has a swarm block has the

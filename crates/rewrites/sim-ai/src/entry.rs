@@ -88,6 +88,9 @@ impl Mem {
     }
 }
 
+/// The most pointer arguments one call passes (`11ea30` takes four, in `ecx`, `edx`, `esi`, `edi`).
+pub const MEMS: usize = 4;
+
 /// The arguments of one call as the guest passes them.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Args {
@@ -95,15 +98,15 @@ pub struct Args {
     pub regs: [u32; 7],
     /// Stack arguments, lowest first.
     pub stack: [u32; 8],
-    /// Pointer arguments, with the words each points at (in and out).
-    pub mem: [Option<Mem>; 2],
+    /// Pointer arguments, with the words each points at (in and out): at most [`MEMS`].
+    pub mem: [Option<Mem>; MEMS],
     /// `xmm0`, as bits: the float a callee takes in the SSE unit.
     pub xmm0: u32,
 }
 
 impl Args {
     pub const fn none() -> Self {
-        Self { regs: [0; 7], stack: [0; 8], mem: [None, None], xmm0: 0 }
+        Self { regs: [0; 7], stack: [0; 8], mem: [None; MEMS], xmm0: 0 }
     }
     pub fn reg(&self, r: Reg) -> u32 {
         self.regs[r as usize]
@@ -145,6 +148,12 @@ impl Args {
         self.stack[i] = v;
         self
     }
+    /// Adds a pointer argument: `words` at the first free block, passed in `at`.
+    pub fn with_mem(mut self, at: Slot, words: &[u32]) -> Self {
+        let free = self.mem.iter_mut().find(|m| m.is_none()).expect("a call passes at most MEMS pointers");
+        *free = Some(Mem::new(at, words));
+        self
+    }
 }
 
 /// What one call returns.
@@ -170,7 +179,8 @@ impl Ret {
 }
 
 /// The type of an entry's thunk: the typed function behind an erased call.
-pub type Thunk = for<'a, 'b> fn(&'a mut AiCx<'b>, &Args) -> Ret;
+pub type Thunk =
+    for<'a, 'b> fn(&'a mut AiCx<'b>, &'a Args) -> std::pin::Pin<Box<dyn std::future::Future<Output = Ret> + Send + 'a>>;
 
 /// A function called from outside the AI: its address, its `Sig` and the typed function.
 #[derive(Clone, Copy)]

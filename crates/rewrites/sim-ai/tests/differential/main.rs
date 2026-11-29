@@ -17,6 +17,7 @@ mod command_scripts;
 mod dialogue;
 mod firing_positions;
 mod flocks;
+mod friendly;
 mod notices;
 mod orders;
 mod path;
@@ -37,6 +38,7 @@ pub fn all_cases() -> Vec<(&'static str, Vec<Case>)> {
         ("actors", actors::cases()),
         ("swarms", swarms::cases()),
         ("flocks", flocks::cases()),
+        ("friendly", friendly::cases()),
         ("perception", perception::cases()),
         ("targeting", targeting::cases()),
         ("clumps", clumps::cases()),
