@@ -4,7 +4,7 @@ Theater from recorded state. A film plays from its state track (`film::state`, t
 
 ## Where it sits
 
-`live`. Uses `film`, `sim-state`, `sim-effects`, `sim-sound`, `sim-world`, `guest-layout` and `frame-scene`. Used by `game`.
+`live`. Uses `film`, `sim-state`, `sim-effects`, `sim-sound`, `guest-layout` and `frame-scene`. Used by `game`.
 
 ## Layout
 
