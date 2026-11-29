@@ -41,7 +41,7 @@ use agent_proto::{
 use live_proto::maps::{MapId, Sha256};
 use serde_json::{Map, Value};
 
-use crate::exec::{Access, Agent, DEFER_TICKS_MAX};
+use crate::exec::{Access, Agent};
 
 pub mod clip;
 pub mod picture;
@@ -501,7 +501,8 @@ struct CaptureState {
 
 struct CaptureJob {
     seq: u64,
-    target: u64,
+    /// None selects the next sealed present during boot, before there is a simulation tick.
+    target: Option<u64>,
     pass: Option<usize>,
     /// The probe's arming, with `pass`.
     probe_seq: Option<u64>,
@@ -617,28 +618,26 @@ impl FrameCapture {
             };
             return self.arm_private(lighting, p.options.is_some().then_some(options), p.tick, dir);
         }
-        let Some(last) = self.hosted.last_tick() else {
-            return Err(RpcError::new(
-                code::UNAVAILABLE,
-                "no game tick has ended yet (or the agent-frames feature is off)",
-            ));
+        let target = if let Some(last) = self.hosted.last_tick() {
+            let target = p.tick.unwrap_or(last + 1);
+            if target <= last {
+                return Err(RpcError::new(
+                    code::INVALID_PARAMS,
+                    format!("tick {target} has ended (the last was {last}); ask for a later one"),
+                ));
+            }
+            if target - last > FrameCaptureParams::MAX_AHEAD {
+                return Err(RpcError::new(
+                    code::INVALID_PARAMS,
+                    format!("tick {target} is more than {} ticks ahead of {last}", FrameCaptureParams::MAX_AHEAD),
+                ));
+            }
+            Some(target)
+        } else if p.tick.is_none() && p.pass.is_none() && p.game_id.is_none() {
+            None
+        } else {
+            return Err(RpcError::new(code::UNAVAILABLE, "no game tick has ended yet"));
         };
-        let target = p.tick.unwrap_or(last + 1);
-        if target <= last {
-            return Err(RpcError::new(
-                code::INVALID_PARAMS,
-                format!("tick {target} has ended (the last was {last}); ask for a later one"),
-            ));
-        }
-        if target - last > FrameCaptureParams::MAX_AHEAD {
-            return Err(RpcError::new(
-                code::INVALID_PARAMS,
-                format!(
-                    "tick {target} is more than {} ticks ahead of {last}",
-                    FrameCaptureParams::MAX_AHEAD
-                ),
-            ));
-        }
         let mut s = self.lock();
         if p.pass.is_none() && !s.writer {
             return Err(RpcError::new(
@@ -655,7 +654,10 @@ impl FrameCapture {
             probe_seq: None,
             bound: None,
             scene_hash: None,
-            path: dir.join(format!("capture-{}-{seq}-tick-{target}.png", std::process::id())),
+            path: dir.join(match target {
+                Some(tick) => format!("capture-{}-{seq}-tick-{tick}.png", std::process::id()),
+                None => format!("capture-{}-{seq}-boot.png", std::process::id()),
+            }),
             source: p.game_id.clone().map(|game_id| CaptureSourceJob {
                 game_id,
                 drawn: None,
@@ -699,6 +701,16 @@ impl FrameCapture {
     /// Present `n` begins (as `render.frame` and `frame-N.png` number
     /// them), on the game thread before the frame step seals its frame.
     pub fn present(&self, n: u64) {
+        self.bind(n, false);
+    }
+
+    /// The frame writer has a sealed frame for this present. A boot without a
+    /// simulation tick can have empty swaps between its loading frames.
+    pub fn sealed_present(&self, n: u64) {
+        self.bind(n, true);
+    }
+
+    fn bind(&self, n: u64, sealed: bool) {
         if !self.pending.load(Ordering::Relaxed) {
             return;
         }
@@ -708,15 +720,16 @@ impl FrameCapture {
             let Some(j) = &mut s.job else {
                 return;
             };
-            if j.bound.is_some() || j.outcome.is_some() {
+            if sealed != j.target.is_none() || j.bound.is_some() || j.outcome.is_some() {
                 return;
             }
             // A view belongs only to this present. Dropping a draw from an
             // early present prevents a later, camera-less frame using it.
             let drawn = j.source.as_mut().and_then(|source| source.drawn.take());
-            let Some(tick) = last.filter(|&t| t >= j.target) else {
+            if j.target.is_some_and(|target| last.is_none_or(|tick| tick < target)) {
                 return;
-            };
+            }
+            let tick = last.unwrap_or(0);
             if j.source.is_some() && drawn.is_none() {
                 return;
             }
@@ -928,7 +941,7 @@ pub fn add_frame_methods(agent: &Agent, capture: &'static FrameCapture, hosted: 
             let lease = private_capture::Lease::new(capture, seq);
             ctx.defer_host(move || lease.finish().map(encode));
         } else {
-            ctx.defer(DEFER_TICKS_MAX, Box::new(move |_| capture.finish(seq).map(encode)));
+            ctx.defer_host(move || capture.finish(seq).map(encode));
         }
         Ok(Value::Null)
     });
