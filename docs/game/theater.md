@@ -48,6 +48,27 @@ Theater plays a film from recorded state and sim events, never by running the si
 
 Objects and events stay exact across builds. Cosmetics stay exact until the particle code changes. Exact input replay (`NETR`, `RAND`, `HASH`) is kept as a determinism test only ([film-format.md](film-format.md#determinism-and-verification)).
 
+## Playing the state track
+
+`theater_state::Playback` steps the track's frames at 30 Hz and the particles from each start's seed; `extensions/game/src/theater/state_watch.rs` turns each display frame into the scene the renderer draws.
+
+```
+display frame -> Playback::advance -> sample -> Rig::camera -> set_view
+                                        |                        |
+                                        +-- scene::scene --------+
+                                              |  objects: Models, sparks: Particles
+                                              v
+                       scene_step::publish_with -> renderer
+```
+
+| Piece | Where | Reads |
+|---|---|---|
+| Effect definitions | `theater/effect_defs.rs` (`MapEffects`) | the map's tags in guest memory: the effect's first event, its systems and emitters, through `Tags` as the stepper's `Retail` space |
+| Particle inputs 12 and 13 | `Playback::set_view` | the position, forward and up of the `RenderCamera` the last frame drew with |
+| Scene submission | `render_bridge::scene_step::publish_with` | nothing of the guest: the caller builds the scene with the step's builder and the step seals and announces it |
+
+Named gaps: the effect's later events (the event clock `0x17add0` times them, so only the first event's systems start), a system emits for `EMIT_TICKS` (the system clock `0x175270` is not ported), shape 8 particles that need the ground expire (no collision world in playback), child systems' particles are not drawn (they have no looks), and a seek replays its starts with the present view. Birth events and death effects are not started twice: the film records those starts. The watch still plays by exact replay until the object `Models` (the renderer's mounted geometry and part rows) and the level's world view feed this scene; see [sim-effects.md](../engine/sim-effects.md#emitter-step-and-birth-tail).
+
 ## What the recorder adds
 
 The recorder writes three things beside the game's own play, and changes nothing the game does.

@@ -13,10 +13,12 @@
 //! with nothing drawn.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use film::state::{EffectStart, Frame};
 use sim_effects::particle::records::Particle;
-use sim_effects::particle::stepper::{Birth, Env, Place, Stepper, SystemSpec};
+use sim_effects::particle::shape::Retail;
+use sim_effects::particle::stepper::{BirthEvent, Env, Ground, Interface, Place, Scene, Stepper, SystemSpec};
 use sim_world::Handle;
 
 /// Seconds a tick: playback steps at the game's rate, whatever the display.
@@ -52,18 +54,39 @@ pub struct SystemDef {
 pub trait EffectDefs {
     /// The systems of effect tag `tag`; `None` for a tag the loader has not
     /// answered.
-    fn systems(&self, tag: u32) -> Option<&[SystemDef]>;
-    /// The shape stage and what follows it in birth: the newborn's
-    /// position, velocity and flags, from `place` and draws of the start's
-    /// `stream`. `false` abandons the birth (a shape the loader does not
-    /// answer).
-    fn finish_birth(&self, tag: u32, system: usize, emitter: usize, newborn: &mut Particle, place: &Place, stream: &mut u32) -> bool;
+    fn systems(&self, tag: u32) -> Option<Arc<[SystemDef]>>;
+    /// The retail image and tag data the systems' definitions are read from
+    /// (`SystemSpec::entry`, `EmitterSpec::params`).
+    fn retail(&self) -> &dyn Retail;
+    /// The system a child entry defines; `None` makes none.
+    fn child(&self, entry: u32) -> Option<SystemSpec>;
+    /// The particle tag's interface (`0x137bd0`): its group, birth event
+    /// and child entries; `None` for a tag with none.
+    fn interface(&self, tag: u32) -> Option<Interface>;
+    /// The first level surface along `delta` from `start` (a shape that
+    /// lands on the ground). A film's playback has no collision world, so
+    /// the default is none and such a particle expires.
+    fn ground(&self, _start: [f32; 3], _delta: [f32; 3]) -> Option<Ground> {
+        None
+    }
     /// The particle tag's rest query: whether a particle at rest expires.
     fn rest_query(&self, particle: &Particle) -> bool;
 }
 
-/// The stepper's environment over a set of [`EffectDefs`].
-struct Bridge<'a>(&'a dyn EffectDefs);
+/// The stepper's environment over a set of [`EffectDefs`] and a tick's scene.
+struct Bridge<'a>(&'a dyn EffectDefs, Scene);
+
+impl sim_effects::particle::emitter::Tail for Bridge<'_> {
+    fn interface(&mut self, tag: u32) -> Option<Interface> {
+        self.0.interface(tag)
+    }
+    fn ground(&mut self, start: [f32; 3], delta: [f32; 3]) -> Option<Ground> {
+        self.0.ground(start, delta)
+    }
+    /// A birth's effect, footstep or sound is a start the film records as
+    /// its own: playback does not start it twice.
+    fn event(&mut self, _: BirthEvent) {}
+}
 
 impl sim_effects::particle::update::Env for Bridge<'_> {
     fn rest_query(&mut self, particle: &Particle) -> bool {
@@ -80,8 +103,11 @@ impl Env for Bridge<'_> {
     fn systems(&mut self, effect: u32) -> Option<Vec<SystemSpec>> {
         Some(self.0.systems(effect)?.iter().map(|s| s.spec.clone()).collect())
     }
-    fn finish_birth(&mut self, newborn: &mut Particle, birth: Birth<'_>) -> bool {
-        self.0.finish_birth(birth.effect, birth.system, birth.emitter, newborn, birth.place, birth.stream)
+    fn child(&mut self, entry: u32) -> Option<SystemSpec> {
+        self.0.child(entry)
+    }
+    fn scene(&self) -> Scene {
+        self.1
     }
 }
 
@@ -148,21 +174,23 @@ impl Particles {
                 self.looks.insert((start.tag, s as u16, e as u16), *looks);
             }
         }
-        self.stepper.start(&mut Bridge(defs), start.tag, Place { position, direction, owner: start.object }, start.seed);
+        self.stepper.start(&mut Bridge(defs, Scene::default()), start.tag, Place { position, direction, owner: start.object }, start.seed);
         self.dropped = self.stepper.dropped + self.stepper.unborn;
     }
 
     /// One fixed tick: every system births and every particle ages and
-    /// moves; the spent ones go.
-    pub fn tick(&mut self, defs: &dyn EffectDefs) {
-        self.stepper.tick(&mut Bridge(defs));
+    /// moves; the spent ones go. `scene` is the film's tick and the view
+    /// (the camera's position, forward and up) the inputs 12 and 13 read.
+    pub fn tick(&mut self, defs: &dyn EffectDefs, scene: Scene) {
+        self.stepper.tick(&mut Bridge(defs, scene), defs.retail());
         self.dropped = self.stepper.dropped + self.stepper.unborn;
     }
 
     /// The particles as drawn `alpha` (0 to 1) of the way to the next tick.
     pub fn draw(&self, alpha: f32) -> impl Iterator<Item = Spark> + '_ {
         let alpha = alpha.clamp(0.0, 1.0);
-        self.stepper.read().filter_map(move |v| {
+        // A child system's particles have no looks of their own yet.
+        self.stepper.read().filter(|v| !v.child).filter_map(move |v| {
             let looks = self.looks.get(&(v.effect, v.system, v.emitter))?;
             Some(Spark {
                 position: [0, 1, 2].map(|i| v.previous[i] + (v.position[i] - v.previous[i]) * alpha),
@@ -178,9 +206,11 @@ impl Particles {
     /// `tick`: the starts of the ticks before it, up to [`MAX_LIFE_TICKS`]
     /// back, each made and stepped as playing made and stepped it.
     /// `frames` holds the frames of `tick - MAX_LIFE_TICKS ..= tick` it has,
-    /// in tick order.
-    pub fn rebuild<'a>(&mut self, frames: impl IntoIterator<Item = &'a Frame>, tick: u32, defs: &dyn EffectDefs) {
+    /// in tick order. The view of every replayed tick is `view`: a seek
+    /// cannot know where the camera was.
+    pub fn rebuild<'a>(&mut self, frames: impl IntoIterator<Item = &'a Frame>, tick: u32, view: [f32; 9], defs: &dyn EffectDefs) {
         self.clear();
+        let scene = |t: u32| Scene { ticks: t as i32, view };
         let from = tick.saturating_sub(MAX_LIFE_TICKS);
         let mut last = None;
         for frame in frames {
@@ -188,8 +218,8 @@ impl Particles {
                 continue;
             }
             if let Some(last) = last {
-                for _ in last..frame.tick {
-                    self.tick(defs);
+                for t in last + 1..=frame.tick {
+                    self.tick(defs, scene(t));
                 }
             }
             for start in &frame.effects {
@@ -198,8 +228,8 @@ impl Particles {
             last = Some(frame.tick);
         }
         if let Some(last) = last {
-            for _ in last..tick {
-                self.tick(defs);
+            for t in last + 1..=tick {
+                self.tick(defs, scene(t));
             }
         }
     }

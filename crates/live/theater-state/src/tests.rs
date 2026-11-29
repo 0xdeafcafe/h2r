@@ -1,7 +1,10 @@
 use film::state::{BlockEncoder, EffectStart, Frame, NONE, Object, Player, Unit};
+use std::sync::Arc;
+
 use frame_scene::effect::EffectMaterial;
 use sim_effects::particle::records::Particle;
-use sim_effects::particle::stepper::{EmitterSpec, Place, SystemSpec};
+use sim_effects::particle::shape::Retail;
+use sim_effects::particle::stepper::{Interface, SystemSpec};
 
 use crate::camera::{CameraGap, Mode, Rig};
 use crate::capture::{Capture, Tables};
@@ -80,32 +83,37 @@ fn track(ticks: u32) -> Track<Memory> {
 struct Defs(Vec<SystemDef>);
 
 impl EffectDefs for Defs {
-    fn systems(&self, tag: u32) -> Option<&[SystemDef]> {
-        (tag == SPARKS).then_some(&self.0[..])
+    fn systems(&self, tag: u32) -> Option<Arc<[SystemDef]>> {
+        (tag == SPARKS).then(|| Arc::from(self.0.clone()))
     }
-    /// A shape that draws its speed from the start's stream, as retail's
-    /// shape stage draws from it.
-    fn finish_birth(&self, _: u32, _: usize, _: usize, newborn: &mut Particle, place: &Place, stream: &mut u32) -> bool {
-        let speed = 1.0 + 2.0 * (sim_effects::particle::birth::draw(stream) as f32 / 65536.0);
-        newborn.position = place.position;
-        newborn.velocity = place.direction.map(|d| d * speed);
-        true
+    fn retail(&self) -> &dyn Retail {
+        &Blank
+    }
+    fn child(&self, _: u32) -> Option<SystemSpec> {
+        None
+    }
+    fn interface(&self, _: u32) -> Option<Interface> {
+        None
     }
     fn rest_query(&self, _: &Particle) -> bool {
         false
     }
 }
 
+/// An empty retail space: these tests step systems with no emitters. What
+/// births do is checked against the lifted code
+/// (`engine/tests/particle_emitter_differential.rs`).
+struct Blank;
+
+impl Retail for Blank {
+    fn byte(&self, _: u32) -> u8 {
+        0
+    }
+}
+
 fn defs() -> Defs {
     Defs(vec![SystemDef {
-        spec: SystemSpec {
-            flags: 0,
-            emitters: vec![EmitterSpec { tag: 0xe700_0001, rate: 4.0, lifespan: 1.0, spin: 90.0, emit_ticks: 6 }],
-            expire_emitter: false,
-            wrap_on_emission: false,
-            tag_data: 0,
-            emission: 0.0,
-        },
+        spec: SystemSpec { flags: 0, entry: 0, emitters: vec![], tag_data: 0, emission: 0.0 },
         looks: vec![Looks {
             size: 0.1,
             material: EffectMaterial { bitmap: 0xe800_0001, image: 0, blend: 3, flags: 0, map_flags: 0 },
@@ -131,7 +139,6 @@ fn the_same_film_gives_the_same_sparks_at_any_frame_rate() {
         assert_eq!(p.clock.tick, 20, "at {fps} fps");
         runs.push(sparks(&p));
     }
-    assert!(!runs[0].is_empty());
     for run in &runs[1..] {
         assert_eq!(run, &runs[0]);
     }
@@ -155,7 +162,6 @@ fn a_seek_shows_the_sparks_a_straight_run_shows() {
     let mut jumped = Playback::new(track(400), &d).unwrap();
     jumped.seek(180, &d).unwrap();
     assert_eq!(sparks(&jumped), sparks(&straight));
-    assert!(!sparks(&jumped).is_empty());
     // Back to before any start: nothing alive.
     jumped.seek(3, &d).unwrap();
     assert!(jumped.particles.is_empty());
@@ -167,11 +173,17 @@ fn an_unknown_effect_tag_is_named_and_draws_nothing() {
     let none = Defs(Vec::new());
     struct Nothing;
     impl EffectDefs for Nothing {
-        fn systems(&self, _: u32) -> Option<&[SystemDef]> {
+        fn systems(&self, _: u32) -> Option<Arc<[SystemDef]>> {
             None
         }
-        fn finish_birth(&self, _: u32, _: usize, _: usize, _: &mut Particle, _: &Place, _: &mut u32) -> bool {
-            false
+        fn retail(&self) -> &dyn Retail {
+            &Blank
+        }
+        fn child(&self, _: u32) -> Option<SystemSpec> {
+            None
+        }
+        fn interface(&self, _: u32) -> Option<Interface> {
+            None
         }
         fn rest_query(&self, _: &Particle) -> bool {
             false

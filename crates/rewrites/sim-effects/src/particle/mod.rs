@@ -13,16 +13,20 @@
 //!   `0x248df0`.
 //! - [`shape`]: the shape stage `0x249170` and the property sampler
 //!   `0x246cd0`, over the retail image and tag data.
+//! - [`place`]: the placement leaves `0x143070`, `0x142eb0`, `0x142da0`,
+//!   `0x1201a0`, `0x2ba3e0` and `0x4efb0`.
+//! - [`emitter`]: the emitter step `0x247470` and the birth `0x247950`
+//!   with its attachments and event tail, over the typed table.
 //! - [`stepper`]: `start`, `tick` and `read`, with no guest running.
 //!
-//! The emitter step `0x247470`'s rate and location work, the placement,
-//! attachments and event tail of `0x247950`, and inputs 12 and 13 (the
-//! view's) are not ported; the stepper asks its [`stepper::Env`]
-//! for them, and an `Env` that cannot answer a tag says so by name
-//! (`Stepper::gaps`).
+//! What the world answers (the systems of a tag, the interface objects, the
+//! ground, the birth events) is the stepper's [`stepper::Env`]; an `Env`
+//! that cannot answer an effect tag says so by name (`Stepper::gaps`).
 
 pub mod birth;
+pub mod emitter;
 pub mod inputs;
+pub mod place;
 pub mod records;
 pub mod shape;
 pub mod stepper;

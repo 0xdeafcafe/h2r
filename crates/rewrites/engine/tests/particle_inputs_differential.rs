@@ -5,7 +5,8 @@
 //! No call is answered by the harness. Each case seeds the three records the
 //! inputs read (place, colour, particle: each null now and then), the clock
 //! block, the effects pool and a random mask over inputs 0 to 11 and 14 to
-//! 16 (12 and 13 are the typed side's named gap, and inputs above 16 give
+//! 16 (12 and 13 read the nine view words at `0x485618`, seeded finite,
+//! and need the particle and the colour record both; inputs above 16 give
 //! 0). At the return the output array and the stack pointer must be the
 //! typed side's, bit for bit; the floats include edge values (zero, signed
 //! zero, infinities, NaNs of random payload).
@@ -198,9 +199,14 @@ fn cases(image: &FlatMemory, mut l: Lifted<'_>) {
                 particle: if r.chance(6) { 0 } else { PARTICLE },
             };
             // A mask over the inputs the typed side carries.
-            let mut mask = r.u32() & 0x1_ffff & !0x3000;
+            let mut mask = r.u32() & 0x1_ffff;
             if r.chance(4) {
-                mask = (0xf80f & !0x3000) | (r.u32() & 0x1_0000);
+                mask = 0xf80f | (r.u32() & 0x1_0000);
+            }
+            // The view's nine words (inputs 12 and 13): finite floats.
+            for i in 0..9 {
+                let v = ((r.below(4000) as f32 - 2000.0) / 100.0).to_bits();
+                put(&mut mem, 0x0048_5618 + 4 * i, v);
             }
             for i in 0..17 {
                 let w = r.u32();
@@ -238,7 +244,7 @@ fn cases(image: &FlatMemory, mut l: Lifted<'_>) {
         }
     }
     eprintln!("inputs: all equal; {seen:#?}");
-    for bit in (0..17).filter(|b| !matches!(b, 12 | 13)) {
+    for bit in 0..17 {
         assert!(seen.contains_key(&format!("input {bit}")), "input {bit} never seen");
     }
 }

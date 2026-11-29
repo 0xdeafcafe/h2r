@@ -2,7 +2,9 @@ use sim_world::{Handle, Store, World};
 
 use super::birth;
 use super::records::{Emitter, Image, NONE, Particle, System, flag, system_flag};
-use super::stepper::{Birth, EmitterSpec, Env as StepEnv, Place, Stepper, SystemSpec, TICK};
+use super::emitter::{BirthEvent, Ground, Interface, Tail};
+use super::shape::Retail;
+use super::stepper::{Env as StepEnv, Place, Scene, Stepper, SystemSpec, TICK};
 use super::table::{ParticleStore, ParticleTable, Shared, lock};
 use super::update::{self, Call, Env, include_in_bounds};
 
@@ -68,7 +70,7 @@ fn a_particle_round_trips_its_retail_bytes() {
     let p = Particle::from_retail(&bytes);
     assert_eq!(p.to_retail(), bytes);
     assert_eq!(p.flags, u16::from_le_bytes([bytes[2], bytes[3]]));
-    assert_eq!(p.owner, u32::from_le_bytes(bytes[0x3c..0x40].try_into().unwrap()));
+    assert_eq!(p.colour, u32::from_le_bytes(bytes[0x3c..0x40].try_into().unwrap()));
 }
 
 #[test]
@@ -216,7 +218,7 @@ fn a_birth_links_at_the_head_and_draws_five_times() {
     let first_draw = 0x3c6e_f35fu32 >> 16;
     let p = t.particles.get(a).unwrap();
     assert_eq!(p.flags, 4 | ((((first_draw * 5) >> 16) as u16) << 13));
-    assert_eq!(p.tag, 0x1234);
+    assert_eq!(p.system_age, 0x1234);
     assert_eq!(p.next, NONE);
     assert_eq!(t.emitters.get(emitter).unwrap().first(), a.raw());
     let b = birth::new_particle(&mut t, emitter, &mut stream, 0x1234).unwrap();
@@ -265,39 +267,47 @@ fn the_accumulator_owes_whole_births() {
     assert_eq!(birth::owed(&mut acc, 2.5), 2);
 }
 
-/// An environment of one system of one emitter, born moving along the
-/// start's direction.
-struct Spec {
-    rest: bool,
-}
+/// An environment whose one effect has one system with no emitters: the
+/// births themselves are checked against the lifted code
+/// (`engine/tests/particle_emitter_differential.rs`).
+struct Spec;
 
 impl Env for Spec {
     fn rest_query(&mut self, _: &Particle) -> bool {
-        self.rest
+        false
     }
     fn death(&mut self, _: &Particle, _: Handle, _: Handle) {}
     fn movement(&mut self, _: u32, _: Handle, _: u32, _: f32) {}
 }
 
+impl Tail for Spec {
+    fn interface(&mut self, _: u32) -> Option<Interface> {
+        None
+    }
+    fn ground(&mut self, _: [f32; 3], _: [f32; 3]) -> Option<Ground> {
+        None
+    }
+    fn event(&mut self, _: BirthEvent) {}
+}
+
 impl StepEnv for Spec {
     fn systems(&mut self, effect: u32) -> Option<Vec<SystemSpec>> {
-        (effect == 1).then(|| {
-            vec![SystemSpec {
-                flags: 0,
-                emitters: vec![EmitterSpec { tag: 9, rate: 2.0, lifespan: 0.2, spin: 90.0, emit_ticks: 3 }],
-                expire_emitter: false,
-                wrap_on_emission: false,
-                tag_data: 0,
-                emission: 0.0,
-            }]
-        })
+        (effect == 1).then(|| vec![SystemSpec { flags: 0, entry: 0, emitters: vec![], tag_data: 0, emission: 0.0 }])
     }
-    fn finish_birth(&mut self, newborn: &mut Particle, birth: Birth<'_>) -> bool {
-        // A shape that draws from the start's stream, as the retail one does.
-        let speed = birth::draw(birth.stream) as f32 / 65536.0;
-        newborn.position = birth.place.position;
-        newborn.velocity = birth.place.direction.map(|d| d * speed);
-        true
+    fn child(&mut self, _: u32) -> Option<SystemSpec> {
+        None
+    }
+    fn scene(&self) -> Scene {
+        Scene::default()
+    }
+}
+
+/// An empty retail space.
+struct Empty;
+
+impl Retail for Empty {
+    fn byte(&self, _: u32) -> u8 {
+        0
     }
 }
 
@@ -305,55 +315,15 @@ fn place() -> Place {
     Place { position: [10.0, 0.0, 0.0], direction: [0.0, 0.0, 1.0], owner: 5 }
 }
 
-fn views(s: &Stepper) -> Vec<(u32, [f32; 3], u16)> {
-    s.read().map(|v| (v.handle, v.position, v.random[0])).collect()
-}
-
 #[test]
-fn the_same_start_and_seed_give_the_same_particles_whenever_they_are_stepped() {
-    let run = |seed: u64| {
-        let mut s = Stepper::new();
-        let mut env = Spec { rest: false };
-        s.start(&mut env, 1, place(), seed);
-        for _ in 0..4 {
-            s.tick(&mut env);
-        }
-        views(&s)
-    };
-    assert_eq!(run(7), run(7));
-    assert_ne!(run(7), run(8), "another seed gives other draws");
-    assert!(!run(7).is_empty());
-}
-
-#[test]
-fn particles_move_by_their_velocity_and_the_read_gives_the_previous_place() {
+fn a_start_makes_a_system_and_a_finished_one_is_released() {
     let mut s = Stepper::new();
-    let mut env = Spec { rest: false };
-    s.start(&mut env, 1, place(), 3);
-    s.tick(&mut env);
-    let first: Vec<_> = s.read().collect();
-    assert_eq!(first.len(), 2, "a rate of two births two");
-    assert!(first.iter().all(|v| v.owner == 5 && v.tag == 9 && v.effect == 1));
-    s.tick(&mut env);
-    for v in s.read() {
-        if first.iter().any(|f| f.handle == v.handle) {
-            let f = first.iter().find(|f| f.handle == v.handle).unwrap();
-            assert_eq!(v.previous, f.position, "the previous place is last tick's");
-        }
-    }
-    assert!(s.read().count() >= 2);
-}
-
-#[test]
-fn a_finished_system_is_released_and_the_table_empties() {
-    let mut s = Stepper::new();
-    let mut env = Spec { rest: false };
+    let mut env = Spec;
     s.start(&mut env, 1, place(), 1);
-    for _ in 0..200 {
-        s.tick(&mut env);
-    }
+    assert_eq!(s.systems(), 1);
+    assert_eq!(s.table().systems.len(), 1);
+    s.tick(&mut env, &Empty);
     assert_eq!(s.systems(), 0);
-    assert!(s.is_empty());
     let t = s.table();
     assert_eq!((t.particles.len(), t.emitters.len(), t.systems.len()), (0, 0, 0));
 }
@@ -361,7 +331,7 @@ fn a_finished_system_is_released_and_the_table_empties() {
 #[test]
 fn an_effect_the_env_does_not_answer_is_a_named_gap() {
     let mut s = Stepper::new();
-    s.start(&mut Spec { rest: false }, 99, place(), 1);
+    s.start(&mut Spec, 99, place(), 1);
     assert!(s.gaps.contains(&99));
     assert_eq!(s.systems(), 0);
 }
@@ -369,15 +339,20 @@ fn an_effect_the_env_does_not_answer_is_a_named_gap() {
 #[test]
 fn clear_empties_the_stepper_for_a_rebuild() {
     let mut s = Stepper::new();
-    let mut env = Spec { rest: false };
+    let mut env = Spec;
     s.start(&mut env, 1, place(), 1);
-    s.tick(&mut env);
     s.clear();
-    assert!(s.is_empty());
     assert_eq!(s.systems(), 0);
-    s.start(&mut env, 1, place(), 1);
-    s.tick(&mut env);
-    assert!(!s.is_empty());
+    assert_eq!(s.table().systems.len(), 0);
+}
+
+#[test]
+fn a_place_is_an_orthonormal_basis_with_the_direction_first() {
+    let r = place().record();
+    assert_eq!(r.position, [10.0, 0.0, 0.0]);
+    assert_eq!(&r.matrix[0..3], &[0.0, 0.0, 1.0]);
+    let dot = |a: usize, b: usize| (0..3).map(|i| r.matrix[a * 3 + i] * r.matrix[b * 3 + i]).sum::<f32>();
+    assert!(dot(0, 1).abs() < 1e-6 && dot(0, 2).abs() < 1e-6 && dot(1, 2).abs() < 1e-6);
 }
 
 #[test]

@@ -28,6 +28,8 @@ mod unified;
 mod objectives;
 mod record;
 mod state_track;
+pub mod effect_defs;
+pub mod state_watch;
 pub mod start_point;
 pub mod start_play;
 pub mod start_point_agent;

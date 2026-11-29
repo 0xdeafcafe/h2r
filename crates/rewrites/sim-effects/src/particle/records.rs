@@ -58,8 +58,8 @@ pub struct Particle {
     pub age: f32,
     /// `+0xc`: the age gained a second, `1 / lifespan`.
     pub rate: f32,
-    /// `+0x10`: the particle tag's handle.
-    pub tag: u32,
+    /// `+0x10`: the system's age (`[system + 4]`, binary32 bits) when the particle was born.
+    pub system_age: u32,
     /// `+0x14..+0x1c`: four 16-bit draws made at birth.
     pub random: [u16; 4],
     /// `+0x1c`.
@@ -70,8 +70,8 @@ pub struct Particle {
     pub spin: f32,
     /// `+0x38`: the phase, in turns.
     pub angle: f32,
-    /// `+0x3c`: what the particle belongs to (its emitter's object).
-    pub owner: u32,
+    /// `+0x3c`: the system's colour word (`[system + 0x50]`).
+    pub colour: u32,
 }
 
 impl Default for Particle {
@@ -91,13 +91,13 @@ impl Image for Particle {
             next: u(b, 4),
             age: f(b, 8),
             rate: f(b, 0xc),
-            tag: u(b, 0x10),
+            system_age: u(b, 0x10),
             random: [h(b, 0x14), h(b, 0x16), h(b, 0x18), h(b, 0x1a)],
             position: v3(0x1c),
             velocity: v3(0x28),
             spin: f(b, 0x34),
             angle: f(b, 0x38),
-            owner: u(b, 0x3c),
+            colour: u(b, 0x3c),
         }
     }
 
@@ -107,7 +107,7 @@ impl Image for Particle {
         put32(&mut b, 4, self.next);
         put32(&mut b, 8, self.age.to_bits());
         put32(&mut b, 0xc, self.rate.to_bits());
-        put32(&mut b, 0x10, self.tag);
+        put32(&mut b, 0x10, self.system_age);
         for (i, r) in self.random.iter().enumerate() {
             put16(&mut b, 0x14 + 2 * i, *r);
         }
@@ -117,7 +117,7 @@ impl Image for Particle {
         }
         put32(&mut b, 0x34, self.spin.to_bits());
         put32(&mut b, 0x38, self.angle.to_bits());
-        put32(&mut b, 0x3c, self.owner);
+        put32(&mut b, 0x3c, self.colour);
         b
     }
 }
@@ -183,6 +183,40 @@ impl Emitter {
     pub fn set_accumulator(&mut self, v: f32) {
         put32(&mut self.raw, 0xc, v.to_bits());
     }
+    /// `+2`: the particles born into it (`inc word [emitter + 2]`).
+    pub fn count(&self) -> u16 {
+        h(&self.raw, 2)
+    }
+    pub fn set_count(&mut self, v: u16) {
+        put16(&mut self.raw, 2, v);
+    }
+    /// `+0x10`: the nine words of the orientation the particles are placed
+    /// by, as rows.
+    pub fn matrix(&self) -> [f32; 9] {
+        std::array::from_fn(|i| f(&self.raw, 0x10 + 4 * i))
+    }
+    pub fn set_matrix(&mut self, m: &[f32; 9]) {
+        for (i, v) in m.iter().enumerate() {
+            put32(&mut self.raw, 0x10 + 4 * i, v.to_bits());
+        }
+    }
+    /// `+0x34`: where it is; `+0x40` where it was a tick ago.
+    pub fn position(&self) -> [f32; 3] {
+        std::array::from_fn(|i| f(&self.raw, 0x34 + 4 * i))
+    }
+    pub fn set_position(&mut self, v: [f32; 3]) {
+        for (i, x) in v.iter().enumerate() {
+            put32(&mut self.raw, 0x34 + 4 * i, x.to_bits());
+        }
+    }
+    pub fn previous(&self) -> [f32; 3] {
+        std::array::from_fn(|i| f(&self.raw, 0x40 + 4 * i))
+    }
+    pub fn set_previous(&mut self, v: [f32; 3]) {
+        for (i, x) in v.iter().enumerate() {
+            put32(&mut self.raw, 0x40 + 4 * i, x.to_bits());
+        }
+    }
 }
 
 impl Image for Emitter {
@@ -235,6 +269,40 @@ impl System {
     }
     pub fn set_tag(&mut self, v: u32) {
         put32(&mut self.raw, 0x10, v);
+    }
+    /// The word at `off`.
+    pub fn word(&self, off: usize) -> u32 {
+        u(&self.raw, off)
+    }
+    pub fn set_word(&mut self, off: usize, v: u32) {
+        put32(&mut self.raw, off, v);
+    }
+    /// `+4`: the system's age; `+8` the age gained a second.
+    pub fn age(&self) -> f32 {
+        f(&self.raw, 4)
+    }
+    pub fn set_age(&mut self, v: f32) {
+        put32(&mut self.raw, 4, v.to_bits());
+    }
+    pub fn rate(&self) -> f32 {
+        f(&self.raw, 8)
+    }
+    pub fn set_rate(&mut self, v: f32) {
+        put32(&mut self.raw, 8, v.to_bits());
+    }
+    /// `+0x18`: the effect handle the system belongs to, [`NONE`] for none.
+    pub fn owner(&self) -> u32 {
+        u(&self.raw, 0x18)
+    }
+    pub fn set_owner(&mut self, v: u32) {
+        put32(&mut self.raw, 0x18, v);
+    }
+    /// `+0x50`: the colour word the particles take.
+    pub fn colour(&self) -> u32 {
+        u(&self.raw, 0x50)
+    }
+    pub fn set_colour(&mut self, v: u32) {
+        put32(&mut self.raw, 0x50, v);
     }
 }
 
