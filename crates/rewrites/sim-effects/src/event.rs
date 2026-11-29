@@ -18,6 +18,8 @@
 //! | `1782a0` | the effect's salt, the definition's events | flags bit 0, `+5c`, `+60`, `+64`, the seed |
 //! | `17add0` | `+5c`, `+5e`, `+64`, the systems' event `+14` and next `+38` | each system's `+4`, `+8`, flag byte `+c` |
 
+use guest_layout::DatumHandle;
+use guest_layout::datum::DatumArray;
 use guest_layout::memory::{GuestMemory, MemFault};
 use x87::abi::X87Abi;
 
@@ -207,6 +209,49 @@ pub fn start_event(m: &mut dyn GuestMemory, handle: u32, event: i16) -> Result<(
         m.set_u32(datum.wrapping_add(0x64), value)?;
     }
     beams(m, datum)
+}
+
+/// The effect locations' array pointer (`[0x4ea938]`): `0x3c`-byte
+/// elements whose `+4` names the next location of the chain.
+pub const LOCATIONS: u32 = 0x004e_a938;
+/// A location's size.
+pub const LOCATION: u32 = 0x3c;
+
+/// The chain free of `1773a0` (the effect's unlink): frees the location
+/// `head` names and each one its `+4` names after it (read before the
+/// element is freed), until a link of -1, as `datum_delete` `0x16ba40`
+/// frees each (`DatumArray::delete`, the port of it).
+pub fn free_locations(m: &mut dyn GuestMemory, head: u32) -> Result<(), MemFault> {
+    let pool = m.u32(LOCATIONS)?;
+    let array = DatumArray::at(pool);
+    let mut at = head;
+    loop {
+        let data = m.u32(pool.wrapping_add(0x44))?;
+        let next = m.u32(data.wrapping_add((at & 0xffff).wrapping_mul(LOCATION)).wrapping_add(4))?;
+        array.delete(m, DatumHandle(at))?;
+        if next == NONE {
+            return Ok(());
+        }
+        at = next;
+    }
+}
+
+/// The system chain walk of `177610` (the effect's end): clears bit 0 of the
+/// flag word `+c` of the system `first` and of each system its link `+3c`
+/// names, until a link of -1. A system's slot is its handle's low half, as
+/// `beams` indexes it.
+pub fn stop_systems(m: &mut dyn GuestMemory, first: u32) -> Result<(), MemFault> {
+    let base = m.u32(m.u32(SYSTEMS)?.wrapping_add(0x44))?;
+    let mut at = first;
+    loop {
+        let system = base.wrapping_add((at & 0xffff).wrapping_mul(SYSTEM));
+        let flags = m.u16(system.wrapping_add(0xc))?;
+        m.set_u16(system.wrapping_add(0xc), flags & !1)?;
+        at = m.u32(system.wrapping_add(0x3c))?;
+        if at == NONE {
+            return Ok(());
+        }
+    }
 }
 
 #[cfg(test)]
@@ -438,6 +483,40 @@ mod tests {
         let was = before(&g);
         start_event(&mut g, HANDLE, 1).unwrap();
         assert_eq!(before(&g), was);
+    }
+
+    #[test]
+    fn the_unlink_frees_each_location_of_the_chain_and_leaves_the_rest() {
+        const POOL: u32 = 0x0064_0000;
+        const DATA: u32 = 0x0064_1000;
+        const BITS: u32 = 0x0064_2000;
+        let mut g = FakeGuest::new();
+        g.put_u32(LOCATIONS, POOL);
+        g.put_u32(POOL + 0x20, 8).put_u32(POOL + 0x24, LOCATION).put_u32(POOL + 0x34, 4);
+        g.put_u32(POOL + 0x38, 4).put_u32(POOL + 0x3c, 4).put_u32(POOL + 0x44, DATA).put_u32(POOL + 0x48, BITS);
+        g.put_u32(BITS, 0b1111);
+        let at = |i: u32| DATA + i * LOCATION;
+        // Slots 0 -> 2 -> 1 chained by `+4`; slot 3 is another effect's.
+        for (i, salt, next) in [(0, 0x8001u16, 0x8003_0002u32), (2, 0x8003, 0x8002_0001), (1, 0x8002, NONE), (3, 0x8004, NONE)] {
+            g.put_u16(at(i), salt).put_u32(at(i) + 4, next);
+        }
+        free_locations(&mut g, 0x8001_0000).unwrap();
+        assert_eq!((g.u16(at(0)), g.u16(at(1)), g.u16(at(2)), g.u16(at(3))), (Ok(0), Ok(0), Ok(0), Ok(0x8004)));
+        assert_eq!(g.u32(BITS), Ok(0b1000));
+        assert_eq!((g.u32(POOL + 0x3c), g.u32(POOL + 0x38)), (Ok(1), Ok(4)));
+    }
+
+    #[test]
+    fn the_end_stops_each_system_of_the_chain_and_no_other() {
+        let mut g = FakeGuest::new();
+        g.put_u32(SYSTEMS, SYSTEM_ARRAY).put_u32(SYSTEM_ARRAY + 0x44, SYSTEM_DATA);
+        let at = |i: u32| SYSTEM_DATA + i * SYSTEM;
+        // Systems 2 -> 0 chained by `+3c`; system 1 is outside the chain.
+        g.put_u16(at(2) + 0xc, 0x0103).put_u32(at(2) + 0x3c, 0x8000_0000);
+        g.put_u16(at(0) + 0xc, 0x0001).put_u32(at(0) + 0x3c, NONE);
+        g.put_u16(at(1) + 0xc, 0x0003);
+        stop_systems(&mut g, 0x8000_0002).unwrap();
+        assert_eq!((g.u16(at(2) + 0xc), g.u16(at(0) + 0xc), g.u16(at(1) + 0xc)), (Ok(0x0102), Ok(0), Ok(3)));
     }
 
     #[test]

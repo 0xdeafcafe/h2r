@@ -56,9 +56,8 @@ fn seen(c: &GuestCall) -> Seen {
 }
 
 /// Callees answer from the registers they read.
-fn answer(c: &GuestCall) -> Regs {
-    let eax = if c.target == RETIRE { 1 } else { 0 };
-    Regs { eax, ..Default::default() }
+fn answer(_: &GuestCall) -> Regs {
+    Regs::default()
 }
 
 struct Lend(Mutex<Option<World>>);
@@ -116,39 +115,60 @@ fn delete_entry_calls(g: FakeGuest) -> Vec<Seen> {
     run.calls.iter().filter(|c| c.target != FREE && c.target != SALT_CHECK).map(seen).collect()
 }
 
-/// The typed cull entry on `g`: its callouts, its answer and the flags the
-/// guest's effect holds after.
+/// The typed cull entry on `g`: its callouts (less the free and the salt
+/// check, as [`delete_entry_calls`] leaves them out), its answer and the
+/// flags the guest's effect holds after.
 fn culled_entry_calls(g: FakeGuest) -> (Vec<Seen>, u32, u16) {
     let f = |cx: Cx| -> EntryFuture { Box::pin(culled_entry(cx)) };
     let regs = Regs { esp: STACK, ebx: HANDLE, ..Default::default() };
     let run = entry::testing::run(&f, g, regs, |c, _| answer(c));
     let ret = run.result.expect("the entry returns");
     let flags = run.guest.u16(DATA + 2).unwrap();
-    (run.calls.iter().map(seen).collect(), ret.eax, flags)
+    (run.calls.iter().filter(|c| c.target != FREE && c.target != SALT_CHECK).map(seen).collect(), ret.eax, flags)
 }
 
-/// A retiring effect: both hosts make the delete's four callouts, with the
-/// same registers.
+/// A retiring effect: both hosts make the delete's two callouts, with the
+/// same registers (the unlink is Rust's).
 #[test]
 fn the_row_and_the_entry_delete_with_the_same_callouts() {
     let g = || image(sim_effects::table::flag::SEEN | sim_effects::table::flag::RETIRES, 0xffff, 0, NONE);
     let (calls, flags) = row(g());
     assert_eq!(flags, None, "the row freed the effect");
     let entry = delete_entry_calls(g());
-    assert_eq!(entry.len(), 3);
+    assert_eq!(entry.len(), 2);
     assert_eq!(calls, entry);
 }
 
-/// A culled effect: both hosts make the cull's one callout (the retire; the
-/// cluster and seen tests are Rust leaves) with the same registers, skip the effect and leave its flags set seen.
+/// A culled effect with no event systems (`+fc` of -1): both hosts retire it
+/// in Rust, which deletes it with the delete's callouts (the cluster, seen and
+/// end tests are Rust leaves), with the same registers, and skip the effect.
 #[test]
-fn the_row_and_the_entry_cull_with_the_same_callouts() {
-    let g = || image(0, 3, 4, 0);
+fn the_row_and_the_entry_cull_and_retire_with_the_same_callouts() {
+    let g = || image(0, 3, 4, NONE);
+    let (calls, flags) = row(g());
+    let (entry, skipped, _) = culled_entry_calls(g());
+    assert_eq!(skipped, 1);
+    assert_eq!(entry.len(), 2);
+    assert_eq!(calls, entry);
+    assert_eq!(flags, None, "the row freed the effect");
+}
+
+/// A culled effect with event systems left: the end stops it and marks it
+/// retiring on both hosts; neither deletes it, so the row goes on to the
+/// update, and the cull does not skip it.
+#[test]
+fn a_culled_effect_with_systems_is_stopped_not_deleted() {
+    let g = || {
+        let mut g = image(0, 3, 4, 0x8000_0000);
+        g.put_u32(DATA + 0x100, NONE);
+        g
+    };
     let (calls, flags) = row(g());
     let (entry, skipped, entry_flags) = culled_entry_calls(g());
-    assert_eq!(skipped, 1);
-    assert_eq!(entry.len(), 1);
-    assert_eq!(calls, entry);
+    assert_eq!(skipped, 0);
+    assert!(entry.is_empty());
+    assert_eq!(calls.len(), 1, "only the update");
     assert_eq!(flags, Some(entry_flags));
-    assert_eq!(entry_flags & sim_effects::table::flag::SEEN, sim_effects::table::flag::SEEN);
+    let marks = sim_effects::table::flag::SEEN | sim_effects::table::flag::STOPPED | sim_effects::table::flag::RETIRES;
+    assert_eq!(entry_flags & marks, marks);
 }

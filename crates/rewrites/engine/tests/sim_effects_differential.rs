@@ -1196,3 +1196,271 @@ fn event_leaves_match_lifted() {
         same_memory(&a, &b, "beams", case);
     }
 }
+
+// ---------------------------------------------------------------------------
+// The effect end `0x177610`, the unlink `0x1773a0` and the change colour
+// `0x0bad50`, typed (`sim_effects::bodies::{retire, unlink}` over a host
+// that reads the interpreter's memory, and `sim_effects::tree::change_colour`
+// over an objects store holding the same body), each against the lifted
+// function from the same seeded world. The end's cases never reach the
+// delete (an event system list head that is not -1), whose callees are the
+// delete's own; its salt check `0x177590` runs on an effect with no object.
+// ---------------------------------------------------------------------------
+
+use sim_effects::bodies::{self, DeleteHost, RetireHost};
+
+const ATTACHMENTS_PTR: u32 = 0x004e_d28c;
+const LOCATIONS_PTR: u32 = 0x004e_a938;
+const OBJECTS_PTR: u32 = 0x004e_0300;
+const ATT_HEADER: u32 = 0x0065_8000;
+const ATT_DATA: u32 = 0x0065_9000;
+const OBJ_HEADER: u32 = 0x0065_a000;
+const OBJ_DATA: u32 = 0x0065_b000;
+const OBJ_DATUM: u32 = 0x0065_c000;
+const LOC_HEADER: u32 = 0x0065_d000;
+const LOC_DATA: u32 = 0x0065_e000;
+const LOC_BITS: u32 = 0x0065_f000;
+const OUT: u32 = 0x0066_0000;
+const END_CASES: u32 = 128;
+
+fn rd8(m: &FlatMemory, a: u32) -> u8 {
+    m.bytes[a as usize]
+}
+
+fn rd16(m: &FlatMemory, a: u32) -> u16 {
+    u16::from_le_bytes(m.bytes[a as usize..a as usize + 2].try_into().unwrap())
+}
+
+fn rd32(m: &FlatMemory, a: u32) -> u32 {
+    u32::from_le_bytes(m.bytes[a as usize..a as usize + 4].try_into().unwrap())
+}
+
+fn block_on<T>(f: impl std::future::Future<Output = T>) -> T {
+    let mut f = std::pin::pin!(f);
+    let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+    match f.as_mut().poll(&mut cx) {
+        std::task::Poll::Ready(v) => v,
+        std::task::Poll::Pending => panic!("the test host never answers"),
+    }
+}
+
+/// The kernels' host over the interpreter's memory: the effects are the
+/// fixture's pool.
+struct Mem<'a>(&'a mut FlatMemory);
+
+impl Mem<'_> {
+    fn datum(&self, index: u32) -> u32 {
+        EV_DATA + index * 0x190
+    }
+}
+
+impl DeleteHost for Mem<'_> {
+    fn count(&self) -> i32 {
+        rd32(self.0, EV_HEADER + 0x38) as i32
+    }
+    fn salt(&self, index: u32) -> u16 {
+        rd16(self.0, self.datum(index))
+    }
+    fn attachment(&self, index: u32) -> u32 {
+        rd32(self.0, self.datum(index) + 8)
+    }
+    fn detach(&mut self, index: u32, attachment: u32) {
+        let records = rd32(self.0, rd32(self.0, ATTACHMENTS_PTR) + 0x44);
+        let at = records + (attachment & 0xffff) * 24 + 4;
+        let byte = rd8(self.0, at);
+        put8(self.0, at, byte | 2);
+        let datum = self.datum(index);
+        word(self.0, datum + 8, NONE);
+    }
+    async fn salt_check(&mut self, _: u32, _: u16) {
+        // The fixtures' effects have no object: `177590` does nothing.
+    }
+    async fn release(&mut self, _: u32) {
+        unreachable!("the fixtures never reach the delete");
+    }
+    fn location_count(&self, _: u32) -> i32 {
+        rd32(self.0, EV_DEF + 0xc) as i32
+    }
+    fn location(&self, index: u32, slot: i32) -> u32 {
+        rd32(self.0, self.datum(index) + 0x7c + 4 * slot as u32)
+    }
+    fn free_locations(&mut self, head: u32) {
+        sim_effects::event::free_locations(&mut View(&mut *self.0), head).expect("the locations read");
+    }
+    fn clear_location(&mut self, index: u32, slot: i32) {
+        let at = self.datum(index) + 0x7c + 4 * slot as u32;
+        word(self.0, at, NONE);
+    }
+    async fn clear(&mut self, _: u32) {
+        unreachable!("the fixtures never reach the delete");
+    }
+    async fn free(&mut self, _: u32) -> u32 {
+        unreachable!("the fixtures never reach the delete");
+    }
+}
+
+impl RetireHost for Mem<'_> {
+    fn lifetime(&self, index: u32) -> u32 {
+        rd32(self.0, self.datum(index) + 0xfc)
+    }
+    fn systems(&self, index: u32) -> u32 {
+        rd32(self.0, self.datum(index) + 0x100)
+    }
+    fn stop_systems(&mut self, first: u32) {
+        sim_effects::event::stop_systems(&mut View(&mut *self.0), first).expect("the systems read");
+    }
+    fn mark_stopped(&mut self, index: u32) {
+        let at = self.datum(index) + 2;
+        let byte = rd8(self.0, at);
+        put8(self.0, at, byte | 0x44);
+    }
+}
+
+/// The handle the case names: the live effect's, or one the checks refuse
+/// (stale salt, none, an index past the count).
+fn end_handle(case: u32) -> u32 {
+    match case % 13 {
+        12 => NONE,
+        11 => EV_HANDLE ^ 0xffff_0000,
+        10 => 0x8001_0009,
+        _ => EV_HANDLE,
+    }
+}
+
+#[test]
+fn effect_end_matches_lifted() {
+    let Some(image) = lifted::image::Image::get() else { return };
+    let mut code = image.original();
+    code.prime(points::EFFECT_RETIRE.base);
+    let mut rng = lifted::image::Rng(0x5eed_0017_7610);
+    for case in 0..END_CASES {
+        let mut base = image.ram.clone();
+        base.bytes.truncate(RAM);
+        event_world(&mut base, &mut rng, case);
+        // No object, an attachment a third of the time, event systems left,
+        // and a second list of three or none.
+        word(&mut base, EV_EFFECT + 0x48, NONE);
+        word(&mut base, EV_EFFECT + 8, if case % 3 == 0 { 0x8000_0003 } else { NONE });
+        word(&mut base, ATTACHMENTS_PTR, ATT_HEADER);
+        word(&mut base, ATT_HEADER + 0x44, ATT_DATA);
+        put8(&mut base, ATT_DATA + 3 * 24 + 4, rng.u32() as u8);
+        word(&mut base, EV_EFFECT + 0xfc, 0x8000_0000);
+        word(&mut base, EV_EFFECT + 0x100, if case % 2 == 0 { 0x8000_0000 } else { NONE });
+        for s in 0..3u32 {
+            let at = EV_SYSTEM_DATA + s * 0x54;
+            word(&mut base, at + 0x3c, if s < 2 { 0x8000_0000 | (s + 1) } else { NONE });
+            put16(&mut base, at + 0xc, rng.u32() as u16);
+        }
+        let junk = [rng.u32(), rng.u32(), rng.u32(), rng.u32()];
+        let handle = end_handle(case);
+
+        // 177610 (effect: eax) -> al, plain ret.
+        let (mut a, mut b) = (base.clone(), base.clone());
+        word(&mut a, STACK, EXIT);
+        let mut cpu = event_cpu(points::EFFECT_RETIRE.base, [handle, junk[0], junk[1], junk[2], STACK, junk[3], 0x5151, 0xe37]);
+        run_lifted(&mut code, &mut cpu, &mut a, "effect end", case);
+        let got = block_on(bodies::retire(&mut Mem(&mut b), handle));
+        assert_eq!(u32::from(got), cpu.gpr[0] & 0xff, "effect end case {case}: al");
+        assert_eq!(cpu.gpr[4], STACK + 4, "effect end case {case}: ret");
+        word(&mut b, STACK, EXIT);
+        same_memory(&a, &b, "effect end", case);
+    }
+}
+
+#[test]
+fn effect_unlink_matches_lifted() {
+    let Some(image) = lifted::image::Image::get() else { return };
+    let mut code = image.original();
+    code.prime(0x0017_73a0);
+    let mut rng = lifted::image::Rng(0x5eed_0017_73a0);
+    for case in 0..END_CASES {
+        let mut base = image.ram.clone();
+        base.bytes.truncate(RAM);
+        event_world(&mut base, &mut rng, case);
+        // The locations' pool: six live locations, chains 0-1-2 and 3-4, and
+        // a lone 5.
+        word(&mut base, LOCATIONS_PTR, LOC_HEADER);
+        word(&mut base, LOC_HEADER + 0x20, 8);
+        word(&mut base, LOC_HEADER + 0x24, 0x3c);
+        word(&mut base, LOC_HEADER + 0x34, 6);
+        word(&mut base, LOC_HEADER + 0x38, 6);
+        word(&mut base, LOC_HEADER + 0x3c, 6);
+        word(&mut base, LOC_HEADER + 0x40, 0x8007);
+        word(&mut base, LOC_HEADER + 0x44, LOC_DATA);
+        word(&mut base, LOC_HEADER + 0x48, LOC_BITS);
+        word(&mut base, LOC_BITS, 0b11_1111);
+        let links = [0x8002_0001u32, 0x8003_0002, NONE, 0x8005_0004, NONE, NONE];
+        for (i, next) in links.into_iter().enumerate() {
+            let at = LOC_DATA + i as u32 * 0x3c;
+            put16(&mut base, at, 0x8001 + i as u16);
+            word(&mut base, at + 4, next);
+        }
+        let chains = [0x8001_0000u32, 0x8004_0003, 0x8006_0005];
+        for slot in 0..5u32 {
+            let head = if slot < 3 && rng.below(3) != 0 { chains[slot as usize] } else { NONE };
+            word(&mut base, EV_EFFECT + 0x7c + 4 * slot, head);
+        }
+        // A count of chains from -1 to 5.
+        word(&mut base, EV_DEF + 0xc, rng.below(7).wrapping_sub(1));
+        let junk = [rng.u32(), rng.u32(), rng.u32(), rng.u32()];
+        let handle = end_handle(case);
+
+        // 1773a0 (effect: eax), plain ret.
+        let (mut a, mut b) = (base.clone(), base.clone());
+        word(&mut a, STACK, EXIT);
+        let mut cpu = event_cpu(0x0017_73a0, [handle, junk[0], junk[1], junk[2], STACK, junk[3], 0x5151, 0xe37]);
+        run_lifted(&mut code, &mut cpu, &mut a, "effect unlink", case);
+        bodies::unlink(&mut Mem(&mut b), handle);
+        assert_eq!(cpu.gpr[4], STACK + 4, "effect unlink case {case}: ret");
+        word(&mut b, STACK, EXIT);
+        same_memory(&a, &b, "effect unlink", case);
+    }
+}
+
+#[test]
+fn change_colour_matches_lifted() {
+    let Some(image) = lifted::image::Image::get() else { return };
+    let mut code = image.original();
+    code.prime(0x000b_ad50);
+    let mut rng = lifted::image::Rng(0x5eed_000b_ad50);
+    for case in 0..END_CASES {
+        let mut base = image.ram.clone();
+        base.bytes.truncate(RAM);
+        // One object, slot 0: its datum holds a table of `n` colours' two
+        // halves at body +0x200 (a size that is not a whole number of
+        // pairs rounds down).
+        let n = rng.below(5);
+        let size = n * 24 + [0, 5, 23][rng.below(3) as usize];
+        word(&mut base, OBJECTS_PTR, OBJ_HEADER);
+        word(&mut base, OBJ_HEADER + 0x44, OBJ_DATA);
+        word(&mut base, OBJ_DATA + 8, OBJ_DATUM);
+        put16(&mut base, OBJ_DATUM + 0x124, size as u16);
+        put16(&mut base, OBJ_DATUM + 0x126, 0x200);
+        let mut record = sim_objects::ObjectRecord::with_core(guest_layout::object::header::ACTIVE, 1, 0x400);
+        record.set_body_u16(0x124, size as u16);
+        record.set_body_u16(0x126, 0x200);
+        for i in 0..(2 * n * 3) {
+            let value = rng.u32();
+            word(&mut base, OBJ_DATUM + 0x200 + 4 * i, value);
+            record.set_body_u32(0x200 + 4 * i as usize, value);
+        }
+        let mut objects = sim_objects::ObjectTable::default();
+        let handle = objects.alloc(record).expect("one object");
+        // The salt is not compared on either side.
+        let object = handle.raw() ^ (rng.u32() & 0xffff_0000);
+        let function = rng.below(n + 3) as i32 - 1;
+        let junk = [rng.u32(), rng.u32(), rng.u32()];
+        for i in 0..3 {
+            word(&mut base, OUT + 4 * i, junk[i as usize]);
+        }
+
+        // bad50 (eax: object, edi: function, esi: out), plain ret.
+        let mut a = base.clone();
+        word(&mut a, STACK, EXIT);
+        let mut cpu = event_cpu(0x000b_ad50, [object, junk[0], junk[1], junk[2], STACK, 0x2222, OUT, function as u32]);
+        run_lifted(&mut code, &mut cpu, &mut a, "change colour", case);
+        let want = [rd32(&a, OUT), rd32(&a, OUT + 4), rd32(&a, OUT + 8)];
+        let got = sim_effects::tree::change_colour(&objects, object, function).unwrap_or(junk);
+        assert_eq!(got, want, "change colour case {case}: n {n} size {size} function {function}");
+    }
+}
