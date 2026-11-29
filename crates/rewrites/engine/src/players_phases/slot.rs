@@ -23,6 +23,7 @@
 //! are Rust in [`crate::animation_manager`] ([`Manager`], [`Channel`]); what
 //! they still call in the guest is in [`crate::animation_manager::GUEST_CALLS`].
 
+use sim_players::seats::first_person::block::{flag, slot_flag};
 use sim_players::seats::first_person::weapon_model_index;
 use guest_layout::entry::{EntryError, GuestCall};
 use guest_layout::memory::{GuestMemory, MemFault};
@@ -165,17 +166,19 @@ async fn build(cx: &impl Host, below: u32, user: u32, slot: u32) -> Result<(), E
         cx.write(|m| clear(m, user, slot, 0))?;
     }
     set_state(cx, below, user, slot, NONE).await?;
-    cx.write(|m| -> Result<(), MemFault> {
-        m.set_u32(ub, m.u32(ub)? & !2)?;
-        let one = m.u32(ONE)?;
-        for i in 0..13u32 {
-            let v = if [0, 1, 5, 9].contains(&i) { one } else { 0 };
-            m.set_u32(ub.wrapping_add(0x2098 + 4 * i), v)?;
-        }
-        m.set_u32(ub, m.u32(ub)? & !4)?;
-        m.set_u32(s.wrapping_add(0x304), 0)?;
-        m.set_u32(s, m.u32(s)? & !6)
-    })?;
+    // The block's blend and node bits off, the matrix to identity, the
+    // slot's `+0x304` zero and its transform and node bits off.
+    let one = r32(ONE)?;
+    let mut block = cx.block(user)?;
+    block.set(flag::BLEND, false);
+    block.set_identity(one);
+    block.set(flag::NODE, false);
+    {
+        let mut slot = block.slot_mut(slot as usize);
+        slot.set_nodes_after(0);
+        slot.clear_flags(slot_flag::TRANSFORM | slot_flag::NODE);
+    }
+    cx.put_block(user, &block)?;
     // Step 2.
     let unit = r32(ub.wrapping_add(4))?;
     if unit == NONE {
