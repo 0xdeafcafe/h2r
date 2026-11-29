@@ -1,6 +1,7 @@
 //! Build the views consumed by the native frame graph.
 
 mod alternate;
+mod effects;
 mod game;
 mod hud;
 mod late;
@@ -19,6 +20,12 @@ use runtime::{CpuAbi, ExecCtx, GuestFault, TransferAbi};
 /// The HUD's steps for `render.scene` (`hud_<step>`).
 pub fn hud_counters() -> Vec<(String, u64)> {
     hud::counters()
+}
+
+/// The main view's effects update for `render.scene`
+/// (`scene_effect_*`).
+pub fn effect_counters() -> Vec<(String, u64)> {
+    effects::counters()
 }
 
 /// `render_views`' frame counter (`0x004ba034`, incremented at its
@@ -67,6 +74,10 @@ async fn draw_record(
             // original runs inside the scene after the reset (0x3fdf0).
             crate::native_first_person::frame_prepare(cx).await?;
             let visible = cx.write(|m| game::gather_view(m, key, camera))?;
+            // The visibility pass's effects (0x40f18), after the clusters
+            // are marked: each system's per-view update makes the frame's
+            // particle walk.
+            effects::update(cx).await?;
             game::sample_lighting(rt, cpu, &visible.objects, stack);
             cx.write(|m| game::draw_view(m, key, camera, fpu, stack, &visible))?;
             alternate::player(cx, addr, fpu, rows).await?;
@@ -146,6 +157,8 @@ fn game_views(cpu: &mut CpuAbi, ctx: &mut ExecCtx, at: u32) -> Result<TransferAb
 }
 
 pub const GUEST_CALLS: &[u32] = &[upkeep::CACHE_RELEASE];
+/// The main view's effects update's calls.
+pub const EFFECT_CALLS: &[u32] = engine::render::light_gather::first_person_effects::GUEST_CALLS;
 
 /// Places the four entries, each replacing its guest body.
 pub fn install(b: &mut Builder) {
@@ -157,6 +170,7 @@ pub fn install(b: &mut Builder) {
         )
         .replaces_guest();
     b.calls_guest_slice(GUEST_CALLS);
+    b.calls_guest_slice(EFFECT_CALLS);
     b.calls_guest_slice(alternate::GUEST_CALLS);
     b.calls_guest_slice(hud::GUEST_CALLS);
     b.calls_guest_slice(hud::MARKER_CALLS);

@@ -882,6 +882,7 @@ pub fn counters() -> Vec<(&'static str, u64)> {
     .chain(native_render::decal_scene::counters())
     .chain(native_render::light_tiles::counters())
     .chain(native_render::shader_cache::counters())
+    .chain(native_render::object_program::pass_memo_counters())
     .chain(crate::native_shadows::chain_counters())
     .collect()
 }

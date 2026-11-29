@@ -109,9 +109,7 @@ Layer 19 takes fog vector 41 and scalar 39 from the view captured at layer begin
   | `lightmap_pervertex*` | `v5`, `v6` (`0x0060`) | `v6`, `v7` (`0x00c0`) | `v7`, `v8` (`0x0180`) | semantic 8 (lighting vector), 14 (vertex colour) |
   | `lightmap_perpixel*` | `v5`, `v6` | `v6`, `v7` | `v7`, `v8` | semantic 8, 9 (lightmap coordinate) |
 
-  The other object programs list semantics 0 to 6 (position, node indices, node weights, coordinate, normal, binormal, tangent), which the section's own streams give. A refusal names each missing register's semantic and says when only a structure-lit record's draw adds them (`object_streams::describe_unsupplied`).
-
-  The lit build gives each such register a stream of the object's own neutral lighting (`object_streams::structure_streams`): the lighting vector and the lightmap coordinate zero, the vertex colour white (the engine's default colour). It adds one stream per distinct structure stream type (`0x30`, `0x1e`/`0x1f`, `0x2e`/`0x2f`), so implementations 0 and 1 compile and a record that picks them (`+0` bits 29..31, a model lit by a lightmap placement) draws. The lightmap coordinate is given only while the objects' lightmap stage is uniform. The BSP bucket's own per-placement lighting vectors and colours are not read, and a register of any other semantic stays refused.
+  The other object programs list semantics 0 to 6 (position, node indices, node weights, coordinate, normal, binormal, tangent), which the section's own streams give. A refusal names each missing register's semantic and says when only a structure-lit record's draw adds them (`object_streams::describe_unsupplied`). Building the structure's lighting and colour streams per record for such records is not done: the bucket data is per placement, not per model.
 
   A section's streams are gathered once per declaration, each register's guest bytes in a 16-byte slot (`object_streams::gather`). The vertex unit converts them with the formats and shader fetch the D3D path's default (GPU) fetch uses (`object_program_gpu::vertex_fetch`, `input_fetch`; `NORMSHORT3` as `snorm16x4` read `(x, y, z, 1)`, and so on).
 

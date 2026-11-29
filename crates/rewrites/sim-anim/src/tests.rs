@@ -6,6 +6,8 @@ use crate::store::ClipStore;
 use sim_core::Epoch;
 use sim_core::det::{self, Fp};
 
+mod direct;
+
 fn b(x: f32) -> u32 {
     x.to_bits()
 }
@@ -92,6 +94,7 @@ fn request<'a>(mode: Mode, streams: [Option<Ops>; 2]) -> Request<'a> {
         data_addr: 0x1000_0000,
         streams,
         mxcsr: 0x1fa0,
+        direct: None,
     }
 }
 

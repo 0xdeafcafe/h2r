@@ -624,6 +624,7 @@ fn sample(
     let (element, view) = view(m, graph, channel.clip)?;
     let call = StreamCall {
         mxcsr: MXCSR,
+        graph,
         frame: channel.frame,
         weight,
         element,

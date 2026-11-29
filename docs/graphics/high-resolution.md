@@ -348,7 +348,16 @@ The filter reads the 6x6 texels around the sample and rebuilds the edge from the
 
 At 2x to 4x the edge position error is 0.19 to 0.39 px against 0.28 to 0.65 px for bilinear and 0.88 to 2.22 px for point, and the area drawn wrong falls to between a quarter and a half of either ([notes](notes/high-resolution-seams-and-text.md)). At 1x and in the reference at every scale the image is byte-identical with the filter on and off (`crates/platform/d3d/tests/glyph_text.rs`).
 
-**The atlas.** The text runs the overlay draws use the disc's font data ([fonts.md](../formats/fonts.md)) instead of the game's cache, rasterised once per glyph into the renderer's own pages at the display's density (`game::hud_overlay::fill_glyphs`, `font::coverage::upsample`). The resample is computed once per glyph on the CPU: the coverage read as a Catmull-Rom surface through the texel centres (a one-texel stem keeps its alpha), the edge put back where it crosses half the local stroke's alpha, with a ramp one output texel wide. A page texel then draws near 1:1 and the runs sample their pages point-wise (`OverlayMaterial::text`), so the text keeps the bitmap font's outline at any density, with no magnification of 480p-sized texels and no per-fragment filter cost.
+**The atlas.** The text runs the overlay draws use the disc's font data ([fonts.md](../formats/fonts.md)) instead of the game's cache, rasterised once per glyph into the renderer's own pages at the display's density (`game::hud_overlay::fill_glyphs`, `font::coverage::upsample`). The resample is computed once per glyph on the CPU: the coverage read as a Catmull-Rom surface through the texel centres (a one-texel stem keeps its alpha on its centre line), the edge put back where it crosses `font::coverage::EDGE` of the local stroke's alpha, with a ramp one output texel wide. A page texel then draws near 1:1 and the runs sample their pages linearly (`OverlayMaterial::text`: a 3.5x window reads a 4x page), so the text keeps the bitmap font's outline at any density, with no magnification of 480p-sized texels and no per-fragment filter cost.
+
+| Edge at | A two-texel stem is drawn | Reads as |
+|---|---|---|
+| half the stroke's alpha | 2.0 texels wide, every lit texel a full block | a weight heavier than the game's, the black shadow copy as heavy again beside it |
+| `EDGE`, 0.73 = `0.5^(1 / 2.2)`: half the stroke's brightness | 1.6 texels wide | the 480p frame on a display |
+
+A 480p frame reaches the eye spread and blended in gamma space, where a light texel at alpha `a` on a dark ground gives `a^2.2` of its light, so the stroke the game shows is narrower than its lit texels. The edge sits 0.19 of a texel inside a hard texel boundary and further inside a soft one. Outside a glyph's bitmap there is nothing, so a stroke on the bitmap's edge gets the same edge.
+
+At 1x the pages hold the font's own texels. Tests: `font::coverage` (`an_edge_sits_a_fifth_of_a_texel_inside_its_boundary`, `a_stem_is_drawn_at_its_displayed_weight`, `a_stroke_on_the_bitmaps_edge_is_drawn_like_one_inside`), `the_filler_resamples_glyphs_to_the_atlas_scale` (`game::hud_overlay`).
 
 The scale is the canvas's uniform fit rounded up to whole texels (`hud_overlay::atlas_for`), capped at 8 where a page would stop holding a screen's glyphs. A window of another size rasterises the pages again on its next text run, and the residency drops the old ones with the assets' generation.
 
