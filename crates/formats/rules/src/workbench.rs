@@ -1116,6 +1116,7 @@ impl Runner {
     pub fn tick(&mut self, tick: u32, start: bool, inputs: &[Input]) -> bool {
         let vm = &mut self.vm;
         let g = &mut self.game;
+        let calls_before = g.calls.len();
         let stepped = scenario::step(vm, g, tick, start, inputs);
         let mut ran = Vec::new();
         let (last, events) = stepped
