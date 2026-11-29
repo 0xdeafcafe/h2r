@@ -2569,6 +2569,17 @@ pub fn uniform(image: &Image) -> bool {
 
 /// `streams` with a zeroed stream of type [`LIGHTMAP_STREAM`] after them
 /// (where the draw adds the lightmap coordinates), its bytes in `zeros`.
+/// `why` with the registers the declaration leaves out named by semantic
+/// (`object_streams::describe_unsupplied`) when it is a refused vertex
+/// input; any other refusal as it is.
+fn name_unsupplied(why: String, semantics: &[u16], supplied: u16) -> String {
+    if !why.contains("registers we do not supply") {
+        return why;
+    }
+    let named = crate::object_streams::describe_unsupplied(semantics, supplied);
+    if named.is_empty() { why } else { format!("{why}: {named}") }
+}
+
 fn with_lightmap_stream<'a>(
     elements: &mut Vec<Vec<crate::object_streams::StreamElement>>,
     data: &mut Vec<Option<StreamData<'a>>>,
@@ -2879,7 +2890,7 @@ pub fn lit_model(
                     let (microcode, semantics) = vertex(vs, s.geometry, s.influences).map_err(|e| format!("section {}: {e}", s.index))?;
                     let decl = declaration(&semantics, &streams);
                     let compiled = object_pass(pass.pass, imp, &lit.properties, &microcode, registers(&decl), input_fetch(&decl), engine.lightmap.is_some())
-                        .map_err(|e| format!("section {} implementation {n}: {e}", s.index))?;
+                        .map_err(|e| format!("section {} implementation {n}: {}", s.index, name_unsupplied(e, &semantics, registers(&decl))))?;
                     let key = (s.index, decl);
                     let buffer = match buffers.get(&key) {
                         Some(&b) => b,
@@ -3176,7 +3187,7 @@ fn compile_layer_sections(
         }
         let full = declaration(&semantics, &all);
         let mut compiled = object_layer_pass(pass, imp, properties, &microcode, registers(&full), input_fetch(&full))
-            .map_err(|e| format!("section {}: {e}", s.index))?;
+            .map_err(|e| format!("section {}: {}", s.index, name_unsupplied(e, &semantics, registers(&full))))?;
         if compiled.inherits_c18 && !matches!(layer, 1 | crate::layer_pass::BLOOM_LAYER) {
             return Err(format!("section {}: layer {layer} does not capture inherited c[18]", s.index));
         }
@@ -3282,6 +3293,22 @@ mod tests {
             assert_eq!(kind(why), Some(format!("object_plan_not_compiled_{expected}")).as_deref(), "{why}");
         }
         assert_eq!(LayerPlanRefusal::Shader.detail(), None);
+    }
+
+    /// A refused input names the registers the section's declaration
+    /// leaves out by semantic, and still counts as `input`.
+    #[test]
+    fn a_refused_input_names_its_semantics() {
+        // `lightmap_pervertex`, skinned: v7 and v8 the structure's streams.
+        let semantics = [0, 1, 2, 3, 4, 5, 6, 8, 14];
+        let why = name_unsupplied("vertex program reads registers we do not supply (0x0180)".into(), &semantics, 0x7f);
+        assert_eq!(
+            why,
+            "vertex program reads registers we do not supply (0x0180): v7 lighting vector, v8 vertex colour: only a structure-lit record's draw adds these"
+        );
+        assert_eq!(LayerPlanRefusal::NotCompiled(why).detail(), Some("object_plan_not_compiled_input"));
+        let other = "vertex program reads c[29], which the object pass does not set".to_string();
+        assert_eq!(name_unsupplied(other.clone(), &semantics, 0x7f), other);
     }
 
     #[test]
