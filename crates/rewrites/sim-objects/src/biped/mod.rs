@@ -108,8 +108,6 @@ pub trait BipedHost {
     async fn timer_notice(&mut self, object: u32, names: [u32; 4]);
     /// `bfa40`: `eax` the object, stack: 0.
     async fn timer_unwake(&mut self, object: u32);
-    /// `1faf30`: `eax` a block of the body.
-    async fn timer_state_two(&mut self, block: u32);
     /// `ba1d0`: `eax` the object, `ecx` a three-word out frame, stack: 0;
     /// the frame.
     async fn root_velocity(&mut self, object: u32) -> [u32; 3];
@@ -326,9 +324,6 @@ pub(crate) mod fake {
         }
         async fn timer_unwake(&mut self, object: u32) {
             self.log.push(format!("timer_unwake({object:#x})"));
-        }
-        async fn timer_state_two(&mut self, block: u32) {
-            self.log.push(format!("timer_state_two({block:#x})"));
         }
         async fn root_velocity(&mut self, object: u32) -> [u32; 3] {
             self.log.push(format!("root_velocity({object:#x})"));

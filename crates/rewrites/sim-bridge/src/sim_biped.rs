@@ -29,7 +29,6 @@
 //! | `e5930` | `eax` object | |
 //! | `10f430` | `eax` 2, stack: object, four names, 0, 0 | |
 //! | `bfa40` | `eax` object, stack: 0 | |
-//! | `1faf30` | `eax` block | |
 //! | `ba1d0` | `eax` object, `ecx` `&frame`, stack: 0 | the frame |
 //! | `e4d90` | `edx` 2, stack: object, kind, float | |
 //! | the marker transforms | `eax` body, `ebx` `&buffer`, `cl` 0, `esi` matrices, stack: object, name, 1 | `ax`; the buffer |
@@ -108,7 +107,6 @@ const REQUEST: u32 = 0x000e_6900;
 const TIMER_BEGIN: u32 = 0x000e_5930;
 const TIMER_NOTICE: u32 = 0x0010_f430;
 const TIMER_UNWAKE: u32 = 0x000b_fa40;
-const TIMER_STATE_TWO: u32 = 0x001f_af30;
 const FALL_IMPACT: u32 = 0x000e_4d90;
 const LOOK_BASIS: u32 = 0x000d_e080;
 const CROUCH_RATE: u32 = 0x0025_aad0;
@@ -333,9 +331,6 @@ impl BipedHost for BipedCalls {
     }
     async fn timer_unwake(&mut self, object: u32) {
         self.go("biped timer bfa40", GuestCall::new(TIMER_UNWAKE).eax(object).args([0])).await;
-    }
-    async fn timer_state_two(&mut self, block: u32) {
-        self.go("biped timer 1faf30", GuestCall::new(TIMER_STATE_TWO).eax(block)).await;
     }
     async fn root_velocity(&mut self, object: u32) -> [u32; 3] {
         let s = self.scratch(12);
@@ -615,7 +610,6 @@ const CALLS: &[u32] = &[
     TIMER_BEGIN,
     TIMER_NOTICE,
     TIMER_UNWAKE,
-    TIMER_STATE_TWO,
     FALL_IMPACT,
     points::OBJECT_ROOT_VELOCITY.base,
     LOOK_BASIS,

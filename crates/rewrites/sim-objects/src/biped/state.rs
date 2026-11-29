@@ -1,13 +1,13 @@
 //! The biped update's state systems (docs/engine/sim-world-design.md, slice
 //! K3), each over a biped's record: the timer update `e2d80`, the action
 //! request `e68c0`, the fall update `e45e0` and the animation state update
-//! `e4c50`.
+//! `e4c50`; the timer's state-two block `1faf30` is [`timer_block`].
 
 use super::{BipedHost, NONE, core, part, set_core, set_part};
 use crate::anim_channels::{Channel, block};
 use crate::kinds::biped::tail;
 use crate::{BipedPart, ObjectCore};
-use guest_layout::points;
+use guest_layout::{Off, points};
 
 /// `.rdata` constants: f32 at `45dc68` (a time in seconds), `45dbc0`,
 /// `45dc6c`, `44ac38`.
@@ -46,6 +46,22 @@ pub async fn action<H: BipedHost>(host: &mut H, object: u32, action: u32) {
     host.request_action(object, [action, 0, 0, 0, 0, 0, 0, 0]).await;
 }
 
+/// The image's float `[43ff08]`: ticks to timer.
+pub const TIMER_SCALE: u32 = 0x0043_ff08;
+/// The pointer `[4687a4]` to the vector the timer block keeps.
+pub const TIMER_VECTOR: u32 = 0x0046_87a4;
+
+/// `1faf30 (block: eax)`: the four words it leaves at the block. The first
+/// is the clock's tick rate (`ticks`, a signed word) as an `f32` times
+/// `scale`, stored by `fistp` (round to nearest even; a NaN or a value out
+/// of 32 bits is the indefinite `0x80000000`); the others are the three words
+/// of the vector.
+pub fn timer_block(ticks: i16, scale: f32, vector: [u32; 3]) -> [u32; 4] {
+    let r = (f32::from(ticks) * scale).round_ties_even();
+    let first = if r.is_nan() || r >= 2_147_483_648.0 || r < -2_147_483_648.0 { 0x8000_0000 } else { r as i32 as u32 };
+    [first, vector[0], vector[1], vector[2]]
+}
+
 /// `e2d80 (object: stack 0) -> al`; `ret 4`. With the counter `timer_counter`
 /// exactly 1, state 3, definition `+1f0` bit 10 and the core's damage flags
 /// bit 2 clear: `e5930`, then `10f430` (`eax` 2, the object and six words,
@@ -77,8 +93,15 @@ pub async fn timer_update<H: BipedHost>(host: &mut H, object: u32) -> bool {
             }
         }
         if part(host, object, BipedPart::STATE) == 2 {
-            let block = host.body_addr(object).wrapping_add(tail::TIMER_BLOCK);
-            host.timer_state_two(block).await;
+            // `1faf30` over the body's timer block (`+3ec`).
+            let ticks = host.read16(host.read32(points::GAME_TIME.base).wrapping_add(2)) as i16;
+            let scale = f32::from_bits(host.read32(TIMER_SCALE));
+            let source = host.read32(TIMER_VECTOR);
+            let vector = [0, 4, 8].map(|o| host.read32(source.wrapping_add(o)));
+            let words = timer_block(ticks, scale, vector);
+            for (i, word) in words.into_iter().enumerate() {
+                set_core(host, object, Off::<u32>::new(tail::TIMER_BLOCK + 4 * i as u32), word);
+            }
         }
     }
     let counter = part(host, object, BipedPart::TIMER_COUNTER);

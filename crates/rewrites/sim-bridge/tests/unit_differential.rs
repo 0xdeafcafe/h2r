@@ -795,6 +795,9 @@ mod biped {
             put(mem, guest_layout::points::GAME_TIME.base, TIME);
             let ticks = [0.033_333_335f32, 0.0, 1.0, 10.0, f32::NAN, 0.5];
             put(mem, TIME + 4, ticks[r.below(ticks.len() as u32) as usize].to_bits());
+            // `1faf30` reads the clock's tick rate (a signed word) and the
+            // scale the image holds; the vector `[4687a4]` names is `world`'s.
+            put8(mem, TIME + 2, &(r.pick(&[30u32, 60, 0, 0xffff, 0x8000, 0x7fff]) as u16).to_le_bytes());
         }
 
         fn quiet(_: usize, _: &Raw, _: &mut dyn Ram) -> u32 {
@@ -824,11 +827,12 @@ mod biped {
         fn the_timer_update_matches_lifted() {
             let Some(ram) = image_ram() else { return };
             let f = |cx: entry::Cx| -> EntryFuture { Box::pin(typed::timer_update(cx)) };
-            let callees = [callee(0xe5930, 0, &[EAX]), callee(0x10f430, 7, &[EAX]), callee(0xbfa40, 1, &[EAX]), callee(0x1faf30, 0, &[EAX])];
+            let callees = [callee(0xe5930, 0, &[EAX]), callee(0x10f430, 7, &[EAX]), callee(0xbfa40, 1, &[EAX])];
             for seed in 1..=400u64 {
                 let mut r = Rng(seed * 0x9e37_79b9 + 1);
                 let mut mem = ram.clone();
                 world(&mut mem, &mut r);
+                time(&mut mem, &mut r);
                 for d in 0..4u32 {
                     put(&mut mem, DEFS + d * 0x400 + 0x1f0, r.next());
                 }
@@ -1055,7 +1059,6 @@ mod biped {
                 c(0xe5930, 0, &[EAX], &[], &[]),
                 c(0x10f430, 7, &[EAX], &[], &[]),
                 c(0xbfa40, 1, &[EAX], &[], &[]),
-                c(0x1faf30, 0, &[EAX], &[], &[]),
                 // The action request, the fall update and the animation state.
                 c(0xe6900, 0, &[EAX], &[], &[(Src::Reg(EDI), 8)]),
                 c(0xba1d0, 1, &[EAX], &[], &[]),
