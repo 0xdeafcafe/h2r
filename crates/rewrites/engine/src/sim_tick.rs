@@ -72,7 +72,8 @@ pub const SYSTEMS: &[System] = &[
     // The AI update, crate::ai_update; its seven systems stay guest.
     rust(0x001c_83c0, "ai"),
     guest(0x001f_b510, "pool_walk_4f5724"),
-    guest(0x0020_b660, "periodic_sound_walk"),
+    // crate::tick_phases::sound_history.
+    rust(0x0020_b660, "periodic_sound_walk"),
     guest(0x0015_c150, "game_engine"),
     // crate::tick_phases::game_results.
     rust(0x0019_5ed0, "stats_update"),

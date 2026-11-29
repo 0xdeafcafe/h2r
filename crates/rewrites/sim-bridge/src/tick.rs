@@ -166,6 +166,7 @@ pub const GUEST_CALL_LISTS: &[(&str, &[u32])] = &[
     ("engine::tick_phases::object_list_update", engine::tick_phases::object_list_update::GUEST_CALLS),
     ("engine::tick_phases::game_save_policy", engine::tick_phases::game_save_policy::GUEST_CALLS),
     ("engine::tick_phases::physics_activity", engine::tick_phases::physics_activity::GUEST_CALLS),
+    ("engine::tick_phases::sound_history", engine::tick_phases::sound_history::GUEST_CALLS),
     ("sim_bridge::unit_mouth", crate::unit_mouth::GUEST_CALLS),
 ];
 
@@ -233,6 +234,7 @@ mod tests {
                 "players_before",
                 "input_random",
                 "ai",
+                "periodic_sound_walk",
                 "stats_update",
                 "script_scheduler",
                 "game_save_update",

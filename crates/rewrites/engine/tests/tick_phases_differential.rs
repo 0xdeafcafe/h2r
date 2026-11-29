@@ -148,6 +148,10 @@ const FLOATS: [u32; 8] = [
     0x4120_0000,
 ];
 
+fn ram_u32(mem: &FlatMemory, at: u32) -> u32 {
+    u32::from_le_bytes(mem.bytes[at as usize..at as usize + 4].try_into().unwrap())
+}
+
 /// One case: the Rust phase and the lifted one from the same RAM.
 fn case(entry: u32, stubs: &[u32], pops: &[(u32, u32)], mem: &FlatMemory, why: &str) {
     let (calls, guest) = ours(entry, mem);
@@ -1557,4 +1561,97 @@ fn physics_activity_matches_lifted() {
         put_u32(&mut mem, T + 8, tick);
         case(ENTRY, GUEST_CALLS, &pops, &mem, &why);
     }
+}
+
+/// Phase 5 and its tag iterator and history lookup, run lifted whole, over
+/// a synthetic tag index: one `snd!` tag and a globals tag, every gate.
+#[test]
+fn sound_history_matches_lifted() {
+    use engine::tick_phases::sound_history::*;
+    let Some(ram) = image_ram() else { return };
+    const T: u32 = 0x0060_0000;
+    const E: u32 = 0x0060_1000;
+    const IDX: u32 = 0x0060_2000;
+    const ENT: u32 = 0x0060_3000;
+    const GROUPS: u32 = 0x0060_4000;
+    const S: u32 = 0x0060_5000;
+    const GLOB: u32 = 0x0060_6000;
+    const ROWS: u32 = 0x0060_7000;
+    const SND: u32 = 0x0060_8000;
+    const OWNER: u32 = 0x0060_9000;
+    const RANGE: u32 = 0x0060_a000;
+    const HIST: u32 = 0x0060_b000;
+    let mut ram = ram;
+    for (at, v) in [
+        (TIME, T),
+        (ENGINE, E),
+        (INDEX, IDX),
+        (ENTRIES, ENT),
+        (IDX, GROUPS),
+        (IDX + 4, 1),
+        (IDX + 0x18, 2),
+        (GROUPS, SOUND),
+        (GROUPS + 4, u32::MAX),
+        (GROUPS + 8, u32::MAX),
+        (ENT, 0x6d61_7467),
+        (ENT + 4, 0xe000_0000),
+        (ENT + 8, GLOB),
+        (ENT + 0x10, SOUND),
+        (ENT + 0x14, 0xe001_0001),
+        (ENT + 0x18, SND),
+        (GLOBALS, S),
+        (S + 0xc0, 1),
+        (S + 0xc4, S + 0x100),
+        (S + 0x104, 0xe000_0000),
+        (GLOB + 4, ROWS),
+        (RANGES, OWNER),
+        (OWNER + 0x24, RANGE),
+        (BITS, HIST),
+    ] {
+        put_u32(&mut ram, at, v);
+    }
+    put(&mut ram, T + 2, &30u16.to_le_bytes());
+    put(&mut ram, SND + 2, &[2]);
+    put(&mut ram, SND + 8, &1u16.to_le_bytes());
+    let scale = f32::from_bits(ram_u32(&ram, PERIOD));
+    let period = engine::tick_phases::sound_history::fistp(30.0 * scale) as i16 as i32;
+    if period == 0 {
+        return;
+    }
+    let mut cases = 0;
+    for kind in [0u32, 1] {
+        for tick in [0, period, 2 * period + 1] {
+            for class in [0u8, 0x20] {
+                for one in [0u8, 1] {
+                    for n in [1i16, 2, 3, 9] {
+                        for last in [0u16, 2, 0xffff] {
+                            for counter in [0u32, 1, 22, 31] {
+                                let why = format!(
+                                    "kind {kind} tick {tick} class {class} one {one} n {n} last {last} counter {counter}"
+                                );
+                                let mut mem = ram.clone();
+                                put_u32(&mut mem, E + 8, kind);
+                                put_u32(&mut mem, T + 8, tick as u32);
+                                put(&mut mem, ROWS + 0x5c * 2 + 0xa, &[class]);
+                                put(&mut mem, SND + 0xa, &[one]);
+                                put(&mut mem, RANGE + 12 + 6, &last.to_le_bytes());
+                                put(&mut mem, RANGE + 12 + 0xa, &n.to_le_bytes());
+                                let b =
+                                    bits_for(i32::from(n)) + i32::from(n) + i32::from(last as i16);
+                                // The counter, and its neighbours set to see they stay.
+                                let word = (counter << 1 | 0x8000_0001) as u64;
+                                let at = HIST + 4 * ((b - 1).max(0) as u32 / 32);
+                                let shift = ((b - 1).max(0) % 32) as u64;
+                                let v = word << shift;
+                                put(&mut mem, at, &v.to_le_bytes());
+                                case(ENTRY, &[], &[], &mem, &why);
+                                cases += 1;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert_eq!(cases, 2 * 3 * 2 * 2 * 4 * 3 * 4);
 }

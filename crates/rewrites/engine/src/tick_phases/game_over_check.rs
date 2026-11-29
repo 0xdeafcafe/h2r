@@ -157,10 +157,11 @@ pub(crate) mod tests {
     const P: u32 = 0x0063_6000;
     const T: u32 = 0x0063_7000;
 
-    /// A client: the phase returns at once.
+    /// Not a host or single machine (`E+8` not 1): the phase returns at
+    /// once, as every other phase's layout here expects of `E+8`.
     pub(crate) fn idle(g: &mut FakeGuest) {
         g.map(E, 0x2000);
-        g.put_u32(ENGINE, E).put_u32(E + 8, 1).put_u8(E + 0xc, 4);
+        g.put_u32(ENGINE, E).put_u32(E + 8, 0);
     }
 
     /// A host at 30 Hz with a 3 s countdown and a gate at 10 s.

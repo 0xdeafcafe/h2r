@@ -22,7 +22,7 @@ which.
 | `eng/sim_tick.rs:417` | `14d3a0` | phase 1, `players_before` | lifted ([players note](2026-11-28-players-phases-map.md)) |
 | `eng/sim_tick.rs:417` | `138db0` | phase 2, `input_random`: in mode 1 with the game running, each of the record's 16 slots whose bit is set in `R+8` steps the shared seed `[[0x4e7408]]` once per its stick code (4 to 10 draws) | **ported**: `engine::tick_phases::input_random` |
 | `eng/sim_tick.rs:417` | `1fb510` | phase 4, `pool_walk_4f5724` | lifted |
-| `eng/sim_tick.rs:417` | `20b660` | phase 5, `periodic_sound_walk` | lifted |
+| `eng/sim_tick.rs:417` | `20b660` | phase 5, `periodic_sound_walk`: on a local game, every `round((i16) [T+2] * [0x45e028])` ticks, each `snd!` tag whose class keeps a history counts its 5-bit history counter in `[0x51e9ec]` down by one (the tag iterator `122c70` and the history lookup `219430` ported) | **ported**: `engine::tick_phases::sound_history` |
 | `eng/sim_tick.rs:417` | `195ed0` | phase 7, `stats_update`: with the post-game results shown (`0x510ca0` set, `0x510cb1` clear), the results block `0x510cb0` takes the tick's team and player rows, standings and machine rows (`199460`, `161e60`, `1587f0`, `199310`, `83b80`, `75d30` ported with it) | **ported**: `engine::tick_phases::game_results` |
 | `eng/sim_tick.rs:417` | `138c10` | phase 9, `input_record_apply` | lifted |
 | `eng/sim_tick.rs:417` | `15c150` | phase 6, `ENGINE_UPDATE`, the game engine | lifted |
