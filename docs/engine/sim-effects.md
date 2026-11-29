@@ -45,6 +45,7 @@ Rust-owned data, so Theater steps particles with no guest running.
 | `records.rs` | `[0x51ec84]` particles (`0x40`), `[0x51ec88]` emitters (`0x4c`), `[0x510c74]` systems (`0x54`) | each layout as a record that round-trips its retail bytes |
 | `table.rs` | the three datum arrays | `ParticleTable`: three pools with retail's salted handles, `import` and `scatter` for the guest's arrays, and `ParticleStore`, the world's `kind::PARTICLES` section |
 | `update.rs` | `PARTICLE_SYSTEM_UPDATE` `247140` | one emitter's particles a tick: age, wrap or expire, rest test, motion, death, unlink and bounds, in retail's order |
+| `emitter.rs`, `place.rs` | `247470`, `247950`'s tail, `173fd0`, `143070`, `2ba3e0` and kin | the emitter step, the birth tail and the placement leaves ([below](#emitter-step-and-birth-tail)) |
 | `birth.rs` | `PARTICLE_BIRTH` `247950` (data half), `247470`'s accumulator loop | slot, head link, flags, variant and four 16-bit draws; lifespan and spin; whole births owed |
 | `shape.rs` | `PARTICLE_BIRTH`'s shape stage `249170`, the property sampler `246cd0` | rate, spin, position and direction of a newborn from one of ten shapes, over a `Retail` address space |
 | `inputs.rs` | `173ba0`, `248df0` | the values a property reads (age, draws, place, colour, clock, effect datum, fraction, alpha byte), for each bit of a mask |
@@ -63,14 +64,35 @@ recorded seed, so a seek that replays the starts gets the particles a
 straight run made. The draws are retail's LCG, `seed * 0x19660d +
 0x3c6ef35f`, `seed >> 16` each, five a particle in program order.
 
-What the tags decide is the stepper's `Env`: the systems of an effect, each
-emitter's rate, lifespan and spin, and `finish_birth`, which stands for the
-placement, attachments and birth event of `247950` and the emitter step
-`247470`. An effect tag the `Env` does not answer is a named gap
-(`Stepper::gaps`) and starts nothing. The guest-backed world does not attach
-`ParticleStore`: the guest particle ports still read the guest's arrays, and
-`ParticleTable::import` and `scatter` are the bridge for when they read the
-table instead.
+What the tags decide is the stepper's `Env`: the systems of an effect
+(`SystemSpec`: its definition entry and emitter blocks in the `Retail`
+space), the child entries, the particle tags' interface objects, the ground
+query and the birth events. Each tick runs `Props::refresh` (the system's
+inputs), `emitter::step` per emitter and then `update::update`. An effect tag
+the `Env` does not answer is a named gap (`Stepper::gaps`) and starts
+nothing. The guest-backed world does not attach `ParticleStore`: the guest
+particle ports still read the guest's arrays, and `ParticleTable::import` and
+`scatter` are the bridge for when they read the table instead.
+
+### Emitter step and birth tail
+
+`emitter::step` is `247470` and `born` is `247950`, over the typed table;
+each leaf has a lifted differential (`engine/tests/particle_emitter_differential.rs`,
+`particle_place_differential.rs`, `H2_XBE`).
+
+| Port | Retail | Notes |
+|---|---|---|
+| `place::mat3_vec`, `mat3_mul`, `euler` | `143070`, `142eb0`, `142da0` | `euler` takes sin and cos through the x87 model |
+| `place::normalise`, `placement` | `1201a0`, `2ba3e0` | placement of a newborn: position, forward, up |
+| `inputs::unit` | `4efb0` | the x87 unit scale |
+| `emitter::create`, `attach` | `173fd0`, `175070` and the lines after it | a child system for a particle tag's child entry, linked to the parent's list |
+| `Tail::interface`, `ground`, `event` | `137bd0`, `1697c0`, `246e60` | answered by the `Env`: the interface object's group, birth event and children; the first level surface (shape 8); the birth event by group (`effe`, `foot`, `snd!`) |
+
+Inputs 12 and 13 read the view's position, forward and up through
+`inputs::Source`; the stepper's `Scene` carries them from the frame scene's
+`RenderCamera`. Not ported: the system clock `175270` (a system emits for
+`EMIT_TICKS`), the emission fade `248970`, and the effect-owner pair
+bookkeeping (`178af0`, `178b30`).
 
 ### Birth: the shape stage
 
