@@ -11,8 +11,19 @@ fn session() -> Session {
 }
 
 fn art() -> Art {
-    Art { user_state: false, meter: [0.0, 0.0], shield_colour: [1.0f32.to_bits(); 3], list_colour: [0.5f32.to_bits(); 3], sprite: None }
+    Art {
+        user_state: false,
+        meter: [0.0, 0.0],
+        shield_colour: [1.0f32.to_bits(); 3],
+        list_colour: [0.5f32.to_bits(); 3],
+        sprite: None,
+        ui: UI,
+        emblem: None,
+    }
 }
+
+/// The UI globals the tests' emblem fields are at.
+const UI: u32 = 0x0060_0000;
 
 /// A record with a frag grenade selected, unzoomed, full shield.
 fn record() -> Vec<u8> {
@@ -386,14 +397,87 @@ fn the_list_type_draws_one_quad_for_each_entry_about_its_point() {
     assert!(draw(&w, &r, &WHOLE, &art()).quads.is_empty());
 }
 
+/// `player`'s emblem: colours red, green, blue and half grey, foreground
+/// 30, background 7.
+fn emblem(player: u32) -> Emblem {
+    let (one, half) = (1.0f32.to_bits(), 0.5f32.to_bits());
+    Emblem {
+        player,
+        appearance: [0x0302_0100, 0x0007_1e00, 0xaaaa_aaaa, 0xbbbb_bbbb],
+        colours: [[one, 0, 0], [0, one, 0], [0, 0, one], [half; 3]],
+        count_word: 0x1234_5600,
+    }
+}
+
+/// Types 1 and 2 (`0x0022b5af`, `0x0022b599`): the UI's emblem player,
+/// the player's four colours packed in the lighting's slots and the count
+/// 4 (its other bytes kept), the appearance at the UI's `+0x1c0`, then
+/// the record's colour in the first colour alone; one quad of the
+/// widget's own sprite.
 #[test]
-fn an_emblem_widget_and_a_projected_anchor_are_refused() {
+fn an_emblem_widget_writes_its_players_emblem_and_the_records_colour() {
+    const PLAYER: u32 = 0x00ee_0003;
+    let tag = Tag { sprites: 2, images: 0, bounds: [0.0, 0.5, 0.0, 1.0] };
+    for (kind, player, colour) in [(1u16, 0x188, 0x18c), (2, 0x1d4, 0x1d8)] {
+        let mut w = bitmap(2, 1, 0);
+        put_u16(&mut w, 0x60, kind);
+        let mut r = record();
+        put_u32(&mut r, player, PLAYER);
+        put_f32(&mut r, colour, 0.25);
+        put_f32(&mut r, colour + 8, 0.75);
+        assert_eq!(emblem_player(&w, &r), Some(PLAYER));
+        let d = draw(&w, &r, &tag, &Art { emblem: Some(emblem(PLAYER)), ..art() });
+        assert_eq!(d.sprite.image, 0, "the sequence's first sprite");
+        assert_eq!(d.sprite.bounds, [0.0, 0.5, 0.0, 1.0]);
+        assert_eq!(d.quads.len(), 1);
+        let writes = &d.quads[0].writes;
+        assert_eq!(
+            writes[4..],
+            [
+                (UI + 0x1b4, PLAYER),
+                (0x0050_2234, 0x00ff_0000),
+                (0x0050_2238, 0x0000_ff00),
+                (0x0050_223c, 0x0000_00ff),
+                // 127.5 rounds to even.
+                (0x0050_2240, 0x0080_8080),
+                (0x0050_2244, 0x1234_5604),
+                (UI + 0x1c0, 0x0302_0100),
+                (UI + 0x1c4, 0x0007_1e00),
+                (UI + 0x1c8, 0xaaaa_aaaa),
+                (UI + 0x1cc, 0xbbbb_bbbb),
+                (global::COLOUR_A, 0.25f32.to_bits()),
+                (global::COLOUR_A + 4, 0),
+                (global::COLOUR_A + 8, 0.75f32.to_bits()),
+            ],
+            "type {kind}"
+        );
+        assert!(!writes.iter().any(|&(at, _)| at == global::COLOUR_B), "type {kind} leaves the second colour");
+    }
+}
+
+/// With no player (`-1`) an emblem type writes the UI's player alone
+/// before the colour; a player whose emblem is not given is refused.
+#[test]
+fn an_emblem_widget_with_no_player_writes_none_and_an_unread_player_is_refused() {
     let mut w = bitmap(2, 1, 0);
-    put_u16(&mut w, 0x60, 1);
-    assert_eq!(bitmap_widget(&w, &[0.0; 4], &record(), &FULL, None, &WHOLE, &art(), &no_effects), Err(Refusal::Emblem));
+    put_u16(&mut w, 0x60, 2);
+    let mut r = record();
+    put_u32(&mut r, 0x1d4, u32::MAX);
+    let d = draw(&w, &r, &WHOLE, &art());
+    assert_eq!(d.quads[0].writes[4], (UI + 0x1b4, u32::MAX));
+    assert_eq!(d.quads[0].writes[5].0, global::COLOUR_A);
+    put_u32(&mut r, 0x1d4, 7);
+    let other = Art { emblem: Some(emblem(8)), ..art() };
+    assert_eq!(bitmap_widget(&w, &[0.0; 4], &r, &FULL, None, &WHOLE, &other, &no_effects), Err(Refusal::Emblem));
+    assert_eq!(Refusal::Emblem.cause(), "emblem");
+    put_u16(&mut w, 0x60, 3);
+    assert_eq!(emblem_player(&w, &r), None);
+}
+
+#[test]
+fn a_projected_anchor_is_refused() {
     let w = bitmap(6, 1, 0);
     assert_eq!(bitmap_widget(&w, &[0.0; 4], &record(), &FULL, None, &WHOLE, &art(), &no_effects), Err(Refusal::Anchor));
-    assert_eq!(Refusal::Emblem.cause(), "emblem");
 }
 
 #[test]

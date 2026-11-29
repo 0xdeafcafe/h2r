@@ -23,9 +23,10 @@
 //! bitmap's sprite, its basis' scale and its colour.
 //!
 //! What Rust does not lay out is a named panic: a definition or record
-//! that does not read, an emblem, an anchor past the centre, an effect
-//! input that is not read, vertices outside the capture's check, a text
-//! with no host fonts, a host that does not draw.
+//! that does not read, an emblem whose player does not read, an anchor
+//! past the centre, an effect input that is not read, vertices outside
+//! the capture's check, a text with no host fonts, a host that does not
+//! draw.
 
 use std::collections::BTreeMap;
 use std::sync::Mutex;
@@ -329,7 +330,12 @@ fn lay_out(
     let screen = hud::screen(mem).ok_or("read")?;
     let aim = hud::aim(mem).ok_or("read")?;
     // A feature's sprite replaces the bitmap's own pick (`seam::sprite`).
-    let art = walk::Art { sprite: seam::sprite(mem, at), ..hud::art(mem, player).ok_or("read")? };
+    // An emblem type's player and its emblem (`0x001392c5`).
+    let emblem = match walk::emblem_player(&w, &record) {
+        Some(datum) => hud::emblem(mem, datum).ok_or("read")?,
+        None => None,
+    };
+    let art = walk::Art { sprite: seam::sprite(mem, at), emblem, ..hud::art(mem, player).ok_or("read")? };
     let bitmap = GuestBitmap { mem, data: hud::tag_data(mem, tag).ok_or("read")? };
     // A feature's scale is on the basis before the widget's own effects.
     let scale = seam::scale(mem, at);

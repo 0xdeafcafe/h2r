@@ -20,6 +20,7 @@
 //! | [`anchor_point`] | `0x001396c7` (corners and the centre) |
 //! | [`sprite`] | `0x0022ae21` |
 //! | [`bitmap_widget`] | `0x0022aff1` |
+//! | [`emblem_player`], [`Emblem`] | `0x001392c5`, `0x001392f8` (the emblem types) |
 //! | [`vertices`] | `0x0022a664`, up to its state setup |
 //! | [`screen_widget`] | `0x0022b8e2` |
 //! | [`text_widget`] | `0x0022aa16`, up to its string |
@@ -48,6 +49,16 @@ pub mod global {
     pub const COLOUR_A: u32 = 0x004e_6990;
     pub const COLOUR_B: u32 = 0x004e_699c;
     pub const COLOUR_C: u32 = 0x004e_69a8;
+    /// The colour slots of the HUD's lighting record `0x005021d0`
+    /// (`+0x64`, four packed `0x00RRGGBB` words) and the word holding its
+    /// count byte (`+0x74`), which `0x001392f8` fills for an emblem.
+    pub const EMBLEM_COLOURS: u32 = 0x0050_2234;
+    pub const EMBLEM_COUNT: u32 = 0x0050_2244;
+    /// Offsets in the UI globals (`[0x00510c4c]`): the emblem's player
+    /// (`0x001392c5`) and its appearance's copy (`0x001392f8`), which the
+    /// shader's provider reads (`0x0022adef`).
+    pub const UI_EMBLEM_PLAYER: u32 = 0x1b4;
+    pub const UI_EMBLEM_VALUES: u32 = 0x1c0;
 }
 
 /// Why the walk does not give a widget's draw.
@@ -55,7 +66,8 @@ pub mod global {
 pub enum Refusal {
     /// Bytes the walk needs did not read.
     Read,
-    /// Special types 1 and 2 set a player's emblem up (`0x001392c5`).
+    /// Special types 1 and 2 set a player's emblem up (`0x001392c5`):
+    /// the record names a player whose [`Emblem`] was not given.
     Emblem,
     /// An anchor past the centre is a projected point.
     Anchor,
@@ -425,6 +437,62 @@ pub struct Art {
     /// A sprite that replaces the bitmap's own pick (`0x0022ae21`): what a
     /// feature that changes a widget's art gives the draw.
     pub sprite: Option<Sprite>,
+    /// The UI globals (`[0x00510c4c]`), whose emblem fields the emblem
+    /// types write ([`global::UI_EMBLEM_PLAYER`]).
+    pub ui: u32,
+    /// The emblem widget's player ([`emblem_player`]), when it names one.
+    pub emblem: Option<Emblem>,
+}
+
+/// A player's emblem as `0x001392f8` sets it up from the player's record
+/// (`[[0x004e8c24] + 0x44] + (datum & 0xffff) * 0x21c`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Emblem {
+    /// The player datum it is of.
+    pub player: u32,
+    /// The player's appearance, `+0x84` of its record: colour indices in
+    /// bytes 0 to 3, the emblem's foreground (byte 5), background (6) and
+    /// flags (7), which the emblem shader's frames take through the
+    /// provider (`0x0022adef`).
+    pub appearance: [u32; 4],
+    /// The four colours `0x0007f790` gives with no team (`0x001a06a0` on
+    /// appearance bytes 0 to 3), each three floats as bits.
+    pub colours: [[u32; 3]; 4],
+    /// The word at [`global::EMBLEM_COUNT`] before the draw: its low byte
+    /// is the count.
+    pub count_word: u32,
+}
+
+/// The emblem widget `w`'s player (`0x0022b5af`, `0x0022b599`): special
+/// type 1 the record's `+0x188`, type 2 its `+0x1d4`, a player datum
+/// (`-1`: none). `None`: not an emblem type, or the bytes are short.
+pub fn emblem_player(w: &[u8], record: &[u8]) -> Option<u32> {
+    if w.len() < BITMAP_SIZE || record.len() < RECORD_SIZE {
+        return None;
+    }
+    match u16_at(w, 0x60) {
+        1 => Some(u32_at(record, 0x188)),
+        2 => Some(u32_at(record, 0x1d4)),
+        _ => None,
+    }
+}
+
+/// `0x001392c5` for player `datum`: the UI's emblem player, then, for a
+/// player, `0x001392f8`'s colour slots packed by `0x00131ed0`, the count
+/// 4, and the appearance's copy, in that order.
+fn emblem_writes(writes: &mut Vec<(u32, u32)>, datum: u32, art: &Art) -> Result<(), Refusal> {
+    writes.push((art.ui.wrapping_add(global::UI_EMBLEM_PLAYER), datum));
+    if datum == u32::MAX {
+        return Ok(());
+    }
+    let emblem = art.emblem.filter(|e| e.player == datum).ok_or(Refusal::Emblem)?;
+    for (i, colour) in emblem.colours.iter().enumerate() {
+        writes.push((global::EMBLEM_COLOURS + 4 * i as u32, tags::material::pack_colour(colour.map(f32::from_bits))));
+    }
+    writes.push((global::EMBLEM_COUNT, (emblem.count_word & !0xff) | 4));
+    let values = art.ui.wrapping_add(global::UI_EMBLEM_VALUES);
+    writes.extend(emblem.appearance.iter().enumerate().map(|(i, &w)| (values + 4 * i as u32, w)));
+    Ok(())
 }
 
 /// One call of the shader quad `0x0022a664`.
@@ -535,7 +603,13 @@ pub fn bitmap_widget(
     let mut quads = Vec::new();
     let mut special = false;
     match u16_at(w, 0x60) {
-        1 | 2 => return Err(Refusal::Emblem),
+        // `0x0022b5af`, `0x0022b599`: the player's emblem, then the
+        // record's colour in the first colour alone; drawn as any widget.
+        kind @ (1 | 2) => {
+            let (player, colour) = if kind == 1 { (0x188, 0x18c) } else { (0x1d4, 0x1d8) };
+            emblem_writes(&mut pending, u32_at(record, player), art)?;
+            write3(&mut pending, global::COLOUR_A, [0, 4, 8].map(|o| u32_at(record, colour + o)));
+        }
         kind @ (3 | 4) => {
             let colour = if kind == 3 { 0x18c } else { 0x1d8 };
             let words = [0, 4, 8].map(|o| u32_at(record, colour + o));
