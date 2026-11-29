@@ -6,7 +6,9 @@
 use super::*;
 use sim_objects::damage::guest::{MODE_RECORD, ZERO};
 use sim_objects::weapon_fire::states::{SET_STATE, START_EFFECT};
-use sim_objects::weapon_fire::triggers::{DELETE, DESTROY, OVERHEAT_STATE, RATE_RECORD};
+use sim_objects::weapon_fire::triggers::{
+    AMMO_TOTAL, BARREL_RECOVER, CHARGE_SCALE, DELETE, DESTROY, MAGAZINE_NOTICE, OVERHEAT_STATE, RATE_RECORD, TRIGGER_NOTICE,
+};
 
 const TRIGGERS: u32 = 0x0062_8000;
 const WORDS: u32 = 0x0062_8400;
@@ -162,6 +164,101 @@ fn barrel_clear_matches() {
             };
             if !check_masked(&format!("103dd0 {barrel} {bit:#x}"), &case, &barrel_clear_fn, 0) {
                 return;
+            }
+        }
+    }
+}
+
+fn trigger_charge_fn(cx: Cx) -> EntryFuture {
+    Box::pin(trigger_charge(cx))
+}
+
+fn barrel_magazine_fn(cx: Cx) -> EntryFuture {
+    Box::pin(barrel_magazine(cx))
+}
+
+#[test]
+fn trigger_charge_matches() {
+    for flags in [0u8, 1] {
+        for holder in [NONE, GRAND] {
+            for trigger in [0u32, 1] {
+                for rate in [30u16, 0xffff] {
+                    let mut w = triggers_world(rate, 0.0, 0.0, 0xffff, 0);
+                    put(&mut w, CHARGE_SCALE, fl(0.75));
+                    put8(&mut w, body(1) + 0x12c, flags);
+                    put(&mut w, body(1) + 0x154, holder);
+                    let stubs = [Stub::new(TRIGGER_NOTICE, 1, 4, 0x4242)];
+                    let watch = watch();
+                    let case = Case {
+                        point: points::WEAPON_TRIGGER_CHARGE.base,
+                        writes: &w,
+                        regs: regs(WEAPON),
+                        stack: &[trigger],
+                        stubs: &stubs,
+                        watch: &watch,
+                    };
+                    if !check(&format!("103c40 {flags} {holder:#x} {trigger} {rate:#x}"), &case, &trigger_charge_fn) {
+                        return;
+                    }
+                }
+            }
+        }
+    }
+}
+
+const MAGAZINES: u32 = 0x0062_8a00;
+const BARRELS: u32 = 0x0062_8c00;
+
+#[test]
+fn barrel_magazine_matches() {
+    for magazine in [0xffffu16, 0, 1] {
+        for rounds in [-1i16, 0, 3, 5, 9] {
+            for flags in [0u32, 4] {
+                for total in [0u32, 7] {
+                    for capacity in [4i16, 10] {
+                        for (action_flags, parent) in [(0u8, GRAND), (0x20, GRAND), (0, NONE)] {
+                            for fired in [0u8, 1] {
+                                let mut w = triggers_world(30, 0.0, 0.0, 0xffff, 0);
+                                put(&mut w, def(1) + 0x2d4, BARRELS);
+                                put(&mut w, def(1) + 0x2c4, MAGAZINES);
+                                put(&mut w, def(1) + 0x2c8, 2);
+                                put(&mut w, def(1) + 0x2d0, 2);
+                                put(&mut w, BARRELS, flags);
+                                put16(&mut w, BARRELS + 0x28, magazine);
+                                put16(&mut w, BARRELS + 0x2a, 5);
+                                put16(&mut w, BARRELS + 0x2c, 2);
+                                put(&mut w, BARRELS + 0xec, 0);
+                                for m in 0..2u32 {
+                                    put16(&mut w, MAGAZINES + 0x5c * m + 0xa, capacity as u16);
+                                    put16(&mut w, body(1) + 0x224 + (m << 4) + 8, rounds as u16);
+                                }
+                                put8(&mut w, body(1) + 0x16e, action_flags);
+                                put(&mut w, body(1) + 0x14, parent);
+                                for b in 0..2u32 {
+                                    put8(&mut w, body(1) + 0x1a5 + 0x34 * b, fired);
+                                }
+                                let stubs = [
+                                    Stub::new(AMMO_TOTAL, 2, 8, total),
+                                    Stub::new(MAGAZINE_NOTICE, 2, 8, 0),
+                                    Stub::new(BARREL_RECOVER, 1, 4, 0),
+                                ];
+                                let watch = watch();
+                                let case = Case {
+                                    point: points::WEAPON_BARREL_MAGAZINE.base,
+                                    writes: &w,
+                                    regs: regs(0),
+                                    stack: &[WEAPON],
+                                    stubs: &stubs,
+                                    watch: &watch,
+                                };
+                                let name = format!("1023d0 {magazine:#x} {rounds} {flags} {total} {capacity} {action_flags:#x} {parent:#x} {fired}");
+                                if !check_masked(&name, &case, &barrel_magazine_fn, 0xff) {
+                                    return;
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }

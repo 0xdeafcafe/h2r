@@ -2678,6 +2678,10 @@ points! { ALL;
     WEAPON_BARREL_CLEAR @ 0x0010_3dd0: [fn(weapon: eax, barrel: stack 0) ret 4], Hot; "docs/engine/lifted-to-rust-map.md";
     /// Outside game mode 4, starts the definition's effect `+180` and deletes the weapon.
     WEAPON_DESTROY @ 0x0010_4030: [fn(weapon: esi) -> eax ret 0], Hot; "docs/engine/lifted-to-rust-map.md";
+    /// Charges a trigger: its body record takes state 5 and the charge delay, and a holder is told.
+    WEAPON_TRIGGER_CHARGE @ 0x0010_3c40: [fn(weapon: eax, trigger: stack 0) -> eax ret 4], Hot; "docs/engine/lifted-to-rust-map.md";
+    /// Whether a barrel's magazine starts (rounds in the slot, the total and the definition's limits); `al`. When it does not, the triggers clear and the firing barrels recover.
+    WEAPON_BARREL_MAGAZINE @ 0x0010_23d0: [fn(barrel: eax, object: stack 0) -> al ret 4], Hot; "docs/engine/lifted-to-rust-map.md";
     /// The game-state test the flag leaves ask in game mode 2: `al` from the game engine globals' mode (`+180`) and word (`+22c`).
     GAME_STATE_TEST @ 0x0015_9d40: [fn() -> al ret 0], Hot; "docs/engine/object-update.md";
     // Slice K: the barrel fire's leaves (`sim_objects::weapon_fire::leaves`).

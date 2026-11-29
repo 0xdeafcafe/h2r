@@ -27,7 +27,7 @@
 //! | `1008f0` | `eax` index; stack: object, skip byte | `eax` the rounds |
 //! | `100b80` | `eax` index; stack: object, amount | `al` taken |
 //! | `103a90`, `103b10`, `103b70`, `103bd0`, `105740`, `105800`, `105840` | the state callees (`states_entries`) | |
-//! | `102d60`, `102e10`, `102f10`, `103dd0`, `104030` | the trigger and barrel callees (`trigger_entries`) | |
+//! | `102d60`, `102e10`, `102f10`, `103dd0`, `104030`, `103c40`, `1023d0` | the trigger and barrel callees (`trigger_entries`) | |
 //!
 //! The guest callees they run are the typed lookup `badc0` and the unit's
 //! `cd660` and `cbd50`.
@@ -46,7 +46,7 @@ use crate::sim_damage_appliers::callees::Rt;
 pub const LABEL: &str = "weapon fire: typed";
 
 /// The points whose lifted bodies these replace.
-pub const REPLACED: [&points::Point; 32] = [
+pub const REPLACED: [&points::Point; 34] = [
     &points::WEAPON_HELD_BY,
     &points::WEAPON_OWNER,
     &points::WEAPON_IN_HANDS,
@@ -79,6 +79,8 @@ pub const REPLACED: [&points::Point; 32] = [
     &points::WEAPON_TRIGGER_DISPATCH,
     &points::WEAPON_BARREL_CLEAR,
     &points::WEAPON_DESTROY,
+    &points::WEAPON_TRIGGER_CHARGE,
+    &points::WEAPON_BARREL_MAGAZINE,
 ];
 
 /// The guest callees the entries run, declared so the lift keeps them. The
@@ -99,6 +101,8 @@ pub const GUEST_CALLS: &[u32] = &[
     addr::SHOT_TELL,
     states::TRIGGER_NOTICE,
     triggers::DELETE,
+    triggers::MAGAZINE_NOTICE,
+    triggers::BARREL_RECOVER,
     eye_kernel::CROSS,
     eye_kernel::EYE_SHIFT,
     eye_kernel::NORMALIZE,
@@ -367,6 +371,8 @@ pub(crate) fn install(b: &mut Builder) {
     b.raw().implement_async(&points::WEAPON_TRIGGER_DISPATCH, LABEL, boxed!(trigger_dispatch)).replaces_guest();
     b.raw().implement_async(&points::WEAPON_BARREL_CLEAR, LABEL, boxed!(barrel_clear)).replaces_guest();
     b.raw().implement_async(&points::WEAPON_DESTROY, LABEL, boxed!(destroy)).replaces_guest();
+    b.raw().implement_async(&points::WEAPON_TRIGGER_CHARGE, LABEL, boxed!(trigger_charge)).replaces_guest();
+    b.raw().implement_async(&points::WEAPON_BARREL_MAGAZINE, LABEL, boxed!(barrel_magazine)).replaces_guest();
 }
 
 #[cfg(test)]

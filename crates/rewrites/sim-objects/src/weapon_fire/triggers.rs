@@ -132,3 +132,75 @@ pub async fn destroy<H: Callout>(h: &mut H, weapon: u32) -> u32 {
     h.call("weapon destroy effect 1039a0", GuestCall::new(START_EFFECT).eax(effect).ecx(weapon).args([NONE, 0, 0])).await;
     h.call("weapon destroy delete b8540", GuestCall::new(DELETE).args([weapon])).await.eax
 }
+
+pub use super::states::TRIGGER_NOTICE;
+/// `(eax: index; stack: object, skip) -> eax; ret 8`, the magazine total (typed, `WEAPON_AMMO_TOTAL`).
+pub const AMMO_TOTAL: u32 = 0x0010_08f0;
+/// `(stack: object, magazine); ret 8`, the magazine's change notice.
+pub const MAGAZINE_NOTICE: u32 = 0x000f_dc70;
+/// `(eax: object; stack: barrel); ret 4`, the barrel's recovery.
+pub const BARREL_RECOVER: u32 = 0x0010_3e60;
+/// `[45dbbc]`, the scale of the charge delay.
+pub const CHARGE_SCALE: u32 = 0x0045_dbbc;
+
+/// `103c40`: the trigger's body record takes state 5 and the charge delay
+/// (the rate times `[45dbbc]`, `fistp`); a weapon with a holder tells it
+/// (`c86e0`, a tail call with 1). `eax` is the notice's, else the holder
+/// handle (none).
+pub async fn charge<H: Callout>(h: &mut H, weapon: u32, trigger: u32) -> u32 {
+    let b = h.body(Datum(weapon));
+    let holder = if h.read_u8(b.wrapping_add(0x12c)) & 1 != 0 { h.read_u32(b.wrapping_add(0x154)) } else { NONE };
+    let n = fistp(rate(h) * h.f32_at(CHARGE_SCALE));
+    let body = body_record(h, weapon, sext16(trigger));
+    h.write_u8(body.wrapping_add(0x20c), 5);
+    h.write_u16(body.wrapping_add(0x20e), n as u16);
+    if holder == NONE {
+        return holder;
+    }
+    h.call("weapon charge notice c86e0", GuestCall::new(TRIGGER_NOTICE).eax(holder).args([1])).await.eax
+}
+
+/// `1023d0 (eax: barrel; stack: object) -> al`: whether the barrel's
+/// magazine starts; when it does not, the triggers clear and the barrels
+/// that were firing recover (`103e60`).
+pub async fn magazine_start<H: Callout>(h: &mut H, barrel: u32, object: u32) -> bool {
+    let body = h.body(Datum(object));
+    let def = h.definition(h.read_u32(body));
+    let rec = h.read_u32(def.wrapping_add(0x2d4)).wrapping_add(barrel.wrapping_mul(0xec));
+    let magazine = h.read_u16(rec.wrapping_add(0x28));
+    if magazine == 0xffff {
+        return false;
+    }
+    let index = sext16(u32::from(magazine));
+    let slot = body.wrapping_add(0x224).wrapping_add((index as u32) << 4);
+    let table = h.read_u32(def.wrapping_add(0x2c4)).wrapping_add((index as u32).wrapping_mul(0x5c));
+    let rounds = h.read_u16(slot.wrapping_add(8)) as i16;
+    let limit = |h: &H, at: u32| h.read_u16(rec.wrapping_add(at)) as i16;
+    let gate = rounds >= limit(h, 0x2a) || (h.read_u32(rec) >> 2) & 1 != 0;
+    if gate && rounds >= limit(h, 0x2c) && rounds != 0 {
+        return false;
+    }
+    let total = h.call("magazine start total 1008f0", GuestCall::new(AMMO_TOTAL).eax(index as u32).args([object, 0])).await.eax as i32;
+    if total > 0 {
+        let now = h.read_u16(slot.wrapping_add(8)) as i16;
+        if now < h.read_u16(table.wrapping_add(0xa)) as i16 {
+            if (h.read_u8(body.wrapping_add(0x16e)) >> 5) & 1 == 0 && h.read_u32(body.wrapping_add(0x14)) != NONE {
+                h.call("magazine start notice fdc70", GuestCall::new(MAGAZINE_NOTICE).args([object, u32::from(magazine)])).await;
+            }
+            return true;
+        }
+    }
+    let triggers = h.read_u32(def.wrapping_add(0x2c8)) as i32;
+    for i in 0..triggers {
+        let at = h.body(Datum(object)).wrapping_add((sext16(i as u32) as u32).wrapping_mul(12));
+        h.write_u8(at.wrapping_add(0x20c), 0);
+        h.write_u16(at.wrapping_add(0x20e), 0);
+    }
+    let barrels = h.read_u32(def.wrapping_add(0x2d0)) as i32;
+    for i in 0..barrels {
+        if h.read_u8(body.wrapping_add(0x1a5).wrapping_add((i as u32).wrapping_mul(0x34))) == 1 {
+            h.call("magazine start recover 103e60", GuestCall::new(BARREL_RECOVER).eax(object).args([i as u32])).await;
+        }
+    }
+    false
+}

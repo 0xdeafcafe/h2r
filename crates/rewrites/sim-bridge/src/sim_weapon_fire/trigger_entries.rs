@@ -47,6 +47,24 @@ pub async fn barrel_clear(cx: Cx) -> EntryResult {
     Ok(Ret::new(e.eax, 4))
 }
 
+/// `103c40 (eax: weapon; stack: trigger)`; `ret 4`.
+pub async fn trigger_charge(cx: Cx) -> EntryResult {
+    let e = cx.entry();
+    let trigger = cx.arg(0)?;
+    let mut rt = Rt::new(&cx, e.esp.wrapping_sub(SMALL_FRAME));
+    let eax = triggers::charge(&mut rt, e.eax, trigger).await;
+    Ok(Ret::new(eax, 4))
+}
+
+/// `1023d0 (eax: barrel; stack: object) -> al`; `ret 4`.
+pub async fn barrel_magazine(cx: Cx) -> EntryResult {
+    let e = cx.entry();
+    let object = cx.arg(0)?;
+    let mut rt = Rt::new(&cx, e.esp.wrapping_sub(SMALL_FRAME));
+    let ok = triggers::magazine_start(&mut rt, e.eax, object).await;
+    Ok(Ret::new(u32::from(ok), 4))
+}
+
 /// `104030 (esi: weapon) -> eax`.
 pub async fn destroy(cx: Cx) -> EntryResult {
     let e = cx.entry();
