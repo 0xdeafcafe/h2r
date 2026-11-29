@@ -11,9 +11,8 @@ hosted: the site is our code only, and that rule holds for every later phase.
 
 | Screen | File | What it does |
 |---|---|---|
-| Dashboard | `play/src/Dashboard.tsx` | The Live web app's console look (`web/src/styles/theme.css` tokens), one game on it |
-| Game screen | `play/src/GameMenu.tsx`, `Skyline.tsx` | An original menu over an Amsterdam canal at night; open a disc image or a folder, or drop one |
-| Report | `play/src/Report.tsx` | The XBE's certificate, sections and XDK libraries, each map, and a tag browser |
+| Home, the one screen | `play/src/Home.tsx`, `city.ts` | Our menu over Amsterdam's real buildings: before a disc, open one (picker or drop); after, Play, Browse tags and Open another disc. The buildings stream as 3D Tiles from Kadaster's 3D Basisvoorziening on PDOK (CC BY 4.0, credited on the screen) with three.js and `3d-tiles-renderer` |
+| Report, over Home | `play/src/Report.tsx` | The XBE's certificate, sections and XDK libraries, each map, and a tag browser |
 
 ## How it works
 
@@ -47,6 +46,8 @@ sequenceDiagram
 | Export | Answers |
 |---|---|
 | `h2w_inspect_iso(handle)` | `DiscReport`: the XBE, each map, the files that didn't read |
+| `h2w_iso_list(handle)` | `IsoListing`: the files, the XBE, and the maps still to read; the page reads each with `h2w_iso_map` to show progress |
+| `h2w_iso_map(handle, path)` | `MapReport` for one map inside the image |
 | `h2w_inspect_xbe(handle, path)` | `XbeReport` |
 | `h2w_inspect_map(handle, path)` | `MapReport`: name, kind, scenario, tag count per group |
 | `h2w_map_tags(handle, path)` | every tag's group and name; `path` empty for a loose map, else the map's path in the image |

@@ -13,6 +13,8 @@ interface Exports {
   h2w_result_ptr(): number;
   h2w_result_len(): number;
   h2w_inspect_iso(handle: number): number;
+  h2w_iso_list(handle: number): number;
+  h2w_iso_map(handle: number, ptr: number, len: number): number;
   h2w_inspect_xbe(handle: number, ptr: number, len: number): number;
   h2w_inspect_map(handle: number, ptr: number, len: number): number;
   h2w_map_tags(handle: number, ptr: number, len: number): number;
@@ -80,6 +82,14 @@ self.onmessage = async (ev: MessageEvent<Request>) => {
         reply({ ok: { handle: h, report: call(m, () => m.h2w_inspect_iso(h)) } });
         break;
       }
+      case "isoList": {
+        const h = hold(q.file);
+        reply({ ok: { handle: h, report: call(m, () => m.h2w_iso_list(h)) } });
+        break;
+      }
+      case "isoMap":
+        reply({ ok: call(m, (p, n) => m.h2w_iso_map(q.handle, p, n), q.path) });
+        break;
       case "xbe": {
         const h = hold(q.file);
         reply({ ok: { handle: h, report: call(m, (p, n) => m.h2w_inspect_xbe(h, p, n), q.path) } });

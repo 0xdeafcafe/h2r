@@ -12,10 +12,13 @@
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
-    "solid-js": "^1.9.19"
+    "3d-tiles-renderer": "^0.5.4",
+    "solid-js": "^1.9.19",
+    "three": "^0.187.0"
   },
   "devDependencies": {
     "@types/bun": "^1.4.4",
+    "@types/three": "^0.187.0",
     "typescript": "^7.0.2",
     "vite": "^8.3.8",
     "vite-plugin-solid": "^2.11.16"

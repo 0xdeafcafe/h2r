@@ -179,6 +179,57 @@ pub fn iso<R: Read + Seek>(open: impl Fn() -> R) -> Result<DiscReport, String> {
     })
 }
 
+/// A disc image's first step: its files, the executable, and the maps still
+/// to read. The page then reads each map with [`iso_map`], so it can show
+/// progress map by map.
+#[derive(Debug, Serialize)]
+pub struct IsoListing {
+    pub partition_offset: u64,
+    pub files: usize,
+    pub xbe: Option<XbeReport>,
+    pub maps: Vec<Pending>,
+    pub problems: Vec<Problem>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Pending {
+    pub path: String,
+    pub bytes: u64,
+}
+
+pub fn iso_list<R: Read + Seek>(reader: R) -> Result<IsoListing, String> {
+    let mut disc = xiso::Xiso::open(reader).map_err(|e| e.to_string())?;
+    let entries = disc.entries().map_err(|e| e.to_string())?;
+    let mut problems = Vec::new();
+    let xbe = match entries.iter().find(|e| !e.is_dir && e.path.eq_ignore_ascii_case("/default.xbe")) {
+        Some(e) => match disc.read(e).map_err(|e| e.to_string()).and_then(|b| xbe(&e.path, &b)) {
+            Ok(x) => Some(x),
+            Err(error) => {
+                problems.push(Problem { path: e.path.clone(), error });
+                None
+            }
+        },
+        None => None,
+    };
+    Ok(IsoListing {
+        partition_offset: disc.partition_offset(),
+        files: entries.iter().filter(|e| !e.is_dir).count(),
+        xbe,
+        maps: entries
+            .iter()
+            .filter(|e| !e.is_dir && is_map(&e.path))
+            .map(|e| Pending { path: e.path.clone(), bytes: u64::from(e.size) })
+            .collect(),
+        problems,
+    })
+}
+
+/// The map at `path` inside a disc image. `open` hands out fresh readers.
+pub fn iso_map<R: Read + Seek>(open: impl Fn() -> R, path: &str) -> Result<MapReport, String> {
+    let (base, len) = iso_file(open(), path)?;
+    map(path, open(), base, len)
+}
+
 /// Where the map at `path` sits in the image `reader`: (base, length).
 pub fn iso_file<R: Read + Seek>(reader: R, path: &str) -> Result<(u64, u64), String> {
     let mut disc = xiso::Xiso::open(reader).map_err(|e| e.to_string())?;
@@ -227,6 +278,17 @@ mod tests {
     fn a_file_is_found_by_path() {
         let img = tiny_iso("a.map", b"0123");
         assert_eq!(iso_file(Cursor::new(img), "/a.map").unwrap(), (34 * 2048, 4));
+    }
+
+    #[test]
+    fn a_listing_names_the_maps_to_read() {
+        let img = tiny_iso("junk.map", b"not a map at all");
+        let l = iso_list(Cursor::new(img.clone())).unwrap();
+        assert_eq!(l.files, 1);
+        assert_eq!(l.maps.len(), 1);
+        assert_eq!(l.maps[0].path, "/junk.map");
+        assert_eq!(l.maps[0].bytes, 16);
+        assert!(iso_map(|| Cursor::new(img.clone()), "/junk.map").is_err());
     }
 
     #[test]
