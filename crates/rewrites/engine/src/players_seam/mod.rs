@@ -24,6 +24,7 @@ use crate::sim_tick::{Ledger, Rows, Run, SYSTEMS, Seam, System, WorldLend};
 
 pub mod calls;
 pub mod env;
+pub mod fade;
 pub mod random;
 pub mod rows;
 pub mod seams;

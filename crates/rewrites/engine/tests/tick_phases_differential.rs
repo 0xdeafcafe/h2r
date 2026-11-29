@@ -1382,3 +1382,53 @@ fn trigger_volume_contains_matches_retail_with_and_without_attachment() {
         assert_eq!(got, eax & 0xff != 0, "volume {name}, scale {scale}, point {point:?}");
     }
 }
+
+#[test]
+fn player_death_fade_matches_the_lifted_leaf() {
+    use engine::tick_phases::screen_shake::{BLOCK, ONE, ROWS, TIME};
+
+    let Some(initial) = image_ram() else { return };
+    const SCREEN: u32 = 0x0060_1000;
+    const ROW: u32 = 0x0060_2000;
+    const TIME_DATA: u32 = 0x0060_3000;
+    const COLOUR: u32 = 0x0060_4000;
+    let cases = [
+        (u32::MAX, true, 0, 0, 0, 0.0),
+        (0, true, 2, 0, 0, 0.0),
+        (1, true, 3, 80, 0, 0.0),
+        (2, true, 3, 0, 80, 1.0),
+        (2, true, 3, 0, 80, 0.25),
+        (3, false, 0, 0, 80, 0.25),
+        (3, true, 0, 0, 80, f32::NAN),
+    ];
+
+    for (slot, enabled, priority, tint_ticks, flash_ticks, strength) in cases {
+        let mut mem = initial.clone();
+        let screen = SCREEN + 0x30 + slot.wrapping_mul(0xa0);
+        if slot != u32::MAX {
+            put_u32(&mut mem, BLOCK, SCREEN);
+            put_u32(&mut mem, ROWS, ROW);
+            put_u32(&mut mem, TIME, TIME_DATA);
+            put_u32(&mut mem, ONE, 1.0f32.to_bits());
+            put_u32(&mut mem, 0x0046_86cc, COLOUR);
+            put(&mut mem, 0x0045_ddb0, &0.25f64.to_bits().to_le_bytes());
+            put(&mut mem, COLOUR, &[0xb7; 16]);
+            put(&mut mem, 0x0046_8cee, &u16::from(enabled).to_le_bytes());
+            put(&mut mem, TIME_DATA + 2, &30u16.to_le_bytes());
+            put_u32(&mut mem, TIME_DATA + 4, (1.0f32 / 30.0).to_bits());
+            put(&mut mem, screen, &[0xa5; 0xa0]);
+            put(&mut mem, screen + 0x1a, &(priority as i16).to_le_bytes());
+            put(&mut mem, screen + 0x7e, &(tint_ticks as i16).to_le_bytes());
+            put(&mut mem, screen + 0x82, &(flash_ticks as i16).to_le_bytes());
+            put_u32(&mut mem, screen + 0x98, strength.to_bits());
+        }
+
+        let amount = 0.5f32;
+        put_u32(&mut mem, STACK + 4, amount.to_bits());
+        let mut guest = FakeGuest::new();
+        guest.put(0, &mem.bytes);
+        lifted_with_regs(0x0015_3bd0, &[], &[], &mut mem, [0, slot, 0, 0, STACK, 0, 0, 0]);
+        engine::players_seam::fade::apply(&mut guest, slot, amount).unwrap();
+        same_ram(&mem, &guest, "player death fade");
+    }
+}

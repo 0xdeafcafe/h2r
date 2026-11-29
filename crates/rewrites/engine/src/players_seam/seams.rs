@@ -272,9 +272,8 @@ impl AfterSeams for Seams<'_, '_, '_> {
         Ok(())
     }
 
-    async fn fade(&mut self, st: &mut Stores<'_>, slot: u32, amount: f32) -> Result<(), EntryError> {
-        let call = self.builder(&c::FADE).ecx(slot).args([amount.to_bits()]);
-        self.call(st, &c::FADE, call).await?;
+    async fn fade(&mut self, _st: &mut Stores<'_>, slot: u32, amount: f32) -> Result<(), EntryError> {
+        self.callouts.write(|m| super::fade::apply(m, slot, amount))?;
         Ok(())
     }
 
