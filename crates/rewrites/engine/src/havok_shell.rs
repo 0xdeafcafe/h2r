@@ -43,7 +43,7 @@
 //! the release `0x30d400` with `0x30d320` and `0x30d390`
 //! (`sim_havok::island_ops` is their model), and so is the split pass
 //! `0x30e720` ([`crate::havok_split`]), whose callouts are
-//! [`Callee::UnionBuild`] to [`Callee::IslandLeave`] (the pair collector `0x317d90` is inline). Halo's own call of
+//! [`Callee::EntityBytes`] to [`Callee::IslandLeave`] (the pair collector `0x317d90` and the union-find `0x372200`, `0x372390`, `0x372300` are inline). Halo's own call of
 //! `0x30cc60`, `0x1c50c0`, runs the same stage ([`Shell::deactivation`],
 //! [`crate::havok_rebuild`]). `0x311100`
 //! and `0x30fcb0` have no hook and no
@@ -201,12 +201,10 @@ pub enum Callee {
     /// one argument, `ret 4`): slot 2 with the island for the world's listeners,
     /// slot 1 with the entity for an entity's.
     Listener1,
-    /// `0x372200`: the union-find over the pairs (thiscall, `(pairs, n)`, `ret 8`).
-    UnionBuild,
-    /// `0x372390`: the union-find's groups (thiscall, `(groups)`, `ret 4`).
-    UnionGroups,
-    /// `0x372300`: the groups' storage freed (thiscall groups).
-    GroupsFree,
+    /// The thread LIFO's `vt[0]`: storage of a size (thiscall LIFO, `(bytes, 1)`, `ret 8`, `eax` = the block).
+    LifoAlloc,
+    /// The LIFO's `vt[+4]`: storage freed (thiscall LIFO, `(block)`, `ret 4`).
+    LifoFree,
     /// A body's `vt[+0x14]`: the bytes its island's amount holds (thiscall body, `eax`).
     EntityBytes,
     /// A constraint's `vt[+0x18]`: its entities into an array (thiscall, `(array)`, `ret 4`).
@@ -234,7 +232,7 @@ const fn declared(entry: u32, name: &'static str, reads: StoreSet, writes: Store
 /// The callees the row declares, indexed by [`Callee`]. The step, the
 /// overflow handling and the destructor may run any Halo callback, so they
 /// read and write both stores; the sync writes the object it names.
-pub const CALLEES: [Declared; 48] = [
+pub const CALLEES: [Declared; 47] = [
     declared(0x0014_6bf0, "physics_pressure_check", PHYSICS, PHYSICS),
     declared(0x0032_12d6, "controlfp", StoreSet::EMPTY, StoreSet::EMPTY),
     declared(0x0030_ed40, "havok_pairs_merge", BOTH, BOTH),
@@ -280,9 +278,9 @@ pub const CALLEES: [Declared; 48] = [
     declared(0x002d_91d0, "havok_array_grow", PHYSICS, PHYSICS),
     // Not a function: the target is the listener's table's, read at the call.
     declared(0, "havok_deactivation_listener", BOTH, BOTH),
-    declared(0x0037_2200, "havok_union_build", PHYSICS, PHYSICS),
-    declared(0x0037_2390, "havok_union_groups", PHYSICS, PHYSICS),
-    declared(0x0037_2300, "havok_groups_free", PHYSICS, PHYSICS),
+    // Not functions: the targets are the LIFO's table's, read at the call.
+    declared(0, "havok_lifo_alloc", PHYSICS, PHYSICS),
+    declared(0, "havok_lifo_free", PHYSICS, PHYSICS),
     // Not functions: the targets are the body's, the constraint's, the pair's and
     // the islands' tables', read at the call.
     declared(0, "havok_entity_bytes", BOTH, BOTH),
@@ -317,9 +315,6 @@ pub const GUEST_CALLS: &[u32] = &[
     0x0031_6460,
     0x0031_c100,
     0x002d_91d0,
-    0x0037_2200,
-    0x0037_2390,
-    0x0037_2300,
 ];
 
 /// One guest call the shell makes.
@@ -3155,7 +3150,7 @@ mod tests {
             if c.entry != 0 {
                 assert!(seen.insert(c.entry), "{} is declared twice", c.name);
             }
-            let virtual_call = [C::Destroy, C::Listener, C::LifoBlock, C::LifoRelease, C::LifoGrow, C::LifoTake, C::Aabb, C::BroadphaseUpdate, C::AgentCollide, C::AgentProcess, C::Listener1, C::EntityBytes, C::ConstraintEntities, C::PairMove, C::IslandJoin, C::IslandLeave, C::ConstraintLeave, C::IslandAdjust, C::EntityBytes]
+            let virtual_call = [C::Destroy, C::Listener, C::LifoBlock, C::LifoRelease, C::LifoGrow, C::LifoTake, C::Aabb, C::BroadphaseUpdate, C::AgentCollide, C::AgentProcess, C::Listener1, C::LifoAlloc, C::LifoFree, C::EntityBytes, C::ConstraintEntities, C::PairMove, C::IslandJoin, C::IslandLeave, C::ConstraintLeave, C::IslandAdjust, C::EntityBytes]
                 .iter()
                 .any(|v| *v as usize == i);
             assert_eq!(virtual_call, c.entry == 0, "only the virtuals have no fixed entry");

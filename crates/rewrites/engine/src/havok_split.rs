@@ -9,14 +9,14 @@
 //! | 0 | no entity: the last island takes its slot and index, the count falls, the island's virtual destructor `vt[0](1)` | [`Callee::Destroy`] |
 //! | 1 | split byte `+0x28` clear: next | [`S::Top`] |
 //! | 2 | the pair array `A` (`0x30d870`, capacity `+0x6c + 4 * +0x50 + +0x5c`), the island's entity pairs into it (`0x317d90`, inline: `A` cleared, `T` on ten inline slots, each constraint's entities by `vt[+0x18]`, the first unflagged entity (`+0x40` clear) paired with each later one, then the pairs and the records whose two entities are unflagged, each element growing `A` through `0x2d9160` when full, then `T`'s storage released by the LIFO's `vt[+0x14]` when it grew) | [`Callee::ArrayInit`], [`Callee::ConstraintEntities`], [`Callee::ArrayReserve`], [`Callee::LifoGrow`] |
-//! | 3 | two LIFO arrays of integers, `B` (one per entity) and `C` (one per pair) (`0x2e1ab0`, inline: the cursor moves or `vt[+0x24]`); the union-find `{B, C}` (`0x3720a0`, two stores) built over the pairs (`0x372200`) | [`Callee::LifoBlock`], [`Callee::UnionBuild`] |
-//! | 4 | `B[0] == -count`: one component, nothing to split; else `0x372390` groups the entities into `G` (twelve bytes a group: members, size, fill) | [`Callee::UnionGroups`] |
+//! | 3 | two LIFO arrays of integers, `B` (one per entity) and `C` (one per pair) (`0x2e1ab0`, inline: the cursor moves or `vt[+0x24]`); the union-find `{B, C}` (`0x3720a0`, two stores) built over the pairs (`0x372200`, inline: `B` made `n` roots of -1, `C` room for a root per pair, each pair united by `0x3720c0` (lower index first; path compression, the lower root wins, sizes add), then `0x372180` points every entry at its root) | [`Callee::LifoBlock`], [`Callee::ArrayReserve`] |
+//! | 4 | `B[0] == -count`: one component, nothing to split; else `0x372390` groups the entities into `G` (twelve bytes a group: members, size, fill; inline: a root of `B` opens a group of its size, its slot becomes the group index, a member joins its root's group in index order; `B` and `C` end empty) | [`Callee::ArrayReserve`], [`Callee::LifoAlloc`] |
 //! | 5 | each group from the second: a new island (`vt[+0x10](0xb0, 0x2d)`, its constructor `0x3171a0` inline), appended to the world's array (growth `0x2d91d0`), its index, its `+0x30` byte, its entity array reserved twice (`0x2d9160`), the `+0xae` byte copied; each member entity moved (island `+0x44`, index `+0x58`, its body's `vt[+0x14]` bytes moved from `+0x14` of the old island to the new) | [`Callee::LifoTake`], [`Callee::ArrayGrow`], [`Callee::ArrayReserve`], [`Callee::EntityBytes`] |
 //! | 6 | the island's entities that left it are squeezed out, the rest re-indexed | [`S::Compact`] |
 //! | 7 | each constraint from the last: its entities (`vt[+0x18]`, into `T`, a sixteen-slot LIFO-borrowed array), the island of the first placed one (else the last) stored at `+0x10`; one outside the island moves to that island's array `+0x4c` | [`Callee::ConstraintEntities`], [`Callee::ArrayGrow`], [`Callee::LifoGrow`] |
 //! | 8 | each pair `+0x58` from the last: the island of its first entity (the second when the first is unplaced); one outside moves to that island's array `+0x58`, its `+0x14` set, `vt[+0x28](&buf)`, the other island's `vt[+8](p, &buf)` and this island's `vt[+0x0c](p, &buf)` | [`Callee::PairMove`], [`Callee::IslandJoin`], [`Callee::IslandLeave`] |
 //! | 9 | each sixteen-byte record `+0x68`: the island of its first object's entity (the second when unplaced); one outside moves to that island, the others are packed; the array shrinks to the kept count (`0x2d9160`) | [`Callee::ArrayGrow`], [`Callee::ArrayReserve`] |
-//! | 10 | `G` freed (`0x372300`), the split byte cleared; `C`, `B` (`0x2e1b40`: the cursor steps back, or `vt[+0x28]`, then the storage `vt[+0x14]` unless borrowed) and `A` (`0x30d900`) freed | [`Callee::GroupsFree`], [`Callee::LifoRelease`], [`Callee::LifoGrow`], [`Callee::ArrayFree`] |
+//! | 10 | `G` freed (`0x372300`, inline: each group's members through the LIFO's `vt[+4]`, then the storage `vt[+0x14]` unless borrowed), the split byte cleared; `C`, `B` (`0x2e1b40`: the cursor steps back, or `vt[+0x28]`, then the storage `vt[+0x14]` unless borrowed) and `A` (`0x30d900`) freed | [`Callee::LifoFree`], [`Callee::LifoRelease`], [`Callee::LifoGrow`], [`Callee::ArrayFree`] |
 //!
 //! `0x175f40` (the union-find's destructor) is a bare `ret`: no call is
 //! made. The structured-exception record the lifted function keeps is not:
@@ -111,8 +111,19 @@ enum S {
     /// `B`'s block is taken (`eax`, or the inline one): `C`'s is next.
     BMade,
     CMade,
+    /// The union-find's build (`0x372200`): `B`'s reserve is settled and it is filled with -1; `C`'s
+    /// first, then second reserve; then the pairs are united and the sets flattened.
+    UBuild1,
+    UBuild2,
+    UBuild3,
     /// The union-find is built.
     Built,
+    /// The groups (`0x372390`): entry `p` of `B`; a root's group is grown for, then made.
+    UGroup,
+    UGroupRoot,
+    UGroupMade,
+    /// The groups are freed (`0x372300`): group `p`'s members, then the array's own storage.
+    GFree,
     /// The groups are made: the first new island is next.
     Grouped,
     /// Group `k`: its new island's memory.
@@ -154,6 +165,129 @@ enum S {
     /// The next island, from the last.
     Next,
     Finished,
+}
+
+/// The union-find's `B` data (`[[uf]]`), read afresh as retail does.
+fn uf_data(m: &mut dyn GuestMemory, uf: u32) -> R<u32> {
+    let array = m.u32(uf)?;
+    m.u32(array)
+}
+
+/// The union-find's `B[i]` (a word, signed: negative is a root holding minus its size).
+fn uf_get(m: &mut dyn GuestMemory, uf: u32, i: u32) -> R<u32> {
+    let data = uf_data(m, uf)?;
+    m.u32(data.wrapping_add(i.wrapping_mul(4)))
+}
+
+fn uf_set(m: &mut dyn GuestMemory, uf: u32, i: u32, v: u32) -> R<()> {
+    let data = uf_data(m, uf)?;
+    m.set_u32(data.wrapping_add(i.wrapping_mul(4)), v)
+}
+
+/// `0x003720c0(uf; a, b)`, `ret 8`: the roots of `a` and `b` are found, each node on the way
+/// pointed at its root (`a` first), and when they differ the lower index becomes the root of the
+/// two, taking the sum of the sizes; the root is returned (`eax`).
+fn uf_union(m: &mut dyn GuestMemory, uf: u32, a: u32, b: u32) -> R<u32> {
+    let mut ra = a;
+    let parent = uf_get(m, uf, a)?;
+    if (parent as i32) >= 0 {
+        let mut up = parent;
+        let root = loop {
+            let node = up;
+            up = uf_get(m, uf, node)?;
+            if (up as i32) < 0 {
+                break node;
+            }
+        };
+        let mut at = a;
+        loop {
+            let old = uf_get(m, uf, at)?;
+            uf_set(m, uf, at, root)?;
+            at = old;
+            if (uf_get(m, uf, at)? as i32) < 0 {
+                break;
+            }
+        }
+        ra = at;
+    }
+    let mut rb = b;
+    let parent = uf_get(m, uf, b)?;
+    if (parent as i32) >= 0 {
+        let mut up = parent;
+        let root = loop {
+            let node = up;
+            up = uf_get(m, uf, node)?;
+            if (up as i32) < 0 {
+                break node;
+            }
+        };
+        let mut at = b;
+        loop {
+            let old = uf_get(m, uf, at)?;
+            uf_set(m, uf, at, root)?;
+            at = old;
+            if (uf_get(m, uf, at)? as i32) < 0 {
+                break;
+            }
+        }
+        rb = at;
+    }
+    if ra == rb {
+        return Ok(rb);
+    }
+    let (size_a, size_b) = (uf_get(m, uf, ra)?, uf_get(m, uf, rb)?);
+    if (ra as i32) < (rb as i32) {
+        uf_set(m, uf, ra, size_a.wrapping_add(size_b))?;
+        uf_set(m, uf, rb, ra)?;
+        Ok(ra)
+    } else {
+        uf_set(m, uf, rb, size_b.wrapping_add(size_a))?;
+        uf_set(m, uf, ra, rb)?;
+        Ok(rb)
+    }
+}
+
+/// `0x00372180(uf)`: every entry of `B` that is not a root and does not point at one is pointed at
+/// its root, then every entry of `C` that does not name a root is.
+fn uf_flatten(m: &mut dyn GuestMemory, uf: u32) -> R<()> {
+    let b = m.u32(uf)?;
+    let data = m.u32(b)?;
+    let end = data.wrapping_add(m.u32(b.wrapping_add(4))?.wrapping_mul(4));
+    let mut at = data;
+    while at != end {
+        let mut v = m.u32(at)?;
+        if (v as i32) >= 0 && (uf_get(m, uf, v)? as i32) >= 0 {
+            loop {
+                let up = uf_get(m, uf, v)?;
+                m.set_u32(at, up)?;
+                v = m.u32(at)?;
+                if (uf_get(m, uf, v)? as i32) < 0 {
+                    break;
+                }
+            }
+        }
+        at = at.wrapping_add(4);
+    }
+    let c = m.u32(uf.wrapping_add(4))?;
+    let data = m.u32(c)?;
+    let end = data.wrapping_add(m.u32(c.wrapping_add(4))?.wrapping_mul(4));
+    let mut at = data;
+    while at != end {
+        let v = m.u32(at)?;
+        if (uf_get(m, uf, v)? as i32) >= 0 {
+            let mut v = v;
+            loop {
+                let up = uf_get(m, uf, v)?;
+                m.set_u32(at, up)?;
+                v = m.u32(at)?;
+                if (uf_get(m, uf, v)? as i32) < 0 {
+                    break;
+                }
+            }
+        }
+        at = at.wrapping_add(4);
+    }
+    Ok(())
 }
 
 /// `0x003171a0(island, world)`: the constructor of an island, a run of stores.
@@ -237,6 +371,9 @@ pub struct Split {
     f: u32,
     pv: [u32; 2],
     after: S,
+    /// The union-find's entity count, then the grown group count, and the group record in hand.
+    un: u32,
+    rec: u32,
 }
 
 impl Split {
@@ -271,6 +408,8 @@ impl Split {
             f: 0,
             pv: [0; 2],
             after: S::Start,
+            un: 0,
+            rec: 0,
         }
     }
 
@@ -472,9 +611,59 @@ impl Split {
                     // `0x3720a0(uf, &B, &C)`: two stores.
                     m.set_u32(self.at(UF), self.at(B))?;
                     m.set_u32(self.at(UF + 4), self.at(C))?;
-                    let n = m.u32(isl.wrapping_add(I_ENTITY_COUNT))?;
+                    // `0x372200(uf; A, n)`: `B` holds `n` roots, -1 each.
+                    self.un = m.u32(isl.wrapping_add(I_ENTITY_COUNT))?;
+                    self.stage = S::UBuild1;
+                    if let Some(want) = self.grow_for(m, self.at(B), self.un, 4)? {
+                        return Ok(Step::Call(want));
+                    }
+                }
+                S::UBuild1 => {
+                    let b = m.u32(self.at(UF))?;
+                    m.set_u32(b.wrapping_add(4), self.un)?;
+                    let mut at = 0u32;
+                    while (at as i32) < (self.un as i32) {
+                        let data = m.u32(b)?;
+                        m.set_u32(data.wrapping_add(at.wrapping_mul(4)), u32::MAX)?;
+                        at = at.wrapping_add(1);
+                    }
+                    // `C` is emptied and made room for one root per pair.
+                    let c = m.u32(self.at(UF + 4))?;
+                    m.set_u32(c.wrapping_add(4), 0)?;
+                    let pairs = m.u32(self.at(A + 4))?;
+                    self.stage = S::UBuild2;
+                    if let Some(want) = self.grow_for(m, c, pairs, 4)? {
+                        return Ok(Step::Call(want));
+                    }
+                }
+                S::UBuild2 => {
+                    // The second reserve is retail's own: it stands when the first did not make room.
+                    let c = m.u32(self.at(UF + 4))?;
+                    let pairs = m.u32(self.at(A + 4))?;
+                    self.stage = S::UBuild3;
+                    if let Some(want) = self.grow_for(m, c, pairs, 4)? {
+                        return Ok(Step::Call(want));
+                    }
+                }
+                S::UBuild3 => {
+                    let uf = self.at(UF);
+                    let c = m.u32(uf.wrapping_add(4))?;
+                    let pairs = m.u32(self.at(A + 4))?;
+                    m.set_u32(c.wrapping_add(4), pairs)?;
+                    let mut at = 0u32;
+                    while (at as i32) < (m.u32(self.at(A + 4))? as i32) {
+                        let data = m.u32(self.at(A))?;
+                        let first = m.u32(data.wrapping_add(at.wrapping_mul(8)))?;
+                        let second = m.u32(data.wrapping_add(at.wrapping_mul(8)).wrapping_add(4))?;
+                        let c_data = m.u32(c)?;
+                        let (low, high) = if (first as i32) >= (second as i32) { (second, first) } else { (first, second) };
+                        let root = uf_union(m, uf, low, high)?;
+                        m.set_u32(c_data.wrapping_add(at.wrapping_mul(4)), root)?;
+                        at = at.wrapping_add(1);
+                    }
+                    uf_flatten(m, uf)?;
+                    m.set_u32(uf.wrapping_add(8), 0)?;
                     self.stage = S::Built;
-                    return Ok(Step::Call(Want::new(Callee::UnionBuild).ecx(self.at(UF)).args(&[self.at(A), n])));
                 }
                 S::Built => {
                     let first = m.u32(self.at(UF))?;
@@ -488,8 +677,93 @@ impl Split {
                     m.set_u32(self.at(G), 0)?;
                     m.set_u32(self.at(G + 4), 0)?;
                     m.set_u32(self.at(G + 8), 0x8000_0000)?;
-                    self.stage = S::Grouped;
-                    return Ok(Step::Call(Want::new(Callee::UnionGroups).ecx(self.at(UF)).args(&[self.at(G)])));
+                    self.p = 0;
+                    self.stage = S::UGroup;
+                }
+                S::UGroup => {
+                    // `0x372390(uf; G)`: a root of `B` opens a group of its size, a member joins its root's.
+                    let b = m.u32(self.at(UF))?;
+                    let size = m.u32(b.wrapping_add(4))? as i32;
+                    if (self.p as i32) >= size {
+                        // `B` and `C` are emptied (retail's two reserves to 0 are dead code: `and` clears the sign).
+                        m.set_u32(b.wrapping_add(4), 0)?;
+                        let c = m.u32(self.at(UF + 4))?;
+                        m.set_u32(c.wrapping_add(4), 0)?;
+                        self.stage = S::Grouped;
+                        continue;
+                    }
+                    let data = m.u32(b)?;
+                    let value = m.u32(data.wrapping_add(self.p.wrapping_mul(4)))?;
+                    if (value as i32) < 0 {
+                        self.un = m.u32(self.at(G + 4))?.wrapping_add(1);
+                        self.stage = S::UGroupRoot;
+                        if let Some(want) = self.grow_for(m, self.at(G), self.un, 0xc)? {
+                            return Ok(Step::Call(want));
+                        }
+                    } else {
+                        let group = m.u32(data.wrapping_add(value.wrapping_mul(4)))?;
+                        let groups = m.u32(self.at(G))?;
+                        let rec = groups.wrapping_add(group.wrapping_mul(12));
+                        let fill = m.u32(rec.wrapping_add(8))?;
+                        let members = m.u32(rec)?;
+                        m.set_u32(members.wrapping_add(fill.wrapping_mul(4)), self.p)?;
+                        m.set_u32(rec.wrapping_add(8), fill.wrapping_add(1))?;
+                        self.p = self.p.wrapping_add(1);
+                    }
+                }
+                S::UGroupRoot => {
+                    let groups = m.u32(self.at(G))?;
+                    m.set_u32(self.at(G + 4), self.un)?;
+                    self.rec = groups.wrapping_add(self.un.wrapping_mul(12)).wrapping_sub(12);
+                    let b = m.u32(self.at(UF))?;
+                    let data = m.u32(b)?;
+                    let size = m.u32(data.wrapping_add(self.p.wrapping_mul(4)))?;
+                    let bytes = size.wrapping_neg().wrapping_shl(2);
+                    let lifo = m.u32(LIFO)?;
+                    let table = m.u32(lifo)?;
+                    let target = m.u32(table)?;
+                    self.stage = S::UGroupMade;
+                    return Ok(Step::Call(Want::new(Callee::LifoAlloc).ecx(lifo).args(&[bytes, 1]).at(target)));
+                }
+                S::UGroupMade => {
+                    // `eax` is the members' storage: the root first, the group's size, one filled.
+                    let rec = self.rec;
+                    m.set_u32(rec, eax)?;
+                    let b = m.u32(self.at(UF))?;
+                    let data = m.u32(b)?;
+                    let size = m.u32(data.wrapping_add(self.p.wrapping_mul(4)))?;
+                    m.set_u32(rec.wrapping_add(4), size.wrapping_neg())?;
+                    m.set_u32(eax, self.p)?;
+                    m.set_u32(rec.wrapping_add(8), 1)?;
+                    // The root's slot now holds its group's index.
+                    let groups = m.u32(self.at(G + 4))?;
+                    let b = m.u32(self.at(UF))?;
+                    let data = m.u32(b)?;
+                    m.set_u32(data.wrapping_add(self.p.wrapping_mul(4)), groups.wrapping_sub(1))?;
+                    self.p = self.p.wrapping_add(1);
+                    self.stage = S::UGroup;
+                }
+                S::GFree => {
+                    // `0x372300(G)`: each group's members back through the LIFO's `vt[+4]`, then the groups' storage.
+                    let g = self.at(G);
+                    let count = m.u32(g.wrapping_add(4))? as i32;
+                    let lifo = m.u32(LIFO)?;
+                    let table = m.u32(lifo)?;
+                    if (self.p as i32) < count {
+                        let data = m.u32(g)?;
+                        let members = m.u32(data.wrapping_add(self.p.wrapping_mul(12)))?;
+                        self.p = self.p.wrapping_add(1);
+                        let target = m.u32(table.wrapping_add(4))?;
+                        return Ok(Step::Call(Want::new(Callee::LifoFree).ecx(lifo).args(&[members]).at(target)));
+                    }
+                    self.stage = S::Cleanup;
+                    let capacity = m.u32(g.wrapping_add(8))?;
+                    if (capacity as i32) >= 0 {
+                        let data = m.u32(g)?;
+                        let target = m.u32(table.wrapping_add(0x14))?;
+                        let bytes = (capacity & CAPACITY_MASK).wrapping_mul(12);
+                        return Ok(Step::Call(Want::new(Callee::LifoGrow).ecx(lifo).args(&[data, bytes, ARRAY_CLASS]).at(target)));
+                    }
                 }
                 S::Grouped => {
                     let groups = m.u32(self.at(G + 4))?;
@@ -846,8 +1120,8 @@ impl Split {
                 S::RecordsDone => {
                     m.set_u32(isl.wrapping_add(I_RECORDS + 4), self.kept)?;
                     // `0x372300(G)`, then the common tail.
-                    self.stage = S::Cleanup;
-                    self.queue.push_back(Want::new(Callee::GroupsFree).ecx(self.at(G)));
+                    self.p = 0;
+                    self.stage = S::GFree;
                 }
                 S::Cleanup => {
                     m.set_u8(isl.wrapping_add(I_SPLIT), 0)?;
@@ -867,6 +1141,20 @@ impl Split {
                 S::Finished => return Ok(Step::Done),
             }
         }
+    }
+
+    /// The array reserve every retail array append inlines: when the capacity (signed, borrowed bit
+    /// masked) is below `need`, `0x2d9160(array, max(2 * capacity, need), element)`.
+    fn grow_for(&mut self, m: &mut dyn GuestMemory, array: u32, need: u32, element: u32) -> R<Option<Want>> {
+        let capacity = m.u32(array.wrapping_add(8))? & CAPACITY_MASK;
+        if (capacity as i32) >= (need as i32) {
+            return Ok(None);
+        }
+        let mut grown = capacity.wrapping_add(capacity);
+        if (need as i32) >= (grown as i32) {
+            grown = need;
+        }
+        Ok(Some(Want::new(Callee::ArrayReserve).args(&[array, grown, element])))
     }
 
     /// The collector's append of the pair `pv` to `A` (eight bytes an element): when the capacity is
@@ -1022,6 +1310,34 @@ mod tests {
         let Step::Call(first) = pass.advance(&mut g, 0).unwrap() else { panic!("a call") };
         assert_eq!((first.callee, first.args.clone()), (Callee::ArrayInit, vec![3 + 4 * 2 + 5]));
         assert_eq!(first.ecx, Some(frame(BLOCK) + A));
+    }
+
+    /// The union-find (`0x3720c0`, `0x372180`): the lower index is the root, sizes add, paths are
+    /// compressed, and the flatten points every `B` and `C` entry at its root.
+    #[test]
+    fn the_union_find_roots_at_the_lowest_index() {
+        const UFA: u32 = 0x0060_7000;
+        const BARR: u32 = UFA + 0x20;
+        const CARR: u32 = UFA + 0x40;
+        const BDATA: u32 = UFA + 0x100;
+        const CDATA: u32 = UFA + 0x200;
+        let mut g = guest();
+        g.map(UFA, 0x1000);
+        g.put_u32(UFA, BARR).put_u32(UFA + 4, CARR);
+        g.put_u32(BARR, BDATA).put_u32(BARR + 4, 5).put_u32(CARR, CDATA).put_u32(CARR + 4, 2);
+        for k in 0..5 {
+            g.put_u32(BDATA + 4 * k, u32::MAX);
+        }
+        let roots: Vec<u32> = [(0, 1), (3, 4), (1, 2), (2, 4)].into_iter().map(|(a, b)| uf_union(&mut g, UFA, a, b).unwrap()).collect();
+        assert_eq!(roots, vec![0, 3, 0, 0]);
+        let b: Vec<i32> = (0..5).map(|k| g.u32(BDATA + 4 * k).unwrap() as i32).collect();
+        // 4 still points at 3, which now points at 0: not yet flat.
+        assert_eq!(b, vec![-5, 0, 0, 0, 3]);
+        g.put_u32(CDATA, 3).put_u32(CDATA + 4, 0);
+        uf_flatten(&mut g, UFA).unwrap();
+        let b: Vec<i32> = (0..5).map(|k| g.u32(BDATA + 4 * k).unwrap() as i32).collect();
+        assert_eq!(b, vec![-5, 0, 0, 0, 0]);
+        assert_eq!((g.u32(CDATA).unwrap(), g.u32(CDATA + 4).unwrap()), (0, 0));
     }
 
     /// The collector (`0x317d90`) pairs the first unflagged entity of each constraint with the later

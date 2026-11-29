@@ -6612,8 +6612,8 @@ const SP_STUBS: [(u32, SpKind, u32, u32); 14] = [
 ];
 
 /// The callees that run lifted on both sides (logged at their entry; the pair collector `0x317d90`
-/// is the model's own, so only its callees are logged on both sides): entry, stack arguments.
-const SP_REAL: [(u32, u32); 5] = [(0x0030_d870, 1), (0x0030_d900, 0), (0x0037_2200, 2), (0x0037_2390, 1), (0x0037_2300, 0)];
+/// and the union-find `0x372200`, `0x372390`, `0x372300` are the model's own, so only their callees are logged on both sides): entry, stack arguments.
+const SP_REAL: [(u32, u32); 2] = [(0x0030_d870, 1), (0x0030_d900, 0)];
 
 /// What the stubs answer, drawn once per case.
 #[derive(Clone)]
@@ -6907,7 +6907,7 @@ fn havok_split_matches_lifted() {
         assert_eq!(at, None, "{why}: first different byte outside the dead stack");
 
         created += lifted_log.iter().filter(|c| c.target == SP_STUBS[2].0 && c.a0 == 0xb0).count();
-        grouped += lifted_log.iter().filter(|c| c.target == 0x0037_2390).count();
+        grouped += lifted_log.iter().filter(|c| c.target == SP_STUBS[3].0).count();
         destroyed += lifted_log.iter().filter(|c| c.target == SH_DESTRUCTOR).count();
         moved += lifted_log.iter().filter(|c| c.target == SP_STUBS[10].0).count();
     }

@@ -149,17 +149,16 @@ lock byte still held. `engine::havok_split::Split` is its stage machine
 (`Stage::IntSplitting`): per island from the last, an island with no entity is
 removed (the last takes its slot and index, `vt[0](1)` destroys it); an island
 with the split byte `+0x28` set gets its pairs collected (`0x00317d90`, inline: a ten-slot stack array `T`, each constraint's entities by `vt[+0x18]`, the first entity with `+0x40` clear paired by its `+0x58` with each later one, then the pairs and the records whose two entities have `+0x40` clear, `A` reserved through `0x002d9160` to `max(2 * capacity, size)` when full), a
-union-find over them (`0x00372200`, `0x00372390`) and, when there is more than
+union-find over them (`0x00372200`, `0x00372390`, `0x00372300`, inline: `B` entries are -size at a root and a parent index elsewhere, a pair (low, high) is united by `0x003720c0` with the path compressed and the lower index the root, `0x00372180` points every entry of `B` and `C` at its root, a root of `B` opens a twelve-byte group record whose members are taken from the LIFO and filled in index order) and, when there is more than
 one component, a new island per extra component (the constructor `0x003171a0`
 is inline), the entities, constraints, pairs and records that belong to another
 component moved, and the byte cleared. The stack arrays `0x002e1ab0` and
 `0x002e1b40` and the pair store `0x003720a0` are inline; `0x00175f40` is a bare
-`ret` and is not called. The callouts are the union-find's
-build, groups and free, and five virtuals (the body's `vt[+0x14]`, the
+`ret` and is not called. The callouts are five virtuals (the body's `vt[+0x14]`, the
 constraint's `vt[+0x18]`, the pair's `vt[+0x28]`, the islands' `vt[+8]` and
 `vt[+0x0c]`) beside `ArrayInit`, `ArrayFree`, `ArrayGrow`, `ArrayReserve` and
 the LIFO's virtuals. `havok_split_matches_lifted` runs the lifted function
-beside the machine (the collector is the machine's own: its calls are compared), the union-find and the array
+beside the machine (the collector and the union-find are the machine's own: their calls are compared, and the RAM they leave), the array
 constructors lifted on both sides and the allocator, the arrays' regrowth and
 the virtuals answered by the harness; `havok_shell_matches_lifted` runs it with
 islands that have no entity. **E**
