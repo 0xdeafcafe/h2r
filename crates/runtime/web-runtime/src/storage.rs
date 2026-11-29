@@ -6,7 +6,7 @@
 //! [`crate::store`] blob: [`Storage::export`] after a step that changed
 //! them, [`Storage::restore`] before the guest starts.
 
-use crate::disc::{DiscSource, SharedDisc};
+use crate::disc::DiscSource;
 use crate::store;
 use std::sync::{Arc, Mutex, MutexGuard};
 use vfs::{Backend, BasicInfo, DirectoryEntry, Metadata, MemoryBackend, Result, VolumeInfo, Vfs};
@@ -32,6 +32,31 @@ pub fn open_disc<S: DiscSource + Send + 'static>(
     source: S,
 ) -> std::result::Result<vfs::DiscBackend<vfs::StreamReader>, String> {
     vfs::DiscBackend::shared(std::sync::Arc::new(SharedDisc::new(source))).map_err(|e| format!("disc: {e:?}"))
+}
+
+/// A [`DiscSource`] behind a lock, shared by the guest's D: backend and
+/// the host-side readers (`vfs::FileSource::Stream`) as one `vfs::ReadAt`.
+pub struct SharedDisc<S> {
+    size: u64,
+    source: Mutex<S>,
+}
+
+impl<S: DiscSource> SharedDisc<S> {
+    pub fn new(source: S) -> Self {
+        Self { size: source.size(), source: Mutex::new(source) }
+    }
+}
+
+impl<S: DiscSource> vfs::ReadAt for SharedDisc<S> {
+    fn size(&self) -> u64 {
+        self.size
+    }
+    fn read_at(&self, offset: u64, buf: &mut [u8]) -> std::io::Result<usize> {
+        if offset >= self.size {
+            return Ok(0);
+        }
+        self.source.lock().unwrap_or_else(|e| e.into_inner()).read_at(offset, buf)
+    }
 }
 
 /// The whole file at `path` on `backend` (`default.xbe` from the disc).
@@ -184,6 +209,24 @@ impl Storage {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_shared_disc_reads_seeks_and_stops_at_the_end() {
+        use std::io::{Read, Seek, SeekFrom};
+        let bytes: Vec<u8> = (0..=255u8).cycle().take(5000).collect();
+        let shared: Arc<dyn vfs::ReadAt + Send + Sync> = Arc::new(SharedDisc::new(crate::disc::BytesDisc(bytes.clone())));
+        assert_eq!(shared.size(), 5000);
+        let mut buf = [0; 8];
+        assert_eq!(shared.read_at(4996, &mut buf).unwrap(), 4);
+        assert_eq!(buf[..4], bytes[4996..]);
+        assert_eq!(shared.read_at(5000, &mut buf).unwrap(), 0);
+        let region = vfs::StreamFile { reader: shared, offset: 1000, len: 100 };
+        let mut r = region.reader();
+        r.seek(SeekFrom::Start(90)).unwrap();
+        let mut rest = Vec::new();
+        r.read_to_end(&mut rest).unwrap();
+        assert_eq!(rest, bytes[1090..1100]);
+    }
 
     #[test]
     fn partitions_have_the_title_directories_and_round_trip_through_a_blob() {
