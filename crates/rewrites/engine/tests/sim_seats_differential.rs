@@ -61,9 +61,9 @@ fn cleanup(target: u32) -> u32 {
         0x000c_6ef0 | 0x0010_1090 | 0x0010_11d0 | 0x0010_1160 | 0x0014_ddc0
         | 0x0014_de70 | 0x0018_7b30 | 0x0012_cc10 | 0x0012_dcb0 | 0x0016_e770
         | 0x0016_e890 | 0x0016_e8f0 | 0x000c_6de0 | 0x000b_67a0 | 0x001d_08e0
-        | 0x0011_df30 | 0x000e_4050 | 0x0010_0f70 | 0x001a_67f0 => 0,
+        | 0x0011_df30 | 0x000e_4050 | 0x0010_0f70 | 0x001a_67f0 | 0x000c_b6d0 => 0,
         0x0020_03dc | 0x0013_992a | 0x0003_bcb0 | 0x0016_ea60 | 0x0016_e7b0
-        | 0x0016_e820 | 0x0016_e950 | 0x000c_b810 => 4,
+        | 0x0016_e820 | 0x0016_e950 | 0x000c_b810 | 0x001a_50a0 => 4,
         0x0013_a720 | 0x0013_aa27 | 0x0011_d3b0 => 8,
         0x0015_0400 => 12,
         // The pickup scan's candidate.
@@ -104,7 +104,7 @@ fn answer(target: u32, boundary: u32, case: u32) -> Answer {
             // The interaction query's count, at most the fixture's seven.
             0x000b_b050 => [0, 1, 3, 5, 7, 2][case as usize % 6],
             // The next ranked target is visible. Return success from the cone.
-            0x001a_5370 => 0,
+            0x001a_50a0 | 0x001a_5370 => 0,
             0x001a_67f0 => 1,
             0x0011_d3b0 => 0,
             _ => value,
@@ -157,8 +157,9 @@ fn segment(code: &mut lifted::Original, cpu: &mut Cpu, mem: &mut FlatMemory) -> 
             Flow::Return { target } => return TransferAbi::ret(target),
             Flow::Call { target, continuation }
                 if matches!((target, continuation),
-                    (0x001a_6d30, 0x001a_5003) | (0x000b_af40, 0x001a_49d4))
-                    || matches!(target, 0x0014_d040 | 0x000c_fe40 | 0x000c_dff0 | 0x0015_5760)
+                    (0x001a_6d30, 0x001a_5003) | (0x000b_af40, 0x001a_49d4)
+                        | (0x0015_5760, 0x001a_490f | 0x0018_6d2f))
+                    || matches!(target, 0x0014_d040 | 0x000c_fe40 | 0x000c_dff0)
                     || sim_seats::leaf::Leaf::ALL.iter().any(|l| l.target() == target) =>
             {
                 inside_leaf += 1;
@@ -253,10 +254,13 @@ fn compare(
         let ram = &native.physical_ram()[start..start + RAM];
         // The inlined shot mount check leaves its old return address and
         // register save slot untouched, below the blend frame.
-        let dead = if seat.name == "sim.seats.shot_aim" {
-            (STACK - 0xe4) as usize..(STACK - 0xdc) as usize
-        } else {
-            0..0
+        let dead = match (seat.name, at) {
+            ("sim.seats.shot_aim", _) => (STACK - 0xe4) as usize..(STACK - 0xdc) as usize,
+            // A camera that rejects targeting leaves the former mode call's
+            // return address below the active frame.
+            ("sim.seats.aim_target_update", 0x001a_4900) =>
+                (STACK - 0xc4) as usize..(STACK - 0xc0) as usize,
+            _ => 0..0,
         };
         if let Some(first) = first_outside(&mem.bytes, ram, &dead) {
             panic!("{} first different byte at {first:#x}: original {:#04x}, port {:#04x}", why(), mem.bytes[first], ram[first]);
@@ -667,6 +671,26 @@ fn player_action_build_zoom_and_output() {
 }
 differential!(phantom_interaction_search, "sim.seats.phantom_interaction_search", 12, interaction_fixture);
 
+// Exercise the full retail director-mode ladder at the target update entry.
+fn aim_target_camera_fixture(m: &mut FlatMemory, c: &mut Cpu, case: u32) {
+    let row = 0x004e_8c44;
+    let kind = [0x23c110, 0x23c110, 0x23c110, 0x23cbb0, 0x16c840, 0x23d090, 0x23d090, 0][case as usize];
+    word(m, row + 0xc, kind);
+    float(m, 0x0045_dbd8, 0.0);
+    float(m, row + 4, match case { 1 => 0.25, 2 => f32::NAN, _ => 0.0 });
+    m.bytes[0x0051_ec10] = u8::from(case == 5);
+    c.gpr[0] = 0;
+    c.gpr[3] = RECORDS;
+    word(m, STACK + 4, RECORDS + 0x80);
+    word(m, 0x004e_8c20, RECORDS + 0x100);
+    word(m, RECORDS + 0x10c, 0);
+    word(m, 0x004e_8c24, HEADER);
+    word(m, HEADER + 0x44, DATA);
+    word(m, DATA + 0x2c, 0x8333_0000);
+    word(m, 0x004e_d284, RECORDS + 0x200);
+    word(m, RECORDS + 0x242, 0);
+}
+
 // The cone query returned before the carrier walk. Its carrier is used as
 // a search argument, which the harness compares while the frame is live.
 fn aim_target_carrier_fixture(m: &mut FlatMemory, c: &mut Cpu, case: u32) {
@@ -786,6 +810,7 @@ fn aim_search_scan_fixture(m: &mut FlatMemory, c: &mut Cpu, case: u32) {
     }
 }
 
+differential!(aim_target_camera, "sim.seats.aim_target_update", 8, aim_target_camera_fixture);
 differential!(aim_target_carrier, "sim.seats.aim_target_update", 4, aim_target_carrier_fixture);
 differential!(aim_target_motion, "sim.seats.aim_target_update", 3, aim_motion_fixture);
 differential!(aim_shot_blend, "sim.seats.shot_aim", 5, aim_shot_blend_fixture);

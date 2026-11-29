@@ -10,7 +10,6 @@ use x87::abi::{arith_op, unary_op};
 pub const GUEST_CALLS: &[u32] = &[
     0x1a5370,
     0xcb810,
-    0x155760,
     0xcb6d0,
     0x1a50a0,
     0x1a68a0,
@@ -23,7 +22,7 @@ const CONTROLS: u32 = 0x4ed284;
 const OBSERVERS: u32 = 0x4e9c8c;
 const NONE: u32 = u32::MAX;
 pub const UPDATE_SITES: &[u32] = &[
-    0x1a490f, 0x1a497d, 0x1a49a6, 0x1a4a45,
+    0x1a497d, 0x1a49a6, 0x1a4a45,
     0x1a4a6c, 0x1a4ac5, 0x1a4ad4,
 ];
 
@@ -189,9 +188,15 @@ fn follow(c: &mut CpuAbi, g: &mut impl Memory, pc: u32) -> Transfer {
             push(c, g, c.esi)?;
             push(c, g, c.edi)?;
             c.edi = c.eax;
-            g.call(c, 0x155760, 0x1a490f)
-        }
-        0x1a490f => {
+            let mut float = Sse { mxcsr: c.mxcsr };
+            c.eax = crate::players_phases::leaves::camera_mode_with(
+                c.edi,
+                |addr| g.u32(addr),
+                |addr| g.u8(addr),
+                |a, b| float.equal(a, b).map_err(fp_error),
+            )?;
+            c.mxcsr = float.mxcsr;
+            let sp = c.esp;
             c.edx = g.u32(at(sp, 0xc4))?;
             scalar(c, 0, 0);
             c.ecx = 0;
