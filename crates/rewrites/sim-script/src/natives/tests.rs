@@ -41,7 +41,6 @@ struct Mock {
     /// Body words by (object, offset); a checked access finds only `live` objects.
     body: BTreeMap<(u32, u32), u32>,
     live: Vec<u32>,
-    actor_bytes: Vec<(u32, u8)>,
 }
 
 impl Mock {
@@ -114,6 +113,14 @@ impl game::GameHost for Mock {
     }
     fn finish_objectives(&mut self, count: usize) -> HostResult<()> {
         self.objectives[..count].fill(2);
+        Ok(())
+    }
+    fn set_scene_byte(&mut self, at: u32, value: u8) -> HostResult<()> {
+        self.note(format!("scene {at:#x} {value}"));
+        Ok(())
+    }
+    fn set_flashlight_mode(&mut self, value: u8) -> HostResult<()> {
+        self.note(format!("flashlight mode {value}"));
         Ok(())
     }
 }
@@ -197,8 +204,15 @@ impl object::ObjectHost for Mock {
         if matches!(access, object::Access::Checked(_)) && !self.live.contains(&object) {
             return Ok(false);
         }
-        assert_eq!(width, object::Width::Long, "the mock stores whole longs");
-        self.body.insert((object, at), value);
+        let key = (object, at & !3);
+        let word = self.body.get(&key).copied().unwrap_or(0);
+        let shift = (at & 3) * 8;
+        let (mask, value) = match width {
+            object::Width::Byte => (0xffu32 << shift, (value & 0xff) << shift),
+            object::Width::Short => (0xffffu32 << shift, (value & 0xffff) << shift),
+            object::Width::Long => (u32::MAX, value),
+        };
+        self.body.insert(key, word & !mask | value);
         Ok(true)
     }
     fn object_position(&mut self, object: u32) -> HostResult<[u32; 3]> {
@@ -249,6 +263,10 @@ impl unit::UnitHost for Mock {
         self.note(format!("training {enabled}"));
         Ok(())
     }
+    fn reset_action_slots(&mut self) -> HostResult<()> {
+        self.note("action slots reset");
+        Ok(())
+    }
 }
 
 impl ai::AiHost for Mock {
@@ -271,10 +289,6 @@ impl ai::AiHost for Mock {
     }
     fn ai_vehicle_from_start(&mut self, ai: u32) -> HostResult<u32> {
         Ok(ai + 3)
-    }
-    fn set_actor_byte_if_active(&mut self, actor: u32, value: u8) -> HostResult<()> {
-        self.actor_bytes.push((actor, value));
-        Ok(())
     }
 }
 
@@ -689,7 +703,7 @@ fn flag_setters_set_clear_and_skip_none() {
     call(&mut m, 0x002a_39c0, &[1, 1]);
     assert_eq!(flags(&m, 1, 0x134), 0x8000_0000, "and clears on true");
     let before = m.body.clone();
-    for evaluate in [0x002a_2140, 0x002a_3200, 0x002a_39c0] {
+    for evaluate in [0x002a_2140, 0x002a_39c0] {
         call(&mut m, evaluate, &[NONE, 1]);
     }
     assert_eq!(m.body, before, "none is skipped");
@@ -716,14 +730,11 @@ fn unit_reads_answer_their_none_values() {
     m.body.insert((3, 0x138), 0x1234_0007);
     m.body.insert((3, 0x248), 0xaa);
     m.body.insert((3, 0x24c), 0xbb);
-    m.body.insert((3, 0x23c), 0x0000_fe03 << 16);
     assert_eq!(call(&mut m, 0x002a_3910, &[3]), 7, "a short");
     assert_eq!(call(&mut m, 0x002a_3910, &[4]), 0xffff);
     assert_eq!(call(&mut m, 0x002a_4270, &[3]), 0xaa);
     assert_eq!(call(&mut m, 0x002a_4270, &[4]), NONE);
     assert_eq!(call(&mut m, 0x002a_42c0, &[3]), 0xbb);
-    assert_eq!(call(&mut m, 0x002a_4310, &[3]), 1, "3 + -2: the bytes at 0x23e and 0x23f are signed");
-    assert_eq!(call(&mut m, 0x002a_4310, &[4]), 0);
 }
 
 #[test]
@@ -771,8 +782,62 @@ fn actor_references_follow_the_body() {
     m.body.insert((6, 0xa8), 0);
     m.body.insert((6, 0x12c), NONE);
     assert_eq!(call(&mut m, 0x002a_5cb0, &[6]), 0xc3e7_03e7);
-    m.body.insert((6, 0x12c), 0x42);
-    call(&mut m, 0x002a_57b0, &[6, 0x101]);
-    call(&mut m, 0x002a_57b0, &[NONE, 1]);
-    assert_eq!(m.actor_bytes, [(0x42, 1)]);
+}
+
+#[test]
+fn byte_and_inverted_flag_setters() {
+    let mut m = Mock::default();
+    m.body.insert((1, 0x18), 0xffff_ffff);
+    m.body.insert((1, 0xc0), 0);
+    call(&mut m, 0x002a_1920, &[1, 0]);
+    assert_eq!(flags(&m, 1, 0x18), 0xffff_ffff & !(2 << 8), "bit 1 of the byte +0x19");
+    call(&mut m, 0x002a_19a0, &[1, 0]);
+    assert_eq!(flags(&m, 1, 0x18), 0xffff_ffff & !(3 << 8));
+    call(&mut m, 0x002a_1920, &[1, 1]);
+    assert_eq!(flags(&m, 1, 0x18), 0xffff_ffff & !(1 << 8));
+    call(&mut m, 0x002a_1b50, &[1, 0]);
+    assert_eq!(flags(&m, 1, 0xc0), 0x80, "a false argument sets the bit");
+    call(&mut m, 0x002a_1b50, &[1, 1]);
+    assert_eq!(flags(&m, 1, 0xc0), 0);
+}
+
+#[test]
+fn held_tests_and_global_bytes() {
+    let mut m = Mock { action: [0x0000_0400, 0, 0, 0], ..Mock::default() };
+    assert_eq!(call(&mut m, 0x002a_9280, &[]), 1);
+    assert_eq!(call(&mut m, 0x002a_9040, &[]), 0);
+    m.action[slot(unit::ActionWord::Held)] = 0x0004_0000;
+    assert_eq!(call(&mut m, 0x002a_93a0, &[]), 1);
+    assert_eq!(call(&mut m, 0x002a_91c0, &[]), 0);
+    assert_eq!(m.action[slot(unit::ActionWord::Asked)], 1);
+    assert_eq!(m.action[slot(unit::ActionWord::Latched)], 1);
+    call(&mut m, 0x002a_8e90, &[]);
+    call(&mut m, 0x002a_2060, &[]);
+    call(&mut m, 0x002a_4660, &[0]);
+    assert_eq!(call(&mut m, 0x002a_2ea0, &[0x1ff]), 0xff);
+    assert_eq!(
+        m.log,
+        ["action slots reset", "scene 0x1 1", "scene 0x2 0", "scene 0x82 1", "flashlight mode 255"]
+    );
+}
+
+#[test]
+fn any_player_float_equal_to_one() {
+    let mut m = Mock { units: vec![1, 2], ..Mock::default() };
+    m.body.insert((1, 0x264), 1.5f32.to_bits());
+    m.body.insert((2, 0x264), f32::NAN.to_bits());
+    assert_eq!(call(&mut m, 0x002a_8f80, &[]), 0);
+    m.body.insert((2, 0x264), 1.0f32.to_bits());
+    assert_eq!(call(&mut m, 0x002a_8f80, &[]), 1);
+    assert_eq!(call(&mut m, 0x002a_8fa0, &[]), 0, "the other field is separate");
+    m.units.clear();
+    assert_eq!(call(&mut m, 0x002a_8f80, &[]), 0);
+}
+
+#[test]
+fn device_float() {
+    let mut m = Mock::default();
+    m.body.insert((5, 0x134), 0x3f80_0000);
+    assert_eq!(call(&mut m, 0x002a_4780, &[5]), 0x3f80_0000);
+    assert_eq!(call(&mut m, 0x002a_4780, &[NONE]), 0);
 }

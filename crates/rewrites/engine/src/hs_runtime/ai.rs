@@ -461,13 +461,3 @@ pub(super) fn vehicle_from_start(m: &dyn GuestMemory, ai: u32) -> Result<u32, Me
     }
     Ok(NONE)
 }
-
-/// `0x00275ad0`'s store: the actor row `actor & 0xffff` takes `value` at
-/// `+0xb` when its byte `+0xa` is set.
-pub(super) fn set_byte_if_active(m: &mut dyn GuestMemory, actor: u32, value: u8) -> Result<(), MemFault> {
-    let row = row(m, ACTORS, actor, ACTOR)?;
-    if m.u8(row.wrapping_add(0xa))? != 0 {
-        m.set_u8(row.wrapping_add(0xb), value)?;
-    }
-    Ok(())
-}

@@ -54,6 +54,10 @@ pub trait UnitHost {
     fn set_training_text_shown(&mut self, shown: u8) -> HostResult<()>;
     /// The training enabled byte (`+0x6c5`).
     fn set_training_enabled(&mut self, enabled: u8) -> HostResult<()>;
+    /// The action block's four player slots: the bytes at `+0x9d`, `+0x131`,
+    /// `+0x1c5` and `+0x259` cleared, the shorts at `+0x42`, `+0xd6`,
+    /// `+0x16a` and `+0x1fe` set to -1.
+    fn reset_action_slots(&mut self) -> HostResult<()>;
 }
 
 pub const SPECS: &[Spec] = &[
@@ -75,15 +79,28 @@ pub const SPECS: &[Spec] = &[
     Spec::new(0x002a_9550, "player_action_test_lookstick_backward", test_lookstick_backward),
     Spec::new(0x002a_a7a0, "hud_show_training_text", hud_show_training_text),
     Spec::new(0x002a_a840, "hud_enable_training", hud_enable_training),
-    Spec::new(0x002a_3200, "unit_flag_40000", unit_flag_40000),
     Spec::new(0x002a_3970, "unit_flag_800", unit_flag_800),
     Spec::new(0x002a_39c0, "unit_flag_1000_clear_on_true", unit_flag_1000),
     Spec::new(0x002a_3a80, "unit_flag_80000000", unit_flag_80000000),
     Spec::new(0x002a_3e10, "unit_flag_20000", unit_flag_20000),
+    Spec::new(0x002a_3890, "unit_flag_2", unit_flag_2),
+    Spec::new(0x002a_9040, "player_action_held_bit_1", held_bit_1),
+    Spec::new(0x002a_9100, "player_action_held_bit_9", held_bit_9),
+    Spec::new(0x002a_9130, "player_action_held_bit_7", held_bit_7),
+    Spec::new(0x002a_9160, "player_action_held_bit_8", held_bit_8),
+    Spec::new(0x002a_9280, "player_action_held_bit_10", held_bit_10),
+    Spec::new(0x002a_92b0, "player_action_held_bit_11", held_bit_11),
+    Spec::new(0x002a_92e0, "player_action_held_bit_12", held_bit_12),
+    Spec::new(0x002a_9310, "player_action_held_bit_13", held_bit_13),
+    Spec::new(0x002a_93a0, "player_action_held_bit_18", held_bit_18),
+    Spec::new(0x002a_93d0, "player_action_held_bit_19", held_bit_19),
+    Spec::new(0x002a_91c0, "player_action_ask_bit_0", ask_bit_0),
+    Spec::new(0x002a_8e90, "player_action_slots_reset", action_slots_reset),
+    Spec::new(0x002a_8f80, "player_unit_float_264_is_one", any_player_264),
+    Spec::new(0x002a_8fa0, "player_unit_float_2b0_is_one", any_player_2b0),
     Spec::new(0x002a_3910, "unit_read_138", unit_read_138),
     Spec::new(0x002a_4270, "unit_read_248", unit_read_248),
     Spec::new(0x002a_42c0, "unit_read_24c", unit_read_24c),
-    Spec::new(0x002a_4310, "unit_read_23e_23f", unit_read_23e_23f),
     Spec::new(0x002a_4380, "unit_holds_definition", unit_holds_definition),
     Spec::new(0x002a_43e0, "unit_holds_definition_in_hand", unit_holds_definition_in_hand),
 ];
@@ -91,10 +108,6 @@ pub const SPECS: &[Spec] = &[
 /// The unit flags word of a body.
 const UNIT_FLAGS: u32 = 0x134;
 
-bit_setter!(
-    /// `0x002a3200` (callee `0x0011a7f0`): bit 18 of the unit flags (`+0x134`).
-    unit_flag_40000, Access::Unchecked, UNIT_FLAGS, 0x4_0000, false
-);
 bit_setter!(
     /// `0x002a3970` (callee `0x0011b3e0`): bit 11.
     unit_flag_800, Access::Unchecked, UNIT_FLAGS, 0x800, false
@@ -108,6 +121,11 @@ bit_setter!(
     /// `0x002a3a80` (callee `0x0011b460`): bit 31.
     unit_flag_80000000, Access::Unchecked, UNIT_FLAGS, 0x8000_0000, false
 );
+bit_setter!(
+    /// `0x002a3890`: bit 1 of the unit flags.
+    unit_flag_2, Access::Unchecked, UNIT_FLAGS, 0x2, false
+);
+
 bit_setter!(
     /// `0x002a3e10`: bit 17, on a checked unit (`0x000badc0(handle, 3)`).
     unit_flag_20000, Access::Checked(types::UNIT), UNIT_FLAGS, 0x2_0000, false
@@ -132,17 +150,6 @@ fn unit_read_248(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
 /// `0x002a42c0`: the long at `+0x24c`, -1 for none.
 fn unit_read_24c(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
     unit_read(h, args, 0x24c, Width::Long, NONE)
-}
-
-/// `0x002a4310`: the sum of the signed bytes at `+0x23e` and `+0x23f`, as a
-/// short; 0 for none.
-fn unit_read_23e_23f(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
-    let access = Access::Checked(types::UNIT);
-    let unit = handle(args, 0);
-    let Some(low) = h.body_read(unit, access, 0x23e, Width::Byte)? else { return Ok(Cell(0)) };
-    let Some(high) = h.body_read(unit, access, 0x23f, Width::Byte)? else { return Ok(Cell(0)) };
-    let sum = i16::from(low as u8 as i8) + i16::from(high as u8 as i8);
-    Ok(Cell(u32::from(sum as u16)))
 }
 
 /// The definition datum of the object `handle` names: the long at body `+0`.
@@ -281,6 +288,92 @@ fn test_accept(h: &mut dyn Host, _: &[Cell]) -> HostResult<Cell> {
 /// `0x002a9240` (`player_action_test_cancel`).
 fn test_cancel(h: &mut dyn Host, _: &[Cell]) -> HostResult<Cell> {
     ask(h, held::CANCEL)
+}
+
+/// A held-bit test: whether any bit of `mask` is held; the answer is a
+/// boolean byte.
+macro_rules! held_test {
+    ($(#[$doc:meta])* $name:ident, $mask:expr) => {
+        $(#[$doc])*
+        fn $name(h: &mut dyn Host, _: &[Cell]) -> HostResult<Cell> {
+            held_bit(h, $mask)
+        }
+    };
+}
+
+held_test!(
+    /// `0x002a9040`.
+    held_bit_1, 1 << 1
+);
+held_test!(
+    /// `0x002a9100`.
+    held_bit_9, 1 << 9
+);
+held_test!(
+    /// `0x002a9130`.
+    held_bit_7, 1 << 7
+);
+held_test!(
+    /// `0x002a9160`.
+    held_bit_8, 1 << 8
+);
+held_test!(
+    /// `0x002a9280`.
+    held_bit_10, 1 << 10
+);
+held_test!(
+    /// `0x002a92b0`.
+    held_bit_11, 1 << 11
+);
+held_test!(
+    /// `0x002a92e0`.
+    held_bit_12, 1 << 12
+);
+held_test!(
+    /// `0x002a9310`.
+    held_bit_13, 1 << 13
+);
+held_test!(
+    /// `0x002a93a0`.
+    held_bit_18, 1 << 0x12
+);
+held_test!(
+    /// `0x002a93d0`.
+    held_bit_19, 1 << 0x13
+);
+
+/// `0x002a91c0`: bit 0 is asked and latched, and answers whether it is held.
+fn ask_bit_0(h: &mut dyn Host, _: &[Cell]) -> HostResult<Cell> {
+    ask(h, 1)
+}
+
+/// `0x002a8e90`: the block's four per-player slots reset (a byte cleared
+/// and a short set to -1 in each).
+fn action_slots_reset(h: &mut dyn Host, _: &[Cell]) -> HostResult<Cell> {
+    h.reset_action_slots()?;
+    Ok(VOID)
+}
+
+/// Whether any player's unit holds exactly 1.0 at body `+at` (an equal
+/// compare: NaN is not equal).
+fn any_player_float_is_one(h: &mut dyn Host, at: u32) -> HostResult<Cell> {
+    for unit in h.player_units()? {
+        let bits = h.body_read(unit, Access::Unchecked, at, Width::Long)?.unwrap_or(0);
+        if f32::from_bits(bits) == 1.0 {
+            return Ok(Cell(1));
+        }
+    }
+    Ok(Cell(0))
+}
+
+/// `0x002a8f80` (callee `0x0014ed80`).
+fn any_player_264(h: &mut dyn Host, _: &[Cell]) -> HostResult<Cell> {
+    any_player_float_is_one(h, 0x264)
+}
+
+/// `0x002a8fa0` (callee `0x0014ece0`).
+fn any_player_2b0(h: &mut dyn Host, _: &[Cell]) -> HostResult<Cell> {
+    any_player_float_is_one(h, 0x2b0)
 }
 
 /// A look begin: the look latch bits set, and the held bit for the

@@ -96,19 +96,20 @@ pub enum Width {
     Long,
 }
 
-/// Set or clear `mask` in the long at body offset `at`; nothing when a
-/// checked access finds no object.
-pub(super) fn set_bits(
+/// Set or clear `mask` in the `width` bytes at body offset `at`; nothing
+/// when a checked access finds no object.
+pub fn set_bits(
     h: &mut dyn Host,
     object: u32,
     access: Access,
     at: u32,
     mask: u32,
     on: bool,
+    width: Width,
 ) -> HostResult<()> {
-    if let Some(word) = h.body_read(object, access, at, Width::Long)? {
+    if let Some(word) = h.body_read(object, access, at, width)? {
         let word = if on { word | mask } else { word & !mask };
-        h.body_write(object, access, at, Width::Long, word)?;
+        h.body_write(object, access, at, width, word)?;
     }
     Ok(())
 }
@@ -134,6 +135,10 @@ pub const SPECS: &[Spec] = &[
     Spec::new(0x002a_21e0, "object_flag_200000", flag_200000),
     Spec::new(0x002a_2230, "object_flag_1000000", flag_1000000),
     Spec::new(0x002a_2610, "object_set_shield_stun", set_shield_stun),
+    Spec::new(0x002a_4780, "device_get_float_134", device_float_134),
+    Spec::new(0x002a_1920, "object_byte19_flag_2", byte19_flag_2),
+    Spec::new(0x002a_19a0, "object_byte19_flag_1", byte19_flag_1),
+    Spec::new(0x002a_1b50, "object_byte_c0_flag_80_clear_on_true", byte_c0_flag_80),
     Spec::new(0x002a_46b0, "device_flag_10", device_flag_10),
     Spec::new(0x002a_4a20, "device_flag_4", device_flag_4),
 ];
@@ -151,6 +156,18 @@ bit_setter!(
     flag_1000000, Access::Unchecked, 4, 0x100_0000, false
 );
 bit_setter!(
+    /// `0x002a1920`: bit 1 of the byte `+0x19`.
+    byte19_flag_2, Access::Unchecked, 0x19, 0x2, false, Width::Byte
+);
+bit_setter!(
+    /// `0x002a19a0`: bit 0 of the byte `+0x19`.
+    byte19_flag_1, Access::Unchecked, 0x19, 0x1, false, Width::Byte
+);
+bit_setter!(
+    /// `0x002a1b50`: bit 7 of the byte `+0xc0`, which a true argument clears.
+    byte_c0_flag_80, Access::Unchecked, 0xc0, 0x80, true, Width::Byte
+);
+bit_setter!(
     /// `0x002a46b0`: bit 4 of the device word `+0x1cc`, on a checked device.
     device_flag_10, Access::Checked(types::DEVICE), 0x1cc, 0x10, false
 );
@@ -158,6 +175,16 @@ bit_setter!(
     /// `0x002a4a20`: bit 2 of the device word `+0x1cc`, on a checked device.
     device_flag_4, Access::Checked(types::DEVICE), 0x1cc, 0x4, false
 );
+
+/// `0x002a4780`: the float at `+0x134` of a device (no type check); 0.0 for
+/// none.
+fn device_float_134(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
+    let device = handle(args, 0);
+    if device == NONE {
+        return Ok(Cell(0));
+    }
+    Ok(Cell(h.body_read(device, Access::Unchecked, 0x134, Width::Long)?.unwrap_or(0)))
+}
 
 /// `0x002a2610` (callee `0x002a0310`): the shield-stun short (`+0x104`) from
 /// seconds: the tick rate (`[[0x00510c54] + 2]`) times the real, rounded by

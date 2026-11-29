@@ -36,9 +36,6 @@ pub trait AiHost {
     /// `0x00272c90`: the first object placed for an encounter member, or
     /// none.
     fn ai_vehicle_from_start(&mut self, ai: u32) -> HostResult<u32>;
-    /// `0x00275ad0`'s store: the actor `actor` (the actor pool's record, `0x888`
-    /// bytes) takes `value` at `+0xb` when its byte `+0xa` is set.
-    fn set_actor_byte_if_active(&mut self, actor: u32, value: u8) -> HostResult<()>;
 }
 
 /// The reference an object that has no actor answers (`0xc3e703e7`).
@@ -53,26 +50,11 @@ pub const SPECS: &[Spec] = &[
     Spec::new(0x002a_5b30, "ai_actors", actors),
     Spec::new(0x002a_5d70, "ai_vehicle_get", vehicle_get),
     Spec::new(0x002a_5db0, "ai_vehicle_get_from_starting_location", vehicle_from_start),
-    Spec::new(0x002a_57b0, "unit_actor_byte", actor_byte),
     Spec::new(0x002a_5cb0, "object_get_ai", object_get_ai),
 ];
 
 /// The actor word of an object body (`+0x12c`).
 const BODY_ACTOR: u32 = 0x12c;
-
-/// `0x002a57b0` (callee `0x00275ad0`): the unit's actor, when it has one,
-/// takes the argument byte if it is active. A none unit or actor is
-/// skipped.
-fn actor_byte(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
-    let unit = handle(args, 0);
-    if unit != NONE {
-        let actor = h.body_read(unit, Access::Unchecked, BODY_ACTOR, Width::Long)?.unwrap_or(NONE);
-        if actor != NONE {
-            h.set_actor_byte_if_active(actor, args[1].0 as u8)?;
-        }
-    }
-    Ok(VOID)
-}
 
 /// `0x002a5cb0` (callee `0x00272ff0`): the reference to the actor of a
 /// biped or vehicle (the actor word's index with bit 31), else
@@ -150,3 +132,4 @@ fn vehicle_get(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
 fn vehicle_from_start(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
     Ok(Cell(h.ai_vehicle_from_start(handle(args, 0))?))
 }
+

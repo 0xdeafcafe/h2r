@@ -23,6 +23,8 @@ const TIME: u32 = 0x0051_0c54;
 const CINEMATIC: u32 = 0x0051_0c50;
 const CAMERA_CLOCK: u32 = 0x0051_0c6c;
 const FLASHLIGHT: u32 = 0x0051_07e8;
+/// The scene block pointer.
+const SCENE: u32 = 0x004d_e2f4;
 /// The structure BSP index word.
 const BSP_INDEX: u32 = 0x0046_86c4;
 /// The save request words and the revert request bytes.
@@ -237,6 +239,12 @@ impl GameHost for GuestHost<'_> {
             (0..5).try_for_each(|i| m.set_u32(block.wrapping_add(i * 4), 0))
         })
     }
+    fn set_scene_byte(&mut self, at: u32, value: u8) -> HostResult<()> {
+        self.at(|m| m.set_u8(record(m, SCENE, at)?, value))
+    }
+    fn set_flashlight_mode(&mut self, value: u8) -> HostResult<()> {
+        self.at(|m| m.set_u8(record(m, FLASHLIGHT, 8)?, value))
+    }
     fn finish_objectives(&mut self, count: usize) -> HostResult<()> {
         self.at(|m| {
             let block = m.u32(OBJECTIVES)?;
@@ -429,6 +437,16 @@ impl UnitHost for GuestHost<'_> {
     fn set_training_enabled(&mut self, enabled: u8) -> HostResult<()> {
         self.at(|m| m.set_u8(record(m, HUD, 0x6c5)?, enabled))
     }
+    fn reset_action_slots(&mut self) -> HostResult<()> {
+        self.at(|m| {
+            let block = m.u32(ACTION_BLOCK)?;
+            for (byte, short) in [(0x9d, 0x42), (0x131, 0xd6), (0x1c5, 0x16a), (0x259, 0x1fe)] {
+                m.set_u8(block.wrapping_add(byte), 0)?;
+                m.set_u16(block.wrapping_add(short), 0xffff)?;
+            }
+            Ok(())
+        })
+    }
 }
 
 fn action_offset(word: ActionWord) -> u32 {
@@ -459,9 +477,7 @@ impl AiHost for GuestHost<'_> {
     fn ai_vehicle_from_start(&mut self, reference: u32) -> HostResult<u32> {
         self.at(|m| ai::vehicle_from_start(m, reference))
     }
-    fn set_actor_byte_if_active(&mut self, actor: u32, value: u8) -> HostResult<()> {
-        self.at(|m| ai::set_byte_if_active(m, actor, value))
-    }
+
 }
 
 impl CameraHost for GuestHost<'_> {
