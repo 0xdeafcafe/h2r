@@ -289,6 +289,17 @@ mod tests {
         assert_eq!(names(&s).unwrap()[1], ("shadows", "retail"));
     }
 
+    /// The page offers the Reflections values whose stage is built:
+    /// Retail and Planar (`native_render::frame_graph::mirror`), not Full.
+    #[test]
+    fn the_page_offers_planar_and_not_full() {
+        let page = include_str!("../../../../content/ui/settings/graphics.yaml");
+        let offered = |label: &str| page.lines().any(|l| l.trim_start().starts_with("- {") && l.contains(&format!("label: \"{label}\"")));
+        assert_eq!(choice_name(&REFLECTIONS, 1), Some("planar"));
+        assert!(offered("Planar"));
+        assert!(!offered("Full"));
+    }
+
     #[test]
     fn a_row_change_makes_the_preset_custom_and_back() {
         let s = store();

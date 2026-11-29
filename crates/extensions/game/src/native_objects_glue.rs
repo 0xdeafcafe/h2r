@@ -807,6 +807,10 @@ impl Host for Glue {
         sky::draw(self, mem, TagId(model), inputs, mirror, scene);
     }
 
+    fn frame_mirror(&self, words: &[u32; 48], height: f32, scene: &mut frame_scene::SceneBuilder) {
+        sky::mirror(words, height, scene);
+    }
+
     fn frame_objects(&self, mem: &dyn GuestMemory, handles: &[u32], lod: render_bridge::native_scene_lists::LodDetail, scene: &mut frame_scene::SceneBuilder) {
         self.draw_frame_objects(mem, handles, lod, scene);
     }
@@ -2413,6 +2417,17 @@ struct ObjectsPass {
 impl native_render::stage::Stage for ObjectsPass {
     fn name(&self) -> &'static str { "objects" }
 
+    fn mirrors(&self) -> bool { true }
+
+    fn record_mirrored(
+        &mut self, t: &gfx::external::ExternalAttachments, request: &native_render::program::ViewInputs,
+    ) -> native_render::stage::StageWork {
+        match self.mirrored_packets(t, request) {
+            Ok(draws) => native_render::stage::StageWork::Draws(draws),
+            Err(why) => unimplemented!("objects mirror: {why}"),
+        }
+    }
+
     fn samples(&self) -> Vec<frame_types::TargetRef> {
         self.texaccum.map(|_| frame_types::TargetRef::Game(1)).into_iter().collect()
     }
@@ -2444,6 +2459,35 @@ impl ObjectsPass {
         let draws = lit.draws(&t.device, &t.queue, &t.uploads, t.color_format, t.depth_format, t.size, &view,
             crate::native_world_glue::projection_factor(), &self.draws, accumulation)?;
         Ok(draws)
+    }
+}
+
+impl ObjectsPass {
+    /// [`Self::packets`] in the ocean's mirror: each draw's cull winding
+    /// turned (the mirrored camera reverses it), its pipeline made now if
+    /// it is not resident.
+    fn mirrored_packets(
+        &self, t: &gfx::external::ExternalAttachments, request: &native_render::program::ViewInputs,
+    ) -> Result<gfx::external::ExternalDraws, &'static str> {
+        let accumulation = texaccum_level(t, self.texaccum)?;
+        let mut lit = self.models.lit.lock().unwrap_or_else(|e| e.into_inner());
+        let lit = lit.as_mut().ok_or("planned object geometry unavailable")?;
+        if self.draws.iter().any(|(model, draw)| !lit.has_draw_assets(*model, draw)) {
+            return Err("planned object geometry or material unavailable");
+        }
+        if self.draws.iter().any(|(_, d)| d.indices.is_empty()) {
+            return Err("planned object indices empty");
+        }
+        let turned: Vec<(u32, PlannedDraw)> = self.draws.iter().map(|(model, draw)| {
+            let mut draw = draw.clone();
+            if draw.state.primitive.cull_mode.is_some() {
+                draw.state.primitive.front_face = native_render::frame_graph::mirror::flip_winding(draw.state.primitive.front_face);
+            }
+            (*model, draw)
+        }).collect();
+        let view = ViewInputs { size: t.size, ..*request };
+        lit.draws_with_view(&t.device, &t.queue, &t.uploads, t.color_format, t.depth_format, t.size, &view,
+            crate::native_world_glue::projection_factor(), &turned, accumulation, None, None, true)
     }
 }
 

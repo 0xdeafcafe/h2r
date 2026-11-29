@@ -40,11 +40,11 @@ settings:
     number: 4610
     feed: store.graphics.reflections
     title: Reflections
-    help: Retail is the ocean's mirrored sky and the materials' own cubes, at no extra cost.
+    help: Retail is the ocean's mirrored sky and the materials' own cubes, at no extra cost. Planar draws the world and objects in the ocean's mirror too, 1 to 3 ms more on ocean views.
     default: 0
     options:
       - { value: 0, label: "Retail" }
-      # - { value: 1, label: "Planar" }  # the world in the ocean's mirror, +1 to 3 ms on ocean views: later slice
+      - { value: 1, label: "Planar" }
       # - { value: 2, label: "Full" }    # plus screen-space reflections, +1 to 2.5 ms: later slice
   - key: anti_aliasing
     number: 4611

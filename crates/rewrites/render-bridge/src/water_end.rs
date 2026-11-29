@@ -179,6 +179,11 @@ impl ocean::Device for Live {
         crate::native_objects::frame_mirrored_sky(mem, constants).map_err(|_| "unread")
     }
 
+    fn mirror(&mut self, _mem: &mut dyn GuestMemory, constants: &[u32; 48], height: f32) -> Result<(), ocean::Cause> {
+        crate::native_objects::frame_mirror(constants, height);
+        Ok(())
+    }
+
     fn fp(&mut self) -> (&mut u32, u16) {
         (&mut self.mxcsr, self.x87_control)
     }

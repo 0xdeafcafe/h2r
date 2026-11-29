@@ -137,6 +137,13 @@ pub trait Device {
     /// reflection made, whose `c[0..12]` are `constants`
     /// ([`reflection::pass`]).
     fn sky(&mut self, mem: &mut dyn GuestMemory, constants: &[u32; 48]) -> Result<(), Cause>;
+    /// The ocean's mirror for the view the reflection made (`constants` as
+    /// for [`Device::sky`]) over the water plane at `height`: the frame's
+    /// opaque world and objects drawn again on the bound target before the
+    /// sky when Reflections is Planar ([`reflection::pass`]).
+    fn mirror(&mut self, _mem: &mut dyn GuestMemory, _constants: &[u32; 48], _height: f32) -> Result<(), Cause> {
+        Ok(())
+    }
     /// The caller's MXCSR, which the grid's sticky flags land in, and its
     /// x87 control word.
     fn fp(&mut self) -> (&mut u32, u16);

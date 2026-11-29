@@ -1,6 +1,6 @@
 # Graphics options: menu rows for modern rendering
 
-Status: Slice 1 (the page) is built; the stages of slices 2 to 11 are not. Retail rendering and the parts named "Partly built" below exist in `native-render`. The page offers only Retail (and Off); a value with no stage panics by name in `frame_graph::walk` (`RenderOptions::unbuilt`).
+Status: Slices 1 (the page) and 7 (Reflections: Planar) are built; the stages of slices 2 to 6 and 8 to 11 are not. Retail rendering and the parts named "Partly built" below exist in `native-render`. The page offers only Retail (and Off) and Reflections: Planar; a value with no stage panics by name in `frame_graph::walk` (`RenderOptions::unbuilt`).
 Code: `crates/rewrites/native-render/src/options.rs` (`RenderOptions`, `Preset`), `frame_graph.rs` (`walk`), `renderer.rs`, `frame_owner.rs`; `crates/extensions/game/src/graphics_options.rs` (the Defs, the preset), `render_glue.rs` (`render_options`), `video_screen.rs` (the Graphics row), `content/ui/settings/graphics.yaml`; `render.capture {options}` in `agent-proto` and `agent`. It builds on `crates/rewrites/native-render/src/lighting.rs` (`Lighting`, `shadow_scale`), `frame_graph.rs` (`walk`), `frame_graph/shadows.rs`, `sun_tiles_gpu.rs`, `light_choice.rs`, `cone_shadows.rs`, `crates/formats/shaders/src/psh/shadow.rs`, `crates/rewrites/render-bridge/src/water_end/ocean/reflection.rs`, `crates/platform/gfx/src/translate.rs` (`SamplerKey::from_stage`), `crates/extensions/game/src/setting_defs.rs` and `setting_feed.rs`. Tests: `options::tests`, `graphics_options::tests`, `setting_feed::tests` (the Graphics tests), `video_screen::tests`, `render_probe::frame::tests`, `private_capture::tests`, `world_layers_gpu::frame_graph`.
 Switch: `H2_LIGHTING` is the Lighting row's lock; the other variables of "The rows" are listed in [switches.md](../runtime/switches.md).
 
@@ -15,7 +15,7 @@ The aim is retail's look drawn with a modern pipeline: each option keeps the mat
 | Graphics (preset) | Retail, Enhanced, Custom | `graphics.preset` | `H2_GRAPHICS` | nothing | sets the rows below; Custom when one differs from both presets | 0 | Design |
 | Lighting | Retail, E3, Dynamic | `graphics.lighting` | `H2_LIGHTING` | `H2_LIGHTING` (once launch only; now the row's lock) | Retail: the guest's ranked lights. E3: the renderer's 16 chosen lights per pixel, first-person and flashlight lights. Dynamic: the live sun over split lightmaps | E3 +1.0; Dynamic +2 to 3.5 | Retail Built; E3 Partly built; Dynamic Design |
 | Shadows | Retail, High, Ultra | `graphics.shadows` | `H2_SHADOWS` | the shadow half of `Lighting::E3` (`shadow_scale`, the Sharp edge) | Retail: shadowed lights at target 9 (512), retail's 2x2 filter; object shadows as sun tiles. High: those maps as atlas tiles at `shadow_scale`, the Sharp edge, the flashlight casts. Ultra: High, and every chosen cone casts (no-shadow flag ignored, 4 a frame) | High +0.4; Ultra +0.8 | Retail Built; High, Ultra Partly built |
-| Reflections | Retail, Planar, Full | `graphics.reflections` | `H2_REFLECTIONS` | nothing | Retail: the ocean's mirrored sky, materials' own cubes. Planar: the ocean's mirror draws the opaque world and objects too. Full: Planar, and environment-map passes trace the depth buffer before their cube | Planar +1 to 3 on ocean views; Full +1 to 2.5 more | Retail Built; Planar, Full Design |
+| Reflections | Retail, Planar, Full | `graphics.reflections` | `H2_REFLECTIONS` | nothing | Retail: the ocean's mirrored sky, materials' own cubes. Planar: the ocean's mirror draws the opaque world and objects too. Full: Planar, and environment-map passes trace the depth buffer before their cube | Planar +1 to 3 on ocean views; Full +1 to 2.5 more | Retail, Planar Built; Full Design |
 | Anti-Aliasing | Off, Edge | `graphics.anti_aliasing` | `H2_AA` | nothing | Edge: one morphological pass (SMAA 1x) on the scene before the HUD | +0.5 | Design |
 | Texture Filtering | Retail, 4x, 8x, 16x | `graphics.texture_filtering` | `H2_ANISO` | nothing | raises the anisotropy clamp on plain image fetches | +0.3 to 1.0 | Design |
 | Ambient Occlusion | Off, Contact | `graphics.ambient_occlusion` | `H2_AO` | nothing | screen-space occlusion around objects only, multiplied into the baked light | +1 to 1.5 | Design |
@@ -103,7 +103,18 @@ flowchart LR
 | Value | Technique | Where |
 |---|---|---|
 | Retail | the ocean's reflection: the sky drawn into target `0x15` from the camera mirrored about the water height, at the retail window (256 by 512) (`water_end::ocean::reflection`); every other reflection is the material's cube map in layer 8 | built |
-| Planar | the ocean's mirror draws, after the sky, the view's opaque world and object stages again with the mirrored camera, an oblique near plane at the water height (no clip planes in the translated programs) and the target sized to the view's render scale | a graph stage replaying the view's opaque `FrameOp`s with a camera override (`Cameras`) |
+| Planar | the ocean's mirror draws, before the sky, the view's opaque world and object stages again with the mirrored camera, an oblique clip at the water height and the target at the view's render scale | built: `FrameOp::Mirror`, which the reflection pushes after clearing target `0x15`; `frame_graph::mirror` replays the view's opaque stages that `Stage::mirrors` (`WorldPass`, `ObjectsPass`) |
+
+Planar's replay, in the order the reflection draws it:
+
+1. The target's depth is cleared (the reflection binds a colour with no depth).
+2. Each opaque stage of the view that mirrors records again with `c[0..12]` the reflection's mirrored words, the guest size 512 by 256 and the view's own target size. The world draws its selection with no GPU cull (the cull's frustum and pyramid are the view's), the objects draw their planned draws.
+3. The camera's basis is mirrored, so winding reverses: the world's inherited cull and each object draw's cull take the other winding (`mirror::flip_winding`); an object pipeline not yet resident is made at once.
+4. The sky draws last, depth-tested against what the replay drew.
+
+The oblique clip needs no clip plane in the translated programs. They are W-buffered, so their clip z only clips and the depth is w (`shaders::vsh`, `xvs_fixup`). The mirrored view sets `c[2]` to the row `g / 4 * (0, 0, 1, -height)`, where `g` is the length of the w row (depth units per world unit), and starts the W range at `mirror::OBLIQUE_LO` (below 0, which no real range does): `xvs_fixup` then keeps the program's own z, and the rasterizer's `0 <= z <= w` keeps the world above the plane.
+
+A point above the plane that the mirrored camera sees has z below w for any field of view under about 150 degrees, so the far side is the range's own. Stages that do not mirror (decorators, decals, lights, transparents, the first person) draw nothing in the mirror.
 | Full | Planar, plus screen-space reflections in layer 8: the colour and depth after layer 7 are copied (`snapshot_gpu::ColourCopies`, as id 5's copy is made), and a cube fetch in a layer-8 pass becomes a hierarchical march of that depth along R, falling back to the cube | a `PixelOptions` bit per stage in `shaders::psh`, as `sharp_shadow` is; the copy stage before layer 8 |
 
 The fetch is replaced and nothing after it, so the material's tint, mask and Fresnel combiners still weigh the reflection, and a surface with no layer-8 pass never reflects. What Full cannot show: anything off screen, transparents and dynamic lights (the copy is taken before them).
@@ -188,7 +199,7 @@ One lane each, in order. Each lane writes code and tests; the coordinator runs t
 | 4 | **Shadows: High.** Wire the guest's shadowed lights as atlas tiles at `shadow_scale` with the Sharp edge into the one frame | 1 | the existing tile and edge tests moved to the one frame's graph; GPU test: a shadowed cone's ramp is at most 1.5 px wide at 4x | `render.compare` High against Retail differs only near local-light shadow edges |
 | 5 | **Lighting: E3.** Remove `walk`'s `unimplemented!`; call `light_choice` per view; lights beyond the guest's over the structure and first-person parts | 4 | `twenty_candidates_draw_the_sixteen_highest_in_score_order_every_run` and the first-person tests through `walk`; `sim.hashes` equal at Retail and E3 | live: `e3.lights` draws above zero in an E3 capture, none in Retail |
 | 6 | **Shadows: Ultra.** `cone_shadows` choice and atlas slots in the one frame; the flashlight slot | 4, 5 | `a_no_shadow_cone_shadows_the_ground_in_e3_and_not_in_retail` through `walk`; a sphere never casts | live: `cones_drawn` above zero, `cones_kept` zero with the flashlight on |
-| 7 | **Reflections: Planar.** The mirrored opaque replay into target `0x15` at render scale with the oblique near plane | 1 | GPU test on an invented plane and box: the box's mirror image appears below the water line and nothing above the plane leaks under it; the retail value draws the sky alone, unchanged | live: an ocean view's Planar capture differs from Retail only inside the ocean's pixels |
+| 7 (built) | **Reflections: Planar.** The mirrored opaque replay into target `0x15` at render scale with the oblique near plane | 1 | `frame_graph::mirror` tests: the clip row is 0 on the plane, positive above and negative below; GPU test through `walk` (`planar` in `world_layers_gpu/frame_graph.rs`): Retail records the reflection's own stages alone, Planar records the view's opaque stages that mirror again, after the clear and before the sky, with the mirror's words, the oblique range and target `0x15`'s size, and no stage of another view or slot; `shaders` test: the oblique range keeps the program's z | live: an ocean view's Planar capture differs from Retail only inside the ocean's pixels |
 | 8 | **Reflections: Full.** The colour and depth copy before layer 8; the SSR bit in `shaders::psh` for cube fetches | 7 | golden WGSL for a layer-8 program with and without the bit; GPU test: a box in front of an invented mirror material shows in it, and with the box off screen the cube shows | live: GPU ms of the copy and the march at 4x |
 | 9 | **Anti-Aliasing: Edge.** SMAA 1x passes before the HUD | 1 | GPU test: a slanted invented edge has intermediate values after the pass, a flat field is unchanged, the HUD's pixels are unchanged | lab: GPU ms at 4x |
 | 10 | **Ambient Occlusion: Contact.** The masked occlusion stage after layer 5 | 1 | GPU test: an invented box on a plane darkens the plane at its foot and leaves a bare corner of the level untouched; additive layers drawn after are not darkened | live: a capture pair under a vehicle |
@@ -222,14 +233,14 @@ Labels as [dynamic-lighting.md](dynamic-lighting.md), "Evidence labels", with **
 | Planar: the opaque block again at half the view's pixels | **Guess** | the retail opaque block's GPU time is not measured (slice 2) |
 | `frame_graph::walk` panics on `Lighting::E3`; object shadows are sun tiles in every mode | **Code** | `crates/rewrites/native-render/src/frame_graph.rs`, `frame_graph/shadows.rs` |
 | `light_choice` and `cone_shadows` have no caller outside their tests and `sun_casters` | **Code** | `crates/rewrites/native-render/src/` |
-| The ocean's reflection draws only the sky, mirrored | **Code** | `crates/rewrites/render-bridge/src/water_end/ocean/reflection.rs` |
+| The ocean's reflection draws the sky, mirrored, and with Planar the opaque world and objects before it | **Code** | `crates/rewrites/render-bridge/src/water_end/ocean/reflection.rs`, `crates/rewrites/native-render/src/frame_graph/mirror.rs` |
 | Layer 8 is the additive environment map, 977 passes | **E** | [e3-lighting.md](e3-lighting.md), "Pass taxonomy: the layers" |
 
 ## Not verified
 
 - That every layer-8 pass fetches its reflection through a cube stage the translator can recognise, and which water shaders' reflections are layer 8.
 - The share of a frame's pixels with a layer-8 pass, which sets Full's cost.
-- That an oblique near plane keeps the translated programs' W-buffer depth correct in the mirror.
+- That the oblique clip leaves every opaque program's W-buffer depth correct in the mirror, and that every opaque world pass inherits the device's cull (one that sets its own cull keeps its winding in the mirror).
 - That Contact's mask from object spheres is tight enough on vehicles and does not halo bipeds.
 - Every cost above, and the retail frame's GPU time at 4x on the native renderer.
 

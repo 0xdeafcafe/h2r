@@ -273,7 +273,8 @@ pub fn fixup(pos: Vec4, surface: [f32; 2], z_max: f32) -> Vec4 {
 /// [`fixup`] for a W-buffered draw (`VertexUniforms::w_clip`): x, y and w as
 /// there, and z = a (w - lo) with a = hi / (hi - lo), so the rasterizer's
 /// `0 <= z <= w` clip keeps exactly `lo <= w <= hi`. The depth itself is w,
-/// written by the fragment stage.
+/// written by the fragment stage. A `lo` below 0 is the oblique clip: z is
+/// the program's own (a clip-plane row), not a function of w.
 ///
 /// With `clamp` (`D3DDCC_DEPTHCLAMP`) nothing is culled by the range: z is
 /// `w / 2`, and the fragment stage clamps the stored w instead. The
@@ -283,6 +284,13 @@ pub fn fixup_w_buffer(pos: Vec4, surface: [f32; 2], clip: [f32; 2], clamp: bool)
     let [lo, hi] = clip;
     let p = fixup(pos, surface, 1.0);
     let w = p[3];
-    let z = if clamp { 0.5 * w } else { hi / (hi - lo) * (w - lo) };
+    let z = if clamp {
+        0.5 * w
+    } else if lo < 0.0 {
+        // An oblique clip (`lo` below 0): the program's own z, a clip-plane row.
+        pos[2]
+    } else {
+        hi / (hi - lo) * (w - lo)
+    };
     [p[0], p[1], z, w]
 }

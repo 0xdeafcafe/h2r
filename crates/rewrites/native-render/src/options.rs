@@ -6,7 +6,8 @@
 //!
 //! [`RenderOptions::default`] is retail everywhere. A value whose stage is
 //! not built panics by name in the walk (`frame_graph::walk`), so the
-//! Graphics page offers only the built ones.
+//! Graphics page offers only the built ones (Reflections: Planar is
+//! built, `frame_graph::mirror`).
 
 use crate::lighting::{Lighting, lighting_from};
 
@@ -185,7 +186,7 @@ impl RenderOptions {
         }
         let rows = [
             ("Shadows", self.shadows != Shadows::Retail, self.shadows.name()),
-            ("Reflections", self.reflections != Reflections::Retail, self.reflections.name()),
+            ("Reflections", self.reflections == Reflections::Full, self.reflections.name()),
             ("Anti-Aliasing", self.anti_aliasing != AntiAliasing::Off, self.anti_aliasing.name()),
             ("Texture Filtering", self.texture_filtering != TextureFiltering::Retail, self.texture_filtering.name()),
             ("Ambient Occlusion", self.ambient_occlusion != AmbientOcclusion::Off, self.ambient_occlusion.name()),

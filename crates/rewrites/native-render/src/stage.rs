@@ -68,6 +68,13 @@ pub enum FrameOp {
     Copy { from: TargetRef, to: TargetRef },
     /// A typed stage at its slot, drawn on the bound attachments.
     Stage { slot: SlotAt, stage: Box<dyn Stage> },
+    /// The ocean's mirror (`0x0003bd00`, docs/graphics/graphics-options.md,
+    /// "Reflections"): with Reflections at Planar, the stages of game view
+    /// `view`'s opaque slot that [`Stage::mirrors`] draw again on the bound
+    /// attachments (target `0x15`, no depth) under the mirrored view whose
+    /// `c[0..12]` are `words`, clipped to the side of the water plane at
+    /// `height` the world lies on. Retail draws nothing for it.
+    Mirror { view: u8, words: Box<[u32; 48]>, height: f32 },
 }
 
 impl std::fmt::Debug for FrameOp {
@@ -82,6 +89,7 @@ impl std::fmt::Debug for FrameOp {
                 .finish(),
             Self::Copy { from, to } => f.debug_struct("Copy").field("from", from).field("to", to).finish(),
             Self::Stage { slot, stage } => f.debug_struct("Stage").field("slot", slot).field("stage", &stage.name()).finish(),
+            Self::Mirror { view, height, .. } => f.debug_struct("Mirror").field("view", view).field("height", height).finish(),
         }
     }
 }
@@ -108,6 +116,20 @@ pub trait Stage: Send {
     /// The stage's work on `t` for `view`: packets appended to the open
     /// pass, or commands encoded on their own.
     fn record(&mut self, t: &ExternalAttachments, view: &ViewInputs) -> StageWork;
+
+    /// Whether the ocean's mirror draws this stage again
+    /// ([`FrameOp::Mirror`]): the opaque world and objects do, with
+    /// [`Stage::record_mirrored`].
+    fn mirrors(&self) -> bool {
+        false
+    }
+
+    /// The stage's work for the mirror: [`Stage::record`] under the
+    /// mirrored view `view`, whose winding is reversed (the camera's basis
+    /// is mirrored), so a stage draws with its cull's winding turned.
+    fn record_mirrored(&mut self, _t: &ExternalAttachments, _view: &ViewInputs) -> StageWork {
+        unimplemented!("stage {}: it does not draw in the ocean's mirror", self.name())
+    }
 }
 
 /// What a [`Stage`] records.
