@@ -5,6 +5,7 @@
 pub mod callouts;
 pub mod parity;
 mod port_callout;
+mod collision_ports;
 pub mod sim_frame;
 pub mod sim_native;
 pub mod sim_effects;

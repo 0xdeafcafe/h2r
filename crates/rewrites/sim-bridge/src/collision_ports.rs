@@ -1,0 +1,66 @@
+//! Register-level ports at the small collision-unit entries: the weapon
+//! selection leaves, the slot update, the object filter flags and the
+//! public segment-query wrappers (docs/engine/collision-queries.md). Each
+//! body replays retail register for register; its guest calls run as
+//! runner continuations resumed at the retail site after each.
+use crate::sim_native::COLLISION;
+use guest_layout::points;
+use hooks::Builder;
+use runtime::{CpuAbi, ExecCtx, GuestFault, TransferAbi};
+use sim_collision::queries::abi::{object_flags, selection, wrappers};
+
+/// One hook body: the port's `run` for the entry and every resume site.
+macro_rules! port {
+    ($name:ident, $label:literal, $run:path, $sites:path) => {
+        fn $name(cpu: &mut CpuAbi, ctx: &mut ExecCtx, pc: u32) -> Result<TransferAbi, GuestFault> {
+            let transfer = {
+                let mut mem = ctx.memory();
+                $run(cpu, &mut mem, pc)?
+            };
+            crate::port_callout::finish(cpu, ctx, transfer, $sites, $label, move |cpu, ctx, site| {
+                $name(cpu, ctx, site)
+            })
+        }
+    };
+}
+
+port!(selection_map, "WEAPON_SELECTION_MAP", selection::map::run, selection::map::SITES);
+port!(selection_index, "WEAPON_SELECTION_INDEX", selection::index::run, selection::index::SITES);
+port!(slot_update, "WEAPON_SLOT_UPDATE", selection::slot::run, selection::slot::SITES);
+port!(object_collision_flags, "OBJECT_COLLISION_FLAGS", object_flags::run, object_flags::SITES);
+port!(segment_query, "COLLISION_SEGMENT_QUERY", wrappers::segment::run, wrappers::segment::SITES);
+port!(segment_clip, "COLLISION_SEGMENT_CLIP", wrappers::clip::run, wrappers::clip::SITES);
+port!(instance_query, "COLLISION_INSTANCE_QUERY", wrappers::instance_query::run, wrappers::instance_query::SITES);
+port!(object_query, "COLLISION_OBJECT_QUERY", wrappers::object_query::run, wrappers::object_query::SITES);
+
+/// Install the ports and declare the guest functions they call.
+pub(crate) fn install(b: &mut Builder) {
+    for (addr, name) in [
+        (0x0016_65c2, "weapon-slot-status"),
+        (0x0016_7e86, "weapon-slot-refresh"),
+        (0x0016_6992, "weapon-slot-start"),
+        (0x0010_5c20, "weapon-slot-clear"),
+        (0x0003_0bf0, "vector-normalise"),
+        (0x0016_8ae0, "collision-filter"),
+        (0x0016_91a0, "collision-placement"),
+        (0x000b_9ce0, "object-valid"),
+        (0x0016_9510, "collision-object-test"),
+    ] {
+        b.calls_guest_at(addr, name);
+    }
+    b.calls_guest(&points::SIM_COLLISION_QUERY);
+    b.calls_guest(&points::COLLISION_LOCATION);
+    let ports: [(&'static points::Point, fn(&mut CpuAbi, &mut ExecCtx, u32) -> Result<TransferAbi, GuestFault>); 8] = [
+        (&points::WEAPON_SELECTION_MAP, selection_map),
+        (&points::WEAPON_SELECTION_INDEX, selection_index),
+        (&points::WEAPON_SLOT_UPDATE, slot_update),
+        (&points::OBJECT_COLLISION_FLAGS, object_collision_flags),
+        (&points::COLLISION_SEGMENT_QUERY, segment_query),
+        (&points::COLLISION_SEGMENT_CLIP, segment_clip),
+        (&points::COLLISION_INSTANCE_QUERY, instance_query),
+        (&points::COLLISION_OBJECT_QUERY, object_query),
+    ];
+    for (point, body) in ports {
+        b.raw().implement(point, COLLISION, body).optional().replaces_guest();
+    }
+}

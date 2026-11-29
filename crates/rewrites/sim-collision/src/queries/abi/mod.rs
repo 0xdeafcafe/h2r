@@ -3,8 +3,12 @@
 //! object-reference sphere pretest `0x0011e5e0`. See
 //! docs/engine/collision-queries-entries.md.
 pub mod instance;
+pub mod object_flags;
 pub mod query;
+mod regs;
+pub mod selection;
 mod sphere;
+pub mod wrappers;
 
 pub use instance::{Query, ReturnPrediction, populated, trace};
 pub use query::{Prediction, Trace, query, trace_batch};

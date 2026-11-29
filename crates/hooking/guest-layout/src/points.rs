@@ -392,6 +392,22 @@ points! { ALL;
     ANIM_ADDITIVE_NODES @ 0x0028_0ac0: [fn() ret 0], Hot; "docs/perf/sim-budget.md";
     COLLISION_POINT_TO_LEAF @ 0x0014_a280: [fn(node: eax, bsp: ecx, point: edx) -> eax ret 0], Hot; "docs/perf/sim-budget.md";
     COLLISION_GEOMETRY_TEST @ 0x0011_e5e0: [fn(origin: eax, center: ecx, direction: edx, radius: stack 0) -> al ret 4], Hot; "docs/perf/sim-budget.md";
+    /// The weapon selection the block keeps: mode 2 maps 0 to 2 and 1 to 3.
+    WEAPON_SELECTION_MAP @ 0x0016_896f: [fn(selected: eax) -> eax ret 0], Optional; "docs/engine/collision-queries.md";
+    /// The inverse of [`WEAPON_SELECTION_MAP`]: the weapon-entry index of a selection.
+    WEAPON_SELECTION_INDEX @ 0x0016_898b: [fn(selection: eax) -> eax ret 0], Optional; "docs/engine/collision-queries.md";
+    /// Refresh one weapon slot of a user's block for a slot kind.
+    WEAPON_SLOT_UPDATE @ 0x0016_8896: [fn(kind: ebx, block: stack 0, flag: stack 1, slot: stack 2) ret 12], Optional; "docs/engine/collision-queries.md";
+    /// The collision filter flags of an object, from its type data.
+    OBJECT_COLLISION_FLAGS @ 0x0016_b430: [fn(object: eax) -> eax ret 0], Optional; "docs/engine/collision-queries.md";
+    /// The segment query from `start` to `end`: the delta is built on the stack.
+    COLLISION_SEGMENT_QUERY @ 0x0016_a040: [fn(start: eax, end: ecx, ignore_b: edx, flags: stack 0, ignore_a: stack 1, out: stack 2) -> al ret 12], Optional; "docs/engine/collision-queries.md";
+    /// The segment query from `start` to `end` with the end clipped back to the hit.
+    COLLISION_SEGMENT_CLIP @ 0x0016_a7c0: [fn(start: esi, end: edi, ignore_a: edx, ignore_b: ecx, out: stack 0) -> al ret 4], Optional; "docs/engine/collision-queries.md";
+    /// One instance placement's result record: reset, placement test, location.
+    COLLISION_INSTANCE_QUERY @ 0x0016_9430: [fn(flags: eax, record: edi, key: stack 0, start: stack 1, delta: stack 2) -> al ret 12], Optional; "docs/engine/collision-queries.md";
+    /// An object's result record: reset, object test, location.
+    COLLISION_OBJECT_QUERY @ 0x0016_96d0: [fn(flags: eax, record: edi, object: stack 0, start: stack 1, delta: stack 2, ignore_a: stack 3, ignore_b: stack 4) -> al ret 20], Optional; "docs/engine/collision-queries.md";
     /// The HaloScript evaluator shared by argument-evaluating discarded builtins.
     HS_DISCARDED_EVALUATE @ 0x002a_b6c0: [fn(opcode: stack 0, thread: stack 1, first: stack 2) ret 12]; "docs/halo1/ai-control.md";
     /// How strongly the observing actor prioritizes one candidate.
