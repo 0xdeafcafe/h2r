@@ -413,6 +413,14 @@ impl Model {
         &self.strings
     }
 
+    /// The text of string `id`, if it is one of the model's.
+    pub fn text(&self, id: u32) -> Option<&str> {
+        self.strings
+            .iter()
+            .find(|(i, _)| *i == id)
+            .map(|(_, t)| t.as_str())
+    }
+
     fn id(&self, text: &str) -> u32 {
         self.strings
             .iter()

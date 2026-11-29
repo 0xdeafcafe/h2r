@@ -10,6 +10,7 @@
 //! the same fonts.
 
 pub(crate) mod menu_text;
+pub(crate) mod widen;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -404,9 +405,15 @@ pub fn ui_fit() -> Option<UiFit> {
 /// Places a stage drawing `overlay` from `assets` at this point in the
 /// frame, in the UI fit set here: whether it was placed.
 pub fn place(mem: &mut dyn GuestMemory, overlay: Arc<Overlay>, assets: Arc<Mutex<OverlayAssets>>) -> bool {
+    place_with(mem, overlay, assets, false)
+}
+
+/// [`place`], with `widen` for a menu's list: its pieces on a canvas edge
+/// grow to the window's edge ([`widen`]).
+fn place_with(mem: &mut dyn GuestMemory, overlay: Arc<Overlay>, assets: Arc<Mutex<OverlayAssets>>, widen: bool) -> bool {
     let fit = ui_fit().map(|f| f.transform);
     let objects = model_view_objects(&*mem, &overlay);
-    let pass = OverlayPass { overlay, assets: Some(assets), movie: None, objects, fit, tail: false };
+    let pass = OverlayPass { overlay, assets: Some(assets), movie: None, objects, fit, tail: false, widen };
     crate::native_targets_glue::push(&*mem, FrameSlot::Overlay, pass);
     true
 }
@@ -429,7 +436,7 @@ fn model_view_objects(mem: &dyn GuestMemory, overlay: &Overlay) -> Option<crate:
 /// the stage records. Whether it was placed.
 pub fn place_movie(mem: &mut dyn GuestMemory, overlay: Overlay, movie: native_render::overlay::MovieImage) -> bool {
     let fit = ui_fit().map(|f| f.transform);
-    let pass = OverlayPass { overlay: Arc::new(overlay), assets: None, movie: Some(movie), objects: None, fit, tail: false };
+    let pass = OverlayPass { overlay: Arc::new(overlay), assets: None, movie: Some(movie), objects: None, fit, tail: false, widen: false };
     crate::native_targets_glue::push(&*mem, FrameSlot::Overlay, pass);
     true
 }
@@ -446,7 +453,7 @@ pub fn place_blit(mem: &mut dyn GuestMemory, blit: &render_bridge::render_frame:
         height: blit.size[1],
         bgra: Arc::from(blit.bgra.as_slice()),
     };
-    let pass = OverlayPass { overlay: Arc::new(blit::overlay(blit)), assets: None, movie: Some(picture), objects: None, fit: None, tail: false };
+    let pass = OverlayPass { overlay: Arc::new(blit::overlay(blit)), assets: None, movie: Some(picture), objects: None, fit: None, tail: false, widen: false };
     crate::native_targets_glue::push(&*mem, FrameSlot::Outside, pass);
     Ok(())
 }
@@ -456,7 +463,7 @@ pub fn place_blit(mem: &mut dyn GuestMemory, blit: &render_bridge::render_frame:
 /// unfitted (the guest's quads are the window's, in the target's pixels).
 /// Whether it was placed.
 pub fn place_tail(mem: &mut dyn GuestMemory, overlay: Overlay) -> bool {
-    let pass = OverlayPass { overlay: Arc::new(overlay), assets: None, movie: None, objects: None, fit: None, tail: true };
+    let pass = OverlayPass { overlay: Arc::new(overlay), assets: None, movie: None, objects: None, fit: None, tail: true, widen: false };
     let (colour, depth) = native_render::frame_graph::FRAME_TARGETS;
     native_render::frame_builder().push(native_render::FrameOp::Bind { colour, depth });
     crate::native_targets_glue::push(&*mem, FrameSlot::Outside, pass);
@@ -507,7 +514,7 @@ pub fn place_menu(
         let _ = fill_glyphs(&mut a.glyphs, part, &fonts, scale);
     }
     drop(a);
-    place(mem, Arc::clone(part), assets)
+    place_with(mem, Arc::clone(part), assets, true)
 }
 
 /// The renderer's overlay programs and resident textures, on the device
@@ -550,6 +557,9 @@ struct OverlayPass {
     /// with no model view, which draws with no object stage.
     objects: Option<crate::native_objects_glue::model_view::Planned>,
     fit: Option<[f32; 4]>,
+    /// A menu's list: a piece on the canvas's edge grows to the window's
+    /// ([`widen`]).
+    widen: bool,
     /// The frame tail's: its refusals are counted as the tail's.
     tail: bool,
 }
@@ -582,7 +592,9 @@ impl Stage for OverlayPass {
         // shared items as they are, with no copy a frame.
         let fitted = self.fit.map(|fit| {
             let mut overlay = (*self.overlay).clone();
+            let strips = if self.widen { widen::extensions(&overlay, fit) } else { Vec::new() };
             fit_overlay(&mut overlay, Some(fit));
+            widen::splice(&mut overlay, strips);
             overlay
         });
         let overlay: &Overlay = fitted.as_ref().unwrap_or(&*self.overlay);

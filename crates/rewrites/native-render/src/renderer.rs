@@ -76,6 +76,11 @@ impl Renderer {
         self.timer.skipped()
     }
 
+    /// The display's size in pixels.
+    pub fn output(&self) -> (u32, u32) {
+        self.output
+    }
+
     /// The display's new size: its targets are made again at the scale
     /// that fills it.
     pub fn resize(&mut self, output: (u32, u32)) {

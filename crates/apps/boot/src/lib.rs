@@ -587,10 +587,9 @@ fn run_configured(
     #[cfg(feature = "gpu")]
     let viewer_lod = host.gfx_view.as_ref().and_then(|view| view.viewer_lod.clone());
     #[cfg(feature = "gpu")]
-    let mut active_size = output_size.as_ref().map(|output| {
-        let initial = output();
-        Arc::new(move || initial) as run_opts::NativeSize
-    });
+    // Live: a resize or a move to another display changes the raster the
+    // layout is placed on, as it changes the one the renderer draws.
+    let mut active_size = output_size.clone();
     std::fs::create_dir_all(&opts.data_root)?;
     let mut cfg = vfs::Config::new(&opts.data_root, x.certificate.title_id);
     cfg.mmap_disc = host_light;

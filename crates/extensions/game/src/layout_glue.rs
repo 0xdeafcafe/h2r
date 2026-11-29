@@ -716,6 +716,10 @@ pub fn install(
         if settings_items > 0 {
             mem.map_zeroed(SETTINGS_EXTRA_BASE, SETTINGS_EXTRA_SIZE, Permissions::RW)?;
         }
+        if with_settings {
+            // The Settings pane's picture block copies.
+            mem.map_zeroed(crate::tweakers::PICTURE_COPIES, 0x1000, Permissions::RW)?;
+        }
         let mut served = served_strings(with_speaker, with_lightbar);
         served.extend(model.strings().iter().map(|(i, t)| (*i, t.as_str())));
         served.extend(crate::pause_menu::TEXTS.iter().copied());
@@ -1001,11 +1005,17 @@ pub fn install(
                 if with_settings
                     && let Some(help) = video_screen::settings_pane(&pane_model, id, row)
                 {
+                    let text = |i: u32| pane_model.text(i).unwrap_or_default().to_owned();
+                    let pane = crate::tweakers::SettingsPane {
+                        title: text(help.title),
+                        description: text(help.description),
+                        image: help.image,
+                    };
                     let base = mem.u8(screen + 0x5f3)? as i8;
                     drop(mem);
                     let word = live.2 + 8;
                     return hooks::entry::start_with(cpu, ctx, PANE_SET, move |cx| {
-                        Box::pin(crate::tweakers::settings_pane(cx, help, sh, screen, base, word))
+                        Box::pin(crate::tweakers::settings_pane(cx, pane, sh, screen, base, word))
                     });
                 }
                 // Any other of ours keeps the pane shown.

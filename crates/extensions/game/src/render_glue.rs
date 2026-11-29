@@ -79,8 +79,10 @@ pub fn install_game(
     render_bridge::scene_step::set_seal_observer(Some(render_bridge::scene_step::SealObserver { sealed, reset }));
     crate::native_world_glue::set_render_device(ctx.device.clone(), ctx.queue.clone());
     let renderer = native_render::Renderer::new(ctx, output());
+    let live_output = output.clone();
     let display = native_render::frame_graph::display_rate::Display::new(fps);
-    let owner = native_render::FrameOwner::new(renderer, presenter, frames, display).with_options(options);
+    let owner = native_render::FrameOwner::new(renderer, presenter, frames, display).with_options(options)
+        .with_output(Box::new(move || live_output()));
     let captures = owner.captures();
     let _ = CAPTURES.set(Mutex::new(captures));
     // Whole-frame `render.capture`: the frame owner reads presents back

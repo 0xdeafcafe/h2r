@@ -72,12 +72,48 @@ fn row_text(c: &mut Call, e: &Arc<Ext>) -> Result<Flow, GuestFault> {
         return Ok(Flow::Continue);
     };
     once(&e.drawn, &format!("{}: row text", e.id));
+    let literal = literal_texts(&e.model, &texts);
     c.answer_async(move |cx| -> EntryFuture {
         Box::pin(async move {
             list_class::draw_texts(&cx, item, texts).await?;
+            draw_literal(&cx, item, literal).await?;
             Ok(Ret::new(0, 8))
         })
     })
+}
+
+/// The text of each of `texts` that never changes in memory: the Resolution
+/// value's slot is left to the locale source (the game text is rewritten there).
+fn literal_texts(model: &Model, texts: &[(u32, u32)]) -> Vec<(u32, String)> {
+    texts
+        .iter()
+        .filter_map(|(index, id)| Some((*index, model.text(*id)?.to_owned())))
+        .filter(|(_, t)| !t.is_empty() && t != crate::video_screen::resolution::VALUE_SLOT)
+        .collect()
+}
+
+/// Writes each text into the buffer of the item's text widget of that index,
+/// after `draw_texts`: the string lookup did not answer our ids on this
+/// screen, so the retail row text left the label empty.
+async fn draw_literal(
+    cx: &guest_layout::entry::Cx,
+    item: u32,
+    texts: Vec<(u32, String)>,
+) -> Result<(), guest_layout::entry::EntryError> {
+    for (index, text) in texts {
+        let widget = cx
+            .call(
+                guest_layout::entry::GuestCall::new(guest_layout::points::ITEM_TEXT.base)
+                    .ecx(item)
+                    .args([6, index, 0]),
+            )
+            .await?
+            .eax;
+        if widget != 0 {
+            cx.write(|m| list_class::write_literal(m, widget, &text))?;
+        }
+    }
+    Ok(())
 }
 
 fn row_chosen(c: &mut Call, e: &Arc<Ext>) -> Result<Flow, GuestFault> {
@@ -175,6 +211,22 @@ mod tests {
             m.press(m.row(List::Settings, 3).unwrap()),
             Chosen::Open(video_screen::VOICE_SCREEN)
         );
+    }
+
+    #[test]
+    fn a_settings_rows_label_is_also_written_as_literal_text() {
+        let m = model();
+        let texts = texts(&m, List::Settings, SETTINGS_ROWS as i16, true).unwrap();
+        assert_eq!(literal_texts(&m, &texts), [(0, "Video".to_owned())]);
+        let voice = texts_for(&m, SETTINGS_ROWS as i16 + 1);
+        assert_eq!(literal_texts(&m, &voice), [(0, "Voice".to_owned())]);
+        // An empty text, and the Resolution value's slot, are left to the lookup.
+        let slot = m.strings().iter().find(|(_, t)| t.is_empty()).unwrap().0;
+        assert!(literal_texts(&m, &[(1, slot)]).is_empty());
+    }
+
+    fn texts_for(m: &Model, row: i16) -> Vec<(u32, u32)> {
+        texts(m, List::Settings, row, true).unwrap()
     }
 
     #[test]
