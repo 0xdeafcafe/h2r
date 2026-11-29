@@ -261,7 +261,7 @@ detail variants-changes "${changed[@]}" --crop 'win:###variants-inspector' --cro
 # Renamed, then saved: it joins the Saved list.
 detail variants-rename --tool variants --variant 3 --copy-variant "Swords Night" \
   --do 'click ##variant-name; key end; key backspace*20; type Lockout Swords' --crop 'win:###variants-settings' --crop-height 110
-detail variants-saved "${changed[@]}" --do 'click Save' --crop 'win:###variants-list' --crop-height 200
+detail variants-saved "${changed[@]}" --do 'click File; click Save' --crop 'win:###variants-list' --crop-height 200
 # Export's hover help, and pasting a portable variant.
 detail variants-export --tool variants --variant 3 --copy-variant "Swords Night" --do 'hover Export...' \
   --crop 'win:###variants-inspector' --crop 'win:##Tooltip' --crop-height 160

@@ -18,10 +18,14 @@ pub const ANGLE_NUDGE_STEPS: [f32; 6] = [1.0, 5.0, 15.0, 30.0, 45.0, 90.0];
 /// The toolbar's Options button and its popover. Returns whether the
 /// button is hovered, for the status bar's hint.
 pub(super) fn button(ui: &Ui, app: &mut App) -> bool {
-    if ui.button(format!("{} Options##tool-options", icon::SLIDERS)) {
+    if ui.button_with_size(
+        format!("{}##tool-options", icon::SLIDERS),
+        [theme::TOOL_BUTTON, ui.frame_height()],
+    ) {
         ui.open_popup("tool-options");
     }
     let hovered = ui.is_item_hovered();
+    ui.set_item_tooltip("Tool options: nudge steps, gravity, snaps and random turns");
     if let Some(_popup) = ui.begin_popup("tool-options") {
         controls(ui, &mut app.tool_options);
     }

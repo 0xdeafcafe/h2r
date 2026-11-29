@@ -69,44 +69,51 @@ away" says. A tab's editor is always in the centre.
 
 ### The document header
 
-Every document draws the same strip above its editor (`ui/doc_header.rs`,
-one function every surface calls):
+Every document draws the same one-row strip above its editor
+(`ui/doc_header.rs`, one function every surface calls;
+[studio-redesign.md](studio-redesign.md), "The shell", has the row over
+the viewport, with its tools):
 
 ```
 +------------------------------------------------------------------------------------+
-| < >  pogo > Sounds > sound\dialog\multiplayer\flavor\superbounce        [in Browser]|
-| snd!  new in pogo   into: pogo *      Preview: (o) Studio ( ) My game  [In game]    |
-| [Check 2]  [Undo] [Redo] [Revert]  [Save]              Links v   Open with v        |
+| (o pogo . new *)                                               [Studio | In game]  |
++------------------------------------------------------------------------------------+
+| (o Disc . not in a project) [Add to project]                   [Studio | In game]  |
 +------------------------------------------------------------------------------------+
 ```
 
-- **Where it is.** Back and forward (Alt+Left, Alt+Right; the history of
-  `app/navigation.rs`: the tag history keeps the selection inside tags,
-  and `DocTrail` keeps the documents of every kind brought to the front,
-  so Back from a tag returns to the variant that led to it), then the
-  trail: package, kind, path. A script, a variant and a playlist file are
-  the `item:` of the package that carries them (`App::doc_asset`), and a
-  HUD opened from a package is that package. Each part of the trail opens the
-  Browser there. **In Browser** selects the asset's row.
-- **What it is.** The kind, the origin badge the Browser shows (on the
-  disc, **edited by** or **new in** a package), and the edit target the
-  next edit goes to.
-- **Preview, Check, Undo, Redo, Revert, Save** ("Shared patterns").
-- **Links** and **Open with**.
+| Part | What it is |
+|---|---|
+| Chip | where the document lives: on the disc and in no package, **edited** by a package, **new** in one, or a package's own item. A `*` marks unsaved edits. Its tooltip is the trail (package, kind, path); a click lists the kind and origin badge the Browser shows, the edit target the next edit goes to, **Show in Browser**, **New from this...** and **Add to package** |
+| **Add to project** | drawn while the document is in no package: it picks the edit target when there is none, else adds the document to it |
+| Preview switch | the document's preview target, and **In game** ("Shared patterns") |
+
+The Edit menu holds the rest for the document in front
+(`doc_header::edit_menu`): **Undo**, **Redo**, **Revert**, **Check**,
+**Links**, **Open with**, **Show in Browser** and **New from this...**.
+**Save** is File's (Cmd+S).
+
+Back and forward are Alt+Left and Alt+Right and the mouse's side buttons
+(the history of `app/navigation.rs`: the tag history keeps the selection
+inside tags, and `DocTrail` keeps the documents of every kind brought to
+the front, so Back from a tag returns to the variant that led to it). A
+script, a variant and a playlist file are the `item:` of the package
+that carries them (`App::doc_asset`), and a HUD opened from a package is
+that package. The breadcrumb is the bar's.
 
 ### Links
 
 `app/links.rs` answers one question for any asset: what it uses, what
 uses it, and which editors open it. `asset.links {asset}` is the same
-answer over the API, and the header's two menus and the inspector's
-**Where used** section draw it.
+answer over the API, and the Edit menu's **Links** and **Open with** and
+the inspector's **Where used** section draw it.
 
 The Browser lists the same rows in place of its list
 (`app/assets/browse.rs`, `ui/browser.rs`):
 
 | View | From | Rows | API |
 |---|---|---|---|
-| **Where used** | a row's menu, the header's **Links** menu | the asset's `used_by` | `asset.where_used {asset}` |
+| **Where used** | a row's menu, Edit's **Links** menu | the asset's `used_by` | `asset.where_used {asset}` |
 | **Show edits** | the same menus, on a tag or a package | each item with a patch on the tag in load order, or the package's own edits; `via` is the item's lines | `asset.edits {asset}` |
 
 A view's heading names its asset and **Clear** (`Action::ClearBrowse`)

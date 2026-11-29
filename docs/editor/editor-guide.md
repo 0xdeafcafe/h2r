@@ -60,18 +60,21 @@ full resolution so their text reads. Section 13 says how they are made.
    anything** (Cmd/Ctrl+P). Search covers tags across the tree, package
    items, voices and commands. A Problems row can also take you to an
    asset or a line in a script. [Code](../../crates/apps/studio/src/app/commands.rs)
-2. Use **<** and **>** above the editor to step through document history.
-   The trail shows the asset's location, kind and name. For tags, the
-   badge below the trail shows the tag group and whether a package adds
-   or edits it. **In Browser** selects the asset's row. **into:** shows
-   the edit target, with a `*` when the document has unsaved edits.
+2. Use Alt+Left and Alt+Right to step through document history. The
+   chip above the editor says where the asset lives: on the disc, edited
+   by a package or new in one, with a `*` when the document has unsaved
+   edits. Hover it for the asset's location, kind and name, and click it
+   for **Show in Browser**, which selects the asset's row. While the
+   asset is in no package, **Add to project** beside the chip brings it
+   into one.
    [Code](../../crates/apps/studio/src/ui/doc_header.rs)
-3. Open **Links** and look under **Uses** for dependencies or **Used by**
-   for references back to the asset. Pick a tag to open it or a package,
-   item or voice to locate its Browser row. Hover a link to see where it
-   comes from. **Show all in the Browser** lists the whole section,
-   including links beyond the first 20 per role. **Open with** lists
-   editor choices. Hover an unavailable choice for its reason.
+3. Open **Edit > Links** and look under **Uses** for dependencies or
+   **Used by** for references back to the asset. Pick a tag to open it or
+   a package, item or voice to locate its Browser row. Hover a link to
+   see where it comes from. **Show all in the Browser** lists the whole
+   section, including links beyond the first 20 per role. **Edit > Open
+   with** lists editor choices. Hover an unavailable choice for its
+   reason.
    [Code](../../crates/apps/studio/src/ui/doc_header.rs)
 
 ### Preview, check, apply and undo
@@ -82,10 +85,10 @@ full resolution so their text reads. Section 13 says how they are made.
   (Cmd/Ctrl+Enter). The Game panel comes forward with the result.
   Variants launch Studio's own game, and scripts reload into it.
   [Code](../../crates/apps/studio/src/app/preview_switch.rs)
-- **Check.** Click **Check** to refresh **Problems**. The number on the
-  button counts findings for the front asset. Click a finding to go to
+- **Check.** Choose **Edit > Check** to refresh **Problems**. The number
+  on the item counts findings for the front asset. Click a finding to go to
   its asset or location. [Code](../../crates/apps/studio/src/app/problems.rs)
-- **Apply.** Make edits in the document, then use **Save** (Cmd/Ctrl+S)
+- **Apply.** Make edits in the document, then use **File > Save** (Cmd/Ctrl+S)
   to keep them. Package saves ask for a local package when the edit target
   is unset. Pick one or enter a name and click **New package...**.
   Scripts, variants, playlist files, selected animation clips and
@@ -93,7 +96,7 @@ full resolution so their text reads. Section 13 says how they are made.
   control when you want a standalone file.
   [Code](../../crates/apps/studio/src/app/doc_save.rs)
 - **Undo.** **Undo** and **Redo** act on the front document. Use
-  Cmd/Ctrl+Z and Cmd/Ctrl+Shift+Z, or the buttons in the header. A tag's
+  Cmd/Ctrl+Z and Cmd/Ctrl+Shift+Z, or the items in the Edit menu. A tag's
   history covers field edits and the steps from its specialized editor.
   The header's **Revert** is disabled. Game variants has its own **Revert**
   in the Inspector. [Code](../../crates/apps/studio/src/app/shell.rs)

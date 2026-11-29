@@ -9,10 +9,14 @@ use crate::theme::{self, icon};
 /// The toolbar's Show button and its popover. Returns whether the
 /// button is hovered, for the status bar's hint.
 pub(super) fn show_button(ui: &Ui, app: &App, actions: &mut Vec<Action>) -> bool {
-    if ui.button(format!("{} Show", icon::LAYERS)) {
+    if ui.button_with_size(
+        format!("{}##Show", icon::LAYERS),
+        [theme::TOOL_BUTTON, ui.frame_height()],
+    ) {
         ui.open_popup("viewport-layers");
     }
     let hovered = ui.is_item_hovered();
+    ui.set_item_tooltip("Show: what the viewport draws");
     if let Some(_popup) = ui.begin_popup("viewport-layers") {
         controls(ui, app, actions);
     }

@@ -190,6 +190,9 @@ pub enum Action {
     SaveMapAs(PathBuf),
     /// The answer to the first-edit picker.
     ChooseEditTarget(EditChoice),
+    /// Open the first-edit picker with no change held: **Add to project**
+    /// on the strip of a document with no edit target.
+    PickEditTarget,
     /// Open one of the open map's packages (by directory name).
     OpenPackage(String),
     /// Open a package from the Maps list (by [`PackageEntry::key`]): a
@@ -1265,6 +1268,7 @@ impl App {
             Action::SaveRules | Action::SaveAnimation { .. } | Action::SaveVoiceLines(_)
             | Action::SaveVoiceClip { .. } => self.save_to_target(action),
             Action::ChooseEditTarget(choice) => self.choose_edit_target(choice),
+            Action::PickEditTarget => self.edits.open_picker(),
             Action::OpenPackageEntry(key) => self.open_package_entry(&key),
             Action::OpenMapPack(key) => self.open_pack_map(&key),
             Action::SelectHalo1Map(name) => self.select_halo1_map(&name),
