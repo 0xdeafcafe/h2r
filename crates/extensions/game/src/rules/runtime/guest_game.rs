@@ -200,7 +200,7 @@ impl Game for GuestGame<'_> {
             id::SLOT_OF => p.map_or(::rules::ty::NONE, i32::from),
             id::SIDE_OF => match p {
                 None => ::rules::ty::NONE,
-                Some(p) if self.variant("team_play") == 0 => 16 + i32::from(p),
+                Some(p) if self.variant("team_play") == 0 => ::rules::Limits::RETAIL.players as i32 + i32::from(p),
                 Some(p) => self
                     .roster()
                     .iter()

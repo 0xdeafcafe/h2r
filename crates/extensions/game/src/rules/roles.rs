@@ -115,7 +115,7 @@ pub(super) fn guest_state(m: &dyn GuestMemory, state: Option<State>) -> Option<S
 /// Trait answers for a current holder or a stale native Juggernaut role.
 pub(super) fn answer(m: &dyn GuestMemory, state: State, player: u32, trait_id: u32) -> Option<bool> {
     let slot = (player & 0xffff) as u16;
-    if slot >= 16 || !(1..=3).contains(&trait_id) {
+    if !::rules::Limits::RETAIL.has_player(usize::from(slot)) || !(1..=3).contains(&trait_id) {
         return None;
     }
     let holder = state.mask & (1 << slot) != 0;

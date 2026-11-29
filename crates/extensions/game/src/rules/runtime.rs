@@ -1542,7 +1542,7 @@ impl Runtime {
             // explicitly or crown again.
             if projects_role {
                 let expired = before & !vm.ext().role_mask;
-                for player in 0u8..16 {
+                for player in 0..::rules::Limits::RETAIL.players as u8 {
                     let clear = Call::RoleTraits { player, on: false };
                     if expired & (1 << player) != 0 && !g.calls[first_call..].contains(&clear) {
                         g.calls.push(clear);
