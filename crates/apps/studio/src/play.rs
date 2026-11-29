@@ -300,6 +300,9 @@ pub struct Play {
     launches: u32,
     /// The `h2` binary typed in the panel (empty: found as `launch::find_h2`).
     pub h2_path: String,
+    /// The Game panel's Bots: Clankers the own game starts with (`h2 play
+    /// --editor --bots N`, docs/editor/game-view.md, "Bots"). None: no bots.
+    pub bots: Option<boot::editor_bots::Request>,
     /// The socket typed in the panel.
     pub socket_text: String,
     /// What the last launch ran, for the panel.
@@ -367,6 +370,7 @@ impl Play {
             pause_on_return: false,
             launches: 0,
             h2_path: String::new(),
+            bots: None,
             socket_text: String::new(),
             last_command: None,
             // Looks at nothing: tests and anything headless. The window's
@@ -807,6 +811,7 @@ impl Play {
             map_dir: Some(map_dir),
             editor,
             variant_file,
+            bots: self.bots.filter(|_| editor),
         })
     }
 

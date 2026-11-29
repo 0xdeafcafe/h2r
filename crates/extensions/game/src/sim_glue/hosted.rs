@@ -42,7 +42,7 @@ impl Network {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Step {
+pub(crate) enum Step {
     Create,
     SquadCreated,
     SessionStarted,
@@ -52,18 +52,18 @@ enum Step {
 
 /// A sample at the same guest boundary that supplied the wait or acknowledgement.
 #[derive(Default)]
-struct Facts {
+pub(crate) struct Facts {
     main_menu: bool,
     networking: bool,
     lobby_on: bool,
-    session_type: Option<u32>,
+    pub(crate) session_type: Option<u32>,
     squad: Option<u32>,
     squad_state: Option<u32>,
     network_class: Option<u32>,
 }
 
 impl Facts {
-    fn read(m: &impl Gm) -> Self {
+    pub(crate) fn read(m: &impl Gm) -> Self {
         let networking = m.u8(points::NETWORK_READY.base).is_some_and(|r| r != 0);
         let squad = networking
             .then(|| m.u32(points::SQUAD_SESSION.base))
@@ -97,7 +97,7 @@ impl Facts {
         }
     }
 
-    fn wait(&self) -> Option<&'static str> {
+    pub(crate) fn wait(&self) -> Option<&'static str> {
         if !self.main_menu {
             Some("waiting for the main menu")
         } else if !self.networking {
@@ -111,7 +111,7 @@ impl Facts {
 
     /// An allocated menu object may remain at the same address after teardown.
     /// A replacement releases ownership too, even if its address was reused.
-    fn lost_after(&self, step: Step, current: Option<bool>) -> bool {
+    pub(crate) fn lost_after(&self, step: Step, current: Option<bool>) -> bool {
         matches!(
             step,
             Step::SquadCreated | Step::SessionStarted | Step::Start
@@ -149,7 +149,7 @@ impl Default for LobbyState {
 /// player per seat and one peer per machine (this host's own and each
 /// phantom's). `None`: ready to try. The same for a playerless host and a
 /// mixed roster.
-fn start_gate(
+pub(crate) fn start_gate(
     s: Option<&coop_probe::Session>,
     cycle: Option<u32>,
     map: u32,
@@ -374,7 +374,7 @@ fn result_stage(next: Step, why: Option<&str>) -> Option<SetupStage> {
     }
 }
 
-fn open_step(step: Step, progress: SimOpen) -> (Step, Option<String>) {
+pub(crate) fn open_step(step: Step, progress: SimOpen) -> (Step, Option<String>) {
     match progress {
         SimOpen::Wait(why) => (step, Some(why.into())),
         SimOpen::SquadCreated => (Step::SquadCreated, None),

@@ -105,6 +105,7 @@ connection to hold `session.claim`.
 | `input.route.status` | read | [Routes](agent-api-input.md#routes) |
 | `state.save`, `load`, `list`, `drop`, `fork` | act (`list` read) | [`state`](agent-api-input.md#state-machine-snapshots) |
 | `bots.stats` | read | [Bot combat](agent-api-sim.md#bot-combat) |
+| `bots.add`, `bots.remove` | act | [Seating bots](agent-api-sim.md#seating-bots) |
 | `bots.bounce_to` | act | [Bounce routes](agent-api-sim.md#bounce-routes) |
 | `bots.bounce_status`, `superbounce.spots` | read | [Bounce routes](agent-api-sim.md#bounce-routes) |
 | `player.goto`, `player.goto_cancel` | act | [`player.goto`](agent-api-sim.md#playergoto-drive-the-player-somewhere) |

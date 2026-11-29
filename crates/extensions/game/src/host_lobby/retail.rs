@@ -623,6 +623,33 @@ impl Machine {
             .await
     }
 
+    /// Studio's own game with bots (`h2 play --editor --bots N`,
+    /// `crate::editor_bots::host`): a System Link lobby on `map` with room
+    /// for 16 players, so `bots.add` can seat more later, on the level's
+    /// variant (`variant`, a record's `0x130` bytes) or retail's Slayer.
+    pub(crate) async fn advance_editor_open(
+        &mut self,
+        cx: &Cx,
+        map: u32,
+        variant: Option<&[u8]>,
+        scratch: u32,
+    ) -> Result<SimOpen, RpcError> {
+        let variant = match variant {
+            Some(bytes) => Variant::Named(Box::new(
+                variant::VariantRecord::from_bytes(bytes)
+                    .ok_or_else(|| unavailable("the level's game variant is not a variant record"))?,
+            )),
+            None => Variant::Stock(sim_bench::config::GameType::Slayer),
+        };
+        let config = Config {
+            live: false,
+            map,
+            max_players: session::MAX as u8,
+            variant,
+        };
+        self.open(cx, &config, scratch, None, &[]).await
+    }
+
     /// One start attempt for a playerless sim with `seats` phantoms: the
     /// lobby's own checks, then retail's start check, then the machine load
     /// request. A wait names what holds it back, for the run's log.

@@ -834,6 +834,9 @@ pub fn add_host_methods(agent: &agent::Agent) {
     agent.add_game_method(agent_proto::sim::method::BOT_STATS, Access::Read, |v, _| {
         crate::sim_bots::stats(v, bots::phantom::global())
     });
+    // bots.add, bots.remove: Clankers seated as phantom peers of the game
+    // this console hosts (docs/runtime/agent-api-sim.md, "Seating bots").
+    crate::editor_bots::add_methods(agent);
     agent.add_method(agent_proto::bot_bounce::BOUNCE_TO, Access::Act, |v| {
         crate::sim_bots::bounce_to(v, bots::phantom::global())
     });

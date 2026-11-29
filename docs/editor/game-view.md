@@ -1,7 +1,7 @@
 # The game view: the game's picture inside Studio
 
-Status: Partly built. The frame feed (`render.picture`, GV1), the Game panel in attached mode (GV2: the ring's picture of the paired game, `game.status`, `game.snapshot`) and the editor-mode game (GV3, below: the flag, the hidden-window picture, the suppressed pause menu, `game.start`, `game.stop`, `game.mode`, F5 through `game.start`) and the cameras (GV5, `game.camera`: Player, Free and Editor on `render.view`) are built; input is not. F5 and `game.start` start the editor-mode game, paired, and the panel shows its picture. A game over `tcp://` has no picture in Studio yet: the JPEG stream is not decoded.
-Code: built in `crates/extensions/agent/src/render/picture.rs` and `crates/extensions/agent-proto/src/picture.rs` (the frame feed, `render.picture`) and in Studio's `crates/apps/studio/src/play/picture.rs` (the ring reader), `src/ui/game_view.rs` (the panel's texture) and `src/api/game.rs` (`game.status`, `game.snapshot`); and, for GV3, `crates/apps/cli/src/play_cmd/editor.rs` (the flag, its refusals and `NoStart`), `crates/apps/app` (`AppConfig::hidden`), Studio's `play/launch.rs` (`Launch::editor`), `play.rs` (`start_own`, `follow`, `OwnGame`), `play/pair.rs` (`Request::StartOwn`, `Request::Follow`, `PanelMode`) and `api/game.rs`; for GV5, Studio's `play/camera.rs` (`Sync`, the policy; `Play::drive_camera`, once a frame), the Game panel's camera picker in `ui/play.rs` and `game.camera` in `api/game.rs`; input (GV4) is planned in Studio's `play` and `ui` modules. Tests: `studio::play::camera::tests`, `studio::api::tests::game_tests::camera_is_refused_with_no_game_and_follows_the_choice_with_one`, `cli::play_cmd::editor::tests` (the Start gate), `studio::play::tests::the_mirror_follows_the_panel_mode_between_two_games`, `cli::play_cmd::tests::play_parses_the_editor_flags`, `studio::play::launch::tests`, `agent::render::picture::tests`, `studio::play::picture::tests`, `studio::api::tests::game_tests` (own status, mode, start and stop), `headless::tests::the_game_panel_shows_the_picture_and_its_stall`.
+Status: Partly built. The frame feed (`render.picture`, GV1), the Game panel in attached mode (GV2: the ring's picture of the paired game, `game.status`, `game.snapshot`) and the editor-mode game (GV3, below: the flag, the hidden-window picture, the suppressed pause menu, `game.start`, `game.stop`, `game.mode`, F5 through `game.start`) and the cameras (GV5, `game.camera`: Player, Free and Editor on `render.view`) and bots (`--bots`, the panel's Bots, `bots.add`) are built; input is not. F5 and `game.start` start the editor-mode game, paired, and the panel shows its picture. A game over `tcp://` has no picture in Studio yet: the JPEG stream is not decoded.
+Code: built in `crates/extensions/agent/src/render/picture.rs` and `crates/extensions/agent-proto/src/picture.rs` (the frame feed, `render.picture`) and in Studio's `crates/apps/studio/src/play/picture.rs` (the ring reader), `src/ui/game_view.rs` (the panel's texture) and `src/api/game.rs` (`game.status`, `game.snapshot`); and, for GV3, `crates/apps/cli/src/play_cmd/editor.rs` (the flag, its refusals and `NoStart`), `crates/apps/app` (`AppConfig::hidden`), Studio's `play/launch.rs` (`Launch::editor`), `play.rs` (`start_own`, `follow`, `OwnGame`), `play/pair.rs` (`Request::StartOwn`, `Request::Follow`, `PanelMode`) and `api/game.rs`; for GV5, Studio's `play/camera.rs` (`Sync`, the policy; `Play::drive_camera`, once a frame), the Game panel's camera picker in `ui/play.rs` and `game.camera` in `api/game.rs`; for bots, `play_cmd/editor.rs` (`bots`, `bots_level`), `crates/extensions/game/src/editor_bots.rs` (`Seater`, `bots.add`, `bots.remove`) and `editor_bots/host.rs` (`EditorHost`), Studio's `Launch::bots` and the panel's `bots_picker`; input (GV4) is planned in Studio's `play` and `ui` modules. Tests: `cli::play_cmd::editor::tests::the_bot_flags_parse_for_an_editor_game_only`, `studio::play::launch::tests::an_editor_launch_with_bots_carries_their_count_and_difficulty`, `game::editor_bots::tests`, `studio::play::camera::tests`, `studio::api::tests::game_tests::camera_is_refused_with_no_game_and_follows_the_choice_with_one`, `cli::play_cmd::editor::tests` (the Start gate), `studio::play::tests::the_mirror_follows_the_panel_mode_between_two_games`, `cli::play_cmd::tests::play_parses_the_editor_flags`, `studio::play::launch::tests`, `agent::render::picture::tests`, `studio::play::picture::tests`, `studio::api::tests::game_tests` (own status, mode, start and stop), `headless::tests::the_game_panel_shows_the_picture_and_its_stall`.
 Switch: none.
 
 Studio has a **Game** panel that shows a running game's own frames, live.
@@ -62,7 +62,7 @@ sealed scene at a tick, not whatever was last presented.
 | Flag | `h2 play --editor [--window]` needs `--level` and refuses the Live flags, `--film` (and `H2_FILM_OUT`) and `--input-timeline`, before the disc is read (`play_cmd/editor.rs`). Only `h2 play` has it; `h2 serve` takes no level |
 | Start | the level boot straight into `--level`, a disc level or an installed package, with one default player; no attract film, no main menu, no sign-in ([level-boot.md](../runtime/level-boot.md)) |
 | Window | none by default: `AppConfig::hidden` creates the window invisible and the picture goes to the ring. `--window` shows it as well. A hidden window, not `h2 serve --level` (which takes no level) or a window-less GPU target (not built), because the ring reads the frame handoff the guest fills, which the guest's own pacer drives whether or not the window is drawn ([agent-api.md](../runtime/agent-api-render.md#picture-feed-renderpicture)) |
-| Session | a local game; Live, System Link, film and input recording are off, so every edit method is allowed |
+| Session | a local game; Live, System Link, film and input recording are off, so every edit method is allowed. With `--bots N`, a System Link lobby on loopback XNet that only this Mac's phantoms join ([Bots](#bots)) |
 | Edits | the pairing starts in Edit, as a game Studio launches does |
 | Socket | the private socket Studio names (`H2_AGENT=<cache>/editor-<pid>-<n>.sock`), which other clients do not discover as the shared game |
 | Pause | paused when Studio says so; never by a focus change of its own |
@@ -93,6 +93,33 @@ the next tick, pixels and vertices at the next frame, and a structural
 change by a build and a reload that Studio starts itself, restoring the
 player's place (`play::playtest`, which does this for F5 today). In own
 mode nothing waits in Pending for a click.
+
+### Bots
+
+`h2 play --editor --bots N [--bot-difficulty easy|normal|heroic|legendary|mixed]`
+starts the editor-mode game with N Clankers (1 to 15, Normal by default).
+Each is a phantom peer ([bots.md](../game/bots.md#1-decision)), so the game
+must host a session they can join:
+
+```mermaid
+flowchart LR
+  F["--editor --bots N"] --> R["loopback XNet port block"]
+  R --> M["main menu"] --> C["System Link Create: squad, map, variant"]
+  C --> J["N phantoms join the pregame lobby"] --> S["start"] --> G["the level, hosted"]
+```
+
+| Part | With bots |
+|---|---|
+| Flags | `--bots` needs `--editor` and a multiplayer `--level`; `--bot-difficulty` needs `--bots` (`play_cmd/editor.rs`, `bots`, `bots_level`) |
+| Network | the loopback port block `h2 sim`'s host reserves (`sim_glue::hosted::Network`): no other machine can see or join the lobby |
+| Lobby | `editor_bots::host::EditorHost` follows the System Link browser's Create Game path (`host_lobby::retail::Machine`): the level's map, its `--game-variant` record or retail's Slayer, room for 16 |
+| Bots | `editor_bots::Seater`: names from the host's roster draw, personality from the name's hash, skill from the difficulty; host-made xuids apart from the Clankers page's |
+| Player | none: the lobby is playerless, as a sim's is, so watch with the Free or Editor camera |
+| Later | `bots.add` and `bots.remove` change a running game's bots ([agent-api-sim.md](../runtime/agent-api-sim.md#seating-bots)) |
+
+The Game panel's **Bots** section picks the count (None, 1 to 15) and the
+difficulty, each from a list; `Launch::bots` passes them at the next
+start. Without bots the game is the level boot's local game.
 
 ### Attached mode
 

@@ -29,7 +29,7 @@ const USAGE: &str = "usage:
            [--live-tunnel-url https://HOST]] [--no-tunnel-setup]]
           [--icons auto|xbox|xbox360|playstation|keyboard|remote]
           [--level MAP [--difficulty easy|normal|heroic|legendary]] [--set KEY=VALUE]...
-          [--editor [--window] [--game-variant FILE]]
+          [--editor [--window] [--game-variant FILE] [--bots N [--bot-difficulty easy|normal|heroic|legendary|mixed]]]
   h2 play --follow [--repo PATH] [--branch B] [--remote R] [--no-fetch] [--poll SECS]
           [--fresh-data] [--cache DIR] <the arguments above>
   h2 play --watch [--repo PATH] [--quiet MS] [--fresh-data] [--cache DIR] <the arguments above>
@@ -89,6 +89,10 @@ disc: a campaign level (03a_oldmombasa) at --difficulty (or H2_DIFFICULTY;
 normal by default), or a multiplayer map (ascension) as a local Slayer game
 with the default variant. --game-variant FILE supplies a portable .h2variant
 for an --editor multiplayer level. A name the disc lacks lists them (docs/runtime/level-boot.md).
+--bots N (1 to 15) seats that many Clankers in an --editor multiplayer level at
+--bot-difficulty (normal by default; mixed is Normal, Heroic and Easy in turn).
+Each is a phantom peer: the level is hosted as a System Link lobby on loopback
+XNet, playerless, instead of the level boot's local game (docs/editor/game-view.md).
 --follow keeps the game running while it builds each new commit of the
 branch, then offers a restart (`h2 play --follow --help`). --watch watches your
 checkout instead: once a burst of edits or a git pull settles it reloads rules
@@ -556,6 +560,8 @@ pub(crate) fn run_with_theater(
     let mut difficulty_flag: Option<String> = None;
     let mut tier: Option<boot::tier::Choice> = None;
     let mut editor_flag = false;
+    let mut bots_flag: Option<String> = None;
+    let mut bot_difficulty_flag: Option<String> = None;
     let mut window_flag = false;
     let mut config = app::AppConfig {
         // boot's DirectSound output owns the device; the shell's own
@@ -642,6 +648,8 @@ pub(crate) fn run_with_theater(
             "--window" => window_flag = true,
             "--level" => level_flag = Some(val()?),
             "--game-variant" => game_variant = Some(PathBuf::from(val()?)),
+            "--bots" => bots_flag = Some(val()?),
+            "--bot-difficulty" => bot_difficulty_flag = Some(val()?),
             "--difficulty" => difficulty_flag = Some(val()?),
             "--follow-status" => follow_status = Some(PathBuf::from(val()?)),
             "--input-timeline" => {
@@ -694,6 +702,11 @@ pub(crate) fn run_with_theater(
         film: film_out.is_some() || env_set("H2_FILM_OUT"),
         timeline: config.scripted_input.is_some(),
     })?;
+    let editor_bots = editor::bots(
+        editor.is_some(),
+        bots_flag.as_deref(),
+        bot_difficulty_flag.as_deref(),
+    )?;
     if let Some(mode) = editor {
         // A tool holds this game: no window of its own unless asked, and
         // a focus change never pauses it.
@@ -781,6 +794,13 @@ pub(crate) fn run_with_theater(
     }
     if let Some(l) = &level {
         eprintln!("play: starting {} {} ({})", l.name, l.game(), l.scenario);
+    }
+    if let Some(req) = editor_bots {
+        editor::bots_level(level.as_ref().context("--bots needs --level")?)?;
+        // The boot hosts the level as a loopback System Link lobby and
+        // seats these as phantom peers (boot::editor_bots::host).
+        boot::editor_bots::request(req).map_err(anyhow::Error::msg)?;
+        eprintln!("play: {} {} bots join as phantom peers", req.count, req.difficulty.name());
     }
     let xbe = boot::read_xbe(&disc)?;
     let choice = match tier {
@@ -1667,6 +1687,15 @@ mod tests {
             assert!(e.contains("local game"), "{e}");
             let e = run_err(&["/nonexistent/halo2.iso", "--editor", "--level", "a10", "--film", "x.h2film"]);
             assert!(e.contains("no film"), "{e}");
+            let e = run_err(&["/nonexistent/halo2.iso", "--level", "ascension", "--bots", "3"]);
+            assert!(e.contains("--bots is for --editor"), "{e}");
+            let e = run_err(&["/nonexistent/halo2.iso", "--editor", "--level", "ascension", "--bots", "16"]);
+            assert!(e.contains("1 to 15"), "{e}");
+            let e = run_err(&[
+                "/nonexistent/halo2.iso", "--editor", "--level", "ascension", "--bots", "2",
+                "--bot-difficulty", "impossible",
+            ]);
+            assert!(e.contains("--bot-difficulty"), "{e}");
         }
     }
 

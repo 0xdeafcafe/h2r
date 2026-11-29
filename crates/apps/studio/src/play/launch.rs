@@ -179,6 +179,10 @@ pub struct Launch {
     /// (docs/editor/game-view.md, "Own mode").
     pub editor: bool,
     pub variant_file: Option<PathBuf>,
+    /// `--bots N --bot-difficulty X`: Clankers in the editor-mode game,
+    /// each a phantom peer of the loopback System Link lobby it then hosts
+    /// (docs/editor/game-view.md, "Bots"). Only with `editor`.
+    pub bots: Option<boot::editor_bots::Request>,
 }
 
 impl Launch {
@@ -199,6 +203,14 @@ impl Launch {
         }
         if let Some(path) = &self.variant_file {
             args.extend(["--game-variant".to_owned(), path.display().to_string()]);
+        }
+        if let Some(bots) = self.bots.filter(|_| self.editor) {
+            args.extend([
+                "--bots".to_owned(),
+                bots.count.to_string(),
+                "--bot-difficulty".to_owned(),
+                bots.difficulty.name().to_owned(),
+            ]);
         }
         let mut env = vec![(
             agent_proto::ENV.to_owned(),
@@ -408,6 +420,7 @@ mod tests {
             map_dir: Some("/tmp/play/maps".into()),
             editor: false,
             variant_file: None,
+            bots: None,
         };
         let (prog, args, env) = l.command();
         assert_eq!(prog, PathBuf::from("/home/u/.cargo/bin/h2"));
@@ -447,6 +460,7 @@ mod tests {
             map_dir: None,
             editor: true,
             variant_file: None,
+            bots: None,
         };
         let (_, args, env) = l.command();
         assert_eq!(args.last().map(String::as_str), Some("--editor"));
@@ -458,6 +472,36 @@ mod tests {
             "--game-variant".into(),
             "/scratch/invented.h2variant".into(),
         ]));
+    }
+
+    #[test]
+    fn an_editor_launch_with_bots_carries_their_count_and_difficulty() {
+        use boot::editor_bots::{Difficulty, Request};
+        let l = Launch {
+            h2: "/h2".into(),
+            disc: "/d.iso".into(),
+            data: "/data".into(),
+            level: "ascension".into(),
+            socket: "/c/editor-1-2.sock".into(),
+            map_dir: None,
+            editor: true,
+            variant_file: None,
+            bots: Some(Request { count: 5, difficulty: Difficulty::Heroic }),
+        };
+        let (_, args, _) = l.command();
+        assert!(args.ends_with(&[
+            "--editor".into(),
+            "--bots".into(),
+            "5".into(),
+            "--bot-difficulty".into(),
+            "heroic".into(),
+        ]), "{args:?}");
+        assert!(l.shell_line().ends_with(" --editor --bots 5 --bot-difficulty heroic"));
+        // `h2 play` takes the bots for an editor game only.
+        let plain = Launch { editor: false, ..l.clone() };
+        assert!(!plain.command().1.iter().any(|a| a == "--bots"));
+        let none = Launch { bots: None, ..l };
+        assert!(!none.command().1.iter().any(|a| a.starts_with("--bot")));
     }
 
     #[test]
