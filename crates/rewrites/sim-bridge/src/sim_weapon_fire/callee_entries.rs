@@ -17,9 +17,11 @@
 //! | `1027b0` | `eax` trigger, `ecx` weapon; stack: three byte pointers | none |
 //! | `102100` | `eax` barrel; stack: weapon, two byte pointers | `al` |
 //! | `fdd50` | stack: weapon, magazine | `al` |
+//! | `102fb0` | stack: weapon, barrel word | none |
+//! | `ba7f0` | stack: owner, three words | `eax` the sender's, or all ones |
 
 use super::*;
-use sim_objects::weapon_fire::{detach, fire as fire_kernel, gate, inputs, magazine, ready, start};
+use sim_objects::weapon_fire::{detach, fire as fire_kernel, gate, inputs, magazine, overheat, ready, start, step};
 
 /// `102f70 (eax: weapon, ecx: barrel)`. No caller reads `eax`.
 pub async fn weapon_stop(cx: Cx) -> EntryResult {
@@ -134,4 +136,22 @@ pub async fn magazine_tick(cx: Cx) -> EntryResult {
     let mut rt = Rt::new(&cx, e.esp.wrapping_sub(magazine::FRAME));
     let al = magazine::tick(&mut rt, e.esp, weapon, slot).await;
     Ok(Ret::new(u32::from(al), 8))
+}
+
+/// `102fb0 (stack: weapon, barrel word)`; `ret 8`. No caller reads `eax`.
+pub async fn trigger_step(cx: Cx) -> EntryResult {
+    let e = cx.entry();
+    let (weapon, barrel) = (cx.arg(0)?, cx.arg(1)?);
+    let mut rt = Rt::new(&cx, e.esp.wrapping_sub(step::FRAME));
+    step::step(&mut rt, e.esp, weapon, barrel).await;
+    Ok(Ret::new(e.eax, 8))
+}
+
+/// `ba7f0 (stack: owner, a, b, c) -> eax`; `ret 10`.
+pub async fn overheat_effect(cx: Cx) -> EntryResult {
+    let e = cx.entry();
+    let (owner, a, b, c) = (cx.arg(0)?, cx.arg(1)?, cx.arg(2)?, cx.arg(3)?);
+    let mut rt = Rt::new(&cx, e.esp.wrapping_sub(overheat::FRAME));
+    let eax = overheat::overheat(&mut rt, e.esp, owner, a, b, c).await;
+    Ok(Ret::new(eax, 16))
 }

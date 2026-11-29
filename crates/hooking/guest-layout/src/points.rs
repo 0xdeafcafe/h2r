@@ -2697,6 +2697,10 @@ points! { ALL;
     WEAPON_BARREL_GATE @ 0x0010_2100: [fn(barrel: eax, weapon: stack 0, first: stack 1, second: stack 2) -> al ret 12], Hot; "docs/engine/lifted-to-rust-map.md";
     /// One magazine slot's tick: the reload, the countdowns and the state's writer; `al` whether anything changed.
     WEAPON_MAGAZINE_TICK @ 0x000f_dd50: [fn(weapon: stack 0, magazine: stack 1) -> al ret 8], Hot; "docs/engine/lifted-to-rust-map.md";
+    /// One barrel's trigger step: whether it fired, the pattern cursor and counter, the effect pair, the heat and the unit and holder notices, then the effect it plays.
+    WEAPON_TRIGGER_STEP @ 0x0010_2fb0: [fn(weapon: stack 0, barrel: stack 1) ret 8], Hot; "docs/engine/lifted-to-rust-map.md";
+    /// The overheat effect: the owner definition's effect started with the owner body's record list, then flagged and sent.
+    WEAPON_OVERHEAT_EFFECT @ 0x000b_a7f0: [fn(owner: stack 0, a: stack 1, b: stack 2, c: stack 3) -> eax ret 16], Hot; "docs/engine/lifted-to-rust-map.md";
     /// The game-state test the flag leaves ask in game mode 2: `al` from the game engine globals' mode (`+180`) and word (`+22c`).
     GAME_STATE_TEST @ 0x0015_9d40: [fn() -> al ret 0], Hot; "docs/engine/object-update.md";
     // Slice K: the barrel fire's leaves (`sim_objects::weapon_fire::leaves`).

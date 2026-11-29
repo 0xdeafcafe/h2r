@@ -15,6 +15,7 @@ mod fire_barrel_unit;
 mod fire_callees;
 mod fire_more;
 mod fire_start;
+mod fire_step;
 mod fire_effects;
 mod fire_eye;
 mod fire_leaves;
