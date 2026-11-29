@@ -46,7 +46,7 @@ use objc2_avf_audio::{
     AVAudio3DMixing, AVAudio3DMixingPointSourceInHeadMode, AVAudio3DMixingRenderingAlgorithm,
     AVAudio3DMixingSourceMode, AVAudio3DPoint, AVAudio3DVectorOrientation, AVAudioChannelLayout,
     AVAudioEngine, AVAudioEnvironmentNode, AVAudioEnvironmentOutputType, AVAudioFormat,
-    AVAudioFrameCount, AVAudioNode, AVAudioSourceNode,
+    AVAudioFrameCount, AVAudioSourceNode,
 };
 use objc2_core_audio_types::{
     AudioBuffer, AudioBufferList, AudioChannelLayoutTag, AudioTimeStamp, AudioTimeStampFlags,
@@ -237,9 +237,10 @@ impl Render {
         if self.rebase.swap(false, Ordering::AcqRel) {
             h.origin = None;
         }
-        let n = n.min(HISTORY / 2);
-        let first = h.locate(node, ts, n);
-        h.fill_to(first + n as u64);
+        // Frames past this many (no IO cycle is that long) play silence.
+        let want = n.min(HISTORY / 2);
+        let first = h.locate(node, ts, want);
+        h.fill_to(first + want as u64);
         let base = match node {
             Node::Bed => 0,
             Node::Object(k) => BED_CHANNELS + OBJECT_CHANNELS * k,
@@ -250,12 +251,12 @@ impl Render {
             Node::Object(_) => 1,
         }) {
             for (i, o) in unsafe { channel(b, n) }.iter_mut().enumerate() {
-                *o = h.sample(first + i as u64, base + c);
+                *o = if i < want { h.sample(first + i as u64, base + c) } else { 0.0 };
                 quiet &= *o == 0.0;
             }
         }
         if let Node::Object(k) = node {
-            let last = first + n.max(1) as u64 - 1;
+            let last = first + want.max(1) as u64 - 1;
             if (h.start..h.end).contains(&last) {
                 for (a, axis) in self.directions[k].iter().zip(1..4) {
                     a.store(h.sample(last, base + axis).to_bits(), Ordering::Relaxed);

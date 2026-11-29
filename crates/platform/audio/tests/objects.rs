@@ -65,8 +65,7 @@ fn a_fed_positioned_mix_in_takes_a_slot_and_an_idle_one_none() {
     let _ = wide(&mut m, BLOCK);
     let slots = m.object_assignments();
     assert_eq!(slots.len(), 4);
-    // Ids in creation order: music 1, mix-ins 2, 4 (fed by 5) and the
-    // unfed 0x18 one in between.
+    // The two fed mix-ins take the first two slots; the unfed one none.
     let taken: Vec<u32> = slots.iter().flatten().copied().collect();
     assert_eq!(taken.len(), 2, "{slots:?}");
     assert_eq!(slots[2..], [None, None]);

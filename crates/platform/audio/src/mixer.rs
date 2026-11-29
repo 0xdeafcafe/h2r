@@ -980,7 +980,6 @@ struct Route<'a> {
 /// the slot as one mono signal at [`object_gain`] instead of being panned
 /// or filtered into `out`, and the slot takes the voice's direction.
 /// Speaker bins, sends and the reverb are routed as ever.
-#[allow(clippy::too_many_arguments)]
 fn route_voice(
     cx: &mut Route<'_>,
     p: &VoiceParams,
