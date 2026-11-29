@@ -754,3 +754,126 @@ pub fn make_room(j: &mut Journal, fpu: Fpu, handle: u32, owner: u32, threshold: 
     }
     Ok(true)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::mem::Words;
+    use std::collections::HashMap;
+
+    struct Mem(HashMap<u32, u32>);
+
+    impl Words for Mem {
+        fn get(&self, addr: u32) -> Option<u32> {
+            self.0.get(&addr).copied()
+        }
+    }
+
+    const FPU: Fpu = Fpu { mxcsr: 0x1f80, control: 0x027f };
+
+    fn mem(words: &[(u32, u32)]) -> Mem {
+        Mem(words.iter().copied().collect())
+    }
+
+    #[test]
+    fn flags_follow_the_guest_branches() {
+        // `ja`: neither CF nor ZF; `jnp` after the `lahf; test`: ordered equal only.
+        assert!(ja(0) && !ja(1) && !ja(0x40) && !ja(0x45));
+        assert!(equal(0x40) && !equal(0x45) && !equal(0) && !equal(1));
+    }
+
+    #[test]
+    fn an_unaligned_word_joins_two() {
+        let m = mem(&[(0x100, 0x4433_2211), (0x104, 0x8877_6655)]);
+        assert_eq!(word_at(&Journal::new(&m), 0x102), Ok(0x6655_4433));
+        assert_eq!(word_at(&Journal::new(&m), 0x100), Ok(0x4433_2211));
+        assert_eq!(word_at(&Journal::new(&m), 0x106), Err(Fallback::Memory));
+    }
+
+    #[test]
+    fn the_rank_tail_drops_unset_slots() {
+        let one = 0x8001_0003u32;
+        let m = mem(&[(RANK_LAST, 2), (RANKS + 8, u32::MAX), (RANKS + 4, u32::MAX), (RANKS, one)]);
+        let mut j = Journal::new(&m);
+        // The first slot read is unset: the guest keeps its `-1` while it walks down.
+        assert_eq!(trim_rank_tail(&mut j), Ok(u32::MAX));
+        assert_eq!(j.get(RANK_LAST), Some(0));
+        let m = mem(&[(RANK_LAST, 0), (RANKS, one)]);
+        let mut j = Journal::new(&m);
+        assert_eq!(trim_rank_tail(&mut j), Ok(one));
+        assert_eq!(j.get(RANK_LAST), Some(0));
+        let m = mem(&[(RANK_LAST, u32::MAX)]);
+        assert_eq!(trim_rank_tail(&mut Journal::new(&m)), Ok(u32::MAX));
+    }
+
+    #[test]
+    fn a_vector_is_scaled_to_length_one() {
+        let m = mem(&[
+            (ONE, 1.0f32.to_bits()),
+            (EPSILON, 1e-4f32.to_bits()),
+            (0x200, 3.0f32.to_bits()),
+            (0x204, 0),
+            (0x208, 4.0f32.to_bits()),
+        ]);
+        let mut j = Journal::new(&m);
+        normalize(&mut j, FPU, 0x200, 0x300).unwrap();
+        assert_eq!(f32::from_bits(j.get(0x200).unwrap()), 0.6);
+        assert_eq!(f32::from_bits(j.get(0x208).unwrap()), 0.8);
+    }
+
+    #[test]
+    fn a_short_vector_takes_the_default() {
+        let m = mem(&[
+            (ONE, 1.0f32.to_bits()),
+            (EPSILON, 1e-4f32.to_bits()),
+            (0x200, 0),
+            (0x204, 0),
+            (0x208, 0),
+            (0x300, 7),
+            (0x304, 8),
+            (0x308, 9),
+        ]);
+        let mut j = Journal::new(&m);
+        normalize(&mut j, FPU, 0x200, 0x300).unwrap();
+        assert_eq!((j.get(0x200), j.get(0x204), j.get(0x208)), (Some(7), Some(8), Some(9)));
+    }
+
+    #[test]
+    fn no_players_leaves_the_far_distance() {
+        let far = 1.0e6f32.to_bits();
+        let m = mem(&[(FAR, far), (PLAYERS, 0x400), (0x438, 0), (0x448, 0x500)]);
+        assert_eq!(nearest_player_distance(&Journal::new(&m), FPU, 0x600, 0), Ok(far));
+    }
+
+    #[test]
+    fn a_kind_past_the_jump_table_is_a_memory_fallback() {
+        let far = 1.0e6f32.to_bits();
+        // One player, slot 0, a view at the first view block.
+        let mut words = vec![
+            (FAR, far),
+            (PLAYERS, 0x400),
+            (0x438, 1),
+            (0x448, 0x500),
+            (0x424, 0x40),
+            (0x444, 0x600),
+            (0x500, 1),
+            (0x628, 0),
+            (VIEW, 0),
+        ];
+        for k in 0..3 {
+            words.push((VIEWS + 0xb8 + 4 * k, 2.0f32.to_bits()));
+            words.push((0x700 + 4 * k, 1.0f32.to_bits()));
+        }
+        let m = mem(&words);
+        assert_eq!(nearest_player_distance(&Journal::new(&m), FPU, 0x700, 3), Ok(3.0f32.to_bits()));
+        assert_eq!(nearest_player_distance(&Journal::new(&m), FPU, 0x700, 4), Err(Fallback::Memory));
+    }
+
+    #[test]
+    fn an_unmasked_float_state_declines() {
+        let m = mem(&[]);
+        let bad = Fpu { mxcsr: 0x1f00, control: 0x027f };
+        assert_eq!(nearest_player_distance(&Journal::new(&m), bad, 0, 0), Err(Fallback::Float));
+        assert_eq!(first_is_faster(&Journal::new(&m), bad, 0, 0), Err(Fallback::Float));
+    }
+}
