@@ -2,10 +2,8 @@
 //! `0xa4ab0` and the decode `0xa4e20`, reached through slots 14 and 15 of
 //! `slayer-engine-globals` (type 0, vtable `0x450fa0`, wrappers `0x9a200`
 //! and `0x9a230`) and `oddball-engine-globals` (type 2, the same wrappers),
-//! which carry nothing else. The other four (`ctf` `0x999f0`/`0x99e10`,
-//! `king` `0x9a3a0`/`0x9a530`, `territories` `0x9a6e0`/`0x9a8d0`,
-//! `juggernaut` `0x9aad0`/`0x9ac00`) are not read yet; they are expected to
-//! add fields after these, so [`Common`] is their first part.
+//! which carry nothing else. The other four (`ctf`, `king`, `territories`, `juggernaut`) call the same
+//! codec first and add fields after it: [`crate::modes`].
 //!
 //! ```text
 //!  field  mask bit  body                                                   offsets
@@ -118,7 +116,7 @@ pub fn decode(out: &mut Common, r: &mut Stream) -> Decoded {
     Decoded { mask, good }
 }
 
-fn fit(field: &'static str, value: i64, limit: i64) -> Result<u32, FieldRange> {
+pub(crate) fn fit(field: &'static str, value: i64, limit: i64) -> Result<u32, FieldRange> {
     if !(0..limit).contains(&value) { Err(FieldRange { field, value, limit }) } else { Ok(value as u32) }
 }
 
