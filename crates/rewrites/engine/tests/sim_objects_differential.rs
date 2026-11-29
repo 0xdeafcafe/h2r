@@ -4724,13 +4724,11 @@ fn type_update_dispatch_reaches_the_vehicle() {
     dressed_with(&points::OBJECT_TYPE_UPDATE, 11, dress_vehicle);
 }
 
-// Slice 6b: the unit update's control `c49b0`, state `c58f0`, powered
-// seats `c5eb0` and the control refresh `ce0c0` the seats call. The unit
-// update root above reaches the first three through the shell; the roots
-// below run each over the slice 6a dressing plus the fields they branch
-// on: the definition's early-out bits, powered seats and `+1d4..+1e0`
-// rates, the unit's flag words, timers, linked objects, held weapons and
-// control history.
+// Slice 6b: the unit update's control `c49b0`, state `c58f0`, animation
+// state `111650`, powered seats `c5eb0` and control refresh `ce0c0` are
+// typed (`sim_bridge::sim_units`, compared with the lifted originals in
+// `sim-bridge/src/sim_units/tests.rs`); the callee tables below stay for
+// the roots that still run as bodies.
 
 /// Every guest function a slice 6b body calls, with the bytes its `ret`
 /// pops (docs/engine/object-update.md, "Slice 6b bodies"). `cc380` is
@@ -4762,11 +4760,6 @@ const SLICE_6B_CALLEES: &[(u32, u32)] = &[
 
 /// Slice 6b's callouts whose `al` the bodies branch on.
 const SLICE_6B_ANSWERS_AL: &[u32] = &[0xc7070, 0x1143d0, 0xf42f0, 0x113da0, 0x113df0, 0x110ab0];
-
-const UNIT_STATE_SEATS: u32 = 0x0069_8000;
-const UNIT_STATE_MATG: u32 = 0x0069_8100;
-const UNIT_STATE_MATG_RECORD: u32 = 0x0069_8200;
-const UNIT_STATE_PLAYERS: u32 = 0x0069_8300;
 
 /// The slice 6b stubs' answers beyond [`answer`]'s: the name `10f5f0`
 /// gives is one the bodies test for (read from the instructions that
@@ -4802,149 +4795,6 @@ fn slice_6b_answer(cpu: &mut Cpu, g: &mut Guest, target: u32, n: usize, case: u3
         }
         _ => {}
     }
-}
-
-/// [`unit_dress`], then the fields the slice 6b bodies branch on, varied
-/// by `case`.
-fn unit_state_dress(g: &mut Guest, case: u32) {
-    unit_dress(g, case);
-    let c = case as usize % 8;
-    // Definition: `+bc` bits 10 (no states), 11 (no update) and 28 (the
-    // `+334` floats); the powered seats; the `+1d4..+1e0` rates.
-    let bits = [0, 1 << 28, 1 << 11, 1 << 10 | 1 << 28, 1 << 28, 1 << 10, 0, 1 << 28][c];
-    let bc = g.u32(DEFINITION + 0xbc).unwrap() & !(1 << 10 | 1 << 11 | 1 << 28);
-    word(g, DEFINITION + 0xbc, bc | bits);
-    word(g, DEFINITION + 0x1b8, [0, 1, 2, 2, 3, 2, 1, 2][c]);
-    word(g, DEFINITION + 0x1bc, UNIT_STATE_SEATS);
-    for (i, t) in [0.5f32, 0.0, 0.25].into_iter().enumerate() {
-        f32w(g, UNIT_STATE_SEATS + 8 * i as u32, t);
-    }
-    for (i, r) in [1.0f32, 2.0, 0.5, 0.25].into_iter().enumerate() {
-        f32w(g, DEFINITION + 0x1d4 + 4 * i as u32, r);
-    }
-    // The weapon definition (the held weapon's is this one too): its
-    // `+1fe` count and two names.
-    g.set_u16(DEFINITION + 0x1fe, [0, 1, 3][c % 3]).unwrap();
-    word(g, DEFINITION + 0x270, if c == 6 { u32::MAX } else { 0x00e7_0001 });
-    word(g, DEFINITION + 0x278, 0x00e7_0002);
-    // The globals' record the state update falls back to.
-    word(g, points::GLOBALS_TAG.base, UNIT_STATE_MATG);
-    word(g, UNIT_STATE_MATG + 0x134, UNIT_STATE_MATG_RECORD);
-    word(g, UNIT_STATE_MATG_RECORD + 0xb8, [0, 1, 4][c % 3]);
-    word(g, UNIT_STATE_MATG_RECORD + 0xc8, if c == 1 { u32::MAX } else { 0x00e7_0003 });
-    word(g, UNIT_STATE_MATG_RECORD + 0xd0, 0x00e7_0004);
-    word(g, points::PLAYER_GLOBALS.base, UNIT_STATE_PLAYERS);
-    byte(g, UNIT_STATE_PLAYERS + 6, u8::from(c % 3 == 1));
-
-    let body = g.u32(DATA + 12 * (object(case) & 0xffff) + 8).unwrap();
-    // Flag words: `+134` bits 1, 21, 22, 25, 26 and 28; `+148`.
-    word(g, body + 0x134, [1 << 21, 2, 0, 1 << 26 | 1 << 22, 1 << 28 | 1 << 25, 1 << 26 | 2, 1 << 21 | 1 << 26, 0][c]);
-    word(g, body + 0x148, [0, 0x0800_0000, 0x4000, 0x1000_0000, 0x0001_0005, 0xffff_0000, 0x20, 0x3fff_0000][c]);
-    // The timed bit, only where the image's rate gives a non-zero divisor.
-    let rate = f32::from_bits(g.u32(0x0045_dc20).unwrap()) * 30.0;
-    let timed = (1.0..1.0e6).contains(&rate);
-    word(g, body + 0x1ec, if timed { [0, 3, 15, 1, 0, 30, 2, 0][c] } else { 0 });
-    word(g, body + 0x1f0, [0, 0x10000, 0x10000, 0x10005, 0, 0x10000, 0, 0][c]);
-    // Timers.
-    byte(g, body + 0x1f5, [0, 1, 3, 0x80, 1, 0, 2, 0][c]);
-    byte(g, body + 0x1fa, [0, 2, 0, 1, 0, 1, 0, 3][c]);
-    byte(g, body + 0x1fb, [1, 0, 0, 2, 0, 0, 1, 0][c]);
-    byte(g, body + 0x19, if c == 5 { 8 } else { 0 });
-    byte(g, body + 0xaa, [0, 1, 0, 1, 1, 0, 0, 1][c]);
-    // Linked objects: none, or live pool objects.
-    word(g, body + 0x248, [u32::MAX, handle(3), handle(5), u32::MAX, handle(3), handle(1), u32::MAX, handle(5)][c]);
-    word(g, body + 0x24c, [u32::MAX, u32::MAX, handle(3), handle(5), handle(3), u32::MAX, handle(1), handle(4)][c]);
-    // Held weapons: the previous indices, the seats, the animation state.
-    byte(g, body + 0x216, [0xff, 0, 1, 0, 0xff, 1, 0, 0xff][c]);
-    byte(g, body + 0x217, [0xff, 0xff, 1, 1, 0, 0xff, 0, 1][c]);
-    byte(g, body + 0x23c, [0, 1, 2, 2, 0, 3, 1, 0][c]);
-    byte(g, body + 0x23d, [0, 2, 2, 1, 1, 3, 0, 2][c]);
-    byte(g, body + 0x240, [0xff, 0, 1, 0xff, 2, 0, 0xff, 1][c]);
-    byte(g, body + 0x241, [0, 0, 2, 1, 0xff, 1, 3, 1][c]);
-    g.set_u16(body + 0x1fc, if c % 2 == 0 { 0xffff } else { 1 }).unwrap();
-    // Seat power, control history and smoothed changes, the `+334` pair.
-    for (i, p) in [0.0f32, 1.0, 0.5].into_iter().enumerate() {
-        f32w(g, body + 0x25c + 4 * i as u32, p);
-    }
-    for i in 0..12u32 {
-        f32w(g, body + 0x270 + 4 * i, (i as f32 - 6.0) * 0.5 * (c as f32 + 1.0));
-    }
-    f32w(g, body + 0x334, [0.0, 1.0, 0.5, 4.0, 0.25, 0.0, 2.0, 1.5][c]);
-    f32w(g, body + 0x338, [0.0, 0.0, 0.5, 1.0, 0.0, 0.25, 0.0, 2.0][c]);
-    f32w(g, body + 0x1c0, 0.75);
-    f32w(g, body + 0x1c4, 0.25);
-}
-
-/// The arguments of a slice 6b root: the unit on the stack (`c49b0`,
-/// `c58f0`), in `eax` (`c5eb0`) or in `edi` (`ce0c0`).
-fn unit_state_entry(g: &mut Guest, cpu: &mut Cpu, root: u32, case: u32) {
-    let unit = object(case);
-    match root {
-        r if r == points::UNIT_POWERED_SEATS.base => cpu.gpr[0] = unit,
-        r if r == points::UNIT_CONTROL_REFRESH.base => cpu.gpr[7] = unit,
-        _ => word(g, STACK + 4, unit),
-    }
-}
-
-/// [`transcripts`] of a slice 6b root over a [`unit_state_dress`]ed pool;
-/// the float state is compared like every root's.
-fn unit_state_transcripts(point: &points::Point, cases: u32) {
-    unit_state_transcripts_in(point, cases, &sim_objects::TABLE, None);
-}
-
-/// [`unit_state_transcripts`] over `table`, every run starting with
-/// `mxcsr` when given.
-fn unit_state_transcripts_in(point: &points::Point, cases: u32, table: &Table, mxcsr: Option<u32>) {
-    let Some((image, ram)) = image() else { return };
-    let mut code = image.original();
-    code.prime(point.base);
-    for body in table.bodies() {
-        code.prime(body.point.base);
-    }
-    assert!(code.insn(point.base).is_some(), "{}", point.name);
-    assert!(table.owns(point.base), "{} is a body", point.name);
-    FLOATS.with(|x| x.set(floats(point.base)));
-    UNIT.with(|u| u.set(true));
-    let mut h = Harness { code: &mut code, table, root: point.base, case: 0 };
-    for case in 0..cases {
-        h.case = case;
-        let fresh = || {
-            let (mut cpu, mut g) = start(ram, point.base, case);
-            unit_state_dress(&mut g, case);
-            unit_state_entry(&mut g, &mut cpu, point.base, case);
-            if let Some(mxcsr) = mxcsr {
-                cpu.mxcsr = mxcsr;
-            }
-            (cpu, g)
-        };
-        let (cpu, g) = fresh();
-        let reference = h.run(cpu, g, &|_| false);
-        let (cpu, g) = fresh();
-        let fused = h.run(cpu, g, &|_| true);
-        check(&format!("{} case {case} fused", point.name), &reference, &fused);
-        for (k, &pc) in reference.resumes.iter().enumerate() {
-            if table.at(pc).is_none() {
-                continue;
-            }
-            let (cpu, g) = fresh();
-            let into = h.run(cpu, g, &|i| i >= k);
-            check(&format!("{} case {case} lifted then Rust at {k} ({pc:#x})", point.name), &reference, &into);
-            let (cpu, g) = fresh();
-            let out = h.run(cpu, g, &|i| i < k);
-            check(&format!("{} case {case} Rust then lifted at {k} ({pc:#x})", point.name), &reference, &out);
-        }
-    }
-    UNIT.with(|u| u.set(false));
-}
-
-#[test]
-fn unit_update_control() {
-    unit_state_transcripts(&points::UNIT_UPDATE_CONTROL, 8);
-}
-
-#[test]
-fn unit_update_state() {
-    unit_state_transcripts(&points::UNIT_UPDATE_STATE, 8);
 }
 
 // Slice 6c: the rest of the unit update: the timers `c6740`, the dialogue
@@ -5157,107 +5007,6 @@ fn unit_rest_dress(g: &mut Guest, case: u32) {
     word(g, body + 0x208, f([-2.0, 0.0, 0.3, 5.0, -0.01][c % 5]));
 }
 
-/// The record `111650` is given (stack 1).
-const UNIT_ANIMATION_RECORD: u32 = 0x0068_4000;
-/// The animation block's and the limits block's offsets from the body
-/// for the `111650` root (`[body+12a]`, `[body+33e]`), clear of the
-/// fields the other slice 6c bodies read.
-const UNIT_ANIMATION_BLOCK: u16 = 0x1100;
-const UNIT_ANIMATION_LIMITS: u16 = 0x1200;
-/// The counter the weapon refresh is spread over.
-const UNIT_ANIMATION_COUNTER: u32 = 0x0055_e70c;
-/// Where `111650`'s `cmp` ladder carries the names it switches on (the
-/// `imm32` of each `cmp esi, imm`), read from the image.
-const UNIT_ANIMATION_NAMES: [u32; 9] =
-    [0x1118f7, 0x111935, 0x111911, 0x111905, 0x111aa5, 0x11191d, 0x111b30, 0x111b38, 0x111b40];
-
-/// The fields `111650` branches on, over [`unit_rest_dress`]: the record's
-/// names and bytes, the animation block (playing or not, its flag words,
-/// the name it had, which the `cmp` ladder switches on), the limits
-/// block's three channels, the definition's seat index and kill flag, the
-/// parent's seat, the held weapons and the refresh counter.
-fn unit_animation_dress(g: &mut Guest, case: u32) {
-    let c = case as usize;
-    let slot = object(case) & 0xffff;
-    let body = g.u32(DATA + 12 * slot + 8).unwrap();
-    let r = UNIT_ANIMATION_RECORD;
-    word(g, r, [u32::MAX, 0, 0x00f0_0001, 0x00f0_0002][c % 4]);
-    word(g, r + 4, [0, 0x00f1_0001, u32::MAX][c % 3]);
-    byte(g, r + 8, 3);
-    byte(g, r + 9, (case % 2) as u8);
-
-    // The body: the blocks, the early-out bit, the dying byte and the
-    // kill flag, the arguments of `1cb710`, the held weapons.
-    g.set_u16(body + 0x12a, UNIT_ANIMATION_BLOCK).unwrap();
-    g.set_u16(body + 0x33e, UNIT_ANIMATION_LIMITS).unwrap();
-    let damage = g.u16(body + 0x10a).unwrap() & !4;
-    g.set_u16(body + 0x10a, damage | if case == 6 { 4 } else { 0 }).unwrap();
-    byte(g, body + 0x1f4, u8::from(case == 7));
-    byte(g, body + 0xc1, (case % 2) as u8);
-    g.set_u16(body + 0x10e, 0x20).unwrap();
-    g.set_u16(body + 0x110, 0x60).unwrap();
-    g.set_u16(body + 0x112, 0x40).unwrap();
-    for i in 0..4u32 {
-        let held = if (i + case) % 3 == 0 { u32::MAX } else { 0x00f2_0000 | i };
-        word(g, body + 0x218 + 4 * i, held);
-    }
-    word(g, UNIT_ANIMATION_COUNTER, if case % 3 == 0 { slot.wrapping_sub(1) } else { case });
-    // The record word's `+36` (body `+ [body+346]`).
-    g.set_u16(body + u32::from(UNIT_RECORD) + 0x36, u16::from(case == 9)).unwrap();
-    // Definition: the kill test's flag, the seat index; the parent's
-    // seat record `+3e`.
-    let bits = g.u32(DEFINITION + 0xbc).unwrap() & !2;
-    word(g, DEFINITION + 0xbc, bits | if case % 2 == 0 { 2 } else { 0 });
-    g.set_u16(DEFINITION + 0x254, [0xffff, 2, 0][c % 3]).unwrap();
-    g.set_u16(UNIT_SEATS + 0x3e, [0xffff, 1][c % 2]).unwrap();
-
-    // The animation block: playing (`+0`, `+6`) but in two cases; its
-    // flags `+11`, `+12`, `+6c`, `+6e`; names `+70`, `+7c` (the ladder's
-    // names in turn, and one it does not know); `+68` none or not.
-    let a = body + u32::from(UNIT_ANIMATION_BLOCK);
-    word(g, a, if case == 2 { u32::MAX } else { 0x00f3_0001 });
-    g.set_u16(a + 6, if case == 3 { 0xffff } else { 1 }).unwrap();
-    byte(g, a + 0x11, [0x02, 0x0a, 0x08, 0x02, 0x00][c % 5]);
-    g.set_u16(a + 0x12, [0x0001, 0x4001, 0x4003, 0x0001, 0x0000, 0x0001][c % 6]).unwrap();
-    g.set_u16(a + 0x14, [0, 3][c % 2]).unwrap();
-    g.set_u16(a + 0x16, 5).unwrap();
-    word(g, a + 0x68, if case % 4 == 1 { u32::MAX } else { 0x00f4_0001 });
-    g.set_u16(a + 0x6c, u16::from(case == 11)).unwrap();
-    g.set_u16(a + 0x6e, (case % 2) as u16).unwrap();
-    let name = |g: &Guest, i: usize| g.u32(UNIT_ANIMATION_NAMES[i % UNIT_ANIMATION_NAMES.len()]).unwrap();
-    let before = if c % 10 == 9 { 0x0100_0000 } else { name(g, c) };
-    word(g, a + 0x7c, before);
-    word(g, a + 0x70, name(g, c + 3));
-    word(g, a + 0x74, 0x00f5_0001);
-    word(g, a + 0x78, 0x00f5_0002);
-    // The channel marks' blocks at `+20`, `+40` (as `+0`).
-    for off in [0x20u32, 0x40] {
-        word(g, a + off, if case % 2 == 0 { 0x00f6_0001 } else { u32::MAX });
-        g.set_u16(a + off + 6, 2).unwrap();
-        byte(g, a + off + 0x11, 0);
-        byte(g, a + off + 0x12, 1);
-    }
-
-    // The limits block: `+0` bit 7, `+1` bit 0, the override `+2c`, and
-    // three channels at `+dc`, `+9c`, `+bc` playing or not, with names
-    // equal to the definition's (`+8`) or not.
-    let l = body + u32::from(UNIT_ANIMATION_LIMITS);
-    byte(g, l, [0x80, 0, 0x81][c % 3]);
-    byte(g, l + 1, (case % 2) as u8);
-    word(g, l + 0x2c, if case % 5 == 4 { 0x00f7_0001 } else { u32::MAX });
-    for (i, off) in [0xdcu32, 0x9c, 0xbc].into_iter().enumerate() {
-        let ch = l + off;
-        let k = c + i;
-        word(g, ch, if k % 4 == 3 { u32::MAX } else { 0x00f8_0000 | i as u32 });
-        g.set_u16(ch + 6, if k % 5 == 4 { 0xffff } else { 1 }).unwrap();
-        word(g, ch + 8, if k % 2 == 0 { DEFINITION } else { 0x00f9_0001 });
-        byte(g, ch + 0x11, [0x00, 0x02, 0x04, 0x08, 0x0e][k % 5]);
-        g.set_u16(ch + 0x12, [0x0001, 0x4000, 0x4002, 0x0000][k % 4]).unwrap();
-        g.set_u16(ch + 0x14, [0, 4][k % 2]).unwrap();
-        g.set_u16(ch + 0x16, 6).unwrap();
-    }
-}
-
 /// The arguments of a slice 6c root: the unit in `eax` (and the iterator
 /// in `ebx` for `d0620`), the iterator in `edx` for `d0690` (part way
 /// through by the case), the unit on the stack for `c6b30`, and the unit
@@ -5283,10 +5032,6 @@ fn unit_rest_entry(g: &mut Guest, cpu: &mut Cpu, root: u32, case: u32) {
         word(g, UNIT_ITERATOR + 4, current);
         word(g, UNIT_ITERATOR + 8, next);
         cpu.gpr[2] = UNIT_ITERATOR;
-    }
-    if root == points::UNIT_ANIMATION_STATE.base {
-        word(g, STACK + 4, unit);
-        word(g, STACK + 8, UNIT_ANIMATION_RECORD);
     }
 }
 
@@ -5314,9 +5059,6 @@ fn unit_rest_transcripts_in(point: &points::Point, cases: u32, table: &Table, mx
         let fresh = || {
             let (mut cpu, mut g) = start(ram, point.base, case);
             unit_rest_dress(&mut g, case);
-            if point.base == points::UNIT_ANIMATION_STATE.base {
-                unit_animation_dress(&mut g, case);
-            }
             unit_rest_entry(&mut g, &mut cpu, point.base, case);
             if let Some(mxcsr) = mxcsr {
                 cpu.mxcsr = mxcsr;
@@ -5349,10 +5091,6 @@ fn unit_seat_iterator() {
     unit_rest_transcripts(&points::UNIT_SEATS_NEXT, 10);
 }
 
-#[test]
-fn unit_animation_state() {
-    unit_rest_transcripts(&points::UNIT_ANIMATION_STATE, 16);
-}
 
 
 // Slice 7a: the part of the biped update's tree that runs as bodies (the
@@ -5624,7 +5362,6 @@ fn walk_table_types() {
     let outside = 0x1f80 | 0x8040;
     for mxcsr in [None, Some(outside)] {
         unit_transcripts_in(&points::UNIT_CLAMP_DIRECTION, 6, table, mxcsr);
-        unit_rest_transcripts_in(&points::UNIT_ANIMATION_STATE, 16, table, mxcsr);
         BIPED.with(|b| b.set(true));
         dressed_with_in(&points::OBJECT_TYPE_UPDATE, 12, dress_biped, table, mxcsr);
         BIPED.with(|b| b.set(false));

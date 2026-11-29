@@ -45,7 +45,7 @@ direction is copied and clamped (`cba50`, typed; for the aim only when
 `c4970` answers) and its velocity (`+174`, `+198`) set from `[4687a4]`.
 Otherwise `c7840` (typed, with `c7300`, `c75d0` and `c7750`) turns it in the unit's frame (`b9fc0`) when
 the limits record's (body `+ [body+33e]`) bit 5 (aim) or 6 (look) is
-set, or `11f0d0` turns it in the world. The aim's two rate fractions
+set, or `11f0d0` turns it in the world (all typed in `unit_update::world`). The aim's two rate fractions
 (`11ce20`, `1201a0`, clamped to 0..1) become the bytes at `+243` and
 `+1f8` through `_ftol2` (`322b0c`), which pops the x87 stack. When any
 of the six components moved by more than `[45dbdc]` the unit is woken
@@ -414,9 +414,10 @@ names the tests read; and the type update dispatcher over a biped), which
 compare the float state at every callout like every root. Field names
 are ours and **L**. The biped update `dd360` is typed
 (`sim_objects::biped::update` over `BipedHost`, entered through
-`sim_bridge::sim_biped::update`): its module doc records the order of the
-calls and the record and out block it keeps in a guest frame at retail's
-offsets, and `sim-bridge/tests/unit_differential.rs`
+`sim_bridge::sim_biped::update`): the biped's body is an `ObjectRecord` the
+host holds in an `ObjectTable` (typed through `BipedPart`, the unit part and
+the core); its module doc records the order of the calls and the record and
+out block it keeps in a guest frame at retail's offsets, and `sim-bridge/tests/unit_differential.rs`
 (`the_biped_update_matches_lifted`) compares it with the lifted original.
 The bodies below are the leaves the register-level trees still fuse
 (`sim_objects::biped`); each body's doc comment records its own.

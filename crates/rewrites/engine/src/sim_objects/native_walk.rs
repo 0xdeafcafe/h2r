@@ -94,11 +94,10 @@ pub const POINTS: &[&Point] = &[
 /// guest calls from the dispatchers, so the opt-in creature probe's
 /// `before` (`game::actor_net::creature`) wraps them like any hook.
 pub const TYPES: &[&Point] = &[
-    // The unit level: `c6b30`'s children and theirs (the shell `c6b30` is
-    // the typed entry `sim_bridge::sim_units`, a guest call from here, as is
-    // the animation state `111650` the biped tree calls).
-    &points::UNIT_UPDATE_CONTROL,
-    &points::UNIT_UPDATE_STATE,
+    // The unit level: the leaves the biped and vehicle trees call (the shell
+    // `c6b30` and its control and state children are typed entries,
+    // `sim_bridge::sim_units`, guest calls from here, as is the animation
+    // state `111650` the biped tree calls).
     &points::UNIT_IDLE_TEST,
     &points::UNIT_CLAMP_DIRECTION,
     &points::UNIT_AIM_UPDATE,

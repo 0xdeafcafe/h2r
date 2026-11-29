@@ -8,8 +8,8 @@
 [records]
 # 0x12c - 184 named (40 fields)
 ObjectCore = 116
-# 0x21c - 340 named (63 fields)
-UnitPart = 200
+# 0x21c - 358 named (68 fields)
+UnitPart = 182
 # 0x84 - 80 named (19 fields)
 ProjectilePart = 52
 # 0x110 - 2 (salt) - 21 named
@@ -18,8 +18,8 @@ LightRecord = 249
 Effect = 318
 # 0x2fc - 122 named (body +12c..+428)
 VehiclePart = 642
-# 0x2b1 - 3 named (body +12c..+3dd)
-BipedPart = 686
+# 0x2b1 - 95 named (body +12c..+3dd)
+BipedPart = 594
 # 0x6c - 12 named (4 fields)
 AnimationBlock = 96
 # 0x20 - 30 named (8 fields)

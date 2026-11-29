@@ -25,6 +25,9 @@ guest_layout::record! {
         /// The campaign actor driving the unit, none for a player's or an
         /// unattended unit.
         actor @ 0x000: Datum,
+        /// The unit's slot in the controllers' table (`a9500` takes one, `a7bc0`
+        /// gives it back), none when it has none.
+        control_slot @ 0x004: Datum,
         /// Unit flags. Bit 3: camouflaged by the Assassins skull. Bit 4:
         /// camouflage blend rising. Bit 15: camouflage toggle. Bit 23:
         /// crouch request. Bit 29: the light is on.
@@ -118,6 +121,12 @@ guest_layout::record! {
         /// The latest response: the acceleration along the frame's three
         /// axes, scaled.
         control_response @ 0x168: [f32; 3],
+        /// The parent and seat the control had at the last `d0c10`.
+        last_parent @ 0x174: Datum,
+        last_seat @ 0x178: i16,
+        /// The player and the controller slot `d0d20` last bound the unit to.
+        last_player @ 0x17c: Datum,
+        last_control_slot @ 0x180: Datum,
         /// Camouflage level, 0 visible to 1 cloaked.
         camo_level @ 0x184: f32,
         /// The second camouflage blend, 0 to 1.

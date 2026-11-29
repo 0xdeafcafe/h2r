@@ -2,7 +2,7 @@
 
 use guest_layout::Datum;
 
-use super::{UnitHost, rec, rec_mut};
+use super::{UnitHost, leaves, rec, rec_mut};
 use crate::unit_part::UnitPart;
 
 /// Counts down the timed ticks (zeroing the timed value when they reach 0)
@@ -57,7 +57,7 @@ pub async fn timers<H: UnitHost>(h: &mut H, unit: Datum) -> bool {
     let delay = delay - 1;
     rec_mut(h.table_mut(), "timers", unit.raw()).set_unit_field(UnitPart::DELAY_TICKS, delay);
     if delay == 0 {
-        h.delay_ended(unit).await;
+        leaves::delay_ended(h, unit).await;
     }
     true
 }

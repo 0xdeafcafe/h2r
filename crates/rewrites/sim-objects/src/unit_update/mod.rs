@@ -21,6 +21,8 @@
 //! | `c60c0`, `cba50` | [`movement`], [`clamp`] | [`movement`], [`clamp`] |
 //! | `c7840`, `c7300`, `c75d0`, `c7750` | [`aim`] | [`aim`] |
 //! | `111650` (K2) | [`animation_state`] | [`anim`] |
+//! | `10f720`, `1143d0`, `113d20`, `113d60`, `d1540`, `cffc0`, `d0d20`, `d0c10`, `d1080` | [`leaves`] | [`leaves`] |
+//! | `b9fc0`, `1420f0`, `11d000`, `11ce20`, `1201a0`, `11f0d0` | [`world`] | [`world`] |
 //!
 //! A system reaches everything outside the object table through a
 //! [`UnitHost`]: the stores the table does not hold (the players' team, the
@@ -35,9 +37,11 @@
 //! The movement `c60c0` is typed here too ([`movement`], with the clamp
 //! `cba50` in [`clamp`], the aim update `c7840` and its callees `c7300`,
 //! `c75d0` and `c7750` in [`aim`], and the x87 steps and the normalise
-//! `30bf0` in `fx`); its guest callees (the world turn `11f0d0`, the
-//! unit's frame, the matrix, the angle and the projection) are host
-//! callouts. A callee a host does not know panics by name.
+//! `30bf0` in `fx`); the unit's frame `b9fc0`, the matrix `1420f0`, the
+//! perpendicular `11d000`, the angle `11ce20`, the projection `1201a0` and
+//! the world turn `11f0d0` are typed in [`world`]. Its one guest callee is
+//! the wake `bba20`, a host callout. A callee a host does not know panics
+//! by name.
 
 use guest_layout::Datum;
 
@@ -52,12 +56,14 @@ pub mod control;
 pub mod dialogue;
 pub(crate) mod fx;
 pub mod idle;
+pub mod leaves;
 pub mod light;
 pub mod movement;
 pub mod seats;
 pub mod state;
 pub mod team;
 pub mod timers;
+pub mod world;
 
 #[cfg(test)]
 mod anim_tests;
@@ -229,37 +235,92 @@ pub trait UnitHost {
     }
 
     // Callouts: guest functions.
-    /// `d0d20(unit)`: reads the unit's control.
-    async fn control_read(&mut self, unit: Datum);
+    /// `d0d20(unit)`: reads the unit's control ([`leaves::control_read`]).
+    async fn control_read(&mut self, unit: Datum)
+    where
+        Self: Sized,
+    {
+        leaves::control_read(self, unit).await
+    }
+    /// The controller binding calls `d0d20` makes: `a94b0(eax unit)`,
+    /// `a9440(eax unit, esi datum)`, `a7bc0(edx unit)` and `a9500(edi unit,
+    /// ebx datum)`.
+    async fn control_call(&mut self, _call: leaves::ControlCall, _unit: Datum, _datum: Datum) {
+        panic!("unit_update: this host does not answer the controller binding calls")
+    }
+    /// `16bae0`: the player datum array (`[4e8c24]`) holds `datum` (its
+    /// slot's salt is the datum's high half).
+    fn player_datum_valid(&self, _datum: Datum) -> bool {
+        panic!("unit_update: this host does not answer 16bae0")
+    }
+    /// `e69c0(ecx unit, edi n)`: clears unit state `n` and calls its
+    /// descriptor's callback.
+    async fn state_clear(&mut self, _unit: Datum, _n: u32) {
+        panic!("unit_update: this host does not answer e69c0")
+    }
+    /// `e6900(eax unit, edi &{state, link, seat (u16), flag (u8), 1 (u8)})`.
+    async fn state_apply(&mut self, _unit: Datum, _state: u32, _link: u32, _seat: u16, _flag: bool) {
+        panic!("unit_update: this host does not answer e6900")
+    }
+    /// `b9dd0(eax object, esi &out)`: the object's world position.
+    async fn object_position(&mut self, _object: Datum) -> [f32; 3] {
+        panic!("unit_update: this host does not answer b9dd0")
+    }
+    /// `b8d30(parent, marker, 1)` with `ebx` an out block, `cl` 0: the
+    /// marker's frame (thirteen floats at `+0x38` of the block), none when it
+    /// answers 0.
+    async fn marker_matrix(&mut self, _parent: Datum, _marker: u32) -> Option<[f32; 13]> {
+        panic!("unit_update: this host does not answer b8d30")
+    }
+    /// The five floats `d1080` reads from a unit definition (`+0xf0`): the
+    /// three gains and the two limits.
+    fn control_gains(&self, _def: Datum) -> [f32; 5] {
+        panic!("unit_update: this host does not answer the unit definition's gains")
+    }
+    /// The seat record `seat` of the vehicle definition `vehicle` (`+0x1cc`,
+    /// `0xb0` bytes a seat): the marker name (`+8`) and the five floats at
+    /// `+0x24`.
+    fn seat_control(&self, _vehicle: Datum, _seat: i16) -> (u32, [f32; 5]) {
+        panic!("unit_update: this host does not answer the vehicle seat's control")
+    }
     /// `d0080(unit, &desired_facing)`: the facing a parent seat gives,
     /// written into the unit's `desired_facing`.
     async fn seat_facing(&mut self, unit: Datum);
-    /// `10f720(linked, 1) -> eax`.
-    async fn link_state(&mut self, linked: Datum) -> u32;
-    /// `1143d0(unit) -> al`.
-    async fn unit_1143d0(&mut self, unit: Datum) -> bool;
-    /// `113d20(unit, 0.5)`, the half the image's immediate at `c59e2`.
-    async fn unit_113d20(&mut self, unit: Datum);
-    /// `113d60(unit, 0.5)`, the half the image's immediate at `c59fb`.
-    async fn unit_113d60(&mut self, unit: Datum);
+    /// The animation graph's answer for `10f720`: `1daea0` resolves the
+    /// graph `graph`'s element `packed` to its entry, and the entry's
+    /// marker list (`+0x4c` count, `+0x50` words of a kind and a value) is
+    /// scanned for the first of kind 0 (`flag` set, `1dae20`) or kind 1
+    /// (`1dae50`): its value, `-1` for none.
+    async fn animation_marker(&mut self, graph: Datum, packed: u32, flag: bool) -> i16;
+    /// The two scales `10f720` multiplies the channel's time by (`[45dc6c]`,
+    /// `[45dcfc]`).
+    fn link_phase_scales(&self) -> (f32, f32);
+    /// The two overlay names `1143d0` tests (the `imm32`s at `114410`,
+    /// `114424`).
+    fn stance_names(&self) -> (u32, u32);
+    /// `1d9240(block, half)` with `bl` `up`: the animation step over the
+    /// unit's channels block `+0x88`, the half the image's immediate at
+    /// `c59e2` (down, `113d20`) or `c59fb` (up, `113d60`).
+    async fn channel_step(&mut self, unit: Datum, up: bool);
+    /// The flags word of a weapon definition (`+0x12c` of its tag).
+    fn weapon_def_flags(&self, def: Datum) -> u32;
+    /// The effect `cffc0` runs (`[[[4e034c] + 0x144] + 0x48]`), none when
+    /// the globals name none.
+    fn delay_effect(&self) -> Datum;
+    /// `d6660(effect)` then `d7b80(&it, unit, -1, -1, -1, 0)`: builds the
+    /// effect's notice and runs it on the unit.
+    async fn delay_notice(&mut self, unit: Datum, effect: Datum);
     /// `110ab0(unit) -> al`: whether the unit's weapons are held back.
     async fn weapon_ready(&mut self, unit: Datum) -> bool;
-    /// `cbec0(unit, want, 0) -> ax`: the grenade slot to take, all ones
-    /// for none.
-    async fn grenade_pick(&mut self, unit: Datum, want: i8) -> u16;
     /// `189210(name, unit, {none, line, fraction, 0})`: starts the idle
     /// pose's line; `name` is the image's immediate at `c5c04`.
     async fn idle_pose_start(&mut self, unit: Datum, line: u32, fraction: f32);
     /// `100430(weapon, flags, value)`; the guest reads the flags as a
     /// word and its upper half is the stack's leftover.
     async fn weapon_flags(&mut self, weapon: Datum, flags: u16, value: f32);
-    /// `d1540(unit)`: the state update's last call.
-    async fn unit_finish(&mut self, unit: Datum);
     /// `1c9c80(victim: unit, word, amount, 0, 1)`, with `edx` the source:
     /// the deferred injury notice.
     async fn injury(&mut self, unit: Datum, word: u16, amount: u32, source: Datum);
-    /// `cffc0(unit)`: the delayed effect runs.
-    async fn delay_ended(&mut self, unit: Datum);
     /// `100880(weapon, none)`: the held weapon's idle test.
     async fn weapon_test(&mut self, weapon: Datum) -> bool;
     /// `bfe60(team + 0x10, the local player's team record)`: whether the
@@ -285,13 +346,23 @@ pub trait UnitHost {
     async fn dialogue_sound_step(&mut self, unit: Datum, sound: u32, line: u16, at: usize);
     /// `20fd50(unit, sound)`: ends the sound.
     async fn dialogue_sound_end(&mut self, unit: Datum, sound: u32);
-    /// `d0c10(unit)`: the powered seats' first step.
-    async fn control_begin(&mut self, unit: Datum);
+    /// `d0c10(unit)`: the powered seats' first step ([`leaves::control_begin`]).
+    async fn control_begin(&mut self, unit: Datum)
+    where
+        Self: Sized,
+    {
+        leaves::control_begin(self, unit).await
+    }
     /// `e68c0(n, unit)`: sets one unit state.
     async fn state_set(&mut self, unit: Datum, n: u32);
     /// `d1080(unit, frame, gains) -> al`: the unit's control frame, none
     /// when it has none.
-    async fn control_frame(&mut self, unit: Datum) -> Option<ControlFrame>;
+    async fn control_frame(&mut self, unit: Datum) -> Option<ControlFrame>
+    where
+        Self: Sized,
+    {
+        leaves::control_frame(self, unit).await
+    }
     /// `138880() -> al`.
     async fn view_test(&mut self, unit: Datum) -> bool;
 
@@ -314,32 +385,20 @@ pub trait UnitHost {
     fn byte_scale(&self) -> f32 {
         panic!("unit_update: this host does not answer the byte scale")
     }
-    /// `b9fc0(unit, &forward, &up)`: the unit's world frame, `(forward,
-    /// up)`.
-    async fn unit_frame(&mut self, _unit: Datum) -> ([f32; 3], [f32; 3]) {
-        panic!("unit_update: this host does not answer b9fc0")
+    /// The image's float `pi` (`[0x5476c4]`) the angle `11ce20` folds a
+    /// negative dot with.
+    fn pi(&self) -> f32 {
+        panic!("unit_update: this host does not answer pi")
     }
-    /// `1420f0(&up, &forward, &out)` with the constant vector: the frame's
-    /// matrix as thirteen floats (scale, forward, left, up, position).
-    async fn frame_matrix(&mut self, _up: [f32; 3], _forward: [f32; 3]) -> [f32; 13] {
-        panic!("unit_update: this host does not answer 1420f0")
+    /// The factor the world turn `11f0d0` scales its reach test by
+    /// (`[0x45dbf0]`).
+    fn turn_factor(&self) -> f32 {
+        panic!("unit_update: this host does not answer the turn's factor")
     }
-    /// `11d000(&out, &forward)`: a vector perpendicular to `forward`.
-    async fn perpendicular(&mut self, _forward: [f32; 3]) -> [f32; 3] {
-        panic!("unit_update: this host does not answer 11d000")
-    }
-    /// `11f0d0`: turns the unit's aim (or look) toward its desired one in
-    /// the world, at the tick and the two rates, leaving its velocity.
-    async fn turn(&mut self, _unit: Datum, _look: bool, _tick: f32, _yaw: f32, _pitch: f32) {
-        panic!("unit_update: this host does not answer 11f0d0")
-    }
-    /// `11ce20(&a, &b) -> xmm0`: the angle between two vectors.
-    async fn angle(&mut self, _a: [f32; 3], _b: [f32; 3]) -> f32 {
-        panic!("unit_update: this host does not answer 11ce20")
-    }
-    /// `1201a0(&v, axis)`: the vector projected in place.
-    async fn project(&mut self, _v: [f32; 3]) -> [f32; 3] {
-        panic!("unit_update: this host does not answer 1201a0")
+    /// The constant axis the projection `1201a0` answers for a vector
+    /// shorter than `small` (`[[0x4687b0]]`).
+    fn vector_b0(&self) -> [f32; 3] {
+        panic!("unit_update: this host does not answer the projection's axis")
     }
     /// The image's constants of the aim update `c7840` and its callees.
     fn aim_constants(&self) -> AimConstants {

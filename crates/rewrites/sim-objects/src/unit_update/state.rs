@@ -4,7 +4,7 @@
 
 use guest_layout::Datum;
 
-use super::{UnitHost, idle, rec, rec_mut, weapon_in};
+use super::{UnitHost, idle, leaves, rec, rec_mut, weapon_in};
 use crate::unit_part::UnitPart;
 use crate::ObjectCore;
 
@@ -84,11 +84,11 @@ pub async fn state<H: UnitHost>(h: &mut H, unit: Datum) -> bool {
                 || ((1u32 << (kind & 31)) & 1 != 0 && control & CONTROL_SECOND_GATE_BIPED != 0);
             if second {
                 if !rec(h.table(), "state", u).unit_gate_set() {
-                    h.unit_113d60(unit).await;
+                    leaves::gate_step(h, unit, true).await;
                     did = true;
                 }
             } else if !rec(h.table(), "state", u).unit_gate_clear() {
-                h.unit_113d20(unit).await;
+                leaves::gate_step(h, unit, false).await;
                 did = true;
             }
         }
@@ -136,7 +136,7 @@ pub async fn state<H: UnitHost>(h: &mut H, unit: Datum) -> bool {
         };
         if want != have && !h.weapon_ready(unit).await {
             let want = rec(h.table(), "state", u).unit_field(UnitPart::GRENADE_WANT);
-            let pick = h.grenade_pick(unit, want).await;
+            let pick = rec(h.table(), "state", u).grenade_pick(i16::from(want), 0);
             if pick != 0xffff {
                 rec_mut(h.table_mut(), "state", u).set_unit_field(UnitPart::GRENADE_INDEX, pick as u8 as i8);
             }
@@ -189,7 +189,7 @@ pub async fn state<H: UnitHost>(h: &mut H, unit: Datum) -> bool {
             let value = r.unit_field(UnitPart::WEAPON_VALUE)[if first { 0 } else { 1 }];
             h.weapon_flags(weapon, f, value).await;
         }
-        h.unit_finish(unit).await;
+        leaves::finish(h, unit).await;
     }
     did
 }

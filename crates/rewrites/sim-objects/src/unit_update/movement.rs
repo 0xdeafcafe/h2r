@@ -9,13 +9,14 @@
 //! components moved by `small` or more the unit is woken for the post walk
 //! (`bba20`) and the answer is 1.
 //!
-//! The aim update `c7840` is typed ([`super::aim`]); the turn `11f0d0` stays
-//! a guest function, the host's callout ([`UnitHost::turn`]), as do the
-//! frame, the angle and the projection the fractions take.
+//! The aim update `c7840` is typed ([`super::aim`]), as are the turn
+//! `11f0d0`, the unit's frame and the angle and projection the fractions
+//! take ([`super::world`]).
 
 use guest_layout::Datum;
 
 use super::clamp::{body_f32, clamp, left_of, limits_at, rebase};
+use super::world::{angle, project, turn, unit_frame};
 use super::fx::{Fx, jbe};
 use super::aim::{AimIn, aim_update};
 use super::{UnitHost, rec, rec_mut};
@@ -154,11 +155,11 @@ pub async fn movement<H: UnitHost>(h: &mut H, unit: Datum) -> bool {
     // The aim.
     if yaw_rate != 0.0 || pitch_rate != 0.0 {
         if armed(rec(h.table(), "movement", u), limits, 5) {
-            let (forward, up) = h.unit_frame(unit).await;
+            let (forward, up) = unit_frame(h, unit);
             let m = frame_of(forward, left_of(up, forward), up, h.vector_88());
             aim(h, unit, false, m, tick, yaw_rate, pitch_rate);
         } else {
-            h.turn(unit, false, tick, yaw_rate, pitch_rate).await;
+            turn(h, unit, false, tick, yaw_rate, pitch_rate);
         }
     } else {
         let desired = rec(h.table(), "movement", u).unit_field(UnitPart::DESIRED_AIM);
@@ -178,12 +179,14 @@ pub async fn movement<H: UnitHost>(h: &mut H, unit: Datum) -> bool {
     if rates[0] != 0.0 {
         let aim = rec(h.table(), "movement", u).unit_field(UnitPart::AIM);
         let step = tick * rates[0];
-        let turned = h.angle(aim0, aim).await;
+        let (k, pi) = (h.aim_constants(), h.pi());
+        let turned = angle(&k, pi, aim0, aim);
         yaw_fraction = clamp01(turned / step);
         // The two aims flattened to the ground plane.
-        let before = h.project([aim0[0], aim0[1], 0.0]).await;
-        let after = h.project([aim[0], aim[1], 0.0]).await;
-        let slid = h.angle(after, before).await;
+        let (axis, small) = (h.vector_b0(), h.small());
+        let before = project([aim0[0], aim0[1], 0.0], axis, small);
+        let after = project([aim[0], aim[1], 0.0], axis, small);
+        let slid = angle(&k, pi, after, before);
         pitch_fraction = clamp01(slid / step);
     }
     let byte_scale = h.byte_scale();
@@ -203,12 +206,12 @@ pub async fn movement<H: UnitHost>(h: &mut H, unit: Datum) -> bool {
     // The look.
     if look_yaw != 0.0 || look_pitch != 0.0 {
         if armed(rec(h.table(), "movement", u), limits, 6) {
-            let (_, up) = h.unit_frame(unit).await;
+            let (_, up) = unit_frame(h, unit);
             let dir = rec(h.table(), "movement", u).unit_field(UnitPart::AIM);
             let m = frame_of(dir, left_of(up, dir), rebase(up, dir), h.vector_88());
             aim(h, unit, true, m, tick, look_yaw, look_pitch);
         } else {
-            h.turn(unit, true, tick, look_yaw, look_pitch).await;
+            turn(h, unit, true, tick, look_yaw, look_pitch);
         }
     } else {
         let desired = rec(h.table(), "movement", u).unit_field(UnitPart::DESIRED_LOOK);

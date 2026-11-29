@@ -35,8 +35,6 @@ fn the_table_holds_the_walks_bd090_and_the_multiplayer_type_callbacks_and_nothin
     // is in this one: a call between two of them stays Rust. The unit
     // leaves the biped and vehicle trees call are among them.
     for point in [
-        &points::UNIT_UPDATE_CONTROL,
-        &points::UNIT_UPDATE_STATE,
         &points::UNIT_IDLE_TEST,
         &points::UNIT_CLAMP_DIRECTION,
         &points::UNIT_AIM_UPDATE,

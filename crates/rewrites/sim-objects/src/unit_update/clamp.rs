@@ -2,13 +2,14 @@
 //! values retail computes. The aim (or the look) is turned into the unit's
 //! frame, its yaw and pitch there are clamped to the unit's limits record,
 //! and when either clamped the direction is rebuilt from the clamped angles.
-//! The leaves that are guest functions (the unit's frame `b9fc0`, the
-//! matrix `1420f0`, the perpendicular `11d000`) are the host's callouts;
-//! the normalise `30bf0` and the x87 trigonometry are typed ([`super::fx`]).
+//! The unit's frame `b9fc0`, the matrix `1420f0` and the perpendicular
+//! `11d000` are typed ([`super::world`]), as are the normalise `30bf0` and
+//! the x87 trigonometry ([`super::fx`]).
 
 use guest_layout::Datum;
 
 use super::fx::{Fx, jbe, normalise};
+use super::world::{frame_matrix, perpendicular, unit_frame};
 use super::{UnitHost, rec};
 
 /// The unit body's offset of the signed offset of its limits record.
@@ -69,7 +70,7 @@ pub async fn clamp<H: UnitHost>(h: &mut H, unit: Datum, direction: [f32; 3], loo
             return (false, direction);
         }
     }
-    let (mut forward, mut up) = h.unit_frame(unit).await;
+    let (mut forward, mut up) = unit_frame(h, unit);
     if look {
         let aim = rec(h.table(), "clamp", u).unit_field(crate::UnitPart::AIM);
         up = rebase(up, aim);
@@ -78,11 +79,11 @@ pub async fn clamp<H: UnitHost>(h: &mut H, unit: Datum, direction: [f32; 3], loo
         let (n, len) = normalise(up, small);
         up = n;
         if len == h.clamp_threshold() {
-            up = h.perpendicular(forward).await;
+            up = perpendicular(forward);
             up = normalise(up, small).0;
         }
     }
-    let m = h.frame_matrix(up, forward).await;
+    let m = frame_matrix(up, forward, h.vector_88());
     let (f, l, a) = (vec3(&m[1..4]), vec3(&m[4..7]), vec3(&m[7..10]));
     let [dx, dy, dz] = direction;
     // Each projection sums z, y, x in single precision.

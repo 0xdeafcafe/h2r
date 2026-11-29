@@ -48,10 +48,8 @@ mod transform;
 mod xform;
 // Slice 6a: the unit's leaves.
 mod unit;
-// Slice 6b: the unit update's state children.
-mod unit_state;
-// Slice 6c: the rest of the unit update.
-mod unit_anim;
+// Slice 6c: the unit update's seat iterator (the rest of the update is
+// typed, `sim_bridge::sim_units`).
 mod unit_rest;
 // Slice 7a: the biped leaves (the biped update and its post-physics update
 // are typed entries: `sim_bridge::sim_biped`).
@@ -188,15 +186,10 @@ pub const BODIES: &[Body] = &[
     Body { point: &points::UNIT_CLAMP_DIRECTION, sites: &unit::CLAMP_SITES, run: unit::clamp },
     Body { point: &points::UNIT_IDLE_TEST, sites: &unit::IDLE_SITES, run: unit::idle },
     Body { point: &points::UNIT_AIM_UPDATE, sites: unit::AIM_SITES, run: unit::aim },
-    // Slice 6b: the unit update's control and state calls (`unit_state`),
-    // kept as the differential's reference for the typed update.
-    Body { point: &points::UNIT_UPDATE_CONTROL, sites: &unit_state::control::CONTROL_SITES, run: unit_state::control::control },
-    Body { point: &points::UNIT_UPDATE_STATE, sites: &unit_state::state::STATE_SITES, run: unit_state::state::state },
     // Slice 6c: the team's seat iterator (`d0620`, `d0690`, which other
-    // callers use) and the unit animation state `111650`.
+    // callers use).
     Body { point: &points::UNIT_SEATS_BEGIN, sites: &[], run: unit_rest::seats_begin },
     Body { point: &points::UNIT_SEATS_NEXT, sites: &[], run: unit_rest::seats_next },
-    Body { point: &points::UNIT_ANIMATION_STATE, sites: &unit_anim::ANIM_SITES, run: unit_anim::anim },
     // Slice 7a: the biped leaves (`biped`); the update itself is typed.
     Body { point: &points::OBJECT_CARRIER, sites: &[], run: biped::carrier },
     Body { point: &points::GAME_SECONDS_TO_TICKS, sites: &[], run: biped::seconds_to_ticks },
@@ -506,8 +499,5 @@ pub const GUEST_CALL_LISTS: &[(&str, &[u32])] = &[
     ("engine::sim_objects::post", post::GUEST_CALLS),
     ("engine::sim_objects::transform", transform::GUEST_CALLS),
     ("engine::sim_objects::unit", unit::GUEST_CALLS),
-    ("engine::sim_objects::unit_state::control", unit_state::control::GUEST_CALLS),
-    ("engine::sim_objects::unit_state::state", unit_state::state::GUEST_CALLS),
-    ("engine::sim_objects::unit_anim", unit_anim::GUEST_CALLS),
     ("engine::sim_objects::unit_rest", unit_rest::GUEST_CALLS),
 ];

@@ -19,19 +19,16 @@
 //!
 //! | Callee | In | Out |
 //! |---|---|---|
-//! | `b9fc0` | `eax` unit, `esi` forward out, `edi` up out | |
-//! | `1420f0` | `eax` up, `ecx` forward, `edx` matrix out, `esi` the constant vector | |
-//! | `11d000` | `eax` out, `ecx` forward | |
-//! | `11f0d0` | `esi` aim, `edi` desired, `ebx` velocity, stack: tick, yaw rate, pitch rate | |
-//! | `11ce20` | `ecx`, `edx` the vectors | `xmm0` the angle |
-//! | `1201a0` | `eax` the vector, `ecx` the axis | the vector in place |
 //! | `bba20` | `eax` unit | |
-//! | `d0d20` | `eax` unit | |
+//! | `a94b0` | `eax` unit | |
+//! | `a9440` | `eax` unit, `esi` the player | |
+//! | `a7bc0` | `edx` unit | |
+//! | `a9500` | `edi` unit, `ebx` the slot | |
 //! | `d0080` | `eax` unit, `esi` the unit's `desired_facing` | |
-//! | `10f720` | `eax` linked, stack: 1 | `eax` |
-//! | `1143d0` | `eax` unit | `al` |
+//! | `1daea0` | `edx` the graph's tag data, stack: the element | `eax` the entry |
 //! | `1c9c80` | `eax` unit, `edx` source, stack: word, amount, 0, 1 | |
-//! | `cffc0` | `edi` unit | |
+//! | `d6660` | `edx` the notice out, stack: the effect | |
+//! | `d7b80` | stack: `&notice`, unit, none, none, none, 0 | |
 //! | `100880` | `eax` weapon, `ebx` none | `al` |
 //! | `bfe60` | `edx` team + 0x10, stack: the local player's team record | `al` |
 //! | `b58c0` | stack: entity, flags | |
@@ -42,30 +39,36 @@
 //! | `20d220` | `eax` sound, stack: unit, line, the block's sound record | |
 //! | `20d570` | `eax` sound, `dx` line, stack: unit, the block's sound record | |
 //! | `20fd50` | `eax` unit, `ecx` sound | |
-//! | `d0c10` | `ebx` unit | |
+//! | `e69c0` | `ecx` unit, `edi` state | |
+//! | `e6900` | `eax` unit, `edi` `&{state, link, seat, flag, 1}` | |
 //! | `e68c0` | `ecx` state, stack: unit | |
-//! | `d1080` | `eax` unit, stack: `&frame`, `&gains` | `al`; the frame |
-//! | `113d20`, `113d60` | `eax` unit, stack: the half | |
+//! | `b9dd0` | `eax` object, `esi` out | the position |
+//! | `b8d30` | `ebx` out, `cl` 0, stack: parent, marker, 1 | `ax`; the frame at out `+0x38` |
+//! | `1d9240` | `ecx` the unit's channels block + `0x88`, `bl` up, stack: the half | |
 //! | `110ab0` | stack: unit | `al` |
-//! | `cbec0` | `eax` unit, `cx` the slot, `ebx` 0 | `ax` |
 //! | `189210` | `eax` the image's immediate, `esi` unit, `edi` `&{none, line, fraction, 0}` | |
 //! | `100430` | stack: weapon, flags, value | |
-//! | `d1540` | stack: unit | |
 //! | `138880` | none | `al` |
 //!
+//! The frame and turn leaves `b9fc0`, `1420f0`, `11d000`, `11f0d0`, `11ce20`
+//! and `1201a0` are typed (`sim_objects::unit_update::world`); the host
+//! answers the image's constants and the parent's node matrix. Their guest
+//! bodies stay in the lift for their many callers outside this update.
+//!
 //! The leaves `c4970` (with `c48f0`), `cc380`, `10f5f0`, `c7070`, `f42f0`,
-//! `e4050`, `e6fe0`, `113da0` and `113df0` are typed methods of the kinds' records
-//! (`sim_objects::kinds::{unit, biped}`); the host answers only the tag
-//! data and image constants they read. Their guest bodies stay in the lift
-//! for the callers outside this update (the vehicle's update, the
-//! register-level `unit_anim` and `unit_state`).
+//! `e4050`, `e6fe0`, `113da0`, `113df0`, `cbec0` and `b7360` are typed
+//! methods of the kinds' records (`sim_objects::kinds::{unit, biped}`), and
+//! `10f720`, `1143d0`, `113d20`, `113d60`, `d1540` and `cffc0` typed
+//! functions of `sim_objects::unit_update::leaves`; the host answers only
+//! the tag data and image constants they read, and the three guest
+//! functions behind them (`1daea0`, `1d9240`, `d6660` with `d7b80`).
 //!
 //! The lifted C is `/Volumes/Builds/h2recomp/image/src/shard_*.c`.
 
 use guest_layout::entry::{Cx, EntryFuture, EntryResult, GuestCall, Ret};
 use guest_layout::{Datum, points};
 use hooks::Builder;
-use sim_objects::unit_update::{self, ControlFrame, IdleLines, UnitHost};
+use sim_objects::unit_update::{self, IdleLines, UnitHost};
 use sim_objects::{ObjectCore, ObjectRecord, ObjectTable, UnitPart};
 
 use crate::callouts::{Scratch, call};
@@ -80,13 +83,33 @@ pub const LABEL: &str = "units: typed";
 /// `c5eb0`, `ce0c0`), which the kernel runs typed, the movement `c60c0` and
 /// the animation state `111650`. The clamp `cba50` stays a body: the
 /// biped's look calls it. All are marked replaced for the prune report.
-pub const REPLACED: [&points::Point; 3] =
-    [&points::UNIT_UPDATE, &points::UNIT_MOVEMENT, &points::UNIT_ANIMATION_STATE];
+pub const REPLACED: [&points::Point; 5] = [
+    &points::UNIT_UPDATE,
+    &points::UNIT_UPDATE_CONTROL,
+    &points::UNIT_UPDATE_STATE,
+    &points::UNIT_MOVEMENT,
+    &points::UNIT_ANIMATION_STATE,
+];
 
-const UNIT_FRAME: u32 = 0x000b_9fc0;
-const FRAME_MATRIX: u32 = 0x0014_20f0;
-const PERPENDICULAR: u32 = 0x0011_d000;
-const TURN: u32 = 0x0011_f0d0;
+/// The typed leaves whose last lifted caller was the unit update's tree
+/// (`c49b0`, `c58f0`, `c60c0`, `c6740`), so their guest bodies leave the
+/// lift: `c4970` and `c48f0` (the clamp's tests), `1143d0`, `113d20`,
+/// `113d60`, `113df0`, `cbec0`, `d1540` and `cffc0`. The other typed
+/// leaves (`10f720`, `10f5f0`, `c7070`, `f42f0`, `cc380`, `e4050`,
+/// `e6fe0`, `113da0`) keep callers outside it (the vehicle's and the
+/// biped's trees, the weapons) and stay in the lift.
+pub const REPLACED_LEAVES: [(u32, &str); 9] = [
+    (0x000c_4970, "unit_clamp_runs"),
+    (0x000c_48f0, "unit_seat_unclamped"),
+    (0x0011_43d0, "unit_stance_ok"),
+    (0x0011_3d20, "unit_gate_step_down"),
+    (0x0011_3d60, "unit_gate_step_up"),
+    (0x0011_3df0, "unit_gate_set"),
+    (0x000c_bec0, "unit_grenade_pick"),
+    (0x000d_1540, "unit_finish"),
+    (0x000c_ffc0, "unit_delay_ended"),
+];
+
 const AIM_TAU: u32 = 0x0043_f17c;
 const AIM_WRAP_SPAN: u32 = 0x0045_ddfc;
 const AIM_ONE: u32 = 0x0045_dbc0;
@@ -97,11 +120,13 @@ const AIM_HALF: u32 = 0x0045_dbbc;
 const AIM_TWO: u32 = 0x0045_dc0c;
 const AIM_C10: u32 = 0x0045_dc10;
 const AIM_TINY: u32 = 0x0045_dc70;
-const ANGLE: u32 = 0x0011_ce20;
-const PROJECT: u32 = 0x0012_01a0;
 const WAKE_FOR_POST: u32 = 0x000b_ba20;
 const VECTOR_88: u32 = 0x0046_8788;
 const VECTOR_B0: u32 = 0x0046_87b0;
+/// The image's `pi` the angle folds a negative dot with, and the factor of
+/// the world turn's reach test.
+const PI: u32 = 0x0054_76c4;
+const TURN_FACTOR: u32 = 0x0045_dbf0;
 const CLAMP_THRESHOLD: u32 = 0x0045_dbd8;
 const BYTE_SCALE: u32 = 0x0045_dc38;
 /// The five names `c7070` compares an animation overlay with.
@@ -112,7 +137,21 @@ const RAMP_LONG: u32 = 0x0046_78bc;
 /// The landing delay `e4050` waits for, in seconds.
 const LANDING_SECONDS: u32 = 0x0045_df20;
 const INJURY: u32 = 0x001c_9c80;
-const DELAY_ENDED: u32 = 0x000c_ffc0;
+/// `1daea0`: resolves an animation graph's element to its entry.
+const GRAPH_ELEMENT: u32 = 0x001d_aea0;
+/// `1d9240`: the animation step over a channels block.
+const CHANNEL_STEP: u32 = 0x001d_9240;
+/// `d6660` and `d7b80`: the delay's notice, built and run.
+const NOTICE_BUILD: u32 = 0x000d_6660;
+const NOTICE_RUN: u32 = 0x000d_7b80;
+/// The scales `10f720` multiplies the channel's time by.
+const PHASE_TIME: u32 = 0x0045_dc6c;
+const PHASE_RATE: u32 = 0x0045_dcfc;
+/// The `imm32`s of the two overlay names `1143d0` compares (`11440e`,
+/// `114422`).
+const STANCE_NAMES: (u32, u32) = (0x0011_4410, 0x0011_4424);
+/// The delay's effect: `[[[4e034c] + 0x144] + 0x48]`.
+const DELAY_GLOBAL: u32 = 0x004e_034c;
 const WEAPON_TEST: u32 = 0x0010_0880;
 const FRIENDLY: u32 = 0x000b_fe60;
 const ENTITY_EVENT: u32 = 0x000b_58c0;
@@ -123,14 +162,21 @@ const START: u32 = 0x0018_91d0;
 const SOUND_BEGIN: u32 = 0x0020_d220;
 const SOUND_STEP: u32 = 0x0020_d570;
 const SOUND_END: u32 = 0x0020_fd50;
-const CONTROL_BEGIN: u32 = 0x000d_0c10;
+/// The controller binding calls of `d0d20`, the state calls of `d0c10`, and
+/// the frame calls of `d1080`.
+const CONTROL_RELEASE: u32 = 0x000a_94b0;
+const CONTROL_ATTACH: u32 = 0x000a_9440;
+const CONTROL_FREE: u32 = 0x000a_7bc0;
+const CONTROL_BIND: u32 = 0x000a_9500;
+const STATE_CLEAR: u32 = 0x000e_69c0;
+const STATE_APPLY: u32 = 0x000e_6900;
+const OBJECT_POSITION: u32 = 0x000b_9dd0;
+const MARKER_MATRIX: u32 = 0x000b_8d30;
+/// The players' datum array (`16bae0`'s `esi`).
+const PLAYER_ARRAY: u32 = 0x004e_8c24;
 const STATE_SET: u32 = 0x000e_68c0;
-const CONTROL_FRAME: u32 = 0x000d_1080;
 const VIEW_TEST: u32 = 0x0013_8880;
-const CONTROL_READ: u32 = 0x000d_0d20;
 const SEAT_FACING: u32 = 0x000d_0080;
-const LINK_STATE: u32 = 0x0010_f720;
-const F1143D0: u32 = 0x0011_43d0;
 const VECTOR_A4: u32 = 0x0046_87a4;
 const VECTOR_A8: u32 = 0x0046_87a8;
 const RATE_SCALE: u32 = 0x0045_dc20;
@@ -139,13 +185,9 @@ const PLAYER_GLOBALS: u32 = points::PLAYER_GLOBALS.base;
 /// The `imm32`s of the name tests (`c4cf4`, `c4cfc`, `c4dfc`, `c4e04`).
 const DRIVER_NAMES: (u32, u32) = (0x000c_4cf5, 0x000c_4cfd);
 const GUNNER_NAMES: (u32, u32) = (0x000c_4dfd, 0x000c_4e05);
-const F113D20: u32 = 0x0011_3d20;
-const F113D60: u32 = 0x0011_3d60;
 const WEAPON_READY: u32 = 0x0011_0ab0;
-const GRENADE_PICK: u32 = 0x000c_bec0;
 const IDLE_START: u32 = 0x0018_9210;
 const WEAPON_FLAGS: u32 = 0x0010_0430;
-const FINISH: u32 = 0x000d_1540;
 /// The `imm32`s of the half the two `113d..` steps get (`c59e1`, `c59fa`)
 /// and of the idle line's name (`c5c03`).
 const HALF_A: u32 = 0x000c_59e2;
@@ -345,19 +387,6 @@ impl UnitCalls {
         [0, 4, 8].map(|o| self.f32_at(at.wrapping_add(o)))
     }
 
-    /// Three floats at `addr`.
-    fn floats(&self, addr: u32) -> [f32; 3] {
-        [0, 4, 8].map(|o| self.f32_at(addr.wrapping_add(o)))
-    }
-
-    /// Writes the floats `v` at `addr` (a scratch block).
-    fn put(&mut self, addr: u32, v: &[f32]) {
-        let bytes: Vec<u8> = v.iter().flat_map(|w| w.to_le_bytes()).collect();
-        self.cx
-            .write(|m| m.write(addr, &bytes))
-            .unwrap_or_else(|e| panic!("units: the scratch vector at {addr:#x} does not write: {e:?}"));
-    }
-
     /// The unit's body in guest memory.
     fn body(&self, unit: Datum) -> u32 {
         let r: &ObjectRecord = self
@@ -421,6 +450,22 @@ impl UnitHost for UnitCalls {
     }
     fn landing_seconds(&self) -> f32 {
         self.f32_at(LANDING_SECONDS)
+    }
+    fn link_phase_scales(&self) -> (f32, f32) {
+        (self.f32_at(PHASE_TIME), self.f32_at(PHASE_RATE))
+    }
+    fn stance_names(&self) -> (u32, u32) {
+        (self.u32_at(STANCE_NAMES.0), self.u32_at(STANCE_NAMES.1))
+    }
+    fn weapon_def_flags(&self, def: Datum) -> u32 {
+        self.u32_at(self.tag_data(def).wrapping_add(0x12c))
+    }
+    fn delay_effect(&self) -> Datum {
+        let record = self.u32_at(self.u32_at(DELAY_GLOBAL).wrapping_add(0x144));
+        if record == 0 {
+            return Datum::NONE;
+        }
+        Datum(self.u32_at(record.wrapping_add(0x48)))
     }
     fn camo_blend_rate(&self) -> f32 {
         self.f32_at(CAMO_BLEND_RATE)
@@ -542,8 +587,17 @@ impl UnitHost for UnitCalls {
         let g = GuestCall::new(INJURY).eax(unit.raw()).edx(source.raw()).args([u32::from(word), amount, 0, 1]);
         self.callout("unit injury 1c9c80", g).await;
     }
-    async fn delay_ended(&mut self, unit: Datum) {
-        self.callout("unit delay cffc0", GuestCall::new(DELAY_ENDED).edi(unit.raw())).await;
+    async fn delay_notice(&mut self, unit: Datum, effect: Datum) {
+        // `d6660` fills a 0x80-byte notice (its word at `+0x7c` is all ones
+        // first), which `d7b80` runs on the unit.
+        let s = Scratch::new(&self.cx, 0x90);
+        self.cx
+            .write(|m| m.write(s.at(0x7c), &0xffffu16.to_le_bytes()))
+            .unwrap_or_else(|e| panic!("units: the notice does not write: {e:?}"));
+        let build = s.below(GuestCall::new(NOTICE_BUILD).edx(s.at(0)).args([effect.raw()]));
+        self.callout("delay notice build d6660", build).await;
+        let run = s.below(GuestCall::new(NOTICE_RUN).args([s.at(0), unit.raw(), NONE, NONE, NONE, 0]));
+        self.callout("delay notice run d7b80", run).await;
     }
     async fn weapon_test(&mut self, weapon: Datum) -> bool {
         let r = self.callout("weapon idle test 100880", GuestCall::new(WEAPON_TEST).eax(weapon.raw()).ebx(u32::MAX)).await;
@@ -595,63 +649,109 @@ impl UnitHost for UnitCalls {
     async fn dialogue_sound_end(&mut self, unit: Datum, sound: u32) {
         self.callout("dialogue sound end 20fd50", GuestCall::new(SOUND_END).eax(unit.raw()).ecx(sound)).await;
     }
-    async fn control_begin(&mut self, unit: Datum) {
-        self.callout("unit control d0c10", GuestCall::new(CONTROL_BEGIN).ebx(unit.raw())).await;
-    }
     async fn state_set(&mut self, unit: Datum, n: u32) {
         self.callout("unit state set e68c0", GuestCall::new(STATE_SET).ecx(n).args([unit.raw()])).await;
-    }
-    async fn control_frame(&mut self, unit: Datum) -> Option<ControlFrame> {
-        // `d1080` fills the gains and limits (five floats) and, right
-        // after them, the frame (thirteen), as the retail frame has them.
-        let s = Scratch::new(&self.cx, 0x50);
-        let (gains, frame) = (s.at(0), s.at(0x14));
-        let g = s.below(GuestCall::new(CONTROL_FRAME).eax(unit.raw()).args([frame, gains]));
-        let found = self.callout("unit control frame d1080", g).await.eax as u8 != 0;
-        if !found {
-            return None;
-        }
-        let f = |at: u32| self.f32_at(at);
-        let vec = |at: u32| [f(at), f(at + 4), f(at + 8)];
-        Some(ControlFrame {
-            scale: f(frame),
-            axes: [vec(frame + 4), vec(frame + 0x10), vec(frame + 0x1c)],
-            position: vec(frame + 0x28),
-            gains: vec(gains),
-            limits: [f(gains + 0xc), f(gains + 0x10)],
-        })
     }
     async fn view_test(&mut self, _: Datum) -> bool {
         self.callout("unit view test 138880", GuestCall::new(VIEW_TEST)).await.eax as u8 != 0
     }
-    async fn control_read(&mut self, unit: Datum) {
-        self.callout("unit control read d0d20", GuestCall::new(CONTROL_READ).eax(unit.raw())).await;
+    async fn control_call(&mut self, call: unit_update::leaves::ControlCall, unit: Datum, datum: Datum) {
+        use unit_update::leaves::ControlCall::{Attach, Bind, Free, Release};
+        let (what, g) = match call {
+            Release => ("controller release a94b0", GuestCall::new(CONTROL_RELEASE).eax(unit.raw())),
+            Attach => ("controller attach a9440", GuestCall::new(CONTROL_ATTACH).eax(unit.raw()).esi(datum.raw())),
+            Free => ("controller free a7bc0", GuestCall::new(CONTROL_FREE).edx(unit.raw())),
+            Bind => ("controller bind a9500", GuestCall::new(CONTROL_BIND).edi(unit.raw()).ebx(datum.raw())),
+        };
+        self.callout(what, g).await;
+    }
+    fn player_datum_valid(&self, datum: Datum) -> bool {
+        // `16bae0`: the datum's slot is inside the array, and its salt
+        // (the word at the slot, not zero) is the datum's high half.
+        let array = self.u32_at(PLAYER_ARRAY);
+        let index = datum.raw() & 0xffff;
+        if (index as i32) >= self.u32_at(array.wrapping_add(0x38)) as i32 {
+            return false;
+        }
+        let at = self.u32_at(array.wrapping_add(0x24)).wrapping_mul(index).wrapping_add(self.u32_at(array.wrapping_add(0x44)));
+        let salt = self.u16_at(at) as i16;
+        salt != 0 && i32::from(salt) == (datum.raw() as i32) >> 16
+    }
+    async fn state_clear(&mut self, unit: Datum, n: u32) {
+        self.callout("unit state clear e69c0", GuestCall::new(STATE_CLEAR).ecx(unit.raw()).edi(n)).await;
+    }
+    async fn state_apply(&mut self, unit: Datum, state: u32, link: u32, seat: u16, flag: bool) {
+        let s = Scratch::new(&self.cx, 16);
+        let mut bytes = [0u8; 16];
+        bytes[0..4].copy_from_slice(&state.to_le_bytes());
+        bytes[4..8].copy_from_slice(&link.to_le_bytes());
+        bytes[8..10].copy_from_slice(&seat.to_le_bytes());
+        bytes[10] = u8::from(flag);
+        bytes[11] = 1;
+        self.cx
+            .write(|m| m.write(s.at(0), &bytes))
+            .unwrap_or_else(|e| panic!("units: the state record does not write: {e:?}"));
+        let g = s.below(GuestCall::new(STATE_APPLY).eax(unit.raw()).edi(s.at(0)));
+        self.callout("unit state apply e6900", g).await;
+    }
+    async fn object_position(&mut self, object: Datum) -> [f32; 3] {
+        let s = Scratch::new(&self.cx, 16);
+        let g = s.below(GuestCall::new(OBJECT_POSITION).eax(object.raw()).esi(s.at(0)));
+        self.callout("object position b9dd0", g).await;
+        self.floats(s.at(0))
+    }
+    async fn marker_matrix(&mut self, parent: Datum, marker: u32) -> Option<[f32; 13]> {
+        // `b8d30` writes the frame at `+0x38` of the block `ebx` points at.
+        let s = Scratch::new(&self.cx, 0x80);
+        let g = s.below(GuestCall::new(MARKER_MATRIX).ecx(0).ebx(s.at(0)).args([parent.raw(), marker, 1]));
+        let found = self.callout("marker matrix b8d30", g).await.eax as u16 != 0;
+        found.then(|| std::array::from_fn(|k| self.f32_at(s.at(0x38 + 4 * k as u32))))
+    }
+    fn control_gains(&self, def: Datum) -> [f32; 5] {
+        let at = self.tag_data(def).wrapping_add(0xf0);
+        std::array::from_fn(|k| self.f32_at(at.wrapping_add(4 * k as u32)))
+    }
+    fn seat_control(&self, vehicle: Datum, seat: i16) -> (u32, [f32; 5]) {
+        let seats = self.u32_at(self.tag_data(vehicle).wrapping_add(0x1cc));
+        let at = seats.wrapping_add((i32::from(seat) as u32).wrapping_mul(0xb0));
+        (self.u32_at(at.wrapping_add(8)), std::array::from_fn(|k| self.f32_at(at.wrapping_add(0x24 + 4 * k as u32))))
     }
     async fn seat_facing(&mut self, unit: Datum) {
         // `esi` points at the unit's `desired_facing` in its body.
         let at = self.body(unit).wrapping_add((sim_objects::ObjectCore::SIZE as u32) + UnitPart::DESIRED_FACING.offset);
         self.callout("unit seat facing d0080", GuestCall::new(SEAT_FACING).eax(unit.raw()).esi(at)).await;
     }
-    async fn link_state(&mut self, linked: Datum) -> u32 {
-        self.callout("linked unit state 10f720", GuestCall::new(LINK_STATE).eax(linked.raw()).args([1])).await.eax
+    async fn animation_marker(&mut self, graph: Datum, packed: u32, flag: bool) -> i16 {
+        let data = self.tag_data(graph);
+        let g = GuestCall::new(GRAPH_ELEMENT).edx(data).args([packed]);
+        let entry = self.callout("animation element 1daea0", g).await.eax;
+        // `1dae20` (kind 0) and `1dae50` (kind 1): the first word of the
+        // entry's list (`+0x50`, `+0x4c` of them, four bytes each) that
+        // has the kind answers its second half; the end answers -1.
+        let kind = if flag { 0 } else { 1 };
+        let count = self.u32_at(entry.wrapping_add(0x4c)) as i32;
+        let list = self.u32_at(entry.wrapping_add(0x50));
+        (0..count.max(0) as u32)
+            .map(|n| list.wrapping_add(4 * n))
+            .find(|at| self.u16_at(*at) == kind)
+            .map_or(-1, |at| self.u16_at(at.wrapping_add(2)) as i16)
     }
-    async fn unit_1143d0(&mut self, unit: Datum) -> bool {
-        self.callout("unit 1143d0", GuestCall::new(F1143D0).eax(unit.raw())).await.eax as u8 != 0
-    }
-    async fn unit_113d20(&mut self, unit: Datum) {
-        let half = self.u32_at(HALF_A);
-        self.callout("unit 113d20", GuestCall::new(F113D20).eax(unit.raw()).args([half])).await;
-    }
-    async fn unit_113d60(&mut self, unit: Datum) {
-        let half = self.u32_at(HALF_B);
-        self.callout("unit 113d60", GuestCall::new(F113D60).eax(unit.raw()).args([half])).await;
+    async fn channel_step(&mut self, unit: Datum, up: bool) {
+        let r: &ObjectRecord = self
+            .table
+            .at_slot_of(unit.raw())
+            .unwrap_or_else(|| panic!("units: the channel step names {unit:?}, which no object holds"))
+            .1;
+        let block = r
+            .body_addr
+            .wrapping_add(i32::from(r.unit_field(UnitPart::CHANNELS_OFFSET)) as u32)
+            .wrapping_add(0x88);
+        let half = self.u32_at(if up { HALF_B } else { HALF_A });
+        let g = GuestCall::new(CHANNEL_STEP).ecx(block).ebx(u32::from(up)).args([half]);
+        self.callout(if up { "channel step up 113d60" } else { "channel step down 113d20" }, g).await;
     }
     async fn weapon_ready(&mut self, unit: Datum) -> bool {
         self.callout("unit weapon ready 110ab0", GuestCall::new(WEAPON_READY).args([unit.raw()])).await.eax as u8 != 0
-    }
-    async fn grenade_pick(&mut self, unit: Datum, want: i8) -> u16 {
-        let g = GuestCall::new(GRENADE_PICK).eax(unit.raw()).ecx(i16::from(want) as u16 as u32).ebx(0);
-        self.callout("unit grenade pick cbec0", g).await.eax as u16
     }
     async fn idle_pose_start(&mut self, unit: Datum, line: u32, fraction: f32) {
         let name = self.u32_at(IDLE_NAME);
@@ -670,9 +770,6 @@ impl UnitHost for UnitCalls {
         let g = GuestCall::new(WEAPON_FLAGS).args([weapon.raw(), u32::from(flags), value.to_bits()]);
         self.callout("weapon flags 100430", g).await;
     }
-    async fn unit_finish(&mut self, unit: Datum) {
-        self.callout("unit finish d1540", GuestCall::new(FINISH).args([unit.raw()])).await;
-    }
 
     fn aim_rates(&self, def: Datum) -> [f32; 5] {
         let at = self.tag_data(def);
@@ -681,47 +778,20 @@ impl UnitHost for UnitCalls {
     fn vector_88(&self) -> [f32; 3] {
         self.vector(VECTOR_88)
     }
+    fn vector_b0(&self) -> [f32; 3] {
+        self.vector(VECTOR_B0)
+    }
+    fn pi(&self) -> f32 {
+        self.f32_at(PI)
+    }
+    fn turn_factor(&self) -> f32 {
+        self.f32_at(TURN_FACTOR)
+    }
     fn clamp_threshold(&self) -> f32 {
         self.f32_at(CLAMP_THRESHOLD)
     }
     fn byte_scale(&self) -> f32 {
         self.f32_at(BYTE_SCALE)
-    }
-    async fn unit_frame(&mut self, unit: Datum) -> ([f32; 3], [f32; 3]) {
-        let s = Scratch::new(&self.cx, 32);
-        let g = s.below(GuestCall::new(UNIT_FRAME).eax(unit.raw()).esi(s.at(0)).edi(s.at(16)));
-        self.callout("unit frame b9fc0", g).await;
-        (self.floats(s.at(0)), self.floats(s.at(16)))
-    }
-    async fn frame_matrix(&mut self, up: [f32; 3], forward: [f32; 3]) -> [f32; 13] {
-        let s = Scratch::new(&self.cx, 0x60);
-        self.put(s.at(0), &up);
-        self.put(s.at(16), &forward);
-        let constant = self.u32_at(VECTOR_88);
-        let g = s.below(GuestCall::new(FRAME_MATRIX).eax(s.at(0)).ecx(s.at(16)).edx(s.at(32)).esi(constant));
-        self.callout("unit frame matrix 1420f0", g).await;
-        let mut m = [0.0f32; 13];
-        for (i, w) in m.iter_mut().enumerate() {
-            *w = self.f32_at(s.at(32 + 4 * i as u32));
-        }
-        m
-    }
-    async fn perpendicular(&mut self, forward: [f32; 3]) -> [f32; 3] {
-        let s = Scratch::new(&self.cx, 32);
-        self.put(s.at(0), &forward);
-        let g = s.below(GuestCall::new(PERPENDICULAR).eax(s.at(16)).ecx(s.at(0)));
-        self.callout("unit perpendicular 11d000", g).await;
-        self.floats(s.at(16))
-    }
-    async fn turn(&mut self, unit: Datum, look: bool, tick: f32, yaw: f32, pitch: f32) {
-        let body = self.body(unit);
-        let (desired, current, velocity) = if look { (0x180, 0x18c, 0x198) } else { (0x15c, 0x168, 0x174) };
-        let g = GuestCall::new(TURN)
-            .esi(body.wrapping_add(current))
-            .edi(body.wrapping_add(desired))
-            .ebx(body.wrapping_add(velocity))
-            .args([tick.to_bits(), yaw.to_bits(), pitch.to_bits()]);
-        self.callout("unit turn 11f0d0", g).await;
     }
     fn aim_constants(&self) -> unit_update::AimConstants {
         unit_update::AimConstants {
@@ -738,22 +808,6 @@ impl UnitHost for UnitCalls {
             tiny: self.f32_at(AIM_TINY),
         }
     }
-    async fn angle(&mut self, a: [f32; 3], b: [f32; 3]) -> f32 {
-        let s = Scratch::new(&self.cx, 32);
-        self.put(s.at(0), &a);
-        self.put(s.at(16), &b);
-        let g = s.below(GuestCall::new(ANGLE).ecx(s.at(0)).edx(s.at(16)));
-        f32::from_bits(self.callout("unit angle 11ce20", g).await.xmm0 as u32)
-    }
-    async fn project(&mut self, v: [f32; 3]) -> [f32; 3] {
-        let s = Scratch::new(&self.cx, 16);
-        self.put(s.at(0), &v);
-        let axis = self.u32_at(VECTOR_B0);
-        let g = s.below(GuestCall::new(PROJECT).eax(s.at(0)).ecx(axis));
-        let regs = self.callout("unit projection 1201a0", g).await;
-        assert_eq!(regs.eax, s.at(0), "units: 1201a0 answered a vector other than the one it projects in place");
-        self.floats(s.at(0))
-    }
     async fn wake_for_post(&mut self, unit: Datum) {
         self.callout("unit wake for post bba20", GuestCall::new(WAKE_FOR_POST).eax(unit.raw())).await;
     }
@@ -768,6 +822,25 @@ pub async fn update_entry(cx: Cx) -> EntryResult {
     Ok(Ret::new(u32::from(did), 4))
 }
 
+/// `c49b0 (unit: stack 0) -> al`; `ret 4`: the control update alone, for the
+/// guest callers that remain.
+pub async fn control_update_entry(cx: Cx) -> EntryResult {
+    let unit = Datum(cx.arg(0)?);
+    let mut host = UnitCalls::new(cx, unit);
+    let did = unit_update::control(&mut host, unit).await;
+    host.finish();
+    Ok(Ret::new(u32::from(did), 4))
+}
+
+/// `c58f0 (unit: stack 0) -> al`; `ret 4`: the state update alone.
+pub async fn state_update_entry(cx: Cx) -> EntryResult {
+    let unit = Datum(cx.arg(0)?);
+    let mut host = UnitCalls::new(cx, unit);
+    let did = unit_update::state(&mut host, unit).await;
+    host.finish();
+    Ok(Ret::new(u32::from(did), 4))
+}
+
 /// `c60c0 (unit: stack 0) -> al`; `ret 4`: the movement alone, for the
 /// guest callers that remain.
 pub async fn movement_entry(cx: Cx) -> EntryResult {
@@ -778,17 +851,40 @@ pub async fn movement_entry(cx: Cx) -> EntryResult {
     Ok(Ret::new(u32::from(did), 4))
 }
 
-/// The guest functions the typed movement calls out to: the unit's frame, the matrix, the perpendicular, the world turn, the
-/// angle, the projection and the wake. (The other callouts' targets are
-/// declared by the engine's lists.)
+/// The guest functions the typed update calls out to: the wake, the graph's
+/// element, the animation step and the delay's notice. (The other
+/// callouts' targets are declared by the engine's lists.)
 pub const GUEST_CALLS: &[u32] = &[
-    UNIT_FRAME,
-    FRAME_MATRIX,
-    PERPENDICULAR,
-    TURN,
-    ANGLE,
-    PROJECT,
     WAKE_FOR_POST,
+    GRAPH_ELEMENT,
+    CHANNEL_STEP,
+    NOTICE_BUILD,
+    NOTICE_RUN,
+    CONTROL_RELEASE,
+    CONTROL_ATTACH,
+    CONTROL_FREE,
+    CONTROL_BIND,
+    STATE_CLEAR,
+    STATE_APPLY,
+    OBJECT_POSITION,
+    MARKER_MATRIX,
+    SEAT_FACING,
+    STATE_SET,
+    WEAPON_READY,
+    WEAPON_FLAGS,
+    IDLE_START,
+    INJURY,
+    WEAPON_TEST,
+    FRIENDLY,
+    ENTITY_EVENT,
+    LIGHT_STATE,
+    CAMO_SET,
+    VOICE,
+    START,
+    SOUND_BEGIN,
+    SOUND_STEP,
+    SOUND_END,
+    VIEW_TEST,
 ];
 
 /// Both entries run no guest body, whatever a case: [`REPLACED`]'s guest
@@ -799,8 +895,17 @@ pub(crate) fn install(b: &mut Builder) {
         .implement_async(&points::UNIT_UPDATE, LABEL, |cx| -> EntryFuture { Box::pin(update_entry(cx)) })
         .replaces_guest();
     b.raw()
+        .implement_async(&points::UNIT_UPDATE_CONTROL, LABEL, |cx| -> EntryFuture { Box::pin(control_update_entry(cx)) })
+        .replaces_guest();
+    b.raw()
+        .implement_async(&points::UNIT_UPDATE_STATE, LABEL, |cx| -> EntryFuture { Box::pin(state_update_entry(cx)) })
+        .replaces_guest();
+    b.raw()
         .implement_async(&points::UNIT_MOVEMENT, LABEL, |cx| -> EntryFuture { Box::pin(movement_entry(cx)) })
         .replaces_guest();
+    for (addr, name) in REPLACED_LEAVES {
+        b.replaces_guest_at(addr, name);
+    }
     anim::install(b);
 }
 

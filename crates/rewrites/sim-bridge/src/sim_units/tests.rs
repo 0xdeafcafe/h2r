@@ -179,6 +179,12 @@ fn movement_fields(g: &mut Guest, seed: u64) {
             w32(g, b + off + 4 * k, r.float());
         }
     }
+    // The velocities the turns move from, and the unit's up vector.
+    for off in [0x174u32, 0x198, 0x7c] {
+        for k in 0..3 {
+            w32(g, b + off + 4 * k, r.float());
+        }
+    }
     w8(g, b + 0x1bc, r.below(2) as u8);
     w16(g, b + 0x33e, 0x2c0);
     // Bits 5 and 6 arm the aim's and the look's clamp and update.
@@ -198,6 +204,22 @@ const SEAT_BLOCK: u32 = 0x0062_4000;
 /// Where a unit's animation block sits in its body, and where the image
 /// keeps the five names `c7070` compares an overlay with.
 const ANIM_AT: u16 = 0x380;
+/// The graph entry `1daea0` is answered with, and its marker list.
+const ENTRY_AT: u32 = 0x0060_5000;
+const LIST_AT: u32 = 0x0060_5100;
+/// The game globals' record (the phase byte at `+0xc`), and the globals the
+/// delay's effect is read through (`[[[4e034c] + 0x144] + 0x48]`).
+const GAME_AT: u32 = 0x0060_5200;
+const DELAY_AT: u32 = 0x0060_5300;
+const DELAY_REC: u32 = 0x0060_5400;
+const DELAY_GLOBAL: u32 = 0x004e_034c;
+/// The players' datum array (`16bae0` reads it through `[4e8c24]`), its
+/// slots' data, and the slot size.
+const PLAYER_ARRAY_AT: u32 = 0x0060_6000;
+const PLAYER_DATA_AT: u32 = 0x0060_6100;
+const PLAYER_SLOT: u32 = 0x20;
+/// The `imm32`s of the two stance names `1143d0` compares.
+const STANCE_NAMES_AT: [usize; 2] = [0x0011_4410, 0x0011_4424];
 const LINK_NAMES_AT: usize = 0x0046_7430;
 
 /// The inputs of the typed leaves (`kinds::{unit, biped}`), from a stream of
@@ -233,6 +255,56 @@ fn leaf_fields(g: &mut Guest, ram: &ir::interp::FlatMemory, seed: u64) {
         w8(g, b + 0x399, r.pick(&[0, 5, 15, 16, 0xff]) as u8);
         w8(g, b + 0x3dc, r.pick(&[0, 1, 2, 3]) as u8);
     }
+}
+
+/// The inputs of the typed leaf functions (`unit_update::leaves`,
+/// `ObjectRecord::grenade_pick`), from a stream of their own: the graph
+/// entry's marker list `1daea0` answers with, each unit's first channel
+/// (the element word, the time, the flag byte), its stance name sometimes
+/// one of the two the stance test compares, the grenade counts, the game
+/// phase and the delay's effect.
+fn leaf_fields_2(g: &mut Guest, ram: &ir::interp::FlatMemory, seed: u64) {
+    let mut r = Rng(seed.wrapping_mul(0x9e6c_63d0_676a_9a99) | 1);
+    let imm = |at: usize| u32::from_le_bytes(ram.bytes[at..at + 4].try_into().unwrap());
+    w32(g, ENTRY_AT + 0x4c, r.pick(&[0, 1, 2, 3, 4]));
+    w32(g, ENTRY_AT + 0x50, LIST_AT);
+    for k in 0..4 {
+        w16(g, LIST_AT + 4 * k, r.pick(&[0, 1, 2, 1, 0]) as u16);
+        w16(g, LIST_AT + 4 * k + 2, r.pick(&[0xffff, 0, 1, 3, 40]) as u16);
+    }
+    let stances = STANCE_NAMES_AT.map(imm);
+    for slot in [UNIT, DRIVER_SLOT, GUNNER_SLOT] {
+        let b = body_at(slot);
+        let a = b + u32::from(ANIM_AT);
+        w32(g, a + 4, r.next());
+        w32(g, a + 0x1c, r.float());
+        w8(g, a + 0x11, r.pick(&[0, 2, 8, 0xa, 1]) as u8);
+        if r.chance(2) {
+            w32(g, a + 0x7c, r.pick(&stances));
+        }
+        w8(g, b + 0x23e, r.pick(&[0, 1, 5, 0xff]) as u8);
+        w8(g, b + 0x23f, r.pick(&[0, 1, 5, 0xff]) as u8);
+    }
+    // The players' datum array: three slots, each with a salt or none, and
+    // the unit's player and controller slots now and last time.
+    w32(g, points::PLAYERS.base, PLAYER_ARRAY_AT);
+    w32(g, PLAYER_ARRAY_AT + 0x24, PLAYER_SLOT);
+    w32(g, PLAYER_ARRAY_AT + 0x38, 3);
+    w32(g, PLAYER_ARRAY_AT + 0x44, PLAYER_DATA_AT);
+    for slot in 0..3 {
+        w16(g, PLAYER_DATA_AT + PLAYER_SLOT * slot, r.pick(&[0, 0x7001, 0x7001, 0x7002]) as u16);
+    }
+    for slot in [UNIT, DRIVER_SLOT, GUNNER_SLOT] {
+        let b = body_at(slot);
+        w32(g, b + 0x130, r.pick(&[NONE, 5, 6]));
+        w32(g, b + 0x2a8, r.pick(&[NONE, 0x1234, 0x7001_0001, 0x7002_0002, 0x7001_0002]));
+        w32(g, b + 0x2ac, r.pick(&[NONE, 5, 6]));
+    }
+    w32(g, points::GAME_GLOBALS.base, GAME_AT);
+    w8(g, GAME_AT + 0xc, r.pick(&[0, 0, 4]) as u8);
+    w32(g, DELAY_GLOBAL, DELAY_AT);
+    w32(g, DELAY_AT + 0x144, r.pick(&[0, DELAY_REC]));
+    w32(g, DELAY_REC + 0x48, r.pick(&[NONE, 0x1234_0005]));
 }
 
 /// The image a case runs on: the owner's RAM with the pool, the tags and
@@ -303,6 +375,7 @@ fn pool_image(ram: &ir::interp::FlatMemory, seed: u64) -> Guest {
     unit_body(&mut g, &mut r, DRIVER_SLOT, 0, false);
     unit_body(&mut g, &mut r, GUNNER_SLOT, 0, false);
     leaf_fields(&mut g, ram, seed);
+    leaf_fields_2(&mut g, ram, seed);
     // The weapons: their definition and links.
     for (slot, d) in [(WEAPON_A, 1), (WEAPON_B, 2)] {
         let b = body_at(slot);
@@ -332,6 +405,7 @@ type Log = Vec<(u32, Vec<u32>)>;
 struct Raw {
     eax: u32,
     ecx: u32,
+    #[allow(dead_code)]
     edx: u32,
     ebx: u32,
     esi: u32,
@@ -348,30 +422,44 @@ fn words(g: &Guest, at: u32, n: u32) -> Vec<u32> {
 /// memory the pointers it takes point at (never a pointer itself where it
 /// is into either side's own frame).
 fn inputs(g: &Guest, target: u32, r: &Raw) -> Vec<u32> {
-    let Raw { eax, ecx, edx, ebx, esi, edi, a } = *r;
+    let Raw { eax, ecx, edx: _, ebx, esi, edi, a } = *r;
     let w = |at: u32, n: u32| words(g, at, n);
     match target {
         0xe68c0 => vec![ecx, a[0]],
         0x113da0 | 0x113df0 | 0x1143d0 | 0xf42f0 | 0xcc380 | 0xd0d20 | 0x10f5f0 => vec![eax],
-        0x113d20 | 0x113d60 | 0x10f720 => vec![eax, a[0]],
-        0x110ab0 | 0xd1540 => vec![a[0]],
-        0xcbec0 => vec![eax, ecx & 0xffff, ebx],
+        0x110ab0 => vec![a[0]],
+        // The seats' callouts: the marker frame, the positions, the state
+        // clear and apply, and the view test.
+        0xb8d30 => vec![a[0], a[1], a[2], ecx & 0xff],
+        0xb9dd0 => vec![eax],
+        0xe69c0 => vec![ecx, edi],
+        0xe6900 => {
+            let at = |k: u32| g.u32(edi.wrapping_add(k)).unwrap();
+            vec![eax, at(0), at(4), at(8) & 0xffff, (at(8) >> 16) & 0xffff]
+        }
+        0x138880 => vec![],
+        // The controller binding calls of `d0d20`.
+        0xa94b0 => vec![eax],
+        0xa9440 => vec![eax, esi],
+        0xa7bc0 => vec![edx],
+        0xa9500 => vec![edi, ebx],
+        // The graph's element, the animation step, the delay's notice and
+        // the injury notice: the unit is the handle, every pointer read
+        // through.
+        0x1daea0 => vec![edx, a[0]],
+        0x1d9240 => vec![ecx, ebx & 0xff, a[0]],
+        0xd6660 => vec![a[0]],
+        0xd7b80 => vec![a[1], a[2], a[3], a[4], a[5], u32::from(g.u16(a[0].wrapping_add(0x7c)).unwrap())],
+        0x1c9c80 => vec![eax, edx, a[0], a[1], a[2], a[3]],
         0x189210 => [vec![eax, esi], w(edi, 4)].concat(),
         0x100430 => vec![a[0], a[1] & 0xffff, a[2]],
         0xe6fe0 => vec![eax, ecx],
         0x100880 => vec![eax, ebx],
         0xd0080 => vec![eax, esi],
         0xc7070 => vec![ecx],
-        // The movement's callouts. The unit is the handle; every pointer
-        // is read through.
+        // The movement's callouts.
         0xc4970 => vec![ecx],
         0xbba20 => vec![eax],
-        0xb9fc0 => vec![eax],
-        0x1420f0 => [w(eax, 3), w(ecx, 3), w(esi, 3)].concat(),
-        0x11d000 => w(ecx, 3),
-        0x11f0d0 => [w(esi, 3), w(edi, 3), w(ebx, 3), vec![a[0], a[1], a[2]]].concat(),
-        0x11ce20 => [w(ecx, 3), w(edx, 3)].concat(),
-        0x1201a0 => [w(eax, 3), w(ecx, 3)].concat(),
         t => panic!("the stub does not know callee {t:#x}"),
     }
 }
@@ -379,8 +467,11 @@ fn inputs(g: &Guest, target: u32, r: &Raw) -> Vec<u32> {
 /// The bytes the callee pops.
 fn pop(target: u32) -> u32 {
     match target {
-        0xe68c0 | 0x113d20 | 0x113d60 | 0x110ab0 | 0xd1540 | 0x10f720 => 4,
-        0x100430 | 0x11f0d0 => 12,
+        0xe68c0 | 0x110ab0 | 0x1daea0 | 0x1d9240 | 0xd6660 => 4,
+        0xb8d30 => 12,
+        0x100430 => 12,
+        0x1c9c80 => 16,
+        0xd7b80 => 24,
         _ => 0,
     }
 }
@@ -393,50 +484,16 @@ struct Ans {
     xmm0: Option<u32>,
 }
 
-/// Writes the floats a callee leaves through a pointer: `n` of them from
-/// the answer's bits `v`, a few sizes each, including zero and negatives.
-fn put_floats(g: &mut Guest, at: u32, v: u64, n: u32) {
-    const SET: [f32; 8] = [0.0, 1.0, -1.0, 0.5, -0.5, 0.25, 2.5, 0.707_106_8];
-    for k in 0..n {
-        let bits = v.rotate_left(5 * k).wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 61;
-        w32(g, at.wrapping_add(4 * k), SET[bits as usize].to_bits());
-    }
-}
-
 /// Answer one callout: `eax`, and the bytes it writes. The same on both
 /// sides: a function of the target, its inputs and the call's index.
-fn answer(g: &mut Guest, ram: &ir::interp::FlatMemory, seed: u64, n: usize, target: u32, i: &[u32], raw: &Raw) -> Ans {
+fn answer(g: &mut Guest, ram: &ir::interp::FlatMemory, seed: u64, n: usize, target: u32, i: &[u32], _raw: &Raw) -> Ans {
     let mut h = (seed ^ u64::from(target)).wrapping_mul(0x9e37_79b9_7f4a_7c15);
     for w in i {
         h = (h ^ u64::from(*w)).wrapping_mul(0x0100_0000_01b3).rotate_left(7);
     }
     h = (h ^ n as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
     let v = (h >> 24) as u32;
-    let wide = h.wrapping_mul(0x2545_f491_4f6c_dd1d);
     let eax = match target {
-        0xb9fc0 => {
-            put_floats(g, raw.esi, wide, 3);
-            put_floats(g, raw.edi, wide.rotate_left(17), 3);
-            0
-        }
-        0x1420f0 => {
-            put_floats(g, raw.edx, wide, 13);
-            0
-        }
-        0x11d000 => {
-            put_floats(g, raw.eax, wide, 3);
-            0
-        }
-        0x11f0d0 => {
-            put_floats(g, raw.esi, wide, 3);
-            put_floats(g, raw.ebx, wide.rotate_left(17), 3);
-            0
-        }
-        0x1201a0 => {
-            put_floats(g, raw.eax, wide, 3);
-            raw.eax
-        }
-        0x11ce20 => 0,
         0xc4970 | 0xbba20 => v & 1,
         0xd0080 => {
             for k in 0..3 {
@@ -449,14 +506,21 @@ fn answer(g: &mut Guest, ram: &ir::interp::FlatMemory, seed: u64, n: usize, targ
             let imm = |at: u32| u32::from_le_bytes(ram.bytes[at as usize..at as usize + 4].try_into().unwrap());
             [imm(0xc4cf5), imm(0xc4cfd), imm(0xc4dfd), imm(0xc4e05), 0x55][(v % 5) as usize]
         }
-        0x10f720 => v % 4,
-        0xcbec0 => [0xffff, 0, 1][(v % 3) as usize],
-        0x113da0 | 0x113df0 | 0x1143d0 | 0xf42f0 | 0xcc380 | 0xc7070 | 0x110ab0 | 0xe6fe0 | 0x100880 => v & 1,
+        0x1daea0 => ENTRY_AT,
+        // The marker frame is written at `ebx + 0x38`; found by turns.
+        0xb8d30 => {
+            put_floats(g, raw.ebx.wrapping_add(0x38), wide, 13);
+            v & 1
+        }
+        0xb9dd0 => {
+            put_floats(g, raw.esi, wide, 3);
+            0
+        }
+        0x138880 => v & 1,
+        0x113da0 | 0x113df0 | 0xf42f0 | 0xcc380 | 0xc7070 | 0x110ab0 | 0xe6fe0 | 0x100880 => v & 1,
         _ => 0,
     };
-    // The angle: a float in `xmm0`.
-    let xmm0 = (target == 0x11ce20).then(|| [0.0f32, 0.25, 0.5, 1.0, 2.5, 0.001, 3.0, 1.0e-4][(v >> 3 & 7) as usize].to_bits());
-    Ans { eax, xmm0 }
+    Ans { eax, xmm0: None }
 }
 
 /// The lifted function from `root` over `g`, its callouts logged and
@@ -468,7 +532,7 @@ fn run_lifted(image: &Image, g: &mut Guest, root: u32, unit: u32, seed: u64, inl
         code.prime(p);
     }
     let mut cpu = Cpu {
-        gpr: [0x1234_5678, 0x9876_5432, 0xfe3420, 0x7b1c, STACK, 0xaabbcc, 0x5151, 0xe37],
+        gpr: [unit, 0x9876_5432, 0xfe3420, 0x7b1c, STACK, 0xaabbcc, 0x5151, 0xe37],
         eip: root,
         eflags: 0xa93,
         ..Default::default()
@@ -480,7 +544,10 @@ fn run_lifted(image: &Image, g: &mut Guest, root: u32, unit: u32, seed: u64, inl
     let mut log = Log::new();
     for _ in 0..STEPS {
         if cpu.eip == HARNESS_EXIT {
-            assert_eq!(cpu.gpr[4], STACK + 8, "the root pops its argument");
+            assert!(
+                cpu.gpr[4] == STACK + 8 || cpu.gpr[4] == STACK + 4,
+                "the root pops its stack argument or none (eax holds it)"
+            );
             return (log, cpu.gpr[0]);
         }
         let flow = lifted::code::step(&mut code, &mut cpu, &mut OnGuest(g))
@@ -520,7 +587,7 @@ where
         w32(&mut m, STACK, 0xdead);
         w32(&mut m, STACK + 4, unit);
     }
-    let regs = Regs { esp: STACK, ..Default::default() };
+    let regs = Regs { esp: STACK, eax: unit, ..Default::default() };
     let cx = entry::Cx::new(Arc::clone(&mem), regs);
     let mut fut = entry(cx.clone());
     let mut log = Log::new();
@@ -581,6 +648,24 @@ async fn state_entry(cx: Cx) -> EntryResult {
     Ok(Ret::new(u32::from(did), 4))
 }
 
+/// `c6740 (unit: eax) -> al`: the timers, `ret 0`.
+async fn timers_entry(cx: Cx) -> EntryResult {
+    let unit = Datum(cx.entry().eax);
+    let mut host = UnitCalls::new(cx, unit);
+    let did = unit_update::timers(&mut host, unit).await;
+    host.flush();
+    Ok(Ret::new(u32::from(did), 0))
+}
+
+/// `c5eb0 (unit: eax) -> al`: the powered seats, `ret 0`.
+async fn seats_entry(cx: Cx) -> EntryResult {
+    let unit = Datum(cx.entry().eax);
+    let mut host = UnitCalls::new(cx, unit);
+    let did = unit_update::seats(&mut host, unit).await;
+    host.flush();
+    Ok(Ret::new(u32::from(did), 0))
+}
+
 async fn movement_entry(cx: Cx) -> EntryResult {
     let unit = Datum(cx.arg(0)?);
     let mut host = UnitCalls::new(cx, unit);
@@ -619,9 +704,30 @@ fn the_typed_state_update_matches_c58f0() {
     // original: it runs inline there, its callouts the same.
     // The state test `e6fe0` and the channels block's gates `113da0` and
     // `113df0` are typed too.
-    body(&points::UNIT_UPDATE_STATE, &[points::UNIT_IDLE_TEST.base, 0xe6fe0, 0x113da0, 0x113df0], 400, |cx| {
-        state_entry(cx)
-    });
+    // The channel gate steps `113d20` and `113d60` run inline (the
+    // animation step they call, `1d9240`, is a callout), as do the grenade
+    // pick `cbec0` and the finish `d1540` with the hand test `101640`.
+    let inline = [points::UNIT_IDLE_TEST.base, 0xe6fe0, 0x113da0, 0x113df0, 0x113d20, 0x113d60, 0xcbec0, 0xd1540, 0x101640];
+    body(&points::UNIT_UPDATE_STATE, &inline, 400, |cx| state_entry(cx));
+}
+
+#[test]
+fn the_typed_powered_seats_match_c5eb0() {
+    // The seats' first step `d0c10`, the control refresh `ce0c0` with its
+    // frame `d1080`, and the landing test `e4050` with the seconds
+    // conversion `1469f0` are typed and run inline in the lifted original;
+    // the marker frame, the positions, the state calls and the view test
+    // are callouts in both.
+    let inline = [0xd0c10, 0xce0c0, 0xd1080, 0xe6fe0, 0xe4050, 0x1469f0];
+    body(&points::UNIT_POWERED_SEATS, &inline, 400, |cx| seats_entry(cx));
+}
+
+#[test]
+fn the_typed_timers_match_c6740() {
+    // The delay `cffc0` is typed inside the timers and lifted in the
+    // original: it runs inline there, its notice (`d6660`, `d7b80`)
+    // a callout in both, and the wake `b7360` typed.
+    body(&points::UNIT_TIMERS, &[0xcffc0, 0xb7360], 400, |cx| timers_entry(cx));
 }
 
 #[test]
@@ -629,7 +735,13 @@ fn the_typed_control_update_matches_c49b0() {
     // The ramp's test `f42f0`, the driver test `cc380` and the linked
     // unit's overlay name `10f5f0` and test `c7070` are typed inside the
     // update and lifted in the original: they run inline there.
-    body(&points::UNIT_UPDATE_CONTROL, &[0xf42f0, 0xcc380, 0x10f5f0, 0xc7070], 400, |cx| control_entry(cx));
+    // The linked unit's state `10f720` (with the graph's marker scans
+    // `1dae20` and `1dae50`; the element lookup `1daea0` is a callout) and
+    // the stance test `1143d0` are typed too.
+    // The control read `d0d20` is typed too, with the player array's test
+    // `16bae0` (the binding calls it makes are callouts).
+    let inline = [0xf42f0, 0xcc380, 0x10f5f0, 0xc7070, 0x10f720, 0x1143d0, 0x1dae20, 0x1dae50, 0xd0d20, 0x16bae0];
+    body(&points::UNIT_UPDATE_CONTROL, &inline, 400, |cx| control_entry(cx));
 }
 
 /// `_ftol2`, the x87 step the movement's bytes end in: typed in `fx`.
@@ -642,8 +754,24 @@ fn the_typed_movement_matches_c60c0() {
     // `_ftol2` the typed side computes itself. The aim update `c7840` is
     // typed in the movement and lifted in the original, with its callees
     // and the CRT's `acos`.
-    // The clamp's test `c4970` and its seat test `c48f0` are typed too.
-    let mut inline = vec![points::UNIT_CLAMP_DIRECTION.base, 0x30bf0, FTOL2, points::UNIT_AIM_UPDATE.base, 0xc4970, 0xc48f0];
+    // The clamp's test `c4970` and its seat test `c48f0` are typed too, and
+    // the world leaves: the unit's frame `b9fc0`, the matrix `1420f0`, the
+    // perpendicular `11d000`, the angle `11ce20` (with the CRT's `acos`, in
+    // the aim's callees), the projection `1201a0` and the turn `11f0d0`.
+    let mut inline = vec![
+        points::UNIT_CLAMP_DIRECTION.base,
+        0x30bf0,
+        FTOL2,
+        points::UNIT_AIM_UPDATE.base,
+        0xc4970,
+        0xc48f0,
+        0xb9fc0,
+        0x1420f0,
+        0x11d000,
+        0x11ce20,
+        0x1201a0,
+        0x11f0d0,
+    ];
     inline.extend(AIM_CALLEES);
     body(&points::UNIT_MOVEMENT, &inline, 400, |cx| movement_entry(cx));
 }
