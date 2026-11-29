@@ -36,6 +36,7 @@ use crate::damage::guest::GuestMem;
 
 pub mod aim;
 pub mod damage;
+pub mod effects;
 pub mod fpu;
 pub mod impact;
 pub mod response;
