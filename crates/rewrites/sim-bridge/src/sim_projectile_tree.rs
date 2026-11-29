@@ -23,6 +23,7 @@ use hooks::Builder;
 use sim_objects::callout::Callout;
 use sim_objects::projectile_collide as collision;
 use sim_objects::projectile_detonate as detonate;
+use sim_objects::projectile_hit as strike;
 use sim_objects::projectile_sync as sync;
 use sim_objects::projectile_target as target;
 use sim_objects::trail_spawn as trail;
@@ -34,7 +35,7 @@ use crate::sim_damage_appliers::callees::Rt;
 pub const LABEL: &str = "projectile tree: typed";
 
 /// The points whose lifted bodies these replace.
-pub const REPLACED: [&points::Point; 8] = [
+pub const REPLACED: [&points::Point; 9] = [
     &points::CREATURE_PROBE_REPLICA_PHYSICS,
     &points::PROJECTILE_COMPONENT_SYNC,
     &points::PROJECTILE_COLLIDE,
@@ -43,6 +44,7 @@ pub const REPLACED: [&points::Point; 8] = [
     &points::PROJECTILE_DETONATE,
     &points::PROJECTILE_SPAWN_EFFECT,
     &points::PROJECTILE_SPAWN_SOUNDS,
+    &points::PROJECTILE_HIT,
 ];
 
 pub(crate) const ELEMENT_RELEASE: u32 = 0x001d_1c60;
@@ -92,6 +94,26 @@ pub(crate) const CALLS: &[u32] = &[
     detonate::addr::CHAIN_POINT,
     detonate::addr::SPAWN,
     detonate::addr::SOUND_PLAY,
+    strike::addr::SURFACE_ROW,
+    strike::addr::SURFACE_OF,
+    strike::addr::ANGLE,
+    strike::addr::EFFECT_SET,
+    strike::addr::FLIP,
+    strike::addr::CLOSE,
+    strike::addr::SURFACE_DAMAGE,
+    strike::addr::FACE,
+    strike::addr::NOTICE,
+    strike::addr::NORMALIZE,
+    strike::addr::CONE,
+    strike::addr::REPLICA,
+    strike::addr::RAISE_STATE,
+    strike::addr::DAMAGE_INIT,
+    strike::addr::DAMAGE_INSTANCE,
+    strike::addr::MARKER_TRIPLE,
+    strike::addr::SOUND_SCALE,
+    strike::addr::SPAWN,
+    strike::addr::SOUND_PLAY,
+    strike::addr::CHAIN_POINT,
     ELEMENT_RELEASE, ELEMENT_WANTS, PART_SKIPPED, SYNC_VECTOR, SYNC_POSITION, MARK_CHANGED, UPDATE_FLAG, SWEEP, NORMALIZE, MARKERS, RANDOM, ALLOCATE, CONE, LOCATE, RELOCATE, OBJECT_VECTOR, SEAT_POINT, NOISE];
 
 impl sync::ReplicaHost for Rt {
@@ -287,6 +309,17 @@ pub async fn spawn_sounds(cx: Cx) -> EntryResult {
     Ok(Ret::new(e.eax, 20))
 }
 
+/// `faa60 (eax: velocity; stack: object, record, position, velocity
+/// argument, count)`; `ret 14`; `eax` is whatever the last callee left,
+/// which no caller reads.
+pub async fn projectile_hit(cx: Cx) -> EntryResult {
+    let e = cx.entry();
+    let (object, record, position, vel_arg, count) = (cx.arg(0)?, cx.arg(1)?, cx.arg(2)?, cx.arg(3)?, cx.arg(4)?);
+    let mut rt = Rt::new(&cx, e.esp);
+    strike::hit(&mut rt, e.esp, e.eax, object, record, position, vel_arg, count).await;
+    Ok(Ret::new(e.eax, 20))
+}
+
 macro_rules! boxed {
     ($f:path) => {
         |cx: Cx| -> EntryFuture { Box::pin($f(cx)) }
@@ -303,6 +336,7 @@ pub(crate) fn install(b: &mut Builder) {
     b.raw().implement_async(&points::PROJECTILE_DETONATE, LABEL, boxed!(detonation)).replaces_guest();
     b.raw().implement_async(&points::PROJECTILE_SPAWN_EFFECT, LABEL, boxed!(spawn_effect)).replaces_guest();
     b.raw().implement_async(&points::PROJECTILE_SPAWN_SOUNDS, LABEL, boxed!(spawn_sounds)).replaces_guest();
+    b.raw().implement_async(&points::PROJECTILE_HIT, LABEL, boxed!(projectile_hit)).replaces_guest();
 }
 
 #[cfg(test)]

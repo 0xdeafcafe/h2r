@@ -32,6 +32,7 @@
 
 use guest_layout::Datum;
 
+use crate::callout::Callout;
 use crate::damage::guest::GuestMem;
 
 pub mod aim;
@@ -264,4 +265,29 @@ pub(crate) fn clamp(v: f32, lo: f32, hi: f32) -> f32 {
     } else {
         v
     }
+}
+
+/// `faa60 (eax: velocity; stack: object, record, position, velocity
+/// argument, count)`; `ret 14`. `entry` is the entry's `ESP`.
+#[allow(clippy::too_many_arguments)]
+pub async fn hit<H: Callout>(h: &mut H, entry: u32, velocity: u32, object: u32, record: u32, position: u32, vel_arg: u32, count: u32) {
+    let s = entry.wrapping_sub(FRAME_BYTES);
+    h.enter(s);
+    let me = h.body(Datum(object));
+    let tag = h.read_u32(me);
+    let def = h.definition(tag);
+    let c = Hit { s, object, record, velocity, position, vel_arg, count, me, def };
+
+    aim::aim(h, &c);
+    damage::damage(h, &c).await;
+    let row = impact::surface(h, &c).await;
+    let ok = impact::accepts(h, &c, row);
+    let word = impact::choose(h, &c, row, ok);
+    impact::arms(h, &c, word).await;
+    damage::second(h, &c).await;
+    response::respond(h, &c, row).await;
+    response::spread(h, &c, row).await;
+    response::settle(h, &c).await;
+    response::intensity(h, &c, row);
+    effects::effects(h, &c).await;
 }
