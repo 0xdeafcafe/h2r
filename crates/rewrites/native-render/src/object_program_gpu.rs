@@ -28,7 +28,7 @@ use crate::object_program::{
     object_vertex_uniforms,
 };
 use crate::object_program::{LIGHTMAP_STREAM, object_layer_levels, object_layer_pass, object_layer_passes, texaccum_dimensions};
-use crate::object_streams::{Attribute, Element, SLOT, StreamData, StreamElement, StreamFormats, declaration, gather, registers};
+use crate::object_streams::{Attribute, Element, SLOT, StreamData, StreamElement, StreamFormats, declaration, gather, registers, structure_streams};
 use crate::object_state::{self, DrawState, EntryStates};
 use crate::objects::{ItemDraw, ItemKey, ObjectFrame};
 use frame_scene::{
@@ -2883,11 +2883,27 @@ pub fn lit_model(
                         .collect::<Result<Vec<_>, _>>()?;
                     let stride = if samples_lightmap { stream_stride(formats, LIGHTMAP_STREAM)? } else { 0 };
                     let zeros = vec![0u8; stride * s.vertex_count];
+                    let (microcode, semantics) = vertex(vs, s.geometry, s.influences).map_err(|e| format!("section {}: {e}", s.index))?;
+                    // The registers only a structure-lit record's draw
+                    // streams (lighting vector, vertex colour, lightmap
+                    // coordinate) are given the object's own neutral
+                    // lighting, so the implementation draws.
+                    let mut probe = streams.clone();
+                    if samples_lightmap {
+                        probe.push(formats.elements(LIGHTMAP_STREAM)?);
+                    }
+                    let own = structure_streams(
+                        formats, &semantics, registers(&declaration(&semantics, &probe)), engine.lightmap.is_some(), s.vertex_count,
+                    )
+                    .map_err(|e| format!("section {} implementation {n}: vertex program reads registers we do not supply: {e}", s.index))?;
                     let mut data: Vec<Option<StreamData<'_>>> = s.streams.iter().map(|t| t.map(|(_, d)| d)).collect();
                     if samples_lightmap {
                         with_lightmap_stream(&mut streams, &mut data, formats, &zeros, stride)?;
                     }
-                    let (microcode, semantics) = vertex(vs, s.geometry, s.influences).map_err(|e| format!("section {}: {e}", s.index))?;
+                    for own in &own {
+                        streams.push(formats.elements(own.kind)?);
+                        data.push(Some(StreamData { bytes: &own.bytes, stride: own.stride }));
+                    }
                     let decl = declaration(&semantics, &streams);
                     let compiled = object_pass(pass.pass, imp, &lit.properties, &microcode, registers(&decl), input_fetch(&decl), engine.lightmap.is_some())
                         .map_err(|e| format!("section {} implementation {n}: {}", s.index, name_unsupplied(e, &semantics, registers(&decl))))?;

@@ -120,7 +120,8 @@ never). On Lockout's `fp_arms` (`h2 shader lockout
 texture 3 at stage 0 (`lightmap_dynamic`).
 
 Implementations 0 and 1 read
-`v7` and `v8`, which only the BSP's streams give. Implementation 4
+`v7` and `v8`, which the lit build fills with neutral lighting
+([native-objects-programs.md](native-objects-programs.md)). Implementation 4
 (`sh_dynamic`) reads `c[29]`, which the object pass does not set. The
 part publishes only the implementations that compile. A record that
 picks another one panics with the part and the implementation
