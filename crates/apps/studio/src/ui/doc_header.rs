@@ -411,7 +411,7 @@ pub(super) fn tail(ui: &Ui, app: &App, actions: &mut Vec<Action>, strip: Strip) 
     ui.same_line_with_spacing(0.0, 0.0);
     let ready = super::preview_switch::in_game(app, Some(doc));
     let clicked = {
-        let _flat = ui.push_style_color(StyleColor::Button, [0.0, 0.0, 0.0, 0.0]);
+        let _flat = ui.push_style_color(StyleColor::Button, theme::FLAT_BUTTON);
         let _disabled = ui.begin_disabled_with_cond(ready.is_err());
         ui.button("In game###doc-in-game")
     };

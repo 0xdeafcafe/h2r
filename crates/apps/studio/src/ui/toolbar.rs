@@ -561,7 +561,7 @@ mod tests {
         assert_eq!(Tool::ALL[Tool::EDITING - 1], Tool::Show);
         let mut groups: Vec<Group> = Tool::ALL.iter().map(|t| t.group()).collect();
         groups.dedup();
-        assert_eq!(groups, [Group::Transform, Group::Snap, Group::Place, Group::View]);
+        assert_eq!(groups, [Group::Mode, Group::Transform, Group::Snap, Group::Place, Group::View]);
     }
 
     #[test]
