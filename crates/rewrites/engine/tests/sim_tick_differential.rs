@@ -879,9 +879,9 @@ mod players {
         Leaf(fin::UNIT_FLAG, "c", 0, 0),
         Leaf(fin::UNIT_FLAG_2, "a", 0, 0),
         Leaf(fin::LOOKUP, "as", 1, 4),
-        Leaf(fin::CHANNEL_STEP, "cd", 2, 8),
+        Leaf(0x1c68c0, "a", 3, 12),
         Leaf(fp::BIND, "cdsi", 2, 8),
-        Leaf(fin::CHANNEL_VALUE, "a", 0, 0),
+        Leaf(0x1daea0, "d", 1, 4),
         Leaf(fin::FMOD, "ff", 0, 0),
         Leaf(fin::CHANNEL_SET, "a", 1, 4),
         Leaf(fin::FILTER, "sil5", 5, 0x14),
@@ -898,7 +898,7 @@ mod players {
 
     /// The finish's leaves that answer in `xmm0`, and in `st(0)` with the
     /// x87 operands each pops.
-    const XMM0_OUT: [u32; 3] = [fin::SMOOTH, fin::CHANNEL_VALUE, fin::SPEED];
+    const XMM0_OUT: [u32; 2] = [fin::SMOOTH, fin::SPEED];
     const ST0_OUT: [(u32, u32); 3] = [(fin::LENGTH, 0), (fin::RANGE, 0), (fin::FMOD, 2)];
 
     /// A leaf's `eax`: [`answer`], but `187a40` says "nothing held" as
@@ -948,6 +948,7 @@ mod players {
         const RANGE: u32 = 0x0078_2000;
         const SEED: u32 = 0x0078_3000;
         w(mem, 0x0051_0c54, CLOCK);
+        put(mem, 0x14, &[9, 0, 0]);
         w(mem, CLOCK + 4, f(r, &[1.0 / 30.0, 0.5, 0.0]));
         w(mem, 0x004e_d284, INPUTS);
         for u in 0..4 {

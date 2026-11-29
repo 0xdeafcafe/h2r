@@ -3,9 +3,12 @@
 use guest_layout::entry::{Cx, EntryError, GuestCall};
 use guest_layout::memory::{GuestMemory, MemFault};
 use guest_layout::points::TAG_ENTRIES;
-use sim_anim::manager_channels::{BlendTimer, ClipRef};
+use sim_anim::manager_channels::{BlendTimer, ClipRef, clip_duration};
 
 const ONE: u32 = 0x45dbc0;
+pub(crate) const RESOLVE_ELEMENT: u32 = 0x1daea0;
+pub(crate) const CHANNEL_TICK: u32 = 0x1c68c0;
+pub(crate) const SECONDS_PER_FRAME: u32 = 0x45dc6c;
 
 /// Address of a live channel record. A callback can change the record, so
 /// each operation reads its inputs at the point of use.
@@ -20,6 +23,52 @@ impl Channel {
     /// Retail 0xb6760 short-circuits on an absent graph.
     pub fn is_bound(self, memory: &dyn GuestMemory) -> Result<bool, MemFault> {
         Ok(memory.u32(self.0)? != u32::MAX && memory.u16(self.at(6))? != u16::MAX)
+    }
+
+    /// Weighted channel playback uses this duration even for a channel
+    /// whose frame or speed has changed since it was bound.
+    pub(crate) async fn duration(self, cx: &Cx, below: u32) -> Result<u32, EntryError> {
+        let Some((binding, clip)) = cx.read(|memory| -> Result<_, MemFault> {
+            if memory.u16(self.at(6))? == u16::MAX {
+                return Ok(None);
+            }
+            let handle = memory.u32(self.0)?;
+            let table = memory.u32(TAG_ENTRIES.base)?;
+            let clip = ClipRef(memory.u32(self.at(4))?);
+            let offset = (handle & 0xffff) << 4;
+            let graph = memory.u32(table.wrapping_add(offset).wrapping_add(8))?;
+            Ok(Some((
+                GraphBinding {
+                    table,
+                    offset,
+                    graph,
+                },
+                clip,
+            )))
+        })?
+        else {
+            return Ok(0);
+        };
+        let element = cx
+            .call(
+                GuestCall::new(RESOLVE_ELEMENT)
+                    .reserve(below.wrapping_add(4))
+                    .eax(clip.0)
+                    .ecx(binding.offset)
+                    .edx(binding.graph)
+                    .xmm0(0)
+                    .args([clip.0]),
+            )
+            .await?
+            .eax;
+        let (frames, scale) = cx.read(|memory| -> Result<_, MemFault> {
+            Ok((
+                memory.u16(element.wrapping_add(0x14))? as i16,
+                memory.u32(SECONDS_PER_FRAME)?,
+            ))
+        })?;
+        let mut mxcsr = 0x1f80;
+        Ok(clip_duration(frames, scale, 0, &mut mxcsr).expect("masked SSE") as u32)
     }
 
     /// Retail 0x1c63f0 leaves the channel's graph and clip unbound.
@@ -129,6 +178,35 @@ impl Manager {
             memory.set_u16(at(0x6e), 0)?;
             memory.set_u32(at(0x80), 0)
         })?;
+        Ok(())
+    }
+
+    pub(crate) async fn step_channel(
+        self,
+        cx: &Cx,
+        below: u32,
+        channel: Channel,
+        callback: u32,
+        context: u32,
+    ) -> Result<(), EntryError> {
+        let graph = cx.read(|memory| memory.u32(self.0.wrapping_add(0x68)))?;
+        let should_tick = cx.read(|memory| -> Result<bool, MemFault> {
+            Ok(graph != u32::MAX
+                && channel.is_bound(memory)?
+                && memory.u8(self.0.wrapping_add(0x6c))? & 1 == 0)
+        })?;
+        if should_tick {
+            cx.call(
+                GuestCall::new(CHANNEL_TICK)
+                    .reserve(below.wrapping_add(16))
+                    .eax(channel.0)
+                    .ecx(self.0)
+                    .edx(channel.0)
+                    .edi(graph)
+                    .args([self.0, callback, context]),
+            )
+            .await?;
+        }
         Ok(())
     }
 

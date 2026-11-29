@@ -231,7 +231,7 @@ static ANIM_BODIES: std::sync::LazyLock<Vec<AnimBody>> = std::sync::LazyLock::ne
     POSE_BODIES.into_iter().chain(manager::bodies().map(|body| AnimBody {
         point: points::by_base(body.entry).unwrap_or(&body.point),
         sites: body.sites,
-        run: if manager::arm::ENTRIES.contains(&body.entry) || matches!(body.entry, 0x1cd070 | 0x1cd4e0 | 0x1d9320 | 0x1dd7c0) {
+        run: if manager::arm::ENTRIES.contains(&body.entry) || matches!(body.entry, 0x1c68c0 | 0x1cd070 | 0x1cd4e0 | 0x1d9320 | 0x1dd7c0) {
             AnimRun::ManagerResource
         } else {
             AnimRun::Manager

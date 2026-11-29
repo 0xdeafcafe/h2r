@@ -1,6 +1,6 @@
 //! Channel motion, sample masks and the three pose evaluation calls.
 use super::{Body, Bus};
-use ::sim_anim::manager_channels::{Playback, PlaybackRate, playback_rate};
+use ::sim_anim::manager_channels::{Playback, PlaybackRate, clip_duration, playback_rate};
 use guest_layout::points::{self, TAG_ENTRIES};
 use crate::sim_native::Memory;
 use crate::sim_physics::{arithmetic, logic, pop, push};
@@ -393,9 +393,16 @@ fn duration(c: &mut CpuAbi, g: &mut Bus<'_>, pc: u32) -> Transfer {
             return channel_track(c, g, 0x1c6ec8);
         }
     } else {
-        c.ecx = signed(g.u16(at(c.eax, 20))?);
-        cvt(c, 0, c.ecx);
-        mul(c, 0, g.u32(FRAME_SCALE)?);
+        let frames = g.u16(at(c.eax, 20))? as i16;
+        c.ecx = frames as u32;
+        c.xmm[0] = clip_duration(
+            frames,
+            g.u32(FRAME_SCALE)?,
+            u128::from_le_bytes(c.xmm[0]),
+            &mut c.mxcsr,
+        )
+        .map_err(|_| super::bad(pc))?
+        .to_le_bytes();
     }
     g.ret(c, 0)
 }

@@ -112,6 +112,18 @@ pub struct TimerStep {
     pub stop_at: Option<u8>,
 }
 
+/// Convert a clip's signed frame count to the channel duration, keeping the
+/// upper lanes of the caller's scalar destination.
+pub fn clip_duration(
+    frames: i16,
+    seconds_per_frame: u32,
+    destination: u128,
+    mxcsr: &mut u32,
+) -> Result<u128, simd::Xm> {
+    let count = simd::cvtsi2ss(mxcsr, destination, frames as u32)?;
+    simd::mulss(mxcsr, count, seconds_per_frame)
+}
+
 /// The interval to dispatch when advancing a looping clip past its end.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct WrappedInterval {

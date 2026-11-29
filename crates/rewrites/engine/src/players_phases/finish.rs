@@ -51,7 +51,7 @@ use x87::abi::arith_op;
 
 use super::slot::{self, BIND, CHANNEL_EVENT, ONE, SESSION, TAGS};
 use super::{BLOCK, SLOT_STRIDE, USER_SIZE, object_of};
-use crate::animation_manager::{Channel, Manager, tick_timer};
+use crate::animation_manager::{CHANNEL_TICK, Channel, Manager, RESOLVE_ELEMENT, tick_timer};
 use crate::light_constants::{Error, Sse, X87};
 
 /// The filter step (`ret 14h`).
@@ -120,8 +120,8 @@ pub const GUEST_CALLS: &[u32] = &[
     UNIT_FLAG,
     UNIT_FLAG_2,
     LOOKUP,
-    CHANNEL_STEP,
-    CHANNEL_VALUE,
+    CHANNEL_TICK,
+    RESOLVE_ELEMENT,
     FMOD,
     CHANNEL_SET,
     SPEED,
@@ -462,7 +462,7 @@ async fn weapon_slot(cx: &Cx, inner: u32, sse: &mut Sse, v: Slot) -> Result<(), 
             };
             put(cx, sa(0xb0), weight)?;
         }
-        cx.call(call(CHANNEL_STEP).ecx(sa(8)).edx(channel).args([0, 0]))
+        Manager(sa(8)).step_channel(cx, inner, Channel(channel), 0, 0)
             .await?;
         let clip = word(cx, sa(0xa0))?;
         let reset = if far {
@@ -524,7 +524,7 @@ async fn weapon_slot(cx: &Cx, inner: u32, sse: &mut Sse, v: Slot) -> Result<(), 
                 fp("phase", x.arith_reg(arith_op::ADD, 1, 0, true));
                 fp("phase", x.fstp_m32())
             };
-            let value = cx.call(call(CHANNEL_VALUE).eax(channel)).await?.xmm0 as u32;
+            let value = Channel(channel).duration(cx, inner).await?;
             let r = cx.call(call(FMOD).st(f80(phase)).st(f80(value))).await?;
             let scaled = {
                 let mut x = X87::new(CW);

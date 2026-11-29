@@ -5,7 +5,9 @@ The phase 1d entries, clip resource lookup and blend tick run through Rust conti
 The channel manager selects, advances and blends the channels on a guest
 object. Its entry points and graph helpers are registered by
 `crates/rewrites/engine/src/sim_anim/manager.rs`. Each body declares its
-entry, instruction range and return selectors. The phase 1d hooks install
+entry, instruction range and return selectors.
+
+The phase 1d hooks install
 with the animation group.
 See [switches.md](../runtime/switches.md).
 
@@ -24,7 +26,8 @@ frame. Threshold reads follow the guest's comparison order. The adapter
 reads the channel again after a callback.
 
 The first-person row uses `engine::animation_manager` to initialise its
-weapon manager, look up graph nodes and advance its blend timers. It
+weapon manager, look up graph nodes, advance its blend timers, check
+playback gates and read clip durations. It
 shares channel reset with the unit update. Blend timers compare signed
 byte counters and wrap before the boundary test.
 
