@@ -41,7 +41,7 @@ export const STYLE = {
   /** Seconds to fade a screen out, then the next one in (the dashboard's 0.75 s ramp). */
   fade: [0.25, 0.5] as const,
   /** How bright each phase's picture is as a light on the room (linear RGB per unit of gain). */
-  light: { title: [0.03, 0.1, 0.012], nodisc: [0.045, 0.15, 0.016], reading: [0.06, 0.2, 0.02], disc: [0.08, 0.27, 0.03], boot: [0.09, 0.3, 0.035] } as Record<Phase, readonly [number, number, number]>,
+  light: { title: [0.04, 0.1, 0.012], nodisc: [0.06, 0.15, 0.016], reading: [0.08, 0.2, 0.02], disc: [0.105, 0.27, 0.028], boot: [0.12, 0.3, 0.032] } as Record<Phase, readonly [number, number, number]>,
 };
 
 const HEADINGS: Record<Phase, string> = { title: "NO DISC", nodisc: "NO DISC", reading: "READING DISC", disc: "GAMES", boot: "LOADING" };
@@ -222,7 +222,7 @@ export function createDashboard(renderer: THREE.WebGLRenderer, still: boolean): 
   const P = STYLE.picture;
   // The cover on the room's game case (play/scripts/room_cover.py), 540 x 760.
   let gone = false;
-  const cover = new THREE.TextureLoader().load("/room/cover.webp", (loaded) => {
+  const cover = new THREE.TextureLoader().load(`${import.meta.env.BASE_URL}room/cover.webp`, (loaded) => {
     if (gone) return;
     loaded.colorSpace = THREE.SRGBColorSpace;
     const { width, height } = loaded.image as { width: number; height: number };

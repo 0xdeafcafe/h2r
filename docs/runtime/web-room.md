@@ -1,21 +1,21 @@
 # The site's Xbox room
 
 Status: Partly built. The room, its TV, the dashboard picture, the sound and the fallback stills are built; the console is a stand-in of the right size until its model is imported ("The console").
-Code: `play/src/room.ts` (`startRoom`), `roomState.ts`, `dashboard.ts`, `crt.ts`, `roomPost.ts`, `crtAudio.ts`, `roomLayout.json`, `roomCredits.json`; `play/scripts/room.py`, `room_kit.py`, `room_cover.py`, `room-pack.mjs`, `xbox_placeholder.py`, `xbox_import.py`, `room-shots.mjs`. Tests: `play/test/roomState.test.ts`.
+Code: `play/src/room.ts` (`startRoom`), `roomState.ts`, `dashboard.ts`, `crt.ts`, `roomPost.ts`, `roomGrade.ts`, `crtAudio.ts`, `roomLayout.json`, `roomCredits.json`; `play/scripts/room.py`, `room_kit.py`, `room_cover.py`, `room_look.py`, `room-pack.mjs`, `room-build.mjs`, `xbox_placeholder.py`, `xbox_import.py`, `room-shots.mjs`. Tests: `play/test/roomState.test.ts`, `roomGrade.test.ts`.
 Switch: none. The address takes `?tier=high|medium|low`; a dev server also takes `?room=<phase>`.
 
 | Piece | File | What it is |
 |---|---|---|
-| The room | `play/public/room/room.glb` | A living room around a silver CRT and a TV bench, its light baked into textures |
+| The room | `play/public/room/room.glb` | A living room by lamplight around a CRT on a walnut bench, with a beige PC on a desk, its light baked into textures |
 | The console | `play/public/room/xbox.glb` | The Xbox, with the tray, eject button, power button, ring and jewel as nodes of their own |
 | What the console reflects | `play/public/room/env.webp` | A panorama of the room from the console's place |
-| The game case's cover | `play/public/room/cover.webp` | Our drawing of a Halo 2 cover, 540 by 760, for the dashboard's picture orb |
+| The game case's cover | `play/public/room/cover.webp` | Our drawing of a Halo 2 cover, or the owner's own picture, 540 by 760, for the dashboard's picture orb |
 | The picture | `play/src/dashboard.ts` | Our drawing of an Xbox dashboard, 640 by 480, redrawn every frame |
 | The tube | `play/src/crt.ts` | The material that shows the picture on the TV's glass |
 | The stills | `docs/images/web-room/still-*.webp` | Four rendered frames: the page's first paint and its fallback without WebGL |
 
-The home page of h2r.forbes.red is a room with an original Xbox on a TV
-bench. `play/src/Home.tsx` owns the page's state and its controls;
+The home page of live.forbes.red/halo2/ is a room in the evening, lit by one table
+lamp, with an original Xbox on a TV bench. `play/src/Home.tsx` owns the page's state and its controls;
 `startRoom` draws that state. The page's menu is the dashboard on the TV,
 and a line under the room names the selected row. Every control stays a DOM
 button, so the keyboard, a gamepad and a screen reader work the same with or
@@ -65,6 +65,47 @@ the poster, the game case's cover) are drawn by the scripts. Its frame is the pa
 console and the case stand, the screen's size, the camera views and the
 lightmap's scales.
 
+| In the room | Built by |
+|---|---|
+| The walls, the window and its curtains, the laminate floor, the rug, the poster | `shell` |
+| The walnut bench: a DVD player and tapes in its open bay, slatted doors on the other | `bench` |
+| The CRT, charcoal with a grey shell | `television` |
+| The side table, its lamp and three books | `lamp_and_table` |
+| The armchair, and two floor cushions on the rug | `armchair`, `cushions` |
+| The plant in the corner | `plant` |
+| A late-1990s beige PC on a desk between the plant and the bench: tower, monitor, keyboard, mouse, mug | `computer` |
+| The shelf of games and a speaker; three games and the Halo 2 case by the console; a controller's lead | `shelf`, `cases`, `lead` |
+
+## The light
+
+`LIGHT` in `room.py` holds the room's own light, and it is warm on purpose:
+the lamp does the work and the corners fall away to dark.
+
+| Light | Where | Colour (linear RGB) | Power |
+|---|---|---|---|
+| `lamp` | the table lamp right of the bench, a point at its bulb | 1.0, 0.52, 0.22 | 110 W |
+| `fill` | a shaded lamp behind the viewer, an 0.8 m panel aimed at the bench | 1.0, 0.6, 0.32 | 22 W |
+| `window` | the dusk through the window on the left | 0.36, 0.44, 1.0 | 4 W |
+
+The lampshade and the sky in the window glow too (`shade`, `sky`). The TV's
+picture is a small light beside these: `lightmap.tvBoost` scales it, and
+`STYLE.light` in `dashboard.ts` gives its colour by phase, a yellow-green.
+
+Blender renders the stills through its AgX view with the look in
+`LIGHT["look"]`, AgX - Punchy. three.js has an AgX of its own, a little
+brighter than Blender's, and no looks. `roomToneMapping` in `roomGrade.ts`
+makes the page's tone mapping from three's AgX with one curve (`LOOK`)
+applied to the log-encoded colour before the contrast curve, and a little
+saturation after it (`SATURATION`), so a grey comes out as Blender shows it
+and a lamplit wall within a few steps of 255. `room_look.py` prints `LOOK`
+from Blender; run it again when the look or three's AgX changes. If three's
+shader no longer has the two places the curve needs, the room falls back to
+plain AgX, and `roomGrade.test.ts` fails. `exposure` in `roomLayout.json`,
+in stops, lifts both the page and the stills.
+
+`.land-shade` in `play/src/styles.css` darkens the page's edges over the
+room and over the still alike.
+
 The light is baked with Cycles into three atlases (`shell`, `furn`, `case`),
 each with two layers:
 
@@ -78,8 +119,9 @@ picture's mean colour, so the TV lights the bench and the wall in the
 colour it shows, and goes dark with the set. Matt surfaces use a shader that
 does only that sum. Satin and gloss surfaces (the TV's shell, the bench's
 doors, the game cases) are `MeshStandardMaterial` with the same sum as
-emission and `env.webp` as their reflection. The output is AgX tone mapped,
-as the stills are.
+emission and `env.webp` as their reflection. `lightmap.range` is 4, so the wall
+beside the lamp keeps its gradient. Every material is tone mapped as "The
+light" describes.
 
 `room-pack.mjs` packs the bake: gltfpack for meshopt geometry, then KTX2
 textures (UASTC for the `-a` layers, ETC1S for `-b`) written with
@@ -118,6 +160,19 @@ colours. It loads no file: no scan of the game's box, no font, no picture
 of the game or its characters. `room.py` bakes it into the `case` atlas and
 writes it as `cover.webp`, which the dashboard's picture orb shows.
 `room.py --cover-only` writes `cover.webp` alone.
+
+The owner can put a picture of their own on the case instead:
+
+```sh
+cd play && bun run room:cover PICTURE
+```
+
+`room.py --cover PICTURE` (`own_cover`) reads any picture Blender reads,
+scales it to cover 540 by 760 and crops it about its middle. That picture is
+baked onto the case and written as `cover.webp`, so the dashboard's orb
+shows it too. `room:cover` runs the whole rebuild with it ("Rebuilding the
+room"). The repository holds no picture for this and downloads none; the
+picture is the owner's to supply and to have the right to publish.
 
 ## The picture
 
@@ -163,8 +218,11 @@ room.
 
 The `high` tier draws the room to a half-float target with a depth texture,
 and `roomPost.ts` blurs it by each pixel's distance from the focus, about 50
-taps on a spiral. `LENS` holds the aperture and the widest blur. The focus
+taps on a spiral. `LENS` holds the aperture, the widest blur and the film
+grain the same pass lays over the tone-mapped frame, strongest in the mid
+tones and new each frame (held still with reduced motion). The focus
 follows what the pointer is over, or the phase's resting subject (`restOn`).
+The stills are rendered at f/1.6 (`LIGHT["fstop"]`).
 
 | Tier | Pixel ratio, at most | Depth of field | The picture redrawn | Chosen for |
 |---|---|---|---|---|
@@ -180,8 +238,20 @@ take over 24 ms, the room first lowers its pixel ratio, then its tier.
 `crtAudio.ts` synthesises the set with Web Audio; no sound file is loaded.
 `SOUND` holds the levels: a 60 Hz hum with two harmonics, the 15,734 Hz
 line whine, hiss, the thump at switch-on, the tray's motor, and a tick for
-moving and choosing a row. Sound starts with the visitor's first key or
-click. The footer's **TV sound** button mutes it and the choice is kept in
+moving and choosing a row.
+
+The PC on the desk is room tone under the set's hum (`SOUND.pc`), and it
+runs whether the set is on or off:
+
+| Part | Made from |
+|---|---|
+| The case fan | low-passed noise, and a blade tone at 52 Hz with its second harmonic, wandering by 1.6 Hz every 7.3 s |
+| The power supply's fan | noise in a band about 2.6 kHz |
+| The disk's spindle | two faint tones at 5,400 Hz, 2.7 Hz apart, so the whine beats |
+| The disk seeking | every 10 to 40 s, 3 to 9 short clicks of band-passed noise |
+
+All of the room's sound starts with the visitor's first key or
+click and stops while the tab is hidden. The footer's **TV sound** button mutes all of it and the choice is kept in
 `localStorage` under `h2r-room-sound`. The menu score is separate
 ([web-play.md](web-play.md), "Menu music").
 
@@ -204,7 +274,21 @@ footer says the 3D room is unavailable.
 
 ## Rebuilding the room
 
-Blender 4.5 and bun. The intermediates are large; keep `DIR` outside the
+Blender 4.5 and bun. One command runs every step below, in order, with the
+intermediates in `DIR` (the system's temporary folder if not given):
+
+```sh
+cd play && bun run room -- --dir DIR
+```
+
+`room-build.mjs` finds Blender at `--blender`, `$BLENDER` or
+`/Applications/Blender.app`. It builds the console's stand-in unless
+`--xbox FILE.glb` names a model, leaves `public/room/xbox.glb` as it is,
+and skips the stills, saying so, if `room-shots.mjs` cannot run.
+`--no-stills` skips them, `--samples` sets the bake's samples, and
+`--cover PICTURE` is `bun run room:cover`.
+
+The steps by hand. The intermediates are large; keep `DIR` outside the
 repository.
 
 ```sh
@@ -221,7 +305,10 @@ blender -b --python play/scripts/room.py -- --out DIR --xbox DIR/xbox.glb \
 - The stills' screen pictures come from the page: `room-shots.mjs` writes
   `picture-<phase>.png`.
 - The game case's cover takes no file: `room_cover.py` draws it during the
-  bake, and the pack copies `cover.webp` beside the room.
+  bake, and the pack copies `cover.webp` beside the room. With `--cover`,
+  give it to both `room.py` runs.
+- A bake at 96 samples takes about three minutes on an M-series Mac, and
+  the four stills about three more.
 - The stills go to `docs/images/web-room/`, the pack to `play/public/room/`.
   `.gitattributes` keeps both in Git LFS.
 
@@ -240,8 +327,9 @@ dashboard's picture alone, and the fallback with WebGL off. It needs
   action exists only in the room.
 - The dashboard is drawn by this project. Dashboard files, fonts and sounds
   from the console are not used.
-- The game case's cover is drawn by this project. The game's box art, and any
-  picture of its characters, is not used, in the room or on the dashboard.
+- The game case's cover is drawn by this project, or is a picture the owner
+  supplies with `--cover`. The game's box art, and any picture of its
+  characters, is not in the repository, and no script fetches one.
 - The footer carries Microsoft's Game Content Usage Rules notice and the
   credits in `roomCredits.json`. A CC BY model is credited there before it
   ships.
@@ -252,9 +340,11 @@ dashboard's picture alone, and the fallback with WebGL off. It needs
 
 - The frame-time rule and the tier choice on a phone or an integrated GPU.
 - The sound on Safari and on iOS.
+- The PC's sound by ear: its levels are set by arithmetic against the hum's.
 - `xbox_import.py` on the chosen model; it has run only on a stand-in.
 
 ## Related
 
 - [web-play.md](web-play.md): the page, its screens and the deploy.
 - [web-scene.md](web-scene.md): the game's own menu scene, drawn after the boot load.
+- [notes/2026-11-29-web-room-concept.md](notes/2026-11-29-web-room-concept.md): the path-traced concept beside the built room, and what was changed to match its feel.

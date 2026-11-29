@@ -35,7 +35,11 @@ passes this config to Wrangler and removes its temporary copy on exit.
    `~/.cache/h2-live-worker` (`$H2_WORKER_HOME`). `~/.rustup` and
    `~/.cargo` are not touched. The first run installs it.
 2. **Web.** `bun install --frozen-lockfile` and `bun run build` into
-   `web/dist`, the Worker's static assets.
+   `web/dist`, the Worker's static assets. Then h2r in the browser:
+   `play/` built with `H2_PLAY_BASE=/halo2/` into `web/dist/halo2`, over
+   the modules `play/public/` holds (a warning names each one it lacks),
+   without Pages' `CNAME` and without any file over 25 MiB, the static
+   asset limit ([web-play.md](../runtime/web-play.md#on-liveforbesred)).
 3. **Wasm.** `worker-build --release` into `crates/live/live-worker/build` (build output).
 4. **Sign-in.** `wrangler whoami`; if you are not signed in, it stops and
    says to run `bunx wrangler@4 login`.
@@ -70,7 +74,12 @@ passes this config to Wrangler and removes its temporary copy on exit.
 workflows do not hold it back: the hosts run Linux. Before it, the
 job installs Rust from `rust-toolchain.toml`, Zig and cargo-zigbuild and
 runs `deploy/host/build.sh --h2`, so the deploy builds and pushes the
-host image for that commit's `h2` when the registry lacks its tag.
+host image for that commit's `h2` when the registry lacks its tag. It also
+builds h2r in the browser's modules into `play/public/` (the toolchain
+with the wasm32 target, `bun run wasm`, wasm-bindgen 0.2.130,
+`scripts/play-web.sh`, `scripts/game-web.sh`, and `scripts/studio-web.sh`
+with Emscripten 7.0.1), each `continue-on-error`, so deploy.sh's step 2
+ships them at /halo2/.
 
 The
 image holds public code only. The game module stays in the private
@@ -108,6 +117,7 @@ What the Mac's server serves, and where it comes from on the Worker:
 | `/art/*` (the web's own art pack) | `web/dist` | static assets |
 | `/art/game/*` (art from the owner's disc) | served from `game-art/` (`--share-game-art`) | a redirect to the published copy (`H2_LIVE_GAME_ART_URL`), answered by the Worker without waking the hub, else a JSON 404 |
 | `/art/emblem/*` | composed from local game art, under the same sharing rules | composed from the published art in the Worker, without waking the hub |
+| `/halo2/*` (h2r in the browser) | not served | static assets from `web/dist/halo2`, cross-origin isolated (COOP `same-origin`, COEP `require-corp`) and `/halo2/assets/*` kept a year, from `web/public/_headers` ([web-play.md](../runtime/web-play.md#on-liveforbesred)) |
 
 A game page's header model travels with the hub's existing
 `GET /v1/page-meta` reply. If the hub supplies a game preview without a

@@ -1,11 +1,14 @@
 <!doctype html>
 <!--
-  h2r.forbes.red/editor: Studio in the browser (docs/editor/web-editor.md).
+  live.forbes.red/halo2/editor/: Studio in the browser (docs/editor/web-editor.md).
   A static page Vite copies as it is. The modules are scripts/studio-web.sh's
   output in /studio/: studio-web.js and studio-web_bg.wasm (crates/apps/studio-web,
   wasm-bindgen) and the Dear ImGui provider, imgui-sys-v1.js, imgui-sys-v1.wasm
   and imgui-sys-v1-wrapper.js. Both modules share the wrapper's memory.
   Without them the page says so and links the lite editor.
+  Every URL here is relative to /editor/ (a Vite public file is copied as it
+  is, so it can't take the build's base): the page works at /editor/ on
+  any base path alike.
 -->
 <html lang="en">
   <head>
@@ -14,7 +17,7 @@
     <title>h2r Studio</title>
     <meta name="description" content="Studio, the h2r editor, in the browser: open one of your own Halo 2 maps, browse and edit its tags, and download a patched copy. Nothing is uploaded; your files stay on your machine." />
     <meta name="theme-color" content="#0c4406" />
-    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="icon" href="../favicon.svg" type="image/svg+xml" />
     <style>
       html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; background: #0b0d10; }
       #studio-canvas { display: block; width: 100vw; height: 100vh; outline: none; }
@@ -28,8 +31,8 @@
     </style>
     <script type="importmap">
       { "imports": {
-        "imgui-sys-v1": "/studio/imgui-sys-v1-wrapper.js",
-        "env": "/studio/imgui-sys-v1-wrapper.js"
+        "imgui-sys-v1": "../studio/imgui-sys-v1-wrapper.js",
+        "env": "../studio/imgui-sys-v1-wrapper.js"
       } }
     </script>
   </head>
@@ -54,7 +57,7 @@
         status.style.display = "block";
         status.textContent = why + "\n\n";
         const lite = document.createElement("a");
-        lite.href = "/editor/lite/";
+        lite.href = "lite/";
         lite.textContent = "Open the lite editor instead";
         status.append(lite, " (disc images and game folders, no WebGPU needed).");
       }
@@ -63,7 +66,7 @@
       } else {
         try {
           const { memory } = await import("imgui-sys-v1");
-          const { default: init } = await import("/studio/studio-web.js");
+          const { default: init } = await import("../studio/studio-web.js");
           await init({ memory });
         } catch (e) {
           const msg = String((e && e.message) || e);

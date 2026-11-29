@@ -2,9 +2,10 @@
 
 Status: Partly built. The site reads a disc image or a game folder, browses each map's tags, runs the game's boot load (fonts, the main menu's maps, scenario, level geometry, lightmaps, shaders and bitmaps) over it, then draws the main menu's level geometry on WebGPU ([web-scene.md](web-scene.md)); it does not run the game yet: the browser runs our Rust game once it builds for wasm32 ("Playing in the browser").
 Code: `play/src/` (`Home.tsx`, `disc.ts`, `worker.ts`, `remember.ts`, `boot.ts`, `Loading.tsx`), `crates/apps/h2-web/src/lib.rs` (the exports), `crates/apps/h2-web/src/report.rs` (the reports), `crates/apps/h2-web/src/boot.rs` (the boot load). Tests: `play/test/`, `crates/apps/h2-web/src/report.rs` (`mod tests`), `crates/apps/h2-web/src/boot/tests.rs`.
-Switch: none. The module's `boot` feature (on by default) holds the boot load.
+Switch: `H2_PLAY_BASE`, the build's base path ("Base path"). The module's `boot` feature (on by default) holds the boot load.
 
-A static site at h2r.forbes.red, on GitHub Pages. The visitor opens their own
+A static site at live.forbes.red/halo2/, beside the Live web app ("On
+live.forbes.red"). The visitor opens their own
 disc image or game folder; the project's Rust format crates, built to
 WebAssembly, read it in a Web Worker. Disc and folder contents stay on the
 visitor’s machine. The room behind the menu loads its own files from `play/public/room/`.
@@ -142,11 +143,70 @@ step is short and `Loading.tsx` shows where it is.
 | The Rust module | `cd play && bun run wasm` (needs `rustup target add wasm32-unknown-unknown`); writes `play/public/h2-web.wasm` |
 | Dev server | `bun run dev`, http://localhost:5175 |
 | Tests | `bun test`, `bun run typecheck`; `cargo xtask test -p h2-web` |
-| Deploy | `.github/workflows/pages.yml` on a push to master that touches `play/`, `h2-web` or the format and asset crates it builds |
+| Check | `.github/workflows/pages.yml` builds and tests the page on a push to master that touches `play/`, `h2-web` or the format and asset crates it builds; it deploys nothing |
+| Deploy | `.github/workflows/live-deploy.yml` on every Live deploy, at /halo2/ ("On live.forbes.red") |
 
-`play/public/CNAME` names h2r.forbes.red. The forbes.red DNS zone needs
-`h2r CNAME 0xdeafcafe.github.io`, and the repository's Pages source set to
-GitHub Actions.
+### Base path
+
+`H2_PLAY_BASE` is Vite's `base` (`play/vite.config.ts`), default `/`; a
+missing slash at either end is added. The check and the dev server build at
+`/`; the Live deploy builds at `/halo2/`:
+
+```sh
+cd play && H2_PLAY_BASE=/halo2/ bun run build
+```
+
+Every URL the page makes goes through `import.meta.env.BASE_URL`: the room's
+files and the Basis transcoder (`room.ts`, `dashboard.ts`), `h2-web.wasm`
+(`disc.ts`), the scene module (`MenuScene.tsx`), the lifted game's modules
+(`LiftedGame.tsx`), the Editor entry (`Home.tsx`) and the lite editor's way
+back (`editor/Editor.tsx`). Vite rewrites the two HTML pages' own links.
+Studio's page, `play/public/editor/index.html`, is copied as it is, so its
+URLs are relative to `editor/`: `../studio/` for the modules and the
+importmap, `lite/` for the lite editor. The modules' glue finds its `.wasm`
+beside itself (`import.meta.url`), whatever the base.
+
+### On live.forbes.red
+
+The Live deploy (`crates/live/live-worker/deploy.sh`, run by
+`.github/workflows/live-deploy.yml`) builds `play/` with base `/halo2/` into
+`web/dist/halo2/`, after the web app's build, so the site ships as the Live
+Worker's static assets ([live-worker.md](../live/live-worker.md),
+"Deploy"). The page is at https://live.forbes.red/halo2/, Studio at
+/halo2/editor/ and the lite editor at /halo2/editor/lite/. The workflow
+builds the modules first, as the Pages workflow does (`bun run wasm`,
+`scripts/play-web.sh`, `scripts/game-web.sh`, `scripts/studio-web.sh`),
+each `continue-on-error`; deploy.sh warns about each one `play/public/`
+lacks, drops Pages' `CNAME`, and leaves out any file over 25 MiB, the
+static asset limit, which would fail the whole deploy.
+
+Cloudflare serves `/halo2/` from the assets alone; the Worker never sees it
+(`run_worker_first` in `wrangler.toml` doesn't list it). Its rules are in
+`web/public/_headers`:
+
+| Path | Headers |
+|---|---|
+| `/halo2/*` | `Cross-Origin-Opener-Policy: same-origin`, `Cross-Origin-Embedder-Policy: require-corp` |
+| `/halo2/assets/*` | `Cache-Control: public, max-age=31536000, immutable` (Vite names them by their hash) |
+
+The page is cross-origin isolated there (`crossOriginIsolated` is true), so
+`SharedArrayBuffer` is available; nothing uses it yet. `require-corp` holds
+because every file the page, its workers and Studio load is same-origin;
+`credentialless` would do as well but Safari lacks it. A cross-origin file
+the page loads later needs CORS or a `Cross-Origin-Resource-Policy` header.
+The rest of live.forbes.red is not isolated.
+
+Everything else under `/halo2/` keeps the assets' default: the content type
+by extension (`application/wasm` for `.wasm`, which streaming compilation
+needs; the room's `.glb` carry their KTX2 textures inside, so no `.ktx2` is
+served) and revalidation on every load.
+The pages are files (`index.html`, `editor/index.html`,
+`editor/lite/index.html`), reached with or without the trailing slash, so
+the page needs no fallback of its own; an unknown path under `/halo2/` gets
+the web app's `index.html`, the assets' single-page fallback. The web app's
+Games screen links Play in browser to `/halo2/` (`PLAY_URL` in
+`web/src/dash/Games.tsx`, `rel="external"` so its router hands the click to
+the browser).
 
 ## Playing in the browser
 
@@ -176,7 +236,7 @@ site ships the World-based game and reads only the disc's data.
 | Frame | `scene-extract`, `frame-scene` | `scene-extract` joins once its sources are guest-free (slice R) |
 | Graphics | `native-render`, `gfx` on wgpu | WebGPU in the worker, drawing to an OffscreenCanvas. The first step is `play-web`'s own small renderer of the main menu's BSP ([web-scene.md](web-scene.md)): `native-render` depends on `scene-extract` and so on guest offsets, which do not build for wasm32 |
 | Host | `crates/platform/audio`, `crates/platform/input` | Web Audio for the mixer, the Gamepad API for `TickInput`, saves in OPFS |
-| Threads | none | the game runs in one worker without SharedArrayBuffer, which Pages can't serve (no COOP/COEP headers) |
+| Threads | none | the game runs in one worker; live.forbes.red/halo2/ is cross-origin isolated ("On live.forbes.red"), so SharedArrayBuffer is there for threads later |
 
 [wasm32-port.md](wasm32-port.md) is the work list: what stops each crate's
 wasm32 build and the fix. The Pages workflow checks the crates that build
@@ -187,7 +247,7 @@ the page can lift the visitor's XBE into one module and run it against the
 runtime's wasm32 port. Lifted code is made in the browser from their disc
 and never served.
 
-The editor at h2r.forbes.red/editor is Studio's own `web` build, a module of
+The editor at live.forbes.red/halo2/editor/ is Studio's own `web` build, a module of
 its own (`crates/apps/studio-web`). The lite editor at /editor/lite/ is a
 Solid UI over the `map` and `tags` crates in this site's worker and module,
 driven by Studio's agent API methods. See [web-editor.md](../editor/web-editor.md).
@@ -196,4 +256,5 @@ driven by Studio's agent API methods. See [web-editor.md](../editor/web-editor.m
 
 - The wasm module has not been built here: `cargo build -p h2-web --target wasm32-unknown-unknown`, with the `boot` feature and without.
 - No retail disc has been opened in a browser, and the boot load has run only over built maps (`boot/tests.rs`): its counts on a retail main menu, and how long each step takes, are unmeasured.
+- live.forbes.red/halo2/ has not been deployed: the `_headers` rules (that `/halo2/*` matches `/halo2/` itself, that the headers reach the workers' scripts), the content types of `.wasm` and `.glb`, `crossOriginIsolated` in the page, and which modules fit under 25 MiB are unchecked.
 - Firefox and Safari: `webkitdirectory` folder picking and `FileReaderSync` are expected to work; untested.

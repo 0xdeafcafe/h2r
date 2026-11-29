@@ -11,7 +11,8 @@
 # production  h2-live with the live.forbes.red route: the switch.
 #
 # In order: the toolchain (a rustup of its own, so the machine's is left
-# alone), the web build, the wasm build, the Cloudflare sign-in, the R2
+# alone), the web build, h2r in the browser's build into web/dist/halo2,
+# the wasm build, the Cloudflare sign-in, the R2
 # bucket, the server key (asked for only when the Worker has none), the
 # deploy, a health check that rolls the Worker back when it fails. Each step says what it does first. The key is
 # never printed, logged or put on a command line.
@@ -65,7 +66,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../../.." && pwd)
 
 usage() {
-    sed -n '2,61p' "$0" | sed 's/^# \{0,1\}//' >&2
+    sed -n '2,62p' "$0" | sed 's/^# \{0,1\}//' >&2
     exit 2
 }
 
@@ -154,6 +155,27 @@ if [ "$skip_build" = 0 ]; then
 
     step "web: bun install and vite build into web/dist"
     (cd "$repo/web" && bun install --frozen-lockfile && bun run build)
+
+    # h2r in the browser at /halo2/ (docs/runtime/web-play.md, "On
+    # live.forbes.red"): play/ built with base /halo2/ into web/dist/halo2/,
+    # over the modules already in play/public/ (bun run wasm, play-web.sh,
+    # game-web.sh, studio-web.sh; the deploy workflow builds them). Its
+    # headers are web/public/_headers' /halo2/* rules.
+    step "play: vite build with base /halo2/ into web/dist/halo2"
+    for module in h2-web.wasm scene/play-web.js game/web_runtime.wasm studio/studio-web.js; do
+        [ -f "$repo/play/public/$module" ] ||
+            echo "deploy.sh: warning: no play/public/$module; /halo2/ says that part isn't in this build"
+    done
+    (cd "$repo/play" && bun install --frozen-lockfile &&
+        H2_PLAY_BASE=/halo2/ bun run build --outDir "$repo/web/dist/halo2" --emptyOutDir)
+    rm -f "$repo/web/dist/halo2/CNAME" # Pages' custom domain, not an asset here
+    # Workers static assets refuse a file over 25 MiB, which would fail the
+    # whole deploy: such a module is left out, and the page says it isn't in
+    # this build.
+    find "$repo/web/dist/halo2" -type f -size +26214400c | while read -r big; do
+        echo "deploy.sh: warning: ${big#"$repo/web/dist/"} is over 25 MiB, the static asset limit; left out"
+        rm -f "$big"
+    done
 
     step "wasm: worker-build --release into crates/live/live-worker/build"
     (cd "$here" && RUSTC_WRAPPER='' CARGO_TARGET_DIR="$home/target" worker-build --release)

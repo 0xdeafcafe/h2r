@@ -5,3 +5,15 @@
 # assets' default, revalidated on every load, so a new build shows at once.
 /assets/*
   Cache-Control: public, max-age=31536000, immutable
+
+# h2r in the browser at /halo2/: play/ built with base /halo2/ into
+# web/dist/halo2 by crates/live/live-worker/deploy.sh (docs/runtime/web-play.md,
+# "On live.forbes.red"). Cross-origin isolated, so SharedArrayBuffer is there
+# to take. Every file the page loads is its own origin's, so require-corp
+# holds (and Safari has no credentialless). The rest of the site is not
+# isolated: the web app embeds other origins' art.
+/halo2/*
+  Cross-Origin-Opener-Policy: same-origin
+  Cross-Origin-Embedder-Policy: require-corp
+/halo2/assets/*
+  Cache-Control: public, max-age=31536000, immutable

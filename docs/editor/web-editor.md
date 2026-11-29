@@ -1,6 +1,6 @@
 # The editor in the browser
 
-Status: Partly built, not yet compiled. h2r.forbes.red/editor is Studio itself, built for `wasm32-unknown-unknown`: its theme, docking shell and menu bar over one `.map` the page reads into memory, with the tag tree, the tag fields, fixed-length edits with undo, and a patched copy to download. The scenario viewport and every native-only tool are gated (see "Limits"). The Solid editor stays at /editor/lite/ until Studio's build has passed in the Pages workflow.
+Status: Partly built, not yet compiled. live.forbes.red/halo2/editor/ is Studio itself, built for `wasm32-unknown-unknown`: its theme, docking shell and menu bar over one `.map` the page reads into memory, with the tag tree, the tag fields, fixed-length edits with undo, and a patched copy to download. The scenario viewport and every native-only tool are gated (see "Limits"). The Solid editor stays at /editor/lite/ until Studio's build has passed in the Pages workflow.
 Code: `crates/apps/studio/src/web.rs` and `src/web/` (`shell.rs`, `tree.rs`, `gated.rs`, `page.rs`, `run.rs`), `crates/apps/studio-web/src/lib.rs`, `crates/apps/h2-web/src/doc.rs` (`WebDoc`), `crates/apps/h2-web/src/api.rs`, `scripts/studio-web.sh`, `play/public/editor/index.html`. Lite editor: `play/src/editor/`, `play/editor/lite/index.html`. Tests: `crates/apps/studio/src/web.rs` (`tests`), `crates/apps/h2-web/src/api/tests.rs`, `play/test/editor.test.ts`.
 Switch: `STUDIO_WEB_PROVIDER_DIR`, `STUDIO_WEB_SKIP_PROVIDER` (build only; [switches.md](../runtime/switches.md)).
 
@@ -146,6 +146,8 @@ The Solid editor at /editor/lite/ (`play/editor/lite/index.html`, a Vite input i
 | the provider | in a dear-imgui-rs v0.23.0 checkout with submodules: `cargo run -p xtask -- build-cimgui-provider --out-dir play/public/studio` (Emscripten 7.0.1, libclang for bindgen) | `imgui-sys-v1.js`, `.wasm`, `-wrapper.js` |
 
 The Pages workflow (`.github/workflows/pages.yml`, "Build Studio for the browser") installs wasm-bindgen-cli and the Emscripten SDK and runs the script before `bun run build`. The step has `continue-on-error: true`, so a failed Studio build doesn't hold the site; /editor/ then says Studio could not start and links /editor/lite/. CI's wasm32 check (`.github/workflows/ci.yml`, job `wasm32`) compiles `studio-web` for wasm32 on every push and pull request, so a change that breaks the web build fails there.
+
+The Live deploy (`.github/workflows/live-deploy.yml`) runs the script the same way, also `continue-on-error`, and ships the site at live.forbes.red/halo2/, so Studio is at /halo2/editor/ there too ([web-play.md](../runtime/web-play.md#on-liveforbesred)). `play/public/editor/index.html`'s URLs are relative to its own folder (`../studio/`, `lite/`), so the one page works under either base.
 
 ## Slices
 

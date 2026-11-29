@@ -1,5 +1,6 @@
-// The home screen's backdrop and its menu: a living room around 2002, a
-// silver CRT on a beech bench, an Xbox beside it. The room is modelled and
+// The home screen's backdrop and its menu: a living room around 2002 by
+// lamplight, a CRT on a walnut bench, an Xbox beside it, a beige PC humming
+// on a desk in the corner. The room is modelled and
 // its light baked in Blender (play/scripts/room.py); this file loads it,
 // puts the dashboard on the tube, and moves the tray, the lights and the
 // camera to follow what the page is doing. See docs/runtime/web-room.md.
@@ -12,6 +13,7 @@ import layout from "./roomLayout.json";
 import { createDashboard } from "./dashboard";
 import { createTube } from "./crt";
 import { createPost, type Post } from "./roomPost";
+import { roomToneMapping } from "./roomGrade";
 import { createRoomSound, type RoomSound } from "./crtAudio";
 import {
   ATTENTION, IDLE, TIERS, actFor, approach, bob, lower, pickTier, restOn, ringLight, trayOut, viewOf,
@@ -119,7 +121,8 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
   if (!renderer.capabilities.isWebGL2) { renderer.dispose(); throw new Error("WebGL 2 is not available"); }
   renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.toneMapping = THREE.AgXToneMapping;
+  renderer.toneMapping = roomToneMapping();
+  renderer.toneMappingExposure = 2 ** layout.exposure;
   let tier: Tier = pickTier(machine(renderer));
   const forced = new URLSearchParams(location.search).get("tier");
   if (forced === "high" || forced === "medium" || forced === "low") tier = forced;
@@ -144,17 +147,17 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
   const disposables: { dispose(): void }[] = [dashboard];
 
   // A warm key from the table lamp and the tube's own light, for the console's gloss.
-  const lamp = new THREE.PointLight(0xffa860, 0.5, 0, 2);
+  const lamp = new THREE.PointLight(0xff9448, 0.9, 0, 2);
   lamp.position.set(2.05, 1.03, 0.42);
   const tubeLamp = new THREE.PointLight(0x9cff40, 0, 0, 2);
   scene.add(lamp, tubeLamp);
 
-  const ktx2 = new KTX2Loader().setTranscoderPath("/basis/").detectSupport(renderer);
+  const ktx2 = new KTX2Loader().setTranscoderPath(`${import.meta.env.BASE_URL}basis/`).detectSupport(renderer);
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).setKTX2Loader(ktx2);
   disposables.push(ktx2);
-  const env = new THREE.TextureLoader().loadAsync("/room/env.webp");
+  const env = new THREE.TextureLoader().loadAsync(`${import.meta.env.BASE_URL}room/env.webp`);
 
-  const loaded = Promise.all([loader.loadAsync("/room/room.glb"), loader.loadAsync("/room/xbox.glb"), env]).then(([room, xbox, around]) => {
+  const loaded = Promise.all([loader.loadAsync(`${import.meta.env.BASE_URL}room/room.glb`), loader.loadAsync(`${import.meta.env.BASE_URL}room/xbox.glb`), env]).then(([room, xbox, around]) => {
     if (stopped) return;
     around.colorSpace = THREE.SRGBColorSpace;
     around.mapping = THREE.EquirectangularReflectionMapping;
@@ -423,7 +426,7 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
     led?.color.setRGB(on > 0.5 ? 0.02 : 0.5, on > 0.5 ? 0.6 : 0, 0);
 
     place(seconds, dt);
-    if (post) post.render(scene, camera, focus);
+    if (post) post.render(scene, camera, focus, still ? 0 : seconds);
     else renderer.render(scene, camera);
     if (!shown) { shown = true; events.ready?.(); }
 
