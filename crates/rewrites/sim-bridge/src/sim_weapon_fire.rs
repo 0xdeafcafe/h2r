@@ -16,6 +16,7 @@
 //! | `1058b0` | stack: weapon, state, force | `al` |
 //! | `15cca0` | stack: object, byte | `eax` |
 //! | `fa100` | `ecx` projectile | none |
+//! | `109e00` | stack: object, out, flag | `al` |
 //!
 //! The guest callees they run are the typed lookup `badc0` and the unit's
 //! `cd660` and `cbd50`.
@@ -25,7 +26,7 @@ use guest_layout::entry::{Cx, EntryFuture, EntryResult, Ret};
 use guest_layout::points;
 use hooks::Builder;
 use sim_objects::weapon_fire::effects::{self, StartArgs};
-use sim_objects::weapon_fire::{addr, leaves, shots, spread, state};
+use sim_objects::weapon_fire::{addr, leaves, shots, spread, state, support};
 
 use crate::sim_damage_appliers::callees::Rt;
 
@@ -33,7 +34,7 @@ use crate::sim_damage_appliers::callees::Rt;
 pub const LABEL: &str = "weapon fire: typed";
 
 /// The points whose lifted bodies these replace.
-pub const REPLACED: [&points::Point; 11] = [
+pub const REPLACED: [&points::Point; 12] = [
     &points::WEAPON_HELD_BY,
     &points::WEAPON_OWNER,
     &points::WEAPON_IN_HANDS,
@@ -45,6 +46,7 @@ pub const REPLACED: [&points::Point; 11] = [
     &points::WEAPON_SET_STATE,
     &points::WEAPON_SHOT_RECORD,
     &points::BARREL_PROJECTILE,
+    &points::OBJECT_SUPPORT_VELOCITY,
 ];
 
 /// The guest callees the entries run, declared so the lift keeps them. The
@@ -163,6 +165,16 @@ pub async fn shot_record(cx: Cx) -> EntryResult {
     Ok(Ret::new(eax, 8))
 }
 
+/// `109e00 (stack: object, out, flag byte) -> al`; `ret 0c`.
+pub async fn support_velocity(cx: Cx) -> EntryResult {
+    let e = cx.entry();
+    let (object, out, flag) = (cx.arg(0)?, cx.arg(1)?, cx.arg(2)? as u8);
+    // The position's out vector lies in the entry's frame; the frame is 0x24 bytes.
+    let mut rt = Rt::new(&cx, e.esp.wrapping_sub(0x24));
+    let ok = support::support_velocity(&mut rt, e.esp, object, out, flag).await;
+    Ok(Ret::new(u32::from(ok), 12))
+}
+
 macro_rules! boxed {
     ($f:path) => {
         |cx: Cx| -> EntryFuture { Box::pin($f(cx)) }
@@ -182,6 +194,7 @@ pub(crate) fn install(b: &mut Builder) {
     b.raw().implement_async(&points::WEAPON_SET_STATE, LABEL, boxed!(set_state)).replaces_guest();
     b.raw().implement_async(&points::WEAPON_SHOT_RECORD, LABEL, boxed!(shot_record)).replaces_guest();
     b.raw().implement_async(&points::BARREL_PROJECTILE, LABEL, boxed!(barrel_projectile)).replaces_guest();
+    b.raw().implement_async(&points::OBJECT_SUPPORT_VELOCITY, LABEL, boxed!(support_velocity)).replaces_guest();
 }
 
 #[cfg(test)]

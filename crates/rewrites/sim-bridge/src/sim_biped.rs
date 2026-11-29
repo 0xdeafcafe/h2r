@@ -628,7 +628,6 @@ const CALLS: &[u32] = &[
     points::SIM_MARKER_TRANSFORMS.base,
     points::UNIT_CLAMP_DIRECTION.base,
     CROUCH_RATE,
-    SUPPORT_VELOCITY,
     ACTOR_JUMP,
     CONTACT_ACCEPTS,
     CONTACT_NOTICE,
