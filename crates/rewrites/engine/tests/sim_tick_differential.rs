@@ -899,15 +899,14 @@ mod players {
     /// registers of [`Leaf`], `0` and `5` are the low words of `xmm0` and
     /// `xmm5`, `l` is `dl`, and each `f` the next x87 operand from `st(0)`
     /// up. The slot clear `168311`, the seat id `166561`, the channel reset
-    /// `1c63f0` and the slot's last step `16840e` are Rust on our side and
-    /// run lifted on the other.
-    pub const FINISH: [Leaf; 9] = [
+    /// `1c63f0`, the slot's last step `16840e` and the CRT `fmod` `373b6a` are Rust
+    /// on our side and run lifted on the other.
+    pub const FINISH: [Leaf; 8] = [
         Leaf(fin::SLOT_EVENT, "", 2, 8),
         Leaf(0x1dbc80, "a", 8, 32),
         Leaf(0x1c7450, "b", 6, 24),
         Leaf(0x1cb3b0, "is", 1, 4),
         Leaf(0x1daea0, "d", 1, 4),
-        Leaf(fin::FMOD, "ff", 0, 0),
         Leaf(fp::CHANNEL_EVENT, "a", 3, 12),
         Leaf(fin::POSE, "", 2, 8),
         Leaf(fp::TAG_EVENT, "", 1, 4),
@@ -916,7 +915,7 @@ mod players {
     /// The finish's leaves still guest calls that answer in `xmm0`, and in
     /// `st(0)` with the x87 operands each pops.
     const XMM0_OUT: [u32; 0] = [];
-    const ST0_OUT: [(u32, u32); 1] = [(fin::FMOD, 2)];
+    const ST0_OUT: [(u32, u32); 0] = [];
 
     /// A leaf's `eax`: [`answer`].
     fn int_answer(seed: u32, target: u32) -> u32 {

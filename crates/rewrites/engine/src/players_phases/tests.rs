@@ -49,10 +49,9 @@ fn guest() -> FakeGuest {
     g
 }
 
-/// The callees answer 0, in `st(0)` too for `fmod`.
-fn answer(c: &GuestCall, _: &mut dyn GuestMemory) -> Regs {
-    let st0 = (c.target == finish::FMOD).then(|| entry::f80_from_f32(0.0));
-    Regs { st0, ..Default::default() }
+/// The callees answer 0.
+fn answer(_: &GuestCall, _: &mut dyn GuestMemory) -> Regs {
+    Regs::default()
 }
 
 /// The phase's own calls: the finish's and the animation manager's left out
