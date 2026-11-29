@@ -11,7 +11,6 @@ use x87::abi::{arith_op, unary_op};
 pub const GUEST_CALLS: &[u32] = &[
     NORMALIZE,
     0xb9dd0,
-    0xbaf80,
     0xcb6d0,
     points::AIM_ASSIST_PARAMS.base,
     0x1557c0,
@@ -29,13 +28,12 @@ const TARGET: u32 = 0x1a4d2b;
 const TARGET_DIRECTION: u32 = 0x1a4d7d;
 const EYE: u32 = 0x1a4ddd;
 const EYE_DIRECTION: u32 = 0x1a4e32;
-const IGNORE_OBJECT: u32 = 0x1a4ec2;
 const OBSTRUCTION: u32 = 0x1a4ed7;
 const OBSTRUCTION_DIRECTION: u32 = 0x1a4f12;
 const CLAMPED_DIRECTION: u32 = 0x1a502e;
 pub const SHOT_SITES: &[u32] = &[
     UNIT, REMOTE_DIRECTION, CONE, BASIS, TARGET, TARGET_DIRECTION, EYE,
-    EYE_DIRECTION, IGNORE_OBJECT, OBSTRUCTION, OBSTRUCTION_DIRECTION, CLAMPED_DIRECTION,
+    EYE_DIRECTION, OBSTRUCTION, OBSTRUCTION_DIRECTION, CLAMPED_DIRECTION,
 ];
 
 const NORMALIZE: u32 = 0x30bf0;
@@ -137,9 +135,29 @@ fn obstruction(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
     }
     c.ecx = at(sp, 0x58);
     push(c, g, c.ecx)?;
-    c.ecx = g.u32(at(sp, 0x48))?;
+    let object = g.u32(at(sp, 0x48))?;
     push(c, g, u32::MAX)?;
-    g.call(c, 0xbaf80, IGNORE_OBJECT)
+    let root_slot = if object == u32::MAX {
+        u32::MAX
+    } else {
+        let headers = g.u32(at(g.u32(points::OBJECTS.base)?, 0x44))?;
+        let root = sim_objects::wake_table::root_with(object, |id| -> std::result::Result<_, GuestFault> {
+            let body = g.u32(at(headers, (id & 0xffff) * 12 + 8))?;
+            g.u32(at(body, 0x14))
+        })?;
+        // The collision call receives only the low word of the root handle.
+        root & 0xffff
+    };
+    c.ecx = u32::MAX;
+    arithmetic(c, c.ecx, u32::MAX, true);
+    push(c, g, root_slot)?;
+    c.edx = at(sp, 0x4c);
+    push(c, g, c.edx)?;
+    c.eax = at(sp, 0x34);
+    push(c, g, c.eax)?;
+    let mask = g.u32(RAY_MASK)?;
+    push(c, g, mask)?;
+    g.call(c, 0x1697c0, OBSTRUCTION)
 }
 
 // x87 normalises each component by the same extended-precision reciprocal.
@@ -358,16 +376,6 @@ pub fn shot(c: &mut CpuAbi, g: &mut impl Memory, pc: u32) -> Result {
         }
         EYE => eye_length(c,g),
         EYE_DIRECTION => obstruction(c,g),
-        IGNORE_OBJECT => {
-            push(c,g,c.eax)?;
-            c.edx = at(sp,0x54);
-            push(c,g,c.edx)?;
-            c.eax = at(sp,0x3c);
-            push(c,g,c.eax)?;
-            let mask = g.u32(RAY_MASK)?;
-            push(c,g,mask)?;
-            g.call(c,0x1697c0,OBSTRUCTION)
-        }
         OBSTRUCTION => normalize_delta(c,g,at(sp,0x60),at(sp,0x18),OBSTRUCTION_DIRECTION),
         OBSTRUCTION_DIRECTION => blend(c,g),
         CLAMPED_DIRECTION => {
