@@ -10,7 +10,7 @@
 
 use guest_layout::Datum;
 use guest_layout::object::NODE_MATRIX_SIZE;
-use sim_objects::{ObjectCore, ObjectRecord, ObjectTable};
+use sim_objects::{ObjectCore, ObjectRecord, ObjectTable, UnitPart};
 
 use crate::{NodeMatrix, ObjectFlags, ObjectId, ObjectKind, Sphere, Transform, Vitality};
 
@@ -122,6 +122,13 @@ impl<'a> TableObject<'a> {
         self.rec.field(ObjectCore::BODY_KIND)
     }
 
+    /// The unit fields, for bipeds and vehicles: the same answers as
+    /// [`crate::ObjectView::as_unit`], read through [`UnitPart`] accessors.
+    /// `None` for any other type.
+    pub fn as_unit(&self) -> Option<TableUnit<'a>> {
+        self.kind().filter(|k| k.is_unit()).map(|_| TableUnit { rec: self.rec })
+    }
+
     pub fn vitality(&self) -> Vitality {
         Vitality {
             body: self.rec.field(ObjectCore::HEALTH),
@@ -188,5 +195,51 @@ impl<'a> TableObject<'a> {
         });
         out[..n].copy_from_slice(src);
         n
+    }
+}
+
+/// A unit's fields, read from its record (the table's form of
+/// [`crate::UnitView`]).
+#[derive(Clone, Copy)]
+pub struct TableUnit<'a> {
+    rec: &'a ObjectRecord,
+}
+
+impl TableUnit<'_> {
+    /// The controlling player's datum.
+    pub fn player(&self) -> Option<Datum> {
+        self.rec.unit_field(UnitPart::PLAYER).get().map(Datum)
+    }
+
+    /// The campaign actor driving it, if AI drives it.
+    pub fn actor(&self) -> Option<Datum> {
+        self.rec.unit_field(UnitPart::ACTOR).get().map(Datum)
+    }
+
+    pub fn team(&self) -> i16 {
+        self.rec.unit_field(UnitPart::TEAM)
+    }
+
+    /// The seat it rides in, if any.
+    pub fn seat(&self) -> Option<i16> {
+        let s = self.rec.unit_field(UnitPart::SEAT);
+        (s >= 0).then_some(s)
+    }
+
+    /// The four weapon slots.
+    pub fn weapons(&self) -> [Option<ObjectId>; 4] {
+        self.rec.unit_field(UnitPart::WEAPONS).map(|d| d.get().map(ObjectId))
+    }
+
+    /// The weapon in its hands: the slot the weapon index names, none for an
+    /// index outside the four slots.
+    pub fn held_weapon(&self) -> Option<ObjectId> {
+        let slot = self.rec.unit_field(UnitPart::WEAPON_INDEX);
+        usize::try_from(slot).ok().and_then(|i| self.weapons().get(i).copied().flatten())
+    }
+
+    /// The aiming vector, world space.
+    pub fn aim(&self) -> [f32; 3] {
+        self.rec.unit_field(UnitPart::AIM)
     }
 }

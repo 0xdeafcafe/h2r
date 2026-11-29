@@ -199,3 +199,45 @@ fn the_object_table_reads_as_the_arena_does() {
     assert!(table_object(&table, ObjectId::from(a)).is_some());
     assert!(table_object(&table, ObjectId(0xef62_0009)).is_none());
 }
+
+/// The table's unit view answers as the guest's does: the player, actor,
+/// team, seat, weapons, held weapon and aim of a biped, and none for a
+/// weapon.
+#[test]
+fn the_table_reads_a_unit_as_the_arena_does() {
+    let mut p = Pool::new();
+    let a = p.add(6, 0x8006, ObjectKind::Biped, header::ACTIVE);
+    let w = p.add(7, 0x8007, ObjectKind::Weapon, header::ACTIVE);
+    for slot in [6, 7] {
+        p.header(slot).set(&mut p.ram, ObjectHeader::BODY_SIZE, 0x400).unwrap();
+    }
+    let u = p.body(6).as_unit();
+    let r = &mut p.ram;
+    u.set(r, Unit::PLAYER, Datum(0xec70_0000)).unwrap();
+    u.set(r, Unit::ACTOR, Datum::NONE).unwrap();
+    u.set(r, Unit::TEAM, 3).unwrap();
+    u.set(r, Unit::SEAT, 2).unwrap();
+    u.set(r, Unit::WEAPONS, [Datum::NONE, w, Datum::NONE, Datum::NONE]).unwrap();
+    u.set(r, Unit::WEAPON_INDEX, 1).unwrap();
+    u.set(r, Unit::AIM, [0.0, 0.0, -1.0]).unwrap();
+    let set = |ram: &mut FlatRam, at: u32, v: &[u8]| guest_layout::MemMut::write_bytes(ram, synth::POOL + at, v).unwrap();
+    set(&mut p.ram, 0x34, &1i32.to_le_bytes());
+    set(&mut p.ram, 0x40, &0x8009u16.to_le_bytes());
+    let table = ObjectTable::import(&p.ram).unwrap().unwrap();
+    let unit = table_object(&table, ObjectId::from(a)).unwrap().as_unit().unwrap();
+    assert_eq!(unit.player(), Some(Datum(0xec70_0000)));
+    assert_eq!(unit.actor(), None);
+    assert_eq!(unit.team(), 3);
+    assert_eq!(unit.seat(), Some(2));
+    assert_eq!(unit.weapons(), [None, Some(w.into()), None, None]);
+    assert_eq!(unit.held_weapon(), Some(w.into()));
+    assert_eq!(unit.aim(), [0.0, 0.0, -1.0]);
+    // An index outside the four slots holds nothing.
+    let u = p.body(6).as_unit();
+    u.set(&mut p.ram, Unit::WEAPON_INDEX, -1).unwrap();
+    let table = ObjectTable::import(&p.ram).unwrap().unwrap();
+    let unit = table_object(&table, ObjectId::from(a)).unwrap().as_unit().unwrap();
+    assert_eq!(unit.held_weapon(), None);
+    // A weapon is not a unit.
+    assert!(table_object(&table, ObjectId::from(w)).unwrap().as_unit().is_none());
+}

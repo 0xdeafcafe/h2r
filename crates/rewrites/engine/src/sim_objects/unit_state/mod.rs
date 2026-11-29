@@ -1,28 +1,27 @@
 //! The unit update's state children (slice 6b of
 //! docs/engine/sim-rewrite-objects.md; contracts in
 //! docs/engine/object-update.md, "Slice 6b bodies"): the control update
-//! `c49b0` ([`control`]), the state update `c58f0` ([`state`]), the
-//! powered seats `c5eb0` and the control refresh `ce0c0` it calls
-//! ([`seats`]). `c6b30` (slice 6a) calls the first three; with these
-//! bodies its first, second and fourth calls stay in Rust.
+//! `c49b0` ([`control`]) and the state update `c58f0` ([`state`]). The
+//! unit update `c6b30` and the powered seats `c5eb0` with the control
+//! refresh `ce0c0` are typed in `sim_objects::unit_update`
+//! (docs/engine/sim-world-design.md, slice K1); these two stay as the
+//! differential's reference until it has passed.
 //!
 //! Every body is a segment over the retail frame, the retail code block by
 //! block, keyed by retail address: at each call and return the eight
 //! integer registers, the `xmm` registers, MXCSR and the x87 state are
 //! retail's, and every store retail makes is made, stack stores included.
 //! Arithmetic flags are left undefined at every transfer: no caller and no
-//! callee of the four reads them before writing them
+//! callee of the two reads them before writing them
 //! (`scripts/sim-liveness.py`, docs/engine/object-update.md, "Slice 6b
-//! bodies"). The x87 sequences (`c49b0`'s `fld; fistp`, `ce0c0`'s three
-//! `fld; fabs; fstp`) run through `x87::abi` on the guest's x87 state,
-//! with the last-instruction pointers retail's last x87 instruction
+//! bodies"). The x87 sequence (`c49b0`'s `fld; fistp`) goes through
+//! `x87::abi` on the guest's x87 state, with the last-instruction pointers retail's last x87 instruction
 //! leaves.
 //!
 //! String IDs and float immediates are read from the instruction bytes
 //! that carry them in the loaded image ([`imm`]), never written here.
 
 pub(in crate::sim_objects) mod control;
-pub(in crate::sim_objects) mod seats;
 pub(in crate::sim_objects) mod state;
 
 use super::functions::{fp_error, fpu, fpu_done};
@@ -81,16 +80,6 @@ pub(super) mod callee {
     pub const F100430: u32 = 0x100430;
     /// `(unit: stack 0)`; `ret 4`.
     pub const D1540: u32 = 0xd1540;
-    // `c5eb0`.
-    /// `(unit: ebx)`.
-    pub const D0C10: u32 = 0xd0c10;
-    // `ce0c0`.
-    /// `(unit: eax) -> al`.
-    pub const E4050: u32 = 0xe4050;
-    /// `(unit: eax, out: stack 0, out: stack 1) -> al`; `ret 8`.
-    pub const D1080: u32 = 0xd1080;
-    /// `() -> al`.
-    pub const F138880: u32 = 0x138880;
 }
 
 /// Whether `pc` is `entry` or one of `sites`.
@@ -138,10 +127,6 @@ pub(super) fn fistp(x: &mut X87) -> std::result::Result<i32, crate::light_consta
     Ok(store.value)
 }
 
-/// `fabs`.
-pub(super) fn fabs(x: &mut X87) -> std::result::Result<(), crate::light_constants::Error> {
-    x.unary(x87::abi::unary_op::ABS)
-}
 
 #[cfg(test)]
 mod tests;

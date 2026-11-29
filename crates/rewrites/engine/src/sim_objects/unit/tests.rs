@@ -19,6 +19,12 @@ const TIME: u32 = 0x0060_6000;
 const ZERO_VECTOR: u32 = 0x0060_7000;
 const DIRECTION: u32 = 0x0060_8000;
 const UNIT: u32 = 0x8001_0001;
+/// The image constants the clamp's frame reads, planted with test values.
+const ONE: u32 = 0x0045_dbc0;
+const BYTE_SCALE: u32 = 0x0045_dc38;
+const SMALL: u32 = 0x0045_dbdc;
+const VECTOR_A4: u32 = 0x0046_87a4;
+const VECTOR_B0: u32 = 0x0046_87b0;
 /// The unit's limits record, `[body+33e]` bytes into the body.
 const LIMITS_AT: u16 = 0x400;
 const LIMITS: u32 = BODY + LIMITS_AT as u32;
@@ -83,161 +89,10 @@ fn returned(cpu: &mut CpuAbi, g: &Guest, cleanup: u32) -> u32 {
     site
 }
 
-/// What `_ftol2` does to the x87 stack: `st(0)` popped.
-fn ftol_pop(cpu: &mut CpuAbi) {
-    let top = (cpu.x87.status >> 11) & 7;
-    cpu.x87.tag |= 3 << (2 * top);
-    cpu.x87.status = (cpu.x87.status & !0x3800) | (((top + 1) & 7) << 11);
-}
-
 fn x87_empty(cpu: &CpuAbi) -> bool {
     cpu.x87.tag == 0xffff
 }
 
-/// The bodies without slice 6b's (`unit_state`) and 6c's (`unit_rest`),
-/// so the shell's children other than the movement are callouts this
-/// test answers.
-fn without_slice_6b() -> crate::sim_objects::Table {
-    let later = [
-        points::UNIT_UPDATE_CONTROL.base,
-        points::UNIT_UPDATE_STATE.base,
-        points::UNIT_POWERED_SEATS.base,
-        points::UNIT_CONTROL_REFRESH.base,
-        points::UNIT_TIMERS.base,
-        points::UNIT_DIALOGUE_UPDATE.base,
-        points::UNIT_TEAM_UPDATE.base,
-        points::UNIT_CAMO_UPDATE.base,
-        points::UNIT_LIGHT_UPDATE.base,
-    ];
-    crate::sim_objects::Table::new(crate::sim_objects::BODIES.iter().filter(|b| !later.contains(&b.point.base))).unwrap()
-}
-
-#[test]
-fn the_shell_ors_the_first_five_answers_and_restores_its_registers() {
-    let (mut cpu, mut g) = world();
-    let table = without_slice_6b();
-    // The movement returns 0 at once: definition `+bc` bit 10.
-    g.set_u32(DEF + 0xbc, 1 << 10).unwrap();
-    let mut out = drive(&mut cpu, &mut g, &table, points::UNIT_UPDATE.base).unwrap();
-    let mut answers = [0x01u32, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80].into_iter();
-    let mut called = Vec::new();
-    loop {
-        if out.kind == TransferAbi::ret(0).kind {
-            break;
-        }
-        called.push(out.target_pc);
-        // Stack-argument callees see the unit at `[esp+4]`; the others in
-        // `eax`. `esi` holds it throughout.
-        let stack_arg = [callee::C49B0, callee::C58F0].contains(&out.target_pc);
-        if stack_arg {
-            assert_eq!(g.u32(cpu.esp + 4).unwrap(), UNIT);
-        } else {
-            assert_eq!(cpu.eax, UNIT, "{:#x}", out.target_pc);
-        }
-        assert_eq!(cpu.esi, UNIT);
-        let site = returned(&mut cpu, &g, if stack_arg { 4 } else { 0 });
-        assert_eq!(site, out.resume_pc);
-        cpu.eax = 0xabcd_0000 | answers.next().unwrap();
-        out = drive(&mut cpu, &mut g, &table, site).unwrap();
-    }
-    assert_eq!(
-        called,
-        [
-            callee::C49B0,
-            callee::C58F0,
-            callee::C5EB0,
-            callee::C6740,
-            callee::DIALOGUE,
-            callee::C6990,
-            callee::C6810,
-            callee::C50A0,
-        ]
-    );
-    assert_eq!(out, TransferAbi::ret(CALLER));
-    // c49b0 1, c58f0 2, the movement 0, c5eb0 4, c6740 8; the rest ignored.
-    assert_eq!(cpu.eax & 0xff, 0x0f);
-    assert_eq!(cpu.esp, STACK + 8);
-    assert_eq!((cpu.ebx, cpu.esi), (0x1111, 0x3333));
-}
-
-#[test]
-fn movement_without_rates_takes_the_desired_directions_and_wakes_the_unit() {
-    let (mut cpu, mut g) = world();
-    vec3(&mut g, BODY + 0x15c, [1.0, 0.0, 0.0]);
-    vec3(&mut g, BODY + 0x168, [0.0, 1.0, 0.0]);
-    vec3(&mut g, BODY + 0x174, [9.0, 9.0, 9.0]);
-    vec3(&mut g, BODY + 0x180, [0.0, 0.0, 1.0]);
-    vec3(&mut g, BODY + 0x18c, [0.0, 0.0, 1.0]);
-    vec3(&mut g, BODY + 0x198, [9.0, 9.0, 9.0]);
-    // Neither limits bit: the clamp returns at once.
-    g.set_u8(LIMITS, 0).unwrap();
-
-    let out = drive(&mut cpu, &mut g, &TABLE, points::UNIT_MOVEMENT.base).unwrap();
-    assert_eq!(out, TransferAbi::call(callee::C4970, 0xc61eb));
-    assert_eq!(cpu.ecx, UNIT, "the unit in ecx");
-    assert_eq!(cpu.ebp, BODY);
-    assert_eq!(cpu.ebx, BODY + 0x168);
-    // sub esp,7ch; four pushes; the return address.
-    assert_eq!(cpu.esp, STACK - 0x7c - 16 - 4);
-    // The desired aim is copied before the call.
-    assert_eq!(f32_at(&g, BODY + 0x168), 1.0);
-    let site = returned(&mut cpu, &g, 0);
-    cpu.eax = 0;
-
-    // No clamp: the aim velocity from the zero vector; rates zero, so both
-    // fractions are 0 and `_ftol2` gets `0 * 100` on the x87.
-    let out = drive(&mut cpu, &mut g, &TABLE, site).unwrap();
-    assert_eq!(out, TransferAbi::call(callee::FTOL, 0xc645f));
-    assert_eq!(f32_at(&g, BODY + 0x174), 0.0);
-    assert!(!x87_empty(&cpu), "st(0) holds the scaled fraction");
-    let site = returned(&mut cpu, &g, 0);
-    ftol_pop(&mut cpu);
-    cpu.eax = 0x0000_0011;
-    let out = drive(&mut cpu, &mut g, &TABLE, site).unwrap();
-    assert_eq!(out, TransferAbi::call(callee::FTOL, 0xc6474));
-    assert_eq!(g.u8(BODY + 0x243).unwrap(), 0x11);
-    let site = returned(&mut cpu, &g, 0);
-    ftol_pop(&mut cpu);
-    cpu.eax = 0x0000_0022;
-
-    // The look: copied, the clamp (a body) runs and answers 0, the look
-    // velocity from the zero vector; the aim moved, so the unit is woken
-    // for the post walk (a body too) and the result is 1.
-    let out = drive(&mut cpu, &mut g, &TABLE, site).unwrap();
-    assert_eq!(out, TransferAbi::ret(CALLER));
-    assert_eq!(g.u8(BODY + 0x1f8).unwrap(), 0x22);
-    assert_eq!(f32_at(&g, BODY + 0x18c + 8), 1.0);
-    assert_eq!(f32_at(&g, BODY + 0x198), 0.0);
-    assert_eq!(cpu.eax & 0xff, 1);
-    assert_eq!(g.u8(HEADERS + 12 + 2).unwrap() & 0x06, 0x06, "AWAKE and POST");
-    assert_eq!(cpu.esp, STACK + 8);
-    assert_eq!((cpu.ebx, cpu.ebp, cpu.esi, cpu.edi), (0x1111, 0x2222, 0x3333, 0x4444));
-    assert!(x87_empty(&cpu), "the moved tests pop what they load");
-}
-
-#[test]
-fn movement_that_moves_nothing_returns_zero_without_waking() {
-    let (mut cpu, mut g) = world();
-    for at in [0x15c, 0x168] {
-        vec3(&mut g, BODY + at, [1.0, 0.0, 0.0]);
-    }
-    for at in [0x180, 0x18c] {
-        vec3(&mut g, BODY + at, [0.0, 1.0, 0.0]);
-    }
-    let mut out = drive(&mut cpu, &mut g, &TABLE, points::UNIT_MOVEMENT.base).unwrap();
-    while out.kind != TransferAbi::ret(0).kind {
-        let site = returned(&mut cpu, &g, 0);
-        if out.target_pc == callee::FTOL {
-            ftol_pop(&mut cpu);
-        }
-        cpu.eax = 0;
-        out = drive(&mut cpu, &mut g, &TABLE, site).unwrap();
-    }
-    assert_eq!(out, TransferAbi::ret(CALLER));
-    assert_eq!(cpu.eax & 0xff, 0);
-    assert_eq!(g.u8(HEADERS + 12 + 2).unwrap(), 0x01, "not woken");
-    assert_eq!((cpu.ebx, cpu.ebp, cpu.esi, cpu.edi), (0x1111, 0x2222, 0x3333, 0x4444));
-}
 
 #[test]
 fn the_clamp_leaves_an_unflagged_direction_alone() {
@@ -415,9 +270,7 @@ fn the_idle_test_asks_seven_states_then_the_held_weapons() {
 fn a_pc_a_body_does_not_own_is_a_fault() {
     let (mut cpu, mut g) = world();
     let mut cx = Cx { cpu: &mut cpu, g: &mut g };
-    assert!(movement(&mut cx, 0xc6734).is_err(), "an exit, not a site");
     assert!(clamp(&mut cx, 0xcbd39).is_err());
     assert!(idle(&mut cx, 0xc86c5).is_err());
     assert!(aim(&mut cx, 0xc7841).is_err());
-    assert!(shell(&mut cx, 0xc6b31).is_err());
 }

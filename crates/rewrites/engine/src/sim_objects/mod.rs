@@ -53,7 +53,7 @@ mod pose;
 mod post;
 mod transform;
 mod xform;
-// Slice 6a: the unit update's shell and movement.
+// Slice 6a: the unit's leaves.
 mod unit;
 // Slice 9: the weapon update.
 mod weapon;
@@ -203,11 +203,9 @@ pub const BODIES: &[Body] = &[
     Body { point: &points::OBJECT_WORLD_POSITION, sites: &[], run: transform::world_position },
     Body { point: &points::OBJECT_WORLD_BASIS, sites: &[], run: transform::world_basis },
     Body { point: &points::OBJECT_ROOT_VELOCITY, sites: &transform::VELOCITY_SITES, run: transform::root_velocity },
-    // Slice 6a: the unit update's shell (the `unit` descriptor's slot
-    // `+40`), its movement, the direction clamp, the idle test and the aim
-    // update (the port `sim_physics::unit_aim`, run as a body).
-    Body { point: &points::UNIT_UPDATE, sites: &unit::SHELL_SITES, run: unit::shell },
-    Body { point: &points::UNIT_MOVEMENT, sites: &unit::MOVEMENT_SITES, run: unit::movement },
+    // Slice 6a: the direction clamp (the biped's look calls it), the idle
+    // test and the aim update (the port `sim_physics::unit_aim`, run as a
+    // body). The shell and movement are typed (`sim_objects::unit_update`).
     Body { point: &points::UNIT_CLAMP_DIRECTION, sites: &unit::CLAMP_SITES, run: unit::clamp },
     Body { point: &points::UNIT_IDLE_TEST, sites: &unit::IDLE_SITES, run: unit::idle },
     Body { point: &points::UNIT_AIM_UPDATE, sites: unit::AIM_SITES, run: unit::aim },
@@ -218,24 +216,14 @@ pub const BODIES: &[Body] = &[
     Body { point: &points::VEHICLE_UPDATE, sites: &vehicle::VEHICLE_SITES, run: vehicle::vehicle_update },
     Body { point: &points::VEHICLE_UPDATE_GATE, sites: &[], run: vehicle::vehicle_update_gate },
     Body { point: &points::VEHICLE_CONTACTS_RESET, sites: &[], run: vehicle::vehicle_contacts_reset },
-    // Slice 6b: the unit update's control, state and powered seats (its
-    // first, second and fourth calls) and the control refresh the seats
-    // call (`unit_state`).
+    // Slice 6b: the unit update's control and state calls (`unit_state`),
+    // kept as the differential's reference for the typed update.
     Body { point: &points::UNIT_UPDATE_CONTROL, sites: &unit_state::control::CONTROL_SITES, run: unit_state::control::control },
     Body { point: &points::UNIT_UPDATE_STATE, sites: &unit_state::state::STATE_SITES, run: unit_state::state::state },
-    Body { point: &points::UNIT_POWERED_SEATS, sites: &unit_state::seats::SEATS_SITES, run: unit_state::seats::seats },
-    Body { point: &points::UNIT_CONTROL_REFRESH, sites: &unit_state::seats::REFRESH_SITES, run: unit_state::seats::refresh },
-    // Slice 6c: the rest of the unit update (`c6b30`'s children after the
-    // state and movement: the timers, the dialogue update, the team with
-    // its seat iterator, active camouflage and the integrated light) and
-    // the unit animation state `111650`.
-    Body { point: &points::UNIT_TIMERS, sites: &unit_rest::TIMERS_SITES, run: unit_rest::timers },
-    Body { point: &points::UNIT_DIALOGUE_UPDATE, sites: &unit_rest::DIALOGUE_SITES, run: unit_rest::dialogue },
-    Body { point: &points::UNIT_TEAM_UPDATE, sites: &unit_rest::TEAM_SITES, run: unit_rest::team },
+    // Slice 6c: the team's seat iterator (`d0620`, `d0690`, which other
+    // callers use) and the unit animation state `111650`.
     Body { point: &points::UNIT_SEATS_BEGIN, sites: &[], run: unit_rest::seats_begin },
     Body { point: &points::UNIT_SEATS_NEXT, sites: &[], run: unit_rest::seats_next },
-    Body { point: &points::UNIT_CAMO_UPDATE, sites: &unit_rest::CAMO_SITES, run: unit_rest::camo },
-    Body { point: &points::UNIT_LIGHT_UPDATE, sites: &unit_rest::LIGHT_SITES, run: unit_rest::light },
     Body { point: &points::UNIT_ANIMATION_STATE, sites: &unit_anim::ANIM_SITES, run: unit_anim::anim },
     // Slice 7a: the biped update (the `bipd` descriptor's slot `+40`) and
     // the part of its tree that is ported (`biped`).
@@ -587,7 +575,6 @@ pub const GUEST_CALL_LISTS: &[(&str, &[u32])] = &[
     ("engine::sim_objects::weapon::triggers", weapon::triggers::GUEST_CALLS),
     ("engine::sim_objects::vehicle", vehicle::GUEST_CALLS),
     ("engine::sim_objects::unit_state::control", unit_state::control::GUEST_CALLS),
-    ("engine::sim_objects::unit_state::seats", unit_state::seats::GUEST_CALLS),
     ("engine::sim_objects::unit_state::state", unit_state::state::GUEST_CALLS),
     ("engine::sim_objects::unit_anim", unit_anim::GUEST_CALLS),
     ("engine::sim_objects::unit_rest", unit_rest::GUEST_CALLS),

@@ -1,0 +1,742 @@
+//! The typed unit bodies against the lifted originals, body by body: the
+//! lifted function runs over a synthetic object pool on the owner's image
+//! (every callee that is not part of the body is a callout), and the typed
+//! system runs as an async entry over the same pool. Both must leave the
+//! same objects and the same callout log: the target and the inputs the
+//! callee reads (the registers and stack words it takes, the memory they
+//! point at, never an address in either side's own frame), answered by one
+//! seeded stub. The stub that writes (`d0080`) writes the same bytes on
+//! both sides.
+//!
+//! Needs the user's XBE (`lifted::image`); skipped without it.
+
+use super::*;
+use guest_layout::entry::{self, Regs, Step};
+use guest_layout::points;
+use ir::interp::{Cpu, Flow, MemFault};
+use lifted::image::Image;
+use runtime::exec::HARNESS_EXIT;
+use runtime::guest::{Guest, Permissions};
+use std::sync::{Arc, Mutex};
+
+const RAM: u32 = 8 << 20;
+const STACK: u32 = 0x007f_0000;
+const STEPS: u64 = 4_000_000;
+
+const ARRAY: u32 = 0x0060_0000;
+const BITMAP: u32 = 0x0060_0800;
+const DATA: u32 = 0x0060_1000;
+const BODIES: u32 = 0x0061_0000;
+const BODY: u32 = 0x400;
+const TAGS_AT: u32 = 0x0062_0000;
+const DEFS: u32 = 0x0062_1000;
+const DEF: u32 = 0x400;
+const TIME: u32 = 0x0062_8000;
+const PLAYER_GLOBALS_AT: u32 = 0x0062_8100;
+const GLOBALS_AT: u32 = 0x0062_8200;
+const GLOBALS_BLOCK: u32 = 0x0062_8300;
+const SLOTS: u32 = 8;
+const NONE: u32 = u32::MAX;
+
+/// The unit, its two weapons, its driver and gunner, a vehicle with a node
+/// matrix, and a spare.
+const UNIT: u32 = 0;
+const WEAPON_A: u32 = 1;
+const WEAPON_B: u32 = 2;
+const DRIVER_SLOT: u32 = 3;
+const GUNNER_SLOT: u32 = 4;
+const VEHICLE: u32 = 5;
+
+fn handle(slot: u32) -> u32 {
+    ((0xe200 + slot) << 16) | slot
+}
+
+fn body_at(slot: u32) -> u32 {
+    BODIES + slot * BODY
+}
+
+fn def_handle(index: u32) -> u32 {
+    ((0xe300 + index) << 16) | index
+}
+
+struct Rng(u64);
+impl Rng {
+    fn next(&mut self) -> u32 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        (self.0 >> 16) as u32
+    }
+    fn below(&mut self, n: u32) -> u32 {
+        self.next() % n
+    }
+    fn chance(&mut self, n: u32) -> bool {
+        self.below(n) == 0
+    }
+    /// A float from a few sizes, including zero and negatives.
+    fn float(&mut self) -> u32 {
+        [0.0f32, 0.25, 0.5, 1.0, 2.5, -1.5, 30.0, 1.0e-4][self.below(8) as usize].to_bits()
+    }
+    fn pick(&mut self, set: &[u32]) -> u32 {
+        set[self.below(set.len() as u32) as usize]
+    }
+}
+
+struct OnGuest<'a>(&'a mut Guest);
+
+impl ir::interp::Memory for OnGuest<'_> {
+    fn read(&mut self, addr: u32, buf: &mut [u8]) -> Result<(), MemFault> {
+        self.0.read_bytes(addr, buf, 1).map_err(|f| MemFault { addr: f.addr, write: false })
+    }
+    fn write(&mut self, addr: u32, data: &[u8]) -> Result<(), MemFault> {
+        self.0.write_bytes(addr, data, 1).map_err(|f| MemFault { addr: f.addr, write: true })
+    }
+}
+
+fn w32(g: &mut Guest, at: u32, v: u32) {
+    g.set_u32(at, v).unwrap();
+}
+fn w16(g: &mut Guest, at: u32, v: u16) {
+    g.set_u16(at, v).unwrap();
+}
+fn w8(g: &mut Guest, at: u32, v: u8) {
+    g.set_u8(at, v).unwrap();
+}
+
+/// A unit's body: the fields the control and state updates read, from the
+/// values a case draws. Links are to the pool's other objects or none.
+fn unit_body(g: &mut Guest, r: &mut Rng, slot: u32, kind: u8, vehicle_parent: bool) {
+    let b = body_at(slot);
+    w32(g, b, def_handle(0));
+    w32(g, b + 0x0c, NONE);
+    w32(g, b + 0x10, NONE);
+    w32(g, b + 0x14, if vehicle_parent { handle(VEHICLE) } else { NONE });
+    w8(g, b + 0x18, r.below(3) as u8);
+    w8(g, b + 0x19, if r.chance(3) { 8 } else { 0 });
+    for k in 0..3 {
+        w32(g, b + 0x70 + 4 * k, r.float());
+    }
+    w8(g, b + 0xaa, kind);
+    w16(g, b + 0x10a, if r.chance(5) { 4 } else { 0 });
+    w32(g, b + 0x13c, if r.chance(2) { 0x1234 } else { NONE });
+    let mut flags = 0u32;
+    for bit in [1u32, 21, 22] {
+        if r.chance(4) {
+            flags |= 1 << bit;
+        }
+    }
+    w32(g, b + 0x134, flags);
+    let mut control = r.next();
+    if r.chance(3) {
+        control &= 0x0000_ffff;
+    }
+    w32(g, b + 0x148, control);
+    for off in [0x150u32, 0x15c, 0x180, 0x1b0] {
+        for k in 0..3 {
+            w32(g, b + off + 4 * k, r.float());
+        }
+    }
+    w32(g, b + 0x1c0, r.float());
+    w32(g, b + 0x1c4, r.float());
+    w32(g, b + 0x1ec, r.pick(&[0, 0, 1, 2, 3, 30, 60, u32::MAX]));
+    w32(g, b + 0x1f0, [0u32, 1, 0x1_0000, 0x1_0004][r.below(4) as usize]);
+    w8(g, b + 0x1f5, r.pick(&[0, 1, 2, 0xff]) as u8);
+    w8(g, b + 0x1fa, r.pick(&[0, 1, 2]) as u8);
+    w8(g, b + 0x1fb, r.pick(&[0, 1, 2]) as u8);
+    // The held slots and the slots the last update saw.
+    let held = |r: &mut Rng| r.pick(&[0xff, 0, 1, 2, 3]) as u8;
+    for k in 0..2 {
+        let (now, last) = (held(r), held(r));
+        w8(g, b + 0x212 + k, now);
+        w8(g, b + 0x216 + k, if r.chance(2) { now } else { last });
+    }
+    for k in 0..4 {
+        w32(g, b + 0x218 + 4 * k, r.pick(&[NONE, handle(WEAPON_A), handle(WEAPON_B), handle(WEAPON_A)]));
+    }
+    w8(g, b + 0x23c, r.pick(&[0xff, 0, 1]) as u8);
+    w8(g, b + 0x23d, r.pick(&[0xff, 0, 1]) as u8);
+    w8(g, b + 0x240, r.pick(&[0xff, 0, 1, 2]) as u8);
+    w8(g, b + 0x241, r.pick(&[0xff, 0, 1, 2]) as u8);
+    w32(g, b + 0x248, if slot == UNIT && r.chance(2) { handle(DRIVER_SLOT) } else { NONE });
+    w32(g, b + 0x24c, if slot == UNIT && r.chance(2) { handle(GUNNER_SLOT) } else { NONE });
+    w32(g, b + 0x334, r.float());
+    w32(g, b + 0x338, r.float());
+    // The record word: out of play bits sometimes.
+    w16(g, b + 0x346, 0x2b0);
+    w32(g, b + 0x2b4, r.pick(&[0, 0x0400_0000, 0x0800_0000, 0x0040_0000, 0x100, 0x4_0000]));
+}
+
+/// The unit's movement inputs, from a stream of their own so the other
+/// bodies' cases are what they were: the aim and look it moves from, the
+/// rate byte, the limits record (its offset word, flag byte and four
+/// floats each for the aim and the look), and the definition's five rates.
+fn movement_fields(g: &mut Guest, seed: u64) {
+    let mut r = Rng(seed.wrapping_mul(0xd1b5_4a32_d192_ed03) | 1);
+    let b = body_at(UNIT);
+    for off in [0x168u32, 0x18c] {
+        for k in 0..3 {
+            w32(g, b + off + 4 * k, r.float());
+        }
+    }
+    w8(g, b + 0x1bc, r.below(2) as u8);
+    w16(g, b + 0x33e, 0x2c0);
+    // Bits 5 and 6 arm the aim's and the look's clamp and update.
+    w8(g, b + 0x2c0, (r.below(4) << 5) as u8);
+    for k in 0..8 {
+        w32(g, b + 0x2c4 + 4 * k, [-1.5f32, -0.5, 0.0, 0.5, 1.5, 3.0, -3.0, 1.0][r.below(8) as usize].to_bits());
+    }
+    let rates = [0.0f32, 0.0, 0.5, 1.0, 2.0, 4.0];
+    for off in [0x144u32, 0x148, 0x14c, 0x150, 0x154] {
+        w32(g, DEFS + off, rates[r.below(6) as usize].to_bits());
+    }
+}
+
+/// The image a case runs on: the owner's RAM with the pool, the tags and
+/// the globals the two updates read written over it.
+fn pool_image(ram: &ir::interp::FlatMemory, seed: u64) -> Guest {
+    let mut r = Rng(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1);
+    let mut g = Guest::new();
+    g.map_zeroed(0, RAM, Permissions::RW).unwrap();
+    g.write_bytes(0, &ram.bytes, 1).unwrap();
+    // Zero the pool's pages: the image's own bytes are not ours.
+    for (at, len) in [(ARRAY, 0x1_0000u32), (BODIES, 0x1_0000), (TAGS_AT, 0x9000)] {
+        g.write_bytes(at, &vec![0u8; len as usize], 1).unwrap();
+    }
+    w32(&mut g, guest_layout::global::OBJECTS.base, ARRAY);
+    w32(&mut g, points::TAG_ENTRIES.base, TAGS_AT);
+    w32(&mut g, points::GAME_TIME.base, TIME);
+    w32(&mut g, points::PLAYER_GLOBALS.base, PLAYER_GLOBALS_AT);
+    w32(&mut g, points::GLOBALS_TAG.base, GLOBALS_AT);
+    w16(&mut g, TIME + 2, 30);
+    w32(&mut g, TIME + 4, (1.0f32 / 30.0).to_bits());
+    w32(&mut g, TIME + 8, 100 + r.below(400));
+    w8(&mut g, PLAYER_GLOBALS_AT + 6, r.below(2) as u8);
+    w32(&mut g, GLOBALS_AT + 0x134, GLOBALS_BLOCK);
+    w32(&mut g, GLOBALS_BLOCK + 0xb8, r.pick(&[0, 1, 3, 5]));
+    w32(&mut g, GLOBALS_BLOCK + 0xc8, r.pick(&[NONE, 0x11, 0x12]));
+    w32(&mut g, GLOBALS_BLOCK + 0xd0, r.pick(&[NONE, 0x21, 0x22]));
+    // Three definitions: the unit's, a weapon's, and a second weapon's.
+    for d in 0..3u32 {
+        let def = DEFS + d * DEF;
+        w32(&mut g, TAGS_AT + 16 * d + 8, def);
+        let mut flags = 0u32;
+        for bit in [10u32, 11, 28] {
+            if r.chance(5) {
+                flags |= 1 << bit;
+            }
+        }
+        w32(&mut g, def + 0xbc, flags);
+        for off in [0x1d4u32, 0x1d8, 0x1dc, 0x1e0] {
+            w32(&mut g, def + off, [0.25f32, 0.5, 1.0, 2.0][r.below(4) as usize].to_bits());
+        }
+        w16(&mut g, def + 0x1fe, r.pick(&[0, 1, 2, 4, 0xfffe]) as u16);
+        w32(&mut g, def + 0x270, r.pick(&[NONE, 0x31, 0x32]));
+        w32(&mut g, def + 0x278, r.pick(&[NONE, 0x41, 0x42]));
+    }
+    // The objects array.
+    w32(&mut g, ARRAY + 0x20, 16);
+    w32(&mut g, ARRAY + 0x24, 12);
+    w8(&mut g, ARRAY + 0x29, 1);
+    w32(&mut g, ARRAY + 0x2c, 0x6440_7440);
+    w32(&mut g, ARRAY + 0x34, SLOTS);
+    w32(&mut g, ARRAY + 0x38, SLOTS);
+    w32(&mut g, ARRAY + 0x3c, SLOTS);
+    w16(&mut g, ARRAY + 0x40, 0xe200 + SLOTS as u16);
+    w32(&mut g, ARRAY + 0x44, DATA);
+    w32(&mut g, ARRAY + 0x48, BITMAP);
+    w32(&mut g, BITMAP, (1 << SLOTS) - 1);
+    for s in 0..SLOTS {
+        let h = DATA + s * 12;
+        w16(&mut g, h, 0xe200 + s as u16);
+        w8(&mut g, h + 3, [0u8, 3, 3, 0, 0, 1, 0, 0][s as usize]);
+        w16(&mut g, h + 6, BODY as u16);
+        w32(&mut g, h + 8, body_at(s));
+    }
+    let vehicle_parent = r.chance(2);
+    unit_body(&mut g, &mut r, UNIT, [0, 1][r.below(2) as usize], vehicle_parent);
+    movement_fields(&mut g, seed);
+    unit_body(&mut g, &mut r, DRIVER_SLOT, 0, false);
+    unit_body(&mut g, &mut r, GUNNER_SLOT, 0, false);
+    // The weapons: their definition and links.
+    for (slot, d) in [(WEAPON_A, 1), (WEAPON_B, 2)] {
+        let b = body_at(slot);
+        w32(&mut g, b, def_handle(d));
+        for off in [0x0c, 0x10, 0x14] {
+            w32(&mut g, b + off, NONE);
+        }
+    }
+    // The vehicle: no links, one node matrix at `0x300 + node * 0x34`.
+    let v = body_at(VEHICLE);
+    for off in [0x0c, 0x10, 0x14] {
+        w32(&mut g, v + off, NONE);
+    }
+    w16(&mut g, v + 0x116, 0x100);
+    for k in 0..(3 * 0x34 / 4) {
+        w32(&mut g, v + 0x100 + 4 * k, r.float());
+    }
+    g
+}
+
+/// The call a callee is asked, normalised to what it reads.
+type Log = Vec<(u32, Vec<u32>)>;
+
+/// A callout's registers and its stack words, as the callee finds them.
+/// Six stack words cover the widest callee (`c7840` takes five).
+#[derive(Clone, Copy)]
+struct Raw {
+    eax: u32,
+    ecx: u32,
+    edx: u32,
+    ebx: u32,
+    esi: u32,
+    edi: u32,
+    a: [u32; 6],
+}
+
+/// The words at `at`, as the callee reads them: a vector, a frame.
+fn words(g: &Guest, at: u32, n: u32) -> Vec<u32> {
+    (0..n).map(|k| g.u32(at.wrapping_add(4 * k)).unwrap()).collect()
+}
+
+/// What a callout reads: the registers and stack words by target, and the
+/// memory the pointers it takes point at (never a pointer itself where it
+/// is into either side's own frame).
+fn inputs(g: &Guest, target: u32, r: &Raw) -> Vec<u32> {
+    let Raw { eax, ecx, edx, ebx, esi, edi, a } = *r;
+    let w = |at: u32, n: u32| words(g, at, n);
+    match target {
+        0xe68c0 => vec![ecx, a[0]],
+        0x113da0 | 0x113df0 | 0x1143d0 | 0xf42f0 | 0xcc380 | 0xd0d20 | 0x10f5f0 => vec![eax],
+        0x113d20 | 0x113d60 | 0x10f720 => vec![eax, a[0]],
+        0x110ab0 | 0xd1540 => vec![a[0]],
+        0xcbec0 => vec![eax, ecx & 0xffff, ebx],
+        0x189210 => [vec![eax, esi], w(edi, 4)].concat(),
+        0x100430 => vec![a[0], a[1] & 0xffff, a[2]],
+        0xe6fe0 => vec![eax, ecx],
+        0x100880 => vec![eax, ebx],
+        0xd0080 => vec![eax, esi],
+        0xc7070 => vec![ecx],
+        // The movement's callouts. The unit is the handle; every pointer
+        // is read through.
+        0xc4970 => vec![ecx],
+        0xbba20 => vec![eax],
+        0xb9fc0 => vec![eax],
+        0x1420f0 => [w(eax, 3), w(ecx, 3), w(esi, 3)].concat(),
+        0x11d000 => w(ecx, 3),
+        0x11f0d0 => [w(esi, 3), w(edi, 3), w(ebx, 3), vec![a[0], a[1], a[2]]].concat(),
+        0x11ce20 => [w(ecx, 3), w(edx, 3)].concat(),
+        0x1201a0 => [w(eax, 3), w(ecx, 3)].concat(),
+        t => panic!("the stub does not know callee {t:#x}"),
+    }
+}
+
+/// The bytes the callee pops.
+fn pop(target: u32) -> u32 {
+    match target {
+        0xe68c0 | 0x113d20 | 0x113d60 | 0x110ab0 | 0xd1540 | 0x10f720 => 4,
+        0x100430 | 0x11f0d0 => 12,
+        _ => 0,
+    }
+}
+
+/// What a callout answers: `eax`, and `xmm0` when the callee returns a
+/// float there.
+#[derive(Clone, Copy, Default)]
+struct Ans {
+    eax: u32,
+    xmm0: Option<u32>,
+}
+
+/// Writes the floats a callee leaves through a pointer: `n` of them from
+/// the answer's bits `v`, a few sizes each, including zero and negatives.
+fn put_floats(g: &mut Guest, at: u32, v: u64, n: u32) {
+    const SET: [f32; 8] = [0.0, 1.0, -1.0, 0.5, -0.5, 0.25, 2.5, 0.707_106_8];
+    for k in 0..n {
+        let bits = v.rotate_left(5 * k).wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 61;
+        w32(g, at.wrapping_add(4 * k), SET[bits as usize].to_bits());
+    }
+}
+
+/// Answer one callout: `eax`, and the bytes it writes. The same on both
+/// sides: a function of the target, its inputs and the call's index.
+fn answer(g: &mut Guest, ram: &ir::interp::FlatMemory, seed: u64, n: usize, target: u32, i: &[u32], raw: &Raw) -> Ans {
+    let mut h = (seed ^ u64::from(target)).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+    for w in i {
+        h = (h ^ u64::from(*w)).wrapping_mul(0x0100_0000_01b3).rotate_left(7);
+    }
+    h = (h ^ n as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+    let v = (h >> 24) as u32;
+    let wide = h.wrapping_mul(0x2545_f491_4f6c_dd1d);
+    let eax = match target {
+        0xb9fc0 => {
+            put_floats(g, raw.esi, wide, 3);
+            put_floats(g, raw.edi, wide.rotate_left(17), 3);
+            0
+        }
+        0x1420f0 => {
+            put_floats(g, raw.edx, wide, 13);
+            0
+        }
+        0x11d000 => {
+            put_floats(g, raw.eax, wide, 3);
+            0
+        }
+        0x11f0d0 => {
+            put_floats(g, raw.esi, wide, 3);
+            put_floats(g, raw.ebx, wide.rotate_left(17), 3);
+            0
+        }
+        0x1201a0 => {
+            put_floats(g, raw.eax, wide, 3);
+            raw.eax
+        }
+        0x11ce20 => 0,
+        0xc4970 | 0xbba20 => v & 1,
+        0xd0080 => {
+            for k in 0..3 {
+                w32(g, i[1] + 4 * k, [0.0f32, 0.5, 1.0, -1.0][((v >> (2 * k)) & 3) as usize].to_bits());
+            }
+            0
+        }
+        // The linked unit's name: the image's own immediates or another.
+        0x10f5f0 => {
+            let imm = |at: u32| u32::from_le_bytes(ram.bytes[at as usize..at as usize + 4].try_into().unwrap());
+            [imm(0xc4cf5), imm(0xc4cfd), imm(0xc4dfd), imm(0xc4e05), 0x55][(v % 5) as usize]
+        }
+        0x10f720 => v % 4,
+        0xcbec0 => [0xffff, 0, 1][(v % 3) as usize],
+        0x113da0 | 0x113df0 | 0x1143d0 | 0xf42f0 | 0xcc380 | 0xc7070 | 0x110ab0 | 0xe6fe0 | 0x100880 => v & 1,
+        _ => 0,
+    };
+    // The angle: a float in `xmm0`.
+    let xmm0 = (target == 0x11ce20).then(|| [0.0f32, 0.25, 0.5, 1.0, 2.5, 0.001, 3.0, 1.0e-4][(v >> 3 & 7) as usize].to_bits());
+    Ans { eax, xmm0 }
+}
+
+/// The lifted function from `root` over `g`, its callouts logged and
+/// answered.
+fn run_lifted(image: &Image, g: &mut Guest, root: u32, unit: u32, seed: u64, inline: &[u32]) -> (Log, u32) {
+    let mut code = image.original();
+    code.prime(root);
+    for &p in inline {
+        code.prime(p);
+    }
+    let mut cpu = Cpu {
+        gpr: [0x1234_5678, 0x9876_5432, 0xfe3420, 0x7b1c, STACK, 0xaabbcc, 0x5151, 0xe37],
+        eip: root,
+        eflags: 0xa93,
+        ..Default::default()
+    };
+    // The game thread's x87 control word: 53-bit precision.
+    cpu.x87.control = 0x027f;
+    w32(g, STACK, HARNESS_EXIT);
+    w32(g, STACK + 4, unit);
+    let mut log = Log::new();
+    for _ in 0..STEPS {
+        if cpu.eip == HARNESS_EXIT {
+            assert_eq!(cpu.gpr[4], STACK + 8, "the root pops its argument");
+            return (log, cpu.gpr[0]);
+        }
+        let flow = lifted::code::step(&mut code, &mut cpu, &mut OnGuest(g))
+            .unwrap_or_else(|e| panic!("root {root:#x} seed {seed}: {e}"));
+        let Flow::Call { target, .. } = flow else { continue };
+        if target == root || inline.contains(&target) {
+            continue;
+        }
+        let sp = cpu.gpr[4];
+        let a = [0, 4, 8, 12, 16, 20].map(|k| g.u32(sp + 4 + k).unwrap());
+        let [eax, ecx, edx, ebx, _, _, esi, edi] = cpu.gpr;
+        let raw = Raw { eax, ecx, edx, ebx, esi, edi, a };
+        let i = inputs(g, target, &raw);
+        let ans = answer(g, &image.ram, seed, log.len(), target, &i, &raw);
+        log.push((target, i));
+        let ret = g.u32(sp).unwrap();
+        if let Some(x) = ans.xmm0 {
+            cpu.xmm[0] = u128::from(x);
+        }
+        cpu.gpr[0] = ans.eax;
+        cpu.gpr[1] = 0x1357;
+        cpu.gpr[2] = 0x2468;
+        cpu.gpr[4] = sp + 4 + pop(target);
+        cpu.eip = ret;
+    }
+    panic!("root {root:#x} seed {seed}: no end in {STEPS} steps");
+}
+
+/// The typed entry over `g`.
+fn run_typed<F>(image: &Image, g: Guest, entry: F, unit: u32, seed: u64) -> (Log, u32, Guest)
+where
+    F: FnOnce(entry::Cx) -> entry::EntryFuture,
+{
+    let mem = Arc::new(Mutex::new(g));
+    {
+        let mut m = mem.lock().unwrap();
+        w32(&mut m, STACK, 0xdead);
+        w32(&mut m, STACK + 4, unit);
+    }
+    let regs = Regs { esp: STACK, ..Default::default() };
+    let cx = entry::Cx::new(Arc::clone(&mem), regs);
+    let mut fut = entry(cx.clone());
+    let mut log = Log::new();
+    let did;
+    loop {
+        assert!(log.len() < 4000, "seed {seed}: the typed side never ends");
+        match entry::poll(&mut fut, &cx) {
+            Step::Done(r) => {
+                did = r.unwrap().eax;
+                break;
+            }
+            Step::Call(c) => {
+                let mut g = mem.lock().unwrap();
+                let a = [0, 1, 2, 3, 4, 5].map(|k| c.args.get(k).copied().unwrap_or(0));
+                let raw = Raw {
+                    eax: c.eax.unwrap_or(0),
+                    ecx: c.ecx.unwrap_or(0),
+                    edx: c.edx.unwrap_or(0),
+                    ebx: c.ebx.unwrap_or(0),
+                    esi: c.esi.unwrap_or(0),
+                    edi: c.edi.unwrap_or(0),
+                    a,
+                };
+                let i = inputs(&g, c.target, &raw);
+                let ans = answer(&mut g, &image.ram, seed, log.len(), c.target, &i, &raw);
+                log.push((c.target, i));
+                drop(g);
+                let xmm0 = ans.xmm0.map_or(regs.xmm0, u128::from);
+                entry::resume(&cx, Regs { eax: ans.eax, xmm0, ..regs });
+            }
+        }
+    }
+    drop(fut);
+    drop(cx);
+    (log, did, Arc::try_unwrap(mem).ok().unwrap().into_inner().unwrap())
+}
+
+/// The objects as bytes: the array, its bitmap and every body.
+fn objects(g: &Guest) -> Vec<u8> {
+    let mut v = vec![0u8; (BODIES + SLOTS * BODY - ARRAY) as usize];
+    g.read_bytes(ARRAY, &mut v, 1).unwrap();
+    v
+}
+
+async fn control_entry(cx: Cx) -> EntryResult {
+    let unit = Datum(cx.arg(0)?);
+    let mut host = UnitCalls::new(cx, unit);
+    let did = unit_update::control(&mut host, unit).await;
+    host.flush();
+    Ok(Ret::new(u32::from(did), 4))
+}
+
+async fn state_entry(cx: Cx) -> EntryResult {
+    let unit = Datum(cx.arg(0)?);
+    let mut host = UnitCalls::new(cx, unit);
+    let did = unit_update::state(&mut host, unit).await;
+    host.flush();
+    Ok(Ret::new(u32::from(did), 4))
+}
+
+async fn movement_entry(cx: Cx) -> EntryResult {
+    let unit = Datum(cx.arg(0)?);
+    let mut host = UnitCalls::new(cx, unit);
+    let did = unit_update::movement(&mut host, unit).await;
+    host.flush();
+    Ok(Ret::new(u32::from(did), 4))
+}
+
+/// Run `cases` seeds of one body: lifted against typed.
+fn body<F>(root: &points::Point, inline: &[u32], cases: u64, entry: impl Fn(Cx) -> F)
+where
+    F: std::future::Future<Output = EntryResult> + 'static,
+{
+    let Some(image) = Image::get() else { return };
+    let mut ram = image.ram.clone();
+    ram.bytes.truncate(RAM as usize);
+    let mut callouts = 0;
+    for seed in 1..=cases {
+        let unit = handle(UNIT);
+        let mut lifted_g = pool_image(&ram, seed);
+        let typed_g = pool_image(&ram, seed);
+        let (lifted_log, lifted_eax) = run_lifted(image, &mut lifted_g, root.base, unit, seed, inline);
+        let (typed_log, typed_eax, typed_g) =
+            run_typed(image, typed_g, |cx| Box::pin(entry(cx)), unit, seed);
+        assert_eq!(lifted_log, typed_log, "{} seed {seed}: the callouts", root.name);
+        assert_eq!(lifted_eax as u8, typed_eax as u8, "{} seed {seed}: the answer", root.name);
+        assert!(objects(&lifted_g) == objects(&typed_g), "{} seed {seed}: the objects differ", root.name);
+        callouts += lifted_log.len();
+    }
+    assert!(callouts as u64 > cases, "{}: the cases reach the callouts ({callouts})", root.name);
+}
+
+#[test]
+fn the_typed_state_update_matches_c58f0() {
+    // `c85c0` (the idle test) is typed inside the update and lifted in the
+    // original: it runs inline there, its callouts the same.
+    body(&points::UNIT_UPDATE_STATE, &[points::UNIT_IDLE_TEST.base], 400, |cx| state_entry(cx));
+}
+
+#[test]
+fn the_typed_control_update_matches_c49b0() {
+    body(&points::UNIT_UPDATE_CONTROL, &[], 400, |cx| control_entry(cx));
+}
+
+/// `_ftol2`, the x87 step the movement's bytes end in: typed in `fx`.
+const FTOL2: u32 = 0x322b0c;
+
+#[test]
+fn the_typed_movement_matches_c60c0() {
+    // The clamp `cba50` is typed inside the movement and lifted in the
+    // original: it runs inline there, with the normalise `30bf0` and
+    // `_ftol2` the typed side computes itself. The aim update `c7840` is
+    // typed in the movement and lifted in the original, with its callees
+    // and the CRT's `acos`.
+    let mut inline = vec![points::UNIT_CLAMP_DIRECTION.base, 0x30bf0, FTOL2, points::UNIT_AIM_UPDATE.base];
+    inline.extend(AIM_CALLEES);
+    body(&points::UNIT_MOVEMENT, &inline, 400, |cx| movement_entry(cx));
+}
+
+/// What the lifted aim update runs inline: its three callees (`c7300`
+/// calls itself), the normalise, and the CRT's `acos` with its helpers.
+const AIM_CALLEES: [u32; 8] = [0xc7300, 0xc75d0, 0xc7750, 0x30bf0, 0x322bd8, 0x322bf5, 0x32800c, 0x32802f];
+
+/// The aim update's inputs: a block in the pool's free page.
+const AIM_AT: u32 = 0x0060_4000;
+const AIM_DESIRED: u32 = AIM_AT;
+const AIM_CURRENT: u32 = AIM_AT + 0x10;
+const AIM_FRAME: u32 = AIM_AT + 0x20;
+const AIM_VELOCITY: u32 = AIM_AT + 0x60;
+const AIM_LIMITS: u32 = AIM_AT + 0x70;
+const AIM_TICK: f32 = 1.0 / 30.0;
+
+/// Fills the block from `seed`: two directions, a frame, a velocity and
+/// limits (a span that wraps, one that does not, a pinched one), and the
+/// two rates (returned).
+fn fill_aim(g: &mut Guest, seed: u64) -> (f32, f32) {
+    let mut r = Rng(seed.wrapping_mul(0xa24b_aed4_963e_e407) | 1);
+    let unit = |r: &mut Rng| [0.0f32, 1.0, -1.0, 0.5, -0.5, 0.707_106_8, 0.25, -0.25][r.below(8) as usize].to_bits();
+    for k in 0..3 {
+        w32(g, AIM_DESIRED + 4 * k, unit(&mut r));
+        w32(g, AIM_CURRENT + 4 * k, unit(&mut r));
+        w32(g, AIM_VELOCITY + 4 * k, if r.chance(3) { 0 } else { unit(&mut r) });
+    }
+    for k in 0..13 {
+        w32(g, AIM_FRAME + 4 * k, unit(&mut r));
+    }
+    let spans = [(-4.0f32, 4.0f32), (-1.5, 1.5), (-0.5, 1.0), (-3.0, 3.0), (0.25, 0.25), (-3.5, 3.5)];
+    let (y0, y1) = spans[r.below(6) as usize];
+    let (p0, p1) = spans[r.below(6) as usize];
+    for (k, v) in [y0, y1, p0, p1].iter().enumerate() {
+        w32(g, AIM_LIMITS + 4 * k as u32, v.to_bits());
+    }
+    let rates = [0.25f32, 0.5, 1.0, 2.0, 4.0, 8.0];
+    (rates[r.below(6) as usize], rates[r.below(6) as usize])
+}
+
+/// The lifted `c7840` over `g`: the registers and five stack words the
+/// movement gives it, every callee inline.
+fn run_lifted_aim(image: &Image, g: &mut Guest, rates: (f32, f32)) {
+    let root = points::UNIT_AIM_UPDATE.base;
+    let mut code = image.original();
+    code.prime(root);
+    for p in AIM_CALLEES {
+        code.prime(p);
+    }
+    let mut cpu = Cpu {
+        gpr: [AIM_DESIRED, 0x1111, 0x2222, 0x3333, STACK, 0x4444, AIM_FRAME, AIM_CURRENT],
+        eip: root,
+        eflags: 0xa93,
+        ..Default::default()
+    };
+    cpu.x87.control = 0x027f;
+    w32(g, STACK, HARNESS_EXIT);
+    for (k, v) in
+        [AIM_TICK.to_bits(), AIM_VELOCITY, AIM_LIMITS, rates.0.to_bits(), rates.1.to_bits()].iter().enumerate()
+    {
+        w32(g, STACK + 4 + 4 * k as u32, *v);
+    }
+    for _ in 0..STEPS {
+        if cpu.eip == HARNESS_EXIT {
+            assert_eq!(cpu.gpr[4], STACK + 24, "c7840 pops its five arguments");
+            return;
+        }
+        let flow = lifted::code::step(&mut code, &mut cpu, &mut OnGuest(g))
+            .unwrap_or_else(|e| panic!("c7840: {e}"));
+        if let Flow::Call { target, .. } = flow {
+            assert!(
+                target == root || AIM_CALLEES.contains(&target),
+                "c7840 calls {target:#x}, which the differential does not run inline"
+            );
+        }
+    }
+    panic!("c7840: no end in {STEPS} steps");
+}
+
+#[test]
+fn the_typed_aim_update_matches_c7840() {
+    let Some(image) = Image::get() else { return };
+    let mut ram = image.ram.clone();
+    ram.bytes.truncate(RAM as usize);
+    let constants = |g: &Guest| {
+        let f = |at: u32| f32::from_bits(g.u32(at).unwrap());
+        unit_update::AimConstants {
+            tau: f(0x43f17c),
+            wrap_span: f(0x45ddfc),
+            one: f(0x45dbc0),
+            neg_one: f(0x45dbcc),
+            small: f(0x45dbdc),
+            hi: f(0x45dddc),
+            lo: f(0x45df50),
+            half: f(0x45dbbc),
+            two: f(0x45dc0c),
+            c10: f(0x45dc10),
+            tiny: f(0x45dc70),
+        }
+    };
+    let (mut arrived, mut moving) = (0, 0);
+    for seed in 1..=600u64 {
+        let mut lifted_g = pool_image(&ram, seed);
+        let rates = fill_aim(&mut lifted_g, seed);
+        let mut typed_g = pool_image(&ram, seed);
+        fill_aim(&mut typed_g, seed);
+        run_lifted_aim(image, &mut lifted_g, rates);
+
+        let floats = |g: &Guest, at: u32, n: u32| -> Vec<f32> {
+            words(g, at, n).into_iter().map(f32::from_bits).collect()
+        };
+        let v3 = |g: &Guest, at: u32| -> [f32; 3] { floats(g, at, 3).try_into().unwrap() };
+        let input = unit_update::aim::AimIn {
+            desired: v3(&typed_g, AIM_DESIRED),
+            current: v3(&typed_g, AIM_CURRENT),
+            velocity: v3(&typed_g, AIM_VELOCITY),
+            frame: floats(&typed_g, AIM_FRAME, 13).try_into().unwrap(),
+            limits: floats(&typed_g, AIM_LIMITS, 4).try_into().unwrap(),
+            tick: AIM_TICK,
+            rate_a: rates.0,
+            rate_b: rates.1,
+            zero: v3(&typed_g, g_ptr(&typed_g)),
+        };
+        let out = unit_update::aim::aim_update(&constants(&typed_g), &input);
+        let bits = |v: [f32; 3]| v.map(f32::to_bits);
+        assert_eq!(
+            bits(out.aim).to_vec(),
+            words(&lifted_g, AIM_CURRENT, 3),
+            "c7840 seed {seed}: the aim"
+        );
+        assert_eq!(
+            bits(out.velocity).to_vec(),
+            words(&lifted_g, AIM_VELOCITY, 3),
+            "c7840 seed {seed}: the velocity"
+        );
+        if out.velocity == input.zero {
+            arrived += 1;
+        } else {
+            moving += 1;
+        }
+    }
+    assert!(arrived > 0 && moving > 0, "c7840: the cases reach both ends (arrived {arrived}, moving {moving})");
+}
+
+/// The constant vector `[0x4687a4]` points at: where the aim update leaves
+/// the velocity on arrival.
+fn g_ptr(g: &Guest) -> u32 {
+    g.u32(0x4687a4).unwrap()
+}

@@ -107,24 +107,16 @@ pub const POINTS: &[&Point] = &[
 /// shared points, guarded, so the dispatchers' calls go through its
 /// chain.
 pub const TYPES: &[&Point] = &[
-    // The unit level: `c6b30`, its nine children and theirs, and the
-    // animation state `111650` the biped tree calls.
-    &points::UNIT_UPDATE,
+    // The unit level: `c6b30`'s children and theirs (the shell `c6b30` is
+    // the typed entry `sim_bridge::sim_units`, a guest call from here), and
+    // the animation state `111650` the biped tree calls.
     &points::UNIT_UPDATE_CONTROL,
     &points::UNIT_UPDATE_STATE,
     &points::UNIT_IDLE_TEST,
-    &points::UNIT_MOVEMENT,
     &points::UNIT_CLAMP_DIRECTION,
     &points::UNIT_AIM_UPDATE,
-    &points::UNIT_POWERED_SEATS,
-    &points::UNIT_CONTROL_REFRESH,
-    &points::UNIT_TIMERS,
-    &points::UNIT_DIALOGUE_UPDATE,
-    &points::UNIT_TEAM_UPDATE,
     &points::UNIT_SEATS_BEGIN,
     &points::UNIT_SEATS_NEXT,
-    &points::UNIT_CAMO_UPDATE,
-    &points::UNIT_LIGHT_UPDATE,
     &points::UNIT_ANIMATION_STATE,
     // The biped and the weapon.
     &points::BIPED_UPDATE,
@@ -230,10 +222,8 @@ pub static TABLE: LazyLock<Table> = LazyLock::new(|| {
 });
 
 /// [`TABLE`] without the aim update `c7840`: the animation subsystem
-/// implements that point, so the movement
-/// `c60c0` calls it as a callout and its hook answers
-/// (`sim_bridge::sim_objects`, as for the full table). The counters stay
-/// [`TABLE`]'s.
+/// implements that point (`sim_bridge::sim_objects`, as for the full
+/// table). The counters stay [`TABLE`]'s.
 pub static WITHOUT_AIM: LazyLock<Table> = LazyLock::new(|| {
     Table::new(TABLE.bodies().iter().copied().filter(|b| b.point.base != points::UNIT_AIM_UPDATE.base))
         .expect("BODIES is consistent")
