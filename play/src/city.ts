@@ -361,6 +361,7 @@ export function startCity(canvas: HTMLCanvasElement, events: CityEvents = {}): C
   // Both then follow the same 96-second reel.
   const period = 96, wideEnd = 29, closeEnd = 55;
   let menuOpen = false, reelStart = 0;
+  let menuCut: number | undefined;
   const phase = (t: number) => ((t - reelStart) % period + period) % period;
   const aim = (cam: THREE.PerspectiveCamera, t: number, bank: boolean): string => {
     const shot = phase(t);
@@ -409,11 +410,17 @@ export function startCity(canvas: HTMLCanvasElement, events: CityEvents = {}): C
     t += dt * pace;
     if (covered && frames++ % 3) return;
 
+    if (menuCut !== undefined && t >= menuCut) {
+      reelStart = menuCut - (menuOpen ? wideEnd : 0);
+      menuCut = undefined;
+    }
     const at = aim(camera, t, true);
     if (fine && !calm) aim(scout, t + SCOUT * Math.max(pace, 0.2), false);
     const shot = phase(t);
     const edge = Math.min(shot, period - shot, Math.abs(shot - wideEnd), Math.abs(shot - closeEnd));
-    veilMaterial.opacity = calm || t < 1.4 ? 0 : 1 - THREE.MathUtils.smoothstep(edge, 0, 1.4);
+    const scheduledFade = t < 1.4 && reelStart === 0 ? 0 : 1 - THREE.MathUtils.smoothstep(edge, 0, 1.4);
+    const menuFade = menuCut === undefined ? 0 : 1 - THREE.MathUtils.smoothstep(menuCut - t, 0, 0.45);
+    veilMaterial.opacity = calm ? 0 : Math.max(scheduledFade, menuFade);
     veil.visible = veilMaterial.opacity > 0;
     carrier?.update(camera, shot >= wideEnd && shot < closeEnd);
     effects.update(t, carrier?.beamOrigin ?? null, carrier?.hasLiftMesh);
@@ -455,7 +462,8 @@ export function startCity(canvas: HTMLCanvasElement, events: CityEvents = {}): C
     menu(open) {
       if (open === menuOpen) return;
       menuOpen = open;
-      reelStart = t - (open ? wideEnd : 0);
+      if (calm) reelStart = t - (open ? wideEnd : 0);
+      else menuCut = t + 0.45;
     },
     cover(on) {
       covered = on;
