@@ -31,9 +31,9 @@ passes, listeners, merges) are lifted; the
 integrate phase's declined paths (pending work, listeners, splits, island
 deactivation), the manifold refresh `302eb0` (ported and compared, no
 arm), the add-point call's new slot and its cut `302a10` (ported and
-compared, no arm: they call the commit, whose listeners are Halo's), a
-constraint's first point (`30d2b0`) and the other agent/narrowphase
-leaves still run lifted, and
+compared, no arm: they call the commit, whose listeners are Halo's) and
+the other agent/narrowphase leaves still run lifted (a constraint's first
+point `30d2b0` is answered inside the commit arm), and
 slice 3's runs, lanes and worker solves are not built (each island reads
 the solver buffer bytes the island before it left, so a run's islands
 are not independent without a read check).
