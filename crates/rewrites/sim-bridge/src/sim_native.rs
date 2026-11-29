@@ -600,6 +600,7 @@ fn install_collision(b: &mut Builder) {
     crate::collision_locations::install(b);
     crate::collision_light_lists::install(b);
     crate::collision_geometry::install(b);
+    crate::collision_object_ports::install(b);
     crate::display_layout_ports::install(b);
 }
 

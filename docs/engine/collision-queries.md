@@ -74,6 +74,18 @@ is a named `unimplemented!`, not a quiet answer. The cases are in
 | `0x14a300` | `COLLISION_PLANE_FETCH` | `eax` out, `edx` plane index (bit 15 flips); stack: BSP; `ret 4` | `plane` |
 | `0x14a6d0` | `COLLISION_CONE_FLOOD` | `edx` cluster, `xmm5` scale; stack: point, direction, range, width, capacity, out, count; `ax`, `ret 0x1c` | `cone_flood` |
 | `0x14a8e0` | `COLLISION_MODEL_HIT` | stack: record, render model, hit; `al`, `ret 0xc`; calls `0x12de70`, `0x142700`, `0x1efb40`, `0x1efd80`, `0x23ac30`, `0x11e800` | `model_hit` |
+| `0x2116f0` | `OBJECT_COLLECT` | `edx` query; stack: filter, mode, test, out, capacity; `eax`, `ret 0x14`; calls `0xc8a40`, `0x211830`, `0xc8f60` | `object_collect` |
+| `0x2118c0` | `EFFECT_UPDATE` | no arguments; the x87 `fpatan`, `fsqrt`, `fcos`, `fsin` run through `x87::abi` | `effect_update` |
+| `0x211b70` | `EFFECT_OFFSET` | `ax` entry, `edi` out; stack: object, flags; `ret 8`; calls `0x211fd0` | `effect_offset` |
+| `0x212100` | `CURVE_POINT` | `eax`, `edx`, `ecx`, `esi` control points; stack: out, three floats; `ret 0x10` | `curve_point` |
+| `0x212c20` | `VARIANT_FIND` | stack: name, record, handle out; `al`, `ret 0xc`; calls the stack probe `0x320560`, `0x215900`, `0x215b50`, `0x320e4c`, `0x212bc0`, `0x1a0180`, `0x3207ed` | `variant_find` |
+| `0x212f40` | `VARIANT_DEFAULTS` | `esi` record, `edi` kind (28-arm jump table at `0x213308`); calls `0x19d220`, `0x3207ed`, `0xbfe20` | `variant_defaults` |
+
+`effect_update` takes its `fpatan`, `fsin`, `fcos` and `fsqrt` from the
+lifter's x87 crate, which does not claim them correctly rounded
+(`x87::TRANSCENDENTAL_IS_CORRECTLY_ROUNDED`); `sim_core::det::X87` has
+`sqrt` only. The object, effect and variant bodies sit in this address
+range but are not collision proper.
 
 `0x1691a0` is the placement test the instance trace runs in Rust
 (`instance::placement`); the port answers its guest entry. `0x168896`,

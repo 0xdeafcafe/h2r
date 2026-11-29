@@ -64,6 +64,8 @@ mod lists;
 mod sphere_contact;
 #[path = "sim_collision_differential/thunks.rs"]
 mod thunks;
+#[path = "sim_collision_differential/object_ports.rs"]
+mod object_ports;
 #[path = "sim_collision_differential/wrappers.rs"]
 mod wrappers;
 
