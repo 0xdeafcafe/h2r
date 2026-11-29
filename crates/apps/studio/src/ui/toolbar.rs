@@ -1,4 +1,8 @@
-//! Map viewport tools. The labels behind the glyphs are stable script targets.
+//! The viewport's tools (docs/editor/studio-redesign.md, "The shell"): icon
+//! buttons on one row, each with a one-line tooltip, in four groups:
+//! transform, snap, place and view. The row never wraps: the tools that do
+//! not fit are listed under its last button ([`fit`]). The ids behind the
+//! glyphs are stable script targets.
 
 use dear_imgui_rs::{SliderFlags, StyleColor, StyleVar, Ui};
 
@@ -10,77 +14,137 @@ use crate::theme::{self, icon};
 use crate::viewport::tools::PLACEABLE;
 use crate::viewport::{ANGLE_STEPS, GRID_STEPS, GizmoOp, ViewportView};
 
+/// One button of the row, in the row's order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Tool {
+    Move,
+    Rotate,
+    Scale,
+    Axes,
+    Snap,
+    Options,
+    Place,
+    Volume,
+    Delete,
+    Duplicate,
+    Show,
+    FrameMap,
+    FrameSelection,
+    Speed,
+    Camera,
+    Shading,
+    Ground,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Group {
+    Transform,
+    Snap,
+    Place,
+    View,
+}
+
+impl Tool {
+    const ALL: [Tool; 17] = [
+        Tool::Move,
+        Tool::Rotate,
+        Tool::Scale,
+        Tool::Axes,
+        Tool::Snap,
+        Tool::Options,
+        Tool::Place,
+        Tool::Volume,
+        Tool::Delete,
+        Tool::Duplicate,
+        Tool::Show,
+        Tool::FrameMap,
+        Tool::FrameSelection,
+        Tool::Speed,
+        Tool::Camera,
+        Tool::Shading,
+        Tool::Ground,
+    ];
+
+    /// How many of [`Self::ALL`], from its start, edit the level: the ones
+    /// the Game panel's picture has too.
+    const EDITING: usize = 11;
+
+    fn group(self) -> Group {
+        match self {
+            Tool::Move | Tool::Rotate | Tool::Scale | Tool::Axes => Group::Transform,
+            Tool::Snap | Tool::Options => Group::Snap,
+            Tool::Place | Tool::Volume | Tool::Delete | Tool::Duplicate => Group::Place,
+            Tool::Show
+            | Tool::FrameMap
+            | Tool::FrameSelection
+            | Tool::Speed
+            | Tool::Camera
+            | Tool::Shading
+            | Tool::Ground => Group::View,
+        }
+    }
+
+    /// The tool's name beside its button in the overflow list.
+    fn title(self) -> &'static str {
+        match self {
+            Tool::Move => "Move",
+            Tool::Rotate => "Rotate",
+            Tool::Scale => "Scale",
+            Tool::Axes => "Local axes",
+            Tool::Snap => "Snap",
+            Tool::Options => "Tool options",
+            Tool::Place => "Place",
+            Tool::Volume => "Trigger volume",
+            Tool::Delete => "Delete",
+            Tool::Duplicate => "Duplicate",
+            Tool::Show => "Show",
+            Tool::FrameMap => "Frame map",
+            Tool::FrameSelection => "Frame selection",
+            Tool::Speed => "Camera speed",
+            Tool::Camera => "Camera mode",
+            Tool::Shading => "Shading",
+            Tool::Ground => "Build AI ground",
+        }
+    }
+}
+
+/// How many of `tools`, from the first, a row `avail` points wide shows.
+/// When some do not fit, the count leaves room for the overflow button.
+fn fit(tools: &[Tool], avail: f32) -> usize {
+    let mut end = 0.0;
+    let mut ends = Vec::with_capacity(tools.len());
+    for (i, tool) in tools.iter().enumerate() {
+        if i > 0 {
+            end += gap_width(tools[i - 1].group() != tool.group());
+        }
+        end += theme::TOOL_BUTTON;
+        ends.push(end);
+    }
+    if ends.last().is_none_or(|&last| last <= avail) {
+        return tools.len();
+    }
+    let more = gap_width(true) + theme::TOOL_BUTTON;
+    ends.iter().take_while(|&&end| end + more <= avail).count()
+}
+
+fn gap_width(between_groups: bool) -> f32 {
+    if between_groups {
+        theme::TOOL_GROUP_GAP
+    } else {
+        theme::TOOL_GAP
+    }
+}
+
+/// The viewport's row: every tool, from the cursor to `right` (a screen x).
 pub(super) fn draw(
     ui: &Ui,
     app: &mut App,
     viewport: &mut ViewportView,
     actions: &mut Vec<Action>,
     hint: &mut Option<String>,
+    right: f32,
 ) {
-    let _padding = ui.push_style_var(StyleVar::FramePadding([6.0, 4.0]));
-    let right = ui.cursor_screen_pos()[0] + ui.content_region_avail()[0];
-    ui.dummy([0.0, 2.0]);
-    edit_tools(ui, app, viewport, actions, hint, right);
-    next_group(ui, right, 155.0);
-    ui.group(|| {
-        if button(ui, hint, icon::MAXIMIZE, "Frame map (Home)", false) {
-            actions.push(Action::FrameAll);
-        }
-        ui.same_line();
-        if button(ui, hint, icon::FOCUS, "Frame selection (F)", false) {
-            actions.push(Action::FocusSelected);
-        }
-        ui.same_line();
-        ui.set_next_item_width(76.0);
-        let mut speed = app.fly_speed();
-        if ui
-            .slider_config("##Fly speed", MIN_SPEED, MAX_SPEED)
-            .display_format(dear_imgui_rs::NumericFormat::new("%.1f u/s").expect("a valid float format"))
-            .flags(SliderFlags::LOGARITHMIC | SliderFlags::ALWAYS_CLAMP)
-            .build(&mut speed)
-        {
-            actions.push(Action::SetFlySpeed(speed));
-        }
-        describe(ui, hint, "Fly speed (wheel while flying)");
-    });
-
-    next_group(ui, right, 40.0);
-    let building = app.ground_state() == crate::app::ground::GroundState::Building;
-    if button(ui, hint, icon::FLAG, "Build AI ground", building) {
-        actions.push(Action::BuildGround);
-    }
-
-    next_group(ui, right, 124.0);
-    ui.set_next_item_width(124.0);
-    let mode = app.pairing.camera.mode;
-    if let Some(_combo) = ui.begin_combo("##Camera mode", mode.label()) {
-        for choice in CameraMode::ALL {
-            if ui
-                .selectable_config(choice.label())
-                .selected(choice == mode)
-                .build()
-                && let Err(why) = Play::set_camera_mode(app, choice)
-            {
-                app.error(why);
-            }
-        }
-    }
-    describe(ui, hint, "Viewport camera mode");
-
-    next_group(ui, right, 132.0);
-    ui.set_next_item_width(132.0);
-    if let Some(_combo) = ui.begin_combo("##Lighting", app.lighting.name()) {
-        for choice in scenario_edit::native_view::Lighting::ALL {
-            if ui
-                .selectable_config(choice.name())
-                .selected(choice == app.lighting)
-                .build()
-            {
-                actions.push(Action::SetLighting(choice));
-            }
-        }
-    }
-    describe(ui, hint, "Lighting: what the level is drawn with");
+    row(ui, app, viewport, actions, hint, right, &Tool::ALL);
 }
 
 /// The editing tools the viewport and the Game panel's picture share
@@ -96,120 +160,215 @@ pub(super) fn edit_tools(
     hint: &mut Option<String>,
     right: f32,
 ) {
-    ui.group(|| {
-        for (index, (op, glyph, name)) in [
-            (GizmoOp::Translate, icon::MOVE, "Move (W)"),
-            (GizmoOp::Rotate, icon::ROTATE, "Rotate (E)"),
-            (GizmoOp::Scale, icon::MAXIMIZE, "Scale (R)"),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            if index != 0 {
-                ui.same_line();
-            }
-            if button(ui, hint, glyph, name, viewport.op == op) {
-                viewport.op = op;
-            }
-        }
-        ui.same_line();
-        let axes = if viewport.local {
-            "Local axes (X)"
-        } else {
-            "World axes (X)"
-        };
-        let glyph = if viewport.local {
-            icon::BOX
-        } else {
-            icon::CROSSHAIR
-        };
-        if button(ui, hint, glyph, axes, viewport.local) {
-            viewport.local = !viewport.local;
-        }
-    });
+    row(ui, app, viewport, actions, hint, right, &Tool::ALL[..Tool::EDITING]);
+}
 
-    next_group(ui, right, 207.0);
-    ui.group(|| {
-        let snap = &mut viewport.snap;
-        if button(ui, hint, "# ", "Toggle grid snapping", snap.grid) {
-            snap.grid = !snap.grid;
+fn row(
+    ui: &Ui,
+    app: &mut App,
+    viewport: &mut ViewportView,
+    actions: &mut Vec<Action>,
+    hint: &mut Option<String>,
+    right: f32,
+    tools: &[Tool],
+) {
+    let _padding = ui.push_style_var(StyleVar::FramePadding(theme::STRIP_PADDING));
+    let shown = fit(tools, right - ui.cursor_screen_pos()[0]);
+    for (i, &tool) in tools[..shown].iter().enumerate() {
+        if i > 0 {
+            gap(ui, tools[i - 1].group() != tool.group());
         }
-        ui.same_line();
-        if step(ui, hint, "Grid step", "", &mut snap.grid_step, &GRID_STEPS) {
-            snap.grid = true;
-        }
-        ui.same_line();
-        if button(ui, hint, "∠", "Toggle angle snapping", snap.angle) {
-            snap.angle = !snap.angle;
-        }
-        ui.same_line();
-        if step(
-            ui,
-            hint,
-            "Angle step",
-            "°",
-            &mut snap.angle_step,
-            &ANGLE_STEPS,
-        ) {
-            snap.angle = true;
-        }
-    });
-
-    next_group(ui, right, 236.0);
-    ui.group(|| {
-        place_menu(ui, app, viewport, hint);
-        ui.same_line();
-        let refusal = app
-            .session
-            .volume_add_refusal(scenario_edit::volumes::VolumeKind::Trigger);
-        let off = ui.begin_disabled_with_cond(refusal.is_some());
-        if button(ui, hint, icon::BOX, "Draw trigger volume", viewport.drawing_volume) {
-            if viewport.drawing_volume {
-                viewport.disarm();
-            } else {
-                viewport.arm_volume();
-            }
-        }
-        drop(off);
-        ui.same_line();
-        let any = !app.session.selection().is_empty() || app.session.selected_volume().is_some();
-        let off = ui.begin_disabled_with_cond(!any);
-        if button(ui, hint, icon::TRASH, "Delete (Del)", false) {
-            actions.push(Action::Delete);
-        }
-        drop(off);
-        ui.same_line();
-        let off = ui.begin_disabled_with_cond(app.session.selection().is_empty());
-        if button(ui, hint, icon::COPY, "Duplicate (Ctrl+D)", false) {
-            actions.push(Action::Duplicate);
-        }
-        drop(off);
-    });
-
-    next_group(ui, right, 76.0);
-    if layers::show_button(ui, app, actions) {
-        *hint = Some("Choose what the viewport shows".to_owned());
+        draw_tool(ui, app, viewport, actions, hint, tool);
     }
-    ui.same_line();
-    if super::tool_options::button(ui, app) {
-        *hint = Some("Nudge steps, gravity, snaps and random turns".to_owned());
+    if shown == tools.len() {
+        return;
+    }
+    if shown > 0 {
+        gap(ui, true);
+    }
+    if ui.button_with_size("...##toolbar-more", [theme::TOOL_BUTTON, ui.frame_height()]) {
+        ui.open_popup("##toolbar-more");
+    }
+    describe(ui, hint, "More tools");
+    if let Some(_popup) = ui.begin_popup("##toolbar-more") {
+        for &tool in &tools[shown..] {
+            draw_tool(ui, app, viewport, actions, hint, tool);
+            ui.same_line();
+            ui.text(tool.title());
+        }
     }
 }
 
-/// The Place menu: arm placing a new entry of a block (a spawn point, a
-/// netgame flag, an object from its palette) at the next click on the
-/// level.
-fn place_menu(ui: &Ui, app: &App, viewport: &mut ViewportView, hint: &mut Option<String>) {
+/// Go on along the row; between two groups, with a rule in the gap.
+fn gap(ui: &Ui, between_groups: bool) {
+    let width = gap_width(between_groups);
+    ui.same_line_with_spacing(0.0, width);
+    if between_groups {
+        let [x, y] = ui.cursor_screen_pos();
+        let x = x - width * 0.5;
+        ui.get_window_draw_list()
+            .add_line([x, y + 4.0], [x, y + ui.frame_height() - 4.0], theme::RULE)
+            .build();
+    }
+}
+
+fn draw_tool(
+    ui: &Ui,
+    app: &mut App,
+    viewport: &mut ViewportView,
+    actions: &mut Vec<Action>,
+    hint: &mut Option<String>,
+    tool: Tool,
+) {
+    match tool {
+        Tool::Move => gizmo(ui, viewport, hint, GizmoOp::Translate, icon::MOVE, "Move (W)"),
+        Tool::Rotate => gizmo(ui, viewport, hint, GizmoOp::Rotate, icon::ROTATE, "Rotate (E)"),
+        Tool::Scale => gizmo(ui, viewport, hint, GizmoOp::Scale, icon::MAXIMIZE, "Scale (R)"),
+        Tool::Axes => {
+            let (glyph, name) = if viewport.local {
+                (icon::BOX, "Local axes (X)")
+            } else {
+                (icon::CROSSHAIR, "World axes (X)")
+            };
+            if button(ui, hint, glyph, name, name, viewport.local) {
+                viewport.local = !viewport.local;
+            }
+        }
+        Tool::Snap => snap(ui, viewport, hint),
+        Tool::Options => {
+            if super::tool_options::button(ui, app) {
+                *hint = Some("Nudge steps, gravity, snaps and random turns".to_owned());
+            }
+        }
+        Tool::Place => place(ui, app, viewport, hint),
+        Tool::Volume => {
+            let refusal = app
+                .session
+                .volume_add_refusal(scenario_edit::volumes::VolumeKind::Trigger);
+            let off = ui.begin_disabled_with_cond(refusal.is_some());
+            let name = "Draw trigger volume";
+            if button(ui, hint, icon::BOX, name, name, viewport.drawing_volume) {
+                if viewport.drawing_volume {
+                    viewport.disarm();
+                } else {
+                    viewport.arm_volume();
+                }
+            }
+            drop(off);
+        }
+        Tool::Delete => {
+            let any =
+                !app.session.selection().is_empty() || app.session.selected_volume().is_some();
+            let off = ui.begin_disabled_with_cond(!any);
+            if button(ui, hint, icon::TRASH, "Delete (Del)", "Delete (Del)", false) {
+                actions.push(Action::Delete);
+            }
+            drop(off);
+        }
+        Tool::Duplicate => {
+            let off = ui.begin_disabled_with_cond(app.session.selection().is_empty());
+            let name = "Duplicate (Ctrl+D)";
+            if button(ui, hint, icon::COPY, name, name, false) {
+                actions.push(Action::Duplicate);
+            }
+            drop(off);
+        }
+        Tool::Show => {
+            if layers::show_button(ui, app, actions) {
+                *hint = Some("Choose what the viewport shows".to_owned());
+            }
+        }
+        Tool::FrameMap => {
+            let name = "Frame map (Home)";
+            if button(ui, hint, icon::MAXIMIZE, name, name, false) {
+                actions.push(Action::FrameAll);
+            }
+        }
+        Tool::FrameSelection => {
+            let name = "Frame selection (F)";
+            if button(ui, hint, icon::FOCUS, name, name, false) {
+                actions.push(Action::FocusSelected);
+            }
+        }
+        Tool::Speed => speed(ui, app, actions, hint),
+        Tool::Camera => camera(ui, app, hint),
+        Tool::Shading => shading(ui, app, actions, hint),
+        Tool::Ground => {
+            let building = app.ground_state() == crate::app::ground::GroundState::Building;
+            let name = "Build AI ground";
+            if button(ui, hint, icon::FLAG, name, name, building) {
+                actions.push(Action::BuildGround);
+            }
+        }
+    }
+}
+
+fn gizmo(
+    ui: &Ui,
+    viewport: &mut ViewportView,
+    hint: &mut Option<String>,
+    op: GizmoOp,
+    glyph: &str,
+    name: &str,
+) {
+    if button(ui, hint, glyph, name, name, viewport.op == op) {
+        viewport.op = op;
+    }
+}
+
+/// The snap button's tooltip: what is on, with its step.
+fn snap_tip(grid: Option<f32>, angle: Option<f32>) -> String {
+    match (grid, angle) {
+        (None, None) => "Snap: off".to_owned(),
+        (Some(grid), None) => format!("Snap: grid {grid}"),
+        (None, Some(angle)) => format!("Snap: angle {angle}°"),
+        (Some(grid), Some(angle)) => format!("Snap: grid {grid}, angle {angle}°"),
+    }
+}
+
+/// Grid and angle snapping: one button, lit while either is on, and one
+/// popover with both switches and their steps. Picking a step turns its
+/// snapping on.
+fn snap(ui: &Ui, viewport: &mut ViewportView, hint: &mut Option<String>) {
+    let snap = &mut viewport.snap;
+    let tip = snap_tip(
+        snap.grid.then_some(snap.grid_step),
+        snap.angle.then_some(snap.angle_step),
+    );
+    // The space keeps the glyph out of Dear ImGui's `###`.
+    if button(ui, hint, "# ", "Snap", &tip, snap.grid || snap.angle) {
+        ui.open_popup("##toolbar-snap");
+    }
+    if let Some(_popup) = ui.begin_popup("##toolbar-snap") {
+        ui.checkbox("Grid##Toggle grid snapping", &mut snap.grid);
+        ui.same_line_with_pos(theme::TOOL_POPOVER_LABEL);
+        if step(ui, hint, "Grid step", "", &mut snap.grid_step, &GRID_STEPS) {
+            snap.grid = true;
+        }
+        ui.checkbox("Angle##Toggle angle snapping", &mut snap.angle);
+        ui.same_line_with_pos(theme::TOOL_POPOVER_LABEL);
+        if step(ui, hint, "Angle step", "°", &mut snap.angle_step, &ANGLE_STEPS) {
+            snap.angle = true;
+        }
+    }
+}
+
+/// The Place button: its list arms placing a new entry of a block (a
+/// spawn point, a netgame flag, an object from its palette) at the next
+/// click on the level. Lit while one is armed.
+fn place(ui: &Ui, app: &App, viewport: &mut ViewportView, hint: &mut Option<String>) {
     let armed = viewport.placing.map(|(kind, _)| kind);
-    let label = PLACEABLE
+    let tip = PLACEABLE
         .iter()
         .find(|(kind, _)| Some(*kind) == armed)
-        .map_or("Place", |(_, name)| name);
-    ui.set_next_item_width(120.0);
-    let tone = armed.is_some().then(|| ui.push_style_color(StyleColor::FrameBg, theme::ACCENT));
-    let combo = ui.begin_combo("##Place", format!("{} {label}", icon::PLUS));
-    drop(tone);
-    if let Some(_combo) = combo {
+        .map_or_else(
+            || "Place at the next click on the level".to_owned(),
+            |(_, name)| format!("Placing {name}: click on the level"),
+        );
+    if button(ui, hint, icon::PLUS, "Place", &tip, armed.is_some()) {
+        ui.open_popup("##toolbar-place");
+    }
+    if let Some(_popup) = ui.begin_popup("##toolbar-place") {
         for (kind, name) in PLACEABLE {
             let refusal = app.session.add_refusal(kind);
             let off = ui.begin_disabled_with_cond(refusal.is_some());
@@ -222,20 +381,84 @@ fn place_menu(ui: &Ui, app: &App, viewport: &mut ViewportView, hint: &mut Option
             }
         }
     }
-    describe(ui, hint, "Place at the next click on the level");
 }
 
-fn next_group(ui: &Ui, right: f32, width: f32) {
-    if ui.item_rect_max()[0] + width + 14.0 <= right {
-        ui.same_line_with_spacing(0.0, 14.0);
+fn speed(ui: &Ui, app: &App, actions: &mut Vec<Action>, hint: &mut Option<String>) {
+    let mut speed = app.fly_speed();
+    let tip = format!("Camera speed: {speed:.1} u/s (wheel while flying)");
+    if button(ui, hint, icon::RUN, "Camera speed", &tip, false) {
+        ui.open_popup("##toolbar-speed");
+    }
+    if let Some(_popup) = ui.begin_popup("##toolbar-speed") {
+        ui.set_next_item_width(theme::TOOL_POPOVER_SLIDER);
+        if ui
+            .slider_config("##Fly speed", MIN_SPEED, MAX_SPEED)
+            .display_format(
+                dear_imgui_rs::NumericFormat::new("%.1f u/s").expect("a valid float format"),
+            )
+            .flags(SliderFlags::LOGARITHMIC | SliderFlags::ALWAYS_CLAMP)
+            .build(&mut speed)
+        {
+            actions.push(Action::SetFlySpeed(speed));
+        }
     }
 }
 
-fn button(ui: &Ui, hint: &mut Option<String>, glyph: &str, name: &str, active: bool) -> bool {
+fn camera(ui: &Ui, app: &mut App, hint: &mut Option<String>) {
+    let mode = app.pairing.camera.mode;
+    let tip = format!("Camera: {}", mode.label());
+    if button(ui, hint, icon::EYE, "Camera mode", &tip, false) {
+        ui.open_popup("##toolbar-camera");
+    }
+    if let Some(_popup) = ui.begin_popup("##toolbar-camera") {
+        for choice in CameraMode::ALL {
+            if ui
+                .selectable_config(choice.label())
+                .selected(choice == mode)
+                .build()
+                && let Err(why) = Play::set_camera_mode(app, choice)
+            {
+                app.error(why);
+            }
+        }
+    }
+}
+
+fn shading(ui: &Ui, app: &App, actions: &mut Vec<Action>, hint: &mut Option<String>) {
+    let tip = format!("Shading: {}", app.lighting.name());
+    if button(ui, hint, icon::ZAP, "Shading", &tip, false) {
+        ui.open_popup("##toolbar-shading");
+    }
+    if let Some(_popup) = ui.begin_popup("##toolbar-shading") {
+        for choice in scenario_edit::native_view::Lighting::ALL {
+            if ui
+                .selectable_config(choice.name())
+                .selected(choice == app.lighting)
+                .build()
+            {
+                actions.push(Action::SetLighting(choice));
+            }
+        }
+    }
+}
+
+/// An icon button. `id` is its stable script target, `tip` its one-line
+/// tooltip and the status bar's hint.
+fn button(
+    ui: &Ui,
+    hint: &mut Option<String>,
+    glyph: &str,
+    id: &str,
+    tip: &str,
+    active: bool,
+) -> bool {
     let tone = active.then(|| ui.push_style_color(StyleColor::Button, theme::ACCENT));
-    let clicked = ui.button(format!("{glyph}##{name}"));
+    let clicked = ui.button_with_size(
+        format!("{glyph}##{id}"),
+        [theme::TOOL_BUTTON, ui.frame_height()],
+    );
     drop(tone);
-    describe(ui, hint, name);
+    describe(ui, hint, tip);
     clicked
 }
 
@@ -247,7 +470,7 @@ fn step(
     value: &mut f32,
     steps: &[f32],
 ) -> bool {
-    ui.set_next_item_width(60.0);
+    ui.set_next_item_width(72.0);
     let combo = ui.begin_combo(format!("##{name}"), format!("{value}{suffix}"));
     let mut changed = false;
     if let Some(_combo) = combo {
@@ -271,4 +494,60 @@ fn describe(ui: &Ui, hint: &mut Option<String>, text: &str) {
         *hint = Some(text.to_owned());
     }
     ui.set_item_tooltip(text);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The width of a row of `tools`.
+    fn width(tools: &[Tool]) -> f32 {
+        let gaps: f32 = tools
+            .windows(2)
+            .map(|pair| gap_width(pair[0].group() != pair[1].group()))
+            .sum();
+        gaps + theme::TOOL_BUTTON * tools.len() as f32
+    }
+
+    #[test]
+    fn a_wide_row_shows_every_tool_and_no_overflow() {
+        let all = width(&Tool::ALL);
+        assert_eq!(fit(&Tool::ALL, all), Tool::ALL.len());
+        assert_eq!(fit(&Tool::ALL, all + 400.0), Tool::ALL.len());
+        assert_eq!(fit(&[], 0.0), 0);
+    }
+
+    #[test]
+    fn a_narrow_row_never_passes_its_edge_with_the_overflow_button() {
+        let more = gap_width(true) + theme::TOOL_BUTTON;
+        let all = width(&Tool::ALL);
+        let mut last = Tool::ALL.len();
+        let mut avail = all - 1.0;
+        while avail > -1.0 {
+            let shown = fit(&Tool::ALL, avail);
+            assert!(shown < Tool::ALL.len(), "{avail}");
+            assert!(shown <= last, "a narrower row shows no more");
+            if shown > 0 {
+                assert!(width(&Tool::ALL[..shown]) + more <= avail, "{avail}: {shown}");
+            }
+            last = shown;
+            avail -= 7.0;
+        }
+        assert_eq!(fit(&Tool::ALL, 0.0), 0);
+    }
+
+    #[test]
+    fn the_editing_tools_end_at_show_and_the_groups_run_in_order() {
+        assert_eq!(Tool::ALL[Tool::EDITING - 1], Tool::Show);
+        let mut groups: Vec<Group> = Tool::ALL.iter().map(|t| t.group()).collect();
+        groups.dedup();
+        assert_eq!(groups, [Group::Transform, Group::Snap, Group::Place, Group::View]);
+    }
+
+    #[test]
+    fn the_snap_tooltip_names_what_is_on() {
+        assert_eq!(snap_tip(None, None), "Snap: off");
+        assert_eq!(snap_tip(Some(0.5), None), "Snap: grid 0.5");
+        assert_eq!(snap_tip(Some(0.5), Some(15.0)), "Snap: grid 0.5, angle 15°");
+    }
 }

@@ -694,7 +694,7 @@ mod tests {
     }
 
     #[test]
-    fn the_toolbar_has_icon_buttons_and_visible_snap_steps() {
+    fn the_toolbar_has_icon_buttons_and_snap_steps_in_one_popover() {
         let Some((_turn, mut h)) = headless() else { return };
         let source = crate::app::map_cards_tests::Temp::new("toolbar");
         let path = source.0.join("invented.map");
@@ -703,7 +703,7 @@ mod tests {
         app.set_data_root(source.0.join("data"));
         app.dispatch(Action::OpenSource(path));
         let steps = crate::script::parse(
-            "click Rotate (E); click ##Grid step; click Combo>1; click ##Angle step; click Combo>45°",
+            "click Rotate (E); click ##Snap; click ##Grid step; click Combo>1; click ##Angle step; click Combo>45°",
         )
         .unwrap();
         crate::probe::want(crate::script::labels(crate::script::targets(&steps)));
@@ -883,7 +883,8 @@ mod tests {
             h.frames(&mut app, 4).unwrap();
             assert_eq!(app.front_doc(), Some(doc));
             assert!(h.scene.find("##studio-bar>###doc-tab-").is_ok(), "the tab strip");
-            for label in ["Undo", "Links", "Open with"] {
+            // The strip: the state chip and the preview switch.
+            for label in ["###doc-chip", "###doc-preview", "###doc-in-game"] {
                 assert!(h.scene.find(label).is_ok(), "{} missing {label}", app.doc_id(doc));
             }
             check(&h, &app.doc_id(doc));
@@ -913,9 +914,9 @@ mod tests {
         assert_eq!(app.nav_location(), selection);
     }
 
-    /// The header over an invented weapon and a fake tags repository: the
-    /// Links menu, drawn, lists the model the weapon names, and the path
-    /// names the tag. Skipped without a wgpu adapter.
+    /// An invented weapon in a fake tags repository: the Edit menu's
+    /// Links, drawn, lists the model the weapon names, and the path names
+    /// the tag. Skipped without a wgpu adapter.
     #[test]
     fn the_header_menu_lists_the_links_of_a_weapon_in_a_fake_repository() {
         use crate::app::{Doc, shell_tests, tag_tests};
@@ -954,6 +955,8 @@ mod tests {
         let c = crate::ui::doc_header_crumbs(&app, "tag:weap:objects\\test\\blaster").unwrap();
         assert_eq!((c.origin.as_str(), c.kind.as_str()), ("Disc", "Objects"));
         h.frames(&mut app, 4).unwrap();
+        h.step(&mut app, &Step::Click("Edit".into(), Button::Left)).unwrap();
+        h.frames(&mut app, 3).unwrap();
         h.step(&mut app, &Step::Click("Links".into(), Button::Left)).unwrap();
         h.frames(&mut app, 3).unwrap();
         assert!(

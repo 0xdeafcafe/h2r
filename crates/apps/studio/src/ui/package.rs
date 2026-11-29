@@ -34,14 +34,15 @@ pub(super) fn new_package(ui: &Ui, name: &mut String, actions: &mut Vec<Action>)
     }
 }
 
+/// The Edit menu's **Check** for a package document.
 pub(super) fn check(ui: &Ui, label: &str, id: &str, actions: &mut Vec<Action>) {
-    if ui.button(label) {
+    if ui.menu_item(label) {
         command(actions, m::PACKAGE_CHECK, json!({"id": id}));
     }
 }
 
-/// Entry from every header. The item names a source already in the selected
-/// package, just as package.item.add does.
+/// Entry from every document's strip. The item names a source already in
+/// the selected package, just as package.item.add does.
 #[derive(Default)]
 pub(super) struct AddItem {
     package: Option<String>,
@@ -55,9 +56,10 @@ pub(super) fn add_item(
     app: &App,
     st: &mut AddItem,
     asset: Option<&str>,
+    label: &str,
     actions: &mut Vec<Action>,
 ) {
-    if ui.button("Add to package") {
+    if ui.button(format!("{label}###add-to-package")) {
         *st = AddItem {
             package: asset.and_then(|id| id.strip_prefix("package:")).map(str::to_owned)
                 .or_else(|| app.edit_target()),

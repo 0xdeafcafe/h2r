@@ -96,7 +96,7 @@ Package have no right column and no Game):
 | lockout x | bitmaps\crate.bitmap x | CTF remix x                                     |
 +----------------+---------------------------------------------------+-----------------+
 | Browser|Scripts| Forge variant | Canvas | [Viewport]               | INSPECTOR       |
-| [Scene]        |                                                   | Crate, large 7  |
+| [Scene]        | (o Disc . not in a project) [Add to project] ...  | Crate, large 7  |
 | [filter......] |                                                   | Position        |
 | v Weapons      |                 3D viewport                       | Rotation        |
 |   battle rifle |                                                   | > Placement     |
@@ -138,6 +138,38 @@ Package have no right column and no Game):
   or to its document's tab; the last is where the window is. At the
   right end: the game link pill and its Play, Pause and Step controls.
   Second row: the tabs of the scope shown (`ui/doc_tabs.rs`).
+- **The strip**, one row over a document and the only one
+  (`ui/doc_header.rs`, sizes in `theme.rs`). Over the viewport it holds
+  the tools as well (`ui/toolbar.rs`):
+
+  ```
+  +-----------------------------------------------------------------------------------------------------------+
+  | (o Disc . not in a project) [Add to project]  M R S X | # = | + V D C | L F f > E Z G    [Studio|In game] |
+  +-----------------------------------------------------------------------------------------------------------+
+    chip                        its one button   transform  snap   place    view              preview switch
+  ```
+
+  | Part | Shows | A click |
+  |---|---|---|
+  | Chip | where the document lives: `Disc · not in a project`, `pogo · edited`, `pogo · new`, a package's name; a `*` and an amber dot with unsaved edits | lists its path, kind and edit target, **Show in Browser**, **New from this...** and **Add to package** |
+  | **Add to project** | only while the document is in no package | with no edit target, opens the first-edit picker (`Action::PickEditTarget`); with one, adds the document as an item of it. The first edit brings a document in without it ("Editing a disc asset") |
+  | Transform | Move, Rotate, Scale, local or world axes | W, E, R and X do the same |
+  | Snap | one button, lit while grid or angle snapping is on, and the tool options | a popover with both switches and their steps |
+  | Place | Place, trigger volume, Delete, Duplicate | Place lists what can be placed |
+  | View | Show, frame map, frame selection, camera speed, camera mode, shading, Build AI ground | Show, speed, mode and shading open a popover |
+  | Preview switch | two joined segments at the right end: the preview target, and **In game** | the first lists the targets, the second runs Cmd+Enter |
+
+  Every tool is an icon with a one-line tooltip. The row never wraps:
+  `toolbar::fit` counts the tools that fit before the preview switch and
+  the rest are listed under a last `...` button. The breadcrumb is the
+  bar's alone; a document names its path in the chip's tooltip.
+
+  | Command | Where |
+  |---|---|
+  | Undo, Redo | Edit, Cmd+Z and Shift+Cmd+Z, Go to anything |
+  | Check | Edit (`doc_header::edit_menu`), Go to anything; its rows are the Problems tab's |
+  | Revert, Links, Open with, Show in Browser, New from this | Edit |
+  | Save | File, Cmd+S |
 - **One dock layout a scope** (`ui/layout.rs`). Every scope has its own
   dockspace and its own windows, so Dear ImGui keeps each scope's
   arrangement and the tab picked in each node apart from the others'.

@@ -271,6 +271,21 @@ pub const BAR_BUTTON: f32 = 30.0;
 pub const LIVE_FRAME: f32 = 2.0;
 /// The status bar height in points.
 pub const STATUS_BAR: f32 = 26.0;
+/// The strip over a document (`ui/doc_header.rs`) and the viewport's tools
+/// (`ui/toolbar.rs`): one row. The padding inside its buttons.
+pub const STRIP_PADDING: [f32; 2] = [6.0, 4.0];
+/// The room kept clear at the strip's ends, and between its parts.
+pub const STRIP_EDGE: f32 = 6.0;
+pub const STRIP_GAP: f32 = 10.0;
+/// An icon button of the viewport's tools, and the gaps between two of a
+/// group and between two groups.
+pub const TOOL_BUTTON: f32 = 28.0;
+pub const TOOL_GAP: f32 = 2.0;
+pub const TOOL_GROUP_GAP: f32 = 12.0;
+/// A tool's popover: where its controls start after their labels, and how
+/// wide a slider is.
+pub const TOOL_POPOVER_LABEL: f32 = 90.0;
+pub const TOOL_POPOVER_SLIDER: f32 = 180.0;
 
 pub fn link_colour(tone: LinkTone) -> [f32; 4] {
     match tone {
@@ -362,6 +377,25 @@ pub fn pill(ui: &Ui, colour: [f32; 4], icon: &str, text: &str) -> bool {
     let height = ui.item_rect_max()[1] - y;
     ui.get_window_draw_list()
         .add_circle([x + 9.0, y + height * 0.5], 2.5, colour)
+        .filled(true)
+        .build();
+    clicked
+}
+
+/// A document's state chip: a rounded button with a coloured dot before
+/// its text. `id` is its stable id.
+pub fn chip(ui: &Ui, colour: [f32; 4], text: &str, id: &str) -> bool {
+    let _rounding = ui.push_style_var(StyleVar::FrameRounding(12.0));
+    let _padding = ui.push_style_var(StyleVar::FramePadding([10.0, STRIP_PADDING[1]]));
+    let _bg = ui.push_style_color(StyleColor::Button, pill_fill(colour, 0.16));
+    let _hover = ui.push_style_color(StyleColor::ButtonHovered, pill_fill(colour, 0.26));
+    let _active = ui.push_style_color(StyleColor::ButtonActive, pill_fill(colour, 0.32));
+    // Two spaces of room for the dot.
+    let clicked = ui.button(format!("   {text}###{id}"));
+    let [x, y] = ui.item_rect_min();
+    let height = ui.item_rect_max()[1] - y;
+    ui.get_window_draw_list()
+        .add_circle([x + 11.0, y + height * 0.5], 2.5, colour)
         .filled(true)
         .build();
     clicked

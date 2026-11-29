@@ -26,6 +26,7 @@ pub(crate) enum MenuCommand {
     DefaultPlaylist,
     Undo,
     Redo,
+    Check,
     Duplicate,
     Delete,
     AllowGrowth,
@@ -43,7 +44,7 @@ pub(crate) struct MenuItem {
 }
 
 impl MenuCommand {
-    const ALL: [Self; 15] = [
+    const ALL: [Self; 16] = [
         Self::Save,
         Self::SaveVariant,
         Self::SavePlaylist,
@@ -51,6 +52,7 @@ impl MenuCommand {
         Self::DefaultPlaylist,
         Self::Undo,
         Self::Redo,
+        Self::Check,
         Self::Duplicate,
         Self::Delete,
         Self::AllowGrowth,
@@ -93,6 +95,7 @@ impl MenuCommand {
             ),
             Self::Undo => ("Undo", "Cmd+Z", Action::Undo, app.can_undo()),
             Self::Redo => ("Redo", "Shift+Cmd+Z", Action::Redo, app.can_redo()),
+            Self::Check => ("Check", "", Action::RefreshProblems(None), true),
             Self::Duplicate => (
                 "Duplicate",
                 "Cmd+D",

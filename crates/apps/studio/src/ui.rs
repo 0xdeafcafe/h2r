@@ -662,6 +662,8 @@ impl Studio {
             ui.separator();
             menu_action(ui, app, MenuCommand::Undo, Some(icon::UNDO), false, actions);
             menu_action(ui, app, MenuCommand::Redo, Some(icon::REDO), false, actions);
+            // The front document's commands: what its strip does not hold.
+            doc_header::edit_menu(ui, app, actions, &mut self.browser);
             ui.separator();
             menu_action(ui, app, MenuCommand::Duplicate, Some(icon::COPY), false, actions);
             menu_action(ui, app, MenuCommand::Delete, Some(icon::TRASH), false, actions);
@@ -1269,15 +1271,26 @@ impl Studio {
         ui.window(&key)
             .flags(WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE)
             .build(|| {
-                doc_header::draw(ui, app, actions, &mut self.browser);
-                if let Some(doc) = app.front_doc()
-                    && app.source_asset(doc).is_some()
-                {
+                // One row over the picture: the document's chip, the tools
+                // and the preview switch (docs/editor/studio-redesign.md,
+                // "The shell").
+                let source = app.front_doc().filter(|&doc| app.source_asset(doc).is_some());
+                ui.dummy([0.0, 1.0]);
+                ui.dummy([0.0, 0.0]);
+                ui.same_line_with_spacing(0.0, theme::STRIP_EDGE);
+                let strip = doc_header::lead(ui, app, actions, &mut self.browser);
+                if source.is_none() && map_is_visible(app) {
+                    if app.front_doc().is_some() {
+                        ui.same_line_with_spacing(0.0, theme::STRIP_GAP);
+                    }
+                    toolbar::draw(ui, app, viewport, actions, &mut self.hint, strip.tools_right);
+                }
+                doc_header::tail(ui, app, actions, strip);
+                if let Some(doc) = source {
                     browser::source_view(ui, app, doc);
                     return;
                 }
                 if map_is_visible(app) {
-                    toolbar::draw(ui, app, viewport, actions, &mut self.hint);
                     viewport.draw(ui, app, gpu, actions);
                     play.overlay(ui, app, viewport.shown().map(|(r, _)| r));
                     tool_options::footer(ui, app, viewport.shown().map(|(r, _)| r));
