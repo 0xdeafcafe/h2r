@@ -213,6 +213,15 @@ async fn build(cx: &impl Host, below: u32, user: u32, slot: u32) -> Result<(), E
     let graph_id = r32(e2.wrapping_add(0xc))?;
     let mgr = s.wrapping_add(8);
     Manager(mgr).initialize_weapon(cx, below, graph_id).await?;
+    if crate::sim_anim::manager::graph_trace::enabled() {
+        cx.read(|m| {
+            use crate::sim_anim::manager::graph_trace as trace;
+            let from = format!(
+                "the first-person slot of user {user} slot {slot}, weapon {wid:#010x} tag {tag:#x}"
+            );
+            trace::bind(&trace::guest_reader(m), mgr, graph_id, &from);
+        });
+    }
     if slot == 0 {
         let node = cx.read(|m| Manager(mgr).node_index(m, NODE))?.unwrap_or(NONE);
         cx.write(|m| m.set_u32(ub.wrapping_add(0x2094), node))?;

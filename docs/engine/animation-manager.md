@@ -133,6 +133,14 @@ are derived data outside the World save and hash.
 The Rust binary search uses the same midpoints for duplicate and unordered keys.
 Blocks with pending writes use ordered reads from the segment journal.
 
+The manager's graph handle is `mgr+0x68`. `1cb0d0` sets it for objects
+(`object_new` at `b7f40` and `b8100`, after checking the graph's node count
+against the model's) and `Manager::initialize_weapon` for first-person
+slots. The action names (`1cc2f0`) index the tag table with it unchecked,
+as retail does. `H2_ANIM_GRAPH_TRACE=1` (`manager/graph_trace.rs`) prints
+each bind with its owner and verdict, and stops at `1cc2f0` on a handle
+that is not a live `jmad`, naming the manager's last bind.
+
 ## Verification
 
 The lifted differential `every_manager_entry_and_return_site` checks the
