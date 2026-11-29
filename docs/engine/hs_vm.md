@@ -266,6 +266,7 @@ new-map initialiser `0x002090a0`, so the guest never creates a thread:
 |---|---|
 | Map load (`0x002090a0`, reached by `0x0020a750` after the string fixup) | The guest's own early outs and state (threads cleared, `[0x4f9388]` 1, `[0x4f938c]` -1); `Scenario::read_memory`, `Catalog::from_memory` and `VmImage::from_memory` read the loaded map's scripts, the builtin table and the evaluator shapes from guest memory; a cell is created for each scenario global; `Vm::initialize`. A map whose scripts do not read panics by name. |
 | Tick phase 8 | `hs_update::run`: scripts off returns; else the scheduler pass, then the object-list sweep. |
+| Console evaluation with scripts off | The map's scripts load through the guest's new-map entry (so every hook on `0x002090a0` runs), the expression runs on a transient thread, and `hs_runtime::dispose` (`0x00209290`: thread flag cleared, global cells past the externals deleted, scripts off) ends it. |
 | Each parked call | The VM's thread pool and scenario globals are written into the guest pools, the call frame is laid out, the lifted evaluator runs, its answer is read back (above). |
 | Segment end | The guest's thread records and global cells mirror the VM. |
 | Segment start | Scenario globals are read back from the guest cells, so a store hook that changes a cell is seen. |

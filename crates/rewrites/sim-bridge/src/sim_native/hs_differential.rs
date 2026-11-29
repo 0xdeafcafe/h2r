@@ -15,6 +15,7 @@ use runtime::exec::HARNESS_EXIT;
 use std::collections::BTreeMap;
 
 mod builtins;
+mod dispose;
 
 // Owned fixture addresses in the test interpreter's flat RAM.
 const ARENA: u32 = 0x0090_0000;
