@@ -34,8 +34,8 @@ pub struct Tables<'a> {
 /// frame keeps the rest.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Gaps {
-    /// Effects started with no object to place them by (their place is in
-    /// the effect locations' array, `[0x4ea938]`, which no view reads yet).
+    /// Effects started with no place: no object, and no world-space
+    /// location in the effect locations' array (`locations::place`).
     pub unplaced_effects: u64,
     /// Objects whose node count passed [`MAX_NODES`]: their first
     /// `MAX_NODES` are kept.
@@ -82,7 +82,7 @@ impl Capture {
             0
         });
         let mut frame = Frame { tick, objects, players, events, effects: Vec::new(), sounds: Vec::new() };
-        frame.effects = self.effect_starts(&frame, tables.effects, stream);
+        frame.effects = self.effect_starts(m, &frame, tables.effects, stream)?;
         frame.sounds = self.sound_starts(&frame, tables.sounds);
         Ok(frame)
     }
@@ -138,10 +138,16 @@ impl Capture {
         })
     }
 
-    fn effect_starts(&mut self, frame: &Frame, table: Option<&EffectTable>, stream: u64) -> Vec<EffectStart> {
+    fn effect_starts<M: Mem + ?Sized>(
+        &mut self,
+        m: &M,
+        frame: &Frame,
+        table: Option<&EffectTable>,
+        stream: u64,
+    ) -> Result<Vec<EffectStart>, Fault> {
         let Some(table) = table else {
             self.effects.clear();
-            return Vec::new();
+            return Ok(Vec::new());
         };
         let live: BTreeSet<u32> = table.iter().map(|(h, _)| h.raw()).collect();
         let mut starts = Vec::new();
@@ -150,7 +156,12 @@ impl Capture {
                 continue;
             }
             let object = e.object();
-            let place = world_place(frame, object);
+            // An effect on an object is placed by the object; one on no
+            // object by its location in `[0x4ea938]`.
+            let place = match world_place(frame, object) {
+                Some(p) => Some(p),
+                None => crate::locations::place(m, e)?,
+            };
             if place.is_none() {
                 self.gaps.unplaced_effects += 1;
             }
@@ -164,7 +175,7 @@ impl Capture {
             });
         }
         self.effects = live;
-        starts
+        Ok(starts)
     }
 
     fn sound_starts(&mut self, frame: &Frame, sounds: Option<&Sounds>) -> Vec<SoundStart> {

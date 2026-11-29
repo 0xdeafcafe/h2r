@@ -50,14 +50,14 @@ The stats stream is the `H2BLAM3!` container of [film-format-container.md](film-
 
 Status: design, being built.
 
-The track is a 30 Hz record of everything a frame draws and plays. It is stored as a `SPEC` chunk of the film file, in keyframes and deltas.
+The track is a 30 Hz record of everything a frame draws and plays. It is stored as `SPEC` blocks of the film file (chunk kind 7, `film::state`), one zstd frame each, 150 ticks (`BLOCK_TICKS`) a block, a keyframe first and deltas after. A film holding the track sets `FLAG_STATE` in its header. `theater_state::capture` makes the frames at tick end from the sim-state views; `GameFiles::record_state` (`theater/record.rs`) writes them; the agent method `theater.state_track` reports the track.
 
 | Part | Holds |
 |---|---|
 | Objects | for every object: transform, kind, tag, parent, animation channels |
 | Players | seat, name, team, colour, the unit each controls, the recording player's view |
 | Sim events | kills, damage, pickups, deaths, objective changes, in tick order |
-| Effects and sounds | every start, with its seed and inputs (tag, attach point, position, parameters) |
+| Effects and sounds | every start, with its seed and inputs (tag, object, position, direction). An effect on no object takes its place from its first world-space location in the effect locations' array `[0x4ea938]` (`theater_state::locations`) |
 
 - **Keyframe, then deltas.** A keyframe holds the whole scene at one tick. Each following tick stores only what changed. A reader decodes from the nearest keyframe at or before the target, the same shape as the spectator track's `FrameChunk` ([replay-fidelity-spectator.md](../live/replay-fidelity-spectator.md)).
 - **The spectator track is its low-fidelity form.** The Viewer's track keeps fewer objects at lower rates; the state track keeps every object every tick. Both key their events on the game clock ([replay-fidelity.md](../live/replay-fidelity.md#viewer-and-theater)).

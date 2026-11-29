@@ -15,6 +15,8 @@
 //!
 //! - [`capture`]: one frame a tick from `sim_state`'s typed views and the
 //!   effects and sound tables.
+//! - [`locations`]: the effect locations' array `[0x4ea938]`, where an
+//!   effect with no object is.
 //! - [`playback`]: the track decoded a block at a time, the fixed clock,
 //!   and [`playback::Sample`], two frames and the blend between them.
 //! - [`particles`]: each effect start's sparks, stepped at 30 Hz from its
@@ -26,6 +28,7 @@
 
 pub mod camera;
 pub mod capture;
+pub mod locations;
 pub mod particles;
 pub mod playback;
 pub mod scene;
