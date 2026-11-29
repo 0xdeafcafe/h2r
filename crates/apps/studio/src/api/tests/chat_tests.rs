@@ -208,7 +208,7 @@ fn a_bad_send_is_refused_by_name() {
 
     // The real provider with no key in the Keychain stand-in: ai.no_key.
     let t = Temp::new("chat-refuse-key");
-    let mut app = app(&t);
+    let mut app = super::app(&t);
     app.ai.set_keys(Arc::new(MemKeys::default()));
     let e = api.call(&mut app, "chat.send", json!({"text": "hello"})).unwrap_err();
     assert_eq!(e.code, code::REFUSED);
