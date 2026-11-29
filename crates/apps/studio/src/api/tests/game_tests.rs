@@ -199,3 +199,38 @@ fn start_and_stop_leave_requests_for_the_window() {
     assert_eq!(call(&mut api, &mut app, m::GAME_STOP, Value::Null)["requested"], true);
     assert_eq!(app.pairing.requests, [Request::StartOwn, Request::Stop]);
 }
+
+#[test]
+fn camera_is_refused_with_no_game_and_follows_the_choice_with_one() {
+    use crate::play::camera::Mode;
+    let t = Temp::new("game-camera");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    let listed = api.methods();
+    let def = listed.iter().find(|d| d.name == m::GAME_CAMERA).expect("game.camera is listed");
+    let example: Value = serde_json::from_str(def.example).unwrap();
+    assert_eq!(example, json!({"mode": "player"}));
+    // No game of its own: nothing to aim a camera at.
+    assert_eq!(code_of(api.call(&mut app, m::GAME_CAMERA, example.clone())), code::REFUSED);
+    assert_eq!(app.pairing.view.mode(), Mode::Player);
+
+    let mut view = crate::play::Play::new().link_view(&app);
+    view.own = Some(own(true));
+    app.pairing.link = Some(std::sync::Arc::new(view));
+    assert_eq!(code_of(api.call(&mut app, m::GAME_CAMERA, json!({"mode": "orbit"}))), code::INVALID_PARAMS);
+    // An eye places a free view only.
+    assert_eq!(
+        code_of(api.call(&mut app, m::GAME_CAMERA, json!({"mode": "editor", "eye": [1, 2, 3]}))),
+        code::INVALID_PARAMS
+    );
+    assert_eq!(
+        code_of(api.call(&mut app, m::GAME_CAMERA, json!({"mode": "free", "eye": [1, 2, 3], "pitch": 3}))),
+        code::INVALID_PARAMS
+    );
+    assert_eq!(call(&mut api, &mut app, m::GAME_CAMERA, json!({"mode": "editor"}))["mode"], "editor");
+    assert_eq!(call(&mut api, &mut app, m::GAME_STATUS, Value::Null)["camera"], "editor");
+    call(&mut api, &mut app, m::GAME_CAMERA, json!({"mode": "free", "eye": [1, 2, 3]}));
+    assert_eq!(call(&mut api, &mut app, m::GAME_STATUS, Value::Null)["camera"], "free");
+    call(&mut api, &mut app, m::GAME_CAMERA, example);
+    assert_eq!(call(&mut api, &mut app, m::GAME_STATUS, Value::Null)["camera"], "player");
+}

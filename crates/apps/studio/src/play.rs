@@ -14,6 +14,7 @@
 //! calls its methods; tests drive it against the agent crate's server.
 
 pub mod auto;
+pub mod camera;
 pub(crate) mod display;
 pub mod issues;
 pub mod launch;
@@ -968,6 +969,7 @@ impl Play {
         self.send_rules_reload(app);
         self.send_script_preview(app, now);
         self.send_shader_overrides(app);
+        self.drive_camera(app);
         self.auto_pair(app);
         self.remember_place(app);
         self.maybe_spawn(app);
@@ -1382,6 +1384,8 @@ impl Play {
                     "resume" => self.paused = false,
                     "claim" => self.controller = true,
                     "release" => self.controller = false,
+                    // Once a frame while the viewport moves: not a line each.
+                    "camera" => return,
                     _ => {}
                 }
                 app.info(format!("game: {what}"));

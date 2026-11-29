@@ -125,7 +125,7 @@ Pairing with a running game: playtest, live tag editing, the mirror, viewport la
   read from the game's `render.picture` ring ([game-view.md](game-view.md),
   `play/picture.rs`). `game.status` answers `{mode, camera, own, attached,
   picture}`: `mode` is `own` or `attached` (which game the panel follows,
-  `game.mode`) and `camera` is `player` (`game.camera` is not built); `own`
+  `game.mode`) and `camera` is `player`, `free` or `editor` (`game.camera`); `own`
   is `{state: "none"}`, or `{state: "starting" | "running", map, socket,
   editor}` for the game this editor started (`running` once its link is up;
   `editor` is whether it was started with `--editor`); `attached` repeats `pair.status`'s socket, map, phase
@@ -160,6 +160,15 @@ Pairing with a running game: playtest, live tag editing, the mirror, viewport la
   editor started, `attached` pairs the game last paired that it did not
   start (one link, so the other is left). F5 and the Play button go
   through the same start as `game.start`, and set the panel to `own`.
+  `game.camera {mode, eye?, yaw?, pitch?}` picks the own game's camera on
+  `render.view` (`play/camera.rs`): `player` resets it, `free` places a
+  private view once at the viewport's eye (or at `eye`, with `yaw` and
+  `pitch` defaulting to the viewport's), and `editor` sends the viewport's
+  eye when it changes, at most once a frame. It answers `{mode}` at once
+  and the window sends the view at its next frame. `eye`, `yaw` and
+  `pitch` are `INVALID_PARAMS` for any mode but `free`, and so is a pitch
+  beyond `render.view`'s limit; it is `REFUSED` while the editor has no
+  game of its own. `game.status` reports the choice as `camera`.
 - **Live mirror.** The paired editor reads the game's `objects`,
   `players` and `camera` stream. `mirror.status.stream.refused.camera`
   says why a game has no camera layer. `mirror.status` reports the stream state, layers,

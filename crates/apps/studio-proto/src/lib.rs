@@ -331,6 +331,7 @@ pub mod method {
     pub const GAME_START: &str = "game.start";
     pub const GAME_STOP: &str = "game.stop";
     pub const GAME_MODE: &str = "game.mode";
+    pub const GAME_CAMERA: &str = "game.camera";
 
     pub const MIRROR_STATUS: &str = "mirror.status";
     pub const MIRROR_PENDING: &str = "mirror.pending";

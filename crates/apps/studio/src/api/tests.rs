@@ -1433,6 +1433,7 @@ fn every_method_in_methods_has_a_test() {
                         | m::STAGE_SHOOT
                         | m::STAGE_OPEN
                         | m::GAME_MODE
+                        | m::GAME_CAMERA
                         | m::PACKAGE_PLAY
                         | m::PROJECT_PLAY
                         | m::RECORDING_PLAY

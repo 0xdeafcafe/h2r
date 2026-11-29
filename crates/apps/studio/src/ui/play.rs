@@ -8,6 +8,7 @@ use agent_proto::Endpoint;
 use dear_imgui_rs::{Key, TreeNodeFlags, Ui, WindowKey};
 
 use crate::app::App;
+use crate::play::camera;
 use crate::play::pair::{Request, relation_text};
 use crate::play::{self, LinkState, LinkTone, LinkView, Play, Spawn, launch, phase_label};
 use crate::theme::{self, icon};
@@ -293,6 +294,9 @@ impl PlayUi {
         ui.window(key).build(|| {
             let view = self.play.displayed_link(app);
             self.pill(ui, app, &view, false);
+            if view.own.is_some() {
+                camera_picker(ui, app);
+            }
             if view.paired {
                 theme::section(ui, "Picture");
                 let header = self.picture_header(&view);
@@ -494,6 +498,20 @@ impl PlayUi {
             }
         }
     }
+}
+
+/// The panel toolbar's camera: Player, Free or Editor (`play::camera`).
+fn camera_picker(ui: &Ui, app: &mut App) {
+    let mode = app.pairing.view.mode();
+    ui.set_next_item_width(124.0);
+    if let Some(_combo) = ui.begin_combo("##Game camera", mode.label()) {
+        for choice in camera::Mode::ALL {
+            if ui.selectable_config(choice.label()).selected(choice == mode).build() {
+                app.pairing.view.choose(choice, None);
+            }
+        }
+    }
+    ui.set_item_tooltip("Player: the game's own view. Free: a private view placed at the viewport's eye. Editor: follows the viewport's eye.");
 }
 
 pub fn link_icon(tone: LinkTone) -> &'static str {
