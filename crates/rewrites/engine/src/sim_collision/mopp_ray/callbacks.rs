@@ -40,7 +40,7 @@ use crate::sim_collision::{CollisionMemory, layout};
 use crate::sim_native::Memory;
 use guest_layout::entry::GuestCall;
 use runtime::CpuAbi;
-use sim_collision::{Bail, CollisionWorld};
+use sim_collision::{Bail, CollisionWorld, data_bail};
 use sim_collision::mopp::ray::Precision;
 use sim_core::det::{Fp, St, X87};
 use sim_havok::mem::{Journal, Words};
@@ -105,6 +105,7 @@ pub mod data {
     pub const PROJECTION: u32 = 0x0044_0b94;
     /// The polygon cast's projected ring sits `0x40` below its entry ESP,
     /// eight bytes a vertex: a ninth would overwrite its return address.
+    /// The port casts longer rings whole, up to `structure::MAX_RING`.
     pub const MAX_CAST_RING: u32 = 8;
 }
 
@@ -158,8 +159,10 @@ pub fn call(
     cpu: &mut CpuAbi,
     c: &GuestCall,
 ) -> Result<u32, Bail> {
-    let this = c.ecx.ok_or(Bail::Data)?;
-    let arg = |k: usize| c.args.get(k).copied().ok_or(Bail::Data);
+    let this = c.ecx.ok_or_else(|| data_bail("callback", format_args!("target {:#010x} has no ecx", c.target)))?;
+    let arg = |k: usize| {
+        c.args.get(k).copied().ok_or_else(|| data_bail("callback", format_args!("target {:#010x} has no argument {k} ({} given)", c.target, c.args.len())))
+    };
     let mut fp = Fp::guest(cpu.mxcsr);
     let eax = match c.target {
         target::GROUP_FILTER => group_filter(g, this, arg(0)?, arg(1)?, arg(2)?, arg(3)?)?,
@@ -500,7 +503,8 @@ pub fn level_key(g: &impl Memory, key: u32) -> Result<bool, Bail> {
             breakable_intact(g, breakable, index)
         }
         // Types 0, 6 and 7 index past retail's jump table.
-        _ => Err(Bail::Data),
+        // Retail jumps through garbage for these (table[-1], table[5], table[6]).
+        kind => Err(data_bail("level_key", format_args!("key {key:#010x} has type {kind}, retail's jump table covers 1..=5"))),
     }
 }
 
@@ -531,7 +535,7 @@ fn polygon(g: &mut impl CollisionMemory, a: &Args, mxcsr: u32) -> Result<u32, Ba
         let mut j = Journal::new(&view);
         structure::build(&mut j, a, mxcsr).map_err(|f| match f {
             Fallback::Memory => Bail::Fault,
-            Fallback::Ring => Bail::Data,
+            Fallback::Ring => data_bail("polygon builder 0x001edd00", format_args!("surface {} of bsp {:#010x} has a ring over {} vertices", a.surface, a.bsp, structure::MAX_RING)),
             Fallback::Float | Fallback::Unobserved => Bail::Float,
         })?;
         j.finish()
@@ -1062,7 +1066,10 @@ pub fn polygon_cast(
     let row = data::PROJECTION.wrapping_add((flip + 2 * axis as u32) * 6);
     let (u, v) = (rd_i16(g, row)?, rd_i16(g, row.wrapping_add(2))?);
     if !(0..3).contains(&u) || !(0..3).contains(&v) {
-        return Err(Bail::Data);
+        return Err(data_bail(
+            "polygon_cast 0x001edf50",
+            format_args!("projection row {row:#010x} (axis {axis}, flip {flip}) has u {u}, v {v}, outside 0..3"),
+        ));
     }
     let hx = fp.mul(t, dx);
     let hx = fp.add(hx, from[0]);
@@ -1072,8 +1079,14 @@ pub fn polygon_cast(
     let hz = fp.add(hz, from[2]);
     let point = [hx, hy, hz];
     let count = rd(g, shape.wrapping_add(0x14))?;
-    if count > data::MAX_CAST_RING {
-        return Err(Bail::Data);
+    // Retail's projected ring is eight vertices on the stack and a ninth
+    // smashes its return address, so no retail run has more. The ring here
+    // is a Vec: a longer one is cast whole, up to the builder's own limit.
+    if count > structure::MAX_RING {
+        return Err(data_bail(
+            "polygon_cast 0x001edf50",
+            format_args!("shape {shape:#010x} has {count} ring vertices, over {}", structure::MAX_RING),
+        ));
     }
     let mut ring = Vec::with_capacity(count as usize);
     for i in 0..count {

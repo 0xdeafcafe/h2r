@@ -34,7 +34,7 @@ use preflight::Outputs;
 use crate::sim_native::Memory;
 use runtime::{CpuAbi, GuestFault, TransferAbi};
 use sim_collision::bsp::NONE;
-pub use sim_collision::{Bail, CollisionWorld, Entry, Stats, VectorParity, take_bail};
+pub use sim_collision::{Bail, CollisionWorld, Entry, Stats, VectorParity, data_bail, take_bail, take_data_cause};
 use sim_collision::{Consts, Fault, GuestRead, Outcome, Segment};
 use sim_core::Epoch;
 use sim_core::det::{self, Fp};

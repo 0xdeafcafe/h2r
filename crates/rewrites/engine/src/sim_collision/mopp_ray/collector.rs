@@ -12,7 +12,7 @@ use crate::sim_native::Memory;
 use guest_layout::entry::GuestCall;
 use runtime::CpuAbi;
 use sim_collision::mopp::ray::{Constants, Event, Precision, Raised, RayWalk};
-use sim_collision::{Bail, CollisionWorld, GuestRead};
+use sim_collision::{Bail, CollisionWorld, GuestRead, data_bail};
 use sim_core::det;
 
 const VM_LEN: usize = 0x68;
@@ -72,21 +72,36 @@ impl Setup {
     // constants. A callback is free to modify any of them. A trial whose
     // inputs changed cannot use the pre-callback walk for the remainder.
     fn check_walk_inputs(&self, g: &mut impl CollisionMemory) -> Result<(), Bail> {
-        if g.mopp_revision(self.code)? != self.revision {
-            return Err(Bail::Data);
+        let now = g.mopp_revision(self.code)?;
+        if now != self.revision {
+            return Err(data_bail(
+                "collector walk inputs",
+                format_args!("mopp code {:#010x} revision {} became {now}", self.code, self.revision),
+            ));
         }
         let m = Read(&*g, (0, 0));
         let mut code_and_inverse = [0; 8];
         let mut endpoints = [0; 0x20];
         m.read(self.vm.wrapping_add(l::CODE), &mut code_and_inverse)?;
         m.read(self.vm.wrapping_add(VM_INPUT), &mut endpoints)?;
-        if code_and_inverse[..] != self.bytes[0x10..0x18]
-            || endpoints[..] != self.bytes[0x20..0x40]
-            || m.u32(layout::ONE)? != self.constants.one
-            || m.u32(layout::ZERO)? != self.constants.zero
-            || vec4(&m, l::UNIT)? != self.constants.unit
-        {
-            return Err(Bail::Data);
+        let changed = if code_and_inverse[..] != self.bytes[0x10..0x18] {
+            Some("vm code or inverse scale")
+        } else if endpoints[..] != self.bytes[0x20..0x40] {
+            Some("vm ray endpoints")
+        } else if m.u32(layout::ONE)? != self.constants.one {
+            Some("constant one")
+        } else if m.u32(layout::ZERO)? != self.constants.zero {
+            Some("constant zero")
+        } else if vec4(&m, l::UNIT)? != self.constants.unit {
+            Some("unit vector")
+        } else {
+            None
+        };
+        if let Some(what) = changed {
+            return Err(data_bail(
+                "collector walk inputs",
+                format_args!("{what} changed under a callback (vm {:#010x})", self.vm),
+            ));
         }
         Ok(())
     }
@@ -235,8 +250,12 @@ impl<'w> CollectorCast<'w> {
             Resume::Child(t) => {
                 // A callback that changes the VM to the sibling output-record
                 // path cannot continue as a collector trial.
-                if self.vm_word(g, VM_OUTPUT)? != 0 {
-                    return Err(Bail::Data);
+                let output = self.vm_word(g, VM_OUTPUT)?;
+                if output != 0 {
+                    return Err(data_bail(
+                        "collector child",
+                        format_args!("vm {:#010x} output record {output:#010x} is set", self.vm),
+                    ));
                 }
                 let call = self.method(g, eax, 0x24, t)?;
                 let parent = self.vm_word(g, VM_PARENT)?;
