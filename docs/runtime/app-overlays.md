@@ -71,7 +71,7 @@ Both panels sit on the same bottom margin; the live panel grows upwards.
   `gpu-wait`, on whichever thread does them; with the render thread on it
   overlaps `cpu`) and `wait` (`render-wait`: the game thread waiting for
   the render thread, 0 with it off), and draws per frame (the render
-  thread's included, joined to their frame by `timeline::phase::WorkerFrame`). The map is the level map the game
+  thread's included). The map is the level map the game
   opened last (`kernel::level::last_map`: `maps\<name>.map`, the shared
   maps left out). Then the wgpu backend, whether the render thread is on,
   the raster of the frame being shown, and the drawable size, both in
