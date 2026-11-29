@@ -43,7 +43,7 @@ pub mod globals {
 
 /// `fa100 (ecx: projectile)`. `frame` is the entry's `esp`; the vector copy
 /// is the 12 bytes below it, and the step's frame lies below that.
-pub async fn barrel_projectile<H: Callout + ?Sized>(h: &mut H, projectile: u32, frame: u32) -> u32 {
+pub async fn barrel_projectile<H: Callout>(h: &mut H, projectile: u32, frame: u32) -> u32 {
     let b = h.body(Datum(projectile));
     let def = h.definition(h.read_u32(b.wrapping_add(body::TAG)));
     if !bit(h.read_u32(def.wrapping_add(0xbc)), 5) {
@@ -58,7 +58,7 @@ pub async fn barrel_projectile<H: Callout + ?Sized>(h: &mut H, projectile: u32, 
 }
 
 /// `15cca0 (stack: object, byte) -> eax`; `ret 8`.
-pub async fn shot_record<H: Callout + ?Sized>(h: &mut H, object: u32, byte: u8) -> u32 {
+pub async fn shot_record<H: Callout>(h: &mut H, object: u32, byte: u8) -> u32 {
     let mode = h.read_u32(h.read_u32(globals::MODE_GLOBALS).wrapping_add(0xc14));
     let table = h.read_u32(globals::MODE_TABLE.wrapping_add(mode.wrapping_mul(4)));
     if table == 0 || object == NONE {

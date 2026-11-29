@@ -47,7 +47,7 @@ const SOUND_HELD: u32 = 0x0400_054b;
 const SOUND_BASE: u32 = 0x0700_0101;
 
 /// `1058b0`: whether the call got past the gate.
-pub async fn set_state<H: Callout + ?Sized>(h: &mut H, weapon: u32, state: u32, force: u8) -> bool {
+pub async fn set_state<H: Callout>(h: &mut H, weapon: u32, state: u32, force: u8) -> bool {
     h.call("weapon set state mark b7360", GuestCall::new(addr::MARK_CHANGED).eax(weapon)).await;
     let b = h.body(Datum(weapon));
     if force == 0 {

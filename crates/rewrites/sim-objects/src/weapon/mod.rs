@@ -250,8 +250,8 @@ pub trait WeaponHost {
     fn overheat_state(&mut self, body: &mut ObjectRecord, object: u32, state: u32) -> impl Future<Output = ()> + Send;
     /// `1685a6(ecx: object; 8000071, 1)`: its `eax`.
     fn overheat_ticks(&mut self, body: &mut ObjectRecord, object: u32) -> impl Future<Output = u32> + Send;
-    /// `103a60(eax: object)`: its `eax`, the effect.
-    fn effect_new(&mut self, body: &mut ObjectRecord, object: u32) -> impl Future<Output = u32> + Send;
+    /// `103a60(eax: object, esi: effect)`: its `eax`, the effect; `esi` is the definition effect handle (`+170`), which the update holds there.
+    fn effect_new(&mut self, body: &mut ObjectRecord, object: u32, effect: u32) -> impl Future<Output = u32> + Send;
     /// `177610(eax: effect)`.
     fn effect_stop(&mut self, body: &mut ObjectRecord, effect: u32) -> impl Future<Output = ()> + Send;
     /// `177260(edi: effect; 1)`.

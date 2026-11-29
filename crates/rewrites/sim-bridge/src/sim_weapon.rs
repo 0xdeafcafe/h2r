@@ -308,8 +308,8 @@ impl WeaponHost for WeaponCalls {
         self.0.on(body, "weapon overheat ticks 1685a6", call).await.eax
     }
 
-    async fn effect_new(&mut self, body: &mut ObjectRecord, object: u32) -> u32 {
-        self.0.on(body, "weapon effect new 103a60", GuestCall::new(EFFECT_NEW).eax(object)).await.eax
+    async fn effect_new(&mut self, body: &mut ObjectRecord, object: u32, effect: u32) -> u32 {
+        self.0.on(body, "weapon effect new 103a60", GuestCall::new(EFFECT_NEW).eax(object).esi(effect)).await.eax
     }
 
     async fn effect_stop(&mut self, body: &mut ObjectRecord, effect: u32) {

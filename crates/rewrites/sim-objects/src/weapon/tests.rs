@@ -89,7 +89,7 @@ impl WeaponHost for Fake {
         self.calls.push("overheat ticks".into());
         self.ticks
     }
-    async fn effect_new(&mut self, _: &mut ObjectRecord, _: u32) -> u32 {
+    async fn effect_new(&mut self, _: &mut ObjectRecord, _: u32, _: u32) -> u32 {
         self.calls.push("effect new".into());
         0x55
     }

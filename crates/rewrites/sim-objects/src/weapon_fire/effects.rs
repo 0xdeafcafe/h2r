@@ -40,7 +40,7 @@ pub struct StartArgs {
 
 /// `1039a0 (eax: effect, ecx: weapon; stack: instance, scale, extra) -> eax`;
 /// `ret 0c`.
-pub async fn start_effect<H: Callout + ?Sized>(h: &mut H, effect: u32, weapon: u32, a: StartArgs) -> u32 {
+pub async fn start_effect<H: Callout>(h: &mut H, effect: u32, weapon: u32, a: StartArgs) -> u32 {
     if effect == NONE {
         return NONE;
     }
@@ -72,7 +72,7 @@ pub async fn start_effect<H: Callout + ?Sized>(h: &mut H, effect: u32, weapon: u
 
 /// `103a60 (eax: weapon, esi: effect) -> eax`: the effect spawned on the
 /// weapon's holder (`1766b0`), or none without either.
-pub async fn holder_effect<H: Callout + ?Sized>(h: &mut H, weapon: u32, effect: u32) -> u32 {
+pub async fn holder_effect<H: Callout>(h: &mut H, weapon: u32, effect: u32) -> u32 {
     if effect == NONE {
         return NONE;
     }

@@ -4347,8 +4347,8 @@ impl ::sim_objects::weapon::WeaponHost for TypedVehicle<'_> {
     async fn overheat_ticks(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32) -> u32 {
         self.call(Some(body), 0x1685a6, [None, Some(object), None, None, None, None], &[0x0800_0071, 1]).0
     }
-    async fn effect_new(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32) -> u32 {
-        self.call(Some(body), 0x103a60, [Some(object), None, None, None, None, None], &[]).0
+    async fn effect_new(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32, effect: u32) -> u32 {
+        self.call(Some(body), 0x103a60, [Some(object), None, None, None, Some(effect), None], &[]).0
     }
     async fn effect_stop(&mut self, body: &mut ::sim_objects::ObjectRecord, effect: u32) {
         self.call(Some(body), 0x177610, [Some(effect), None, None, None, None, None], &[]);

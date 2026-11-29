@@ -32,7 +32,7 @@ pub const MOVERS: u32 = 0x0051_07f0;
 /// `109e00`. `frame` is the entry's `esp`: the position's out vector is the
 /// 12 bytes at `frame - 0xc`, and the guest call goes below the frame's
 /// `0x24` bytes.
-pub async fn support_velocity<H: Callout + ?Sized>(h: &mut H, frame: u32, object: u32, out: u32, flag: u8) -> bool {
+pub async fn support_velocity<H: Callout>(h: &mut H, frame: u32, object: u32, out: u32, flag: u8) -> bool {
     let mut root = NONE;
     if object != NONE {
         let mut o = object;

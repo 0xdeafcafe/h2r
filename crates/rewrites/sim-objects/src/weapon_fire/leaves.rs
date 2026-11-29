@@ -33,7 +33,7 @@ pub fn held_by<H: GuestMem + ?Sized>(h: &H, weapon: Datum) -> u32 {
 /// parent is a biped or vehicle answers that grandparent's `+24c` (the
 /// grandparent itself when that is none); otherwise the parent's `+24c`
 /// (the parent handle when none).
-pub async fn owner<H: Callout + ?Sized>(h: &mut H, weapon: Datum) -> u32 {
+pub async fn owner<H: Callout>(h: &mut H, weapon: Datum) -> u32 {
     let b = h.body(weapon);
     let parent = h.read_u32(b.wrapping_add(body::PARENT));
     if parent == NONE {
@@ -59,7 +59,7 @@ pub async fn owner<H: Callout + ?Sized>(h: &mut H, weapon: Datum) -> u32 {
 /// or vehicle that can act (`cd660`) and has the weapon in slot `+212` or
 /// `+213` (`cbd50`, which gets the sign-extended slot byte in `cx` over the
 /// body address's high half in `ecx`).
-pub async fn in_hands<H: Callout + ?Sized>(h: &mut H, weapon: Datum) -> bool {
+pub async fn in_hands<H: Callout>(h: &mut H, weapon: Datum) -> bool {
     let b = h.body(weapon);
     let parent = h.read_u32(b.wrapping_add(body::PARENT));
     if parent == NONE {
@@ -109,7 +109,7 @@ pub fn entry_shape<H: GuestMem + ?Sized>(h: &H, weapon: Datum, strict: u8) -> u3
 /// answers yes; otherwise the seat the record's index names in the unit
 /// definition's seat tag (`+38`, count `+68`, block `+6c` of `1c` bytes)
 /// answers yes when its flags `+14` have bit 1 (and alive) or bit 4.
-pub async fn seat_test<H: Callout + ?Sized>(h: &mut H, record: u32) -> bool {
+pub async fn seat_test<H: Callout>(h: &mut H, record: u32) -> bool {
     let handle = h.read_u32(record);
     if handle == NONE {
         return false;
