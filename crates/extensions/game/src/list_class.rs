@@ -1006,6 +1006,9 @@ struct RegisteredLayout {
     screen_vtable: u32,
     list: Option<ListLayout>,
     style: TransitionStyle,
+    /// The class's layout is the main menu's alone ([`ListClass::menu_pane`]):
+    /// in a game its screen keeps the tag it is built on.
+    menu_only: bool,
 }
 
 static LAYOUTS: Mutex<Vec<RegisteredLayout>> = Mutex::new(Vec::new());
@@ -1127,15 +1130,20 @@ pub fn served_tag(
         }
         return Ok(None);
     }
-    let Some((layout, style)) = LAYOUTS
+    let Some((layout, style, menu_only)) = LAYOUTS
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .iter()
         .find(|layout| layout.screen_vtable == vtable)
-        .map(|layout| (layout.list, layout.style))
+        .map(|layout| (layout.list, layout.style, layout.menu_only))
     else {
         return Ok(None);
     };
+    // A main menu layout places the list on the Controls page; in a game
+    // the screen is the in-game Controller Settings dialog, kept as it is.
+    if menu_only && ingame(m)? {
+        return Ok(None);
+    }
     let at = vtable + TAG_COPY;
     if m.u32(vtable + TAG_SOURCE)? == retail {
         if let Some(anchor) = moved {
@@ -1498,8 +1506,14 @@ impl Rows for ModelRows {
             .filter(|t| !t.is_empty() && *t != crate::video_screen::resolution::VALUE_SLOT)
             .map(str::to_owned)
     }
+    fn description(&self, row: i16) -> Option<u32> {
+        self.model.description(List::Screen(self.screen), row)
+    }
+    fn picture_image(&self) -> Option<u16> {
+        self.model.picture_image(self.screen)
+    }
     fn live_text(&self) -> LiveText {
-        if self.screen == crate::video_screen::SCREEN {
+        if self.screen == crate::video_screen::DISPLAY_SCREEN {
             return LiveText {
                 writes: self.model.resolution_write().into_iter().collect(),
                 ..Default::default()
@@ -1626,6 +1640,7 @@ pub struct ListClass {
     footer: Option<u32>,
     action_buttons: &'static [u32],
     lines: bool,
+    menu_pane: bool,
     loader: Arc<AtomicU32>,
     dialog: Option<crate::ui_kit::dialog::DialogBase>,
     panel: Panel,
@@ -1660,6 +1675,7 @@ impl ListClass {
             footer: None,
             action_buttons: &ACTION_BUTTONS,
             lines: false,
+            menu_pane: false,
             loader: Arc::new(AtomicU32::new(0)),
             dialog: None,
             panel: Panel::default(),
@@ -1669,6 +1685,15 @@ impl ListClass {
     /// rows draw as one line each ([`Rows::line`], module docs).
     pub fn lines(mut self) -> Self {
         self.lines = true;
+        self
+    }
+    /// Its layout, description, picture, frame and panel are placed for the
+    /// main menu's page (the Controls tag) alone. In a game, where the
+    /// screen is built on the in-game Controller Settings dialog
+    /// ([`INGAME_SCREEN_ID`]), it keeps that dialog's own list and gets none
+    /// of them: a block placed for the page would land outside the dialog.
+    pub fn menu_pane(mut self) -> Self {
+        self.menu_pane = true;
         self
     }
     /// Choose the native pane and list tracks. Focus retains the list skin's
@@ -2354,6 +2379,12 @@ pub async fn row_text(
                         .args([id]),
                 )
                 .await?;
+                // As a row's own texts ([`draw_literals`]): where the
+                // lookup does not answer the class's ids the description
+                // would stay empty.
+                if let Some(text) = rows.text(id) {
+                    cx.write(|m| write_literal(m, widget, &text))?;
+                }
             }
             if let (Some(picture), Some(tint), Some(_)) = (
                 shown.picture(screen),
@@ -2603,6 +2634,22 @@ pub async fn destructor(cx: Cx, original: u32, on_free: Option<OnFree>) -> Resul
         on_free(cx, screen).await?;
     }
     Ok(Ret::new(r.eax, 4))
+}
+
+/// The description a screen being set up gets: the class's, or none for a
+/// class whose pane is the main menu's alone ([`ListClass::menu_pane`])
+/// when the screen is in a game. An unreadable game kind counts as the
+/// main menu, as it does for the rows' lines.
+fn menu_description(
+    description: Option<Description>,
+    menu_pane: bool,
+    ingame: Result<bool, MemFault>,
+) -> Option<Description> {
+    if menu_pane && ingame.unwrap_or(false) {
+        None
+    } else {
+        description
+    }
 }
 
 /// The retail page screen's opener (stdcall: page id, window, slot, player
@@ -3156,10 +3203,12 @@ impl hooks::Feature for ListClass {
             });
         let footer = self.footer;
         let pane_ready = self.pane_ready.clone();
+        let menu_pane = self.menu_pane;
         let setup_pane_at = b.entry("set up pane", move |cx| -> EntryFuture {
             let (description, ready) = (description.clone(), pane_ready.clone());
             Box::pin(async move {
                 let screen = cx.entry().ecx;
+                let description = menu_description(description, menu_pane, cx.read(ingame));
                 let ret =
                     setup_pane_footer(cx.clone(), title, footer, description, name, animation)
                         .await?;
@@ -3214,6 +3263,7 @@ impl hooks::Feature for ListClass {
                     screen_vtable: e.screen_vtable,
                     list: layout,
                     style: animation,
+                    menu_only: self.menu_pane,
                 });
             }
         }
@@ -3284,7 +3334,7 @@ mod tests {
     fn video_rows() -> Arc<dyn Rows> {
         Arc::new(ModelRows {
             model: model(),
-            screen: video_screen::SCREEN,
+            screen: video_screen::DISPLAY_SCREEN,
         })
     }
 
@@ -4155,7 +4205,7 @@ mod tests {
         Item::at(ITEM)
             .set_row(&mut g, Some(DatumHandle::new(0x8001, 1)))
             .unwrap();
-        let want = m.line(m.row(video_screen::LIST, 1).unwrap());
+        let want = m.line(m.row(video_screen::DISPLAY_LIST, 1).unwrap());
         assert!(want.starts_with("Frame Rate: "), "{want}");
         let f = {
             let (m, lines) = (Arc::clone(&m), Arc::clone(&lines));
@@ -4164,7 +4214,7 @@ mod tests {
                     cx,
                     Arc::new(ModelRows {
                         model: Arc::clone(&m),
-                        screen: video_screen::SCREEN,
+                        screen: video_screen::DISPLAY_SCREEN,
                     }),
                     None,
                     Some(Arc::clone(&lines)),
@@ -4221,7 +4271,7 @@ mod tests {
                     cx,
                     Arc::new(ModelRows {
                         model: Arc::clone(&m),
-                        screen: video_screen::SCREEN,
+                        screen: video_screen::DISPLAY_SCREEN,
                     }),
                     None,
                     None,
@@ -4420,7 +4470,7 @@ mod tests {
         Item::at(ITEM)
             .set_row(&mut g, Some(DatumHandle::new(0x8001, 1)))
             .unwrap();
-        let list = video_screen::LIST;
+        let list = video_screen::DISPLAY_LIST;
         let want = m.texts(m.row(list, 1).unwrap()).to_vec();
         let f = {
             let m = Arc::clone(&m);
@@ -4429,7 +4479,7 @@ mod tests {
                     cx,
                     Arc::new(ModelRows {
                         model: Arc::clone(&m),
-                        screen: video_screen::SCREEN,
+                        screen: video_screen::DISPLAY_SCREEN,
                     }),
                     None,
                     None,
@@ -4481,7 +4531,7 @@ mod tests {
                     cx,
                     Arc::new(ModelRows {
                         model: Arc::clone(&m),
-                        screen: video_screen::SCREEN,
+                        screen: video_screen::DISPLAY_SCREEN,
                     }),
                     None,
                 ))
@@ -4539,7 +4589,7 @@ mod tests {
     #[test]
     fn the_class_places_six_entries_and_one_table_page() {
         let mut r = hooks::Registry::new(hooks::Switches::defaults());
-        let class = ListClass::new("video-screen", video_screen::SCREEN, model());
+        let class = ListClass::new("video-screen", video_screen::DISPLAY_SCREEN, model());
         assert_eq!(class.loader(), 0);
         r.add(&class).unwrap();
         let plan = r.build(&hooks::Base).unwrap();
@@ -4767,6 +4817,111 @@ mod tests {
         // Nothing focused: nothing set; focus back on row 3 sets it again.
         assert_eq!(draw(u32::MAX).calls, item_calls);
         assert_eq!(draw(DatumHandle::new(0x8001, 3).raw()).calls.len(), 4);
+    }
+
+    /// A Display row's description goes to the screen's description widget
+    /// when the row takes the focus: set through the lookup, then written
+    /// into the widget's own buffer (the lookup, stubbed here, answers
+    /// nothing), and it changes with the focused row.
+    #[test]
+    fn a_display_rows_description_follows_the_focus() {
+        const ITEM: u32 = 0x0060_0000;
+        const WIDGETS: u32 = 0x0070_0000;
+        const DESCRIPTION: u32 = WIDGETS + 0x800;
+        let at = |index: u32| WIDGETS + index * 0x200;
+        let list = SCREEN + ui::LIST;
+        let m = model();
+        let shown = Arc::new(Shown::default());
+        shown.set_widget(SCREEN, DESCRIPTION);
+        let draw = |focused: u32| {
+            let mut g = guest();
+            g.put_u32(STACK + 4, ITEM).put_u32(STACK + 8, 0);
+            g.map(ITEM, Item::SIZE).map(WIDGETS, 0x1000);
+            for widget in [at(0), at(1), DESCRIPTION] {
+                g.put_u32(widget + 0x74, LONG_TEXT_VTABLE);
+            }
+            Item::at(ITEM)
+                .set_row(&mut g, Some(DatumHandle::new(0x8001, 0)))
+                .unwrap();
+            let f = {
+                let (m, shown) = (Arc::clone(&m), Arc::clone(&shown));
+                move |cx| -> EntryFuture {
+                    Box::pin(row_text(
+                        cx,
+                        Arc::new(ModelRows {
+                            model: Arc::clone(&m),
+                            screen: video_screen::DISPLAY_SCREEN,
+                        }),
+                        Some(Arc::clone(&shown)),
+                        None,
+                    ))
+                }
+            };
+            let regs = Regs {
+                esp: STACK,
+                ecx: list,
+                ..Default::default()
+            };
+            let run = testing::run(&f, g, regs, move |c, _| Regs {
+                eax: match c.target {
+                    t if t == points::ITEM_TEXT.base => at(c.args[1]),
+                    t if t == points::LIST_FOCUSED_ROW.base => {
+                        DatumHandle::new(0x8001, focused).raw()
+                    }
+                    _ => 0,
+                },
+                ..Default::default()
+            });
+            assert_eq!(run.result, Ok(Ret::new(0, 8)));
+            let set: Vec<u32> = run
+                .calls
+                .iter()
+                .filter(|c| c.target == points::TEXT_SET.base && c.edi == Some(DESCRIPTION))
+                .map(|c| c.args[0])
+                .collect();
+            let mut b = [0u8; 0x200];
+            run.guest.read(DESCRIPTION + 0x74 + 0x44, &mut b).unwrap();
+            let units: Vec<u16> = b
+                .chunks(2)
+                .map(|c| u16::from_le_bytes([c[0], c[1]]))
+                .take_while(|u| *u != 0)
+                .collect();
+            (set, String::from_utf16(&units).unwrap())
+        };
+        let said = |row: i16| m.description(video_screen::DISPLAY_LIST, row).unwrap();
+        let (set, text) = draw(1);
+        assert_eq!(set, [said(1)]);
+        assert_eq!(text, m.text(said(1)).unwrap());
+        assert!(text.starts_with("How often the picture is shown."), "{text}");
+        // The same focus on the next draw sets nothing more.
+        assert!(draw(1).0.is_empty());
+        // Another row says its own.
+        let (set, text) = draw(2);
+        assert_eq!(set, [said(2)]);
+        assert_eq!(text, m.text(said(2)).unwrap());
+        assert_ne!(said(1), said(2));
+        // The Video menu's rows say theirs through the same rows.
+        let video = ModelRows {
+            model: Arc::clone(&m),
+            screen: video_screen::SCREEN,
+        };
+        assert_eq!(
+            video.description(0).and_then(|id| video.text(id)).as_deref(),
+            Some(video_screen::DISPLAY_ABOUT)
+        );
+        assert_eq!(
+            video.description(1).and_then(|id| video.text(id)).as_deref(),
+            Some(video_screen::GRAPHICS_ABOUT)
+        );
+        assert_eq!(video.description(2), None);
+        // Video shows its picture; a page of settings has none.
+        assert_eq!(video.picture_image(), m.picture_image(video_screen::SCREEN));
+        assert!(video.picture_image().is_some());
+        let display = ModelRows {
+            model: Arc::clone(&m),
+            screen: video_screen::DISPLAY_SCREEN,
+        };
+        assert_eq!(display.picture_image(), None);
     }
 
     #[test]
@@ -5544,6 +5699,7 @@ mod tests {
             screen_vtable: TABLES,
             list: Some(LAYOUT),
             style: TransitionStyle::Default,
+            menu_only: false,
         });
         assert!(has_layout(TABLES));
         assert_eq!(served_tag(&mut g, THEIRS, retail), Ok(None));
@@ -5561,6 +5717,61 @@ mod tests {
             .retain(|layout| layout.screen_vtable != TABLES);
     }
 
+    /// A class whose layout is the main menu's alone ([`ListClass::menu_pane`])
+    /// keeps the tag the lookup found in a game and gets its copy in the
+    /// main menu; its description goes the same way.
+    #[test]
+    fn a_main_menu_layout_and_pane_are_not_served_in_a_game() {
+        let mut g = guest();
+        let retail = controls_tag(&mut g);
+        const VTABLE: u32 = 0x00a6_0000;
+        const OURS: u32 = 0x00a7_0000;
+        g.map(VTABLE, 0x1000)
+            .map(OURS, 4)
+            .map(UI_GAME_KIND & !0xfff, 0x1000);
+        g.put_u32(OURS, VTABLE);
+        LAYOUTS.lock().unwrap().push(RegisteredLayout {
+            screen: "test.menu-only",
+            screen_vtable: VTABLE,
+            list: Some(LAYOUT),
+            style: TransitionStyle::Default,
+            menu_only: true,
+        });
+        g.put_u8(UI_GAME_KIND, 0);
+        assert_eq!(served_tag(&mut g, OURS, retail), Ok(None), "a campaign game");
+        g.put_u8(UI_GAME_KIND, 1);
+        assert_eq!(served_tag(&mut g, OURS, retail), Ok(None), "a multiplayer game");
+        assert_eq!(g.u32(VTABLE + TAG_SOURCE), Ok(0), "no copy was made");
+        g.put_u8(UI_GAME_KIND, MAIN_MENU_KIND);
+        assert_eq!(served_tag(&mut g, OURS, retail), Ok(Some(VTABLE + TAG_COPY)));
+        LAYOUTS
+            .lock()
+            .unwrap()
+            .retain(|layout| layout.screen_vtable != VTABLE);
+
+        let description = || Description {
+            at: TABLES + DESCRIPTION_BLOCK,
+            block: TextBlock {
+                rect: [1, 2, 3, 4],
+                font: 1,
+                colour: [1.0; 3],
+                animation: 0,
+            },
+            shown: Arc::new(Shown::default()),
+            picture: None,
+            picture_at: 0,
+            frame: None,
+            frame_at: 0,
+            panel: Panel::default(),
+            panel_at: 0,
+            rows: None,
+        };
+        assert!(menu_description(Some(description()), true, Ok(true)).is_none());
+        assert!(menu_description(Some(description()), true, Ok(false)).is_some());
+        assert!(menu_description(Some(description()), false, Ok(true)).is_some());
+        assert!(menu_description(None, true, Ok(false)).is_none());
+    }
+
     /// A moved list (a floating menu's anchor) is written on the served
     /// copy at each open, whether the copy is made then or was made before.
     #[test]
@@ -5576,6 +5787,7 @@ mod tests {
             screen_vtable: VTABLE,
             list: Some(LAYOUT),
             style: TransitionStyle::Default,
+            menu_only: false,
         });
         let at = VTABLE + TAG_COPY;
         let list = at + SCREEN_ROOT_SIZE + PANE_SIZE;

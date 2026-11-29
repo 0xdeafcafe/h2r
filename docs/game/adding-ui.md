@@ -212,7 +212,7 @@ queues them in Studio.
 
 | Step | Do | Result |
 |---|---|---|
-| 1 | Add a job to `content/ui/art/generate.yaml`: `id`, `title`, `uses` (the retail picture it replaces), `bitmap` and `image: new` (with `like`), `references` (the slot's retail neighbours, for style), `prompt` (the look, never a game's logo or asset by name), `review.note` | one job per picture |
+| 1 | Add a job to `content/ui/art/generate.yaml`: `id`, `title`, `uses` (the retail picture it replaces), `bitmap` and `image: new` (with `like`), `references` (the slot's retail neighbours, for style), `prompt` (the look, never a game's logo or asset by name), `style` (a name in `styles:` for a look other than the manifest's, as the Settings pane pictures' `blueprint`), `review.note` | one job per picture |
 | 2 | Start Studio with `H2_IMAGEGEN=codex` and `H2_IMAGEGEN_CODEX_MODEL=gpt-6.2-astra` ([switches](../runtime/switches.md)), then run `scripts/ui-art-generate.py <id>` | `image.generate {review}` runs; the picture is a pending item |
 | 3 | Review it in Studio's Review panel ([Reviewing agent work](../editor/editor-guide-content.md#reviewing-agent-work)) | Accept, Comment or Discard |
 | 4 | Accept | the picture is written to the slot as one Textures undo step and saved with the map |
@@ -238,6 +238,7 @@ so it stays put while the list only grows at the end.
 | Bitmap | Item's `tag` | `like` | Ids, in order |
 |---|---|---|---|
 | Xbox Live pane pictures | `ui\screens\game_shell\xbox_live\xbox_live_main_menu\xbox_live` | 2 | `live-clankermatch`, `live-coop`, `live-forge`, `live-firefight`, `live-browser`, `live-mods` |
+| Settings pane pictures | `ui\screens\game_shell\settings_screen\settings` | 1 | `picture-video`, `picture-voice` |
 | Menu icons | `mp_games2` | 0 | `icon-firefight`, `icon-clankers`, `icon-clankermatch`, `icon-halo1`, `icon-filters`, `icon-quick-options`, `icon-video`, `icon-voice`, `icon-siege`, `icon-forge`, `icon-party-games` |
 | Skull bases | `difficulty_options` | 3 | `skull-base-silver`, `skull-base-gold` |
 

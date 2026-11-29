@@ -10,10 +10,12 @@ holds: a setting is one `settings::Def`, and nothing on a screen writes guest
 simulation memory except through a hook that says so (the clamp global in
 "Field of view").
 
-- **Video** on the main menu's Settings list opens the resolution,
-  frame rate, field of view, HUD position and LOD distance options.
-  See "Video screen" and "Field of view". **Voice**, the next row, opens
-  the voice chat options ("Voice screen").
+- **Video** on the main menu's Settings list opens a menu of two pages:
+  **Display** (resolution, frame rate, field of view, HUD position and LOD
+  distance) and **Graphics** (the rendering rows). See "Video screen" and
+  "Field of view". **Voice**, the next row, opens the voice chat options
+  ("Voice screen"). Every row of these screens has a description, shown
+  under the list while the row has the focus.
 - The Controls screen has rows for the controller speaker, the Steam
   Controller (speaker, trackpad aim, left trackpad) and, on iOS, the touch
   controls and Aim Assist ([playstation-audio.md](../audio/playstation-audio.md)
@@ -181,7 +183,51 @@ Frame Rate paces the display, and brightness stays the game's own.
 ## Video screen
 
 The top-level Settings list reads Player Profiles, Game Variants, **Video**
-and **Voice**. Selecting Video opens the display options below.
+and **Voice**. Selecting Video opens a menu of its pages.
+
+```
+Settings            Video               Display
+  Player Profiles     Display     -->     Resolution
+  Game Variants       Graphics -+         Frame Rate
+  Video        -->              |         Field of View
+  Voice                         |         HUD Position
+                                |         LOD Distance
+                                +-->    Graphics (goof page 4608)
+```
+
+| Screen | Id | Class | Rows | Layout |
+|---|---|---|---|---|
+| Video | `video` (`video_screen::SCREEN`) | `video-screen` | Display, Graphics | the Settings screen's Game Variants pane: list on the left, picture on the right, description under the list (`video_screen::menu_class`) |
+| Display | `video.display` (`DISPLAY_SCREEN`) | `video-display` | the table below | the Controls page: two columns, description under the list (`video_screen::page_class`) |
+| Graphics | page 4608 | a `goof` page | [graphics-options.md](../graphics/graphics-options.md) | the retail page screen |
+| Voice | `voice` (`VOICE_SCREEN`) | `voice-screen` | [the screens](settings-menu-screens.md#voice-screen) | as Display |
+
+Each screen is the whole retail page: the header with its title, the list
+and the button bar of the tag it is built on, placed by the menu's own
+centred layout, so nothing leaves the window at any size
+([widescreen projection](../graphics/high-resolution.md#widescreen-projection)).
+
+**Descriptions.** A row has its own description (`ui::Row::describe`,
+`ui::Screen::describe` by setting key; `video_screen::DISPLAY_HELP`,
+`voice_settings::ROW_HELP`), and a setting's row without one says its
+`Def::help`. `ui::Model::description(list, row)` gives the text's id. The
+class's description widget is a text block added to the served copy of the
+tag (`ListClass::description`); `list_class::row_text` sets it when the
+focus moves to another row, and writes the text into the widget's buffer as
+it does a label's. Tests: `video_screen::tests::every_row_of_our_screens_has_its_own_description`,
+`list_class::tests::a_display_rows_description_follows_the_focus`.
+
+**Picture.** Video shows `picture-video` beside its list
+(`ui::Screen::picture`, `video_screen::MENU_PICTURE`: the Settings tag's
+own picture widget, frame and corner bitmaps copied to the served tag).
+Display and Voice have no picture.
+
+**In a game.** The pause menus open Video, Display and Voice as plain lists,
+one line a row, with no description block or picture: the layout and its art
+are the main menu map's (`ListClass::menu_pane`,
+`list_class::tests::a_main_menu_layout_and_pane_are_not_served_in_a_game`).
+
+Display's rows:
 
 | Row | Values | Saved as | Applies | Locked by |
 |---|---|---|---|---|
@@ -226,13 +272,15 @@ fill the viewport. See
 Focusing Video or Voice on the Settings list shows Game Variants' pane with
 the row's own title, description and picture (`Row::help`,
 `video_screen::settings_pane`; the pane hook calls
-`tweakers::settings_pane`). The pictures are `icon-video` and `icon-voice`
-of `mp_games2` ([adding-ui.md](adding-ui.md#7-art-for-a-new-screen)).
+`tweakers::settings_pane`). The pictures are `picture-video` and
+`picture-voice`, images 2 and 3 of the `settings` bitmap
+(`ui_art::SETTINGS`, [adding-ui.md](adding-ui.md#7-art-for-a-new-screen)),
+each the size and format of Game Variants' picture, image 1.
 
 The Settings screen's string lookup does not answer our ids, so the texts of
 these rows are written straight into the text widgets' buffers
 (`list_class::write_literal`: the row labels in `retail_rows`, the pane texts
-in `settings_pane`). The rows inside the Video and Voice screens get the same: after
+in `settings_pane`). The rows inside the Video, Display and Voice screens get the same: after
 `list_class::row_text` has set a row's texts through the lookup, it writes the
 text of each id the class owns (`Rows::text`, the model's texts, but not the
 Resolution value, which is rewritten in memory) into the item's text widget
@@ -244,9 +292,9 @@ the buffer the draw reads.
 The pane's text block 0 is its description; the screen
 has no title block, so the title goes over block 1, the first decorative
 flavour text. The panel picture is the widget whose block shows image 1 of
-the `settings` bitmap (two images, so `set_image` refuses ours): its block is
-copied (`PICTURE_COPIES`), the copy names the `mp_games2` datum Quick Options'
-picture uses, and the widget reads the copy (`list_class::retarget_picture`).
+the `settings` bitmap; `list_class::set_image` gives it the row's image of
+the same bitmap, and image 1 again for Game Variants. A map whose `settings`
+bitmap lacks the image keeps Game Variants' picture and says so once.
 
 The frame rate applies at the window's next turn (`app::fps::FpsControl`).
 The render thread applies resolution at a frame boundary
@@ -257,23 +305,26 @@ does nothing. A bad variable is reported and ignored, so the saved value is
 used. Above 30, the frame rate redraws the newest game frame more often
 ([high-framerate.md](high-framerate.md)). Headless runs (`h2 run`) have none of it.
 
-The **Graphics** row below LOD Distance opens the Graphics page
+Video's **Graphics** row opens the Graphics page
 ([graphics-options.md](../graphics/graphics-options.md)), a `goof` page of
 ours that lists the rendering rows (preset, Lighting, Shadows, Reflections,
-Anti-Aliasing, Texture Filtering, Ambient Occlusion). B returns to Video. The
+Anti-Aliasing, Texture Filtering, Ambient Occlusion), each with its
+description under the list. B returns to Video. The
 page offers only the values whose stage is built. In a game the row says the
 page is in the main menu's map and does not open it.
 
 Code: the rows are `Def`s in `crates/extensions/game/src/setting_defs.rs` with a `menu` naming
-the screen; `game::video_screen::model` builds the screen as
-`ui::Screen::new("video").rows_from_settings(..)`, the Video and Voice rows as
+the screen; `game::video_screen::model` builds Video as two rows
+(`ui::Row::open(DISPLAY_SCREEN)`, `ui::Row::page(..)`), Display as
+`ui::Screen::new("video.display").rows_from_menu(.., "video")`, the Video and Voice rows as
 `ui::extend(List::Settings, 2)` and the speaker row as
 `ui::extend(List::Controls, 6)` ([Settings as a schema](#settings-as-a-schema));
 the hooks registered by `layout_glue::install` ask that model for counts,
 texts and presses. `h2 play` reads the saved frame rate, resolution, HUD position,
 LOD distance and mute button when no flag or variable sets them. Tests:
-`video_screen`'s tests for the Video rows, their exact
-labels and values, and saving live changes.
+`video_screen`'s tests for the Video and Display rows, their exact
+labels and values, and saving live changes;
+`pause_menu::tests::video_walks_into_display_and_back` for the way in and out.
 
 ### How the screen is made (Local, static reading of the retail XBE)
 

@@ -75,8 +75,19 @@ pub const DIFFICULTY_OPTIONS: Art = Art {
     ids: &["skull-base-silver", "skull-base-gold"],
 };
 
+/// The Settings list's pane pictures (256 by 512, shaped like retail image
+/// 1, Game Variants' own): what the Video and Voice rows show in the pane
+/// on the right, and what the Video page shows beside its list
+/// (`crate::video_screen`).
+pub const SETTINGS: Art = Art {
+    bitmap: r"ui\screens\game_shell\settings_screen\settings",
+    // Player Profiles' picture and Game Variants'.
+    retail_images: Some(2),
+    ids: &["picture-video", "picture-voice"],
+};
+
 /// Every bitmap, in the order `content/ui/package.toml` lists its item.
-pub const ALL: [&Art; 3] = [&XBOX_LIVE, &MP_GAMES2, &DIFFICULTY_OPTIONS];
+pub const ALL: [&Art; 4] = [&XBOX_LIVE, &MP_GAMES2, &DIFFICULTY_OPTIONS, &SETTINGS];
 
 /// The `xbox_live` image of `id`, in a constant: an id that is not in
 /// [`XBOX_LIVE_IDS`] is an error where the constant is evaluated.
@@ -120,6 +131,9 @@ mod tests {
         assert_eq!(MP_GAMES2.image("icon-party-games"), Some(21));
         assert_eq!(DIFFICULTY_OPTIONS.image("skull-base-gold"), None);
         assert_eq!(XBOX_LIVE.image("nope"), None);
+        assert_eq!(SETTINGS.image("picture-video"), Some(2));
+        assert_eq!(SETTINGS.image("picture-voice"), Some(3));
+        assert_eq!(SETTINGS.image("icon-video"), None, "the pane shows a picture, not an icon");
     }
 
     #[test]
