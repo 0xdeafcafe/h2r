@@ -92,7 +92,10 @@ pub enum MenuRefusal {
     Widget(Gap),
     /// A bitmap widget's draw the overlay does not make.
     Bitmap(bitmaps::Refusal),
-    /// The overlay refused the widget's items.
+    /// The overlay refused the widget's items, as the layout noted it
+    /// (`layout_cause`): counted as `unlisted`.
+    Layout(&'static str),
+    /// The overlay refused to join the entry's items to its run.
     Unlisted,
     /// The host did not place the run's pass.
     Pass,
@@ -162,7 +165,7 @@ impl MenuRefusal {
             MenuRefusal::Widget(Gap { draw: Unread::Model, .. }) => Ui::OverlayMenuRefusedModel,
             MenuRefusal::Widget(Gap { draw: Unread::Draw, .. }) => Ui::OverlayMenuRefusedDraw,
             MenuRefusal::Widget(Gap { draw: Unread::Unreadable, .. }) => Ui::OverlayMenuRefusedUnreadable,
-            MenuRefusal::Unlisted => Ui::OverlayMenuRefusedUnlisted,
+            MenuRefusal::Layout(_) | MenuRefusal::Unlisted => Ui::OverlayMenuRefusedUnlisted,
             MenuRefusal::Pass => Ui::OverlayMenuRefusedPass,
         }
     }
@@ -177,6 +180,7 @@ impl MenuRefusal {
             MenuRefusal::Mismatched => "menus: claim mismatched".to_string(),
             MenuRefusal::Widget(gap) => format!("menus: {:?} {}", gap.draw, gap.cause),
             MenuRefusal::Bitmap(why) => format!("menus: bitmap {why:?}"),
+            MenuRefusal::Layout(cause) => format!("menus: unlisted {cause}"),
             MenuRefusal::Unlisted => "menus: unlisted".to_string(),
             MenuRefusal::Pass => "menus: pass".to_string(),
         };
@@ -386,13 +390,27 @@ fn entry_frame(mem: &dyn GuestRead, e: &ListEntry, viewport: u32) -> Result<UiFr
 fn part(mem: &dyn GuestRead, e: &ListEntry, viewport: u32, fonts: &dyn UiText) -> Result<Overlay, MenuRefusal> {
     let frame = entry_frame(mem, e, viewport)?;
     let mut part = Overlay::new(walk::CANVAS);
-    if walk::draw_list(&frame, fonts, &mut part)
-        .iter()
-        .any(|l| l.note.is_some())
-    {
-        return Err(MenuRefusal::Unlisted);
+    let listed = walk::draw_list(&frame, fonts, &mut part);
+    if let Some(note) = listed.iter().find_map(|l| l.note.as_deref()) {
+        return Err(MenuRefusal::Layout(layout_cause(note)));
     }
     Ok(part)
+}
+
+/// The name of a layout note (`scene_extract::ui::Listed::note`), for the
+/// gap's log line: what the overlay refused, or the font that did not lay
+/// the text out.
+fn layout_cause(note: &str) -> &'static str {
+    match note.strip_prefix("the overlay refused it: ") {
+        Some("NoTarget") => "no_target",
+        Some("Clip") => "clip",
+        Some("Material") => "material",
+        Some("Geometry") => "geometry",
+        Some(_) => "overlay",
+        None if note.contains("does not lay out the text") => "font",
+        None if note.contains("widgets past") => "widgets",
+        None => "layout",
+    }
 }
 
 /// `list`'s claim over `mem`: its drawn entries that list exactly, in runs
@@ -867,6 +885,16 @@ mod tests {
         assert_eq!(refused, [(2, MenuRefusal::from(Gap::class("draw_custom")))]);
         assert_eq!(claim.run_of, [Some(0), Some(0), None, Some(1), Some(1)]);
         assert!(refused.iter().all(|(_, why)| host_draws(*why)), "the custom picture is the host's, not a gap");
+    }
+
+    #[test]
+    fn a_layout_note_names_its_cause_and_counts_as_unlisted() {
+        assert_eq!(layout_cause("the overlay refused it: Clip"), "clip");
+        assert_eq!(layout_cause("the overlay refused it: Geometry"), "geometry");
+        assert_eq!(layout_cause("font 3 does not lay out the text"), "font");
+        assert_eq!(layout_cause("9 widgets past the 256 the guest collects"), "widgets");
+        assert_eq!(MenuRefusal::Layout("clip").counter(), Ui::OverlayMenuRefusedUnlisted);
+        assert!(!host_draws(MenuRefusal::Layout("clip")));
     }
 
     #[test]

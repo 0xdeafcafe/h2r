@@ -74,7 +74,7 @@ The gaps count by reason in `render.stats`:
 | `text` | text or button label | by its gap, below |
 | `model` | model scene | by its gap, below |
 | `draw` | list, button or custom draw | by its gap, below |
-| `unlisted` | any listed class | layout preparation fails, including unavailable font pages |
+| `unlisted` | any listed class | layout preparation fails, named by its cause in the gap (`menus: unlisted <cause>`): `clip`, `material`, `geometry`, `no_target` (the overlay refused the item), `font` (the fonts do not lay the text out, including unavailable pages), `widgets` (past the 256 the guest collects) |
 
 Each text and class refusal is a `ui_overlay::Gap`: the draw and the first check that refused it, kept as `scene_kept_ui_widget_<cause>` ([retire-d3d-menus.md](retire-d3d-menus.md#what-is-kept)):
 
@@ -84,7 +84,7 @@ Each text and class refusal is a `ui_overlay::Gap`: the draw and the first check
 | `text_debug` | the widget index display or the rectangle outlines are on (a button's art draws the same; only its label changes) |
 | `text_interface` | the text accessor, the string slot or the buffer setter is not retail's |
 | `text_glyphs` | glyph output is off, or no glyph ring or bitmap is active |
-| `text_style` | interface flags past bit 2, or its `+0x16`, `+0x18`, `+0x20` overrides |
+| `text_style` | interface flags past bit 2, or its wrap word (`+0x16`) or character limit (`+0x18`) not the constructor's (1, -1; `0x0022ccc9`, `0x0022ccad`); no retail builder writes them |
 | `text_tabs`, `text_reveal` | explicit tab stops (`+0x38`); the reveal cursor (`+0x3c`), which writes guest state |
 | `text_token` | a private-use unit whose handler writes text at the draw (a name, a clock) |
 | `text_scale`, `text_offset` | a projection scale not 1; an animated offset out of range |
@@ -94,7 +94,11 @@ Each text and class refusal is a `ui_overlay::Gap`: the draw and the first check
 | `art_image`, `art_texture`, `art_scale` | image out of range, empty or not resident; projection not finite or not positive |
 | `draw_keyboard`, `draw_class`, `draw_runtime_class`, `draw_custom` | the virtual keyboard's draw (`0x00237c04`, its caret and selection quads); a draw no reader knows; a vtable outside the image's UI tables; a host-drawn picture (`Host::ui_custom_widget`) |
 
-The lookups that find nothing draw nothing, as the guest's do: no screen collection (`0x001482e8`), no UI globals (`0x00148350`), no skin, a none datum, a screen id no `wgit` has. A screen lookup that misses writes the id to `0x0047ff54` (`0x001480ff`); a left-out button or list draw writes it too (`ui_overlay::left_out`). The art is centred in its view's extent (`0x002360c3`: half the view's width and height), so an inset view moves it; an animated offset converts as `cvttss2si` does, out of range adding 0.
+The lookups that find nothing draw nothing, as the guest's do: no screen collection (`0x001482e8`), no UI globals (`0x00148350`), no skin, a none datum, a screen id no `wgit` has. A screen lookup that misses writes the id to `0x0047ff54` (`0x001480ff`); a left-out button or list draw writes it too (`ui_overlay::left_out`).
+
+A text block with flag bit 3 (`0x00253765`: font 1, no shadow, the reveal cursor at 0) also writes `wigl +0x4c` to the interface's `+0x20` (`0x0025385b`). The draw multiplies the projected advance scale by it before dividing by the rectangle's width (`0x0022d04c`), so the overlay's `TextLayout.scale` is the projection's times `+0x20` and the rectangle is unchanged (`text::projected`). A text whose rectangle is wholly off the canvas draws nothing, as the guest clips each glyph to the window (`0x0013f700`); a shadow pushed past the canvas's edge is clipped away and the face still draws (`scene_extract::ui::widget`). Neither is a gap.
+
+The art is centred in its view's extent (`0x002360c3`: half the view's width and height), so an inset view moves it; an animated offset converts as `cvttss2si` does, out of range adding 0.
 
 ## Bitmap widgets
 

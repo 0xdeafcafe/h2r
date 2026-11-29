@@ -387,14 +387,16 @@ const MAX_STOPS: i32 = 8;
 /// `0x0022d067`): the rectangle's corners projected at the widget's Z
 /// about the full canvas's centre (`0x002360c3`) and truncated to `i16`,
 /// `[top, left, bottom, right]` Y down; the scale is the projected width
-/// over the rectangle's, times the interface's `+0x20` (1, `text_style`).
-fn projected(mem: &dyn GuestRead, widget: u32, [top, left, bottom, right]: [i16; 4]) -> Result<([i16; 4], f32), Gap> {
+/// over the rectangle's, times the interface's `+0x20` (`mulss` before the
+/// `divss`, `0x0022d04c`): 1 from the interface's constructor, and
+/// `wigl +0x4c` for a text block with flag bit 3 (`0x0025385b`).
+fn projected(mem: &dyn GuestRead, widget: u32, [top, left, bottom, right]: [i16; 4], factor: f32) -> Result<([i16; 4], f32), Gap> {
     use super::bitmaps::{project, truncated, Lens};
     let lens = Lens::read(mem).ok_or(Unread::Unreadable)?;
     let z = number(mem, widget, 0x60)?;
     let near = project(&lens, [f32::from(left), f32::from(top), z], super::FULL_SCREEN);
     let far = project(&lens, [f32::from(right), f32::from(bottom), z], super::FULL_SCREEN);
-    let scale = (far[0] - near[0]) / (i32::from(right) - i32::from(left)) as f32;
+    let scale = (far[0] - near[0]) * factor / (i32::from(right) - i32::from(left)) as f32;
     let rect = [truncated(near[1]), truncated(near[0]), truncated(far[1]), truncated(far[0])];
     Ok((rect, scale))
 }
@@ -453,7 +455,6 @@ pub(super) fn read_widget(
     if flags & !7 != 0
         || half(mem, iface, 0x16)? != 1
         || word(mem, iface, 0x18)? != u32::MAX
-        || number(mem, iface, 0x20)? != 1.0
     {
         return Err(Gap::text("text_style"));
     }
@@ -474,7 +475,7 @@ pub(super) fn read_widget(
         // `0x0022cd71`: no width or no height, nothing drawn.
         return Ok(w);
     }
-    let (rect, scale) = projected(mem, widget, w.rect)?;
+    let (rect, scale) = projected(mem, widget, w.rect, number(mem, iface, 0x20)?)?;
     let layout = TextLayout {
         scale,
         stops: stops(mem, iface, rect[1])?,
@@ -664,6 +665,17 @@ mod tests {
         let far = read_widget(&m, w, 2.0, false).unwrap();
         assert_eq!(far.rect, [-1, 0, 7, 8]);
         assert!(matches!(far.content, UiContent::Text { layout, .. } if layout.scale == 0.5));
+        // A flag 8 text block's scale (`wigl +0x4c`, interface `+0x20`) is
+        // a factor of the advance scale, which the rectangle does not take.
+        m.0.insert(iface + 0x20, 1.5f32.to_bits());
+        let scaled = read_widget(&m, w, 2.0, false).unwrap();
+        assert_eq!(scaled.rect, far.rect);
+        assert!(matches!(scaled.content, UiContent::Text { layout, .. } if layout.scale == 0.75));
+        m.0.insert(iface + 0x20, 1f32.to_bits());
+        // The wrap word and the character limit stay the game's.
+        m.0.insert(iface + 0x14, 0x0000_0004);
+        assert_eq!(read_widget(&m, w, 2.0, false), Err(Gap::text("text_style")));
+        m.0.insert(iface + 0x14, 0x0001_0004);
         // No width: the draw returns before the line renderer.
         m.0.insert(w + 0x60, 0);
         m.0.insert(w + 0x24, 0x0000_0010);
