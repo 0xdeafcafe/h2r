@@ -45,42 +45,60 @@ fn game_menus_array_grows_by_one_only_while_the_feature_is_built() {
 #[test]
 fn only_the_party_leader_who_runs_the_game_gets_the_row() {
     let leader = [0, 1, 2, 3, 4, END_GAME];
-    assert!(offered(&leader, HOST, true));
+    assert!(offered(&leader, gate(HOST, true)));
     // Offline (split screen): no host to be.
     let offline = Menu {
         networking: false,
         host: false,
         matchmaking: false,
     };
-    assert!(offered(&leader, offline, true));
+    assert!(offered(&leader, gate(offline, true)));
     // Not the leader, or matchmaking: retail leaves End Game out.
-    assert!(!offered(&[0, 1, 2], HOST, true), "no End Game");
-    assert!(!offered(&[0, 1, 2, 3], HOST, true), "no End Game");
+    assert!(!offered(&[0, 1, 2], gate(HOST, true)), "no End Game");
+    assert!(!offered(&[0, 1, 2, 3], gate(HOST, true)), "no End Game");
     let matchmaking = Menu {
         matchmaking: true,
         ..HOST
     };
-    assert!(!offered(&leader, matchmaking, true), "matchmaking");
+    assert!(!offered(&leader, gate(matchmaking, true)), "matchmaking");
     let member = Menu {
         host: false,
         ..HOST
     };
-    assert!(!offered(&leader, member, true), "a networked game hosted elsewhere");
-    assert!(!offered(&leader, HOST, false), "nothing on Game Setup");
+    assert!(!offered(&leader, gate(member, true)), "a networked game hosted elsewhere");
+    assert!(!offered(&leader, gate(HOST, false)), "nothing on Game Setup");
     assert!(
-        !offered(&[0, 1, 2, SETUP_ACTION, END_GAME], HOST, true),
+        !offered(&[0, 1, 2, SETUP_ACTION, END_GAME], gate(HOST, true)),
         "already there"
     );
 }
 
 #[test]
-fn the_row_goes_just_above_end_game() {
+fn the_gate_is_a_value_point_the_feature_registers() {
+    use crate::ui_kit::points::{self, Kind, PointError};
+    assert!(!points::global().knows(Kind::Value, GATE_POINT) || cfg!(test));
+    register_gate();
+    assert!(points::global().knows(Kind::Value, GATE_POINT));
+    assert!(gate_open(HOST, true));
+    assert_eq!(points::global().get_bool(GATE_POINT), Ok(true));
+    assert!(!gate_open(HOST, false));
+    assert_eq!(points::global().get_bool(GATE_POINT), Ok(false));
+    // An unregistered name is an error the reader names.
+    assert!(matches!(
+        points::global().get_bool("pause.nope"),
+        Err(PointError::Unbound(_))
+    ));
+}
+
+#[test]
+fn the_row_goes_just_under_leave_game() {
     assert_eq!(
         placed(&[0, 1, 2, 3, 4, END_GAME]),
-        [0, 1, 2, 3, 4, SETUP_ACTION, END_GAME]
+        [0, SETUP_ACTION, 1, 2, 3, 4, END_GAME]
     );
-    assert_eq!(placed(&[0, 1, 2, END_GAME]), [0, 1, 2, SETUP_ACTION, END_GAME]);
-    assert_eq!(placed(&[0, 1, 2]), [0, 1, 2, SETUP_ACTION]);
+    assert_eq!(placed(&[0, 1, 2, END_GAME]), [0, SETUP_ACTION, 1, 2, END_GAME]);
+    assert_eq!(placed(&[0]), [0, SETUP_ACTION]);
+    assert_eq!(placed(&[1, 2]), [SETUP_ACTION, 1, 2], "no Leave Game: first");
 }
 
 #[test]
@@ -88,9 +106,9 @@ fn adding_the_row_writes_every_word_in_slot_order() {
     let retail = [0u16, 1, 2, 4, END_GAME];
     let mut g = menu(grown(ARRAY_NAME, 6, true), &retail);
     assert_eq!(add_row(&mut g, ARRAY).unwrap(), 6);
-    assert_eq!(actions(&g, ARRAY).unwrap(), [0, 1, 2, 4, SETUP_ACTION, END_GAME]);
+    assert_eq!(actions(&g, ARRAY).unwrap(), [0, SETUP_ACTION, 1, 2, 4, END_GAME]);
     // A second build of the list never adds a second row.
-    assert!(!offered(&actions(&g, ARRAY).unwrap(), HOST, true));
+    assert!(!offered(&actions(&g, ARRAY).unwrap(), true));
     // Without the room grown, refused by name.
     let mut full = menu(6, &[0, 1, 2, 3, 4, END_GAME]);
     let err = add_row(&mut full, ARRAY).unwrap_err();

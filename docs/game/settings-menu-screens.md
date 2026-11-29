@@ -27,7 +27,7 @@ game handles its original Settings row directly. Both features are
 stateless for snapshots: they draw their rows from guest memory and hold
 no host state, so they never forbid a machine keyframe.
 
-**Game Setup** shows above End Game for the party leader of a custom
+**Game Setup** shows under Leave Game for the party leader of a custom
 game ("Game Setup from the pause menu" below).
 
 ### How Start opens it (Local, static)
@@ -226,11 +226,13 @@ off is left out.
 - **Who gets the row.** Retail shows End Game (action 5) only on the
   console that leads the party (`0x592f0`) outside matchmaking (lobby
   mode `0x19989d` not 6). An `after` hook on the list's constructor
-  (`MP_MENU_LIST_CTOR`) adds our row (action word `0x30`) just above End
-  Game when the list has End Game, the life cycle is not matchmaking's,
-  this console hosts the squad session (session `+0x40` equal to
-  `+0x72d8`) or the game is offline, and Game Setup has a row
-  (`pause_change_map::offered`, `avail`, `setup_rows`). Every other
+  (`MP_MENU_LIST_CTOR`) adds our row (action word `0x30`) just under Leave
+  Game (action 0) when the list has End Game and the value point
+  `pause.game_setup` (`pause_change_map::GATE_POINT`, registered on
+  `ui_kit::points`) is true: the life cycle is not matchmaking's, this
+  console hosts the squad session (session `+0x40` equal to `+0x72d8`) or
+  the game is offline, and Game Setup has a row (`pause_change_map::gate`,
+  `offered`, `avail`, `setup_rows`). Every other
   player's GAME MENU is retail's. The rows' array (name `0x4593a8`) is
   made one row larger while the feature is built
   (`pause_change_map::list_count`, from the datum array hook in
@@ -355,7 +357,7 @@ the list per account. A host row would call that same HLE.
 ### Tests
 
 `game::pause_change_map::tests` covers who gets the Game Setup row, its
-place above End Game, Game Setup's rows in order per lobby mode and
+place under Leave Game, Game Setup's rows in order per lobby mode and
 what each offers, Change Map's opening per lobby mode, the game types
 and the built-in list read from guest memory, the draft (a map, a
 variant, both, Quick Options changes and refusals), the confirm dialog,

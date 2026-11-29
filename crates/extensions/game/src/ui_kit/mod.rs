@@ -27,6 +27,7 @@
 //! - [`screens`]: our existing screens described, with samples.
 //! - [`preview`]: a screen drawn offline from the disc's tags and fonts.
 //! - [`picker`]: the value picker, retail's `low_level_settings`.
+//! - [`points`]: the data points features register by name.
 //! - [`page`]: a screen's behaviour as a pure state machine, table-tested.
 //! - [`data`]: our screens' presentation, in `assets/ui/` (YAML).
 //! - [`components`]: the design system, its specimens and the layout
@@ -54,6 +55,7 @@ pub(crate) mod level_art;
 pub mod lifecycle;
 pub mod page;
 pub mod picker;
+pub mod points;
 pub mod preview;
 pub mod retail_edits;
 pub mod screen;
