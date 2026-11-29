@@ -487,7 +487,7 @@ the next iteration.
 | `1c81c0` | `player_slots` | Target expiry and vehicle dialogue for two player slots |
 | `201c80` | `squads` | Periodic squad calls and staggered slot updates |
 | `268510` | `maintenance` | Tick cadence, per-datum age and selection |
-| `1e2f50` | `actors` | Rotating selection of five actors and the two update passes |
+| `1e2f50` | `actors` | Rotating selection of five active actors and the two update passes; the iterator `1e46c0` passes over an actor whose byte `+9` is clear |
 | `20fb30` | `dialogue_queues` | Queue deadlines, interruption priority and playback records |
 | `293830` | `slot_updates` | Occupied-slot iteration and salted handles |
 | `1e3240` | `teardown` | Active-actor cleanup and completion flags |
