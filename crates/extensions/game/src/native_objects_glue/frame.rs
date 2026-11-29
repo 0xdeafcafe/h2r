@@ -129,6 +129,15 @@ fn sort_key(handle: u32, model: u32, part: &DisplayPart) -> SortKey {
     }
 }
 
+/// A dirty pose's gap, logged once per object.
+fn log_dirty_pose_gap(handle: u32, why: &render_bridge::native_scene_lists::FrameModelsError) {
+    static LOGGED: std::sync::Mutex<Option<HashSet<u32>>> = std::sync::Mutex::new(None);
+    let mut logged = LOGGED.lock().unwrap_or_else(|e| e.into_inner());
+    if logged.get_or_insert_with(HashSet::new).insert(handle) {
+        eprintln!("native-objects: object {handle:#x} not drawn until a tick builds its pose: {why}");
+    }
+}
+
 impl Glue {
     pub(super) fn draw_frame_objects(
         &self,
@@ -186,10 +195,19 @@ impl Glue {
         let mut seen = HashSet::new();
         for &handle in &drawn {
             let records =
-                render_bridge::native_scene_lists::frame_models(mem, handle, lod, mounted)
-                    .unwrap_or_else(|why| {
+                match render_bridge::native_scene_lists::frame_models(mem, handle, lod, mounted) {
+                    Ok(records) => records,
+                    // No tick has built this pose yet (the first frames of a
+                    // level, before a tick's end): a named gap, drawn when a
+                    // tick has built it. docs/graphics/native-objects.md.
+                    Err(why @ render_bridge::native_scene_lists::FrameModelsError::DirtyPose { .. }) => {
+                        log_dirty_pose_gap(handle, &why);
+                        continue;
+                    }
+                    Err(why) => {
                         panic!("one_frame: object {handle:#x} model or pose extraction: {why}")
-                    });
+                    }
+                };
             extracted.extend(
                 records
                     .into_iter()

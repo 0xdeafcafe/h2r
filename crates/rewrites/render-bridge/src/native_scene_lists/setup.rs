@@ -470,8 +470,37 @@ type ModelSections = (frame_scene::ObjectFrame, u32, Vec<DisplaySection>);
 /// their nodes from `mounted`, the native renderer's models.
 pub fn frame_models(
     m: &dyn GuestMemory, handle: u32, lod: LodDetail, mounted: DisplayGeometry<'_>,
-) -> std::result::Result<Vec<ModelSections>, String> {
-    model_records(m, handle, lod, Some(mounted), true).map_err(|why| format!("{why:?}"))
+) -> std::result::Result<Vec<ModelSections>, FrameModelsError> {
+    model_records(m, handle, lod, Some(mounted), true).map_err(|why| match why {
+        // The frame step reads matrices and never builds them
+        // (docs/engine/sim-render-split.md, "2. Node matrices"): a pose
+        // no tick has built yet is a named gap, not a refusal to panic on.
+        Refusal::Palette(PaletteRefusal::DirtyPose { section }) => FrameModelsError::DirtyPose { section },
+        other => FrameModelsError::Refused(format!("{other:?}")),
+    })
+}
+
+/// Why [`frame_models`] has no records for an object.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FrameModelsError {
+    /// The object's node matrices are stale (body flag bit 30) and a drawn
+    /// section is pose-dependent: no tick has run its tick-end build since
+    /// the pose went dirty (`engine::tick_poses`), and the frame step
+    /// cannot evaluate it. The object draws nothing until a tick builds it.
+    DirtyPose { section: u8 },
+    /// Any other refusal, as its text.
+    Refused(String),
+}
+
+impl std::fmt::Display for FrameModelsError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::DirtyPose { section } => {
+                write!(f, "Palette(dirty pose: section {section} is pose-dependent)")
+            }
+            Self::Refused(why) => f.write_str(why),
+        }
+    }
 }
 
 fn model_records(
@@ -1079,6 +1108,22 @@ mod setup_tests {
         assert!(frame_models(&m, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED).unwrap().is_empty());
         m.put_u32(DEFINITION + 0x38, 0xdead_beef);
         assert!(frame_models(&m, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED).is_err());
+    }
+
+    /// A pose no tick has built (the first frames of a level) is a named
+    /// gap for the frame step, and the same object draws once built.
+    #[test]
+    fn frame_models_names_a_dirty_pose_and_draws_it_once_built() {
+        use engine::tick_poses::DIRTY;
+        let (mut m, _) = fixture();
+        m.put_u32(HLMT + 0xc4, 0b11);
+        m.put_u16(ROOT + 0x112, 0x500).put_u32(ROOT + 4, (1 << 19) | (1 << 24) | DIRTY);
+        let err = frame_models(&m, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED).unwrap_err();
+        assert!(matches!(err, FrameModelsError::DirtyPose { .. }), "{err:?}");
+        assert!(err.to_string().starts_with("Palette(dirty pose: section "));
+        let flags = m.u32(ROOT + 4).unwrap();
+        m.put_u32(ROOT + 4, flags & !DIRTY);
+        assert!(frame_models(&m, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED).is_ok());
     }
 
     #[test]

@@ -160,7 +160,7 @@ A call the setup cannot build (a refusal of `Refusal`: memory, layout, x87 or MX
 
 | Source | `PaletteRefusal` | What retail does there |
 |---|---|---|
-| a dirty pose with a pose-dependent section drawn (`palette::object_pose`) | `DirtyPose { section }` | evaluates the pose at `0x000bd7b2`; a biped with body `+0x34b` set is skipped (`0x000bd71d`). The tick-end build leaves none ([sim-render-split.md](../engine/sim-render-split.md), "2. Node matrices") |
+| a dirty pose with a pose-dependent section drawn (`palette::object_pose`) | `DirtyPose { section }` (one_frame: `FrameModelsError::DirtyPose`, a gap: the object is not drawn and `native-objects: object ... not drawn until a tick builds its pose` logs once, until a tick's end build clears it) | evaluates the pose at `0x000bd7b2`; a biped with body `+0x34b` set is skipped (`0x000bd71d`). The tick-end build leaves none ([sim-render-split.md](../engine/sim-render-split.md), "2. Node matrices") |
 | a speaking unit's record block (body `+0x110`) with no records, over 256, or fewer than the model's nodes | `OverlayRecords { size, nodes }` | draws scratch rows it never copied |
 | an overlay clip whose graph or element does not exist; one whose resource is not resident or still being read | `OverlayClip { clip }`, `OverlayUnresident { clip }` | reads through a missing graph; loads the resource and blocks (`0x001237e0`) |
 | the animation kernel declining an overlay's `0x002798a0` call; flag arrays past the 32-byte node mask; a rebuild parent outside the records | `OverlaySample { element, decline }`, `OverlayMask { bytes }`, `OverlayRebuild` | |
