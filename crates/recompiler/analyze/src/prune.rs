@@ -4,8 +4,9 @@
 //! Nodes are owners. An edge to a replaced function's entry stops there
 //! (the cut); an edge to one of its interior entries keeps the whole owner.
 //! Every function discovery found by anything but a direct call or tail
-//! call is a root, and so is every code address stored anywhere: an
-//! immediate in code or an aligned word in a data section. A function is
+//! call is a root, and so is every function entry stored anywhere: an
+//! immediate in code or an aligned word in a data section (not a switch's
+//! jump table slot, and not a word that lands inside a function). A function is
 //! dropped only when no root reaches it without passing a cut.
 //!
 //! [`Graph::build`] reads the analyzer's CFGs once; [`keep_in`] walks a
@@ -55,9 +56,11 @@ pub struct Graph {
     /// jumps to (a jump target, a switch case). The rest of `interior` is an
     /// instruction start a data word or immediate happens to equal.
     pub jump_targets: BTreeSet<u32>,
-    /// Code addresses stored in data: aligned words in data sections
-    /// (vtables, callback and handler tables). Always roots. The addresses
-    /// held by code are [`Node::refs`].
+    /// Function entries stored in data: aligned words in data sections
+    /// (vtables, callback and handler tables), less the slots of switch
+    /// jump tables. Always roots. A word that lands inside a function
+    /// rather than on its entry is not here. The addresses held by code are
+    /// [`Node::refs`].
     pub stored: BTreeSet<u32>,
     /// The words behind `stored`: location in a data section, to the code
     /// address it holds.
@@ -166,13 +169,26 @@ impl Graph {
             }
             g.functions.insert(entry, node);
         }
+        // The words a `jmp [table + index * 4]` reads are not stored code
+        // pointers: the switch's own function reads them, and its CFG
+        // already has an edge for each case.
+        let slots = jump_table_slots(analysis);
         for s in xbe.sections.iter().filter(|s| !is_code_section(s)) {
             if let Ok(bytes) = xbe.section_bytes(s) {
-                g.stored.extend(bytes.as_chunks::<4>().0.iter().map(|w| u32::from_le_bytes(*w)));
+                for (i, w) in bytes.as_chunks::<4>().0.iter().enumerate() {
+                    if !slots.contains(&s.va.wrapping_add(4 * i as u32)) {
+                        g.stored.insert(u32::from_le_bytes(*w));
+                    }
+                }
             }
         }
         // Keep only values that land on code, mapping instruction starts
-        // inside a function to their owner.
+        // inside a function to their owner. Only a value that is a function
+        // entry stays in `stored`: a word that lands strictly inside a
+        // function is a case label, a handler of its own try block or a
+        // number that equals an instruction start, and none of those enters
+        // the function from outside. (Retail: a table of random numbers in
+        // `.rdata` and the Dolby tables land inside 140 render functions.)
         let mut lands = |g: &mut Graph, v: u32| {
             if g.functions.contains_key(&v) || g.interior.contains_key(&v) {
                 true
@@ -185,7 +201,7 @@ impl Graph {
         };
         let stored = std::mem::take(&mut g.stored);
         for v in stored {
-            if lands(&mut g, v) {
+            if lands(&mut g, v) && g.functions.contains_key(&v) {
                 g.stored.insert(v);
             }
         }
@@ -194,8 +210,9 @@ impl Graph {
             if let Ok(bytes) = xbe.section_bytes(s) {
                 for (i, w) in bytes.as_chunks::<4>().0.iter().enumerate() {
                     let v = u32::from_le_bytes(*w);
-                    if g.stored.contains(&v) {
-                        g.stored_at.insert(s.va.wrapping_add(4 * i as u32), v);
+                    let at = s.va.wrapping_add(4 * i as u32);
+                    if g.stored.contains(&v) && !slots.contains(&at) {
+                        g.stored_at.insert(at, v);
                     }
                 }
             }
@@ -219,6 +236,16 @@ impl Graph {
         g.functions = functions;
         g
     }
+}
+
+/// The address of every word a switch's `jmp [table + index * 4]` can read,
+/// holes included.
+fn jump_table_slots(analysis: &Analysis) -> BTreeSet<u32> {
+    analysis
+        .jump_tables
+        .values()
+        .flat_map(|jt| (0..jt.count).map(move |i| jt.table.wrapping_add(4 * i)))
+        .collect()
 }
 
 /// The functions a lift keeps when `replaced` entries are implemented in
@@ -1035,6 +1062,51 @@ mod tests {
         let k = keep(&xbe, &a, &set(&[0x11010]), &set(&[]));
         assert_eq!(k.kept, set(&[0x11000, 0x11020]));
         assert_eq!(k.dropped.keys().copied().collect::<BTreeSet<_>>(), set(&[0x11010, 0x11030]));
+    }
+
+    /// The entry calls `0x11020`, a three-case switch whose table is at
+    /// `0x11030`: three slots, and the word after them is not one.
+    fn switch_image() -> Vec<u8> {
+        let mut code = vec![0xCCu8; 0x60];
+        let mut put = |va: u32, bytes: &[u8]| {
+            let o = (va - 0x11000) as usize;
+            code[o..o + bytes.len()].copy_from_slice(bytes);
+        };
+        put(0x11000, &[0xE8, 0x1B, 0, 0, 0, 0xC3]);
+        put(0x11020, &[0x83, 0xF8, 0x02]);
+        put(0x11023, &[0x77, 0x1B]);
+        put(0x11025, &[0xFF, 0x24, 0x85, 0x30, 0x10, 0x01, 0x00]);
+        for (i, t) in [0x11040u32, 0x11041, 0x11042].iter().enumerate() {
+            put(0x11030 + i as u32 * 4, &t.to_le_bytes());
+        }
+        put(0x11040, &[0xC3, 0xC3, 0xC3]);
+        crate::tests::xbe_with(&code)
+    }
+
+    #[test]
+    fn a_jump_table_names_its_slots() {
+        let data = switch_image();
+        let xbe = Xbe::parse(&data).unwrap();
+        let a = crate::analyze(&xbe).unwrap();
+        assert_eq!(jump_table_slots(&a), set(&[0x11030, 0x11034, 0x11038]));
+    }
+
+    /// A data word that lands inside a function (a number that equals an
+    /// instruction start) is no root; one that is a function's entry is.
+    #[test]
+    fn only_a_stored_function_entry_is_a_stored_root() {
+        // 0x11000: call 0x11010; ret. 0x11010: mov eax, 1; inc eax; ret (the
+        // inc is at 0x11015, an instruction start inside the function).
+        let mut code = vec![0xCCu8; 0x20];
+        code[..6].copy_from_slice(&[0xE8, 0x0B, 0, 0, 0, 0xC3]);
+        code[0x10..0x17].copy_from_slice(&[0xB8, 1, 0, 0, 0, 0x40, 0xC3]);
+        let data = crate::tests::xbe_full(&code, 0x100, &[0x11015, 0x11010]);
+        let xbe = Xbe::parse(&data).unwrap();
+        let a = crate::analyze(&xbe).unwrap();
+        let g = Graph::build(&xbe, &a);
+        assert!(g.stored.contains(&0x11010), "{:?}", g.stored);
+        assert!(!g.stored.contains(&0x11015), "{:?}", g.stored);
+        assert_eq!(g.interior.get(&0x11015), Some(&0x11010));
     }
 
     /// Library `[0x8000, 0x9000)`. The entry 0x1000 calls 0x8000, which
