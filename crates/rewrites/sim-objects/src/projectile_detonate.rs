@@ -224,11 +224,13 @@ pub async fn detonate<H: Callout>(h: &mut H, entry: u32, object: u32, flag: u32,
             h.write_u16(l(0x188), 0xffff);
             h.call("projectile damage init d6660", GuestCall::new(DAMAGE_INIT).edx(l(0x10c)).args([effect])).await;
             let byte = h.read_u8(d + def::PACKET_BYTE);
-            let first = h.read_u32(l(0x10c));
+            // The packet's flags are its second dword: `d6660` writes the
+            // effect at `+0` and clears the rest.
+            let first = h.read_u32(l(0x110));
             let born = h.read_u32(l(0x4c));
             h.write_u8(l(0x190), (byte & 0x3f) | 0x80);
             h.write_u32(l(0x160), born);
-            h.write_u32(l(0x10c), first | 0x1008);
+            h.write_u32(l(0x110), first | 0x1008);
             h.call("projectile world basis b9fc0", GuestCall::new(WORLD_BASIS).eax(object).esi(l(0x148)).edi(0)).await;
             h.call("projectile world position b9dd0", GuestCall::new(WORLD_POSITION).eax(object).esi(l(0x130))).await;
             let (x, y, z) = (h.read_u32(l(0x130)), h.read_u32(l(0x134)), h.read_u32(l(0x138)));

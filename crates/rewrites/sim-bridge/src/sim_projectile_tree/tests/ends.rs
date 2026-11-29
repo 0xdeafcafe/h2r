@@ -12,41 +12,41 @@ use guest_layout::entry::f80_from_f32;
 const PARENT: u32 = 0xe200_0002;
 const CHILD_A: u32 = 0xe200_0003;
 const CHILD_B: u32 = 0xe200_0004;
-const TABLE_AT: u32 = 0x0063_2000;
-const DEF_AT: u32 = 0x0063_2400;
+pub(super) const TABLE_AT: u32 = 0x0063_2000;
+pub(super) const DEF_AT: u32 = 0x0063_2400;
 const MODE_AT: u32 = 0x0063_2800;
 const CLOCK_AT: u32 = 0x0063_2840;
 const ZERO_AT: u32 = 0x0063_2880;
 const SOUND_AT: u32 = 0x0063_2890;
 const UP_AT: u32 = 0x0063_28a0;
 const SPAWN_AT: u32 = 0x0063_28b0;
-const SEED_AT: u32 = 0x0063_28c0;
+pub(super) const SEED_AT: u32 = 0x0063_28c0;
 const POS_AT: u32 = 0x0063_2900;
 const FWD_AT: u32 = 0x0063_2910;
 const VEC_AT: u32 = 0x0063_2920;
 const EXTRA_AT: u32 = 0x0063_2930;
-const TAG: u32 = 0xe3e3_0009;
-const NONE: u32 = u32::MAX;
+pub(super) const TAG: u32 = 0xe3e3_0009;
+pub(super) const NONE: u32 = u32::MAX;
 
 use sim_objects::projectile_detonate::addr as a;
 
-fn put16(w: &mut Writes, at: u32, v: u16) {
+pub(super) fn put16(w: &mut Writes, at: u32, v: u16) {
     w.push((at, v.to_le_bytes().to_vec()));
 }
 
-fn putf(w: &mut Writes, at: u32, v: f32) {
+pub(super) fn putf(w: &mut Writes, at: u32, v: f32) {
     put(w, at, v.to_bits());
 }
 
 /// An object in slot `slot` of kind `kind`.
-fn object(w: &mut Writes, slot: u32, kind: u8) {
+pub(super) fn object(w: &mut Writes, slot: u32, kind: u8) {
     let header = DATA_PTR + 12 * slot;
     put8(w, header + 3, kind);
     put(w, header + 8, body(slot));
 }
 
 /// The tables, constants and pointers every case reads.
-fn tables(w: &mut Writes, mode: u8, game_type: u32) {
+pub(super) fn tables(w: &mut Writes, mode: u8, game_type: u32) {
     put(w, points::TAG_ENTRIES.base, TABLE_AT);
     put(w, TABLE_AT + ((TAG & 0xffff) << 4) + 8, DEF_AT);
     put(w, 0x004e_6948, MODE_AT);
@@ -191,7 +191,7 @@ fn det_world(d: &Det) -> Writes {
         putf(&mut w, s + 0x130 + 4 * i, 50.0 + i as f32);
     }
     put16(&mut w, s + 0xa8, 0x0077);
-    put(&mut w, s + 0x10c, 0x0100);
+    put(&mut w, s + 0x110, 0x0100);
     put(&mut w, s + 0xa0, 0x66);
     w
 }

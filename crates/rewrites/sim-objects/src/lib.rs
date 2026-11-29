@@ -40,6 +40,7 @@ pub mod phase;
 pub mod projectile;
 pub mod projectile_collide;
 pub mod projectile_detonate;
+pub mod projectile_hit;
 pub mod projectile_target;
 pub mod projectile_leaves;
 pub mod projectile_part;

@@ -2738,6 +2738,9 @@ points! { ALL;
     PROJECTILE_SPAWN_EFFECT @ 0x000f_cbc0: [fn(position: eax, forward: ecx, tag: edx, vector: esi, attached: stack 0, flat: stack 1) ret 8], Hot; "docs/engine/lifted-to-rust-map.md";
     /// Spawns a detonation's chain points and sounds for the definition tag in `eax`: the position, the forward vector, the optional vector, the marker word and the extra pointer on the stack.
     PROJECTILE_SPAWN_SOUNDS @ 0x000f_cea0: [fn(tag: eax, position: stack 0, forward: stack 1, vector: stack 2, marker: stack 3, extra: stack 4) ret 20], Hot; "docs/engine/lifted-to-rust-map.md";
+    // The projectile's hit (`sim_objects::projectile_hit`).
+    /// The projectile's hit on what it struck: the velocity in `eax`; the object, the collision record, the point out, the velocity argument's vector and the count on the stack.
+    PROJECTILE_HIT @ 0x000f_aa60: [fn(velocity: eax, object: stack 0, record: stack 1, position: stack 2, velocity_arg: stack 3, count: stack 4) ret 20], Hot; "docs/engine/lifted-to-rust-map.md";
     // Slice K: the damage group's section queries (`sim_objects::damage::leaves`).
     /// The object's damage information block: its definition's link (`+38`) names a definition whose block (`+60` count, `+64` data) has an element; 0 for none.
     DAMAGE_INFO @ 0x000d_5b60: [fn(object: ecx) -> eax ret 0], Hot; "docs/engine/object-update.md";
