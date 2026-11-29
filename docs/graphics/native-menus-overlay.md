@@ -271,6 +271,8 @@ A menu list is placed in the menu fit (`ui_layout::menu_fit`, [high-resolution.m
 | Piece | Result |
 |---|---|
 | a quad or fill, axis-aligned, with an edge within 1 of x = 0 or 640 (y = 0 or 480) on a shrunk axis | a strip from its fitted edge to the window's edge, drawn after it, holding the piece's edge column (UVs and colours of the edge held constant); on both axes the eight cells of a nine-slice ring |
+| the same piece with a wrapping sampler and coordinates outside 0 to 1 (a repeating tick row, text band or grid) | its strips continue the repeat at the piece's density (coordinates past its own, which the wrapping sampler repeats), so the art tiles and does not smear |
+| a bar: at least 384 wide, at most 96 tall, starting or ending within 24 of a side of the canvas (the title and button bars) | strips to both window edges, from the bar's own fitted end, though its art stops short of the far canvas edge |
 | any other piece (text, model view, a piece away from the edges, a rotated quad) | fitted as it is |
 
 ```
@@ -284,7 +286,7 @@ A menu list is placed in the menu fit (`ui_layout::menu_fit`, [high-resolution.m
 +------------------------------------------+
 ```
 
-The strips copy the piece's item (material, blend, clip mapped like the piece's), so they draw as it does. HUD lists are not widened: their groups hold their own anchors. Tests: `hud_overlay::widen::tests`.
+The strips copy the piece's item (material, blend, clip mapped like the piece's), so they draw as it does. HUD lists are not widened: their groups hold their own anchors. Tests: `hud_overlay::widen::tests` (`a_repeating_piece_tiles_its_strips`, `only_a_repeat_tiles`, `a_bar_runs_to_the_window_edge`).
 
 ## Related
 
