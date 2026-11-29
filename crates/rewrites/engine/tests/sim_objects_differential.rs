@@ -560,7 +560,7 @@ fn pose_fold(g: &mut Guest, at_call: &[u32; 8], sp: u32, target: u32) {
         0xf06e0 => vec![stack(0), stack(1), stack(3), stack(4), stack(5), stack(6)],
         0x1cb9d0 => vec![at_call[0], at_call[2], at_call[7], stack(0)],
         0x1cc1a0 => vec![at_call[0], at_call[2]],
-        0x1c6470 => vec![at_call[2], stack(0), stack(1), stack(2), stack(3), stack(4)],
+        0x1c6470 => vec![at_call[1], at_call[2], stack(0), stack(1), stack(2), stack(3), stack(4)],
         0x1dceb0 => vec![at_call[2]],
         0x1daea0 => vec![at_call[2], stack(0)],
         0x1c7100 => {
@@ -4512,6 +4512,7 @@ impl ::sim_objects::vehicle_pose::PoseHost for TypedVehicle<'_> {
         &mut self,
         body: &mut ::sim_objects::ObjectRecord,
         slot: ::sim_objects::vehicle_pose::Slot,
+        graph_datum: u32,
         animation: u32,
     ) -> bool {
         use ::sim_objects::vehicle_pose::Slot;
@@ -4519,7 +4520,7 @@ impl ::sim_objects::vehicle_pose::PoseHost for TypedVehicle<'_> {
         self.al(
             body,
             0x1c6470,
-            [Some(record), None, Some(0), None, None, None],
+            [Some(record), Some(graph_datum), Some(0), None, None, None],
             &[animation, u32::MAX, u32::MAX, u32::MAX, u32::MAX],
         )
     }
