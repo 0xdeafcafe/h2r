@@ -301,8 +301,55 @@ built method becomes one function whose name is the method with `.` as
 `?` key is optional; a bare type word is a type, other text is kept as
 the field's description) and whose description is the summary, result
 shape and example. `parse_call` maps a tool call back to its method and
-params. The chat panel runs those through the same command layer as the
-UI.
+params. The Chat panel ([Chat](#chat)) runs those through the same
+command layer as the UI.
+
+## Chat
+
+The Chat panel is a model that drives Studio. Its tools are Studio's own
+agent API methods, so everything it does is a call a socket client could
+make: undoable (`doc.undo`) and logged (the Log shows `Chat called
+<method>`). The panel is a tab of the bottom dock in every scope, beside
+**Review**. The owner's side is
+[Chatting with Studio](editor-guide-content.md#chatting-with-studio).
+
+| Piece | File | What it does |
+|---|---|---|
+| Session | `ai/session.rs` | History, the one model step in flight, the queued calls, the approval they hold for, usage. Owns no `App`; the worker only streams events back |
+| Driver | `api/chat.rs` | `Api::step_chat`, run between frames by the API's frame hook: takes the panel's requests, reads the model's answer, runs one queued call through `Api::call`, starts the next step once every call has its result |
+| Tools | `ai/tools.rs` | `chat_tools`: every built method but `chat.*`, the shared core first, then the shown scope's namespaces, cut to 128 (OpenAI's limit). `session.methods` lists the rest |
+| Panel, model | `ui/chat.rs`, `ai/chat.rs` | The history, call rows, approval row and input; `H2_CHAT_MODEL`, default `gpt-6.2-sol` ([switches](../runtime/switches.md)) |
+
+Each step sends the history under a system message with the context:
+the shown scope, the front document, the selection and the game pairing.
+A send takes at most 24 steps; past that the turn stops with an error.
+A tool result is cut to 6000 characters.
+
+A call asks the owner first when it writes files, exports, or starts or
+pairs a game: its last name part is `save`, `save_as`, `export`,
+`extract`, `write`, `build`, `accept`, `generate`, `install`, `golden`
+or `dump` (writes files), or `start`, `play`, `connect`, `preview`,
+`audio`, `run`, `shoot`, `listen`, `launch`, `reload` or `playtest`
+(starts or pairs a game). It holds in the panel's approval row, or for
+`chat.approve`, unless the panel's **Auto** switch is on. A denied call
+gives the model the result `the owner declined this call`. A model that
+names a `chat.*` method gets a failed result.
+
+| Method | Params | Answers |
+|---|---|---|
+| `chat.send` | `text`, `auto?` | `{turn, model, provider}` at once; the turn runs between frames. Refused while a turn runs (`REFUSED`), with no key (`ai.no_key`) |
+| `chat.history` | `since?` | `{running, thinking, auto, provider, model, streaming, pending, error, usage, entries, next}` |
+| `chat.stop` | none | `{stopped}`: the answer is dropped, calls not run are denied, streamed text stays |
+| `chat.approve` | `allow` | `{resolved}`: false when no call is held; the call runs at the next frame |
+
+An entry is `{i, role, ...}`: `user`, `assistant` and `notice` have
+`text`; `call` has `id, method, args, state, result, asks`, where `state`
+is `waiting`, `done`, `failed` or `denied`. `pending` is the call that
+asks: `{id, method, args, asks}`. A failure of the provider (`ai.no_key`,
+`ai.quota`, a dropped stream) is in `error` as `{what, why}`, not a
+refused call; the next send clears it. Tests
+(`api/tests/chat_tests.rs`) run the fake chat provider and drive the
+frames by hand.
 
 ## Content checks
 

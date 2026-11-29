@@ -797,6 +797,9 @@ pub struct App {
     pub image_panel: image_gen::Panel,
     /// The work agents left for the owner's verdict (`app::review`).
     pub reviews: review::Reviews,
+    /// The Chat panel's session: history, the turn running, the approval
+    /// asked (`ai::session`, `api/chat.rs`).
+    pub chat: crate::ai::session::ChatSession,
     /// How the field panel shows unnamed fields, saved with the layout
     /// (`fields::Settings`).
     pub tag_fields: crate::fields::Settings,
@@ -925,6 +928,7 @@ impl App {
             ai: Default::default(),
             image_panel: Default::default(),
             reviews: Default::default(),
+            chat: Default::default(),
             tag_fields: Default::default(),
             tag_homes: Default::default(),
             tag_browse: None,

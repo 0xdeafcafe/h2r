@@ -17,7 +17,24 @@ use super::keys::{self, KeyStore, Secret};
 use super::provider::Privacy;
 
 pub const OPENAI_CHAT_URL: &str = "https://api.openai.com/v1/chat/completions";
-pub const DEFAULT_CHAT_MODEL: &str = "gpt-4.1";
+/// The model the chat uses unless [`MODEL_VAR`] names another.
+pub const DEFAULT_CHAT_MODEL: &str = "gpt-6.2-sol";
+/// The switch that names the chat model (docs/runtime/switches.md).
+pub const MODEL_VAR: &str = "H2_CHAT_MODEL";
+
+/// The chat model: `H2_CHAT_MODEL` when set and not blank, else
+/// [`DEFAULT_CHAT_MODEL`].
+pub fn chat_model() -> String {
+    model_from(std::env::var(MODEL_VAR).ok().as_deref())
+}
+
+/// [`chat_model`] for a given value of the switch.
+pub fn model_from(value: Option<&str>) -> String {
+    match value.map(str::trim).filter(|v| !v.is_empty()) {
+        Some(m) => m.to_owned(),
+        None => DEFAULT_CHAT_MODEL.to_owned(),
+    }
+}
 
 /// A function the model may call.
 #[derive(Clone, Debug, PartialEq)]
@@ -308,7 +325,7 @@ pub struct OpenAiChat {
 
 impl Default for OpenAiChat {
     fn default() -> Self {
-        OpenAiChat::with_transport(DEFAULT_CHAT_MODEL, Box::new(Https))
+        OpenAiChat::with_transport(&chat_model(), Box::new(Https))
     }
 }
 

@@ -638,6 +638,14 @@ pub fn panel_body_with(ui: &Ui, id: &str, flags: ChildFlags, body: impl FnOnce()
         .build(ui, body);
 }
 
+/// [`panel_body`] that leaves `reserve` points of the panel under it (a
+/// chat's input box), never less than four lines for the body itself.
+pub fn panel_body_above(ui: &Ui, id: &str, reserve: f32, body: impl FnOnce()) {
+    let height = (ui.content_region_avail()[1] - reserve)
+        .max(ui.text_line_height_with_spacing() * 4.0);
+    ui.child_window(id).size([0.0, height]).build(ui, body);
+}
+
 /// A pane that scrolls on its own beside others in one panel (the
 /// Console's job list, its log and its shell): `width` wide (0 takes what
 /// is left), the height left in the panel, never less than four lines,

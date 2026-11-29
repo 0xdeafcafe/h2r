@@ -19,6 +19,7 @@ pub mod policy;
 pub mod provenance;
 pub mod provider;
 pub mod providers;
+pub mod session;
 pub mod tools;
 
 pub use jobs::{Hub, JobInfo, JobState};
