@@ -31,7 +31,7 @@ use sim_objects::vehicle_leaves::{
 };
 use sim_objects::x80::{f32_from_f80, f80_from_f64};
 use sim_objects::{ObjectCore, ObjectRecord};
-use guest_layout::Datum;
+use guest_layout::{Datum, Off};
 
 use crate::callouts::{Scratch, call};
 
@@ -70,7 +70,6 @@ const K_ATTACH_SHORT: u32 = 0x0046_78c0;
 const K_ATTACH_LONG: u32 = 0x0046_78bc;
 const EEC90: u32 = 0x000e_ec90;
 const EF070: u32 = 0x000e_f070;
-const SLIDE: u32 = 0x0020_53c0;
 const K_ATTACH_LIMIT: u32 = 0x0046_78d4;
 const G_VECTOR_A: u32 = 0x0046_87a8;
 const G_VECTOR_B: u32 = 0x0046_87ac;
@@ -110,7 +109,6 @@ pub const GUEST_CALLS: &[u32] = &[
     REATTACH,
     EEC90,
     EF070,
-    SLIDE,
     B7740,
     B1C4B00,
     NODE_MATRIX,
@@ -355,7 +353,7 @@ impl VehicleHost for VehicleCalls {
 
     async fn attach(&mut self, body: &mut ObjectRecord, object: u32, cell: &mut f32) {
         // `ef4f0`: the kernel over the working copy; `eec90` and `ef070`
-        // (the type calls), `f42f0` and `2053c0` are the guest calls.
+        // (the type calls) are the guest calls; `f42f0` and `2053c0` are kernels.
         let t = self.u32_at(points::GAME_TIME.base);
         let d = self.definition_address(body.field(ObjectCore::DEFINITION).raw());
         let vector = |host: &Self, global: u32| {
@@ -627,14 +625,12 @@ impl AttachHost for VehicleCalls {
     }
 
     async fn slide(&mut self, body: &mut ObjectRecord, direction: f32, step: f32) {
+        // `2053c0`: the kernel over the lean in the working copy.
         let d = self.definition_address(body.field(ObjectCore::DEFINITION).raw());
-        let (lean, rate) = (self.body_addr + 0x3dc, d + 0x1f4);
-        self.on(
-            body,
-            "attach slide 2053c0",
-            GuestCall::new(SLIDE).ecx(lean).edx(rate).args([direction.to_bits(), step.to_bits()]),
-        )
-        .await;
+        let rates = [0, 4, 8, 12].map(|o| self.f32_at(d + 0x1f4 + o));
+        let lean = Off::<f32>::new(0x3dc);
+        let next = vehicle_leaves::slide(body.field(lean), rates, self.f32_at(K_ONE), direction, step);
+        body.set_field(lean, next);
     }
 }
 
