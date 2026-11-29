@@ -467,7 +467,8 @@ feature id, `after_feature`; two unrelated mutating rows are a plan conflict).
 The plan lists them as `tick start: ...` and `tick end: ...` lines
 (`Plan::tick_text`) and the film hook digest covers them. A late plan's rows
 (`Plan::attach_observers`) join the same table. The steps, the phase owners,
-the presentation phases (`impl.sim.present`), the ledger (`sim.ledger`, the
+the phases ported whole from their lifted bodies
+(`engine::tick_phases`), the presentation phases (`impl.sim.present`), the ledger (`sim.ledger`, the
 ratchet that only falls) and the proof are in [sim-rewrite-tick.md](sim-rewrite-tick.md).
 
 ## AI: the port plan

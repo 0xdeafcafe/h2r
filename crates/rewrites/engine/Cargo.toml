@@ -30,6 +30,9 @@ sim-collision.workspace = true
 sim-objects.workspace = true
 # The effects phase's walk behind src/effects_phase.rs (docs/engine/effects-parts.md).
 sim-effects.workspace = true
+# The gain-to-dB conversion the tick phases' sound-class fades take
+# (src/tick_phases/sound_classes.rs).
+sim-sound.workspace = true
 # For src/runtime_glue.rs (feature `runtime-glue`): registration of the
 # adapters with the runtime's dispatch table.
 runtime = { workspace = true, optional = true }
