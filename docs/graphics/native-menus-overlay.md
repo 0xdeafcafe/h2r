@@ -62,6 +62,8 @@ Every other draw is the game's, counted by what is not read (`render.stats`, `na
 
 No guest draw runs: the device is never made. A drawn widget the overlay does not make is a gap, and a gap never stops the game. Its guest draw is left out like a claimed one, nothing is drawn in its place, the gap is logged once a run by name at error level (`gap: menus: <draw> <cause>`, one helper, `render_bridge::gap`) and the reason below counts each time in `render.stats`. 
 
+The virtual keyboard screen's draw (`0x00237c04`) is a gap for its caret and selection quads, but its first step is not drawing: `0x00238cba` copies the typed buffer (`screen +0x818`) into the screen's third text widget, which is the name box. A left-out keyboard draw writes that copy (`ui_overlay::text::keyboard_left_out`): the units up to one short of the field's capacity, zero padded, the length at interface `+0x3e`, and the reveal cursor to 0 unless it is off. The field shows the typed text a frame later, as the list's text is read before its draws are left out.
+
 A refused entry is a run of its own with an empty part (`Claim::leave_out`); a list the host will not place, or whose viewport is not the full screen, is one empty run (`claim_nothing`); a list too long to read is logged and its guest draws run as the game has them. A text token whose body is not ported writes nothing and is logged once (`ui text: token <name> is not ported`). Sim and memory-corruption stops stay panics.
 
 The gaps count by reason in `render.stats`:
@@ -90,7 +92,7 @@ Each text and class refusal is a `ui_overlay::Gap`: the draw and the first check
 | `list_number`, `list_tree` | the arrows' or the art's lookups: a depth, alpha or offset not finite; a parent or sibling chain past 65536 links (a cycle, which hangs the guest) |
 | `button_focus`, `button_class` | a focus accessor not retail's (the button's `+0x2c`, `+0x30`, the screen's `+0x50`, `+0x54`); an image slot (`+0x44`) that is neither the button's `0x00254173` nor the keyboard key's `0x002377f6` |
 | `art_image`, `art_texture`, `art_scale` | image out of range, empty or not resident; projection not finite or not positive |
-| `draw_keyboard`, `draw_class`, `draw_runtime_class`, `draw_custom` | the virtual keyboard's draw (`0x00237c04`, caret and key art); a draw no reader knows; a vtable outside the image's UI tables; a host-drawn picture (`Host::ui_custom_widget`) |
+| `draw_keyboard`, `draw_class`, `draw_runtime_class`, `draw_custom` | the virtual keyboard's draw (`0x00237c04`, its caret and selection quads); a draw no reader knows; a vtable outside the image's UI tables; a host-drawn picture (`Host::ui_custom_widget`) |
 
 The lookups that find nothing draw nothing, as the guest's do: no screen collection (`0x001482e8`), no UI globals (`0x00148350`), no skin, a none datum, a screen id no `wgit` has. A screen lookup that misses writes the id to `0x0047ff54` (`0x001480ff`); a left-out button or list draw writes it too (`ui_overlay::left_out`). The art is centred in its view's extent (`0x002360c3`: half the view's width and height), so an inset view moves it; an animated offset converts as `cvttss2si` does, out of range adding 0.
 

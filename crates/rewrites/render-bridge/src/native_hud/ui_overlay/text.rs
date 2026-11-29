@@ -261,6 +261,91 @@ pub(super) fn left_out(mem: &mut dyn GuestMemory, widget: u32, button: bool) {
     }
 }
 
+/// The virtual keyboard screen's draw (`0x00237c04`) starts with
+/// `0x00238cba`: the screen's third text widget (kind 6, in the screen's
+/// own children) takes the typed buffer at `screen + 0x818` through its
+/// interface's setter (`0x0022f50d`, `0x0022f545`) before the draw makes the
+/// caret and selection quads. The overlay leaves that draw out, so the
+/// field's text is written here, as the setter writes it: the buffer's
+/// units up to one short of the capacity, zero padded, then the length at
+/// `+0x3e` (`0x0022f4db`) and, unless the reveal cursor is off (negative),
+/// the cursor back to 0.
+pub(super) fn keyboard_left_out(mem: &mut dyn GuestMemory, screen: u32) {
+    let plan = {
+        let ro = super::Ro(&*mem);
+        (|| -> Result<Option<(u32, Vec<u16>, u32)>, Gap> {
+            let source = word(&ro, screen, KEYBOARD_BUFFER)?;
+            let Some(field) = nth_child_of_kind(&ro, screen, KEYBOARD_FIELD_KIND, KEYBOARD_FIELD)? else {
+                return Ok(None);
+            };
+            if source == 0 {
+                return Ok(None);
+            }
+            let (iface, capacity) = interface(&ro, field, false)?;
+            let mut units = Vec::new();
+            for i in 0..capacity - 1 {
+                let unit = half(&ro, source, i * 2)?;
+                if unit == 0 {
+                    break;
+                }
+                units.push(unit);
+            }
+            Ok(Some((iface, units, capacity)))
+        })()
+    };
+    let (iface, units, capacity) = match plan {
+        Ok(Some(plan)) => plan,
+        Ok(None) => return,
+        Err(why) => {
+            crate::gap::once(format_args!("menus: the keyboard's text does not read ({})", why.cause));
+            return;
+        }
+    };
+    let mut bytes = Vec::with_capacity(capacity as usize * 2);
+    for i in 0..capacity as usize {
+        bytes.extend_from_slice(&units.get(i).copied().unwrap_or(0).to_le_bytes());
+    }
+    let cursor = half(&super::Ro(&*mem), iface, 0x3c).map(|c| c as i16);
+    let wrote = mem.write(iface + 0x44, &bytes).is_ok()
+        && mem.write(iface + 0x3e, &(units.len() as u16).to_le_bytes()).is_ok()
+        && match cursor {
+            Ok(c) if c >= 0 => mem.write(iface + 0x3c, &0u16.to_le_bytes()).is_ok(),
+            Ok(_) => true,
+            Err(_) => false,
+        };
+    if !wrote {
+        crate::gap::once("menus: the keyboard's text does not write");
+    }
+}
+
+/// The external buffer pointer in the keyboard screen (`+0x818`).
+const KEYBOARD_BUFFER: u32 = 0x818;
+/// The field `0x00238cba` finds (`0x0022edb8` with kind 6, ordinal 2): the
+/// third text widget among the screen's children.
+const KEYBOARD_FIELD_KIND: u32 = 6;
+const KEYBOARD_FIELD: u32 = 2;
+
+/// `0x0022edb8` without recursion: the `n`th (from 0) child of `parent`
+/// whose kind (`+4`) is `kind`; children from `+0x14`, siblings by `+0x18`.
+fn nth_child_of_kind(mem: &dyn GuestRead, parent: u32, kind: u32, n: u32) -> Result<Option<u32>, Gap> {
+    let mut at = word(mem, parent, 0x14)?;
+    let mut left = n;
+    // A cycle in the chain would hang the guest; the draw reads a bounded one.
+    for _ in 0..0x1_0000 {
+        if at == 0 {
+            return Ok(None);
+        }
+        if word(mem, at, 4)? == kind {
+            if left == 0 {
+                return Ok(Some(at));
+            }
+            left -= 1;
+        }
+        at = word(mem, at, 0x18)?;
+    }
+    Err(Gap::class("list_tree"))
+}
+
 /// The draw's upper case (`0x0013fae0`): basic Latin `a` to `z`, and of
 /// the rest only `é` and `ó`.
 fn upper(unit: u16) -> u16 {
@@ -644,6 +729,75 @@ mod tests {
         g.put_u16(iface + 0x3c, 0).put_u32(w + 0x24, 0x0000_0010);
         left_out(&mut g, w, false);
         assert_eq!(g.u32(iface + 0x40).unwrap(), 150, "nothing written");
+    }
+
+    /// The screen at 0x1000 with its buffer at 0x6000 and children at
+    /// 0x1100 (kind 10), then three text widgets (kind 6) at 0x1200, 0x1300
+    /// and 0x1400; the third's interface is the 32-unit setter's.
+    fn keyboard(buffer: &str) -> guest_layout::testing::FakeGuest {
+        use guest_layout::testing::FakeGuest;
+        let (screen, field) = (0x1000, 0x1400);
+        let iface = field + 0x74;
+        let mut g = FakeGuest::new();
+        g.put_u32(screen + 0x14, 0x1100).put_u32(screen + 0x818, 0x6000);
+        for (at, kind, next) in [(0x1100, 10, 0x1200), (0x1200, 6, 0x1300), (0x1300, 6, 0x1400), (0x1400, 6, 0)] {
+            g.put_u32(at + 4, kind).put_u32(at + 0x18, next);
+        }
+        g.put_u32(field, 0x2000)
+            .put_u32(0x203c, 0x0022_f57f)
+            .put_u32(iface, 0x3000)
+            .put_u32(0x3004, 0x0022_f50d)
+            .put_u32(0x3008, 0x0022_f52e)
+            .put_u16(iface + 0x44, 0x7a)
+            .put_u16(iface + 0x3c, 0xffff);
+        for (i, unit) in buffer.encode_utf16().enumerate() {
+            g.put_u16(0x6000 + 2 * i as u32, unit);
+        }
+        g
+    }
+
+    #[test]
+    fn the_keyboards_field_takes_the_typed_buffer() {
+        let mut g = keyboard("Bob");
+        keyboard_left_out(&mut g, 0x1000);
+        let iface = 0x1474;
+        let read = |g: &guest_layout::testing::FakeGuest| {
+            (0..4).map(|i| g.u16(iface + 0x44 + 2 * i).unwrap()).collect::<Vec<_>>()
+        };
+        assert_eq!(read(&g), vec![0x42, 0x6f, 0x62, 0], "the old text is replaced and terminated");
+        assert_eq!(g.u16(iface + 0x3e).unwrap(), 3, "its length");
+        assert_eq!(g.u16(iface + 0x3c).unwrap(), 0xffff, "a reveal cursor that is off stays off");
+        // Typing on: the next frame writes the longer text; a live cursor restarts.
+        g.put_u16(iface + 0x3c, 5).put_u16(0x6006, 0x21);
+        keyboard_left_out(&mut g, 0x1000);
+        assert_eq!(g.u16(iface + 0x44 + 6).unwrap(), 0x21);
+        assert_eq!(g.u16(iface + 0x3e).unwrap(), 4);
+        assert_eq!(g.u16(iface + 0x3c).unwrap(), 0);
+        // Deleting everything leaves an empty field.
+        g.put_u16(0x6000, 0);
+        keyboard_left_out(&mut g, 0x1000);
+        assert_eq!((g.u16(iface + 0x44).unwrap(), g.u16(iface + 0x3e).unwrap()), (0, 0));
+    }
+
+    #[test]
+    fn the_keyboards_field_is_bounded_by_the_interface_capacity() {
+        let mut g = keyboard(&"x".repeat(40));
+        keyboard_left_out(&mut g, 0x1000);
+        let iface = 0x1474;
+        assert_eq!(g.u16(iface + 0x3e).unwrap(), 31, "one short of 32, for the terminator");
+        assert_eq!(g.u16(iface + 0x44 + 62).unwrap(), 0);
+    }
+
+    #[test]
+    fn a_keyboard_without_a_buffer_or_a_third_text_widget_writes_nothing() {
+        let mut g = keyboard("Bob");
+        g.put_u32(0x1000 + 0x818, 0);
+        keyboard_left_out(&mut g, 0x1000);
+        assert_eq!(g.u16(0x1474 + 0x44).unwrap(), 0x7a);
+        let mut g = keyboard("Bob");
+        g.put_u32(0x1300 + 0x18, 0);
+        keyboard_left_out(&mut g, 0x1000);
+        assert_eq!(g.u16(0x1474 + 0x44).unwrap(), 0x7a);
     }
 
     #[test]
