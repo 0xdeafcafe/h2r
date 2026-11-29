@@ -344,7 +344,7 @@ fn cases(image: &FlatMemory, mut l: Lifted<'_>) {
             array(&mut mem, PARTICLES, ARRAYS, 32, 0x40);
             array(&mut mem, EMITTERS, ARRAYS + 0x4000, 4, 0x4c);
             array(&mut mem, SYSTEMS, ARRAYS + 0x8000, 4, 0x54);
-            table.scatter(&mut mem).unwrap();
+            table.scatter(&mut RamMut(&mut mem)).unwrap();
             put(&mut mem, STREAM_PTR, SEEDS);
             let stream = r.u32();
             put(&mut mem, SEEDS + 4, stream);
@@ -446,7 +446,7 @@ fn cases(image: &FlatMemory, mut l: Lifted<'_>) {
 
             // The typed side, from the same bytes.
             let typed_mem = mem.clone();
-            let mut t_table = ParticleTable::import(&typed_mem).unwrap();
+            let mut t_table = ParticleTable::import(&RamRef(&typed_mem)).unwrap();
             let mut t_props = props.clone();
             let mut t_stream = stream;
             let mut tail = TypedTail { world: &world, trace: Trace::default() };
@@ -593,7 +593,7 @@ fn cases(image: &FlatMemory, mut l: Lifted<'_>) {
                 }
             }
             assert_eq!(c.gpr[4], esp + 4 + 0x18, "{at}: ret 0x18");
-            let lifted = ParticleTable::import(&mem).unwrap_or_else(|e| panic!("{at}: the guest's arrays: {e:?}"));
+            let lifted = ParticleTable::import(&RamRef(&mem)).unwrap_or_else(|e| panic!("{at}: the guest's arrays: {e:?}"));
             assert_eq!(lifted.particles.encode(), t_table.particles.encode(), "{at}: shape {kind}: the particles");
             assert_eq!(lifted.emitters.encode(), t_table.emitters.encode(), "{at}: shape {kind}: the emitters");
             assert_eq!(lifted.systems.encode(), t_table.systems.encode(), "{at}: shape {kind}: the systems");
@@ -628,4 +628,37 @@ fn cases(image: &FlatMemory, mut l: Lifted<'_>) {
         }
     }
     eprintln!("emitter: all equal; {seen:#?}");
+}
+
+/// The interpreter's RAM as `guest_layout` memory, for the store's import and scatter.
+fn span(m: &FlatMemory, addr: u32, len: usize) -> Option<std::ops::Range<usize>> {
+    let off = addr.checked_sub(m.base)? as usize;
+    let end = off.checked_add(len)?;
+    (end <= m.bytes.len()).then_some(off..end)
+}
+
+struct RamRef<'a>(&'a FlatMemory);
+
+impl guest_layout::Mem for RamRef<'_> {
+    fn read_bytes(&self, addr: u32, buf: &mut [u8]) -> Result<(), guest_layout::Fault> {
+        let r = span(self.0, addr, buf.len()).ok_or(guest_layout::Fault { addr, len: buf.len() as _, write: false })?;
+        buf.copy_from_slice(&self.0.bytes[r]);
+        Ok(())
+    }
+}
+
+struct RamMut<'a>(&'a mut FlatMemory);
+
+impl guest_layout::Mem for RamMut<'_> {
+    fn read_bytes(&self, addr: u32, buf: &mut [u8]) -> Result<(), guest_layout::Fault> {
+        RamRef(self.0).read_bytes(addr, buf)
+    }
+}
+
+impl guest_layout::MemMut for RamMut<'_> {
+    fn write_bytes(&mut self, addr: u32, data: &[u8]) -> Result<(), guest_layout::Fault> {
+        let r = span(self.0, addr, data.len()).ok_or(guest_layout::Fault { addr, len: data.len() as _, write: true })?;
+        self.0.bytes[r].copy_from_slice(data);
+        Ok(())
+    }
 }

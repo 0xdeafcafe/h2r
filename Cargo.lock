@@ -2582,6 +2582,7 @@ dependencies = [
  "shaders",
  "sim-bench",
  "sim-bridge",
+ "sim-effects",
  "sim-sound",
  "sim-state",
  "sim-world",
