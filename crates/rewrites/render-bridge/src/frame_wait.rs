@@ -13,8 +13,8 @@
 //! vblank and returns the callback as a guest interrupt, which the kernel
 //! runs like the GPU's DPC between thread slices. [`register`] overrides
 //! the frame wait: it calls `NtYieldExecution` until the counter arrives,
-//! then produces the original's exit effects. `Swap` is the frame step's
-//! seal ([`swapped`]).
+//! then produces the original's exit effects. The frame step's seal counts
+//! for the vblank ([`swapped`]); no guest `Swap` runs.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};

@@ -2,25 +2,31 @@
 //! (docs/graphics/d3d-entries.md).
 //!
 //! Every entry the retail D3D library exposes to game code (88 of them) is
-//! overridden, and [`answer`] says how each one answers:
+//! overridden, and [`answer`] says how each one answers. A gap panics with
+//! its name and caller; an entry is answered only while a guest caller
+//! that is not Rust yet reaches it:
 //!
-//! - **Resources and fences**, reached outside the frame by the resource
-//!   caches: `D3DResource_AddRef` and `Release`, `D3DResource_IsBusy`,
-//!   `D3D_BlockOnResource`, `D3D_SetFence`, `D3D_BlockOnTime`. No device
-//!   is made: the start-up that called `Direct3D_CreateDevice` is Rust
-//!   ([`crate::rasterizer`]), so that entry is a gap.
+//! - **Resource caches**, reached outside the frame by guest cache code:
+//!   `D3DResource_Release` (`0x17d2a0`), `D3DResource_IsBusy` (`0x1db90`,
+//!   `0x12d1a0`, `0x12d200`, `0x223d80`), `D3D_BlockOnResource` (`0x1d5e0`,
+//!   `0x12d200`, `0x1568d0`, `0x223e00`), `D3D_SetFence` (the draw code)
+//!   and `CDevice_KickOff` (the cache allocators' kicks). `AddRef`,
+//!   `BlockOnTime` and the device teardown are gaps: their callers are Rust
+//!   ([`crate::rasterizer`]).
 //! - **State setters**: the `SetRenderState_*` and `SetTextureState_*`
-//!   entries store their value in the guest's own state arrays, which game
-//!   code reads back, and push nothing ([`crate::device_state`]).
-//! - **The frame's end**: `D3DDevice_Swap` is the frame step's seal
-//!   ([`crate::frame_wait::swapped`]); `CDevice_KickOff` has no push buffer
-//!   to hand over; the device teardown has nothing to free (no device is
-//!   made, and `SetTexture`/`SetPalette` never bind); `PersistDisplay` has
-//!   no display to keep.
-//! - **Gaps**: every other entry panics with its name and caller. They
-//!   draw, or write the push buffer, or build GPU state a draw reads; their
-//!   callers' draws belong to native stages, so a call that still reaches
-//!   one is a gap to replace, found from the crash
+//!   entries store their value in the guest's own state arrays, which the
+//!   guest draw code reads back, and push nothing ([`crate::device_state`]).
+//! - **`D3DDevice_SetPalette`**: the scene reset `0x15b70`, the lightmap
+//!   bind `0x15c90` and `0x445d0` still call it.
+//! - **Gaps**: every other entry. `Swap` is a gap: the frame step seals
+//!   the frame ([`crate::scene_step::seal`], and
+//!   [`crate::frame_wait::swapped`] from the frame loops' present), and
+//!   the start-up that called it is Rust. So are `PersistDisplay` (its
+//!   caller `0x22376b` is [`crate::display`]) and `SetShaderConstantMode`
+//!   (its caller is [`crate::rasterizer`]). The rest draw, or write the
+//!   push buffer, or build GPU state a draw reads; their callers' draws
+//!   belong to native stages, so a call that reaches one is a gap to
+//!   replace, found from the crash
 //!   (docs/graphics/notes/2026-11-28-d3d-live-callers.md lists the callers
 //!   still reachable).
 
@@ -128,14 +134,11 @@ static FENCE: AtomicU32 = AtomicU32::new(0);
 /// What an entry does: answer with `eax` and pop `cleanup` bytes, or panic.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Answer {
-    AddRef,
     Release,
     Return { eax: Option<u32>, cleanup: u32 },
     SetFence,
     /// A state setter's store ([`device_state::set`]).
     State(device_state::Setter),
-    /// `D3DDevice_Swap` (EAX = flags; returns EAX = the swap count; `ret`).
-    Swap,
     Gap,
 }
 
@@ -144,32 +147,19 @@ fn answer(addr: u32) -> Answer {
         return Answer::State(s);
     }
     match addr {
-        0x003f_b600 => Answer::AddRef,
         0x003f_b640 => Answer::Release,
         // D3DResource_IsBusy: never busy.
         0x003f_b710 => Answer::Return { eax: Some(0), cleanup: 0 },
         // D3D_BlockOnResource: nothing in flight.
         0x003f_ad50 => Answer::Return { eax: None, cleanup: 0 },
         0x003f_a680 => Answer::SetFence,
-        // D3D_BlockOnTime: every fence has passed.
-        0x003f_a970 => Answer::Return { eax: None, cleanup: 8 },
-        0x003f_9d00 => Answer::Swap,
         // CDevice_KickOff: no push buffer to hand over; EDX untouched.
         0x003f_ac30 => Answer::Return { eax: None, cleanup: 0 },
-        // The device teardown (from `boot_display_once` 0x12420 and the
-        // shutdown 0x141c0): nothing bound, nothing allocated. The caller
-        // zeroes the device object itself.
-        0x003f_c530 => Answer::Return { eax: None, cleanup: 0 },
-        // D3DDevice_PersistDisplay: S_OK, no display surface to keep.
-        0x003f_8ad0 => Answer::Return { eax: Some(0), cleanup: 0 },
         // D3DDevice_SetPalette (from the scene reset 0x15b70, the lightmap
         // bind 0x15c90, 0x445d0): the native draws read the game's own
         // palette cache (`0x484dc0`,
         // `game::native_targets_glue::stage_palette_header`), never D3D's.
         0x003f_84d0 => Answer::Return { eax: None, cleanup: 4 },
-        // D3DDevice_SetShaderConstantMode: its one caller, 0x12560, is
-        // `crate::rasterizer`, which leaves it out.
-        0x003f_6e10 => Answer::Return { eax: None, cleanup: 0 },
         _ => Answer::Gap,
     }
 }
@@ -194,22 +184,17 @@ fn call(
 ) -> Result<TransferAbi, GuestFault> {
     let mut mem = ctx.memory();
     let (eax, cleanup) = match answer {
-        Answer::AddRef | Answer::Release => {
+        Answer::Release => {
             // stdcall(this): the count is the low 16 bits of `Common`.
             let this = mem.u32(cpu.esp.wrapping_add(4))?;
             let common = mem.u32(this)?;
-            let count = (common & 0xffff) as u16;
-            let count = if answer == Answer::AddRef { count.wrapping_add(1) } else { count.saturating_sub(1) };
+            let count = ((common & 0xffff) as u16).saturating_sub(1);
             mem.set_u32(this, (common & !0xffff) | count as u32)?;
             (Some(count as u32), 4)
         }
         Answer::Return { eax, cleanup } => (eax, cleanup),
         Answer::SetFence => (Some(FENCE.fetch_add(1, Ordering::Relaxed).wrapping_add(1)), 4),
         Answer::State(s) => (None, device_state::set(s, cpu, &mut mem)?),
-        Answer::Swap => {
-            crate::frame_wait::swapped();
-            (Some(crate::frame_wait::swaps()), 0)
-        }
         Answer::Gap => {
             let caller = mem.u32(cpu.esp).unwrap_or(0);
             // Words on the guest stack that fall in the image's code: the
@@ -263,20 +248,61 @@ mod tests {
             .filter(|e| e.1.starts_with("D3DDevice_SetRenderState_") || e.1.starts_with("D3DDevice_SetTextureState_"))
             .count();
         assert_eq!(setters, 35);
-        assert_eq!(count(|a| matches!(a, Answer::State(_))), setters);
+        // `PSTextureModes` has no caller: game code writes its slot.
+        assert_eq!(count(|a| matches!(a, Answer::State(_))), setters - 1);
+        assert_eq!(named("D3DDevice_SetRenderState_PSTextureModes"), Answer::Gap);
         assert_eq!(named("D3DDevice_SetRenderState_ZBias"), Answer::State(device_state::Setter::ZBias));
         assert_eq!(named("D3DDevice_SetRenderState_Simple"), Answer::State(device_state::Setter::Simple));
-        assert_eq!(named("D3DDevice_Swap"), Answer::Swap);
+        for gap in [
+            "D3DDevice_Swap",
+            "D3DDevice_PersistDisplay",
+            "D3D device teardown (0x3fc530)",
+            "D3DResource_AddRef",
+            "D3D_BlockOnTime",
+            "D3DDevice_SetShaderConstantMode",
+        ] {
+            assert_eq!(named(gap), Answer::Gap, "{gap}");
+        }
+        assert_eq!(named("D3DResource_Release"), Answer::Release);
+        assert_eq!(named("D3D_SetFence"), Answer::SetFence);
         assert_eq!(named("CDevice_KickOff"), Answer::Return { eax: None, cleanup: 0 });
-        assert_eq!(named("D3DDevice_PersistDisplay"), Answer::Return { eax: Some(0), cleanup: 0 });
-        assert_eq!(named("D3D device teardown (0x3fc530)"), Answer::Return { eax: None, cleanup: 0 });
+    }
+
+    /// Each entry that is a gap has only callers Rust implements in place
+    /// of the guest body (`replaces_guest`), so the guest body that called
+    /// it never runs: the gap is never reached.
+    #[test]
+    fn a_gap_entry_has_only_replaced_callers() {
+        use guest_layout::points;
+        let callers: [(&str, &[u32]); 6] = [
+            ("D3DDevice_Swap", &[points::BOOT_DISPLAY_ONCE.base, points::RENDER_PRESENT.base]),
+            ("D3DDevice_PersistDisplay", &[points::DISPLAY_PERSIST.base]),
+            ("D3D device teardown (0x3fc530)", &[points::BOOT_DISPLAY_ONCE.base, points::RASTERIZER_DISPOSE.base]),
+            ("D3DResource_AddRef", &[points::RENDER_PRESENT.base, points::FRAME_BUFFERS_CREATE.base]),
+            ("D3D_BlockOnTime", &[points::PALETTE_CREATE.base]),
+            ("D3DDevice_SetShaderConstantMode", &[points::RASTERIZER_INITIALIZE.base]),
+        ];
+        let want: [&[u32]; 6] = [
+            &[0x12420, 0x13f10],
+            &[0x22376b],
+            &[0x12420, 0x141c0],
+            &[0x13f10, 0x14600],
+            &[0x1d3f0],
+            &[0x12560],
+        ];
+        for ((name, got), want) in callers.iter().zip(want) {
+            assert_eq!(&got[..], want, "{name}");
+            assert_eq!(named(name), Answer::Gap, "{name}");
+        }
     }
 
     #[test]
     fn the_rest_are_named_gaps() {
         let gaps: Vec<&str> = ENTRIES.iter().filter(|e| answer(e.0) == Answer::Gap).map(|e| e.1).collect();
-        assert_eq!(gaps.len(), 88 - 6 - 35 - 4 - 2, "{gaps:?}");
+        assert_eq!(gaps.len(), 88 - 34 - 6, "{gaps:?}");
         for name in [
+            "D3DDevice_Swap",
+            "D3DResource_AddRef",
             "Direct3D_CreateDevice",
             "D3D_MakeRequestedSpace",
             "D3DDevice_Begin",
