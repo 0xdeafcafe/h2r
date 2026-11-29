@@ -1,7 +1,7 @@
 # The Havok step: entries, writes and classes
 
-Status: Partly built. The digest, its agent method and its sim-report component are built, and so are the four allocator entries (slice 1), the island solve (slice 2), slice 3's answering arms for the island integrate, the deactivation test and the integrate phase (below, "The island solve"; [havok-integrate.md](havok-integrate.md)), and the step wrapper, the collide phase and the island collide as frame replays ("The collide phase"). The step's other entries are contracts only, ported by the slices of [sim-rewrite-havok.md](sim-rewrite-havok.md) §11.
-Code: `crates/rewrites/engine/src/sim_physics/world.rs` (the step wrapper, the collide phase and the island collide), `crates/rewrites/sim-havok/src/mem.rs` and `crates/rewrites/engine/src/sim_physics/alloc.rs` (the allocator), `crates/rewrites/sim-havok/src/island_solve.rs` and `crates/rewrites/engine/src/sim_physics/island_solve.rs` (the island solve), `crates/rewrites/sim-havok/src/motion_solve.rs` (`forces`, `pose`, shared with the island integrate), `crates/rewrites/engine/tests/sim_havok_differential.rs` (their differential tests), `crates/live/live-telemetry/src/havok_agents/digest.rs` (`read`), `crates/extensions/agent/src/havok.rs` (`havok.digest`), `crates/extensions/agent-proto/src/havok.rs` (`Digest`, `DigestParams`), `crates/extensions/game/src/sim_glue.rs` (the `havok.world` component). Tests: the unit tests of those three files.
+Status: Partly built. The digest, its agent method and its sim-report component are built, and so are the four allocator entries (slice 1), the island solve (slice 2), slice 3's answering arms for the island integrate, the deactivation test and the integrate phase (below, "The island solve"; [havok-integrate.md](havok-integrate.md)), and the island's collide pass chain ("The collide phase"); the step wrapper, the collide phase and the island collide are Rust in the shell and the checkpoint bracket (`engine::havok_shell`, `engine::havok_bracket`). The step's other entries are contracts only, ported by the slices of [sim-rewrite-havok.md](sim-rewrite-havok.md) §11.
+Code: `crates/rewrites/engine/src/havok_shell.rs` (the step wrapper, the collide phase and the island collide), `crates/rewrites/engine/src/havok_bracket.rs` (the checkpoint bracket `0x1c2b10`), `crates/rewrites/engine/src/sim_physics/world.rs` (the island integrate), `crates/rewrites/sim-havok/src/mem.rs` and `crates/rewrites/engine/src/sim_physics/alloc.rs` (the allocator), `crates/rewrites/sim-havok/src/island_solve.rs` and `crates/rewrites/engine/src/sim_physics/island_solve.rs` (the island solve), `crates/rewrites/sim-havok/src/motion_solve.rs` (`forces`, `pose`, shared with the island integrate), `crates/rewrites/engine/tests/sim_havok_differential.rs` (their differential tests), `crates/live/live-telemetry/src/havok_agents/digest.rs` (`read`), `crates/extensions/agent/src/havok.rs` (`havok.digest`), `crates/extensions/agent-proto/src/havok.rs` (`Digest`, `DigestParams`), `crates/extensions/game/src/sim_glue.rs` (the `havok.world` component). Tests: the unit tests of those three files.
 Always installed: the physics entries have no switch.
 
 This is the contract page for the world step `0x311100` and everything
@@ -554,8 +554,9 @@ where physics differs.
 
 ## Rules and limits
 
-- The step entry has two callers. Whatever runs at `0x00311100` also runs
-  in the save, revert and rebuild bracket, outside the tick.
+- The step has two callers, row 11's shell and the save, revert and rebuild
+  bracket `0x001c2b10`, outside the tick. Both are Rust and share
+  `Shell`'s step.
 - A class this page does not list reaching a ported entry is a fallback
   (design §8), counted, never a guess.
 - `rsqrtss` goes through `simd::rsqrtss`; no other estimate is allowed.

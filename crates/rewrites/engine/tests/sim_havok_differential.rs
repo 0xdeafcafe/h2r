@@ -5479,6 +5479,9 @@ const SH_ENTRIES: u32 = SH_BASE + 0x3000;
 const SH_TABLE: u32 = SH_BASE + 0x3800;
 /// The destructor every entry's table names: a stub the harness answers.
 const SH_DESTRUCTOR: u32 = SH_BASE + 0xff00;
+/// The virtual every listener's table names, slot 1.
+const SH_LISTENER: u32 = SH_BASE + 0xfe00;
+const SH_LISTENERS: u32 = SH_BASE + 0x6000;
 /// Where the model keeps its locals; inside the dead stack the compare skips.
 const SH_BLOCK: u32 = STACK - 0x800;
 
@@ -5489,6 +5492,9 @@ struct ShellCall {
     target: u32,
     ecx: u32,
     edi: u32,
+    esi: u32,
+    edx: u32,
+    eax: u32,
     a0: u32,
     a1: u32,
     a2: u32,
@@ -5497,15 +5503,18 @@ struct ShellCall {
 
 /// The callees the lifted shell reaches, stubbed: entry, kind, stack
 /// arguments, bytes the callee pops.
-const SH_STUBS: [(u32, ShellCallee, u32, u32); 18] = [
+const SH_STUBS: [(u32, ShellCallee, u32, u32); 21] = [
     (0x0014_6bf0, ShellCallee::Pressure, 0, 0),
     (0x0032_12d6, ShellCallee::Control, 2, 0),
     (0x0030_f6b0, ShellCallee::Pending, 0, 0),
-    (0x0031_7d30, ShellCallee::IslandCollide, 2, 8),
-    (0x0031_88c0, ShellCallee::IslandListeners, 3, 0),
+    (0x0027_8e60, ShellCallee::MarkOpen, 1, 0),
+    (0x0031_75e0, ShellCallee::Broadphase, 2, 8),
+    (0x0031_7950, ShellCallee::PairAdaptive, 1, 4),
+    (0x0031_7c00, ShellCallee::PairPlain, 1, 4),
+    (0x0027_8e80, ShellCallee::MarkClose, 1, 0),
+    (SH_LISTENER, ShellCallee::Listener, 2, 8),
     (0x0030_fc30, ShellCallee::Merges, 0, 0),
     (0x0030_cda0, ShellCallee::Queue, 0, 0),
-    (0x0031_87a0, ShellCallee::StepListeners, 2, 0),
     (0x0030_fef0, ShellCallee::Integrate, 1, 4),
     (0x0032_12c5, ShellCallee::Clear, 0, 0),
     (0x0027_8f00, ShellCallee::Overflow, 0, 0),
@@ -5583,6 +5592,12 @@ fn sh_world(r: &mut Rng, mem: &mut FlatMemory) {
             let ents = SH_ENTITIES + 0x100 * (bodies * a as u32 + b);
             word(mem, array + 4 * b, body);
             word(mem, body + 0x3c, ents);
+            if a == 0 {
+                // An island: its world says which pair pass runs.
+                let world = SH_BASE + 0x4800 + 0x400 * b;
+                word(mem, body + 0x20, world);
+                assert!(mem.load(world + 0x23e, &[r.below(2) as u8]));
+            }
             for e in 0..entities {
                 word(mem, ents + 4 * e, 0x0074_0000 + 0x10 * r.below(0x400));
             }
@@ -5591,7 +5606,21 @@ fn sh_world(r: &mut Rng, mem: &mut FlatMemory) {
     // The collide phase's world words (docs/engine/havok-collide.md).
     word(mem, SH_WORLD + 0xc, [0u32, 1, 2, 3, u32::MAX][r.below(5) as usize]);
     word(mem, SH_WORLD + 0x24, [0u32, 1, 2, u32::MAX][r.below(4) as usize]);
-    word(mem, SH_WORLD + 0xac, r.below(2));
+    // The island and step listeners: up to three entries, some already null, so the
+    // walks' compaction runs; a count below 1 is no walk at all.
+    for (list, count) in [(0xa8, 0xac), (0x90, 0x94)] {
+        let array = SH_LISTENERS + if list == 0xa8 { 0 } else { 0x100 };
+        word(mem, SH_WORLD + list, array);
+        word(mem, SH_WORLD + count, [0u32, 1, 2, 3, 3, u32::MAX][r.below(6) as usize]);
+        for k in 0..3 {
+            let listener = SH_LISTENERS + 0x200 + 0x20 * r.below(3);
+            word(mem, array + 4 * k, if r.below(3) == 0 { 0 } else { listener });
+        }
+    }
+    for k in 0..3 {
+        word(mem, SH_LISTENERS + 0x200 + 0x20 * k, SH_LISTENERS + 0x300);
+    }
+    word(mem, SH_LISTENERS + 0x304, SH_LISTENER);
     word(mem, SH_WORLD + 0xc4, r.u32());
     word(mem, SH_WORLD + 0xcc, SH_INPUT);
     word(mem, SH_WORLD + 0xf4, r.below(2));
@@ -5636,7 +5665,7 @@ fn sh_word(bytes: &[u8], at: u32) -> u32 {
 }
 
 fn sh_call(callee: ShellCallee, target: u32, ecx: u32, edi: u32, args: [u32; 3], bytes: &[u8], mxcsr: u32) -> ShellCall {
-    let (mut call, [a0, a1, a2]) = (ShellCall { target, ecx: 0, edi: 0, a0: 0, a1: 0, a2: 0, mxcsr }, args);
+    let (mut call, [a0, a1, a2]) = (ShellCall { target, ecx: 0, edi: 0, esi: 0, edx: 0, eax: 0, a0: 0, a1: 0, a2: 0, mxcsr }, args);
     match callee {
         ShellCallee::Control => (call.a0, call.a1) = (a0, a1),
         ShellCallee::Integrate => {
@@ -5644,9 +5673,10 @@ fn sh_call(callee: ShellCallee, target: u32, ecx: u32, edi: u32, args: [u32; 3],
             (call.a0, call.a1) = (sh_word(bytes, a0), sh_word(bytes, a0 + 4));
         }
         ShellCallee::Pending | ShellCallee::Merges | ShellCallee::Queue => call.ecx = ecx,
-        ShellCallee::IslandCollide => (call.ecx, call.a0, call.a1) = (ecx, a0, a1),
-        ShellCallee::IslandListeners => (call.a0, call.a1, call.a2) = (a0, a1, sh_norm(a2)),
-        ShellCallee::StepListeners => (call.a0, call.a1) = (a0, sh_norm(a1)),
+        ShellCallee::MarkOpen | ShellCallee::MarkClose => call.a0 = a0,
+        ShellCallee::Broadphase => (call.ecx, call.a0, call.a1) = (ecx, a0, a1),
+        ShellCallee::PairAdaptive | ShellCallee::PairPlain => (call.ecx, call.a0) = (ecx, a0),
+        ShellCallee::Listener => (call.ecx, call.a0, call.a1) = (ecx, a0, sh_norm(a1)),
         ShellCallee::Next | ShellCallee::Sync => call.ecx = sh_norm(ecx),
         ShellCallee::Special => call.a0 = a0,
         ShellCallee::Flag => (call.ecx, call.a0) = (ecx, sh_norm(a0)),
@@ -5715,9 +5745,12 @@ fn havok_shell_matches_lifted() {
     let mut code = image.original();
     code.prime(shell::ENTRY);
     code.prime(0x002e_90a0);
-    // The lifted wrapper and collide phase run for real; only their callees are stubbed.
+    // The lifted wrapper, collide phase and island collide run for real; only their callees are stubbed.
     code.prime(0x0031_1100);
     code.prime(0x0030_fcb0);
+    code.prime(0x0031_7d30);
+    code.prime(0x0031_88c0);
+    code.prime(0x0031_87a0);
     let (mut walked, mut pending, mut destroyed, mut empty, mut islands, mut listeners) = (0, 0, 0, 0, 0, 0);
     for seed in 0..512u64 {
         let mut r = Rng(0x001c_3d30_0000 + seed);
@@ -5746,11 +5779,212 @@ fn havok_shell_matches_lifted() {
         pending += lifted_log.iter().filter(|c| c.target == 0x0027_9740).count();
         destroyed += lifted_log.iter().filter(|c| c.target == SH_DESTRUCTOR).count();
         empty += usize::from(lifted_log.is_empty());
-        islands += lifted_log.iter().filter(|c| c.target == 0x0031_7d30).count();
-        listeners += lifted_log.iter().filter(|c| c.target == 0x0031_88c0).count();
+        islands += lifted_log.iter().filter(|c| c.target == 0x0031_75e0).count();
+        listeners += lifted_log.iter().filter(|c| c.target == SH_LISTENER).count();
     }
     assert!(
         walked > 64 && pending > 64 && destroyed > 16 && empty > 16 && islands > 128 && listeners > 64,
         "{walked} syncs, {pending} pending, {destroyed} destroyed, {empty} empty, {islands} island collides, {listeners} listeners"
+    );
+}
+
+// ---- the checkpoint bracket `0x001c2b10` (slice HV11, first piece) ---------
+// (docs/engine/havok-world-design.md, "Oracles"; `engine::havok_bracket`)
+
+use engine::havok_bracket::{self as bracket, Bracket, BracketNext, Callee as BracketCallee};
+
+const BR_BASE: u32 = 0x0076_0000;
+const BR_POOL: u32 = BR_BASE;
+const BR_DATA: u32 = BR_BASE + 0x100;
+const BR_OBJECTS: u32 = BR_BASE + 0x400;
+const BR_COMPONENTS: u32 = BR_BASE + 0x1000;
+const BR_RECORDS: u32 = BR_BASE + 0x1100;
+const BR_COUNTER: u32 = BR_BASE + 0x1800;
+
+/// The bracket's own callees: entry, stack arguments, bytes the callee pops.
+const BR_STUBS: [(u32, u32, u32); 6] = [
+    (0x0027_8300, 0, 0),
+    (0x0014_6bf0, 0, 0),
+    (0x000b_aeb0, 1, 4),
+    (0x001c_f9f0, 0, 0),
+    (0x0016_ba40, 0, 0),
+    (0x0027_8f00, 0, 0),
+];
+
+/// What the stubs answer, drawn once per case: the objects the iterator
+/// hands out (a handle, or the end of a pass) and the shell leaves' replies.
+#[derive(Clone)]
+struct BracketScript {
+    items: std::collections::VecDeque<Option<u32>>,
+    shell: ShellScript,
+}
+
+impl BracketScript {
+    fn new(r: &mut Rng) -> Self {
+        let items = (0..r.below(12)).map(|_| if r.below(10) < 7 { Some((r.below(0x100) << 16) | r.below(4)) } else { None }).collect();
+        BracketScript { items, shell: ShellScript::new(r) }
+    }
+
+    /// The iterator's answer: fills the handle at `+8` and returns `eax`.
+    fn next(&mut self, bytes: &mut [u8], it: u32) -> u32 {
+        match self.items.pop_front().flatten() {
+            Some(handle) => {
+                bytes[it as usize + 8..it as usize + 12].copy_from_slice(&handle.to_le_bytes());
+                0x4321_0001
+            }
+            None => 0,
+        }
+    }
+}
+
+/// The registers a bracket callee reads, and the iterator it is handed.
+/// `regs` is `[eax, ecx, edx, esi, edi]`.
+fn br_log(target: u32, regs: [u32; 5], a0: u32, bytes: &[u8], mxcsr: u32) -> ShellCall {
+    let [eax, _, edx, esi, edi] = regs;
+    let mut call = ShellCall { target, ecx: 0, edi: 0, esi: 0, edx: 0, eax: 0, a0: 0, a1: 0, a2: 0, mxcsr };
+    match target {
+        0x0027_8300 => call.edi = edi,
+        0x000b_aeb0 => {
+            let it = a0 as usize;
+            call.a0 = sh_norm(a0);
+            call.a1 = sh_word(bytes, a0);
+            // The class byte at `+4` and the position word at `+6`.
+            call.a2 = u32::from(bytes[it + 4]) | (u32::from(bytes[it + 6]) | (u32::from(bytes[it + 7]) << 8)) << 8;
+            // The guard word.
+            call.ecx = sh_word(bytes, a0 + 0xc);
+        }
+        0x001c_f9f0 => (call.esi, call.edi) = (esi, edi),
+        0x0016_ba40 => (call.eax, call.edx) = (eax, edx),
+        _ => {}
+    }
+    call
+}
+
+fn br_world(r: &mut Rng, mem: &mut FlatMemory) {
+    sh_world(r, mem);
+    word(mem, 0x004e_0300, BR_POOL);
+    word(mem, BR_POOL + 0x44, BR_DATA);
+    word(mem, 0x0051_e9a0, BR_COUNTER);
+    word(mem, BR_COUNTER, 8 + r.below(8));
+    for i in 0..4 {
+        let object = BR_OBJECTS + 0x100 * i;
+        word(mem, BR_DATA + 12 * i + 8, object);
+        assert!(mem.load(object + 0xc0, &[r.below(256) as u8]));
+        let body = if r.below(3) == 0 { u32::MAX } else { (r.below(0x100) << 16) | r.below(4) };
+        word(mem, object + 0xb4, body);
+        word(mem, BR_RECORDS + 0xa0 * i + 8, (r.below(0x100) << 16) | r.below(4));
+    }
+    // Sometimes no component pool: the pass loop ends after one pass.
+    let pool = [BR_COMPONENTS, BR_COMPONENTS, 0][r.below(3) as usize];
+    word(mem, 0x0051_e9b8, pool);
+    word(mem, BR_COMPONENTS + 0x44, BR_RECORDS);
+    word(mem, BR_COMPONENTS + 0x3c, r.below(3));
+}
+
+/// The lifted bracket, every callee below the step answered by `script`
+/// and logged; the lifted `0x311100` and `0x30fcb0` run for real.
+fn br_lifted(code: &mut lifted::Original, mem: &mut FlatMemory, mut script: BracketScript, mxcsr: u32) -> (Vec<ShellCall>, u32) {
+    word(mem, STACK, EXIT);
+    let mut cpu = Cpu { gpr: [0, 0, 0, 0x1111, STACK, 0x2222, 0x3333, 0x4444], eip: bracket::ENTRY, ..Cpu::default() };
+    cpu.mxcsr = mxcsr;
+    cpu.x87.control = 0x027f;
+    let mut log = Vec::new();
+    loop {
+        let stop = |c: &Cpu| c.eip == EXIT || BR_STUBS.iter().any(|s| s.0 == c.eip) || SH_STUBS.iter().any(|s| s.0 == c.eip);
+        lifted::code::run_until(code, &mut cpu, mem, 5_000_000, stop).unwrap_or_else(|e| panic!("the lifted bracket: {e}"));
+        if cpu.eip == EXIT {
+            return (log, cpu.mxcsr);
+        }
+        let sp = cpu.gpr[4];
+        let arg = |i: u32| sh_word(&mem.bytes, sp + 4 + 4 * i);
+        if let Some(&(target, count, pop)) = BR_STUBS.iter().find(|s| s.0 == cpu.eip) {
+            let a0 = if count > 0 { arg(0) } else { 0 };
+            let regs = [cpu.gpr[0], cpu.gpr[1], cpu.gpr[2], cpu.gpr[6], cpu.gpr[7]];
+            log.push(br_log(target, regs, a0, &mem.bytes, cpu.mxcsr));
+            cpu.gpr[0] = if target == 0x000b_aeb0 { script.next(&mut mem.bytes, a0) } else { 0xdead_beef };
+            cpu.eip = sh_word(&mem.bytes, sp);
+            cpu.gpr[4] = sp + 4 + pop;
+            continue;
+        }
+        let &(target, callee, count, pop) = SH_STUBS.iter().find(|s| s.0 == cpu.eip).unwrap();
+        let args = [if count > 0 { arg(0) } else { 0 }, if count > 1 { arg(1) } else { 0 }, if count > 2 { arg(2) } else { 0 }];
+        let (ecx, edi) = (cpu.gpr[1], cpu.gpr[7]);
+        log.push(sh_call(callee, target, ecx, edi, args, &mem.bytes, cpu.mxcsr));
+        let reply = script.shell.reply(callee, ecx, args[0]);
+        cpu.gpr[0] = sh_apply(&mut mem.bytes, reply);
+        cpu.eip = sh_word(&mem.bytes, sp);
+        cpu.gpr[4] = sp + 4 + pop;
+    }
+}
+
+/// The model's bracket over a copy of the same memory, answered by the same script.
+fn br_model(bytes: Vec<u8>, mut script: BracketScript, mxcsr: u32) -> (Vec<ShellCall>, u32, Vec<u8>) {
+    let mut port = guest_layout::FlatMemory { base: 0, bytes };
+    let (mut model, mut eax, mut mx, mut log) = (Bracket::new(SH_BLOCK), 0, mxcsr, Vec::new());
+    loop {
+        match model.advance(&mut port, eax).unwrap_or_else(|f| panic!("the model's bracket: {f:?}")) {
+            BracketNext::Done => return (log, mx, port.bytes),
+            BracketNext::Call(call) => {
+                let regs = [call.eax.unwrap_or(0), 0, call.edx.unwrap_or(0), call.esi.unwrap_or(0), call.edi.unwrap_or(0)];
+                let a0 = call.args.first().copied().unwrap_or(0);
+                log.push(br_log(call.target, regs, a0, &port.bytes, mx));
+                eax = if call.callee == BracketCallee::Next { script.next(&mut port.bytes, a0) } else { 0xdead_beef };
+            }
+            BracketNext::Step(want) => {
+                if let Some((and, or)) = want.mxcsr {
+                    mx = (mx & and) | or;
+                }
+                let args = [want.args.first().copied().unwrap_or(0), want.args.get(1).copied().unwrap_or(0), want.args.get(2).copied().unwrap_or(0)];
+                let (ecx, edi) = (want.ecx.unwrap_or(0), want.edi.unwrap_or(0));
+                log.push(sh_call(want.callee, want.target, ecx, edi, args, &port.bytes, mx));
+                let reply = script.shell.reply(want.callee, ecx, args[0]);
+                eax = sh_apply(&mut port.bytes, reply);
+            }
+        }
+    }
+}
+
+/// The bracket on seeded worlds: the lifted `0x1c2b10` (its callees stubbed,
+/// `0x311100` and `0x30fcb0` lifted) and the model make the same calls in
+/// the same order with the same registers, iterator words and MXCSR, and
+/// leave the same RAM outside the dead stack and the same MXCSR.
+#[test]
+fn havok_bracket_matches_lifted() {
+    let Some((image, base)) = ram() else { return };
+    let mut code = image.original();
+    code.prime(bracket::ENTRY);
+    code.prime(0x0031_1100);
+    code.prime(0x0030_fcb0);
+    code.prime(0x0031_7d30);
+    code.prime(0x0031_88c0);
+    code.prime(0x0031_87a0);
+    let (mut released, mut overflowed, mut nexts, mut stepped, mut freed) = (0, 0, 0, 0, 0);
+    for seed in 0..512u64 {
+        let mut r = Rng(0x001c_2b10_0000 + seed);
+        let mut mem = base.clone();
+        br_world(&mut r, &mut mem);
+        let script = BracketScript::new(&mut r);
+        let mxcsr = 0x1f80 | r.below(0x40) | [0, 0x8040][r.below(2) as usize];
+        let why = format!("seed {seed}");
+
+        let (model_log, model_mxcsr, mut model_bytes) = br_model(mem.bytes.clone(), script.clone(), mxcsr);
+        let (lifted_log, lifted_mxcsr) = br_lifted(&mut code, &mut mem, script, mxcsr);
+        assert_eq!(model_log, lifted_log, "{why}: the calls, in order");
+        assert_eq!(model_mxcsr, lifted_mxcsr, "{why}: MXCSR at the return");
+        let dead = (STACK - 0x1000) as usize..(STACK + 0x10) as usize;
+        model_bytes[dead.clone()].fill(0);
+        mem.bytes[dead].fill(0);
+        let at = mem.bytes.iter().zip(&model_bytes).position(|(a, b)| a != b);
+        assert_eq!(at, None, "{why}: first different byte outside the dead stack");
+
+        released += lifted_log.iter().filter(|c| c.target == 0x001c_f9f0).count();
+        overflowed += lifted_log.iter().filter(|c| c.target == 0x0027_8f00).count();
+        nexts += lifted_log.iter().filter(|c| c.target == 0x000b_aeb0).count();
+        stepped += lifted_log.iter().filter(|c| c.target == 0x0030_fef0).count();
+        freed += lifted_log.iter().filter(|c| c.target == 0x0016_ba40).count();
+    }
+    assert!(
+        released > 128 && overflowed > 128 && nexts > 512 && stepped == 512 && freed == released,
+        "{released} releases, {overflowed} overflows, {nexts} iterator calls, {stepped} steps, {freed} frees"
     );
 }

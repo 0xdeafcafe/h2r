@@ -1,7 +1,7 @@
 # The Havok world in Rust: end state and slices
 
-Status: Design. Slices HV1 (the physics address space and the overflow marks) and HV2 (row 11's shell) are built; HV3 is built for its first two frames (the step wrapper and the collide phase); the other ten frames and HV4 to HV12 are not.
-Code: `crates/rewrites/sim-havok/src/space.rs` (`Space`), `crates/rewrites/sim-havok/src/overflow.rs` (`used`, `open`, `close`), `crates/rewrites/engine/src/havok_shell.rs` (`Shell`, `ROW`). Tests: `the_overflow_marks_match_the_lifted_hooks`, `havok_shell_matches_lifted` (`crates/rewrites/engine/tests/sim_havok_differential.rs`), the unit tests in `havok_shell.rs`.
+Status: Design. Slices HV1 (the physics address space and the overflow marks) and HV2 (row 11's shell) are built; HV3 is built for its first five frames (the step wrapper, the collide phase, the island collide and the two listener walks), and the checkpoint bracket `0x1c2b10` (HV11's first piece) is Rust, so those two have no hook and no lifted caller; the other seven frames and HV4 to HV12 are not.
+Code: `crates/rewrites/sim-havok/src/space.rs` (`Space`), `crates/rewrites/sim-havok/src/overflow.rs` (`used`, `open`, `close`), `crates/rewrites/engine/src/havok_shell.rs` (`Shell`, `ROW`), `crates/rewrites/engine/src/havok_bracket.rs` (`Bracket`, `entry`). Tests: `the_overflow_marks_match_the_lifted_hooks`, `havok_shell_matches_lifted`, `havok_bracket_matches_lifted` (`crates/rewrites/engine/tests/sim_havok_differential.rs`), the unit tests in `havok_shell.rs`.
 Switch: none.
 
 ```text
@@ -9,9 +9,9 @@ today                                    end state
 -----                                    ---------
 row 11  World, shell in Rust (HV2)        row 11  World  sim_havok::step(&mut Space, ..)
   12 callees: 0x311100, glue, walk
-  hook 0x311100  frame replay, 2 sites     step -> collide -> islands -> pairs -> agents
-  hook 0x30fcb0  frame replay, 8 sites     plain Rust calls, no guest frame, no hook
-  ...  12 frame ports, 57 resume sites     shapes, agents, motions: enums, not vtables
+  0x311100, 0x30fcb0  Rust in the shell    step -> collide -> islands -> pairs -> agents
+  bracket 0x1c2b10   async entry, Rust     plain Rust calls, no guest frame, no hook
+  ...  7 frame ports, 39 resume sites     shapes, agents, motions: enums, not vtables
   9 answering arms, 3 compare arms         a case with no port panics by name
 heap bytes: guest memory, copied          heap bytes: the World's Space, never copied
   into the World after each row            lifted Havok and glue: not in the image
@@ -45,8 +45,9 @@ Sizes are address spans between function starts (**E**, `h2 analyze
 
 | Piece | Shape today | Code |
 |---|---|---|
-| Row 11 | a `World` row: the shell `0x1c3d30` is Rust (`Shell`); the step, the glue and the walk's leaves are its 12 callouts, one of them a virtual | `engine::havok_shell`, `engine::sim_tick::SYSTEMS` |
-| Step, collide, island collide, island broadphase, two pair passes, agent pass, five world passes | 12 frame ports entered from guest code, each replaying retail's frame and returning into lifted callees at 57 resume sites | `engine/src/sim_physics/{world,island_broadphase,pair_pass,agent_pass,world_passes}.rs` |
+| Row 11 | a `World` row: the shell `0x1c3d30` is Rust (`Shell`), with the step wrapper and the collide phase inside it; the island, pending, listener and integrate calls, the glue and the walk's leaves are its 21 callouts, two of them virtuals | `engine::havok_shell`, `engine::sim_tick::SYSTEMS` |
+| Checkpoint bracket | an async entry at `0x1c2b10` (`Bracket`): the save, revert and rebuild bracket, with the step as the shell's `Shell::step_only`; its six callees are guest calls, with no seam | `engine::havok_bracket`, `sim-bridge/src/sim_physics.rs` |
+| Island broadphase, two pair passes, agent pass, three world passes | 7 frame ports entered from guest code, each replaying retail's frame and returning into lifted callees at 39 resume sites | `engine/src/sim_physics/{world,island_broadphase,pair_pass,agent_pass,world_passes}.rs` |
 | Island integrate | an answering arm, with a frame replay (4 sites) for a decline | `sim_physics::ISLAND_INTEGRATE`, `parity::integrate_enter` |
 | Integrate phase, deactivation test, broadphase batch, structure polygon, convex agent, closest-feature query, add-point | answering arms: capture a prediction on a `Journal`, apply its spans, decline by reason to the lifted entry | `engine/src/sim_physics/parity.rs`, `sim-bridge/src/sim_physics.rs` |
 | Contact commit | an answering arm to the listener walk; the tail resumes lifted at 1 site | `sim_physics::contact_commit` |
@@ -146,7 +147,7 @@ code per lane, less where ports exist (**S**).
 |---|---|---:|---|---:|
 | **HV1** space and overflow marks | `Space`; overflow use `0x147090`; the marks `0x278e60`, `0x278e80`, `0x278eb0`, `0x278ed0` | 0.25 KB, 5 fns | built | 0 |
 | **HV2** row 11's shell | `0x1c3d30` as a `World` row: 20 call sites, 12 callees (one a virtual); the MXCSR edit on a call (`GuestCall::mxcsr`); the x87 control word set by the lifted `_controlfp` the shell calls; the heap imported once when the row leaves (`import_callout` skips `Physics`) | 0.5 KB, 1 fn | built | 0 |
-| **HV3** step frames (built: `0x311100` and `0x30fcb0`, in `engine::havok_shell`; their hooks stay while the lifted checkpoint bracket `0x1c2b10` calls `0x311100`, until HV11) | `0x311100`, `0x30fcb0`, `0x317d30`, `0x3175e0`, `0x317950`, `0x317c00`, `0x3173f0`, `0x30f6b0`, `0x30fc30`, `0x30cda0`, `0x3187a0`, `0x3188c0` as plain functions under `advance` | 3.7 KB, 12 fns | as register-level frame replays | 1 |
+| **HV3** step frames (built: `0x311100`, `0x30fcb0`, `0x317d30`, `0x3188c0` and `0x3187a0`, in `engine::havok_shell`, with no hook and no lifted caller since the checkpoint bracket `0x1c2b10` is Rust, `engine::havok_bracket`; both leave the lift) | `0x311100`, `0x30fcb0`, `0x317d30`, `0x3175e0`, `0x317950`, `0x317c00`, `0x3173f0`, `0x30f6b0`, `0x30fc30`, `0x30cda0`, `0x3187a0`, `0x3188c0` as plain functions under `advance` | 3.7 KB, 12 fns | as register-level frame replays | 1 |
 | **HV4** integrate and solve, direct | `0x30fef0`, `0x316b30`, `0x316a20`, `0x318830`, `0x30ce20`, `0x30d400`; the solver `0x31c100..0x320560`; motions `0x319430..0x31b9e0`; the constraint base | 30 KB, 121 fns | yes, behind arms | 1 |
 | **HV5** island bookkeeping | pending operations, merge, split `0x30e720`, deactivate `0x30cc60`, entity and constraint removal, agent creation and release, activation, in `0x30a000..0x30fcb0` and `0x316a20..0x319110` | 15 KB in the step (**S**) of 31 KB | no | 2 |
 | **HV6** broadphase | `0x2e0000..0x2e6600`: add, remove, the batch update `0x2e0350`, pair lists, phantom overlaps | 25.5 KB, 61 fns | batch update (3.1 KB) | 1 |
@@ -183,8 +184,9 @@ no tolerance exists.
 | Slice | Differential test (`engine/tests/sim_havok_differential.rs`, `differential` feature) | Compares |
 |---|---|---|
 | HV1 | `the_overflow_marks_match_the_lifted_hooks` | lifted `0x278e60` to `0x278ed0` stepping into `0x147090`, over seeded directories: all RAM, `eax` |
+| HV11 bracket | `havok_bracket_matches_lifted` | lifted `0x1c2b10` with its six callees below the step stubbed and the lifted `0x311100`, `0x30fcb0` running: callee order, registers, operands, MXCSR at each call, RAM |
 | HV2 | `havok_shell_matches_lifted` | lifted `0x1c3d30` with callees stubbed and logged: callee order, operands, x87 control word and MXCSR at each call, RAM |
-| HV3 | `havok_shell_matches_lifted` (the wrapper and the collide phase run lifted beside the model, their callees stubbed); one per remaining frame, `step_frames_match_lifted` | lifted entry with the next level stubbed and logged; then the 12 frame replays as a second oracle before they are deleted |
+| HV3 | `havok_shell_matches_lifted` (the wrapper, the collide phase, the island collide and both listener walks run lifted beside the model, their callees and the listener virtual stubbed); one per remaining frame, `step_frames_match_lifted` | lifted entry with the next level stubbed and logged; then the 12 frame replays as a second oracle before they are deleted |
 | HV4 | the existing `integrate_phases_match_the_lifted_phase`, `contact_islands_match_the_lifted_integrate`, `joint_islands_match_the_lifted_entry`, `the_integrate_phase_corpus_holds_for_600_steps`, called through `advance` | all RAM outside the dead stack, solver buffer included |
 | HV5 | `island_edits_match_lifted` | seeded worlds through merge, split, removal and deactivation with the lifted allocator live: all RAM, so heap addresses and free-list order |
 | HV6 | `broadphase_matches_lifted` | seeded add, move and remove sequences: new-pair and deleted-pair order, all RAM |
@@ -237,7 +239,7 @@ below is one of those holds.
 
 | Hold | Count | Where | Goes in |
 |---|---:|---|---|
-| Frame-port resume sites | 57 | `WORLD_SITES` 2, `COLLIDE_SITES` 8, `ISLAND_SITES` 6, `island_broadphase::SITES` 12, `ADAPTIVE_SITES` 7, `PLAIN_SITES` 4, `agent_pass::SITES` 7, `MERGE_SITES` 3, the two release lists 3 each, the two listener lists 1 each | HV3 |
+| Frame-port resume sites | 39 | `island_broadphase::SITES` 12, `ADAPTIVE_SITES` 7, `PLAIN_SITES` 4, `agent_pass::SITES` 7, `MERGE_SITES` 3, the two release lists 3 each | HV3 |
 | Island integrate's frame replay | 4 sites | `world::INTEGRATE_SITES`, `sim_physics::ISLAND_INTEGRATE` | HV4 |
 | Contact commit's tail | 1 site | `contact_commit::WALK_SITE` (`0x318d9b`) | HV9 |
 | Answering arms that decline to the lifted entry | 9 | `parity::{BROADPHASE, ISLAND_INTEGRATE, DEACTIVATION, INTEGRATE_PHASE, STRUCTURE_POLYGON, CONVEX_AGENT, CONVEX_QUERY, CONTACT_POINT, CONTACT_COMMIT}` | HV4, HV6, HV7, HV8a, HV9 |
@@ -337,6 +339,12 @@ time (callouts replace in-guest calls) and are judged with HV4 to HV6.
 - The perf targets: no slice past HV1 has run.
 - That HV1 and HV2 compile and their tests pass: the lanes that wrote
   them did not build; the coordinator's next build is the check.
+- That the bracket entry, the island collide stages and the listener walks
+  compile and `havok_bracket_matches_lifted` and `havok_shell_matches_lifted`
+  pass: the lane that wrote them did not build.
+- That nothing needs the `Physics` store imported after the bracket: it has
+  no seam, as the lifted bracket had none, and the heap is imported before a
+  save.
 - That a `GuestCall::mxcsr` edit (`hooks::entry::transfer` writes
   `CpuAbi::mxcsr`) is the MXCSR the next guest call runs under on every tier.
 - That no lifted function other than the tick's table calls `0x1c3d30`: it is

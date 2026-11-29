@@ -45,10 +45,12 @@
 # services (`engine::frame_services`), not rows of the table.
 #
 # Row 11, the Havok step's shell (`engine::havok_shell`), is a `World` row
-# (slices HV2 and HV3; the step wrapper and the collide phase are Rust, so the
-# step callout became seven): 18 callees, 15 of them naming the physics store and 11 the
-# objects (the step, the overflow handling, bodies to objects, the entity sync
-# and the entry destructor). It left both guest-row lines (physics 3 to 2,
+# (slices HV2 and HV3; the step wrapper, the collide phase, the island collide
+# and both listener walks are Rust, so the step callout became seven and the
+# island collide five, with one listener virtual): 21 callees, 18 of them naming
+# the physics store and 14 the objects (the passes, the overflow handling,
+# bodies to objects, the entity sync, the listener virtual and the entry
+# destructor). It left both guest-row lines (physics 3 to 2,
 # objects 4 to 3); the callees fall as the slices after HV2 port them.
 #
 # The seats' rows 26 to 29 are `World` rows (slice S1b): the screen shake and
@@ -105,8 +107,8 @@ seats = 0
 
 [callout_rows]
 rng = 19
-objects = 72
-physics = 16
+objects = 75
+physics = 19
 anim = 1
 players = 59
 sound = 2
