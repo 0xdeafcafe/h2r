@@ -4,14 +4,178 @@
 //! orders, point sets and flocks (docs/engine/ai-port-plan.md, "The store").
 //! Static: nothing in it changes during a tick. A lane adds the views it reads.
 //!
-//! A view whose tag layout is not read yet has the body `gap!`: the view
-//! names what the AI needs of the tag, and the tags lane fills it.
+//! Every view reads its tag; none is a `gap!` body now.
+//!
+//! The filled views are read once by [`AiTags::load`] from a [`TagBytes`]
+//! source (the guest's tag index, or a `.map` reader), with the offsets of
+//! `crates/formats/tags/src/defs/*.txt`. A read retail does without a bounds
+//! check (an index past a block) stops by name where retail reads whatever
+//! lies there.
 
-use crate::gap;
+use std::collections::BTreeMap;
+
+use sim_tags::generated::Vehi;
+use sim_tags::read::{block, bytes, f32_at, i16_at, i32_at, u32_at, u8_at};
+use sim_tags::{Decode, Fault, TagBytes};
 
 /// The AI's static tag data.
 #[derive(Clone, Debug, Default)]
-pub struct AiTags {}
+pub struct AiTags {
+    /// The scenario's flock block (`scnr+0x350`); `None` before a scenario is loaded.
+    flocks: Option<Vec<ScenarioFlock>>,
+    /// The structure bsp's views (`[0x4e0348]`); `None` before one is loaded.
+    bsp: Option<BspTags>,
+    /// The vehicle definitions by tag slot (retail indexes the tag index by the datum's low word).
+    vehicles: BTreeMap<u16, VehicleTag>,
+    /// The character tags by slot.
+    characters: BTreeMap<u16, CharacterTag>,
+    /// The scenario's AI block in the globals tag: outer `None` before one is loaded.
+    ai_block: Option<Option<ScenarioAi>>,
+    /// The dword at `+0xbc` of each biped, vehicle, weapon, equipment and projectile definition.
+    flags_bc: BTreeMap<u16, u32>,
+    /// The word at `+0xe6` of each projectile definition.
+    limit_e6: BTreeMap<u16, i16>,
+}
+
+/// A character tag as the AI reads it (`char.txt`): its parent (`+0x8` of the tag, `-1` none) and
+/// the four blocks it looks up through the parent chain.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CharacterTag {
+    /// The parent character's datum, `0xffff_ffff` for none.
+    pub parent: u32,
+    /// The `flags` of the first element of the block at `+0x34`; `None` for an empty block.
+    pub general_flags: Option<u32>,
+    /// The block at `+0x68` (count `+0x64`).
+    pub swarm: Vec<CharBlock68>,
+    /// The weapon block (count `+0xcc`), with each element's key (`+8`, a weapon definition's datum).
+    pub weapons: Vec<(u32, CharWeapon)>,
+    /// The block at `+0xdc` (count `+0xdc`), with each element's key (`+4`).
+    pub grenades: Vec<(i16, CharBlock3c)>,
+}
+
+impl Default for CharacterTag {
+    fn default() -> Self {
+        Self { parent: u32::MAX, general_flags: None, swarm: Vec::new(), weapons: Vec::new(), grenades: Vec::new() }
+    }
+}
+
+struct FirstFlags(u32);
+
+impl Decode for FirstFlags {
+    const SIZE: u32 = 0xc;
+
+    fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
+        Ok(Self(u32_at(&bytes(r, at, 4)?, 0)))
+    }
+}
+
+impl Decode for CharBlock68 {
+    const SIZE: u32 = 0x28;
+
+    fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
+        let b = bytes(r, at, Self::SIZE)?;
+        Ok(Self {
+            f00: f32_at(&b, 0x0),
+            f04: f32_at(&b, 0x4),
+            f0c: f32_at(&b, 0xc),
+            f10: f32_at(&b, 0x10),
+            f14: f32_at(&b, 0x14),
+            f18: f32_at(&b, 0x18),
+            f1c: f32_at(&b, 0x1c),
+            f20: f32_at(&b, 0x20),
+            f24: f32_at(&b, 0x24),
+        })
+    }
+}
+
+struct KeyedWeapon(u32, CharWeapon);
+
+impl Decode for KeyedWeapon {
+    const SIZE: u32 = 0xcc;
+
+    fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
+        let b = bytes(r, at, Self::SIZE)?;
+        Ok(Self(
+            u32_at(&b, 0x8),
+            CharWeapon {
+                flags: u8_at(&b, 0x0),
+                f0c: f32_at(&b, 0xc),
+                f58: f32_at(&b, 0x58),
+                f5c: f32_at(&b, 0x5c),
+                f8c: f32_at(&b, 0x8c),
+                f90: f32_at(&b, 0x90),
+                s94: i16_at(&b, 0x94),
+                s96: i16_at(&b, 0x96),
+            },
+        ))
+    }
+}
+
+struct KeyedGrenade(i16, CharBlock3c);
+
+impl Decode for KeyedGrenade {
+    const SIZE: u32 = 0x3c;
+
+    fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
+        let b = bytes(r, at, Self::SIZE)?;
+        Ok(Self(i16_at(&b, 0x4), CharBlock3c { f38: f32_at(&b, 0x38) }))
+    }
+}
+
+/// What `1e3b60` reads of the structure bsp: the cluster block at `+0x9c` (count) and `+0xa0`
+/// (address), stride `0xb0`, byte `+0x70`; and the block at `+0x64` and `+0x68`, stride `0x18`.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct BspTags {
+    region_planes: Vec<u8>,
+    planes: Vec<BspPlane>,
+}
+
+/// One element of the bsp's block at `+0x68`: the word at `+2` (-1 is none) and the plane at `+4`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct BspPlane {
+    word: i16,
+    plane: [f32; 4],
+}
+
+/// A vehicle definition as `1e3b60` reads it.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct VehicleTag {
+    definition: VehicleDefinition,
+    /// The first dword of each seat (`+0x1c8`, stride `0xb0`).
+    seat_flags: Vec<u32>,
+}
+
+impl Decode for ScenarioFlock {
+    const SIZE: u32 = 0x84;
+
+    fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
+        let b = bytes(r, at, Self::SIZE)?;
+        Ok(Self { bsp: i16_at(&b, 0x0), f1c: f32_at(&b, 0x1c), max_objects: i16_at(&b, 0x32) })
+    }
+}
+
+/// A cluster of the structure bsp, as far as the AI reads it.
+struct BspCluster(u8);
+
+impl Decode for BspCluster {
+    const SIZE: u32 = 0xb0;
+
+    fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
+        Ok(Self(u8_at(&bytes(r, at + 0x70, 1)?, 0)))
+    }
+}
+
+impl Decode for BspPlane {
+    const SIZE: u32 = 0x18;
+
+    fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
+        let b = bytes(r, at, Self::SIZE)?;
+        Ok(Self {
+            word: i16_at(&b, 0x2),
+            plane: [f32_at(&b, 0x4), f32_at(&b, 0x8), f32_at(&b, 0xc), f32_at(&b, 0x10)],
+        })
+    }
+}
 
 /// One element of a character's weapon block (stride `0xcc`, key `+8`, the
 /// weapon definition): the fields `1e2a90` reads.
@@ -99,87 +263,286 @@ pub struct VehicleDefinition {
 }
 
 impl AiTags {
+    /// Read the views the AI needs from the loaded tags: the scenario's data at `scenario` (the
+    /// address `[0x4e0350]` holds), the structure bsp's at `bsp` (`[0x4e0348]`), the globals tag's at
+    /// `globals` (`[0x4e034c]`), and every character, vehicle and projectile definition (and the
+    /// words of the other unit and item definitions) in the tag index. The addresses are in `src`'s
+    /// space.
+    pub fn load(src: &dyn TagBytes, scenario: u32, bsp: u32, globals: u32) -> Result<AiTags, Fault> {
+        let root = bytes(src, scenario, 0x358)?;
+        let flocks = block::<ScenarioFlock>(src, &root, 0x350)?;
+
+        let head = bytes(src, bsp, 0xa4)?;
+        let region_planes = block::<BspCluster>(src, &head, 0x9c)?.into_iter().map(|c| c.0).collect();
+        let planes = block::<BspPlane>(src, &head, 0x64)?;
+
+        // `2959c0`: the globals tag's block at `+0xc8` (count) and `+0xcc`, its first element's block
+        // at `+0x120` and `+0x124`, whose first element is three floats.
+        let g = bytes(src, globals, 0xd0)?;
+        let ai_block = if i32_at(&g, 0xc8) > 0 {
+            let first = bytes(src, u32_at(&g, 0xcc), 0x128)?;
+            if i32_at(&first, 0x120) > 0 {
+                let at = u32_at(&first, 0x124);
+                let w = bytes(src, at, 0xc)?;
+                Some(ScenarioAi { f0: f32_at(&w, 0), f4: f32_at(&w, 4), f8: f32_at(&w, 8) })
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+
+        let mut vehicles = BTreeMap::new();
+        let mut characters = BTreeMap::new();
+        let mut flags_bc = BTreeMap::new();
+        let mut limit_e6 = BTreeMap::new();
+        for index in 0..src.tag_count().min(0x1_0000) {
+            let index = index as u16;
+            let Some(loc) = src.locate(index)? else { continue };
+            match &loc.group {
+                b"vehi" => {
+                    let v = Vehi::decode(src, loc.address)?;
+                    vehicles.insert(
+                        index,
+                        VehicleTag {
+                            definition: VehicleDefinition { flags: v.vehicle_flags, kind: v.vehicle_type as i16 },
+                            seat_flags: v.seats.iter().map(|s| s.flags).collect(),
+                        },
+                    );
+                }
+                b"char" => {
+                    let b = bytes(src, loc.address, 0xe8)?;
+                    let general = block::<FirstFlags>(src, &b, 0x34)?;
+                    characters.insert(
+                        index,
+                        CharacterTag {
+                            parent: u32_at(&b, 0x8),
+                            general_flags: general.first().map(|f| f.0),
+                            swarm: block::<CharBlock68>(src, &b, 0x64)?,
+                            weapons: block::<KeyedWeapon>(src, &b, 0xcc)?.into_iter().map(|w| (w.0, w.1)).collect(),
+                            grenades: block::<KeyedGrenade>(src, &b, 0xdc)?.into_iter().map(|g| (g.0, g.1)).collect(),
+                        },
+                    );
+                }
+                _ => {}
+            }
+            // The word `1ca2d0` and `1e2570` read at `+0xbc` of an object definition, and the one
+            // `1e2570` reads at `+0xe6` of a projectile's.
+            if matches!(&loc.group, b"bipd" | b"vehi" | b"weap" | b"eqip" | b"proj") {
+                let b = bytes(src, loc.address + 0xbc, 4)?;
+                flags_bc.insert(index, u32_at(&b, 0));
+            }
+            if &loc.group == b"proj" {
+                let b = bytes(src, loc.address + 0xe6, 2)?;
+                limit_e6.insert(index, i16_at(&b, 0));
+            }
+        }
+        Ok(AiTags {
+            flocks: Some(flocks),
+            bsp: Some(BspTags { region_planes, planes }),
+            vehicles,
+            characters,
+            ai_block: Some(ai_block),
+            flags_bc,
+            limit_e6,
+        })
+    }
+
+    /// A character tag, for a fixture: the tag in slot `character & 0xffff`.
+    pub fn with_character(mut self, character: u32, tag: CharacterTag) -> Self {
+        self.characters.insert(character as u16, tag);
+        self
+    }
+
+    /// The scenario's AI block (`None`: the globals tag has none), for a fixture.
+    pub fn with_scenario_ai(mut self, block: Option<ScenarioAi>) -> Self {
+        self.ai_block = Some(block);
+        self
+    }
+
+    /// The words `1ca2d0` and `1e2570` read of an object definition, for a fixture: the dword at
+    /// `+0xbc` and, for a projectile, the word at `+0xe6`.
+    pub fn with_definition_words(mut self, definition: u32, flags_bc: u32, limit_e6: Option<i16>) -> Self {
+        self.flags_bc.insert(definition as u16, flags_bc);
+        if let Some(l) = limit_e6 {
+            self.limit_e6.insert(definition as u16, l);
+        }
+        self
+    }
+
+    /// The character tags `character` names and its parents, nearest first: retail's walk of
+    /// `[tag + 8]` until a `-1`.
+    fn character_chain(&self, character: u32, what: &str, addr: u32) -> Vec<&CharacterTag> {
+        let mut out = Vec::new();
+        let mut at = character;
+        while at != u32::MAX {
+            let Some(tag) = self.characters.get(&(at as u16)) else {
+                panic!("sim-ai: AiTags::{what} ({addr:#x}): tag {at:#010x} is not a loaded character");
+            };
+            out.push(tag);
+            if out.len() > 0x1_0000 {
+                panic!("sim-ai: AiTags::{what} ({addr:#x}): the parent chain of {character:#010x} loops");
+            }
+            at = tag.parent;
+        }
+        out
+    }
+
+    /// The scenario's flock block, for a fixture.
+    pub fn with_flocks(mut self, flocks: Vec<ScenarioFlock>) -> Self {
+        self.flocks = Some(flocks);
+        self
+    }
+
+    /// The structure bsp's views, for a fixture: byte `+0x70` of each cluster, and the plane block
+    /// as `(word at +2, plane)`.
+    pub fn with_bsp(mut self, region_planes: Vec<u8>, planes: Vec<(i16, [f32; 4])>) -> Self {
+        let planes = planes.into_iter().map(|(word, plane)| BspPlane { word, plane }).collect();
+        self.bsp = Some(BspTags { region_planes, planes });
+        self
+    }
+
+    /// A vehicle definition, for a fixture: the tag in slot `definition & 0xffff`.
+    pub fn with_vehicle(mut self, definition: u32, flags: u32, kind: i16, seat_flags: Vec<u32>) -> Self {
+        self.vehicles.insert(definition as u16, VehicleTag { definition: VehicleDefinition { flags, kind }, seat_flags });
+        self
+    }
+
+    fn bsp(&self, what: &str, addr: u32) -> &BspTags {
+        match &self.bsp {
+            Some(b) => b,
+            None => panic!("sim-ai: AiTags::{what} ({addr:#x}): no structure bsp is loaded"),
+        }
+    }
+
+    fn vehicle(&self, definition: u32, what: &str) -> &VehicleTag {
+        match self.vehicles.get(&(definition as u16)) {
+            Some(v) => v,
+            // Retail reads the block at the same offsets from whatever tag it is handed: a biped
+            // holding a unit reads its own, unrelated field at `+0x1c8` (tag-store.md, "Not verified").
+            None => panic!("sim-ai: AiTags::{what} (0x1e3b60): tag {definition:#010x} is not a vehicle definition"),
+        }
+    }
+
     /// The first dword of the first element of `character`'s block at tag `+0x38` (count `+0x34`),
     /// taken from the nearest tag in its parent chain whose count is above zero. `None` when
     /// no tag has one, or the block is empty (`295bd0`).
     pub fn character_block_34_flags(&self, character: u32) -> Option<u32> {
-        let _ = character;
-        gap!("AiTags::character_block_34_flags: the character tag's block at +0x34", 0x295bd0)
+        self.character_chain(character, "character_block_34_flags", 0x295bd0)
+            .into_iter()
+            .find_map(|c| c.general_flags)
     }
 
     /// `1e4b50`: the element of the block at tag `+0x68` that `index` names, the first element for
     /// an index past the end, from the nearest tag in the parent chain whose count (`+0x64`) is
     /// above zero. `None` when no tag has one.
     pub fn character_block_68(&self, character: u32, index: i16) -> Option<CharBlock68> {
-        let _ = (character, index);
-        gap!("AiTags::character_block_68: the character tag's block at +0x68", 0x1e4b50)
+        let chain = self.character_chain(character, "character_block_68", 0x1e4b50);
+        let block = &chain.into_iter().find(|c| !c.swarm.is_empty())?.swarm;
+        // Retail takes the first element for an index at or past the count, and reads before the
+        // block for a negative one.
+        match usize::try_from(index) {
+            Ok(i) => Some(*block.get(i).unwrap_or(&block[0])),
+            Err(_) => panic!("sim-ai: AiTags::character_block_68 (0x1e4b50): index {index} is before the block"),
+        }
     }
 
     /// The scenario's AI block, `None` when the scenario has none (`2959c0`: the counts at
     /// `+0xc8` and `+0x120` are not above zero).
     pub fn scenario_ai(&self) -> Option<ScenarioAi> {
-        gap!("AiTags::scenario_ai: the scenario's AI block", 0x2959c0)
+        match self.ai_block {
+            Some(b) => b,
+            None => panic!("sim-ai: AiTags::scenario_ai (0x2959c0): no globals tag is loaded"),
+        }
     }
 
     /// The element of `character`'s weapon block whose `+8` is `weapon_definition`,
     /// walking `character`'s parents (`+8` of the tag) as `1e5280` does. `None`
     /// when no tag in the chain has it.
     pub fn character_weapon(&self, character: u32, weapon_definition: u32) -> Option<CharWeapon> {
-        let _ = (character, weapon_definition);
-        gap!("AiTags::character_weapon: the character tag's weapon block", 0x1e5280)
+        self.character_chain(character, "character_weapon", 0x1e5280)
+            .into_iter()
+            .find_map(|c| c.weapons.iter().find(|(key, _)| *key == weapon_definition).map(|(_, w)| *w))
     }
 
     /// `[definition tag + 0xbc]`: the unit definition's flags word, which `1ca2d0` tests bit 19 of
     /// for the unit an actor drives.
     pub fn unit_definition_flags(&self, definition: u32) -> u32 {
-        let _ = definition;
-        gap!("AiTags::unit_definition_flags: the unit definition tag's flags at +0xbc", 0x1ca2d0)
+        match self.flags_bc.get(&(definition as u16)) {
+            Some(f) => *f,
+            None => panic!("sim-ai: AiTags::unit_definition_flags (0x1ca2d0): tag {definition:#010x} is not a unit, item or projectile definition"),
+        }
     }
 
     /// `[definition tag + 0xe6]`: the count of an item definition `1e2570` waits for in a unit's
     /// children before it calls `1a8220`.
     pub fn item_definition_limit(&self, definition: u32) -> i16 {
-        let _ = definition;
-        gap!("AiTags::item_definition_limit: the item definition tag's word at +0xe6", 0x1e2570)
+        match self.limit_e6.get(&(definition as u16)) {
+            Some(l) => *l,
+            None => panic!("sim-ai: AiTags::item_definition_limit (0x1e2570): tag {definition:#010x} is not a projectile definition"),
+        }
     }
 
     /// The element of `character`'s block at tag `+0xdc` whose `+4` is `key`,
     /// walking the parents as `1e53e0` does.
     pub fn character_block_3c(&self, character: u32, key: i16) -> Option<CharBlock3c> {
-        let _ = (character, key);
-        gap!("AiTags::character_block_3c: the character tag's block at +0xdc", 0x1e53e0)
+        self.character_chain(character, "character_block_3c", 0x1e53e0)
+            .into_iter()
+            .find_map(|c| c.grenades.iter().find(|(k, _)| *k == key).map(|(_, b)| *b))
     }
 
     /// The scenario's flock `index` names, `None` for an index outside its block (`293b30`).
     pub fn scenario_flock(&self, index: i16) -> Option<ScenarioFlock> {
-        let _ = index;
-        gap!("AiTags::scenario_flock: the scenario's flock block at +0x350", 0x293b30)
+        match &self.flocks {
+            Some(f) => usize::try_from(index).ok().and_then(|i| f.get(i)).copied(),
+            None => panic!("sim-ai: AiTags::scenario_flock (0x293b30): no scenario is loaded"),
+        }
     }
 
     /// A vehicle definition's flags (`+0x1ec`) and kind (`+0x1f0`), `1e3b60`. Bit 8 "the rider aims from
     /// the vehicle", 11 "the rider drives it", 12 and 13 "how".
     pub fn vehicle_definition(&self, definition: u32) -> VehicleDefinition {
-        let _ = definition;
-        gap!("AiTags::vehicle_definition: the vehicle definition's flags at +0x1ec and kind at +0x1f0", 0x1e3b60)
+        self.vehicle(definition, "vehicle_definition").definition
     }
 
     /// The flags dword of the seat `seat` of the vehicle definition (`+0x1cc`, stride `0xb0`), `1e3b60`.
     pub fn vehicle_seat_flags(&self, definition: u32, seat: i16) -> u32 {
-        let _ = (definition, seat);
-        gap!("AiTags::vehicle_seat_flags: the vehicle definition's seat block at +0x1cc", 0x1e3b60)
+        let v = self.vehicle(definition, "vehicle_seat_flags");
+        match usize::try_from(seat).ok().and_then(|i| v.seat_flags.get(i)) {
+            Some(f) => *f,
+            // Retail does not bound the seat by the block.
+            None => panic!(
+                "sim-ai: AiTags::vehicle_seat_flags (0x1e3b60): seat {seat} is past the {} seats of {definition:#010x}",
+                v.seat_flags.len()
+            ),
+        }
     }
 
     /// The byte at `+0x70` of element `index` of the scenario's block at `[0x4e0348] + 0xa0` (stride
     /// `0xb0`), `1e3b60`; `0xff` for none.
     pub fn scenario_region_plane(&self, index: i16) -> u8 {
-        let _ = index;
-        gap!("AiTags::scenario_region_plane: the scenario's block at +0xa0", 0x1e3b60)
+        let b = self.bsp("scenario_region_plane", 0x1e3b60);
+        match usize::try_from(index).ok().and_then(|i| b.region_planes.get(i)) {
+            Some(byte) => *byte,
+            None => panic!(
+                "sim-ai: AiTags::scenario_region_plane (0x1e3b60): region {index} is past the {} clusters",
+                b.region_planes.len()
+            ),
+        }
     }
 
     /// The plane `(nx, ny, nz, d)` of element `index & 0x7f` of the scenario's block at `[0x4e0348] + 0x68`
     /// (stride 24: a word at `+2`, the plane at `+4`), `None` when its word at `+2` is -1 (`1e3b60`).
     pub fn scenario_plane(&self, index: u8) -> Option<[f32; 4]> {
-        let _ = index;
-        gap!("AiTags::scenario_plane: the scenario's block at +0x68", 0x1e3b60)
+        let b = self.bsp("scenario_plane", 0x1e3b60);
+        match b.planes.get(usize::from(index & 0x7f)) {
+            Some(p) if p.word == -1 => None,
+            Some(p) => Some(p.plane),
+            None => panic!(
+                "sim-ai: AiTags::scenario_plane (0x1e3b60): plane {} is past the {} elements",
+                index & 0x7f,
+                b.planes.len()
+            ),
+        }
     }
 }

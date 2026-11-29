@@ -9,18 +9,23 @@ use sim_world::Rng;
 use crate::cx::Objects;
 use crate::entry::Args;
 use crate::store::Ai;
+use crate::tags::AiTags;
 
 /// The typed state a case seeds and the harness compares.
 pub struct Fixture {
     pub ai: Ai,
     pub objects: Objects,
     pub rng: Rng,
+    /// The tag views the port reads; the harness writes the same data into the guest's tags
+    /// (scenario `+0x350`, the structure bsp's blocks, the vehicle definitions) before it runs
+    /// the lifted function.
+    pub tags: AiTags,
 }
 
 impl Fixture {
     /// An empty store, no objects, the stream at seed 1.
     pub fn new() -> Self {
-        Self { ai: Ai::new(), objects: Objects::default(), rng: Rng::new(1) }
+        Self { ai: Ai::new(), objects: Objects::default(), rng: Rng::new(1), tags: AiTags::default() }
     }
 }
 
