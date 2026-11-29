@@ -1302,7 +1302,14 @@ mod biped {
             move |n, s, ram| {
                 let mut r = Rng(u64::from(mix(seed, n, s.target)) | 1);
                 match s.target {
-                    0xbaf80 => r.pick(&[UNIT, PARENT, UNIT]),
+                    // The root is the unit or the parent it rides in: a root
+                    // outside the unit's tree is not one the biped host holds
+                    // (it reads the tree, not the whole arena), so the parent
+                    // is only the root when the unit's link names it.
+                    0xbaf80 => {
+                        let parent = ram.get(UNIT_BODY + 0x14);
+                        r.pick(&[UNIT, if parent == PARENT { PARENT } else { UNIT }, UNIT])
+                    }
                     0xd6660 => {
                         for i in 0..34 {
                             ram.put(s.regs[EDX] + 4 * i, r.next());
