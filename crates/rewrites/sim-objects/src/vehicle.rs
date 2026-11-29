@@ -51,7 +51,7 @@
 //! | `bba20` | `eax` object | | |
 //! | `e6830` | | object | `al` |
 //! | `111650` | | object, `&words` | `al` |
-//! | `b9ef0` | `eax` object, `ecx` body `+3d0` | | `eax` |
+//! | `b9dd0` | `eax` object, `esi` body `+3d0` | | | (`b9ef0` is [`crate::object_position`]; only a root with no model node calls it) |
 //!
 //! The lifted C is `/Volumes/Builds/h2recomp/image/src/shard_000ef.c`.
 
@@ -320,7 +320,8 @@ pub trait VehicleHost {
         object: u32,
         words: [u32; 3],
     ) -> impl Future<Output = bool> + Send;
-    /// `b9ef0(object, body + 3d0)`: its `eax`.
+    /// `b9ef0(object, body + 3d0)`: its `eax`, the out block. The live host runs
+    /// [`crate::object_position::root_position`] and calls `b9dd0` for a root with no node.
     fn b9ef0(&mut self, body: &mut ObjectRecord, object: u32) -> impl Future<Output = u32> + Send;
 }
 
