@@ -183,6 +183,19 @@ impl PieceDef {
         }
     }
 
+    /// The barrier offered by the Forge kit.
+    pub fn barrier() -> Self {
+        Self {
+            materials: Materials::All(Material::Clip),
+            ..Self::dev(Shape::Block, [128, 16, 128], 0)
+        }
+    }
+
+    /// A collision-only piece drawn as a volume in the monitor.
+    pub fn is_barrier(&self) -> bool {
+        Role::ALL.iter().all(|role| self.materials.get(*role) == &Material::Clip)
+    }
+
     /// Checks everything a definition can be wrong about without
     /// generating it.
     pub fn validate(&self) -> Result<()> {

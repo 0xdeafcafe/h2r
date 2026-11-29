@@ -265,6 +265,11 @@ pub struct ForgeWorld {
 }
 
 impl ForgeWorld {
+    /// Definitions in the active cache when its palette has been rebuilt.
+    pub fn set_loaded_pieces(&mut self, names: std::collections::BTreeSet<String>) {
+        self.pieces = names;
+    }
+
     pub fn apply<T>(
         session: &Session,
         queue: &calls::Shared,

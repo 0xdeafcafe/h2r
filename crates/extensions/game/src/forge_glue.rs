@@ -4,6 +4,7 @@
 //! session, but for a reload of the session's own (**Rebuild map**, the
 //! reload after **Build AI ground**): the driver carries the editor across
 //! it and the session goes on over the reloaded map ([`reload`]).
+pub(crate) mod dev_view;
 mod editing;
 pub mod gizmo;
 pub mod ground;
@@ -355,7 +356,8 @@ impl Driver {
         }
     }
 
-    fn tick(&mut self, m: &dyn guest_layout::GuestMemory) {
+    fn tick(&mut self, guest: &mut runtime::Guest) {
+        let m: &dyn guest_layout::GuestMemory = &*guest;
         // The co-op link offers its lanes before anything else, so a
         // session that opens this tick finds them.
         self.link.tick(m);
@@ -498,6 +500,8 @@ impl Driver {
                     }
                 }
             }
+            e.apply_dev_view(guest, tick);
+            let m: &dyn guest_layout::GuestMemory = &*guest;
             let now = tick as f32 / 30.;
             crate::forge_readout::publish(e.readout_scene(game));
             crate::forge_hud::publish(e.monitor_hud(now));
@@ -605,11 +609,12 @@ impl Feature for Hooks {
             }
         });
         let driver = self.0.clone();
-        b.frame().on_tick("apply Forge input", move |o| {
+        b.tick().after("apply Forge input", move |c| {
             driver
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
-                .tick(&*o.guest());
+                .tick(&mut *c.ctx.memory());
+            Ok(())
         });
         let driver = self.0.clone();
         b.snapshot(SnapshotPolicy::forbid_while(move || {

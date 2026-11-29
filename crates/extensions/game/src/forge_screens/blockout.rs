@@ -30,8 +30,8 @@ pub fn size_line(def: &PieceDef) -> String {
 /// A piece's name in the readout, Properties and the placed objects
 /// browser: "Block 64 by 64 by 64", "Boulder 3".
 pub fn name(def: &PieceDef) -> String {
-    let title = piece::title(def.shape);
-    if def.shape.is_natural() {
+    let title = if def.is_barrier() { "Barrier" } else { piece::title(def.shape) };
+    if def.shape.is_natural() && !def.is_barrier() {
         format!("{title} {}", u32::from(def.param) + 1)
     } else {
         format!("{title} {}", size_line(def).trim_end_matches(" units"))
@@ -58,6 +58,11 @@ pub fn with_groups(sheet: Option<Sheet>) -> Sheet {
         })
         .collect();
     add_pick_rows(&mut sheet, Group::Structure, structure);
+    add_pick_rows(&mut sheet, Group::Structure, vec![(
+        "Barrier".into(),
+        barrier_help(),
+        Choice::PlaceBarrier,
+    )]);
     let natural = NATURAL
         .iter()
         .flat_map(|&shape| {
@@ -72,6 +77,27 @@ pub fn with_groups(sheet: Option<Sheet>) -> Sheet {
         .collect();
     add_pick_rows(&mut sheet, Group::Natural, natural);
     sheet
+}
+
+fn barrier_help() -> String {
+    format!("Invisible collision volume. {}.", size_line(&PieceDef::barrier()))
+}
+
+/// The Volumes tool lists barriers, including pieces waiting for a rebuild.
+pub fn with_volumes(mut tools: Sheet, placed: &[super::sheet::Placed]) -> Sheet {
+    let mut rows = vec![SheetRow::new("Place barrier", Act::Choose(Choice::PlaceBarrier))
+        .describe(&barrier_help())];
+    rows.extend(placed.iter().filter(|row| row.group == Group::Volumes).map(|row| {
+        SheetRow::new(&row.name, Act::Choose(Choice::FlyTo(row.id))).describe(&row.line)
+    }));
+    tools.rows.push(SheetRow::new("Volumes", Act::Dialog(Box::new(Sheet {
+        kind: Kind::Properties,
+        title: "VOLUMES".into(),
+        body: String::new(),
+        rows,
+        focus: 0,
+    }))));
+    tools
 }
 
 /// The word the Size page's last row goes by, for a shape that has one.
