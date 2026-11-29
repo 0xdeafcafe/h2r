@@ -972,9 +972,20 @@ pub fn copy_tag(
             m.set_u16(list + dialog_tag::LIST_ANIMATION, tracks.rows)?;
         }
         if let Some(layout) = layout {
-            m.set_u16(list + LIST_SKIN, layout.skin as u16)?;
-            if layout.visible > 0 {
-                m.set_u16(list + LIST_VISIBLE, layout.visible as u16)?;
+            // A skin the running map lacks makes the list build read a null
+            // skin (`0x14837a` answers 0, `0x2bacbc` reads [0 + 0x24]), so a
+            // list asking for one the map does not carry keeps the Controls
+            // list's own skin and its rows.
+            if skin_in_map(m, layout.skin)? {
+                m.set_u16(list + LIST_SKIN, layout.skin as u16)?;
+                if layout.visible > 0 {
+                    m.set_u16(list + LIST_VISIBLE, layout.visible as u16)?;
+                }
+            } else {
+                eprintln!(
+                    "list_class: skin {} is not in this map's UI globals; the list keeps its own",
+                    layout.skin
+                );
             }
             m.set_u16(list + LIST_ANCHOR, layout.anchor[0] as u16)?;
             m.set_u16(list + LIST_ANCHOR + 2, layout.anchor[1] as u16)?;
@@ -1001,6 +1012,24 @@ pub fn copy_tag(
     m.set_u32(pane + PANE_BITMAPS, kept)?;
     m.set_u32(pane + PANE_BITMAPS + 4, bitmaps)?;
     Ok(Some(at))
+}
+
+/// Whether skin `skin` resolves to a loaded tag in the running map's shared
+/// UI globals, as `0x14837a` looks it up (`wigl +0x138` count, `+0x13c`
+/// elements of a tag reference each). True when the globals cannot be
+/// reached (nothing to check against). A skin of ours is in the maps its
+/// `skin` item names (`content/ui/package.toml`) and is missing from a map
+/// built before it.
+fn skin_in_map(m: &dyn GuestMemory, skin: i16) -> Result<bool, MemFault> {
+    let Some(wigl) = crate::menu_music::wigl(m)? else {
+        return Ok(true);
+    };
+    let (count, elements) = (m.u32(wigl + 0x138)?, m.u32(wigl + 0x13c)?);
+    if skin < 0 || skin as u32 >= count || elements == 0 {
+        return Ok(false);
+    }
+    let raw = m.u32(elements + skin as u32 * 8 + 4)?;
+    Ok(crate::menu_music::tag_address(m, raw, *b"skin")?.is_some())
 }
 
 /// A screen widget's screen id (`0x22f871` reads it).
@@ -5677,6 +5706,81 @@ mod tests {
         assert_eq!(second[0], POOL + 9 * 0x80, "another list, the next slot");
         assert!(extra_items(0x5000, VT + 4).is_empty(), "not one of ours");
         EXTRA_ITEMS.lock().unwrap().retain(|e| e.list_vtable != VT);
+    }
+
+    /// The main menu's shared UI globals with `skins` skins, the last of
+    /// them (when `loaded`) a loaded `skin` tag: what `0x14837a` walks.
+    fn ui_globals(g: &mut FakeGuest, skins: u32, loaded: bool) {
+        use guest_layout::points::{GLOBALS_TAG, TAG_ENTRIES, TAG_INDEX};
+        use guest_layout::tags::{GroupTag, entry_layout, index_layout};
+        let (globals, interface, wgtz, wigl) = (0x10000, 0x11000, 0x12000, 0x13000);
+        let (index, entries, elements) = (0x14000, 0x15000, 0x16000);
+        let (wgtz_id, wigl_id) = (DatumHandle::new(0x80, 0), DatumHandle::new(0x81, 1));
+        let skin_id = DatumHandle::new(0x82, 2);
+        g.put_u32(GLOBALS_TAG.base, globals)
+            .put_u32(globals + 0x110, 1)
+            .put_u32(globals + 0x114, interface)
+            .put_u32(interface + 0x84, wgtz_id.raw())
+            .put_u32(wgtz + 4, wigl_id.raw())
+            .put_u32(wigl + 0x138, skins)
+            .put_u32(wigl + 0x13c, elements)
+            .put_u32(TAG_INDEX.base, index)
+            .put_u32(index + index_layout::TAG_COUNT, 3)
+            .put_u32(TAG_ENTRIES.base, entries)
+            .put_u32(elements + (skins - 1) * 8 + 4, skin_id.raw());
+        let mut tags = vec![(wgtz_id, *b"wgtz", wgtz), (wigl_id, *b"wigl", wigl)];
+        if loaded {
+            tags.push((skin_id, *b"skin", 0x17000));
+        }
+        for (id, group, addr) in tags {
+            let entry = entries + u32::from(id.index()) * entry_layout::STRIDE;
+            g.put_u32(entry + entry_layout::DATUM, id.raw())
+                .put_u32(entry + entry_layout::GROUP, GroupTag::from_chars(group).0)
+                .put_u32(entry + entry_layout::ADDRESS, addr);
+        }
+    }
+
+    /// A page (Display, Graphics, Voice) lays out nine rows on its skin of
+    /// ours, and a map without that skin leaves the Controls list's own: the
+    /// list build resolves a missing skin to null and `0x2bacbc` reads
+    /// `[0 + 0x24]`.
+    #[test]
+    fn a_page_lays_out_nine_rows_on_its_skin_and_a_map_without_it_keeps_the_controls_list() {
+        let page = video_screen::PAGE_LAYOUT;
+        assert_eq!((page.visible, page.skin), (9, video_screen::PAGE_SKIN));
+        assert_eq!(page.extra_items(), 3, "the Controls list embeds six");
+        let skin = page.skin as u32;
+
+        // The map carries the skin: nine rows, on it.
+        let mut g = guest();
+        let retail = controls_tag(&mut g);
+        ui_globals(&mut g, skin + 1, true);
+        let at = TABLES + TAG_COPY;
+        assert_eq!(
+            copy_tag(&mut g, retail, at, Some(&page), TransitionStyle::Default),
+            Ok(Some(at))
+        );
+        let pane = g.u32(at + 0x24).unwrap();
+        let list = g.u32(pane + 0x10).unwrap();
+        assert_eq!(g.u16(list + 4), Ok(page.skin as u16));
+        assert_eq!(g.u16(list + 6), Ok(9));
+
+        // The map is older than the skin (it has `skin` of them), or its
+        // tag is not loaded: the list keeps skin 2 and six rows, so
+        // nothing reads a null skin.
+        for (count, loaded) in [(skin, true), (skin + 1, false)] {
+            let mut g = guest();
+            let retail = controls_tag(&mut g);
+            ui_globals(&mut g, count, loaded);
+            assert_eq!(
+                copy_tag(&mut g, retail, at, Some(&page), TransitionStyle::Default),
+                Ok(Some(at))
+            );
+            let pane = g.u32(at + 0x24).unwrap();
+            let list = g.u32(pane + 0x10).unwrap();
+            assert_eq!(g.u16(list + 4), Ok(2), "{count} skins, loaded {loaded}");
+            assert_eq!(g.u16(list + 6), Ok(6));
+        }
     }
 
     #[test]
