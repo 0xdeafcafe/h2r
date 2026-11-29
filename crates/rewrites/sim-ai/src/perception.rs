@@ -65,11 +65,39 @@ pub const PORTS: &[Port] = &[
     (0x25dd30, "perception::f25dd30"),
 ];
 
-/// Functions of this module called from outside the AI: the biped's `25aad0`.
-pub const ENTRIES: &[Entry] =
-    &[Entry::new(0x25aad0, Sig::new(&[Reg::Eax], 1, RetKind::Al), thunk_25aad0).replaces_guest()];
+/// Functions of this module called from outside the AI: the biped's `25aad0`, the player link's
+/// `25c050`, the array setup `25c170`, the actor's `25d770` and the clump's `26b230`.
+pub const ENTRIES: &[Entry] = &[
+    Entry::new(0x25aad0, Sig::new(&[Reg::Eax], 1, RetKind::Al), thunk_25aad0).replaces_guest(),
+    Entry::new(0x25c050, Sig::new(&[Reg::Eax, Reg::Ecx], 0, RetKind::None), thunk_25c050).replaces_guest(),
+    Entry::new(0x25c170, Sig::new(&[], 0, RetKind::None), thunk_25c170).replaces_guest(),
+    Entry::new(0x25d770, Sig::new(&[Reg::Eax], 1, RetKind::Eax), thunk_25d770).replaces_guest(),
+    Entry::new(0x26b230, Sig::new(&[Reg::Ecx, Reg::Edi], 0, RetKind::Eax), thunk_26b230).replaces_guest(),
+];
 
 type Fut<'a> = std::pin::Pin<Box<dyn std::future::Future<Output = Ret> + Send + 'a>>;
+
+fn thunk_25c050<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+    Box::pin(async move {
+        f25c050(cx, args.eax(), Handle::from_raw(args.ecx())).await;
+        Ret::none()
+    })
+}
+
+fn thunk_25c170<'a>(cx: &'a mut AiCx<'_>, _args: &'a Args) -> Fut<'a> {
+    Box::pin(async move {
+        f25c170(cx);
+        Ret::none()
+    })
+}
+
+fn thunk_25d770<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+    Box::pin(async move { Ret::eax(f25d770(cx, Handle::from_raw(args.eax()), args.stack(0)).await) })
+}
+
+fn thunk_26b230<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+    Box::pin(async move { Ret::eax(f26b230(cx, args.ecx(), args.edi())) })
+}
 
 fn thunk_25aad0<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
     Box::pin(async move { Ret::al(f25aad0(cx, Handle::from_raw(args.eax()), args.stack(0))) })
