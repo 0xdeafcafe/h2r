@@ -130,11 +130,11 @@ fn sort_key(handle: u32, model: u32, part: &DisplayPart) -> SortKey {
 }
 
 /// A dirty pose's gap, logged once per object.
-fn log_dirty_pose_gap(handle: u32, why: &render_bridge::native_scene_lists::FrameModelsError) {
+fn log_gap(handle: u32, what: &str, why: &render_bridge::native_scene_lists::FrameModelsError) {
     static LOGGED: std::sync::Mutex<Option<HashSet<u32>>> = std::sync::Mutex::new(None);
     let mut logged = LOGGED.lock().unwrap_or_else(|e| e.into_inner());
     if logged.get_or_insert_with(HashSet::new).insert(handle) {
-        eprintln!("native-objects: object {handle:#x} not drawn until a tick builds its pose: {why}");
+        eprintln!("native-objects: object {handle:#x} not drawn {what}: {why}");
     }
 }
 
@@ -201,7 +201,13 @@ impl Glue {
                     // level, before a tick's end): a named gap, drawn when a
                     // tick has built it. docs/graphics/native-objects.md.
                     Err(why @ render_bridge::native_scene_lists::FrameModelsError::DirtyPose { .. }) => {
-                        log_dirty_pose_gap(handle, &why);
+                        log_gap(handle, "until a tick builds its pose", &why);
+                        continue;
+                    }
+                    // Retail evaluates the attachment's object function; no
+                    // native evaluator yet: a named gap, nothing drawn.
+                    Err(why @ render_bridge::native_scene_lists::FrameModelsError::FunctionOverlay { .. }) => {
+                        log_gap(handle, "(object function overlay gap)", &why);
                         continue;
                     }
                     Err(why) => {

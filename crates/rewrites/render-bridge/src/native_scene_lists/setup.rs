@@ -476,6 +476,11 @@ pub fn frame_models(
         // (docs/engine/sim-render-split.md, "2. Node matrices"): a pose
         // no tick has built yet is a named gap, not a refusal to panic on.
         Refusal::Palette(PaletteRefusal::DirtyPose { section }) => FrameModelsError::DirtyPose { section },
+        // Retail evaluates the attachment's object function (and animation
+        // callbacks) for its alpha; the native stage has no evaluator.
+        Refusal::ObjectModel(ObjectModelRefusal::FunctionOverlay { attachment, function, flags }) => {
+            FrameModelsError::FunctionOverlay { attachment, function, flags }
+        }
         other => FrameModelsError::Refused(format!("{other:?}")),
     })
 }
@@ -488,6 +493,11 @@ pub enum FrameModelsError {
     /// the pose went dirty (`engine::tick_poses`), and the frame step
     /// cannot evaluate it. The object draws nothing until a tick builds it.
     DirtyPose { section: u8 },
+    /// The model's function-overlay attachment `attachment` has object
+    /// function `function` (or body `+0xc0` bit 9 is set in `flags`).
+    /// Retail evaluates the function for the overlay's alpha; the native
+    /// stage has no evaluator, so the object draws nothing.
+    FunctionOverlay { attachment: u32, function: u32, flags: u16 },
     /// Any other refusal, as its text.
     Refused(String),
 }
@@ -498,6 +508,10 @@ impl std::fmt::Display for FrameModelsError {
             Self::DirtyPose { section } => {
                 write!(f, "Palette(dirty pose: section {section} is pose-dependent)")
             }
+            Self::FunctionOverlay { attachment, function, flags } => write!(
+                f,
+                "function overlay: attachment {attachment:#x}, object function {function:#x}, body +0xc0 {flags:#x} (retail evaluates it; no native evaluator)"
+            ),
             Self::Refused(why) => f.write_str(why),
         }
     }
@@ -1124,6 +1138,26 @@ mod setup_tests {
         let flags = m.u32(ROOT + 4).unwrap();
         m.put_u32(ROOT + 4, flags & !DIRTY);
         assert!(frame_models(&m, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED).is_ok());
+    }
+
+    /// An attachment whose object function is non-zero is a named gap for
+    /// the frame step; function 0 with flag bit 8 (`0x140`) is not refused.
+    #[test]
+    fn frame_models_names_a_function_overlay_gap() {
+        let (mut m, _) = fixture();
+        m.put_u32(HLMT + 0xf4, 0x1234_5678).put_u32(HLMT + 0xf8, 0x0300_05a6);
+        m.put_u16(ROOT + 0xc0, 0x140);
+        let err = frame_models(&m, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED).unwrap_err();
+        assert_eq!(
+            err,
+            FrameModelsError::FunctionOverlay { attachment: 0x1234_5678, function: 0x0300_05a6, flags: 0x140 }
+        );
+        assert!(err.to_string().starts_with("function overlay: attachment 0x12345678"));
+        m.put_u32(HLMT + 0xf8, 0);
+        assert!(!matches!(
+            frame_models(&m, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED),
+            Err(FrameModelsError::FunctionOverlay { .. })
+        ));
     }
 
     #[test]
