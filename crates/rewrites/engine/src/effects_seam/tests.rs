@@ -147,7 +147,7 @@ fn targets(r: &Ran) -> Vec<u32> {
 fn row_15_is_a_world_row_declaring_its_callees() {
     let row = SYSTEMS.iter().find(|r| r.entry == EFFECTS).unwrap();
     assert!(!row.is_seam());
-    assert_eq!(row.callees().len(), 10);
+    assert_eq!(row.callees().len(), 7);
     for callee in row.callees() {
         let covered = row.reads.union(row.writes);
         assert!(callee.reads.union(callee.writes).iter().all(|s| covered.contains(s)), "{}", callee.name);
@@ -155,13 +155,13 @@ fn row_15_is_a_world_row_declaring_its_callees() {
     let mut entries: Vec<u32> = row.callees().iter().map(|c| c.entry).collect();
     entries.sort_unstable();
     entries.dedup();
-    assert_eq!(entries.len(), 10, "a callee is declared once");
+    assert_eq!(entries.len(), 7, "a callee is declared once");
     assert!(super::GUEST_CALLS.contains(&rows::UPDATE.entry));
 }
 
 /// Four effects in slots 0 to 3: a plain one (the update), one that
 /// retires (the delete), one whose object is gone (the alive test deletes
-/// it) and one that is culled.
+/// it) and one that is culled (the end test stops it, and it updates).
 #[test]
 fn the_walk_calls_the_callees_in_retail_order() {
     let mut t = EffectTable::new(0x100, 0x6566);
@@ -175,20 +175,20 @@ fn the_walk_calls_the_callees_in_retail_order() {
     let mut hidden = effect(0);
     hidden.set_flags(0);
     hidden.set_cluster(3);
+    // Event systems left and no second list: the end test only marks it.
+    hidden.set_lifetime(0x8000_0000);
+    hidden.set_systems(NONE);
     let hidden = t.alloc(hidden).unwrap();
-    let r = run_row(t, Some(Arc::new(Mutex::new(ObjectTable::default()))), |c, _| {
-        // The end test says the hidden effect ended; the orphan's object is
-        // not in the objects store, so the alive test deletes it in Rust.
-        let eax = u32::from(c.target == rows::RETIRE.entry);
-        Regs { eax, ..Default::default() }
-    });
-    let delete = [rows::RELEASE.entry, rows::UNLINK.entry, rows::CLEAR.entry];
+    // The orphan's object is not in the objects store, so the alive test
+    // deletes it in Rust.
+    let r = run_row(t, Some(Arc::new(Mutex::new(ObjectTable::default()))), answer);
+    let delete = [rows::RELEASE.entry, rows::CLEAR.entry];
     let mut want = vec![rows::UPDATE.entry];
     want.extend(delete);
     want.extend(delete);
-    // The cluster and seen tests are Rust: the hidden effect's cull goes
-    // straight to the end test.
-    want.push(rows::RETIRE.entry);
+    // The cluster, seen and end tests are Rust: the hidden effect's cull
+    // marks it stopped and it is updated.
+    want.push(rows::UPDATE.entry);
     assert_eq!(targets(&r), want);
     // The update gets the handle on the stack and in `ebx`, and the tick length.
     let update = &r.calls[0];
@@ -198,10 +198,12 @@ fn the_walk_calls_the_callees_in_retail_order() {
     // The ledger counts each as a callout of row 15, and no guest phase.
     let index = SYSTEMS.iter().position(|r| r.entry == EFFECTS).unwrap();
     assert_eq!((r.ledger.callouts(index), r.ledger.total_calls()), (want.len() as u32, 0));
-    // The two deleted effects are free, the culled one is marked seen.
+    // The two deleted effects are free, the culled one is marked seen,
+    // stopped and retiring.
     let t = r.effects.lock().unwrap();
     assert_eq!((t.len(), t.handle_at(1), t.handle_at(2)), (2, None, None));
-    assert_eq!(t.get(hidden).unwrap().flags() & flag::SEEN, flag::SEEN);
+    let marks = flag::SEEN | flag::STOPPED | flag::RETIRES;
+    assert_eq!(t.get(hidden).unwrap().flags() & marks, marks);
     assert!(t.get(plain).is_some());
 }
 

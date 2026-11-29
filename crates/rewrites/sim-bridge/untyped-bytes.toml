@@ -14,8 +14,8 @@ UnitPart = 200
 ProjectilePart = 52
 # 0x110 - 2 (salt) - 21 named
 LightRecord = 249
-# 0x190 - 2 (salt) - 76 named
-Effect = 322
+# 0x190 - 2 (salt) - 80 named
+Effect = 318
 # 0x2fc - 95 named (body +12c..+428)
 VehiclePart = 669
 # 0x6c - 12 named (4 fields)

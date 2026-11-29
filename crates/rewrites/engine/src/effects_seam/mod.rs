@@ -1,8 +1,8 @@
 //! Row 15, `effects` (`0x176e40`), as a `World` row
 //! (docs/engine/effects-parts.md; docs/engine/sim-world-design.md, slice
 //! E1). The walk is `sim_effects::walk` over the World's effects store;
-//! its three Rust callees are the typed kernels `sim_effects::bodies::{alive,
-//! culled, delete}` over [`host::Host`], which keeps the effect's fields in
+//! its four Rust callees are the typed kernels `sim_effects::bodies::{alive,
+//! culled, delete, retire, unlink}` over [`host::Host`], which keeps the effect's fields in
 //! the store and makes each guest function the kernels still need a counted
 //! callout ([`rows`]); the fourth callee, the event clock `0x1792b0`
 //! (`engine::sim_effects::events`), is a callout too.
@@ -36,17 +36,14 @@ pub const RESERVE: u32 = GUEST_RESERVE + FRAME;
 /// pruning (docs/lifter/lift-pruning.md).
 pub const GUEST_CALLS: &[u32] = &[
     rows::FUNCTION_VALUE.entry,
-    rows::CHANGE_COLOUR.entry,
     rows::RESTART.entry,
     rows::STOP.entry,
-    rows::RETIRE.entry,
     rows::RENDER_STATE.entry,
     rows::CLUSTER.entry,
     rows::SEEN_B.entry,
     rows::SEEN_A.entry,
     rows::SALT_CHECK.entry,
     rows::RELEASE.entry,
-    rows::UNLINK.entry,
     rows::CLEAR.entry,
     rows::UPDATE.entry,
     // The datum free the typed delete entry (`sim_bridge::sim_effect_bodies`)

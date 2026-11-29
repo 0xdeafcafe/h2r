@@ -7,17 +7,13 @@
 //!
 //! | Callee | Registers in | Out |
 //! |---|---|---|
-//! | `177610` | `eax` handle; `ebx` handle, `esi` datum, `edi` definition (the cull's) | `al` |
 //! | `1771a0`, `177460` | stack: datum; `esi`, `ebx`, `edi` as above | |
-//! | `1773a0` | `eax` handle; `esi`, `ebx`, `edi` as above | |
 //! | `badc0` | `eax` object, stack -1; `edi` handle, `ebx` data, `esi` object | `eax` |
 //! | `baf80` | `ecx` object | `eax` the object's handle |
 //! | `1794a0` | stack: object | `al` |
 //! | `bab40` | stack: object, function, the effect's value | `al` |
-//! | `bad50` | `eax` object, `edi` colour function sign-extended, `esi` the effect's colour | |
 //! | `177260` | stack: 0 | |
 //! | `177310` | stack: handle | |
-//! | `177610` | `eax` handle (the alive test's) | `al` |
 //! | `3ddd0` | stack: the object's handle | `eax` the record index or -1 |
 //!
 //! Each call is made below the phase's frame and the body's saved
@@ -25,17 +21,18 @@
 
 use guest_layout::entry::{GuestCall, Regs};
 use guest_layout::memory::{GuestMemory, MemFault};
-use ::sim_effects::bodies::{self, AliveHost, CullHost, DeleteHost, NONE};
+use ::sim_effects::bodies::{self, AliveHost, CullHost, DeleteHost, NONE, RetireHost};
 use ::sim_effects::rows as effects;
 use ::sim_effects::attachment;
-use ::sim_effects::table::{Effect, EffectTable};
+use ::sim_effects::table::{Effect, EffectTable, flag};
+use ::sim_effects::event;
 use ::sim_effects::tree;
 use ::sim_effects::visibility;
 use ::sim_objects::ObjectCore;
 use sim_world::{Access, Handle};
 
 use super::RESERVE;
-use super::rows::{self, CHANGE_COLOUR, CLEAR};
+use super::rows::{self, CLEAR};
 use crate::sim_tick::{Callee, Callouts};
 
 /// The tag table's pointer (`[4e3b44]`): 16-byte records whose `+8` is the
@@ -88,6 +85,14 @@ impl<'h, 'w, 'c> Host<'h, 'w, 'c> {
         effects::read(&*self.a, f)
     }
 
+    /// Slot `index`'s effect, read; panics by name when it is not live.
+    fn slot<R>(&self, index: u32, what: &str, f: impl FnOnce(&Effect) -> R) -> R {
+        self.table(|t| match t.handle_at(index as u16).and_then(|h| t.get(h)) {
+            Some(e) => f(e),
+            None => panic!("effects row: {what} of slot {index}, which is not live"),
+        })
+    }
+
     /// The effect's element in the guest's array.
     fn datum(&self) -> u32 {
         let slot = self.handle & 0xffff;
@@ -130,12 +135,6 @@ impl<'h, 'w, 'c> Host<'h, 'w, 'c> {
     /// A call below the body's frame, `local` bytes down.
     fn frame(&self, callee: &Callee, local: u32) -> GuestCall {
         self.c.guest_call(callee).reserve(RESERVE + local)
-    }
-
-    /// The cull's registers: `ebx` the handle, `esi` the datum, `edi` the
-    /// definition.
-    fn cull_frame(&self, callee: &Callee) -> GuestCall {
-        self.frame(callee, 8).ebx(self.handle).esi(self.datum()).edi(self.definition_ptr())
     }
 
     /// The delete's registers: `esi` the handle, `ebx` the header, `edi`
@@ -204,9 +203,10 @@ impl CullHost for Host<'_, '_, '_> {
         self.peek("seen test", |m| visibility::cluster_seen(m, cluster, second))
     }
 
+    /// `177610`, in Rust ([`bodies::retire`]).
     async fn retire(&mut self) -> bool {
-        let call = self.cull_frame(&rows::RETIRE).eax(self.handle);
-        self.call(&rows::RETIRE, call).await.eax as u8 != 0
+        let handle = self.handle;
+        bodies::retire(self, handle).await
     }
 }
 
@@ -245,9 +245,35 @@ impl DeleteHost for Host<'_, '_, '_> {
         self.call(&rows::RELEASE, call).await;
     }
 
-    async fn unlink(&mut self, handle: u32) {
-        let call = self.delete_frame(&rows::UNLINK).eax(handle);
-        self.call(&rows::UNLINK, call).await;
+    /// `1773a0`, in Rust ([`bodies::unlink`]): the definition's count of
+    /// chains (`+c`) from the tag data.
+    fn location_count(&self, index: u32) -> i32 {
+        let tag = self.slot(index, "definition", |e| e.definition()) & 0xffff;
+        self.peek("definition locations", |m| {
+            let definition = m.u32(m.u32(TAGS)?.wrapping_add(tag << 4).wrapping_add(8))?;
+            Ok(m.u32(definition.wrapping_add(0xc))? as i32)
+        })
+    }
+
+    fn location(&self, index: u32, slot: i32) -> u32 {
+        self.slot(index, "location chains", |e| e.location_head(slot as usize))
+    }
+
+    /// The locations are the guest's array, not a store: the chain is freed
+    /// in guest memory ([`event::free_locations`]).
+    fn free_locations(&mut self, head: u32) {
+        self.c
+            .write(|m| event::free_locations(m, head))
+            .unwrap_or_else(|e| panic!("effects row: freeing the locations: {e:?}"));
+    }
+
+    fn clear_location(&mut self, index: u32, slot: i32) {
+        effects::with(&mut *self.a, |t| {
+            let Some(h) = t.handle_at(index as u16) else {
+                panic!("effects row: location chains of slot {index}, which is not live");
+            };
+            t.get_mut(h).expect("a live handle").set_location_head(slot as usize, NONE);
+        });
     }
 
     async fn clear(&mut self, index: u32) {
@@ -265,6 +291,34 @@ impl DeleteHost for Host<'_, '_, '_> {
             }
         });
         handle
+    }
+}
+
+impl RetireHost for Host<'_, '_, '_> {
+    fn lifetime(&self, index: u32) -> u32 {
+        self.slot(index, "lifetime", |e| e.lifetime())
+    }
+
+    fn systems(&self, index: u32) -> u32 {
+        self.slot(index, "systems", |e| e.systems())
+    }
+
+    /// The systems are the render side's array, not a store: the chain is
+    /// walked in guest memory ([`event::stop_systems`]).
+    fn stop_systems(&mut self, first: u32) {
+        self.c
+            .write(|m| event::stop_systems(m, first))
+            .unwrap_or_else(|e| panic!("effects row: stopping the systems: {e:?}"));
+    }
+
+    fn mark_stopped(&mut self, index: u32) {
+        effects::with(&mut *self.a, |t| {
+            let Some(h) = t.handle_at(index as u16) else {
+                panic!("effects row: mark of slot {index}, which is not live");
+            };
+            let e = t.get_mut(h).expect("a live handle");
+            e.set_flags(e.flags() | flag::STOPPED | flag::RETIRES);
+        });
     }
 }
 
@@ -343,11 +397,14 @@ impl AliveHost for Host<'_, '_, '_> {
         self.call(&rows::FUNCTION_VALUE, call).await.eax as u8 != 0
     }
 
+    /// `bad50`, in Rust (`sim_effects::tree::change_colour`): the object's
+    /// colour for the function, into the effect's, when the table has one.
     async fn change_colour(&mut self) {
         let (object, function) = self.effect(|e| (e.object(), e.colour_function()));
-        let colour = self.datum().wrapping_add(0x24);
-        let call = self.alive_frame(&CHANGE_COLOUR).eax(object).edi(function as i16 as i32 as u32).esi(colour);
-        self.call(&CHANGE_COLOUR, call).await;
+        let words = effects::with_objects(&*self.a, |o| tree::change_colour(o, object, i32::from(function as i16)));
+        if let Some(words) = words {
+            self.edit(|e| e.set_colour(words.map(f32::from_bits)));
+        }
     }
 
     fn no_values(&mut self) {
@@ -377,9 +434,10 @@ impl AliveHost for Host<'_, '_, '_> {
         self.call(&rows::STOP, call).await;
     }
 
+    /// `177610`, in Rust ([`bodies::retire`]).
     async fn retire(&mut self) -> bool {
-        let call = self.alive_frame(&rows::RETIRE).eax(self.handle);
-        self.call(&rows::RETIRE, call).await.eax as u8 != 0
+        let handle = self.handle;
+        bodies::retire(self, handle).await
     }
 
     /// `3ddd0` names the object's render-state record; from it (when the

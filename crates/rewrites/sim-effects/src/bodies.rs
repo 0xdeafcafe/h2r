@@ -227,8 +227,16 @@ pub trait DeleteHost {
     fn salt_check(&mut self, handle: u32, salt: u16) -> impl Future<Output = ()>;
     /// `1771a0(datum)`, `ret 4`.
     fn release(&mut self, index: u32) -> impl Future<Output = ()>;
-    /// `1773a0` (`eax` the handle).
-    fn unlink(&mut self, handle: u32) -> impl Future<Output = ()>;
+    /// The count of location chains the effect's definition names (`+c`,
+    /// signed), which `1773a0` frees.
+    fn location_count(&self, index: u32) -> i32;
+    /// Slot `index`'s chain head number `slot` (`+7c + 4 * slot`).
+    fn location(&self, index: u32, slot: i32) -> u32;
+    /// Frees the location chain `head` names (`event::free_locations`, the
+    /// port of the chain walk of `1773a0` over `datum_delete`).
+    fn free_locations(&mut self, head: u32);
+    /// Sets slot `index`'s chain head number `slot` to -1.
+    fn clear_location(&mut self, index: u32, slot: i32);
     /// `177460(datum)`, `ret 4`.
     fn clear(&mut self, index: u32) -> impl Future<Output = ()>;
     /// The tail jump to `16ba40` (`eax` the handle, `edx` the header):
@@ -258,9 +266,94 @@ pub async fn delete<H: DeleteHost>(host: &mut H, handle: u32) -> u32 {
         host.detach(index, attachment);
     }
     host.release(index).await;
-    host.unlink(handle).await;
+    unlink(host, handle);
     host.clear(index).await;
     host.free(handle).await
+}
+
+/// `1773a0 (effect: eax)`: frees the effect's location chains, then marks
+/// each chain head none. The handle is checked again, as retail checks it:
+/// a handle of -1, an index at or past the count, a free slot or a stale
+/// salt does nothing.
+pub fn unlink<H: DeleteHost>(host: &mut H, handle: u32) {
+    if handle == NONE {
+        return;
+    }
+    let index = handle & 0xffff;
+    if index as i32 >= host.count() {
+        return;
+    }
+    let salt = host.salt(index);
+    if salt == 0 || i32::from(salt as i16) != (handle as i32) >> 16 {
+        return;
+    }
+    let count = host.location_count(index);
+    let mut slot = 0;
+    while slot < count {
+        let head = host.location(index, slot);
+        if head != NONE {
+            host.free_locations(head);
+        }
+        host.clear_location(index, slot);
+        slot += 1;
+    }
+}
+
+/// What `177610` reads and writes beyond the delete's: the effect's two
+/// system list heads (`+fc`, the event list the walk calls its lifetime,
+/// and `+100`), the systems' own flags and its flags' bits 2 and 6.
+pub trait RetireHost: DeleteHost {
+    /// Slot `index`'s event system list head `+fc`, -1 for none.
+    fn lifetime(&self, index: u32) -> u32;
+    /// Slot `index`'s second system list head `+100`, -1 for none.
+    fn systems(&self, index: u32) -> u32;
+    /// Clears bit 0 of the flag word `+c` of the system `first` and of each
+    /// system its link `+3c` names after it, until a link of -1
+    /// ([`crate::event::stop_systems`]).
+    fn stop_systems(&mut self, first: u32);
+    /// Sets bits 2 and 6 of slot `index`'s flags byte `+2` ([`flag::STOPPED`],
+    /// [`flag::RETIRES`]).
+    fn mark_stopped(&mut self, index: u32);
+}
+
+/// `177610 (effect: eax) -> al`: asks the effect to end. True when the
+/// handle names no live effect or the effect was deleted (no event
+/// systems, `+fc` of -1, so nothing is left to wait for); false when it
+/// was left to run out: its second system list stops emitting and it is
+/// marked stopped and retiring.
+///
+/// A handle of -1, an index at or past the count, a free slot or a stale
+/// salt answers true and does nothing. Otherwise the salt check `177590`
+/// forgets the effect in its object, the attachment is released as the
+/// delete releases it, and an event list head of -1 runs the delete
+/// `1774f0`.
+pub async fn retire<H: RetireHost>(host: &mut H, handle: u32) -> bool {
+    if handle == NONE {
+        return true;
+    }
+    let index = handle & 0xffff;
+    if index as i32 >= host.count() {
+        return true;
+    }
+    let salt = host.salt(index);
+    if salt == 0 || i32::from(salt as i16) != (handle as i32) >> 16 {
+        return true;
+    }
+    host.salt_check(handle, salt).await;
+    let attachment = host.attachment(index);
+    if attachment != NONE {
+        host.detach(index, attachment);
+    }
+    if host.lifetime(index) == NONE {
+        delete(host, handle).await;
+        return true;
+    }
+    let first = host.systems(index);
+    if first != NONE {
+        host.stop_systems(first);
+    }
+    host.mark_stopped(index);
+    false
 }
 
 #[cfg(test)]
@@ -346,6 +439,7 @@ mod tests {
     struct Delete {
         salts: Vec<u16>,
         attachment: u32,
+        locations: Vec<u32>,
         calls: Vec<String>,
     }
 
@@ -368,8 +462,17 @@ mod tests {
         async fn release(&mut self, index: u32) {
             self.calls.push(format!("release {index}"));
         }
-        async fn unlink(&mut self, handle: u32) {
-            self.calls.push(format!("unlink {handle:#x}"));
+        fn location_count(&self, _: u32) -> i32 {
+            self.locations.len() as i32
+        }
+        fn location(&self, _: u32, slot: i32) -> u32 {
+            self.locations[slot as usize]
+        }
+        fn free_locations(&mut self, head: u32) {
+            self.calls.push(format!("free chain {head:#x}"));
+        }
+        fn clear_location(&mut self, _: u32, slot: i32) {
+            self.calls.push(format!("none {slot}"));
         }
         async fn clear(&mut self, index: u32) {
             self.calls.push(format!("clear {index}"));
@@ -382,17 +485,134 @@ mod tests {
 
     #[test]
     fn delete_checks_the_handle_then_calls_in_retail_order() {
-        let mut h = Delete { salts: vec![0, 0xe001], attachment: 0x30002, ..Delete::default() };
+        let mut h =
+            Delete { salts: vec![0, 0xe001], attachment: 0x30002, locations: vec![0x30001, NONE], ..Delete::default() };
         assert_eq!(block_on(delete(&mut h, 0xe001_0001)), 7);
         assert_eq!(
             h.calls,
-            ["check 0xe0010001 0xe001", "detach 1 0x30002", "release 1", "unlink 0xe0010001", "clear 1", "free 0xe0010001"]
+            [
+                "check 0xe0010001 0xe001",
+                "detach 1 0x30002",
+                "release 1",
+                "free chain 0x30001",
+                "none 0",
+                "none 1",
+                "clear 1",
+                "free 0xe0010001"
+            ]
         );
         for (handle, eax) in [(NONE, NONE), (0xe001_0002, 2), (0xe001_0000, 0), (0xe002_0001, 0xe001)] {
             let mut h = Delete { salts: vec![0, 0xe001], ..Delete::default() };
             assert_eq!(block_on(delete(&mut h, handle)), eax, "{handle:#x}");
             assert!(h.calls.is_empty(), "{handle:#x}");
         }
+    }
+
+    #[derive(Default)]
+    struct Retire {
+        base: Delete,
+        lifetime: u32,
+        systems: u32,
+        stopped: Vec<u32>,
+        marked: Vec<u32>,
+    }
+
+    impl DeleteHost for Retire {
+        fn location_count(&self, index: u32) -> i32 {
+            self.base.location_count(index)
+        }
+        fn location(&self, index: u32, slot: i32) -> u32 {
+            self.base.location(index, slot)
+        }
+        fn free_locations(&mut self, head: u32) {
+            self.base.free_locations(head);
+        }
+        fn clear_location(&mut self, index: u32, slot: i32) {
+            self.base.clear_location(index, slot);
+        }
+        fn count(&self) -> i32 {
+            self.base.count()
+        }
+        fn salt(&self, index: u32) -> u16 {
+            self.base.salt(index)
+        }
+        fn attachment(&self, index: u32) -> u32 {
+            self.base.attachment(index)
+        }
+        fn detach(&mut self, index: u32, attachment: u32) {
+            self.base.detach(index, attachment);
+        }
+        async fn salt_check(&mut self, handle: u32, salt: u16) {
+            self.base.salt_check(handle, salt).await;
+        }
+        async fn release(&mut self, index: u32) {
+            self.base.release(index).await;
+        }
+        async fn clear(&mut self, index: u32) {
+            self.base.clear(index).await;
+        }
+        async fn free(&mut self, handle: u32) -> u32 {
+            self.base.free(handle).await
+        }
+    }
+
+    impl RetireHost for Retire {
+        fn lifetime(&self, _: u32) -> u32 {
+            self.lifetime
+        }
+        fn systems(&self, _: u32) -> u32 {
+            self.systems
+        }
+        fn stop_systems(&mut self, first: u32) {
+            self.stopped.push(first);
+        }
+        fn mark_stopped(&mut self, index: u32) {
+            self.marked.push(index);
+        }
+    }
+
+    fn a_retire(lifetime: u32, systems: u32, attachment: u32) -> Retire {
+        Retire {
+            base: Delete { salts: vec![0, 0xe001], attachment, ..Delete::default() },
+            lifetime,
+            systems,
+            ..Retire::default()
+        }
+    }
+
+    #[test]
+    fn a_handle_that_names_no_effect_retires_at_once() {
+        for handle in [NONE, 0xe001_0002, 0xe001_0000, 0xe002_0001] {
+            let mut h = a_retire(0, 5, NONE);
+            assert!(block_on(retire(&mut h, handle)), "{handle:#x}");
+            assert!(h.base.calls.is_empty() && h.stopped.is_empty() && h.marked.is_empty(), "{handle:#x}");
+        }
+    }
+
+    #[test]
+    fn a_lifetime_of_minus_one_runs_the_delete_after_the_attachment_is_released() {
+        let mut h = a_retire(NONE, 5, 0x30002);
+        assert!(block_on(retire(&mut h, 0xe001_0001)));
+        // The delete's own salt check follows retire's, as in retail.
+        assert_eq!(h.base.calls[0], "check 0xe0010001 0xe001");
+        assert_eq!(h.base.calls[1], "detach 1 0x30002");
+        assert_eq!(h.base.calls.last().map(String::as_str), Some("free 0xe0010001"));
+        assert!(h.stopped.is_empty() && h.marked.is_empty());
+    }
+
+    #[test]
+    fn a_finite_lifetime_stops_the_systems_and_marks_the_effect() {
+        let mut h = a_retire(0x4000_0000, 0xe000_0003, NONE);
+        assert!(!block_on(retire(&mut h, 0xe001_0001)));
+        assert_eq!(h.base.calls, ["check 0xe0010001 0xe001"]);
+        assert_eq!(h.stopped, [0xe000_0003]);
+        assert_eq!(h.marked, [1]);
+        // No systems: only the mark.
+        let mut h = a_retire(0x4000_0000, NONE, 0x30002);
+        assert!(!block_on(retire(&mut h, 0xe001_0001)));
+        assert_eq!(h.base.calls, ["check 0xe0010001 0xe001", "detach 1 0x30002"]);
+        assert!(h.stopped.is_empty());
+        assert_eq!(h.marked, [1]);
     }
 
     #[derive(Default)]

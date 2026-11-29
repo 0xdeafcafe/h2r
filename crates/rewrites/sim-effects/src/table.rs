@@ -80,9 +80,39 @@ guest_layout::record! {
         value_b @ 0x70: u32,
         /// -1 for no lifetime.
         lifetime @ 0xfc: u32,
+        /// The head of the effect's second system list (the particle
+        /// systems of `[510c74]`, chained by each system's `+3c`; `+fc`
+        /// heads the event list, chained by `+38`), -1 for none.
+        systems @ 0x100: u32,
         /// The object's render-state record's two words.
         light_a @ 0x104: u32,
         light_b @ 0x108: u32,
+    }
+}
+
+impl Effect {
+    /// The effect's location chain heads: `LOCATION_SLOTS` words from
+    /// `+7c` up to the event list head `+fc`, each a handle into the effect
+    /// locations' array (`[4ea938]`) or -1.
+    pub const LOCATION_HEADS: usize = 0x7c;
+    pub const LOCATION_SLOTS: usize = 32;
+
+    /// Chain head number `slot`. A slot past the block panics by name: the
+    /// words after it are other fields, which retail would read as heads
+    /// from a definition that names more chains than the effect holds.
+    pub fn location_head(&self, slot: usize) -> u32 {
+        let at = Self::location_head_at(slot);
+        u32::from_le_bytes(self.bytes[at..at + 4].try_into().expect("four bytes"))
+    }
+
+    pub fn set_location_head(&mut self, slot: usize, v: u32) {
+        let at = Self::location_head_at(slot);
+        self.bytes[at..at + 4].copy_from_slice(&v.to_le_bytes());
+    }
+
+    fn location_head_at(slot: usize) -> usize {
+        assert!(slot < Self::LOCATION_SLOTS, "effects: location chain {slot} is past the effect's {} heads", Self::LOCATION_SLOTS);
+        Self::LOCATION_HEADS + slot * 4
     }
 }
 

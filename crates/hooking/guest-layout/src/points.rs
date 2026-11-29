@@ -807,6 +807,10 @@ points! { ALL;
     EFFECT_ALIVE @ 0x0017_94e0: [fn(effect: stack 0) -> al ret 4], Optional; "docs/engine/effects-parts.md";
     /// The effect walk's cull: true when the walk skips the effect.
     EFFECT_CULLED @ 0x0017_9730: [fn(effect: ebx) -> al ret 0], Optional; "docs/engine/effects-parts.md";
+    /// Asks an effect to end: true when the handle names no live effect or
+    /// the effect was deleted, false when it was left to run out
+    /// (`sim_effects::bodies::retire`).
+    EFFECT_RETIRE @ 0x0017_7610: [fn(effect: eax) -> al ret 0], Optional; "docs/engine/effects-parts.md";
     /// Free an effect's datum and its links.
     EFFECT_DELETE @ 0x0017_74f0: [fn(effect: eax) ret 0], Optional; "docs/engine/effects-parts.md";
     /// One effect's event clock for `dt` seconds; true when it retired.

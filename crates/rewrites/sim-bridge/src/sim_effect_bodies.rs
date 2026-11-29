@@ -1,11 +1,11 @@
-//! The effect cull `179730` and delete `1774f0` as typed Rust over typed
-//! guest callouts (docs/engine/effects-parts.md, "The per-effect bodies";
+//! The effect cull `179730`, end `177610` and delete `1774f0` as typed Rust
+//! over typed guest callouts (docs/engine/effects-parts.md, "The per-effect bodies";
 //! docs/engine/object-update.md, "Typed guest callouts"), for the lifted
 //! callers that remain. The effect walk itself runs the same kernels as
 //! steps of row 15 (`engine::effects_seam`).
 //!
-//! The kernels are `sim_effects::bodies::{culled, delete}`, `async` over
-//! [`CullHost`]/[`DeleteHost`]. [`CullCalls`] and [`DeleteCalls`] are the
+//! The kernels are `sim_effects::bodies::{culled, retire, delete}`, `async`
+//! over [`CullHost`]/[`RetireHost`]/[`DeleteHost`]. [`CullCalls`] and [`DeleteCalls`] are the
 //! live hosts: they read the effect through the entry's [`Cx`] and make
 //! each callout one awaited guest call ([`crate::callouts`]), with the
 //! registers retail holds at the call (the callee-saved ones included, so
@@ -13,10 +13,8 @@
 //!
 //! | Callee | Registers in | Out |
 //! |---|---|---|
-//! | `177610` | `eax` handle; `ebx` handle, `esi` datum, `edi` definition | `al` |
 //! | `177590` | `esi` handle, `edx` salt sign-extended, `ecx` handle `>> 16`, `eax` salt; `ebx` header, `edi` datum | |
 //! | `1771a0`, `177460` | stack: datum; `esi`, `ebx`, `edi` as above | |
-//! | `1773a0` | `eax` handle; `esi`, `ebx`, `edi` as above | |
 //! | `16ba40` (tail) | `eax` handle, `edx` header; the caller's `ebx`, `esi`, `edi` | `eax` |
 //!
 //! Each call but the tail is made below the body's saved registers
@@ -26,7 +24,8 @@ use guest_layout::entry::{Cx, EntryFuture, EntryResult, GuestCall, Ret};
 use guest_layout::memory::MemFault;
 use guest_layout::points;
 use hooks::Builder;
-use sim_effects::bodies::{self, CullHost, DeleteHost};
+use sim_effects::bodies::{self, CullHost, DeleteHost, RetireHost};
+use sim_effects::event;
 
 use crate::callouts::call;
 
@@ -40,10 +39,8 @@ const SPLIT: u32 = 0x0051_0c50;
 const ATTACHMENTS: u32 = 0x004e_d28c;
 const DATUM: u32 = 0x190;
 
-const RETIRE: u32 = 0x0017_7610;
 const SALT_CHECK: u32 = 0x0017_7590;
 const RELEASE: u32 = 0x0017_71a0;
-const UNLINK: u32 = 0x0017_73a0;
 const CLEAR: u32 = 0x0017_7460;
 const FREE: u32 = 0x0016_ba40;
 
@@ -62,11 +59,6 @@ pub struct CullCalls {
 impl CullCalls {
     fn u16_at(&self, at: u32) -> u16 {
         self.cx.read(|m| m.u16(at)).unwrap_or_else(|e| panic!("effect cull: read {at:#x}: {e:?}"))
-    }
-
-    /// A call with `ebx`, `esi` and `edi` as the body holds them.
-    fn with_frame(&self, c: GuestCall) -> GuestCall {
-        c.ebx(self.handle).esi(self.datum).edi(self.definition).reserve(8)
     }
 }
 
@@ -114,9 +106,11 @@ impl CullHost for CullCalls {
             .unwrap_or_else(|e| panic!("effect cull: seen test: {e:?}"))
     }
 
+    /// `177610`, in Rust ([`bodies::retire`]), as row 15 answers it.
     async fn retire(&mut self) -> bool {
-        let c = self.with_frame(GuestCall::new(RETIRE).eax(self.handle));
-        call(&self.cx, "effect retire 177610", c).await.eax as u8 != 0
+        let header = read(&self.cx, "header", |m| m.u32(ARRAY));
+        let mut host = DeleteCalls { cx: self.cx.clone(), handle: self.handle, header };
+        bodies::retire(&mut host, self.handle).await
     }
 }
 
@@ -198,9 +192,31 @@ impl DeleteHost for DeleteCalls {
         call(&self.cx, "effect release 1771a0", c).await;
     }
 
-    async fn unlink(&mut self, handle: u32) {
-        let c = self.with_frame(GuestCall::new(UNLINK).eax(handle));
-        call(&self.cx, "effect unlink 1773a0", c).await;
+    fn location_count(&self, index: u32) -> i32 {
+        let datum = self.datum(index);
+        read(&self.cx, "location count", |m| {
+            let tag = m.u32(datum.wrapping_add(4))? & 0xffff;
+            let definition = m.u32(m.u32(TAGS)?.wrapping_add(tag << 4).wrapping_add(8))?;
+            m.u32(definition.wrapping_add(0xc))
+        }) as i32
+    }
+
+    fn location(&self, index: u32, slot: i32) -> u32 {
+        let at = self.datum(index).wrapping_add(0x7c).wrapping_add((slot as u32).wrapping_mul(4));
+        read(&self.cx, "location chain", |m| m.u32(at))
+    }
+
+    fn free_locations(&mut self, head: u32) {
+        self.cx
+            .write(|m| event::free_locations(m, head))
+            .unwrap_or_else(|e| panic!("effect delete: freeing the locations: {e:?}"));
+    }
+
+    fn clear_location(&mut self, index: u32, slot: i32) {
+        let at = self.datum(index).wrapping_add(0x7c).wrapping_add((slot as u32).wrapping_mul(4));
+        self.cx
+            .write(|m| m.set_u32(at, bodies::NONE))
+            .unwrap_or_else(|e| panic!("effect delete: clearing a location chain: {e:?}"));
     }
 
     async fn clear(&mut self, index: u32) {
@@ -213,6 +229,43 @@ impl DeleteHost for DeleteCalls {
         let c = GuestCall::new(FREE).eax(handle).edx(self.header).ebx(e.ebx).esi(e.esi).edi(e.edi);
         call(&self.cx, "datum delete 16ba40", c).await.eax
     }
+}
+
+impl RetireHost for DeleteCalls {
+    fn lifetime(&self, index: u32) -> u32 {
+        let at = self.datum(index).wrapping_add(0xfc);
+        read(&self.cx, "event systems", |m| m.u32(at))
+    }
+
+    fn systems(&self, index: u32) -> u32 {
+        let at = self.datum(index).wrapping_add(0x100);
+        read(&self.cx, "systems", |m| m.u32(at))
+    }
+
+    fn stop_systems(&mut self, first: u32) {
+        self.cx
+            .write(|m| event::stop_systems(m, first))
+            .unwrap_or_else(|e| panic!("effect retire: stopping the systems: {e:?}"));
+    }
+
+    fn mark_stopped(&mut self, index: u32) {
+        let at = self.datum(index).wrapping_add(2);
+        self.cx
+            .write(|m| -> Result<(), MemFault> {
+                let flags = m.u8(at)?;
+                m.set_u8(at, flags | 0x44)
+            })
+            .unwrap_or_else(|e| panic!("effect retire: flags: {e:?}"));
+    }
+}
+
+/// `177610 (effect: eax) -> al`.
+pub async fn retire_entry(cx: Cx) -> EntryResult {
+    let handle = cx.entry().eax;
+    let header = cx.read(|m| m.u32(ARRAY))?;
+    let mut host = DeleteCalls { cx: cx.clone(), handle, header };
+    let gone = bodies::retire(&mut host, handle).await;
+    Ok(Ret::new(u32::from(gone), 0))
 }
 
 /// `1774f0 (effect: eax)`.
@@ -228,15 +281,16 @@ pub async fn delete_entry(cx: Cx) -> EntryResult {
 }
 
 /// The points whose register-level bodies these replace.
-pub const REPLACED: [&points::Point; 2] = [&points::EFFECT_CULLED, &points::EFFECT_DELETE];
+pub const REPLACED: [&points::Point; 3] = [&points::EFFECT_CULLED, &points::EFFECT_RETIRE, &points::EFFECT_DELETE];
 
 /// The guest functions the two entries call out to. Declared so the lift
 /// keeps them (docs/lifter/lift-pruning.md, "The replaced list").
-pub const GUEST_CALLS: &[u32] = &[RETIRE, SALT_CHECK, RELEASE, UNLINK, CLEAR, FREE];
+pub const GUEST_CALLS: &[u32] = &[SALT_CHECK, RELEASE, CLEAR, FREE];
 
 pub(crate) fn install(b: &mut Builder) {
     b.calls_guest_slice(GUEST_CALLS);
     b.raw().implement_async(&points::EFFECT_CULLED, LABEL, |cx| -> EntryFuture { Box::pin(culled_entry(cx)) }).replaces_guest();
+    b.raw().implement_async(&points::EFFECT_RETIRE, LABEL, |cx| -> EntryFuture { Box::pin(retire_entry(cx)) }).replaces_guest();
     b.raw().implement_async(&points::EFFECT_DELETE, LABEL, |cx| -> EntryFuture { Box::pin(delete_entry(cx)) }).replaces_guest();
 }
 

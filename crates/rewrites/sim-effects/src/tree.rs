@@ -78,6 +78,44 @@ pub fn has_function_values(objects: &ObjectTable, object: u32) -> bool {
     record.flags & header::ACTIVE != 0 && !marked(objects, object)
 }
 
+/// The body word holding the object's function colour table's size in
+/// bytes, and the word holding its offset from the body's start.
+const COLOURS_SIZE: usize = 0x124;
+const COLOURS_OFFSET: usize = 0x126;
+/// A colour: three `f32` words.
+const COLOUR: usize = 12;
+
+/// `bad50 (eax: object, edi: function, esi: out)`: the change colour of
+/// the object's function `function` as three words, or `None` when the
+/// function is outside the table (retail then writes nothing).
+///
+/// The table holds `size / 24` entries of twelve bytes for the lower half
+/// and as many for the upper; the effect takes the upper half's entry
+/// `function`. `size` is the signed word, divided by 24 the way the
+/// compiler divides it (a multiply by `0xaaaaaaab`, a shift, a rounding
+/// toward zero). The object is the live one in the handle's slot, salt
+/// not compared. A table that starts before the body, or an entry past
+/// it, panics by name.
+pub fn change_colour(objects: &ObjectTable, object: u32, function: i32) -> Option<[u32; 3]> {
+    let Some((_, record)) = objects.at_slot_of(object) else {
+        panic!("effects: the object {object:#x} of the change colour is not in the objects store");
+    };
+    let size = i32::from(record.body_u16(COLOURS_SIZE) as i16) as u32;
+    // `mul 0xaaaaaaab` keeps the high half, `shr 3`, then a signed
+    // round-toward-zero halving.
+    let high = ((u64::from(size) * 0xaaaa_aaab) >> 32) as u32;
+    let a = (high >> 3) as i32;
+    let count = (a - (a >> 31)) >> 1;
+    if function < 0 || function >= count {
+        return None;
+    }
+    let Some(table) = record.body_offset(COLOURS_OFFSET) else {
+        panic!("effects: the object's change colours start before its body");
+    };
+    let at = table + (count + function) as usize * COLOUR;
+    Some([record.body_u32(at), record.body_u32(at + 4), record.body_u32(at + 8)])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -152,6 +190,29 @@ mod tests {
         t.get_mut(hs[1]).unwrap().flags |= header::ACTIVE;
         t.get_mut(hs[0]).unwrap().flags |= header::DELETE;
         assert!(!has_function_values(&t, hs[1].raw()), "the root is marked");
+    }
+
+    #[test]
+    fn the_change_colour_is_the_upper_half_of_the_function_table() {
+        let (mut t, hs) = table(1);
+        let r = t.get_mut(hs[0]).unwrap();
+        // Size 48 is a count of 2: four entries, the upper two are taken.
+        r.set_body_u16(0x124, 48);
+        r.set_body_u16(0x126, 0x180);
+        for word in 0..12 {
+            r.set_body_u32(0x180 + word * 4, 0x1000 + word as u32);
+        }
+        assert_eq!(change_colour(&t, hs[0].raw(), 1), Some([0x1009, 0x100a, 0x100b]));
+        assert_eq!(change_colour(&t, hs[0].raw(), 0), Some([0x1006, 0x1007, 0x1008]));
+        for out in [-1, 2, 99] {
+            assert_eq!(change_colour(&t, hs[0].raw(), out), None, "{out}");
+        }
+    }
+
+    #[test]
+    fn an_empty_function_table_has_no_change_colour() {
+        let (t, hs) = table(1);
+        assert_eq!(change_colour(&t, hs[0].raw(), 0), None);
     }
 
     #[test]
