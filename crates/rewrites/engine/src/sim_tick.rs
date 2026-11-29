@@ -1293,7 +1293,11 @@ mod tests {
         // The phases in crate::tick_phases, each with nothing to do.
         crate::tick_phases::idle(&mut g);
         // Players before: an empty players array (count 0).
-        g.map(crate::players_phases::PLAYERS, 4).put_u32(crate::players_phases::PLAYERS, GAME_GLOBALS);
+        // The first-person row's import reads it, so it is a valid retail
+        // datum array of 16 players with none live.
+        g.map(crate::players_phases::PLAYERS, 4).map(PLAYERS_ARRAY, 0x1000);
+        g.put_u32(crate::players_phases::PLAYERS, PLAYERS_ARRAY);
+        g.put_u32(PLAYERS_ARRAY + 0x20, 16).put_u32(PLAYERS_ARRAY + 0x24, 0x21c).put_u16(PLAYERS_ARRAY + 0x40, 0x8001);
         let ledger: &'static Mutex<Ledger> = Box::leak(Box::new(Mutex::new(Ledger::new())));
         let f =
             move |cx: Cx| -> EntryFuture { Box::pin(run_rows(cx, ledger, Present::Always, Bodies::ALL, &Rows::TESTS)) };
@@ -1345,6 +1349,8 @@ mod tests {
     const HUD_STATES: u32 = 0x0057_4000;
     /// A zero page for the game globals in the driver tests.
     const GAME_GLOBALS: u32 = 0x0057_1000;
+    /// A zeroed page for the players array header in the driver tests.
+    const PLAYERS_ARRAY: u32 = 0x0058_0000;
 
     fn targets_of(run: &guest_layout::entry::testing::Run) -> Vec<u32> {
         run.calls.iter().map(|c| c.target).collect()
