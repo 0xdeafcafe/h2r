@@ -28,19 +28,47 @@ pub struct Extension {
     pub corners: [OverlayVertex; 4],
 }
 
+/// A UV leaving 0 to 1 by more than this is a repeat, not rounding.
+const UV_SLACK: f32 = 1e-3;
+/// A bar is at least this wide (guest units), no taller than [`BAR_HEIGHT`],
+/// and starts or ends within [`BAR_NEAR`] of the canvas's side edge.
+const BAR_WIDTH: f32 = 384.0;
+const BAR_HEIGHT: f32 = 96.0;
+const BAR_NEAR: f32 = 24.0;
+
+/// Whether a quad's sampled coordinates leave 0 to 1 on one axis under a
+/// wrapping sampler: the bitmap repeats across the piece, so a strip must
+/// repeat it too and not hold its edge column.
+pub fn repeats(wrap: bool, values: impl IntoIterator<Item = f32>) -> bool {
+    wrap && values.into_iter().any(|v| v < -UV_SLACK || v > 1.0 + UV_SLACK)
+}
+
+/// Whether a wide, shallow piece at `x` by `y` is a bar (the title bar,
+/// the button bar): one that starts or ends at a side of the canvas and
+/// is meant to run the screen's width, whatever its art does at its far end.
+pub fn is_bar(x: (f32, f32), y: (f32, f32)) -> bool {
+    x.1 - x.0 >= BAR_WIDTH
+        && y.1 - y.0 <= BAR_HEIGHT
+        && (x.0 <= BAR_NEAR || x.1 >= CANVAS[0] - BAR_NEAR)
+}
+
 /// One axis's cells: output range and the source parameter range
-/// (`0` to `1` across the piece) each samples.
-fn cells(lo: f32, hi: f32, scale: f32, offset: f32, size: f32) -> (Vec<(f32, f32, f32, f32)>, bool) {
+/// (`0` to `1` across the piece) each samples. A strip of a `tile`d axis
+/// continues the bitmap at the piece's own density (parameters beyond 0
+/// and 1, which a wrapping sampler repeats); otherwise it holds the edge
+/// column. A `bar` grows to both window edges.
+fn cells(lo: f32, hi: f32, scale: f32, offset: f32, size: f32, tile: bool, bar: bool) -> (Vec<(f32, f32, f32, f32)>, bool) {
     let (flo, fhi) = (lo * scale + offset, hi * scale + offset);
     let mut out = vec![(flo, fhi, 0.0, 1.0)];
     if scale >= 1.0 {
         return (out, false);
     }
-    if lo <= EDGE && flo > MIN_STRIP {
-        out.push((0.0, flo, 0.0, 0.0));
+    let span = (fhi - flo).max(MIN_STRIP);
+    if (bar || lo <= EDGE) && flo > MIN_STRIP {
+        out.push((0.0, flo, if tile { -flo / span } else { 0.0 }, 0.0));
     }
-    if hi >= size - EDGE && size - fhi > MIN_STRIP {
-        out.push((fhi, size, 1.0, 1.0));
+    if (bar || hi >= size - EDGE) && size - fhi > MIN_STRIP {
+        out.push((fhi, size, 1.0, if tile { 1.0 + (size - fhi) / span } else { 1.0 }));
     }
     let widened = out.len() > 1;
     (out, widened)
@@ -84,8 +112,18 @@ pub fn extensions(overlay: &Overlay, fit: Fit) -> Vec<Extension> {
         if !aligned {
             continue;
         }
-        let (xs, wide_x) = cells(x.0, x.1, fit[0], fit[2], CANVAS[0]);
-        let (ys, wide_y) = cells(y.0, y.1, fit[1], fit[3], CANVAS[1]);
+        // Whether the bitmap repeats along each axis: coordinates (the
+        // item's or any of its stages') outside 0 to 1 under wrap.
+        let wrap = item.material.sampler.wrap;
+        let planes = || {
+            let stages = item.stage_uv.iter().flat_map(|s| s.iter()).flat_map(|p| p.iter().copied());
+            src.iter().map(|v| v.uv).chain(stages)
+        };
+        let tile_x = repeats(wrap, planes().map(|uv| uv[0]));
+        let tile_y = repeats(wrap, planes().map(|uv| uv[1]));
+        let bar = is_bar(x, y);
+        let (xs, wide_x) = cells(x.0, x.1, fit[0], fit[2], CANVAS[0], tile_x, bar);
+        let (ys, wide_y) = cells(y.0, y.1, fit[1], fit[3], CANVAS[1], tile_y, false);
         if !wide_x && !wide_y {
             continue;
         }
@@ -255,5 +293,57 @@ mod tests {
         let f = [0.75, 0.75, 80.0, 60.0];
         let made = extensions(&quad([0.0, 0.0, 640.0, 480.0], [0.0, 1.0]), f);
         assert_eq!(made.len(), 8, "a ring of eight cells round the fitted middle");
+    }
+
+    /// A repeating piece (wrap sampler, u from 0 to 8 across the bar)
+    /// continues the repeat at the same density: a strip of fitted width
+    /// `w` over a bar of fitted width `b` spans `8 * w / b` of u, meeting
+    /// the bar's u at its start (left) or end (right).
+    #[test]
+    fn a_repeating_piece_tiles_its_strips() {
+        let f = fit();
+        let mut o = quad([0.0, 0.0, 640.0, 60.0], [0.0, 8.0]);
+        o.items[0].material.sampler.wrap = true;
+        let made = extensions(&o, f);
+        assert_eq!(made.len(), 2);
+        let bar = 640.0 * f[0];
+        let left = &made[0].corners;
+        assert!(left[1].uv[0].abs() < 1e-4, "the repeat meets the bar's first column");
+        assert!((left[0].uv[0] + 8.0 * f[2] / bar).abs() < 1e-3, "{}", left[0].uv[0]);
+        let right = &made[1].corners;
+        assert!((right[0].uv[0] - 8.0).abs() < 1e-4);
+        assert!((right[1].uv[0] - (8.0 + 8.0 * f[2] / bar)).abs() < 1e-3);
+    }
+
+    /// Without a wrapping sampler, or with coordinates inside 0 to 1, a
+    /// piece holds its edge column: only a repeat tiles.
+    #[test]
+    fn only_a_repeat_tiles() {
+        assert!(repeats(true, [0.0, 2.0]));
+        assert!(repeats(true, [-0.5, 0.5]));
+        assert!(!repeats(true, [0.0, 1.0]), "wrap alone is not a repeat");
+        assert!(!repeats(false, [0.0, 8.0]), "a clamped sampler cannot repeat");
+        let f = fit();
+        let mut o = quad([0.0, 0.0, 640.0, 60.0], [0.0, 1.0]);
+        o.items[0].material.sampler.wrap = true;
+        assert!(extensions(&o, f).iter().all(|e| e.corners.iter().all(|c| c.uv[0] == 0.0 || c.uv[0] == 1.0)));
+    }
+
+    /// A wide, shallow piece that starts or ends at a side runs to both
+    /// window edges, though its art stops short of the far canvas edge; a
+    /// tall panel or a narrow one does not.
+    #[test]
+    fn a_bar_runs_to_the_window_edge() {
+        let f = fit();
+        assert!(is_bar((0.0, 469.0), (0.0, 60.0)));
+        assert!(is_bar((100.0, 640.0), (420.0, 480.0)));
+        assert!(!is_bar((0.0, 300.0), (0.0, 480.0)), "a side panel");
+        assert!(!is_bar((0.0, 200.0), (0.0, 60.0)), "a short piece");
+        assert!(!is_bar((100.0, 560.0), (0.0, 60.0)), "clear of both sides");
+        let made = extensions(&quad([0.0, 0.0, 469.0, 60.0], [0.0, 1.0]), f);
+        assert_eq!(made.len(), 2);
+        let right = &made[1].corners;
+        assert!((right[0].position[0] - (469.0 * f[0] + f[2])).abs() < 1e-3, "from the bar's own end");
+        assert_eq!(right[1].position[0], 640.0, "to the window's edge");
     }
 }
