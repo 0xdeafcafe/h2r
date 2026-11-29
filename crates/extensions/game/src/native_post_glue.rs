@@ -1173,6 +1173,9 @@ impl Glue {
     ) -> Result<(), String> {
         let egor = TagId(call.datum);
         let Some(effects) = self.screen_effects(&*mem) else {
+            // The map load has them in (`render_bridge::map_load`): after
+            // it this stops by name.
+            render_bridge::map_load::not_resident("post", "the map's screen effects");
             EFFECTS_LOADING.fetch_add(1, Ordering::Relaxed);
             if !LOADING_LOGGED.swap(true, Ordering::Relaxed) {
                 eprintln!("native-post: a screen effect waits for its map's effects to load (logged once)");
@@ -1336,11 +1339,35 @@ fn load_effects(name: &str) -> Result<ScreenEffects, native_render::load::Error>
 /// Installs the host. It loads each map's screen effects itself
 /// ([`EffectsSlot`]).
 pub fn install() {
-    render_bridge::native_post::set_host(Arc::new(Glue {
+    let glue = Arc::new(Glue {
         gpu: Arc::new(Mutex::new(GpuGlow::new())),
         entry: Arc::new(Mutex::new(OpaqueEntry::default())),
         effects: Arc::new(Mutex::new(EffectsSlot::default())),
-    }));
+    });
+    render_bridge::native_post::set_host(
+        Arc::clone(&glue) as Arc<dyn render_bridge::native_post::Host>
+    );
+    render_bridge::map_load::register(glue);
+}
+
+/// The map's screen effects are part of the map load
+/// (`render_bridge::map_load`): the first poll starts their load
+/// ([`map_effects`]), and a load that failed stops by name at the next.
+impl render_bridge::map_load::Set for Glue {
+    fn name(&self) -> &'static str {
+        "post"
+    }
+
+    fn poll(&self, mem: &dyn GuestMemory) -> render_bridge::map_load::Poll {
+        use render_bridge::map_load::Poll;
+        if self.screen_effects(mem).is_some() {
+            Poll::Resident
+        } else if crate::health::loaded_map_name(mem).is_ok_and(|n| !n.is_empty()) {
+            Poll::Loading
+        } else {
+            Poll::Idle
+        }
+    }
 }
 
 #[cfg(test)]

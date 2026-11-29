@@ -99,7 +99,8 @@ pub(crate) fn begin_frame() {
 
 /// Both a scene base layer and the dynamic light pass can be the first
 /// consumer in a BSP. They share the activation's single pending load.
-pub(crate) fn load_active_bsp(mem: &dyn GuestMemory) {
+/// The map load starts it too (`crate::map_load`).
+pub fn load_active_bsp(mem: &dyn GuestMemory) {
     if !BSP_LOAD_PENDING.load(Ordering::Acquire) {
         return;
     }
