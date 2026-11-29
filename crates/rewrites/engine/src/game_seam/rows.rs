@@ -6,7 +6,7 @@
 //!
 //! | Row | Callees | Called |
 //! |---|---|---|
-//! | 6 `game_engine` | the engine's update `0x15c150` ([`ENGINE_UPDATE`]) | once; its virtuals are the guest's |
+//! | 6 `game_engine` | the engine's shared steps `0x15c150` ([`ENGINE_UPDATE`]) | once, on the script index or no engine; a retail engine index stops by name |
 //! | 7 `stats_update` | the CRT `time`, the engine's standings `0x23f3e0` | the clock when the block opens; the standings when the game is ranked |
 //! | 17 `post_game` | the round's leaves and the engine's state virtual | by the round state, see [`post_game_body`] |
 //! | 19 `state_4f55ec_update` | the AI's notice `0x1c9830` ([`AI_NOTICE`]) | once per timer that fires, after that timer |
@@ -107,9 +107,13 @@ fn clock_body<'a>(a: &'a mut Access<'_>, t: &'a Tick, _: &'a Callouts<'a>) -> Ro
     })
 }
 
-/// The engine's update: the game type's round logic, the engine's virtuals
-/// and the leaves under them are the guest's lifted body. It reads the
-/// players and the objects and writes the game and the extensions' state.
+/// The engine's shared steps: the netgame item and announcer ticks, the
+/// players' trait and speed steps and the local players' fade. The game's
+/// rules are not here: a game plays on the script index, whose engine
+/// object holds only the shared empty bodies in the rule slots (the
+/// per-player `+0x3c` and per-tick `+0x48`), and the rules host runs the
+/// script. It reads the players and the objects and writes the game and the
+/// extensions' state.
 pub const ENGINE_UPDATE: Callee = callee(
     engine::ENTRY,
     "game_engine",
@@ -117,11 +121,19 @@ pub const ENGINE_UPDATE: Callee = callee(
     StoreSet::of(&[StoreId::Game, StoreId::Ext]),
 );
 
-/// Row 6: the engine's update, called once.
+/// Row 6: the engine's shared steps, called once.
 pub const ENGINE: WorldRow = WorldRow { body: engine_body, callees: &[ENGINE_UPDATE] };
 
 fn engine_body<'a>(a: &'a mut Access<'_>, _: &'a Tick, c: &'a Callouts<'a>) -> RowFuture<'a> {
     Box::pin(async move {
+        // No fallback to a retail engine's rules: a record the rules host
+        // did not move onto the script index is a gap, named here.
+        if let Some(index) = steps::retail_engine(a, engine::SCRIPT_INDEX) {
+            panic!(
+                "row 6 game_engine: engine index {index} is a retail engine; every multiplayer record plays on the script index {} (rules::record::move_onto_script_index)",
+                engine::SCRIPT_INDEX
+            );
+        }
         c.call(a, &ENGINE_UPDATE, c.guest_call(&ENGINE_UPDATE).ebx(c.record())).await?;
         Ok(())
     })
