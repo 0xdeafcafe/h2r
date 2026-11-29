@@ -53,8 +53,9 @@ const BP_REMOVED: u32 = 0x20;
 const AG_SCRATCH: u32 = 0x40;
 const PAIR_HANDLE: u32 = 0x60;
 const PAIR_POINTS: u32 = 0x70;
-/// The bytes the passes need from [`LOCALS`], plus 15 for the alignment.
-pub const BYTES: u32 = 0x90 + 0xf;
+/// The bytes the passes need from [`LOCALS`], plus 15 for the alignment: the
+/// island split's locals ([`crate::havok_split`], `0xcc`) are the widest.
+pub const BYTES: u32 = 0xcc + 0xf;
 
 /// The first 16-aligned address of the passes' locals in the block at
 /// `block`.
@@ -94,7 +95,7 @@ const M_OWN_COLLECTOR: u32 = 0x100;
 /// left, `+0x14` the block the cursor sits in; `vt[+0x10]` allocates
 /// (bytes, class), `vt[+0x14]` regrows (storage, bytes, class), `vt[+0x24]`
 /// allocates past the block, `vt[+0x28]` frees (block, bytes).
-const LIFO: u32 = 0x0048_0118;
+pub(crate) const LIFO: u32 = 0x0048_0118;
 /// The tolerance scale `fmul [0x0045dbbc]`.
 const TOLERANCE_SCALE: u32 = 0x0045_dbbc;
 /// The distance a fresh manifold point must beat on the far pass.
@@ -156,14 +157,14 @@ fn extended(b: [u8; 10]) -> f64 {
 
 // --- the LIFO ----------------------------------------------------------
 
-enum Block {
+pub(crate) enum Block {
     Here(u32),
     Virtual(Want),
 }
 
 /// `vt[+0x24](bytes)` when the block does not fit in the bytes left, else
 /// the cursor moves inline.
-fn lifo_alloc(m: &mut dyn GuestMemory, bytes: u32) -> R<Block> {
+pub(crate) fn lifo_alloc(m: &mut dyn GuestMemory, bytes: u32) -> R<Block> {
     let lifo = m.u32(LIFO)?;
     let left = m.u32(lifo.wrapping_add(0xc))?;
     if (bytes as i32) > (left as i32) {
@@ -180,7 +181,7 @@ fn lifo_alloc(m: &mut dyn GuestMemory, bytes: u32) -> R<Block> {
 /// A block back: `vt[+0x28](block, bytes)` when it is the cursor's own
 /// block or the cursor is in none, else the cursor steps back inline.
 /// Nothing for 0 bytes.
-fn lifo_free(m: &mut dyn GuestMemory, block: u32, bytes: u32) -> R<Option<Want>> {
+pub(crate) fn lifo_free(m: &mut dyn GuestMemory, block: u32, bytes: u32) -> R<Option<Want>> {
     if bytes == 0 {
         return Ok(None);
     }

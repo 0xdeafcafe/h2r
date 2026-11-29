@@ -1,6 +1,6 @@
 # The Havok integrate phase: deactivation and the island integrate
 
-Status: Partly built. The integrate phase `0x0030fef0` and its two listener walks are Rust stages in the Havok shell (`engine::havok_shell`, `Stage::Int*`), with the island bookkeeping below inline and callouts to the deactivation test `0x00316b30`, the island integrate `0x00316a20` and the split pass `0x0030e720`; the test and the integrate run as answering arms on the paths below; the paths they decline, the runs and lanes across islands and the worker solves are not built. The phase has no arm and no hook: `sim_havok::integrate_phase` is the model the shell's stages are checked against.
+Status: Partly built. The integrate phase `0x0030fef0` and its two listener walks are Rust stages in the Havok shell (`engine::havok_shell`, `Stage::Int*`), with the island bookkeeping below and the split pass `0x0030e720` (`engine::havok_split`) inline and callouts to the deactivation test `0x00316b30` and the island integrate `0x00316a20`; the test and the integrate run as answering arms on the paths below; the paths they decline, the runs and lanes across islands and the worker solves are not built. The phase has no arm and no hook: `sim_havok::integrate_phase` is the model the shell's stages are checked against.
 Code: `crates/rewrites/sim-havok/src/{integrate_phase,deactivation,island_integrate}.rs` (the models), `crates/rewrites/engine/src/sim_physics/{deactivation,island_integrate,answer}.rs` (the arms' captures), `crates/rewrites/engine/src/sim_physics/parity.rs` (the arms). Tests: `crates/rewrites/engine/tests/sim_havok_differential.rs` and the models' unit tests. The bookkeeping is `crates/rewrites/sim-havok/src/island_ops.rs`.
 Always installed: the physics entries have no switch.
 
@@ -125,11 +125,32 @@ The walks drop null slots from the last (a null entry shifts those above it
 down and lowers the count). In the model a walk that finds a listener
 declines the phase (`listener`, or `deactivate` inside `0x0030cc60`), and a
 reference count that reaches zero declines it (`pending`); the stages call
-the listener and the destructor instead. The pending merges, the entity and
+the listener and the destructor instead. The pending merges and the entity and
 constraint removals (their `W+0x12c` lock is clear when `0x0030fc30` and
 `0x0030cda0` run, so they take the removal path through `0x0030e140`,
-`0x0030e2c0` and the collision agents) and the split of an island with
-entities (`0x0030e720`'s union search and island creation) are callouts.
+`0x0030e2c0` and the collision agents) are callouts.
+
+## The split pass
+
+`0x0030e720(W)` runs when `W+0x23c` is set, after the island loop, with the
+lock byte still held. `engine::havok_split::Split` is its stage machine
+(`Stage::IntSplitting`): per island from the last, an island with no entity is
+removed (the last takes its slot and index, `vt[0](1)` destroys it); an island
+with the split byte `+0x28` set gets its pairs collected (`0x00317d90`), a
+union-find over them (`0x00372200`, `0x00372390`) and, when there is more than
+one component, a new island per extra component (the constructor `0x003171a0`
+is inline), the entities, constraints, pairs and records that belong to another
+component moved, and the byte cleared. The stack arrays `0x002e1ab0` and
+`0x002e1b40` and the pair store `0x003720a0` are inline; `0x00175f40` is a bare
+`ret` and is not called. The callouts are the collector, the union-find's
+build, groups and free, and five virtuals (the body's `vt[+0x14]`, the
+constraint's `vt[+0x18]`, the pair's `vt[+0x28]`, the islands' `vt[+8]` and
+`vt[+0x0c]`) beside `ArrayInit`, `ArrayFree`, `ArrayGrow`, `ArrayReserve` and
+the LIFO's virtuals. `havok_split_matches_lifted` runs the lifted function
+beside the machine, the collector, the union-find and the array
+constructors lifted on both sides and the allocator, the arrays' regrowth and
+the virtuals answered by the harness; `havok_shell_matches_lifted` runs it with
+islands that have no entity. **E**
 
 ## The deactivation test
 

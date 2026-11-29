@@ -40,7 +40,11 @@
 //! bookkeeping is inline: the islands to deactivate first `0x30ce20`, the
 //! island deactivation `0x30cc60` with its listener walk `0x318620`, and
 //! the release `0x30d400` with `0x30d320` and `0x30d390`
-//! (`sim_havok::island_ops` is their model). `0x311100`
+//! (`sim_havok::island_ops` is their model), and so is the split pass
+//! `0x30e720` ([`crate::havok_split`]), whose callouts are
+//! [`Callee::Collect`] to [`Callee::IslandLeave`]. Halo's own call of
+//! `0x30cc60`, `0x1c50c0`, runs the same stage ([`Shell::deactivation`],
+//! [`crate::havok_rebuild`]). `0x311100`
 //! and `0x30fcb0` have no hook and no
 //! lifted caller: the save and revert bracket `0x1c2b10` is Rust too
 //! ([`crate::havok_bracket`]) and steps through [`Shell::step_only`].
@@ -67,6 +71,7 @@ use guest_layout::memory::{GuestMemory, MemFault};
 use sim_world::{Access, StoreId, StoreSet, Tick};
 
 use crate::havok_passes::{Broadphase, Pairs, Step};
+use crate::havok_split::Split;
 use crate::sim_tick::{Callee as Declared, Callouts, GUEST_RESERVE, RowFuture, WorldRow};
 
 /// The tick's physics world, `[0x51e9a4]`.
@@ -197,14 +202,30 @@ pub enum Callee {
     Test,
     /// `0x316a20`: an island's integrate (thiscall island, `(input)`, `ret 4`).
     IslandIntegrate,
-    /// `0x30e720`: the split pass (thiscall world).
-    Split,
     /// `0x2d91d0`: an array's growth (cdecl `(array, 4)`).
     ArrayGrow,
     /// A deactivation listener's virtual (thiscall, `ecx` = the listener,
     /// one argument, `ret 4`): slot 2 with the island for the world's listeners,
     /// slot 1 with the entity for an entity's.
     Listener1,
+    /// `0x317d90`: an island's entity pairs into an array (thiscall island, `(array)`, `ret 4`).
+    Collect,
+    /// `0x372200`: the union-find over the pairs (thiscall, `(pairs, n)`, `ret 8`).
+    UnionBuild,
+    /// `0x372390`: the union-find's groups (thiscall, `(groups)`, `ret 4`).
+    UnionGroups,
+    /// `0x372300`: the groups' storage freed (thiscall groups).
+    GroupsFree,
+    /// A body's `vt[+0x14]`: the bytes its island's amount holds (thiscall body, `eax`).
+    EntityBytes,
+    /// A constraint's `vt[+0x18]`: its entities into an array (thiscall, `(array)`, `ret 4`).
+    ConstraintEntities,
+    /// A pair's `vt[+0x28]`: it fills the sixteen-byte scratch (thiscall, `(scratch)`, `ret 4`).
+    PairMove,
+    /// An island's `vt[+8]`: a pair joins (thiscall island, `(pair, scratch)`, `ret 8`).
+    IslandJoin,
+    /// An island's `vt[+0x0c]`: a pair leaves (thiscall island, `(pair, scratch)`, `ret 8`).
+    IslandLeave,
 }
 
 const PHYSICS: StoreSet = StoreSet::of(&[StoreId::Physics]);
@@ -218,7 +239,7 @@ const fn declared(entry: u32, name: &'static str, reads: StoreSet, writes: Store
 /// The callees the row declares, indexed by [`Callee`]. The step, the
 /// overflow handling and the destructor may run any Halo callback, so they
 /// read and write both stores; the sync writes the object it names.
-pub const CALLEES: [Declared; 43] = [
+pub const CALLEES: [Declared; 51] = [
     declared(0x0014_6bf0, "physics_pressure_check", PHYSICS, PHYSICS),
     declared(0x0032_12d6, "controlfp", StoreSet::EMPTY, StoreSet::EMPTY),
     declared(0x0027_8eb0, "havok_overflow_lock", BOTH, BOTH),
@@ -263,10 +284,20 @@ pub const CALLEES: [Declared; 43] = [
     declared(0, "havok_agent_process", BOTH, BOTH),
     declared(0x0031_6b30, "havok_deactivation_test", BOTH, BOTH),
     declared(0x0031_6a20, "havok_island_integrate", BOTH, BOTH),
-    declared(0x0030_e720, "havok_split", BOTH, BOTH),
     declared(0x002d_91d0, "havok_array_grow", PHYSICS, PHYSICS),
     // Not a function: the target is the listener's table's, read at the call.
     declared(0, "havok_deactivation_listener", BOTH, BOTH),
+    declared(0x0031_7d90, "havok_island_pairs", BOTH, BOTH),
+    declared(0x0037_2200, "havok_union_build", PHYSICS, PHYSICS),
+    declared(0x0037_2390, "havok_union_groups", PHYSICS, PHYSICS),
+    declared(0x0037_2300, "havok_groups_free", PHYSICS, PHYSICS),
+    // Not functions: the targets are the body's, the constraint's, the pair's and
+    // the islands' tables', read at the call.
+    declared(0, "havok_entity_bytes", BOTH, BOTH),
+    declared(0, "havok_constraint_entities", BOTH, BOTH),
+    declared(0, "havok_pair_move", BOTH, BOTH),
+    declared(0, "havok_island_join", BOTH, BOTH),
+    declared(0, "havok_island_leave", BOTH, BOTH),
 ];
 
 /// Every fixed function the row calls, for the lift (`calls_guest_slice`).
@@ -301,8 +332,11 @@ pub const GUEST_CALLS: &[u32] = &[
     0x0031_6460,
     0x0031_6b30,
     0x0031_6a20,
-    0x0030_e720,
     0x002d_91d0,
+    0x0031_7d90,
+    0x0037_2200,
+    0x0037_2390,
+    0x0037_2300,
 ];
 
 /// One guest call the shell makes.
@@ -457,6 +491,8 @@ enum Stage {
     /// The next island, or the split pass.
     IntNext { i: u32 },
     IntSplit,
+    /// The split pass is running.
+    IntSplitting,
     /// The lock byte is clear: the entity removals `0x30fc30`, when the world has any.
     IntLocked,
     /// The constraint removals `0x30cda0`, when the world has any.
@@ -591,6 +627,7 @@ impl Walk {
 enum Pass {
     Broadphase(Broadphase),
     Pairs(Pairs),
+    Split(Split),
 }
 
 impl Shell {
@@ -1162,7 +1199,19 @@ impl Shell {
                     let w = self.step_world;
                     self.stage = Stage::IntLocked;
                     if m.u8(w.wrapping_add(W_SPLIT))? != 0 {
-                        return Ok(self.call(Want::new(Callee::Split).ecx(w)));
+                        // `0x30e720(world)`, inline ([`crate::havok_split`]).
+                        self.pass = Some(Pass::Split(Split::new(self.block, w)));
+                        self.stage = Stage::IntSplitting;
+                    }
+                }
+                Stage::IntSplitting => {
+                    let Some(Pass::Split(pass)) = self.pass.as_mut() else { unreachable!("the split pass is made before it runs") };
+                    match pass.advance(m, eax)? {
+                        Step::Call(want) => return Ok(self.call(want)),
+                        Step::Done => {
+                            self.pass = None;
+                            self.stage = Stage::IntLocked;
+                        }
                     }
                 }
                 Stage::IntLocked => {
@@ -1953,7 +2002,7 @@ mod tests {
             if c.entry != 0 {
                 assert!(seen.insert(c.entry), "{} is declared twice", c.name);
             }
-            let virtual_call = [C::Destroy, C::Listener, C::LifoBlock, C::LifoRelease, C::LifoGrow, C::LifoTake, C::Aabb, C::BroadphaseUpdate, C::AgentCollide, C::AgentProcess, C::Listener1]
+            let virtual_call = [C::Destroy, C::Listener, C::LifoBlock, C::LifoRelease, C::LifoGrow, C::LifoTake, C::Aabb, C::BroadphaseUpdate, C::AgentCollide, C::AgentProcess, C::Listener1, C::EntityBytes, C::ConstraintEntities, C::PairMove, C::IslandJoin, C::IslandLeave]
                 .iter()
                 .any(|v| *v as usize == i);
             assert_eq!(virtual_call, c.entry == 0, "only the virtuals have no fixed entry");

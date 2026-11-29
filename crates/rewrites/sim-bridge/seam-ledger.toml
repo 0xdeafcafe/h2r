@@ -52,10 +52,16 @@
 # merge, the two island removals, the arrays, the LIFO and the agents'
 # virtuals; the island bookkeeping `0x30ce20`, `0x30cc60` with `0x318620`
 # and `0x30d400` is inline, so HV5 left three callees and added the array
-# growth and the deactivation listener virtual): 43 callees, 40 of them naming
-# the physics store and 22 the
-# objects. It left both guest-row lines (physics 3 to 2, objects 4 to 3); the
-# callees fall as the slices after HV4 port them.
+# growth and the deactivation listener virtual; Halo's own call of `0x30cc60`,
+# `0x1c50c0`, is Rust too and adds none). The island split `0x30e720`
+# (`engine::havok_split`) is a stage machine of the shell: its one callout
+# became nine, the pair collector, the union-find's build, groups and free and
+# five virtuals (the body's bytes, the constraint's entities, the pair's move,
+# the islands' join and leave), with the island constructor `0x3171a0`, the
+# stack arrays `0x2e1ab0` and `0x2e1b40` and the pair store `0x3720a0` inline:
+# 51 callees, 48 of them naming the physics store and 27 the objects. It left
+# both guest-row lines (physics 3 to 2, objects 4 to 3); the callees fall as
+# the slices after HV5 port them.
 #
 # The seats' rows 26 to 29 are `World` rows (slice S1b): the screen shake and
 # the countdown requests declare no callee; the HUD, row 28, declares four
@@ -111,8 +117,8 @@ seats = 0
 
 [callout_rows]
 rng = 19
-objects = 83
-physics = 41
+objects = 88
+physics = 49
 anim = 1
 players = 59
 sound = 2
