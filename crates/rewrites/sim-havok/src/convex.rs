@@ -264,7 +264,8 @@ mod tests {
         // Reach: (0.5 + 0.25) + (0 - 1) = -0.25, so the bound grows.
         let h = heap(2.0);
         let mut j = Journal::new(&h);
-        assert_eq!(process(&mut j, &ARGS, FPU), Ok(Separated { bound: f(2.25), manager: 0x9000 }));
+        let s = process(&mut j, &ARGS, FPU).unwrap();
+        assert_eq!((s.bound, s.manager), (f(2.25), 0x9000));
         assert_eq!(j.finish().into_iter().collect::<Vec<_>>(), vec![(AGENT + field::BOUND, f(2.25))]);
         // B closing on A: reach (0.5 + 0.25) + 1.5 = 2.25.
         let mut h = heap(2.5);

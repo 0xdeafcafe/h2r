@@ -18,6 +18,7 @@
 
 use std::cmp::Ordering::{Equal, Greater};
 
+use guest_layout::entry::GuestCall;
 use sim_core::det::comiss;
 
 use super::*;

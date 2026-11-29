@@ -749,7 +749,7 @@ mod tests {
         append_handle(&mut j, 0x5000, 0xdead).unwrap();
         let w: HashMap<u32, u32> = j.finish().into_iter().collect();
         assert_eq!(w[&0x5020], 0x8001_0000);
-        assert_eq!(w[&0x2000 + 4], 0xdead);
+        assert_eq!(w[&(0x2000 + 4)], 0xdead);
         assert_eq!(w[&0x2000] >> 16, 1);
     }
 }
