@@ -858,7 +858,7 @@ mod tests {
         let mut calls = Recorder::default();
         let pose = apply(&mut staged, &mut calls, BODY, MODEL, HLMT, POSE).unwrap();
         assert_eq!(pose, MATRICES);
-        let call = |element, frame, weight| Call {
+        let call = |element: u32, frame, weight| Call {
             element: ELEMENTS + element * 0x6c,
             frame,
             weight,
