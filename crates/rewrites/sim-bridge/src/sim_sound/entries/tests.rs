@@ -200,6 +200,31 @@ fn the_sound_phase_runs_once_per_tick_number() {
     assert_eq!(t.outbox.len(), 2, "the start and the end wait for the service");
 }
 
+/// A loop its owner never reaches again is stale to retail's `0x21b0e0` only
+/// in a frame a sound pass ran (`+0x7e`).
+#[test]
+fn a_stale_loop_is_freed_only_after_a_sound_pass_ran() {
+    let t = loop_table();
+    let _ = loop_update(&t, loop_call(0, LOOP_TAG, 0x55, 0, 0, 0.0, 1));
+    let h = lock(&t).sounds.loop_find(LOOP_TAG, 0x55).expect("the owner's loop");
+    let pass = |tick: u32, ran: bool| {
+        let mut g = guest(tick);
+        g.put_u8(GLOBALS + sg::PASS, u8::from(ran));
+        g
+    };
+    // The first check after a start finds it touched; the touch is spent.
+    run_phase(&t, pass(1, true));
+    assert!(lock(&t).sounds.loops().get(h).is_some());
+    // No pass ran (a menu, a pause, a cinematic): nobody could reach it, so it stays.
+    for tick in 2..6 {
+        run_phase(&t, pass(tick, false));
+    }
+    assert!(lock(&t).sounds.loops().get(h).is_some_and(|l| !l.stopping), "no pass, no free");
+    // A pass ran and reached nothing: now it is stale.
+    run_phase(&t, pass(6, true));
+    assert!(lock(&t).sounds.loops().get(h).is_none(), "a pass that missed it frees it");
+}
+
 #[test]
 fn a_units_line_end_clears_its_line_slot_with_no_guest_call() {
     // Object 5, salt 1, a biped; its dialogue state at +0x100.
