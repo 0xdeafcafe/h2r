@@ -22,8 +22,8 @@
 # list removal `0x1cae40` (reads and writes lights), and six callees that
 # read objects (the owner's function value, source, root, two tests and the
 # source function) beside five that read no store. Rows 1 and 18, the
-# players, declare 15 and 16 (`engine::players_seam::calls`), each reading the
-# players, the objects and the stream: 31 lines for each of the three. Rows 6,
+# players, declare 15 and 13 (`engine::players_seam::calls`), each reading the
+# players, the objects and the stream: 28 lines for each of the three. Rows 6,
 # 7, 17 and 22 declare the engine's update `0x15c150`, the results' two calls,
 # the round's fourteen leaves and the engine's state virtual, and the
 # policy's AI blocker, eight safety queries and retail's save `0x12b790`
@@ -70,11 +70,11 @@ input = 0
 seats = 0
 
 [callout_rows]
-rng = 34
-objects = 60
+rng = 31
+objects = 57
 physics = 1
 anim = 1
-players = 37
+players = 34
 sound = 2
 effects = 15
 ai = 3
