@@ -529,7 +529,7 @@ pub(super) fn clock(mem: &dyn GuestMemory) -> Result<f32, MemFault> {
 
 /// The loading screen's share through the load, 0 to 1, as the screen
 /// reads it ([`progress`] over the state at [`START`], [`PROGRESS`] and
-/// [`DURATION`]). 1 is the "100%" the screen shows; 0 with no screen open.
+/// [`DURATION`]). A completed load reports 1.
 pub fn share(mem: &dyn GuestMemory) -> Result<f32, MemFault> {
     Ok(progress(&inputs(mem)?))
 }

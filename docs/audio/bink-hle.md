@@ -158,8 +158,8 @@ default; `H2_FEATURES=-intro-skip` restores skip at any time) wraps the
 skip-button poll `0x156ab0` (`points::MOVIE_SKIP_POLL`), which the service
 `0x155f80` calls. While the wrapper holds a movie started with `0x1c6` or
 `0x3c6` and the loading screen's share through the load
-(`render_bridge::native_hud::loading::share`, the value behind "LOADING
-nn%") is under 1, the poll answers "no button" and never reads the pad.
+(`render_bridge::native_hud::loading::share`) is under 1, the poll answers
+"no button" and never reads the pad.
 At 1 it is the game's own, so the pad's buttons skip. The movie's end and
 every other movie (attract, credits) are the game's. `intro_skip::phase`
 (playing, skippable, done) and `poll` are the tested state machine.
