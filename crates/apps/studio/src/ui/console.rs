@@ -145,7 +145,7 @@ impl ConsoleUi {
             if let Some(job) = rows.iter().find(|job| job["id"].as_u64() == self.selected) {
                 self.log.draw(ui, app, job, &mut self.reveal, fonts);
             } else {
-                let _font = ui.push_font(fonts.code);
+                let _font = ui.push_font(fonts.terminal);
                 self.terminal.draw(ui, app);
                 self.shell_focused = self.terminal.focused();
             }
