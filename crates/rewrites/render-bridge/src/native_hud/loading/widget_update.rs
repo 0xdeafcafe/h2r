@@ -21,13 +21,27 @@ const DISMISS: u32 = 0x0014_8044;
 const RESET_USERS: u32 = 0x0019_06b4;
 const RETURN_TO_MENU: u32 = 0x0018_f1c0;
 
+/// The getters in screen 0xd1's vtable slots `+0x54` and `+0x50`: the
+/// user at `+0x78` and the channel at `+0x74` (as `ui_overlay::list`
+/// reads them).
+const SLOT_GETTER: u32 = 0x0023_0130;
+const WINDOW_GETTER: u32 = 0x0023_012c;
+
+/// The screen's slot and window, as the two virtual calls at `0x2c54bd`
+/// and `0x2c559f` return them. The vtable is retail's 0x45aea8, which the
+/// constructor writes; a slot holding another body is a broken image.
+fn slot_and_window(mem: &dyn GuestMemory, screen: u32) -> Result<(u32, u32), MemFault> {
+    let vtable = mem.u32(screen)?;
+    let (slot, window) = (mem.u32(vtable.wrapping_add(0x54))?, mem.u32(vtable.wrapping_add(0x50))?);
+    assert!(
+        slot == SLOT_GETTER && window == WINDOW_GETTER,
+        "loading: screen {screen:#x}'s vtable {vtable:#x} holds getters {slot:#x}, {window:#x}, not 0x230130, 0x23012c"
+    );
+    Ok((mem.u32(screen + 0x78)?, mem.u32(screen + 0x74)?))
+}
+
 async fn close(cx: &Cx, screen: u32) -> Result<(), EntryError> {
-    // These are virtual calls: the slot getter can change the screen before
-    // the window getter is fetched (0x2c54bd, 0x2c559f).
-    let slot = cx.read(|m| m.u32(m.u32(screen)?.wrapping_add(0x54)))?;
-    let slot = cx.call(GuestCall::new(slot).ecx(screen)).await?.eax;
-    let window = cx.read(|m| m.u32(m.u32(screen)?.wrapping_add(0x50)))?;
-    let window = cx.call(GuestCall::new(window).ecx(screen)).await?.eax;
+    let (slot, window) = cx.read(|m| slot_and_window(m, screen))?;
     cx.call(GuestCall::new(CLOSE).eax(slot).ecx(window)).await?;
     Ok(())
 }
@@ -217,9 +231,6 @@ pub(super) fn place(b: &mut hooks::Builder) {
         DISMISS,
         RESET_USERS,
         RETURN_TO_MENU,
-        // The two slot and window getters in screen 0xd1's retail vtable.
-        0x0023_0130,
-        0x0023_012c,
     ]);
     b.calls_guest(&points::ITEM_TEXT);
     b.calls_guest(&points::CAMPAIGN_START);
@@ -314,6 +325,9 @@ mod tests {
             .put_u16(SCREEN + 0x26, 160)
             .put_u32(table + 0x50, 0x23012c)
             .put_u32(table + 0x54, 0x230130)
+            // The channel and the user the two getters return.
+            .put_u32(SCREEN + 0x74, 5)
+            .put_u32(SCREEN + 0x78, 4)
             .put_u32(CHILD + 0x20, 0)
             .put_f32(PROGRESS, share)
             .put_f32(0x0045_dbc0, 1.0)
@@ -344,8 +358,6 @@ mod tests {
                     3
                 }
                 MUSIC_FADE_COMPLETE => 1,
-                0x230130 => 4,
-                0x23012c => 5,
                 CLOSE => {
                     assert_eq!((call.eax, call.ecx), (Some(4), Some(5)));
                     0
@@ -421,8 +433,6 @@ mod tests {
                 UPDATE_CHILDREN,
                 HAS_DIALOG,
                 HAS_DIALOG,
-                0x230130,
-                0x23012c,
                 CLOSE
             ]
         );

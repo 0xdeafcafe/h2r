@@ -22,6 +22,8 @@ pub use doc::{Finding, Primitive};
 pub use layout::{Bounds, NoValues, Shape, Values, layout};
 pub use lower::{Host, lower};
 pub use stack::{Screen, Stack, Transition};
+/// An effect's `params`, as the package wrote them.
+pub use serde_yaml_ng::Value;
 
 use frame_scene::{Overlay, OverlayError};
 

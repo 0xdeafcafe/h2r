@@ -6,6 +6,7 @@
 
 mod bitmap_draw;
 mod composite;
+pub mod screen;
 
 use bitmap_draw::{bands, ring_item, sprite};
 pub use bitmap_draw::{rotated_uv, strip};
@@ -64,6 +65,22 @@ pub const ROWS: u32 = 3;
 pub const BANDS: [(i32, f32); 5] = [(58, 0.01), (64, 0.03), (-19, 0.05), (-22, 0.08), (60, 0.02)];
 /// The logo's vertical offset (`0x00028f71`).
 pub const LOGO_OFFSET: i32 = -14;
+
+/// The draw's placement values, as the package's loading screen gives them
+/// (`content/ui/primitives/loading.yaml`, [`screen::layout`]); retail's are
+/// [`Layout::retail`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct Layout {
+    pub logo_offset: i32,
+    /// Each band's offset above the middle and its scroll speed.
+    pub bands: Vec<(i32, f32)>,
+}
+
+impl Layout {
+    pub fn retail() -> Layout {
+        Layout { logo_offset: LOGO_OFFSET, bands: BANDS.to_vec() }
+    }
+}
 
 /// What the timers need from the guest each frame.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -403,7 +420,12 @@ impl Frame {
 }
 
 /// Bitmap draws either side of the first two full-screen fans in `0x289e0`.
+#[cfg(test)]
 fn bitmap_passes(frame: &Frame, art: &Bitmaps) -> Result<(Overlay, Overlay), OverlayError> {
+    bitmap_passes_with(frame, art, &Layout::retail())
+}
+
+fn bitmap_passes_with(frame: &Frame, art: &Bitmaps, layout: &Layout) -> Result<(Overlay, Overlay), OverlayError> {
     let mut background = Overlay::new(CANVAS);
     let mut foreground = Overlay::new(CANVAS);
     let look = &frame.look;
@@ -423,10 +445,10 @@ fn bitmap_passes(frame: &Frame, art: &Bitmaps) -> Result<(Overlay, Overlay), Ove
     if let Some(a) = &art.logo
         && look.keep > 0.0
     {
-        sprite(&mut foreground, a, None, None, LOGO_OFFSET, logo_words(look.keep), (ONE, INV_SRC_ALPHA))?;
+        sprite(&mut foreground, a, None, None, layout.logo_offset, logo_words(look.keep), (ONE, INV_SRC_ALPHA))?;
     }
     if let Some(a) = &art.strips {
-        bands(&mut foreground, a, frame.now, look.keep)?;
+        bands(&mut foreground, a, frame.now, look.keep, &layout.bands)?;
     }
     Ok((background, foreground))
 }
@@ -434,7 +456,13 @@ fn bitmap_passes(frame: &Frame, art: &Bitmaps) -> Result<(Overlay, Overlay), Ove
 /// The retail draw order, including the target changes and all four composite fans.
 /// The view rectangle is in left, right, top, bottom order (`0x34420`).
 pub fn plan(frame: &Frame, art: &Bitmaps, first_frame: bool, rect: [f32; 4]) -> Result<Overlay, OverlayError> {
-    let (background, foreground) = bitmap_passes(frame, art)?;
+    plan_with(frame, art, first_frame, rect, &Layout::retail())
+}
+
+/// [`plan`] with the package's placement values: the loading screen's
+/// `loading.composite` effect ([`screen`]).
+pub fn plan_with(frame: &Frame, art: &Bitmaps, first_frame: bool, rect: [f32; 4], layout: &Layout) -> Result<Overlay, OverlayError> {
+    let (background, foreground) = bitmap_passes_with(frame, art, layout)?;
     composite::plan(background, foreground, first_frame, frame.tint, rect)
 }
 
@@ -662,7 +690,13 @@ fn draw_art(mem: &mut dyn GuestMemory, screen: u32, rect: Option<[f32; 4]>) -> R
         Some(widget) => widget,
         None => engine::planar_fog::fan_rect(mem)?.map(f32::from_bits),
     };
-    let plan = plan(&frame, &bitmaps, first_frame, rect);
+    // The package's loading screen, through the UI primitives: the doc
+    // places the composite and gives its placement values.
+    let Some(screen) = screen::screen() else {
+        note(Ui::LoadingSkippedEmpty);
+        return Ok(());
+    };
+    let plan = screen::draw(screen, &frame, &bitmaps, first_frame, rect);
     match plan {
         Ok(list) if !list.is_empty() => {
             let items = list.items.iter().chain(list.offscreens.iter().flat_map(|off| &off.items.items))

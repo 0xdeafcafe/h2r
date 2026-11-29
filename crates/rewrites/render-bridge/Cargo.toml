@@ -11,7 +11,7 @@ doc = ["graphics/native-renderer.md", "graphics/framescene.md"]
 
 [features]
 default = ["native-render"]
-native-render = ["dep:native-render", "dep:frame-scene", "dep:scene-extract", "dep:sim-bridge"]
+native-render = ["dep:native-render", "dep:frame-scene", "dep:scene-extract", "dep:sim-bridge", "dep:ui-prim"]
 
 [dependencies]
 hooks = { path = "../../hooking/hooks" }
@@ -29,6 +29,8 @@ native-render = { path = "../native-render", default-features = false, optional 
 # The frame step's scene (docs/graphics/framescene.md).
 frame-scene = { path = "../frame-scene", optional = true }
 scene-extract = { path = "../scene-extract", optional = true }
+# The UI primitives the package screens draw through (docs/game/ui-primitives.md).
+ui-prim = { path = "../ui-prim", optional = true }
 # The targets' roles.
 frame-types = { path = "../../platform/frame-types" }
 # The sim's visual effect parts, put in each scene (docs/engine/effects-parts.md).

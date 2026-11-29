@@ -267,6 +267,25 @@ impl Recorder {
 #[test]
 #[ignore = "uses the owner's retail XBE and ISO (H2_XBE, H2_DISC)"]
 fn tutorial_loading_draws_match_the_original_frame() {
+    against_the_original_frame(|frame, art, first| {
+        loading::plan(frame, art, first, [0.0, 640.0, 0.0, 480.0]).unwrap()
+    });
+}
+
+/// The identity check on the disc: the package's loading screen
+/// (`content/ui/primitives/loading.yaml`) laid out and lowered through the
+/// UI primitives, against retail's `0x289e0` run by the interpreter on the
+/// disc's tutorial art (docs/game/ui-primitives.md, "The loading screen").
+#[test]
+#[ignore = "uses the owner's retail XBE and ISO (H2_XBE, H2_DISC)"]
+fn package_loading_screen_matches_the_original_frame() {
+    let screen = loading::screen::screen().expect("the package's loading screen parses");
+    against_the_original_frame(|frame, art, first| {
+        loading::screen::draw(screen, frame, art, first, [0.0, 640.0, 0.0, 480.0]).unwrap()
+    });
+}
+
+fn against_the_original_frame(draw: impl Fn(&Frame, &Bitmaps, bool) -> Overlay) {
     let art = loading_tutorial::bitmaps();
     let image = Image::require();
     let mut m = image.ram.clone();
@@ -292,7 +311,7 @@ fn tutorial_loading_draws_match_the_original_frame() {
         timers.start_sweep(fade, now);
         let phases = std::array::from_fn(|i| loading::row_phase(timers.sweep, 0.0, now, i as u32));
         let frame = Frame::new(fade, phases, now, TINT);
-        let overlay = loading::plan(&frame, &art, tick == 0, [0.0, 640.0, 0.0, 480.0]).unwrap();
+        let overlay = draw(&frame, &art, tick == 0);
         let mut actual = vec![];
         rust_fans(&overlay, 0, &mut actual);
         assert_eq!(
