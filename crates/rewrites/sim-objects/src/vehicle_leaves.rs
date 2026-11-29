@@ -76,6 +76,23 @@ pub fn attach_running(body: &ObjectRecord, step: f32, short: f32, long: f32) -> 
     limit > elapsed
 }
 
+/// `205510 (ecx: out, edx: record) -> al`: the early mover's displacement.
+/// The record's dword `+4c` is a count and `+50` the address of its first
+/// element. With no count, or without bit 0 of the element's byte `+3c`,
+/// nothing is written and the answer is false. Otherwise the element's six
+/// words from `+48` are the out block's, and the answer true. `read32` and
+/// `read8` read guest memory.
+pub fn early_mover(read32: impl Fn(u32) -> u32, read8: impl Fn(u32) -> u8, record: u32) -> Option<[u32; 6]> {
+    if read32(record.wrapping_add(0x4c)) == 0 {
+        return None;
+    }
+    let element = read32(record.wrapping_add(0x50));
+    if read8(element.wrapping_add(0x3c)) & 1 == 0 {
+        return None;
+    }
+    Some(std::array::from_fn(|i| read32(element.wrapping_add(0x48 + 4 * i as u32))))
+}
+
 /// What `f6bd0` reads besides the body: the definition's contact counts
 /// and the constant, and the contact buffer's flag bytes.
 pub trait ContactFlags {

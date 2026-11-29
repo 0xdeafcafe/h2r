@@ -84,7 +84,6 @@ const K_WAKE: u32 = 0x0045_dbdc;
 const K_CONTACT_LIMIT: u32 = 0x0045_df14;
 const K_SPIN: u32 = 0x0045_e168;
 const K_SLIDE: u32 = 0x0045_e368;
-const MOVER: u32 = 0x0020_5510;
 const NODE_MATRIX: u32 = 0x000b_a160;
 const MOVER_APPLY: u32 = 0x001c_fb90;
 const F6670: u32 = 0x000f_6670;
@@ -113,7 +112,6 @@ pub const GUEST_CALLS: &[u32] = &[
     SLIDE,
     B7740,
     B1C4B00,
-    MOVER,
     NODE_MATRIX,
     MOVER_APPLY,
     F6670,
@@ -411,16 +409,14 @@ impl VehicleHost for VehicleCalls {
         vehicle_leaves::inputs_live(body, self.u32_at(d + 0x1ec))
     }
 
-    async fn mover(&mut self, body: &mut ObjectRecord, component: u32, definition: u32, vector: &mut [f32; 3]) -> bool {
-        let r = self
-            .on(
-                body,
-                "early mover 205510",
-                GuestCall::new(MOVER).ecx(self.s(VECTOR)).edx(definition).esi(component),
-            )
-            .await;
-        *vector = self.vector_at(self.s(VECTOR));
-        r.eax as u8 != 0
+    async fn mover(&mut self, _body: &mut ObjectRecord, _component: u32, definition: u32, vector: &mut [f32; 3]) -> bool {
+        // `205510`: the kernel over the definition's record; the six words
+        // it copies land in the frame's vector block as retail's do.
+        let words = vehicle_leaves::early_mover(|a| self.u32_at(a), |a| self.u8_at(a), definition);
+        let Some(words) = words else { return false };
+        self.put(self.s(VECTOR), &words);
+        *vector = [f32::from_bits(words[0]), f32::from_bits(words[1]), f32::from_bits(words[2])];
+        true
     }
 
     async fn node_matrix(&mut self, body: &mut ObjectRecord, object: u32) -> [u32; 13] {
