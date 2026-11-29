@@ -2,7 +2,7 @@
 //! native_hud turns the selected lists, movie and glyph runs into overlay
 //! stages. The scene seal hands those stages to the frame owner's graph.
 
-use crate::native_hud::loading;
+use crate::native_hud::{loading, strings::progress};
 use engine::light_constants::Fpu;
 use engine::view_records::{self, record};
 use guest_layout::entry::{Cx, EntryError, GuestCall, Ret};
@@ -20,7 +20,7 @@ const UI_DRAW: u32 = 0x0014_7af1;
 const LOADING_KIND: u32 = 0x0021_3f10;
 const LOADING_DRAW: u32 = 0x0021_4940;
 const PROGRESS: u32 = 0x0022_33a0;
-pub(crate) const GUEST_CALLS: &[u32] = &[MOVIE_TICK, UI_DRAW, LOADING_KIND, LOADING_DRAW, PROGRESS];
+pub(crate) const GUEST_CALLS: &[u32] = &[MOVIE_TICK, UI_DRAW, LOADING_KIND, LOADING_DRAW];
 
 fn copy_camera(m: &mut dyn GuestMemory, from: u32, to: u32) -> Result<(), MemFault> {
     let mut bytes = [0; record::CAMERA_SIZE as usize];
@@ -103,12 +103,10 @@ async fn loop_view(cx: Cx, fpu: Fpu) -> Result<Ret, EntryError> {
     loading::note_loop();
     match callback {
         0 => {}
-        PROGRESS => {
-            // 0x12b767 passes the localized cache-progress callback. Its
-            // string draw enters the native glyph stage at 0x1f070.
-            cx.call(GuestCall::new(PROGRESS).args([arg])).await?;
+        PROGRESS => progress::draw(&cx, arg).await?,
+        other => {
+            crate::gap::once(format_args!("one_frame: unknown loop view callback {other:#010x}"));
         }
-        other => unimplemented!("one_frame: loop view callback {other:#010x}"),
     }
     cx.write(super::upkeep::finish)?;
     Ok(Ret::new(0, 8))

@@ -97,6 +97,12 @@ Rust](native-hud-overlay.md#the-hud-draw-in-rust)), then the fade and the
 controller's UI. The alternate record draws full-screen UI after the
 per-player overlays. The scene seal hands the frame to the render owner.
 
+The blocking copy view's callback `0x002233a0` runs in
+`native_hud::strings::progress`. It reads the XBE language switch at
+`0x00223320` and appends the integer percentage with the XBE format string.
+The native string draw centres font 3 in the viewport with 200 added to its
+top coordinate and applies the callback's text and shadow colours.
+
 The guest calls left in the view entries (`one_frame::menu` and
 `one_frame::alternate`'s `GUEST_CALLS`) are UI and cache work. Every draw
 they reach is a native seam, so none reaches D3D:
@@ -106,7 +112,6 @@ they reach is a native seam, so none reaches D3D:
 | UI walk `0x00147af1` | the string draw, rectangle fill, widget outline, modal blur, list claims and shader quads (`native_hud`) |
 | movie tick `0x00156040` | bink-hle's overrides and `native_movie` |
 | loading `0x00213f10`, `0x00214940` | nothing: the map cache's status |
-| progress `0x002233a0` | the localized loading label from `0x00223320` and the integer percentage, centred in font 3 with 200 added to the viewport’s top coordinate, through the native string draw |
 | fade `0x00040890` | nothing: its body is Rust's (`native_hud::fade`) |
 | cinematic overlays `0x0013c780`, split dividers `0x0013e635` | the rectangle fill, the string draw and the UI's inline rectangle |
 
