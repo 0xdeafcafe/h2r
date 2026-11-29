@@ -2,8 +2,10 @@
 //! (docs/engine/hs_vm.md, "Builtins in Rust"). The VM asks
 //! [`GuestEngine`]'s `call` first; an evaluator with a `sim_script::natives`
 //! body runs here, inside the same `Cx::write` segment, with no parked pass
-//! and no guest call. Every other builtin still parks and runs its lifted
-//! evaluator ([`crate::hs_guest`]).
+//! and no guest call. A retail builtin with no body here is a named panic
+//! ([`gap`]); only an evaluator a feature hooks or the Halo 1 campaign
+//! rebinds ([`runs_in_guest`]) still parks and runs in the guest
+//! ([`crate::hs_guest`]).
 //!
 //! A body gets the evaluated arguments of the call and answers the value
 //! the lifted evaluator passes to its return cast `0x00209ae0`, at the
@@ -43,6 +45,39 @@ pub fn run(m: &mut dyn GuestMemory, call: &EngineCall<'_>) -> Option<Result<Cell
         (Ok(value), None) => Ok(value),
         (Err(fault), None) => Err(MemFault { addr: fault.at, len: 1, write: fault.write }),
     })
+}
+
+/// The retail builtin evaluators (`0x0029ed00` to `0x002ae000`).
+const RETAIL_EVALUATORS: std::ops::Range<u32> = 0x0029_ed00..0x002a_e000;
+
+/// Retail evaluators a feature hooks or the Halo 1 campaign rebinds to its
+/// own meaning (docs/engine/hs_vm.md, "Builtins in Rust"): the VM reaches
+/// a Rust body before the evaluator, so a body here would bypass the hook.
+/// These run in the guest, where the hook is.
+const HOOKED: &[u32] = &[
+    0x002a_3200, 0x002a_3a10, 0x002a_4310, 0x002a_4d00, 0x002a_4d40, 0x002a_4d70, 0x002a_4f20, 0x002a_4fd0,
+    0x002a_5010, 0x002a_5210, 0x002a_53b0, 0x002a_5540, 0x002a_55f0, 0x002a_5760, 0x002a_57b0, 0x002a_5850,
+    0x002a_59a0, 0x002a_5b70, 0x002a_5c10, 0x002a_5d50, 0x002a_5ec0, 0x002a_9340, 0x002a_9370, 0x002a_b130,
+    0x002a_b6c0, 0x002a_b760, 0x002a_c600,
+];
+
+/// Whether the guest evaluates `evaluate` (a hooked retail evaluator, or one
+/// outside the retail range that a feature bound to a descriptor). Every
+/// other evaluator with no Rust body is a gap.
+pub fn runs_in_guest(evaluate: u32) -> bool {
+    !RETAIL_EVALUATORS.contains(&evaluate) || HOOKED.contains(&evaluate)
+}
+
+/// The panic of a retail builtin with no Rust body: the project rule is
+/// that a gap is named and a crash drives the next port, so the call never
+/// falls back to the lifted evaluator.
+pub fn gap(call: &EngineCall<'_>) -> ! {
+    panic!(
+        "hs builtin gap: `{}` (index {}, evaluator {:#010x}) has no Rust body; port it in sim_script::natives",
+        call.name.unwrap_or("unnamed"),
+        call.index,
+        call.evaluate
+    )
 }
 
 const NONE: u32 = u32::MAX;
