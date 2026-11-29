@@ -296,6 +296,11 @@ pub trait DamageHost {
     fn ticks(&self) -> i16;
     /// The tick's length in seconds.
     fn dt(&self) -> f32;
+    /// The word retail's frame holds at `+24` when the entry starts: the
+    /// leftover of an earlier call under the same stack, whose high bytes
+    /// reach `d8b50`'s stack argument whenever this run writes only the
+    /// slot's low byte (`d65a1`, `d661d`).
+    fn frame_word(&self) -> u32;
     /// `fld; fistp`: a float rounded by the x87 under the guest's control
     /// word.
     fn round(&self, v: f32) -> i32;
@@ -375,8 +380,9 @@ pub async fn update<H: DamageHost>(h: &mut H) -> u32 {
     }
     let di = h.info_record(info);
     // The frame word at `[S+24]`, whose low byte retail overwrites with a
-    // flag before it passes the dword to `d8b50`.
-    let mut slot24 = 0u32;
+    // flag before it passes the dword to `d8b50`: it starts as the stack's
+    // leftover, not zero, so its high bytes carry through as retail's do.
+    let mut slot24 = h.frame_word();
     // The byte at `[S+13]`.
     let mut changed = 0u8;
 
