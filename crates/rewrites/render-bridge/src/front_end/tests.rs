@@ -40,3 +40,33 @@ fn freeing_a_flare_clears_its_bit_and_words() {
     assert_eq!(m.u32(FLARE_ENTRIES).unwrap(), 0);
     assert_eq!(m.u32(FLARE_ENTRIES + 4).unwrap(), 0xff80);
 }
+
+/// The chain's entries are listed once, and none is a function Rust calls
+/// into: a declared-replaced body that a Rust call reached would stop.
+#[test]
+fn the_scene_chain_is_declared_once_and_called_by_no_rust() {
+    let mut seen = std::collections::BTreeSet::new();
+    let calls: Vec<u32> = crate::GUEST_CALL_LISTS.iter().flat_map(|(_, list)| list.iter().copied()).collect();
+    for &(addr, name) in SCENE_CHAIN {
+        assert!(seen.insert(addr), "{name} is listed twice");
+        assert!(!calls.contains(&addr), "{name} is a declared guest call");
+    }
+}
+
+/// The residual D3D sites of a view all lie inside the declared chain's
+/// functions: the five base target selections and the clear in
+/// `render_scene_passes`, the alternate view's three sites in its body.
+#[test]
+fn every_residual_view_site_lies_in_a_declared_function() {
+    let scene = 0x0002_bcd0..0x0002_c336;
+    for site in [0x0002_bde2, 0x0002_be83, 0x0002_bf0e, 0x0002_bf7f, 0x0002_bfe3, 0x0002_be01] {
+        assert!(scene.contains(&site), "{site:#x}");
+    }
+    let alternate = 0x0002_c790..0x0002_c8a0;
+    for site in [0x0002_c863, 0x0002_c884, 0x0002_c889] {
+        assert!(alternate.contains(&site), "{site:#x}");
+    }
+    for entry in [0x0002_bcd0, 0x0002_c790] {
+        assert!(SCENE_CHAIN.iter().any(|&(addr, _)| addr == entry), "{entry:#x}");
+    }
+}
