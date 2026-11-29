@@ -15,11 +15,12 @@ use crate::edits::{Edited, Origin};
 use crate::layer::Layered;
 use crate::maps::{BaseMaps, MapSpec, Mode, NoFresh, TREE_KEY, build_maps_held, held_in};
 use crate::project::{
-    EditRef, ProjectError, ProjectFile, Roots, discover, git_checkout, load, open_stack,
-    wanted_layers,
+    EditRef, ProjectError, ProjectFile, Roots, discover, git_checkout, levels, list_packages, load,
+    open_stack, wanted_layers,
 };
 use crate::project_build::{
-    Built, Installed, Keep, Kit, KitStep, Receipt, Tools, build, fresh_roots, lossy, to_add,
+    Built, Installed, Keep, Kit, KitStep, Receipt, Tools, build, build_levels, fresh_roots, lossy,
+    to_add,
     write as write_build,
 };
 
@@ -298,6 +299,8 @@ fn file_of(d: &Dirs, spec: &str) -> ProjectFile {
         path: d.root.join("pkg"),
         package: "pkg".into(),
         item: 0,
+        shared: None,
+        levels: Vec::new(),
         packages: Vec::new(),
     }
 }
@@ -677,6 +680,7 @@ fn a_tree_build_is_the_map_package_prepare_keeps_for_a_map_naming_edits() {
         project: "p".into(),
         package: f.package.clone(),
         item: f.item,
+        shared_edit_files: Vec::new(),
         mode: Mode::Fresh,
         base: BASE.into(),
         layers: Vec::new(),
@@ -853,4 +857,160 @@ fn the_built_in_and_the_folders_pogo_install_the_same_tags() {
     };
     let e = missing.package().unwrap_err();
     assert!(e.contains("no-such-folder"), "{e}");
+}
+
+const OTHER_SCENARIO: &str = "invented\\scenarios\\other";
+
+/// The tree of [`dirs`] with a second scenario that reaches only damage tag
+/// B, and a package `multi` of two fresh levels, `one` (the first scenario,
+/// which reaches A) and `two` (the second), with `project.toml` `shared`.
+fn multi(name: &str, shared: &str, one_extra: &str) -> Dirs {
+    let d = dirs(name, false);
+    let other = TagKey::new(FourCC(*b"scnr"), OTHER_SCENARIO);
+    let mut repo = TagRepo::open(&d.roots.tree).unwrap();
+    repo.put(&scenario_tag(other.clone(), &[jpt_key(B)])).unwrap();
+    let mut m = repo.manifest(BASE).unwrap();
+    m.tags.push((other, None));
+    repo.put_manifest(&m, &[0; 0x800]).unwrap();
+    repo.record_map(
+        BASE,
+        MapRecord {
+            file: "invented".into(),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let two = format!(
+        "mode = \"fresh\"\nbase = \"{BASE}\"\nname = \"two\"\nscenario = '{OTHER_SCENARIO}'\nkits = [\"adds\"]\n"
+    );
+    let one = spec_text("one", &format!("kits = [\"adds\"]\n{one_extra}"));
+    let items = "[[item]]\nkind = \"map\"\nsource = \"two.toml\"\nmaps = \"all\"\n";
+    let dir = d.roots.data.join("packages/multi");
+    package(
+        &dir,
+        "multi",
+        Some(&one),
+        items,
+        &[("two.toml", two.as_str()), ("project.toml", shared)],
+    );
+    // `package` named the first item's source map.toml: both are levels.
+    d
+}
+
+#[test]
+fn a_package_is_a_project_and_each_map_item_is_a_level() {
+    let d = multi("levels", "", "");
+    let items = levels(&d.roots, "multi").unwrap();
+    let names: Vec<String> = items
+        .iter()
+        .map(|f| f.project.as_ref().unwrap().name.clone())
+        .collect();
+    assert_eq!(names, ["one", "two"]);
+    let by_dir = levels(&d.roots, &d.roots.data.join("packages/multi").display().to_string());
+    assert_eq!(by_dir.unwrap().len(), 2);
+    assert!(levels(&d.roots, "nobody").is_err());
+
+    let two = load(&d.roots, "multi/two").unwrap();
+    assert_eq!((two.project.name.as_str(), two.item), ("two", 1));
+    assert_eq!(two.levels, ["one", "two"]);
+    let dir_two = d.roots.data.join("packages/multi/ONE").display().to_string();
+    assert_eq!(load(&d.roots, &dir_two).unwrap().item, 0);
+    // The map's name alone still names a level.
+    assert_eq!(load(&d.roots, "two").unwrap().item, 1);
+    let e = load(&d.roots, "multi").unwrap_err().to_string();
+    assert!(e.contains("name the level") && e.contains("multi/one, multi/two"), "{e}");
+    let dir = d.roots.data.join("packages/multi").display().to_string();
+    let e = load(&d.roots, &dir).unwrap_err().to_string();
+    assert!(e.contains("multi/two"), "{e}");
+    let e = load(&d.roots, "multi/three").unwrap_err().to_string();
+    assert!(e.contains("no level \"three\""), "{e}");
+
+    let listed = list_packages(&d.roots);
+    let multi = listed.iter().find(|p| p.package.as_deref() == Some("multi")).unwrap();
+    assert_eq!(multi.levels, ["one", "two"]);
+    let rows = crate::project::list(&d.roots);
+    assert!(rows.iter().any(|r| r.level.as_deref() == Some("multi/two")));
+}
+
+#[test]
+fn shared_assets_apply_first_and_the_levels_own_edits_win() {
+    let d = multi(
+        "shared",
+        "edits = [\"assets/tag-edits/shared.yaml\"]\n",
+        "edits = [\"assets/tag-edits/shared.yaml\"]\n",
+    );
+    let checkout = d.roots.checkout.clone().unwrap();
+    write(&checkout.join("assets/tag-edits/shared.yaml"), &set_a(2.0));
+    write(&d.roots.workspace().join("edits/multi.yaml"), &set_a(5.0));
+    write(&d.roots.workspace().join("edits/one.yaml"), &set_a(3.0));
+
+    let f = load(&d.roots, "multi/one").unwrap();
+    let mut o = open_stack(&d.roots, &f, false).unwrap();
+    let kinds: Vec<(&str, &str)> = o.layers.iter().map(|l| (l.kind, l.name.as_str())).collect();
+    // The shared file once (the level lists it too), the package's own file
+    // (the Engine edits' home), then the level's own.
+    assert_eq!(
+        kinds,
+        vec![
+            ("edits", "assets/tag-edits/shared.yaml"),
+            ("edits", "multi"),
+            ("edits", "one"),
+            ("tree", BASE)
+        ]
+    );
+    assert_eq!(o.shared_edits, 2);
+    let a = o.stack.read(&jpt_key(A)).unwrap().unwrap();
+    assert_eq!(lower_bound(&a), Some(Val::Float(3.0)));
+    // The other level has no file of its own: the package's applies.
+    let f = load(&d.roots, "multi/two").unwrap();
+    let mut o = open_stack(&d.roots, &f, false).unwrap();
+    let a = o.stack.read(&jpt_key(A)).unwrap().unwrap();
+    assert_eq!(lower_bound(&a), Some(Val::Float(5.0)));
+    // A package with no project.toml has no shared assets.
+    local_project(&d, "solo", "kits = [\"k\"]\n");
+    write(&d.roots.workspace().join("edits/other.yaml"), &set_a(9.0));
+    let f = load(&d.roots, "solo").unwrap();
+    assert!(f.shared.is_none());
+    let bad = d.roots.data.join("packages/multi/project.toml");
+    write(&bad, "colour = 1\n");
+    let e = load(&d.roots, "multi/one").unwrap_err().to_string();
+    assert!(e.contains("project.toml") && e.contains("colour"), "{e}");
+}
+
+#[test]
+fn a_shared_edit_rebuilds_only_the_levels_that_reach_the_tag() {
+    let d = multi("fan", "", "");
+    let t = tools(&[&Adds]);
+    let first = build_levels(&d.roots, "multi", &t).unwrap();
+    let names: Vec<&str> = first.iter().map(|l| l.level.as_str()).collect();
+    assert_eq!(names, ["one", "two"]);
+    for l in &first {
+        let (built, wrote) = l.result.as_ref().unwrap_or_else(|e| panic!("{}: {e}", l.level));
+        assert!(!built.cache.output_reused);
+        assert!(wrote.dir.ends_with(&l.level), "{}", wrote.dir);
+        assert!(built.receipt.shared_edit_files.is_empty());
+    }
+    // The shared edit file is the package's own local file.
+    std::fs::write(d.roots.data.join("packages/multi/project.toml"), "edits = [\"engine\"]\n")
+        .unwrap();
+    write(&d.roots.workspace().join("edits/engine.yaml"), &set_a(4.0));
+    let second = build_levels(&d.roots, "multi", &t).unwrap();
+    let reused: Vec<(&str, bool)> = second
+        .iter()
+        .map(|l| {
+            let (built, _) = l.result.as_ref().unwrap_or_else(|e| panic!("{}: {e}", l.level));
+            assert_eq!(built.receipt.shared_edit_files, ["engine"]);
+            (l.level.as_str(), built.cache.output_reused)
+        })
+        .collect();
+    // Level one reaches A and builds again; level two does not, and
+    // gives its last output.
+    assert_eq!(reused, [("one", false), ("two", true)]);
+    let one = second[0].result.as_ref().unwrap();
+    assert_ne!(one.0.bytes, first[0].result.as_ref().unwrap().0.bytes);
+    assert!(d.roots.maps().join("one").is_dir() && d.roots.maps().join("two").is_dir());
+    // A level that fails reports on its own and does not stop the other.
+    write(&d.roots.workspace().join("edits/engine.yaml"), "- tag: 'jpt!:invented\\nowhere'\n  set:\n    - {path: damage_lower_bound, value: 1.0}\n");
+    let third = build_levels(&d.roots, "multi", &t).unwrap();
+    assert!(third.iter().all(|l| l.result.is_err()), "an edit to no tag stops both");
 }

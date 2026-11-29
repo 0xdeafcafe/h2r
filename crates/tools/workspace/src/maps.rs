@@ -157,19 +157,7 @@ impl MapSpec {
                 return Err(format!("map.toml: kits: {k:?} is empty or named twice"));
             }
         }
-        for e in &self.edits {
-            crate::project::EditRef::parse(e).map_err(|e| format!("map.toml: {e}"))?;
-            if !seen.insert(("edits", e.as_str())) {
-                return Err(format!("map.toml: edits: {e:?} is named twice"));
-            }
-        }
-        for i in &self.imports {
-            if !crate::edits::is_plain_name(i) || !seen.insert(("import", i.as_str())) {
-                return Err(format!(
-                    "map.toml: imports: {i:?} is not an import layer's name, or is named twice"
-                ));
-            }
-        }
+        check_lists("map.toml", &self.edits, &self.imports, &mut seen)?;
         Ok(())
     }
 
@@ -177,6 +165,59 @@ impl MapSpec {
     pub fn served(&self) -> String {
         self.name.to_ascii_lowercase()
     }
+}
+
+/// The package's shared assets, `project.toml` beside `package.toml`
+/// (docs/editor/tag-workspace.md, "Projects"): the edit files and import
+/// layers every `map` item of the package (every level) applies, below the
+/// level's own. It is read from the package directory when there is one
+/// ([`crate::Loaded::from_dir`] keeps it in `files` under
+/// [`SHARED_FILE`]); a package without it has no shared assets.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SharedSpec {
+    /// As [`MapSpec::edits`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub edits: Vec<String>,
+    /// As [`MapSpec::imports`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub imports: Vec<String>,
+}
+
+/// The package file [`SharedSpec`] is read from.
+pub const SHARED_FILE: &str = "project.toml";
+
+impl SharedSpec {
+    pub fn parse(bytes: &[u8]) -> Result<Self, String> {
+        let text =
+            std::str::from_utf8(bytes).map_err(|_| format!("{SHARED_FILE} is not UTF-8"))?;
+        let spec: Self = toml::from_str(text).map_err(|e| format!("{SHARED_FILE}: {e}"))?;
+        check_lists(SHARED_FILE, &spec.edits, &spec.imports, &mut BTreeSet::new())?;
+        Ok(spec)
+    }
+}
+
+/// The checks `edits` and `imports` share in `map.toml` and `project.toml`.
+fn check_lists<'a>(
+    file: &str,
+    edits: &'a [String],
+    imports: &'a [String],
+    seen: &mut BTreeSet<(&'static str, &'a str)>,
+) -> Result<(), String> {
+    for e in edits {
+        crate::project::EditRef::parse(e).map_err(|e| format!("{file}: {e}"))?;
+        if !seen.insert(("edits", e.as_str())) {
+            return Err(format!("{file}: edits: {e:?} is named twice"));
+        }
+    }
+    for i in imports {
+        if !crate::edits::is_plain_name(i) || !seen.insert(("import", i.as_str())) {
+            return Err(format!(
+                "{file}: imports: {i:?} is not an import layer's name, or is named twice"
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// A `map-patch` item's sidecar: the map the patch is for.
@@ -538,7 +579,10 @@ fn build_map_item(
     held: &HeldIn<'_>,
 ) -> Result<Outcome, String> {
     let spec = MapSpec::parse(source_of(p, item)?)?;
-    if !spec.edits.is_empty() || !spec.imports.is_empty() {
+    if !spec.edits.is_empty()
+        || !spec.imports.is_empty()
+        || p.files.contains_key(SHARED_FILE)
+    {
         // The tag workspace's build of this item is the map: kept as it is.
         let package = p.package.manifest.package.id.clone();
         if let Some(id) = held(&spec.served(), &package, index, TREE_KEY) {
@@ -550,7 +594,7 @@ fn build_map_item(
             }));
         }
         return Err(format!(
-            "map {:?} names edit files or import layers, which apply to the tag tree: it builds with the tag workspace (Studio's project.build, h2 tags project build), not from the disc map",
+            "map {:?} names edit files or import layers (or its package has shared assets), which apply to the tag tree: it builds with the tag workspace (Studio's project.build, h2 tags project build), not from the disc map",
             spec.name
         ));
     }

@@ -197,10 +197,10 @@ save writes the lines; it does not build yet.
 
 ### Projects
 
-A project is a package's `map` item ([studio-redesign.md](studio-redesign.md),
-"Packages"): its `map.toml` (`workspace::MapSpec`) names one map, one
-file per map. The tree build reads these fields; the game's boot builds
-the same item from the disc (`workspace::prepare`).
+A project is a package ([studio-redesign.md](studio-redesign.md),
+"Packages"); each `map` item is a level, whose `map.toml`
+(`workspace::MapSpec`) names one map. The tree build reads these fields; the game's boot
+builds the same item from the disc (`workspace::prepare`).
 
 ```toml
 # content/stage/map.toml, or <data>/packages/<dir>/map.toml
@@ -218,13 +218,20 @@ imports = ["community"]           # import layers, top first
 | `content/*/package.toml` in the checkout | Git |
 | `<data>/packages/*/package.toml`, not `cache/` | local |
 
-`workspace::project::load` finds a project by its map's name, or by a
-package directory with one `map` item. A name two items give, a name no
-item gives and a package that does not load are errors naming them. A
-tree build reads every package for the items the map takes, so any
-package that does not load stops it. `MapSpec` refuses unknown fields, a
-fresh map with no scenario or kits, an onto map with either, a name equal
-to the base's and an entry named twice.
+`project::load` finds a level by `<package>/<level>` (package id or
+directory, then the map's name), by its map's name, or by a package with
+one `map` item; `project::levels` lists a package's. A package of several
+levels named alone, a name two items give or none gives, and a package
+that does not load are errors naming them; a tree build reads every
+package, so one that does not load stops it.
+`MapSpec` refuses unknown fields, a fresh map with no scenario or kits,
+an onto map with either, the base's name and an entry named twice.
+
+**Shared assets.** A package's `project.toml` (`workspace::SharedSpec`)
+holds the same `edits` and `imports`, which every level applies first:
+the shared edit files, then `<data>/workspace/edits/<package id>.yaml`
+(Engine edits: tags no level owns), then the level's; later wins. A level's
+imports sit above the shared ones; a level named as the package id keeps it.
 
 Two modes, because the tree cannot yet give every tag exactly:
 
@@ -259,7 +266,7 @@ ground is built over the disc build's map, and the error says so.
 |---|---|
 | `<data>/maps/<name>/` | the derived map package the disc build writes too: one whole map, `<name>.map` (`maps::derived_manifest`) |
 | `built-from.toml` | the package, the item and the key `tag-tree` (`maps::TREE_KEY`), written through `maps::write`: a directory another item or the user wrote is refused |
-| `receipt.json` | key, package and item, layers, authored tags, edit files, edited tags, overrides, kits, sizes; `onto`'s rebuilt and added tags; the packages whose other items it took |
+| `receipt.json` | key, package and item, the shared edit files, layers, authored tags, edit files, edited tags, overrides, kits, sizes; `onto`'s rebuilt and added tags; the packages whose other items it took |
 
 `prepare` keeps a tree build of a map item that names `edits` or
 `imports` (its `built-from.toml` holds `tag-tree`); without one, such an
@@ -271,6 +278,11 @@ The game loads the package by its id, or as a play copy of a disc level
 `TREE_BUILD_VERSION`, the project, its edit files, the authored layer's
 fingerprint, the packages of the other items it takes, its kits'
 fingerprints and the base's manifest and header; W6's cache uses it.
+A shared edit file is in the key by its entries for tags the level
+reaches (a fresh level's closure; an onto level, every edited tag): the
+levels that reach the tag rebuild, the rest give their last output. `project_build::build_levels`
+builds each level into its own `<data>/maps/<name>/`.
+
 The per-map couplings (the sound gestalt, the low-detail ranges) are a
 kit's to merge. Both roots are refused inside a Git checkout.
 
@@ -408,14 +420,14 @@ Studio ([agent-api.md](agent-api.md)):
 | `workspace.status` | read | the tree (path, maps extracted, lossy counts), the plan's stale parts, an extraction in progress |
 | `workspace.extract` | act | `{disc?, maps?, verify?}` runs the plan; progress in `workspace.status` |
 | `workspace.import` | act | `{map \| path, name}` stores a map as an import layer (planned, W9) |
-| `project.list` | read | every package's `map` item with its name, mode, base, package and item, or why it does not read |
-| `project.read` | read | `{project, closure?}`: layers, authored tags, edit files, edited tags, kits with fingerprints, where a fresh scenario comes from, the lossy tags that block `fresh` (`closure`), every problem; writes nothing |
-| `project.build` | act | `{project}` builds and writes; `{dir, map_id, file, unchanged, took_ms, receipt, cache}` |
+| `project.list` | read | `projects`: every package's `map` item (level) with its name, `<package>/<name>`, mode, base, package and item, or why it does not read; `packages`: each package with its levels and shared edit files and import layers |
+| `project.read` | read | `{project, level?, closure?}` (`project` is a map's name, `<package>/<level>` or a package with one level; `level` names one of several): layers, authored tags, edit files, edited tags, kits with fingerprints, where a fresh scenario comes from, the lossy tags that block `fresh` (`closure`), every problem; writes nothing |
+| `project.build` | act | `{project, level?}` builds and writes; `{dir, map_id, file, unchanged, took_ms, receipt, cache}`. A package of several levels and no `level` builds each: `{package, ok, levels: [{level, item, ok, took_ms, dir, map_id, file, unchanged, receipt, cache} or {level, item, ok: false, error}]}` |
 | `edits.list` | read | every edit file, Git then local, with entries, tags and problems |
-| `edits.check` | read | `{project}`: every edit applied once; problems with file, line and tag; overrides |
+| `edits.check` | read | `{project, level?}`: every edit applied once; problems with file, line and tag; overrides |
 | `edits.set` | act | `{file, tag, path, value, project?}` writes one set line into a local file |
-| `project.play` | act | `{project}`: refused with no paired game before anything is built; builds and writes, then the game's `maps.load {map_id}`; `{dir, map_id, file, unchanged, took_ms, game}` |
-| `doc.open {project}` | act | builds and writes the project, opens the output as the map; every edit, undo and save writes the map's changes as lines in `<data>/workspace/edits/<name>.yaml` (`App::edit_into_project`, `sync_edit_lines`) |
+| `project.play` | act | `{project, level?}`: refused with no paired game before anything is built; builds and writes, then the game's `maps.load {map_id}`; `{dir, map_id, file, unchanged, took_ms, game}` |
+| `doc.open {project, level?}` | act | builds and writes the project (a level), opens the output as the map; every edit, undo and save writes the map's changes as lines in `<data>/workspace/edits/<name>.yaml` (`App::edit_into_project`, `sync_edit_lines`) |
 | `import.model`, `import.bitmap`, `import.sound` | act | an importer on a source file, into the authored layer (`import.bitmap` and `import.sound` are built) |
 
 The CLI, over the same crate: `h2 tags extract --update`, `h2 tags
