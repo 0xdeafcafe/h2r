@@ -850,3 +850,5 @@ mod tests;
 mod effect_tests;
 #[cfg(test)]
 mod sound_tests;
+#[cfg(test)]
+mod gather_tests;

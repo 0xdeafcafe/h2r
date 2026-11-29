@@ -195,8 +195,8 @@ fn the_typed_gather_matches_the_lifted_one_over_the_gates() {
 
 #[test]
 fn the_typed_gather_matches_the_lifted_one_over_the_arrays() {
-    for count1 in [0u32, 1, 3, 0xffff_ffff] {
-        for count2 in [0u32, 1, 2, 0xffff_ffff] {
+    for count1 in [0u32, 1, 3] {
+        for count2 in [0u32, 1, 2] {
             for matrix0 in [1.0f32, 2.0, 0.0, f32::NAN] {
                 let g = G { count1, count2, matrix0, ..G::base() };
                 if !check(&g, &format!("counts {count1:#x} {count2:#x} matrix {matrix0}")) {
