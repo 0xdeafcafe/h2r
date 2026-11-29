@@ -434,9 +434,14 @@ pub fn add_settings_to(
         pages.block((at + PAGE_SETTINGS) as u32, rows.len() as u32, refs);
     }
     let tag = set.tag_mut(facts.goof).context("the goof left the set")?;
-    let TagPayload::Pinned { bytes, .. } = &tag.payload else {
+    let TagPayload::Pinned { address, bytes } = &tag.payload else {
         bail!("the goof is not pinned");
     };
+    // The old pages' refs blocks and the root's other blocks are read at
+    // their old addresses. Once the goof is a block tree its old range is
+    // free space the builder hands to the next built tags (the new `sily`),
+    // which would overwrite them; the range stays, owned by no tag.
+    let old_range = (*address, bytes.clone());
     let mut root = bytes.clone();
     if root.len() < GOOF_PAGES + 8 {
         bail!("a goof root is {} bytes", root.len());
@@ -445,6 +450,11 @@ pub fn add_settings_to(
     let mut root = Block::new(root);
     root.block(GOOF_PAGES as u32, (old + docs.len()) as u32, pages);
     tag.payload = TagPayload::Built(root);
+    set.pinned
+        .as_mut()
+        .context("a decomposed map has its image")?
+        .unowned
+        .push(old_range);
     Ok(Injection {
         injected,
         changed: vec![facts.goof],
