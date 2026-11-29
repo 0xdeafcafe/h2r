@@ -121,7 +121,7 @@ impl Machine {
             None
         };
         r.finish()?;
-        Ok(Self { owned })
+        Ok(Self { owned, seated: false })
     }
 }
 
@@ -148,6 +148,7 @@ mod tests {
                 live_id: Some("current".into()),
                 closing: false,
             }),
+            seated: false,
         };
         let bytes = state.save();
         let mut m = guest_layout::testing::FakeGuest::new();
@@ -180,6 +181,7 @@ mod tests {
                 live_id: None,
                 closing: false,
             }),
+            seated: false,
         };
         let bytes = state.save();
         let m = guest_layout::testing::FakeGuest::new();

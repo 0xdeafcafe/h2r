@@ -806,10 +806,10 @@ fn a_local_seat_migration_or_broken_membership_refuses_start() {
         .put_u32(S + SESSION_NETWORK_CLASS, 1);
     let s = Squad::read(&m, &owner).unwrap();
     peer(&mut m, 7, 0, "Local").unwrap();
-    assert!(s.roster(&m).is_err());
+    assert!(s.roster(&m, false).is_err());
     m.put_u32(S + PLAYERS + 7 * PLAYER_SIZE + P_PEER, 1);
     m.put_u32(S + PLAYER_MASK, 1 << 16);
-    assert!(s.roster(&m).is_err());
+    assert!(s.roster(&m, false).is_err());
     m.put_u32(S + HOST_PEER, 1);
     assert!(Squad::read(&m, &owner).is_err());
     m.put_u32(bots::guest::slot(3), bots::guest::SLOT_PROFILE);

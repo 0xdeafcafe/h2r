@@ -9,15 +9,20 @@
 //! this follows the System Link browser's Create Game path
 //! (`host_lobby::retail::Machine`): create the squad, set the level's map
 //! and variant (the `--game-variant` record, else retail's Slayer), let the
-//! bots [`super::request`] seated join the pregame lobby, then start. The
-//! lobby is playerless: no local profile is offered, as on `h2 sim`'s
-//! host. Studio watches through the Game panel's Free and Editor cameras.
+//! bots [`super::request`] seated join the pregame lobby, then start.
+//!
+//! The lobby is seated (`host_lobby::retail::Machine::seated`): before
+//! Create, controller 0 signs in a profile ([`super::profile`]), so the
+//! session adds it as this machine's player beside the phantoms, and the
+//! round starts with one local player and the bots. Studio's Player camera
+//! and its input drive that player.
 
 use std::sync::{Arc, Mutex};
 
 use guest_layout::entry::{Cx, EntryError, GuestCall, Ret};
 use hooks::{BuildError, Builder, Feature, Manifest, SnapshotPolicy, points};
 
+use super::profile;
 use crate::coop_probe;
 use crate::host_lobby::{PlayerlessLobby, SimStart, SquadId};
 use crate::level_boot;
@@ -39,7 +44,7 @@ impl Default for State {
         State {
             step: Step::Create,
             in_tick: false,
-            lobby: Some(PlayerlessLobby::default()),
+            lobby: Some(PlayerlessLobby::seated()),
             owned_squad: None,
             waiting: None,
         }
@@ -94,6 +99,15 @@ fn seats() -> usize {
     bots::phantom::list().len().max(1)
 }
 
+/// The lobby's players at the start: controller 0's and one per bot.
+pub(super) fn players(seats: usize) -> usize {
+    seats + 1
+}
+
+/// Where controller 0's sign-in keeps its scratch in the feature's buffer
+/// (the variant record is at the start).
+const PROFILE_SCRATCH: u32 = 0x800;
+
 impl Feature for EditorHost {
     fn manifest(&self) -> Manifest {
         Manifest::new(FEATURE, "Studio's own game with bots: a loopback System Link host")
@@ -103,6 +117,7 @@ impl Feature for EditorHost {
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
         b.calls_guest_slice(crate::sim_glue::hosted::GUEST_CALLS);
         b.calls_guest_slice(crate::host_lobby::retail::GUEST_CALLS);
+        b.calls_guest_slice(profile::GUEST_CALLS);
         let buffer = b.guest_alloc(0x1000, runtime::guest::Permissions::RW)?;
         let live = self.state.clone();
         b.snapshot(SnapshotPolicy::forbid_while(move || {
@@ -111,7 +126,7 @@ impl Feature for EditorHost {
                 .then(|| "the editor game's System Link lobby is opening".into())
         }));
         let guard = self.state.clone();
-        crate::host_lobby::playerless_hooks(b, move || {
+        crate::host_lobby::seated_hooks(b, move || {
             guard.lock().unwrap_or_else(|e| e.into_inner()).owned_squad
         });
         let (stage, level) = (self.state.clone(), self.level.clone());
@@ -131,7 +146,7 @@ impl Feature for EditorHost {
                 }
                 let current = state.owned_squad.and_then(|id| id.is_current(&*g));
                 if facts.lost_after(step, current) {
-                    state.lobby = Some(PlayerlessLobby::default());
+                    state.lobby = Some(PlayerlessLobby::seated());
                     state.owned_squad = None;
                     state.update(Step::Create, Some("the hosted squad retired or was replaced".into()));
                     return Ok(hooks::TickFlow::Continue);
@@ -143,7 +158,8 @@ impl Feature for EditorHost {
                 let seats = seats();
                 if step == Step::Start {
                     let session = coop_probe::read_session(&*g);
-                    let why = start_gate(session.as_ref(), facts.session_type, map, seats, seats + 1);
+                    let why =
+                        start_gate(session.as_ref(), facts.session_type, map, players(seats), seats + 1);
                     if why.is_some() {
                         state.update(step, why);
                         return Ok(hooks::TickFlow::Continue);
@@ -183,7 +199,10 @@ impl Feature for EditorHost {
     }
 }
 
-async fn advance(
+/// One step of the host on a menu tick. At Create, controller 0 signs a
+/// profile in first, on a tick of its own; Create follows on the next.
+/// `seats` is the bots'.
+pub(super) async fn advance(
     cx: &Cx,
     level: &level_boot::Request,
     step: Step,
@@ -191,6 +210,14 @@ async fn advance(
     buffer: u32,
     lobby: &mut PlayerlessLobby,
 ) -> Result<(Step, Option<String>), EntryError> {
+    if step == Step::Create && !cx.read(|m| bots::guest::signed_in(m, profile::PORT))? {
+        let who = profile::sign_in(cx, buffer + PROFILE_SCRATCH).await?;
+        eprintln!(
+            "editor bots: controller 0 signed in as {:?} ({:?})",
+            who.name, who.source
+        );
+        return Ok((step, Some(format!("controller 0 signed in as {:?}; Create next", who.name))));
+    }
     match step {
         Step::Create | Step::SquadCreated | Step::SessionStarted => {
             let variant = level.variant.as_ref().map(level_boot::BootVariant::record_bytes);
@@ -202,7 +229,7 @@ async fn advance(
         }
         Step::Start => {
             let started = lobby
-                .start_sim(cx, seats)
+                .start_sim(cx, players(seats))
                 .await
                 .map_err(|e| EntryError::IsolatedCall(e.to_string()))?;
             Ok(match started {
@@ -215,8 +242,8 @@ async fn advance(
 }
 
 /// Installs Studio's own game with bots: `level` is hosted as a loopback
-/// System Link lobby ([`EditorHost`]) and `request`'s bots are seated in
-/// it as phantom peers. The level's variant script, if any, goes to the
+/// System Link lobby ([`EditorHost`]) with controller 0's profile in it,
+/// and `request`'s bots are seated in it as phantom peers. The level's variant script, if any, goes to the
 /// run's script store, as the level boot's does.
 pub fn install(
     features: &mut hooks::Registry,
@@ -235,9 +262,9 @@ pub fn install(
         features.add(&host).map_err(anyhow::Error::msg)?,
         "editor bots: the {FEATURE} feature is off"
     );
-    // The host plays no local player of its own: its lobby is playerless,
-    // as `h2 sim`'s is.
-    bots::phantom::global().set_playerless_host(true);
+    // The host plays: the phantoms take their configurations from its
+    // session, as a person's System Link lobby gives them.
+    bots::phantom::global().set_playerless_host(false);
     let seated = super::global()
         .add(request.count, request.difficulty, None)
         .map_err(|e| anyhow::anyhow!("editor bots: {e}"))?;

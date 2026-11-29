@@ -108,12 +108,17 @@ impl SquadId {
     }
 
     pub(super) fn playerless_host(self, m: &dyn GuestMemory) -> bool {
+        self.hosted_here(m) && profiles(m).is_ok()
+    }
+
+    /// The squad is still ours, live (state 5) and hosted by this machine,
+    /// with or without a local profile.
+    pub(super) fn hosted_here(self, m: &dyn GuestMemory) -> bool {
         self.is_current(m) == Some(true)
             && m.u32(self.addr + STATE) == Ok(session::STATE_LIVE)
             && m.u32(self.addr + LOCAL_PEER).is_ok_and(|local| {
                 local < session::MAX && m.u32(self.addr + HOST_PEER) == Ok(local)
             })
-            && profiles(m).is_ok()
     }
 }
 
@@ -131,6 +136,8 @@ struct Owned {
 #[derive(Default)]
 pub struct Machine {
     owned: Option<Owned>,
+    /// Controller 0's profile plays in the lobby ([`Machine::seated`]).
+    seated: bool,
 }
 
 /// A null squad and an allocated squad in state zero both occur in the menu.
@@ -236,7 +243,9 @@ impl Squad {
         })
     }
 
-    fn roster(&self, m: &dyn GuestMemory) -> Result<Vec<Player>, RpcError> {
+    /// The session's players. A player on this machine's own peer is
+    /// refused unless `local` (a seated lobby, [`Machine::seated`]).
+    fn roster(&self, m: &dyn GuestMemory, local: bool) -> Result<Vec<Player>, RpcError> {
         let n = m.u32(self.addr + PLAYER_COUNT).map_err(read_fault)?;
         let mask = m.u32(self.addr + PLAYER_MASK).map_err(read_fault)?;
         if n != mask.count_ones() || mask > u16::MAX as u32 {
@@ -246,7 +255,7 @@ impl Squad {
         for slot in (0..session::MAX).filter(|i| mask & (1 << i) != 0) {
             let p = self.addr + PLAYERS + slot * PLAYER_SIZE;
             let peer = m.u32(p + P_PEER).map_err(read_fault)?;
-            if peer >= self.peer_count || peer == self.local {
+            if peer >= self.peer_count || (peer == self.local && !local) {
                 return Err(unavailable(format!(
                     "player {slot} belongs to invalid or local peer {peer}"
                 )));
@@ -303,7 +312,8 @@ pub struct Eligibility {
     pub want_protocol: u32,
     pub max: u32,
     pub want_max: u32,
-    /// Session players, every one remote.
+    /// Session players: every one remote, or in a seated lobby
+    /// ([`Machine::seated`]) controller 0's too.
     pub players: usize,
     /// Each peer's map status, this machine's first when it is peer 0.
     pub peer_maps: Vec<u32>,
@@ -433,6 +443,23 @@ fn phase(
 }
 
 impl Machine {
+    /// A lobby whose host plays in it: controller 0's signed-in profile is
+    /// a session player on this machine's peer, beside the phantoms
+    /// (Studio's game with bots, `crate::editor_bots::host`). The
+    /// playerless lobby ([`Machine::default`]) refuses both.
+    pub(crate) fn seated() -> Machine {
+        Machine {
+            owned: None,
+            seated: true,
+        }
+    }
+
+    /// The local profile check: none may be signed in unless the lobby is
+    /// seated.
+    fn local_profiles(seated: bool, m: &dyn GuestMemory) -> Result<(), RpcError> {
+        if seated { Ok(()) } else { profiles(m) }
+    }
+
     pub(crate) fn owned_squad(&self) -> Option<SquadId> {
         self.owned.as_ref().filter(|o| !o.closing).map(|o| SquadId {
             addr: o.addr,
@@ -507,9 +534,9 @@ impl Machine {
         {
             return Ok(empty(Phase::Loading, "the squad is not in host state 5 yet"));
         }
-        profiles(m)?;
+        Self::local_profiles(self.seated, m)?;
         let s = Squad::read(m, owner)?;
-        let players = s.roster(m)?;
+        let players = s.roster(m, self.seated)?;
         let world = coop_probe::read_sim(&ReadGm(m)).map(|sim| sim.mode);
         let ended = if mode == Some(level_boot::MODE_MULTIPLAYER) {
             let game = m.u32(points::GAME_GLOBALS.base).map_err(read_fault)?;
@@ -688,6 +715,7 @@ impl Machine {
                 ));
             }
         } else {
+            let seated = self.seated;
             let waiting = cx.read(|m| {
                 if level_boot::active_mode(&ReadGm(m)) != Some(level_boot::MODE_MAINMENU) {
                     return Ok(Some("waiting for the main menu"));
@@ -698,7 +726,7 @@ impl Machine {
                 if m.u8(lobby::NETWORKING).map_err(read_fault)? == 0 {
                     return Ok(Some("waiting for networking"));
                 }
-                profiles(m)?;
+                Self::local_profiles(seated, m)?;
                 let Some(addr) = squad(m)? else {
                     return Ok(Some("waiting for the squad allocation"));
                 };
@@ -787,9 +815,10 @@ impl Machine {
                 Err(unavailable("squad is outside the pregame lobby"))
             };
         }
+        let seated = self.seated;
         let joined = cx.read(|m| {
-            profiles(m)?;
-            s.roster(m)
+            Self::local_profiles(seated, m)?;
+            s.roster(m, seated)
         })?;
         if joined.len() > usize::from(config.max_players) {
             return Err(unavailable("joined players exceed the requested limit"));

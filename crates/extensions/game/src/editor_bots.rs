@@ -21,7 +21,8 @@
 //!   a game another console hosts are refused, with why.
 //! - [`host`] is the editor-mode game with bots: a System Link lobby on
 //!   loopback XNet, as `h2 sim`'s host opens one, in place of the level
-//!   boot's local game.
+//!   boot's local game, with controller 0's profile ([`profile`]) seated
+//!   beside the bots.
 
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, OnceLock};
@@ -35,6 +36,7 @@ use bots::phantom::{Identity, MAX_PHANTOMS, PhantomHandle, Phantoms};
 use guest_layout::memory::GuestMemory;
 
 pub mod host;
+pub mod profile;
 #[cfg(test)]
 mod tests;
 

@@ -128,7 +128,8 @@ must host a session they can join:
 ```mermaid
 flowchart LR
   F["--editor --bots N"] --> R["loopback XNet port block"]
-  R --> M["main menu"] --> C["System Link Create: squad, map, variant"]
+  R --> M["main menu"] --> P["controller 0 signs in a profile"]
+  P --> C["System Link Create: squad, map, variant"]
   C --> J["N phantoms join the pregame lobby"] --> S["start"] --> G["the level, hosted"]
 ```
 
@@ -136,9 +137,9 @@ flowchart LR
 |---|---|
 | Flags | `--bots` needs `--editor` and a multiplayer `--level`; `--bot-difficulty` needs `--bots` (`play_cmd/editor.rs`, `bots`, `bots_level`) |
 | Network | the loopback port block `h2 sim`'s host reserves (`sim_glue::hosted::Network`): no other machine can see or join the lobby |
-| Lobby | `editor_bots::host::EditorHost` follows the System Link browser's Create Game path (`host_lobby::retail::Machine`): the level's map, its `--game-variant` record or retail's Slayer, room for 16 |
+| Lobby | `editor_bots::host::EditorHost` follows the System Link browser's Create Game path (`host_lobby::retail::Machine::seated`): the level's map, its `--game-variant` record or retail's Slayer, room for 16 |
 | Bots | `editor_bots::Seater`: names from the host's roster draw, personality from the name's hash, skill from the difficulty; host-made xuids apart from the Clankers page's |
-| Player | none: the lobby is playerless, as a sim's is, so watch with the Free or Editor camera |
+| Player | controller 0, signed in before Create (`editor_bots::profile`) with the profile UI's own calls: its last profile, else the first saved profile in the data dir, else a new saved profile named "Studio". The session seats it beside the bots, the round starts with one local player and N phantoms, and the Player camera and Studio's input drive it |
 | Later | `bots.add` and `bots.remove` change a running game's bots ([agent-api-sim.md](../runtime/agent-api-sim.md#seating-bots)) |
 
 The Game panel's **Bots** section picks the count (None, 1 to 15) and the
