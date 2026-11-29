@@ -358,9 +358,13 @@ pub struct Added {
     pub map: Vec<u8>,
     /// Each tag added: its name and its screen id.
     pub injected: Vec<(String, i16)>,
-    /// Each screen left out, and why (no template in the map's interface,
-    /// a skin the map lacks).
+    /// Each screen whose template is in the map but could not be used, and
+    /// why (a skin the map lacks, a template that does not decode).
     pub skipped: Vec<(String, String)>,
+    /// Each screen whose templates this map's interface does not hold: it
+    /// belongs to another map (mainmenu holds the menu screens, shared and
+    /// single_player_shared a few).
+    pub absent: Vec<String>,
 }
 
 /// `original` (a map) with a `wgit` for each entry of `plan` its interface
@@ -375,6 +379,7 @@ pub fn add_screens(original: &[u8], plan: &[Entry]) -> Result<Added> {
         map,
         injected: injection.injected,
         skipped: injection.skipped,
+        absent: injection.absent,
     })
 }
 
@@ -382,6 +387,8 @@ pub fn add_screens(original: &[u8], plan: &[Entry]) -> Result<Added> {
 pub struct Injection {
     pub injected: Vec<(String, i16)>,
     pub skipped: Vec<(String, String)>,
+    /// Screens with none of their templates in this map ([`Added::absent`]).
+    pub absent: Vec<String>,
     pub changed: Vec<TagId>,
     /// Templates whose old bytes a later relocation must keep.
     pub templates: BTreeSet<TagId>,
@@ -408,15 +415,14 @@ pub fn add_screens_to(set: &mut TagSet, facts: &Facts, plan: &[Entry]) -> Result
     let mut made: BTreeMap<(usize, TagId), TagId> = BTreeMap::new();
     let mut injected: BTreeMap<String, i16> = BTreeMap::new();
     let mut skipped: BTreeMap<String, String> = BTreeMap::new();
+    let mut absent: BTreeSet<String> = BTreeSet::new();
     let mut listed: Vec<(TagId, usize, Vec<TagId>)> = Vec::new();
     for w in &facts.wgtz {
         let mut refs = Vec::new();
         for (i, e) in plan.iter().enumerate() {
             let Some(template_tag) = e.templates().iter().find_map(|id| w.by_id.get(id).copied())
             else {
-                skipped
-                    .entry(e.name.clone())
-                    .or_insert_with(|| format!("no screen {:?} in the map's interface", e.templates()));
+                absent.insert(e.name.clone());
                 continue;
             };
             if let Some(&id) = made.get(&(i, template_tag)) {
@@ -447,6 +453,7 @@ pub fn add_screens_to(set: &mut TagSet, facts: &Facts, plan: &[Entry]) -> Result
             made.insert((i, template_tag), id);
             injected.insert(name, e.id);
             skipped.remove(&e.name);
+            absent.remove(&e.name);
             refs.push(id);
         }
         listed.push((w.tag, w.screens.len() / 8, refs));
@@ -457,6 +464,7 @@ pub fn add_screens_to(set: &mut TagSet, facts: &Facts, plan: &[Entry]) -> Result
             skipped
                 .iter()
                 .map(|(n, w)| format!("{n}: {w}"))
+                .chain(absent.iter().map(|n| format!("{n}: none of its templates is in the map's interface")))
                 .collect::<Vec<_>>()
                 .join("; ")
         );
@@ -491,7 +499,8 @@ pub fn add_screens_to(set: &mut TagSet, facts: &Facts, plan: &[Entry]) -> Result
     }
     Ok(Injection {
         injected: injected.into_iter().collect(),
-        skipped: skipped.into_iter().collect(),
+        skipped: skipped.into_iter().filter(|(n, _)| !absent.contains(n)).collect(),
+        absent: absent.into_iter().collect(),
         changed: facts.wgtz.iter().map(|w| w.tag).collect(),
         templates: made.keys().map(|(_, template)| *template).collect(),
     })
