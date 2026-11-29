@@ -707,13 +707,7 @@ pub fn draw(
         } else {
             e.marker.colour(palette)
         };
-        let alpha = if held {
-            game_markers::look::HELD_ALPHA
-        } else if e.other_game && !pin {
-            OTHER_GAME
-        } else {
-            1.0
-        };
+        let alpha = marker_alpha(e, held, pin);
         let shape = drawn(e, colour, eye);
         let (full, dim) = (shape.full.faded(alpha), shape.dim.faded(alpha));
         let top = full
@@ -787,15 +781,35 @@ fn visible<'a>(
     (seen, hidden)
 }
 
+fn marker_alpha(e: &Entry, held: bool, pin: bool) -> f32 {
+    if held {
+        game_markers::look::HELD_ALPHA
+    } else if e.other_game && !pin {
+        OTHER_GAME
+    } else {
+        1.0
+    }
+}
+
+#[cfg(any(feature = "gpu", test))]
+/// Opacity left at `depth` world units from the eye: as the window's
+/// per-line fade (1 up to the start, 0 from the end, linear between).
+fn fade_factor(fade: Option<(f32, f32)>, depth: f32) -> f32 {
+    match fade {
+        Some((start, end)) if end > start => (1.0 - (depth - start) / (end - start)).clamp(0.0, 1.0),
+        _ => 1.0,
+    }
+}
+
 /// Poses for the object stage's layer-21 records, drawn only while the monitor
 /// shows real spawn entries. Problem markers use their orange overlay alone.
 #[cfg(feature = "gpu")]
-pub(crate) fn spawn_holograms(eye: [f32; 3]) -> Vec<Place> {
+pub(crate) fn spawn_holograms(eye: [f32; 3]) -> Vec<(Place, f32)> {
     published().map_or_else(Vec::new, |p| spawn_places(&p, eye, BUDGET))
 }
 
 #[cfg(any(feature = "gpu", test))]
-fn spawn_places(p: &Published, eye: [f32; 3], budget: usize) -> Vec<Place> {
+fn spawn_places(p: &Published, eye: [f32; 3], budget: usize) -> Vec<(Place, f32)> {
     let is_spawn = |e: &Entry| {
         e.form == Form::Edit && matches!(e.marker.kind, Kind::Spawn(_)) && e.tone == Tone::Normal
     };
@@ -805,7 +819,10 @@ fn spawn_places(p: &Published, eye: [f32; 3], budget: usize) -> Vec<Place> {
     let (seen, _) = visible(&p.entries, [&p.aimed, &p.held], Some(eye), budget);
     seen.into_iter()
         .filter(|(_, _, e)| is_spawn(e))
-        .map(|(_, _, e)| e.place)
+        .map(|(pin, d, e)| {
+            let held = e.id.zip(p.held).is_some_and(|(id, held)| id.identity() == held.identity());
+            (e.place, marker_alpha(e, held, pin) * fade_factor((!pin).then_some(FADE), d))
+        })
         .collect()
 }
 
@@ -966,15 +983,6 @@ mod gpu {
 
     /// Draws the markers while a Forge session has any.
     pub struct Source;
-
-    /// Opacity left at `depth` world units from the eye: as the window's
-    /// per-line fade (1 up to the start, 0 from the end, linear between).
-    fn fade_factor(fade: Option<(f32, f32)>, depth: f32) -> f32 {
-        match fade {
-            Some((start, end)) if end > start => (1.0 - (depth - start) / (end - start)).clamp(0.0, 1.0),
-            _ => 1.0,
-        }
-    }
 
     /// The groups' faces and lines as the native renderer's batch
     /// (docs/game/gametype-markers.md, "The game"): each vertex's alpha is

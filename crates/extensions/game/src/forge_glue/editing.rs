@@ -578,6 +578,41 @@ impl Editor {
         }
     }
 
+    /// The palette object in the monitor's hand, from its first proposed
+    /// frame until the drop or cancellation. Markers and block-out drafts
+    /// publish their geometry through their respective world sources.
+    #[cfg(any(feature = "gpu", test))]
+    pub(super) fn placement_ghost(
+        &self,
+        memory: &dyn guest_layout::GuestMemory,
+    ) -> Option<super::PlacementGhost> {
+        if !self.tool.monitor || self.tool.draft.is_some() || self.tool.placing_piece.is_some() {
+            return None;
+        }
+        let frame = self.tool.ghost?;
+        let (definition, handle) = if let Some(index) = self.tool.placing {
+            (*self.tags.get(index)?, None)
+        } else {
+            match self.tool.held_thing?.identity() {
+                Endpoint::Added(id) => {
+                    let object = self.session.objects().iter().find(|o| o.id == id)?;
+                    let definition = resolve(&self.session, &self.tags, &object.item.tag).ok()?;
+                    (definition, Some(object.handle))
+                }
+                Endpoint::Base { block, index, .. } => {
+                    let handle = agent::forge::base::live_object(memory, block, index).ok()??.key;
+                    let body = sim_state::object(memory, sim_state::ObjectId(handle)).ok()??;
+                    (body.definition().ok()?.get()?, Some(handle))
+                }
+            }
+        };
+        Some(super::PlacementGhost {
+            definition,
+            handle,
+            place: super::gizmo::object_place(frame),
+        })
+    }
+
     /// What the Forge readout shows this tick (docs/game/
     /// forge-map-variants-ui.md, "The readout"): the thing aimed at or held,
     /// and the things with no body for the near marks. Nothing with the

@@ -287,9 +287,10 @@ fn holograms_share_the_marker_budget_and_follow_the_held_spawn() {
     let entries = entries(&facts(&things));
     let mut p = Published { entries: Arc::new(entries), ..Default::default() };
     assert!(spawn_places(&p, [0.; 3], 1).is_empty(), "nearer flag gets the slot");
-    assert_eq!(spawn_places(&p, [0.; 3], 3), [p.entries[1].place]);
+    assert_eq!(spawn_places(&p, [0.; 3], 3), [(p.entries[1].place, 1.0)]);
+    assert_eq!(spawn_places(&p, [-47., 0., 0.], 3), [(p.entries[1].place, 0.5)]);
     p.held = Some(things[2].id);
-    assert_eq!(spawn_places(&p, [0.; 3], 1), [p.entries[2].place]);
+    assert_eq!(spawn_places(&p, [0.; 3], 1), [(p.entries[2].place, game_markers::look::HELD_ALPHA)]);
     let rows = Arc::make_mut(&mut p.entries);
     rows[1].form = Form::Play;
     rows[2].tone = Tone::Problem;

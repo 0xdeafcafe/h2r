@@ -145,6 +145,7 @@ impl LayerBlendColor {
     pub(crate) fn resolve(
         &self, imp: &ResolvedImplementation, entry: &EntryStates, view: &frame_scene::LayerInputs,
         lighting: Option<&frame_scene::Lighting>, shader: crate::object_lighting::ShaderValues,
+        state: crate::object_program_gpu::LayerState,
     ) -> Result<RenderStateValue, String> {
         let held = entry.get(R::BlendColor).ok_or("BLENDCOLOR does not read")?;
         let mut value = self.base.unwrap_or(held);
@@ -157,7 +158,7 @@ impl LayerBlendColor {
         }
         // The prefix skips the guest state change too. The regular skip
         // check verifies that each restore already holds on the device.
-        if value != held && !imp.restore_states.iter().any(|s| s.state == BLEND_COLOR_SLOT && s.value == held) {
+        if matches!(state, crate::object_program_gpu::LayerState::GuestPrefix) && value != held && !imp.restore_states.iter().any(|s| s.state == BLEND_COLOR_SLOT && s.value == held) {
             return Err("BLENDCOLOR would leave the device changed".into());
         }
         Ok(RenderStateValue { state: BLEND_COLOR_SLOT, value })
@@ -427,8 +428,8 @@ mod tests {
         let view = frame_scene::LayerInputs::default();
         let lighting = frame_scene::Lighting { words: [0; 30], root: Some(0.25f32.to_bits()) };
         let shader = crate::object_lighting::ShaderValues { scalar_21: 0.5f32.to_bits(), ..Default::default() };
-        assert_eq!(writes.resolve(&imp, &entry, &view, Some(&lighting), shader).unwrap().value, 0x4003_4567);
-        assert!(writes.resolve(&imp, &entry, &view, None, shader).unwrap_err().contains("Scalar(37)"));
+        assert_eq!(writes.resolve(&imp, &entry, &view, Some(&lighting), shader, crate::object_program_gpu::LayerState::GuestPrefix).unwrap().value, 0x4003_4567);
+        assert!(writes.resolve(&imp, &entry, &view, None, shader, crate::object_program_gpu::LayerState::GuestPrefix).unwrap_err().contains("Scalar(37)"));
         imp.engine_render_states.push(ExternalBinding { bytes: [0, 1, 0, 1] });
         assert!(LayerBlendColor::take(&mut imp).unwrap_err().contains("unevaluated"));
     }

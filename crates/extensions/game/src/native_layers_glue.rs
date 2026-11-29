@@ -121,6 +121,22 @@ struct LayerViewPass {
     engines: Vec<(u8, usize)>,
 }
 
+/// Submit model-only geometry through the sorted handler, including its view
+/// and downsampled scene copies.
+pub(crate) fn push_holograms(view: u8, models: Arc<dyn LayerModels>, draws: Vec<(u32, PlannedDraw)>,
+    texaccum: Option<native_render::world_layers::Texaccum>) {
+    frame_builder().push(FrameOp::Stage {
+        slot: SlotAt { slot: Slot::Transparents, view },
+        stage: Box::new(LayerViewPass {
+            ready: None, objects: Some(models), texaccum,
+            layer: native_render::object_program_gpu::HOLOGRAM_LAYER, runs: vec![LayerRun::Objects(draws)],
+            samples: LayerSamples::new(), fogs: HashMap::new(), stencil: Default::default(),
+            copy_at: None, camera: None, token: 0,
+            targets: texaccum.map(|_| TargetRef::Game(1)).into_iter().collect(), engines: Vec::new(),
+        }),
+    });
+}
+
 impl LayerViewPass {
     /// Whether the structure runs are culled on the GPU
     /// ([`LayerViewPass::encoded`]), whatever else the layer copies.

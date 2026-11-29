@@ -105,12 +105,22 @@ pub fn item_refusal(
 
 use crate::native_scene_lists::{LodDetail, ViewLodScale};
 
+/// A model projection planned before the opaque draw, recorded after transparents.
+pub struct MarkerDraw {
+    pub replaced: Option<u32>,
+    pub submit: Box<dyn FnOnce(&mut frame_scene::SceneBuilder)>,
+}
+
 /// What draws the objects: boot's glue over the GPU models and the device.
 pub trait Host: Send + Sync {
     /// Add the visible handles and their mounted geometry to the open scene,
     /// then enqueue the view's object stage.
     fn frame_objects(&self, _mem: &dyn GuestMemory, _handles: &[u32], _lod: LodDetail, _scene: &mut frame_scene::SceneBuilder) {
         panic!("one_frame: visible objects have no frame producer");
+    }
+
+    fn prepare_markers(&self, _mem: &dyn GuestMemory, _scene: &frame_scene::SceneBuilder) -> Option<MarkerDraw> {
+        None
     }
 
     fn frame_sky(&self, _mem: &dyn GuestMemory, _model: u32, _inputs: frame_scene::LayerInputs, _scene: &mut frame_scene::SceneBuilder) {
@@ -199,13 +209,26 @@ pub(crate) fn frame_sky(mem: &mut dyn GuestMemory) -> Result<(), guest_layout::m
     Ok(())
 }
 
-pub(crate) fn frame_objects(mem: &dyn GuestMemory, handles: &[u32]) {
-    if handles.is_empty() {
-        return;
-    }
-    let host = host().expect("one_frame: visible objects have no model host");
-    let lod = VIEW_LOD.lock().unwrap_or_else(|e| e.into_inner()).map_or(LodDetail::Retail, |setting| setting.display(mem));
-    crate::scene_step::with_builder(|scene| host.frame_objects(mem, handles, lod, scene));
+pub(crate) fn frame_objects(mem: &dyn GuestMemory, handles: &[u32]) -> Option<MarkerDraw> {
+    let Some(host) = host() else {
+        assert!(handles.is_empty(), "one_frame: visible objects have no model host");
+        return None;
+    };
+    crate::scene_step::with_builder(|scene| {
+        let markers = host.prepare_markers(mem, scene);
+        let kept;
+        let handles = if let Some(held) = markers.as_ref().and_then(|m| m.replaced) {
+            kept = handles.iter().copied().filter(|h| *h != held).collect::<Vec<_>>();
+            kept.as_slice()
+        } else {
+            handles
+        };
+        if !handles.is_empty() {
+            let lod = VIEW_LOD.lock().unwrap_or_else(|e| e.into_inner()).map_or(LodDetail::Retail, |setting| setting.display(mem));
+            host.frame_objects(mem, handles, lod, scene);
+        }
+        markers
+    })
 }
 
 /// The cause of the objects a walk keeps when the scene step refuses
