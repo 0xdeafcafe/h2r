@@ -1,5 +1,5 @@
-// The web editor at /editor (docs/editor/web-editor.md): open your own disc
-// image or game folder, pick a map, browse its tags as a tree, edit a tag's
+// The lite editor at /editor/lite/ (docs/editor/web-editor.md, "The lite
+// editor"): open your own disc image or game folder, pick a map, browse its tags as a tree, edit a tag's
 // fields, and save a patched copy. Every read and write is Studio's agent
 // API on the Rust document in the worker (crates/apps/h2-web/src/api.rs).
 

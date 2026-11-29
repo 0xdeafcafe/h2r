@@ -1,7 +1,8 @@
 name: Pages
 
-# Builds h2r in the browser (play/, crates/apps/h2-web) and deploys it to
-# GitHub Pages at h2r.forbes.red (docs/runtime/web-play.md). The site holds
+# Builds h2r in the browser (play/, crates/apps/h2-web, and Studio at /editor/
+# from crates/apps/studio-web) and deploys it to GitHub Pages at
+# h2r.forbes.red (docs/runtime/web-play.md, docs/editor/web-editor.md). The site holds
 # our code only: the page reads the visitor's own disc in their browser.
 
 on:
@@ -25,6 +26,10 @@ on:
       - crates/formats/tags/**
       - crates/formats/content/**
       - crates/formats/host-dirs/**
+      # Studio in the browser at /editor/ (docs/editor/web-editor.md).
+      - crates/apps/studio/**
+      - crates/apps/studio-web/**
+      - scripts/studio-web.sh
       - web/src/styles/theme.css
       - web/src/assets/fonts/**
       - .github/workflows/pages.yml
@@ -75,6 +80,21 @@ jobs:
       - name: Build the Rust module
         working-directory: play
         run: bun run wasm
+      # Studio in the browser (docs/editor/web-editor.md, "Building it"):
+      # the studio-web module, its wasm-bindgen glue and the Dear ImGui
+      # provider into play/public/studio/, which /editor/ loads. Not yet
+      # seen passing, so continue-on-error: it reports but doesn't hold the
+      # deploy until it has passed once; then drop continue-on-error. When it
+      # fails, /editor/ says Studio could not start and links /editor/lite/.
+      - name: Build Studio for the browser
+        continue-on-error: true
+        run: |
+          cargo install wasm-bindgen-cli --version 0.2.130 --locked
+          git clone --depth 1 https://github.com/emscripten-core/emsdk "$RUNNER_TEMP/emsdk"
+          "$RUNNER_TEMP/emsdk/emsdk" install 7.0.1
+          "$RUNNER_TEMP/emsdk/emsdk" activate 7.0.1
+          source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
+          scripts/studio-web.sh
       - name: Build the site
         working-directory: play
         run: bun run build
