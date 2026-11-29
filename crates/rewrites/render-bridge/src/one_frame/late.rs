@@ -23,6 +23,9 @@ pub(super) fn draw(
     if mem.u16(0x0048_5602)? != 2 && mem.u8(0x0048_575c)? != 0 {
         crate::native_objects::frame_sky(mem)?;
     }
+    // The planar fog's screen quad (`0x00025d50`), between the sky and
+    // layer 16 (`0x0002c0d1`): the atmosphere's haze over the world.
+    crate::native_fog_quad::draw_view(mem, fp.mxcsr, fp.x87_control);
     if !clusters.is_empty() || !placements.is_empty() {
         if native_render::fog::layer_draws(&Mem(mem)).expect("one_frame: fog gate") {
             crate::native_fog::draw_view(mem, key, &clusters, placements);

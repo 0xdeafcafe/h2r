@@ -18,6 +18,7 @@ pub mod native_first_person;
 pub mod native_fog;
 #[cfg(feature = "native-render")]
 pub mod native_fog_fans;
+pub mod native_fog_quad;
 #[cfg(feature = "native-render")]
 #[cfg(feature = "native-render")]
 #[cfg(feature = "native-render")]
