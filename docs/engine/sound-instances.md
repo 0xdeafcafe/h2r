@@ -405,7 +405,7 @@ Codec streams need the executable's tables. Boot already loads them for the XWMA
 ```text
 service (0x125b40, once a frame)
   outbox, in the table's order ──> host.event   starts, stops, ends
-  Scene { tick, ear, sources } ──> host.frame   late clips, place, fade, pump streams, sweep
+  Scene { tick, ear, sources, gains } ──> host.frame   late clips, place, fade, pump streams, sweep
 ```
 
 The table's order in a tick is the guest frame's: the tick's calls (starts, stops), then `0x21b0e0` (a loop's next segment), then `0x1290d0` (the ends, in slot order); in the frame the sources (`0x128020`) come before the channels and streams (`0x1282d0`, `0x21ee80`).
@@ -415,7 +415,8 @@ The table's order in a tick is the guest frame's: the tick's calls (starts, stop
 | Concern | The feed | Source of truth |
 |---|---|---|
 | Clip | `Clips::get(clip_key(tag, range, permutation))` | the event's selection |
-| Volume | `level + gain` in millibels | the event |
+| Volume | The frame reads the current class mix and cinematic master, adds the source offset, gain draw and signed permutation gain, then converts the result to DirectSound millibels | `levels::mix_frame`, `levels::channel_gain`, `mixer_feed::millibels` |
+| Flat mix bins | The panner applies the class routing flags, direct trim, stereo trim and room send in separate millibel pairs | `levels::channel_mix`, `mixer_feed::flat_bins`, retail `0x21fa80` and `0x2aefe0` |
 | Pitch | the clip's rate times `2^(pitch / 1200)` | the pitch draw, in cents |
 | Position | `feed::heard(source, ear)`: listener-relative right, up, front, turned into the axes of the mixer's listener (the guest faces it +x, so ahead is not +z) as a head-relative `Source3d`. The voice does not carry it: as in Halo 2 it sends, mono-summed, to a 3D submix of its own (`mixer_feed::route_bus`, crosstalk bins `{6, 8, 7, 9}`) that holds the position, so the binaural filter and the spatial output's object slots ([spatial-output.md](../audio/spatial-output.md)) see it; the submix goes with the voice or when the sound stops being positioned | the table's sources (`Sounds::sources`: a track sound at its loop's source), the first active listener (`scene::ear`: sound globals `+0x88`, forward `+0xc`, left `+0x18`, up `+0x24`, position `+0x30`) |
 | Distance | `Source3d` minimum and maximum; silent past the maximum | `distances(tag, source)`: source words 13 and 14 with word 0 bits 2 and 3 (`0x124fc0`, `0x125010`), else the class row's `+0x18`, `+0x1c` with tag flags `0x400`, `0x800`, else playback `+0`, `+4` |
@@ -424,6 +425,8 @@ The table's order in a tick is the guest frame's: the tick's calls (starts, stop
 | Late clip | `Pending` at the start plays from the elapsed offset when ready; once pending past 250 ms (`LATE_LIMIT_MS`) it plays from its stream, cut to the offset, so a long line is never lost to its decode; a clip that has ended by the time it is ready is dropped and counted | Design |
 | Loop track | an `audio::Stream`, fed chunk by chunk (`Clips::stream`) 500 ms ahead (`STREAM_AHEAD_MS`) | the event's `track` |
 | Seam | a segment that `follows` its predecessor queues on the predecessor's stream; queued audio past 66 ms (`SEAM_LEAD_MS`) is cut from the new segment's start and counted | the table's end tick, rounded to a tick |
+
+The frame's clock (`0x1269f0`) advances the cinematic master and duck timers. Class volume commands write the class targets, and the frame advances their transitions (`0x221900`). `0x128ca0` recomputes `0x1251e0` with those current inputs and adds the permutation's signed gain byte (`ugh!` permutation row `+4`). DirectSound conversion clamps to −64 to 0 dB and truncates to millibels.
 
 Space 0 sounds (word 0 bits 24 to 27) and unknown spaces are not positioned and play flat (2D). A world sound with no listener is silent (`feed::Heard::Silent`): retail's listener pick (`0x127d00`) answers -1 for it, so it is never heard at the head. A one-shot that played out is left to finish and swept; any other end removes its voice at once. A stream goes with its last member, or drains first when that member played out. The table's create and drop (`Table::reset`) clear the host.
 

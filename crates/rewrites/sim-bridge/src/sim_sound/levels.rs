@@ -9,6 +9,8 @@ use std::cell::Cell;
 
 use guest_layout::memory::{GuestMemory, MemFault};
 use guest_layout::points::{GLOBALS_TAG, SOUND_GLOBALS, TAG_ENTRIES};
+use sim_sound::feed::{ChannelMix, FlatMix};
+use sim_sound::impulse::Selection;
 use sim_sound::instances::{Levels, SourceParams, TagIndex};
 use sim_sound::levels::{Constants, Duck, Ducking, Inputs, level};
 
@@ -110,6 +112,171 @@ impl GuestLevels<'_> {
     }
 }
 
+/// `0x1293f0`: the common gain reads the cinematic master in linear units.
+const MASTER_GAIN: u32 = 0x1e4;
+
+/// `0x2197f0`: convert a linear gain to Halo's bounded decibels.
+pub fn gain_db(gain: f32) -> f32 {
+    let mut fpu = x87::abi::X87Abi::default();
+    x87::abi::ldcw(&mut fpu, sim_sound::instances::FPU_CONTROL);
+    let mut mxcsr = 0x1f80;
+    f32::from_bits(sim_sound::levels::to_decibels(
+        &mut fpu,
+        &mut mxcsr,
+        &Constants::RETAIL,
+        gain.to_bits(),
+    ))
+}
+
+impl GuestLevels<'_> {
+    /// Signed permutation gain (`0x128eb3` and `0x21c6b9`).
+    fn permutation_gain(&self, tag: TagIndex, selection: Selection) -> Result<f32, MemFault> {
+        let def = self.definition(tag.0)?;
+        let gestalt = self.m.u32(GESTALT)?;
+        let first_range = self.m.u16(def.wrapping_add(8))? as i16;
+        let range = i32::from(first_range) + i32::from(selection.range);
+        let ranges = self.m.u32(gestalt.wrapping_add(0x24))?;
+        let range = ranges.wrapping_add((range as u32).wrapping_mul(12));
+        let first_perm = self.m.u16(range.wrapping_add(8))? as i16;
+        let perm = i32::from(first_perm) + i32::from(selection.permutation);
+        let perms = self.m.u32(gestalt.wrapping_add(0x2c))?;
+        let gain = self.m.u8(perms.wrapping_add((perm as u32) << 4).wrapping_add(4))?;
+        Ok(f32::from(gain as i8))
+    }
+
+    /// Channel gain before the final DirectSound clamp (`0x128ca0`).
+    pub(super) fn channel_gain(
+        &self,
+        master_db: f32,
+        tag: TagIndex,
+        selection: Selection,
+        source: &SourceParams,
+        drawn_gain: f32,
+    ) -> Result<f32, MemFault> {
+        let mut inputs = self.inputs(tag, source)?;
+        inputs.offset = (source.level_offset() + (drawn_gain + master_db)).to_bits();
+        Ok(f32::from_bits(level(&Constants::RETAIL, &inputs)) + self.permutation_gain(tag, selection)?)
+    }
+
+    /// `0x12a1b0`, `0x21fa80` and the panner configured by `0x21e8ee`.
+    pub(super) fn channel_mix(
+        &self,
+        master_db: f32,
+        tag: TagIndex,
+        selection: Selection,
+        source: &SourceParams,
+        drawn_gain: f32,
+    ) -> Result<ChannelMix, MemFault> {
+        let db = self.channel_gain(master_db, tag, selection, source, drawn_gain)?;
+        let def = self.definition(tag.0)?;
+        let class = self.class_row(i32::from(self.m.u8(def + 2)? as i8))?;
+        let flags = self.m.u16(class + 0xa)?;
+        let driver = self.m.u32(0x0051_ebe4)?;
+        let panner = self.m.u32(driver + 0x2ab4)?;
+        let sides = self.m.u32(panner + 0x44)?;
+        let mut panner_gains = [0.0; 12];
+        for (i, gain) in panner_gains.iter_mut().enumerate() {
+            *gain = self.m.f32(panner + 4 + 4 * i as u32)?;
+        }
+        let flat = FlatMix {
+            speakers: flags & (1 << 1) != 0,
+            front_pair: flags & (1 << 3) != 0,
+            surround: self.m.u8(driver + 1)? != 0,
+            untrimmed_stereo: flags & (1 << 9) != 0,
+            common_db: if source.0[0] & (1 << 11) != 0 { self.m.f32(class + 0x14)? } else { 0.0 },
+            room_db: self.m.f32(class + 0x10)?,
+            panner_gains,
+            side_bins: [self.m.u32(sides)?, self.m.u32(sides + 4)?, self.m.u32(sides + 8)?],
+        };
+        Ok(ChannelMix { db, flat })
+    }
+}
+
+/// `0x1269f0` updates the clock and cinematic master. `0x221900` then
+/// advances class volume transitions by that frame's elapsed seconds.
+pub(super) fn mix_frame(m: &mut dyn GuestMemory) -> Result<Option<f32>, MemFault> {
+    let g = m.u32(SOUND_GLOBALS.base)?;
+    if g == 0 || m.u8(g + 0x78)? == 0 || m.u8(g + 0x79)? == 0 || m.u8(g + 0x7a)? == 0 {
+        return Ok(None);
+    }
+    if m.u8(g + 0x7b)? == 0 {
+        let now = super::clock::system_time(m)?;
+        let elapsed_ms = now.wrapping_sub(m.u32(g + 0x80)?) as i32;
+        let seconds = elapsed_ms as f32 * 0.001;
+        let clock = m.u32(g + 0x84)?.wrapping_add(elapsed_ms as u32);
+        m.set_u32(g + 0x80, now)?;
+        m.set_u32(g + 0x84, clock)?;
+        m.set_f32(g + 0x1e0, seconds)?;
+        for offset in [0x1fc, 0x204] {
+            let time = m.f32(g + offset)? + seconds;
+            m.set_f32(g + offset, time)?;
+        }
+        advance_master(m, g, elapsed_ms, seconds)?;
+    }
+    let seconds = m.f32(g + 0x1e0)?;
+    if seconds > 0.0 {
+        let states = m.u32(CLASS_STATES)?;
+        if states != 0 {
+            advance_classes(m, states, seconds)?;
+        }
+    }
+    Ok(Some(gain_db(m.f32(g + MASTER_GAIN)?)))
+}
+
+fn advance_master(m: &mut dyn GuestMemory, g: u32, elapsed_ms: i32, seconds: f32) -> Result<(), MemFault> {
+    let cinematic = m.u32(0x004e_6948)?;
+    if cinematic == 0 || m.u8(cinematic + 0x1120)? == 0 || m.u32(cinematic + 8)? != 1 {
+        return m.set_f32(g + MASTER_GAIN, 1.0);
+    }
+    let current = m.f32(g + MASTER_GAIN)?;
+    if m.u8(cinematic + 0x1121)? != 0 {
+        let mut delay = m.u32(g + 0x1e8)? as i32;
+        if delay == -1 {
+            delay = (m.f32(g + 0x1ec)? * 1000.0) as i32;
+        }
+        if delay > 0 {
+            delay = delay.wrapping_sub(elapsed_ms).max(0);
+        }
+        m.set_u32(g + 0x1e8, delay as u32)?;
+        if delay == 0 {
+            let step = seconds / m.f32(g + 0x1f0)?.max(0.001);
+            m.set_f32(g + MASTER_GAIN, current + (-current).max(-step).min(step))?;
+        }
+    } else if !cinematic_barrier(m)? {
+        let step = seconds / m.f32(g + 0x1f4)?.max(0.001);
+        m.set_f32(g + MASTER_GAIN, current + (1.0 - current).max(-step).min(step))?;
+        m.set_u32(g + 0x1e8, u32::MAX)?;
+    }
+    Ok(())
+}
+
+/// `0x12be90`: a script-side transition still holds the cinematic fade.
+fn cinematic_barrier(m: &dyn GuestMemory) -> Result<bool, MemFault> {
+    for flag in [0x004e_d39d, 0x0054_7f73, 0x0054_7f6e, 0x0054_7f6f, 0x0054_7f72, 0x0054_7f70, 0x0054_7f71, 0x0054_7f76] {
+        if m.u8(flag)? != 0 {
+            return Ok(true);
+        }
+    }
+    Ok(m.u32(0x004e_6470)? as i32 > 0 || m.u32(0x004e_64a0)? as i32 > 0)
+}
+
+fn advance_classes(m: &mut dyn GuestMemory, states: u32, seconds: f32) -> Result<(), MemFault> {
+    for class in 0..54 {
+        let row = states + 16 * class;
+        let target = m.f32(row)?;
+        let remaining = m.f32(row + 8)?;
+        let (level, time) = if remaining > seconds {
+            let current = m.f32(row + 4)?;
+            (current + (target - current) * (seconds / remaining), remaining - seconds)
+        } else {
+            (target, 0.0)
+        };
+        m.set_f32(row + 4, level)?;
+        m.set_f32(row + 8, time)?;
+    }
+    Ok(())
+}
+
 impl Levels for GuestLevels<'_> {
     fn level(&self, tag: TagIndex, source: &SourceParams) -> f32 {
         let k = Constants::RETAIL;
@@ -139,6 +306,57 @@ mod tests {
     const STATES: u32 = 0x0060_7000;
     const SOUND_STATE: u32 = 0x0060_8000;
     const CLASS: u32 = 5;
+
+    #[test]
+    fn channel_gain_includes_the_live_class_duck_master_and_signed_permutation() {
+        let mut g = guest();
+        let ranges = GESTALT_AT + 0x100;
+        let perms = GESTALT_AT + 0x200;
+        g.put_u32(GESTALT_AT + 0x24, ranges)
+            .put_u32(GESTALT_AT + 0x2c, perms)
+            .put_u16(SOUND + 8, 2)
+            .put_u16(ranges + 3 * 12 + 8, 4)
+            .put_u8(perms + 6 * 16 + 4, (-7_i8) as u8);
+        let selection = Selection { range: 1, permutation: 2, chunk: 0 };
+        let mut source = SourceParams::default();
+        source.0[2] = (-1.0_f32).to_bits();
+        let state = STATES + CLASS * 16;
+        g.put_u8(state + 0xc, 1);
+        // -7 scale bound, -3 class, -1 source, -2 draw, -6 master, -7 permutation.
+        assert!((GuestLevels::new(&g).channel_gain(-6.0, TAG, selection, &source, -2.0).unwrap() + 26.0).abs() < 0.001);
+        g.put_f32(state, -9.0).put_f32(state + 8, 2.0);
+        advance_classes(&mut g, STATES, 1.0).unwrap();
+        // Halfway to -9, the class contributes -6. A half-amplitude master is -6.0206 dB.
+        assert!((GuestLevels::new(&g).channel_gain(gain_db(0.5), TAG, selection, &source, -2.0).unwrap() + 29.0206).abs() < 0.001);
+        g.put_u8(state + 0xc, 0);
+        let duck = CLASSES + CLASS * CLASS_ROW + DUCKS + 16;
+        g.put_u32(SOUND_STATE + DUCK_STATE + 8, 1)
+            .put_f32(duck, -8.0)
+            .put_f32(duck + 4, 1.0);
+        // The duck is halfway through its rise and adds -4 dB.
+        assert!((GuestLevels::new(&g).channel_gain(-6.0, TAG, selection, &source, -2.0).unwrap() + 33.0).abs() < 0.001);
+    }
+
+    #[test]
+    fn the_cinematic_master_holds_then_fades_in_linear_gain() {
+        const CINEMATIC: u32 = 0x0070_0000;
+        let mut g = guest();
+        g.map(CINEMATIC, 0x2000)
+            .put_u32(0x004e_6948, CINEMATIC)
+            .put_u8(CINEMATIC + 0x1120, 1)
+            .put_u8(CINEMATIC + 0x1121, 1)
+            .put_u32(CINEMATIC + 8, 1)
+            .put_f32(SOUND_STATE + MASTER_GAIN, 1.0)
+            .put_u32(SOUND_STATE + 0x1e8, 200)
+            .put_f32(SOUND_STATE + 0x1f0, 1.0);
+        advance_master(&mut g, SOUND_STATE, 100, 0.1).unwrap();
+        assert_eq!(g.f32(SOUND_STATE + MASTER_GAIN), Ok(1.0));
+        advance_master(&mut g, SOUND_STATE, 500, 0.5).unwrap();
+        assert_eq!(g.f32(SOUND_STATE + MASTER_GAIN), Ok(0.5));
+        g.put_u8(CINEMATIC + 0x1120, 0);
+        advance_master(&mut g, SOUND_STATE, 1, 0.001).unwrap();
+        assert_eq!(g.f32(SOUND_STATE + MASTER_GAIN), Ok(1.0));
+    }
 
     fn guest() -> FakeGuest {
         let mut g = FakeGuest::new();

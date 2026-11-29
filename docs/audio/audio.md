@@ -209,6 +209,11 @@ bins by the ITU-R BS.775 downmix (`L = FL + 0.707·C + 0.707·BL`):
 | 31 (`route::SUBMIX`) | dropped: the guest's "my output buffer" bin, which the shim replaces with the submix's host bin |
 | `0x100` and up (host) | the one submix (`Mixer::add_submix`) that owns the bin |
 
+The table's flat sounds send the retail panner's pairs through this path.
+The channel volume carries the current tag, class and cinematic gains.
+The individual pairs carry the panner's direct and room trims
+([sound-instances.md](../engine/sound-instances.md#mixer-feed)).
+
 A `MixIn` (`Mixer::add_mix_in`) is a bus: it sums what is sent to its input
 bin and then, like a voice, applies its own `VoiceParams` (volume, mix bins,
 3D source). That is how Halo 2 positions sound: its sound core makes 3D

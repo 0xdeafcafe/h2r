@@ -21,7 +21,7 @@ pub enum TableEvent {
         /// A loop's detail sound: the host places it (presentation, its own
         /// seed copy, the listener); the sim took no placement draw.
         detail: bool,
-        /// `0x1251e0`'s level for the request, dB: the volume is `level + gain`.
+        /// `0x1251e0`'s admission level in dB. The playback level comes from the scene.
         level: f32,
         /// Minimum and maximum distance ([`crate::instances::distances`]).
         distance: [f32; 2],

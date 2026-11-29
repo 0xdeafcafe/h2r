@@ -128,7 +128,7 @@ fn on_track(e: TableEvent, follows: Option<Handle>) -> TableEvent {
 }
 
 fn scene(tick: u32) -> Scene {
-    Scene { tick, ear: None, sources: Vec::new() }
+    Scene { gains: Vec::new(), tick, ear: None, sources: Vec::new() }
 }
 
 fn render(mixer: &Mutex<audio::Mixer>, ms: u32) {
@@ -152,6 +152,41 @@ fn a_start_plays_the_drawn_permutation() {
     assert_eq!((v.frequency, v.volume_mb, v.streamed, v.position), (2 * RATE, -600, false, None));
     assert_eq!(lock(&mixer).buffer_count(), 1);
     assert_eq!(h.feed_counters().started, 1);
+}
+
+#[test]
+fn current_channel_gain_replaces_the_admission_level() {
+    let (mut h, fake, _) = host();
+    fake.set(clip_key(TAG, 0, 0), Answer::Ready(clip(1000)));
+    let handle = handle(1);
+    h.event(&started(handle, (0, 0), 0));
+    let mut frame = scene(0);
+    let mut panner_gains = [0.0; 12];
+    panner_gains[4] = -6.0206; // Mono dry trim, panner +0x14.
+    panner_gains[5] = -3.0; // Stereo send trim, panner +0x18.
+    panner_gains[11] = -6.0206; // Stereo dry trim, panner +0x30.
+    let flat = FlatMix {
+        speakers: false,
+        front_pair: false,
+        surround: false,
+        untrimmed_stereo: false,
+        common_db: -2.0,
+        room_db: -4.0,
+        panner_gains,
+        side_bins: [23, 24, 25],
+    };
+    // -2 common plus -6.0206 dry, and -2 common plus -4 room minus 3 stereo.
+    assert_eq!(flat_bins(flat, 2), [(23, -802), (24, -802), (25, -900), (25, -900)]);
+    let mix = sim_sound::feed::ChannelMix { db: -7.125, flat };
+    frame.gains.push((handle, Some(mix)));
+    h.frame(&frame);
+    assert_eq!(h.voice(handle).unwrap().volume_mb, -712);
+    frame.gains[0].1 = Some(sim_sound::feed::ChannelMix { db: -80.0, ..mix });
+    h.frame(&frame);
+    assert_eq!(h.voice(handle).unwrap().volume_mb, -6400);
+    frame.gains[0].1 = None;
+    h.frame(&frame);
+    assert_eq!(h.voice(handle).unwrap().volume_mb, audio::dsound::VOLUME_MIN_MB);
 }
 
 #[test]
@@ -276,7 +311,7 @@ fn a_moving_source_follows_its_marker() {
     };
     h.event(&started(handle(1), (0, 0), 0));
     let ear = Ear { position: [0.0; 3], forward: [1.0, 0.0, 0.0], left: [0.0, 1.0, 0.0], up: [0.0, 0.0, 1.0] };
-    let mut s = Scene { tick: 0, ear: Some(ear), sources: vec![(handle(1), at(5.0))] };
+    let mut s = Scene { gains: Vec::new(), tick: 0, ear: Some(ear), sources: vec![(handle(1), at(5.0))] };
     h.frame(&s);
     assert_eq!(h.voice(handle(1)).unwrap().position, Some([0.0, 0.0, 5.0]), "5 ahead");
     s.sources = vec![(handle(1), at(-8.0))];
@@ -299,7 +334,7 @@ fn a_world_sound_with_no_listener_is_silent_and_a_flat_one_is_not() {
     };
     h.event(&started(handle(1), (0, 0), 0));
     h.event(&started(handle(2), (0, 0), 0));
-    let s = Scene { tick: 0, ear: None, sources: vec![(handle(1), space(1)), (handle(2), space(0))] };
+    let s = Scene { gains: Vec::new(), tick: 0, ear: None, sources: vec![(handle(1), space(1)), (handle(2), space(0))] };
     h.frame(&s);
     let (world, flat) = (h.voice(handle(1)).unwrap(), h.voice(handle(2)).unwrap());
     assert_eq!((world.volume_mb, world.position), (audio::dsound::VOLUME_MIN_MB, None), "not heard at the head");
@@ -334,7 +369,7 @@ fn a_position_is_given_in_the_mixers_listener_axes() {
     face_x(&mixer);
     h.event(&started(handle(1), (0, 0), 0));
     // 5 ahead and 2 to the right.
-    h.frame(&Scene { tick: 0, ear: Some(EAR), sources: vec![(handle(1), world_at(2.0, 0.0, 5.0))] });
+    h.frame(&Scene { gains: Vec::new(), tick: 0, ear: Some(EAR), sources: vec![(handle(1), world_at(2.0, 0.0, 5.0))] });
     let p = h.voice(handle(1)).unwrap().position.unwrap();
     // The listener's front is +x and its right is top x front = -z.
     assert!((p[0] - 5.0).abs() < 1e-5 && p[1].abs() < 1e-5 && (p[2] + 2.0).abs() < 1e-5, "{p:?}");
@@ -349,7 +384,7 @@ fn a_positioned_sound_plays_through_its_own_3d_submix_and_a_flat_one_does_not() 
     fake.set(clip_key(TAG, 0, 0), Answer::Ready(clip(1000)));
     h.event(&started(handle(1), (0, 0), 0));
     h.event(&started(handle(2), (0, 0), 0));
-    let s = Scene { tick: 0, ear: Some(EAR), sources: vec![(handle(1), world_at(0.0, 0.0, 5.0)), (handle(2), SourceParams::default())] };
+    let s = Scene { gains: Vec::new(), tick: 0, ear: Some(EAR), sources: vec![(handle(1), world_at(0.0, 0.0, 5.0)), (handle(2), SourceParams::default())] };
     h.frame(&s);
     let voices = h.voices();
     let of = |n: u32| *voices.iter().find(|v| v.handle == handle(n).raw()).unwrap();
@@ -374,7 +409,7 @@ fn a_positioned_sound_takes_an_object_slot_and_leaves_the_bed() {
     fake.set(clip_key(TAG, 0, 0), Answer::Ready(clip(1000)));
     lock(&mixer).set_object_slots(2);
     h.event(&started(handle(1), (0, 0), 0));
-    h.frame(&Scene { tick: 0, ear: Some(EAR), sources: vec![(handle(1), world_at(0.0, 0.0, 5.0))] });
+    h.frame(&Scene { gains: Vec::new(), tick: 0, ear: Some(EAR), sources: vec![(handle(1), world_at(0.0, 0.0, 5.0))] });
     let width = lock(&mixer).frame_width();
     let mut out = vec![9.0f32; 480 * width];
     lock(&mixer).render_wide(&mut out, None);
@@ -394,7 +429,7 @@ fn a_stereo_clip_sends_both_channels_to_the_submix_at_half() {
     let stereo = Arc::new(Clip { rate: RATE, channels: 2, pcm: vec![1000i16; (RATE / 5) as usize].into() });
     fake.set(clip_key(TAG, 0, 0), Answer::Ready(stereo));
     h.event(&started(handle(1), (0, 0), 0));
-    h.frame(&Scene { tick: 0, ear: Some(EAR), sources: vec![(handle(1), world_at(0.0, 0.0, 5.0))] });
+    h.frame(&Scene { gains: Vec::new(), tick: 0, ear: Some(EAR), sources: vec![(handle(1), world_at(0.0, 0.0, 5.0))] });
     let id = h.voices()[0].voice.unwrap();
     let rows = lock(&mixer).voice_levels();
     let bins = rows.iter().find(|r| r.id == id).unwrap().bins.clone().unwrap();
@@ -411,7 +446,7 @@ fn a_submix_goes_with_its_sound() {
     h.event(&started(handle(1), (0, 0), 0));
     h.event(&started(handle(2), (0, 1), 0));
     let sources = vec![(handle(1), world_at(0.0, 0.0, 5.0)), (handle(2), world_at(1.0, 0.0, 5.0))];
-    h.frame(&Scene { tick: 0, ear: Some(EAR), sources: sources.clone() });
+    h.frame(&Scene { gains: Vec::new(), tick: 0, ear: Some(EAR), sources: sources.clone() });
     assert_eq!(lock(&mixer).mix_in_count(), 2);
     // Stopped for good: voice and submix go at once.
     h.event(&TableEvent::Ended { handle: handle(2), reason: Reason::Faded, tick: 1 });
@@ -419,11 +454,11 @@ fn a_submix_goes_with_its_sound() {
     // Played out: the buffer finishes, then both are swept.
     h.event(&TableEvent::Ended { handle: handle(1), reason: Reason::PlayedOut, tick: 3 });
     render(&mixer, 300);
-    h.frame(&Scene { tick: 9, ear: Some(EAR), sources });
+    h.frame(&Scene { gains: Vec::new(), tick: 9, ear: Some(EAR), sources });
     assert_eq!((h.held(), lock(&mixer).buffer_count(), lock(&mixer).mix_in_count()), (0, 0, 0));
     // A clear takes the submixes too.
     h.event(&started(handle(3), (0, 1), 9));
-    h.frame(&Scene { tick: 9, ear: Some(EAR), sources: vec![(handle(3), world_at(0.0, 0.0, 5.0))] });
+    h.frame(&Scene { gains: Vec::new(), tick: 9, ear: Some(EAR), sources: vec![(handle(3), world_at(0.0, 0.0, 5.0))] });
     assert_eq!(lock(&mixer).mix_in_count(), 1);
     h.clear();
     assert_eq!(lock(&mixer).mix_in_count(), 0);
@@ -435,7 +470,7 @@ fn a_track_streams_submix_lives_and_goes_with_the_stream() {
     let run = vec![500i16; (RATE / 10) as usize];
     fake.set(clip_key(TAG, 0, 0), Answer::Chunks(vec![run; 3]));
     h.event(&on_track(started(handle(1), (0, 0), 0), None));
-    h.frame(&Scene { tick: 0, ear: Some(EAR), sources: vec![(handle(1), world_at(0.0, 0.0, 5.0))] });
+    h.frame(&Scene { gains: Vec::new(), tick: 0, ear: Some(EAR), sources: vec![(handle(1), world_at(0.0, 0.0, 5.0))] });
     assert_eq!((lock(&mixer).stream_count(), lock(&mixer).mix_in_count()), (1, 1));
     assert!(h.voices()[0].bus.is_some());
     h.event(&TableEvent::Ended { handle: handle(1), reason: Reason::Faded, tick: 3 });
