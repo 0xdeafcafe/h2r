@@ -78,8 +78,32 @@ pub const LABEL: &str = "units: typed";
 /// `c5eb0`, `ce0c0`), which the kernel runs typed, the movement `c60c0` and
 /// the animation state `111650`. The clamp `cba50` stays a body: the
 /// biped's look calls it. All are marked replaced for the prune report.
-pub const REPLACED: [&points::Point; 3] =
-    [&points::UNIT_UPDATE, &points::UNIT_MOVEMENT, &points::UNIT_ANIMATION_STATE];
+pub const REPLACED: [&points::Point; 5] = [
+    &points::UNIT_UPDATE,
+    &points::UNIT_UPDATE_CONTROL,
+    &points::UNIT_UPDATE_STATE,
+    &points::UNIT_MOVEMENT,
+    &points::UNIT_ANIMATION_STATE,
+];
+
+/// The typed leaves whose last lifted caller was the unit update's tree
+/// (`c49b0`, `c58f0`, `c60c0`, `c6740`), so their guest bodies leave the
+/// lift: `c4970` and `c48f0` (the clamp's tests), `1143d0`, `113d20`,
+/// `113d60`, `113df0`, `cbec0`, `d1540` and `cffc0`. The other typed
+/// leaves (`10f720`, `10f5f0`, `c7070`, `f42f0`, `cc380`, `e4050`,
+/// `e6fe0`, `113da0`) keep callers outside it (the vehicle's and the
+/// biped's trees, the weapons) and stay in the lift.
+pub const REPLACED_LEAVES: [(u32, &str); 9] = [
+    (0x000c_4970, "unit_clamp_runs"),
+    (0x000c_48f0, "unit_seat_unclamped"),
+    (0x0011_43d0, "unit_stance_ok"),
+    (0x0011_3d20, "unit_gate_step_down"),
+    (0x0011_3d60, "unit_gate_step_up"),
+    (0x0011_3df0, "unit_gate_set"),
+    (0x000c_bec0, "unit_grenade_pick"),
+    (0x000d_1540, "unit_finish"),
+    (0x000c_ffc0, "unit_delay_ended"),
+];
 
 const AIM_TAU: u32 = 0x0043_f17c;
 const AIM_WRAP_SPAN: u32 = 0x0045_ddfc;
@@ -749,6 +773,25 @@ pub async fn update_entry(cx: Cx) -> EntryResult {
     Ok(Ret::new(u32::from(did), 4))
 }
 
+/// `c49b0 (unit: stack 0) -> al`; `ret 4`: the control update alone, for the
+/// guest callers that remain.
+pub async fn control_update_entry(cx: Cx) -> EntryResult {
+    let unit = Datum(cx.arg(0)?);
+    let mut host = UnitCalls::new(cx, unit);
+    let did = unit_update::control(&mut host, unit).await;
+    host.finish();
+    Ok(Ret::new(u32::from(did), 4))
+}
+
+/// `c58f0 (unit: stack 0) -> al`; `ret 4`: the state update alone.
+pub async fn state_update_entry(cx: Cx) -> EntryResult {
+    let unit = Datum(cx.arg(0)?);
+    let mut host = UnitCalls::new(cx, unit);
+    let did = unit_update::state(&mut host, unit).await;
+    host.finish();
+    Ok(Ret::new(u32::from(did), 4))
+}
+
 /// `c60c0 (unit: stack 0) -> al`; `ret 4`: the movement alone, for the
 /// guest callers that remain.
 pub async fn movement_entry(cx: Cx) -> EntryResult {
@@ -762,7 +805,33 @@ pub async fn movement_entry(cx: Cx) -> EntryResult {
 /// The guest functions the typed update calls out to: the wake, the graph's
 /// element, the animation step and the delay's notice. (The other
 /// callouts' targets are declared by the engine's lists.)
-pub const GUEST_CALLS: &[u32] = &[WAKE_FOR_POST, GRAPH_ELEMENT, CHANNEL_STEP, NOTICE_BUILD, NOTICE_RUN];
+pub const GUEST_CALLS: &[u32] = &[
+    WAKE_FOR_POST,
+    GRAPH_ELEMENT,
+    CHANNEL_STEP,
+    NOTICE_BUILD,
+    NOTICE_RUN,
+    CONTROL_READ,
+    SEAT_FACING,
+    CONTROL_BEGIN,
+    CONTROL_FRAME,
+    STATE_SET,
+    WEAPON_READY,
+    WEAPON_FLAGS,
+    IDLE_START,
+    INJURY,
+    WEAPON_TEST,
+    FRIENDLY,
+    ENTITY_EVENT,
+    LIGHT_STATE,
+    CAMO_SET,
+    VOICE,
+    START,
+    SOUND_BEGIN,
+    SOUND_STEP,
+    SOUND_END,
+    VIEW_TEST,
+];
 
 /// Both entries run no guest body, whatever a case: [`REPLACED`]'s guest
 /// code is left out of the lift (docs/lifter/lift-pruning.md).
@@ -772,8 +841,17 @@ pub(crate) fn install(b: &mut Builder) {
         .implement_async(&points::UNIT_UPDATE, LABEL, |cx| -> EntryFuture { Box::pin(update_entry(cx)) })
         .replaces_guest();
     b.raw()
+        .implement_async(&points::UNIT_UPDATE_CONTROL, LABEL, |cx| -> EntryFuture { Box::pin(control_update_entry(cx)) })
+        .replaces_guest();
+    b.raw()
+        .implement_async(&points::UNIT_UPDATE_STATE, LABEL, |cx| -> EntryFuture { Box::pin(state_update_entry(cx)) })
+        .replaces_guest();
+    b.raw()
         .implement_async(&points::UNIT_MOVEMENT, LABEL, |cx| -> EntryFuture { Box::pin(movement_entry(cx)) })
         .replaces_guest();
+    for (addr, name) in REPLACED_LEAVES {
+        b.replaces_guest_at(addr, name);
+    }
     anim::install(b);
 }
 

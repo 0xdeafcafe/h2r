@@ -3,7 +3,7 @@
 //! and `d0690`, which other callers than the unit update's team step use.
 //! The rest of `c6b30`'s children are typed in
 //! `sim_objects::unit_update` (docs/engine/sim-world-design.md, slice K1).
-//! The animation state `111650` is [`super::unit_anim`].
+//! The animation state `111650` is typed (`sim_bridge::sim_units::anim`).
 //!
 //! Every body is a segment over the retail frame, the retail code block by
 //! block, keyed by retail address: at each call and return the eight
