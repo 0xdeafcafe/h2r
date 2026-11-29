@@ -12,6 +12,7 @@
 //! | `faa30` | `eax` object, `cx` state | `eax` the body |
 //! | `11d000` | `eax` out vector, `ecx` vector | the out vector |
 //! | `b9d20` | `eax` object | `eax` 0 or 1 |
+//! | `17bbd0` | `esi` effect; stack: reset byte, elapsed | none |
 //!
 //! The body's attachment slot index (`+14c`) names an eight-byte entry of the
 //! table at the body plus the signed word `+11e`, whose size in bytes is the
@@ -19,6 +20,8 @@
 //! logical shift of the sign extension, so a negative size is a large
 //! count). An entry is an attachment when its byte `+0` is 3; its `+4` is
 //! the handle.
+
+use std::future::Future;
 
 use guest_layout::Datum;
 
@@ -125,6 +128,41 @@ pub fn root_flag<H: GuestMem + ?Sized>(h: &H, object: Datum) -> u32 {
         }
     }
     u32::from((h.read_u8(h.header(Datum(root)).wrapping_add(2)) >> 6) & 1)
+}
+
+/// The effects table's owner pointer; its `+44` is the data, `0x48` bytes
+/// an effect.
+pub const EFFECTS: u32 = 0x004e_a944;
+pub const EFFECT_SIZE: u32 = 0x48;
+
+/// What `17bbd0` calls.
+pub trait AttachmentHost: GuestMem {
+    /// `17c040(eax: effect; stack: elapsed)`: `ax`.
+    fn effect_count(&mut self, effect: u32, elapsed: f32) -> impl Future<Output = u16> + Send;
+    /// `17c0e0(eax: effect; stack: count, 0)`.
+    fn effect_run(&mut self, effect: u32, count: u32) -> impl Future<Output = ()> + Send;
+}
+
+/// `17bbd0 (esi: effect; stack: reset, elapsed)`; `ret 8`. An effect (its
+/// flags byte `+2`, the time `+2c` and a word `+8`) the attachment has
+/// advanced: a reset clears flag bit 0 and the word; with bit 0 set the
+/// effect is run for at least one count (the signed `ax` `17c040` answers,
+/// raised to 1); the time grows by the elapsed.
+pub async fn attachment_update<H: AttachmentHost>(h: &mut H, effect: u32, reset: u8, elapsed: f32) {
+    let data = h.read_u32(h.read_u32(EFFECTS).wrapping_add(0x44));
+    let at = data.wrapping_add((effect & 0xffff).wrapping_mul(EFFECT_SIZE));
+    if reset != 0 {
+        let flags = h.read_u8(at.wrapping_add(2));
+        h.write_u8(at.wrapping_add(2), flags & 0xfe);
+        h.write_u32(at.wrapping_add(8), u32::MAX);
+    }
+    if h.read_u8(at.wrapping_add(2)) & 1 != 0 {
+        let count = h.effect_count(effect, elapsed).await as i16;
+        let count = if count < 1 { 1 } else { i32::from(count) };
+        h.effect_run(effect, count as u32).await;
+    }
+    let time = h.f32_at(at.wrapping_add(0x2c)) + elapsed;
+    h.put_f32(at.wrapping_add(0x2c), time);
 }
 
 #[cfg(test)]

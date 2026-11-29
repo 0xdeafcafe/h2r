@@ -128,3 +128,58 @@ fn the_root_flag_is_read_from_the_top_of_the_parent_chain() {
     m.write_u8(header(3) + 2, 0xbf);
     assert_eq!(root_flag(&m, parent), 0);
 }
+
+struct Effects {
+    m: Mem,
+    count: u16,
+    log: Vec<String>,
+}
+
+crate::damage::guest::fake::delegate_guest_mem!(Effects, m);
+
+impl AttachmentHost for Effects {
+    async fn effect_count(&mut self, effect: u32, elapsed: f32) -> u16 {
+        self.log.push(format!("count {effect:x} {elapsed}"));
+        self.count
+    }
+    async fn effect_run(&mut self, effect: u32, count: u32) {
+        self.log.push(format!("run {effect:x} {count}"));
+    }
+}
+
+fn effects(flags: u8, count: u16) -> (Effects, u32) {
+    let mut m = Mem::new();
+    m.write_u32(EFFECTS, 0x8000);
+    m.write_u32(0x8000 + 0x44, 0x9000);
+    // Effect 2 lies two effects in.
+    let at = 0x9000 + 2 * EFFECT_SIZE;
+    m.write_u8(at + 2, flags);
+    m.write_u32(at + 8, 5);
+    m.put_f32(at + 0x2c, 1.5);
+    (Effects { m, count, log: vec![] }, at)
+}
+
+#[test]
+fn an_effect_with_its_flag_runs_for_at_least_one_count_and_grows() {
+    use crate::lights::block_on;
+    for (count, want) in [(3u16, 3u32), (1, 1), (0, 1), (0xffff, 1), (0x8000, 1)] {
+        let (mut e, at) = effects(1, count);
+        block_on(attachment_update(&mut e, 0xe500_0002, 0, 0.25));
+        assert_eq!(e.log, ["count e5000002 0.25".to_string(), format!("run e5000002 {want}")]);
+        assert_eq!(e.m.f32_at(at + 0x2c), 1.75);
+        assert_eq!(e.m.read_u32(at + 8), 5);
+    }
+}
+
+#[test]
+fn without_the_flag_it_only_grows_and_a_reset_clears_the_flag_and_the_word() {
+    use crate::lights::block_on;
+    let (mut e, at) = effects(0, 3);
+    block_on(attachment_update(&mut e, 0xe500_0002, 0, 0.5));
+    assert!(e.log.is_empty());
+    assert_eq!(e.m.f32_at(at + 0x2c), 2.0);
+    let (mut e, at) = effects(3, 3);
+    block_on(attachment_update(&mut e, 0xe500_0002, 1, 0.5));
+    assert!(e.log.is_empty());
+    assert_eq!((e.m.read_u8(at + 2), e.m.read_u32(at + 8)), (2, u32::MAX));
+}

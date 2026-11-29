@@ -1,10 +1,10 @@
 //! The typed projectile leaves against the lifted bodies on one memory
 //! (`crate::lifted_diff`; needs `H2_XBE`, else each test passes without
-//! running). No callee is stubbed: the leaves call no guest code. `eax` and
-//! the bytes popped are compared, and the memory each leaf writes.
+//! running). Only `17bbd0` calls guest code (`17c040`, `17c0e0`), stubbed.
+//! `eax` and the bytes popped are compared, and the memory each leaf writes.
 
 use super::*;
-use crate::lifted_diff::{Case, check};
+use crate::lifted_diff::{Case, Stub, check};
 use guest_layout::datum::layout::DATA;
 use guest_layout::entry::Regs;
 
@@ -165,6 +165,45 @@ fn the_typed_root_flag_matches_the_lifted_one() {
             let case = Case { point: points::OBJECT_ROOT_FLAG.base, writes: &w, regs: regs(object, 3), stack: &[], stubs: &[], watch: &[(DATA_PTR, 0x40)] };
             if !check(&format!("b9d20 {bytes:?} object {object:#x}"), &case, &root_flag_fn) {
                 return;
+            }
+        }
+    }
+}
+
+const EFFECTS_PTR: u32 = 0x0062_9000;
+const EFFECT_DATA: u32 = 0x0062_9100;
+
+fn attachment_update_fn(cx: Cx) -> EntryFuture {
+    Box::pin(attachment_update(cx))
+}
+
+#[test]
+fn the_typed_attachment_update_matches_the_lifted_one() {
+    let handle = 0xe500_0002u32;
+    let at = EFFECT_DATA + 2 * 0x48;
+    for flags in [0u8, 1, 2, 3, 0xff] {
+        for reset in [0u32, 1, 0x100, 0xff] {
+            for counted in [0u32, 1, 3, 0xffff, 0x8000, 0x1_0002] {
+                for elapsed in [0.0f32, 0.25, -1.0, 1e30] {
+                    let mut w = Writes::new();
+                    put(&mut w, 0x004e_a944, EFFECTS_PTR);
+                    put(&mut w, EFFECTS_PTR + 0x44, EFFECT_DATA);
+                    put8(&mut w, at + 2, flags);
+                    put(&mut w, at + 8, 5);
+                    put(&mut w, at + 0x2c, 1.5f32.to_bits());
+                    let stubs = [Stub::new(super::COUNT, 1, 4, counted), Stub::new(super::RUN, 2, 8, 0)];
+                    let case = Case {
+                        point: points::ATTACHMENT_UPDATE.base,
+                        writes: &w,
+                        regs: Regs { esi: handle, ..regs(0x77, 3) },
+                        stack: &[reset, elapsed.to_bits()],
+                        stubs: &stubs,
+                        watch: &[(at, 0x48)],
+                    };
+                    if !check(&format!("17bbd0 flags {flags:#x} reset {reset:#x} count {counted:#x} elapsed {elapsed}"), &case, &attachment_update_fn) {
+                        return;
+                    }
+                }
             }
         }
     }

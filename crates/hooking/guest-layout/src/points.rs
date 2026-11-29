@@ -2671,6 +2671,8 @@ points! { ALL;
     VECTOR_PERPENDICULAR @ 0x0011_d000: [fn(out: eax, vector: ecx) ret 0], Hot; "docs/engine/lifted-to-rust-map.md";
     /// Bit 6 of the object's root's header byte `+2`: the object in `eax`, 0 or 1 in `eax`.
     OBJECT_ROOT_FLAG @ 0x000b_9d20: [fn(object: eax) -> eax ret 0], Hot; "docs/engine/lifted-to-rust-map.md";
+    /// Advances an attachment's effect: the effect in `esi`; the reset byte and the elapsed time on the stack.
+    ATTACHMENT_UPDATE @ 0x0017_bbd0: [fn(effect: esi, reset: stack 0, elapsed: stack 1) ret 8], Hot; "docs/engine/lifted-to-rust-map.md";
     // Slice K: the damage group's section queries (`sim_objects::damage::leaves`).
     /// The object's damage information block: its definition's link (`+38`) names a definition whose block (`+60` count, `+64` data) has an element; 0 for none.
     DAMAGE_INFO @ 0x000d_5b60: [fn(object: ecx) -> eax ret 0], Hot; "docs/engine/object-update.md";

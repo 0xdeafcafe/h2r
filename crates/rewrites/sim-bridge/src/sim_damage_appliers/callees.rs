@@ -109,7 +109,7 @@ impl Rt {
         Rt { cx: cx.clone(), low }
     }
 
-    async fn go(&mut self, what: &str, c: GuestCall) -> Regs {
+    pub(crate) async fn go(&mut self, what: &str, c: GuestCall) -> Regs {
         let reserve = self.cx.entry().esp.wrapping_sub(self.low);
         call(&self.cx, what, c.reserve(reserve)).await
     }
