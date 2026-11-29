@@ -11,7 +11,9 @@
 //! Tags come from a [`TagSource`]: a retail map ([`MapSource`]) or a
 //! repository on disk ([`TagRepo`]). [`closure`] follows references from
 //! roots, and [`build::to_tag_set`] turns the tags into a
-//! [`map::build::TagSet`] the builder lays out from scratch. The file format
+//! [`map::build::TagSet`] the builder lays out from scratch, through each
+//! tag's [`laid`] tree, which a caller may keep and give back
+//! ([`build::to_tag_set_reusing`]). The file format
 //! and the repository layout are in `docs/formats/tag-repo.md`.
 //!
 //! An asset's identity is two things: its key, and its content as
@@ -28,11 +30,13 @@ pub mod compile;
 pub mod converted;
 pub mod extract;
 pub mod format;
+pub mod laid;
 pub mod normal;
 pub mod skeleton;
 pub mod store;
 
-pub use build::{BuildOptions, to_tag_set};
+pub use build::{BuildOptions, to_tag_set, to_tag_set_reusing};
+pub use laid::{Laid, lay};
 pub use extract::{
     EXTRACT_VERSION, Layouts, MapSource, Plan, SharedFiles, compare, plan, store_map, update,
 };

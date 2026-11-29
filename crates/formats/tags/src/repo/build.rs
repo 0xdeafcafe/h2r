@@ -7,7 +7,8 @@
 //! shared caches stay pointers. Each scenario BSP descriptor names an
 //! `sbsp` and `ltmp`: that pair becomes a built BSP region, and the
 //! descriptor's words its [`FixupKind::Bsp`] fixups.
-use super::{Body, Error, LooseTag, Origin, Region, Result, TagKey, TagSource, Tree, Value};
+use super::laid::{Laid, LaidField, lay};
+use super::{Body, Error, LooseTag, Origin, RawRes, Region, Result, TagKey, TagSource};
 use map::build::{Block, BspField, FixupKind, RawId, RawRef, TagPayload, TagSet};
 use map::{CacheType, FourCC, TagId};
 use std::collections::HashMap;
@@ -63,6 +64,10 @@ pub struct BuildReport {
     pub dangling: Vec<(TagKey, TagKey)>,
     /// BSP-region tags no descriptor names, left without data.
     pub orphan_bsps: Vec<TagKey>,
+    /// Trees laid out by this build ([`lay`]).
+    pub laid_out: usize,
+    /// Trees taken laid out from the caller ([`to_tag_set_reusing`]).
+    pub laid_reused: usize,
 }
 
 struct Ctx<'a> {
@@ -72,8 +77,6 @@ struct Ctx<'a> {
     raw_ids: HashMap<[u8; 32], RawId>,
     sections: HashMap<TagId, usize>,
     report: BuildReport,
-    /// Content hash per (tag, node) for sharing keys.
-    hashes: HashMap<(usize, u32), u64>,
     /// Local resources already in a pinned file prefix, by hash: pointed
     /// at there instead of copied.
     in_prefix: HashMap<[u8; 32], u32>,
@@ -86,6 +89,22 @@ pub fn to_tag_set(
     tags: &[LooseTag],
     opts: &BuildOptions,
 ) -> Result<(TagSet, BuildReport)> {
+    let (set, report, _) = to_tag_set_reusing(src, tags, opts, &HashMap::new())?;
+    Ok((set, report))
+}
+
+/// [`to_tag_set`], taking a tag's laid tree from `laid` where it holds one
+/// and laying out ([`lay`]) only the others, which come back with the set
+/// for the next build to reuse. A tree in `laid` must be [`lay`] of its
+/// tag as `tags` gives it (a caller keeps it by the tag's exact file
+/// form): then the set is the one [`to_tag_set`] makes. [`BuildReport::laid_out`] and
+/// [`BuildReport::laid_reused`] count each.
+pub fn to_tag_set_reusing(
+    src: &mut dyn TagSource,
+    tags: &[LooseTag],
+    opts: &BuildOptions,
+    laid: &HashMap<TagKey, Laid>,
+) -> Result<(TagSet, BuildReport, Vec<(TagKey, Laid)>)> {
     let mut set = TagSet::new(opts.cache_type, &opts.name, &opts.scenario.path);
     set.strings = opts.strings.clone();
     set.header_template = opts.header_template.clone();
@@ -131,11 +150,11 @@ pub fn to_tag_set(
         raw_ids: HashMap::new(),
         sections: HashMap::new(),
         report: BuildReport::default(),
-        hashes: HashMap::new(),
         in_prefix: HashMap::new(),
     };
     let mut payloads = Vec::new();
-    for (ti, t) in tags.iter().enumerate() {
+    let mut fresh = Vec::new();
+    for t in tags {
         let id = ids[&t.key];
         let payload = match &t.body {
             Body::Alias { owner, offset } => {
@@ -148,11 +167,19 @@ pub fn to_tag_set(
                     offset: *offset,
                 }
             }
-            Body::Tree(tree) => {
-                let mut root = cx.block(ti, &t.key, tree, 0, 0)?;
-                root.share = None;
-                TagPayload::Built(root)
-            }
+            Body::Tree(tree) => match laid.get(&t.key) {
+                Some(l) => {
+                    cx.report.laid_reused += 1;
+                    TagPayload::Built(cx.root(&t.key, l)?)
+                }
+                None => {
+                    let l = lay(&t.key, tree)?;
+                    cx.report.laid_out += 1;
+                    let root = cx.root(&t.key, &l)?;
+                    fresh.push((t.key.clone(), l));
+                    TagPayload::Built(root)
+                }
+            },
         };
         payloads.push((id, payload));
         cx.report.tags += 1;
@@ -192,12 +219,11 @@ pub fn to_tag_set(
         }
     }
     report.bsps = sections.len();
-    Ok((set, report))
+    Ok((set, report, fresh))
 }
 
 impl Ctx<'_> {
-    fn raw_ref(&mut self, tree: &Tree, i: u32) -> Result<RawRef> {
-        let r = &tree.raws[i as usize];
+    fn raw_ref(&mut self, r: &RawRes) -> Result<RawRef> {
         match r.origin {
             Origin::External { file, offset } => {
                 self.report.external += 1;
@@ -224,73 +250,32 @@ impl Ctx<'_> {
         }
     }
 
-    /// Content hash of node `n` of tag `ti` and everything below it.
-    fn hash(&mut self, ti: usize, tree: &Tree, n: u32, depth: u32) -> u64 {
-        use std::hash::{Hash, Hasher};
-        if let Some(&h) = self.hashes.get(&(ti, n)) {
-            return h;
-        }
-        let node = &tree.nodes[n as usize];
-        let mut h = std::collections::hash_map::DefaultHasher::new();
-        (node.align, node.size, node.count, &node.bytes).hash(&mut h);
-        for (o, v) in &node.fields {
-            o.hash(&mut h);
-            match v {
-                Value::Block(c) | Value::Data(c) => {
-                    (0u8, matches!(v, Value::Data(_))).hash(&mut h);
-                    if depth < 64 {
-                        self.hash(ti, tree, *c, depth + 1).hash(&mut h);
-                    }
-                }
-                Value::Ref(k) => (1u8, k).hash(&mut h),
-                Value::String(s) => (2u8, s).hash(&mut h),
-                Value::Raw(r) => (3u8, &tree.raws[*r as usize]).hash(&mut h),
-                // Descriptors are per scenario: never share them.
-                Value::Bsp => (4u8, ti, n).hash(&mut h),
-            }
-        }
-        let h = h.finish();
-        self.hashes.insert((ti, n), h);
-        h
+    /// The root block of tag `key` from its laid tree: references to this
+    /// set's datums (a dangling one nulled), raws placed, BSP descriptors
+    /// their section's fixups. Done in field order, so raws and sections
+    /// are numbered as a walk of the tree meets them.
+    fn root(&mut self, key: &TagKey, laid: &Laid) -> Result<Block> {
+        let mut root = self.resolve(key, laid)?;
+        root.share = None;
+        Ok(root)
     }
 
-    fn block(&mut self, ti: usize, key: &TagKey, tree: &Tree, n: u32, depth: u32) -> Result<Block> {
-        if depth > 64 {
-            return Err(Error::Invalid(format!(
-                "{key}: blocks nested too deep (a cycle?)"
-            )));
-        }
-        let node = &tree.nodes[n as usize];
-        let share = self.hash(ti, tree, n, 0);
-        let share = if IN_PLACE.contains(&&key.group.0) {
-            use std::hash::{Hash, Hasher};
-            let mut h = std::collections::hash_map::DefaultHasher::new();
-            (share, b"rewritten at load", ti).hash(&mut h);
-            h.finish()
-        } else {
-            share
-        };
-        let mut b = Block::new(node.bytes.clone())
-            .aligned(node.align.max(1))
-            .shared(share);
-        let size = node.size.max(1);
-        for (o, v) in &node.fields {
+    fn resolve(&mut self, key: &TagKey, l: &Laid) -> Result<Block> {
+        let mut b = Block::new(l.bytes.clone())
+            .aligned(l.align.max(1))
+            .shared(l.share);
+        for (o, f) in &l.fields {
             let o = *o;
-            match v {
-                Value::Block(c) => {
-                    let count = u32::from_le_bytes(
-                        node.bytes[o as usize..o as usize + 4]
-                            .try_into()
-                            .expect("4"),
-                    );
-                    let child = self.block(ti, key, tree, *c, depth + 1)?;
-                    b.block(o, count, child);
+            match f {
+                LaidField::Block { count, child } => {
+                    let child = self.resolve(key, child)?;
+                    b.block(o, *count, child);
                 }
-                Value::Data(c) => {
-                    let child = self.block(ti, key, tree, *c, depth + 1)?;
+                LaidField::Data(child) => {
+                    let child = self.resolve(key, child)?;
                     b.data(o, child);
                 }
-                Value::Ref(k) => match self.ids.get(k) {
+                LaidField::Ref(k) => match self.ids.get(k) {
                     Some(&id) => {
                         b.tag_id(o, id);
                     }
@@ -299,27 +284,21 @@ impl Ctx<'_> {
                         self.report.dangling.push((key.clone(), k.clone()));
                     }
                 },
-                Value::String(s) => {
+                LaidField::String(s) => {
                     b.string_id(o, s);
                 }
-                Value::Raw(r) => {
-                    let r = self.raw_ref(tree, *r)?;
+                LaidField::Raw(r) => {
+                    let r = self.raw_ref(r)?;
                     b.raw(o, r);
                 }
-                Value::Bsp => {
-                    // The element's references name the BSP and lightmap.
-                    let e = o - o % size;
+                LaidField::Bsp(refs) => {
                     let mut bsp = None;
                     let mut lightmap = None;
-                    for (k, v) in &node.fields {
-                        if (e..e + size).contains(k)
-                            && let Value::Ref(r) = v
-                        {
-                            match &r.group.0 {
-                                b"sbsp" => bsp = self.ids.get(r).copied(),
-                                b"ltmp" => lightmap = self.ids.get(r).copied(),
-                                _ => {}
-                            }
+                    for r in refs {
+                        match &r.group.0 {
+                            b"sbsp" => bsp = self.ids.get(r).copied(),
+                            b"ltmp" => lightmap = self.ids.get(r).copied(),
+                            _ => {}
                         }
                     }
                     let Some(bsp) = bsp else {
@@ -567,16 +546,15 @@ pub fn onto_retail_adding<R: std::io::Read + std::io::Seek>(
         raw_ids: HashMap::new(),
         sections: HashMap::new(),
         report: BuildReport::default(),
-        hashes: HashMap::new(),
         in_prefix,
     };
     let mut payloads = Vec::new();
-    for (ti, (id, tag)) in chosen.iter().enumerate() {
+    for (id, tag) in &chosen {
         let payload = match &tag.body {
             Body::Tree(tree) => {
-                let mut root = cx.block(ti, &tag.key, tree, 0, 0)?;
-                root.share = None;
-                TagPayload::Built(root)
+                let l = lay(&tag.key, tree)?;
+                cx.report.laid_out += 1;
+                TagPayload::Built(cx.root(&tag.key, &l)?)
             }
             Body::Alias { owner, offset } => {
                 let o = ids[owner];

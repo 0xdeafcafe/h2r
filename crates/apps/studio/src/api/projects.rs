@@ -171,6 +171,7 @@ pub(super) fn build(roots: &Roots, p: &P) -> Reply {
         "unchanged": made.wrote.unchanged,
         "took_ms": made.took_ms,
         "receipt": made.built.receipt,
+        "cache": made.built.cache,
     }))
 }
 

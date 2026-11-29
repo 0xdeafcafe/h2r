@@ -227,6 +227,7 @@ fn project_build_cmd(o: &Opts) -> Result<()> {
             "unchanged": wrote.unchanged,
             "took_ms": started.elapsed().as_millis() as u64,
             "receipt": built.receipt,
+            "cache": built.cache,
         }));
     }
     let r = &built.receipt;
@@ -245,6 +246,15 @@ fn project_build_cmd(o: &Opts) -> Result<()> {
         &r.key[..16.min(r.key.len())],
         started.elapsed()
     );
+    let c = &built.cache;
+    if c.output_reused {
+        println!("  cache: the last output, unchanged");
+    } else {
+        println!(
+            "  cache: {} tags rebuilt, {} reused, {} dropped",
+            c.rebuilt, c.reused, c.dropped
+        );
+    }
     for ov in &r.overrides {
         println!(
             "    {} {}: {} over {}",
