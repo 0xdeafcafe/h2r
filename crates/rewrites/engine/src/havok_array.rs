@@ -1,5 +1,5 @@
 //! The base library's array regrowth, `0x002d9160` and `0x002d91d0`, as a stage machine
-//! (docs/engine/havok-integrate.md, "The array callouts"). An array is `{data, count, capacity}`
+//! (docs/engine/havok-integrate.md, "The split pass"). An array is `{data, count, capacity}`
 //! with the top bit of the capacity set while the storage is borrowed (the inline slots of a stack
 //! array, an island's own words).
 //!
