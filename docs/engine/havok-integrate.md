@@ -125,10 +125,14 @@ The walks drop null slots from the last (a null entry shifts those above it
 down and lowers the count). In the model a walk that finds a listener
 declines the phase (`listener`, or `deactivate` inside `0x0030cc60`), and a
 reference count that reaches zero declines it (`pending`); the stages call
-the listener and the destructor instead. The pending merges are a callout. The entity and constraint removals
+the listener and the destructor instead.
+
+The pending merges are a callout. The entity and constraint removals
 `0x0030f800` and `0x0030ca30` are stages (`Stage::Remove`): locked
 (`W+0x12c` is 1) the object joins the deferred list (`+0xf0` or `+0xfc`, grown
-by 4 when full), its reference count rises and the byte is 0. Unlocked, an
+by 4 when full), its reference count rises and the byte is 0.
+
+With the lock clear, an
 entity runs the pending merges when `W+0x24 > 0`, then `0x0030e140` (callout),
 the world's walk `0x003180f0` (`W+0x48`, slot 2, `(entity)`), the entity's own
 `0x00315c90` (lists `+0x7c`, `+0x88`, `+0x94`, the last two through the
