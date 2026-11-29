@@ -113,7 +113,7 @@ pub fn with_players_of(guest: &dyn GuestMemory, f: &mut dyn FnMut(&dyn Mem)) -> 
 #[cfg(test)]
 pub(crate) mod testing {
     use sim_objects::{ObjectRecord, ObjectTable};
-    use sim_players::{PlayerRecord, PlayersState};
+    use sim_players::{Player, PlayersState};
 
     /// One object whose body is at `body` (guest address), and its handle.
     pub fn one_object(body: u32) -> (ObjectTable, u32) {
@@ -128,15 +128,12 @@ pub(crate) mod testing {
     /// and local user 0 playing it; the other users have no player.
     pub fn one_player(edit: impl FnOnce(&mut [u8])) -> PlayersState {
         let mut state = PlayersState::default();
-        let mut record = PlayerRecord::default();
-        edit(&mut record.bytes[..]);
+        let mut record = Player::default();
+        edit(&mut record.bytes[2..]);
         state.alloc(record).expect("a free slot");
         // A game imported the globals: an address of 0 is "no game".
         state.globals.addr = 0x0050_0000;
-        state.globals.bytes[0xc..0x10].copy_from_slice(&0u32.to_le_bytes());
-        for user in 1..4 {
-            state.globals.bytes[0xc + 4 * user..0x10 + 4 * user].copy_from_slice(&u32::MAX.to_le_bytes());
-        }
+        state.globals.record.set_local_users([0, u32::MAX, u32::MAX, u32::MAX]);
         state
     }
 }

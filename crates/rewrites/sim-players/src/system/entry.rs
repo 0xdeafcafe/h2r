@@ -3,7 +3,7 @@
 //! `h2 disasm`: `14d0a0` ([`Entry::applies`]), `14d040` ([`Entry::neutral`])
 //! and `14f6f0` ([`apply_flags`]).
 
-use crate::PlayerRecord;
+use crate::Player;
 
 /// Bytes of one entry.
 pub const ENTRY_SIZE: usize = 0x5c;
@@ -141,7 +141,7 @@ fn and8(e: &mut Entry, o: usize, v: u8) {
 /// word `+0x1c` against the player's latches `P+0x3c` (bits 0 and 4) and
 /// `P+2` (bits 4 and 5), flag by flag as retail branches: `b0` the entry's
 /// bit 0, `b4` its bit 4, `l0` and `l4` the latches read at the entry.
-pub fn apply_flags(p: &mut PlayerRecord, e: &mut Entry) {
+pub fn apply_flags(p: &mut Player, e: &mut Entry) {
     let held = e.u32_at(0);
     let last = p.u32_at(0x38);
     e.set_u32(0, !last & held);
