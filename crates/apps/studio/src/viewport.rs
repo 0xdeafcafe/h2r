@@ -267,6 +267,9 @@ pub struct ViewportView {
     playtest_rev: Option<(u64, bool)>,
     layers: Option<Layers>,
     labels: Vec<mirror::Label>,
+    /// What the captions were built for besides the markers: the selection
+    /// and the edited game type.
+    labels_for: Option<(Vec<(BlockKind, usize)>, Option<variants::GameType>)>,
     live_scene: mirror::SceneCache,
     pub op: GizmoOp,
     /// Gizmo axes follow the placement (local) or the world.
@@ -328,6 +331,7 @@ impl ViewportView {
             playtest_rev: None,
             layers: None,
             labels: Vec::new(),
+            labels_for: None,
             live_scene: Default::default(),
             op: GizmoOp::Translate,
             local: false,
@@ -453,7 +457,9 @@ impl ViewportView {
         // it has moved half a unit, not on every frame of a drag.
         let eye = session.camera().eye();
         let plate_eye = eye.map(|c| (c * 2.0).round() as i32);
-        if world_changed || models_changed || layers_changed
+        let labels_for = (session.selection(), mirror::edited_game_type(app));
+        let labels_changed = self.labels_for.as_ref() != Some(&labels_for);
+        if world_changed || models_changed || layers_changed || labels_changed
             || self.playtest_rev != Some(playtest_rev)
             || self.markers_rev != Some(session.markers_rev())
             || self.plate_eye != Some(plate_eye)
@@ -461,7 +467,8 @@ impl ViewportView {
         {
             upload_placements(vp, gpu.device, app, &live.linked, eye);
             self.plate_eye = Some(plate_eye);
-            self.labels = mirror::gameplay_labels(app);
+            self.labels = mirror::gameplay_labels(app, eye);
+            self.labels_for = Some(labels_for);
             self.markers_rev = Some(session.markers_rev());
             self.playtest_rev = Some(playtest_rev);
             self.linked.clone_from(&live.linked);
