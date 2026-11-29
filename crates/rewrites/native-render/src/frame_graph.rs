@@ -187,6 +187,8 @@ pub(crate) struct Gpu<'a> {
     pub device: &'a wgpu::Device,
     pub queue: &'a wgpu::Queue,
     pub uploads: &'a gfx::ring::UploadPool,
+    /// The ring of query sets that time this draw's stages.
+    pub timer: &'a gfx::timing::StageTimer,
 }
 
 /// One draw of a frame: its encoder, upload arena and the persistent
@@ -202,6 +204,9 @@ struct Walk<'a, 'g> {
     bound: (TargetRef, TargetRef),
     report: FrameReport,
     watch: Watch,
+    /// This draw's slot in the timestamp ring; `None` where the adapter has
+    /// no timestamps or the ring is full.
+    timing: Option<gfx::timing::ActiveFrame<'g>>,
 }
 
 /// The frame's observer and where it is in the frame's passes.
@@ -229,6 +234,7 @@ impl<'a, 'g> Walk<'a, 'g> {
             bound: (TargetRef::SceneColour, TargetRef::SceneDepth),
             report: FrameReport { id, options, stages: 0, draws: 0, render_passes: 0, submits: 0 },
             watch: Watch { observer, recording, run: None, passes: 0, stage: None },
+            timing: gpu.timer.begin(gpu.device),
         }
     }
 
@@ -272,8 +278,16 @@ impl<'a, 'g> Walk<'a, 'g> {
     /// Ends the last run, submits and tells the observer the report.
     fn finish(mut self, scene: &FrameScene) -> FrameReport {
         self.end_run();
+        // The timestamps resolve on the last encoder and are read a few
+        // frames on, without waiting (gfx::timing).
+        let timing = self.timing.take();
+        let resolved = timing.as_ref().is_some_and(|t| t.resolve(&mut self.encoder));
         self.submit();
-        if let Some(observer) = self.watch.observer.take() {
+        if let Some(t) = timing.filter(|_| resolved) {
+            t.submitted();
+        }
+        if let Some(mut observer) = self.watch.observer.take() {
+            observer.gpu_times(&self.gpu.timer.latest(), self.gpu.timer.skipped());
             observer.complete(&self.report, summary_hash(scene));
         }
         self.report
@@ -392,6 +406,7 @@ impl<'a, 'g> Walk<'a, 'g> {
             copy: TargetCopy::Display,
         };
         let inputs = view(slot, c.size);
+        let key = gfx::timing::StageKey { stage: stage.name(), view: slot.view, slot: slot.slot.name() };
         self.report.stages += 1;
         if self.watch.recording {
             self.enter(colour, depth);
@@ -403,9 +418,18 @@ impl<'a, 'g> Walk<'a, 'g> {
             }
         }
         match stage.record(&attachments, &inputs) {
-            StageWork::Draws(draws) => self.draws(&c, &d, draws, stage.name()),
+            StageWork::Draws(draws) => self.draws(&c, &d, draws, key),
             StageWork::Encoded(encoded) => {
+                // The commands are the stage's own passes: timestamps
+                // between commands bound them.
+                let queries = self.timing.as_ref().and_then(|t| t.stage(key, true));
+                if let Some(q) = &queries {
+                    self.encoder.write_timestamp(&q.set, q.pair.begin);
+                }
                 (encoded.commands)(&mut self.encoder);
+                if let Some(q) = &queries {
+                    self.encoder.write_timestamp(&q.set, q.pair.end);
+                }
                 self.report.draws += encoded.draws as u64;
                 self.report.render_passes += encoded.passes as u64;
                 for _ in 0..encoded.draws {
@@ -443,7 +467,8 @@ impl<'a, 'g> Walk<'a, 'g> {
         }
     }
 
-    fn draws(&mut self, c: &Target, d: &Target, draws: ExternalDraws, name: &str) {
+    fn draws(&mut self, c: &Target, d: &Target, draws: ExternalDraws, key: gfx::timing::StageKey) {
+        let name = key.stage;
         if draws.packets.is_empty() {
             return;
         }
@@ -465,6 +490,8 @@ impl<'a, 'g> Walk<'a, 'g> {
             self.arena.write_front(self.gpu.device, self.gpu.queue, &buffer, offset, &bytes);
             self.written.insert((buffer, offset), bytes);
         }
+        // The stage's one pass writes its own first and last timestamp.
+        let queries = self.timing.as_ref().and_then(|t| t.stage(key, false));
         let mut pass = self.encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some(name),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -481,7 +508,11 @@ impl<'a, 'g> Walk<'a, 'g> {
                     store: wgpu::StoreOp::Store,
                 }),
             }),
-            timestamp_writes: None,
+            timestamp_writes: queries.as_ref().map(|q| wgpu::RenderPassTimestampWrites {
+                query_set: &q.set,
+                beginning_of_pass_write_index: Some(q.pair.begin),
+                end_of_pass_write_index: Some(q.pair.end),
+            }),
             occlusion_query_set: None,
             multiview_mask: None,
         });

@@ -248,6 +248,43 @@ Omitting `source` or specifying `"display"` reads or arms the display
 recorder independently. A request for `"private"` returns `UNAVAILABLE`
 when the host has no private scene renderer.
 
+### GPU time per stage
+
+`render.frame`'s `display_frame` and `private_frame`, and `render.stats`'
+`display_frame`, carry `gpu`: the GPU time of each graph stage, from
+timestamp queries (`crates/platform/gfx/src/timing.rs`). Each walk takes
+one of four query sets, writes a pair of timestamps per stage, resolves
+them on its last encoder and maps the readback buffer without waiting.
+A later walk collects what has completed, so `gpu` describes an earlier
+frame and says which: no frame ever waits on it. A stage that draws takes
+its pass's first and last timestamp; a stage that encodes its own passes
+takes timestamps between its commands (needs `TIMESTAMP_QUERY_INSIDE_ENCODERS`).
+
+```json
+"gpu": {
+  "status": "timed",
+  "measured_frame": 412, "frames_late": 3,
+  "total_us": 5210, "skipped_frames": 0,
+  "stages": [
+    {"view": 0, "slot": "opaque", "stage": "world", "us": 3120},
+    {"view": 0, "slot": "opaque", "stage": "fog",
+     "reason": "the stage encodes its own passes and the adapter lacks TIMESTAMP_QUERY_INSIDE_ENCODERS"}
+  ]
+}
+```
+
+- `status` is `timed`, `pending` (no timed frame read back yet, `reason`
+  says so) or `no timestamps` (the adapter lacks `TIMESTAMP_QUERY`;
+  `reason` names it). A stage that could not be timed has `reason` and no
+  `us`; a missing time is never a zero.
+- `measured_frame` and `frames_late` count the renderer's draws (a private
+  capture is one). `skipped_frames` counts draws that went untimed because
+  all four query sets were still in flight. At most 192 stages are timed
+  per frame.
+- `us` is the time from the stage's first GPU work to its last, so
+  stages that overlap on the GPU can sum to more than the frame.
+  `total_us` sums the measured stages.
+
 ### `render.stats`
 
 No params. `display_rate` is the frame owner's display-rate loop, the

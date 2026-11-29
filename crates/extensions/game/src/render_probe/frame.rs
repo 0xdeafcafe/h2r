@@ -9,7 +9,8 @@ use agent::compare::Rgba;
 use agent::render::private_graph::{DisplayEpoch, GraphRecording};
 use agent::render::DrawInfo;
 use agent_proto::{CaptureLighting, CaptureOptions};
-use agent_proto::frame_graph::{DisplayStats, FrameGraphStats};
+use agent_proto::frame_graph::{DisplayStats, FrameGraphStats, GpuTimes, GpuTimingStatus, StageGpuTime};
+use gfx::timing::Timing;
 use frame_scene::SceneId;
 use frame_types::TargetRef;
 use native_render::{Lighting, RenderOptions};
@@ -55,6 +56,44 @@ fn stats(id: SceneId, present: u64, options: RenderOptions) -> FrameGraphStats {
         backend_draws: 0,
         submits: 0,
         e3: None,
+        gpu: None,
+    }
+}
+
+/// `render.frame` and `render.stats`' `gpu` for what the timestamp ring
+/// has (docs/runtime/agent-api-render.md, "GPU time per stage").
+fn gpu_times(timing: &Timing, skipped: u64) -> GpuTimes {
+    let empty = |status, reason: &str| GpuTimes {
+        status,
+        reason: Some(reason.to_owned()),
+        measured_frame: None,
+        frames_late: None,
+        total_us: 0,
+        skipped_frames: skipped,
+        stages: Vec::new(),
+    };
+    match timing {
+        Timing::NoTimestamps(why) => empty(GpuTimingStatus::NoTimestamps, why),
+        Timing::Pending => empty(GpuTimingStatus::Pending, "no timed frame has been read back yet"),
+        Timing::Measured(t) => GpuTimes {
+            status: GpuTimingStatus::Timed,
+            reason: None,
+            measured_frame: Some(t.frame),
+            frames_late: Some(t.late),
+            total_us: t.total_nanos() / 1000,
+            skipped_frames: skipped,
+            stages: t
+                .stages
+                .iter()
+                .map(|s| StageGpuTime {
+                    view: s.key.view,
+                    slot: s.key.slot.to_owned(),
+                    stage: s.key.stage.to_owned(),
+                    us: s.nanos.as_ref().ok().map(|n| n / 1000),
+                    reason: s.nanos.as_ref().err().cloned(),
+                })
+                .collect(),
+        },
     }
 }
 
@@ -75,12 +114,13 @@ struct Display {
     graph: Option<GraphRecording>,
     colour: TargetRef,
     depth: TargetRef,
+    gpu: Option<GpuTimes>,
 }
 
 impl Display {
     fn begin(epoch: DisplayEpoch, present: u64, id: SceneId, options: RenderOptions) -> Self {
         let graph = GraphRecording::begin_display(epoch, || stats(id, present, options));
-        Self { epoch, present, id, options, graph, colour: TargetRef::None, depth: TargetRef::None }
+        Self { epoch, present, id, options, graph, colour: TargetRef::None, depth: TargetRef::None, gpu: None }
     }
 }
 
@@ -159,9 +199,14 @@ impl WalkObserver for Display {
         }
     }
 
+    fn gpu_times(&mut self, timing: &Timing, skipped: u64) {
+        self.gpu = Some(gpu_times(timing, skipped));
+    }
+
     fn complete(self: Box<Self>, report: &FrameReport, scene_hash: u64) {
-        let Self { epoch, present, id, options, graph, .. } = *self;
-        if let Some(graph) = graph {
+        let Self { epoch, present, id, options, graph, gpu, .. } = *self;
+        if let Some(mut graph) = graph {
+            graph.set_gpu(gpu.clone());
             graph.complete(scene_hash, report.render_passes, report.draws, report.submits, None);
         }
         epoch.presented(DisplayStats {
@@ -172,9 +217,11 @@ impl WalkObserver for Display {
             lighting: mode(options.lighting),
             options: names(&options),
             e3: None,
+            gpu: None,
             render_passes: report.render_passes,
             backend_draws: report.draws,
             submits: report.submits,
+            gpu,
         });
     }
 }
@@ -213,6 +260,36 @@ mod tests {
         }
         assert_eq!(CaptureOptions::VALUES.map(|(f, _)| f), native_render::options::FIELDS);
         assert_eq!(names(&RenderOptions::ENHANCED).shadows.as_deref(), Some("high"));
+    }
+
+    #[test]
+    fn stage_times_become_microseconds_and_a_failed_stage_keeps_its_reason() {
+        use gfx::timing::{StageKey, StageTime, StageTimes};
+        let key = |stage| StageKey { stage, view: 1, slot: "opaque" };
+        let t = Timing::Measured(StageTimes {
+            frame: 7,
+            late: 3,
+            stages: vec![
+                StageTime { key: key("world"), nanos: Ok(2_500_000) },
+                StageTime { key: key("fog"), nanos: Err("no encoder timestamps".into()) },
+            ],
+        });
+        let g = gpu_times(&t, 2);
+        assert_eq!((g.status, g.measured_frame, g.frames_late, g.total_us, g.skipped_frames), (GpuTimingStatus::Timed, Some(7), Some(3), 2500, 2));
+        assert_eq!((g.stages[0].us, g.stages[0].reason.as_deref()), (Some(2500), None));
+        assert_eq!((g.stages[1].us, g.stages[1].reason.as_deref()), (None, Some("no encoder timestamps")));
+        assert_eq!((g.stages[0].view, g.stages[0].slot.as_str(), g.stages[0].stage.as_str()), (1, "opaque", "world"));
+    }
+
+    #[test]
+    fn no_timestamps_and_pending_are_named_never_a_zero() {
+        let none = gpu_times(&Timing::NoTimestamps("the adapter lacks TIMESTAMP_QUERY".into()), 0);
+        assert_eq!(none.status, GpuTimingStatus::NoTimestamps);
+        assert_eq!(none.reason.as_deref(), Some("the adapter lacks TIMESTAMP_QUERY"));
+        assert!(none.stages.is_empty() && none.measured_frame.is_none());
+        let pending = gpu_times(&Timing::Pending, 0);
+        assert_eq!(pending.status, GpuTimingStatus::Pending);
+        assert!(pending.reason.is_some());
     }
 
     #[test]
