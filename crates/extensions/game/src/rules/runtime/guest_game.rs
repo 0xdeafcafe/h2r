@@ -304,17 +304,9 @@ impl Game for GuestGame<'_> {
                 .zip(int(1))
                 .map(|(player, lives)| Call::SetLives { player, lives }),
             id::RESPAWN => p.map(Call::Respawn),
-            // The VM holds the role on every record. The retail Juggernaut
-            // setter also posts the announcement and updates its team mask.
-            id::ROLE_TRAITS => match call.args.get(1) {
-                Some(Arg::Bool(on))
-                    if guest::engine_index(self.m).ok().flatten()
-                        == Some(crate::rules::roles::JUGGERNAUT) =>
-                {
-                    p.map(|player| Call::RoleTraits { player, on: *on })
-                }
-                _ => None,
-            },
+            // The VM holds the role (`rules::roles` answers the trait
+            // queries from it): no engine call.
+            id::ROLE_TRAITS => None,
             id::HOVER | id::UNLOAD => crate::rules::world::vehicles::plan(self.m, self.table, call),
             id::RESET_OBJECTIVE => match call.args.first() {
                 Some(Arg::Object(Some(o))) => Some(Call::ResetObjective(*o)),
