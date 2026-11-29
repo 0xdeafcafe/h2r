@@ -55,6 +55,9 @@ pub mod kind {
     pub const CACHE: u16 = 16;
     /// The net levels (`sim_world::net`).
     pub const NET: u16 = 17;
+    /// The particle, emitter and particle system pools
+    /// (`sim_effects::particle::table`).
+    pub const PARTICLES: u16 = 18;
     /// The test store; the one store wave 1 fills.
     pub const PROBE: u16 = 0x100;
 }

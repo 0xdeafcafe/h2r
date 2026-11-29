@@ -37,6 +37,8 @@
 //! - [`random`]: the shared stream's two draws, run on the guest's x87
 //!   state with the recompiler's x87 helpers.
 //! - [`dispatch`]: what the switch's Rust entry does with each part.
+//! - [`particle`]: the particle, emitter and system pools, the update
+//!   `0x247140`, the birth data and the 30 Hz stepper Theater plays with.
 //! - [`scene`]: decal, light and lens flare parts as events for the
 //!   renderer's scene. They live in Rust, never in guest memory, so the
 //!   arena hash does not see them.
@@ -59,6 +61,7 @@ pub mod lifecycle;
 pub mod light;
 pub mod object;
 pub mod parts;
+pub mod particle;
 pub mod random;
 pub mod rows;
 pub mod scene;
