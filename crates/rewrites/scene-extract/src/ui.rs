@@ -816,6 +816,11 @@ fn widget(overlay: &mut Overlay, text: &dyn UiText, w: &UiWidget) -> Result<Opti
             if string.is_empty() {
                 return Ok(None);
             }
+            // A rectangle wholly off the canvas shows nothing (the guest
+            // clips each glyph to the window, `0x0013f700`): not a refusal.
+            if clip_of(rect).intersect(&all).is_empty() {
+                return Ok(None);
+            }
             // A button glyph left by the substitution pass is a character
             // to the line scanner (`0x0013f5a0`, type 4).
             let glyphs = text
@@ -842,10 +847,16 @@ fn widget(overlay: &mut Overlay, text: &dyn UiText, w: &UiWidget) -> Result<Opti
                 let mut first = None;
                 for glyph in glyphs {
                     let shifted = OverlayGlyph { rect: glyph.rect.map(|v| v + lift), ..glyph };
-                    let item = overlay.push_text_run(material, shadow_clip,
-                        [0.0, 0.0, 0.0, face[3]], &[shifted]).map_err(refused)?;
+                    // A shadow moved off the canvas's edge is clipped away.
+                    match overlay.push_text_run(material, shadow_clip, [0.0, 0.0, 0.0, face[3]], &[shifted]) {
+                        Ok(item) => {
+                            first.get_or_insert(item);
+                        }
+                        Err(OverlayError::Clip) => {}
+                        Err(e) => return Err(refused(e)),
+                    }
+                    let item = overlay.push_text_run(material, clip, face, &[glyph]).map_err(refused)?;
                     first.get_or_insert(item);
-                    overlay.push_text_run(material, clip, face, &[glyph]).map_err(refused)?;
                 }
                 return Ok(first);
             }
@@ -1219,6 +1230,42 @@ mod tests {
             assert_eq!(shadow.rect, face.rect.map(|edge| edge + scale));
             assert_eq!(shadow_lift(scale), scale);
         }
+    }
+
+    /// A text whose rectangle is wholly off the canvas draws nothing (the
+    /// guest clips every glyph to the window), and is not a refusal; one
+    /// whose shadow alone leaves the canvas still draws its face.
+    #[test]
+    fn a_label_off_the_canvas_draws_nothing_and_is_not_refused() {
+        let label = |rect: [i16; 4]| {
+            let mut l = w(6, 0.0, 0);
+            l.rect = rect;
+            l.content = UiContent::Text {
+                font: 1,
+                text: vec![0x41],
+                justify: Justify::Left,
+                color: [1.0; 4],
+                shadow: true,
+                layout: TextLayout::default(),
+            };
+            l
+        };
+        let draw = |l: UiWidget| {
+            let frame = UiFrame { draws: vec![UiDraw::Screen(UiScreen { backdrop: None, widgets: vec![l] })] };
+            let mut o = Overlay::default();
+            let listed = draw_list(&frame, &Scaled, &mut o);
+            (o, listed)
+        };
+        // Header rectangles are about the centre, Y up: 400 is past the
+        // canvas's right edge (320 from the centre).
+        let (o, listed) = draw(label([5, 400, -5, 420]));
+        assert!(o.is_empty());
+        assert_eq!((listed[0].item, &listed[0].note), (None, &None));
+        // Its left edge is the canvas's last column: the shadow's clip,
+        // moved a pixel right, is off the canvas; the face is not.
+        let (o, listed) = draw(label([5, 319, -5, 330]));
+        assert_eq!(listed[0].note, None);
+        assert_eq!(o.items.len(), 1, "the face alone");
     }
 
     /// Cells that lay out a text at any layout scale, as the real fonts do
