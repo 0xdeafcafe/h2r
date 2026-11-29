@@ -1,0 +1,177 @@
+//! The small family bodies (`sim_collision::clusters::abi::thunks`) against
+//! the lifted guest: each entry and every resume site, with the callees
+//! running as guest code between the port's segments (the pattern of
+//! `bsp_switch`). One case set per body; the CPU, flags and every stored
+//! byte must match.
+use super::*;
+use sim_collision::clusters::abi::thunks as t;
+
+type Body<'b> = &'b dyn Fn(&mut CpuAbi, &mut Ram<'_>, u32) -> Result<TransferAbi, GuestFault>;
+
+const TABLE: u32 = 0x0065_0000;
+const ARRAY: u32 = 0x0065_1000;
+const OBJECTS: u32 = 0x0065_2000;
+const VARIANT: u32 = 0x0066_0000;
+const RECORD: u32 = 0x0067_0000;
+
+fn run_port<'m>(
+    oracle: &mut Oracle<'_>,
+    c: &CpuAbi,
+    m: &Ram<'m>,
+    case: &str,
+    entry: u32,
+    sites: &[u32],
+    body: Body<'_>,
+) -> (Cpu, Ram<'m>) {
+    let mut abi = *c;
+    let mut mem = m.clone();
+    let mut pc = entry;
+    let mut transfer = body(&mut abi, &mut mem, pc)
+        .unwrap_or_else(|f| panic!("{case}: port at {pc:#x}: {f:?}"));
+    let mut got = ir_cpu(&abi);
+    for _ in 0..4_000_000 {
+        pc = transfer.target_pc;
+        got.eip = pc;
+        if pc == HARNESS_EXIT {
+            return (got, mem);
+        }
+        if pc == entry || sites.contains(&pc) {
+            let mut abi = lifted::cpu::from_interp(&got);
+            transfer = body(&mut abi, &mut mem, pc)
+                .unwrap_or_else(|f| panic!("{case}: port at {pc:#x}: {f:?}"));
+            got = lifted::cpu::to_interp(&abi);
+            continue;
+        }
+        oracle.prime(pc);
+        let step = interp::step(&mut got, &mut mem, &oracle.cache[&pc])
+            .unwrap_or_else(|e| panic!("{case} at {pc:#x}: {e:?}"));
+        transfer = TransferAbi::jump(step.target());
+    }
+    panic!("{case}: step limit at {pc:#x}");
+}
+
+fn compare(
+    oracle: &mut Oracle<'_>,
+    c: &CpuAbi,
+    m: &Ram<'_>,
+    case: &str,
+    entry: u32,
+    sites: &[u32],
+    body: Body<'_>,
+) {
+    let (mut gc, mut gm) = (ir_cpu(c), m.clone());
+    oracle.run(&mut gc, &mut gm, entry);
+    let (got, nm) = run_port(oracle, c, m, case, entry, sites, body);
+    assert_eq!(got, gc, "{case}: CPU");
+    for p in nm.touched(&gm, c.esp, (0, 0)) {
+        assert_eq!(nm.get(p), gm.get(p), "{case}: byte at {p:#x}");
+    }
+}
+
+/// The object table: handles `0..8` name objects whose `+0x134` word is
+/// `states[handle]`; the garbage above the handle's low 16 bits is kept.
+fn objects(m: &mut Ram<'_>, states: [u32; 8]) {
+    m.word(0x004e_0300, TABLE);
+    m.word(TABLE + 0x44, ARRAY);
+    for h in 0..8u32 {
+        m.word(ARRAY + 12 * h + 8, OBJECTS + 0x400 * h);
+        m.word(OBJECTS + 0x400 * h + 0x134, states[h as usize]);
+    }
+}
+
+fn variant_bytes(m: &mut Ram<'_>, rng: &mut Rng) {
+    for i in 0..0x130 / 4 {
+        m.word(VARIANT + 4 * i, rng.next());
+    }
+}
+
+macro_rules! entry_case {
+    ($oracle:expr, $m:expr, $rng:expr, $case:expr, $module:ident, $setup:expr) => {{
+        let mut c = entry_cpu($rng, t::$module::ENTRY);
+        c.esp = STACK;
+        let mut m = $m.clone();
+        $setup(&mut c, &mut m);
+        compare(
+            $oracle,
+            &c,
+            &m,
+            $case,
+            t::$module::ENTRY,
+            t::$module::SITES,
+            &|c, g, pc| t::$module::run(c, g, pc),
+        );
+    }};
+}
+
+#[test]
+fn object_state_thunks_match_the_guest() {
+    with_oracle("object state thunks differential test", |oracle, image| {
+        let m0 = fresh(image);
+        for (n, states) in [[0; 8], [1; 8], [2; 8], [0, 1, 2, 3, 0, 1, 2, 3]].into_iter().enumerate() {
+            for handle in 0..4u32 {
+                let mut rng = Rng(0x7f4a_7c15_9e37_79b9 ^ (n as u64 * 16 + u64::from(handle) + 1));
+                let h = handle | (rng.next() & 0xffff_0000);
+                let case = format!("object state {} handle {h:#x}", states[handle as usize]);
+                let setup = |c: &mut CpuAbi, m: &mut Ram<'_>| {
+                    objects(m, states);
+                    m.word(STACK + 4, 0x1357);
+                    m.word(STACK + 8, 0x2468);
+                    c.eax = h;
+                    c.ecx = h;
+                    c.edx = h;
+                };
+                entry_case!(oracle, m0, &mut rng, &case, object_a, setup);
+                entry_case!(oracle, m0, &mut rng, &case, object_b, setup);
+                entry_case!(oracle, m0, &mut rng, &case, object_c, setup);
+                entry_case!(oracle, m0, &mut rng, &case, object_d, setup);
+            }
+        }
+    });
+}
+
+#[test]
+fn variant_helpers_match_the_guest() {
+    with_oracle("variant helpers differential test", |oracle, image| {
+        let m0 = fresh(image);
+        for (n, index) in [u32::MAX, 0, 3, 27].into_iter().enumerate() {
+            let mut rng = Rng(0x3779_b97f_4a7c_159e ^ (n as u64 + 1));
+            let case = format!("variant index {index:#x}");
+            entry_case!(oracle, m0, &mut rng, &case, variant_check, |c: &mut CpuAbi, m: &mut Ram<'_>| {
+                variant_bytes(m, &mut Rng(n as u64 + 11));
+                c.eax = VARIANT;
+                c.edx = index;
+            });
+            entry_case!(oracle, m0, &mut rng, &case, variant_save, |c: &mut CpuAbi, m: &mut Ram<'_>| {
+                variant_bytes(m, &mut Rng(n as u64 + 21));
+                m.word(STACK + 4, index);
+                c.eax = VARIANT;
+            });
+            entry_case!(oracle, m0, &mut rng, &case, variant_load, |c: &mut CpuAbi, m: &mut Ram<'_>| {
+                variant_bytes(m, &mut Rng(n as u64 + 31));
+                m.word(STACK + 4, 0x55aa);
+                c.eax = VARIANT;
+                c.ecx = index;
+            });
+        }
+    });
+}
+
+#[test]
+fn handle_close_and_flag_clear_match_the_guest() {
+    with_oracle("handle close and flag clear differential test", |oracle, image| {
+        let m0 = fresh(image);
+        for n in 0..3u64 {
+            let mut rng = Rng(0x9e37_79b9_7f4a_7c15 ^ (n + 1));
+            entry_case!(oracle, m0, &mut rng, "handle close", handle_close, |c: &mut CpuAbi, m: &mut Ram<'_>| {
+                m.word(0x0047_0024, 0x1000 + n as u32);
+                c.eax = n as u32;
+            });
+            entry_case!(oracle, m0, &mut rng, "flag clear", flag_clear, |c: &mut CpuAbi, m: &mut Ram<'_>| {
+                for i in 0..0x3800 / 4 {
+                    m.word(RECORD + 4 * i, u32::MAX);
+                }
+                c.eax = RECORD;
+            });
+        }
+    });
+}

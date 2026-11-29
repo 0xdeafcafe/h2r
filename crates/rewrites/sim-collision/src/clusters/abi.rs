@@ -20,6 +20,7 @@ use std::sync::Arc;
 
 pub mod bsp_switch;
 pub mod spatial;
+pub mod thunks;
 
 /// The x87 state the flood's sequences run under: every exception masked,
 /// any precision and rounding, two free registers. The commit sets the
