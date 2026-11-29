@@ -54,14 +54,12 @@
 //! Instruction immediates the public source must not carry (string IDs)
 //! are read from the loaded image, as are the `.rdata` constants.
 
-mod actions;
 mod leaves;
 pub(in crate::sim_objects) mod look;
 // Slice 7b: the biped post-physics update and its tree.
 pub(in crate::sim_objects) mod post;
 pub(in crate::sim_objects) mod state;
 
-pub(super) use actions::{ACTIONS_SITES, actions_update};
 pub(super) use leaves::{airborne_test, animation_kind, carrier, seconds_to_ticks};
 pub(super) use look::{LOOK_SITES, look_update};
 pub(super) use post::{

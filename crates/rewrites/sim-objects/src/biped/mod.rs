@@ -1,0 +1,103 @@
+//! The biped update's typed systems (docs/engine/sim-world-design.md,
+//! slice K3), each `async` over [`BipedHost`]. The host reads and writes the
+//! guest's memory (a biped's body is read in place, byte for byte as retail
+//! does) and answers the guest functions a system still needs; the live
+//! host is `sim_bridge::sim_biped`.
+
+use guest_layout::points;
+
+pub mod actions;
+
+/// The "no object" handle.
+pub const NONE: u32 = u32::MAX;
+
+/// What the biped systems need of the guest: its memory and the guest
+/// functions they call.
+#[allow(async_fn_in_trait)]
+pub trait BipedHost {
+    fn read8(&self, addr: u32) -> u8;
+    fn read16(&self, addr: u32) -> u16;
+    fn read32(&self, addr: u32) -> u32;
+    fn write8(&mut self, addr: u32, v: u8);
+    fn write16(&mut self, addr: u32, v: u16);
+    fn write32(&mut self, addr: u32, v: u32);
+
+    /// The body of `object` in guest memory
+    /// (`[[objects] + 0x44] + (object & ffff) * 12 + 8`).
+    fn body(&self, object: u32) -> u32 {
+        let array = self.read32(points::OBJECTS.base);
+        let data = self.read32(array.wrapping_add(0x44));
+        self.read32(data.wrapping_add((object & 0xffff).wrapping_mul(12)).wrapping_add(8))
+    }
+
+    /// An action callback of the action table (`e6830`): `ecx` the object,
+    /// `(object, index)` on the stack; its `al`.
+    async fn action_callback(&mut self, callback: u32, object: u32, index: u32) -> bool;
+}
+
+#[cfg(test)]
+pub(crate) mod fake {
+    //! A host over a byte map whose callouts are scripted.
+
+    use super::BipedHost;
+    use std::collections::HashMap;
+    use std::future::Future;
+    use std::pin::pin;
+    use std::task::{Context, Poll, Waker};
+
+    #[derive(Default)]
+    pub(crate) struct Fake {
+        pub(crate) mem: HashMap<u32, u8>,
+        pub(crate) body: u32,
+        pub(crate) answers: HashMap<u32, bool>,
+        pub(crate) calls: Vec<(u32, u32, u32)>,
+    }
+
+    impl Fake {
+        pub(crate) fn put(&mut self, at: u32, v: u32) {
+            self.write32(at, v);
+        }
+    }
+
+    impl BipedHost for Fake {
+        fn read8(&self, a: u32) -> u8 {
+            *self.mem.get(&a).unwrap_or(&0)
+        }
+        fn read16(&self, a: u32) -> u16 {
+            u16::from_le_bytes([self.read8(a), self.read8(a + 1)])
+        }
+        fn read32(&self, a: u32) -> u32 {
+            u32::from_le_bytes([self.read8(a), self.read8(a + 1), self.read8(a + 2), self.read8(a + 3)])
+        }
+        fn write8(&mut self, a: u32, v: u8) {
+            self.mem.insert(a, v);
+        }
+        fn write16(&mut self, a: u32, v: u16) {
+            for (i, b) in v.to_le_bytes().into_iter().enumerate() {
+                self.mem.insert(a + i as u32, b);
+            }
+        }
+        fn write32(&mut self, a: u32, v: u32) {
+            for (i, b) in v.to_le_bytes().into_iter().enumerate() {
+                self.mem.insert(a + i as u32, b);
+            }
+        }
+        fn body(&self, _: u32) -> u32 {
+            self.body
+        }
+        async fn action_callback(&mut self, callback: u32, object: u32, index: u32) -> bool {
+            self.calls.push((callback, object, index));
+            self.answers[&index]
+        }
+    }
+
+    /// Runs a future whose host never waits.
+    pub(crate) fn block_on<F: Future>(f: F) -> F::Output {
+        let mut f = pin!(f);
+        let mut cx = Context::from_waker(Waker::noop());
+        match f.as_mut().poll(&mut cx) {
+            Poll::Ready(v) => v,
+            Poll::Pending => panic!("a scripted host answers every callout at once"),
+        }
+    }
+}

@@ -4189,7 +4189,7 @@ fn biped_entry(g: &mut Guest, cpu: &mut Cpu, root: u32, case: u32) {
     let biped = object(case);
     let c = case as usize;
     match root {
-        r if [points::BIPED_UPDATE.base, points::BIPED_TIMER_UPDATE.base, points::UNIT_ACTIONS_UPDATE.base].contains(&r) => {
+        r if [points::BIPED_UPDATE.base, points::BIPED_TIMER_UPDATE.base].contains(&r) => {
             word(g, STACK + 4, biped);
         }
         r if r == points::BIPED_ACTION.base => {
@@ -4274,7 +4274,6 @@ fn biped_update_leaves() {
 
 #[test]
 fn biped_update_segments() {
-    biped_transcripts(&points::UNIT_ACTIONS_UPDATE, 6);
     biped_transcripts(&points::BIPED_TIMER_UPDATE, 12);
     biped_transcripts(&points::BIPED_ACTION, 2);
     biped_transcripts(&points::BIPED_FALL_UPDATE, 12);

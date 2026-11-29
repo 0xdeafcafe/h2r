@@ -130,7 +130,6 @@ pub const TYPES: &[&Point] = &[
     // are typed entries: `sim_bridge::sim_biped_leaves`).
     &points::BIPED_UPDATE,
     &points::BIPED_TIMER_UPDATE,
-    &points::UNIT_ACTIONS_UPDATE,
     &points::BIPED_ACTION,
     &points::BIPED_FALL_UPDATE,
     &points::BIPED_ANIMATION_STATE_UPDATE,

@@ -15,6 +15,7 @@
 
 pub mod aim_assist;
 pub mod anim_channels;
+pub mod biped;
 pub mod biped_leaves;
 pub mod body_access;
 pub mod object_core;
