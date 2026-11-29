@@ -758,7 +758,7 @@ mod tests {
         let texel = |x: usize, y: usize| &rgba[(y * 16 + x) * 4..(y * 16 + x) * 4 + 4];
         assert_eq!(texel(1, 1), [255, 255, 255, 10]);
         assert_eq!(texel(3, 2), [255, 255, 255, 60]);
-        assert_eq!(texel(0, 0), [0, 0, 0, 0], "the space around it");
+        assert_eq!(texel(0, 0), [255, 255, 255, 0], "the space around it: white at zero alpha, so a linear tap does not darken the edge");
         assert!(pages.insert(6, 40, 3, 2, &[0; 6]), "already in");
         assert_eq!(pages.page(6).unwrap().2, 1, "unchanged");
         // 5 + 12 wide does not fit a 16 texel shelf: the next shelf.

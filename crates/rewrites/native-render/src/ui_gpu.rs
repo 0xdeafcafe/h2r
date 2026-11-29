@@ -1809,7 +1809,8 @@ mod tests {
         for y in 0..4 {
             assert_eq!(rgb(0, y), [0, 0, 255], "row {y}: the sprite");
             assert_eq!(rgb(1, y), [0, 0, 255], "row {y}: the sprite");
-            assert_eq!(rgb(2, y), [255, 255, 0], "row {y}: the glyph's covered texel");
+            let [r, g, b] = rgb(2, y);
+            assert!(r == g && r > 128 && b == 0, "row {y}: the glyph's covered texel, linear-filtered yellow: {:?}", [r, g, b]);
             assert_eq!(rgb(3, y), [0, 0, 0], "row {y}: the glyph's empty texel blends to nothing");
         }
         // A glyph added after the page is resident reaches it by its

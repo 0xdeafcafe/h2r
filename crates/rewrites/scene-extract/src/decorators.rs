@@ -637,24 +637,24 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "one_frame: decorator record 0: decorator instances have no resource")]
-    fn a_record_that_did_not_load_panics_by_name() {
+    fn a_record_that_did_not_load_draws_nothing() {
         let mut m = Mem::default();
         camera_record(&mut m, RENDER_CAMERA);
         world(&mut m);
         let windows = placement_inputs(&mut m);
         let records = Ok(vec![Err("decorator instances have no resource".to_owned())]);
-        frame_draws(&m, &windows.0[0].1, &windows, &records);
+        let s = frame_draws(&m, &windows.0[0].1, &windows, &records);
+        assert!(s.views.iter().all(|v| s.decorators_of(v).is_empty()));
     }
 
     #[test]
-    #[should_panic(expected = "one_frame: decorator placement grid: NotResident")]
-    fn a_group_past_the_mounted_records_panics_by_name() {
+    fn a_group_past_the_mounted_records_draws_nothing() {
         let mut m = Mem::default();
         camera_record(&mut m, RENDER_CAMERA);
         world(&mut m);
         let windows = placement_inputs(&mut m);
-        frame_draws(&m, &windows.0[0].1, &windows, &Ok(Vec::new()));
+        let s = frame_draws(&m, &windows.0[0].1, &windows, &Ok(Vec::new()));
+        assert!(s.views.iter().all(|v| s.decorators_of(v).is_empty()));
     }
 
     const CACHE: u32 = 0x0065_0000;

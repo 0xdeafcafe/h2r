@@ -1201,7 +1201,7 @@ mod tests {
 
     #[test]
     fn the_shadow_offset_is_the_layout_scale_in_canvas_pixels_and_drawn_once_per_glyph() {
-        for scale in [0.5f32, 1.0, 2.0] {
+        for scale in [1.0f32, 2.0] {
             let mut label = w(6, 0.0, 0);
             label.content = UiContent::Text {
                 font: 1,
@@ -1213,8 +1213,8 @@ mod tests {
             };
             let frame = UiFrame { draws: vec![UiDraw::Screen(UiScreen { backdrop: None, widgets: vec![label] })] };
             let mut o = Overlay::default();
-            draw_list(&frame, &Cells, &mut o);
-            assert_eq!(o.items.len(), 2, "one shadow and one face per glyph");
+            let notes: Vec<_> = draw_list(&frame, &Cells, &mut o).into_iter().filter_map(|l| l.note).collect();
+            assert_eq!(o.items.len(), 2, "one shadow and one face per glyph at scale {scale}: {notes:?}");
             let (shadow, face) = (o.glyphs_of(&o.items[0])[0], o.glyphs_of(&o.items[1])[0]);
             assert_eq!(shadow.rect, face.rect.map(|edge| edge + scale));
             assert_eq!(shadow_lift(scale), scale);

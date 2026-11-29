@@ -3028,6 +3028,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "h2-web"
+version = "0.1.0"
+dependencies = [
+ "map",
+ "serde",
+ "serde_json",
+ "xbe",
+ "xiso",
+]
+
+[[package]]
 name = "h2host"
 version = "0.1.0"
 dependencies = [
