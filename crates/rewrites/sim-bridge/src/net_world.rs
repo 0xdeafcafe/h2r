@@ -207,6 +207,10 @@ impl Bodies for WorldBodies<'_> {
     fn estimate(&self, _id: u32, _update: bool) -> u32 {
         SHARED_ESTIMATE
     }
+
+    fn space(&self) -> Option<&Space<'_>> {
+        Some(self.space)
+    }
 }
 
 /// The play the layer would carry.

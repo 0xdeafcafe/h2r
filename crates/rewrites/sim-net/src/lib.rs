@@ -13,6 +13,7 @@
 
 pub mod budget;
 pub mod candidate;
+pub mod control;
 pub mod correction;
 pub mod device;
 pub mod event;

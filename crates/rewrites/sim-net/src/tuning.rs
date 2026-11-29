@@ -97,6 +97,23 @@ pub struct RateTuning {
     pub capped_share: f32,
 }
 
+/// The control client's priority numbers (`0x8b890`): the row `0x4cf478` to
+/// `0x4cf490` that `0x66b00` writes (the words past entity type 16's row;
+/// `0x4cf474` is `0x4e20`, which `0x971ff` reads). Times are in ms.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ControlTuning {
+    /// `0x4cf478`: the priority of a slot with no control record waiting.
+    pub default_priority: f32,
+    /// `0x4cf47c`: a slot not sent for this long takes `stale_priority`.
+    pub stale_after: i32,
+    /// `0x4cf480`.
+    pub stale_priority: f32,
+    /// `0x4cf484`, `0x4cf488`: past the manager's own age, offset and slope on its relevance.
+    pub aged: [f32; 2],
+    /// `0x4cf48c`, `0x4cf490`: before it, offset and slope.
+    pub fresh: [f32; 2],
+}
+
 /// Everything the layer reads that retail fixed.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct NetTuning {
@@ -104,6 +121,7 @@ pub struct NetTuning {
     pub events: [EventTuning; EVENT_TYPES],
     pub aim: AimTuning,
     pub rate: RateTuning,
+    pub control: ControlTuning,
     /// A viewer's starting nearest distance squared (`[0x44aed4]`, f32::MAX).
     pub far: f32,
     /// Under this a direction is not taken (`[0x45dbdc]`).
@@ -195,6 +213,13 @@ impl NetTuning {
         aim: AimTuning {
             cone: [float(0x4c_ece8), float(0x4c_ecec)],
             floor: [float(0x4c_ecf0), float(0x4c_ecf4)],
+        },
+        control: ControlTuning {
+            default_priority: 0.5,
+            stale_after: 1000,
+            stale_priority: f32::from_bits(0x3f57_0a3d),
+            aged: [f32::from_bits(0x3f1e_b852), 0.25],
+            fresh: [f32::from_bits(0x3ea3_d70a), f32::from_bits(0x3e99_999a)],
         },
         rate: RateTuning {
             tick_hz: 30.0,

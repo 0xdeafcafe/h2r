@@ -56,12 +56,14 @@
 use std::collections::VecDeque;
 
 use crate::candidate::{self, Candidate, Tag};
+use crate::control;
 use crate::fill;
 use crate::event::{EVENT_KIND_BITS, EventQueue, EventSend, NetEvent, event_priority};
 use crate::limits::NetLimits;
 use crate::priority::{Priority, Sending, priority};
 use crate::relevance::{Place, Target, ViewerPlayer};
 use crate::settings::HostSettings;
+use crate::space::Space;
 use crate::stream::Stream;
 use crate::tags::{self, Effect, Entities as _, IdWire, NO_ENTITY, slot_of};
 use crate::tuning::NetTuning;
@@ -71,6 +73,8 @@ use crate::wire::{BitReader, BitWriter, Header, Truncated};
 /// The candidate client id of entities and of events (`[client + 4]`).
 pub const CLIENT_ENTITIES: u32 = 1;
 pub const CLIENT_EVENTS: u32 = 2;
+/// The 32-slot control client (`view + 0x14`, [`control`]).
+pub const CLIENT_CONTROL: u32 = control::CLIENT_ID;
 /// An event record's tag; the entity writers use 1 to 5, and 0 ends a body.
 pub const TAG_EVENT: u32 = 6;
 pub const TAG_END: u32 = 0;
@@ -130,6 +134,12 @@ pub trait Bodies {
     fn update_body(&mut self, id: u32, dirty: u32, context: u32, w: &mut Stream, reserve: i32, written: &mut u32) -> bool;
     /// The bits a body is expected to take, for the candidate's estimate.
     fn estimate(&self, id: u32, update: bool) -> u32;
+    /// The world's position grid, which the control client's state records
+    /// are written on. Bodies without a world give none, and a state record
+    /// waiting for a packet is then a panic by name.
+    fn space(&self) -> Option<&Space<'_>> {
+        None
+    }
 }
 
 /// What a packet carried, until it is acknowledged or lost.
@@ -150,6 +160,12 @@ pub struct Machine {
     in_flight_mask: Vec<u32>,
     pub players: Vec<ViewerPlayer>,
     pub events: EventQueue,
+    /// The machine's 32 control slots ([`control::Client`]).
+    pub control: control::Client,
+    /// The manager's answer for each control slot (`client + 0xc`, vtable
+    /// `+4`): the relevance, and the age in ms past which the slot has
+    /// waited long enough.
+    pub control_probe: [(f32, i32); control::SLOTS],
     /// Payload bytes of one packet.
     pub packet_bytes: usize,
     /// A packet every this many ticks (1: every tick).
@@ -175,6 +191,8 @@ impl Machine {
             in_flight_mask: vec![0; limits.entities],
             players: Vec::new(),
             events: EventQueue::default(),
+            control: control::Client::default(),
+            control_probe: [(1.0, 0); control::SLOTS],
             packet_bytes: DEFAULT_PACKET_BYTES,
             every: 1,
             next_sequence: 0,
@@ -649,7 +667,26 @@ fn gather(t: &NetTuning, entries: &[Option<Entry>], wire: IdWire, m: &Machine, n
             });
         }
     }
+    let mut probe = Probe(&m.control_probe);
+    for g in m.control.gather(&mut probe, candidate::MAX_CANDIDATES.saturating_sub(out.len()), now, &t.control) {
+        out.push(Candidate {
+            client: CLIENT_CONTROL,
+            priority: Priority { value: g.priority, relevance: -1.0, period: -1 },
+            bits: g.bits,
+            tag: Tag::Create,
+            slot: g.slot,
+        });
+    }
     out
+}
+
+/// The control client's manager: the answers the bridge set.
+struct Probe<'a>(&'a [(f32, i32); control::SLOTS]);
+
+impl control::Manager for Probe<'_> {
+    fn probe(&mut self, slot: usize) -> (f32, i32) {
+        self.0[slot]
+    }
 }
 
 /// The writers' view of the host's rows for one machine.
@@ -718,12 +755,23 @@ fn build(
     let left = w.remaining() - RESERVE;
     let mut effects: Vec<Effect> = Vec::new();
     let mut events: Vec<u64> = Vec::new();
+    let mut controls = 0usize;
     {
         let mut rows = Rows { wire, entries, state: &mut m.state, dirty: &m.dirty, bodies };
         let queue = &m.events;
+        let control_client = &mut m.control;
         let _ = candidate::select(&mut all, left, |c, _| {
             let before = w.pos;
-            if c.client == CLIENT_EVENTS {
+            if c.client == CLIENT_CONTROL {
+                let space = rows.bodies.space().unwrap_or_else(|| {
+                    panic!("sim-net: the control client has slot {} to write and the bodies give no position grid", c.slot)
+                });
+                match control_client.write_slot(c.slot, &mut w, RESERVE, space, now) {
+                    Ok(true) => controls += 1,
+                    Ok(false) => return None,
+                    Err(refusal) => panic!("sim-net: control slot {}: {refusal:?}", c.slot),
+                }
+            } else if c.client == CLIENT_EVENTS {
                 let pending = queue.get(c.slot)?;
                 w.push_marker();
                 w.write_bits(TAG_EVENT, TAG_BITS);
@@ -765,7 +813,7 @@ fn build(
             Some(w.pos - before)
         });
     }
-    if effects.is_empty() && events.is_empty() {
+    if effects.is_empty() && events.is_empty() && controls == 0 {
         return None;
     }
     w.write_bits(TAG_END, TAG_BITS);
