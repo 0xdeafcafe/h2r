@@ -3,13 +3,16 @@
 use guest_layout::entry::{Cx, EntryError, GuestCall};
 use guest_layout::memory::{GuestMemory, MemFault};
 use guest_layout::points::TAG_ENTRIES;
+mod advance;
+use advance::Advance;
+pub use advance::DISPATCH_EVENTS;
+
 use sim_anim::manager_channels::{BlendTimer, ChannelStatus, ClipRef, Playback, clip_duration};
 
 const ONE: u32 = 0x45dbc0;
 pub const RESOLVE_ELEMENT: u32 = 0x1daea0;
-pub const ADVANCE_CHANNEL: u32 = 0x1c66a0;
 pub(crate) const SECONDS_PER_FRAME: u32 = 0x45dc6c;
-pub(crate) const CHANNEL_EVENT_MASK: u32 = 0x1c69b0;
+pub const CHANNEL_EVENT_MASK: u32 = 0x1c69b0;
 const FRAME_RATE: u32 = 0x45dcfc;
 const SMALL: u32 = 0x45dbdc;
 
@@ -142,7 +145,7 @@ impl Channel {
         callback: u32,
         context: u32,
     ) -> Result<(), EntryError> {
-        let target = cx.write(|memory| -> Result<Option<(u32, u32)>, MemFault> {
+        let target = cx.write(|memory| -> Result<Option<u32>, MemFault> {
             let delay = memory.u8(self.at(0x10))?;
             memory.set_u16(self.at(0x14), 0)?;
             memory.set_u16(self.at(0x16), 0)?;
@@ -163,17 +166,18 @@ impl Channel {
             let frames = simd::mulss(&mut mxcsr, scaled, fps).expect("masked SSE");
             let frame = memory.u32(self.at(0x1c))?;
             let target = simd::addss(&mut mxcsr, frames, frame).expect("masked SSE");
-            Ok(Some((target as u32, time)))
+            Ok(Some(target as u32))
         })?;
-        if let Some((target, time)) = target {
-            cx.call(
-                GuestCall::new(ADVANCE_CHANNEL)
-                    .reserve(below.wrapping_add(16))
-                    .eax(self.0)
-                    .ecx(manager)
-                    .edx(time)
-                    .xmm0(u128::from(target))
-                    .args([self.0, target, manager, callback, context]),
+        if let Some(target) = target {
+            self.advance_to(
+                cx,
+                below.wrapping_add(16),
+                Advance {
+                    manager,
+                    callback,
+                    context,
+                },
+                target,
             )
             .await?;
         }
@@ -238,7 +242,7 @@ pub(crate) struct GraphBinding {
 }
 
 pub(crate) const LOOKUP_GRAPH_CLIP: u32 = 0x1dbc80;
-pub(crate) const REMAP_CLIP: u32 = 0x1cb3b0;
+pub const REMAP_CLIP: u32 = 0x1cb3b0;
 
 #[derive(Clone, Copy)]
 pub(crate) struct ClipQuery {
@@ -452,23 +456,18 @@ impl Manager {
         let frames = cx.read(|memory| memory.u16(secondary_element.wrapping_add(0x14)))? as i16;
         let frames = sim_core::det::from_int(i32::from(frames));
         let target = simd::mulss(&mut mxcsr, frames.into(), fraction).expect("masked SSE");
-        cx.call(
-            GuestCall::new(ADVANCE_CHANNEL)
-                .reserve(below)
-                .ecx(update.context)
-                .edx(update.callback)
-                .esi(self.0)
-                .edi(secondary.0)
-                .xmm0(target)
-                .args([
-                    secondary.0,
-                    target as u32,
-                    self.0,
-                    update.callback,
-                    update.context,
-                ]),
-        )
-        .await?;
+        secondary
+            .advance_to(
+                cx,
+                below,
+                Advance {
+                    manager: self.0,
+                    callback: update.callback,
+                    context: update.context,
+                },
+                target as u32,
+            )
+            .await?;
         Ok(updated)
     }
 

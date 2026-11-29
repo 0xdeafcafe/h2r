@@ -409,7 +409,9 @@ mod anim {
             c(0x10ee20, 0, &[ECX], &[], &[]),
             c(0x1060a0, 0, &[EAX, ECX], &[], &[]),
             c(0x1ce180, 3, &[ECX, EDX, EDI], &[], &[]),
-            c(0x1c66a0, 5, &[], &[], &[]),
+            c(0x1c7450, 6, &[EBX], &[], &[]),
+            c(0x1c69b0, 0, &[ESI], &[], &[]),
+            c(0x1cb3b0, 1, &[EDI, ESI], &[], &[]),
             c(0x114330, 0, &[EAX], &[], &[]),
             c(0x110fc0, 0, &[EAX], &[], &[]),
             c(0xba350, 1, &[ESI], &[], &[]),
@@ -427,6 +429,21 @@ mod anim {
             match s.target {
                 0x10eef0 | 0x10f5f0 => pool[(m as usize) % pool.len()],
                 0x1c6440 | 0x1daea0 => RECORD_BLOCK,
+                0x1c7450 => {
+                    // Callbacks are allowed to replace the live primary clip
+                    // or move the loop start on the outgoing element.
+                    if m % 11 == 0 {
+                        ram.put(UNIT_BODY + AB + 4, 0x0002_ffff);
+                    }
+                    if m % 7 == 0 && s.args[1] == RECORD_BLOCK {
+                        ram.put(RECORD_BLOCK + 0x2e, 2);
+                    }
+                    m & 0x1f
+                }
+                0x1cb3b0 => {
+                    ram.put(s.regs[ESI], s.args[0]);
+                    s.regs[ESI]
+                }
                 0xb8bd0 => POSITION_BLOCK,
                 // The vector and the local vector the seat chain fills.
                 0x1c7380 | 0x1c73a0 => {
@@ -475,8 +492,11 @@ mod anim {
         put(mem, b + REC + 0x34, r.pick(&[0, 0x10000, 0x10_0000]));
         // The channels: names, flags, clip words, definitions, notices.
         let channel = |mem: &mut FlatMemory, r: &mut Rng, at: u32| {
-            put(mem, at, if r.below(4) == 0 { NONE } else { r.pick(&pool) });
-            put8(mem, at + 6, &(r.pick(&[0xffff, 1, 7]) as u16).to_le_bytes());
+            put(mem, at, if r.below(4) == 0 { NONE } else { r.pick(&[0, 1, 2]) });
+            put8(mem, at + 4, &u16::MAX.to_le_bytes());
+            put8(mem, at + 6, &r.pick(&[0xffffu16, 1, 7]).to_le_bytes());
+            put(mem, at + 0x18, r.pick(&[0.0f32, 1.0, 2.0]).to_bits());
+            put(mem, at + 0x1c, r.pick(&[0.0f32, 1.0, 7.5, 8.0]).to_bits());
             put(mem, at + 8, r.next());
             put8(mem, at + 0x11, &[r.next() as u8]);
             put8(mem, at + 0x12, &(r.next() as u16).to_le_bytes());
@@ -494,6 +514,7 @@ mod anim {
         put(mem, clock + 4, (1.0f32 / 30.0).to_bits());
         put8(mem, 0x46fbf4, &[r.pick(&[0u8, 1])]);
         put8(mem, RECORD_BLOCK + 0x14, &8u16.to_le_bytes());
+        put8(mem, RECORD_BLOCK + 0x2e, &0u16.to_le_bytes());
         put8(mem, RECORD_BLOCK + 0x18, &[r.pick(&[0u8, 2])]);
         let ab = b + AB;
         put(mem, ab + 0x68, r.pick(&[NONE, 5]));

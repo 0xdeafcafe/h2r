@@ -904,7 +904,7 @@ mod players {
         Leaf(fin::UNIT_FLAG, "c", 0, 0),
         Leaf(fin::UNIT_FLAG_2, "a", 0, 0),
         Leaf(0x1dbc80, "a", 8, 32),
-        Leaf(0x1c66a0, "", 5, 20),
+        Leaf(0x1c7450, "b", 6, 24),
         Leaf(0x1cb3b0, "is", 1, 4),
         Leaf(0x1daea0, "d", 1, 4),
         Leaf(fin::FMOD, "ff", 0, 0),
