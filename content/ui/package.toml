@@ -19,8 +19,10 @@ kind = "screen-edits"
 source = "retail-edits/game_engine_category_listing_lobby.yaml"
 maps = ["mainmenu"]
 
-# The settings item (settings/more-options.yaml) is out until its goof build keeps
-# the retail built-ins block intact (docs/game/adding-ui.md, slice 2).
+[[item]]
+kind = "settings"
+source = "settings/more-options.yaml"
+maps = ["mainmenu"]
 
 [[item]]
 kind = "screens"

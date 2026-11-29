@@ -86,6 +86,11 @@ fn sily(map: &mut Map<Cursor<Vec<u8>>>, id: TagId) -> (u32, Vec<(u32, i32)>) {
 fn our_sily_is_found_in_an_invented_goof() {
     let built = add_settings(&menu_with_goof(), &docs()).unwrap();
     let mut map = Map::from_reader(Cursor::new(built)).unwrap();
+    let walked = check_goof(&mut map).unwrap();
+    assert_eq!(
+        walked,
+        GoofCheck { pages: 2, refs: 3, options: 6, builtins: 1, pairs: 2 }
+    );
     let pages = pages(&mut map);
     // Retail's page first, as before; ours after it.
     assert_eq!(pages.len(), 2);
