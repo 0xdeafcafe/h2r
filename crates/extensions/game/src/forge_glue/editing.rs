@@ -250,7 +250,7 @@ impl Editor {
         let saved_head = opened.session.head();
         let map_name = opened.session.document().title.clone();
         let wave_presets = screens::waves::presets(&opened.session.document().base.map);
-        let tool = Tool::with_extents(opened.extents.into());
+        let tool = Tool::with_extents(opened.extents.clone().into());
         let enter_at_start = crate::lobby_start::mode() == crate::lobby_start::Mode::Forge;
         let piece_tags = Arc::new(piece_tags(&opened));
         Self {

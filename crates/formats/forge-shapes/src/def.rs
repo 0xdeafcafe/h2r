@@ -1,6 +1,7 @@
 //! A piece's definition, its checks and its canonical name
 //! (docs/game/forge-blockout.md, "A piece").
 
+use crate::Role;
 use crate::error::{Error, Result};
 use crate::units::{MAX, MIN};
 use serde::{Deserialize, Serialize};
