@@ -108,6 +108,7 @@ pub fn load<R: std::io::Read + std::io::Seek>(
                     normalization: None,
                     implementation: Some(usize::from(LOADED_IMPLEMENTATION)),
                     targets: false,
+                    ..Default::default()
                 };
                 for (m, _, mat) in resolved {
                     let compiled = mat

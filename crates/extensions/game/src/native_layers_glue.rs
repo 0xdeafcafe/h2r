@@ -119,6 +119,23 @@ struct LayerViewPass {
     /// Each engine texture id the structure samples, with its index in
     /// `targets` (and so in `ExternalAttachments::sampled`).
     engines: Vec<(u8, usize)>,
+    /// A structure pass samples the view's own colour (engine texture 5):
+    /// the bound colour is copied before the structure's first run, as
+    /// the water edge blend's is.
+    world_view: bool,
+}
+
+/// The scratch textures of the view's colour copies for structure passes
+/// that sample it, kept per device.
+static WORLD_COPIES: Mutex<Option<(wgpu::Device, native_render::snapshot_gpu::ColourCopies)>> = Mutex::new(None);
+
+/// The copy of the bound colour `color` a structure pass samples.
+fn world_colour_copy(device: &wgpu::Device, color: &wgpu::TextureView) -> native_render::snapshot_gpu::ColourCopy {
+    let mut guard = WORLD_COPIES.lock().unwrap_or_else(|e| e.into_inner());
+    if guard.as_ref().is_none_or(|(d, _)| d != device) {
+        *guard = Some((device.clone(), Default::default()));
+    }
+    guard.as_mut().map(|(_, copies)| copies.take(device, color, TargetCopy::Display)).expect("world colour copies")
 }
 
 impl LayerViewPass {
@@ -147,7 +164,7 @@ impl LayerViewPass {
     /// structure target copy: it is then recorded as commands
     /// ([`LayerViewPass::encoded`]).
     fn samples_view(&self) -> bool {
-        self.accumulates() || self.copy_at.is_some() || self.object_draws().any(|d| d.view || d.scene_copy)
+        self.accumulates() || self.world_view || self.copy_at.is_some() || self.object_draws().any(|d| d.view || d.scene_copy)
     }
 
     /// Whether this is layer 1 and a draw samples the accumulation target
@@ -244,11 +261,18 @@ impl LayerViewPass {
     /// The frame graph's view of each engine texture the structure's
     /// passes sample (`LayerViewPass::engines`, in `Stage::samples`'
     /// order), by engine texture id.
-    fn sampled_views(&self, t: &ExternalAttachments) -> Result<HashMap<u8, wgpu::TextureView>, &'static str> {
-        self.engines.iter().map(|&(id, at)| {
+    fn sampled_views(
+        &self, t: &ExternalAttachments, colour: Option<&wgpu::TextureView>,
+    ) -> Result<HashMap<u8, wgpu::TextureView>, &'static str> {
+        let mut views: HashMap<u8, wgpu::TextureView> = self.engines.iter().map(|&(id, at)| {
             let level = t.sampled.get(at).and_then(Option::as_ref).ok_or("an engine texture's target is not sampled in place")?;
             Ok((id, level.view.clone()))
-        }).collect()
+        }).collect::<Result<_, &'static str>>()?;
+        if self.world_view {
+            let colour = colour.ok_or("the structure's view copy was not made")?;
+            views.insert(native_render::object_program::VIEW_TEXTURE, colour.clone());
+        }
+        Ok(views)
     }
 
     /// Whether every selected structure part binds in the world's layer set.
@@ -273,7 +297,7 @@ impl LayerViewPass {
         let mut cull = native_render::fog_gpu::RunningCull::layer_start();
         for run in &self.runs {
             let draws = match run {
-                LayerRun::World(selected) => self.world_run(t, view, selected, &mut cull)?,
+                LayerRun::World(selected) => self.world_run(t, view, selected, &mut cull, None)?,
                 LayerRun::Objects(draws) => self.object_run(t, view, draws, texaccum, None, None)?,
             };
             out.ranges += draws.ranges;
@@ -288,14 +312,14 @@ impl LayerViewPass {
     /// from the cull the runs before it left (`cull`).
     fn world_run(
         &self, t: &ExternalAttachments, view: &ViewInputs, selected: &[(Owner, u8)],
-        cull: &mut native_render::fog_gpu::RunningCull,
+        cull: &mut native_render::fog_gpu::RunningCull, colour: Option<&wgpu::TextureView>,
     ) -> Result<ExternalDraws, &'static str> {
         let ready = self.ready.as_ref().ok_or("world geometry unavailable")?;
         let mut guard = ready.gpu();
         let gpu = guard.as_mut().ok_or("world geometry unavailable")?;
         gpu.layer_draws_from(
             self.layer, &t.device, t.color_format, t.depth_format, t.size, selected, view,
-            &self.fogs, &self.stencil, &self.samples, &self.sampled_views(t)?, cull,
+            &self.fogs, &self.stencil, &self.samples, &self.sampled_views(t, colour)?, cull,
         )
     }
 
@@ -347,7 +371,9 @@ impl LayerViewPass {
         let mut object = 0usize;
         for run in &self.runs {
             match run {
-                LayerRun::World(parts) => units.extend(parts.iter().map(|_| (false, false))),
+                // The copy is made before the run's pass, so it is the
+                // run's first draw that starts the segment.
+                LayerRun::World(parts) => units.extend((0..parts.len()).map(|n| (self.world_view && n == 0, false))),
                 LayerRun::Objects(draws) => {
                     for (_, d) in draws {
                         units.push((d.view || (self.layer == 1 && d.texaccum), self.copy_at == Some(object)));
@@ -370,13 +396,21 @@ impl LayerViewPass {
             None => None,
         };
         let (mut copy, mut scene, mut structure) = (None, None, None);
-        if copies_colour || needs_scene || target.is_some() {
+        if copies_colour {
+            copy = Some(match self.objects.as_ref() {
+                Some(models) => {
+                    let mut lit = models.lit().lock().unwrap_or_else(|e| e.into_inner());
+                    let lit = lit.as_mut().ok_or("layer object geometry unavailable")?;
+                    let c = lit.view_copy(&t.device, &t.color, TargetCopy::Display);
+                    native_render::snapshot_gpu::ColourCopy { from: c.from, to: c.to, view: c.view, extent: c.extent }
+                }
+                None => world_colour_copy(&t.device, &t.color),
+            });
+        }
+        if needs_scene || target.is_some() {
             let models = self.objects.as_ref().ok_or("layer object geometry unavailable")?;
             let mut lit = models.lit().lock().unwrap_or_else(|e| e.into_inner());
             let lit = lit.as_mut().ok_or("layer object geometry unavailable")?;
-            if copies_colour {
-                copy = Some(lit.view_copy(&t.device, &t.color, TargetCopy::Display));
-            }
             // Once for the handler's call: its layers 18 and 21 draw from
             // one downsample, made before they draw.
             if needs_scene {
@@ -409,7 +443,8 @@ impl LayerViewPass {
             let gpu = guard.as_mut().ok_or("world geometry unavailable")?;
             let (world, dispatch) = gpu.culled_layer_draws(
                 self.layer, &t.uploads, &t.device, &t.queue, t.color_format, t.depth_format, t.size, &world_runs, view,
-                &self.fogs, &self.stencil, &self.samples, &lens, occlusion, &self.sampled_views(t)?,
+                &self.fogs, &self.stencil, &self.samples, &lens, occlusion,
+                &self.sampled_views(t, copy.as_ref().map(|c| &c.view))?,
             )?;
             (Some(world.into_iter()), Some(dispatch))
         } else {
@@ -443,7 +478,7 @@ impl LayerViewPass {
                         }
                         match culled.as_mut() {
                             Some(world) => world.next().ok_or("a structure run drew nothing")?,
-                            None => self.world_run(t, view, parts, &mut cull)?,
+                            None => self.world_run(t, view, parts, &mut cull, copy.as_ref().map(|c| &c.view))?,
                         }
                     }
                     LayerRun::Objects(draws) => {
