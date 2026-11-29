@@ -1,4 +1,4 @@
-//! A collision agent's destruction, inline (docs/engine/havok-integrate.md, "The pending merges"):
+//! A collision agent's destruction, inline (docs/engine/havok-integrate.md, "Island bookkeeping"):
 //! what `0x30ed40` does when two islands hold a record for the same pair. The record in the second
 //! list is dropped by `agent->vt[+0x14]()` and then `manager->vt[+0x10]()`, with `manager` the word
 //! at `agent + 8` read first. Nothing here is a callout of its own: the guest calls the destroy makes
