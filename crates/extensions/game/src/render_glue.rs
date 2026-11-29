@@ -88,7 +88,15 @@ pub fn install_game(
     // Whole-frame `render.capture`: the frame owner reads presents back
     // (crate::frame_writer).
     agent::render::CAPTURE.set_writer();
-    let thread = owner.spawn();
+    // The render thread is a host service: its own thread natively, the
+    // page's frame callback on wasm32 (`take_page_frames`).
+    #[cfg(not(target_arch = "wasm32"))]
+    let thread = Some(owner.spawn());
+    #[cfg(target_arch = "wasm32")]
+    let thread = {
+        *PAGE_FRAMES.lock().unwrap_or_else(|e| e.into_inner()) = Some(owner.into_page());
+        None
+    };
     if profile == film::RenderHooks::Gpu {
         crate::native_world_glue::install();
         crate::native_objects_glue::install();
@@ -108,9 +116,20 @@ pub fn install_game(
     Ok(Installed {
         vblank,
         ui_layout: Arc::new(UiLayout),
-        _owner: Some(thread),
+        _owner: thread,
         renderer: true,
     })
+}
+
+/// The renderer [`install_game`] built, for the page to drive (wasm32 has
+/// no render thread; docs/runtime/web-runtime.md, "The feature plan").
+#[cfg(all(feature = "gpu", target_arch = "wasm32"))]
+static PAGE_FRAMES: Mutex<Option<native_render::PageFrames>> = Mutex::new(None);
+
+/// Takes the renderer [`install_game`] handed to the page, once.
+#[cfg(all(feature = "gpu", target_arch = "wasm32"))]
+pub fn take_page_frames() -> Option<native_render::PageFrames> {
+    PAGE_FRAMES.lock().unwrap_or_else(|e| e.into_inner()).take()
 }
 
 /// Where sealed frames go: the frame owner's mailbox.
