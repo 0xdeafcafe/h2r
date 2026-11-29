@@ -11,8 +11,9 @@ default = ["playback"]
 playback = []
 
 [dependencies]
-# The device (cpal) feature is the host's business, not the shim's.
-audio = { path = "../audio", default-features = false }
+# The device (cpal) feature is the host's business, not the shim's; the
+# snapshot sections are (src/register/snap.rs).
+audio = { path = "../audio", default-features = false, features = ["snapshot"] }
 thiserror.workspace = true
 runtime.workspace = true
 # The clean-room WMA decoder registered at the game's codec boundary (xwma).
