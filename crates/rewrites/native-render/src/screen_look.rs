@@ -505,6 +505,15 @@ pub fn template_look(
     // The depth neither tested nor written: a polygon offset moves
     // nothing the pass draws.
     state.depth_offset = None;
+    // A pass that leaves `CULLMODE` to the device draws with the layer's
+    // (`0x0001bbf0` runs the layer setup on the first draw after a layer
+    // draw: cull CW, front face CW; `fog_gpu::layer_cull`). `pass_state`
+    // starts from the D3D default (cull CCW), which culls the hand-pushed
+    // strips (top left, bottom left, top right: counter-clockwise on
+    // screen), so desaturate's full-screen strip drew nothing.
+    if !crate::look::sets_state(&applied.render_states, gfx::state::RenderStateType::CullMode) {
+        (state.primitive.cull_mode, state.primitive.front_face) = crate::fog_gpu::layer_cull_primitive();
+    }
     // A combiner constant reads a value through its binding; the pixel
     // side's sizes are 1 by 1 and the instance's scalar its own, resolved.
     let pixel = imp
@@ -804,6 +813,62 @@ mod tests {
         );
         assert_eq!(look.engine_textures(), vec![5]);
         assert!(!look.state.depth_write && look.state.blend.is_none());
+    }
+
+    /// Whether the rasterizer draws the screen strip (top left, bottom
+    /// left, top right, in window pixels; the vertex fixup flips y, so
+    /// the triangle is counter-clockwise in clip space) under `state`.
+    fn strip_survives(state: &crate::pass_state::PassState) -> bool {
+        let (cull, front) = (state.primitive.cull_mode, state.primitive.front_face);
+        let front_is_ccw = front == wgpu::FrontFace::Ccw;
+        match cull {
+            None => true,
+            // The strip is counter-clockwise: a front face when CCW is front.
+            Some(wgpu::Face::Front) => !front_is_ccw,
+            Some(wgpu::Face::Back) => front_is_ccw,
+        }
+    }
+
+    /// desaturate sets no `CULLMODE`: its draw takes the layer's (CW,
+    /// front face CW), which keeps the counter-clockwise strip. The D3D
+    /// default (CCW) the state decoder starts from culled it, and the
+    /// menu's blue tint was never drawn.
+    #[test]
+    fn a_pass_with_no_cull_takes_the_layers_and_draws_its_strip() {
+        let m = material(TEMPLATE_LAYER, 1, vec![implementation(0)]);
+        let look = screen_look(&m, 0, 0, &[]).expect("a look");
+        assert_eq!(
+            (look.state.primitive.cull_mode, look.state.primitive.front_face),
+            (Some(wgpu::Face::Front), wgpu::FrontFace::Cw),
+            "CULLMODE CW, FRONTFACE CW"
+        );
+        assert!(strip_survives(&look.state));
+        // What the decoder alone gives is the culled default.
+        let bare = crate::pass_state::pass_state(&screen_states()).unwrap();
+        assert!(!strip_survives(&bare), "the D3D default culls the strip");
+    }
+
+    /// A pass that sets its own `CULLMODE` keeps it.
+    #[test]
+    fn a_pass_that_sets_its_cull_keeps_it() {
+        use gfx::state::CullMode;
+        let mut imp = implementation(0);
+        imp.render_states.push(state(RenderStateType::CullMode, CullMode::None.xbox_value()));
+        let look = screen_look(&material(TEMPLATE_LAYER, 1, vec![imp]), 0, 0, &[]).expect("a look");
+        assert_eq!(look.state.primitive.cull_mode, None);
+        let mut imp = implementation(0);
+        imp.render_states.push(state(RenderStateType::CullMode, CullMode::Cw.xbox_value()));
+        let look = screen_look(&material(TEMPLATE_LAYER, 1, vec![imp]), 0, 0, &[]).expect("a look");
+        assert_eq!(
+            (look.state.primitive.cull_mode, look.state.primitive.front_face),
+            (Some(wgpu::Face::Front), wgpu::FrontFace::Cw),
+            "its own CW"
+        );
+        let mut imp = implementation(0);
+        imp.render_states.push(state(RenderStateType::CullMode, CullMode::Ccw.xbox_value()));
+        let look = screen_look(&material(TEMPLATE_LAYER, 1, vec![imp]), 0, 0, &[]).expect("a look");
+        assert_eq!(look.state.primitive.cull_mode, Some(wgpu::Face::Back), "its own CCW, not the layer's");
+        assert!(!strip_survives(&look.state));
     }
 
     /// `effects\screen_effects\blur`'s shape: two passes in layer 15, each

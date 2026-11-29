@@ -297,7 +297,7 @@ pub fn layer_cull() -> (gfx::state::CullMode, gfx::state::FrontFace) {
 }
 
 /// [`layer_cull`] as the primitive state's cull and winding.
-fn layer_cull_primitive() -> (Option<wgpu::Face>, wgpu::FrontFace) {
+pub(crate) fn layer_cull_primitive() -> (Option<wgpu::Face>, wgpu::FrontFace) {
     let (cull_mode, front_face) = layer_cull();
     let rs = gfx::state::RenderState { cull_mode, front_face, ..Default::default() };
     let p = gfx::translate::primitive_state(
