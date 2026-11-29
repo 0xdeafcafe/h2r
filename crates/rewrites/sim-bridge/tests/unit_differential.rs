@@ -588,3 +588,52 @@ mod leaves {
         }
     }
 }
+
+/// The biped update's systems with guest callees (slice K3).
+mod biped {
+    use super::*;
+    use sim_bridge::sim_biped as typed;
+
+    /// The unit action callbacks `e6830`: the descriptors are rebuilt in free
+    /// RAM with callbacks at made-up targets (the stubs answer them), a
+    /// third of them none.
+    mod actions {
+        use super::*;
+
+        const DESCRIPTORS: u32 = 0x0046_77c8;
+        const DESC: u32 = 0x0060_9000;
+        const TARGET: u32 = 0x0070_0000;
+        const RECORD: u32 = UNIT_BODY + 0x500;
+        const COUNT: u32 = 64;
+
+        fn callees() -> Vec<Callee> {
+            (0..COUNT)
+                .map(|i| Callee { target: TARGET + 0x10 * i, args: 2, regs: &[EAX, ECX], masks: &[], reads: &[] })
+                .collect()
+        }
+
+        #[test]
+        fn the_unit_action_callbacks_match_lifted() {
+            let Some(ram) = image_ram() else { return };
+            let f = |cx: entry::Cx| -> EntryFuture { Box::pin(typed::actions_update(cx)) };
+            let callees = callees();
+            for seed in 1..=300u64 {
+                let mut r = Rng(seed * 0x9e37_79b9 + 1);
+                let mut mem = ram.clone();
+                world(&mut mem, &mut r);
+                for i in 0..COUNT {
+                    put(&mut mem, DESCRIPTORS + 4 * i, DESC + 8 * i);
+                    put(&mut mem, DESC + 8 * i + 4, if r.below(3) == 0 { 0 } else { TARGET + 0x10 * i });
+                }
+                put8(&mut mem, UNIT_BODY + 0x346, &(0x500u16).to_le_bytes());
+                for w in 0..3 {
+                    put(&mut mem, RECORD + 4 + 4 * w, r.next() & r.next());
+                }
+                // A callback's answer is its place and target; a false one
+                // clears nothing itself, the update does.
+                let answer = |n: usize, s: &Raw, _: &mut dyn Ram| mix(seed, n, s.target) & 1;
+                case(0xe6830, &f, &[UNIT], Init::default(), Cmp::Truth, &callees, &answer, &mem, &format!("seed {seed}"));
+            }
+        }
+    }
+}
