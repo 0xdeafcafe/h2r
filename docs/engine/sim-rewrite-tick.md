@@ -45,7 +45,7 @@ a rate becomes a step; no row holds a literal 30.
 
 Each phase has an owner. A guest phase is a guest call (`GuestCall`, awaited,
 with the record's bytes reserved below the call's stack); a Rust phase is a
-body in the driver. Fourteen phases are Rust; the other 15 are guest calls,
+body in the driver. Fifteen phases are Rust; the other 14 are guest calls,
 and `tick-ledger.toml` counts them. The phases ported whole from their
 lifted bodies are one module each under `engine/src/tick_phases/`
 (`tick_phases::owns`, `tick_phases::run`); a callee owned by another
@@ -61,6 +61,7 @@ subsystem stays a guest call, named in the module's `GUEST_CALLS`:
 | 15 `effects` `0x176e40` | `engine/src/effects_phase.rs` | the walk's nine callees |
 | 17 `post_game` `0x15ca10` | `engine/src/post_game.rs` | eleven functions; the round state machine `0x15c550` is `engine/src/round_state.rs`, whose state change still calls its leaves and the engine's state virtual |
 | 18 `players_after` `0x14d8b0` | `engine/src/players_after.rs` | sixteen leaves: the controls, the hold test, the reply build and send, the fades and sounds, the record test and use, the per-player steps |
+| 20 `game_over_check` `0x138e40` | `engine/src/tick_phases/game_over_check.rs` | nothing |
 | 21 `script_globals_step` `0x138eb0` | `engine/src/tick_phases/game_over_fade.rs`; the end fade `0x188cd0`, the class target `0x221980`, `strstr` `0x3217c0` and gain to dB `0x2197f0` in `tick_phases/sound_classes.rs` | nothing |
 | 23 `time_clock_13c680` `0x13c680` | `engine/src/tick_phases/time_clock.rs` | nothing |
 | 25 `net_flag_decay` `0x225730` | `engine/src/tick_phases/net_flag_decay.rs` | the player's net record update `0x18fe9e` (`EDI` = net index), the network's |

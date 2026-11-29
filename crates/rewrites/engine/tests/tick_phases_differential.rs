@@ -873,3 +873,61 @@ fn screen_shake_matches_lifted() {
     }
     assert_eq!(cases, 96);
 }
+
+/// Phase 20 and its callees (`0x1388a0`, `0x138960`, `0x123ed0`), lifted
+/// whole: the gates, both bytes, the flag's edges and the save gate.
+#[test]
+fn game_over_check_matches_lifted() {
+    use engine::tick_phases::game_over_check::*;
+    let Some(ram) = image_ram() else { return };
+    const E: u32 = 0x0060_0000;
+    const P: u32 = 0x0060_4000;
+    const T: u32 = 0x0060_5000;
+    let mut ram = ram;
+    put_u32(&mut ram, ENGINE, E);
+    put_u32(&mut ram, PLAYERS, P);
+    put_u32(&mut ram, TIME, T);
+    put(&mut ram, T + 2, &30u16.to_le_bytes());
+    put_u32(&mut ram, T + 4, (1.0f32 / 30.0).to_bits());
+    put_u32(&mut ram, T + 8, 5000);
+    let mut cases = 0;
+    for mode in [1u8, 4] {
+        for late in [0u8, 1] {
+            for held in [0u8, 1] {
+                for bytes in [[0u8, 0], [1, 0], [0, 1]] {
+                    for was in [0u8, 1] {
+                        for left in [0i32, 1, 7] {
+                            for gate in [[0u8, 0], [1, 1]] {
+                                for since in [4999u32, 5000 - 10_000, 5001] {
+                                    let why = format!(
+                                        "mode {mode} late {late} held {held} bytes {bytes:?} was {was} left {left} gate {gate:?} since {since}"
+                                    );
+                                    let mut mem = ram.clone();
+                                    put_u32(&mut mem, E + 8, 1);
+                                    put(&mut mem, E + 0xc, &[mode]);
+                                    put(&mut mem, E + 0x134, &[late]);
+                                    put(
+                                        &mut mem,
+                                        E + 0x132,
+                                        &(if held == 1 { 3u16 } else { 0 }).to_le_bytes(),
+                                    );
+                                    put(&mut mem, HELD, &[0]);
+                                    put(&mut mem, P + 4, &bytes);
+                                    put(&mut mem, E + 0x1121, &[was]);
+                                    put_u32(&mut mem, E + 0x1124, left as u32);
+                                    put(&mut mem, GATE_ON, &gate);
+                                    put_u32(&mut mem, GATE_SINCE, since);
+                                    put(&mut mem, GATE_COUNT, &4u16.to_le_bytes());
+                                    put(&mut mem, GATE_SLOT, &1u16.to_le_bytes());
+                                    case(ENTRY, &[], &[], &mem, &why);
+                                    cases += 1;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert_eq!(cases, 2 * 2 * 2 * 3 * 2 * 3 * 2 * 3);
+}

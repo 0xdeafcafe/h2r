@@ -19,6 +19,8 @@
 use guest_layout::entry::{Cx, EntryError};
 use guest_layout::memory::{GuestMemory, MemFault};
 
+use super::fpu::fistp_f32 as fistp;
+
 /// The phase's guest entry.
 pub const ENTRY: u32 = 0x0015_3950;
 /// Nothing: the phase calls no function.
@@ -36,20 +38,6 @@ const USERS: u32 = 0xc;
 const RECORDS: u32 = 0x30;
 const RECORD: u32 = 0xa0;
 const ROW: u32 = 0x88;
-
-/// `fistp` of an f32 under round to nearest, all exceptions masked: the
-/// integer indefinite for a NaN or a value out of range.
-pub fn fistp(v: f32) -> i32 {
-    if v.is_nan() {
-        return i32::MIN;
-    }
-    let r = v.round_ties_even();
-    if r >= 2_147_483_648.0 || r < -2_147_483_648.0 {
-        i32::MIN
-    } else {
-        r as i32
-    }
-}
 
 fn dec_i16(m: &mut dyn GuestMemory, at: u32) -> Result<(), MemFault> {
     let v = m.u16(at)?;
@@ -191,15 +179,6 @@ pub(crate) mod tests {
     }
 
     const S0: u32 = A + RECORDS;
-
-    #[test]
-    fn fistp_rounds_to_even_and_saturates() {
-        assert_eq!((fistp(2.5), fistp(3.5), fistp(-2.5)), (2, 4, -2));
-        assert_eq!(
-            (fistp(f32::NAN), fistp(3e9), fistp(-3e9)),
-            (i32::MIN, i32::MIN, i32::MIN)
-        );
-    }
 
     #[test]
     fn the_hold_ends_when_its_time_is_up() {
