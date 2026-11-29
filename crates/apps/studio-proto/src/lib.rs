@@ -67,6 +67,11 @@ pub mod method {
     pub const METHODS: &str = "session.methods";
     pub const LOG: &str = "session.log";
 
+    pub const JOB_LIST: &str = "job.list";
+    pub const JOB_START: &str = "job.start";
+    pub const JOB_STOP: &str = "job.stop";
+    pub const JOB_LOG: &str = "job.log";
+
     pub const SOURCE_OPEN: &str = "source.open";
     pub const SOURCE_MAPS: &str = "source.maps";
 

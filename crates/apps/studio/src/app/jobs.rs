@@ -1,0 +1,292 @@
+//! Studio's job forms, runners and retained output (docs/editor/studio-console.md).
+mod catalog;
+mod log;
+mod task;
+
+use std::{
+    collections::VecDeque,
+    fs::{self, File},
+    path::{Path, PathBuf},
+    time::{SystemTime, UNIX_EPOCH},
+};
+
+use serde_json::{Value, json};
+
+use super::{App, problems::Problem};
+pub use catalog::{CATALOG, JobSpec, Param, catalog_json};
+use log::Log;
+use task::{ChildJob, Job, StudioJob};
+
+const MAX_JOBS: usize = 50;
+
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as u64
+}
+
+struct Entry {
+    id: u64,
+    spec: &'static JobSpec,
+    started: u64,
+    path: PathBuf,
+    log: Log,
+    state: &'static str,
+    task: Option<Box<dyn Job>>,
+    stopping: bool,
+}
+
+impl Entry {
+    fn summary(&self) -> Value {
+        json!({"id":self.id,"key":self.spec.key,"label":self.spec.label,"started_at":self.started,
+            "log_path":self.path,"state":self.state,"last_seq":self.log.ring.last})
+    }
+
+    fn poll(&mut self, app: &mut App) {
+        let Some(task) = &mut self.task else { return };
+        let outcome = task.poll(app, &mut self.log);
+        self.log.flush();
+        let end = match (&self.log.disk_error, outcome) {
+            (Some(_), _) => "failed",
+            (None, Ok(None)) => return,
+            (None, _) if self.stopping => "stopped",
+            (None, Ok(Some(()))) => "success",
+            (None, Err(e)) => {
+                self.log.line("system", format!("error: {e}"));
+                "failed"
+            }
+        };
+        self.task = None;
+        self.log.line("system", end.into());
+        self.log.flush();
+        self.state = if self.log.disk_error.is_some() {
+            "failed"
+        } else {
+            end
+        };
+    }
+}
+
+#[derive(Default)]
+pub struct Jobs {
+    entries: VecDeque<Entry>,
+    last_id: u64,
+    /// A Problems row opened by the user: bring this console line into view.
+    pub reveal: Option<(u64, u64)>,
+    refresh_findings: bool,
+    #[cfg(test)]
+    program: Option<PathBuf>,
+}
+
+impl Jobs {
+    #[cfg(test)]
+    pub fn set_program(&mut self, path: PathBuf) {
+        self.program = Some(path);
+    }
+
+    fn program(&self) -> Result<PathBuf, String> {
+        #[cfg(test)]
+        if let Some(path) = &self.program {
+            return Ok(path.clone());
+        }
+        crate::play::launch::find_h2(None).ok_or_else(|| "cannot find the h2 executable".into())
+    }
+
+    pub fn list(&self) -> Value {
+        Value::Array(self.entries.iter().map(Entry::summary).collect())
+    }
+
+    pub fn log(&self, id: u64, after: u64) -> Result<Value, String> {
+        let entry = self
+            .entries
+            .iter()
+            .find(|e| e.id == id)
+            .ok_or_else(|| format!("unknown job {id}"))?;
+        Ok(entry.log.ring.json(after))
+    }
+
+    /// The original diagnostic and up to 15 following lines from its saved log.
+    pub fn saved_context(&self, id: u64, seq: u64) -> Result<Vec<Value>, String> {
+        let entry = self
+            .entries
+            .iter()
+            .find(|e| e.id == id)
+            .ok_or_else(|| format!("unknown job {id}"))?;
+        let file = File::open(&entry.path).map_err(|e| format!("{}: {e}", entry.path.display()))?;
+        entry.log.saved_context(file, seq)
+    }
+
+    pub fn stop(&mut self, id: u64) -> Result<(), String> {
+        let entry = self
+            .entries
+            .iter_mut()
+            .find(|e| e.id == id)
+            .ok_or_else(|| format!("unknown job {id}"))?;
+        if !entry.stopping
+            && let Some(task) = &mut entry.task
+        {
+            task.stop()?;
+            entry.stopping = true;
+        }
+        Ok(())
+    }
+
+    fn problem_rows(&self) -> Vec<Problem> {
+        self.entries
+            .iter()
+            .flat_map(|entry| {
+                entry.log.diagnostics.iter().map(move |d| Problem {
+                    source: "build",
+                    area: "jobs".into(),
+                    code: format!("job.{}.{}", entry.id, d.seq),
+                    severity: d.severity,
+                    message: d.text.clone(),
+                    target: format!("{} #{}", entry.spec.label, entry.id),
+                    path: Some(entry.path.display().to_string()),
+                    asset: None,
+                    tool: None,
+                    field: None,
+                    at: None,
+                })
+            })
+            .collect()
+    }
+
+    fn open_log(&mut self, dir: &Path, at: u64) -> Result<(PathBuf, File), String> {
+        fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        loop {
+            self.last_id += 1;
+            let path = dir.join(format!(
+                "{at}-{}-{}.jsonl",
+                std::process::id(),
+                self.last_id
+            ));
+            match File::create_new(&path) {
+                Ok(file) => return Ok((path, file)),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => return Err(format!("{}: {e}", path.display())),
+            }
+        }
+    }
+}
+
+impl App {
+    pub fn start_job(&mut self, key: &str, params: &Value) -> Result<u64, String> {
+        let spec = CATALOG
+            .iter()
+            .find(|spec| spec.key == key)
+            .ok_or_else(|| format!("unknown job {key}"))?;
+        spec.validate(params)?;
+        let victim = if self.jobs.entries.len() == MAX_JOBS {
+            Some(
+                self.jobs
+                    .entries
+                    .iter()
+                    .position(|e| e.task.is_none())
+                    .ok_or_else(|| format!("all {MAX_JOBS} jobs are running"))?,
+            )
+        } else {
+            None
+        };
+        let started = now_ms();
+        let data = self.data_root();
+        let (path, file) = self.jobs.open_log(&data.join("jobs"), started)?;
+        let mut log = Log::new(file);
+        let task: Result<Box<dyn Job>, String> = match spec.action {
+            catalog::Action::Child(prefix) => {
+                let mut words = spec.words(prefix, params);
+                if key == "build-project" {
+                    words.push("--repo".into());
+                    words.push(self.tags_root().to_string_lossy().into_owned());
+                    words.push("--data".into());
+                    words.push(data.to_string_lossy().into_owned());
+                }
+                log.line("system", format!("h2 {}", json!(words)));
+                self.jobs
+                    .program()
+                    .and_then(|bin| ChildJob::spawn(&bin, &words, &data))
+                    .map(|child| Box::new(child) as Box<dyn Job>)
+            }
+            catalog::Action::Studio(method) => {
+                log.line("system", format!("{method} {params}"));
+                Ok(Box::new(StudioJob::new(method, params.clone())))
+            }
+        };
+        let (task, state) = match task {
+            Ok(task) => (Some(task), "running"),
+            Err(e) => {
+                log.line("system", format!("error: {e}"));
+                (None, "failed")
+            }
+        };
+        if let Some(victim) = victim {
+            self.jobs.entries.remove(victim);
+            self.jobs.refresh_findings = true;
+        }
+        log.flush();
+        let id = self.jobs.last_id;
+        self.jobs.entries.push_back(Entry {
+            id,
+            spec,
+            started,
+            path,
+            log,
+            state,
+            task,
+            stopping: false,
+        });
+        Ok(id)
+    }
+
+    /// Called by the frame and the headless API pump. Studio method jobs own
+    /// the editor for their operation; child jobs only drain ready output.
+    pub fn poll_jobs(&mut self) {
+        let mut jobs = std::mem::take(&mut self.jobs);
+        for entry in &mut jobs.entries {
+            entry.poll(self);
+            jobs.refresh_findings |= std::mem::take(&mut entry.log.diagnostics_changed);
+        }
+        if jobs.refresh_findings {
+            jobs.refresh_findings = false;
+            self.problems.replace_job_rows(jobs.problem_rows());
+        }
+        self.jobs = jobs;
+    }
+
+    pub(super) fn job_problem_rows(&self) -> Vec<Problem> {
+        self.jobs.problem_rows()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn history_preserves_active_jobs_and_replaces_finished_jobs() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = App::new();
+        app.set_data_root(root.path().into());
+        app.jobs.set_program(root.path().join("absent-h2"));
+        let running = app.start_job("check-package", &json!({})).unwrap();
+        let first_failed = app.start_job("h2-help", &json!({})).unwrap();
+        for _ in 2..=MAX_JOBS {
+            app.start_job("h2-help", &json!({})).unwrap();
+        }
+        assert_eq!(app.jobs.entries.len(), MAX_JOBS);
+        assert!(app.jobs.log(first_failed, 0).is_err());
+        assert!(app.jobs.log(running, 0).is_ok());
+        app.jobs.stop(running).unwrap();
+        app.poll_jobs();
+        assert_eq!(app.jobs.list()[0]["state"], "stopped");
+        // Cancelling the queued Studio operation must leave its target alone.
+        let prefix = format!("job.{running}.");
+        assert!(
+            app.problems
+                .rows
+                .iter()
+                .all(|p| !p.code.starts_with(&prefix))
+        );
+    }
+}

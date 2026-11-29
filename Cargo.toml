@@ -69,6 +69,9 @@ live-server = { path = "crates/live/live-server" }
 cloud-saves = { path = "crates/live/cloud-saves" }
 thiserror = "2"
 anyhow = "1"
+portable-pty = "0.9"
+vt100 = "0.16.2"
+tempfile = "3"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # Our screens' presentation (assets/ui/, docs/game/ui-builder.md "Screens in YAML"):

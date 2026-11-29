@@ -130,7 +130,7 @@ pub fn draw(ui: &Ui, app: &App, st: &mut ProblemsUi, actions: &mut Vec<Action>) 
                 }
             }
             if let Some(_menu) = ui.begin_popup_context_item() {
-                let opens = p.asset.is_some() || p.tool.is_some();
+                let opens = p.asset.is_some() || p.tool.is_some() || p.area == "jobs";
                 if ui.menu_item_enabled_selected_no_shortcut("Open", false, opens) {
                     actions.push(Action::OpenProblem(i));
                 }
