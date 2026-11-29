@@ -238,7 +238,7 @@ pub(crate) struct GraphBinding {
 }
 
 pub(crate) const LOOKUP_GRAPH_CLIP: u32 = 0x1dbc80;
-pub(crate) const SELECT_CHANNEL_CLIP: u32 = 0x1cb410;
+pub(crate) const REMAP_CLIP: u32 = 0x1cb3b0;
 
 #[derive(Clone, Copy)]
 pub(crate) struct ClipQuery {
@@ -536,21 +536,75 @@ impl Manager {
         if !clip.is_bound() {
             return Ok(false);
         }
-        let bound = cx
-            .call(
-                GuestCall::new(SELECT_CHANNEL_CLIP)
-                    .reserve(below)
-                    .eax(self.0)
-                    .ebx(flags)
-                    .ecx(channel.0)
-                    .esi(self.0)
-                    .edi(query.name)
-                    .args([channel.0, clip.0, query.name, u32::MAX, u32::MAX, 1]),
-            )
-            .await?
-            .eax as u8
-            != 0;
-        Ok(bound)
+        self.bind_clip(cx, below, channel, clip, query.name, Playback(flags as u16))
+            .await
+    }
+
+    async fn bind_clip(
+        self,
+        cx: &Cx,
+        below: u32,
+        channel: Channel,
+        mut clip: ClipRef,
+        name: u32,
+        playback: Playback,
+    ) -> Result<bool, EntryError> {
+        let graph_at = self.0.wrapping_add(0x68);
+        if cx.read(|memory| memory.u32(graph_at))? == u32::MAX {
+            return Ok(false);
+        }
+        if playback.0 & 0x10 != 0 {
+            let result = cx.entry().esp.wrapping_sub(below).wrapping_sub(20);
+            cx.write(|memory| memory.set_u32(result, clip.0))?;
+            let pointer = cx
+                .call(
+                    GuestCall::new(REMAP_CLIP)
+                        .reserve(below.wrapping_add(40))
+                        .eax(clip.0)
+                        .edi(self.0)
+                        .esi(result)
+                        .args([clip.0]),
+                )
+                .await?
+                .eax;
+            clip = ClipRef(cx.read(|memory| memory.u32(pointer))?);
+        }
+
+        let bound = cx.write(|memory| -> Result<bool, MemFault> {
+            let graph = memory.u32(graph_at)?;
+            if graph == u32::MAX || !clip.is_bound() {
+                return Ok(false);
+            }
+            let at = |offset| channel.at(offset);
+            memory.set_u16(at(4), ClipRef::NONE.slot())?;
+            memory.set_u16(at(6), ClipRef::NONE.index())?;
+            memory.set_u8(at(0x10), 0)?;
+            memory.set_u8(at(0x11), 0)?;
+            memory.set_u16(at(0x14), 0)?;
+            memory.set_u16(at(0x16), 0)?;
+            memory.set_u32(at(8), name)?;
+            memory.set_u8(at(0xc), u8::MAX)?;
+            memory.set_u16(at(0x12), playback.0)?;
+            memory.set_u8(at(0xd), u8::MAX)?;
+            memory.set_u32(at(0), graph)?;
+            memory.set_u32(at(0x1c), 0)?;
+            let one = memory.u32(ONE)?;
+            memory.set_u32(at(4), clip.0)?;
+            memory.set_u32(at(0x18), one)?;
+            memory.set_u16(at(0xe), 1)?;
+            memory.set_u8(at(0x10), ((playback.0 >> 14) & 2) as u8)?;
+            Ok(true)
+        })?;
+        if !bound {
+            return Ok(false);
+        }
+        if playback.0 & 4 != 0 {
+            channel.set_frame(cx, below.wrapping_add(36), 0).await?;
+        }
+        if playback.resets_speed() {
+            cx.write(|memory| memory.set_u32(channel.at(0x18), memory.u32(ONE)?))?;
+        }
+        Ok(true)
     }
 
     /// Track lookup binds to an empty temporary channel with special

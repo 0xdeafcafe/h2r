@@ -637,7 +637,7 @@ mod players {
     fn clip_write(target: u32, answer: u32, arg: impl Fn(usize) -> u32) -> Option<(u32, u32)> {
         match target {
             0x1dbc80 => Some((arg(1), if answer != 0 { 0x0001_ffff } else { u32::MAX })),
-            0x1cb410 if answer != 0 => Some((arg(0).wrapping_add(4), arg(1))),
+            0x1cb3b0 => Some((answer, arg(0))),
             _ => None,
         }
     }
@@ -694,7 +694,7 @@ mod players {
             g,
             Regs { esp: STACK, ecx, ..Default::default() },
             |c, memory| {
-                let eax = answer(seed, c.target);
+                let eax = if c.target == 0x1cb3b0 { c.esi.unwrap() } else { answer(seed, c.target) };
                 if let Some((address, clip)) = clip_write(c.target, eax, |n| c.args[n]) {
                     memory.set_u32(address, clip).unwrap();
                 }
@@ -749,7 +749,7 @@ mod players {
                         _ => cpu.gpr[7],
                     };
                     lifted_calls.push(shape(l, &reg, &w));
-                    let eax = answer(seed, target);
+                    let eax = if target == 0x1cb3b0 { cpu.gpr[6] } else { answer(seed, target) };
                     if let Some((address, clip)) = clip_write(target, eax, w) {
                         put(mem, address, &clip.to_le_bytes());
                     }
@@ -774,6 +774,9 @@ mod players {
         for (at, v) in [(0x4e9bc8u32, FP_BLOCK), (0x4e034c, 0x0071_0000), (0x4e0300, 0x0072_0000), (0x4e3b44, 0x0074_0000)] {
             w(mem, at, v);
         }
+        w(mem, 0x0051_0c54, 0x0078_0000);
+        w(mem, 0x0078_0000 + 4, (1.0f32 / 30.0).to_bits());
+        put(mem, 0x14, &[9, 0, 0]);
         w(mem, 0x0071_0000 + 0x138, r.pick(&[0u32, 1, 2, 3, 3, 3]));
         w(mem, 0x0071_0000 + 0x13c, 0x0071_1000);
         for i in 0..4 {
@@ -837,7 +840,7 @@ mod players {
     }
 
     /// Calls left at the slot refresh boundary. Graph lookup runs on both sides.
-    const SLOT: [Leaf; 8] = [
+    const SLOT: [Leaf; 10] = [
         Leaf(fp::STATE_EVENT, "", 3, 12),
         Leaf(fp::UNIT_TEST, "a", 0, 0),
         Leaf(fp::CHANNEL_EVENT, "a", 3, 12),
@@ -845,7 +848,9 @@ mod players {
         Leaf(0x1cd070, "ac", 5, 20),
         Leaf(fp::TRANSFORM, "a", 3, 12),
         Leaf(0x1dbc80, "a", 8, 32),
-        Leaf(0x1cb410, "ab", 6, 24),
+        Leaf(0x1cb3b0, "is", 1, 4),
+        Leaf(0x1daea0, "d", 1, 4),
+        Leaf(0x1c69b0, "s", 0, 0),
     ];
 
     #[test]
@@ -900,7 +905,7 @@ mod players {
         Leaf(fin::UNIT_FLAG_2, "a", 0, 0),
         Leaf(0x1dbc80, "a", 8, 32),
         Leaf(0x1c66a0, "", 5, 20),
-        Leaf(0x1cb410, "ab", 6, 24),
+        Leaf(0x1cb3b0, "is", 1, 4),
         Leaf(0x1daea0, "d", 1, 4),
         Leaf(fin::FMOD, "ff", 0, 0),
         Leaf(0x1c69b0, "s", 0, 0),
@@ -1095,7 +1100,7 @@ mod players {
                 ..Default::default()
             },
             |c, memory| {
-                let eax = int_answer(seed, c.target);
+                let eax = if c.target == 0x1cb3b0 { c.esi.unwrap() } else { int_answer(seed, c.target) };
                 if let Some((address, clip)) = clip_write(c.target, eax, |n| c.args[n]) {
                     memory.set_u32(address, clip).unwrap();
                 }
@@ -1165,7 +1170,7 @@ mod players {
                         _ => cpu.gpr[7],
                     };
                     lifted_calls.push(shape(l, &reg, &w));
-                    let eax = int_answer(seed, target);
+                    let eax = if target == 0x1cb3b0 { cpu.gpr[6] } else { int_answer(seed, target) };
                     if let Some((address, clip)) = clip_write(target, eax, w) {
                         put(mem, address, &clip.to_le_bytes());
                     }

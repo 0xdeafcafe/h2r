@@ -24,7 +24,7 @@
 use guest_layout::entry::{Cx, EntryError, GuestCall};
 use guest_layout::memory::{GuestMemory, MemFault};
 
-use crate::animation_manager::{Channel, ClipQuery, INSTALL_TRANSITION, LOOKUP_GRAPH_CLIP, Manager, SELECT_CHANNEL_CLIP};
+use crate::animation_manager::{CHANNEL_EVENT_MASK, Channel, ClipQuery, INSTALL_TRANSITION, LOOKUP_GRAPH_CLIP, Manager, REMAP_CLIP, RESOLVE_ELEMENT};
 
 use super::{object_of, slot_id, BLOCK, ENGINE, SLOT_BYTE, SLOT_STRIDE, USER_SIZE};
 
@@ -54,7 +54,7 @@ pub const BIND: u32 = 0x001c_b520;
 pub const TRACK: u32 = 0x001c_b9d0;
 /// Every function the refresh calls as a guest call.
 pub const GUEST_CALLS: &[u32] = &[
-    UNIT_TEST, CHANNEL_EVENT, TAG_EVENT, STATE_EVENT, INSTALL_TRANSITION, TRANSFORM, LOOKUP_GRAPH_CLIP, SELECT_CHANNEL_CLIP,
+    UNIT_TEST, CHANNEL_EVENT, TAG_EVENT, STATE_EVENT, INSTALL_TRANSITION, TRANSFORM, LOOKUP_GRAPH_CLIP, REMAP_CLIP, RESOLVE_ELEMENT, CHANNEL_EVENT_MASK,
 ];
 
 /// The frame the guest keeps under its return address: `ebp`, eight locals
