@@ -4400,3 +4400,119 @@ fn commits_the_arm_does_not_cover_are_declined_and_counted() {
         assert!(g.physical_ram()[start..start + RAM] == mem.bytes[..], "{reason:?}: nothing written");
     }
 }
+
+// The overflow marks (docs/engine/havok-world-design.md, slice HV1).
+use sim_havok::overflow::{self, Scope};
+
+const OV_BORROWED: u32 = 0x006c_0000;
+const OV_OVERFLOW: u32 = 0x006c_0100;
+const OV_BLOCK_A: u32 = 0x006d_0000;
+const OV_BLOCK_B: u32 = 0x006e_0000;
+const OV_BLOCK_BYTES: u32 = 0x1000;
+/// The subjects: islands 0x100 apart, each with its flag byte at `+0xae`.
+const OV_SUBJECTS: u32 = 0x006c_1000;
+
+/// One directory pool at `pool` over `block` with zero to six live
+/// entries of any size (the sum wraps), or, one time in eight, a
+/// negative count. The entry words are seeded past the count too.
+fn overflow_pool(r: &mut Rng, m: &mut FlatMemory, pool: u32, block: u32) {
+    random_bytes(r, m, pool, 0x30);
+    random_bytes(r, m, block, OV_BLOCK_BYTES);
+    word(m, pool + sim_havok::layout::DIR_BASE, block);
+    word(m, pool + sim_havok::layout::DIR_BYTES, OV_BLOCK_BYTES);
+    let count = if r.below(8) == 0 { 0x8000_0000 | r.below(7) } else { r.below(7) };
+    word(m, pool + sim_havok::layout::DIR_COUNT, count);
+    for i in 0..8 {
+        let small = r.below(3) != 0;
+        let bytes = if small { 0x10 * r.below(0x400) } else { r.u32() };
+        word(m, block + OV_BLOCK_BYTES - 4 - 8 * i, bytes);
+    }
+}
+
+/// Both pools, either of them null one time in five, with Halo's mark
+/// words and the subjects as noise.
+fn overflow_world(r: &mut Rng, m: &mut FlatMemory) {
+    use sim_havok::layout as l;
+    overflow_pool(r, m, OV_BORROWED, OV_BLOCK_A);
+    overflow_pool(r, m, OV_OVERFLOW, OV_BLOCK_B);
+    let borrowed = if r.below(5) == 0 { 0 } else { OV_BORROWED };
+    let spare = if r.below(5) == 0 { 0 } else { OV_OVERFLOW };
+    word(m, l::BORROWED_POOL, borrowed);
+    word(m, l::OVERFLOW_POOL, spare);
+    random_bytes(r, m, overflow::FLAGGED_ANY, 0x14);
+    random_bytes(r, m, OV_SUBJECTS, 0x400);
+}
+
+/// The lifted hook at `eip` with its one stack argument: its `eax`, with
+/// `esp` and the callee-saved registers checked against cdecl.
+fn run_mark(code: &mut lifted::Original, mem: &mut FlatMemory, eip: u32, subject: u32, why: &str) -> u32 {
+    let after = run_this(code, mem, eip, 0x5555, &[subject], Fpu { mxcsr: 0x1f80, control: 0x027f });
+    assert_eq!(after.esp, STACK + 4, "{why}: the caller pops the argument");
+    assert_eq!((after.ebx, after.ebp, after.esi, after.edi), (0x1111, 0x2222, 0x3333, 0x4444), "{why}");
+    after.eax
+}
+
+/// Seeded pools around both brackets, the pools changed or left alone
+/// between the opening and the closing call: the mark words, the
+/// subject's flag byte, the global byte and `eax` equal the lifted
+/// hooks' (`0x278e60`, `0x278e80`, `0x278eb0`, `0x278ed0`, each stepping
+/// into `0x147090`), and nothing else is written.
+#[test]
+fn the_overflow_marks_match_the_lifted_hooks() {
+    let Some((image, base)) = ram() else { return };
+    let mut code = original(image);
+    let hooks = Scope::ALL.into_iter().flat_map(|s| [s.open(), s.close()]);
+    for f in std::iter::once(overflow::USED).chain(hooks) {
+        code.prime(f);
+    }
+    let (mut changed, mut unchanged, mut empty) = (0, 0, 0);
+    for seed in 0..1024u64 {
+        let mut r = Rng(0x0014_7090_0000 + seed);
+        let scope = Scope::ALL[(seed % 2) as usize];
+        let subject = OV_SUBJECTS + 0x100 * r.below(4);
+        let mut mem = base.clone();
+        overflow_world(&mut r, &mut mem);
+        let why = format!("seed {seed} {scope:?} subject {subject:#x}");
+
+        // The opening call.
+        let before = mem.clone();
+        let view = Flat(&before);
+        let mut j = Journal::new(&view);
+        let used = overflow::open(&mut j, scope, subject).unwrap_or_else(|| panic!("{why}: open declined"));
+        let mut expected = before.clone();
+        apply(&mut expected, j);
+        let eax = run_mark(&mut code, &mut mem, scope.open(), subject, &why);
+        assert_eq!(eax, used, "{why}: the opening call's eax is the use");
+        clear_frame([&mut mem, &mut expected], 4);
+        assert_eq!(first_difference(&mem, &expected), None, "{why}: open, first different byte");
+        if used == 0 {
+            empty += 1;
+        }
+
+        // What the bracket holds: nothing, or allocations and frees.
+        if r.below(2) == 0 {
+            overflow_pool(&mut r, &mut mem, OV_BORROWED, OV_BLOCK_A);
+            overflow_pool(&mut r, &mut mem, OV_OVERFLOW, OV_BLOCK_B);
+        }
+
+        // The closing call.
+        let before = mem.clone();
+        let view = Flat(&before);
+        let mut j = Journal::new(&view);
+        let closed = overflow::close(&mut j, scope, subject).unwrap_or_else(|| panic!("{why}: close declined"));
+        let mut expected = before.clone();
+        apply(&mut expected, j);
+        let eax = run_mark(&mut code, &mut mem, scope.close(), subject, &why);
+        assert_eq!(eax, closed.eax, "{why}: the closing call's eax");
+        let flag = expected.bytes[(subject + overflow::SUBJECT_FLAG) as usize];
+        assert!(!closed.changed || flag == 1, "{why}: a changed use sets the flag byte");
+        clear_frame([&mut mem, &mut expected], 4);
+        assert_eq!(first_difference(&mem, &expected), None, "{why}: close, first different byte");
+        if closed.changed {
+            changed += 1;
+        } else {
+            unchanged += 1;
+        }
+    }
+    assert!(changed > 128 && unchanged > 128 && empty > 8, "{changed} changed, {unchanged} unchanged, {empty} empty");
+}
