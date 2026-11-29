@@ -549,20 +549,7 @@ const SCENE_LISTS: &[&str] = &[
     "window_record",
     "view_projection",
 ];
-const SCENE_LIST_RESULTS: [&str; 12] = [
-    "native",
-    "fallback",
-    "memory",
-    "layout",
-    "unsupported",
-    "residency",
-    "lighting",
-    "palette",
-    "object_model",
-    "compared",
-    "mismatch",
-    "dropped",
-];
+const SCENE_LIST_RESULTS: [&str; 1] = ["native"];
 
 #[derive(Clone, Copy, Debug)]
 #[repr(usize)]
@@ -625,33 +612,12 @@ pub enum SceneList {
     ViewProjection,
 }
 
-#[derive(Clone, Copy)]
-#[repr(usize)]
-pub enum SceneListResult {
-    Native,
-    Fallback,
-    Memory,
-    Layout,
-    Unsupported,
-    Residency,
-    Lighting,
-    Palette,
-    ObjectModel,
-    Compared,
-    Mismatch,
-    /// A cut producer that could not build its output: the call is
-    /// answered by the "not drawn" exit and counted here under its cause
-    /// (`Memory`, `Layout`, ...), never handed to the guest body.
-    Dropped,
-}
-
 impl SceneList {
-    pub fn count(self, result: SceneListResult) {
+    /// One call of the list's stage answered in Rust
+    /// (`native_scene_lists_<stage>_native`).
+    pub fn count_native(self) {
         phase::count_index(
-            phase::Counter::ALL.len()
-                + SCENE_LIST_START
-                + self as usize * SCENE_LIST_RESULTS.len()
-                + result as usize,
+            phase::Counter::ALL.len() + SCENE_LIST_START + self as usize * SCENE_LIST_RESULTS.len(),
             1,
         );
     }

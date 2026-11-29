@@ -28,7 +28,7 @@ use guest_layout::memory::{GuestMemory, MemFault};
 use guest_layout::points::{self, Point};
 use runtime::guest::Access;
 use runtime::{CpuAbi, Guest, GuestFault, TransferAbi};
-use timeline::native::{SceneList, SceneListResult};
+use timeline::native::SceneList;
 
 use hooks::{BuildError, Builder, Feature, Manifest};
 
@@ -832,7 +832,7 @@ fn install(
             if let Some(al) = output.al {
                 cpu.eax = (cpu.eax & !0xff) | u32::from(al);
             }
-            stage.count(SceneListResult::Native);
+            stage.count_native();
             Ok(transfer)
         })
         .context_only()

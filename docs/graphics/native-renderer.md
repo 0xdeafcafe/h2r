@@ -296,10 +296,7 @@ frustum setup at `0x000c1d90` supplies the light lenses
 ([Visibility in Rust](native-visibility.md)). Effect producers decide when
 effects are ready to queue.
 
-Frame stats record `native_scene_lists_<stage>_native`, `_fallback` and
-the associated `_memory`, `_layout` or `_unsupported` reason. Object
-setup also reports `_residency`, `_lighting`, `_palette` and
-`_object_model` for the corresponding guest service paths. Counts are
+Frame stats record `native_scene_lists_<stage>_native`: no other column, since a call the Rust build cannot make panics by name. Counts are
 per list, setup or append, depending on the stage.
 
 For timing, compare `impl.render.native=off` with the default, using
