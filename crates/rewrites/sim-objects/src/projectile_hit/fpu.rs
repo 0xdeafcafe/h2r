@@ -101,6 +101,12 @@ impl Fpu {
         self.unary(unary_op::ABS);
     }
 
+    /// `fpatan`: `atan2(st(1), st(0))` on the x87 model's extended
+    /// arithmetic, popped once (`st(1)` takes the answer).
+    pub fn patan(&mut self) {
+        self.unary(unary_op::PATAN);
+    }
+
     pub fn chs(&mut self) {
         self.unary(unary_op::CHS);
     }
@@ -123,6 +129,13 @@ impl Fpu {
     pub fn above(&mut self) -> bool {
         let flags = fp::cmp(&mut self.0, 0, src_kind::ST, 1, 1, true);
         self.ok("fcomip", flags) & (fp::EFL_CF | fp::EFL_ZF) == 0
+    }
+
+    /// `fcomip st, st(1)`: whether `st(0)` is below `st(1)` (`jb`: carry set,
+    /// which an unordered compare sets too).
+    pub fn below(&mut self) -> bool {
+        let flags = fp::cmp(&mut self.0, 0, src_kind::ST, 1, 1, true);
+        self.ok("fcomip", flags) & fp::EFL_CF != 0
     }
 
     /// `fstp st(0)`.

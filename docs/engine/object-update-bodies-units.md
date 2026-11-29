@@ -221,10 +221,16 @@ two optional vectors, then the wake `b9b90`, `b7360`, `bba20` over the
 the type-0 projection, `b77d0`; `fistp` is round to nearest even); and
 `ef4f0` is `attach` (the attach state byte `+348`, the globals' vectors,
 `eec90` or `ef070` by definition `+1f2`, the `+3dc` slide through
-`2053c0`, the animation vector into `+3e4` and `+3f0`). `2053c0` is
+`2053c0`, the animation vector into `+3e4` and `+3f0`). `ef070` is
+`vehicle_steer::steer` (the steering follow: the heading, the velocity's
+frame and the default direction `[[468778]]` normalised under the x87
+length test `45dbdc`, two `fpatan` angles on the x87 model
+(`Fpu::patan`), the clamped angle's rate and the `+358` slide through
+`slide`, then `+38b` and bit 1 of `+349`; no guest call, its differential
+is `body_tests::the_steering_matches_the_lifted_ef070`). `2053c0` is
 `vehicle_leaves::slide`: the x87 products at 53-bit precision (`f64`)
 stored as `f32`, the lean moved by the two rates and floored or capped by
-the limits. Their callees (`eec90`, `ef070`, `b7740`, `1c4b00`, `b9b90`,
+the limits. Their callees (`eec90`, `b7740`, `1c4b00`, `b9b90`,
 `ba1d0`) are guest calls through `AttachHost` and `ImpulseHost`; the
 differentials place the scratch slots at retail's stack addresses.
 
@@ -442,14 +448,21 @@ marker is found the values are whatever earlier frames left there, and
 the bodies make every stack store retail makes so they match.
 
 **Callees** of the typed update that stay host callouts (`BipedHost`), with
-the bytes `ret` pops: `e3700`, `113e40`, `30bf0` (0); `e3380`, `e0ef0`,
-`bfa40` (4); `e01d0`, `dc5c0`, `b58c0`, `111650`,
+the bytes `ret` pops: `e3700`, `113e40`, `30bf0` (0); `e3380`, `e0ef0` (4); `e01d0`, `dc5c0`, `b58c0`, `111650`,
 `10f340` (8); `e24f0`, `e4d90` (`c`); `e3910` (0: the state 3 turn); the notice's `1cd070` (`14`),
 `113740` (0), `1cc0a0` (0), `ba350` (4), `113410` (4); `1e54d0` (4: the
 movement state change) and the shared `1e5af0` (4), `b8d30` (`c`); the
 action handlers (8, called through the descriptor table). `bba20`,
 `ba1d0`, `cba50` and `111650` are bodies elsewhere in the tree. Typed in
-`sim_objects::biped` with no guest call left: the look gate `10f820`
+`sim_objects::biped` with no guest call left: the pose unwake `bfa40`
+(`local_pose::local_pose`: the body's local pose array rebuilt from its
+node matrices, each composed with the inverse of its parent node; its
+leaves `b8bd0` (`node_matrix_addr`), `141f60` (`matrix_to_quat`: the
+quaternion on the x87 model at 53 bits) and `142360`
+(`frame_to_element`) are Rust, and the root transform `bdc40`, the
+inverse `141590` and the composition `142a60` are frame callouts through
+`FrameHost`, each answered by its Rust port; the differentials for the
+two quaternion leaves are `sim_biped::local_pose_tests`), the look gate `10f820`
 (`look::look_blocked`), the timer's state-two block `1faf30`
 (`state::timer_block`), the timer begin `e5930` with `e5980`, `e5750` and
 `e5790` (`state::timer_begin`: the state change `1e54d0` stays a callout,
@@ -478,8 +491,9 @@ block; the harness's lifted side steps on through it (`SPLITS`).
 
 **Not ported.** The movement and animation steps `e01d0`, `dc5c0`,
 `e24f0`, `e0ef0` (with `df380` below them;
-`e0dc0`, also below them, is a slice 7b body), the seat updates `e3380` and `e3700`, and `e4d90`,
-`bfa40`. Each is a later
+`e0dc0`, also below them, is a slice 7b body), the seat updates `e3380` and `e3700`, and `e4d90`
+(whose impact `188180` spawns effects through `1883e0`, `1765e0`, `188dd0`
+and `189400`). Each is a later
 lane's body; the segments keep every frame slot and register they read.
 
 ### Not verified for slice 7a

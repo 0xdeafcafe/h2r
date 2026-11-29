@@ -29,6 +29,7 @@ use sim_objects::vehicle::{
 use sim_objects::vehicle_leaves::{
     self, AttachHost, AttachInputs, ContactFlags, Ef870Inputs, ImpulseHost, VecRef,
 };
+use sim_objects::vehicle_steer;
 use sim_objects::x80::{f32_from_f80, f80_from_f64};
 use sim_objects::{ObjectCore, ObjectRecord};
 use guest_layout::{Datum, Off};
@@ -69,7 +70,8 @@ const REATTACH: u32 = 0x000b_9b90;
 const K_ATTACH_SHORT: u32 = 0x0046_78c0;
 const K_ATTACH_LONG: u32 = 0x0046_78bc;
 const EEC90: u32 = 0x000e_ec90;
-const EF070: u32 = 0x000e_f070;
+/// `ef070`'s default direction: the pointer to two floats.
+const G_DEFAULT_DIRECTION: u32 = 0x0046_8778;
 const K_ATTACH_LIMIT: u32 = 0x0046_78d4;
 const G_VECTOR_A: u32 = 0x0046_87a8;
 const G_VECTOR_B: u32 = 0x0046_87ac;
@@ -108,7 +110,6 @@ pub const GUEST_CALLS: &[u32] = &[
     COMPONENT_COMMIT,
     REATTACH,
     EEC90,
-    EF070,
     B7740,
     B1C4B00,
     NODE_MATRIX,
@@ -620,8 +621,30 @@ impl AttachHost for VehicleCalls {
         self.on(body, "attach eec90", GuestCall::new(EEC90).eax(object).args([self.s(CELL)])).await;
     }
 
-    async fn ef070(&mut self, body: &mut ObjectRecord, object: u32) {
-        self.on(body, "attach ef070", GuestCall::new(EF070).eax(object)).await;
+    async fn ef070(&mut self, body: &mut ObjectRecord, _object: u32) {
+        // `ef070`: the kernel over the working copy; no guest call.
+        let d = self.definition_address(body.field(ObjectCore::DEFINITION).raw());
+        let t = self.u32_at(points::GAME_TIME.base);
+        let dir = self.u32_at(G_DEFAULT_DIRECTION);
+        let k = vehicle_steer::SteerK {
+            one: self.f32_at(K_ONE),
+            epsilon: self.f32_at(K_WAKE),
+            wide: self.f32_at(0x0045_e098),
+            turn_pos: self.f32_at(0x0045_df50),
+            turn_neg: self.f32_at(0x0045_dddc),
+            low: self.f32_at(0x0045_dfe0),
+            high: self.f32_at(0x0045_e01c),
+            scale: self.f32_at(0x0045_e094),
+            fast: self.f32_at(0x0045_df88),
+        };
+        let i = vehicle_steer::SteerInputs {
+            k,
+            default_dir: [self.f32_at(dir), self.f32_at(dir + 4)],
+            d220: self.f32_at(d + 0x220),
+            rates: [0, 4, 8, 12].map(|o| self.f32_at(d + 0x22c + o)),
+            step: self.f32_at(t + 4),
+        };
+        vehicle_steer::steer(body, &i);
     }
 
     async fn slide(&mut self, body: &mut ObjectRecord, direction: f32, step: f32) {

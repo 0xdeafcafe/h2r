@@ -357,7 +357,8 @@ fn the_attach_matches_the_lifted_ef4f0() {
     let reals = [0.0f32, 0.5, -0.5, 1.0, -1.0, 5.0, f32::NAN];
     for n in 0..600 {
         let kind = rng.pick(&[5u16, 5, 2]);
-        let style = rng.pick(&[0u16, 2, 1]);
+        // Style 2's `ef070` is a typed kernel, with its own differential.
+        let style = rng.pick(&[0u16, 1]);
         let mut body = vec![0u8; SIZE];
         body[..4].copy_from_slice(&0xe000_0012u32.to_le_bytes());
         let b148 = rng.pick(&[0u32, 2, 0x800, 0x802]);
@@ -394,7 +395,6 @@ fn the_attach_matches_the_lifted_ef4f0() {
         let slid = rng.pick(&reals);
         let stubs = [
             Stub::new(0x000e_ec90, 1, 4, 0),
-            Stub::new(0x000e_f070, 0, 0, 0),
             Stub { effect: Some((BODY + 0x3dc, slid.to_bits())), ..Stub::new(0x0020_53c0, 2, 8, 0) },
         ];
         let case = Case {
@@ -452,5 +452,66 @@ fn the_early_mover_matches_the_lifted_205510() {
             watch: &[(MOVER_OUT, 0x18)],
         };
         check_masked(&format!("205510 case {n} count {count} flags {flags}"), &case, &mover_entry, 0xff);
+    }
+}
+
+const STEER_DIR: u32 = 0x0060_e000;
+
+/// `ef070 (object: eax)`: the steering follow.
+fn steer_entry(cx: Cx) -> EntryFuture {
+    Box::pin(async move {
+        let object = cx.entry().eax;
+        let (addr, mut body) = VehicleCalls::record(&cx, object);
+        let mut host = VehicleCalls::new(cx, addr, &body);
+        host.ef070(&mut body, object).await;
+        host.flush(&body);
+        Ok(Ret::new(0, 0))
+    })
+}
+
+#[test]
+fn the_steering_matches_the_lifted_ef070() {
+    let mut rng = Rng(0x00ef_0700_5eed_0070);
+    let reals = [0.0f32, 0.5, -0.5, 1.0, -1.0, 0.001, 3.0, -2.0, 100.0, 1e-6];
+    for n in 0..600 {
+        let mut body = vec![0u8; SIZE];
+        body[..4].copy_from_slice(&0xe000_0012u32.to_le_bytes());
+        for at in [0x70usize, 0x74, 0x150, 0x154, 0x1b0, 0x1b4, 0x1b8, 0x358] {
+            body[at..at + 4].copy_from_slice(&rng.pick(&reals).to_bits().to_le_bytes());
+        }
+        body[0x38b] = rng.next() as u8;
+        body[0x349] = rng.next() as u8;
+        let mut writes = world(0);
+        writes.push((DEFINITION + 0x220, f(rng.pick(&reals))));
+        for at in [0x22cu32, 0x230, 0x234, 0x238] {
+            writes.push((DEFINITION + at, f(rng.pick(&reals))));
+        }
+        for (at, v) in [
+            (K_ONE, 1.0f32),
+            (K_WAKE, 0.01),
+            (0x0045_e098, 1.0),
+            (0x0045_df50, 3.14),
+            (0x0045_dddc, -3.14),
+            (0x0045_dfe0, -1.0),
+            (0x0045_e01c, 1.0),
+            (0x0045_e094, 2.0),
+            (0x0045_df88, 1.0),
+        ] {
+            writes.push((at, f(v)));
+        }
+        writes.push((G_DEFAULT_DIRECTION, le(STEER_DIR)));
+        writes.push((STEER_DIR, [f(0.0), f(1.0)].concat()));
+        writes.push((points::GAME_TIME.base, le(TIME)));
+        writes.push((TIME + 4, f(rng.pick(&[0.0333f32, 1.0]))));
+        writes.push((BODY, body));
+        let case = Case {
+            point: 0x000e_f070,
+            writes: &writes,
+            regs: Regs { eax: OBJECT, ecx: 0x1111, edx: 0x2222, ..Default::default() },
+            stack: &[],
+            stubs: &[],
+            watch: &[(BODY, SIZE as u32)],
+        };
+        check_masked(&format!("ef070 case {n}"), &case, &steer_entry, 0);
     }
 }
