@@ -832,6 +832,21 @@ answered and declined since start.
   writes the spans and the registers and the call returns to its caller.
   A call the capture refuses runs the lifted entry and is counted by
   reason. No call is compared with the guest.
+  The pair lists and the phantom marker arrays are appended on a
+  `sim_havok::mem::Journal`: a full list grows as `0x002d91d0` does
+  (`sim_havok::array::expand`: the allocator's words, the copy, the free of
+  owned data, the new pointer and capacity), a marker that is not listed
+  drops the count as retail's index of -1 does, and a box whose lower end
+  lies past its upper end crosses its own other end
+  (`sim_havok::broadphase::Sweep::update`). Declines, counted by
+  `parity::broadphase_fallbacks`: `memory` (an unreadable or misaligned
+  read, the work bound), `float` (a quantizer exception flag), `sweep`
+  (rows that disagree with the endpoint arrays, a node id past the node
+  array), `grow` (an allocator route outside `sim_havok::mem`), `alias`
+  (a store onto a word the batch reads) and `apply` (spans that alias or are
+  not writable RAM). Test:
+  `the_broadphase_batch_matches_the_lifted_entry`
+  (`crates/rewrites/engine/tests/sim_havok_differential.rs`).
 - **Island integrate.** The same at `316a20`.
   `island_integrate::capture` runs the whole entry in Rust on a journal:
   the island solve with the nine arguments the entry pushes, or, with no

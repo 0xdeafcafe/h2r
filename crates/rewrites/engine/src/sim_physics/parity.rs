@@ -164,7 +164,28 @@ thread_local! {
 /// The world broadphase batch update's arm, at its entry: compute the call
 /// and answer it.
 pub fn broadphase_enter(cpu: &mut CpuAbi, guest: &mut Guest) -> Step {
-    enter(&BROADPHASE, cpu, guest, broadphase::capture, |p, cpu, guest| p.apply(cpu, guest))
+    use broadphase::Decline;
+    let decline = |why: Decline| {
+        broadphase::count(why);
+        declined(&BROADPHASE);
+        Step::Guest
+    };
+    let prediction = match broadphase::capture(&*cpu, &*guest) {
+        Ok(p) => p,
+        Err(why) => return decline(why),
+    };
+    let Ok(target) = guest.u32(cpu.esp) else { return decline(Decline::Memory) };
+    if !prediction.apply(cpu, guest) {
+        return decline(Decline::Apply);
+    }
+    BROADPHASE.answered.fetch_add(1, Ordering::Relaxed);
+    Step::Answered { target }
+}
+
+/// The broadphase batch update's declines since start, by reason
+/// (`broadphase::Decline::ALL` order).
+pub fn broadphase_fallbacks() -> [(&'static str, u64); 6] {
+    broadphase::fallbacks()
 }
 
 fn enter<P>(

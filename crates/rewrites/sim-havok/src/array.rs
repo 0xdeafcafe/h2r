@@ -2,8 +2,56 @@
 //! set when the array does not own its data (docs/engine/havok-runtime.md).
 //! `grow` is `0x002d91d0` (cdecl: header, element size).
 
-use crate::layout::{ARRAY_CAPACITY, ARRAY_COUNT, ARRAY_DATA, ARRAY_NOT_OWNED};
+use crate::layout::{ARRAY_CAPACITY, ARRAY_COUNT, ARRAY_DATA, ARRAY_NOT_OWNED, MEMORY_SYSTEM};
+use crate::mem::{Journal, System};
 use crate::view::{Fault, GuestRead};
+
+/// The memory system's dispatcher slots `0x002d91d0` calls (allocate with
+/// class `0x12`, free) and the bodies the allocator model transcribes.
+const ALLOCATE_SLOT: u32 = 0x10;
+const ALLOCATE: u32 = 0x0014_72c0;
+const FREE_SLOT: u32 = 0x14;
+const FREE: u32 = 0x0014_7320;
+
+/// `0x002d91d0(array, element)` on the journal, the array's count current:
+/// the new block's pointer. Every store is the guest's: the block, the
+/// copy of `count * element` bytes (`0x002d8db0`: `rep movsd`, then
+/// `rep movsb` for the tail), the old data's free when owned, then the data
+/// pointer and the capacity (which clears the flag). `None` when the memory
+/// system's route is outside the allocator model (another vtable, a null
+/// block, an unreadable word).
+pub fn expand(j: &mut Journal, array: u32, element: u32) -> Option<u32> {
+    let system = j.get(MEMORY_SYSTEM)?;
+    let table = j.get(system)?;
+    if j.get(table.wrapping_add(ALLOCATE_SLOT))? != ALLOCATE || j.get(table.wrapping_add(FREE_SLOT))? != FREE {
+        return None;
+    }
+    let pools = System::read(j)?;
+    let header = Header {
+        data: j.get(array.wrapping_add(ARRAY_DATA))?,
+        count: j.get(array.wrapping_add(ARRAY_COUNT))?,
+        capacity: j.get(array.wrapping_add(ARRAY_CAPACITY))?,
+    };
+    let grow = header.grow(element);
+    // A corrupt count would copy gigabytes; retail's arrays are small.
+    if grow.copy > 1 << 20 {
+        return None;
+    }
+    let block = pools.allocate(j, grow.allocate)?;
+    if block == 0 {
+        return None;
+    }
+    for at in 0..grow.copy {
+        let byte = j.byte(header.data.wrapping_add(at))?;
+        j.put_byte(block.wrapping_add(at), byte)?;
+    }
+    if let Some((old, bytes)) = grow.free {
+        pools.free(j, old, bytes)?;
+    }
+    j.put(array.wrapping_add(ARRAY_DATA), block)?;
+    j.put(array.wrapping_add(ARRAY_CAPACITY), grow.capacity)?;
+    Some(block)
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Header {

@@ -59,7 +59,10 @@ impl Sweep {
         mut emit: impl FnMut(Crossing) -> Option<()>,
     ) -> Option<()> {
         for axis in 0..3 {
-            if lower[axis] & 1 != 0 || upper[axis] & 1 != 1 || lower[axis] > upper[axis] {
+            // The quantizer's masks make these hold. A box whose lower end
+            // lies past its upper end is moved like any other, crossing its
+            // own other end on the way.
+            if lower[axis] & 1 != 0 || upper[axis] & 1 != 1 {
                 return None;
             }
             // Expand first, then contract. This also fixes the order of
@@ -82,9 +85,6 @@ impl Sweep {
                         break;
                     }
                     let other_id = usize::from(neighbor.node);
-                    if neighbor.node == node {
-                        return None;
-                    }
                     let other_high = neighbor.value & 1 != 0;
                     *self.nodes.get_mut(other_id)?.index_mut(axis, other_high) = u16::try_from(slot).ok()?;
                     ends[slot] = neighbor;
@@ -147,6 +147,22 @@ mod tests {
         events.clear();
         world.update(1,[2,2,2],[5,5,5],|e| { events.push(e); Some(()) }).unwrap();
         assert_eq!(events, [pair(true,24),pair(true,16),pair(false,24),pair(false,16)]);
+    }
+
+    /// Retail's loops do not know the box is inverted: the moving end
+    /// swaps past its own other end, and every row keeps its slots.
+    #[test]
+    fn an_inverted_box_crosses_its_own_other_end_and_keeps_every_slot() {
+        let mut world = fixture();
+        let mut events = vec![];
+        world.update(1, [8, 2, 2], [3, 5, 5], |e| { events.push(e); Some(()) }).unwrap();
+        assert!(events.iter().any(|e| matches!(e, Crossing::Pair { added: false, handles: [8, 8] })), "{events:?}");
+        for (axis, ends) in world.axes.iter().enumerate() {
+            for (slot, end) in ends.iter().enumerate() {
+                let n = world.nodes[usize::from(end.node)];
+                assert_eq!(slot, usize::from(if end.value & 1 != 0 { n.upper[axis] } else { n.lower[axis] }), "axis {axis}");
+            }
+        }
     }
 
     #[test]
