@@ -1,0 +1,278 @@
+//! A tag reference's row (docs/editor/editor-tags.md, "The form"): the
+//! referenced tag's kind and name, then four buttons. **...** opens the
+//! pick dialog ([`super::picker`]) on every tag of the allowed kinds;
+//! **Open** shows the referenced tag; **Import...** replaces the
+//! referenced tag with a bundle's (the Tags tool only, where a file dialog
+//! can open); **Clear** sets the reference to no tag, keeping its kind.
+//!
+//! [`buttons`] is why each is off, for the window and `tag.reference`
+//! alike; [`clear_action`] is the command **Clear** and `tag.reference
+//! {clear}` both run.
+use map::{FourCC, TagId};
+use serde_json::{Value, json};
+use tags::registry::Kind;
+
+use super::{Cx, Row, command, picker, reference_action, row};
+use crate::app::tag_bundle::ImportOptions;
+use crate::app::{Action, TagAction, TagDoc, TagWrite, tag_api};
+
+/// Why Open, Import and Clear are off on a reference to no tag.
+pub const NO_TAG: &str = "The reference names no tag.";
+/// Why Open and Import are off on a reference to a tag the map lacks.
+pub const MISSING: &str = "The tag it names is not in this map.";
+/// Why Import is off where no file dialog can open.
+pub const NO_DIALOG: &str = "Import a bundle over the tag from the Tags tool, or with tag.import.";
+
+/// Why each of a reference row's four buttons is off, none for one that
+/// is on.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Buttons {
+    /// **...**: the pick dialog.
+    pub pick: Option<&'static str>,
+    pub open: Option<&'static str>,
+    pub import: Option<&'static str>,
+    pub clear: Option<&'static str>,
+}
+
+/// The buttons of a reference to datum `id` (`u32::MAX` for no tag) on a
+/// row that is `read_only` for that reason. Open works on a read-only
+/// tag; Import needs the referenced tag itself to be one the map writes.
+pub fn buttons(doc: &TagDoc, read_only: Option<&'static str>, id: u32) -> Buttons {
+    let target = if id == u32::MAX {
+        Err(NO_TAG)
+    } else {
+        doc.tag(TagId(id)).map(|t| t.id).ok_or(MISSING)
+    };
+    Buttons {
+        pick: read_only,
+        open: target.err(),
+        import: match target {
+            Ok(tag) => doc.refusal(tag),
+            Err(why) => Some(why),
+        },
+        clear: read_only.or((id == u32::MAX).then_some(NO_TAG)),
+    }
+}
+
+/// The datum a reference field's bytes name: a tag reference's second
+/// word, a datum's only one.
+pub fn datum(kind: &Kind, bytes: &[u8]) -> Option<u32> {
+    let at = match kind {
+        Kind::TagRef { .. } => 4,
+        Kind::Datum { .. } => 0,
+        _ => return None,
+    };
+    let b = bytes.get(at..at + 4)?;
+    Some(u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+}
+
+/// The write that clears the reference field at `address`: no tag in its
+/// datum, the kind word of a tag reference left as it is.
+pub fn cleared(kind: &Kind, address: u32) -> Option<(u32, Vec<u8>)> {
+    let none = u32::MAX.to_le_bytes().to_vec();
+    match kind {
+        Kind::TagRef { .. } => Some((address + 4, none)),
+        Kind::Datum { .. } => Some((address, none)),
+        _ => None,
+    }
+}
+
+/// The command that clears the reference at `path`: none when it names no
+/// tag already; an error for a field that is not a reference or a tag
+/// that is not written.
+pub fn clear_action(doc: &TagDoc, tag: TagId, path: &str) -> Result<Option<TagAction>, String> {
+    if let Some(why) = doc.refusal(tag) {
+        return Err(why.into());
+    }
+    let (at, _, f) = tag_api::resolve(doc, tag, path)?;
+    let address = at + f.offset;
+    let (to, bytes) =
+        cleared(&f.kind, address).ok_or_else(|| format!("{} is not a tag reference", f.name))?;
+    let now = doc
+        .read(tag, address, f.kind.width())
+        .ok_or("the field is outside the tag's address space")?;
+    if datum(&f.kind, &now) == Some(u32::MAX) {
+        return Ok(None);
+    }
+    Ok(Some(TagAction::Write(TagWrite {
+        tag,
+        address: to,
+        bytes,
+        label: format!("Clear {}", f.name),
+        merge: None,
+    })))
+}
+
+/// The reference row at `path` as `tag.reference` answers it: the tag it
+/// names, the row's text, the kinds it takes and why each button is off.
+pub fn row_json(doc: &TagDoc, tag: TagId, path: &str) -> Result<Value, String> {
+    let (at, _, f) = tag_api::resolve(doc, tag, path)?;
+    let groups: &[FourCC] = match &f.kind {
+        Kind::TagRef { groups } | Kind::Datum { groups } => groups,
+        _ => return Err(format!("{} is not a tag reference", f.name)),
+    };
+    let address = at + f.offset;
+    let now = doc
+        .read(tag, address, f.kind.width())
+        .ok_or("the field is outside the tag's address space")?;
+    let id = datum(&f.kind, &now).unwrap_or(u32::MAX);
+    let read_only = row::reason(&f.kind, false, doc.refusal(tag));
+    let b = buttons(doc, read_only, id);
+    let target = doc.tag(TagId(id)).map(|t| {
+        json!({
+            "id": format!("{:#010x}", t.id.0),
+            "group": tags::defs::fourcc_text(t.group),
+            "name": t.name,
+        })
+    });
+    let kinds: Vec<Value> = picker::kinds(doc, groups)
+        .into_iter()
+        .map(|g| json!({ "group": tags::defs::fourcc_text(g), "name": row::kind_words(doc, g) }))
+        .collect();
+    Ok(json!({
+        "target": target,
+        "missing": id != u32::MAX && target.is_none(),
+        "text": row::reference_text(doc, id),
+        "kinds": kinds,
+        "buttons": { "pick": b.pick, "open": b.open, "import": b.import, "clear": b.clear },
+    }))
+}
+
+/// The file a bundle is imported from: the Tags tool's own dialog.
+fn import_file(dialogs: bool) -> Option<std::path::PathBuf> {
+    crate::ui::tags::import_dialog(dialogs)
+}
+
+impl Cx<'_, '_> {
+    /// A tag reference: its kind and name (the full path on hover), then
+    /// the buttons, on the next line when the name leaves no room for
+    /// them. Import is drawn on the form only.
+    pub(super) fn reference(&mut self, r: &Row, groups: &[FourCC], id: u32) {
+        let ui = self.ui;
+        let doc = self.doc;
+        let summary = r.summary.as_deref().unwrap_or_default();
+        let style = ui.clone_style();
+        let button = |label: &str| ui.calc_text_size(label)[0] + 2.0 * style.frame_padding()[0];
+        let gap = style.item_spacing()[0];
+        let mut width = button("...") + button("Open") + button("Clear") + 3.0 * gap;
+        if self.form {
+            width += button("Import...") + gap;
+        }
+        let fits = ui.calc_text_size(summary)[0] + width <= ui.content_region_avail()[0];
+        ui.text(summary);
+        if ui.is_item_hovered() {
+            let mut tip = doc.tag_label(id);
+            if !groups.is_empty() {
+                let kinds: Vec<String> = groups.iter().map(|g| row::kind_words(doc, *g)).collect();
+                tip.push_str(&format!("\nTakes: {}", kinds.join(", ")));
+            }
+            ui.set_item_tooltip(tip);
+        }
+        if fits {
+            ui.same_line();
+        }
+        let mut b = buttons(doc, r.read_only, id);
+        if b.import.is_none() && !self.st.dialogs {
+            b.import = Some(NO_DIALOG);
+        }
+        if command(ui, "...##change", b.pick, "Pick another tag of the kinds it takes") {
+            self.open_picker(r, picker::What::Reference);
+        }
+        ui.same_line();
+        if command(ui, "Open##open", b.open, "Show the tag it names")
+            && let Some(target) = doc.tag(TagId(id)).map(|t| t.id)
+        {
+            self.actions
+                .push(reference_action(self.trail, &self.prefix, &r.field.name, target));
+        }
+        if self.form {
+            ui.same_line();
+            if command(
+                ui,
+                "Import...##import",
+                b.import,
+                "Replace the tag it names with a bundle's: one undo step",
+            ) && let Some(target) = doc.tag(TagId(id)).map(|t| t.id)
+                && let Some(path) = import_file(self.st.dialogs)
+            {
+                self.actions.push(Action::TagImport {
+                    path,
+                    options: ImportOptions {
+                        target: Some(target),
+                        skip_missing: false,
+                    },
+                });
+            }
+        }
+        ui.same_line();
+        if command(ui, "Clear##clear", b.clear, "Set the reference to no tag")
+            && let Some((to, bytes)) = cleared(&r.field.kind, r.address)
+        {
+            self.actions.push(Action::Tag(TagAction::Write(TagWrite {
+                tag: self.tag,
+                address: to,
+                bytes,
+                label: format!("Clear {}", r.field.name),
+                merge: None,
+            })));
+            self.actions.push(Action::Tag(TagAction::Seal));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::tag_tests;
+
+    /// The invented weapon's first part names the kit and its second no
+    /// tag: the buttons of each, a clear as one undo step, and nothing to
+    /// do for a reference already cleared.
+    #[test]
+    fn a_reference_row_has_four_buttons_and_clear_is_one_step() {
+        let dir = std::env::temp_dir().join(format!("h2-editor-reference-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (mut app, ..) = tag_tests::app(&dir);
+        let weap = tag_tests::weap_id();
+        let kit = scenario_edit::fixture::id(3);
+
+        let set = row_json(&app.tags, weap, "parts[0].item").unwrap();
+        assert_eq!(set["target"]["name"], "objects\\test\\kit");
+        assert_eq!(set["missing"], false);
+        assert_eq!(
+            set["buttons"],
+            json!({"pick": null, "open": null, "import": null, "clear": null})
+        );
+        assert_eq!(buttons(&app.tags, None, kit.0), Buttons::default());
+
+        let none = row_json(&app.tags, weap, "parts[1].item").unwrap();
+        assert_eq!(none["target"], Value::Null);
+        assert_eq!(none["text"], "No tag");
+        assert_eq!(
+            none["buttons"],
+            json!({"pick": null, "open": NO_TAG, "import": NO_TAG, "clear": NO_TAG})
+        );
+        assert_eq!(clear_action(&app.tags, weap, "parts[1].item"), Ok(None));
+        assert!(clear_action(&app.tags, weap, "speed").is_err(), "not a reference");
+
+        // A row that is shown only: the dialog and Clear are off, Open is on.
+        let shown_only = buttons(&app.tags, Some("Shown only."), kit.0);
+        assert_eq!(shown_only.pick, Some("Shown only."));
+        assert_eq!(shown_only.clear, Some("Shown only."));
+        assert_eq!(shown_only.open, None);
+        // A datum the map has no tag for.
+        let missing = buttons(&app.tags, None, 0x1234_5678);
+        assert_eq!((missing.open, missing.import, missing.clear), (Some(MISSING), Some(MISSING), None));
+
+        let clear = clear_action(&app.tags, weap, "parts[0].item").unwrap().unwrap();
+        app.dispatch(Action::Tag(clear));
+        let bytes = app.tags.read(weap, tag_tests::PARTS, 8).unwrap();
+        assert_eq!(bytes[..4], FourCC(*b"itmc").as_u32().to_le_bytes(), "the kind is kept");
+        assert_eq!(bytes[4..], u32::MAX.to_le_bytes());
+        assert_eq!(row_json(&app.tags, weap, "parts[0].item").unwrap()["target"], Value::Null);
+        app.dispatch(Action::Undo);
+        assert_eq!(app.tags.read(weap, tag_tests::PARTS + 4, 4).unwrap(), kit.0.to_le_bytes());
+        assert!(app.tags.patches().is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

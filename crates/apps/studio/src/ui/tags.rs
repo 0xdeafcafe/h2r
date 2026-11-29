@@ -674,6 +674,7 @@ pub fn fields(
     }
     let path: Vec<(u32, u32)> = steps.iter().map(|s| (s.field.offset, s.index)).collect();
     st.panel.open_alone = app.browsing().is_none();
+    st.panel.dialogs = dialogs;
     if st.focus != want {
         st.panel.clear_field_focus();
         if let Some((tag, path)) = &want
@@ -985,7 +986,7 @@ fn export_dialog(dialogs: bool, t: &TagEntry) -> Option<PathBuf> {
         .save_file()
 }
 
-fn import_dialog(dialogs: bool) -> Option<PathBuf> {
+pub(crate) fn import_dialog(dialogs: bool) -> Option<PathBuf> {
     if !dialogs {
         return None;
     }
