@@ -87,6 +87,11 @@ fn params() -> ToolParams {
         weld_distance: 0.03,
         delete: None,
         quad_angle: 7.0,
+        retopo_faces: 300,
+        retopo_sharp: 40.0,
+        simplify_ratio: 0.25,
+        unwrap_angle: 50.0,
+        unwrap_margin: 0.02,
     }
 }
 

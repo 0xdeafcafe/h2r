@@ -130,6 +130,11 @@ pub enum ModelAction {
     /// permutations' LOD indices
     /// (`geometry_edit::GeometrySession::set_use_for_lower_lods`).
     UseForLowerLods { target: Target, on: bool },
+    /// **Use for lower LODs**, auto: open the sections the model
+    /// section's lower levels name and fill each with the section
+    /// simplified to its ratio of `ratios`, nearest level first; one undo
+    /// step (`geometry_edit::GeometrySession::auto_lower_lods`).
+    AutoLowerLods { target: Target, ratios: Vec<f32> },
     /// Add a closed box solid inside `[lo, hi]` to structure `structure`'s
     /// level collision, onto the solids added before
     /// (`geometry_edit::level_collision::LevelEdit::add_box`). A paired
@@ -291,6 +296,7 @@ impl App {
                     })
                 })
                 .map_err(|e| e.to_string()),
+            ModelAction::AutoLowerLods { target, ratios } => self.auto_lower_lods(target, &ratios),
             ModelAction::AddCollisionBox {
                 structure,
                 lo,
@@ -364,6 +370,24 @@ impl App {
             "{:#010x}: added a collision box ({} surfaces, {was} in the file)",
             structure.0, surfaces
         ));
+        Ok(())
+    }
+
+    /// [`ModelAction::AutoLowerLods`]: the lower sections opened (the
+    /// target stays the one in edit mode), then filled.
+    fn auto_lower_lods(&mut self, t: Target, ratios: &[f32]) -> Result<(), String> {
+        let lower = self.modeling.session.lower_lod_targets(t).map_err(|e| e.to_string())?;
+        let source = self.session.source().cloned().ok_or("no map is open")?;
+        let mut map = source.open().map_err(|e| e.to_string())?;
+        let mut raw = RawFiles::open(&source).map_err(|e| e.to_string())?;
+        for &x in &lower {
+            self.modeling.session.open(&mut map, &mut raw, x).map_err(|e| e.to_string())?;
+        }
+        self.modeling.session.open(&mut map, &mut raw, t).map_err(|e| e.to_string())?;
+        let made = self.modeling.session.auto_lower_lods(t, ratios).map_err(|e| e.to_string())?;
+        let levels: Vec<String> =
+            made.iter().map(|l| format!("{} at {} ({} faces)", l.target.id(), l.ratio, l.faces)).collect();
+        self.info(format!("{}: lower levels of detail filled: {}", t.id(), levels.join(", ")));
         Ok(())
     }
 

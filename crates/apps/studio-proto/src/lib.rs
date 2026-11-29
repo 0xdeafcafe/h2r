@@ -379,6 +379,8 @@ pub mod method {
     pub const MESH_UV_GET: &str = "mesh.uv.get";
     pub const MESH_UV_PROJECT: &str = "mesh.uv.project";
     pub const MESH_UV_TRANSFORM: &str = "mesh.uv.transform";
+    pub const MESH_UV_UNWRAP: &str = "mesh.uv.unwrap";
+    pub const MESH_RETOPO: &str = "mesh.retopo";
     pub const MESH_TRANSFORM: &str = "mesh.transform";
     pub const MESH_OPS: &str = "mesh.ops";
     pub const MESH_APPLY: &str = "mesh.apply";

@@ -13,11 +13,16 @@ mod extrude;
 mod inset;
 mod merge;
 mod quads;
+mod remesh;
 mod sculpt;
+mod simplify;
 mod surface;
 mod transform;
+mod trimesh;
+mod unwrap;
 mod uv;
 pub use uv::Projection;
 
+pub use remesh::MAX_REMESH_FACES;
 pub use sculpt::{Brush, Falloff, MAX_PASSES, MAX_VERTS, Stroke};
 pub use transform::Affine;

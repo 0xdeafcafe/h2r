@@ -20,7 +20,8 @@
 //!   and bounds pointed at it. A bucket-lit structure section and a sky
 //!   model's strips are refused and named.
 //! - **Use for lower LODs** points a model permutation's lower levels of
-//!   detail at an edited section.
+//!   detail at an edited section; with `auto` it fills the sections the
+//!   lower levels name with the section simplified to a ratio each.
 //! - [`coll_target`]: a `coll` BSP as a polygon mesh, compiled back with
 //!   `collision_build::coll::rebuild` and written as patches and grown
 //!   blocks in the ordinary metadata.
@@ -50,7 +51,7 @@ pub use mesh_edit;
 /// The level collision compiler: `Polygon` is [`level_collision`]'s solid.
 pub use collision_build;
 pub use session::{
-    Check, Drawn, Error, GeometrySession, OpenInfo, Patches, Preview, RAW_ALIGN, RawAppend,
-    RawWrite, RegionWrite, WriteClass,
+    AutoLod, Check, DEFAULT_LOD_RATIOS, Drawn, Error, GeometrySession, OpenInfo, Patches, Preview,
+    RAW_ALIGN, RawAppend, RawWrite, RegionWrite, WriteClass, lod_ratio,
 };
 pub use target::{Target, TargetInfo, TargetKind, list, list_model};

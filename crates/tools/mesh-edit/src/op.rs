@@ -57,6 +57,22 @@ fn one_degree() -> f32 {
     1.0
 }
 
+fn sharp_angle() -> f32 {
+    30.0
+}
+
+fn remesh_iterations() -> u32 {
+    5
+}
+
+fn chart_angle() -> f32 {
+    66.0
+}
+
+fn chart_margin() -> f32 {
+    0.01
+}
+
 /// An attributed polygon in a replacement mesh.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct PolygonFace {
@@ -178,6 +194,44 @@ pub enum MeshOp {
     UvTransform { matrix: [[f32; 3]; 2] },
     UvProject { projection: crate::Projection },
     SetMaterial { material: u16 },
+    /// Retopology (`ops/remesh.rs`, the agent API's `mesh.retopo`): the
+    /// selected faces remeshed into near-equilateral triangles of
+    /// `edge_length`, or about `faces` of them (one of the two), keeping
+    /// the boundary, edges flagged sharp or seam, material and texture
+    /// seams and edges whose faces meet at more than `sharp` degrees.
+    /// Corners and skins are resampled from the old faces; the new faces
+    /// are selected.
+    Remesh {
+        #[serde(default)]
+        edge_length: Option<f32>,
+        #[serde(default)]
+        faces: Option<u32>,
+        #[serde(default = "sharp_angle")]
+        sharp: f32,
+        #[serde(default = "remesh_iterations")]
+        iterations: u32,
+    },
+    /// Quadric edge-collapse simplification (`ops/simplify.rs`): the
+    /// selected faces as triangles collapsed to `ratio` of their count,
+    /// or to `faces` (one of the two). Corners and skins are resampled;
+    /// the new faces are selected.
+    Simplify {
+        #[serde(default)]
+        ratio: Option<f32>,
+        #[serde(default)]
+        faces: Option<u32>,
+    },
+    /// Texture coordinates for the selected faces (`ops/unwrap.rs`, the
+    /// agent API's `mesh.uv.unwrap`): seams at sharp and flagged edges,
+    /// charts within `angle` degrees, each flattened by least squares
+    /// conformal maps and packed into 0 to 1 with `margin` round each.
+    /// Edges between charts are flagged seams.
+    UvUnwrap {
+        #[serde(default = "chart_angle")]
+        angle: f32,
+        #[serde(default = "chart_margin")]
+        margin: f32,
+    },
     /// One sculpt brush stroke (`ops/sculpt.rs`): refines the faces it
     /// reaches, then raises, lowers, smooths, flattens or cuts. It ignores
     /// the selection and keeps it, less what a cut removes.
@@ -317,6 +371,11 @@ impl Mesh {
             MeshOp::UvPin { pinned } => self.pin_uv(*pinned)?,
             MeshOp::UvTransform { matrix } => self.transform_uv(*matrix)?,
             MeshOp::UvProject { projection } => self.project_uv(*projection)?,
+            MeshOp::UvUnwrap { angle, margin } => self.uv_unwrap(*angle, *margin)?,
+            MeshOp::Remesh { edge_length, faces, sharp, iterations } => {
+                self.remesh(*edge_length, *faces, *sharp, *iterations)?
+            }
+            MeshOp::Simplify { ratio, faces } => self.simplify(*ratio, *faces)?,
             MeshOp::SetMaterial { material } => {
                 let faces = self.selected_faces();
                 if faces.is_empty() {

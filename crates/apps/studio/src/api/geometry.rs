@@ -49,6 +49,8 @@ const METHODS: &[MethodDef] = &[
     mesh::GET,
     mesh::TRANSFORM,
     mesh::PROJECT,
+    mesh::UNWRAP,
+    mesh::RETOPO,
     physics::SHAPES,
     physics::SET,
     def(
@@ -95,9 +97,9 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::GEOMETRY_LOWER_LODS,
-        "Use for lower LODs: point every lower level of detail of each permutation that draws an open model section (`mode_section:…`) at it (`on`, default true), or leave them as the file has them (false): one undo step, saved as patches of the permutations' LOD indices. A target that is not a model section is refused",
-        r#"{"target?":"string","on?":"boolean"}"#,
-        r#"{"target":"string","on":"boolean","changed":"boolean"}"#,
+        "Use for lower LODs: point every lower level of detail of each permutation that draws an open model section (`mode_section:…`) at it (`on`, default true), or leave them as the file has them (false): one undo step, saved as patches of the permutations' LOD indices. With `auto` (true for the ratios 0.5, 0.25, 0.125, 0.0625, 0.03125, or a list, nearest level first, the last halved past its end) the sections the lower levels name are opened and each filled with the section simplified to its ratio (quadric edge collapse, coordinates and skins kept): one undo step, saved as grown writes; `auto` lists each with its ratio and faces. A target that is not a model section, or one whose lower levels name no other section, is refused",
+        r#"{"target?":"string","on?":"boolean","auto?":"boolean|[number]"}"#,
+        r#"{"target":"string","on":"boolean","changed":"boolean","auto?":"[{target,ratio,faces}]"}"#,
         r#"{"target":"mode_section:e1000002:0"}"#,
     ),
     def(
@@ -236,7 +238,9 @@ fn summary(app: &App, t: Target) -> Value {
 fn call(app: &mut App, method: &str, p: &P) -> Reply {
     app.sync_modeling();
     match method {
-        m::MESH_UV_GET | m::MESH_UV_PROJECT | m::MESH_UV_TRANSFORM => mesh::call(app, method, p),
+        m::MESH_UV_GET | m::MESH_UV_PROJECT | m::MESH_UV_TRANSFORM | m::MESH_UV_UNWRAP | m::MESH_RETOPO => {
+            mesh::call(app, method, p)
+        }
         m::MODEL_PHYSICS_SHAPES | m::MODEL_PHYSICS_SET => physics::call(app, method, p),
         m::GEOMETRY_LIST => {
             let model = match p.opt_str("model")? {
@@ -380,6 +384,31 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
             })?;
             let (verts, _, faces) = app.modeling.session.mesh(target).expect("open target").counts();
             Ok(json!({ "target": target.id(), "verts": verts, "faces": faces }))
+        }
+        m::GEOMETRY_LOWER_LODS if p.has("auto") && p.0["auto"] != Value::Bool(false) => {
+            let t = open_target(app, p)?;
+            let ratios: Vec<f32> = match &p.0["auto"] {
+                Value::Bool(true) => geometry_edit::DEFAULT_LOD_RATIOS.to_vec(),
+                v => serde_json::from_value(v.clone()).map_err(|_| {
+                    err(code::INVALID_PARAMS, format!("auto: expected true or a list of ratios, not {v}"))
+                })?,
+            };
+            run(app, ModelAction::Seal)?;
+            run(app, ModelAction::AutoLowerLods { target: t, ratios: ratios.clone() })?;
+            let session = &app.modeling.session;
+            let lower = session.lower_lod_targets(t).map_err(|e| err(code::FAILED, e.to_string()))?;
+            let levels: Vec<Value> = lower
+                .iter()
+                .enumerate()
+                .map(|(rank, &x)| {
+                    json!({
+                        "target": x.id(),
+                        "ratio": geometry_edit::lod_ratio(&ratios, rank),
+                        "faces": session.mesh(x).map_or(0, |m| m.face_count()),
+                    })
+                })
+                .collect();
+            Ok(json!({ "target": t.id(), "on": false, "changed": true, "auto": levels }))
         }
         m::GEOMETRY_LOWER_LODS => {
             let t = open_target(app, p)?;
