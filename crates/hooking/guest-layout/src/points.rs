@@ -1316,6 +1316,11 @@ points! { ALL;
     /// after `0x00043a40` selects the mode and its state. Stack `(list, unused)`,
     /// `ret 8`; the only native decal replacement point.
     DECAL_RENDER @ 0x0004_4040: [fn(list: stack 0, unused: stack 1) ret 8]; "docs/graphics/native-decals-research.md";
+    /// A new decal's vertex space (`0x00180d80` calls it at `0x00180f87`):
+    /// EAX the pool allocation, EAX back the address its quads are written
+    /// to. Retail also pushes a vertex-cache break to the device;
+    /// `render_bridge::decal_pool` answers it with no device.
+    DECAL_VERTEX_SPACE @ 0x0004_39d0: [fn(allocation: eax) -> eax ret 0]; "docs/graphics/native-decals-research.md";
     /// The draw of decal decorators (types 1 and 2): one layer-15 pass of
     /// one placement, called by the sorted walk `0x00040f60` after the
     /// build `0x0004dfa0`. Stack `(shader, 0, 0, layer, pass, argument,
