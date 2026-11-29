@@ -184,7 +184,7 @@ The campaign loading screen is drawn from the outside view, not from a widget: w
 
 Each item is one quad with the PSDEF words its guest call writes (`sprite_words`, `ring_words`, `logo_words`, `strip_words`), so the renderer's pixel-shader path draws what the Xbox combiners did (the sweep's words are the definition `loading_screen_sweep_adds_blue_to_a_grey_texel` proves). The guest draws the background, rings and sweep into an offscreen target and composites it with the fans at `0x00034420` (setups `0x00029080`, `0x000296c0`, `0x00029370`); those fans are not ported, and the items draw straight over the frame in the guest's call order. A bitmap the screen record does not name, or that is not loaded, is a named gap (`loading: the <name> bitmap is not loaded`): its draws are nothing.
 
-Where a frame goes is in `render.scene`'s counters: `loading_frames` (frames with the loading byte set), `loading_skipped_inactive` (byte clear), then per frame either `loading_quads_placed` (items placed, with `overlay_loading_quads` counting the passes) or one of `loading_skipped_no_screen` (`[0x00485a80]` zero), `loading_skipped_empty` (no bitmap loaded), `loading_skipped_refused` (the overlay refused the plan) and `loading_skipped_unplaced` (no host, the graph or the map did not take the pass: named once by `native_hud::try_place_part` or `menus: ...`). A menu pass whose bitmap does not decode, or with no map open, is a gap too, never a stop.
+Where a frame goes is in `render.scene`'s counters (every `native_ui_loading_*` column, zero or not; `render_probe::render_counters`): `loading_outside_frames` (calls of the outside view that reach the draw), `loading_frames` (frames with the loading byte set), `loading_skipped_inactive` (byte clear), then per frame either `loading_quads_placed` (items placed, with `overlay_loading_quads` counting the passes) or one of `loading_skipped_no_screen` (`[0x00485a80]` zero), `loading_skipped_empty` (no bitmap loaded), `loading_skipped_refused` (the overlay refused the plan) and `loading_skipped_unplaced` (no host, the graph or the map did not take the pass: named once by `native_hud::try_place_part` or `menus: ...`). A menu pass whose bitmap does not decode, or with no map open, is a gap too, never a stop.
 
 ## Model views
 
@@ -263,6 +263,28 @@ Stages 3 to 5 do the same for `t2` and `t3`; stages 6 and 7 and the final combin
 The host places the pass (`Host::modal_blur`, `game::modal_blur_glue`): slot 0 is the target bound at the call, the UI's, slot 1 target 1. `OverlayGpu` draws the blur into target 0: the copy, the steps in scratch targets, the result written back into every channel. The item joins `FrameScene::overlay`. The renderer reuses the scratch pair for each of the two most recent target sizes and formats.
 
 A call the plan cannot take stops by name (`dialog blur: <reason>`): a word not the one the wrapper pushes (`Arguments`), steps past `engine::glow::MAX_BLUR_STEPS` (`Steps`), the `y` form or another stage count (`Combiner`), a draw outside targets 0 and 1 (`Targets`), or a pass the device does not take.
+
+## Widescreen menus
+
+A menu list is placed in the menu fit (`ui_layout::menu_fit`, [high-resolution.md](high-resolution.md), "HUD and UI"): the 640x480 canvas scaled uniformly by `min(w/640, h/480)`, so its size follows the window's height and text and art are never stretched, centred in the window. The frame of a screen touches the canvas edge, so the fitted bars would stop short of the window. `place_menu` therefore widens the list (`hud_overlay::widen`), from geometry alone:
+
+| Piece | Result |
+|---|---|
+| a quad or fill, axis-aligned, with an edge within 1 of x = 0 or 640 (y = 0 or 480) on a shrunk axis | a strip from its fitted edge to the window's edge, drawn after it, holding the piece's edge column (UVs and colours of the edge held constant); on both axes the eight cells of a nine-slice ring |
+| any other piece (text, model view, a piece away from the edges, a rotated quad) | fitted as it is |
+
+```
+ window 16:10
++------------------------------------------+
+|######## header bar (SETTINGS) ###########|   strips: edge column held
+|######+--------------------------+########|
+|      |  4:3 canvas, centred     |        |
+|######+--------------------------+########|
+|######## footer bar ######################|
++------------------------------------------+
+```
+
+The strips copy the piece's item (material, blend, clip mapped like the piece's), so they draw as it does. HUD lists are not widened: their groups hold their own anchors. Tests: `hud_overlay::widen::tests`.
 
 ## Related
 

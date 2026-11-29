@@ -80,7 +80,7 @@ impl Keep {
 
 /// A scene light's or shadow's draw: the drawn value, `None` while what it
 /// needs is loading (it draws once it has loaded), and a panic for a
-/// refusal the native code does not handle (`lights: host: <why>`).
+/// refusal the native code does not draw (a logged gap, [`log_gap`]).
 fn scene_drawn<T>(result: Result<T, Keep>) -> Option<T> {
     match result {
         Ok(v) => Some(v),
@@ -97,8 +97,26 @@ fn scene_drawn<T>(result: Result<T, Keep>) -> Option<T> {
             }
             None
         }
-        Err(why) => unimplemented!("lights: host: {why}"),
+        Err(why) => {
+            log_gap(format_args!("host: {why}"));
+            None
+        }
     }
+}
+
+/// A light the native stage cannot draw (a refused pass, a state it does
+/// not model): named on stderr once per distinct reason, and nothing is
+/// drawn for it. Render gaps never panic.
+fn log_gap(why: std::fmt::Arguments) {
+    static LOGGED: std::sync::Mutex<Option<std::collections::HashSet<String>>> =
+        std::sync::Mutex::new(None);
+    let why = why.to_string();
+    let mut logged = LOGGED.lock().unwrap_or_else(|e| e.into_inner());
+    if logged.get_or_insert_with(Default::default).contains(&why) {
+        return;
+    }
+    eprintln!("native-lights: not drawn, lights: {why}");
+    logged.get_or_insert_with(Default::default).insert(why);
 }
 
 impl std::fmt::Display for Keep {
@@ -154,7 +172,7 @@ impl Glue {
         }
         let scissor = match typed_rect {
             Some(rect) => rect,
-            None => unimplemented!("lights: light scissor from the device"),
+            None => return Err(Keep::Unsupported("a light scissor from the device")),
         };
         // A pass that sets no CULLMODE draws with the one the guest's
         // render-state shadow holds at the light's call.
@@ -1417,7 +1435,15 @@ impl Stage for RunPass {
                 discards: false,
                 writes: Vec::new(),
             }),
-            Err(why) => unimplemented!("lights: {why}"),
+            Err(why) => {
+                log_gap(format_args!("{why}"));
+                StageWork::Draws(gfx::external::ExternalDraws {
+                    ranges: 0,
+                    packets: Vec::new(),
+                    discards: false,
+                    writes: Vec::new(),
+                })
+            }
         }
     }
 }
@@ -1456,7 +1482,7 @@ impl RunPass {
         // A shader gel's layers sample target 13, which only a scene
         // light's sequence draws into.
         if self.light.binding.is_some() {
-            unimplemented!("lights: a shader gel's layers outside its light's sequence");
+            return Err("a shader gel's layers outside its light's sequence");
         }
         let frozen = match &self.light.frozen {
             Some(frozen) => Some(frozen.get().ok_or("no caster map frozen before the receivers")?),
@@ -1511,12 +1537,15 @@ mod tests {
         );
         // An image the load did not make never arrives: a refusal by name.
         assert!(!Keep::Unloaded("stage bitmap").loading());
-        let refused =
-            std::panic::catch_unwind(|| scene_drawn::<()>(Err(Keep::Unloaded("stage bitmap"))));
-        assert!(
-            refused.is_err(),
-            "an unloaded image stops the frame by name"
-        );
+        // A refusal (a stage that addresses the border, say) is a logged
+        // gap that draws nothing, never a panic.
+        for why in [
+            Keep::Unloaded("stage bitmap"),
+            Keep::Refused("stage 3 addresses the border".into()),
+            Keep::Unsupported("a light scissor from the device"),
+        ] {
+            assert!(scene_drawn::<()>(Err(why)).is_none());
+        }
     }
 
     fn level(face: u32, level: u32, depth: u32) -> assets::bitmap::Level {

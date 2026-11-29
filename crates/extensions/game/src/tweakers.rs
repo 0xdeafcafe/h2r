@@ -62,6 +62,7 @@ pub const GUEST_CALLS: &[u32] = &[
     points::TEXT_SET.base,
     points::VARIANT_LIST_UPDATE.base,
     points::ITEM_TEXT.base,
+    points::SCREEN_TAG_BY_ID.base,
     SLAYER_SETTINGS_LOADER,
     SLAYER_LOBBY_LOADER,
     SLAYER_PICK_LOADER,
@@ -552,15 +553,42 @@ pub const SETTINGS_VARIANTS_ROW: i16 = 1;
 const PICTURE_SEARCH: u32 = 8;
 const BITMAP_WIDGET: u32 = 8;
 
+/// What our Settings row's pane shows: the texts (`Model::text` of its ids)
+/// and the `mp_games2` image index.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SettingsPane {
+    pub title: String,
+    pub description: String,
+    pub image: Option<i16>,
+}
+
+/// The Settings screen's pane blocks, read off its tag (`h2 ui mainmenu
+/// ui\screens\game_shell\settings_screen\settings`): a pane's text block 0 is
+/// the description (`edit_*_description`), blocks 1 to 7 its small decorative
+/// flavour texts (the first of them sits top right of the panel, so it
+/// carries the title: the screen has no title block), and its first bitmap
+/// is the panel picture, image 1 of the `settings` bitmap for Game Variants'
+/// pane (pane 1). Rows past retail's show pane 1.
+pub const SETTINGS_DESCRIPTION_BLOCK: u16 = 0;
+pub const SETTINGS_TITLE_BLOCK: u16 = 1;
+/// The image of the `settings` bitmap Game Variants' pane shows: the widget
+/// of that image is the one retargeted.
+pub const SETTINGS_PANE_IMAGE: i16 = 1;
+/// Where the retargeted picture's block copy goes (one per open screen).
+pub const PICTURE_COPIES: u32 = 0xa2f3_1000;
+const PICTURE_COPY_SLOTS: u32 = 8;
+
 /// One of our Settings rows' pane, for `layout_glue`'s pane hook: Game
 /// Variants' pane through `original` (same call as [`pane`]), then our
-/// title and description over its texts (blocks [`PANE_TITLE_BLOCK`] and
-/// [`PANE_DESCRIPTION_BLOCK`]) and our picture on the first bitmap widget
-/// that has the image (`list_class::set_image` refuses an image its bitmap
-/// lacks, which leaves retail's skull).
+/// description over block [`SETTINGS_DESCRIPTION_BLOCK`], the title over
+/// [`SETTINGS_TITLE_BLOCK`] and our picture on the panel's bitmap. The texts
+/// are written into the widgets' buffers (`list_class::write_literal`): the
+/// lookup `TEXT_SET` goes through left them empty on this screen. The
+/// picture widget keeps its place; its block is a copy naming `mp_games2`
+/// (the bitmap Quick Options' picture uses), as `settings` has two images.
 pub async fn settings_pane(
     cx: Cx,
-    help: crate::ui::PaneHelp,
+    pane: SettingsPane,
     original: u32,
     screen: u32,
     base: i8,
@@ -570,36 +598,68 @@ pub async fn settings_pane(
     cx.write(|m| m.set_u16(word, row as u16))?;
     cx.call(GuestCall::new(original).ecx(screen).args([word]))
         .await?;
-    for (block, id) in [
-        (PANE_DESCRIPTION_BLOCK, help.description),
-        (PANE_TITLE_BLOCK, help.title),
+    for (block, text) in [
+        (SETTINGS_DESCRIPTION_BLOCK, &pane.description),
+        (SETTINGS_TITLE_BLOCK, &pane.title),
     ] {
-        let text = cx.read(|m| pane_text(m, screen, block)).unwrap_or(0);
-        set_text(&cx, screen, text, id).await?;
+        let shown = cx.write(|m| match pane_text(m, screen, block) {
+            Some(widget) => list_class::write_literal(m, widget, text),
+            None => Ok(false),
+        })?;
+        if !shown {
+            once(&SETTINGS_TEXT_MISSING, &format!("settings pane: no text widget for block {block}"));
+        }
     }
-    if let Some(image) = help.image.and_then(|i| u16::try_from(i).ok()) {
+    if let Some(image) = pane.image.and_then(|i| u16::try_from(i).ok()) {
+        let handle = cx
+            .call(
+                GuestCall::new(points::SCREEN_TAG_BY_ID.base)
+                    .args([crate::ui_kit::dialog::QUICK_OPTIONS_SCREEN_ID as u32]),
+            )
+            .await?
+            .eax;
+        let datum = cx.read(|m| {
+            list_class::picture_block(m, handle, &crate::ui_kit::dialog::QUICK_PICTURE)
+                .map(|b| list_class::block_bitmap(&b))
+        });
         let mut shown = false;
-        for index in 0..PICTURE_SEARCH {
-            let picture = cx
-                .call(
-                    GuestCall::new(points::ITEM_TEXT.base)
-                        .ecx(screen)
-                        .args([BITMAP_WIDGET, index, 0]),
-                )
-                .await?
-                .eax;
-            if picture != 0 && cx.write(|m| list_class::set_image(m, picture, image))? {
-                shown = true;
-                break;
+        match datum {
+            Ok(datum) => {
+                let scratch = PICTURE_COPIES + ((screen >> 8) % PICTURE_COPY_SLOTS) * 0x40;
+                for index in 0..PICTURE_SEARCH {
+                    let widget = cx
+                        .call(
+                            GuestCall::new(points::ITEM_TEXT.base)
+                                .ecx(screen)
+                                .args([BITMAP_WIDGET, index, 0]),
+                        )
+                        .await?
+                        .eax;
+                    if widget == 0 {
+                        continue;
+                    }
+                    shown = cx.write(|m| {
+                        let block = m.u32(widget.wrapping_add(list_class::WIDGET_BLOCK))?;
+                        if block == 0 || list_class::block_image(m, block)? != SETTINGS_PANE_IMAGE {
+                            return Ok(false);
+                        }
+                        list_class::retarget_picture(m, widget, datum, image, scratch)
+                    })?;
+                    if shown {
+                        break;
+                    }
+                }
             }
+            Err(why) => eprintln!("settings pane: no mp_games2 reference: {why}"),
         }
         if !shown {
-            once(&SETTINGS_PICTURE_MISSING, "settings pane: no picture widget has our image");
+            once(&SETTINGS_PICTURE_MISSING, "settings pane: no picture widget took our image");
         }
     }
     Ok(Ret::new(0, 4))
 }
 
+static SETTINGS_TEXT_MISSING: AtomicBool = AtomicBool::new(false);
 static SETTINGS_PICTURE_MISSING: AtomicBool = AtomicBool::new(false);
 
 fn row_text(c: &mut Call, seen: &AtomicBool) -> Result<Flow, GuestFault> {

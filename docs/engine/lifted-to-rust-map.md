@@ -1,0 +1,482 @@
+# The lifted remainder, mapped to Rust
+
+Status: Design. An inventory of the guest code the build still lifts, and the Rust crate each part ends in; nothing here is built by this page.
+Code: `crates/recompiler/analyze/src/prune.rs` (what is lifted), `scripts/sim-attribution/owner_map.py` (who owns an address), `crates/rewrites/sim-bridge/seam-ledger.toml` (the seams). Tests: none.
+Switch: none.
+
+Measured at: `6ec925a2e`, on the fast-tier module built 2026-11-29 and the clang tier's C shards built 2026-11-28 ("Evidence").
+
+```text
+ lifted: 18,607 functions, 4,041 KB of guest code      left out of the lift: 193 ranges, 50 KB (1.2%)
+
+ port to World systems   ██████████████████░░░░░░░░░░░░░░░░░░░░░░  1,798 KB  44.5%   6,576 fn
+ replace by our design   ███████████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░  1,117 KB  27.6%   5,521 fn
+ delete (libraries)      ██████████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░    992 KB  24.5%   5,780 fn
+ host services           █░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░    135 KB   3.3%     730 fn
+```
+
+Under half of the lifted bytes need a port. The rest is the network stack,
+the menus, the render front-end and the retail game engine, which our own
+designs replace, and the XDK libraries, which the host already answers. The
+one rule: a subsystem's lifted code is deleted when no kept guest function
+calls into it and no Rust calls out to it, so the order below follows the
+callers.
+
+## How it works
+
+Three states, per guest function (`analyze::prune::keep`,
+[lift-pruning.md](../lifter/lift-pruning.md)):
+
+| State | Count | What it means |
+|---|---:|---|
+| Left out | 193 ranges, 50 KB, under 69 replaced roots | Rust owns the entry and nothing kept reaches the body; a call stops by name |
+| Lifted, entry answered by Rust | not counted here ("Not verified") | a hook runs first; the body stays because an arm falls back, a site resumes inside it, or kept code holds its address |
+| Lifted and run | the rest of 18,607 | the guest body is the implementation |
+
+The lifted image is 4,041 KB of 4,091 KB of code. Rust replaces far more
+than 1.2% of the game's work, but a replaced body stays lifted while one
+kept caller, one data table or one fallback arm names it. Each section below
+says which callers hold its group.
+
+### The groups
+
+Sizes are address spans of lifted functions (KB of 1,024 bytes). "Points" is
+the group's named points in `guest_layout::points`. "Entries" is functions
+called from another group's lifted code. "Indirect" is indirect call sites
+inside the group (vtables and callback tables).
+
+| Group | Functions | KB | Share | Points | Entries | Indirect | Held lifted mostly by | Fate |
+|---|---:|---:|---:|---:|---:|---:|---|---|
+| AI | 1,426 | 456 | 11.3% | 37 | 230 | 62 | scripts 95, UI 58, objects 49 | port: `sim-ai` |
+| Objects, units, weapons, vehicles | 1,260 | 434 | 10.7% | 162 | 447 | 137 | AI 127, players 113, scripts 106 | port: `sim-objects` |
+| CRT, XAPI, XHV and other XDK in `.text` | 3,122 | 389 | 9.6% | 6 | 260 | 604 | XOnline 109, network 57, render 45 | delete |
+| Network and session | 1,726 | 357 | 8.8% | 40 | 348 | 342 | UI 221, objects 33 | replace: `TickInput`, lockstep, Live |
+| UI, menus, HUD drawing | 2,575 | 345 | 8.5% | 172 | 241 | 671 | game 50, render 43, shell 33 | replace: content packages, overlay |
+| Render front-end | 756 | 293 | 7.3% | 148 | 236 | 57 | UI 100, network 45, objects 39 | replace: `native-render` stages |
+| Havok library | 1,391 | 289 | 7.2% | 30 | 212 | 1,079 | physics glue 113, objects 40 | port bit for bit: `sim-havok` |
+| XOnline | 914 | 178 | 4.4% | 0 | 97 | 66 | network 89 | delete |
+| Players, input, camera, first person | 502 | 139 | 3.4% | 33 | 248 | 12 | UI 74, network 50 | port: `sim-players` |
+| Physics glue | 462 | 125 | 3.1% | 5 | 168 | 205 | objects 93, AI 19 | port: `sim-havok` |
+| Game engine and modes | 464 | 122 | 3.0% | 37 | 178 | 60 | UI 71, network 41 | replace: rules VM, `sim-game` |
+| Animation | 233 | 112 | 2.8% | 9 | 101 | 274 | objects 72, players 34 | port: `sim-anim` |
+| WMA decoder | 141 | 101 | 2.5% | 0 | 2 | 26 | sound 1 | delete |
+| Bink | 255 | 84 | 2.1% | 0 | 10 | 66 | UI 10 | delete |
+| XNet | 381 | 77 | 1.9% | 0 | 74 | 282 | XOnline 53, network 31 | delete |
+| D3D8 | 232 | 76 | 1.9% | 0 | 91 | 60 | render 89, UI 22 | delete |
+| Effects, particles, decals, functions | 222 | 74 | 1.8% | 18 | 79 | 44 | UI 32, objects 19, render 18 | port: `sim-effects` |
+| HaloScript | 708 | 72 | 1.8% | 34 | 21 | 11 | players 6, AI 4 | port: `sim-script` |
+| Sound | 278 | 70 | 1.7% | 44 | 71 | 63 | scripts 19, shell 16, UI 16 | port: `sim-sound` |
+| Maths and strings | 297 | 64 | 1.6% | 9 | 122 | 22 | objects 49, players 28 | host: `sim-core` |
+| DirectSound | 475 | 54 | 1.3% | 0 | 63 | 267 | sound 52, Bink 16 | delete |
+| Cache, tags, IO, pools | 280 | 50 | 1.2% | 22 | 166 | 44 | UI 56, render 39, shell 38 | host: formats, `assets`, `sim-world` |
+| XPP (controllers) | 260 | 34 | 0.8% | 0 | 10 | 212 | players 7 | delete |
+| Collision | 94 | 27 | 0.7% | 9 | 66 | 2 | objects 29, AI 19 | port: `sim-collision` |
+| Shell: main loop, game state, transitions | 153 | 21 | 0.5% | 16 | 72 | 38 | UI 21, network 13 | host: `boot` |
+
+Left out so far, by group: sound 98 ranges (26 KB), render 21, players 18,
+AI 13, shell 11, D3D8 8, game 6. Sound is the only group whose pruning
+matches its port.
+
+### The target tree
+
+Crate per store, as [sim-world-design.md](sim-world-design.md) "Stores"
+sets it. `(new)` marks a crate or module that does not exist.
+
+```text
+crates/rewrites/
+  sim-world/        World, Pool, schedule (StoreSet, Access, Tick), save, hash, rng
+  sim-core/         exact maths, float rules, transcendentals
+  sim-game/         clock, engine (the rules host), rounds, results, timers,
+                    clusters, save_policy, spawns (new), events (new)
+  sim-players/      store, system (before, after), input (new: TickInput apply),
+                    control (new), aim (new), pickup (new),
+                    seats/ (new): first_person, hud_state, shake, camera
+  sim-objects/      core, walks, damage, lights, markers, functions,
+                    kinds/ (new): unit, biped, vehicle, weapon, projectile,
+                    equipment, item, scenery, device, creature, crate
+  sim-anim/         codecs, sampling, graph, channels, pose
+  sim-collision/    bsp, mopp, queries, clusters
+  sim-havok/        heap (bytes), step, collide, solve, agents, shapes (new),
+                    character (new), vehicle (new), activity
+  sim-effects/      table, walk, parts, particles (new), decals, contrails (new)
+  sim-sound/        instances, loops, starts, chooser, ambience, classes
+  sim-script/       table, runtime, natives/ (new, one module per area), lists
+  sim-ai/ (new)     store, update, actors, perception, targeting, behaviour/,
+                    action/, squads, orders, clumps, firing_positions, path/,
+                    command_scripts, dialogue, swarms
+  sim-state/        read-only views for theater, stats, Live, the agent API
+  scene-extract/    &World and tags to FrameScene (no guest offsets at the end)
+  frame-scene/      the frame's typed snapshot
+  native-render/    the stages
+  engine/, sim-bridge/, render-bridge/     deleted when their last seam closes
+crates/platform/    audio, input, assets, voice; xapi, dsound, bink-hle, wma
+                    shrink to host services with no guest entry
+crates/extensions/  game/ui_kit (screens from packages), game/rules (rules host),
+                    lockstep
+crates/live/        session, matchmaking, actor-net: the network stack's successor
+```
+
+`engine` holds 174,000 lines of register-level ports over guest memory. It
+is the staging area: each port moves to its store's crate as a typed system
+and its `engine` file is deleted ([sim-world-design.md](sim-world-design.md)
+"What each slice deletes").
+
+## Interfaces
+
+One section per group: the lifted entry points (named research points, base
+image), where each lands, the seams it closes and what is deleted without a
+port.
+
+### AI
+
+| Part (owner map window) | Functions | KB | Lands in |
+|---|---:|---:|---|
+| behaviours | 434 | 110 | `sim_ai::behaviour` |
+| action: aim, fire, move | 161 | 84 | `sim_ai::action::{aim, fire, movement}` |
+| squads, orders, swarms, flocks | 215 | 71 | `sim_ai::{squads, orders, swarms}` |
+| targeting | 84 | 40 | `sim_ai::targeting` |
+| path build and search | 79 | 31 | `sim_ai::path` |
+| actors | 95 | 22 | `sim_ai::actors` |
+| command scripts | 90 | 20 | `sim_ai::command_scripts` |
+| dialogue | 44 | 19 | `sim_ai::dialogue` |
+| perception, clumps, firing positions | 146 | 40 | `sim_ai::{perception, clumps, firing_positions}` |
+| top and recorded animation | 78 | 20 | `sim_ai::update`, `sim_script::recorded` |
+
+| | |
+|---|---|
+| Entry points | `AI_UPDATE` `0x1c83c0`; its six systems `0x1c81c0`, `0x201c80`, `0x268510`, `0x1e2f50`, `0x20fb30`, `0x293830`; teardown `0x1e3240`; the actor update `0x1e3b60`; `AI_SUBMIT_UNIT_CONTROL` `0x1e4390`; `AI_TARGET_SCORE` `0x265d30`; `AI_LINE_OF_SIGHT` `0x29dd50`; `AI_COMMAND_UPDATE` `0x259430`; `AI_SQUAD_PLACE` `0x201520`; `AI_DIALOGUE_ENQUEUE` `0x20d0c0`; the notices `0x1c95d0`, `0x1c9c80` |
+| State owned | kind 8, `Ai`: one `Pool` per retail AI array (actors, squads, props, clumps, firing positions, the dialogue queues, the timers' pair tables) |
+| Folds | the six systems are `engine/src/ai_update/`; they become row 3, `sim_ai::update`, and each callee subtree becomes a function of the module above ([AI function list](notes/2026-11-28-ai-function-list.md): 326 functions reached only from the update) |
+| Seams closed | the 28 helpers of `ai_update::GUEST_CALLS`; the AI's 3 callout lines; the 127 entries of the object code that AI calls become `sim_objects` calls |
+| Not ported | behaviour descriptors read as tag data instead of the table walk; debug and console AI commands; the editor-only path checks |
+
+The update reaches a quarter of the group. The rest is reached from script
+builtins (95 entries), placement and the object code, so the AI ports after
+the scripts, as the design orders it.
+
+### HaloScript
+
+| | |
+|---|---|
+| Parts | core 62 functions, 11 KB (`0x208000` to `0x20aee0`); builtins 646 functions, 60 KB (`0x29ed00` to `0x2ae000`), 93 bytes each on average |
+| Entry points | `SCRIPT_UPDATE` `0x209310`; `HS_THREAD_EXECUTE` `0x209850`; `HS_EVALUATE` `0x2099f0`; `HS_EVALUATE_ARGUMENTS` `0x209d50`; `HS_NEW_MAP` `0x2090a0`; `HS_GLOBAL_READ` `0x209bc0`; the checkpoint queue `0x2ada70`, `0x2adec0`; `CINEMATIC_START` `0x2a9740` |
+| State owned | kind 9, `ScriptTable`: threads, frames, globals, host strings, object lists |
+| Folds | the interpreter becomes `sim_script::runtime` (the Rust VM of [hs_vm.md](hs_vm.md), over `crates/formats/hs`); row 8 is `sim_script::run`; each builtin is one function in `sim_script::natives::{object, unit, ai, camera, cinematic, sound, game}` that calls a store's system |
+| Seams closed | `HS_THREAD_EXECUTE`, which pins every store; the 106 object entries, 117 AI calls and 25 sound calls the builtins make become typed calls |
+| Not ported | the console evaluators `0x2093d0`, `0x209490`; the unused, discarded and false evaluators; builtins that only print or draw debug text |
+
+A builtin is an argument unpack and one engine call. The native table is
+written against the typed store APIs, so it is the first consumer that
+fixes those APIs' shape.
+
+### Physics glue and Havok
+
+| | |
+|---|---|
+| Parts | glue 462 functions, 125 KB (world set-up `0x1c25a0`, object bodies `0x1ce000`, biped and character `0x1e5500`, `0x1f0000`, Halo shapes `0x1edd00`); the library 1,391 functions, 289 KB (`0x2d8000` to `0x320560`) |
+| Entry points | `WORLD_PHYSICS` `0x1c3d30`; `HAVOK_WORLD_STEP` `0x311100`; `HAVOK_COLLIDE_PHASE` `0x30fcb0`; `HAVOK_INTEGRATE_PHASE` `0x30fef0`; `HAVOK_SOLVER` `0x31c940`; `HAVOK_CONVEX_PROCESS` `0x2eeb40`; `HAVOK_BROADPHASE_BATCH` `0x2e0350`; the allocators `0x2d7020`, `0x22c300`; the activity pool `0x2268e0`; `VEHICLE_CONTACT_SOLVE` `0x2056e0` |
+| State owned | kind 3: `Heap` (bytes at retail addresses, for good), `Pool<Component>`, `Pool<Activity>` |
+| Folds | rows 11 and 14 are `sim_havok::step` and `sim_havok::activity`; the 17 `PHYSICS_PORTS` of `engine/src/sim_physics` move into `sim-havok`; the glue's shape and character callbacks become `sim_havok::{shapes, character, vehicle}` |
+| Seams closed | the row's 3 port and 3 guest lines; the 93 glue entries the object code calls |
+| Not ported | Havok's serialisation, statistics, debug display and the constraint and shape classes no map instantiates (**S**: a census of constructed vtables would name them) |
+
+The library's 1,079 indirect sites are its cost: every agent, shape and
+motion is a vtable. A port names each vtable's live classes and turns the
+dispatch into an enum, as `sim-havok` does for the convex agents.
+
+### Animation
+
+| | |
+|---|---|
+| Parts | 233 functions, 112 KB: the manager and channels `0x1c6000`, object animation state `0x1cb000`, the graph `0x1da000`, sampling and codecs `0x279000` to `0x28d000` |
+| Entry points | `ANIM_GRAPH_MATRICES` `0x1dd1c0`; `SIM_GRAPH_RESOLVE` `0x1dd9d0`; `SIM_ANIMATION_STREAM` `0x2798a0`; the codecs `0x28c470`, `0x28c530`, `0x28c790`, `0x28c960`, `0x28cb70`; `ANIM_ADDITIVE_NODES` `0x280ac0`; `ANIMATION_RESOURCE_GET` `0x1237e0` |
+| State owned | none of its own: the channels are a field of the unit record; node matrices are derived |
+| Folds | `engine/src/sim_anim` (12,500 lines) and `sim-anim` merge as `sim_anim::{codecs, sampling, graph, channels, pose}` |
+| Seams closed | the 72 entries the object code calls and the 34 the first person calls; the anim store's 2 port lines |
+| Not ported | the animation resource cache (clips come from the asset store) |
+
+### Objects, units, weapons, vehicles
+
+| Part | Functions | KB | Lands in `sim_objects::` |
+|---|---:|---:|---|
+| units | 365 | 126 | `kinds::unit` (control, seats, state, aim, dialogue) |
+| weapons, projectiles, equipment | 183 | 66 | `kinds::{weapon, projectile, equipment}` |
+| scenery, items, devices, creatures, crates | 163 | 46 | `kinds::{scenery, item, device, creature, crate}` |
+| vehicles | 65 | 46 | `kinds::vehicle` |
+| object core | 220 | 45 | `core`, `walks` |
+| bipeds | 102 | 43 | `kinds::biped` |
+| damage | 82 | 28 | `damage` |
+| models, nodes, markers | 41 | 21 | `markers` |
+| lights | 39 | 14 | `lights` |
+
+| | |
+|---|---|
+| Entry points | the walks `0xb6f10`, `0xb7060`, `0xb7150`; `OBJECT_TYPE_UPDATE` `0x108c60`; `UNIT_UPDATE` `0xc6b30`; `BIPED_UPDATE` `0xdd360`; `VEHICLE_UPDATE` `0xefde0`; `WEAPON_UPDATE` `0xfdfb0`; `WEAPON_FIRE` `0x104150`; `PROJECTILE_UPDATE` `0xf8de0`; `DEVICE_UPDATE` `0x106790`; `ITEM_UPDATE` `0x10b4d0`; `CREATURE_UPDATE` `0x118700`; `OBJECT_DAMAGE_UPDATE` `0xd5de0`; `LIGHTS_UPDATE` `0xc1400` |
+| State owned | kind 2, `Objects` (`Pool<Object>`, `KindState` per type); kind 11, `Lights` |
+| Folds | the 76 register-level `sim_objects::BODIES` of `engine/src/sim_objects` (22,000 lines) become typed methods on each kind's record; rows 10, 12, 13 and 16 are `sim_objects::walks::{pre, post, finalize}` and `lights::walk` |
+| Seams closed | the objects store's 60 callout lines, 6 port lines and 5 guest lines, the largest of any store |
+| Not ported | the per-type descriptor table (a `match` on `KindState`); the type callbacks for render and debug; the object's network hooks (`SIM_ENROLL_OBJECT` `0xa7870` and its kin go with the network stack) |
+
+This group is the hub: 447 of its functions are called from other groups'
+lifted code. Its typed API is what the players, script, AI and physics ports
+call, so no other sim group finishes before it.
+
+### Collision
+
+| | |
+|---|---|
+| Parts | 94 functions, 27 KB |
+| Entry points | `SIM_COLLISION_QUERY` `0x1697c0`; `COLLISION_BSP_SEGMENT` `0x1de6d0`; `COLLISION_VECTOR_TEST` `0x1de630`; `COLLISION_GEOMETRY_TEST` `0x11e5e0`; `COLLISION_POINT_TO_LEAF` `0x14a280`; `BSP_SWITCH` `0x11c1b0`; the MOPP walks `0x2ff8b0`, `0x3009e0` |
+| State owned | none: BSPs and MOPPs are static; cluster marks are derived |
+| Folds | `engine/src/sim_collision` into `sim_collision::{bsp, mopp, queries, clusters}` |
+| Seams closed | the 66 entries held by objects, AI, players and effects |
+| Not ported | nothing; it is small and every sim group calls it |
+
+### Effects, particles, decals, functions
+
+| | |
+|---|---|
+| Parts | 222 functions, 74 KB: effects `0x173000`, decals `0x17d220`, particles `0x246000`, the function evaluator `0x13b390` |
+| Entry points | `EFFECT_UPDATE` `0x1792b0`; `EFFECT_PART_CREATE` `0x17a8a0`; `EFFECT_STEP_EMITTERS` `0x179020`; `DECAL_CREATE` `0x17e670`; `PARTICLE_SYSTEM_UPDATE` `0x247140`; `PARTICLE_EMIT` `0x23ed30`; `PARTICLE_EVALUATE` `0x224550`; `FUNCTION_EVALUATE` `0x13b390` |
+| State owned | kind 7, `Effects`; particles and decals are render-private (drawn on the GPU from effect events) |
+| Folds | row 15 is `sim_effects::walk`; the 17 callouts of `engine::effects_seam` become `sim_effects::{parts, damage, sound}`; the evaluator is `sim_objects::functions` |
+| Seams closed | the effects store's 15 callout lines; the 34 RNG lines it shares |
+| Not ported | CPU particle simulation and decal vertex building ([native-particles.md](../graphics/native-particles.md)); contrail and lightning queueing |
+
+### Players, input, camera, first person
+
+| Part | Functions | KB | Lands in |
+|---|---:|---:|---|
+| players | 207 | 66 | `sim_players::{store, system, control, pickup}` |
+| camera, director, observer | 97 | 36 | `sim_players::seats::camera` |
+| input, controls, rumble | 159 | 25 | `crates/platform/input`, `TickInput` |
+| first person | 39 | 12 | `sim_players::seats::first_person` |
+
+| | |
+|---|---|
+| Entry points | the row entries `0x14d3a0`, `0x14d8b0`; `PLAYER_SPAWN` `0x14f2e0`; `PLAYER_CONTROL_UPDATE` `0x185be0`; `PLAYER_ACTION_BUILD` `0x186ab0`; `PLAYER_PICKUP_SCAN` `0x1508e0`; `AIM_TARGET_UPDATE` `0x1a4900`; `CAMERA_DIRECTOR` `0x1554b0`; `CAMERA_OBSERVER` `0x16f280`; the first-person tick `0x165dc1`; `FIRST_PERSON_POSE_UPDATE` `0x16760c` |
+| State owned | kind 5, `Players`; `Seats` outside the World (first person, HUD state, shake, camera) |
+| Folds | rows 1, 2, 18 and 26 to 29; the 31 callees of `engine::players_seam` become functions of `sim_players`; the record apply `0x683a0` becomes `sim_players::apply_input` |
+| Seams closed | the players store's 39 callout lines and 9 port lines; the seats' 5 |
+| Not ported | the retail update record (`TickInput` replaces it); profile and controller sign-in; XPP |
+
+### Game engine and modes
+
+| | |
+|---|---|
+| Parts | the engine and results 289 functions, 80 KB (`0x157450`, `0x195000`); the modes 175 functions, 42 KB (windows around the anchors below) |
+| Entry points | `ENGINE_UPDATE` `0x15c150`; `ROUND_END` `0x15b980`; `SCORE_ADD` `0x15b7c0`; `PLAYER_KILLED` `0x15ce70`; `NETGAME_ITEM_SPAWN` `0x15aad0`; `GAME_MEDAL` `0x1970a0`; `GAME_EVENT_POST` `0x19eb90`; the mode ticks `0x240d70`, `0x2bcbb0`, `0x2bd680`, `0x2c0230`, `0x192530`; the trait queries `0x24dda0` and one per mode |
+| State owned | kind 12, `Game`: clock, engine globals, rounds, results, timers; kind 10, `ext`: the rules VM's records |
+| Folds | row 6 is the rules host (`crates/extensions/game/src/rules` over `crates/formats/rules`); item spawns, events and medals are `sim_game::{spawns, events}`; rows 7, 17 and 19 to 23 are built `World` rows |
+| Seams closed | the game store's 28 callout lines: the engine's update and virtuals, the round's fourteen leaves |
+| Not ported | every retail mode and the engine's virtual table: the modes are `.rules` scripts ([rules-engine-ports.md](../game/rules-engine-ports.md)) |
+
+### Network and session
+
+| | |
+|---|---|
+| Parts | 1,726 functions, 357 KB (`0x52000` to `0xb5270`): session and transport, matchmaking, the simulation's replication |
+| Entry points | the update record `0x682e0`, `SIM_UPDATE_APPLY` `0x683a0`, `0x684e0`; `SIM_CATCH_UP` `0x698e0`; `NETWORK_PRE_UPDATE` `0x8df50`; `NETWORK_POST_UPDATE` `0x8dfc0`; `SESSION_GAME_START` `0x6ec80`; `MATCHMAKING_UPDATE` `0x706f0`; `SIM_ENTITY_CREATION_REQUEST` `0x8a460`; `SIM_OBJECT_CREATE_REPLICATED` `0xa5a60`; `GAME_EVENT_SEND` `0xa7c50`; the variant codec `0x7cc50`, `0x7d520` |
+| State owned | none in the World: `TickInput` is one tick's input; a session is Live's |
+| Folds | nothing folds function for function. Lockstep and actor-net carry input (`crates/extensions/lockstep`, `crates/live/actor-net`); sessions, parties and matchmaking are `crates/live`; the variant codec is `crates/formats/variants` |
+| Seams closed | the envelope's three callees; the four `SIM_UPDATE_APPLY` hooks; the entries the object and player code call to mark entities dirty |
+| Not ported | all of it, with XOnline and XNet under it (255 KB more) |
+
+The menus hold it: 221 network entries are called from UI code, the lobby
+and browser screens. It goes when those screens read Live's session.
+
+### UI, menus, HUD drawing
+
+| | |
+|---|---|
+| Parts | 2,575 functions, 345 KB; 671 indirect sites (screen and widget classes). 524 of the functions are code at unaligned addresses inside other windows, counted here (**S**) |
+| Entry points | `UI_UPDATE` `0x1479c3`; `UI_RENDER_LAYERS` `0x147af1`; `SCREEN_PUSH` `0x147f6d`; `OPEN_SCREEN` `0x149f1e`; `HUD_WALK` `0x13a532`; the HUD tick `0x1917b2` and draw `0x1917eb`; `PREGAME_LOBBY_INPUT` `0x250b1e`; `SETTING_SET` `0x2373be`; `TEXT_SET` `0x253b1a`; `PROFILE_SIGN_IN` `0x18fb34` |
+| State owned | none in the World; HUD state is `Seats`; screens are the UI runtime's |
+| Folds | screens, lists and rows are data in content packages (`content/ui`, [adding-ui.md](../game/adding-ui.md)); `ui_kit` runs them; widgets draw as overlay ops ([ui-primitives.md](../game/ui-primitives.md)); the HUD is `hud-kit-core` |
+| Seams closed | 172 named points, the most of any group, most of them mid-function row and text sites |
+| Not ported | every screen class. A screen's behaviour is a hook on a data point, not a port of its class |
+
+### Render front-end
+
+| | |
+|---|---|
+| Parts | 756 functions, 293 KB (`0x12000` to `0x52000`, visibility `0x12e900`, the frame `0x223240`) |
+| Entry points | `RENDER_FRAME_LOOP` `0x12b6f0`; `RENDER_FRAME` `0x223240`; `RENDER_GAME_VIEWS` `0x2234e0`; `RENDER_GAME_VIEW` `0x2b790`; `RENDER_SCENE_PASSES` `0x2bcd0`; `VISIBILITY_WALK` `0x20bb0`; `RENDER_LIGHT_PASSES` `0x31170`; `LAYER_DRAW` `0x44550`; `WORLD_GEOMETRY_BUILD` `0x4cbf0`; `STRING_DRAW` `0x1f070`; `SCREEN_QUAD` `0x363a0` |
+| State owned | none in the World: a frame is a `FrameScene` built from `&World` and tags |
+| Folds | nothing ports. `scene-extract` builds the scene, `native-render`'s stages draw it ([native-renderer.md](../graphics/native-renderer.md)); visibility is the scene's own walk |
+| Seams closed | 148 named points and the frame step's declared guest calls |
+| Not ported | all of it, with D3D8 (76 KB) and the texture and geometry caches |
+
+Held by its callers, not by the frame: UI draws (100 entries), object and
+effect render callbacks (39 and 27), script builtins (29). The frame's own
+entries are replaced already; the group leaves the lift when those callers
+do ([retire-d3d.md](../graphics/retire-d3d.md)).
+
+### Sound
+
+| | |
+|---|---|
+| Parts | 278 functions, 70 KB still lifted; 98 ranges, 26 KB left out |
+| Entry points | `SOUND_UPDATE` `0x125b40`; `SOUND_CHANNEL_UPDATE` `0x128ca0`; `SOUND_LISTENERS_UPDATE` `0x127400`; `SOUND_START_ON_OBJECT` `0x189060`; `SOUND_LOOP_UPDATE` `0x21a250`; `SOUND_SUBMIX_UPDATE` `0x220e00`; `SOUND_LOAD_PUMP` `0x125d60`; streaming `0x2ae000` |
+| State owned | kind 6, `Sounds` |
+| Folds | rows 5 and 30 are `sim_sound`; the remainder is the sound cache, streaming and the channel driver, which become `crates/platform/audio` calls |
+| Seams closed | the sound table's declared cache and driver calls |
+| Not ported | the sound cache, DirectSound (54 KB) and the WMA decoder (101 KB): `crates/platform/wma` decodes |
+
+### Cache, tags, IO, pools and the shell
+
+| | |
+|---|---|
+| Parts | cache and pools 280 functions, 50 KB; shell 153 functions, 21 KB |
+| Entry points | `CACHE_TAGS_LOAD` `0x1228f0`; `TAG_LOOKUP` `0x122c10`; `CACHE_BSP_FIXUP` `0x122b40`; `GAME_STATE_SAVE` `0x123e20`; `TEXTURE_CACHE_CREATE` `0x12c0d0`; `PREDICT_RESOURCES` `0x16e5e0`; `CACHE_COPY_STEP` `0x2141f0`; `LOCALE_FIND` `0x1a02d0`; the datum primitives `0x16b570`; `GAME_UPDATE_FRAME` `0x137ed0`; `OPTIONS_NEW` `0x138110`; `GAME_END` `0x1389c0` |
+| State owned | tags are static, outside the World; pools are `sim_world::Pool`; a save is `World::save` |
+| Folds | map and tag loading is `crates/formats/map` with the asset store ([asset-store.md](asset-store.md)); the frame loop, map transitions and each system's start and stop are `crates/apps/boot` with a lifecycle column in `SYSTEMS` (**Design**) |
+| Seams closed | the tag lookups every port makes through guest memory; the game state arena |
+| Not ported | the texture and geometry caches, resource prediction, the copy to the utility drive, async IO, the game state arena and its checkpoints |
+
+### Maths, CRT and the XDK
+
+| Part | Functions | KB | Fate |
+|---|---:|---:|---|
+| maths and strings (`0x141350`, `0x11e900`, `0xa0000`) | 297 | 64 | `sim-core`'s exact lanes where a port needs retail's operation order; the validity predicates are deleted |
+| XAPI, XHV voice and unidentified XDK (`0x330000` to `0x372000`) | 1,028 | 264 | deleted; voice is `crates/platform/voice` |
+| CRT (`0x320560` to `0x330000`, `0x372000` on) | 728 | 71 | Rust `std`; the transcendentals are `sim-core`'s ([x87-transcendentals.md](../lifter/x87-transcendentals.md)) |
+| XAPI and CRT start-up (`0x2d0000` to `0x2d8000`) | 242 | 31 | `boot` |
+| thunks (`0x374000` on), 21 bytes each | 1,124 | 23 | fall with their callers |
+| library sections: XOnline, WMA, Bink, XNet, D3D8, DirectSound, XPP | 2,658 | 603 | deleted; the host answers their public entries today |
+
+## The order
+
+```mermaid
+flowchart TD
+  L0[L0 library section cuts] --> END
+  C[C callee ports under the World rows] --> K[K object kinds]
+  K --> W[W1 walks]
+  W --> H[H physics glue and Havok]
+  K --> SC[SC scripts: VM and natives]
+  G[G rules VM owns row 6] --> SC
+  SC --> AI[A AI]
+  C --> P3[P3 TickInput]
+  P3 --> S1[S1 seats]
+  P3 --> NET[N network stack deleted]
+  UI[U screens from packages] --> NET
+  UI --> R[R render front-end deleted]
+  K --> R
+  SC --> R
+  NET --> XO[XOnline, XNet cut]
+  R --> D3D[D3D8 cut]
+  SND[SND sound cache to platform audio] --> DS[DirectSound, WMA cut]
+  UI --> BK[Bink cut]
+  H --> Z[Z arena holds no sim state]
+  AI --> Z
+  S1 --> Z
+  Z --> END[shell, cache, CRT to the host: no lifter]
+```
+
+Sizes are the lifted KB a slice retires. Lanes are a guess at 25 KB of guest
+code per lane of up to 2,000 lines (**S**), less where ports exist.
+
+| Slice | Does | Retires | Lanes | Needs | Frees for deletion |
+|---|---|---:|---:|---|---|
+| **L0** library cuts | a whole XBE section is a replaced owner once each of its entries called from kept code is answered or declared; its own vtables stop being roots | up to 603 KB | 2 | 347 inbound entries audited | no subsystem; 15% of the build |
+| **C** callees under `World` rows | the players' 31, the game's leaves, the effects' 17 and the lights' 13 callees ported leaf first | about 60 KB (**S**) | 6 | built rows | the players, effects and lights stores at zero seams |
+| **K** object kinds (K2 to K7) | typed kinds replace `BODIES` | 434 KB | 12 | O2 | the object API every other port calls |
+| **W1**, **H** | the walks; the glue; Havok's remaining classes | 414 KB | 14 | K | physics and objects lifted code |
+| **G** | the rules VM is row 6; modes are scripts | 122 KB | 3 | G3 | the retail engine and modes |
+| **P3**, **S1** | `TickInput`, seats | 139 KB | 6 | C | players; the update record |
+| **SC** | the VM and 646 natives | 72 KB | 5 | K, G | the script core; AI's largest caller |
+| **A** | AI, a subtree per lane | 456 KB | 18 | SC | the last sim group |
+| **U** | lobby, browser, settings and pause screens from packages; HUD from the kit | 345 KB | 10 | none | the network stack, Bink, the render front-end's largest caller |
+| **N** | delete the network stack | 357 KB + 255 KB | 2 | P3, U | XOnline, XNet |
+| **R** | delete the render front-end | 293 KB + 76 KB | 3 | U, K, SC | D3D8 |
+| **SND** | sound cache and streaming to the host | 70 KB + 155 KB | 3 | none | DirectSound, WMA |
+| **Z** | hash and save cutover; shell and cache to the host | 135 KB + CRT 389 KB | 4 | all | the lifter |
+
+A slice's lifted code leaves the build in the commit that deletes its last
+fallback arm and marks its entries `replaces_guest()`; the prune report is
+the slice's proof.
+
+### Why seams come first
+
+A callout from Rust into lifted code builds the callee's frame by hand: each
+argument goes in the register or stack slot its `Sig` records, and the build
+links retail code compiled with per-function register conventions. A wrong
+register is not a type error. It is a corrupt record some ticks later, and
+it is the recurring crash class. The seam ledger counts 60 callout lines on
+the objects store, 39 on players, 34 on the RNG, 28 on game and 15 on
+effects.
+
+A `World` system that calls a Rust function has no convention to get wrong.
+Each callee ported removes one hand-built frame, and a store at zero lines
+loses its import, scatter and memory view. Slice C is first for that reason:
+its rows are already `World` rows, so every port there deletes a callout and
+adds none.
+
+### The first three slices
+
+| # | Slice | Why first | Done when |
+|---|---|---|---|
+| 1 | **C**: port the callees of the built `World` rows (players 31, effects 17, lights 13, the game's leaves) | removes about 90 hand-built guest calls, the crash class, with no new seam; small leaf-first lanes that run in parallel | `[callout_rows]` reads 0 for players, effects and lights |
+| 2 | **L0**: library section cuts in `analyze::prune` | no port, one lifter change, up to 603 KB and 2,658 functions out of both tiers' builds | `h2 analyze --prune-report` shows the seven sections dropped; boot's pruned-table check passes |
+| 3 | **K**: object kinds K2 to K7, then W1 | objects are the hub (447 entries held by other groups, 60 callout lines); scripts, AI, physics and the render front-end all wait on its typed API | `sim_objects::BODIES` is empty; the objects store's ledger lines fall to the physics rows' |
+
+U (screens from packages) is the best fourth: it needs no sim work, runs
+beside K, and frees the network stack, XOnline, XNet, Bink and the render
+front-end's UI draws, 1,040 KB in all.
+
+## Rules and limits
+
+- A group's ownership is a window between named anchors. A window can hold a
+  neighbour's functions; a port names its functions from the call graph, as
+  the AI function list does, not from this table.
+- Sizes are address spans to the next entry, so they include alignment and
+  in-line jump tables.
+- "Delete" for a library means its public entries are answered by the host.
+  A library function the game calls that the host does not answer is a named
+  gap, never a kept section.
+- The Havok heap stays bytes; its port is bit for bit while a lifted body
+  exists to compare with ([sim-rewrite-havok.md](sim-rewrite-havok.md)).
+- No slice here changes a result at 30 Hz.
+
+## Evidence
+
+| Fact | Label | Source |
+|---|---|---|
+| 18,607 lifted functions and their entries | **Run** | the `h2fn_` symbols of the fast-tier module (`nm`), built 2026-11-29 |
+| 193 left-out ranges under 69 roots, 50 KB | **Run** | the module's `h2gen_pruned_v1` table |
+| Sizes | **E** | entry to next entry, capped at the XBE section's end; sections from the XBE header |
+| Library sections and their bounds | **E** | the XBE section table: `DSOUND`, `WMADEC`, `XONLINE`, `XNET`, `BINK*`, `D3D`, `XPP` |
+| Group of an address | **Code** | `scripts/sim-attribution/owner_map.py` (confidence H, M or L per window), with three changes below |
+| Entries and indirect sites | **Code** | direct calls and indirect call sites in the clang tier's shards (18,774 bodies), the method of the [AI function list](notes/2026-11-28-ai-function-list.md) |
+| Points | **Code** | `crates/hooking/guest-layout/src/points.rs` and `points/` |
+| Seam lines | **Code** | `crates/rewrites/sim-bridge/seam-ledger.toml` |
+
+Changes to the owner map for this page, all **S**: `0xa4000` to `0xb5270` is
+network replication (its named points are); aligned functions in three
+windows around the mode anchors are game modes; a function at an address not
+a multiple of 16 below `0x2d0000` is UI unless its window is first person
+(every named point at such an address is a UI, HUD, lobby or profile point).
+
+## Not verified
+
+- How many lifted functions have their entry answered by Rust, and how many
+  never run in a session. The clang tier's per-function accounting and
+  `Plan::chains` would count both.
+- That the host answers every library entry kept code calls (the 347 inbound
+  entries of L0). `h2 analyze --prune-report` with the sections cut names
+  each one that is not.
+- The window ownership marked L in the owner map, the unaligned-address
+  rule, and the `0x330000` to `0x372000` library mix.
+- The lane counts. They scale guest KB; AI's indirect behaviour tables and
+  Havok's vtables may cost more per KB.
+- Which Havok classes no map constructs.
+
+## Related
+
+- [sim-world-design.md](sim-world-design.md): the stores, the schedule, the seams and the slice order this page follows.
+- [sim-rewrite.md](sim-rewrite.md): the float rules and the AI port plan.
+- [sim-render-split.md](sim-render-split.md): what the renderer may read from the sim.
+- [lift-pruning.md](../lifter/lift-pruning.md): how a replaced function leaves the build.
+- [engine-map.md](engine-map.md): the retail engine's subsystems.
+- [retire-d3d.md](../graphics/retire-d3d.md): the render front-end's remaining guest draws.
+- [xdk-libraries.md](../lifter/xdk-libraries.md): the linked libraries.

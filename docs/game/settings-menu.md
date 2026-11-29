@@ -229,6 +229,16 @@ the row's own title, description and picture (`Row::help`,
 `tweakers::settings_pane`). The pictures are `icon-video` and `icon-voice`
 of `mp_games2` ([adding-ui.md](adding-ui.md#7-art-for-a-new-screen)).
 
+The Settings screen's string lookup does not answer our ids, so the texts of
+these rows are written straight into the text widgets' buffers
+(`list_class::write_literal`: the row labels in `retail_rows`, the pane texts
+in `settings_pane`). The pane's text block 0 is its description; the screen
+has no title block, so the title goes over block 1, the first decorative
+flavour text. The panel picture is the widget whose block shows image 1 of
+the `settings` bitmap (two images, so `set_image` refuses ours): its block is
+copied (`PICTURE_COPIES`), the copy names the `mp_games2` datum Quick Options'
+picture uses, and the widget reads the copy (`list_class::retarget_picture`).
+
 The frame rate applies at the window's next turn (`app::fps::FpsControl`).
 The render thread applies resolution at a frame boundary
 (`ScaledBackend::follow_resolution`).

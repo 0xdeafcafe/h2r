@@ -117,7 +117,7 @@ Headless runs (`H2_BOOT_GFX` with `H2_RENDER_SCALE`) write `frame-NNNNN.png` fro
 
 ### Changing the scale during a run
 
-At each present, `ScaledBackend::follow_resolution` samples the latest Native target or explicit setting for the next frame (`crates/extensions/game/src/d3d_glue/output_size.rs`). The window redraws the latest published raster at each resize. For Source aspect and Fit scaling, Native takes its presentation aspect from the current physical drawable, including while it draws a cached frame from an earlier size. The compositor and the guest's display-size query share this placement rule (`crates/apps/app/src/scale.rs`).
+At the start of each turn, `FrameOwner` reads the latest Native target or explicit setting (`render_glue::output_size`, `crates/extensions/game/src/render_glue/output_size.rs`). When it differs from the renderer's, the renderer's targets and the presenter's surface are remade at it (`crates/rewrites/native-render/src/frame_owner.rs`). The window redraws the latest published raster at each resize. For Source aspect and Fit scaling, Native takes its presentation aspect from the current physical drawable, including while it draws a cached frame from an earlier size. The compositor and the guest's display-size query share this placement rule (`crates/apps/app/src/scale.rs`).
 
 The backend applies a new scale at the frame boundary on the thread that presents (the render thread under `ThreadedBackend`). D3D logs each accepted raster change, including a fullscreen transition. It recreates each scaled surface at the new size, fills it from the reference, and maps the device's surface handles onto the new allocations.
 
