@@ -16,9 +16,11 @@ use crate::{ObjectRecord, ObjectTable};
 pub mod actions;
 pub mod jump;
 pub mod look;
+pub mod notice;
 pub mod request;
 pub mod post;
 pub mod state;
+pub mod state3;
 pub mod update;
 pub mod walk;
 
@@ -108,9 +110,17 @@ pub trait BipedHost {
     /// `1e54d0`: `edi` the body's `+3dc` (the movement state), stack: the
     /// state to enter (1, 2 or 3).
     async fn enter_state(&mut self, object: u32, state: u32);
-    /// `10f430`: `eax` 2, stack: the object, the four names last first,
-    /// 0, 0.
-    async fn timer_notice(&mut self, object: u32, names: [u32; 4]);
+    /// `1cd070`: `eax` the name `a4`, `ecx` the animation block (a guest
+    /// address), stack: `a1`, `a2`, `a3`, the flags, `3f` (`ret 14`); `al`.
+    async fn animation_start(&mut self, block: u32, name: u32, args: [u32; 5]) -> u8;
+    /// `113740`: `eax` the object.
+    async fn channels_reset(&mut self, object: u32);
+    /// `1cc0a0`: `esi` the animation block (a guest address); `al`.
+    async fn block_busy(&mut self, block: u32) -> bool;
+    /// `ba350`: `esi` the object, stack: a float's bits (`ret 4`).
+    async fn object_rate(&mut self, object: u32, rate: u32);
+    /// `113410`: stack: the object (`ret 4`).
+    async fn channels_update(&mut self, object: u32);
     /// `bfa40`: `eax` the object, stack: 0.
     async fn timer_unwake(&mut self, object: u32);
     /// `ba1d0`: `eax` the object, `ecx` a three-word out frame, stack: 0;
@@ -223,9 +233,8 @@ pub trait BipedHost {
     async fn movement_step(&mut self, object: u32, record: u32, out: u32) -> bool;
     /// `e0ef0`, the state 3 step: stack: the object; `al`.
     async fn state3_step(&mut self, object: u32) -> bool;
-    /// `e3c90`, the state 3 move: `eax` the object, stack: `record`, `out`;
-    /// `al`.
-    async fn state3_move(&mut self, object: u32, record: u32, out: u32) -> bool;
+    /// `e3910`, the state 3 turn: `eax` the object.
+    async fn state3_turn(&mut self, object: u32);
     /// `e40d0`, the airborne move: stack: the object, `record`.
     async fn airborne_move(&mut self, object: u32, record: u32);
     /// `10f340`: `eax` the object, stack: a request word, an animation name;
@@ -322,8 +331,22 @@ pub(crate) mod fake {
         async fn enter_state(&mut self, object: u32, state: u32) {
             self.log.push(format!("enter_state({object:#x}, {state})"));
         }
-        async fn timer_notice(&mut self, object: u32, names: [u32; 4]) {
-            self.log.push(format!("timer_notice({object:#x}, {names:x?})"));
+        async fn animation_start(&mut self, block: u32, name: u32, args: [u32; 5]) -> u8 {
+            self.log.push(format!("animation_start({block:#x}, {name:#x}, {args:x?})"));
+            u8::from(self.answers.get(&0x1cd070).copied().unwrap_or(true))
+        }
+        async fn channels_reset(&mut self, object: u32) {
+            self.log.push(format!("channels_reset({object:#x})"));
+        }
+        async fn block_busy(&mut self, block: u32) -> bool {
+            self.log.push(format!("block_busy({block:#x})"));
+            self.answers.get(&0x1cc0a0).copied().unwrap_or(false)
+        }
+        async fn object_rate(&mut self, object: u32, rate: u32) {
+            self.log.push(format!("object_rate({object:#x}, {rate:#x})"));
+        }
+        async fn channels_update(&mut self, object: u32) {
+            self.log.push(format!("channels_update({object:#x})"));
         }
         async fn timer_unwake(&mut self, object: u32) {
             self.log.push(format!("timer_unwake({object:#x})"));
@@ -444,9 +467,8 @@ pub(crate) mod fake {
             self.log.push(format!("state3_step({object:#x})"));
             false
         }
-        async fn state3_move(&mut self, object: u32, _: u32, _: u32) -> bool {
-            self.log.push(format!("state3_move({object:#x})"));
-            false
+        async fn state3_turn(&mut self, object: u32) {
+            self.log.push(format!("state3_turn({object:#x})"));
         }
         async fn airborne_move(&mut self, object: u32, _: u32) {
             self.log.push(format!("airborne_move({object:#x})"));

@@ -237,7 +237,7 @@ pub async fn update<H: BipedHost>(host: &mut H, object: u32) -> bool {
             3 => {
                 let did = host.state3_step(object).await;
                 result |= did;
-                let did = host.state3_move(object, record, out).await;
+                let did = super::state3::state3_move(host, object, record, out).await;
                 result |= did;
             }
             _ => {}

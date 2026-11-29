@@ -443,8 +443,9 @@ the bodies make every stack store retail makes so they match.
 
 **Callees** of the typed update that stay host callouts (`BipedHost`), with
 the bytes `ret` pops: `e3700`, `113e40`, `30bf0` (0); `e3380`, `e0ef0`,
-`bfa40` (4); `e01d0`, `dc5c0`, `e3c90`, `e40d0`, `b58c0`, `111650`,
-`10f340` (8); `e24f0`, `e4d90` (`c`); `10f430` (`1c`); `1e54d0` (4: the
+`bfa40` (4); `e01d0`, `dc5c0`, `e40d0`, `b58c0`, `111650`,
+`10f340` (8); `e24f0`, `e4d90` (`c`); `e3910` (0: the state 3 turn); the notice's `1cd070` (`14`),
+`113740` (0), `1cc0a0` (0), `ba350` (4), `113410` (4); `1e54d0` (4: the
 movement state change) and the shared `1e5af0` (4), `b8d30` (`c`); the
 action handlers (8, called through the descriptor table). `bba20`,
 `ba1d0`, `cba50` and `111650` are bodies elsewhere in the tree. Typed in
@@ -459,7 +460,12 @@ log entry), the look basis `de080` (`look::basis`: the length is the x87
 square root at 53-bit precision, stored as `f32`; a short aim takes the
 node's vector, flipped above the horizon, then `[[468778]]`) and the
 walking move `e4450` (`walk::walk_move`: the landing's phase and ticks,
-the impact `e4d90` kind 5, and the animation name through `10f340`).
+the impact `e4d90` kind 5, and the animation name through `10f340`), the
+animation notice `10f430` (`notice::notice`: the flags the block's names
+set, the request's two probes, the speed `1137b0` as `notice::speed`, and
+the five callouts above) and the state 3 move `e3c90`
+(`state3::state3_move`: the wake, the notice with `eax` `210`, the request
+record's words and the movement vectors `1e5af0`).
 
 **A split block.** Function discovery takes `de336`, the look update's
 third clamp step, for a function start (`h2 analyze --explain de336`:
@@ -468,9 +474,9 @@ the lifter marks those jumps as tail calls. The body runs it as its own
 block; the harness's lifted side steps on through it (`SPLITS`).
 
 **Not ported.** The movement and animation steps `e01d0`, `dc5c0`,
-`e24f0`, `e0ef0`, `e3c90`, `e40d0` (with `df380` below them;
+`e24f0`, `e0ef0`, `e40d0` (with `df380` below them;
 `e0dc0`, also below them, is a slice 7b body), the seat updates `e3380` and `e3700`, and `e4d90`,
-`10f430`, `bfa40`. Each is a later
+`bfa40`. Each is a later
 lane's body; the segments keep every frame slot and register they read.
 
 ### Not verified for slice 7a

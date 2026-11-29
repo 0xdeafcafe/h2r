@@ -99,7 +99,7 @@ pub async fn timer_begin<H: BipedHost>(host: &mut H, object: u32) {
 /// `e2d80 (object: stack 0) -> al`; `ret 4`. With the counter `timer_counter`
 /// exactly 1, state 3, definition `+1f0` bit 10 and the core's damage flags
 /// bit 2 clear: `e5930`, then `10f430` (`eax` 2, the object and six words,
-/// four of them string IDs read from the image); then, with a node word at
+/// four of them string IDs read from the image, `notice::notice`); then, with a node word at
 /// `+112`, `bfa40` when the body flags bit 29 is set and that bit cleared.
 /// State 2 calls `1faf30` on body `+3ec`. Last, a non-zero counter is
 /// decremented and the answer is true.
@@ -114,7 +114,7 @@ pub async fn timer_update<H: BipedHost>(host: &mut H, object: u32) -> bool {
     if ready {
         timer_begin(host, object).await;
         let names = TIMER_PUSHES.map(|a| host.read32(a));
-        host.timer_notice(object, names).await;
+        super::notice::notice(host, 2, object, [names[3], names[2], names[1], names[0], 0, 0]).await;
         if object != NONE {
             // The record again: the callees changed it, and the host has
             // read it back.
@@ -258,7 +258,10 @@ mod tests {
         set_core(&mut f, o, ObjectCore::BODY_FLAGS, 0xffff_ffff);
         assert!(block_on(timer_update(&mut f, o)));
         let calls: Vec<&str> = f.log.iter().map(|l| l.split('(').next().unwrap()).collect();
-        assert_eq!(calls, ["enter_state", "timer_notice", "timer_unwake"]);
+        assert_eq!(
+            calls,
+            ["enter_state", "animation_start", "channels_reset", "block_busy", "channels_update", "timer_unwake"]
+        );
         assert_eq!(core(&f, o, ObjectCore::BODY_FLAGS), 0xdfff_ffff, "bit 29 cleared");
         assert_eq!(part(&f, o, BipedPart::TIMER_COUNTER), 0);
         // The counter is 0 now: no callout, no answer.

@@ -783,6 +783,45 @@ mod biped {
     use super::*;
     use sim_bridge::sim_biped as typed;
 
+    /// What the animation notice `10f430` reads when the timer asks it: the
+    /// block's names (`+70` the earlier one, `+7c` the playing one, one of
+    /// them the request's), its flag byte (`+6c`), the unit's channels block
+    /// (`[body+33e]`, its first byte), the link at `+13c` and the split-screen
+    /// byte.
+    pub(super) fn dress_notice(mem: &mut FlatMemory, r: &mut Rng) {
+        let b = UNIT_BODY;
+        // The timer's request: `a1` at `e2e12`, `a4` at `e2e03`.
+        let a1 = mem.read_u32(0xe2e12).expect("image");
+        let a4 = mem.read_u32(0xe2e03).expect("image");
+        let mapped: Vec<u32> = (0..4u32).map(|k| mem.read_u32(0x0046_8688 + 8 * k).expect("image")).collect();
+        put8(mem, b + 0x12a, &0x200u16.to_le_bytes());
+        put8(mem, b + 0x33e, &0x700u16.to_le_bytes());
+        put(mem, b + 0x200 + 0x7c, r.pick(&[NONE, a4, a4, mapped[0], mapped[1], mapped[2], mapped[3], 7]));
+        put(mem, b + 0x200 + 0x70, r.pick(&[a1, a1, 7, NONE]));
+        put8(mem, b + 0x200 + 0x6c, &[r.pick(&[0, 0x10, 1, 0x11, 0xff]) as u8]);
+        put8(mem, b + 0x700, &[r.below(256) as u8]);
+        put(mem, b + 0x13c, r.pick(&[NONE, 7]));
+        put8(mem, 0x0051_07f8, &[r.pick(&[0, 1]) as u8]);
+        // The state 3 move (`e3c90`): the state 3 flag and the block's
+        // channel flags.
+        put8(mem, b + 0x34b, &[r.pick(&[0, 0, 1, 2]) as u8]);
+        put8(mem, b + 0x200 + 0x11, &[r.pick(&[0, 2, 8, 0xa, 1, 0x10]) as u8]);
+    }
+
+    /// The callees of the notice: the animation start and the block test
+    /// answer by turns, the rest answer nothing.
+    pub(super) fn notice_callees() -> [Callee; 5] {
+        let c = |target: u32, args: usize, regs: &'static [usize]| Callee { target, args, regs, masks: &[], reads: &[] };
+        [c(0x1cd070, 5, &[EAX, ECX]), c(0x113740, 0, &[EAX]), c(0x1cc0a0, 0, &[ESI]), c(0xba350, 1, &[ESI]), c(0x113410, 1, &[])]
+    }
+
+    pub(super) fn notice_answers(seed: u64) -> impl Fn(usize, &Raw, &mut dyn Ram) -> u32 {
+        move |n, s, _| match s.target {
+            0x1cd070 | 0x1cc0a0 => mix(seed, n, s.target) & 3,
+            _ => 0,
+        }
+    }
+
     /// The state systems: the action request `e68c0`, the timer update
     /// `e2d80`, the fall update `e45e0` and the animation state `e4c50`.
     mod state {
@@ -871,7 +910,8 @@ mod biped {
         fn the_timer_update_matches_lifted() {
             let Some(ram) = image_ram() else { return };
             let f = |cx: entry::Cx| -> EntryFuture { Box::pin(typed::timer_update(cx)) };
-            let callees = [callee(0x1e54d0, 1, &[EDI]), callee(0x10f430, 7, &[EAX]), callee(0xbfa40, 1, &[EAX])];
+            let [start, reset, busy, rate, update] = notice_callees();
+            let callees = [callee(0x1e54d0, 1, &[EDI]), callee(0xbfa40, 1, &[EAX]), start, reset, busy, rate, update];
             for seed in 1..=400u64 {
                 let mut r = Rng(seed * 0x9e37_79b9 + 1);
                 let mut mem = ram.clone();
@@ -894,7 +934,8 @@ mod biped {
                 put8(&mut mem, b + 0x112, &(r.pick(&[0xffff, 7, 7]) as u16).to_le_bytes());
                 put(&mut mem, b + 4, r.next());
                 put(&mut mem, b + 0x3ec, r.next());
-                case(0xe2d80, &f, &[UNIT], Init::default(), Cmp::Truth, &callees, &quiet, &mem, &format!("seed {seed}"));
+                dress_notice(&mut mem, &mut r);
+                case(0xe2d80, &f, &[UNIT], Init::default(), Cmp::Truth, &callees, &notice_answers(seed), &mem, &format!("seed {seed}"));
             }
         }
 
@@ -1102,8 +1143,12 @@ mod biped {
             vec![
                 // The timer update.
                 c(0x1e54d0, 1, &[EDI], &[], &[]),
-                c(0x10f430, 7, &[EAX], &[], &[]),
                 c(0xbfa40, 1, &[EAX], &[], &[]),
+                c(0x1cd070, 5, &[EAX, ECX], &[], &[]),
+                c(0x113740, 0, &[EAX], &[], &[]),
+                c(0x1cc0a0, 0, &[ESI], &[], &[]),
+                c(0xba350, 1, &[ESI], &[], &[]),
+                c(0x113410, 1, &[], &[], &[]),
                 // The action request, the fall update and the animation state.
                 // Every action descriptor names this handler (`dress`).
                 c(0x001c_9500, 2, &[], &[(1, 0)], &[(Src::Arg(1), 8)]),
@@ -1126,7 +1171,7 @@ mod biped {
                 c(0x1e5af0, 1, &[ECX, EDX], &[], &[]),
                 c(0xe24f0, 3, &[], &[(1, 0), (2, 0)], &[(Src::Arg(1), 3)]),
                 c(0xe0ef0, 1, &[], &[], &[]),
-                c(0xe3c90, 2, &[EAX], &[(0, 0), (1, 0)], &[(Src::Arg(0), 3)]),
+                c(0xe3910, 0, &[EAX], &[], &[]),
                 c(0xe40d0, 2, &[], &[(1, 0)], &[(Src::Arg(1), 3)]),
                 c(0x10f340, 2, &[EAX], &[], &[]),
                 c(0x113e40, 0, &[EAX], &[], &[]),
@@ -1199,6 +1244,7 @@ mod biped {
             }
 
             let b = UNIT_BODY;
+            dress_notice(mem, r);
             put(mem, b + 0xb4, r.pick(&[NONE, 3, 3, 3, 5]));
             put(mem, b + 0x14, r.pick(&[NONE, PARENT, PARENT, PARENT]));
             put8(mem, b + 0x1fc, &(r.pick(&[0xffff, 0, 1, 2, 5]) as u16).to_le_bytes());

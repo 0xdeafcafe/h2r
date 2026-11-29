@@ -69,7 +69,12 @@
 //! | `1e5af0` | `eax` `&out`, `ecx` up, `edx` state, stack: forward | the out block |
 //! | `e24f0` | stack: object, `&record`, `&out` | `al` |
 //! | `e0ef0` | stack: object | `al` |
-//! | `e3c90` | `eax` object, stack: `&record`, `&out` | `al` |
+//! | `1cd070` | `eax` name, `ecx` block, stack: three request words, flags, `3f` | `al` |
+//! | `113740` | `eax` object | |
+//! | `1cc0a0` | `esi` block | `al` |
+//! | `ba350` | `esi` object, stack: rate | |
+//! | `113410` | stack: object | |
+//! | `e3910` | `eax` object | |
 //! | `e40d0` | stack: object, `&record` | |
 //! | `10f340` | `eax` object, stack: request, name | `al` |
 //! | `113e40` | `eax` object | `al` |
@@ -104,7 +109,11 @@ pub const REPLACED: [&points::Point; 9] = [
 ];
 
 const ENTER_STATE: u32 = 0x001e_54d0;
-const TIMER_NOTICE: u32 = 0x0010_f430;
+const ANIMATION_START: u32 = 0x001c_d070;
+const CHANNELS_RESET: u32 = 0x0011_3740;
+const BLOCK_BUSY: u32 = 0x001c_c0a0;
+const OBJECT_RATE: u32 = 0x000b_a350;
+const CHANNELS_UPDATE: u32 = 0x0011_3410;
 const TIMER_UNWAKE: u32 = 0x000b_fa40;
 const FALL_IMPACT: u32 = 0x000e_4d90;
 const CROUCH_RATE: u32 = 0x0025_aad0;
@@ -135,7 +144,7 @@ const MOVEMENT_INPUT: u32 = 0x000d_c5c0;
 const MOVE_VECTORS: u32 = 0x001e_5af0;
 const MOVEMENT_STEP: u32 = 0x000e_24f0;
 const STATE3_STEP: u32 = 0x000e_0ef0;
-const STATE3_MOVE: u32 = 0x000e_3c90;
+const STATE3_TURN: u32 = 0x000e_3910;
 const AIRBORNE_MOVE: u32 = 0x000e_40d0;
 const ANIMATION_READY: u32 = 0x0010_f340;
 const POST_STATE: u32 = 0x0011_3e40;
@@ -325,9 +334,20 @@ impl BipedHost for BipedCalls {
         let body = self.body_addr(object).wrapping_add(0x3dc);
         self.go("biped state 1e54d0", GuestCall::new(ENTER_STATE).edi(body).args([state])).await;
     }
-    async fn timer_notice(&mut self, object: u32, names: [u32; 4]) {
-        let args = [object, names[3], names[2], names[1], names[0], 0, 0];
-        self.go("biped timer notice 10f430", GuestCall::new(TIMER_NOTICE).eax(2).args(args)).await;
+    async fn animation_start(&mut self, block: u32, name: u32, args: [u32; 5]) -> u8 {
+        self.go("biped animation start 1cd070", GuestCall::new(ANIMATION_START).eax(name).ecx(block).args(args)).await.eax as u8
+    }
+    async fn channels_reset(&mut self, object: u32) {
+        self.go("biped channels reset 113740", GuestCall::new(CHANNELS_RESET).eax(object)).await;
+    }
+    async fn block_busy(&mut self, block: u32) -> bool {
+        self.go("biped block busy 1cc0a0", GuestCall::new(BLOCK_BUSY).esi(block)).await.eax as u8 != 0
+    }
+    async fn object_rate(&mut self, object: u32, rate: u32) {
+        self.go("biped object rate ba350", GuestCall::new(OBJECT_RATE).esi(object).args([rate])).await;
+    }
+    async fn channels_update(&mut self, object: u32) {
+        self.go("biped channels update 113410", GuestCall::new(CHANNELS_UPDATE).args([object])).await;
     }
     async fn timer_unwake(&mut self, object: u32) {
         self.go("biped timer bfa40", GuestCall::new(TIMER_UNWAKE).eax(object).args([0])).await;
@@ -508,8 +528,8 @@ impl BipedHost for BipedCalls {
     async fn state3_step(&mut self, object: u32) -> bool {
         self.go("biped state 3 step e0ef0", GuestCall::new(STATE3_STEP).args([object])).await.eax as u8 != 0
     }
-    async fn state3_move(&mut self, object: u32, record: u32, out: u32) -> bool {
-        self.go("biped state 3 move e3c90", GuestCall::new(STATE3_MOVE).eax(object).args([record, out])).await.eax as u8 != 0
+    async fn state3_turn(&mut self, object: u32) {
+        self.go("biped state 3 turn e3910", GuestCall::new(STATE3_TURN).eax(object)).await;
     }
     async fn airborne_move(&mut self, object: u32, record: u32) {
         self.go("biped airborne move e40d0", GuestCall::new(AIRBORNE_MOVE).args([object, record])).await;
@@ -596,7 +616,11 @@ pub async fn animation_state(cx: Cx) -> EntryResult {
 /// The guest functions the kernels call, declared so the lift keeps them.
 const CALLS: &[u32] = &[
     ENTER_STATE,
-    TIMER_NOTICE,
+    ANIMATION_START,
+    CHANNELS_RESET,
+    BLOCK_BUSY,
+    OBJECT_RATE,
+    CHANNELS_UPDATE,
     TIMER_UNWAKE,
     FALL_IMPACT,
     points::OBJECT_ROOT_VELOCITY.base,
@@ -638,7 +662,7 @@ const CALLS: &[u32] = &[
     MOVE_VECTORS,
     MOVEMENT_STEP,
     STATE3_STEP,
-    STATE3_MOVE,
+    STATE3_TURN,
     AIRBORNE_MOVE,
     ANIMATION_READY,
     POST_STATE,
