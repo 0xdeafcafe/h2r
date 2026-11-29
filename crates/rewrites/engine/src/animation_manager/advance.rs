@@ -182,18 +182,9 @@ impl Channel {
             // The remapper writes a packed clip through ESI and returns
             // the result pointer. It may choose an alternate clip by RNG.
             let result = cx.esp().wrapping_sub(below).wrapping_add(40);
-            let pointer = cx
-                .call(
-                    GuestCall::new(REMAP_CLIP)
-                        .reserve(below)
-                        .eax(active.0)
-                        .edi(advance.manager)
-                        .esi(result)
-                        .args([active.0]),
-                )
-                .await?
-                .eax;
-            active = ClipRef(cx.read(|memory| memory.u32(pointer))?);
+            let remapped = crate::graph_clips::remap_clip(cx, below, advance.manager, active.0).await?;
+            cx.write(|memory| memory.set_u32(result, remapped))?;
+            active = ClipRef(remapped);
             cx.write(|memory| -> Result<(), MemFault> {
                 let playback = self.playback(memory)?;
                 memory.set_u32(self.at(4), active.0)?;

@@ -231,3 +231,219 @@ fn timer_time_matches_lifted() {
         assert_eq!(got, state.time(dt).to_bits(), "{old:?}");
     }
 }
+
+// The animation graph's clip resolution (`engine::graph_clips`) against
+// `1daea0`, `1dafc0`, `1dd630` and `1cb3b0`. The guest's preload `1dd9d0`
+// returns at once when `[510c20]` is 0, so the lifted side runs it whole; the
+// Rust side's preload is the one guest call, answered by a stub that
+// records it.
+mod graph_clips {
+    use super::*;
+    use engine::graph_clips::{self as clips, PRELOAD};
+    use guest_layout::memory::GuestMemory;
+    use guest_layout::testing::FakeGuest;
+
+    const TAGS: u32 = 0x0078_2000;
+    /// Graph 0, graph 1 (tag ids 0 and 1), each with its elements and slots.
+    const G0: u32 = 0x0078_3000;
+    const G1: u32 = 0x0078_6000;
+    const E0: u32 = 0x0078_4000;
+    const E1: u32 = 0x0078_7000;
+    const SLOTS: u32 = 0x0078_5000;
+    const STREAMS: u32 = 0x0078_8000;
+    const MANAGER: u32 = 0x0078_9000;
+    const OUT: u32 = 0x0078_a000;
+
+    /// An element: weight, alias, next variant.
+    fn element(mem: &mut FlatMemory, base: u32, index: u32, weight: f32, alias: u16, next: u16) {
+        let at = base + index * 0x6c;
+        put(mem, at + 0x1c, &weight.to_le_bytes());
+        put(mem, at + 0x30, &alias.to_le_bytes());
+        put(mem, at + 0x32, &next.to_le_bytes());
+    }
+
+    /// The tag table, the two graphs, the manager, the streams, and the
+    /// preload's switches off.
+    fn world(ram: &FlatMemory, seeds: [u32; 2], manager_flags: u8) -> FlatMemory {
+        let mut mem = ram.clone();
+        put(&mut mem, 0x004e_3b44, &TAGS.to_le_bytes());
+        put(&mut mem, TAGS + 8, &G0.to_le_bytes());
+        put(&mut mem, TAGS + 0x10 + 8, &G1.to_le_bytes());
+        for (graph, elements, count) in [(G0, E0, 2u32), (G1, E1, 0)] {
+            put(&mut mem, graph + 0x30, &elements.to_le_bytes());
+            put(&mut mem, graph + 0x4c, &count.to_le_bytes());
+            put(&mut mem, graph + 0x50, &SLOTS.to_le_bytes());
+        }
+        // Slot 0 of graph 0 has graph 1 as its parent; slot 1 has none.
+        put(&mut mem, SLOTS + 4, &1u32.to_le_bytes());
+        put(&mut mem, SLOTS + 0x20 + 4, &u32::MAX.to_le_bytes());
+        for base in [E0, E1] {
+            // Half a chance, then a chain, an alias and a sure thing.
+            element(&mut mem, base, 0, 0.5, 0xffff, 1);
+            element(&mut mem, base, 1, 0.25, 0xffff, 2);
+            element(&mut mem, base, 2, 1.0, 0xffff, 0xffff);
+            element(&mut mem, base, 3, 2.0, 0, 0xffff);
+            element(&mut mem, base, 4, f32::NAN, 2, 1);
+        }
+        put(&mut mem, 0x004e_7408, &STREAMS.to_le_bytes());
+        put(&mut mem, STREAMS, &seeds[0].to_le_bytes());
+        put(&mut mem, STREAMS + 4, &seeds[1].to_le_bytes());
+        put(&mut mem, 0x0051_0c20, &[0, 0]);
+        // The manager: its graph tag handle at `+0x68`, flags at `+0x6c`.
+        put(&mut mem, MANAGER + 0x68, &0u32.to_le_bytes());
+        put(&mut mem, MANAGER + 0x6c, &[manager_flags]);
+        mem
+    }
+
+    fn fake(mem: &FlatMemory) -> FakeGuest {
+        let mut guest = FakeGuest::new();
+        guest.put(0, &mem.bytes);
+        guest
+    }
+
+    fn clips_to_try() -> Vec<u32> {
+        clips_in(&[0xffff, 0, 1, 5, 0xfffe])
+    }
+
+    /// The clips whose slots are in `slots`, element halves from none to past the array.
+    fn clips_in(slots: &[u32]) -> Vec<u32> {
+        let mut v = Vec::new();
+        for element in [0xffffu32, 0, 1, 2, 3, 4, 7] {
+            for &slot in slots {
+                v.push(element << 16 | slot);
+            }
+        }
+        v
+    }
+
+    #[test]
+    fn element_of_matches_lifted() {
+        let Some(ram) = image_ram() else {
+            eprintln!("SKIPPED element_of_matches_lifted: no XBE (set H2_XBE)");
+            return;
+        };
+        let mem = world(&ram, [1, 2], 0);
+        let guest = fake(&mem);
+        for clip in clips_to_try() {
+            let mut lifted = mem.clone();
+            let cpu = lifted_call(0x001d_aea0, &mut lifted, &[clip], |cpu| cpu.gpr[2] = G0);
+            assert_eq!(cpu.gpr[4], STACK + 8, "ret 4");
+            let ours = clips::element_of(&guest, G0, clip);
+            match ours {
+                Ok(e) => assert_eq!(cpu.gpr[0], e, "clip {clip:#010x}"),
+                Err(f) => panic!("clip {clip:#010x}: lifted {:#x}, ours faulted at {:#x}", cpu.gpr[0], f.addr),
+            }
+        }
+    }
+
+    #[test]
+    fn parent_graph_matches_lifted() {
+        let Some(ram) = image_ram() else {
+            eprintln!("SKIPPED parent_graph_matches_lifted: no XBE (set H2_XBE)");
+            return;
+        };
+        let mem = world(&ram, [1, 2], 0);
+        let guest = fake(&mem);
+        for slot in [-1i32, 0, 1, 2, 5, 100] {
+            let mut lifted = mem.clone();
+            let cpu = lifted_call(0x001d_afc0, &mut lifted, &[], |cpu| {
+                cpu.gpr[1] = slot as u32;
+                cpu.gpr[2] = G0;
+            });
+            assert_eq!(cpu.gpr[0], clips::parent_graph(&guest, G0, slot).unwrap(), "slot {slot}");
+        }
+    }
+
+    /// `1dd630(graph, out, clip, stream)` against `choose_variant`, over
+    /// seeds, both streams and every clip.
+    #[test]
+    fn choose_variant_matches_lifted() {
+        let Some(ram) = image_ram() else {
+            eprintln!("SKIPPED choose_variant_matches_lifted: no XBE (set H2_XBE)");
+            return;
+        };
+        let mut checked = 0;
+        for seeds in [[0u32, 0], [1, 2], [0x1234_5678, 0x9abc_def0], [u32::MAX, 0x8000_0000]] {
+            for stream in [false, true] {
+                for clip in clips_in(&[0xffff, 0]) {
+                    let mem = world(&ram, seeds, 0);
+                    let mut lifted = mem.clone();
+                    let cpu = lifted_call(0x001d_d630, &mut lifted, &[G0, OUT, clip, u32::from(stream)], |_| {});
+                    assert_eq!(cpu.gpr[4], STACK + 0x14, "ret 0x10");
+                    let want = lifted.read_u32(OUT).unwrap();
+                    let run = entry::testing::run(
+                        &|cx| {
+                            Box::pin(async move {
+                                let r = clips::choose_variant(&cx, 0x40, G0, clip, stream).await?;
+                                Ok(entry::Ret::new(r, 0))
+                            })
+                        },
+                        fake(&mem),
+                        entry::Regs { esp: STACK, ..Default::default() },
+                        |call, _| {
+                            assert_eq!(call.target, PRELOAD);
+                            assert_eq!(call.edx, Some(G0));
+                            entry::Regs::default()
+                        },
+                    );
+                    let got = run.result.expect("ours returned").eax;
+                    let why = format!("clip {clip:#010x} stream {stream} seeds {seeds:x?}");
+                    assert_eq!(got, want, "{why}");
+                    for at in [STREAMS, STREAMS + 4] {
+                        assert_eq!(run.guest.u32(at).unwrap(), lifted.read_u32(at).unwrap(), "{why}: stream {at:#x}");
+                    }
+                    checked += 1;
+                }
+            }
+        }
+        assert!(checked >= 4 * 2 * 14, "{checked}");
+    }
+
+    /// `1cb3b0(edi manager, esi out; clip)` against `remap_clip`: the
+    /// manager's two stream bits, an unloaded graph and a clip with nothing.
+    #[test]
+    fn remap_clip_matches_lifted() {
+        let Some(ram) = image_ram() else {
+            eprintln!("SKIPPED remap_clip_matches_lifted: no XBE (set H2_XBE)");
+            return;
+        };
+        for flags in [0u8, 2, 3] {
+            for handle_loaded in [true, false] {
+                for clip in clips_in(&[0xffff, 0]) {
+                    let mut mem = world(&ram, [0x0bad_f00d, 0x1357_9bdf], flags);
+                    if !handle_loaded {
+                        // Tag 5's entry is 0: no graph.
+                        put(&mut mem, MANAGER + 0x68, &5u32.to_le_bytes());
+                    }
+                    let mut lifted = mem.clone();
+                    let cpu = lifted_call(0x001c_b3b0, &mut lifted, &[clip], |cpu| {
+                        cpu.gpr[6] = OUT;
+                        cpu.gpr[7] = MANAGER;
+                    });
+                    assert_eq!(cpu.gpr[0], OUT, "returns the out pointer");
+                    let want = lifted.read_u32(OUT).unwrap();
+                    let run = entry::testing::run(
+                        &|cx| {
+                            Box::pin(async move {
+                                let r = clips::remap_clip(&cx, 0x40, MANAGER, clip).await?;
+                                Ok(entry::Ret::new(r, 0))
+                            })
+                        },
+                        fake(&mem),
+                        entry::Regs { esp: STACK, ..Default::default() },
+                        |call, _| {
+                            assert_eq!(call.target, PRELOAD);
+                            entry::Regs::default()
+                        },
+                    );
+                    let got = run.result.expect("ours returned").eax;
+                    let why = format!("clip {clip:#010x} flags {flags} loaded {handle_loaded}");
+                    assert_eq!(got, want, "{why}");
+                    for at in [STREAMS, STREAMS + 4] {
+                        assert_eq!(run.guest.u32(at).unwrap(), lifted.read_u32(at).unwrap(), "{why}: stream {at:#x}");
+                    }
+                }
+            }
+        }
+    }
+}

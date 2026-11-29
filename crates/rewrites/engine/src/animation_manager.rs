@@ -12,7 +12,7 @@ pub use advance::DISPATCH_EVENTS;
 use sim_anim::manager_channels::{BlendSide, BlendTimer, ChannelStatus, ClipRef, EventWindow, Playback, clip_duration};
 
 const ONE: u32 = 0x45dbc0;
-pub const RESOLVE_ELEMENT: u32 = 0x1daea0;
+pub use crate::graph_clips::{PRELOAD, REMAP_CLIP, RESOLVE_ELEMENT};
 pub(crate) const SECONDS_PER_FRAME: u32 = 0x45dc6c;
 pub const CHANNEL_EVENT_MASK: u32 = 0x1c69b0;
 const FRAME_RATE: u32 = 0x45dcfc;
@@ -49,17 +49,8 @@ impl Channel {
         else {
             return Ok(None);
         };
-        let element = cx
-            .call(
-                GuestCall::new(RESOLVE_ELEMENT)
-                    .reserve(below)
-                    .eax(clip.0)
-                    .ecx(offset)
-                    .edx(graph)
-                    .args([clip.0]),
-            )
-            .await?
-            .eax;
+        let _ = offset;
+        let element = crate::graph_clips::resolve_element(cx, below, graph, clip.0).await?;
         Ok(Some(element))
     }
 
@@ -275,7 +266,6 @@ pub(crate) struct GraphBinding {
 }
 
 pub(crate) const LOOKUP_GRAPH_CLIP: u32 = 0x1dbc80;
-pub const REMAP_CLIP: u32 = 0x1cb3b0;
 
 #[derive(Clone, Copy)]
 pub(crate) struct ClipQuery {
@@ -345,9 +335,8 @@ pub(crate) const INSTALL_TRANSITION: u32 = 0x1cd070;
 /// Every function the manager and channel operations still call as a guest
 /// call. Their callers' lists leave these out.
 pub const GUEST_CALLS: &[u32] = &[
-    RESOLVE_ELEMENT,
+    PRELOAD,
     LOOKUP_GRAPH_CLIP,
-    REMAP_CLIP,
     INSTALL_TRANSITION,
     DISPATCH_EVENTS,
 ];
@@ -639,18 +628,10 @@ impl Manager {
         if playback.0 & 0x10 != 0 {
             let result = cx.esp().wrapping_sub(below).wrapping_sub(20);
             cx.write(|memory| memory.set_u32(result, clip.0))?;
-            let pointer = cx
-                .call(
-                    GuestCall::new(REMAP_CLIP)
-                        .reserve(below.wrapping_add(40))
-                        .eax(clip.0)
-                        .edi(self.0)
-                        .esi(result)
-                        .args([clip.0]),
-                )
-                .await?
-                .eax;
-            clip = ClipRef(cx.read(|memory| memory.u32(pointer))?);
+            // `1cb3b0` writes its answer through `esi` and returns it.
+            let remapped = crate::graph_clips::remap_clip(cx, below.wrapping_add(40), self.0, clip.0).await?;
+            cx.write(|memory| memory.set_u32(result, remapped))?;
+            clip = ClipRef(remapped);
         }
 
         let bound = cx.write(|memory| -> Result<bool, MemFault> {

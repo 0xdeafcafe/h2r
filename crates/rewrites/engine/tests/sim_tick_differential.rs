@@ -1235,7 +1235,7 @@ mod players {
 
     #[test]
     fn first_person_channel_event_mask_matches_lifted() {
-        use engine::animation_manager::{CHANNEL_EVENT_MASK, Channel, RESOLVE_ELEMENT};
+        use engine::animation_manager::{CHANNEL_EVENT_MASK, Channel, PRELOAD, RESOLVE_ELEMENT};
 
         let Some(ram) = image_ram() else { return };
         let image = lifted::image::Image::get().expect("image");
@@ -1261,6 +1261,8 @@ mod players {
             put(&mut mem, CHANNEL + 0x18, &speed.to_le_bytes());
             put(&mut mem, CHANNEL + 0x1c, &current.to_le_bytes());
             put(&mut mem, ELEMENT + 0x14, &7i16.to_le_bytes());
+            // The element `1daea0` finds: `[graph + 0x30] + 0x6c * 1` is the element itself.
+            put(&mut mem, ELEMENT + 0x30, &(ELEMENT - 0x6c).to_le_bytes());
             put(&mut mem, ELEMENT + 0x4c, &count.to_le_bytes());
             put(&mut mem, ELEMENT + 0x50, &EVENTS.to_le_bytes());
             for (i, frame) in [-2i16, 0, 2, 5, 8, 9].into_iter().enumerate() {
@@ -1279,10 +1281,11 @@ mod players {
                 guest,
                 Regs { esp: STACK, ..Default::default() },
                 |call, _| {
-                    assert_eq!(call.target, RESOLVE_ELEMENT);
+                    // The element resolves in Rust; its preload is the guest call left, where the lifted body calls `1daea0`.
+                    assert_eq!(call.target, PRELOAD);
                     assert_eq!(call.edx, Some(ELEMENT));
                     assert_eq!(call.args.as_slice(), &[clip]);
-                    Regs { eax: ELEMENT, ..Default::default() }
+                    Regs::default()
                 },
             );
             assert!(run.result.is_ok(), "{:?}", run.result);
