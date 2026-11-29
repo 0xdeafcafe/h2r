@@ -328,7 +328,7 @@ impl Host for Glue {
                 let lit = lit.as_ref().expect("one_frame: first-person geometry unavailable");
                 for part in scene.parts_of(instance) {
                     let draw = lit.plan_part_of(instance.model, scene, instance, part, &states, time,
-                        view.structure_parameters.as_ref()).unwrap_or_else(|why| {
+                        view.structure_parameters.as_ref(), false).unwrap_or_else(|why| {
                             panic!("one_frame: first-person model {:#x} part {:?}: {why}", instance.model, part.key)
                         });
                     draws.push((instance.model, draw));
@@ -636,7 +636,7 @@ fn plan_parts(
                 return Err("the stencil bracket of the geometry draw, where the draw state does not hold stencil mode 1, which its epilogue leaves".into());
             }
             let lit = lit.as_ref().ok_or("no first-person model is uploaded")?;
-            let mut draw = lit.plan_part_of(model, scene, instance, part, &entry.states, time, entry.structure.as_ref())?;
+            let mut draw = lit.plan_part_of(model, scene, instance, part, &entry.states, time, entry.structure.as_ref(), false)?;
             if marked {
                 native_render::object_state::mark(&mut draw.state);
             }

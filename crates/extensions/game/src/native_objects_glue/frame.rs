@@ -450,6 +450,7 @@ impl Glue {
                             &entry,
                             time,
                             view.structure_parameters.as_ref(),
+                            false,
                         )
                         ;
                     let mut draw = match planned {
