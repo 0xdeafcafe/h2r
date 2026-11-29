@@ -99,6 +99,7 @@ mod model;
 mod modes;
 mod onto;
 pub mod pogo_kit;
+mod primitives;
 pub mod project;
 pub mod project_build;
 mod recipe;
@@ -172,6 +173,7 @@ pub use hash::tag_hash;
 pub use hud::huds;
 pub use map_variants::{MapVariant, map_variants, read as read_map_variant, stem_of_source as map_variant_stem};
 pub use modes::{hopper_fragments, script_registry};
+pub use primitives::primitives;
 pub use layer::Layered;
 pub use load::{
     Finding, LoadError, MAX_FILE_BYTES, added_tag, check_package, check_set, forbidden_files,

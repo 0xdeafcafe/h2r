@@ -39,6 +39,8 @@ gfx = { path = "../../platform/gfx", default-features = false }
 thiserror.workspace = true
 # The `hud` builder reads a HUD kit YAML (`hud_kit_core::data`).
 hud-kit-core.workspace = true
+# The `primitives` builder reads a UI primitive's YAML (`ui_prim::Primitive`).
+ui-prim = { path = "../../rewrites/ui-prim" }
 # The `rules` and `variant` builders compile a script; `registry` is the
 # built-in scripts of a set.
 rules.workspace = true

@@ -10,16 +10,21 @@
 //! | [`doc`] | the YAML doc, parsed and checked by YAML path |
 //! | [`layout`] | doc and values to [`layout::Shape`]s |
 //! | [`lower`] | shapes to overlay items through a [`lower::Host`] |
+//! | [`sample`] | a state's `samples:` as [`Values`], what `ui.render` draws with |
+//! | [`points`] | the data-point registry: value, list, point, setter and action |
 //! | [`stack`] | the native screen stack they draw through |
 
 pub mod doc;
 pub mod expr;
 pub mod layout;
 pub mod lower;
+pub mod points;
+pub mod sample;
 pub mod stack;
 
 pub use doc::{Finding, Primitive};
-pub use layout::{Bounds, NoValues, Shape, Values, layout};
+pub use layout::{Bounds, LayoutError, Missing, NoValues, PointRead, Shape, Values, layout};
+pub use sample::SampleValues;
 pub use lower::{Host, lower};
 pub use stack::{Screen, Stack, Transition};
 /// An effect's `params`, as the package wrote them.

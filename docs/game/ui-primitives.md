@@ -1,7 +1,7 @@
 # UI primitives: widgets a package composes from engine draw ops
 
-Status: Design. Built: the overlay stage's fills, quads, text runs and clips, the floating menu (`floating:`, laid out in Rust), the host widget seam (`Host::replace_widget`, Skulls only), and slice B1 in `ui-prim` for the ops `fill`, `bitmap`, `text`, `model`, `clip`, `repeat` (by count) and `effect`, with the layout function, the lowering and the native screen stack; the loading screen draws through it ("The loading screen"). Not built: the ops `quad`, `nine-slice`, `line` and `anchor`, `repeat over` a list, states, the data-point registry, the `primitives` package item, the Studio methods, the example primitives and the ports.
-Code: `crates/rewrites/ui-prim/src/` (`doc.rs`, `expr.rs`, `layout.rs`, `lower.rs`, `stack.rs`), `content/ui/primitives/loading.yaml`, `crates/rewrites/render-bridge/src/native_hud/loading/screen.rs`, `crates/rewrites/frame-scene/src/overlay.rs` (`OverlayKind`, `OverlayMaterial`, `ClipRect`), `crates/rewrites/native-render/src/overlay.rs` and `ui_gpu.rs` (the plan and its draw), `crates/rewrites/render-bridge/src/native_hud.rs` (`Host::ui_custom_widget`, `Host::replace_widget`, `Host::ui_text`, `Host::ui_pass`), `native_hud/ui_overlay.rs`, `crates/extensions/game/src/hud_overlay.rs` (`place_menu`), `crates/extensions/game/src/ui_kit/` (`data.rs`, `floating.rs`, `card.rs`, `inject/`, `preview.rs`), `crates/rewrites/hud-kit-core/src/` (`model.rs`, `data.rs`, `records.rs`, `world.rs`), `crates/formats/content/src/package/`. Tests: `ui_prim::tests` (a table test per op), `loading::screen::tests` (the identity check), `render-bridge/tests/loading_differential.rs` (`package_loading_screen_matches_the_original_frame`, on the disc), `ui_kit::data` tests, `render-bridge/tests/native_hud.rs`, `hud-kit-core` tests.
+Status: Design. Built: the overlay stage's fills, quads, text runs and clips, the floating menu (`floating:`, laid out in Rust), the host widget seam (`Host::replace_widget`, Skulls only), and in `ui-prim` all eleven base ops (`fill`, `quad`, `bitmap`, `nine-slice`, `text`, `line`, `model`, `clip`, `repeat` by count, over a list or round a circle, `anchor`, `effect`), the states and their samples, the data-point registry (`value`, `list`, `point`, `setter`, `action`), the layout function, the lowering and the native screen stack; the `primitives` package item and its builder (`workspace::primitives`); the loading screen draws through it ("The loading screen"). Not built: the Studio methods (`ui.render {primitive}` on the native GPU path, `ui.primitive.*`), the example primitives, `primitives:` in screen YAML and `kind: primitive` in HUD YAML, the stack's drive of the retail window stack, and the ports.
+Code: `crates/rewrites/ui-prim/src/` (`doc.rs`, `expr.rs`, `layout.rs`, `lower.rs`, `points.rs`, `sample.rs`, `stack.rs`), `crates/tools/workspace/src/primitives.rs`, `content/ui/primitives/loading.yaml`, `crates/rewrites/render-bridge/src/native_hud/loading/screen.rs`, `crates/rewrites/frame-scene/src/overlay.rs` (`OverlayKind`, `OverlayMaterial`, `ClipRect`), `crates/rewrites/native-render/src/overlay.rs` and `ui_gpu.rs` (the plan and its draw), `crates/rewrites/render-bridge/src/native_hud.rs` (`Host::ui_custom_widget`, `Host::replace_widget`, `Host::ui_text`, `Host::ui_pass`), `native_hud/ui_overlay.rs`, `crates/extensions/game/src/hud_overlay.rs` (`place_menu`), `crates/extensions/game/src/ui_kit/` (`data.rs`, `floating.rs`, `card.rs`, `inject/`, `preview.rs`), `crates/rewrites/hud-kit-core/src/` (`model.rs`, `data.rs`, `records.rs`, `world.rs`), `crates/formats/content/src/package/`. Tests: `ui_prim::tests` (a table test per op), `loading::screen::tests` (the identity check), `render-bridge/tests/loading_differential.rs` (`package_loading_screen_matches_the_original_frame`, on the disc), `ui_kit::data` tests, `render-bridge/tests/native_hud.rs`, `hud-kit-core` tests.
 Switch: none.
 
 A UI primitive is a widget retail tags cannot express: a playback bar, a
@@ -36,14 +36,14 @@ pipeline, a WGSL file or a pass ([native-menus-overlay.md](../graphics/native-me
 | Op | Draws | Fields | Overlay item |
 |---|---|---|---|
 | `fill` | a flat rect | `rect`, `colour`, `alpha` | `Fill`, `Combiner::Flat` |
-| `quad` | four free corners, flat or textured: a rotated rect, a ring segment | `corners` (or `polar: [r0, r1, a0, a1]` about the parent's centre), `colour`, `bitmap?` | `Fill` or `Quad` |
+| `quad` | four free corners, flat or textured: a rotated rect, a ring segment | `corners` (four `[x, y]`: top left, top right, bottom right, bottom left) or `polar: [r0, r1, a0, a1]` about the parent's centre (radii in percent of half the shorter side, angles in degrees clockwise from up; the outer edge is the top edge, so a texture runs along the angle and from the outer to the inner radius), `colour`, `bitmap?`, `wrap` | `Quad` (`Combiner::Flat` without a bitmap) |
 | `bitmap` | a bitmap tag's image in a rect | `bitmap: {tag, image}`, `rect`, `crop: [x0, x1]` (fractions, a meter), `turn` (degrees about its centre, a pointer), `shader?` (a tag shader, as retail HUD meters) | `Quad`, `OverlayTexture::Bitmap`, `Combiner::Texture` or `Program::Shader` |
 | `text` | one line in a menu or HUD font | `text` (literal, string id or a `$point`), `format` (`int`, `percent`, `mm:ss`), `component` (`design.yaml`) or `font`, `colour`, `justify`, `fit` (`shrink` or `clip`) | `TextRun` from `Host::ui_text`'s glyph pages |
-| `nine-slice` | a bitmap stretched round fixed corners: a panel, a pill | `bitmap`, `rect`, `edges: [l, t, r, b]` (texels) | nine `Quad`s, one material |
-| `line` | a segment with a width | `from`, `to`, `width`, `colour` | `Fill` with four corners |
+| `nine-slice` | a bitmap stretched round fixed corners: a panel, a pill | `bitmap`, `rect`, `edges: [l, t, r, b]` (texels, one canvas pixel to a texel; shrunk together when they overrun the rect), `colour`; the host gives the bitmap's size (`Host::bitmap_size`), a missing size is a gap | nine `Quad`s, one material |
+| `line` | a segment with a width | `from`, `to`, `width`, `colour`; no length or no width draws nothing | `Quad`, `Combiner::Flat`, four corners |
 | `clip` | its `parts` inside a rect only | `rect`, `parts` | `ClipRect::intersect` on the children |
-| `repeat` | its `parts` once per item | `over` (a list point) or `count`, `step: [dx, dy]` or `around: {radius, from}`; `$index`, `$count`, `$item.<field>` in scope | none: structure |
-| `anchor` | its `parts` placed at a point | `to`: a screen anchor (`top-left` ... `centre`, `FLOATING_ANCHORS`), `world: <point>` (projected by `floating::project`, hidden behind the camera) or `part: <id>` | none: structure |
+| `repeat` | its `parts` once per item | `over` (a list point) or `count`, `step: [dx, dy]` or `around: {radius, from}` (radius in percent of half the shorter side, `from` in degrees clockwise from up, items evenly round the circle); `$index`, `$count`, `$item.<field>` in scope; a list no feature binds is a gap, not an empty list | none: structure |
+| `anchor` | its `parts` in a box placed at a point | exactly one of `to` (a screen anchor: `top-left`, `top`, `top-right`, `left`, `centre`, `right`, `bottom-left`, `bottom`, `bottom-right`; the box's same edge sits flush on the parent's), `world: <point>` (a `point` data point; hidden while the feature reports it off screen, a gap while unbound; the box's top left sits on it) or `part: <id>` (an earlier part's rect, a gap when none has the id); `size` (the parent's by default), `offset` | none: structure |
 | `model` | a model view in a rect | `view` (the point a feature registers for its objects and camera), `rect` | `ModelView`, its clip the rect |
 | `effect` | an engine effect drawn through render targets | `name`, `rect`, `params` (the values the engine reads, retail's in the package) | what the effect's stage appends (Decisions on the base set, row 5) |
 
@@ -78,6 +78,12 @@ or an action ([adding-ui.md](adding-ui.md), "Decisions", row 3).
 | `setter` | a value written back | write | `points::setter(name, fn)` | `input:` (`set:`, `by:`, `to:`) |
 | `action` | an action id | write | the existing `act:` table | `input:` (`act:`), `open:` a screen or dialog |
 
+The registry is `ui_prim::points` (`ui_kit::points` re-exports it): one
+name has one owner whatever its kind, a read of an unregistered name is a
+named `PointError::Unbound`, and `Points::frame()` reads every value, list
+and point once into the `Frame` one layout reads (`Values`). The hosting
+list gives a row's `focused` field.
+
 A HUD primitive takes `value`, `list` and `point` only: the HUD has no
 focus or press. A bound name no feature registers is a `ui.check` finding
 (`ui.primitive.unbound`), never a silent no-op.
@@ -87,7 +93,15 @@ focus or press. A bound name no feature registers is a `ui.check` finding
 A primitive has the screen states `rest`, `focus` and `disabled`, and per
 item of a `repeat` the item states `item.rest` and `item.focus`. A state is
 a set of field overrides by part id; `samples:` gives each state the values
-`ui.render` and `hud.render` draw it with.
+`ui.render` and `hud.render` draw it with. A state's fields are parsed as
+a part's are, so a bad field is refused at its path
+(`states.focus.bar.parts.0.fill.shade`) and a part id no part has is a
+doc check finding. `Primitive::in_state` applies a screen state; the
+`item.*` states are baked into each `repeat over`, the focused row (its
+`$item.focused` not 0) drawing the `item.focus` parts. `rest` is the doc as
+written. A sample is a number, a string, a mapping (flattened to dotted
+names, `range.in`) or a list of rows; `SampleValues::of(doc, state)` gives
+a state's samples over `rest`'s.
 
 ```yaml
 states:
@@ -263,8 +277,10 @@ close through the guest's services.
 
 The campaign loading screen (retail screen 209, `0xd1`,
 `ui\screens\misc\loading_screen\loading_screen`) is the first screen on the
-primitives: `content/ui/primitives/loading.yaml`, baked into the binary
-(`loading::screen::SOURCE`) until the `primitives` package item (F1) exists.
+primitives: `content/ui/primitives/loading.yaml`, a `primitives` item of the
+`ui` package (checked by `h2 package check`) and baked into the binary
+(`loading::screen::SOURCE`) until the game reads its primitives from the
+loaded set (`workspace::primitives`).
 
 ```mermaid
 flowchart LR
@@ -319,11 +335,11 @@ Each slice is one lane, code and its tests. Base first, ports last.
 
 | # | Slice | Touches | Done when |
 |---|---|---|---|
-| B1 | **Built for seven ops** (`ui-prim`). Base ops: doc types and the one layout function (doc and values to shapes); shapes to `Fill`, `Quad`, `TextRun`, `ModelView`, effects and clips; `ui_kit::preview` draws the same shapes (not built) | `crates/rewrites/ui-prim/`, `ui_kit/preview.rs` | a table test per op against its overlay items; preview and host shapes equal |
-| B2 | **`value` built** (`ui_kit::points`; the Game Setup gate is its first reader). Data points: the `points::` registry (value, list, point, setter), `focus` from the hosting list, actions on the `act:` table; `card::bound` joins it; `ui.primitive.unbound` | `ui_kit/points.rs`, `ui_kit/card.rs`, `api/ui_check` | an unregistered name is a finding |
+| B1 | **Built for all eleven ops** (`ui-prim`). Base ops: doc types and the one layout function (doc and values to shapes); shapes to `Fill`, `Quad`, `TextRun`, `ModelView`, effects and clips; `ui_kit::preview` draws the same shapes (not built) | `crates/rewrites/ui-prim/`, `ui_kit/preview.rs` | a table test per op against its overlay items; preview and host shapes equal |
+| B2 | **Registry built** (`ui_prim::points`; the Game Setup gate is its first reader). Data points: the `points::` registry (value, list, point, setter, action); `focus` from the hosting list. Not built: actions joined to the `act:` table; `card::bound` joining it; `ui.primitive.unbound` | `ui_kit/points.rs`, `ui_kit/card.rs`, `api/ui_check` | an unregistered name is a finding |
 | B3 | Menu seam: placeholder widget (Decision 4), focus rows (Decision 5), a registry behind `Host::ui_custom_widget` and `replace_widget` calling `place_menu` | `ui_kit/inject/`, `native_hud_glue.rs`, `hud_overlay.rs` | a test primitive's `Fill` lands between two runs in order |
 | B4 | HUD seam: placeholder `nhdt` widget in the kit's records, claimed at its HUD walk quad, drawn in the `Hud` slot | `hud-kit-core/src/records.rs`, `game/src/hud_kit.rs`, `native_hud/hud_overlay.rs` | it hides with the HUD in the runtime tests |
-| F1 | Package format: the `primitives` item kind, load order, `primitives:` in screen YAML, `kind: primitive` in HUD YAML, doc checks by YAML path | `formats/content/src/package/`, `ui_kit/data.rs`, `hud-kit-core/src/data.rs` | a sample package's primitive checks clean and an unknown op is refused |
+| F1 | **Item kind built** (`Kind::Primitives`, client scope, `workspace::primitives` reads a set's). Package format: the `primitives` item kind, load order, `primitives:` in screen YAML, `kind: primitive` in HUD YAML, doc checks by YAML path | `formats/content/src/package/`, `ui_kit/data.rs`, `hud-kit-core/src/data.rs` | a sample package's primitive checks clean and an unknown op is refused |
 | F2 | Studio and agent API: the methods above, the Selected section, docs | `apps/studio/src/api/`, `extensions/agent`, `docs/editor/agent-api.md` | method tests per row |
 | E1 | `timeline` and `table` as package YAML | `content/ui/primitives/` | `ui.render` per state; table overflows to "+N" |
 | E2 | `radial`, `tabs` and `floating` as package YAML | `content/ui/primitives/` | sector focus and press tables pass; `floating` matches `kit.floating` today |
