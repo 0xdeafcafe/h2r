@@ -21,6 +21,7 @@ mod disasm;
 pub mod fog;
 pub mod interp;
 pub mod shadow;
+pub mod ssr;
 mod wgsl;
 
 pub use disasm::disassemble;
