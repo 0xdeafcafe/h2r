@@ -16,6 +16,7 @@ mod bodies;
 mod markers;
 pub mod mirror;
 mod particles;
+pub mod reflections;
 mod ribbons;
 mod shadows;
 pub mod targets;
@@ -206,13 +207,14 @@ pub(crate) fn last_stages(ops: &[FrameOp], keep: impl Fn(Slot) -> bool) -> Vec<(
 
 /// The graph's own stages, by the index of the op they follow, in the
 /// order they draw there.
-fn graph_stages(ops: &[FrameOp], cameras: &Cameras, scene: &std::sync::Arc<FrameScene>) -> HashMap<usize, Vec<(SlotAt, Box<dyn Stage>)>> {
+fn graph_stages(ops: &[FrameOp], cameras: &Cameras, scene: &std::sync::Arc<FrameScene>, options: RenderOptions) -> HashMap<usize, Vec<(SlotAt, Box<dyn Stage>)>> {
     let mut after: HashMap<usize, Vec<(SlotAt, Box<dyn Stage>)>> = HashMap::new();
     let mut add = |stages: Vec<(usize, SlotAt, Box<dyn Stage>)>| {
         for (i, at, stage) in stages {
             after.entry(i).or_default().push((at, stage));
         }
     };
+    add(reflections::plan(ops, cameras, options, reflections::march()));
     add(shadows::plan(ops, cameras, scene));
     add(particles::plan(ops, cameras));
     add(ribbons::plan(ops, cameras, scene));
@@ -465,6 +467,12 @@ impl<'a, 'g> Walk<'a, 'g> {
             },
         };
         let sampled = self.sampled(&*stage, (colour, depth));
+        // Reflections: Full's copies are the scene's: a stage on another
+        // target of another size has none.
+        let reflections = (self.options.reflections == Reflections::Full
+            && colour == TargetRef::SceneColour
+            && c.size == self.targets.size())
+        .then(|| self.targets.reflection(self.gpu.device));
         let attachments = ExternalAttachments {
             uploads: self.arena.clone(),
             device: self.gpu.device.clone(),
@@ -480,10 +488,14 @@ impl<'a, 'g> Walk<'a, 'g> {
             single_display: true,
             lighting: self.options.lighting,
             sharp_shadows: self.options.shadows != crate::options::Shadows::Retail,
+            reflections,
             copy: TargetCopy::Display,
         };
         let inputs = view(slot, c.size);
-        let key = gfx::timing::StageKey { stage: stage.name(), view: slot.view, slot: slot.slot.name() };
+        // The layer-8 stage that marches the copies is timed apart from the
+        // layers that do not (`reflections`).
+        let timed = if stage.marches() && attachments.reflections.is_some() { "reflection_march" } else { stage.name() };
+        let key = gfx::timing::StageKey { stage: timed, view: slot.view, slot: slot.slot.name() };
         let inputs = match mirrored {
             Some((words, height)) => mirror::inputs(&inputs, words, height),
             None => inputs,
@@ -665,7 +677,7 @@ pub(crate) fn walk(
     targets.set_shadow_floor(crate::lighting::shadow_scale(1, options.shadows));
     let Frame { scene, ops, observe, .. } = frame;
     let observer = observe.take().map(|make| make(scene.id, options));
-    let mut extra = graph_stages(ops, cameras, scene);
+    let mut extra = graph_stages(ops, cameras, scene, options);
     let view = |slot: SlotAt, size: (u32, u32)| view_inputs(cameras, slot, size);
     let mut walk = Walk::new(gpu, targets, options, scene.id, observer);
     // E3 chooses its lights from every view's candidates, as the stages

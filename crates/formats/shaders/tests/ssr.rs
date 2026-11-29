@@ -88,11 +88,25 @@ fn a_cube_fetch_with_the_bit_marches_the_screen_first() {
     assert!(!other.ssr);
 }
 
+/// The stages a caller marks are the ones that fetch a cube reflection.
+#[test]
+fn the_reflection_stages_are_the_cube_fetches() {
+    let cube = [Some(TextureDim::Cube), None, None, None];
+    assert_eq!(ssr::reflection_stages(&def(TEX_CUBEMAP), cube), 0b0001);
+    assert_eq!(ssr::reflection_stages(&def(TEX_PROJECT3D), cube), 0b0001, "a projective mode with a cube bound");
+    assert_eq!(ssr::reflection_stages(&def(TEX_PROJECT2D), [Some(TextureDim::D2), None, None, None]), 0);
+    assert_eq!(ssr::reflection_stages(&def(TEX_CUBEMAP), [None; 4]), 0, "no texture bound");
+    // The bit a caller takes from it is the one the translation honours.
+    let mask = ssr::reflection_stages(&def(TEX_CUBEMAP), cube);
+    assert!(psh::translate(&def(TEX_CUBEMAP), &options(mask, TextureDim::Cube)).ssr);
+}
+
 #[test]
 fn the_view_uniform_is_the_size_the_shader_declares() {
     let view = View {
         basis: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
         tangent: [1.0, 1.0],
+        centre: [0.0, 0.0],
         depth_scale: 16.0,
         rect: [0.0, 0.0, 64.0, 64.0],
         near: 0.05,
@@ -309,6 +323,7 @@ fn mirror_pixel(gpu: &common::Gpu, scene: &Scene, ssr_bit: u8, ray: [f32; 3], at
     let view = View {
         basis: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
         tangent: [1.0, 1.0],
+        centre: [0.0, 0.0],
         depth_scale: SCALE,
         rect: [0.0, 0.0, SIZE as f32, SIZE as f32],
         near: 0.05,
@@ -439,6 +454,7 @@ fn the_march_cost_is_in_the_uniform() {
     let view = View {
         basis: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
         tangent: [1.0, 1.0],
+        centre: [0.0, 0.0],
         depth_scale: SCALE,
         rect: [0.0, 0.0, SIZE as f32, SIZE as f32],
         near: 0.05,

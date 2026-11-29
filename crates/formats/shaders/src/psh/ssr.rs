@@ -69,6 +69,9 @@ pub struct View {
     pub basis: [[f32; 3]; 3],
     /// The tangents of the half field of view, x then y.
     pub tangent: [f32; 2],
+    /// The projection's off-centre terms (`RenderCamera::projection_xy`'s
+    /// last two): clip x over w is `x / (depth * tangent.x) - centre.x`.
+    pub centre: [f32; 2],
     /// A depth texel's value times this is the view-space depth.
     pub depth_scale: f32,
     /// The view's viewport on the copies, in texels: x, y, width, height.
@@ -90,7 +93,7 @@ impl View {
             self.rect,
             [m.steps as f32, m.refine as f32, m.stride.max(1.0), m.thickness],
             [m.distance, m.edge_fade, 0.0, 0.0],
-            [0.0; 4],
+            [self.centre[0], self.centre[1], 0.0, 0.0],
         ];
         let mut out = [0u8; UNIFORM_SIZE];
         for (i, v) in rows.iter().flatten().enumerate() {
@@ -98,6 +101,22 @@ impl View {
         }
         out
     }
+}
+
+/// Whether a stage in `mode` with `dim` bound fetches a reflection from a
+/// cube: the fetches [`super::PixelOptions::ssr`] replaces.
+pub(crate) fn is_reflection(mode: super::TexMode, dim: Option<super::TextureDim>) -> bool {
+    use super::TexMode::*;
+    dim == Some(super::TextureDim::Cube)
+        && matches!(mode, Project2d | Project3d | Cubemap | DotRflctSpec | DotRflctSpecConst | DotStrCube)
+}
+
+/// The stages of `def` that fetch a reflection from a cube, given the
+/// shape of the texture bound at each stage, as the mask
+/// [`super::PixelOptions::ssr`] takes to march all of them.
+pub fn reflection_stages(def: &super::PixelShaderDef, dims: [Option<super::TextureDim>; 4]) -> u8 {
+    let c = def.decode();
+    (0..4).filter(|&i| is_reflection(c.texture_modes[i], dims[i])).fold(0, |mask, i| mask | 1 << i)
 }
 
 /// The size of [`VIEW_BINDING`]'s uniform, in bytes.
@@ -114,7 +133,7 @@ struct XpsSsr {
     rect: vec4f,
     march: vec4f,
     reach: vec4f,
-    spare: vec4f,
+    centre: vec4f,
 }
 @group(2) @binding(0) var xps_ssr_colour: texture_2d<f32>;
 @group(2) @binding(1) var xps_ssr_depth: texture_depth_2d;
@@ -122,7 +141,7 @@ struct XpsSsr {
 var<private> xps_frag: vec4f;
 
 fn xps_ssr_pixel(p: vec3f) -> vec2f {
-    let ndc = vec2f(p.x / (p.z * xps_ssr.proj.x), p.y / (p.z * xps_ssr.proj.y));
+    let ndc = vec2f(p.x / (p.z * xps_ssr.proj.x), p.y / (p.z * xps_ssr.proj.y)) - xps_ssr.centre.xy;
     return vec2f(
         xps_ssr.rect.x + (ndc.x * 0.5 + 0.5) * xps_ssr.rect.z,
         xps_ssr.rect.y + (0.5 - ndc.y * 0.5) * xps_ssr.rect.w);
@@ -141,7 +160,8 @@ fn xps_ssr_trace(r: vec3f) -> vec4f {
     let rect = xps_ssr.rect;
     let w0 = 1.0 / xps_frag.w;
     let ndc = vec2f((xps_frag.x - rect.x) / rect.z * 2.0 - 1.0, 1.0 - (xps_frag.y - rect.y) / rect.w * 2.0);
-    let p0 = vec3f(ndc.x * xps_ssr.proj.x * w0, ndc.y * xps_ssr.proj.y * w0, w0);
+    let c = ndc + xps_ssr.centre.xy;
+    let p0 = vec3f(c.x * xps_ssr.proj.x * w0, c.y * xps_ssr.proj.y * w0, w0);
     var d = vec3f(dot(xps_ssr.basis[0].xyz, r), dot(xps_ssr.basis[1].xyz, r), dot(xps_ssr.basis[2].xyz, r));
     let len = length(d);
     if (len < 1e-5 || w0 <= xps_ssr.proj.w) { return vec4f(0.0); }

@@ -570,17 +570,7 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
 
     // The marked stages that fetch a reflection from a cube.
     let ssr_stage = |i: usize| {
-        options.ssr & (1 << i) != 0
-            && textures[i] == Some(TextureDim::Cube)
-            && matches!(
-                c.texture_modes[i],
-                TexMode::Project2d
-                    | TexMode::Project3d
-                    | TexMode::Cubemap
-                    | TexMode::DotRflctSpec
-                    | TexMode::DotRflctSpecConst
-                    | TexMode::DotStrCube
-            )
+        options.ssr & (1 << i) != 0 && super::ssr::is_reflection(c.texture_modes[i], textures[i])
     };
     let ssr_used = (0..4).any(ssr_stage);
     if ssr_used {
