@@ -33,6 +33,7 @@ pub(crate) mod checks;
 mod problems;
 mod projects;
 mod stage;
+pub(crate) mod stage_checks;
 mod collision;
 mod colours;
 mod shader;

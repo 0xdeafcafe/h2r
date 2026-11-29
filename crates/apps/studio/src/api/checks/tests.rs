@@ -106,7 +106,7 @@ fn every_check_runs_into_one_list_worst_first() {
     assert_eq!(
         r["counts"],
         json!({"error": 1, "warning": 1, "note": 1, "total": 3,
-               "by_area": {"models": 0, "sounds": 2, "ui": 1, "hud": 0, "markers": 0}})
+               "by_area": {"models": 0, "sounds": 2, "ui": 1, "hud": 0, "markers": 0, "stage": 0}})
     );
     assert_eq!(
         r["ran"],
@@ -117,7 +117,8 @@ fn every_check_runs_into_one_list_worst_first() {
         r["skipped"],
         json!([{"area": "models", "why": "no check is registered for models"},
                {"area": "hud", "check": "hud.check", "why": "no map is open in the HUD tool"},
-               {"area": "markers", "why": "no check is registered for markers"}])
+               {"area": "markers", "why": "no check is registered for markers"},
+               {"area": "stage", "why": "no check is registered for stage"}])
     );
 }
 
@@ -248,5 +249,28 @@ fn check_run_reports_a_weapon_without_a_first_person_view() {
             .iter()
             .all(|x| x["code"] != "model.no_first_person"),
         "{r}"
+    );
+}
+
+/// The stage source never drives a game: with none of its own (and, on a
+/// machine with no disc or image, before that) it is skipped with why.
+#[test]
+fn check_run_reports_the_stage_skipped_with_no_game() {
+    let t = Temp::new("stage");
+    let mut app = open(&t);
+    let mut api = Api::new();
+    let r: Value = api
+        .call(&mut app, m::CHECK_RUN, json!({"what": "stage"}))
+        .unwrap();
+    assert_eq!(r["ran"], json!([]), "{r}");
+    assert_eq!(r["findings"], json!([]), "{r}");
+    let skipped = r["skipped"].as_array().unwrap();
+    assert_eq!(skipped.len(), 1, "{r}");
+    assert_eq!(skipped[0]["area"], "stage");
+    assert_eq!(skipped[0]["check"], m::STAGE_RUN);
+    let why = skipped[0]["why"].as_str().unwrap();
+    assert!(
+        why.contains("own game is not running") || why.contains("cannot run here"),
+        "{why}"
     );
 }

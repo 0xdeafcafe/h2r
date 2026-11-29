@@ -1432,6 +1432,10 @@ fn every_method_in_methods_has_a_test() {
                         // No game of its own to shoot, and no disc or h2 here.
                         | m::STAGE_SHOOT
                         | m::STAGE_OPEN
+                        | m::STAGE_LISTEN
+                        | m::STAGE_RUN
+                        // No stage.run to accept.
+                        | m::STAGE_GOLDEN
                         | m::GAME_MODE
                         | m::PACKAGE_PLAY
                         | m::PROJECT_PLAY
@@ -1445,7 +1449,7 @@ fn every_method_in_methods_has_a_test() {
             // No tag tree under the test's data root: the build and the
             // edit check name it (api/projects.rs's own tests make one).
             (None, Err(e))
-                if matches!(d.name, m::PROJECT_BUILD | m::EDITS_CHECK | m::STAGE_OPEN)
+                if matches!(d.name, m::PROJECT_BUILD | m::EDITS_CHECK | m::STAGE_OPEN | m::STAGE_RUN)
                     && e.code == code::FAILED
                     && e.message.contains("no tag tree") => {}
             // The invented map has no hill with corners to convert

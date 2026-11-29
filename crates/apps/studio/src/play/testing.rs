@@ -39,9 +39,11 @@ pub fn session(tag: &str) -> (Temp, Session) {
 }
 
 /// An invented game for `play::stage`: it answers the calls the stage
-/// makes (`maps.load`, `session.*`, `render.view`, `render.capture`) by
-/// name and keeps every call, in order. A capture writes a 1280 by 720 PNG
-/// header under `dir` and answers its path.
+/// makes (`maps.load`, `session.*`, `render.view`, `render.capture`,
+/// `audio.meter`) by name and keeps every call, in order. A capture writes
+/// `picture` as a PNG under `dir` (a 1280 by 720 PNG header with none) and
+/// answers its path. `audio.meter {play}` answers a clip at -20 LUFS
+/// raised by `gain_db`.
 pub(crate) struct StageGame {
     pub calls: Vec<(String, Value)>,
     dir: PathBuf,
@@ -49,6 +51,10 @@ pub(crate) struct StageGame {
     pub fail: Option<&'static str>,
     /// The map `session.status` says is loaded.
     pub map: &'static str,
+    /// What every capture shows.
+    pub picture: Option<crate::api::stage_checks::Picture>,
+    /// How much louder than the invented clip every played cue is, dB.
+    pub gain_db: f64,
     captures: u64,
 }
 
@@ -59,6 +65,8 @@ impl StageGame {
             dir: dir.to_owned(),
             fail: None,
             map: "stage",
+            picture: None,
+            gain_db: 0.0,
             captures: 0,
         }
     }
@@ -94,16 +102,38 @@ impl crate::play::stage::Link for StageGame {
             "render.capture" => {
                 self.captures += 1;
                 let path = self.dir.join(format!("capture-{}.png", self.captures));
-                let mut head = vec![0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13];
-                head.extend_from_slice(b"IHDR");
-                head.extend_from_slice(&1280u32.to_be_bytes());
-                head.extend_from_slice(&720u32.to_be_bytes());
-                std::fs::write(&path, head).unwrap();
+                if let Some(picture) = &self.picture {
+                    picture.write(&path).unwrap();
+                } else {
+                    let mut head = vec![0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13];
+                    head.extend_from_slice(b"IHDR");
+                    head.extend_from_slice(&1280u32.to_be_bytes());
+                    head.extend_from_slice(&720u32.to_be_bytes());
+                    std::fs::write(&path, head).unwrap();
+                }
                 json!({
                     "path": path, "tick": params["tick"], "present": self.captures,
                     "lighting": params["lighting"], "scene_hash": null,
                 })
             }
+            "audio.meter" => match params["play"].as_str() {
+                Some(clip) => {
+                    let peak = -9.0 + self.gain_db;
+                    let clipped: u64 = if peak > 0.0 { 1200 } else { 0 };
+                    json!({
+                        "window_ms": 400, "frames": 19200, "rate": 48000, "channels": 2,
+                        "peak_dbfs": peak, "rms_dbfs": -21.0 + self.gain_db,
+                        "lufs": -20.0 + self.gain_db, "max_momentary_lufs": -18.0 + self.gain_db,
+                        "clipped": clipped,
+                        "play": {"clip": clip, "duration_ms": 400},
+                    })
+                }
+                None => json!({
+                    "window_ms": 1000, "frames": 48000, "rate": 48000, "channels": 2,
+                    "peak_dbfs": -120.0, "rms_dbfs": -120.0, "lufs": -120.0,
+                    "max_momentary_lufs": -120.0, "clipped": 0,
+                }),
+            },
             other => return Err(format!("{other}: not a method of the invented game")),
         })
     }

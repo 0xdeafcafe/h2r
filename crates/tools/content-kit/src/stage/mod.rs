@@ -21,6 +21,8 @@
 //!   build over a `TagSource` (the disc map or the tag tree), the report
 //!   and the package.
 //!
+//! - [`fits`]: the `fits` table, the tag memory content takes against the
+//!   room in each multiplayer map on the user's disc.
 //! - [`data`]: the manifest, `content/stage/kit.yaml`: the stage's version,
 //!   biped, floor material, salt, and the sky's, the lightmap's and the
 //!   textures' values. The builders read it; none of those values is a
@@ -36,6 +38,7 @@
 #![forbid(unsafe_code)]
 
 pub mod data;
+pub mod fits;
 pub mod kit;
 pub mod layout;
 pub mod light;

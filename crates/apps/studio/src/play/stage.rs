@@ -1,9 +1,11 @@
 //! The content stage on Studio's own game (docs/editor/content-stage.md,
 //! "The game is a separate process", "The agent flow"): the checks before
 //! anything is built or started, the own game's start on the stage's
-//! package, and the two things `stage.open` and `stage.shoot` do over a
-//! game link: load the map and wait for gameplay, and shoot a bay from
-//! each of the layout's cameras in both lightings.
+//! package, and what `stage.open`, `stage.shoot` and `stage.listen` do
+//! over a game link: load the map and wait for gameplay, shoot a bay from
+//! each of the layout's cameras (and the player's own view) in both
+//! lightings, and meter a host cue. `stage.run`'s checks are
+//! `api/stage_checks.rs`.
 //!
 //! The calls go through [`Link`], so tests answer them with an invented
 //! game (`play::testing::StageGame`); [`connect`] gives a real one over the
@@ -210,7 +212,13 @@ pub struct Plan {
     pub cameras: Vec<Camera>,
     /// The directory the PNGs are copied to.
     pub out: PathBuf,
+    /// Also take `first`: the player's own view with the HUD, the private
+    /// view released.
+    pub first: bool,
 }
+
+/// The name of the player's own view among the shots.
+pub const FIRST_SHOT: &str = "first";
 
 fn tick_of(v: &Value) -> Option<u64> {
     v["at"]["tick"].as_u64().or_else(|| v["tick"].as_u64())
@@ -230,8 +238,10 @@ fn png_size(path: &Path) -> Option<[u32; 2]> {
 
 /// `stage.shoot`'s game half: run to [`SHOT_TICK`] and pause there, then
 /// for each camera place the private view and capture that tick in each of
-/// [`LIGHTINGS`], copying the PNG to `<out>/<bay>-<shot>-<lighting>.png`.
-/// The view is released and the game resumed whatever happens.
+/// [`LIGHTINGS`], copying the PNG to `<out>/<bay>-<shot>-<lighting>.png`;
+/// with [`Plan::first`], release the view and capture the player's own as
+/// [`FIRST_SHOT`]. The view is released and the game resumed whatever
+/// happens.
 pub fn shoot(game: &mut dyn Link, plan: &Plan) -> Result<Value, String> {
     std::fs::create_dir_all(&plan.out).map_err(|e| format!("{}: {e}", plan.out.display()))?;
     let shot = shoot_paused(game, plan);
@@ -263,34 +273,58 @@ fn shoot_paused(game: &mut dyn Link, plan: &Plan) -> Result<Value, String> {
             method::RENDER_VIEW,
             serde_json::to_value(&pose).map_err(|e| e.to_string())?,
         )?;
-        for (name, lighting) in LIGHTINGS {
-            let asked = FrameCaptureParams {
-                tick: Some(tick),
-                lighting: Some(lighting),
-                ..FrameCaptureParams::default()
-            };
-            let taken = game.call(
-                method::RENDER_CAPTURE,
-                serde_json::to_value(&asked).map_err(|e| e.to_string())?,
-            )?;
-            let from = taken["path"]
-                .as_str()
-                .ok_or("render.capture answered no path")?;
-            let to = plan.out.join(format!("{}-{}-{name}.png", plan.bay, camera.name));
-            std::fs::copy(from, &to).map_err(|e| format!("{from} to {}: {e}", to.display()))?;
-            shots.push(json!({
-                "name": camera.name,
-                "lighting": name,
-                "path": to,
-                "size": png_size(&to),
-                "tick": taken["tick"].as_u64().unwrap_or(tick),
-                "camera": {
-                    "eye": camera.eye, "yaw": camera.yaw, "pitch": camera.pitch, "fov": camera.fov,
-                },
-            }));
-        }
+        let at = json!({
+            "eye": camera.eye, "yaw": camera.yaw, "pitch": camera.pitch, "fov": camera.fov,
+        });
+        capture_both(game, plan, tick, &camera.name, &at, &mut shots)?;
+    }
+    if plan.first {
+        game.call(method::RENDER_VIEW, json!({"reset": true}))?;
+        capture_both(game, plan, tick, FIRST_SHOT, &Value::Null, &mut shots)?;
     }
     Ok(json!({ "bay": plan.bay, "tick": tick, "dir": plan.out, "shots": shots }))
+}
+
+/// Capture `tick` in each of [`LIGHTINGS`] as the shot `shot`.
+fn capture_both(
+    game: &mut dyn Link,
+    plan: &Plan,
+    tick: u64,
+    shot: &str,
+    camera: &Value,
+    shots: &mut Vec<Value>,
+) -> Result<(), String> {
+    for (name, lighting) in LIGHTINGS {
+        let asked = FrameCaptureParams {
+            tick: Some(tick),
+            lighting: Some(lighting),
+            ..FrameCaptureParams::default()
+        };
+        let taken = game.call(
+            method::RENDER_CAPTURE,
+            serde_json::to_value(&asked).map_err(|e| e.to_string())?,
+        )?;
+        let from = taken["path"]
+            .as_str()
+            .ok_or("render.capture answered no path")?;
+        let to = plan.out.join(format!("{}-{shot}-{name}.png", plan.bay));
+        std::fs::copy(from, &to).map_err(|e| format!("{from} to {}: {e}", to.display()))?;
+        shots.push(json!({
+            "name": shot,
+            "lighting": name,
+            "path": to,
+            "size": png_size(&to),
+            "tick": taken["tick"].as_u64().unwrap_or(tick),
+            "camera": camera,
+        }));
+    }
+    Ok(())
+}
+
+/// `stage.listen`'s game half: start the host cue `cue` and meter it
+/// through the mixer's output bus (`audio.meter {play}`).
+pub fn listen(game: &mut dyn Link, cue: &str) -> Result<Value, String> {
+    game.call(method::AUDIO_METER, json!({ "play": cue }))
 }
 
 impl Play {

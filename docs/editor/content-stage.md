@@ -1,7 +1,7 @@
 # The content stage: a test map of ours that Studio drives the game on
 
-Status: In progress. Slices S1 to S6 are built: the layout (`content_kit::stage::layout`), the faces that are both the render mesh and the collision (`content_kit::stage::mesh`), the textures (`content_kit::stage::texture`), the map over a base (`content_kit::stage::kit`, `content_kit::stage::map`, `h2 tags build --project`), its three lightmaps (`content_kit::stage::light`) and its sky (`content_kit::stage::sky`), the game's `render.view` (`agent_spawn_view`), the game's `audio.meter` (`mixer_meter`), and Studio's `stage.status`, `stage.open` and `stage.shoot` (`api/stage.rs`, `play/stage.rs`). Not yet seen in a game: the sky draws on a self-illuminated shader and the lightmap's orientation and the sun's direction in the sky tag are unverified. The rest is design; "Build slices" is the order to build it in, and "Open questions" lists what the owner still has to choose.
-Code: `crates/tools/content-kit/src/stage` (the map's own tags), `content/stage/` (its sources and its project), the build in `crates/tools/workspace`, `stage.status`, `stage.open` and `stage.shoot` in `crates/apps/studio/src/api/stage.rs` and `crates/apps/studio/src/play/stage.rs` (`stage.listen`, `stage.run` and `stage.golden` are planned). Tests: `crates/tools/content-kit/src/stage/tests.rs`, `crates/tools/content-kit/tests/stage_disc.rs` (`#[ignore]`), `play::stage::tests` and `api::tests::stage_tests` in Studio.
+Status: In progress. Slices S1 to S6 are built: the layout (`content_kit::stage::layout`), the faces that are both the render mesh and the collision (`content_kit::stage::mesh`), the textures (`content_kit::stage::texture`), the map over a base (`content_kit::stage::kit`, `content_kit::stage::map`, `h2 tags build --project`), its three lightmaps (`content_kit::stage::light`) and its sky (`content_kit::stage::sky`), the game's `render.view` (`agent_spawn_view`), the game's `audio.meter` (`mixer_meter`), and Studio's `stage.status`, `stage.open` and `stage.shoot` (`api/stage.rs`, `play/stage.rs`). S7 is built in Studio: the checks (`api/stage_checks.rs`), `stage.listen`, `stage.run`, `stage.golden`, the `fits` table (`content_kit::stage::fits`) and the stage as `check.run`'s `stage` source; `stage.open` does not place content on the stage yet, so `spawned`, `scale` and `agrees` are reported skipped, and `stage.listen` plays host cues only. Not yet seen in a game: the sky draws on a self-illuminated shader and the lightmap's orientation and the sun's direction in the sky tag are unverified. The rest is design; "Build slices" is the order to build it in, and "Open questions" lists what the owner still has to choose.
+Code: `crates/tools/content-kit/src/stage` (the map's own tags), `content/stage/` (its sources and its project), the build in `crates/tools/workspace`, `stage.*` in `crates/apps/studio/src/api/stage.rs` and `crates/apps/studio/src/play/stage.rs`, the checks in `crates/apps/studio/src/api/stage_checks.rs`, the `fits` table in `crates/tools/content-kit/src/stage/fits.rs`. Tests: `crates/tools/content-kit/src/stage/tests.rs`, `content_kit::stage::fits::tests`, `crates/tools/content-kit/tests/stage_disc.rs` (`#[ignore]`), `play::stage::tests`, `api::stage_checks::tests`, `api::tests::stage_tests` and `api::checks::tests` in Studio.
 Data: `content/stage/layout.yaml` (bays, pads, lights) and `content/stage/kit.yaml` (version, biped, floor material, salt, the sky's shape and colours, the lightmap's packing, the textures' colours), read by `content_kit::stage::data` with unknown keys refused. The `Fresh` and project-`Kit` adapters are `workspace::stage`.
 Switch: none. The stage is built on first use. It is the first project of the [tag workspace](tag-workspace.md).
 
@@ -159,10 +159,10 @@ tool's):
 |---|---|---|---|
 | `stage.status` | read | none | the package (`absent`, `building`, `ready`, its key and report), the game link, whether the stage is the loaded map, the last run |
 | `stage.open` | act | `{content?: [{kit, source?}], bay?, rules?}` | builds if the key changed, starts the own game if needed, loads, waits for gameplay, places the player in `bay` (`flat` by default). `{map_id, activation, bay, placed: [{item, pad, tag, point}], costs, took_ms}` |
-| `stage.shoot` | act | `{shots?, bay?, out?}` | pauses at a fixed tick, takes each named shot. `{shots: [{name, path, size, tick, stats}]}`; PNGs under `<cache>/stage/runs/<run>/`, refused in a Git checkout |
-| `stage.listen` | act | `{cue \| tag, at?}` | plays a host cue or a sound tag at 1, 5 and 20 units from the listener and meters each. `{levels: [{at, peak_db, rms_db, lufs}], reference}` |
-| `stage.run` | act | `{content?, bays?, golden?}` | `open`, `shoot` in each bay, `listen` for each sound the content declares, the checks. `{ok, checks: [{name, ok, value, bar, shot?}], shots, levels, fits, skipped}` |
-| `stage.golden` | act | `{accept \| clear, content}` | keeps or drops the last run's shots as the local references for that content |
+| `stage.shoot` | act | `{shots?, bay?, out?}` | pauses at a fixed tick, takes each named shot (every camera and `first` when none is named). `{shots: [{name, path, size, tick, camera}]}`; PNGs under `<cache>/stage/runs/<run>/`, refused in a Git checkout |
+| `stage.listen` | act | `{cue}` | starts one of our host cues and meters it through the mixer (`audio.meter {play}`). `{levels: [{cue, at, peak_db, rms_db, lufs, clipped}], reference, loud}`; `at` is null, as host cues play unplaced. `tag` and `at` (a sound tag at 1, 5 and 20 units) are refused until the game has a method that plays a sound tag at a point |
+| `stage.run` | act | `{content?, bays?, golden?}` | `open`, `shoot` in each bay (`first` in the first), `listen` for each host cue under the content's kit names (`pogo/...`), the checks. `{ok, checks: [{name, ok, value, bar, shot?, over, failed, advisory?}], shots, levels, reference, fits, skipped, content, key, tier}` |
+| `stage.golden` | act | `{accept \| clear, content}` | keeps the last run's shots as the local references for that content, stage key and tier, or drops every reference of the content |
 
 A lane's last step is one call:
 
@@ -190,27 +190,40 @@ same sealed scene, in `retail` and in `e3` lighting
 - `screen`: an in-game screen of ours opened over the stage (needs a
   game method that opens a screen by id; the open question).
 
-The checks need no reference image:
+The checks need no reference image. Each is a function from pictures,
+levels or costs to a verdict (`api/stage_checks.rs`); a check over many
+shots answers its first failure with the counts (`over`, `failed`).
+`stage.run` runs `visible`, `lit`, `not-clipped`, `first-person`, `loud`,
+`fits` and `golden`; `spawned`, `scale` and `agrees` are under `skipped`
+until `stage.open` places content and `stage.run` reads the world and
+`model.render`.
 
 | Check | Fails when | Catches |
 |---|---|---|
 | `spawned` | the item's object is not in the world on its pad (`world` query), or the player cannot hold a weapon item | a tag the game drops, a missing weapon class |
 | `visible` | in `ground` and every `orbit-N`, fewer pixels differ from the empty stage's shot than the bar | an invisible or far-off model |
-| `lit` | over those pixels in the flat bay, mean luminance is outside the bar, or most are black | a black shader, a missing base map |
-| `first-person` | `first` is mostly black or mostly one colour | the black screen |
-| `not-clipped` | too many of those pixels are at full white | a blown-out shader |
+| `lit` | over those pixels in the flat bay (the whole frame with no empty shot), mean luminance is outside 0.08 to 0.92, or more than half are black | a black shader, a missing base map |
+| `first-person` | `first` is 90% black or 90% one colour | the black screen |
+| `not-clipped` | more than 5% of those pixels are at full white | a blown-out shader |
 | `scale` | the object's bounds differ from the size the kit declares, or exceed the pillar by the kit's class bar | a model in the wrong units |
 | `loud` | a level is outside the band around the reference | a clip mastered too hot |
 | `fits` | the content's `Costs` exceed the tag memory left in a multiplayer map on the user's disc; one row per map | the stage's own headroom hiding a retail map that is full |
 | `agrees` | `model.render` from the same named camera and the game's shot disagree in silhouette or mean colour past a loose bar | Studio's renderer drifting from the game's |
 | `golden` | with accepted references, a shot is outside `render.compare`'s bar | a change nobody meant |
 
-The empty stage's shots are taken once per stage key and machine and
-kept under `<cache>/stage/empty/`. The loudness reference is the level
+The empty stage's shots are those of a `stage.run` with no content,
+kept per stage version and tier under
+`<cache>/stage/empty/v<version>/<tier>/` with `empty.json` (the build's
+key and tag memory). `fits` takes the content's tag memory as its
+build's `memory_size` less that one's, and reads each multiplayer map's
+room from its header on the disc (`content_kit::stage::fits`). The
+loudness reference is kept as `<cache>/stage/loudness.json`
+(`{lufs, above?, below?}`); the bar is a distance in decibels from it,
+so no level from the disc is in the repository. It is to be the level
 of the base map's own weapon and footstep sounds through the same
-meter, measured on first use and kept under `<cache>/stage/`; the bar is
-a distance in decibels from it, so no level from the disc is in the
-repository.
+meter, which needs the game to play a sound tag; until then, with no
+file, `loud` measures against a stand-in of -20 LUFS, 6 dB above and
+18 below, and the report's `reference.source` says `stand-in`.
 
 ### Determinism and references
 
@@ -220,10 +233,11 @@ repository.
   lighting, so two runs draw the same two pictures.
 - Cameras come from the layout, never from the player's aim. The field
   of view and the capture size (1280 by 720) are fixed.
-- References are local. `stage.golden {accept}` copies a run's shots to
-  `<data>/stage/goldens/<content>/<stage key>/<bay>-<shot>-<lighting>.png`. They
-  are valid for one stage key and one machine and are never copied
-  between machines; a new key drops them from comparison and says so. None goes in Git: the stage's own page may
+- References are local. `stage.golden {accept}` copies the last run's shots to
+  `<data>/stage/goldens/<content>/<stage key>/<tier>/<bay>-<shot>-<lighting>.png`. They
+  are valid for one stage key, one tier and one machine and are never copied
+  between machines; a new key or tier drops them from comparison and says so
+  under `skipped`. The last run is kept as `<data>/stage/last-run.json`. None goes in Git: the stage's own page may
   show one scripted shot under `docs/images/` in LFS, taken by the
   editor's scripted screenshot route, and nothing else.
 - `golden` is advisory by default (`stage.run {golden: "strict"}` makes
@@ -335,7 +349,7 @@ Pogo as a `ContentKit`, sources from a directory) is its W4.
 | S4 | `render.view` (built) | `crates/extensions/game/src/agent_spawn_view.rs`, `crates/extensions/agent-proto/src/render.rs`, [agent-api.md](../runtime/agent-api.md) | params checked; the pose reaches the private view; reset; interrupted by a map change | a capture from a given eye matches the pose |
 | S5 | `audio.meter` (built) | the host mixer's tap in `crates/extensions/game` beside `medal_announcer`, `agent-proto`, the audio page, [agent-api.md](../runtime/agent-api.md) | a synthetic sine through the tap gives its peak, RMS and loudness; `play` starts a named cue; the null sink runs with no device | the Pogo's three cues meter on a headless game |
 | S6 | `stage.status`, `stage.open`, `stage.shoot` on the own game, `maps.load`'s rescan (built) | `crates/apps/studio/src/api/stage.rs`, `studio/src/play/stage.rs`, `studio-proto`, `crates/extensions/game/src/test_maps.rs`, [agent-api.md](agent-api.md), this page | over the fake game link in `play::testing`: the calls made in order, the own game started when absent, both lightings shot, the refusals (no disc, no image, a Git checkout), every method's example; `maps.load` on an id published after start | one `stage.open` then `stage.shoot` on a headless Studio gives the PNGs of a bay in both lightings |
-| S7 | The checks, `stage.listen`, `stage.run`, `stage.golden`, the `fits` table, the `check.run` source | `studio/src/api/stage_checks.rs`, `content-kit/src/stage/fits.rs`, `studio/src/api/stage.rs` | each check on invented images and levels, passing and failing; `fits` on invented costs and maps; the references keyed by stage key and tier; `check.run` reports the stage skipped with no game | `stage.run` on a Pogo with a blacked atlas fails `lit` and `first-person`, and on a clip raised 12 dB fails `loud` |
+| S7 | The checks, `stage.listen`, `stage.run`, `stage.golden`, the `fits` table, the `check.run` source (built; content placement in `stage.open`, sound tags at a distance, `spawned`, `scale` and `agrees` in the run remain) | `studio/src/api/stage_checks.rs`, `content-kit/src/stage/fits.rs`, `studio/src/api/stage.rs` | each check on invented images and levels, passing and failing; `fits` on invented costs and maps; the references keyed by stage key and tier; `check.run` reports the stage skipped with no game | `stage.run` on a Pogo with a blacked atlas fails `lit` and `first-person`, and on a clip raised 12 dB fails `loud` |
 | S8 | The Stage panel, the skill and the rule for lanes, the measured budgets | `studio/src/ui/stage.rs`, `.claude/skills/h2-agent-api/SKILL.md`, `AGENTS.md`, `docs/editor/notes/content-stage.md`, [editor-guide.md](editor-guide.md) | the panel's state from a canned report (a headless window test) | the budget table links to the note; a lane's report quotes a `stage.run` |
 
 S1 and S2 are in order and wait for nothing in the workspace: S2 builds

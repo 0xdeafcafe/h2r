@@ -141,6 +141,9 @@ pub mod method {
     pub const STAGE_STATUS: &str = "stage.status";
     pub const STAGE_OPEN: &str = "stage.open";
     pub const STAGE_SHOOT: &str = "stage.shoot";
+    pub const STAGE_LISTEN: &str = "stage.listen";
+    pub const STAGE_RUN: &str = "stage.run";
+    pub const STAGE_GOLDEN: &str = "stage.golden";
 
     pub const TAG_LIST: &str = "tag.list";
     pub const TAG_FIELDS: &str = "tag.fields";
