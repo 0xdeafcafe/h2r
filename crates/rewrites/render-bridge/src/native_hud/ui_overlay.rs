@@ -25,7 +25,7 @@ pub mod bitmaps;
 
 mod list;
 pub(super) mod model;
-mod text;
+pub(in crate::native_hud) mod text;
 
 pub use scene_extract::ui::{BUTTON_GLYPHS, Justify, TextLayout, UiText};
 use std::cell::RefCell;

@@ -7,7 +7,7 @@ use scene_extract::ui::{self, Justify, TextLayout, UiContent, UiWidget, Unread};
 
 use super::Gap;
 
-mod tokens;
+pub(in crate::native_hud) mod tokens;
 
 fn word(mem: &dyn GuestRead, base: u32, off: u32) -> Result<u32, Unread> {
     base.checked_add(off)

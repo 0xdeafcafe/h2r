@@ -3,6 +3,8 @@
 use guest_layout::memory::GuestMemory;
 use scene_extract::hud;
 
+use super::ui_overlay::text::tokens;
+
 /// Material inputs at the completed shader quad, after the guest has selected
 /// the widget image and evaluated its (possibly animated) shader parameters.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -168,86 +170,140 @@ fn bound_control(mem: &dyn GuestMemory, token: u16) -> Option<Vec<u16>> {
     }])
 }
 
+/// A glyph-table handler no Rust body is ported for: its character and
+/// the name the table gives it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Unported {
+    pub unit: u16,
+    pub name: &'static str,
+}
+
 /// What the glyph table's `handler` writes in place of `token`
-/// (`0x0022d43b`); `None` for a handler that is not read: the session's,
-/// the variant's and the clock's.
-fn handled(mem: &dyn GuestMemory, token: u16, handler: u32) -> Option<Vec<u16>> {
+/// (`0x0022d43b`): the view's controls and stick here, the other bodies
+/// the menus' (`ui_overlay::text::tokens`: names, variant, scoreboard,
+/// clocks). `Ok(None)`: the body's reads fault. `Err`: no body is ported.
+fn handled(mem: &dyn GuestMemory, token: u16, handler: u32) -> Result<Option<Vec<u16>>, Unported> {
+    use super::ui_overlay::Ro;
+
     match handler {
-        BOUND_CONTROL => bound_control(mem, token),
-        STICK_FRAME => Some(vec![stick_frame(mem, token)?]),
-        _ => None,
+        BOUND_CONTROL => Ok(bound_control(mem, token)),
+        STICK_FRAME => Ok(stick_frame(mem, token).map(|frame| vec![frame])),
+        _ => match tokens::try_write(&Ro(mem), token, handler) {
+            Ok(Some(text)) => Ok(Some(text)),
+            Ok(None) => Err(Unported { unit: token, name: tokens::name(token) }),
+            Err(_) => Ok(None),
+        },
     }
 }
+
 /// The lookup's output holds 0xff units (`0x1a0379`).
 const MAX_UNITS: usize = 0xff;
 
+/// Why [`localized`] has no string: a read the lookup cannot make, or a
+/// token whose body is not ported. The walk panics with it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NoString {
+    /// What was not readable: `language` (none chosen yet), `tables`,
+    /// `utf8` or `plane` (a character outside the basic plane).
+    Unread(&'static str),
+    /// A glyph-table token with no Rust body, or whose reads fault.
+    Unported(Unported),
+}
+
+impl std::fmt::Display for NoString {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            NoString::Unread(what) => write!(f, "string: {what} not read"),
+            NoString::Unported(Unported { unit, name }) => write!(f, "string: token {name} ({unit:#x}) not read"),
+        }
+    }
+}
+
 /// A text widget's localized string as the game's string tables hold it
 /// (`0x22a97b`: `0x13925f` finds the string ID `key` in the language's
-/// range of the HUD's `unic`, `0x140440` decodes its UTF-8): `None` when
-/// the lookup is not ready (no language chosen, no tables), for a
-/// character outside the basic plane or text that is not UTF-8, or when
-/// the string draw's changes are not read ([`substituted`]). A string
-/// the tables lack is the empty one, as in the game.
-pub fn localized(mem: &dyn GuestMemory, key: u32) -> Option<String> {
+/// range of the HUD's `unic`, `0x140440` decodes its UTF-8). The string
+/// is empty, as in the game, with no string owner or no `unic` (`0x13925f`
+/// returns with its buffer cleared), for the ID 0 or one the tables lack,
+/// or while the language's table is not loaded. `Err` when the lookup is
+/// not ready (no language chosen), for a character outside the basic
+/// plane or text that is not UTF-8, and for a token whose body is not
+/// ported or reads memory that is not there ([`substituted`]).
+pub fn localized(mem: &dyn GuestMemory, key: u32) -> Result<String, NoString> {
     crate::sim_view::with_sim_owned(mem, |mem| localized_over(mem, key))
 }
 
 /// [`localized`] over `mem` as it is: the controls tokens read the view's
 /// player through it, so `localized` shows the sim's players first.
-fn localized_over(mem: &dyn GuestMemory, key: u32) -> Option<String> {
+fn localized_over(mem: &dyn GuestMemory, key: u32) -> Result<String, NoString> {
+    let units = looked_up(mem, key)?;
+    let units = substituted(mem, units)?;
+    Ok(String::from_utf16_lossy(&units))
+}
+
+/// The string `key` in the language's table as UTF-16, before the string
+/// draw's changes.
+fn looked_up(mem: &dyn GuestMemory, key: u32) -> Result<Vec<u16>, NoString> {
     use guest_layout::locale::{LocaleTable, StringId};
 
-    if key == 0 {
-        return None;
+    let tables = NoString::Unread("tables");
+    let owner = mem.u32(STRINGS_OWNER).map_err(|_| tables)?;
+    if owner == 0 || key == 0 {
+        return Ok(Vec::new());
     }
-    let owner = mem.u32(STRINGS_OWNER).ok().filter(|&o| o != 0)?;
-    let datum = mem.u32(owner.checked_add(OWNER_UNIC)?).ok().filter(|&d| d != u32::MAX)?;
-    let language = mem.u32(LANGUAGE).ok().filter(|&l| l != u32::MAX)?;
-    let tags = mem.u32(TAG_TABLE).ok()?;
-    let instance = tags.checked_add((datum & 0xffff).checked_mul(TAG_STRIDE)?)?;
-    let data = mem.u32(instance.checked_add(TAG_DATA)?).ok()?;
-    let range = data.checked_add(RANGES)?.checked_add(language.checked_mul(4)?)?;
-    let start = i32::from(mem.u16(range).ok()? as i16);
-    let count = i32::from(mem.u16(range.checked_add(2)?).ok()? as i16);
-    let table = LocaleTable::in_globals(mem.u32(GLOBALS).ok()?, language);
-    if !table.is_loaded(mem).ok()? {
-        return Some(String::new());
+    let datum = mem.u32(owner.checked_add(OWNER_UNIC).ok_or(tables)?).map_err(|_| tables)?;
+    if datum == u32::MAX {
+        return Ok(Vec::new());
     }
-    let at = table.find(mem, start, count, StringId(key)).ok()?;
+    let language = mem.u32(LANGUAGE).map_err(|_| tables)?;
+    if language == u32::MAX {
+        return Err(NoString::Unread("language"));
+    }
+    let tags = mem.u32(TAG_TABLE).map_err(|_| tables)?;
+    let instance = tags.checked_add((datum & 0xffff).checked_mul(TAG_STRIDE).ok_or(tables)?).ok_or(tables)?;
+    let data = mem.u32(instance.checked_add(TAG_DATA).ok_or(tables)?).map_err(|_| tables)?;
+    let range = data.checked_add(RANGES).and_then(|r| r.checked_add(language.checked_mul(4)?)).ok_or(tables)?;
+    let start = i32::from(mem.u16(range).map_err(|_| tables)? as i16);
+    let count = i32::from(mem.u16(range.checked_add(2).ok_or(tables)?).map_err(|_| tables)? as i16);
+    let table = LocaleTable::in_globals(mem.u32(GLOBALS).map_err(|_| tables)?, language);
+    if !table.is_loaded(mem).map_err(|_| tables)? {
+        return Ok(Vec::new());
+    }
+    let at = table.find(mem, start, count, StringId(key)).map_err(|_| tables)?;
     let mut bytes = Vec::new();
     for offset in 0..4 * MAX_UNITS as u32 {
-        match mem.u8(at.checked_add(offset)?).ok()? {
+        match mem.u8(at.checked_add(offset).ok_or(tables)?).map_err(|_| tables)? {
             0 => break,
             b => bytes.push(b),
         }
     }
-    let text = String::from_utf8(bytes).ok()?;
-    let mut units: Vec<u16> = text.chars().map(|c| u16::try_from(u32::from(c)).ok()).collect::<Option<_>>()?;
+    let text = String::from_utf8(bytes).map_err(|_| NoString::Unread("utf8"))?;
+    let mut units: Vec<u16> = text.chars().map(|c| u16::try_from(u32::from(c)).ok()).collect::<Option<_>>().ok_or(NoString::Unread("plane"))?;
     units.truncate(MAX_UNITS);
-    Some(String::from_utf16_lossy(&substituted(mem, units)?))
+    Ok(units)
 }
 
 /// The string draw's changes to `units` (`0x22d2ee`, on a buffer of 0x100
 /// units). At each unit in turn: a character of the glyph table with a
-/// handler is replaced by what the handler writes ([`handled`]; `None`
-/// when that is not read); otherwise the last replacement pattern that
+/// handler is replaced by what the handler writes ([`handled`]; `Err`
+/// when that is not read or writes nothing at the string's end); otherwise the last replacement pattern that
 /// starts there is replaced by its character. Either is made only when
 /// the result fits. A button glyph with no handler stays a character of
 /// the string.
-fn substituted(mem: &dyn GuestMemory, mut units: Vec<u16>) -> Option<Vec<u16>> {
+fn substituted(mem: &dyn GuestMemory, mut units: Vec<u16>) -> Result<Vec<u16>, NoString> {
+    let tables = NoString::Unread("tables");
     let mut patterns = Vec::new();
     for entry in 0..REPLACEMENT_COUNT {
         let at = REPLACEMENTS + entry * REPLACEMENT_STRIDE;
-        let pattern = mem.u32(at).ok()?;
+        let pattern = mem.u32(at).map_err(|_| tables)?;
         let mut wide = Vec::new();
         for unit in 0..16 {
-            match mem.u16(pattern.checked_add(2 * unit)?).ok()? {
+            match mem.u16(pattern.checked_add(2 * unit).ok_or(tables)?).map_err(|_| tables)? {
                 0 => break,
                 u => wide.push(u),
             }
         }
         // An empty pattern or a null character is not the table's.
-        let with = mem.u16(at + 4).ok().filter(|&c| c != 0 && !wide.is_empty() && wide.len() < 16)?;
+        let with = mem.u16(at + 4).ok().filter(|&c| c != 0 && !wide.is_empty() && wide.len() < 16).ok_or(tables)?;
         patterns.push((wide, with));
     }
     let mut at = 0;
@@ -257,18 +313,19 @@ fn substituted(mem: &dyn GuestMemory, mut units: Vec<u16>) -> Option<Vec<u16>> {
         if SUBSTITUTED.contains(&unit) {
             for entry in 0..GLYPH_COUNT {
                 let glyph = GLYPHS + entry * GLYPH_STRIDE;
-                if mem.u32(glyph).ok()? == u32::from(unit) {
-                    handler = mem.u32(glyph + 4).ok()?;
+                if mem.u32(glyph).map_err(|_| tables)? == u32::from(unit) {
+                    handler = mem.u32(glyph + 4).map_err(|_| tables)?;
                     break;
                 }
             }
         }
         if handler != 0 {
-            let put = handled(mem, unit, handler)?;
+            let not_read = || NoString::Unported(Unported { unit, name: tokens::name(unit) });
+            let put = handled(mem, unit, handler).map_err(NoString::Unported)?.ok_or_else(not_read)?;
             // The draw steps one unit on whatever it wrote: past the
             // string's end when it wrote nothing for the last unit.
             if put.is_empty() && at + 1 == units.len() {
-                return None;
+                return Err(not_read());
             }
             if units.len() - 1 + put.len() <= MAX_UNITS {
                 drop(units.splice(at..=at, put));
@@ -284,7 +341,7 @@ fn substituted(mem: &dyn GuestMemory, mut units: Vec<u16>) -> Option<Vec<u16>> {
         }
         at += 1;
     }
-    Some(units)
+    Ok(units)
 }
 
 #[cfg(test)]
@@ -365,21 +422,24 @@ mod tests {
     #[test]
     fn a_localized_string_is_found_in_the_languages_range_by_its_full_id() {
         let mut m = tables();
-        assert_eq!(localized_over(&m, 0x0500_0abc).as_deref(), Some("Ammo"));
-        assert_eq!(localized_over(&m, 0x0400_0def).as_deref(), Some("Zur\u{fc}ck"));
+        assert_eq!(localized_over(&m, 0x0500_0abc), Ok("Ammo".into()));
+        assert_eq!(localized_over(&m, 0x0400_0def), Ok("Zur\u{fc}ck".into()));
         // Outside the language's range, or a different length byte, it is the empty string.
-        assert_eq!(localized_over(&m, 0x0300_0001).as_deref(), Some(""));
-        assert_eq!(localized_over(&m, 0x0600_0abc).as_deref(), Some(""));
-        // Not ready: no language yet, no list, no string.
-        assert_eq!(localized_over(&m, 0), None);
-        m.put_u32(LANGUAGE, u32::MAX);
-        assert_eq!(localized_over(&m, 0x0500_0abc), None);
-        m.put_u32(LANGUAGE, 1).put_u32(0x1000 + OWNER_UNIC, u32::MAX);
-        assert_eq!(localized_over(&m, 0x0500_0abc), None);
+        assert_eq!(localized_over(&m, 0x0300_0001), Ok("".into()));
+        assert_eq!(localized_over(&m, 0x0600_0abc), Ok("".into()));
+        // No string ID, no owner or no list: the buffer `0x13925f` clears stays empty.
+        assert_eq!(localized_over(&m, 0), Ok(String::new()));
+        m.put_u32(0x1000 + OWNER_UNIC, u32::MAX);
+        assert_eq!(localized_over(&m, 0x0500_0abc), Ok(String::new()));
+        m.put_u32(0x1000 + OWNER_UNIC, 0x8001_0002).put_u32(STRINGS_OWNER, 0);
+        assert_eq!(localized_over(&m, 0x0500_0abc), Ok(String::new()));
+        // Not ready: no language yet.
+        m.put_u32(STRINGS_OWNER, 0x1000).put_u32(LANGUAGE, u32::MAX);
+        assert_eq!(localized_over(&m, 0x0500_0abc), Err(NoString::Unread("language")));
         // A table not loaded draws as the game's empty buffer.
         let mut m = tables();
         m.put_u8(0x4000 + 0x188 + 0x1c + 0x18, 0);
-        assert_eq!(localized_over(&m, 0x0500_0abc).as_deref(), Some(""));
+        assert_eq!(localized_over(&m, 0x0500_0abc), Ok("".into()));
     }
 
     #[test]
@@ -387,13 +447,13 @@ mod tests {
         let mut m = tables();
         // A button with no handler, and one the table lacks, stay characters.
         m.put(0x6008, "A\u{e100}\u{e001}\0".as_bytes());
-        assert_eq!(localized_over(&m, 0x0500_0abc).as_deref(), Some("A\u{e100}\u{e001}"));
+        assert_eq!(localized_over(&m, 0x0500_0abc), Ok("A\u{e100}\u{e001}".into()));
         // The last pattern that starts at a unit takes its place: "[x" here,
         // then "x]" does not start at the units left.
         m.put(0x6008, b"a[x]b\0");
-        assert_eq!(localized_over(&m, 0x0500_0abc).as_deref(), Some("a<]b"));
+        assert_eq!(localized_over(&m, 0x0500_0abc), Ok("a<]b".into()));
         m.put(0x6008, b"x][x\0");
-        assert_eq!(localized_over(&m, 0x0500_0abc).as_deref(), Some("><"));
+        assert_eq!(localized_over(&m, 0x0500_0abc), Ok("><".into()));
     }
 
     /// The player's controller is the sim's: the guest's copy of the
@@ -423,40 +483,70 @@ mod tests {
         let text = |m: &FakeGuest| localized_over(m, 0x0500_0abc);
         // No player: "?". The right stick's second frame of three.
         m.put_u32(VIEW_USER, u32::MAX).put_u32(FRAME_CLOCK, 500 + 0xa6);
-        assert_eq!(text(&m).as_deref(), Some("A?\u{e130}"));
+        assert_eq!(text(&m), Ok("A?\u{e130}".into()));
         // User 0's player is slot 1, on controller 2, whose action 1 is button 3.
         m.put_u32(VIEW_USER, 0).put_u32(0x004e_8c20, 0x8000).put_u32(0x8000 + 0xc, 0xec70_0001);
         m.put_u32(0x004e_8c24, 0x8100).put_u32(0x8100 + 0x44, 0x9000);
         let (player, bindings) = (0x9000 + 0x21c, BINDINGS + 2 * BINDING_BYTES);
         m.map(player, 0x30).map(bindings, BINDING_BYTES);
         m.put_u32(player + 0x24, 2).put_u8(bindings + 9, 3);
-        assert_eq!(text(&m).as_deref(), Some("A\u{e103}\u{e130}"));
+        assert_eq!(text(&m), Ok("A\u{e103}\u{e130}".into()));
         // Buttons 14 and 15 are the sticks' frames; past 15 is "?".
         m.put_u8(bindings + 9, 15);
-        assert_eq!(text(&m).as_deref(), Some("A\u{e130}\u{e130}"));
+        assert_eq!(text(&m), Ok("A\u{e130}\u{e130}".into()));
         m.put_u8(bindings + 9, 16);
-        assert_eq!(text(&m).as_deref(), Some("A?\u{e130}"));
+        assert_eq!(text(&m), Ok("A?\u{e130}".into()));
         // No controller: nothing takes the token's place, and the draw
         // steps over the unit that moved into it.
         m.put_u32(player + 0x24, u32::MAX);
-        assert_eq!(text(&m).as_deref(), Some("A\u{e45a}"));
+        assert_eq!(text(&m), Ok("A\u{e45a}".into()));
         // Nothing in place of the string's last unit is not read.
         m.put(0x6008, "A\u{e447}\0".as_bytes());
-        assert_eq!(text(&m), None);
+        assert_eq!(text(&m), Err(NoString::Unported(Unported { unit: 0xe447, name: "button_action" })));
     }
 
     #[test]
-    fn text_the_string_draw_would_change_by_a_handler_is_not_read() {
+    fn a_token_with_no_body_or_with_reads_that_fault_names_itself() {
         let mut m = tables();
-        // A control's glyph, a character past the basic plane, bytes that are not UTF-8.
+        // The gametype's body (a menu's) reads memory this one lacks.
         m.put(0x6008, "A\u{e409}\0".as_bytes());
-        assert_eq!(localized_over(&m, 0x0500_0abc), None);
+        assert_eq!(localized_over(&m, 0x0500_0abc), Err(NoString::Unported(Unported { unit: 0xe409, name: "gametype" })));
+        // `live_ui_driver_clan_name` has no body in Rust.
+        m.put_u32(GLYPHS + 2 * GLYPH_STRIDE, 0xe421).put_u32(GLYPHS + 2 * GLYPH_STRIDE + 4, 0x0022_d9b4);
+        m.put(0x6008, "\u{e421}x\0".as_bytes());
+        let why = localized_over(&m, 0x0500_0abc).unwrap_err();
+        assert_eq!(why, NoString::Unported(Unported { unit: 0xe421, name: "live_ui_driver_clan_name" }));
+        assert_eq!(why.to_string(), "string: token live_ui_driver_clan_name (0xe421) not read");
+    }
+
+    #[test]
+    fn text_a_lookup_cannot_decode_is_named() {
+        let mut m = tables();
+        // A character past the basic plane, bytes that are not UTF-8.
         m.put(0x6008, "\u{1f600}\0".as_bytes());
-        assert_eq!(localized_over(&m, 0x0500_0abc), None);
+        assert_eq!(localized_over(&m, 0x0500_0abc), Err(NoString::Unread("plane")));
         m.put(0x6008, &[0xff, 0]);
-        assert_eq!(localized_over(&m, 0x0500_0abc), None);
+        assert_eq!(localized_over(&m, 0x0500_0abc), Err(NoString::Unread("utf8")));
         m.put(0x6008, b"[y\0");
-        assert_eq!(localized_over(&m, 0x0500_0abc).as_deref(), Some("[y"));
+        assert_eq!(localized_over(&m, 0x0500_0abc), Ok("[y".into()));
+    }
+
+    /// A multiplayer HUD's game timer: its string holds the round clock's
+    /// token (`0xe423`, `0x0022da75`), which the menus' bodies write too.
+    #[test]
+    fn the_round_clock_token_is_the_time_left_while_the_round_is_on() {
+        let mut m = tables();
+        m.put_u32(GLYPHS + 2 * GLYPH_STRIDE, 0xe423).put_u32(GLYPHS + 2 * GLYPH_STRIDE + 4, 0x0022_da75);
+        m.put_u32(0x004e_6948, 0x9000).put_u32(0x9008, 2).put_u32(0x004e_9ae8, 0xa000).put_u16(0xa0e0, 125);
+        m.put(0x6008, "T \u{e423}\0".as_bytes());
+        assert_eq!(localized_over(&m, 0x0500_0abc), Ok("T 2:05".into()));
+        m.put_u16(0xa0e0, 9);
+        assert_eq!(localized_over(&m, 0x0500_0abc), Ok("T  :09".into()), "no minutes: a space, as `0x00161be0` writes");
+        // Not in a round it writes nothing, and at the string's end that is not read.
+        m.put_u32(0x9008, 1);
+        assert_eq!(localized_over(&m, 0x0500_0abc), Err(NoString::Unported(Unported { unit: 0xe423, name: "ge_round_time_left" })));
+        m.put(0x6008, "\u{e423} s\0".as_bytes());
+        assert_eq!(localized_over(&m, 0x0500_0abc), Ok(" s".into()));
     }
 
     /// A menu shader bitmap's quad names its definition's bitmap, image and
