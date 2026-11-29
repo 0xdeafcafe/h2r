@@ -44,6 +44,13 @@ pub fn swarm_block(body: &sim_objects::ObjectRecord) -> Option<u32> {
 /// Body `+1f0`: the object's vector `28e600` copies into the block.
 pub const OBJECT_VECTOR_1F0: Off<[f32; 3]> = Off::new(0x1f0);
 
+/// Body `+aa`: a byte the actor's unit is tested by (`1e1a00`, `1e3b60`).
+pub const OBJECT_AA: Off<u8> = Off::new(0xaa);
+/// Unit body `+3d8`: the character the unit was driven as (`1e1a00`).
+pub const UNIT_3D8: Off<u32> = Off::new(0x3d8);
+/// Body `+12c` as a whole word (`1e1a00` sets it to none).
+pub const BODY_12C_WORD: Off<u32> = Off::new(0x12c);
+
 /// A field of the swarm block at `block`, `at` bytes in, as an absolute body offset.
 pub fn block_at<T>(block: u32, at: u32) -> Off<T> {
     Off::new(block.wrapping_add(at))

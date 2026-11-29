@@ -32,6 +32,7 @@ pub fn cases() -> Vec<Case> {
         sim_ai::case!(0x28f3b0, "steer one object", seed: swarm_and_actor, args: Args::none().with_stack(0, 0).with_stack(1, 0), compare: [Actors, Objects, Rng]),
         sim_ai::case!(0x28f600, "control packet of an object", seed: swarm_and_actor, args: Args::none().with_reg(Reg::Eax, 0), compare: [Objects]),
         sim_ai::case!(0x28f700, "a swarm's tick", seed: swarm_and_actor, args: Args::none().with_stack(0, 0), compare: [Actors, Swarms, Objects, Rng]),
+        sim_ai::case!(0x28fd90, "drop a prop reference from a swarm", seed: swarm_and_actor, args: Args::none().with_reg(Reg::Eax, 0).with_reg(Reg::Esi, 0), compare: [Objects]),
         sim_ai::case!(0x28ff90, "idle packet for an object", seed: swarm_and_actor, args: Args::none().with_reg(Reg::Eax, 0), compare: [Objects]),
         sim_ai::case!(0x290040, "idle packets for a swarm", seed: swarm_and_actor, args: Args::none().with_reg(Reg::Eax, 0), compare: [Swarms, Objects]),
     ]

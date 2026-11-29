@@ -3,6 +3,8 @@
 guest_layout::record! {
     /// The command-script globals, `0x24` bytes. Module `command_scripts`.
     pub struct ScriptGlobals: 0x24, storage = bytes {
+        /// A count `1e1a00` takes one off when a picking actor goes.
+        o6 @ 0x6: i16,
         /// The mode `2959c0` steps: 0 waiting, 1 running.
         mode @ 0x0: i16,
         /// Ticks since the mode began, capped at 5000 (`2959c0`).

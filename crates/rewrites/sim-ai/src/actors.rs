@@ -25,6 +25,8 @@ const WORD_470FA0: u32 = u32::MAX;
 pub const PORTS: &[Port] = &[
     (0x1e13f0, "actors::f1e13f0"),
     (0x1e1740, "actors::f1e1740"),
+    (0x1e1a00, "actors::f1e1a00"),
+    (0x1e2150, "actors::f1e2150"),
     (0x1e1f20, "actors::held_weapon_of_actor"),
     (0x1e22d0, "actors::f1e22d0"),
     (0x1e2a90, "actors::f1e2a90"),
@@ -201,7 +203,7 @@ pub fn f1e22d0(cx: &mut AiCx, flag: bool, actor: Handle) {
     x::ai::f2628f0(cx, actor, WORD_470FA0);
     let (state, bit15) = {
         let a = cx.actor(actor);
-        (a.o4ac(), a.o4ba() & 0x8000 != 0)
+        (a.o4ac(), a.o4b8() & 0x8000_0000 != 0)
     };
     if matches!(state, 4..=6) && (!flag || bit15) {
         x::ai::f1f86a0(cx, actor);
@@ -561,10 +563,194 @@ pub fn f1e4b50(cx: &mut AiCx, actor: Handle) -> Option<crate::tags::CharBlock68>
     cx.tags.character_block_68(character, index)
 }
 
-/// `1e1a00` (`actor` and `1` on the stack): the actor's behaviour layers' per-tick hooks.
-pub fn f1e1a00(cx: &mut AiCx, actor: Handle, arg: u32) {
-    let _ = (cx, actor, arg);
-    gap!("actors::f1e1a00: the behaviour layers' tick", 0x1e1a00)
+/// `1e2150` (`eax` a prop reference, `ebx` an actor): the actor lets go of the prop reference
+/// wherever it holds it, in its swarm and in every behaviour layer's hook at slot `+0x28`.
+pub fn f1e2150(cx: &mut AiCx, prop_ref: u32, actor: Handle) {
+    let a = cx.actor_mut(actor);
+    if a.o338() == prop_ref {
+        a.set_o338(NONE);
+    }
+    if a.o32c() == prop_ref {
+        a.set_o32c(NONE);
+    }
+    if a.o344() == prop_ref {
+        a.set_o344(NONE);
+    }
+    if a.o368() == prop_ref {
+        a.set_o368(NONE);
+        a.set_o358(0);
+    }
+    if a.o722() == 1 && a.o724() == prop_ref {
+        a.set_o724(NONE);
+        a.set_o722(0);
+    }
+    if a.o7e0() == prop_ref {
+        a.set_o7e0(NONE);
+    }
+    if a.o3b4() == prop_ref {
+        a.set_o3b4(NONE);
+    }
+    if a.o4ac() == 7 && a.o4b8() == prop_ref {
+        a.set_o4ac(0);
+        a.set_o4e4(NONE);
+    }
+    if a.o688() == 1 && a.o68c() == prop_ref {
+        a.set_o68c(NONE);
+    }
+    if a.o6a0() == 1 && a.o6a4() == prop_ref {
+        a.set_o6a4(NONE);
+    }
+    if a.o6b0() == 1 && a.o6b4() == prop_ref {
+        a.set_o6b4(NONE);
+    }
+    let (o7, other) = (a.o7(), a.other());
+    if o7 != 0 && other != NONE {
+        crate::swarms::f28fd90(cx, other, prop_ref);
+    }
+    let mut layer: i16 = 0;
+    while cx.actor(actor).stack_top() >= layer {
+        let id = cx.actor(actor).layer_behaviour(layer);
+        x::ai::behaviour_hook(cx, 0x28, id, actor, (layer < 4).then_some(layer), prop_ref);
+        layer += 1;
+    }
+}
+
+/// `1e1a00` (stdcall: `actor`, `flag`): deletes the actor. Each behaviour layer is told (slot `+0x1c`) and
+/// the stack emptied; its joint references are released, its unit let go of, its prop references
+/// and their tracks freed, the other actors told it has gone, and the datum freed.
+pub fn f1e1a00(cx: &mut AiCx, actor: Handle, flag: u32) {
+    let flag = flag as u8 != 0;
+    let mut layer: i16 = 0;
+    while cx.actor(actor).stack_top() >= layer {
+        let id = cx.actor(actor).layer_behaviour(layer);
+        x::ai::behaviour_hook(cx, 0x1c, id, actor, (layer < 4).then_some(layer), 0);
+        layer += 1;
+    }
+    cx.actor_mut(actor).set_stack_top(-1);
+    x::ai::f258600(cx, actor);
+
+    // The four joint references: the joint's entry is cleared and the reference dropped.
+    for k in 0..4usize {
+        let at = 12 * k;
+        let refs = cx.actor(actor).joint_refs();
+        let word = |o: usize| i16::from_le_bytes([refs[o], refs[o + 1]]);
+        if word(at) == -1 {
+            continue;
+        }
+        let slot = word(at + 2) as isize as usize;
+        let joint = u32::from_le_bytes([refs[at + 4], refs[at + 5], refs[at + 6], refs[at + 7]]);
+        let Some(h) = cx.ai.joints.handle_at(joint as u16) else {
+            panic!("sim-ai: joint slot {:#x} is free", joint & 0xffff);
+        };
+        let j = cx.ai.joints.get_mut(h).expect("live");
+        j.bytes[slot * 12 + 4..slot * 12 + 8].copy_from_slice(&NONE.to_le_bytes());
+        j.bytes[slot * 12 + 8..slot * 12 + 10].copy_from_slice(&1u16.to_le_bytes());
+        let mut refs = cx.actor(actor).joint_refs();
+        refs[at..at + 2].copy_from_slice(&(-1i16).to_le_bytes());
+        cx.actor_mut(actor).set_joint_refs(refs);
+    }
+    if cx.actor(actor).oa() != 0 {
+        x::ai::f203fb0(cx, actor);
+    } else {
+        x::ai::f203ed0(cx, actor, u32::from(flag));
+    }
+    let clump = cx.actor(actor).clump();
+    if clump != NONE {
+        x::ai::f2694d0(cx, clump, actor);
+    }
+
+    // The prop references: let go of each, free its track and itself.
+    let mut pr = cx.actor(actor).prop_refs();
+    while pr != NONE {
+        let slot = pr as u16;
+        let next = {
+            let Some(h) = cx.ai.prop_refs.handle_at(slot) else {
+                panic!("sim-ai: prop reference slot {slot:#x} is free");
+            };
+            cx.ai.prop_refs.get(h).expect("live").next()
+        };
+        f1e2150(cx, pr, actor);
+        let h = cx.ai.prop_refs.handle_at(slot).expect("the reference is still live");
+        let track = cx.ai.prop_refs.get(h).expect("live").track();
+        if track != NONE {
+            let th = cx.ai.tracks.handle_at(track as u16).expect("the track is live");
+            let _ = cx.ai.tracks.free(th);
+        }
+        let _ = cx.ai.prop_refs.free(h);
+        pr = next;
+    }
+    cx.actor_mut(actor).set_prop_refs(NONE);
+    for i in 0..cx.ai.props.high_water() {
+        if let Some(h) = cx.ai.props.handle_at(i as u16) {
+            let p = cx.ai.props.get_mut(h).expect("live");
+            if p.actor() == actor.raw() {
+                p.set_actor(NONE);
+            }
+        }
+    }
+    let mut it = ActorIter::new(true);
+    while let Some(other) = f1e46c0(cx, &mut it) {
+        if other.index() != actor.index() {
+            f1e1740(cx, other, actor.raw());
+        }
+    }
+    x::ai::f2628f0(cx, actor, WORD_470FA0);
+    if cx.actor(actor).o3f4() != NONE {
+        x::ai::f26dc20(cx, actor);
+    }
+    if cx.actor(actor).o7() != 0 {
+        if cx.actor(actor).other() != NONE {
+            crate::swarms::f28e160(cx, actor);
+        }
+    } else {
+        let (unit, character) = {
+            let a = cx.actor(actor);
+            (a.unit(), a.character())
+        };
+        if unit != NONE && cx.obj(unit).field(foreign::OBJECT_AA) == 0 {
+            cx.obj_mut(unit).set_field(foreign::UNIT_3D8, character);
+        }
+        let unit = cx.actor(actor).unit();
+        if unit != NONE {
+            cx.obj_mut(unit).set_field(foreign::BODY_12C_WORD, NONE);
+            cx.actor_mut(actor).set_unit(NONE);
+            x::unit::fcbf60(cx, Handle::from_raw(unit), 0);
+        }
+    }
+    let character = cx.actor(actor).character();
+    if character != NONE {
+        if let Some(flags) = cx.tags.character_block_34_flags(character) {
+            if flags >> 3 & 1 != 0 {
+                let now = cx.tick.tick;
+                let g = &mut cx.ai.script_globals;
+                g.set_o6(g.o6().wrapping_sub(1));
+                if flag {
+                    g.set_waited(g.waited().wrapping_add(1));
+                    g.set_picked_at(now);
+                }
+                let mut picked = g.picked();
+                let mut countdown = g.countdown();
+                for i in 0..3 {
+                    if picked[i] == actor.raw() {
+                        picked[i] = NONE;
+                        countdown[i] = 0;
+                    }
+                }
+                g.set_picked(picked);
+                g.set_countdown(countdown);
+            }
+        }
+    }
+    if cx.actor(actor).active() != 0 {
+        let now = cx.tick.tick;
+        let a = cx.actor_mut(actor);
+        a.set_active(0);
+        a.set_inactive_since(now);
+        let n = cx.ai.globals.active_actors();
+        cx.ai.globals.set_active_actors(n.wrapping_sub(1));
+    }
+    let h = cx.ai.actors.handle_at(actor.index()).expect("the actor is still live");
+    let _ = cx.ai.actors.free(h);
 }
 
 /// `1e1500` (`actor` on the stack): the actor's behaviours are reset; true when the actor stays.
@@ -602,13 +788,13 @@ pub fn f1e35f0(cx: &mut AiCx, actor: Handle) -> bool {
     if o3e != cx.ai.word_4686c4 && !f1e1500(cx, actor) {
         let squad = cx.actor(actor).squad();
         cx.actor_mut(actor).set_squad_kept(squad);
-        x::ai::f203ed0(cx, 0);
+        x::ai::f203ed0(cx, actor, 0);
         x::ai::f203f60(cx, actor);
-        let (active, now) = (cx.actor(actor).active(), cx.tick.tick as u32);
+        let (active, now) = (cx.actor(actor).active(), cx.tick.tick);
         if active != 0 {
             let a = cx.actor_mut(actor);
             a.set_active(0);
-            a.set_inactive_since(now.wrapping_add(8));
+            a.set_inactive_since(now);
             let n = cx.ai.globals.active_actors();
             cx.ai.globals.set_active_actors(n.wrapping_sub(1));
         }

@@ -35,6 +35,8 @@ pub fn cases() -> Vec<Case> {
         sim_ai::case!(0x1e46c0, "next active actor", seed: active_actor, args: Args::none(), compare: [Ret, Actors]),
         sim_ai::case!(0x1e13f0, "actor without a unit or swarm", seed: active_actor, args: actor_in_eax(), compare: [Ret]),
         sim_ai::case!(0x1e1740, "clear +0x3cc, then the layers", seed: active_actor, args: Args::none().with_reg(Reg::Ebx, 0).with_stack(0, 0), compare: [Actors]),
+        sim_ai::case!(0x1e1a00, "delete an actor", seed: active_actor, args: Args::none().with_stack(0, 0).with_stack(1, 1), compare: [Actors, Globals, Props, PropRefs, Tracks, Clumps, Joints, ScriptGlobals]),
+        sim_ai::case!(0x1e2150, "drop a prop reference", seed: active_actor, args: Args::none().with_reg(Reg::Eax, 0).with_reg(Reg::Ebx, 0), compare: [Actors, Swarms, Objects]),
         sim_ai::case!(0x1e1f20, "held weapon, no unit", seed: active_actor, args: actor_in_eax(), compare: [Ret]),
         sim_ai::case!(0x1e22d0, "reset an actor's tables", seed: active_actor, args: Args::none().with_reg(Reg::Ebx, 0).with_stack(0, 0), compare: [Actors]),
         sim_ai::case!(0x1e2a90, "weapon upkeep, no unit", seed: active_actor, args: Args::none().with_stack(0, 0), compare: [Actors, Clumps, Rng, Objects]),

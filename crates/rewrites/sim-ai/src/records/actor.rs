@@ -24,6 +24,10 @@ guest_layout::record! {
         o7 @ 0x7: u8,
         /// Set by the teardown, cleared by the unit control (`1e4390`).
         o8 @ 0x8: u8,
+        /// A flag `1e1a00` picks its release by.
+        oa @ 0xa: u8,
+        /// The first of the actor's prop references, none when it has none (`1e1a00`).
+        prop_refs @ 0x58: u32,
         /// The actor is active; `1e46c0` passes over a clear actor.
         active @ 0x9: u8,
         /// The game tick the actor went inactive (`1e35f0`).
@@ -79,8 +83,19 @@ guest_layout::record! {
         o300 @ 0x300: u32,
         o304 @ 0x304: u16,
         o306 @ 0x306: i16,
+        /// The first of the actor's joint references: four of twelve bytes, a flag word, a slot
+        /// word and a joint handle (`1e1a00`).
+        joint_refs @ 0x194: [u8; 0x30],
+        o32c @ 0x32c: u32,
         o338 @ 0x338: u32,
+        o344 @ 0x344: u32,
+        o358 @ 0x358: u16,
+        o368 @ 0x368: u32,
+        o3b4 @ 0x3b4: u32,
         o3cc @ 0x3cc: u32,
+        o3f4 @ 0x3f4: u32,
+        o3f8 @ 0x3f8: u32,
+        o3fc @ 0x3fc: u16,
         // ---- look ----
         o402 @ 0x402: [u8; 24],
         o41c @ 0x41c: [u8; 0x34],
@@ -88,11 +103,21 @@ guest_layout::record! {
         o454 @ 0x454: u16,
         o456 @ 0x456: [u8; 0x56],
         o4ac @ 0x4ac: u16,
-        o4ba @ 0x4ba: u16,
+        /// A handle at `+0x4b8`; its high half is the word `1e22d0` tests bit 15 of.
+        o4b8 @ 0x4b8: u32,
+        o4e4 @ 0x4e4: u32,
         o506 @ 0x506: u8,
+        o688 @ 0x688: u16,
+        o68c @ 0x68c: u32,
+        o6a0 @ 0x6a0: u16,
+        o6a4 @ 0x6a4: u32,
+        o6b0 @ 0x6b0: u16,
+        o6b4 @ 0x6b4: u32,
         // ---- movement and firing ----
         o722 @ 0x722: i16,
+        o724 @ 0x724: u32,
         o764 @ 0x764: f32,
+        o7e0 @ 0x7e0: u32,
         // ---- control ----
         /// The animation mode the unit control hands the unit (`1e4390`).
         animation_mode @ 0x7fc: u32,

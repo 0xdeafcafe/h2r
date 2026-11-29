@@ -25,6 +25,7 @@ pub const PORTS: &[Port] = &[
     (0x28e600, "swarms::f28e600"),
     (0x28f3b0, "swarms::f28f3b0"),
     (0x28f600, "swarms::f28f600"),
+    (0x28fd90, "swarms::f28fd90"),
     (0x28f700, "swarms::f28f700"),
 ];
 
@@ -216,6 +217,25 @@ pub fn f290040(cx: &mut AiCx, sw: Handle) {
         let next = next_object(cx, object);
         f28ff90(cx, object);
         object = next;
+    }
+}
+
+/// `28fd90` (`eax` a swarm, `esi` a prop reference): drops the prop reference wherever the swarm's
+/// objects hold it, in their blocks' `+0x10` and `+0x50`.
+pub fn f28fd90(cx: &mut AiCx, sw: u32, prop_ref: u32) {
+    let mut object = swarm(cx, sw).object();
+    while object != NONE {
+        let body = cx.obj_mut(object);
+        let Some(block) = foreign::swarm_block(body) else {
+            return;
+        };
+        for at in [0x10, 0x50] {
+            let word = foreign::block_word(block, at);
+            if body.field(word) == prop_ref {
+                body.set_field(word, NONE);
+            }
+        }
+        object = body.field(foreign::block_word(block, 0xc));
     }
 }
 

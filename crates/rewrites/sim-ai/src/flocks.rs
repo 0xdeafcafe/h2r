@@ -11,6 +11,7 @@ const NONE: u32 = u32::MAX;
 
 /// Guest address to Rust path, one row per ported function of this module.
 pub const PORTS: &[Port] = &[
+    (0x293830, "flocks::f293830"),
     (0x295600, "flocks::f295600"),
     (0x295bd0, "flocks::f295bd0"),
     (0x2959c0, "flocks::f2959c0"),
@@ -61,6 +62,28 @@ impl Wander {
         }
         b
     }
+}
+
+/// `293830`: the sixth system: each flock of the array is stepped (`293b30`) in slot order,
+/// for as long as the AI update stays enabled.
+pub fn f293830(cx: &mut AiCx) {
+    let mut at: i32 = -1;
+    while cx.ai.globals.enabled() != 0 {
+        let from = at + 1;
+        let high = cx.ai.flocks.high_water() as i32;
+        let Some(i) = (from.max(0)..high).find(|&i| cx.ai.flocks.handle_at(i as u16).is_some()) else {
+            return;
+        };
+        let h = cx.ai.flocks.handle_at(i as u16).expect("a slot just found is live");
+        at = i;
+        f293b30(cx, h);
+    }
+}
+
+/// `293b30` (`ebx` a flock handle, `ecx` its record): one flock's step.
+pub fn f293b30(cx: &mut AiCx, flock: Handle) {
+    let _ = (cx, flock);
+    crate::gap!("flocks::f293b30: one flock's step", 0x293b30u32)
 }
 
 /// `292130`: the flock direction tables at `0x5046a0..0x504860`, computed once from the static
