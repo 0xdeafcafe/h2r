@@ -146,9 +146,7 @@ pub const GUEST_CALLS: &[u32] = &[
     barrel_kernel::call::LOCATION_INIT,
     barrel_kernel::call::DAMAGE_PREPARE,
     barrel_kernel::call::SHOT_NOTICE,
-<<<<<<< HEAD
     barrel_kernel::call::SEAT_SHOT_AIM,
-=======
     owner_kernel::OWNER_LOOKUP,
     owner_kernel::NOTIFY_SEAT_OF,
     owner_kernel::NOTIFY_FEEDBACK,
@@ -168,7 +166,6 @@ pub const GUEST_CALLS: &[u32] = &[
     start::START_SLOT,
     magazine::MARK,
     magazine::FINISH,
->>>>>>> worktree-agent-af00e871c305eddbb
 ];
 
 /// How far below the entry's `ESP` the small kernels keep their frame.
