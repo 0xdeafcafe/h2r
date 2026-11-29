@@ -173,6 +173,32 @@ impl Bodies for WorldBodies<'_> {
     }
 }
 
+/// The play the layer would carry.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+    /// Campaign co-op over Live (docs/live/netcode-options.md, "Online co-op").
+    Coop,
+    /// Every distributed multiplayer game type.
+    Multiplayer,
+}
+
+/// The switch from the lifted distributed server to the layer. A mode the
+/// layer cannot carry yet panics with what it lacks; nothing falls back to
+/// the lifted group.
+pub fn require_built(mode: Mode) {
+    match mode {
+        Mode::Coop => panic!(
+            "sim-net: co-op on the layer needs script, cutscene, checkpoint and device replication, host migration of AI and script state, \
+             late join, the unit, item and weapon own fields, control forwarding and the session messages (docs/live/netcode-options.md)"
+        ),
+        Mode::Multiplayer => panic!(
+            "sim-net: multiplayer on the layer needs control forwarding (0x69a00), the receive side (0x8a460, the apply routines), \
+             the budget's driver (0x78ac0), the session messages (0xac800 to 0xb2cc0) and the unit, item and weapon own fields \
+             (docs/live/netcode-options.md)"
+        ),
+    }
+}
+
 /// The layer and what maps it to the stores.
 pub struct NetWorld {
     layer: Replicator,

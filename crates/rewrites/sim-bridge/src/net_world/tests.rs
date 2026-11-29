@@ -103,6 +103,18 @@ fn a_remote_machine_that_left_is_dropped() {
 }
 
 #[test]
+#[should_panic(expected = "co-op on the layer needs")]
+fn co_op_on_the_layer_is_a_named_gap() {
+    require_built(Mode::Coop);
+}
+
+#[test]
+#[should_panic(expected = "multiplayer on the layer needs")]
+fn multiplayer_on_the_layer_is_a_named_gap() {
+    require_built(Mode::Multiplayer);
+}
+
+#[test]
 #[should_panic(expected = "the unit's own fields")]
 fn a_units_own_fields_are_a_named_gap() {
     let mut objects = ObjectTable::default();

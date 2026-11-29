@@ -288,7 +288,7 @@ call, so no other sim group finishes before it.
 | State owned | none in the World: `TickInput` is one tick's input; a session is Live's. Distributed multiplayer replication moves to `sim-net`, which reads the stores and owns its views |
 | Folds | nothing folds function for function. Campaign co-op replaces the synchronous transport with lockstep (`crates/extensions/lockstep`); actor-net adds a stream beside retail's (`crates/live/actor-net`); sessions, parties and matchmaking are `crates/live`; the variant codec is `crates/formats/variants` |
 | Seams closed | the envelope's three callees; the four `SIM_UPDATE_APPLY` hooks; the entries the object and player code call to mark entities dirty |
-| Ported | as pure kernels in `sim-net`, proved in `sim_bridge::net_diff`: the network defaults `0x678d0` (and `0x66db0`, `0x67090`, `0x67200`), relevance `0xaa4d0`, priority `0xabac0`, packet rate `0x78090` and `0x78150`. No entry is replaced yet |
+| Ported | as pure kernels in `sim-net`, proved in `sim_bridge::net_diff`: the network defaults `0x678d0` (and `0x66db0`, `0x67090`, `0x67200`), relevance `0xaa4d0`, priority `0xabac0`, packet rate `0x78090` and `0x78150`, the entities fill `0x98150`; and as the layer over the stores (`sim-net::replicate`, `sim_bridge::net_world`). No entry is replaced yet |
 | Not ported | the rest, with XOnline and XNet under it (255 KB more). The lifted distributed server serves multiplayer over the tunnel; the gaps are named in [netcode-options.md](../live/netcode-options.md#not-built-by-name) |
 
 The menus hold it: 221 network entries are called from UI code, the lobby
