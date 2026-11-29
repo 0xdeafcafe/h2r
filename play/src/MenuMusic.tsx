@@ -13,7 +13,7 @@ export function MenuMusic(props: { started: boolean; control?: (api: { toggle():
   try { enabled = localStorage.getItem("h2r-menu-music") !== "off"; } catch { /* Storage unavailable. */ }
 
   function play() {
-    if (!requested || !enabled || document.hidden) return;
+    if (!requested || !enabled) return;
     if (audio.error) audio.load();
     setFailed(false);
     void audio.play().catch((error: DOMException) => {
@@ -32,9 +32,9 @@ export function MenuMusic(props: { started: boolean; control?: (api: { toggle():
   }
   createEffect(() => { if (props.started) { requested = true; play(); } });
   props.control?.({ toggle });
-  const visibility = () => { if (document.hidden) audio.pause(); else play(); };
-  document.addEventListener("visibilitychange", visibility);
-  onCleanup(() => { document.removeEventListener("visibilitychange", visibility); audio.pause(); });
+  // The score plays on in a background tab, as a music player does: pausing
+  // it whenever the page lost sight cut it off mid-phrase.
+  onCleanup(() => audio.pause());
 
   return <>
     <audio ref={el => { audio = el; el.volume = 10 ** (-6 / 20); }} src={scoreUrl} preload="none"
