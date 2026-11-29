@@ -1,0 +1,519 @@
+//! The ported builtin bodies over an in-memory host: each is called by its
+//! evaluator address, as the engine adapter calls it. The retail
+//! behaviour they assert is the disassembly's; the differential
+//! (`sim_bridge::sim_native::hs_differential::builtins`) checks the same
+//! bodies against the lifted evaluators.
+use super::*;
+use hs::vm::Cell;
+use std::collections::BTreeMap;
+
+/// A host holding every field the bodies touch.
+#[derive(Default)]
+struct Mock {
+    mode: u32,
+    difficulty: u16,
+    coop: u8,
+    playtest: u8,
+    bsp: u16,
+    time: i32,
+    gate: bool,
+    log: Vec<String>,
+    flashlights: u8,
+    flashlight_stamp: Option<i32>,
+    save_level: i32,
+    saving: u8,
+    reverted: i32,
+    objectives: [u32; 5],
+    lists: BTreeMap<u32, Vec<u32>>,
+    counts: BTreeMap<u32, u16>,
+    health: BTreeMap<u32, object::Vitality>,
+    shield_max: f32,
+    seat: u16,
+    action: [u32; 4],
+    clock: i32,
+    tick_seconds: f32,
+    camera_settings: bool,
+}
+
+impl Mock {
+    fn note(&mut self, what: impl Into<String>) {
+        self.log.push(what.into());
+    }
+}
+
+impl game::GameHost for Mock {
+    fn game_mode(&mut self) -> HostResult<u32> {
+        Ok(self.mode)
+    }
+    fn difficulty(&mut self) -> HostResult<u16> {
+        Ok(self.difficulty)
+    }
+    fn cooperative(&mut self) -> HostResult<u8> {
+        Ok(self.coop)
+    }
+    fn playtest(&mut self) -> HostResult<u8> {
+        Ok(self.playtest)
+    }
+    fn bsp_index(&mut self) -> HostResult<u16> {
+        Ok(self.bsp)
+    }
+    fn game_time(&mut self) -> HostResult<i32> {
+        Ok(self.time)
+    }
+    fn time_gate(&mut self) -> HostResult<bool> {
+        Ok(self.gate)
+    }
+    fn request_revert(&mut self) -> HostResult<()> {
+        self.note("revert");
+        Ok(())
+    }
+    fn flashlights_allowed(&mut self) -> HostResult<u8> {
+        Ok(self.flashlights)
+    }
+    fn set_flashlights_allowed(&mut self, allowed: u8) -> HostResult<()> {
+        self.flashlights = allowed;
+        Ok(())
+    }
+    fn set_flashlight_stamp(&mut self, tick: i32) -> HostResult<()> {
+        self.flashlight_stamp = Some(tick);
+        Ok(())
+    }
+    fn save_level(&mut self) -> HostResult<i32> {
+        Ok(self.save_level)
+    }
+    fn start_save(&mut self, level: i32, tick: i32) -> HostResult<()> {
+        self.save_level = level;
+        self.note(format!("save {level} at {tick}"));
+        Ok(())
+    }
+    fn cancel_save(&mut self) -> HostResult<()> {
+        self.save_level = 0;
+        Ok(())
+    }
+    fn saving_byte(&mut self) -> HostResult<u8> {
+        Ok(self.saving)
+    }
+    fn reverted_tick(&mut self) -> HostResult<i32> {
+        Ok(self.reverted)
+    }
+    fn clear_objectives(&mut self) -> HostResult<()> {
+        self.objectives = [0; 5];
+        Ok(())
+    }
+    fn finish_objectives(&mut self, count: usize) -> HostResult<()> {
+        self.objectives[..count].fill(2);
+        Ok(())
+    }
+}
+
+impl object::ObjectHost for Mock {
+    fn list_objects(&mut self, list: u32) -> HostResult<Vec<u32>> {
+        Ok(self.lists.get(&list).cloned().unwrap_or_default())
+    }
+    fn list_count(&mut self, list: u32) -> HostResult<u16> {
+        Ok(self.counts.get(&list).copied().unwrap_or(0))
+    }
+    fn object_health(&mut self, object: u32) -> HostResult<object::Vitality> {
+        Ok(self.health.get(&object).copied().unwrap_or(object::Vitality::NoObject))
+    }
+    fn object_shield(&mut self, object: u32) -> HostResult<object::Vitality> {
+        self.object_health(object)
+    }
+    fn device_position(&mut self, device: u32) -> HostResult<u32> {
+        Ok(device ^ 0x3f80_0000)
+    }
+    fn device_group_value(&mut self, group: u32) -> HostResult<u32> {
+        Ok(group ^ 0x4000_0000)
+    }
+    fn object_parent(&mut self, object: u32) -> HostResult<u32> {
+        Ok(object + 1)
+    }
+    fn set_phantom_power(&mut self, object: u32, on: bool) -> HostResult<()> {
+        self.note(format!("phantom {object:#x} {on}"));
+        Ok(())
+    }
+    fn set_cannot_die(&mut self, object: u32, on: bool) -> HostResult<()> {
+        self.note(format!("cannot_die {object:#x} {on}"));
+        Ok(())
+    }
+    fn set_deleted_when_deactivated(&mut self, object: u32) -> HostResult<()> {
+        self.note(format!("deleted {object:#x}"));
+        Ok(())
+    }
+    fn shield_maximum(&mut self, _: u32) -> HostResult<u32> {
+        Ok(self.shield_max.to_bits())
+    }
+    fn set_shield(&mut self, object: u32, bits: u32) -> HostResult<()> {
+        self.note(format!("shield {object:#x} {}", f32::from_bits(bits)));
+        Ok(())
+    }
+    fn set_shield_stun(&mut self, object: u32, ticks: u16) -> HostResult<()> {
+        self.note(format!("stun {object:#x} {ticks:#x}"));
+        Ok(())
+    }
+}
+
+fn slot(word: unit::ActionWord) -> usize {
+    word as usize
+}
+
+impl unit::UnitHost for Mock {
+    fn unit_seat(&mut self, _: u32) -> HostResult<u16> {
+        Ok(self.seat)
+    }
+    fn action_word(&mut self, word: unit::ActionWord) -> HostResult<u32> {
+        Ok(self.action[slot(word)])
+    }
+    fn set_action_word(&mut self, word: unit::ActionWord, value: u32) -> HostResult<()> {
+        self.action[slot(word)] = value;
+        Ok(())
+    }
+    fn set_input_disabled(&mut self, disabled: u8) -> HostResult<()> {
+        self.note(format!("input_disabled {disabled}"));
+        Ok(())
+    }
+    fn set_movement_disabled(&mut self, disabled: u8) -> HostResult<()> {
+        self.note(format!("movement_disabled {disabled}"));
+        Ok(())
+    }
+    fn set_training_text_shown(&mut self, shown: u8) -> HostResult<()> {
+        self.note(format!("training_text {shown}"));
+        Ok(())
+    }
+    fn set_training_enabled(&mut self, enabled: u8) -> HostResult<()> {
+        self.note(format!("training {enabled}"));
+        Ok(())
+    }
+}
+
+impl ai::AiHost for Mock {
+    fn set_dialogue_enabled(&mut self, enabled: u8) -> HostResult<()> {
+        self.note(format!("dialogue {enabled}"));
+        Ok(())
+    }
+}
+
+impl camera::CameraHost for Mock {
+    fn camera_clock(&mut self) -> HostResult<i32> {
+        Ok(self.clock)
+    }
+    fn tick_seconds(&mut self) -> HostResult<u32> {
+        Ok(self.tick_seconds.to_bits())
+    }
+    fn set_pvs_object(&mut self, object: u32) -> HostResult<()> {
+        self.note(format!("pvs {object:#x}"));
+        Ok(())
+    }
+    fn clear_pvs(&mut self) -> HostResult<()> {
+        self.note("pvs clear");
+        Ok(())
+    }
+    fn texture_camera_off(&mut self) -> HostResult<()> {
+        self.note("texture camera off");
+        Ok(())
+    }
+    fn has_camera_settings(&mut self) -> HostResult<bool> {
+        Ok(self.camera_settings)
+    }
+    fn set_far_clip(&mut self, bits: u32) -> HostResult<()> {
+        self.note(format!("far clip {}", f32::from_bits(bits)));
+        Ok(())
+    }
+    fn set_bloom_override(&mut self, enabled: u8) -> HostResult<()> {
+        self.note(format!("bloom {enabled}"));
+        Ok(())
+    }
+}
+
+impl cinematic::CinematicHost for Mock {
+    fn set_skip(&mut self, skipping: bool) -> HostResult<()> {
+        self.note(format!("skip {skipping}"));
+        Ok(())
+    }
+    fn set_letterbox_immediate(&mut self, shown: u8, amount: u32) -> HostResult<()> {
+        self.note(format!("letterbox {shown} {}", f32::from_bits(amount)));
+        Ok(())
+    }
+    fn start_outro(&mut self) -> HostResult<()> {
+        self.note("outro");
+        Ok(())
+    }
+}
+
+impl sound::SoundHost for Mock {
+    fn suppress_ambience_update_on_revert(&mut self) -> HostResult<()> {
+        self.note("suppress ambience");
+        Ok(())
+    }
+}
+
+fn call(m: &mut Mock, evaluate: u32, args: &[u32]) -> u32 {
+    let spec = lookup(evaluate).unwrap_or_else(|| panic!("no body at {evaluate:#x}"));
+    let args: Vec<Cell> = args.iter().map(|&a| Cell(a)).collect();
+    (spec.body)(m, &args).unwrap().0
+}
+
+#[test]
+fn every_evaluator_has_one_body() {
+    let mut seen = std::collections::BTreeSet::new();
+    for s in specs() {
+        assert!(seen.insert(s.evaluate), "{} repeats {:#x}", s.name, s.evaluate);
+        assert!(s.evaluate >= 0x002a_0000 && s.evaluate < 0x002b_0000, "{} is outside the builtin range", s.name);
+    }
+    assert!(seen.len() >= 50);
+}
+
+#[test]
+fn difficulty_reads_follow_the_mode() {
+    let mut m = Mock { mode: 1, difficulty: 3, ..Mock::default() };
+    assert_eq!(call(&mut m, 0x002a_8d30, &[]), 3);
+    assert_eq!(call(&mut m, 0x002a_8d70, &[]), 3);
+    m.difficulty = 0;
+    assert_eq!(call(&mut m, 0x002a_8d30, &[]), 1, "below 2 reads as 1");
+    assert_eq!(call(&mut m, 0x002a_8d70, &[]), 0, "the real read is raw");
+    m.difficulty = 0xfffe;
+    assert_eq!(call(&mut m, 0x002a_8d30, &[]), 1, "the comparison is signed");
+    assert_eq!(call(&mut m, 0x002a_8d70, &[]), 0xfffe);
+    m.mode = 2;
+    m.difficulty = 3;
+    assert_eq!(call(&mut m, 0x002a_8d30, &[]), 1);
+    assert_eq!(call(&mut m, 0x002a_8d70, &[]), 1);
+}
+
+#[test]
+fn cooperative_needs_the_campaign_and_the_byte() {
+    for (mode, coop, want) in [(1, 1, 1), (1, 0, 0), (2, 1, 0), (1, 7, 1)] {
+        let mut m = Mock { mode, coop, ..Mock::default() };
+        assert_eq!(call(&mut m, 0x002a_9a30, &[]), want, "mode {mode} byte {coop}");
+    }
+    let mut m = Mock { playtest: 9, bsp: 0xffff, ..Mock::default() };
+    assert_eq!(call(&mut m, 0x002a_9a70, &[]), 9, "the playtest byte is as stored");
+    assert_eq!(call(&mut m, 0x002a_95c0, &[]), 0xffff);
+}
+
+#[test]
+fn saves_only_raise_the_level() {
+    let mut m = Mock { time: 40, ..Mock::default() };
+    call(&mut m, 0x002a_9c30, &[]);
+    assert_eq!(m.log, ["save 1 at 40"]);
+    call(&mut m, 0x002a_9c30, &[]);
+    assert_eq!(m.log.len(), 1, "the same level is not taken again");
+    m.time = 41;
+    call(&mut m, 0x002a_9cd0, &[]);
+    call(&mut m, 0x002a_9c90, &[]);
+    assert_eq!(m.log, ["save 1 at 40", "save 3 at 41"], "a lower level leaves the higher");
+    call(&mut m, 0x002a_c3a0, &[]);
+    assert_eq!(m.save_level, 4);
+    assert_eq!(call(&mut m, 0x002a_9d10, &[]), 1);
+    call(&mut m, 0x002a_9c70, &[]);
+    assert_eq!(call(&mut m, 0x002a_9d10, &[]), 0);
+    m.saving = 2;
+    assert_eq!(call(&mut m, 0x002a_9d10, &[]), 1, "the in-flight byte alone counts");
+}
+
+#[test]
+fn reverted_is_this_tick() {
+    let mut m = Mock { time: 10, reverted: 10, ..Mock::default() };
+    assert_eq!(call(&mut m, 0x002a_9d40, &[]), 1);
+    m.reverted = 9;
+    assert_eq!(call(&mut m, 0x002a_9d40, &[]), 0);
+    call(&mut m, 0x002a_9a10, &[]);
+    assert_eq!(m.log, ["revert"]);
+}
+
+#[test]
+fn flashlight_flag_stamps_only_on_change() {
+    let mut m = Mock { time: 77, gate: true, flashlights: 1, ..Mock::default() };
+    call(&mut m, 0x002a_9aa0, &[1]);
+    assert_eq!(m.flashlight_stamp, None, "an unchanged byte touches nothing");
+    call(&mut m, 0x002a_9aa0, &[0]);
+    assert_eq!((m.flashlights, m.flashlight_stamp), (0, Some(77)));
+    m.gate = false;
+    call(&mut m, 0x002a_9aa0, &[1]);
+    assert_eq!((m.flashlights, m.flashlight_stamp), (1, Some(0)), "no gate stamps 0");
+    // The compare is on the byte, not on its truth: 2 differs from 1.
+    call(&mut m, 0x002a_9aa0, &[2]);
+    assert_eq!(m.flashlights, 2);
+}
+
+#[test]
+fn objectives_finish_up_to_is_bounded() {
+    let mut m = Mock::default();
+    call(&mut m, 0x002a_b810, &[1]);
+    assert_eq!(m.objectives, [2, 2, 0, 0, 0]);
+    call(&mut m, 0x002a_b810, &[(-1i32) as u32]);
+    call(&mut m, 0x002a_b810, &[5]);
+    assert_eq!(m.objectives, [2, 2, 0, 0, 0], "out of range changes nothing");
+    call(&mut m, 0x002a_b810, &[4]);
+    assert_eq!(m.objectives, [2; 5]);
+    call(&mut m, 0x002a_b7a0, &[]);
+    assert_eq!(m.objectives, [0; 5]);
+}
+
+#[test]
+fn lists_answer_by_position() {
+    let mut m = Mock::default();
+    m.lists.insert(3, vec![10, 11, 12]);
+    m.counts.insert(3, 3);
+    for (index, want) in [(0i16, 10), (1, 11), (2, 12), (3, NONE), (-5, 10), (9, NONE)] {
+        assert_eq!(call(&mut m, 0x002a_1010, &[3, index as u16 as u32]), want, "index {index}");
+    }
+    assert_eq!(call(&mut m, 0x002a_1010, &[NONE, 0]), NONE);
+    assert_eq!(call(&mut m, 0x002a_1060, &[3]), 3);
+    assert_eq!(call(&mut m, 0x002a_1060, &[NONE]), 0);
+}
+
+#[test]
+fn vitality_answers_the_three_cases() {
+    let mut m = Mock::default();
+    m.health.insert(1, object::Vitality::Value(0x3f00_0000));
+    m.health.insert(2, object::Vitality::Depleted);
+    for evaluate in [0x002a_1a20, 0x002a_1a90] {
+        assert_eq!(call(&mut m, evaluate, &[1]), 0x3f00_0000);
+        assert_eq!(call(&mut m, evaluate, &[2]), 0);
+        assert_eq!(call(&mut m, evaluate, &[3]), (-1.0f32).to_bits());
+        assert_eq!(call(&mut m, evaluate, &[NONE]), (-1.0f32).to_bits());
+    }
+}
+
+#[test]
+fn device_and_parent_reads_treat_none_as_the_original_does() {
+    let mut m = Mock::default();
+    assert_eq!(call(&mut m, 0x002a_4850, &[NONE]), 0);
+    assert_eq!(call(&mut m, 0x002a_4850, &[5]), 5 ^ 0x3f80_0000);
+    assert_eq!(call(&mut m, 0x002a_1bd0, &[NONE]), NONE);
+    assert_eq!(call(&mut m, 0x002a_1bd0, &[5]), 6);
+    // The group read has no none test: the index alone.
+    assert_eq!(call(&mut m, 0x002a_4910, &[NONE]), NONE ^ 0x4000_0000);
+}
+
+#[test]
+fn object_stores_skip_none() {
+    let mut m = Mock { shield_max: 4.0, ..Mock::default() };
+    call(&mut m, 0x002a_1850, &[NONE, 1]);
+    call(&mut m, 0x002a_1f90, &[NONE, 1]);
+    call(&mut m, 0x002a_1e20, &[NONE]);
+    call(&mut m, 0x002a_2580, &[NONE, 0x3f00_0000]);
+    call(&mut m, 0x002a_2660, &[NONE]);
+    assert!(m.log.is_empty());
+    call(&mut m, 0x002a_1850, &[7, 0x0100]);
+    call(&mut m, 0x002a_1f90, &[7, 1]);
+    call(&mut m, 0x002a_1e20, &[7]);
+    call(&mut m, 0x002a_2660, &[7]);
+    assert_eq!(m.log, ["phantom 0x7 false", "cannot_die 0x7 true", "deleted 0x7", "stun 0x7 0x7fff"]);
+}
+
+#[test]
+fn set_shield_clamps_the_fraction() {
+    let mut m = Mock { shield_max: 4.0, ..Mock::default() };
+    for (fraction, want) in [(0.5f32, "2"), (-3.0, "0"), (9.0, "4"), (1.0, "4")] {
+        m.log.clear();
+        call(&mut m, 0x002a_2580, &[1, fraction.to_bits()]);
+        assert_eq!(m.log, [format!("shield 0x1 {want}")], "fraction {fraction}");
+    }
+    m.log.clear();
+    call(&mut m, 0x002a_2580, &[1, f32::NAN.to_bits()]);
+    assert_eq!(m.log, ["shield 0x1 NaN"], "NaN passes both tests");
+}
+
+#[test]
+fn unit_in_vehicle_is_the_seat_word() {
+    let mut m = Mock { seat: 0xffff, ..Mock::default() };
+    assert_eq!(call(&mut m, 0x002a_3ce0, &[4]), 0);
+    m.seat = 2;
+    assert_eq!(call(&mut m, 0x002a_3ce0, &[4]), 1);
+    assert_eq!(call(&mut m, 0x002a_3ce0, &[NONE]), 0);
+}
+
+#[test]
+fn action_tests_read_and_latch_their_bits() {
+    let mut m = Mock::default();
+    m.action[1] = 0; // asked
+    call(&mut m, 0x002a_9020, &[]);
+    assert_eq!(m.action, [0; 4]);
+    m.action[0] = unit::held::PRIMARY_TRIGGER | unit::held::MELEE | unit::held::LOOKSTICK_BACKWARD;
+    assert_eq!(call(&mut m, 0x002a_9070, &[]), 1);
+    assert_eq!(call(&mut m, 0x002a_90a0, &[]), 0);
+    assert_eq!(call(&mut m, 0x002a_9190, &[]), 1);
+    assert_eq!(call(&mut m, 0x002a_90d0, &[]), 0);
+    assert_eq!(call(&mut m, 0x002a_9550, &[]), 1);
+    assert_eq!(call(&mut m, 0x002a_9520, &[]), 0);
+    // accept and cancel ask: asked and latched take the bit.
+    assert_eq!(call(&mut m, 0x002a_9200, &[]), 0);
+    assert_eq!((m.action[1], m.action[2]), (4, 4));
+    m.action[0] |= unit::held::CANCEL;
+    assert_eq!(call(&mut m, 0x002a_9240, &[]), 1);
+    assert_eq!((m.action[1], m.action[2]), (12, 12));
+    // The look begins latch both look bits and hold their direction.
+    call(&mut m, 0x002a_9470, &[]);
+    assert_eq!(m.action[2], 12 | 0x3000);
+    assert!(m.action[0] & unit::held::LOOK_UP != 0);
+    call(&mut m, 0x002a_94b0, &[]);
+    assert!(m.action[0] & unit::held::LOOK_DOWN != 0);
+    call(&mut m, 0x002a_94f0, &[]);
+    assert_eq!(m.action[2], 12);
+}
+
+#[test]
+fn player_controls_store_their_bytes() {
+    let mut m = Mock::default();
+    call(&mut m, 0x002a_8ee0, &[0]);
+    call(&mut m, 0x002a_8ee0, &[1]);
+    call(&mut m, 0x002a_8f30, &[0x0101]);
+    assert_eq!(m.log, ["input_disabled 1", "input_disabled 0", "movement_disabled 1"]);
+    assert_eq!(call(&mut m, 0x002a_8fc0, &[0]), 0);
+    assert_eq!(m.action[3], 1);
+    assert_eq!(call(&mut m, 0x002a_8fc0, &[1]), 1);
+    assert_eq!(m.action[3], 0);
+    m.log.clear();
+    call(&mut m, 0x002a_a7a0, &[1]);
+    call(&mut m, 0x002a_a840, &[0]);
+    assert_eq!(m.log, ["training_text 1", "training 0"]);
+}
+
+#[test]
+fn camera_time_rounds_to_even_and_keeps_the_low_short() {
+    let mut m = Mock { clock: 45, tick_seconds: 1.0 / 30.0, ..Mock::default() };
+    // 45 * (1/30) * 30 is 45 to within a single's rounding.
+    assert_eq!(call(&mut m, 0x002a_8bd0, &[]), 45);
+    // A quarter second a tick: 7.5 rounds to 8, 22.5 to 22 (ties to even).
+    m.tick_seconds = 0.25;
+    m.clock = 1;
+    assert_eq!(call(&mut m, 0x002a_8bd0, &[]), 8);
+    m.clock = 3;
+    assert_eq!(call(&mut m, 0x002a_8bd0, &[]), 22);
+    m.clock = 70000;
+    assert_eq!(call(&mut m, 0x002a_8bd0, &[]), 525_000 & 0xffff);
+}
+
+#[test]
+fn camera_stores_follow_their_guards() {
+    let mut m = Mock::default();
+    call(&mut m, 0x002a_8dc0, &[NONE]);
+    call(&mut m, 0x002a_8dc0, &[9]);
+    call(&mut m, 0x002a_8e70, &[]);
+    call(&mut m, 0x002a_2f50, &[]);
+    call(&mut m, 0x002a_b400, &[1.5f32.to_bits()]);
+    assert_eq!(m.log, ["pvs clear", "pvs 0x9", "pvs clear", "texture camera off"], "no settings, no far clip");
+    m.camera_settings = true;
+    call(&mut m, 0x002a_b400, &[1.5f32.to_bits()]);
+    call(&mut m, 0x002a_c620, &[1]);
+    assert_eq!(&m.log[4..], ["far clip 1.5", "bloom 1"]);
+}
+
+#[test]
+fn cinematic_and_misc_stores() {
+    let mut m = Mock::default();
+    call(&mut m, 0x002a_9780, &[]);
+    call(&mut m, 0x002a_97a0, &[]);
+    call(&mut m, 0x002a_9810, &[1]);
+    call(&mut m, 0x002a_9810, &[0x100]);
+    call(&mut m, 0x002a_c3e0, &[]);
+    call(&mut m, 0x002a_c9f0, &[]);
+    call(&mut m, 0x002a_4dc0, &[1]);
+    assert_eq!(
+        m.log,
+        ["skip true", "skip false", "letterbox 1 1", "letterbox 0 0", "outro", "suppress ambience", "dialogue 1"],
+        "the letterbox byte is the argument's low byte"
+    );
+}
