@@ -5,22 +5,139 @@
 //! Every position in a source is in model space: the frame node's, world
 //! units, +X forward, +Y left, +Z up, the origin the right grip
 //! (the `rig` of the manifest). A part's vertices move with the one node it names.
+//!
+//! The `pogo` package's files ([`Files`]) are built in ([`BAKED`], what the
+//! player's boot and a tool outside a checkout read) or read from a folder
+//! (a checkout's [`DIR`]); both give the same files by path in the package.
 
 use anyhow::{Context, bail, ensure};
 use serde::Deserialize;
 
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use crate::Style;
 use crate::atlas::Manifest;
+
+/// The `pogo` package's folder in a checkout.
+pub const DIR: &str = "content/pogo";
+
+/// The `pogo` package's files, built in, by path in the package: its
+/// `package.toml` and every file it names.
+pub const BAKED: &[(&str, &[u8])] = &[
+    ("package.toml", include_bytes!("../../../../content/pogo/package.toml")),
+    ("kit.yaml", include_bytes!("../../../../content/pogo/kit.yaml")),
+    ("data/poses.yaml", include_bytes!("../../../../content/pogo/data/poses.yaml")),
+    ("models/unsc.yaml", include_bytes!("../../../../content/pogo/models/unsc.yaml")),
+    ("models/unsc.png", include_bytes!("../../../../content/pogo/models/unsc.png")),
+    ("models/covenant.yaml", include_bytes!("../../../../content/pogo/models/covenant.yaml")),
+    ("models/covenant.png", include_bytes!("../../../../content/pogo/models/covenant.png")),
+    ("models/forerunner.yaml", include_bytes!("../../../../content/pogo/models/forerunner.yaml")),
+    ("models/forerunner.png", include_bytes!("../../../../content/pogo/models/forerunner.png")),
+    ("sounds/compress.wav", include_bytes!("../../../../content/pogo/sounds/compress.wav")),
+    ("sounds/spring.wav", include_bytes!("../../../../content/pogo/sounds/spring.wav")),
+    ("sounds/settle.wav", include_bytes!("../../../../content/pogo/sounds/settle.wav")),
+    ("tags/pogo_unsc.weap.yaml", include_bytes!("../../../../content/pogo/tags/pogo_unsc.weap.yaml")),
+    ("tags/pogo_covenant.weap.yaml", include_bytes!("../../../../content/pogo/tags/pogo_covenant.weap.yaml")),
+    ("tags/pogo_forerunner.weap.yaml", include_bytes!("../../../../content/pogo/tags/pogo_forerunner.weap.yaml")),
+];
+
+/// A file of [`BAKED`].
+fn baked(path: &str) -> &'static [u8] {
+    BAKED
+        .iter()
+        .find(|(p, _)| *p == path)
+        .map(|(_, b)| *b)
+        .unwrap_or_else(|| panic!("{DIR}/{path} is not built in"))
+}
+
+/// Where the `pogo` package's files are read from.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Files {
+    /// [`BAKED`].
+    Baked,
+    /// A folder holding the package: a checkout's [`DIR`].
+    Dir(PathBuf),
+}
+
+impl Files {
+    /// The package's folder in the checkout at `repo`.
+    pub fn in_checkout(repo: &Path) -> Files {
+        Files::Dir(repo.join(DIR))
+    }
+
+    /// Where the files are, for a message or a fingerprint.
+    pub fn describe(&self) -> String {
+        match self {
+            Files::Baked => "built in".to_owned(),
+            Files::Dir(dir) => dir.display().to_string(),
+        }
+    }
+
+    /// Every file, by path in the package (`/`-separated; a folder's hidden
+    /// files are skipped). A folder's `kit.yaml` must be the built-in one:
+    /// the builders read the regions and the rig from [`manifest`].
+    pub fn read(&self) -> anyhow::Result<BTreeMap<String, Vec<u8>>> {
+        match self {
+            Files::Baked => Ok(BAKED
+                .iter()
+                .map(|(p, b)| ((*p).to_owned(), b.to_vec()))
+                .collect()),
+            Files::Dir(dir) => {
+                let mut out = BTreeMap::new();
+                files_under(dir, dir, &mut out)?;
+                let kit = out
+                    .get("kit.yaml")
+                    .with_context(|| format!("{}: no kit.yaml", dir.display()))?;
+                ensure!(
+                    kit.as_slice() == baked("kit.yaml"),
+                    "{}/kit.yaml is not the manifest built into this build, which the model builder reads: build the tools again after changing it",
+                    dir.display()
+                );
+                Ok(out)
+            }
+        }
+    }
+}
+
+fn files_under(root: &Path, dir: &Path, out: &mut BTreeMap<String, Vec<u8>>) -> anyhow::Result<()> {
+    let mut entries: Vec<PathBuf> = std::fs::read_dir(dir)
+        .with_context(|| dir.display().to_string())?
+        .map(|e| e.map(|e| e.path()))
+        .collect::<Result<_, _>>()
+        .with_context(|| dir.display().to_string())?;
+    entries.sort();
+    for p in entries {
+        let hidden = p
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| n.starts_with('.'));
+        if hidden {
+            continue;
+        }
+        if p.is_dir() {
+            files_under(root, &p, out)?;
+        } else {
+            let rel = p
+                .strip_prefix(root)
+                .expect("under the package")
+                .to_string_lossy()
+                .replace('\\', "/");
+            let bytes = std::fs::read(&p).with_context(|| p.display().to_string())?;
+            out.insert(rel, bytes);
+        }
+    }
+    Ok(())
+}
 
 /// The item manifest, `content/pogo/kit.yaml`: the atlas size and the
 /// regions a part names ([`crate::atlas`]).
 pub fn manifest() -> &'static Manifest {
     static M: OnceLock<Manifest> = OnceLock::new();
     M.get_or_init(|| {
-        Manifest::parse(include_str!("../../../../content/pogo/kit.yaml"))
-            .expect("content/pogo/kit.yaml is a manifest")
+        let text = std::str::from_utf8(baked("kit.yaml")).expect("content/pogo/kit.yaml is text");
+        Manifest::parse(text).expect("content/pogo/kit.yaml is a manifest")
     })
 }
 
@@ -240,23 +357,17 @@ impl Part {
     }
 }
 
-/// A style's source text, as built in.
+/// A style's source text, as built in ([`BAKED`]).
 pub fn text(style: Style) -> &'static str {
-    match style {
-        Style::Unsc => include_str!("../../../../content/pogo/models/unsc.yaml"),
-        Style::Covenant => include_str!("../../../../content/pogo/models/covenant.yaml"),
-        Style::Forerunner => include_str!("../../../../content/pogo/models/forerunner.yaml"),
-    }
+    let path = format!("models/{}.yaml", style.id());
+    std::str::from_utf8(baked(&path)).unwrap_or_else(|e| panic!("{DIR}/{path}: {e}"))
 }
 
-/// A style's atlas, as built in: the PNG file's bytes (a Git LFS pointer
-/// in a checkout without LFS, which [`crate::texture::decode`] names).
+/// A style's atlas, as built in ([`BAKED`]): the PNG file's bytes (a Git
+/// LFS pointer in a checkout without LFS, which [`crate::texture::decode`]
+/// names).
 pub fn atlas(style: Style) -> &'static [u8] {
-    match style {
-        Style::Unsc => include_bytes!("../../../../content/pogo/models/unsc.png"),
-        Style::Covenant => include_bytes!("../../../../content/pogo/models/covenant.png"),
-        Style::Forerunner => include_bytes!("../../../../content/pogo/models/forerunner.png"),
-    }
+    baked(&format!("models/{}.png", style.id()))
 }
 
 /// Parses and checks a source: the manifest's nodes in order, at most

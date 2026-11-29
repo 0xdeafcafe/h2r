@@ -20,7 +20,8 @@
 //!
 //! A kit is a [`Kit`]: the caller passes the kits it has ([`Tools`]), so
 //! this crate needs none of them. A kit that lays out the whole map itself
-//! sets [`KitStep::bytes`] and must be the project's last.
+//! sets [`KitStep::bytes`]; only a kit that [`Kit::takes_laid_out`] (the
+//! Pogo's, [`crate::pogo_kit`]) may follow it.
 use std::collections::BTreeSet;
 use std::io::Cursor;
 
@@ -78,6 +79,11 @@ pub trait Kit {
     /// fresh project's first kit, when the stack has no scenario), or lay
     /// out the whole map into [`KitStep::bytes`].
     fn run(&self, step: &mut KitStep<'_>) -> Result<Installed, String>;
+    /// Whether the kit installs into a map an earlier kit laid out
+    /// ([`KitStep::bytes`]): such a kit may follow the stage.
+    fn takes_laid_out(&self) -> bool {
+        false
+    }
 }
 
 /// What a kit runs on.
@@ -537,7 +543,8 @@ pub fn build(roots: &Roots, file: &ProjectFile, tools: &Tools<'_>) -> Result<Bui
     };
     let mut ran: Vec<KitRan> = Vec::new();
     for kit in &kits {
-        if let Some(prev) = ran.last().filter(|_| step.bytes.is_some()) {
+        let laid_out = step.bytes.is_some() && !kit.takes_laid_out();
+        if let Some(prev) = ran.last().filter(|_| laid_out) {
             return Err(invalid(format!(
                 "kit {} lays out the whole map, so kit {} after it has nothing to install into: put {} last",
                 prev.name,

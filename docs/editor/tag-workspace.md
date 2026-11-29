@@ -1,7 +1,7 @@
 # The tag workspace: Studio as the whole tools suite
 
-Status: In progress. Built: the tag repository and its extraction versions ([tag-repo.md](../formats/tag-repo.md)); Studio's first start (W3: the start page, `workspace.*`, the game's `maps.load` rescan); edit files over the tree, the layers with the authored layer, projects (a package's `map` item) and the build of a project into its map package, `onto` adding new tags, with the stage as its first kit (`project.*`, `edits.*`, `h2 tags project`, `h2 tags edits`). Not built: Studio's save writing edit lines and `doc.open {project}` (W5's journal), `project.play`, import layers' store (W9), the incremental cache (W6), `ContentKit` (W4). None of the built parts has run on the disc yet. "Open questions" records the owner's decisions.
-Code: `crates/formats/tags/src/repo` (the tree, extraction, closure, `to_tag_set`, `onto_retail_adding`), `crates/tools/workspace/src/{edits.rs, layer.rs, authored.rs, project.rs, project_build.rs, maps.rs}` (edit files, layers, the authored layer, projects, the build, the `map` item), `crates/tools/workspace/src/stage/project_kit.rs` (the stage as a kit), `crates/apps/studio/src/api/{workspace.rs, projects.rs}` (`workspace.*`, `project.*`, `edits.*`), `crates/apps/h2-tools/src/{tag_repo_cmd.rs, tag_project_cmd.rs}` (`h2 tags`). Tests: `crates/formats/tags/src/repo/tests.rs`, `crates/tools/workspace/src/{tests.rs, edits_tests.rs, project_tests.rs}`, `crates/apps/studio/src/api/tests.rs` (`projects_and_edit_files_resolve_over_an_invented_tree`), `crates/formats/tags/tests/tag_repo.rs` (`#[ignore]`, the disc).
+Status: In progress. Built: the tag repository and its extraction versions ([tag-repo.md](../formats/tag-repo.md)); Studio's first start (W3: the start page, `workspace.*`, the game's `maps.load` rescan); edit files over the tree, the layers with the authored layer, projects (a package's `map` item) and the build of a project into its map package, `onto` adding new tags, with the stage and the Pogo as its kits (`kits = ["stage", "pogo"]`; the Pogo's files built in or read from a folder) (`project.*`, `edits.*`, `h2 tags project`, `h2 tags edits`). Not built: Studio's save writing edit lines and `doc.open {project}` (W5's journal), `project.play`, import layers' store (W9), the incremental cache (W6), `ContentKit` and `KitRewrite` (the rest of W4), `h2` and Studio passing a checkout's Pogo folder (both pass the built-in files). None of the built parts has run on the disc yet. "Open questions" records the owner's decisions.
+Code: `crates/formats/tags/src/repo` (the tree, extraction, closure, `to_tag_set`, `onto_retail_adding`), `crates/tools/workspace/src/{edits.rs, layer.rs, authored.rs, project.rs, project_build.rs, maps.rs}` (edit files, layers, the authored layer, projects, the build, the `map` item), `crates/tools/workspace/src/stage/project_kit.rs` (the stage as a kit), `crates/tools/workspace/src/pogo_kit.rs` (the Pogo as a kit), `crates/tools/content-kit/src/source.rs` (`Files`: the Pogo's files built in or from a folder), `crates/apps/studio/src/api/{workspace.rs, projects.rs}` (`workspace.*`, `project.*`, `edits.*`), `crates/apps/h2-tools/src/{tag_repo_cmd.rs, tag_project_cmd.rs}` (`h2 tags`). Tests: `crates/formats/tags/src/repo/tests.rs`, `crates/tools/workspace/src/{tests.rs, edits_tests.rs, project_tests.rs}`, `crates/apps/studio/src/api/tests.rs` (`projects_and_edit_files_resolve_over_an_invented_tree`), `crates/formats/tags/tests/tag_repo.rs` (`#[ignore]`, the disc).
 Switch: none.
 
 Studio is the one tool for content: it edits levels (the scenario tool),
@@ -265,14 +265,31 @@ kit's to merge. Both roots are refused inside a Git checkout.
 ### Kits are build steps
 
 The project build runs kits through `workspace::project_build::Kit`
-(`name`, `fingerprint`, `run(&mut KitStep)`): a step gets the project, the
-roots, the stack as a `TagSource`, and the tag set so far; it installs
-into the set, makes it (a fresh project's first kit, when no layer holds
-the scenario), or lays out the whole map into `KitStep::bytes`, which
-makes it the project's last. The caller passes the kits it has (`Tools`);
-`workspace::stage::project_kit::{KITS, KEEP}` is the list Studio and `h2` pass,
-with the stage (`StageKit`, over `content_kit::stage::map::build`) its one kit. A
-name the build lacks is an error listing the ones it has.
+(`name`, `fingerprint`, `run(&mut KitStep)`, `takes_laid_out`): a step
+gets the project, the roots, the stack as a `TagSource`, and the map so
+far; it installs into the tag set, makes it (a fresh project's first kit,
+when no layer holds the scenario), or lays out the whole map into
+`KitStep::bytes`. After a kit lays the map out, only a kit that
+`takes_laid_out` may run; any other is an error naming the kit to put
+last. The caller passes the kits it has (`Tools`);
+`workspace::stage::project_kit::{KITS, KEEP}` is the list Studio and `h2`
+pass. A name the build lacks is an error listing the ones it has.
+
+| Kit | Type | What it does |
+|---|---|---|
+| `stage` | `StageKit` (`stage/project_kit.rs`) | makes and lays out the whole map (`content_kit::stage::map::build`); a project's first kit |
+| `pogo` | `PogoKit` (`pogo_kit.rs`) | applies the `pogo` package (`content/pogo/package.toml`, its `models/*.yaml` and `tags/*.weap.yaml`) to the map through `workspace::build_map`, the build the game's rewrite runs; takes a laid-out map, so it may follow the stage; leaves a map holding the three weapons alone, with a note |
+
+So a project with `kits = ["stage", "pogo"]` builds the stage with the
+Pogo in it. `PogoKit` reads the package's files from
+`content_kit::source::Files`: `Baked` (`source::BAKED`, the files built
+into the binary; `PogoKit::BAKED` is the one `KITS` lists) or `Dir`, a
+folder such as a checkout's `content/pogo` (`Files::in_checkout`). Both
+give the same files by path in the package, so both install the same
+tags. A folder's `kit.yaml` must be the built-in one, since the model
+builder reads its regions and rig from `source::manifest`; a different one
+is an error naming the file. The kit's fingerprint is its kit version and
+the package's id, which covers every file.
 
 `content::kit::ContentKit` is the shape for content added by code that
 the game's boot also runs (W4); each is a `Kit` to the project build.
@@ -442,7 +459,7 @@ One lane each. A lane writes code and tests; the coordinator runs them.
 | S1, S2 | The stage's geometry and its map, built `fresh` from a `TagSource` | see the stage page | | the stage loads in the game |
 | W2 | `Layered` and projects: the crate, the `map` item as the project, `fresh` and `onto` builds, the package output, `h2 tags build --project` | `crates/tools/workspace/{Cargo.toml, src/lib.rs, layer.rs, project.rs, build.rs, tests.rs}`, `h1convert/src/scratch.rs` (onto `Layered`) | invented tree and layers: first hit wins; a lossy tag refuses `fresh` by name; `onto` output differs from its base only in changed tags; the stage's project builds the bytes S2 built | `h2 tags build --project content/stage/map.toml` writes the stage package |
 | W3 | Studio's first start and `workspace.*` (built): the start page, the background plan, `tags_root`, status with sizes, `workspace.prune`, the game's `maps.load` rescan | `crates/apps/studio/src/{api/workspace.rs, ui/workspace.rs, app/workspace.rs}`, `studio-proto`, `crates/extensions/game/src/test_maps.rs`, [agent-api.md](agent-api.md), [editor-guide.md](editor-guide.md) | headless: no tree shows the start page; `workspace.extract` on an invented disc; a Git checkout refused; every method's example | a fresh data root extracts from the disc in the window, with progress |
-| W4 | `ContentKit`, `KitRewrite`, the Pogo as the first kit, sources from a directory | `crates/tools/workspace/src/rewrite.rs`, `crates/tools/content-kit/src/{kit.rs, source.rs, inject.rs}`, `crates/apps/boot/src/lib.rs` (the chain), [pogo-stick.md](../game/pogo-stick.md) | baked and directory sources install the same tags; a map holding the kit is skipped; the rewrite's cache key is unchanged for unchanged input | the stage project with `kits = ["stage", "pogo"]` holds the Pogo |
+| W4 | `ContentKit`, `KitRewrite`, the Pogo as the first kit, sources from a directory (built: the Pogo as a project kit, `PogoKit`, and its files from a folder, `content_kit::source::Files`; not built: `ContentKit`, `KitRewrite`, the boot's chain) | `crates/tools/workspace/src/rewrite.rs`, `crates/tools/content-kit/src/{kit.rs, source.rs, inject.rs}`, `crates/apps/boot/src/lib.rs` (the chain), [pogo-stick.md](../game/pogo-stick.md) | baked and directory sources install the same tags; a map holding the kit is skipped; the rewrite's cache key is unchanged for unchanged input | the stage project with `kits = ["stage", "pogo"]` holds the Pogo |
 | S3 to S8 | The stage's flow: game methods, `stage.*`, checks | see the stage page | | `stage.run` gives a verdict on the Pogo |
 | W5 | Edit files and Studio's save: the format, `apply`, the journal to edit lines, `doc.open {project}`, `project.*` | `workspace/src/edits.rs`, `studio/src/{api/project.rs, app/project_doc.rs}`, [tag-editing.md](tag-editing.md), [scenario-editor.md](scenario-editor.md) | apply then diff gives the edit back; a stale `was` and a dead path stop with the line; the window's save and the API's write the same file; undo across a save | a field changed in the Tags tool is in the edit file, in the built map and in the paired game |
 | W6 | The incremental cache and its measurements | `workspace/src/cache.rs`, `docs/editor/notes/tag-workspace.md` | a one-tag change rebuilds one tree; a changed layout hash drops that group's entries; cached and uncached builds are the same bytes | the note has the three timings |

@@ -669,3 +669,109 @@ fn a_root_in_a_git_checkout_is_refused() {
     assert!(e.contains("inside the Git checkout"), "{e}");
     assert!(d.roots.refuse_checkout().is_ok());
 }
+
+/// A kit named `0` that lays out the map `1` itself: the stage's place in
+/// a build, on an invented multiplayer map (`content_kit::fixture`), which
+/// the Pogo's package can go into.
+struct Lays(&'static str, Vec<u8>);
+
+impl Kit for Lays {
+    fn name(&self) -> &str {
+        self.0
+    }
+    fn fingerprint(&self) -> String {
+        format!("{} {}", self.0, self.1.len())
+    }
+    fn run(&self, step: &mut KitStep<'_>) -> Result<Installed, String> {
+        step.set = None;
+        step.bytes = Some(self.1.clone());
+        Ok(Installed::default())
+    }
+}
+
+/// The three looks' weapons, as a receipt lists them.
+fn pogo_weapons() -> Vec<String> {
+    content_kit::Style::ALL
+        .iter()
+        .map(|s| format!("weap:{}", s.tag_path()))
+        .collect()
+}
+
+/// `p`, `kits = ["stage", "pogo"]`, built with the stage standing in as
+/// [`Lays`] over `map` and the Pogo reading `files`.
+fn stage_and_pogo(d: &Dirs, map: Vec<u8>, files: content_kit::source::Files) -> Built {
+    local_project(d, "p", "kits = [\"stage\", \"pogo\"]\n");
+    let f = load(&d.roots, "p").unwrap();
+    let stage = Lays("stage", map);
+    let pogo = crate::pogo_kit::PogoKit { files };
+    build(&d.roots, &f, &tools(&[&stage, &pogo])).unwrap()
+}
+
+#[test]
+fn a_project_with_the_stage_then_the_pogo_holds_the_pogo() {
+    use content_kit::source::Files;
+    let d = dirs("pogo", false);
+    let built = stage_and_pogo(&d, content_kit::fixture::fixture(0), Files::Baked);
+    let held = content_kit::served::placed_in(std::io::Cursor::new(built.bytes.as_slice()));
+    assert!(held.is_some(), "the built map holds the three weapons");
+    let kits = &built.receipt.kits;
+    assert_eq!(
+        kits.iter().map(|k| k.name.as_str()).collect::<Vec<_>>(),
+        ["stage", "pogo"]
+    );
+    assert!(kits[1].fingerprint.starts_with("pogo kit v"), "{}", kits[1].fingerprint);
+    for weap in pogo_weapons() {
+        assert!(kits[1].added.contains(&weap), "{weap}: {:?}", kits[1].added);
+    }
+
+    // A kit that needs a tag set still may not follow the stage.
+    local_project(&d, "p", "kits = [\"stage\", \"adds\"]\n");
+    let f = load(&d.roots, "p").unwrap();
+    let stage = Lays("stage", content_kit::fixture::fixture(0));
+    let e = build(&d.roots, &f, &tools(&[&stage, &Adds]))
+        .err()
+        .unwrap()
+        .to_string();
+    assert!(e.contains("put stage last"), "{e}");
+}
+
+#[test]
+fn a_map_already_holding_the_pogo_is_left_alone() {
+    use content_kit::source::Files;
+    let d = dirs("pogo-held", false);
+    let first = stage_and_pogo(&d, content_kit::fixture::fixture(0), Files::Baked);
+    let again = stage_and_pogo(&d, first.bytes.clone(), Files::Baked);
+    let pogo = &again.receipt.kits[1];
+    assert_eq!(pogo.added, Vec::<String>::new());
+    assert!(
+        pogo.notes.iter().any(|n| n.contains("holds the Pogo already")),
+        "{:?}",
+        pogo.notes
+    );
+    assert_eq!(again.bytes, first.bytes, "the map is left as the stage laid it out");
+}
+
+#[test]
+fn the_built_in_and_the_folders_pogo_install_the_same_tags() {
+    use content_kit::source::Files;
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+    let d = dirs("pogo-dir", false);
+    let baked = stage_and_pogo(&d, content_kit::fixture::fixture(0), Files::Baked);
+    let dir = stage_and_pogo(
+        &d,
+        content_kit::fixture::fixture(0),
+        Files::in_checkout(&repo),
+    );
+    assert_eq!(dir.receipt.kits[1].added, baked.receipt.kits[1].added);
+    assert_eq!(
+        dir.receipt.kits[1].fingerprint,
+        baked.receipt.kits[1].fingerprint
+    );
+    assert_eq!(dir.bytes, baked.bytes);
+
+    let missing = crate::pogo_kit::PogoKit {
+        files: Files::Dir(d.root.join("no-such-folder")),
+    };
+    let e = missing.package().unwrap_err();
+    assert!(e.contains("no-such-folder"), "{e}");
+}
