@@ -1,7 +1,8 @@
 //! The damage group's appliers as typed entries (docs/engine/
 //! lifted-to-rust-map.md, slice K): `d6a70`, the shield-depleted step the
 //! depletion `d6800` ends with, over `sim_objects::damage::shield`, and
-//! `d6bc0`, the object's destruction, over `sim_objects::damage::destroyed`,
+//! `d7b80`, the damage instance, over `sim_objects::damage::instance`
+//! (`instance`), and `d6bc0`, the object's destruction, over `sim_objects::damage::destroyed`,
 //! and its two cleanups `d6b60` and `e6460` over `sim_objects::damage::cleanup`. The
 //! entry reads the body's damage fields through the object table's header
 //! (`[[0x4e0300] + 0x44] + slot * 12 + 8`) and writes the two words the
@@ -93,7 +94,8 @@ const ATTACH_WORD: u32 = 0xd4;
 const CHILD_WORD: u32 = 0x1fc;
 
 /// The points whose lifted bodies these replace.
-pub const REPLACED: [&points::Point; 7] = [
+pub const REPLACED: [&points::Point; 8] = [
+    &points::DAMAGE_INSTANCE,
     &points::DAMAGE_REPORT,
     &points::DAMAGE_DEPLETE,
     &points::DAMAGE_AREA,
@@ -127,6 +129,8 @@ pub const GUEST_CALLS: &[u32] = &[
 pub const AREA_CALLS: &[u32] = area::CALLS;
 /// The report pass's callees.
 pub const REPORT_CALLS: &[u32] = report::CALLS;
+/// The damage instance's callees.
+pub const INSTANCE_CALLS: &[u32] = instance::CALLS;
 
 fn fault<T>(what: &str, at: u32, r: Result<T, guest_layout::memory::MemFault>) -> T {
     r.unwrap_or_else(|e| panic!("damage appliers: {what} {at:#x}: {e:?}"))
@@ -570,6 +574,8 @@ pub(crate) fn install(b: &mut Builder) {
     b.calls_guest_slice(GUEST_CALLS);
     b.calls_guest_slice(AREA_CALLS);
     b.calls_guest_slice(REPORT_CALLS);
+    b.calls_guest_slice(INSTANCE_CALLS);
+    b.raw().implement_async(&points::DAMAGE_INSTANCE, LABEL, |cx| -> EntryFuture { Box::pin(instance::entry(cx)) }).replaces_guest();
     b.raw().implement_async(&points::DAMAGE_REPORT, LABEL, |cx| -> EntryFuture { Box::pin(report::entry(cx)) }).replaces_guest();
     b.raw().implement_async(&points::DAMAGE_AREA, LABEL, |cx| -> EntryFuture { Box::pin(area::entry(cx)) }).replaces_guest();
     b.raw()
@@ -590,6 +596,7 @@ pub(crate) fn install(b: &mut Builder) {
 }
 
 mod area;
+mod instance;
 mod report;
 
 #[cfg(test)]
