@@ -847,7 +847,7 @@ fn behave(cx: &mut AiCx, actor: Handle) {
     }
 
     // The marker's position and which side of its plane it is on.
-    let marker = x::obj::fb8d30(cx, unit);
+    let (marker, _) = x::obj::fb8d30(cx, unit, 0x0400_00bd);
     let (mx, my, mz) = (f32::from_bits(marker[24]), f32::from_bits(marker[25]), f32::from_bits(marker[26]));
     let mut beyond = false;
     let region = cx.actor(actor).o254();

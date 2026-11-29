@@ -31,6 +31,8 @@ pub fn cases() -> Vec<Case> {
         sim_ai::case!(0x28e600, "aim from the up vector", seed: swarm_and_actor, args: Args::none().with_reg(Reg::Ecx, 0).with_stack(0, 0), compare: [Objects]),
         sim_ai::case!(0x28f3b0, "steer one object", seed: swarm_and_actor, args: Args::none().with_stack(0, 0).with_stack(1, 0), compare: [Actors, Objects, Rng]),
         sim_ai::case!(0x28f600, "control packet of an object", seed: swarm_and_actor, args: Args::none().with_reg(Reg::Eax, 0), compare: [Objects]),
+        // eax: the actor; stack 0: the object. The harness gives the object its swarm block and the character its 0x68 block.
+        sim_ai::case!(0x28e770, "a swarm object's state machine", seed: swarm_and_actor, args: Args::none().with_reg(Reg::Eax, 0).with_stack(0, 0), compare: [Actors, Swarms, Objects, Rng]),
         sim_ai::case!(0x28f700, "a swarm's tick", seed: swarm_and_actor, args: Args::none().with_stack(0, 0), compare: [Actors, Swarms, Objects, Rng]),
         sim_ai::case!(0x28fd90, "drop a prop reference from a swarm", seed: swarm_and_actor, args: Args::none().with_reg(Reg::Eax, 0).with_reg(Reg::Esi, 0), compare: [Objects]),
         sim_ai::case!(0x28ff90, "idle packet for an object", seed: swarm_and_actor, args: Args::none().with_reg(Reg::Eax, 0), compare: [Objects]),

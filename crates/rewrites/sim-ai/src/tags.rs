@@ -46,6 +46,14 @@ pub struct CharBlock3c {
 /// the fields `28f3b0` reads.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CharBlock68 {
+    /// `+0x0`: a distance `28e770` tests a swarm object's pace against.
+    pub f00: f32,
+    /// `+0x4`: a distance.
+    pub f04: f32,
+    /// `+0xc`: a distance.
+    pub f0c: f32,
+    /// `+0x10`: a distance.
+    pub f10: f32,
     /// `+0x14`: a speed.
     pub f14: f32,
     /// `+0x18`: the low end of the wander period, seconds.

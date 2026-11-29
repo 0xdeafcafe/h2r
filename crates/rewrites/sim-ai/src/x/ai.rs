@@ -305,6 +305,48 @@ pub fn f267370(cx: &mut AiCx, unit: u32) -> f32 {
     call(cx, 0x267370, &[], &[unit]).float
 }
 
+/// `28e4b0` (`ecx` a target handle, `dx` its kind 1 to 3, `ebx` a pointer to a word, `edi` a pointer to
+/// three floats, stack 0 a pointer to three floats): finds what a swarm object is after: whether it
+/// is there, its handle, its position (stack 0) and a second vector (`edi`). The word and vectors
+/// are written even when it is not there (`-1` for the handle).
+pub fn f28e4b0(cx: &mut AiCx, target: u32, kind: i16) -> (bool, u32, [f32; 3], [f32; 3]) {
+    let mut mem = [
+        Some(Mem::new(Slot::Reg(Reg::Ebx), &[u32::MAX])),
+        Some(Mem::new(Slot::Reg(Reg::Edi), &[0; 3])),
+        Some(Mem::new(Slot::Stack(0), &[0; 3])),
+    ];
+    let ret = call_mem(cx, 0x28e4b0, &[(Reg::Ecx, target), (Reg::Edx, kind.word())], &[], &mut mem);
+    let handle = mem[0].expect("comes back").words[0];
+    (ret.eax as u8 != 0, handle, mem[2].expect("comes back").to_floats::<3>(), mem[1].expect("comes back").to_floats::<3>())
+}
+
+/// `2900b0` (`eax` an object, `edi` a pointer to three floats read, `ebx` a pointer to three floats
+/// written on success, stack 0 and 1 two floats): whether the object can reach the point; `out` is
+/// written only when it can.
+pub fn f2900b0(cx: &mut AiCx, object: u32, point: [f32; 3], out: &mut [f32; 3], near: f32, far: f32) -> bool {
+    let mut mem = [Some(Mem::floats(Slot::Reg(Reg::Edi), &point)), Some(Mem::floats(Slot::Reg(Reg::Ebx), out))];
+    let ret = call_mem(cx, 0x2900b0, &[(Reg::Eax, object)], &[near.to_bits(), far.to_bits()], &mut mem);
+    *out = mem[1].expect("comes back").to_floats::<3>();
+    ret.eax as u8 != 0
+}
+
+/// `28f0e0` (`eax` a pointer to three floats, `ebx` a pointer to the `27`-word marker `b8d30` made,
+/// stack 0 an object, stack 1 the marker's unit): turns the object to face along the vector.
+pub fn f28f0e0(cx: &mut AiCx, direction: [f32; 3], marker: &[u32; 27], object: u32, unit: u32) {
+    let mut mem = [Some(Mem::floats(Slot::Reg(Reg::Eax), &direction)), Some(Mem::new(Slot::Reg(Reg::Ebx), marker))];
+    call_mem(cx, 0x28f0e0, &[], &[object, unit], &mut mem);
+}
+
+/// `28f290` (`eax` an object, stack 0 and 1 pointers to three floats, written): the object's aim and
+/// up vectors for the swarm block, `al` whether it had them.
+pub fn f28f290(cx: &mut AiCx, object: u32, aim: &mut [f32; 3], up: &mut [f32; 3]) -> bool {
+    let mut mem = [Some(Mem::floats(Slot::Stack(0), aim)), Some(Mem::floats(Slot::Stack(1), up))];
+    let ret = call_mem(cx, 0x28f290, &[(Reg::Eax, object)], &[], &mut mem);
+    *aim = mem[0].expect("comes back").to_floats::<3>();
+    *up = mem[1].expect("comes back").to_floats::<3>();
+    ret.eax as u8 != 0
+}
+
 /// `26dc20` (`eax` an actor).
 pub fn f26dc20(cx: &mut AiCx, actor: Handle) {
     call(cx, 0x26dc20, &[(Reg::Eax, actor.raw())], &[]);

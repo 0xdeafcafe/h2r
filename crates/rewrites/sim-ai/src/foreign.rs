@@ -95,3 +95,7 @@ pub fn block_at<T>(block: u32, at: u32) -> Off<T> {
 pub fn block_word(block: u32, at: u32) -> Off<u32> {
     Off::new(block.wrapping_add(at))
 }
+
+/// Body `+70` and `+7c`: the vectors `28e770` copies into a swarm block.
+pub const OBJECT_70: Off<[f32; 3]> = Off::new(0x70);
+pub const OBJECT_7C: Off<[f32; 3]> = Off::new(0x7c);

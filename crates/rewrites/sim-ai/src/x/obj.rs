@@ -52,13 +52,18 @@ pub fn fbadc0(cx: &mut AiCx, object: Handle, mask: impl Word) -> bool {
 }
 
 /// `b8d30` (`ebx` a pointer to the `27`-word result, written; `cl` zero; stack: a unit, `0x40000bd`, 1): the
-/// unit's marker. Words `24` to `26` of the result are its position.
-pub fn fb8d30(cx: &mut AiCx, unit: u32) -> [u32; 27] {
+/// unit's marker, `eax` the count it found. Words `24` to `26` of the result are its position.
+pub fn fb8d30(cx: &mut AiCx, unit: u32, flags: u32) -> ([u32; 27], i16) {
     let mut mem = [Some(Mem::new(Slot::Reg(Reg::Ebx), &[0; 27]))];
-    call_mem(cx, 0xb8d30, &[(Reg::Ecx, 0)], &[unit, 0x0400_00bd, 1], &mut mem);
+    let ret = call_mem(cx, 0xb8d30, &[(Reg::Ecx, 0)], &[unit, flags, 1], &mut mem);
     let mut out = [0u32; 27];
     out.copy_from_slice(&mem[0].expect("the block comes back").words[..27]);
-    out
+    (out, ret.eax as i16)
+}
+
+/// `b9a90` (`ebx` an object): the object's release of what it holds (a swarm object that has waited).
+pub fn fb9a90(cx: &mut AiCx, object: u32) {
+    call(cx, 0xb9a90, &[(Reg::Ebx, object)], &[]);
 }
 
 /// `cbd80` (stack 0 an object, stack 1 a pointer to a word that starts at `out`, written): the unit
