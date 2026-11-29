@@ -1,4 +1,6 @@
-//! Blocking GPU-to-CPU texture copies.
+//! Blocking GPU-to-CPU texture copies. Not on wasm32: a WebGPU buffer maps
+//! only once the worker's event loop runs, so a blocking read there answers
+//! an error ([`try_read_texture`]) instead of waiting.
 
 use crate::context::GfxContext;
 
@@ -19,6 +21,28 @@ pub fn read_texture(
 
 /// Propagate a failed device poll or buffer mapping to an interactive request.
 pub fn try_read_texture(
+    ctx: &GfxContext,
+    texture: &wgpu::Texture,
+    aspect: wgpu::TextureAspect,
+    bytes_per_pixel: u32,
+    size: (u32, u32),
+) -> Result<Vec<u8>, String> {
+    read_blocking(ctx, texture, aspect, bytes_per_pixel, size)
+}
+
+#[cfg(target_arch = "wasm32")]
+fn read_blocking(
+    _: &GfxContext,
+    _: &wgpu::Texture,
+    _: wgpu::TextureAspect,
+    _: u32,
+    _: (u32, u32),
+) -> Result<Vec<u8>, String> {
+    Err("a blocking texture readback is not available on wasm32".into())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn read_blocking(
     ctx: &GfxContext,
     texture: &wgpu::Texture,
     aspect: wgpu::TextureAspect,

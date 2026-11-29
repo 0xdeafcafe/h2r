@@ -587,6 +587,33 @@ impl Bridge {
     ];
 }
 
+/// The eight bridge callbacks generated code calls, for a host that runs
+/// generated code some other way than [`Generated`] (the wasm tier's
+/// differential test, `crates/recompiler/wasmgen/tests`): the same
+/// accounting, events and atomics as a dylib run.
+pub struct Callbacks {
+    pub read: unsafe extern "C" fn(*mut c_void, u32, u32, u32, u32, *mut u8) -> u32,
+    pub write: unsafe extern "C" fn(*mut c_void, u32, u32, u32, u32, *const u8) -> u32,
+    pub event: unsafe extern "C" fn(*mut c_void, u32, u32, u32, u32) -> u32,
+    pub unsupported: unsafe extern "C" fn(*mut c_void, u32, *const c_char, *const c_char) -> u32,
+    pub rdtsc: unsafe extern "C" fn(*mut c_void, u32) -> u64,
+    pub rmw: unsafe extern "C" fn(*mut CpuAbi, *mut c_void, u32, u32, u32, u32, u32, *mut u32) -> u32,
+    pub xchg: unsafe extern "C" fn(*mut CpuAbi, *mut c_void, u32, u32, u32, u32, *mut u32) -> u32,
+    pub cmpxchg: unsafe extern "C" fn(*mut CpuAbi, *mut c_void, u32, u32, u32, u32, *mut u32) -> u32,
+}
+
+/// The callbacks [`Generated::load`] installs. Each takes a `*mut Ctx`.
+pub const CALLBACKS: Callbacks = Callbacks {
+    read: cb_read,
+    write: cb_write,
+    event: cb_event,
+    unsupported: cb_unsupported,
+    rdtsc: cb_rdtsc,
+    rmw: cb_rmw,
+    xchg: cb_xchg,
+    cmpxchg: cb_cmpxchg,
+};
+
 /// # Safety (all callbacks)
 /// Generated code passes back the `Ctx` pointer it was given and buffers
 /// valid for `width` bytes, per the ABI contract.

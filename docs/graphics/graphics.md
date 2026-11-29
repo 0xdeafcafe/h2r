@@ -241,7 +241,9 @@ wgpu. The mechanisms below hide the cost instead.
 
 - **Off the drawing thread.** `Renderer::record` does not build a missing
   pipeline. It makes a `PendingPipeline` and queues it on the compile
-  workers (`H2_GFX_COMPILE_THREADS`, default half the cores clamped to 2-4).
+  workers (`H2_GFX_COMPILE_THREADS`, default half the cores clamped to 2-4,
+  read through `gfx::options`; none on wasm32, where each pipeline is built
+  inline, [wasm32-port.md](../runtime/wasm32-port.md)).
   The draw is recorded as usual, and the pipeline is collected in
   `Renderer::encode_pass` when the pending pass is flushed (a target switch,
   a readback, a present). A pipeline no worker has started is built by the

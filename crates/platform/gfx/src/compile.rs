@@ -27,6 +27,10 @@
 //! The queues borrow jobs from their caches and draws. If their last
 //! owner drops a value before a worker starts it, its inputs are freed
 //! immediately and the worker skips its queue slot.
+//!
+//! On wasm32 there are no workers ([`Compiler::with_worker_setup`]): every
+//! value is built inline by its first user, so [`Pending::get`] never waits
+//! (docs/runtime/wasm32-port.md, `gfx`).
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU8, Ordering};
@@ -230,18 +234,12 @@ pub struct Compiler {
 }
 
 impl Compiler {
-    /// The process-wide compiler: `H2_GFX_COMPILE_THREADS` workers (default
-    /// half the cores, 2 to 4; 0 builds every pipeline on its first user).
+    /// The process-wide compiler, with [`crate::options`]'s
+    /// `compile_threads` workers: on a host `H2_GFX_COMPILE_THREADS`
+    /// (default half the cores, 2 to 4; 0 builds every pipeline on its
+    /// first user), on wasm32 none.
     pub fn global() -> &'static Arc<Compiler> {
-        static GLOBAL: LazyLock<Arc<Compiler>> = LazyLock::new(|| {
-            let threads = std::env::var("H2_GFX_COMPILE_THREADS")
-                .ok()
-                .and_then(|v| v.parse().ok())
-                .unwrap_or_else(|| {
-                    std::thread::available_parallelism().map_or(2, |n| (n.get() / 2).clamp(2, 4))
-                });
-            Compiler::new(threads)
-        });
+        static GLOBAL: LazyLock<Arc<Compiler>> = LazyLock::new(|| Compiler::new(crate::options::get().compile_threads));
         &GLOBAL
     }
 
@@ -251,7 +249,10 @@ impl Compiler {
     }
 
     /// A separate pool for callers with a different scheduling policy.
+    /// On wasm32, which cannot start a thread, it has no workers whatever
+    /// `threads` asks: every pipeline is built inline by its first user.
     pub fn with_worker_setup(threads: usize, name: &str, setup: fn()) -> Arc<Self> {
+        let threads = if cfg!(target_arch = "wasm32") { 0 } else { threads };
         let c = Arc::new(Self {
             queues: Mutex::default(),
             ready: Condvar::new(),

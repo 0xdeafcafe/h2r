@@ -220,9 +220,10 @@ site ships the World-based game and reads only the disc's data.
 wasm32 build and the fix. The Pages workflow checks the crates that build
 for wasm32 already, so they stay clean.
 
-A wasm backend for the lifter, so the browser would lift the visitor's XBE
-itself, is not adopted: it would be retired with the lifter
-([lifter not-adopted](../lifter/notes/not-adopted.md)).
+The lifter has a WebAssembly backend ([wasm-tier.md](../lifter/wasm-tier.md)):
+the page can lift the visitor's XBE into one module and run it against the
+runtime's wasm32 port. Lifted code is made in the browser from their disc
+and never served.
 
 The editor at h2r.forbes.red/editor is Studio's own `web` build, a module of
 its own (`crates/apps/studio-web`). The lite editor at /editor/lite/ is a

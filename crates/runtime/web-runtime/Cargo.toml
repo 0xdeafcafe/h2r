@@ -1,0 +1,41 @@
+[package]
+name = "web-runtime"
+description = "The runtime the lifted game needs in the browser: guest RAM in linear memory, the cooperative kernel stepped a frame at a time, the disc and saves through the page (docs/runtime/web-runtime.md)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[package.metadata.h2]
+status = "in progress"
+doc = ["runtime/web-runtime.md"]
+
+[lib]
+# cdylib: the wasm32-unknown-unknown module the page's game worker loads.
+# rlib: the host tests.
+crate-type = ["cdylib", "rlib"]
+
+[features]
+default = ["machine"]
+# The machine: runtime, kernel and VFS under the page's step loop
+# (src/machine.rs, src/storage.rs) and, on wasm32, the `h2rt_*` exports.
+# Without it the crate is the std-only page contract (options, clock, disc
+# reader, module table, store codec, frame clock).
+machine = ["dep:runtime", "dep:kernel", "dep:vfs", "dep:x87", "dep:ir", "dep:xbe", "dep:timeline"]
+
+[dependencies]
+runtime = { workspace = true, optional = true }
+# No default features: zstd is C (docs/runtime/web-runtime.md).
+kernel = { path = "../kernel", default-features = false, optional = true }
+vfs = { workspace = true, optional = true }
+# The 35 x87 helpers and the SSE helper the import table hands the lifted module.
+x87 = { workspace = true, optional = true }
+ir = { workspace = true, optional = true }
+xbe = { workspace = true, optional = true }
+timeline = { path = "../timeline", optional = true }
+
+[dev-dependencies]
+# src/abi.rs's slot order is pinned to the fast tier's `h2clif_imports`.
+clif = { workspace = true }
+
+[lints]
+workspace = true

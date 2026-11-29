@@ -15,6 +15,9 @@ pub const ATTR_NORMAL: u32 = 0x80;
 pub const FATX_ATTRIBUTES: u32 =
     ATTR_READONLY | ATTR_HIDDEN | ATTR_SYSTEM | ATTR_DIRECTORY | ATTR_ARCHIVE;
 
+#[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+static WEB_NOW: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 /// NT file time: 100 ns ticks since 1601-01-01, UTC.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Timestamp(pub u64);
@@ -31,7 +34,21 @@ impl Timestamp {
         Self(ticks)
     }
     pub fn now() -> Self {
-        Self::from_system(SystemTime::now()).fatx()
+        #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+        {
+            Self::from_system(SystemTime::now()).fatx()
+        }
+        // `SystemTime::now` panics in the browser: the web runtime sets
+        // the page's wall clock before each step (docs/runtime/web-runtime.md).
+        #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+        {
+            Self(WEB_NOW.load(std::sync::atomic::Ordering::Relaxed)).fatx()
+        }
+    }
+    /// The wall clock [`Timestamp::now`] answers in the browser.
+    #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+    pub fn set_web_now(now: Self) {
+        WEB_NOW.store(now.0, std::sync::atomic::Ordering::Relaxed);
     }
     /// FATX uses a 2000 epoch and two-second resolution; use UTC deterministically.
     pub fn fatx(self) -> Self {

@@ -344,7 +344,7 @@ mod clock {
     }
 }
 
-#[cfg(not(target_vendor = "apple"))]
+#[cfg(not(any(target_vendor = "apple", all(target_arch = "wasm32", target_os = "unknown"))))]
 mod clock {
     use std::sync::OnceLock;
     use std::time::Instant;
@@ -354,6 +354,28 @@ mod clock {
         static E: OnceLock<Instant> = OnceLock::new();
         E.get_or_init(Instant::now).elapsed().as_nanos() as u64
     }
+}
+
+/// The browser (wasm32-unknown-unknown) has no `Instant`: it panics there.
+/// The web runtime pushes the page's monotonic clock in before each step
+/// ([`set_now_ns`], docs/runtime/web-runtime.md).
+#[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+mod clock {
+    use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+
+    pub(super) static NOW: AtomicU64 = AtomicU64::new(0);
+
+    #[inline]
+    pub(super) fn now_ns() -> u64 {
+        NOW.load(Relaxed)
+    }
+}
+
+/// Set the clock [`now_ns`] reads in the browser: the page's monotonic
+/// time in nanoseconds. It never goes back.
+#[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+pub fn set_now_ns(ns: u64) {
+    clock::NOW.fetch_max(ns, std::sync::atomic::Ordering::Relaxed);
 }
 
 /// True while `cat` is being recorded. One relaxed load.

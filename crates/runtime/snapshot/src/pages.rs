@@ -118,7 +118,7 @@ pub fn encode(ram: &[u8], base: Option<&Base<'_>>) -> Result<(Vec<u8>, PageStats
         for &i in *frame {
             plain.extend_from_slice(&ram[i * PAGE..(i + 1) * PAGE]);
         }
-        w.blob(&zstd::bulk::compress(&plain, LEVEL).map_err(Error::Io)?);
+        w.blob(&crate::compress::compress(&plain, LEVEL).map_err(Error::Io)?);
     }
     stats.frames = frames.len();
     Ok((w.into_bytes(), stats))
@@ -199,7 +199,7 @@ pub fn decode(bytes: &[u8], out: &mut [u8], base: Option<&[u8]>) -> Result<PageS
                 if pending.is_empty() {
                     let frame = r.blob()?;
                     plain.resize(FRAME_PAGES * PAGE, 0);
-                    let n = zstd::bulk::decompress_to_buffer(frame, &mut plain)
+                    let n = crate::compress::decompress_to_buffer(frame, &mut plain)
                         .map_err(|_| corrupt(format!("frame for page {i:#x}")))?;
                     plain.truncate(n);
                     if plain.is_empty() || !plain.len().is_multiple_of(PAGE) {

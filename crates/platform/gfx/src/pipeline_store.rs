@@ -63,20 +63,22 @@ pub const PREWARM_PROGRAMS: usize = 1024;
 /// its size (fewer do when they are a quarter of it).
 pub const COMPACT_DEAD_LINES: usize = 256;
 
-/// Where the cache lives: `H2_PIPELINE_CACHE` (a file path, or `off`),
-/// else [`FILE_NAME`] in the cache directory ([`host_dirs::cache`]).
-/// `None` turns it off.
+/// Where the cache lives ([`crate::options`]): on a host
+/// `H2_PIPELINE_CACHE` (a file path, or `off`), else [`FILE_NAME`] in the
+/// cache directory ([`host_dirs::cache`]); on wasm32 what the page passed,
+/// off by default. `None` turns it off.
 pub fn default_path() -> Option<PathBuf> {
-    path_from(std::env::var_os("H2_PIPELINE_CACHE"), host_dirs::cache())
+    crate::options::get().pipeline_cache
 }
 
-/// Most programs prewarmed per scope: `H2_PREWARM_PROGRAMS` (a count; `0`
-/// or `off` prewarms no program), else [`PREWARM_PROGRAMS`].
+/// Most programs prewarmed per scope ([`crate::options`]): on a host
+/// `H2_PREWARM_PROGRAMS` (a count; `0` or `off` prewarms no program), else
+/// [`PREWARM_PROGRAMS`]; on wasm32 what the page passed, 0 by default.
 pub fn prewarm_cap() -> usize {
-    cap_from(std::env::var_os("H2_PREWARM_PROGRAMS"))
+    crate::options::get().prewarm_programs
 }
 
-fn cap_from(var: Option<OsString>) -> usize {
+pub(crate) fn cap_from(var: Option<OsString>) -> usize {
     let Some(v) = var else {
         return PREWARM_PROGRAMS;
     };
@@ -87,7 +89,7 @@ fn cap_from(var: Option<OsString>) -> usize {
     }
 }
 
-fn path_from(var: Option<std::ffi::OsString>, cache_dir: Option<PathBuf>) -> Option<PathBuf> {
+pub(crate) fn path_from(var: Option<std::ffi::OsString>, cache_dir: Option<PathBuf>) -> Option<PathBuf> {
     match var {
         Some(v) if v == "off" || v == "0" || v.is_empty() => None,
         Some(v) => Some(PathBuf::from(v)),

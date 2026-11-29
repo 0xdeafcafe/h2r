@@ -92,8 +92,13 @@ pub fn published() -> Option<Arc<Batch>> {
     PUBLISHED.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
-/// The frame graph recorded the pass for a view.
+/// The frame graph recorded the pass for a view. Not noted on wasm32,
+/// whose `Instant::now` panics; it has no window line pass to leave the
+/// lines to.
 pub fn note_drawn() {
+    if cfg!(target_arch = "wasm32") {
+        return;
+    }
     *DREW.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
 }
 

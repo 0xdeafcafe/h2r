@@ -22,7 +22,14 @@
 //!    and their encoder), [`ring`] (upload rings), [`churn`] (resource and
 //!    pass counters), [`blit`], [`readback`], [`depth_bits`], [`raster`]
 //!    (render scale), [`timing`] (GPU time per stage), [`present_camera`] and [`world_lines`] (the editor's
-//!    line overlay).
+//!    line overlay), [`options`] (compile workers and the pipeline cache,
+//!    from the environment or the caller).
+//!
+//! On wasm32 the same layer runs on WebGPU in a Web Worker
+//! (docs/runtime/wasm32-port.md, `gfx`): `GfxContext::for_offscreen_canvas`
+//! makes the device asynchronously on the worker's `OffscreenCanvas`, the
+//! caller passes the [`options`], pipelines are built inline, the pipeline
+//! cache is off, and [`Presenter::present`] is called once per page frame.
 
 #[cfg(feature = "gpu")]
 pub mod blit;
@@ -40,6 +47,8 @@ pub mod external;
 pub mod format;
 pub mod guest_program;
 pub mod guest_projection;
+#[cfg(feature = "gpu")]
+pub mod options;
 #[cfg(feature = "gpu")]
 pub mod pipeline;
 #[cfg(feature = "gpu")]
@@ -69,6 +78,8 @@ pub mod xdk;
 
 #[cfg(feature = "gpu")]
 pub use context::{GfxContext, GfxError, GpuHost, instance, instance_for};
+#[cfg(feature = "gpu")]
+pub use options::GfxOptions;
 pub use format::{D3DFormat, HostFormat};
 /// The display's gamma ramp the present applies.
 pub use frame_types::display::gamma as display_gamma;

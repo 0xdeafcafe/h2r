@@ -6,6 +6,12 @@
 //! pixel size, and forwards resize events to [`Presenter::resize`]. Anything
 //! that implements `raw-window-handle`'s `HasWindowHandle + HasDisplayHandle`
 //! (via `wgpu::SurfaceTarget`) works.
+//!
+//! On wasm32 the surface is a Web Worker's `OffscreenCanvas`
+//! (`GfxContext::for_offscreen_canvas`), and the worker's animation frame
+//! callback runs [`Presenter::acquire`] and [`Presenter::present`] once per
+//! page frame. Neither waits: WebGPU shows the canvas's texture when the
+//! callback returns (docs/runtime/wasm32-port.md, `gfx`).
 
 use crate::context::{GfxContext, GfxError};
 

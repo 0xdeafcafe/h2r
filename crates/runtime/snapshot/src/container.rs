@@ -183,7 +183,7 @@ impl SnapshotWriter {
         for (tag, version, codec, raw) in &self.sections {
             let (code, stored) = match codec {
                 Codec::Stored => (0u8, None),
-                Codec::Zstd => (1, Some(zstd::bulk::compress(raw, 1).map_err(Error::Io)?)),
+                Codec::Zstd => (1, Some(crate::compress::compress(raw, 1).map_err(Error::Io)?)),
             };
             let stored = stored.as_deref().unwrap_or(raw);
             w.raw(&tag.0)
@@ -316,7 +316,7 @@ impl<'a> Snapshot<'a> {
         let stored = &self.bytes[e.stored.clone()];
         let raw = match e.codec {
             Codec::Stored => stored.to_vec(),
-            Codec::Zstd => zstd::bulk::decompress(stored, e.raw_len as usize)
+            Codec::Zstd => crate::compress::decompress(stored, e.raw_len as usize)
                 .map_err(|_| Error::Checksum(tag.to_string()))?,
         };
         if raw.len() as u64 != e.raw_len || crc32fast::hash(&raw) != e.crc {

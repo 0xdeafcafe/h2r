@@ -44,6 +44,7 @@ opt = { path = "crates/recompiler/opt" }
 lift = { path = "crates/recompiler/lift" }
 emit = { path = "crates/recompiler/emit" }
 clif = { path = "crates/recompiler/clif" }
+wasmgen-abi = { path = "crates/recompiler/wasmgen-abi" }
 simd = { path = "crates/recompiler/simd" }
 sim-core = { path = "crates/rewrites/sim-core" }
 sim-effects = { path = "crates/rewrites/sim-effects" }
