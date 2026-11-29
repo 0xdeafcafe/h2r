@@ -17,6 +17,13 @@ pub(super) fn show_button(ui: &Ui, app: &App, actions: &mut Vec<Action>) -> bool
     }
     let hovered = ui.is_item_hovered();
     ui.set_item_tooltip("Show: what the viewport draws");
+    // Placements dragged over the button open the list, to be let go on
+    // their layer.
+    if super::interact::dragging_over(ui, |p| {
+        matches!(p, crate::app::interact::Payload::Placements(_))
+    }) {
+        ui.open_popup("viewport-layers");
+    }
     if let Some(_popup) = ui.begin_popup("viewport-layers") {
         controls(ui, app, actions);
     }
@@ -58,6 +65,14 @@ fn controls(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
             layers.set(id, on);
             changed = true;
         }
+        actions.extend(super::interact::drop_target(
+            ui,
+            |p| {
+                matches!(p, crate::app::interact::Payload::Placements(_))
+                    .then_some(crate::app::interact::Target::Layer(id))
+            },
+            |p, t| app.drop_check(p, t),
+        ));
     }
     if changed {
         actions.push(Action::SetLayers(layers));

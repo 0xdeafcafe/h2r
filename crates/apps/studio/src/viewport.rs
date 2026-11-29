@@ -527,6 +527,38 @@ impl ViewportView {
             return;
         };
         ui.image(texture, size);
+        // A tag dragged from the Browser is placed where the cursor meets
+        // the level (`app::interact`); off the level it has nowhere to go.
+        let dropped = crate::ui::interact::drop_target(
+            ui,
+            |p| {
+                if !matches!(p, crate::app::interact::Payload::Tag(_)) {
+                    return None;
+                }
+                let m = ui.io().mouse_pos();
+                let uv = [(m[0] - origin[0]) / size[0], (m[1] - origin[1]) / size[1]];
+                let ray = app.session.camera().ray(uv[0], uv[1], size[0] / size[1].max(1.0));
+                let at = app
+                    .session
+                    .surface_hit_visible(&ray, &app.layers)
+                    .unwrap_or([f32::NAN; 3]);
+                Some(crate::app::interact::Target::Viewport { at })
+            },
+            |p, t| match t {
+                crate::app::interact::Target::Viewport { at } if at[0].is_nan() => {
+                    Err("the cursor is off the level: drop it on a surface".into())
+                }
+                _ => app.drop_check(p, t),
+            },
+        );
+        // Off the level nothing is placed and nothing is logged.
+        actions.extend(dropped.filter(|a| {
+            !matches!(
+                a,
+                Action::Drop { target: crate::app::interact::Target::Viewport { at }, .. }
+                    if at[0].is_nan()
+            )
+        }));
         let rect = [origin[0], origin[1], size[0], size[1]];
         self.shown = Some(rect);
         {

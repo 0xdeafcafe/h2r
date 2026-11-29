@@ -144,6 +144,9 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::geometry::Geometry));
     // The BSP area picker: area.list, area.select, area.mode, area.hover.
     api.register(Box::new(super::areas::Areas));
+    // The clipboard, the drops and the shortcut table (app::interact,
+    // app::shortcuts).
+    api.register(Box::new(super::interact::Interact));
     // The Textures tool: the open map's bitmaps, paint, import and export.
     api.register(Box::new(super::bitmaps::Bitmaps));
     // ai.*: the shared AI layer's providers, jobs, budget and provenance.

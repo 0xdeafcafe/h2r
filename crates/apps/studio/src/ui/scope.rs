@@ -12,7 +12,7 @@
 //! back as an [`Asked`], which the shell runs once the frame's windows are
 //! built ([`run`]), so a frame draws one scope from start to end.
 
-use dear_imgui_rs::{Key, StyleColor, Ui};
+use dear_imgui_rs::{StyleColor, Ui};
 
 use crate::app::shell::{CrumbTo, Scope};
 use crate::app::{Action, App};
@@ -33,21 +33,10 @@ pub(super) fn run(app: &mut App, asked: Asked) {
     }
 }
 
-/// The key of a scope's shortcut, with Cmd (or Ctrl).
-const KEYS: [Key; 5] = [Key::Key1, Key::Key2, Key::Key3, Key::Key4, Key::Key5];
-
-/// The shortcut's text for tooltips and the View menu.
+/// The shortcut's text for tooltips and the View menu, from the one
+/// table (`app::shortcuts`).
 pub(super) fn shortcut_text(scope: Scope) -> String {
-    format!("Cmd+{}", scope.index() + 1)
-}
-
-/// The scope a shortcut pressed this frame picks. The caller has checked
-/// that Cmd is down and that no text field has the keyboard.
-pub(super) fn shortcut(ui: &Ui) -> Option<Scope> {
-    Scope::ALL
-        .into_iter()
-        .zip(KEYS)
-        .find_map(|(scope, key)| ui.is_key_pressed(key).then_some(scope))
+    crate::app::shortcuts::text(crate::app::shortcuts::Command::Scope(scope.index() as u8))
 }
 
 /// A scope's button label: Level names the level that is open.
@@ -167,7 +156,6 @@ mod tests {
     fn the_shortcuts_count_the_scopes_in_bar_order() {
         let texts: Vec<String> = Scope::ALL.into_iter().map(shortcut_text).collect();
         assert_eq!(texts, ["Cmd+1", "Cmd+2", "Cmd+3", "Cmd+4", "Cmd+5"]);
-        assert_eq!(KEYS.len(), Scope::ALL.len());
     }
 
     #[test]

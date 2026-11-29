@@ -257,6 +257,9 @@ the window and the API stay one path.
   structure's boxes (`cleared` whether it had any). A paired game gets
   both live as the `collision` row; the save writes the boxes;
   docs/editor/modeling.md, "Interfaces".
+- **Interaction.** `api/interact.rs`: `clipboard.*`, `drop.check`,
+  `drop.apply` and `shortcut.list`, with the payload and target forms, in
+  [studio-redesign.md](studio-redesign.md#interaction-over-the-api).
 - **BSP areas.** `api/areas.rs`: `area.list` gives each BSP with its
   clusters and instanced geometry (friendly name, face count, selected,
   hovered), the click mode and the hovered or selected area's chip;

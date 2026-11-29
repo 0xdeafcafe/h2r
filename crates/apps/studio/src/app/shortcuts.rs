@@ -1,0 +1,651 @@
+//! The one shortcut table (docs/editor/studio-redesign.md, "Interaction").
+//!
+//! Every key Studio answers is a row of [`TABLE`] (the mesh keymap's rows
+//! come from [`mesh_tool::KEYMAP`], its own list): the chord, the context
+//! it is live in, and what it runs. The shell runs its rows from the table
+//! (`ui::Studio::shortcuts`); a row with [`Run::Panel`] is run by the panel
+//! that owns its widget (the script editor, the terminal, a text field) and
+//! is listed here so the cheat sheet, the menus and the uniqueness check
+//! see it.
+//!
+//! Contexts form a tree ([`Context::parent`]). The keys go to the focused
+//! panel's context and its ancestors, the nearest first, so a row can hide
+//! an outer one. It must say so ([`Shortcut::over`]): the check in this
+//! file's tests fails on a chord bound twice in one context, and on one
+//! that hides an outer row without saying so.
+use super::mesh_tool;
+
+/// Where a shortcut is live.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Context {
+    /// Everywhere, unless the game or a terminal has the keyboard.
+    Global,
+    /// A level shows (the Scene surface), whichever of its panels is
+    /// focused, the field panels excepted.
+    Scene,
+    /// The mouse is over the viewport.
+    Viewport,
+    /// The Scene tab has the focus and the mouse is off the viewport.
+    Outliner,
+    /// A BSP area or model section is in edit mode.
+    MeshEdit,
+    /// A field panel (the Inspector, the Tags form) has the focus.
+    Fields,
+    /// The Browser has the focus.
+    Browser,
+    /// The Textures canvas.
+    Textures,
+    /// The UI Screens canvas.
+    UiScreens,
+    /// The game type script's text.
+    Script,
+    /// The console's terminal.
+    Console,
+    /// The Game panel with the game's input captured.
+    Game,
+    /// A text or number field being typed in.
+    Form,
+}
+
+impl Context {
+    /// The cheat sheet's order.
+    pub const ALL: [Context; 13] = [
+        Context::Global,
+        Context::Scene,
+        Context::Viewport,
+        Context::Outliner,
+        Context::MeshEdit,
+        Context::Fields,
+        Context::Browser,
+        Context::Form,
+        Context::Textures,
+        Context::UiScreens,
+        Context::Script,
+        Context::Console,
+        Context::Game,
+    ];
+
+    /// The context whose rows are live too, behind this one's.
+    pub const fn parent(self) -> Option<Context> {
+        match self {
+            Context::Global => None,
+            Context::Viewport | Context::Outliner | Context::MeshEdit => Some(Context::Scene),
+            Context::Scene
+            | Context::Fields
+            | Context::Browser
+            | Context::Textures
+            | Context::UiScreens
+            | Context::Script
+            | Context::Console
+            | Context::Game
+            | Context::Form => Some(Context::Global),
+        }
+    }
+
+    /// Whether `self` is `outer` or inside it.
+    pub fn within(self, outer: Context) -> bool {
+        let mut at = Some(self);
+        while let Some(c) = at {
+            if c == outer {
+                return true;
+            }
+            at = c.parent();
+        }
+        false
+    }
+
+    /// This context and its ancestors, the nearest first.
+    pub fn chain(self) -> Vec<Context> {
+        let mut out = vec![self];
+        while let Some(p) = out.last().and_then(|c| c.parent()) {
+            out.push(p);
+        }
+        out
+    }
+
+    pub const fn id(self) -> &'static str {
+        match self {
+            Context::Global => "global",
+            Context::Scene => "scene",
+            Context::Viewport => "viewport",
+            Context::Outliner => "outliner",
+            Context::MeshEdit => "mesh-edit",
+            Context::Fields => "fields",
+            Context::Browser => "browser",
+            Context::Textures => "textures",
+            Context::UiScreens => "ui-screens",
+            Context::Script => "script",
+            Context::Console => "console",
+            Context::Game => "game",
+            Context::Form => "form",
+        }
+    }
+
+    /// The cheat sheet's heading.
+    pub const fn title(self) -> &'static str {
+        match self {
+            Context::Global => "Everywhere",
+            Context::Scene => "Level",
+            Context::Viewport => "Viewport (under the mouse)",
+            Context::Outliner => "Scene list",
+            Context::MeshEdit => "Edit mode",
+            Context::Fields => "Fields",
+            Context::Browser => "Browser",
+            Context::Textures => "Textures",
+            Context::UiScreens => "UI Screens",
+            Context::Script => "Script editor",
+            Context::Console => "Terminal",
+            Context::Game => "Game panel",
+            Context::Form => "A field being typed in",
+        }
+    }
+}
+
+/// A key with exactly these modifiers. `cmd` is Cmd on a Mac and Ctrl
+/// elsewhere; `ctrl` is the Control key itself, where a row needs it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Chord {
+    /// The key's name: a letter, a digit, `Enter`, `Delete`, `Backspace`,
+    /// `Escape`, `Tab`, `Space`, `Home`, `Left`, `Right`, `Up`, `Down`,
+    /// `PageUp`, `PageDown`, `F2`, `F5`, `F12`, or one of `/ . [ ] = -`.
+    pub key: &'static str,
+    pub cmd: bool,
+    pub ctrl: bool,
+    pub shift: bool,
+    pub alt: bool,
+}
+
+impl Chord {
+    /// As the menus and tooltips write it: `Shift+Cmd+Z`.
+    pub fn label(&self) -> String {
+        let mut s = String::new();
+        for (on, name) in [
+            (self.ctrl, "Ctrl+"),
+            (self.alt, "Alt+"),
+            (self.shift, "Shift+"),
+            (self.cmd, "Cmd+"),
+        ] {
+            if on {
+                s.push_str(name);
+            }
+        }
+        s.push_str(match self.key {
+            "Delete" => "Del",
+            "Escape" => "Esc",
+            key => key,
+        });
+        s
+    }
+}
+
+const fn key(key: &'static str) -> Chord {
+    Chord { key, cmd: false, ctrl: false, shift: false, alt: false }
+}
+const fn cmd(key: &'static str) -> Chord {
+    Chord { key, cmd: true, ctrl: false, shift: false, alt: false }
+}
+const fn shift(key: &'static str) -> Chord {
+    Chord { key, cmd: false, ctrl: false, shift: true, alt: false }
+}
+const fn shift_cmd(key: &'static str) -> Chord {
+    Chord { key, cmd: true, ctrl: false, shift: true, alt: false }
+}
+const fn alt(key: &'static str) -> Chord {
+    Chord { key, cmd: false, ctrl: false, shift: false, alt: true }
+}
+const fn shift_alt(key: &'static str) -> Chord {
+    Chord { key, cmd: false, ctrl: false, shift: true, alt: true }
+}
+const fn ctrl(key: &'static str) -> Chord {
+    Chord { key, cmd: false, ctrl: true, shift: false, alt: false }
+}
+
+/// What the shell runs for a row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Command {
+    Palette,
+    CommandBar,
+    CheatSheet,
+    OpenSource,
+    Save,
+    ExportMap,
+    Quit,
+    Undo,
+    Redo,
+    Copy,
+    Cut,
+    Paste,
+    Duplicate,
+    Delete,
+    /// Put the keyboard in the focused panel's search box.
+    Find,
+    /// Leave the innermost thing: a placing tool, edit mode, the
+    /// selection, a followed tag.
+    StepOut,
+    /// Frame the selection.
+    Frame,
+    FrameAll,
+    GizmoMove,
+    GizmoRotate,
+    GizmoScale,
+    LocalAxes,
+    /// A scope of the scope bar, by its index.
+    Scope(u8),
+    NavBack,
+    NavForward,
+    PreviewInGame,
+    /// The previous or next row of the Scene list.
+    RowUp,
+    RowDown,
+}
+
+/// Who answers the key.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Run {
+    /// The shell, from the table.
+    Shell(Command),
+    /// The panel that owns the widget; the table lists it.
+    Panel,
+}
+
+/// One row of the table.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Shortcut {
+    pub chord: Chord,
+    pub context: Context,
+    pub run: Run,
+    /// What it does, as the cheat sheet says it.
+    pub label: &'static str,
+    /// It hides a row of an outer context on purpose.
+    pub over: bool,
+}
+
+const fn shell(chord: Chord, context: Context, command: Command, label: &'static str) -> Shortcut {
+    Shortcut { chord, context, run: Run::Shell(command), label, over: false }
+}
+const fn panel(chord: Chord, context: Context, label: &'static str) -> Shortcut {
+    Shortcut { chord, context, run: Run::Panel, label, over: false }
+}
+const fn over(row: Shortcut) -> Shortcut {
+    Shortcut { over: true, ..row }
+}
+
+use Command as C;
+use Context as X;
+
+/// Every shortcut but the mesh keymap's ([`all`] adds those).
+pub const TABLE: &[Shortcut] = &[
+    // Everywhere.
+    shell(cmd("P"), X::Global, C::Palette, "Quick open"),
+    shell(cmd("K"), X::Global, C::CommandBar, "Command bar: go to anything, run any command"),
+    shell(cmd("/"), X::Global, C::CheatSheet, "Keyboard shortcuts"),
+    shell(cmd("O"), X::Global, C::OpenSource, "Open a disc or map"),
+    shell(cmd("S"), X::Global, C::Save, "Save the document in front"),
+    shell(cmd("Q"), X::Global, C::Quit, "Quit"),
+    shell(cmd("Z"), X::Global, C::Undo, "Undo"),
+    shell(shift_cmd("Z"), X::Global, C::Redo, "Redo"),
+    shell(cmd("Y"), X::Global, C::Redo, "Redo"),
+    shell(cmd("F"), X::Global, C::Find, "Search the focused panel"),
+    shell(cmd("1"), X::Global, C::Scope(0), "Project"),
+    shell(cmd("2"), X::Global, C::Scope(1), "Level"),
+    shell(cmd("3"), X::Global, C::Scope(2), "Engine"),
+    shell(cmd("4"), X::Global, C::Scope(3), "Disc"),
+    shell(cmd("5"), X::Global, C::Scope(4), "Package"),
+    shell(cmd("Enter"), X::Global, C::PreviewInGame, "Preview in game"),
+    panel(key("F5"), X::Global, "Play"),
+    panel(shift("F5"), X::Global, "Stop the game"),
+    panel(cmd("R"), X::Global, "Run a console command"),
+    // A level.
+    shell(shift_cmd("S"), X::Scene, C::ExportMap, "Export the map"),
+    shell(alt("Left"), X::Scene, C::NavBack, "Back"),
+    shell(alt("Right"), X::Scene, C::NavForward, "Forward"),
+    shell(cmd("C"), X::Scene, C::Copy, "Copy the selected placements"),
+    shell(cmd("X"), X::Scene, C::Cut, "Cut the selected placements"),
+    shell(cmd("V"), X::Scene, C::Paste, "Paste at the cursor"),
+    shell(cmd("D"), X::Scene, C::Duplicate, "Duplicate the selection"),
+    shell(key("Delete"), X::Scene, C::Delete, "Delete the selection"),
+    shell(key("Backspace"), X::Scene, C::Delete, "Delete the selection"),
+    shell(key("Escape"), X::Scene, C::StepOut, "Step out: the tool, edit mode, then the selection"),
+    shell(key("W"), X::Scene, C::GizmoMove, "Move gizmo"),
+    shell(key("E"), X::Scene, C::GizmoRotate, "Rotate gizmo"),
+    shell(key("R"), X::Scene, C::GizmoScale, "Scale gizmo"),
+    shell(key("X"), X::Scene, C::LocalAxes, "Gizmo in local or world axes"),
+    shell(key("F"), X::Scene, C::Frame, "Frame the selection"),
+    shell(key("Home"), X::Scene, C::FrameAll, "Frame the level"),
+    // Under the mouse in the viewport (`ui::tool_options::nudge_keys`,
+    // `ui::play`).
+    panel(key("Left"), X::Viewport, "Nudge left"),
+    panel(key("Right"), X::Viewport, "Nudge right"),
+    panel(key("Up"), X::Viewport, "Nudge forward"),
+    panel(key("Down"), X::Viewport, "Nudge back"),
+    panel(key("PageUp"), X::Viewport, "Nudge up"),
+    panel(key("PageDown"), X::Viewport, "Nudge down"),
+    panel(shift("Left"), X::Viewport, "Turn left"),
+    panel(shift("Right"), X::Viewport, "Turn right"),
+    panel(shift("Up"), X::Viewport, "Pitch up"),
+    panel(shift("Down"), X::Viewport, "Pitch down"),
+    panel(shift("PageUp"), X::Viewport, "Roll right"),
+    panel(shift("PageDown"), X::Viewport, "Roll left"),
+    panel(key("T"), X::Viewport, "Put the player under the cursor (a game running)"),
+    // The Scene list.
+    shell(key("Up"), X::Outliner, C::RowUp, "The placement above"),
+    shell(key("Down"), X::Outliner, C::RowDown, "The placement below"),
+    shell(key("Enter"), X::Outliner, C::Frame, "Frame the selection"),
+    // Edit mode: the keymap's own rows follow in `all`.
+    panel(key("Tab"), X::MeshEdit, "Leave edit mode"),
+    // A field panel.
+    shell(cmd("C"), X::Fields, C::Copy, "Copy the selected field's value (a list: its elements)"),
+    shell(cmd("X"), X::Fields, C::Cut, "Cut the shown element of the selected list"),
+    shell(cmd("V"), X::Fields, C::Paste, "Paste onto the selected field"),
+    shell(cmd("D"), X::Fields, C::Duplicate, "Duplicate the shown element of the selected list"),
+    shell(key("Escape"), X::Fields, C::StepOut, "Step out: back from the tag followed"),
+    // The Browser.
+    shell(cmd("C"), X::Browser, C::Copy, "Copy the selected tag's path"),
+    // A field being typed in (Dear ImGui's own).
+    panel(key("Tab"), X::Form, "The next field"),
+    panel(shift("Tab"), X::Form, "The field before"),
+    panel(key("Enter"), X::Form, "Keep what was typed"),
+    panel(key("Escape"), X::Form, "Put the old value back"),
+    panel(cmd("C"), X::Form, "Copy the text"),
+    panel(cmd("X"), X::Form, "Cut the text"),
+    panel(cmd("V"), X::Form, "Paste text"),
+    panel(cmd("A"), X::Form, "Select all the text"),
+    over(panel(cmd("Z"), X::Form, "Undo the typing")),
+    // The Textures canvas (`ui::textures`).
+    panel(key("B"), X::Textures, "Brush"),
+    panel(key("E"), X::Textures, "Eraser"),
+    panel(key("S"), X::Textures, "Clone"),
+    panel(key("G"), X::Textures, "Fill"),
+    panel(key("I"), X::Textures, "Eyedropper"),
+    panel(key("X"), X::Textures, "Swap the two colours"),
+    panel(key("["), X::Textures, "A smaller brush"),
+    panel(key("]"), X::Textures, "A larger brush"),
+    // The UI Screens canvas (`ui::ui_screens::edit`).
+    panel(key("Left"), X::UiScreens, "Move the widget left"),
+    panel(key("Right"), X::UiScreens, "Move the widget right"),
+    panel(key("Up"), X::UiScreens, "Move the widget up"),
+    panel(key("Down"), X::UiScreens, "Move the widget down"),
+    panel(key("Escape"), X::UiScreens, "Select no widget"),
+    // The game type script (`ui::game_script`).
+    over(panel(cmd("S"), X::Script, "Save the script")),
+    panel(ctrl("Space"), X::Script, "Completions"),
+    panel(cmd("."), X::Script, "Quick fixes"),
+    panel(key("F2"), X::Script, "Rename"),
+    panel(key("F12"), X::Script, "Go to the definition"),
+    panel(shift_alt("F"), X::Script, "Format"),
+    panel(key("Escape"), X::Script, "Close the menu"),
+    // The terminal (`ui::console::terminal`).
+    panel(cmd("C"), X::Console, "Copy the selection"),
+    panel(cmd("V"), X::Console, "Paste"),
+    // The Game panel.
+    panel(key("Escape"), X::Game, "Give the keyboard and mouse back"),
+];
+
+/// A row of [`all`]: the table's, or one of the mesh keymap's.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Row {
+    pub chord: Chord,
+    pub context: Context,
+    pub run: Run,
+    pub label: String,
+    pub over: bool,
+}
+
+/// `ExtrudeFaces` as `Extrude faces`.
+fn words(name: &str) -> String {
+    let mut out = String::new();
+    for (i, c) in name.chars().enumerate() {
+        if c.is_ascii_uppercase() && i > 0 {
+            out.push(' ');
+            out.push(c.to_ascii_lowercase());
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// The mesh keymap's chord as the table's: its Ctrl is Cmd on a Mac.
+fn mesh_chord(c: mesh_tool::Chord) -> Chord {
+    Chord { key: c.key, cmd: c.ctrl, ctrl: false, shift: c.shift, alt: c.alt }
+}
+
+/// Every shortcut: [`TABLE`], then edit mode's keymap. Edit mode has the
+/// keys while a mesh is open (docs/editor/modeling.md, "Keys"), so its
+/// rows hide the level's on purpose.
+pub fn all() -> Vec<Row> {
+    let table = TABLE.iter().map(|s| Row {
+        chord: s.chord,
+        context: s.context,
+        run: s.run,
+        label: s.label.to_owned(),
+        over: s.over,
+    });
+    let mesh = mesh_tool::KEYMAP.iter().map(|(chord, key)| Row {
+        chord: mesh_chord(*chord),
+        context: Context::MeshEdit,
+        run: Run::Panel,
+        label: words(&format!("{key:?}")),
+        over: true,
+    });
+    table.chain(mesh).collect()
+}
+
+/// The first chord bound to a shell command, as the menus and tooltips
+/// write it; empty for a command with no key.
+pub fn text(command: Command) -> String {
+    TABLE
+        .iter()
+        .find(|s| s.run == Run::Shell(command))
+        .map(|s| s.chord.label())
+        .unwrap_or_default()
+}
+
+/// ` (Cmd+D)` for a tooltip or a button's hint; empty with no key.
+pub fn hint(command: Command) -> String {
+    match text(command) {
+        t if t.is_empty() => t,
+        t => format!(" ({t})"),
+    }
+}
+
+/// The shell command a chord runs with `leaf` as the focused context:
+/// the nearest context's row wins. `None` when no row has the chord, or
+/// the nearest one is a panel's own.
+pub fn resolve(leaf: Context, chord: Chord) -> Option<Command> {
+    for context in leaf.chain() {
+        if context == Context::MeshEdit
+            && mesh_tool::KEYMAP.iter().any(|(c, _)| mesh_chord(*c) == chord)
+        {
+            return None;
+        }
+        if let Some(row) = TABLE.iter().find(|s| s.context == context && s.chord == chord) {
+            return match row.run {
+                Run::Shell(command) => Some(command),
+                Run::Panel => None,
+            };
+        }
+    }
+    None
+}
+
+/// Why the table is not sound, one line per fault: a chord bound twice in
+/// one context, or a row that hides an outer context's without `over`.
+/// Two rows of one context may share a chord only when they are the same
+/// thing (the mesh keymap binds X and Delete to Delete).
+pub fn clashes(rows: &[Row]) -> Vec<String> {
+    let mut out = Vec::new();
+    for (i, a) in rows.iter().enumerate() {
+        for b in &rows[i + 1..] {
+            if a.chord != b.chord {
+                continue;
+            }
+            if a.context == b.context {
+                out.push(format!(
+                    "{} is bound twice in {}: {:?} and {:?}",
+                    a.chord.label(),
+                    a.context.id(),
+                    a.label,
+                    b.label
+                ));
+                continue;
+            }
+            let (inner, outer) = if a.context.within(b.context) {
+                (a, b)
+            } else if b.context.within(a.context) {
+                (b, a)
+            } else {
+                continue;
+            };
+            if !inner.over {
+                out.push(format!(
+                    "{} in {} ({:?}) hides {} ({:?}) without saying so",
+                    inner.chord.label(),
+                    inner.context.id(),
+                    inner.label,
+                    outer.context.id(),
+                    outer.label
+                ));
+            }
+        }
+    }
+    out
+}
+
+/// The cheat sheet: each context's rows under its title, a chord's text
+/// and what it does. Rows that are the same chord and label are one line.
+pub fn cheat_sheet() -> Vec<(Context, Vec<(String, String)>)> {
+    let rows = all();
+    Context::ALL
+        .into_iter()
+        .filter_map(|context| {
+            let mut lines: Vec<(String, String)> = Vec::new();
+            for r in rows.iter().filter(|r| r.context == context) {
+                let line = (r.chord.label(), r.label.clone());
+                if !lines.contains(&line) {
+                    lines.push(line);
+                }
+            }
+            (!lines.is_empty()).then_some((context, lines))
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn no_chord_is_bound_twice_and_every_shadow_says_so() {
+        let faults = clashes(&all());
+        assert!(faults.is_empty(), "{}", faults.join("\n"));
+    }
+
+    #[test]
+    fn the_check_finds_a_double_binding_and_a_silent_shadow() {
+        let row = |context, label: &str, over| Row {
+            chord: cmd("K"),
+            context,
+            run: Run::Panel,
+            label: label.to_owned(),
+            over,
+        };
+        let twice = clashes(&[row(X::Scene, "a", false), row(X::Scene, "b", false)]);
+        assert_eq!(twice.len(), 1, "{twice:?}");
+        assert!(twice[0].contains("bound twice in scene"), "{twice:?}");
+        let silent = clashes(&[row(X::Global, "a", false), row(X::Viewport, "b", false)]);
+        assert_eq!(silent.len(), 1, "{silent:?}");
+        assert!(silent[0].contains("hides global"), "{silent:?}");
+        // Said, it stands; and two contexts neither inside the other never clash.
+        assert!(clashes(&[row(X::Global, "a", false), row(X::Viewport, "b", true)]).is_empty());
+        assert!(clashes(&[row(X::Fields, "a", false), row(X::Scene, "b", false)]).is_empty());
+    }
+
+    #[test]
+    fn the_nearest_context_answers_a_chord() {
+        // The level's copy, the field panel's copy, and the same key in a
+        // context with no row of its own falls to no one.
+        assert_eq!(resolve(X::Viewport, cmd("C")), Some(C::Copy));
+        assert_eq!(resolve(X::Fields, cmd("C")), Some(C::Copy));
+        assert_eq!(resolve(X::Textures, cmd("C")), None);
+        // Global rows reach every context.
+        assert_eq!(resolve(X::Outliner, cmd("Z")), Some(C::Undo));
+        assert_eq!(resolve(X::Browser, shift_cmd("Z")), Some(C::Redo));
+        // The Scene list's arrows are its own; the viewport's are the
+        // nudge keys' (a panel row), not the list's.
+        assert_eq!(resolve(X::Outliner, key("Up")), Some(C::RowUp));
+        assert_eq!(resolve(X::Viewport, key("Up")), None);
+        // Edit mode has the keys: its X deletes faces, Cmd+X dissolves,
+        // Cmd+R cuts a loop, and the level's rows behind them stand down.
+        assert_eq!(resolve(X::MeshEdit, key("X")), None);
+        assert_eq!(resolve(X::MeshEdit, cmd("X")), None);
+        assert_eq!(resolve(X::MeshEdit, key("F")), None);
+        assert_eq!(resolve(X::Scene, key("F")), Some(C::Frame));
+        // What edit mode does not bind still reaches the level and the shell.
+        assert_eq!(resolve(X::MeshEdit, cmd("Z")), Some(C::Undo));
+        assert_eq!(resolve(X::MeshEdit, key("Home")), Some(C::FrameAll));
+    }
+
+    #[test]
+    fn the_standard_set_is_bound() {
+        for (command, want) in [
+            (C::Undo, "Cmd+Z"),
+            (C::Redo, "Shift+Cmd+Z"),
+            (C::Copy, "Cmd+C"),
+            (C::Cut, "Cmd+X"),
+            (C::Paste, "Cmd+V"),
+            (C::Duplicate, "Cmd+D"),
+            (C::Find, "Cmd+F"),
+            (C::Delete, "Del"),
+            (C::StepOut, "Esc"),
+            (C::Frame, "F"),
+            (C::CheatSheet, "Cmd+/"),
+            (C::Save, "Cmd+S"),
+        ] {
+            assert_eq!(text(command), want, "{command:?}");
+        }
+        assert_eq!(hint(C::Duplicate), " (Cmd+D)");
+        // Tab and Enter in forms, and the arrows.
+        let rows = all();
+        let has = |context, chord: Chord| rows.iter().any(|r| r.context == context && r.chord == chord);
+        assert!(has(X::Form, key("Tab")) && has(X::Form, shift("Tab")) && has(X::Form, key("Enter")));
+        for arrow in ["Left", "Right", "Up", "Down"] {
+            assert!(has(X::Viewport, key(arrow)), "{arrow}");
+        }
+    }
+
+    #[test]
+    fn the_cheat_sheet_is_the_table() {
+        let sheet = cheat_sheet();
+        let lines: usize = sheet.iter().map(|(_, l)| l.len()).sum();
+        let mut distinct: Vec<(Context, String, String)> = all()
+            .into_iter()
+            .map(|r| (r.context, r.chord.label(), r.label))
+            .collect();
+        distinct.dedup();
+        let mut seen = Vec::new();
+        for d in distinct {
+            if !seen.contains(&d) {
+                seen.push(d);
+            }
+        }
+        assert_eq!(lines, seen.len());
+        // Every context with a row has a section, in the sheet's order.
+        let titles: Vec<&str> = sheet.iter().map(|(c, _)| c.title()).collect();
+        assert_eq!(titles.first(), Some(&"Everywhere"));
+        assert!(titles.contains(&"Edit mode") && titles.contains(&"Fields"));
+        let edit = &sheet.iter().find(|(c, _)| *c == X::MeshEdit).unwrap().1;
+        assert!(edit.contains(&("Cmd+B".to_owned(), "Bevel".to_owned())), "{edit:?}");
+        assert!(edit.contains(&("Tab".to_owned(), "Leave edit mode".to_owned())));
+    }
+
+    #[test]
+    fn every_context_reaches_global() {
+        for c in Context::ALL {
+            assert!(c.within(X::Global), "{c:?}");
+            assert_eq!(c.chain().last(), Some(&X::Global));
+        }
+        assert!(X::Viewport.within(X::Scene) && !X::Scene.within(X::Viewport));
+        assert!(!X::Fields.within(X::Scene));
+    }
+}

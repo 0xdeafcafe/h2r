@@ -6,6 +6,7 @@
 
 mod bar;
 mod console;
+pub mod interact;
 mod scope;
 pub mod browser;
 pub mod forge_variant;
@@ -67,6 +68,7 @@ use crate::app::commands::MenuCommand;
 use crate::app::commands::menu_bar::WindowItem;
 use crate::app::panel_state::{Fix, Panel};
 use crate::app::shell::Scope;
+use crate::app::shortcuts::{self, Context};
 use crate::app::{Action, Answer, App, EditChoice, NavAction, SaveTarget, Surface};
 use crate::theme::{self, Fonts, icon};
 use crate::viewport::{GizmoOp, Gpu, ViewportView};
@@ -416,6 +418,14 @@ impl Studio {
         let scope_changed = self.previous_scope != Some(scope);
         let mut actions = Vec::new();
         self.service_window_menu(app, &mut actions);
+        // A copy's text goes to the system clipboard; the drag and focus
+        // of the frame before are whole (`ui::interact`).
+        if let Some(text) = app.take_clipboard_text() {
+            interact::set_system_text(ui, &text);
+        }
+        interact::begin_frame(
+            ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP),
+        );
         self.shortcuts(ui, app, &mut actions);
         if !self.palette.is_open(ui) && !self.console.keyboard_active() {
             self.play.shortcuts(ui);
@@ -424,6 +434,8 @@ impl Studio {
             let _t = span("ui.menu");
             self.menu_bar(ui, app, &mut actions);
         }
+        interact::sheet(ui);
+        interact::files_overlay(ui);
         // Asked for by the frame before (once its tabs exist).
         self.focus_game |= std::mem::take(&mut app.preview.focus_game);
         let focus_game = self.focus_game;
@@ -720,114 +732,261 @@ impl Studio {
         });
     }
 
+    /// The context the keys go to (`app::shortcuts::Context`): edit mode
+    /// while a mesh is open, the viewport under the mouse, else the
+    /// focused panel's, else the level's.
+    fn key_context(&self, app: &App) -> Context {
+        let map = app.surface().is_map();
+        if map && crate::viewport::mesh_tool::mesh_target(app).is_some() {
+            return Context::MeshEdit;
+        }
+        if map && self.viewport.hovered() {
+            return Context::Viewport;
+        }
+        match interact::focused() {
+            Some(interact::Panel::Fields) => Context::Fields,
+            Some(interact::Panel::Browser) => Context::Browser,
+            Some(interact::Panel::Outliner) if map => Context::Outliner,
+            _ if map => Context::Scene,
+            _ => Context::Global,
+        }
+    }
+
+    /// Copy, cut, paste, duplicate and delete for the keys' context: a
+    /// field panel's act on the field last clicked (a list: the element
+    /// its bar shows), the Browser's on the selected tag, the level's on
+    /// the selected placements. None where the context has nothing for
+    /// the command.
+    fn clip_command(
+        &self,
+        ui: &Ui,
+        app: &App,
+        command: shortcuts::Command,
+        context: Context,
+    ) -> Option<Action> {
+        use crate::app::interact::{ClipAction, PasteTo, Source};
+        use shortcuts::Command as C;
+        let clip = |a: ClipAction| Some(Action::Clipboard(a));
+        match context {
+            Context::Fields => {
+                let f = interact::picked_field()?;
+                let field = || Source::Field { tag: f.tag, path: f.path.clone() };
+                // A list's cut and duplicate are of the element its bar
+                // shows; a value's are refused with the reason.
+                let element = || {
+                    if f.list {
+                        let shown = app.tag_fields.form.element(f.tag, &f.path);
+                        Source::Element { tag: f.tag, path: format!("{}[{shown}]", f.path) }
+                    } else {
+                        field()
+                    }
+                };
+                match command {
+                    C::Copy => clip(ClipAction::Copy(field())),
+                    C::Cut => clip(ClipAction::Cut(element())),
+                    C::Duplicate => clip(ClipAction::Duplicate(element())),
+                    C::Paste => clip(ClipAction::Paste {
+                        to: PasteTo::Field { tag: f.tag, path: f.path.clone() },
+                        system: interact::system_text(ui),
+                    }),
+                    _ => None,
+                }
+            }
+            Context::Browser => match command {
+                C::Copy => self
+                    .browser
+                    .selected_asset()
+                    .filter(|a| a.starts_with("tag:"))
+                    .and_then(|a| clip(ClipAction::Copy(Source::Tag(a.to_owned())))),
+                _ => None,
+            },
+            Context::Scene | Context::Viewport | Context::Outliner
+                if app.surface() == Surface::Scene && app.session.is_open() =>
+            {
+                let some = !app.session.selection().is_empty();
+                match command {
+                    C::Copy if some => clip(ClipAction::Copy(Source::Selection)),
+                    C::Cut if some => clip(ClipAction::Cut(Source::Selection)),
+                    C::Paste => clip(ClipAction::Paste {
+                        to: PasteTo::Cursor(None),
+                        system: interact::system_text(ui),
+                    }),
+                    C::Duplicate => Some(Action::Duplicate),
+                    C::Delete if app.session.selected().is_some() => Some(Action::Delete),
+                    _ => None,
+                }
+            }
+            _ => None,
+        }
+    }
+
+    /// The keys, from the one table (`app::shortcuts`): each chord
+    /// pressed runs the row of the nearest context that has it. A row a
+    /// panel runs itself (the nudge keys, edit mode's keymap, a text
+    /// field's) is not run here.
     fn shortcuts(&mut self, ui: &Ui, app: &App, actions: &mut Vec<Action>) {
+        use shortcuts::Command as C;
         // The game has the keyboard: only the release (the Game panel's
         // Escape) is Studio's (docs/editor/game-view.md, "Input").
         if app.pairing.input.captured() {
             return;
         }
-        if self.console.shortcut(ui) {
+        let context = self.key_context(app);
+        interact::set_context(context);
+        // Edit mode has Cmd+R (loop cut): the console's command form
+        // stands down while a mesh is open.
+        let console = if context == Context::MeshEdit {
+            self.console.keyboard_active()
+        } else {
+            self.console.shortcut(ui)
+        };
+        if self.palette.is_open(ui) || console {
             return;
         }
         let io = ui.io();
-        let cmd = io.key_ctrl() || io.key_super();
-        let open = ui.is_key_pressed_with_repeat(Key::P, false);
-        if cmd && (open || ui.is_key_pressed_with_repeat(Key::K, false))
-            && app.pending().is_none()
-            && app.edits.picker.is_none()
-            && !ui.is_popup_open(OPEN_PACKAGE)
-        {
-            self.palette.open(if open { palette::Mode::Open } else { palette::Mode::All });
-            return;
-        }
-        if self.palette.is_open(ui) || io.want_text_input() {
-            return;
-        }
-        let shift = io.key_shift();
-        // Cmd+1 to Cmd+5: the scopes, in the scope bar's order.
-        if cmd
-            && !shift
-            && !io.key_alt()
-            && let Some(scope) = scope::shortcut(ui)
-        {
-            self.asked = Some(scope::Asked::Scope(scope));
-        }
-        if cmd && ui.is_key_pressed(Key::Z) {
-            actions.push(if shift { Action::Redo } else { Action::Undo });
-        }
-        if cmd && ui.is_key_pressed(Key::Y) {
-            actions.push(Action::Redo);
-        }
-        if cmd && ui.is_key_pressed(Key::O) {
-            self.open_source_dialog(actions);
-        }
-        if cmd && ui.is_key_pressed(Key::S) {
-            if shift && app.surface().is_map() {
-                self.save_map_dialog(app, actions);
-            } else if !shift {
-                actions.extend(app.front_doc().and_then(|doc| app.doc_save_action(doc)));
-            }
-        }
-        if cmd && ui.is_key_pressed(Key::Q) {
-            actions.push(Action::Quit);
-        }
-        if cmd && ui.is_key_pressed(Key::Enter) {
-            actions.push(Action::PreviewInGame(None));
-        }
-        if !app.surface().is_map() {
-            return;
-        }
-        if app.session.is_open() {
-            if (io.key_alt() && ui.is_key_pressed(Key::LeftArrow))
-                || ui.is_mouse_clicked(MouseButton::Extra1)
-            {
+        let typing = io.want_text_input();
+        let popup = ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP);
+        let map = app.surface().is_map();
+        if !typing && map && app.session.is_open() {
+            if ui.is_mouse_clicked(MouseButton::Extra1) {
                 actions.push(Action::Navigate(NavAction::Back));
             }
-            if (io.key_alt() && ui.is_key_pressed(Key::RightArrow))
-                || ui.is_mouse_clicked(MouseButton::Extra2)
-            {
+            if ui.is_mouse_clicked(MouseButton::Extra2) {
                 actions.push(Action::Navigate(NavAction::Forward));
             }
         }
-        // Edit mode has the keys: the Blender preset on the open mesh, in
-        // place of the scenario's own below (docs/editor/modeling.md,
-        // "Keys").
+        for chord in interact::pressed(ui) {
+            let Some(command) = shortcuts::resolve(context, chord) else {
+                continue;
+            };
+            // A text field has the keys but Cmd+P.
+            if typing && !matches!(command, C::Palette | C::CommandBar) {
+                continue;
+            }
+            // A menu or a dialog is open: the rows that are live
+            // everywhere still run; the level's and the panels' do not
+            // (Esc closes the dialog, not the selection).
+            let everywhere = matches!(
+                command,
+                C::Palette
+                    | C::CommandBar
+                    | C::CheatSheet
+                    | C::OpenSource
+                    | C::Save
+                    | C::Quit
+                    | C::Undo
+                    | C::Redo
+                    | C::Scope(_)
+                    | C::PreviewInGame
+            );
+            if popup && !everywhere {
+                continue;
+            }
+            match command {
+                C::Palette | C::CommandBar => {
+                    if app.pending().is_none()
+                        && app.edits.picker.is_none()
+                        && !ui.is_popup_open(OPEN_PACKAGE)
+                    {
+                        self.palette.open(if command == C::Palette {
+                            palette::Mode::Open
+                        } else {
+                            palette::Mode::All
+                        });
+                        return;
+                    }
+                }
+                C::CheatSheet => interact::toggle_sheet(),
+                C::OpenSource => self.open_source_dialog(actions),
+                C::Save => {
+                    actions.extend(app.front_doc().and_then(|doc| app.doc_save_action(doc)));
+                }
+                C::ExportMap => self.save_map_dialog(app, actions),
+                C::Quit => actions.push(Action::Quit),
+                C::Undo => actions.push(Action::Undo),
+                C::Redo => actions.push(Action::Redo),
+                C::Scope(n) => {
+                    if let Some(scope) = Scope::ALL.get(usize::from(n)) {
+                        self.asked = Some(scope::Asked::Scope(*scope));
+                    }
+                }
+                C::PreviewInGame => actions.push(Action::PreviewInGame(None)),
+                C::NavBack | C::NavForward => {
+                    if app.session.is_open() {
+                        actions.push(Action::Navigate(if command == C::NavBack {
+                            NavAction::Back
+                        } else {
+                            NavAction::Forward
+                        }));
+                    }
+                }
+                C::Copy | C::Cut | C::Paste | C::Duplicate | C::Delete => {
+                    // Edit mode's own keys edit the mesh; the level's
+                    // clipboard and delete stand down behind them.
+                    if context != Context::MeshEdit {
+                        actions.extend(self.clip_command(ui, app, command, context));
+                    }
+                }
+                C::Find => {
+                    use interact::Panel;
+                    interact::find(match (interact::focused(), app.surface()) {
+                        (Some(Panel::Tags), _) => Panel::Fields,
+                        (Some(panel), _) => panel,
+                        (None, Surface::Tags) => Panel::Fields,
+                        (None, Surface::Scripts) => Panel::Scripts,
+                        (None, _) if map => Panel::Outliner,
+                        (None, _) => Panel::Browser,
+                    });
+                }
+                C::StepOut => {
+                    if context == Context::Fields && app.surface() == Surface::Tags {
+                        if app.session.is_open() {
+                            actions.push(Action::Navigate(NavAction::Back));
+                        }
+                    } else if self.viewport.tool_armed() {
+                        self.viewport.disarm();
+                    } else if app.surface() == Surface::Scene {
+                        actions.push(Action::StepOut);
+                    }
+                }
+                // Gizmo and camera keys, when the camera is not flying
+                // with them.
+                C::GizmoMove | C::GizmoRotate | C::GizmoScale | C::LocalAxes | C::Frame | C::FrameAll
+                    if self.viewport.looking() => {}
+                C::GizmoMove => self.viewport.op = GizmoOp::Translate,
+                C::GizmoRotate => self.viewport.op = GizmoOp::Rotate,
+                C::GizmoScale => self.viewport.op = GizmoOp::Scale,
+                C::LocalAxes => self.viewport.local = !self.viewport.local,
+                C::Frame => actions.push(Action::FocusSelected),
+                C::FrameAll => actions.push(Action::FrameAll),
+                C::RowUp | C::RowDown => {
+                    let step = if command == C::RowUp { -1 } else { 1 };
+                    if app.surface() == Surface::Scene
+                        && let Some(row) = app.row_step(step)
+                    {
+                        actions.push(Action::Select(Some(row)));
+                    }
+                }
+            }
+        }
+        if typing || !map {
+            return;
+        }
+        // Edit mode has the keys: the Blender preset on the open mesh
+        // (docs/editor/modeling.md, "Keys").
         if self.viewport.mesh_keys(ui, app, actions) {
             return;
         }
-        if app.surface() == Surface::Scene && cmd && ui.is_key_pressed(Key::D) {
-            actions.push(Action::Duplicate);
-        }
-        if app.surface() == Surface::Scene
-            && (ui.is_key_pressed(Key::Delete) || ui.is_key_pressed(Key::Backspace))
-            && !cmd
-            && app.session.selected().is_some()
+        // The nudge keys, under the mouse.
+        let cmd = io.key_ctrl() || io.key_super();
+        if !cmd
+            && !popup
+            && !self.viewport.looking()
+            && !io.key_alt()
+            && app.surface() == Surface::Scene
+            && self.viewport.hovered()
         {
-            actions.push(Action::Delete);
-        }
-        // Gizmo and camera keys, when the camera is not flying with them.
-        if !cmd && !self.viewport.looking() && !io.key_alt() {
-            if ui.is_key_pressed(Key::W) {
-                self.viewport.op = GizmoOp::Translate;
-            }
-            if ui.is_key_pressed(Key::E) {
-                self.viewport.op = GizmoOp::Rotate;
-            }
-            if ui.is_key_pressed(Key::R) {
-                self.viewport.op = GizmoOp::Scale;
-            }
-            if ui.is_key_pressed(Key::X) {
-                self.viewport.local = !self.viewport.local;
-            }
-            if ui.is_key_pressed(Key::F) {
-                actions.push(Action::FocusSelected);
-            }
-            if ui.is_key_pressed(Key::Home) {
-                actions.push(Action::FrameAll);
-            }
-            if app.surface() == Surface::Scene && self.viewport.hovered() {
-                tool_options::nudge_keys(ui, app, self.viewport.local, actions);
-            }
+            tool_options::nudge_keys(ui, app, self.viewport.local, actions);
         }
     }
 
@@ -882,7 +1041,12 @@ impl Studio {
             self.tool_file_menu(ui, app, actions);
             ui.separator();
             let save = app.front_doc().and_then(|doc| app.doc_save_action(doc));
-            if ui.menu_item_enabled_selected_with_shortcut("Save", "Cmd+S", false, save.is_some()) {
+            if ui.menu_item_enabled_selected_with_shortcut(
+                "Save",
+                shortcuts::text(shortcuts::Command::Save),
+                false,
+                save.is_some(),
+            ) {
                 actions.extend(save);
             }
             self.window_menu_item(ui, app, ExportMap, actions);
@@ -896,6 +1060,25 @@ impl Studio {
             ui.separator();
             menu_action(ui, app, MenuCommand::Undo, Some(icon::UNDO), false, actions);
             menu_action(ui, app, MenuCommand::Redo, Some(icon::REDO), false, actions);
+            ui.separator();
+            // The clipboard, for the panel that had the keys when the
+            // menu opened (`Self::clip_command`).
+            let context = interact::context();
+            for (label, command) in [
+                ("Cut", shortcuts::Command::Cut),
+                ("Copy", shortcuts::Command::Copy),
+                ("Paste", shortcuts::Command::Paste),
+            ] {
+                let action = self.clip_command(ui, app, command, context);
+                if ui.menu_item_enabled_selected_with_shortcut(
+                    label,
+                    shortcuts::text(command),
+                    false,
+                    action.is_some(),
+                ) {
+                    actions.extend(action);
+                }
+            }
             // The front document's commands: what its strip does not hold.
             doc_header::edit_menu(ui, app, actions, &mut self.browser);
             ui.separator();
@@ -960,6 +1143,13 @@ impl Studio {
         if let Some(_m) = ui.begin_menu("Help") {
             self.window_menu_item(ui, app, CommandBar, actions);
             self.window_menu_item(ui, app, QuickOpen, actions);
+            // Every key, from the one table (`app::shortcuts`).
+            if ui.menu_item_with_shortcut(
+                "Keyboard shortcuts",
+                shortcuts::text(shortcuts::Command::CheatSheet),
+            ) {
+                interact::toggle_sheet();
+            }
             ui.separator();
             ui.text_disabled("Scopes");
             for scope in Scope::ALL {
@@ -1199,6 +1389,7 @@ impl Studio {
             .flags(WindowFlags::NO_FOCUS_ON_APPEARING)
             .focused(focus);
         window.build(|| {
+            interact::panel(ui, interact::Panel::Tags);
             if ui.is_window_focused()
                 && app.surface() != Surface::Tags
                 && self.previous_surface == Some(app.surface())
@@ -1224,6 +1415,7 @@ impl Studio {
             .flags(WindowFlags::NO_FOCUS_ON_APPEARING)
             .focused(focus);
         window.build(|| {
+            interact::panel(ui, interact::Panel::Scripts);
             if ui.is_window_focused()
                 && app.surface() != Surface::Scripts
                 && previous == Some(app.surface())
@@ -1257,6 +1449,7 @@ impl Studio {
         let key = self.keys.panels(self.scope).browser.clone();
         ui.window(&key).focused(focus).build(|| {
             states::panel(ui, app, Panel::Browser);
+            interact::panel(ui, interact::Panel::Browser);
             if ui.button(format!("{} Open...", icon::FOLDER_OPEN)) {
                 self.open_source_dialog(actions);
             }
@@ -1290,6 +1483,7 @@ impl Studio {
             .flags(WindowFlags::NO_FOCUS_ON_APPEARING)
             .focused(focus);
         window.build(|| {
+            interact::panel(ui, interact::Panel::Outliner);
             if ui.is_window_focused()
                 && matches!(app.surface(), Surface::Tags | Surface::Scripts)
                 && self.previous_surface == Some(app.surface())
@@ -1307,6 +1501,7 @@ impl Studio {
                 return;
             }
             ui.set_next_item_width(-1.0);
+            interact::find_here(ui, interact::Panel::Outliner);
             ui.input_text("##outliner-filter", &mut app.filter)
                 .hint(format!("{} Filter placements", icon::SEARCH))
                 .build();
@@ -1394,11 +1589,35 @@ impl Studio {
                             ui.same_line();
                         }
                         let issue = inspector::issues(app).placement_row(kind, i);
+                        // A row drags (the whole selection when it is part
+                        // of it) and takes a row of its block, which moves
+                        // there, with the reason when it cannot.
+                        let mut dropped = None;
                         if inspector::marked_row(ui, label, issue, |label| {
-                            ui.selectable_config(format!("{label}###{kind:?}-{i}"))
+                            let clicked = ui
+                                .selectable_config(format!("{label}###{kind:?}-{i}"))
                                 .selected(session.is_selected((kind, i)))
                                 .allow_double_click(true)
-                                .build()
+                                .build();
+                            interact::drag_source(ui, &label, || {
+                                let all = session.selection();
+                                crate::app::interact::Payload::Placements(
+                                    if all.len() > 1 && all.contains(&(kind, i)) {
+                                        all
+                                    } else {
+                                        vec![(kind, i)]
+                                    },
+                                )
+                            });
+                            dropped = interact::drop_target(
+                                ui,
+                                |p| {
+                                    matches!(p, crate::app::interact::Payload::Placements(_))
+                                        .then_some(crate::app::interact::Target::Placement(kind, i))
+                                },
+                                |p, t| app.drop_check(p, t),
+                            );
+                            clicked
                         }) {
                             actions.push(
                                 match outliner::click((kind, i), toggle, range, sel, &shown) {
@@ -1411,6 +1630,7 @@ impl Studio {
                                 actions.push(Action::FocusSelected);
                             }
                         }
+                        actions.extend(dropped);
                         if let Some(_p) = ui.begin_popup_context_item() {
                             place = entry_menu(ui, session, kind, Some(i), actions).or(place);
                         }
@@ -1492,6 +1712,7 @@ impl Studio {
         // The closure borrows the whole shell, so the key is its own value.
         let key = self.keys.panels(self.scope).inspector.clone();
         ui.window(&key).build(|| {
+            interact::panel(ui, interact::Panel::Fields);
             let link = self.play.play.displayed_link(app);
             if matches!(
                 link.state,
@@ -1665,7 +1886,9 @@ impl Studio {
                     "opening another map"
                 }
                 Some(Action::OpenPackageEntry(_)) => "opening another package",
-                Some(Action::OpenSource(_) | Action::DropFile { .. }) => "opening another source",
+                Some(Action::OpenSource(_) | Action::DropFile { .. } | Action::Drop { .. }) => {
+                    "opening another source"
+                }
                 Some(Action::OpenHopper(_)) => "opening another playlist file",
                 Some(Action::NewHopper | Action::NewDefaultHopper) => {
                     "starting a new playlist file"

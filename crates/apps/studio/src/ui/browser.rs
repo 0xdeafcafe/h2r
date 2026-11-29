@@ -355,6 +355,7 @@ pub fn draw(
         if ui.small_button("Clear##browser-linked") { st.linked = None; }
         if let Some(ids) = st.linked.clone() {
             ui.set_next_item_width(-1.0);
+            super::interact::find_here(ui, super::interact::Panel::Browser);
             ui.input_text("##browser-linked-search", &mut st.query).hint("Search linked assets").build();
             let words = st.query.to_lowercase();
             theme::panel_body(ui, "##browser-rows", || {
@@ -397,6 +398,7 @@ pub fn draw(
     };
     pickers(ui, st, &list);
     ui.set_next_item_width(-1.0);
+    super::interact::find_here(ui, super::interact::Panel::Browser);
     ui.input_text("##browser-search", &mut st.query)
         .hint(match st.root {
             Root::Tags => "Search tags: every word must match",
@@ -446,6 +448,7 @@ fn browse_view(ui: &Ui, st: &mut BrowserUi, view: &assets::BrowseView, actions: 
     }
     ui.text_disabled(&view.of);
     ui.set_next_item_width(-1.0);
+    super::interact::find_here(ui, super::interact::Panel::Browser);
     ui.input_text("##browser-view-search", &mut st.query)
         .hint("Search these rows")
         .build();
@@ -475,6 +478,11 @@ fn browse_view(ui: &Ui, st: &mut BrowserUi, view: &assets::BrowseView, actions: 
             {
                 st.selected = Some(row.asset.clone());
             }
+            if row.asset.starts_with("tag:") {
+                super::interact::drag_source(ui, &browse_label(row), || {
+                    crate::app::interact::Payload::Tag(row.asset.clone())
+                });
+            }
             if ui.is_item_hovered() && ui.is_mouse_double_clicked(MouseButton::Left) {
                 open(actions, &row.asset, None);
             }
@@ -502,6 +510,11 @@ fn link_entries(ui: &Ui, asset: &str, edits: bool, actions: &mut Vec<Action>) {
 }
 
 impl BrowserUi {
+    /// The asset of the row last clicked: what Cmd+C copies the path of.
+    pub(crate) fn selected_asset(&self) -> Option<&str> {
+        self.selected.as_deref()
+    }
+
     /// The package a file dropped on the window goes into: the one whose
     /// items the Packages root lists, else the package row selected
     /// there. `None` is the edit target ([`Action::DropFile`]).
@@ -721,6 +734,13 @@ fn row(
         .build();
     if clicked {
         st.selected = Some(asset.to_owned());
+    }
+    // A tag's row drags: onto a reference field, a list of references or
+    // the viewport (docs/editor/studio-redesign.md, "Interaction").
+    if tag {
+        super::interact::drag_source(ui, &label(row), || {
+            crate::app::interact::Payload::Tag(asset.to_owned())
+        });
     }
     if ui.is_item_hovered() {
         if ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::DELAY_NORMAL) {

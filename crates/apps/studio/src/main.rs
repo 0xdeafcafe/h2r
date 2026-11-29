@@ -835,12 +835,22 @@ impl ApplicationHandler for Runner {
                 win.studio.play.play.window_focus(&self.app, focused);
             }
             WindowEvent::CloseRequested => self.app.dispatch(Action::Quit),
+            // Files from the Finder over the window: it is outlined, with
+            // what it takes (`ui::interact::files_overlay`).
+            WindowEvent::HoveredFile(_) => studio::ui::interact::files_hover(true),
+            WindowEvent::HoveredFileCancelled => studio::ui::interact::files_hover(false),
             // A source file (a WAV, a PNG, a model YAML) goes into the
             // package the Browser shows or has selected, else the edit
-            // target; any other file opens as a source.
+            // target; a variant file opens as a variant; a map, a disc
+            // image or a folder opens as the source; any other file is
+            // refused with the reason (`app::interact`, `drop.apply`).
             WindowEvent::DroppedFile(path) => {
+                studio::ui::interact::files_hover(false);
                 let package = win.studio.browser.drop_package();
-                self.app.dispatch(Action::DropFile { file: path, package });
+                self.app.dispatch(Action::Drop {
+                    payload: studio::app::interact::Payload::Files(vec![path]),
+                    target: studio::app::interact::Target::Window { package },
+                });
             }
             WindowEvent::RedrawRequested => {
                 if let Err(e) = win.redraw(&mut self.app, &mut self.api) {

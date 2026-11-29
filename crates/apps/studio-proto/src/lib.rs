@@ -406,6 +406,17 @@ pub mod method {
     pub const AREA_SELECT: &str = "area.select";
     pub const AREA_MODE: &str = "area.mode";
     pub const AREA_HOVER: &str = "area.hover";
+    // Interaction: the one clipboard, drops and the shortcut table
+    // (docs/editor/studio-redesign.md, "Interaction").
+    pub const CLIPBOARD_GET: &str = "clipboard.get";
+    pub const CLIPBOARD_COPY: &str = "clipboard.copy";
+    pub const CLIPBOARD_CUT: &str = "clipboard.cut";
+    pub const CLIPBOARD_PASTE: &str = "clipboard.paste";
+    pub const CLIPBOARD_DUPLICATE: &str = "clipboard.duplicate";
+    pub const CLIPBOARD_CLEAR: &str = "clipboard.clear";
+    pub const DROP_CHECK: &str = "drop.check";
+    pub const DROP_APPLY: &str = "drop.apply";
+    pub const SHORTCUT_LIST: &str = "shortcut.list";
     pub const GEOMETRY_LIST: &str = "geometry.list";
     pub const GEOMETRY_OPEN: &str = "geometry.open";
     pub const GEOMETRY_CLOSE: &str = "geometry.close";

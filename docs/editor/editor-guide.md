@@ -353,6 +353,9 @@ Keyboard shortcuts (Cmd on macOS, Ctrl elsewhere):
 | Cmd+P | Quick open in the command bar |
 | Cmd+Z | Undo in the front document: the tool's, or the tag's tab in front |
 | Cmd+Shift+Z or Cmd+Y | Redo |
+| Cmd+C, Cmd+X, Cmd+V | Copy, cut and paste: placements in a level (pasted at the cursor), a field or a list element in a field panel, the selected tag's path in the Browser |
+| Cmd+F | Search the focused panel |
+| Cmd+/ | Show every shortcut |
 | Cmd+Q | Quit |
 
 Use **Edit > Command bar...** to find levels, projects, tags and objects,
@@ -365,8 +368,11 @@ Enter to open it. Tab opens the selected command's argument form and
 moves between its fields. Enter runs the command. Esc returns to
 results from a form, or closes the bar from results.
 
-The Scenario tool adds Cmd+D (duplicate), Delete (delete), F (focus the
-selection), Home (frame the map), and W and E (move or rotate gizmo).
+The Scenario tool adds Cmd+D (duplicate), Delete (delete), Esc (step
+out: the tool, edit mode, then the selection), F (focus the selection),
+Home (frame the map), and W and E (move or rotate gizmo). Press Cmd+/
+for the whole list; it is drawn from the one table the keys run from
+([Interaction](studio-redesign.md#interaction)).
 
 ## 4. Scenario: editing what is on a map
 

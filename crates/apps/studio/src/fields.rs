@@ -818,6 +818,8 @@ impl Cx<'_, '_> {
     /// Select the row: the Data and bytes window details it and shows its
     /// element's bytes.
     fn select(&mut self, at: u32, layout: &Arc<Layout>, r: &Row) {
+        // What Cmd+C, Cmd+X, Cmd+V and Cmd+D act on in a field panel.
+        crate::ui::interact::pick_field(self.tag, &r.path, matches!(r.field.kind, Kind::Block(_)));
         self.st.selected = Some(Selected {
             tag: self.tag,
             at,
