@@ -102,10 +102,39 @@ function glossBaked(from: THREE.MeshStandardMaterial, tvLight: { value: THREE.Co
 }
 
 /** A game disc: a thin ring with a rainbow in its silver. */
+/** The disc's printed face, drawn here: a green print with "HALO 2" across it
+ * and a thin ring, so it reads as the game's disc from the sofa. RingGeometry's
+ * UVs are planar, so the circle drawn here lands on the disc as it is. */
+function discLabel(): THREE.CanvasTexture {
+  const n = 512, c = document.createElement("canvas");
+  c.width = c.height = n;
+  const g = c.getContext("2d")!;
+  const mid = n / 2;
+  const print = g.createRadialGradient(mid, mid, n * 0.08, mid, mid, n / 2);
+  print.addColorStop(0, "#d7e8c2");
+  print.addColorStop(0.35, "#6fae2c");
+  print.addColorStop(1, "#2b5a12");
+  g.fillStyle = print;
+  g.beginPath(); g.arc(mid, mid, n / 2, 0, Math.PI * 2); g.fill();
+  g.strokeStyle = "#f2f6e8"; g.lineWidth = n * 0.012;
+  g.beginPath(); g.ellipse(mid, mid * 0.98, n * 0.36, n * 0.12, -0.35, Math.PI * 1.05, Math.PI * 1.95); g.stroke();
+  g.fillStyle = "#ffffff";
+  g.font = `700 ${Math.round(n * 0.13)}px Michroma, "Arial Black", sans-serif`;
+  g.textAlign = "center"; g.textBaseline = "middle";
+  g.shadowColor = "#0a1a04"; g.shadowBlur = n * 0.01;
+  g.fillText("HALO 2", mid, mid * 1.42);
+  g.font = `600 ${Math.round(n * 0.035)}px Michroma, sans-serif`;
+  g.fillText("GAME DISC", mid, mid * 1.62);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
+}
+
 function gameDisc(): THREE.Mesh {
   const disc = new THREE.Mesh(
     new THREE.RingGeometry(0.0075, 0.06, 64).rotateX(-Math.PI / 2),
-    new THREE.MeshPhysicalMaterial({ color: 0xd9e0d2, metalness: 0.75, roughness: 0.26, iridescence: 1, iridescenceIOR: 1.8, emissive: 0x39423a, transparent: true, opacity: 0, side: THREE.DoubleSide }),
+    new THREE.MeshPhysicalMaterial({ map: discLabel(), metalness: 0.35, roughness: 0.38, iridescence: 0.4, iridescenceIOR: 1.6, emissive: 0x1d2a14, transparent: true, opacity: 0, side: THREE.DoubleSide }),
   );
   disc.position.y = DISC.rest;
   disc.visible = false;
