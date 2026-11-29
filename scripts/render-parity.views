@@ -1,0 +1,10 @@
+# Fixed eyes for scripts/render-parity capture, besides spawn views 0 and 1.
+# One line per map. `<map> spawn` takes spawn views only; an eye adds a view:
+#   <map> <name> <eye_x> <eye_y> <eye_z> <yaw> <pitch> <fov>
+ascension spawn
+lockout spawn
+zanzibar spawn
+coagulation spawn
+beavercreek spawn
+01b_spacestation spawn
+03a_oldmombasa spawn
