@@ -1144,12 +1144,12 @@ const PERCEPTION_KIND_RECORD_WORD: [i16; 9] = [-1, 2, 1, 1, 0, 0, 0, 0, 0];
 /// `+4` for a reference whose kind is not 1 and that has a track. The record's vector is at `+4`,
 /// its location at `+0x28` (leaf), `+0x2c` (cluster) and `+0x2e` (bsp), and a dword at `+0x44`.
 #[derive(Clone, Copy)]
-enum PositionRecord {
+pub(crate) enum PositionRecord {
     Prop(u32),
     Track(u32),
 }
 
-fn position_record(cx: &AiCx, reference: Handle) -> PositionRecord {
+pub(crate) fn position_record(cx: &AiCx, reference: Handle) -> PositionRecord {
     let r = cx.ai.prop_refs.get(reference).expect("the reference is live");
     let kind = r.o18();
     let word = match PERCEPTION_KIND_RECORD_WORD.get(kind as usize) {
@@ -1164,7 +1164,7 @@ fn position_record(cx: &AiCx, reference: Handle) -> PositionRecord {
 }
 
 /// The record's bytes and where the position record starts in them.
-fn record_bytes<'a>(cx: &'a mut AiCx<'_>, at: PositionRecord) -> (&'a mut [u8], usize) {
+pub(crate) fn record_bytes<'a>(cx: &'a mut AiCx<'_>, at: PositionRecord) -> (&'a mut [u8], usize) {
     match at {
         PositionRecord::Prop(p) => (&mut crate::notices::prop_at_mut(cx, p).bytes[..], 0x58),
         PositionRecord::Track(t) => (&mut crate::notices::track_at_mut(cx, t).bytes[..], 4),

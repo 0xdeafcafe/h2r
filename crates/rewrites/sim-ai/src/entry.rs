@@ -88,6 +88,9 @@ impl Mem {
     }
 }
 
+/// The most pointer arguments one call passes (`11ea30` takes four, in `ecx`, `edx`, `esi`, `edi`).
+pub const MEMS: usize = 4;
+
 /// The arguments of one call as the guest passes them.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Args {
@@ -95,15 +98,15 @@ pub struct Args {
     pub regs: [u32; 7],
     /// Stack arguments, lowest first.
     pub stack: [u32; 8],
-    /// Pointer arguments, with the words each points at (in and out).
-    pub mem: [Option<Mem>; 2],
+    /// Pointer arguments, with the words each points at (in and out): at most [`MEMS`].
+    pub mem: [Option<Mem>; MEMS],
     /// `xmm0`, as bits: the float a callee takes in the SSE unit.
     pub xmm0: u32,
 }
 
 impl Args {
     pub const fn none() -> Self {
-        Self { regs: [0; 7], stack: [0; 8], mem: [None, None], xmm0: 0 }
+        Self { regs: [0; 7], stack: [0; 8], mem: [None; MEMS], xmm0: 0 }
     }
     pub fn reg(&self, r: Reg) -> u32 {
         self.regs[r as usize]
@@ -143,6 +146,12 @@ impl Args {
     }
     pub fn with_stack(mut self, i: usize, v: u32) -> Self {
         self.stack[i] = v;
+        self
+    }
+    /// Adds a pointer argument: `words` at the first free block, passed in `at`.
+    pub fn with_mem(mut self, at: Slot, words: &[u32]) -> Self {
+        let free = self.mem.iter_mut().find(|m| m.is_none()).expect("a call passes at most MEMS pointers");
+        *free = Some(Mem::new(at, words));
         self
     }
 }

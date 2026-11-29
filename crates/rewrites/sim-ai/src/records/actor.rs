@@ -60,6 +60,8 @@ guest_layout::record! {
         character @ 0x54: u32,
         /// The clump handle (`1e2a90` counts on it).
         clump @ 0x7c: u32,
+        /// The next actor of the actor's clump, none at the end (`1c89b0`).
+        next_in_clump @ 0x80: u32,
         /// Positive: the actor gets the full update.
         update_level @ 0x84: i16,
         /// A level beside `update_level` (`1e2a90` wants 3 or more).

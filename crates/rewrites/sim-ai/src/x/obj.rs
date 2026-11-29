@@ -58,3 +58,18 @@ pub fn f118f90(cx: &mut AiCx, packet: &mut [u32; 12]) {
     call_mem(cx, 0x118f90, &[], &[], &mut mem);
     packet.copy_from_slice(&mem[0].expect("the block comes back").words[..12]);
 }
+
+/// `df5f0` (`eax` an object, `ecx` a pointer to three floats, written; stack 0 and 1 pointers to
+/// a float each, written): the point an actor aims at on the object (its position, raised by its
+/// definition's height unless a flag says otherwise), and two floats: the height the point
+/// stands above the ground and the object's radius, as `1c8940` stores them.
+pub fn fdf5f0(cx: &mut AiCx, object: impl Word) -> ([f32; 3], f32, f32) {
+    let mut mem = [
+        Some(Mem::new(Slot::Reg(Reg::Ecx), &[0; 3])),
+        Some(Mem::new(Slot::Stack(0), &[0])),
+        Some(Mem::new(Slot::Stack(1), &[0])),
+    ];
+    call_mem(cx, 0xdf5f0, &[(Reg::Eax, object.word())], &[], &mut mem);
+    let out = |i: usize| mem[i].expect("the block comes back");
+    (out(0).to_floats::<3>(), f32::from_bits(out(1).words[0]), f32::from_bits(out(2).words[0]))
+}

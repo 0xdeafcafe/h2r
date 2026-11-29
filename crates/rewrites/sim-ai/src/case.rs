@@ -35,6 +35,8 @@ impl Default for Fixture {
 pub enum Cmp {
     /// The return value.
     Ret,
+    /// Every pointer block the call passes, as the callee left it.
+    Mem,
     /// The shared random stream: how many draws, and where it ends.
     Rng,
     Objects,

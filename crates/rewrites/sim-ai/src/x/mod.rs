@@ -11,7 +11,7 @@
 //! the AI; no wrapper reaches lifted code another way.
 
 use crate::cx::AiCx;
-use crate::entry::{Args, Mem, Reg, Ret, Slot};
+use crate::entry::{Args, MEMS, Mem, Reg, Ret, Slot};
 
 pub mod ai;
 pub mod anim;
@@ -110,16 +110,17 @@ pub(crate) fn call_mem(
     addr: u32,
     regs: &[(Reg, u32)],
     stack: &[u32],
-    mem: &mut [Option<Mem>; 2],
+    mem: &mut [Option<Mem>],
 ) -> Ret {
     let mut args = Args::none();
     for &(r, v) in regs {
         args.regs[r as usize] = v;
     }
     args.stack[..stack.len()].copy_from_slice(stack);
-    args.mem = *mem;
+    assert!(mem.len() <= MEMS, "sim-ai: a call passes at most {MEMS} pointers");
+    args.mem[..mem.len()].copy_from_slice(mem);
     let ret = cx.host.callout(addr, &mut args);
-    *mem = args.mem;
+    mem.copy_from_slice(&args.mem[..mem.len()]);
     ret
 }
 
