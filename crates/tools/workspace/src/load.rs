@@ -42,9 +42,36 @@ impl Loaded {
             .map_err(|e| fail(format!("{MANIFEST_FILE}: {e}")))?;
         let manifest = Manifest::from_toml(&text).map_err(|e| fail(e.to_string()))?;
         let mut files = BTreeMap::new();
+        let art = crate::bitmap_images::art_files(&manifest);
         for name in manifest.files() {
-            let bytes = std::fs::read(dir.join(name)).map_err(|e| fail(format!("{name}: {e}")))?;
-            files.insert(name.to_owned(), bytes);
+            match std::fs::read(dir.join(name)) {
+                Ok(bytes) => {
+                    files.insert(name.to_owned(), bytes);
+                }
+                // Art not made yet: the `bitmap-images` build skips or
+                // names it (`bitmap_images`, "Missing art").
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound && art.inputs.contains(name) => {}
+                Err(e) => return Err(fail(format!("{name}: {e}"))),
+            }
+        }
+        // The other PNGs of the art directories: they decide whether the
+        // art is there at all.
+        for sub in &art.dirs {
+            let Ok(read) = std::fs::read_dir(dir.join(sub)) else {
+                continue;
+            };
+            let mut found: Vec<_> = read.flatten().collect();
+            found.sort_by_key(|e| e.file_name());
+            for e in found {
+                let Some(file) = e.file_name().to_str().map(str::to_owned) else {
+                    continue;
+                };
+                let name = if sub.is_empty() { file } else { format!("{sub}/{file}") };
+                if e.path().is_file() && crate::bitmap_images::is_png(&name) && !files.contains_key(&name) {
+                    let bytes = std::fs::read(e.path()).map_err(|x| fail(format!("{name}: {x}")))?;
+                    files.insert(name, bytes);
+                }
+            }
         }
         let lock = Lock::new(
             files
@@ -81,11 +108,23 @@ impl Loaded {
         let text = std::str::from_utf8(text).map_err(|e| fail(format!("{MANIFEST_FILE}: {e}")))?;
         let manifest = Manifest::from_toml(text).map_err(|e| fail(e.to_string()))?;
         let mut named = BTreeMap::new();
+        let art = crate::bitmap_images::art_files(&manifest);
         for file in manifest.files() {
-            let bytes = files
-                .get(file)
-                .ok_or_else(|| fail(format!("{file}: not in the package")))?;
-            named.insert(file.to_owned(), bytes.clone());
+            match files.get(file) {
+                Some(bytes) => {
+                    named.insert(file.to_owned(), bytes.clone());
+                }
+                None if art.inputs.contains(file) => {}
+                None => return Err(fail(format!("{file}: not in the package"))),
+            }
+        }
+        for (file, bytes) in files {
+            if crate::bitmap_images::is_png(file)
+                && art.dirs.iter().any(|d| crate::bitmap_images::in_dir(file, d))
+                && !named.contains_key(file)
+            {
+                named.insert(file.clone(), bytes.clone());
+            }
         }
         let lock = Lock::new(
             named

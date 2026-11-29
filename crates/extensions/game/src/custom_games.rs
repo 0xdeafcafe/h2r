@@ -75,6 +75,7 @@ use std::sync::Arc;
 
 use crate::layout_glue::{Gm, ID_BASE};
 use crate::lobby_tabs::Tab;
+use crate::ui_art::xbox_live_image;
 use crate::setting_defs::{
     LIVE_VISIBILITY, VISIBILITY_FRIENDS, VISIBILITY_INVITE, VISIBILITY_PUBLIC,
 };
@@ -755,16 +756,19 @@ const BITMAP_IMAGES: u32 = 0x44;
 /// retail's 0 to 5 in the bitmap
 /// `ui\screens\game_shell\xbox_live\xbox_live_main_menu\xbox_live`, in the
 /// order clankermatch 6, coop 7, forge 8, firefight 9, browser 10, mods 11.
+/// Each index is the retail count plus the id's position in
+/// [`crate::ui_art::XBOX_LIVE_IDS`], the order the UI package's
+/// `bitmap-images` item appends the PNGs in.
 /// Custom Games keeps retail's picture (not listed). Firefight has no pane
 /// yet; its image 9 is reserved. Mods is retail's Content Download pane
 /// ([`RETAIL_DOWNLOAD_ROW`]), its picture changed only while the Mods row
 /// is on.
 const PANE_PICTURES: [(i16, i16); 5] = [
-    (CLANKERMATCH_PANE, 6),
-    (COOP_PANE, 7),
-    (FORGE_PANE, 8),
-    (BROWSER_PANE, 10),
-    (RETAIL_DOWNLOAD_ROW, 11),
+    (CLANKERMATCH_PANE, xbox_live_image("live-clankermatch")),
+    (COOP_PANE, xbox_live_image("live-coop")),
+    (FORGE_PANE, xbox_live_image("live-forge")),
+    (BROWSER_PANE, xbox_live_image("live-browser")),
+    (RETAIL_DOWNLOAD_ROW, xbox_live_image("live-mods")),
 ];
 
 /// The new image of a pane's picture, if it has one.

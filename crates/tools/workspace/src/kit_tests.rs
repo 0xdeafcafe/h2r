@@ -36,6 +36,7 @@ fn item(kind: Kind, source: Option<&str>) -> Item {
         maps: Maps::default(),
         replaces: None,
         was: None,
+        like: None,
     }
 }
 

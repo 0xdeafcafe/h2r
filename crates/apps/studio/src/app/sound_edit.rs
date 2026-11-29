@@ -145,6 +145,7 @@ impl Opened {
                 maps: Maps::default(),
                 replaces: None,
                 was: None,
+                like: None,
             });
         }
     }

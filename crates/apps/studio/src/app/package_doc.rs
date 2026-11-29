@@ -556,7 +556,7 @@ fn put_source(
     if existing.is_none() {
         manifest.items.push(Item {
             kind, source: Some(source.clone()), inputs: Vec::new(), tag,
-            maps: Default::default(), replaces: None, was: None,
+            maps: Default::default(), replaces: None, was: None, like: None,
         });
     }
     let write = |bytes: &[u8]| content::store::write_atomic(&path, bytes);
@@ -848,6 +848,7 @@ pub fn put_edits_at(
         maps,
         replaces: None,
         was: None,
+        like: None,
     });
     if let Err(e) = commit(data, &dir, &manifest) {
         let _ = std::fs::remove_file(&path);
@@ -910,6 +911,7 @@ pub fn put_map_ground(
             maps: content::package::Maps::Scope(MapScope::All),
             replaces: None,
             was: None,
+            like: None,
         });
     }
     // The loader reads only the files items name: the ground file is the map item's input.

@@ -337,6 +337,7 @@ pub mod trace;
 pub mod tweakers;
 pub mod ui;
 mod ui_audit;
+pub mod ui_art;
 pub mod ui_back;
 pub mod ui_kit;
 mod ui_press;
