@@ -1629,7 +1629,7 @@ fn a_host_replaces_every_render_entry_a_window_does() {
     let (in_window, in_host) = (window.replaced(&entries), host.replaced(&entries));
     let missing: Vec<String> = in_window
         .iter()
-        .filter(|(addr, point)| !in_host.contains_key(*addr) && !point.name.starts_with("UI_LOADING"))
+        .filter(|(addr, point)| !in_host.contains_key(*addr) && !(point.name.starts_with("UI_LOADING") && !matches!(point.name, "UI_LOADING_START" | "UI_LOADING_CLOSE")))
         .map(|(addr, point)| format!("{} ({addr:#x})", point.name))
         .collect();
     assert!(missing.is_empty(), "replaced in a window, kept in a host: {missing:?}");

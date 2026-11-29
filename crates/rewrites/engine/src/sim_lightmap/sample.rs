@@ -47,6 +47,7 @@ use runtime::GuestFault;
 
 mod geometry;
 mod texture;
+pub use texture::{SWIZZLE_SPREAD, swizzle_pair};
 #[cfg(test)]
 mod tests;
 
