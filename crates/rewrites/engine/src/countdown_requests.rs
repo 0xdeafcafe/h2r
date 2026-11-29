@@ -14,9 +14,27 @@
 //! does. The phase's registers are scratch to the tick driver, so none is
 //! reproduced. `countdown_requests_match_lifted`
 //! (`tests/sim_seats_differential.rs`) holds it to the lifted body.
+//!
+//! The phase is a `World` row ([`ROW`]) with no callee. The request bytes and
+//! the countdown block are the seats' (`StoreId::Seats`): guest memory the
+//! render reads and the World does not hold, reached through the row's
+//! callout handle ([`Callouts::write`]) and counted nowhere else.
 
 use guest_layout::memory::{GuestMemory, MemFault};
+use sim_world::{Access, Tick};
+
+use crate::sim_tick::{Callouts, RowFuture, WorldRow};
 use crate::view_records::{CAMERA_OVERRIDE, COUNTDOWN};
+
+/// The `World` row: [`run`] over the guest's request bytes and block.
+pub const ROW: WorldRow = WorldRow { body: row_body, callees: &[] };
+
+fn row_body<'a>(_: &'a mut Access<'_>, _: &'a Tick, c: &'a Callouts<'a>) -> RowFuture<'a> {
+    Box::pin(async move {
+        c.write(|m| run(m))?;
+        Ok(())
+    })
+}
 
 /// The phase's guest entry.
 pub const ENTRY: u32 = 0x0016_f200;

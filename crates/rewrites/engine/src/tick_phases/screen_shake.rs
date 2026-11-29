@@ -16,6 +16,9 @@
 use guest_layout::entry::{Cx, EntryError};
 use guest_layout::memory::{GuestMemory, MemFault};
 use sim_players::screen::{SCREEN, Shake, ShakeInputs, ShakeOutputs, USERS, lock};
+use sim_world::{Access, Tick};
+
+use crate::sim_tick::{Callouts, RowFuture, WorldRow};
 
 /// The phase's guest entry.
 pub const ENTRY: u32 = 0x0015_3950;
@@ -148,21 +151,34 @@ pub fn apply(m: &mut dyn GuestMemory, out: &ShakeOutputs) -> Result<(), MemFault
     Ok(())
 }
 
-/// The phase in the driver: import, step, scatter, seams. The state is
-/// imported at each run (the guest's other code writes the records), and
-/// the store keeps the result.
+/// The `World` row: no callee. It reads the user map, the game time and the
+/// fade scale, and writes the seats' screen records (`StoreId::Seats`, held
+/// in the process's [`SCREEN`] and the guest's block, rows and records),
+/// through the row's callout handle.
+pub const ROW: WorldRow = WorldRow { body: row_body, callees: &[] };
+
+fn row_body<'a>(_: &'a mut Access<'_>, _: &'a Tick, c: &'a Callouts<'a>) -> RowFuture<'a> {
+    Box::pin(async move {
+        // The state is imported at each run (the guest's other code writes
+        // the records), and the store keeps the result.
+        let mut shake = c.read(|m| import(m))?;
+        let inp = c.read(|m| inputs(m, &shake))?;
+        let out = shake.step(&inp).unwrap_or_else(|_| {
+            panic!("screen_shake_players 0x153a41: idiv by 0 (the guest's divide error)")
+        });
+        c.frame(|m| -> Result<(), MemFault> {
+            scatter(m, &shake)?;
+            apply(m, &out)
+        })?;
+        lock(&SCREEN).shake = shake;
+        Ok(())
+    })
+}
+
+/// The phase alone, on `cx`: the row ([`ROW`]) over the tests' lender, for
+/// the differential test and the module's own.
 pub async fn run(cx: &Cx, _reserve: u32, _record: u32) -> Result<(), EntryError> {
-    let mut shake = cx.read(|m| import(m))?;
-    let inp = cx.read(|m| inputs(m, &shake))?;
-    let out = shake.step(&inp).unwrap_or_else(|_| {
-        panic!("screen_shake_players 0x153a41: idiv by 0 (the guest's divide error)")
-    });
-    cx.write(|m| -> Result<(), MemFault> {
-        scatter(m, &shake)?;
-        apply(m, &out)
-    })?;
-    lock(&SCREEN).shake = shake;
-    Ok(())
+    crate::sim_tick::run_row_alone(cx, ENTRY, &Tick::new(0, 30)).await
 }
 
 #[cfg(test)]

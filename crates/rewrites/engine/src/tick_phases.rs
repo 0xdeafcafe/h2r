@@ -7,8 +7,10 @@
 //! A callee owned by another subsystem stays a guest call, named in the
 //! module's `GUEST_CALLS`. A path no port covers yet panics by name.
 //!
-//! The driver calls [`run`] for a row whose entry [`owns`] returns true;
-//! the row is [`crate::sim_tick::Owner::Rust`].
+//! The driver calls [`run`] for a `Port` row whose entry [`owns`] returns
+//! true; the row is [`crate::sim_tick::Owner::Rust`]. The screen shake is a
+//! `World` row ([`screen_shake::ROW`]): the driver runs it as one, and
+//! [`run`] runs it alone, for the differential tests.
 
 use guest_layout::entry::{Cx, EntryError};
 
