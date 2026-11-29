@@ -258,6 +258,9 @@ fn the_pose_callback_looks_up_its_animation_and_samples_it() {
         }
         0x001c_7100 => {
             assert_eq!((c.eax, c.ebx, c.ecx, c.edx), (Some(0x33), Some(u32::MAX), Some(0x3f80_0000), Some(0x44)));
+            // The record is `1c7100`'s channel: it reads `[esi]`, `[esi+4]`
+            // and `[esi+6]`, so `esi` must name it.
+            assert_eq!(c.esi, Some(record));
             assert_eq!(c.args, vec![0x33, 0x44, 0x3f80_0000, 0xf2, 0xf0, 0xf1]);
             Regs::default()
         }

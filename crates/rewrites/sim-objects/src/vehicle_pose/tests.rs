@@ -189,8 +189,8 @@ impl SampleHost for Sampler {
     fn frame(&self, _: u32) -> [u32; 3] {
         [0xf0, 0xf1, 0xf2]
     }
-    async fn sample(&mut self, weight: u32, a: u32, scale: u32, words: [u32; 3]) {
-        self.calls.push(format!("sample {weight:#x} {a:#x} {scale:#x} {words:x?}"));
+    async fn sample(&mut self, record: u32, weight: u32, a: u32, scale: u32, words: [u32; 3]) {
+        self.calls.push(format!("sample {record:#x} {weight:#x} {a:#x} {scale:#x} {words:x?}"));
     }
     async fn overlay(&mut self, record: u32, weight: u32, scale: u32, frame: u32, words: [u32; 3]) {
         self.calls.push(format!("overlay {record:#x} {weight:#x} {scale:#x} {frame:#x} {words:x?}"));
@@ -201,7 +201,7 @@ impl SampleHost for Sampler {
 fn the_callback_samples_the_record_or_its_overlay() {
     let mut host = Sampler { live: true, kind: 0, calls: Vec::new() };
     block_on(sample(&mut host, 0x7300, 0x33, 0x44, CALLBACK_SCALE, FRAME));
-    assert_eq!(host.calls, ["animation", "sample 0x33 0x44 0x3f800000 [f0, f1, f2]"]);
+    assert_eq!(host.calls, ["animation", "sample 0x7300 0x33 0x44 0x3f800000 [f0, f1, f2]"]);
 
     let mut host = Sampler { live: true, kind: 0xff, calls: Vec::new() };
     block_on(sample(&mut host, 0x7300, 0x33, 0x44, CALLBACK_SCALE, FRAME));
@@ -211,5 +211,5 @@ fn the_callback_samples_the_record_or_its_overlay() {
     // the low page, zero): it samples, without a memory read at `+12`.
     let mut host = Sampler { live: false, kind: 0xff, calls: Vec::new() };
     block_on(sample(&mut host, 0x7300, 0x33, 0x44, CALLBACK_SCALE, FRAME));
-    assert_eq!(host.calls, ["sample 0x33 0x44 0x3f800000 [f0, f1, f2]"]);
+    assert_eq!(host.calls, ["sample 0x7300 0x33 0x44 0x3f800000 [f0, f1, f2]"]);
 }

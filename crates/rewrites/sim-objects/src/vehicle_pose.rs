@@ -333,8 +333,9 @@ pub trait SampleHost {
     fn kind(&self, animation: u32) -> u8;
     /// The frame's three words.
     fn frame(&self, frame: u32) -> [u32; 3];
-    /// `1c7100`.
-    fn sample(&mut self, weight: u32, a: u32, scale: u32, words: [u32; 3]) -> impl Future<Output = ()> + Send;
+    /// `1c7100`, the record in `esi`: it reads the record's graph, clip
+    /// and flags from there.
+    fn sample(&mut self, record: u32, weight: u32, a: u32, scale: u32, words: [u32; 3]) -> impl Future<Output = ()> + Send;
     /// `1c7200`.
     fn overlay(
         &mut self,
@@ -356,7 +357,7 @@ pub async fn sample<H: SampleHost>(host: &mut H, record: u32, weight: u32, a: u3
     if kind == OVERLAY {
         host.overlay(record, weight, scale, frame, words).await;
     } else {
-        host.sample(weight, a, scale, words).await;
+        host.sample(record, weight, a, scale, words).await;
     }
 }
 
