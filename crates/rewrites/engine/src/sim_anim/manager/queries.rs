@@ -9,7 +9,6 @@ use crate::sim_physics::{
 };
 
 pub const GUEST_CALLS: &[u32] = &[
-    0x1dd560,
     0x1ce180,
     0x1cc3f0,
     0x1cb520,

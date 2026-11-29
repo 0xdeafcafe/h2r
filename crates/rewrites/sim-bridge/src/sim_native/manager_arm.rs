@@ -9,7 +9,15 @@ pub(super) fn run(
     pc: u32,
     name: &str,
 ) -> Result<TransferAbi, GuestFault> {
-    let Some(transfer) = manager::run(cpu, &mut ctx.memory(), pc)? else {
+    let transfer = if pc == manager::GRAPH_RECORD {
+        let names = crate::world::graph_names();
+        let mut ram = ctx.memory();
+        let mut names = names.lock().unwrap_or_else(|e| e.into_inner());
+        manager::run_graph_record(cpu, &mut ram, &mut names)
+    } else {
+        manager::run(cpu, &mut ctx.memory(), pc)
+    };
+    let Some(transfer) = transfer? else {
         let caller = ctx.memory().u32(cpu.esp).ok();
         let first_arg = ctx.memory().u32(cpu.esp.wrapping_add(4)).ok();
         super::segment_declined(name, cpu, pc, caller, first_arg);

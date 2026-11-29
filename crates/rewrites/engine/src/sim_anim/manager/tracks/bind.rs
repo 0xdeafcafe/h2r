@@ -8,7 +8,6 @@ pub const GUEST_CALLS: &[u32] = &[
     0x1c6560,
     0x1cb410,
     0x1dd0b0,
-    0x1dbc80,
 ];
 
 pub(super) fn remap(c: &mut CpuAbi, g: &mut Bus<'_>, pc: u32) -> Transfer {

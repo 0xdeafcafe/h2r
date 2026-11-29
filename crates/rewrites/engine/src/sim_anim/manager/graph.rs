@@ -7,10 +7,16 @@ use crate::sim_native::{graph::ENABLED, sub_flags};
 use crate::sim_physics::{arithmetic, byte, logic};
 
 mod lookup;
+mod overlay;
+mod path;
+
+pub use lookup::GraphNames;
 
 pub const GUEST_CALLS: &[u32] = &[0x1dd9d0, 0x1dafc0, 0x1dd840, 0x1236f0, 0x1daea0, 0x1dd7c0, 0x1237e0];
 
 pub(super) const BODIES: &[Body] = &[
+    body!(0x1dbc80, 0x1dc789, overlay::SITES, overlay::run),
+    body!(0x2963f0, 0x296517, path::SITES, path::run),
     body!(0x1dafc0, 0x1dafee, &[], inherited_graph),
     body!(0x1dd840, 0x1dd875, &[], preload_resource),
     body!(0x1daff0, 0x1db06d, &[0x1db01d, 0x1db058], remap_view),
@@ -560,6 +566,12 @@ fn model_node_remap(c: &mut CpuAbi, g: &mut Bus<'_>, _: u32) -> sim_native::Resu
 /// Graph blocks are ordered by signed string ID. On a hit a uniquely
 /// named record fixes the last midpoint, live registers and exit flags.
 fn find_record(c: &mut CpuAbi, g: &mut Bus<'_>, pc: u32) -> sim_native::Result {
+    find_record_with(c, g, pc, None)
+}
+
+pub(super) fn find_record_with(
+    c: &mut CpuAbi, g: &mut Bus<'_>, pc: u32, names: Option<&mut GraphNames>,
+) -> sim_native::Result {
     push(c, g, c.ebx)?;
     push(c, g, c.ebp)?;
     c.ebp = g.u32(at(c.esp, 12))?;
@@ -571,58 +583,50 @@ fn find_record(c: &mut CpuAbi, g: &mut Bus<'_>, pc: u32) -> sim_native::Result {
     let result_slot = at(c.esp, 20);
     g.set_u32(result_slot, 0)?;
     c.eax = byte(c.eax, 0);
-    let mut found = false;
-    if count != 0 && count <= i32::MAX as u32 {
-        // The prologue can overwrite aliased arguments. Gather the block,
-        // name and stride after those writes, exactly as the loop does.
+    let decoded = if let Some(names) = names.filter(|_| (1..=i32::MAX as u32).contains(&count)) {
         let records = g.u32(at(c.ebp, 4))?;
-        let wanted = g.u32(at(c.esp, 24))?;
         let stride = g.u32(at(c.esp, 28))?;
-        if let Some(index) = lookup::find(g, records, count, stride, wanted) {
-            c.ecx = at(records, index.wrapping_mul(stride));
-            c.edx = index;
-            g.set_u32(result_slot, c.ecx)?;
-            logic(c, c.ecx, 1 << 31);
-            found = true;
-        }
-    }
+        names.block(g, records, count, stride)
+    } else {
+        None
+    };
 
-    if !found {
-        // The lifted midpoint adds two i32 bounds before shifting. Very
-        // large corrupt bounds can wrap and stop making progress.
-        let mut probes = 0;
-        loop {
-            logic(c, c.eax & 0xff, 0x80);
-            if c.eax as u8 != 0 {
-                break;
-            }
-            arithmetic(c, c.ebx, c.esi, true);
-            if (c.ebx as i32) > (c.esi as i32) {
-                break;
-            }
-            probes += 1;
-            if probes > 32 {
-                return Err(bad(pc));
-            }
-            c.edi = g.u32(at(c.ebp, 4))?;
-            c.eax = byte(c.eax, u8::from(c.ebx == c.esi));
-            c.edx = ((c.esi.wrapping_add(c.ebx) as i32) >> 1) as u32;
-            let stride = g.u32(at(c.esp, 28))?;
-            c.ecx = at(c.edi, c.edx.wrapping_mul(stride));
-            c.edi = g.u32(c.ecx)?;
-            let wanted = g.u32(at(c.esp, 24))?;
-            if c.edi == wanted {
-                g.set_u32(result_slot, c.ecx)?;
-            } else if (c.edi as i32) > (wanted as i32) {
-                c.esi = c.edx.wrapping_sub(1);
-            } else {
-                c.ebx = c.edx.wrapping_add(1);
-            }
-            c.ecx = g.u32(result_slot)?;
-            logic(c, c.ecx, 1 << 31);
-            if c.ecx != 0 {
-                break;
-            }
+    // This midpoint matters for duplicate IDs and out-of-order blocks.
+    // Read from the decoded block when it covers the live guest bytes.
+    let mut probes = 0;
+    loop {
+        logic(c, c.eax & 0xff, 0x80);
+        if c.eax as u8 != 0 {
+            break;
+        }
+        arithmetic(c, c.ebx, c.esi, true);
+        if (c.ebx as i32) > (c.esi as i32) {
+            break;
+        }
+        probes += 1;
+        if probes > 32 {
+            return Err(bad(pc));
+        }
+        let records = g.u32(at(c.ebp, 4))?;
+        c.eax = byte(c.eax, u8::from(c.ebx == c.esi));
+        c.edx = ((c.esi.wrapping_add(c.ebx) as i32) >> 1) as u32;
+        let stride = g.u32(at(c.esp, 28))?;
+        let record = at(records, c.edx.wrapping_mul(stride));
+        let name = if let Some(names) = decoded {
+            names[c.edx as usize]
+        } else {
+            g.u32(record)? as i32
+        };
+        let wanted = g.u32(at(c.esp, 24))? as i32;
+        match name.cmp(&wanted) {
+            std::cmp::Ordering::Equal => g.set_u32(result_slot, record)?,
+            std::cmp::Ordering::Greater => c.esi = c.edx.wrapping_sub(1),
+            std::cmp::Ordering::Less => c.ebx = c.edx.wrapping_add(1),
+        }
+        c.ecx = g.u32(result_slot)?;
+        logic(c, c.ecx, 1 << 31);
+        if c.ecx != 0 {
+            break;
         }
     }
     c.eax = g.u32(result_slot)?;

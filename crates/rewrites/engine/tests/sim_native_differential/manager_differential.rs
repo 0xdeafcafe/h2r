@@ -103,6 +103,7 @@ struct Harness<'a> {
     physical: usize,
     bodies: BTreeMap<u32, &'static manager::Body>,
     seen: BTreeSet<(u32, u32)>,
+    graph_names: manager::GraphNames,
 }
 
 impl<'a> Harness<'a> {
@@ -122,10 +123,10 @@ impl<'a> Harness<'a> {
         let mut entries: BTreeSet<_> = image.analysis.functions.keys().copied().filter(|pc|
             (0x1c6440..=0x1c7450).contains(pc) || (0x1cb000..0x1ce000).contains(pc)
         ).collect();
-        entries.extend([0x1ce110, 0x1d9320, 0x1daea0, 0x1dafc0, 0x1daff0, 0x1dd4c0, 0x1dd560, 0x1dd7c0, 0x1dd840, 0x1dd9d0, 0x1ddb40, 0x279d80, 0x279e40, 0x27a060, 0x27a380]);
+        entries.extend([0x1ce110, 0x1d9320, 0x1daea0, 0x1dafc0, 0x1daff0, 0x1dbc80, 0x1dd4c0, 0x1dd560, 0x1dd7c0, 0x1dd840, 0x1dd9d0, 0x1ddb40, 0x279d80, 0x279e40, 0x27a060, 0x27a380, 0x2963f0]);
         let registered: BTreeSet<_> = bodies.keys().copied().collect();
         assert_eq!(registered, entries, "manager entry inventory");
-        Self { template, native, physical, bodies, seen: BTreeSet::new(), code: image.original() }
+        Self { template, native, physical, bodies, seen: BTreeSet::new(), graph_names: manager::GraphNames::default(), code: image.original() }
     }
 
     fn begin(
@@ -156,7 +157,11 @@ impl<'a> Harness<'a> {
         self.code.prime(entry);
         let mut original = to_interp(regs);
         let expected = original_boundary(&mut self.code, body, &mut original, mem);
-        let actual = manager::run(regs, &mut self.native, pc)
+        let actual = if entry == manager::GRAPH_RECORD {
+            manager::run_graph_record(regs, &mut self.native, &mut self.graph_names)
+        } else {
+            manager::run(regs, &mut self.native, pc)
+        }
             .unwrap_or_else(|e| panic!("{entry:#x}/{pc:#x} seed {seed}: {e:?}"))
             .unwrap_or_else(|| panic!("declined {entry:#x}/{pc:#x}, seed {seed}"));
         let label = || format!("{entry:#x} from {pc:#x}, seed {seed}, target {:#x}", expected.target_pc);
@@ -207,6 +212,48 @@ impl<'a> Harness<'a> {
             }
         }
         panic!("unbounded callbacks at {entry:#x}, seed {seed}");
+    }
+
+    /// Follow both sides through a tree of manager bodies. Stub the cache
+    /// request at its boundary so no cache thread or asset store is needed.
+    fn overlay_case(
+        &mut self,
+        seed: u32,
+        setup: impl FnOnce(&mut CpuAbi, &mut FlatMemory),
+        mut request: impl FnMut(&CpuAbi),
+    ) -> FlatMemory {
+        const OVERLAY: u32 = 0x1dbc80;
+        let (mut regs, mut mem) = self.begin(OVERLAY, seed, setup);
+        let mut entry = OVERLAY;
+        let mut returns = Vec::new();
+        for _ in 0..1024 {
+            let transfer = self.check(entry, seed, &mut regs, &mut mem);
+            match transfer.kind {
+                abi::CALL if transfer.target_pc == 0x1236f0 => {
+                    request(&regs);
+                    regs.eip = transfer.resume_pc;
+                    regs.esp += 4;
+                    regs.eax = 0x1234;
+                    regs.ecx = 0x5678;
+                    regs.edx = 0x9abc;
+                }
+                abi::CALL => {
+                    returns.push((entry, transfer.resume_pc));
+                    entry = transfer.target_pc;
+                }
+                abi::RETURN => {
+                    if let Some((caller, resume)) = returns.pop() {
+                        assert_eq!(transfer.target_pc, resume);
+                        entry = caller;
+                    } else {
+                        assert_eq!(transfer.target_pc, EXIT);
+                        return mem;
+                    }
+                }
+                _ => panic!("unexpected graph transfer {transfer:?}"),
+            }
+        }
+        panic!("unbounded graph search");
     }
 
 }

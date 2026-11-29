@@ -6,7 +6,7 @@ use crate::sim_native::Memory;
 use crate::sim_physics::{ARITH, arithmetic, byte};
 use runtime::GuestFault;
 
-pub const GUEST_CALLS: &[u32] = &[SAMPLE_ROOT, 0x141e10, 0x1d9470, LOOKUP, 0x1dd560];
+pub const GUEST_CALLS: &[u32] = &[SAMPLE_ROOT, 0x141e10, 0x1d9470];
 
 pub(super) const BODIES: &[Body] = &[
     body!(0x1cbf50, 0x1cbfc9, &[0x1cbf81, 0x1cbf8d], root_transform),
