@@ -38,13 +38,23 @@ fn put_u32(mem: &mut FlatMemory, at: u32, v: u32) {
 /// `mem` under the game thread's control words: its calls into `stubs`,
 /// each answered `eax` 0 and popping the bytes `pops` names.
 fn lifted(entry: u32, stubs: &[u32], pops: &[(u32, u32)], mem: &mut FlatMemory) -> Vec<u32> {
+    lifted_with_regs(entry, stubs, pops, mem, [0, 0, 0, RECORD, STACK, 0, 0, 0])
+}
+
+fn lifted_with_regs(
+    entry: u32,
+    stubs: &[u32],
+    pops: &[(u32, u32)],
+    mem: &mut FlatMemory,
+    gpr: [u32; 8],
+) -> Vec<u32> {
     let pop = |t: u32| pops.iter().find(|p| p.0 == t).map_or(0, |p| p.1);
     let image = lifted::image::Image::get().expect("image");
     let mut code = image.original();
     code.prime(entry);
     assert!(mem.load(STACK, &EXIT.to_le_bytes()));
     let mut cpu = Cpu {
-        gpr: [0, 0, 0, RECORD, STACK, 0, 0, 0],
+        gpr,
         eip: entry,
         eflags: 0x2,
         mxcsr: 0x1f80,
@@ -1034,4 +1044,83 @@ fn sound_history_matches_lifted() {
         }
     }
     assert_eq!(cases, 2 * 3 * 2 * 2 * 4 * 3 * 4);
+}
+
+#[test]
+fn player_timers_match_the_lifted_leaf() {
+    use sim_objects::{ObjectCore, ObjectRecord, ObjectTable, UnitPart};
+    use sim_players::system::{Stores, leaves};
+
+    let Some(initial) = image_ram() else { return };
+    const PLAYER_ARRAY: u32 = 0x0060_0000;
+    const PLAYER: u32 = 0x0060_1000;
+    const OBJECT_ARRAY: u32 = 0x0060_2000;
+    const HEADER: u32 = 0x0060_3000;
+    const UNIT: u32 = 0x0060_4000;
+    const MODE: u32 = 0x0060_5000;
+    const ENTITY_TABLE: u32 = 0x0061_0000;
+    const ENTITY_FLAGS: u32 = 0x0062_0000;
+    const ENTITY: u32 = 5;
+    let fade_rate = f32::from_bits(ram_u32(&initial, 0x0045_dbc0))
+        * f32::from_bits(ram_u32(&initial, 0x0045_dc20));
+
+    for camo in [-1i16, 0, 1, 2, i16::MAX] {
+        for other in [-1i16, 0, 1, 2, i16::MAX] {
+            for (entity, mode, used) in [(u32::MAX, 4, true), (ENTITY, 3, true), (ENTITY, 4, false), (ENTITY, 4, true)] {
+                let mut mem = initial.clone();
+                let mut players = sim_players::PlayersState::default();
+                let mut objects = ObjectTable::default();
+                let mut rng = sim_world::Rng::new(0);
+                let mut unit = ObjectRecord::with_core(0, 0, 0x348);
+                unit.set_field(ObjectCore::ENTITY, entity);
+                unit.set_unit_field(UnitPart::FLAGS, 0x1234_faff);
+                unit.set_unit_field(UnitPart::CAMO_RATE, -2.0);
+                let unit_handle = objects.alloc(unit.clone()).unwrap();
+                assert_eq!(unit_handle.index(), 0);
+                let mut player = sim_players::Player::default();
+                player.set_unit(unit_handle.raw());
+                player.set_camo_timer(camo);
+                player.set_secondary_timer(other);
+                let player_handle = players.alloc(player.clone()).unwrap();
+                assert_eq!(player_handle.index(), 0);
+
+                put_u32(&mut mem, 0x004e_8c24, PLAYER_ARRAY);
+                put_u32(&mut mem, PLAYER_ARRAY + 0x44, PLAYER);
+                put(&mut mem, PLAYER, &player.bytes);
+                put_u32(&mut mem, 0x004e_0300, OBJECT_ARRAY);
+                put_u32(&mut mem, OBJECT_ARRAY + 0x44, HEADER);
+                put_u32(&mut mem, HEADER + 8, UNIT);
+                put(&mut mem, UNIT, &unit.body);
+                put_u32(&mut mem, 0x004c_f77c, MODE);
+                put_u32(&mut mem, MODE + 8, mode);
+                put_u32(&mut mem, MODE + 4, ENTITY_TABLE);
+                put_u32(&mut mem, ENTITY_TABLE + 0x20a4, ENTITY_FLAGS);
+                put(&mut mem, ENTITY_FLAGS + ENTITY * 8 + 0x44, &[u8::from(used) * 4]);
+                let update = ENTITY_TABLE + 0x2098 + ENTITY * 0x20 + 0x20;
+                put_u32(&mut mem, update, 1);
+
+                lifted_with_regs(0x0015_21d0, &[], &[], &mut mem, [player_handle.raw(), 0, 0, 0, STACK, 0, 0, 0]);
+                let mut st = Stores::new(&mut players, &mut objects, &mut rng);
+                let mut net = FakeGuest::new();
+                net.put(0, &initial.bytes)
+                    .put_u32(0x004c_f77c, MODE)
+                    .put_u32(MODE + 8, mode)
+                    .put_u32(MODE + 4, ENTITY_TABLE)
+                    .put_u32(ENTITY_TABLE + 0x20a4, ENTITY_FLAGS)
+                    .put_u8(ENTITY_FLAGS + ENTITY * 8 + 0x44, u8::from(used) * 4)
+                    .put_u32(update, 1);
+                if let Some(handle) = leaves::advance_camo_timer(&mut st, player_handle) {
+                    if let Some(entity) = leaves::expire_camouflage(&mut st, handle, fade_rate) {
+                        engine::players_seam::env::entity_flags(&mut net, entity, 0x80_0000).unwrap();
+                    }
+                }
+                leaves::advance_secondary_timer(&mut st, player_handle);
+                let got = st.player(player_handle).unwrap();
+                assert_eq!(got.bytes.as_slice(), &mem.bytes[PLAYER as usize..PLAYER as usize + got.bytes.len()]);
+                let got = st.object(unit_handle.raw()).unwrap();
+                assert_eq!(got.body.as_slice(), &mem.bytes[UNIT as usize..UNIT as usize + got.body.len()]);
+                assert_eq!(net.u32(update).unwrap(), ram_u32(&mem, update));
+            }
+        }
+    }
 }

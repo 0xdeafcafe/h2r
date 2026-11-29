@@ -27,6 +27,11 @@ const NO_COOP_RESPAWN: u32 = 0x004f_55e7;
 const RANGE_MAX: u32 = 0x0045_dbc0;
 const RANGE_MIN: u32 = 0x0045_dbcc;
 const COOP_DELAY: u32 = 0x0045_dbd4;
+/// The two image constants multiplied by the camouflage expiry.
+pub fn camouflage_fade_rate(m: &dyn GuestMemory) -> Result<f32, MemFault> {
+    Ok(m.f32(RANGE_MAX)? * m.f32(0x0045_dc20)?)
+}
+
 /// The three HUD bytes `[0x547f70..0x547f73]` the unit path clears.
 pub const HUD_FLAGS: u32 = 0x0054_7f70;
 

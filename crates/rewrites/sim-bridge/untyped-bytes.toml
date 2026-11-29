@@ -52,7 +52,7 @@ ActorRecord = 80
 DamageSection = 3
 # 0x30 - 4 named (1 field)
 SectionDefinition = 44
-# 0x21c - 2 (salt) - 88 named
-Player = 450
+# 0x21c - 2 (salt) - 90 named
+Player = 448
 # 0x130 - 18 named
 PlayerGlobals = 286

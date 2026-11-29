@@ -16,7 +16,7 @@ use sim_objects::store::{ObjectStore, lock_objects};
 use sim_players::PlayersState;
 use sim_players::system::after::AfterSeams;
 use sim_players::system::before::BeforeSeams;
-use sim_players::system::{Entry, NONE, Stores};
+use sim_players::system::{Entry, NONE, Stores, leaves};
 use sim_world::{Access, Handle, Rng, World};
 
 use super::calls as c;
@@ -313,8 +313,13 @@ impl AfterSeams for Seams<'_, '_, '_> {
     }
 
     async fn timers(&mut self, st: &mut Stores<'_>, player: Handle) -> Result<(), EntryError> {
-        let call = self.builder(&c::TIMERS).eax(player.raw());
-        self.call(st, &c::TIMERS, call).await?;
+        if let Some(unit) = leaves::advance_camo_timer(st, player) {
+            let rate = self.callouts.read(env::camouflage_fade_rate)?;
+            if let Some(entity) = leaves::expire_camouflage(st, unit, rate) {
+                self.callouts.write(|m| env::entity_flags(m, entity, 0x80_0000))?;
+            }
+        }
+        leaves::advance_secondary_timer(st, player);
         Ok(())
     }
 

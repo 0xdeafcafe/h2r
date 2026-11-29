@@ -43,7 +43,6 @@ pub const REPLY_BUILD: Callee = callee(0x000d_6660, "reply_build", ALL);
 pub const REPLY_UNIT: Callee = callee(0x000d_66d0, "reply_unit", ALL);
 pub const REPLY_SEND: Callee = callee(0x000d_7b80, "reply_send", ALL);
 pub const FADE: Callee = callee(0x0015_3bd0, "fade", PLAYERS);
-pub const TIMERS: Callee = callee(0x0015_21d0, "timers", ALL);
 pub const INSIDE: Callee = callee(0x0011_c470, "inside", PLAYERS);
 pub const SWITCH: Callee = callee(0x0012_b850, "switch", ALL);
 pub const STEP: Callee = callee(0x0015_08e0, "step", ALL);
@@ -76,7 +75,6 @@ pub const AFTER: &[Callee] = &[
     REPLY_UNIT,
     REPLY_SEND,
     FADE,
-    TIMERS,
     INSIDE,
     SWITCH,
     STEP,
@@ -106,7 +104,6 @@ pub const GUEST_CALLS: &[u32] = &[
     REPLY_UNIT.entry,
     REPLY_SEND.entry,
     FADE.entry,
-    TIMERS.entry,
     INSIDE.entry,
     SWITCH.entry,
     STEP.entry,
