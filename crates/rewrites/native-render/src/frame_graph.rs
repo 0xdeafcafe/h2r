@@ -389,6 +389,7 @@ impl<'a, 'g> Walk<'a, 'g> {
             stages: [None, None, None, None],
             single_display: true,
             lighting: self.options.lighting,
+            sharp_shadows: self.options.shadows != crate::options::Shadows::Retail,
             copy: TargetCopy::Display,
         };
         let inputs = view(slot, c.size);
@@ -537,6 +538,9 @@ pub(crate) fn walk(
     if let Some(what) = options.unbuilt() {
         unimplemented!("frame graph: {what}");
     }
+    // The guest's shadow maps are tiles at `shadow_scale` of the guest's
+    // size ("Shadows"): the map target is made at least that big.
+    targets.set_shadow_floor(crate::lighting::shadow_scale(1, options.shadows));
     let Frame { scene, ops, observe, .. } = frame;
     let observer = observe.take().map(|make| make(scene.id, options));
     let mut extra = graph_stages(ops, cameras, scene);

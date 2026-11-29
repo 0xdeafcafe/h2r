@@ -544,6 +544,22 @@ pub struct LitMaterial {
 pub struct Compiled {
     pub program: Arc<LightProgram>,
     gpu: Arc<Mutex<LightGpu>>,
+    /// The same receiver compiled with the Sharp shadow edge, for a
+    /// frame whose Shadows row is High or Ultra
+    /// (`ExternalAttachments::sharp_shadows`); `None` for a pass that
+    /// compares no depth map.
+    sharp: Option<Arc<Compiled>>,
+}
+
+impl Compiled {
+    /// The pass a frame draws: the Sharp edge's when it asks for it and
+    /// the pass has one.
+    fn edge(self: &Arc<Self>, sharp: bool) -> &Arc<Self> {
+        match &self.sharp {
+            Some(s) if sharp => s,
+            _ => self,
+        }
+    }
 }
 
 /// One material's pass for one light: the program and the ranges.
@@ -1286,12 +1302,14 @@ struct PreparedLight {
 }
 
 impl PreparedLight {
-    fn draw<'a>(&'a self, p: &'a Planned) -> LightDraw<'a> {
+    /// `p`'s draw, with the Sharp shadow edge's program when `sharp`.
+    fn draw<'a>(&'a self, p: &'a Planned, sharp: bool) -> LightDraw<'a> {
         let c = &self.constants;
+        let compiled = p.compiled.edge(sharp);
         let inputs = LightInputs::from_constants(c);
         LightDraw {
-            program: &p.compiled.program,
-            gpu: &p.compiled.gpu,
+            program: &compiled.program,
+            gpu: &compiled.gpu,
             cull: p.cull(&self.cull),
             sample: p.sample.as_ref(),
             colours: [inputs.colour_a, inputs.colour_b],
@@ -1422,7 +1440,7 @@ impl RunPass {
             .draws
             .iter()
             .map(|p| {
-                let mut draw = self.light.draw(p);
+                let mut draw = self.light.draw(p, t.sharp_shadows);
                 draw.shadow_map = frozen.as_ref();
                 if let Some(m) = &p.model {
                     draw.model = Some(

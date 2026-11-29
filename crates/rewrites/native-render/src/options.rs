@@ -184,7 +184,7 @@ impl RenderOptions {
             return Some("Lighting E3: the E3 sun tiles and cone shadows, which read the guest's object shadows".into());
         }
         let rows = [
-            ("Shadows", self.shadows != Shadows::Retail, self.shadows.name()),
+            ("Shadows", self.shadows == Shadows::Ultra, self.shadows.name()),
             ("Reflections", self.reflections != Reflections::Retail, self.reflections.name()),
             ("Anti-Aliasing", self.anti_aliasing != AntiAliasing::Off, self.anti_aliasing.name()),
             ("Texture Filtering", self.texture_filtering != TextureFiltering::Retail, self.texture_filtering.name()),

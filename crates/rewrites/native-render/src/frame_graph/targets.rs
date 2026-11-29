@@ -98,6 +98,9 @@ pub fn game(n: u8) -> Option<&'static GameTarget> {
     GAME.iter().find(|t| t.index == n)
 }
 
+/// The table entry of the shadow map (target 9).
+const SHADOW_ENTRY: u8 = 0x09;
+
 /// The select's static surface `[0x00509384]` (index 9's colour): the
 /// target select points it at entry 9's data and size
 /// (`0x00014c61..0x00014c86`), so it is entry 9's size as
@@ -204,6 +207,11 @@ enum Home {
 /// scale. The display has one set and a capture makes its own.
 pub struct Targets {
     scale: RenderScale,
+    /// The whole factor of the guest's size the shadow map's target
+    /// (entry 9 and the slot aliasing it) is at least made at: 1 for
+    /// the Shadows row's Retail, [`crate::lighting::shadow_scale`] for
+    /// High and Ultra.
+    shadow_floor: u32,
     colour: Option<Target>,
     depth: Option<Target>,
     game: std::collections::HashMap<Home, Target>,
@@ -214,7 +222,7 @@ pub struct Targets {
 
 impl Targets {
     pub fn new(scale: RenderScale) -> Self {
-        Self { scale, colour: None, depth: None, game: Default::default(), unbound_depth: Default::default() }
+        Self { scale, shadow_floor: 1, colour: None, depth: None, game: Default::default(), unbound_depth: Default::default() }
     }
 
     pub fn scale(&self) -> RenderScale {
@@ -224,7 +232,17 @@ impl Targets {
     /// Moves to `scale`; the targets are made again at their next use.
     pub fn set_scale(&mut self, scale: RenderScale) {
         if scale != self.scale {
-            *self = Self::new(scale);
+            *self = Self { shadow_floor: self.shadow_floor, ..Self::new(scale) };
+        }
+    }
+
+    /// Makes the shadow map's target at least `floor` times its guest size
+    /// (at least 1); it is made again at its next use when this changes.
+    pub fn set_shadow_floor(&mut self, floor: u32) {
+        let floor = floor.max(1);
+        if floor != self.shadow_floor {
+            self.shadow_floor = floor;
+            self.game.retain(|home, _| !matches!(home, Home::Entry(SHADOW_ENTRY) | Home::Slot(_)));
         }
     }
 
@@ -236,6 +254,18 @@ impl Targets {
     /// The level-0 size in texels of a game target of guest size `guest`.
     pub fn game_size(&self, guest: (u32, u32)) -> (u32, u32) {
         self.scale.size(guest.0, guest.1)
+    }
+
+    /// The level-0 size in texels of `shape`: [`Self::game_size`], and for
+    /// the shadow map no less than its floor.
+    fn entry_size(&self, shape: &GameTarget) -> (u32, u32) {
+        let size = self.game_size(shape.size);
+        let floor = (shape.size.0 * self.shadow_floor, shape.size.1 * self.shadow_floor);
+        if shape.index == SHADOW_ENTRY && (size.0 < floor.0 || size.1 < floor.1) {
+            RenderScale::from(self.shadow_floor).size(shape.size.0, shape.size.1)
+        } else {
+            size
+        }
     }
 
     /// The target `r` names, made at its first use; `None` for
@@ -257,7 +287,7 @@ impl Targets {
                     TargetRef::Slot(g) => (Home::Slot(g), 0),
                     _ => (Home::Entry(shape.index), 0),
                 };
-                let size = self.game_size(shape.size);
+                let size = self.entry_size(&shape);
                 let t = self.game.entry(home).or_insert_with(|| {
                     let label = match home {
                         Home::Entry(n) => format!("game target {n:#x}"),
@@ -309,6 +339,28 @@ mod tests {
             assert!(!t.format.is_depth() || t.index == 9, "only entry 9 is depth");
             assert_eq!(t.format.native(), if t.index == 9 { GAME_DEPTH_FORMAT } else { COLOUR_FORMAT });
         }
+    }
+
+    #[test]
+    fn the_shadow_map_is_at_least_its_floor_times_the_guest_size() {
+        let nine = *game(9).unwrap();
+        let mut t = Targets::new(RenderScale::ONE);
+        assert_eq!(t.entry_size(&nine), (512, 512), "retail: the guest's size at the scale");
+        t.set_shadow_floor(2);
+        assert_eq!(t.entry_size(&nine), (1024, 1024), "High at 1x: a 1024 map");
+        assert_eq!(t.entry_size(game(7).unwrap()), (160, 120), "no other target follows the floor");
+        t.set_scale(RenderScale::from(4));
+        assert_eq!(t.entry_size(&nine), (2048, 2048), "at 4x the scale is already past the floor");
+        t.set_scale(RenderScale::from(2));
+        assert_eq!(t.entry_size(&nine), (1024, 1024));
+        t.set_shadow_floor(1);
+        assert_eq!(t.entry_size(&nine), (1024, 1024));
+        let wide = RenderScale::for_output(2560, 1440).unwrap();
+        t.set_scale(wide);
+        t.set_shadow_floor(6);
+        assert_eq!(t.entry_size(&nine), (3072, 3072), "a floor above one axis lifts both");
+        t.set_shadow_floor(0);
+        assert_eq!(t.shadow_floor, 1, "a floor is at least 1");
     }
 
     #[test]

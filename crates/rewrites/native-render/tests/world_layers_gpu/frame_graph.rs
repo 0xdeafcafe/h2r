@@ -403,3 +403,57 @@ fn default_options_draw_what_the_renderers_options_draw() {
     assert_eq!(asked.report.options, native_render::RenderOptions::default());
     assert_eq!(live.report.options, renderer.options());
 }
+
+/// Records what a light receiver is told of the Shadows row: whether it
+/// takes the Sharp edge, and the shadow map's size in texels.
+struct ShadowProbe {
+    seen: Arc<Mutex<Vec<(bool, Option<(u32, u32)>)>>>,
+}
+
+impl Stage for ShadowProbe {
+    fn name(&self) -> &'static str {
+        "shadow probe"
+    }
+    fn samples(&self) -> Vec<TargetRef> {
+        vec![game(9)]
+    }
+    fn record(&mut self, t: &ExternalAttachments, _: &ViewInputs) -> StageWork {
+        let map = t.sampled.first().and_then(|l| l.as_ref().map(|l| l.size));
+        self.seen.lock().unwrap().push((t.sharp_shadows, map));
+        StageWork::Encoded(ExternalEncoded { ranges: 1, draws: 0, passes: 0, commands: Box::new(|_| {}) })
+    }
+}
+
+/// The Shadows row's High draws the guest's shadow maps as tiles at
+/// `shadow_scale` with the Sharp edge: at 1x a 1024 map where Retail has
+/// 512, and at 4x the 2048 map both have (docs/graphics/graphics-options.md,
+/// "Shadows"). The scene and its other targets do not move with the row.
+#[test]
+fn shadows_high_makes_the_map_a_shadow_scale_tile_with_the_sharp_edge() {
+    use native_render::options::Shadows;
+    let Ok(ctx) = GfxContext::headless() else { return };
+    let mut renderer = Renderer::new(ctx, (640, 480));
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let at = SlotAt { slot: Slot::Outside, view: 0 };
+    let mut f = frame(vec![
+        clear([0.0, 0.0, 1.0, 1.0]),
+        FrameOp::Stage { slot: at, stage: Box::new(ShadowProbe { seen: Arc::clone(&seen) }) },
+    ]);
+    let with = |shadows| native_render::RenderOptions { shadows, ..Default::default() };
+    let retail = renderer.capture_frame_with(&mut f, (640, 480), with(Shadows::Retail));
+    let high = renderer.capture_frame_with(&mut f, (640, 480), with(Shadows::High));
+    let high_4x = renderer.capture_frame_with(&mut f, (2560, 1920), with(Shadows::High));
+    let retail_4x = renderer.capture_frame_with(&mut f, (2560, 1920), with(Shadows::Retail));
+    assert_eq!(
+        *seen.lock().unwrap(),
+        [
+            (false, Some((512, 512))),
+            (true, Some((1024, 1024))),
+            (true, Some((2048, 2048))),
+            (false, Some((2048, 2048))),
+        ]
+    );
+    assert_eq!(retail.rgba, high.rgba, "no shadow drawn: the scene's pixels do not move");
+    assert_eq!(retail_4x.rgba, high_4x.rgba);
+    assert_eq!(high.report.options.shadows, Shadows::High);
+}

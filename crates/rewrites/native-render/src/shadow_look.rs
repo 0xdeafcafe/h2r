@@ -188,6 +188,7 @@ pub fn compile_shadow(look: &LightLook, microcode: &[u8]) -> Result<LightProgram
         options.input_fetch,
         false,
         [None; 4],
+        false,
         CASTER_VIEW,
     )
 }
@@ -207,6 +208,7 @@ pub fn compile_shadow_model(
         fetch,
         true,
         [None; 4],
+        false,
         CASTER_VIEW,
     )
 }
@@ -235,8 +237,17 @@ pub fn shadow_stages(look: &LightLook) -> [Option<Shadow>; 4] {
     })
 }
 
+/// The stages of `shadow` that compare a map, as the mask
+/// [`PassParts::sharp_shadow`] takes.
+fn shadow_mask(shadow: &[Option<Shadow>; 4]) -> u8 {
+    shadow.iter().enumerate().filter(|(_, s)| s.is_some()).fold(0, |m, (n, _)| m | 1 << n)
+}
+
 /// Translate a structure receiver pass with its D24 compare stages.
-pub fn compile_receiver(look: &LightLook, microcode: &[u8]) -> Result<LightProgram, String> {
+///
+/// `sharp` compares each shadow stage with the Sharp edge (the Shadows row's
+/// High and Ultra) instead of the stage's own retail filter.
+pub fn compile_receiver(look: &LightLook, microcode: &[u8], sharp: bool) -> Result<LightProgram, String> {
     let options = light_look::vertex_options();
     let shadow = shadow_stages(look);
     compile(
@@ -246,6 +257,7 @@ pub fn compile_receiver(look: &LightLook, microcode: &[u8]) -> Result<LightProgr
         options.input_fetch,
         false,
         shadow,
+        sharp,
         RECEIVER_VIEW,
     )
 }
@@ -256,6 +268,7 @@ pub fn compile_receiver_model(
     microcode: &[u8],
     provided: u16,
     fetch: [shaders::vsh::InputFetch; 16],
+    sharp: bool,
 ) -> Result<LightProgram, String> {
     let shadow = shadow_stages(look);
     compile(
@@ -265,6 +278,7 @@ pub fn compile_receiver_model(
         fetch,
         true,
         shadow,
+        sharp,
         RECEIVER_VIEW,
     )
 }
@@ -276,6 +290,7 @@ fn compile(
     fetch: [shaders::vsh::InputFetch; 16],
     model: bool,
     shadow: [Option<Shadow>; 4],
+    sharp: bool,
     view: ViewGiven,
 ) -> Result<LightProgram, String> {
     let t = translate_pass(&PassParts {
@@ -293,6 +308,7 @@ fn compile(
         input_fetch: fetch,
         w_buffer: true,
         shadow,
+        sharp_shadow: if sharp { shadow_mask(&shadow) } else { 0 },
         view,
     })?;
     crate::program::pixel_parity(&t.def, &look.stage_states, t.dims.map(|d| d.is_some()))?;
@@ -477,8 +493,9 @@ mod tests {
         let mut look = look();
         look.layer = RECEIVER_LAYER;
         look.textures[0] = LightStage::DepthShadow;
-        let p = compile_receiver(&look, &program(40)).expect("receiver program");
+        let p = compile_receiver(&look, &program(40), false).expect("receiver program");
         shaders::validate(&p.wgsl).expect("valid WGSL");
+        assert_eq!(p.pixel_options.sharp_shadow, 0, "retail filters the stage as it asks");
         let shadow = p.pixel_options.shadow[0].expect("D24 stage");
         assert_eq!(shadow.format, DepthFormat::D24);
         assert_eq!(shadow.func, AlphaFunc::Greater);
@@ -493,6 +510,27 @@ mod tests {
     }
 
     #[test]
+    fn a_sharp_receiver_compares_its_shadow_stages_with_the_sharp_edge() {
+        let mut look = look();
+        look.layer = RECEIVER_LAYER;
+        look.textures[0] = LightStage::DepthShadow;
+        let retail = compile_receiver(&look, &program(40), false).expect("receiver program");
+        let sharp = compile_receiver(&look, &program(40), true).expect("sharp receiver program");
+        shaders::validate(&sharp.wgsl).expect("valid WGSL");
+        assert_eq!(sharp.pixel_options.sharp_shadow, 0b0001, "only the stage that compares a map");
+        assert_ne!(retail.wgsl, sharp.wgsl, "a program of its own, so the GPU passes are not shared");
+        assert_eq!(sharp.pixel_options.shadow, retail.pixel_options.shadow, "the compare itself is retail's");
+        assert_ne!(crate::light_gpu::light_gpu_key(&retail), crate::light_gpu::light_gpu_key(&sharp));
+        // The same stage in a model program.
+        let options = light_look::vertex_options();
+        let model = compile_receiver_model(&look, &program(40), options.provided_inputs, options.input_fetch, true)
+            .expect("sharp model receiver");
+        assert_eq!(model.pixel_options.sharp_shadow, 0b0001);
+        // A caster draws no compare, so it has nothing to sharpen.
+        assert_eq!(compile_shadow(&look, &program(40)).unwrap().pixel_options.sharp_shadow, 0);
+    }
+
+    #[test]
     fn opacity_shaders_must_source_their_coordinates_without_a_shadow_projection() {
         let mut look = look();
         look.layer = OPACITY_LAYER;
@@ -500,8 +538,8 @@ mod tests {
         for register in [40, 48, 0] {
             let code = program(register);
             for compiled in [
-                compile_receiver(&look, &code),
-                compile_receiver_model(&look, &code, options.provided_inputs, options.input_fetch),
+                compile_receiver(&look, &code, false),
+                compile_receiver_model(&look, &code, options.provided_inputs, options.input_fetch, false),
             ] {
                 if register == 0 {
                     compiled.expect("view constant is supplied on layer 14");
