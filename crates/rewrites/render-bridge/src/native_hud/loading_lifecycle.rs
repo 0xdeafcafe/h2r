@@ -2,7 +2,9 @@
 
 #[path = "loading/widget.rs"]
 mod widget;
-pub(super) use widget::request_cache;
+#[path = "loading/widget_update.rs"]
+mod widget_update;
+use widget::request_cache;
 
 use super::loading;
 use guest_layout::entry::Ret;
@@ -23,8 +25,55 @@ fn start(mem: &mut dyn GuestMemory, progress: u32) -> Result<(), MemFault> {
     mem.set_f32(loading::DURATION, 0.0)
 }
 
-pub(super) fn place(b: &mut hooks::Builder) {
-    widget::place(b);
+/// The campaign widget is a frame service even when HUD draws are switched off.
+pub struct CampaignLoading;
+
+impl hooks::Feature for CampaignLoading {
+    fn manifest(&self) -> hooks::Manifest {
+        hooks::Manifest::new(
+            "campaign-loading",
+            "The campaign loading widget and cache progress draw",
+        )
+        .always_on()
+        .presentation_only()
+        .doc("docs/graphics/native-menus-overlay.md")
+    }
+
+    fn build(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {
+        widget::place(b);
+        widget_update::place(b);
+        super::loading_progress::place(b);
+        place_renderer(b);
+        // Widget fields, progress and clock samples all live in guest memory.
+        b.snapshot(hooks::SnapshotPolicy::Stateless);
+        Ok(())
+    }
+}
+
+fn place_renderer(b: &mut hooks::Builder) {
+    b.raw()
+        .implement_async(&points::UI_LOADING_DRAW, "native_ui_loading_draw", |cx| {
+            Box::pin(async move {
+                let active = cx.write(loading::draw)?;
+                let eax = (cx.entry().eax & !0xff) | u32::from(active);
+                Ok(Ret::new(eax, 0))
+            })
+        })
+        .context_only()
+        .replaces_guest();
+    b.raw()
+        .implement_async(
+            &points::CACHE_PROGRESS_DRAW,
+            "draw cache copy progress",
+            |cx| {
+                Box::pin(async move {
+                    let progress = cx.arg(0)?;
+                    super::strings::progress::draw(&cx, progress).await?;
+                    Ok(Ret::new(0, 4))
+                })
+            },
+        )
+        .replaces_guest();
     b.raw()
         .implement_async(&points::UI_LOADING_START, "start campaign loading", |cx| {
             Box::pin(async move {

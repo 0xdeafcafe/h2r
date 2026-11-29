@@ -1220,6 +1220,8 @@ points! { ALL;
     /// setup, its draw callback `0x002233a0` and the view end.
     /// `render_bridge::one_frame` implements it.
     RENDER_LOOP_VIEW @ 0x0002_ca00: [opaque]; "docs/graphics/render-loop.md";
+    /// The blocking cache-copy loop's localized label and percentage callback.
+    CACHE_PROGRESS_DRAW @ 0x0022_33a0: [fn(progress: stack 0) ret 4]; "docs/graphics/native-menus-overlay.md";
     /// A view with its own `render_scene_passes`, from `0x002b0e12`.
     /// `render_bridge::one_frame` implements it.
     RENDER_SIDE_VIEW @ 0x0002_c560: [opaque]; "docs/graphics/render-loop.md";

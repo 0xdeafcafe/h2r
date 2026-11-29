@@ -178,6 +178,11 @@ and frees its children at `0x22e335` and `0x22e34b`. At `0x2c529c` it
 passes its progress float to `0x28980`. The scene pass calls `0x289e0`
 at `0x2bd0f` on the game thread.
 
+Every boot that installs the render frame
+also installs the `campaign-loading` feature. Its widget, scene draw and
+cache progress callback stay active with the HUD switched off. The light
+host skips these views.
+
 Rust advances the widget's animation and submits the
 following draws through the native overlay stage. An active widget consumes
 the world pass. The HUD and widget walk follow.

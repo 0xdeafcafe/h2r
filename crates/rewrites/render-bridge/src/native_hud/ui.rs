@@ -1,6 +1,5 @@
 //! Live UI producer boundaries. An unavailable entry, stack or draw keeps
 //! the guest at the original instruction.
-mod loading_widget;
 
 use std::sync::Arc;
 
@@ -213,7 +212,6 @@ fn tail_caller(mem: &dyn GuestMemory, stack: u32, caller: u32) -> bool {
 
 pub(super) fn place(b: &mut Builder<'_>) {
     super::screen_draw::place(b);
-    loading_widget::place(b);
     for (start, end, caller) in [
         (&TAIL_COPY, &TAIL_COPY_END, TAIL_COPY_CALLER),
     ] {
@@ -251,11 +249,6 @@ pub(super) fn place(b: &mut Builder<'_>) {
     b.raw().before(&crate::native_particles::DYNAMIC_QUAD_READY, "native_ui_inline_rect", |c| {
         Ok(overlay_rect(c).map_or(Flow::Continue, Flow::Return))
     }).first().context_only().optional();
-    b.raw().implement_async(&LOADING_DRAW, "native_ui_loading_draw", |cx| Box::pin(async move {
-        let active = cx.write(super::loading::draw)?;
-        let eax = (cx.entry().eax & !0xff) | u32::from(active);
-        Ok(guest_layout::entry::Ret::new(eax, 0))
-    })).context_only().replaces_guest();
     use guest_layout::points::render_aspect::{ANCHOR, GROUPS};
     b.raw().before(&ANCHOR, "native_hud_bitmap_anchor", |c| {
         // A bitmap widget's anchor id (EAX): the centre's is the reticle

@@ -559,6 +559,48 @@ fn a_playback_plan_has_the_hud_features_for_every_render_hook_profile() {
     }
 }
 
+#[cfg(feature = "gpu")]
+#[test]
+fn campaign_loading_keeps_every_entry_when_the_hud_is_off() {
+    use film::RenderHooks::{Desktop, Gpu, Slim};
+    use guest_layout::points as p;
+
+    let entries = [
+        &p::UI_LOADING_WIDGET_LOAD,
+        &p::UI_LOADING_WIDGET_CONSTRUCT,
+        &p::UI_LOADING_WIDGET_LOADER,
+        &p::UI_LOADING_WIDGET_INIT,
+        &p::UI_LOADING_WIDGET_UPDATE,
+        &p::UI_LOADING_ERROR_ACK,
+        &p::UI_LOADING_WIDGET_DISPOSE,
+        &p::UI_LOADING_START,
+        &p::UI_LOADING_CLOSE,
+        &p::UI_LOADING_PROGRESS,
+        &p::UI_LOADING_DRAW,
+        &p::CACHE_PROGRESS_DRAW,
+    ];
+    for profile in [Slim, Desktop, Gpu] {
+        for replaying in [false, true] {
+            let case = Case { replaying, ..Case::full("-native-hud") };
+            let plan = registry_for_profile(&case, profile).build(&hooks::Base).unwrap();
+            assert!(!plan.is_on("native-hud"));
+            assert!(plan.features.iter().any(|f| {
+                f.id == "campaign-loading" && f.off.is_none() && f.presentation_only
+            }));
+            assert!(plan.snapshot.iter().any(|f| {
+                f.id == "campaign-loading" && matches!(f.policy, hooks::SnapshotPolicy::Stateless)
+            }));
+            for point in entries {
+                let implementation = plan.chains[&point.base].implement.as_ref().unwrap();
+                assert_eq!(implementation.feature, "campaign-loading", "{}", point.name);
+                assert!(implementation.replaces_guest(), "{}", point.name);
+            }
+        }
+    }
+    let light = Case { light: true, ..Case::none("-native-hud") };
+    assert!(!plan(&light).unwrap().is_on("campaign-loading"));
+}
+
 /// The feature set `h2 serve --system-link --host-light` plans with
 /// `H2_HOST_LOBBY=1`: the core and late registrations, the light skips and
 /// `sim-frame`, the host metrics and the dedicated lobby. A production boot

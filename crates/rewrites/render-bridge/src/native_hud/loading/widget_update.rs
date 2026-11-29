@@ -111,7 +111,7 @@ async fn update(cx: Cx) -> EntryResult {
             }
         }
         _ => {
-            super::super::loading_lifecycle::request_cache(&cx, path, 1).await?;
+            super::request_cache(&cx, path, 1).await?;
         }
     }
     if path != 0 {

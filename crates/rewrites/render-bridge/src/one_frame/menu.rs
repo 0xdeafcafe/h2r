@@ -2,7 +2,7 @@
 //! native_hud turns the selected lists, movie and glyph runs into overlay
 //! stages. The scene seal hands those stages to the frame owner's graph.
 
-use crate::native_hud::{loading, strings::progress};
+use crate::native_hud::loading;
 use engine::light_constants::Fpu;
 use engine::view_records::{self, record};
 use guest_layout::entry::{Cx, EntryError, GuestCall, Ret};
@@ -17,10 +17,10 @@ pub(super) const MOVIE: u32 = 0x004e_9194;
 const LOADING: u32 = 0x004e_9bb8;
 pub(super) const MOVIE_TICK: u32 = 0x0015_6040;
 const UI_DRAW: u32 = 0x0014_7af1;
-const LOADING_KIND: u32 = 0x0021_3f10;
-const LOADING_DRAW: u32 = 0x0021_4940;
-const PROGRESS: u32 = 0x0022_33a0;
-pub(crate) const GUEST_CALLS: &[u32] = &[MOVIE_TICK, UI_DRAW, LOADING_KIND, LOADING_DRAW];
+const CACHE_STATUS: u32 = 0x0021_3f10;
+const CACHE_FRACTION: u32 = 0x0021_4940;
+const PROGRESS: u32 = points::CACHE_PROGRESS_DRAW.base;
+pub(crate) const GUEST_CALLS: &[u32] = &[MOVIE_TICK, UI_DRAW, CACHE_STATUS, CACHE_FRACTION, PROGRESS];
 
 fn copy_camera(m: &mut dyn GuestMemory, from: u32, to: u32) -> Result<(), MemFault> {
     let mut bytes = [0; record::CAMERA_SIZE as usize];
@@ -72,10 +72,10 @@ async fn outside(cx: Cx, fpu: Fpu) -> Result<Ret, EntryError> {
     ui(&cx, 4, u32::MAX, scratch + record::VIEWPORT).await?;
     let loading = cx.read(|m| m.u32(LOADING))?;
     if loading != 0 {
-        let kind = cx.call(GuestCall::new(LOADING_KIND).eax(loading)).await?.eax;
+        let kind = cx.call(GuestCall::new(CACHE_STATUS).eax(loading)).await?.eax;
         if !matches!(kind, 3 | 4) {
             let loading = cx.read(|m| m.u32(LOADING))?;
-            cx.call(GuestCall::new(LOADING_DRAW).esi(loading)).await?;
+            cx.call(GuestCall::new(CACHE_FRACTION).esi(loading)).await?;
         }
     }
     cx.write(super::upkeep::finish)?;
@@ -103,7 +103,9 @@ async fn loop_view(cx: Cx, fpu: Fpu) -> Result<Ret, EntryError> {
     loading::note_loop();
     match callback {
         0 => {}
-        PROGRESS => progress::draw(&cx, arg).await?,
+        PROGRESS => {
+            cx.call(GuestCall::new(PROGRESS).args([arg])).await?;
+        }
         other => {
             crate::gap::once(format_args!("one_frame: unknown loop view callback {other:#010x}"));
         }

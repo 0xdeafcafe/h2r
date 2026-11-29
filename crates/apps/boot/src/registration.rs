@@ -900,6 +900,14 @@ pub(crate) fn register_late_for_profile(
     features
         .add(&render_bridge::display::Display)
         .map_err(|e| anyhow::anyhow!("display: {e}"))?;
+    // RenderFrame runs on every non-light profile in a GPU build. Its loading
+    // callbacks retain their own entries regardless of the HUD feature.
+    #[cfg(feature = "gpu")]
+    if !i.host_light {
+        features
+            .add(&render_bridge::native_hud::CampaignLoading)
+            .map_err(|e| anyhow::anyhow!("campaign loading: {e}"))?;
+    }
     // The frame step leaves the game-state arena as it found it, under
     // impl.sim.frame-guard (off; docs/engine/sim-render-split.md, "The proof").
     features
