@@ -37,20 +37,20 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
+use ::game::campaign_cards::MAINMENU;
+use ::game::icons::Icons;
 use content::Sha256;
 use content::package::{Maps, Refusal};
 use content::patch::{Overlay, OverlayView, Source};
-use ::game::bot_mark::GearRewrite;
-use ::game::campaign_cards::{CardRewrite, MAINMENU};
 use map::Map;
 use serde::{Deserialize, Serialize};
-use vfs::{Rewrite as _, Rewritten};
+use vfs::Rewritten;
 
 use crate::base::{Base, Shared};
 use crate::build::{Loaded, Target, cache_key};
 use crate::builders::changes_map;
 use crate::game::{CACHE_DIR, PACKAGES_DIR};
-use crate::kits::{Kit, kits_of};
+use crate::kits::{self, Cards, Kit, kits_of};
 use crate::load::added_tag;
 use crate::onto::{build_map_streamed, scope_of};
 
@@ -101,6 +101,10 @@ struct Receipt {
     base: u64,
     /// Each run of the splice file, in order: (offset in the map, length).
     runs: Vec<(u64, u64)>,
+    /// The `campaign-cards` kit's datum table (by level map name), kept
+    /// with mainmenu with the cards in it ([`kits::cards_key`]).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    table: BTreeMap<String, u32>,
 }
 
 /// A map with the set applied.
@@ -146,10 +150,10 @@ fn is_font_file(path: &str) -> bool {
 pub struct KitInputs {
     /// `campaign-cards`: the level pictures, with the table the level lists
     /// read the cards' datums from.
-    pub cards: Option<CardRewrite>,
+    pub cards: Option<Cards>,
     /// `glyphs`: the button icon sets, which go into every font before the
-    /// gear and the other marks (`game::icons::Icons::font_rewrite`).
-    pub icons: Option<Box<dyn vfs::Rewrite>>,
+    /// gear and the other marks (`game::icons::Icons::patch_font`).
+    pub icons: Option<Arc<Icons>>,
 }
 
 /// What the boot does with each font file and the font table as the game
@@ -294,24 +298,63 @@ impl PackageRewrite {
     }
 
     /// A font file or the table, as the game reads it: the icon sets, then
-    /// the gear and the marks (the `glyphs` kit), then the observer.
+    /// the gear and the marks (the `glyphs` kit, [`kits::glyphs`]), then
+    /// the observer.
     fn font(&mut self, path: &str, original: &[u8]) -> Option<Vec<u8>> {
-        let mut out: Option<Vec<u8>> = None;
-        if self.has_kit(Kit::Glyphs) && is_font_file(path) {
-            if let Some(icons) = self.inputs.icons.as_mut()
-                && icons.wants(path)
-            {
-                out = icons.rewrite(path, original);
-            }
-            let bytes = out.as_deref().unwrap_or(original);
-            if let Some(gear) = GearRewrite.rewrite(path, bytes) {
-                out = Some(gear);
-            }
-        }
+        let out = if self.has_kit(Kit::Glyphs) && is_font_file(path) {
+            kits::glyphs(path, original, self.inputs.icons.as_deref())
+        } else {
+            None
+        };
         if let Some(f) = &self.fonts {
             f(path, out.as_deref().unwrap_or(original));
         }
         out
+    }
+
+    /// Mainmenu with the `campaign-cards` kit's cards in it, the datums
+    /// handed to the level lists: from the cache when it holds the key
+    /// ([`kits::cards_key`]), else added ([`kits::add_cards`]) and cached.
+    /// `None`, served as it is, when the map holds the cards already
+    /// ([`kits::cards_held`]) or they cannot go in.
+    fn carded(&self, original: &[u8]) -> Option<Vec<u8>> {
+        let cards = self.inputs.cards.as_ref()?;
+        if let Some(table) = kits::cards_held(original, &cards.cards) {
+            eprintln!(
+                "campaigns: mainmenu holds its {} level pictures already",
+                table.len()
+            );
+            cards.fill(table);
+            return None;
+        }
+        let base = Sha256::of(original);
+        let key = kits::cards_key(&base, &cards.cards);
+        if let Some((overlay, receipt, _)) = self.load(&base, &key, original.len() as u64)
+            && receipt.table.len() == cards.cards.len()
+        {
+            eprintln!(
+                "campaigns: {} level pictures from the packages cache",
+                receipt.table.len()
+            );
+            cards.fill(receipt.table);
+            return Some(overlay.materialise(original.to_vec()));
+        }
+        let added = kits::add_cards(original, &cards.cards)?;
+        let receipt = Receipt {
+            key,
+            map: Sha256::of(&[]),
+            added: added.table.len(),
+            changed: 0,
+            refused: Vec::new(),
+            len: 0,
+            base: 0,
+            runs: Vec::new(),
+            table: added.table,
+        };
+        cards.fill(receipt.table.clone());
+        let overlay = Overlay::replaced(added.map);
+        self.store(&base, &key, &overlay, receipt);
+        Some(overlay.materialise(Vec::new()))
     }
 
     fn files(&self, base: &Sha256, key: &Sha256) -> Option<(PathBuf, PathBuf)> {
@@ -518,6 +561,7 @@ impl PackageRewrite {
             len: 0,
             base: 0,
             runs: Vec::new(),
+            table: BTreeMap::new(),
         };
         record.builds = 1;
         record.added = receipt.added;
@@ -643,10 +687,7 @@ impl vfs::Rewrite for PackageRewrite {
         // set's items on that map.
         let carded = if self.cards_for(path) {
             let original = source.read_all()?;
-            self.inputs
-                .cards
-                .as_mut()
-                .and_then(|c| c.rewrite(path, &original))
+            self.carded(&original)
         } else {
             None
         };

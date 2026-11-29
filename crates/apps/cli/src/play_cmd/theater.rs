@@ -150,9 +150,8 @@ impl Pages {
         }
         if keyboard && self.keys.is_none() {
             let icons = boot::theater_ui::playback_icons();
-            let rewrite = icons.font_rewrite();
             if let Some(disc) = &mut self.disc {
-                disc.fonts.patch(|bytes| rewrite.patch(bytes));
+                disc.fonts.patch(|bytes| icons.patch_font(bytes));
             }
             self.keys = Some(icons);
         }

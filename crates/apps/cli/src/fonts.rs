@@ -241,8 +241,7 @@ pub(super) fn run(args: Vec<String>) -> Result<()> {
         );
         if icons.enabled() {
             bytes = icons
-                .font_rewrite()
-                .patch(&bytes)
+                .patch_font(&bytes)
                 .context("font cannot safely accept the icon sets")?;
             units.iter_mut().for_each(|u| *u = icons.shown(*u));
         }

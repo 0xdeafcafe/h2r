@@ -188,8 +188,8 @@ on `pregame_lobby`'s pane 0:
 
 What shipping it needs: a repository data format for edits to retail
 tags (made from our own data, not disc bytes) and a `vfs::Rewrite` of
-`mainmenu.map` that applies it at boot, as `CardRewrite` adds its
-bitmaps. The editor's `ui.duplicate` and `ui.set_string` make these
+`mainmenu.map` that applies it at boot, as the `campaign-cards` kit adds
+its bitmaps. The editor's `ui.duplicate` and `ui.set_string` make these
 edits on a map; its save writes a whole map, which is disc-derived and
 stays out of the repository.
 

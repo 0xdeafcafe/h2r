@@ -190,7 +190,7 @@ alpha levels a font's run bytes carry. Step 0 is the empty track at
 alpha 4 of 15 (`TRACK`); step `k` has the first `k` sixths of the arc's
 length lit, from the end the fill comes from, and the rest the track.
 They are at U+E2C0 to U+E2FE, arc `s`'s step `k` at `0xE2C0 + 7s + k`,
-in every font file the game opens (`bot_mark::GearRewrite`), and the
+in every font file the game opens (`bot_mark::patch`), and the
 text draw gives them the HUD's text colour. No bitmap of ours is in a
 map and nothing is copied from a disc. A fill is drawn as its nearest
 step, so the arc at the edge of the fill is part lit and the wipe moves

@@ -1,25 +1,30 @@
-//! PK12: the kits and Firefight's wave sets through the package model.
-//! Each kit's output through the set equals what its own caller made, on
-//! invented data.
+//! PK12 and W8: the kits and Firefight's wave sets through the package
+//! model. Each kit's output through the one rewrite equals what its own
+//! rewrite made, on invented data.
 
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
+use ::game::bot_mark;
+use ::game::campaign_cards::{self, Card, MAINMENU, TEMPLATE, Table, tag_name};
+use ::game::icons::{IconOptions, Icons as GameIcons};
 use content::package::{Item, Kind, Maps};
-use ::game::bot_mark::GearRewrite;
-use ::game::campaign_cards::{Card, CardRewrite, MAINMENU, TEMPLATE, Table, tag_name};
 use map::build::{Block, RawRef, TagPayload, TagSet};
 use map::{CacheType, FourCC, TagId};
 use tags::rgba_bitmap;
 use vfs::Rewrite as _;
 
 use super::*;
-use crate::kits::{Kit, kit_of};
+use crate::kits::{self, Cards, Kit, kit_of};
 
 fn package(id: &str) -> Loaded {
-    Loaded::from_dir(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../content").join(id))
-        .unwrap()
+    Loaded::from_dir(
+        &Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../content")
+            .join(id),
+    )
+    .unwrap()
 }
 
 fn item(kind: Kind, source: Option<&str>) -> Item {
@@ -73,7 +78,11 @@ fn a_kit_is_named_by_its_settings_file() {
     assert_eq!(of("campaign-cards.kit.yaml"), Ok(Kit::CampaignCards));
     assert!(of("kits/glyphs.yaml").unwrap_err().contains(".kit.yaml"));
     assert!(of("kits/fonts.kit.yaml").unwrap_err().contains("not a kit"));
-    assert!(kit_of(&item(Kind::Kit, None)).unwrap_err().contains("settings file"));
+    assert!(
+        kit_of(&item(Kind::Kit, None))
+            .unwrap_err()
+            .contains("settings file")
+    );
     assert!(kit_of(&item(Kind::Tag, Some("kits/glyphs.kit.yaml"))).is_err());
 }
 
@@ -86,7 +95,12 @@ fn a_kit_takes_no_setting_it_does_not_have_and_adds_no_tag() {
     assert!(err.why.contains("glyphs settings"), "{}", err.why);
     let mut tagged = glyphs.clone();
     tagged.tag = Some("ui\\x".into());
-    assert!(check_text(&tagged, b"{}").unwrap_err().why.contains("adds no tag"));
+    assert!(
+        check_text(&tagged, b"{}")
+            .unwrap_err()
+            .why
+            .contains("adds no tag")
+    );
     assert!(!changes_map(&glyphs));
 }
 
@@ -95,39 +109,78 @@ fn a_kit_takes_no_setting_it_does_not_have_and_adds_no_tag() {
 /// A font of one blank record every unit maps to.
 fn blank_font() -> Vec<u8> {
     let mut data = vec![0; font::RECORDS_OFFSET + font::RECORD_LEN];
-    let put = |data: &mut Vec<u8>, at: usize, n: u32| {
-        data[at..at + 4].copy_from_slice(&n.to_le_bytes())
-    };
+    let put =
+        |data: &mut Vec<u8>, at: usize, n: u32| data[at..at + 4].copy_from_slice(&n.to_le_bytes());
     put(&mut data, font::HEADER_OFFSET, font::MAGIC);
     put(&mut data, font::HEADER_OFFSET + 4, 18);
     put(&mut data, font::HEADER_OFFSET + 0xc, 1);
     data
 }
 
-/// Records what the icon sets were handed.
-struct Icons(Arc<Mutex<Vec<(String, Vec<u8>)>>>);
+/// The boot's button icon sets, PlayStation's.
+fn icons() -> Arc<GameIcons> {
+    Arc::new(GameIcons::with_parts(
+        IconOptions {
+            choice: "playstation".parse().unwrap(),
+            gamepads: false,
+        },
+        None,
+        None,
+    ))
+}
 
-impl vfs::Rewrite for Icons {
-    fn wants(&self, path: &str) -> bool {
-        path.to_ascii_lowercase().starts_with("maps\\fonts\\")
+/// A font of blank record 0 and a solid glyph at each of `units`.
+fn font_with(units: &[u16]) -> Vec<u8> {
+    let end = font::RECORDS_OFFSET + (units.len() + 1) * font::RECORD_LEN;
+    let mut data = vec![0; end];
+    let put =
+        |data: &mut Vec<u8>, at: usize, n: u32| data[at..at + 4].copy_from_slice(&n.to_le_bytes());
+    put(&mut data, font::HEADER_OFFSET, font::MAGIC);
+    put(&mut data, font::HEADER_OFFSET + 4, 18);
+    put(
+        &mut data,
+        font::HEADER_OFFSET + 0xc,
+        (units.len() + 1) as u32,
+    );
+    for (i, unit) in units.iter().enumerate() {
+        put(
+            &mut data,
+            font::CHARMAP_OFFSET + usize::from(*unit) * 4,
+            (i + 1) as u32,
+        );
+        let at = font::RECORDS_OFFSET + (i + 1) * font::RECORD_LEN;
+        let stream = font::encode::encode_pixels(&[0xffff; 16 * 18]);
+        for (off, n) in [
+            (0, 16u16),
+            (2, stream.len() as u16),
+            (4, 16),
+            (6, 18),
+            (10, 18),
+        ] {
+            data[at + off..at + off + 2].copy_from_slice(&n.to_le_bytes());
+        }
+        let offset = data.len() as u32;
+        put(&mut data, at + 12, offset);
+        data.extend(stream);
     }
-    fn rewrite(&mut self, path: &str, original: &[u8]) -> Option<Vec<u8>> {
-        self.0.lock().unwrap().push((path.into(), original.to_vec()));
-        None
-    }
+    let size = (data.len() - end) as u32;
+    put(&mut data, font::HEADER_OFFSET + 0x18, size);
+    data
 }
 
 const TABLE: &str = "maps\\fonts\\font_table.txt";
 
+/// The `glyphs` kit through the one rewrite makes each font what the icon
+/// sets' and the gear's own rewrites made of it, one after the other
+/// (`Icons::patch_font`, then `bot_mark::patch`).
 #[test]
-fn the_glyphs_kit_gives_every_font_what_the_gear_rewrite_gave_it() {
+fn the_glyphs_kit_gives_every_font_the_icon_sets_then_the_gear() {
     let seen: Arc<Mutex<Vec<(String, Vec<u8>)>>> = Arc::default();
     let served = Arc::clone(&seen);
-    let icons_seen: Arc<Mutex<Vec<(String, Vec<u8>)>>> = Arc::default();
     let mut r = PackageRewrite::new(vec![package("core")])
         .with_kits(KitInputs {
             cards: None,
-            icons: Some(Box::new(Icons(Arc::clone(&icons_seen)))),
+            icons: Some(icons()),
         })
         .observing_fonts(move |p, b| served.lock().unwrap().push((p.into(), b.to_vec())));
     assert!(!r.is_empty());
@@ -137,29 +190,45 @@ fn the_glyphs_kit_gives_every_font_what_the_gear_rewrite_gave_it() {
     assert!(!r.wants("maps\\fonts\\notes.txt"));
     assert!(!r.wants("maps\\mainmenu.map"));
 
+    // A font with a button: its icon set's glyph, then the gear.
+    let button = font_with(&[0xe100]);
+    let out = r.rewrite("maps\\fonts\\button", &button).unwrap();
+    let with_icons = icons().patch_font(&button).expect("the icon set goes in");
+    assert_ne!(with_icons, button);
+    assert_eq!(
+        Some(out.clone()),
+        bot_mark::patch("maps\\fonts\\button", &with_icons)
+    );
+    // A font with no button: the gear alone.
     let blank = blank_font();
-    let out = r.rewrite("maps\\fonts\\blank", &blank).unwrap();
-    // The one caller made this.
-    assert_eq!(Some(out.clone()), GearRewrite.rewrite("maps\\fonts\\blank", &blank));
-    // The table is served as it is and seen; a font that has the gear is left.
+    let plain = r.rewrite("maps\\fonts\\blank", &blank).unwrap();
+    assert_eq!(
+        Some(plain.clone()),
+        bot_mark::patch("maps\\fonts\\blank", &blank)
+    );
+    // The table is served as it is and seen; a font that holds it all is
+    // left.
     assert_eq!(r.rewrite(TABLE, b"blank\r\n"), None);
     assert_eq!(r.rewrite("maps\\fonts\\again", &out), None);
-    // The icon sets saw each font as the disc has it, before the gear, and
-    // not the table.
-    assert_eq!(
-        *icons_seen.lock().unwrap(),
-        vec![
-            ("maps\\fonts\\blank".to_owned(), blank.clone()),
-            ("maps\\fonts\\again".to_owned(), out.clone()),
-        ]
-    );
     assert_eq!(
         *seen.lock().unwrap(),
         vec![
-            ("maps\\fonts\\blank".to_owned(), out.clone()),
+            ("maps\\fonts\\button".to_owned(), out.clone()),
+            ("maps\\fonts\\blank".to_owned(), plain),
             (TABLE.to_owned(), b"blank\r\n".to_vec()),
             ("maps\\fonts\\again".to_owned(), out),
         ]
+    );
+}
+
+/// Without the boot's icon sets the kit is the gear alone.
+#[test]
+fn the_glyphs_kit_without_icon_sets_adds_the_gear() {
+    let mut r = PackageRewrite::new(vec![package("core")]);
+    let button = font_with(&[0xe100]);
+    assert_eq!(
+        r.rewrite("maps\\fonts\\button", &button),
+        bot_mark::patch("maps\\fonts\\button", &button)
     );
 }
 
@@ -273,7 +342,7 @@ fn the_campaign_cards_kit_serves_mainmenu_as_the_card_rewrite_did() {
 
     let table = Table::default();
     let mut r = PackageRewrite::new(vec![package("halo1")]).with_kits(KitInputs {
-        cards: CardRewrite::new(cards.clone(), Arc::clone(&table)),
+        cards: Cards::new(cards.clone(), Arc::clone(&table)),
         icons: None,
     });
     assert!(!r.is_empty());
@@ -282,22 +351,23 @@ fn the_campaign_cards_kit_serves_mainmenu_as_the_card_rewrite_did() {
     assert!(!r.wants("maps\\lockout.map"));
     let through = r.rewrite(MAINMENU, &original).expect("the cards are added");
 
-    let own_table = Table::default();
-    let own = CardRewrite::new(cards, Arc::clone(&own_table))
-        .unwrap()
-        .rewrite(MAINMENU, &original)
-        .unwrap();
-    assert_eq!(through, own);
-    assert_eq!(*table.lock().unwrap(), *own_table.lock().unwrap());
+    // The card rewrite served `add_cards`' map and filled the table with
+    // its datums.
+    let own = campaign_cards::add_cards(&original, &cards).unwrap();
+    assert_eq!(through, own.map);
+    assert_eq!(*table.lock().unwrap(), own.table);
     assert_eq!(table.lock().unwrap().len(), 2);
+    // Not a map: served as it is.
+    assert_eq!(r.rewrite(MAINMENU, b"not a map"), None);
 }
 
 #[test]
 fn the_cards_need_the_kit_in_the_set_and_cards_to_add() {
     let cards = vec![card("a10", 3, 2)];
+    assert!(Cards::new(Vec::new(), Table::default()).is_none());
     // No package with the kit: the cards are not added.
     let off = PackageRewrite::new(vec![]).with_kits(KitInputs {
-        cards: CardRewrite::new(cards, Table::default()),
+        cards: Cards::new(cards, Table::default()),
         icons: None,
     });
     assert!(!off.wants(MAINMENU));
@@ -305,6 +375,124 @@ fn the_cards_need_the_kit_in_the_set_and_cards_to_add() {
     let mut none = PackageRewrite::new(vec![package("halo1")]);
     assert!(!none.wants(MAINMENU));
     assert_eq!(none.rewrite(MAINMENU, &mainmenu()), None);
+}
+
+/// A mainmenu that holds the cards already is served as it is, and the
+/// level lists still get their datums.
+#[test]
+fn a_mainmenu_holding_the_cards_is_left_as_it_is() {
+    let cards = vec![card("a10", 3, 2), card("b30", 5, 5)];
+    let carded = campaign_cards::add_cards(&mainmenu(), &cards).unwrap();
+    let table = Table::default();
+    let mut r = PackageRewrite::new(vec![package("halo1")]).with_kits(KitInputs {
+        cards: Cards::new(cards.clone(), Arc::clone(&table)),
+        icons: None,
+    });
+    assert_eq!(r.rewrite(MAINMENU, &carded.map), None);
+    assert_eq!(*table.lock().unwrap(), carded.table);
+    // One card it lacks: they are not held.
+    let more = [cards, vec![card("c10", 2, 2)]].concat();
+    assert!(kits::cards_held(&carded.map, &more).is_none());
+}
+
+/// The receipts under the rewrite's cache whose key is `key`.
+fn receipts(data: &Path, key: &content::Sha256) -> Vec<std::path::PathBuf> {
+    let dir = data
+        .join(crate::game::PACKAGES_DIR)
+        .join(crate::game::CACHE_DIR);
+    let mut out: Vec<_> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|x| x == "json"))
+        .filter(|p| {
+            let v: serde_json::Value = serde_json::from_slice(&std::fs::read(p).unwrap()).unwrap();
+            v["key"] == serde_json::Value::String(key.to_string())
+        })
+        .collect();
+    out.sort();
+    out
+}
+
+/// The cards' own cache is gone: mainmenu with the cards is kept in the
+/// rewrite's, under the kit's key, with its datum table; the same inputs
+/// read it back, and a damaged entry is built again.
+#[test]
+fn the_rewrite_caches_mainmenu_with_the_cards_under_the_kit_s_key() {
+    struct Temp(std::path::PathBuf);
+    impl Drop for Temp {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+    let data = Temp(std::env::temp_dir().join(format!("kit-cards-cache-{}", std::process::id())));
+    let _ = std::fs::remove_dir_all(&data.0);
+    let original = mainmenu();
+    let cards = vec![card("a10", 3, 2), card("b30", 5, 5)];
+    let expected = campaign_cards::add_cards(&original, &cards).unwrap();
+    let key = kits::cards_key(&content::Sha256::of(&original), &cards);
+    let serve = || {
+        let table = Table::default();
+        let mut r = PackageRewrite::new(vec![package("halo1")])
+            .with_kits(KitInputs {
+                cards: Cards::new(cards.clone(), Arc::clone(&table)),
+                icons: None,
+            })
+            .with_cache(&data.0);
+        let bytes = r.rewrite(MAINMENU, &original).unwrap();
+        let table = table.lock().unwrap().clone();
+        (bytes, table)
+    };
+
+    // Cold: built, and kept under the key with the table.
+    assert_eq!(serve(), (expected.map.clone(), expected.table.clone()));
+    let found = receipts(&data.0, &key);
+    assert_eq!(found.len(), 1, "one receipt under the cards' key");
+    let receipt = &found[0];
+    let splice = receipt.with_extension("splice");
+    let mut v: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(receipt).unwrap()).unwrap();
+    assert_eq!(v["table"]["a10"], expected.table["a10"]);
+
+    // Unchanged input keeps the key: the second read is the cache's. A
+    // cached map that differs (its receipt vouching for it) is what is
+    // served, so the read did not build.
+    let mut other = expected.map.clone();
+    *other.last_mut().unwrap() ^= 1;
+    std::fs::write(&splice, &other).unwrap();
+    v["map"] = serde_json::Value::String(content::Sha256::of(&other).to_string());
+    std::fs::write(receipt, serde_json::to_vec(&v).unwrap()).unwrap();
+    assert_eq!(serve(), (other, expected.table.clone()));
+
+    // A splice its receipt does not vouch for is built again.
+    std::fs::write(&splice, b"damaged").unwrap();
+    assert_eq!(serve(), (expected.map.clone(), expected.table.clone()));
+    assert_eq!(std::fs::read(&splice).unwrap(), expected.map);
+}
+
+#[test]
+fn every_card_input_changes_the_kit_s_key() {
+    let base = content::Sha256::of(b"menu");
+    let cards = vec![card("a10", 3, 2), card("b30", 2, 3)];
+    let key = kits::cards_key(&base, &cards);
+    assert_eq!(key, kits::cards_key(&base, &cards.clone()));
+    assert_ne!(key, kits::cards_key(&content::Sha256::of(b"Menu"), &cards));
+    assert_ne!(key, kits::cards_key(&base, &cards[..1]));
+    let mut changed = cards.clone();
+    changed.reverse();
+    assert_ne!(key, kits::cards_key(&base, &changed));
+    for change in 0..5 {
+        let mut changed = cards.clone();
+        match change {
+            0 => changed[0].name.push('z'),
+            1 => changed[0].map.push('z'),
+            2 => changed[0].width += 1,
+            3 => changed[0].height += 1,
+            _ => changed[0].rgba[0] ^= 1,
+        }
+        assert_ne!(key, kits::cards_key(&base, &changed));
+    }
 }
 
 // ---- Firefight's wave sets ----
@@ -319,25 +507,24 @@ fn the_modes_package_carries_the_wave_sets_the_game_builds_in() {
     // The built-ins, then the map-specific sets, in item order
     // (firefight::builtin::{definitions, MAP_SETS}).
     let mut expected = firefight::builtin::definitions().to_vec();
-    expected.extend(firefight::builtin::MAP_SETS.iter().map(
-        |&(_, file, text)| {
-            serde_json::from_str(text)
-                .unwrap_or_else(|e| panic!("{file} is not a Firefight set: {e}"))
-        },
-    ));
+    expected.extend(firefight::builtin::MAP_SETS.iter().map(|&(_, file, text)| {
+        serde_json::from_str(text).unwrap_or_else(|e| panic!("{file} is not a Firefight set: {e}"))
+    }));
     assert_eq!(defs, expected);
     // The director's script builds from each, as a lobby builds it.
     for def in &defs {
         firefight::script::load(def).unwrap();
     }
     // The items add nothing to a map.
-    assert!(modes
-        .package
-        .manifest
-        .items
-        .iter()
-        .filter(|i| i.kind == Kind::Rules)
-        .all(|i| !changes_map(i)));
+    assert!(
+        modes
+            .package
+            .manifest
+            .items
+            .iter()
+            .filter(|i| i.kind == Kind::Rules)
+            .all(|i| !changes_map(i))
+    );
 }
 
 #[test]

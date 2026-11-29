@@ -1,6 +1,7 @@
 //! The campaign cards' source hash (`CAMPAIGN_CARDS_SOURCE_HASH`, FNV-1a
 //! over file names and contents), so a cached card is rebuilt whenever
-//! the rewrite or the encoder it calls changes (campaign_cards/cache.rs).
+//! the cards or the encoder they call change (`campaign_cards::SOURCE_HASH`,
+//! the `campaign-cards` kit's cache key in `workspace::kits`).
 //! The build's own hashes are `recomp`'s build script.
 
 use std::path::{Path, PathBuf};

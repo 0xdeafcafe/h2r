@@ -460,7 +460,7 @@ level's `LevelId` nor its image.
   arrow (U+2193) and the percentage while downloading; nothing when it is
   only on the server. Halo 2's fonts have none of the three, so they are
   drawn into every font as the bot mark's gear is (`font::mod_marks`,
-  added by `bot_mark::GearRewrite` with the gear, the capitals' height;
+  added by `bot_mark::patch` with the gear, the capitals' height;
   drawn here from polygons, nothing copied). The focused map's picture is on the right and under
   it are the base and credit, size and downloads, changes and current state.
   A opens details. X downloads an available map or retries a failure. An

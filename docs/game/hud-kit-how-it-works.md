@@ -509,7 +509,7 @@ carries eight arrows at U+E2B0 to U+E2B7, the first pointing up and each
 the last turned 45 degrees clockwise (`crates/formats/font/src/arrows.rs`:
 `glyph_for(angle)`, the angle in radians clockwise from up). They are
 drawn in code, white, as tall as the font's capitals, and added where the
-gear and the medal glyphs are (`bot_mark::GearRewrite` at load;
+gear and the medal glyphs are (`bot_mark::patch`, the `glyphs` kit, at load;
 `hud-edit`'s `Fonts::as_served` for the preview and the checks), so a
 text widget draws one in the text's colour as it draws a letter. The
 disc's fonts have no arrows of their own.
@@ -551,7 +551,7 @@ of two steps (off, faint; on, lit), 14 pixels square, at U+E600 to
 U+E60D (slot `s`'s step `k` at `0xE600 + 2s + k`). Each is a skull's glyph,
 the strokes of `font::strokes` (`game::skull_glyphs`) rasterised, so the
 preview, the checks (`hud-edit`'s served fonts) and the game's font rewrite
-(`bot_mark::GearRewrite`) all carry the same pictures. `Glyphs::picture`
+(`bot_mark::patch`) all carry the same pictures. `Glyphs::picture`
 asks the ring first and the skulls after.
 
 ### The Firefight HUD

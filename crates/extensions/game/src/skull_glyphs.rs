@@ -180,7 +180,7 @@ mod tests {
             put(&mut data, font::HEADER_OFFSET + 0xc, 1);
             data
         };
-        let served = crate::bot_mark::GearRewrite::patch("maps\\fonts\\blank", &blank).unwrap();
+        let served = crate::bot_mark::patch("maps\\fonts\\blank", &blank).unwrap();
         let f = font::Font::parse(&served).unwrap();
         for slot in 0..font::skulls::SLOTS {
             for on in [false, true] {

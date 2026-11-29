@@ -1,8 +1,9 @@
 //! Button icons for the device in use (`docs/input/button-icons.md`).
 //!
-//! Two parts. [`FontRewrite`] serves the disc's font files with extra glyphs:
-//! each icon set of `font::icons` at code units of its own, next to the
-//! retail button glyphs. [`install`] hooks the game's glyph lookups and, for
+//! Two parts. [`Icons::patch_font`] gives the disc's font files extra glyphs
+//! (the `glyphs` kit runs it on every font the game opens,
+//! `workspace::kits`): each icon set of `font::icons` at code units of its
+//! own, next to the retail button glyphs. [`install`] hooks the game's glyph lookups and, for
 //! a button's code unit, substitutes the unit of the set that is showing.
 //! The glyph cache is keyed by code unit, so changing set needs no flush: the
 //! next string drawn looks up the other units.
@@ -233,35 +234,9 @@ impl Icons {
         }
     }
 
-    pub fn font_rewrite(&self) -> FontRewrite {
-        FontRewrite {
-            keys: self.keys.clone(),
-            available: Arc::clone(&self.available),
-        }
-    }
-}
-
-fn alias_bit(unit: u16) -> Option<u128> {
-    font::icons::ALIAS_BASES
-        .iter()
-        .enumerate()
-        .find_map(|(set, (_, base))| {
-            let offset = unit.checked_sub(*base)?;
-            (offset < BUTTON_UNITS.len() as u16)
-                .then(|| 1u128 << (set * BUTTON_UNITS.len() + usize::from(offset)))
-        })
-}
-
-/// Adds the icon sets to every font file under `maps\fonts`.
-pub struct FontRewrite {
-    keys: KeyLabels,
-    available: Arc<Available>,
-}
-
-impl FontRewrite {
     /// The font with the icon sets added, or `None` if it is not a font or
     /// has nothing to add.
-    pub fn patch(&self, original: &[u8]) -> Option<Vec<u8>> {
+    pub fn patch_font(&self, original: &[u8]) -> Option<Vec<u8>> {
         let patched = (|| {
             let font = font::Font::parse(original).ok()?;
             let new = replacements(&font, &self.keys);
@@ -285,18 +260,15 @@ impl FontRewrite {
     }
 }
 
-impl vfs::Rewrite for FontRewrite {
-    fn wants(&self, path: &str) -> bool {
-        let p = path.to_ascii_lowercase();
-        p.starts_with("maps\\fonts\\") && !p.ends_with(".txt")
-    }
-    fn rewrite(&mut self, path: &str, original: &[u8]) -> Option<Vec<u8>> {
-        let out = self.patch(original);
-        if out.is_none() {
-            crate::log::note(&format!("icons: {path} left as it is"));
-        }
-        out
-    }
+fn alias_bit(unit: u16) -> Option<u128> {
+    font::icons::ALIAS_BASES
+        .iter()
+        .enumerate()
+        .find_map(|(set, (_, base))| {
+            let offset = unit.checked_sub(*base)?;
+            (offset < BUTTON_UNITS.len() as u16)
+                .then(|| 1u128 << (set * BUTTON_UNITS.len() + usize::from(offset)))
+        })
 }
 
 /// Hook the glyph lookups so a button's code unit draws the showing set's
@@ -334,7 +306,6 @@ pub fn install(rt: &runtime::Runtime, icons: Arc<Icons>) -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vfs::Rewrite;
 
     fn options(choice: &str, gamepads: bool) -> IconOptions {
         IconOptions {
@@ -493,20 +464,10 @@ mod tests {
     }
 
     #[test]
-    fn rewrite_wants_only_font_files() {
-        let r = Icons::with_parts(options("auto", true), None, None).font_rewrite();
-        assert!(r.wants("maps\\fonts\\conduit-16"));
-        assert!(r.wants("MAPS\\FONTS\\Arial-13"));
-        assert!(!r.wants("maps\\fonts\\font_table.txt"));
-        assert!(!r.wants("maps\\mainmenu.map"));
-        assert!(!r.wants("fonts\\conduit-16"));
-    }
-
-    #[test]
-    fn rewrite_leaves_non_fonts_alone() {
-        let mut r = Icons::with_parts(options("auto", true), None, None).font_rewrite();
-        assert_eq!(r.rewrite("maps\\fonts\\junk", b"not a font"), None);
-        assert_eq!(r.rewrite("maps\\fonts\\empty", &[]), None);
+    fn the_patch_leaves_non_fonts_alone() {
+        let icons = Icons::with_parts(options("auto", true), None, None);
+        assert_eq!(icons.patch_font(b"not a font"), None);
+        assert_eq!(icons.patch_font(&[]), None);
     }
     // A synthetic font, with blank record 0 and solid button records. No
     // disc data is used by the rewrite/hook contract tests.
@@ -552,24 +513,24 @@ mod tests {
     #[test]
     fn failed_rewrite_disables_alias_lookup() {
         let icons = Icons::with_parts(options("playstation", false), None, None);
-        let rewrite = icons.font_rewrite();
         assert_eq!(icons.shown(0xe100), 0xe220);
-        assert!(rewrite.patch(b"invalid font").is_none());
+        assert!(icons.patch_font(b"invalid font").is_none());
         assert_eq!(icons.shown(0xe100), 0xe100);
     }
 
     #[test]
     fn only_successfully_written_aliases_are_selected() {
         let icons = Icons::with_parts(options("playstation", false), None, None);
-        let rewrite = icons.font_rewrite();
-        let bytes = rewrite.patch(&synthetic_font(&[0xe100])).unwrap();
+        let bytes = icons.patch_font(&synthetic_font(&[0xe100])).unwrap();
         let f = font::Font::parse(&bytes).unwrap();
         f.validate().unwrap();
         assert_eq!(icons.shown(0xe100), 0xe220);
         assert_ne!(f.glyph_index(icons.shown(0xe100)), 0);
         assert_eq!(icons.shown(0xe101), 0xe101);
         // A later font must not re-enable an alias absent from an earlier one.
-        rewrite.patch(&synthetic_font(&[0xe100, 0xe101])).unwrap();
+        icons
+            .patch_font(&synthetic_font(&[0xe100, 0xe101]))
+            .unwrap();
         assert_eq!(icons.shown(0xe101), 0xe101);
     }
 
@@ -577,7 +538,7 @@ mod tests {
     fn occupied_alias_keeps_original_lookup_and_file() {
         let icons = Icons::with_parts(options("playstation", false), None, None);
         let bytes = synthetic_font(&[0xe100, 0xe220]);
-        assert!(icons.font_rewrite().patch(&bytes).is_none());
+        assert!(icons.patch_font(&bytes).is_none());
         assert_eq!(icons.shown(0xe100), 0xe100);
     }
 
