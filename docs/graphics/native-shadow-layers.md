@@ -1,7 +1,7 @@
 # Native shadow layers from the scene
 
-Status: Built. Layers 10, 11 and 14 draw from their whole scene groups with no guest geometry handler. An object mask drawn alone goes into a private chain, with its filter over the stage's own pair; the guest's begin, end and filter call still run, the disc census is not built, and parity with D3D is not verified.
-Code: `crates/rewrites/native-render/src/shadow_look.rs`, `shadow_scene.rs`, `shadow_filter_gpu.rs`, `shadow_chain.rs`, `light_models.rs`, `light_gpu.rs`, `crates/rewrites/scene-extract/src/light_groups.rs`, `crates/rewrites/render-bridge/src/native_shadows.rs`, `crates/extensions/game/src/native_lights_glue.rs`, `native_shadows_glue.rs`, `native_shadow_chain.rs`. Tests: `native_render::shadow_look`, `shadow_scene`, `shadow_filter_gpu`, `shadow_chain`, `boot::native_shadow_chain`, `light_gpu`, `scene_extract::light_groups`, `render_bridge::native_shadows`, `crates/rewrites/native-render/tests/shadow_gpu.rs`.
+Status: Built. Layers 10, 11 and 14 draw from their whole scene groups with no guest geometry handler, and a shadowed dynamic light draws them from native groups in the one frame. An object mask drawn alone goes into a private chain, with its filter over the stage's own pair; the guest's begin, end and filter call still run, the disc census is not built, and parity with D3D is not verified.
+Code: `crates/rewrites/native-render/src/shadow_look.rs`, `shadow_scene.rs`, `shadow_filter_gpu.rs`, `shadow_chain.rs`, `light_models.rs`, `light_gpu.rs`, `crates/rewrites/scene-extract/src/light_groups.rs`, `crates/rewrites/render-bridge/src/native_shadows.rs`, `crates/extensions/game/src/native_lights_glue.rs`, `native_lights_glue/host/shadow.rs`, `native_shadows_glue.rs`, `native_shadow_chain.rs`. Tests: `native_render::shadow_look`, `shadow_scene`, `shadow_filter_gpu`, `shadow_chain`, `boot::native_shadow_chain`, `light_gpu`, `scene_extract::light_groups`, `render_bridge::native_shadows`, `crates/rewrites/native-render/tests/shadow_gpu.rs`.
 Switch: `impl.render.native` (on), listed in [switches.md](../runtime/switches.md).
 
 | Layer | Role | Drawn from the scene by |
@@ -243,6 +243,26 @@ see no change.
 A pass that fails while recording on the render side, after step 6, is
 counted in `scene_dropped_shadow_layers` with one log line for its
 cause. Step 3 makes that a device loss or a bug.
+
+### A dynamic light's layers in the one frame
+
+In the one frame no guest layer runs. A selected light with its shadow
+byte draws layers 10, 11 and 14 from groups the game host builds
+(`native_lights_glue/host/shadow.rs`; the byte, the groups and the
+choosers are in [native-lights.md](native-lights.md), "Dynamic shadows
+from a light"), through the same `shadow_look` programs and light stage:
+
+| Step | Target | Frame graph |
+|---|---|---|
+| clear depth 1, stencil 0 | target 9 (512x512) | `Bind(Slot(STATIC), Game(9))`, `Clear` (`MAP_CLEAR`) |
+| layer 10 casters, `c[40..48]` | target 9, the map's viewport | the casters' run (`caster_view`) |
+| freeze the region as depth bits | per copy | `Freeze` stage (`frozen_size`) |
+| layer 11 receivers | the view's targets | the receivers' run, `shadow_map` the frozen map |
+| layer 14 | target 1 | `Bind(Game(1), SceneDepth)` |
+| layers 12 and 13 | the view's targets | the lit run, shadowed constants |
+
+A light with no layer-10 caster draws unshadowed, as `0x0003119b` drops
+the byte.
 
 ### The filter, native
 

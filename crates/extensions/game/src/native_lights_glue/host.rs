@@ -5,13 +5,17 @@
 //! docs/game/forge-monitor-appearance.md, ML5), sphere lights with no guest
 //! record. Each draws its layers 12 and 13 over the world's structure
 //! parts its sphere meets and the open view's object parts, in the view's
-//! target, as one external pass a light. No shadow map is made and no gel
-//! is sampled. The object parts' passes resolve as a gathered object
-//! entry's ([`first_person`]).
+//! target, as one external pass a light. A chosen light the view step
+//! shadowed draws its shadow sequence first ([`shadow`]): its casters into
+//! target 9, the map frozen, its layers 11 and 14. No shader gel is drawn.
+//! The object parts' passes resolve as a gathered object entry's
+//! ([`first_person`]).
 mod first_person;
+pub(crate) mod shadow;
 
 use super::*;
 use render_bridge::native_lights::chosen::ChosenLight;
+use render_bridge::native_lights::chosen::first_person::FirstPersonPart;
 use render_bridge::native_lights::host::HostLight;
 
 /// A light the passes draw as a sphere over the structure: a host light
@@ -95,6 +99,17 @@ impl Glue {
     ) {
         let Some(ready) = scene_drawn(self.ready(mem)) else { return };
         for light in lights {
+            // A light the view step shadowed draws its shadow sequence;
+            // with no caster it draws unshadowed, as the passes drop the
+            // shadow byte (`0x0003119b`).
+            if light.shadowed() {
+                let draw = render_bridge::native_lights::chosen::ready(light, true)
+                    .unwrap_or_else(|| panic!("one_frame: light {:#x} constants or animated gel", light.handle));
+                let view = (clusters, placements);
+                if scene_drawn(self.shadowed_light(mem, &ready, light, &draw, view)) != Some(false) {
+                    continue;
+                }
+            }
             let draw = render_bridge::native_lights::chosen::ready(light, false)
                 .unwrap_or_else(|| panic!("one_frame: light {:#x} constants or animated gel", light.handle));
             let _ = scene_drawn(self.host_light(mem, &ready, Sphere::from(&draw), (clusters, placements)));
@@ -116,18 +131,26 @@ impl Glue {
         mem: &mut dyn GuestMemory,
         ready: &Arc<Ready>,
         light: Sphere<'_>,
-        (clusters, placements): (&[u16], &[u16]),
+        view: (&[u16], &[u16]),
     ) -> Result<(), Keep> {
+        if let Some(prepared) = self.lit_prepared(mem, ready, light, view)? {
+            push(&*mem, frame_types::Slot::Opaque, Box::new(RunPass::new(prepared)));
+        }
+        Ok(())
+    }
+
+    /// A light's layers 12 and 13 prepared ([`Self::host_light`]); `None`
+    /// when they draw nothing.
+    fn lit_prepared(
+        &self,
+        mem: &mut dyn GuestMemory,
+        ready: &Arc<Ready>,
+        light: Sphere<'_>,
+        (clusters, placements): (&[u16], &[u16]),
+    ) -> Result<Option<PreparedLight>, Keep> {
         let world = ready.lights.get().ok_or(Keep::NoWorld)?;
         let c = light.constants;
-        let wanted = parts(
-            world.clusters.values().map(|(_, draw)| draw).filter(|d| match d.owner {
-                Owner::Cluster(i) => u16::try_from(i).is_ok_and(|v| clusters.contains(&v)),
-                Owner::Instance(i) => u16::try_from(i).is_ok_and(|v| placements.contains(&v)),
-            }),
-            &world.materials,
-            light,
-        );
+        let wanted = parts(view_draws(world, clusters, placements), &world.materials, light);
         let mut planned: Vec<Planned> = Vec::new();
         let mut pending = false;
         for part in wanted {
@@ -151,30 +174,7 @@ impl Glue {
                 Err(why) => return Err(why),
             }
         }
-        let objects = render_bridge::scene_step::with_open(|open| {
-            let (scene, view) = open.expect("one_frame: object lights without view");
-            let mut parts = Vec::new();
-            for instance in scene.instances_of(view) {
-                let (centre, radius) = instance.sphere;
-                let distance2: f32 = (0..3).map(|i| (centre[i] - light.origin[i]).powi(2)).sum();
-                if distance2 > (radius + light.radius).powi(2) {
-                    continue;
-                }
-                for part in scene.parts_of(instance) {
-                    if part.flags.contains(frame_scene::PartFlags::AUX_DEPTH) || part.subparts.is_some() {
-                        return Err(Keep::Unsupported("object light needs auxiliary depth or subparts"));
-                    }
-                    parts.push(render_bridge::native_lights::chosen::first_person::FirstPersonPart {
-                        model: instance.model,
-                        section: part.key.section,
-                        part: part.key.part,
-                        shader: part.key.shader,
-                        rows: scene.rows_of(part).to_vec(),
-                    });
-                }
-            }
-            Ok(parts)
-        })?;
+        let objects: Vec<FirstPersonPart> = open_objects(light)?.into_iter().map(|(_, part)| part).collect();
         if !objects.is_empty() {
             let models = self.model_lights(mem, ready)?;
             let int_input = |shader| models.instances.get(&shader).map(|(_, i)| i.ints[4] as u16);
@@ -190,16 +190,161 @@ impl Glue {
             return Err(Keep::MaterialPending);
         }
         if planned.is_empty() {
-            return Ok(());
+            return Ok(None);
         }
         if planned.iter().any(|p| p.compiled.program.inherits_cull) {
             return Err(Keep::Unsupported("light material requires inherited culling"));
         }
-        let prepared = self.prepare_planned(&*mem, Arc::clone(ready), *c, planned, None, Some(WHOLE))?;
-        push(&*mem, frame_types::Slot::Opaque, Box::new(RunPass::new(prepared)));
-        Ok(())
+        Ok(Some(self.prepare_planned(&*mem, Arc::clone(ready), *c, planned, None, Some(WHOLE))?))
     }
 
+    /// A shadowed light's passes ([`shadow`]): its caster and receiver
+    /// groups resolved, then the whole sequence pushed (target 9's clear,
+    /// the casters, the freeze, layers 11, 14, 12 and 13), or nothing while
+    /// a part is loading. `Ok(false)` when it has no caster: nothing is
+    /// pushed and the light draws unshadowed.
+    fn shadowed_light(
+        &self,
+        mem: &mut dyn GuestMemory,
+        ready: &Arc<Ready>,
+        scene: &frame_scene::Light,
+        light: &ChosenLight,
+        (clusters, placements): (&[u16], &[u16]),
+    ) -> Result<bool, Keep> {
+        use frame_types::{Slot, TargetRef};
+        let world = ready.lights.get().ok_or(Keep::NoWorld)?;
+        let sphere = Sphere::from(light);
+        let c = &light.constants;
+        let mut met: Vec<WorldDraw> = view_draws(world, clusters, placements)
+            .filter(|d| d.bounds.meets_sphere(sphere.origin, sphere.radius))
+            .copied()
+            .collect();
+        met.sort_by_key(|d| (d.first_index, d.index_count));
+        let objects = open_objects(sphere)?;
+        let owner = scene.candidate.as_ref().and_then(|c| c.owner);
+        let models = if objects.is_empty() { None } else { Some(self.model_lights(mem, ready)?) };
+        let rows: Vec<shadow::ObjectRow> = objects
+            .iter()
+            .map(|(key, part)| shadow::ObjectRow {
+                owner: shadow::owner_match(owner, *key),
+                material: models.as_ref().and_then(|m| {
+                    let layers = *m.layers.get(&part.shader)?;
+                    let (_, instance) = m.instances.get(&part.shader)?;
+                    Some((layers, instance.ints[4] as u16))
+                }),
+            })
+            .collect();
+        let groups = shadow::parts(c, &met, &world.materials, &rows);
+        if groups.casters.is_empty() {
+            return Ok(false);
+        }
+        let (projection, map) = shadow::projection(scene);
+        let resolve = |layer: usize, parts: &shadow::LayerParts, gel: Option<u32>| -> Result<Vec<Planned>, Keep> {
+            let mut out = world.resolve_shadow_parts(layer, parts.world.clone(), gel)?;
+            for &(imp, k) in &parts.objects {
+                let models = models.as_ref().ok_or(Keep::Loading("the map's model shadow parts"))?;
+                let part = &objects[k].1;
+                let entry = first_person::model_entry(models, part, imp as u8)
+                    .ok_or(Keep::Unsupported("object shadow stream unavailable"))?;
+                out.extend(world.resolve_shadow_model(layer, models, &entry, &part.rows, gel)?);
+            }
+            Ok(out)
+        };
+        let casters = resolve(CASTER_LAYER, &groups.casters, None)?;
+        let receivers = resolve(RECEIVER_LAYER, &groups.receivers, c.gel)?;
+        let opacity = resolve(OPACITY_LAYER, &groups.opacity, c.gel)?;
+        let lit = self.lit_prepared(mem, ready, sphere, (clusters, placements))?;
+        let frozen = shadow::Frozen::default();
+        let prepare = |draws: Vec<Planned>, projected: bool| -> Result<Option<PreparedLight>, Keep> {
+            if draws.is_empty() {
+                return Ok(None);
+            }
+            if draws.iter().any(|p| p.compiled.program.inherits_cull) {
+                return Err(Keep::Unsupported("shadow material requires inherited culling"));
+            }
+            let mut p = self.prepare_planned(&*mem, Arc::clone(ready), *c, draws, None, Some(WHOLE))?;
+            p.projection = projected.then_some(projection);
+            Ok(Some(p))
+        };
+        let mut caster = prepare(casters, true)?.ok_or(Keep::Unsupported("a shadowed light with no caster draw"))?;
+        caster.caster_map = Some(map);
+        let receivers = prepare(receivers, true)?.map(|mut p| {
+            p.frozen = Some(frozen.clone());
+            p
+        });
+        // Layer 14 draws without the shadow block (`shadow_look`).
+        let opacity = prepare(opacity, false)?;
+        let bind = |colour, depth| frame_builder().push(FrameOp::Bind { colour, depth });
+        let scene_targets = (TargetRef::SceneColour, TargetRef::SceneDepth);
+        let target_9 = (TargetRef::Slot(render_bridge::target_bind::STATIC), TargetRef::Game(9));
+        bind(target_9.0, target_9.1);
+        frame_builder().push(FrameOp::Clear {
+            colour: TargetRef::None,
+            depth: target_9.1,
+            clear: shadow::MAP_CLEAR,
+        });
+        push(&*mem, Slot::Opaque, Box::new(RunPass::new(caster)));
+        push(&*mem, Slot::Opaque, Box::new(shadow::Freeze { frozen, map }));
+        bind(scene_targets.0, scene_targets.1);
+        if let Some(p) = receivers {
+            push(&*mem, Slot::Opaque, Box::new(RunPass::new(p)));
+        }
+        if let Some(p) = opacity {
+            bind(TargetRef::Game(1), TargetRef::SceneDepth);
+            push(&*mem, Slot::Opaque, Box::new(RunPass::new(p)));
+            bind(scene_targets.0, scene_targets.1);
+        }
+        if let Some(p) = lit {
+            push(&*mem, Slot::Opaque, Box::new(RunPass::new(p)));
+        }
+        Ok(true)
+    }
+}
+
+/// The world's structure parts in the view: its clusters' and its
+/// placements'.
+fn view_draws<'a>(
+    world: &'a LightsWorld,
+    clusters: &'a [u16],
+    placements: &'a [u16],
+) -> impl Iterator<Item = &'a WorldDraw> + 'a {
+    world.clusters.values().map(|(_, draw)| draw).filter(move |d| match d.owner {
+        Owner::Cluster(i) => u16::try_from(i).is_ok_and(|v| clusters.contains(&v)),
+        Owner::Instance(i) => u16::try_from(i).is_ok_and(|v| placements.contains(&v)),
+    })
+}
+
+/// The open view's object parts whose instance's sphere meets `light`'s,
+/// with their instance. A part that needs auxiliary depth or subparts is
+/// refused by name.
+fn open_objects(light: Sphere<'_>) -> Result<Vec<(frame_scene::InstanceKey, FirstPersonPart)>, Keep> {
+    render_bridge::scene_step::with_open(|open| {
+        let (scene, view) = open.expect("one_frame: object lights without view");
+        let mut parts = Vec::new();
+        for instance in scene.instances_of(view) {
+            let (centre, radius) = instance.sphere;
+            let distance2: f32 = (0..3).map(|i| (centre[i] - light.origin[i]).powi(2)).sum();
+            if distance2 > (radius + light.radius).powi(2) {
+                continue;
+            }
+            for part in scene.parts_of(instance) {
+                if part.flags.contains(frame_scene::PartFlags::AUX_DEPTH) || part.subparts.is_some() {
+                    return Err(Keep::Unsupported("object light needs auxiliary depth or subparts"));
+                }
+                parts.push((
+                    instance.key,
+                    FirstPersonPart {
+                        model: instance.model,
+                        section: part.key.section,
+                        part: part.key.part,
+                        shader: part.key.shader,
+                        rows: scene.rows_of(part).to_vec(),
+                    },
+                ));
+            }
+        }
+        Ok(parts)
+    })
 }
 
 #[cfg(test)]
@@ -230,6 +375,7 @@ mod tests {
         LitMaterial {
             shader: TagId(1),
             instance,
+            layers: 1 << 12 | 1 << 13,
         }
     }
 

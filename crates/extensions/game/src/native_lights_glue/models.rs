@@ -54,6 +54,9 @@ pub struct ModelLights {
     /// Each shader's instance inputs (`EngineInputs::for_shader`), by
     /// datum.
     pub instances: HashMap<u32, (TagId, EngineInputs)>,
+    /// Each shader's light layers with passes (`super::layer_mask`), by
+    /// datum.
+    pub layers: HashMap<u32, u32>,
 }
 
 impl Drop for ModelLights {
@@ -164,13 +167,18 @@ impl Loader {
     }
 }
 
+/// A material's light passes: their vertex shaders, stage bitmaps and the
+/// layers with passes (`super::layer_mask`).
+type LitPasses = (Vec<TagId>, Vec<(usize, TagId, u32)>, u32);
+
 /// The vertex shaders and stage bitmaps of a material's lit and caster
 /// passes at the levels of detail the light renderer supports, resolved with
-/// default inputs as the world's load reads them.
-fn lit_passes(lib: &mut ShaderLibrary, shader: TagId) -> (Vec<TagId>, Vec<(usize, TagId, u32)>) {
+/// default inputs as the world's load reads them, and its layers.
+fn lit_passes(lib: &mut ShaderLibrary, shader: TagId) -> LitPasses {
     let Ok(material) = lib.material(shader, None) else {
         return Default::default();
     };
+    let layers = super::layer_mask(&material);
     let mut shaders = Vec::new();
     let mut bitmaps = Vec::new();
     for imp in material
@@ -191,7 +199,7 @@ fn lit_passes(lib: &mut ShaderLibrary, shader: TagId) -> (Vec<TagId>, Vec<(usize
             }
         }
     }
-    (shaders, bitmaps)
+    (shaders, bitmaps, layers)
 }
 
 /// An item carries its section part in one byte. Kind 4 uses the section's
@@ -245,8 +253,9 @@ fn load(
         palettized: HashSet::new(),
         palettes: palettes.clone(),
         instances: HashMap::new(),
+        layers: HashMap::new(),
     };
-    let mut passes: HashMap<TagId, (Vec<TagId>, Vec<(usize, TagId, u32)>)> = HashMap::new();
+    let mut passes: HashMap<TagId, LitPasses> = HashMap::new();
     let mut programs: HashMap<(TagId, u16, u8), Option<(u32, Vec<u16>)>> = HashMap::new();
     let (mut parts, mut refused) = (0usize, 0usize);
     for mode in modes {
@@ -296,13 +305,14 @@ fn load(
                 else {
                     continue;
                 };
-                let (vertex_shaders, bitmaps) = passes
+                let (vertex_shaders, bitmaps, layers) = passes
                     .entry(shader)
                     .or_insert_with(|| lit_passes(&mut lib, shader))
                     .clone();
                 if vertex_shaders.is_empty() {
                     continue;
                 }
+                out.layers.insert(shader.0, layers);
                 if !out.instances.contains_key(&shader.0)
                     && let Ok(s) = lib.shader(shader)
                 {

@@ -54,37 +54,22 @@ pub(crate) fn draw_view(
         if item.guest_selected {
             let c =
                 selected_candidate(&*mem, item.handle, item.definition, item.candidate.as_ref());
-            if item.definition_flags & 8 == 0
-                && matches!(&c.volume, Some(frame_scene::LightVolume::Projected { .. }))
-                && mem
-                    .u8(0x004b_a020)
-                    .expect("one_frame: dynamic shadows flag")
-                    != 0
-            {
-                let table = mem
-                    .u32(engine::render::light::ARRAY_POINTER)
-                    .expect("one_frame: light table");
-                let record = guest_layout::datum::DatumArray::at(table)
-                    .try_get(mem, guest_layout::handle::DatumHandle(item.handle))
-                    .expect("one_frame: shadow light datum")
-                    .expect("one_frame: missing shadow light");
-                if mem
-                    .f32(record + 0xf8)
-                    .expect("one_frame: dynamic shadow strength")
-                    > 0.0
-                {
-                    panic!(
-                        "one_frame: light {:#x} shadow caster and receiver groups",
-                        item.handle
-                    );
-                }
-            }
-            item.flags = c
+            let variants = c
                 .constants
                 .as_ref()
-                .expect("one_frame: selected light constants")
-                .unshadowed
-                .flags;
+                .expect("one_frame: selected light constants");
+            let kind = c.volume.as_ref().map_or(0, frame_scene::LightVolume::kind);
+            // The shadowed set when the loop's shadow byte is set; the
+            // draw goes back to the unshadowed one when the light's caster
+            // list is empty (`0x0003119b`).
+            item.flags = if shadow_byte(&*mem, item.handle, item.definition_flags, kind) {
+                if variants.projection.is_none() {
+                    panic!("one_frame: light {:#x} shadow projection", item.handle);
+                }
+                variants.shadowed.flags
+            } else {
+                variants.unshadowed.flags
+            };
         }
     }
     let (items, host_items) = crate::scene_step::frame_lights(mem, items, &selected);
@@ -97,6 +82,53 @@ pub(crate) fn draw_view(
         .clone()
         .expect("one_frame: light host");
     host.draw_view_lights(mem, &items, &host_items, clusters, placements, fpu);
+}
+
+/// The dynamic-shadow switch the light loop reads (`0x00031e0a`).
+const DYNAMIC_SHADOWS: u32 = 0x004b_a020;
+/// The light record's shadow strength (`L+0xf8`).
+const SHADOW_STRENGTH: u32 = 0xf8;
+/// The word the strength is compared with (`0x00031e1c`; zero on the disc).
+const SHADOW_THRESHOLD: u32 = 0x0045_dbd8;
+
+/// The shadow byte the light loop hands the passes (`0x00031e02`..
+/// `0x00031e37`; docs/graphics/native-light-gather.md, step 8): set when
+/// the definition's bit 3 is clear, the dynamic-shadow byte is set, the
+/// record's strength is above the threshold word and the posed volume's
+/// kind is not 0 (a sphere). The passes keep it only while the light's
+/// caster list draws layer 10 (`0x0003119b`), which the draw decides
+/// (`native_lights_glue`'s shadowed light). Reads the switch, the record
+/// and the threshold only as far as retail's tests go.
+fn shadow_byte(m: &dyn GuestMemory, handle: u32, definition_flags: u32, kind: u16) -> bool {
+    if definition_flags & 8 != 0 || kind == 0 {
+        return false;
+    }
+    let switch = m
+        .u8(DYNAMIC_SHADOWS)
+        .expect("one_frame: dynamic shadows flag");
+    if switch == 0 {
+        return false;
+    }
+    let table = m
+        .u32(engine::render::light::ARRAY_POINTER)
+        .expect("one_frame: light table");
+    let record = guest_layout::datum::DatumArray::at(table)
+        .try_get(m, guest_layout::handle::DatumHandle(handle))
+        .expect("one_frame: shadow light datum")
+        .expect("one_frame: missing shadow light");
+    let strength = m
+        .f32(record + SHADOW_STRENGTH)
+        .expect("one_frame: dynamic shadow strength");
+    let threshold = m
+        .f32(SHADOW_THRESHOLD)
+        .expect("one_frame: dynamic shadow threshold");
+    casts(definition_flags, switch, strength, threshold, kind)
+}
+
+/// `0x00031e02`'s tests as values. `comiss` then `jbe`: a NaN strength
+/// casts no shadow.
+fn casts(definition_flags: u32, switch: u8, strength: f32, threshold: f32, kind: u16) -> bool {
+    definition_flags & 8 == 0 && switch != 0 && strength > threshold && kind != 0
 }
 
 /// The candidate of a light the ranking selected. The ranking and the
@@ -224,6 +256,31 @@ mod tests {
         let c = selected_candidate(&m, l.handle, l.definition, l.candidate.as_ref());
         assert_eq!(c.position, [2.0, 0.0, 0.0]);
         assert_eq!(c.definition_kind, 2);
+    }
+
+    #[test]
+    fn the_shadow_byte_takes_the_loops_four_tests() {
+        assert!(casts(0, 1, 0.5, 0.0, 2));
+        assert!(!casts(8, 1, 0.5, 0.0, 2), "definition bit 3: no shadow");
+        assert!(!casts(0, 0, 0.5, 0.0, 2), "dynamic shadows off");
+        assert!(!casts(0, 1, 0.0, 0.0, 2), "a strength at the threshold");
+        assert!(!casts(0, 1, f32::NAN, 0.0, 2), "a NaN strength");
+        assert!(!casts(0, 1, 0.5, 0.0, 0), "a sphere");
+    }
+
+    /// Old Mombasa's case: a placed frustum lamp casts once dynamic
+    /// shadows are on and its record has a strength above the threshold.
+    #[test]
+    fn a_placed_frustum_lamp_casts_with_dynamic_shadows_and_a_strength() {
+        let mut m = placed_lamp(light::flags::LIVE | light::flags::PLACED);
+        let at = RECORDS + 3 * light::RECORD_SIZE as u32;
+        assert!(!shadow_byte(&m, LAMP, 0, 2), "dynamic shadows off");
+        m.set_u8(DYNAMIC_SHADOWS, 1).unwrap();
+        assert!(!shadow_byte(&m, LAMP, 0, 2), "no strength");
+        m.set_f32(at + SHADOW_STRENGTH, 0.5).unwrap();
+        assert!(shadow_byte(&m, LAMP, 0, 2));
+        assert!(!shadow_byte(&m, LAMP, 8, 2), "definition bit 3");
+        assert!(!shadow_byte(&m, LAMP, 0, 0), "a sphere");
     }
 
     #[test]
