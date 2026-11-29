@@ -23,7 +23,7 @@ use guest_layout::memory::{GuestMemory, MemFault};
 use sim_players::{PlayersState, seats::first_person::LocalPlayer};
 use sim_world::{Access, StoreId, StoreSet, Tick};
 
-use super::{Host, finish, slot};
+use super::{FIRST_PERSON, Host, finish, slot};
 use crate::animation_manager::{
     BEGIN_BLEND, DISPATCH_EVENTS, INSTALL_TRANSITION, LOOKUP_GRAPH_CLIP, REMAP_CLIP,
     RESOLVE_ELEMENT,
@@ -63,9 +63,9 @@ pub const CALLEES: &[Callee] = &[
 /// The row: its callees and its body.
 pub const ROW: WorldRow = WorldRow { body: first_person_body, callees: CALLEES };
 
-/// The phase on a guest-backed fixture, using the same calls as the World row.
+/// The World row over a guest-backed fixture, without the production scatter seam.
 pub async fn run_alone(cx: &Cx) -> Result<(), EntryError> {
-    super::first_person(cx, GUEST_RESERVE).await
+    crate::sim_tick::run_row_alone(cx, FIRST_PERSON, &Tick::new(0, 30)).await
 }
 
 /// The host of the row's body: the callout handle and the row's own borrow,
@@ -84,7 +84,6 @@ impl Host for Gx<'_, '_> {
         let players = access.read(StoreId::Players).get::<PlayersState>();
         Ok(LocalPlayer::from_store(players, user as usize))
     }
-
 
     fn read<T>(&self, f: impl FnOnce(&dyn GuestMemory) -> T) -> T {
         self.c.read(f)
@@ -119,6 +118,11 @@ impl Host for Gx<'_, '_> {
 
 fn first_person_body<'a>(a: &'a mut Access<'_>, _: &'a Tick, c: &'a Callouts<'a>) -> RowFuture<'a> {
     Box::pin(async move {
+        // The standalone tick lender starts with an empty player store.
+        // Import its arena snapshot before reading local-player inputs.
+        if a.read(StoreId::Players).get::<PlayersState>().globals.addr == 0 {
+            c.read(|m| crate::players_seam::refresh_players(a.write(StoreId::Players), m));
+        }
         let gx = Gx { c, a: Mutex::new(Some(a)) };
         super::first_person(&gx, GUEST_RESERVE).await
     })
@@ -133,7 +137,7 @@ mod tests {
     /// row's own sets.
     #[test]
     fn the_row_declares_its_callouts() {
-        let row = SYSTEMS.iter().find(|r| r.entry == super::super::FIRST_PERSON).unwrap();
+        let row = SYSTEMS.iter().find(|r| r.entry == FIRST_PERSON).unwrap();
         assert!(matches!(row.run, Run::World(_)));
         let mut declared: Vec<u32> = row.callees().iter().map(|c| c.entry).collect();
         let mut called: Vec<u32> = super::super::GUEST_CALLS

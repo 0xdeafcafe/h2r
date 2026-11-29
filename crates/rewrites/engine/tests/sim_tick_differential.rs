@@ -1382,6 +1382,7 @@ mod players {
         const GLOBALS: u32 = 0x0070_0000;
         const PLAYERS: u32 = 0x0070_1000;
         const DATUMS: u32 = 0x0070_2000;
+        const BITMAP: u32 = PLAYERS + 0x80;
         const ENGINE: u32 = 0x0070_3000;
         let mut rng = Rng(0x78ca_116d);
         for (case, selection) in [0u8, 1, 3, 0xff].into_iter().enumerate() {
@@ -1390,7 +1391,14 @@ mod players {
             let word = |m: &mut FlatMemory, a, v: u32| put(m, a, &v.to_le_bytes());
             word(&mut mem, phase::GLOBALS, GLOBALS);
             word(&mut mem, phase::PLAYERS, PLAYERS);
+            word(&mut mem, PLAYERS + 0x20, 16);
+            word(&mut mem, PLAYERS + 0x24, phase::PLAYER_SIZE);
+            word(&mut mem, PLAYERS + 0x38, 4);
+            word(&mut mem, PLAYERS + 0x3c, 4);
+            put(&mut mem, PLAYERS + 0x40, &0xec74u16.to_le_bytes());
             word(&mut mem, PLAYERS + 0x44, DATUMS);
+            word(&mut mem, PLAYERS + 0x48, BITMAP);
+            word(&mut mem, BITMAP, 15);
             word(&mut mem, phase::ENGINE, ENGINE);
             word(&mut mem, ENGINE + 8, if case == 2 { 1 } else { 2 });
             for user in 0..4 {
@@ -1398,6 +1406,7 @@ mod players {
                 let mapped = user % 2 == 0;
                 word(&mut mem, GLOBALS + 0xc + 4 * user, if mapped { user } else { u32::MAX });
                 let player = DATUMS + user * phase::PLAYER_SIZE;
+                put(&mut mem, player, &(0xec70 + user as u16).to_le_bytes());
                 put(&mut mem, player + phase::SELECTED, &[selection]);
                 word(&mut mem, player + phase::UNIT, u32::MAX);
                 word(&mut mem, block + 4, if user == 2 { handle(0) } else { u32::MAX });
