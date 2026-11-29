@@ -651,7 +651,7 @@ fn build(
     now: i32,
     bodies: &mut impl Bodies,
 ) -> Option<Packet> {
-    let mut all = gather(t, entries, m, now, bodies);
+    let mut all = gather(t, entries, m, now, &*bodies);
     if all.is_empty() {
         return None;
     }
