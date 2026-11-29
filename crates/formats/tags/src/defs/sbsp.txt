@@ -187,7 +187,7 @@ group sbsp 0x23c align 16
     0x38 unknown 0x14
     0x4c word word_4c
     0x50 string string_50
-    0x54 enum16 pathfinding_mode doc="Selects how this instance participates in pathfinding." values=cut_out|_|none
+    0x54 enum16 pathfinding_mode doc="Selects how this instance participates in pathfinding." values=cut_out|static|none
     0x56 enum16 lighting_mode doc="Selects the lightmapping policy for this instance." values=per_pixel|per_vertex
   0x148 block ambience_sound_clusters 0x14 align 4 -- E 0x0018d7b4 via cluster +0x78 (structure-bsp.md:83)
     0x0 unknown 0x4

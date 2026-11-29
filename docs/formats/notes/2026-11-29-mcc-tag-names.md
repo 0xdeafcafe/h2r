@@ -31,9 +31,10 @@ MCC struct exist it keeps the best-scoring one.
 Left alone: spans with an evidence text (`-- E ...`), fields with
 `runtime=1`, every field that already has a name, placeholder MCC names
 (`unused`, `pad ...`, `reserved`), and a name that would repeat one in the
-element (a repeat gets `_2`). An MCC `type` becomes `kind`, because
-sim-tags emits names as Rust fields. `seen=` on a split span is dropped,
-since it described the whole span.
+element (a repeat gets `_2`). An MCC field named `type` becomes `kind`,
+because sim-tags emits field names as Rust fields; enum and flag value
+names are not Rust identifiers and keep keywords such as `static`. `seen=`
+on a split span is dropped, since it described the whole span.
 
 The new names appear in `crates/rewrites/sim-tags/src/generated.rs`, which
 `cargo xtask tags-gen` rewrites. No field that Rust code uses was renamed,
