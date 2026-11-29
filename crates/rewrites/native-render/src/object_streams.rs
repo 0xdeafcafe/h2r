@@ -317,76 +317,6 @@ pub fn describe_unsupplied(semantics: &[u16], supplied: u16) -> String {
     out
 }
 
-/// The stream types that carry the structure's lighting for a record it
-/// lights (`0x30` the lighting vector, `0x1e`/`0x1f` the lightmap
-/// coordinate, `0x2e`/`0x2f` the per-vertex colour), in the order
-/// [`structure_streams`] looks for a semantic's stream.
-pub const STRUCTURE_STREAM_TYPES: [u8; 5] = [0x30, 0x1e, 0x1f, 0x2e, 0x2f];
-
-/// One stream standing in for the structure's lighting stream a record's
-/// draw adds when the record is not lit by a structure bucket we hold
-/// (an object lit by its own lighting): its type, one vertex's stride and
-/// its bytes for `vertices` vertices ([`structure_streams`]).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct StructureStream {
-    pub kind: u8,
-    pub stride: usize,
-    pub bytes: Vec<u8>,
-}
-
-/// The bytes of one vertex of a structure stream of format `elements`,
-/// as the object's own lighting reads: the lighting vector and the
-/// lightmap coordinate zero (no structure direction, the uniform
-/// lightmap's one texel), the per-vertex colour white (no baked shadow,
-/// the engine's default colour, `object_lighting::Defaults`).
-pub fn structure_vertex(elements: &[StreamElement]) -> Vec<u8> {
-    let mut out = Vec::new();
-    for e in elements {
-        match *e {
-            StreamElement::Skip(n) => out.resize(out.len() + usize::from(n), 0),
-            StreamElement::Attribute { semantic, format } => {
-                let fill = if u16::from(semantic) == VERTEX_COLOUR { 0xff } else { 0 };
-                out.resize(out.len() + format.size(), fill);
-            }
-        }
-    }
-    out
-}
-
-/// The streams that give a program the registers of `semantics` that
-/// `supplied` (a [`registers`] mask) leaves out when each is a
-/// [`structure_lit_only`] semantic: one per distinct stream type that
-/// carries one, `vertices` vertices of [`structure_vertex`]. The lightmap
-/// coordinate is given only with `uniform_lightmap` (the coordinates then
-/// read the same texel whatever they are). A missing register of any
-/// other semantic, or one no structure stream type carries, is an error
-/// naming it, as the refusal it would otherwise be.
-pub fn structure_streams(
-    formats: &StreamFormats, semantics: &[u16], supplied: u16, uniform_lightmap: bool, vertices: usize,
-) -> Result<Vec<StructureStream>, String> {
-    let mut out: Vec<StructureStream> = Vec::new();
-    for (register, semantic) in unsupplied(semantics, supplied) {
-        if !structure_lit_only(semantic) || (semantic == LIGHTMAP_COORDINATE && !uniform_lightmap) {
-            return Err(describe_unsupplied(semantics, supplied));
-        }
-        let kind = STRUCTURE_STREAM_TYPES.iter().copied().find(|&k| {
-            formats.elements(k).is_ok_and(|e| {
-                e.iter().any(|x| matches!(x, StreamElement::Attribute { semantic: s, .. } if u16::from(*s) == semantic))
-            })
-        });
-        let Some(kind) = kind else {
-            return Err(format!("no structure stream type carries v{register}'s semantic {semantic}"));
-        };
-        if out.iter().any(|s| s.kind == kind) {
-            continue;
-        }
-        let one = structure_vertex(&formats.elements(kind)?);
-        let stride = one.len();
-        out.push(StructureStream { kind, stride, bytes: one.repeat(vertices) });
-    }
-    Ok(out)
-}
-
 /// One stream's bytes and vertex stride.
 #[derive(Clone, Copy, Debug)]
 pub struct StreamData<'a> {
@@ -584,52 +514,6 @@ mod tests {
         // A section's own semantic missing is not the structure's.
         assert_eq!(describe_unsupplied(&[0, 5, 13], 1), "v1 binormal, v2 semantic 13");
         assert_eq!(describe_unsupplied(&skin, 0x7f), "");
-    }
-
-    #[test]
-    fn an_objects_own_lighting_gives_the_structure_registers_neutral_values() {
-        use StreamElement::Attribute as A;
-        let colour = [A { semantic: 9, format: Attribute::NormShort(2) }, A { semantic: 14, format: Attribute::Colour }];
-        assert_eq!(structure_vertex(&colour), vec![0, 0, 0, 0, 0xff, 0xff, 0xff, 0xff]);
-        let lighting = [A { semantic: 8, format: Attribute::NormPacked3 }, StreamElement::Skip(2)];
-        assert_eq!(structure_vertex(&lighting), vec![0; 6]);
-        assert_eq!(Attribute::NormPacked3.decode(&structure_vertex(&lighting)), [0.0, 0.0, 0.0, 1.0]);
-        assert_eq!(Attribute::Colour.decode(&[0xff; 4]), [1.0; 4]);
-        // A type the table lacks is named, not drawn.
-        let err = structure_streams(&StreamFormats::from_bytes(&table()), &[0, 8], 1, true, 3).unwrap_err();
-        assert!(err.contains("no structure stream type carries v1"), "{err}");
-    }
-
-    #[test]
-    fn the_structure_streams_cover_each_missing_register_once() {
-        // The real types' slots: 0x30 the lighting vector, 0x2e a
-        // coordinate and a colour, which also covers semantic 9.
-        let mut t = vec![0u8; 0x3a * STREAM_FORMAT_SIZE];
-        let mut put = |kind: usize, pairs: &[u8]| {
-            let r = &mut t[kind * STREAM_FORMAT_SIZE..(kind + 1) * STREAM_FORMAT_SIZE];
-            r[0] = kind as u8;
-            r[1..1 + pairs.len()].copy_from_slice(pairs);
-        };
-        put(0x30, &[8, 16, 0xff]);
-        put(0x2e, &[9, 13, 14, 17, 0xff]);
-        let f = StreamFormats::from_bytes(&t);
-        let semantics = [0, 3, 4, 5, 6, 8, 14];
-        let got = structure_streams(&f, &semantics, 0b001_1111, true, 3).unwrap();
-        assert_eq!(got.iter().map(|s| (s.kind, s.stride, s.bytes.len())).collect::<Vec<_>>(), vec![(0x30, 4, 12), (0x2e, 8, 24)]);
-        assert_eq!(&got[0].bytes, &[0u8; 12]);
-        assert_eq!(&got[1].bytes[..8], &[0, 0, 0, 0, 0xff, 0xff, 0xff, 0xff]);
-        // A register the lighting vector and the colour share a stream
-        // type for is given by one stream.
-        let both = structure_streams(&f, &[0, 14, 9], 0b1, true, 2).unwrap();
-        assert_eq!(both.len(), 1);
-        // The lightmap coordinate needs the uniform lightmap.
-        let non_uniform = structure_streams(&f, &[0, 8, 9], 0b1, false, 2).unwrap_err();
-        assert!(non_uniform.contains("v2 lightmap coordinate"), "{non_uniform}");
-        // A register of a semantic the structure does not give stays refused.
-        let other = structure_streams(&f, &[0, 5, 13], 0b1, true, 2).unwrap_err();
-        assert_eq!(other, "v1 binormal, v2 semantic 13");
-        // Nothing missing, nothing added.
-        assert!(structure_streams(&f, &[0, 3], 0b11, true, 2).unwrap().is_empty());
     }
 
     #[test]
