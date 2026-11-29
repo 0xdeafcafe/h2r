@@ -258,6 +258,33 @@ pub struct MachineState {
     pub up: [f64; 3],
     /// Placed device travel, 0..1, with an active position animation.
     pub position: Option<f64>,
+    /// The device update's own state, for tracing a machine that does
+    /// not move. `None` when the body does not read.
+    pub device: Option<DeviceState>,
+}
+
+/// What decides whether a machine moves and draws moved
+/// (docs/engine/object-update-bodies-types.md, "Device 106790, machine
+/// 1152e0, 115a40").
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DeviceState {
+    /// Header byte `+2` bit 0: in an active cluster (`0x000b6df0`).
+    pub active: bool,
+    /// Header byte `+2` bit 1: awake, so the object walk (`0x000b6f10`)
+    /// updates it.
+    pub awake: bool,
+    /// Power, body `+0x134`.
+    pub power: f64,
+    /// Position, body `+0x140`, as stored (not range-checked).
+    pub position: f64,
+    /// The position channel has a graph (`+0x18c`) and an animation
+    /// (`+0x192`), so the pose (`0x00107000`) follows the position.
+    pub animated: bool,
+    /// Body flags bit 30: the node matrices are stale.
+    pub pose_dirty: bool,
+    /// Node 0's forward axis (body `+i16 [+0x116]`, `+4`): what the
+    /// renderer draws the root node with.
+    pub node_forward: Option<[f64; 3]>,
 }
 
 /// One damage report, as the damage hook saw it.

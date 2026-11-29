@@ -5,7 +5,7 @@
 
 use std::ops::DerefMut;
 
-use agent_proto::{Kind, Object, ObjectId, Physics};
+use agent_proto::{Device, Kind, Object, ObjectId, Physics};
 use live_telemetry::{
     ActorState, MachineState, Motion, ObjectState, PlayerState, ThingState, VehicleState, layout,
 };
@@ -312,6 +312,15 @@ pub fn machine_object(m: &MachineState) -> Object {
         tag: m.definition.map(hex),
         placement: m.placement,
         position: m.position,
+        device: m.device.map(|d| Device {
+            active: d.active,
+            awake: d.awake,
+            power: d.power,
+            position: d.position,
+            animated: d.animated,
+            pose_dirty: d.pose_dirty,
+            node_forward: d.node_forward,
+        }),
         ..Default::default()
     };
     angles(&mut o);
@@ -510,6 +519,7 @@ mod tests {
             forward: [0.0; 3],
             up: [0.0; 3],
             position: Some(0.25),
+            device: None,
         });
         assert_eq!(m.id, "machine.e1000002");
         assert_eq!((m.placement, m.position), (Some(4), Some(0.25)));

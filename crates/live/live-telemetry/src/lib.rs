@@ -21,7 +21,7 @@ mod tags;
 
 pub use config::{HostToken, TelemetryAccount, TelemetryConfig, TelemetrySinkConfig};
 pub use event::{
-    ActorState, Appearance, CharacterContact, GameEvent, GameInfo, HitRecord, MachineState, Motion,
+    ActorState, Appearance, CharacterContact, DeviceState, GameEvent, GameInfo, HitRecord, MachineState, Motion,
     ObjectState, PlayerState, PlayerStats, Shots, Snapshot, Support, VehicleState, Weapon, World,
 };
 pub use hooks::{FilmObserver, Telemetry, TelemetryFeature, install, install_film};
