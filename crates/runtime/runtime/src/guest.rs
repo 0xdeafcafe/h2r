@@ -60,6 +60,10 @@ impl Permissions {
     pub const RW: Self = Self(3);
     pub const RX: Self = Self(5);
     pub const RWX: Self = Self(7);
+    /// Bit 0 read, bit 1 write, bit 2 execute.
+    pub fn bits(self) -> u8 {
+        self.0
+    }
     pub(crate) fn union(self, other: Self) -> Self {
         Self(self.0 | other.0)
     }

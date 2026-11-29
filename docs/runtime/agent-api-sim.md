@@ -345,6 +345,8 @@ boundary while the game ticks. The wire types are `agent_proto::sim`.
 | `sim.objects` | read | `{kinds?, max?}`: every live object in slot order through the simulation's typed views, `{objects, truncated}` |
 | `sim.events` | read | `{kinds?}`: the last tick's simulation events in order (`deleted`, `damage`, `kill`, `actor_killed`), `{events}` |
 | `sim.ledger` | read | `{}`: the guest phases of the game tick the Rust driver still calls, `{tick, ticks, phases: [{entry, name, owner, calls, ns, last_ns}], guest_total, tick_ns, tick_last_ns, loop_ns, loop_last_ns, loops, sound}`, with nanoseconds per phase (total and last tick) and for the whole loop; answered on the connection's thread |
+| `sim.parity.capture` | act | `{name, scenario?, ticks?, replace?}`: trace the machine's RAM at the entry and exit of the next `ticks` Rust ticks (default 90, at most 1800) to `sim-parity/<name>.h2pt` under the agent output root, for the parity harness ([below](#simparity-traces-for-the-parity-harness)); answers the status |
+| `sim.parity.status`, `sim.parity.stop` | read, act | `{active, name, path, ticks, ticks_wanted, bytes, first_tick, error}`: the capture running or last run; `stop` ends it and keeps its whole ticks |
 | `sim.render_writes` | read | `{}`: the render-writes census ([sim-render-split.md](../engine/sim-render-split.md), slice 0), process counters since the game started, `{selector_in_tick, selector_in_frame, gameplay_draws_in_frame, setup_pose_refusals, ticks_scanned, live_objects, bit30_objects, pending_objects, pending_max, pending_sum, guarded_pages_dirtied}`. "In frame" is outside the tick driver. `pending_*` count object bodies with flag bit 30 set and bit 29 clear at tick end (last scan, largest, sum over scans); `guarded_pages_dirtied` is 0 until the frame guard exists. Diff two answers for a span; answered on the connection's thread |
 
 **Brains.** For a brain-driven simulated player, `sim.player.add`,
@@ -473,6 +475,39 @@ positions and vitality, read from `f32`s). One implementation,
 on the client, `sim.expect` judges `sim.view` in the game. Its answer is
 the verdict's fields, `{"pass", "failed", "expects": [{expect, pass, want,
 got}], "at"}`.
+
+### `sim.parity`: traces for the parity harness
+
+`sim.parity.capture` arms a trace of the next N ticks
+(`crates/rewrites/sim-bridge/src/parity.rs`, the format in
+`crates/rewrites/engine/src/parity_trace.rs`). The tick driver writes the
+machine's physical RAM and mappings at each tick's entry, before the sim's
+rows, and at its exit, after the frame's services: the part of the Rust tick
+that retail's `GAME_TICK` does.
+
+Both are page deltas, so a trace of 90 ticks
+is about the RAM in use plus the pages each tick and each gap writes. What
+the game does between ticks (the input it read, the frame, the tick rows at
+the start and end, the node matrices, the sound phase) is in the next entry's
+delta, so the recorded input is in the trace as the bytes it wrote.
+
+The trace goes to `sim-parity/<name>.h2pt` under the agent output root
+(`H2_AGENT_OUT`, else the cache directory), named by the input-log rules.
+An existing trace is kept unless `replace` is true, and one capture runs at
+a time (`BUSY`). The capture only reads RAM, and slows the ticks it records
+by two whole-RAM compares a tick.
+
+`scripts/sim-parity-capture.sh SCENARIO` saves a machine snapshot and an
+input log of the same name first, so the moment can be loaded and replayed
+for a recapture, then waits for the trace. The harness that reads the traces
+is rung 2b of the verification ladder
+([sim-rewrite.md](../engine/sim-rewrite.md#verification-ladder-every-phase-climbs-all-of-it)).
+
+```sh
+h2 agent sim.parity.capture '{"name":"walk-1","scenario":"walk","ticks":90}'
+h2 agent sim.parity.status
+scripts/sim-parity-capture.sh ceiling-crouch     # snapshot, input log and trace
+```
 
 ### `h2 agent sim` and scripts
 
