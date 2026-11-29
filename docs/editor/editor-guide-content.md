@@ -307,19 +307,29 @@ How to change things:
   Undo takes it back. Maps with new names have not been tried in the game
   yet.
 - **References to other tags**: the row shows the kind and the tag's
-  name (hover for its full path). **Change...** opens the picker: type to
+  name (hover for its full path). **...** opens the picker: type to
   narrow it and pick a tag, or **No tag**. Only tags of the right kind are
   listed, all of them; when several kinds fit, **Kind** narrows to one.
-  **Open** jumps to that tag.
-- **Lists inside a tag (blocks)**: open the list to see a row per entry,
-  `1  scope`, named by its title or name field; open one entry to edit its
-  fields (one at a time). A long list has a filter box. **Open alone**
-  shows one entry as the whole panel, with breadcrumbs back to the tag.
-  **Add**, **Duplicate** and **Remove** change the list. **Edit > Allow growing full blocks** lets lists in ordinary
+  **Open** jumps to that tag, **Import...** replaces that tag with a tag
+  bundle, and **Clear** sets the reference to no tag.
+- **Lists inside a tag (blocks)**: each list is a bar on the page. Click
+  the bar to open it: it shows one entry's fields, and the button beside
+  the list's name (`1  scope`, the entry's number and its title or name)
+  opens the list of entries to pick another; a long list has a filter
+  box there. Under the bar, **Add** puts a blank entry at the end,
+  **Insert** puts one before the entry shown, **Duplicate** copies it,
+  **Delete** removes it and **Delete all** empties the list. **Open
+  alone** shows one entry as the whole panel, with breadcrumbs back to
+  the tag. **Expand all** and **Collapse all** at the top of the page open
+  and fold every list. **Edit > Allow growing full blocks** lets lists in ordinary
   tag data grow beyond their original size. Save writes the longer list
   at the end of the map's tag data. Hover a greyed-out button for the
   reason. Other things in the map that point at
   a list entry by its number are not updated when entries move.
+- **A tag you change joins your project**: the first change to a tag
+  from the disc brings it into the project without asking, and the page
+  shows an **In project** chip. Undo every change and it is the disc's
+  tag again.
 - **Data** (raw bytes inside a tag): edit the hex; the length must stay
   the same.
 

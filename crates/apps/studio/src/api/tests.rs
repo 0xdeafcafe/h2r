@@ -25,6 +25,7 @@ mod markers_tests;
 mod script_variants_tests;
 mod assets_tests;
 mod links_tests;
+mod tag_form_tests;
 mod mesh_tool_tests;
 mod forge_tests;
 mod mods_tests;
@@ -318,6 +319,22 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             let map = t.path("mouth.map");
             std::fs::write(&map, super::sound::tests::mouth_map()).unwrap();
             c(m::SOURCE_OPEN, json!({"path": map.display().to_string()}));
+        }
+        m::TAG_BLOCK_INSERT | m::TAG_BLOCK_CLEAR | m::TAG_REFERENCE | m::TAG_FORM => {
+            // The invented weapon with two parts in a full block
+            // (app/tag_tests.rs); an insert needs room made first.
+            let map = t.path("weapon.map");
+            std::fs::write(&map, crate::app::tag_tests::map()).unwrap();
+            app.tags = crate::app::TagDoc::new(crate::app::tag_tests::registry());
+            call(api, app, m::SOURCE_OPEN, json!({"path": map.display().to_string()}));
+            if name == m::TAG_BLOCK_INSERT {
+                call(
+                    api,
+                    app,
+                    m::TAG_BLOCK_REMOVE,
+                    json!({"tag": "weap", "path": "parts", "index": 0}),
+                );
+            }
         }
         m::FUNCTION_READ | m::FUNCTION_SET | m::FUNCTION_SAMPLE | m::FUNCTION_COLOURS => {
             // A map whose weapon tag has invented function fields.

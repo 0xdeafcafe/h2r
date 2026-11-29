@@ -37,6 +37,7 @@ fn every_kind_has_its_type_words() {
         fields: Vec::new(),
         title: None,
         section_titles: Default::default(),
+        section_notes: Default::default(),
     }));
     for (kind, words) in [
         (
@@ -475,6 +476,7 @@ fn section_rules_use_the_definitions_titles() {
         fields: Vec::new(),
         title: None,
         section_titles: Default::default(),
+        section_notes: Default::default(),
     };
     layout
         .section_titles

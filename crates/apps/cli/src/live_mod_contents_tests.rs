@@ -414,6 +414,7 @@ fn rifle_layout() -> Layout {
         ],
         title: None,
         section_titles: Default::default(),
+        section_notes: Default::default(),
     };
     Layout {
         name: "weap".into(),
@@ -433,6 +434,7 @@ fn rifle_layout() -> Layout {
         ],
         title: None,
         section_titles: Default::default(),
+        section_notes: Default::default(),
     }
 }
 

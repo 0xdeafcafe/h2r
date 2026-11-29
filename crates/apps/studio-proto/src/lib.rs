@@ -180,6 +180,10 @@ pub mod method {
     pub const TAG_BLOCK_ADD: &str = "tag.block.add";
     pub const TAG_BLOCK_REMOVE: &str = "tag.block.remove";
     pub const TAG_BLOCK_DUPLICATE: &str = "tag.block.duplicate";
+    pub const TAG_BLOCK_INSERT: &str = "tag.block.insert";
+    pub const TAG_BLOCK_CLEAR: &str = "tag.block.clear";
+    pub const TAG_REFERENCE: &str = "tag.reference";
+    pub const TAG_FORM: &str = "tag.form";
     pub const TAG_BROWSE: &str = "tag.browse";
     pub const TAG_RESOURCES: &str = "tag.resources";
     pub const TAG_EXPORT: &str = "tag.export";

@@ -440,6 +440,35 @@ Notes on some:
   of more than 12 elements has one); `offset` and `limit` page the hits
   and `truncated` says more follow. `path` that is not a list is refused
   with `INVALID_PARAMS`.
+- **The form.** The Tags tool's one-page form
+  ([editor-tags.md](editor-tags.md), "The form") has four methods of its
+  own; Add, Duplicate and Delete are `tag.block.add`, `.duplicate` and
+  `.remove`.
+
+  | Method | Params | Result |
+  |---|---|---|
+  | `tag.block.insert` | `{tag, path, index}` | `{count, index}`: a blank element at `index`, the later ones moved up; `index` equal to the count appends |
+  | `tag.block.clear` | `{tag, path}` | `{count, removed}`: every element removed in one undo step |
+  | `tag.reference` | `{tag, path, clear?}` | `{target: {id, group, name}\|null, missing, text, kinds, buttons: {pick, open, import, clear}, cleared?}` |
+  | `tag.form` | `{tag, path?, open?, close?, all?, element?}` | `{tag, path, in_project, chip, blocks, notes}` |
+
+  `tag.block.insert` and `tag.block.clear` are refused with the reason
+  (`REFUSED`) on a full block while growth is off, past the count, on an
+  empty block, and on the scenario's placement lists, which
+  `scenario.add` and `scenario.delete` change. `tag.reference` reads a
+  reference row: each of `buttons` is null when the button is on, else
+  why it is off. `clear: true` presses Clear first (no tag, the kind
+  kept) and `cleared` says whether that made an undo step. `tag.form`
+  reads the page of the element at `path` (the root by default) after
+  the changes asked: `open` and `close` are list paths of that element,
+  `all` is `open` or `closed`, and `element` is `{path, index}`, the
+  drop-down's pick, which also opens the bar. Each of `blocks` is
+  `{path, label, count, capacity, open, element, element_text, position,
+  buttons: {add, insert, duplicate, delete, delete_all}}`; `notes` is
+  `[{section, title, text}]`; `in_project` is whether the first edit has
+  brought the tag into the project and `chip` the chip the page shows
+  for it. A path that is not a list of the element, or an index past
+  the list, is `INVALID_PARAMS`.
 - **Pick lists.** `tag.choices {tag, path, query?, kind?, limit?}`
   returns what the field panel's pick dialog lists for the field at
   `path` (`fields::picker`). A choice gives `{values: [{value, name}]}`,

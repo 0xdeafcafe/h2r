@@ -387,6 +387,26 @@ fn definition_attributes_reach_the_fields() {
     assert!(bare.section_titles.is_empty());
 }
 
+/// An embedded struct's `doc=` is its section's note, and the lead of its
+/// fields' descriptions; a struct without one has no note.
+#[test]
+fn an_embedded_structs_doc_is_its_sections_note() {
+    let mut defs = Defs::default();
+    defs.parse_into(
+        "notes",
+        "struct pair 0x8\n  0x0 f32 low\n  0x4 f32 high\ngroup test 0x10\n  \
+         0x0 struct size pair doc=\"The wanted size.\"\n  0x8 struct plain pair\n",
+    )
+    .unwrap();
+    let r = Registry::build(&Schema::default(), &defs);
+    let l = r.group(FourCC(*b"test")).unwrap();
+    assert_eq!(l.section_notes["size"], "The wanted size.");
+    assert_eq!(l.section_notes.len(), 1, "{:?}", l.section_notes);
+    assert_eq!(l.field_at(0).unwrap().section, "size");
+    assert_eq!(l.field_at(0).unwrap().doc.as_deref(), Some("The wanted size."));
+    assert_eq!(l.field_at(8).unwrap().doc, None);
+}
+
 #[test]
 fn applies_is_inherited_and_a_fields_own_value_wins() {
     let l = attr_layout();

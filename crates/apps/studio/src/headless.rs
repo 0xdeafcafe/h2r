@@ -1449,8 +1449,7 @@ mod tests {
         // A reference in the list's first element: No tag, then the kit
         // again.
         h.step(&mut app, &click("Parts")).unwrap();
-        h.step(&mut app, &click("0  kit")).unwrap();
-        h.step(&mut app, &click("Change...##change")).unwrap();
+        h.step(&mut app, &click("...##change")).unwrap();
         let item = api
             .call(&mut app, m::TAG_CHOICES, serde_json::json!({"tag": id, "path": "parts[0].item"}))
             .unwrap();
@@ -1460,7 +1459,7 @@ mod tests {
         let none = bytes_at(&app, tag_tests::PARTS, 8);
         assert_eq!(none[..4], map::FourCC(*b"itmc").as_u32().to_le_bytes(), "No tag keeps the kind");
         assert_eq!(none[4..], u32::MAX.to_le_bytes());
-        h.step(&mut app, &click("Change...##change")).unwrap();
+        h.step(&mut app, &click("...##change")).unwrap();
         h.step(&mut app, &click("objects\\test\\kit##pick-t0")).unwrap();
         assert_eq!(bytes_at(&app, tag_tests::PARTS + 4, 4), fixture::id(3).0.to_le_bytes());
 
@@ -1542,7 +1541,8 @@ mod tests {
         assert_eq!(speed["effect"]["id"], "not_known");
     }
 
-    /// A list's rows are `index  title`, one element open at a time; Open
+    /// A list is a bar that folds, showing the element its drop-down
+    /// names (`index  title`); Open
     /// alone shows an element as the whole panel under breadcrumbs, a
     /// crumb returns to the root, and Back restores the element. Skipped
     /// without a wgpu adapter.
@@ -1565,18 +1565,23 @@ mod tests {
         let drawn = |h: &Headless| -> Vec<String> {
             h.studio.tags.panel.drawn.iter().map(|d| d.path.clone()).collect()
         };
+        // The bar opens on the list's first element, named on the
+        // element drop-down.
+        assert!(!drawn(&h).iter().any(|p| p.starts_with("parts[")), "folded at first");
         h.step(&mut app, &click("Parts")).unwrap();
-        assert!(h.scene.items.iter().any(|i| i.label == "0  kit"), "titled by its item");
+        assert!(h.scene.items.iter().any(|i| i.label == "0  kit##element"), "titled by its item");
         assert!(!h.scene.items.iter().any(|i| i.label.starts_with("element")), "no number box");
-        assert!(!drawn(&h).iter().any(|p| p.starts_with("parts[")), "none open at first");
-
-        h.step(&mut app, &click("1")).unwrap();
-        let open = drawn(&h);
-        assert!(open.contains(&"parts[1].item".to_owned()), "{open:?}");
-        h.step(&mut app, &click("0  kit")).unwrap();
         let open = drawn(&h);
         assert!(open.contains(&"parts[0].item".to_owned()), "{open:?}");
-        assert!(!open.iter().any(|p| p.starts_with("parts[1]")), "one open at a time");
+
+        // The drop-down lists the elements; a pick shows that one instead.
+        h.step(&mut app, &click("0  kit##element")).unwrap();
+        h.step(&mut app, &click("1##el1")).unwrap();
+        h.frames(&mut app, 2).unwrap();
+        let open = drawn(&h);
+        assert!(open.contains(&"parts[1].item".to_owned()), "{open:?}");
+        assert!(!open.iter().any(|p| p.starts_with("parts[0]")), "one element shown");
+        assert!(h.scene.items.iter().any(|i| i.label == "Delete all##clear"));
 
         h.step(&mut app, &click("Open alone##alone1")).unwrap();
         assert_eq!(app.nav_location().element.as_deref(), Some("parts[1]"));
