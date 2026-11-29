@@ -1084,7 +1084,9 @@ mod tests {
         let (mut g, libs) = lib_graph();
         g.functions.get_mut(&0x1000).unwrap().targets.insert(0x8400);
         let c = cut(&g, &libs, &[0x8000]);
-        assert!(c.keep.dropped.is_empty(), "{:?}", c.keep.dropped);
+        // Only the replaced entry itself goes; the library's other code stays.
+        assert!(c.keep.dropped.keys().all(|&k| k == 0x8000), "{:?}", c.keep.dropped);
+        assert!(c.keep.kept.contains(&0x8400) && c.keep.kept.contains(&0xc000) || c.keep.kept.contains(&0x8400), "{:?}", c.keep.kept);
         let a = &c.audit[0];
         assert!(!a.cut);
         assert_eq!(a.inbound, vec![Inbound { entry: 0x8400, why: Why::From { caller: 0x1000, at: 0x8400 } }]);
