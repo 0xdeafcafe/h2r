@@ -72,14 +72,14 @@ pub fn place(b: &mut hooks::Builder<'_>) {
             "native_stage_textures_commit",
             textures_call(true),
         )
-        .context_only();
+        .context_only().replaces_guest();
     b.raw()
         .implement(
             &points::STAGE_TEXTURES_REBIND,
             "native_stage_textures_rebind",
             textures_call(false),
         )
-        .context_only();
+        .context_only().replaces_guest();
 }
 
 #[cfg(test)]

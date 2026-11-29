@@ -9,7 +9,8 @@
 //!   `tag` a `snd!` and its gestalt rows: [`import`]), `data`
 //!   (a file a game feature reads), `hud` (a HUD kit YAML, read by the
 //!   game's install; [`huds`] lists a set's), `screens` and `screen-edits`
-//!   (UI screens and changes to the map's screens), `animation` (authored
+//!   (UI screens and changes to the map's screens), `skin` (a list skin of
+//!   ours, with its scroll arrows moved), `animation` (authored
 //!   keys baked to a `jmad` resource), `rules` (Firefight's wave sets, as
 //!   [`wave_sets`] lists a set's), `tag-delta` (a BPS patch of one asset's
 //!   image: [`delta`]) and `kit` (a named builder of ours,
@@ -103,6 +104,7 @@ mod rewrite;
 mod sound;
 pub mod stage;
 mod screens;
+mod skins;
 mod tagitem;
 mod unpin;
 
@@ -140,6 +142,8 @@ mod recipe_tests;
 mod rewrite_tests;
 #[cfg(test)]
 mod screen_tests;
+#[cfg(test)]
+mod skin_tests;
 #[cfg(test)]
 mod tests;
 

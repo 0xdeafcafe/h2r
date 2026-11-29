@@ -4,9 +4,14 @@
 
 use guest_layout::RecordImage;
 use sim_objects::LightRecord;
+use sim_players::{Player, PlayerGlobals};
 
 /// Every typed record the simulation holds: its name and untyped bytes.
-const RECORDS: &[(&str, usize)] = &[(LightRecord::NAME, LightRecord::UNTYPED)];
+const RECORDS: &[(&str, usize)] = &[
+    (LightRecord::NAME, LightRecord::UNTYPED),
+    (Player::NAME, Player::UNTYPED),
+    (PlayerGlobals::NAME, PlayerGlobals::UNTYPED),
+];
 
 /// The `[records]` table of `untyped-bytes.toml`, as `(name, allowed)`.
 fn allowed() -> Vec<(String, usize)> {

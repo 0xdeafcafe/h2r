@@ -1,8 +1,8 @@
 //! Row 19's seam, `0x1df500` (`state_4f55ec_update`): the repeating timers
 //! in the table at `[0x4f55ec]` as `sim_game::timers::State`. The AI's
-//! notice of a fired pair (`0x1c9830`) is the row's callout
-//! (`sim_game::rows::Callout::AiNotice`), served by
-//! [`super::serve`] between timers as the guest does.
+//! notice of a fired pair (`0x1c9830`) is the row's callee
+//! ([`super::rows::AI_NOTICE`]), called after each timer that fires as the
+//! guest does.
 //!
 //! `S` is `[0x4f55ec]`, `(i16) S` the timer count, timer `i` at
 //! `S + 4 + 0x14 * i`: `+0` and `+2` the pair, `+6` the period, `+0xa` the
@@ -71,7 +71,10 @@ pub fn read(m: &dyn GuestMemory) -> Result<timers::State, MemFault> {
 /// The table into the store.
 pub fn import(m: &dyn GuestMemory, g: &Mutex<GameState>) -> Result<(), MemFault> {
     let state = read(m)?;
-    sim_game::lock(g).timers = state;
+    let table = m.u32(TABLE)?;
+    let mut g = sim_game::lock(g);
+    g.timers = state;
+    g.env.timer_table = table;
     Ok(())
 }
 

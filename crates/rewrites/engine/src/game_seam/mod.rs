@@ -9,31 +9,33 @@
 //! - [`scatter`] writes the records a row changed ([`Dirty`]) back, for the
 //!   guest readers that remain. The bridge calls it before every `Port` or
 //!   `Guest` row.
-//! - [`serve`] answers a row's [`Callout`]: the AI's notice, a guest call,
-//!   and the end fade's writes into the sound classes.
+//! - [`rows`] are the rows' bodies as the driver's `World` rows, with the
+//!   two guest calls they make as declared callees: the AI's notice and the
+//!   end fade. A callout's seam is the bridge's, so the records go out
+//!   before the call as they go out before any row.
 //! - [`run_row`] is one row with its seam, the way the differential tests
-//!   run it and the driver runs a `World` row that has callouts.
+//!   run it without the bridge.
 //!
 //! [`Env`]: sim_game::rows::Env
 //! [`Dirty`]: sim_game::rows::Dirty
 
 use std::sync::Mutex;
 
-use guest_layout::entry::{Cx, EntryError, GuestCall};
+use guest_layout::entry::{Cx, EntryError};
 use guest_layout::memory::{GuestMemory, MemFault};
 use sim_game::GameState;
-use sim_game::rows::Callout;
-use sim_world::{Access, Tick, World};
+use sim_world::{Tick, World};
 
-use crate::sim_tick::{Run, SYSTEMS, System};
+use crate::sim_tick::{Ledger, Rows, Run, SYSTEMS, Seam, System, WorldLend};
 
 pub mod check;
 pub mod clock;
 pub mod fade;
+pub mod rows;
 pub mod timers;
 
-/// The guest functions the rows call: the AI's notice.
-pub const GUEST_CALLS: &[u32] = timers::GUEST_CALLS;
+/// The guest functions the rows call: the AI's notice and the end fade.
+pub const GUEST_CALLS: &[u32] = &[timers::AI_NOTICE, crate::tick_phases::sound_classes::END_FADE];
 
 /// Every row entry this module serves.
 pub const ENTRIES: &[u32] = &[timers::ENTRY, check::ENTRY, fade::ENTRY, clock::ENTRY];
@@ -93,37 +95,38 @@ pub fn scatter(m: &mut dyn GuestMemory, g: &Mutex<GameState>) -> Result<(), MemF
     first
 }
 
-/// Answers a callout. `reserve` is the stack the driver keeps below its
-/// entry `esp`, `record` the tick record (`EBX`).
-pub async fn serve(cx: &Cx, reserve: u32, record: u32, c: Callout) -> Result<(), EntryError> {
-    match c {
-        Callout::AiNotice(n) => {
-            let table = cx.read(|m| m.u32(timers::TABLE))?;
-            let call = GuestCall::new(timers::AI_NOTICE)
-                .reserve(reserve.wrapping_add(timers::FRAME))
-                .eax(0)
-                .ecx(u32::from(n.b))
-                .edx(u32::from(n.a))
-                .ebx(record)
-                .esi(timers::timer_at(table, n.timer))
-                .edi(n.timer as u16 as u32)
-                .args([u32::from(n.a), u32::from(n.b), 0, 0]);
-            cx.call(call).await?;
-        }
-        Callout::EndFade => {
-            cx.write(|m| fade::end_fade(m))?;
-        }
+/// The seam of a game-store row run on its own: the records go out before
+/// each callout, and a callout's imports are none (neither callee writes the
+/// game store).
+struct RowSeam<'a>(&'a Mutex<GameState>);
+
+impl Seam for RowSeam<'_> {
+    fn before(&self, _: &System, m: &mut dyn GuestMemory) -> Result<(), MemFault> {
+        scatter(m, self.0)
     }
-    Ok(())
+    fn after(&self, _: &System, _: &dyn GuestMemory) -> Result<(), MemFault> {
+        Ok(())
+    }
+}
+
+/// The world, lent to the one row.
+struct Lend(Mutex<Option<World>>);
+
+impl WorldLend for Lend {
+    fn take(&self) -> World {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).take().expect("the world is lent once at a time")
+    }
+    fn put(&self, world: World) {
+        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = Some(world);
+    }
 }
 
 /// One `World` row of [`ENTRIES`] with its seam: the guest's records in,
-/// the row, the changed records out, and each callout served with the store
-/// read again after it, until the row has nothing more to ask.
+/// the row run by the driver's [`crate::sim_tick::run_world_row`] (each
+/// callout a guest call, the records scattered before it), and the changed
+/// records out. `world` holds the game store over `game`.
 pub async fn run_row(
     cx: &Cx,
-    reserve: u32,
-    record: u32,
     world: &mut World,
     game: &Mutex<GameState>,
     row: &System,
@@ -132,19 +135,17 @@ pub async fn run_row(
     let Run::World(step) = row.run else {
         panic!("game_seam: row {} is not a World row", row.name);
     };
+    let index = SYSTEMS.iter().position(|r| r.entry == row.entry).expect("a row of the table");
     cx.read(|m| import_for(row.entry, m, game))?;
-    loop {
-        {
-            let mut access = Access::new(world, row.name, row.reads, row.writes);
-            step(&mut access, tick);
-        }
-        cx.write(|m| scatter(m, game))?;
-        let Some(c) = sim_game::lock(game).serve() else {
-            return Ok(());
-        };
-        serve(cx, reserve, record, c).await?;
-        cx.read(|m| import_for(row.entry, m, game))?;
-    }
+    let lend = Lend(Mutex::new(Some(std::mem::replace(world, World::new(1)))));
+    let seam = RowSeam(game);
+    let rows = Rows { rate_hz: tick.rate_hz, players: None, after: &|_| None, seam: &seam, world: Some(&lend) };
+    let ledger = Mutex::new(Ledger::new());
+    let done = crate::sim_tick::run_world_row(cx, &rows, &ledger, index, row, step, tick).await;
+    *world = lend.take();
+    done?;
+    cx.write(|m| scatter(m, game))?;
+    Ok(())
 }
 
 #[cfg(test)]

@@ -48,23 +48,9 @@ pub struct GameState {
     /// The records a row changed since the guest's copy was written;
     /// derived ([`rows::Dirty`]).
     pub dirty: rows::Dirty,
-    /// The call a row stopped for, until the driver serves it.
-    pub pending: Option<rows::Callout>,
-    /// The call the driver served; the row's next pass reads it.
-    pub served: Option<rows::Callout>,
-    /// The timer row 19 resumes at.
-    pub cursor: usize,
 }
 
 impl GameState {
-    /// The driver takes the call a row stopped for: it is served, so the
-    /// row's next pass carries on after it.
-    pub fn serve(&mut self) -> Option<rows::Callout> {
-        let c = self.pending.take()?;
-        self.served = Some(c);
-        Some(c)
-    }
-
     pub const VERSION: u16 = VERSION;
 
     /// The section's canonical bytes.
@@ -80,7 +66,8 @@ impl GameState {
         w.finish()
     }
 
-    /// A saved section, checked.
+    /// A saved section, checked. Every record is dirty, as a decoded pool's
+    /// slots are: the guest's copy is not yet written from it.
     pub fn decode(version: u16, body: &[u8]) -> Result<Self, RestoreError> {
         if version != VERSION {
             return Err(RestoreError::SectionVersion { kind: kind::GAME, version });
@@ -94,6 +81,7 @@ impl GameState {
             clock: clock::State::read(&mut r)?,
             save_policy: save_policy::State::read(&mut r)?,
             time: time::Clock::read(&mut r)?,
+            dirty: rows::Dirty::ALL,
             ..Self::default()
         };
         r.end(kind::GAME)?;

@@ -89,7 +89,11 @@ fn ours(entry: u32, mem: &FlatMemory) -> (Vec<u32>, FakeGuest) {
     }
     let f = move |cx: entry::Cx| -> EntryFuture {
         Box::pin(async move {
-            engine::tick_phases::run(&cx, 0x40, RECORD, entry).await?;
+            if engine::frame_services::PHASES.iter().any(|p| p.0 == entry) {
+                engine::frame_services::run_entry(&cx, 0x40, entry).await?;
+            } else {
+                engine::tick_phases::run(&cx, 0x40, RECORD, entry).await?;
+            }
             Ok(entry::Ret::new(0, 0))
         })
     };
@@ -110,7 +114,7 @@ fn ours(entry: u32, mem: &FlatMemory) -> (Vec<u32>, FakeGuest) {
 /// A game store row (`engine::game_seam`: the timers, the game-over check
 /// and fade, the timed block) on `g`: the typed system over a test `World`,
 /// its records imported from the guest before it and scattered back after
-/// it, its callouts served as guest calls. The tick length is the game
+/// it, its callees called in the guest. The tick length is the game
 /// time's, as the lifted phase reads it.
 fn ours_row(row: &'static engine::sim_tick::System, mem: &FlatMemory, g: FakeGuest) -> (Vec<u32>, FakeGuest) {
     let time = ram_u32(mem, engine::game_seam::clock::TIME) as usize;
@@ -126,7 +130,7 @@ fn ours_row(row: &'static engine::sim_tick::System, mem: &FlatMemory, g: FakeGue
             world
                 .attach(Box::new(sim_game::GameStore(std::sync::Arc::clone(&game))))
                 .unwrap();
-            engine::game_seam::run_row(&cx, 0x40, RECORD, &mut world, &game, row, &tick).await?;
+            engine::game_seam::run_row(&cx, &mut world, &game, row, &tick).await?;
             Ok(entry::Ret::new(0, 0))
         })
     };
@@ -233,7 +237,7 @@ fn game_over_fade_matches_lifted() {
                         put_u32(&mut mem, E + 0x112c, left as u32);
                         put_u32(&mut mem, T + 4, length.to_bits());
                         put_u32(&mut mem, engine::post_game::ENGINES + 8, engine);
-                        case(ENTRY, &[], &[], &mem, &why);
+                        case(ENTRY, &[engine::tick_phases::sound_classes::END_FADE], &[], &mem, &why);
                         cases += 1;
                     }
                 }
@@ -436,7 +440,7 @@ fn time_clock_matches_lifted() {
 /// net update (stubbed).
 #[test]
 fn net_flag_decay_matches_lifted() {
-    use engine::tick_phases::net_flag_decay::*;
+    use engine::frame_services::net_levels::*;
     let Some(ram) = image_ram() else { return };
     const P: u32 = 0x0060_0000;
     const A: u32 = 0x0060_1000;
@@ -658,7 +662,7 @@ fn state_4f55ec_matches_lifted() {
 /// answers 0, so only the frees and the refused placements run lifted).
 #[test]
 fn object_list_update_matches_lifted() {
-    use engine::tick_phases::object_list_update::*;
+    use engine::frame_services::resource_cache::*;
     let Some(ram) = image_ram() else { return };
     const C: u32 = 0x0060_0000;
     const ENTRIES: u32 = 0x0060_1000;

@@ -576,14 +576,14 @@ puts it beside the last row of the skin's own list, `(rows - 2) × 22`
 below the anchor (`default5` -66 for five rows, `default6` -88 for
 six, `default` -44 for four), and `setting_lists` puts it under the
 Controls list's six. `list_class::SKIN_ARROWS` holds those numbers from
-the disc. On a moved list of ours (`list_class::ScrollArrowLayout`,
-through `UI_QUAD_TO_SCREEN`) the down arrow moves by the rows the list
-lays out more or fewer than the skin's own (`SkinArrows::placed`), so it
-keeps its place by the last row. The up arrow stays where the skin puts
-it. A class with arrows of its own (`ListClass::scroll_arrows`, the
-skulls page) keeps those. A list left where its tag has it keeps the
-game's.
+the disc. In the game every list draws them at its skin's offsets
+(`ui_overlay::list::arrows`), so a moved list of another length keeps the
+skin's down arrow where the skin has it; a list that wants them by its
+last row is on a skin of ours (`content/ui/skins/`, the `skin` item:
+[adding-ui.md](adding-ui.md), "Put a list's scroll arrows elsewhere").
 
-The preview draws them the same way (`view::scroll_arrows`, widgets
+The preview draws a list of ours with the down arrow moved to its last
+row, as a skin made for that length would (`SkinArrows::placed`,
+`view::scroll_arrows`, widgets
 `scroll.up` and `scroll.down`, art `Art::Arrow`), and the `items` and
 `scroll` consistency rules hold them.

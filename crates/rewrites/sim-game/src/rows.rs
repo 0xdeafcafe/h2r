@@ -9,25 +9,16 @@
 //! which the engine's seam imports (`engine::game_seam`). The tick length is
 //! the driver's `Tick::dt`.
 //!
-//! Two rows ask for a guest call or a write into another subsystem's memory
-//! in the middle of the row ([`Callout`]): a row sets [`GameState::pending`]
-//! and returns; the driver [serves](GameState::serve) it, imports the store
-//! again and runs the row again, which carries on from where it stopped.
+//! Two rows ask for a guest call in the middle of the row: the AI's notice
+//! after a fired timer and the end fade. This module holds the steps between
+//! the calls; the rows' bodies, which make the calls as the driver's
+//! callouts (`engine::sim_tick::Callouts`), are `engine::game_seam::rows`.
 
 use sim_world::{Access, StoreId, Tick, kind};
 
 use crate::over::{CheckInputs, FadeInputs};
 use crate::timers::Notice;
 use crate::{GameState, GameStore, clock, lock};
-
-/// What a row asks of the driver before it carries on.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Callout {
-    /// Row 19: tell the AI of the pair that fired (guest `0x1c9830`).
-    AiNotice(Notice),
-    /// Row 21: fade the sound classes for the end (`engine::game_seam::fade::end_fade`).
-    EndFade,
-}
 
 /// The records a row changed since the guest's copy was written.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -38,6 +29,10 @@ pub struct Dirty {
 }
 
 impl Dirty {
+    /// Every record: what a decoded section is, for the guest's copy is
+    /// not yet written from it.
+    pub const ALL: Self = Self { timers: true, over: true, clock: true };
+
     pub const fn any(self) -> bool {
         self.timers || self.over || self.clock
     }
@@ -61,6 +56,9 @@ pub struct Env {
     pub check: Option<CheckInputs>,
     /// Seconds left at which the end fade runs (`[0x45dc0c]`).
     pub fade_at: f32,
+    /// The timers' table (`[0x4f55ec]`), where the AI's notice finds a
+    /// timer's address.
+    pub timer_table: u32,
 }
 
 /// The game store behind `a`, for a row that writes it.
@@ -77,28 +75,25 @@ pub fn with<R>(a: &mut Access<'_>, f: impl FnOnce(&mut GameState) -> R) -> R {
     f(&mut lock(&store.0))
 }
 
-/// Row 19 (`0x1df500`): each timer in table order. A fired pair's AI notice
-/// is a callout after that timer; the row resumes at the next one.
-pub fn timers(a: &mut Access<'_>, t: &Tick) {
+/// Row 19 (`0x1df500`), the start: the tick is noted.
+pub fn timers_begin(a: &mut Access<'_>, t: &Tick) {
+    with(a, |g| g.time = crate::time::Clock::of(t));
+}
+
+/// Row 19: timer `*next` ticks and `*next` moves on. `None` past the last
+/// timer; else the AI's notice the timer's fire asks for (itself `None` when
+/// the timer did not fire). The count is read at each step: the body calls
+/// the AI between steps.
+pub fn timer_step(a: &mut Access<'_>, next: &mut usize) -> Option<Option<Notice>> {
     with(a, |g| {
-        g.time = crate::time::Clock::of(t);
-        g.served = None;
-        let mut i = g.cursor;
-        loop {
-            if i >= g.timers.timers.len() {
-                g.cursor = 0;
-                return;
-            }
-            let notice = g.timers.tick(i);
-            g.dirty.timers = true;
-            i += 1;
-            if let Some(n) = notice {
-                g.cursor = i;
-                g.pending = Some(Callout::AiNotice(n));
-                return;
-            }
+        if *next >= g.timers.timers.len() {
+            return None;
         }
-    });
+        let notice = g.timers.tick(*next);
+        g.dirty.timers = true;
+        *next += 1;
+        Some(notice)
+    })
 }
 
 /// Row 20 (`0x138e40`): the game-over flag follows the players' globals.
@@ -112,18 +107,13 @@ pub fn game_over_check(a: &mut Access<'_>, t: &Tick) {
     });
 }
 
-/// Row 21 (`0x138eb0`): the after-game countdown falls; the end fade is a
-/// callout, after which the row records that it ran.
-pub fn game_over_fade(a: &mut Access<'_>, t: &Tick) {
+/// Row 21 (`0x138eb0`): the after-game countdown falls. True when the end
+/// fade is due: the body calls it, then [`end_fade_done`].
+pub fn game_over_fade(a: &mut Access<'_>, t: &Tick) -> bool {
     with(a, |g| {
         g.time = crate::time::Clock::of(t);
-        if g.served.take() == Some(Callout::EndFade) {
-            g.over.fade_done();
-            g.dirty.over = true;
-            return;
-        }
         if g.over.finished == 0 || g.over.after <= 0 {
-            return;
+            return false;
         }
         let i = if g.over.faded == 0 {
             FadeInputs { tick_length: t.dt, fade_at: g.env.fade_at }
@@ -132,9 +122,15 @@ pub fn game_over_fade(a: &mut Access<'_>, t: &Tick) {
         };
         let due = g.over.fade(&i);
         g.dirty.over = true;
-        if due {
-            g.pending = Some(Callout::EndFade);
-        }
+        due
+    })
+}
+
+/// Row 21: the end fade ran; the row records that it did.
+pub fn end_fade_done(a: &mut Access<'_>) {
+    with(a, |g| {
+        g.over.fade_done();
+        g.dirty.over = true;
     });
 }
 

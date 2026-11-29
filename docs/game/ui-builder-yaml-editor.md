@@ -336,6 +336,7 @@ its save. Rects are `[top, left, bottom, right]` in UI units.
 | `ui.hide` | `{id}` (retail) | `{hidden, widget: null, findings, sink, dirty}` |
 | `ui.duplicate` | `{id, rect?, grow?}` (retail) | `{copy, of, widget, findings, sink, dirty}` |
 | `ui.set_string` | `{id, string, shows?}` (retail) | `{string, widget, findings, sink, dirty}` |
+| `ui.set_skin` | `{skin}` (retail) | `{skin, widget, findings, sink, dirty}` |
 | `ui.revert` | `{id?}` (none: the whole screen) | `{line, edits}` |
 | `ui.undo`, `ui.redo` | `{}` | `{done, can_undo, can_redo, edits}` |
 | `ui.edits` | `{}` | `{sink, selected, ours: [{screen, file, yaml}], ours_dirty, retail: {tag: {id: rect}}, retail_blocks: {tag: {added, edited, header}}, stand_ins: {string: text}, retail_dirty, checkout, changed_on_disk}` |
@@ -368,6 +369,7 @@ repeated, and named by a string of ours.
 | Hide (`ui.hide {id}`, the Selected section's Hide) | the block's rect to top and bottom 9999 with its left and right kept, or a bitmap's `top_left` to `9999, 9999`: where the disc parks its own spare blocks (`preview::parked`) | a button (it keeps its place in the focus order wherever its rect is), a list, a table, the title (the tag's `no_header` flag hides it) |
 | Copy (`ui.duplicate {id, rect?, grow?}`, Duplicate) | one element appended to `text_blocks`, `buttons` or `bitmaps`, then the copied element's bytes written into it | a list, a table, the title; a full block while Edit > Allow growing full blocks is off |
 | Set string (`ui.set_string {id, string, shows?}`) | the string ID field: the screen's `header` for `title`, a text block's `text`, a button's `label`. A name the map lacks is added to it (`TagDoc::set_string`) | a bitmap, a list, a table; a name that is not lowercase letters, digits and `_` |
+| Set skin (`ui.set_skin {skin}`) | the list block's `skin_index` of every pane with a list | a screen of ours; an index past `retail_edits::MAX_SKIN`; a screen with no list |
 
 - **A copy goes to the end of its block.** The game's code finds a
   pane's widgets by block index (the lobby's panel update reads text

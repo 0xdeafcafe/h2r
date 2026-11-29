@@ -58,6 +58,48 @@ pass the three calls through, and `PlayersState.players` is the pool itself.
 decide which stores a seam copies ([sim-rewrite-tick.md](sim-rewrite-tick.md),
 "Row seams").
 
+### World rows and callouts
+
+A `World` row (`engine::sim_tick::Run::World(WorldRow)`) is an async body over
+`Access` that calls the guest only through a counted callout, until a later
+slice ports the callee. The driver (`run_table`) lends it the World through
+`Rows::world` (`sim_tick::WorldLend`; the bridge's `ProcessWorld` moves
+`WORLD` out for the row and puts it back, so the row's future holds no lock
+guard), builds its `Access` from the row's `reads` and `writes`, and awaits
+the body. A `World` row has no row seam.
+
+```text
+row body                     Callouts::call(callee, call)
+  a.write(store) ...           seam.before(callee)  scatter dirty slots of callee.reads + writes
+  c.call(&CALLEE, ..).await -> guest call           (Ledger::record_callout under the row)
+  a.read(store) again          seam.after(callee)   import callee.writes
+```
+
+To write one:
+
+1. Declare each guest function as a `Callee { entry, name, reads, writes }`.
+   Its sets lie inside the row's own `reads` and `writes`; `call` panics for
+   a callee the row did not list or whose stores the row does not declare.
+2. Write the body as `fn body<'a>(a: &'a mut Access<'_>, t: &'a Tick, c:
+   &'a Callouts<'a>) -> RowFuture<'a> { Box::pin(async move { ... }) }`. Read
+   and write stores through `a`; make a call with
+   `c.call(&CALLEE, c.guest_call(&CALLEE).ebx(..)).await?`, which returns the
+   callee's `Regs`.
+3. Hold no record borrow across a call: the callee may change any slot of
+   its `writes`, so resolve the handle again afterwards.
+4. Put `Run::World(WorldRow { body, callees: &[CALLEE] })` in the row's
+   `System`, and set the row's `callout_rows` lines in
+   `sim-bridge/seam-ledger.toml` in the same commit.
+
+`Ledger::callouts(row)` and `total_callouts()` count the calls per row
+(`sim.ledger` reads the same ledger). `seam-ledger.toml`'s `[callout_rows]`
+table is the ratchet: per store, `engine::sim_tick::callout_rows` counts the
+callees of `World` rows that read or write it, and
+`seam_ratchet_does_not_grow` fails when a count is above its line. The tests
+are in `engine/src/sim_tick.rs` (`a_world_row_runs_over_a_world`,
+`a_callout_scatters_before_the_call_and_imports_after`,
+`the_ledger_counts_a_callout_under_its_row`).
+
 ## Save and restore
 
 `World::save` writes `H2WS`, a length-prefixed build stamp (`BUILD_STAMP`),
@@ -132,7 +174,7 @@ a `Record` with a section `VERSION`, a process static, a `Store` and tests
 World's save and restore of the store). The system is pure Rust over the
 record and a typed `Inputs`; what it needs from another subsystem is read at
 the seam, and what it writes there is a named seam write or guest call.
-Retail's layout appears only in `engine::tick_phases` (and, for the game store's `World` rows 19, 20, 21 and 23, `engine::game_seam`), which imports the
+Retail's layout appears only in `engine::tick_phases` (and, for the game store's `World` rows 19, 20, 21 and 23, `engine::game_seam`; for the resource cache and the net levels, `engine::frame_services`), which imports the
 record before the phase, scatters the owned fields after it, and keeps the
 guest calls in retail's order. The guest's other writers remain, so the
 import runs at every phase; when a writer is ported its seam goes away. No
@@ -167,24 +209,34 @@ pool in the table and the arena returns with its snapshot. Tests:
 ### The players store
 
 `PlayersState` is retail's players array (`players_initialize` `0x0014b4b0`)
-as a `Pool<PlayerRecord>`, with two blocks the simulation owns beside it.
-A record is the datum's bytes after its salt, kept whole, so the retail
-layout (`guest_layout::player::Player`) is the state and the views read the
-offsets it names. Allocation is `datum_new` over the name seed `"pl"`
+as a `Pool<Player>`, with two blocks the simulation owns beside it.
+`Player` (`0x21c` bytes, the salt left to the pool) and `PlayerGlobals`
+(`0x130` bytes) are `guest_layout::record!` records on `bytes` storage
+(`crates/rewrites/sim-players/src/records.rs`, "Typed records"), so the
+retail layout is the state, the accessors name the offsets, and the phases
+that still address a field by its datum offset use `Player::u8_at` and its
+siblings. Allocation is `datum_new` over the name seed `"pl"`
 (`0x6c70`), so handles match retail's; the save keeps free slots in place.
 
 | Block | Global | Bytes | Holds |
 |---|---|---|---|
-| players' globals | `guest_layout::global::PLAYER_GLOBALS` (`0x4e8c20`) | `0x130` | the local-user map at `+0xc`: four player indices, `-1` for an unmapped user |
+| players' globals | `guest_layout::global::PLAYER_GLOBALS` (`0x4e8c20`) | `0x130` | `PlayerGlobals`: the local player count at `+8`, the local-user map at `+0xc` (four player indices, `-1` for an unmapped user) |
 | first-person state | `guest_layout::global::FIRST_PERSON` (`0x4e9bc8`) | `0x8330` | four users' `0x20cc`-byte blocks (`first_person` phase `0x00165dc1`): the unit shown at `+4`, a key at `+8`, two `0x1010`-byte weapon slots from `+0x10` |
 
 Each block keeps the address the guest's allocator gave it, which is state.
-`PlayersState::import` reads the three arrays at the tick's entry and exit
-(`sim_bridge::tick::run`), `scatter` writes them back, and `PlayersMem` shows
+`PlayersState::import` reads the three arrays at the tick's entry and after each row that writes them
+(`sim_bridge::world::import_stores`), `scatter` writes them back, and `PlayersMem` shows
 the state to the typed views as guest memory, as `PoolMem` does for objects.
-`sim-state` reads it: `players`, `local_users`, `first_person` and `anim`
-(an object's three animation channels, which live in its body in the objects
-pool, so the animation state is saved with the objects section). Tests:
+`sim-state` reads it through accessors on the `PlayersState`: `players`,
+`local_users`, `local_player_count` and `first_person` take `&PlayersState`
+and no `Mem`. `local_player` and `player_by_datum` return guest addresses for
+the HUD and stay views over `PlayersMem` until the seats slice (S1); `anim`
+reads an object's three animation channels, which live in its body in the
+objects pool, so the animation state is saved with the objects section.
+Row 2, `input_random`, is `sim_players::input_random::input_random`, a system
+over `Access` that reads `input` and writes `rng` (tested over a test
+`World`); the `Port` row `engine::tick_phases::input_random` stands for it
+until the driver takes `World` rows. Tests:
 `import_reads_the_array_and_its_allocation_state`,
 `scatter_writes_the_state_back_bit_for_bit`, `allocation_follows_datum_new`,
 `players_mem_reads_as_the_arena_does` (`sim-players`),

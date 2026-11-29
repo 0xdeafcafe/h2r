@@ -68,6 +68,7 @@ pub mod screen_grid;
 pub mod shadow_arm;
 pub mod shadow_constants;
 pub mod skull_gate;
+pub mod frame_services;
 pub mod game_seam;
 pub mod tick_phases;
 pub mod hs_actions;

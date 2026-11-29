@@ -439,7 +439,7 @@ flowchart TD
   A[GAME_TICK 0x00137fe0] --> B[x87 control word]
   B --> C[update record 0x4048 bytes]
   C --> D{RUN_FLAG set?}
-  D -- yes --> E[29 phases in retail order]
+  D -- yes --> E[27 phases in retail order]
   E --> F[clock step 0x001380b4]
   D -- no --> G
   F --> G[record close 0x000684e0]
@@ -448,7 +448,7 @@ flowchart TD
 
 `GAME_TICK` (`0x00137fe0`) runs from Rust (`engine::sim_tick::run_rows`, installed
 by `sim_bridge::tick::TickDriver`) and keeps the original's order: the x87
-control word, the `0x4048`-byte update record, the 29 phases, the clock step,
+control word, the `0x4048`-byte update record, the 27 phases, the clock step,
 the record's close and the tick count. The clock step adds
 `sim_tick::tick_length(TICK_RATE_HZ)` and writes the same length to the
 game-time record, so the rate is one parameter of the driver.

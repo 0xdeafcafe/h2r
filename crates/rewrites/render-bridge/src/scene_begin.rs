@@ -68,7 +68,7 @@ pub fn counters() -> Vec<(String, u64)> {
 
 /// Places the range push's implementation (`native_targets`' build).
 pub fn place(b: &mut hooks::Builder<'_>) {
-    b.raw().implement(&guest_layout::points::DEPTH_RANGE_PUSH, "native_depth_range_push", push_call).context_only();
+    b.raw().implement(&guest_layout::points::DEPTH_RANGE_PUSH, "native_depth_range_push", push_call).context_only().replaces_guest();
 }
 
 #[cfg(test)]

@@ -23,7 +23,7 @@ fn run_entry(g: FakeGuest, entry: u32, dt: f32) -> (Vec<u32>, FakeGuest, Shared)
             let mut world = World::new(1);
             world.attach(Box::new(GameStore(Arc::clone(&game)))).unwrap();
             let r = row(entry).expect("a row of the game store");
-            run_row(&cx, 0x40, 0x70_0000, &mut world, &game, r, &Tick { tick: 1, rate_hz: 4, dt }).await?;
+            run_row(&cx, &mut world, &game, r, &Tick { tick: 1, rate_hz: 4, dt }).await?;
             Ok(Ret::new(0, 0))
         })
     };
@@ -92,6 +92,21 @@ fn a_client_is_not_asked_for_the_game_over_check() {
     assert!(calls.is_empty());
     assert!(sim_game::lock(&game).env.check.is_none());
     assert_eq!(guest.u8(0x0063_4000 + check::OVER).unwrap(), 0);
+}
+
+#[test]
+fn the_fade_row_calls_the_end_fade_once_when_due_and_records_it() {
+    let mut g = base();
+    g.map(0x0063_4000, 0x2000).map(0x0045_d000, 0x1000).map(0x004e_3000, 0x4000);
+    g.map(0x004f_5000, 0x1000).map(0x0054_7000, 0x1000);
+    let e = 0x0063_4000;
+    g.put_u32(check::ENGINE, e).put_u32(e + 8, 1).put_u8(e + 0xc, 4);
+    g.put_u8(e + fade::OVER, 1).put_u32(e + fade::LEFT, 9).put_f32(fade::FADE_AT, 2.0);
+    // 0.25 s a tick: 8 ticks left is 2 s, the threshold.
+    let (calls, guest, game) = run_entry(g, fade::ENTRY, 0.25);
+    assert_eq!(calls, [rows::END_FADE.entry]);
+    assert_eq!((guest.u8(e + fade::FADED).unwrap(), guest.u32(e + fade::LEFT).unwrap()), (1, 8));
+    assert!(!sim_game::lock(&game).dirty.any(), "scattered and clean");
 }
 
 #[test]

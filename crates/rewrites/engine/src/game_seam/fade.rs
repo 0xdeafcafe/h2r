@@ -4,11 +4,8 @@
 //! end. The record is `sim_game::over::State`, imported and scattered with
 //! row 20's ([`super::check`]). `E` is `[0x4e6948]`: `E+0x1128` the game is
 //! over, `E+0x1129` the fade ran, `E+0x112c` the ticks left. The fade's
-//! writes into the sound class rows ([`end_fade`]) are the row's callout
-//! (`sim_game::rows::Callout::EndFade`), a named seam into the sound
-//! subsystem's memory.
-
-use guest_layout::memory::{GuestMemory, MemFault};
+//! writes into the sound class rows are the guest's `0x188cd0`, the row's
+//! callee ([`super::rows::END_FADE`]).
 
 /// The row's guest entry.
 pub const ENTRY: u32 = 0x0013_8eb0;
@@ -24,8 +21,3 @@ pub const LEFT: u32 = 0x112c;
 pub const TIME: u32 = guest_layout::points::GAME_TIME.base;
 /// Seconds left at which the end fade runs.
 pub const FADE_AT: u32 = 0x0045_dc0c;
-
-/// The end fade (`0x188cd0`): the sound classes' targets.
-pub fn end_fade(m: &mut dyn GuestMemory) -> Result<(), MemFault> {
-    crate::tick_phases::sound_classes::end_fade(m)
-}

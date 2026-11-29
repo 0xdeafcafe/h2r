@@ -1,284 +1,327 @@
-# UI primitives: engine widgets a package can use
+# UI primitives: widgets a package composes from engine draw ops
 
-Status: Design. The floating menu (`floating:`), the host-drawn widget seam (Skulls only) and the overlay stage's fills, quads and text runs are built; the `timeline`, `radial`, `tabs` and `table` blocks, the shared primitive seam and the ports are not.
-Code: `crates/extensions/game/src/ui_kit/data.rs` (`ScreenDoc`, its blocks and checks), `ui_kit/floating.rs`, `ui_kit/card_screen.rs`, `ui_kit/inject/`, `ui_kit/preview.rs`, `crates/rewrites/render-bridge/src/native_hud.rs` (`Host::ui_custom_widget`, `Host::replace_widget`, `Host::ui_pass`), `native_hud/ui_overlay.rs`, `crates/extensions/game/src/hud_overlay.rs` (`place_menu`), `crates/rewrites/frame-scene/src/overlay.rs`, `crates/rewrites/native-render/src/overlay.rs`. Tests: `ui_kit::data` tests, `render-bridge/tests/native_hud.rs`.
+Status: Design. The overlay stage's fills, quads, text runs and clips, the floating menu (`floating:`, laid out in Rust) and the host widget seam (`Host::replace_widget`, Skulls only) are built; the base op interpreter, the data-point registry, the `primitives` package item, the example primitives and the ports are not.
+Code: `crates/rewrites/frame-scene/src/overlay.rs` (`OverlayKind`, `OverlayMaterial`, `ClipRect`), `crates/rewrites/native-render/src/overlay.rs` and `ui_gpu.rs` (the plan and its draw), `crates/rewrites/render-bridge/src/native_hud.rs` (`Host::ui_custom_widget`, `Host::replace_widget`, `Host::ui_text`, `Host::ui_pass`), `native_hud/ui_overlay.rs`, `crates/extensions/game/src/hud_overlay.rs` (`place_menu`), `crates/extensions/game/src/ui_kit/` (`data.rs`, `floating.rs`, `card.rs`, `inject/`, `preview.rs`), `crates/rewrites/hud-kit-core/src/` (`model.rs`, `data.rs`, `records.rs`, `world.rs`), `crates/formats/content/src/package/`. Tests: `ui_kit::data` tests, `render-bridge/tests/native_hud.rs`, `hud-kit-core` tests.
 Switch: none.
 
-A UI primitive is a widget the engine draws that retail tags cannot express:
-a world-anchored menu, a timeline, a radial. A package declares one as a
-block of a screen's YAML, the same way `cards:` and `floating:` are
-declared; the engine turns the block into tag widgets and draws them in the
-overlay stage, in the guest's sorted order. The rule from
-[adding-ui.md](adding-ui.md), "Decisions": the package owns the layout, a
-feature hooks behaviour, and a press reaches Rust only through a setter, a
-dialog callback or an action id.
+A UI primitive is a widget retail tags cannot express: a playback bar, a
+radial, a strip of tabs, a table, a menu that follows a world point. A UI
+package defines it in YAML from a small, fixed set of engine **base ops**
+and **data points**, and places it on a menu screen or on the HUD. The
+engine has one interpreter for every primitive; no primitive is written in
+Rust per feature. The rule from [adding-ui.md](adding-ui.md), "Decisions",
+holds: the package owns the layout, a feature hooks behaviour, and a press
+reaches Rust only through a setter, a dialog callback or an action id.
 
 ```mermaid
 flowchart LR
-  Y[package screen YAML<br/>timeline: radial: tabs: table: floating:] -->|ScreenDoc check| I[ui_kit::inject<br/>wgit widgets]
-  I --> G[game list class<br/>focus, press, sort]
-  G -->|sorted call| H{Host::ui_custom_widget}
-  H -->|retail widget| R[ui_overlay run<br/>place_menu]
-  H -->|primitive widget| P[primitive shapes<br/>Fill, Quad, TextRun]
-  P --> O[FrameScene::overlay<br/>native-render overlay plan]
-  R --> O
-  F[feature feed<br/>bind: name] --> P
-  P -->|act: / set:| A[feature action or setter]
+  P[package primitives/*.yaml<br/>parts, points, states] -->|doc check| D[ui_kit::primitive doc]
+  S[screen YAML primitives: use, bind] --> D
+  H[HUD YAML kind: primitive] --> D
+  F[feature registers points<br/>value, list, point, setter, action] --> V[values this tick]
+  D --> L[layout: doc + values to shapes<br/>one pure function]
+  V --> L
+  L --> C[ui.render, hud.render<br/>CPU preview]
+  L --> O[overlay items<br/>Fill, Quad, TextRun, clip]
+  O --> N[native-render overlay plan]
+  L -->|press| A[setter or action id]
 ```
 
-## The two kinds of primitive
+## Base ops
 
-| Kind | Drawn by | Used when | Precedent |
+The engine's whole draw vocabulary for primitives. Each op lowers to items
+the overlay plan already batches (`native_render::overlay`), so no op adds a
+pipeline, a WGSL file or a pass ([native-menus-overlay.md](../graphics/native-menus-overlay.md)).
+
+| Op | Draws | Fields | Overlay item |
 |---|---|---|---|
-| Composed | retail widgets (text, bitmap, list) the kit places and moves | every part is a retail widget at a place the kit computes | `floating:` (`floating::Menu::layout`, `list_class::move_list`), `cards:` (`card_screen::screen`) |
-| Host-drawn | one placeholder widget in the tag, claimed at its sorted call and drawn as overlay items | a part has no retail widget: a bar with marks, a ring, a shaded range | the Skulls model picture (`skulls_model::gpu::replace_widget`, [skulls.md](skulls.md), "The model picture") |
+| `fill` | a flat rect | `rect`, `colour`, `alpha` | `Fill`, `Combiner::Flat` |
+| `quad` | four free corners, flat or textured: a rotated rect, a ring segment | `corners` (or `polar: [r0, r1, a0, a1]` about the parent's centre), `colour`, `bitmap?` | `Fill` or `Quad` |
+| `bitmap` | a bitmap tag's image in a rect | `bitmap: {tag, image}`, `rect`, `crop: [x0, x1]` (fractions, a meter), `turn` (degrees about its centre, a pointer), `shader?` (a tag shader, as retail HUD meters) | `Quad`, `OverlayTexture::Bitmap`, `Combiner::Texture` or `Program::Shader` |
+| `text` | one line in a menu or HUD font | `text` (literal, string id or a `$point`), `format` (`int`, `percent`, `mm:ss`), `component` (`design.yaml`) or `font`, `colour`, `justify`, `fit` (`shrink` or `clip`) | `TextRun` from `Host::ui_text`'s glyph pages |
+| `nine-slice` | a bitmap stretched round fixed corners: a panel, a pill | `bitmap`, `rect`, `edges: [l, t, r, b]` (texels) | nine `Quad`s, one material |
+| `line` | a segment with a width | `from`, `to`, `width`, `colour` | `Fill` with four corners |
+| `clip` | its `parts` inside a rect only | `rect`, `parts` | `ClipRect::intersect` on the children |
+| `repeat` | its `parts` once per item | `over` (a list point) or `count`, `step: [dx, dy]` or `around: {radius, from}`; `$index`, `$count`, `$item.<field>` in scope | none: structure |
+| `anchor` | its `parts` placed at a point | `to`: a screen anchor (`top-left` ... `centre`, `FLOATING_ANCHORS`), `world: <point>` (projected by `floating::project`, hidden behind the camera) or `part: <id>` | none: structure |
 
-A host-drawn primitive keeps the guest's order: `ui_overlay` ends the run
-before a widget the host claims (`Gap::class("draw_custom")`), the host
-places the primitive's part with `hud_overlay::place_menu`, and the next run
-starts after it. Its items are `OverlayKind::Fill`, `Quad` and `TextRun`,
-which the overlay plan already batches (`native_render::overlay`), so no
-primitive adds a pipeline or a WGSL file
-([native-menus-overlay.md](../graphics/native-menus-overlay.md)).
+Every op takes `id` (for states, checks and the canvas) and `when`
+(a state name or a `$point`; false hides it).
 
-## The primitive set
+### Lengths and values
 
-| Primitive | Block | Kind | Forge | Theater | Floating menu |
-|---|---|---|---|---|---|
-| Floating menu | `floating:` | composed (built) | object actions | player and camera picks over the view | is it |
-| Timeline | `timeline:` | host-drawn | none | the playback bar and its rail | none |
-| Radial | `radial:` | host-drawn ring, composed labels | the F16 tool radial on LB ([forge-features.md](forge-features.md)) | camera modes | a radial variant of the object actions |
-| Tabs | `tabs:` | composed | the Forge menu's strip (`forge_screens::menu::strip`) | the film library's tabs | none |
-| Table | `table:` | composed | Map limits | the film panel and the scoreboard (`theater.playback`) | none |
-
-What stays where it is:
-
-| Need | Already covered by |
+| Form | Meaning |
 |---|---|
-| A mark or label on the level (gizmo, link end, selection) | HUD kit world marks (`hud_kit_core::world`, `hud_kit_world`), [hud-kit.md](hud-kit.md) |
-| An arrow and distance over an object | HUD kit navpoints (`forge.nav.target`) |
-| A budget meter in a menu | the retail meter widget, read by the overlay |
-| A status line with live values | a text widget with a substitution unit ([adding-ui.md](adding-ui.md), "What goes where") |
+| `12` | canvas pixels on a menu, HUD pixels on the HUD |
+| `50%` | of the parent rect's width or height |
+| `$position` | a bound value point |
+| `$position * 100% - 2` | `+ - * /` over the three above; nothing else |
 
-### Floating menu
+A name the primitive does not declare is a doc check finding at its YAML
+path (`parts.played.rect`).
 
-Built ([ui-screens.md](ui-screens.md), "The floating menu"). The anchor's
-source is Forge's alone (`Editor::menu_point`, `object_menu::follow`). The
-primitive gains `follow:`, a named point feed, so any feature can anchor a
-menu to its own thing.
+## Data points
+
+What a primitive reads and how a press leaves it. A primitive declares
+each point's kind under `points:`; the screen or HUD that places it binds
+each to a name a feature registers. A press reaches Rust only as a setter
+or an action ([adding-ui.md](adding-ui.md), "Decisions", row 3).
+
+| Kind | Carries | Direction | Feature side | Used by |
+|---|---|---|---|---|
+| `value` | a number, fraction, bool or string, per tick | read | `points::value(name, fn)` | `$name` in lengths, `text`, `when` |
+| `list` | rows of named fields, per tick (the `card::bound` shape) | read | `points::list(name, fn)` | `repeat: {over}` |
+| `point` | a screen point or a world point | read | `points::point(name, fn)` (`object_menu::follow` is the first) | `anchor: {world}` |
+| `focus` | the focused item of a list | read; the list class moves it | none: the hosting list's row focus | `$item.focused`, states |
+| `setter` | a value written back | write | `points::setter(name, fn)` | `input:` (`set:`, `by:`, `to:`) |
+| `action` | an action id | write | the existing `act:` table | `input:` (`act:`), `open:` a screen or dialog |
+
+A HUD primitive takes `value`, `list` and `point` only: the HUD has no
+focus or press. A bound name no feature registers is a `ui.check` finding
+(`ui.primitive.unbound`), never a silent no-op.
+
+## States
+
+A primitive has the screen states `rest`, `focus` and `disabled`, and per
+item of a `repeat` the item states `item.rest` and `item.focus`. A state is
+a set of field overrides by part id; `samples:` gives each state the values
+`ui.render` and `hud.render` draw it with.
 
 ```yaml
-floating:
-  anchor: world
-  follow: forge.selected      # a point feed the feature registers
-  offset: [12, 0]
-  actions:
-    action.0: { text: "Edit", open: forge.coordinates }
-    action.1: { text: "Delete", act: delete }
-```
-
-| Part | Draw | Data point |
-|---|---|---|
-| The list | the game's skin-0 list, moved each UI update (`list_class::offset_list`) | `follow:` feed: a world point, projected by `floating::project` |
-| A press | the list class | `act:` (an action id) or `open:` (a screen) |
-
-### Timeline
-
-A bar across a rect with a played part, a playhead, marks and a shaded
-range. One host-drawn widget.
-
-```yaml
-timeline:
-  at: [-252, -184]
-  size: [504, 12]
-  bind: theater.track          # read-only feed
-  marks: [kill, bookmark]      # mark kinds this screen shows
-  seek: theater.seek           # a setter: fraction 0 to 1
-  step: 5                      # seconds per Left/Right
 states:
-  playing: { focus: 0, timeline: { at: 0.4, range: [0.3, 0.45] } }
+  focus:      { track: { colour: item_blue } }
+  item.focus: { label: { component: text.emphasis } }
+samples:
+  rest:  { position: 0.4, range: { in: 0.3, out: 0.45 }, marks: [{ at: 0.2, kind: kill }] }
 ```
 
-| Part | Overlay item | From the feed |
-|---|---|---|
-| Track | `Fill` in the component's colour (`design.yaml`, `timeline`) | length |
-| Played part | `Fill`, focus colour | position |
-| Clip range | `Fill` at `alpha.frame_dim` | in and out marks, or in to playhead |
-| Jump progress | `Fill` from departure to target | jump target |
-| Marks | `Quad` of a retail tick bitmap (**S**: a disc bitmap is chosen from the census), one per mark | marks by kind and time |
-| Playhead | `Quad` | position |
-| Time | `TextRun` in the menu font (`Host::ui_text`) | position, length |
+## Where a primitive draws
 
-A press: Left and Right call the setter by `step:`, A is the screen's own row
-action, a click calls it with the hit fraction (the window's hit rect,
-`app::theater_overlay::Timeline`, comes from the primitive's rect).
+| Placed on | In the tag | Claimed at | Overlay slot | Focus and press |
+|---|---|---|---|---|
+| A menu screen | one placeholder bitmap widget noted by its block (Decision 4), plus a list of `rows:` invisible rows when it has items to focus (Decision 5) | `Host::ui_custom_widget` and `replace_widget` at its sorted call; `ui_overlay` ends the run before it (`Gap::class("draw_custom")`) and `place_menu` places the part | `Ui` | the retail list class: rows, routes (Decision 3), A and B |
+| The HUD | one placeholder `nhdt` bitmap widget among the HUD kit's records (`hud_kit_core::records`) | the HUD walk's quad for that widget (`hud_overlay::tag_quad`) | `Hud` | none |
 
-### Radial
+On the HUD the placeholder keeps what the kit's records give
+([hud-kit.md](hud-kit.md), "Where the kit draws"): it hides with the HUD,
+follows the HUD fit and split screen, and `hide_when_d` gates it.
 
-A ring of up to eight sectors around a point, one label each, the focused
-sector lit. The ring is host-drawn; the labels are retail text widgets the
-kit places on the ring.
+### The HUD kit's elements as primitives
 
-```yaml
-radial:
-  anchor: centre               # FLOATING_ANCHORS, or world + follow:
-  radius: 90
-  sectors:
-    sector.0: { text: "Extrude", act: extrude }
-    sector.1: { text: "Loop cut", open: forge.loop-cut }
-```
+| HUD kit `kind` | As a primitive |
+|---|---|
+| `text` | `hud.text`: one `text` op in the HUD font |
+| `meter` | `hud.meter`: `bitmap` with `crop: [0, $fill]` and the art's `shader` |
+| `icon` | `hud.icon`: `bitmap` |
+| `pointer` | `hud.pointer`: `bitmap` with `turn: $angle` |
+| `gauge` | `hud.gauge`: `text` of the step's glyph (`font::ring`) |
+| `message`, `prompt`, `training`, `banner`, `navpoint` | stay channels: the game draws them |
+| `world-mark` | stays a world mark on the world-line pass (Open question 1) |
 
-| Part | Draw | Data point |
-|---|---|---|
-| Ring and sectors | `Fill` wedges (triangle fans as `Fill` corners) | sector count, focus |
-| Labels | retail text widgets at the sector centres | `text:` |
-| Focus | the list class's row focus, one row per sector | the stick (Open question 3) |
-| A press | the list class | `act:` or `open:` |
-
-### Tabs
-
-A strip of tab names above a list, LB and RB glyphs at its ends, the current
-tab bright. Composed: the kit emits the bright and muted text pair per tab
-that `forge.menu` and `theater.films` lay out by hand.
-
-```yaml
-tabs:
-  at: [-228, 180]
-  bind: forge.menu.tab          # the current tab, read
-  set: forge.menu.tab           # a setter: LB, RB, Left, Right
-  items:
-    tab.0: { text: "Options" }
-    tab.1: { text: "Map variants" }
-```
-
-| Part | Draw | Data point |
-|---|---|---|
-| Names | `text.emphasis` and `text.label` widgets, widths from `text_fit` | `items:` |
-| Bumpers | legend glyph widgets at the ends | none |
-| Current | the muted or bright one emptied | `bind:` feed |
-| A press | LB, RB, Left, Right on the class | `set:` setter |
-
-### Table
-
-Columns and rows of text bound to a feed. Composed: the kit expands it into
-the text widgets `theater.playback` places one by one
-(`theater.panel.*`, `scoreboard.*`).
-
-```yaml
-table:
-  at: [19, 170]
-  rows: 8
-  pitch: 20
-  bind: theater.scoreboard      # rows of cells, read
-  columns:
-    name:  { width: 145, component: text.emphasis }
-    score: { width: 42, component: text.value, justify: right }
-```
-
-| Part | Draw | Data point |
-|---|---|---|
-| Header | one text widget per column | `columns:` names |
-| Cells | `rows` by columns text widgets | `bind:` feed: row cells by column id |
-| Overflow | the last row shows "+N" | feed row count |
+`hud.*` live in `content/ui/primitives/hud.yaml`. The HUD YAML keeps its
+`kind:` names as shorthand for `kind: primitive, use: hud.<kind>`.
 
 ## How to add a UI primitive
 
-1. **Pick the kind.** Composed if every part is a retail widget; host-drawn
-   otherwise. Search `ui_kit/` and `hud_kit_core` first: a world mark or a
-   navpoint is a HUD kit element, not a primitive.
-2. **Declare the block.** Add the field to `ScreenDoc` in
-   `ui_kit/data.rs` with its doc struct, and its checks beside `floating`'s
-   (each finding names the YAML path, `timeline.seek`). A screen has one
-   primitive block at most, as `cards` and `floating` are exclusive today.
-3. **Lay it out once.** One pure function from the block and the feed's
-   value to shapes (`ui_kit::primitive::<name>::shapes`): fills, quads and
-   text with canvas rects. `ui_kit::preview` draws the shapes on the CPU and
-   the host turns the same shapes into a `frame_scene::Overlay` part, so the
-   preview and the game cannot drift (the rule `hud_kit_core::world::edges`
-   follows for world marks).
-4. **Emit the widgets.** `ui_kit::inject` writes the composed widgets, or the
-   placeholder widget for a host-drawn one, into the screen's `wgit`.
-5. **Claim it (host-drawn only).** Register the placeholder in the primitive
-   registry `Host::ui_custom_widget` reads; `Host::replace_widget` builds the
-   part from the shapes and places it with `hud_overlay::place_menu`.
-6. **Name its data points.** A read-only feed under `bind:` (a feature
-   publishes it, as `card::bound` serves cards), and presses only as `act:`,
-   `open:` or `set:`.
-7. **Report it.** `ui.stack` gets `kit.<name>` (as `kit.floating`: rect,
-   focus, values shown); `ui.components` lists it.
-8. **Test it.** A table test of the pure shapes per state, a data check
-   test per finding, and a `render-bridge` test that the claimed widget ends
-   its run and its part lands in order.
+1. **Check it is one.** Search `content/*/primitives/` for one that fits,
+   and [hud-kit.md](hud-kit.md): a mark on the level is a world mark.
+2. **Create it.** `ui.primitive.new {package, id, from?}` writes
+   `content/<pkg>/primitives/<id>.yaml` and its `[[item]] kind = "primitives"`
+   in `package.toml`. A later package in load order may use it.
+3. **Declare its points** under `points:`, each with its kind.
+4. **Draw its parts** from the base ops; give `id` to any part a state or
+   the canvas needs.
+5. **Add its states and `samples:`**, one sample per state.
+6. **Map its presses** under `input:`: buttons to `set:` or `act:`.
+7. **Check and render.** `ui.check` or `check.run`, then `ui.render
+   {primitive, state}` (or `hud.render`) at 4:3 and 16:9.
+8. **Place it.** In a screen's `primitives:` block, or as a HUD element of
+   `kind: primitive`, binding each point to a feature's name.
+9. **Register the names** in the feature: `points::value`, `list`, `point`,
+   `setter`; actions in the `act:` table.
+10. **Preview it** on a running game: `pair.preview {what: "ui", screen}`.
 
-## How a package uses one
+```yaml
+# content/ui/primitives/timeline.yaml
+primitive: timeline
+size: [504, 12]
+points:
+  position: { kind: value }         # fraction 0 to 1
+  range:    { kind: value, fields: [in, out], optional: true }
+  marks:    { kind: list, fields: [at, kind] }
+  time:     { kind: value }         # seconds
+  seek:     { kind: setter }        # fraction 0 to 1
+parts:
+  - fill:   { id: track, rect: [0, 4, 100%, 4], colour: pale_blue }
+  - fill:   { id: played, rect: [0, 4, $position * 100%, 4], colour: white }
+  - fill:   { id: clip, when: $range, rect: [$range.in * 100%, 0, ($range.out - $range.in) * 100%, 12], colour: white, alpha: frame_dim }
+  - repeat:
+      over: marks
+      parts:
+        - bitmap: { id: mark, bitmap: { tag: 'ui\shell\bitmaps\tick', image: 0 }, rect: [$item.at * 100% - 2, 0, 4, 12] }
+  - bitmap: { id: playhead, bitmap: { tag: 'ui\shell\bitmaps\playhead', image: 0 }, rect: [$position * 100% - 4, -2, 8, 16] }
+  - text:   { id: clock, text: $time, format: "mm:ss", component: text.value, rect: [100% + 8, -2, 48, 16] }
+input:
+  left:  { set: seek, by: -0.02 }
+  right: { set: seek, by: 0.02 }
+  click: { set: seek, to: $hit.x }  # the hit fraction across the rect
+states:
+  focus: { track: { colour: item_blue } }
+samples:
+  rest:  { position: 0.4, time: 83, marks: [{ at: 0.2, kind: kill }] }
+  focus: { position: 0.4, time: 83, range: { in: 0.3, out: 0.45 } }
+```
 
-1. Add the block to a screen YAML in the package (`content/<pkg>/screens/`),
-   with a sample per state under `states:` (as `point:` samples a floating
-   menu).
-2. `ui.pick {screen, state}` and `ui.render` show it with the sample;
-   `ui.check` and `check.run` run its checks at 4:3 and 16:9.
-3. A feature that serves the feed registers it by the `bind:` name; one
-   that takes the press registers the `act:` or `set:` name. A name no
-   feature registers is a `ui.check` finding, not a silent no-op.
-4. `pair.preview` shows it on a running game.
+The tick and playhead bitmaps are **S**: chosen from the disc census.
 
-### What Studio exposes
+```yaml
+# content/ui/screens/theater.playback.yaml (placing it)
+primitives:
+  bar:
+    use: timeline
+    at: [-252, -184]
+    bind: { position: theater.position, range: theater.clip, marks: theater.marks, time: theater.time, seek: theater.seek }
+```
 
-| Surface | Primitive support |
-|---|---|
-| YAML keys | `floating:` (`follow:` added), `timeline:`, `radial:`, `tabs:`, `table:`; per-state samples under `states.<state>.<block>` |
-| `ui.components` | a `primitives` key: each block's fields, its component names in `design.yaml` and its specimen screen (`design.timeline` ...) |
-| `ui.pick`, `ui.render`, `ui.sheet` | draw the block from its state sample through `ui_kit::preview` |
-| `ui.widgets` | lists the composed widgets and the host widget with its shapes |
-| `ui.select`, `ui.move`, `ui.set_rect` | move and size the block's rect (`at`, `size`) on the canvas |
-| `ui.stack`, `ui.screen` (game) | `kit.<block>`: rect, focus, values drawn |
-| `ui.check`, `check.run` | the block's data checks, `ui.layout.*` on its shapes, and `ui.primitive.unbound` for a `bind:`, `act:` or `set:` no feature registers |
-| `ui.consistency` | the block's components against `design.yaml` |
+## The example primitives
+
+Each is package YAML on the base ops, with its checks clean and a sample per
+state. The table names its file and what it binds; the timeline is above.
+
+| Primitive | File | Points | Parts | Used by |
+|---|---|---|---|---|
+| `timeline` | `content/ui/primitives/timeline.yaml` | `position`, `range`, `marks`, `time`, `seek` | fills, a repeat of tick bitmaps, playhead, clock text | Theater's bar |
+| `radial` | `content/ui/primitives/radial.yaml` | `sectors` (list: `text`, `act`), focus | `repeat around` of `quad polar` wedges and `text` labels | the Forge tool radial on LB ([forge-features.md](forge-features.md)), Theater camera modes |
+| `tabs` | `content/ui/primitives/tabs.yaml` | `tabs` (list: `text`), `current` (value), `pick` (setter) | `repeat step` of `text`, bright on `$item.focused`; LB and RB legend bitmaps | `forge.menu`'s strip, `theater.films` |
+| `table` | `content/ui/primitives/table.yaml` | `rows` (list), `columns` declared in the use | header `text` per column, `repeat over rows` of `text` per column in a `clip`, a "+N" row | Map limits, `theater.playback`'s panel and scoreboard |
+| `floating` | `content/ui/primitives/floating.yaml` | `at` (point), `actions` (list: `text`, `act` or `open`), focus | `anchor world` of a `nine-slice` panel and a `repeat` of `text` rows | Forge object actions, Theater player picks |
+
+```yaml
+# content/ui/primitives/radial.yaml
+primitive: radial
+size: [180, 180]
+points:
+  sectors: { kind: list, fields: [text, act] }
+parts:
+  - repeat:
+      over: sectors
+      around: { radius: 0, from: -90 }
+      parts:
+        - quad: { id: wedge, polar: [40, 90, $index * 360 / $count, ($index + 1) * 360 / $count], colour: pale_blue, alpha: frame_dim }
+  - repeat:
+      over: sectors
+      around: { radius: 65, from: -90 }
+      parts:
+        - text: { id: label, text: $item.text, component: text.label, justify: centre }
+input:
+  a: { act: $item.act }
+states:
+  item.focus: { wedge: { colour: item_blue, alpha: 255 }, label: { component: text.emphasis } }
+samples:
+  rest: { sectors: [{ text: Extrude }, { text: Loop cut }, { text: Bevel }] }
+```
+
+```yaml
+# content/ui/primitives/floating.yaml
+primitive: floating
+points:
+  at:      { kind: point }
+  actions: { kind: list, fields: [text, act, open] }
+parts:
+  - anchor:
+      world: at
+      parts:
+        - nine-slice: { id: panel, bitmap: { tag: 'ui\shell\bitmaps\panel', image: 0 }, rect: [12, 0, 160, $count * 22 + 8], edges: [6, 6, 6, 6] }
+        - repeat:
+            over: actions
+            step: [0, 22]
+            parts:
+              - text: { id: row, text: $item.text, component: text.label, rect: [20, 4, 144, 20] }
+input:
+  a: { act: $item.act, open: $item.open }
+states:
+  item.focus: { row: { component: text.emphasis } }
+samples:
+  rest: { at: [0, 0, 0], actions: [{ text: Edit, open: forge.coordinates }, { text: Delete, act: delete }] }
+```
+
+The panel bitmap is **S**. `$count` outside a `repeat` is the list's length.
+
+## Studio and the agent API
+
+| Need | Method | State |
+|---|---|---|
+| List primitives by package | `ui.primitive.list` | new |
+| Create one | `ui.primitive.new {package, id, from?}` (`from` copies an existing one) | new |
+| Read and edit fields | `ui.primitive.get {id}`, `ui.primitive.set {id, path, value}` (`parts.played.colour`) | new |
+| Move and size a part on the canvas | `ui.select`, `ui.move`, `ui.set_rect` with `primitive: id` and a part id | extended |
+| Catalogue | `ui.components` gains `primitives`: points, parts, states, the files using each | extended |
+| Check | `ui.check`, `check.run`: the doc checks, `ui.primitive.unbound`, `ui.layout.*` on the shapes at 4:3 and 16:9 | extended |
+| Render | `ui.render {primitive, state}` (alone, on a blank canvas) and `ui.render {screen, state}` (in place); `hud.render` for a HUD use | extended |
+| See it live | `ui.stack` gains `kit.primitive.<id>`: rect, state, values drawn, shapes | extended |
+| Preview on a game | `pair.preview {what: "ui", screen}` and `{what: "hud"}`, with `samples:` or the feature's live values | extended |
+
+The Studio UI Screens tool shows primitives in its Selected section: parts
+as a tree, points with their bound names, and a state picker that draws
+each sample. Methods are documented in [agent-api.md](../editor/agent-api.md).
 
 ## Build slices
 
-Each slice is one Sonnet lane, code and its tests. The ports come last.
+Each slice is one lane, code and its tests. Base first, ports last.
 
 | # | Slice | Touches | Done when |
 |---|---|---|---|
-| P1 | Primitive seam: shapes type, `ui_kit::primitive` module, a registry behind `Host::ui_custom_widget` and `replace_widget` that builds a part and calls `place_menu`; Skulls moves onto the registry | `ui_kit/`, `native_hud_glue.rs`, `hud_overlay.rs`, `skulls_model/gpu.rs` | a test primitive's `Fill` lands between two runs in order |
-| P2 | Data points: `bind:` feed registry and `set:` setter registry beside `act:`; `ui.primitive.unbound` check | `ui_kit/data.rs`, `ui_kit/card.rs` (`bound` joins it), `api/ui_check` | an unregistered name is a finding |
-| P3 | `tabs:` composed, its checks, preview and inject | `ui_kit/data.rs`, `inject/`, `preview.rs`, `design.yaml` | a sample tabs screen renders and checks clean |
-| P4 | `table:` composed, its checks, preview and inject | as P3 | a sample table renders and overflows to "+N" |
-| P5 | `timeline:` host-drawn on P1, its checks and preview | `ui_kit/primitive/timeline.rs`, `design.yaml` | shapes per state match the preview; the overlay test places it |
-| P6 | `radial:` host-drawn ring and composed labels on P1 | `ui_kit/primitive/radial.rs` | sector focus and press tables pass |
-| P7 | `floating:` `follow:` point feeds; `object_menu::follow` becomes the first feed | `ui_kit/floating.rs`, `forge_screens/object_menu.rs` | the doc check names an unknown feed |
-| P8 | Studio and agent API: `ui.components` primitives, state samples in `ui.pick`, `kit.<block>` in `ui.stack`; docs in [agent-api.md](../editor/agent-api.md) | `apps/studio/src/api/`, `extensions/agent` | method tests per block |
-| P9 | Forge port: `forge.menu` on `tabs:`, `forge.map-limits` on `table:`, the tool radial declared on `radial:` | `content/ui/screens/forge.*.yaml`, `forge_screens/menu.rs`, `map_limits.rs` | the hand-placed `forge.menu.tab.*` widgets are gone |
-| P10 | Theater port: `theater.playback` panel and scoreboard on `table:`, the library on `tabs:`, the bar on `timeline:`; the rail's `hud::rail_fraction` and the host page's `playback_page::bar` go | `content/ui/screens/theater.*.yaml`, `theater_ui/`, `app/src/theater_overlay*` | the hand-placed `theater.panel.*` and `scoreboard.*` widgets are gone |
-| P11 | Floating menu port: Forge's object actions on `follow: forge.selected`; `object_menu::place` and `follow` folded into `ui_kit::floating` | `forge_screens/object_menu.rs`, `forge_glue/editing.rs` | `ui.stack` `kit.floating` unchanged in the Forge tests |
+| B1 | Base ops: `ui_kit::primitive` doc types and the one layout function (doc and values to shapes); shapes to `Fill`, `Quad`, `TextRun` and clips; `ui_kit::preview` draws the same shapes | `ui_kit/primitive/`, `ui_kit/preview.rs` | a table test per op against its overlay items; preview and host shapes equal |
+| B2 | Data points: the `points::` registry (value, list, point, setter), `focus` from the hosting list, actions on the `act:` table; `card::bound` joins it; `ui.primitive.unbound` | `ui_kit/points.rs`, `ui_kit/card.rs`, `api/ui_check` | an unregistered name is a finding |
+| B3 | Menu seam: placeholder widget (Decision 4), focus rows (Decision 5), a registry behind `Host::ui_custom_widget` and `replace_widget` calling `place_menu` | `ui_kit/inject/`, `native_hud_glue.rs`, `hud_overlay.rs` | a test primitive's `Fill` lands between two runs in order |
+| B4 | HUD seam: placeholder `nhdt` widget in the kit's records, claimed at its HUD walk quad, drawn in the `Hud` slot | `hud-kit-core/src/records.rs`, `game/src/hud_kit.rs`, `native_hud/hud_overlay.rs` | it hides with the HUD in the runtime tests |
+| F1 | Package format: the `primitives` item kind, load order, `primitives:` in screen YAML, `kind: primitive` in HUD YAML, doc checks by YAML path | `formats/content/src/package/`, `ui_kit/data.rs`, `hud-kit-core/src/data.rs` | a sample package's primitive checks clean and an unknown op is refused |
+| F2 | Studio and agent API: the methods above, the Selected section, docs | `apps/studio/src/api/`, `extensions/agent`, `docs/editor/agent-api.md` | method tests per row |
+| E1 | `timeline` and `table` as package YAML | `content/ui/primitives/` | `ui.render` per state; table overflows to "+N" |
+| E2 | `radial`, `tabs` and `floating` as package YAML | `content/ui/primitives/` | sector focus and press tables pass; `floating` matches `kit.floating` today |
+| E3 | `hud.*`: the HUD kit's text, meter, icon, pointer and gauge as primitives | `content/ui/primitives/hud.yaml`, `hud-kit-core/src/data.rs` | the superbounce HUD renders the same in `hud.render` |
+| P1 | Forge port: `forge.menu` on `tabs`, `forge.map-limits` on `table`, the tool radial on `radial` | `content/forge/`, `content/ui/screens/forge.*.yaml`, `forge_screens/menu.rs`, `map_limits.rs` | the hand-placed `forge.menu.tab.*` widgets are gone |
+| P2 | Theater port: the bar on `timeline`, panel and scoreboard on `table`, the library on `tabs`; the film player installs the kit screens (Decision 2); `hud::rail_fraction`, the host page and its sprite go | `content/ui/screens/theater.*.yaml`, `theater_ui/`, `app/src/theater_overlay*` | the hand-placed `theater.panel.*` and `scoreboard.*` widgets are gone |
+| P3 | Floating port: Forge's object actions on `floating` with `at: forge.selected`; `ui_kit::floating`'s Rust layout and `object_menu::place` go | `ui_kit/floating.rs`, `forge_screens/object_menu.rs`, `forge_glue/editing.rs` | `ui.stack` `kit.primitive.floating` matches the Forge tests |
 
 ## Rules and limits
 
-- No primitive adds a pipeline, a WGSL file or a render pass. A shape the
-  overlay's `Fill`, `Quad` and `TextRun` cannot carry is an open question
-  on this page first ([native-menus-overlay.md](../graphics/native-menus-overlay.md)).
-- A primitive never builds widgets at run time: the widgets are in the
-  tag, and run time moves, hides and fills them.
-- A host-drawn primitive's pixels are the overlay's, so it draws only with
-  the native renderer; there is no guest draw to fall back to.
+- No primitive adds Rust, a pipeline, a WGSL file or a pass. A shape the
+  base ops cannot carry is an open question on this page first.
+- A new base op or data-point kind is an engine change on this page, never
+  a feature's.
+- A primitive never builds widgets at run time: the placeholder and rows
+  are in the tag, and run time fills them.
+- A primitive's pixels are the overlay's: it draws only with the native
+  renderer.
 
-## Open questions
+## Decisions
 
-| # | Question | (a) | (b) |
-|---|---|---|---|
-| 1 | Where does the playback timeline live while no screen is up? | a UI primitive on a transparent screen held open for the whole film | a HUD kit element kind drawn by the host on the overlay's `Hud` slot, which breaks the HUD kit's "draws nothing itself" rule |
-| 2 | Films with no game screens (a dedicated host's film, `h2 theater play`) | keep the host page (`Theater::host_page`, a `ScreenSpec` on the window's sprite) for them | the film player installs the kit screens too, and the host page and its sprite path are deleted |
-| 3 | How the radial takes focus | the stick's direction picks a sector (Halo 3), a new raw-stick data point | Up, Down, Left, Right step round the ring through the list class's routes, no new input |
-| 4 | How the tag marks a host-drawn widget | a placeholder bitmap widget noted by its block, as `skulls_model::noted` does | a flag our inject writes in an unused widget field (**S**: a free field is found in the `wgit` layout) |
-| 5 | A table's row count | fixed at build time by `rows:`, the overflow row shows the rest | host-drawn, rows at run time from the feed |
-| 6 | Where a floating menu's world point comes from | a named point feed the feature registers (`follow:`) | the opening effect carries an object handle and the kit projects the object itself |
+| # | Question | Decision |
+|---|---|---|
+| 1 | How a new primitive such as the playback timeline is added | A UI package defines it: the engine has a small set of base draw ops and data points, and a package composes a new primitive from them, placed on a menu screen or on the HUD. No primitive is written per feature in the engine ("How to add a UI primitive"). |
+| 2 | Films with no game screens (a dedicated host's film, `h2 theater play`) | Every film plays with the game's screens: the film player installs the kit screens, and the host page and its sprite are deleted. |
+| 3 | How the radial takes focus | Up, Down, Left, Right step round the ring through the list's routes; no new input. |
+| 4 | How the tag marks a host-drawn widget | A placeholder bitmap widget noted by its block, as `skulls_model::noted` does. |
+| 5 | A table's row count | Fixed at build time by `rows:`; the overflow row shows the rest. |
+| 6 | Where a floating menu's world point comes from | A named point feed the feature registers (`follow:`), the `point` data point. |
+
+## Decisions on the base set
+
+| # | Question | Decision |
+|---|---|---|
+| 1 | World marks | They stay HUD kit world marks on the world-line pass, depth tested; they are not UI primitives. |
+| 2 | HUD flash and motion | A `flash:` state field naming a `hudg` record, and `ease:` on a value point, so `hud.*` primitives are package data only. |
+| 3 | Expressions | `+ - * /`, `min`, `max` and `clamp`. |
+| 4 | Where Theater's screens and uses live | Its own `content/theater` package, shipped with the feature. |
 
 ## Not verified
 
-- That a placeholder widget claimed by the host keeps the list class's focus
-  and press for a radial's labels.
-- The tick and playhead bitmaps on the disc.
+- That a placeholder widget claimed by the host keeps the list class's
+  focus and press for invisible rows.
+- That a HUD walk quad can be claimed for a placeholder `nhdt` widget as a
+  menu widget is.
+- The tick, playhead and panel bitmaps on the disc.
 - The timeline's hit rect at aspects other than 4:3.
 
 ## Related

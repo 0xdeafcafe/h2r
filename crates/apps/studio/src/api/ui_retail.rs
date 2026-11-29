@@ -1,4 +1,4 @@
-//! `ui.hide`, `ui.duplicate` and `ui.set_string`: a retail screen's tag
+//! `ui.hide`, `ui.duplicate`, `ui.set_string` and `ui.set_skin`: a retail screen's tag
 //! edits past a rect, as the agent API ([`super::Provider`], registered
 //! in [`super::seams`]). Each is a write of the screen's `wgit` tag in
 //! the open menu map's tag document (`app::ui_screens::edit::retail_tag`,
@@ -42,6 +42,13 @@ const METHODS: &[MethodDef] = &[
         EDITED,
         r#"{"id":"text.10","string":"lobby_mode","shows":"CUSTOM GAMES"}"#,
     ),
+    def(
+        m::UI_SET_SKIN,
+        "Set the list skin of the retail screen shown, an index into the shared UI globals' skins (0 is the default; a package's `skin` item adds more), in every pane that has a list, one undo step. The skin sets where the list's scroll arrows sit; ui.export_edits writes it as a set_list_skin edit",
+        r#"{"skin":"integer (0..255)"}"#,
+        EDITED,
+        r#"{"skin":22}"#,
+    ),
 ];
 
 impl Provider for UiRetail {
@@ -59,6 +66,22 @@ impl Provider for UiRetail {
 
 fn call(app: &mut App, method: &str, p: &P) -> Reply {
     need_pick(app)?;
+    if method == m::UI_SET_SKIN {
+        let skin = p.u64("skin")?;
+        let skin = i16::try_from(skin)
+            .ok()
+            .filter(|s| *s <= boot::ui_kit::retail_edits::MAX_SKIN)
+            .ok_or_else(|| {
+                super::err(
+                    code::INVALID_PARAMS,
+                    format!("skin: {skin} is not 0 to {}", boot::ui_kit::retail_edits::MAX_SKIN),
+                )
+            })?;
+        edit(app, EditAction::SetListSkin { skin })?;
+        let mut reply = edited(app, "list.0")?;
+        reply["skin"] = json!(skin);
+        return Ok(reply);
+    }
     let id = p.str("id")?.to_owned();
     match method {
         m::UI_HIDE => {

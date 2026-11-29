@@ -55,23 +55,29 @@ fn a_null_timed_block_is_left_alone() {
     assert!(!lock(&shared).dirty.clock);
 }
 
+/// Row 19's steps from the first timer to the last: the notices it asks for.
+fn run_timers(w: &mut World, t: &Tick) -> Vec<crate::timers::Notice> {
+    let mut a = Access::new(w, "state_4f55ec_update", StoreSet::EMPTY, StoreSet::of(&[StoreId::Game]));
+    timers_begin(&mut a, t);
+    let (mut next, mut heard) = (0, Vec::new());
+    while let Some(notice) = timer_step(&mut a, &mut next) {
+        heard.extend(notice);
+    }
+    heard
+}
+
 #[test]
-fn the_timers_row_stops_at_each_notice_and_resumes_after_it() {
+fn the_timers_row_steps_each_timer_and_names_each_notice_in_order() {
     let shared = Shared::default();
     let mut w = world(&shared);
     lock(&shared).timers.timers = vec![fires_next_tick(1, 2), Timer::default(), fires_next_tick(3, 4)];
-    let t = tick(0.25);
-    run(&mut w, "state_4f55ec_update", timers, &t);
-    let first = lock(&shared).serve().expect("the first pair fired");
-    assert_eq!(first, Callout::AiNotice(crate::timers::Notice { timer: 0, a: 1, b: 2 }));
-    assert_eq!(lock(&shared).timers.timers[2].left, 1, "timer 2 has not ticked yet");
-    run(&mut w, "state_4f55ec_update", timers, &t);
-    let second = lock(&shared).serve().expect("the second pair fired");
-    assert_eq!(second, Callout::AiNotice(crate::timers::Notice { timer: 2, a: 3, b: 4 }));
-    run(&mut w, "state_4f55ec_update", timers, &t);
-    let g = lock(&shared);
-    assert!(g.pending.is_none() && g.cursor == 0, "the pass is over");
-    assert!(g.dirty.timers);
+    let heard = run_timers(&mut w, &tick(0.25));
+    assert_eq!(
+        heard,
+        [crate::timers::Notice { timer: 0, a: 1, b: 2 }, crate::timers::Notice { timer: 2, a: 3, b: 4 }]
+    );
+    assert!(lock(&shared).dirty.timers);
+    assert_eq!(lock(&shared).time.tick, 9);
 }
 
 #[test]
@@ -82,16 +88,7 @@ fn the_timers_row_matches_step_all() {
     lock(&shared).timers.timers = start.clone();
     let mut reference = crate::timers::State { timers: start, ..Default::default() };
     let wanted = reference.step_all();
-    let t = tick(0.25);
-    let mut heard = Vec::new();
-    loop {
-        run(&mut w, "state_4f55ec_update", timers, &t);
-        match lock(&shared).serve() {
-            Some(Callout::AiNotice(n)) => heard.push(n),
-            Some(other) => panic!("{other:?}"),
-            None => break,
-        }
-    }
+    let heard = run_timers(&mut w, &tick(0.25));
     assert_eq!(heard, wanted);
     assert_eq!(lock(&shared).timers, reference);
 }
@@ -118,7 +115,7 @@ fn the_check_row_follows_its_inputs_and_a_client_does_nothing() {
 }
 
 #[test]
-fn the_fade_row_asks_for_the_end_fade_once_and_records_it() {
+fn the_fade_row_says_when_the_end_fade_is_due_and_records_it_once_called() {
     let shared = Shared::default();
     let mut w = world(&shared);
     {
@@ -127,26 +124,30 @@ fn the_fade_row_asks_for_the_end_fade_once_and_records_it() {
         g.over.after = 9;
         g.env.fade_at = 2.0;
     }
+    let fade = |w: &mut World| {
+        let mut a = Access::new(w, "script_globals_step", StoreSet::EMPTY, StoreSet::of(&[StoreId::Game]));
+        game_over_fade(&mut a, &tick(0.25))
+    };
     // 0.25 s a tick: 8 ticks left is 2 s, at the threshold.
-    run(&mut w, "script_globals_step", game_over_fade, &tick(0.25));
-    assert_eq!(lock(&shared).serve(), Some(Callout::EndFade));
-    assert_eq!(lock(&shared).over.faded, 0);
-    run(&mut w, "script_globals_step", game_over_fade, &tick(0.25));
+    assert!(fade(&mut w), "the end fade is due");
+    assert_eq!(lock(&shared).over.faded, 0, "until the body has made the call");
+    let mut a = Access::new(&mut w, "script_globals_step", StoreSet::EMPTY, StoreSet::of(&[StoreId::Game]));
+    end_fade_done(&mut a);
     {
         let g = lock(&shared);
-        assert_eq!((g.over.faded, g.over.after), (1, 8), "the pass after the call only records the fade");
-        assert!(g.pending.is_none());
+        assert_eq!((g.over.faded, g.over.after), (1, 8), "the fade is recorded");
+        assert!(g.dirty.over);
     }
-    run(&mut w, "script_globals_step", game_over_fade, &tick(0.25));
-    let g = lock(&shared);
-    assert_eq!((g.over.after, g.pending), (7, None), "once faded, it only counts down");
+    assert!(!fade(&mut w), "once faded, it only counts down");
+    assert_eq!(lock(&shared).over.after, 7);
 }
 
 #[test]
 fn a_game_that_is_not_over_does_nothing() {
     let shared = Shared::default();
     let mut w = world(&shared);
-    run(&mut w, "script_globals_step", game_over_fade, &tick(0.25));
+    let mut a = Access::new(&mut w, "script_globals_step", StoreSet::EMPTY, StoreSet::of(&[StoreId::Game]));
+    assert!(!game_over_fade(&mut a, &tick(0.25)));
     assert!(!lock(&shared).dirty.any());
 }
 
@@ -156,7 +157,7 @@ fn a_row_without_the_game_store_declared_panics_by_name() {
     let shared = Shared::default();
     let mut w = world(&shared);
     let mut a = Access::new(&mut w, "timers_row", StoreSet::EMPTY, StoreSet::EMPTY);
-    timers(&mut a, &tick(0.25));
+    timers_begin(&mut a, &tick(0.25));
 }
 
 #[test]

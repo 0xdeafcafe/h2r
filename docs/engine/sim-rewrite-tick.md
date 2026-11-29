@@ -18,7 +18,7 @@ original's order:
    built by `0x000682e0` and applied by `0x000683a0`;
 3. the run flag, the byte at record `+4` (`RUN_FLAG`). When it is clear the
    phases and the clock step are skipped;
-4. the 29 phases of [the sim review](../reviews/2026-11-20-sim.md) section 2.1
+4. the 27 phases (retail's 29, less the two frame services) of [the sim review](../reviews/2026-11-20-sim.md) section 2.1
    (`engine::sim_tick::SYSTEMS`, one ordered table, every row named). Phase 1 (`0x0014d3a0`) takes the record as
    its one stack argument (`ret 4`) with `ECX` = record; phases 2-29 take no
    argument and see `EBX` = record (`Form`; `0x00138db0` reads it);
@@ -66,13 +66,13 @@ by another subsystem stays a guest call, named in the module's `GUEST_CALLS`:
 | 15 `effects` `0x176e40` | `engine/src/effects_phase.rs` | the walk's nine callees |
 | 17 `post_game` `0x15ca10` | `engine/src/post_game.rs` | eleven functions; the round state machine `0x15c550` is `engine/src/round_state.rs`, whose state change still calls its leaves and the engine's state virtual |
 | 18 `players_after` `0x14d8b0` | `crates/rewrites/sim-players/src/system/after.rs`, run by `sim-bridge/src/sim_players.rs` | the seams in [sim-world.md](sim-world.md), "Systems": the controls, the hold test, the reply build and send, the fades and entity flags, the player timers, the volume test and the switch, the per-player steps |
-| 19 `state_4f55ec_update` `0x1df500` | `sim_game::rows::timers`, a `World` row; seam in `engine/src/game_seam/timers.rs` | the AI's notice `0x1c9830(a, b, 0, 0)`, a callout the row stops for after each timer that fires, served by `game_seam::serve` |
-| 20 `game_over_check` `0x138e40` | `sim_game::rows::game_over_check`, a `World` row; seam in `engine/src/game_seam/check.rs` | nothing |
-| 21 `script_globals_step` `0x138eb0` | `sim_game::rows::game_over_fade`, a `World` row; seam in `engine/src/game_seam/fade.rs`; the end fade `0x188cd0`, the class target `0x221980`, `strstr` `0x3217c0` and gain to dB `0x2197f0` in `tick_phases/sound_classes.rs` | the end fade, a callout (writes into the sound classes) |
+| 19 `state_4f55ec_update` `0x1df500` | `sim_game::rows::timer_step` under `game_seam::rows::TIMERS`, a `World` row; seam in `engine/src/game_seam/timers.rs` | the AI's notice `0x1c9830(a, b, 0, 0)`, the row's callee (`game_seam::rows::AI_NOTICE`), called after each timer that fires |
+| 20 `game_over_check` `0x138e40` | `sim_game::rows::game_over_check` under `game_seam::rows::CHECK`, a `World` row; seam in `engine/src/game_seam/check.rs` | nothing |
+| 21 `script_globals_step` `0x138eb0` | `sim_game::rows::game_over_fade` under `game_seam::rows::FADE`, a `World` row; seam in `engine/src/game_seam/fade.rs` | the end fade `0x188cd0` (writes the sound classes), the row's callee (`game_seam::rows::END_FADE`) |
 | 22 `game_save_policy` `0x226050` | `engine/src/tick_phases/game_save_policy.rs` | the save `0x12b790`, the AI's blocker query `0x1ca2d0(0)` and the eight subsystem safety queries (`0xfa9a0`, `0x10ca00`, `0x1778d0`, `0xcc170`, `0x14df40`, `0x14deb0`, `0xf7a60`, `0xf7ca0`) |
-| 23 `time_clock_13c680` `0x13c680` | `sim_game::rows::time_clock`, a `World` row; seam in `engine/src/game_seam/clock.rs` | nothing |
-| 24 `object_list_update` `0x123430` | `engine/src/tick_phases/object_list_update.rs` | the cache's placement `0x123550` and its I/O read `0x1235b0`, the allocator's and the loader's |
-| 25 `net_flag_decay` `0x225730` | `engine/src/tick_phases/net_flag_decay.rs` | the player's net record update `0x18fe9e` (`EDI` = net index), the network's |
+| 23 `time_clock_13c680` `0x13c680` | `sim_game::rows::time_clock` under `game_seam::rows::CLOCK`, a `World` row; seam in `engine/src/game_seam/clock.rs` | nothing |
+| 24 `object_list_update` `0x123430` | `engine/src/frame_services/resource_cache.rs`, a frame service, not a row | the cache's placement `0x123550` and its I/O read `0x1235b0`, the allocator's and the loader's |
+| 25 `net_flag_decay` `0x225730` | `engine/src/frame_services/net_levels.rs`, a frame service, not a row | the player's net record update `0x18fe9e` (`EDI` = net index), the network's |
 | 26 `first_person` `0x165dc1` | `engine/src/players_phases.rs`, `players_phases/slot.rs`, `players_phases/finish.rs` | the finish `0x166d75` is Rust (`players_phases/finish.rs`) over 24 leaves, with the length `0x24590`, the range `0x259d0` and the CRT `fmod` `0x373b6a` answering in `st(0)`; the selection map `0x16896f`, the block refresh `0x1682bf`, the slot id `0xcbd50`, the slot clear `0x168311` and the slot refresh `0x167e86` (with the state step `0x16834a`, the channel reset `0x1c63f0` and the flag search `0x1dd490`) are Rust; the refresh's own selection index `0x16898b`, seat id `0x166561` and last step `0x16840e` are Rust too, and it still calls ten leaves (the unit test, the channel, state and tag events, the animation manager's initialiser, node lookup, transform query, graph, bind and track lookup) |
 | 27 `screen_shake_players` `0x153950` | `engine/src/tick_phases/screen_shake.rs` | nothing; a zero fade divisor (the guest's divide error) panics by name |
 | 29 `countdown_requests` `0x16f200` | `engine/src/countdown_requests.rs` | nothing |
@@ -82,9 +82,13 @@ by another subsystem stays a guest call, named in the module's `GUEST_CALLS`:
 Rows 19, 20, 21 and 23 are `World` rows (`sim_game::rows`): they read the
 game store and `Env` (the inputs the world does not hold yet) and no guest
 memory. Their retail layout is `engine::game_seam`: `import` (a tick's first
-seam and after a row that writes the game or players store), `scatter`
-(before every seam row, for the records a row marked `Dirty`) and `serve`
-(the callouts). The other rows of this table still import their record at
+seam and after a row that writes the game or players store) and `scatter`
+(before every seam row and every callout, for the records a row marked
+`Dirty`); a fault in either ends the tick. The AI's notice and the end fade
+are the rows' callees (`engine::game_seam::rows`). Rows 24 and 25 are not
+rows of the table: `engine::frame_services::step` runs them once per tick
+number after the table (the frame's services, docs/engine/sim-world-design.md,
+"Outside the World"). The other rows of this table still import their record at
 each run, as below.
 
 Each phase's state is a typed record in its owning crate, with `Record`

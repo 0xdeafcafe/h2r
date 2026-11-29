@@ -577,7 +577,7 @@ impl Feature for NativeFlareQuery {
             return Ok(());
         }
         b.raw().implement(&guest_layout::points::VISIBILITY_WALK, "native_flare_query_walk", walk_call).context_only();
-        b.raw().implement(&guest_layout::points::VISIBILITY_READ, "native_flare_query_read", read_call).context_only();
+        b.raw().implement(&guest_layout::points::VISIBILITY_READ, "native_flare_query_read", read_call).context_only().replaces_guest();
         Ok(())
     }
 }

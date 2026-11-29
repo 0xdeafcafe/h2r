@@ -631,7 +631,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         // A retail screen's tag edits: with no disc in a test there is no
         // retail screen, so their examples meet our example screen and
         // are refused with the owner.
-        m::UI_HIDE | m::UI_DUPLICATE | m::UI_SET_STRING => {
+        m::UI_HIDE | m::UI_DUPLICATE | m::UI_SET_STRING | m::UI_SET_SKIN => {
             call(api, app, m::UI_PICK, json!({"screen": UI_EDIT_SCREEN}));
         }
         // The window's pairing, as its first frame publishes it.
@@ -1492,8 +1492,10 @@ fn every_method_in_methods_has_a_test() {
             (None, Err(e)) if d.name == m::GEOMETRY_LOWER_LODS && e.code == code::NO_DOCUMENT => {}
             // Retail tag edits need the disc's screens: ours are refused.
             (None, Err(e))
-                if matches!(d.name, m::UI_HIDE | m::UI_DUPLICATE | m::UI_SET_STRING)
-                    && e.code == code::REFUSED => {}
+                if matches!(
+                    d.name,
+                    m::UI_HIDE | m::UI_DUPLICATE | m::UI_SET_STRING | m::UI_SET_SKIN
+                ) && e.code == code::REFUSED => {}
             // A new multiplayer map is built over the disc's coagulation,
             // which the invented source lacks (the refusal is
             // `map_new_names_why_it_cannot_start`).
@@ -5137,6 +5139,7 @@ fn ui_retail_tag_edits_refuse_our_screens_and_need_the_disc() {
         (m::UI_HIDE, json!({"id": "title"})),
         (m::UI_DUPLICATE, json!({"id": "title"})),
         (m::UI_SET_STRING, json!({"id": "title", "string": "lobby_mode"})),
+        (m::UI_SET_SKIN, json!({"skin": 22})),
     ] {
         let e = api.call(&mut app, method, params).unwrap_err();
         assert_eq!(e.code, code::REFUSED, "{method}: {e}");
@@ -5159,6 +5162,12 @@ fn ui_retail_tag_edits_refuse_our_screens_and_need_the_disc() {
         code_of(api.call(&mut app, m::UI_SET_STRING, json!({"id": "title"}))),
         code::INVALID_PARAMS
     );
+    for bad in [json!({}), json!({"skin": -1}), json!({"skin": 256})] {
+        assert_eq!(
+            code_of(api.call(&mut app, m::UI_SET_SKIN, bad)),
+            code::INVALID_PARAMS
+        );
+    }
     // A retail screen without the disc has no widget to hide or copy, and
     // a string ID needs the menu map open.
     app.dispatch(Action::UiPick(crate::app::Pick::retail(r"ui\screens\x")));

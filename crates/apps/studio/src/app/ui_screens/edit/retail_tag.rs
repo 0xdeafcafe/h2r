@@ -1,7 +1,7 @@
 //! Retail tag edits past a rect (docs/game/ui-builder.md "Retail tag
 //! edits"): a text or bitmap block hidden, a text, button or bitmap block
 //! copied to the end of its block, and the string ID of a title, a text
-//! or a button set. Each is a write of the screen's `wgit` tag through
+//! or a button set, and a list's skin ([`App::ui_retail_set_skin`]). Each is a write of the screen's `wgit` tag through
 //! the map's tag document, as a move is ([`super::retail`]): one undo
 //! step, saved with the map as a patch.
 //!
@@ -355,6 +355,53 @@ impl App {
         Ok(label)
     }
 
+    /// Sets the skin of the list of every pane of `tag` that has one, as
+    /// one step of the map's tag document. The skin sets where the list's
+    /// scroll arrows sit (the package's `skin` item adds skins).
+    pub(super) fn ui_retail_set_skin(&mut self, tag: &str, skin: i16) -> Result<String, String> {
+        if !(0..=boot::ui_kit::retail_edits::MAX_SKIN).contains(&skin) {
+            return Err(format!(
+                "skin: {skin} is not 0 to {}",
+                boot::ui_kit::retail_edits::MAX_SKIN
+            ));
+        }
+        let id = self.ui_retail_tag(tag)?;
+        let panes = self.ui_retail_block_at(id, "panes")?.count;
+        let label = format!("{tag}: list draws skin {skin}");
+        let mark = self.tags.undo_len();
+        self.tags.seal();
+        let mut set = 0;
+        for pane in 0..panes {
+            // A pane with no list has no element to write.
+            let path = format!("panes[{pane}].lists[0].skin_index");
+            if tag_api::resolve(&self.tags, id, &path).is_err() {
+                continue;
+            }
+            let done = match tag_api::set_field(&self.tags, id, &path, &serde_json::json!(skin)) {
+                Ok(TagAction::Write(mut write)) => {
+                    write.label = label.clone();
+                    self.tags.write(write)
+                }
+                Ok(other) => Err(format!("{path}: not a field write ({other:?})")),
+                Err(e) => Err(e),
+            };
+            if let Err(e) = done {
+                self.tags.rollback(mark);
+                return Err(e);
+            }
+            set += 1;
+        }
+        if set == 0 {
+            self.tags.rollback(mark);
+            return Err(format!("{tag} has no list to set a skin on"));
+        }
+        self.tags.squash(mark, label.clone());
+        self.tags.seal();
+        self.push_tag_patches();
+        self.ui_retail_refresh(tag);
+        Ok(label)
+    }
+
     /// Writes the title's string ID or the block element of widget `wid`
     /// back as the loaded map has it; a block the pane gained is removed
     /// (the blocks after it move down one).
@@ -490,6 +537,15 @@ mod tests {
         }));
         let e = app.ui_screens.edit.last_error.clone().expect("refused");
         assert!(e.contains("not a string ID's name"), "{e}");
+        assert!(!app.ui_can_undo_redo(false));
+        // A skin past the table is the caller's mistake; one in range
+        // needs the menu map.
+        app.dispatch(Action::UiEdit(EditAction::SetListSkin { skin: 300 }));
+        let e = app.ui_screens.edit.last_error.clone().expect("refused");
+        assert!(e.contains("not 0 to"), "{e}");
+        app.dispatch(Action::UiEdit(EditAction::SetListSkin { skin: 2 }));
+        let e = app.ui_screens.edit.last_error.clone().expect("refused");
+        assert!(e.starts_with("refused") && e.contains("mainmenu"), "{e}");
         assert!(!app.ui_can_undo_redo(false));
     }
 }

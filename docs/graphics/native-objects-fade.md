@@ -29,7 +29,7 @@ Under the stipple the draws hold (`native_objects_glue::device_stipple`) every o
 | not faded | the held pattern (the cached fade's table entry) |
 | either, every row set | none: the draw masks nothing |
 
-A masked draw carries its rows (`PlannedDraw::stipple`) and draws with its program's stipple variant: the same module with the pixel shader translated with `PixelOptions::stipple` (`object_program::stipple_wgsl`), compiled at its first request and keyed apart in the program's pipelines. Layer 3's walk, the world layers' objects and the first person all take it.
+A masked draw carries its rows (`PlannedDraw::stipple`) and draws with its program's stipple variant: the same module with the pixel shader translated with `PixelOptions::stipple` (`object_program::stipple_wgsl`), compiled at its first request and keyed apart in the program's pipelines. Layer 3's walk, the world layers' objects and the first person all take it. `one_frame` takes the pattern from the record's fade byte, which `frame_models` reads from the private record (`DisplaySection::fade`, the object's LOD fade `lod_bytes`) and `native_objects_glue::frame::fade_rows` turns into rows for the draws of layers 1 and 3 from the rest pattern (every row set, as no device holds a stipple); later layers draw unmasked.
 
 ## The shader's flag bit 0
 
