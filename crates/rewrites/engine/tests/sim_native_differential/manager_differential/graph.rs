@@ -28,6 +28,25 @@ fn graphs(mem: &mut FlatMemory) {
 }
 
 pub(super) fn cases(h: &mut Harness<'_>) {
+    for seed in 0..4 {
+        h.case(0x1dd4c0, seed, |c, m| {
+            graphs(m);
+            c.eax = 2;
+            word(m, TAGS + 2 * 16 + 8, PARENT);
+            word(m, PARENT + 0x48, if seed == 0 { 0 } else { 3 });
+            word(m, PARENT + 0x4c, CLIPS);
+            word(m, GRAPH + 12, if seed == 1 { 0 } else { 3 });
+            word(m, GRAPH + 16, PARENTS);
+            for (n, name) in [0x0700_0110, 0x0700_0120, 0x0700_0130].into_iter().enumerate() {
+                word(m, PARENTS + 32 * n as u32, name);
+                word(m, CLIPS + 96 * n as u32, if n == 1 && seed == 3 { 0 } else { name });
+            }
+            word(m, STACK + 4, GRAPH);
+            word(m, STACK + 8, VIEW);
+            word(m, STACK + 12, VIEW + 4);
+        }, |target, _, _, _| panic!("model node remap called {target:#x}"));
+    }
+
     for seed in 0..3 {
         h.case(0x1dafc0, seed, |c, m| {
             graphs(m);

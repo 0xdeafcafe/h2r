@@ -15,6 +15,7 @@ pub(super) const BODIES: &[Body] = &[
     body!(0x1dd840, 0x1dd875, &[], preload_resource),
     body!(0x1daff0, 0x1db06d, &[0x1db01d, 0x1db058], remap_view),
     body!(0x1daea0, 0x1daf26, &[0x1daf1f], element),
+    body!(0x1dd4c0, 0x1dd560, &[], model_node_remap),
     body!(0x1dd560, 0x1dd5c3, &[], find_record),
     body!(0x1dd7c0, 0x1dd83e, &[0x1dd830], resource_data),
     body!(0x1dd9d0, 0x1ddab0, &[0x1dda11, 0x1dda4e, 0x1dda8d], preload),
@@ -491,6 +492,69 @@ fn sample_view(c: &mut CpuAbi, g: &mut Bus<'_>, pc: u32) -> sim_native::Result {
     }
     c.ebp = pop(c, g)?;
     g.ret(c, 8)
+}
+
+/// Build the model-to-graph node map in model order. The graph node list
+/// stores string IDs and the first matching node wins.
+fn model_node_remap(c: &mut CpuAbi, g: &mut Bus<'_>, _: u32) -> sim_native::Result {
+    push(c, g, c.ecx)?;
+    c.ecx = g.u32(TAG_ENTRIES.base)?;
+    c.eax = (c.eax & 0xffff) << 4;
+    push(c, g, c.ebx)?;
+    let model = g.u32(at(at(c.ecx, c.eax), 8))?;
+    c.ebx = model;
+    c.ecx = g.u32(at(c.esp, 16))?;
+    c.edx = g.u32(at(model, 0x48))?;
+    g.set_u32(c.ecx, c.edx)?;
+    c.ecx = g.u32(at(model, 0x48))?;
+    logic(c, c.ecx, 1 << 31);
+    c.eax = byte(c.eax, 1);
+    g.set_u8(at(c.esp, 7), 1)?;
+    g.set_u32(at(c.esp, 16), 0)?;
+
+    if c.ecx as i32 > 0 {
+        for saved in [c.ebp, c.esi, c.edi] {
+            push(c, g, saved)?;
+        }
+        c.eax = 0;
+        loop {
+            if c.eax >= 0x10000 * 0x60 {
+                return Err(bad(0x1dd500));
+            }
+            let graph = g.u32(at(c.esp, 24))?;
+            let model_node = at(g.u32(at(model, 0x4c))?, c.eax);
+            let count = g.u32(at(graph, 12))?;
+            let index = if count as i32 > 0 {
+                let name = g.u32(model_node)?;
+                let binding = crate::animation_manager::GraphBinding { graph, table: 0, offset: 0 };
+                binding.find_node(name, |addr| g.u32(addr), || bad(0x1dd520))?.index
+            } else {
+                None
+            };
+            let out = g.u32(at(c.esp, 32))?;
+            let index_on_stack = at(c.esp, 28);
+            c.ecx = g.u32(index_on_stack)?;
+            g.set_u32(at(out, c.ecx << 2), index.unwrap_or(u32::MAX))?;
+            if index.is_none() {
+                g.set_u8(at(c.esp, 19), 0)?;
+            }
+            c.edx = g.u32(at(model, 0x48))?;
+            c.ecx = at(c.ecx, 1);
+            c.eax = at(c.eax, 0x60);
+            sub_flags(c, c.ecx, c.edx, 32);
+            g.set_u32(index_on_stack, c.ecx)?;
+            if c.ecx as i32 >= c.edx as i32 {
+                break;
+            }
+        }
+        c.eax = byte(c.eax, g.u8(at(c.esp, 19))?);
+        c.edi = pop(c, g)?;
+        c.esi = pop(c, g)?;
+        c.ebp = pop(c, g)?;
+    }
+    c.ebx = pop(c, g)?;
+    c.ecx = pop(c, g)?;
+    g.ret(c, 12)
 }
 
 /// Graph blocks are ordered by signed string ID. On a hit a uniquely
