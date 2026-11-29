@@ -28,6 +28,13 @@ pub fn fb9fc0(cx: &mut AiCx, object: impl Word, forward: Option<&mut [f32; 3]>, 
     }
 }
 
+/// `b9dd0` (`eax` an object, `esi` a pointer to three floats, written): the object's position.
+pub fn fb9dd0(cx: &mut AiCx, object: impl Word) -> [f32; 3] {
+    let mut mem = [Some(Mem::new(Slot::Reg(Reg::Esi), &[0; 3])), None];
+    call_mem(cx, 0xb9dd0, &[(Reg::Eax, object.word())], &[], &mut mem);
+    mem[0].expect("the block comes back").to_floats::<3>()
+}
+
 /// `baf40` (`eax` an object word): the value the AI notes of a noticed unit.
 pub fn fbaf40(cx: &mut AiCx, object: impl Word) -> u32 {
     call(cx, 0xbaf40, &[(Reg::Eax, object.word())], &[]).eax

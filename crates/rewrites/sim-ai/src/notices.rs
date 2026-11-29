@@ -5,7 +5,7 @@ use sim_world::{Handle, Pool};
 
 use crate::cx::AiCx;
 use crate::foreign;
-use crate::entry::{Entry, Port};
+use crate::entry::{Args, Entry, Port, Ret, RetKind, Sig};
 use crate::records::{AiGlobals, PLAYER_SLOTS};
 
 const NONE: u32 = u32::MAX;
@@ -22,10 +22,17 @@ pub const PORTS: &[Port] = &[
     (0x1c95d0, "notices::f1c95d0"),
     (0x1c9a00, "notices::f1c9a00"),
     (0x1c9580, "notices::f1c9580"),
+    (0x1ca2d0, "notices::f1ca2d0"),
+    (0x1ca630, "notices::f1ca630"),
+    (0x1ca670, "notices::f1ca670"),
 ];
 
 /// Functions of this module called from outside the AI.
-pub const ENTRIES: &[Entry] = &[];
+pub const ENTRIES: &[Entry] = &[Entry::new(0x1ca670, Sig::new(&[], 0, RetKind::Al), thunk_1ca670)];
+
+fn thunk_1ca670(cx: &mut AiCx, _: &Args) -> Ret {
+    Ret::al(f1ca670(cx))
+}
 
 /// Frees every element of `pool`, as `16b7a0` (`datum_delete_all`) leaves an array: none live.
 fn delete_all<T>(pool: &mut Pool<T>) {
@@ -364,4 +371,151 @@ pub fn f1c9c80(cx: &mut AiCx, object: u32, source: u32, kind: i16, amount: f32, 
         let carrier_team: i16 = cx.obj(carrier).field(foreign::UNIT_TEAM_138);
         crate::x::ai::f1df950(cx, object_team, carrier_team);
     }
+}
+
+/// The prop in the slot `raw` names (the low word, no salt compare).
+fn prop_at<'a>(cx: &'a AiCx<'_>, raw: u32) -> &'a crate::records::Prop {
+    match cx.ai.props.handle_at(raw as u16).and_then(|h| cx.ai.props.get(h)) {
+        Some(p) => p,
+        None => panic!("sim-ai: prop slot {:#x} is free", raw & 0xffff),
+    }
+}
+
+/// The track in the slot `raw` names (the low word, no salt compare).
+fn track_at<'a>(cx: &'a AiCx<'_>, raw: u32) -> &'a crate::records::Track {
+    match cx.ai.tracks.handle_at(raw as u16).and_then(|h| cx.ai.tracks.get(h)) {
+        Some(t) => t,
+        None => panic!("sim-ai: track slot {:#x} is free", raw & 0xffff),
+    }
+}
+
+/// `1ca2d0` (stdcall: `flag`): the first prop reference, in slot order, whose actor sees its prop
+/// as a threat to a player: the prop is a hostile unit with an actor, the holder is active and not
+/// held back by a flagged unit, and the object is near or was seen lately. Returns the holder's
+/// actor handle, none when no reference qualifies. `flag` also asks that a reference whose value
+/// is over 15 be its holder's target.
+pub fn f1ca2d0(cx: &mut AiCx, flag: bool) -> u32 {
+    let fpu = crate::fp::x87();
+    let now = cx.tick.tick as i32;
+    let rate = f32::from(cx.tick.rate_hz as i16);
+    let ticks_of = |scale: f32| {
+        let product = rate * scale;
+        fpu.fist32(crate::fp::ld(&fpu, product))
+    };
+    let mut cursor: i32 = -1;
+    loop {
+        let from = cursor.wrapping_add(1);
+        if from < 0 {
+            return NONE;
+        }
+        let high_water = cx.ai.prop_refs.high_water() as i32;
+        let found = if from >= high_water {
+            None
+        } else {
+            (from..high_water).find(|&i| cx.ai.prop_refs.handle_at(i as u16).is_some())
+        };
+        let Some(i) = found else {
+            return NONE;
+        };
+        let reference = cx.ai.prop_refs.handle_at(i as u16).expect("a slot just found is live");
+        cursor = i;
+        let (holder, prop_raw, track_raw, object_raw, level, value) = {
+            let r = cx.ai.prop_refs.get(reference).expect("live");
+            (r.actor(), r.prop(), r.track(), r.object(), r.o24(), r.o28())
+        };
+        let (seen, hostile, prop_object) = {
+            let p = prop_at(cx, prop_raw);
+            (p.o25(), p.o23(), p.object())
+        };
+        if seen == 0 || hostile == 0 {
+            continue;
+        }
+        if cx.obj(prop_object).field(foreign::UNIT_ACTOR_13C) == NONE {
+            continue;
+        }
+        let actor = Handle::from_raw(holder);
+        let (inactive, has_other, unit, target, position, word_6fe) = {
+            let a = cx.actor(actor);
+            (a.active() == 0, a.o7() != 0, a.unit(), a.o338(), a.o238(), a.o6fe())
+        };
+        let mut blocked = inactive;
+        if !has_other {
+            let definition = cx.obj(unit).field(sim_objects::ObjectCore::DEFINITION).0;
+            if cx.tags.unit_definition_flags(definition) >> 19 & 1 != 0 && value > 4.0 {
+                blocked = true;
+            }
+        }
+        if flag && value > 15.0 && (word_6fe == 0 || target != reference.raw()) {
+            continue;
+        }
+        if blocked {
+            continue;
+        }
+        let at = crate::x::obj::fb9dd0(cx, object_raw);
+        let dz = fpu.sub(crate::fp::ld(&fpu, at[2]), crate::fp::ld(&fpu, position[2]));
+        let dy = fpu.sub(crate::fp::ld(&fpu, at[1]), crate::fp::ld(&fpu, position[1]));
+        let dx = fpu.sub(crate::fp::ld(&fpu, at[0]), crate::fp::ld(&fpu, position[0]));
+        // The differences are loaded `x`, `y`, `z`; the sums run `z*z + y*y`, then `+ x*x`.
+        let sum = fpu.add(fpu.add(fpu.mul(dz, dz), fpu.mul(dy, dy)), fpu.mul(dx, dx));
+        let distance = f32::from_bits(fpu.store32(fpu.sqrt(sum)));
+        if track_raw != NONE {
+            let seen_at = track_at(cx, track_raw).o80();
+            if !(1..=2).contains(&level) && seen_at != NONE {
+                let ticks = ticks_of(3.0);
+                if now.wrapping_sub(seen_at as i32) < ticks && 12.0 > distance {
+                    return holder;
+                }
+            }
+        }
+        if 4.0 > distance {
+            return holder;
+        }
+        if target != reference.raw() {
+            continue;
+        }
+        let mut range = 15.0f32;
+        let weapon = crate::actors::held_weapon_of_actor(cx, actor);
+        if weapon != NONE {
+            let definition = cx.obj(weapon).field(sim_objects::ObjectCore::DEFINITION).0;
+            if let Some(w) = crate::actors::f1e5280(cx, actor, definition) {
+                if w.flags & 4 != 0 {
+                    let widened = w.f0c + 5.0;
+                    if !(15.0 > widened) {
+                        range = widened;
+                    }
+                }
+            }
+        }
+        if (1..=2).contains(&level) && range > distance {
+            return holder;
+        }
+        if level < 3 {
+            continue;
+        }
+        let Some(track) = crate::x::ai::f25d740(cx, reference) else {
+            continue;
+        };
+        if !(12.0 > distance) {
+            continue;
+        }
+        let seen_at = cx.ai.tracks.get(track).expect("live").o80();
+        if now.wrapping_sub(seen_at as i32) < ticks_of(5.0) {
+            return holder;
+        }
+    }
+}
+
+/// `1ca630` (stdcall: `out`): `1ca2d0` without the flag; when it finds an actor, its unit goes to `out`.
+pub fn f1ca630(cx: &mut AiCx, out: &mut u32) -> bool {
+    let found = f1ca2d0(cx, false);
+    if found == NONE {
+        return false;
+    }
+    *out = cx.actor(Handle::from_raw(found)).unit();
+    true
+}
+
+/// `1ca670`: whether `1ca2d0` with the flag finds an actor.
+pub fn f1ca670(cx: &mut AiCx) -> bool {
+    f1ca2d0(cx, true) != NONE
 }

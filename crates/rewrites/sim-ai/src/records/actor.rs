@@ -87,6 +87,8 @@ guest_layout::record! {
         /// word and a joint handle (`1e1a00`).
         joint_refs @ 0x194: [u8; 0x30],
         o32c @ 0x32c: u32,
+        /// The actor's position (`1ca2d0`).
+        o238 @ 0x238: [f32; 3],
         o338 @ 0x338: u32,
         o344 @ 0x344: u32,
         o358 @ 0x358: u16,
@@ -96,6 +98,9 @@ guest_layout::record! {
         o3f4 @ 0x3f4: u32,
         o3f8 @ 0x3f8: u32,
         o3fc @ 0x3fc: u16,
+        // ---- movement ----
+        /// A word `1ca2d0` tests for zero.
+        o6fe @ 0x6fe: i16,
         // ---- look ----
         o402 @ 0x402: [u8; 24],
         o41c @ 0x41c: [u8; 0x34],
