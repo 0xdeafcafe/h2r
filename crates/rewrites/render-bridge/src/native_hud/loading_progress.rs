@@ -94,6 +94,13 @@ fn update(m: &mut dyn GuestMemory, raw: f32) -> Result<(f32, u32), MemFault> {
     Ok((target, eax))
 }
 
+/// One tick of 0x2c52e7 for the scenario path at `path`: the published
+/// fraction advances and the pre-limit target and EAX are returned.
+pub(super) fn advance(m: &mut dyn GuestMemory, path: u32) -> Result<(f32, u32), MemFault> {
+    let raw = cache::fraction(&*m, path)?;
+    update(m, raw)
+}
+
 pub(super) fn place(b: &mut hooks::Builder<'_>) {
     b.raw()
         .implement(
@@ -103,8 +110,7 @@ pub(super) fn place(b: &mut hooks::Builder<'_>) {
                 let rt = std::sync::Arc::clone(ctx.runtime());
                 let mut m = rt.memory();
                 let path = m.u32(cpu.esp.wrapping_add(4))?;
-                let (target, eax) = cache::fraction(&*m, path)
-                    .and_then(|raw| update(&mut *m, raw))
+                let (target, eax) = advance(&mut *m, path)
                     .map_err(|e| runtime::GuestFault {
                         addr: e.addr,
                         len: e.len as usize,
