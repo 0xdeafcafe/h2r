@@ -219,6 +219,11 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
                 .find(|m| m.block == BlockKind::StartingLocations)
                 .expect("a spawn point");
             app.session.select(Some((marker.block, marker.index)));
+            // The invented spawn point may not be over the floor: put it
+            // above, so a drop has ground below it.
+            let at = app.session.selected_transform().expect("a position");
+            app.dispatch(Action::GestureSet { position: [0.0, 0.0, 2.0], ypr: at.ypr() });
+            app.dispatch(Action::EndGesture);
         }
         m::SCENARIO_ADD | m::SCENARIO_DUPLICATE | m::TAG_BLOCK_ADD | m::TAG_BLOCK_DUPLICATE => {
             // Every block of the invented map is full (the editor does
@@ -2619,8 +2624,13 @@ fn view_layers_gameplay_switches_and_respawn_labels_change_snapshot_pixels() {
     call(&mut api, &mut app, m::SCENARIO_SET, json!({
         "block": "netgame_equipment", "index": 0, "field": "respawn time", "value": 77
     }));
-    call(&mut api, &mut app, m::VIEW_SNAPSHOT, params);
-    assert!(png_pixels(&path) != shown, "the equipment's new respawn time must appear in its caption");
+    // Captions are the kind alone ("Respawn"); the respawn time shows on
+    // hover (`mirror::projected_labels`), so it is the label's detail.
+    let labels = crate::viewport::mirror::gameplay_labels(&app, [1.0, 1.0, 1.0]);
+    assert!(
+        labels.iter().any(|l| l.detail().contains("77")),
+        "the equipment's new respawn time must appear in its caption's hover detail"
+    );
 }
 
 #[test]

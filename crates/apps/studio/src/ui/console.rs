@@ -8,11 +8,11 @@ mod terminal;
 
 use std::sync::LazyLock;
 
-use dear_imgui_rs::{Condition, Key, Ui, WindowKey};
+use dear_imgui_rs::{Condition, Key, Ui, WindowFlags, WindowKey};
 
 use super::layout;
 use crate::app::{App, shell::Scope};
-use crate::theme::{Fonts, icon};
+use crate::theme::{self, Fonts, icon};
 
 pub(super) fn key(scope: Scope) -> &'static WindowKey {
     static KEYS: LazyLock<[WindowKey; 5]> = LazyLock::new(|| {
@@ -109,9 +109,7 @@ impl ConsoleUi {
             self.reveal = None;
         }
         let width = (ui.content_region_avail()[0] * 0.27).clamp(1.0, 265.0);
-        ui.child_window("##console-jobs")
-            .size([width, 0.0])
-            .build(ui, || {
+        theme::panel_pane(ui, "##console-jobs", width, WindowFlags::empty(), || {
                 if ui.button("Run job...") {
                     self.form.open();
                 }
@@ -143,7 +141,7 @@ impl ConsoleUi {
                 }
             });
         ui.same_line();
-        ui.child_window("##console-view").build(ui, || {
+        theme::panel_pane(ui, "##console-view", 0.0, WindowFlags::empty(), || {
             if let Some(job) = rows.iter().find(|job| job["id"].as_u64() == self.selected) {
                 self.log.draw(ui, app, job, &mut self.reveal, fonts);
             } else {

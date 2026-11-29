@@ -95,7 +95,11 @@ fn reference_reads_the_row_and_clears_it() {
     assert_eq!(row["target"]["name"], "objects\\test\\kit");
     assert_eq!(row["target"]["group"], "itmc");
     assert_eq!(row["kinds"][0]["group"], "itmc");
-    assert_eq!(row["buttons"], json!({"pick": null, "open": null, "import": null, "clear": null}));
+    // The kit's group has no layout in the invented registry: Import is refused.
+    assert_eq!(
+        row["buttons"],
+        json!({"pick": null, "open": null, "import": crate::app::tag_doc::NO_LAYOUT, "clear": null})
+    );
     assert!(row.get("cleared").is_none(), "nothing was asked");
 
     let cleared = call(

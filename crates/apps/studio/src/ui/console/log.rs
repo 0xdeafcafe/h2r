@@ -121,9 +121,7 @@ impl Stream {
             ui.text_colored(theme::ERROR, why);
         }
         let _font = ui.push_font(fonts.code);
-        ui.child_window("##job-lines")
-            .flags(WindowFlags::HORIZONTAL_SCROLLBAR)
-            .build(ui, || {
+        theme::panel_pane(ui, "##job-lines", 0.0, WindowFlags::HORIZONTAL_SCROLLBAR, || {
                 let follow = self.saved.is_none()
                     && changed
                     && (switched || ui.scroll_y() >= ui.scroll_max_y() - 1.0);
