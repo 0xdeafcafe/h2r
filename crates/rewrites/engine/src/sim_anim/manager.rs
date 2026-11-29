@@ -52,15 +52,15 @@ pub const GRAPH_RECORD: u32 = 0x1dd560;
 pub(crate) mod consumers;
 pub use consumers::EventPayloads;
 
-pub fn is_event_consumer(pc: u32) -> bool {
-    lookup(pc).is_some_and(|b| matches!(b.entry, 0xbf600 | 0x166cd1 | 0x166d50 | 0x166d62))
+pub fn is_event_consumer(entry: u32) -> bool {
+    matches!(entry, 0xbf600 | 0x166cd1 | 0x166d50 | 0x166d62)
 }
 
 /// Run the callback with its payload projection owned by the active World.
 pub fn run_event_consumer(
     c: &mut CpuAbi, g: &mut Guest, pc: u32, payloads: &mut EventPayloads,
 ) -> Result<Option<TransferAbi>, GuestFault> {
-    let Some(body) = lookup(pc).filter(|_| is_event_consumer(pc)) else { return Ok(None); };
+    let Some(body) = lookup(pc).filter(|body| is_event_consumer(body.entry)) else { return Ok(None); };
     segment::<128, _>(c, g, pc, body.entry..body.end, body.sites, |c, g, pc| {
         g.allow_large_segment();
         match body.entry {
@@ -76,6 +76,7 @@ pub(crate) mod queries;
 pub(crate) mod resource;
 pub use resource::ResourceState;
 mod watch;
+pub(crate) mod resource_services;
 pub(crate) mod sampling;
 pub(crate) mod tracks;
 pub(crate) mod upper;
@@ -89,6 +90,7 @@ static BODIES: LazyLock<Vec<&'static Body>> = LazyLock::new(|| {
         tracks::BODIES,
         queries::BODIES,
         resource::BODIES,
+        resource_services::BODIES,
         actions::BODIES,
         channel_eval::BODIES,
         channel_select::BODIES,

@@ -5,11 +5,11 @@
 //! starts pending requests in two passes; `0x1237e0(eax record, stack
 //! name)` drops the pending request, waits for the entry's data and
 //! returns its address; `0x1237a0(edi placed)` is the wait; `0x123680(ebx
-//! record)` finds the pending request. The cache's own allocator and I/O
-//! stay guest calls at retail's boundaries: the datum services
-//! `0x16b840`/`0x16b910`/`0x16ba40`/`0x16bc00`, the started count
-//! `0x123970`, the placement `0x123550`, the read `0x1235b0`, the blocking
-//! load `0x1234a0`, the clock `0x3314b0` and the wait's sleep and yield.
+//! record)` finds the pending request. Native cache services implement
+//! the started count, placement, read setup and blocking load in
+//! [`super::resource_services`]. Datum, allocator, I/O, clock and thread
+//! operations dispatch at their retail boundaries.
+//!
 //! The frame service owns the same cache's tick
 //! ([`crate::frame_services::resource_cache`]).
 use super::*;

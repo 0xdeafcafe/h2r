@@ -12,7 +12,13 @@ const ALLOCATE_DATUM: u32 = 0x16b910;
 const SUBMIT: u32 = 0x213760;
 const WAIT: u32 = 0x1237a0;
 
-pub const GUEST_CALLS: &[u32] = &[ALLOCATE, RENORMALISE, ALLOCATE_DATUM, SUBMIT, WAIT];
+// The allocator invokes the callback pointers installed by ensure.
+const BLOCK_CALLBACK: u32 = 0x1238f0;
+const RETRY_COMPLETE_CALLBACK: u32 = 0x1238b0;
+
+pub const GUEST_CALLS: &[u32] = &[
+    ALLOCATE, RENORMALISE, ALLOCATE_DATUM, SUBMIT, WAIT, BLOCK_CALLBACK, RETRY_COMPLETE_CALLBACK,
+];
 
 pub(super) const BODIES: &[Body] = &[
     body!(0x1234a0, 0x123545, &[0x1234b6, 0x1234f7, 0x123525], ensure),
@@ -52,7 +58,7 @@ fn ensure(c: &mut CpuAbi, g: &mut Bus<'_>, pc: u32) -> sim_native::Result {
                     push(c, g, c.esi)?;
                     c.esi = g.u32(CACHE)?;
                     push(c, g, c.edi)?;
-                    g.set_u32(at(c.esi, 0x20), 0x1238f0)?;
+                    g.set_u32(at(c.esi, 0x20), BLOCK_CALLBACK)?;
                     g.set_u32(at(c.esi, 0x24), 0)?;
                     c.edi = 3;
                     return retry_allocate(c, g);
@@ -77,8 +83,8 @@ fn ensure(c: &mut CpuAbi, g: &mut Bus<'_>, pc: u32) -> sim_native::Result {
 
 fn restore_callbacks(c: &mut CpuAbi, g: &mut Bus<'_>) -> Result<(), GuestFault> {
     c.edi = pop(c, g)?;
-    g.set_u32(at(c.esi, 0x20), 0x1238f0)?;
-    g.set_u32(at(c.esi, 0x24), 0x1238b0)?;
+    g.set_u32(at(c.esi, 0x20), BLOCK_CALLBACK)?;
+    g.set_u32(at(c.esi, 0x24), RETRY_COMPLETE_CALLBACK)?;
     c.esi = pop(c, g)?;
     Ok(())
 }

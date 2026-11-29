@@ -8,7 +8,7 @@
 use std::any::Any;
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 
-use engine::sim_anim::manager::GraphNames;
+use engine::sim_anim::manager::{EventPayloads, GraphNames, ResourceState};
 use guest_layout::memory::MemFault;
 use hooks::{BuildError, Builder, Feature, Manifest, SnapshotPolicy};
 use sim_objects::store::{LIGHTS, LightsStore, SharedLights, import_lights, scatter_lights};
@@ -202,6 +202,8 @@ pub fn with_all_stores(
 ) -> World {
     let mut w = World::new(1);
     w.hold_derived(Arc::new(Mutex::new(GraphNames::default())));
+    w.hold_derived(Arc::new(Mutex::new(EventPayloads::default())));
+    w.hold_derived(Arc::new(Mutex::new(ResourceState::default())));
     w.attach(Box::new(ScriptStore(scripts))).expect("a world without one takes the scripts store");
     w.attach(Box::new(sim_effects::table::EffectsStore(effects))).expect("a world without one takes the effects store");
     w.attach(Box::new(LightsStore(lights))).expect("a world without one takes the lights store");
@@ -243,6 +245,12 @@ pub static WORLD: LazyLock<Mutex<World>> = LazyLock::new(|| {
 /// them then, and a reader of them panics by name ([`with_players`]).
 pub fn placeholder(real: &World) -> World {
     let mut w = World::new(1);
+    if let Some(resources) = real.derived::<Arc<Mutex<ResourceState>>>() {
+        w.hold_derived(Arc::clone(resources));
+    }
+    if let Some(events) = real.derived::<Arc<Mutex<EventPayloads>>>() {
+        w.hold_derived(Arc::clone(events));
+    }
     if let Some(names) = real.derived::<Arc<Mutex<GraphNames>>>() {
         w.hold_derived(Arc::clone(names));
     }
@@ -267,6 +275,14 @@ pub fn lock(w: &Mutex<World>) -> MutexGuard<'_, World> {
 /// while a native tick row borrows that World.
 pub(crate) fn graph_names() -> Arc<Mutex<GraphNames>> {
     Arc::clone(lock(&WORLD).derived().expect("world holds animation graph names"))
+}
+
+pub(crate) fn animation_resources() -> Arc<Mutex<ResourceState>> {
+    Arc::clone(lock(&WORLD).derived().expect("world holds animation resource state"))
+}
+
+pub(crate) fn animation_events() -> Arc<Mutex<EventPayloads>> {
+    Arc::clone(lock(&WORLD).derived().expect("world holds animation event payloads"))
 }
 
 /// The process world's players state, for a reader between ticks (the

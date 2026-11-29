@@ -36,6 +36,8 @@ mod graph;
 mod resource;
 #[path = "manager_differential/consumers.rs"]
 mod consumers;
+#[path = "manager_differential/resource_services.rs"]
+mod resource_services;
 
 const RAM: usize = 8 << 20;
 const DATA: u32 = 0x0061_0000;
@@ -130,6 +132,7 @@ impl<'a> Harness<'a> {
             (0x1c6440..=0x1c7450).contains(pc) || (0x1cb000..0x1ce000).contains(pc)
         ).collect();
         entries.extend([0x1ce110, 0x1d9320, 0x1daea0, 0x1dafc0, 0x1daff0, 0x1db170, 0x1dbc80, 0x1dd4c0, 0x1dd560, 0x1dd7c0, 0x1dd840, 0x1dd9d0, 0x1ddb40, 0x279d80, 0x279e40, 0x27a060, 0x27a380, 0x2963f0]);
+        entries.extend([0x1234a0, 0x123550, 0x1235b0, 0x123970]);
         entries.extend([0x123680, 0x1236f0, 0x1237a0, 0x1237e0, 0x1239d0]);
         entries.extend([0xbf600, 0x166cd1, 0x166d50, 0x166d62]);
         let registered: BTreeSet<_> = bodies.keys().copied().collect();
@@ -167,7 +170,7 @@ impl<'a> Harness<'a> {
         let expected = original_boundary(&mut self.code, body, &mut original, mem);
         let actual = if entry == manager::GRAPH_RECORD {
             manager::run_graph_record(regs, &mut self.native, &mut self.graph_names)
-        } else if manager::is_event_consumer(pc) {
+        } else if manager::is_event_consumer(entry) {
             manager::run_event_consumer(regs, &mut self.native, pc, &mut self.event_payloads)
         } else if manager::uses_resource_state(entry) {
             manager::run_resource(regs, &mut self.native, pc, &mut self.resources)
@@ -288,6 +291,7 @@ fn every_manager_entry_and_return_site() {
     graph::cases(&mut h);
     resource::cases(&mut h);
     consumers::cases(&mut h);
+    resource_services::cases(&mut h);
     let required: BTreeSet<_> = h.bodies.values().flat_map(|b| {
         std::iter::once(b.entry).chain(b.sites.iter().copied()).map(move |pc| (b.entry, pc))
     }).collect();
