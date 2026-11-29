@@ -11,9 +11,8 @@ hosted: the site is our code only, and that rule holds for every later phase.
 
 | Screen | File | What it does |
 |---|---|---|
-| Open screen (the first page) | `play/src/GameMenu.tsx`, `Skyline.tsx` | An original menu over an Amsterdam canal at night; open a disc image or a folder, or drop one |
-| Landing | `play/src/Landing.tsx`, `city.ts` | Once a disc opens: our menu (Play, Browse tags, Open another disc) over Amsterdam's real buildings, streamed as 3D Tiles from Kadaster's 3D Basisvoorziening on PDOK (CC BY 4.0, credited on the screen) with three.js and `3d-tiles-renderer` |
-| Report | `play/src/Report.tsx` | The XBE's certificate, sections and XDK libraries, each map, and a tag browser |
+| Home, the one screen | `play/src/Home.tsx`, `city.ts` | Our menu over Amsterdam's real buildings: before a disc, open one (picker or drop); after, Play, Browse tags and Open another disc. The buildings stream as 3D Tiles from Kadaster's 3D Basisvoorziening on PDOK (CC BY 4.0, credited on the screen) with three.js and `3d-tiles-renderer` |
+| Report, over Home | `play/src/Report.tsx` | The XBE's certificate, sections and XDK libraries, each map, and a tag browser |
 
 ## How it works
 

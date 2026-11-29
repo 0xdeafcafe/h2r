@@ -1,6 +1,6 @@
 // The landing screen's backdrop: Amsterdam's real buildings, streamed as
 // OGC 3D Tiles from Kadaster's 3D Basisvoorziening on PDOK (CC BY 4.0;
-// the attribution is on the screen, Landing.tsx). The camera drifts in a
+// the attribution is on the screen, Home.tsx). The camera drifts in a
 // slow, low circle over the canal belt at night. Loaded lazily, so three.js is
 // never in the first paint.
 
