@@ -468,7 +468,7 @@ mod tests {
         let fog = v.fog.expect("the fog ran");
         assert_eq!((fog.draws, fog.items, fog.parts, fog.drawn, fog.kept, fog.device_words), (true, 4, 1, true, 3, 6));
         assert!(v.water.is_none(), "the water did not run");
-        let post = v.post.expect("the post passes ran");
+        let post = v.post.as_ref().expect("the post passes ran");
         assert_eq!((post.colour, post.colour_pass, post.effects, post.view_kind), (true, true, 0, 1));
         assert!(serde_json::to_string(&*scene).unwrap().contains("\"slot\":4"));
         assert!(r.carried.is_none() && v.carried.is_empty(), "no sink, no carried part");

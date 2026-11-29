@@ -80,7 +80,6 @@ fn row(g: FakeGuest) -> (Vec<Seen>, Option<u16>) {
     let ledger: &'static Mutex<Ledger> = Box::leak(Box::new(Mutex::new(Ledger::new())));
     let rows: &'static Rows<'static> = Box::leak(Box::new(Rows {
         rate_hz: 4,
-        players: Rows::TESTS.players,
         after: Rows::TESTS.after,
         seam: &NoSeam,
         world: Some(lend),
