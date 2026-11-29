@@ -118,7 +118,8 @@ fn bit_nine_turns_the_point_about_the_cross_scaled_by_the_distance() {
     let mut h = world(0x200, 0.0, [3.0, 4.0, 0.0]);
     // Phase 0: sin 0, cos 1: the normalised cross of (0.6, 0.8, 0) and up, by 5 * 0.5.
     near(run(&mut h), [3.0 - 0.8 * 2.5, 4.0 + 0.6 * 2.5, 0.0]);
-    assert_eq!(h.log.iter().filter(|l| l.as_str() == "normalize").count(), 2);
+    // The direction is scaled by 1/length in the kernel; only the cross goes to the host.
+    assert_eq!(h.log.iter().filter(|l| l.as_str() == "normalize").count(), 1);
 }
 
 #[test]

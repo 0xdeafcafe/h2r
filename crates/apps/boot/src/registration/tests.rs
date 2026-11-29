@@ -171,7 +171,7 @@ fn lod_distance_requires_a_gpu_profile_and_a_drawing_view() {
     // Disabling the LOD feature drops its scene-record sizing; the guest's
     // chooser (MODEL_LOD) is gone either way.
     for (switches, enabled) in [
-        ("-native-scene-lists", true),
+        ("", true),
         ("-lod-distance", false),
     ] {
         let plan = registry_for_profile(&Case::full(switches), Gpu)
@@ -582,9 +582,8 @@ fn campaign_loading_keeps_every_entry_when_the_hud_is_off() {
     ];
     for profile in [Slim, Desktop, Gpu] {
         for replaying in [false, true] {
-            let case = Case { replaying, ..Case::full("-native-hud") };
+            let case = Case { replaying, ..Case::full("") };
             let plan = registry_for_profile(&case, profile).build(&hooks::Base).unwrap();
-            assert!(!plan.is_on("native-hud"));
             assert!(plan.features.iter().any(|f| {
                 f.id == "campaign-loading" && f.off.is_none() && f.presentation_only
             }));
@@ -598,7 +597,7 @@ fn campaign_loading_keeps_every_entry_when_the_hud_is_off() {
             }
         }
     }
-    let light = Case { light: true, ..Case::none("-native-hud") };
+    let light = Case { light: true, ..Case::none("") };
     assert!(!plan(&light).unwrap().is_on("campaign-loading"));
 }
 

@@ -125,7 +125,7 @@ on tick {
     // slot 0x2bcbb0 makes a ball whose record is gone.
     missing = -1
     walk = 0
-    for each oddball_spawn s {
+    for each oddball_spawn _s {
         if missing < 0 and walk < clamp(ball_count, 1, most_balls) and count(objectives o where not o.gone and o.slot == walk) == 0 {
             missing = walk
         }

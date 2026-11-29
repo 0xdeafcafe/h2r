@@ -651,7 +651,7 @@ on kill(victim, killer) {
 #[test]
 fn the_builtins_use_time_constants_and_match() {
     assert!(builtin::SIEGE.contains("option capture_time: time"));
-    assert!(builtin::ODDBALL.contains("player var held: time"));
+    assert!(builtin::ODDBALL.contains("object var held: time"));
     assert!(builtin::VIP.contains("match victim.role"));
     assert!(builtin::KING.contains("fn rival(a: player, b: player) -> bool ="));
     assert!(builtin::CTF.contains("const assault = 0") && builtin::ASSAULT.contains("const assault = 1"));

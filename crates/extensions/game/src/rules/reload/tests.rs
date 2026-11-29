@@ -134,7 +134,7 @@ fn restarting_a_script_index_record_accepts_a_script_whose_settings_fit_it() {
 
 #[test]
 fn a_script_this_host_cannot_run_is_refused_before_anything() {
-    let src = format!("{}\non pickup(p, o) {{ score(p, 1) }}\n", ::rules::builtin::SLAYER);
+    let src = format!("{}\non join(p) {{ score(p, 1) }}\n", ::rules::builtin::SLAYER);
     let ir = ::rules::compile(&src).unwrap();
     match decide(&host(Seat::Alone), Some(&slayer()), &ir, ReloadMode::Auto) {
         Decision::Refuse(why) => assert!(why.starts_with("this host cannot run the script"), "{why}"),

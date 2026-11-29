@@ -31,7 +31,7 @@ pub const ID: &str = "render-entries-unreached";
 
 /// The front-end entries replaced by a native stage in the GPU profile and
 /// called only from the frame step: the UI draws (`native_hud`), the pass
-/// setups, the target and clear cuts, the flare, fog and screen-effect
+/// setups, the target and clear cuts, the flare and screen-effect
 /// passes, the transparent and decal entries, and the scene-list seams.
 pub const ENTRIES: &[&Point] = &[
     // The UI draws: strings, quads, rectangles, outlines, the modal blur.
@@ -55,16 +55,13 @@ pub const ENTRIES: &[&Point] = &[
     &points::PIXEL_COMBINER_SET,
     &points::STAGE_TEXTURES_COMMIT,
     &points::STAGE_TEXTURES_REBIND,
-    // The screen effect, the water end, the flares, the fog fans.
+    // The screen effect, the water end, the flares.
     &points::SCREEN_EFFECT,
     &points::WATER_TEARDOWN,
     &points::FLARE_GLOW,
     &points::VISIBILITY_WALK,
     &points::VISIBILITY_READ,
     &points::LIGHT_VOLUME_SPRITES,
-    &points::FOG_LAYERS_SETUP,
-    &points::FOG_LAYERS_COMPOSITE_SETUP,
-    &points::FOG_COMPOSITE_SETUP,
     // The transparent and decal draws.
     &points::TRANSPARENT_GEOMETRY,
     &points::DECAL_DECORATOR_DRAW,
@@ -99,6 +96,11 @@ pub const LIST_BUILDERS: &[&Point] = &[
     &points::LAYER_ENTRIES,
     &points::LAYER_BUILD,
     &points::WORLD_GEOMETRY_BUILD,
+    // The second fog's fan setups: the frame step draws the fans itself
+    // (`native_fog_fans`) and the fan walk 0x00025dc0 is pruned.
+    &points::FOG_LAYERS_SETUP,
+    &points::FOG_LAYERS_COMPOSITE_SETUP,
+    &points::FOG_COMPOSITE_SETUP,
 ];
 
 /// The entries whose points the GPU stages define themselves: the particle

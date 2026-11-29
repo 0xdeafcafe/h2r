@@ -114,7 +114,7 @@ fn a_record_of_the_script_index_with_no_script_runs_nothing() {
     s.lock().start(&m, false);
     let state = s.lock().state();
     assert!(!state.running);
-    assert_eq!(state.refused.as_deref(), Some("the record names no script"));
+    assert_eq!(state.refused.as_deref(), Some("an editing session's record runs no rules"));
 }
 
 #[test]
