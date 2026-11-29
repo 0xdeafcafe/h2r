@@ -69,6 +69,18 @@ pub struct ScenarioAi {
     pub f8: f32,
 }
 
+/// One element of the scenario's flock block (stride `0x84`; the block's count is at `[0x4e0350] + 0x350`):
+/// the fields `293b30` reads.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ScenarioFlock {
+    /// `+0x0`: the structure bsp the flock belongs to.
+    pub bsp: i16,
+    /// `+0x1c`: how many objects a second the flock spawns.
+    pub f1c: f32,
+    /// `+0x32`: the most objects the flock holds.
+    pub max_objects: i16,
+}
+
 impl AiTags {
     /// The first dword of the first element of `character`'s block at tag `+0x38` (count `+0x34`),
     /// taken from the nearest tag in its parent chain whose count is above zero. `None` when
@@ -119,5 +131,11 @@ impl AiTags {
     pub fn character_block_3c(&self, character: u32, key: i16) -> Option<CharBlock3c> {
         let _ = (character, key);
         gap!("AiTags::character_block_3c: the character tag's block at +0xdc", 0x1e53e0)
+    }
+
+    /// The scenario's flock `index` names, `None` for an index outside its block (`293b30`).
+    pub fn scenario_flock(&self, index: i16) -> Option<ScenarioFlock> {
+        let _ = index;
+        gap!("AiTags::scenario_flock: the scenario's flock block at +0x350", 0x293b30)
     }
 }

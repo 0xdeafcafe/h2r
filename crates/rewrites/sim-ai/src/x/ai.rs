@@ -214,6 +214,27 @@ pub fn f25d770(cx: &mut AiCx, actor: impl Word, object: impl Word) -> u32 {
     call(cx, 0x25d770, &[(Reg::Eax, actor.word())], &[object.word()]).eax
 }
 
+/// `2938c0` (`eax` a flock): marks the flock's objects, and whether any of them is marked (`al`).
+pub fn f2938c0(cx: &mut AiCx, flock: Handle) -> bool {
+    call(cx, 0x2938c0, &[(Reg::Eax, flock.raw())], &[]).eax as u8 != 0
+}
+
+/// `293130` (stack 0 a flock): makes the flock's next object; its handle, none (all ones) when none is made.
+/// It draws the seed, so a seam on it declares `Rng` in `writes`.
+pub fn f293130(cx: &mut AiCx, flock: Handle) -> u32 {
+    call(cx, 0x293130, &[], &[flock.raw()]).eax
+}
+
+/// `293a20` (stack 0 a flock).
+pub fn f293a20(cx: &mut AiCx, flock: Handle) {
+    call(cx, 0x293a20, &[], &[flock.raw()]);
+}
+
+/// `294380` (`eax` a flock, stack 0 an object): hands the object on.
+pub fn f294380(cx: &mut AiCx, flock: Handle, object: Handle) {
+    call(cx, 0x294380, &[(Reg::Eax, flock.raw())], &[object.raw()]);
+}
+
 /// `2628f0` (stack 0 an actor): the actor lets go of its prop reference to its target
 /// (`[0x470fa0]`, none).
 pub fn f2628f0(cx: &mut AiCx, actor: Handle) {
