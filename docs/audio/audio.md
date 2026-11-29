@@ -192,13 +192,15 @@ involved.
 
 A voice with `VoiceParams::mix_bins = Some(pairs)` is routed by its
 `(bin, volume mB)` pairs instead of the plain stereo path (`None`, kept for
-voices nobody routed). `route` folds the 32 MCPX bins to stereo:
+voices nobody routed). `route` folds the 32 MCPX bins to stereo, the speaker
+bins by the ITU-R BS.775 downmix (`L = FL + 0.707·C + 0.707·BL`):
 
 | bins | goes to |
 |---|---|
-| 0, 4 / 1, 5 | left / right |
+| 0 / 1 | left / right |
 | 2 (centre) | both at -3 dB |
-| 3 (LFE), 31+ | dropped |
+| 4 / 5 (back) | left / right at -3 dB |
+| 3 (LFE), 32..=0xff | dropped |
 | 10 (I3DL2 send) | the mixer's reverb once an environment is set (`Mixer::set_reverb`); else dropped |
 | 6, 8 / 7, 9 (crosstalk front/back) | left / right; a 3D voice is panned here, front pairs weighted by `Spatial::front`, back by `1 - front` |
 | 11..=30 (FX sends) | every playing `MixIn` whose input bin it is; else dropped |
@@ -231,11 +233,12 @@ listener is. The model is a pure function of the source, the listener and
 the voice's own clock, so a render is deterministic. The default stereo mix
 uses a simple DirectSound panner.
 
-- **Pan**: `p` is the source direction's dot with the listener's right axis
-  (`top × front`), in -1..1. Equal-power, narrowed by `PAN_WIDTH = 0.8` so a
-  hard-side source keeps a little of the far channel:
-  `t = (0.8·p + 1)·π/4`, `left = min(1, √2·cos t)`, `right = min(1, √2·sin t)`
-  (both 1 at the centre).
+- **Pan** (`dsound::pan_gains`): `p` is the source direction's dot with the
+  listener's right axis (`top × front`), in -1..1. Equal power, narrowed by
+  `PAN_WIDTH = 0.8` so a hard-side source keeps a little of the far channel:
+  `t = (0.8·p + 1)·π/4`, `left = √2·cos t`, `right = √2·sin t`. Both are 1
+  at the centre and `left² + right² = 2` everywhere, so a source is as loud
+  beside the listener as in front; hard right is `+2.9 dB / -13 dB`.
 - **Front/back**: `front = (1 + z)/2`, z the direction's dot with the
   listener's front; it only splits the crosstalk front/back pairs, which fold
   to the same side.

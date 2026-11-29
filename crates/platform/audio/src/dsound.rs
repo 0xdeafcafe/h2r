@@ -1020,6 +1020,23 @@ pub const SPEED_OF_SOUND: f32 = 343.0;
 /// fully shadow sound; this stands in for the HRTF the MCPX DSP ran).
 pub const PAN_WIDTH: f32 = 0.8;
 
+/// The stereo pan law for a source whose direction's dot with the
+/// listener's right axis is `p` (-1 hard left, 1 hard right): equal power,
+/// `t = (PAN_WIDTH * p + 1) * pi / 4`, `left = sqrt(2) cos t`,
+/// `right = sqrt(2) sin t`. `left^2 + right^2 = 2` wherever the source is,
+/// so a source keeps its loudness as it moves round the listener, and a
+/// centred one keeps unity gain in both channels. A hard-side source's near
+/// channel is +2.9 dB and its far one -13 dB. NaN is centred.
+pub fn pan_gains(p: f32) -> (f32, f32) {
+    let p = if p.is_nan() { 0.0 } else { p.clamp(-1.0, 1.0) };
+    // In f64 so a centred source comes out at exactly 1.
+    let t = (f64::from(p * PAN_WIDTH) + 1.0) * std::f64::consts::FRAC_PI_4;
+    (
+        (std::f64::consts::SQRT_2 * t.cos()) as f32,
+        (std::f64::consts::SQRT_2 * t.sin()) as f32,
+    )
+}
+
 /// The 3D listener (`IDirectSound::SetPosition` & co.).
 ///
 /// The Xbox ran HRTF and crosstalk cancellation for 3D voices on the MCPX
@@ -1109,10 +1126,11 @@ impl Listener {
     /// - **Direction.** The source position relative to the listener (or as
     ///   given, for [`Mode3d::HeadRelative`]) is projected on the listener's
     ///   right axis: `p = x / distance` in `-1..=1` (front and back fold
-    ///   together). With `p' = p * PAN_WIDTH` and `t = (p' + 1) * pi / 4`,
-    ///   `left = min(1, sqrt(2) cos t)` and `right = min(1, sqrt(2) sin t)`:
-    ///   the sine/cosine equal-power law, scaled so a centred source keeps
-    ///   unity gain in both channels. A source at the listener is centred.
+    ///   together), then panned by [`pan_gains`]: with `p' = p * PAN_WIDTH`
+    ///   and `t = (p' + 1) * pi / 4`, `left = sqrt(2) cos t` and
+    ///   `right = sqrt(2) sin t`, the sine/cosine equal-power law scaled so
+    ///   a centred source keeps unity gain in both channels. A source at the
+    ///   listener is centred.
     /// - **Front/back.** `front = (1 + z / distance) / 2` splits the voice
     ///   between the front and back crosstalk mix bins (see `crate::route`).
     /// - **Distance.** The DirectSound 3D inverse model, in world units:
@@ -1150,10 +1168,7 @@ impl Listener {
             ),
             None => (0.0, 1.0),
         };
-        // In f64 so a centred source comes out at exactly 1.
-        let t = (f64::from(p * PAN_WIDTH) + 1.0) * std::f64::consts::FRAC_PI_4;
-        let left = (std::f64::consts::SQRT_2 * t.cos()).min(1.0) as f32;
-        let right = (std::f64::consts::SQRT_2 * t.sin()).min(1.0) as f32;
+        let (left, right) = pan_gains(p);
 
         let pitch = self.doppler(src, rel);
         let out = Spatial {
@@ -1590,15 +1605,17 @@ mod tests {
         };
         let s = l.spatial(&far);
         assert!((s.gain - 0.2).abs() < 1e-5); // 1 / (1 + 4)
-        // Hard right: right ear full, left ear sqrt(2) cos(0.45 pi) ~ -16 dB.
-        assert_eq!(s.right, 1.0);
+        // Hard right: right ear sqrt(2) sin(0.45 pi) ~ +2.9 dB, left ear
+        // sqrt(2) cos(0.45 pi) ~ -13 dB, the power of a centred source.
+        assert!((s.right - 1.3968).abs() < 1e-3, "{s:?}");
         assert!((s.left - 0.2212).abs() < 1e-3, "{s:?}");
+        assert!((s.left * s.left + s.right * s.right - 2.0).abs() < 1e-5);
         assert!((s.front - 0.5).abs() < 1e-6);
         let left = l.spatial(&Source3d {
             position: Vec3::new(-2.0, 0.0, 0.0),
             ..Default::default()
         });
-        assert_eq!(left.left, 1.0);
+        assert!((left.left - 1.3968).abs() < 1e-3);
         assert!((left.right - 0.2212).abs() < 1e-3);
         let ahead = l.spatial(&Source3d {
             position: Vec3::new(0.0, 0.0, 3.0),
