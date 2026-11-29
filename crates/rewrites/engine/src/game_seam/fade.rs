@@ -10,7 +10,7 @@
 /// The row's guest entry.
 pub const ENTRY: u32 = 0x0013_8eb0;
 /// The game engine globals pointer.
-pub const ENGINE: u32 = crate::post_game::ENGINE;
+pub const ENGINE: u32 = super::engine::ENGINE;
 /// `E+0x1128`: the game is over.
 pub const OVER: u32 = 0x1128;
 /// `E+0x1129`: the end fade ran.

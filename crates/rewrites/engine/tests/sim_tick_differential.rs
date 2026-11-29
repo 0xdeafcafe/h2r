@@ -525,8 +525,8 @@ fn hs_update_matches_lifted() {
 
 #[test]
 fn post_game_matches_lifted() {
-    use engine::post_game::{self, END, ENGINE, ENGINES, GAME, GUEST_CALLS, HELD, SCORED, SHOW};
-    use engine::round_state;
+    use engine::game_seam::engine::{ENGINE, ENGINES, GAME, HELD, SHOW};
+    use engine::game_seam::rounds::{self, END, GUEST_CALLS, SCORED};
     let Some(ram) = image_ram() else { return };
     const G: u32 = 0x0060_0000;
     const E: u32 = 0x0060_2000;
@@ -537,7 +537,12 @@ fn post_game_matches_lifted() {
     const VCALL: u32 = 0x0015_8000;
     let f: fn(entry::Cx) -> EntryFuture = |cx| {
         Box::pin(async move {
-            post_game::run(&cx, 0x40).await?;
+            let game = std::sync::Arc::new(Mutex::new(sim_game::GameState::default()));
+            let mut world = sim_world::World::new(1);
+            world.attach(Box::new(sim_game::GameStore(std::sync::Arc::clone(&game)))).unwrap();
+            let row = engine::game_seam::row(rounds::ENTRY).expect("row 17");
+            let tick = sim_world::Tick { tick: 0, rate_hz: 30, dt: 1.0 / 30.0 };
+            engine::game_seam::run_row(&cx, &mut world, &game, row, &tick).await?;
             Ok(entry::Ret::new(0, 0))
         })
     };
@@ -561,8 +566,8 @@ fn post_game_matches_lifted() {
                                     // The engine object, its vtable and its state virtual.
                                     put(&mut mem, ENGINES + 8, &(if engine != 0 { OBJ } else { 0 }).to_le_bytes());
                                     put(&mut mem, OBJ, &VT.to_le_bytes());
-                                    put(&mut mem, VT + round_state::VIRTUAL, &VCALL.to_le_bytes());
-                                    put(&mut mem, round_state::TIME, &TICKS.to_le_bytes());
+                                    put(&mut mem, VT + 0x90, &VCALL.to_le_bytes());
+                                    put(&mut mem, points::GAME_TIME.base, &TICKS.to_le_bytes());
                                     put(&mut mem, TICKS + 2, &30u16.to_le_bytes());
                                     put(&mut mem, TICKS + 8, &1234u32.to_le_bytes());
                                     put(&mut mem, G + 0x24, &(if round == 0x1f { u32::MAX } else { 0x00ab_0001 }).to_le_bytes());
@@ -580,12 +585,11 @@ fn post_game_matches_lifted() {
                                     // The round step `15c550` runs lifted, whole, with its leaves stubbed.
                                     let stubs: Vec<u32> = GUEST_CALLS
                                         .iter()
-                                        .chain(round_state::GUEST_CALLS)
                                         .copied()
                                         .chain([VCALL])
                                         .collect();
-                                    let pops = [(END, 4), (SCORED, 4), (round_state::OBJECT_FLAGS, 8), (VCALL, 4)];
-                                    let lifted = lifted_phase_popping(post_game::ENTRY, &stubs, &pops, &mut mem);
+                                    let pops = [(END.entry, 4), (SCORED.entry, 4), (rounds::OBJECT_FLAGS.entry, 8), (VCALL, 4)];
+                                    let lifted = lifted_phase_popping(rounds::ENTRY, &stubs, &pops, &mut mem);
                                     let targets = |v: &[Stubbed]| v.iter().map(|c| c.0).collect::<Vec<_>>();
                                     assert_eq!(targets(&ours), targets(&lifted), "{why}");
                                     same_ram(&mem, &guest, &why);

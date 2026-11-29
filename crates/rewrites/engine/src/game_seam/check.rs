@@ -23,7 +23,7 @@ use sim_game::over::{CheckInputs, State};
 /// The row's guest entry.
 pub const ENTRY: u32 = 0x0013_8e40;
 /// The game engine globals pointer.
-pub const ENGINE: u32 = crate::post_game::ENGINE;
+pub const ENGINE: u32 = super::engine::ENGINE;
 /// The players' globals pointer.
 pub const PLAYERS: u32 = 0x004e_8c20;
 /// The game time pointer.

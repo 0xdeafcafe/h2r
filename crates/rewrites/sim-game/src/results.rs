@@ -176,7 +176,7 @@ pub struct PlayerIn {
 }
 
 /// What steps 3, 4 and 6 read from the game and the players.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Inputs {
     /// `0x161e60(team)` for each team.
     pub teams_present: [bool; TEAMS],

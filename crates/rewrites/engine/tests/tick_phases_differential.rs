@@ -213,7 +213,7 @@ fn game_over_fade_matches_lifted() {
     let mut ram = ram;
     put_u32(&mut ram, ENGINE, E);
     put_u32(&mut ram, TIME, T);
-    put_u32(&mut ram, engine::post_game::GAME, G);
+    put_u32(&mut ram, engine::game_seam::engine::GAME, G);
     put_u32(&mut ram, G + 0xc14, 2);
     put_u32(
         &mut ram,
@@ -236,7 +236,7 @@ fn game_over_fade_matches_lifted() {
                         put(&mut mem, E + 0x1128, &[over, faded]);
                         put_u32(&mut mem, E + 0x112c, left as u32);
                         put_u32(&mut mem, T + 4, length.to_bits());
-                        put_u32(&mut mem, engine::post_game::ENGINES + 8, engine);
+                        put_u32(&mut mem, engine::game_seam::engine::ENGINES + 8, engine);
                         case(ENTRY, &[engine::tick_phases::sound_classes::END_FADE], &[], &mem, &why);
                         cases += 1;
                     }
@@ -254,10 +254,11 @@ fn game_over_fade_matches_lifted() {
 /// local, in the session or unknown.
 #[test]
 fn game_results_matches_lifted() {
-    use engine::tick_phases::game_results::{
-        BLOCK, ENTRY, GUEST_CALLS, HELD, LOCAL_ID, OPENED, PLAYER_GLOBALS, PLAYERS, SESSION, SHOW,
-        STANDINGS,
+    use engine::game_seam::engine::{HELD, SHOW};
+    use engine::game_seam::results::{
+        BLOCK, ENTRY, LOCAL_ID, OPENED, PLAYER_GLOBALS, PLAYERS, SESSION, STANDINGS, TIME,
     };
+    const GUEST_CALLS: &[u32] = &[TIME, STANDINGS];
     let Some(ram) = image_ram() else { return };
     const G: u32 = 0x0060_0000;
     const E: u32 = 0x0060_2000;
@@ -267,10 +268,10 @@ fn game_results_matches_lifted() {
     const SESS: u32 = 0x0060_9000;
     const PEERS: u32 = 0x0061_0000;
     let mut ram = ram;
-    put_u32(&mut ram, engine::post_game::GAME, G);
-    put_u32(&mut ram, engine::post_game::ENGINE, E);
+    put_u32(&mut ram, engine::game_seam::engine::GAME, G);
+    put_u32(&mut ram, engine::game_seam::engine::ENGINE, E);
     put_u32(&mut ram, G + 0xc14, 2);
-    put_u32(&mut ram, engine::post_game::ENGINES + 8, 0x0060_6000);
+    put_u32(&mut ram, engine::game_seam::engine::ENGINES + 8, 0x0060_6000);
     put(&mut ram, G + 0xe, &0b1011u16.to_le_bytes());
     put(&mut ram, E + 0x184, &[1]);
     put_u32(&mut ram, PLAYERS, HDR);
@@ -732,7 +733,8 @@ fn object_list_update_matches_lifted() {
 /// the AI's 0 names actor 0).
 #[test]
 fn game_save_policy_matches_lifted() {
-    use engine::tick_phases::game_save_policy::*;
+    use engine::game_seam::policy::GUEST_CALLS;
+    use engine::game_seam::save::*;
     let Some(ram) = image_ram() else { return };
     const T: u32 = 0x0060_0000;
     const E: u32 = 0x0060_1000;

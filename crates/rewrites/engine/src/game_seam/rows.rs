@@ -1,22 +1,35 @@
-//! Rows 19, 20, 21 and 23 as the driver's `World` rows (docs/engine/sim-world.md,
-//! "World rows and callouts"). The steps are `sim_game::rows`, pure over the
-//! game store; these bodies run them over the `Access` the driver builds and
-//! make the two guest calls the rows still need as declared callees:
+//! Rows 6, 7, 17, 19, 20, 21, 22 and 23 as the driver's `World` rows
+//! (docs/engine/sim-world.md, "World rows and callouts"). The steps are
+//! `sim_game::rows` and `sim_game::rounds`, pure over the game store; these
+//! bodies run them over the `Access` the driver builds and make the guest
+//! calls the rows still need as declared callees:
 //!
-//! | Row | Callee | Called |
+//! | Row | Callees | Called |
 //! |---|---|---|
+//! | 6 `game_engine` | the engine's update `0x15c150` ([`ENGINE_UPDATE`]) | once; its virtuals are the guest's |
+//! | 7 `stats_update` | the CRT `time`, the engine's standings `0x23f3e0` | the clock when the block opens; the standings when the game is ranked |
+//! | 17 `post_game` | the round's leaves and the engine's state virtual | by the round state, see [`post_game_body`] |
 //! | 19 `state_4f55ec_update` | the AI's notice `0x1c9830` ([`AI_NOTICE`]) | once per timer that fires, after that timer |
 //! | 21 `script_globals_step` | the end fade `0x188cd0` ([`END_FADE`]) | once, when the countdown first reaches the fade's threshold |
+//! | 22 `game_save_policy` | the AI's blocker and eight safety queries, the save module `0x12b790` ([`SAVE_CALL`]) | by the policy, see [`save_body`] |
 //!
 //! A callout's seam scatters the game store's dirty records before the call
-//! (`sim_bridge::world::scatter_dirty`), so the guest sees the timers as the
-//! row left them. Rows 20 and 23 call nothing.
+//! (`sim_bridge::world::scatter_dirty`), so the guest sees the records as the
+//! row left them, and imports the callee's writes after it, so the row
+//! reads what the callee left. Rows 20 and 23 call nothing. What a body
+//! reads in the guest's frame ([`Callouts::frame`]) is named where it does:
+//! an argument block, an out-parameter, a byte a returned pointer names,
+//! and the shield top-up.
 
 use sim_game::rows as steps;
 use sim_world::{Access, StoreId, StoreSet, Tick};
 
-use super::timers;
+use super::{engine, results, timers};
 use crate::sim_tick::{Callee, Callouts, RECORD_SIZE, RowFuture, WorldRow};
+
+pub(super) const fn callee(entry: u32, name: &'static str, reads: StoreSet, writes: StoreSet) -> Callee {
+    Callee { entry, name, reads, writes }
+}
 
 /// The AI's notice of a fired pair: it reads the timer's record in the
 /// guest's table and writes the AI's state.
@@ -93,3 +106,59 @@ fn clock_body<'a>(a: &'a mut Access<'_>, t: &'a Tick, _: &'a Callouts<'a>) -> Ro
         Ok(())
     })
 }
+
+/// The engine's update: the game type's round logic, the engine's virtuals
+/// and the leaves under them are the guest's lifted body. It reads the
+/// players and the objects and writes the game and the extensions' state.
+pub const ENGINE_UPDATE: Callee = callee(
+    engine::ENTRY,
+    "game_engine",
+    StoreSet::of(&[StoreId::Players, StoreId::Objects]),
+    StoreSet::of(&[StoreId::Game, StoreId::Ext]),
+);
+
+/// Row 6: the engine's update, called once.
+pub const ENGINE: WorldRow = WorldRow { body: engine_body, callees: &[ENGINE_UPDATE] };
+
+fn engine_body<'a>(_: &'a mut Access<'_>, _: &'a Tick, c: &'a Callouts<'a>) -> RowFuture<'a> {
+    Box::pin(async move {
+        c.call(&ENGINE_UPDATE, c.guest_call(&ENGINE_UPDATE).ebx(c.record())).await?;
+        Ok(())
+    })
+}
+
+/// The CRT `time`: the kernel's clock, which no store holds.
+pub const TIME_CALL: Callee = callee(results::TIME, "crt_time", StoreSet::EMPTY, StoreSet::EMPTY);
+
+/// The engine's standings: players and teams sorted by the engine's score,
+/// written into the caller's frame.
+pub const STANDINGS: Callee = callee(results::STANDINGS, "standings", StoreSet::of(&[StoreId::Game, StoreId::Players]), StoreSet::EMPTY);
+
+/// Row 7.
+pub const RESULTS: WorldRow = WorldRow { body: results_body, callees: &[TIME_CALL, STANDINGS] };
+
+fn results_body<'a>(a: &'a mut Access<'_>, _: &'a Tick, c: &'a Callouts<'a>) -> RowFuture<'a> {
+    Box::pin(async move {
+        if !steps::results_shown(a) {
+            return Ok(());
+        }
+        if let Some(row) = steps::results_open(a) {
+            let call = c.guest_call(&TIME_CALL).reserve(RECORD_SIZE.wrapping_add(results::OPEN_DEPTH)).args([0]);
+            let now = c.call(&TIME_CALL, call).await?.eax;
+            steps::results_opened(a, now, row);
+        }
+        if steps::results_teams(a) {
+            let below = RECORD_SIZE.wrapping_add(results::FRAME);
+            let at = c.record().wrapping_sub(results::FRAME).wrapping_add(results::STANDINGS_AT);
+            c.call(&STANDINGS, c.guest_call(&STANDINGS).reserve(below).args([1, 0]).esi(at)).await?;
+            // The standings are the callee's out-block in the frame.
+            let ranks = c.frame(|m| results::standings_in(m, at))?;
+            steps::results_standings(a, &ranks);
+        }
+        steps::results_machines(a);
+        Ok(())
+    })
+}
+
+pub use super::policy::SAVE;
+pub use super::rounds::POST_GAME;
