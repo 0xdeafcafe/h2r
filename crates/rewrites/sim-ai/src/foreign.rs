@@ -51,6 +51,13 @@ pub const UNIT_3D8: Off<u32> = Off::new(0x3d8);
 /// Body `+12c` as a whole word (`1e1a00` sets it to none).
 pub const BODY_12C_WORD: Off<u32> = Off::new(0x12c);
 
+/// Unit body `+13c`: the actor that drives the unit, none when it has none.
+pub const UNIT_ACTOR_13C: Off<u32> = Off::new(0x13c);
+/// Unit body `+138`: the unit's team.
+pub const UNIT_TEAM_138: Off<i16> = Off::new(0x138);
+/// Vehicle body `+24c`: the handle `1c9580` prefers when asked to (`VehiclePart`).
+pub const VEHICLE_24C: Off<u32> = Off::new(0x24c);
+
 /// A field of the swarm block at `block`, `at` bytes in, as an absolute body offset.
 pub fn block_at<T>(block: u32, at: u32) -> Off<T> {
     Off::new(block.wrapping_add(at))

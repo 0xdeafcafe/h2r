@@ -1,9 +1,10 @@
 //! The notices (lane 1): player slots and the unit-side entries `1c9500` to `1ca9f0`,
 //! and the level's init of the AI (`1c79f6`, `1c8010`).
 
-use sim_world::Pool;
+use sim_world::{Handle, Pool};
 
 use crate::cx::AiCx;
+use crate::foreign;
 use crate::entry::{Entry, Port};
 use crate::records::{AiGlobals, PLAYER_SLOTS};
 
@@ -15,6 +16,9 @@ pub const PORTS: &[Port] = &[
     (0x1c8010, "notices::f1c8010"),
     (0x1c80f0, "notices::f1c80f0"),
     (0x1c8150, "notices::f1c8150"),
+    (0x1c9500, "notices::f1c9500"),
+    (0x1c9a00, "notices::f1c9a00"),
+    (0x1c9580, "notices::f1c9580"),
 ];
 
 /// Functions of this module called from outside the AI.
@@ -103,6 +107,90 @@ pub fn f1c80f0(cx: &mut AiCx, player: u32) {
             s.set_near_timer(0);
             cx.ai.player_slots.set_slot(i, &s);
             return;
+        }
+    }
+}
+
+/// `1c9500` (`ecx` an object, stdcall: `actor`, `flag`): whether the object is a unit driven by
+/// an actor of another team (`1df560`); with `flag`, that actor is also told of this one (`25c050`).
+pub fn f1c9500(cx: &mut AiCx, object: u32, actor: Handle, flag: bool) -> bool {
+    if object == NONE {
+        return false;
+    }
+    let (link, other_team) = {
+        let body = cx.obj(object);
+        (body.field(foreign::UNIT_ACTOR_13C), body.field(foreign::UNIT_TEAM_138))
+    };
+    if link == NONE {
+        return false;
+    }
+    let team = cx.actor(actor).team();
+    if crate::x::ai::f1df560(cx, team, other_team) {
+        return false;
+    }
+    if flag {
+        crate::x::ai::f25c050(cx, link, actor);
+    }
+    true
+}
+
+/// `1c9580` (`edi` an object, `flag` on the stack): the object that carries it (a unit's driver,
+/// or its vehicle with `flag`: `+0x24c`, else `+0x248`), the object itself when nothing carries it,
+/// none for a non-unit.
+pub fn f1c9580(cx: &mut AiCx, object: u32, flag: bool) -> u32 {
+    if object == NONE {
+        return NONE;
+    }
+    if !crate::x::obj::fbadc0(cx, Handle::from_raw(object), 3) {
+        return NONE;
+    }
+    let body = cx.obj(object);
+    if flag {
+        let v = body.field(foreign::VEHICLE_24C);
+        if v != NONE {
+            return v;
+        }
+    }
+    let carrier = body.field(foreign::VEHICLE_CARRIER);
+    if carrier == NONE { object } else { carrier }
+}
+
+/// `1c9a00`: each active actor refreshes the props it holds references to: the team of the prop's object,
+/// whether the actor's team is hostile to it (`1df560`) and its other relation (`1df5d0`), and the
+/// reference's track gets `265d30`'s value.
+pub fn f1c9a00(cx: &mut AiCx) {
+    let mut it = crate::actors::ActorIter::new(true);
+    while let Some(a) = crate::actors::f1e46c0(cx, &mut it) {
+        let team = cx.actor(a).team();
+        let mut pr = cx.actor(a).prop_refs();
+        while pr != NONE {
+            let (prop, object, next, track) = {
+                let Some(h) = cx.ai.prop_refs.handle_at(pr as u16) else {
+                    panic!("sim-ai: prop reference slot {:#x} is free", pr & 0xffff);
+                };
+                let r = cx.ai.prop_refs.get(h).expect("live");
+                (r.prop(), r.object(), r.next(), r.track())
+            };
+            let object_team: i16 = cx.obj(object).field(foreign::UNIT_TEAM_138);
+            {
+                let Some(h) = cx.ai.props.handle_at(prop as u16) else {
+                    panic!("sim-ai: prop slot {:#x} is free", prop & 0xffff);
+                };
+                let hostile = crate::x::ai::f1df560(cx, team, object_team);
+                let other = crate::actors::f1df5d0(cx, team, object_team);
+                let p = cx.ai.props.get_mut(h).expect("live");
+                p.set_team(object_team);
+                p.set_o23(u8::from(hostile));
+                p.set_o24(u8::from(other));
+            }
+            if track != NONE {
+                let value = crate::x::ai::f265d30(cx, a, Handle::from_raw(pr));
+                let Some(t) = cx.ai.tracks.handle_at(track as u16) else {
+                    panic!("sim-ai: track slot {:#x} is free", track & 0xffff);
+                };
+                cx.ai.tracks.get_mut(t).expect("live").set_o_ac(value);
+            }
+            pr = next;
         }
     }
 }

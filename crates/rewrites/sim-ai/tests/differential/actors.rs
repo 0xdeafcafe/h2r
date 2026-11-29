@@ -32,6 +32,7 @@ fn actor_in_eax() -> Args {
 pub fn cases() -> Vec<Case> {
     use Cmp::*;
     vec![
+        sim_ai::case!(0x1df5d0, "team relation, a team none", seed: active_actor, args: Args::none().with_reg(Reg::Ecx, 0xffff).with_reg(Reg::Esi, 1), compare: [Ret]),
         sim_ai::case!(0x1e46c0, "next active actor", seed: active_actor, args: Args::none(), compare: [Ret, Actors]),
         sim_ai::case!(0x1e13f0, "actor without a unit or swarm", seed: active_actor, args: actor_in_eax(), compare: [Ret]),
         sim_ai::case!(0x1e1740, "clear +0x3cc, then the layers", seed: active_actor, args: Args::none().with_reg(Reg::Ebx, 0).with_stack(0, 0), compare: [Actors]),

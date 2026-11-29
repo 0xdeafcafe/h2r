@@ -3,6 +3,10 @@
 guest_layout::record! {
     /// One prop reference, `0x3c` bytes with the salt word. Module `perception`.
     pub struct PropRef: 0x3c, storage = bytes, salt_bytes = 2 {
+        /// The prop the reference is to (`1c9a00`).
+        prop @ 0x8: u32,
+        /// The object of the prop (`1c9a00`).
+        object @ 0x20: u32,
         /// The track the reference holds, none when it has none (`1e1a00`).
         track @ 0x14: u32,
         /// The next prop reference of the same actor (`1e1a00`).

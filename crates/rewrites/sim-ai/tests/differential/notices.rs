@@ -26,6 +26,9 @@ pub fn cases() -> Vec<Case> {
         sim_ai::case!(0x1c79f6, "reset the AI for a level", seed: dirty, args: Args::none(), compare: [Globals, PlayerSlots, Actors, Swarms, Props, PropRefs, Tracks, Clumps, Joints, FiringSets, Flocks, CommandScripts, CsRecords, CsContext, ScriptGlobals, SwarmGlobals, FlockGlobals]),
         sim_ai::case!(0x1c8010, "level defaults", seed: dirty, args: Args::none(), compare: [Globals, PlayerSlots]),
         sim_ai::case!(0x1c80f0, "add a player to the first free slot", seed: one_player, args: Args::none().with_reg(Reg::Esi, 0x8000_0002), compare: [PlayerSlots]),
+        sim_ai::case!(0x1c9500, "unit of another team", seed: dirty, args: Args::none().with_reg(Reg::Ecx, u32::MAX).with_stack(0, 0).with_stack(1, 1), compare: [Ret, Actors, Objects]),
+        sim_ai::case!(0x1c9a00, "refresh the props of each actor", seed: dirty, args: Args::none(), compare: [Props, PropRefs, Tracks]),
+        sim_ai::case!(0x1c9580, "carrier of an object", seed: dirty, args: Args::none().with_reg(Reg::Edi, u32::MAX).with_stack(0, 1), compare: [Ret]),
         sim_ai::case!(0x1c8150, "find a player's slot", seed: one_player, args: Args::none().with_reg(Reg::Edx, 0x8000_0001), compare: [Ret]),
     ]
 }

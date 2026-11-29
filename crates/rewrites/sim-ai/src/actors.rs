@@ -23,6 +23,7 @@ const WORD_470FA0: u32 = u32::MAX;
 
 /// Guest address to Rust path, one row per ported function of this module.
 pub const PORTS: &[Port] = &[
+    (0x1df5d0, "actors::f1df5d0"),
     (0x1e13f0, "actors::f1e13f0"),
     (0x1e1740, "actors::f1e1740"),
     (0x1e1a00, "actors::f1e1a00"),
@@ -66,6 +67,25 @@ impl ActorIter {
     /// The handle `1e46c0` last returned, none after the end (`[iterator+8]`).
     pub fn handle(&self) -> u32 {
         self.handle
+    }
+}
+
+/// `1df5d0` (`cx` a team, `si` another): whether the teams stand in the game's relation. In mode 1
+/// the relation is the bit `a * 16 + b` of the game's team matrix (both under 16); in mode 2 it is
+/// not `15e020(a, b)`; in any other mode the teams are the same. Either team none is no relation.
+pub fn f1df5d0(cx: &mut AiCx, a: i16, b: i16) -> bool {
+    if a == -1 || b == -1 {
+        return false;
+    }
+    match cx.engine_mode() {
+        1 => {
+            if !(0..16).contains(&a) || !(0..16).contains(&b) {
+                return false;
+            }
+            x::game::fbfe60(cx, i32::from(a) * 16 + i32::from(b))
+        }
+        2 => !x::game::f15e020(cx, a, b),
+        _ => a == b,
     }
 }
 
