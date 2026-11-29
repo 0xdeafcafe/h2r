@@ -1,24 +1,7 @@
 //! Tick phase 18, `players_after` `0x0014d8b0`, in Rust (docs/engine/sim-rewrite-tick.md).
-//! The scan over the players datum array and every field it keeps are here,
-//! and so are its callees, each in Rust down to the systems other lanes own:
-//!
-//! | Callee | Where it runs |
-//! |---|---|
-//! | `176780` the effect on the unit | [`effect`]; the effect creation `175fa0` is a guest call |
-//! | `cc460` the hold test | [`held`]; the shape type `1d0c00` and the collision query `168f40` are guest calls |
-//! | `b7360` the object wake | Rust (`sim_objects::wake`), through the guest call |
-//! | `a7c50`, `19eb30` the event | Rust (`sim_seats::event`), through the guest call |
-//! | `d6660`, `d66d0` the damage data and owner | [`leaves`] |
-//! | `d7b80` the damage system | guest |
-//! | `153cd0`, `153bd0` (`154d70`, `155240`) the fades | [`leaves`] |
-//! | `b58c0` the entity flags | [`leaves`] |
-//! | `1521d0` (`d0e00`) the player timers | [`leaves`] |
-//! | `11c470` (`11c380`, `1420f0`, `142a60`, `16da90`) the volume test | [`volumes`] |
-//! | `12b850` (`24cdaf`) the BSP switch | [`volumes`]; a campaign's message string `1a0180` and HUD message `24cbee` are guest calls |
-//! | `1508e0` the pickup scan | Rust (`sim_seats::player_objects`), through the guest call |
-//! | `1e6bd0` the training prompts | guest |
-//!
-//! [`GUEST_CALLS`] lists every call the phase still makes.
+//! The scan over the players datum array and every field it keeps are here;
+//! the leaves are still the lifted functions, one guest call each
+//! ([`GUEST_CALLS`]).
 //!
 //! The guest body (`0x14d8b0..0x14ddb6`, read from `h2 disasm`, checked
 //! against the lifted C `h2fn_0014d8b0`). It takes no argument and ends in a
@@ -49,12 +32,11 @@
 //! `+0x14`, 0 at `+0` and `+0x1c`, -1 as a word at `+0x20`.
 //!
 //! The guest frame is `0xc8` bytes, four saved registers and the return
-//! word; the two structs, and the frames of the Rust callees (the fade's,
-//! the volume matrix, the hold query's vector, the effect record and the
-//! switch message's string), live in guest memory under it.
+//! word; the two structs live in guest memory under it, where the guest
+//! keeps its own.
 
 use crate::players_before::{datum, fistp, next_valid, top_parent};
-use crate::players_phases::{GLOBALS, PLAYER_SIZE, PLAYERS, object_of};
+use crate::players_phases::{object_of, GLOBALS, PLAYERS, PLAYER_SIZE};
 use guest_layout::entry::{Cx, EntryError, GuestCall};
 use guest_layout::memory::MemFault;
 
@@ -69,34 +51,38 @@ const SLOT_RECORDS: u32 = 0x0050_2120;
 const RECORDS: u32 = 0x004e_0350;
 const RECORD_KIND: u32 = 0x0046_86c4;
 
-pub mod effect;
-pub mod held;
-pub mod leaves;
-pub mod volumes;
-
-/// The object wake: Rust (`sim_objects::wake`).
+pub const CONTROLS: u32 = 0x0017_6780;
+pub const HOLDS: u32 = 0x000c_c460;
 pub const FLAG_UNIT: u32 = 0x000b_7360;
-/// The event's send and show: Rust (`sim_seats::event`).
 pub const EVENT_SEND: u32 = 0x000a_7c50;
 pub const EVENT_QUEUE: u32 = 0x0019_eb30;
-/// The damage system's entry, `d7b80`: still guest.
+pub const REPLY_BUILD: u32 = 0x000d_6660;
+pub const REPLY_UNIT: u32 = 0x000d_66d0;
 pub const REPLY_SEND: u32 = 0x000d_7b80;
-/// The pickup scan: Rust (`sim_seats::player_objects`).
+pub const ACTIVE: u32 = 0x0015_3cd0;
+pub const FADE: u32 = 0x0015_3bd0;
+pub const SOUND: u32 = 0x000b_58c0;
+pub const CHECK: u32 = 0x0015_21d0;
+pub const RECORD_TEST: u32 = 0x0011_c470;
+pub const RECORD_USE: u32 = 0x0012_b850;
 pub const STEP: u32 = 0x0015_08e0;
-/// The training prompts, `1e6bd0`: still guest.
 pub const SLOT_STEP: u32 = 0x001e_6bd0;
-/// Every function the phase and its Rust callees call as a guest call.
-/// `FLAG_UNIT`, `EVENT_SEND`, `EVENT_QUEUE` and `STEP` land on Rust bodies.
+/// Every function the phase calls as a guest call.
 pub const GUEST_CALLS: &[u32] = &[
-    effect::CREATE,
-    held::SHAPE_TYPE,
-    held::QUERY,
+    CONTROLS,
+    HOLDS,
     FLAG_UNIT,
     EVENT_SEND,
     EVENT_QUEUE,
+    REPLY_BUILD,
+    REPLY_UNIT,
     REPLY_SEND,
-    volumes::STRING,
-    volumes::MESSAGE,
+    ACTIVE,
+    FADE,
+    SOUND,
+    CHECK,
+    RECORD_TEST,
+    RECORD_USE,
     STEP,
     SLOT_STEP,
 ];
@@ -104,15 +90,9 @@ pub const GUEST_CALLS: &[u32] = &[
 /// The guest's frame under the return address: `sub esp, 0xc8`, four
 /// pushes and the return word.
 const FRAME: u32 = 0xc8 + 16 + 4;
-/// The structs' room under the frame: the guest frames of the phase and
-/// its Rust callees.
-const LOCALS: u32 = 0x400;
+/// The structs' room under the frame.
+const LOCALS: u32 = 0x100;
 const REPLY_AT: u32 = 0x40;
-const FADE_AT: u32 = 0xd0;
-const MATRIX_AT: u32 = 0x110;
-const HELD_AT: u32 = 0x148;
-const EFFECT_AT: u32 = 0x158;
-const TEXT_AT: u32 = 0x200;
 /// `[E+0xc]` of a client's machine.
 const CLIENT: u8 = 4;
 /// `0.5`, `3.0` and `1/3` at `0x45dbbc`, `0x45dbd4` and `0x45dc64`.
@@ -149,23 +129,9 @@ pub fn count_down(b: u8) -> u8 {
 
 /// The phase. `reserve` is the stack the driver keeps below its entry.
 pub async fn run(cx: &Cx, reserve: u32) -> Result<(), EntryError> {
-    let scratch = cx
-        .entry()
-        .esp
-        .wrapping_sub(reserve)
-        .wrapping_sub(FRAME)
-        .wrapping_sub(LOCALS);
+    let scratch = cx.entry().esp.wrapping_sub(reserve).wrapping_sub(FRAME).wrapping_sub(LOCALS);
     let below = reserve.wrapping_add(FRAME).wrapping_add(LOCALS);
-    let locals = Locals {
-        event: scratch,
-        reply: scratch.wrapping_add(REPLY_AT),
-        fade: scratch.wrapping_add(FADE_AT),
-        matrix: scratch.wrapping_add(MATRIX_AT),
-        held: scratch.wrapping_add(HELD_AT),
-        effect: scratch.wrapping_add(EFFECT_AT),
-        text: scratch.wrapping_add(TEXT_AT),
-        below,
-    };
+    let locals = Locals { event: scratch, reply: scratch.wrapping_add(REPLY_AT), below };
     let players = cx.read(|m| m.u32(PLAYERS))?;
     let mut from = 0i32;
     while let Some(i) = cx.read(|m| next_valid(m, players, from))? {
@@ -194,16 +160,6 @@ struct Locals {
     event: u32,
     /// The reply struct, `0x88` bytes.
     reply: u32,
-    /// `153bd0`'s frame, `0x3c` bytes.
-    fade: u32,
-    /// `11c470`'s matrix, `0x34` bytes.
-    matrix: u32,
-    /// `cc460`'s query vector, 12 bytes.
-    held: u32,
-    /// `176780`'s record, `0xa4` bytes.
-    effect: u32,
-    /// `12b850`'s string, `0x200` bytes.
-    text: u32,
     /// The stack the calls keep below the body's.
     below: u32,
 }
@@ -217,8 +173,7 @@ impl Locals {
 async fn player(cx: &Cx, l: &Locals, at: u32, handle: u32, index: u32) -> Result<(), EntryError> {
     let r8 = |a: u32| cx.read(|m| m.u8(at.wrapping_add(a)));
     let r32 = |a: u32| cx.read(|m| m.u32(at.wrapping_add(a)));
-    let machine =
-        || cx.read(|m| -> Result<u8, MemFault> { m.u8(m.u32(ENGINE)?.wrapping_add(0xc)) });
+    let machine = || cx.read(|m| -> Result<u8, MemFault> { m.u8(m.u32(ENGINE)?.wrapping_add(0xc)) });
     // Step 1.
     if r8(3)? & 0x20 != 0 {
         let (unit, control) = cx.read(|m| -> Result<_, MemFault> {
@@ -227,13 +182,7 @@ async fn player(cx: &Cx, l: &Locals, at: u32, handle: u32, index: u32) -> Result
             Ok((m.u32(at.wrapping_add(0x2c))?, c))
         })?;
         if unit != 0 && control != NONE {
-            let e = effect::Effect {
-                object: unit,
-                at: 0,
-                scale: 0,
-                args: [control, 0, 0, 0],
-            };
-            effect::run(cx, e, l.effect, |t| l.call(t)).await?;
+            cx.call(l.call(CONTROLS).ebx(0).xmm0(0).args([control, 0, 0, 0])).await?;
         }
         cx.write(|m| m.set_u8(at.wrapping_add(3), m.u8(at.wrapping_add(3))? & 0xdf))?;
     }
@@ -245,11 +194,7 @@ async fn player(cx: &Cx, l: &Locals, at: u32, handle: u32, index: u32) -> Result
         let tick = cx.read(|m| m.u32(m.u32(CONFIG)?.wrapping_add(8)))? as i32;
         let count = r8(0x3e)?;
         let due = tick.wrapping_add(index as i16 as i32) & 0xf == 0;
-        let held = if due || count != 0 {
-            held::run(cx, unit, l.held, |t| l.call(t)).await?
-        } else {
-            false
-        };
+        let held = if due || count != 0 { cx.call(l.call(HOLDS).args([unit])).await?.eax & 0xff != 0 } else { false };
         let next = held_count(tick, index as u16, count, || held);
         let rate = cx.read(|m| m.u16(m.u32(CONFIG)?.wrapping_add(2)))? as i16;
         cx.write(|m| m.set_u8(at.wrapping_add(0x3e), next))?;
@@ -276,11 +221,11 @@ async fn player(cx: &Cx, l: &Locals, at: u32, handle: u32, index: u32) -> Result
                 if machine()? != CLIENT {
                     reply(cx, l, at, handle).await?;
                 }
-                cx.write(|m| leaves::fade_clear(m, handle))?;
+                cx.call(l.call(ACTIVE).eax(handle)).await?;
             }
         } else {
             let slot = cx.read(|m| m.u16(at.wrapping_add(0x28)))? as i16 as i32 as u32;
-            cx.write(|m| leaves::fade(m, slot, x * THIRD, l.fade))?;
+            cx.call(l.call(FADE).ecx(slot).args([(x * THIRD).to_bits()])).await?;
         }
         if machine()? != CLIENT {
             cx.write(|m| m.set_u8(at.wrapping_add(2), m.u8(at.wrapping_add(2))? & 0xfb))?;
@@ -290,15 +235,13 @@ async fn player(cx: &Cx, l: &Locals, at: u32, handle: u32, index: u32) -> Result
         if left > 0 {
             cx.write(|m| m.set_u32(at.wrapping_add(0x16c), (left - 1) as u32))?;
             if left == 1 {
-                sound(cx, index, 8)?;
+                sound(cx, l, index, 8).await?;
                 cx.write(|m| -> Result<(), MemFault> {
                     let data = m.u32(m.u32(PLAYERS)?.wrapping_add(0x44))?;
                     let own = data.wrapping_add((handle & 0xffff).wrapping_mul(PLAYER_SIZE));
                     let slot = m.u16(own.wrapping_add(0x28))? as i16 as i32;
                     if slot != -1 {
-                        let record = m
-                            .u32(SLOT_RECORDS)?
-                            .wrapping_add((slot as u32).wrapping_mul(0x88));
+                        let record = m.u32(SLOT_RECORDS)?.wrapping_add((slot as u32).wrapping_mul(0x88));
                         m.set_u32(record.wrapping_add(0x80), 0)?;
                         m.set_u32(record.wrapping_add(0x84), 0)?;
                     }
@@ -318,14 +261,14 @@ async fn player(cx: &Cx, l: &Locals, at: u32, handle: u32, index: u32) -> Result
             cx.write(|m| m.set_u16(at.wrapping_add(0x180), (v - 1) as u16))?;
             if v == 1 {
                 cx.write(|m| m.set_u8(at.wrapping_add(3), m.u8(at.wrapping_add(3))? & 0xf7))?;
-                sound(cx, index, 0x100)?;
+                sound(cx, l, index, 0x100).await?;
             }
         }
     }
     // Step 6.
     let unit = r32(0x2c)?;
     if unit != NONE {
-        cx.write(|m| leaves::timers(m, handle))?;
+        cx.call(l.call(CHECK).eax(handle)).await?;
     }
     let unit = r32(0x2c)?;
     if unit != NONE {
@@ -343,23 +286,20 @@ async fn player(cx: &Cx, l: &Locals, at: u32, handle: u32, index: u32) -> Result
     Ok(())
 }
 
-/// `a7840` inlined: `b58c0(entity, flags)` ([`leaves::entity_flags`]) for
-/// the player's entity when the engine table's entry is set.
-fn sound(cx: &Cx, index: u32, flags: u32) -> Result<(), MemFault> {
+/// `b58c0(sound, flags)` for the local user's sound when the engine table's
+/// entry is set.
+async fn sound(cx: &Cx, l: &Locals, index: u32, flags: u32) -> Result<(), EntryError> {
     let found = cx.read(|m| -> Result<Option<u32>, MemFault> {
         let game = m.u32(GAME)?;
         let engine = m.u32(game.wrapping_add(0xc14))?;
         if m.u32(ENGINE_TABLE.wrapping_add(engine.wrapping_mul(4)))? == 0 {
             return Ok(None);
         }
-        let s = m.u32(
-            game.wrapping_add((index as i16 as i32 as u32).wrapping_mul(4))
-                .wrapping_add(0x2c),
-        )?;
+        let s = m.u32(game.wrapping_add((index as i16 as i32 as u32).wrapping_mul(4)).wrapping_add(0x2c))?;
         Ok((s != NONE).then_some(s))
     })?;
     if let Some(s) = found {
-        cx.write(|m| leaves::entity_flags(m, s, flags))?;
+        cx.call(l.call(SOUND).args([s, flags])).await?;
     }
     Ok(())
 }
@@ -383,55 +323,42 @@ async fn reply(cx: &Cx, l: &Locals, at: u32, handle: u32) -> Result<(), EntryErr
         let s = m.u32(SESSION)?;
         m.u32(m.u32(s.wrapping_add(0x144))?.wrapping_add(0x28))
     })?;
-    cx.write(|m| -> Result<(), MemFault> {
-        m.set_u16(reply.wrapping_add(0x7c), 0xffff)?;
-        leaves::damage_init(m, reply, arg)
-    })?;
+    cx.write(|m| m.set_u16(reply.wrapping_add(0x7c), 0xffff))?;
+    cx.call(l.call(REPLY_BUILD).edx(reply).args([arg])).await?;
     let unit = cx.read(|m| m.u32(at.wrapping_add(0x2c)))?;
     cx.write(|m| -> Result<(), MemFault> {
         m.set_u8(reply.wrapping_add(0x84), 0x29)?;
         let word = m.u32(reply.wrapping_add(4))?;
         m.set_u32(reply.wrapping_add(4), word | 4)
     })?;
-    cx.write(|m| leaves::damage_owner(m, unit, reply.wrapping_add(8)))?;
+    cx.call(l.call(REPLY_UNIT).args([unit, reply.wrapping_add(8)])).await?;
     let unit = cx.read(|m| m.u32(at.wrapping_add(0x2c)))?;
-    cx.call(l.call(REPLY_SEND).args([reply, unit, NONE, NONE, NONE, 0]))
-        .await?;
+    cx.call(l.call(REPLY_SEND).args([reply, unit, NONE, NONE, NONE, 0])).await?;
     Ok(())
 }
 
 /// The records `[0x4e0350]` holds, each tested against the unit.
 async fn records(cx: &Cx, l: &Locals, at: u32, handle: u32) -> Result<(), EntryError> {
-    let count = || {
-        cx.read(|m| -> Result<i32, MemFault> {
-            Ok(m.u32(m.u32(RECORDS)?.wrapping_add(0x130))? as i32)
-        })
-    };
+    let count = || cx.read(|m| -> Result<i32, MemFault> { Ok(m.u32(m.u32(RECORDS)?.wrapping_add(0x130))? as i32) });
     let mut k = 0u32;
     while (k as i16 as i32) < count()? {
         let record = cx.read(|m| -> Result<u32, MemFault> {
-            Ok(m.u32(m.u32(RECORDS)?.wrapping_add(0x134))?
-                .wrapping_add((k as i16 as i32 as u32).wrapping_mul(0xe)))
+            Ok(m.u32(m.u32(RECORDS)?.wrapping_add(0x134))?.wrapping_add((k as i16 as i32 as u32).wrapping_mul(0xe)))
         })?;
         let (kind, own) = cx.read(|m| -> Result<_, MemFault> {
-            Ok((
-                m.u16(record.wrapping_add(2))?,
-                m.u32(at.wrapping_add(0x2c))?,
-            ))
+            Ok((m.u16(record.wrapping_add(2))?, m.u32(at.wrapping_add(0x2c))?))
         })?;
         if kind == cx.read(|m| m.u16(RECORD_KIND))? && own != NONE {
             let id = cx.read(|m| m.u16(record))? as i16 as i32 as u32;
             let body = cx.read(|m| object_of(m, own))?.wrapping_add(0x30);
-            if cx.write(|m| volumes::inside(m, id, body, l.matrix))? {
-                let (g, word) = cx.read(|m| -> Result<_, MemFault> {
-                    Ok((m.u32(GLOBALS)?, m.u16(record.wrapping_add(4))?))
-                })?;
+            if cx.call(l.call(RECORD_TEST).eax(id).edi(body)).await?.eax & 0xff != 0 {
+                let (g, word) = cx.read(|m| -> Result<_, MemFault> { Ok((m.u32(GLOBALS)?, m.u16(record.wrapping_add(4))?)) })?;
                 cx.write(|m| -> Result<(), MemFault> {
                     m.set_u16(g.wrapping_add(0xa4), k as u16)?;
                     m.set_u16(g.wrapping_add(0xa6), 0)?;
                     m.set_u32(g.wrapping_add(0xa8), handle)
                 })?;
-                volumes::switch(cx, word, l.text, |t| l.call(t)).await?;
+                cx.call(l.call(RECORD_USE).eax((g & 0xffff_0000) | word as u32)).await?;
             }
         }
         k = k.wrapping_add(1);
