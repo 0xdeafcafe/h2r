@@ -324,7 +324,6 @@ fn inputs(g: &Guest, target: u32, r: &Raw) -> Vec<u32> {
         0x1420f0 => [w(eax, 3), w(ecx, 3), w(esi, 3)].concat(),
         0x11d000 => w(ecx, 3),
         0x11f0d0 => [w(esi, 3), w(edi, 3), w(ebx, 3), vec![a[0], a[1], a[2]]].concat(),
-        0xc7840 => [w(eax, 3), w(edi, 3), w(esi, 13), vec![a[0]], w(a[1], 3), w(a[2], 4), vec![a[3], a[4]]].concat(),
         0x11ce20 => [w(ecx, 3), w(edx, 3)].concat(),
         0x1201a0 => [w(eax, 3), w(ecx, 3)].concat(),
         t => panic!("the stub does not know callee {t:#x}"),
@@ -336,7 +335,6 @@ fn pop(target: u32) -> u32 {
     match target {
         0xe68c0 | 0x113d20 | 0x113d60 | 0x110ab0 | 0xd1540 | 0x10f720 => 4,
         0x100430 | 0x11f0d0 => 12,
-        0xc7840 => 20,
         _ => 0,
     }
 }
@@ -386,11 +384,6 @@ fn answer(g: &mut Guest, ram: &ir::interp::FlatMemory, seed: u64, n: usize, targ
         0x11f0d0 => {
             put_floats(g, raw.esi, wide, 3);
             put_floats(g, raw.ebx, wide.rotate_left(17), 3);
-            0
-        }
-        0xc7840 => {
-            put_floats(g, raw.edi, wide, 3);
-            put_floats(g, raw.a[1], wide.rotate_left(17), 3);
             0
         }
         0x1201a0 => {
@@ -593,7 +586,157 @@ const FTOL2: u32 = 0x322b0c;
 fn the_typed_movement_matches_c60c0() {
     // The clamp `cba50` is typed inside the movement and lifted in the
     // original: it runs inline there, with the normalise `30bf0` and
-    // `_ftol2` the typed side computes itself. The aim update `c7840` is a
-    // callout on both sides.
-    body(&points::UNIT_MOVEMENT, &[points::UNIT_CLAMP_DIRECTION.base, 0x30bf0, FTOL2], 400, |cx| movement_entry(cx));
+    // `_ftol2` the typed side computes itself. The aim update `c7840` is
+    // typed in the movement and lifted in the original, with its callees
+    // and the CRT's `acos`.
+    let mut inline = vec![points::UNIT_CLAMP_DIRECTION.base, 0x30bf0, FTOL2, points::UNIT_AIM_UPDATE.base];
+    inline.extend(AIM_CALLEES);
+    body(&points::UNIT_MOVEMENT, &inline, 400, |cx| movement_entry(cx));
+}
+
+/// What the lifted aim update runs inline: its three callees (`c7300`
+/// calls itself), the normalise, and the CRT's `acos` with its helpers.
+const AIM_CALLEES: [u32; 8] = [0xc7300, 0xc75d0, 0xc7750, 0x30bf0, 0x322bd8, 0x322bf5, 0x32800c, 0x32802f];
+
+/// The aim update's inputs: a block in the pool's free page.
+const AIM_AT: u32 = 0x0060_4000;
+const AIM_DESIRED: u32 = AIM_AT;
+const AIM_CURRENT: u32 = AIM_AT + 0x10;
+const AIM_FRAME: u32 = AIM_AT + 0x20;
+const AIM_VELOCITY: u32 = AIM_AT + 0x60;
+const AIM_LIMITS: u32 = AIM_AT + 0x70;
+const AIM_TICK: f32 = 1.0 / 30.0;
+
+/// Fills the block from `seed`: two directions, a frame, a velocity and
+/// limits (a span that wraps, one that does not, a pinched one), and the
+/// two rates (returned).
+fn fill_aim(g: &mut Guest, seed: u64) -> (f32, f32) {
+    let mut r = Rng(seed.wrapping_mul(0xa24b_aed4_963e_e407) | 1);
+    let unit = |r: &mut Rng| [0.0f32, 1.0, -1.0, 0.5, -0.5, 0.707_106_8, 0.25, -0.25][r.below(8) as usize].to_bits();
+    for k in 0..3 {
+        w32(g, AIM_DESIRED + 4 * k, unit(&mut r));
+        w32(g, AIM_CURRENT + 4 * k, unit(&mut r));
+        w32(g, AIM_VELOCITY + 4 * k, if r.chance(3) { 0 } else { unit(&mut r) });
+    }
+    for k in 0..13 {
+        w32(g, AIM_FRAME + 4 * k, unit(&mut r));
+    }
+    let spans = [(-4.0f32, 4.0f32), (-1.5, 1.5), (-0.5, 1.0), (-3.0, 3.0), (0.25, 0.25), (-3.5, 3.5)];
+    let (y0, y1) = spans[r.below(6) as usize];
+    let (p0, p1) = spans[r.below(6) as usize];
+    for (k, v) in [y0, y1, p0, p1].iter().enumerate() {
+        w32(g, AIM_LIMITS + 4 * k as u32, v.to_bits());
+    }
+    let rates = [0.25f32, 0.5, 1.0, 2.0, 4.0, 8.0];
+    (rates[r.below(6) as usize], rates[r.below(6) as usize])
+}
+
+/// The lifted `c7840` over `g`: the registers and five stack words the
+/// movement gives it, every callee inline.
+fn run_lifted_aim(image: &Image, g: &mut Guest, rates: (f32, f32)) {
+    let root = points::UNIT_AIM_UPDATE.base;
+    let mut code = image.original();
+    code.prime(root);
+    for p in AIM_CALLEES {
+        code.prime(p);
+    }
+    let mut cpu = Cpu {
+        gpr: [AIM_DESIRED, 0x1111, 0x2222, 0x3333, STACK, 0x4444, AIM_FRAME, AIM_CURRENT],
+        eip: root,
+        eflags: 0xa93,
+        ..Default::default()
+    };
+    cpu.x87.control = 0x027f;
+    w32(g, STACK, HARNESS_EXIT);
+    for (k, v) in
+        [AIM_TICK.to_bits(), AIM_VELOCITY, AIM_LIMITS, rates.0.to_bits(), rates.1.to_bits()].iter().enumerate()
+    {
+        w32(g, STACK + 4 + 4 * k as u32, *v);
+    }
+    for _ in 0..STEPS {
+        if cpu.eip == HARNESS_EXIT {
+            assert_eq!(cpu.gpr[4], STACK + 24, "c7840 pops its five arguments");
+            return;
+        }
+        let flow = lifted::code::step(&mut code, &mut cpu, &mut OnGuest(g))
+            .unwrap_or_else(|e| panic!("c7840: {e}"));
+        if let Flow::Call { target, .. } = flow {
+            assert!(
+                target == root || AIM_CALLEES.contains(&target),
+                "c7840 calls {target:#x}, which the differential does not run inline"
+            );
+        }
+    }
+    panic!("c7840: no end in {STEPS} steps");
+}
+
+#[test]
+fn the_typed_aim_update_matches_c7840() {
+    let Some(image) = Image::get() else { return };
+    let mut ram = image.ram.clone();
+    ram.bytes.truncate(RAM as usize);
+    let constants = |g: &Guest| {
+        let f = |at: u32| f32::from_bits(g.u32(at).unwrap());
+        unit_update::AimConstants {
+            tau: f(0x43f17c),
+            wrap_span: f(0x45ddfc),
+            one: f(0x45dbc0),
+            neg_one: f(0x45dbcc),
+            small: f(0x45dbdc),
+            hi: f(0x45dddc),
+            lo: f(0x45df50),
+            half: f(0x45dbbc),
+            two: f(0x45dc0c),
+            c10: f(0x45dc10),
+            tiny: f(0x45dc70),
+        }
+    };
+    let (mut arrived, mut moving) = (0, 0);
+    for seed in 1..=600u64 {
+        let mut lifted_g = pool_image(&ram, seed);
+        let rates = fill_aim(&mut lifted_g, seed);
+        let mut typed_g = pool_image(&ram, seed);
+        fill_aim(&mut typed_g, seed);
+        run_lifted_aim(image, &mut lifted_g, rates);
+
+        let floats = |g: &Guest, at: u32, n: u32| -> Vec<f32> {
+            words(g, at, n).into_iter().map(f32::from_bits).collect()
+        };
+        let v3 = |g: &Guest, at: u32| -> [f32; 3] { floats(g, at, 3).try_into().unwrap() };
+        let input = unit_update::aim::AimIn {
+            desired: v3(&typed_g, AIM_DESIRED),
+            current: v3(&typed_g, AIM_CURRENT),
+            velocity: v3(&typed_g, AIM_VELOCITY),
+            frame: floats(&typed_g, AIM_FRAME, 13).try_into().unwrap(),
+            limits: floats(&typed_g, AIM_LIMITS, 4).try_into().unwrap(),
+            tick: AIM_TICK,
+            rate_a: rates.0,
+            rate_b: rates.1,
+            zero: v3(&typed_g, g_ptr(&typed_g)),
+        };
+        let out = unit_update::aim::aim_update(&constants(&typed_g), &input);
+        let bits = |v: [f32; 3]| v.map(f32::to_bits);
+        assert_eq!(
+            bits(out.aim).to_vec(),
+            words(&lifted_g, AIM_CURRENT, 3),
+            "c7840 seed {seed}: the aim"
+        );
+        assert_eq!(
+            bits(out.velocity).to_vec(),
+            words(&lifted_g, AIM_VELOCITY, 3),
+            "c7840 seed {seed}: the velocity"
+        );
+        if out.velocity == input.zero {
+            arrived += 1;
+        } else {
+            moving += 1;
+        }
+    }
+    assert!(arrived > 0 && moving > 0, "c7840: the cases reach both ends (arrived {arrived}, moving {moving})");
+}
+
+/// The constant vector `[0x4687a4]` points at: where the aim update leaves
+/// the velocity on arrival.
+fn g_ptr(g: &Guest) -> u32 {
+    g.u32(0x4687a4).unwrap()
 }

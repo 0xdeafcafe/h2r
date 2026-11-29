@@ -43,7 +43,7 @@ use guest_layout::Datum;
 use crate::table::ObjectTable;
 use crate::ObjectRecord;
 
-pub(crate) mod aim;
+pub mod aim;
 pub mod camo;
 pub mod clamp;
 pub mod control;

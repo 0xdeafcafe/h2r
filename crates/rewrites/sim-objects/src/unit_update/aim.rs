@@ -273,7 +273,7 @@ pub(crate) fn advance(c: &AimConstants, r: &Profile, t: f32, v: f32, p: f32) -> 
 /// limits record's four floats (yaw minimum and maximum, pitch minimum and
 /// maximum), the tick and the two rates, and the constant vector it leaves
 /// as the velocity on arrival.
-pub(crate) struct AimIn {
+pub struct AimIn {
     pub desired: V3,
     pub current: V3,
     pub velocity: V3,
@@ -287,7 +287,7 @@ pub(crate) struct AimIn {
 
 /// The direction `c7840` leaves, and its velocity.
 #[derive(Debug, PartialEq)]
-pub(crate) struct AimOut {
+pub struct AimOut {
     pub aim: V3,
     pub velocity: V3,
 }
@@ -392,7 +392,7 @@ fn hold_pitch(lim: &[f32; 4], pitch: f32) -> (f32, bool) {
 
 /// `c7840`: turns the current direction toward the desired one inside the
 /// limits, at the rates, over one tick.
-pub(crate) fn aim_update(c: &AimConstants, i: &AimIn) -> AimOut {
+pub fn aim_update(c: &AimConstants, i: &AimIn) -> AimOut {
     let (m, lim, tick) = (&i.frame, &i.limits, i.tick);
     let current = project_current(m, i.current);
     let desired = project_desired(m, i.desired);
