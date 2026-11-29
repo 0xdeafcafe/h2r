@@ -66,8 +66,8 @@ impl Pool {
         self.data.wrapping_add((handle & 0xffff) * 0x40)
     }
 
-    // A bad chain must go back to the original without trapping the host
-    // in a Rust loop. The original uses the index half of each salted link.
+    // Count chains outside the bounds of the port’s differential check.
+    // The walk uses the index half of each salted link.
     fn chain_fits(self, g: &Guest, mut next: u32) -> Result<bool> {
         let mut left = g.u32(self.header.wrapping_add(layout::MAXIMUM_COUNT))?.min(1 << 16);
         while next != NONE {

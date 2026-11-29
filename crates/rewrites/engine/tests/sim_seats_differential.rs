@@ -19,10 +19,7 @@
 //! phantom executor's action builder `186ab0` and interaction search
 //! `151110` (`sim_seats::BUILDER`, `sim_seats::INTERACTION`). The cone's
 //! kernel arm runs against the original with its real callees
-//! (`aim_assist_matches_lifted`). The interactive search family
-//! (`1a4900`, `1a5370`, `1a4c00`) is proven on the disc by the shadow's
-//! guest arm (`scripts/shadow-gate.sh`'s `sim.seats` group), which is the
-//! phase's parity stage. The observer camera's oracle is
+//! (`aim_assist_matches_lifted`). The observer camera's oracle is
 //! `sim_physics_differential::observer_camera`.
 //!
 //! Needs the user's XBE (`lifted::image`); skipped without it.

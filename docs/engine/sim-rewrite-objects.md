@@ -40,8 +40,7 @@ is compared with the prediction until 4096 calls have matched with no
 mismatch; then the kernel answers, one answerable call in 64 is still
 compared, and a mismatch returns every call to the guest. The counts are
 kept in `engine::sim_objects::functions::parity`. The action walk
-`e6830` serves both bipeds and vehicles. Six object points support live
-segment comparison through the [shadow checks](shadow-exec.md#registration-and-the-agent-api).
+`e6830` serves both bipeds and vehicles.
 
 Evidence marks: **C** confirmed (read from the retail image with `h2 disasm`
 on 2026-11-20, or already encoded in a differential-tested port in

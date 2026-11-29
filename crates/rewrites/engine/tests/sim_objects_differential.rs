@@ -989,6 +989,20 @@ fn transcripts_in(point: &points::Point, cases: u32, table: &Table, mxcsr: Optio
         ::sim_objects::events::clear();
         let fused = h.run(cpu, g, &|_| true);
         check(&format!("{} case {case} fused", point.name), &reference, &fused);
+        for call in &fused.callouts {
+            let Some((owner, sim_objects::Role::Site)) = table.at(call.resume) else { continue };
+            if call.kind == abi::CALL && [
+                points::OBJECTS_PRE_PHYSICS.base,
+                points::OBJECTS_POST_PHYSICS.base,
+                points::OBJECT_NODE_MATRICES.base,
+                points::OBJECT_FUNCTION_VALUE.base,
+                points::UNIT_CLAMP_DIRECTION.base,
+            ].contains(&owner.point.base) {
+                let declared = sim_objects::GUEST_CALL_LISTS.iter().any(|(_, calls)| calls.contains(&call.target))
+                    || engine::sim_physics::OBJECT_GUEST_CALL_LISTS.iter().any(|calls| calls.contains(&call.target));
+                assert!(declared, "{}: undeclared callout {:#x} at {:#x}", owner.point.name, call.target, call.resume);
+            }
+        }
         if point.base == points::OBJECTS_FINALIZE.base && table.owns(point.base) {
             // One `ObjectDeleted` per object finalize deletes, recorded by
             // the body before `b83b0`: the `b9ce0` calls of the shallowest

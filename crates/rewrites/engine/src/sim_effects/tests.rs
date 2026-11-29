@@ -170,7 +170,7 @@ fn a_contrail_short_of_its_countdown_only_counts_down() {
 }
 
 #[test]
-fn a_runaway_contrail_clock_is_left_to_the_original() {
+fn a_runaway_contrail_clock_is_outside_the_supported_range() {
     let mut g = guest();
     trail(&mut g, 10_000.0, 0, 0.0, 1.0);
     let c = cpu();

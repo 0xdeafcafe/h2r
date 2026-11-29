@@ -67,7 +67,7 @@ pub fn from_interp(c: &Cpu) -> CpuAbi {
 }
 
 /// One register that differs, with both values as hex.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RegisterDiff {
     pub name: String,
     pub port: String,

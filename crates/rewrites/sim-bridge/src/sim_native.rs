@@ -20,7 +20,8 @@ impl SimNative {
     pub fn new(runtime: &runtime::Runtime) -> Self {
         runtime.read_dispatch(|d| Self {
             exported_anim: ANIM_BODIES.iter().copied().filter(|body| {
-                d.has_generated(body.point.base) && body.sites.iter().all(|&pc| d.has_resume(pc))
+                body.replaces_guest()
+                    || (d.has_generated(body.point.base) && body.sites.iter().all(|&pc| d.has_resume(pc)))
             }).collect(),
         })
     }
@@ -194,6 +195,17 @@ struct AnimBody {
     run: AnimRun,
 }
 
+impl AnimBody {
+    fn replaces_guest(self) -> bool {
+        self.point.base == points::UNIT_AIM_UPDATE.base
+            || self.point.base == points::FIRST_PERSON_FILTER_UPDATE.base
+    }
+
+    fn hook_sites(self) -> &'static [u32] {
+        if self.replaces_guest() { &[] } else { self.sites }
+    }
+}
+
 const POSE_BODIES: [AnimBody; 3] = [
     AnimBody {
         point: &points::SIM_UNIT_POSE,
@@ -226,8 +238,8 @@ static ANIM_BODIES: std::sync::LazyLock<Vec<AnimBody>> = std::sync::LazyLock::ne
     })).collect()
 });
 
-/// The per-function ports stand down even on an older image: without a
-/// complete set of selectors its generated implementation owns this point.
+/// The animation group owns these entries. Its manager and unit pose
+/// require the image's selectors, while aim and filters use Rust continuations.
 pub(crate) fn owns_anim(addr: u32) -> bool {
     addr == points::SIM_MARKER_TRANSFORMS.base || ANIM_BODIES.iter().any(|body| body.point.base == addr)
 }
@@ -252,7 +264,10 @@ fn install_anim_bodies(b: &mut Builder, exports: &[AnimBody]) {
         let hook = b.raw()
             .implement(body.point, ANIM, move |cpu, ctx, pc| {
                 let transfer = match body.run {
-                    AnimRun::Pose(run) => run(cpu, &mut ctx.memory(), pc)?,
+                    AnimRun::Pose(run) => {
+                        assert!(pc == body.point.base || body.hook_sites().contains(&pc));
+                        return run_pose(body, run, cpu, ctx, pc);
+                    }
                     AnimRun::ManagerArm => return manager_arm::run(cpu, ctx, pc, body.point.name),
                     AnimRun::Manager => {
                         let available = run_fusion.available(ctx.runtime());
@@ -268,15 +283,40 @@ fn install_anim_bodies(b: &mut Builder, exports: &[AnimBody]) {
                     }
                 }
             })
-            .resumes(body.sites)
+            .resumes(body.hook_sites())
             .context_only();
-        if matches!(body.run, AnimRun::Manager) {
+        if body.replaces_guest() {
+            hook.replaces_guest();
+        } else if matches!(body.run, AnimRun::Manager) {
             let guard_fusion = Arc::clone(&fusion);
             hook.optional().when_shared(move |entry| guard_fusion.guard(entry));
         } else if matches!(body.run, AnimRun::ManagerArm) {
             hook.optional();
         }
     }
+}
+
+fn run_pose(
+    body: AnimBody,
+    run: fn(&mut CpuAbi, &mut Guest, u32) -> Result<Option<TransferAbi>, GuestFault>,
+    cpu: &mut CpuAbi,
+    ctx: &mut ExecCtx,
+    pc: u32,
+) -> Result<TransferAbi, GuestFault> {
+    let transfer = run(cpu, &mut ctx.memory(), pc)?;
+    if let Some(transfer) = transfer {
+        if body.replaces_guest() {
+            return crate::port_callout::finish(
+                cpu, ctx, transfer, body.sites, body.point.name,
+                move |cpu, ctx, site| run_pose(body, run, cpu, ctx, site),
+            );
+        }
+        return Ok(transfer);
+    }
+    let mem = ctx.memory();
+    let caller = mem.u32(cpu.esp).ok();
+    let first_arg = mem.u32(cpu.esp.wrapping_add(4)).ok();
+    segment_declined(body.point.name, cpu, pc, caller, first_arg)
 }
 
 /// A segment body declined at `pc`: no guest runs it.
@@ -645,13 +685,11 @@ mod tests {
         registry.add(&crate::sim_physics::NativePhysics).unwrap();
         let plan = registry.build(&Base).unwrap();
         assert!(!crate::sim_objects::owns(points::UNIT_AIM_UPDATE.base));
-        for (point, sites) in [
-            (&points::UNIT_AIM_UPDATE, engine::sim_anim::UNIT_AIM_SITES),
-            (&points::FIRST_PERSON_FILTER_UPDATE, engine::sim_anim::FIRST_PERSON_FILTER_SITES),
-        ] {
+        for point in [&points::UNIT_AIM_UPDATE, &points::FIRST_PERSON_FILTER_UPDATE] {
             let hook = plan.chains[&point.base].implement.as_ref().unwrap();
             assert_eq!(hook.label, ANIM, "{}", point.name);
-            assert_eq!(hook.continuation_sites().0, sites);
+            assert!(hook.continuation_sites().0.is_empty());
+            assert!(hook.replaces_guest());
         }
         // The movement that calls the aim update is the typed unit entry.
         let movement = plan.chains[&points::UNIT_MOVEMENT.base].implement.as_ref().unwrap();
@@ -702,7 +740,7 @@ mod tests {
             let entry = body.point.base;
             let hook = plan.chains[&entry].implement.as_ref().unwrap();
             let hooks::Run::Implement(run) = &hook.run else { unreachable!() };
-            for pc in std::iter::once(entry).chain(body.sites.iter().copied()) {
+            for pc in std::iter::once(entry).chain(body.hook_sites().iter().copied()) {
                 let mut at = cpu;
                 let err = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     let _ = run(&mut at, &mut ctx, pc);
@@ -789,9 +827,12 @@ mod tests {
 
     #[test]
     fn one_missing_export_only_disables_its_animation_body() {
-        for missing in POSE_BODIES {
+        for missing in POSE_BODIES.into_iter().filter(|b| !b.replaces_guest()) {
             let mut dispatch = runtime::Dispatch::default();
             for body in POSE_BODIES {
+                if body.replaces_guest() {
+                    continue;
+                }
                 let entry = body.point.base;
                 dispatch.register_generated_rust(entry, |_, _, _| panic!("registration only")).unwrap();
                 for &site in body.sites {
@@ -809,7 +850,7 @@ mod tests {
             for body in POSE_BODIES.into_iter().filter(|b| b.point.base != missing.point.base) {
                 let hook = plan.chains[&body.point.base].implement.as_ref().unwrap();
                 assert_eq!(hook.label, ANIM);
-                assert_eq!(hook.continuation_sites().0, body.sites);
+                assert_eq!(hook.continuation_sites().0, body.hook_sites());
             }
             assert!(plan.chains.contains_key(&points::SIM_ANIMATION_STREAM.base));
             assert!(plan.chains.contains_key(&points::SIM_MARKER_TRANSFORMS.base));
