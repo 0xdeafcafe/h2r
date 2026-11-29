@@ -72,9 +72,8 @@ without recording a draw. A missing resident draw reports its cause.
 | `world` | `0x0002c19a` | `0x0002c19f` | 9 |
 | `first_person` | `0x00040870` | `0x00040875` | 10 |
 
-- The return address is at `esp+0x14` at both sites. Another caller runs the guest sort (`caller`).
-- One call of each pass in 64 runs the guest's fill and sort. At `TRANSPARENT_ORDER_READY` its order is compared with Rust's. A difference sends both passes to the guest sort for the session (`mismatch`, then `fallback`).
-- Counters in `render.scene`: `transparent_sort_<pass>_{calls,cut,checked}`, `scene_kept_transparent_sort_<pass>_<cause>` (`caller`, `fallback`, `mismatch`, `unread`). A list the build refuses keeps the scene-list counters (`SceneList::Transparents`).
+- The return address is at `esp+0x14` at both sites. Another caller panics (`transparent sort: caller`).
+- A list the build refuses panics with its cause (`SceneList::Transparents`).
 
 Tests: `blended_order_equals_the_guest_sort` (`native_scene_lists/transparents.rs`), `the_first_person_sorted_pass_draws_in_slot_10` and the arm's tests (`native_transparents/sort.rs`).
 

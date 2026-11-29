@@ -49,16 +49,13 @@ The guest's texture is never locked or written. The quad (`bink_hle::display::mo
 
 `render_bridge::native_movie::overlay` reads the record as the begin reads it (`native_render::hud::Record`) and makes one `MovieFrame` item over the 640 x 480 canvas: corners through the begin's screen transform and the full-screen viewport (`native_render::hud::text_quad`), coordinates as the texels of the guest's texture over the picture's size, the record's blend, filter and address mode, `Combiner::Texture`, red, green and blue writes. `hud_overlay::place_movie` places it as an overlay pass at the guest's point in the frame, with the UI fit the guest's draws carry there; the pass uploads the picture first (`OverlayResidency::sync_movie`: a `Bgra8Unorm` texture of the picture's size, written when the frame number moves, kept across a map change).
 
-A draw that is not placed shows nothing, since no guest texture is behind it. Each is counted in `render.stats`:
+A draw the overlay refuses (the record or its bitmap does not read, keeps the caller's state, binds another stage, has a second constant block or a pixel offset, or the screen quads' viewport `0x00485648` is not the full screen) or the device does not place is `unimplemented!("movie ...")` in `movie_display_glue`. A frame the bink HLE never hands over shows nothing, since no guest texture is behind it, and is counted in `render.stats`:
 
 | Counter | Cause |
 |---|---|
 | `native_ui_movie_placed` | placed |
-| `native_ui_movie_refused_record` | the record or its bitmap does not read, keeps the caller's state, binds another stage, has a second constant block or a pixel offset |
-| `native_ui_movie_refused_frame` | the screen quads' viewport `0x00485648` is not the full screen |
 | `native_ui_movie_refused_picture` | no frame decoded for showing (logged once) |
 | `native_ui_movie_refused_host` | no display installed (logged once) |
-| `native_ui_movie_refused_pass` | the device did not take the pass |
 | `native_ui_overlay_movie_frames`, `native_ui_overlay_refused_movie` | items the overlay drew, and those with no upload |
 
 The tick `0x00156040` is the movie's: the service's stop path (`0x001565a0`, `0x001565e0`) releases the guest's texture, and the start `0x00156090` creates it.
@@ -130,7 +127,7 @@ The frame's own calls:
 
 ## Rules and limits
 
-- No guest fallback for a movie frame: the native draw skips the copy, so a refusal is a counted blank frame.
+- No guest fallback for a movie frame: the native draw skips the copy, so a refusal is a named panic, and a missing picture or display a counted blank frame.
 - The combiner is `Combiner::Texture` with white corners. **S**: that the begin's combiner reduces to the texture for this record (the text path makes the same assumption).
 - `0x004c1a18` is left as it is: the native draw sets no state, so it has none to restore.
 - The frame step holds a named continuation across each guest call of the frame, as `sim-frame` does.

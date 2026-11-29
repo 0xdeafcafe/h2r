@@ -317,9 +317,7 @@ h2 agent render.parity '{"arm": true}'
   stream. Private replays also contribute. These counters are available
   with frame statistics and the residual census disabled. The corresponding
   `scene_submitted_sky_{reference,display}_draws` count committed sky strips.
-  `sky_plan_admitted` counts strips offered to the device after extraction and
-  material checks. `scene_kept_sky_<cause>` counts strips left to their guest
-  draw, by cause ([native-world-walk.md](../graphics/native-world-walk.md)). GPU reservation and
+  A strip the extraction refuses panics by name; GPU reservation and
   replay outcomes appear under `native_sky_*` in the frame counters.
   `scene_kept_ui_<kind>_<cause>` counts UI draws that do not draw from the
   scene's overlay, totals since start
