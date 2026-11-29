@@ -253,15 +253,6 @@ pub mod ui_render {
     pub const FADE_RETURN: Point = Point::new("UI_FADE_RETURN", 0x0004_0dbf, Sig::Site, DOC);
     pub const OVERLAY_RECT_RETURN: Point =
         Point::new("UI_OVERLAY_RECT_RETURN", 0x0013_c1db, Sig::Site, DOC);
-    pub const LOADING_RETURN: Point = Point::new("UI_LOADING_RETURN", 0x0002_906d, Sig::Site, DOC);
-    pub const LOADING_EMPTY_RETURN: Point =
-        Point::new("UI_LOADING_EMPTY_RETURN", 0x0002_9075, Sig::Site, DOC);
-    pub const LOADING_SPINNER_READY: Point =
-        Point::new("UI_LOADING_SPINNER_READY", 0x0002_a1f4, Sig::Site, DOC);
-    pub const LOADING_SPINNER_TAIL: u32 = 0x0002_a2dc;
-    pub const LOADING_BITMAP_READY: Point =
-        Point::new("UI_LOADING_BITMAP_READY", 0x0002_ae60, Sig::Site, DOC);
-    pub const LOADING_BITMAP_TAIL: u32 = 0x0002_af87;
     /// Return from the common inline quad uploader to the overlay/bitmap helper.
     pub const RECT_SUBMIT_RETURN: u32 = 0x0005_2ce7;
     pub const SCREEN_QUAD_READY: Point =

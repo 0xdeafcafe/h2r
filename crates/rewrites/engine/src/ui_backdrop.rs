@@ -1,7 +1,9 @@
 //! Immediate geometry of the HUD motion sensor backdrop. Texture selection, shader setup
 //! and render targets belong to the caller of each pass.
 use guest_layout::memory::GuestMemory;
-use crate::{light_constants::Sse, ui_sprite::D24_FULL_SCALE};
+use crate::light_constants::Sse;
+
+const D24_FULL_SCALE: f32 = ((1u32 << 24) - 1) as f32;
 
 pub type Fan<const N: usize> = [[(u8, [f32; 4]); N]; 4];
 

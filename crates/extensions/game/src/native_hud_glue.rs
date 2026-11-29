@@ -14,17 +14,6 @@ use render_bridge::native_hud::{Host, HudTagQuad, HudVertices, UiScope};
 
 struct Glue;
 
-/// The loading screen's fans (`0x000289e0`) have no overlay item yet: a gap,
-/// logged once by name, drawing nothing. True leaves the guest's fan out (it
-/// has no device behind it).
-fn loading_gap(what: &str) -> bool {
-    render_bridge::gap::hit(
-        format_args!("loading: the {what} has no overlay item"),
-        timeline::native::Ui::OverlayMenuRefusedUnlisted,
-    );
-    true
-}
-
 /// A guest UI draw with no typed stage.
 fn guest(what: &str) -> ! {
     unimplemented!("hud: the guest's {what} from the device")
@@ -49,14 +38,6 @@ impl Host for Glue {
 
     fn draw_quad(&self, _: &mut dyn GuestMemory, _: &HudVertices) -> bool {
         guest("screen quad")
-    }
-
-    fn loading_bitmap_fan(&self, _: &mut dyn GuestMemory, _: &[[(u8, [f32; 4]); 2]; 4]) -> bool {
-        loading_gap("bitmap fan")
-    }
-
-    fn loading_spinner(&self, _: &mut dyn GuestMemory, _: &HudVertices) -> bool {
-        loading_gap("spinner")
     }
 
     fn motion_sensor(&self, mem: &mut dyn GuestMemory, draw: &render_bridge::native_hud::sensor::Draw) -> bool {
@@ -114,20 +95,4 @@ impl Host for Glue {
 
 pub fn install() {
     render_bridge::native_hud::set_host(Arc::new(Glue));
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// The loading fans draw nothing and never reach the guest's device: the
-    /// fan is taken (true), and the gap is named once.
-    #[test]
-    fn the_loading_fans_are_a_logged_gap_not_a_panic() {
-        let mem = &mut guest_layout::FlatMemory::new(0x1000, 0x1000);
-        assert!(Glue.loading_bitmap_fan(mem, &[[(0, [0.0; 4]); 2]; 4]));
-        assert!(Glue.loading_spinner(mem, &[[(0, [0.0; 4]); 3]; 4]));
-        assert!(!render_bridge::gap::once("loading: the bitmap fan has no overlay item"));
-        assert!(!render_bridge::gap::once("loading: the spinner has no overlay item"));
-    }
 }

@@ -78,7 +78,7 @@ fn stages() -> Vec<Stage> {
         Stage {
             name: "ui",
             on: render_bridge::native_hud::on,
-            label: "native_ui_loading_spinner",
+            label: "native_ui_loading_draw",
             feature: &render_bridge::native_hud::NativeHud,
         },
     ]

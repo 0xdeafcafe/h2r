@@ -87,7 +87,6 @@ pub mod light_frusta;
 pub mod view_records;
 pub mod visibility_setup;
 pub mod ui_model;
-pub mod ui_sprite;
 
 #[cfg(feature = "runtime-glue")]
 pub mod sim_anim;

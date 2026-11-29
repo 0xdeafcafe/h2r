@@ -178,16 +178,6 @@ pub trait Host: Send + Sync {
         false
     }
 
-    fn loading_bitmap_fan(&self, _mem: &mut dyn GuestMemory, _vertices: &[[(u8, [f32; 4]); 2]; 4]) -> bool {
-        false
-    }
-
-    /// The loading screen's spinner fan: a screen draw as
-    /// [`Self::draw_quad`]'s unless the host takes it apart.
-    fn loading_spinner(&self, mem: &mut dyn GuestMemory, vertices: &HudVertices) -> bool {
-        self.draw_quad(mem, vertices)
-    }
-
     /// The motion sensor's call of `HUD_SENSOR_DRAW` worked out in Rust
     /// ([`sensor`]): true when the host drew its target, blips and
     /// composite, so the guest's draw is left out.

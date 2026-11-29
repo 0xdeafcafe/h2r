@@ -55,8 +55,7 @@ fn the_ui_hooks_can_run_on_the_render_thread() {
     let plan = plan("");
     let points = [
         "UI_RENDER_LAYERS", "UI_ITEM_CALL", "UI_ITEM_RETURN",
-        "UI_LOADING_SPINNER_READY", "UI_LOADING_BITMAP_READY",
-        "UI_LOADING_RETURN", "UI_LOADING_EMPTY_RETURN", "HUD_QUAD_SETUP",
+        "UI_LOADING_DRAW", "HUD_QUAD_SETUP",
         "UI_LIST_READY", "UI_LIST_DONE",
     ];
     for point in points {
@@ -78,7 +77,9 @@ fn ui_shares_the_loading_and_effect_points_with_other_features() {
     registry.add(&NativeParticles).unwrap();
     registry.add(&RenderTiming::new()).unwrap();
     let plan = registry.build(&Base).unwrap();
-    assert!(std::ptr::eq(plan.chains[&LOADING_DRAW.base].point, &LOADING_DRAW));
+    let loading = &plan.chains[&LOADING_DRAW.base];
+    assert!(std::ptr::eq(loading.point, &LOADING_DRAW));
+    assert!(loading.implement.as_ref().unwrap().replaces_guest());
     assert!(std::ptr::eq(
         plan.chains[&DYNAMIC_QUAD_READY.base].point,
         &DYNAMIC_QUAD_READY,
