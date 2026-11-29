@@ -28,6 +28,7 @@
 //! | `100b80` | `eax` index; stack: object, amount | `al` taken |
 //! | `103a90`, `103b10`, `103b70`, `103bd0`, `105740`, `105800`, `105840` | the state callees (`states_entries`) | |
 //! | `102d60`, `102e10`, `102f10`, `103dd0`, `104030`, `103c40`, `1023d0` | the trigger and barrel callees (`trigger_entries`) | |
+//! | `102f70`, `106280`, `1061c0`, `105fa0`, `103ce0`, `103e60`, `103f60` | the holder, fire and counter callees (`callee_entries`) | |
 //!
 //! The guest callees they run are the typed lookup `badc0` and the unit's
 //! `cd660` and `cbd50`.
@@ -38,7 +39,7 @@ use guest_layout::entry::{Cx, EntryFuture, EntryResult, Ret};
 use guest_layout::points;
 use hooks::Builder;
 use sim_objects::weapon_fire::effects::{self, StartArgs};
-use sim_objects::weapon_fire::{addr, aim_source, ammo, barrel as barrel_kernel, slot as slot_kernel, eye as eye_kernel, leaves, origin, shots, spread, state, states, support, triggers};
+use sim_objects::weapon_fire::{addr, aim_source, ammo, barrel as barrel_kernel, slot as slot_kernel, eye as eye_kernel, leaves, origin, owner as owner_kernel, shots, spread, state, states, support, triggers};
 
 use crate::sim_damage_appliers::callees::Rt;
 
@@ -46,7 +47,7 @@ use crate::sim_damage_appliers::callees::Rt;
 pub const LABEL: &str = "weapon fire: typed";
 
 /// The points whose lifted bodies these replace.
-pub const REPLACED: [&points::Point; 34] = [
+pub const REPLACED: [&points::Point; 41] = [
     &points::WEAPON_HELD_BY,
     &points::WEAPON_OWNER,
     &points::WEAPON_IN_HANDS,
@@ -81,6 +82,13 @@ pub const REPLACED: [&points::Point; 34] = [
     &points::WEAPON_DESTROY,
     &points::WEAPON_TRIGGER_CHARGE,
     &points::WEAPON_BARREL_MAGAZINE,
+    &points::WEAPON_STOP,
+    &points::WEAPON_OWNER_TEST,
+    &points::WEAPON_OWNER_LINK,
+    &points::WEAPON_FEEDBACK,
+    &points::WEAPON_TRIGGER_FIRE,
+    &points::WEAPON_BARREL_RECOVER,
+    &points::WEAPON_BARREL_DRAIN,
 ];
 
 /// The guest callees the entries run, declared so the lift keeps them. The
@@ -102,7 +110,6 @@ pub const GUEST_CALLS: &[u32] = &[
     states::TRIGGER_NOTICE,
     triggers::DELETE,
     triggers::MAGAZINE_NOTICE,
-    triggers::BARREL_RECOVER,
     eye_kernel::CROSS,
     eye_kernel::EYE_SHIFT,
     eye_kernel::NORMALIZE,
@@ -112,7 +119,6 @@ pub const GUEST_CALLS: &[u32] = &[
     aim_source::PLAYER_AIM,
     slot_kernel::CODE_SELECTOR,
     slot_kernel::SELECTOR_TIME,
-    slot_kernel::NOTIFY,
     anim::SELECT_ACTION,
     anim::FIND_TRANSITION,
     anim::FIND_OVERLAY,
@@ -133,6 +139,9 @@ pub const GUEST_CALLS: &[u32] = &[
     barrel_kernel::call::LOCATION_INIT,
     barrel_kernel::call::DAMAGE_PREPARE,
     barrel_kernel::call::SHOT_NOTICE,
+    owner_kernel::LOOKUP,
+    owner_kernel::SEAT_OF,
+    owner_kernel::FEEDBACK,
 ];
 
 /// How far below the entry's `ESP` the small kernels keep their frame.
@@ -330,6 +339,8 @@ mod states_entries;
 pub use states_entries::*;
 mod trigger_entries;
 pub use trigger_entries::*;
+mod callee_entries;
+pub use callee_entries::*;
 
 macro_rules! boxed {
     ($f:path) => {
@@ -373,6 +384,13 @@ pub(crate) fn install(b: &mut Builder) {
     b.raw().implement_async(&points::WEAPON_DESTROY, LABEL, boxed!(destroy)).replaces_guest();
     b.raw().implement_async(&points::WEAPON_TRIGGER_CHARGE, LABEL, boxed!(trigger_charge)).replaces_guest();
     b.raw().implement_async(&points::WEAPON_BARREL_MAGAZINE, LABEL, boxed!(barrel_magazine)).replaces_guest();
+    b.raw().implement_async(&points::WEAPON_STOP, LABEL, boxed!(weapon_stop)).replaces_guest();
+    b.raw().implement_async(&points::WEAPON_OWNER_TEST, LABEL, boxed!(owner_test)).replaces_guest();
+    b.raw().implement_async(&points::WEAPON_OWNER_LINK, LABEL, boxed!(owner_link)).replaces_guest();
+    b.raw().implement_async(&points::WEAPON_FEEDBACK, LABEL, boxed!(feedback)).replaces_guest();
+    b.raw().implement_async(&points::WEAPON_TRIGGER_FIRE, LABEL, boxed!(trigger_fire)).replaces_guest();
+    b.raw().implement_async(&points::WEAPON_BARREL_RECOVER, LABEL, boxed!(barrel_recover)).replaces_guest();
+    b.raw().implement_async(&points::WEAPON_BARREL_DRAIN, LABEL, boxed!(barrel_drain)).replaces_guest();
 }
 
 #[cfg(test)]

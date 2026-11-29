@@ -1,0 +1,78 @@
+//! The weapon update's holder, fire and counter callees as typed entries
+//! (docs/engine/lifted-to-rust-map.md, "Weapon update callees"), over
+//! `sim_objects::weapon_fire::{owner, fire}`.
+//!
+//! | Entry | In | Out |
+//! |---|---|---|
+//! | `102f70` | `eax` weapon, `ecx` barrel | none |
+//! | `106280` | `eax` weapon; stack: word out, byte out | `al` |
+//! | `1061c0` | `eax` weapon; stack: handle out, byte out | `al` |
+//! | `105fa0` | `ebx` weapon; stack: code | `eax` the feedback's |
+//! | `103ce0` | `ecx` weapon; stack: trigger | `eax` the holder notice's, else none |
+//! | `103e60` | `eax` weapon; stack: barrel | none |
+//! | `103f60` | stack: weapon, barrel | none |
+
+use super::*;
+use sim_objects::weapon_fire::fire as fire_kernel;
+
+/// `102f70 (eax: weapon, ecx: barrel)`. No caller reads `eax`.
+pub async fn weapon_stop(cx: Cx) -> EntryResult {
+    let e = cx.entry();
+    let mut rt = Rt::new(&cx, e.esp);
+    owner_kernel::stop(&mut rt, e.eax, e.ecx);
+    Ok(Ret::new(e.eax, 0))
+}
+
+/// `106280 (eax: weapon; stack: word out, byte out) -> al`; `ret 8`.
+pub async fn owner_test(cx: Cx) -> EntryResult {
+    let e = cx.entry();
+    let (word, byte) = (cx.arg(0)?, cx.arg(1)?);
+    let mut rt = Rt::new(&cx, e.esp.wrapping_sub(SMALL_FRAME));
+    let ok = owner_kernel::owner_test(&mut rt, e.eax, word, byte).await;
+    Ok(Ret::new(u32::from(ok), 8))
+}
+
+/// `1061c0 (eax: weapon; stack: handle out, byte out) -> al`; `ret 8`.
+pub async fn owner_link(cx: Cx) -> EntryResult {
+    let e = cx.entry();
+    let (handle, byte) = (cx.arg(0)?, cx.arg(1)?);
+    let mut rt = Rt::new(&cx, e.esp.wrapping_sub(SMALL_FRAME));
+    let ok = owner_kernel::owner_link(&mut rt, e.eax, handle, byte).await;
+    Ok(Ret::new(u32::from(ok), 8))
+}
+
+/// `105fa0 (ebx: weapon; stack: code)`; `ret 4`.
+pub async fn feedback(cx: Cx) -> EntryResult {
+    let e = cx.entry();
+    let code = cx.arg(0)?;
+    let mut rt = Rt::new(&cx, e.esp.wrapping_sub(SMALL_FRAME));
+    let eax = owner_kernel::notify(&mut rt, e.ebx, code).await;
+    Ok(Ret::new(eax, 4))
+}
+
+/// `103ce0 (ecx: weapon; stack: trigger) -> eax`; `ret 4`.
+pub async fn trigger_fire(cx: Cx) -> EntryResult {
+    let e = cx.entry();
+    let trigger = cx.arg(0)?;
+    let mut rt = Rt::new(&cx, e.esp.wrapping_sub(SMALL_FRAME));
+    let eax = fire_kernel::fire(&mut rt, e.ecx, trigger).await;
+    Ok(Ret::new(eax, 4))
+}
+
+/// `103e60 (eax: weapon; stack: barrel)`; `ret 4`. No caller reads `eax`.
+pub async fn barrel_recover(cx: Cx) -> EntryResult {
+    let e = cx.entry();
+    let barrel = cx.arg(0)?;
+    let mut rt = Rt::new(&cx, e.esp);
+    fire_kernel::recover(&mut rt, e.eax, barrel);
+    Ok(Ret::new(e.eax, 4))
+}
+
+/// `103f60 (stack: weapon, barrel)`; `ret 8`. No caller reads `eax`.
+pub async fn barrel_drain(cx: Cx) -> EntryResult {
+    let e = cx.entry();
+    let (weapon, barrel) = (cx.arg(0)?, cx.arg(1)?);
+    let mut rt = Rt::new(&cx, e.esp);
+    fire_kernel::drain(&mut rt, weapon, barrel);
+    Ok(Ret::new(e.eax, 8))
+}

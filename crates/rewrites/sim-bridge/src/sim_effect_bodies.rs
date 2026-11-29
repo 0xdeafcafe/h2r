@@ -1,4 +1,4 @@
-//! The effect cull `179730`, end `177610` and delete `1774f0` as typed Rust
+//! The effect cull `179730`, end `177610`, restart `177260` and delete `1774f0` as typed Rust
 //! over typed guest callouts (docs/engine/effects-parts.md, "The per-effect bodies";
 //! docs/engine/object-update.md, "Typed guest callouts"), for the lifted
 //! callers that remain. The effect walk itself runs the same kernels as
@@ -23,7 +23,7 @@ use guest_layout::entry::{Cx, EntryFuture, EntryResult, GuestCall, Ret};
 use guest_layout::memory::MemFault;
 use guest_layout::points;
 use hooks::Builder;
-use sim_effects::bodies::{self, CullHost, DeleteHost, RetireHost};
+use sim_effects::bodies::{self, CullHost, DeleteHost, RestartHost, RetireHost};
 use sim_effects::event;
 
 use crate::callouts::call;
@@ -239,6 +239,23 @@ impl DeleteHost for DeleteCalls {
     }
 }
 
+impl RestartHost for DeleteCalls {
+    fn looping(&self, index: u32) -> bool {
+        let at = self.datum(index).wrapping_add(2);
+        self.cx.read(|m| m.u8(at)).unwrap_or_else(|e| panic!("effect restart: flags: {e:?}")) & 2 != 0
+    }
+
+    fn mark_restart(&mut self, index: u32, ending: bool) {
+        let at = self.datum(index).wrapping_add(2);
+        self.cx
+            .write(|m| -> Result<(), MemFault> {
+                let flags = m.u8(at)?;
+                m.set_u8(at, if ending { flags | 0x14 } else { (flags & !0x10) | 4 })
+            })
+            .unwrap_or_else(|e| panic!("effect restart: flags: {e:?}"));
+    }
+}
+
 impl RetireHost for DeleteCalls {
     fn lifetime(&self, index: u32) -> u32 {
         let at = self.datum(index).wrapping_add(0xfc);
@@ -276,6 +293,17 @@ pub async fn retire_entry(cx: Cx) -> EntryResult {
     Ok(Ret::new(u32::from(gone), 0))
 }
 
+/// `177260 (effect: edi; stack: ending byte)`; `ret 4`. `eax` is whatever
+/// the last callee left, which no caller reads.
+pub async fn restart_entry(cx: Cx) -> EntryResult {
+    let e = cx.entry();
+    let ending = cx.arg(0)? as u8 != 0;
+    let header = cx.read(|m| m.u32(ARRAY))?;
+    let mut host = DeleteCalls { cx: cx.clone(), handle: e.edi, header };
+    bodies::restart(&mut host, e.edi, ending).await;
+    Ok(Ret::new(e.eax, 4))
+}
+
 /// `1774f0 (effect: eax)`.
 pub async fn delete_entry(cx: Cx) -> EntryResult {
     let handle = cx.entry().eax;
@@ -289,7 +317,8 @@ pub async fn delete_entry(cx: Cx) -> EntryResult {
 }
 
 /// The points whose register-level bodies these replace.
-pub const REPLACED: [&points::Point; 3] = [&points::EFFECT_CULLED, &points::EFFECT_RETIRE, &points::EFFECT_DELETE];
+pub const REPLACED: [&points::Point; 4] =
+    [&points::EFFECT_CULLED, &points::EFFECT_RETIRE, &points::EFFECT_DELETE, &points::EFFECT_RESTART];
 
 /// The guest functions the two entries call out to. Declared so the lift
 /// keeps them (docs/lifter/lift-pruning.md, "The replaced list").
@@ -300,6 +329,7 @@ pub(crate) fn install(b: &mut Builder) {
     b.raw().implement_async(&points::EFFECT_CULLED, LABEL, |cx| -> EntryFuture { Box::pin(culled_entry(cx)) }).replaces_guest();
     b.raw().implement_async(&points::EFFECT_RETIRE, LABEL, |cx| -> EntryFuture { Box::pin(retire_entry(cx)) }).replaces_guest();
     b.raw().implement_async(&points::EFFECT_DELETE, LABEL, |cx| -> EntryFuture { Box::pin(delete_entry(cx)) }).replaces_guest();
+    b.raw().implement_async(&points::EFFECT_RESTART, LABEL, |cx| -> EntryFuture { Box::pin(restart_entry(cx)) }).replaces_guest();
 }
 
 #[cfg(test)]

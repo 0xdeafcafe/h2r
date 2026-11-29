@@ -906,6 +906,8 @@ points! { ALL;
     /// the effect was deleted, false when it was left to run out
     /// (`sim_effects::bodies::retire`).
     EFFECT_RETIRE @ 0x0017_7610: [fn(effect: eax) -> al ret 0], Optional; "docs/engine/effects-parts.md";
+    /// Restarts an effect: releases its attachment and looping sounds, then marks a looping effect stopped (ending when asked) or asks it to end (`sim_effects::bodies::restart`).
+    EFFECT_RESTART @ 0x0017_7260: [fn(effect: edi, ending: stack 0) ret 4], Optional; "docs/engine/effects-parts.md";
     /// Free an effect's datum and its links.
     EFFECT_DELETE @ 0x0017_74f0: [fn(effect: eax) ret 0], Optional; "docs/engine/effects-parts.md";
     /// One effect's event clock for `dt` seconds; true when it retired.
@@ -2682,6 +2684,21 @@ points! { ALL;
     WEAPON_TRIGGER_CHARGE @ 0x0010_3c40: [fn(weapon: eax, trigger: stack 0) -> eax ret 4], Hot; "docs/engine/lifted-to-rust-map.md";
     /// Whether a barrel's magazine starts (rounds in the slot, the total and the definition's limits); `al`. When it does not, the triggers clear and the firing barrels recover.
     WEAPON_BARREL_MAGAZINE @ 0x0010_23d0: [fn(barrel: eax, object: stack 0) -> al ret 4], Hot; "docs/engine/lifted-to-rust-map.md";
+    // The weapon update's remaining callees (`sim_objects::weapon_fire::{owner, fire}`).
+    /// For barrel 0 or 1 whose block byte `+1` is not 1, clears bit 6 of the block's byte `+4`.
+    WEAPON_STOP @ 0x0010_2f70: [fn(weapon: eax, barrel: ecx) ret 0], Hot; "docs/engine/lifted-to-rust-map.md";
+    /// Whether the weapon's owner `+194` was touched within the tick rate and names a live object; stores it and the body's byte `+177`.
+    WEAPON_OWNER_TEST @ 0x0010_6280: [fn(weapon: eax, word: stack 0, byte: stack 1) -> al ret 8], Hot; "docs/engine/lifted-to-rust-map.md";
+    /// The body's link `+1c8` when its charge reaches one and its definition's record has bit 0; stores the handle and index byte.
+    WEAPON_OWNER_LINK @ 0x0010_61c0: [fn(weapon: eax, handle: stack 0, byte: stack 1) -> al ret 8], Hot; "docs/engine/lifted-to-rust-map.md";
+    /// Tells the local seat's feedback a weapon's state code (`ee680`).
+    WEAPON_FEEDBACK @ 0x0010_5fa0: [fn(weapon: ebx, code: stack 0) -> eax ret 4], Hot; "docs/engine/lifted-to-rust-map.md";
+    /// Fires a trigger: starts its effect, puts its body record in state 1 with the delay, tells a holder.
+    WEAPON_TRIGGER_FIRE @ 0x0010_3ce0: [fn(weapon: ecx, trigger: stack 0) -> eax ret 4], Hot; "docs/engine/lifted-to-rust-map.md";
+    /// Sets a barrel block to state 2 with the rounds it regains this tick (whole part, fraction carried).
+    WEAPON_BARREL_RECOVER @ 0x0010_3e60: [fn(weapon: eax, barrel: stack 0) ret 4], Hot; "docs/engine/lifted-to-rust-map.md";
+    /// Sets a barrel block to state 3 with the rounds it drains this tick; at zero the barrel clears.
+    WEAPON_BARREL_DRAIN @ 0x0010_3f60: [fn(weapon: stack 0, barrel: stack 1) ret 8], Hot; "docs/engine/lifted-to-rust-map.md";
     /// The game-state test the flag leaves ask in game mode 2: `al` from the game engine globals' mode (`+180`) and word (`+22c`).
     GAME_STATE_TEST @ 0x0015_9d40: [fn() -> al ret 0], Hot; "docs/engine/object-update.md";
     // Slice K: the barrel fire's leaves (`sim_objects::weapon_fire::leaves`).
