@@ -234,7 +234,7 @@ fn sprites_call(cpu: &mut runtime::CpuAbi, ctx: &mut runtime::ExecCtx, _: u32) -
 pub(crate) fn build(b: &mut Builder) {
     b.raw()
         .implement(&guest_layout::points::LIGHT_VOLUME_SPRITES, "native_light_volume_sprites", sprites_call)
-        .context_only();
+        .context_only().replaces_guest();
     b.raw()
         .before(&FLARE_REFLECTION_DRAW, "native_flare_reflection", |c| {
             let rt = Arc::clone(c.ctx.runtime());

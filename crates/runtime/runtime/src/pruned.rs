@@ -104,4 +104,23 @@ mod tests {
         assert_eq!(p.at(0x2020), None);
         assert!(p.at(0x2010).unwrap().point.contains("no replaced entry"));
     }
+
+    /// A dropped body is stopped by range, not by entry: an indirect jump
+    /// to an instruction inside it (a stored word that was once taken for a
+    /// root) names the replaced entry, and so does a jump to its last byte.
+    #[test]
+    fn an_address_inside_a_dropped_body_stops_by_name() {
+        let p = Pruned::new(
+            vec![
+                Range { start: 0x13e00, end: 0x13f40, root: 0x13e00 },
+                Range { start: 0x13f40, end: 0x13f80, root: 0x13e00 },
+            ],
+            [(0x13e00, "RENDER_GAME_VIEWS".to_owned())],
+        );
+        for pc in [0x13e00, 0x13f17, 0x13f3f, 0x13f40, 0x13f7f] {
+            let hit = p.at(pc).unwrap_or_else(|| panic!("{pc:#x} not stopped"));
+            assert_eq!((hit.root, &*hit.point), (0x13e00, "RENDER_GAME_VIEWS"), "{pc:#x}");
+        }
+        assert_eq!(p.at(0x13f80), None);
+    }
 }

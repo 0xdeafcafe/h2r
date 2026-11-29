@@ -46,6 +46,10 @@ pub struct Graph {
     /// interior entries, and stored values landing on an instruction start.
     /// Value: the owner.
     pub interior: BTreeMap<u32, u32>,
+    /// The CFG interior entries among `interior`: addresses control really
+    /// jumps to (a jump target, a switch case). The rest of `interior` is an
+    /// instruction start a data word or immediate happens to equal.
+    pub jump_targets: BTreeSet<u32>,
     /// Code addresses stored in data: aligned words in data sections
     /// (vtables, callback and handler tables). Always roots. The addresses
     /// held by code are [`Node::refs`].
@@ -146,6 +150,7 @@ impl Graph {
             }));
             for &i in &cfg.interior_entries {
                 g.interior.insert(i, entry);
+                g.jump_targets.insert(i);
             }
             g.functions.insert(entry, node);
         }
@@ -211,6 +216,17 @@ pub fn keep_cold(graph: &Graph, replaced: &BTreeSet<u32>, extra_roots: &BTreeSet
             graph.interior.get(&va).copied()
         }
     };
+    // A stored word strictly inside a replaced body, that is no jump target
+    // of it, is a coincidence (a number that equals an instruction start):
+    // it does not keep the body. A word equal to the replaced entry itself
+    // is answered by the hook, and `reach` already cuts it.
+    let coincidental = |at: u32| {
+        graph.interior.get(&at).is_some_and(|owner| {
+            replaced.contains(owner)
+                && graph.functions.get(owner).is_some_and(|n| n.source != Source::Entry)
+                && !graph.jump_targets.contains(&at)
+        })
+    };
     // Roots in a fixed order: discovery sources, then stored addresses, then
     // the caller's. The first reason to reach an owner is the one kept.
     // A function found only because an instruction held its address is
@@ -224,7 +240,7 @@ pub fn keep_cold(graph: &Graph, replaced: &BTreeSet<u32>, extra_roots: &BTreeSet
         .filter(|(va, n)| n.source != Source::CodeRef || !held.contains(*va))
         .filter(|(va, n)| n.source == Source::Entry || !is_cold(**va))
         .map(|(&va, n)| (va, Why::Found(n.source)))
-        .chain(graph.stored.iter().filter(|&&at| !is_cold(at)).map(|&at| (at, Why::Stored { at })))
+        .chain(graph.stored.iter().filter(|&&at| !is_cold(at) && !coincidental(at)).map(|&at| (at, Why::Stored { at })))
         .chain(extra_roots.iter().map(|&at| (at, Why::Extra { at })));
     let mut why: BTreeMap<u32, Why> = BTreeMap::new();
     let mut work: VecDeque<(u32, Why)> = roots.filter_map(|(va, w)| Some((reach(va)?, w))).collect();
@@ -442,6 +458,7 @@ mod tests {
                 (0x3100, node(Source::Call, &[])),
             ]),
             interior: BTreeMap::new(),
+            jump_targets: BTreeSet::new(),
             stored: BTreeSet::new(),
         }
     }
@@ -550,10 +567,27 @@ mod tests {
     fn interior_entry_keeps_its_owner_even_when_replaced() {
         let mut g = graph();
         g.interior.insert(0x2008, 0x2000);
+        g.jump_targets.insert(0x2008);
         g.stored.insert(0x2008);
         let k = keep_in(&g, &set(&[0x2000]), &set(&[]));
         assert!(k.kept.contains(&0x2000) && k.kept.contains(&0x2200));
         assert!(k.dropped.is_empty());
+    }
+
+    /// A data word that merely equals an instruction start inside a
+    /// replaced body (not a jump target) keeps nothing; one equal to the
+    /// replaced entry is answered by the hook and keeps nothing either.
+    #[test]
+    fn a_coincidental_stored_word_inside_a_replaced_body_does_not_keep_it() {
+        let mut g = graph();
+        g.interior.insert(0x2008, 0x2000);
+        g.stored.insert(0x2008);
+        g.stored.insert(0x2000);
+        let k = keep_in(&g, &set(&[0x2000]), &set(&[]));
+        assert_eq!(k.dropped.keys().copied().collect::<BTreeSet<_>>(), set(&[0x2000, 0x2100, 0x2200]));
+        // The same word inside a body that is not replaced still roots it.
+        let k = keep_in(&g, &set(&[]), &set(&[]));
+        assert!(k.kept.contains(&0x2000));
     }
 
     #[test]

@@ -310,14 +310,14 @@ pub fn place(b: &mut hooks::Builder<'_>) {
             "native_combiner_set",
             combiner_call,
         )
-        .context_only();
+        .context_only().replaces_guest();
     b.raw()
         .implement(
             &points::VERTEX_PROGRAM_LOAD,
             "native_vertex_program_load",
             load_call,
         )
-        .context_only();
+        .context_only().replaces_guest();
     b.calls_guest_slice(GUEST_CALLS);
 }
 
