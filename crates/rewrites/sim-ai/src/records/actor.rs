@@ -73,6 +73,8 @@ guest_layout::record! {
         /// The first of the actor's joint references: four of twelve bytes, a flag word, a slot
         /// word and a joint handle (`1e1a00`).
         joint_refs @ 0x194: [u8; 0x30],
+        /// A byte `25bcb0` and `25bcf0` clear.
+        o223 @ 0x223: u8,
         o225 @ 0x225: u8,
         /// The actor's position (`1ca2d0`).
         o238 @ 0x238: [f32; 3],

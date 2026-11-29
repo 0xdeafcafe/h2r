@@ -59,6 +59,8 @@ pub const PORTS: &[Port] = &[
     (0x25d810, "perception::f25d810"),
     (0x25d020, "perception::f25d020"),
     (0x25c230, "perception::f25c230"),
+    (0x25bcb0, "perception::f25bcb0"),
+    (0x25bcf0, "perception::f25bcf0"),
     (0x25d970, "perception::f25d970"),
     (0x25d9b0, "perception::f25d9b0"),
     (0x25da00, "perception::f25da00"),
@@ -1618,6 +1620,83 @@ pub async fn f25c230(cx: &mut AiCx<'_>, actor: Handle, reference: u32, level: i1
     }
     x::ai::f25ae40(cx, actor, reference, was_zero).await;
     true
+}
+
+/// `25bcb0` (`eax` an object, `ecx` an actor): the actor takes notice of the object at mode 2 with none for the
+/// references (`25d020`), and its byte `+0x223` is cleared.
+pub async fn f25bcb0(cx: &mut AiCx<'_>, object: u32, actor: Handle) {
+    f25d020(cx, actor, object, 2, NONE, NONE).await;
+    cx.actor_mut(actor).set_o223(0);
+}
+
+/// `25bcf0` (`ecx` a prop reference or none, `edx` an actor or none, stack 0 an actor): the actor's byte
+/// `+0x223` is cleared, and it takes notice of one object at mode 2 (`25d020`). A reference whose prop is
+/// hostile (`+0x23`) is noticed through the reference and its object. Otherwise the object is the
+/// reference's, else the other actor's unit; its body's `+0x13c` is the driving player: a player
+/// whose word `+0x174` names an object (a biped or vehicle of a team the actor stands apart from, `1df560`)
+/// that was held within three seconds (`+0x178`) has that object noticed. With no driver the object's own
+/// actor (`+0x12c`) is the one asked (the given one first): at update level 6 or more and holding a target
+/// reference (`+0x338`), the object of the target is noticed with the target as the second reference.
+pub async fn f25bcf0(cx: &mut AiCx<'_>, reference: u32, other: u32, actor: Handle) {
+    cx.actor_mut(actor).set_o223(0);
+    if reference != NONE {
+        let (prop, object) = {
+            let r = l2::prop_ref(&cx.ai, reference);
+            (r.prop(), r.object())
+        };
+        if l2::prop(&cx.ai, prop).o23() != 0 {
+            f25d020(cx, actor, object, 2, reference, NONE).await;
+            return;
+        }
+    }
+    let object = if reference != NONE {
+        l2::prop_ref(&cx.ai, reference).object()
+    } else if other != NONE {
+        cx.actor(Handle::from_raw(other)).unit()
+    } else {
+        return;
+    };
+    if cx.objects.at_slot_of(object).is_none() {
+        return;
+    }
+    let driver = l2::body_u32(cx, object, 0x13c);
+    if driver != NONE {
+        let (held, stamp) = {
+            let p = cx.player(driver);
+            (rd32(&p.bytes, 0x174), rd32(&p.bytes, 0x178))
+        };
+        if held == NONE {
+            return;
+        }
+        let ticks = l2::ticks(cx, 3.0);
+        if (stamp as i32).wrapping_add(ticks) < cx.tick.tick as i32 {
+            return;
+        }
+        if 1u32.wrapping_shl(u32::from(cx.obj(held).kind)) & 3 == 0 {
+            return;
+        }
+        let theirs = l2::body_u16(cx, held, 0x138) as i16;
+        let team = cx.actor(actor).team();
+        if !x::game::f1df560(cx, team, theirs).await {
+            return;
+        }
+        f25d020(cx, actor, held, 2, NONE, NONE).await;
+        return;
+    }
+    let owner = l2::body_u32(cx, object, 0x12c);
+    if owner == NONE {
+        return;
+    }
+    let asked = if other != NONE { other } else { owner };
+    if cx.actor(Handle::from_raw(asked)).level2() < 6 {
+        return;
+    }
+    let target = cx.actor(Handle::from_raw(asked)).o338();
+    if target == NONE {
+        return;
+    }
+    let held = l2::prop_ref(&cx.ai, target).object();
+    f25d020(cx, actor, held, 2, NONE, target).await;
 }
 
 /// `25d020` (stack 0 an actor, stack 1 an object, stack 2 a word `mode`, stack 3 a prop reference or none,
