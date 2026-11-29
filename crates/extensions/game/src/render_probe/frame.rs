@@ -217,7 +217,6 @@ impl WalkObserver for Display {
             lighting: mode(options.lighting),
             options: names(&options),
             e3: None,
-            gpu: None,
             render_passes: report.render_passes,
             backend_draws: report.draws,
             submits: report.submits,

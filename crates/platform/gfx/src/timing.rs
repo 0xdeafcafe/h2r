@@ -268,7 +268,15 @@ impl StageTimer {
             }
             let bytes = u64::from(s.ranges.queries().end) * 8;
             let stages = {
-                let view = s.read.slice(..bytes).get_mapped_range();
+                let view = match s.read.slice(..bytes).get_mapped_range() {
+                    Ok(view) => view,
+                    Err(e) => {
+                        drop(e);
+                        s.read.unmap();
+                        s.state = State::Free;
+                        continue;
+                    }
+                };
                 let ticks: &[u64] = bytemuck::cast_slice(&view);
                 s.keys
                     .iter()
