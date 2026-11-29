@@ -99,6 +99,7 @@ pub mod method {
     // The browser (docs/editor/studio-redesign.md, "The browser";
     // api/assets.rs).
     pub const ASSET_LIST: &str = "asset.list";
+    pub const ASSETS_TREE: &str = "assets.tree";
     pub const ASSET_THUMB: &str = "asset.thumb";
     pub const ASSET_COPY: &str = "asset.copy";
     pub const ASSET_LINKS: &str = "asset.links";
