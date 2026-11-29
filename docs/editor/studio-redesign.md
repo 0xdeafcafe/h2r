@@ -266,14 +266,21 @@ first; a package opens to its items and source files, and holds what is
 not a tag: `.rules` scripts, variants, playlists, recipes. **Live**
 lists packages the server offers.
 
-The panel (`ui/browser.rs`) is the `asset.list` rows drawn: the root
-buttons, the Kind and Map pickers, the search box, then one line per tag
-by path with its group, a `[n variants]` mark and its badge (**edited by
-<package>** or **new in <package>**). A tag whose maps differ is followed
-by one line per variant naming its maps. The list is read again when a
-filter changes, on the refresh button and when the first-start page
-comes or goes. Beside the root buttons are **Open...** and **Folder...**,
-which choose the source the maps are read from; while no map is open the
+The panel (`ui/browser.rs`) is the `asset.list` rows drawn: one compact
+strip of the three roots with a **...** menu at its right edge, the Kind
+and Map pickers (each half the panel's width), the search box (its hint
+counts the matches), then one line per tag by path: its group as a dim
+four-letter tag in a column, the name, its badge (**edited by
+<package>** or **new in <package>**) and, at the right edge, the number
+of its variants as a dim count. Every match is listed: the list is
+clipped to the rows on screen (`ListClipper`), not cut at a limit. A
+tag whose maps differ is followed by one line per variant, named by its
+maps as words (`07a_highcharity` is Gravemind); the variant's hash is in
+the tooltip. The list is read again when a filter changes, on **Read the
+tree and the packages again** and when the first-start page comes or
+goes. The **...** menu holds **Open disc or map...**, **Open folder of
+maps...**, **Import sound...**, **Add model...** and the reload; its
+tooltip shows the source the maps are read from. While no map is open the
 viewport shows the source's map grid (`ui/map_list.rs`), which also
 opens a map. A package's row opens to its items on a double-click, and
 **All packages** goes back.

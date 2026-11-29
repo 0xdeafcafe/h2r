@@ -1443,8 +1443,8 @@ impl Studio {
     }
 
     /// The browser: every tag of the tree by path, the packages and Live
-    /// (`ui/browser.rs`), beside the Open and Folder buttons that choose
-    /// the source the tree's maps are read from.
+    /// (`ui/browser.rs`); its "..." menu chooses the source the tree's
+    /// maps are read from.
     fn browser_window(
         &mut self,
         ui: &Ui,
@@ -1463,23 +1463,12 @@ impl Studio {
         ui.window(&key).focused(focus).build(|| {
             states::panel(ui, app, Panel::Browser);
             interact::panel(ui, interact::Panel::Browser);
-            if ui.button(format!("{} Open...", icon::FOLDER_OPEN)) {
-                self.open_source_dialog(actions);
+            browser::draw(ui, app, &mut st, gpu, &mut pictures, self.dialogs, actions);
+            match st.take_source_request() {
+                Some(browser::SourceRequest::Open) => self.open_source_dialog(actions),
+                Some(browser::SourceRequest::Folder) => self.open_folder_dialog(actions),
+                None => {}
             }
-            ui.same_line();
-            if ui.button(format!("{} Folder...", icon::FOLDER)) {
-                self.open_folder_dialog(actions);
-            }
-            if let Some(src) = app.source() {
-                let kind = match src {
-                    editor_core::MapSource::Disc(_) => icon::DISC,
-                    editor_core::MapSource::Loose(_) => icon::FILE,
-                    editor_core::MapSource::Folder(_) => icon::FOLDER,
-                };
-                ui.text_disabled(format!("{kind} {}", src.path().display()));
-            }
-            st.import_buttons(ui, self.dialogs);
-            browser::draw(ui, app, &mut st, gpu, &mut pictures, actions);
         });
         self.map_list = pictures;
         self.browser = st;
