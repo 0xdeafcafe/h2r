@@ -1,0 +1,34 @@
+//! The runtime the lifted game needs in the browser (docs/runtime/web-runtime.md).
+//!
+//! The page's game worker loads this crate built for
+//! `wasm32-unknown-unknown`, beside the module the WebAssembly lifter
+//! backend makes from the visitor's own XBE. Both share this module's one
+//! linear memory: guest RAM is a heap block in it (the runtime's
+//! `Backing::Heap`), and every guest access the lifted code makes goes
+//! through the checked helpers in [`abi`]'s import table, so the faults the
+//! native build takes as signals are explicit statuses here. The kernel
+//! runs every guest thread cooperatively on this one host thread, on its
+//! logical clock; [`machine::WebMachine::step`] runs it until a frame is
+//! done and returns to the page.
+//!
+//! Without the `machine` feature the crate is the page contract alone,
+//! std-only: [`options`], [`clock`], [`disc`], [`table`], [`store`] and
+//! [`frame`]. With it (the default), [`machine`] and [`storage`] put the
+//! runtime, kernel and VFS behind that contract, and on wasm32 the
+//! `h2rt_*` exports are the page's entry points.
+
+pub mod abi;
+pub mod clock;
+pub mod disc;
+pub mod frame;
+mod host;
+pub mod options;
+pub mod store;
+pub mod table;
+
+#[cfg(all(feature = "machine", target_arch = "wasm32", target_os = "unknown"))]
+mod exports;
+#[cfg(feature = "machine")]
+pub mod machine;
+#[cfg(feature = "machine")]
+pub mod storage;

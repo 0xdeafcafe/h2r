@@ -7,6 +7,7 @@
 //! back with [`Snapshot::require`]. What is saved, rebuilt or refused is
 //! decided per subsystem in the design doc.
 pub mod codec;
+mod compress;
 pub mod container;
 pub mod features;
 pub mod guest;

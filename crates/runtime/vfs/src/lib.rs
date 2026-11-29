@@ -16,6 +16,7 @@ mod film_map;
 pub use film_map::DetachedMapReader;
 pub use film_map::{FilmMap, FilmMapSource, ImmutableRead};
 mod map_override;
+mod memory;
 mod packages;
 mod path;
 mod reads;
@@ -42,6 +43,7 @@ pub use map_override::{
     MapGeneration, MapOverrideBackend, MapOverrideNotice, MapRebind, OverlaidReader, OverlaySummary,
     PreparedMapRebind, RawOverlay, ReservedMapRebind,
 };
+pub use memory::MemoryBackend;
 pub use packages::{PackageBackend, Scope as PackageScope};
 pub use reads::PathReads;
 pub use rewrite::{Chain, Rewrite, RewriteBackend, Rewritten};

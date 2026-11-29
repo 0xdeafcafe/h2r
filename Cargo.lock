@@ -8665,6 +8665,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "web-runtime"
+version = "0.1.0"
+dependencies = [
+ "clif",
+ "ir",
+ "kernel",
+ "runtime",
+ "timeline",
+ "vfs",
+ "x87",
+ "xbe",
+]
+
+[[package]]
 name = "web-sys"
 version = "0.3.107"
 source = "registry+https://github.com/rust-lang/crates.io-index"

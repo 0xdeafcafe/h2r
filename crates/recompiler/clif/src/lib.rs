@@ -9,7 +9,9 @@
 //! linker alone: no C is compiled. Everything derived from the disc stays
 //! in the caller's output directory.
 
-mod abi;
+/// Public for the web runtime, whose import table keeps this slot order
+/// (crates/runtime/web-runtime/src/abi.rs).
+pub mod abi;
 pub mod lower;
 pub mod module;
 mod x87;
