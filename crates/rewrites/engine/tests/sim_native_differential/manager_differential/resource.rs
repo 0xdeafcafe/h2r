@@ -45,6 +45,8 @@ fn find_cases(h: &mut Harness<'_>) {
         (1, u32::MAX, &[1], &[RECORD]),
         (2, 3, &[], &[]),
         (3, u32::MAX, &[0, 1], &[RECORD, RECORD + 0x60]),
+        (4, u32::MAX, &[], &[]),
+        (5, u32::MAX, &[32], &[RECORD]),
     ] {
         h.case(0x123680, seed, |c, m| {
             c.ebx = RECORD;
@@ -66,10 +68,10 @@ fn request_cases(h: &mut Harness<'_>) {
     }, |target, _, _, _| panic!("idle request called {target:#x}"));
 
     // A held entry: the age refresh, span over and under the cost.
-    for (seed, age) in [(1, 50u32), (2, 95)] {
+    for (seed, age, priority) in [(1, 50u32, 1), (2, 95, 1), (7, 90, 0), (8, 101, 0)] {
         h.case(0x1236f0, seed, |c, m| {
             c.eax = RECORD;
-            c.ecx = 1;
+            c.ecx = priority;
             m.bytes[0x510c21] = 1;
             word(m, RECORD + 0xc, 2);
             word(m, 0x4e3b54, C);
@@ -77,7 +79,7 @@ fn request_cases(h: &mut Harness<'_>) {
             word(m, ENTRIES + 0x44, ENTRIES + 0x100);
             word(m, C + 0x38, 100);
             word(m, ENTRIES + 0x100 + 2 * 0x18 + 0x14, age);
-            word(m, 0x468814 + 12, 10);
+            word(m, 0x468814 + if priority == 0 { 24 } else { 12 }, 10);
         }, |target, _, _, _| panic!("refresh called {target:#x}"));
     }
 
@@ -124,8 +126,13 @@ fn request_cases(h: &mut Harness<'_>) {
                 c.eax = NO_REQUEST;
                 0
             }
+            0x16b840 => {
+                c.eax = NO_REQUEST;
+                0
+            }
             _ => {
-                assert_eq!((target, site), (0x3314b0, if seed == 5 { 0x12374d } else { 0x12375a }));
+                assert_eq!(target, 0x3314b0);
+                assert!(site == 0x12374d || (seed == 6 && site == 0x12375a));
                 c.eax = now;
                 0
             }
@@ -259,20 +266,21 @@ fn start_cases(h: &mut Harness<'_>) {
 
     // Pass one filters to priority one, places and reads; pass two takes
     // the rest at their own priority. The count stops a pass at eight.
-    let mut indices = [5u32, 1, 2, u32::MAX, 2, 1, u32::MAX].into_iter();
+    let mut indices = [0u32, 1, 2, 5, u32::MAX, 1, 2, u32::MAX].into_iter();
     let mut placed = 0;
     h.case(0x1239d0, 2, |c, m| {
         word(m, 0x4e3b4c, R);
         m.bytes[R + 0x29] = 1;
         word(m, 0x4e28f0, 0);
-        array(m, R, R + 0x100, 0x10, &[1, 2, 5]);
+        array(m, R, R + 0x100, 0x10, &[0, 1, 2, 5]);
+        element(m, R + 0x100, 0x10, 0, 1, RECORD);
         element(m, R + 0x100, 0x10, 1, 7, RECORD + 0x20);
         element(m, R + 0x100, 0x10, 2, 2, RECORD + 0x10);
         element(m, R + 0x100, 0x10, 5, 1, RECORD + 0x30);
         // The first target has an entry; the others do not.
         word(m, RECORD + 0xc, 4);
         word(m, RECORD + 0x10 + 0xc, u32::MAX);
-        word(m, RECORD + 0x20 + 0xc, u32::MAX);
+        word(m, RECORD + 0x20 + 0xc, 4);
         word(m, RECORD + 0x30 + 0xc, u32::MAX);
         m.bytes[0x510c21] = 1;
     }, move |target, site, c, _| match target {
@@ -308,6 +316,7 @@ fn start_cases(h: &mut Harness<'_>) {
     h.case(0x1239d0, 3, |c, m| {
         word(m, 0x4e3b4c, R);
         m.bytes[R + 0x29] = 1;
+        word(m, 0x4e28f0, 0);
         array(m, R, R + 0x100, 0x10, &[5]);
         element(m, R + 0x100, 0x10, 5, 1, RECORD + 0x30);
         word(m, RECORD + 0x30 + 0xc, u32::MAX);
@@ -327,13 +336,14 @@ fn start_cases(h: &mut Harness<'_>) {
 
     // A refused place in pass two, and a live-switch refusal, both leave
     // the request for the next frame.
-    for (seed, live) in [(4u32, 0u8), (5, 1)] {
+    for (seed, live, priority) in [(4u32, 0u8, 1), (5, 1, 3), (6, 1, 1)] {
         let mut indices = [1u32, u32::MAX, 1, u32::MAX].into_iter();
         h.case(0x1239d0, seed, |c, m| {
             word(m, 0x4e3b4c, R);
             m.bytes[R + 0x29] = 1;
+            word(m, 0x4e28f0, 0);
             array(m, R, R + 0x100, 0x10, &[1]);
-            element(m, R + 0x100, 0x10, 1, 3, RECORD);
+            element(m, R + 0x100, 0x10, 1, priority, RECORD);
             word(m, RECORD + 0xc, u32::MAX);
             m.bytes[0x510c21] = live;
         }, move |target, site, c, _| match target {
@@ -347,7 +357,8 @@ fn start_cases(h: &mut Harness<'_>) {
                 0
             }
             0x123550 => {
-                assert_eq!(site, 0x123ace);
+                assert!(site == 0x123ace || (seed == 6 && site == 0x123a52));
+                c.eax = 0;
                 0
             }
             _ => panic!("refused starter called {target:#x}"),

@@ -109,6 +109,7 @@ fn element(g: &Bus<'_>, header: u32, index: u32) -> Result<(u32, u16), GuestFaul
 /// guest's to order.
 fn find(c: &mut CpuAbi, g: &mut Bus<'_>, _: u32) -> sim_native::Result {
     let wanted = g.u32(at(c.ebx, 0xc))?;
+    c.ecx = wanted;
     c.edx = u32::MAX;
     sub_flags(c, wanted, u32::MAX, 32);
     c.eax = c.edx;
@@ -131,12 +132,14 @@ fn find(c: &mut CpuAbi, g: &mut Bus<'_>, _: u32) -> sim_native::Result {
         }
         let bitmap = g.u32(at(c.edi, 0x48))?;
         let word = g.u32(at(bitmap, (c.edx >> 5) << 2))?;
+        c.ecx = c.edx >> 5;
         let bit = 1u32 << (c.edx & 31);
         logic(c, word & bit, 1 << 31);
         if word & bit != 0 {
             sub_flags(c, c.edx, u32::MAX, 32);
             let (elem, salt) = element(g, c.edi, c.edx)?;
             let target = g.u32(at(elem, 8))?;
+            c.ecx = elem;
             c.esi = packed(salt, c.edx);
             logic(c, c.esi, 1 << 31);
             sub_flags(c, c.ebx, target, 32);
@@ -147,6 +150,7 @@ fn find(c: &mut CpuAbi, g: &mut Bus<'_>, _: u32) -> sim_native::Result {
             c.edx = step(c, c.edx);
         } else {
             let high = g.u32(at(c.edi, 0x38))?;
+            c.ecx = high;
             c.edx = step(c, c.edx);
             sub_flags(c, c.edx, high, 32);
             if (c.edx as i32) >= (high as i32) {
@@ -177,10 +181,10 @@ fn request(c: &mut CpuAbi, g: &mut Bus<'_>, pc: u32) -> sim_native::Result {
             c.eax = 0;
             logic(c, c.ecx & 0xff, 0x80);
             let zero = u32::from((c.ecx as u8) == 0);
-            c.eax = arithmetic(c, zero, 1, false);
-            c.esi = c.eax;
             push(c, g, c.esi)?;
+            c.esi = step(c, zero);
             let entry = g.u32(at(c.ebx, 0xc))?;
+            c.eax = entry;
             sub_flags(c, entry, u32::MAX, 32);
             if entry != u32::MAX {
                 return refresh(c, g, entry);
@@ -204,7 +208,10 @@ fn request(c: &mut CpuAbi, g: &mut Bus<'_>, pc: u32) -> sim_native::Result {
                 let base = g.u32(at(c.edx, 0x44))?;
                 let index = c.eax & 0xffff;
                 logic(c, index, 1 << 31);
-                let elem = base.wrapping_add(index.wrapping_mul(3) << 2);
+                c.edx = base;
+                c.ecx = index * 3;
+                let elem = at(base, c.ecx << 2);
+                c.eax = elem;
                 g.set_u32(at(elem, 4), c.esi)?;
                 c.esi = pop(c, g)?;
                 g.set_u32(at(elem, 8), c.ebx)?;
@@ -244,6 +251,9 @@ fn refresh(c: &mut CpuAbi, g: &mut Bus<'_>, entry: u32) -> sim_native::Result {
     let base = g.u32(at(header, 0x44))?;
     let frame = g.u32(at(cache, 0x38))?;
     let age_at = base.wrapping_add(index.wrapping_mul(3) << 3).wrapping_add(0x14);
+    c.ecx = cost;
+    c.eax = frame;
+    c.edx = age_at;
     push(c, g, c.edi)?;
     let age = g.u32(age_at)?;
     c.edi = age;
@@ -288,6 +298,15 @@ fn finish(c: &mut CpuAbi, g: &mut Bus<'_>, pc: u32) -> sim_native::Result {
     if done != 0 {
         c.eax = byte(c.eax, 1);
         return detach(c, g);
+    }
+    if pc == 0x1237b9 {
+        let done = g.u8(at(c.edi, 4))?;
+        c.eax = byte(c.eax, done);
+        logic(c, u32::from(done), 0x80);
+        if done != 0 {
+            c.eax = byte(c.eax, 1);
+            return detach(c, g);
+        }
     }
     g.call(c, YIELD, 0x1237cc)
 }
@@ -380,6 +399,7 @@ fn touch(c: &mut CpuAbi, g: &mut Bus<'_>) -> sim_native::Result {
     c.esi = g.u32(at(c.esi, 0xc))?;
     let header = g.u32(at(cache, 0x64))?;
     let base = g.u32(at(header, 0x44))?;
+    c.edx = base;
     c.ecx = g.u32(at(cache, 0x34))?;
     let index = c.esi & 0xffff;
     logic(c, index, 1 << 31);
@@ -401,7 +421,7 @@ fn touch(c: &mut CpuAbi, g: &mut Bus<'_>) -> sim_native::Result {
 fn start(c: &mut CpuAbi, g: &mut Bus<'_>, pc: u32) -> sim_native::Result {
     match pc {
         0x1239d0 => {
-            c.esp = c.esp.wrapping_sub(0x14);
+            c.esp = arithmetic(c, c.esp, 0x14, true);
             push(c, g, c.ebx)?;
             c.ebx = g.u32(REQUESTS)?;
             let accepting = g.u8(at(c.ebx, 0x29))?;
@@ -434,7 +454,7 @@ fn start(c: &mut CpuAbi, g: &mut Bus<'_>, pc: u32) -> sim_native::Result {
 
 fn start_out(c: &mut CpuAbi, g: &mut Bus<'_>) -> sim_native::Result {
     c.ebx = pop(c, g)?;
-    c.esp = c.esp.wrapping_add(0x14);
+    c.esp = arithmetic(c, c.esp, 0x14, false);
     g.ret(c, 0)
 }
 
@@ -443,7 +463,7 @@ fn start_done(c: &mut CpuAbi, g: &mut Bus<'_>) -> sim_native::Result {
     c.esi = pop(c, g)?;
     c.ebp = pop(c, g)?;
     c.ebx = pop(c, g)?;
-    c.esp = c.esp.wrapping_add(0x14);
+    c.esp = arithmetic(c, c.esp, 0x14, false);
     g.ret(c, 0)
 }
 
@@ -461,6 +481,7 @@ fn first_pass(c: &mut CpuAbi, g: &mut Bus<'_>, pc: u32) -> sim_native::Result {
             c.esi = packed(salt, c.eax);
             logic(c, c.esi, 1 << 31);
             c.ebp = c.eax;
+            c.ecx = element;
             let count = g.u32(at(c.esp, 0x10))?;
             sub_flags(c, count, LIMIT, 32);
             if (count as i32) >= LIMIT as i32 {
@@ -554,6 +575,7 @@ fn second_pass(c: &mut CpuAbi, g: &mut Bus<'_>, pc: u32) -> sim_native::Result {
             let salt = g.u16(base.wrapping_add(offset))?;
             let element = base.wrapping_add(offset);
             c.ebx = base;
+            c.ecx = element;
             c.esi = packed(salt, c.eax);
             logic(c, c.esi, 1 << 31);
             g.set_u32(at(c.esp, 0x20), c.eax)?;
@@ -597,8 +619,7 @@ fn second_pass(c: &mut CpuAbi, g: &mut Bus<'_>, pc: u32) -> sim_native::Result {
         }
         0x123aea => {
             let count = g.u32(at(c.esp, 0x10))?;
-            c.eax = step(c, count);
-            g.set_u32(at(c.esp, 0x10), c.eax)?;
+            g.set_u32(at(c.esp, 0x10), step(c, count))?;
             second_next(c, g)
         }
         _ => Err(bad(pc)),
