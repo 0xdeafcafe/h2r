@@ -121,7 +121,15 @@ guest_layout::record! {
         o35a @ 0x35a: u16,
         o35c @ 0x35c: u8,
         o35e @ 0x35e: u8,
+        /// The object `265050` reports.
+        o360 @ 0x360: u32,
+        /// The object that holds the reported object (`265050`), none when it has none.
+        o364 @ 0x364: u32,
         o368 @ 0x368: u32,
+        /// The bits of the definition's float `265050` kept.
+        o36c @ 0x36c: u32,
+        /// A float `265050` compares a reference's `+0x28` with.
+        o394 @ 0x394: f32,
         o3b0 @ 0x3b0: i16,
         o3b4 @ 0x3b4: u32,
         o3b8 @ 0x3b8: u8,

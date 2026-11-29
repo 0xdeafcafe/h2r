@@ -38,6 +38,8 @@ pub struct AiTags {
     flags_bc: BTreeMap<u16, u32>,
     /// The float at `+0x238` of each biped and vehicle definition.
     f238: BTreeMap<u16, f32>,
+    /// The float at `+0xd0` of each biped, vehicle, weapon, equipment and projectile definition.
+    f_d0: BTreeMap<u16, f32>,
     /// The word at `+0xe6` of each projectile definition.
     limit_e6: BTreeMap<u16, i16>,
     /// The style tags by slot (`styl`, read at `+0x24` and `+0x32` through `272a00`).
@@ -351,6 +353,7 @@ impl AiTags {
         let mut characters = BTreeMap::new();
         let mut flags_bc = BTreeMap::new();
         let mut f238 = BTreeMap::new();
+        let mut f_d0 = BTreeMap::new();
         let mut limit_e6 = BTreeMap::new();
         let mut styles = BTreeMap::new();
         let mut l2 = crate::tags_l2::Lane2Tags::default();
@@ -397,6 +400,8 @@ impl AiTags {
             if matches!(&loc.group, b"bipd" | b"vehi" | b"weap" | b"eqip" | b"proj") {
                 let b = bytes(src, loc.address + 0xbc, 4)?;
                 flags_bc.insert(index, u32_at(&b, 0));
+                let d = bytes(src, loc.address + 0xd0, 4)?;
+                f_d0.insert(index, f32_at(&d, 0));
             }
             if matches!(&loc.group, b"bipd" | b"vehi") {
                 let b = bytes(src, loc.address + 0x238, 4)?;
@@ -416,6 +421,7 @@ impl AiTags {
             hold: Some(hold),
             flags_bc,
             f238,
+            f_d0,
             limit_e6,
             styles,
             style_palette: Some(style_palette),
@@ -627,6 +633,21 @@ impl AiTags {
             Some(f) => *f,
             None => panic!("sim-ai: AiTags::unit_definition_f238 (0x2675f0): tag {definition:#010x} is not a biped or vehicle definition"),
         }
+    }
+
+    /// `[definition tag + 0xd0]`: the float `265050` adds the margin to before it compares a reference's
+    /// `+0x28` with it.
+    pub fn object_definition_fd0(&self, definition: u32) -> f32 {
+        match self.f_d0.get(&(definition as u16)) {
+            Some(f) => *f,
+            None => panic!("sim-ai: AiTags::object_definition_fd0 (0x265050): tag {definition:#010x} is not a unit, item or projectile definition"),
+        }
+    }
+
+    /// An object definition's `+0xd0`, for a fixture.
+    pub fn with_definition_fd0(mut self, definition: u32, f: f32) -> Self {
+        self.f_d0.insert(definition as u16, f);
+        self
     }
 
     /// A biped or vehicle definition's `+0x238`, for a fixture.

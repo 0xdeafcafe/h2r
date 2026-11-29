@@ -4,6 +4,7 @@ use super::seed;
 use sim_ai::case::{Case, Cmp, Fixture};
 use sim_ai::entry::{Args, Reg, Slot};
 use sim_ai::records::{Actor, Prop, PropRef, Track};
+use sim_ai::tags::AiTags;
 
 /// One actor (slot 0, AI on), one hostile prop (slot 0) and one reference to it (slot 0, kind 1,
 /// state 1, no track) whose object is a biped; no weapon, no target.
@@ -72,6 +73,29 @@ fn tracked_with(f: &mut Fixture, v: f32) {
     f.ai.tracks.get_mut(t).expect("live").bytes[0x70 + 0x60..0x70 + 0x64].copy_from_slice(&v.to_le_bytes());
 }
 
+/// `scored` with the definition (tag slot 0) float `+0xd0` at `fd0`, the reference's `+0x28` at `o28` and the
+/// object holding no other object.
+fn reported(f: &mut Fixture, fd0: f32, o28: f32) {
+    scored(f);
+    f.tags = AiTags::default().with_definition_fd0(0, fd0);
+    let r = f.ai.prop_refs.handle_at(0).expect("seeded");
+    let rr = f.ai.prop_refs.get_mut(r).expect("live");
+    rr.set_o28(o28);
+    let o = f.objects.handle_at(0).expect("slot 0 is live");
+    seed::set_u32(f, o, 0xc8, u32::MAX);
+}
+
+/// `reported` with the actor's kind `+0x358` already 2 on the same object and its float `+0x394` 1000.
+fn reported_again(f: &mut Fixture) {
+    reported(f, 50.0, 1.0);
+    let o = f.objects.handle_at(0).expect("slot 0 is live");
+    let a = f.ai.actors.handle_at(0).expect("seeded");
+    let a = f.ai.actors.get_mut(a).expect("live");
+    a.set_o358(2);
+    a.set_o360(o.raw());
+    a.set_o394(1000.0);
+}
+
 /// The stack arguments: the actor (slot 0), then the reference (slot 0).
 fn args() -> Args {
     Args::none().with_stack(0, 0).with_stack(1, 0)
@@ -84,6 +108,12 @@ pub fn cases() -> Vec<Case> {
         sim_ai::case!(0x264260, "facing straight at", seed: |_| {}, args: Args::none().with_mem(Slot::Reg(Reg::Eax), &[one, 0, 0]).with_mem(Slot::Reg(Reg::Ecx), &[f32::to_bits(-1.0), 0, 0]).with_stack(0, one), compare: [Ret]),
         sim_ai::case!(0x264260, "across", seed: |_| {}, args: Args::none().with_mem(Slot::Reg(Reg::Eax), &[one, 0, 0]).with_mem(Slot::Reg(Reg::Ecx), &[0, one, 0]).with_stack(0, f32::to_bits(2.0)), compare: [Ret]),
         sim_ai::case!(0x264260, "away", seed: |_| {}, args: Args::none().with_mem(Slot::Reg(Reg::Eax), &[one, 0, 0]).with_mem(Slot::Reg(Reg::Ecx), &[one, 0, 0]).with_stack(0, one), compare: [Ret]),
+        sim_ai::case!(0x265050, "the definition's margin is below the reference's float", seed: |f| reported(f, 0.0, 100.0), args: args(), compare: [Actors]),
+        sim_ai::case!(0x265050, "a first report on the object", seed: |f| reported(f, 50.0, 1.0), args: args(), compare: [Actors, Rng]),
+        sim_ai::case!(0x265050, "a report already held for the object", seed: reported_again, args: args(), compare: [Actors]),
+        sim_ai::case!(0x265c30, "a reference with no track", seed: scored, args: Args::none().with_reg(Reg::Ecx, 0).with_stack(0, 0).with_stack(1, 1), compare: [Tracks]),
+        sim_ai::case!(0x265c30, "the time stamped", seed: tracked, args: Args::none().with_reg(Reg::Ecx, 0).with_stack(0, 0).with_stack(1, 1), compare: [Tracks]),
+        sim_ai::case!(0x265c30, "the stamp cleared", seed: tracked, args: Args::none().with_reg(Reg::Ecx, 0).with_stack(0, 0).with_stack(1, 0), compare: [Tracks]),
         sim_ai::case!(0x265d30, "the prop is ignored (+0x26)", seed: |f| with_prop(f, |p| p.set_o26(1)), args: args(), compare: [Ret]),
         sim_ai::case!(0x265d30, "a prop that is not hostile", seed: |f| with_prop(f, |p| p.set_o23(0)), args: args(), compare: [Ret]),
         sim_ai::case!(0x265d30, "a reference in state 0", seed: |f| with_ref(f, |r| r.set_o24(0)), args: args(), compare: [Ret]),

@@ -5,11 +5,16 @@ use sim_world::Handle;
 use crate::cx::AiCx;
 use crate::entry::{Args, Entry, Port, Ret, RetKind, Sig};
 use crate::fp;
-use crate::l2::{self, NONE, rd_vec, rd8, rd16, rd32, rdf};
+use crate::l2::{self, NONE, rd_vec, rd8, rd16, rd32, rdf, wr32, wrf};
 use crate::{orders, perception, x};
 
 /// Guest address to Rust path, one row per ported function of this module.
-pub const PORTS: &[Port] = &[(0x264260, "targeting::f264260"), (0x265d30, "targeting::f265d30")];
+pub const PORTS: &[Port] = &[
+    (0x264260, "targeting::f264260"),
+    (0x265050, "targeting::f265050"),
+    (0x265c30, "targeting::f265c30"),
+    (0x265d30, "targeting::f265d30"),
+];
 
 /// Functions of this module called from outside the AI.
 pub const ENTRIES: &[Entry] =
@@ -254,4 +259,79 @@ pub async fn f265d30(cx: &mut AiCx<'_>, actor: Handle, reference: u32) -> f32 {
     }
     let first = (s10 + si) as f32 + s2c as f32;
     first + s24 + f + s14 + s28
+}
+
+/// `265050` (stack 0 an actor, stack 1 a prop reference): the actor's target kind 2 report on the
+/// reference's object, when the object's definition (`+0xd0`, plus 10) is above the reference's float
+/// `+0x28`. A kind below 2 at the actor's `+0x358` is replaced; kind 2 only when the object is not the
+/// held one (`+0x360`) and the actor's float `+0x394` is above `+0x28`; any other kind is kept.
+/// Replacing clears the actor's 88 bytes from `+0x358`, then sets the kind 2, the object (`+0x360`),
+/// the definition's float's bits (`+0x36c`) and the reference (`+0x368`). The object's own `+0xc8`
+/// object, when live and a biped or vehicle (kind byte `+0xaa` 0 or 1), is the actor's `+0x364` and
+/// the state `+0x35a`: 2 when it is the actor's unit, 1 when its team (`+0x138`) is not apart from
+/// the actor's (`1df560`), else 0; with none the `+0x364` is none. Then `25b910` takes the reference.
+pub async fn f265050(cx: &mut AiCx<'_>, actor: Handle, reference: u32) {
+    let (object, o28) = {
+        let r = l2::prop_ref(&cx.ai, reference);
+        (r.object(), r.o28())
+    };
+    let definition = l2::body_u32(cx, object, 0);
+    let fd0 = cx.tags.object_definition_fd0(definition);
+    if !(fd0 + f32::from_bits(0x4120_0000) > o28) {
+        return;
+    }
+    let kind = cx.actor(actor).o358() as i16;
+    if kind >= 2 {
+        if kind != 2 || cx.actor(actor).o360() == object || !(cx.actor(actor).o394() > o28) {
+            return;
+        }
+    }
+    {
+        let a = cx.actor_mut(actor);
+        a.bytes[0x358..0x358 + 0x58].fill(0);
+        a.set_o358(2);
+        a.set_o360(object);
+        a.set_o36c(fd0.to_bits());
+        a.set_o35a(0);
+        a.set_o368(reference);
+    }
+    let held = l2::body_u32(cx, object, 0xc8);
+    let mut edi = NONE;
+    if held != NONE {
+        if let Some(rec) = cx.objects.get(Handle::from_raw(held)) {
+            let kind = rec.field(guest_layout::Off::<u8>::new(0xaa));
+            if (1u32 << (kind & 31)) as u8 & 3 != 0 {
+                edi = held;
+                let (unit, team) = {
+                    let a = cx.actor(actor);
+                    (a.unit(), a.team())
+                };
+                if unit != NONE && held == unit {
+                    cx.actor_mut(actor).set_o35a(2);
+                } else {
+                    let theirs = l2::body_u16(cx, held, 0x138) as i16;
+                    if !x::game::f1df560(cx, team, theirs).await {
+                        cx.actor_mut(actor).set_o35a(1);
+                    }
+                }
+            }
+        }
+    }
+    cx.actor_mut(actor).set_o364(edi);
+    perception::f25b910(cx, actor, reference).await;
+}
+
+/// `265c30` (`ecx` a prop reference, stack 0 an actor, stack 1 a flag byte): the reference's track
+/// block takes the time at `+0x50` when the flag is set (none when it is clear), then its `+0x3c` the
+/// reference's score for the actor (`265d30`, which reads the `+0x50` it has just set). Nothing for a
+/// reference with no track.
+pub async fn f265c30(cx: &mut AiCx<'_>, reference: u32, actor: Handle, flag: bool) {
+    let track = l2::prop_ref(&cx.ai, reference).track();
+    if track == NONE {
+        return;
+    }
+    let stamp = if flag { cx.tick.tick } else { NONE };
+    wr32(l2::track_block_mut(l2::track_mut(&mut cx.ai, track)), 0x50, stamp);
+    let score = f265d30(cx, actor, reference).await;
+    wrf(l2::track_block_mut(l2::track_mut(&mut cx.ai, track)), 0x3c, score);
 }
