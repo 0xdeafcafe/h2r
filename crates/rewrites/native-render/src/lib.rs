@@ -136,6 +136,8 @@ pub mod object_streams;
 pub mod model_view;
 pub mod overlay;
 #[cfg(feature = "gpu")]
+pub mod page;
+#[cfg(feature = "gpu")]
 pub mod particle_compute;
 #[cfg(feature = "gpu")]
 pub mod particle_definition;
@@ -221,6 +223,8 @@ pub use lighting::Lighting;
 pub use options::RenderOptions;
 #[cfg(feature = "gpu")]
 pub use frame_owner::FrameOwner;
+#[cfg(feature = "gpu")]
+pub use page::PageFrames;
 #[cfg(feature = "gpu")]
 pub use renderer::Renderer;
 #[cfg(feature = "gpu")]

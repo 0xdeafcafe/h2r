@@ -33,6 +33,13 @@ impl Renderer {
     /// the host sets the live ones each frame ([`Self::set_options`]).
     pub fn new(ctx: gfx::GfxContext, output: (u32, u32)) -> Self {
         let options = RenderOptions::from_env().unwrap_or_else(|e| panic!("renderer: {e}"));
+        Self::with_options(ctx, output, options)
+    }
+
+    /// [`Self::new`] with `options` passed in rather than read from the
+    /// environment: the web build's, whose options come from the page
+    /// (`RenderOptions::from_vars` over the page's values).
+    pub fn with_options(ctx: gfx::GfxContext, output: (u32, u32), options: RenderOptions) -> Self {
         let blitter = gfx::blit::Blitter::new(&ctx);
         let timer = gfx::timing::StageTimer::new(&ctx.device, &ctx.queue);
         Self {
