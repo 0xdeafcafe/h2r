@@ -146,6 +146,7 @@ pub mod area;
 pub mod cleanup;
 pub mod deplete;
 pub mod destroyed;
+pub mod instance;
 pub mod leaves;
 pub mod report;
 pub mod shield;

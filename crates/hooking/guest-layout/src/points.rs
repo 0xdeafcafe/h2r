@@ -2649,6 +2649,8 @@ points! { ALL;
     DAMAGE_CHILDREN_DETACHED @ 0x000d_6b60: [fn(object: stack 0) -> eax ret 4], Hot; "docs/engine/object-update.md";
     /// Spawns what a destroyed unit leaves (definition `+30c`, when `+1f0` bit 8 is set): `eax` from the spawn, the body's address for nothing.
     DAMAGE_UNIT_DESTROYED @ 0x000e_6460: [fn(object: stack 0) -> eax ret 4], Hot; "docs/engine/object-update.md";
+    /// One damage instance applied to an object and its parents (`sim_objects::damage::instance`): the record and the victim on the stack, then the node, part and marker words and an extra dword (`ret 18h`); the scale from `d9b60`, each link from the root down shielded, applied and reported (`d9640`). `eax` is not defined.
+    DAMAGE_INSTANCE @ 0x000d_7b80: [fn(record: stack 0, object: stack 1, node: stack 2, part: stack 3, marker: stack 4, extra: stack 5) ret 24], Hot; "docs/engine/object-update.md";
     // Slice K: the damage group's section queries (`sim_objects::damage::leaves`).
     /// The object's damage information block: its definition's link (`+38`) names a definition whose block (`+60` count, `+64` data) has an element; 0 for none.
     DAMAGE_INFO @ 0x000d_5b60: [fn(object: ecx) -> eax ret 0], Hot; "docs/engine/object-update.md";
