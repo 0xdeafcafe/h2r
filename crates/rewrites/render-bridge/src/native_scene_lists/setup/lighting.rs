@@ -146,7 +146,7 @@ fn pass_result(frame: u32, handle: u32) -> Option<std::result::Result<(), Sample
         .map(|(_, r)| *r)
 }
 
-fn record_pass(frame: u32, handle: u32, result: std::result::Result<(), SampleCause>) {
+pub(super) fn record_pass(frame: u32, handle: u32, result: std::result::Result<(), SampleCause>) {
     let mut pass = PASS.lock().unwrap_or_else(|e| e.into_inner());
     if pass.frame != frame {
         pass.frame = frame;
