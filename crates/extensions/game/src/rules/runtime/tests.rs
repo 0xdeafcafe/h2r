@@ -439,8 +439,8 @@ fn a_script_the_host_cannot_run_is_refused_by_the_entry_or_event_it_names() {
             "the script calls set_team, whose engine entry is untraced",
         ),
         (
-            "rules \"Picker\" 1\ntype slayer\n\non pickup(p, o) { score(p, 1) }\n",
-            "the script answers on pickup, which this host runtime does not deliver yet",
+            "rules \"Picker\" 1\ntype slayer\n\non join(p) { score(p, 1) }\n",
+            "the script answers on join, which this host runtime does not deliver yet",
         ),
     ] {
         let ir = ::rules::compile(src).unwrap();
@@ -1056,7 +1056,7 @@ fn a_carrier_whose_builtin_this_host_cannot_run_is_refused_by_name() {
     let store = Local::default();
     // A built-in this host cannot run is refused before the gate, naming
     // both scripts: one that calls an entry no host makes.
-    let src = "rules \"Taker\" 1\ntype slayer\nrequires player.weapons\non kill(victim, killer) { if killer != none { take(killer, none) } }\n";
+    let src = "rules \"Taker\" 1\ntype slayer\nrequires player.weapons\non pickup(p, o) { take(p, o) }\n";
     let ir = ::rules::compile(src).unwrap();
     let why = host_refusal(&ir).expect("refused");
     assert!(why.contains("take"), "{why}");
@@ -1086,6 +1086,18 @@ fn every_listed_carrier_script_runs_its_builtin_or_is_refused_by_name() {
         // A listed script is compiled in: found by its prefix.
         let s = shared(&store, Box::new(no_fetch));
         let (mut m, _) = guest(block(prefix(&ir.id()), 0), i32::from(b.engine));
+        // The retail record's type area maps onto the built-in's options
+        // (`guest::retail_options`), and Oddball's ball count takes 1 to 3:
+        // a zeroed area is not a record the game makes.
+        if let Some((_, row)) = ::rules::settings::named("oddball_ball_count")
+            && let Some(id) = row.setting(b.engine)
+        {
+            let mut raw = [0u8; variants::record::RECORD_SIZE];
+            m.read(GAME_GLOBALS + guest::VARIANT, &mut raw).unwrap();
+            let mut record = variants::GameVariant::from_bytes(&raw).unwrap();
+            record.set(variants::record::SettingId(id), 1).unwrap();
+            m.put(GAME_GLOBALS + guest::VARIANT, record.bytes());
+        }
         // A map with a hill, a ball spawn and each team's flag stand, for
         // the built-ins that read them.
         let (scnr, flags_at) = (0x1006_0000, 0x1006_0400);
