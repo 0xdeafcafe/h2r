@@ -99,7 +99,8 @@ pub const SYSTEMS: &[System] = &[
     // crate::tick_phases::time_clock.
     rust(0x0013_c680, "time_clock_13c680"),
     guest(0x0012_3430, "object_list_update"),
-    guest(0x0022_5730, "net_flag_decay"),
+    // crate::tick_phases::net_flag_decay.
+    rust(0x0022_5730, "net_flag_decay"),
     // The first-person block's per-user refresh, crate::players_phases.
     rust(0x0016_5dc1, "first_person"),
     guest(0x0015_3950, "screen_shake_players"),

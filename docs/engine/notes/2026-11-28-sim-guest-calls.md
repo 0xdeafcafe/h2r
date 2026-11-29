@@ -39,7 +39,7 @@ which.
 | `eng/sim_tick.rs:417` | `226050` | phase 22, `game_save_policy` | lifted |
 | `eng/sim_tick.rs:417` | `13c680` | phase 23, `time_clock_13c680`: the block at `[0x510c50]` steps by the tick length: its countdown `+0x1c` runs out, its level `+0` ramps to 1 or 0 by `+4`, and each of four timed slots goes back to -1 once its ticks reach its row's length | **ported**: `engine::tick_phases::time_clock` |
 | `eng/sim_tick.rs:417` | `123430` | phase 24, `object_list_update` | lifted |
-| `eng/sim_tick.rs:417` | `225730` | phase 25, `net_flag_decay` | lifted |
+| `eng/sim_tick.rs:417` | `225730` | phase 25, `net_flag_decay`: for the first local user whose player has a net index, two levels fall on `KeTickCount` (`3314b0`): the f32 at `0x510a0c` (under `[0x4cf754]` the player's net byte clears and `18fe9e` runs) and the count at `0x510a10` | **ported**: `engine::tick_phases::net_flag_decay` |
 | `eng/sim_tick.rs:417` | `153950` | phase 27, `screen_shake_players` | lifted |
 | `eng/sim_tick.rs:417` | `165dc1`, `1917b2` | phases 26 and 28, first person and HUD (presentation) | lifted; the first-person pose and filters are Rust ports |
 | `eng/ai_update.rs:111` | `1c81c0`, `201c80`, `268510`, `1e2f50`, `20fb30`, `293830` | the six AI systems | lifted ([AI function list](2026-11-28-ai-function-list.md)) |
