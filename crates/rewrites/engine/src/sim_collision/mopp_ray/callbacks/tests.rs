@@ -312,6 +312,46 @@ fn the_polygon_cast_finds_the_plane_fraction_and_unit_normal() {
     assert_eq!(polygon_cast(&g, &mut fp, Precision::Double, SHAPE, INPUT, f(0.75)).unwrap(), None);
 }
 
+/// Retail's projected ring holds eight vertices, so a longer one has no
+/// retail answer; the port casts it whole.
+fn twelve_gon(g: &mut Guest) {
+    for i in 0..12u32 {
+        let a = i as f32 * std::f32::consts::TAU / 12.0;
+        let at = SHAPE + 0x20 + 16 * i;
+        for (k, v) in [a.cos(), a.sin(), 0.0, 0.0].into_iter().enumerate() {
+            g.set_u32(at + 4 * k as u32, f(v)).unwrap();
+        }
+    }
+    g.set_u32(SHAPE + 0x14, 12).unwrap();
+}
+
+#[test]
+fn a_ring_past_retails_eight_vertices_is_cast_whole() {
+    let mut fp = Fp::guest(0x1f80);
+    for (from, to, hit) in [([0.25, 0.25, 1.0], [0.25, 0.25, -1.0], true), ([0.99, 0.99, 1.0], [0.99, 0.99, -1.0], false)] {
+        let mut g = ray_scene(from, to);
+        twelve_gon(&mut g);
+        let r = polygon_cast(&g, &mut fp, Precision::Double, SHAPE, INPUT, f(1.0)).unwrap();
+        assert_eq!(r.is_some(), hit, "{from:?}");
+    }
+    // Past the builder's own limit it is a named data bail.
+    let mut g = ray_scene([0.25, 0.25, 1.0], [0.25, 0.25, -1.0]);
+    g.set_u32(SHAPE + 0x14, sim_havok::structure::MAX_RING + 1).unwrap();
+    assert_eq!(polygon_cast(&g, &mut fp, Precision::Double, SHAPE, INPUT, f(1.0)), Err(Bail::Data));
+    let cause = sim_collision::take_data_cause().unwrap();
+    assert!(cause.contains("polygon_cast") && cause.contains("257 ring vertices"), "{cause}");
+}
+
+#[test]
+fn a_bad_key_type_names_its_cause() {
+    let g = guest();
+    assert_eq!(level_key(&g, 0), Err(Bail::Data));
+    let cause = sim_collision::take_data_cause().unwrap();
+    assert!(cause.contains("type 0") && cause.contains("0x00000000"), "{cause}");
+    assert_eq!(level_key(&g, 7 << 29), Err(Bail::Data));
+    assert!(sim_collision::take_data_cause().unwrap().contains("type 7"));
+}
+
 #[test]
 fn a_collector_ignores_its_objects_hits() {
     let mut g = ray_scene([0.25, 0.25, 1.0], [0.25, 0.25, -1.0]);
