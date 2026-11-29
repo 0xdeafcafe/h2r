@@ -375,6 +375,10 @@ fn compile_with_textures(
         input_fetch: WORLD_FETCH,
         w_buffer: true,
         shadow: [None; 4],
+        // The world's, the layers', the fog's and the water's passes draw
+        // in a game view (an editor's layers check their own mask first,
+        // `layers_load::load_with`).
+        view: ViewGiven::game_view("material pass"),
     };
     let t = translate_program(&parts, psh::translate, Unsupplied::UnusedDiffuse)?;
     Ok(MaterialProgram {
@@ -830,6 +834,9 @@ pub(crate) struct PassParts<'a> {
     pub w_buffer: bool,
     /// Stages that compare a frozen depth map instead of sampling colour.
     pub shadow: [Option<psh::shadow::Shadow>; 4],
+    /// The view constants the stage drawing the pass gives it: a program
+    /// reading another panics, named ([`ViewGiven::check`]).
+    pub view: ViewGiven,
 }
 
 /// A translated pass.
@@ -887,6 +894,7 @@ fn translate_program(
     allowed: Unsupplied,
 ) -> Result<Translated, String> {
     let program = vsh::Program::parse(p.microcode).map_err(|e| format!("vertex program: {e:?}"))?;
+    p.view.check(&program);
     let unsupplied = program.inputs_read() & !p.provided_inputs & !defaults_mask(p.vertex_defaults);
     let def =
         PixelShaderDef::from_bytes(p.pixel_shader).map_err(|e| format!("pixel shader: {e:?}"))?;
@@ -1245,13 +1253,11 @@ impl ViewInputs {
     /// - `c[10]`, `c[11]`: the viewport scale and offset from clip x, y
     ///   over w to guest pixels, y down.
     /// - The rest 0 and not given ([`CAMERA_GIVEN`]): `c[4]`, `c[5].xyz`,
-    ///   `c[6]` (a world-space vector the game sets per view), `c[7..9]`,
-    ///   the `w` of `c[10]` and `c[11]`, are not known well enough to
-    ///   synthesise; the fog ramps at `c[12..17]` (`0x00025a10`) are a
-    ///   game view's, from its fog block ([`GAME_VIEW_GIVEN`]), which a
-    ///   camera alone does not have. A pass whose vertex program reads one
-    ///   is refused
-    ///   ([`ungiven_view_read`]), not drawn with the zeros.
+    ///   `c[6]`, `c[7..9]`, the `w` of `c[10]` and `c[11]`, are not given
+    ///   on a camera alone; a game view gives them ([`game_view_block`])
+    ///   and the fog ramps at `c[12..17]` (`0x00025a10`) from its fog
+    ///   block ([`GAME_VIEW_GIVEN`]). A pass whose vertex program reads
+    ///   one is refused ([`ungiven_view_read`]), not drawn with the zeros.
     ///
     /// The clip range is the game's, `[near / far, 1] · zs`, culled.
     pub fn from_camera(camera: &crate::camera::RenderCamera, size: (u32, u32)) -> Self {
@@ -1298,20 +1304,175 @@ pub const CAMERA_GIVEN: [u8; VIEW_CONSTANTS] = {
 };
 
 /// The view constants' components a game view gives its stages
-/// (`frame_graph::view_inputs`): [`CAMERA_GIVEN`] and all of `c[12..17]`,
-/// the fog ramps the view setup's `0x00025a10` uploads, which the frame
-/// graph makes from the view's fog block and its camera as drawn
-/// ([`frame_scene::ViewFog`]).
-pub const GAME_VIEW_GIVEN: [u8; VIEW_CONSTANTS] = {
-    let mut given = CAMERA_GIVEN;
-    given[12] = 0xf;
-    given[13] = 0xf;
-    given[14] = 0xf;
-    given[15] = 0xf;
-    given[16] = 0xf;
-    given[17] = 0xf;
+/// (`frame_graph::view_inputs`): all of `c[0..17]`, as the view setup
+/// `0x000132d0` uploads them before the view's draws. `c[0..11]` are
+/// `0x00012fa0`'s one upload (`0x003f7330` at `0x000132bb`, ECX 0, 48
+/// words; [`game_view_block`]), `c[12..17]` the fog ramps `0x00025a10`
+/// uploads, which the frame graph makes from the view's fog block and its
+/// camera as drawn ([`frame_scene::ViewFog`]).
+///
+/// No later upload of a view's draws writes these registers but the
+/// first person's depth toggle (`c[0..3]`, `0x00012d50`, which the object
+/// stage models: `object_program_gpu::with_aux_depth`) and the particle
+/// draw's `c[15]` (`0x00174f80`, `0x00025ca0`; the particle stage draws
+/// with its own WGSL). The other constant uploads (`0x003f7330`,
+/// `0x003f7230`, `0x003f7410`, `0x003f71d0`, `0x003f7280`) start at
+/// `c[18]` or above (docs/graphics/native-world.md, "What a world pass
+/// reads").
+pub const GAME_VIEW_GIVEN: [u8; VIEW_CONSTANTS] = [0xf; VIEW_CONSTANTS];
+
+/// What a screen pass's program is given of the view: nothing. The
+/// strips draw with the uniforms' surface alone
+/// (`screen_gpu::screen_vertex`).
+pub const SCREEN_GIVEN: [u8; VIEW_CONSTANTS] = [0; VIEW_CONSTANTS];
+
+/// What a shadow caster's program is given of the view (the lights
+/// glue's `caster_view`): the game view's, but `c[10].xy`, `c[11].xy`
+/// the map's own viewport with the `w` lanes 0. The game view's window
+/// mapping `c[8]`, `c[9]` and the `z` lanes of `c[10]`, `c[11]` are not
+/// the map's and are not given.
+pub const SHADOW_CASTER_GIVEN: [u8; VIEW_CONSTANTS] = {
+    let mut given = GAME_VIEW_GIVEN;
+    given[8] = 0;
+    given[9] = 0;
+    given[10] = 0b1011;
+    given[11] = 0b1011;
     given
 };
+
+/// The view constants a stage's programs are given, and the stage's
+/// name. A program that reads a component outside `mask` panics at load
+/// with both named ([`ViewGiven::check`]), so nothing draws from a zero.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ViewGiven {
+    pub stage: &'static str,
+    pub mask: [u8; VIEW_CONSTANTS],
+}
+
+impl ViewGiven {
+    /// A stage drawn in a game view ([`GAME_VIEW_GIVEN`]).
+    pub const fn game_view(stage: &'static str) -> Self {
+        Self {
+            stage,
+            mask: GAME_VIEW_GIVEN,
+        }
+    }
+
+    /// Panics, naming the stage and the component, when `program` reads
+    /// a view component the stage is not given ([`ungiven_read`]).
+    pub fn check(&self, program: &vsh::Program) {
+        if let Some(why) = ungiven_read(program, &self.mask) {
+            panic!("{}: {why}", self.stage);
+        }
+    }
+}
+
+/// `[0x0045dbdc]`: the least length `0x0002fd90` divides a vector by.
+const LEAST_LENGTH: f32 = 1.0e-4;
+
+/// `v` normalised as `0x0002fd90` does it: the squares summed z, y, x in
+/// double precision (x87 control `0x027f`) and rooted; `v` as it is when
+/// the root, still double, is under 1e-4 (`fcomip; ja`), else each lane
+/// times `1 / root` in single, the root stored to single first.
+fn unit(v: [f32; 3]) -> [f32; 3] {
+    let [x, y, z] = v.map(f64::from);
+    let root = ((z * z + y * y) + x * x).sqrt();
+    if f64::from(LEAST_LENGTH) > root.abs() {
+        return v;
+    }
+    let r = 1.0 / root as f32;
+    v.map(|k| r * k)
+}
+
+/// The view's basis `0x0002fd90` stores in the view-to-world matrix of
+/// the projection (`0x004b9e14 + 0x38`, `+0x44`, `+0x50`, the view's
+/// `+0xc4` the view setup uploads to `c[4..6].xyz`) from the camera's
+/// forward `f` and up `u`, single precision but the roots ([`unit`]):
+/// `a = f × u` (right), `b = a × f` with `a` not yet normalised (up),
+/// `c = 0 - f` (back), each normalised.
+pub fn view_basis(forward: [f32; 3], up: [f32; 3]) -> [[f32; 3]; 3] {
+    let ([f0, f1, f2], [u0, u1, u2]) = (forward, up);
+    let a = [u2 * f1 - u1 * f2, f2 * u0 - u2 * f0, u1 * f0 - f1 * u0];
+    let b = [
+        f2 * a[1] - f1 * a[2],
+        f0 * a[2] - f2 * a[0],
+        f1 * a[0] - f0 * a[1],
+    ];
+    let c = [0.0 - f0, 0.0 - f1, 0.0 - f2];
+    [unit(a), unit(b), unit(c)]
+}
+
+/// `Z` of `0x00012fa0`: `[0x004670c8]` clamped to `[1/16, 1]` (or 1),
+/// and the word is 1.0 in the image, written by nothing but the script
+/// globals' table (its one data reference, `0x00472160`).
+const VIEW_SCALE: f32 = 1.0;
+/// `[0x0045de50]`, 1/32: the `w` offset of `c[8]` and `c[9]`.
+const WINDOW_OFFSET: f32 = 1.0 / 32.0;
+/// `[0x0045dd40]`: `c[10].z`, D24's full scale.
+const DEPTH_FULL_SCALE: f32 = 16_777_215.0;
+/// The half pixel `c[11].xy` add (`[0x0045dbbc]`).
+pub const PIXEL_CENTRE: f32 = 0.5;
+
+/// `c[8..11]` as `0x00012fa0` makes them for the viewport `top, left,
+/// bottom, right` (the camera record's `+0x30`), in its order of
+/// operations, `W` and `H` the integer extents converted:
+///
+/// | Register | x | y | z | w |
+/// |---|---|---|---|---|
+/// | `c[8]` | `W/2 Z` | 0 | 0 | `((W + 1)/2 + left) Z + 1/32` |
+/// | `c[9]` | 0 | `-H/2 Z` | 0 | `((H + 1)/2 + top) Z + 1/32` |
+/// | `c[10]` | `W/2 Z` | `-H/2 Z` | 16777215 | 0 |
+/// | `c[11]` | `(W/2 + left) Z + 0.5` | `(H/2 + top) Z + 0.5` | 0 | 0 |
+///
+/// `Z` is [`VIEW_SCALE`]. View kind 2 (a 128-texel square, `Z` 1, no
+/// offset) is not a game view and is not made here.
+pub fn viewport_constants(viewport: [i16; 4]) -> [[f32; 4]; 4] {
+    let [top, left, bottom, right] = viewport.map(i32::from);
+    let (w, h) = ((right - left) as f32, (bottom - top) as f32);
+    let (x0, y0, z) = (left as f32, top as f32, VIEW_SCALE);
+    let sx = w * 0.5 * z;
+    let sy = h * -0.5 * z;
+    [
+        [sx, 0.0, 0.0, ((w + 1.0) * 0.5 + x0) * z + WINDOW_OFFSET],
+        [0.0, sy, 0.0, ((h + 1.0) * 0.5 + y0) * z + WINDOW_OFFSET],
+        [sx, sy, DEPTH_FULL_SCALE, 0.0],
+        [
+            (w * 0.5 + x0) * z + PIXEL_CENTRE,
+            (h * 0.5 + y0) * z + PIXEL_CENTRE,
+            0.0,
+            0.0,
+        ],
+    ]
+}
+
+/// `c[4..11]` of `0x00012fa0`'s upload for `camera`: the basis
+/// ([`view_basis`]) with the `w` lanes 1, 0.5 and 2 (`[0x0045dbc0]`,
+/// `[0x0045dbbc]`, `[0x0045dc0c]`), the camera's position with 767.8125
+/// (`[0x0045e460]`), and its viewport's [`viewport_constants`].
+pub fn game_view_block(camera: &crate::camera::RenderCamera) -> [[f32; 4]; 8] {
+    let [right, up, back] = view_basis(camera.forward, camera.up);
+    let [p0, p1, p2] = camera.position;
+    let [c8, c9, c10, c11] = viewport_constants(camera.viewport);
+    [
+        [right[0], right[1], right[2], 1.0],
+        [up[0], up[1], up[2], 0.5],
+        [back[0], back[1], back[2], 2.0],
+        [p0, p1, p2, 767.8125],
+        c8,
+        c9,
+        c10,
+        c11,
+    ]
+}
+
+/// Sets a game view's `c[4..11]` in `constants` for `camera`
+/// ([`game_view_block`]).
+pub fn set_game_view_block(
+    constants: &mut [[f32; 4]; VIEW_CONSTANTS],
+    camera: &crate::camera::RenderCamera,
+) {
+    constants[4..12].copy_from_slice(&game_view_block(camera));
+}
 const _: () = assert!(frame_scene::view_fog::FIRST == 12 && frame_scene::view_fog::REGISTERS == 6);
 
 /// The first view constant component (register, component) `microcode`
@@ -1321,10 +1482,14 @@ const _: () = assert!(frame_scene::view_fog::FIRST == 12 && frame_scene::view_fo
 /// the view's registers reads all of them: a pass is refused rather than
 /// drawn from a value nobody gave.
 pub fn ungiven_view_read(microcode: &[u8], given: &[u8; VIEW_CONSTANTS]) -> Option<String> {
-    let program = match vsh::Program::parse(microcode) {
-        Ok(p) => p,
-        Err(e) => return Some(format!("vertex program: {e:?}")),
-    };
+    match vsh::Program::parse(microcode) {
+        Ok(program) => ungiven_read(&program, given),
+        Err(e) => Some(format!("vertex program: {e:?}")),
+    }
+}
+
+/// [`ungiven_view_read`] of a parsed program.
+pub fn ungiven_read(program: &vsh::Program, given: &[u8; VIEW_CONSTANTS]) -> Option<String> {
     for i in &program.instructions {
         for src in i.sources() {
             let vsh::SrcReg::Const { index, relative } = src.reg else {
@@ -3357,6 +3522,128 @@ mod tests {
             ungiven_view_read(&reads(mov(O::c_rel(50))), &CAMERA_GIVEN),
             None
         );
+    }
+
+    /// Engine vertex shader 3 (`decal`, 01b_spacestation) reads `c[0..3]`,
+    /// `c[10]` (a `mul` into `oPos.xyz` whose `w` lane the swizzle
+    /// selects), `c[11].xyz`, `c[12]` (`dph`) and `c[15]` (`mul`): every
+    /// register of that list is given on a game view; on a camera alone the
+    /// first the camera lacks is named. The list is the decoded retail
+    /// program's, written here with the same operand forms.
+    #[test]
+    fn engine_vertex_shader_3s_registers_are_all_given_on_a_game_view() {
+        use shaders::vsh::encode::{Inst, Operand as O, program};
+        use shaders::vsh::{MacOp, OutReg};
+        let mut code = vec![
+            Inst::mac(MacOp::Mul, Some(O::r(1)), Some(O::c(10)), None).to_out(
+                false,
+                OutReg::Pos,
+                0xe,
+            ),
+            Inst::mac(
+                MacOp::Mad,
+                Some(O::r(1)),
+                Some(O::r(1).swz("wwww")),
+                Some(O::c(11).swz("xyzz")),
+            )
+            .to_out(false, OutReg::Pos, 0xe),
+            Inst::mac(MacOp::Dph, Some(O::v(0)), Some(O::c(12)), None).to_temp(8, 2),
+            Inst::mac(MacOp::Mul, Some(O::r(8)), Some(O::c(15)), None).to_temp(8, 2),
+        ];
+        for (k, mask) in [(0, 8), (1, 4), (2, 2), (3, 1)] {
+            code.push(
+                Inst::mac(MacOp::Dph, Some(O::v(0)), Some(O::c(k)), None).to_out(
+                    false,
+                    OutReg::Pos,
+                    mask,
+                ),
+            );
+        }
+        let code = program(&code);
+        assert_eq!(ungiven_view_read(&code, &GAME_VIEW_GIVEN), None);
+        assert_eq!(
+            ungiven_view_read(&code, &CAMERA_GIVEN).as_deref(),
+            Some("vertex program reads c[10].w, which the view does not give")
+        );
+        // A game view gives every component of the block; a relative read
+        // based inside it is still named.
+        for operand in [O::c(4), O::c(5), O::c(6), O::c(8), O::c(9)] {
+            let read = program(&[Inst::mac(MacOp::Mov, Some(operand), None, None).to_out(
+                false,
+                OutReg::Pos,
+                0xf,
+            )]);
+            assert_eq!(ungiven_view_read(&read, &GAME_VIEW_GIVEN), None);
+        }
+        let mov = Inst::mac(MacOp::Mov, Some(O::c_rel(3)), None, None);
+        let relative = program(&[mov.to_out(false, OutReg::Pos, 0xf)]);
+        assert_eq!(
+            ungiven_view_read(&relative, &GAME_VIEW_GIVEN).as_deref(),
+            Some("vertex program reads c[a0.x + 3], inside the view's constants")
+        );
+    }
+
+    /// `0x00012fa0`'s `c[4..11]` for a camera at (1, 2, 3) looking down +x
+    /// (forward not unit), z up, on a full 640 by 480 viewport and on the
+    /// lower half of a split.
+    #[test]
+    fn the_view_block_is_the_view_setups_upload() {
+        let mut camera = crate::camera::RenderCamera {
+            position: [1.0, 2.0, 3.0],
+            forward: [2.0, 0.0, 0.0],
+            up: [0.0, 0.0, 1.0],
+            fov: 1.0,
+            projection_xy: None,
+            viewport: [0, 0, 480, 640],
+            near: 0.0625,
+            far: 1024.0,
+        };
+        let block = game_view_block(&camera);
+        assert_eq!(block[0], [0.0, -1.0, 0.0, 1.0], "c[4]: right, w 1");
+        assert_eq!(block[1], [0.0, 0.0, 1.0, 0.5], "c[5]: up, w 0.5");
+        assert_eq!(block[2], [-1.0, 0.0, 0.0, 2.0], "c[6]: back, w 2");
+        assert_eq!(block[3], [1.0, 2.0, 3.0, 767.8125], "c[7]: the position");
+        assert_eq!(block[4], [320.0, 0.0, 0.0, 320.53125], "c[8]");
+        assert_eq!(block[5], [0.0, -240.0, 0.0, 240.53125], "c[9]");
+        assert_eq!(block[6], [320.0, -240.0, 16_777_215.0, 0.0], "c[10]");
+        assert_eq!(block[7], [320.5, 240.5, 0.0, 0.0], "c[11]");
+        camera.viewport = [240, 0, 480, 640];
+        let [.., c9, _, c11] = game_view_block(&camera);
+        assert_eq!(c9, [0.0, -120.0, 0.0, 360.53125]);
+        assert_eq!(c11, [320.5, 360.5, 0.0, 0.0]);
+        let mut constants = [[0.0; 4]; VIEW_CONSTANTS];
+        set_game_view_block(&mut constants, &camera);
+        assert_eq!(constants[4..12], game_view_block(&camera));
+        assert_eq!((constants[3], constants[12]), ([0.0; 4], [0.0; 4]));
+    }
+
+    /// The basis is normalised as `0x0002fd90` does it: `up` from the
+    /// raw right, and a vector shorter than 1e-4 left as it is.
+    #[test]
+    fn the_view_basis_normalises_as_the_projection_builder() {
+        let [right, up, back] = view_basis([0.0, 3.0, 4.0], [0.0, 0.0, 1.0]);
+        assert_eq!(right, [1.0, 0.0, 0.0]);
+        let len = |v: [f32; 3]| (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+        assert!((len(up) - 1.0).abs() < 1e-6 && up[2] > 0.0, "{up:?}");
+        assert_eq!(back, [0.0, -0.6, -0.8]);
+        let [short, ..] = view_basis([1.0e-5, 0.0, 0.0], [0.0, 0.0, 1.0]);
+        assert_eq!(short, [0.0, -1.0e-5, 0.0], "under 1e-4: not normalised");
+    }
+
+    /// The material passes (world, layers, fog, water) draw in a game
+    /// view: a relative read into the view's block panics at load, named.
+    #[test]
+    #[should_panic(
+        expected = "material pass: vertex program reads c[a0.x + 3], inside the view's constants"
+    )]
+    fn a_material_pass_reading_relative_to_the_view_block_panics_named() {
+        use shaders::vsh::encode::{Inst, Operand as O, program};
+        use shaders::vsh::{MacOp, OutReg};
+        let code = program(&[
+            Inst::mac(MacOp::Mov, Some(O::c_rel(3)), None, None).to_out(false, OutReg::Pos, 0xf),
+            Inst::mac(MacOp::Mov, Some(O::v(1)), None, None).to_out(false, OutReg::T(0), 0xf),
+        ]);
+        let _ = compile(&plain_look(), &code);
     }
 
     /// A camera at the origin looking down +x, z up, 90 degrees vertical,

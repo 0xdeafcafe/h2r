@@ -23,7 +23,7 @@ use crate::object_streams::{
 };
 use crate::pass_state::{PassState, geometry_pass_state};
 use crate::program::{
-    PassParts, VIEW_CONSTANTS, ViewInputs, constants_read, frame_pixel, frame_vertex,
+    PassParts, VIEW_CONSTANTS, ViewGiven, ViewInputs, constants_read, frame_pixel, frame_vertex,
     translate_pass_with_pixel, world_parity,
 };
 
@@ -217,7 +217,9 @@ fn sets_constant(look: &PassLook, c: u8) -> bool {
 /// - nothing computed per draw, and nothing the D3D path takes from the
 ///   device that the stage does not have (`crate::program::world_parity`);
 /// - every constant the program reads is one the stage sets
-///   ([`sets_constant`]), none addressed relative to `a0.x`;
+///   ([`sets_constant`]), none addressed relative to `a0.x`, else a
+///   named refusal; a view component a game view does not give panics,
+///   named ([`crate::program::GAME_VIEW_GIVEN`], [`ViewGiven::check`]);
 /// - the stream supplies the registers the program reads but
 ///   `v11..v15`, which the instance buffer supplies, and none of those.
 pub fn compile(look: &DecoratorLook, stream: &[StreamElement]) -> Result<DecoratorProgram, String> {
@@ -274,6 +276,7 @@ fn compile_with_inputs(
             input_fetch: input_fetch(&declaration),
             w_buffer: true,
             shadow: [None; 4],
+            view: ViewGiven::game_view("decorators"),
         },
         two_sided,
     )?;
@@ -654,6 +657,16 @@ pub(crate) mod tests {
         let mut d = decorator(None);
         d.look.per_draw_inputs = true;
         assert!(compile(&d, &stream()).unwrap_err().contains("per-draw"));
+    }
+
+    /// A game view gives the whole of `c[0..17]`: a program reading the
+    /// view's basis, window mapping or `c[10].z` compiles.
+    #[test]
+    fn every_view_register_is_given_to_a_decorator_program() {
+        let reads = [O::c(4), O::c(5), O::c(6), O::c(8), O::c(9)];
+        for read in reads.into_iter().chain([O::c(10).swz("z")]) {
+            compile(&decorator(Some(read)), &stream()).expect("given");
+        }
     }
 
     #[test]

@@ -238,7 +238,7 @@ impl water_end::OceanHost for Glue {
 /// guest sizes: each a live table entry's first surface
 /// (`native_shadows_glue::target_header`) named by its role, else
 /// `target`.
-fn sampled_targets(mem: &dyn GuestMemory, targets: &[u8]) -> Result<(Vec<TargetRef>, Vec<(u32, u32)>), ocean::Cause> {
+pub(crate) fn sampled_targets(mem: &dyn GuestMemory, targets: &[u8]) -> Result<(Vec<TargetRef>, Vec<(u32, u32)>), ocean::Cause> {
     targets
         .iter()
         .map(|&t| {

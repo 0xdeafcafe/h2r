@@ -2,23 +2,27 @@
 # Visual parity of the native renderer against reference frames from an old
 # D3D-path build (docs/dev/render-parity.md).
 #
-#   scripts/render-parity capture <h2-binary> <image-dir> <out-dir> [maps...]
+#   scripts/render-parity capture [--frames] <h2-binary> <image-dir> <out-dir> [maps...]
 #   scripts/render-parity compare <ref-dir> <new-dir> <report-dir>
 #
-# Only session.wait, render.spawn_view, render.view and render.capture are
-# used: they exist in the old build (d9ff26d71) and on master. Every wait is
-# bounded; a hung game is killed and named in <out-dir>/panics.txt.
+# Only session.wait, render.spawn_view and render.view are driven, plus
+# render.capture without --frames: they exist in the old build (d9ff26d71) and
+# on master. With --frames the game runs under `h2 run` with H2_BOOT_GFX and the
+# PNGs are the presented frames it writes (the old build's serve ignores
+# H2_BOOT_GFX and its render.capture is black). Every wait is bounded; a hung
+# game is killed and named in <out-dir>/panics.txt.
 set -u
 root=${0:A:h:h}
 views_file=${0:A:h}/render-parity.views
 default_maps=(ascension lockout zanzibar coagulation beavercreek 01b_spacestation 03a_oldmombasa)
-boot_secs=${H2_PARITY_BOOT_SECS:-420}   # bound on the serve reaching gameplay
+boot_secs=${H2_PARITY_BOOT_SECS:-420}   # bound on the game reaching gameplay
 call_secs=${H2_PARITY_CALL_SECS:-60}    # bound on each other call
+frames_mode=0
 
 die() { echo "render-parity: $*" >&2; exit 2; }
 
 usage() {
-  sed -n '3,6p' $0 | sed 's/^# \{0,1\}//' >&2
+  sed -n '3,5p' $0 | sed 's/^# \{0,1\}//' >&2
   exit 2
 }
 
@@ -27,21 +31,52 @@ call() {
   $1 agent --socket $2 --timeout $3 $4 "$5"
 }
 
+# newest_frame <dir>: the highest frame number in the dir, 0 if none.
+newest_frame() {
+  local -a f=($1/frame-<->.png(Nn))
+  [ ${#f} -gt 0 ] || { echo 0; return; }
+  local n=${f[-1]:t:r}
+  echo $((10#${n#frame-}))
+}
+
+# frame_after <dir> <n>: the path of a finished frame numbered above n; empty
+# if none turns up within the bound. The newest file may still be being
+# written, so the one before it is taken, once two are past n.
+frame_after() {
+  local d=$1 base=$2 t0=$SECONDS
+  local -a f
+  while (( SECONDS - t0 < call_secs )); do
+    f=($d/frame-<->.png(Nn))
+    if (( ${#f} >= 2 )) && (( 10#${${f[-2]:t:r}#frame-} > base )); then
+      print -r -- ${f[-2]}
+      return
+    fi
+    sleep 0.5
+  done
+}
+
 capture_map() {
   local h2=$1 img=$2 out=$3 map=$4 iso=$5
   local work=$(mktemp -d "${TMPDIR:-/tmp}/render-parity.XXXXXX")
-  local sock=$work/agent.sock log=$out/$map.log
+  local sock=$work/agent.sock log=$out/$map.log gfx=$work/gfx
   local -a flags=(--tier fast)
-  # Older builds don't take every flag: pass --out only where serve lists it.
-  if $h2 serve --help 2>&1 | grep -q -- '--out'; then flags+=(--out $img); fi
-  env H2_TIER=fast H2_LEVEL=$map H2_BOOT_GFX=$work/gfx H2_BOOT_GFX_EVERY=never \
-      H2_AGENT=$sock $h2 serve $iso $flags >$log 2>&1 &
+  mkdir -p $gfx
+  if [ $frames_mode = 1 ]; then
+    # `run` writes every presented frame to $gfx.
+    env H2_TIER=fast H2_LEVEL=$map H2_BOOT_GFX=$gfx H2_BOOT_GFX_EVERY=1 \
+        H2_AGENT=$sock $h2 run $iso --tier fast --out $img >$log 2>&1 &
+  else
+    # Older builds don't take every flag: pass --out only where serve lists it.
+    if $h2 serve --help 2>&1 | grep -q -- '--out'; then flags+=(--out $img); fi
+    env H2_TIER=fast H2_LEVEL=$map H2_BOOT_GFX=$gfx H2_BOOT_GFX_EVERY=never \
+        H2_AGENT=$sock $h2 serve $iso $flags >$log 2>&1 &
+  fi
   local pid=$!
   local ok=1 why="" start=$SECONDS
 
   # Wait for gameplay, bounded; the socket appears late, so the call retries.
   while true; do
-    if ! kill -0 $pid 2>/dev/null; then why="server exited before gameplay"; ok=0; break; fi
+    if ! kill -0 $pid 2>/dev/null; then why="game exited before gameplay"; ok=0; break; fi
     if (( SECONDS - start > boot_secs )); then why="no gameplay after ${boot_secs}s (hung)"; ok=0; break; fi
     if [ -S $sock ] && call $h2 $sock 40 session.wait \
         '{"until":{"phase":"gameplay","map_ticks":300},"timeout_ms":30000}' >/dev/null 2>&1; then
@@ -60,14 +95,28 @@ capture_map() {
       names+=($name)
       cmds+=("render.view|{\"eye\":[$x,$y,$z],\"yaw\":$yaw,\"pitch\":$pitch,\"fov\":$fov}")
     done < $views_file
-    local i method json res png ticks
+    local i method json res png ticks base
     for i in {1..${#names}}; do
       method=${cmds[$i]%%|*}; json=${cmds[$i]#*|}
+      base=$(newest_frame $gfx)
       res=$(call $h2 $sock $call_secs $method $json 2>>$log) || {
         echo "$map ${names[$i]}: $method failed" >>$out/panics.txt; continue; }
-      # Two ticks on, so the view has been drawn.
       ticks=$(print -r -- $res | sed -n 's/.*"map_ticks" *: *\([0-9]*\).*/\1/p' | head -1)
       [ -n "$ticks" ] || ticks=300
+      if [ $frames_mode = 1 ]; then
+        # Three ticks on, then the newest frame written after the view was set.
+        call $h2 $sock $call_secs session.wait \
+          "{\"until\":{\"map_ticks\":$((ticks + 3))},\"timeout_ms\":20000}" >/dev/null 2>&1
+        png=$(frame_after $gfx $base)
+        if [ -n "$png" ] && [ -f "$png" ]; then
+          cp $png $out/$map-${names[$i]}.png
+          rm -f $gfx/frame-*.png   # keep the frame dir small
+        else
+          echo "$map ${names[$i]}: no frame after #$base within ${call_secs}s" >>$out/panics.txt
+        fi
+        continue
+      fi
+      # Two ticks on, so the view has been drawn.
       call $h2 $sock $call_secs session.wait \
         "{\"until\":{\"map_ticks\":$((ticks + 2))},\"timeout_ms\":20000}" >/dev/null 2>&1
       res=$(call $h2 $sock $call_secs render.capture '{}' 2>>$log) || {
@@ -85,10 +134,11 @@ capture_map() {
   [ $ok = 1 ] || echo "$map: $why" >>$out/panics.txt
   local p=$(grep -m1 "panicked at" $log)
   [ -n "$p" ] && echo "$map: $p" >>$out/panics.txt
-  rm -rf $work
+  rm -rf $work   # the frame dir goes with the map
 }
 
 cmd_capture() {
+  [ "${1:-}" = --frames ] && { frames_mode=1; shift; }
   [ $# -ge 3 ] || usage
   local h2=${1:A} img=${2:A} out=$3; shift 3
   local -a maps=($@)
@@ -110,6 +160,27 @@ cmd_capture() {
   cat $out/panics.txt
 }
 
+# png_dim <png>: "<width> <height>" from sips.
+png_dim() {
+  sips -g pixelWidth -g pixelHeight $1 2>/dev/null |
+    awk '/pixelWidth/{w=$2} /pixelHeight/{h=$2} END{print w, h}'
+}
+
+# scale_to_smaller <tmpdir>: when the PNGs in $cmp_a and $cmp_b differ in
+# size, resample the larger one with sips into <tmpdir> and point its variable
+# at the copy. The sources are left alone.
+scale_to_smaller() {
+  local da=($(png_dim $cmp_a)) db=($(png_dim $cmp_b))
+  [ ${#da} -eq 2 ] && [ ${#db} -eq 2 ] || return 0
+  [ "${da[*]}" != "${db[*]}" ] || return 0
+  local tmp=$1/scaled-$$.png
+  if (( da[1] * da[2] > db[1] * db[2] )); then
+    sips -z ${db[2]} ${db[1]} $cmp_a --out $tmp >/dev/null && cmp_a=$tmp
+  else
+    sips -z ${da[2]} ${da[1]} $cmp_b --out $tmp >/dev/null && cmp_b=$tmp
+  fi
+}
+
 cmd_compare() {
   [ $# -eq 3 ] || usage
   local ref=$1 new=$2 rep=$3 h2=${H2:-$root/target/play/h2}
@@ -123,7 +194,10 @@ cmd_compare() {
     if [ ! -f $new/$n.png ]; then
       echo "MISSING|$n|||||$f|" >>$rows; continue
     fi
-    res=$($h2 agent frame compare $f $new/$n.png --diff $rep/$n-diff.png 2>&1)
+    cmp_a=$f cmp_b=$new/$n.png
+    scale_to_smaller $rep
+    res=$($h2 agent frame compare $cmp_a $cmp_b --diff $rep/$n-diff.png 2>&1)
+    rm -f $rep/scaled-$$.png
     print -r -- $res | python3 -I -c '
 import json, sys
 name, a, b, diff = sys.argv[1:5]

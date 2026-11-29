@@ -14,11 +14,6 @@ const WASH_FIRST_DEPTH: u32 = 0x0045_dd40;
 const WASH_CORNER_EXTENT: [u32; 3] = [0x0025_4d8f, 0x0025_4d8a, 0x0025_4dae];
 const TINT_CORNER_EXTENT: [u32; 4] = [0x0025_4e7f, 0x0025_4ea7, 0x0025_4ea2, 0x0025_4ece];
 const TINT_RGBA: [u32; 4] = [0x0025_4e3d, 0x0025_4e38, 0x0025_4e33, 0x0025_4e2e];
-/// Where the composite's frame holds the wash's value, its centre's
-/// address and the half extent, from the stack pointer the fans see.
-pub const WASH_PARAMETER: u32 = 0x28;
-pub const COMPOSITE_CENTER: u32 = 0x20;
-pub const COMPOSITE_HALF_EXTENT: u32 = 0x24;
 
 fn read(mem: &dyn GuestMemory, base: u32, offset: u32) -> Option<u32> {
     mem.u32(base.checked_add(offset)?).ok()

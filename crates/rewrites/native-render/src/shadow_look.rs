@@ -12,7 +12,21 @@ use shaders::vsh::VertexUniforms;
 use tags::material::{InputReads, Material, TextureSource};
 
 use crate::light_look::{self, LightLook, LightProgram, LightRefusal, LightStage};
-use crate::program::{PassParts, set_constants, translate_pass};
+use crate::program::{
+    GAME_VIEW_GIVEN, PassParts, SHADOW_CASTER_GIVEN, ViewGiven, set_constants, translate_pass,
+};
+
+/// What a caster pass is given of the view: the game view's but the
+/// map's own viewport (`program::SHADOW_CASTER_GIVEN`).
+const CASTER_VIEW: ViewGiven = ViewGiven {
+    stage: "shadow casters",
+    mask: SHADOW_CASTER_GIVEN,
+};
+/// A receiver draws in the game view.
+const RECEIVER_VIEW: ViewGiven = ViewGiven {
+    stage: "shadow receivers",
+    mask: GAME_VIEW_GIVEN,
+};
 
 pub const CASTER_LAYER: usize = 10;
 pub const PROJECTION_REGISTER: usize = 40;
@@ -174,6 +188,7 @@ pub fn compile_shadow(look: &LightLook, microcode: &[u8]) -> Result<LightProgram
         options.input_fetch,
         false,
         [None; 4],
+        CASTER_VIEW,
     )
 }
 
@@ -185,7 +200,15 @@ pub fn compile_shadow_model(
     provided: u16,
     fetch: [shaders::vsh::InputFetch; 16],
 ) -> Result<LightProgram, String> {
-    compile(look, microcode, provided, fetch, true, [None; 4])
+    compile(
+        look,
+        microcode,
+        provided,
+        fetch,
+        true,
+        [None; 4],
+        CASTER_VIEW,
+    )
 }
 
 /// The receiver's D24 compare for each engine-13 stage, with the stage's
@@ -223,6 +246,7 @@ pub fn compile_receiver(look: &LightLook, microcode: &[u8]) -> Result<LightProgr
         options.input_fetch,
         false,
         shadow,
+        RECEIVER_VIEW,
     )
 }
 
@@ -234,7 +258,15 @@ pub fn compile_receiver_model(
     fetch: [shaders::vsh::InputFetch; 16],
 ) -> Result<LightProgram, String> {
     let shadow = shadow_stages(look);
-    compile(look, microcode, provided, fetch, true, shadow)
+    compile(
+        look,
+        microcode,
+        provided,
+        fetch,
+        true,
+        shadow,
+        RECEIVER_VIEW,
+    )
 }
 
 fn compile(
@@ -244,6 +276,7 @@ fn compile(
     fetch: [shaders::vsh::InputFetch; 16],
     model: bool,
     shadow: [Option<Shadow>; 4],
+    view: ViewGiven,
 ) -> Result<LightProgram, String> {
     let t = translate_pass(&PassParts {
         microcode,
@@ -260,6 +293,7 @@ fn compile(
         input_fetch: fetch,
         w_buffer: true,
         shadow,
+        view,
     })?;
     crate::program::pixel_parity(&t.def, &look.stage_states, t.dims.map(|d| d.is_some()))?;
     if look.vertex_constants.iter().any(|r| {
@@ -415,6 +449,17 @@ mod tests {
         assert_eq!(u.constants[48], [32.0, 33.0, 34.0, 35.0]);
         assert_eq!(u.constants[39], base.constants[39]);
         assert_eq!(u.constants[49], base.constants[49]);
+    }
+
+    /// A caster draws on the map's viewport, not the game view's: a
+    /// program reading the game view's window mapping `c[8]` panics at
+    /// load, named.
+    #[test]
+    #[should_panic(
+        expected = "shadow casters: vertex program reads c[8].x, which the view does not give"
+    )]
+    fn a_caster_reading_the_game_views_window_mapping_panics_named() {
+        let _ = compile_shadow(&look(), &program(8));
     }
 
     #[test]

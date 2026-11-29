@@ -11,7 +11,9 @@ mod setup;
 #[cfg(test)]
 mod sim_view_tests;
 pub(crate) use setup::append_viewmodels;
-pub use setup::{DisplayGeometry, DisplaySection, display_model, frame_models};
+pub use setup::{
+    DisplayGeometry, DisplaySection, SAMPLE_FRAME_DEPTH, display_model, frame_models, sample_roots,
+};
 mod transparents;
 pub(crate) mod visibility_setup;
 pub(crate) use transparents::{bsp as transparent_bsp, display_sort_key};
@@ -220,11 +222,361 @@ enum Refusal {
     Layout,
     Unsupported,
     Residency,
-    Lighting,
-    Palette,
+    Lighting(LightingRefusal),
+    Palette(PaletteRefusal),
     ObjectModel,
 }
 
+/// Why the object setup cannot build an object's lighting: the source and
+/// its values, as a refused call's counter cause and as the one_frame
+/// panic names it (docs/graphics/native-objects.md, "Object setup").
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum LightingRefusal {
+    /// `0x0003ddd0` gives no record for `object`: the cache is full and no
+    /// record is old enough to take over.
+    CacheFull { object: u32 },
+    /// The body's BSP lighting index `+0xd0` is past the active
+    /// structure's `count` (`+0x22c`).
+    BspLight { object: u32, index: u16, count: u32 },
+    /// The root `object`'s record is due a sample: `0x0003db00` calls the
+    /// sample `0x0003dfe0` at `0x0003db98`, which the frame's pass
+    /// (`sample_roots`) runs before the setup, and `cause` says why it did
+    /// not refresh this record. `last` is the record's sample frame `+8`
+    /// (`-1`: never sampled), `frame` the render frame `0x004ba034`,
+    /// `sampled` and `lit` the record's bytes `+2` and `+3`, `period` the
+    /// frames a sample lasts at the object's `pixels`.
+    SampleDue {
+        object: u32,
+        record: u32,
+        last: u32,
+        frame: u32,
+        sampled: u8,
+        lit: u8,
+        period: u32,
+        /// The object's projected size, as `f32` bits.
+        pixels: u32,
+        cause: SampleCause,
+    },
+    /// The child `object`'s record is owned by `owner` (`+4`) when it
+    /// takes its root's sample.
+    ChildOwner { object: u32, owner: u32 },
+    /// After the lighting copies, the record of `object` is owned by
+    /// `owner` (`+4`).
+    RecordOwner { object: u32, owner: u32 },
+    /// A view outside 0 to 3 has no permutation history (record `+0xc0`)
+    /// for the third-person model of the body at `body`.
+    History { body: u32 },
+    /// Render record `record`'s lighting pointer (`+objects::RECORD_LIGHTING`)
+    /// does not read.
+    RenderRecordPointer { record: u32 },
+    /// Render record `record`'s lighting at `lighting` names no readable
+    /// owner.
+    RenderRecordOwner { record: u32, lighting: u32 },
+    /// The lighting at `lighting` (owner `owner`) does not read as
+    /// `frame_scene::Lighting`.
+    LightingRead { lighting: u32, owner: u32 },
+    /// A first-person part's render record `record` has no object owner.
+    FirstPersonOwner { record: u16 },
+}
+
+/// Why the frame's `0x0003dfe0` pass left a root's record due.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SampleCause {
+    /// The pass did not reach the root this frame: the guest's setup call
+    /// (`OBJECT_RENDER_SETUP`) has no pass before it.
+    NotRun,
+    /// The lightmap store did not load (`engine::sim_lightmap::Gap`).
+    Store,
+    /// The port stopped: a memory fault, or a float exception or operation
+    /// the x87 and SSE models stop on.
+    Port(engine::light_constants::Error),
+}
+
+impl std::fmt::Display for SampleCause {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NotRun => write!(f, "did not run for it this frame"),
+            Self::Store => write!(f, "has no lightmap store to sample"),
+            Self::Port(e) => write!(f, "stopped: {e:?}"),
+        }
+    }
+}
+
+/// The panic text: the source, then its values.
+impl std::fmt::Debug for LightingRefusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match *self {
+            Self::CacheFull { object } => {
+                write!(
+                    f,
+                    "cache full: no record for {object:#010x} and none old enough to take over"
+                )
+            }
+            Self::BspLight {
+                object,
+                index,
+                count,
+            } => {
+                write!(
+                    f,
+                    "BSP light: {object:#010x}'s index {index} past the structure's {count}"
+                )
+            }
+            Self::SampleDue {
+                object,
+                record,
+                last,
+                frame,
+                sampled,
+                lit,
+                period,
+                pixels,
+                cause,
+            } => write!(
+                f,
+                "sample due: {object:#010x}'s record {record:#x} last sampled at frame {} (now {frame}, \
+                 sampled {sampled}, lit {lit}, a sample lasts {period} frames at {pixels} pixels): \
+                 0x0003dfe0 {cause}",
+                last as i32,
+                pixels = f32::from_bits(pixels)
+            ),
+            Self::ChildOwner { object, owner } => {
+                write!(
+                    f,
+                    "child owner: {object:#010x}'s record is owned by {owner:#010x}"
+                )
+            }
+            Self::RecordOwner { object, owner } => {
+                write!(
+                    f,
+                    "record owner: {object:#010x}'s record is owned by {owner:#010x}"
+                )
+            }
+            Self::History { body } => {
+                write!(
+                    f,
+                    "history: body {body:#x}'s model has no permutation history outside views 0 to 3"
+                )
+            }
+            Self::RenderRecordPointer { record } => {
+                write!(
+                    f,
+                    "render record: record at {record:#x}'s lighting pointer does not read"
+                )
+            }
+            Self::RenderRecordOwner { record, lighting } => {
+                write!(
+                    f,
+                    "render record: record at {record:#x}'s lighting {lighting:#x} names no owner"
+                )
+            }
+            Self::LightingRead { lighting, owner } => {
+                write!(
+                    f,
+                    "lighting read: {lighting:#x} (owner {owner:#010x}) does not read"
+                )
+            }
+            Self::FirstPersonOwner { record } => {
+                write!(
+                    f,
+                    "first person: render record {record} has no object owner"
+                )
+            }
+        }
+    }
+}
+
+
+/// Why the object setup cannot build a palette (`0x00487b1c`'s rows) or
+/// the pose it composes: the source and its values, as a refused call's
+/// counter cause and as the one_frame panic names it
+/// (docs/graphics/native-objects.md, "Object setup").
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PaletteRefusal {
+    /// `palette::size`: more than 127 nodes or 255 blend weights at `lod`.
+    Size { nodes: u32, weights: u32, lod: u8 },
+    /// `palette::size`: the rows total 0 or more than `u16::MAX`.
+    Total { total: u32 },
+    /// `palette::fill`: a node count of 0 or more than 127.
+    Nodes { nodes: u32 },
+    /// `palette::fill`: more than 255 blends, or blends with no table.
+    Blends { blends: u32, table: u32 },
+    /// A non-finite pose matrix, or (`rest`) inverse rest matrix, of `node`.
+    Matrix { node: u32, rest: bool },
+    /// Blend `blend`'s weight slot `slot` names a row past the `rows` built.
+    BlendRow {
+        blend: u32,
+        slot: u32,
+        index: u8,
+        rows: u32,
+    },
+    /// Blend `blend`'s weight `slot` is not finite (`bits`).
+    BlendWeight { blend: u32, slot: u32, bits: u32 },
+    /// The pose is dirty and a drawn section (`section`) is in the model's
+    /// pose-section set: `0x000bd7b2` would evaluate it at setup time.
+    DirtyPose { section: u8 },
+    /// A speaking unit's overlay (`setup::overlay`): the record block at
+    /// body `+0x110` (`size` bytes, 32 a record) holds none, more than the
+    /// node mask's 256, or fewer than the model's `nodes`, so retail would
+    /// draw rows it never copied.
+    OverlayRecords { size: i16, nodes: u32 },
+    /// The overlay's clip (`clip`: inheritance index low, element high)
+    /// names a graph or an element that does not exist (`0x001daea0`).
+    OverlayClip { clip: u32 },
+    /// The overlay clip's resource has no cache entry or its read is
+    /// outstanding: `0x001237e0` would load it and block until it lands.
+    OverlayUnresident { clip: u32 },
+    /// The animation kernel declined the overlay's `0x002798a0` call for
+    /// the graph element at `element`.
+    OverlaySample {
+        element: u32,
+        decline: engine::sim_anim::Decline,
+    },
+    /// An overlay clip's flag arrays (`bytes` each) pass the 32-byte node
+    /// mask `0x0020adf0` writes.
+    OverlayMask { bytes: i32 },
+    /// The overlay's rebuild (`0x000bd897`) names a parent outside the
+    /// records, or its arithmetic raises an unmasked exception.
+    OverlayRebuild,
+    /// The unit pose tail (`0x000bd934`, predicate `0x00113260`) writes
+    /// individual node matrices at setup time.
+    UnitNodeAdjustments,
+    /// A unit's state block offset at body `+field` is negative.
+    StateOffset { field: u16, offset: i16 },
+    /// The body's node matrix block (`+0x116` offset, `+0x114` bytes) does
+    /// not hold the model's `nodes`.
+    PoseBlock {
+        position: i16,
+        size: i16,
+        nodes: u32,
+    },
+    /// A locked pose under the pose override or the sky override.
+    LockedPose,
+    /// A first-person model of more than 64 nodes.
+    FirstPersonNodes { nodes: u32 },
+    /// No mounted node map for `section` (the model has `maps`).
+    NodeMap { section: u8, maps: u32 },
+    /// The palette's rows (`rows` plus `remap`) pass the `reserved` count.
+    Reserved {
+        section: u8,
+        rows: u32,
+        remap: u32,
+        reserved: u32,
+    },
+    /// `section`'s node map names `index`, past the `rows` it remaps from.
+    RemapRow { section: u8, index: u8, rows: u32 },
+    /// The composed row `row` is not finite.
+    Row { row: u32 },
+    /// The render record at `record` has no readable node rows.
+    NodeRows { record: u32 },
+}
+
+/// The panic text: the source, then its values.
+impl std::fmt::Debug for PaletteRefusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let float = |bits: u32| f32::from_bits(bits);
+        match *self {
+            Self::Size {
+                nodes,
+                weights,
+                lod,
+            } => {
+                write!(
+                    f,
+                    "size: {nodes} nodes, {weights} weights at LOD {lod} (at most 127 and 255)"
+                )
+            }
+            Self::Total { total } => write!(f, "size: {total} rows (1 to 65535)"),
+            Self::Nodes { nodes } => write!(f, "fill: {nodes} nodes (1 to 127)"),
+            Self::Blends { blends, table } => write!(f, "fill: {blends} blends, table {table:#x}"),
+            Self::Matrix { node, rest } => {
+                write!(
+                    f,
+                    "matrix: node {node}'s {} matrix is not finite",
+                    if rest { "rest" } else { "pose" }
+                )
+            }
+            Self::BlendRow {
+                blend,
+                slot,
+                index,
+                rows,
+            } => {
+                write!(f, "blend {blend} slot {slot}: row {index} of {rows}")
+            }
+            Self::BlendWeight { blend, slot, bits } => {
+                write!(
+                    f,
+                    "blend {blend} slot {slot}: weight {} ({bits:#x})",
+                    float(bits)
+                )
+            }
+            Self::DirtyPose { section } => {
+                write!(f, "dirty pose: section {section} is pose-dependent")
+            }
+            Self::OverlayRecords { size, nodes } => write!(
+                f,
+                "overlay records: {size} bytes for {nodes} nodes (1 to 256 records, at least the nodes)"
+            ),
+            Self::OverlayClip { clip } => {
+                write!(f, "overlay clip {clip:#x}: no graph or element (0x1daea0)")
+            }
+            Self::OverlayUnresident { clip } => write!(
+                f,
+                "overlay clip {clip:#x}: not resident (0x1237e0 would load it and block)"
+            ),
+            Self::OverlaySample { element, decline } => {
+                write!(f, "overlay sample: element {element:#x}: {decline}")
+            }
+            Self::OverlayMask { bytes } => {
+                write!(f, "overlay mask: {bytes} bytes per flag array (at most 32)")
+            }
+            Self::OverlayRebuild => write!(
+                f,
+                "overlay rebuild (0xbd897): a parent outside the records or an unmasked exception"
+            ),
+            Self::UnitNodeAdjustments => write!(f, "unit node adjustments (0x113260)"),
+            Self::StateOffset { field, offset } => write!(f, "body +{field:#x}: offset {offset}"),
+            Self::PoseBlock {
+                position,
+                size,
+                nodes,
+            } => {
+                write!(
+                    f,
+                    "pose block: offset {position}, {size} bytes for {nodes} nodes"
+                )
+            }
+            Self::LockedPose => write!(f, "locked pose under an override"),
+            Self::FirstPersonNodes { nodes } => {
+                write!(f, "first person: {nodes} nodes (at most 64)")
+            }
+            Self::NodeMap { section, maps } => {
+                write!(f, "node map: section {section} of {maps} mounted")
+            }
+            Self::Reserved {
+                section,
+                rows,
+                remap,
+                reserved,
+            } => {
+                write!(
+                    f,
+                    "reserve: section {section}, {rows} rows + {remap} remapped over {reserved}"
+                )
+            }
+            Self::RemapRow {
+                section,
+                index,
+                rows,
+            } => {
+                write!(f, "remap: section {section} names row {index} of {rows}")
+            }
+            Self::Row { row } => write!(f, "row {row} is not finite"),
+            Self::NodeRows { record } => write!(f, "node rows: record {record:#x}"),
+        }
+    }
+}
 impl From<MemFault> for Refusal {
     fn from(_: MemFault) -> Self {
         Self::Memory
@@ -394,8 +746,8 @@ fn result_of(reason: Refusal) -> SceneListResult {
         Refusal::Layout => SceneListResult::Layout,
         Refusal::Unsupported => SceneListResult::Unsupported,
         Refusal::Residency => SceneListResult::Residency,
-        Refusal::Lighting => SceneListResult::Lighting,
-        Refusal::Palette => SceneListResult::Palette,
+        Refusal::Lighting(_) => SceneListResult::Lighting,
+        Refusal::Palette(_) => SceneListResult::Palette,
         Refusal::ObjectModel => SceneListResult::ObjectModel,
     }
 }
@@ -405,8 +757,9 @@ fn result_of(reason: Refusal) -> SceneListResult {
 /// call the setup cannot build runs the guest body, counted `fallback` and
 /// under its cause ([`install`]); the guest's setup issues no draw, it
 /// writes the records the native scene then draws. The body owns what the
-/// build refuses: a root object's fresh light sample (`Refusal::Lighting`:
-/// the first person's arms, and the light the weapon copies from them), a
+/// build refuses: a root object's due light sample when no `sample_roots`
+/// pass ran before the call (`LightingRefusal::SampleDue`: the first
+/// person's arms, and the light the weapon copies from them), a
 /// locked pose (`Refusal::Palette`), a view other than the main and light
 /// views (`Refusal::Unsupported`: the menus' model views, Choose Profile's
 /// Spartan) and a residency request that needs a new queue entry

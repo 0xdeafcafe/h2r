@@ -64,10 +64,51 @@ pub(super) enum Resume {
     Thread,
 }
 
+/// A parked pass set aside while its guest evaluator re-enters the VM.
+#[derive(Debug, Clone)]
+pub(super) struct Aside {
+    pending: Option<PendingCall>,
+    resume_at: Option<Resume>,
+    current: Option<usize>,
+    frame: usize,
+}
+
 impl Vm<'_> {
     /// The call a parked pass waits on.
     pub fn pending(&self) -> Option<&PendingCall> {
         self.pending.as_ref()
+    }
+
+    /// Set the parked pass aside before a VM entry its guest evaluator
+    /// makes: a builtin body that creates a command-script thread
+    /// (`0x00209520`) or evaluates an expression (`0x00209490`) runs a
+    /// pass of its own inside the parked call, as retail runs it inside
+    /// the caller's dispatch. That pass parks and resumes on its own;
+    /// [`Self::take_back`] puts the outer one back. With nothing parked
+    /// this sets aside nothing.
+    pub fn set_aside(&mut self) {
+        self.aside.push(Aside {
+            pending: self.pending.take(),
+            resume_at: self.resume_at.take(),
+            current: self.current,
+            frame: self.frame,
+        });
+    }
+
+    /// Put back the pass [`Self::set_aside`] set aside last.
+    pub fn take_back(&mut self) {
+        let Some(a) = self.aside.pop() else { return };
+        self.pending = a.pending;
+        self.resume_at = a.resume_at;
+        self.current = a.current;
+        self.frame = a.frame;
+    }
+
+    /// The threads whose guest evaluator is still running under a
+    /// re-entrant VM entry: their guest records hold the evaluator's
+    /// frames until it returns.
+    pub fn calls_in_flight(&self) -> impl Iterator<Item = u16> + '_ {
+        self.aside.iter().filter_map(|a| a.pending.as_ref()).map(|p| p.thread)
     }
 
     /// Finish the parked call with `answer` and carry the pass on. It may

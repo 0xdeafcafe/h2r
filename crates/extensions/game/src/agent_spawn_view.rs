@@ -32,10 +32,27 @@ struct View {
     pose: Pose,
     /// Horizontal degrees; `None` keeps the drawn view's own lens.
     fov: Option<f32>,
+    /// The current frame's game views draw this view in place of the
+    /// game's (set at their start, taken at their end).
+    placed: AtomicBool,
+    /// A frame drew this view with every stage's work in it.
     drawn: AtomicBool,
 }
 
 impl View {
+    /// The game views' frame that placed this view has ended. It counts
+    /// as drawn only when no stage held its work back for resources still
+    /// loading (`render_bridge::frame_wait::held`): the object models,
+    /// the sky or the world of a map that has just loaded draw nothing
+    /// until they are resident, and that frame is not the scene.
+    fn frame_ended(&self, held: Option<&str>) -> bool {
+        if !self.placed.swap(false, Ordering::AcqRel) || held.is_some() {
+            return false;
+        }
+        self.drawn.store(true, Ordering::Release);
+        true
+    }
+
     /// The pose to draw while the scenario it was chosen in is loaded.
     fn resolve(&self, m: &dyn GuestMemory) -> Option<(Pose, Option<f32>)> {
         (GuestMemory::u32(m, points::SCENARIO.base).ok() == Some(self.scenario))
@@ -97,6 +114,7 @@ fn eye(m: &dyn GuestMemory, request: ViewRequest) -> Result<View, RpcError> {
             pitch,
         },
         fov,
+        placed: AtomicBool::new(false),
         drawn: AtomicBool::new(false),
     })
 }
@@ -186,6 +204,7 @@ fn spawn(m: &dyn GuestMemory, index: u32, yaw_offset: f32) -> Result<View, RpcEr
         scenario: starts.scenario,
         pose,
         fov: None,
+        placed: AtomicBool::new(false),
         drawn: AtomicBool::new(false),
     })
 }
@@ -231,9 +250,10 @@ impl SpawnViews {
                             view.resolve(m)
                         });
                         if drawn {
-                            // Completion stamp only. The render thread reads the selected
-                            // pose and changes only its private view and call context.
-                            view.drawn.store(true, Ordering::Release);
+                            // Placement stamp only. The render thread reads the selected
+                            // pose and changes only its private view and call context;
+                            // the views' end decides whether the frame drew it whole.
+                            view.placed.store(true, Ordering::Release);
                             agent::render::CAPTURE.note_drawn_camera(|| {
                                 let map = crate::health::loaded_map_name(&*rt.memory()).ok()?;
                                 let (forward, up) = view.pose.axes();
@@ -252,6 +272,23 @@ impl SpawnViews {
             },
         )
         .after_feature("theater-camera")
+        .context_only();
+        let views = self.clone();
+        b.render_row(
+            hooks::render_rows::At::End,
+            hooks::Kind::ObserveAfter,
+            "agent spawn camera drawn",
+            move |_, _| {
+                let selected = views
+                    .selected
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .clone();
+                if let Some(view) = selected {
+                    view.frame_ended(render_bridge::frame_wait::held());
+                }
+            },
+        )
         .context_only();
         let views = self.clone();
         b.raw().observe_before(
@@ -445,6 +482,25 @@ mod tests {
         assert!(views.active.load(Ordering::Acquire));
         drop(select(0));
         assert!(!views.active.load(Ordering::Acquire));
+    }
+
+    /// Zanzibar's parity shot: the view was placed while the object
+    /// loader still ran, so the frame drew BSP alone. Such a frame does
+    /// not answer; the first frame with nothing held back does.
+    #[test]
+    fn answers_only_after_a_frame_with_nothing_held_back() {
+        let views = Arc::new(SpawnViews::default());
+        let mut pending = views.pending(spawn(&scenario(), 0, 0.0).unwrap());
+        // A frame that did not place the view does not count.
+        assert!(!pending.view.frame_ended(None));
+        pending.view.placed.store(true, Ordering::Release);
+        assert!(!pending.view.frame_ended(Some("objects")));
+        assert!(pending.reply().is_none());
+        // The held frame's placement is spent: the next frame places it again.
+        assert!(!pending.view.frame_ended(None));
+        pending.view.placed.store(true, Ordering::Release);
+        assert!(pending.view.frame_ended(None));
+        assert_eq!(pending.reply().unwrap().unwrap()["index"], 0);
     }
 
     fn pose_request(fov: Option<f32>) -> ViewRequest {

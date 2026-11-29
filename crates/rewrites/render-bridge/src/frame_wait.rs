@@ -89,6 +89,34 @@ pub fn check_clock(what: impl std::fmt::Display) {
     }
 }
 
+/// The first stage of the game views' frame that had work and drew none
+/// of it because its map's resources were not resident yet: a load still
+/// in flight, models published but not yet resident, or pipelines still
+/// compiling. Retail reads its geometry cache inside the frame and never
+/// presents a game view without its objects or sky, so such a frame is
+/// not the scene; `render.spawn_view` and `render.view` answer only after
+/// a frame with none ([`held`]).
+static HELD: std::sync::Mutex<Option<&'static str>> = std::sync::Mutex::new(None);
+
+/// The game views' frame starts (`one_frame`): no stage held back yet.
+pub fn begin_views() {
+    *HELD.lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
+
+/// `stage` had work in this frame and drew none of it while its map's
+/// resources load. The first stage held is kept.
+pub fn hold(stage: &'static str) {
+    let mut held = HELD.lock().unwrap_or_else(|e| e.into_inner());
+    if held.is_none() {
+        *held = Some(stage);
+    }
+}
+
+/// The first stage held back since the game views' frame started.
+pub fn held() -> Option<&'static str> {
+    *HELD.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 /// The periodic-source handler (`kernel::periodic::Handler`, boxed by the
 /// caller): counts the vblank (and `missed` dropped periods) and returns
 /// the guest callback with its record at `scratch`. No callback set yet:
@@ -264,5 +292,18 @@ mod tests {
         assert!(clock_behind(0, 902));
         swapped();
         check_clock("a wait for the next Swap");
+    }
+
+    /// The first stage held back is kept until the next game views'
+    /// frame clears it.
+    #[test]
+    fn a_held_stage_lasts_until_the_next_frame() {
+        begin_views();
+        assert_eq!(held(), None);
+        hold("objects");
+        hold("sky");
+        assert_eq!(held(), Some("objects"));
+        begin_views();
+        assert_eq!(held(), None);
     }
 }

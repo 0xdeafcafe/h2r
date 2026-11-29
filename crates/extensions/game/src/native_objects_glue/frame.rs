@@ -32,6 +32,8 @@ impl Glue {
             return;
         }
         let Some((models, generation)) = self.load(mem) else {
+            // Visible objects wait on their models: this frame is not the scene.
+            render_bridge::frame_wait::hold("objects");
             let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
             // No load of this map: its name did not read, or a map change
             // raced the ask (`Glue::load`), and the next frame's ask starts it.
@@ -107,6 +109,7 @@ impl Glue {
                 if !lit.frame_pipelines_ready(&gpu, colour, depth, &draws)
                     .unwrap_or_else(|why| panic!("one_frame: opaque object pipeline: {why}"))
                 {
+                    render_bridge::frame_wait::hold("objects");
                     return;
                 }
             }

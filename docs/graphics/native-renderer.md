@@ -127,6 +127,14 @@ longer arrive, the frame stops by name instead of drawing nothing.
 | Screen effects (`native_post_glue::EffectsSlot::ask`) | the loader finishes | it failed |
 | A loader or worker thread | it starts | it could not start, or the retire queue is gone (`native_map::begin_load`) |
 
+A world, opaque-object or sky stage that waits records itself for the
+frame (`render_bridge::frame_wait::hold`, cleared as the game views
+start, read with `held`): its pipelines compiling, its models loading or
+the sky's rest pose not made yet. Retail reads its geometry cache inside
+the frame, so no retail frame lacks them; a held frame is not the scene,
+and `render.spawn_view` and `render.view` answer only after a frame that
+held nothing (`agent_spawn_view::View::frame_ended`).
+
 A fog, water, ocean or lights stage of a BSP with none of their parts is
 never published (`load_ready`), so those stages draw nothing with no
 error. A light that samples an image the load did not make is a refusal

@@ -314,9 +314,32 @@ fn refresh(m: &mut dyn GuestMemory) -> Result<(), MemFault> {
     refreshed.unwrap_or(Ok(()))
 }
 
+/// A VM entry a guest evaluator can make while its own call is parked:
+/// builtins create command-script threads (`0x00209520`, from the
+/// `cs_`/`ai_` evaluators through `0x00257d80` and `0x00257e70`) and
+/// evaluate expressions (`0x00209490`, through `0x00290f60`) inside their
+/// body. The parked pass is set aside for the entry's own pass, and its
+/// thread's record keeps the evaluator's frames ([`hs_guest::mirror`]);
+/// dropping the guard puts the pass back.
+struct Reentry;
+
+impl Reentry {
+    fn enter() -> Self {
+        with(|r| r.vm.set_aside());
+        Reentry
+    }
+}
+
+impl Drop for Reentry {
+    fn drop(&mut self) {
+        with(|r| r.vm.take_back());
+    }
+}
+
 /// `0x00209520`: the guest handle of a new command-script thread (`script`
 /// is the word in `ax`), or -1.
 pub fn command_thread_new(cx: &Cx, script: u32) -> Result<u32, EntryError> {
+    let _reentry = Reentry::enter();
     let handle = cx.write(|m| -> Result<u32, MemFault> {
         refresh(m)?;
         let mut e = GuestEngine::new(m)?;
@@ -339,6 +362,7 @@ pub fn command_thread_new(cx: &Cx, script: u32) -> Result<u32, EntryError> {
 /// `0x00209580`: run the command thread `handle` if it is due. Answers 0
 /// when it finished, 1 when held by a release, 2 otherwise.
 pub async fn command_thread_run(cx: &Cx, reserve: u32, handle: u32) -> Result<u32, EntryError> {
+    let _reentry = Reentry::enter();
     let (slot, salt) = ((handle & 0xffff) as usize, (handle >> 16) as u16);
     let pass = cx.write(|m| -> Result<Option<Pass>, MemFault> {
         refresh(m)?;
@@ -405,6 +429,7 @@ pub async fn evaluate_console(cx: &Cx, reserve: u32, expr: u32, inspect: bool) -
     }
     let mut result = u32::MAX;
     if cx.read(|m| m.u8(crate::hs_update::ENABLED))? != 0 {
+        let _reentry = Reentry::enter();
         if let Started::Value(value) = evaluate_on(cx, reserve, expr, Category::Transient, inspect).await? {
             result = value.0;
         }
@@ -420,6 +445,7 @@ pub async fn evaluate_immediate(cx: &Cx, reserve: u32, expr: u32) -> Result<u32,
     if expr == u32::MAX || cx.read(|m| m.u8(crate::hs_update::ENABLED))? == 0 {
         return Ok(u32::MAX);
     }
+    let _reentry = Reentry::enter();
     Ok(match evaluate_on(cx, reserve, expr, Category::Immediate, false).await? {
         Started::Value(value) => value.0,
         Started::Running { slot, .. } => {

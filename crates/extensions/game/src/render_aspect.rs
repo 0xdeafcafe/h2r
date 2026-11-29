@@ -13,7 +13,7 @@ use points::render_aspect::{
     MENU_FILL_END, MESSAGE_CENTRED, MESSAGE_END, VOLUME_DEPTH, VOLUME_END, VOLUME_SPRITE,
 };
 use render_bridge::ui_layout;
-use points::scene_effects::{EFFECT_QUAD_READY, HUD_QUAD_READY};
+use points::scene_effects::EFFECT_QUAD_READY;
 use points::ui_render::{ITEM_CALL, RECT_SUBMIT_RETURN, SCREEN_QUAD_READY};
 
 type Size = Arc<dyn Fn() -> (u32, u32) + Send + Sync>;
@@ -477,7 +477,7 @@ pub fn layout_report() -> Option<((u32, u32), [f32; 4], bool)> {
 /// scrolling strip, a full-screen bitmap): it keeps the full view, as on a
 /// widescreen Xbox, so the menu covers the display while its widgets keep
 /// the uniform fit.
-const FILL: u32 = HUD_QUAD_READY.base;
+const FILL: u32 = u32::MAX;
 
 /// Guest pixels a background quad's edge may stop short of the view's edge
 /// (pixel-centred corners sit half a pixel in).
@@ -545,17 +545,6 @@ fn read_corners(mem: &impl GuestMemory, first: u32, stride: u32, at: u32) -> Opt
         *corner = [x, y];
     }
     Some(out)
-}
-
-/// The shader quad at HUD_QUAD_READY: four 0x1c-byte vertices at
-/// EBP - 0x70. The float4 position comes first, then the UV for register 3
-/// (render_bridge::native_hud).
-fn shader_quad(mem: &impl GuestMemory, ebp: u32) -> Option<Quad> {
-    let first = ebp.checked_sub(0x70)?;
-    Some(Quad {
-        xy: read_corners(mem, first, 0x1c, 0)?,
-        uv: None,
-    })
 }
 
 /// The screen quad at UI_SCREEN_QUAD_READY: the pointer at ESP + 0x18
@@ -965,12 +954,10 @@ impl Feature for RenderAspect {
         // and holds until the next quad or widget.
         #[derive(Clone, Copy)]
         enum Site {
-            Shader,
             Screen,
             Rect,
         }
         for (point, site) in [
-            (&HUD_QUAD_READY, Site::Shader),
             (&SCREEN_QUAD_READY, Site::Screen),
             (&EFFECT_QUAD_READY, Site::Rect),
         ] {
@@ -983,7 +970,6 @@ impl Feature for RenderAspect {
                     }
                     let mut mem = o.guest();
                     let quad = match site {
-                        Site::Shader => shader_quad(&*mem, o.cpu.ebp),
                         Site::Screen => screen_quad(&*mem, o.cpu.esp),
                         // The helper also uploads effects: only the UI's
                         // rectangle is a menu quad.
@@ -993,15 +979,9 @@ impl Feature for RenderAspect {
                         },
                     };
                     // Screen and rectangle positions are local to the
-                    // rectangle their shaders use. Shader quads use the
-                    // menu's window coordinates.
-                    let (rect, quad) = match site {
-                        Site::Shader => (None, quad),
-                        Site::Screen | Site::Rect => {
-                            let rect = local_raster(&*mem);
-                            (rect, rect.and(quad))
-                        }
-                    };
+                    // rectangle their shaders use.
+                    let rect = local_raster(&*mem);
+                    let (rect, quad) = (rect, rect.and(quad));
                     if let Some(fit) = l.place_quad(rect, quad) {
                         sink.set_fit(&mut mem, fit);
                     }
@@ -1700,23 +1680,10 @@ mod tests {
     }
 
     #[test]
-    fn quads_are_read_at_the_shader_screen_and_rect_sites() {
+    fn quads_are_read_at_the_screen_and_rect_sites() {
         let mut mem = FakeGuest::new();
         let corners = rect(-2.0, 10.0, 642.0, 40.0);
         let uv = rect(0.25, 0.0, 0.75, 1.0);
-
-        // Shader quad: float4 position, then UV, 0x1c bytes apart.
-        let ebp = 0x2000;
-        for i in 0..4 {
-            let at = ebp - 0x70 + 0x1c * i as u32;
-            mem.put_f32(at, corners[i][0])
-                .put_f32(at + 4, corners[i][1])
-                .put_f32(at + 8, 0.0)
-                .put_f32(at + 0xc, 2.0)
-                .put_f32(at + 0x10, uv[i][0])
-                .put_f32(at + 0x14, uv[i][1]);
-        }
-        assert_eq!(shader_quad(&mem, ebp), Some(Quad { xy: corners, uv: None }));
 
         // Screen quad: (x, y), (u, v), then colour.
         let (esp, first) = (0x3000, 0x4000);

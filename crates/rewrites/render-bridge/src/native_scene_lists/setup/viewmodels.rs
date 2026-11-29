@@ -50,7 +50,9 @@ fn extract(m: &dyn GuestMemory, camera: frame_scene::Camera, mounted: DisplayGeo
         let address = skip::RENDER_RECORDS + u32::from(part.record) * skip::RENDER_RECORD_SIZE;
         let model = mem.read_u32(address + object_nodes::RECORD_MODEL).ok_or(Refusal::Layout)?;
         let Some(objects::RecordOwner::Object(handle)) = objects::record_owner(&mem, part.record) else {
-            return Err(Refusal::Lighting);
+            return Err(Refusal::Lighting(LightingRefusal::FirstPersonOwner {
+                record: part.record,
+            }));
         };
         let instance = match last {
             Some((previous, id)) if previous == (model, handle) => id,
@@ -70,7 +72,8 @@ fn extract(m: &dyn GuestMemory, camera: frame_scene::Camera, mounted: DisplayGeo
             part: u8::try_from(part.part).map_err(|_| Refusal::Layout)?, implementation: object_nodes::record_implementation(flags) };
         let (flags, subparts) = object_walk::layer_part(&mem, 3, 0, address, key)
             .map_err(|_| Refusal::ObjectModel)?;
-        let rows = object_nodes::node_rows(&mem, address).map_err(|_| Refusal::Palette)?;
+        let rows = object_nodes::node_rows(&mem, address)
+            .map_err(|_| Refusal::Palette(PaletteRefusal::NodeRows { record: address }))?;
         builder.push_part_flagged(instance, slot as u32, key, 3, flags, subparts, &rows)
             .map_err(|_| Refusal::Layout)?;
     }

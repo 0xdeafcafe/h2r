@@ -1062,11 +1062,12 @@ impl GpuWorld {
         samples: &crate::fog_gpu::LayerSamples,
     ) -> Result<gfx::external::ExternalDraws, &'static str> {
         let mut cull = crate::fog_gpu::RunningCull::layer_start();
-        self.layer_draws_from(layer, device, color_format, depth_format, target_size, selected, view, fogs, stencil, samples, &mut cull)
+        self.layer_draws_from(layer, device, color_format, depth_format, target_size, selected, view, fogs, stencil, samples, &HashMap::new(), &mut cull)
     }
 
-    /// [`GpuWorld::layer_draws`] for one run of a layer drawn in several:
-    /// `cull` is the device's cull before the run, and after it as the
+    /// [`GpuWorld::layer_draws`] for one run of a layer drawn in several,
+    /// with `sampled`, the frame graph's view of each engine texture the
+    /// passes sample by id ([`FogSet::supply`]): `cull` is the device's cull before the run, and after it as the
     /// run leaves it (`fog_gpu::RunningCull`), for the next run.
     #[allow(clippy::too_many_arguments)]
     pub fn layer_draws_from(
@@ -1081,10 +1082,12 @@ impl GpuWorld {
         fogs: &HashMap<u16, (shaders::psh::fog::Fog, [f32; 4])>,
         stencil: &gfx::state::StencilState,
         samples: &crate::fog_gpu::LayerSamples,
+        sampled: &HashMap<u8, wgpu::TextureView>,
         cull: &mut crate::fog_gpu::RunningCull,
     ) -> Result<gfx::external::ExternalDraws, &'static str> {
         let Self { layers, packet_pipelines, program_vertices, indices, .. } = self;
         let set = layers.get_mut(&layer).ok_or("layer materials unavailable")?;
+        set.supply(device, sampled, selected)?;
         let pipeline_stencil = crate::fog_gpu::layer_stencil(stencil, depth_format);
         set.prepare_pipelines_stencil(device, color_format, depth_format, &pipeline_stencil, PipelineUse::Direct);
         if packet_pipelines.len() > 4096 {
@@ -1112,9 +1115,13 @@ impl GpuWorld {
         runs: &[&[(Owner, u8)]], view: &ViewInputs, fogs: &HashMap<u16, (shaders::psh::fog::Fog, [f32; 4])>,
         stencil: &gfx::state::StencilState, samples: &crate::fog_gpu::LayerSamples, camera: &RenderCamera,
         occlusion: Option<(&wgpu::Texture, &RenderCamera, PassViewport, u64)>,
+        sampled: &HashMap<u8, wgpu::TextureView>,
     ) -> Result<(Vec<gfx::external::ExternalDraws>, GuestDispatch), &'static str> {
         let Self { layers, packet_pipelines, program_vertices, indices, part_slots, layer_cull, guest_cull, world, .. } = self;
         let set = layers.get_mut(&layer).ok_or("layer materials unavailable")?;
+        for selected in runs {
+            set.supply(device, sampled, selected)?;
+        }
         let pipeline_stencil = crate::fog_gpu::layer_stencil(stencil, depth_format);
         set.prepare_pipelines_stencil(device, color_format, depth_format, &pipeline_stencil, PipelineUse::Direct);
         if packet_pipelines.len() > 4096 {

@@ -31,6 +31,19 @@ The Rust frame publishes the view camera and projection before its visibility ga
 
 Each mounted opaque section supplies its parts, shader keys and topology. The producer reads the scene's instances in view order and calls `LitObjects::plan_part_of`. Unsupported model extraction, incomplete opaque section coverage and materials that need an accumulation target panic with the object or material gap.
 
+What the producer takes, and what it panics on:
+
+| Input | Read from | Gap |
+|---|---|---|
+| Node matrices | the body's block (`+0x116`, `+0x114` bytes) each frame (`scene_extract::layout::objects::read_nodes`); the palette rows from the same block (`palette::object_pose`). The overlay is private, so no palette is reused across frames | a dirty pose with a drawn section in the model's pose-section set (`0x000bd7b2` evaluates it at setup) refuses `Palette` |
+| Sections | one record per region's selected section (`Walk::emit`), the root's then each attachment's | a section with no `display_parts` entry: `one_frame: model … opaque section …` |
+| `display_parts` | every built part of a section whose parts are all opaque and all drawn (`load_model`) | a section with any transparent part has no entry, so it panics above; one_frame has no pass for an object's transparent parts |
+| Lighting | the record's `+0x44` after `lighting::refresh` (below) | `Refusal::Lighting(LightingRefusal)`, by source |
+
+A root object with neither the default lighting (body `+7` bit 0) nor a BSP light (`+0xd0`) takes its light from its own record's sample. Retail makes that sample in the setup: `0x0003db00` calls `0x0003dfe0` (`0x0003db98`), which paces it by the object's projected size, samples the lightmap at the object's centre (`0x000d1850`), blends or copies it to `+0x1c` and builds the light at `+0x54` from it (`0x000d4080`, `0x000d37f0`).
+
+Nothing in one_frame runs that, and the setup's records are private, so a record is never sampled (`+8` stays -1) and the setup refuses `LightingRefusal::SampleDue` with the object, record, frames and size. Every dynamic object hits it at its first frame (a machine, a weapon on the ground, a vehicle). `0x0003dfe0` and its light build have no Rust port; the object sample it calls, `0x000d1850`, is `engine::sim_lightmap::object::sample`.
+
 #### The entry state
 
 The native opaque stage supplies W depth, depth writes and clockwise culling. Each mounted shader supplies its own state overrides. The stage owns its planned draws until the graph records them for the view's targets.
@@ -90,9 +103,102 @@ flowchart TD
 
 A call the setup cannot build (a refusal of `Refusal`: memory, layout, x87 or MXCSR state, object model, lighting, palette, residency) runs the guest body, counted `native_scene_lists_object_setup_fallback` and under its cause (`..._memory`, `..._layout`, `..._unsupported`, `..._object_model`, `..._lighting`, `..._palette`, `..._residency`). The body issues no draw: it writes the records the native scene then draws. It owns what the build does not reproduce:
 
-- a root object's fresh light sample (`lighting::refresh`, `keeps_light_sample` false: `..._lighting`). The first person's arms are such a root, and the weapon copies its light from them, so taking the "not drawn" exit here loses the arms and leaves the weapon black on a sample never taken;
+- a root object's due light sample when no light sample pass ran before the call (`lighting::refresh`, `light_sample` gives `Sample::Due`: `..._lighting`). The first person's arms are such a root, and the weapon copies its light from them, so taking the "not drawn" exit here loses the arms and leaves the weapon black on a sample never taken;
 - a view other than the main view (kind 0) and the light view (kinds 1 and 2), such as a menu's model view (Choose Profile's Spartan: `..._unsupported`);
-- a locked pose or a first-person model of more than 64 nodes (`..._palette`).
+- a pose retail changes at setup time, a locked pose, or a palette out of bounds (`..._palette`; the sources are below).
+
+`Refusal::Palette` carries a `PaletteRefusal` that names its source and values (`native_scene_lists.rs`), and the one_frame panic prints it (`object ... model or pose extraction: Palette(...)`):
+
+| Source | `PaletteRefusal` | What retail does there |
+|---|---|---|
+| a dirty pose with a pose-dependent section drawn (`palette::object_pose`) | `DirtyPose { section }` | evaluates the pose at `0x000bd7b2`; a biped with body `+0x34b` set is skipped (`0x000bd71d`). The tick-end build leaves none ([sim-render-split.md](../engine/sim-render-split.md), "2. Node matrices") |
+| a speaking unit's record block (body `+0x110`) with no records, over 256, or fewer than the model's nodes | `OverlayRecords { size, nodes }` | draws scratch rows it never copied |
+| an overlay clip whose graph or element does not exist; one whose resource is not resident or still being read | `OverlayClip { clip }`, `OverlayUnresident { clip }` | reads through a missing graph; loads the resource and blocks (`0x001237e0`) |
+| the animation kernel declining an overlay's `0x002798a0` call; flag arrays past the 32-byte node mask; a rebuild parent outside the records | `OverlaySample { element, decline }`, `OverlayMask { bytes }`, `OverlayRebuild` | |
+| the unit pose tail's predicate `0x00113260` (`[0x4686a4]` on) | `UnitNodeAdjustments` | writes individual node matrices at `0x000bd934` |
+| a negative state offset at body `+0x33e` or `+0x12a` | `StateOffset { field, offset }` | reads before the body |
+| the body's node matrix block too small for the model | `PoseBlock { position, size, nodes }` | |
+| a locked pose under the pose or sky override; a first-person model over 64 nodes | `LockedPose`, `FirstPersonNodes { nodes }` | |
+| `palette::size` and `palette::fill`: over 127 nodes or 255 weights, a total of 0 or over 65535 rows, a blend table missing | `Size`, `Total`, `Nodes`, `Blends` | |
+| a non-finite pose or rest matrix, blend weight or composed row; a blend or remap row past the rows built; a mounted node map missing; rows past the reserve | `Matrix { node, rest }`, `BlendWeight`, `Row`, `BlendRow`, `RemapRow`, `NodeMap`, `Reserved` | |
+| a render record with no readable node rows (`frame_models`, the first-person producer) | `NodeRows { record }` | |
+
+#### Speaking units
+
+A biped or vehicle whose dialogue state `S` (body `+i16 [+0x33e]`) passes `0x0010db60` (sequence `+0x36` on, and phase `+2` in 1..6 or fade `+0x40` at least `[0x45dbdc]`) or `0x0010edd0` (a clip at `+0x5c` and one of the 13 channels at `+0x6e` non-zero) is drawn from a copy of its pose (`0x000bd7ca..0x000bd907`). The setup builds that copy on its staged overlay (`native_scene_lists::setup::overlay`) and the palette composes from it; the sim's records and matrices are never written, so determinism is untouched.
+
+```mermaid
+flowchart LR
+  P[records body+0x112, matrices] -->|copy| C[0x4dc2f0, 0x4d8f20]
+  C --> K[channels 0x0010ec00]
+  K --> F[facial 0x0010e530]
+  F --> R[rebuild masked nodes 0x000bd897]
+  R --> D[palette::fill draws 0x4d8f20]
+```
+
+| Step | What is sampled | Frame | Weight |
+|---|---|---|---|
+| channels (`0x0010ec00`) | clip `S+0x5c`, once per channel `i` with a level, interpolated | `2i + S+0x40`, when 0 to the clip's frames | level `× [0x54764c]` |
+| facial, fade above `[0x45dbdc]` (`0x0010e530`) | clip `S+0x30` | 0 | the fade |
+| | clip `S+0x34`, per track `t` of 12 whose frame is in the clip and weight at least the floor | `i8 S+0x44+t` | `i8 S+0x50+t × [0x547648] ×` fade |
+| facial, fade exactly 0, phase 1..6 | clip `S+0x34`, when it has over 17 frames | 17 | phase `× [0x45dc64]`, or `(7 − phase) × [0x45dc20]` from phase 3 |
+
+Each sample is `0x001c6f60` into `0x00279d80` into `0x002798a0`: the frame clamped as `0x001c6560` does, the clip's element and data resolved as `0x001daea0` and `0x001dd7c0` do (the animation cache's resident branch of `0x001237e0`, with its use stamp), then `engine::sim_anim::evaluate` and the kernel `sim_anim::sample` over the record copy. Every clip that sampled ORs its flag arrays into the 256-bit node mask, which starts as the hlmt's `+0xa4` (`0x0020adf0`). The masked nodes from node 1 are then rebuilt with `sim_anim::build_matrices_guest` (`0x001421f0`, `0x00142a60`), in index order, and the first pose initialises the cutoff `[0x55ebb0]`. The graph preloads (`0x001dd9d0`) are cache requests, not pose changes, and are not repeated.
+
+The tests (`setup::overlay`) work the facial, channel and transition overlays and the rebuild by hand; `both_arm_sections_use_their_own_pose_or_return_the_whole_setup_to_the_guest` draws the copy from the whole setup.
+
+`Refusal::Lighting` carries a `LightingRefusal`, the source and its values, which the one_frame panic prints (tests in `setup/lighting.rs`):
+
+| Source | Where | Values |
+|---|---|---|
+| `CacheFull` | `lighting::cache`: `0x0003ddd0` gives -1 | the object |
+| `BspLight` | `lighting::refresh`: body `+0xd0` past the structure's `+0x22c` | object, index, count |
+| `SampleDue` | `lighting::refresh`: the light sample pass did not refresh a root whose record is due a `0x0003dfe0` sample, or a sampled record (`+2`) that is not both lit (`+3`) and held (body `+0xc1` bit 0), so retail rebuilds its `+0x54` | object, record, last sample frame `+8`, frame, `+2`, `+3`, period, pixels, and the cause: the pass did not run (`NotRun`), no lightmap store (`Store`), or the port stopped (`Port`, its `light_constants::Error`) |
+| `ChildOwner` | `lighting::refresh`: a child's record is not its own when it copies its root's | object, owner |
+| `RecordOwner` | `sections::prepare_model`: the record's `+4` after the copies | object, owner |
+| `History` | `sections::pick`: a third-person model in a view outside 0 to 3 | body |
+| `RenderRecordPointer`, `RenderRecordOwner`, `LightingRead` | `frame_models`: the render record's lighting pointer, its owner, `frame_scene::Lighting::read` | record, lighting, owner |
+| `FirstPersonOwner` | `viewmodels::extract`: a first-person record with no object owner | record |
+
+The sample's period is the frames a sample lasts by the object's projected size: 3, 6, 9, 15 or 45 frames above the thresholds at `0x0045e17c`, `0x0045e314`, `0x00445420`, `0x0045dc94` and `0x0045dc00`, else 60 (`0x0003e07c..0x0003e0c5`).
+
+##### The light sample pass
+
+Retail's setup `0x0003db00` refreshes a root's lighting record with `0x0003dfe0` at `0x0003db98`. The setup's build is staged and has no collision world, so one_frame runs that call first, per game view, between the visibility gather and `frame_models` (`one_frame::game::sample_lighting`, `native_scene_lists::sample_roots`).
+
+The pass takes each visible handle that is drawn (not suppressed, opacity above 0) and is a root lit by its own record (body `+7` bit 0 clear, `+0xd0` -1). It gets the record (`0x0003ddd0`) and runs `0x0003dfe0` on the runtime's guest, with the pixels the setup uses. The call's frame is `SAMPLE_FRAME_DEPTH` below the entry's ESP. The setup's root arm then takes a record the pass refreshed this frame as done. A root the pass stopped on is still `SampleDue`, with the pass's cause.
+
+A root whose saved palette the setup reuses this frame is not refreshed, as retail's setup does not call `0x0003db00` for it (`0x0004b7ae`): its record names the object, has a palette (`+0x4c`), its view's LOD byte (`+0xbc`) is set and its token (`+0x50`) is this frame's and view's (`palette_reused`). The pass records it as done.
+
+The pass ends as retail's setup does for each object it draws, with `0x0004bac2`: the record that names the object gets the frame as its last-used frame (`+0xc`, `stamp_used`). The staged setup's own writes are not kept, so the pass makes the stamp. The next frame's `0x0003dfe0` then finds the record used the frame before (`+0xc` at most 1 behind), and a lit record blends rather than copies.
+
+```text
++8 == frame ──────────────────────────────────────────────▶ done
+lit, sampled, body holds its sample (+0xc1 bit 0) ────────▶ done
+due (never, or older than the period) and moved ≥ √[0x45e178]
+    ─▶ +8 = frame; 0x000d1850 into +0x30; +2, +0x10 = centre
++2 clear ─────────────────────────────────────────────────▶ done
+lit, [0x467464] set, used last frame (+0xc) ─▶ blend +0x30 into +0x1c
+otherwise ─────────────────────────────────────────▶ copy +0x30 to +0x1c
+0x000d4080 builds +0x54 from +0x1c; +3 = 1
+```
+
+The blend's share is the root's speed, `(|v| - [0x4407b8]) · [0x45e4d8]`, capped at 1. A share at or below `[0x45dbd8]` still blends, by that share, when the object is of type 7 (`0x000badc0` mask `0x80`). The direction then turns towards the fresh one by at most `share · [0x45dc7c]` of the angle between them, and each colour channel moves by at most `share · [0x45dbbc]`.
+
+| Guest | Port (`engine::render::object_lighting`) | Does |
+|---|---|---|
+| `0x0003dfe0` | `refresh::refresh` | the pacing, the sample, the blend or copy, the light build |
+| `0x000d1850` | `engine::sim_lightmap::object::sample` | the centre sample into `+0x30` |
+| `0x000ba1d0`, `0x001d09d0` | `blend::velocity` | the root's rigid body velocity, else body `+0x88` |
+| `0x00024590`, `0x0003ea30` | `blend::length`, `blend::distance` | x87 lengths, left unrounded |
+| `0x000badc0` | `blend::typed_body` | the body when the object's type is in a mask |
+| `0x0003e5a0`, `0x00322bd8` | `blend::direction`, `acos` | the direction's turn about `a × b` and its length step |
+| `0x0003e4e0`, `0x00131bb0` | `blend::colour`, `blend::unpack` | a packed colour's step |
+| `0x000d4080` | `light::build` | the light `+0x54`: the light tag's entry for the owner's kind, else the default arm; clamped to 0..1 |
+| `0x000d37f0`, `0x00117c80`, `0x0013b390` | `light` (`Run::entry`, `Run::cone`), `function_eval::evaluate` | the tag entry, its cone and functions |
+| `0x00030bf0` | `blend::normalise`, `light` (`Run::normalise`) | a vector to unit length |
+
+Every operation runs instruction for instruction under the caller's MXCSR and x87 control word (`light_constants::Sse`, `X87`), `fsin`, `fcos` and `fpatan` included, so the record's bytes are retail's. The `fcos` and `fsin` in the light build's cone and axis turn are the x87's, and the cone tests take their expected cosine from it (`light/tests.rs` `x87_cos`), not Rust's `cos`. The tests are in `object_lighting/{blend,light,refresh}/tests.rs`.
 
 The setup is therefore not a cut (`render_bridge::cut::CUTS`), and the census row `object_setup` is partial (test `a_setup_the_build_refuses_runs_the_guest_body_and_is_not_dropped`).
 

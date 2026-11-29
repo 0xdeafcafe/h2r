@@ -7,7 +7,8 @@
 //!
 //! 1. [`mirror`]: every VM thread occupies the same slot with the same
 //!    salt, category, flags, script, wake and saved wake; every other slot
-//!    is free. Each record's current frame is its root (`+0x18`).
+//!    is free. Each record's current frame is its root (`+0x18`), except
+//!    a thread whose evaluator re-entered the VM (it still owns its frames).
 //! 2. [`provision`]: on the calling thread's record, the root frame's
 //!    destination is its own first local, and one call frame above it holds
 //!    the call node, the evaluated arguments and an argument cursor at the
@@ -81,8 +82,11 @@ pub fn adopt_deletions(m: &dyn GuestMemory, vm: &mut Vm<'_>) -> Result<(), MemFa
     Ok(())
 }
 
-/// Make the guest pool a mirror of `vm`'s threads.
+/// Make the guest pool a mirror of `vm`'s threads. The record of a thread
+/// whose guest evaluator is still running under a re-entrant VM entry
+/// ([`Vm::calls_in_flight`]) keeps its frames.
 pub fn mirror(m: &mut dyn GuestMemory, vm: &Vm<'_>) -> Result<(), MemFault> {
+    let busy: Vec<u16> = vm.calls_in_flight().collect();
     let pool = DatumArray::at(m.u32(THREADS)?);
     let count = pool.header_field(m, layout::MAXIMUM_COUNT)?;
     for slot in 0..count {
@@ -101,6 +105,11 @@ pub fn mirror(m: &mut dyn GuestMemory, vm: &Vm<'_>) -> Result<(), MemFault> {
         m.set_u16(r + SCRIPT, t.script().unwrap_or(u16::MAX))?;
         m.set_u32(r + WAKE, t.wake() as u32)?;
         m.set_u32(r + SAVED_WAKE, t.saved_wake() as u32)?;
+        // A call whose evaluator re-entered the VM keeps its frames: the
+        // evaluator's 0x00209ae0 pops through them when it returns.
+        if busy.contains(&(slot as u16)) {
+            continue;
+        }
         m.set_u32(r + FRAME, r + ROOT)?;
         m.set_u32(r + ROOT + PARENT, 0)?;
     }

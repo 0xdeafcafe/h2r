@@ -3,7 +3,6 @@
 //! Producers may skip emission after a complete native reservation. The UI
 //! walk keeps the game's order, state setup and layout callbacks.
 
-mod backdrop;
 pub mod definitions;
 pub mod fade;
 pub mod hud_inputs;
@@ -88,7 +87,7 @@ fn vertices(mem: &dyn GuestMemory, frame: u32, colour: u32) -> Option<HudVertice
 /// `0x004b5130`). So no quad continues into it. This site is the running
 /// frame's only way into `0x0001bbf0` (its other caller, the gels'
 /// `0x00016610`, sits under the cut object shadows `0x000335e0`), and the
-/// guest's own draw after it (`HUD_QUAD_READY`) never runs.
+/// guest's own draw after it never runs.
 fn setup_quad(mem: &mut dyn GuestMemory, frame: u32, colour: u32) {
     // A menu shader bitmap's quad (type 9) is predicted as a HUD one is.
     let Some(at) = hud_overlay::tag_quad(mem, frame).or_else(|| hud_overlay::menu_shader_quad(mem, frame)) else {
@@ -153,10 +152,6 @@ pub trait Host: Send + Sync {
         false
     }
 
-    fn fade_fan(&self, _mem: &mut dyn GuestMemory, _vertices: &[[(u8, [f32; 4]); 1]; 4]) -> bool {
-        false
-    }
-
     fn loading_bitmap_fan(&self, _mem: &mut dyn GuestMemory, _vertices: &[[(u8, [f32; 4]); 2]; 4]) -> bool {
         false
     }
@@ -167,22 +162,10 @@ pub trait Host: Send + Sync {
         self.draw_quad(mem, vertices)
     }
 
-    fn backdrop_wash(&self, _mem: &mut dyn GuestMemory, _vertices: &HudVertices) -> bool {
-        false
-    }
-
     /// The motion sensor's call of `HUD_SENSOR_DRAW` worked out in Rust
     /// ([`sensor`]): true when the host drew its target, blips and
     /// composite, so the guest's draw is left out.
     fn motion_sensor(&self, _mem: &mut dyn GuestMemory, _draw: &sensor::Draw) -> bool {
-        false
-    }
-
-    fn backdrop_composite(
-        &self,
-        _mem: &mut dyn GuestMemory,
-        _vertices: &engine::ui_backdrop::Fan<2>,
-    ) -> bool {
         false
     }
 
@@ -503,8 +486,7 @@ pub(crate) fn walk_definitions(mem: &mut dyn GuestMemory, record: u32, user: u32
 /// backdrop fans `0x001a2823` > `0x002548f0` > `0x00254b95` and
 /// `0x001a2197` > `0x00254490` (push-buffer reservations with the push size
 /// `[0x00408648]`, and the pixel-shader prologue `0x00015180` and state list
-/// `0x000222d0` under them). The backdrop hooks inside those fans
-/// (`backdrop.rs`) are reached only through this body.
+/// `0x000222d0` under them).
 fn place_sensor(b: &mut Builder) {
     b.raw().before(&points::HUD_SENSOR_DRAW, "native_hud_sensor", |c| {
         let rt = Arc::clone(c.ctx.runtime());

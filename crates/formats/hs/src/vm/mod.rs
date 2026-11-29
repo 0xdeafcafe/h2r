@@ -188,6 +188,9 @@ pub struct Vm<'a> {
     resume_at: Option<suspend::Resume>,
     /// The answer [`Vm::resume`] hands the parked dispatch.
     answer: Option<(u16, Answer)>,
+    /// Parked passes whose guest evaluator re-entered the VM
+    /// ([`Vm::set_aside`]), innermost last.
+    aside: Vec<suspend::Aside>,
 }
 
 impl<'a> Vm<'a> {
@@ -211,6 +214,7 @@ impl<'a> Vm<'a> {
             pending: None,
             resume_at: None,
             answer: None,
+            aside: Vec::new(),
         }
     }
 
@@ -357,6 +361,7 @@ impl<'a> Vm<'a> {
         self.current = None;
         self.pending = None;
         self.resume_at = None;
+        self.aside.clear();
         let t = self
             .pool
             .allocate(Category::GlobalInit, None, false)

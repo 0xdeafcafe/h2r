@@ -568,6 +568,10 @@ pub fn compile_screen(look: &ScreenLook, microcode: &[u8]) -> Result<ScreenProgr
         input_fetch: [shaders::vsh::InputFetch::Float; 16],
         w_buffer: false,
         shadow: [None; 4],
+        view: crate::program::ViewGiven {
+            stage: "screen passes",
+            mask: crate::program::SCREEN_GIVEN,
+        },
     })?;
     Ok(ScreenProgram {
         wgsl: t.wgsl,
@@ -1002,22 +1006,19 @@ mod tests {
         );
     }
 
-    /// `dp4 oPos, v0, c[0..3]; mov oT0, v1; mov oT1, v<texcoord>`.
+    /// `mov oPos, v0; mov oT0, v1; mov oT1, v<texcoord>`: the strips'
+    /// positions are window coordinates, and a screen pass is given no
+    /// view constant (`program::SCREEN_GIVEN`).
     fn strip_program(texcoord: u8) -> Vec<u8> {
+        strip_program_from(shaders::vsh::encode::Operand::v(0), texcoord)
+    }
+
+    /// [`strip_program`] with `oPos` moved from `position`.
+    fn strip_program_from(position: shaders::vsh::encode::Operand, texcoord: u8) -> Vec<u8> {
         use shaders::vsh::encode::{Inst, Operand as O, program};
         use shaders::vsh::{MacOp, OutReg};
-        let row = |c, mask| {
-            Inst::mac(MacOp::Dp4, Some(O::v(0)), Some(O::c(c)), None).to_out(
-                false,
-                OutReg::Pos,
-                mask,
-            )
-        };
         program(&[
-            row(0, 8),
-            row(1, 4),
-            row(2, 2),
-            row(3, 1),
+            Inst::mac(MacOp::Mov, Some(position), None, None).to_out(false, OutReg::Pos, 0xf),
             Inst::mac(MacOp::Mov, Some(O::v(1)), None, None).to_out(false, OutReg::T(0), 0xf),
             Inst::mac(MacOp::Mov, Some(O::v(texcoord)), None, None).to_out(
                 false,
@@ -1064,6 +1065,17 @@ mod tests {
             [0.5, 0.5, 0.0, 0.0],
             "instance constants"
         );
+    }
+
+    /// A screen pass is given no view constant: a program reading one
+    /// panics at load with the stage and the register named.
+    #[test]
+    #[should_panic(
+        expected = "screen passes: vertex program reads c[0].x, which the view does not give"
+    )]
+    fn a_screen_program_reading_a_view_constant_panics_named() {
+        let code = strip_program_from(shaders::vsh::encode::Operand::c(0), 2);
+        let _ = compile_screen(&look(false), &code);
     }
 
     #[test]
