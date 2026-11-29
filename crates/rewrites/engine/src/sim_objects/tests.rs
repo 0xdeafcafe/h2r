@@ -95,7 +95,6 @@ fn slice_one_bodies_form_a_table_that_owns_their_entries_and_sites() {
         &guest_layout::points::OBJECT_WAKE_FOR_POST,
         &guest_layout::points::OBJECT_WAKE_CHILDREN,
         &guest_layout::points::OBJECT_EARLY_MOVER_WAKE,
-        &guest_layout::points::OBJECT_DAMAGE_UPDATE,
     ] {
         assert!(TABLE.owns(point.base), "{}", point.name);
     }

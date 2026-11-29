@@ -1,0 +1,346 @@
+//! The typed damage update against the lifted `d5de0` on one memory and one
+//! set of stub callees (`crate::lifted_diff`).
+//!
+//! The stubs answer `eax` and write one word; they leave the XMM registers
+//! as they were, so a scene that makes a callee's `xmm0` matter (a unit's
+//! team rate) is the kernel's test, not this one's: the typed side reads
+//! zero where the lifted body reads what it loaded before the call.
+
+use super::*;
+use crate::lifted_diff::{Case, STACK, Stub, check};
+use guest_layout::entry::Regs;
+
+const ARRAY: u32 = 0x0060_0000;
+const DATA_PTR: u32 = 0x0060_0100;
+const BODY_AT: u32 = 0x0060_1000;
+const SECTIONS_OFFSET: u32 = 0x200;
+const SECTIONS_AT: u32 = BODY_AT + SECTIONS_OFFSET;
+const INFO_AT: u32 = 0x0060_2000;
+const DEFINITIONS: u32 = 0x0060_2200;
+const GLOBALS: u32 = 0x0060_3000;
+const TIME: u32 = 0x0060_3100;
+const ACTORS: u32 = 0x0060_3200;
+const ACTOR_DATA: u32 = 0x0060_4000;
+const ACTOR_REC: u32 = 0x0060_6000;
+const OBJECT: u32 = 0xe200_0001;
+const PLAYER: u32 = 0xe100_0000;
+/// The actor datum the body names: slot 3.
+const ACTOR_DATUM: u32 = 0xa000_0003;
+/// Retail's frame: where the callees' result words lie.
+const FRAME_AT: u32 = STACK - FRAME;
+
+fn le(v: u32) -> Vec<u8> {
+    v.to_le_bytes().to_vec()
+}
+
+fn f(v: f32) -> Vec<u8> {
+    le(v.to_bits())
+}
+
+/// What a case varies.
+#[derive(Clone)]
+struct Scene {
+    kind: u8,
+    flags: u16,
+    shield_max: f32,
+    shield: f32,
+    body_max: f32,
+    body: f32,
+    shield_stun: u16,
+    body_stun: u16,
+    ticks_first: u8,
+    step_first: f32,
+    recent_first: f32,
+    count_word: i16,
+    actor: u32,
+    team: u16,
+    player: u32,
+    mode: u32,
+    network: u8,
+    black_eye: u8,
+    info_at: u32,
+    info_count: i32,
+    shield_rate: f32,
+    body_rate: f32,
+    regen_ceiling: f32,
+    recharge_effect: u32,
+    /// Each section's level, hold and timer.
+    sections: Vec<(u8, u16, u16)>,
+    rate: f32,
+    ticks: i16,
+    dt: f32,
+    /// The frame word the entry finds at `S+24`.
+    slot: u32,
+    check: u32,
+    /// What `da110` leaves in its block: the word at `+2c` or at `+30`.
+    damage: Option<(u32, u32)>,
+    overshield_player: u32,
+    stun_hold: u32,
+    recent: u32,
+}
+
+impl Scene {
+    fn new() -> Self {
+        Scene {
+            kind: 2,
+            flags: 0,
+            shield_max: 0.0,
+            shield: 0.0,
+            body_max: 0.0,
+            body: 0.0,
+            shield_stun: 0,
+            body_stun: 0,
+            ticks_first: 0,
+            step_first: 0.0,
+            recent_first: 0.0,
+            count_word: 0,
+            actor: NONE,
+            team: 0,
+            player: NONE,
+            mode: 0,
+            network: 0,
+            black_eye: 0,
+            info_at: INFO_AT,
+            info_count: 0,
+            shield_rate: 0.5,
+            body_rate: 0.5,
+            regen_ceiling: 1.0,
+            recharge_effect: 0x55,
+            sections: vec![(0, 0, 0); 4],
+            rate: 0.0,
+            ticks: 2,
+            dt: 0.5,
+            slot: 0xaabb_cc00,
+            check: 0,
+            damage: None,
+            overshield_player: NONE,
+            stun_hold: 0,
+            recent: 0,
+        }
+    }
+}
+
+fn body(s: &Scene) -> Vec<u8> {
+    let mut b = DamageBody::default();
+    b.set_kind(s.kind);
+    b.set_origin_word(0x1234);
+    b.set_origin_a(0x1111_2222);
+    b.set_origin_b(0x3333_4444);
+    b.set_body_max(s.body_max);
+    b.set_shield_max(s.shield_max);
+    b.set_body(s.body);
+    b.set_shield(s.shield);
+    b.set_recent_first(s.recent_first);
+    b.set_recent_second(0.125);
+    b.set_step_first(s.step_first);
+    b.set_step_second(0.25);
+    b.set_shield_stun(s.shield_stun);
+    b.set_body_stun(s.body_stun);
+    b.set_ticks_first(s.ticks_first);
+    b.set_ticks_second(3);
+    b.set_flags(s.flags);
+    b.set_count_word(s.count_word);
+    b.set_section_offset(SECTIONS_OFFSET as i16);
+    b.set_actor(s.actor);
+    b.set_team(s.team);
+    b.set_player(s.player);
+    b.to_retail()
+}
+
+fn writes(s: &Scene) -> Vec<(u32, Vec<u8>)> {
+    let mut info = DamageInfo::default();
+    info.set_regen_ceiling(s.regen_ceiling);
+    info.set_recharge_effect(s.recharge_effect);
+    info.set_count(s.info_count);
+    info.set_sections(DEFINITIONS);
+    info.set_shield_rate(s.shield_rate);
+    info.set_body_rate(s.body_rate);
+    let mut actor = DamageActor::default();
+    actor.set_regen_ceiling(0.5);
+    actor.set_body_rate(0.25);
+    actor.set_shield_rate(0.375);
+    let mut w = vec![
+        (points::OBJECTS.base, le(ARRAY)),
+        (ARRAY + DATA, le(DATA_PTR)),
+        (DATA_PTR + 12 + 8, le(BODY_AT)),
+        (BODY_AT + BASE, body(s)),
+        (points::GAME_GLOBALS.base, le(GLOBALS)),
+        (GLOBALS + 8, le(s.mode)),
+        (GLOBALS + 0xc, vec![s.network]),
+        (points::GAME_TIME.base, le(TIME)),
+        (TIME + 2, s.ticks.to_le_bytes().to_vec()),
+        (TIME + 4, f(s.dt)),
+        (BLACK_EYE, vec![s.black_eye]),
+        (ONE, f(1.0)),
+        (THRESHOLD, f(0.0)),
+        (RATE_SCALE, f(2.0)),
+        (MAX_OVERSHIELD, f(3.0)),
+        (DRAIN_SCALE, f(1.0)),
+        (BYTE_SCALE, f(100.0)),
+        (INFO_AT, info.to_retail()),
+        (points::ACTORS.base, le(ACTORS)),
+        (ACTORS + DATA, le(ACTOR_DATA)),
+        (ACTOR_DATA + 3 * 0x888 + 0x54, le(ACTOR_REC)),
+        (ACTOR_REC, actor.to_retail()),
+        // What the entry finds in its frame.
+        (FRAME_AT + 0x24, le(s.slot)),
+    ];
+    for (i, &(level, hold, timer)) in s.sections.iter().enumerate() {
+        let mut section = DamageSection::default();
+        section.set_level(level);
+        section.set_hold(hold);
+        section.set_timer(timer);
+        w.push((SECTIONS_AT + 8 * i as u32, section.to_retail()));
+        w.push((DEFINITIONS + 0x38 * i as u32 + 0x2c, f(s.rate)));
+    }
+    w
+}
+
+fn stubs(s: &Scene) -> Vec<Stub> {
+    vec![
+        Stub::new(INFO, 0, 0, s.info_at),
+        Stub::new(SECTION_CHECK, 1, 4, s.check),
+        Stub { effect: s.damage, ..Stub::new(SECTION_DAMAGE, 5, 0x14, 0x1111) },
+        Stub::new(SECTION_EFFECTS, 3, 12, 0x2222),
+        Stub::new(SECTION_DESTROYED, 1, 4, 0x3333),
+        Stub::new(ACTOR, 0, 0, ACTOR_REC),
+        Stub::new(OWNER, 2, 8, 0x4444),
+        Stub::new(DEPLETE, 4, 16, 1),
+        Stub::new(PENDING, 3, 12, 0x5555),
+        Stub::new(PLAYER_RATE, 1, 4, 0x6666),
+        Stub::new(OVERSHIELD_OWNER, 0, 0, s.overshield_player),
+        Stub::new(OVERSHIELD_DRAIN, 1, 4, 0x7777),
+        Stub::new(REPLICATE, 1, 4, 0x8888),
+        Stub::new(TEAM_RATE, 0, 0, 0x9999),
+        Stub::new(SHIELD_EFFECT, 4, 16, 0xaaaa),
+        Stub::new(RECHARGE_EFFECT, 4, 16, 0xbbbb),
+        Stub::new(STUN_HOLD, 0, 0, s.stun_hold),
+        Stub::new(RECENT_DAMAGE, 1, 4, s.recent),
+    ]
+}
+
+fn entry(cx: Cx) -> EntryFuture {
+    Box::pin(update_entry(cx))
+}
+
+/// The section's hold word: the held count over the sub-index.
+fn hold(held: u16, sub: u16) -> u16 {
+    held << 3 | sub
+}
+
+fn scenes() -> Vec<(&'static str, Scene)> {
+    let base = Scene::new;
+    // The result word `da110` leaves at `+2c` (an effect) and at `+30`
+    // (a destroyed section).
+    let effect = Some((FRAME_AT + RESULT + 0x2c, 0x0000_0100));
+    let destroyed = Some((FRAME_AT + RESULT + 0x30, 0x0000_0004));
+    let shielded = || Scene { shield_max: 1.0, shield: 0.25, ..base() };
+    let regenerating = || Scene { body_max: 1.0, body: 0.5, ..base() };
+    let sectioned = || Scene {
+        info_count: 2,
+        count_word: 2 << 3,
+        sections: vec![(0, hold(2, 5), 0), (0, hold(1, 3), 0), (0, 0, 0), (0, 0, 0)],
+        check: 1,
+        ..base()
+    };
+    let decaying = |level: u8, timer: u16| Scene {
+        info_count: 1,
+        count_word: 1 << 3,
+        sections: vec![(level, 0, timer), (0, 0, 0), (0, 0, 0), (0, 0, 0)],
+        rate: 1.0,
+        body_max: 1.0,
+        body: 1.0,
+        ..base()
+    };
+    vec![
+        ("no damage information", Scene { info_at: 0, flags: 0x20, ..base() }),
+        ("no information, the black eye", Scene { info_at: 0, kind: 0, mode: 1, black_eye: 1, player: PLAYER, ..base() }),
+        ("the black eye with a player", Scene { kind: 0, mode: 1, black_eye: 1, player: PLAYER, ..base() }),
+        ("the black eye, not the campaign", Scene { kind: 0, mode: 3, black_eye: 1, player: PLAYER, ..base() }),
+        ("an idle object", base()),
+        ("an idle object, the frame word", Scene { slot: 0x1234_5678, flags: 0x4, ..base() }),
+        ("a shield recharges", Scene { flags: 0x200, ..shielded() }),
+        ("a shield recharges, the effect and owner", shielded()),
+        ("a shield recharges with the effect owed", Scene { flags: 0x8, ..shielded() }),
+        ("a shield fills", Scene { shield: 0.9, flags: 0x8, ..shielded() }),
+        ("a shield, a stun", Scene { shield_stun: 5, flags: 0x200, ..shielded() }),
+        ("a shield, a held stun", Scene { shield_stun: 5, stun_hold: 1, flags: 0x200, ..shielded() }),
+        ("a shield, a stun at the cap", Scene { shield_stun: 0x7fff, ..shielded() }),
+        ("a full shield", Scene { shield: 1.0, flags: 0x200, ..shielded() }),
+        ("a shield with no maximum", Scene { shield_max: 0.0, shield: 0.25, ..base() }),
+        ("a depleted body's shield", Scene { flags: 0x4, ..shielded() }),
+        ("a not-a-number shield maximum", Scene { shield_max: f32::NAN, ..shielded() }),
+        ("an overshield charges", Scene { shield_max: 3.0, shield: 0.5, flags: 0x10, ticks: 4, ..base() }),
+        ("an overshield caps", Scene { shield_max: 3.0, shield: 2.9, flags: 0x10 | 0x200, ticks: 4, ..base() }),
+        ("a shield drains, a player", Scene {
+            mode: 2,
+            ticks: 4,
+            shield_max: 3.0,
+            shield: 1.5,
+            overshield_player: PLAYER,
+            ..base()
+        }),
+        ("a shield drains to the ceiling", Scene { mode: 2, ticks: 4, shield_max: 3.0, shield: 1.25, ..base() }),
+        ("a shield above one outside mode two", Scene { mode: 1, shield_max: 3.0, shield: 1.5, flags: 0x200, ..base() }),
+        ("a player's ceiling", Scene { mode: 2, kind: 1, player: PLAYER, ..shielded() }),
+        ("a body regenerates", Scene { body_rate: 0.5, ..regenerating() }),
+        ("a body regenerates to its ceiling", Scene { body: 0.9, ..regenerating() }),
+        ("a body with no rate", Scene { body_rate: 0.0, ..regenerating() }),
+        ("a full body", Scene { body: 1.0, ..regenerating() }),
+        ("a depleted body", Scene { flags: 0x4, ..regenerating() }),
+        ("a body, a stun", Scene { body_stun: 3, ..regenerating() }),
+        ("a body, a held stun", Scene { body_stun: 3, stun_hold: 1, ..regenerating() }),
+        ("an actor's body, a stun", Scene { kind: 0, actor: ACTOR_DATUM, body_stun: 2, body: 0.25, ..regenerating() }),
+        ("a pending kill", Scene { flags: 0x2000 | 0x10, ..base() }),
+        ("a pending kill and damage", Scene { flags: 0x2000 | 0x40 | 0x400 | 0x100, ..base() }),
+        ("pending damage", Scene { flags: 0x20 | 0x100, ..base() }),
+        ("pending damage, bit six", Scene { flags: 0x40, ..base() }),
+        ("pending damage, bit ten", Scene { flags: 0x400 | 0x8000, ..base() }),
+        ("pending damage, network four", Scene { flags: 0x40 | 0x400, network: 4, ..base() }),
+        ("sections held", Scene { check: 0, ..sectioned() }),
+        ("sections checked, no effect", sectioned()),
+        ("a section damaged, an effect", Scene { damage: effect, ..sectioned() }),
+        ("a section damaged, destroyed", Scene { damage: destroyed, ..sectioned() }),
+        ("a section with no definition", Scene { info_count: 0, ..sectioned() }),
+        ("a section decays", decaying(80, 0)),
+        ("a section empties", decaying(30, 0)),
+        ("a section's timer", decaying(80, 3)),
+        ("a section's timer wraps", Scene { info_count: 0, ..decaying(80, 0) }),
+        ("a section with no rate", Scene { rate: 0.0, ..decaying(80, 0) }),
+        ("a section with a not-a-number rate", Scene { rate: f32::NAN, ..decaying(80, 0) }),
+        ("a section decays hard", Scene { rate: 1.0e9, ..decaying(80, 0) }),
+        ("a depleted body's sections", Scene { flags: 0x4, ..decaying(80, 0) }),
+        ("the first pair counts down", Scene { flags: 0x800, ticks_first: 2, step_first: 1.5, recent_first: 0.5, ..base() }),
+        ("the first pair is out", Scene { flags: 0x800 | 0x200, ticks_first: 0, recent_first: 0.5, ..base() }),
+        ("the first pair, a negative counter", Scene { flags: 0x800, ticks_first: 0x90, ..base() }),
+        ("the accumulators, flags two and three", Scene { flags: 0x4 | 0x8, ..base() }),
+        ("the accumulators answer", Scene { recent: 0x0001_0207, ..base() }),
+        ("the accumulators, an actor", Scene { kind: 0, actor: ACTOR_DATUM, recent: 1, ..base() }),
+    ]
+}
+
+#[test]
+fn the_typed_update_matches_the_lifted_one() {
+    for (name, s) in scenes() {
+        let w = writes(&s);
+        let st = stubs(&s);
+        let case = Case {
+            point: points::OBJECT_DAMAGE_UPDATE.base,
+            writes: &w,
+            regs: Regs { ecx: 0x1111, edx: 0x2222, ebx: 0x3333, ebp: 0x4444, esi: 0x5555, edi: 0x6666, ..Default::default() },
+            stack: &[OBJECT],
+            stubs: &st,
+            watch: &[(BODY_AT + BASE, DamageBody::SIZE as u32), (SECTIONS_AT, 0x20)],
+        };
+        if !check(name, &case, &entry) {
+            return;
+        }
+    }
+}
+
+#[test]
+fn the_frame_is_retails_under_the_entry() {
+    // `sub esp, 70` and four pushes; the object argument is above it.
+    assert_eq!(FRAME, 0x70 + 4 * 4);
+    assert_eq!(FRAME_AT + FRAME + 4, STACK + 4);
+}

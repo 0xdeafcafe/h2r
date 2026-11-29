@@ -6,31 +6,30 @@ Contract page for phase 3 of the [simulation rewrite](sim-rewrite-objects.md); e
 ## Slice 8 body
 
 **C**: read at `d5de0` with `h2 disasm`, and compared with the lifted
-original by `tests/sim_objects_differential.rs` (root
-`OBJECT_DAMAGE_UPDATE`, and inside `bc470`'s tree).
+original by `sim-bridge/src/sim_damage_update/tests.rs` (`lifted_diff`: the
+callout log, `eax` and the bytes popped, the body and the sections).
 
-**Frame** (`engine::sim_objects::damage`). `sub esp, 70`, then `ebx`,
-`ebp`, `esi`; `edi` is pushed only once the damage information `d5b60`
-returns is non-zero, so the early exit (`d664f`) pops three and returns
-`al` = `dl` (0). With `S` the `esp` after the four pushes: `S+13` the
-changed byte (the result), `S+14` the actor's record or 0, `S+18` the
-damage information, `S+1c` the section cursor and then the shield
-ceiling, `S+20` the header offset and then float temporaries, `S+24`
-the section count and temporaries, `S+4c` a 13-dword record zeroed with
-`rep stosd` for `da110`, `S+84` the object. `ebp` holds the body from
-the entry to the return and `edi` the object from `d5fe9`. The body is
-the retail code block by block, keyed by retail address, so the lifted
-original can take over at any of its 26 return sites and the reverse.
+**Typed entry** (`sim_objects::damage_update::update`, the live host
+`sim_bridge::sim_damage_update_update::DamageCalls`; object-update.md, "Typed guest
+callouts"). The kernel keeps the body (`DamageBody`, `+aa` to `+140`) in
+Rust, stores it before each callout and reloads it after; the sections are
+`DamageSection` records read and written where retail does. The frame is
+retail's `sub esp, 70` and four pushes, `0x80` bytes under the entry's
+`ESP` (`S`): the damage owner block at `S+34` (a pending kill) and `S+40`
+(the recharge effect), the origin block `da110` reads at `S+28` and its
+13-word result block at `S+4c`; the callees' frames lie beneath it. The
+dword `d8b50` takes is its flag byte over the three bytes retail's slot
+`S+24` held (`DamageHost::frame_word`), and the words `dbfb0` takes carry
+the flag word's high byte over a register's stale bits (zero here).
 
-**Floating point.** `xmm3` holds the image's 1.0 from `d6095` across the
-calls to `14de90`, `13a6e8` and `a7a30`, and `xmm1` holds 0 from `d6159`
-into the regeneration and decay blocks; the body keeps every XMM
-register as retail leaves it at each call. The section decay rounds
-with `fld` / `fistp` (`d6551`, `d6555`) under the guest's x87 control
-word, and leaves the x87 state as `fistp` does (FIP `d6555`, its FOP
-and data pointer).
+**Floating point.** `f32` in retail's operation order; a compare that
+retail's `jbe` or `jb` takes on an unordered result takes it too. The
+section decay's `fld` / `fistp` is round to nearest even under the default
+control word (`damage_update::fistp`); the x87 state it leaves (FIP, FOP,
+data pointer) is not modelled. The XMM registers a callee returns are read
+only where retail uses them (`xmm0` of `1588b0` and `1e9720`).
 
-**Callees**, every one a callout, with the bytes `ret` pops: `d5b60`
+**Callees**, every one a typed callout, with the bytes `ret` pops: `d5b60`
 the damage information (`ecx` the object; 0), `d9f70` (4), `da110`
 (`14`), `dbc80` (`c`) and `d6bc0` (4) per section, `1e4a10` the actor
 (0), `d66d0` the damage owner (8) and `d6800` the depletion (`10`) for a
@@ -39,7 +38,7 @@ player's recharge rate (4), `14de90` (0) and `13a6e8` (4) the
 overshield's drain, `a7a30` replication (4), `1e9720` a team's rate
 (0), `ba7f0` (`10`) and `176780` (`10`) the shield effects, `138880`
 whether stun timers hold (0), and `d8b50` the recent-damage accumulators
-(4).
+(4). The registers each takes are in `sim_damage_update.rs`'s table.
 
 **Events.** The function applies no damage itself: damage reaches an
 object through the damage report `d9640` and a kill is credited at
@@ -64,10 +63,9 @@ at `GAME_TICK`'s entry, so at a tick boundary it holds the tick that
 just ran. Events are always recorded.
 
 **The Halo 1 health model** ([health.md](../halo1/health.md)) hooks
-this point with a `before` and an `after`. With both on, the installer
-guards the body (see "Code paths"): `bc470` reaches it through the
-runtime, the chain runs the `before`, the body through its shadow, then
-the `after`, as it does around the original.
+this point with a `before` and an `after`. `bc470` reaches the entry
+through the runtime, and the chain runs the `before`, the typed entry,
+then the `after`.
 
 ## Slice 11 bodies
 
