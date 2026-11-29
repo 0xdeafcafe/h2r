@@ -105,7 +105,9 @@ body's origin and velocity, it adds gravity and the held air stick each
 tick, then classifies the deciding contact as `bounce`, `bounce_fast`,
 `caught`, `stopped`, `pop`, `level_pinch`, `landing` or `no_floor`. Its
 `Verdict` carries the tick, row, speed and, for a crossing, the polygon,
-edge distance, depth and speed across the edge. `rule::edge_under` finds
+edge distance, depth and speed across the edge.
+
+`rule::edge_under` finds
 the nearest edge of the floor under a point. A drift of 0.15 units/s is
 the full-launch minimum (`DRIFT_FULL`), and `DROP_MIN`, `DROP_BEST` and
 `DROP_MAX` are 3.35, 3.45 and 3.60. The HUD, the bots' takeoff gate and
@@ -174,35 +176,50 @@ update (`0x000e24f0`) maintains it at `0x000e28f4`:
   physics output says the standing capsule fits;
 - otherwise it stays set with the button up: forced crouch.
 
-The "standing capsule fits" bit is output flags bit 1 of the character
-physics update (`0x001e55d0`). After the mode handler runs it builds a
-standing-height capsule at the biped (`0x002de0a0`) and tests it against
-the world (`0x001c5210`, `0x001e59cd`); no hit sets the bit. This runs
-every tick, airborne or not.
+On release with bit 23 set, `0x000dc817..0x000dc852` supplies the standing
+tag shape to character physics (input `+0x14c`). The fit check uses the
+same path in the air. If the body already has that shape, directly or in
+its type-`0x17` wrapper, `0x001e575d` sets output flag bit 1.
 
-The crouch amount (`unit+0x2c4`) moves toward the request at the unit
-definition's rate (`+0x250`, 5/s for `masterchief_mp`) in
-`0x000dd7d0`, and is stored after physics in `0x000dd990`.
+For a different capsule, `0x001e598a` builds a probe with the standing pill's
+endpoints. With `margin = [0x0047f05c] + 0.001`, its radius is
+`max([0x0047f05c], standing_radius − margin)`. It sits at rigid body 0's
+transform (`0x001d08e0`) plus half the margin in world Z. The overlap
+query at `0x001e59cd` sets bit 1 on a miss and clears it on a hit.
+
+For the standard 0.175-radius pill and retail margin 0.0338, the probe's
+top is 0.0169 units below the full standing top. A flat ceiling inside
+that tolerance can admit a stand. The same margin applies on the ground
+and in the air.
+
+A change to bit 23 rebuilds the Havok body at `0x000e293c`. For a
+ground-mode biped with pill shapes, the rebuild chooses pill 1 when
+crouched and pill 0 when standing (`0x001d6bc6`, `0x001d6dd6`).
+That pill supplies the head contact on a rising jump. The fit probe
+only decides whether the body can grow.
+[Havok shapes](../engine/havok-runtime.md#a-bipeds-shape)
 
 ## The crouch height term (Code)
 
-The capsule's bottom stays at the biped's origin. Crouching shortens it
-from the top (`0x000df66e`: height = standing + (crouching − standing) ×
-crouch − 2 × radius). A crouch change in the air would therefore move the
-head, not the feet. To keep the head still, two places apply the height
-change as a vertical speed, `(standing − crouching) × ticks per second ×
-crouch change` (`0x000dd8e0`):
+The crouch fraction (`unit+0x2c4`) moves toward the request at the tag's
+rate (`+0x250`, 5/s for `masterchief_mp`). `0x000dd7d0` limits each
+step to the remaining fraction, and `0x000ddb4b` stores the result.
+The biped height calculation at `0x000df66e` blends the standing and
+crouching heights by this fraction.
 
-- before physics, `0x000e2a06` adds it to this tick's vertical movement
-  (crouching in the air lifts the feet; this is the crouch-jump);
-- after physics, `0x000ddaa3` subtracts it from the velocity read back
-  from Havok.
+In the air the feet rise by the height lost to crouching. At
+`0x000e2a06`, movement adds
+`(standing_height − crouching_height) × tick_rate × fraction_step`
+to vertical speed before the physics step. The post-physics update
+reads the resulting velocity and subtracts the height term at
+`0x000ddaae`. A blocked jump therefore takes its vertical speed from
+the collision response before this subtraction.
 
-Both apply only to a biped airborne for a few ticks (`0x000e4050`: biped
-flags `+0x348` bit 0, `+0x399` airborne ticks over a threshold, ground
-mode) or in a melee lunge (`0x000e0dc0`). For `masterchief_mp` (standing
-0.725, crouching 0.5) it is about 1.1 units/s per tick of change and 6.75
-over a full stand-up. In the traces it was zero on every bounce tick.
+This adjustment requires the airborne test (`0x000e4050`) or a
+melee lunge (`0x000e0dc0`) and a clear bit 1 at definition `+0x264`.
+For `masterchief_mp` (standing 0.725, crouching 0.5), a full-rate
+crouch step adds 1.125 units/s for that tick and raises the feet by
+0.0375 units at 30 Hz. In the bounce traces the term was zero.
 
 ## The melee-lunge hitbox offset (Code)
 
