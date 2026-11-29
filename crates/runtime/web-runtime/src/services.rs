@@ -430,16 +430,18 @@ mod enabled {
         let leaves = hooks::leaves::EngineLeaves;
         let rasterizer = render_bridge::rasterizer::Rasterizer;
         let decal_pool = render_bridge::decal_pool::DecalPool;
+        let cache_flush = render_bridge::cache_flush::CacheFlush;
         let timing = render_bridge::render_timing::RenderTiming::new();
         let display = render_bridge::display::Display;
         let loading = render_bridge::native_hud::CampaignLoading;
         let map_work = render_bridge::native_map_work::NativeMapWork;
         let scene = render_bridge::scene_step::FrameSceneStep::default();
         let frame = render_bridge::render_frame::RenderFrame::default();
-        let rows: [&dyn hooks::Feature; 9] = [
+        let rows: [&dyn hooks::Feature; 10] = [
             &leaves,
             &rasterizer,
             &decal_pool,
+            &cache_flush,
             &timing,
             &display,
             &loading,

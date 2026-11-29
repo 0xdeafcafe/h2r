@@ -89,6 +89,7 @@ pub mod native_world_layers;
 pub mod open_shader;
 pub mod cut;
 pub mod decal_pool;
+pub mod cache_flush;
 pub mod front_end;
 pub mod render_unreached;
 pub mod frame_step;

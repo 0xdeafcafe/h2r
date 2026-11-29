@@ -878,6 +878,11 @@ pub(crate) fn register_late_for_profile(
     features
         .add(&render_bridge::decal_pool::DecalPool)
         .map_err(|e| anyhow::anyhow!("decal pool: {e}"))?;
+    // The resource caches' flushes and waits with no device
+    // (render_bridge::cache_flush): every run.
+    features
+        .add(&render_bridge::cache_flush::CacheFlush)
+        .map_err(|e| anyhow::anyhow!("cache flush: {e}"))?;
     // The sound table (docs/engine/sound-instances.md): its bodies answer
     // every sound entry and the tick driver runs its phase. Every run.
     features.add(&sim_bridge::sim_sound::entries::SoundTable::process())
