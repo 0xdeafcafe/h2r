@@ -48,6 +48,7 @@ fn render_counters(summary: &timeline::phase::Summary) -> Value {
         let mean = summary.count_mean[index];
         if label == "shadow_walk_layers"
             || label.starts_with("native_ui_overlay_")
+            || label.starts_with("native_ui_loading_")
             || (label.starts_with("native_scene_lists_")
                 && (mean != 0.0 || label.ends_with("_native") || label.ends_with("_fallback"))) {
             counters.insert(label.into(), json!(mean));
@@ -120,6 +121,7 @@ mod tests {
                 "native_scene_lists_object_shadow_caster_native" => 4,
                 "native_ui_overlay_items" => 6,
                 "native_ui_overlay_batches" => 2,
+                "native_ui_loading_frames" => 4,
                 _ => 0,
             };
         }
@@ -133,6 +135,9 @@ mod tests {
         assert_eq!(counters["shadow_walk_layers"], 0.0);
         assert_eq!(counters["native_ui_overlay_items"], 3.0);
         assert_eq!(counters["native_ui_overlay_batches"], 1.0);
+        assert_eq!(counters["native_ui_loading_frames"], 2.0, "the loading screen's counters reach render.scene");
+        assert_eq!(counters["native_ui_loading_skipped_inactive"], 0.0, "zero or not");
+        assert_eq!(counters["native_ui_loading_outside_frames"], 0.0, "zero or not");
         assert_eq!(counters["native_ui_overlay_refused_texture"], 0.0, "every overlay counter, zero or not");
         assert!(counters.get("native_ui_items").is_none(), "the guest-draw UI counters stay in profile.counters");
     }

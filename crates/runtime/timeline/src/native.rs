@@ -663,6 +663,7 @@ const UI_COLUMNS: [&str; Ui::OverlayMenuRevealUnwritten as usize + 1] = [
     "overlay_fade_quads",
     "overlay_bar_quads",
     "overlay_loading_quads",
+    "loading_outside_frames",
     "loading_frames",
     "loading_quads_placed",
     "loading_skipped_inactive",
@@ -805,6 +806,7 @@ pub enum Ui {
     /// it ran, by where it went: items placed, or the reason it drew none
     /// (loading byte clear, no screen record, an empty plan, the overlay
     /// refusing the plan, the graph or the map not taking the pass).
+    LoadingOutsideFrames,
     LoadingFrames,
     LoadingQuadsPlaced,
     LoadingSkippedInactive,
