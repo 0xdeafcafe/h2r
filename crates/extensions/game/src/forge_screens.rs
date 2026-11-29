@@ -21,8 +21,8 @@
 //!   this module's: the session is left as the title leaves a game
 //!   (`host_lobby::LEAVE_SESSIONS`, then the main menu).
 //! - **Input.** While any screen is up, ours or the game's ([`ui_up`]), the
-//!   session publishes it to `crate::forge_controls`, which hands the pad
-//!   and the keys to the game's UI.
+//!   UI update publishes focus to `crate::forge_controls`, which hands the
+//!   pad and the keys to the game's UI even while the session is paused.
 
 pub mod blockout;
 pub mod games;
@@ -298,8 +298,7 @@ pub fn ui_up(m: &dyn GuestMemory) -> bool {
     let g = ReadGm(m);
     ours_up()
         || hub().typing.load(Ordering::SeqCst)
-        || crate::ui_watch::top(&g).is_some()
-        || crate::ui_watch::dialog(&g).is_some()
+        || crate::ui_watch::controller_has_screen(&g, 0)
 }
 
 /// Shows `sheet` on its screen and opens it at the next UI update. Refused
@@ -748,6 +747,11 @@ impl Feature for Driver {
             })
             .after_feature("live-join-link")
             .after_feature("theater-link")
+            .optional();
+        b.raw()
+            .observe_after(&points::UI_UPDATE, "route Forge input after UI update", |o| {
+                crate::forge_controls::publish_screen(ui_up(&*o.guest()));
+            })
             .optional();
 
         b.raw()

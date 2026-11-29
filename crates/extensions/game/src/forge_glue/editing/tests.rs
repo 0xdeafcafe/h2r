@@ -2274,6 +2274,44 @@ fn local_player_guest(at: [f32; 3]) -> (guest_layout::testing::FakeGuest, u32, u
     (g, player.raw(), unit.raw())
 }
 
+#[test]
+fn the_startup_swap_waits_for_the_pause_screen_to_close() {
+    let (m, player, _) = local_player_guest([1., 2., 3.]);
+    let mut e = editor();
+    calls::lock(&e.calls).arm();
+    e.enter_at_start = true;
+    e.player = Some(player);
+
+    let mut input = Input { dialog: true, ..Default::default() };
+    e.apply_body_swap(1, &m, &mut input);
+    assert!(calls::lock(&e.calls).drain().is_empty());
+    assert!(e.enter_at_start);
+
+    input.dialog = false;
+    e.apply_body_swap(2, &m, &mut input);
+    assert!(matches!(e.swap, body::Swap::Entering { .. }));
+    assert!(!e.enter_at_start);
+    assert_eq!(calls::lock(&e.calls).drain().len(), 1);
+}
+
+#[test]
+fn a_failed_leave_request_keeps_the_monitor_and_parked_biped() {
+    let (m, _, biped) = local_player_guest([1., 2., 3.]);
+    let mut e = editor();
+    calls::lock(&e.calls).arm();
+    e.toggle_body(&m).unwrap();
+    let (ticket, _) = calls::lock(&e.calls).drain().pop().unwrap();
+    calls::lock(&e.calls).finish(ticket, Ok(json!({"body":"e2000009","biped":format!("{biped:08x}")})));
+    e.poll_body(1);
+
+    assert!(e.toggle_body(&guest_layout::testing::FakeGuest::new()).is_err());
+    assert!(e.monitor());
+    assert_eq!(e.swap.parked(), Some(biped));
+    assert_eq!(e.flying(), Some((forge_doc::bodies::Body::Monitor, 0xe200_0009)));
+    e.toggle_body(&m).unwrap();
+    assert!(matches!(e.swap, body::Swap::Leaving { .. }));
+}
+
 /// D-pad Up queues Enter with the kit's Monitor where the player stands;
 /// its answer puts the tool in the monitor with the biped parked, and a
 /// second press queues Leave with that biped. Fly follows a moved camera.

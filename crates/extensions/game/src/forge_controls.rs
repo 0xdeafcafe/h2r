@@ -90,6 +90,18 @@ pub fn publish(state: State) {
     lock().publish(state)
 }
 
+/// UI updates continue while a paused match has no simulation ticks.
+pub(crate) fn publish_screen(screen: bool) {
+    lock().publish_screen(screen);
+}
+
+/// The biped whose HUD kit widgets the current Forge body uses.
+#[cfg(feature = "gpu")]
+pub(crate) fn hud_biped(unit: u32) -> Option<u32> {
+    let state = lock().state;
+    state.parked.filter(|_| state.body == Some(unit))
+}
+
 pub fn eye() -> Option<Camera> {
     lock().eye
 }
@@ -106,6 +118,12 @@ pub fn fine() -> bool {
 }
 
 impl Bridge {
+    fn publish_screen(&mut self, screen: bool) {
+        if self.state.active && self.state.screen != screen {
+            self.publish(State { screen, ..self.state });
+        }
+    }
+
     fn publish(&mut self, state: State) {
         if !state.active {
             *self = Bridge::default();
@@ -799,6 +817,34 @@ mod tests {
         assert_eq!(next(&mut bridge), None);
         assert!(!bridge.key(Key::Accept, true, false), "and the keys");
         assert!(bridge.sample(Instant::now()).dialog);
+    }
+
+    #[test]
+    fn a_menu_press_keeps_its_owner_across_unpause() {
+        let mut gate = Gate::default();
+        let mut bridge = monitor();
+        let now = Instant::now();
+        let mut down = HostPadState::default();
+        down.buttons.set(HostButton::DpadUp, true);
+
+        // The UI can open between the pad poll and the next Forge tick.
+        gate.controls(&mut bridge, down, now);
+        bridge.publish_screen(true);
+        assert_eq!(next(&mut bridge), None, "opening discards queued Forge input");
+
+        gate.controls(&mut bridge, HostPadState::default(), now);
+        gate.controls(&mut bridge, down, now);
+        assert!(handed(&bridge.state, false, down).buttons.contains(HostButton::DpadUp));
+        assert_eq!(next(&mut bridge), None, "Up belongs to the pause menu");
+
+        // Closing the screen refreshes focus before the next sim tick.
+        bridge.publish_screen(false);
+        gate.controls(&mut bridge, down, now);
+        assert_eq!(next(&mut bridge), None, "a held menu press never swaps");
+        gate.controls(&mut bridge, HostPadState::default(), now);
+        gate.controls(&mut bridge, down, now);
+        assert_eq!(next(&mut bridge), Some(Action::Toggle));
+        assert!(!handed(&bridge.state, false, down).buttons.contains(HostButton::DpadUp));
     }
 
     #[test]

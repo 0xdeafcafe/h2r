@@ -105,29 +105,38 @@ impl Editor {
     pub(super) fn toggle_body(&mut self, m: &dyn GuestMemory) -> Result<(), String> {
         match std::mem::replace(&mut self.swap, Swap::Biped) {
             Swap::Biped => self.enter_body(m),
-            Swap::In(flying) => {
-                let (player, ..) = local_player(m).ok_or("You have no unit to swap.")?;
-                let call = calls::submit(
-                    &self.calls,
-                    Call::ForgeBody {
-                        guard: self.guard,
-                        player,
-                        step: BodyStep::Leave {
-                            body: flying.unit,
-                            biped: flying.biped,
-                        },
-                    },
-                )?;
-                self.tool.clear_selection();
-                self.swap = Swap::Leaving { flying, call };
-                Ok(())
-            }
+            Swap::In(flying) => match self.leave_body(m, &flying) {
+                Ok(call) => {
+                    self.tool.clear_selection();
+                    self.swap = Swap::Leaving { flying, call };
+                    Ok(())
+                }
+                Err(why) => {
+                    self.swap = Swap::In(flying);
+                    Err(why)
+                }
+            },
             // A press while a swap is under way waits for it.
             other => {
                 self.swap = other;
                 Ok(())
             }
         }
+    }
+
+    fn leave_body(&self, m: &dyn GuestMemory, flying: &Flying) -> Result<PendingCall, String> {
+        let (player, ..) = local_player(m).ok_or("You have no unit to swap.")?;
+        calls::submit(
+            &self.calls,
+            Call::ForgeBody {
+                guard: self.guard,
+                player,
+                step: BodyStep::Leave {
+                    body: flying.unit,
+                    biped: flying.biped,
+                },
+            },
+        )
     }
 
     fn enter_body(&mut self, m: &dyn GuestMemory) -> Result<(), String> {

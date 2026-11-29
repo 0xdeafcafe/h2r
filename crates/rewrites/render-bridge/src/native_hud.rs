@@ -140,6 +140,12 @@ fn setup_quad(mem: &mut dyn GuestMemory, frame: u32, colour: u32) {
 
 /// What the screen draws become: boot's glue over the GPU and the device.
 pub trait Host: Send + Sync {
+    /// A local view's alternative unit HUD definition, such as the
+    /// parked biped's while the player flies their Forge monitor.
+    fn hud_unit_definition(&self, _mem: &dyn GuestMemory, _user: u32) -> Option<u32> {
+        None
+    }
+
     /// A HUD widget's quad before its shader setup ([`HUD_QUAD_SETUP`]):
     /// true when the host drew it from its shader's Rust material, so the
     /// setup and the draw are left out. Every shader's quad is drawn here

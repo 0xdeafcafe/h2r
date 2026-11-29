@@ -9,7 +9,7 @@
 //! | HUD hidden (`HUD_SHOWN` false): `0x0013ac42` | the same |
 //! | the HUD's fade scale into `0x004e69c0` (`0x001591e0`, `0x00139296`) | the call, then the store in Rust |
 //! | `LAYER_BEGIN` `0x00044370` and `LAYER_END` `0x000445d0` (the restore-stipple `SetStipple`) | not made: the HUD's draws are the scene overlay's |
-//! | the record (`0x0013992a`, `0x001393f3`) and its definitions (`HUD_DEFINITIONS`) | the record calls, then [`native_hud::walk_definitions`] |
+//! | the record (`0x0013992a`) and its definitions (`HUD_DEFINITIONS`) | the record fill, then [`native_hud::walk_definitions`] |
 //! | the motion sensor's anchor and point (`0x0013a690`, `0x001396c7`, `0x0047ff40`) | the calls, the point in Rust ([`sensor_point`]), the render rows around it |
 //! | the sensor (`HUD_SENSOR_DRAW`), the engine's HUD (`0x0015ea50`), the indicators (`0x00200462`), the training text (`0x001e6fe0`), the black overlay (`HUD_BLACK_OVERLAY`) | the calls: their draws are Rust's (the sensor, shader quads, strings and screen rectangles) |
 //! | `[[0x00510c4c] + 0x1bc] = 0` | the same |
@@ -40,7 +40,7 @@ fn step(step: impl Into<String>) {
 /// `hud_<step>`: `frames` (a user's HUD asked for), `no_unit` and
 /// `unit_not_shown` (the navpoints stop, `0x0014de70`, `0x00159170`),
 /// `hidden_camera_<kind>` (`HUD_SHOWN` false, with the user's camera
-/// kind), `widgets_faded`, `widgets`, `record_fresh`, `record_kept`,
+/// kind), `widgets_faded`, `widgets`, `record_fresh`,
 /// `sensor`.
 pub fn counters() -> Vec<(String, u64)> {
     STEPS.lock().unwrap_or_else(|e| e.into_inner()).iter().map(|(k, &n)| (format!("hud_{k}"), n)).collect()
@@ -57,15 +57,12 @@ fn camera_kind(mem: &dyn GuestMemory, user: u32) -> u32 {
 const DRAW_USER: u32 = 0x004b_9ed8;
 /// The HUD's gates: navpoints at `+0`, messages at `+2`.
 const HUD_GATE: u32 = 0x0051_0c98;
-/// The unit table: its data at `+0x44`, a unit's record `0x21c` bytes.
-const UNITS: u32 = 0x004e_8c24;
+/// The players' table: its data at `+0x44`, a player's record `0x21c` bytes.
+const PLAYERS: u32 = 0x004e_8c24;
 /// The UI globals' HUD scale (`f32`).
 const UI_SCALE: u32 = 0x1d8;
 /// The four users' HUD scales (`f32`).
 const SCALES: u32 = 0x004e_69c0;
-/// The four users' kept HUD records.
-const RECORDS: u32 = 0x004e_69d0;
-const RECORD_SIZE: u32 = 0x270;
 /// A record's sensor word: the sensor draws when it is -1.
 const RECORD_SENSOR: u32 = 0x3c;
 /// The screen slots' sensor offsets, two `i16` a slot.
@@ -77,8 +74,8 @@ const SENSOR_SLOTS: u32 = 4;
 /// The layer `0x00044370` would open for the HUD; the record fill's EDI.
 const HUD_LAYER: u32 = 0x18;
 
-const USER_UNIT: u32 = 0x0014_de70;
-const UNIT_SHOWN: u32 = 0x0015_9170;
+const USER_PLAYER: u32 = 0x0014_de70;
+const PLAYER_SHOWN: u32 = 0x0015_9170;
 const USER_MODE: u32 = 0x0015_5760;
 const NAVPOINTS: u32 = 0x0019_188c;
 const NAVPOINT_LABELS: u32 = 0x0024_da7d;
@@ -93,7 +90,6 @@ const ENGINE_RUNNING: u32 = 0x0015_dea0;
 /// engine or no player.
 const HUD_THROUGH_FADE: u32 = 0x0016_1b60;
 const RECORD_FILL: u32 = 0x0013_992a;
-const RECORD_KEEP: u32 = 0x0013_93f3;
 const SENSOR_SHOWN: u32 = 0x0015_fef0;
 const SENSOR_SLOT: u32 = 0x0013_a690;
 const ANCHOR: u32 = 0x0013_96c7;
@@ -102,8 +98,8 @@ const INDICATORS: u32 = 0x0020_0462;
 const TRAINING: u32 = 0x001e_6fe0;
 
 pub(super) const GUEST_CALLS: &[u32] = &[
-    USER_UNIT,
-    UNIT_SHOWN,
+    USER_PLAYER,
+    PLAYER_SHOWN,
     USER_MODE,
     NAVPOINTS,
     NAVPOINT_LABELS,
@@ -114,7 +110,6 @@ pub(super) const GUEST_CALLS: &[u32] = &[
     ENGINE_RUNNING,
     HUD_THROUGH_FADE,
     RECORD_FILL,
-    RECORD_KEEP,
     SENSOR_SHOWN,
     SENSOR_SLOT,
     ANCHOR,
@@ -185,22 +180,22 @@ pub(super) async fn draw(cx: &Cx, view: u32, fpu: Fpu, rows: Rows<'_>) -> Result
 /// `0x001917eb` before its jump: the unit's navpoints, the teammates'
 /// markers and the messages.
 async fn navpoints(cx: &Cx, user: u32, fpu: Fpu) -> Result<(), EntryError> {
-    let unit = cx.call(call(USER_UNIT).ecx(user)).await?.eax;
-    if unit == u32::MAX {
+    let player = cx.call(call(USER_PLAYER).ecx(user)).await?.eax;
+    if player == u32::MAX {
         step("no_unit");
         return Ok(());
     }
-    if cx.call(call(UNIT_SHOWN).ecx(unit)).await?.eax as u8 == 0 {
+    if cx.call(call(PLAYER_SHOWN).ecx(player)).await?.eax as u8 == 0 {
         step("unit_not_shown");
         return Ok(());
     }
     let mode = cx.call(call(USER_MODE).eax(user)).await?.eax as u16;
-    let index = (unit & 0xffff).wrapping_mul(0x21c);
+    let index = (player & 0xffff).wrapping_mul(0x21c);
     let gate = cx.read(|m| m.u32(HUD_GATE))?;
     if cx.read(|m| m.u8(gate))? != 0 {
         let near = !matches!(mode, 2 | 3)
             && cx.read(|m| {
-                let data = m.u32(m.u32(UNITS)?.wrapping_add(0x44))?;
+                let data = m.u32(m.u32(PLAYERS)?.wrapping_add(0x44))?;
                 m.u32(data.wrapping_add(0x2c).wrapping_add(index))
             })? != u32::MAX;
         cx.call(call(NAVPOINTS).ebx(u32::from(near)).esi(index).edi(user).args([user])).await?;
@@ -226,8 +221,8 @@ async fn render(cx: &Cx, fpu: Fpu, rows: Rows<'_>) -> Result<(), EntryError> {
         return Ok(());
     }
     let user = cx.read(|m| m.u32(DRAW_USER))?;
-    let unit = cx.call(call(USER_UNIT).ecx(user)).await?.eax;
-    let scale = cx.call(call(FADE_SCALE).eax(unit).ecx(user).edx(user)).await?.xmm0 as u32;
+    let player = cx.call(call(USER_PLAYER).ecx(user)).await?.eax;
+    let scale = cx.call(call(FADE_SCALE).edx(user)).await?.xmm0 as u32;
     // `0x0013957a` and `0x00139296`: the scale times the UI's, kept for
     // users 0 to 3.
     cx.write(|m| {
@@ -241,10 +236,10 @@ async fn render(cx: &Cx, fpu: Fpu, rows: Rows<'_>) -> Result<(), EntryError> {
     // `0x00139596`..`0x001395a9`: the widgets are left out only when an
     // engine runs and the player's view is faded to black.
     let engine = cx.call(call(ENGINE_RUNNING)).await?.eax as u8 != 0;
-    let through_fade = engine && cx.call(call(HUD_THROUGH_FADE).ecx(unit)).await?.eax as u8 != 0;
+    let through_fade = engine && cx.call(call(HUD_THROUGH_FADE).ecx(player)).await?.eax as u8 != 0;
     if widgets_shown(engine, through_fade) {
         step("widgets");
-        widgets(cx, user, unit, fpu, rows).await?;
+        widgets(cx, user, player, fpu, rows).await?;
     } else {
         step("widgets_faded");
     }
@@ -263,29 +258,37 @@ fn widgets_shown(engine: bool, through_fade: bool) -> bool {
     !engine || through_fade
 }
 
+/// Word zero is the unit's HUD definition. Other producers keep the
+/// current unit's record, including its weapon, navpoints and sensor.
+fn select_unit_definition(
+    mem: &mut dyn GuestMemory,
+    record: u32,
+    definition: Option<u32>,
+) -> Result<(), MemFault> {
+    if let Some(datum) = definition {
+        mem.set_u32(record, datum)?;
+    }
+    Ok(())
+}
+
 /// The record, its definitions, the sensor and the HUD's other producers
 /// (`0x001395af`..`0x0013969f`).
-async fn widgets(cx: &Cx, user: u32, unit: u32, fpu: Fpu, rows: Rows<'_>) -> Result<(), EntryError> {
+async fn widgets(cx: &Cx, user: u32, player: u32, fpu: Fpu, rows: Rows<'_>) -> Result<(), EntryError> {
     let esp = cx.entry().esp;
     let record = esp.wrapping_sub(RECORD_AT);
     cx.call(call(RECORD_FILL).eax(record).ebx(user).edi(HUD_LAYER).args([user])).await?;
-    let fresh = cx.call(call(RECORD_KEEP).ebx(user).esi(record).edi(user)).await?.eax as u8 != 0;
-    let kept = RECORDS.wrapping_add(user.wrapping_mul(RECORD_SIZE));
     let fp = walk::Fp { mxcsr: fpu.mxcsr, control: fpu.x87_control };
     let free = esp.wrapping_sub(FRAME);
     cx.write(|m| {
-        step(if fresh { "record_fresh" } else { "record_kept" });
-        if fresh {
-            native_hud::walk_definitions(m, record, user, fp, free);
-            let mut bytes = vec![0; RECORD_SIZE as usize];
-            m.read(record, &mut bytes)?;
-            m.write(kept, &bytes)
-        } else {
-            native_hud::walk_definitions(m, kept, user, fp, free);
-            Ok(())
-        }
+        let definition = native_hud::host().and_then(|host| host.hud_unit_definition(&*m, user));
+        select_unit_definition(m, record, definition)?;
+        // The renderer reads the current map's textures. The guest's
+        // record validation asks its own cache and can reject every frame.
+        native_hud::walk_definitions(m, record, user, fp, free);
+        step("record_fresh");
+        Ok::<_, MemFault>(())
     })?;
-    if cx.call(call(SENSOR_SHOWN).args([unit])).await?.eax as u8 != 0
+    if cx.call(call(SENSOR_SHOWN).args([player])).await?.eax as u8 != 0
         && cx.read(|m| m.u16(record.wrapping_add(RECORD_SENSOR)))? == u16::MAX
     {
         step("sensor");
@@ -334,9 +337,15 @@ mod tests {
         g
     }
 
-    /// Runs the HUD of view 0x5000 on `g`, each guest call answered by
-    /// `answer`, and returns the calls' targets and the rows in order.
+    /// Runs the HUD of view 0x5000 on `g`, capturing its calls and rows.
     fn run(g: FakeGuest, answer: impl Fn(u32) -> Regs) -> (Vec<GuestCall>, Vec<At>, FakeGuest) {
+        run_with(g, |call, _| answer(call.target))
+    }
+
+    fn run_with(
+        g: FakeGuest,
+        answer: impl FnMut(&GuestCall, &mut dyn GuestMemory) -> Regs,
+    ) -> (Vec<GuestCall>, Vec<At>, FakeGuest) {
         let rows: &'static Mutex<Vec<At>> = Box::leak(Box::new(Mutex::new(Vec::new())));
         let f = move |cx: Cx| -> guest_layout::entry::EntryFuture {
             Box::pin(async move {
@@ -346,7 +355,7 @@ mod tests {
                 Ok(guest_layout::entry::Ret::new(0, 0))
             })
         };
-        let run = entry::testing::run(&f, g, Regs { esp: STACK, ..Default::default() }, |c, _| answer(c.target));
+        let run = entry::testing::run(&f, g, Regs { esp: STACK, ..Default::default() }, answer);
         assert!(run.result.is_ok());
         let rows = rows.lock().unwrap().clone();
         (run.calls, rows, run.guest)
@@ -372,7 +381,7 @@ mod tests {
         let before = |name: &str| counters().into_iter().find(|(k, _)| k == name).map_or(0, |(_, n)| n);
         let hidden = before("hud_hidden_camera_23c110");
         let (_, _, _) = run(g, |t| match t {
-            USER_UNIT => al(u32::MAX),
+            USER_PLAYER => al(u32::MAX),
             _ => al(0),
         });
         assert_eq!(before("hud_hidden_camera_23c110"), hidden + 1);
@@ -382,10 +391,10 @@ mod tests {
     #[test]
     fn a_hidden_hud_clears_its_record_and_draws_nothing() {
         let (calls, rows, _) = run(guest(), |t| match t {
-            USER_UNIT => al(u32::MAX),
+            USER_PLAYER => al(u32::MAX),
             _ => al(0),
         });
-        assert_eq!(targets(&calls), [USER_UNIT, HUD_SHOWN.base, HIDDEN]);
+        assert_eq!(targets(&calls), [USER_PLAYER, HUD_SHOWN.base, HIDDEN]);
         assert_eq!(calls[2].edx, Some(USER));
         assert_eq!(rows, [At::Hud, At::HudEnd]);
     }
@@ -395,7 +404,7 @@ mod tests {
     #[test]
     fn a_faded_view_draws_only_the_black_overlay_and_no_layer() {
         let (calls, rows, g) = run(guest(), |t| match t {
-            USER_UNIT => al(u32::MAX),
+            USER_PLAYER => al(u32::MAX),
             HUD_SHOWN_ADDR | ENGINE_RUNNING => al(1),
             FADE_SCALE => Regs { xmm0: u128::from(3.0f32.to_bits()), ..Default::default() },
             _ => al(0),
@@ -403,9 +412,9 @@ mod tests {
         assert_eq!(
             targets(&calls),
             [
-                USER_UNIT,
+                USER_PLAYER,
                 HUD_SHOWN.base,
-                USER_UNIT,
+                USER_PLAYER,
                 FADE_SCALE,
                 ENGINE_RUNNING,
                 HUD_THROUGH_FADE,
@@ -429,37 +438,39 @@ mod tests {
         assert!(!widgets_shown(true, false));
     }
 
-    /// Ascension: an engine runs and the player's HUD shows through its
-    /// fade, so the record is filled, its definitions walked and kept, and
-    /// the HUD's other producers called.
+    /// Multiplayer draws the current record without consulting the guest's
+    /// texture cache or displaying an older record.
     #[test]
-    fn a_multiplayer_player_draws_the_widgets() {
+    fn a_multiplayer_player_draws_the_current_record() {
         let mut g = guest();
         // The record names no definitions: the walk has nothing to read.
         let record = STACK - RECORD_AT;
         for word in 0..7 {
             g.put_u32(record + 4 * word, u32::MAX);
         }
-        let kept = RECORDS + USER * RECORD_SIZE;
-        g.map(kept, RECORD_SIZE);
-        let (calls, rows, g) = run(g, |t| match t {
-            USER_UNIT => al(0x0002_0003),
-            HUD_SHOWN_ADDR | ENGINE_RUNNING | HUD_THROUGH_FADE | RECORD_KEEP => al(1),
+        let stale = 0x004e_69d0 + USER * 0x270;
+        g.put_u32(stale, 0xe002_0003);
+        let (calls, rows, g) = run_with(g, |call, mem| match call.target {
+            USER_PLAYER => al(0x0002_0003),
+            HUD_SHOWN_ADDR | ENGINE_RUNNING | HUD_THROUGH_FADE => al(1),
+            SENSOR_SHOWN => {
+                assert_eq!(mem.u32(UI_GLOBALS + definitions::UI_RECORD).unwrap(), record);
+                al(0)
+            }
             _ => al(0),
         });
-        // The navpoints stop at the unit's gate (`UNIT_SHOWN` 0).
+        // The navpoints stop at the player's gate (`PLAYER_SHOWN` 0).
         assert_eq!(
             targets(&calls),
             [
-                USER_UNIT,
-                UNIT_SHOWN,
+                USER_PLAYER,
+                PLAYER_SHOWN,
                 HUD_SHOWN.base,
-                USER_UNIT,
+                USER_PLAYER,
                 FADE_SCALE,
                 ENGINE_RUNNING,
                 HUD_THROUGH_FADE,
                 RECORD_FILL,
-                RECORD_KEEP,
                 SENSOR_SHOWN,
                 ENGINE_HUD,
                 INDICATORS,
@@ -468,9 +479,31 @@ mod tests {
             ],
         );
         assert_eq!(calls[6].ecx, Some(0x0002_0003));
+        assert_eq!(calls[4].edx, Some(USER));
         assert_eq!(calls[7].eax, Some(record));
-        assert_eq!(g.u32(kept).unwrap(), u32::MAX);
+        assert_eq!(calls[8].args, [0x0002_0003]);
+        assert_eq!(g.u32(stale).unwrap(), 0xe002_0003);
         assert_eq!(rows, [At::Hud, At::HudEnd]);
+    }
+
+    #[test]
+    fn the_monitor_and_biped_walk_their_unit_hud_definition() {
+        const HUD: u32 = 0xe001_0002;
+        let mut g = guest();
+        let record = STACK - RECORD_AT;
+        for word in 0..7 {
+            g.put_u32(record + 4 * word, u32::MAX);
+        }
+
+        assert!(definitions::walks(&g, record).is_empty());
+        select_unit_definition(&mut g, record, Some(HUD)).unwrap();
+        let monitor = definitions::walks(&g, record);
+        assert_eq!(monitor.len(), 1);
+        assert_eq!((monitor[0].datum, monitor[0].slot), (HUD, 0));
+
+        // The biped's record already names its HUD.
+        select_unit_definition(&mut g, record, None).unwrap();
+        assert_eq!(definitions::walks(&g, record), monitor);
     }
 
     const HUD_SHOWN_ADDR: u32 = HUD_SHOWN.base;
@@ -484,20 +517,20 @@ mod tests {
         g.put_u8(gate + 2, 1);
         let unit = 0x0002_0003;
         let data = 0x0062_0000;
-        g.put_u32(UNITS, 0x0063_0000);
+        g.put_u32(PLAYERS, 0x0063_0000);
         g.put_u32(0x0063_0000 + 0x44, data);
         g.put_u32(data + 0x2c + 3 * 0x21c, 7);
         // Multiplayer: the markers stop after the user's player.
         g.put_u32(0x004e_6948, 0x0064_0000).put_u32(0x0064_0008, 2);
         let (calls, _, _) = run(g, |t| match t {
-            USER_UNIT => al(unit),
-            UNIT_SHOWN => al(1),
+            USER_PLAYER => al(unit),
+            PLAYER_SHOWN => al(1),
             USER_MODE => al(1),
             _ => al(0),
         });
         assert_eq!(
             targets(&calls)[..7],
-            [USER_UNIT, UNIT_SHOWN, USER_MODE, NAVPOINTS, USER_UNIT, NAVPOINT_LABELS, MESSAGES],
+            [USER_PLAYER, PLAYER_SHOWN, USER_MODE, NAVPOINTS, USER_PLAYER, NAVPOINT_LABELS, MESSAGES],
         );
         assert_eq!(calls[3].ebx, Some(1));
         assert_eq!(calls[3].args, [USER]);

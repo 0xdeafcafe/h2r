@@ -1919,6 +1919,8 @@ impl Editor {
         self.player = body::local_player(memory).map(|p| p.0);
         self.poll_body(tick);
         if !self.busy() {
+            // Reconcile even if the screen changed outside the UI update.
+            controls::publish_screen(self.ui_up);
             let mut input = controls::sample();
             input.dialog = self.ui_up;
             self.apply_body_swap(tick, memory, &mut input);
@@ -1948,7 +1950,10 @@ impl Editor {
     ) {
         // D-pad Up is the body swap's, not the tool's
         // (docs/game/forge-design-slices.md, "The monitor body").
-        let swap = if input.action == Some(Action::Toggle) && !input.dialog {
+        if input.dialog {
+            return;
+        }
+        let swap = if input.action == Some(Action::Toggle) {
             input.action = None;
             self.area = None;
             true
@@ -2002,7 +2007,7 @@ impl Editor {
             monitor: self.tool.monitor,
             parked: self.swap.parked(),
             body: self.swap.flying().map(|(_, unit)| unit),
-            screen: self.ui_up,
+            screen: screens::ui_up(memory),
             camera: self.tool.camera,
             x_properties: self.x_properties(),
             cancel: self.cancellable(),

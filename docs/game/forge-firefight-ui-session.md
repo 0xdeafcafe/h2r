@@ -11,7 +11,13 @@ section is how each piece is drawn.
 ### The monitor HUD
 
 A HUD kit `Hud` named `forge`, registered by `forge_glue` and published
-when the tool's state changes. One layout:
+when the tool's state changes.
+
+In play, the native HUD walks the current
+biped's definition. While flying, `native_hud_glue` selects the parked
+biped's multiplayer definition for the unit HUD slot. The stock Monitor
+has no HUD interface of its own. The kit's widget gate selects the
+monitor widgets within that definition.
 
 | Element | Kind | Place | Shows |
 |---|---|---|---|

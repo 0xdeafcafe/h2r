@@ -127,9 +127,9 @@ heading and the rotation increment.
 
 The monitor is a unit, as in Halo 3. D-pad Up or Tab swaps the local
 player's unit for their chosen Forge body, and back. The player keeps
-their own view, HUD and seat; only the unit changes, so the game draws
-the view from the body and no private view or black-overlay skip is
-involved.
+their seat, and the local view follows the controlled unit. The native
+HUD walks the biped's live HUD record in play and uses the parked
+biped's HUD definition for the monitor's tools.
 
 | Body | Unit tag | Chair | Donor maps, in order |
 |---|---|---|---|
@@ -172,6 +172,11 @@ checked against the session guard at the next tick
 `player_set_unit_index` takes the player on the stack (stdcall, `ret 4`)
 and the unit in EBX, -1 for none. It clears the old unit's player word
 (`+0x13c`), sets the new one's and sets the player's unit (`+0x2c`).
+
+The queue reads the player's unit back before reporting a successful
+handoff. A refused Enter releases the new body if control never moved.
+A refused Leave keeps the monitor and the parked biped available for
+the next attempt.
 
 **The park.** While the player is in a body, `forge_controls::render::park`
 runs at each game tick of an admitted session:

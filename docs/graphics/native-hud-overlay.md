@@ -128,7 +128,7 @@ flowchart TD
   G -->|no| X[0x0013ac42]
   G -->|yes| F[fade scale into 0x004e69c0]
   F --> D{"engine runs 0x0015dea0, view faded: 0x00161b60 zero?"}
-  D -->|no| R[record 0x0013992a, 0x001393f3]
+  D -->|no| R[fill the current record 0x0013992a]
   R --> W[walk_definitions]
   W --> M[sensor: anchor, row HudSensor, HUD_SENSOR_DRAW, row HudSensorEnd]
   M --> T[0x0015ea50, indicators 0x00200462, training 0x001e6fe0]
@@ -139,7 +139,7 @@ flowchart TD
 
 | Guest call kept | What it does | Its draws |
 |---|---|---|
-| `0x0014de70`, `0x00159170`, `0x00155760`, `HUD_SHOWN`, `0x0013ac42`, `0x001591e0`, `0x0015dea0`, `0x00161b60`, `0x0013992a`, `0x001393f3`, `0x0015fef0`, `0x0013a690`, `0x001396c7` | the unit, the gates, the fade scale, the record and the sensor's anchor | none |
+| `0x0014de70`, `0x00159170`, `0x00155760`, `HUD_SHOWN`, `0x0013ac42`, `0x001591e0`, `0x0015dea0`, `0x00161b60`, `0x0013992a`, `0x0015fef0`, `0x0013a690`, `0x001396c7` | the player, the gates, the fade scale, the record and the sensor's anchor | none |
 
 The widgets' gate (`0x00139596`..`0x001395a9`, `one_frame::hud::widgets_shown`):
 
@@ -153,7 +153,15 @@ The widgets' gate (`0x00139596`..`0x001395a9`, `one_frame::hud::widgets_shown`):
 | the teammates' markers `0x00192129` (not called) | `one_frame::hud::markers`: in a campaign (`[[0x004e6948] + 8]` 1) and out of a cinematic, each teammate with a unit other than the user's player: its head marker (`0x000caf60`) into the view (`0x00142570`) and the window (`0x00030710`), the HUD globals' bitmap 9 (`0x0013e615`, `0x00137610`) when resident (`0x00012360`) | one quad of `0x0013e703`'s corners (blend mode 7, `native_hud::ui_overlay::bitmaps::screen_image`) through `native_hud::place_part`; `0x00191fd8`, `0x0013e703` and its `0x00052040` do not run |
 | `HUD_BLACK_OVERLAY` and its respawn text `0x00161420` | the spawn fade's state | screen rectangles: `SCREEN_RECTS_BEGIN` `0x00036580` is a `ret`, `SCREEN_RECT` `0x00036880` one fill in the view's window (`native_hud::screen_rect`) |
 
-`HUD_DEFINITIONS` is not called: `native_hud::walk_definitions` does its work ([the definitions in Rust](#the-definitions-in-rust)).
+`native_hud::walk_definitions` walks the current record ([the
+definitions in Rust](#the-definitions-in-rust)). The overlay decodes
+bitmaps and shapes text from the loaded map. The guest's
+`0x001393f3` validation probes its texture and font caches, so the
+native walk reads the current record directly.
+
+While the local player
+flies a Forge body, the host supplies the parked biped's unit HUD
+definition for record word zero. See [the monitor HUD](../game/forge-firefight-ui-session.md#the-monitor-hud).
 
 Render rows (`hooks::render_rows::At`), run by `one_frame` as its other rows are:
 
@@ -170,7 +178,7 @@ Render rows (`hooks::render_rows::At`), run by `one_frame` as its other rows are
 | The HUD scope (`native_hud::hud_scope`, `kept::in_hud`) opens before the navpoints and closes after the black overlay | the guest's scope ran from `0x001917eb` to the render's returns |
 | The sensor's point is the slot's offset (`0x0047ff40`) plus the anchor, less the window's corner, truncated as `cvttss2si` (`hud::sensor_point`) | `0x00139630`..`0x0013967a` |
 
-`render.scene` counts the HUD's steps, `hud_<step>` (`one_frame::hud_counters`): `frames`, `no_unit` and `unit_not_shown` (the navpoints stop), `hidden_camera_<kind>` (`HUD_SHOWN` false, with the user's camera kind), `widgets_faded`, `widgets`, `record_fresh`, `record_kept` and `sensor`.
+`render.scene` counts the HUD's steps, `hud_<step>` (`one_frame::hud_counters`): `frames`, `no_unit` and `unit_not_shown` (the navpoints stop), `hidden_camera_<kind>` (`HUD_SHOWN` false, with the user's camera kind), `widgets_faded`, `widgets`, `record_fresh` and `sensor`.
 
 Tests: `one_frame::hud`'s (the call order, no layer call, the record slot, the sensor's point), `screen_draw`'s `a_screen_rectangle_is_one_fill_in_its_window`, `tests/one_frame_overlay.rs` (the menu's, the HUD's and the fade's items reach the sealed frame), `tests/native_hud.rs`'s `the_hud_definitions_and_walk_have_no_hook`.
 
