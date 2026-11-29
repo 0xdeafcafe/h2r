@@ -10,6 +10,7 @@ mod collision_geometry;
 mod collision_light_lists;
 mod collision_lists;
 mod collision_ports;
+mod collision_ray_walk;
 mod display_layout_ports;
 pub mod sim_frame;
 pub mod sim_native;

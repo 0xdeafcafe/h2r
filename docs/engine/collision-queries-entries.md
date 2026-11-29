@@ -215,6 +215,36 @@ Not ported, each named when reached: the level's other key types
 (`0x1ef070`), the type-2 destructor, any other child ray, convex cast or
 collector.
 
+### The float interpreter, standalone
+
+`SIM_MOPP_RAY` `0x3009e0` is answered for every caller, not only I's own
+walk: the wrapper `0x301720` (the tree shape's ray slot `0x2df6e0`) and
+its nested calls reach it through the guest. The port is
+`sim_collision::mopp::abi::walk_ray`, installed by
+`sim_bridge::collision_ray_walk` with the body replaced. It replays the
+instructions: `ebx` the frame, `esi` the program counter, `edi` the
+segment, the 0x1c0-byte level (locals at `+0x14..+0x3c`, the local frame
+at `+0x40`, the property at `+0x5c`, the child's body at `+0x60`, the
+clipped segment at `+0x80`, the collection's buffer at `+0xa0`), EFLAGS,
+the x87 stack with its instruction and data pointers, and `xmm0..xmm4`.
+The class byte (`0x3016a8`) and handler table (`0x301628`) are read from
+the guest.
+
+Each call the body makes is a call transfer resumed at its retail site:
+
+| Site | After |
+|---|---|
+| `0x300e9d`, `0x300ff2` | the nested interpreter (this port again) on the low or high child of a two-sided split |
+| `0x301587` | the optional filter (VM `+0x44`, slot 0) |
+| `0x3015a7` | the collection's child method (slot `+0x34`) |
+| `0x3015c3` | the child's ray method with an output record (VM `+0x58`, slot `+0x20`) |
+| `0x301609` | the child's ray method with the collector (slot `+0x24`) |
+
+The filter, the child method and the ray methods are guest code reached
+through the vtables the VM names; their addresses are data, so no
+declared guest call covers them. An opcode the original reports and
+faults on is `unimplemented!` naming it.
+
 A callback can change the bytecode, the VM's endpoints or the walk's
 constants; the next step then declines `data`. Queries nest (a child
 shape's ray can call I again) on the guest stack below the callback.

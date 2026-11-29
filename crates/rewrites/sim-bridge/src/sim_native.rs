@@ -557,6 +557,8 @@ fn install_collision(b: &mut Builder) {
         .implement(&points::BSP_SWITCH, COLLISION, bsp_switch)
         .optional()
         .replaces_guest();
+    // The float MOPP ray interpreter, answering every caller.
+    crate::collision_ray_walk::install(b);
     install_thunks(b);
     for (point, entry, body) in COLLISION_ENTRIES {
         let hook = b.raw()
