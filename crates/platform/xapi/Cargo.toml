@@ -5,13 +5,19 @@ version.workspace = true
 license.workspace = true
 description = "Guest XAPI service replacements for Halo 2"
 
+[features]
+default = ["zstd"]
+# Compressed snapshot sections (snapshot's `zstd`, C). The web runtime
+# builds without it (docs/runtime/web-runtime.md).
+zstd = ["snapshot/zstd"]
+
 [dependencies]
 mem-watch.workspace = true
 input = { path = "../input", default-features = false }
 runtime.workspace = true
 vfs = { path = "../../runtime/vfs" }
 # Machine snapshots: the xapi section (src/snapshot.rs).
-snapshot = { path = "../../runtime/snapshot" }
+snapshot = { path = "../../runtime/snapshot", default-features = false }
 
 [dev-dependencies]
 # The real raw-disk cache database, for tests/host_boot.rs only.

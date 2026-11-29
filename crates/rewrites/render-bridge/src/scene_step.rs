@@ -755,6 +755,20 @@ fn part_event(e: sim_effects::scene::PartEvent) -> frame_scene::effect::PartEven
     }
 }
 
+/// The seal's publish time: the host's clock. The web worker
+/// (wasm32-unknown-unknown) has no `Instant`, and its page draws each
+/// frame whole with no display-rate blend to time, so its scenes carry
+/// none (docs/runtime/wasm32-port.md, `native-render`).
+#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+fn published_now() -> Option<Instant> {
+    Some(Instant::now())
+}
+
+#[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+fn published_now() -> Option<Instant> {
+    None
+}
+
 /// After `render_frame_and_present`: seal and publish the scene.
 pub fn seal() {
     // The guest's `Swap`, for the vblank record (`crate::frame_wait`).
@@ -775,7 +789,7 @@ pub fn seal() {
         // (docs/engine/effects-parts.md).
         let _ = step.builder.push_part_events(sim_effects::scene::take().into_iter().map(part_event));
         let scene = step.builder.seal(Stamp {
-            published: Some(Instant::now()),
+            published: published_now(),
             ticks_run,
             menu: step.menu,
         })?;
