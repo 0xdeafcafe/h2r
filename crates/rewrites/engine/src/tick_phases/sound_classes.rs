@@ -169,9 +169,11 @@ mod tests {
     fn decibels_of_full_and_none() {
         assert_eq!(decibels(0x3f80_0000), 0, "unity gain is 0 dB");
         assert_eq!(decibels(0), FLOOR_BITS, "silence is the floor");
+        // x87 at 53-bit precision: log10 and the times-20 stay in a double,
+        // and only the final store rounds to f32 (not log10 then f32 multiply).
         assert_eq!(
-            f32::from_bits(decibels(0.5f32.to_bits())),
-            20.0 * 0.5f64.log10() as f32
+            decibels(0.5f32.to_bits()),
+            ((20.0f64 * 0.5f64.log10()) as f32).to_bits()
         );
     }
 
