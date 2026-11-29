@@ -175,7 +175,13 @@ export function buildTrack(route: readonly Waypoint[] = ROUTE, per = 24): Track 
     // Look further ahead from higher up, at a point well below the track,
     // so the camera tips down at the water in front of it.
     const ahead = point(s + 80 + 1.2 * here.h);
-    const look = { e: ahead.e, n: ahead.n, h: ahead.h * 0.3 };
+    // At IJ altitude, frame the skyline across the river. Down in the
+    // canals the steeper sightline keeps the banks and bridges in view.
+    const skyline = ease(Math.max(0, Math.min(1, (here.h - 110) / 100)));
+    const reach = Math.hypot(ahead.e - here.e, ahead.n - here.n);
+    const canalHeight = ahead.h * 0.3;
+    const look = { e: ahead.e, n: ahead.n,
+      h: canalHeight + skyline * (here.h - 0.22 * reach - canalHeight) };
 
     // Bank by the turn's sideways pull, v^2 / r, over 60 m of track.
     let turn = heading(s + 30) - heading(s - 30);

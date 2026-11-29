@@ -10,7 +10,7 @@ const HALF_FOV = Math.tan(20 * Math.PI / 180);
 function plate(texture: Texture, width: number, height: number) {
   texture.colorSpace = SRGBColorSpace;
   const material = new MeshBasicMaterial({
-    map: texture, transparent: true, depthWrite: false, fog: false, toneMapped: false,
+    map: texture, transparent: true, depthWrite: false, toneMapped: false,
   });
   // Bring the brightly lit Studio plate into the same moonlight as the rooftops.
   material.onBeforeCompile = shader => {
