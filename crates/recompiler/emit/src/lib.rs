@@ -488,7 +488,7 @@ fn write_selected(
         report.back_edges += o.loops.back_edges.len();
         report.opt += o.opt;
     }
-    let mut table = registry(&native, &rows, &home, &banner, codegen);
+    let mut table = registry(&native, &rows, &home, &functions, &banner, codegen);
     if slim_native.is_some() {
         write_cold_table(&mut table, &cold);
     }
@@ -571,6 +571,7 @@ fn registry(
     owners: &[&Owner],
     entries: &[(u32, EntryKind, u32)],
     home: &BTreeMap<u32, String>,
+    functions: &BTreeMap<u32, u32>,
     banner: &str,
     codegen: Codegen,
 ) -> String {
@@ -581,6 +582,10 @@ fn registry(
     }
     for o in owners {
         s.push_str(&format!("TransferAbi {}(CpuAbi *, ExecCtxOpaque *, uint32_t);\n", c::symbol(o.func.entry)));
+    }
+    // Each function's entry index, named by the shards' direct calls.
+    for (entry, index) in functions {
+        s.push_str(&format!("const uint16_t {} = {index}u;\n", c::entry_index_symbol(*entry)));
     }
     s.push_str("\nstatic const H2GenEntry entries[] = {\n");
     for (a, k, owner) in entries {
@@ -681,6 +686,7 @@ mod tests {
             &[&hot],
             &entry_rows(&[&hot]).unwrap(),
             &BTreeMap::from([(0x1000, "shard_00001".to_owned())]),
+            &BTreeMap::new(),
             "",
             Codegen::default(),
         );
@@ -727,7 +733,7 @@ mod tests {
         // Static calls name function entries by index; interior ones never.
         assert_eq!(function_indices(&owners, &rows), BTreeMap::from([(0x1000, 1), (0x2000, 3)]));
         let home = BTreeMap::from([(0x1000, "shard_a".to_owned()), (0x2000, "shard_b".to_owned())]);
-        let table = registry(&owners, &rows, &home, "", Codegen::default());
+        let table = registry(&owners, &rows, &home, &BTreeMap::new(), "", Codegen::default());
         assert!(table.contains(concat!(
             "static const uint16_t pcmap[0x1001] = {\n",
             "    [0x0] = 1u,\n",
@@ -737,7 +743,7 @@ mod tests {
         )), "{table}");
         assert!(table.contains("entries, resumes, pcmap, 0x00001000u, 0x00002001u, H2_FIX_BOUNDS, 0u};"), "{table}");
         // No entries: no map.
-        let none = registry(&[], &[], &BTreeMap::new(), "", Codegen::default());
+        let none = registry(&[], &[], &BTreeMap::new(), &BTreeMap::new(), "", Codegen::default());
         assert!(none.contains("entries, resumes, 0, 0x00000000u, 0x00000000u, H2_FIX_BOUNDS, 0u};"), "{none}");
     }
 
@@ -799,7 +805,7 @@ mod tests {
         let table_of = |owners: &[Owner]| {
             let refs: Vec<&Owner> = owners.iter().collect();
             let rows = entry_rows(&refs).unwrap();
-            registry(&refs, &rows, &home, "", Codegen::accesses(true))
+            registry(&refs, &rows, &home, &BTreeMap::new(), "", Codegen::accesses(true))
         };
         let table = table_of(&owners);
         assert!(!table.contains("IMPRECISE"), "{table}");
@@ -810,9 +816,9 @@ mod tests {
 
     #[test]
     fn the_block_clock_declares_its_feature_and_its_defines() {
-        let table = registry(&[], &[], &BTreeMap::new(), "", Codegen::BLOCK_CLOCK);
+        let table = registry(&[], &[], &BTreeMap::new(), &BTreeMap::new(), "", Codegen::BLOCK_CLOCK);
         assert!(table.contains("H2GEN_FEATURE_ACCOUNTING | H2GEN_FEATURE_BLOCK_CLOCK | H2GEN_FEATURE_DIRECT"), "{table}");
-        let table = registry(&[], &[], &BTreeMap::new(), "", Codegen::accesses(true));
+        let table = registry(&[], &[], &BTreeMap::new(), &BTreeMap::new(), "", Codegen::accesses(true));
         assert!(!table.contains("BLOCK_CLOCK"), "{table}");
         assert!(Codegen::BLOCK_CLOCK.defines().contains("#define H2_BLOCK_CLOCK 1"));
         assert!(Codegen::BLOCK_CLOCK.defines().contains("#define H2_ACCOUNTING 1"));

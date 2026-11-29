@@ -244,7 +244,7 @@ set, so a pruned function still lifts on demand. **Code**:
 | Cache | Effect of a newly replaced piece | Change needed |
 |---|---|---|
 | emit receipt (`crates/apps/cli/src/emit_cache.rs`) | rebuilding `h2` with changed declarations invalidates the receipt | the receipt hashes the executable |
-| shard files | names depend on the entry address only, so no function moves; a shard that loses a function changes text, a shard that loses all of them is not written and the stale file is removed | none |
+| shard files | names depend on the entry address only, so no function moves; a shard that loses a function changes text (callers' direct-call indices are symbols, so other shards do not), a shard that loses all of them is not written and the stale file is removed | none |
 | object cache (`H2_OBJ_CACHE`) | untouched shards hit; changed shards compile smaller; emptied shards compile nothing | none |
 | entry table and pruned table | change with every prune set | they stay in their own file so one small object rebuilds |
 | clang and fast module stamps (`recomp::build_stamp`, `tier::fast_stamp`) | a changed replacement candidate or guest-call root invalidates a pruned module. Changing the effective `H2_LIFT_PRUNE` value also invalidates the module | `recomp::prune::stamp_digest` hashes the effective switch and, when enabled, the declared addresses before XBE analysis or the keep walk |

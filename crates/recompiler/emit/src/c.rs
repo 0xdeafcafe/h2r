@@ -82,7 +82,9 @@ pub struct OwnerShape<'a> {
     /// `accounting`): `H2_CLOCK` at the function entry and each loop trip.
     pub block_clock: bool,
     /// The module's function entries (each has a handler `h2fn_<entry>`)
-    /// and their entry indices (RUNTIME-CONTRACT.md §2, the entry table):
+    /// and their entry indices (RUNTIME-CONTRACT.md §2, the entry table;
+    /// the C names an index by [`entry_index_symbol`], which the registry
+    /// defines, so a shard's text does not hold the number):
     /// a call or tail jump to one may invoke it directly (`H2_DCALL`,
     /// `H2_DJUMP`; RUNTIME-CONTRACT.md §4, "Direct calls"), if the
     /// runtime's entry table holds it at that index. `None` emits every
@@ -232,6 +234,14 @@ pub fn dirty_at_exits(f: &IrFunction, home: u32) -> BTreeMap<u32, u32> {
         walk(b, dirty_in[&b.start], Some(&mut masks));
     }
     masks
+}
+
+/// The registry's constant holding function `entry`'s entry index. A
+/// direct call names the symbol instead of the number, so adding or
+/// removing a function renumbers the registry's rows without touching the
+/// text of any shard that calls one.
+pub fn entry_index_symbol(entry: u32) -> String {
+    format!("h2gen_ix_{entry:08x}")
 }
 
 /// The C symbol of an owner's handler.
@@ -456,7 +466,13 @@ impl<'a> Emitter<'a> {
         let mut out: String = self
             .direct
             .iter()
-            .map(|t| format!("TransferAbi {}(CpuAbi *, ExecCtxOpaque *, uint32_t);\n", symbol(*t)))
+            .map(|t| {
+                format!(
+                    "TransferAbi {}(CpuAbi *, ExecCtxOpaque *, uint32_t);\nextern const uint16_t {};\n",
+                    symbol(*t),
+                    entry_index_symbol(*t)
+                )
+            })
             .collect();
         out.push_str(&self.out);
         out
@@ -1307,12 +1323,10 @@ impl Emitter<'_> {
 
     /// `t`'s entry index if it is a function entry of the module, so its
     /// handler may be invoked directly; records it for a prototype.
-    fn direct_target(&mut self, t: u32) -> Option<u32> {
-        let index = self.shape.functions.and_then(|f| f.get(&t).copied());
-        if index.is_some() {
-            self.direct.insert(t);
-        }
-        index
+    fn direct_target(&mut self, t: u32) -> Option<String> {
+        self.shape.functions.filter(|f| f.contains_key(&t))?;
+        self.direct.insert(t);
+        Some(entry_index_symbol(t))
     }
 
     /// `goto` a local block, or leave through an entry-routed jump so the
@@ -1362,7 +1376,7 @@ impl Emitter<'_> {
                 self.settle(lazy::ALL, d);
                 let spill = if self.x87 { "H2X87_SPILL()" } else { "(void)0" };
                 let dirty = self.dirty_at(pc);
-                self.line(d, format!("H2_DJUMP({}, {index}u, {t:#x}u, {spill}, {dirty:#x}u);", symbol(*t)));
+                self.line(d, format!("H2_DJUMP({}, {index}, {t:#x}u, {spill}, {dirty:#x}u);", symbol(*t)));
             }
             Control::Jump { target: Target::Direct(t), tail, .. } => {
                 self.line(d, self.go(Dest { pc: *t, tail: *tail }));
@@ -1404,7 +1418,7 @@ impl Emitter<'_> {
                 self.line(
                     d,
                     format!(
-                        "H2_DCALL({}, {index}u, {t:#x}u, {continuation:#x}u, {label}_{continuation:08x}, {spill}, {reload}, {refresh}, {dirty:#x}u);",
+                        "H2_DCALL({}, {index}, {t:#x}u, {continuation:#x}u, {label}_{continuation:08x}, {spill}, {reload}, {refresh}, {dirty:#x}u);",
                         symbol(*t)
                     ),
                 );
