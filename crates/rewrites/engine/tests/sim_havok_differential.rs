@@ -5533,7 +5533,7 @@ struct ShellCall {
 
 /// The callees the lifted shell reaches, stubbed: entry, kind, stack
 /// arguments, bytes the callee pops.
-const SH_STUBS: [(u32, ShellCallee, u32, u32); 27] = [
+const SH_STUBS: [(u32, ShellCallee, u32, u32); 26] = [
     (0x0014_6bf0, ShellCallee::Pressure, 0, 0),
     (0x0032_12d6, ShellCallee::Control, 2, 0),
     (0x0030_ed40, ShellCallee::PairsMerge, 1, 0),
@@ -5559,7 +5559,6 @@ const SH_STUBS: [(u32, ShellCallee, u32, u32); 27] = [
     (SH_CSTEP, ShellCallee::ConstraintStep, 1, 4),
     (SH_ESTEP, ShellCallee::EntityStep, 2, 8),
     (SH_EFINISH, ShellCallee::EntityFinish, 1, 4),
-    (0x0031_c100, ShellCallee::PairIntegrate, 3, 0),
     (SH_LISTENER1, ShellCallee::Listener1, 1, 4),
     // The thread LIFO's virtuals, which the arrays (lifted in the oracle, `engine::havok_array`
     // in the model) call: slots 4, 5, 9 and 10.
@@ -5626,11 +5625,8 @@ impl ShellScript {
     }
 }
 
-/// The solver call's nine arguments: the first two and the rest folded into the third.
-fn sh_wide(callee: ShellCallee, mut args: [u32; 3], arg: &dyn Fn(u32) -> u32) -> [u32; 3] {
-    if callee == ShellCallee::PairIntegrate {
-        args[2] = (2..9).fold(0u32, |acc, i| acc.rotate_left(7) ^ arg(i));
-    }
+/// The stubs' first three arguments as logged.
+fn sh_wide(_callee: ShellCallee, args: [u32; 3], _arg: &dyn Fn(u32) -> u32) -> [u32; 3] {
     args
 }
 
@@ -5676,7 +5672,10 @@ fn sh_world(r: &mut Rng, mem: &mut FlatMemory) {
                 word(mem, body + 0x4c, at);
                 word(mem, body + 0x50, r.below(3));
                 word(mem, body + 0x58, at + 0x100);
-                word(mem, body + 0x5c, [0u32, 0, 0, 1, 2][r.below(5) as usize]);
+                // No pairs: the island solve `0x31c100` is `sim_havok::island_solve` in the model and
+                // has its own differential test over islands it can read; random words would stop it.
+                let _ = r.below(5);
+                word(mem, body + 0x5c, 0);
                 word(mem, body + 0x3c, at + 0x40);
                 word(mem, body + 0x40, r.below(3));
                 // The island's times and count, against the world's limits.
@@ -6042,7 +6041,6 @@ fn sh_call(callee: ShellCallee, target: u32, ecx: u32, edi: u32, args: [u32; 3],
         ShellCallee::Quiet | ShellCallee::QuietRest => (call.ecx, call.a0, call.a1) = (ecx, sh_norm(a0), a1),
         ShellCallee::ConstraintStep | ShellCallee::EntityFinish => (call.ecx, call.a0) = (ecx, a0),
         ShellCallee::EntityStep => (call.ecx, call.a0, call.a1) = (ecx, a0, a1),
-        ShellCallee::PairIntegrate => (call.a0, call.a1, call.a2) = (a0, a1, a2),
         ShellCallee::PairsMerge => (call.esi, call.a0) = (edi, a0),
         ShellCallee::BroadphaseQuery => (call.ecx, call.a0, call.a1) = (ecx, a0, sh_norm(a1)),
         ShellCallee::ConstraintLeave => (call.ecx, call.a0) = (sh_norm(ecx), a0),

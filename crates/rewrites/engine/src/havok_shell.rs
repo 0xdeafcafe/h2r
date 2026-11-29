@@ -71,6 +71,8 @@ use guest_layout::entry::GuestCall;
 use guest_layout::memory::{GuestMemory, MemFault};
 use sim_world::{Access, StoreId, StoreSet, Tick};
 
+use sim_havok::island_solve;
+
 use crate::havok_array::ArrayOp;
 use crate::havok_passes::{Agents, Broadphase, Pairs, Step, frame};
 use crate::havok_split::Split;
@@ -179,8 +181,6 @@ pub enum Callee {
     EntityStep,
     /// An entity body's `vt[+4]` (thiscall body, `(input + 0x10)`, `ret 4`).
     EntityFinish,
-    /// `0x31c100`: the solver over an island with pairs (cdecl, nine arguments).
-    PairIntegrate,
     /// A deactivation listener's virtual (thiscall, `ecx` = the listener,
     /// one argument, `ret 4`): slot 2 with the island for the world's listeners,
     /// slot 1 with the entity for an entity's.
@@ -210,7 +210,7 @@ const fn declared(entry: u32, name: &'static str, reads: StoreSet, writes: Store
 /// The callees the row declares, indexed by [`Callee`]. The step, the
 /// overflow handling and the destructor may run any Halo callback, so they
 /// read and write both stores; the sync writes the object it names.
-pub const CALLEES: [Declared; 34] = [
+pub const CALLEES: [Declared; 33] = [
     declared(0x0014_6bf0, "physics_pressure_check", PHYSICS, PHYSICS),
     declared(0x0032_12d6, "controlfp", StoreSet::EMPTY, StoreSet::EMPTY),
     declared(0x0030_ed40, "havok_pairs_merge", BOTH, BOTH),
@@ -243,7 +243,6 @@ pub const CALLEES: [Declared; 34] = [
     declared(0, "havok_constraint_step", BOTH, BOTH),
     declared(0, "havok_entity_step", BOTH, BOTH),
     declared(0, "havok_entity_finish", BOTH, BOTH),
-    declared(0x0031_c100, "havok_island_solve", BOTH, BOTH),
     // Not a function: the target is the listener's table's, read at the call.
     declared(0, "havok_deactivation_listener", BOTH, BOTH),
     // Not functions: the targets are the LIFO's table's, read at the call.
@@ -269,7 +268,6 @@ pub const GUEST_CALLS: &[u32] = &[
     0x001c_4a20,
     0x0037_28c0,
     0x0031_6460,
-    0x0031_c100,
 ];
 
 /// One guest call the shell makes.
@@ -1877,20 +1875,22 @@ impl Shell {
                 Stage::IntegratePairs { island, input } => {
                     let pairs = m.u32(island.wrapping_add(0x5c))?;
                     if pairs != 0 {
+                        // `0x31c100(step, info, pairs, gravity, island, entities, n, constraints, m)`.
                         let w = m.u32(island.wrapping_add(0x20))?.wrapping_add(0xe0);
-                        let args = [
-                            input.wrapping_add(0x10),
-                            input.wrapping_add(0x20),
-                            input.wrapping_add(0x50),
-                            w,
+                        let args = island_solve::Args {
+                            step: input.wrapping_add(0x10),
+                            info: input.wrapping_add(0x20),
+                            pairs: input.wrapping_add(0x50),
+                            gravity: w,
                             island,
-                            m.u32(island.wrapping_add(0x3c))?,
-                            m.u32(island.wrapping_add(0x40))?,
-                            m.u32(island.wrapping_add(0x58))?,
-                            pairs,
-                        ];
+                            entities: m.u32(island.wrapping_add(0x3c))?,
+                            entity_count: m.u32(island.wrapping_add(0x40))?,
+                            constraints: m.u32(island.wrapping_add(0x58))?,
+                            constraint_count: pairs,
+                        };
+                        solve_island(m, &args)?;
                         self.stage = self.after_int;
-                        return Ok(self.call(Want::new(Callee::PairIntegrate).args(&args)));
+                        continue;
                     }
                     stream_off(m, "in the island integrate")?;
                     let b = m.u32(island.wrapping_add(0x40))?.wrapping_sub(1);
@@ -2429,6 +2429,38 @@ fn overflow_close(m: &mut dyn GuestMemory, mark: Mark, subject: u32) -> Result<(
     if overflow_used(m)? != m.u32(mark.used)? {
         m.set_u8(subject.wrapping_add(0xae), 1)?;
         m.set_u8(OVERFLOW_FLAG, 1)?;
+    }
+    Ok(())
+}
+
+/// The guest's words, for the island solve's journal.
+struct SolveWords<'a>(&'a dyn GuestMemory);
+
+impl sim_havok::mem::Words for SolveWords<'_> {
+    fn get(&self, addr: u32) -> Option<u32> {
+        self.0.u32(addr).ok()
+    }
+}
+
+/// `0x31c100`, the island solve, is `sim_havok::island_solve`: run on a journal over the guest's
+/// words, then its words stored. The float state is the step's (every exception masked, round to
+/// nearest, [`X87_CONTROL`]). The model answers the classes and shapes retail's solve meets in the
+/// game; one it declines (an unported motion or constraint class, an island past its buffer, a
+/// non-finite operand) has no lifted entry to go to, and is a named stop with the reason. The
+/// timer stream's records have no port, as in the passes.
+fn solve_island(m: &mut dyn GuestMemory, args: &island_solve::Args) -> Result<(), MemFault> {
+    stream_off(m, "in the island solve")?;
+    let writes = {
+        let words = SolveWords(&*m);
+        let mut journal = sim_havok::mem::Journal::new(&words);
+        let fpu = sim_havok::jacobian::Fpu { mxcsr: MXCSR_MASKS, control: X87_CONTROL };
+        match island_solve::solve(&mut journal, args, fpu) {
+            Ok(_) => journal.finish(),
+            Err(reason) => panic!("physics.solve: the island solve declined ({}): 0x31c100 has no lifted fallback, the island {:#x} stops here", reason.name(), args.island),
+        }
+    };
+    for (at, word) in writes {
+        m.set_u32(at, word)?;
     }
     Ok(())
 }
@@ -3006,12 +3038,20 @@ mod tests {
         assert_eq!((calls[2].ecx, calls[2].target, calls[2].args.clone()), (Some(b2), 0x0070_0208, vec![input + 0x10, world + 0xe0]));
         assert_eq!((calls[3].ecx, calls[3].target, calls[3].args.clone()), (Some(b2), 0x0070_0204, vec![input + 0x10]));
         assert_eq!(calls[4].ecx, Some(b1));
-        // With pairs the entities are not stepped: the solver gets the island's words.
-        g.put_u32(island + 0x5c, 3).put_u32(island + 0x58, 0x0061_0f00);
-        let calls = run(&mut g);
-        assert_eq!(calls.len(), 3);
-        assert_eq!(calls[2].callee, C::PairIntegrate);
-        assert_eq!(calls[2].args, [input + 0x10, input + 0x20, input + 0x50, world + 0xe0, island, ents, 2, 0x0061_0f00, 3]);
+    }
+
+    /// `0x31c100` is `sim_havok::island_solve`, run inline, with no lifted entry behind it: an
+    /// island with pairs that the model declines (here, words it cannot read) is a named stop.
+    #[test]
+    #[should_panic(expected = "physics.solve: the island solve declined (")]
+    fn the_island_solve_is_inline_and_a_decline_is_a_named_stop() {
+        let mut g = guest(WORLD_OBJECT);
+        g.map(0x0061_0000, 0x1000);
+        let island = 0x0061_0000;
+        g.put_u32(island + 0x20, WORLD_OBJECT).put_u32(island + 0x5c, 3);
+        let mut shell = Shell::new(BLOCK);
+        (shell.step_world, shell.stage, shell.after_int) = (WORLD_OBJECT, Stage::IntegratePairs { island, input: WORLD_OBJECT + 0x800 }, Stage::Finished);
+        while let Next::Call(_) = shell.advance(&mut g, 0).unwrap() {}
     }
 
     /// `0x316b30`: the island's times grow by `dt`; past the first limit it falls by it and the
