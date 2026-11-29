@@ -102,6 +102,15 @@ Layer 19 takes fog vector 41 and scalar 39 from the view captured at layer begin
 
   The section's vertex buffer descriptors come in order, each stream's format the record of its type in the table at `0x0043f408` (`0x15` bytes a type: the type, then up to ten (semantic, format) pairs; semantic `0xfe` skips bytes, any other negative one ends it). The classification lists per register `v<i>` the semantic it reads; the declaration puts each attribute in the register reading its semantic. The format codes are the Xbox vertex types in order (float 1..4, packed bytes 1..4, shorts 1..4, normalised shorts 1..4, normalised packed 11:11:10, `D3DCOLOR`). The table is read from guest memory when the map is first seen, never copied.
 
+  The draw adds streams only for a record lit by the structure (`0x0004d2c4`..`0x0004d362`: `+0xc` bits 18..28 not `0x7ff` and implementation not 2): the structure's lighting bucket (`+0x44`, `0x38` bytes) gives its lighting stream, which `0x0001c8c0` declares as type `0x30` (`0x0001c9e0`), and its colour stream (`0x0004dc60`, type `0x2e` or `0x2f`). `0x0001c8c0` returns false while a semantic the classification lists (`0x0001cb70`) has no stream, and the draw then skips the part (`0x0004d5a5`). A model record outside the structure's lighting gets implementation 2 or 3 ([native-objects-first-person.md](native-objects-first-person.md)), so implementations 0 and 1 never draw for it.
+
+  | `vrtx` | Rigid (0, 1) | Rigid boned (2, 3) | Skinned (4..6) | Unsupplied by the section |
+  |---|---|---|---|---|
+  | `lightmap_pervertex*` | `v5`, `v6` (`0x0060`) | `v6`, `v7` (`0x00c0`) | `v7`, `v8` (`0x0180`) | semantic 8 (lighting vector), 14 (vertex colour) |
+  | `lightmap_perpixel*` | `v5`, `v6` | `v6`, `v7` | `v7`, `v8` | semantic 8, 9 (lightmap coordinate) |
+
+  The other object programs list semantics 0 to 6 (position, node indices, node weights, coordinate, normal, binormal, tangent), which the section's own streams give. A refusal names each missing register's semantic and says when only a structure-lit record's draw adds them (`object_streams::describe_unsupplied`). Building the structure's lighting and colour streams per record for such records is not done: the bucket data is per placement, not per model.
+
   A section's streams are gathered once per declaration, each register's guest bytes in a 16-byte slot (`object_streams::gather`). The vertex unit converts them with the formats and shader fetch the D3D path's default (GPU) fetch uses (`object_program_gpu::vertex_fetch`, `input_fetch`; `NORMSHORT3` as `snorm16x4` read `(x, y, z, 1)`, and so on).
 
   Conversion stays on the GPU because a CPU division can round another way than the GPU's normalised conversion. A part whose layer-3 pass tests depth `Equal` against the depth its D3D pass wrote with the same program then fails wherever w differs in the last bit.

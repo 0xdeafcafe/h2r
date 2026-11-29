@@ -246,6 +246,77 @@ pub fn registers(declaration: &[Element]) -> u16 {
     declaration.iter().fold(0, |m, e| m | 1 << e.register)
 }
 
+/// The semantic of the lighting vector: stream type `0x30`'s one
+/// attribute, which `0x0001c8c0` forces on the lighting stream a
+/// structure-lit record's draw adds.
+pub const LIGHTING_VECTOR: u16 = 8;
+/// The semantic of the lightmap coordinate (stream types `0x1e`, `0x1f`).
+pub const LIGHTMAP_COORDINATE: u16 = 9;
+/// The semantic of the per-vertex colour (stream types `0x2e`, `0x2f`).
+pub const VERTEX_COLOUR: u16 = 14;
+
+/// What a semantic names, as the stream format table (`0x0043f408`) and
+/// the `vrtx` classifications use it; `None` for one not identified.
+pub fn semantic_name(semantic: u16) -> Option<&'static str> {
+    Some(match semantic {
+        0 => "position",
+        1 => "node indices",
+        2 => "node weights",
+        3 => "texture coordinate",
+        4 => "normal",
+        5 => "binormal",
+        6 => "tangent",
+        LIGHTING_VECTOR => "lighting vector",
+        LIGHTMAP_COORDINATE => "lightmap coordinate",
+        VERTEX_COLOUR => "vertex colour",
+        _ => return None,
+    })
+}
+
+/// Whether the object draw gives `semantic` only to a record lit by the
+/// structure (`+0xc` bits 18..28 not `0x7ff`, implementation not 2;
+/// `0x0004d2c4`..`0x0004d362`): the lighting and colour streams of the
+/// structure's lighting bucket, never a model section's own buffers. No
+/// stream of any object draw gives the lightmap coordinate.
+pub fn structure_lit_only(semantic: u16) -> bool {
+    matches!(semantic, LIGHTING_VECTOR | LIGHTMAP_COORDINATE | VERTEX_COLOUR)
+}
+
+/// The registers `semantics` lists that `supplied` (a [`registers`]
+/// mask) leaves out, each with its semantic, by register.
+pub fn unsupplied(semantics: &[u16], supplied: u16) -> Vec<(u8, u16)> {
+    semantics
+        .iter()
+        .enumerate()
+        .take(16)
+        .filter(|&(r, _)| supplied & 1 << r == 0)
+        .map(|(r, &s)| (r as u8, s))
+        .collect()
+}
+
+/// [`unsupplied`] as text for a refusal: `v5 lighting vector, v6
+/// lightmap coordinate`, and when every one is [`structure_lit_only`],
+/// that only a structure-lit record's draw gives them. Empty when the
+/// declaration gives every listed register.
+pub fn describe_unsupplied(semantics: &[u16], supplied: u16) -> String {
+    let missing = unsupplied(semantics, supplied);
+    if missing.is_empty() {
+        return String::new();
+    }
+    let names: Vec<String> = missing
+        .iter()
+        .map(|&(r, s)| match semantic_name(s) {
+            Some(n) => format!("v{r} {n}"),
+            None => format!("v{r} semantic {s}"),
+        })
+        .collect();
+    let mut out = names.join(", ");
+    if missing.iter().all(|&(_, s)| structure_lit_only(s)) {
+        out.push_str(": only a structure-lit record's draw adds these");
+    }
+    out
+}
+
 /// One stream's bytes and vertex stride.
 #[derive(Clone, Copy, Debug)]
 pub struct StreamData<'a> {
@@ -389,6 +460,52 @@ mod tests {
         // A semantic listed twice: the later register.
         let d = declaration(&[0, 0], &streams[..1]);
         assert_eq!(d.iter().map(|e| e.register).collect::<Vec<_>>(), vec![1]);
+    }
+
+    /// The classifications of `lightmap_pervertex` and `lightmap_perpixel`
+    /// (rigid, rigid boned, skinned) over a section's own streams: a
+    /// compressed position with node indices and weights (type 8), a
+    /// coordinate (`0x19`) and the tangent frame (`0x1b`).
+    #[test]
+    fn the_structure_lit_registers_are_what_a_sections_streams_leave_out() {
+        let skin: [u16; 7] = [0, 1, 2, 3, 4, 5, 6];
+        let streams = vec![
+            vec![
+                StreamElement::Attribute { semantic: 0, format: Attribute::NormShort(3) },
+                StreamElement::Attribute { semantic: 1, format: Attribute::PByte(3) },
+                StreamElement::Attribute { semantic: 2, format: Attribute::PByte(3) },
+            ],
+            vec![StreamElement::Attribute { semantic: 3, format: Attribute::NormShort(2) }],
+            vec![
+                StreamElement::Attribute { semantic: 4, format: Attribute::NormPacked3 },
+                StreamElement::Attribute { semantic: 5, format: Attribute::NormPacked3 },
+                StreamElement::Attribute { semantic: 6, format: Attribute::NormPacked3 },
+            ],
+        ];
+        // (semantics, unsupplied mask): per-vertex then per-pixel, rigid
+        // (v5, v6), rigid boned (v6, v7) and skinned (v7, v8).
+        let cases: [(Vec<u16>, u16, [u16; 2]); 6] = [
+            (vec![0, 3, 4, 5, 6, 8, 14], 0x0060, [8, 14]),
+            (vec![0, 1, 3, 4, 5, 6, 8, 14], 0x00c0, [8, 14]),
+            ([&skin[..], &[8u16, 14][..]].concat(), 0x0180, [8, 14]),
+            (vec![0, 3, 4, 5, 6, 8, 9], 0x0060, [8, 9]),
+            (vec![0, 1, 3, 4, 5, 6, 8, 9], 0x00c0, [8, 9]),
+            ([&skin[..], &[8u16, 9][..]].concat(), 0x0180, [8, 9]),
+        ];
+        for (semantics, mask, missing) in cases {
+            let d = declaration(&semantics, &streams);
+            let full = (1u16 << semantics.len()) - 1;
+            assert_eq!(full & !registers(&d), mask, "{semantics:?}");
+            let got: Vec<u16> = unsupplied(&semantics, registers(&d)).into_iter().map(|(_, s)| s).collect();
+            assert_eq!(got, missing);
+            let text = describe_unsupplied(&semantics, registers(&d));
+            assert!(text.ends_with("only a structure-lit record's draw adds these"), "{text}");
+        }
+        let text = describe_unsupplied(&[0, 8, 9], 1);
+        assert_eq!(text, "v1 lighting vector, v2 lightmap coordinate: only a structure-lit record's draw adds these");
+        // A section's own semantic missing is not the structure's.
+        assert_eq!(describe_unsupplied(&[0, 5, 13], 1), "v1 binormal, v2 semantic 13");
+        assert_eq!(describe_unsupplied(&skin, 0x7f), "");
     }
 
     #[test]
