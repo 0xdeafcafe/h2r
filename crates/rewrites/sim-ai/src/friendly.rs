@@ -68,8 +68,8 @@ pub struct Candidate {
 
 /// `1c8940` (`esi` the element, written; `edi` an object; stack 0 a prop reference or none): the
 /// element for the object: `df5f0`'s point, height and radius.
-pub fn f1c8940(cx: &mut AiCx, object: u32, tag: u32) -> Candidate {
-    let (point, height, radius) = x::obj::fdf5f0(cx, object);
+pub async fn f1c8940(cx: &mut AiCx, object: u32, tag: u32) -> Candidate {
+    let (point, height, radius) = x::obj::fdf5f0(cx, object).await;
     Candidate {
         round: height == 0.0,
         point,
@@ -94,7 +94,7 @@ fn put(out: &mut [Candidate], at: i16, c: Candidate) {
 /// of its prop references that are non-hostile, in view of the actor, level 1 and bipeds; and, when
 /// its team stands with team 1, every player's biped that is neither riding the actor's target
 /// nor in a vehicle it rides. Returns how many it put in `out`.
-pub fn f1c89b0(cx: &mut AiCx, actor: Handle, max: i16, out: &mut [Candidate]) -> i16 {
+pub async fn f1c89b0(cx: &mut AiCx, actor: Handle, max: i16, out: &mut [Candidate]) -> i16 {
     let mut count: i16 = 0;
     let clump = cx.actor(actor).clump();
     if clump != NONE {
@@ -115,7 +115,7 @@ pub fn f1c89b0(cx: &mut AiCx, actor: Handle, max: i16, out: &mut [Candidate]) ->
             if cx.obj(unit).kind != 0 {
                 continue;
             }
-            put(out, count, f1c8940(cx, unit, NONE));
+            put(out, count, f1c8940(cx, unit, NONE).await);
             count += 1;
         }
     }
@@ -150,11 +150,11 @@ pub fn f1c89b0(cx: &mut AiCx, actor: Handle, max: i16, out: &mut [Candidate]) ->
         if count >= max {
             continue;
         }
-        put(out, count, f1c8940(cx, object, handle));
+        put(out, count, f1c8940(cx, object, handle).await);
         count += 1;
     }
     let team = cx.actor(actor).team();
-    if x::game::f1df560(cx, team, 1) {
+    if x::game::f1df560(cx, team, 1).await {
         return count;
     }
     // The players' array, in slot order; the third loop never tests `max`.
@@ -179,14 +179,14 @@ pub fn f1c89b0(cx: &mut AiCx, actor: Handle, max: i16, out: &mut [Candidate]) ->
         }
         let parent = cx.obj(unit).field(foreign::OBJECT_14);
         if parent != NONE {
-            let carrier = x::obj::fbaf40(cx, parent);
+            let carrier = x::obj::fbaf40(cx, parent).await;
             let ridden = if cx.obj(carrier).kind == 1 { carrier } else { parent };
             if ridden == cx.actor(actor).o26c() {
                 continue;
             }
         }
-        let tag = x::ai::f25d810(cx, unit, actor, 0);
-        put(out, count, f1c8940(cx, unit, tag));
+        let tag = x::ai::f25d810(cx, unit, actor, 0).await;
+        put(out, count, f1c8940(cx, unit, tag).await);
         count += 1;
     }
     count
@@ -198,18 +198,18 @@ pub fn f1c89b0(cx: &mut AiCx, actor: Handle, max: i16, out: &mut [Candidate]) ->
 /// the prop reference of the one it hits (none when it hits none, or the friendly came from no
 /// prop reference). A candidate with no height is a sphere (`11e5e0`), any other a vertical
 /// segment (`11ea30`).
-pub fn f1c8d20(cx: &mut AiCx, direction: [f32; 3], actor: Handle, leave_out: u32, origin: [f32; 3]) -> (bool, u32) {
+pub async fn f1c8d20(cx: &mut AiCx, direction: [f32; 3], actor: Handle, leave_out: u32, origin: [f32; 3]) -> (bool, u32) {
     let mut list = [Candidate::default(); CANDIDATES];
-    let count = f1c89b0(cx, actor, CANDIDATES as i16, &mut list);
+    let count = f1c89b0(cx, actor, CANDIDATES as i16, &mut list).await;
     let mut i: i16 = 0;
     if count > 0 {
         loop {
             let c = list[i as usize];
             if c.object != leave_out {
                 let hit = if c.round {
-                    x::coll::f11e5e0(cx, c.point, origin, direction, c.radius)
+                    x::coll::f11e5e0(cx, c.point, origin, direction, c.radius).await
                 } else {
-                    x::coll::f11ea30(cx, c.point, c.vector, origin, direction, c.radius)
+                    x::coll::f11ea30(cx, c.point, c.vector, origin, direction, c.radius).await
                 };
                 if hit {
                     return (false, c.tag);
@@ -231,7 +231,7 @@ pub fn f1c8d20(cx: &mut AiCx, direction: [f32; 3], actor: Handle, leave_out: u32
 /// walked in 0.2-second steps; each step's position is `p + v dt + g dt^2 / 2` and the velocity's z
 /// gains `g dt`. The flag clears one of the test flags.
 #[allow(clippy::too_many_arguments)]
-pub fn f1c9290(
+pub async fn f1c9290(
     cx: &mut AiCx,
     velocity: [f32; 3],
     actor: Handle,
@@ -242,7 +242,7 @@ pub fn f1c9290(
     flagged: bool,
 ) -> bool {
     let mut list = [Candidate::default(); CANDIDATES];
-    let count = f1c89b0(cx, actor, CANDIDATES as i16, &mut list);
+    let count = f1c89b0(cx, actor, CANDIDATES as i16, &mut list).await;
     let flags = if flagged { ARC_FLAGS_FLAGGED } else { ARC_FLAGS };
     let end = time * ARC_SHARE;
     let mut v = velocity;
@@ -255,11 +255,11 @@ pub fn f1c9290(
         let half_dt2_g = dt * dt * gravity * HALF;
         let n = [v[0] * dt + p[0], v[1] * dt + p[1], half_dt2_g + (dt * v[2] + p[2])];
         let delta = [n[0] - p[0], n[1] - p[1], n[2] - p[2]];
-        if x::coll::f1697c0(cx, flags, p, delta, pass) {
+        if x::coll::f1697c0(cx, flags, p, delta, pass).await {
             return false;
         }
         for c in list.iter().take(count.max(0) as usize) {
-            if x::coll::f11ea30(cx, c.point, c.vector, p, delta, c.radius) {
+            if x::coll::f11ea30(cx, c.point, c.vector, p, delta, c.radius).await {
                 return false;
             }
         }

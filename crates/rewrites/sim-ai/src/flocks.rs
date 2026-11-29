@@ -71,7 +71,7 @@ impl Wander {
 
 /// `293830`: the sixth system: each flock of the array is stepped (`293b30`) in slot order,
 /// for as long as the AI update stays enabled.
-pub fn f293830(cx: &mut AiCx) {
+pub async fn f293830(cx: &mut AiCx) {
     let mut at: i32 = -1;
     while cx.ai.globals.enabled() != 0 {
         let from = at + 1;
@@ -81,7 +81,7 @@ pub fn f293830(cx: &mut AiCx) {
         };
         let h = cx.ai.flocks.handle_at(i as u16).expect("a slot just found is live");
         at = i;
-        f293b30(cx, h);
+        f293b30(cx, h).await;
     }
 }
 
@@ -129,7 +129,7 @@ fn flock_of<'a>(cx: &'a AiCx<'_>, flock: Handle) -> &'a crate::records::Flock {
 /// runs and each object's swarm block is stepped: a block flagged `+0xc` has its object released
 /// (`b8540`), a block flagged `+0xe` is handed to `294380` and its counter cleared, any other
 /// counts a tick in `+0x10` and is flagged `+0xc` once the count passes three seconds of ticks.
-pub fn f293b30(cx: &mut AiCx, flock: Handle) {
+pub async fn f293b30(cx: &mut AiCx, flock: Handle) {
     let definition = flock_of(cx, flock).definition();
     if definition < 0 {
         return;
@@ -141,7 +141,7 @@ pub fn f293b30(cx: &mut AiCx, flock: Handle) {
         cx.ai.flocks.get_mut(flock).expect("live").set_o0c(0);
         return;
     }
-    if x::ai::f2938c0(cx, flock) {
+    if x::ai::f2938c0(cx, flock).await {
         {
             let f = cx.ai.flocks.get_mut(flock).expect("live");
             let timer = f.spawn_timer();
@@ -158,7 +158,7 @@ pub fn f293b30(cx: &mut AiCx, flock: Handle) {
             if def.f1c > 0.0 {
                 rate = def.f1c;
             }
-            if x::ai::f293130(cx, flock) != NONE {
+            if x::ai::f293130(cx, flock).await != NONE {
                 let ticks = x::game::f1469f0(cx, 1.0f32 / rate);
                 let r = cx.rng.next_u32() >> 16;
                 let whole = ticks.wrapping_mul(3);
@@ -173,7 +173,7 @@ pub fn f293b30(cx: &mut AiCx, flock: Handle) {
     if flock_of(cx, flock).count() <= 0 {
         return;
     }
-    x::ai::f293a20(cx, flock);
+    x::ai::f293a20(cx, flock).await;
     let mut it = FlockIter { next: flock_of(cx, flock).first_object(), current: NONE };
     let x = fp::x87();
     while let Some(object) = f2955b0(cx, &mut it) {
@@ -187,9 +187,9 @@ pub fn f293b30(cx: &mut AiCx, flock: Handle) {
             body.field(foreign::block_at::<u8>(block, 0xe)),
         );
         if released != 0 {
-            x::obj::fb8540(cx, object);
+            x::obj::fb8540(cx, object).await;
         } else if handed != 0 {
-            x::ai::f294380(cx, flock, object);
+            x::ai::f294380(cx, flock, object).await;
             cx.obj_mut(object.raw()).set_field(foreign::block_at::<i16>(block, 0x10), 0);
         } else {
             let rate = f32::from(cx.tick.rate_hz as i16);
@@ -445,7 +445,7 @@ pub fn f295bd0(cx: &mut AiCx, flag: bool) {
 /// `2959c0`: the command scripts' notice state for the tick: the countdowns of the three picked
 /// actors run down and send the actor's unit the notice when one ends; then the mode
 /// (waiting or running) decides, from the scenario's three durations, whether to pick again.
-pub fn f2959c0(cx: &mut AiCx) {
+pub async fn f2959c0(cx: &mut AiCx) {
     let now = cx.tick.tick;
     let Some(block) = cx.tags.scenario_ai() else {
         return;
@@ -476,7 +476,7 @@ pub fn f2959c0(cx: &mut AiCx) {
                 let unit = cx.actor(Handle::from_raw(picked)).unit();
                 if unit != NONE {
                     let code = if cx.ai.script_globals.mode() != 0 { 0x11 } else { 0x10 };
-                    x::unit::f114b60(cx, NONE, code, Handle::from_raw(unit), 0xe, 0);
+                    x::unit::f114b60(cx, NONE, code, Handle::from_raw(unit), 0xe, 0).await;
                 }
             }
         }

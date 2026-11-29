@@ -203,20 +203,20 @@ pub const ENTRIES: &[crate::entry::Entry] = &[];
 /// arrays empty, the blocks zero), then the init calls of each group. The retail allocator's
 /// memory is the store's own here, so the array makers (`16b5f0` and the block allocations) are
 /// the pools `Ai::new` builds, and what is left of each call is its init.
-pub fn f1c7790(cx: &mut crate::cx::AiCx) {
+pub async fn f1c7790(cx: &mut crate::cx::AiCx) {
     let squads = cx.ai.squads.capacity();
     *cx.ai = Ai::with_squad_capacity(squads);
     f1c7fa0(cx);
     f1dfae0(cx);
     crate::swarms::f28d930(cx);
-    crate::x::ai::f25c170(cx);
-    crate::x::ai::f200930(cx);
+    crate::x::ai::f25c170(cx).await;
+    crate::x::ai::f200930(cx).await;
     // The joint array's first-free word.
     cx.ai.word_4f5768 = -1;
-    crate::x::ai::f257d00(cx);
-    crate::x::ai::f20b930(cx);
+    crate::x::ai::f257d00(cx).await;
+    crate::x::ai::f20b930(cx).await;
     crate::flocks::f292130(cx);
-    crate::x::ai::f1a6d80(cx);
+    crate::x::ai::f1a6d80(cx).await;
 }
 
 /// `1c7fa0`: the AI globals block is zero, and each player slot holds no player and no near object.

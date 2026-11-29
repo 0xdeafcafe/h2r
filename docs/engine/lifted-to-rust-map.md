@@ -137,10 +137,10 @@ port.
 |---|---:|---:|---|
 | behaviours | 434 | 110 | `sim_ai::behaviour` |
 | action: aim, fire, move | 161 | 84 | `sim_ai::action::{aim, fire, movement}` |
-| squads, orders, swarms, flocks | 215 | 71 | `sim_ai::{squads, orders, swarms}` |
+| squads, orders, swarms (with `28e770`), flocks (with `292130`, `293b30`), the friendlies in the way (`1c8940`, `1c89b0`, `1c8d20`, `1c9290`) | 215 | 71 | `sim_ai::{squads, orders, swarms, flocks, friendly}` |
 | targeting | 84 | 40 | `sim_ai::targeting` |
 | path build and search | 79 | 31 | `sim_ai::path` |
-| actors | 95 | 22 | `sim_ai::actors` |
+| actors (with `1e3b60`) | 95 | 22 | `sim_ai::actors` |
 | command scripts | 90 | 20 | `sim_ai::command_scripts` |
 | dialogue | 44 | 19 | `sim_ai::dialogue` |
 | perception, clumps, firing positions | 146 | 40 | `sim_ai::{perception, clumps, firing_positions}` |

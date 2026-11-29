@@ -78,7 +78,7 @@ impl ActorIter {
 /// `1df5d0` (`cx` a team, `si` another): whether the teams stand in the game's relation. In mode 1
 /// the relation is the bit `a * 16 + b` of the game's team matrix (both under 16); in mode 2 it is
 /// not `15e020(a, b)`; in any other mode the teams are the same. Either team none is no relation.
-pub fn f1df5d0(cx: &mut AiCx, a: i16, b: i16) -> bool {
+pub async fn f1df5d0(cx: &mut AiCx, a: i16, b: i16) -> bool {
     if a == -1 || b == -1 {
         return false;
     }
@@ -89,7 +89,7 @@ pub fn f1df5d0(cx: &mut AiCx, a: i16, b: i16) -> bool {
             }
             x::game::fbfe60(cx, i32::from(a) * 16 + i32::from(b))
         }
-        2 => !x::game::f15e020(cx, a, b),
+        2 => !x::game::f15e020(cx, a, b).await,
         _ => a == b,
     }
 }
@@ -140,7 +140,7 @@ fn held_weapon(body: &ObjectRecord) -> u32 {
 /// `1e13f0` (`eax` an actor): whether the actor's object is clear of the two body flags
 /// (bits 18 and 7) that mark it dead or removed: its unit's, or, when it has none, a
 /// swarm's, walked object by object. `false` when none qualifies.
-pub fn f1e13f0(cx: &mut AiCx, actor: Handle) -> bool {
+pub async fn f1e13f0(cx: &mut AiCx, actor: Handle) -> bool {
     let (unit, other) = {
         let a = cx.actor(actor);
         (a.unit(), a.other())
@@ -150,7 +150,7 @@ pub fn f1e13f0(cx: &mut AiCx, actor: Handle) -> bool {
         f >> 18 & 1 == 0 && f >> 7 & 1 == 0
     };
     if unit != NONE {
-        let top = x::obj::fbaf80(cx, Handle::from_raw(unit));
+        let top = x::obj::fbaf80(cx, Handle::from_raw(unit)).await;
         return flags_clear(cx, top);
     }
     if other == NONE {
@@ -224,14 +224,14 @@ pub fn held_weapon_of_actor(cx: &mut AiCx, actor: Handle) -> u32 {
 /// `1e22d0` (`bl` a flag, `actor` on the stack): `2628f0`, then for an actor in state 4, 5 or 6 whose
 /// `+0x4ba` has bit 15 or when the flag is clear `1f86a0`; resets the four six-byte entries at `+0x402` (all, or
 /// those whose second word has bit 15); then the behaviour hook at slot `+0x34` of every layer.
-pub fn f1e22d0(cx: &mut AiCx, flag: bool, actor: Handle) {
-    x::ai::f2628f0(cx, actor);
+pub async fn f1e22d0(cx: &mut AiCx, flag: bool, actor: Handle) {
+    x::ai::f2628f0(cx, actor).await;
     let (state, bit15) = {
         let a = cx.actor(actor);
         (a.o4ac(), a.o4b8() & 0x8000_0000 != 0)
     };
     if matches!(state, 4..=6) && (!flag || bit15) {
-        x::ai::f1f86a0(cx, actor);
+        x::ai::f1f86a0(cx, actor).await;
     }
     let a = cx.actor_mut(actor);
     let mut table = a.o402();
@@ -272,13 +272,13 @@ pub fn f1e53e0(cx: &mut AiCx, character: u32, key: i16) -> Option<CharBlock3c> {
 /// `1e3790` (`eax` an actor): counts the actor's two notice counters up; `26c120` decides
 /// whether the first one can report, and each reports once a tick-length of half a second has
 /// passed, one actor at a time (the globals' `+0xa` and `+0x10` hold the slot).
-pub fn f1e3790(cx: &mut AiCx, actor: Handle) {
+pub async fn f1e3790(cx: &mut AiCx, actor: Handle) {
     {
         let a = cx.actor_mut(actor);
         a.set_counter_a(a.counter_a().wrapping_add(1));
         a.set_counter_b(a.counter_b().wrapping_add(1));
     }
-    let reports = x::ai::f26c120(cx, actor);
+    let reports = x::ai::f26c120(cx, actor).await;
     let dt = cx.tick.dt;
     let mut notice_a = false;
     if reports {
@@ -360,11 +360,11 @@ pub fn f1e3860(cx: &mut AiCx, actor: Handle) {
 }
 
 /// `1e31b0` (`edi` a unit): hands the unit an idle control packet with its own aim and look.
-pub fn f1e31b0(cx: &mut AiCx, unit: Handle) {
+pub async fn f1e31b0(cx: &mut AiCx, unit: Handle) {
     let mut packet: UnitControl = x::unit::fc6ef0(cx);
     packet.set_animation_mode(0x0600_0085);
     packet.set_word_4(1);
-    let v = x::unit::f118e80(cx, unit);
+    let v = x::unit::f118e80(cx, unit).await;
     packet.set_vector_28(v);
     let (aim, look) = {
         let o = cx.obj(unit.raw());
@@ -372,14 +372,14 @@ pub fn f1e31b0(cx: &mut AiCx, unit: Handle) {
     };
     packet.set_vector_34(aim);
     packet.set_vector_40(look);
-    x::unit::fc6de0(cx, unit, &packet);
-    x::unit::fcbf60(cx, unit, 0);
+    x::unit::fc6de0(cx, unit, &packet).await;
+    x::unit::fcbf60(cx, unit, 0).await;
 }
 
 /// `1e4390` (`eax` an actor): builds the unit control packet from the actor's control block and
 /// hands it to the unit; sends it over the network when the unit has a controller slot and a
 /// session is up.
-pub fn unit_control(cx: &mut AiCx, actor: Handle) {
+pub async fn unit_control(cx: &mut AiCx, actor: Handle) {
     let (unit_raw, flag_8, packet_fields) = {
         let a = cx.actor(actor);
         (a.unit(), a.o8(), a.clone())
@@ -404,11 +404,11 @@ pub fn unit_control(cx: &mut AiCx, actor: Handle) {
     p.set_vector_4c(packet_fields.control_d());
     p.set_float_24(packet_fields.o824());
     if flag_8 != 0 {
-        x::unit::fcbf60(cx, unit, 1);
+        x::unit::fcbf60(cx, unit, 1).await;
         cx.actor_mut(actor).set_o8(0);
     }
     let unit_now = cx.actor(actor).unit();
-    x::unit::fc6de0(cx, Handle::from_raw(unit_now), &p);
+    x::unit::fc6de0(cx, Handle::from_raw(unit_now), &p).await;
     if control_slot != NONE && x::game::net_unit_control_wanted(cx) {
         x::game::f690d0(cx, &p);
     }
@@ -418,7 +418,7 @@ pub fn unit_control(cx: &mut AiCx, actor: Handle) {
 /// has stood still long enough and holds a weapon reloads on a chance and a drawn delay; every
 /// held weapon's rate and rounds are redrawn from the character's weapon block; the clump counts
 /// the actor; then `1e1a00`.
-pub fn f1e2a90(cx: &mut AiCx, actor: Handle) {
+pub async fn f1e2a90(cx: &mut AiCx, actor: Handle) {
     let weapon = held_weapon_of_actor(cx, actor);
     let mut block: Option<CharWeapon> = None;
     if weapon != NONE {
@@ -446,8 +446,8 @@ pub fn f1e2a90(cx: &mut AiCx, actor: Handle) {
             let u = cx.obj(unit_raw);
             (u.unit_field(UnitPart::WEAPON_INDEX), u.unit_field(UnitPart::LEFT_WEAPON_INDEX))
         };
-        let held = x::unit::fcbd50(cx, Handle::from_raw(unit_raw), i16::from(index_a));
-        if held == NONE && x::unit::fcbd50(cx, Handle::from_raw(unit_raw), i16::from(index_b)) == NONE {
+        let held = x::unit::fcbd50(cx, Handle::from_raw(unit_raw), i16::from(index_a)).await;
+        if held == NONE && x::unit::fcbd50(cx, Handle::from_raw(unit_raw), i16::from(index_b)).await == NONE {
             break 'upkeep;
         }
         // The chance, `0.1` to `0.6`, from the weapon's `+0x58`.
@@ -498,7 +498,7 @@ pub fn f1e2a90(cx: &mut AiCx, actor: Handle) {
         };
         let ticks = x::game::f1469f0(cx, scale);
         let unit = Handle::from_raw(cx.actor(actor).unit());
-        x::unit::fc6f80(cx, unit, i32::from(ticks), 0x21_0000);
+        x::unit::fc6f80(cx, unit, i32::from(ticks), 0x21_0000).await;
         cx.obj_mut(unit_raw).set_unit_field(UnitPart::TIMER_A, ticks as u8);
     }
     let _ = chance_drawn;
@@ -542,7 +542,7 @@ pub fn f1e2a90(cx: &mut AiCx, actor: Handle) {
                     if cx.engine_mode() == 1 && cx.ai.byte_4f55e0 != 0 {
                         v *= 0.5;
                     }
-                    x::weap::f101a10(cx, w, v);
+                    x::weap::f101a10(cx, w, v).await;
                 }
                 if b.s94 > 0 || b.s96 > 0 {
                     let r = cx.rng.next_u32();
@@ -553,7 +553,7 @@ pub fn f1e2a90(cx: &mut AiCx, actor: Handle) {
                         n = scaled as i32 as u16;
                     }
                     let mut value = n;
-                    x::weap::f1018b0(cx, w, &mut value);
+                    x::weap::f1018b0(cx, w, &mut value).await;
                 }
             }
         }
@@ -565,7 +565,7 @@ pub fn f1e2a90(cx: &mut AiCx, actor: Handle) {
         let c = cx.ai.clumps.get_mut(h).expect("live");
         c.set_actors(c.actors().wrapping_add(1));
     }
-    f1e1a00(cx, actor, 1);
+    f1e1a00(cx, actor, 1).await;
 }
 
 /// `1e4b50` (`ebx` an actor): the element of the actor's character block at tag `+0x68` that its stance
@@ -643,7 +643,7 @@ pub fn f1e2150(cx: &mut AiCx, prop_ref: u32, actor: Handle) {
 /// `1e1a00` (stdcall: `actor`, `flag`): deletes the actor. Each behaviour layer is told (slot `+0x1c`) and
 /// the stack emptied; its joint references are released, its unit let go of, its prop references
 /// and their tracks freed, the other actors told it has gone, and the datum freed.
-pub fn f1e1a00(cx: &mut AiCx, actor: Handle, flag: u32) {
+pub async fn f1e1a00(cx: &mut AiCx, actor: Handle, flag: u32) {
     let flag = flag as u8 != 0;
     let mut layer: i16 = 0;
     while cx.actor(actor).stack_top() >= layer {
@@ -652,7 +652,7 @@ pub fn f1e1a00(cx: &mut AiCx, actor: Handle, flag: u32) {
         layer += 1;
     }
     cx.actor_mut(actor).set_stack_top(-1);
-    x::ai::f258600(cx, actor);
+    x::ai::f258600(cx, actor).await;
 
     // The four joint references: the joint's entry is cleared and the reference dropped.
     for k in 0..4usize {
@@ -675,13 +675,13 @@ pub fn f1e1a00(cx: &mut AiCx, actor: Handle, flag: u32) {
         cx.actor_mut(actor).set_joint_refs(refs);
     }
     if cx.actor(actor).oa() != 0 {
-        x::ai::f203fb0(cx, actor);
+        x::ai::f203fb0(cx, actor).await;
     } else {
-        x::ai::f203ed0(cx, actor, u32::from(flag));
+        x::ai::f203ed0(cx, actor, u32::from(flag)).await;
     }
     let clump = cx.actor(actor).clump();
     if clump != NONE {
-        x::ai::f2694d0(cx, clump, actor);
+        x::ai::f2694d0(cx, clump, actor).await;
     }
 
     // The prop references: let go of each, free its track and itself.
@@ -719,9 +719,9 @@ pub fn f1e1a00(cx: &mut AiCx, actor: Handle, flag: u32) {
             f1e1740(cx, other, actor.raw());
         }
     }
-    x::ai::f2628f0(cx, actor);
+    x::ai::f2628f0(cx, actor).await;
     if cx.actor(actor).o3f4() != NONE {
-        x::ai::f26dc20(cx, actor);
+        x::ai::f26dc20(cx, actor).await;
     }
     if cx.actor(actor).o7() != 0 {
         if cx.actor(actor).other() != NONE {
@@ -739,7 +739,7 @@ pub fn f1e1a00(cx: &mut AiCx, actor: Handle, flag: u32) {
         if unit != NONE {
             cx.obj_mut(unit).set_field(foreign::BODY_12C_WORD, NONE);
             cx.actor_mut(actor).set_unit(NONE);
-            x::unit::fcbf60(cx, Handle::from_raw(unit), 0);
+            x::unit::fcbf60(cx, Handle::from_raw(unit), 0).await;
         }
     }
     let character = cx.actor(actor).character();
@@ -779,18 +779,18 @@ pub fn f1e1a00(cx: &mut AiCx, actor: Handle, flag: u32) {
 }
 
 /// `1e3b60` (`actor` on the stack): the actor's behaviour update for the tick it is selected.
-pub fn f1e3b60(cx: &mut AiCx, actor: Handle) {
+pub async fn f1e3b60(cx: &mut AiCx, actor: Handle) {
     let (o7, other) = {
         let a = cx.actor(actor);
         (a.o7(), a.other())
     };
     if o7 != 0 {
-        x::ai::f28f8d0(cx, other);
+        x::ai::f28f8d0(cx, other).await;
     } else {
-        behave(cx, actor);
+        behave(cx, actor).await;
     }
     let unit = cx.actor(actor).unit();
-    let number = x::ai::f267370(cx, unit);
+    let number = x::ai::f267370(cx, unit).await;
     put32(cx, actor, 0x2cc, number.to_bits());
     put8(cx, actor, 0x2e0, 0);
 }
@@ -824,7 +824,7 @@ fn get_vec(cx: &AiCx, actor: Handle, at: usize) -> [f32; 3] {
 
 /// The part of `1e3b60` for an actor with no `o7`: what the actor knows of its unit, the vehicle it rides
 /// and the frame it aims in.
-fn behave(cx: &mut AiCx, actor: Handle) {
+async fn behave(cx: &mut AiCx, actor: Handle) {
     let (character, unit) = {
         let a = cx.actor(actor);
         (a.character(), a.unit())
@@ -841,13 +841,13 @@ fn behave(cx: &mut AiCx, actor: Handle) {
 
     // `1e3a00` fills the block `+0x22c` to `+0x264` from the unit.
     let mut block: [u32; 14] = std::array::from_fn(|i| get32(cx, actor, 0x22c + 4 * i));
-    x::ai::f1e3a00(cx, unit, &mut block);
+    x::ai::f1e3a00(cx, unit, &mut block).await;
     for (i, w) in block.iter().enumerate() {
         put32(cx, actor, 0x22c + 4 * i, *w);
     }
 
     // The marker's position and which side of its plane it is on.
-    let (marker, _) = x::obj::fb8d30(cx, unit, 0x0400_00bd);
+    let (marker, _) = x::obj::fb8d30(cx, unit, 0x0400_00bd).await;
     let (mx, my, mz) = (f32::from_bits(marker[24]), f32::from_bits(marker[25]), f32::from_bits(marker[26]));
     let mut beyond = false;
     let region = cx.actor(actor).o254();
@@ -885,7 +885,7 @@ fn behave(cx: &mut AiCx, actor: Handle) {
         NONE
     };
     if candidate != NONE {
-        let carrier = x::obj::fbaf40(cx, candidate);
+        let carrier = x::obj::fbaf40(cx, candidate).await;
         let vehicle = if cx.obj(carrier).kind == 1 { carrier } else { candidate };
         put32(cx, actor, 0x26c, vehicle);
         if cx.obj(vehicle).field(foreign::VEHICLE_CARRIER) == unit {
@@ -913,7 +913,7 @@ fn behave(cx: &mut AiCx, actor: Handle) {
         let parent_definition = cx.obj(parent).field(foreign::OBJECT_DEFINITION);
         if cx.obj(parent).field(foreign::VEHICLE_24C) == unit {
             let mut out = NONE;
-            let seated = x::obj::fcbd80(cx, parent, &mut out);
+            let seated = x::obj::fcbd80(cx, parent, &mut out).await;
             if seated != NONE {
                 let definition = cx.obj(seated).field(foreign::OBJECT_DEFINITION);
                 if f1e5280(cx, actor, definition).is_some() {
@@ -935,7 +935,7 @@ fn behave(cx: &mut AiCx, actor: Handle) {
         put8(cx, actor, 0x267, riding as u8);
     }
 
-    if x::ai::f26c120(cx, actor) {
+    if x::ai::f26c120(cx, actor).await {
         put32(cx, actor, 0x28c, NONE);
         put8(cx, actor, 0x278, 0);
     }
@@ -952,7 +952,7 @@ fn behave(cx: &mut AiCx, actor: Handle) {
 
     // The aim: where the actor looks from, as a frame.
     let from = if cx.actor(actor).bytes[0x266] != 0 { get32(cx, actor, 0x26c) } else { unit };
-    let mut aim = x::unit::f118e80(cx, Handle::from_raw(from));
+    let mut aim = x::unit::f118e80(cx, Handle::from_raw(from)).await;
     if cx.actor(actor).bytes[0x229] == 0 {
         let length = x::math::f2b400(cx, &mut aim);
         if length > 0.0 {
@@ -971,7 +971,7 @@ fn behave(cx: &mut AiCx, actor: Handle) {
             cx.tags.vehicle_definition(definition).flags >> 8 & 1 != 0
         };
         let point = if uses_vehicle_point {
-            x::unit::f118e80(cx, Handle::from_raw(occupant)).map(f32::to_bits)
+            x::unit::f118e80(cx, Handle::from_raw(occupant)).await.map(f32::to_bits)
         } else {
             cx.obj(occupant).field(foreign::OBJECT_168)
         };
@@ -1011,7 +1011,7 @@ fn behave(cx: &mut AiCx, actor: Handle) {
 /// `1e35f0` (`eax` an actor): the actor's per-tick prelude: an actor with `o7` and no swarm runs its upkeep and its unit's
 /// `b8540`; otherwise the actor that has left its character's squad is taken off the active set. Returns whether the
 /// actor takes the update.
-pub fn f1e35f0(cx: &mut AiCx, actor: Handle) -> bool {
+pub async fn f1e35f0(cx: &mut AiCx, actor: Handle) -> bool {
     let mut take = true;
     let (o7, other) = {
         let a = cx.actor(actor);
@@ -1019,20 +1019,20 @@ pub fn f1e35f0(cx: &mut AiCx, actor: Handle) -> bool {
     };
     if o7 != 0 && other == NONE {
         let unit = cx.actor(actor).unit();
-        f1e2a90(cx, actor);
+        f1e2a90(cx, actor).await;
         if unit != NONE {
-            x::obj::fb8540(cx, Handle::from_raw(unit));
+            x::obj::fb8540(cx, Handle::from_raw(unit)).await;
         }
         take = false;
     } else {
         cx.actor_mut(actor).set_o506(0);
     }
     let o3e = cx.actor(actor).o3e();
-    if o3e != cx.ai.word_4686c4 && !f1e1500(cx, actor) {
+    if o3e != cx.ai.word_4686c4 && !f1e1500(cx, actor).await {
         let squad = cx.actor(actor).squad();
         cx.actor_mut(actor).set_squad_kept(squad);
-        x::ai::f203ed0(cx, actor, 0);
-        x::ai::f203f60(cx, actor);
+        x::ai::f203ed0(cx, actor, 0).await;
+        x::ai::f203f60(cx, actor).await;
         let (active, now) = (cx.actor(actor).active(), cx.tick.tick);
         if active != 0 {
             let a = cx.actor_mut(actor);
@@ -1051,19 +1051,19 @@ pub fn f1e35f0(cx: &mut AiCx, actor: Handle) -> bool {
 /// `1e34e0` (`eax` an actor): the tick's full update of an actor that has one: the passes `1a6f70`, `1e3790`, `262ba0`,
 /// `204ca0`, `26dde0`, `266640`, `267c50`, `1e36d0`, a clear of the look block, `258660`, `1a7cc0`, `1a82d0`, `1e3860`
 /// and `1a8320`; then a swarm's actor runs `28f700`, and a unit's the targeting passes and `1e4390`.
-pub fn f1e34e0(cx: &mut AiCx, actor: Handle) {
+pub async fn f1e34e0(cx: &mut AiCx, actor: Handle) {
     cx.ai.current_actor = actor.raw();
     if cx.actor(actor).updating() == 0 {
         cx.ai.current_actor = NONE;
         return;
     }
-    x::ai::f1a6f70(cx, actor);
-    f1e3790(cx, actor);
-    x::ai::f262ba0(cx, actor);
-    x::ai::f204ca0(cx, actor);
-    x::ai::f26dde0(cx, actor);
-    x::ai::f266640(cx, actor);
-    x::ai::f267c50(cx, actor);
+    x::ai::f1a6f70(cx, actor).await;
+    f1e3790(cx, actor).await;
+    x::ai::f262ba0(cx, actor).await;
+    x::ai::f204ca0(cx, actor).await;
+    x::ai::f26dde0(cx, actor).await;
+    x::ai::f266640(cx, actor).await;
+    x::ai::f267c50(cx, actor).await;
     f1e36d0(cx, actor);
     {
         // The look block `0x41c..0x4ac` is cleared, and its handle words set to none.
@@ -1073,33 +1073,33 @@ pub fn f1e34e0(cx: &mut AiCx, actor: Handle) {
         a.set_o454(0xffff);
         a.set_o456([0; 0x56]);
     }
-    x::ai::f258660(cx, actor);
-    x::ai::f1a7cc0(cx, actor);
-    x::ai::f1a82d0(cx, actor);
+    x::ai::f258660(cx, actor).await;
+    x::ai::f1a7cc0(cx, actor).await;
+    x::ai::f1a82d0(cx, actor).await;
     f1e3860(cx, actor);
-    x::ai::f1a8320(cx, actor);
+    x::ai::f1a8320(cx, actor).await;
     let (o7, other) = {
         let a = cx.actor(actor);
         (a.o7(), a.other())
     };
     if o7 != 0 {
         if other != 0 {
-            crate::swarms::f28f700(cx, actor);
+            crate::swarms::f28f700(cx, actor).await;
         }
     } else {
-        x::ai::f25a380(cx, actor);
-        x::ai::f1f3190(cx, actor);
-        x::ai::f1f38c0(cx, actor);
-        x::ai::f298370(cx, actor);
-        x::ai::f1fc7e0(cx, actor);
-        unit_control(cx, actor);
+        x::ai::f25a380(cx, actor).await;
+        x::ai::f1f3190(cx, actor).await;
+        x::ai::f1f38c0(cx, actor).await;
+        x::ai::f298370(cx, actor).await;
+        x::ai::f1fc7e0(cx, actor).await;
+        unit_control(cx, actor).await;
     }
     cx.ai.current_actor = NONE;
 }
 
 /// `1e3240`: the teardown after the last tick the systems ran: each active actor's swarm or unit is let go and the
 /// actor marked, so that the unit control sends the next tick.
-pub fn teardown(cx: &mut AiCx) {
+pub async fn teardown(cx: &mut AiCx) {
     let mut it = ActorIter::new(true);
     let mut at = f1e46c0(cx, &mut it);
     while let Some(h) = at {
@@ -1108,10 +1108,10 @@ pub fn teardown(cx: &mut AiCx) {
             (a.o7(), a.other())
         };
         if o7 != 0 && other != NONE {
-            crate::swarms::f290040(cx, Handle::from_raw(other));
+            crate::swarms::f290040(cx, Handle::from_raw(other)).await;
         } else {
             let unit = Handle::from_raw(cx.actor(h).unit());
-            f1e31b0(cx, unit);
+            f1e31b0(cx, unit).await;
         }
         cx.actor_mut(h).set_o8(1);
         at = f1e46c0(cx, &mut it);
@@ -1120,7 +1120,7 @@ pub fn teardown(cx: &mut AiCx) {
 
 /// `1e2f50`: the AI's actor update for the tick: five actors are picked from the rotating cursor, the flocks
 /// run, then each active actor takes its upkeep (a unit-less one its swarm's or its unit's) or its prelude and update.
-pub fn actor_update(cx: &mut AiCx) {
+pub async fn actor_update(cx: &mut AiCx) {
     {
         let g = &mut cx.ai.globals;
         let (count, next) = (g.count(), g.secondary_next());
@@ -1175,7 +1175,7 @@ pub fn actor_update(cx: &mut AiCx) {
         cursor_next = if left > 0 { NONE } else { last };
     }
     cx.ai.globals.set_cursor(cursor_next as i16);
-    crate::flocks::f2959c0(cx);
+    crate::flocks::f2959c0(cx).await;
 
     let mut it = ActorIter::new(true);
     while let Some(h) = f1e46c0(cx, &mut it) {
@@ -1188,23 +1188,23 @@ pub fn actor_update(cx: &mut AiCx) {
                 let a = cx.actor(h);
                 (a.unit(), a.other())
             };
-            f1e2a90(cx, h);
+            f1e2a90(cx, h).await;
             if unit != NONE {
-                x::obj::fb8540(cx, Handle::from_raw(unit));
+                x::obj::fb8540(cx, Handle::from_raw(unit)).await;
             } else if other != NONE {
-                crate::swarms::f28e200(cx, Handle::from_raw(other));
+                crate::swarms::f28e200(cx, Handle::from_raw(other)).await;
             }
         } else if level > 0 {
             cx.ai.current_actor = h.raw();
-            if f1e35f0(cx, h) {
-                f1e3b60(cx, h);
+            if f1e35f0(cx, h).await {
+                f1e3b60(cx, h).await;
             }
         }
     }
     let mut it = ActorIter::new(true);
     while let Some(h) = f1e46c0(cx, &mut it) {
         if cx.actor(h).update_level() > 0 {
-            f1e34e0(cx, h);
+            f1e34e0(cx, h).await;
         }
     }
 }
@@ -1219,9 +1219,9 @@ const PERCEPTION_KIND_WORD: [i16; 9] = [-1, 2, 0, 0, 0, 0, 0, 0, 0];
 /// reference is found or made (`25d810`), its track and prop add the amount up, a player the carrier
 /// answers to is noted, and `25b9f0` is told; then the actor's own damage totals, its unit's
 /// damage pulse (`10e9f0`) and, for kind 0xb, the item limit (`1a8220`).
-pub fn f1e2570(cx: &mut AiCx, actor: Handle, kind: i16, carrier: u32, amount: f32, a: u32) {
+pub async fn f1e2570(cx: &mut AiCx, actor: Handle, kind: i16, carrier: u32, amount: f32, a: u32) {
     if carrier != NONE {
-        let mut reference = x::ai::f25d810(cx, carrier, actor, 1);
+        let mut reference = x::ai::f25d810(cx, carrier, actor, 1).await;
         'noted: {
             if reference == NONE {
                 break 'noted;
@@ -1240,10 +1240,10 @@ pub fn f1e2570(cx: &mut AiCx, actor: Handle, kind: i16, carrier: u32, amount: f3
                     None => gap!("the perception kind table beyond its nine rows (0x470f08)", 0x470f18u32),
                 };
                 if row == 2 {
-                    x::ai::f25c3a0(cx, actor, reference, 3);
+                    x::ai::f25c3a0(cx, actor, reference, 3).await;
                 }
             }
-            x::ai::f264210(cx, reference, actor);
+            x::ai::f264210(cx, reference, actor).await;
             let (track, prop_raw, level) = {
                 let r = cx.ai.prop_refs.get(rh).expect("live");
                 (r.track(), r.prop(), r.o24())
@@ -1293,7 +1293,7 @@ pub fn f1e2570(cx: &mut AiCx, actor: Handle, kind: i16, carrier: u32, amount: f3
                 a.set_o31e(a.o31e().wrapping_add(ticks));
             }
         }
-        x::ai::f25b9f0(cx, reference, actor, a);
+        x::ai::f25b9f0(cx, reference, actor, a).await;
     }
 
     if amount > 0.0 {
@@ -1303,7 +1303,7 @@ pub fn f1e2570(cx: &mut AiCx, actor: Handle, kind: i16, carrier: u32, amount: f3
         if last == NONE || (now.wrapping_sub(last) as i32) > rate {
             let unit = cx.actor(actor).unit();
             if unit != NONE {
-                x::ai::f20ba60(cx, 3, unit, carrier, NONE, kind, None);
+                x::ai::f20ba60(cx, 3, unit, carrier, NONE, kind, None).await;
             }
             cx.actor_mut(actor).set_o308(now);
         }
@@ -1314,7 +1314,7 @@ pub fn f1e2570(cx: &mut AiCx, actor: Handle, kind: i16, carrier: u32, amount: f3
         let unit = cx.actor(actor).unit();
         if unit != NONE {
             let pulse = (cx.tick.rate_hz as i16 as u16) << 1;
-            x::unit::f10e9f0(cx, unit, 1.0, 0.5, 12);
+            x::unit::f10e9f0(cx, unit, 1.0, 0.5, 12).await;
             cx.actor_mut(actor).set_o6ce(pulse);
         }
     }
@@ -1347,7 +1347,7 @@ pub fn f1e2570(cx: &mut AiCx, actor: Handle, kind: i16, carrier: u32, amount: f3
     if (count as i16) < limit {
         return;
     }
-    x::ai::f1a8220(cx, actor, [0xc, 1, 3, 1, NONE, 0]);
+    x::ai::f1a8220(cx, actor, [0xc, 1, 3, 1, NONE, 0]).await;
 }
 
 /// `1e4990` (`ecx` a character tag): the first dword of the first element of the nearest tag in the
@@ -1480,9 +1480,9 @@ pub fn f1e23c0(cx: &mut AiCx, actor: Handle) {
 /// (`1e23c0`), its behaviours told (`1e22d0`), its target let go, and its location and each prop
 /// reference's are set again from where they are, a tenth of a unit above. True when the
 /// actor's object is still there (`1e13f0`).
-pub fn f1e1500(cx: &mut AiCx, actor: Handle) -> bool {
+pub async fn f1e1500(cx: &mut AiCx, actor: Handle) -> bool {
     f1e23c0(cx, actor);
-    f1e22d0(cx, false, actor);
+    f1e22d0(cx, false, actor).await;
     {
         let (o3f8, o3f4) = {
             let a = cx.actor(actor);
@@ -1490,14 +1490,14 @@ pub fn f1e1500(cx: &mut AiCx, actor: Handle) -> bool {
         };
         if o3f8 != NONE {
             if o3f4 != NONE {
-                x::ai::f26dc20(cx, actor);
+                x::ai::f26dc20(cx, actor).await;
             }
             let a = cx.actor_mut(actor);
             a.set_o3f8(NONE);
             a.set_o3fc(0);
         }
     }
-    if !f1e13f0(cx, actor) {
+    if !f1e13f0(cx, actor).await {
         return false;
     }
     let bsp = cx.ai.word_4686c4;
@@ -1508,7 +1508,7 @@ pub fn f1e1500(cx: &mut AiCx, actor: Handle) -> bool {
         [fp::UP[0] * c + from[0], fp::UP[1] * c + from[1], fp::UP[2] * c + from[2]]
     };
     let point = lift(cx.actor(actor).o238());
-    let here = x::coll::f11bed0(cx, point);
+    let here = x::coll::f11bed0(cx, point).await;
     {
         let a = cx.actor_mut(actor);
         a.set_o250(here.leaf);
@@ -1531,7 +1531,7 @@ pub fn f1e1500(cx: &mut AiCx, actor: Handle) -> bool {
             let f = |o: usize| f32::from_le_bytes([bytes[base + o], bytes[base + o + 1], bytes[base + o + 2], bytes[base + o + 3]]);
             [f(4), f(8), f(0xc)]
         };
-        let here = x::coll::f11bed0(cx, lift(from));
+        let here = x::coll::f11bed0(cx, lift(from)).await;
         {
             let (bytes, base) = record_bytes(cx, at);
             bytes[base + 0x28..base + 0x2c].copy_from_slice(&here.leaf.to_le_bytes());

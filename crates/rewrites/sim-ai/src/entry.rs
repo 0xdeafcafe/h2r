@@ -179,7 +179,8 @@ impl Ret {
 }
 
 /// The type of an entry's thunk: the typed function behind an erased call.
-pub type Thunk = for<'a, 'b> fn(&'a mut AiCx<'b>, &Args) -> Ret;
+pub type Thunk =
+    for<'a, 'b> fn(&'a mut AiCx<'b>, &'a Args) -> std::pin::Pin<Box<dyn std::future::Future<Output = Ret> + Send + 'a>>;
 
 /// A function called from outside the AI: its address, its `Sig` and the typed function.
 #[derive(Clone, Copy)]
