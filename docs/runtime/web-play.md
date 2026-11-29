@@ -73,33 +73,39 @@ GitHub Actions.
 
 ```mermaid
 flowchart LR
-    xbe[visitor's XBE] --> lift[lifter, in wasm] --> plan["emit::plan + opt"]
-    plan --> c[C backend]
-    plan --> clif[Cranelift backend]
-    plan --> wasm[wasm backend]
-    wasm --> mod[game module, cached in OPFS]
-    mod --> rt[runtime + kernel + engine on wasm32]
-    rt --> gpu[gfx on wgpu: WebGPU]
+    disc[visitor's disc] --> fmt[formats + assets: maps, tags]
+    fmt --> world["sim-world + sim-* systems"]
+    pkg[content packages] --> ui[ui_kit screens]
+    world --> ex[scene-extract] --> fs[FrameScene]
+    ui --> fs
+    fs --> nr[native-render on wgpu: WebGPU] --> canvas[OffscreenCanvas]
+    world --> snd[audio: Web Audio]
+    pad[Gamepad API] --> input[input: TickInput] --> world
 ```
 
-The lifted game cannot be hosted, so the browser lifts the visitor's XBE
-itself. Everything up to the backend is shared: the lifter, the IR, `emit::plan`
-and the `opt` passes run unchanged in wasm. Only the last lowering is new, a
-third backend beside C and Cranelift (Cranelift has no wasm target), so its
-size goes with the number of IR constructs, not with the number of functions.
+The browser runs our own game, built to `wasm32-unknown-unknown`, over the
+visitor's disc. No guest code runs: the lifted remainder is ported, replaced
+or deleted until no lifter is left
+([lifted-to-rust-map.md](../engine/lifted-to-rust-map.md), slice Z), and the
+site ships the World-based game and reads only the disc's data.
 
-| Piece | What it needs |
-|---|---|
-| wasm backend | `emit::Owner` to one wasm module (`wasm-encoder`); the module is compiled by the browser and kept in OPFS |
-| Guest memory | `crates/runtime/runtime/src/flat.rs` reserves with `mmap`; on wasm the guest's 32-bit space maps onto a region of linear memory, or memory64 |
-| Threads | none: the kernel runs every guest thread on one host thread on a logical clock, so the game runs in one worker without SharedArrayBuffer, which Pages can't serve (no COOP/COEP headers) |
-| Graphics | `gfx` and the native renderer are on wgpu, which has a WebGPU backend; the worker draws to an OffscreenCanvas |
-| Host | Web Audio for `audio`, the Gamepad API for `input`, saves in OPFS |
+| Piece | Crates | On the web |
+|---|---|---|
+| Disc and tags | `xiso`, `map`, `tags`, `assets` | read through the worker's `read_at`, as the reports are (`PageFile`) |
+| Simulation | `sim-world`, `sim-core` and the `sim-*` stores and systems | one tick per frame callback, on one thread |
+| Menus | `ui_kit` in `crates/extensions/game` running screens from content packages | slice U of the map: lobby, settings and pause screens as data, the HUD from `hud-kit-core` |
+| Frame | `scene-extract`, `frame-scene` | `scene-extract` joins once its sources are guest-free (slice R) |
+| Graphics | `native-render`, `gfx` on wgpu | WebGPU in the worker, drawing to an OffscreenCanvas |
+| Host | `crates/platform/audio`, `crates/platform/input` | Web Audio for the mixer, the Gamepad API for `TickInput`, saves in OPFS |
+| Threads | none | the game runs in one worker without SharedArrayBuffer, which Pages can't serve (no COOP/COEP headers) |
 
-The more of the game runs as Rust (the native simulation and renderer), the
-less lifted code there is to run, and the smaller the risk. A game that is all
-Rust needs no lift at all: the site would ship its own wasm and read only the
-disc's data.
+[wasm32-port.md](wasm32-port.md) is the work list: what stops each crate's
+wasm32 build and the fix. The Pages workflow checks the crates that build
+for wasm32 already, so they stay clean.
+
+A wasm backend for the lifter, so the browser would lift the visitor's XBE
+itself, is not adopted: it would be retired with the lifter
+([lifter not-adopted](../lifter/notes/not-adopted.md)).
 
 The editor (`h2-editor`, Dear ImGui on wgpu and winit) can follow the same
 path to h2r.forbes.red/editor once the formats and tags crates run on wasm32;
