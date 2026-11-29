@@ -175,12 +175,17 @@ pub fn load<R: std::io::Read + std::io::Seek>(map: &mut Map<R>, files: &mut asse
     kept.sort();
     let mut why: Vec<_> = out.refused.iter().collect();
     why.sort();
-    logging::warn!(
-        target: "native_post", "{} of {} screen effects loaded ({passes} translated passes, {} bitmaps; implementations kept on D3D: {kept:?}); not loaded: {why:?}",
+    let summary = format!(
+        "{} of {} screen effects loaded ({passes} translated passes, {} bitmaps; implementations kept on D3D: {kept:?}); not loaded: {why:?}",
         out.effects.len(),
         out.effects.len() + out.refused.values().sum::<usize>(),
         out.images.len(),
     );
+    if kept.is_empty() && why.is_empty() {
+        logging::info!(target: "native_post", "{summary}");
+    } else {
+        logging::warn!(target: "native_post", "{summary}");
+    }
     out
 }
 
