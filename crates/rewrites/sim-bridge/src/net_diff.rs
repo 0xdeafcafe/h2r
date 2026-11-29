@@ -11,6 +11,7 @@ use lifted::code::{Code, step};
 use lifted::image::Image;
 use runtime::exec::HARNESS_EXIT;
 use sim_net::NetTuning;
+use sim_net::correction::{Facts, Mode, Pass, choose};
 use sim_net::priority::{Sending, priority};
 use sim_net::rate::{StreamRates, packet_rate, rate_bits};
 use sim_net::relevance::{Place, Target, ViewerPlayer, relevance};
@@ -301,4 +302,72 @@ fn priority_and_period_match_the_lifted_ones() {
         assert_eq!(word(&mut ram, OUT), want.relevance.to_bits(), "case {case}: relevance");
         assert_eq!(word(&mut ram, OUT + 4) as i32, want.period, "case {case}: period");
     }
+}
+
+#[test]
+fn the_correction_decision_matches_the_lifted_one() {
+    let Some(image) = Image::get() else { return };
+    const LOCAL_TEST: u32 = 0x000a_a970;
+    const HOST_POSITION: u32 = 0x0060_a000;
+    const SESSION: u32 = 0x0060_a100;
+    let mut rng = Rng(0x7a3c_91d5_0e4b_62f8);
+    let mut counts = [0usize; 3];
+    for case in 0..800 {
+        let pass = [Pass::Remote, Pass::Local, Pass::Other][rng.next() as usize % 3];
+        let arg = match pass {
+            Pass::Remote => 0,
+            Pass::Local => 1,
+            Pass::Other => 2,
+        };
+        let kind = (rng.next() % 4) as u8;
+        let flags = if rng.next() & 1 != 0 { 1 << 27 } else { 0 };
+        let local = rng.next() & 1 != 0;
+        let unattached = rng.next() % 4 != 0;
+        let slot_kind = [0, 1, 5, 11, 12][rng.next() as usize % 5] as u8;
+        let cur = [rng.float(50.0), rng.float(50.0), rng.float(10.0)];
+        let span = [0.1, 0.5, 1.2, 3.5, 9.0][rng.next() as usize % 5];
+        let host = [cur[0] + rng.float(span), cur[1] + rng.float(span), cur[2] + rng.float(span)];
+        let has_position = rng.next() % 6 != 0;
+        let mut ram = image.ram.clone();
+        put_u32(&mut ram, 0x4e0300, OBJECT_GLOBALS);
+        put_u32(&mut ram, OBJECT_GLOBALS + 0x44, OBJECT_ROWS);
+        let row = OBJECT_ROWS + (OBJECT & 0xffff) * 12;
+        put(&mut ram, row + 3, &[slot_kind]);
+        put_u32(&mut ram, row + 8, OBJECT_BODY);
+        put(&mut ram, OBJECT_BODY + 0xaa, &[kind]);
+        put_u32(&mut ram, OBJECT_BODY + 0x134, flags);
+        put_u32(&mut ram, OBJECT_BODY + 0x14, if unattached { u32::MAX } else { 7 });
+        put_u32(&mut ram, 0x4e6948, SESSION);
+        put(&mut ram, SESSION + 0xc, &[4]);
+        for (k, v) in host.iter().enumerate() {
+            put_u32(&mut ram, HOST_POSITION + 4 * k as u32, v.to_bits());
+        }
+        let mut position = move |cpu: &mut Cpu, ram: &mut FlatMemory| {
+            let out = cpu.gpr[6];
+            for (k, v) in cur.iter().enumerate() {
+                put_u32(ram, out + 4 * k as u32, v.to_bits());
+            }
+            ret(cpu, ram, 0);
+        };
+        let mut is_local = move |cpu: &mut Cpu, ram: &mut FlatMemory| {
+            cpu.gpr[0] = u32::from(local);
+            ret(cpu, ram, 0);
+        };
+        let stack = [OBJECT, arg, if has_position { HOST_POSITION } else { 0 }];
+        let cpu = run(0xa9f70, [0; 8], &stack, &mut ram, &mut [(POSITION, &mut position), (LOCAL_TEST, &mut is_local)]);
+        let facts = Facts {
+            pass,
+            kind,
+            flags,
+            local,
+            unattached,
+            slot_kind,
+            delta: has_position.then(|| [host[0] - cur[0], host[1] - cur[1], host[2] - cur[2]]),
+            session_mode_4: true,
+        };
+        let want = choose(&facts, &mut || panic!("case {case}: the ray test ran in session mode 4"));
+        assert_eq!(cpu.gpr[0], want as u32, "case {case}: mode");
+        counts[want as usize] += 1;
+    }
+    assert!(counts.iter().all(|&n| n > 20), "the cases cover every mode: {counts:?}");
 }
