@@ -68,7 +68,7 @@ flowchart LR
   P --> T[resume 0x0022a854: setup and draw left out]
 ```
 
-Every quad returns at the setup site (`native_hud::setup_quad`): a caller with no Rust material, a quad whose vertices do not read, no host or a refused draw panics by name (`hud: a shader quad ...`). None continues into `0x0001bbf0` > `0x00016b90`, whose helpers read the D3D device `[0x00407488]`, which is never made (the push reservation `0x00018d70`, `0x00017b60`, `0x0001a170`, `0x0001b050`, `0x00018ee0`, and the target select `0x00019530`; [2026-11-29-d3d-only-state.md](notes/2026-11-29-d3d-only-state.md)). The guest's draw after the setup never runs, so the native UI has no hook there.
+Every quad returns at the setup site (`native_hud::setup_quad`): a caller with no Rust material, a quad whose vertices do not read, no host or a refused draw is a gap, logged once by name (`gap: hud: a shader quad ...`, [native-menus-overlay.md](native-menus-overlay.md#gaps)) and drawn as nothing. None continues into `0x0001bbf0` > `0x00016b90`, whose helpers read the D3D device `[0x00407488]`, which is never made (the push reservation `0x00018d70`, `0x00017b60`, `0x0001a170`, `0x0001b050`, `0x00018ee0`, and the target select `0x00019530`; [2026-11-29-d3d-only-state.md](notes/2026-11-29-d3d-only-state.md)). The guest's draw after the setup never runs, so the native UI has no hook there.
 
 | Step | Symbol | What |
 |---|---|---|
@@ -107,7 +107,7 @@ The widget's bitmap is engine texture 16 (`0x00019530`'s entry `0x00019817` bind
 | Rule | Why |
 |---|---|
 | A quad is drawn on its first draw, with no proof against a guest draw | the guest's setup is a device draw, which is deleted |
-| A shader or quad Rust cannot draw panics by name (`hud: quad of shader ... does not predict`) | no draw falls back to the guest's setup |
+| A shader or quad Rust cannot draw is a gap: logged once by name (`hud: a shader quad ...`), drawn as nothing | no draw falls back to the guest's setup |
 | Refused: more than one pass implementation, an engine input the draw does not give (`engine_inputs`), engine-driven render or stage states, animated render or stage states, a stage that is not the widget's bitmap, the text stage, an instance bitmap or none, an animated frame that binds no image of its stage's bitmap, a blend the implementation does not set | each is something the guest's setup reads that the material does not |
 | An emblem's vertex constant animations (`waypoint_emblem`'s `c[18]`, `c[19]`, its stencil program's coordinate rows) are not sampled | the overlay draws each stage at the quad's own coordinates (`stage_uv`) |
 | A text shader's stage 0 is engine texture 15 (`hud_material::TEXT_STAGE_SOURCE`; `text_flash`, `dim_text_flash`): `StageTexture::Glyphs`. A text material takes it as the glyphs (`hud_native::predict_text`); a widget quad has no texture for it (`texture`) | the string draw's batch binds the glyph cache to stage 0 in its place and keeps the shader's combiner (`0x00035b90`, `+0x97`) |
@@ -213,11 +213,11 @@ flowchart LR
 | Rule | Why |
 |---|---|
 | Rust draws what `walk::enter` selected, with the inputs it worked out; a feature's gate and inputs are the override seam's ([the override seam](#the-override-seam)) | the HUD kit and a converted Halo 1 HUD change what a widget shows |
-| The widget's shader must predict ([the material in Rust](#the-material-in-rust)); its quads are one overlay pass or none, and one that is not drawn panics by name (`hud: a widget's pass is not placed`) | a half-drawn widget is never shown |
+| The widget's shader must predict ([the material in Rust](#the-material-in-rust)); its quads are one overlay pass or none, and one that is not drawn is a gap, logged once by name and drawn as nothing (`hud walk: the host did not draw a bitmap widget`) | a half-drawn widget is never shown |
 | The pass draws under `render_aspect::hud_group_fit` at the widget's anchor and its point, then the enclosing fit is set back | the placement rule is the guest group's (`canvas_fit`) |
 | Rust writes the globals the guest's draw would leave | the next quad's shader reads them |
 | A widget whose image has no texture (`0x0003bcb0` would fetch none) draws nothing (`texture`), as does one with no bitmap, shader or image (`empty`) | the guest's draw makes no quad |
-| Panics by name: an emblem type whose player's emblem is not given (`emblem`), an anchor past the centre (`anchor`), an effect input that is not read (`effect`), vertices outside the capture's check (`vertices`), a failed read (`read`), a host that does not draw the widget | each is something the layout does not do |
+| Gaps, logged once by name and drawn as nothing: an emblem type whose player's emblem is not given (`emblem`), an anchor past the centre (`anchor`), an effect input that is not read (`effect`), vertices outside the capture's check (`vertices`), a failed read (`read`), a host that does not draw the widget | each is something the layout does not do |
 
 A text widget takes the bitmap widget's rules:
 
@@ -226,7 +226,7 @@ A text widget takes the bitmap widget's rules:
 | Text | `Host::rust_hud_text`: runs over the host's glyph pages (`OverlayTexture::Glyphs`) by the shader's words, the quad's colour as diffuse (`hud_native::build_text`, `hud_overlay::place_text`). The shader is proven on the guest's glyph captures (`hud_native::check_text`: words, state, stages). The string draw is Rust's ([strings](#strings)) |
 | Screen effect | `native_hud::screen_call`: the globals the body writes (`walk::screen_globals`), the values, the 3 by 3 grid and the call's words on free stack below the hook's (`walk::call_frame`), then `native_post::screen_effect` with no guest call. The post draws the effect ([native-post-hud.md](native-post-hud.md)) |
 
-Text that panics by name: a name that is not read (`name`), a number whose input is not read or is past an `i32` (`number`), a string the lookup cannot read (`string: language not read`, `tables`, `utf8`, `plane`) or with a token whose body is not ported or whose reads fault (`string: token hopper_name (0xe43a) not read`, named by the glyph table: the hopper, map, coop, network and title tokens, and `countdown` in a pregame lobby), each with the widget's address, flags and string ID, one the fonts do not shape (`shape`: `menu_text::shape`'s characters and the button glyphs), a font byte past 1 (`font`), a colour outside 0..1 (`colour`), no host fonts (`text_fonts`). The font renderer's own state (`0x004e73a0`..) is not written by a Rust-drawn string (**S**: every string draw sets it first).
+Text gaps, logged once by name and drawn as nothing: a name that is not read (`name`), a number whose input is not read or is past an `i32` (`number`), a string the lookup cannot read (`string: language not read`, `tables`, `utf8`, `plane`) or with a token whose body is not ported or whose reads fault (`string: token hopper_name (0xe43a) not read`, named by the glyph table: the hopper, map, coop, network and title tokens, and `countdown` in a pregame lobby), each with the widget's address, flags and string ID, one the fonts do not shape (`shape`: `menu_text::shape`'s characters and the button glyphs), a font byte past 1 (`font`), a colour outside 0..1 (`colour`), no host fonts (`text_fonts`). The font renderer's own state (`0x004e73a0`..) is not written by a Rust-drawn string (**S**: every string draw sets it first).
 
 The string draw's changes (`0x0022d2ee`) are `hud_overlay::substituted`:
 
@@ -250,7 +250,7 @@ The loop (`walk::enter`, `native_hud::own_walk`):
 | Rule | Why |
 |---|---|
 | A walk is Rust's: no guest loop runs | no guest draw is left to prove it |
-| A definition or record that does not read, a text with no host fonts, a screen effect worked out wrongly or a widget the host does not draw panics by name (`hud walk: ...`) | a mismatch is never drawn from the guest |
+| A definition or record that does not read, a text with no host fonts, a screen effect worked out wrongly or a widget the host does not draw is a gap, logged once by name and drawn as nothing (`hud walk: ...`); a definition or record that does not read still panics | a mismatch is never drawn from the guest |
 | A screen effect is a widget of the walk: its call is made in the walk's order, and a mode with no effect calls nothing | the guest's widget does the same |
 | Each widget is laid out after the widgets before it are drawn and their globals written | a layout reads what the earlier draws leave |
 
@@ -329,7 +329,7 @@ flowchart LR
 | Rule | Why |
 |---|---|
 | The call is Rust's wherever it comes from; the Halo 1 HUD's hook (`h1-hud-text`) sits outside it and hides the sensor first | a hidden sensor draws nothing |
-| What does not read, or an interface bitmap tag with no bitmap, panics by name (`hud: the motion sensor does not work out (...)`, `hud: the motion sensor does not draw (...)`) | no guest draw is left to fall back to |
+| What does not read, or an interface bitmap tag with no bitmap, is a gap: logged once by name (`hud: the motion sensor does not work out (...)`, `hud: the motion sensor's draw has no host`), nothing drawn | no guest draw is left to fall back to |
 | Each blip's SSE runs under the MXCSR the one before it leaves | the body's operations are the guest's, in order |
 
 The host draws the call as one HUD list (`sensor::overlay` builds `native_render::hud_sensor::Sensor`, `hud_sensor::list` makes the items, `place_hud` places them): the guest's target `0x1d` is an offscreen of the list (`OverlayKind::Offscreen`, 64 texels square, cleared to zero, drawn before the list's batches), and the final pass samples it (`OverlayTexture::Offscreen`). Every pass is one stage over one bitmap's first image, its PSDEF as `0x00015180` is given translated as every HUD shader's, colour channels written (`0x10101`), the target's alpha never.

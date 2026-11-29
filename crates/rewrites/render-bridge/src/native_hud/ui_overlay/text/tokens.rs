@@ -13,6 +13,7 @@
 //! | `0x0022d456` | `0xe409` (`gametype`) | the variant's game type name from the UI tag's second `unic` (`+0x14c`), else the static buffer `0x0055c6e4` |
 //! | `0x0022d62b`, `0x0022d655`, `0x0022d67c` | `0xe40b` (`motion_sensor_enabled`), `0xe40c` (`teams_enabled`), `0xe40e` (`weapon_set`) | a string of the UI tag's `unic` (`+0x11c`), by the variant's flags |
 //! | `0x0022d6ee` | `0xe429` to `0xe42c` (`player_gamertag`) | the player's gamertag (`0x0054e8e0`, `0xc70` each) |
+//! | `0x0022d68f` | `0xe40f` to `0xe412` (`player_profile_name`), `0xe431` | the player record's profile name (record `0x0054e8e0 + 0xc70 * n`, wide at `+0x20`, empty while bit 7 of its first byte is clear), else the static name `0x0054e5e0` |
 //! | `0x0022da65` | `0xe42d` to `0xe430` (`hud_scoreboard`) | a string of the HUD's score record |
 //! | `0x0022d7a1` | `0xe45c` (`new-content`) | the new-content glyph `0xe007` while `[0x0051055d]` is set |
 //! | `0x0022d99e` | `0xe420` (`live_ui_driver_gamertag`) | the Live driver's gamertag at `0x0054e438` |
@@ -37,8 +38,7 @@
 //! `active_multiplayer_protocol` (`0x0022d93b`), the coop names
 //! (`0x0022db96`, `0x0022dbe0`, `0x0022dc2a`), `storage_blocks`
 //! (`0x0022dc68`), the target player's title and level (`0x0022e001`,
-//! `0x0022e06c`), `live_ui_driver_clan_level` (`0x0022e0df`), and
-//! `player_profile_name` (`0x0022d68f`). `countdown` also panics in a
+//! `0x0022e06c`) and `live_ui_driver_clan_level` (`0x0022e0df`). `countdown` also panics in a
 //! pregame lobby's start state (`0x0019a2ce` past its lobby type 3 test).
 
 use scene_extract::GuestRead;
@@ -113,6 +113,11 @@ const VARIANT_TYPE: u32 = 0x44;
 /// the gamertag at `+0x470 + 0xc`.
 const GAMER_PLAYERS: u32 = 0x0054_e8e0 + 0x470 + 0xc;
 const GAMER_STRIDE: u32 = 0xc70;
+/// The player records' base (`0x0018f576`), a profile name's offset in one
+/// and the name `0x0022d68f` shows for any other unit.
+const PROFILE_RECORDS: u32 = 0x0054_e8e0;
+const PROFILE_NAME: u32 = 0x20;
+const STATIC_PROFILE_NAME: u32 = 0x0054_e5e0;
 /// The scoreboard strings of the HUD state's `+0x1bc` record (`0x0013934d`).
 const HUD_SCORES: u32 = 0x1bc;
 /// The session a lobby or game runs in: the peer the party leads from
@@ -203,14 +208,9 @@ pub(super) fn write(mem: &dyn GuestRead, unit: u16, handler: u32) -> Result<Vec<
 }
 
 /// A token whose body is not ported draws as nothing; its name is logged
-/// once a run. A draw gap never stops the game.
+/// once a run ([`crate::gap`]). A draw gap never stops the game.
 fn unported(token: &'static str) {
-    static SEEN: std::sync::Mutex<Vec<&'static str>> = std::sync::Mutex::new(Vec::new());
-    let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
-    if !seen.contains(&token) {
-        seen.push(token);
-        eprintln!("ui text: token {token} is not ported; it draws as nothing");
-    }
+    crate::gap::once(format_args!("ui text: token {token} is not ported"));
 }
 
 /// [`write`], or `None` for a body not ported, for a caller that names
@@ -244,6 +244,7 @@ pub(in crate::native_hud) fn try_write(mem: &dyn GuestRead, unit: u16, handler: 
             };
             Ok(narrow(mem, GAMER_PLAYERS.wrapping_add(player * GAMER_STRIDE))?)
         }
+        0x0022_d68f => profile_name(mem, unit),
         0x0022_da65 => scoreboard(mem, unit),
         0x0022_d7a1 => Ok(if byte(mem, NEW_CONTENT)? != 0 { vec![0xe007] } else { Vec::new() }),
         0x0022_d99e => Ok(narrow(mem, LIVE_DRIVER_GAMERTAG)?),
@@ -272,6 +273,25 @@ pub(in crate::native_hud) fn try_write(mem: &dyn GuestRead, unit: u16, handler: 
         _ => return Ok(None),
     };
     text.map(Some)
+}
+
+/// `0x0022d68f`: units `0xe40f` to `0xe412` name player records 0 to 3
+/// (`0x0018f576`: `0x0054e8e0 + 0xc70 * n`). `0x0018fc44` copies a used
+/// record's `+0x18` block (bit 7 of its first byte set) and zeroes the
+/// copy of an unused one, and the draw widens the wide string at the
+/// copy's `+8`, the record's `+0x20`. Any other unit (`0xe431`) widens
+/// the static name at `0x0054e5e0`.
+fn profile_name(mem: &dyn GuestRead, unit: u16) -> Result<Vec<u16>, Gap> {
+    match unit {
+        0xe40f..=0xe412 => {
+            let record = PROFILE_RECORDS.wrapping_add(u32::from(unit - 0xe40f) * GAMER_STRIDE);
+            if byte(mem, record)? & 0x80 == 0 {
+                return Ok(Vec::new());
+            }
+            Ok(wide(mem, record.wrapping_add(PROFILE_NAME))?)
+        }
+        _ => Ok(wide(mem, STATIC_PROFILE_NAME)?),
+    }
 }
 
 /// `0x0022da75` (`0x0015ea80`, `0x00161be0`): nothing unless the round
@@ -1115,6 +1135,18 @@ mod tests {
         put_bytes(&mut m, GAMER_PLAYERS + 3 * GAMER_STRIDE, b"Four\0");
         assert_eq!(write(&m, 0xe429, 0x0022_d6ee), Ok(text("One")));
         assert_eq!(write(&m, 0xe42c, 0x0022_d6ee), Ok(text("Four")));
+    }
+
+    #[test]
+    fn a_profile_name_token_reads_a_used_records_wide_name() {
+        let mut m = Mem(BTreeMap::new());
+        let two = PROFILE_RECORDS + 2 * GAMER_STRIDE;
+        put_wide(&mut m, two + PROFILE_NAME, "Two");
+        assert_eq!(write(&m, 0xe411, 0x0022_d68f), Ok(Vec::new()), "unused: bit 7 clear");
+        m.0.insert(two, 0x80);
+        assert_eq!(write(&m, 0xe411, 0x0022_d68f), Ok(text("Two")));
+        put_wide(&mut m, STATIC_PROFILE_NAME, "Static");
+        assert_eq!(write(&m, 0xe431, 0x0022_d68f), Ok(text("Static")));
     }
 
     #[test]

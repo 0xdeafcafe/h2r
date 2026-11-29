@@ -167,16 +167,20 @@ impl MenuRefusal {
         }
     }
 
-    /// What the native menus cannot draw, named: no guest draw takes it.
-    pub fn panic(self) -> ! {
-        match self {
-            MenuRefusal::Frame => unimplemented!("menus: viewport not the full screen"),
-            MenuRefusal::Mismatched => unimplemented!("menus: claim mismatched"),
-            MenuRefusal::Widget(gap) => unimplemented!("menus: {:?} {}", gap.draw, gap.cause),
-            MenuRefusal::Bitmap(why) => unimplemented!("menus: bitmap {why:?}"),
-            MenuRefusal::Unlisted => unimplemented!("menus: unlisted"),
-            MenuRefusal::Pass => unimplemented!("menus: pass"),
-        }
+    /// What the native menus cannot draw, named. No guest draw takes it
+    /// (the device is never made), so it draws as nothing: the gap is
+    /// logged once by this name ([`crate::gap`]) and counted by
+    /// [`Self::counter`] each time.
+    pub fn gap(self) {
+        let name = match self {
+            MenuRefusal::Frame => "menus: viewport not the full screen".to_string(),
+            MenuRefusal::Mismatched => "menus: claim mismatched".to_string(),
+            MenuRefusal::Widget(gap) => format!("menus: {:?} {}", gap.draw, gap.cause),
+            MenuRefusal::Bitmap(why) => format!("menus: bitmap {why:?}"),
+            MenuRefusal::Unlisted => "menus: unlisted".to_string(),
+            MenuRefusal::Pass => "menus: pass".to_string(),
+        };
+        crate::gap::hit(name, self.counter());
     }
 }
 
@@ -205,7 +209,19 @@ pub struct Claim {
     pub skipped: u32,
 }
 
+/// A part with nothing to draw: what a gap's entry is given.
+pub fn empty_part() -> Overlay {
+    Overlay::new(walk::CANVAS)
+}
+
 impl Claim {
+    /// Entry `i`, a gap, as a run of its own with nothing to draw: its
+    /// guest draw is left out like a claimed one and it draws nothing.
+    fn leave_out(&mut self, i: u32) {
+        self.run_of[i as usize] = Some(self.runs.len());
+        self.runs.push(Run { entries: vec![i], part: empty_part(), placed: None });
+    }
+
     /// The draws the claim leaves out: every entry of a run not refused.
     pub fn claimed(&self) -> u32 {
         self.runs
@@ -295,16 +311,16 @@ pub fn at_list(mem: &dyn GuestMemory, ebp: u32, edi: u32) -> Option<UiList> {
 }
 
 /// A sorted list that [`at_list`] does not read: empty, it has nothing to
-/// draw; any other would be drawn by the game's own widget draws, which
-/// have no device behind them, so it panics by name.
+/// draw; any other has no entries to claim, so it is a gap, logged once by
+/// name (its entries' guest draws have no device behind them).
 pub fn unlisted(mem: &dyn GuestMemory, ebp: u32) {
     match ebp.checked_sub(COUNT_FROM_EBP).and_then(|at| mem.u32(at).ok()) {
         Some(0) => {}
-        Some(count) => unimplemented!(
-            "menus: the list at {ebp:#x} of {count} entries does not read (at most {} are listed)",
-            walk::MAX_LISTED
+        Some(count) if count as usize > walk::MAX_LISTED => crate::gap::hit(
+            format_args!("menus: a list of more than {} entries does not read", walk::MAX_LISTED),
+            Ui::OverlayMenuRefusedUnlisted,
         ),
-        None => unimplemented!("menus: the list at {ebp:#x} has no readable count"),
+        _ => crate::gap::hit("menus: a list does not read", Ui::OverlayMenuRefusedUnlisted),
     }
 }
 
@@ -527,8 +543,17 @@ pub fn run_part(frame: u32, run: usize, mem: &dyn GuestMemory) -> Result<Overlay
         // Its tokens read the players: the sim's (`crate::sim_view`).
         let items = crate::sim_view::with_sim_owned(mem, |mem| {
             part(&Ro(mem), &entry, list.user, fonts.as_deref().unwrap_or(&NoText))
-        })?;
-        refreshed.append(&items).map_err(|_| MenuRefusal::Unlisted)?;
+        });
+        // An entry that no longer lists is a gap of its own: it draws as
+        // nothing, and the run's other entries still draw.
+        match items {
+            Ok(items) => {
+                if refreshed.append(&items).is_err() {
+                    MenuRefusal::Unlisted.gap();
+                }
+            }
+            Err(why) => why.gap(),
+        }
     }
     Ok(refreshed)
 }
@@ -548,7 +573,7 @@ pub fn left_out(mem: &mut dyn GuestMemory, frame: u32, ordinal: u32) {
         && let Some(id) = list::missed_screen(&Ro(&*mem), widget, d == draws::BUTTON)
         && mem.write(list::MISSED_SCREEN, &id.to_le_bytes()).is_err()
     {
-        unimplemented!("menus: the missed screen id does not write");
+        crate::gap::once("menus: the missed screen id does not write");
     }
     match draw {
         Ok(draws::TEXT) => text::left_out(mem, widget, false),
@@ -606,17 +631,50 @@ pub(super) fn check_frame(mem: &dyn GuestMemory) -> Result<(), MenuRefusal> {
 }
 
 /// Claim the list at LIST_READY. A drawn widget the overlay does not
-/// draw panics, named ([`MenuRefusal::panic`]). A custom widget
+/// draw is a gap ([`MenuRefusal::gap`]): logged once by name, counted, its
+/// guest draw left out and nothing drawn in its place. A custom widget
 /// (`Host::ui_custom_widget`) is the host's: it draws at its item call
 /// (`Host::replace_widget`), outside every run. With no fonts to lay text
-/// out from, the claim panics by name before any widget is read.
+/// out from, every entry of the list is such a gap.
 pub(super) fn claim_list(mem: &dyn GuestMemory, list: &UiList, host: &dyn super::Host) -> Claim {
-    let Some(fonts) = host.ui_text(mem) else { unimplemented!("menus: the disc's fonts do not read") };
+    let Some(fonts) = host.ui_text(mem) else {
+        crate::gap::hit("menus: the disc's fonts do not read", Ui::OverlayMenuRefusedText);
+        return claim_nothing(list);
+    };
     let custom = |widget| host.ui_custom_widget(mem, widget);
     // The tokens read the players: the sim's (`crate::sim_view`).
-    let (claim, refused) = crate::sim_view::with_sim_owned(mem, |mem| plan_with_text(&Ro(mem), list, &*fonts, &custom));
-    if let Some((_, why)) = refused.into_iter().find(|(_, why)| !host_draws(*why)) {
-        why.panic();
+    let (mut claim, refused) = crate::sim_view::with_sim_owned(mem, |mem| plan_with_text(&Ro(mem), list, &*fonts, &custom));
+    for (i, why) in refused.into_iter().filter(|(_, why)| !host_draws(*why)) {
+        why.gap();
+        claim.leave_out(i);
+    }
+    claim
+}
+
+/// A claim over every drawn entry of `list` with nothing to draw: the
+/// list as a gap, its guest draws left out (a viewport that is not the
+/// full screen, a pass the host did not place, fonts that do not read).
+pub(super) fn claim_nothing(list: &UiList) -> Claim {
+    let mut claim = Claim {
+        frame: list.frame,
+        root: list.root,
+        run_of: vec![None; list.entries.len()],
+        guest_drew: false,
+        runs: Vec::new(),
+        skipped: 0,
+    };
+    let drawn: Vec<u32> = list
+        .entries
+        .iter()
+        .enumerate()
+        .filter(|(_, e)| walk::in_window(e.depth, list.window))
+        .map(|(i, _)| i as u32)
+        .collect();
+    for &i in &drawn {
+        claim.run_of[i as usize] = Some(0);
+    }
+    if !drawn.is_empty() {
+        claim.runs.push(Run { entries: drawn, part: empty_part(), placed: None });
     }
     claim
 }
@@ -684,12 +742,14 @@ mod tests {
         unlisted(&m, 0x8000);
     }
 
+    /// A list too long to list is a gap: logged once by name, counted, and
+    /// the game goes on.
     #[test]
-    #[should_panic(expected = "does not read")]
-    fn a_list_too_long_to_list_panics_by_name() {
+    fn a_list_too_long_to_list_is_a_gap_not_a_stop() {
         let mut m = FakeGuest::new();
         m.put_u32(0x8000 - COUNT_FROM_EBP, walk::MAX_LISTED as u32 + 1);
         unlisted(&m, 0x8000);
+        assert!(!crate::gap::once(format_args!("menus: a list of more than {} entries does not read", walk::MAX_LISTED)));
     }
 
     #[test]
@@ -774,11 +834,27 @@ mod tests {
         assert!(none.runs.is_empty(), "only the text is drawn");
     }
 
-    /// A widget gap panics under the draw and its own name.
+    /// A widget gap is logged under the draw and its own name, once.
     #[test]
-    #[should_panic(expected = "menus: Text text_tab_overrun")]
-    fn a_widget_gap_panics_under_its_own_name() {
-        MenuRefusal::from(Gap::text("text_tab_overrun")).panic();
+    fn a_widget_gap_is_logged_under_its_own_name() {
+        MenuRefusal::from(Gap::text("text_tab_overrun")).gap();
+        assert!(!crate::gap::once("menus: Text text_tab_overrun"));
+    }
+
+    /// A refused entry is left out as a run of its own and draws nothing;
+    /// the list as a whole can be left out the same way.
+    #[test]
+    fn a_gap_entry_is_a_run_of_nothing() {
+        let (mut claim, _) = plan(&widgets(), &list(0x8000, [5.0, 5.0, 0.0, 5.0, 5.0]));
+        let before = claim.runs.len();
+        claim.leave_out(1);
+        assert_eq!(claim.runs.len(), before + 1);
+        assert_eq!(claim.run_of[1], Some(before));
+        assert!(claim.runs[before].part.is_empty());
+        let all = claim_nothing(&list(0x8000, [0.0; 5]));
+        assert_eq!(all.runs.len(), 1);
+        assert_eq!(all.runs[0].entries, [0, 1, 2, 3, 4]);
+        assert!(all.runs[0].part.is_empty());
     }
 
     #[test]

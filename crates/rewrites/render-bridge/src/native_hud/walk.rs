@@ -177,14 +177,20 @@ pub fn bitmap(mem: &dyn GuestMemory, fp: Fp, walk: &Walk, widget: u32, inputs: &
             count("texture");
             None
         }
-        Err(why) => unimplemented!("hud walk: bitmap widget {widget:#x} is not laid out ({why})"),
+        Err(why) => {
+            crate::gap::once(format_args!("hud walk: bitmap widget is not laid out ({why})"));
+            None
+        }
     }
 }
 
 /// A text widget of a walk, as [`bitmap`]. `fonts` lays the string out;
 /// without them the walk panics.
 pub fn text(mem: &dyn GuestMemory, fp: Fp, fonts: Option<&dyn UiText>, walk: &Walk, widget: u32, inputs: &[f32; 4]) -> Option<WalkText> {
-    let Some(fonts) = fonts else { unimplemented!("hud walk: text widget {widget:#x} has no host fonts") };
+    let Some(fonts) = fonts else {
+        crate::gap::once("hud walk: a text widget has no host fonts");
+        return None;
+    };
     let laid = crate::sim_view::with_sim_owned(mem, |mem| lay_out_text(mem, fp, fonts, walk.record, widget, inputs, &walk.at(widget)));
     match laid {
         Ok(Some(laid)) => Some(laid),
@@ -192,7 +198,10 @@ pub fn text(mem: &dyn GuestMemory, fp: Fp, fonts: Option<&dyn UiText>, walk: &Wa
             count("text_empty");
             None
         }
-        Err(why) => unimplemented!("hud walk: text widget {widget:#x} is not laid out ({why})"),
+        Err(why) => {
+            crate::gap::once(format_args!("hud walk: text widget is not laid out ({why})"));
+            None
+        }
     }
 }
 
@@ -217,7 +226,10 @@ fn lay_out_screen(mem: &dyn GuestMemory, player: u32, widget: u32, inputs: &[f32
 pub fn screen(mem: &dyn GuestMemory, walk: &Walk, widget: u32, inputs: &[f32; 4]) -> Option<ScreenDraw> {
     match crate::sim_view::with_sim_owned(mem, |mem| lay_out_screen(mem, walk.player, widget, inputs)) {
         Ok(draw) => draw,
-        Err(why) => unimplemented!("hud walk: screen-effect widget {widget:#x} is not worked out ({why})"),
+        Err(why) => {
+            crate::gap::once(format_args!("hud walk: screen-effect widget is not worked out ({why})"));
+            None
+        }
     }
 }
 
@@ -397,7 +409,10 @@ fn lay_out_text(mem: &dyn GuestMemory, fp: Fp, fonts: &dyn UiText, record: u32, 
         // A source this does not read panics by name, with the widget's.
         match super::hud_overlay::localized(mem, place.string) {
             Ok(text) => text.encode_utf16().collect(),
-            Err(why) => unimplemented!("hud walk: text widget {widget:#x} (flags {:#x}, string id {:#x}) is not laid out ({why})", place.flags, place.string),
+            Err(why) => {
+                crate::gap::once(format_args!("hud walk: a text widget's string id {:#x} does not read ({why})", place.string));
+                return Ok(None);
+            }
         }
     };
     // A button glyph is laid out as a character: the guest's glyph quads
