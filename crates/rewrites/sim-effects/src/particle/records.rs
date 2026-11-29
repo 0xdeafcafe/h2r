@@ -1,5 +1,5 @@
 //! The three particle datum layouts, in retail's bytes (docs/engine/sim-effects.md,
-//! "Particle store"). Each record holds the bytes after the pool's salt word
+//! "Particle store, update and stepper"). Each record holds the bytes after the pool's salt word
 //! (`+0`, two bytes) and reads and writes them by offset, so a scatter
 //! returns the guest exactly what an import read.
 

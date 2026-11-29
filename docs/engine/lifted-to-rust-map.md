@@ -245,10 +245,10 @@ call, so no other sim group finishes before it.
 |---|---|
 | Parts | 222 functions, 74 KB: effects `0x173000`, decals `0x17d220`, particles `0x246000`, the function evaluator `0x13b390` |
 | Entry points | `EFFECT_UPDATE` `0x1792b0`; `EFFECT_PART_CREATE` `0x17a8a0`; `EFFECT_STEP_EMITTERS` `0x179020`; `DECAL_CREATE` `0x17e670`; `PARTICLE_SYSTEM_UPDATE` `0x247140`; `PARTICLE_EMIT` `0x23ed30`; `PARTICLE_EVALUATE` `0x224550`; `FUNCTION_EVALUATE` `0x13b390` |
-| State owned | kind 7, `Effects`; particles and decals are render-private (drawn on the GPU from effect events) |
-| Folds | row 15 is `sim_effects::walk`; the 3 callouts left of `engine::effects_seam` (the restart `177260` is `sim_effects::bodies::restart`, the stop `177310` and release `1771a0` are `sim_effects::lifecycle` and the clear `177460` with its particle system teardown is `sim_effects::systems`; the alive test's object leaves and colour, the end, the unlink and the event clock leaves are typed; left are `bab40`, `3ddd0` and the update `1792b0` with its `179020`, `179fb0`, `17a380` tree) become `sim_effects::{parts, damage, sound}`; the evaluator is `sim_objects::functions` |
+| State owned | kind 7, `Effects`; kind 18, `Particles` (the particle, emitter and system pools, `sim_effects::particle::table`); decals are render-private (drawn on the GPU from effect events) |
+| Folds | row 15 is `sim_effects::walk`; the 3 callouts left of `engine::effects_seam` (the restart `177260` is `sim_effects::bodies::restart`, the stop `177310` and release `1771a0` are `sim_effects::lifecycle` and the clear `177460` with its particle system teardown is `sim_effects::systems`; the alive test's object leaves and colour, the end, the unlink and the event clock leaves are typed; left are `bab40`, `3ddd0` and the update `1792b0` with its `179020`, `179fb0`, `17a380` tree) become `sim_effects::{parts, damage, sound}`; the evaluator is `sim_objects::functions`; the particle update `247140` is `sim_effects::particle::update`, the data half of birth `247950` is `sim_effects::particle::birth` and the 30 Hz stepper Theater plays with is `sim_effects::particle::stepper` |
 | Seams closed | the effects store's 11 callout lines; the 34 RNG lines it shares |
-| Not ported | CPU particle simulation and decal vertex building ([native-particles.md](../graphics/native-particles.md)); contrail and lightning queueing |
+| Not ported | the shape stage `249170`, the property evaluator `173ba0`, the emitter step `247470` and the attachment and event tail of `247950` as typed code (the stepper's `Env` answers them); decal vertex building ([native-particles.md](../graphics/native-particles.md)); contrail and lightning queueing |
 
 ### Players, input, camera, first person
 

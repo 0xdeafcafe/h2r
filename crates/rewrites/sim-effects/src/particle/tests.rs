@@ -305,17 +305,18 @@ fn place() -> Place {
     Place { position: [10.0, 0.0, 0.0], direction: [0.0, 0.0, 1.0], owner: 5 }
 }
 
-fn views(s: &Stepper<Spec>) -> Vec<(u32, [f32; 3], u16)> {
+fn views(s: &Stepper) -> Vec<(u32, [f32; 3], u16)> {
     s.read().map(|v| (v.handle, v.position, v.random[0])).collect()
 }
 
 #[test]
 fn the_same_start_and_seed_give_the_same_particles_whenever_they_are_stepped() {
     let run = |seed: u64| {
-        let mut s = Stepper::new(Spec { rest: false });
-        s.start(1, place(), seed);
+        let mut s = Stepper::new();
+        let mut env = Spec { rest: false };
+        s.start(&mut env, 1, place(), seed);
         for _ in 0..4 {
-            s.tick();
+            s.tick(&mut env);
         }
         views(&s)
     };
@@ -326,13 +327,14 @@ fn the_same_start_and_seed_give_the_same_particles_whenever_they_are_stepped() {
 
 #[test]
 fn particles_move_by_their_velocity_and_the_read_gives_the_previous_place() {
-    let mut s = Stepper::new(Spec { rest: false });
-    s.start(1, place(), 3);
-    s.tick();
+    let mut s = Stepper::new();
+    let mut env = Spec { rest: false };
+    s.start(&mut env, 1, place(), 3);
+    s.tick(&mut env);
     let first: Vec<_> = s.read().collect();
     assert_eq!(first.len(), 2, "a rate of two births two");
     assert!(first.iter().all(|v| v.owner == 5 && v.tag == 9 && v.effect == 1));
-    s.tick();
+    s.tick(&mut env);
     for v in s.read() {
         if first.iter().any(|f| f.handle == v.handle) {
             let f = first.iter().find(|f| f.handle == v.handle).unwrap();
@@ -344,10 +346,11 @@ fn particles_move_by_their_velocity_and_the_read_gives_the_previous_place() {
 
 #[test]
 fn a_finished_system_is_released_and_the_table_empties() {
-    let mut s = Stepper::new(Spec { rest: false });
-    s.start(1, place(), 1);
+    let mut s = Stepper::new();
+    let mut env = Spec { rest: false };
+    s.start(&mut env, 1, place(), 1);
     for _ in 0..200 {
-        s.tick();
+        s.tick(&mut env);
     }
     assert_eq!(s.systems(), 0);
     assert!(s.is_empty());
@@ -357,22 +360,23 @@ fn a_finished_system_is_released_and_the_table_empties() {
 
 #[test]
 fn an_effect_the_env_does_not_answer_is_a_named_gap() {
-    let mut s = Stepper::new(Spec { rest: false });
-    s.start(99, place(), 1);
+    let mut s = Stepper::new();
+    s.start(&mut Spec { rest: false }, 99, place(), 1);
     assert!(s.gaps.contains(&99));
     assert_eq!(s.systems(), 0);
 }
 
 #[test]
 fn clear_empties_the_stepper_for_a_rebuild() {
-    let mut s = Stepper::new(Spec { rest: false });
-    s.start(1, place(), 1);
-    s.tick();
+    let mut s = Stepper::new();
+    let mut env = Spec { rest: false };
+    s.start(&mut env, 1, place(), 1);
+    s.tick(&mut env);
     s.clear();
     assert!(s.is_empty());
     assert_eq!(s.systems(), 0);
-    s.start(1, place(), 1);
-    s.tick();
+    s.start(&mut env, 1, place(), 1);
+    s.tick(&mut env);
     assert!(!s.is_empty());
 }
 

@@ -1,10 +1,10 @@
 //! The particle stepper: effect starts in, particles stepped at the fixed
 //! 30 Hz tick, particles out, with no guest running (docs/engine/sim-effects.md,
-//! "Particle stepper"). Theater plays its film's particles with it.
+//! "Particle store, update and stepper"). Theater plays its film's particles with it.
 //!
 //! ```text
-//! start(effect, place, seed) ──> systems and emitters in the table
-//! tick()  per system, per emitter, in order:
+//! start(env, effect, place, seed) ──> systems and emitters in the table
+//! tick(env)  per system, per emitter, in order:
 //!           accumulate births ── birth::new_particle ── Env::finish_birth
 //!           update::update    ── age, rest, motion, death, bounds
 //! read()  ──> View per particle (previous and current place, for drawing)
@@ -14,15 +14,15 @@
 //! film's recorded seed, so a seek that replays the starts gets the
 //! particles a straight run made. What the tags decide (which systems an
 //! effect has, each emitter's rate, lifespan and spin, and the shape stage)
-//! is the [`Env`]'s; a tag it does not answer is a named gap in
-//! [`Stepper::gaps`] and starts nothing.
+//! is the [`Env`]'s, passed to each call; a tag it does not answer is a
+//! named gap in [`Stepper::gaps`] and starts nothing.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use sim_world::Handle;
 
 use super::birth;
-use super::records::{Emitter, NONE, System, system_flag};
+use super::records::{Emitter, NONE, Particle, System, system_flag};
 use super::table::ParticleTable;
 use super::update::{self, Call};
 
@@ -71,6 +71,8 @@ pub struct SystemSpec {
 /// What a newborn is made in.
 pub struct Birth<'a> {
     pub effect: u32,
+    /// Which of the effect's systems, and which of its emitters.
+    pub system: usize,
     pub place: &'a Place,
     pub spec: &'a EmitterSpec,
     pub emitter: usize,
@@ -92,6 +94,7 @@ pub trait Env: update::Env {
 
 struct Live {
     effect: u32,
+    index: usize,
     place: Place,
     system: Handle,
     spec: SystemSpec,
@@ -106,6 +109,7 @@ struct Live {
 pub struct View {
     pub handle: u32,
     pub effect: u32,
+    pub system: u16,
     pub emitter: u16,
     pub tag: u32,
     pub owner: u32,
@@ -114,13 +118,15 @@ pub struct View {
     pub position: [f32; 3],
     /// A fraction of its life.
     pub age: f32,
+    /// The age gained a second (`1 / lifespan`): drawing carries the age on
+    /// between ticks by it.
+    pub rate: f32,
     pub angle: f32,
     pub random: [u16; 4],
     pub flags: u16,
 }
 
-pub struct Stepper<E: Env> {
-    pub env: E,
+pub struct Stepper {
     table: ParticleTable,
     lives: Vec<Live>,
     previous: BTreeMap<u32, [f32; 3]>,
@@ -132,13 +138,34 @@ pub struct Stepper<E: Env> {
     pub unborn: u64,
 }
 
-impl<E: Env> Stepper<E> {
-    pub fn new(env: E) -> Self {
-        Self::with_table(env, ParticleTable::new())
+/// [`update::Env`] over a stepper [`Env`].
+struct Up<'a>(&'a mut dyn Env);
+
+impl update::Env for Up<'_> {
+    fn rest_query(&mut self, particle: &Particle) -> bool {
+        self.0.rest_query(particle)
+    }
+    fn death(&mut self, particle: &Particle, system: Handle, emitter: Handle) {
+        self.0.death(particle, system, emitter)
+    }
+    fn movement(&mut self, first: u32, system: Handle, location: u32, dt: f32) {
+        self.0.movement(first, system, location, dt)
+    }
+}
+
+impl Default for Stepper {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Stepper {
+    pub fn new() -> Self {
+        Self::with_table(ParticleTable::new())
     }
 
-    pub fn with_table(env: E, table: ParticleTable) -> Self {
-        Self { env, table, lives: Vec::new(), previous: BTreeMap::new(), gaps: BTreeSet::new(), dropped: 0, unborn: 0 }
+    pub fn with_table(table: ParticleTable) -> Self {
+        Self { table, lives: Vec::new(), previous: BTreeMap::new(), gaps: BTreeSet::new(), dropped: 0, unborn: 0 }
     }
 
     pub fn table(&self) -> &ParticleTable {
@@ -169,13 +196,13 @@ impl<E: Env> Stepper<E> {
 
     /// Start effect `effect` at `place`, its births drawing from `seed`.
     /// The systems it makes step from the next [`Self::tick`].
-    pub fn start(&mut self, effect: u32, place: Place, seed: u64) {
-        let Some(specs) = self.env.systems(effect) else {
+    pub fn start(&mut self, env: &mut dyn Env, effect: u32, place: Place, seed: u64) {
+        let Some(specs) = env.systems(effect) else {
             self.gaps.insert(effect);
             return;
         };
         let stream = (seed ^ (seed >> 32)) as u32;
-        for spec in specs {
+        for (index, spec) in specs.into_iter().enumerate() {
             let mut system = System::default();
             system.set_flags(spec.flags | system_flag::ACTIVE);
             system.set_tag(effect);
@@ -211,6 +238,7 @@ impl<E: Env> Stepper<E> {
             }
             self.lives.push(Live {
                 effect,
+                index,
                 place,
                 system: handle,
                 spec,
@@ -224,7 +252,7 @@ impl<E: Env> Stepper<E> {
 
     /// One fixed tick: births, then the update of every emitter, system by
     /// system in the order they started.
-    pub fn tick(&mut self) {
+    pub fn tick(&mut self, env: &mut dyn Env) {
         self.previous.clear();
         for (h, p) in self.table.particles.iter() {
             self.previous.insert(h.raw(), p.position);
@@ -232,7 +260,7 @@ impl<E: Env> Stepper<E> {
         let mut lives = std::mem::take(&mut self.lives);
         for live in &mut lives {
             for index in 0..live.emitters.len() {
-                self.birth(live, index);
+                self.birth(env, live, index);
             }
             for index in 0..live.emitters.len() {
                 let call = Call {
@@ -245,7 +273,7 @@ impl<E: Env> Stepper<E> {
                     location: live.place.owner,
                     dt: TICK,
                 };
-                update::update(&mut self.table, &mut self.env, &call, &mut live.bounds);
+                update::update(&mut self.table, &mut Up(&mut *env), &call, &mut live.bounds);
             }
             live.ticks += 1;
         }
@@ -262,7 +290,7 @@ impl<E: Env> Stepper<E> {
         self.lives = lives;
     }
 
-    fn birth(&mut self, live: &mut Live, index: usize) {
+    fn birth(&mut self, env: &mut dyn Env, live: &mut Live, index: usize) {
         let spec = live.spec.emitters[index];
         if live.ticks >= spec.emit_ticks {
             return;
@@ -283,9 +311,9 @@ impl<E: Env> Stepper<E> {
             let mut newborn = *self.table.particles.get(handle).expect("a live handle");
             birth::finish(&mut newborn, spec.lifespan, spec.spin);
             newborn.owner = live.place.owner;
-            let kept = self.env.finish_birth(
+            let kept = env.finish_birth(
                 &mut newborn,
-                Birth { effect: live.effect, place: &live.place, spec: &spec, emitter: index, stream: &mut live.stream },
+                Birth { effect: live.effect, system: live.index, place: &live.place, spec: &spec, emitter: index, stream: &mut live.stream },
             );
             if kept {
                 *self.table.particles.get_mut(handle).expect("a live handle") = newborn;
@@ -326,12 +354,14 @@ impl<E: Env> Stepper<E> {
                     Some(View {
                         handle: h.raw(),
                         effect: live.effect,
+                        system: live.index as u16,
                         emitter: index as u16,
                         tag: p.tag,
                         owner: p.owner,
                         previous: self.previous.get(&h.raw()).copied().unwrap_or(p.position),
                         position: p.position,
                         age: p.age,
+                        rate: p.rate,
                         angle: p.angle,
                         random: p.random,
                         flags: p.flags,

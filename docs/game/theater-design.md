@@ -90,7 +90,7 @@ flowchart LR
   T[target tick T] --> K[nearest keyframe at or before T]
   K --> D[apply deltas forward to T]
   D --> S[FrameScene]
-  E[effect and sound starts, with seeds] --> P[particles stepped at 30 Hz]
+  E[effect and sound starts, with seeds] --> P[particles stepped at 30 Hz by sim_effects::particle::Stepper]
   S --> R[native renderer]
   P --> R
   C[camera rig] --> R

@@ -19,8 +19,9 @@
 //!   effect with no object is.
 //! - [`playback`]: the track decoded a block at a time, the fixed clock,
 //!   and [`playback::Sample`], two frames and the blend between them.
-//! - [`particles`]: each effect start's sparks, stepped at 30 Hz from its
-//!   seed, so the same film shows the same sparks at any frame rate.
+//! - [`particles`]: each effect start's particle systems, stepped at 30 Hz
+//!   by `sim_effects::particle::Stepper` from the start's seed, so the same
+//!   film shows the same particles at any frame rate.
 //! - [`camera`]: the free camera and any player's third person; first
 //!   person is [`camera::FirstPersonSource`], a seam the seats port fills.
 //! - [`scene`]: the `FrameScene` a sample draws, through

@@ -17,6 +17,8 @@ sim-state.workspace = true
 guest-layout = { path = "../../hooking/guest-layout" }
 # The effects and sound tables whose new rows are the tick's starts.
 sim-effects.workspace = true
+# The particle pools' handles.
+sim-world.workspace = true
 sim-sound.workspace = true
 # The scene playback builds.
 frame-scene = { path = "../../rewrites/frame-scene" }
