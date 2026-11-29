@@ -470,3 +470,287 @@ pub fn place_entry(j: &mut Journal, fpu: Fpu, entry: u32, first_index: u32, seco
     }
     floats(&e)
 }
+
+/// `0x002264a0`: a new pool entry for the request at `request`; the new
+/// entry's handle.
+///
+/// The request (a caller's local, read through the journal): `+4` the
+/// component, `+8` and `+0x14` the two body indices, `+0xc` and `+0x18`
+/// two halves copied to the entry, `+0x10` the second component (`-1`
+/// for none), `+0x1c` the point, `+0x28` the direction (normalized, with
+/// [`DEFAULT_DIRECTION`] for a vector too short), `+0x34` and `+0x38` two
+/// bytes, `+0x3a` an unaligned word (the entry's `+0x9c`).
+///
+/// Calling convention: two stack arguments `request` (the pointer, pushed
+/// second) and `kind` (the distance kind, a byte in the entry; `ret 8`);
+/// the register arguments at entry are not read. `eax` is the result, the
+/// entry's handle. `ebx`, `ebp`, `esi`, `edi` are kept; `ecx`, `edx` and
+/// the `xmm` registers are scratch. A pool that cannot give a slot (the
+/// datum new returns `-1`) is [`Fallback::Memory`]: the guest then writes
+/// past the array.
+pub fn create_entry(j: &mut Journal, fpu: Fpu, request: u32, kind: u32) -> Result<u32, Fallback> {
+    masked(fpu)?;
+    let header = word(j, ACTIVITY)?;
+    let handle = super::datum::new(j, header)?;
+    if handle == u32::MAX {
+        return Err(Fallback::Memory);
+    }
+    let pool = word(j, header.wrapping_add(0x44))?;
+    let entry = (handle & 0xffff).wrapping_mul(0xa0).wrapping_add(pool);
+    let objects = word(j, word(j, OBJECT_HEADERS)?.wrapping_add(0x44))?;
+    let components = word(j, word(j, COMPONENTS)?.wrapping_add(0x44))?;
+    let tags = word(j, TAGS)?;
+    let request_component = word(j, request.wrapping_add(4))?;
+    let tag_of = |j: &Journal, component: u32| -> Result<u32, Fallback> {
+        let at = (component & 0xffff).wrapping_mul(0xa0).wrapping_add(components);
+        let object = word(j, at.wrapping_add(8))? & 0xffff;
+        let body = word(j, objects.wrapping_add(object.wrapping_mul(12)).wrapping_add(8))?;
+        let tag = word(j, body)? & 0xffff;
+        word(j, tags.wrapping_add(tag << 4).wrapping_add(8))
+    };
+    let first_tag = tag_of(j, request_component)?;
+    let second = word(j, request.wrapping_add(0x10))?;
+    let ours = byte(j, first_tag.wrapping_add(0x1a))?;
+    let limit = if second == u32::MAX {
+        ours
+    } else {
+        let theirs = byte(j, tag_of(j, second)?.wrapping_add(0x1a))?;
+        ours.min(theirs)
+    };
+    put_byte(j, entry.wrapping_add(0xb), limit)?;
+    put_byte(j, entry.wrapping_add(2), 0)?;
+    let distance = nearest_player_distance(j, fpu, request.wrapping_add(0x1c), kind)?;
+    put_byte(j, entry.wrapping_add(0xc), kind as u8)?;
+    put_word(j, entry.wrapping_add(4), distance)?;
+    put_half(j, entry.wrapping_add(8), 0)?;
+    put_byte(j, entry.wrapping_add(0xa), 0)?;
+    put_word(j, entry.wrapping_add(0x24), request_component)?;
+    put_word(j, entry.wrapping_add(0x28), second)?;
+    put_byte(j, entry.wrapping_add(0xd), byte(j, request.wrapping_add(0x34))?)?;
+    put_byte(j, entry.wrapping_add(0xe), byte(j, request.wrapping_add(0x38))?)?;
+    put_byte(j, entry.wrapping_add(0xf), 0)?;
+    put_half(j, entry.wrapping_add(0x2c), half(j, request.wrapping_add(0x0c))?)?;
+    put_half(j, entry.wrapping_add(0x2e), half(j, request.wrapping_add(0x18))?)?;
+    for at in [0x1c, 0x1e, 0x20] {
+        put_byte(j, entry.wrapping_add(at), 0x7f)?;
+    }
+    for at in [0x30, 0x34, 0x38, 0x3c] {
+        put_word(j, entry.wrapping_add(at), u32::MAX)?;
+    }
+    put_byte(j, entry.wrapping_add(0x1d), 0xff)?;
+    put_byte(j, entry.wrapping_add(0x10), 0)?;
+    put_byte(j, entry.wrapping_add(0x11), 0)?;
+    put_word(j, entry.wrapping_add(0x14), 0)?;
+    put_word(j, entry.wrapping_add(0x18), 0)?;
+    put_byte(j, entry.wrapping_add(0x1f), 0xff)?;
+    for k in 0..3 {
+        let v = word(j, request.wrapping_add(0x28 + 4 * k))?;
+        put_word(j, entry.wrapping_add(0x5c + 4 * k), v)?;
+    }
+    normalize(j, fpu, entry.wrapping_add(0x5c), word(j, DEFAULT_DIRECTION)?)?;
+    for k in 0..3 {
+        let v = word(j, request.wrapping_add(0x1c + 4 * k))?;
+        put_word(j, entry.wrapping_add(0x68 + 4 * k), v)?;
+    }
+    put_word(j, entry.wrapping_add(0x48), 0)?;
+    put_word(j, entry.wrapping_add(0x4c), 0)?;
+    put_byte(j, entry.wrapping_add(3), 0xff)?;
+    put_word(j, entry.wrapping_add(0x8c), 0)?;
+    put_byte(j, entry.wrapping_add(0x90), 0)?;
+    put_byte(j, entry.wrapping_add(0x91), 0)?;
+    put_word(j, entry.wrapping_add(0x9c), word_at(j, request.wrapping_add(0x3a))?)?;
+    put_word(j, entry.wrapping_add(0x94), u32::MAX)?;
+    put_word(j, entry.wrapping_add(0x98), 0)?;
+    let faster = first_is_faster(j, fpu, request_component, second)?;
+    let flags = byte(j, entry.wrapping_add(2))?;
+    put_byte(j, entry.wrapping_add(2), if faster { flags | 2 } else { flags & 0xfd })?;
+    if word(j, request.wrapping_add(0x34))? == u32::MAX {
+        let held = half(j, entry.wrapping_add(8))?;
+        put_half(j, entry.wrapping_add(8), held.wrapping_add(1))?;
+        let first_index = word(j, request.wrapping_add(8))?;
+        let second_index = word(j, request.wrapping_add(0x14))?;
+        place_entry(j, fpu, entry, first_index, second_index)?;
+        super::activity_hold::release_hold(j, fpu, entry, handle)?;
+    }
+    Ok(handle)
+}
+
+/// The data pointer of the datum table whose header pointer is the word at
+/// `table`.
+fn data_of(j: &Journal, table: u32) -> Result<u32, Fallback> {
+    word(j, word(j, table)?.wrapping_add(0x44))
+}
+
+/// `0x002266a0`: release the pool entry `handle`: its rank slot unset,
+/// its links released, its holds let go, its place in the component's
+/// list taken out (the list deleted when that leaves it empty), then the
+/// entry deleted.
+///
+/// Calling convention: one stack argument `handle` (`ret 4`); no result.
+/// `ebx`, `ebp`, `esi`, `edi` are kept; `eax`, `ecx`, `edx` and `xmm0` are
+/// scratch (`xmm0` is read by the hold calls, which are not ported here).
+/// An entry with an effect link (`+0x38`, `+0x3c`: `0x00177260`) or a hold
+/// the component's own lists keep (`0x00227990`, `0x00229430`,
+/// `0x002294a0`) is [`Fallback::Virtual`] with the callee's address.
+pub fn release_entry(j: &mut Journal, fpu: Fpu, handle: u32) -> Result<(), Fallback> {
+    let entry = datum(j, ACTIVITY, handle, 0xa0)?;
+    let component = datum(j, COMPONENTS, word(j, entry.wrapping_add(0x24))?, 0xa0)?;
+    let rank = byte(j, entry.wrapping_add(3))?;
+    if rank != 0xff {
+        put_word(j, RANKS.wrapping_add((rank as i8 as i32 as u32).wrapping_mul(4)), u32::MAX)?;
+    }
+    let links = word(j, LINKS)?;
+    for at in [0x30u32, 0x34] {
+        let link = word(j, entry.wrapping_add(at))?;
+        if link != u32::MAX {
+            let data = word(j, links.wrapping_add(0x44))?;
+            let flag = data.wrapping_add((link & 0xffff).wrapping_mul(24)).wrapping_add(4);
+            let old = byte(j, flag)?;
+            put_byte(j, flag, old | 2)?;
+            put_word(j, entry.wrapping_add(at), u32::MAX)?;
+        }
+    }
+    for at in [0x38u32, 0x3c] {
+        if word(j, entry.wrapping_add(at))? != u32::MAX {
+            return Err(Fallback::Virtual(0x0017_7260));
+        }
+    }
+    if half(j, entry.wrapping_add(8))? != 0 {
+        if byte(j, entry.wrapping_add(0x0d))? != 0xff {
+            super::activity_hold::release_hold(j, fpu, entry, handle)?;
+        } else {
+            let mut i = 0u32;
+            while (i as i32) < word(j, component.wrapping_add(0x8c))? as i32 {
+                if i > WALK {
+                    return Err(Fallback::Memory);
+                }
+                let item = word(j, component.wrapping_add(0x88))?.wrapping_add(i.wrapping_mul(0x48));
+                if word(j, item.wrapping_add(8))? == handle {
+                    super::activity_hold::release_hold(j, fpu, entry, handle)?;
+                    put_word(j, item.wrapping_add(8), u32::MAX)?;
+                }
+                i += 1;
+            }
+            let mut i = 0u32;
+            while (i as i32) < word(j, component.wrapping_add(0x80))? as i32 {
+                if i > WALK {
+                    return Err(Fallback::Memory);
+                }
+                let record = word(j, component.wrapping_add(0x7c))?.wrapping_add(i.wrapping_mul(0xc));
+                if word(j, record.wrapping_add(4))? == handle {
+                    if half(j, entry.wrapping_add(8))? == 1 && byte(j, entry.wrapping_add(0x10))? == 1 {
+                        return Err(Fallback::Virtual(0x0022_7990));
+                    }
+                    let held = half(j, entry.wrapping_add(8))?;
+                    put_half(j, entry.wrapping_add(8), held.wrapping_sub(1))?;
+                    let record = word(j, component.wrapping_add(0x7c))?.wrapping_add(i.wrapping_mul(0xc));
+                    put_word(j, record.wrapping_add(4), u32::MAX)?;
+                }
+                i += 1;
+            }
+        }
+    }
+    // 0x0022685d: out of the component's list.
+    let list = datum(j, LISTS, word(j, component.wrapping_add(0x20))?, 0x40)?;
+    let count = half(j, list.wrapping_add(2))? as i16 as i32;
+    if count > 0 {
+        let mut k = 0u32;
+        loop {
+            if word(j, list.wrapping_add(4).wrapping_add(4 * k))? == handle {
+                let last = word(j, list.wrapping_add((count as u32).wrapping_mul(4)))?;
+                put_word(j, list.wrapping_add(4 * k).wrapping_add(4), last)?;
+                let n = half(j, list.wrapping_add(2))?;
+                put_half(j, list.wrapping_add(2), n.wrapping_sub(1))?;
+                break;
+            }
+            k += 1;
+            if k as i32 >= half(j, list.wrapping_add(2))? as i16 as i32 {
+                break;
+            }
+        }
+    }
+    let list_handle = word(j, component.wrapping_add(0x20))?;
+    let list = datum(j, LISTS, list_handle, 0x40)?;
+    if half(j, list.wrapping_add(2))? == 0 {
+        super::datum::delete(j, word(j, LISTS)?, list_handle)?;
+        put_word(j, component.wrapping_add(0x20), u32::MAX)?;
+    }
+    super::datum::delete(j, word(j, ACTIVITY)?, handle)
+}
+
+/// `0x001d5500`: make room for one more entry of `owner`'s. When its list
+/// holds fifteen, release the last list entry whose distance is greater
+/// than `threshold`; otherwise, with the pool full (`0x20` used), release
+/// the rank list's tail when its distance is greater. True when the pool
+/// has room and the list has fewer than fifteen.
+///
+/// Calling convention: `ecx` = `handle` (a body index, or `u32::MAX` for
+/// none; a body whose flag bit 0 at `+0x45`, in `owner`'s bodies at
+/// `+0x70`, is clear answers false at once), one stack argument `owner`
+/// (a pointer: bodies at `+0x70`, list handle at `+0x20`; `ret 4`), `xmm0`
+/// = `threshold`; `al` is the result. `eax` (preset to `-1` by the
+/// callers, not read), `ecx`, `edx` and `xmm0..1` are scratch.
+pub fn make_room(j: &mut Journal, fpu: Fpu, handle: u32, owner: u32, threshold: u32) -> Result<bool, Fallback> {
+    masked(fpu)?;
+    let mut e = Exact::new(fpu.mxcsr);
+    let mut best = u32::MAX;
+    if handle != u32::MAX {
+        let bodies = word(j, owner.wrapping_add(0x70))?;
+        let at = handle.wrapping_mul(0x60).wrapping_add(bodies);
+        if byte(j, at.wrapping_add(0x45))? & 1 == 0 {
+            return Ok(false);
+        }
+    }
+    let list = word(j, owner.wrapping_add(0x20))?;
+    let count_of = |j: &Journal, list: u32| -> Result<i32, Fallback> {
+        let at = data_of(j, LISTS)?.wrapping_add((list & 0xffff) << 6);
+        Ok(half(j, at.wrapping_add(2))? as i16 as i32)
+    };
+    if list != u32::MAX && count_of(j, list)? == 15 {
+        let data = data_of(j, LISTS)?;
+        let s = list & 0xffff;
+        for i in 0..15u32 {
+            let h = word(j, data.wrapping_add(((s << 4) + i) * 4).wrapping_add(4))?;
+            let distance = word(j, data_of(j, ACTIVITY)?.wrapping_add((h & 0xffff).wrapping_mul(0xa0)).wrapping_add(4))?;
+            if ja(comiss(&mut e, distance, threshold)) {
+                best = i;
+            }
+        }
+    }
+    let by_list = if list != u32::MAX && count_of(j, list)? >= 15 {
+        if best == u32::MAX {
+            floats(&e)?;
+            return Ok(false);
+        }
+        true
+    } else {
+        best != u32::MAX
+    };
+    if by_list {
+        let data = data_of(j, LISTS)?;
+        let victim = word(j, data.wrapping_add((((list & 0xffff) << 4).wrapping_add(best)).wrapping_mul(4)).wrapping_add(4))?;
+        release_entry(j, fpu, victim)?;
+    } else {
+        let header = word(j, ACTIVITY)?;
+        if word(j, header.wrapping_add(0x3c))? == 0x20 {
+            let tail = trim_rank_tail(j)?;
+            if tail != u32::MAX {
+                let pool = word(j, header.wrapping_add(0x44))?;
+                let distance = word(j, pool.wrapping_add((tail & 0xffff).wrapping_mul(0xa0)).wrapping_add(4))?;
+                if ja(comiss(&mut e, distance, threshold)) {
+                    release_entry(j, fpu, tail)?;
+                    let last = word(j, RANK_LAST)? as i32;
+                    put_word(j, RANK_LAST, if last > 0 { (last - 1) as u32 } else { u32::MAX })?;
+                }
+            }
+        }
+    }
+    floats(&e)?;
+    if word(j, word(j, ACTIVITY)?.wrapping_add(0x3c))? as i32 >= 0x20 {
+        return Ok(false);
+    }
+    if list != u32::MAX && count_of(j, list)? >= 15 {
+        return Ok(false);
+    }
+    Ok(true)
+}
