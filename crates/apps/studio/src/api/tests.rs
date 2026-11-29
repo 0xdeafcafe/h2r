@@ -21,6 +21,7 @@ mod stage_tests;
 mod playtest_tests;
 mod image_gen_tests;
 mod review_tests;
+mod chat_tests;
 mod ai_tests;
 mod markers_tests;
 mod script_variants_tests;
@@ -632,6 +633,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
                 json!({"kind": "screen", "title": "Lobby rows", "note": "on the grid", "target": {"screen": screen}}),
             );
         }
+        n if n.starts_with("chat.") => chat_tests::setup(app, t),
         n if n.starts_with("ai.") => ai_tests::setup(app, t),
         m::DOC_CLOSE | m::PLAYLIST_LIST | m::PLAYLIST_GET | m::PLAYLIST_SET | m::PLAYLIST_ENTRY => {
             c(

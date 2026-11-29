@@ -37,6 +37,7 @@ pub mod cinematics;
 pub mod playtest;
 pub mod problems;
 pub mod review;
+pub mod chat;
 mod preview_switch;
 mod sound;
 pub(crate) mod sky;
@@ -190,6 +191,8 @@ pub struct Studio {
     pub problems: problems::ProblemsUi,
     /// The Review panel's state.
     pub review: review::ReviewUi,
+    /// The Chat panel's state.
+    pub chat: chat::ChatUi,
     /// The map grid's pictures.
     pub map_list: map_list::MapListUi,
     image_editor: image_gen::Editor,
@@ -354,6 +357,7 @@ impl Studio {
             package: package::PackageUi::default(),
             problems: problems::ProblemsUi::default(),
             review: review::ReviewUi::default(),
+            chat: chat::ChatUi::default(),
             map_list: map_list::MapListUi::default(),
             image_editor: Default::default(),
             sound: sound::SoundUi::new(),
@@ -655,6 +659,7 @@ impl Studio {
         {
             let _t = span("ui.review");
             self.review_window(ui, app, &mut actions, gpu);
+        self.chat_window(ui, app);
         }
         {
             let _t = span("ui.console");
@@ -1829,6 +1834,14 @@ impl Studio {
             review::draw(ui, app, &mut st, actions, gpu);
         });
         self.review = st;
+    }
+
+    /// The Chat panel (`ui/chat.rs`): in every scope's bottom node.
+    fn chat_window(&mut self, ui: &Ui, app: &mut App) {
+        let key = self.keys.panels(self.scope).chat.clone();
+        let mut st = std::mem::take(&mut self.chat);
+        ui.window(&key).build(|| chat::draw(ui, app, &mut st));
+        self.chat = st;
     }
 
     fn status_bar(&mut self, ui: &Ui, app: &App) {

@@ -637,6 +637,9 @@ fn the_hub_lists_the_openai_chat_provider() {
     let h = hub(&t);
     let chat = h.chat_provider("openai").unwrap();
     assert_eq!(chat.key_service(), Some(keys::OPENAI));
-    assert_eq!(chat.default_model(), DEFAULT_CHAT_MODEL);
+    assert_eq!(chat.default_model(), chat_model());
+    assert_eq!(model_from(None), "gpt-6.2-sol");
+    assert_eq!(model_from(Some("  ")), "gpt-6.2-sol");
+    assert_eq!(model_from(Some(" gpt-x ")), "gpt-x");
     assert!(h.chat_provider("nope").is_err());
 }

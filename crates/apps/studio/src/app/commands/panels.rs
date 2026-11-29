@@ -142,6 +142,7 @@ pub(crate) const PANELS: &[Panel] = &[
     Panel::new("log", "Log", Shared),
     Panel::new("problems", "Problems", Shared),
     Panel::new("review", "Review", Shared),
+    Panel::new("chat", "Chat", Shared),
     Panel::new("project-home", "Levels", Location::Scope(Scope::Project)),
     Panel::new("outliner", "Scene outliner", Editor(Surface::Scene)),
     Panel::new("scripts", "Level scripts", Editor(Surface::Scripts)),

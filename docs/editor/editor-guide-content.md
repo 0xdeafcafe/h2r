@@ -183,6 +183,31 @@ The list is kept with your project: in the edit target's package, or in
 the workspace when no edit target is set. An accepted or discarded item
 takes no other verdict.
 
+### Chatting with Studio
+
+The **Chat** panel is a model that works Studio for you. It uses
+Studio's own methods, so each thing it does is one of your commands: undo
+it with **Edit > Undo**, and see it in the **Log** as `Chat called
+<method>`. It is a tab of the bottom dock in every scope, beside
+**Review**, and Go to anything opens it as **Chat**.
+
+1. Add an OpenAI key to the macOS Keychain under service `openai`. The
+   panel says so when it is missing.
+2. Open **Chat** and type what you want. **Enter** sends, **Shift+Enter**
+   adds a line. The model sees the scope, the front document, your
+   selection and the game pairing.
+3. Read the answer as it streams. Each call it makes is a row with the
+   method and its state; open a row for the arguments and the result.
+4. A call that writes files, exports, or starts or pairs a game asks
+   first. Press **Allow** or **Deny** in the row under the history.
+   **Auto** (top left) stops the asking for every call.
+5. **Stop** ends the turn: the calls not run are denied. **New chat**
+   forgets the conversation.
+
+`H2_CHAT_MODEL` picks another model than `gpt-6.2-sol`
+([switches](../runtime/switches.md)). Agents use the same chat through
+`chat.*` ([Chat](agent-api-media.md#chat)).
+
 ## 8. HUD
 
 **HUD** shows a map's HUDs the way the game places them on the screen,
