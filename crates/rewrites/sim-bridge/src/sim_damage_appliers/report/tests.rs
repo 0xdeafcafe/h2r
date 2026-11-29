@@ -129,8 +129,10 @@ fn sweep(count: u32, seed: u64, forced: bool) {
         let list = rng.pick(&[0u32, 0x1234]);
         let has = rng.pick(&[0u32, 1]);
         let stubs = [
-            Stub::new(LOOKUP, 1, 4, peer),
-            Stub::new(OWNER, 0, 0, owner),
+            // `badc0` and `cbd50` leave `xmm0` alone, so retail's 1.0 (loaded
+            // before the first heal) is still there for the second.
+            Stub { xmm0: 1.0f32.to_bits(), ..Stub::new(LOOKUP, 1, 4, peer) },
+            Stub { xmm0: 1.0f32.to_bits(), ..Stub::new(OWNER, 0, 0, owner) },
             Stub::new(NOTIFY_OWNER, 1, 4, 0),
             Stub::new(NORMALIZE, 0, 0, 0),
             Stub::new(IMPULSE_0, 2, 8, 0),
