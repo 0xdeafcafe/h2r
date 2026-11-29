@@ -31,8 +31,6 @@ struct Resume {
     handler: Handler,
     selector: u32,
     owner: u32,
-    // None on the normal generated path, which needs no override lookup.
-    native_owner: Option<u32>,
 }
 
 #[derive(Clone)]
@@ -59,6 +57,11 @@ pub struct Dispatch {
     generated: HashMap<u32, Handler>,
     overrides: HashMap<u32, Override>,
     resumes: HashMap<u32, Resume>,
+    /// Resume PCs a raw implementation owns, to the override that owns
+    /// them ([`Dispatch::implement_resumes`]). Kept apart from `resumes` so
+    /// the owner wins however the generated resume row and the
+    /// implementation were registered in relation to each other.
+    native_resumes: HashMap<u32, u32>,
     stop_recovery: Option<Arc<StopRecovery>>,
     entry_fallback: Option<Arc<EntryFallback>>,
     /// The features of the generated modules registered, OR-ed, and
@@ -309,7 +312,6 @@ impl Dispatch {
                     handler,
                     selector: start_pc,
                     owner,
-                    native_owner: None,
                 });
                 Ok(())
             }
@@ -326,10 +328,8 @@ impl Dispatch {
     {
         let Some(entry) = self.overrides.get_mut(&owner) else { return };
         entry.resume_body = Some((sites, Handler::Rust(Arc::new(body))));
-        for pc in sites {
-            if let Some(r) = self.resumes.get_mut(pc) {
-                r.native_owner = Some(owner);
-            }
+        for &pc in sites {
+            self.native_resumes.insert(pc, owner);
         }
     }
 
@@ -441,7 +441,13 @@ impl Dispatch {
                         name: o.name.clone(),
                         handler: refuse(addr, &o.name),
                         enabled: true,
-                        resume_body: None,
+                        // A refused owner refuses its sites too: a return
+                        // there must stop by name, not run the original's
+                        // continuation.
+                        resume_body: o
+                            .resume_body
+                            .as_ref()
+                            .map(|(sites, _)| (*sites, refuse(addr, &o.name))),
                         context_only: false,
                     }
                 };
@@ -453,6 +459,7 @@ impl Dispatch {
             generated: self.generated.clone(),
             overrides,
             resumes: self.resumes.clone(),
+            native_resumes: self.native_resumes.clone(),
             stop_recovery: self.stop_recovery.clone(),
             entry_fallback: None,
             // The same handlers, so the same clock.
@@ -513,14 +520,71 @@ impl Dispatch {
         Some((self.resolve_original(r.owner)?, r.selector))
     }
     pub(crate) fn resolve_resume(&self, pc: u32) -> Option<(Handler, u32, u32)> {
-        let entry = self.resumes.get(&pc)?;
-        if let Some(owner) = entry.native_owner
+        if let Some(&owner) = self.native_resumes.get(&pc)
             && let Some(o) = self.overrides.get(&owner).filter(|o| o.enabled)
             && let Some((sites, body)) = &o.resume_body
             && sites.contains(&pc)
         {
             return Some((body.clone(), pc, owner));
         }
+        let entry = self.resumes.get(&pc)?;
         Some((entry.handler.clone(), entry.selector, entry.owner))
+    }
+}
+
+#[cfg(test)]
+mod resume_owner_tests {
+    use super::*;
+
+    const OWNER: u32 = 0x1000;
+    const SITE: u32 = 0x1010;
+    const IMAGE_SELECTOR: u32 = 0x77;
+
+    fn stop(_: &mut CpuAbi, _: &mut ExecCtx, _: u32) -> Result<TransferAbi, GuestFault> {
+        Ok(TransferAbi::stop(0))
+    }
+
+    fn dispatch(resume_first: bool) -> Dispatch {
+        let mut d = Dispatch::default();
+        d.register_generated_rust(OWNER, stop).unwrap();
+        if resume_first {
+            d.register_resume(SITE, OWNER, IMAGE_SELECTOR).unwrap();
+        }
+        d.register_override(OWNER, "body", stop);
+        d.implement_resumes(OWNER, &[SITE], stop);
+        if !resume_first {
+            d.register_resume(SITE, OWNER, IMAGE_SELECTOR).unwrap();
+        }
+        d
+    }
+
+    /// The site reaches the implementation's body, never the image's
+    /// continuation (selector `IMAGE_SELECTOR`), whichever of the resume
+    /// row and the implementation was registered first.
+    #[test]
+    fn a_raw_implementations_site_lands_in_its_body_in_either_order() {
+        for resume_first in [true, false] {
+            let d = dispatch(resume_first);
+            let (_, selector, owner) = d.resolve_resume(SITE).unwrap();
+            assert_eq!((selector, owner), (SITE, OWNER), "resume_first={resume_first}");
+        }
+    }
+
+    /// With the override off, the image's continuation is the resume.
+    #[test]
+    fn a_disabled_owner_uses_the_image_resume() {
+        let mut d = dispatch(true);
+        d.set_enabled(OWNER, false);
+        assert_eq!(d.resolve_resume(SITE).unwrap().1, IMAGE_SELECTOR);
+    }
+
+    /// A refused owner (a fork that may not run it) refuses its site too,
+    /// instead of running the image's continuation.
+    #[test]
+    fn a_refused_owner_refuses_its_sites() {
+        let d = dispatch(true);
+        let fork = d.fork(false, |_, _| false, |_, _| Handler::Rust(Arc::new(stop)));
+        let (_, selector, owner) = fork.resolve_resume(SITE).unwrap();
+        assert_eq!((selector, owner), (SITE, OWNER));
     }
 }
