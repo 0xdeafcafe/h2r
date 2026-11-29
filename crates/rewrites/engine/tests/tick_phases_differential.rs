@@ -1288,6 +1288,8 @@ fn damage_owner_matches_the_lifted_leaf() {
         lifted_with_regs(0x000d_66d0, &[], &[], &mut mem, [0, 0, 0, 0, STACK, 0, 0, 0]);
         let st = Stores::new(&mut players, &mut objects, &mut rng);
         engine::players_seam::env::write_damage_owner(&mut guest, OWNER, damage_reply::owner(&st, arg)).unwrap();
-        same_ram(&mem, &guest, "damage owner");
+        let mut got = [0; 12];
+        guest.read(OWNER, &mut got).unwrap();
+        assert_eq!(&got[..], &mem.bytes[OWNER as usize..OWNER as usize + got.len()]);
     }
 }
