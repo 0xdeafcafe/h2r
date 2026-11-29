@@ -14,19 +14,23 @@ guest_layout::record! {
         /// Cleared at the start of each actor update.
         pending_4 @ 0x4: u8,
         /// Set from `+8` at the start of each actor update.
-        previous_count @ 0x6: u16,
+        previous_count @ 0x6: i16,
         /// Cleared at the start of each actor update.
-        count @ 0x8: u16,
+        count @ 0x8: i16,
         /// Cleared at the start of each actor update.
         pending_a @ 0xa: u8,
         /// Set from `+0xe` at the start of each actor update.
-        secondary_count @ 0xc: u16,
+        secondary_count @ 0xc: i16,
         /// Cleared at the start of each actor update.
-        secondary_next @ 0xe: u16,
+        secondary_next @ 0xe: i16,
         /// Cleared at the start of each actor update.
         pending_10 @ 0x10: u8,
         /// Spent one a tick when positive (`1c83c0`).
         countdown @ 0x22: i16,
+        /// A byte `1e2a90` tests.
+        o340 @ 0x340: u8,
+        /// Active actors; `1e35f0` takes one off as it deactivates an actor.
+        active_actors @ 0x36a: i16,
         /// The rotating update cursor: the last selected actor slot, or -1 (`1e2f50`).
         cursor @ 0x368: i16,
     }

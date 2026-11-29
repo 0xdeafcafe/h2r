@@ -22,6 +22,8 @@ pub mod x;
 // Lane 1.
 pub mod actors;
 pub mod flocks;
+pub mod foreign;
+pub mod fp;
 pub mod notices;
 pub mod swarms;
 pub mod update;

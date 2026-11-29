@@ -9,45 +9,26 @@
 
 use crate::entry::{Args, Ret};
 
-mod ai;
-mod anim;
-mod biped;
-mod cache;
-mod coll;
-mod dev;
-mod dmg;
-mod fx;
-mod game;
-mod havok;
-mod hs;
-mod math;
-mod obj;
-mod players;
-mod seat;
-mod sound;
-mod unit;
-mod veh;
-mod weap;
+pub mod ai;
+pub mod anim;
+pub mod biped;
+pub mod cache;
+pub mod coll;
+pub mod dev;
+pub mod dmg;
+pub mod fx;
+pub mod game;
+pub mod havok;
+pub mod hs;
+pub mod math;
+pub mod obj;
+pub mod players;
+pub mod seat;
+pub mod sound;
+pub mod unit;
+pub mod veh;
+pub mod weap;
 
-pub use ai::*;
-pub use anim::*;
-pub use biped::*;
-pub use cache::*;
-pub use coll::*;
-pub use dev::*;
-pub use dmg::*;
-pub use fx::*;
-pub use game::*;
-pub use havok::*;
-pub use hs::*;
-pub use math::*;
-pub use obj::*;
-pub use players::*;
-pub use seat::*;
-pub use sound::*;
-pub use unit::*;
-pub use veh::*;
-pub use weap::*;
 
 /// The callout seam: a callee outside the AI that has no typed port. In a
 /// differential test the host runs the lifted callee on the IR interpreter;

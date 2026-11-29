@@ -123,6 +123,14 @@ pub struct Ai {
     pub script_globals: ScriptGlobals,
     /// `[0x4f5724]`.
     pub recorded: Pool<RecordedAnimation>,
+    /// `[0x4f55e0]`: a byte the AI reads (`1e2a90`); not in "The store".
+    pub byte_4f55e0: u8,
+    /// `[0x4f55e5]`: a byte the AI reads (`1e2a90`); not in "The store".
+    pub byte_4f55e5: u8,
+    /// `[0x4686c4]`: a `.data` word, -1 as loaded, that actors compare their `+0x3e` with.
+    pub word_4686c4: i16,
+    /// `[0x46fc80]`: the actor being updated, none between actors.
+    pub current_actor: u32,
 }
 
 impl Ai {
@@ -161,6 +169,10 @@ impl Ai {
             flock_globals: FlockGlobals::default(),
             script_globals: ScriptGlobals::default(),
             recorded: Pool::new(RECORDED_CAPACITY, name::RECORDED),
+            byte_4f55e0: 0,
+            byte_4f55e5: 0,
+            word_4686c4: -1,
+            current_actor: u32::MAX,
         }
     }
 }
