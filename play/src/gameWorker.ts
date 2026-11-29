@@ -130,7 +130,7 @@ async function start(q: GameRequest) {
   // same module (liftCache.ts); `?nocache` on the page lifts anyway.
   const store = q.liftCache === false ? null : await opfsStore();
   const name = await entryName(xbe, lifterBytes);
-  const lifted = await cachedLift(store, name, () => {
+  const cached = await cachedLift(store, name, () => {
     log("Lifting default.xbe (analyse, lift, plan, lower): this takes a while");
     const p = lifter.h2lift_alloc(xbe.length);
     new Uint8Array(lifter.memory.buffer, p, xbe.length).set(xbe);
@@ -143,8 +143,8 @@ async function start(q: GameRequest) {
     log(`Lifted in ${seconds(t)}: ${report}`);
     return out;
   });
-  const bytes = lifted.bytes;
-  if (lifted.hit) log(`Took the lifted module from this browser's cache in ${seconds(t)} (${(bytes.length / 1e6).toFixed(1)} MB)`);
+  const bytes = cached.bytes;
+  if (cached.hit) log(`Took the lifted module from this browser's cache in ${seconds(t)} (${(bytes.length / 1e6).toFixed(1)} MB)`);
   else if (store) log("Kept the lifted module in this browser for the next visit");
 
   t = performance.now();
