@@ -1,5 +1,5 @@
 //! The page glue (docs/runtime/web-scene.md, "In the page"): the module's
-//! exports the scene worker (`play/src/menuSceneWorker.ts`) calls, and the
+//! exports the scene worker (`web/halo2/src/menuSceneWorker.ts`) calls, and the
 //! worker's file reads the scene load goes through.
 //!
 //! `start` makes the WebGPU device on the worker's OffscreenCanvas

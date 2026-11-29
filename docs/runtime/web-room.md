@@ -1,23 +1,23 @@
 # The site's Xbox room
 
 Status: Partly built. The room, its TV, the dashboard picture, the sound and the fallback stills are built; the console is a stand-in of the right size until its model is imported ("The console").
-Code: `play/src/room.ts` (`startRoom`), `roomState.ts`, `roomHover.ts`, `dashboard.ts`, `setonSkin.ts`, `setonLoad.ts`, `crt.ts`, `roomPost.ts`, `roomGrade.ts`, `crtAudio.ts`, `roomLayout.json`, `roomCredits.json`; `play/scripts/room.py`, `room_kit.py`, `room_art.py`, `room_cover.py`, `room_look.py`, `room-pack.mjs`, `room-build.mjs`, `xbox_placeholder.py`, `xbox_import.py`, `room-shots.mjs`, `seton-plates.mjs`, `seton-plates.ts`. Tests: `play/test/roomState.test.ts`, `roomGrade.test.ts`.
+Code: `web/halo2/src/room.ts` (`startRoom`), `roomState.ts`, `roomHover.ts`, `dashboard.ts`, `setonSkin.ts`, `setonLoad.ts`, `crt.ts`, `roomPost.ts`, `roomGrade.ts`, `crtAudio.ts`, `roomLayout.json`, `roomCredits.json`; `web/halo2/scripts/room.py`, `room_kit.py`, `room_art.py`, `room_cover.py`, `room_look.py`, `room-pack.mjs`, `room-build.mjs`, `xbox_placeholder.py`, `xbox_import.py`, `room-shots.mjs`, `seton-plates.mjs`, `seton-plates.ts`. Tests: `web/halo2/test/roomState.test.ts`, `roomGrade.test.ts`.
 Switch: none. The address takes `?tier=high|medium|low`; a dev server also takes `?room=<phase>`.
 
 | Piece | File | What it is |
 |---|---|---|
-| The room | `play/public/room/room.glb` | A living room by lamplight around a CRT on a walnut bench, with a beige PC on a desk, its light baked into textures |
-| The console | `play/public/room/xbox.glb` | The Xbox, with the tray, eject button, power button, ring and jewel as nodes of their own |
-| What the console reflects | `play/public/room/env.webp` | A panorama of the room from the console's place |
-| The game case's cover | `play/public/room/cover.webp` | Our drawing of a Halo 2 cover, or the owner's own picture, 540 by 760, for the dashboard's picture orb |
-| The picture | `play/src/dashboard.ts` | The TV's picture, 640 by 480: the render target, the fades and the picture's light on the room |
-| Seton Kim's screens | `play/src/setonSkin.ts`, `play/public/room/seton/*.webp` | His dashboard designs, the picture the TV shows |
-| The wall art | `play/scripts/room_art.py` | A framed print of the GitHub mark and a whitewashed plaque over the bench, baked into the room; each is a link |
-| The tube | `play/src/crt.ts` | The material that shows the picture on the TV's glass |
+| The room | `web/halo2/public/room/room.glb` | A living room by lamplight around a CRT on a walnut bench, with a beige PC on a desk, its light baked into textures |
+| The console | `web/halo2/public/room/xbox.glb` | The Xbox, with the tray, eject button, power button, ring and jewel as nodes of their own |
+| What the console reflects | `web/halo2/public/room/env.webp` | A panorama of the room from the console's place |
+| The game case's cover | `web/halo2/public/room/cover.webp` | Our drawing of a Halo 2 cover, or the owner's own picture, 540 by 760, for the dashboard's picture orb |
+| The picture | `web/halo2/src/dashboard.ts` | The TV's picture, 640 by 480: the render target, the fades and the picture's light on the room |
+| Seton Kim's screens | `web/halo2/src/setonSkin.ts`, `web/halo2/public/room/seton/*.webp` | His dashboard designs, the picture the TV shows |
+| The wall art | `web/halo2/scripts/room_art.py` | A framed print of the GitHub mark and a whitewashed plaque over the bench, baked into the room; each is a link |
+| The tube | `web/halo2/src/crt.ts` | The material that shows the picture on the TV's glass |
 | The stills | `docs/images/web-room/still-*.webp` | Four rendered frames: the page's first paint and its fallback without WebGL |
 
 The home page of live.forbes.red/halo2/ is a room in the evening, lit by one table
-lamp, with an original Xbox on a TV bench. `play/src/Home.tsx` owns the page's state and its controls;
+lamp, with an original Xbox on a TV bench. `web/halo2/src/Home.tsx` owns the page's state and its controls;
 `startRoom` draws that state. The page's menu is the dashboard on the TV,
 and a line under the room names the selected row. Every control stays a DOM
 button, so the keyboard, a gamepad and a screen reader work the same with or
@@ -90,7 +90,7 @@ between views, holds still, and draws only when something changes.
 
 ## The room
 
-`play/scripts/room.py` models the room in Blender from primitives and
+`web/halo2/scripts/room.py` models the room in Blender from primitives and
 procedural materials. Nothing in it is downloaded: its pictures (the rug,
 the poster, the game case's cover, the wall art) are drawn by the scripts. Its frame is the page's:
 +X right, +Y up, +Z toward the viewer, the TV wall at z = 0, in metres.
@@ -137,7 +137,7 @@ shader no longer has the two places the curve needs, the room falls back to
 plain AgX, and `roomGrade.test.ts` fails. `exposure` in `roomLayout.json`,
 in stops, lifts both the page and the stills.
 
-`.land-shade` in `play/src/styles.css` darkens the page's edges over the
+`.land-shade` in `web/halo2/src/styles.css` darkens the page's edges over the
 room and over the still alike.
 
 The light is baked with Cycles into four atlases (`shell`, `furn`, `case`,
@@ -160,7 +160,7 @@ light" describes.
 `room-pack.mjs` packs the bake: gltfpack for meshopt geometry, then KTX2
 textures (UASTC for the `-a` layers, ETC1S for `-b`) written with
 `KHR_texture_basisu`. The page loads them with three's `GLTFLoader`,
-`MeshoptDecoder` and `KTX2Loader`; `play/vite.config.ts` serves the Basis
+`MeshoptDecoder` and `KTX2Loader`; `web/halo2/vite.config.ts` serves the Basis
 transcoder at `basis/` under the base path.
 
 ## The wall art
@@ -171,7 +171,7 @@ in `roomLayout.json` (`art`), and bakes them into the `art` atlas.
 | Piece | Drawn from | A click opens |
 |---|---|---|
 | A black-framed print of the GitHub mark, black on white | the mark's outline in `MARK`, filled and rasterised by the script | `https://github.com/0xdeafcafe/h2r` |
-| A whitewashed plaque of three boards, in script: "Live · Laugh · Lockout" over "slide your own disc in, we'll do the rest" (`PLAQUE`) | Great Vibes (`play/scripts/fonts/`, SIL Open Font License 1.1), set by Blender and rasterised into the plaque's picture | the repository's README |
+| A whitewashed plaque of three boards, in script: "Live · Laugh · Lockout" over "slide your own disc in, we'll do the rest" (`PLAQUE`) | Great Vibes (`web/halo2/scripts/fonts/`, SIL Open Font License 1.1), set by Blender and rasterised into the plaque's picture | the repository's README |
 
 Both are pictures on a flat sheet, so no glyph outline ships in the room's
 mesh. GitHub's logo guidelines permit the mark as a link to GitHub.
@@ -217,7 +217,7 @@ writes it as `cover.webp`, which the dashboard's picture orb shows.
 The owner can put a picture of their own on the case instead:
 
 ```sh
-cd play && bun run room:cover PICTURE
+cd web && bun run room:cover PICTURE
 ```
 
 `room.py --cover PICTURE` (`own_cover`) reads any picture Blender reads,
@@ -230,14 +230,14 @@ picture is the owner's to supply and to have the right to publish.
 The framed poster left of the TV takes a picture the same way:
 
 ```sh
-cd play && bun run room:poster PICTURE
+cd web && bun run room:poster PICTURE
 ```
 
 `room.py --poster PICTURE` (`own_picture`, which `own_cover` also uses)
 scales it to cover 512 by 720, crops it about its middle and bakes it into
 the poster's frame in place of our drawing; the "H2R" under our drawing is
 left off. To set both in one rebuild, pass both flags:
-`bun scripts/room-build.mjs --cover A --poster B`. Each run starts from the
+`bun halo2/scripts/room-build.mjs --cover A --poster B` in `web/`. Each run starts from the
 drawn defaults, so a run with only one flag puts the other back.
 
 ## The picture
@@ -274,7 +274,7 @@ places a home orb, `rowBox` a list row and `panelBox` the panel around them;
 pointer agree.
 
 The orb's picture is always `cover.webp`, on his screens and on ours. The
-disc report (`play/src/report.ts`) carries the executable's title name and
+disc report (`web/halo2/src/report.ts`) carries the executable's title name and
 no title image, so there is no picture of the visitor's own disc to show.
 
 ## Seton Kim's screens
@@ -282,7 +282,7 @@ no title image, so there is no picture of the visitor's own disc to show.
 `setonSkin.ts` is the `Skin` the site runs: Seton Kim's own dashboard designs
 (https://setonkim.com/xboxdashboard), used with his permission ("Credits").
 Each screen is one of his 640 by 480 pictures, a plate in
-`play/public/room/seton/`, with our rows, our cover and our words painted on
+`web/halo2/public/room/seton/`, with our rows, our cover and our words painted on
 it.
 
 | Screen | Plate | Painted on it |
@@ -294,13 +294,13 @@ it.
 
 His mock-ups hold other people's work that his permission does not cover: a
 game character's portrait, other games' names, saved games and scores.
-`play/scripts/seton-plates.mjs` makes the plates from his pictures and paints
+`web/halo2/scripts/seton-plates.mjs` makes the plates from his pictures and paints
 those parts out (`seton-plates.ts`, `CLEAN`): empty rows over his, bare glass
 where the portrait was, and the plate's own colour over the words. The
 plates the page ships hold his design and nothing else. `PLATES` in
 `setonSkin.ts` holds where the rows, the orb and the words sit on each
 plate. The lists are set in Share Tech Mono
-(`play/public/room/seton/ShareTechMono-Regular.ttf`, SIL Open Font License
+(`web/halo2/public/room/seton/ShareTechMono-Regular.ttf`, SIL Open Font License
 1.1).
 
 `loadSeton` in `setonLoad.ts` fetches the four plates, the font and the
@@ -369,7 +369,7 @@ click and stops while the tab is hidden. The footer's **TV sound** button mutes 
 | `still-disc-wide.webp`, `still-disc-tall.webp` | the title view, a disc in: the eject light green |
 
 `room.py --stills` renders them in Cycles from the title views, with the
-dashboard's own picture on the screen. `play/src/styles.css` shows one
+dashboard's own picture on the screen. `web/halo2/src/styles.css` shows one
 behind the page (`.land::before`), the tall pair below 4:5, the disc pair
 once a disc is open. The canvas fades in over it when the room's first
 frame is drawn.
@@ -384,7 +384,7 @@ Blender 4.5 and bun. One command runs every step below, in order, with the
 intermediates in `DIR` (the system's temporary folder if not given):
 
 ```sh
-cd play && bun run room -- --dir DIR
+cd web && bun run room -- --dir DIR
 ```
 
 `room-build.mjs` finds Blender at `--blender`, `$BLENDER` or
@@ -398,10 +398,10 @@ The steps by hand. The intermediates are large; keep `DIR` outside the
 repository.
 
 ```sh
-blender -b --python play/scripts/xbox_placeholder.py -- --out DIR
-blender -b --python play/scripts/room.py -- --out DIR --xbox DIR/xbox.glb --bake --samples 96
-bun play/scripts/room-pack.mjs --room DIR --xbox DIR/xbox.glb
-blender -b --python play/scripts/room.py -- --out DIR --xbox DIR/xbox.glb \
+blender -b --python web/halo2/scripts/xbox_placeholder.py -- --out DIR
+blender -b --python web/halo2/scripts/room.py -- --out DIR --xbox DIR/xbox.glb --bake --samples 96
+bun web/halo2/scripts/room-pack.mjs --room DIR --xbox DIR/xbox.glb
+blender -b --python web/halo2/scripts/room.py -- --out DIR --xbox DIR/xbox.glb \
     --stills --screen-nodisc picture-nodisc.png --screen-disc picture-disc.png
 ```
 
@@ -416,18 +416,18 @@ blender -b --python play/scripts/room.py -- --out DIR --xbox DIR/xbox.glb \
   give it to both `room.py` runs.
 - A bake at 96 samples takes about three minutes on an M-series Mac, and
   the four stills about three more.
-- The stills go to `docs/images/web-room/`, the pack to `play/public/room/`.
+- The stills go to `docs/images/web-room/`, the pack to `web/halo2/public/room/`.
   `.gitattributes` keeps both in Git LFS.
 
 The plates for Seton Kim's screens are made from four of his pictures,
 fetched from his site and not kept in the repository:
 
 ```sh
-bun play/scripts/seton-plates.mjs --home HOME.jpg --games GAMES.jpg --saved SAVED.jpg --memory MEMORY.jpg \
+bun web/halo2/scripts/seton-plates.mjs --home HOME.jpg --games GAMES.jpg --saved SAVED.jpg --memory MEMORY.jpg \
     --preview DIR
 ```
 
-It writes `play/public/room/seton/<name>.webp` and, with `--preview`, a
+It writes `web/halo2/public/room/seton/<name>.webp` and, with `--preview`, a
 finished PNG of each screen. It needs `puppeteer-core` and a local Chrome,
 as `room-shots.mjs` does.
 
@@ -435,7 +435,7 @@ as `room-shots.mjs` does.
 
 On a dev server, `?room=title|nodisc|reading|disc|boot` holds the page in
 that phase with a stand-in disc (`roomDemo.ts`), and `window.h2rRoom` is the
-running `Room`. `bun play/scripts/room-shots.mjs --out DIR` starts a dev
+running `Room`. `bun web/halo2/scripts/room-shots.mjs --out DIR` starts a dev
 server and captures every phase in headless Chrome, wide and tall, the
 dashboard's picture alone, the pointer resting on each thing in the room
 (`Room.where` says where it is), and the fallback with WebGL off. It needs
@@ -464,14 +464,14 @@ dashboard's picture alone, the pointer resting on each thing in the room
 
 ## Credits
 
-`play/src/roomCredits.json` is the list the footer shows.
+`web/halo2/src/roomCredits.json` is the list the footer shows.
 
 | What | Whose | Terms |
 |---|---|---|
 | The Xbox dashboard's design: `setonSkin.ts` shows his screens themselves, and our fallback drawing follows them | Seton Kim, https://setonkim.com/xboxdashboard | His written permission to the project's owner, on these conditions: he is credited with a link to his site; the use is non-commercial; he may review it; he may ask for its removal at any time |
 | Michroma, the dashboard's type | Vernon Adams | SIL Open Font License 1.1 |
-| Share Tech Mono, the type of the lists on his screens | Carrois Type Design | SIL Open Font License 1.1; `play/public/room/seton/ShareTechMono-OFL.txt` |
-| Great Vibes, the plaque's script | the Great Vibes Pro Project Authors | SIL Open Font License 1.1; `play/scripts/fonts/GreatVibes-OFL.txt` |
+| Share Tech Mono, the type of the lists on his screens | Carrois Type Design | SIL Open Font License 1.1; `web/halo2/public/room/seton/ShareTechMono-OFL.txt` |
+| Great Vibes, the plaque's script | the Great Vibes Pro Project Authors | SIL Open Font License 1.1; `web/halo2/scripts/fonts/GreatVibes-OFL.txt` |
 | The GitHub mark, on the print | GitHub | GitHub's logo guidelines (https://github.com/logos): the mark may link to GitHub |
 
 His permission covers his designs. It does not cover the film stills, game
@@ -480,8 +480,8 @@ why the plates are cleaned ("Seton Kim's screens").
 
 To honour a request to remove his work:
 
-1. Delete `play/public/room/seton/`, `play/src/setonSkin.ts`,
-   `play/src/setonLoad.ts` and the two `play/scripts/seton-plates` scripts.
+1. Delete `web/halo2/public/room/seton/`, `web/halo2/src/setonSkin.ts`,
+   `web/halo2/src/setonLoad.ts` and the two `web/halo2/scripts/seton-plates` scripts.
 2. In `room.ts`, drop the `loadSeton` import and the third argument to
    `createDashboard`. The TV then shows the dashboard's own drawing.
 3. Take the footer's "Dashboard design by Seton Kim" line out of `Home.tsx`

@@ -10,7 +10,7 @@ status = "in progress"
 doc = ["runtime/web-play.md", "editor/web-editor.md"]
 
 [lib]
-# cdylib: the wasm32-unknown-unknown module the page loads (play/). rlib: the
+# cdylib: the wasm32-unknown-unknown module the page loads (web/halo2/). rlib: the
 # host tests of the reports.
 crate-type = ["cdylib", "rlib"]
 

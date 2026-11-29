@@ -40,7 +40,7 @@ const workspaceEdit = (model: monaco.editor.ITextModel, edits: IdeEdit[]): monac
   edits: edits.map((e) => ({ resource: model.uri, textEdit: { range: fromLspRange(e.range), text: e.newText }, versionId: model.getVersionId() })),
 });
 
-/** A site colour (styles/theme.css) without its `#`, or the fallback. */
+/** A site colour (shared/theme.css) without its `#`, or the fallback. */
 function siteColour(name: string, fallback: string): string {
   try {
     const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();

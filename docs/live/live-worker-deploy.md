@@ -34,13 +34,14 @@ passes this config to Wrangler and removes its temporary copy on exit.
    `worker-build` 0.9.0, in a rustup of its own under
    `~/.cache/h2-live-worker` (`$H2_WORKER_HOME`). `~/.rustup` and
    `~/.cargo` are not touched. The first run installs it.
-2. **Web.** `bun install --frozen-lockfile` and `bun run build` into
-   `web/dist`, the Worker's static assets. Then h2r in the browser:
-   `play/` built with `H2_PLAY_BASE=/halo2/` into `web/dist/halo2`, over
-   the modules `play/public/` holds (a warning names each one it lacks),
+2. **Web.** `bun install --frozen-lockfile` and `bun run build` in `web/`:
+   the Live app into `web/dist`, the Worker's static assets, then h2r in
+   the browser: `web/halo2/` built with `H2_PLAY_BASE=/halo2/` into
+   `web/dist/halo2` (a Vite build of its own, in the same command), over
+   the modules `web/halo2/public/` holds (a warning names each one it lacks),
    without Pages' `CNAME`. Its heavy files (every `.wasm`, `.glb` and
    picture the page fetches, and any other non-code file over 1 MiB) are
-   split out for R2: `play/scripts/site-blobs.ts` moves each to
+   split out for R2: `web/halo2/scripts/site-blobs.ts` moves each to
    `$H2_WORKER_HOME/site-blobs/<sha256>` and writes the manifest
    `web/dist/halo2/blobs.json`
    ([web-play.md](../runtime/web-play.md#heavy-files)). Any file still over
@@ -102,7 +103,7 @@ workflows do not hold it back: the hosts run Linux. Before it, the
 job installs Rust from `rust-toolchain.toml`, Zig and cargo-zigbuild and
 runs `deploy/host/build.sh --h2`, so the deploy builds and pushes the
 host image for that commit's `h2` when the registry lacks its tag. It also
-builds h2r in the browser's modules into `play/public/` (the toolchain
+builds h2r in the browser's modules into `web/halo2/public/` (the toolchain
 with the wasm32 target, `bun run wasm`, wasm-bindgen 0.2.130,
 `scripts/play-web.sh`, `scripts/game-web.sh`, and `scripts/studio-web.sh`
 with Emscripten 7.0.1), each `continue-on-error`, so deploy.sh's step 2

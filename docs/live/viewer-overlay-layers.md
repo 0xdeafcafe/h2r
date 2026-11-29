@@ -43,7 +43,7 @@ hidden for its first 150 ms (`animation-delay`), so a cached map never
 flashes it.
 
 **Tokens** are declared on `.vo` in `web/src/viewer/overlay.css` (`--vo-veil` `#050d18`, `--vo-plate`, `--vo-line`, `--vo-ink` `#dfeeff`, `--vo-dim`, `--vo-accent` `#9fd8ff`, `--vo-on` `#17668a`, `--vo-warn` `#ffc857`, `--vo-bad` `#f26122`).
-**Type and plates.** Labels and values use `var(--font-tech)` (Michroma, in `web/src/styles/theme.css`), titles and body `var(--font-ui)`. A panel is two nested boxes with cut top-left and bottom-right corners (`.vo-plate`, `clip-path`). The veil (`.vo-veil`) is `--vo-veil` with the map's `MapThumb` picture blurred over it, or a CSS floor grid when there is none.
+**Type and plates.** Labels and values use `var(--font-tech)` (Michroma, in `web/src/shared/theme.css`), titles and body `var(--font-ui)`. A panel is two nested boxes with cut top-left and bottom-right corners (`.vo-plate`, `clip-path`). The veil (`.vo-veil`) is `--vo-veil` with the map's `MapThumb` picture blurred over it, or a CSS floor grid when there is none.
 
 **Loading** (`boot`, `loading`, `decoding`). A centred plate, up to 320px wide, over the veil.
 

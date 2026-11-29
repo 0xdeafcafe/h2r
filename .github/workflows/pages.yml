@@ -1,6 +1,6 @@
 name: Pages
 
-# Checks h2r in the browser (play/, crates/apps/h2-web, and Studio at /editor/
+# Checks h2r in the browser (web/halo2/, crates/apps/h2-web, and Studio at /editor/
 # from crates/apps/studio-web) builds and passes its tests on every change. It
 # deploys nothing: the page is served at live.forbes.red/halo2/ by the Live
 # deploy (docs/runtime/web-play.md, docs/editor/web-editor.md).
@@ -9,7 +9,7 @@ on:
   push:
     branches: [master]
     paths:
-      - play/**
+      - web/halo2/**
       - crates/apps/h2-web/**
       - crates/formats/xiso/**
       - crates/formats/xbe/**
@@ -48,8 +48,12 @@ on:
       - crates/recompiler/wasmgen-abi/**
       - crates/apps/lift-web/**
       - scripts/game-web.sh
-      - web/src/styles/theme.css
-      - web/src/assets/fonts/**
+      # What the page shares with the Live app, and the one install they
+      # both use.
+      - web/src/shared/**
+      - web/package.json
+      - web/bun.lock
+      - web/tsconfig.json
       - .github/workflows/pages.yml
   workflow_dispatch:
 
@@ -84,18 +88,22 @@ jobs:
           cargo check --locked --target wasm32-unknown-unknown
           -p sim-core -p sim-world -p frame-scene -p assets -p font
       - uses: oven-sh/setup-bun@735343b667d3e6f658f44d0eca948eb6282f2b76 # v2.0.2
+      # One workspace for the Live app and the page (web/, docs/runtime/web-play.md):
+      # the tests and the type check cover both. The Live app's own failures
+      # (a few tests, a few type errors) are not this check's: it runs the
+      # page's suite and project, and builds both.
       - name: Install
-        working-directory: play
-        run: bun install
+        working-directory: web
+        run: bun install --frozen-lockfile
       - name: Test
-        working-directory: play
-        run: bun test && bun run typecheck
+        working-directory: web
+        run: bun test ./halo2/test && bun run typecheck:halo2
       - name: Build the Rust module
-        working-directory: play
+        working-directory: web
         run: bun run wasm
       # The main menu's scene (docs/runtime/web-scene.md, "Building it"):
       # the play-web module and its wasm-bindgen glue into
-      # play/public/scene/, which the scene worker loads after the boot
+      # web/halo2/public/scene/, which the scene worker loads after the boot
       # load. Not yet seen passing, so continue-on-error like Studio's; when
       # it fails, the scene screen says the module isn't in this build.
       - name: Build the main menu scene for the browser
@@ -104,7 +112,7 @@ jobs:
           command -v wasm-bindgen >/dev/null || cargo install wasm-bindgen-cli --version 0.2.130 --locked
           scripts/play-web.sh
       # The lifted game (docs/runtime/web-runtime.md, "Building it"): the
-      # web runtime and the lifter into play/public/game/, which the game
+      # web runtime and the lifter into web/halo2/public/game/, which the game
       # worker loads at Play with ?boot=lifted. Not yet seen passing, so
       # continue-on-error; when it fails, the page says the modules aren't
       # in this build.
@@ -113,7 +121,7 @@ jobs:
         run: scripts/game-web.sh
       # Studio in the browser (docs/editor/web-editor.md, "Building it"):
       # the studio-web module, its wasm-bindgen glue and the Dear ImGui
-      # provider into play/public/studio/, which /editor/ loads. Not yet
+      # provider into web/halo2/public/studio/, which /editor/ loads. Not yet
       # seen passing, so continue-on-error: it reports but doesn't hold the
       # deploy until it has passed once; then drop continue-on-error. When it
       # fails, /editor/ says Studio could not start and links /editor/lite/.
@@ -126,6 +134,9 @@ jobs:
           "$RUNNER_TEMP/emsdk/emsdk" activate 7.0.1
           source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
           scripts/studio-web.sh
+      # The Live app (dist/) and the page twice over: at the default base the
+      # Live deploy uses (dist/halo2/ under /halo2/), then at "/" as Pages
+      # would serve it.
       - name: Build the site
-        working-directory: play
-        run: bun run build
+        working-directory: web
+        run: bun run build && H2_PLAY_BASE=/ bun run build:halo2

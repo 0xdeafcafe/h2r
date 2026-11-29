@@ -2,7 +2,7 @@ import { watchHeaderEmblems } from "./lib/emblem";
 import { lazy } from "solid-js";
 import { render } from "solid-js/web";
 import { Navigate, Route, Router, useLocation, useParams } from "@solidjs/router";
-import "./styles/theme.css";
+import "./shared/theme.css";
 import "./styles/app.css";
 import "./styles/dash.css";
 import "./styles/stats.css";
