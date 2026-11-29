@@ -7,7 +7,6 @@
 //! | Function | Retail | What |
 //! |---|---|---|
 //! | `entity_queue` | `0xb58c0` | ORs update flags into a replicated entity's queued word |
-//! | `next_player` | `0x19f240` | the player iterator's step |
 //! | `bank_scores` | `0x1e97b0` | the results block's players' and teams' score words |
 //!
 //! The ones that read a store's records (the engine's words, the game's

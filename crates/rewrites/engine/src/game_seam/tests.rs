@@ -3,6 +3,7 @@ use std::sync::{Arc, Mutex};
 use guest_layout::entry::{self, EntryFuture, Regs, Ret};
 use guest_layout::testing::FakeGuest;
 use sim_game::GameStore;
+use sim_players::{Player, PlayersState};
 
 use super::*;
 use crate::sim_tick::{GUEST_RESERVE, RECORD_SIZE};
@@ -22,15 +23,34 @@ fn run_with(
     dt: f32,
     answer: impl FnMut(&guest_layout::entry::GuestCall, &mut dyn GuestMemory) -> Regs,
 ) -> (entry::testing::Run, Shared) {
+    let (run, game, _) = run_world(g, entry, dt, PlayersState::default(), answer);
+    (run, game)
+}
+
+/// [`run_with`] over a world that also holds `players`: the run, the game
+/// store and the players store after.
+fn run_world(
+    g: FakeGuest,
+    entry: u32,
+    dt: f32,
+    players: PlayersState,
+    answer: impl FnMut(&guest_layout::entry::GuestCall, &mut dyn GuestMemory) -> Regs,
+) -> (entry::testing::Run, Shared, PlayersState) {
     let game: Shared = Arc::default();
     let shared = Arc::clone(&game);
+    let cell = Arc::new(Mutex::new(Some(players)));
+    let held = Arc::clone(&cell);
     let f = move |cx: Cx| -> EntryFuture {
         let game = Arc::clone(&shared);
+        let cell = Arc::clone(&held);
         Box::pin(async move {
             let mut world = World::new(1);
             world.attach(Box::new(GameStore(Arc::clone(&game)))).unwrap();
+            let players = cell.lock().unwrap().take().unwrap_or_default();
+            world.attach(Box::new(players)).unwrap();
             let r = row(entry).expect("a row of the game store");
             run_row(&cx, &mut world, &game, r, &Tick { tick: 1, rate_hz: 4, dt }).await?;
+            *cell.lock().unwrap() = Some(std::mem::take(world.get_mut::<PlayersState>()));
             Ok(Ret::new(0, 0))
         })
     };
@@ -38,7 +58,8 @@ fn run_with(
     retail_globals(&mut g);
     let run = entry::testing::run(&f, g, Regs { esp: STACK, ..Default::default() }, answer);
     assert_eq!(run.result, Ok(Ret::new(0, 0)));
-    (run, game)
+    let players = cell.lock().unwrap().take().expect("the row ran to its end");
+    (run, game, players)
 }
 
 /// [`run_with`], every guest call answered with zeros: the calls' targets,
@@ -272,7 +293,7 @@ fn state_three_changes_when_its_countdown_ends_and_marks_the_game_ranked() {
     let (run, game) = run_with(round_guest(3, 3, 1), rounds::ENTRY, 0.25, |_, _| Regs::default());
     // The state change (`0x15fe50`) is the store's: the round moves to 1, so
     // the state machine runs arm 1 (the reset, the player walk, the virtual).
-    assert_eq!(targets(&run), [rounds::ROUND_RESET.entry, rounds::NEXT_PLAYER.entry, 0x5555]);
+    assert_eq!(targets(&run), [rounds::ROUND_RESET.entry, 0x5555]);
     assert_eq!((run.guest.u32(G).unwrap() & 0x20, run.guest.u32(G + 0xc00).unwrap()), (0x20, 0));
     assert_eq!((run.guest.u32(G + 0xc04).unwrap(), run.guest.u16(G + 0x6c).unwrap()), (1, 1));
     assert!(!sim_game::lock(&game).dirty.any(), "scattered and clean");
@@ -288,6 +309,41 @@ fn the_last_rounds_state_two_ends_the_game_in_the_store_with_no_call() {
     let g = &run.guest;
     assert_eq!((g.u8(E + 0x1128).unwrap(), g.u8(E + 0x1129).unwrap(), g.u32(E + 0x112c).unwrap()), (1, 0, 60));
     assert!(!sim_game::lock(&game).dirty.any(), "scattered and clean");
+}
+
+#[test]
+fn a_new_round_seats_every_listed_player_and_flags_its_unit_with_no_iterator_call() {
+    let mut g = round_guest(3, 1, 9);
+    g.put_u32(E + 0x1b8, 6).put_u32(G + 0x2c, 0x77).put_u32(G + 0x2c + 4, 0x79).put_u32(G + 0x2c + 8, 0x9999_0078);
+    leaves::tests::host(&mut g, 0x77);
+    g.put_u8(leaves::tests::ROWS + 8 * 0x78 + 0x44, 4).put_u8(leaves::tests::ROWS + 8 * 0x79 + 0x44, 4);
+    let mut players = PlayersState::default();
+    let first = players.alloc(Player::default()).unwrap();
+    let leaving = players.alloc(Player::default()).unwrap();
+    let last = players.alloc(Player::default()).unwrap();
+    players.players.get_mut(leaving).unwrap().set_u8(2, 2);
+    let (run, game, players) = run_world(g, rounds::ENTRY, 0.25, players, |_, _| Regs::default());
+    assert_eq!(targets(&run), [rounds::ROUND_RESET.entry, 0x5555]);
+    let seat_and_flags = |h| {
+        let p = players.players.get(h).unwrap();
+        (p.u16_at(0x1ac), p.u8_at(2))
+    };
+    assert_eq!(seat_and_flags(first), (6, 8));
+    assert_eq!(seat_and_flags(leaving), (0, 2), "a player who is leaving is not listed");
+    assert_eq!(seat_and_flags(last), (6, 8));
+    let g = &run.guest;
+    assert_eq!((leaves::tests::queued(g, 0x77), leaves::tests::queued(g, 0x78), leaves::tests::queued(g, 0x79)), (0x20, 0x20, 0));
+    assert!(!sim_game::lock(&game).dirty.any());
+}
+
+#[test]
+fn a_new_round_gives_a_seatless_game_the_no_seat_word() {
+    let mut g = round_guest(3, 1, 9);
+    g.put_u32(E + 0x1b8, 0);
+    let mut players = PlayersState::default();
+    let only = players.alloc(Player::default()).unwrap();
+    let (_, _, players) = run_world(g, rounds::ENTRY, 0.25, players, |_, _| Regs::default());
+    assert_eq!(players.players.get(only).unwrap().u16_at(0x1ac), 0xffff);
 }
 
 #[test]
