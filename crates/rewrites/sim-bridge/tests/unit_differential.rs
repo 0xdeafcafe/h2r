@@ -323,6 +323,10 @@ fn world(mem: &mut FlatMemory, r: &mut Rng) {
         put(mem, h + 8, body);
         // The definition word: a tag in 0..4.
         put(mem, body, 0xe300_0000 | r.below(4));
+        // No sibling, child or parent: an unset link is -1, not slot 0.
+        for link in [0x0c, 0x10, 0x14] {
+            put(mem, body + link, NONE);
+        }
     }
     put(mem, guest_layout::points::TAG_ENTRIES.base, TAGS);
     for d in 0..4u32 {
@@ -736,7 +740,11 @@ mod biped {
                 Callee { target: 0x10f820, args: 0, regs: &[EAX], masks: &[], reads: &[] },
                 // The buffer pointer and `cl` are not compared: the frame
                 // sits at a different place on each side.
-                Callee { target: marker, args: 3, regs: &[EAX, ESI], masks: &[], reads: &[] },
+                // `b8d30` takes the object, name and capacity on the stack
+                // and `cl`; it overwrites `eax` and `esi` before reading
+                // them. At the second call the lifted `eax` is the first
+                // call's answer, so no register is compared.
+                Callee { target: marker, args: 3, regs: &[], masks: &[], reads: &[] },
                 Callee { target: clamp, args: 2, regs: &[EAX], masks: &[(0, 0)], reads: &[(Src::Arg(0), 3)] },
                 Callee { target: 0xde080, args: 0, regs: &[ESI], masks: &[], reads: &[(Src::Reg(EDX), 3)] },
             ]
