@@ -166,6 +166,31 @@ fn unit_body(g: &mut Guest, r: &mut Rng, slot: u32, kind: u8, vehicle_parent: bo
     w32(g, b + 0x2b4, r.pick(&[0, 0x0400_0000, 0x0800_0000, 0x0040_0000, 0x100, 0x4_0000]));
 }
 
+/// The unit's movement inputs, from a stream of their own so the other
+/// bodies' cases are what they were: the aim and look it moves from, the
+/// rate byte, the limits record (its offset word, flag byte and four
+/// floats each for the aim and the look), and the definition's five rates.
+fn movement_fields(g: &mut Guest, seed: u64) {
+    let mut r = Rng(seed.wrapping_mul(0xd1b5_4a32_d192_ed03) | 1);
+    let b = body_at(UNIT);
+    for off in [0x168u32, 0x18c] {
+        for k in 0..3 {
+            w32(g, b + off + 4 * k, r.float());
+        }
+    }
+    w8(g, b + 0x1bc, r.below(2) as u8);
+    w16(g, b + 0x33e, 0x2c0);
+    // Bits 5 and 6 arm the aim's and the look's clamp and update.
+    w8(g, b + 0x2c0, (r.below(4) << 5) as u8);
+    for k in 0..8 {
+        w32(g, b + 0x2c4 + 4 * k, [-1.5f32, -0.5, 0.0, 0.5, 1.5, 3.0, -3.0, 1.0][r.below(8) as usize].to_bits());
+    }
+    let rates = [0.0f32, 0.0, 0.5, 1.0, 2.0, 4.0];
+    for off in [0x144u32, 0x148, 0x14c, 0x150, 0x154] {
+        w32(g, DEFS + off, rates[r.below(6) as usize].to_bits());
+    }
+}
+
 /// The image a case runs on: the owner's RAM with the pool, the tags and
 /// the globals the two updates read written over it.
 fn pool_image(ram: &ir::interp::FlatMemory, seed: u64) -> Guest {
@@ -229,6 +254,7 @@ fn pool_image(ram: &ir::interp::FlatMemory, seed: u64) -> Guest {
     }
     let vehicle_parent = r.chance(2);
     unit_body(&mut g, &mut r, UNIT, [0, 1][r.below(2) as usize], vehicle_parent);
+    movement_fields(&mut g, seed);
     unit_body(&mut g, &mut r, DRIVER_SLOT, 0, false);
     unit_body(&mut g, &mut r, GUNNER_SLOT, 0, false);
     // The weapons: their definition and links.
@@ -254,22 +280,53 @@ fn pool_image(ram: &ir::interp::FlatMemory, seed: u64) -> Guest {
 /// The call a callee is asked, normalised to what it reads.
 type Log = Vec<(u32, Vec<u32>)>;
 
+/// A callout's registers and its stack words, as the callee finds them.
+/// Six stack words cover the widest callee (`c7840` takes five).
+#[derive(Clone, Copy)]
+struct Raw {
+    eax: u32,
+    ecx: u32,
+    edx: u32,
+    ebx: u32,
+    esi: u32,
+    edi: u32,
+    a: [u32; 6],
+}
+
+/// The words at `at`, as the callee reads them: a vector, a frame.
+fn words(g: &Guest, at: u32, n: u32) -> Vec<u32> {
+    (0..n).map(|k| g.u32(at.wrapping_add(4 * k)).unwrap()).collect()
+}
+
 /// What a callout reads: the registers and stack words by target, and the
-/// memory the pointers it takes point at.
-fn inputs(g: &Guest, target: u32, eax: u32, ecx: u32, ebx: u32, esi: u32, edi: u32, a: [u32; 4]) -> Vec<u32> {
-    let words = |at: u32, n: u32| (0..n).map(|k| g.u32(at + 4 * k).unwrap()).collect::<Vec<_>>();
+/// memory the pointers it takes point at (never a pointer itself where it
+/// is into either side's own frame).
+fn inputs(g: &Guest, target: u32, r: &Raw) -> Vec<u32> {
+    let Raw { eax, ecx, edx, ebx, esi, edi, a } = *r;
+    let w = |at: u32, n: u32| words(g, at, n);
     match target {
         0xe68c0 => vec![ecx, a[0]],
         0x113da0 | 0x113df0 | 0x1143d0 | 0xf42f0 | 0xcc380 | 0xd0d20 | 0x10f5f0 => vec![eax],
         0x113d20 | 0x113d60 | 0x10f720 => vec![eax, a[0]],
         0x110ab0 | 0xd1540 => vec![a[0]],
         0xcbec0 => vec![eax, ecx & 0xffff, ebx],
-        0x189210 => [vec![eax, esi], words(edi, 4)].concat(),
+        0x189210 => [vec![eax, esi], w(edi, 4)].concat(),
         0x100430 => vec![a[0], a[1] & 0xffff, a[2]],
         0xe6fe0 => vec![eax, ecx],
         0x100880 => vec![eax, ebx],
         0xd0080 => vec![eax, esi],
         0xc7070 => vec![ecx],
+        // The movement's callouts. The unit is the handle; every pointer
+        // is read through.
+        0xc4970 => vec![ecx],
+        0xbba20 => vec![eax],
+        0xb9fc0 => vec![eax],
+        0x1420f0 => [w(eax, 3), w(ecx, 3), w(esi, 3)].concat(),
+        0x11d000 => w(ecx, 3),
+        0x11f0d0 => [w(esi, 3), w(edi, 3), w(ebx, 3), vec![a[0], a[1], a[2]]].concat(),
+        0xc7840 => [w(eax, 3), w(edi, 3), w(esi, 13), vec![a[0]], w(a[1], 3), w(a[2], 4), vec![a[3], a[4]]].concat(),
+        0x11ce20 => [w(ecx, 3), w(edx, 3)].concat(),
+        0x1201a0 => [w(eax, 3), w(ecx, 3)].concat(),
         t => panic!("the stub does not know callee {t:#x}"),
     }
 }
@@ -278,21 +335,70 @@ fn inputs(g: &Guest, target: u32, eax: u32, ecx: u32, ebx: u32, esi: u32, edi: u
 fn pop(target: u32) -> u32 {
     match target {
         0xe68c0 | 0x113d20 | 0x113d60 | 0x110ab0 | 0xd1540 | 0x10f720 => 4,
-        0x100430 => 12,
+        0x100430 | 0x11f0d0 => 12,
+        0xc7840 => 20,
         _ => 0,
+    }
+}
+
+/// What a callout answers: `eax`, and `xmm0` when the callee returns a
+/// float there.
+#[derive(Clone, Copy, Default)]
+struct Ans {
+    eax: u32,
+    xmm0: Option<u32>,
+}
+
+/// Writes the floats a callee leaves through a pointer: `n` of them from
+/// the answer's bits `v`, a few sizes each, including zero and negatives.
+fn put_floats(g: &mut Guest, at: u32, v: u64, n: u32) {
+    const SET: [f32; 8] = [0.0, 1.0, -1.0, 0.5, -0.5, 0.25, 2.5, 0.707_106_8];
+    for k in 0..n {
+        let bits = v.rotate_left(5 * k).wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 61;
+        w32(g, at.wrapping_add(4 * k), SET[bits as usize].to_bits());
     }
 }
 
 /// Answer one callout: `eax`, and the bytes it writes. The same on both
 /// sides: a function of the target, its inputs and the call's index.
-fn answer(g: &mut Guest, ram: &ir::interp::FlatMemory, seed: u64, n: usize, target: u32, i: &[u32]) -> u32 {
+fn answer(g: &mut Guest, ram: &ir::interp::FlatMemory, seed: u64, n: usize, target: u32, i: &[u32], raw: &Raw) -> Ans {
     let mut h = (seed ^ u64::from(target)).wrapping_mul(0x9e37_79b9_7f4a_7c15);
     for w in i {
         h = (h ^ u64::from(*w)).wrapping_mul(0x0100_0000_01b3).rotate_left(7);
     }
     h = (h ^ n as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
     let v = (h >> 24) as u32;
-    match target {
+    let wide = h.wrapping_mul(0x2545_f491_4f6c_dd1d);
+    let eax = match target {
+        0xb9fc0 => {
+            put_floats(g, raw.esi, wide, 3);
+            put_floats(g, raw.edi, wide.rotate_left(17), 3);
+            0
+        }
+        0x1420f0 => {
+            put_floats(g, raw.edx, wide, 13);
+            0
+        }
+        0x11d000 => {
+            put_floats(g, raw.eax, wide, 3);
+            0
+        }
+        0x11f0d0 => {
+            put_floats(g, raw.esi, wide, 3);
+            put_floats(g, raw.ebx, wide.rotate_left(17), 3);
+            0
+        }
+        0xc7840 => {
+            put_floats(g, raw.edi, wide, 3);
+            put_floats(g, raw.a[1], wide.rotate_left(17), 3);
+            0
+        }
+        0x1201a0 => {
+            put_floats(g, raw.eax, wide, 3);
+            raw.eax
+        }
+        0x11ce20 => 0,
+        0xc4970 | 0xbba20 => v & 1,
         0xd0080 => {
             for k in 0..3 {
                 w32(g, i[1] + 4 * k, [0.0f32, 0.5, 1.0, -1.0][((v >> (2 * k)) & 3) as usize].to_bits());
@@ -308,7 +414,10 @@ fn answer(g: &mut Guest, ram: &ir::interp::FlatMemory, seed: u64, n: usize, targ
         0xcbec0 => [0xffff, 0, 1][(v % 3) as usize],
         0x113da0 | 0x113df0 | 0x1143d0 | 0xf42f0 | 0xcc380 | 0xc7070 | 0x110ab0 | 0xe6fe0 | 0x100880 => v & 1,
         _ => 0,
-    }
+    };
+    // The angle: a float in `xmm0`.
+    let xmm0 = (target == 0x11ce20).then(|| [0.0f32, 0.25, 0.5, 1.0, 2.5, 0.001, 3.0, 1.0e-4][(v >> 3 & 7) as usize].to_bits());
+    Ans { eax, xmm0 }
 }
 
 /// The lifted function from `root` over `g`, its callouts logged and
@@ -325,6 +434,8 @@ fn run_lifted(image: &Image, g: &mut Guest, root: u32, unit: u32, seed: u64, inl
         eflags: 0xa93,
         ..Default::default()
     };
+    // The game thread's x87 control word: 53-bit precision.
+    cpu.x87.control = 0x027f;
     w32(g, STACK, HARNESS_EXIT);
     w32(g, STACK + 4, unit);
     let mut log = Log::new();
@@ -340,13 +451,17 @@ fn run_lifted(image: &Image, g: &mut Guest, root: u32, unit: u32, seed: u64, inl
             continue;
         }
         let sp = cpu.gpr[4];
-        let a = [0, 4, 8, 12].map(|k| g.u32(sp + 4 + k).unwrap());
-        let [eax, ecx, _, ebx, _, _, esi, edi] = cpu.gpr;
-        let i = inputs(g, target, eax, ecx, ebx, esi, edi, a);
-        let eax = answer(g, &image.ram, seed, log.len(), target, &i);
+        let a = [0, 4, 8, 12, 16, 20].map(|k| g.u32(sp + 4 + k).unwrap());
+        let [eax, ecx, edx, ebx, _, _, esi, edi] = cpu.gpr;
+        let raw = Raw { eax, ecx, edx, ebx, esi, edi, a };
+        let i = inputs(g, target, &raw);
+        let ans = answer(g, &image.ram, seed, log.len(), target, &i, &raw);
         log.push((target, i));
         let ret = g.u32(sp).unwrap();
-        cpu.gpr[0] = eax;
+        if let Some(x) = ans.xmm0 {
+            cpu.xmm[0] = u128::from(x);
+        }
+        cpu.gpr[0] = ans.eax;
         cpu.gpr[1] = 0x1357;
         cpu.gpr[2] = 0x2468;
         cpu.gpr[4] = sp + 4 + pop(target);
@@ -380,21 +495,22 @@ where
             }
             Step::Call(c) => {
                 let mut g = mem.lock().unwrap();
-                let a = [0, 1, 2, 3].map(|k| c.args.get(k).copied().unwrap_or(0));
-                let i = inputs(
-                    &g,
-                    c.target,
-                    c.eax.unwrap_or(0),
-                    c.ecx.unwrap_or(0),
-                    c.ebx.unwrap_or(0),
-                    c.esi.unwrap_or(0),
-                    c.edi.unwrap_or(0),
+                let a = [0, 1, 2, 3, 4, 5].map(|k| c.args.get(k).copied().unwrap_or(0));
+                let raw = Raw {
+                    eax: c.eax.unwrap_or(0),
+                    ecx: c.ecx.unwrap_or(0),
+                    edx: c.edx.unwrap_or(0),
+                    ebx: c.ebx.unwrap_or(0),
+                    esi: c.esi.unwrap_or(0),
+                    edi: c.edi.unwrap_or(0),
                     a,
-                );
-                let eax = answer(&mut g, &image.ram, seed, log.len(), c.target, &i);
+                };
+                let i = inputs(&g, c.target, &raw);
+                let ans = answer(&mut g, &image.ram, seed, log.len(), c.target, &i, &raw);
                 log.push((c.target, i));
                 drop(g);
-                entry::resume(&cx, Regs { eax, ..regs });
+                let xmm0 = ans.xmm0.map_or(regs.xmm0, u128::from);
+                entry::resume(&cx, Regs { eax: ans.eax, xmm0, ..regs });
             }
         }
     }
@@ -422,6 +538,14 @@ async fn state_entry(cx: Cx) -> EntryResult {
     let unit = Datum(cx.arg(0)?);
     let mut host = UnitCalls::new(cx, unit);
     let did = unit_update::state(&mut host, unit).await;
+    host.flush();
+    Ok(Ret::new(u32::from(did), 4))
+}
+
+async fn movement_entry(cx: Cx) -> EntryResult {
+    let unit = Datum(cx.arg(0)?);
+    let mut host = UnitCalls::new(cx, unit);
+    let did = unit_update::movement(&mut host, unit).await;
     host.flush();
     Ok(Ret::new(u32::from(did), 4))
 }
@@ -460,4 +584,16 @@ fn the_typed_state_update_matches_c58f0() {
 #[test]
 fn the_typed_control_update_matches_c49b0() {
     body(&points::UNIT_UPDATE_CONTROL, &[], 400, |cx| control_entry(cx));
+}
+
+/// `_ftol2`, the x87 step the movement's bytes end in: typed in `fx`.
+const FTOL2: u32 = 0x322b0c;
+
+#[test]
+fn the_typed_movement_matches_c60c0() {
+    // The clamp `cba50` is typed inside the movement and lifted in the
+    // original: it runs inline there, with the normalise `30bf0` and
+    // `_ftol2` the typed side computes itself. The aim update `c7840` is a
+    // callout on both sides.
+    body(&points::UNIT_MOVEMENT, &[points::UNIT_CLAMP_DIRECTION.base, 0x30bf0, FTOL2], 400, |cx| movement_entry(cx));
 }
