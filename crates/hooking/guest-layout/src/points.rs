@@ -665,13 +665,11 @@ points! { ALL;
     LIGHT_RECORD_UPDATE @ 0x000c_0c80: [fn(light: stack 0) ret 4], Hot; "docs/perf/sim-budget.md";
     HAVOK_WELD_CONTACTS @ 0x002f_a2f0: [opaque], Hot; "docs/perf/sim-budget.md";
     HAVOK_SOLVER @ 0x0031_c940: [opaque], Hot; "docs/perf/sim-budget.md";
-    /// The Havok world step: collide, then integrate, each phase a guest
-    /// call resumed inside the wrapper (sim-rewrite-havok.md §2).
-    HAVOK_WORLD_STEP @ 0x0031_1100: [fn(world: ecx, step: stack 0) ret 4], Hot; "docs/engine/sim-rewrite-havok.md";
-    /// The collide phase: the step terms, pending operations, every
-    /// island's collide and listeners, merges, the queue and the step
-    /// listeners (docs/engine/havok-collide.md).
-    HAVOK_COLLIDE_PHASE @ 0x0030_fcb0: [fn(world: ecx, step: stack 0) ret 4], Hot; "docs/engine/havok-collide.md";
+    /// The physics checkpoint bracket: takes every object's body out of the
+    /// world and steps it once, for a save, a revert or a rebuild. An async
+    /// entry (`engine::havok_bracket`); the step wrapper `0x311100` and the
+    /// collide phase `0x30fcb0` it replaces have no hooks and are pruned.
+    HAVOK_CHECKPOINT_BRACKET @ 0x001c_2b10: [fn() ret 0]; "docs/engine/havok-step.md";
     HAVOK_ISLAND_COLLIDE @ 0x0031_7d30: [fn(island: ecx, broadphase: stack 0, input: stack 1) ret 8], Hot; "docs/engine/sim-rewrite-havok.md";
     /// The island collide's broadphase pass: AABBs, the broadphase update,
     /// the queued pairs and the agent pass (docs/engine/havok-collide.md).

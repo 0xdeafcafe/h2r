@@ -1,7 +1,7 @@
 # The Havok collide phase
 
-Status: Built as frame replays: the phase, the island collide, its broadphase pass, the agent pass, both pair passes and the five world passes. Their callees (the pair manager's update, the agents' virtuals, merges, removals, listeners) run lifted.
-Code: `crates/rewrites/engine/src/sim_physics/` (`world.rs` `collide`, `island_broadphase.rs`, `agent_pass.rs`, `pair_pass.rs`, `world_passes.rs`), `crates/hooking/guest-layout/src/points.rs` (`HAVOK_COLLIDE_PHASE` and the points below). Tests: `the_collide_phase_walks_the_islands_and_world_passes_in_retail_order` (`world.rs`); `havok_collide_phase`, `havok_island_broadphase`, `havok_agent_pass`, `havok_pair_passes`, `havok_world_passes` (`crates/rewrites/engine/tests/sim_physics_differential.rs`).
+Status: The phase is Rust inside the shell (`engine::havok_shell`); the island collide, its broadphase pass, the agent pass, both pair passes and the five world passes are built as frame replays. Their callees (the pair manager's update, the agents' virtuals, merges, removals, listeners) run lifted.
+Code: `crates/rewrites/engine/src/sim_physics/` (`world.rs` `collide_island`, `island_broadphase.rs`, `agent_pass.rs`, `pair_pass.rs`, `world_passes.rs`), `crates/rewrites/engine/src/havok_shell.rs` (the phase), `crates/hooking/guest-layout/src/points.rs` (the points below). Tests: `havok_shell_matches_lifted` (the phase, against the lifted `0x30fcb0`); `havok_island_broadphase`, `havok_agent_pass`, `havok_pair_passes`, `havok_world_passes` (`crates/rewrites/engine/tests/sim_physics_differential.rs`).
 Always installed: the physics entries have no switch.
 
 The first of the world step's two phases. The step tree, the censuses
@@ -9,11 +9,12 @@ and the persistent writes are [havok-step.md](havok-step.md)'s.
 
 ## The phase
 
-`0x0030fcb0` (thiscall world, `&{dt, 1/dt}`, `ret 4`) is a frame replay in
-Rust: `world::collide` in `crates/rewrites/engine/src/sim_physics/world.rs`,
-installed with the physics entries at `HAVOK_COLLIDE_PHASE`. Every call
-under it stays a guest call, resumed in the phase's own frame (registers
-and stack as retail's), so the scheduler can stop in any of them. **E**
+`0x0030fcb0` (thiscall world, `&{dt, 1/dt}`, `ret 4`) is Rust inside the
+Havok shell: `Shell` in `crates/rewrites/engine/src/havok_shell.rs` runs it
+after `_controlfp`, as stages of row 11 and of the checkpoint bracket
+(`havok_bracket::Bracket`). It has no hook and no lifted caller. Every call
+under it is a guest call of the row or the bracket, returning to the
+driver, so the scheduler can stop in any of them. **E**
 
 | Order | Does | Resume |
 |---|---|---|

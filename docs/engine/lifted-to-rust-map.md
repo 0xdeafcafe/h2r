@@ -179,7 +179,7 @@ fixes those APIs' shape.
 | | |
 |---|---|
 | Parts | glue 462 functions, 125 KB (world set-up `0x1c25a0`, object bodies `0x1ce000`, biped and character `0x1e5500`, `0x1f0000`, Halo shapes `0x1edd00`); the library 1,391 functions, 289 KB (`0x2d8000` to `0x320560`) |
-| Entry points | `WORLD_PHYSICS` `0x1c3d30`; `HAVOK_WORLD_STEP` `0x311100`; `HAVOK_COLLIDE_PHASE` `0x30fcb0`; `HAVOK_INTEGRATE_PHASE` `0x30fef0`; `HAVOK_SOLVER` `0x31c940`; `HAVOK_CONVEX_PROCESS` `0x2eeb40`; `HAVOK_BROADPHASE_BATCH` `0x2e0350`; the allocators `0x2d7020`, `0x22c300`; the activity pool `0x2268e0`; `VEHICLE_CONTACT_SOLVE` `0x2056e0` |
+| Entry points | `WORLD_PHYSICS` `0x1c3d30`; `HAVOK_CHECKPOINT_BRACKET` `0x1c2b10` (the step `0x311100` and collide phase `0x30fcb0` are Rust in it and in row 11); `HAVOK_INTEGRATE_PHASE` `0x30fef0`; `HAVOK_SOLVER` `0x31c940`; `HAVOK_CONVEX_PROCESS` `0x2eeb40`; `HAVOK_BROADPHASE_BATCH` `0x2e0350`; the allocators `0x2d7020`, `0x22c300`; the activity pool `0x2268e0`; `VEHICLE_CONTACT_SOLVE` `0x2056e0` |
 | State owned | kind 3: `Heap` (bytes at retail addresses, for good), `Pool<Component>`, `Pool<Activity>` |
 | Folds | rows 11 and 14 are `sim_havok::step` and `sim_havok::activity`; the 17 `PHYSICS_PORTS` of `engine/src/sim_physics` move into `sim-havok`; the glue's shape and character callbacks become `sim_havok::{shapes, character, vehicle}` |
 | Seams closed | the row's 3 port and 3 guest lines; the 93 glue entries the object code calls |

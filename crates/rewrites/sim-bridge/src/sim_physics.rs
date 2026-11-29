@@ -7,8 +7,8 @@ use runtime::{CpuAbi, ExecCtx, GuestFault, TransferAbi};
 pub struct NativePhysics;
 
 /// The Havok world step, phase 5 of the simulation rewrite
-/// (docs/engine/sim-rewrite-havok.md), with no switch. The step wrapper
-/// and the island collide replay the retail frame at their resume sites,
+/// (docs/engine/sim-rewrite-havok.md), with no switch. The island collide
+/// replays the retail frame at its resume sites,
 /// and the kernels they absorb answer every call they cover
 /// (`engine::sim_physics::parity`): the broadphase batch update, the
 /// island integrate, the integrate phase, the deactivation test, the
@@ -48,6 +48,7 @@ impl Feature for NativePhysics {
             }
         }
         install_physics(b);
+        install_bracket(b);
         Ok(())
     }
 }
@@ -111,6 +112,21 @@ fn replay(port: &'static engine::sim_physics::Port, cpu: &mut CpuAbi, ctx: &mut 
         }
     }
     original(cpu, ctx, pc, resume)
+}
+
+/// The checkpoint bracket `0x1c2b10` is Rust (`engine::havok_bracket`), and
+/// the step wrapper `0x311100` and collide phase `0x30fcb0` are the shell's
+/// (`engine::havok_shell`): the bracket was their last lifted caller, so
+/// neither has a hook and both leave the lift. What the bracket and the
+/// step call stays lifted, each to its own slice (the shell's list is the
+/// tick driver's, `sim_bridge::tick::GUEST_CALL_LISTS`).
+fn install_bracket(b: &mut Builder) {
+    b.calls_guest_slice(engine::havok_bracket::GUEST_CALLS);
+    b.replaces_guest_at(0x0031_1100, "havok_world_step");
+    b.replaces_guest_at(0x0030_fcb0, "havok_collide_phase");
+    b.raw()
+        .implement_async(&points::HAVOK_CHECKPOINT_BRACKET, PHYSICS, engine::havok_bracket::entry)
+        .replaces_guest();
 }
 
 fn install_physics(b: &mut Builder) {
@@ -388,6 +404,13 @@ mod tests {
             assert_eq!(hook.label, PHYSICS);
             assert_eq!(hook.continuation_sites().0, port.resumes);
         }
+        // The checkpoint bracket is an async entry, and the step wrapper
+        // and the collide phase have no hook: Rust owns both.
+        let bracket = plan.chains[&points::HAVOK_CHECKPOINT_BRACKET.base].implement.as_ref().unwrap();
+        assert!(bracket.replaces_guest() && bracket.continuation_sites().0.is_empty());
+        for gone in [0x0031_1100, 0x0030_fcb0] {
+            assert!(!plan.chains.contains_key(&gone), "{gone:#x} has a hook");
+        }
         // The integrate phase and the deactivation test are implementations
         // with no resume sites.
         for point in [&points::HAVOK_INTEGRATE_PHASE, &points::HAVOK_DEACTIVATION_TEST, &points::HAVOK_STRUCTURE_POLYGON, &points::HAVOK_CONVEX_PROCESS, &points::HAVOK_CLOSEST_QUERY, &points::HAVOK_ADD_POINT, &points::HAVOK_CONTACT_COMMIT] {
@@ -416,7 +439,7 @@ mod tests {
         assert!(!plan.chains.contains_key(&points::CACHE_TAGS_LOAD.base));
         assert_eq!(
             plan.chains.len(),
-            PHYSICS_PORTS.len() + 13,
+            PHYSICS_PORTS.len() + 14,
             "unexpected extra chains"
         );
     }

@@ -31,9 +31,9 @@
 //! phase's four step terms run on [`sim_havok::fp::X87`] under the control
 //! word `_controlfp` just set, and every island collide, pending pass,
 //! merge, queue and listener it calls is a callout ([`Callee::Pending`] to
-//! [`Callee::Integrate`]). The hooks at `0x311100` and `0x30fcb0` stay
-//! installed only for the lifted save and revert bracket `0x1c2b10`, which
-//! steps once per checkpoint (HV11 deletes that caller and the hooks).
+//! [`Callee::Integrate`]). `0x311100` and `0x30fcb0` have no hook and no
+//! lifted caller: the save and revert bracket `0x1c2b10` is Rust too
+//! ([`crate::havok_bracket`]) and steps through [`Shell::step_only`].
 //!
 //! The float environment is the one thing no callout carries today:
 //! the shell's `stmxcsr`, `or`, `ldmxcsr` and the `and` after the step
@@ -88,7 +88,8 @@ pub const MXCSR_FLAGS: u32 = 0x3f;
 /// block): the step's `{dt, 1 / dt}` at `+0`, the iterator at `+0x10`
 /// (`0x14` bytes) and the byte `0x30bc40` fills at `+0x28`.
 pub const FRAME: u32 = 0x30;
-const STEP_ARGS: u32 = 0;
+/// Where the step's `{dt, 1 / dt}` sits in the shell's block.
+pub const STEP_ARGS: u32 = 0;
 const ITERATOR: u32 = 0x10;
 const FLAG_SLOT: u32 = 0x28;
 
@@ -221,7 +222,14 @@ impl Want {
 
     /// The call with the shell's frame and the tick record kept clear.
     pub fn guest_call(&self) -> GuestCall {
-        let mut call = GuestCall::new(self.target).reserve(GUEST_RESERVE.wrapping_add(FRAME)).args(self.args.iter().copied());
+        self.guest_call_reserving(GUEST_RESERVE.wrapping_add(FRAME))
+    }
+
+    /// The call with `reserve` bytes below the entry's `ESP` kept clear: the
+    /// checkpoint bracket's entry has no tick record
+    /// ([`crate::havok_bracket`]).
+    pub fn guest_call_reserving(&self, reserve: u32) -> GuestCall {
+        let mut call = GuestCall::new(self.target).reserve(reserve).args(self.args.iter().copied());
         if let Some(v) = self.ecx {
             call = call.ecx(v);
         }
@@ -302,12 +310,23 @@ pub struct Shell {
     step_world: u32,
     /// The MXCSR edit the step's first call carries.
     edit: Option<(u32, u32)>,
+    /// Only the step: the checkpoint bracket's (`0x1c2b10`) tail, which
+    /// sets the float environment, steps and restores it, and returns.
+    step_only: bool,
 }
 
 impl Shell {
     /// A shell whose locals ([`FRAME`] bytes) are at `block`.
     pub fn new(block: u32) -> Self {
-        Shell { block, stage: Stage::Start, world: 0, record: 0, step_world: 0, edit: None }
+        Shell { block, stage: Stage::Start, world: 0, record: 0, step_world: 0, edit: None, step_only: false }
+    }
+
+    /// The step alone, from `_controlfp(0x9001f, 0x8001f)` to the
+    /// `_controlfp` that restores it, with the step's `{dt, 1 / dt}` already
+    /// at `block` ([`STEP_ARGS`] bytes in). The checkpoint bracket's tail
+    /// (`0x1c2cb5..0x1c2d36`, [`crate::havok_bracket`]).
+    pub fn step_only(block: u32) -> Self {
+        Shell { block, stage: Stage::Control, world: 0, record: 0, step_world: 0, edit: None, step_only: true }
     }
 
     /// The next call, or [`Next::Done`]. `eax` is the last call's return
@@ -449,7 +468,7 @@ impl Shell {
                     return Ok(Next::Call(want));
                 }
                 Stage::ControlAfter => {
-                    self.stage = Stage::Overflow;
+                    self.stage = if self.step_only { Stage::Finished } else { Stage::Overflow };
                     return Ok(Next::Call(Want::new(Callee::Control).args(&CONTROL_AFTER)));
                 }
                 Stage::Overflow => {
