@@ -536,7 +536,7 @@ enum Stage {
     Special { entry: u32 },
     /// The entry's count and destruction are settled: ask its flag.
     Flag { entry: u32 },
-    /// `0x30bc40` returned the address of the flag byte.
+    /// The flag byte at `FLAG_SLOT` is set; the judge reads it.
     Judge { entry: u32 },
     /// The loop's test, with the record loaded again.
     Test,
@@ -1794,6 +1794,44 @@ mod tests {
         // The step's argument: dt and 1 / dt, in the shell's block.
         assert_eq!((g.f32(BLOCK).unwrap(), g.f32(BLOCK + 4).unwrap()), (0.25, 4.0));
         assert_eq!((g.u8(MONITOR_BYTE).unwrap(), g.u8(REC + 0x18).unwrap(), g.u16(WALK_DEPTH).unwrap()), (0, 0, 7));
+    }
+
+    /// A walk with no island and no pending pair reaches no overflow mark: the words and the flag
+    /// keep what they held.
+    #[test]
+    fn a_walk_without_islands_or_pending_pairs_touches_no_overflow_mark() {
+        let mut g = guest(WORLD_OBJECT);
+        let words = [0x0055_e4fc, 0x0055_e500, 0x0055_e504, 0x0055_e508, 0x0055_e50c];
+        for (k, at) in words.into_iter().enumerate() {
+            g.put_u32(at, 0x5a5a_0000 + k as u32);
+        }
+        run(&mut g, |_, _| 0);
+        for (k, at) in words.into_iter().enumerate() {
+            assert_eq!(g.u32(at).unwrap(), 0x5a5a_0000 + k as u32, "word {at:#x}");
+        }
+    }
+
+    /// The marks' bytes: a use that moved between open and close sets the subject's `+0xae` and the
+    /// flag; one that did not leaves them; the subject word clears either way.
+    #[test]
+    fn an_overflow_mark_flags_its_subject_only_when_the_use_changed() {
+        let mut g = guest(WORLD_OBJECT);
+        let (pool, subject) = (0x0060_1000, 0x0060_2000);
+        // Pool 0: base 0x601100, 0x40 bytes, two entries (the words at +0x3c and +0x34), 3 and 4.
+        g.put_u32(0x0047_989c, pool).put_u32(pool + 0x18, pool + 0x100).put_u32(pool + 0x1c, 0x40).put_u32(pool + 0x20, 2);
+        g.put_u32(pool + 0x100 + 0x3c, 3).put_u32(pool + 0x100 + 0x34, 4).put_u32(pool + 0x100 + 0x2c, 100);
+        assert_eq!(overflow_used(&g).unwrap(), 7);
+        overflow_open(&mut g, PENDING_MARK, subject).unwrap();
+        assert_eq!((g.u32(0x0055_e50c).unwrap(), g.u32(0x0055_e500).unwrap()), (subject, 7));
+        overflow_close(&mut g, PENDING_MARK, subject).unwrap();
+        assert_eq!((g.u32(0x0055_e50c).unwrap(), g.u8(subject + 0xae).unwrap(), g.u8(0x0055_e4fc).unwrap()), (0, 0, 0));
+        overflow_open(&mut g, ISLAND_MARK, subject).unwrap();
+        g.put_u32(pool + 0x100 + 0x3c, 5);
+        overflow_close(&mut g, ISLAND_MARK, subject).unwrap();
+        assert_eq!((g.u32(0x0055_e508).unwrap(), g.u8(subject + 0xae).unwrap(), g.u8(0x0055_e4fc).unwrap()), (0, 1, 1));
+        // A negative count adds nothing.
+        g.put_u32(pool + 0x20, u32::MAX);
+        assert_eq!(overflow_used(&g).unwrap(), 0);
     }
 
     #[test]
