@@ -40,7 +40,7 @@ fn name(mem: &dyn GuestRead, base: u32, offset: u32) -> Result<Vec<u8>, Gap> {
             bytes.push(byte);
         }
     }
-    unimplemented!("ui model: a name of 32 bytes with no terminator")
+    Err(Gap::new(Unread::Model, "model_name_unterminated"))
 }
 
 /// The first row of the scenario's object names equal to `key`, among the
@@ -50,7 +50,7 @@ fn name_row(mem: &dyn GuestRead, key: &[u8]) -> Result<Option<u32>, Gap> {
     let scenario = pointer(mem, SCENARIO, 0)?;
     let rows = word(mem, scenario, 0x48)? as i32;
     if rows > i32::from(i16::MAX) {
-        unimplemented!("ui model: {rows} scenario object names, past an i16");
+        return Err(Gap::new(Unread::Model, "model_scenario_rows"));
     }
     if rows <= 0 {
         return Ok(None);
@@ -118,7 +118,7 @@ pub(in crate::native_hud) fn lights(mem: &dyn GuestRead, widget: u32) -> Result<
         return Ok(Vec::new());
     }
     if count > LIGHT_LIST {
-        unimplemented!("ui model: {count} light names, past the draw's {LIGHT_LIST}");
+        return Err(Gap::new(Unread::Model, "model_light_names"));
     }
     let names = pointer(mem, definition, 0x18)?;
     let mut live = Vec::new();
@@ -152,7 +152,7 @@ pub(in crate::native_hud) fn objects(mem: &dyn GuestRead, widget: u32) -> Result
     };
     // The light names are resolved by [`lights`], for a view that draws.
     if count > 32 {
-        unimplemented!("ui model: {count} object names, past the draw's 32");
+        return Err(Gap::new(Unread::Model, "model_object_names"));
     }
     if count <= 0 {
         return Ok(None);
@@ -193,13 +193,12 @@ pub(in crate::native_hud) fn view(mem: &dyn GuestRead, widget: u32, parent: u32)
     let lit = if lit.is_empty() {
         Vec::new()
     } else {
-        scene_extract::lights::listed(mem, &lit)
-            .unwrap_or_else(|| unimplemented!("ui model: the lights array does not read for {lit:#x?}"))
+        scene_extract::lights::listed(mem, &lit).ok_or(Gap::new(Unread::Model, "model_lights_array"))?
     };
     let Some(camera) = engine::ui_model::camera(|at| mem.read_u32(at), widget, parent, MXCSR) else {
-        unimplemented!("ui model: a camera that does not read (widget {widget:#x})");
+        return Err(Gap::new(Unread::Model, "model_camera"));
     };
-    let lens = scene_extract::visibility::view::read_lens(mem).unwrap_or_else(|why| unimplemented!("ui model: the lens does not read ({why:?})"));
+    let lens = scene_extract::visibility::view::read_lens(mem).map_err(|_| Gap::new(Unread::Model, "model_lens"))?;
     Ok(Some(UiModel::new(live, camera.center, camera.bounds, camera.fov, camera.planes).with_lens(&lens).with_lights(lit)))
 }
 
@@ -369,11 +368,10 @@ mod tests {
     /// (`scene_extract::lights::listed`); the test's array is not the
     /// game's layout (elements of `0x10` bytes), so it does not read.
     #[test]
-    #[should_panic(expected = "ui model: the lights array does not read")]
     fn a_view_with_a_live_light_reads_the_lights_array() {
         let mut mem = widget();
         with_light(&mut mem);
-        let _ = view(&mem, 0x1000, PARENT);
+        assert_eq!(view(&mem, 0x1000, PARENT).err(), Some(Gap::new(Unread::Model, "model_lights_array")));
     }
 
     #[test]
@@ -385,36 +383,32 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "ui model: 9 light names, past the draw's 8")]
-    fn more_than_eight_light_names_is_unimplemented() {
+    fn more_than_eight_light_names_is_a_named_gap() {
         let mut mem = widget();
         mem.0.insert(0x2014, 9);
-        let _ = lights(&mem, 0x1000);
+        assert_eq!(lights(&mem, 0x1000).err(), Some(Gap::new(Unread::Model, "model_light_names")));
     }
 
     #[test]
-    #[should_panic(expected = "ui model: 33 object names, past the draw's 32")]
-    fn more_than_32_names_is_unimplemented() {
+    fn more_than_32_names_is_a_named_gap() {
         let mut mem = widget();
         mem.0.insert(0x200c, 33);
-        let _ = objects(&mem, 0x1000);
+        assert_eq!(objects(&mem, 0x1000).err(), Some(Gap::new(Unread::Model, "model_object_names")));
     }
 
     #[test]
-    #[should_panic(expected = "ui model: a name of 32 bytes with no terminator")]
-    fn a_name_with_no_terminator_is_unimplemented() {
+    fn a_name_with_no_terminator_is_a_named_gap() {
         let mut mem = widget();
         for at in (0..32).step_by(4) {
             mem.0.insert(0x3000 + at, 0x4141_4141);
         }
-        let _ = objects(&mem, 0x1000);
+        assert_eq!(objects(&mem, 0x1000).err(), Some(Gap::new(Unread::Model, "model_name_unterminated")));
     }
 
     #[test]
-    #[should_panic(expected = "ui model: 32768 scenario object names, past an i16")]
-    fn a_scenario_past_an_i16_is_unimplemented() {
+    fn a_scenario_past_an_i16_is_a_named_gap() {
         let mut mem = widget();
         mem.0.insert(0x4048, 32_768);
-        let _ = objects(&mem, 0x1000);
+        assert_eq!(objects(&mem, 0x1000).err(), Some(Gap::new(Unread::Model, "model_scenario_rows")));
     }
 }

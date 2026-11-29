@@ -58,9 +58,13 @@ Every other draw is the game's, counted by what is not read (`render.stats`, `na
 - The list emits scroll arrows using the bound first and last rows, live row occupancy and the active skin. The sorted children carry the row layout and animated highlight. A button's bitmap uses its focus state and precedes its label in the same claim ([list and button draws](notes/2026-11-24-menu-list-button.md)).
 - An idle model scene or a selection without objects or lights can produce an empty claim. At the nested camera call an active scene records its viewport, camera and ordered object handles as a `ModelView`, and its geometry still draws through the model material hooks ([model selection and camera](notes/2026-11-24-menu-model-selection.md)).
 
-### What stays with the guest
+### Gaps
 
-The remaining guest draws count by reason in `render.stats`:
+No guest draw runs: the device is never made. A drawn widget the overlay does not make is a gap, and a gap never stops the game. Its guest draw is left out like a claimed one, nothing is drawn in its place, the gap is logged once a run by name (`gap: menus: <draw> <cause>`, one helper, `render_bridge::gap`) and the reason below counts each time in `render.stats`. 
+
+A refused entry is a run of its own with an empty part (`Claim::leave_out`); a list the host will not place, or whose viewport is not the full screen, is one empty run (`claim_nothing`); a list too long to read is logged and its guest draws run as the game has them. A text token whose body is not ported writes nothing and is logged once (`ui text: token <name> is not ported`). Sim and memory-corruption stops stay panics.
+
+The gaps count by reason in `render.stats`:
 
 | Reason | Draw | What keeps it on the guest |
 |---|---|---|
@@ -204,7 +208,7 @@ What the native code cannot take stops with a named `unimplemented!`; nothing fa
 | `ui model: object … has no display records`, `… is not the mounted map's`, `… has no native programs`, `… section … has no native parts` | an object the display planner or the mounted map's programs do not take |
 | `ui model: object … part …: …`, `… its fog does not resolve`, `… samples the accumulation target` | a part `plan_scene` refuses, whose fog does not resolve, or that samples the accumulation target |
 | `objects: render state from the device`, `objects: W-buffer control from the device`, `objects: fog words from the device` | the layer-3 entry states and fog the objects plan over, which have no native owner yet |
-| `ui model: the lights array does not read` | the lights array a live named light is read from (`scene_extract::lights::listed`) |
+| `model_lights_array`, `model_camera`, `model_lens`, `model_light_names`, `model_object_names`, `model_name_unterminated`, `model_scenario_rows` | a gap of the `model` reason (`ui_overlay::model`): the lights array a live named light is read from (`scene_extract::lights::listed`), a camera or lens that does not read, more than 8 light names or 32 object names, a name with no terminator, a scenario past an `i16` rows |
 | `a model view's dynamic lights: …` | a view with a live light: its lights (`OverlayModelView::lights`) reach the object stage (`PlanModelView::lights`, `native_objects_glue::model_view`), which has no light stage in the overlay's pass for layers 12 and 13 |
 | `ui model: object light samples: …` | `sample_roots` cannot read a run's model-view object (a handle that does not read) |
 | `ui model: … light names, past the draw's 8` | more than 8 light names |
