@@ -447,7 +447,7 @@ pub(super) fn prepare(
     {
         return None;
     }
-    let texaccum = sampled_texaccum(mem, draws.iter().any(|(_, d)| d.texaccum)).ok()?;
+    let texaccum = crate::native_objects_glue::frame_accumulation(&draws);
     drop(lit);
     drop(covers);
     pass.texaccum = texaccum.is_some();

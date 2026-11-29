@@ -622,7 +622,7 @@ impl Editor {
             match self.tool.held_thing?.identity() {
                 Endpoint::Added(id) => {
                     let object = self.session.objects().iter().find(|o| o.id == id)?;
-                    let definition = resolve(&self.session, &self.tags, &object.item.tag).ok()?;
+                    let definition = resolve(&self.session, &self.tags, &self.piece_tags, &object.item.tag).ok()?;
                     (definition, Some(object.handle))
                 }
                 Endpoint::Base { block, index, .. } => {

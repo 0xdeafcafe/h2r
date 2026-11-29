@@ -221,7 +221,7 @@ fn world_colour_copy(device: &wgpu::Device, color: &wgpu::TextureView) -> native
 /// Submit model-only geometry through the sorted handler, including its view
 /// and downsampled scene copies.
 pub(crate) fn push_holograms(view: u8, models: Arc<dyn LayerModels>, draws: Vec<(u32, PlannedDraw)>,
-    texaccum: Option<native_render::world_layers::Texaccum>) {
+    texaccum: Option<(u32, u32)>) {
     frame_builder().push(FrameOp::Stage {
         slot: SlotAt { slot: Slot::Transparents, view },
         stage: Box::new(LayerViewPass {
@@ -230,6 +230,7 @@ pub(crate) fn push_holograms(view: u8, models: Arc<dyn LayerModels>, draws: Vec<
             samples: LayerSamples::new(), fogs: HashMap::new(), stencil: Default::default(),
             copy_at: None, camera: None, token: 0,
             targets: texaccum.map(|_| TargetRef::Game(1)).into_iter().collect(), engines: Vec::new(),
+            world_view: false,
         }),
     });
 }

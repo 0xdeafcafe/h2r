@@ -344,10 +344,10 @@ fn prism_wall(
             continue;
         }
         let points = level(outline, z);
-        for (&a, &b) in points.iter().zip(points.iter().cycle().skip(1)) {
+        for (&from, &to) in points.iter().zip(points.iter().cycle().skip(1)) {
             mesh.lines.push(Line {
-                a,
-                b,
+                a: from,
+                b: to,
                 colour: [r, g, b, alpha],
             });
         }

@@ -246,6 +246,9 @@ impl Placed {
             eye: self.position,
             yaw: self.orientation[0],
             pitch: self.orientation[1].clamp(-limit, limit),
+            // A Halo 2 camera point holds no lens; the script's
+            // camera_set_field_of_view is slice 3.
+            fov: crate::play::camera::DEFAULT_FOV,
         }
     }
 }
