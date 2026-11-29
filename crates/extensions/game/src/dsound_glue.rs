@@ -47,12 +47,24 @@ fn voice_levels(
             m.object_assignments(),
         )
     };
-    let tracks = sim_bridge::sim_sound::entries::track_voices();
+    let feed = sim_bridge::sim_sound::entries::feed_voices();
+    let sound_row = |f: &sim_sound::feed::FeedVoice| {
+        json!({
+            "handle": f.handle, "tag": f.tag, "range": f.range, "permutation": f.permutation,
+            "loop": f.looping.map(|(l, _)| l), "track": f.looping.map(|(_, t)| t),
+            "plays": match f.kind {
+                sim_sound::feed::FeedKind::Buffer => "buffer",
+                sim_sound::feed::FeedKind::Stream => "stream",
+                sim_sound::feed::FeedKind::Waiting => "waiting",
+            },
+        })
+    };
+    // Sounds whose clip is still decoding have no voice yet.
+    let pending = feed.iter().filter(|f| f.voice.is_none()).map(&sound_row).collect::<Vec<_>>();
     let voices = rows.into_iter().map(|v| {
-        // The table sound on a track stream: its tag, loop and track.
-        let sound = tracks.iter().filter(|t| t.stream == v.id).map(|t| {
-            json!({ "handle": t.handle, "tag": t.tag, "loop": t.looping, "track": t.track })
-        }).collect::<Vec<_>>();
+        // The table sounds this voice plays, or that this mix-in places:
+        // their tag, the permutation drawn, and the loop and track if any.
+        let sound = feed.iter().filter(|f| f.voice == Some(v.id) || f.bus == Some(v.id)).map(&sound_row).collect::<Vec<_>>();
         let bins = v.bins.map(|pairs| pairs.into_iter().map(|(bin, mb)| {
             let path_gain = if bin == audio::route::I3DL2 { v.room_gain } else { v.direct_gain };
             json!({ "bin": bin, "volume_mb": mb, "gain": audio::dsound::mb_to_gain(mb) * path_gain })
@@ -83,7 +95,7 @@ fn voice_levels(
     Ok(
         json!({
             "distance_reverb": distance_reverb, "reverb_active": reverb_active,
-            "objects": objects, "voices": voices
+            "objects": objects, "voices": voices, "pending_sounds": pending
         }),
     )
 }

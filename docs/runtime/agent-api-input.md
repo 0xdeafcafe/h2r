@@ -27,11 +27,16 @@ submix's `input_bin` is a host bin (`0x100` and up), which only its own
 streams carry. The guest sees bin `0x1f` in their place
 ([dsound.md](../audio/dsound.md#positioned-sound)).
 
-A stream the sound table feeds (a loop's track) lists `sounds`: each
-table sound playing on it, with its `handle`, `tag` datum, `loop` handle
-and `track` index (an empty list for any other voice). Two streams for one
-`loop` with different `track` values are a loop's two tracks; two loops of
-one `tag` are a restart that left the old sounds playing out.
+A voice the sound table feeds (a one-shot's buffer, a loop's track stream,
+or a one-shot a stream plays because its clip decoded late) lists `sounds`:
+each table sound it plays, with its `handle`, `tag` datum, the `range` and
+`permutation` the table drew, `plays` (`buffer`, `stream`) and, for a
+loop's sound, its `loop` handle and `track` index (both null for a
+one-shot). Any other voice has an empty list. Two streams for one `loop`
+with different `track` values are a loop's two tracks; two loops of one
+`tag` are a restart that left the old sounds playing out. `pending_sounds`
+lists the table sounds whose clip is still decoding (`plays: "waiting"`),
+which have no voice yet.
 
 `spatial` is null for a 2D voice. For a positioned one it gives the
 DirectSound 3D terms the mixer applies against the listener:

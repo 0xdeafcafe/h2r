@@ -20,7 +20,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use audio::dsound::{Mode3d, PacketId, Source3d, Vec3};
 use sim_sound::events::{TICKS_PER_SECOND, TableEvent};
-use sim_sound::feed::{Heard, Scene, TableHost, TrackVoice, heard};
+use sim_sound::feed::{FeedKind, FeedVoice, Heard, Scene, TableHost, heard};
 use sim_sound::instances::{Handle, SourceParams, TagIndex};
 use sim_sound::owners::Reason;
 use sound_clips::{ClipError, ClipKey, Got};
@@ -141,8 +141,10 @@ enum Plays {
 #[derive(Clone, Copy, Debug)]
 struct Voice {
     plays: Plays,
-    /// The sound's tag datum, and the loop and track that hold it.
+    /// The sound's tag datum, the range and permutation the table drew, and
+    /// the loop and track that hold it.
     tag: u32,
+    selection: (i8, i8),
     track: Option<(u32, u8)>,
     /// `level + gain`, millibels.
     base_mb: i32,
@@ -266,7 +268,8 @@ impl<C: Clips> MixerHost<C> {
             self.counters.culled += 1;
             return;
         }
-        let voice = |plays| Voice { plays, tag: info.0, track: info.1, base_mb, pitch, distance, source, fade: None, ended: false };
+        let selection = (key.range as u8 as i8, key.permutation as u8 as i8);
+        let voice = |plays| Voice { plays, tag: info.0, selection, track: info.1, base_mb, pitch, distance, source, fade: None, ended: false };
         if track {
             let chunks = match self.clips.stream(key) {
                 Ok(c) => c,
@@ -595,13 +598,25 @@ impl<C: Clips> TableHost for MixerHost<C> {
         self.tracks.clear();
     }
 
-    fn track_voices(&self) -> Vec<TrackVoice> {
+    fn voices(&self) -> Vec<FeedVoice> {
         self.voices
             .iter()
-            .filter_map(|(&handle, v)| {
-                let Plays::Track(t) = v.plays else { return None };
-                let (looping, track) = v.track?;
-                Some(TrackVoice { stream: self.tracks.get(&t)?.stream.raw(), handle, tag: v.tag, looping, track })
+            .map(|(&handle, v)| {
+                let (voice, kind) = match v.plays {
+                    Plays::Buffer(id) => (Some(id.raw()), FeedKind::Buffer),
+                    Plays::Track(t) => (self.tracks.get(&t).map(|t| t.stream.raw()), FeedKind::Stream),
+                    Plays::Waiting { .. } => (None, FeedKind::Waiting),
+                };
+                FeedVoice {
+                    voice,
+                    bus: None,
+                    kind,
+                    handle,
+                    tag: v.tag,
+                    range: v.selection.0,
+                    permutation: v.selection.1,
+                    looping: v.track,
+                }
             })
             .collect()
     }

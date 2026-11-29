@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use sim_sound::feed::Ear;
+use sim_sound::feed::{Ear, FeedKind};
 use sim_sound::impulse::Selection;
 use sound_clips::Clip;
 
@@ -384,24 +384,50 @@ fn clear_takes_every_voice_at_once() {
 }
 
 #[test]
-fn a_track_voice_names_its_stream_tag_loop_and_track() {
+fn every_feed_voice_names_its_sound() {
     let (mut h, fake, mixer) = host();
     let run = vec![500i16; (RATE / 10) as usize];
     fake.set(clip_key(TAG, 0, 0), Answer::Chunks(vec![run.clone(); 2]));
     fake.set(clip_key(TAG, 0, 1), Answer::Chunks(vec![run; 2]));
     h.event(&on_track(started(handle(1), (0, 0), 0), None));
-    // A buffer voice is not a track voice.
-    fake.set(clip_key(TAG, 0, 2), Answer::Ready(clip(100)));
-    h.event(&started(handle(3), (0, 2), 0));
+    // A one-shot buffer, and a one-shot whose clip is still decoding.
+    fake.set(clip_key(TAG, 1, 2), Answer::Ready(clip(100)));
+    h.event(&started(handle(3), (1, 2), 0));
+    fake.set(clip_key(TAG, 0, 3), Answer::Pending);
+    h.event(&started(handle(4), (0, 3), 0));
     h.event(&on_track(started(handle(2), (0, 1), 0), None));
     h.frame(&scene(0));
-    let voices = h.track_voices();
-    assert_eq!(voices.len(), 2, "the buffer is not listed");
-    assert_ne!(voices[0].stream, voices[1].stream, "an unfollowed track has a stream of its own");
-    for v in &voices {
-        assert_eq!((v.tag, v.looping, v.track), (TAG.0, 90, 0));
+    let voices = h.voices();
+    assert_eq!(voices.len(), 4, "the buffer and the waiting sound are listed too");
+    let of = |n: u32| *voices.iter().find(|v| v.handle == handle(n).raw()).unwrap();
+    let (one, two, buffer, waiting) = (of(1), of(2), of(3), of(4));
+    assert_ne!(one.voice, two.voice, "an unfollowed track has a stream of its own");
+    for v in [one, two] {
+        assert_eq!((v.kind, v.tag, v.looping), (FeedKind::Stream, TAG.0, Some((handle(90).raw(), 0))));
     }
+    assert_eq!((one.range, one.permutation, two.permutation), (0, 0, 1));
+    assert_eq!((buffer.kind, buffer.range, buffer.permutation, buffer.looping), (FeedKind::Buffer, 1, 2, None));
+    assert!(buffer.voice.is_some());
+    assert_eq!((waiting.kind, waiting.voice), (FeedKind::Waiting, None));
     assert_eq!(lock(&mixer).stream_count(), 2);
+}
+
+/// A clip still decoding past the late limit plays from its stream, a
+/// one-shot with no loop: it is listed with its stream's id.
+#[test]
+fn a_late_one_shot_on_a_stream_is_listed_with_its_stream() {
+    let (mut h, fake, mixer) = host();
+    let key = clip_key(TAG, 0, 0);
+    fake.set(key, Answer::Chunks(vec![vec![500i16; (RATE / 10) as usize]; 3]));
+    fake.pending_get(key);
+    h.event(&started(handle(1), (0, 0), 0));
+    h.frame(&scene(0));
+    assert_eq!(h.voices()[0].kind, FeedKind::Waiting);
+    h.frame(&scene(TICKS_PER_SECOND));
+    let v = h.voices()[0];
+    assert_eq!((v.kind, v.looping), (FeedKind::Stream, None));
+    assert!(v.voice.is_some());
+    assert_eq!(lock(&mixer).stream_count(), 1);
 }
 
 /// A loop whose owner is gone ends its track sound `OwnerGone` (not played
@@ -419,6 +445,6 @@ fn a_loop_that_left_takes_its_stream_and_the_next_one_plays_on_one() {
     h.event(&TableEvent::Ended { handle: handle(1), reason: Reason::OwnerGone, tick: 3 });
     h.event(&on_track(started(handle(2), (0, 1), 3), None));
     h.frame(&scene(3));
-    assert_eq!(h.track_voices().len(), 1);
+    assert_eq!(h.voices().len(), 1);
     assert_eq!(lock(&mixer).stream_count(), 1, "one stream per looping sound");
 }
