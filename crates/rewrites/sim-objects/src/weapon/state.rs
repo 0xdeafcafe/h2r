@@ -153,7 +153,7 @@ async fn animation<H: WeaponHost>(host: &mut H, body: &mut ObjectRecord, frame: 
         let (datum, arg) = (body.b32(at), body.b32(at.wrapping_add(4)));
         graph = host.graph(body, datum, arg).await;
     }
-    host.animate(body, object).await;
+    host.animate(body, object, at).await;
     if body.b8(at.wrapping_add(0x14)) & 1 != 0 {
         host.playing(body, object).await;
     } else if body.b8(at.wrapping_add(0x11)) & 2 != 0 || (graph != 0 && host.read16(graph.wrapping_add(0x14)) == 1) {

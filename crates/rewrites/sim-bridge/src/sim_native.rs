@@ -259,7 +259,10 @@ fn install_anim_bodies(b: &mut Builder, exports: &[AnimBody]) {
                 };
                 match transfer {
                     Some(transfer) => Ok(transfer),
-                    None => segment_declined(body.point.name, cpu, pc),
+                    None => {
+                        let caller = ctx.memory().u32(cpu.esp).ok();
+                        segment_declined(body.point.name, cpu, pc, caller)
+                    }
                 }
             })
             .resumes(body.sites)
@@ -277,14 +280,19 @@ fn install_anim_bodies(b: &mut Builder, exports: &[AnimBody]) {
 /// `plan::segment` declines before it plans when the float environment is
 /// not the ports', and otherwise on a fault inside the plan; either way it
 /// leaves `cpu` as it was. The panic names the access the plan refused
-/// (`sim::take_decline`).
-fn segment_declined(name: &str, cpu: &CpuAbi, pc: u32) -> ! {
+/// (`sim::take_decline`), the guest return address at entry (`caller`,
+/// the word at `esp`) and `esi`, the manager most entries take.
+fn segment_declined(name: &str, cpu: &CpuAbi, pc: u32, caller: Option<u32>) -> ! {
+    let from = match caller {
+        Some(ret) => format!("called from {ret:#x}, esi {:#x}", cpu.esi),
+        None => format!("caller unreadable, esi {:#x}", cpu.esi),
+    };
     if !sim::supported(cpu) {
-        unimplemented!("anim {name}: float at {pc:#x}")
+        unimplemented!("anim {name}: float at {pc:#x} ({from})")
     }
     match sim::take_decline() {
-        Some((at, why)) if at == pc => unimplemented!("anim {name}: fault at {pc:#x}: {why}"),
-        _ => unimplemented!("anim {name}: fault at {pc:#x}: no decline recorded"),
+        Some((at, why)) if at == pc => unimplemented!("anim {name}: fault at {pc:#x}: {why} ({from})"),
+        _ => unimplemented!("anim {name}: fault at {pc:#x}: no decline recorded ({from})"),
     }
 }
 

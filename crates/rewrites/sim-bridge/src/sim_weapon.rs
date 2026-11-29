@@ -265,8 +265,9 @@ impl WeaponHost for WeaponCalls {
         self.0.on(body, "weapon graph 1daea0", call).await.eax
     }
 
-    async fn animate(&mut self, body: &mut ObjectRecord, object: u32) {
-        let call = GuestCall::new(ANIMATE).args([0x000b_f600, object, 0, 0, 0]);
+    async fn animate(&mut self, body: &mut ObjectRecord, object: u32, block: u32) {
+        let esi = self.0.body_addr.wrapping_add(block);
+        let call = GuestCall::new(ANIMATE).esi(esi).args([0x000b_f600, object, 0, 0, 0]);
         self.0.on(body, "weapon animate 1cb710", call).await;
     }
 

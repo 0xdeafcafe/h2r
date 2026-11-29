@@ -57,8 +57,8 @@ impl WeaponHost for Fake {
         self.calls.push("graph".into());
         0
     }
-    async fn animate(&mut self, _: &mut ObjectRecord, _: u32) {
-        self.calls.push("animate".into());
+    async fn animate(&mut self, _: &mut ObjectRecord, _: u32, block: u32) {
+        self.calls.push(format!("animate {block:#x}"));
     }
     async fn playing(&mut self, _: &mut ObjectRecord, _: u32) {
         self.calls.push("playing".into());
@@ -471,4 +471,16 @@ fn the_spin_clamps_to_its_bounds() {
     assert_eq!(barrels::clamp(5.0, 10.0, true), 5.0);
     assert_eq!(barrels::clamp(-12.0, -10.0, false), -10.0);
     assert_eq!(barrels::clamp(-5.0, -10.0, false), -5.0);
+}
+
+#[test]
+fn the_animation_call_names_the_block_inside_the_body() {
+    // `fe0cf`: `esi` is the body plus the word at `+12a`, not the object.
+    let t = triggers::Trigger { first: 0xffff, second: 0xffff, ..Default::default() };
+    let mut host = Fake { def: with_trigger(t), ..Default::default() };
+    let mut body = weapon();
+    body.put16(ANIMATION, 0x240);
+    body.put16(0x240 + 6, 0xffff);
+    run(&mut host, &mut body);
+    assert!(host.calls.contains(&"animate 0x240".to_string()), "{:?}", host.calls);
 }

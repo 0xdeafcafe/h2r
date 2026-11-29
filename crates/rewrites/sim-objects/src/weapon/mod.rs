@@ -223,8 +223,10 @@ pub trait WeaponHost {
     fn ready(&mut self, body: &mut ObjectRecord, object: u32) -> impl Future<Output = u8> + Send;
     /// `1daea0(edx: the definition of the datum's tag, arg)`: its `eax`.
     fn graph(&mut self, body: &mut ObjectRecord, datum: u32, arg: u32) -> impl Future<Output = u32> + Send;
-    /// `1cb710(bf600, object, 0, 0, 0)`.
-    fn animate(&mut self, body: &mut ObjectRecord, object: u32) -> impl Future<Output = ()> + Send;
+    /// `1cb710(esi: the animation block; bf600, object, 0, 0, 0)`. The
+    /// block is `block` bytes into the body (`fe0cf`: `movsx esi, [ebp+12a]`,
+    /// `add esi, ebp`); the host adds the body's guest address.
+    fn animate(&mut self, body: &mut ObjectRecord, object: u32, block: u32) -> impl Future<Output = ()> + Send;
     /// `105740(eax: object)`.
     fn playing(&mut self, body: &mut ObjectRecord, object: u32) -> impl Future<Output = ()> + Send;
     /// `105800(ecx: object)`.

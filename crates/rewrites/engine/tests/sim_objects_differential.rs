@@ -4300,8 +4300,9 @@ impl ::sim_objects::weapon::WeaponHost for TypedVehicle<'_> {
         let definition = self.u32(tags + ((datum & 0xffff) << 4) + 8);
         self.call(Some(body), 0x1daea0, [None, None, Some(definition), None, None, None], &[arg]).0
     }
-    async fn animate(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32) {
-        self.call(Some(body), 0x1cb710, [None; 6], &[0xbf600, object, 0, 0, 0]);
+    async fn animate(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32, block: u32) {
+        let esi = self.body_addr.wrapping_add(block);
+        self.call(Some(body), 0x1cb710, [None, None, None, None, Some(esi), None], &[0xbf600, object, 0, 0, 0]);
     }
     async fn playing(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32) {
         self.call(Some(body), 0x105740, [Some(object), None, None, None, None, None], &[]);

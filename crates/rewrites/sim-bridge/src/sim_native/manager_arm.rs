@@ -10,7 +10,8 @@ pub(super) fn run(
     name: &str,
 ) -> Result<TransferAbi, GuestFault> {
     let Some(transfer) = manager::run(cpu, &mut ctx.memory(), pc)? else {
-        super::segment_declined(name, cpu, pc);
+        let caller = ctx.memory().u32(cpu.esp).ok();
+        super::segment_declined(name, cpu, pc, caller);
     };
     arm::answered(pc);
     Ok(transfer)
