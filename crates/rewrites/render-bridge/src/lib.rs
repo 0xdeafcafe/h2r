@@ -88,6 +88,7 @@ pub mod native_world_layers;
 pub mod open_shader;
 pub mod cut;
 pub mod decal_pool;
+pub mod front_end;
 pub mod render_unreached;
 pub mod frame_step;
 pub mod display;
@@ -118,6 +119,7 @@ pub const GUEST_CALL_LISTS: &[(&str, &[u32])] = &[
     ("display", display::GUEST_CALLS),
     ("frame_wait", frame_wait::GUEST_CALLS),
     ("rasterizer", rasterizer::GUEST_CALLS),
+    ("front_end", front_end::GUEST_CALLS),
 ];
 
 /// Guest-call lists for render features installed by GPU boot profiles.

@@ -913,6 +913,16 @@ pub(crate) fn register_late_for_profile(
             .add(&render_bridge::native_hud::CampaignLoading)
             .map_err(|e| anyhow::anyhow!("campaign loading: {e}"))?;
     }
+    // The render front-end's remaining entries are answered in Rust in every
+    // profile. The loading entries are its own wherever the campaign loading
+    // widget is not registered.
+    #[cfg(feature = "gpu")]
+    let loading_here = i.host_light;
+    #[cfg(not(feature = "gpu"))]
+    let loading_here = true;
+    features
+        .add(&render_bridge::front_end::FrontEnd { loading: loading_here })
+        .map_err(|e| anyhow::anyhow!("render front-end: {e}"))?;
     // The frame step leaves the game-state arena as it found it, under
     // impl.sim.frame-guard (off; docs/engine/sim-render-split.md, "The proof").
     features

@@ -343,13 +343,30 @@ fn log2(n: u16) -> u32 {
 /// through the table `0x00450840` (x even bits, y odd), the longer side's
 /// rest above them.
 fn swizzle<S: Source>(r: &Run<S>, w: u16, y: u16, x: u16, h: u16) -> Result<u32, GuestFault> {
+    let (ex, ey) = swizzle_pair(|i| r.u16(at(SPREAD, (i as u32).wrapping_mul(2))).map(u32::from), w, y, x, h)?;
+    Ok(ex | ey)
+}
+
+/// The bit-spread table the swizzle reads (`0x00450840`, `u16` each).
+pub const SWIZZLE_SPREAD: u32 = SPREAD;
+
+/// `0x000358d0` as the guest returns it: the x and y parts (`[out]`,
+/// `[out + 4]`), whose OR is the index. `spread(i)` reads the table's `i`th
+/// word, so a caller over its own memory runs the same arithmetic
+/// (`render_bridge::front_end`).
+pub fn swizzle_pair<E>(
+    spread: impl Fn(i32) -> Result<u32, E>,
+    w: u16,
+    y: u16,
+    x: u16,
+    h: u16,
+) -> Result<(u32, u32), E> {
     let lw = log2(w);
     let lh = log2(h);
     let m = if (lw as i16) > (lh as i16) { lh } else { lw };
     let mask = (1u32 << (m & 31)).wrapping_sub(1) as u16 as i16 as i32;
     let xs = x as i16 as i32;
     let ys = y as i16 as i32;
-    let spread = |i: i32| -> Result<u32, GuestFault> { Ok(u32::from(r.u16(at(SPREAD, (i as u32).wrapping_mul(2)))?)) };
     let (mut ex, mut ey) = if mask as i16 <= 0x3f {
         (spread(xs & mask)?, spread(ys & mask)?)
     } else {
@@ -366,7 +383,7 @@ fn swizzle<S: Source>(r: &Run<S>, w: u16, y: u16, x: u16, h: u16) -> Result<u32,
     } else if (lh as i16) > mm {
         ey |= ((ys >> (m & 31)) as u32) << ((2 * m) & 31);
     }
-    Ok(ex | ey)
+    Ok((ex, ey))
 }
 
 /// The float formats' lane: times 100, clamped to [0, 1]
