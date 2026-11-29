@@ -31,6 +31,7 @@ pub mod model_postprocess;
 pub mod slide_sweep;
 pub mod spatial;
 pub mod thunks;
+pub mod variant_template;
 pub mod volume_walk;
 pub mod curve_point;
 pub mod effect_offset;

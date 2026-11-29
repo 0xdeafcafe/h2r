@@ -2212,6 +2212,13 @@ points! { ALL;
     /// and the step left, or resolving it (`0x11bed0`) when no round runs.
     /// Ten stack arguments; EAX is the contact flags.
     SLIDE_SWEEP @ 0x0021_1060: [fn(position: eax, a0: stack 0, params: stack 1, a2: stack 2, a3: stack 3, a4: stack 4, a5: stack 5, a6: stack 6, a7: stack 7, a8: stack 8, step: stack 9) -> eax ret 40], Optional; "docs/engine/collision-queries.md";
+    /// Builds a game variant from its type's template: the type in ECX, the
+    /// variant name at stack 1 (the first stack word is unused). Looks the
+    /// slot up (`0x215c00`), fills a `0x130`-byte record from the template
+    /// for types 1, 2, 5, 6, 9, 10 and 11, seals and saves it (`0x212ec0`),
+    /// and discards the slot (`0x215e60`) when the save fails. EAX is the
+    /// slot, or `-1`.
+    VARIANT_TEMPLATE @ 0x0021_2380: [fn(kind: ecx, unused: stack 0, name: stack 1) -> eax ret 8], Optional; "docs/engine/collision-queries.md";
     /// HaloScript `cinematic_start`.
     CINEMATIC_START @ 0x002a_9740: [opaque], Optional; "docs/runtime/level-boot.md";
     /// HaloScript `cinematic_stop`.

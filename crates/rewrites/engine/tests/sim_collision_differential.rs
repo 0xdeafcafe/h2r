@@ -38,6 +38,8 @@ mod query;
 mod spatial;
 #[path = "sim_collision_differential/slide_sweep.rs"]
 mod slide_sweep;
+#[path = "sim_collision_differential/variant_template.rs"]
+mod variant_template;
 #[path = "sim_collision_differential/straight.rs"]
 mod straight;
 #[path = "sim_collision_differential/bsp_switch.rs"]
