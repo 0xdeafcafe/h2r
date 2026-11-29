@@ -323,7 +323,10 @@ impl Plan {
             for (c, _) in &chains {
                 if let Some(h) = &c.implement
                     && c.addr == c.point.base
-                    && let Some(&site) = h.resume_sites.iter().chain(h.generated_sites).find(|&&s| !d.has_resume(s))
+                    // The body's own sites resolve through dispatch's
+                    // native resumes; only a site that resumes the lifted
+                    // continuation needs the image's row.
+                    && let Some(&site) = h.generated_sites.iter().find(|&&s| !d.has_resume(s))
                 {
                     occupied = Some(InstallError::MissingResume { point: c.point.name, site });
                     return;
