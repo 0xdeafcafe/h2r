@@ -110,6 +110,8 @@ pub static DECLARED: &[(&Point, &[Check])] = &[
     (&points::HUD_SEATS_UPDATE, &[]),
     // After the previous function's tail jump at 0x2c521f (`jmp 0x22e391`).
     (&points::UI_LOADING_WIDGET_INIT, &[Frame]),
+    // After the previous function's tail jump at 0x2c52e2 (`jmp 0x28950`).
+    (&points::UI_LOADING_PROGRESS, &[Frame]),
     // After a `jmp $` (eb fe).
     (&points::UI_ATTRACT_TIMER, &[Frame]),
     // A vtable slot body (0x45c948 +0x48) right after the previous
