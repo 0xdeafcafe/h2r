@@ -78,6 +78,18 @@ fn xmm0(cpu: &Cpu) -> f32 {
     f32::from_bits(cpu.xmm[0] as u32)
 }
 
+/// A copy of the image's RAM with the network configuration defaults
+/// written in: the block is zero until `0x678d0` runs at start-up, and the
+/// scheduler reads its rows and aim cone.
+fn ram_with_defaults(base: &FlatMemory) -> FlatMemory {
+    let mut ram = base.clone();
+    for &(at, width, bits) in RETAIL_BLOCK {
+        assert_eq!(width, 4);
+        put_u32(&mut ram, at, bits);
+    }
+    ram
+}
+
 struct Rng(u64);
 
 impl Rng {
@@ -256,7 +268,7 @@ fn relevance_matches_the_lifted_one() {
     for case in 0..600 {
         let scene = Scene::random(&mut rng);
         let range = [100.0, 50.0, 0.0, -1.0][rng.next() as usize % 4];
-        let mut ram = image.ram.clone();
+        let mut ram = ram_with_defaults(&image.ram);
         let record = scene.write(&mut ram);
         put(&mut ram, OUT, &[0xcc]);
         let stack = [1, record, f32::to_bits(range), VIEWER, OUT];
@@ -279,7 +291,7 @@ fn priority_and_period_match_the_lifted_ones() {
         let flags = rng.next() & 3;
         let now = (rng.next() % 5000) as i32;
         let last_sent = now - (rng.next() % 2000) as i32;
-        let mut ram = image.ram.clone();
+        let mut ram = ram_with_defaults(&image.ram);
         let record = scene.write(&mut ram);
         put_u32(&mut ram, ROW, flags);
         put_u32(&mut ram, ROW + 4, last_sent as u32);
@@ -1636,3 +1648,4 @@ fn the_aim_decode_matches_the_lifted_one() {
 
 mod device;
 mod events;
+mod fill;

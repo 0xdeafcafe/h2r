@@ -1,6 +1,6 @@
 # Netcode
 
-Status: In progress. Option (b), a native replication layer, built in option (c)'s steps. Step 1 (the datagram path) is built. Step 2 has its kernels: tuning, relevance, priority, rate, views, the envelope, the bit stream, the direction code, the shared object codec, every entity type's field codec and every event's codec, each proved against the lifted body. Control forwarding, the budget, the correction appliers, the session messages and the bridge from the `World`'s stores are not built, so no mode runs on the layer yet and the lifted distributed server still carries play.
+Status: In progress. Option (b), a native replication layer, built in option (c)'s steps. Step 1 (the datagram path) is built. Step 2 is built to the point of a running layer over the `World`'s objects and players: the kernels, every codec, the entity client's fill, the entity table, a view per machine, packets with acknowledgements, events and the bridge from the stores, each kernel proved against the lifted body. It does not carry play yet: control forwarding, the receive side, the budget's driver, the session messages and the unit, item and weapon own fields are named gaps, so the lifted distributed server still carries every mode.
 Code: `crates/rewrites/sim-net` (the layer), `crates/rewrites/sim-bridge/src/net_diff.rs` (the proof), `crates/live/live-proto/src/tunnel.rs`, `crates/live/live-hle/src/tunnel_host.rs`, `tunnel_client.rs` (the datagram path).
 Switch: `H2_TUNNEL_UDP_LISTEN`, `H2_TUNNEL_UDP_PUBLIC` ([switches.md](../runtime/switches.md)); `sim_net::HostSettings`, all off.
 
@@ -17,8 +17,8 @@ A Rust layer replaces retail's distributed server: views, relevance and the prio
 | Step | Do | State |
 |---|---|---|
 | 1 | Datagram path beside the WebSocket tunnel | Built |
-| 2 | The layer as a `sim-world` slice; the wire carries ticks, input numbers and acks | Kernels and every codec built and proved; control, bridge to the stores not built |
-| 3 | Switch modes over, co-op first; delete the lifted distributed server group | Not started: needs step 2 whole |
+| 2 | The layer as a `sim-world` slice; the wire carries ticks, input numbers and acks | Built and proved piece by piece; the gaps below keep it from carrying play |
+| 3 | Switch modes over, co-op first; delete the lifted distributed server group | The switch is `net_world::require_built`, which names what each mode lacks; no entry is deleted until a mode runs |
 
 ## The datagram path
 
@@ -70,6 +70,10 @@ segment no longer stalls every later one. The wire and timings are in
 | Events, the 26 types' payload codecs (slots 9 and 10 of each definition; the table in [ai-networking.md](../game/notes/ai-networking.md)) | `events.rs`. Every field goes out, with no mask: widths from 1 to 32 bits, entity ids as the 9-bit position in the sorted id list plus one (`0xaa8e0`), positions on the BSP-leaf grid (`0x86d20`, 12, 13 or 16 bits, snapped for the projectile, impact and weapon effects) or on a fixed 10-either-way grid for the muzzle (`0x86f10`), directions in 17 bits, raw 16 and 64-bit blocks, quantized fractions (decode `v * k / top`, the top value being `k`). 22 distinct pairs serve the 26 types: the three vehicle-seat events share one, put away and drop share one, and reload, flip and device touch write and read nothing. Verdicts: weapon effect, grenade throw, melee start (1 or 2), weapon pickup, put away or drop, weapon fire (also its aim) and grenade release judge their values; the rest accept anything. A direction naming a face of 20 or more, which retail decodes from whatever follows its table and accepts, is flagged `bad_face`; the decode reads on and the caller refuses the event | `events.rs` | Unit tests; `net_diff/events.rs` runs the encode and the decode of every pair on the lifted body |
 | Packet selection | `0x97ab0`: each of the view's three clients with pending rows fills 20-byte candidates (at most 2000), `qsort` (`0x321460`) by priority descending (`0x97a80`), the first 256 tried: one whose estimate exceeds the bits left is passed over, the writer takes the rest and the count it really wrote is subtracted; it ends at zero | `candidate.rs`, `View::fill` | Unit tests; the sort is Microsoft's quicksort written from its algorithm (**S**): ties need a paired run |
 | Envelope | Retail's channel has a sequence and an ack mask (`0x95e40`, `0x96360`) | `wire.rs`: sequence, ack, 32-bit mask, tick, input number; slot widths from `NetLimits` | Unit tests |
+| Entities fill | `0x98150`: a row in state 1 makes tag 1, or tag 3 with the chain `0x89d20` when the table flag 8 is set; a live row the machine's delete word covers makes tag 2 (tag 4 with a chain); any other live row with a dirty mask makes tag 5; each stands only if its priority (every member's, for a chain) is over 0; bits are `14 n + 2 [n over 1] + the bodies + 3`; the array stops at `max` | `fill.rs`, behind the `Manager` trait (slots 3, 8 and 9 of the entity manager, `0x89d20`) | `the_entity_fill_matches_the_lifted_one`: 500 scripted row sets, the manager and chain stubbed, client, priority, bits, tag and row of every candidate |
+| Event priority | `0x8b2a0` (rows `0x4ced60`, stride `0x14`: fixed priority, an interval, the range, the priority at relevance 0 and at 1): a fixed row takes it; else `relevance * (high - low) + low`, or `low` when the span is not over 0; not ready means not sent | `event.rs`, `NetTuning::events` | Unit tests; **no differential yet**; the readiness checks are the caller's (**S**) |
+| Replicator | The entity table (rows with salted 14-bit ids), a view per machine with a row state (absent, creating, live, deleting), dirty and in-flight masks, the machine's players, an event queue and a packet counter; `step` gathers, orders (`candidate::select`), writes (`tags::write`) and stamps the header; `receive` settles what each packet carried: acknowledged creations go live, a packet passed over by a newer acknowledgement is lost and its rows and events go back | `replicate.rs` | Unit tests: create, ack, update, delete and free, loss and resend, a tight packet, a parent created with its child, an event, the wire round trip, limits and settings by name |
+| Bridge | `Target` and `ViewerPlayer` from the `World`'s stores: an object of type biped, vehicle, weapon, equipment, garbage or projectile is an entity (types 9, 12, 14, 10, 10, 13), its bound centre the place, a vehicle's driver the `driven` flag, its parent the entity parent; a changed body marks every field dirty; a gone object is deleted; a remote machine's players are its viewers, the host's own are not a view | `sim-bridge/src/net_world.rs` | Unit tests over a synthetic objects table and players pool |
 
 The differentials need the base XBE (`H2_XBE`) and pass without it
 (`crates/rewrites/sim-bridge/src/net_diff.rs`, the pattern of
@@ -80,12 +84,15 @@ The differentials need the base XBE (`H2_XBE`) and pass without it
 | Gap | Retail | Needed for |
 |---|---|---|
 | Receiving creation and deletion | `0x8a460`; the writers are built (`tags.rs`) | Join and relevance in and out |
-| Event dispatch | The queue `0xb5a70`, the apply routines (slot 11 of each definition), the per-type priority rows from `0x4ced60` (stride `0x14`), `0xa44b0` | Fire, damage, melee, pickups |
+| Event wire and apply | The events client's writer `0xb5a70` (the layer's event record is its own: a 3-bit tag 6, the type in 5 bits, the payload), the apply routines (slot 11 of each definition), the readiness checks of `0x8b2d6`; the priority itself is built | Fire, damage, melee, pickups |
 | Control forwarding | The `0x34`-byte control record, `0x69a00`, packers `0x823d0`, `0x824d0`; reuse for up to 2 s `0x84990` | Remote players |
 | Budget's driver | The per-machine pass `0x78ac0` every 2 s, the per-stream setter `0x79600`; the stream ladder's source (`config + 0x9c`) | Rates per view |
 | Correction's appliers (the blend `0xaaca0`, the set `0xaab40`, the ray test at the end of `0xa9f70`) | Retail applies the decision through object methods | Prediction |
 | Session messages | 45 types, `0xac800` to `0xb2cc0` | Connect, join, host election |
-| Bridge | `Target` and `ViewerPlayer` from the `World`'s objects and players | Running the layer at all |
+| Own fields from the store | The unit's 14 fields, the item's flag and the weapon's three, from the unit part and the item and weapon parts; the shared record's region and constraint states and the two vitality bits are sent as zeros. A body that needs them panics by name (`WorldBodies`) | Bipeds, weapons, equipment, projectiles |
+| Manager's own priority calls | Slots 3, 8 and 9 of the entity manager (creation relevance `0x8a460`); the layer answers them with `0xabac0` on the entity's last place (**S**) | Exact creation and deletion order |
+| Tag 4's trigger | The delete word of the entity table (`+0x46`) naming the machine; the layer sets it for every machine when an entity is deleted and never chains a deletion | Deleting a parent with its children |
+| Packet bytes against the lifted host | The whole of `0x97ab0` and the tag writers `0x984d0` on lifted memory; the fill and the pieces under it are paired, the writers are unit-tested only | Proof that the layer's packets equal retail's |
 
 Until each is built the lifted group carries play; nothing on the layer
 falls back to it.
@@ -111,6 +118,8 @@ gated by the sim and by `Limits`; the layer takes its sizes from
 
 ## Online co-op
 
+`net_world::require_built(Mode::Coop)` is the switch: it panics naming what co-op still needs, and nothing falls back to the lifted group.
+
 Co-op is the first mode to move (step 3). Today it is synchronous: every
 machine runs scripts, cutscenes, AI and physics from the same input
 ([live-coop.md](live-coop.md), sections 10 to 14; **Code**:
@@ -124,13 +133,29 @@ a campaign level.
 | Host migration | A client promotes its replica world in place (`0x6aee0`, `0x89a20`) | AI and script state must restart from replicated bodies or be replicated whole |
 | Late join | Refused once a game starts (`0x62fe0`, `0x63e00`) | Creations for every live entity plus script and checkpoint state (`crates/extensions/game/src/coop_jip.rs` does it for lockstep) |
 
+## Switching modes
+
+`net_world::require_built(mode)` is the one place a mode moves onto the layer. Until it returns, the lifted group serves the mode and its entries stay in the image: `boot` refuses to start when a pruned entry has no replacement in the live profile ([lift-pruning.md](../lifter/lift-pruning.md)), and no hook yet answers them.
+
+| Entries to mark replaced when the layer carries play | Address |
+|---|---|
+| The update record and its apply | `0x682e0`, `0x683a0`, `0x684e0`, `0x698e0` |
+| Network pre and post update | `0x8df50`, `0x8dfc0` |
+| Entity creation request, replicated object creation | `0x8a460`, `0xa5a60` |
+| Game event send | `0xa7c50` |
+| The fill, packet builder and writers | `0x98150`, `0x97ab0`, `0x984d0` |
+| Relevance, priority, rate, budget | `0xaa4d0`, `0xabac0`, `0x78090`, `0x78150`, `0x78e60` |
+
+Order: co-op first (the campaign's gaps are the largest), then each distributed game type on the rules engine; the entries go once the last mode runs without them.
+
 ## Not verified
 
 - Whether the hosting provider passes UDP.
 - Retail's order on equal priorities: it is the C library's `qsort` (`0x321460`), whose algorithm is assumed to be Microsoft's classic quicksort and has not been read.
 - The stream ladder's source block and the budget's numbers (`0x78e60`).
-- Paired packet runs of a scripted tick sequence on the lifted host, which
-  become the tests for the codecs and the scheduler.
+- Paired packet runs of a scripted tick sequence on the lifted host: the fill is paired; the tag writers and the packet builder are not, so the order of equal priorities and the bits a writer takes are unproved at packet level.
+- The entity manager's three priority calls (slots 3, 8, 9): the layer's `0xabac0` answer is a supposition (**S**).
+- The layer's event wire, the resend rule (a packet passed over by a newer acknowledgement is lost) and the expiry of a waiting event (10 s) are our design, not retail's.
 
 ## Related
 
