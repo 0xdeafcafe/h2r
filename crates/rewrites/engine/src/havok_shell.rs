@@ -607,6 +607,14 @@ impl Shell {
         Shell { block, stage: Stage::Control, world: 0, record: 0, step_world: 0, edit: None, walk: Walk::CollideStep, walk_arg: 0, after_walk: Stage::Finished, after_pass: Stage::Finished, constraints: false, step_only: true, pass: None, st0: None, integrated: None, deact_island: 0, deact_entity: 0, after_deact: Stage::Finished }
     }
 
+    /// The island deactivation `0x0030cc60(world, island)` alone: the inactive
+    /// array takes the island, the active array closes over its slot, the
+    /// world's listeners and the island's entities' listeners hear of it.
+    /// Halo's own call of it ([`crate::havok_rebuild`]) runs outside the step.
+    pub fn deactivation(block: u32, world: u32, island: u32) -> Self {
+        Shell { block, stage: Stage::Deactivate, world: 0, record: 0, step_world: world, edit: None, walk: Walk::CollideStep, walk_arg: 0, after_walk: Stage::Finished, after_pass: Stage::Finished, constraints: false, step_only: false, pass: None, st0: None, integrated: None, deact_island: island, deact_entity: 0, after_deact: Stage::Finished }
+    }
+
     /// The `st(0)` the last call returned, for the one callee that returns
     /// a float there (`0x3163c0`).
     pub fn set_st0(&mut self, st0: Option<[u8; 10]>) {

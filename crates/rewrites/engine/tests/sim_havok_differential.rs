@@ -6152,3 +6152,168 @@ fn havok_bracket_matches_lifted() {
         "{released} releases, {overflowed} overflows, {nexts} iterator calls, {stepped} steps, {freed} frees"
     );
 }
+
+// ---- Halo's island deactivation pass `0x001c50c0` (slice HV11) -------------
+// (docs/engine/havok-step.md, "Save, revert and rebuild"; `engine::havok_rebuild`)
+
+use engine::havok_rebuild::{self as rebuild, Rebuild};
+
+const RB_BASE: u32 = 0x0078_0000;
+const RB_WORLD: u32 = RB_BASE;
+const RB_ACTIVE: u32 = RB_BASE + 0x100;
+const RB_INACTIVE: u32 = RB_BASE + 0x200;
+const RB_LISTENERS: u32 = RB_BASE + 0x300;
+const RB_LISTENER_OBJECTS: u32 = RB_BASE + 0x380;
+const RB_LISTENER_TABLE: u32 = RB_BASE + 0x3c0;
+const RB_ISLANDS: u32 = RB_BASE + 0x1000;
+const RB_ISLAND_ENTITIES: u32 = RB_BASE + 0x2000;
+const RB_ENTITIES: u32 = RB_BASE + 0x3000;
+const RB_PROPERTIES: u32 = RB_BASE + 0x4000;
+const RB_ENTITY_LISTENERS: u32 = RB_BASE + 0x5000;
+const RB_COMPONENTS: u32 = RB_BASE + 0x6000;
+const RB_OBJECT_POOL: u32 = RB_BASE + 0x7000;
+const RB_OBJECTS: u32 = RB_BASE + 0x7200;
+
+/// Seeded islands, entities with component properties, the component and
+/// object pools, and the deactivation listeners.
+fn rb_world(r: &mut Rng, mem: &mut FlatMemory) {
+    word(mem, shell::WORLD, RB_WORLD);
+    let islands = [0u32, 1, 2, 3, 4, 4][r.below(6) as usize];
+    word(mem, RB_WORLD + 8, RB_ACTIVE);
+    word(mem, RB_WORLD + 0xc, islands);
+    // The inactive array, full or not (the growth callout is stubbed).
+    let inactive = r.below(3);
+    word(mem, RB_WORLD + 0x14, RB_INACTIVE);
+    word(mem, RB_WORLD + 0x18, inactive);
+    word(mem, RB_WORLD + 0x1c, (inactive + r.below(2)) | (r.below(2) << 31));
+    // The world's deactivation listeners over one table whose slots 1 and 2 are a stub.
+    word(mem, RB_WORLD + 0x78, RB_LISTENERS);
+    word(mem, RB_WORLD + 0x7c, [0u32, 1, 2, 3][r.below(4) as usize]);
+    word(mem, RB_LISTENER_OBJECTS, RB_LISTENER_TABLE);
+    word(mem, RB_LISTENER_OBJECTS + 0x20, RB_LISTENER_TABLE);
+    word(mem, RB_LISTENER_TABLE + 4, SH_LISTENER1);
+    word(mem, RB_LISTENER_TABLE + 8, SH_LISTENER1);
+    let listener = |r: &mut Rng| if r.below(3) == 0 { 0 } else { RB_LISTENER_OBJECTS + 0x20 * r.below(2) };
+    for k in 0..3 {
+        let l = listener(r);
+        word(mem, RB_LISTENERS + 4 * k, l);
+    }
+    for i in 0..4u32 {
+        let island = RB_ISLANDS + 0x100 * i;
+        word(mem, RB_ACTIVE + 4 * i, island);
+        word(mem, island + 0x24, i);
+        assert!(mem.load(island + 0x29, &[1]));
+        word(mem, island + 0x3c, RB_ISLAND_ENTITIES + 0x10 * i);
+        word(mem, island + 0x40, [0u32, 1, 1, 2, 3, 4][r.below(6) as usize]);
+        for e in 0..4 {
+            word(mem, RB_ISLAND_ENTITIES + 0x10 * i + 4 * e, RB_ENTITIES + 0x100 * r.below(6));
+        }
+    }
+    for e in 0..6u32 {
+        let entity = RB_ENTITIES + 0x100 * e;
+        let props = RB_PROPERTIES + 0x40 * e;
+        word(mem, entity + 0x30, props);
+        word(mem, entity + 0x34, [0u32, 1, 2, 3][r.below(4) as usize]);
+        for k in 0..3 {
+            // The component key mostly; a value that is -1, or a record's index with high bits.
+            word(mem, props + 8 * k, [0x2001u32, 0x2001, 0x2001, 0x1000, 0x2000][r.below(5) as usize]);
+            word(mem, props + 8 * k + 4, if r.below(6) == 0 { u32::MAX } else { (r.below(0x100) << 16) | r.below(4) });
+        }
+        let array = RB_ENTITY_LISTENERS + 0x20 * e;
+        word(mem, entity + 0x70, array);
+        word(mem, entity + 0x74, [0u32, 1, 2, 3][r.below(4) as usize]);
+        for k in 0..3 {
+            let l = listener(r);
+            word(mem, array + 4 * k, l);
+        }
+    }
+    word(mem, 0x0051_e9b8, RB_COMPONENTS);
+    word(mem, RB_COMPONENTS + 0x44, RB_COMPONENTS + 0x100);
+    word(mem, 0x004e_0300, RB_OBJECT_POOL);
+    word(mem, RB_OBJECT_POOL + 0x44, RB_OBJECT_POOL + 0x100);
+    for k in 0..4u32 {
+        word(mem, RB_COMPONENTS + 0x100 + 0xa0 * k + 8, (r.below(0x100) << 16) | r.below(4));
+        word(mem, RB_OBJECT_POOL + 0x100 + 12 * k + 8, RB_OBJECTS + 0x100 * k);
+        // Mostly marked, so whole islands deactivate.
+        assert!(mem.load(RB_OBJECTS + 0x100 * k + 0xc1, &[if r.below(4) == 0 { 0 } else { r.below(256) as u8 | 1 }]));
+    }
+}
+
+fn rb_lifted(code: &mut lifted::Original, mem: &mut FlatMemory, mut script: ShellScript) -> Vec<ShellCall> {
+    word(mem, STACK, EXIT);
+    let mut cpu = Cpu { gpr: [0, 0, 0, 0x1111, STACK, 0x2222, 0x3333, 0x4444], eip: rebuild::ENTRY, mxcsr: 0, ..Cpu::default() };
+    cpu.x87.control = 0x027f;
+    let mut log = Vec::new();
+    loop {
+        let stop = |c: &Cpu| c.eip == EXIT || SH_STUBS.iter().any(|s| s.0 == c.eip);
+        lifted::code::run_until(code, &mut cpu, mem, 5_000_000, stop).unwrap_or_else(|e| panic!("the lifted rebuild pass: {e}"));
+        if cpu.eip == EXIT {
+            return log;
+        }
+        let &(target, callee, count, pop) = SH_STUBS.iter().find(|s| s.0 == cpu.eip).unwrap();
+        let sp = cpu.gpr[4];
+        let arg = |i: u32| sh_word(&mem.bytes, sp + 4 + 4 * i);
+        let args = [if count > 0 { arg(0) } else { 0 }, if count > 1 { arg(1) } else { 0 }, if count > 2 { arg(2) } else { 0 }];
+        let (ecx, edi) = (cpu.gpr[1], cpu.gpr[7]);
+        log.push(sh_call(callee, target, ecx, edi, args, &mem.bytes, cpu.mxcsr));
+        let reply = script.reply(callee, ecx, args[0]);
+        cpu.gpr[0] = sh_apply(&mut mem.bytes, reply);
+        cpu.eip = sh_word(&mem.bytes, sp);
+        cpu.gpr[4] = sp + 4 + pop;
+    }
+}
+
+fn rb_model(bytes: Vec<u8>, mut script: ShellScript) -> (Vec<ShellCall>, Vec<u8>) {
+    let mut port = guest_layout::FlatMemory { base: 0, bytes };
+    let (mut pass, mut eax, mut log) = (Rebuild::new(SH_BLOCK), 0, Vec::new());
+    loop {
+        match pass.advance(&mut port, eax).unwrap_or_else(|f| panic!("the model's rebuild pass: {f:?}")) {
+            ShellNext::Done => return (log, port.bytes),
+            ShellNext::Call(want) => {
+                let args = [want.args.first().copied().unwrap_or(0), want.args.get(1).copied().unwrap_or(0), want.args.get(2).copied().unwrap_or(0)];
+                let (ecx, edi) = (want.ecx.unwrap_or(0), want.edi.unwrap_or(0));
+                log.push(sh_call(want.callee, want.target, ecx, edi, args, &port.bytes, 0));
+                let reply = script.reply(want.callee, ecx, args[0]);
+                eax = sh_apply(&mut port.bytes, reply);
+            }
+        }
+    }
+}
+
+/// The pass on seeded worlds: the lifted `0x1c50c0` (with the lifted
+/// `0x30cc60` and `0x318620`, the array growth and the listener virtual
+/// stubbed) and the model make the same calls in the same order and leave
+/// the same RAM outside the dead stack.
+#[test]
+fn havok_rebuild_matches_lifted() {
+    let Some((image, base)) = ram() else { return };
+    let mut code = image.original();
+    for entry in [rebuild::ENTRY, 0x0030_cc60, 0x0031_8620] {
+        code.prime(entry);
+    }
+    let (mut deactivated, mut grown, mut heard, mut left) = (0, 0, 0, 0);
+    for seed in 0..512u64 {
+        let mut r = Rng(0x001c_50c0_0000 + seed);
+        let mut mem = base.clone();
+        rb_world(&mut r, &mut mem);
+        let script = ShellScript::new(&mut r);
+        let why = format!("seed {seed}");
+        let before = sh_word(&mem.bytes, RB_WORLD + 0xc);
+
+        let (model_log, mut model_bytes) = rb_model(mem.bytes.clone(), script.clone());
+        let lifted_log = rb_lifted(&mut code, &mut mem, script);
+        assert_eq!(model_log, lifted_log, "{why}: the calls, in order");
+        let dead = (STACK - 0x1000) as usize..(STACK + 0x10) as usize;
+        model_bytes[dead.clone()].fill(0);
+        mem.bytes[dead].fill(0);
+        let at = mem.bytes.iter().zip(&model_bytes).position(|(a, b)| a != b);
+        assert_eq!(at, None, "{why}: first different byte outside the dead stack");
+
+        let after = sh_word(&mem.bytes, RB_WORLD + 0xc);
+        deactivated += before.saturating_sub(after) as usize;
+        left += after as usize;
+        grown += lifted_log.iter().filter(|c| c.target == 0x002d_91d0).count();
+        heard += lifted_log.iter().filter(|c| c.target == SH_LISTENER1).count();
+    }
+    assert!(deactivated > 256 && left > 128 && grown > 8 && heard > 64, "{deactivated} deactivated, {left} left, {grown} growths, {heard} listeners");
+}

@@ -131,6 +131,11 @@ fn install_bracket(b: &mut Builder) {
     b.raw()
         .implement_async(&points::HAVOK_CHECKPOINT_BRACKET, PHYSICS, engine::havok_bracket::entry)
         .replaces_guest();
+    // Halo's own island deactivation pass after a rebuild: the deactivation
+    // `0x30cc60` it called is the shell's, so the lifted function is pruned.
+    b.raw()
+        .implement_async(&points::HAVOK_ISLAND_REBUILD, PHYSICS, engine::havok_rebuild::entry)
+        .replaces_guest();
 }
 
 fn install_physics(b: &mut Builder) {
@@ -392,6 +397,8 @@ mod tests {
         // and the collide phase have no hook: Rust owns both.
         let bracket = plan.chains[&points::HAVOK_CHECKPOINT_BRACKET.base].implement.as_ref().unwrap();
         assert!(bracket.replaces_guest() && bracket.continuation_sites().0.is_empty());
+        let rebuild = plan.chains[&points::HAVOK_ISLAND_REBUILD.base].implement.as_ref().unwrap();
+        assert!(rebuild.replaces_guest() && rebuild.continuation_sites().0.is_empty());
         for gone in [0x0031_1100, 0x0030_fcb0, 0x0031_7d30, 0x0031_88c0, 0x0031_87a0] {
             assert!(!plan.chains.contains_key(&gone), "{gone:#x} has a hook");
         }
