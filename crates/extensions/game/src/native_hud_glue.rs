@@ -95,6 +95,10 @@ impl Host for Glue {
             .is_some_and(|block| crate::skulls_model::noted(widget, block).is_some())
     }
 
+    fn loading_title(&self, mem: &dyn GuestMemory) -> Option<Vec<u16>> {
+        crate::campaigns::selected_loading_title(&crate::layout_glue::ReadGm(mem))
+    }
+
     fn loading_copy(
         &self,
         mem: &mut dyn GuestMemory,

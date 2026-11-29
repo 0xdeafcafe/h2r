@@ -449,6 +449,37 @@ pub fn extend_with_cards<M: Gm>(
     Ok(r)
 }
 
+/// The campaign loading widget's selected start record (`0x148d73`),
+/// joined to its live level-select title. Read just the IDs of each row
+/// and the selected name, including titles added to the guest tables.
+pub(crate) fn selected_loading_title<M: Gm>(m: &M) -> Option<Vec<u16>> {
+    m.u32(guest_layout::global::SCENARIO.base).filter(|&p| p != 0)?;
+    let matg = m.u32(GLOBALS_TAG).filter(|&p| p != 0)?;
+    let campaign = m.u32(SELECTED_CAMPAIGN).filter(|&id| id != FREE)?;
+    let map = m.u32(SELECTED_MAP).filter(|&id| id != FREE)?;
+    let selected = |list: Block| {
+        (0..list.count).find_map(|i| {
+            let row = list.addr.checked_add(i * list.len)?;
+            (m.u32(row)? == campaign && m.u32(row.checked_add(4)?)? == map).then_some(row)
+        })
+    };
+    let start = selected(block(m, element0(m, matg, MATG_START)?, START_LEN as u32)?)?;
+    m.u8(start.checked_add(cl::START_PATH as u32)?).filter(|&c| c != 0)?;
+    let ui = element0(m, matg, MATG_UI)?;
+    let level = selected(block(m, ui.checked_add(UI_LEVELS)?, UI_LEVEL_LEN as u32)?)?;
+    let lang = m.u32(crate::map_select::LANGUAGE).filter(|&l| l < 9).unwrap_or(0);
+    let at = level.checked_add(cl::UI_LEVEL_NAMES as u32 + lang * 64)?;
+    let mut field = [0; 64];
+    if !m.rd(at, &mut field) {
+        return None;
+    }
+    let title: Vec<_> = field.chunks_exact(2)
+        .map(|u| u16::from_le_bytes([u[0], u[1]]))
+        .take_while(|&u| u != 0)
+        .collect();
+    (!title.is_empty()).then_some(title)
+}
+
 /// Each campaign's first level's picture in the level select's list (the
 /// picture of its smallest map id), by campaign id, as `bitm` datums of
 /// the loaded map. The picker can use these when it has no campaign

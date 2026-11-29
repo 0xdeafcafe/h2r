@@ -182,6 +182,11 @@ Its return in AL skips the world passes while the loading byte
 `native_hud::loading::draw` advances the guest's smoothed progress and
 sweep timestamp and places the art on the 640 by 480 overlay.
 
+For a selected scenario, `campaigns::selected_loading_title` follows the loading widget's
+lookup (`0x00148d73`), matches the campaign and map IDs in the guest's
+level-select table, and reads the title in the dashboard language. The title
+fades with the wordmark.
+
 Direct campaign boot queues the scenario before the main menu opens.
 The blocking cache request `0x00163890` publishes its scenario path at
 `[0x004e9bb8]`, steps the copy machine and yields to the I/O worker.

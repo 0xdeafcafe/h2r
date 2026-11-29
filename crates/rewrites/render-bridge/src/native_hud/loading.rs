@@ -585,6 +585,16 @@ pub fn copy_plan(
         (frame.look.slide - elapsed * sweep.size(0)[0] * BANDS[3].1).rem_euclid(CANVAS[0] as f32)
     });
     let mut list = art_plan(&frame, art, slide, 1.0)?;
+    title_run(&mut list, title, fonts, 1.0)?;
+    Ok(list)
+}
+
+fn title_run(
+    list: &mut Overlay,
+    title: &[u16],
+    fonts: Option<&dyn scene_extract::ui::UiText>,
+    alpha: f32,
+) -> Result<(), OverlayError> {
     if !title.is_empty() {
         // Font 3 and centred justification are the progress callback's
         // selections at 0x22344e and 0x223430.
@@ -593,14 +603,14 @@ pub fn copy_plan(
         let glyphs = fonts.and_then(|f| f.shape(FONT, title, rect, scene_extract::ui::Justify::Centre));
         match glyphs {
             Some(glyphs) if !glyphs.is_empty() => {
-                list.push_text_run(OverlayMaterial::text(FONT), ClipRect::full(CANVAS), [1.0; 4], &glyphs)?;
+                list.push_text_run(OverlayMaterial::text(FONT), ClipRect::full(CANVAS), [1.0, 1.0, 1.0, alpha], &glyphs)?;
             }
             _ => {
                 crate::gap::once("loading: the menu font could not lay out the campaign level title");
             }
         }
     }
-    Ok(list)
+    Ok(())
 }
 
 /// The loading counters, process-wide and cumulative: `render.scene` reads
@@ -800,7 +810,16 @@ fn draw_art(mem: &mut dyn GuestMemory, screen: u32) -> Result<(), MemFault> {
     mem.set_f32(SWEEP_START, timers.sweep)?;
     mem.set_f32(LAST_FADE, frame.look.fade)?;
     let bitmaps = read_bitmaps(mem, screen)?;
-    match plan(&frame, &bitmaps) {
+    let plan = plan(&frame, &bitmaps).and_then(|mut list| {
+        if frame.look.keep > 0.0
+            && let Some(host) = super::host()
+            && let Some(title) = host.loading_title(mem)
+        {
+            title_run(&mut list, &title, host.ui_text(mem).as_deref(), frame.look.keep)?;
+        }
+        Ok(list)
+    });
+    match plan {
         Ok(list) if !list.is_empty() => {
             let items = list.items.len();
             if super::screen_draw::try_place_part(mem, list, "loading screen") {
