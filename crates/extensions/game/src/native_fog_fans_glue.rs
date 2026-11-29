@@ -26,12 +26,18 @@ static GPU: Mutex<Option<(wgpu::Device, FogFansGpu)>> = Mutex::new(None);
 #[derive(Clone)]
 enum Bound {
     Dest,
+    /// Another target of the frame graph, sampled in place: the index
+    /// into [`Stage::samples`]'s list, and its guest size (a fan's pixel
+    /// coordinates are in the guest's).
+    Target(usize, (u32, u32)),
     Texture(Arc<DecalBitmap>),
 }
 
 struct FanPass {
     fan: Arc<Fan>,
     stages: [Option<Bound>; 4],
+    /// The frame targets the [`Bound::Target`] stages sample, in order.
+    sampled: Vec<TargetRef>,
 }
 
 impl Stage for FanPass {
@@ -39,9 +45,16 @@ impl Stage for FanPass {
         "fog fan"
     }
 
+    fn samples(&self) -> Vec<TargetRef> {
+        self.sampled.clone()
+    }
+
     fn record(&mut self, t: &gfx::external::ExternalAttachments, view: &ViewInputs) -> StageWork {
         let textures: [Option<(wgpu::TextureView, (u32, u32))>; 4] = self.stages.each_ref().map(|b| match b {
             Some(Bound::Texture(b)) => Some((texture_view(&t.device, &t.queue, b), b.size())),
+            // A target the frame graph does not make samples nothing: the
+            // fan names `fan_stage` once and draws nothing.
+            Some(Bound::Target(n, size)) => t.sampled.get(*n).and_then(Option::as_ref).map(|l| (l.view.clone(), *size)),
             Some(Bound::Dest) | None => None,
         });
         let dest_read = self.stages.each_ref().map(|b| matches!(b, Some(Bound::Dest)));
@@ -87,11 +100,25 @@ struct Draw;
 impl Host for Draw {
     fn fan(&self, mem: &mut dyn GuestMemory, fan: &Fan) -> Result<(), &'static str> {
         let mut stages: [Option<Bound>; 4] = Default::default();
+        let mut sampled = Vec::new();
+        let dest = target_ref(&*mem, fan.dest, true);
         for (n, s) in fan.sources.iter().enumerate() {
             stages[n] = match *s {
                 None => None,
                 Some(Source::Surface(header)) if header == fan.dest => Some(Bound::Dest),
-                Some(Source::Surface(_)) => return Err("sampled_surface"),
+                Some(Source::Surface(header)) => {
+                    // A surface that is the fan's own target by role reads a
+                    // copy; another is the frame graph's target for it,
+                    // sampled in place.
+                    let r = target_ref(&*mem, header, true);
+                    if r == dest {
+                        Some(Bound::Dest)
+                    } else {
+                        let size = native_render::frame_graph::targets::guest_target(r).map_or((0, 0), |t| t.size);
+                        sampled.push(r);
+                        Some(Bound::Target(sampled.len() - 1, size))
+                    }
+                }
                 Some(Source::Bitmap { bitmap, image }) => Some(Bound::Texture(map_bitmap(&*mem, bitmap, image)?)),
             };
         }
@@ -99,7 +126,7 @@ impl Host for Draw {
         // binds its target, colour only. `0x00025dc0` runs after the sorted
         // transparents (`0x0002c19a`): the transparents slot.
         frame_builder().push(FrameOp::Bind { colour: target_ref(&*mem, fan.dest, true), depth: TargetRef::None });
-        push(&*mem, Slot::Transparents, FanPass { fan: Arc::new(fan.clone()), stages });
+        push(&*mem, Slot::Transparents, FanPass { fan: Arc::new(fan.clone()), stages, sampled });
         Ok(())
     }
 }

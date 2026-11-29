@@ -107,6 +107,12 @@ const SHADOW_ENTRY: u8 = 0x09;
 /// `D3DFMT_LIN_A8R8G8B8`.
 pub const STATIC_SLOT: u32 = 0x0050_9384;
 
+/// The select's target 3 (`[0x00509370]`, index 3): a colour surface over
+/// the depth buffer's memory (`0x00014600`), the view's size as
+/// `D3DFMT_LIN_A8R8G8B8`. The fog layers draw into it and the second
+/// fog's fans sample it (docs/graphics/retire-d3d-fog-fans.md).
+pub const TARGET3_SLOT: u32 = 0x0050_9370;
+
 /// One target's texture and the view of its level.
 #[derive(Clone, Debug)]
 pub struct Target {
@@ -198,6 +204,7 @@ pub fn guest_target(r: TargetRef) -> Option<GameTarget> {
             Some(t)
         }
         TargetRef::Slot(STATIC_SLOT) => made(9).map(|t| GameTarget { format: GameFormat::LinearArgb, ..t }),
+        TargetRef::Slot(TARGET3_SLOT) => Some(GameTarget { index: 3, size: GUEST, format: GameFormat::LinearArgb, levels: 1 }),
         TargetRef::Slot(g) => {
             logging::error_once!(target: "native_render", "targets: the slot target at {g:#x}, which has no home in the frame graph");
             None
@@ -427,7 +434,13 @@ mod tests {
 
     #[test]
     fn another_slot_is_none() {
-        assert_eq!(guest_target(TargetRef::Slot(0x0050_9370)), None);
+        assert_eq!(guest_target(TargetRef::Slot(0x0050_9378)), None);
+    }
+
+    #[test]
+    fn target_3_is_the_views_size() {
+        let t = guest_target(TargetRef::Slot(TARGET3_SLOT)).unwrap();
+        assert_eq!((t.size, t.format, t.levels), (GUEST, GameFormat::LinearArgb, 1));
     }
 
     #[test]

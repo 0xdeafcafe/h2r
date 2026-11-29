@@ -1,4 +1,5 @@
-//! A menu model widget's objects through layer 3's object programs
+//! A menu model widget's objects through layer 3's object programs, or the
+//! sorted layer's for a section of transparent parts
 //! (docs/graphics/native-menus-overlay.md, "Model views"): planned at the
 //! overlay's hook as the display path plans an object outside the gather
 //! ([`super::display`]: `native_scene_lists::display_model`, then
@@ -53,6 +54,12 @@ pub(crate) fn plan(mem: &dyn GuestMemory, handles: &[u32]) -> Planned {
             let cover = covers.get(&TagId(model)).ok_or_else(|| format!("render model {model:#x} has no native programs"))?;
             let mut draws = Vec::new();
             for section in &sections {
+                // A section of layer-15 parts (a menu's plasma and polygons
+                // have no layer 3) draws through the sorted layer's passes.
+                if let (None, Some(sorted)) = (cover.display_parts.get(&section.section), cover.layer15_parts.get(&section.section)) {
+                    sorted_draws(lit, model, handle, section, sorted, &entry, &fog, specular, &mut draws)?;
+                    continue;
+                }
                 let parts = cover
                     .display_parts
                     .get(&section.section)
@@ -88,6 +95,62 @@ pub(crate) fn plan(mem: &dyn GuestMemory, handles: &[u32]) -> Planned {
     }
     drop(covers);
     planned
+}
+
+/// The draws of a section whose parts draw in the sorted layer alone
+/// (layer 15): each part's passes through [`LitObjects::plan_layer_record`]
+/// as the sorted list's handler draws an object's part (the sky's items,
+/// `sky::draw`), with the overlay's device states and the fog the pass
+/// takes. A pass that does not plan is the object's gap.
+#[allow(clippy::too_many_arguments)]
+fn sorted_draws(
+    lit: &LitObjects,
+    model: u32,
+    handle: u32,
+    section: &render_bridge::native_scene_lists::DisplaySection,
+    parts: &[(u8, u32, u8)],
+    entry: &LayerEntry,
+    fog: &[Option<u32>; 7],
+    specular: Option<u32>,
+    draws: &mut Vec<(u32, PlannedDraw)>,
+) -> Result<(), String> {
+    use frame_scene::{ItemKey, LayerItem, LayerOwner, LayerPass};
+    use native_render::object_program_gpu::{LayerState, MaterialConstant18, ObjectLayerEntry};
+    const SORTED: u8 = 15;
+    // Layer fifteen never binds the layer-one material constant.
+    let layer_entry = ObjectLayerEntry { states: entry.states.clone(), c18: MaterialConstant18::new([0.; 4], None, None) };
+    let pass = LayerPass { layer: SORTED, stencil_off: false, texaccum: false, items: 0..0, remainder: 0, inputs: Default::default() };
+    for &(part, shader, passes) in parts {
+        for index in 0..passes {
+            let item = LayerItem {
+                slot: 0,
+                owner: LayerOwner::Object(InstanceKey(handle)),
+                key: ItemKey { record: 0, shader, section: section.section, part, implementation: 0 },
+                level: 0,
+                pass: index,
+                model,
+                rows: 0..0,
+                lighting: None,
+                flags: PartFlags::STRIP,
+                subparts: None,
+                refusal: None,
+                prt: None,
+            };
+            let planned = lit
+                .plan_layer_record(model, SORTED, &pass, &item, &section.rows, &layer_entry, None, None, LayerState::Native)
+                .map_err(|why| format!("part {part} pass {index} (layer {SORTED}): {why:?}"))?;
+            for mut draw in planned {
+                if layer_draw_fog(lit, model, &mut draw, fog, specular).is_none() {
+                    return Err(format!("part {part}: its fog does not resolve"));
+                }
+                if draw.texaccum {
+                    return Err(format!("part {part} samples the accumulation target"));
+                }
+                draws.push((model, draw));
+            }
+        }
+    }
+    Ok(())
 }
 
 /// A model view object the native programs cannot draw: logged once per
