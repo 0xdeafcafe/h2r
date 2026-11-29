@@ -18,6 +18,7 @@ use runtime::{CpuAbi, GuestFault, TransferAbi};
 use sim_core::det;
 use std::sync::Arc;
 
+pub mod bsp_switch;
 pub mod spatial;
 
 /// The x87 state the flood's sequences run under: every exception masked,

@@ -38,6 +38,8 @@ mod query;
 mod spatial;
 #[path = "sim_collision_differential/straight.rs"]
 mod straight;
+#[path = "sim_collision_differential/bsp_switch.rs"]
+mod bsp_switch;
 #[path = "sim_collision_differential/sphere.rs"]
 mod sphere;
 

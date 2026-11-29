@@ -539,6 +539,17 @@ fn collision_unhandled(entry: Entry, why: Bail, cpu: &CpuAbi) -> ! {
 fn install_collision(b: &mut Builder) {
     // The MOPP ray's body runs its callbacks in Rust; no arm runs the guest.
     b.raw().implement(&points::COLLISION_MOPP_RAY, COLLISION, mopp_ray).optional().replaces_guest();
+    // BSP_SWITCH's listener callbacks and direct callouts run through
+    // runner continuations (docs/engine/collision-queries.md).
+    b.calls_guest(&points::STRUCTURE_BSP_DEACTIVATE);
+    b.calls_guest(&points::STRUCTURE_BSP_ACTIVATE);
+    b.calls_guest_at(0x0012_2bc0, "structure-bsp-unload");
+    b.calls_guest_at(0x0012_2b40, "structure-bsp-load");
+    b.calls_guest_at(0x0016_e2c0, "structure-bsp-tag-reference");
+    b.raw()
+        .implement(&points::BSP_SWITCH, COLLISION, bsp_switch)
+        .optional()
+        .replaces_guest();
     for (point, entry, body) in COLLISION_ENTRIES {
         let hook = b.raw()
             .implement(point, COLLISION, move |cpu, ctx, addr| {
@@ -573,6 +584,24 @@ fn install_collision(b: &mut Builder) {
         b.raw()
             .observe_before(point, label, |_| sim_collision::invalidate());
     }
+}
+
+/// `BSP_SWITCH` `0x11c1b0`: the structure switch and its listener loop,
+/// with each callout finished through a runner continuation
+/// ([`sim_collision::clusters::abi::bsp_switch::run`]).
+fn bsp_switch(cpu: &mut CpuAbi, ctx: &mut ExecCtx, pc: u32) -> Result<TransferAbi, GuestFault> {
+    let transfer = {
+        let mut mem = ctx.memory();
+        sim_collision::clusters::abi::bsp_switch::run(cpu, &mut mem, pc)?
+    };
+    crate::port_callout::finish(
+        cpu,
+        ctx,
+        transfer,
+        sim_collision::clusters::abi::bsp_switch::SITES,
+        "BSP_SWITCH",
+        move |cpu, ctx, site| bsp_switch(cpu, ctx, site),
+    )
 }
 
 /// Entry I, `0x301800`: the walk and every terminal's callbacks in Rust
