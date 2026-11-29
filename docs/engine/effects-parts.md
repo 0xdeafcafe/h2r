@@ -118,7 +118,7 @@ The delete's salt check `0x177590` is Rust (`sim_effects::attachment::forget_eff
 | `EFFECT_PART_CREATE` | `0x17a8a0` | `implement` "effect part arm" | the only implementation; `host_audit`'s observers run outside it |
 | `CACHE_TAGS_LOAD` | | `observe_before` "effect part arm: reset" | beside the other arms' resets; observers need no order |
 | `EFFECT_ALIVE` | `0x1794e0` | none: the alive test is row 15's | |
-| `EFFECT_CULLED`, `EFFECT_RETIRE`, `EFFECT_DELETE` | `0x179730`, `0x177610`, `0x1774f0` | `implement_async` "effect bodies: typed" | the only implementation |
+| `EFFECT_CULLED`, `EFFECT_RETIRE`, `EFFECT_RESTART`, `EFFECT_DELETE` | `0x179730`, `0x177610`, `0x177260`, `0x1774f0` | `implement_async` "effect bodies: typed" | the only implementation |
 | `EFFECT_UPDATE` | `0x1792b0` | the effect port (`engine::sim_effects::events`) | the only implementation |
 
 `sim.arms` reports the subsystem `effects-parts`: `effects.damage`, `effects.object`, `effects.sound`, `effects.character`, `effects.coln`, `effects.decal` and `effects.light` (`answered`: the parts each arm answered), `effects.parts` (`answered`: the parts returned with no leaf, unknown groups among them).

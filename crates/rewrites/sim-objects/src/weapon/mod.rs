@@ -287,8 +287,8 @@ pub trait WeaponHost {
     ) -> impl Future<Output = bool> + Send;
     /// `1061c0(eax: handle, &frame[40], &frame[1b])`: its `al`.
     fn owner_link(&mut self, body: &mut ObjectRecord, frame: &mut Frame, handle: u32) -> impl Future<Output = bool> + Send;
-    /// `1027b0(ecx: object, &frame[18], &frame[19], &frame[1a])`.
-    fn inputs(&mut self, body: &mut ObjectRecord, frame: &mut Frame, object: u32) -> impl Future<Output = ()> + Send;
+    /// `1027b0(eax: trigger, ecx: object, &frame[18], &frame[19], &frame[1a])`.
+    fn inputs(&mut self, body: &mut ObjectRecord, frame: &mut Frame, object: u32, trigger: u32) -> impl Future<Output = ()> + Send;
     /// `102d60(eax: object, ecx: trigger)`.
     fn c102d60(&mut self, body: &mut ObjectRecord, object: u32, trigger: u32) -> impl Future<Output = ()> + Send;
     /// `102e10(eax: object, edx: trigger)`.

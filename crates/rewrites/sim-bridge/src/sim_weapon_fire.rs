@@ -28,6 +28,9 @@
 //! | `100b80` | `eax` index; stack: object, amount | `al` taken |
 //! | `103a90`, `103b10`, `103b70`, `103bd0`, `105740`, `105800`, `105840` | the state callees (`states_entries`) | |
 //! | `102d60`, `102e10`, `102f10`, `103dd0`, `104030`, `103c40`, `1023d0` | the trigger and barrel callees (`trigger_entries`) | |
+//! | `1027b0`, `102100`, `fdd50` | the input, gate and magazine tick callees (`callee_entries`) | |
+//! | `102f70`, `106280`, `1061c0`, `105fa0`, `103ce0`, `103e60`, `103f60` | the holder, fire and counter callees (`callee_entries`) | |
+//! | `102fb0`, `ba7f0` | the trigger step and the overheat effect (`callee_entries`) | |
 //!
 //! The guest callees they run are the typed lookup `badc0` and the unit's
 //! `cd660` and `cbd50`.
@@ -38,7 +41,7 @@ use guest_layout::entry::{Cx, EntryFuture, EntryResult, Ret};
 use guest_layout::points;
 use hooks::Builder;
 use sim_objects::weapon_fire::effects::{self, StartArgs};
-use sim_objects::weapon_fire::{addr, aim_source, ammo, barrel as barrel_kernel, slot as slot_kernel, eye as eye_kernel, leaves, origin, shots, spread, state, states, support, triggers};
+use sim_objects::weapon_fire::{addr, aim_source, ammo, barrel as barrel_kernel, slot as slot_kernel, eye as eye_kernel, leaves, magazine, origin, overheat, owner as owner_kernel, ready, shots, spread, start, state, states, step, support, triggers};
 
 use crate::sim_damage_appliers::callees::Rt;
 
@@ -46,7 +49,7 @@ use crate::sim_damage_appliers::callees::Rt;
 pub const LABEL: &str = "weapon fire: typed";
 
 /// The points whose lifted bodies these replace.
-pub const REPLACED: [&points::Point; 34] = [
+pub const REPLACED: [&points::Point; 49] = [
     &points::WEAPON_HELD_BY,
     &points::WEAPON_OWNER,
     &points::WEAPON_IN_HANDS,
@@ -81,6 +84,21 @@ pub const REPLACED: [&points::Point; 34] = [
     &points::WEAPON_DESTROY,
     &points::WEAPON_TRIGGER_CHARGE,
     &points::WEAPON_BARREL_MAGAZINE,
+    &points::WEAPON_STOP,
+    &points::WEAPON_OWNER_TEST,
+    &points::WEAPON_OWNER_LINK,
+    &points::WEAPON_FEEDBACK,
+    &points::WEAPON_TRIGGER_FIRE,
+    &points::WEAPON_BARREL_RECOVER,
+    &points::WEAPON_BARREL_DRAIN,
+    &points::WEAPON_READY,
+    &points::WEAPON_DETACHED,
+    &points::WEAPON_START,
+    &points::WEAPON_INPUTS,
+    &points::WEAPON_BARREL_GATE,
+    &points::WEAPON_MAGAZINE_TICK,
+    &points::WEAPON_TRIGGER_STEP,
+    &points::WEAPON_OVERHEAT_EFFECT,
 ];
 
 /// The guest callees the entries run, declared so the lift keeps them. The
@@ -102,7 +120,6 @@ pub const GUEST_CALLS: &[u32] = &[
     states::TRIGGER_NOTICE,
     triggers::DELETE,
     triggers::MAGAZINE_NOTICE,
-    triggers::BARREL_RECOVER,
     eye_kernel::CROSS,
     eye_kernel::EYE_SHIFT,
     eye_kernel::NORMALIZE,
@@ -112,7 +129,6 @@ pub const GUEST_CALLS: &[u32] = &[
     aim_source::PLAYER_AIM,
     slot_kernel::CODE_SELECTOR,
     slot_kernel::SELECTOR_TIME,
-    slot_kernel::NOTIFY,
     anim::SELECT_ACTION,
     anim::FIND_TRANSITION,
     anim::FIND_OVERLAY,
@@ -134,6 +150,37 @@ pub const GUEST_CALLS: &[u32] = &[
     barrel_kernel::call::DAMAGE_PREPARE,
     barrel_kernel::call::SHOT_NOTICE,
     barrel_kernel::call::SEAT_SHOT_AIM,
+    owner_kernel::OWNER_LOOKUP,
+    owner_kernel::NOTIFY_SEAT_OF,
+    owner_kernel::NOTIFY_FEEDBACK,
+    ready::READY_INIT_A,
+    ready::READY_FIND_GRAPH,
+    ready::READY_INIT_B,
+    ready::READY_FIND_ACTION,
+    ready::READY_SET_RATE,
+    ready::READY_RUN,
+    ready::READY_CALLBACK,
+    ready::READY_RESET,
+    ready::READY_RELEASE_A,
+    start::START_MODE_GATE,
+    start::START_IMPORT_FRACTION,
+    start::START_LOCATION_TEST,
+    start::START_FEEDBACK,
+    start::START_SLOT,
+    magazine::MARK,
+    magazine::FINISH,
+    step::OWNER_NOTICE,
+    step::HOLDER_NOTICE,
+    step::HEAT_CUE,
+    step::HOLDER_CUE,
+    step::HOLDER_UNIT,
+    step::UNIT_EFFECT,
+    step::FADE_CURVE,
+    step::PLAYER_LOOK,
+    step::MARKER_EFFECT,
+    overheat::EFFECT_START,
+    overheat::EFFECT_FLAG,
+    overheat::EFFECT_SEND,
 ];
 
 /// How far below the entry's `ESP` the small kernels keep their frame.
@@ -331,6 +378,8 @@ mod states_entries;
 pub use states_entries::*;
 mod trigger_entries;
 pub use trigger_entries::*;
+mod callee_entries;
+pub use callee_entries::*;
 
 macro_rules! boxed {
     ($f:path) => {
@@ -374,6 +423,21 @@ pub(crate) fn install(b: &mut Builder) {
     b.raw().implement_async(&points::WEAPON_DESTROY, LABEL, boxed!(destroy)).replaces_guest();
     b.raw().implement_async(&points::WEAPON_TRIGGER_CHARGE, LABEL, boxed!(trigger_charge)).replaces_guest();
     b.raw().implement_async(&points::WEAPON_BARREL_MAGAZINE, LABEL, boxed!(barrel_magazine)).replaces_guest();
+    b.raw().implement_async(&points::WEAPON_STOP, LABEL, boxed!(weapon_stop)).replaces_guest();
+    b.raw().implement_async(&points::WEAPON_OWNER_TEST, LABEL, boxed!(owner_test)).replaces_guest();
+    b.raw().implement_async(&points::WEAPON_OWNER_LINK, LABEL, boxed!(owner_link)).replaces_guest();
+    b.raw().implement_async(&points::WEAPON_FEEDBACK, LABEL, boxed!(feedback)).replaces_guest();
+    b.raw().implement_async(&points::WEAPON_TRIGGER_FIRE, LABEL, boxed!(trigger_fire)).replaces_guest();
+    b.raw().implement_async(&points::WEAPON_BARREL_RECOVER, LABEL, boxed!(barrel_recover)).replaces_guest();
+    b.raw().implement_async(&points::WEAPON_BARREL_DRAIN, LABEL, boxed!(barrel_drain)).replaces_guest();
+    b.raw().implement_async(&points::WEAPON_READY, LABEL, boxed!(weapon_ready)).replaces_guest();
+    b.raw().implement_async(&points::WEAPON_DETACHED, LABEL, boxed!(weapon_detached)).replaces_guest();
+    b.raw().implement_async(&points::WEAPON_START, LABEL, boxed!(weapon_start)).replaces_guest();
+    b.raw().implement_async(&points::WEAPON_INPUTS, LABEL, boxed!(weapon_inputs)).replaces_guest();
+    b.raw().implement_async(&points::WEAPON_BARREL_GATE, LABEL, boxed!(barrel_gate)).replaces_guest();
+    b.raw().implement_async(&points::WEAPON_MAGAZINE_TICK, LABEL, boxed!(magazine_tick)).replaces_guest();
+    b.raw().implement_async(&points::WEAPON_TRIGGER_STEP, LABEL, boxed!(trigger_step)).replaces_guest();
+    b.raw().implement_async(&points::WEAPON_OVERHEAT_EFFECT, LABEL, boxed!(overheat_effect)).replaces_guest();
 }
 
 #[cfg(test)]
