@@ -1599,13 +1599,15 @@ const HALO_TAGS: u32 = 0x0069_2000;
 const HALO_NODES: u32 = 0x0069_3000;
 const HALO_TAG_DATA: u32 = 0x0069_8000;
 const HALO_OBJECTS: u32 = 0x006a_0000;
+/// The game-time record `0x000e4050` scales: its half-word `+2`.
+const HALO_TIME: u32 = 0x0069_6000;
 /// Islands past the first, 0x100 apart, with their own arrays.
 const MORE_ISLANDS: u32 = 0x0063_0000;
 
 fn phase_code(image: &Image) -> lifted::Original {
     let mut code = integrate_code(image);
     let deactivators = [Deactivator::NEVER, Deactivator::HAVOK_A, Deactivator::HAVOK_B, Deactivator::HALO_A, Deactivator::HALO_B];
-    for f in [DEACTIVATION, PHASE, 0x1d1910, 0xe5240, 0xefb60, 0x175f40, 0x318700, 0x30c180, 0x30e720].into_iter().chain(deactivators) {
+    for f in [DEACTIVATION, PHASE, 0x1d1910, 0xe5240, deact::OBJECT_CHECK, 0xefb60, 0x175f40, 0x318700, 0x30c180, 0x30e720].into_iter().chain(deactivators) {
         code.prime(f);
     }
     code
@@ -1676,7 +1678,15 @@ fn seed_deactivator(r: &mut Rng, m: &mut FlatMemory, entity: u32, motion: u32, n
     word(m, object, (r.u32() & 0xffff_0000) | n);
     word(m, object + 0xb4, (r.u32() & 0xffff_0000) | n);
     put_byte(m, object + 0x34b, u8::from(r.below(4) == 0));
-    put_byte(m, object + 0x3dc, 0);
+    // The kinds 1 and 3 reach `0x000e4050`; its bytes, age and word are
+    // seeded either side of each test.
+    put_byte(m, object + 0x3dc, [0, 1, 1, 3][r.below(4) as usize]);
+    put_byte(m, object + 0xc1, u8::from(r.below(4) == 0));
+    put_byte(m, object + 0x348, u8::from(r.below(4) != 0));
+    put_byte(m, object + 0x399, r.below(8) as u8);
+    word(m, object + 0x14, if r.below(4) == 0 { r.u32() } else { 0xffff_ffff });
+    word(m, deact::GAME_TIME, HALO_TIME);
+    word(m, HALO_TIME, r.below(6) << 16);
     put_byte(m, object + 0x38b, if r.below(2) == 0 { 0xff } else { r.below(8) as u8 });
     for off in [0x354, 0x35c, 0x25c, 0x260, 0x358] {
         let v = match r.below(4) {
@@ -1817,23 +1827,13 @@ fn the_deactivation_arm_answers_as_the_lifted_test() {
     }
 }
 
-/// A deactivator slot the model does not know, Halo's object check
-/// reaching `0x000e4050`, and the monitor stream: declined with nothing
+/// A deactivator slot the model does not know and the monitor stream: declined with nothing
 /// written, each reason counted.
 #[test]
 fn deactivation_tests_the_model_does_not_cover_are_declined_and_counted() {
     let Some((_, base)) = ram() else { return };
-    let cases: [(TestDecline, fn(&mut FlatMemory)); 3] = [
+    let cases: [(TestDecline, fn(&mut FlatMemory)); 2] = [
         (TestDecline::Deactivator, |m| word(m, DEACTIVATOR_VTABLES + 0x20 + deact::SLOT_A, 0x0012_3456)),
-        (TestDecline::Object, |m| {
-            let (header, object) = (HALO_HEADERS + 0x100, HALO_OBJECTS);
-            put_byte(m, header + 3, 0);
-            put_byte(m, object + 0x34b, 0);
-            put_byte(m, object + 0x3dc, 1);
-            let nodes = m.read_u32(HALO_DEFINITIONS + 0x100 + 0x70).unwrap();
-            let node = m.read_u32(DEACTIVATORS + 0x64).unwrap();
-            put_byte(m, nodes + 0x60 * node + 0x44, 0);
-        }),
         (TestDecline::Monitor, |m| word(m, MONITOR_END, 0x0060_0900)),
     ];
     for (reason, spoil) in cases {
@@ -1846,7 +1846,7 @@ fn deactivation_tests_the_model_does_not_cover_are_declined_and_counted() {
         // the object case and a Havok one otherwise.
         let period = mem.read_u32(WORLD + deact::WORLD_PERIOD_A).unwrap();
         word(&mut mem, ISLAND + deact::ISLAND_TIMER_A, period);
-        let kind = if reason == TestDecline::Object { 3 } else { 2 };
+        let kind = 2;
         seed_deactivator(&mut r, &mut mem, ENTITY, MOTION, 0, kind);
         for (i, v) in [EXIT, OUT, STEP_IN].into_iter().enumerate() {
             word(&mut mem, STACK + 4 * i as u32, v);
