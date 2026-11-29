@@ -287,9 +287,11 @@ pub const MENU_CORNER: PictureSpec = PictureSpec {
 };
 /// The skin of a page's list: the Controls list's own (`setting_lists`,
 /// skin 2) with the scroll arrows at the right of the first and last of
-/// [`PAGE_ROWS`] rows, so they sit on the list (`content/ui/skins/page-list.yaml`;
-/// its index is the main menu map's skin count, which the build checks).
-pub const PAGE_SKIN: i16 = 23;
+/// [`PAGE_ROWS`] rows, so they sit on the list (`content/ui/skins/page-list.yaml`).
+/// Its index is the main menu map's skin count when the package is built, so
+/// the list build finds it by its tag name (`list_class::NAMED_SKINS`) and
+/// falls back to the skin it copies when the map lacks it.
+pub const PAGE_SKIN: i16 = crate::list_class::named_skin(0);
 /// Rows a page lays out before it scrolls: from the Controls list's anchor
 /// down, one 26-unit item each, with the description under the last
 /// (the Controls tag's six left the page's lower half empty). Voice's nine

@@ -218,10 +218,12 @@ item widgets past the six the Controls handler embeds are the ones every class
 of ours gets (`list_class::ListLayout::extra_items`). The list draws its scroll
 arrows only while a row lies past the first or last visible one; they sit at
 the right end of the first and ninth rows, on a copy of the Controls list's
-skin (`content/ui/skins/page-list.yaml`, `video_screen::PAGE_SKIN`, the main
-menu map's skin count). A map that does not carry the skin (the list build
-resolves it to null and `0x2bacbc` reads `[0 + 0x24]`) leaves the list on skin 2
-and six rows, logged once (`list_class::skin_in_map`).
+skin (`content/ui/skins/page-list.yaml`, `video_screen::PAGE_SKIN`, found by its
+tag name in the main menu map's skins, `list_class::resolve_skin`). A map that
+does not carry the skin gets the Controls skin it copies, logged once; a map
+with neither (the list build resolves a missing skin to null and `0x2bacbc`
+reads `[0 + 0x24]`) leaves the list on skin 2 and six rows, logged once
+(`list_class::skin_in_map`).
 
 **Resolution value.** The value's string is a 32-space placeholder in our
 table; its current label (`Native (WxH)` or the fixed size) is answered by the

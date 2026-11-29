@@ -78,15 +78,18 @@ skin, or a skin of ours.
 
 1. Write `content/ui/skins/<name>.yaml`: `name` (the new tag's path),
    `from` (the skin it copies), `arrows` (`up` and `down`, top-left
-   offsets from the list's left and top) and, when it must be a given
-   number, `index` (`ui_kit::skin`).
+   offsets from the list's left and top) (`ui_kit::skin`).
 2. List it: `package.item.add {id: "ui", item: {kind: "skin", source:
    "skins/<name>.yaml", maps: ["mainmenu"]}}`. The build adds the skin
    after the map's own, so its index is the map's skin count at that
-   point (the build stops, naming the count, when `index` differs).
-3. Point the list at it: `ui.set_skin {skin: <index>}` on the screen
-   shown, then `ui.export_edits` (a `set_list_skin` edit), or write
-   `set_list_skin` in the screen's retail edit file by hand.
+   point and moves when other items add skins.
+3. Point the list at it. A list of ours names the skin by its tag path
+   (`list_class::NAMED_SKINS`, `named_skin`; the game looks the tag up
+   in the main menu map's skins, and uses the skin it copies, logged
+   once, when the map lacks it). A retail edit names it by number:
+   `ui.set_skin {skin: <index>}` on the screen shown, then
+   `ui.export_edits` (a `set_list_skin` edit), or write `set_list_skin`
+   in the screen's retail edit file by hand.
 
 ### 3. Add a screen
 

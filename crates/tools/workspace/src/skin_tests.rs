@@ -12,9 +12,8 @@ use crate::tests::pkg;
 
 const NAME: &str = "ui\\list_skins\\ours\\wide";
 
-fn skin_text(index: Option<i16>, from: &str, name: &str) -> String {
-    let index = index.map_or(String::new(), |i| format!("index: {i}\n"));
-    format!("name: '{name}'\nfrom: '{from}'\n{index}arrows:\n  up: [224, 46]\n  down: [224, -272]\n")
+fn skin_text(from: &str, name: &str) -> String {
+    format!("name: '{name}'\nfrom: '{from}'\narrows:\n  up: [224, 46]\n  down: [224, -272]\n")
 }
 
 fn package(files: &[(&str, String)]) -> Loaded {
@@ -75,7 +74,7 @@ fn skins_of(map: &[u8]) -> (usize, Vec<(String, [i16; 4])>) {
 fn a_skin_item_adds_a_skin_after_the_maps_own() {
     let base = inject::fixture::menu();
     let (before, _) = skins_of(&base);
-    let p = package(&[("skins/wide.yaml", skin_text(None, "ui\\skin", NAME))]);
+    let p = package(&[("skins/wide.yaml", skin_text("ui\\skin", NAME))]);
     let (built, report) = build_map(&base, std::slice::from_ref(&p), &target()).unwrap();
     assert_eq!(report.added.len(), 1);
     let (after, last) = skins_of(&built);
@@ -91,8 +90,8 @@ fn a_skin_item_adds_a_skin_after_the_maps_own() {
 
     // A second skin takes the next index.
     let two = package(&[
-        ("skins/a.yaml", skin_text(None, "ui\\skin", "ui\\list_skins\\ours\\a")),
-        ("skins/b.yaml", skin_text(None, "ui\\skin", "ui\\list_skins\\ours\\b")),
+        ("skins/a.yaml", skin_text("ui\\skin", "ui\\list_skins\\ours\\a")),
+        ("skins/b.yaml", skin_text("ui\\skin", "ui\\list_skins\\ours\\b")),
     ]);
     let (built, _) = build_map(&base, &[two], &target()).unwrap();
     let (after, last) = skins_of(&built);
@@ -105,23 +104,17 @@ fn a_skin_item_adds_a_skin_after_the_maps_own() {
 fn a_skin_that_cannot_be_built_stops_by_name() {
     let base = inject::fixture::menu();
     let (before, _) = skins_of(&base);
-    // The index the file wants is the map's count: right, then wrong.
-    let right = package(&[(
+    // A file that names an index is refused: the game finds the skin by name.
+    let indexed = package(&[(
         "skins/wide.yaml",
-        skin_text(Some(before as i16), "ui\\skin", NAME),
+        format!("{}index: {before}\n", skin_text("ui\\skin", NAME)),
     )]);
-    build_map(&base, &[right], &target()).unwrap();
-    let wrong = package(&[(
-        "skins/wide.yaml",
-        skin_text(Some(before as i16 + 1), "ui\\skin", NAME),
-    )]);
-    let e = build_map(&base, &[wrong], &target()).unwrap_err();
-    assert!(e.contains("it would be skin") && e.contains(&before.to_string()), "{e}");
+    assert!(build_map(&base, &[indexed], &target()).is_err());
     // A skin the map lacks, and a name it already has.
-    let lacking = package(&[("skins/wide.yaml", skin_text(None, "ui\\nowhere", NAME))]);
+    let lacking = package(&[("skins/wide.yaml", skin_text("ui\\nowhere", NAME))]);
     let e = build_map(&base, &[lacking], &target()).unwrap_err();
     assert!(e.contains("no skin tag ui\\nowhere"), "{e}");
     // (`ui\\frame` is a bitmap: a name is taken per group.)
-    let taken = package(&[("skins/wide.yaml", skin_text(None, "ui\\skin", "ui\\skin"))]);
+    let taken = package(&[("skins/wide.yaml", skin_text("ui\\skin", "ui\\skin"))]);
     assert!(build_map(&base, &[taken], &target()).is_err());
 }

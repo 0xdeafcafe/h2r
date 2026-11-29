@@ -572,7 +572,8 @@ pub fn picture_block(
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ListLayout {
     /// The list skin, an index into the shared UI globals' skins
-    /// (`wigl +0x138`; 0 is `ui\list_skins\default\default`).
+    /// (`wigl +0x138`; 0 is `ui\list_skins\default\default`), or a negative
+    /// [`named_skin`], which is looked up by tag name ([`NAMED_SKINS`]).
     pub skin: i16,
     /// The first item's top-left, `x, y` (Y up, screen centre origin).
     pub anchor: [i16; 2],
@@ -587,6 +588,110 @@ pub struct ListLayout {
     /// `layout_glue`). With six the skulls page's list stopped a third of
     /// the way down the page.
     pub visible: i16,
+}
+
+/// A skin of ours found by its tag name: a skin item's index is the map's
+/// skin count when the package is built (`content/ui/skins/*.yaml`), so the
+/// game looks the skin up in the globals' skins rather than naming a number.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NamedSkin {
+    /// The skin's tag path (`ui\list_skins\ours\...`).
+    pub name: &'static str,
+    /// The skin it is a copy of, used when the map has no `name`
+    /// (a map built without the package).
+    pub source: &'static str,
+}
+
+/// The skins [`named_skin`] names, by slot.
+pub const NAMED_SKINS: [NamedSkin; 1] = [NamedSkin {
+    name: "ui\\list_skins\\ours\\page_list",
+    source: "ui\\list_skins\\setting_lists\\setting_lists",
+}];
+
+/// The [`ListLayout::skin`] value for slot `slot` of [`NAMED_SKINS`]
+/// (negative, so no index is mistaken for it).
+pub const fn named_skin(slot: usize) -> i16 {
+    -1 - slot as i16
+}
+
+/// The named skin a [`ListLayout::skin`] value stands for, if it is one.
+fn named_slot(skin: i16) -> Option<&'static NamedSkin> {
+    let slot = usize::try_from(-1 - i32::from(skin)).ok()?;
+    NAMED_SKINS.get(slot)
+}
+
+/// Host-side lookup of a tag's datum by its path in the main menu map.
+pub type TagByName = Arc<dyn Fn(&str) -> Option<u32> + Send + Sync>;
+
+static TAG_BY_NAME: Mutex<Option<TagByName>> = Mutex::new(None);
+static WARNED_SKINS: Mutex<Vec<&'static str>> = Mutex::new(Vec::new());
+
+/// Install how the host finds a tag's datum by its path in `mainmenu.map`
+/// (`map_override::tag_datum_named`): the engine keeps no tag names.
+pub fn set_tag_by_name(find: TagByName) {
+    *TAG_BY_NAME.lock().unwrap_or_else(|e| e.into_inner()) = Some(find);
+}
+
+/// The element of the globals' skins block (`wigl +0x138`, `+0x13c`; a tag
+/// reference of 8 bytes each) that references the tag with datum `raw`.
+fn skin_of_tag(m: &dyn GuestMemory, raw: u32) -> Result<Option<i16>, MemFault> {
+    let Some(wigl) = crate::menu_music::wigl(m)? else {
+        return Ok(None);
+    };
+    let (count, elements) = (m.u32(wigl + 0x138)?, m.u32(wigl + 0x13c)?);
+    if elements == 0 {
+        return Ok(None);
+    }
+    for i in 0..count.min(i16::MAX as u32) {
+        if m.u32(elements + i * 8 + 4)? == raw {
+            return Ok(Some(i as i16));
+        }
+    }
+    Ok(None)
+}
+
+/// Skin `skin`'s index, by tag name: the skin of that name in the globals'
+/// skins (`find` says a tag's datum), else the skin it copies, logging once.
+/// `None` when neither is in the map.
+fn named_skin_index(
+    m: &dyn GuestMemory,
+    skin: &'static NamedSkin,
+    find: &dyn Fn(&str) -> Option<u32>,
+) -> Result<Option<i16>, MemFault> {
+    let by_name = |name: &str| -> Result<Option<i16>, MemFault> {
+        match find(name) {
+            Some(raw) => skin_of_tag(m, raw),
+            None => Ok(None),
+        }
+    };
+    if let Some(index) = by_name(skin.name)? {
+        return Ok(Some(index));
+    }
+    let mut warned = WARNED_SKINS.lock().unwrap_or_else(|e| e.into_inner());
+    if !warned.contains(&skin.name) {
+        warned.push(skin.name);
+        eprintln!(
+            "list_class: the main menu map has no skin {}; its lists use {}",
+            skin.name, skin.source
+        );
+    }
+    drop(warned);
+    by_name(skin.source)
+}
+
+/// The skin index a layout's `skin` stands for in the running map: itself,
+/// or for a [`named_skin`] the index of that tag in the globals' skins
+/// (-1, which no map has, when it and its source are both missing).
+fn resolve_skin(m: &dyn GuestMemory, skin: i16) -> Result<i16, MemFault> {
+    let Some(named) = named_slot(skin) else {
+        return Ok(skin);
+    };
+    let find = TAG_BY_NAME.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let index = match find {
+        Some(find) => named_skin_index(m, named, &*find)?,
+        None => named_skin_index(m, named, &|_| None)?,
+    };
+    Ok(index.unwrap_or(-1))
 }
 
 /// Item widgets the Controls list handler embeds (`+0x88`, 0x80 bytes
@@ -976,15 +1081,15 @@ pub fn copy_tag(
             // skin (`0x14837a` answers 0, `0x2bacbc` reads [0 + 0x24]), so a
             // list asking for one the map does not carry keeps the Controls
             // list's own skin and its rows.
-            if skin_in_map(m, layout.skin)? {
-                m.set_u16(list + LIST_SKIN, layout.skin as u16)?;
+            let skin = resolve_skin(m, layout.skin)?;
+            if skin_in_map(m, skin)? {
+                m.set_u16(list + LIST_SKIN, skin as u16)?;
                 if layout.visible > 0 {
                     m.set_u16(list + LIST_VISIBLE, layout.visible as u16)?;
                 }
             } else {
                 eprintln!(
-                    "list_class: skin {} is not in this map's UI globals; the list keeps its own",
-                    layout.skin
+                    "list_class: skin {skin} is not in this map's UI globals; the list keeps its own"
                 );
             }
             m.set_u16(list + LIST_ANCHOR, layout.anchor[0] as u16)?;
@@ -5760,26 +5865,13 @@ mod tests {
         let page = video_screen::PAGE_LAYOUT;
         assert_eq!((page.visible, page.skin), (9, video_screen::PAGE_SKIN));
         assert_eq!(page.extra_items(), 3, "the Controls list embeds six");
-        let skin = page.skin as u32;
-
-        // The map carries the skin: nine rows, on it.
-        let mut g = guest();
-        let retail = controls_tag(&mut g);
-        ui_globals(&mut g, skin + 1, true);
+        let (ours, source) = (NAMED_SKINS[0].name, NAMED_SKINS[0].source);
+        let skin_raw = DatumHandle::new(0x82, 2).raw();
         let at = TABLES + TAG_COPY;
-        assert_eq!(
-            copy_tag(&mut g, retail, at, Some(&page), TransitionStyle::Default),
-            Ok(Some(at))
-        );
-        let pane = g.u32(at + 0x24).unwrap();
-        let list = g.u32(pane + 0x10).unwrap();
-        assert_eq!(g.u16(list + 4), Ok(page.skin as u16));
-        assert_eq!(g.u16(list + 6), Ok(9));
-
-        // The map is older than the skin (it has `skin` of them), or its
-        // tag is not loaded: the list keeps skin 2 and six rows, so
-        // nothing reads a null skin.
-        for (count, loaded) in [(skin, true), (skin + 1, false)] {
+        let copied = |count: u32, loaded: bool, tags: &'static [(&'static str, u32)]| {
+            set_tag_by_name(Arc::new(move |name: &str| {
+                tags.iter().find(|(n, _)| *n == name).map(|(_, raw)| *raw)
+            }));
             let mut g = guest();
             let retail = controls_tag(&mut g);
             ui_globals(&mut g, count, loaded);
@@ -5789,9 +5881,58 @@ mod tests {
             );
             let pane = g.u32(at + 0x24).unwrap();
             let list = g.u32(pane + 0x10).unwrap();
-            assert_eq!(g.u16(list + 4), Ok(2), "{count} skins, loaded {loaded}");
-            assert_eq!(g.u16(list + 6), Ok(6));
+            (g.u16(list + 4).unwrap(), g.u16(list + 6).unwrap())
+        };
+
+        // The map carries the skin, wherever the build put it: nine rows,
+        // on the skin of that name, not on a number of ours.
+        let tags: &'static [(&str, u32)] = Box::leak(Box::new([(ours, skin_raw)]));
+        for count in [24, 31] {
+            assert_eq!(copied(count, true, tags), (count as u16 - 1, 9), "{count} skins");
         }
+
+        // The map lacks it but has the skin it copies: that one, nine rows.
+        let tags: &'static [(&str, u32)] = Box::leak(Box::new([(source, skin_raw)]));
+        assert_eq!(copied(4, true, tags), (3, 9));
+
+        // The map has neither, or the tag is not loaded: the list keeps
+        // skin 2 and six rows, so nothing reads a null skin.
+        let none: &'static [(&str, u32)] = &[];
+        let tags: &'static [(&str, u32)] = Box::leak(Box::new([(ours, skin_raw)]));
+        assert_eq!(copied(24, true, none), (2, 6));
+        assert_eq!(copied(24, false, tags), (2, 6));
+        set_tag_by_name(Arc::new(|_| None));
+    }
+
+    /// A skin of ours is found by its tag's datum among the globals' skins,
+    /// whatever its index, and a name the map lacks gives the source skin.
+    #[test]
+    fn a_named_skin_is_found_by_its_tag_in_the_skins_block() {
+        let skin_raw = DatumHandle::new(0x82, 2).raw();
+        let skin = &NAMED_SKINS[0];
+        for count in [3, 24, 40] {
+            let mut g = guest();
+            ui_globals(&mut g, count, true);
+            let by_name = |name: &str| (name == skin.name).then_some(skin_raw);
+            assert_eq!(
+                named_skin_index(&g, skin, &by_name),
+                Ok(Some(count as i16 - 1)),
+                "{count} skins"
+            );
+            // Not named in the map: the skin it copies.
+            let source = |name: &str| (name == skin.source).then_some(skin_raw);
+            assert_eq!(named_skin_index(&g, skin, &source), Ok(Some(count as i16 - 1)));
+            // A tag that is not one of the skins, and no tag at all.
+            let other = |_: &str| Some(DatumHandle::new(0x99, 9).raw());
+            assert_eq!(named_skin_index(&g, skin, &other), Ok(None));
+            assert_eq!(named_skin_index(&g, skin, &|_| None), Ok(None));
+        }
+        // A layout's own index is its own; a named slot is not an index.
+        let g = guest();
+        assert_eq!(resolve_skin(&g, 23), Ok(23));
+        assert!(named_skin(0) < 0 && named_slot(named_skin(0)) == Some(&NAMED_SKINS[0]));
+        assert_eq!(named_slot(0), None);
+        assert_eq!(named_slot(named_skin(1)), None);
     }
 
     #[test]
