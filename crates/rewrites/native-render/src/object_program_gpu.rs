@@ -183,6 +183,10 @@ pub struct LitPart {
     pub shader: ShaderValues,
     pub indices: Range<u32>,
     pub implementations: [Option<(usize, usize)>; IMPLEMENTATIONS],
+    /// How many implementations its layer-3 pass declares. A pass with one
+    /// draws it whatever implementation the record picks, as the world
+    /// layers' passes do ([`LitLayerPass::count`]).
+    pub declared: usize,
     /// Its subparts' index ranges in the same buffers, when the part has
     /// subparts a record can choose ([`LitSubparts`]).
     pub subparts: Option<SubpartRanges>,
@@ -2441,6 +2445,14 @@ fn index_parts(parts: &[LitPart]) -> HashMap<(u16, u8), usize> {
     index
 }
 
+/// The program and buffer a part draws for the implementation its record
+/// picked. A pass declaring one implementation draws it whatever the
+/// record picks (the rule of the world layers, `layer_pass::passes_of`).
+fn part_implementation(p: &LitPart, picked: usize) -> Result<(usize, usize), String> {
+    let slot = if p.declared == 1 { p.implementations.iter().flatten().next().copied() } else { p.implementations.get(picked).copied().flatten() };
+    slot.ok_or_else(|| format!("the part has no implementation {picked} ({} declared)", p.declared))
+}
+
 fn plan_indexed_part<'a>(
     parts: &[LitPart], part: Option<usize>,
     pass_of: &dyn Fn(usize) -> Option<(&'a ObjectPass, Option<&'a InheritedState>)>,
@@ -2451,12 +2463,7 @@ fn plan_indexed_part<'a>(
     if p.shader_tag as u16 != key.shader as u16 || (scene && p.shader_tag != key.shader) {
         return Err(format!("the item names shader {:#010x}, the part's is {:#010x}", key.shader, p.shader_tag));
     }
-    let (program, buffer) = p
-        .implementations
-        .get(key.implementation)
-        .copied()
-        .flatten()
-        .ok_or_else(|| format!("the part has no implementation {}", key.implementation))?;
+    let (program, buffer) = part_implementation(p, key.implementation)?;
     let (pass, inherited) = pass_of(program).ok_or("its program is missing")?;
     let ranges = part_ranges(&p.indices, p.subparts.as_ref(), p.listed.as_ref(), frame.strip, frame.subparts)?;
     let defaults = frame.defaults.ok_or("the inputs' defaults do not read")?;
@@ -2714,6 +2721,9 @@ pub struct LitBuild {
     pub input: LitModelInput,
     pub taken: Vec<u16>,
     pub refused: Vec<(u16, String)>,
+    /// Layer-3 implementations left out of a taken material: material,
+    /// implementation and why.
+    pub implementation_refused: Vec<(u16, usize, String)>,
     pub implementations: u8,
     /// The world layers' implementations ([`OBJECT_LAYERS`]) that did not
     /// compile: material, layer and why. Their items keep their D3D draws.
@@ -2907,9 +2917,15 @@ pub fn lit_model(
                         slot[n] = Some(x);
                     }
                 }
-                Err(e) => reasons.push(e),
+                Err(e) => reasons.push((n, e)),
             }
         }
+        for (n, e) in &reasons {
+            if mask != 0 {
+                out.implementation_refused.push((m, *n, e.clone()));
+            }
+        }
+        let reasons: Vec<String> = reasons.into_iter().map(|(_, e)| e).collect();
         if mask == 0 {
             let why = if reasons.is_empty() { "no implementation".to_string() } else { reasons.join("; ") };
             out.refused.push((m, why));
@@ -2936,6 +2952,7 @@ pub fn lit_model(
                 shader: lit.shader,
                 indices,
                 implementations,
+                declared: pass.implementations.len(),
                 subparts,
                 listed,
             });
@@ -3567,6 +3584,7 @@ mod tests {
             shader: ShaderValues::default(),
             indices: u32::from(part) * 3..u32::from(part) * 3 + 3,
             implementations,
+            declared: implementations.iter().flatten().count(),
             subparts: None,
             listed: None,
         }
@@ -3721,6 +3739,19 @@ mod tests {
 
     fn key(section: u16, part: u8, implementation: usize) -> ItemKey {
         ItemKey { record: 9, shader: 0xe5da_0465, section, part, implementation }
+    }
+
+    /// A pass declaring one implementation draws it whichever the record
+    /// picks; a pass declaring several refuses one it did not build.
+    #[test]
+    fn a_pass_with_one_implementation_draws_it_whichever_the_record_picks() {
+        let sole = part(4, 0, [Some((3, 5)), None, None, None, None]);
+        assert_eq!(part_implementation(&sole, 1), Ok((3, 5)));
+        let mut two = part(4, 0, [Some((3, 5)), None, None, None, None]);
+        two.declared = 2;
+        assert_eq!(part_implementation(&two, 0), Ok((3, 5)));
+        let why = part_implementation(&two, 1).unwrap_err();
+        assert!(why.contains("no implementation 1") && why.contains("2 declared"), "{why}");
     }
 
     #[test]

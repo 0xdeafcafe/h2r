@@ -292,6 +292,11 @@ pub(crate) fn register_core_film(
     }
     // Maps copy to their cache slots several steps a loading frame, not one
     // (docs/runtime/cache-slots.md, "Copy speed on the loading screen").
+    // The intro movie skips only once the load shows 100%
+    // (docs/audio/bink-hle.md, "Intro skip").
+    features
+        .add(&crate::intro_skip::IntroSkip)
+        .map_err(|e| anyhow::anyhow!("intro skip: {e}"))?;
     features
         .add(&map_copy::MapCopy)
         .map_err(|e| anyhow::anyhow!("map copy: {e}"))?;

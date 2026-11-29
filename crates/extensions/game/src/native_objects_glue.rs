@@ -2271,6 +2271,11 @@ fn lit_parts(o: &mut Opened, geo: &RenderModelGeometry, materials: &HashMap<u16,
         SortedHandlers::Drawn,
     );
     let mut build = lit_model(&sections, materials, &formats, &engine, &mut vertex, &mut image);
+    // A taken material that lost an implementation: a record picking it
+    // is a logged gap (`frame.rs`), so the reason is named here.
+    for (material, implementation, why) in &build.implementation_refused {
+        eprintln!("native-objects: material {material} implementation {implementation} not built: {why}");
+    }
     // A record can override any drawn part, including one whose own
     // material has no base pass.
     if (!overrides.is_empty() || o.hologram_material.is_some()) && sections.iter().any(|s| !s.parts.is_empty()) {
@@ -2888,6 +2893,7 @@ mod tests {
             shader: Default::default(),
             indices: 0..3,
             implementations,
+            declared: implementations.iter().flatten().count(),
             subparts: None,
             listed: None,
         };

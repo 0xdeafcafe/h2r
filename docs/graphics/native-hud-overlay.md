@@ -401,7 +401,7 @@ The overlay's text runs sample glyph pages (`native_render::overlay::GlyphPages`
 
 `fill_glyphs` decodes, for each engine font and glyph index not in its page, the glyph from the font (`font::Font::glyph_by_index`) and writes its ARGB4444 alpha times 17 as coverage, under white (`GlyphPages::insert`) or, for a glyph with a pixel that is not white (a button, a medal), under each pixel's colour, each nibble times 17 (`GlyphPages::insert_rgba`). A glyph already in a page is not decoded again, so a list filled again adds nothing and `Ok(())` says the list can draw. The first glyph the fonts do not give is the error (no such font, a bad record, no room in the page). A run whose glyph is missing at plan time is dropped and counted `native_ui_overlay_refused_glyph`; the rest of the list draws.
 
-A text run's combiner (`Combiner::TextureAlpha`) samples coverage alone, so a coloured glyph in a menu's run draws in the run's colour. A HUD string drawn through its shader samples the page's colours.
+A text run's combiner (`Combiner::Texture`) multiplies the page texel by the run's colour: a plain glyph's texels are white, so it draws in the run's colour with its coverage, and a coloured glyph (a button, a medal) keeps its own colours. A HUD string drawn through its shader samples the page's colours.
 
 ## Not verified
 
