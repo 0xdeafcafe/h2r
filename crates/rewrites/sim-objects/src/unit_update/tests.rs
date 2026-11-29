@@ -266,8 +266,8 @@ impl UnitHost for Host {
     async fn dialogue_voice(&mut self, _: Datum, speaker: Datum, at: usize) {
         self.log.push(format!("voice({:x},{at:x})", speaker.raw()));
     }
-    async fn dialogue_start(&mut self, _: Datum, flags: u32, speaker: Datum) -> u32 {
-        self.log.push(format!("start({flags:x},{:x})", speaker.raw()));
+    async fn dialogue_start(&mut self, _: Datum, flags: u32, speaker: Datum, _at: usize) -> u32 {
+        self.log.push(format!("start({flags:x},{:x},{_at:x})", speaker.raw()));
         0x55
     }
     async fn dialogue_sound_begin(&mut self, _: Datum, sound: u32, line: u16, at: usize) {
@@ -733,7 +733,7 @@ fn a_line_starts_steps_and_ends_in_order() {
     // The sound is begun by the host from the block's `+0x1c`: the test's
     // host does not set it, so the sound stays none and `20fd50` is not
     // called.
-    assert_eq!(h.log, ["voice(4001,360)", "start(f1a9,4001)", "begin(ffffffff,9,368)", "step(ffffffff,9,368)"]);
+    assert_eq!(h.log, ["voice(4001,360)", "start(f1a9,4001,360)", "begin(ffffffff,9,368)", "step(ffffffff,9,368)"]);
     assert_eq!(h.rec(u).body[b + 0x48], 1);
     assert_eq!(h.rec(u).body[b + 0x49], 1);
     assert_eq!(h.rec(u).body[b + 0x4a], 1, "the lead flag");

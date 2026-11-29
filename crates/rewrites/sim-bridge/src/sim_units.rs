@@ -370,6 +370,14 @@ impl UnitCalls {
     }
 }
 
+/// The parameter block `114c60` hands `1891d0`: the flags (`[body+8]`), the
+/// speaker (`[body+0x10]`), `1.0`, and the address of the dialogue record
+/// (`body+0x18`). `0x1890c0` reads `+8` as the scale and `+0xc` as the
+/// pointer it stores in the sound record's `+0x54`, which `189fe0` follows.
+fn dialogue_block(flags: u32, speaker: u32, one: u32, record: u32) -> [u32; 4] {
+    [flags, speaker, one, record]
+}
+
 impl UnitHost for UnitCalls {
     fn table(&self) -> &ObjectTable {
         &self.table
@@ -553,13 +561,14 @@ impl UnitHost for UnitCalls {
         let record = self.body(unit).wrapping_add(at as u32);
         self.callout("dialogue voice 20b140", GuestCall::new(VOICE).eax(speaker.raw()).args([record, 0])).await;
     }
-    async fn dialogue_start(&mut self, unit: Datum, flags: u32, speaker: Datum) -> u32 {
+    async fn dialogue_start(&mut self, unit: Datum, flags: u32, speaker: Datum, at: usize) -> u32 {
         let imm = self.u32_at(DIALOGUE_IMM);
         let one = self.u32_at(ONE);
+        let record = self.body(unit).wrapping_add(at as u32);
         let s = Scratch::new(&self.cx, 16);
         self.cx
             .write(|m| {
-                let words: Vec<u8> = [0, flags, speaker.raw(), one].iter().flat_map(|w| w.to_le_bytes()).collect();
+                let words: Vec<u8> = dialogue_block(flags, speaker.raw(), one, record).iter().flat_map(|w| w.to_le_bytes()).collect();
                 m.write(s.at(0), &words)
             })
             .unwrap_or_else(|e| panic!("units: the dialogue record does not write: {e:?}"));
