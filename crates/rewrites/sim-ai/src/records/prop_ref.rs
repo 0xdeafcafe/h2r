@@ -23,6 +23,8 @@ guest_layout::record! {
         o18 @ 0x18: i16,
         /// A kind of the reference (`295bd0`: 1 and 2 count the same).
         o24 @ 0x24: i16,
+        /// A byte `264330` tests: above zero, a reference past state 2 takes the observation.
+        o26 @ 0x26: u8,
         /// A byte `264940` compares with 3.
         o27 @ 0x27: u8,
         /// A time the reference has run (`295bd0`).

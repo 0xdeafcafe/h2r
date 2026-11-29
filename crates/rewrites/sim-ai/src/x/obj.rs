@@ -106,3 +106,12 @@ pub async fn f1b9190(cx: &mut AiCx<'_>, object: u32) -> u32 {
     call_mem(cx, 0x1b9190, &[(Reg::Ecx, object)], &[], &mut mem).await;
     mem[0].expect("the word comes back").words[0]
 }
+
+/// `ba1d0` (`eax` an object, `ecx` a pointer to three floats, written, stack 0 a second such pointer,
+/// null here): the object's forward vector, taken from its root object's. The AI's callers pass
+/// no second pointer.
+pub async fn fba1d0(cx: &mut AiCx<'_>, object: impl Word) -> [f32; 3] {
+    let mut mem = [Some(Mem::new(Slot::Reg(Reg::Ecx), &[0; 3])), None];
+    call_mem(cx, 0xba1d0, &[(Reg::Eax, object.word())], &[0], &mut mem).await;
+    mem[0].expect("the block comes back").to_floats::<3>()
+}
