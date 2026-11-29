@@ -9,6 +9,9 @@ const ONE: u32 = 0x45dbc0;
 pub(crate) const RESOLVE_ELEMENT: u32 = 0x1daea0;
 pub const ADVANCE_CHANNEL: u32 = 0x1c66a0;
 pub(crate) const SECONDS_PER_FRAME: u32 = 0x45dc6c;
+pub(crate) const CHANNEL_EVENT_MASK: u32 = 0x1c69b0;
+const FRAME_RATE: u32 = 0x45dcfc;
+const SMALL: u32 = 0x45dbdc;
 
 /// Address of a live channel record. A callback can change the record, so
 /// each operation reads its inputs at the point of use.
@@ -25,10 +28,8 @@ impl Channel {
         Ok(memory.u32(self.0)? != u32::MAX && memory.u16(self.at(6))? != u16::MAX)
     }
 
-    /// Weighted channel playback uses this duration even for a channel
-    /// whose frame or speed has changed since it was bound.
-    pub(crate) async fn duration(self, cx: &Cx, below: u32) -> Result<u32, EntryError> {
-        let Some((binding, clip)) = cx.read(|memory| -> Result<_, MemFault> {
+    async fn element(self, cx: &Cx, below: u32) -> Result<Option<u32>, EntryError> {
+        let Some((offset, graph, clip)) = cx.read(|memory| -> Result<_, MemFault> {
             if memory.u16(self.at(6))? == u16::MAX {
                 return Ok(None);
             }
@@ -37,30 +38,30 @@ impl Channel {
             let clip = ClipRef(memory.u32(self.at(4))?);
             let offset = (handle & 0xffff) << 4;
             let graph = memory.u32(table.wrapping_add(offset).wrapping_add(8))?;
-            Ok(Some((
-                GraphBinding {
-                    table,
-                    offset,
-                    graph,
-                },
-                clip,
-            )))
+            Ok(Some((offset, graph, clip)))
         })?
         else {
-            return Ok(0);
+            return Ok(None);
         };
         let element = cx
             .call(
                 GuestCall::new(RESOLVE_ELEMENT)
-                    .reserve(below.wrapping_add(4))
+                    .reserve(below)
                     .eax(clip.0)
-                    .ecx(binding.offset)
-                    .edx(binding.graph)
-                    .xmm0(0)
+                    .ecx(offset)
+                    .edx(graph)
                     .args([clip.0]),
             )
             .await?
             .eax;
+        Ok(Some(element))
+    }
+
+    /// Clip duration in seconds, returned by 0x1c6ea0.
+    pub(crate) async fn duration(self, cx: &Cx, below: u32) -> Result<u32, EntryError> {
+        let Some(element) = self.element(cx, below.wrapping_add(4)).await? else {
+            return Ok(0);
+        };
         let (frames, scale) = cx.read(|memory| -> Result<_, MemFault> {
             Ok((
                 memory.u16(element.wrapping_add(0x14))? as i16,
@@ -69,6 +70,66 @@ impl Channel {
         })?;
         let mut mxcsr = 0x1f80;
         Ok(clip_duration(frames, scale, 0, &mut mxcsr).expect("masked SSE") as u32)
+    }
+
+    /// Set a channel's absolute frame and recompute its pending event mask.
+    pub(crate) async fn set_frame(
+        self,
+        cx: &Cx,
+        below: u32,
+        requested: u32,
+    ) -> Result<(), EntryError> {
+        let below = below.wrapping_add(12);
+        let element = self.element(cx, below).await?.unwrap_or(0);
+        cx.write(|memory| -> Result<(), MemFault> {
+            let mut mxcsr = 0x1f80;
+            let negative = simd::comiss(&mut mxcsr, 0, requested).expect("masked SSE") == 0;
+            let small = memory.u32(SMALL)?;
+            let end = |memory: &dyn GuestMemory, mxcsr: &mut u32| -> Result<u32, MemFault> {
+                let frames = memory.u16(element.wrapping_add(0x14))? as i16;
+                let frames = sim_core::det::from_int(i32::from(frames));
+                Ok(simd::subss(mxcsr, frames.into(), small).expect("masked SSE") as u32)
+            };
+            let frame = if negative {
+                0
+            } else {
+                let limit = end(memory, &mut mxcsr)?;
+                if simd::comiss(&mut mxcsr, requested, limit).expect("masked SSE") == 0 {
+                    limit
+                } else {
+                    requested
+                }
+            };
+            let playing = Playback(memory.u8(self.at(0x12))?.into()).playing();
+            memory.set_u32(self.at(0x1c), frame)?;
+            if playing {
+                let status = ChannelStatus(memory.u8(self.at(0x11))?);
+                if !status.stopped() {
+                    let time = memory.u32(guest_layout::points::GAME_TIME.base)?;
+                    let dt = memory.u32(time.wrapping_add(4))?;
+                    let speed = memory.u32(self.at(0x18))?;
+                    let delta = simd::mulss(&mut mxcsr, dt.into(), speed).expect("masked SSE");
+                    let clip_frames = memory.u16(element.wrapping_add(0x14))? as i16;
+                    let fps = memory.u32(FRAME_RATE)?;
+                    let scaled = simd::mulss(&mut mxcsr, delta, fps).expect("masked SSE");
+                    let next = simd::addss(&mut mxcsr, scaled, frame).expect("masked SSE") as u32;
+                    let clip_frames = sim_core::det::from_int(i32::from(clip_frames));
+                    let limit = simd::subss(&mut mxcsr, clip_frames.into(), small)
+                        .expect("masked SSE") as u32;
+                    let reached =
+                        simd::comiss(&mut mxcsr, next, limit).expect("masked SSE") & 1 == 0;
+                    memory.set_u8(self.at(0x11), status.reached_end(reached))?;
+                }
+            }
+            Ok(())
+        })?;
+        cx.call(
+            GuestCall::new(CHANNEL_EVENT_MASK)
+                .reserve(below)
+                .esi(self.0),
+        )
+        .await?;
+        Ok(())
     }
 
     /// Shift a channel by the current simulation tick and dispatch its
@@ -98,7 +159,7 @@ impl Channel {
             let rate = memory.u32(self.at(0x18))?;
             let mut mxcsr = 0x1f80;
             let scaled = simd::mulss(&mut mxcsr, dt.into(), rate).expect("masked SSE");
-            let fps = memory.u32(0x45dcfc)?;
+            let fps = memory.u32(FRAME_RATE)?;
             let frames = simd::mulss(&mut mxcsr, scaled, fps).expect("masked SSE");
             let frame = memory.u32(self.at(0x1c))?;
             let target = simd::addss(&mut mxcsr, frames, frame).expect("masked SSE");

@@ -883,7 +883,7 @@ mod players {
         Leaf(fp::BIND, "cdsi", 2, 8),
         Leaf(0x1daea0, "d", 1, 4),
         Leaf(fin::FMOD, "ff", 0, 0),
-        Leaf(fin::CHANNEL_SET, "a", 1, 4),
+        Leaf(0x1c69b0, "s", 0, 0),
         Leaf(fin::FILTER, "sil5", 5, 0x14),
         Leaf(fin::SPEED, "a", 0, 0),
         Leaf(fin::HELD, "c", 0, 0),
@@ -990,6 +990,8 @@ mod players {
                 put(mem, s + 0xa8, &[r.pick(&[0u8, 0, 1]), 0, 1, 0, 1, 0, 2, 0]);
                 w(mem, s + 0xb0, 1.0f32.to_bits());
                 w(mem, s + 0xb4, 3.0f32.to_bits());
+                put(mem, s + 0xc8, &[0, r.pick(&[0u8, 0, 8]), r.pick(&[0u8, 1])]);
+                w(mem, s + 0xd0, f(r, &[0.0, 0.5, 1.0]));
                 w(mem, s + 0xd4, f(r, &[0.0, 0.5, 3.0]));
                 w(mem, s + 0xe4, f(r, &[0.0, 0.0, 1.0, 0.5]));
                 w(mem, s + 0xe8, f(r, &[0.0, 0.25]));

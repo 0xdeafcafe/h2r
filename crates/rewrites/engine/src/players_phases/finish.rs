@@ -51,7 +51,7 @@ use x87::abi::arith_op;
 
 use super::slot::{self, BIND, CHANNEL_EVENT, ONE, SESSION, TAGS};
 use super::{BLOCK, SLOT_STRIDE, USER_SIZE, object_of};
-use crate::animation_manager::{ADVANCE_CHANNEL, Channel, Manager, RESOLVE_ELEMENT, tick_timer};
+use crate::animation_manager::{ADVANCE_CHANNEL, CHANNEL_EVENT_MASK, Channel, Manager, RESOLVE_ELEMENT, tick_timer};
 use crate::light_constants::{Error, Sse, X87};
 
 /// The filter step (`ret 14h`).
@@ -123,7 +123,7 @@ pub const GUEST_CALLS: &[u32] = &[
     ADVANCE_CHANNEL,
     RESOLVE_ELEMENT,
     FMOD,
-    CHANNEL_SET,
+    CHANNEL_EVENT_MASK,
     SPEED,
     HELD,
     RANGE,
@@ -535,8 +535,7 @@ async fn weapon_slot(cx: &Cx, inner: u32, sse: &mut Sse, v: Slot) -> Result<(), 
                 fp("fmod", x.fmul_m(word(cx, PHASE_SCALE)?));
                 fp("fmod", x.fstp_m32())
             };
-            cx.call(call(CHANNEL_SET).eax(channel).args([scaled]))
-                .await?;
+            Channel(channel).set_frame(cx, inner, scaled).await?;
         }
     }
 
