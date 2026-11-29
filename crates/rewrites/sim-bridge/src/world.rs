@@ -344,10 +344,9 @@ pub fn scatter_dirty(stores: StoreSet, world: &World, m: &mut dyn guest_layout::
     scatter_stores(stores, world, m, false, false)
 }
 
-/// [`scatter_dirty`] for the seam around a callout: the players always go
-/// (their globals and first-person block are not slot-tracked, so a changed
-/// block shows no dirty slot), and the shared random stream goes when the
-/// callee names it. The world is the row's, lent through `Access::lend`.
+/// [`scatter_dirty`] for a callout. The players always go when declared.
+/// A callout that writes Seats keeps the live first-person block in the
+/// arena. The shared random stream goes when the callee names it.
 pub fn scatter_callout(
     callee: &engine::sim_tick::System,
     world: &World,

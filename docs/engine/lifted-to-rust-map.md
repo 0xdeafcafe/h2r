@@ -257,10 +257,9 @@ call, so no other sim group finishes before it.
 |---|---|
 | Entry points | the row entries `0x14d3a0`, `0x14d8b0`; `PLAYER_SPAWN` `0x14f2e0`; `PLAYER_CONTROL_UPDATE` `0x185be0`; `PLAYER_ACTION_BUILD` `0x186ab0`; `PLAYER_PICKUP_SCAN` `0x1508e0`; `AIM_TARGET_UPDATE` `0x1a4900`; `CAMERA_DIRECTOR` `0x1554b0`; `CAMERA_OBSERVER` `0x16f280`; the first-person tick `0x165dc1`; `FIRST_PERSON_POSE_UPDATE` `0x16760c` |
 | State owned | kind 5, `Players`; `Seats` outside the World (first person, HUD state, shake, camera) |
-| Folds | rows 1, 2, 18 and 26 to 29; the 31 callees of `engine::players_seam` become functions of `sim_players`; the record apply `0x683a0` becomes `sim_players::apply_input` |
-| Seams closed | the players store's 33 callout lines and 9 port lines; the seats' 5 |
-| Built | rows 1, 2, 18 are `World` rows ([sim-world.md](sim-world.md)). Rows 27 to 29 (screen shake, HUD, countdown requests) are `World` rows too: the HUD's four callees are declared callouts that pass `ebx` the record and `esi` the user; the seats' store is guest memory reached through the callout handle until a typed `Seats` store holds it. The ledger: port lines objects 4, players 6, game 3, seats 3; callout lines objects 59, players 37, seats 4 |
-| Open | row 26 (`first_person`, a `World` row over 12 declared guest callouts for the animation manager, events, pose and `fmod`; its local-player input and blend track use `sim_players::seats::first_person`), the control update `0x185be0`, the action builder `0x186ab0` and the aim targets (`0x1a4900`, `0x1a4c00`, `0x1a5370`) are register-level seats of `engine::sim_seats`, not yet typed rows |
+| Folds | rows 1, 2, 18 and 26 to 29; player-row callouts become functions of `sim_players`; the record apply `0x683a0` becomes `sim_players::apply_input` |
+| Built | rows 1, 2 and 18 run over the World. Their typed leaves include timers and camouflage, input history, damage replies, trigger volumes, fade, release of uncontrolled units and respawn restrictions. Rows 26 to 29 are World rows too. Row 26 reads local-player inputs from the typed player store and updates its blend track, blend flags and event mask in Rust. The frame director `0x1554b0` and observer `0x16f280` run through `sim_players::seats::camera`. |
+| Open | the player rows declare 18 guest callouts. Row 26 declares 12 for the animation manager, events, pose and `fmod`; the live slot block is shared with the arena. The camera frame services declare eight director and six observer targets. Control `0x185be0`, action build `0x186ab0` and aim `0x1a4900`, `0x1a4c00`, `0x1a5370` use typed kernels behind register-level adapters. The live game still uses the generated action builder. |
 | Not ported | the retail update record (`TickInput` replaces it); profile and controller sign-in; XPP |
 
 ### Game engine and modes
@@ -405,9 +404,7 @@ A callout from Rust into lifted code builds the callee's frame by hand: each
 argument goes in the register or stack slot its `Sig` records, and the build
 links retail code compiled with per-function register conventions. A wrong
 register is not a type error. It is a corrupt record some ticks later, and
-it is the recurring crash class. The seam ledger counts 59 callout lines on
-the objects store, 38 on players, 34 on the RNG, 21 on game and 15 on
-effects.
+it is the recurring crash class. The [seam ledger](../../crates/rewrites/sim-bridge/seam-ledger.toml) counts callout lines per store.
 
 A `World` system that calls a Rust function has no convention to get wrong.
 Each callee ported removes one hand-built frame, and a store at zero lines

@@ -303,10 +303,9 @@ fn first_person_fixture(m:&mut FlatMemory,case:u32) {
     word(m,points::TAG_ENTRIES.base,tags);word(m,tags+2*16+8,weapon);
     word(m,weapon+684,variant);
     word(m,0x4e034c,globals);word(m,globals+316,types);
-    for index in 0..4 {
-        word(m,variant+16*index+4,3);
-        word(m,types+188*index+4,4);
-    }
+    let weapon_index = [0, 1, 0, 0, 1, 1][case as usize % 6];
+    word(m,variant+16*weapon_index+4,3);
+    word(m,types+188*selection+4,4);
     word(m,tags+3*16+8,model);
     word(m,tags+4*16+8,body);
     for (i,def) in [model,body].into_iter().enumerate() {
