@@ -74,6 +74,35 @@ pub(super) fn cases(h: &mut Harness<'_>) {
         });
     }
 
+    for (seed, handle) in [0x0001_ffff, 0x0001_0000, 0x0001_0001, u32::MAX]
+        .into_iter()
+        .enumerate()
+    {
+        h.case(0x1dd7c0, seed as u32, |c, m| {
+            graphs(m);
+            c.ecx = GRAPH;
+            word(m, STACK + 4, handle);
+            let clip = CLIPS + 108;
+            word(m, clip + 0x38, DATA + 0x7800);
+            word(m, PARENT + 0xb0, RESOURCES);
+            word(m, clip, 0x0700_0123);
+            word(m, clip + 0x24, 2);
+            if seed == 1 {
+                m.bytes[(clip + 0x16) as usize] = 0x10;
+            }
+            if seed == 2 {
+                // The retail load uses graph zero when the slot is invalid.
+                word(m, 0x30, CLIPS);
+            }
+        }, |target, _, c, m| {
+            assert_eq!(target, 0x1237e0);
+            assert_eq!((c.eax, c.ecx, c.edx, c.esi), (RESOURCES + 40, 0x0700_0123, 10, CLIPS + 108));
+            word(m, c.esi + 0x28, 0x90);
+            c.eax = DATA + 0x7800;
+            4
+        });
+    }
+
     for seed in 0..3 {
         h.case(0x1ddb40, seed, |c, m| {
             // The first view store can overwrite the saved ESI. The

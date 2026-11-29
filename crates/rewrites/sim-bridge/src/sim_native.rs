@@ -199,6 +199,7 @@ impl AnimBody {
     fn replaces_guest(self) -> bool {
         self.point.base == points::UNIT_AIM_UPDATE.base
             || self.point.base == points::FIRST_PERSON_FILTER_UPDATE.base
+            || matches!(self.run, AnimRun::ManagerArm)
     }
 
     fn hook_sites(self) -> &'static [u32] {
@@ -230,16 +231,15 @@ static ANIM_BODIES: std::sync::LazyLock<Vec<AnimBody>> = std::sync::LazyLock::ne
     POSE_BODIES.into_iter().chain(manager::bodies().map(|body| AnimBody {
         point: points::by_base(body.entry).unwrap_or(&body.point),
         sites: body.sites,
-        run: if manager::arm::ENTRIES.contains(&body.entry) {
-            AnimRun::ManagerArm
+        run: if manager::arm::ENTRIES.contains(&body.entry) || body.entry == 0x1dd7c0 {
+            AnimRun::ManagerResource
         } else {
             AnimRun::Manager
         },
     })).collect()
 });
 
-/// The animation group owns these entries. Its manager and unit pose
-/// require the image's selectors, while aim and filters use Rust continuations.
+/// Owns the animation entries, including manager callouts with Rust continuations.
 pub(crate) fn owns_anim(addr: u32) -> bool {
     addr == points::SIM_MARKER_TRANSFORMS.base || ANIM_BODIES.iter().any(|body| body.point.base == addr)
 }
@@ -268,7 +268,9 @@ fn install_anim_bodies(b: &mut Builder, exports: &[AnimBody]) {
                         assert!(pc == body.point.base || body.hook_sites().contains(&pc));
                         return run_pose(body, run, cpu, ctx, pc);
                     }
-                    AnimRun::ManagerArm => return manager_arm::run(cpu, ctx, pc, body.point.name),
+                    AnimRun::ManagerArm => {
+                        return run_manager(body, cpu, ctx, pc);
+                    }
                     AnimRun::Manager => {
                         let available = run_fusion.available(ctx.runtime());
                         manager::drive(cpu, &mut ctx.memory(), pc, |next| available(next.entry))?
@@ -290,10 +292,21 @@ fn install_anim_bodies(b: &mut Builder, exports: &[AnimBody]) {
         } else if matches!(body.run, AnimRun::Manager) {
             let guard_fusion = Arc::clone(&fusion);
             hook.optional().when_shared(move |entry| guard_fusion.guard(entry));
-        } else if matches!(body.run, AnimRun::ManagerArm) {
-            hook.optional();
         }
     }
+}
+
+fn run_manager(
+    body: AnimBody,
+    cpu: &mut CpuAbi,
+    ctx: &mut ExecCtx,
+    pc: u32,
+) -> Result<TransferAbi, GuestFault> {
+    let transfer = manager_arm::run(cpu, ctx, pc, body.point.name)?;
+    crate::port_callout::finish(
+        cpu, ctx, transfer, body.sites, body.point.name,
+        move |cpu, ctx, site| run_manager(body, cpu, ctx, site),
+    )
 }
 
 fn run_pose(
@@ -805,23 +818,25 @@ mod tests {
             // the hand ports and the effect ports always install but need
             // their own originals.
             only_anim(&mut plan);
-            let installed = plan.chains.get(&graph.entry).and_then(|c| c.implement.as_ref());
-            assert_eq!(installed.is_some(), have_last);
-            if let Some(graph_hook) = installed {
-                assert_eq!(graph_hook.label, ANIM);
-                assert!(std::ptr::eq(graph_hook.point, &points::SIM_GRAPH_RESOLVE));
-                assert_eq!(graph_hook.continuation_sites().0, graph.sites);
-            }
+            let graph_hook = plan.chains[&graph.entry].implement.as_ref().unwrap();
+            assert_eq!(graph_hook.label, ANIM);
+            assert!(std::ptr::eq(graph_hook.point, &points::SIM_GRAPH_RESOLVE));
+            assert!(graph_hook.replaces_guest());
+            assert!(graph_hook.continuation_sites().0.is_empty());
             let leaf_hook = plan.chains[&leaf.entry].implement.as_ref().unwrap();
             assert_eq!(leaf_hook.label, ANIM);
             assert_eq!(leaf_hook.continuation_sites().0, leaf.sites);
-            for body in manager::bodies().filter(|b| b.entry != leaf.entry && b.entry != graph.entry) {
-                assert!(!plan.chains.contains_key(&body.entry), "{:#x}", body.entry);
+            for body in ANIM_BODIES.iter().filter(|b| b.point.base != leaf.entry) {
+                assert_eq!(
+                    plan.chains.contains_key(&body.point.base),
+                    body.replaces_guest(),
+                    "{:#x}", body.point.base,
+                );
             }
             let installed = plan.install(&rt).unwrap();
             assert_eq!(installed.off_reason("sim-native"), None);
             assert!(installed.placed.contains(&leaf.entry));
-            assert_eq!(installed.placed.contains(&graph.entry), have_last);
+            assert!(installed.placed.contains(&graph.entry));
         }
     }
 

@@ -1,17 +1,19 @@
 //! Graph elements, resource preloads, sampling views and named graph blocks.
 use super::*;
 use ::sim_anim::graph_resolve::{CLIP_BYTES, Preload};
+use ::sim_anim::manager_channels::ClipRef;
 use guest_layout::points::TAG_ENTRIES;
 use crate::sim_native::{graph::ENABLED, sub_flags};
 use crate::sim_physics::{arithmetic, byte, logic};
 
 mod lookup;
 
-pub const GUEST_CALLS: &[u32] = &[0x1dd9d0, 0x1dafc0, 0x1dd840, 0x1236f0, 0x1daea0, 0x1dd7c0];
+pub const GUEST_CALLS: &[u32] = &[0x1dd9d0, 0x1dafc0, 0x1dd840, 0x1236f0, 0x1daea0, 0x1dd7c0, 0x1237e0];
 
 pub(super) const BODIES: &[Body] = &[
     body!(0x1daea0, 0x1daf26, &[0x1daf1f], element),
     body!(0x1dd560, 0x1dd5c3, &[], find_record),
+    body!(0x1dd7c0, 0x1dd83e, &[0x1dd830], resource_data),
     body!(0x1dd9d0, 0x1ddab0, &[0x1dda11, 0x1dda4e, 0x1dda8d], preload),
     body!(0x1ddb40, 0x1ddb8e, &[0x1ddb60, 0x1ddb6a], sample_view),
 ];
@@ -209,6 +211,86 @@ fn preload_return(c: &mut CpuAbi, g: &mut Bus<'_>) -> sim_native::Result {
     g.ret(c, 4)
 }
 
+/// The resource's backing bytes can be inline or cache-managed. In the
+/// latter case the resource service can mutate the element before returning.
+enum ResourceData {
+    Inline(u32),
+    Cached { record: u32, name: u32, index_times_five: u32 },
+}
+
+impl ResourceData {
+    fn get(g: &impl Memory, owner: u32, element: u32) -> Result<Self, GuestFault> {
+        if g.u8(at(element, 0x16))? & 0x10 == 0 {
+            return Ok(Self::Inline(g.u32(at(element, 0x38))?));
+        }
+        let index_times_five = g.u32(at(element, 0x24))?.wrapping_mul(5);
+        let records = g.u32(at(owner, 0xb0))?;
+        let name = g.u32(element)?;
+        Ok(Self::Cached {
+            record: at(records, index_times_five.wrapping_mul(4)),
+            name,
+            index_times_five,
+        })
+    }
+}
+
+fn resource_data(c: &mut CpuAbi, g: &mut Bus<'_>, pc: u32) -> sim_native::Result {
+    match pc {
+        0x1dd7c0 => {
+            let clip = ClipRef(g.u32(at(c.esp, 4))?);
+            c.eax = clip.0;
+            sub_flags(c, u32::from(clip.slot()), u32::from(NO_INDEX), 16);
+            push(c, g, c.esi)?;
+            if clip.slot() != NO_INDEX {
+                let count = g.u32(at(c.ecx, 0x4c))?;
+                c.esi = count;
+                let slot = clip.slot() as i16 as i32;
+                c.eax = slot as u32;
+                c.edx = 0;
+                sub_flags(c, c.eax, count, 32);
+                if slot < count as i32 {
+                    c.esi = g.u32(at(c.ecx, 0x50))?;
+                    let row = at(c.esi, c.eax << 5);
+                    let parent = g.u32(at(row, 4))?;
+                    if parent != u32::MAX {
+                        c.ecx = g.u32(TAG_ENTRIES.base)?;
+                        c.edx = g.u32(at(at(c.ecx, (parent & 0xffff) << 4), 8))?;
+                    }
+                }
+                c.ecx = c.edx;
+            }
+
+            // The argument is a live stack read after the push.
+            let clip = ClipRef(g.u32(at(c.esp, 8))?);
+            c.eax = clip.index() as i16 as u32;
+            c.esi = 0;
+            if clip.is_bound() {
+                c.edx = g.u32(at(c.ecx, CLIPS))?;
+                c.eax = c.eax.wrapping_mul(CLIP_BYTES as u32).wrapping_add(c.edx);
+                c.esi = c.eax;
+            }
+            match ResourceData::get(g, c.ecx, c.esi)? {
+                ResourceData::Inline(data) => {
+                    logic(c, 0, 0x80);
+                    c.eax = data;
+                }
+                ResourceData::Cached { record, name, index_times_five } => {
+                    logic(c, 0x10, 0x80);
+                    (c.eax, c.ecx, c.edx) = (record, name, index_times_five);
+                    push(c, g, name)?;
+                    return g.call(c, 0x1237e0, 0x1dd830);
+                }
+            }
+        }
+        0x1dd830 => {
+            c.eax = arithmetic(c, c.eax, g.u32(at(c.esi, 0x28))?, false);
+        }
+        _ => return Err(bad(pc)),
+    }
+    c.esi = pop(c, g)?;
+    g.ret(c, 4)
+}
+
 /// Metadata and bytes may come from different resolves. The resource
 /// callback finishes before we read these fields from the retained element.
 struct SampleView {
@@ -237,7 +319,7 @@ impl SampleView {
 fn sample_view(c: &mut CpuAbi, g: &mut Bus<'_>, pc: u32) -> sim_native::Result {
     match pc {
         0x1ddb40 => {
-            let clip = ::sim_anim::manager_channels::ClipRef(g.u32(at(c.esp, 8))?);
+            let clip = ClipRef(g.u32(at(c.esp, 8))?);
             c.eax = u32::from(clip.index());
             sub_flags(c, c.eax, u32::from(NO_INDEX), 16);
             push(c, g, c.ebp)?;
