@@ -1,5 +1,4 @@
-//! Positioned mix-ins as spatial objects (docs/audio/audio.md, "Spatial
-//! output"): which mix-in gets a slot, what the slot carries, and that the
+//! Positioned mix-ins as spatial objects (docs/audio/spatial-output.md): which mix-in gets a slot, what the slot carries, and that the
 //! stereo fold of a wide render is the stereo render.
 
 use audio::dsound::{MixIn, Source3d, Vec3, pan_gains};

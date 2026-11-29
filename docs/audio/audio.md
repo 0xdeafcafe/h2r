@@ -1,7 +1,7 @@
 # Audio
 
-Status: Built. Code: `crates/platform/audio/src` (`mixer.rs`, `dsound.rs`, `output.rs`). Tests: `crates/platform/audio/tests`.
-Switch: none for the mixer; `medal-announcer` for [our medals' announcer lines](#our-medals-announcer-lines).
+Status: Built. Code: `crates/platform/audio/src` (`mixer.rs`, `dsound.rs`, `objects.rs`, `output.rs`, `spatial_out.rs`). Tests: `crates/platform/audio/tests`.
+Switch: none for the mixer; `audio.spatial` for the [spatial output](spatial-output.md); `medal-announcer` for [our medals' announcer lines](#our-medals-announcer-lines).
 
 `crates/platform/audio` replaces the Xbox SDK's DirectSound at the API level. The
 MCPX APU behind it is not emulated: there are no voice slots, no DSP
@@ -17,14 +17,16 @@ write on a Rust struct, and a software mixer renders the result.
 | `resample` | Linear resampling (whole clip, streaming) and `resample_sinc`, a band-limited whole-clip path for clips converted once. |
 | `dsound` | `SoundBuffer` (Lock/Unlock, Play/Stop, loop region, position), `Stream` (packets), `MixIn` (an FX-send bus), `Listener`/`Source3d`/`Spatial`. |
 | `route` | Xbox mix bins folded to stereo (`dest`, `channel_of`); the table is below. |
-| `mixer` | `Mixer::render(&mut [f32])`: stereo f32 at the host rate. No device knowledge. |
+| `mixer` | `Mixer::render(&mut [f32])`: stereo f32 at the host rate; `render_wide` adds the object slots. No device knowledge. |
+| `objects` | Positioned mix-ins as spatial objects: the slot assignment, the wide frame, its stereo fold ([spatial-output.md](spatial-output.md)). |
 | `mixer::synth`, `mix_thread` | A render in two halves: `Mixer::prepare_job` (voice state) and `Synth::mix` (samples), and the thread that runs the second; see "Mixing off the game thread". |
 | `meter` | Peak, RMS and BS.1770-4 loudness of PCM; see "Metering the mixer". |
 | `hrtf` | Binaural filtering for positioned mix-ins (on by default). |
 | `sink` | Device-independent output plumbing: lock-free SPSC `ring`, `AudioSink` trait, headless `NullSink`, `Pump`. |
 | `devices` | Picks an output device by name (the DualSense speaker); no device access. |
 | `fx`, `reverb` | Per-voice effects and the mixer's I3DL2 reverb; see "Voice effects". |
-| `output` | The only platform code: cpal streams (`device` feature, on by default). `DeviceSink` is the ring-fed one; `Output` (mixer behind a `try_lock`) is used by the tone example. |
+| `output` | cpal streams (`device` feature, on by default). `DeviceSink` is the ring-fed one; `Output` (mixer behind a `try_lock`) is used by the tone example. |
+| `spatial_out` | macOS only (`device`): `SpatialSink`, the AVAudioEngine output that renders the object slots ([spatial-output.md](spatial-output.md)). |
 
 `cargo run --release --example tone -p audio` plays a PCM tone and a
 synthesised ADPCM clip. Port to tvOS or another host by disabling `device`
@@ -276,6 +278,8 @@ rendering the same samples whatever the listener does.
 
 Binaural rendering for headphones is on by default. Launch with
 `H2_FEATURES=audio.hrtf=off` to turn it off; the switch is read at launch.
+With the [spatial output](spatial-output.md) the system renders the mix-ins
+on object slots, and this filter runs only for those left in the stereo bed.
 Halo 2 never enabled the MCPX HRTF. With the switch off, the original
 panner produces bit-identical output.
 
@@ -304,6 +308,13 @@ delay line with fractional reads at the mixer rate. Parameters ramp over
 HRIR files or game data.
 
 [brown-duda]: https://escholarship.org/uc/item/0cr9d23p
+
+### Spatial output
+
+On macOS positioned mix-ins play as spatial objects through AVAudioEngine
+by default (head-tracked on AirPods, multichannel where the device has it);
+`H2_FEATURES=audio.spatial=off` keeps the stereo mix. The design is in
+[spatial-output.md](spatial-output.md).
 
 ### Distance reverb
 

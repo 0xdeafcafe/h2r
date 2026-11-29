@@ -42,7 +42,7 @@
 //! publishes the sink's frame width once it has opened it, `advance_to`
 //! gives the mixer that many slots and renders `audio::Mixer::render_wide`,
 //! and the queue, the jitter buffer and its rate trim carry every channel
-//! alike (`docs/audio/audio.md`, "Spatial output"). The sample tap still
+//! alike (`docs/audio/spatial-output.md`). The sample tap still
 //! gets stereo: the wide frames folded down (`audio::objects::downmix`).
 use crate::register::{Hle, StopRecord};
 use crate::state::{Consumer, Lease, Stop};

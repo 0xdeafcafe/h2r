@@ -2441,7 +2441,7 @@ fn run_configured(
 }
 
 /// Whether a host should try the spatial output for the game's audio
-/// (`audio.spatial`, on by default; docs/audio/audio.md, "Spatial output").
+/// (`audio.spatial`, on by default; docs/audio/spatial-output.md).
 /// Read before the sink opens, so the opener can pick it.
 pub fn audio_spatial_wanted() -> bool {
     hooks::Switches::from_env().map_or(true, |s| s.audio_spatial())

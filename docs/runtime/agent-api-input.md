@@ -18,7 +18,7 @@ DirectSound (`crates/extensions/game/src/dsound_glue.rs`). The result has
 `distance_reverb` (host enhancement enabled), `reverb_active` (audible
 environment configured), `objects` and `voices`. `objects` has one entry
 per spatial-object slot, the mix-in `id` on it or null; it is empty on a
-stereo output ([audio.md](../audio/audio.md#spatial-output)). Each playing buffer, queued
+stereo output ([audio.md](../audio/spatial-output.md)). Each playing buffer, queued
 unpaused stream and playing mix-in has a mixer `id`, `kind`, `volume_mb`
 and `distance_units` (listener-relative world units, null for an
 unpositioned voice). `sends_to` lists the ids of the playing mix-ins the

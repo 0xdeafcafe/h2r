@@ -170,8 +170,7 @@ const TRACE_LIMIT: usize = 4096;
 /// off. Either way audio time stays the kernel's. On macOS, with `spatial`
 /// (`audio.spatial`, on by default), the device is opened through
 /// AVAudioEngine so positioned sounds play as spatial objects; if that
-/// cannot start, the stereo output plays (docs/audio/audio.md, "Spatial
-/// output").
+/// cannot start, the stereo output plays (docs/audio/spatial-output.md).
 fn audio_sink(audio: bool, spatial: bool) -> boot::dsound_glue::SinkOpener {
     Box::new(move || -> Box<dyn audio::AudioSink> {
         #[cfg(target_os = "macos")]
