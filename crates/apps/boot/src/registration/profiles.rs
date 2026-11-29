@@ -49,7 +49,14 @@ pub fn lift_replaced() -> emit::pruned::Replaced {
             (entry, root)
         })
         .collect();
-    let calls = plans.iter().flat_map(|p| p.calls_guest.keys().copied()).collect();
+    // Guest functions Rust calls, and every hook's resume sites: a site
+    // keeps the function it lies in, so a body whose caller is replaced but
+    // that Rust continues inside (a seat's segments) stays lifted.
+    let resumes = plans.iter().flat_map(|p| p.chains.values()).flat_map(|c| c.hooks()).flat_map(|h| {
+        let (resume, generated) = h.continuation_sites();
+        resume.iter().chain(generated).copied().collect::<Vec<_>>()
+    });
+    let calls = plans.iter().flat_map(|p| p.calls_guest.keys().copied()).chain(resumes).collect();
     emit::pruned::Replaced { entries, calls }
 }
 

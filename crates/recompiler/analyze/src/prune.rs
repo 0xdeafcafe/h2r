@@ -333,7 +333,13 @@ fn walk(
                 .iter()
                 .filter(|&&at| !in_cold(at) && !coincidental(at) && !own_values.contains(&at))
                 .map(|&at| (at, Why::Stored { at })))
-        .chain(extra_roots.iter().map(|&at| (at, Why::Extra { at })));
+        // An extra root inside a body that no branch names (a hook's
+        // resume site after a call) keeps the function that holds it.
+        .chain(extra_roots.iter().map(|&at| {
+            let known = graph.functions.contains_key(&at) || graph.interior.contains_key(&at);
+            let owner = if known { at } else { graph.functions.range(..=at).next_back().map_or(at, |(&f, _)| f) };
+            (owner, Why::Extra { at })
+        }));
     let mut why: BTreeMap<u32, Why> = BTreeMap::new();
     let mut work: VecDeque<(u32, Why)> = roots.filter_map(|(va, w)| Some((reach(va)?, w))).collect();
     while let Some((owner, w)) = work.pop_front() {
