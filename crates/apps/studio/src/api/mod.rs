@@ -36,6 +36,7 @@ pub(crate) mod checks;
 mod problems;
 mod projects;
 mod review;
+mod chat;
 mod stage;
 pub(crate) mod stage_checks;
 mod collision;
@@ -1273,10 +1274,11 @@ impl Api {
     }
 
     /// Answers the parked `review.wait` calls whose verdict is in or whose
-    /// time is up. The window runs this between frames and
+    /// time is up, then drives the chat (`api/chat.rs`). The window runs this between frames and
     /// `h2-editor --serve` each turn ([`Self::pump`], [`Self::serve_once`]).
     pub fn settle_waits(&mut self, app: &mut App) {
         self.waits.retain(|parked| !parked.settle(app));
+        self.step_chat(app);
     }
 
     /// How many `review.wait` calls are parked.

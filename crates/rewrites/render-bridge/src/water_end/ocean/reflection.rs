@@ -11,7 +11,7 @@
 //! | `D3DDevice_Clear(0, 0, 0xf0, colour, 1.0, 0)` | [`Host::clear`] |
 //! | the camera mirrored: its basis's third axis (`+0x1c..+0x24`) negated, its point's height (`+0x30`) = height × `[0x0045dc0c]` − `+0x30`; the inverse at `+0x34` made again (`0x00141590(ecx = camera, eax = camera + 0x34)`); the frustum's window `+0x30` set to 0, 0, 256, 512 | [`mirrored`], `engine::light_frusta::inverse_words` |
 //! | `0x00012fa0(frustum, camera, 0, 0x15)` | `view_setup::transform` over the view staged below the stack, its shadow, [`Host::constants`] |
-//! | the sky `0x0003ede0` | [`Device::sky`]: the native sky's cut replayed on the bound target |
+//! | the sky `0x0003ede0` | [`Device::sky`]: the selected sky planned again and drawn on the bound target under the mirrored view's constants |
 //! | `0x00014bc0(al 1, the view's target, 0)` | the view's target (0 or `0x12`) bound again with its depth and viewport (`view_setup::viewport`) |
 //! | `[0x004858b8]` back; `0x00012fa0(frustum, camera, 0, target)` | the view's constants made again from the saved copies |
 //!
@@ -95,8 +95,9 @@ fn staged_view(context: &[u8], frustum: &[u8], camera: &[u32; CAMERA_WORDS], tar
 }
 
 /// `0x00012fa0` over a staged view: its shadow unless bit 4 of the
-/// constant flags is set, then the 48 words to the device.
-fn upload(mem: &mut dyn GuestMemory, host: &dyn Host, base: u32, view: &[u8]) -> Result<(), Cause> {
+/// constant flags is set, then the 48 words to the device. The words are
+/// returned: what the view's draws read as `c[0..12]`.
+fn upload(mem: &mut dyn GuestMemory, host: &dyn Host, base: u32, view: &[u8]) -> Result<[u32; 48], Cause> {
     mem.write(base, view).map_err(unwritable)?;
     let words = view_setup::transform(&*mem, base)?;
     let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
@@ -105,7 +106,7 @@ fn upload(mem: &mut dyn GuestMemory, host: &dyn Host, base: u32, view: &[u8]) ->
     }
     let at = base.wrapping_add(STAGED_CONSTANTS);
     mem.write(at, &bytes).map_err(unwritable)?;
-    if host.constants(mem, 0, at, 48) { Ok(()) } else { Err("copy_constants") }
+    if host.constants(mem, 0, at, 48) { Ok(words) } else { Err("copy_constants") }
 }
 
 /// The viewport words staged at `at`, then set.
@@ -166,8 +167,8 @@ pub fn pass(mem: &mut dyn GuestMemory, device: &mut dyn Device, definition: u32)
         window[0x30 + 2 * k..0x32 + 2 * k].copy_from_slice(&v.to_le_bytes());
     }
     let mirror = mirrored(&camera, height, twice, one);
-    upload(mem, host, base, &staged_view(&context, &window, &mirror, REFLECTION))?;
-    device.sky(mem)?;
+    let mirrored_words = upload(mem, host, base, &staged_view(&context, &window, &mirror, REFLECTION))?;
+    device.sky(mem, &mirrored_words)?;
 
     // The view's target again, then its constants from the saved copies.
     let host = device.host();
@@ -187,5 +188,5 @@ pub fn pass(mem: &mut dyn GuestMemory, device: &mut dyn Device, definition: u32)
     mem.write(view_setup::CONTEXT + FRUSTUM_OFFSET, &frustum).map_err(unwritable)?;
     mem.write(view_setup::CONTEXT + CAMERA_OFFSET, &context[c..c + 4 * CAMERA_WORDS]).map_err(unwritable)?;
     mem.set_u32(view_setup::TARGET, view_target).map_err(unwritable)?;
-    upload(mem, host, base, &staged_view(&context, &frustum, &camera, view_target))
+    upload(mem, host, base, &staged_view(&context, &frustum, &camera, view_target)).map(drop)
 }

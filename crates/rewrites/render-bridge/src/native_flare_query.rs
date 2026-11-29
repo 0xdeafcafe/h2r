@@ -23,13 +23,13 @@
 //! guest body is never asked for a test it did not end.
 //!
 //! The query's walker call and every reader call are the cut's: neither
-//! guest body runs for them. A call the cut cannot make writes nothing and
-//! returns, its entries keeping their areas and bytes, counted
-//! `scene_dropped_flare_<call>_<cause>`; a device read refused for a slot
-//! the guest ended is `scene_dropped_flare_read_device`.
+//! guest body runs for them, and both hooks are marked `replaces_guest`.
+//! A call the cut cannot make, or a walker call that is not the query's,
+//! is `unimplemented!("flare query: <cause>")`. A placed pass that did
+//! not count is `scene_dropped_flare_<call>_<cause>`; a device read
+//! refused for a slot the guest ended is `scene_dropped_flare_read_device`.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use guest_layout::memory::GuestMemory;
@@ -156,8 +156,6 @@ pub const ALL_SETS: u8 = 0b111;
 /// One of the two calls, with its arm.
 pub struct Arm {
     name: &'static str,
-    calls: AtomicU64,
-    cut: AtomicU64,
     dropped: Mutex<std::collections::BTreeMap<&'static str, u64>>,
 }
 
@@ -165,8 +163,6 @@ impl Arm {
     pub const fn new(name: &'static str) -> Self {
         Self {
             name,
-            calls: AtomicU64::new(0),
-            cut: AtomicU64::new(0),
             dropped: Mutex::new(std::collections::BTreeMap::new()),
         }
     }
@@ -178,18 +174,12 @@ impl Arm {
     }
 
     fn counters(&self) -> Vec<(String, u64)> {
-        let mut out = vec![
-            (format!("flare_{}_calls", self.name), self.calls.load(Ordering::Relaxed)),
-            (format!("flare_{}_cut", self.name), self.cut.load(Ordering::Relaxed)),
-        ];
-        out.extend(
-            self.dropped
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .iter()
-                .map(|(c, n)| (format!("scene_dropped_flare_{}_{c}", self.name), *n)),
-        );
-        out
+        self.dropped
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .map(|(c, n)| (format!("scene_dropped_flare_{}_{c}", self.name), *n))
+            .collect()
     }
 }
 
@@ -496,20 +486,6 @@ pub fn cut_read(mem: &mut dyn GuestMemory, host: &dyn Host, state: &mut State, v
     Ok(())
 }
 
-/// Whether the native flare query is placed: with the native renderer
-/// on, unless `native-flare-query=off`.
-pub fn on(switches: &hooks::Switches) -> bool {
-    switches.feature(ID, true)
-}
-
-fn original(cpu: &mut runtime::CpuAbi, ctx: &mut runtime::ExecCtx, addr: u32) -> Result<runtime::TransferAbi, runtime::GuestFault> {
-    if let Some(original) = ctx.runtime().resolve_original(addr) {
-        return Ok(original.invoke(cpu, ctx, addr));
-    }
-    let event = ctx.emit(runtime::Event::UnsupportedTarget { pc: cpu.eip, target: addr, kind: runtime::abi::JUMP, route: runtime::abi::ENTRY });
-    Ok(runtime::TransferAbi::fault(event))
-}
-
 fn walk_call(cpu: &mut runtime::CpuAbi, ctx: &mut runtime::ExecCtx, addr: u32) -> Result<runtime::TransferAbi, runtime::GuestFault> {
     let rt = Arc::clone(ctx.runtime());
     let args: [u32; 6] = {
@@ -518,12 +494,10 @@ fn walk_call(cpu: &mut runtime::CpuAbi, ctx: &mut runtime::ExecCtx, addr: u32) -
     };
     let [view, mask, list, _count, query, callback] = args;
     if callback != QUERY_CALLBACK || query & 0xff != 1 || list != 0 || mask != QUERY_MASK {
-        // The draw pass (no tests): it polls no slot of the query's
-        // classes. The water's query is the ocean gate's, in Rust.
-        return original(cpu, ctx, addr);
+        // The draw pass's walk is `flare_pass`'s and the water's query the
+        // ocean gate's, both in Rust: no other walker call is expected.
+        unimplemented!("flare query: walker {addr:#x} called with view {view}, mask {mask:#x}, list {list:#x}, query {query:#x}, callback {callback:#x}");
     }
-    let arm = &QUERY;
-    arm.calls.fetch_add(1, Ordering::Relaxed);
     let made = host().ok_or("host").and_then(|host| {
         let mut mem = rt.memory();
         // The walker's gates: it does nothing.
@@ -534,29 +508,21 @@ fn walk_call(cpu: &mut runtime::CpuAbi, ctx: &mut runtime::ExecCtx, addr: u32) -
             commit_walk(&mut *mem, state, frame, &planned, counts)
         })
     });
-    match made {
-        Ok(()) => {
-            arm.cut.fetch_add(1, Ordering::Relaxed);
-        }
-        Err(cause) => arm.dropped(cause),
+    if let Err(cause) = made {
+        unimplemented!("flare query: walk {cause}");
     }
     ctx.memory().ret(cpu, 0x18)
 }
 
 fn read_call(cpu: &mut runtime::CpuAbi, ctx: &mut runtime::ExecCtx, _addr: u32) -> Result<runtime::TransferAbi, runtime::GuestFault> {
-    let arm = &READ;
-    arm.calls.fetch_add(1, Ordering::Relaxed);
     let rt = Arc::clone(ctx.runtime());
     let made = host().ok_or("host").and_then(|host| {
         let mut mem = rt.memory();
         let Some((view, frame)) = fl::read_gate(&Ro(&*mem)) else { return Ok(()) };
         with_state(|state| cut_read(&mut *mem, &*host, state, view, frame))
     });
-    match made {
-        Ok(()) => {
-            arm.cut.fetch_add(1, Ordering::Relaxed);
-        }
-        Err(cause) => arm.dropped(cause),
+    if let Err(cause) = made {
+        unimplemented!("flare query: read {cause}");
     }
     ctx.memory().ret(cpu, 0)
 }
@@ -573,10 +539,7 @@ impl Feature for NativeFlareQuery {
         // load reads the bytes the save kept, and a slot with no count is
         // asked of the device only when the guest ended it.
         b.snapshot(hooks::SnapshotPolicy::Stateless);
-        if !on(b.switches()) {
-            return Ok(());
-        }
-        b.raw().implement(&guest_layout::points::VISIBILITY_WALK, "native_flare_query_walk", walk_call).context_only();
+        b.raw().implement(&guest_layout::points::VISIBILITY_WALK, "native_flare_query_walk", walk_call).context_only().replaces_guest();
         b.raw().implement(&guest_layout::points::VISIBILITY_READ, "native_flare_query_read", read_call).context_only().replaces_guest();
         Ok(())
     }

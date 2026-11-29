@@ -511,7 +511,7 @@ fn main() -> Result<()> {
     } else {
         match studio::api::server::listen(&socket) {
             Ok(l) => {
-                app.info(format!("agent API on {}", socket.display()));
+                app.set_agent_socket(Some(socket.clone()));
                 Some(l)
             }
             Err(e) => {
@@ -873,6 +873,7 @@ impl ApplicationHandler for Runner {
                 self.api.pump(&mut self.app, rx)
             } else {
                 self.api.run_preview_asks(&mut self.app);
+                self.api.settle_waits(&mut self.app);
                 0
             }
         };
@@ -887,7 +888,9 @@ impl ApplicationHandler for Runner {
         // every tick (studio::perf::Redraw, docs/editor/agent-api.md,
         // "studio.perf").
         let held = (!self.keys.is_empty() || !self.buttons.is_empty()).then_some("held");
-        let busy = held.or(w.studio.busy());
+        let busy = held
+            .or(w.studio.busy())
+            .or(self.app.chat.busy().then_some("chat"));
         match self.redraw.next(now, busy) {
             studio::perf::Next::Draw(why) => {
                 self.redraw.drew(now);

@@ -93,7 +93,42 @@ pub(super) fn load(opened: &mut Opened, mode: TagId, device: &wgpu::Device, queu
     Ok(sections)
 }
 
-pub(super) fn draw(glue: &Glue, mem: &dyn GuestMemory, mode: TagId, inputs: frame_scene::LayerInputs, builder: &mut SceneBuilder) {
+/// The sky the ocean's reflection draws on its bound target: the same
+/// draws as the view's, recorded under the mirrored view the reflection
+/// made (`0x0003bd00` calls `0x00012fa0` for it, then the sky), at the
+/// reflection target's guest size.
+struct MirroredSky {
+    pass: ObjectsPass,
+    /// `c[0..12]`: the words `0x00012fa0` loads.
+    words: [u32; 48],
+}
+
+/// The reflection target's guest size (512 by 256, `Game(0x15)`).
+const REFLECTION_SIZE: (u32, u32) = (512, 256);
+
+/// `request` as the mirrored view gives it: its first twelve registers
+/// from the reflection's `words`, and the reflection target's guest size.
+fn mirrored_view(request: &native_render::program::ViewInputs, words: &[u32; 48]) -> native_render::program::ViewInputs {
+    let mut view = *request;
+    for (register, row) in view.constants.iter_mut().zip(words.chunks_exact(4)) {
+        *register = std::array::from_fn(|i| f32::from_bits(row[i]));
+    }
+    view.guest_size = REFLECTION_SIZE;
+    view
+}
+
+impl native_render::stage::Stage for MirroredSky {
+    fn name(&self) -> &'static str { "sky_reflection" }
+
+    fn samples(&self) -> Vec<frame_types::TargetRef> { native_render::stage::Stage::samples(&self.pass) }
+
+    fn record(&mut self, t: &gfx::external::ExternalAttachments, request: &native_render::program::ViewInputs) -> native_render::stage::StageWork {
+        let view = mirrored_view(request, &self.words);
+        native_render::stage::Stage::record(&mut self.pass, t, &view)
+    }
+}
+
+pub(super) fn draw(glue: &Glue, mem: &dyn GuestMemory, mode: TagId, inputs: frame_scene::LayerInputs, mirror: Option<&[u32; 48]>, builder: &mut SceneBuilder) {
     let Some((models, _)) = glue.load(mem) else {
         // The selected sky without its model: the map load has it resident
         // (`render_bridge::map_load`), so after it this stops by name;
@@ -114,7 +149,10 @@ pub(super) fn draw(glue: &Glue, mem: &dyn GuestMemory, mode: TagId, inputs: fram
     // layer-15 pass (the mask bit tested at `0x0004c88a`), so a sky with
     // none draws nothing there either: the frame keeps its clear behind
     // it. The load said so once ([`load`]).
-    if sections.is_empty() { return; }
+    if sections.is_empty() {
+        render_bridge::native_sky::step("no_layer_15_part");
+        return;
+    }
     let reader = crate::native_world_glue::ReadMemory(mem);
     let index = builder.push_layer(LayerPass {
         layer: LAYER, stencil_off: false, texaccum: false, items: 0..0, remainder: 0, inputs,
@@ -152,11 +190,29 @@ pub(super) fn draw(glue: &Glue, mem: &dyn GuestMemory, mode: TagId, inputs: fram
         if !lit.frame_pipelines_ready(&gpu, colour, depth, &draws)
             .unwrap_or_else(|why| panic!("one_frame: sky pipeline: {why}"))
         {
+            render_bridge::native_sky::step("pipeline_held");
             render_bridge::frame_wait::hold("sky");
             return;
         }
     }
-    push_objects(u32::from(view.key.view), ObjectsPass { slot: ViewSlot::Late, models, draws, texaccum: None });
+    // What the frame will issue, for a sky that is in the scene and not on
+    // screen (`render.scene`: `sky_pushed`, `sky_draw_<shape>`).
+    render_bridge::native_sky::step("pushed");
+    for (_, d) in &draws {
+        let s = &d.state;
+        render_bridge::native_sky::step(render_bridge::native_sky::draw_shape(
+            s.depth_compare, s.depth_write, s.blend.is_some(), u32::from(s.color_writes.bits()), s.w_clamp));
+    }
+    let pass = ObjectsPass { slot: ViewSlot::Late, models, draws, texaccum: None };
+    match mirror {
+        None => push_objects(u32::from(view.key.view), pass),
+        // Pushed in order with the reflection's bind and clear, so it
+        // draws on the target they bound.
+        Some(words) => native_render::stage::frame_builder().push(native_render::stage::FrameOp::Stage {
+            slot: frame_types::SlotAt { slot: frame_types::Slot::AfterLights, view: view.key.view },
+            stage: Box::new(MirroredSky { pass, words: *words }),
+        }),
+    }
 }
 
 #[cfg(test)]
@@ -167,6 +223,23 @@ mod tests {
     /// (`0x0004c690`'s `0x10` to `0x1d78`): the resolved draw clamps W, so
     /// a sky past the far plane fills the background instead of clipping
     /// away.
+    #[test]
+    fn the_reflections_sky_takes_the_mirrored_registers_and_the_targets_size() {
+        let request = native_render::program::ViewInputs {
+            constants: std::array::from_fn(|_| [1.0; 4]),
+            guest_size: (640, 480),
+            size: (1280, 960),
+            z_scale: 7.0,
+            w_clip: None,
+        };
+        let words: [u32; 48] = std::array::from_fn(|i| (i as f32).to_bits());
+        let view = mirrored_view(&request, &words);
+        assert_eq!(view.constants[0], [0.0, 1.0, 2.0, 3.0]);
+        assert_eq!(view.constants[11], [44.0, 45.0, 46.0, 47.0]);
+        assert_eq!(view.constants[12], [1.0; 4], "past the transform, the view's");
+        assert_eq!((view.guest_size, view.size, view.z_scale), (REFLECTION_SIZE, (1280, 960), 7.0));
+    }
+
     #[test]
     fn the_sky_draws_unculled_with_its_depth_clamped() {
         let states = sky_states();

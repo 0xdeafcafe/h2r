@@ -11,6 +11,7 @@ pub(super) fn draw(
     focused: bool,
 ) {
     let list = ui.get_window_draw_list();
+    let font = ui.current_font();
     let [width, height] = cell_size;
     let highlight = ui.style_color(StyleColor::TextSelectedBg);
     let show_cursor = focused && (!screen.cursor_blink || ui.time() % 1.0 < 0.5);
@@ -77,9 +78,20 @@ pub(super) fn draw(
                 }
             }
             if !cell.wide_continuation && !text.is_empty() {
-                list.add_text([x, y], fg, text);
-                if cell.bold {
-                    list.add_text([x + 0.7, y], fg, text);
+                if drawable(text, |c| font.is_glyph_in_font(c)) {
+                    list.add_text([x, y], fg, text);
+                    if cell.bold {
+                        list.add_text([x + 0.7, y], fg, text);
+                    }
+                } else {
+                    // The font has no glyph: one hollow box over the cell
+                    // (two for a wide glyph), never Dear ImGui's "?".
+                    let span = if screen.cell(row, col + 1).is_some_and(|c| c.wide_continuation) {
+                        2.0
+                    } else {
+                        1.0
+                    };
+                    missing_box(&list, [x, y], [span * width, height], fg);
                 }
             }
             if cell.underline {
@@ -107,6 +119,22 @@ pub(super) fn draw(
             }
         }
     }
+}
+
+/// Whether every scalar of a cell's text can be drawn. Control characters
+/// and spaces need no glyph.
+fn drawable(text: &str, has: impl Fn(char) -> bool) -> bool {
+    text.chars().all(|c| c.is_control() || c.is_whitespace() || has(c))
+}
+
+fn missing_box(list: &dear_imgui_rs::DrawListMut<'_>, at: [f32; 2], size: [f32; 2], fg: [f32; 4]) {
+    let inset = (size[1] * 0.2).round();
+    list.add_rect(
+        [at[0] + 1.0, at[1] + inset],
+        [at[0] + size[0] - 1.0, at[1] + size[1] - inset],
+        fg,
+    )
+    .build();
 }
 
 fn colour(value: Color, default: [f32; 4]) -> [f32; 4] {
@@ -145,4 +173,19 @@ fn colour(value: Color, default: [f32; 4]) -> [f32; 4] {
         f32::from(rgb[2]) / 255.0,
         1.0,
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::drawable;
+
+    #[test]
+    fn a_cell_with_a_missing_glyph_is_not_drawable() {
+        let has = |c: char| c != '\u{E0B0}';
+        assert!(drawable("a", has));
+        assert!(drawable("", has));
+        assert!(drawable(" ", has));
+        assert!(!drawable("\u{E0B0}", has));
+        assert!(!drawable("e\u{E0B0}", has));
+    }
 }

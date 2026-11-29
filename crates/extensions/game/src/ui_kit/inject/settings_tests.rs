@@ -173,3 +173,48 @@ fn a_list_is_a_repeat_of_slots() {
     assert_eq!(page.1.len(), 5);
     assert_eq!(sily(&mut map, page.1[2]).0, 4200);
 }
+
+/// The goof's old bytes (its old pages' refs blocks and the other blocks
+/// its root points at) are read at their old addresses by the editor's
+/// loader (`0x149f88`) and the community variants. Once the goof is a
+/// block tree the builder must not hand that range to the new `sily` tags.
+#[test]
+fn the_goofs_old_blocks_are_left_where_they_were() {
+    let original = menu_with_goof();
+    let mut old_map = Map::from_reader(Cursor::new(original.clone())).unwrap();
+    let old_goof = old_map
+        .tags()
+        .iter()
+        .find(|t| t.group == ui::VARIANT_SETTINGS)
+        .unwrap()
+        .id;
+    let set = map::build::TagSet::from_map(&mut old_map).unwrap();
+    let Some(map::build::TagPayload::Pinned { address, bytes }) =
+        set.tag(old_goof).map(|t| &t.payload)
+    else {
+        panic!("the goof is pinned in a decomposed map");
+    };
+    let (address, bytes) = (*address, bytes.clone());
+
+    let built = add_settings(&original, &docs()).unwrap();
+    let mut map = Map::from_reader(Cursor::new(built)).unwrap();
+    let mut src = MapSource::new(&mut map);
+    assert_eq!(
+        src.read(address, bytes.len() as u32).unwrap().to_vec(),
+        bytes,
+        "the old goof range was overwritten"
+    );
+
+    // Every sily the pages name is whole and word-aligned.
+    let pages = pages(&mut map);
+    assert_eq!(pages.len(), 2);
+    let ids: Vec<TagId> = pages.iter().flat_map(|p| p.1.clone()).collect();
+    assert_eq!(ids.len(), 3);
+    for id in ids {
+        let mut src = MapSource::new(&mut map);
+        let at = src.address(id).expect("a sily has an address");
+        assert_eq!(at % 4, 0, "{id:?} at {at:#x}");
+        src.read(at, 0x24).expect("a sily reads whole");
+        sily(&mut map, id);
+    }
+}

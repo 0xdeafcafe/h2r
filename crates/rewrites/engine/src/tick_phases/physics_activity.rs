@@ -377,6 +377,8 @@ pub(crate) mod tests {
     /// An empty pool: the refresh and the merge are the only calls, and
     /// the rank list is empty.
     pub(crate) fn idle(g: &mut FakeGuest) {
+        // The phase reads the distance constant (`env`) even for an empty pool.
+        g.map(FAR & !0xfff, 0x1000);
         g.put_u32(POOL, P)
             .put_u32(P + HEADER_SIZE, ENTRY_SIZE)
             .put_u32(P + HEADER_DATA, DATA)

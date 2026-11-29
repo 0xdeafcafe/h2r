@@ -296,10 +296,7 @@ frustum setup at `0x000c1d90` supplies the light lenses
 ([Visibility in Rust](native-visibility.md)). Effect producers decide when
 effects are ready to queue.
 
-Frame stats record `native_scene_lists_<stage>_native`, `_fallback` and
-the associated `_memory`, `_layout` or `_unsupported` reason. Object
-setup also reports `_residency`, `_lighting`, `_palette` and
-`_object_model` for the corresponding guest service paths. Counts are
+Frame stats record `native_scene_lists_<stage>_native`: no other column, since a call the Rust build cannot make panics by name. Counts are
 per list, setup or append, depending on the stage.
 
 For timing, compare `impl.render.native=off` with the default, using
@@ -530,8 +527,8 @@ model bounds and section flags.
 
 `IndexedPass::for_sky` checks those rows against the draw's vertex constants
 and supplies them to the vertex program. The constants, program and textures are the ones bound at
-issue, and the pipeline takes the draw's own cull mode. A strip it refuses keeps its guest draw, counted
-`scene_kept_sky_<cause>`.
+issue, and the pipeline takes the draw's own cull mode. A strip it refuses is `unimplemented!` at its call site, naming
+the `sky::Refusal`.
 
 The scene sets stencil mode 2 before the sky call at `0x0002c0bc` and
 restores mode 0 afterwards. The native strip takes its stencil from the draw,

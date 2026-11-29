@@ -1,5 +1,6 @@
 //! Scene front-end hooks. Every operation is synchronous against the active
-//! render memory so a render-thread fallback can resume at the next guest call.
+//! render memory. A walk of the render callers' that the cut cannot make is
+//! `unimplemented!`; a walk from any other caller continues into the guest.
 
 use guest_layout::memory::GuestMemory;
 use guest_layout::points;
@@ -22,47 +23,49 @@ pub(super) fn install(b: &mut Builder) {
                     Walk::Clusters => c.cpu.ebx,
                     Walk::Placements => match m.u32(c.cpu.esp.wrapping_add(4)) {
                         Ok(vis) => vis,
+                        // No frame to read: not a caller this cut knows.
                         Err(_) => return Ok(Flow::Continue),
                     },
                 };
                 let sp = c.cpu.esp;
+                // A walk from neither the main view's loop nor the caster
+                // is another caller's: the guest's.
                 if m.u32(sp).ok() != Some(site) && !caster_walk(&*m, sp, walk, vis) {
                     return Ok(Flow::Continue);
                 }
                 world_walk::publish(&mut *m, vis, walk, c.cpu.mxcsr, c.cpu.x87.control)
             };
-            if let Some(sections) = visited {
-                Stage::World.count(Metric::WalkSections, u64::from(sections));
-                return c.ret(cleanup).map(Flow::Return);
-            }
-            Ok(Flow::Continue)
+            let Some(sections) = visited else {
+                unimplemented!("world walk: the {walk:?} record walk does not publish (rounding mode or visibility)");
+            };
+            Stage::World.count(Metric::WalkSections, u64::from(sections));
+            c.ret(cleanup).map(Flow::Return)
         }).context_only();
     }
 
     b.raw().before(&points::WORLD_VISIBILITY_FLAGS, "native_world_resident_row", |c| {
-        let result = {
+        let (resume, sections) = {
             let mut m = c.ctx.runtime().memory();
             let sp = c.cpu.esp;
-            (|| {
-                let (walk, index, resume) = match m.u32(sp).ok()? {
-                    0x0013_33b5 => (Walk::Clusters, c.cpu.edi, 0x0013_3509),
-                    0x0013_3582 => (Walk::Placements, c.cpu.ebx, 0x0013_36d8),
-                    _ => return None,
-                };
-                let vis = m.u32(sp.checked_add(4)?).ok()?;
-                let sections = world_walk::publish_slice(&mut *m, vis, walk, c.cpu.mxcsr,
-                    c.cpu.x87.control, Some(index))?;
-                Some((resume, sections))
-            })()
+            let (walk, index, resume) = match m.u32(sp).ok() {
+                Some(0x0013_33b5) => (Walk::Clusters, c.cpu.edi, 0x0013_3509),
+                Some(0x0013_3582) => (Walk::Placements, c.cpu.ebx, 0x0013_36d8),
+                // Another caller's row: the guest's.
+                _ => return Ok(Flow::Continue),
+            };
+            let sections = sp.checked_add(4).and_then(|at| m.u32(at).ok()).and_then(|vis| {
+                world_walk::publish_slice(&mut *m, vis, walk, c.cpu.mxcsr, c.cpu.x87.control, Some(index))
+            });
+            let Some(sections) = sections else {
+                unimplemented!("world walk: the {walk:?} resident row {index} does not publish");
+            };
+            (resume, sections)
         };
-        if let Some((resume, sections)) = result {
-            // Finish this one iteration at the real post-record call site.
-            // The loop reloads the list and counts and preserves its cursor.
-            c.cpu.esp = c.cpu.esp.wrapping_add(8);
-            Stage::World.count(Metric::WalkSections, u64::from(sections));
-            return Ok(Flow::Return(runtime::TransferAbi::resume(resume)));
-        }
-        Ok(Flow::Continue)
+        // Finish this one iteration at the real post-record call site.
+        // The loop reloads the list and counts and preserves its cursor.
+        c.cpu.esp = c.cpu.esp.wrapping_add(8);
+        Stage::World.count(Metric::WalkSections, u64::from(sections));
+        Ok(Flow::Return(runtime::TransferAbi::resume(resume)))
     }).context_only();
 
     b.raw().before(&points::RENDER_STATES, "native_world_shader_states", |c| {

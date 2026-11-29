@@ -466,6 +466,15 @@ fn answer(cpu: &mut Cpu, g: &mut Guest, target: u32, n: usize, case: u32) {
         cpu.eip = ret;
         return;
     }
+    if LIGHTS_FAKE.with(std::cell::Cell::get) {
+        // The lights' callees answer by what they read, not by the call's
+        // place in the run (`lights_answer`): the typed row's callouts are
+        // answered by the same function.
+        lights_answer(cpu, g, target);
+        cpu.gpr[4] = sp + 4 + cleanup(target);
+        cpu.eip = ret;
+        return;
+    }
     callout_writes(g, sp, target, n, case);
     let seed = target.wrapping_mul(0x9127).rotate_left(n as u32 % 32) ^ case;
     cpu.gpr[0] = match target {
@@ -665,6 +674,8 @@ struct Record {
     callouts: Vec<Callout>,
     resumes: Vec<u32>,
     end: Callout,
+    /// The memory the root returned with.
+    guest: Option<Guest>,
 }
 
 struct Harness<'a> {
@@ -679,7 +690,10 @@ impl Harness<'_> {
     /// ([`INLINED`]): code a run executes itself. Everything else is a
     /// callout.
     fn tree(&self, pc: u32) -> bool {
-        pc == self.root || self.table.owns(pc) || INLINED.contains(&pc)
+        pc == self.root
+            || self.table.owns(pc)
+            || INLINED.contains(&pc)
+            || LIGHTS_TREE.with(|t| t.get().contains(&pc))
     }
 
     /// Step the lifted code from `cpu.eip` to the next transfer the run
@@ -718,7 +732,7 @@ impl Harness<'_> {
     fn run(&mut self, mut cpu: Cpu, mut g: Guest, rust: &dyn Fn(usize) -> bool) -> Record {
         let entry_esp = cpu.gpr[4];
         baseline(&g);
-        let mut rec = Record { callouts: Vec::new(), resumes: Vec::new(), end: callout(&cpu, &g, TransferAbi::ret(0)) };
+        let mut rec = Record { callouts: Vec::new(), resumes: Vec::new(), end: callout(&cpu, &g, TransferAbi::ret(0)), guest: None };
         for _ in 0..4096 {
             let k = rec.callouts.len();
             let pc = cpu.eip;
@@ -741,6 +755,7 @@ impl Harness<'_> {
                 abi::RETURN => {
                     if cpu.gpr[4] > entry_esp {
                         rec.end = callout(&cpu, &g, t);
+                        rec.guest = Some(g);
                         return rec;
                     }
                     false
@@ -753,6 +768,7 @@ impl Harness<'_> {
                 if cpu.gpr[4] > entry_esp {
                     // A tail callout returned to the root's caller.
                     rec.end = callout(&cpu, &g, TransferAbi::ret(cpu.eip));
+                    rec.guest = Some(g);
                     return rec;
                 }
             }
@@ -2432,21 +2448,32 @@ fn shell_in(point: &points::Point, cases: u32, table: &Table, mxcsr: Option<u32>
     }
 }
 
-// Slice 5: lights. A synthetic light datum array of eight elements whose
-// owners and marker parents are pool objects, one light definition with
-// the three modulation blocks, and a game-time record; the roots are the
-// walk, the record update, its modulation step and the three list
-// operations. The light lists, the datum iterator and the cluster
-// queries stay callouts: the iterator is answered from the synthetic
-// bitmap, so the walk visits the lights retail would. No light has a
-// function source (`+54` is `ffff`), so the record update's `bab40` path
-// and the link's owner-marker path (`b8c40`, `16640f`, `b8d30`) are not
-// reached here; the marker-parent path is.
+// Slice L1: lights (docs/engine/sim-world-design.md). A synthetic light
+// datum array of eight elements whose owners and marker parents are pool
+// objects, one light definition with the three modulation blocks, and a
+// game-time record; the roots are the walk `c1400` and the record update
+// `c0c80`. Each runs as the lifted original alone (the update, its
+// modulation step and the unlink and expiry stepped inline) and as the
+// typed row over the world's light and object stores
+// (`engine::lights_seam`). The callees that are guest functions answer by
+// what they read ([`lights_fake`]) on both sides, so the callouts they
+// make, the lights array and the objects' flag words must agree. The datum
+// iterator is answered from the synthetic bitmap and the datum delete from
+// the pool's. Only one light case has a function source (`+54` is `ffff`
+// otherwise), so the `bab40` path is reached once.
 
-/// Every guest function a slice 5 body calls that no earlier table
+/// Every guest function a light root calls that no earlier table
 /// lists, with the bytes its `ret` pops (docs/engine/object-update.md,
 /// "Slice 5 bodies").
 const SLICE_5_CALLEES: &[(u32, u32)] = &[
+    // The light update, its modulation step, the link and the unlink and
+    // expiry are the lifted original's now: a callout of a root that calls
+    // them (`post.rs`'s attachment refresh).
+    (0xc0c80, 4),
+    (0xc0b00, 16),
+    (0xc2d00, 4),
+    (0xc3220, 0),
+    (0xc3260, 8),
     (0x16bc00, 0),
     (0x1cae40, 8),
     (0xbad50, 0),
@@ -2514,7 +2541,11 @@ fn slice_5_answer(cpu: &mut Cpu, g: &mut Guest, target: u32) -> bool {
 /// The light array, its definition and the game time, varied by `case`.
 fn lights(g: &mut Guest, case: u32) {
     word(g, LIGHT_ARRAY_GLOBAL, LIGHT_ARRAY);
+    g.set_u16(LIGHT_ARRAY, 0x696c).unwrap();
+    word(g, LIGHT_ARRAY + 0x20, LIGHT_COUNT);
     word(g, LIGHT_ARRAY + 0x24, LIGHT_STRIDE);
+    word(g, LIGHT_ARRAY + 0x3c, [0u32, 0b101, 0b1_1110, 0xff, 0b1001_0110, 0b10_0001][case as usize % 6].count_ones());
+    g.set_u16(LIGHT_ARRAY + 0x40, 0x8100).unwrap();
     word(g, LIGHT_ARRAY + 0x38, [0, 3, 5, 8, 8, 6][case as usize % 6]);
     word(g, LIGHT_ARRAY + 0x44, LIGHT_DATA);
     word(g, LIGHT_ARRAY + 0x48, LIGHT_BITS);
@@ -2595,69 +2626,363 @@ fn lights(g: &mut Guest, case: u32) {
     }
 }
 
-/// The arguments of a slice 5 root, on the planted stack and in registers.
-fn light_entry(g: &mut Guest, cpu: &mut Cpu, root: u32, case: u32) {
-    let i = case % LIGHT_COUNT;
-    let h = light_handle(i);
-    let l = light(i);
-    match root {
-        r if r == points::LIGHT_UNLINK.base => cpu.gpr[0] = h,
-        r if r == points::LIGHT_RECORD_PHASE.base => {
-            cpu.gpr[0] = l + 0xd4;
-            cpu.gpr[1] = LIGHT_DEF + 0xc0;
-            word(g, STACK + 4, h);
-            f32w(g, STACK + 8, 0.5);
-            word(g, STACK + 12, l + 0xec);
-            word(g, STACK + 16, l + 0xf0);
-        }
-        _ => {
-            word(g, STACK + 4, h);
-            word(g, STACK + 8, case % 2);
-        }
+/// The arguments of a light root on the planted stack: the light, for the
+/// record update.
+fn light_entry(g: &mut Guest, root: u32, case: u32) {
+    if root == points::LIGHT_RECORD_UPDATE.base {
+        word(g, STACK + 4, light_handle(case % LIGHT_COUNT));
     }
 }
 
-/// [`transcripts`] over the light array.
+std::thread_local! {
+    /// The lifted functions a lights root steps inline: the record update,
+    /// its modulation step and the unlink and expiry. The link `c2d00` and
+    /// the list removal `1cae40` are callouts on both sides.
+    static LIGHTS_TREE: std::cell::Cell<&'static [u32]> = const { std::cell::Cell::new(&[]) };
+    /// Whether `answer` answers by [`lights_fake`].
+    static LIGHTS_FAKE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// The callouts [`lights_fake`] answered: target and a digest of what
+    /// the callee read.
+    static LIGHTS_LOG: std::cell::RefCell<Vec<(u32, u32)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// What a lights callee is called with: the registers it reads, XMM0 and
+/// XMM1 and XMM5 and XMM7, and its stack arguments.
+struct LightsIn {
+    eax: u32,
+    ecx: u32,
+    ebx: u32,
+    esi: u32,
+    edi: u32,
+    xmm0: u32,
+    xmm1: u32,
+    xmm5: u32,
+    xmm7: u32,
+    args: [u32; 4],
+}
+
+/// What it leaves: `eax` and XMM0.
+struct LightsOut {
+    eax: u32,
+    xmm0: Option<u32>,
+}
+
+fn mix(words: &[u32]) -> u32 {
+    let mut h = 0x811c_9dc5u32;
+    for w in words {
+        h = (h ^ w).wrapping_mul(0x0100_0193).rotate_left(5);
+    }
+    h
+}
+
+/// A float in `[0, 1)` from a hash.
+fn float_of(h: u32) -> u32 {
+    (((h >> 8) & 0xfff) as f32 / 4096.0).to_bits()
+}
+
+fn words_at(g: &Guest, at: u32, n: u32) -> Vec<u32> {
+    (0..n).map(|i| g.u32(at + 4 * i).unwrap()).collect()
+}
+
+/// Answer a callee of the lights: a pure function of what it reads, with
+/// its writes to memory, `eax` and XMM0 (`LIGHTS_LOG` keeps a digest of the
+/// call). A pointer argument is read through, never hashed, so the lifted
+/// frame and the typed scratch block answer alike. `None` for a target that
+/// is not one of the row's.
+fn lights_fake(g: &mut Guest, target: u32, c: &LightsIn) -> Option<LightsOut> {
+    let a = c.args;
+    let mut out = LightsOut { eax: 1, xmm0: None };
+    let digest = match target {
+        t if t == points::OBJECT_FUNCTION_VALUE.base => {
+            let h = mix(&[a[0], a[1]]);
+            word(g, a[2], float_of(h));
+            h
+        }
+        0xbad50 => {
+            let h = mix(&[c.eax, c.edi]);
+            for k in 0..3 {
+                word(g, c.esi + 4 * k, float_of(h.rotate_left(k * 7)));
+            }
+            h
+        }
+        0x131d60 => {
+            let mut inputs = vec![c.eax, c.xmm7];
+            inputs.extend(words_at(g, c.ebx, 3));
+            inputs.extend(words_at(g, a[0], 3));
+            inputs.extend(words_at(g, a[1], 3));
+            let h = mix(&inputs);
+            for k in 0..3 {
+                word(g, c.ecx + 4 * k, float_of(h.rotate_left(k * 5)));
+            }
+            h
+        }
+        0x17ca10 => {
+            let h = mix(&[c.eax & 0xffff, c.xmm0, c.xmm1]);
+            out.xmm0 = Some(float_of(h));
+            h
+        }
+        0x131c20 => {
+            let mut inputs = vec![c.eax, c.xmm5];
+            inputs.extend(words_at(g, c.ecx, 3));
+            inputs.extend(words_at(g, c.esi, 3));
+            let h = mix(&inputs);
+            for k in 0..3 {
+                word(g, c.edi + 4 * k, float_of(h.rotate_left(k * 3)));
+            }
+            h
+        }
+        t if t == points::OBJECT_ROOT.base => {
+            out.eax = c.ecx;
+            mix(&[c.ecx])
+        }
+        0xb9ce0 => {
+            let h = mix(&[c.ecx]);
+            out.eax = h & 1;
+            h
+        }
+        0xb9d20 => {
+            let h = mix(&[c.eax]);
+            out.eax = h & 1;
+            h
+        }
+        0x13b390 => {
+            let h = mix(&[c.edi, a[0], a[1]]);
+            out.xmm0 = Some(float_of(h));
+            h
+        }
+        0x13bc00 => {
+            let h = mix(&[c.ecx, a[0]]);
+            out.eax = h & 0x00ff_ffff;
+            h
+        }
+        0x13bb90 => {
+            let h = mix(&[c.eax, a[0], a[1]]);
+            out.xmm0 = Some(float_of(h));
+            h
+        }
+        t if t == points::LIGHT_LINK.base => {
+            // The link: the element's list cell.
+            let h = mix(&[a[0]]);
+            word(g, LIGHT_DATA + (a[0] & 0xffff) * LIGHT_STRIDE + 0x10, h);
+            h
+        }
+        0x1cae40 => {
+            let h = mix(&[c.edi, a[0]]);
+            word(g, a[1], h);
+            h
+        }
+        _ => return None,
+    };
+    LIGHTS_LOG.with(|l| l.borrow_mut().push((target, digest)));
+    Some(out)
+}
+
+/// `answer`'s hook: the lifted side's registers into [`lights_fake`], and
+/// its results back. The datum delete `16ba40` (`eax` the handle) is the
+/// pool's own delete over the array, as the typed side's delete.
+fn lights_answer(cpu: &mut Cpu, g: &mut Guest, target: u32) {
+    let sp = cpu.gpr[4];
+    if target == 0x16ba40 {
+        let mut table = ::sim_objects::LightTable::import(&*g as &dyn guest_layout::memory::GuestMemory)
+            .unwrap()
+            .expect("a lights array");
+        table.delete(::sim_world::Handle::from_raw(cpu.gpr[0])).expect("a live light");
+        table.scatter(g as &mut dyn guest_layout::memory::GuestMemory).unwrap();
+        return;
+    }
+    let c = LightsIn {
+        eax: cpu.gpr[0],
+        ecx: cpu.gpr[1],
+        ebx: cpu.gpr[3],
+        esi: cpu.gpr[6],
+        edi: cpu.gpr[7],
+        xmm0: cpu.xmm[0] as u32,
+        xmm1: cpu.xmm[1] as u32,
+        xmm5: cpu.xmm[5] as u32,
+        xmm7: cpu.xmm[7] as u32,
+        args: [0, 4, 8, 12].map(|k| g.u32(sp + 4 + k).unwrap_or(0)),
+    };
+    let out = lights_fake(g, target, &c).unwrap_or_else(|| panic!("lights: an unexpected callout {target:#x}"));
+    cpu.gpr[0] = out.eax;
+    if let Some(x) = out.xmm0 {
+        cpu.xmm[0] = u128::from(x);
+    }
+}
+
+/// The lights array a root left: its allocation words, the live bitmap and
+/// every live element. A freed slot's bytes are not retail's to keep.
+fn light_state(g: &Guest) -> Vec<u8> {
+    let mut v = Vec::new();
+    for off in [0x34, 0x38, 0x3c, 0x40] {
+        v.extend(g.u32(LIGHT_ARRAY + off).unwrap().to_le_bytes());
+    }
+    let bits = g.u32(LIGHT_BITS).unwrap();
+    v.extend(bits.to_le_bytes());
+    for i in 0..g.u32(LIGHT_ARRAY + 0x38).unwrap() {
+        if bits & (1 << i) != 0 {
+            let mut e = vec![0u8; LIGHT_STRIDE as usize];
+            g.read_bytes(light(i), &mut e, 1).unwrap();
+            v.extend(e);
+        }
+    }
+    v
+}
+
+/// Whether light `i` is live in the array `lights` set.
+fn light_live(g: &Guest, i: u32) -> bool {
+    i < g.u32(LIGHT_ARRAY + 0x38).unwrap() && g.u32(LIGHT_BITS).unwrap() & (1 << i) != 0
+}
+
+/// The pool's objects as the world's object table, each with the body the
+/// lights read.
+fn light_objects(g: &Guest) -> ::sim_objects::ObjectTable {
+    let mut t = ::sim_objects::ObjectTable::default();
+    for slot in 0..SLOTS {
+        let h = DATA + 12 * slot;
+        let body = RECORDS + BODY * slot;
+        let mut bytes = vec![0u8; 0x2b8];
+        g.read_bytes(body, &mut bytes, 1).unwrap();
+        t.alloc(::sim_objects::ObjectRecord {
+            flags: g.u8(h + 2).unwrap(),
+            kind: g.u8(h + 3).unwrap(),
+            cluster: 0,
+            body_size: 0x2b8,
+            body_addr: body,
+            body: bytes,
+        })
+        .expect("room for the pool's objects");
+    }
+    t.clear_dirty();
+    t
+}
+
+/// The typed row for `point` (the walk or the record update) over `g`: the
+/// callouts answered by [`lights_fake`]. Returns the memory after and the
+/// objects' body words at `+4`.
+fn lights_typed(g: Guest, point: &points::Point, case: u32) -> (Guest, Vec<u32>) {
+    use ::sim_objects::store::{LightsStore, ObjectStore};
+    use guest_layout::entry::{self, Cx, EntryFuture, Regs, Ret, Step};
+    use std::sync::{Arc, Mutex};
+
+    let lights = Arc::new(Mutex::new(
+        ::sim_objects::LightTable::import(&g as &dyn guest_layout::memory::GuestMemory).unwrap().unwrap(),
+    ));
+    let objects = Arc::new(Mutex::new(light_objects(&g)));
+    let step = if point.base == points::LIGHTS_UPDATE.base {
+        engine::lights_seam::rows::WALK
+    } else {
+        engine::lights_seam::rows::UPDATE
+    };
+    engine::lights_seam::rows::UPDATE_LIGHT.with(|c| c.set(light_handle(case % LIGHT_COUNT)));
+    let mem = Arc::new(Mutex::new(g));
+    let cx = Cx::new(Arc::clone(&mem), Regs { esp: STACK, ..Default::default() });
+    let (cx_row, lights_row, objects_row) = (cx.clone(), Arc::clone(&lights), Arc::clone(&objects));
+    let mut fut: EntryFuture = Box::pin(async move {
+        let mut world = ::sim_world::World::new(1);
+        world.attach(Box::new(LightsStore(Arc::clone(&lights_row)))).unwrap();
+        world.attach(Box::new(ObjectStore(Arc::clone(&objects_row)))).unwrap();
+        let tick = ::sim_world::Tick::new(1, 30);
+        engine::lights_seam::run_row(&cx_row, &mut world, &lights_row, &objects_row, step, &tick).await?;
+        Ok(Ret::new(0, 0))
+    });
+    let mut calls = 0;
+    loop {
+        calls += 1;
+        assert!(calls < 4096, "{}: never ends after {calls} callouts", point.name);
+        match entry::poll(&mut fut, &cx) {
+            Step::Done(r) => {
+                r.unwrap();
+                break;
+            }
+            Step::Call(c) => {
+                let regs = {
+                    let mut g = mem.lock().unwrap();
+                    let input = LightsIn {
+                        eax: c.eax.unwrap_or(0),
+                        ecx: c.ecx.unwrap_or(0),
+                        ebx: c.ebx.unwrap_or(0),
+                        esi: c.esi.unwrap_or(0),
+                        edi: c.edi.unwrap_or(0),
+                        xmm0: c.xmm0.unwrap_or(0) as u32,
+                        xmm1: c.xmm1.unwrap_or(0) as u32,
+                        xmm5: c.xmm_hi[2].unwrap_or(0) as u32,
+                        xmm7: c.xmm_hi[4].unwrap_or(0) as u32,
+                        args: [0, 1, 2, 3].map(|k| c.args.get(k).copied().unwrap_or(0)),
+                    };
+                    let out = lights_fake(&mut g, c.target, &input)
+                        .unwrap_or_else(|| panic!("{}: an unexpected callout {:#x}", point.name, c.target));
+                    Regs { eax: out.eax, xmm0: out.xmm0.map_or(0, u128::from), ..Default::default() }
+                };
+                entry::resume(&cx, regs);
+            }
+        }
+    }
+    drop(fut);
+    drop(cx);
+    let g = Arc::try_unwrap(mem).ok().expect("the row kept no memory handle").into_inner().unwrap();
+    let words = {
+        let t = ::sim_objects::store::lock_objects(&objects);
+        (0..SLOTS)
+            .map(|s| ::sim_objects::lights::ObjectAccess::body_u32(&*t, s as u16, 4).unwrap())
+            .collect()
+    };
+    (g, words)
+}
+
+/// A light root: the lifted original alone against the typed row, over the
+/// light array. The callees answer by what they read ([`lights_fake`]) on
+/// both sides; the callouts' targets and digests, the lights array and the
+/// objects' flag words must agree.
 fn lit(point: &points::Point, cases: u32) {
     let Some((image, ram)) = image() else { return };
-    let table: &Table = &*sim_objects::TABLE;
+    let table = Table::new(std::iter::empty()).expect("an empty table");
     let mut code = image.original();
     code.prime(point.base);
-    for body in table.bodies() {
-        code.prime(body.point.base);
-    }
     assert!(code.insn(point.base).is_some(), "{}", point.name);
-    assert!(table.owns(point.base), "{} is a body", point.name);
-    FLOATS.with(|x| x.set(floats(point.base)));
-    let mut h = Harness { code: &mut code, table, root: point.base, case: 0 };
+    FLOATS.with(|x| x.set(false));
+    // The lifted functions the root steps inline.
+    let inline: &'static [u32] = if point.base == points::LIGHTS_UPDATE.base {
+        &[0xc0c80, 0xc0b00, 0xc3220, 0xc3260]
+    } else {
+        &[0xc0b00, 0xc3220]
+    };
+    for &f in inline {
+        code.prime(f);
+    }
+    LIGHTS_TREE.with(|t| t.set(inline));
+    LIGHTS_FAKE.with(|f| f.set(true));
+    let mut h = Harness { code: &mut code, table: &table, root: point.base, case: 0 };
+    let mut compared = 0;
     for case in 0..cases {
         h.case = case;
         let fresh = || {
-            let (mut cpu, mut g) = start(ram, point.base, case);
+            let (cpu, mut g) = start(ram, point.base, case);
             lights(&mut g, case);
-            light_entry(&mut g, &mut cpu, point.base, case);
+            light_entry(&mut g, point.base, case);
             (cpu, g)
         };
         let (cpu, g) = fresh();
+        if point.base == points::LIGHT_RECORD_UPDATE.base && !light_live(&g, case % LIGHT_COUNT) {
+            // The update of a light that is not live does nothing in the
+            // typed row; the lifted function would read a stale element.
+            continue;
+        }
+        LIGHTS_LOG.with(|l| l.borrow_mut().clear());
         let reference = h.run(cpu, g, &|_| false);
-        if point.base == points::LIGHT_RECORD_UPDATE.base && case == 1 {
-            assert_eq!(reference.callouts.iter().filter(|call| call.target == 0x131d60).count(), 2);
-        }
-        let (cpu, g) = fresh();
-        let fused = h.run(cpu, g, &|_| true);
-        check(&format!("{} case {case} fused", point.name), &reference, &fused);
-        for (k, &pc) in reference.resumes.iter().enumerate() {
-            if table.at(pc).is_none() {
-                continue;
-            }
-            let (cpu, g) = fresh();
-            let into = h.run(cpu, g, &|i| i >= k);
-            check(&format!("{} case {case} lifted then Rust at {k} ({pc:#x})", point.name), &reference, &into);
-            let (cpu, g) = fresh();
-            let out = h.run(cpu, g, &|i| i < k);
-            check(&format!("{} case {case} Rust then lifted at {k} ({pc:#x})", point.name), &reference, &out);
-        }
+        let lifted_log = LIGHTS_LOG.with(|l| std::mem::take(&mut *l.borrow_mut()));
+        let lifted = reference.guest.expect("the lifted run's memory");
+        let (_, g) = fresh();
+        let (typed, words) = lights_typed(g, point, case);
+        let typed_log = LIGHTS_LOG.with(|l| std::mem::take(&mut *l.borrow_mut()));
+        assert_eq!(lifted_log, typed_log, "{} case {case}: the callouts", point.name);
+        assert_eq!(light_state(&lifted), light_state(&typed), "{} case {case}: the lights array", point.name);
+        let expected: Vec<u32> = (0..SLOTS).map(|s| lifted.u32(RECORDS + BODY * s + 4).unwrap()).collect();
+        assert_eq!(expected, words, "{} case {case}: the objects' flag words", point.name);
+        compared += 1;
     }
+    LIGHTS_TREE.with(|t| t.set(&[]));
+    LIGHTS_FAKE.with(|f| f.set(false));
+    assert!(compared > 0, "{}: every case was skipped", point.name);
 }
 
 #[test]
@@ -2780,26 +3105,6 @@ fn lights_update() {
 #[test]
 fn light_record_update() {
     lit(&points::LIGHT_RECORD_UPDATE, 8);
-}
-
-#[test]
-fn light_record_phase() {
-    lit(&points::LIGHT_RECORD_PHASE, 6);
-}
-
-#[test]
-fn light_link() {
-    lit(&points::LIGHT_LINK, 8);
-}
-
-#[test]
-fn light_unlink() {
-    lit(&points::LIGHT_UNLINK, 8);
-}
-
-#[test]
-fn light_expire() {
-    lit(&points::LIGHT_EXPIRE, 8);
 }
 
 // Slice 6a: the unit update's shell `c6b30`, the movement `c60c0`, the

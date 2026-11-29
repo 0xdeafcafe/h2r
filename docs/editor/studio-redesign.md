@@ -129,15 +129,22 @@ Package have no right column and no Game):
   with their shortcuts, holds the Preview and Game submenus and **Reset
   layout**, which puts the shown scope's panels back. Help lists the
   shortcuts.
-- **The bar** (`ui/bar.rs`), two rows. First row: the **scope bar**
-  (`ui/scope.rs`), five buttons with the shown scope in the accent
-  colour; the Level button names the open level and its arrow lists the
-  source's levels. Beside it the **breadcrumb** (`App::breadcrumb`): the
+- **The bar** (`ui/bar.rs`), one row, or two when the scope shown has
+  tabs. First row: the **scope bar** (`ui/scope.rs`), five buttons that
+  read as tabs: the shown scope is filled in the accent colour, the
+  others are flat. The Level button names the open level and carries a
+  small chevron at its right end; the chevron, a right click, or a click
+  while Level is shown lists the source's levels. Beside it the
+  **breadcrumb** (`App::shown_breadcrumb`, from `App::breadcrumb`): the
   way down from the project (the edit target's name), the engine library
-  or the disc to the document in front. A segment goes up to its scope
-  or to its document's tab; the last is where the window is. At the
-  right end: the game link pill and its Play, Pause and Step controls.
-  Second row: the tabs of the scope shown (`ui/doc_tabs.rs`).
+  or the disc to the document in front, without the segments the buttons
+  already say (the scope's own name, `Project`, and in Level the open
+  level); with none left it is absent. A segment goes up to its scope or
+  to its document's tab; the last is where the window is. At the right
+  end: the game link pill and its Play, Pause and Step controls. Second
+  row, only when the scope has tabs: the tabs of the scope shown
+  (`ui/doc_tabs.rs`). A scope with none draws no hint row; the Levels
+  page carries the "Pick a level" line.
 - **The strip**, one row over a document and the only one
   (`ui/doc_header.rs`, sizes in `theme.rs`). Over the viewport it holds
   the tools as well (`ui/toolbar.rs`):
@@ -266,14 +273,21 @@ first; a package opens to its items and source files, and holds what is
 not a tag: `.rules` scripts, variants, playlists, recipes. **Live**
 lists packages the server offers.
 
-The panel (`ui/browser.rs`) is the `asset.list` rows drawn: the root
-buttons, the Kind and Map pickers, the search box, then one line per tag
-by path with its group, a `[n variants]` mark and its badge (**edited by
-<package>** or **new in <package>**). A tag whose maps differ is followed
-by one line per variant naming its maps. The list is read again when a
-filter changes, on the refresh button and when the first-start page
-comes or goes. Beside the root buttons are **Open...** and **Folder...**,
-which choose the source the maps are read from; while no map is open the
+The panel (`ui/browser.rs`) is the `asset.list` rows drawn: one compact
+strip of the three roots with a **...** menu at its right edge, the Kind
+and Map pickers (each half the panel's width), the search box (its hint
+counts the matches), then one line per tag by path: its group as a dim
+four-letter tag in a column, the name, its badge (**edited by
+<package>** or **new in <package>**) and, at the right edge, the number
+of its variants as a dim count. Every match is listed: the list is
+clipped to the rows on screen (`ListClipper`), not cut at a limit. A
+tag whose maps differ is followed by one line per variant, named by its
+maps as words (`07a_highcharity` is Gravemind); the variant's hash is in
+the tooltip. The list is read again when a filter changes, on **Read the
+tree and the packages again** and when the first-start page comes or
+goes. The **...** menu holds **Open disc or map...**, **Open folder of
+maps...**, **Import sound...**, **Add model...** and the reload; its
+tooltip shows the source the maps are read from. While no map is open the
 viewport shows the source's map grid (`ui/map_list.rs`), which also
 opens a map. A package's row opens to its items on a double-click, and
 **All packages** goes back.

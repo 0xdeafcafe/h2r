@@ -669,6 +669,8 @@ pub struct App {
     saved_path: Option<PathBuf>,
     pub tool: ToolKind,
     fly_speed: f32,
+    /// The socket the window's agent API listens on, when it does.
+    agent_socket: Option<PathBuf>,
     pub session: Session,
     /// The action held behind the unsaved-changes prompt, and the tool
     /// whose edits it would drop.
@@ -797,6 +799,9 @@ pub struct App {
     pub image_panel: image_gen::Panel,
     /// The work agents left for the owner's verdict (`app::review`).
     pub reviews: review::Reviews,
+    /// The Chat panel's session: history, the turn running, the approval
+    /// asked (`ai::session`, `api/chat.rs`).
+    pub chat: crate::ai::session::ChatSession,
     /// How the field panel shows unnamed fields, saved with the layout
     /// (`fields::Settings`).
     pub tag_fields: crate::fields::Settings,
@@ -862,6 +867,7 @@ impl App {
             playtest: Default::default(),
             preview: Default::default(),
             fly_speed: crate::camera::DEFAULT_SPEED,
+            agent_socket: None,
             session: Session::new(),
             pending: None,
             variants: None,
@@ -925,6 +931,7 @@ impl App {
             ai: Default::default(),
             image_panel: Default::default(),
             reviews: Default::default(),
+            chat: Default::default(),
             tag_fields: Default::default(),
             tag_homes: Default::default(),
             tag_browse: None,
@@ -1101,6 +1108,13 @@ impl App {
             ToolKind::Textures => self.textures.can_redo(),
             ToolKind::Package => false,
         }
+    }
+    /// The agent API socket the status bar names in a tooltip.
+    pub fn agent_socket(&self) -> Option<&std::path::Path> {
+        self.agent_socket.as_deref()
+    }
+    pub fn set_agent_socket(&mut self, socket: Option<PathBuf>) {
+        self.agent_socket = socket;
     }
     pub fn fly_speed(&self) -> f32 {
         self.fly_speed

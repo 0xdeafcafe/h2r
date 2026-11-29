@@ -125,6 +125,59 @@ pub fn tools(methods: &[MethodDef], keep: &dyn Fn(&str) -> bool) -> Vec<ToolDef>
         .collect()
 }
 
+/// The most tools one chat request carries (OpenAI's limit).
+pub const MAX_TOOLS: usize = 128;
+
+/// Methods every chat has first, whatever the scope.
+const CORE: &[&str] = &[
+    "session", "shell", "doc", "source", "command", "check", "problems", "review", "edits",
+    "studio", "tool", "view", "pair", "game", "preview", "job",
+];
+
+/// The namespaces a scope's work is in, most likely first.
+fn scope_first(scope: &str) -> &'static [&'static str] {
+    match scope {
+        "project" => &["project", "package", "workspace", "asset", "disc", "ai"],
+        "level" => &[
+            "tag", "scenario", "volume", "bitmap", "image", "mesh", "model", "geometry", "markers",
+            "blockout", "collision", "area", "nav", "ground", "ui", "hud", "script", "cinematic",
+            "playtest", "recording", "anim", "sound", "shader", "mirror", "forge", "stage", "ai",
+        ],
+        "engine" => &[
+            "variant", "playlist", "rules", "ui", "hud", "sound", "voice", "anim", "model", "bitmap",
+            "image", "script", "forge", "ai",
+        ],
+        "disc" => &["disc", "tag", "ui", "hud", "model", "bitmap", "image", "sound", "anim", "shader", "voice"],
+        "package" => &["package", "asset", "ai", "image", "sound", "voice", "model", "bitmap"],
+        _ => &[],
+    }
+}
+
+/// The tools of one chat request: every built method but `chat.*`, the
+/// core first, then the namespaces of `scope`, then the rest, at most
+/// [`MAX_TOOLS`]. A model that wants a method the cut left out finds it
+/// with `session.methods`.
+pub fn chat_tools(methods: &[MethodDef], scope: &str) -> Vec<ToolDef> {
+    let first = scope_first(scope);
+    let rank = |name: &str| {
+        let space = name.split('.').next().unwrap_or(name);
+        if let Some(i) = CORE.iter().position(|c| *c == space) {
+            i
+        } else if let Some(i) = first.iter().position(|c| *c == space) {
+            CORE.len() + i
+        } else {
+            CORE.len() + first.len()
+        }
+    };
+    let mut kept: Vec<&MethodDef> = methods
+        .iter()
+        .filter(|d| d.planned.is_none() && !d.name.starts_with("chat."))
+        .collect();
+    kept.sort_by_key(|d| rank(d.name));
+    kept.truncate(MAX_TOOLS);
+    kept.into_iter().map(tool_for).collect()
+}
+
 /// The method and params a tool call asks for. The arguments are the JSON
 /// text the model wrote: empty means no params, anything but an object is
 /// refused.

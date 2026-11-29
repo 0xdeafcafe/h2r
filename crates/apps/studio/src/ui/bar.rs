@@ -1,7 +1,7 @@
-//! The fixed bar under the main menu, two rows
+//! The fixed bar under the main menu
 //! (docs/editor/studio-redesign.md, "The shell"): the scope bar and the
-//! breadcrumb (`scope`) with the game link at the right end, then the
-//! tabs of the scope shown (`doc_tabs`).
+//! breadcrumb (`scope`) with the game link at the right end, then, when
+//! the scope shown has tabs, a second row of them (`doc_tabs`).
 
 use dear_imgui_rs::{Condition, StyleColor, StyleVar, Ui, WindowFlags};
 
@@ -15,8 +15,15 @@ use crate::theme::{self, Fonts, TransportIcon};
 /// The window's padding at its left and right edges.
 const EDGE: f32 = 10.0;
 
-/// The bar's height: two rows of [`theme::BAR`].
-pub(super) const HEIGHT: f32 = theme::BAR * 2.0;
+/// The bar's height: a row of [`theme::BAR`], and a second for the tabs
+/// of the scope shown when it has any.
+pub(super) fn height(app: &App) -> f32 {
+    if app.scope_tabs(app.scope()).next().is_some() {
+        theme::BAR * 2.0
+    } else {
+        theme::BAR
+    }
+}
 
 /// Draw the bar. What the scope bar or the breadcrumb asked for is handed
 /// back for the shell to run after the frame's windows.
@@ -31,6 +38,7 @@ pub(super) fn draw(
     let vp = ui.main_viewport();
     let pos = vp.work_pos();
     let width = vp.work_size()[0];
+    let bar_height = height(app);
     ui.set_next_window_viewport(vp.id());
     let flags = WindowFlags::NO_DECORATION
         | WindowFlags::NO_DOCKING
@@ -48,7 +56,7 @@ pub(super) fn draw(
     ui.window("##studio-bar")
         .flags(flags)
         .position(pos, Condition::Always)
-        .size([width, HEIGHT], Condition::Always)
+        .size([width, bar_height], Condition::Always)
         .build(|| {
             let _font = ui.push_font(fonts.regular);
             // Every control sits on one row, centred in the bar's height.
@@ -78,8 +86,10 @@ pub(super) fn draw(
                 asked = scope_bar.draw(ui, app, actions, scope_end - EDGE);
             }
             // The second row: the tabs of the scope shown, edge to edge.
-            ui.set_cursor_pos([EDGE, theme::BAR + row]);
-            super::doc_tabs::draw(ui, app, actions, width - 2.0 * EDGE);
+            if bar_height > theme::BAR {
+                ui.set_cursor_pos([EDGE, theme::BAR + row]);
+                super::doc_tabs::draw(ui, app, actions, width - 2.0 * EDGE);
+            }
 
             let clicked = {
                 let _font = issue_label.as_ref().map(|_| ui.push_font(fonts.caption));

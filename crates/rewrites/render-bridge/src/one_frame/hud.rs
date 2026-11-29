@@ -28,6 +28,31 @@ use crate::native_hud::{self, definitions, walk};
 mod markers;
 pub(crate) use markers::GUEST_CALLS as MARKER_CALLS;
 
+/// What the HUD did, by step (`render.scene`: `hud_<step>`): why it drew
+/// nothing, or how far it went.
+static STEPS: std::sync::Mutex<std::collections::BTreeMap<String, u64>> =
+    std::sync::Mutex::new(std::collections::BTreeMap::new());
+
+fn step(step: impl Into<String>) {
+    *STEPS.lock().unwrap_or_else(|e| e.into_inner()).entry(step.into()).or_default() += 1;
+}
+
+/// `hud_<step>`: `frames` (a user's HUD asked for), `no_unit` and
+/// `unit_not_shown` (the navpoints stop, `0x0014de70`, `0x00159170`),
+/// `hidden_camera_<kind>` (`HUD_SHOWN` false, with the user's camera
+/// kind), `widgets_faded`, `widgets`, `record_fresh`, `record_kept`,
+/// `sensor`.
+pub fn counters() -> Vec<(String, u64)> {
+    STEPS.lock().unwrap_or_else(|e| e.into_inner()).iter().map(|(k, &n)| (format!("hud_{k}"), n)).collect()
+}
+
+/// The user's camera kind (`+0xc` of its record in the table at
+/// `0x004e8c44`, `0x140` bytes each: the camera update's address), or
+/// `u32::MAX` when it does not read. `0x00155760` answers from it.
+fn camera_kind(mem: &dyn GuestMemory, user: u32) -> u32 {
+    mem.u32(0x004e_8c44u32.wrapping_add(user.wrapping_mul(0x140)).wrapping_add(0xc)).unwrap_or(u32::MAX)
+}
+
 /// The local user whose HUD is drawn.
 const DRAW_USER: u32 = 0x004b_9ed8;
 /// The HUD's gates: navpoints at `+0`, messages at `+2`.
@@ -142,6 +167,7 @@ fn m16(mem: &dyn GuestMemory, at: u32) -> Result<i16, MemFault> {
 /// its [`At::Hud`] and [`At::HudEnd`] rows.
 pub(super) async fn draw(cx: &Cx, view: u32, fpu: Fpu, rows: Rows<'_>) -> Result<(), EntryError> {
     let user = cx.read(|m| m.u32(DRAW_USER))?;
+    step("frames");
     let stack = cx.entry().esp;
     let mut records = Records { base: view, count: user };
     cx.write(|m| native_hud::hud_scope(m, true, stack));
@@ -160,7 +186,12 @@ pub(super) async fn draw(cx: &Cx, view: u32, fpu: Fpu, rows: Rows<'_>) -> Result
 /// markers and the messages.
 async fn navpoints(cx: &Cx, user: u32, fpu: Fpu) -> Result<(), EntryError> {
     let unit = cx.call(call(USER_UNIT).ecx(user)).await?.eax;
-    if unit == u32::MAX || cx.call(call(UNIT_SHOWN).ecx(unit)).await?.eax as u8 == 0 {
+    if unit == u32::MAX {
+        step("no_unit");
+        return Ok(());
+    }
+    if cx.call(call(UNIT_SHOWN).ecx(unit)).await?.eax as u8 == 0 {
+        step("unit_not_shown");
         return Ok(());
     }
     let mode = cx.call(call(USER_MODE).eax(user)).await?.eax as u16;
@@ -189,6 +220,8 @@ async fn navpoints(cx: &Cx, user: u32, fpu: Fpu) -> Result<(), EntryError> {
 async fn render(cx: &Cx, fpu: Fpu, rows: Rows<'_>) -> Result<(), EntryError> {
     if cx.call(call(HUD_SHOWN.base)).await?.eax as u8 == 0 {
         let user = cx.read(|m| m.u32(DRAW_USER))?;
+        let kind = cx.read(|m| camera_kind(m, user));
+        step(format!("hidden_camera_{kind:x}"));
         cx.call(call(HIDDEN).edx(user)).await?;
         return Ok(());
     }
@@ -210,7 +243,10 @@ async fn render(cx: &Cx, fpu: Fpu, rows: Rows<'_>) -> Result<(), EntryError> {
     let engine = cx.call(call(ENGINE_RUNNING)).await?.eax as u8 != 0;
     let through_fade = engine && cx.call(call(HUD_THROUGH_FADE).ecx(unit)).await?.eax as u8 != 0;
     if widgets_shown(engine, through_fade) {
+        step("widgets");
         widgets(cx, user, unit, fpu, rows).await?;
+    } else {
+        step("widgets_faded");
     }
     cx.call(call(HUD_BLACK_OVERLAY.base)).await?;
     cx.write(|m| {
@@ -238,6 +274,7 @@ async fn widgets(cx: &Cx, user: u32, unit: u32, fpu: Fpu, rows: Rows<'_>) -> Res
     let fp = walk::Fp { mxcsr: fpu.mxcsr, control: fpu.x87_control };
     let free = esp.wrapping_sub(FRAME);
     cx.write(|m| {
+        step(if fresh { "record_fresh" } else { "record_kept" });
         if fresh {
             native_hud::walk_definitions(m, record, user, fp, free);
             let mut bytes = vec![0; RECORD_SIZE as usize];
@@ -251,6 +288,7 @@ async fn widgets(cx: &Cx, user: u32, unit: u32, fpu: Fpu, rows: Rows<'_>) -> Res
     if cx.call(call(SENSOR_SHOWN).args([unit])).await?.eax as u8 != 0
         && cx.read(|m| m.u16(record.wrapping_add(RECORD_SENSOR)))? == u16::MAX
     {
+        step("sensor");
         let anchor = esp.wrapping_sub(ANCHOR_AT);
         let slot = cx.call(call(SENSOR_SLOT).args([SENSOR_SLOTS])).await?.eax;
         cx.call(call(ANCHOR).eax(SENSOR_ANCHOR).esi(anchor).edi(slot)).await?;
@@ -326,6 +364,20 @@ mod tests {
     /// restore-stipple branch called `SetStipple`) is called.
     const LAYER_BEGIN: u32 = 0x0004_4370;
     const LAYER_END: u32 = 0x0004_45d0;
+
+    #[test]
+    fn a_hidden_hud_is_counted_with_the_users_camera_kind() {
+        let mut g = guest();
+        g.put_u32(0x004e_8c44 + USER * 0x140 + 0xc, 0x0023_c110);
+        let before = |name: &str| counters().into_iter().find(|(k, _)| k == name).map_or(0, |(_, n)| n);
+        let hidden = before("hud_hidden_camera_23c110");
+        let (_, _, _) = run(g, |t| match t {
+            USER_UNIT => al(u32::MAX),
+            _ => al(0),
+        });
+        assert_eq!(before("hud_hidden_camera_23c110"), hidden + 1);
+        assert!(before("hud_frames") >= 1);
+    }
 
     #[test]
     fn a_hidden_hud_clears_its_record_and_draws_nothing() {

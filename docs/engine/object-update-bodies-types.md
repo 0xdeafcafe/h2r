@@ -219,11 +219,9 @@ past its definition's lifetime expires (`c3260(handle, 1)`). The array
 header, high-water mark and bitmap are re-read after each light, so
 lights a callee creates or deletes are seen as retail sees them.
 
-Live, the walk `c1400` and the record `c0c80` are typed entries
-(`sim_objects::lights::{walk, record::update}` over
-`sim_bridge::sim_lights`, object-update.md "Typed guest callouts"); the
-register-level bodies below are their test oracles
-(`sim_bridge::sim_lights::tests`).
+Live, the walk `c1400` is a `World` row (`sim_objects::lights::{walk,
+record::update}` over `engine::lights_seam`, object-update.md); the lifted
+original is its oracle in `engine/tests/sim_objects_differential.rs`.
 
 **Record `c0c80`.** The body is the per-function port of
 `LIGHT_RECORD_UPDATE` (kept as the oracle `oracle.light_record` in

@@ -87,7 +87,10 @@ fn a_value_set_through_the_feed_is_what_h2_settings_reads() {
     assert_eq!(feed.get(fov, &bytes, &store), Some(70));
     let copy = number(&feed, "copy");
     feed.set(copy, 0, &mut bytes, &store).unwrap();
-    assert_eq!(store.get("graphics.single_copy"), Some(Value::Bool(false)));
+    // Single copy applies at the next launch: the page shows the saved
+    // value, and the value in effect stays as it was.
+    let state = store.state("graphics.single_copy").unwrap();
+    assert_eq!((state.saved, state.shown, state.value), (Value::Bool(false), Value::Bool(false), Value::Bool(true)));
     assert_eq!(feed.get(copy, &bytes, &store), Some(0));
 }
 

@@ -35,6 +35,65 @@ pub struct Fonts {
     /// Dear ImGui's own monospace font (ProggyVector), for code in the
     /// script editor's hovers and lists.
     pub code: FontId,
+    /// ProggyVector at the terminal's size with the symbol font merged in
+    /// (Powerline, Nerd Font icons, box drawing and the like), when that
+    /// font is on disk; see [`TERMINAL_SYMBOLS`].
+    pub terminal: FontId,
+}
+
+/// The ranges the terminal font asks the symbol font for: Powerline,
+/// Nerd Font private-use blocks, box drawing, block elements, arrows,
+/// geometric shapes, miscellaneous symbols and Braille. Dear ImGui 1.92
+/// loads glyphs on demand, so the atlas is told what to leave out (the
+/// complement, [`terminal_symbol_excludes`]) rather than what to take.
+/// The Nerd Font Material Design block (U+F0001 and up) lies outside a
+/// 16-bit `ImWchar`; those cells draw the missing-glyph box.
+pub const TERMINAL_SYMBOLS: &[(u32, u32)] = &[
+    (0x2190, 0x21FF),  // arrows
+    (0x2500, 0x257F),  // box drawing
+    (0x2580, 0x259F),  // block elements
+    (0x25A0, 0x25FF),  // geometric shapes
+    (0x2600, 0x26FF),  // miscellaneous symbols
+    (0x2800, 0x28FF),  // Braille
+    (0xE000, 0xE0A0 - 1), // Nerd Font: Pomicons and friends
+    (0xE0A0, 0xE0D7),  // Powerline and Powerline Extra
+    (0xE0D8, 0xF8FF),  // Nerd Font: Devicons, Font Awesome, Octicons, Seti, Weather, Codicons
+];
+
+/// The 16-bit codepoints outside [`TERMINAL_SYMBOLS`], as inclusive ranges.
+pub fn terminal_symbol_excludes() -> Vec<(u32, u32)> {
+    let mut out = Vec::new();
+    let mut next = 1u32;
+    for &(lo, hi) in TERMINAL_SYMBOLS {
+        if lo > next {
+            out.push((next, lo - 1));
+        }
+        next = hi + 1;
+    }
+    if next <= 0xFFFF {
+        out.push((next, 0xFFFF));
+    }
+    out
+}
+
+/// The terminal's symbol font: Symbols Nerd Font Mono (MIT, the icon sets
+/// under their own licences; `assets/fonts/SymbolsNerdFont-LICENSE.txt`),
+/// cut to [`TERMINAL_SYMBOLS`] (`assets/fonts/README-symbols.txt`).
+static SYMBOLS: &[u8] = include_bytes!("../assets/fonts/symbols-nerd-subset.ttf");
+
+/// The symbol font: `H2_TERMINAL_SYMBOLS_FONT` when set and readable, else
+/// the bundled cut.
+fn terminal_symbols(size: f32) -> Option<FontSource<'static>> {
+    let data = std::env::var_os("H2_TERMINAL_SYMBOLS_FONT")
+        .and_then(|path| StbTrueTypeFontData::from_file(std::path::Path::new(&path)).ok())
+        .or_else(|| StbTrueTypeFontData::from_slice(SYMBOLS).ok())?;
+    Some(
+        FontSource::stb_truetype_with_size(data, size).with_config(
+            FontConfig::new()
+                .merge_mode(true)
+                .glyph_exclude_ranges(&terminal_symbol_excludes()),
+        ),
+    )
 }
 
 fn source(bytes: &[u8], size: f32) -> FontSource<'static> {
@@ -61,7 +120,11 @@ pub fn load_fonts(ctx: &mut Context) -> Fonts {
     let caption = atlas.add_font(&[source(INTER_REGULAR, CAPTION_SIZE), icons(CAPTION_SIZE)]);
     let title = atlas.add_font(&[source(INTER_SEMIBOLD, TITLE_SIZE), icons(TITLE_SIZE)]);
     let code = atlas.add_font(&[FontSource::default_vector_with_size(FONT_SIZE)]);
+    let mut terminal = vec![FontSource::default_vector_with_size(FONT_SIZE)];
+    terminal.extend(terminal_symbols(FONT_SIZE));
+    let terminal = atlas.add_font(&terminal);
     Fonts {
+        terminal,
         regular,
         bold,
         caption,
@@ -496,6 +559,8 @@ pub fn apply(style: &mut Style) {
     // Field descriptions and reference paths open on a deliberate hover.
     // Moving to another row restarts the wait for its details.
     use dear_imgui_rs::TooltipHoveredFlags as Hover;
+    // No window menu button: the "▼" on every docked panel's tab bar.
+    style.set_window_menu_button_position(dear_imgui_rs::Direction::None);
     style.set_hover_delay_normal(0.7);
     style.set_hover_flags_for_tooltip_mouse(Hover::STATIONARY | Hover::DELAY_NORMAL | Hover::NO_SHARED_DELAY);
 
@@ -638,6 +703,14 @@ pub fn panel_body_with(ui: &Ui, id: &str, flags: ChildFlags, body: impl FnOnce()
         .build(ui, body);
 }
 
+/// [`panel_body`] that leaves `reserve` points of the panel under it (a
+/// chat's input box), never less than four lines for the body itself.
+pub fn panel_body_above(ui: &Ui, id: &str, reserve: f32, body: impl FnOnce()) {
+    let height = (ui.content_region_avail()[1] - reserve)
+        .max(ui.text_line_height_with_spacing() * 4.0);
+    ui.child_window(id).size([0.0, height]).build(ui, body);
+}
+
 /// A pane that scrolls on its own beside others in one panel (the
 /// Console's job list, its log and its shell): `width` wide (0 takes what
 /// is left), the height left in the panel, never less than four lines,
@@ -766,6 +839,52 @@ mod tests {
         assert_ne!(placement_color(kind, Some(1)), red);
         for team in [-1, 8, 900] {
             assert_eq!(team_color(team), NEUTRAL_COLOR);
+        }
+    }
+}
+
+#[cfg(test)]
+mod terminal_glyph_tests {
+    use super::*;
+
+    fn requested(c: u32) -> bool {
+        TERMINAL_SYMBOLS.iter().any(|&(lo, hi)| (lo..=hi).contains(&c))
+    }
+
+    #[test]
+    fn requested_ranges_cover_the_prompt_glyphs() {
+        for c in [
+            0xE0A0, 0xE0B0, 0xE0B2, 0xE0B4, 0xE0D7, // Powerline
+            0xE5FA, 0xE711, 0xF015, 0xF07B, 0xF179, 0xEA60, // Nerd Font icons
+            0x2500, 0x2502, 0x256D, 0x2570, 0x257F, // box drawing
+            0x2580, 0x2588, 0x259F, // blocks
+            0x2190, 0x2192, 0x21B5, // arrows
+            0x25A0, 0x25B6, 0x25CF, // geometric shapes
+            0x2800, 0x28FF, // Braille
+        ] {
+            assert!(requested(c), "U+{c:04X} is not requested");
+        }
+        assert!(!requested('a' as u32) && !requested(0x4E16));
+    }
+
+    #[test]
+    fn excludes_are_the_exact_complement() {
+        let excludes = terminal_symbol_excludes();
+        let mut last = 0;
+        for &(lo, hi) in &excludes {
+            assert!(lo > last && lo <= hi && hi <= 0xFFFF, "{lo:X}..{hi:X}");
+            last = hi;
+        }
+        for c in 1..=0xFFFFu32 {
+            let excluded = excludes.iter().any(|&(lo, hi)| (lo..=hi).contains(&c));
+            assert_eq!(excluded, !requested(c), "U+{c:04X}");
+        }
+    }
+
+    #[test]
+    fn symbol_ranges_are_sorted_and_disjoint() {
+        for pair in TERMINAL_SYMBOLS.windows(2) {
+            assert!(pair[0].1 < pair[1].0);
         }
     }
 }

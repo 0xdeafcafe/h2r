@@ -171,6 +171,8 @@ static HOST: Mutex<Option<Arc<dyn Host>>> = Mutex::new(None);
 static CALLS: AtomicU64 = AtomicU64::new(0);
 static DRAWN: AtomicU64 = AtomicU64::new(0);
 static DROPS: [AtomicU64; 8] = [const { AtomicU64::new(0) }; 8];
+/// Views whose pose gather left the model count 0, by [`gather_gate`].
+static GATES: Mutex<std::collections::BTreeMap<String, u64>> = Mutex::new(std::collections::BTreeMap::new());
 
 pub fn set_host(host: Arc<dyn Host>) {
     *HOST.lock().unwrap_or_else(|e| e.into_inner()) = Some(host);
@@ -197,6 +199,7 @@ pub fn counters() -> Vec<(String, u64)> {
         ("first_person_drawn".to_owned(), drawn),
     ];
     out.extend(drops().into_iter().map(|(name, n)| (format!("first_person_dropped_{name}"), n)));
+    out.extend(GATES.lock().unwrap_or_else(|e| e.into_inner()).iter().map(|(why, &n)| (format!("first_person_gather_{why}"), n)));
     out
 }
 
@@ -388,6 +391,10 @@ const POSE_GATHER: u32 = 0x0003_d2c0;
 
 pub(crate) async fn frame_prepare(cx: &Cx) -> Result<(), EntryError> {
     cx.call(guest_layout::entry::GuestCall::new(POSE_GATHER)).await?;
+    if cx.read(|m| m.u32(0x004c_1bd4))? == 0 {
+        let why = cx.read(gather_gate);
+        *GATES.lock().unwrap_or_else(|e| e.into_inner()).entry(why).or_default() += 1;
+    }
     if cx.read(|m| m.u32(0x004c_1bd4))? != 0 {
         match first_person_effects::run(cx, cx.entry().esp).await {
             Ok(_) => {}
@@ -396,6 +403,69 @@ pub(crate) async fn frame_prepare(cx: &Cx) -> Result<(), EntryError> {
         }
     }
     Ok(())
+}
+
+/// Why the pose gather `0x0003d2c0` left the model count `0x004c1bd4` 0,
+/// read from the gates it tests in order (`render.scene`:
+/// `first_person_gather_<why>`):
+///
+/// | Gate | Guest | Name |
+/// |---|---|---|
+/// | the observer record `[0x00510c6c]` selects a unit | `0x0003d2d9`..`0x0003d2fd` | `observer_unit` |
+/// | the view word `[0x004b72c0]` is not -1 | `0x0003d308`..`0x0003d314` | `view_unit_word` |
+/// | the view's user `[0x004b9ed8]` is -1 | `0x0003d316`..`0x0003d31f` | `no_user` |
+/// | the user's camera is not the first person's with no blend (`0x00155760` not 0) | `0x0003d328`..`0x0003d32a` | `camera_blend`, `camera_kind_<kind>` |
+/// | the user has no player (`[[0x004e8c20] + 0xc + 4 * user]` is -1) | `0x0003d32c`..`0x0003d338` | `no_player` |
+/// | `0x00165f16` returns 0 | `0x0003d36a` | `pose_zero_block_empty`, `pose_zero_block_unit_differs`, `pose_zero_after_block` |
+fn gather_gate(m: &dyn GuestMemory) -> String {
+    gate(m).unwrap_or_else(|_| "unreadable".to_owned())
+}
+
+fn gate(m: &dyn GuestMemory) -> Result<String, guest_layout::memory::MemFault> {
+    const OBSERVER: u32 = 0x0051_0c6c;
+    const VIEW_WORD: u32 = 0x004b_72c0;
+    const USER: u32 = 0x004b_9ed8;
+    const CAMERAS: u32 = 0x004e_8c44;
+    const CAMERA_LEN: u32 = 0x140;
+    const FIRST_PERSON_CAMERA: u32 = 0x0023_c110;
+    const NO_BLEND: u32 = 0x0045_dbd8;
+    const GLOBALS: u32 = 0x004e_8c20;
+    const PLAYERS: u32 = 0x004e_8c24;
+    const BLOCKS: u32 = 0x004e_9bc8;
+    let observer = m.u32(OBSERVER)?;
+    if observer != 0 && m.u8(observer)? == 0 && m.u16(observer.wrapping_add(2))? & 1 != 0 {
+        return Ok("observer_unit".to_owned());
+    }
+    if m.u32(VIEW_WORD)? != u32::MAX {
+        return Ok("view_unit_word".to_owned());
+    }
+    let user = m.u32(USER)?;
+    if user == u32::MAX {
+        return Ok("no_user".to_owned());
+    }
+    let camera = CAMERAS.wrapping_add(user.wrapping_mul(CAMERA_LEN));
+    let kind = m.u32(camera.wrapping_add(0xc))?;
+    if kind != FIRST_PERSON_CAMERA {
+        return Ok(format!("camera_kind_{kind:x}"));
+    }
+    if f32::from_bits(m.u32(camera.wrapping_add(4))?) != f32::from_bits(m.u32(NO_BLEND)?) {
+        return Ok("camera_blend".to_owned());
+    }
+    let handle = m.u32(m.u32(GLOBALS)?.wrapping_add(0xc + 4 * user))?;
+    if handle == u32::MAX {
+        return Ok("no_player".to_owned());
+    }
+    let record = m.u32(m.u32(PLAYERS)?.wrapping_add(0x44))?.wrapping_add((handle & 0xffff).wrapping_mul(0x21c));
+    let unit = m.u32(record.wrapping_add(0x2c))?;
+    let held = m.u32(m.u32(BLOCKS)?.wrapping_add(user.wrapping_mul(0x20cc)).wrapping_add(4))?;
+    Ok(if held == u32::MAX {
+        "pose_zero_block_empty"
+    } else if held != unit {
+        "pose_zero_block_unit_differs"
+    } else {
+        "pose_zero_after_block"
+    }
+    .to_owned())
 }
 
 pub(crate) fn frame_draw(mem: &mut dyn GuestMemory, key: frame_scene::ViewKey, camera: frame_scene::Camera) {
@@ -446,5 +516,52 @@ impl Feature for NativeFirstPerson {
         b.calls_guest_slice(&[POSE_GATHER]);
         b.calls_guest_slice(first_person_effects::GUEST_CALLS);
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod gate_tests {
+    use super::*;
+    use guest_layout::testing::FakeGuest;
+
+    const USER: u32 = 0x004b_9ed8;
+    const CAMERA: u32 = 0x004e_8c44;
+
+    /// A game with local user 0 on player 0, whose unit is `unit`, in the
+    /// first-person camera, and a first-person block holding `held`.
+    fn guest(held: u32, unit: u32) -> FakeGuest {
+        let mut g = FakeGuest::new();
+        g.map(0x0051_0000, 0x1000).map(0x004b_7000, 0x3000).map(0x004e_8000, 0x2000).map(0x0045_d000, 0x1000);
+        g.map(0x0060_0000, 0x1000).map(0x0061_0000, 0x1000).map(0x0062_0000, 0x3000);
+        g.put_u32(0x004b_72c0, u32::MAX).put_u32(USER, 0);
+        g.put_u32(CAMERA + 0xc, 0x0023_c110).put_u32(CAMERA + 4, 0).put_u32(0x0045_dbd8, 0);
+        g.put_u32(0x004e_8c20, 0x0060_0000).put_u32(0x0060_0000 + 0xc, 0);
+        g.put_u32(0x004e_8c24, 0x0061_0000).put_u32(0x0061_0000 + 0x44, 0x0062_0000);
+        g.put_u32(0x0062_0000 + 0x2c, unit);
+        g.put_u32(0x004e_9bc8, 0x0062_1000).put_u32(0x0062_1000 + 4, held);
+        g
+    }
+
+    #[test]
+    fn a_zero_count_names_the_gate_that_closed() {
+        assert_eq!(gate(&guest(7, 7)).unwrap(), "pose_zero_after_block");
+        assert_eq!(gate(&guest(u32::MAX, 7)).unwrap(), "pose_zero_block_empty");
+        assert_eq!(gate(&guest(6, 7)).unwrap(), "pose_zero_block_unit_differs");
+        let mut g = guest(7, 7);
+        g.put_u32(0x004b_72c0, 2);
+        assert_eq!(gate(&g).unwrap(), "view_unit_word");
+        let mut g = guest(7, 7);
+        g.put_u32(USER, u32::MAX);
+        assert_eq!(gate(&g).unwrap(), "no_user");
+        let mut g = guest(7, 7);
+        g.put_u32(CAMERA + 0xc, 0x0023_cbb0);
+        assert_eq!(gate(&g).unwrap(), "camera_kind_23cbb0");
+        let mut g = guest(7, 7);
+        g.put_u32(CAMERA + 4, 1.0f32.to_bits());
+        assert_eq!(gate(&g).unwrap(), "camera_blend");
+        let mut g = guest(7, 7);
+        g.put_u32(0x0060_0000 + 0xc, u32::MAX);
+        assert_eq!(gate(&g).unwrap(), "no_player");
+        assert_eq!(gather_gate(&FakeGuest::new()), "unreadable");
     }
 }

@@ -133,9 +133,10 @@ pub trait Device {
     /// The gate `0x0003c270(definition)`: whether the ocean is seen
     /// ([`gate::visible`] over the native flare query).
     fn visible(&mut self, mem: &mut dyn GuestMemory, definition: u32) -> Result<bool, Cause>;
-    /// The sky `0x0003ede0` on the bound target with the device's view
-    /// (the reflection's, [`reflection::pass`]): the native sky's cut.
-    fn sky(&mut self, mem: &mut dyn GuestMemory) -> Result<(), Cause>;
+    /// The sky `0x0003ede0` on the bound target under the view the
+    /// reflection made, whose `c[0..12]` are `constants`
+    /// ([`reflection::pass`]).
+    fn sky(&mut self, mem: &mut dyn GuestMemory, constants: &[u32; 48]) -> Result<(), Cause>;
     /// The caller's MXCSR, which the grid's sticky flags land in, and its
     /// x87 control word.
     fn fp(&mut self) -> (&mut u32, u16);

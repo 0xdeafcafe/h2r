@@ -803,8 +803,8 @@ impl Host for Glue {
         hologram::prepare(self, mem, scene)
     }
 
-    fn frame_sky(&self, mem: &dyn GuestMemory, model: u32, inputs: frame_scene::LayerInputs, scene: &mut frame_scene::SceneBuilder) {
-        sky::draw(self, mem, TagId(model), inputs, scene);
+    fn frame_sky(&self, mem: &dyn GuestMemory, model: u32, inputs: frame_scene::LayerInputs, mirror: Option<&[u32; 48]>, scene: &mut frame_scene::SceneBuilder) {
+        sky::draw(self, mem, TagId(model), inputs, mirror, scene);
     }
 
     fn frame_objects(&self, mem: &dyn GuestMemory, handles: &[u32], lod: render_bridge::native_scene_lists::LodDetail, scene: &mut frame_scene::SceneBuilder) {
