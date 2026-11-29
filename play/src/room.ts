@@ -149,12 +149,12 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
   const tubeLamp = new THREE.PointLight(0x9cff40, 0, 0, 2);
   scene.add(lamp, tubeLamp);
 
-  const ktx2 = new KTX2Loader().setTranscoderPath("/basis/").detectSupport(renderer);
+  const ktx2 = new KTX2Loader().setTranscoderPath(`${import.meta.env.BASE_URL}basis/`).detectSupport(renderer);
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).setKTX2Loader(ktx2);
   disposables.push(ktx2);
-  const env = new THREE.TextureLoader().loadAsync("/room/env.webp");
+  const env = new THREE.TextureLoader().loadAsync(`${import.meta.env.BASE_URL}room/env.webp`);
 
-  const loaded = Promise.all([loader.loadAsync("/room/room.glb"), loader.loadAsync("/room/xbox.glb"), env]).then(([room, xbox, around]) => {
+  const loaded = Promise.all([loader.loadAsync(`${import.meta.env.BASE_URL}room/room.glb`), loader.loadAsync(`${import.meta.env.BASE_URL}room/xbox.glb`), env]).then(([room, xbox, around]) => {
     if (stopped) return;
     around.colorSpace = THREE.SRGBColorSpace;
     around.mapping = THREE.EquirectangularReflectionMapping;

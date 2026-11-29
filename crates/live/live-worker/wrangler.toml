@@ -80,7 +80,10 @@ new_sqlite_classes = ["HostRoom", "LargeHostRoom"]
 # game art go to the Worker first; so do the app's pages, which the Worker
 # answers with index.html (read through ASSETS) carrying the page's link
 # preview (live_server::page_meta; keep this list to its `is_page`).
-# Cache rules: web/public/_headers.
+# h2r in the browser sits beside it in web/dist/halo2 (deploy.sh), served
+# from the assets alone at /halo2/: its pages are files, so it needs no
+# fallback of its own. Cache rules and /halo2/'s cross-origin isolation
+# headers: web/public/_headers.
 [assets]
 directory = "../../../web/dist"
 binding = "ASSETS"
