@@ -84,6 +84,10 @@ async fn route(
     ctx: Context,
 ) -> Result<http::Response<axum::body::Body>> {
     let path = req.uri().path().to_string();
+    // h2r in the browser's heavy files, from R2 without waking the hub.
+    if crate::siteblob::is_route(&path) {
+        return site_blob(&req, &env).await;
+    }
     // Game art is a redirect or a 404 from here, without waking the hub.
     let art_url = env
         .var(crate::settings::GAME_ART_URL)
@@ -148,6 +152,157 @@ async fn route(
         return film.store(response, &ctx).await;
     }
     Ok(response)
+}
+
+/// `GET`/`HEAD /halo2/blob/<sha256>`: one of h2r in the browser's heavy
+/// files, the R2 object `site/<sha256>` ([`crate::siteblob`]), streamed
+/// with its stored content type, kept a year, and one `bytes=` range. A
+/// hash the bucket lacks, or a path that is not one hash, is a 404; the
+/// route never lists.
+async fn site_blob(req: &HttpRequest, env: &Env) -> Result<http::Response<axum::body::Body>> {
+    use crate::siteblob::{self, ByteRange};
+    use axum::response::IntoResponse;
+    use http::{StatusCode, header};
+
+    fn missing() -> http::Response<axum::body::Body> {
+        axum::response::IntoResponse::into_response(live_server::app::not_found(
+            "no such site file",
+        ))
+    }
+    let Some(hash) = siteblob::hash_of(req.uri().path()) else {
+        return Ok(missing());
+    };
+    let head = match *req.method() {
+        http::Method::GET => false,
+        http::Method::HEAD => true,
+        _ => {
+            return Ok((
+                StatusCode::METHOD_NOT_ALLOWED,
+                [(header::ALLOW, "GET, HEAD")],
+            )
+                .into_response());
+        }
+    };
+    let asked = |name: header::HeaderName| req.headers().get(name).and_then(|v| v.to_str().ok());
+    let answer = |status: StatusCode| {
+        let mut b = http::Response::builder().status(status);
+        for (name, value) in siteblob::headers(hash) {
+            b = b.header(name, value);
+        }
+        b
+    };
+    let empty = axum::body::Body::empty;
+    if siteblob::not_modified(asked(header::IF_NONE_MATCH), hash) {
+        return answer(StatusCode::NOT_MODIFIED)
+            .body(empty())
+            .map_err(rust_error);
+    }
+    let bucket = env.bucket(BLOBS)?;
+    let key = siteblob::key(hash);
+    let kind = |o: &worker::Object| {
+        o.http_metadata()
+            .content_type
+            .unwrap_or_else(|| siteblob::DEFAULT_TYPE.to_string())
+    };
+    let range = asked(header::RANGE);
+    if head || range.is_some() {
+        let Some(o) = bucket.head(&key).await? else {
+            return Ok(missing());
+        };
+        let size = o.size();
+        if head {
+            return answer(StatusCode::OK)
+                .header(header::CONTENT_TYPE, kind(&o))
+                .header(header::CONTENT_LENGTH, size)
+                .body(empty())
+                .map_err(rust_error);
+        }
+        let wanted = siteblob::byte_range(range, size);
+        match wanted {
+            ByteRange::Whole => {}
+            ByteRange::Unsatisfiable => {
+                return answer(StatusCode::RANGE_NOT_SATISFIABLE)
+                    .header(
+                        header::CONTENT_RANGE,
+                        wanted.content_range(size).unwrap_or_default(),
+                    )
+                    .body(empty())
+                    .map_err(rust_error);
+            }
+            ByteRange::Part { start, end } => {
+                let length = end - start + 1;
+                let Some(o) = bucket
+                    .get(&key)
+                    .range(worker::Range::OffsetWithLength {
+                        offset: start,
+                        length,
+                    })
+                    .execute()
+                    .await?
+                else {
+                    return Ok(missing());
+                };
+                return answer(StatusCode::PARTIAL_CONTENT)
+                    .header(header::CONTENT_TYPE, kind(&o))
+                    .header(
+                        header::CONTENT_RANGE,
+                        wanted.content_range(size).unwrap_or_default(),
+                    )
+                    .body(sized(&o, length)?)
+                    .map_err(rust_error);
+            }
+        }
+    }
+    let Some(o) = bucket.get(&key).execute().await? else {
+        return Ok(missing());
+    };
+    answer(StatusCode::OK)
+        .header(header::CONTENT_TYPE, kind(&o))
+        .body(sized(&o, o.size())?)
+        .map_err(rust_error)
+}
+
+/// An R2 object's body as the response's, `length` bytes long. A body of
+/// known length goes out through a FixedLengthStream (worker's `to_wasm`),
+/// so the response carries Content-Length and the page can show progress.
+fn sized(o: &worker::Object, length: u64) -> Result<axum::body::Body> {
+    let Some(body) = o.body() else {
+        return Ok(axum::body::Body::empty());
+    };
+    let worker::ResponseBody::Stream(stream) = body.response_body()? else {
+        return Ok(axum::body::Body::empty());
+    };
+    Ok(axum::body::Body::new(SizedBody {
+        inner: worker::Body::new(stream),
+        length,
+    }))
+}
+
+/// A stream with its length known ([`sized`]).
+struct SizedBody {
+    inner: worker::Body,
+    length: u64,
+}
+
+impl http_body::Body for SizedBody {
+    type Data = bytes::Bytes;
+    type Error = worker::Error;
+
+    fn poll_frame(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Option<std::result::Result<http_body::Frame<bytes::Bytes>, worker::Error>>>
+    {
+        http_body::Body::poll_frame(std::pin::Pin::new(&mut self.inner), cx)
+    }
+
+    fn size_hint(&self) -> http_body::SizeHint {
+        http_body::SizeHint::with_exact(self.length)
+    }
+
+    fn is_end_stream(&self) -> bool {
+        self.length == 0
+    }
 }
 
 /// A page of the web app: the built `index.html` from the assets, with

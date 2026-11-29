@@ -11,11 +11,13 @@
 # production  h2-live with the live.forbes.red route: the switch.
 #
 # In order: the toolchain (a rustup of its own, so the machine's is left
-# alone), the web build, h2r in the browser's build into web/dist/halo2,
-# the wasm build, the Cloudflare sign-in, the R2
-# bucket, the server key (asked for only when the Worker has none), the
-# deploy, a health check that rolls the Worker back when it fails. Each step says what it does first. The key is
-# never printed, logged or put on a command line.
+# alone), the web build, h2r in the browser's build into web/dist/halo2
+# with its heavy files split out for R2, the wasm build, the Cloudflare
+# sign-in, the R2 bucket, the heavy files' upload into it (site/<sha256>,
+# only those it lacks), the server key (asked for only when the Worker has
+# none), the deploy, a health check that rolls the Worker back when it
+# fails. Each step says what it does first. The key is never printed,
+# logged or put on a command line.
 #
 # Options:
 #   --yes-production   required for cutover and production
@@ -56,7 +58,9 @@
 #   H2_LIVE_STAGING_DIR   staging: where its identity is kept, server.key and
 #                         server.json, for `h2 live store copy --operator`
 #                         (default ~/.config/h2-live-worker/staging)
-#   H2_WORKER_HOME        the toolchain's home (default ~/.cache/h2-live-worker)
+#   H2_WORKER_HOME        the toolchain's home, and site-blobs/ for the heavy
+#                         files between the build and the upload
+#                         (default ~/.cache/h2-live-worker)
 #   WRANGLER              how to run wrangler (default: bunx wrangler@4)
 #   CLOUDFLARE_ACCOUNT_ID the account whose registry holds the host image
 #                         (default: the one account wrangler whoami lists)
@@ -66,7 +70,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../../.." && pwd)
 
 usage() {
-    sed -n '2,62p' "$0" | sed 's/^# \{0,1\}//' >&2
+    sed -n '2,66p' "$0" | sed 's/^# \{0,1\}//' >&2
     exit 2
 }
 
@@ -133,6 +137,9 @@ wrangler() {
 
 # ---- build ----
 home=${H2_WORKER_HOME:-${XDG_CACHE_HOME:-$HOME/.cache}/h2-live-worker}
+# h2r in the browser's heavy files, from the build's split to the upload
+# (play/scripts/site-blobs.ts: one file per sha256, and index.tsv).
+site_blobs="$home/site-blobs"
 channel=$(awk -F'"' '/^channel/ { print $2 }' "$repo/rust-toolchain.toml")
 
 if [ "$skip_build" = 0 ]; then
@@ -169,9 +176,17 @@ if [ "$skip_build" = 0 ]; then
     (cd "$repo/play" && bun install --frozen-lockfile &&
         H2_PLAY_BASE=/halo2/ bun run build --outDir "$repo/web/dist/halo2" --emptyOutDir)
     rm -f "$repo/web/dist/halo2/CNAME" # Pages' custom domain, not an asset here
+    # The heavy files (every .wasm, .glb and picture the page fetches, and
+    # anything else but code over 1 MiB: isSiteBlob in play/src/siteBlobs.ts)
+    # leave the static assets for R2 (docs/runtime/web-play.md, "Heavy
+    # files"): hashed, moved into $site_blobs and listed in
+    # web/dist/halo2/blobs.json. They are uploaded after the sign-in.
+    step "site blobs: /halo2/'s heavy files out of the assets into $site_blobs"
+    (cd "$repo/play" && bun run scripts/site-blobs.ts "$repo/web/dist/halo2" "$site_blobs")
     # Workers static assets refuse a file over 25 MiB, which would fail the
-    # whole deploy: such a module is left out, and the page says it isn't in
-    # this build.
+    # whole deploy. What is left over that is a file whose loader can't take
+    # a blob's address: it is left out, and the page says it isn't in this
+    # build.
     find "$repo/web/dist/halo2" -type f -size +26214400c | while read -r big; do
         echo "deploy.sh: warning: ${big#"$repo/web/dist/"} is over 25 MiB, the static asset limit; left out"
         rm -f "$big"
@@ -182,6 +197,9 @@ if [ "$skip_build" = 0 ]; then
 fi
 [ -f "$here/build/index.js" ] || die "no build/index.js: run without --skip-build"
 [ -f "$repo/web/dist/index.html" ] || die "no web/dist: run without --skip-build"
+if [ -f "$repo/web/dist/halo2/blobs.json" ] && [ ! -f "$site_blobs/index.tsv" ]; then
+    die "web/dist/halo2/blobs.json names blobs $site_blobs lacks: run without --skip-build"
+fi
 
 build_id=$(git -C "$repo" rev-parse HEAD 2>/dev/null) || build_id=unknown
 if [ -n "$(git -C "$repo" status --porcelain --untracked-files=no 2>/dev/null)" ]; then
@@ -194,6 +212,9 @@ if [ "$env_name" = staging ] && [ -n "${H2_LIVE_PUBLIC_URL:-}" ]; then
 fi
 
 if [ "$dry_run" = 1 ]; then
+    if [ -f "$site_blobs/index.tsv" ]; then
+        echo "dry run: $(grep -c . "$site_blobs/index.tsv") site blobs in $site_blobs would go to $bucket under site/ (those it lacks)"
+    fi
     step "dry run: wrangler deploy --env $env_name --dry-run (nothing is uploaded)"
     # shellcheck disable=SC2086
     wrangler deploy --env "$env_name" --dry-run --outdir "$here/build/dry-run" $vars
@@ -260,6 +281,42 @@ elif ! made=$(wrangler r2 bucket create "$bucket" 2>&1); then
     esac
 else
     printf '%s\n' "$made"
+fi
+
+# h2r in the browser's heavy files (docs/runtime/web-play.md, "Heavy
+# files"), before the deploy whose page names them: each blob the build
+# split out goes to the bucket at site/<sha256> (src/siteblob.rs), unless the
+# Worker live now already serves it (a HEAD of /halo2/blob/<sha256> that
+# answers its ETag; cutover and production share the bucket, so both ask
+# live.forbes.red; staging asks $H2_LIVE_PUBLIC_URL, or uploads every blob).
+# Content-addressed: a put never changes what a key holds, and nothing is
+# deleted.
+step "site blobs: into $bucket under site/"
+if [ -f "$site_blobs/index.tsv" ]; then
+    case "$env_name" in
+        staging) blob_check=${H2_LIVE_PUBLIC_URL:-} ;;
+        *) blob_check="https://$server_id" ;;
+    esac
+    tab=$(printf '\t')
+    have=0
+    put=0
+    while IFS=$tab read -r hash size type; do
+        [ -n "$hash" ] || continue
+        if [ -n "$blob_check" ] &&
+            curl -fsSI --max-time 10 "$blob_check/halo2/blob/$hash" 2>/dev/null |
+            tr -d '\r' | grep -qix "etag: \"$hash\""; then
+            have=$((have + 1))
+            continue
+        fi
+        echo "put site/$hash ($size bytes, $type)"
+        wrangler r2 object put "$bucket/site/$hash" --remote --file "$site_blobs/$hash" \
+            --content-type "$type" --cache-control "public, max-age=31536000, immutable" \
+            </dev/null || die "could not put site/$hash into $bucket; nothing was deployed"
+        put=$((put + 1))
+    done < "$site_blobs/index.tsv"
+    echo "$put put, $have already there"
+else
+    echo "none: this build split no heavy files out"
 fi
 
 # The key: the Worker's secret. Read now, put after the deploy (a Worker

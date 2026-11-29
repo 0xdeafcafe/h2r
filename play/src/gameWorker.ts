@@ -129,7 +129,7 @@ async function start(q: GameRequest) {
   // A module lifted on an earlier visit from this XBE by this lifter is the
   // same module (liftCache.ts); `?nocache` on the page lifts anyway.
   const store = q.liftCache === false ? null : await opfsStore();
-  const name = await entryName(xbe, lifterBytes);
+  const name = await entryName(xbe, lifterBytes, q.lifterSha256);
   const cached = await cachedLift(store, name, () => {
     log("Lifting default.xbe (analyse, lift, plan, lower): this takes a while");
     const p = lifter.h2lift_alloc(xbe.length);

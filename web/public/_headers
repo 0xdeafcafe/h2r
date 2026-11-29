@@ -11,7 +11,9 @@
 # "On live.forbes.red"). Cross-origin isolated, so SharedArrayBuffer is there
 # to take. Every file the page loads is its own origin's, so require-corp
 # holds (and Safari has no credentialless). The rest of the site is not
-# isolated: the web app embeds other origins' art.
+# isolated: the web app embeds other origins' art. /halo2/blob/*, the heavy
+# files from R2, is the Worker's, which sets the same headers itself
+# (crates/live/live-worker/src/siteblob.rs).
 /halo2/*
   Cross-Origin-Opener-Policy: same-origin
   Cross-Origin-Embedder-Policy: require-corp

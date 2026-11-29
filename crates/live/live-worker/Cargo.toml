@@ -25,6 +25,8 @@ worker = { version = "0.9", features = ["http", "axum"] }
 axum = { version = "0.8", default-features = false }
 base64 = "0.22"
 http = "1"
+# A sized body for /halo2/blob/ (src/entry.rs, `SizedBody`).
+http-body = "1"
 js-sys = "0.3"
 wasm-bindgen = "0.2"
 send_wrapper = { version = "0.6", features = ["futures"] }
