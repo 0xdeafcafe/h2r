@@ -65,15 +65,14 @@ impl Feature for Appearance {
                 move |c| {
                     let mut m = c.ctx.memory();
                     let friend = m.u32(c.cpu.ebp + 0x7c)?;
-                    let mut user = [0; 8];
-                    m.read(friend + ROW_XUID, &mut user)?;
+                    let user: [u8; 8] = m.read(friend + ROW_XUID)?;
                     let user = Xuid(u64::from_le_bytes(user));
                     if let Some(look) = live.friend_look(user) {
                         // The binder uses flag 2 and reads a 16-byte profile
                         // block at +0x48. Retail has already set the flag.
                         let mut block = [0; 16];
                         block[..8].copy_from_slice(&look.bytes());
-                        m.write(c.cpu.eax + CELL_LOOK, &block)?;
+                        m.write(c.cpu.eax + CELL_LOOK, block)?;
                     }
                     Ok(Flow::Continue)
                 }

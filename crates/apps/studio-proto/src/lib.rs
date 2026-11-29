@@ -339,6 +339,8 @@ pub mod method {
     pub const UI_SELECT: &str = "ui.select";
     pub const UI_MOVE: &str = "ui.move";
     pub const UI_SET_RECT: &str = "ui.set_rect";
+    pub const UI_SET_IMAGE: &str = "ui.set_image";
+    pub const UI_APPLY_EDITS: &str = "ui.apply_edits";
     pub const UI_SET_TEXT: &str = "ui.set_text";
     pub const UI_REVERT: &str = "ui.revert";
     pub const UI_UNDO: &str = "ui.undo";

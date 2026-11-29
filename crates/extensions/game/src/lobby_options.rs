@@ -387,8 +387,7 @@ impl hooks::Feature for LobbyOptions {
                     if !matches!(caller, 0x251ee4 | 0x251eff | 0x251f1a | 0x251f35 | 0x251f50 | 0x251f6b) {
                         return Ok(Flow::Continue);
                     }
-                    let mut raw = [0; RECORD_SIZE];
-                    mem.read(c.cpu.edi, &mut raw)?;
+                    let raw: [u8; RECORD_SIZE] = mem.read(c.cpu.edi)?;
                     if let Ok(record) = GameVariant::from_bytes(&raw)
                         && let Some(ty) = crate::community_variants::filed_type(
                             &record.name(),
