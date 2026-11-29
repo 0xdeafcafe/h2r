@@ -46,11 +46,17 @@ fn answer(c: &GuestCall, _: &mut dyn GuestMemory) -> Regs {
     Regs { st0, ..Default::default() }
 }
 
-/// The phase's own calls: the finish's left out (the seat id's unit test and
-/// the leaves it calls are Rust).
+/// The phase's own calls: the finish's and the animation manager's left out
+/// (the seat id's unit test and the leaves it calls are Rust).
 fn phase_calls(r: &entry::testing::Run) -> Vec<u32> {
     assert!(r.result.is_ok(), "{:?}", r.result);
-    r.calls.iter().map(|c| c.target).filter(|t| !finish::GUEST_CALLS.contains(t) && *t != slot::TAG_EVENT).collect()
+    r.calls
+        .iter()
+        .map(|c| c.target)
+        .filter(|t| {
+            !finish::GUEST_CALLS.contains(t) && !crate::animation_manager::GUEST_CALLS.contains(t) && *t != slot::TAG_EVENT
+        })
+        .collect()
 }
 
 fn tick(g: FakeGuest) -> entry::testing::Run {

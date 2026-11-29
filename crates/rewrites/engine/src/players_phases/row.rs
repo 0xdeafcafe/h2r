@@ -11,8 +11,9 @@
 //! through the callout handle ([`Host::read`], [`Host::write`]).
 //!
 //! **Registers.** Each call sets what its callee reads, as the lifted body
-//! does (the tables of [`super::finish`] and [`super::slot`] list them). The track
-//! lookup `1cb9d0` takes its out-pointer in `ebx`, which [`super::slot`] sets.
+//! does (the tables of [`super::finish`] and [`super::slot`] list them). The
+//! manager's own guest calls are made by [`crate::animation_manager`], which
+//! sets their registers.
 
 use std::sync::Mutex;
 
@@ -22,6 +23,10 @@ use guest_layout::memory::GuestMemory;
 use sim_world::{Access, StoreId, StoreSet, Tick};
 
 use super::{FIRST_PERSON, Host, finish, slot};
+use crate::animation_manager::{
+    BEGIN_BLEND, BLEND_FLAGS, CHANNEL_EVENT_MASK, DISPATCH_EVENTS, INSTALL_TRANSITION, LOOKUP_GRAPH_CLIP, REMAP_CLIP,
+    RESOLVE_ELEMENT,
+};
 use crate::sim_tick::{Callee, Callouts, GUEST_RESERVE, RowFuture, WorldRow};
 
 /// What the callees read: the players and the objects the first-person
@@ -41,18 +46,18 @@ const fn callee(entry: u32, name: &'static str) -> Callee {
 /// [`super::GUEST_CALLS`].
 pub const CALLEES: &[Callee] = &[
     callee(slot::STATE_EVENT, "fp_state_event"),
-    callee(slot::MANAGER_INIT, "fp_manager_init"),
-    callee(slot::BIND, "fp_bind"),
-    callee(slot::TRACK, "fp_track_lookup"),
+    callee(INSTALL_TRANSITION, "fp_install_transition"),
+    callee(LOOKUP_GRAPH_CLIP, "fp_graph_clip_lookup"),
+    callee(REMAP_CLIP, "fp_remap_clip"),
+    callee(RESOLVE_ELEMENT, "fp_resolve_element"),
+    callee(CHANNEL_EVENT_MASK, "fp_channel_event_mask"),
     callee(slot::CHANNEL_EVENT, "fp_channel_event"),
     callee(slot::TAG_EVENT, "fp_tag_event"),
-    callee(finish::UPDATE, "fp_manager_update"),
+    callee(DISPATCH_EVENTS, "fp_dispatch_events"),
+    callee(BEGIN_BLEND, "fp_begin_blend"),
+    callee(BLEND_FLAGS, "fp_blend_flags"),
     callee(finish::SLOT_EVENT, "fp_slot_event"),
-    callee(finish::LOOKUP, "fp_lookup"),
-    callee(finish::CHANNEL_STEP, "fp_channel_step"),
-    callee(finish::CHANNEL_VALUE, "fp_channel_value"),
     Callee { entry: finish::FMOD, name: "fp_fmod", reads: StoreSet::EMPTY, writes: StoreSet::EMPTY },
-    callee(finish::CHANNEL_SET, "fp_channel_set"),
     callee(finish::POSE, "fp_pose"),
     callee(finish::TRACK, "fp_track"),
 ];
@@ -129,6 +134,7 @@ mod tests {
         let mut called: Vec<u32> = super::super::GUEST_CALLS
             .iter()
             .chain(slot::GUEST_CALLS)
+            .chain(crate::animation_manager::GUEST_CALLS)
             .copied()
             .filter(|t| !finish::CALLBACKS.contains(t))
             .collect();

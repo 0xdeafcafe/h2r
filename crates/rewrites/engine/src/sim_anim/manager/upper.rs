@@ -1,6 +1,6 @@
 //! Channel motion, sample masks and the three pose evaluation calls.
 use super::{Body, Bus};
-use ::sim_anim::manager_channels::{playback_rate, PlaybackRate};
+use ::sim_anim::manager_channels::{NodeMask, Playback, PlaybackRate, clip_duration, playback_rate};
 use guest_layout::points::{self, TAG_ENTRIES};
 use crate::sim_native::Memory;
 use crate::sim_physics::{arithmetic, logic, pop, push};
@@ -26,6 +26,7 @@ pub const GUEST_CALLS: &[u32] = &[
 ];
 
 pub(super) const BODIES: &[Body] = &[
+    body!(0x27a380, 0x27a3bb, &[], intersect_node_masks),
     body!(0x1c6bb0, 0x1c6bfe, &[], graph),
     body!(0x1c6c00, 0x1c6c75, &[0x1c6c3a], velocity),
     body!(0x1c6c80, 0x1c6cf4, &[0x1c6cdb, 0x1c6cea], sample_velocity),
@@ -393,9 +394,16 @@ fn duration(c: &mut CpuAbi, g: &mut Bus<'_>, pc: u32) -> Transfer {
             return channel_track(c, g, 0x1c6ec8);
         }
     } else {
-        c.ecx = signed(g.u16(at(c.eax, 20))?);
-        cvt(c, 0, c.ecx);
-        mul(c, 0, g.u32(FRAME_SCALE)?);
+        let frames = g.u16(at(c.eax, 20))? as i16;
+        c.ecx = frames as u32;
+        c.xmm[0] = clip_duration(
+            frames,
+            g.u32(FRAME_SCALE)?,
+            u128::from_le_bytes(c.xmm[0]),
+            &mut c.mxcsr,
+        )
+        .map_err(|_| super::bad(pc))?
+        .to_le_bytes();
     }
     g.ret(c, 0)
 }
@@ -439,15 +447,40 @@ fn event_time(c: &mut CpuAbi, g: &mut Bus<'_>, pc: u32) -> Transfer {
 /// Select one of the graph's two inline node masks. On the first path
 /// the scaled datum stays in EAX; on the second it stays in ECX.
 fn mask(c: &mut CpuAbi, g: &impl Memory, flags: u16, record: u32, tags: u32) -> Checked<u32> {
-    if flags & (1 << 11) != 0 {
-        c.eax = tag_index(c, g.u32(record)?);
-        Ok(at(data(g, tags, c.eax)?, 0x5c))
-    } else if flags & (1 << 10) != 0 {
-        c.ecx = tag_index(c, g.u32(record)?);
-        Ok(at(data(g, tags, c.ecx)?, 0x7c))
-    } else {
-        Ok(0)
+    match Playback(flags).node_mask() {
+        NodeMask::Primary => {
+            c.eax = tag_index(c, g.u32(record)?);
+            Ok(at(data(g, tags, c.eax)?, 0x5c))
+        }
+        NodeMask::Secondary => {
+            c.ecx = tag_index(c, g.u32(record)?);
+            Ok(at(data(g, tags, c.ecx)?, 0x7c))
+        }
+        NodeMask::None => Ok(0),
     }
+}
+
+/// Combine the masks in forward order, including through aliases.
+fn intersect_node_masks(c: &mut CpuAbi, g: &mut Bus<'_>, _: u32) -> Transfer {
+    c.edx = g.u32(c.ecx)?;
+    push(c, g, c.esi)?;
+    for offset in (0..24).step_by(4) {
+        if offset != 0 {
+            c.edx = g.u32(at(c.ecx, offset))?;
+        }
+        let address = at(c.eax, offset);
+        g.set_u32(address, g.u32(address)? & c.edx)?;
+    }
+    c.edx = g.u32(at(c.ecx, 24))?;
+    c.esi = g.u32(at(c.eax, 24))? & c.edx;
+    c.edx = g.u32(at(c.eax, 28))?;
+    g.set_u32(at(c.eax, 24), c.esi)?;
+    c.ecx = g.u32(at(c.ecx, 28))?;
+    c.edx &= c.ecx;
+    logic(c, c.edx, 1 << 31);
+    g.set_u32(at(c.eax, 28), c.edx)?;
+    c.esi = pop(c, g)?;
+    g.ret(c, 0)
 }
 
 fn copy_mask(c: &mut CpuAbi, g: &mut impl Memory, site: u32) -> Transfer {
@@ -597,9 +630,10 @@ fn base_pose(c: &mut CpuAbi, g: &mut Bus<'_>, pc: u32) -> Transfer {
         }
     }
     c.ecx = w16(c.ecx, g.u16(at(c.ebx, 0x12))?);
-    c.eax = w8(c.eax, ((c.ecx >> 6) & 1) as u8);
+    let playback = Playback(c.ecx as u16);
+    c.eax = w8(c.eax, u8::from(playback.interpolates()));
     g.set_u8(at(c.esp, 4), c.eax as u8)?;
-    if c.ecx & 1 != 0 {
+    if playback.playing() {
         let rate = g.u32(at(c.ebx, 24))?;
         scalar(c, 0, rate);
         let (mode, comparison) = playback_rate(rate, g.u32(ZERO)?, || g.u32(ONE), &mut c.mxcsr)?;

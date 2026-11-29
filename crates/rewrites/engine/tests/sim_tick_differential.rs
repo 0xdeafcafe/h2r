@@ -633,6 +633,15 @@ mod players {
         (seed >> (target.wrapping_mul(2654435761) >> 27)) & 1
     }
 
+    /// The graph lookup and selector leaves write through their pointers.
+    fn clip_write(target: u32, answer: u32, arg: impl Fn(usize) -> u32) -> Option<(u32, u32)> {
+        match target {
+            0x1dbc80 => Some((arg(1), if answer != 0 { 0x0001_ffff } else { u32::MAX })),
+            0x1cb3b0 => Some((answer, arg(0))),
+            _ => None,
+        }
+    }
+
     struct Rng(u32);
     impl Rng {
         fn next(&mut self) -> u32 {
@@ -684,7 +693,13 @@ mod players {
             f,
             g,
             Regs { esp: STACK, ecx, ..Default::default() },
-            |c, _| Regs { eax: answer(seed, c.target), ..Default::default() },
+            |c, memory| {
+                let eax = if c.target == 0x1cb3b0 { c.esi.unwrap() } else { answer(seed, c.target) };
+                if let Some((address, clip)) = clip_write(c.target, eax, |n| c.args[n]) {
+                    memory.set_u32(address, clip).unwrap();
+                }
+                Regs { eax, ..Default::default() }
+            },
         );
         assert!(run.result.is_ok(), "{why}: {:?}", run.result);
         let ours: Vec<Vec<u32>> = run
@@ -734,9 +749,13 @@ mod players {
                         _ => cpu.gpr[7],
                     };
                     lifted_calls.push(shape(l, &reg, &w));
+                    let eax = if target == 0x1cb3b0 { cpu.gpr[6] } else { answer(seed, target) };
+                    if let Some((address, clip)) = clip_write(target, eax, w) {
+                        put(mem, address, &clip.to_le_bytes());
+                    }
                     cpu.eip = mem.read_u32(sp).unwrap();
                     cpu.gpr[4] = sp + 4 + l.3;
-                    cpu.gpr[0] = answer(seed, target);
+                    cpu.gpr[0] = eax;
                 }
                 Flow::Return { target } if target == EXIT => break,
                 _ => {}
@@ -749,12 +768,15 @@ mod players {
     }
 
     /// Seeds the first-person block, the session's selection table, the
-    /// objects, tags and the graph the stubs' small answers point at (page 0).
+    /// objects, tags and the graph addressed by each slot.
     fn first_person_world(mem: &mut FlatMemory, r: &mut Rng) {
         let w = |mem: &mut FlatMemory, at: u32, v: u32| put(mem, at, &v.to_le_bytes());
         for (at, v) in [(0x4e9bc8u32, FP_BLOCK), (0x4e034c, 0x0071_0000), (0x4e0300, 0x0072_0000), (0x4e3b44, 0x0074_0000)] {
             w(mem, at, v);
         }
+        w(mem, 0x0051_0c54, 0x0078_0000);
+        w(mem, 0x0078_0000 + 4, (1.0f32 / 30.0).to_bits());
+        put(mem, 0x14, &[9, 0, 0]);
         w(mem, 0x0071_0000 + 0x138, r.pick(&[0u32, 1, 2, 3, 3, 3]));
         w(mem, 0x0071_0000 + 0x13c, 0x0071_1000);
         for i in 0..4 {
@@ -793,9 +815,14 @@ mod players {
                 w(mem, 0x0076_0000 + 0x100 * t + 16 * i + 0xc, r.pick(&[u32::MAX, 0x55, 0, 0x55]));
             }
         }
-        // The graph at page 0 (a stub answers 0 or 1): three entries.
-        w(mem, 0xc, 3);
-        w(mem, 0x10, 0x0077_0000);
+        const GRAPH: u32 = 0x0077_1000;
+        w(mem, 0x0074_0000 + 16 * 0x55 + 8, GRAPH);
+        w(mem, GRAPH + 0xc, 3);
+        w(mem, GRAPH + 0x10, 0x0077_0000);
+        // The fixture can also select graph tag zero, whose offset shares
+        // the weapon definition in this synthetic tag table.
+        w(mem, 0x0075_0000 + 0xc, 3);
+        w(mem, 0x0075_0000 + 0x10, 0x0077_0000);
         for i in 0..3u32 {
             w(mem, 0x0077_0000 + 0x20 * i, r.pick(&[0u32, 1, 2, 0x0e00_00e0]));
             put(mem, 0x0077_0000 + 0x20 * i + 8, &r.pick(&[0xffffu16, 0, 1, 2]).to_le_bytes());
@@ -821,15 +848,19 @@ mod players {
     }
 
     /// The first-person slot refresh `0x167e86`: what it calls. The unit
-    /// test `cd660` inside the seat id and the graph, node and transform
-    /// lookups are Rust on our side and run lifted on the other.
-    pub const SLOT: [Leaf; 6] = [
+    /// test `cd660` inside the seat id, the graph, node and transform
+    /// lookups and the manager's initialiser, bind and track lookup are Rust
+    /// on our side and run lifted on the other; what the manager still calls
+    /// is listed by address.
+    pub const SLOT: [Leaf; 8] = [
         Leaf(fp::STATE_EVENT, "", 3, 12),
         Leaf(fp::CHANNEL_EVENT, "a", 3, 12),
         Leaf(fp::TAG_EVENT, "", 1, 4), // edi is 0 in its low word; the high word is stale
-        Leaf(fp::MANAGER_INIT, "dis", 1, 4),
-        Leaf(fp::BIND, "cdis", 2, 8),
-        Leaf(fp::TRACK, "adib", 1, 4),
+        Leaf(0x1cd070, "ac", 5, 20),
+        Leaf(0x1dbc80, "a", 8, 32),
+        Leaf(0x1cb3b0, "is", 1, 4),
+        Leaf(0x1daea0, "d", 1, 4),
+        Leaf(0x1c69b0, "s", 0, 0),
     ];
 
     #[test]
@@ -871,15 +902,16 @@ mod players {
     /// up. The slot clear `168311`, the seat id `166561`, the channel reset
     /// `1c63f0` and the slot's last step `16840e` are Rust on our side and
     /// run lifted on the other.
-    pub const FINISH: [Leaf; 12] = [
-        Leaf(fin::UPDATE, "s", 5, 0x14),
+    pub const FINISH: [Leaf; 13] = [
+        Leaf(0x1cb5f0, "a", 4, 16),
+        Leaf(0x1cb680, "a", 0, 0),
         Leaf(fin::SLOT_EVENT, "", 2, 8),
-        Leaf(fin::LOOKUP, "as", 1, 4),
-        Leaf(fin::CHANNEL_STEP, "cd", 2, 8),
-        Leaf(fp::BIND, "cdsi", 2, 8),
-        Leaf(fin::CHANNEL_VALUE, "a", 0, 0),
+        Leaf(0x1dbc80, "a", 8, 32),
+        Leaf(0x1c7450, "b", 6, 24),
+        Leaf(0x1cb3b0, "is", 1, 4),
+        Leaf(0x1daea0, "d", 1, 4),
         Leaf(fin::FMOD, "ff", 0, 0),
-        Leaf(fin::CHANNEL_SET, "a", 1, 4),
+        Leaf(0x1c69b0, "s", 0, 0),
         Leaf(fp::CHANNEL_EVENT, "a", 3, 12),
         Leaf(fin::POSE, "", 2, 8),
         Leaf(fp::TAG_EVENT, "", 1, 4),
@@ -888,7 +920,7 @@ mod players {
 
     /// The finish's leaves still guest calls that answer in `xmm0`, and in
     /// `st(0)` with the x87 operands each pops.
-    const XMM0_OUT: [u32; 1] = [fin::CHANNEL_VALUE];
+    const XMM0_OUT: [u32; 0] = [];
     const ST0_OUT: [(u32, u32); 1] = [(fin::FMOD, 2)];
 
     /// A leaf's `eax`: [`answer`].
@@ -936,6 +968,9 @@ mod players {
         const RANGE: u32 = 0x0078_2000;
         const SEED: u32 = 0x0078_3000;
         w(mem, 0x0051_0c54, CLOCK);
+        put(mem, 0x14, &[9, 0, 0]);
+        put(mem, 0x18, &[0, 0]);
+        put(mem, 0x46fbf4, &[r.pick(&[0u8, 1])]);
         w(mem, CLOCK + 4, f(r, &[1.0 / 30.0, 0.5, 0.0]));
         w(mem, 0x004e_d284, INPUTS);
         for u in 0..4 {
@@ -956,19 +991,37 @@ mod players {
         w(mem, SEED + 4, r.next());
         for u in 0..4u32 {
             let ub = FP_BLOCK + u * 0x20cc;
-            put(mem, ub + 0x202d, &[r.pick(&[0u8, 1])]);
+            put(mem, ub + 0x202c, &[2, r.pick(&[0u8, 1, 4]), 0, r.pick(&[0u8, 1, 2])]);
             for off in (0x2030..0x2060).step_by(4) {
                 w(mem, ub + off, f(r, &[0.0, 0.0, 0.5, -2.0, 1.0]));
             }
             for slot in 0..2u32 {
                 let s = ub + 0xc + slot * 0x1010;
                 put(mem, s + 0x19, &[r.next() as u8]);
+                put(mem, s + 0x74, &[r.pick(&[0u8, 1])]);
+                for offset in [8, 0x28, 0x48] {
+                    w(mem, s + offset, r.pick(&[0, 0x55, u32::MAX]));
+                    w(mem, s + offset + 4, r.pick(&[0x0001_ffff, u32::MAX]));
+                    put(mem, s + offset + 0x10, &[r.pick(&[0u8, 1]), r.pick(&[0u8, 2, 8]), 1, 0]);
+                    w(mem, s + offset + 0x18, 1.0f32.to_bits());
+                    w(mem, s + offset + 0x1c, 2.0f32.to_bits());
+                }
+                for timer in [0x68, 0x6c] {
+                    let elapsed = r.pick(&[0u8, 1, 2, 0x7f, 0x80, 0xff]);
+                    let duration = r.pick(&[0u8, 1, 3, 0x80, 0xff]);
+                    put(mem, s + timer, &[elapsed, duration, 0x77, r.pick(&[0u8, 1, 2, 3])]);
+                }
                 w(
                     mem,
                     s + 0x84,
                     r.pick(&[0x0400_000c, 0x0400_000c, 0x0b00_0067, 0x0600_005f, 0]),
                 );
                 w(mem, s + 0xa0, r.pick(&[0x0600_00d8, 0]));
+                put(mem, s + 0xa8, &[r.pick(&[0u8, 0, 1]), 0, 1, 0, 1, 0, 2, 0]);
+                w(mem, s + 0xb0, 1.0f32.to_bits());
+                w(mem, s + 0xb4, 3.0f32.to_bits());
+                put(mem, s + 0xc8, &[0, r.pick(&[0u8, 0, 8]), r.pick(&[0u8, 1])]);
+                w(mem, s + 0xd0, f(r, &[0.0, 0.5, 1.0]));
                 w(mem, s + 0xd4, f(r, &[0.0, 0.5, 3.0]));
                 w(mem, s + 0xe4, f(r, &[0.0, 0.0, 1.0, 0.5]));
                 w(mem, s + 0xe8, f(r, &[0.0, 0.25]));
@@ -1087,11 +1140,17 @@ mod players {
                 esp: STACK,
                 ..Default::default()
             },
-            |c, _| Regs {
-                eax: int_answer(seed, c.target),
-                xmm0: xmm0(c.target).map_or(0, u128::from),
-                st0: st0(c.target),
-                ..Default::default()
+            |c, memory| {
+                let eax = if c.target == 0x1cb3b0 { c.esi.unwrap() } else { int_answer(seed, c.target) };
+                if let Some((address, clip)) = clip_write(c.target, eax, |n| c.args[n]) {
+                    memory.set_u32(address, clip).unwrap();
+                }
+                Regs {
+                    eax,
+                    xmm0: xmm0(c.target).map_or(0, u128::from),
+                    st0: st0(c.target),
+                    ..Default::default()
+                }
             },
         );
         assert!(run.result.is_ok(), "{why}: {:?}", run.result);
@@ -1152,9 +1211,13 @@ mod players {
                         _ => cpu.gpr[7],
                     };
                     lifted_calls.push(shape(l, &reg, &w));
+                    let eax = if target == 0x1cb3b0 { cpu.gpr[6] } else { int_answer(seed, target) };
+                    if let Some((address, clip)) = clip_write(target, eax, w) {
+                        put(mem, address, &clip.to_le_bytes());
+                    }
                     cpu.eip = mem.read_u32(sp).unwrap();
                     cpu.gpr[4] = sp + 4 + l.3;
-                    cpu.gpr[0] = int_answer(seed, target);
+                    cpu.gpr[0] = eax;
                     if let Some(v) = xmm0(target) {
                         cpu.xmm[0] = u128::from(v);
                     }

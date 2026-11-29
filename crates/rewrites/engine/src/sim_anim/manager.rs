@@ -47,8 +47,11 @@ pub(crate) mod channel_eval;
 pub(crate) mod channel_select;
 pub(crate) mod final_channels;
 pub(crate) mod graph;
+pub use graph::GraphNames;
+pub const GRAPH_RECORD: u32 = 0x1dd560;
 pub(crate) mod low;
 pub(crate) mod queries;
+pub(crate) mod sampling;
 pub(crate) mod tracks;
 pub(crate) mod upper;
 
@@ -56,6 +59,7 @@ static BODIES: LazyLock<Vec<&'static Body>> = LazyLock::new(|| {
     let mut rows: Vec<_> = [
         low::BODIES,
         upper::BODIES,
+        sampling::BODIES,
         tracks::BODIES,
         queries::BODIES,
         actions::BODIES,
@@ -126,6 +130,16 @@ pub fn run(c: &mut CpuAbi, g: &mut Guest, pc: u32) -> Result<Option<TransferAbi>
         return Ok(None);
     };
     run_body(body, c, g, pc)
+}
+
+/// Run the named-block lookup with the graph data held by the World.
+pub fn run_graph_record(
+    c: &mut CpuAbi, g: &mut Guest, names: &mut GraphNames,
+) -> Result<Option<TransferAbi>, GuestFault> {
+    let body = lookup(GRAPH_RECORD).expect("registered named graph lookup");
+    segment::<128, _>(c, g, GRAPH_RECORD, body.entry..body.end, body.sites, |c, g, pc| {
+        graph::find_record_with(c, g, pc, Some(names))
+    })
 }
 
 /// Keep consecutive calls and returns between installed, unshared manager

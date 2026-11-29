@@ -8,6 +8,7 @@
 use std::any::Any;
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 
+use engine::sim_anim::manager::GraphNames;
 use guest_layout::memory::MemFault;
 use hooks::{BuildError, Builder, Feature, Manifest, SnapshotPolicy};
 use sim_objects::store::{LIGHTS, LightsStore, SharedLights, import_lights, scatter_lights};
@@ -200,6 +201,7 @@ pub fn with_all_stores(
     effects: SharedEffects,
 ) -> World {
     let mut w = World::new(1);
+    w.hold_derived(Arc::new(Mutex::new(GraphNames::default())));
     w.attach(Box::new(ScriptStore(scripts))).expect("a world without one takes the scripts store");
     w.attach(Box::new(sim_effects::table::EffectsStore(effects))).expect("a world without one takes the effects store");
     w.attach(Box::new(LightsStore(lights))).expect("a world without one takes the lights store");
@@ -241,6 +243,9 @@ pub static WORLD: LazyLock<Mutex<World>> = LazyLock::new(|| {
 /// them then, and a reader of them panics by name ([`with_players`]).
 pub fn placeholder(real: &World) -> World {
     let mut w = World::new(1);
+    if let Some(names) = real.derived::<Arc<Mutex<GraphNames>>>() {
+        w.hold_derived(Arc::clone(names));
+    }
     if let Some(objects) = real.held::<SharedObjects>() {
         w.attach(Box::new(ObjectStore(Arc::clone(objects)))).expect("an empty world takes the objects store");
     }
@@ -256,6 +261,12 @@ pub fn placeholder(real: &World) -> World {
 
 pub fn lock(w: &Mutex<World>) -> MutexGuard<'_, World> {
     w.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Decoded animation graph names held by the active World, including
+/// while a native tick row borrows that World.
+pub(crate) fn graph_names() -> Arc<Mutex<GraphNames>> {
+    Arc::clone(lock(&WORLD).derived().expect("world holds animation graph names"))
 }
 
 /// The process world's players state, for a reader between ticks (the

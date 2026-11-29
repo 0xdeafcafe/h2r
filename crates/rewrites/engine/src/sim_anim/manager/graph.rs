@@ -1,17 +1,29 @@
 //! Graph elements, resource preloads, sampling views and named graph blocks.
 use super::*;
 use ::sim_anim::graph_resolve::{CLIP_BYTES, Preload};
+use ::sim_anim::manager_channels::ClipRef;
 use guest_layout::points::TAG_ENTRIES;
 use crate::sim_native::{graph::ENABLED, sub_flags};
 use crate::sim_physics::{arithmetic, byte, logic};
 
 mod lookup;
+mod overlay;
+mod path;
 
-pub const GUEST_CALLS: &[u32] = &[0x1dd9d0, 0x1dafc0, 0x1dd840, 0x1236f0, 0x1daea0, 0x1dd7c0];
+pub use lookup::GraphNames;
+
+pub const GUEST_CALLS: &[u32] = &[0x1dd9d0, 0x1dafc0, 0x1dd840, 0x1236f0, 0x1daea0, 0x1dd7c0, 0x1237e0];
 
 pub(super) const BODIES: &[Body] = &[
+    body!(0x1dbc80, 0x1dc789, overlay::SITES, overlay::run),
+    body!(0x2963f0, 0x296517, path::SITES, path::run),
+    body!(0x1dafc0, 0x1dafee, &[], inherited_graph),
+    body!(0x1dd840, 0x1dd875, &[], preload_resource),
+    body!(0x1daff0, 0x1db06d, &[0x1db01d, 0x1db058], remap_view),
     body!(0x1daea0, 0x1daf26, &[0x1daf1f], element),
+    body!(0x1dd4c0, 0x1dd560, &[], model_node_remap),
     body!(0x1dd560, 0x1dd5c3, &[], find_record),
+    body!(0x1dd7c0, 0x1dd83e, &[0x1dd830], resource_data),
     body!(0x1dd9d0, 0x1ddab0, &[0x1dda11, 0x1dda4e, 0x1dda8d], preload),
     body!(0x1ddb40, 0x1ddb8e, &[0x1ddb60, 0x1ddb6a], sample_view),
 ];
@@ -133,7 +145,7 @@ fn preload(c: &mut CpuAbi, g: &mut Bus<'_>, pc: u32) -> sim_native::Result {
     if let Some(boundary) = preload_table(c, g, reload_link) {
         return boundary;
     }
-    // A malformed uncached cycle belongs to the lifted loop.
+    // Bound the ordered walk when a malformed link creates a cycle.
     for _ in 0..=u16::MAX {
         if reload_link {
             let next = g.u16(at(c.esi, 50))?;
@@ -209,14 +221,250 @@ fn preload_return(c: &mut CpuAbi, g: &mut Bus<'_>) -> sim_native::Result {
     g.ret(c, 4)
 }
 
+fn inherited_graph(c: &mut CpuAbi, g: &mut Bus<'_>, _: u32) -> sim_native::Result {
+    push(c, g, c.esi)?;
+    c.esi = g.u32(at(c.edx, 0x4c))?;
+    c.eax = 0;
+    sub_flags(c, c.ecx, c.esi, 32);
+    if (c.ecx as i32) < (c.esi as i32) {
+        c.esi = g.u32(at(c.edx, 0x50))?;
+        let row = at(c.esi, c.ecx << 5);
+        let tag = g.u32(at(row, 4))?;
+        c.ecx = tag;
+        sub_flags(c, tag, u32::MAX, 32);
+        if tag != u32::MAX {
+            let tags = g.u32(TAG_ENTRIES.base)?;
+            let offset = (tag & 0xffff) << 4;
+            c.ecx = offset;
+            logic(c, offset, 1 << 31);
+            c.eflags_defined &= !0x800;
+            c.eax = g.u32(at(at(tags, offset), 8))?;
+        }
+    }
+    c.esi = pop(c, g)?;
+    g.ret(c, 0)
+}
+
+fn preload_resource(c: &mut CpuAbi, g: &mut Bus<'_>, _: u32) -> sim_native::Result {
+    c.ecx = 0;
+    if c.eax != u32::MAX {
+        let clips = g.u32(at(c.edx, CLIPS))?;
+        c.eax = clip_addr(c, clips, c.eax);
+        c.ecx = c.eax;
+    }
+    let external = g.u8(at(c.ecx, 22))? & 16;
+    logic(c, u32::from(external), 0x80);
+    if external != 0 {
+        let index = g.u32(at(c.ecx, 36))?;
+        c.ecx = g.u32(at(c.edx, 176))?;
+        c.eax = at(c.ecx, index.wrapping_mul(20));
+        let active = g.u8(at(c.eax, 16))?;
+        c.ecx = byte(c.ecx, active);
+        logic(c, u32::from(active), 0x80);
+        if active != 0 {
+            c.ecx = byte(c.ecx, 1);
+            return Ok(TransferAbi::jump(0x1236f0));
+        }
+    }
+    g.ret(c, 0)
+}
+
+/// A graph's inherited node remap is usable only when both tables exist.
+fn remap_view(c: &mut CpuAbi, g: &mut Bus<'_>, pc: u32) -> sim_native::Result {
+    let mut restore_table_register = true;
+    let mut restore_clip_register = true;
+    match pc {
+        0x1daff0 => {
+            let clip = ClipRef(g.u32(at(c.esp, 4))?);
+            push(c, g, c.ebp)?;
+            c.eax = u32::from(clip.index());
+            c.ebp = 0;
+            logic(c, 0, 1 << 31);
+            sub_flags(c, c.eax, u32::from(NO_INDEX), 16);
+            if clip.is_bound() {
+                push(c, g, c.ebx)?;
+                c.ebx = g.u32(at(c.esp, 12))?;
+                let slot = ClipRef(c.ebx).slot() as i16;
+                logic(c, u32::from(slot as u16), 0x8000);
+                if slot >= 0 {
+                    c.eax = g.u32(at(c.edi, 0x4c))?;
+                    push(c, g, c.esi)?;
+                    c.esi = slot as u32;
+                    sub_flags(c, c.esi, c.eax, 32);
+                    if (c.esi as i32) < (c.eax as i32) {
+                        push(c, g, c.ebx)?;
+                        c.edx = c.edi;
+                        return g.call(c, 0x1dd9d0, 0x1db01d);
+                    }
+                } else {
+                    restore_table_register = false;
+                }
+            } else {
+                restore_table_register = false;
+                restore_clip_register = false;
+            }
+        }
+        0x1db01d => {
+            let table = g.u32(at(c.edi, 0x50))?;
+            c.esi = arithmetic(c, c.esi << 5, table, false);
+            c.eax = c.esi;
+            c.ecx = g.u32(at(c.eax, 4))?;
+            sub_flags(c, c.ecx, u32::MAX, 32);
+            if c.ecx != u32::MAX {
+                let mut complete = true;
+                for offset in [0x10, 8, 0x14, 0xc] {
+                    c.edx = g.u32(at(c.eax, offset))?;
+                    logic(c, c.edx, 1 << 31);
+                    let absent = if matches!(offset, 0x10 | 8) {
+                        c.edx as i32 <= 0
+                    } else {
+                        c.edx == 0
+                    };
+                    if absent {
+                        complete = false;
+                        break;
+                    }
+                }
+                if complete {
+                    c.esi = pop(c, g)?;
+                    c.ebx = pop(c, g)?;
+                    c.ebp = pop(c, g)?;
+                    return g.ret(c, 4);
+                }
+                sub_flags(c, c.ecx, u32::MAX, 32);
+                push(c, g, c.ebx)?;
+                c.edx = c.edi;
+                return g.call(c, 0x1daea0, 0x1db058);
+            }
+        }
+        0x1db058 => {}
+        _ => return Err(bad(pc)),
+    }
+    c.eax = c.ebp;
+    if restore_table_register {
+        c.esi = pop(c, g)?;
+    }
+    if restore_clip_register {
+        c.ebx = pop(c, g)?;
+    }
+    c.ebp = pop(c, g)?;
+    g.ret(c, 4)
+}
+
+/// The resource's backing bytes can be inline or cache-managed. In the
+/// latter case the resource service can mutate the element before returning.
+enum ResourceData {
+    Inline(u32),
+    Cached { record: u32, name: u32, index_times_five: u32 },
+}
+
+impl ResourceData {
+    fn get(g: &impl Memory, owner: u32, element: u32) -> Result<Self, GuestFault> {
+        if g.u8(at(element, 0x16))? & 0x10 == 0 {
+            return Ok(Self::Inline(g.u32(at(element, 0x38))?));
+        }
+        let index_times_five = g.u32(at(element, 0x24))?.wrapping_mul(5);
+        let records = g.u32(at(owner, 0xb0))?;
+        let name = g.u32(element)?;
+        Ok(Self::Cached {
+            record: at(records, index_times_five.wrapping_mul(4)),
+            name,
+            index_times_five,
+        })
+    }
+}
+
+fn resource_data(c: &mut CpuAbi, g: &mut Bus<'_>, pc: u32) -> sim_native::Result {
+    match pc {
+        0x1dd7c0 => {
+            let clip = ClipRef(g.u32(at(c.esp, 4))?);
+            c.eax = clip.0;
+            sub_flags(c, u32::from(clip.slot()), u32::from(NO_INDEX), 16);
+            push(c, g, c.esi)?;
+            if clip.slot() != NO_INDEX {
+                let count = g.u32(at(c.ecx, 0x4c))?;
+                c.esi = count;
+                let slot = clip.slot() as i16 as i32;
+                c.eax = slot as u32;
+                c.edx = 0;
+                sub_flags(c, c.eax, count, 32);
+                if slot < count as i32 {
+                    c.esi = g.u32(at(c.ecx, 0x50))?;
+                    let row = at(c.esi, c.eax << 5);
+                    let parent = g.u32(at(row, 4))?;
+                    if parent != u32::MAX {
+                        c.ecx = g.u32(TAG_ENTRIES.base)?;
+                        c.edx = g.u32(at(at(c.ecx, (parent & 0xffff) << 4), 8))?;
+                    }
+                }
+                c.ecx = c.edx;
+            }
+
+            // The argument is a live stack read after the push.
+            let clip = ClipRef(g.u32(at(c.esp, 8))?);
+            c.eax = clip.index() as i16 as u32;
+            c.esi = 0;
+            if clip.is_bound() {
+                c.edx = g.u32(at(c.ecx, CLIPS))?;
+                c.eax = c.eax.wrapping_mul(CLIP_BYTES as u32).wrapping_add(c.edx);
+                c.esi = c.eax;
+            }
+            match ResourceData::get(g, c.ecx, c.esi)? {
+                ResourceData::Inline(data) => {
+                    logic(c, 0, 0x80);
+                    c.eax = data;
+                }
+                ResourceData::Cached { record, name, index_times_five } => {
+                    logic(c, 0x10, 0x80);
+                    (c.eax, c.ecx, c.edx) = (record, name, index_times_five);
+                    push(c, g, name)?;
+                    return g.call(c, 0x1237e0, 0x1dd830);
+                }
+            }
+        }
+        0x1dd830 => {
+            c.eax = arithmetic(c, c.eax, g.u32(at(c.esi, 0x28))?, false);
+        }
+        _ => return Err(bad(pc)),
+    }
+    c.esi = pop(c, g)?;
+    g.ret(c, 4)
+}
+
+/// Metadata and bytes may come from different resolves. The resource
+/// callback finishes before we read these fields from the retained element.
+struct SampleView {
+    data: u32,
+    sizes: u32,
+    node_count: u8,
+    frame_info: i8,
+    frame_count: i16,
+}
+
+impl SampleView {
+    fn from_element(g: &impl Memory, element: u32, data: u32) -> Result<Self, GuestFault> {
+        let node_count = g.u8(at(element, 19))?;
+        let frame_count = g.u16(at(element, 20))? as i16;
+        let frame_info = g.u8(at(element, 17))? as i8;
+        Ok(Self {
+            data,
+            sizes: at(element, 60),
+            node_count,
+            frame_info,
+            frame_count,
+        })
+    }
+}
+
 fn sample_view(c: &mut CpuAbi, g: &mut Bus<'_>, pc: u32) -> sim_native::Result {
     match pc {
         0x1ddb40 => {
-            c.eax = g.u32(at(c.esp, 8))? >> 16;
+            let clip = ClipRef(g.u32(at(c.esp, 8))?);
+            c.eax = u32::from(clip.index());
             sub_flags(c, c.eax, u32::from(NO_INDEX), 16);
             push(c, g, c.ebp)?;
             c.ebp = g.u32(at(c.esp, 8))?;
-            if c.eax as u16 != NO_INDEX {
+            if clip.is_bound() {
                 push(c, g, c.ebx)?;
                 c.ebx = g.u32(at(c.esp, 16))?;
                 push(c, g, c.esi)?;
@@ -232,16 +480,18 @@ fn sample_view(c: &mut CpuAbi, g: &mut Bus<'_>, pc: u32) -> sim_native::Result {
             return g.call(c, 0x1dd7c0, 0x1ddb6a);
         }
         0x1ddb6a => {
-            c.ebx = u32::from(g.u8(at(c.esi, 19))?);
-            c.ecx = signed_word(u32::from(g.u16(at(c.esi, 20))?));
-            c.edx = g.u8(at(c.esi, 17))? as i8 as i32 as u32;
+            let view = SampleView::from_element(g, c.esi, c.eax)?;
+            c.ebx = u32::from(view.node_count);
+            c.ecx = view.frame_count as u32;
+            c.edx = view.frame_info as u32;
             c.esi = arithmetic(c, c.esi, 60, false);
-            g.set_u32(at(c.edi, 4), c.esi)?;
+            g.set_u32(at(c.edi, 4), view.sizes)?;
+            // The output can alias the saved registers on the guest stack.
             c.esi = pop(c, g)?;
-            g.set_u8(at(c.edi, 8), c.ebx as u8)?;
-            g.set_u32(c.edi, c.eax)?;
-            g.set_u8(at(c.edi, 9), c.edx as u8)?;
-            g.set_u16(at(c.edi, 10), c.ecx as u16)?;
+            g.set_u8(at(c.edi, 8), view.node_count)?;
+            g.set_u32(c.edi, view.data)?;
+            g.set_u8(at(c.edi, 9), view.frame_info as u8)?;
+            g.set_u16(at(c.edi, 10), view.frame_count as u16)?;
             c.ebx = pop(c, g)?;
         }
         _ => return Err(bad(pc)),
@@ -250,9 +500,78 @@ fn sample_view(c: &mut CpuAbi, g: &mut Bus<'_>, pc: u32) -> sim_native::Result {
     g.ret(c, 8)
 }
 
+/// Build the model-to-graph node map in model order. The graph node list
+/// stores string IDs and the first matching node wins.
+fn model_node_remap(c: &mut CpuAbi, g: &mut Bus<'_>, _: u32) -> sim_native::Result {
+    push(c, g, c.ecx)?;
+    c.ecx = g.u32(TAG_ENTRIES.base)?;
+    c.eax = (c.eax & 0xffff) << 4;
+    push(c, g, c.ebx)?;
+    let model = g.u32(at(at(c.ecx, c.eax), 8))?;
+    c.ebx = model;
+    c.ecx = g.u32(at(c.esp, 16))?;
+    c.edx = g.u32(at(model, 0x48))?;
+    g.set_u32(c.ecx, c.edx)?;
+    c.ecx = g.u32(at(model, 0x48))?;
+    logic(c, c.ecx, 1 << 31);
+    c.eax = byte(c.eax, 1);
+    g.set_u8(at(c.esp, 7), 1)?;
+    g.set_u32(at(c.esp, 16), 0)?;
+
+    if c.ecx as i32 > 0 {
+        for saved in [c.ebp, c.esi, c.edi] {
+            push(c, g, saved)?;
+        }
+        c.eax = 0;
+        loop {
+            if c.eax >= 0x10000 * 0x60 {
+                return Err(bad(0x1dd500));
+            }
+            let graph = g.u32(at(c.esp, 24))?;
+            let model_node = at(g.u32(at(model, 0x4c))?, c.eax);
+            let count = g.u32(at(graph, 12))?;
+            let index = if count as i32 > 0 {
+                let name = g.u32(model_node)?;
+                let binding = crate::animation_manager::GraphBinding { graph, table: 0, offset: 0 };
+                binding.find_node(name, |addr| g.u32(addr), || bad(0x1dd520))?.index
+            } else {
+                None
+            };
+            let out = g.u32(at(c.esp, 32))?;
+            let index_on_stack = at(c.esp, 28);
+            c.ecx = g.u32(index_on_stack)?;
+            g.set_u32(at(out, c.ecx << 2), index.unwrap_or(u32::MAX))?;
+            if index.is_none() {
+                g.set_u8(at(c.esp, 19), 0)?;
+            }
+            c.edx = g.u32(at(model, 0x48))?;
+            c.ecx = at(c.ecx, 1);
+            c.eax = at(c.eax, 0x60);
+            sub_flags(c, c.ecx, c.edx, 32);
+            g.set_u32(index_on_stack, c.ecx)?;
+            if c.ecx as i32 >= c.edx as i32 {
+                break;
+            }
+        }
+        c.eax = byte(c.eax, g.u8(at(c.esp, 19))?);
+        c.edi = pop(c, g)?;
+        c.esi = pop(c, g)?;
+        c.ebp = pop(c, g)?;
+    }
+    c.ebx = pop(c, g)?;
+    c.ecx = pop(c, g)?;
+    g.ret(c, 12)
+}
+
 /// Graph blocks are ordered by signed string ID. On a hit a uniquely
 /// named record fixes the last midpoint, live registers and exit flags.
 fn find_record(c: &mut CpuAbi, g: &mut Bus<'_>, pc: u32) -> sim_native::Result {
+    find_record_with(c, g, pc, None)
+}
+
+pub(super) fn find_record_with(
+    c: &mut CpuAbi, g: &mut Bus<'_>, pc: u32, names: Option<&mut GraphNames>,
+) -> sim_native::Result {
     push(c, g, c.ebx)?;
     push(c, g, c.ebp)?;
     c.ebp = g.u32(at(c.esp, 12))?;
@@ -264,58 +583,50 @@ fn find_record(c: &mut CpuAbi, g: &mut Bus<'_>, pc: u32) -> sim_native::Result {
     let result_slot = at(c.esp, 20);
     g.set_u32(result_slot, 0)?;
     c.eax = byte(c.eax, 0);
-    let mut found = false;
-    if count != 0 && count <= i32::MAX as u32 {
-        // The prologue can overwrite aliased arguments. Gather the block,
-        // name and stride after those writes, exactly as the loop does.
+    let decoded = if let Some(names) = names.filter(|_| (1..=i32::MAX as u32).contains(&count)) {
         let records = g.u32(at(c.ebp, 4))?;
-        let wanted = g.u32(at(c.esp, 24))?;
         let stride = g.u32(at(c.esp, 28))?;
-        if let Some(index) = lookup::find(g, records, count, stride, wanted) {
-            c.ecx = at(records, index.wrapping_mul(stride));
-            c.edx = index;
-            g.set_u32(result_slot, c.ecx)?;
-            logic(c, c.ecx, 1 << 31);
-            found = true;
-        }
-    }
+        names.block(g, records, count, stride)
+    } else {
+        None
+    };
 
-    if !found {
-        // The lifted midpoint adds two i32 bounds before shifting. Very
-        // large corrupt bounds can wrap and stop making progress.
-        let mut probes = 0;
-        loop {
-            logic(c, c.eax & 0xff, 0x80);
-            if c.eax as u8 != 0 {
-                break;
-            }
-            arithmetic(c, c.ebx, c.esi, true);
-            if (c.ebx as i32) > (c.esi as i32) {
-                break;
-            }
-            probes += 1;
-            if probes > 32 {
-                return Err(bad(pc));
-            }
-            c.edi = g.u32(at(c.ebp, 4))?;
-            c.eax = byte(c.eax, u8::from(c.ebx == c.esi));
-            c.edx = ((c.esi.wrapping_add(c.ebx) as i32) >> 1) as u32;
-            let stride = g.u32(at(c.esp, 28))?;
-            c.ecx = at(c.edi, c.edx.wrapping_mul(stride));
-            c.edi = g.u32(c.ecx)?;
-            let wanted = g.u32(at(c.esp, 24))?;
-            if c.edi == wanted {
-                g.set_u32(result_slot, c.ecx)?;
-            } else if (c.edi as i32) > (wanted as i32) {
-                c.esi = c.edx.wrapping_sub(1);
-            } else {
-                c.ebx = c.edx.wrapping_add(1);
-            }
-            c.ecx = g.u32(result_slot)?;
-            logic(c, c.ecx, 1 << 31);
-            if c.ecx != 0 {
-                break;
-            }
+    // This midpoint matters for duplicate IDs and out-of-order blocks.
+    // Read from the decoded block when it covers the live guest bytes.
+    let mut probes = 0;
+    loop {
+        logic(c, c.eax & 0xff, 0x80);
+        if c.eax as u8 != 0 {
+            break;
+        }
+        arithmetic(c, c.ebx, c.esi, true);
+        if (c.ebx as i32) > (c.esi as i32) {
+            break;
+        }
+        probes += 1;
+        if probes > 32 {
+            return Err(bad(pc));
+        }
+        let records = g.u32(at(c.ebp, 4))?;
+        c.eax = byte(c.eax, u8::from(c.ebx == c.esi));
+        c.edx = ((c.esi.wrapping_add(c.ebx) as i32) >> 1) as u32;
+        let stride = g.u32(at(c.esp, 28))?;
+        let record = at(records, c.edx.wrapping_mul(stride));
+        let name = if let Some(names) = decoded {
+            names[c.edx as usize]
+        } else {
+            g.u32(record)? as i32
+        };
+        let wanted = g.u32(at(c.esp, 24))? as i32;
+        match name.cmp(&wanted) {
+            std::cmp::Ordering::Equal => g.set_u32(result_slot, record)?,
+            std::cmp::Ordering::Greater => c.esi = c.edx.wrapping_sub(1),
+            std::cmp::Ordering::Less => c.ebx = c.edx.wrapping_add(1),
+        }
+        c.ecx = g.u32(result_slot)?;
+        logic(c, c.ecx, 1 << 31);
+        if c.ecx != 0 {
+            break;
         }
     }
     c.eax = g.u32(result_slot)?;

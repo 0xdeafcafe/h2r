@@ -28,6 +28,50 @@ fn graphs(mem: &mut FlatMemory) {
 }
 
 pub(super) fn cases(h: &mut Harness<'_>) {
+    overlay_cases(h);
+    for seed in 0..4 {
+        h.case(0x1dd4c0, seed, |c, m| {
+            graphs(m);
+            c.eax = 2;
+            word(m, TAGS + 2 * 16 + 8, PARENT);
+            word(m, PARENT + 0x48, if seed == 0 { 0 } else { 3 });
+            word(m, PARENT + 0x4c, CLIPS);
+            word(m, GRAPH + 12, if seed == 1 { 0 } else { 3 });
+            word(m, GRAPH + 16, PARENTS);
+            for (n, name) in [0x0700_0110, 0x0700_0120, 0x0700_0130].into_iter().enumerate() {
+                word(m, PARENTS + 32 * n as u32, name);
+                word(m, CLIPS + 96 * n as u32, if n == 1 && seed == 3 { 0 } else { name });
+            }
+            word(m, STACK + 4, GRAPH);
+            word(m, STACK + 8, VIEW);
+            word(m, STACK + 12, VIEW + 4);
+        }, |target, _, _, _| panic!("model node remap called {target:#x}"));
+    }
+
+    for seed in 0..3 {
+        h.case(0x1dafc0, seed, |c, m| {
+            graphs(m);
+            c.ecx = if seed == 0 { 1 } else { 0 };
+            c.edx = GRAPH;
+            if seed == 1 {
+                word(m, PARENTS + 4, u32::MAX);
+            }
+        }, |target, _, _, _| panic!("inherited graph called {target:#x}"));
+    }
+
+    for seed in 0..4 {
+        h.case(0x1dd840, seed, |c, m| {
+            graphs(m);
+            c.eax = if seed == 0 { u32::MAX } else { 1 };
+            c.edx = GRAPH;
+            word(m, GRAPH + 176, RESOURCES);
+            word(m, CLIPS + 108 + 36, 2);
+            m.bytes[22] = 0;
+            m.bytes[(CLIPS + 108 + 22) as usize] = if seed < 2 { 0 } else { 0x10 };
+            m.bytes[(RESOURCES + 40 + 16) as usize] = u8::from(seed == 3) * 0x80;
+        }, |target, _, _, _| panic!("resource preload called {target:#x}"));
+    }
+
     for (seed, handle) in [0xffff_ffff, 0x0001_ffff, 0x0002_0000].into_iter().enumerate() {
         h.case(0x1daea0, seed as u32, |c, m| {
             graphs(m);
@@ -74,9 +118,65 @@ pub(super) fn cases(h: &mut Harness<'_>) {
         });
     }
 
-    for seed in 0..2 {
+    for (seed, handle) in [u32::MAX, 0x0001_ffff, 0x0001_0001, 0x0001_0000, 0x0001_0000]
+        .into_iter()
+        .enumerate()
+    {
+        h.case(0x1daff0, seed as u32, |c, m| {
+            graphs(m);
+            c.edi = GRAPH;
+            word(m, STACK + 4, handle);
+            if seed == 4 {
+                for (offset, value) in [(8, 1), (0xc, VIEW), (0x10, 2), (0x14, VIEW + 4)] {
+                    word(m, PARENTS + offset, value);
+                }
+            }
+        }, |target, _, _, m| {
+            assert!([0x1dd9d0, 0x1daea0].contains(&target));
+            if target == 0x1dd9d0 && seed == 3 {
+                word(m, PARENTS + 0x10, 2);
+            }
+            4
+        });
+    }
+
+    for (seed, handle) in [0x0001_ffff, 0x0001_0000, 0x0001_0001, u32::MAX]
+        .into_iter()
+        .enumerate()
+    {
+        h.case(0x1dd7c0, seed as u32, |c, m| {
+            graphs(m);
+            c.ecx = GRAPH;
+            word(m, STACK + 4, handle);
+            let clip = CLIPS + 108;
+            word(m, clip + 0x38, DATA + 0x7800);
+            word(m, PARENT + 0xb0, RESOURCES);
+            word(m, clip, 0x0700_0123);
+            word(m, clip + 0x24, 2);
+            if seed == 1 {
+                m.bytes[(clip + 0x16) as usize] = 0x10;
+            }
+            if seed == 2 {
+                // The retail load uses graph zero when the slot is invalid.
+                word(m, 0x30, CLIPS);
+            }
+        }, |target, _, c, m| {
+            assert_eq!(target, 0x1237e0);
+            assert_eq!((c.eax, c.ecx, c.edx, c.esi), (RESOURCES + 40, 0x0700_0123, 10, CLIPS + 108));
+            word(m, c.esi + 0x28, 0x90);
+            c.eax = DATA + 0x7800;
+            4
+        });
+    }
+
+    for seed in 0..3 {
         h.case(0x1ddb40, seed, |c, m| {
-            c.edi = VIEW;
+            // The first view store can overwrite the saved ESI. The
+            // register must be popped before the remaining stores.
+            c.edi = if seed == 2 { STACK - 16 } else { VIEW };
+            word(m, VIEW, 0xacab_5310);
+            word(m, VIEW + 4, 0xacab_5311);
+            word(m, VIEW + 8, 0xacab_5312);
             word(m, STACK + 4, GRAPH);
             word(m, STACK + 8, if seed == 0 { 0xffff_ffff } else { 0x0001_ffff });
             m.bytes[(CLIPS + 17) as usize] = 0xe9;
@@ -108,4 +208,89 @@ pub(super) fn cases(h: &mut Harness<'_>) {
             }
         }, |target, _, _, _| panic!("lookup called {target:#x}"));
     }
+}
+
+/// Each graph contains exact and wildcard names at all three levels.
+/// Requests visit all five dependency paths in both graphs twice.
+fn overlay_tree(mem: &mut FlatMemory, graph: u32, tree: u32, only_any_overlay: bool) {
+    const ANY: u32 = 0x0300_00d9;
+    word(mem, graph + 0xb0, RESOURCES);
+    word(mem, graph + 0x34, 2);
+    word(mem, graph + 0x38, tree);
+    for (mode_index, mode_name) in [1, ANY].into_iter().enumerate() {
+        let mode = tree + mode_index as u32 * 0x14;
+        let classes = tree + 0x80 + mode_index as u32 * 0x40;
+        word(mem, mode, mode_name);
+        word(mem, mode + 4, 2);
+        word(mem, mode + 8, classes);
+        for (class_index, class_name) in [2, ANY].into_iter().enumerate() {
+            let class = classes + class_index as u32 * 0x14;
+            let types = tree + 0x100 + (mode_index * 2 + class_index) as u32 * 0x80;
+            word(mem, class, class_name);
+            word(mem, class + 4, 2);
+            word(mem, class + 8, types);
+            for (type_index, type_name) in [3, ANY].into_iter().enumerate() {
+                let kind = types + type_index as u32 * 0x34;
+                let overlay = tree + 0x400;
+                word(mem, kind, type_name);
+                word(mem, kind + 0xc, u32::from(!only_any_overlay || type_name == ANY));
+                word(mem, kind + 0x10, overlay);
+                word(mem, overlay, 4);
+                word(mem, overlay + 4, 0x0002_ffff);
+                word(mem, kind + 0x24, 2);
+                word(mem, kind + 0x28, tree + 0x420);
+                word(mem, tree + 0x420, 0);
+                word(mem, tree + 0x424, 1);
+            }
+        }
+    }
+}
+
+fn overlay_cases(h: &mut Harness<'_>) {
+    const ANY: u32 = 0x0300_00d9;
+    for (seed, class, kind, wildcard_type) in [
+        (0, 2, 3, false),
+        (1, 2, 3, true),
+        (2, u32::MAX, 3, false),
+        (3, 2, 99, true),
+    ] {
+        let mut requests = 0;
+        let mem = h.overlay_case(seed, |c, m| {
+            graphs(m);
+            overlay_tree(m, GRAPH, DATA + 0x8000, wildcard_type);
+            overlay_tree(m, PARENT, DATA + 0x9000, false);
+            m.bytes[(RESOURCES + 0x10) as usize] = 0;
+            m.bytes[(RESOURCES + 20 + 0x10) as usize] = 1;
+            m.bytes[0x510c20] = 0; // bypass the streaming cache for the clip
+            c.eax = 4;
+            for (i, value) in [GRAPH, VIEW, 1, class, kind, VIEW + 4, VIEW + 8, VIEW + 12].into_iter().enumerate() {
+                word(m, STACK + 4 + i as u32 * 4, value);
+            }
+        }, |regs| {
+            requests += 1;
+            assert_eq!(regs.eax, RESOURCES + 20);
+            assert_eq!(regs.ecx as u8, 1);
+        });
+        if seed == 2 {
+            assert_eq!(mem.read_u32(VIEW), Some(u32::MAX));
+            assert_eq!(requests, 0);
+        } else {
+            assert_eq!(mem.read_u32(VIEW), Some(0x0002_ffff));
+            assert_eq!(mem.read_u32(VIEW + 4), Some(1));
+            assert_eq!(mem.read_u32(VIEW + 8), Some(2));
+            assert_eq!(mem.read_u32(VIEW + 12), Some(if wildcard_type { ANY } else { 3 }));
+            if seed == 0 {
+                assert_eq!(requests, 20);
+            }
+        }
+    }
+    // A wholly empty hierarchy exhausts the exact/any cursor.
+    let mem = h.overlay_case(4, |c, m| {
+        c.eax = 4;
+        word(m, GRAPH + 0x34, 0);
+        for (i, value) in [GRAPH, VIEW, 1, 2, 3, VIEW + 4, VIEW + 8, VIEW + 12].into_iter().enumerate() {
+            word(m, STACK + 4 + i as u32 * 4, value);
+        }
+    }, |_| unreachable!("missing overlay requested a resource"));
+    assert_eq!(mem.read_u32(VIEW), Some(u32::MAX));
 }

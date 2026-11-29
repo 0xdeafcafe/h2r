@@ -6,7 +6,7 @@ use guest_layout::points::TAG_ENTRIES;
 use crate::sim_native::sub_flags;
 use crate::sim_physics::{arithmetic, byte, logic};
 
-pub const GUEST_CALLS: &[u32] = &[0x1cc2f0, ACTION, SEARCH, MODE, REQUEST];
+pub const GUEST_CALLS: &[u32] = &[0x1cc2f0, ACTION, MODE, REQUEST];
 
 const ACTION: u32 = 0x1db170;
 const MODE: u32 = 0x1db120;

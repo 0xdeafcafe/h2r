@@ -29,6 +29,9 @@ holds.
 A store is a `Pool<T: Record>`. `Record::write` and `Record::read` carry
 simulation state only. Derived state (caches a rebuild recomputes) and static
 state (tag data) are not written, so they are not saved and not hashed.
+`World::hold_derived` holds projections such as the decoded animation
+graph name blocks. Their adapters invalidate them when the source changes.
+See [animation-manager.md](animation-manager.md).
 
 ### Dirty slots
 
@@ -207,7 +210,9 @@ The tick's small phases ([sim-rewrite-tick.md](sim-rewrite-tick.md), "The
 phase stores") keep their state in typed records in the owning crates, each
 a `Record` with a section `VERSION`, a process static, a `Store` and tests
 (`tests.rs` beside it: round trip, the system on typed records, and the
-World's save and restore of the store). The system is pure Rust over the
+World's save and restore of the store).
+
+The system is pure Rust over the
 record and a typed `Inputs`; what it needs from another subsystem is read at
 the seam, and what it writes there is a named seam write or guest call.
 Retail's layout appears only in `engine::tick_phases` (and, for the game store's `World` rows 6, 7, 17 and 19 to 23, `engine::game_seam`, whose `leaves` module holds the retail leaf functions the rows once called, ported over guest memory no store holds; for the players' `World` rows, `engine::players_seam`; for the resource cache and the net levels, `engine::frame_services`), which imports the
@@ -293,12 +298,14 @@ Each block keeps the address the guest's allocator gave it, which is state.
 `PlayersState::import` reads the three arrays at the tick's entry and after each row that writes them
 (`sim_bridge::world::import_stores`), `scatter` writes them back, and `PlayersMem` shows
 the state to the typed views as guest memory, as `PoolMem` does for objects.
+
 `sim-state` reads it through accessors on the `PlayersState`: `players`,
 `local_users`, `local_player_count` and `first_person` take `&PlayersState`
 and no `Mem`. `local_player` and `player_by_datum` return guest addresses for
 the HUD and stay views over `PlayersMem` until the seats slice (S1); `anim`
 reads an object's three animation channels, which live in its body in the
 objects pool, so the animation state is saved with the objects section.
+
 The `World` holds the state by value and a system reaches it through the
 typed lookup, `World::get::<PlayersState>()` (`get_mut` to write): the
 store is the `Store` impl on `PlayersState` itself, with no static and no

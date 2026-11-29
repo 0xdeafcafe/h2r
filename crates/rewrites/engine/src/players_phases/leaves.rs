@@ -16,12 +16,9 @@
 //! | [`length`] | `0x24590(eax vector)` | three floats, x87 | `st(0)` |
 //! | [`range`] | `0x259d0(ecx seed; lo, hi)` | the seed word | `st(0)` |
 //! | [`seconds_to_ticks`] | `0x1469f0(seconds)` | the game time's `(i16) +2` | `eax` |
-//! | [`timer`] | `0x1d9320(ecx timer)` | the four bytes of a timer | `al` |
 //! | [`animation_valid`] | `0xb6780(eax record)` | words `+0`, `+6`, `+0x68` | `al` |
-//! | [`channel_live`] | `0xb6760(eax channel)` | words `+0`, `+6` | `al` |
 //! | [`smooth`] | `0xbff60(xmm0 input; previous)` | none | `xmm0` |
-//! | [`graph`], [`node_index`], [`transform`] | `0x1cc2d0`, `0x1cbde0`, `0x1cbdb0` (with `0x1dd4c0`) | the manager's graph tag and the node tables | `eax`, `eax`, `al` |
-//! | [`manager_step`] | `0x1cd4e0(esi manager)` | the manager's two timers | none |
+//! | [`transform`] | `0x1cbdb0` (with `0x1dd4c0`) | the manager's graph tag and the node tables | `al` |
 //!
 //! SSE arithmetic is binary32 round-to-nearest (MXCSR `0x1f80`), which
 //! Rust's `f32` is. x87 arithmetic runs at the tick's control word
@@ -32,6 +29,7 @@
 use guest_layout::memory::{GuestMemory, MemFault};
 
 use super::object_of;
+use crate::animation_manager::Manager;
 
 /// The engine's per-user rows, `0x140` bytes each.
 const USER_ROWS: u32 = 0x004e_8c44;
@@ -185,37 +183,6 @@ pub fn seconds_to_ticks(m: &dyn GuestMemory, seconds: u32) -> Result<u32, MemFau
     Ok(fistp(ticks_per_second(m)? * f32::from_bits(seconds)) as u32)
 }
 
-/// `0x1d9320(timer)`: a timer is a count (byte `+0`), a limit (`+1`) and
-/// flags (`+3`): bit 0 counts up, else down; bit 1 is set when it runs out.
-/// `false` (the guest's `al` of 0) for a timer with no limit or that has
-/// run out already.
-pub fn timer(m: &mut dyn GuestMemory, at: u32) -> Result<bool, MemFault> {
-    let limit = m.u8(at.wrapping_add(1))?;
-    let mut flags = m.u8(at.wrapping_add(3))?;
-    if limit == 0 || flags & 2 != 0 {
-        return Ok(false);
-    }
-    if flags & 1 != 0 {
-        let count = m.u8(at)?.wrapping_add(1);
-        m.set_u8(at, count)?;
-        if (count as i8) < (limit as i8) {
-            return Ok(true);
-        }
-        flags |= 2;
-        m.set_u8(at, limit)?;
-        m.set_u8(at.wrapping_add(3), flags)?;
-        return Ok(true);
-    }
-    let count = m.u8(at)?.wrapping_sub(1);
-    m.set_u8(at, count)?;
-    if (count as i8) <= 0 {
-        flags |= 2;
-        m.set_u8(at, 0)?;
-        m.set_u8(at.wrapping_add(3), flags)?;
-    }
-    Ok(true)
-}
-
 /// `0xb6780(record)`: a channel record names something (its word `+0x68`,
 /// word `+0` and word `+6` are not `-1`).
 pub fn animation_valid(m: &dyn GuestMemory, record: u32) -> Result<bool, MemFault> {
@@ -224,52 +191,20 @@ pub fn animation_valid(m: &dyn GuestMemory, record: u32) -> Result<bool, MemFaul
         && m.u16(record.wrapping_add(6))? != 0xffff)
 }
 
-/// `0xb6760(channel)`: the channel plays (its word `+0` and half `+6` are
-/// not `-1`).
-pub fn channel_live(m: &dyn GuestMemory, channel: u32) -> Result<bool, MemFault> {
-    Ok(m.u32(channel)? != u32::MAX && m.u16(channel.wrapping_add(6))? != 0xffff)
-}
-
 /// A tag's data: `[[0x4e3b44] + 16 * (id & 0xffff) + 8]`.
 pub fn tag_data(m: &dyn GuestMemory, id: u32) -> Result<u32, MemFault> {
     m.u32(m.u32(super::slot::TAGS)?.wrapping_add((id & 0xffff) << 4).wrapping_add(8))
-}
-
-/// `0x1cc2d0(manager)`: the animation graph's tag data, the tag the
-/// manager's word `+0x68` names.
-pub fn graph(m: &dyn GuestMemory, manager: u32) -> Result<u32, MemFault> {
-    tag_data(m, m.u32(manager.wrapping_add(0x68))?)
-}
-
-/// The index of the first entry of a graph's node table (count at `+0xc`,
-/// entries of `0x20` bytes at `+0x10`, the name first) named `name`, `-1`
-/// for none.
-fn node_named(m: &dyn GuestMemory, graph: u32, name: u32) -> Result<u32, MemFault> {
-    let count = m.u32(graph.wrapping_add(0xc))? as i32;
-    if count > 0 {
-        let table = m.u32(graph.wrapping_add(0x10))?;
-        for i in 0..count as u32 {
-            if m.u32(table.wrapping_add(i.wrapping_mul(0x20)))? == name {
-                return Ok(i);
-            }
-        }
-    }
-    Ok(u32::MAX)
-}
-
-/// `0x1cbde0(eax manager, esi name)`: [`node_named`] in the manager's
-/// graph, in `eax`.
-pub fn node_index(m: &dyn GuestMemory, manager: u32, name: u32) -> Result<u32, MemFault> {
-    node_named(m, graph(m, manager)?, name)
 }
 
 /// `0x1cbdb0(eax manager; transform, count, out)`, which calls `0x1dd4c0`:
 /// writes the count of the transform tag's entries (word `+0x48`) to
 /// `count`, and for each entry (`0x60` bytes at the pointer `+0x4c`, the name
 /// first) the index of the node of the manager's graph with that name
-/// ([`node_named`]) to `out[i]`. `al` is whether every name was found.
+/// ([`Manager::node_index`], `0x1cbde0`) to `out[i]`. `al` is whether every
+/// name was found.
 pub fn transform(m: &mut dyn GuestMemory, manager: u32, transform: u32, count: u32, out: u32) -> Result<bool, MemFault> {
-    let graph = graph(m, manager)?;
+    let manager = Manager(manager);
+    let graph = manager.graph(|addr| m.u32(addr))?.graph;
     let tag = tag_data(m, transform)?;
     m.set_u32(count, m.u32(tag.wrapping_add(0x48))?)?;
     let mut found = true;
@@ -278,26 +213,13 @@ pub fn transform(m: &mut dyn GuestMemory, manager: u32, transform: u32, count: u
         let entry = m.u32(tag.wrapping_add(0x4c))?.wrapping_add(i.wrapping_mul(0x60));
         let nodes = m.u32(graph.wrapping_add(0xc))? as i32;
         // The name is read only when the graph has nodes, as the guest does.
-        let node = if nodes > 0 { node_named(m, graph, m.u32(entry)?)? } else { u32::MAX };
+        let node = if nodes > 0 { manager.node_index(m, m.u32(entry)?)? } else { None };
+        let node = node.unwrap_or(u32::MAX);
         m.set_u32(out.wrapping_add(i.wrapping_mul(4)), node)?;
         found &= node != u32::MAX;
         i += 1;
     }
     Ok(found)
-}
-
-/// `0x1cd4e0(esi manager)`: steps the manager's two timers (`+0x64`, then
-/// `+0x60`); a first timer that has run out (flag 2 at `+0x67`) is cleared.
-pub fn manager_step(m: &mut dyn GuestMemory, manager: u32) -> Result<(), MemFault> {
-    let at = |o: u32| manager.wrapping_add(o);
-    timer(m, at(0x64))?;
-    if m.u8(at(0x67))? & 2 != 0 {
-        m.set_u8(at(0x65), 0)?;
-        m.set_u8(at(0x64), 0)?;
-        m.set_u8(at(0x67), 0)?;
-    }
-    timer(m, at(0x60))?;
-    Ok(())
 }
 
 /// `0xbff60(input; previous)`: the difference `input - previous` wrapped
@@ -358,6 +280,7 @@ pub fn filter(
 mod tests {
     use super::*;
     use guest_layout::testing::FakeGuest;
+    use crate::animation_manager::tick_timer;
 
     fn guest() -> FakeGuest {
         let mut g = FakeGuest::new();
@@ -379,16 +302,16 @@ mod tests {
         let mut g = guest();
         let t = 0x0060_0000;
         g.put_u8(t + 1, 2).put_u8(t + 3, 1);
-        assert_eq!(timer(&mut g, t), Ok(true));
+        assert_eq!(tick_timer(&mut g, t), Ok(true));
         assert_eq!((g.u8(t), g.u8(t + 3)), (Ok(1), Ok(1)));
-        assert_eq!(timer(&mut g, t), Ok(true));
+        assert_eq!(tick_timer(&mut g, t), Ok(true));
         assert_eq!((g.u8(t), g.u8(t + 3)), (Ok(2), Ok(3)));
-        assert_eq!(timer(&mut g, t), Ok(false));
+        assert_eq!(tick_timer(&mut g, t), Ok(false));
         g.put_u8(t, 1).put_u8(t + 3, 0);
-        assert_eq!(timer(&mut g, t), Ok(true));
+        assert_eq!(tick_timer(&mut g, t), Ok(true));
         assert_eq!((g.u8(t), g.u8(t + 3)), (Ok(0), Ok(2)));
         g.put_u8(t + 1, 0);
-        assert_eq!(timer(&mut g, t), Ok(false));
+        assert_eq!(tick_timer(&mut g, t), Ok(false));
     }
 
     /// The user test's four kinds and the float's equality.
