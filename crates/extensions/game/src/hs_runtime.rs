@@ -28,7 +28,8 @@ impl hooks::Feature for HsRuntime {
                 engine::hs_runtime::initialize(&cx, RESERVE).await?;
                 Ok(Ret::new(0, 0))
             })
-        });
+        })
+            .replaces_guest();
         // Threads the guest used to create itself: the console and value
         // evaluations and the command scripts' threads.
         b.raw().implement_async(&points::HS_EVALUATE_CONSOLE, "evaluate on the script VM", |cx| {
@@ -37,25 +38,29 @@ impl hooks::Feature for HsRuntime {
                 let value = engine::hs_runtime::evaluate_console(&cx, RESERVE, expr, inspect).await?;
                 Ok(Ret::new(value, 8))
             })
-        });
+        })
+            .replaces_guest();
         b.raw().implement_async(&points::HS_EVALUATE_IMMEDIATE, "evaluate a value on the script VM", |cx| {
             Box::pin(async move {
                 let value = engine::hs_runtime::evaluate_immediate(&cx, RESERVE, cx.arg(0)?).await?;
                 Ok(Ret::new(value, 4))
             })
-        });
+        })
+            .replaces_guest();
         b.raw().implement_async(&points::HS_COMMAND_THREAD_NEW, "make a command thread in the script VM", |cx| {
             Box::pin(async move {
                 let script = i32::from(cx.entry().eax as u16 as i16) as u32;
                 Ok(Ret::new(engine::hs_runtime::command_thread_new(&cx, script)?, 0))
             })
-        });
+        })
+            .replaces_guest();
         b.raw().implement_async(&points::HS_COMMAND_THREAD_RUN, "run a command thread in the script VM", |cx| {
             Box::pin(async move {
                 let thread = cx.entry().eax;
                 Ok(Ret::new(engine::hs_runtime::command_thread_run(&cx, RESERVE, thread).await?, 0))
             })
-        });
+        })
+            .replaces_guest();
         // The VM's state is the world's `hs` extension record, so a checkpoint
         // save keeps it with its slot and a revert puts it back
         // (`sim_bridge::sim_ext` moves the slots; this puts the record in the

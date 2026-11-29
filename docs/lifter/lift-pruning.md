@@ -79,6 +79,10 @@ refusing and comparing arms. Marked so far:
 | `TRANSPARENT_GEOMETRY` (`0x41020`) | `render-bridge` (`native_transparents`) | every entry is answered in Rust, a `shad`, `prt3` or `PRTM` shader alike; a refusal is a gap, logged once, and the entry draws nothing |
 | `PARTICLE_WALK` (`0x00175610`) | `render-bridge` (`native_particle_walk`) | every call is answered in Rust; a refusal or a callback other than `0x00224550` is a gap, logged once, and the walk draws no particles |
 | the collision entries (`COLLISION_*`, `SIM_COLLISION_QUERY`, `COLLISION_MOPP_RAY`) | `sim-native` (`sim_native.rs`, `install_collision`) | every arm answers in Rust; an environment or any other cause the bodies cannot answer is `unimplemented!` naming `collision: <entry>: <cause>`. The sphere pretest answers every caller |
+| `SIM_ANIMATION_STREAM`, `SIM_MARKER_TRANSFORMS`, `ANIM_GRAPH_MATRICES` (`install_anim_points`) | `sim-native` (`sim_native.rs`) | the kernels answer every call and finish by return; a declined plan is `unimplemented!` naming the entry |
+| `FUNCTION_EVALUATE` (`0x13b390`), `RENDER_STATE_RECORD` (`0x3ddd0`) | `sim-native` (`sim_objects.rs`, `install_curve_arm`), `sim-lightmap-store` (`sim_lightmap.rs`) | Rust answers every call and neither entry has a resume site |
+| `HS_NEW_MAP`, `HS_EVALUATE_CONSOLE`, `HS_EVALUATE_IMMEDIATE`, `HS_COMMAND_THREAD_NEW`, `HS_COMMAND_THREAD_RUN` | `hs-runtime` (`crates/extensions/game/src/hs_runtime.rs`) | the Rust VM owns the five entries; the console path re-enters `HS_NEW_MAP` through its hook, never its body |
+| the 22 engine leaves (`guest_layout::abi::OVERRIDES`: datum arrays, tag lookup, locale lookup) | `engine-leaves` (`crates/hooking/hooks/src/leaves.rs`) | each adapter runs `runtime_glue::invoke` and returns; a per-leaf switch turned off refuses to boot a pruned image |
  A feature that refuses to build
 (`BuildError`) contributes nothing, so its entries stay lifted.
 
@@ -93,6 +97,28 @@ with `Builder::calls_guest_slice`. For the Rust tick phases, the tick
 driver declares the lists in `declare_guest`. The registration test
 `every_guest_call_list_is_declared_in_a_boot_plan` checks the inventories
 against the plans without a disc.
+
+### The census
+
+`registration::tests::census_of_rust_entries` (ignored; needs `$H2_XBE`, writes
+`$H2_CENSUS_OUT`) lists every function entry an `implement` hook or a
+`replaces_guest_at` declaration names in the window, Theater playback and
+headless host plans. Each row gives the state in each profile, the class,
+whether the lift drops it and, for a kept entry, the `analyze::prune::why`
+path to its holder.
+
+| Class | Meaning | Fix |
+|---|---|---|
+| `replaced` | marked, no resume site, replaced in every profile, dropped from the lift | none |
+| `kept-replaced` | replaced in every profile, still lifted: a stored word, an interior entry, a kept caller or another hook's resume site holds the body | read `why`; replace the holder, or declare the held body with `replaces_guest_at` once nothing runs it |
+| `unmarked` | an `implement` without `replaces_guest()` | mark it when no arm runs the body; otherwise delete the arm (a gap panics by name) and mark it |
+| `resume` | marked, but a hook in the chain names `resume_sites` or `generated_sites` | port the continuation so no segment resumes in the body |
+| `profile` | replaced in some profiles only | make the other profile's hook marked, or install the same Rust there |
+| `interior` | the point is not an analysis function entry | none: a mid-function point cannot replace a body |
+
+A fallback arm in an unmarked hook shows as `unmarked`; the source says which
+arm. Dispatcher-level `register_generated_rust` registrations are outside the
+plan and are not in the census.
 
 ### Reachability
 

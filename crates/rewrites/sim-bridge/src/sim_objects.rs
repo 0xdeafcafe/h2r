@@ -278,7 +278,8 @@ fn install_curve_arm(b: &mut Builder) {
             Ok(TransferAbi::ret(target))
         })
         .context_only()
-        .optional();
+        .optional()
+        .replaces_guest();
 }
 
 /// Run the body at `pc` and every body it reaches in `table`, each
