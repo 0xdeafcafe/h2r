@@ -58,6 +58,48 @@ pass the three calls through, and `PlayersState.players` is the pool itself.
 decide which stores a seam copies ([sim-rewrite-tick.md](sim-rewrite-tick.md),
 "Row seams").
 
+### World rows and callouts
+
+A `World` row (`engine::sim_tick::Run::World(WorldRow)`) is an async body over
+`Access` that calls the guest only through a counted callout, until a later
+slice ports the callee. The driver (`run_table`) lends it the World through
+`Rows::world` (`sim_tick::WorldLend`; the bridge's `ProcessWorld` moves
+`WORLD` out for the row and puts it back, so the row's future holds no lock
+guard), builds its `Access` from the row's `reads` and `writes`, and awaits
+the body. A `World` row has no row seam.
+
+```text
+row body                     Callouts::call(callee, call)
+  a.write(store) ...           seam.before(callee)  scatter dirty slots of callee.reads + writes
+  c.call(&CALLEE, ..).await -> guest call           (Ledger::record_callout under the row)
+  a.read(store) again          seam.after(callee)   import callee.writes
+```
+
+To write one:
+
+1. Declare each guest function as a `Callee { entry, name, reads, writes }`.
+   Its sets lie inside the row's own `reads` and `writes`; `call` panics for
+   a callee the row did not list or whose stores the row does not declare.
+2. Write the body as `fn body<'a>(a: &'a mut Access<'_>, t: &'a Tick, c:
+   &'a Callouts<'a>) -> RowFuture<'a> { Box::pin(async move { ... }) }`. Read
+   and write stores through `a`; make a call with
+   `c.call(&CALLEE, c.guest_call(&CALLEE).ebx(..)).await?`, which returns the
+   callee's `Regs`.
+3. Hold no record borrow across a call: the callee may change any slot of
+   its `writes`, so resolve the handle again afterwards.
+4. Put `Run::World(WorldRow { body, callees: &[CALLEE] })` in the row's
+   `System`, and set the row's `callout_rows` lines in
+   `sim-bridge/seam-ledger.toml` in the same commit.
+
+`Ledger::callouts(row)` and `total_callouts()` count the calls per row
+(`sim.ledger` reads the same ledger). `seam-ledger.toml`'s `[callout_rows]`
+table is the ratchet: per store, `engine::sim_tick::callout_rows` counts the
+callees of `World` rows that read or write it, and
+`seam_ratchet_does_not_grow` fails when a count is above its line. The tests
+are in `engine/src/sim_tick.rs` (`a_world_row_runs_over_a_world`,
+`a_callout_scatters_before_the_call_and_imports_after`,
+`the_ledger_counts_a_callout_under_its_row`).
+
 ## Save and restore
 
 `World::save` writes `H2WS`, a length-prefixed build stamp (`BUILD_STAMP`),
