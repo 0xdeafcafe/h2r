@@ -28,6 +28,30 @@ fn graphs(mem: &mut FlatMemory) {
 }
 
 pub(super) fn cases(h: &mut Harness<'_>) {
+    for seed in 0..3 {
+        h.case(0x1dafc0, seed, |c, m| {
+            graphs(m);
+            c.ecx = if seed == 0 { 1 } else { 0 };
+            c.edx = GRAPH;
+            if seed == 1 {
+                word(m, PARENTS + 4, u32::MAX);
+            }
+        }, |target, _, _, _| panic!("inherited graph called {target:#x}"));
+    }
+
+    for seed in 0..4 {
+        h.case(0x1dd840, seed, |c, m| {
+            graphs(m);
+            c.eax = if seed == 0 { u32::MAX } else { 1 };
+            c.edx = GRAPH;
+            word(m, GRAPH + 176, RESOURCES);
+            word(m, CLIPS + 108 + 36, 2);
+            m.bytes[22] = 0;
+            m.bytes[(CLIPS + 108 + 22) as usize] = if seed < 2 { 0 } else { 0x10 };
+            m.bytes[(RESOURCES + 40 + 16) as usize] = u8::from(seed == 3) * 0x80;
+        }, |target, _, _, _| panic!("resource preload called {target:#x}"));
+    }
+
     for (seed, handle) in [0xffff_ffff, 0x0001_ffff, 0x0002_0000].into_iter().enumerate() {
         h.case(0x1daea0, seed as u32, |c, m| {
             graphs(m);

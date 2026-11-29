@@ -11,6 +11,8 @@ mod lookup;
 pub const GUEST_CALLS: &[u32] = &[0x1dd9d0, 0x1dafc0, 0x1dd840, 0x1236f0, 0x1daea0, 0x1dd7c0, 0x1237e0];
 
 pub(super) const BODIES: &[Body] = &[
+    body!(0x1dafc0, 0x1dafee, &[], inherited_graph),
+    body!(0x1dd840, 0x1dd875, &[], preload_resource),
     body!(0x1daff0, 0x1db06d, &[0x1db01d, 0x1db058], remap_view),
     body!(0x1daea0, 0x1daf26, &[0x1daf1f], element),
     body!(0x1dd560, 0x1dd5c3, &[], find_record),
@@ -136,7 +138,7 @@ fn preload(c: &mut CpuAbi, g: &mut Bus<'_>, pc: u32) -> sim_native::Result {
     if let Some(boundary) = preload_table(c, g, reload_link) {
         return boundary;
     }
-    // A malformed uncached cycle belongs to the lifted loop.
+    // Bound the ordered walk when a malformed link creates a cycle.
     for _ in 0..=u16::MAX {
         if reload_link {
             let next = g.u16(at(c.esi, 50))?;
@@ -210,6 +212,54 @@ fn preload_return(c: &mut CpuAbi, g: &mut Bus<'_>) -> sim_native::Result {
     c.edi = pop(c, g)?;
     c.esi = pop(c, g)?;
     g.ret(c, 4)
+}
+
+fn inherited_graph(c: &mut CpuAbi, g: &mut Bus<'_>, _: u32) -> sim_native::Result {
+    push(c, g, c.esi)?;
+    c.esi = g.u32(at(c.edx, 0x4c))?;
+    c.eax = 0;
+    sub_flags(c, c.ecx, c.esi, 32);
+    if (c.ecx as i32) < (c.esi as i32) {
+        c.esi = g.u32(at(c.edx, 0x50))?;
+        let row = at(c.esi, c.ecx << 5);
+        let tag = g.u32(at(row, 4))?;
+        c.ecx = tag;
+        sub_flags(c, tag, u32::MAX, 32);
+        if tag != u32::MAX {
+            let tags = g.u32(TAG_ENTRIES.base)?;
+            let offset = (tag & 0xffff) << 4;
+            c.ecx = offset;
+            logic(c, offset, 1 << 31);
+            c.eflags_defined &= !0x800;
+            c.eax = g.u32(at(at(tags, offset), 8))?;
+        }
+    }
+    c.esi = pop(c, g)?;
+    g.ret(c, 0)
+}
+
+fn preload_resource(c: &mut CpuAbi, g: &mut Bus<'_>, _: u32) -> sim_native::Result {
+    c.ecx = 0;
+    if c.eax != u32::MAX {
+        let clips = g.u32(at(c.edx, CLIPS))?;
+        c.eax = clip_addr(c, clips, c.eax);
+        c.ecx = c.eax;
+    }
+    let external = g.u8(at(c.ecx, 22))? & 16;
+    logic(c, u32::from(external), 0x80);
+    if external != 0 {
+        let index = g.u32(at(c.ecx, 36))?;
+        c.ecx = g.u32(at(c.edx, 176))?;
+        c.eax = at(c.ecx, index.wrapping_mul(20));
+        let active = g.u8(at(c.eax, 16))?;
+        c.ecx = byte(c.ecx, active);
+        logic(c, u32::from(active), 0x80);
+        if active != 0 {
+            c.ecx = byte(c.ecx, 1);
+            return Ok(TransferAbi::jump(0x1236f0));
+        }
+    }
+    g.ret(c, 0)
 }
 
 /// A graph's inherited node remap is usable only when both tables exist.
