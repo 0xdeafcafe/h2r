@@ -86,6 +86,13 @@ fn word(ram: &mut ir::interp::FlatMemory, at: u32) -> u32 {
 /// Runs `case` through the lifted original and `entry`, and asserts they
 /// agree. False when there is no image to run the original on.
 pub fn check(name: &str, case: &Case<'_>, entry: &EntryFn) -> bool {
+    check_masked(name, case, entry, u32::MAX)
+}
+
+/// [`check`] with `eax` compared under `mask`: a callee whose callers read
+/// only `al`, or nothing, leaves leftovers in the rest (a stack address, a
+/// table offset) that a typed kernel has no reason to reproduce.
+pub fn check_masked(name: &str, case: &Case<'_>, entry: &EntryFn, mask: u32) -> bool {
     let Some(image) = Image::get() else { return false };
 
     // The lifted side.
@@ -150,7 +157,11 @@ pub fn check(name: &str, case: &Case<'_>, entry: &EntryFn) -> bool {
         Regs { eax: stub.eax, xmm0: u128::from(stub.xmm0), ..Default::default() }
     });
     let ret = run.result.clone().unwrap_or_else(|e| panic!("{name}: the typed entry: {e}"));
-    assert_eq!((ret.eax, u32::from(ret.pop)), lifted_ret, "{name}: eax and the bytes popped");
+    assert_eq!(
+        (ret.eax & mask, u32::from(ret.pop)),
+        (lifted_ret.0 & mask, lifted_ret.1),
+        "{name}: eax and the bytes popped"
+    );
 
     assert_eq!(run.calls.len(), lifted_calls.len(), "{name}: the callouts' count: {:?}", run.calls);
     for (i, (t, l)) in run.calls.iter().zip(&lifted_calls).enumerate() {

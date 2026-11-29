@@ -26,6 +26,7 @@ use sim_effects::damage;
 use sim_objects::vehicle::{
     self, Block, Child, Clock, Constants, Definition, Matg, Structure, VehicleHost, MEAN_FIRST, MEAN_STRIDE,
 };
+use sim_objects::vehicle_leaves::{self, ContactFlags, Ef870Inputs, ImpulseHost, VecRef};
 use sim_objects::x80::{f32_from_f80, f80_from_f64};
 use sim_objects::{ObjectCore, ObjectRecord};
 use guest_layout::Datum;
@@ -63,8 +64,15 @@ const COMPONENT_RATE: u32 = 0x001d_24a0;
 const COMPONENT_COMMIT: u32 = 0x001d_2460;
 const REATTACH: u32 = 0x000b_9b90;
 const ATTACH: u32 = 0x000e_f4f0;
-const EF870: u32 = 0x000e_f870;
-const EFB60: u32 = 0x000e_fb60;
+const B7740: u32 = 0x000b_7740;
+const B1C4B00: u32 = 0x001c_4b00;
+const K_LIMIT_SCALE: u32 = 0x0045_dc0c;
+const K_HEIGHT: u32 = 0x0045_dc84;
+const K_RATIO: u32 = 0x0045_df10;
+const K_WAKE: u32 = 0x0045_dbdc;
+const K_CONTACT_LIMIT: u32 = 0x0045_df14;
+const K_SPIN: u32 = 0x0045_e168;
+const K_SLIDE: u32 = 0x0045_e368;
 const MOVER: u32 = 0x0020_5510;
 const NODE_MATRIX: u32 = 0x000b_a160;
 const MOVER_APPLY: u32 = 0x001c_fb90;
@@ -78,9 +86,7 @@ const F4800: u32 = 0x000f_4800;
 /// `f6010`'s two cases: the definition's type 3 and 4.
 const F6060: u32 = 0x000f_6060;
 const F62F0: u32 = 0x000f_62f0;
-const F6BD0: u32 = 0x000f_6bd0;
 const POW: u32 = 0x0037_2d48;
-const PULL: u32 = 0x000b_77d0;
 const CHILD_APPLY: u32 = 0x000d_7b80;
 const BA7F0: u32 = 0x000b_a7f0;
 const POST_STATE: u32 = 0x0011_3e40;
@@ -93,8 +99,8 @@ pub const GUEST_CALLS: &[u32] = &[
     COMPONENT_COMMIT,
     REATTACH,
     ATTACH,
-    EF870,
-    EFB60,
+    B7740,
+    B1C4B00,
     MOVER,
     NODE_MATRIX,
     MOVER_APPLY,
@@ -110,9 +116,7 @@ pub const GUEST_CALLS: &[u32] = &[
     points::VEHICLE_CONTACT_SOLVE.base,
     F6060,
     F62F0,
-    F6BD0,
     POW,
-    PULL,
     CHILD_APPLY,
     BA7F0,
     POST_STATE,
@@ -165,6 +169,9 @@ impl VehicleCalls {
     }
     pub(crate) fn vector_at(&self, at: u32) -> [f32; 3] {
         [0, 4, 8].map(|o| self.f32_at(at + o))
+    }
+    pub(crate) fn f64_at(&self, at: u32) -> f64 {
+        f64::from_bits(u64::from(self.u32_at(at)) | u64::from(self.u32_at(at + 4)) << 32)
     }
     pub(crate) fn s(&self, offset: u32) -> u32 {
         self.scratch.at(offset)
@@ -343,11 +350,31 @@ impl VehicleHost for VehicleCalls {
     }
 
     async fn ef870(&mut self, body: &mut ObjectRecord, object: u32) -> bool {
-        self.on(body, "vehicle ef870", GuestCall::new(EF870).eax(object)).await.eax as u8 != 0
+        // `ef870`: the kernel over the working copy, its callees `ba1d0`
+        // and `b77d0`'s (`ImpulseHost`) the guest calls.
+        let t = self.u32_at(points::GAME_TIME.base);
+        let d = self.definition_address(body.field(ObjectCore::DEFINITION).raw());
+        let inputs = Ef870Inputs {
+            tick_rate: self.u16_at(t + 2) as i16,
+            step: self.f32_at(t + 4),
+            kind: self.u16_at(d + 0x1f0) as i16,
+            low: self.f32_at(d + 0x23c),
+            high: self.f32_at(d + 0x240),
+            k_limit_scale: self.f32_at(K_LIMIT_SCALE),
+            k_height: self.f32_at(K_HEIGHT),
+            k_ratio: self.f32_at(K_RATIO),
+            k_spin: self.f64_at(K_SPIN) as f32,
+            k_slide: self.f64_at(K_SLIDE) as f32,
+            k_wake: self.f32_at(K_WAKE),
+        };
+        let first = self.s(VECTOR);
+        vehicle_leaves::impulse_tick(self, body, object, &inputs, first).await
     }
 
-    async fn efb60(&mut self, body: &mut ObjectRecord, object: u32) -> bool {
-        self.on(body, "vehicle efb60", GuestCall::new(EFB60).eax(object)).await.eax as u8 != 0
+    async fn efb60(&mut self, body: &mut ObjectRecord, _object: u32) -> bool {
+        // `efb60`: the kernel over the working copy; no guest call.
+        let d = self.definition_address(body.field(ObjectCore::DEFINITION).raw());
+        vehicle_leaves::inputs_live(body, self.u32_at(d + 0x1ec))
     }
 
     async fn mover(&mut self, body: &mut ObjectRecord, component: u32, definition: u32, vector: &mut [f32; 3]) -> bool {
@@ -431,8 +458,15 @@ impl VehicleHost for VehicleCalls {
         self.on(body, what, GuestCall::new(target).args([object])).await;
     }
 
-    async fn f6bd0(&mut self, body: &mut ObjectRecord, object: u32) {
-        self.on(body, "vehicle f6bd0", GuestCall::new(F6BD0).eax(object).args([self.s(CONTACTS)])).await;
+    async fn f6bd0(&mut self, body: &mut ObjectRecord, _object: u32) {
+        // `f6bd0`: the kernel over the working copy and the contact buffer;
+        // no guest call.
+        let d = self.definition_address(body.field(ObjectCore::DEFINITION).raw());
+        let kind = self.u16_at(d + 0x1f0) as i16;
+        let counts = (self.u32_at(d + 0x2e8) as i32, self.u32_at(d + 0x2f0) as i32);
+        let k = self.f32_at(K_CONTACT_LIMIT);
+        let contacts = GuestContacts { host: self, base: self.s(CONTACTS) };
+        vehicle_leaves::contact_counters(body, kind, counts, k, &contacts);
     }
 
     async fn cc380(&mut self, body: &mut ObjectRecord, _object: u32) -> bool {
@@ -450,8 +484,10 @@ impl VehicleHost for VehicleCalls {
     }
 
     async fn pull(&mut self, body: &mut ObjectRecord, object: u32, vector: &[f32; 3]) {
-        self.put(self.s(VECTOR), &vector.map(f32::to_bits));
-        self.on(body, "vehicle pull b77d0", GuestCall::new(PULL).esi(object).eax(0).args([self.s(VECTOR)])).await;
+        // `b77d0` with no second vector.
+        let first = VecRef { addr: self.s(VECTOR), v: *vector };
+        let threshold = self.f32_at(K_WAKE);
+        vehicle_leaves::impulse(self, body, object, Some(first), None, threshold).await;
     }
 
     async fn child_record(&mut self, _body: &mut ObjectRecord, link: u32) {
@@ -503,6 +539,60 @@ impl VehicleHost for VehicleCalls {
     async fn b9ef0(&mut self, body: &mut ObjectRecord, object: u32) -> u32 {
         let at = self.body_addr + 0x3d0;
         self.on(body, "vehicle b9ef0", GuestCall::new(B9EF0).eax(object).ecx(at)).await.eax
+    }
+}
+
+/// `f6bd0`'s view of the contact buffer and the physics components.
+struct GuestContacts<'a> {
+    host: &'a VehicleCalls,
+    base: u32,
+}
+
+impl ContactFlags for GuestContacts<'_> {
+    fn first_flag(&self, i: u32) -> u8 {
+        self.host.u8_at(self.base + 0x110 + 0xa8 * i)
+    }
+    fn second_flag(&self, i: u32) -> u8 {
+        self.host.u8_at(self.base + 0xb90 + 0xd8 * i)
+    }
+    fn component_word(&self, component: u32) -> u32 {
+        self.host.u32_at(VehicleHost::component(self.host, component & 0xffff) + 0x8c)
+    }
+}
+
+impl ImpulseHost for VehicleCalls {
+    fn place(&mut self, first: Option<&VecRef>, second: Option<&VecRef>) {
+        for v in first.into_iter().chain(second) {
+            self.put(v.addr, &v.v.map(f32::to_bits));
+        }
+    }
+
+    async fn b7740(&mut self, body: &mut ObjectRecord, object: u32, first: u32) {
+        self.on(body, "impulse b7740", GuestCall::new(B7740).eax(object).ecx(first).args([0])).await;
+    }
+
+    async fn b1c4b00(&mut self, body: &mut ObjectRecord, object: u32, second: u32) {
+        self.on(body, "impulse 1c4b00", GuestCall::new(B1C4B00).eax(object).args([second, 1])).await;
+    }
+
+    async fn b9b90(&mut self, body: &mut ObjectRecord, object: u32) {
+        self.on(body, "impulse b9b90", GuestCall::new(REATTACH).edx(0).args([object])).await;
+    }
+
+    async fn wake(&mut self, body: &mut ObjectRecord, object: u32) {
+        self.on(body, "impulse wake b7360", GuestCall::new(points::OBJECT_WAKE.base).eax(object)).await;
+    }
+
+    async fn wake_for_post(&mut self, body: &mut ObjectRecord, object: u32) {
+        self.on(body, "impulse wake for post bba20", GuestCall::new(points::OBJECT_WAKE_FOR_POST.base).eax(object))
+            .await;
+    }
+
+    async fn velocity(&mut self, body: &mut ObjectRecord, object: u32) -> [f32; 3] {
+        let (linear, angular) = (self.s(VECTOR), self.s(VECTOR + 0x18));
+        self.on(body, "root velocity ba1d0", GuestCall::new(ROOT_VELOCITY).eax(object).ecx(linear).args([angular]))
+            .await;
+        self.vector_at(linear)
     }
 }
 
@@ -583,5 +673,7 @@ mod pose;
 
 #[cfg(test)]
 mod leaf_tests;
+#[cfg(test)]
+mod body_tests;
 #[cfg(test)]
 mod tests;

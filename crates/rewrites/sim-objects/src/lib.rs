@@ -45,6 +45,7 @@ pub mod unit;
 pub mod unit_part;
 pub mod unit_update;
 pub mod vehicle;
+pub mod vehicle_leaves;
 pub mod vehicle_pose;
 pub mod weapon;
 pub mod x80;
