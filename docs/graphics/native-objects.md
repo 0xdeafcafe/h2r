@@ -151,7 +151,7 @@ flowchart TD
 
 `OBJECT_RENDER_SETUP` (`0x00133790`) is answered by `native_scene_lists`' seam (`setup_call`), an `implement` marked `replaces_guest`. The setup builds the whole call's output from the call's registers: the render records, the palettes and node rows, the lighting bytes, the animation and geometry cache stamps and the residency requests, all staged and published in one turn in the guest's visit order, with AL and the "not drawn" registers. Such a call is counted `native_scene_lists_object_setup_native`.
 
-A call the setup cannot build (a refusal of `Refusal`: memory, layout, x87 or MXCSR state, object model, lighting, palette, residency) panics with the refusal's text; the guest body never runs. The causes include:
+A call the setup cannot build (a refusal of `Refusal`: memory, layout, x87 or MXCSR state, object model, lighting, palette, residency) is a gap: the frame step logs the refusal's text once for the object and skips it (`native_objects_glue/frame.rs`); the guest body never runs. The causes include:
 
 - a root object's due light sample when no light sample pass ran before the call (`lighting::refresh`, `light_sample` gives `Sample::Due`);
 - a pose retail changes at setup time, a locked pose, or a palette out of bounds (the sources are below).
@@ -183,7 +183,7 @@ A call the setup cannot build (a refusal of `Refusal`: memory, layout, x87 or MX
 | a root with camouflage, a function overlay or a variant overlay under `private` | `Overlay` | draws the overlay passes (`Walk::visit`) |
 | the record writer's model or section flags | `RecordModel`, `Quantize`, `Rect`, `RectLimits` | |
 | a model that has a parent (root only), is hidden by the view's flags or body `+7` bit 7; in the display views also one that is not opaque (`frame_models` draws a fading one: each record's fade byte, `DisplaySection::fade`, masks its layer 1 and 3 draws with the stipple, [native-objects-fade.md](native-objects-fade.md)) | `Presentation` | |
-| a first-person root, or a root with an overlay, in `frame_models` | `RootOverlay` | |
+| a first-person root, or a root with a first-person, camouflage or variant overlay, in `frame_models` (a function overlay draws through `Walk::visit`) | `RootOverlay` | |
 | more model slots than the table, an extra resource that is already resident, an unmounted model's node maps | `ModelSlots`, `ModelResource`, `NodeMaps` | |
 | a saved LOD byte over 5; a chooser limit or fraction out of range; no tier that draws every active region (`Highest`) | `SavedLod`, `LodInputs`, `LodFraction`, `NoTier` | picks by distance and draws what the tier has |
 | region, permutation, section, variant or blend-group indices past their tables | `RegionCount`, `PermutationBytes`, `Permutation`, `Section`, `VariantIndex`, `VariantRegion`, `SectionIndex`, `BlendLod`, `BlendGroup` | reads the table as is |

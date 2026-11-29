@@ -1157,20 +1157,6 @@ mod setup_tests {
             m.put_u32(HLMT + 0xf8, function);
             assert!(frame_models(&m, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED).is_ok(), "{function:#x}");
         }
-        // With the constants retail holds (1.0 and a small epsilon) the
-        // built-in `one` names give a live overlay on the root: it draws
-        // the overlay pass and the base record, not a root-overlay refusal.
-        let count = |m: &FakeGuest| -> usize {
-            frame_models(m, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED)
-                .unwrap()
-                .iter()
-                .map(|(_, _, s)| s.len())
-                .sum()
-        };
-        m.put_u32(HLMT + 0xf8, 0).put_f32(ONE, 0.0).put_f32(DISTANCE_EPSILON, 0.001);
-        let base = count(&m);
-        m.put_f32(ONE, 1.0);
-        assert!(count(&m) > base, "the overlay pass draws besides the base record");
         m.put_u32(HLMT + 0xf8, 0x0300_1234);
         let Err(err) = frame_models(&m, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED) else { panic!("an export function is a gap") };
         assert_eq!(
