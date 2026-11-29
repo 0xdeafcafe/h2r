@@ -115,7 +115,8 @@ pub enum Fallback {
     /// than the contact manager's ([`CONSTRAINT_VTABLE`]), or a listener
     /// array the add would call into (the world's constraint listeners
     /// `+0x60`, its activation listeners `+0x78`, or a body's `+0x70`) that
-    /// is not empty.
+    /// is not empty. Also a listener, removal or callee of Halo's contact
+    /// callback that `halo::calls::Halo` does not transcribe.
     First,
     /// The point, property or ID array is at its capacity.
     Grow,
