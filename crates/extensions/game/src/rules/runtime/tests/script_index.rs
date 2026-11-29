@@ -411,3 +411,22 @@ fn the_listed_siege_record_is_on_slayers_index_in_the_lobby_and_moves_at_the_sta
     let v = variants::GameVariant::from_bytes(&started).unwrap();
     assert!(v.bytes()[variants::record::TYPE_AREA].iter().all(|&b| b == 0));
 }
+
+#[test]
+fn a_firefight_record_starts_on_the_script_index_and_runs_no_rules_script() {
+    // A Firefight record is a Slayer record naming a wave set: it starts on
+    // the script index, so Slayer's own rule slots (its kill scoring, its
+    // start line) never run beside the director.
+    let raw = variants::GameVariant::firefight("Firefight", 2, [3; 8]).unwrap().to_bytes();
+    let mut options = options_with(raw);
+    let moved = on_script_index(&mut options);
+    let script = variants::ext::Ext::in_effect(&moved).script;
+    assert_eq!((script.mode, script.prefix), (Mode::Firefight, [3; 8]));
+    let store = Local::default();
+    let s = shared(&store, Box::new(no_fetch));
+    let (m, _) = script_game(moved);
+    assert_eq!(s.lock().start(&m, false), "rules: idle: the record names Firefight");
+    assert!(!s.lock().state().running);
+    // The Firefight HUD shows its score; the base HUD stays hidden.
+    assert!(!crate::rules::base_hud::on_script_index(&m));
+}

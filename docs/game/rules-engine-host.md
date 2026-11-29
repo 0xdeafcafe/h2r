@@ -24,7 +24,7 @@ index (`+0x44`):
 |---|---|
 | mode 2 | the blob whose SHA-256 starts with the record's 8-byte prefix: a compiled-in script (a port or an example of `rules::builtin`, compiled once at first use, `runtime::compiled_in`), else the game-variant store's (source `local`), else Live's by the full hash a store bundle names for the prefix (below); a System Link game takes a built-in or the store's, never Live's |
 | mode 0 | nothing on the script index (the Forge lobby's record); on any other index a named error: the start's swap moves every record of a type with a built-in onto the script index naming it (`rules::record::move_onto_script_index`), so this record could not, and the game is blocked and ends at its first tick (`Runtime::unscripted`) |
-| mode 1 | nothing: Firefight's own feature runs it |
+| mode 1 | nothing: the record is on the script index (the start's swap moves it), and Firefight's own feature runs its director |
 | any other | refused: "script mode `n` is unknown to this build" |
 
 **Fetching a blob.** A blob that is neither built in nor in the store
@@ -368,9 +368,9 @@ hooks none of the carriers' routines (`SLAYER_KILL`, `JUGGERNAUT_KILL`,
 `JUGGERNAUT_TICK`, `SCORE_ADD`); the boot registration test
 `the_rules_runtime_hooks_no_retail_scoring_site` holds it to that.
 
-At each multiplayer start every record that names a script, and every
-record with no script on a type that has a built-in, starts on the script
-index (`rules::record::move_onto_script_index`, a `before` of
+At each multiplayer start every record that names a script or a
+Firefight wave set, and every record with no script on a type that has a
+built-in, starts on the script index (`rules::record::move_onto_script_index`, a `before` of
 `GAME_ACTIVATE` on every machine; `variants::record::onto_script_index`
 and `variants::portable::script_record_of_retail`). The record the game is
 about to copy changes in memory only: its index becomes 6, its type area is

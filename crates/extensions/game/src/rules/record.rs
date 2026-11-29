@@ -206,7 +206,8 @@ fn builtin_record(raw: &[u8; RECORD_SIZE]) -> Result<Option<variants::GameVarian
 ///   by the runtime's start, which ends the game
 ///   (`runtime::Runtime::start`);
 /// - a record that names its own type's built-in maps the same way;
-/// - any other record that names a script, on any retail index, takes the
+/// - any other record that names a script, and every Firefight record
+///   (a Slayer record naming a wave set), on any retail index, takes the
 ///   script index with its type area dropped
 ///   ([`record::onto_script_index`]).
 ///

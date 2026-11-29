@@ -1094,6 +1094,8 @@ impl Runtime {
                 return "rules: idle: an editing session's record runs no rules".into();
             }
             Mode::None => return self.unscripted(guest::unscripted(m, engine)),
+            // On the script index too (`super::record::move_onto_script_index`):
+            // its director is the Firefight feature's, and no retail rules run.
             Mode::Firefight => {
                 self.status = Status::Idle("the record names Firefight, which its own feature runs");
                 return "rules: idle: the record names Firefight".into();

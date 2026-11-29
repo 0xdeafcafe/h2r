@@ -37,9 +37,9 @@ engine and settings. See [rules-variants.md](rules-variants.md#the-record-of-a-s
 | The HUD's objective parts and the scoreboard's labels | the replicated engine-globals entity is applied by each client's own engine slots after a type match (`0xa45e0`..`0xa4910`); events and the statborg need no engine; the HUD widget state (`0x13a050`) reads no engine; which widget shows which engine's state is not traced | **E**, partial, [the GT0 note](notes/2026-11-24-game-type-engine-reads.md) | HUD kit HUDs fed by script state ([hud-kit.md](hud-kit.md)); labels from `type`; **E first** for the widget map |
 | The post-game report | the statborg carries scores for every engine; the report's per-engine part is keyed on the record's engine index copied at game start (`0x195a40`, the build at `0x232d77`), and its per-engine stat rows are written only by engine code | **E**, [firefight.md](firefight.md), "The game engine underneath"; [the GT0 note](notes/2026-11-24-game-type-engine-reads.md) | the statborg as it is; labels from `type` |
 
-Firefight already works this way: it is a Slayer game whose rules the
-host makes ([firefight.md](firefight.md)), and its director is a rules
-script (`content/modes/rules/firefight.rules`). Siege is a script on Slayer that
+Firefight already works this way: its record starts on the script index
+and its rules are the host's ([firefight.md](firefight.md)), and its
+director is a rules script (`content/modes/rules/firefight.rules`). Siege is a script on Slayer that
 uses the map's own flags (`content/modes/rules/siege.rules`). This page makes the
 seven retail types the same.
 
@@ -272,10 +272,13 @@ area zero, and the rest stays. Three kinds of record move:
 - A record that names its own type's built-in (the matchmaking CTF and
   Assault) maps the same way, so its type-area settings still reach the
   built-in.
-- Any other record that names a script (mode 2), on any retail index,
+- Any other record that names a script (mode 2), and every Firefight
+  record (mode 1, a Slayer record naming a wave set), on any retail index,
   takes index 6 with its block and common settings kept and its type area
-  dropped; no script writes a type-area setting. A Slayer record saved
-  before scripts that ride Slayer took the script index is one.
+  dropped; no script or director writes a type-area setting. A Slayer
+  record saved before scripts that ride Slayer took the script index is
+  one. A Firefight game's base HUD stays hidden: its score plate is the
+  Firefight HUD's (`rules::base_hud::on_script_index`).
 
 Siege has no retail type and no disc record. Its record is the script's own
 (`variants::portable::record_for`), made with team play, one life and no
