@@ -161,6 +161,9 @@ pub enum SaveTarget {
     /// The edits are lines in the edit target: a package, or `None` while
     /// there is none and Save asks for one.
     EditTarget(Option<String>),
+    /// The map is a project's build (`doc.open {project}`): the edits are
+    /// lines in the project's own edit file.
+    Project { name: String, file: PathBuf },
     Nothing,
 }
 
@@ -939,6 +942,11 @@ impl App {
             SaveTarget::File(path.clone())
         } else if let Some(dir) = self.session.package_dir() {
             SaveTarget::Package(self.session.maps_dir().join(dir))
+        } else if let Some((name, file)) = self.edit_project() {
+            SaveTarget::Project {
+                name: name.to_owned(),
+                file: file.to_path_buf(),
+            }
         } else {
             SaveTarget::EditTarget(self.edit_target())
         }
@@ -2089,6 +2097,8 @@ impl App {
 
     fn open_source(&mut self, path: &Path) {
         let _scope = mem_watch::scope("studio.map");
+        // A project's build opened again is `doc.open {project}`'s to mark.
+        self.edits.project = None;
         // The Map Pack is told by its contents. It joins the open source
         // rather than replacing it: its maps need the Halo 2 disc's caches.
         if self.try_open_mappack(path) {
@@ -2206,6 +2216,13 @@ impl App {
             SaveTarget::EditTarget(Some(id)) => {
                 self.sync_edit_lines();
                 self.info(format!("the edits are lines in {id}"));
+            }
+            SaveTarget::Project { name, file } => {
+                self.sync_edit_lines();
+                self.info(format!(
+                    "the edits are lines in project {name}'s {}",
+                    file.display()
+                ));
             }
             SaveTarget::EditTarget(None) => {
                 self.edits.picker.get_or_insert_with(Picker::default);
