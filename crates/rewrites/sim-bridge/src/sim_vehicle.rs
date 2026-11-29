@@ -29,6 +29,7 @@ use sim_objects::vehicle::{
 use sim_objects::vehicle_leaves::{
     self, AttachHost, AttachInputs, ContactFlags, Ef870Inputs, ImpulseHost, VecRef,
 };
+use sim_objects::vehicle_effects;
 use sim_objects::vehicle_follow::{self, FollowHost};
 use sim_objects::vehicle_steer;
 use sim_objects::x80::{f32_from_f80, f80_from_f64};
@@ -36,6 +37,7 @@ use sim_objects::{ObjectCore, ObjectRecord};
 use guest_layout::{Datum, Off};
 
 use crate::callouts::{Scratch, call};
+use crate::sim_damage_appliers::callees::Rt;
 
 /// The label of the entries.
 pub const LABEL: &str = "vehicle: typed";
@@ -93,9 +95,6 @@ const GATHER: u32 = 0x0020_5be0;
 const F2360: u32 = 0x000f_2360;
 const F3010: u32 = 0x000f_3010;
 const F4800: u32 = 0x000f_4800;
-/// `f6010`'s two cases: the definition's type 3 and 4.
-const F6060: u32 = 0x000f_6060;
-const F62F0: u32 = 0x000f_62f0;
 const POW: u32 = 0x0037_2d48;
 const CHILD_APPLY: u32 = 0x000d_7b80;
 const BA7F0: u32 = 0x000b_a7f0;
@@ -122,8 +121,12 @@ pub const GUEST_CALLS: &[u32] = &[
     F3010,
     F4800,
     points::VEHICLE_CONTACT_SOLVE.base,
-    F6060,
-    F62F0,
+    vehicle_effects::addr::MARKERS,
+    vehicle_effects::addr::SWEEP,
+    vehicle_effects::addr::CONE,
+    vehicle_effects::addr::FACE,
+    vehicle_effects::addr::CHAIN_POINT,
+    vehicle_effects::addr::SPAWN,
     POW,
     CHILD_APPLY,
     BA7F0,
@@ -479,14 +482,24 @@ impl VehicleHost for VehicleCalls {
     async fn f6010(&mut self, body: &mut ObjectRecord, object: u32) {
         // `f6010`: the definition's type picks the callee, which takes the
         // object on the stack alone (type 3 `f6060`, type 4 `f62f0`, any
-        // other nothing).
+        // other nothing). Both are kernels over guest memory
+        // (`sim_objects::vehicle_effects`): the body is flushed before and
+        // read again after, as for a guest call, and their guest callees
+        // go below the scratch frame.
         let d = self.definition_address(body.field(ObjectCore::DEFINITION).raw());
-        let (target, what) = match self.u16_at(d + 0x1f0) as i16 {
-            3 => (F6060, "vehicle f6060"),
-            4 => (F62F0, "vehicle f62f0"),
-            _ => return,
-        };
-        self.on(body, what, GuestCall::new(target).args([object])).await;
+        let kind = self.u16_at(d + 0x1f0) as i16;
+        if kind != 3 && kind != 4 {
+            return;
+        }
+        self.flush(body);
+        let entry = self.scratch.base;
+        let mut rt = Rt::new(&self.cx, entry);
+        if kind == 3 {
+            vehicle_effects::type3(&mut rt, entry, object).await;
+        } else {
+            vehicle_effects::type4(&mut rt, entry, object).await;
+        }
+        self.reload(body);
     }
 
     async fn f6bd0(&mut self, body: &mut ObjectRecord, _object: u32) {
@@ -811,3 +824,5 @@ mod leaf_tests;
 mod body_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod effect_tests;
