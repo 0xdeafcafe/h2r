@@ -87,7 +87,7 @@ What goes through actions, from both sides:
 |---|---|---|---|
 | Open a source, map, package, Halo 1 map | `OpenSource`, `SelectMap`, `OpenPackageEntry` | menus, Browser, map grid | `source.open`, `doc.open` |
 | A placement's field | `EditSelection {field, edit, merge}` (every selected placement), `SetField {block, index, field, value, merge}` (one), `SealEdit` | the inspector dispatches `EditSelection` (a drag merges under one key, sealed when it ends) | `scenario.set`, `tag.set` |
-| Any tag's field or block | `Tag(TagAction)` built by `app::tag_api::{set_field, block}`; each change is then written as an edit line to the edit target | the Tags tool | `tag.set`, `tag.block.*` |
+| Any tag's field or block | `Tag(TagAction)` built by `app::tag_api::{set_field, block}`; each change is then written as an edit line to the edit target | the Tags tool | `tag.set`, `tag.block.*`, `tag.reference {clear}` |
 | Inspect tag fields | read the registry layout | Tags panel and inspector | `tag.fields {tag, path?, unnamed?}` |
 | Show unnamed fields, Show as, focus a field, the filter row | `App::tag_fields` (`fields::Settings`), `Navigate(Go)`, `fields::find` | the Tags tool's **Show unnamed fields**, **Show as**, **Search fields** and **Changed only** | `tag.view`, `tag.find` |
 | What a field's pick dialog lists | `fields::picker::{values, bits, kinds, tags, views}` | the field panel's pick dialog | `tag.choices {tag, path, query?, kind?, limit?}` |
