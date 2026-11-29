@@ -731,3 +731,236 @@ fn the_direction_decode_matches_the_lifted_one() {
         assert_eq!(got, want, "code {code:#x}");
     }
 }
+
+// The shared object codec (`0xa69a0`, `0xa6d50`) and the world it reads
+// (`[0x4e0348] + 0x34` bounds, `[0x4e033c]` the BSP).
+use sim_net::object::{self, Object};
+use sim_net::space::{Bsp, Space};
+
+const WORLD: u32 = 0x0061_0000;
+const BSP_AT: u32 = 0x0061_0100;
+const NODES_AT: u32 = 0x0061_0200;
+const PLANES_AT: u32 = 0x0061_0300;
+const BOUNDS: [[f32; 2]; 3] = [[-200.0, 300.0], [-150.0, 250.0], [-40.0, 60.0]];
+/// One plane, x = -0.001: in front is leaf 5, behind is outside the map.
+const NODES: [[u8; 8]; 1] = [[0, 0, 0xff, 0xff, 0xff, 5, 0, 0x80]];
+const PLANES: [[f32; 4]; 1] = [[1.0, 0.0, 0.0, -0.001]];
+
+fn space() -> Space<'static> {
+    Space { bounds: BOUNDS, bsp: Bsp { nodes: &NODES, planes: &PLANES } }
+}
+
+fn put_world(ram: &mut FlatMemory) {
+    put_u32(ram, 0x4e0348, WORLD);
+    for (i, b) in BOUNDS.iter().flatten().enumerate() {
+        put_u32(ram, WORLD + 0x34 + 4 * i as u32, b.to_bits());
+    }
+    put_u32(ram, 0x4e033c, BSP_AT);
+    put_u32(ram, BSP_AT + 4, NODES_AT);
+    put_u32(ram, BSP_AT + 0xc, PLANES_AT);
+    put(ram, NODES_AT, &NODES[0]);
+    for (i, f) in PLANES[0].iter().enumerate() {
+        put_u32(ram, PLANES_AT + 4 * i as u32, f.to_bits());
+    }
+}
+
+fn unit(rng: &mut Rng) -> [f32; 3] {
+    sim_net::quantize::normalize([rng.float(1.0), rng.float(1.0), rng.float(1.0)])
+}
+
+fn random_length(rng: &mut Rng, max: f32) -> f32 {
+    match rng.next() % 6 {
+        0 => 0.001,
+        1 => max * 1.5,
+        _ => 10f32.powf((rng.next() % 1000) as f32 / 1000.0 * (max / 0.03).log10()) * 0.03,
+    }
+}
+
+fn random_object(rng: &mut Rng) -> Object {
+    let near_plane = rng.next() % 3 == 0;
+    let position = std::array::from_fn(|i| {
+        let [lo, hi] = BOUNDS[i];
+        if i == 0 && near_plane { rng.float(0.02) } else { lo + (hi - lo) * (rng.next() % 10_001) as f32 / 10_000.0 }
+    });
+    let up = match rng.next() % 4 {
+        0 => [0.0, 0.0, 1.0],
+        1 => [5e-5, -5e-5, 1.0],
+        _ => unit(rng),
+    };
+    let (vd, ad) = (unit(rng), unit(rng));
+    let (vl, al) = (random_length(rng, 350.0), random_length(rng, 30.0));
+    let b61 = (rng.next() % 32) as u8;
+    let bits = |rng: &mut Rng| (rng.next() & ((1u32 << b61) - 1) & 0xffff) as u16;
+    Object {
+        position,
+        forward: unit(rng),
+        up,
+        f24: (rng.next() % 1001) as f32 / 100.0,
+        velocity: vd.map(|c| c * vl),
+        angular: ad.map(|c| c * al),
+        f40: rng.float(1.0),
+        b44: rng.next() & 1 != 0,
+        f48: (rng.next() % 301) as f32 / 100.0,
+        b4c: rng.next() & 1 != 0,
+        b4d: rng.next() & 1 != 0,
+        b50: (rng.next() % 16) as u8,
+        w51: std::array::from_fn(|_| (rng.next() % 8) as u8),
+        b61,
+        w62: bits(rng),
+        w64: bits(rng),
+    }
+}
+
+fn f3(ram: &mut FlatMemory, at: u32) -> [f32; 3] {
+    [0, 4, 8].map(|o| f32::from_bits(word(ram, at + o)))
+}
+
+fn put_f3(ram: &mut FlatMemory, at: u32, v: [f32; 3]) {
+    for (i, c) in v.iter().enumerate() {
+        put_u32(ram, at + 4 * i as u32, c.to_bits());
+    }
+}
+
+fn read_object(ram: &mut FlatMemory) -> Object {
+    let b = |ram: &mut FlatMemory, at: u32| word(ram, OBJ + at) as u8;
+    let w = |ram: &mut FlatMemory, at: u32| word(ram, OBJ + at) as u16;
+    let mut w51 = [0; 16];
+    w51.copy_from_slice(&bytes_of(ram, OBJ + 0x51, 16));
+    Object {
+        position: f3(ram, OBJ),
+        forward: f3(ram, OBJ + 0xc),
+        up: f3(ram, OBJ + 0x18),
+        f24: f32::from_bits(word(ram, OBJ + 0x24)),
+        velocity: f3(ram, OBJ + 0x28),
+        angular: f3(ram, OBJ + 0x34),
+        f40: f32::from_bits(word(ram, OBJ + 0x40)),
+        b44: b(ram, 0x44) != 0,
+        f48: f32::from_bits(word(ram, OBJ + 0x48)),
+        b4c: b(ram, 0x4c) != 0,
+        b4d: b(ram, 0x4d) != 0,
+        b50: b(ram, 0x50),
+        w51,
+        b61: b(ram, 0x61),
+        w62: w(ram, 0x62),
+        w64: w(ram, 0x64),
+    }
+}
+
+fn write_object(ram: &mut FlatMemory, o: &Object) {
+    put(ram, OBJ, &[0; 0x70]);
+    put_f3(ram, OBJ, o.position);
+    put_f3(ram, OBJ + 0xc, o.forward);
+    put_f3(ram, OBJ + 0x18, o.up);
+    put_u32(ram, OBJ + 0x24, o.f24.to_bits());
+    put_f3(ram, OBJ + 0x28, o.velocity);
+    put_f3(ram, OBJ + 0x34, o.angular);
+    put_u32(ram, OBJ + 0x40, o.f40.to_bits());
+    put(ram, OBJ + 0x44, &[u8::from(o.b44)]);
+    put_u32(ram, OBJ + 0x48, o.f48.to_bits());
+    put(ram, OBJ + 0x4c, &[u8::from(o.b4c), u8::from(o.b4d)]);
+    put(ram, OBJ + 0x50, &[o.b50]);
+    put(ram, OBJ + 0x51, &o.w51);
+    put(ram, OBJ + 0x61, &[o.b61]);
+    put(ram, OBJ + 0x62, &o.w62.to_le_bytes());
+    put(ram, OBJ + 0x64, &o.w64.to_le_bytes());
+}
+
+/// Within `n` units in the last place (the transcendental parts are the
+/// host's; the FPU's last bit can differ).
+fn near(a: f32, b: f32, n: u32) -> bool {
+    a.to_bits() == b.to_bits() || (a.is_finite() && b.is_finite() && (a.to_bits() as i64 - b.to_bits() as i64).unsigned_abs() <= u64::from(n))
+}
+
+fn near3(a: [f32; 3], b: [f32; 3], n: u32) -> bool {
+    (0..3).all(|i| near(a[i], b[i], n))
+}
+
+#[test]
+fn the_object_encode_matches_the_lifted_one() {
+    let Some(image) = Image::get() else { return };
+    let mut rng = Rng(0x6c07_8965_d1a5_2f13);
+    let (mut dropped, mut refused, mut nudged) = (0, 0, 0);
+    for case in 0..600 {
+        let o = random_object(&mut rng);
+        let requested = rng.next() & 0x3ff;
+        let size = if rng.next() % 8 == 0 { 1 + rng.next() as usize % 3 } else { 2 + rng.next() as usize % 100 };
+        let extra = (rng.next() % 12) as i32;
+        let (a, b) = (rng.next() & 1, rng.next() & 1);
+        let mut ram = image.ram.clone();
+        put_world(&mut ram);
+        stream_in(&mut ram, &vec![0; size], 1);
+        write_object(&mut ram, &o);
+        put_u32(&mut ram, MASK_AT, 0);
+        let mut range = |_: &mut Cpu, _: &mut FlatMemory| panic!("case {case}: retail logged a range error");
+        let cpu = run(
+            0xa69a0,
+            [0, extra as u32, 0, 0, 0, 0, 0, 0],
+            &[a, requested, MASK_AT, OBJ, STREAM_AT, b],
+            &mut ram,
+            &mut [(RANGE_LOG, &mut range)],
+        );
+        let mut w = Stream::writer(size);
+        let want = object::encode(&o, requested, extra, a | b != 0, &space(), &mut w).unwrap();
+        assert_eq!(cpu.gpr[0] as u8 != 0, want.is_some(), "case {case}: result");
+        match want {
+            None => refused += 1,
+            Some(done) => {
+                assert_eq!(word(&mut ram, MASK_AT), done.written, "case {case}: written");
+                dropped += u32::from(done.dropped != 0);
+            }
+        }
+        if a | b != 0 && requested & 2 != 0 {
+            nudged += 1;
+        }
+        assert_eq!(word(&mut ram, STREAM_AT + 0x10) as i32, w.pos, "case {case}: position");
+        assert_eq!(bytes_of(&mut ram, BUF, size), w.bytes(), "case {case}: bytes of {o:?}");
+        assert_eq!(word(&mut ram, STREAM_AT + 0x18), 0, "case {case}: spans left open");
+    }
+    assert!(dropped > 20 && refused > 5 && nudged > 50, "the cases cover a drop, a refusal and the snap: {dropped}, {refused}, {nudged}");
+}
+
+#[test]
+fn the_object_decode_matches_the_lifted_one() {
+    let Some(image) = Image::get() else { return };
+    let mut rng = Rng(0x3c6e_f372_fe94_f82b);
+    let mut seen = 0u32;
+    let (mut good, mut bad) = (0, 0);
+    for case in 0..600 {
+        let data: Vec<u8> = if rng.next() % 4 == 0 {
+            (0..1 + rng.next() % 60).map(|_| rng.next() as u8).collect()
+        } else {
+            let mut w = Stream::writer(128);
+            object::encode(&random_object(&mut rng), rng.next() & 0x3ff, 0, true, &space(), &mut w).unwrap();
+            let keep = if rng.next() % 5 == 0 { 1 + rng.next() as usize % 128 } else { 128 };
+            w.bytes()[..keep].to_vec()
+        };
+        let mut ram = image.ram.clone();
+        put_world(&mut ram);
+        stream_in(&mut ram, &data, 3);
+        let before = random_object(&mut rng);
+        write_object(&mut ram, &before);
+        put_u32(&mut ram, MASK_AT, 0);
+        let cpu = run(0xa6d50, [0; 8], &[MASK_AT, OBJ, STREAM_AT], &mut ram, &mut []);
+        let mut want = before;
+        let mut r = Stream::reader(&data);
+        let d = object::decode(&mut want, &space(), &mut r);
+        seen |= d.mask;
+        assert_eq!(cpu.gpr[0] as u8 != 0, d.good, "case {case}: good");
+        assert_eq!(word(&mut ram, MASK_AT), d.mask, "case {case}: mask");
+        assert_eq!(word(&mut ram, STREAM_AT + 0x10) as i32, r.pos, "case {case}: position");
+        if d.good {
+            good += 1;
+            let got = read_object(&mut ram);
+            assert_eq!(got.position.map(f32::to_bits), want.position.map(f32::to_bits), "case {case}: position");
+            assert!(near3(got.up, want.up, 0), "case {case}: up {:?} {:?}", got.up, want.up);
+            assert!(near3(got.forward, want.forward, 4), "case {case}: forward {:?} {:?}", got.forward, want.forward);
+            assert!(near3(got.velocity, want.velocity, 4), "case {case}: velocity");
+            assert!(near3(got.angular, want.angular, 4), "case {case}: angular");
+            assert_eq!(Object { forward: want.forward, velocity: want.velocity, angular: want.angular, ..got }, want, "case {case}: fields");
+        } else {
+            bad += 1;
+        }
+    }
+    assert_eq!(seen, 0x3ff, "every field was present in some case");
+    assert!(good > 100 && bad > 20, "the cases cover both verdicts: {good}, {bad}");
+}

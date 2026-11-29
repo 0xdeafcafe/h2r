@@ -25,6 +25,9 @@
 //! (`0x14a280`, a probe of 14 neighbouring cells) and needs the world; the
 //! effect code `0xab5e0` is two 4-bit strengths and two ids, no vector.
 
+// The comparisons are retail's: a NaN falls on the side `!(a > b)` says.
+#![allow(clippy::neg_cmp_op_on_partial_ord)]
+
 use crate::quantize_tables::{FACE_CENTRES, FACE_PLANES, OCTANT_FACES};
 use crate::stream::Stream;
 
@@ -40,7 +43,7 @@ const SIX_BITS: f32 = 63.0;
 /// `0x45e188`: 2/63.
 const STEP: f32 = f32::from_bits(0x3d02_0821);
 /// `0x45dbdc`: the normalise's epsilon.
-const EPSILON: f32 = f32::from_bits(0x38d1_b717);
+pub(crate) const EPSILON: f32 = f32::from_bits(0x38d1_b717);
 
 /// A code whose face number is not one of the 20.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -51,8 +54,15 @@ fn cvtt(f: f32) -> i32 {
     if f.is_nan() || f >= 2_147_483_648.0 || f < -2_147_483_648.0 { i32::MIN } else { f as i32 }
 }
 
-fn float(word: u32) -> f32 {
+pub(crate) fn float(word: u32) -> f32 {
     f32::from_bits(word)
+}
+
+/// `fld dword; fistp dword` under retail's control word: round to nearest
+/// even; out of range or NaN is the integer indefinite, `i32::MIN`.
+pub fn fistp(v: f32) -> i32 {
+    let r = v.round_ties_even();
+    if r >= -2_147_483_648.0 && r < 2_147_483_648.0 { r as i32 } else { i32::MIN }
 }
 
 /// `0x2bb130`: the face whose centre has the greatest dot product with `v`
