@@ -105,6 +105,12 @@ guest_layout::record! {
         o31c @ 0x31c: i16,
         /// Ticks `1e2570` adds when it notes a player.
         o31e @ 0x31e: i16,
+        /// The location `1e1500` finds for the actor: leaf (none), cluster, bsp.
+        o250 @ 0x250: u32,
+        o254 @ 0x254: i16,
+        o256 @ 0x256: i16,
+        o278 @ 0x278: u8,
+        o28c @ 0x28c: u32,
         o3f4 @ 0x3f4: u32,
         o3f8 @ 0x3f8: u32,
         o3fc @ 0x3fc: u16,
@@ -120,6 +126,14 @@ guest_layout::record! {
         o454 @ 0x454: u16,
         o456 @ 0x456: [u8; 0x56],
         o4ac @ 0x4ac: u16,
+        o4c8 @ 0x4c8: u32,
+        o4fc @ 0x4fc: u32,
+        o504 @ 0x504: u16,
+        o50c @ 0x50c: u8,
+        o5ac @ 0x5ac: u32,
+        o5b0 @ 0x5b0: i16,
+        o5b4 @ 0x5b4: u16,
+        o5b6 @ 0x5b6: u16,
         /// A handle at `+0x4b8`; its high half is the word `1e22d0` tests bit 15 of.
         o4b8 @ 0x4b8: u32,
         o4e4 @ 0x4e4: u32,

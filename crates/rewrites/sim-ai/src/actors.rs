@@ -46,6 +46,8 @@ pub const PORTS: &[Port] = &[
     (0x1e53e0, "actors::f1e53e0"),
     (0x1e2570, "actors::f1e2570"),
     (0x1e4990, "actors::f1e4990"),
+    (0x1e23c0, "actors::f1e23c0"),
+    (0x1e1500, "actors::f1e1500"),
 ];
 
 /// Functions of this module called from outside the AI.
@@ -991,7 +993,7 @@ pub fn actor_update(cx: &mut AiCx) {
 /// `[0x470f18 + 16 * kind]`, a word of the static perception-kind table: 2 for kind 1, else not 2.
 /// The table (`0x470f08`) has nine rows of sixteen bytes, `1e2570` reads the first word of the rows
 /// after the first.
-const PERCEPTION_KIND_WORD: [i16; 9] = [-1, 2, 0, 0, 0, 0, 0, 0, -1];
+const PERCEPTION_KIND_WORD: [i16; 9] = [-1, 2, 0, 0, 0, 0, 0, 0, 0];
 
 /// `1e2570` (stdcall: `actor`, `kind` a word, `carrier`, `amount`, `a` a pointer to a vector the callee
 /// `25b9f0` reads): the actor is told that its object was hurt by `carrier`: the carrier's prop
@@ -1137,4 +1139,191 @@ pub fn f1e4990(cx: &mut AiCx, character: u32) -> u32 {
         return 0;
     }
     cx.tags.character_block_34_flags(character).unwrap_or(0)
+}
+
+/// `[0x470f16 + 16 * kind]`: a word of the perception-kind table `25d690` reads (1 puts a reference's
+/// position record in its prop, else in its track when it has one). The kinds are the nine rows at
+/// `0x470f08`.
+const PERCEPTION_KIND_RECORD_WORD: [i16; 9] = [-1, 2, 1, 1, 0, 0, 0, 0, 0];
+
+/// Where `25d690` finds a prop reference's position record: the prop's `+0x58`, or the track's
+/// `+4` for a reference whose kind is not 1 and that has a track. The record's vector is at `+4`,
+/// its location at `+0x28` (leaf), `+0x2c` (cluster) and `+0x2e` (bsp), and a dword at `+0x44`.
+#[derive(Clone, Copy)]
+enum PositionRecord {
+    Prop(u32),
+    Track(u32),
+}
+
+fn position_record(cx: &AiCx, reference: Handle) -> PositionRecord {
+    let r = cx.ai.prop_refs.get(reference).expect("the reference is live");
+    let kind = r.o18();
+    let word = match PERCEPTION_KIND_RECORD_WORD.get(kind as usize) {
+        Some(w) => *w,
+        None => gap!("the perception kind table beyond its nine rows (0x470f08)", 0x470f16u32),
+    };
+    if word != 1 && r.track() != NONE {
+        PositionRecord::Track(r.track())
+    } else {
+        PositionRecord::Prop(r.prop())
+    }
+}
+
+/// The record's bytes and where the position record starts in them.
+fn record_bytes<'a>(cx: &'a mut AiCx<'_>, at: PositionRecord) -> (&'a mut [u8], usize) {
+    match at {
+        PositionRecord::Prop(p) => (&mut crate::notices::prop_at_mut(cx, p).bytes[..], 0x58),
+        PositionRecord::Track(t) => (&mut crate::notices::track_at_mut(cx, t).bytes[..], 4),
+    }
+}
+
+/// The track block's reset when its word at `+0x70` is 1 (`1e1500`, `1e23c0`): the block (a track's
+/// `+0x70`) clears its bytes `+0x68`, `+0x69`, `+0x4c`, its word `+0x70` and its words `+0x88`
+/// (byte), `+0x90` and `+0x8a`, and sets its bytes `+0x6c` and `+0x6d`.
+fn reset_track_block(t: &mut crate::records::Track) {
+    const BLOCK: usize = 0x70;
+    let b = &mut t.bytes;
+    if u16::from_le_bytes([b[BLOCK + 0x70], b[BLOCK + 0x71]]) != 1 {
+        return;
+    }
+    b[BLOCK + 0x68] = 0;
+    b[BLOCK + 0x69] = 0;
+    b[BLOCK + 0x4c] = 0;
+    b[BLOCK + 0x70..BLOCK + 0x72].copy_from_slice(&0u16.to_le_bytes());
+    b[BLOCK + 0x6c] = 1;
+    b[BLOCK + 0x6d] = 1;
+    b[BLOCK + 0x88] = 0;
+    b[BLOCK + 0x90..BLOCK + 0x92].copy_from_slice(&0u16.to_le_bytes());
+    b[BLOCK + 0x8a..BLOCK + 0x8c].copy_from_slice(&0u16.to_le_bytes());
+}
+
+/// `1e23c0` (stdcall: `actor`): clears the actor's perception for a reset: its location, its
+/// notice words and its state, the behaviour layers' hook at slot `+0x30`, and each prop
+/// reference's position record (location none, no bsp, the dword at `+0x44` none) and track block.
+pub fn f1e23c0(cx: &mut AiCx, actor: Handle) {
+    let bsp = cx.ai.word_4686c4;
+    {
+        let a = cx.actor_mut(actor);
+        a.set_o256(bsp);
+        a.set_o250(NONE);
+        a.set_o254(-1);
+        a.set_o278(0);
+        a.set_o28c(NONE);
+        a.set_o50c(0);
+        a.set_o5ac(NONE);
+        a.set_o5b0(-1);
+        a.set_o5b4(0);
+        a.set_o5b6(0);
+        a.set_o4ac(0);
+        a.set_o504(0);
+        // Retail tests the word it has just cleared against 2 and skips a write to `+0x4c8`.
+        a.set_o4fc(NONE);
+    }
+    let (o7, other) = {
+        let a = cx.actor(actor);
+        (a.o7(), a.other())
+    };
+    if o7 != 0 && other != NONE {
+        crate::swarms::f28fdf0(cx, other);
+    }
+    let mut layer: i16 = 0;
+    while cx.actor(actor).stack_top() >= layer {
+        let id = cx.actor(actor).layer_behaviour(layer);
+        x::ai::behaviour_hook(cx, 0x30, id, actor, (layer < 4).then_some(layer), 0u32);
+        layer += 1;
+    }
+    let mut pr = cx.actor(actor).prop_refs();
+    while pr != NONE {
+        let reference = match cx.ai.prop_refs.handle_at(pr as u16) {
+            Some(h) => h,
+            None => panic!("sim-ai: prop reference slot {:#x} is free", pr & 0xffff),
+        };
+        let (next, track) = {
+            let r = cx.ai.prop_refs.get(reference).expect("live");
+            (r.next(), r.track())
+        };
+        let at = position_record(cx, reference);
+        {
+            let (bytes, base) = record_bytes(cx, at);
+            bytes[base + 0x28..base + 0x2c].copy_from_slice(&NONE.to_le_bytes());
+            bytes[base + 0x2c..base + 0x2e].copy_from_slice(&(-1i16).to_le_bytes());
+            bytes[base + 0x2e..base + 0x30].copy_from_slice(&bsp.to_le_bytes());
+            bytes[base + 0x44..base + 0x48].copy_from_slice(&NONE.to_le_bytes());
+        }
+        if track != NONE {
+            reset_track_block(crate::notices::track_at_mut(cx, track));
+        }
+        pr = next;
+    }
+}
+
+/// `1e1500` (stdcall: `actor`): the actor is reset for a new place: its perception is cleared
+/// (`1e23c0`), its behaviours told (`1e22d0`), its target let go, and its location and each prop
+/// reference's are set again from where they are, a tenth of a unit above. True when the
+/// actor's object is still there (`1e13f0`).
+pub fn f1e1500(cx: &mut AiCx, actor: Handle) -> bool {
+    f1e23c0(cx, actor);
+    f1e22d0(cx, false, actor);
+    {
+        let (o3f8, o3f4) = {
+            let a = cx.actor(actor);
+            (a.o3f8(), a.o3f4())
+        };
+        if o3f8 != NONE {
+            if o3f4 != NONE {
+                x::ai::f26dc20(cx, actor);
+            }
+            let a = cx.actor_mut(actor);
+            a.set_o3f8(NONE);
+            a.set_o3fc(0);
+        }
+    }
+    if !f1e13f0(cx, actor) {
+        return false;
+    }
+    let bsp = cx.ai.word_4686c4;
+    cx.actor_mut(actor).set_o3e(bsp);
+    // The point a tenth of a unit along the up vector `[0x4687b0]` from `from`: `up * 0.1 + from`.
+    let lift = |from: [f32; 3]| {
+        let c = f32::from_bits(0x3dcc_cccd);
+        [fp::UP[0] * c + from[0], fp::UP[1] * c + from[1], fp::UP[2] * c + from[2]]
+    };
+    let point = lift(cx.actor(actor).o238());
+    let here = x::coll::f11bed0(cx, point);
+    {
+        let a = cx.actor_mut(actor);
+        a.set_o250(here.leaf);
+        a.set_o254(here.cluster);
+        a.set_o256(here.bsp);
+    }
+    let mut pr = cx.actor(actor).prop_refs();
+    while pr != NONE {
+        let reference = match cx.ai.prop_refs.handle_at(pr as u16) {
+            Some(h) => h,
+            None => panic!("sim-ai: prop reference slot {:#x} is free", pr & 0xffff),
+        };
+        let (next, track) = {
+            let r = cx.ai.prop_refs.get(reference).expect("live");
+            (r.next(), r.track())
+        };
+        let at = position_record(cx, reference);
+        let from = {
+            let (bytes, base) = record_bytes(cx, at);
+            let f = |o: usize| f32::from_le_bytes([bytes[base + o], bytes[base + o + 1], bytes[base + o + 2], bytes[base + o + 3]]);
+            [f(4), f(8), f(0xc)]
+        };
+        let here = x::coll::f11bed0(cx, lift(from));
+        {
+            let (bytes, base) = record_bytes(cx, at);
+            bytes[base + 0x28..base + 0x2c].copy_from_slice(&here.leaf.to_le_bytes());
+            bytes[base + 0x2c..base + 0x2e].copy_from_slice(&here.cluster.to_le_bytes());
+            bytes[base + 0x2e..base + 0x30].copy_from_slice(&here.bsp.to_le_bytes());
+            bytes[base + 0x44..base + 0x48].copy_from_slice(&NONE.to_le_bytes());
+        }
+        if track != NONE {
+            reset_track_block(crate::notices::track_at_mut(cx, track));
+        }
+        pr = next;
+    }
+    true
 }

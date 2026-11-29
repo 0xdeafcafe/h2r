@@ -28,6 +28,7 @@ pub const PORTS: &[Port] = &[
     (0x28fd90, "swarms::f28fd90"),
     (0x28f700, "swarms::f28f700"),
     (0x28fc50, "swarms::f28fc50"),
+    (0x28fdf0, "swarms::f28fdf0"),
 ];
 
 /// Functions of this module called from outside the AI.
@@ -450,4 +451,19 @@ pub fn f28fc50(cx: &mut AiCx, object: u32, source: u32, kind: i16) {
         1.0f32 / f32::from(s.objects())
     };
     crate::actors::f1e2570(cx, Handle::from_raw(actor), kind, carrier, share, ZERO_VECTOR_PTR);
+}
+
+/// `28fdf0` (`eax` a swarm): every object of the swarm's chain that has a swarm block has the
+/// dword at `+0x20` of the block set to none, ending at the first object that has no block.
+pub fn f28fdf0(cx: &mut AiCx, swarm_raw: u32) {
+    let mut object = swarm(cx, swarm_raw).object();
+    while object != NONE {
+        let block = match foreign::swarm_block(cx.obj(object)) {
+            Some(b) => b,
+            None => return,
+        };
+        let next = cx.obj(object).field(foreign::block_word(block, 0xc));
+        cx.obj_mut(object).set_field(foreign::block_word(block, 0x20), NONE);
+        object = next;
+    }
 }
