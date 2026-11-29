@@ -1,0 +1,100 @@
+/* Theme layer. Two looks share the app:
+   - the dashboard ("Live" side): green light on black, glass orbs, bezelled panels;
+   - the stats site: navy page, fixed centre column, blue title bars, dense tables.
+   Every colour, font and size either side uses is a token here. */
+
+@font-face {
+  font-family: "Michroma";
+  src: url("./fonts/Michroma-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-display: swap;
+}
+
+:root {
+  /* Stats site. Body copy is small Arial, navigation is bold Verdana,
+     headings are plain Arial at display sizes. */
+  --font-ui: Arial, Helvetica, "Liberation Sans", sans-serif;
+  --font-nav: Verdana, Tahoma, "DejaVu Sans", Geneva, sans-serif;
+  --font-head: Arial, Helvetica, "Liberation Sans", sans-serif;
+  --font-mono: ui-monospace, Menlo, Consolas, monospace;
+  --font-tech: "Michroma", "Eurostile", "Arial Black", sans-serif;
+
+  --s-page: #071a35;
+  --s-page-2: #173e70;
+  --s-column: #000;
+  --s-ink: #bbb;
+  --s-ink-soft: #9d9d9d;
+  --s-ink-dim: #6f6f6f;
+  --s-white: #fff;
+  --s-link: #71caef;
+  --s-link-hover: #fff;
+  --s-gold: #f6b620;
+  --s-gold-2: #a36c06;
+  --s-blue-bar: #2f7fd0;
+  --s-head-1: #23426f;
+  --s-head-2: #0e1f3d;
+  --s-head-edge: #4d76ad;
+  --s-matte: #1e1e1e;
+  --s-box: #2b2b2b;
+  --s-box-2: #404040;
+  --s-box-edge: #575757;
+  --s-box-edge-2: #6b6b6b;
+  --s-row: #1b1b1b;
+  --s-row-alt: #262626;
+  --s-row-hover: #33404f;
+  --s-row-sel: #585858;
+  --s-pill-1: #1c2f50;
+  --s-pill-2: #0b1528;
+  --s-pill-edge: #5f83b6;
+  --s-good: #8fdc5d;
+  --s-bad: #f26122;
+  --s-warn: #ffc857;
+  --s-size: 12px;
+  --s-width: 902px;
+  --s-left: 290px;
+
+  /* Dashboard */
+  --d-black: #010501;
+  --d-deep: #031203;
+  --d-green: #7dff2a;
+  --d-green-2: #3fbf10;
+  --d-green-3: #1d6b06;
+  --d-glow: rgba(125, 255, 42, 0.55);
+  --d-line: rgba(125, 255, 42, 0.22);
+  --d-ink: #c9ff9a;
+  --d-ink-soft: #7fcf4f;
+  --d-sel-1: #f4ff9c;
+  --d-sel-2: #b8f53a;
+  --d-sel-ink: #082000;
+  --d-panel: rgba(4, 30, 2, 0.82);
+  --d-panel-edge: #8dff3c;
+
+  /* Map (the canvas reads these; the dashboard overrides them in its scope) */
+  --map-bg: #06172f;
+  --map-grid: rgba(110, 165, 235, 0.13);
+  --map-floor: rgba(46, 96, 160, 0.62);
+  --map-floor-edge: #7fb4ee;
+  --map-floor-other: rgba(108, 159, 216, 0.14);
+  --map-label: #ffffff;
+  --map-label-bg: rgba(0, 8, 20, 0.78);
+  --map-death: #ffffff;
+
+  /* Teams (index n => --team-n) and FFA slots */
+  --team-0: #d8382c; --team-1: #2f7fe6; --team-2: #49c06a; --team-3: #f2c230;
+  --team-4: #a36cf0; --team-5: #f07ab8; --team-6: #39c6d6; --team-7: #b58a5c;
+  --ffa-0: #e2503f; --ffa-1: #3f8cf0; --ffa-2: #49c06a; --ffa-3: #f2c230;
+  --ffa-4: #a36cf0; --ffa-5: #f07ab8; --ffa-6: #39c6d6; --ffa-7: #d98a4a;
+  --ffa-8: #e8e8e8; --ffa-9: #7aa6ff; --ffa-10: #9be05a; --ffa-11: #ff9a52;
+  --ffa-12: #8c7cff; --ffa-13: #40c4aa; --ffa-14: #d4b24a; --ffa-15: #c06cd9;
+}
+
+.dash {
+  --map-bg: #020c02;
+  --map-grid: rgba(125, 255, 42, 0.10);
+  --map-floor: rgba(60, 170, 20, 0.28);
+  --map-floor-edge: #8dff3c;
+  --map-floor-other: rgba(125, 255, 42, 0.08);
+  --map-label: #eaffd4;
+  --map-label-bg: rgba(0, 20, 0, 0.85);
+  --map-death: #eaffd4;
+}

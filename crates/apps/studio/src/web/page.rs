@@ -22,7 +22,7 @@ use super::shell::{Incoming, refusal};
 
 /// The page's hidden file input, made by [`install`].
 const INPUT_ID: &str = "studio-file";
-/// The page's status line over the canvas (`play/public/editor/index.html`).
+/// The page's status line over the canvas (`web/halo2/public/editor/index.html`).
 const STATUS_ID: &str = "studio-status";
 
 thread_local! {

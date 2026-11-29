@@ -89,14 +89,14 @@ jobs:
         run: deploy/host/build.sh --h2
       # h2r in the browser at live.forbes.red/halo2/ (docs/runtime/web-play.md,
       # "On live.forbes.red"): the modules the Pages workflow builds into
-      # play/public/, which deploy.sh's vite build (base /halo2/) copies into
+      # web/halo2/public/, which deploy.sh's halo2 build (`bun run build`, base /halo2/) copies into
       # web/dist/halo2/. Each is continue-on-error: the Live deploy never
       # waits on the browser page, and a module that did not build is one
       # the page says isn't in this build.
       - name: Build h2r's Rust module for the browser
         if: env.CLOUDFLARE_API_TOKEN != ''
         continue-on-error: true
-        working-directory: play
+        working-directory: web
         run: bun install --frozen-lockfile && bun run wasm
       - name: Install wasm-bindgen for the browser modules
         if: env.CLOUDFLARE_API_TOKEN != ''

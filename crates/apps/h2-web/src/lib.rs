@@ -1,6 +1,6 @@
 //! The browser build's Rust half (docs/runtime/web-play.md).
 //!
-//! The page (`play/`) runs this module in a Web Worker. Files never leave
+//! The page (`web/halo2/`) runs this module in a Web Worker. Files never leave
 //! the browser: the page keeps each opened `File` under a handle number and
 //! answers this module's reads synchronously with `FileReaderSync`, so the
 //! format crates' `Read + Seek` readers work on a 7 GB disc image without

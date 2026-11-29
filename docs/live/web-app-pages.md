@@ -331,7 +331,7 @@ signing up, and seeded players accept whatever you send them.
 ### Fonts
 
 All bundled fonts are under the SIL Open Font Licence, each with
-its licence file beside it: Michroma (`src/assets/fonts`, the "h2 live" name
+its licence file beside it: Michroma (`src/shared/fonts`, the "h2 live" name
 on the dashboard), and Orbitron and Barlow Condensed (`src/dash/fonts`, the
 dashboard's headings and its condensed labels). The stats site draws its
 wordmark as SVG (`stats/Wordmark.tsx`) and otherwise

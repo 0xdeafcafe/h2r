@@ -12,7 +12,7 @@ doc = ["runtime/web-runtime.md", "lifter/wasm-tier.md"]
 
 [lib]
 # cdylib: the wasm32-unknown-unknown module the game worker loads
-# (play/src/gameWorker.ts), built by scripts/game-web.sh. rlib: the host test.
+# (web/halo2/src/gameWorker.ts), built by scripts/game-web.sh. rlib: the host test.
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
