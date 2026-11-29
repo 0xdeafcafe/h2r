@@ -1,0 +1,190 @@
+//! `102d60`, `102e10`, `102f10`, `103dd0` and `104030` against the lifted
+//! bodies. Their guest callees (the state setter `1058b0`, the overheat
+//! state `105fa0`, the effect start `1039a0`, the deletion `b8540`) are
+//! stubs. `eax` of the ones that answer none is not compared.
+
+use super::*;
+use sim_objects::damage::guest::{MODE_RECORD, ZERO};
+use sim_objects::weapon_fire::states::{SET_STATE, START_EFFECT};
+use sim_objects::weapon_fire::triggers::{DELETE, DESTROY, OVERHEAT_STATE, RATE_RECORD};
+
+const TRIGGERS: u32 = 0x0062_8000;
+const WORDS: u32 = 0x0062_8400;
+const BLOCK: u32 = 0x0062_8500;
+const MODES: u32 = 0x0062_8800;
+
+fn arm_fn(cx: Cx) -> EntryFuture {
+    Box::pin(trigger_arm(cx))
+}
+
+fn release_fn(cx: Cx) -> EntryFuture {
+    Box::pin(trigger_release(cx))
+}
+
+fn dispatch_fn(cx: Cx) -> EntryFuture {
+    Box::pin(trigger_dispatch(cx))
+}
+
+fn barrel_clear_fn(cx: Cx) -> EntryFuture {
+    Box::pin(barrel_clear(cx))
+}
+
+fn destroy_fn(cx: Cx) -> EntryFuture {
+    Box::pin(destroy(cx))
+}
+
+fn fl(v: f32) -> u32 {
+    v.to_bits()
+}
+
+/// The definition's trigger records, the rate word and the body's trigger
+/// records (junk, so a clear shows) and barrel flags for two triggers.
+fn triggers_world(rate: u16, delay: f32, release: f32, barrel: u16, word24: u16) -> Writes {
+    let mut w = world([0; 3]);
+    put(&mut w, ZERO, fl(0.0));
+    put(&mut w, def(1) + 0x2cc, TRIGGERS);
+    put(&mut w, RATE_RECORD, WORDS);
+    put16(&mut w, WORDS + 2, rate);
+    for t in 0..2u32 {
+        let r = TRIGGERS + (t << 6);
+        put(&mut w, r + 0x20, fl(delay));
+        put(&mut w, r + 0x2c, fl(release));
+        put16(&mut w, r + 0xa, barrel);
+        put16(&mut w, r + 0x24, word24);
+        put8(&mut w, body(1) + 0x20c + 12 * t, 0x77);
+        put16(&mut w, body(1) + 0x20e + 12 * t, 0x7777);
+        put(&mut w, body(1) + 0x210 + 12 * t, 0xffff_ffff);
+    }
+    for b in 0..2u32 {
+        put8(&mut w, body(1) + 0x1a8 + 0x34 * b, 0xf0);
+    }
+    w
+}
+
+const WATCH: [(u32, u32); 2] = [(0x20c, 0x18), (0x1a8, 0x38)];
+
+fn watch() -> Vec<(u32, u32)> {
+    WATCH.iter().map(|&(at, n)| (body(1) + at, n)).collect()
+}
+
+#[test]
+fn trigger_arm_matches() {
+    for trigger in [0u32, 1] {
+        for rate in [30u16, 0xffff, 0] {
+            for delay in [0.0f32, 0.5, 1.7, 2.5, 1.0e12] {
+                let w = triggers_world(rate, delay, 0.0, 0xffff, 0);
+                let stubs = [Stub::new(SET_STATE, 3, 12, 1), Stub::new(OVERHEAT_STATE, 1, 4, 0x6161)];
+                let watch = watch();
+                let case = Case {
+                    point: points::WEAPON_TRIGGER_ARM.base,
+                    writes: &w,
+                    regs: Regs { ecx: trigger, ..regs(WEAPON) },
+                    stack: &[],
+                    stubs: &stubs,
+                    watch: &watch,
+                };
+                if !check(&format!("102d60 {trigger} {rate:#x} {delay}"), &case, &arm_fn) {
+                    return;
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn trigger_release_matches() {
+    for trigger in [0u32, 1] {
+        for rate in [30u16, 0xffff] {
+            for release in [0.0f32, 0.5, 2.5, -1.0, 1.0e12] {
+                for barrel in [0xffffu16, 0, 1] {
+                    let w = triggers_world(rate, 0.0, release, barrel, 0);
+                    let watch = watch();
+                    let case = Case {
+                        point: points::WEAPON_TRIGGER_RELEASE.base,
+                        writes: &w,
+                        regs: Regs { edx: trigger, ..regs(WEAPON) },
+                        stack: &[],
+                        stubs: &[],
+                        watch: &watch,
+                    };
+                    if !check_masked(&format!("102e10 {trigger} {rate:#x} {release} {barrel:#x}"), &case, &release_fn, 0) {
+                        return;
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn trigger_dispatch_matches() {
+    for trigger in [0u32, 1] {
+        for word24 in [0u16, 1, 2, 3, 0xffff] {
+            for release in [0.0f32, 2.5] {
+                let w = triggers_world(30, 0.0, release, 0, word24);
+                let stubs = [Stub::new(DESTROY, 0, 0, 0x7171)];
+                let watch = watch();
+                let case = Case {
+                    point: points::WEAPON_TRIGGER_DISPATCH.base,
+                    writes: &w,
+                    regs: Regs { edx: trigger, ..regs(WEAPON) },
+                    stack: &[],
+                    stubs: &stubs,
+                    watch: &watch,
+                };
+                if !check_masked(&format!("102f10 {trigger} {word24:#x} {release}"), &case, &dispatch_fn, 0) {
+                    return;
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn barrel_clear_matches() {
+    for barrel in [0u32, 1] {
+        for bit in [0u32, 1 << 11] {
+            let mut w = world([0; 3]);
+            put(&mut w, def(1) + 0x2d4, BLOCK);
+            for b in 0..2u32 {
+                put(&mut w, BLOCK + 0xec * b, if b == barrel { bit } else { 0 });
+                for at in [0x1a4u32, 0x1a5, 0x1a8, 0x1aa, 0x1ab] {
+                    put8(&mut w, body(1) + 0x34 * b + at, 0xff);
+                }
+            }
+            let case = Case {
+                point: points::WEAPON_BARREL_CLEAR.base,
+                writes: &w,
+                regs: regs(WEAPON),
+                stack: &[barrel],
+                stubs: &[],
+                watch: &[(body(1) + 0x1a4, 0x70)],
+            };
+            if !check_masked(&format!("103dd0 {barrel} {bit:#x}"), &case, &barrel_clear_fn, 0) {
+                return;
+            }
+        }
+    }
+}
+
+#[test]
+fn destroy_matches() {
+    for mode in [0u8, 3, 4, 5] {
+        let mut w = world([0; 3]);
+        put(&mut w, MODE_RECORD, MODES);
+        put8(&mut w, MODES + 0xc, mode);
+        put(&mut w, def(1) + 0x180, 0x2222_0009);
+        let stubs = [Stub::new(START_EFFECT, 3, 12, 0x5151), Stub::new(DELETE, 1, 4, 0x8181)];
+        let case = Case {
+            point: points::WEAPON_DESTROY.base,
+            writes: &w,
+            regs: Regs { esi: WEAPON, ..regs(JUNK) },
+            stack: &[],
+            stubs: &stubs,
+            watch: &[],
+        };
+        if !check(&format!("104030 {mode}"), &case, &destroy_fn) {
+            return;
+        }
+    }
+}

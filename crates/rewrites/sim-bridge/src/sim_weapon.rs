@@ -86,7 +86,7 @@ const OVERHEAT_EFFECT: u32 = 0x000b_a7f0;
 const FTOL: u32 = 0x0032_2b0c;
 
 /// Every guest function the typed entry calls that stays lifted. `FIRST`, `OWNER`,
-/// `VALUE_STARTED`, `OVERHEAT_OWNER`, `EFFECT_NEW`, `CHARGE`, `PLAYING`, `STOPPED`, `FLAGGED`, `CAN_FIRE`, `OWNER_FIRE`, `OWNER_SPARE` and `C103B70` are typed entries
+/// `VALUE_STARTED`, `OVERHEAT_OWNER`, `EFFECT_NEW`, `CHARGE`, `PLAYING`, `STOPPED`, `FLAGGED`, `CAN_FIRE`, `OWNER_FIRE`, `OWNER_SPARE`, `C103B70`, `C102D60`, `C102E10`, `C102F10` and `C103DD0` are typed entries
 /// (`sim_weapon_fire`), reached through their hooks.
 pub const GUEST_CALLS: &[u32] = &[
     READY,
@@ -106,14 +106,10 @@ pub const GUEST_CALLS: &[u32] = &[
     OWNER_TEST,
     OWNER_LINK,
     INPUTS,
-    C102D60,
-    C102E10,
-    C102F10,
     C1023D0,
     C102100,
     C102FB0,
     C103F60,
-    C103DD0,
     C103E60,
     OVERHEAT_EFFECT,
     FTOL,

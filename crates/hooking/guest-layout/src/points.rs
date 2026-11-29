@@ -2667,6 +2667,17 @@ points! { ALL;
     WEAPON_RESET_STATE @ 0x0010_5800: [fn(weapon: ecx) -> eax ret 0], Hot; "docs/engine/lifted-to-rust-map.md";
     /// Starts the first barrel's idle effect at scale one.
     WEAPON_IDLE_EFFECT @ 0x0010_5840: [fn(weapon: ecx) -> eax ret 0], Hot; "docs/engine/lifted-to-rust-map.md";
+    // The trigger and barrel callees (`sim_objects::weapon_fire::triggers`).
+    /// Arms a trigger: its body record takes state 2 and the scaled delay, the weapon's state becomes the trigger's plus 7, and the overheat state `0xd` is told.
+    WEAPON_TRIGGER_ARM @ 0x0010_2d60: [fn(weapon: eax, trigger: ecx) -> eax ret 0], Hot; "docs/engine/lifted-to-rust-map.md";
+    /// Releases a trigger: state 4 and the delay with a positive release time, else the barrel's flag bit 0 set and the body record cleared.
+    WEAPON_TRIGGER_RELEASE @ 0x0010_2e10: [fn(weapon: eax, trigger: edx) ret 0], Hot; "docs/engine/lifted-to-rust-map.md";
+    /// By the trigger record's word `+24`: 1 destroys the weapon, 2 releases the trigger.
+    WEAPON_TRIGGER_DISPATCH @ 0x0010_2f10: [fn(weapon: eax, trigger: edx) ret 0], Hot; "docs/engine/lifted-to-rust-map.md";
+    /// Clears a barrel's block bytes and word, and its flag bit 0 unless the definition's bit 11.
+    WEAPON_BARREL_CLEAR @ 0x0010_3dd0: [fn(weapon: eax, barrel: stack 0) ret 4], Hot; "docs/engine/lifted-to-rust-map.md";
+    /// Outside game mode 4, starts the definition's effect `+180` and deletes the weapon.
+    WEAPON_DESTROY @ 0x0010_4030: [fn(weapon: esi) -> eax ret 0], Hot; "docs/engine/lifted-to-rust-map.md";
     /// The game-state test the flag leaves ask in game mode 2: `al` from the game engine globals' mode (`+180`) and word (`+22c`).
     GAME_STATE_TEST @ 0x0015_9d40: [fn() -> al ret 0], Hot; "docs/engine/object-update.md";
     // Slice K: the barrel fire's leaves (`sim_objects::weapon_fire::leaves`).

@@ -27,6 +27,7 @@
 //! | `1008f0` | `eax` index; stack: object, skip byte | `eax` the rounds |
 //! | `100b80` | `eax` index; stack: object, amount | `al` taken |
 //! | `103a90`, `103b10`, `103b70`, `103bd0`, `105740`, `105800`, `105840` | the state callees (`states_entries`) | |
+//! | `102d60`, `102e10`, `102f10`, `103dd0`, `104030` | the trigger and barrel callees (`trigger_entries`) | |
 //!
 //! The guest callees they run are the typed lookup `badc0` and the unit's
 //! `cd660` and `cbd50`.
@@ -37,7 +38,7 @@ use guest_layout::entry::{Cx, EntryFuture, EntryResult, Ret};
 use guest_layout::points;
 use hooks::Builder;
 use sim_objects::weapon_fire::effects::{self, StartArgs};
-use sim_objects::weapon_fire::{addr, aim_source, ammo, barrel as barrel_kernel, slot as slot_kernel, eye as eye_kernel, leaves, origin, shots, spread, state, states, support};
+use sim_objects::weapon_fire::{addr, aim_source, ammo, barrel as barrel_kernel, slot as slot_kernel, eye as eye_kernel, leaves, origin, shots, spread, state, states, support, triggers};
 
 use crate::sim_damage_appliers::callees::Rt;
 
@@ -45,7 +46,7 @@ use crate::sim_damage_appliers::callees::Rt;
 pub const LABEL: &str = "weapon fire: typed";
 
 /// The points whose lifted bodies these replace.
-pub const REPLACED: [&points::Point; 27] = [
+pub const REPLACED: [&points::Point; 32] = [
     &points::WEAPON_HELD_BY,
     &points::WEAPON_OWNER,
     &points::WEAPON_IN_HANDS,
@@ -73,6 +74,11 @@ pub const REPLACED: [&points::Point; 27] = [
     &points::WEAPON_FLASH,
     &points::WEAPON_RESET_STATE,
     &points::WEAPON_IDLE_EFFECT,
+    &points::WEAPON_TRIGGER_ARM,
+    &points::WEAPON_TRIGGER_RELEASE,
+    &points::WEAPON_TRIGGER_DISPATCH,
+    &points::WEAPON_BARREL_CLEAR,
+    &points::WEAPON_DESTROY,
 ];
 
 /// The guest callees the entries run, declared so the lift keeps them. The
@@ -92,6 +98,7 @@ pub const GUEST_CALLS: &[u32] = &[
     addr::SHOT_CODE,
     addr::SHOT_TELL,
     states::TRIGGER_NOTICE,
+    triggers::DELETE,
     eye_kernel::CROSS,
     eye_kernel::EYE_SHIFT,
     eye_kernel::NORMALIZE,
@@ -317,6 +324,8 @@ pub async fn ammo_take(cx: Cx) -> EntryResult {
 
 mod states_entries;
 pub use states_entries::*;
+mod trigger_entries;
+pub use trigger_entries::*;
 
 macro_rules! boxed {
     ($f:path) => {
@@ -353,6 +362,11 @@ pub(crate) fn install(b: &mut Builder) {
     b.raw().implement_async(&points::WEAPON_FLASH, LABEL, boxed!(flash)).replaces_guest();
     b.raw().implement_async(&points::WEAPON_RESET_STATE, LABEL, boxed!(reset_state)).replaces_guest();
     b.raw().implement_async(&points::WEAPON_IDLE_EFFECT, LABEL, boxed!(idle_effect)).replaces_guest();
+    b.raw().implement_async(&points::WEAPON_TRIGGER_ARM, LABEL, boxed!(trigger_arm)).replaces_guest();
+    b.raw().implement_async(&points::WEAPON_TRIGGER_RELEASE, LABEL, boxed!(trigger_release)).replaces_guest();
+    b.raw().implement_async(&points::WEAPON_TRIGGER_DISPATCH, LABEL, boxed!(trigger_dispatch)).replaces_guest();
+    b.raw().implement_async(&points::WEAPON_BARREL_CLEAR, LABEL, boxed!(barrel_clear)).replaces_guest();
+    b.raw().implement_async(&points::WEAPON_DESTROY, LABEL, boxed!(destroy)).replaces_guest();
 }
 
 #[cfg(test)]

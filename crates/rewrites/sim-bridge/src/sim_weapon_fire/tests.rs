@@ -19,6 +19,7 @@ mod fire_shots;
 mod fire_slot;
 mod fire_state;
 mod fire_states;
+mod fire_triggers;
 
 pub(super) const ARRAY: u32 = 0x0060_0000;
 pub(super) const DATA_PTR: u32 = 0x0060_0100;
