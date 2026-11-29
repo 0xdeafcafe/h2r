@@ -2684,6 +2684,8 @@ points! { ALL;
     WEAPON_AIM_SOURCE @ 0x001f_ddd0: [fn(player: eax, out: edi, reference: edx, aim: stack 0, angle: stack 1, id: stack 2) -> al ret 12], Hot; "docs/engine/object-update.md";
     /// Installs the animation manager's transition for four words (mode, class, weapon type, event) with flags and a setup word: selects the action clip, the transition and the overlay, sets the clip on the channels and predicts the state; `al` 1 when it installed anything.
     ANIMATION_INSTALL @ 0x001c_d070: [fn(word3: eax, manager: ecx, word0: stack 0, word1: stack 1, word2: stack 2, flags: stack 3, setup: stack 4) -> al ret 20], Hot; "docs/engine/animation-manager.md";
+    /// Installs a trigger slot's selector (0 to 5) on a weapon: the slot record's selector, time and handle words, and the owner told of a coded selector.
+    WEAPON_SLOT_INSTALL @ 0x0010_5a80: [fn(selector: eax, object: stack 0, slot: stack 1) ret 8], Hot; "docs/engine/object-update.md";
     // Slice K: the weapon group's barrel and magazine writers (`sim_objects::weapon::writers`).
     /// Sets bit 2 of the weapon's barrel's flags (`+1a8 + 34 * barrel`); `al` 1 when the barrel exists.
     WEAPON_BARREL_MARK_4 @ 0x0010_0390: [fn(weapon: eax, barrel: ecx) -> al ret 0], Hot; "docs/engine/object-update.md";

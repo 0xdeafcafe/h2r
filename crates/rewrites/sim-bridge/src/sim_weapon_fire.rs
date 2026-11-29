@@ -21,6 +21,7 @@
 //! | `cafc0` | `eax` out vector, `ecx` object | the vector |
 //! | `1fddd0` | `eax` player, `edi` out, `edx` reference; stack: aim, angle, id | `al` |
 //! | `1cd070` | `eax` word 3, `ecx` manager; stack: words 0 to 2, flags, setup | `al` |
+//! | `105a80` | `eax` selector; stack: object, slot | none |
 //! | `c8290` | `eax` direction, `ecx` position; stack: object, velocity, spread, project, aim, clip | the vectors |
 //!
 //! The guest callees they run are the typed lookup `badc0` and the unit's
@@ -32,7 +33,7 @@ use guest_layout::entry::{Cx, EntryFuture, EntryResult, Ret};
 use guest_layout::points;
 use hooks::Builder;
 use sim_objects::weapon_fire::effects::{self, StartArgs};
-use sim_objects::weapon_fire::{addr, aim_source, eye as eye_kernel, leaves, origin, shots, spread, state, support};
+use sim_objects::weapon_fire::{addr, aim_source, slot as slot_kernel, eye as eye_kernel, leaves, origin, shots, spread, state, support};
 
 use crate::sim_damage_appliers::callees::Rt;
 
@@ -40,7 +41,7 @@ use crate::sim_damage_appliers::callees::Rt;
 pub const LABEL: &str = "weapon fire: typed";
 
 /// The points whose lifted bodies these replace.
-pub const REPLACED: [&points::Point; 17] = [
+pub const REPLACED: [&points::Point; 18] = [
     &points::WEAPON_HELD_BY,
     &points::WEAPON_OWNER,
     &points::WEAPON_IN_HANDS,
@@ -58,6 +59,7 @@ pub const REPLACED: [&points::Point; 17] = [
     &points::WEAPON_SHOT_ORIGIN,
     &points::WEAPON_AIM_SOURCE,
     &points::ANIMATION_INSTALL,
+    &points::WEAPON_SLOT_INSTALL,
 ];
 
 /// The guest callees the entries run, declared so the lift keeps them. The
@@ -83,6 +85,9 @@ pub const GUEST_CALLS: &[u32] = &[
     eye_kernel::QUERY,
     eye_kernel::MARKER,
     aim_source::PLAYER_AIM,
+    slot_kernel::CODE_SELECTOR,
+    slot_kernel::SELECTOR_TIME,
+    slot_kernel::NOTIFY,
     anim::SELECT_ACTION,
     anim::FIND_TRANSITION,
     anim::FIND_OVERLAY,
@@ -258,6 +263,16 @@ pub async fn animation_install(cx: Cx) -> EntryResult {
     Ok(Ret::new(u32::from(ok), 20))
 }
 
+/// `105a80 (eax: selector; stack: object, slot)`; `ret 8`. `eax` is the last
+/// callee's, which no caller reads.
+pub async fn slot_install(cx: Cx) -> EntryResult {
+    let e = cx.entry();
+    let (object, slot) = (cx.arg(0)?, cx.arg(1)?);
+    let mut rt = Rt::new(&cx, e.esp.wrapping_sub(slot_kernel::FRAME));
+    slot_kernel::install_slot(&mut rt, e.esp, e.eax, object, slot).await;
+    Ok(Ret::new(e.eax, 8))
+}
+
 macro_rules! boxed {
     ($f:path) => {
         |cx: Cx| -> EntryFuture { Box::pin($f(cx)) }
@@ -283,6 +298,7 @@ pub(crate) fn install(b: &mut Builder) {
     b.raw().implement_async(&points::WEAPON_SHOT_ORIGIN, LABEL, boxed!(shot_origin)).replaces_guest();
     b.raw().implement_async(&points::WEAPON_AIM_SOURCE, LABEL, boxed!(aim_source)).replaces_guest();
     b.raw().implement_async(&points::ANIMATION_INSTALL, LABEL, boxed!(animation_install)).replaces_guest();
+    b.raw().implement_async(&points::WEAPON_SLOT_INSTALL, LABEL, boxed!(slot_install)).replaces_guest();
 }
 
 #[cfg(test)]
