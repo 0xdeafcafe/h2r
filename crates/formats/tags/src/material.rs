@@ -1609,7 +1609,7 @@ fn fistp(x: f64) -> u32 {
 
 /// `0x00131ed0`: a colour as a D3D word's low 24 bits, each channel times
 /// [`BYTE_SCALE`], rounded and masked to a byte (no clamp: 1.5 wraps).
-fn pack_colour([r, g, b]: [f32; 3]) -> u32 {
+pub fn pack_colour([r, g, b]: [f32; 3]) -> u32 {
     let byte = |c: f32| fistp(f64::from(c) * f64::from(BYTE_SCALE)) & 0xff;
     (byte(r) << 16) | (byte(g) << 8) | byte(b)
 }

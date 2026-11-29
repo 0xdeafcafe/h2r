@@ -6,7 +6,7 @@
 
 use guest_layout::memory::GuestMemory;
 pub use hud_kit_core::walk;
-use hud_kit_core::walk::{Art, Bitmap, Definition, Image, Kind, Screen, Sequence, Session, SpriteRecord};
+use hud_kit_core::walk::{Art, Bitmap, Definition, Emblem, Image, Kind, Screen, Sequence, Session, SpriteRecord};
 
 /// The tag instance table (`0x10` bytes each, the tag's data at `+8`).
 pub const TAGS: u32 = 0x004e_3b44;
@@ -25,13 +25,17 @@ const CLOCK: u32 = 0x0051_0c54;
 /// `0x001392a9`'s per-player values.
 const PLAYER_VALUES: u32 = 0x004e_69c0;
 /// The local users (`+0xc` a player index each) and the players
-/// (`[+0x44]`, `0x21c` bytes each).
+/// (`[+0x44]`, `0x21c` bytes each, the appearance at `+0x84`).
 #[cfg(test)]
 const USERS: u32 = 0x004e_8c20;
-#[cfg(test)]
 const PLAYERS: u32 = 0x004e_8c24;
-#[cfg(test)]
 const PLAYER_SIZE: u32 = 0x21c;
+const APPEARANCE: u32 = 0x84;
+/// The globals tag (`matg`: the profile colours' count `+0x160` and
+/// address `+0x164`, 12 bytes each) and the scenario `0x001a06a0` checks.
+const GLOBALS_TAG: u32 = 0x004e_034c;
+const SCENARIO: u32 = 0x004e_0350;
+const PROFILE_COLOURS: u32 = 0x160;
 /// Pointers to the shield meter's colour and the list type's.
 const SHIELD_COLOUR: u32 = 0x0046_8710;
 const LIST_COLOUR: u32 = 0x0046_8718;
@@ -108,7 +112,49 @@ pub fn art(mem: &dyn GuestMemory, user: u32) -> Option<Art> {
         shield_colour: colour(SHIELD_COLOUR)?,
         list_colour: colour(LIST_COLOUR)?,
         sprite: None,
+        ui,
+        emblem: None,
     })
+}
+
+/// `0x001a06a0`: profile colour `index` (a signed byte), three floats as
+/// bits: the globals tag's colour while a scenario is loaded and the
+/// index is in its block, else the colour `[0x00468710]` points at.
+fn profile_colour(mem: &dyn GuestMemory, index: i8) -> Option<[u32; 3]> {
+    let three = |at: u32| -> Option<[u32; 3]> { Some([mem.u32(at).ok()?, mem.u32(at.checked_add(4)?).ok()?, mem.u32(at.checked_add(8)?).ok()?]) };
+    if mem.u32(SCENARIO).ok()? != 0 && index >= 0 {
+        let matg = mem.u32(GLOBALS_TAG).ok()?;
+        let block = matg.checked_add(PROFILE_COLOURS)?;
+        if i32::from(index) < mem.i32(block).ok()? {
+            let base = mem.u32(block.checked_add(4)?).ok()?;
+            return three(base.checked_add(12 * index as u32)?);
+        }
+    }
+    three(mem.u32(SHIELD_COLOUR).ok()?)
+}
+
+/// The emblem of player `datum` as `0x001392c5` reads it for an emblem
+/// widget (`walk::emblem_player`): the player's appearance (`+0x84` of
+/// `[[0x004e8c24] + 0x44] + (datum & 0xffff) * 0x21c`, with no salt
+/// check) and its four colours with no team (`0x0007f790`), and the
+/// lighting's count word. `Some(None)`: no player (`-1`).
+pub fn emblem(mem: &dyn GuestMemory, datum: u32) -> Option<Option<Emblem>> {
+    if datum == u32::MAX {
+        return Some(None);
+    }
+    let table = mem.u32(mem.u32(PLAYERS).ok()?.checked_add(0x44)?).ok()?;
+    let at = table.checked_add((datum & 0xffff) * PLAYER_SIZE)?.checked_add(APPEARANCE)?;
+    let mut appearance = [0; 4];
+    for (i, word) in appearance.iter_mut().enumerate() {
+        *word = mem.u32(at.checked_add(4 * i as u32)?).ok()?;
+    }
+    let bytes = appearance[0].to_le_bytes();
+    let mut colours = [[0; 3]; 4];
+    for (colour, &index) in colours.iter_mut().zip(&bytes) {
+        *colour = profile_colour(mem, index as i8)?;
+    }
+    let count_word = mem.u32(walk::global::EMBLEM_COUNT).ok()?;
+    Some(Some(Emblem { player: datum, appearance, colours, count_word }))
 }
 
 /// The view's camera (`0x004b9da0`: position, then forward at `+0xc`,
@@ -443,6 +489,32 @@ mod tests {
         // A game of kind 3 never takes the quarter rule.
         m.put_u32(ENGINE, 0x7000).put_u8(0x7001, 1).put_u16(0x7002, 0).put_u32(0x7008, 3);
         assert!(!screen(&m).unwrap().quarter);
+    }
+
+    /// `0x001392c5`'s reads: the appearance at the datum's index with no
+    /// salt check, each colour from the globals tag's block in range and
+    /// the default colour out of it or with no scenario.
+    #[test]
+    fn an_emblem_reads_its_players_appearance_and_profile_colours() {
+        let mut m = FakeGuest::new();
+        let (players, table, matg, block, default) = (0x1100, 0x8000, 0x3000, 0x4000, 0x5000);
+        m.put_u32(PLAYERS, players).put_u32(players + 0x44, table);
+        let at = table + 2 * PLAYER_SIZE + APPEARANCE;
+        // Colours 1, 0, 5 (past the block) and -1.
+        m.put_u32(at, 0xff05_0001).put_u32(at + 4, 0x0007_1e00).put_u32(at + 8, 3).put_u32(at + 12, 4);
+        m.put_u32(SCENARIO, 0x9000).put_u32(GLOBALS_TAG, matg).put_u32(matg + 0x160, 2).put_u32(matg + 0x164, block);
+        m.put_f32(block, 0.5).put_f32(block + 12, 0.25).put_f32(block + 20, 0.75);
+        m.put_u32(SHIELD_COLOUR, default).put_f32(default, 1.0);
+        m.put_u32(walk::global::EMBLEM_COUNT, 0x1234_5600);
+        let e = emblem(&m, 0xabcd_0002).unwrap().unwrap();
+        assert_eq!(e.player, 0xabcd_0002);
+        assert_eq!(e.appearance, [0xff05_0001, 0x0007_1e00, 3, 4]);
+        let f = |v: f32| v.to_bits();
+        assert_eq!(e.colours, [[f(0.25), 0, f(0.75)], [f(0.5), 0, 0], [f(1.0), 0, 0], [f(1.0), 0, 0]]);
+        assert_eq!(e.count_word, 0x1234_5600);
+        m.put_u32(SCENARIO, 0);
+        assert_eq!(emblem(&m, 2).unwrap().unwrap().colours[0], [f(1.0), 0, 0], "no scenario: the default");
+        assert_eq!(emblem(&m, u32::MAX), Some(None));
     }
 
     #[test]

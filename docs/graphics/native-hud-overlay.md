@@ -98,6 +98,8 @@ The engine inputs a retail HUD or menu pass reads (`shared.map`, `mainmenu.map`;
 
 The emblem's bitmaps are instance bitmaps whose frame (component 0) its animated properties set through the provider: a stage binds `frame_image(frame, images)` of its bitmap (`HudSample::stages`).
 
+An emblem widget (types 1 and 2) draws its own sprite (`0x0022ae21`) as any widget does. Its shader's emblem stages take their frames from the provider's UI values (`0x170005fa`, `0x170005fb`: appearance bytes 5 and 6, the foreground and background), read from the UI's player's appearance while `+0x1b4` names one (`hud_inputs::ui_value`), and their colours from the lighting's slots. The widget's globals (`walk::bitmap_widget`) are all the emblem needs.
+
 The widget's bitmap is engine texture 16 (`0x00019530`'s entry `0x00019817` binds `[0x004e6978]`, `[0x004e697c]`).
 
 | Rule | Why |
@@ -194,6 +196,7 @@ flowchart LR
 | Sprite | `0x0022ae21` | `walk::sprite` over `hud::GuestBitmap` |
 | Effects | `0x0022bcaf` | `engine::hud_effects::apply`, on the SSE and x87 models |
 | Bitmap widget | `0x0022aff1`: mirrors, the meter, list and colour types, its globals at `0x004e6978`..`0x004e69b0` | `walk::bitmap_widget` |
+| Emblem types 1 and 2 | `0x0022b5af`, `0x0022b599`: the record's player (`+0x188`, `+0x1d4`) to `0x001392c5`, then the record's colour (`+0x18c`, `+0x1d8`) to `0x004e6990` alone. `0x001392c5` sets the UI's player (`[0x00510c4c] + 0x1b4`); for a player, `0x001392f8` packs its four profile colours (`0x0007f790` with no team: `0x001a06a0` on appearance bytes 0..3) into the lighting's slots `0x00502234`, sets the count byte `0x00502244` to 4 and copies the appearance (`+0x84`) to `+0x1c0` | `walk::emblem_player`, `hud::emblem`, `walk::bitmap_widget` |
 | Quad vertices | `0x0022a664` to its setup | `walk::vertices` |
 | Screen-effect widget | `0x0022b8e2` to its call of `0x0002d140` | `walk::screen_widget`; `native_hud::walk::call_frame` writes the call's frame, and `native_post::screen_effect` makes the call |
 | Text place | `0x0022aa16` to its string | `walk::text_widget` |
@@ -210,7 +213,7 @@ flowchart LR
 | The pass draws under `render_aspect::hud_group_fit` at the widget's anchor and its point, then the enclosing fit is set back | the placement rule is the guest group's (`canvas_fit`) |
 | Rust writes the globals the guest's draw would leave | the next quad's shader reads them |
 | A widget whose image has no texture (`0x0003bcb0` would fetch none) draws nothing (`texture`), as does one with no bitmap, shader or image (`empty`) | the guest's draw makes no quad |
-| Panics by name: emblem types 1 and 2 (`emblem`), an anchor past the centre (`anchor`), an effect input that is not read (`effect`), vertices outside the capture's check (`vertices`), a failed read (`read`), a host that does not draw the widget | each is something the layout does not do |
+| Panics by name: an emblem type whose player's emblem is not given (`emblem`), an anchor past the centre (`anchor`), an effect input that is not read (`effect`), vertices outside the capture's check (`vertices`), a failed read (`read`), a host that does not draw the widget | each is something the layout does not do |
 
 A text widget takes the bitmap widget's rules:
 
