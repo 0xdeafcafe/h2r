@@ -4218,6 +4218,7 @@ dependencies = [
  "chrono",
  "futures-util",
  "http",
+ "http-body",
  "http-body-util",
  "js-sys",
  "live-proto",

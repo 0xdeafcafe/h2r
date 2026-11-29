@@ -200,6 +200,7 @@ mod tests {
             "/art/game/*",
             "/art/emblem",
             "/art/emblem/*",
+            "/halo2/blob/*",
         ];
         for p in &patterns {
             let sample = p.replace('*', "x");
@@ -216,6 +217,26 @@ mod tests {
             }));
         }
         assert!(!is_emblem("/art/emblems/01-double-arch.webp"));
+        // h2r in the browser: its heavy files only; the rest of /halo2/
+        // (its pages, its manifest) is the assets'.
+        let blob = format!("/halo2/blob/{}", "a".repeat(64));
+        assert!(crate::siteblob::hash_of(&blob).is_some());
+        let to_worker = |path: &str| {
+            patterns.iter().any(|p| match p.strip_suffix('*') {
+                Some(prefix) => path.starts_with(prefix),
+                None => *p == path,
+            })
+        };
+        assert!(to_worker(&blob));
+        for asset in [
+            "/halo2/",
+            "/halo2/index.html",
+            "/halo2/blobs.json",
+            "/halo2/editor/",
+        ] {
+            assert!(!to_worker(asset), "{asset} is the assets'");
+            assert!(!crate::siteblob::is_route(asset));
+        }
         for page in [
             "/",
             "/dash",

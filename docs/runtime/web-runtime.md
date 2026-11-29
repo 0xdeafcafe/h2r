@@ -149,7 +149,7 @@ then each directory and file with its partition; timestamps are not kept.
 |---|---|
 | `play/src/liftedRun.ts` | the messages, the step report's parse, which file boots (a disc image; a game folder can't yet) |
 | `play/src/gameWorker.ts` | the sequence above: both modules fetched from `play/public/game/`, the disc read with `FileReaderSync`, a step per `requestAnimationFrame` |
-| `play/src/liftCache.ts` | the lifted module kept in the origin private file system between visits, named `lifted-<SHA-256 of default.xbe>-<SHA-256 of lift_web.wasm>.wasm`: the lift is a pure function of the two, so a later visit with the same disc and lifter takes the module and skips step 2's lift. Storing an entry deletes the older ones; a store that fails only costs the next visit a lift; `?nocache` on the address lifts anyway |
+| `play/src/liftCache.ts` | the lifted module kept in the origin private file system between visits, named `lifted-<SHA-256 of default.xbe>-<SHA-256 of lift_web.wasm>.wasm` (the lifter's hash taken from the deploy's manifest when it names one, [web-play.md](web-play.md#heavy-files)): the lift is a pure function of the two, so a later visit with the same disc and lifter takes the module and skips step 2's lift. Storing an entry deletes the older ones; a store that fails only costs the next visit a lift; `?nocache` on the address lifts anyway |
 | `play/src/LiftedGame.tsx` | the worker's log, the current step and how the machine ended; Esc or Back returns |
 | `play/src/Home.tsx` | Play opens it instead of the boot load when the address has `?boot=lifted` |
 

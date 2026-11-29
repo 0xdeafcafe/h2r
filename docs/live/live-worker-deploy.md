@@ -38,8 +38,13 @@ passes this config to Wrangler and removes its temporary copy on exit.
    `web/dist`, the Worker's static assets. Then h2r in the browser:
    `play/` built with `H2_PLAY_BASE=/halo2/` into `web/dist/halo2`, over
    the modules `play/public/` holds (a warning names each one it lacks),
-   without Pages' `CNAME` and without any file over 25 MiB, the static
-   asset limit ([web-play.md](../runtime/web-play.md#on-liveforbesred)).
+   without Pages' `CNAME`. Its heavy files (every `.wasm`, `.glb` and
+   picture the page fetches, and any other non-code file over 1 MiB) are
+   split out for R2: `play/scripts/site-blobs.ts` moves each to
+   `$H2_WORKER_HOME/site-blobs/<sha256>` and writes the manifest
+   `web/dist/halo2/blobs.json`
+   ([web-play.md](../runtime/web-play.md#heavy-files)). Any file still over
+   25 MiB, the static asset limit, is left out with a warning.
 3. **Wasm.** `worker-build --release` into `crates/live/live-worker/build` (build output).
 4. **Sign-in.** `wrangler whoami`; if you are not signed in, it stops and
    says to run `bunx wrangler@4 login`.
@@ -50,7 +55,16 @@ passes this config to Wrangler and removes its temporary copy on exit.
    a staged `h2` the script stops and says to stage one or pass
    `--no-hosts`. Skipped when the environment's lease cap is zero.
 6. **Bucket.** It creates the environment's R2 bucket if it is missing.
-7. **Key.** It asks for the key only if the Worker has no
+7. **Site blobs.** Each split-out file goes into the bucket at
+   `site/<sha256>` with `wrangler r2 object put --remote`, its content
+   type and `Cache-Control: public, max-age=31536000, immutable`, unless
+   the Worker live now already serves it: a `HEAD` of
+   `/halo2/blob/<sha256>` that answers that hash as its `ETag`. Cutover and
+   production share `h2-live-blobs`, so both ask live.forbes.red; staging
+   asks `$H2_LIVE_PUBLIC_URL`, and without it puts every blob again. A
+   failed put stops the script before the deploy, so no page names a blob
+   the bucket lacks. Nothing is deleted.
+8. **Key.** It asks for the key only if the Worker has no
    `H2_LIVE_SERVER_KEY` secret:
    - **staging:** it makes a fresh one;
    - **cutover and production:** it reads `$H2_LIVE_KEY_FILE`, or asks for
@@ -60,11 +74,24 @@ passes this config to Wrangler and removes its temporary copy on exit.
 
    The key goes to `wrangler secret put` on stdin, after the deploy (the
    Worker has to exist to hold it). It is never printed.
-8. **Deploy.** `wrangler deploy --env <env>`; its failure stops the script.
-9. **Health.** `/healthz` and the discovery document's id.
+9. **Deploy.** `wrangler deploy --env <env>`; its failure stops the script.
+10. **Health.** `/healthz` and the discovery document's id.
 
-`--dry-run` builds and bundles without signing in or uploading.
-`--skip-build` deploys what `build/` and `web/dist` already hold.
+`--dry-run` builds and bundles without signing in or uploading; it says
+how many site blobs a deploy would offer the bucket. `--skip-build` deploys
+what `build/`, `web/dist` and `$H2_WORKER_HOME/site-blobs` already hold.
+
+The `site/` prefix is the deploy's own: none of the server's blobs
+(`live_server::blobs::PREFIXES`, `title/`, `retail-maps.sha256`) are under
+it, and `h2 live store copy` does not move it, since each deploy puts back
+what its build names. Blobs are content-addressed and never replaced or
+deleted, so each new build of a module adds one object; the lifter, the
+largest, is over 100 MiB. R2 bills storage by the GB-month and each put as
+a Class A operation; reads through the Worker are Class B operations plus
+a Worker request each, with no egress charge, and a visitor's browser keeps
+each blob a year. Old blobs can be removed by hand
+(`bunx wrangler@4 r2 object delete <bucket>/site/<sha256> --remote`) once
+no deployed `blobs.json` names them.
 
 ### Deploy from CI
 
@@ -118,6 +145,7 @@ What the Mac's server serves, and where it comes from on the Worker:
 | `/art/game/*` (art from the owner's disc) | served from `game-art/` (`--share-game-art`) | a redirect to the published copy (`H2_LIVE_GAME_ART_URL`), answered by the Worker without waking the hub, else a JSON 404 |
 | `/art/emblem/*` | composed from local game art, under the same sharing rules | composed from the published art in the Worker, without waking the hub |
 | `/halo2/*` (h2r in the browser) | not served | static assets from `web/dist/halo2`, cross-origin isolated (COOP `same-origin`, COEP `require-corp`) and `/halo2/assets/*` kept a year, from `web/public/_headers` ([web-play.md](../runtime/web-play.md#on-liveforbesred)) |
+| `/halo2/blob/<sha256>` (its heavy files) | not served | the Worker (`run_worker_first`), from R2 `site/<sha256>`, without waking the hub: the stored content type, a year's `immutable` cache, the hash as `ETag`, ranges, CORP `same-origin` with `/halo2/`'s COOP and COEP; 404 for anything else ([web-play.md](../runtime/web-play.md#heavy-files)) |
 
 A game page's header model travels with the hub's existing
 `GET /v1/page-meta` reply. If the hub supplies a game preview without a

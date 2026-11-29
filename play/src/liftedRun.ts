@@ -14,8 +14,10 @@ export function liftedGameRequested(search: string): boolean {
   return new URLSearchParams(search).get("boot") === "lifted";
 }
 
-/** The page to the worker. `liftCache: false` lifts even when this browser kept the module (liftCache.ts). */
-export type GameRequest = { op: "start"; disc: File; runtime: string; lifter: string; options: string; liftCache?: boolean };
+/** The page to the worker. `liftCache: false` lifts even when this browser kept the module (liftCache.ts).
+ * `lifterSha256` is the lifter's hash when the deploy's manifest names it (siteBlobs.ts), so the cache's
+ * name needs no hash of its bytes. */
+export type GameRequest = { op: "start"; disc: File; runtime: string; lifter: string; lifterSha256?: string; options: string; liftCache?: boolean };
 
 /** `?nocache` on the page's address: lift again rather than take the module this browser kept. */
 export function liftCacheWanted(search: string): boolean {

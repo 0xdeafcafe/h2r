@@ -22,10 +22,15 @@ const SUFFIX = ".wasm";
 
 const hex = (b: ArrayBuffer) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("");
 
-/** The entry name for this disc's XBE and this lifter. */
-export async function entryName(xbe: Uint8Array<ArrayBuffer>, lifter: ArrayBuffer): Promise<string> {
-  const [a, b] = await Promise.all([crypto.subtle.digest("SHA-256", xbe), crypto.subtle.digest("SHA-256", lifter)]);
-  return `${PREFIX}${hex(a)}-${hex(b)}${SUFFIX}`;
+/**
+ * The entry name for this disc's XBE and this lifter. `lifterSha256`, the
+ * lifter's hash from the deploy's manifest (siteBlobs.ts), stands in for
+ * hashing its bytes again; the name is the same either way.
+ */
+export async function entryName(xbe: Uint8Array<ArrayBuffer>, lifter: ArrayBuffer, lifterSha256?: string): Promise<string> {
+  const known = lifterSha256 && /^[0-9a-f]{64}$/.test(lifterSha256) ? lifterSha256 : null;
+  const [a, b] = await Promise.all([crypto.subtle.digest("SHA-256", xbe), known ?? crypto.subtle.digest("SHA-256", lifter).then(hex)]);
+  return `${PREFIX}${hex(a)}-${b}${SUFFIX}`;
 }
 
 /** Whether `name` is one of this cache's entries, or a temporary of one. */

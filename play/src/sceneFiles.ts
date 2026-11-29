@@ -21,9 +21,10 @@ export interface SceneSpec {
   single_player_shared: ScenePlace | null;
 }
 
-/** The page to the worker. Handles are 1 and up, positions in `files`. */
+/** The page to the worker. Handles are 1 and up, positions in `files`.
+ * `wasm` is the glue's module when it isn't beside the glue (a blob, siteBlobs.ts). */
 export type SceneRequest =
-  | { op: "start"; canvas: OffscreenCanvas; files: File[]; spec: string; module: string; width: number; height: number }
+  | { op: "start"; canvas: OffscreenCanvas; files: File[]; spec: string; module: string; wasm?: string; width: number; height: number }
   | { op: "size"; width: number; height: number };
 
 /** The worker to the page: the scene is drawing, or it stopped. */

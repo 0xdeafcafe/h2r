@@ -1,7 +1,7 @@
 # h2r in the browser
 
 Status: Partly built. The site reads a disc image or a game folder, browses each map's tags, runs the game's boot load (fonts, the main menu's maps, scenario, level geometry, lightmaps, shaders and bitmaps) over it, then draws the main menu's level geometry on WebGPU ([web-scene.md](web-scene.md)); it does not run the game yet: the browser runs our Rust game once it builds for wasm32 ("Playing in the browser").
-Code: `play/src/` (`Home.tsx`, `disc.ts`, `worker.ts`, `remember.ts`, `boot.ts`, `Loading.tsx`), `crates/apps/h2-web/src/lib.rs` (the exports), `crates/apps/h2-web/src/report.rs` (the reports), `crates/apps/h2-web/src/boot.rs` (the boot load). Tests: `play/test/`, `crates/apps/h2-web/src/report.rs` (`mod tests`), `crates/apps/h2-web/src/boot/tests.rs`.
+Code: `play/src/` (`Home.tsx`, `disc.ts`, `worker.ts`, `remember.ts`, `boot.ts`, `Loading.tsx`, `siteBlobs.ts`), `play/scripts/site-blobs.ts` and `crates/live/live-worker/src/siteblob.rs` (the heavy files), `crates/apps/h2-web/src/lib.rs` (the exports), `crates/apps/h2-web/src/report.rs` (the reports), `crates/apps/h2-web/src/boot.rs` (the boot load). Tests: `play/test/`, `crates/apps/h2-web/src/report.rs` (`mod tests`), `crates/apps/h2-web/src/boot/tests.rs`.
 Switch: `H2_PLAY_BASE`, the build's base path ("Base path"). The module's `boot` feature (on by default) holds the boot load.
 
 A static site at live.forbes.red/halo2/, beside the Live web app ("On
@@ -156,15 +156,21 @@ missing slash at either end is added. The check and the dev server build at
 cd play && H2_PLAY_BASE=/halo2/ bun run build
 ```
 
-Every URL the page makes goes through `import.meta.env.BASE_URL`: the room's
-files and the Basis transcoder (`room.ts`, `dashboard.ts`), `h2-web.wasm`
-(`disc.ts`), the scene module (`MenuScene.tsx`), the lifted game's modules
-(`LiftedGame.tsx`), the Editor entry (`Home.tsx`) and the lite editor's way
-back (`editor/Editor.tsx`). Vite rewrites the two HTML pages' own links.
-Studio's page, `play/public/editor/index.html`, is copied as it is, so its
-URLs are relative to `editor/`: `../studio/` for the modules and the
-importmap, `lite/` for the lite editor. The modules' glue finds its `.wasm`
-beside itself (`import.meta.url`), whatever the base.
+Every URL the page makes goes through `import.meta.env.BASE_URL`: the Basis
+transcoder (`room.ts`), the scene module's glue (`MenuScene.tsx`), the
+Editor entry (`Home.tsx`) and the lite editor's way back
+(`editor/Editor.tsx`). The public files a heavy-file rule can pick (the
+room's files in `room.ts` and `dashboard.ts`, `h2-web.wasm` in `disc.ts`,
+the scene's `play-web_bg.wasm` in `MenuScene.tsx`, the lifted game's
+modules in `LiftedGame.tsx`) go through `siteFile`/`siteUrl` in
+`play/src/siteBlobs.ts`, which adds the base and, on live.forbes.red, swaps
+the path for its blob's ("Heavy files").
+
+Vite rewrites the two HTML pages' own links. Studio's page, `play/public/editor/index.html`, is copied as it
+is, so its URLs are relative to `editor/`: `../studio/` for the modules and
+the importmap, `lite/` for the lite editor, `../blobs.json` and
+`../blob/<sha256>` for `studio-web_bg.wasm`. Otherwise the modules' glue
+finds its `.wasm` beside itself (`import.meta.url`), whatever the base.
 
 ### On live.forbes.red
 
@@ -177,17 +183,19 @@ Worker's static assets ([live-worker.md](../live/live-worker.md),
 builds the modules first, as the Pages workflow does (`bun run wasm`,
 `scripts/play-web.sh`, `scripts/game-web.sh`, `scripts/studio-web.sh`),
 each `continue-on-error`; deploy.sh warns about each one `play/public/`
-lacks, drops Pages' `CNAME`, and leaves out any file over 25 MiB, the
-static asset limit, which would fail the whole deploy.
+lacks, drops Pages' `CNAME`, moves the heavy files out to R2 ("Heavy
+files"), and leaves out any file still over 25 MiB, the static asset
+limit, which would fail the whole deploy.
 
-Cloudflare serves `/halo2/` from the assets alone; the Worker never sees it
-(`run_worker_first` in `wrangler.toml` doesn't list it). Its rules are in
-`web/public/_headers`:
+Cloudflare serves `/halo2/` from the assets, apart from `/halo2/blob/*`,
+the one path under it that `run_worker_first` in `wrangler.toml` sends to
+the Worker. The assets' rules are in `web/public/_headers`:
 
 | Path | Headers |
 |---|---|
 | `/halo2/*` | `Cross-Origin-Opener-Policy: same-origin`, `Cross-Origin-Embedder-Policy: require-corp` |
 | `/halo2/assets/*` | `Cache-Control: public, max-age=31536000, immutable` (Vite names them by their hash) |
+| `/halo2/blob/*` | the Worker's: the same two, `Cross-Origin-Resource-Policy: same-origin`, and a year's `immutable` cache ("Heavy files") |
 
 The page is cross-origin isolated there (`crossOriginIsolated` is true), so
 `SharedArrayBuffer` is available; nothing uses it yet. `require-corp` holds
@@ -207,6 +215,64 @@ the web app's `index.html`, the assets' single-page fallback. The web app's
 Games screen links Play in browser to `/halo2/` (`PLAY_URL` in
 `web/src/dash/Games.tsx`, `rel="external"` so its router hands the click to
 the browser).
+
+### Heavy files
+
+Workers static assets refuse a file over 25 MiB, and the lifter
+(`game/lift_web.wasm`) is far over it. So on live.forbes.red the heavy
+files live in R2, content-addressed, and the Worker serves them
+same-origin; the HTML and the small hashed JS and CSS stay static assets.
+
+The rule (`isSiteBlob` in `play/src/siteBlobs.ts`, tested in
+`play/test/siteBlobs.test.ts`): a built file is a blob when it is data the
+page fetches (`.wasm`, `.glb`, `.ktx2`, `.webp`, `.png`, `.jpg`, `.bin`,
+`.mp3`, `.ogg`), whatever its size, or any other file over 1 MiB that is
+not code or markup (`.html`, `.js`, `.css`, `.json`, `.svg`, `.txt`,
+`.woff2`, `.map`). These stay static assets whatever they are: Vite's
+`assets/` (named by hash and linked from the bundles, the room's stills
+among them), `blobs.json`, and the two files whose loaders fetch them by
+name and take no URL, `basis/` (three.js's KTX2Loader) and
+`studio/imgui-sys-v1.wasm` (the Emscripten provider). A blob over 300 MiB,
+what `wrangler r2 object put` takes, fails the deploy.
+
+| Step | Where |
+|---|---|
+| Split | `play/scripts/site-blobs.ts`, run by deploy.sh on `web/dist/halo2` after the build: hashes each blob (SHA-256), moves it to `~/.cache/h2-live-worker/site-blobs/<sha256>` (`$H2_WORKER_HOME`) with an `index.tsv`, and writes the manifest `halo2/blobs.json` |
+| Upload | deploy.sh, before the deploy: `wrangler r2 object put <bucket>/site/<sha256> --remote` with the content type and `public, max-age=31536000, immutable`, for each blob the live Worker doesn't already serve ([live-worker-deploy.md](../live/live-worker-deploy.md#deploy), step 7) |
+| Serve | `GET`/`HEAD /halo2/blob/<sha256>` in the Worker (`crates/live/live-worker/src/siteblob.rs`, `site_blob` in `entry.rs`) |
+| Resolve | `siteFile`/`siteUrl` in `play/src/siteBlobs.ts`; Studio's page does the same inline |
+
+The manifest maps each logical path, relative to the base, to its blob:
+
+```json
+{
+  "room/room.glb": {
+    "sha256": "b7b2002a30b357323d98b984e558e69203ca1182190df2cf2f5ce09d994afd1b",
+    "size": 3803600,
+    "type": "model/gltf-binary"
+  }
+}
+```
+
+The page fetches `<base>blobs.json` once (revalidated on every load, like
+any asset outside `assets/`) and asks for `<base>blob/<sha256>` in place of
+each path it names. Without a manifest (the dev server, the Pages check
+build), or for a path it doesn't name, the page uses the plain path. The
+lifted game passes the lifter's hash to the game worker, which names the
+browser's lift cache entry with it instead of hashing the lifter's bytes
+([web-runtime.md](web-runtime.md), `liftCache.ts`); the name is the same
+either way.
+
+The route answers one hash, 64 lowercase hex digits, and never lists:
+anything else under `/halo2/blob/` is a 404, as is a hash the bucket
+lacks. It streams the object with its stored content type and
+`Content-Length`, `Cache-Control: public, max-age=31536000, immutable`, the
+hash as a strong `ETag` (an `If-None-Match` naming it is a 304 without a
+read), one `bytes=` range (206, or 416 past the end), and
+`Cross-Origin-Resource-Policy: same-origin` with `/halo2/`'s COOP and COEP.
+A new build of a module is a new hash, so nothing is replaced in place and
+nothing needs purging. The objects are under `site/` in the environment's
+`BLOBS` bucket, a prefix none of the server's blobs use.
 
 ## Playing in the browser
 
