@@ -55,7 +55,11 @@ pub(crate) struct Navigation {
     pub falls: crate::sky::Falls,
 }
 
-const MIN_ZONES: usize = 6;
+/// The drop zones a kit aims for: six wherever the map has room.
+const TARGET_ZONES: usize = 6;
+/// The fewest drop zones a kit accepts, for a map too small for six
+/// (waves then come from one place fewer).
+const MIN_ZONES: usize = 5;
 const MAX_ZONES: usize = 12;
 /// A firing position keeps this far from every player start.
 const SPAWN_CLEARANCE: f32 = 2.0;
@@ -81,8 +85,9 @@ pub(crate) struct Lean {
     pub fewer_drops: bool,
 }
 
-/// The fewest drop zones a kit has, and so what a lean build keeps.
-pub(crate) const FEWEST_DROPS: usize = MIN_ZONES;
+/// The drop zones a lean build keeps: the target, or every zone a map
+/// with room for fewer (down to [`MIN_ZONES`]) has.
+pub(crate) const FEWEST_DROPS: usize = TARGET_ZONES;
 
 pub(crate) fn prepare<R: Read + Seek>(
     map: &mut Map<R>,
@@ -225,7 +230,7 @@ pub(crate) fn prepare<R: Read + Seek>(
     ensure!(!generated.is_empty(), "scenario has no structure BSP");
     let mut arena = best.with_context(|| {
         format!(
-            "need six distinct drop zones off the player starts and both bases ({:?} and {:?}, from {:?}), with a walkable path to each base: {}",
+            "need at least five distinct drop zones (six where the map has room) off the player starts and both bases ({:?} and {:?}, from {:?}), with a walkable path to each base: {}",
             found.points[0],
             found.points[1],
             found.source,
@@ -367,6 +372,9 @@ struct Arena {
     bsp: i16,
     starts: usize,
     sectors: usize,
+    /// Whether the arena has the target's drop zones, or placed drops
+    /// stand in for the generator's.
+    full: bool,
     zones: Vec<Zone>,
     bases: Vec<Zone>,
     /// Placed drops and covers this arena cannot honour.
@@ -378,8 +386,10 @@ struct Arena {
 }
 
 impl Arena {
-    fn rank(&self) -> (usize, usize) {
-        (self.starts, self.sectors)
+    /// An arena with the target's drop zones beats one with fewer, then
+    /// the one with more starts, then the one with more sectors.
+    fn rank(&self) -> (bool, usize, usize) {
+        (self.full, self.starts, self.sectors)
     }
 
     fn firing_positions(&mut self) -> impl Iterator<Item = &mut FiringPosition> {
@@ -619,7 +629,7 @@ fn choose_zones_with(
             || base_polys.iter().any(|&k| owner[k] != root)
             || best
                 .as_ref()
-                .is_some_and(|b| b.rank() >= (players, component.len()))
+                .is_some_and(|b| b.full && (b.starts, b.sectors) >= (players, component.len()))
         {
             continue;
         }
@@ -835,16 +845,20 @@ fn choose_zones_with(
                 zones.len()
             ));
         } else {
-            best = Some(Arena {
+            let arena = Arena {
                 bsp,
                 starts: players,
                 sectors: component.len(),
+                full: zones.len() >= TARGET_ZONES || wanted < MIN_ZONES,
                 zones,
                 bases: base_zones,
                 problems,
                 refused,
                 snapped,
-            });
+            };
+            if best.as_ref().is_none_or(|b| arena.rank() > b.rank()) {
+                best = Some(arena);
+            }
         }
     }
     best

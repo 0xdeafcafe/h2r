@@ -9,7 +9,7 @@
 //!
 //! | Label | Stands in for |
 //! |---|---|
-//! | `ff_drop` | the generated drop zones (6 to 12), one zone per label |
+//! | `ff_drop` | the generated drop zones (5 to 12), one zone per label |
 //! | `ff_base` | the two bases found from the flag stands and starts |
 //! | `ff_cover` | the sampled firing positions: a placed one is taken first |
 //! | `siege_site`, `siege_goal`, `siege_line` | read by `siege.rules`; the ground only checks each is on it |

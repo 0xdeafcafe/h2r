@@ -166,7 +166,7 @@ pub enum Fit {
     /// (`pathfind::merge::coplanar`): the same ground in fewer sectors,
     /// links and vertices.
     MergeSectors,
-    /// The first six drop zones chosen are kept, not up to twelve: they
+    /// The first six drop zones chosen (or all of a map's five) are kept, not up to twelve: they
     /// alternate between the bases' sides and spread farthest first.
     /// Placed `ff_drop` labels are never dropped.
     FewerDrops,
@@ -182,7 +182,7 @@ impl Fit {
             Fit::MergeSectors => {
                 "coplanar sectors merged into convex ones: the same ground in fewer bytes"
             }
-            Fit::FewerDrops => "six drop zones kept instead of up to twelve",
+            Fit::FewerDrops => "at most six drop zones kept instead of up to twelve",
         }
     }
 

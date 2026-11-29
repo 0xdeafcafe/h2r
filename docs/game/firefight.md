@@ -521,7 +521,7 @@ Limits of the script:
 - A worst-tick estimate that fits. The zone choice ranks the zones with
   a nested `for each` over the labelled set, and the verifier bounds a
   labelled set at 256 members, so `Report::fits` is false. The VM's run
-  time budget (20,000 ops a tick) holds for the kit's 6 to 12 zones.
+  time budget (20,000 ops a tick) holds for the kit's 5 to 12 zones.
 - Player slots of 16 and over, which the VM addresses as `none`: such a
   player is not scored or registered.
 - Zone distances over 2^31 - 1 are read clamped.
@@ -697,7 +697,7 @@ that id, and each machine loads its own build.
 | Part | Built with | Notes |
 |---|---|---|
 | Sectors in each `sbsp` | `pathfind::generate`, then `pathfind::trim` to the sectors the AI can use ("Sectors the AI can use", below) | the generator the bots' mesh starts from, which has run on every retail multiplayer map (**Code**, `crates/live/bots/src/cache.rs`); the engine has not yet loaded its output (**S**) |
-| Drop zones | the bots' nav mesh (`bots::autonav`): sectors near the map's edge, off the players' spawn clusters, with a path to the middle | 6 to 12 a map; written as zones and areas |
+| Drop zones | the bots' nav mesh (`bots::autonav`): sectors near the map's edge, off the players' spawn clusters, with a path to the middle | 5 to 12 a map (six wherever the map has room); written as zones and areas |
 | Zones, areas, firing positions | sampled from the sectors: cover is a position with a wall toward the middle | the block writers of `h1campaign::ai` (`ScenarioBlocks`) |
 | Squad slots | 16 empty squads the director fills (class, count and zone are set at place time), then the class record: one empty squad `ff_class_<name>` per palette row, on its class's faction's team | the same writers |
 | Characters, stage 1 | `char` tags we author on bipeds and weapons the multiplayer map already has. With no parent, the Elite carries a row of every property block the engine reads unchecked (`ai/character.rs`, `PROPERTY_ROWS`: an empty movement block faulted at `0x1f911a` (`0x1f90f0`, reading the row `0x1e4a50` returns) on an actor's first update). Each row is the retail campaign Elite's (`objects\characters\elite\ai\elite`, walking its parents), read by tag path from the tag tree, the disc's extracted tags (`firefight_kit::EliteRows::from_tree`, over `tags::repo::TagRepo`; the built-in kits, `h2 firefight kit --tags`, host data `--tags`, Studio's ground, a Forge document's ground (`forge_build::ClassTable::tree`) and a `map` item's ground all read `<data>/tags` unless told another), with our tuning table's fields set over it and the campaign Elite's tag references null. A tree that is missing, one without the tag, or a row missing refuses the build by name (`swarm` is no row of it: the retail Elite and `ai\generic` hold none, only the Flood infection does); no campaign map is read for it. Every placement checks it again in the game (`guest::character_ready`, from `place_squad` and a ship's boarding): a palette row naming no character, or one whose character and parents have no row of `guest::UNCHECKED_ROWS` (the movement row), is refused by its row before the squad is written, whatever built the kit (a class tag the base already had is reused unchecked) | Elites only; no tag is copied from another map, only the Elite's rows |
@@ -822,7 +822,7 @@ each kept once taken): `MergeSectors` joins coplanar neighbouring
 sectors after trimming (`pathfind::merge::coplanar`,
 [pathfinding.md](../formats/pathfinding.md), "Merging"), the same
 ground in fewer sectors, links and vertices; `FewerDrops` keeps the first
-six drop zones chosen, which alternate between the bases' sides and
+six drop zones chosen (all of them on a map with five), which alternate between the bases' sides and
 spread farthest first (placed `ff_drop` labels are never dropped). A
 map with room takes neither, so its bytes and package id are those of
 the plain build. Classes are cut only after both steps, so a player's
@@ -1364,11 +1364,12 @@ through a fresh script for the same commands.
 ### Which maps are built in
 
 A map is built in when `h2 firefight kit MAP` makes a package for it from the
-retail disc: six or more drop zones off both bases and the starts, a walkable
-path to both bases, and the tag headroom for the sectors, zones and squads.
-The refused map is listed in `builtin::REFUSED`; it is not built at
+retail disc: five or more drop zones off both bases and the starts (the
+generator aims for six and takes five on a map too small for six, so waves
+come from one place fewer), a walkable path to both bases, and the tag headroom for the sectors, zones and squads.
+A refused map is listed in `builtin::REFUSED` (none is now); it is not built at
 start, reports its reason in the lobby's kit line, and
-`builtin::refusal(map)` names it. Tests: `the_builtin_list_is_the_eleven_maps_the_builder_makes_a_kit_for`,
+`builtin::refusal(map)` names it. Tests: `the_builtin_list_is_the_twelve_maps_the_builder_makes_a_kit_for`,
 `a_refused_retail_map_is_named_with_its_reason_and_never_read`
 (`firefight-kit/src/builtin/ensure/tests.rs`). The survey is the builder's
 own result on the retail disc, by `h2 firefight kit`; a map the disc does
@@ -1386,7 +1387,7 @@ not hold (the Multiplayer Map Pack's) is left to the user's own kit.
 | Headlong (`headlong`) | yes | generated, 12 drop zones; 340 KB of headroom left |
 | Lockout (`lockout`) | yes | generated, 12 drop zones |
 | Midship (`midship`) | yes | generated, 12 drop zones |
-| Ivory Tower (`cyclotron`) | no | no six drop zones: the bases' area has room for 5, and the area of 6 polygons with 2 starts has no walkable path |
+| Ivory Tower (`cyclotron`) | yes | generated, 5 drop zones: the bases' area has room for 5 of 6 |
 | Waterworks (`waterworks`) | yes | generated; fits the grown tag arena (`waterworks_fits_the_grown_tag_arena`, disc tier) |
 
 ### Making your own kit

@@ -178,12 +178,12 @@ fn a_headroom_refusal_reads_in_kilobytes_and_the_biggest_part() {
 }
 
 #[test]
-fn the_builtin_list_is_the_eleven_maps_the_builder_makes_a_kit_for() {
+fn the_builtin_list_is_the_twelve_maps_the_builder_makes_a_kit_for() {
     assert_eq!(
         MAPS,
         [
             "coagulation", "zanzibar", "ascension", "beavercreek", "burial_mounds",
-            "colossus", "foundation", "headlong", "lockout", "midship", "waterworks",
+            "colossus", "foundation", "headlong", "lockout", "midship", "cyclotron", "waterworks",
         ]
     );
     let targets = targets();
@@ -200,7 +200,7 @@ fn the_builtin_list_is_the_eleven_maps_the_builder_makes_a_kit_for() {
 
 #[test]
 fn a_refused_retail_map_is_named_with_its_reason_and_never_read() {
-    assert_eq!(refusal("Cyclotron"), Some("no six drop zones: the bases' area has room for 5"));
+    assert_eq!(refusal("Cyclotron"), None);
     assert_eq!(refusal("waterworks"), None);
     assert_eq!(refusal("midship"), None);
     let dir = scratch("retail-refused");
@@ -210,7 +210,7 @@ fn a_refused_retail_map_is_named_with_its_reason_and_never_read() {
     let lines: Vec<_> = reports.iter().filter_map(Report::line).collect();
     // Every built-in is refused here (the disc is empty); the refused map
     // comes last and says why, in the panel's form.
-    assert!(lines.contains(&"Cyclotron: no six drop zones: the bases' area has room for 5".to_owned()), "{lines:?}");
+    assert!(lines.iter().all(|l| !l.starts_with("Cyclotron: no ")), "{lines:?}");
     assert!(!disc.reads.borrow().iter().any(|m| refusal(m).is_some()), "refused maps are not read");
     let order: Vec<_> = reports.iter().map(|r| r.map.as_str()).collect();
     assert_eq!(&order[..MAPS.len()], MAPS);

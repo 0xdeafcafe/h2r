@@ -1,4 +1,4 @@
-use super::fixture::{floors, grid_with_far_floor};
+use super::fixture::{floors, grid_with_far_floor, square};
 use super::*;
 use tags::pathfinding::Ref;
 
@@ -352,4 +352,33 @@ fn a_drop_with_no_sector_is_refused_by_name() {
     // none in place of the refused ones.
     assert_eq!(arena.zones.len(), 1);
     assert_eq!(arena.snapped[0].name, "centre_hill");
+}
+
+/// A map too small for six drop zones keeps five; one with room keeps six
+/// or more. Arenas from 3x3 to 7x7 squares are tried: none yields fewer
+/// than five, the largest keeps the target, and a size lands on five.
+#[test]
+fn an_area_with_room_for_five_drop_zones_builds_with_five() {
+    let mut counts = Vec::new();
+    for side in 3..=7 {
+        let (pf, data) = build_with_pathfinding(&square(side, &[]), 0, 7).unwrap();
+        let far = (4 * side - 2) as f32;
+        let starts = [[2., 2., 0.], [far, far, 0.]];
+        let arena = choose_zones(
+            &pf,
+            &data,
+            &starts,
+            &[],
+            2,
+            |_| Some(3),
+            &Labels::default(),
+            &mut |_| {},
+        );
+        counts.push(arena.map(|a| a.zones.len()));
+    }
+    for n in counts.iter().flatten() {
+        assert!(*n >= MIN_ZONES, "{counts:?}");
+    }
+    assert!(counts.last().unwrap().unwrap() >= TARGET_ZONES, "{counts:?}");
+    assert!(counts.contains(&Some(MIN_ZONES)), "{counts:?}");
 }

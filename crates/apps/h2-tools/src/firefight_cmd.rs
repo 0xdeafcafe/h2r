@@ -42,7 +42,7 @@ const USAGE: &str =
     copied from Outskirts (03a_oldmombasa) in the tag tree, or on a map built
     from Halo 1's campaign its Covenant dropship; none leaves it out. The
     ship is cut before any class when the map is short of tag headroom.
-  A map short of tag headroom merges its sectors, then keeps six drops,
+  A map short of tag headroom merges its sectors, then keeps at most six drops,
     before anything else; the build says which it took.
   --cut drops classes from the end of the list until the build fits, instead
     of refusing it.";

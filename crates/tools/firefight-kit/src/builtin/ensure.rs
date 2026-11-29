@@ -16,10 +16,11 @@ use crate::{Config, EliteRows, Fit, KIT_VERSION, Mode};
 /// The built-in maps' base names, in the order the lobby prefers them.
 /// Coagulation and Zanzibar have authored layouts; the rest are built by
 /// the kit's generator from their own flags and starts, and every one of
-/// them was built by `h2 firefight kit` on the retail disc with six or
-/// more drop zones, a path to both bases and the tag headroom to spare
+/// them was built by `h2 firefight kit` on the retail disc with five or
+/// more drop zones (six where the map has room), a path to both bases and
+/// the tag headroom to spare
 /// (docs/game/firefight.md, "Built-in kits").
-pub const MAPS: [&str; 11] = [
+pub const MAPS: [&str; 12] = [
     "coagulation",
     "zanzibar",
     "ascension",
@@ -30,15 +31,14 @@ pub const MAPS: [&str; 11] = [
     "headlong",
     "lockout",
     "midship",
+    "cyclotron",
     "waterworks",
 ];
 
 /// The retail multiplayer maps the builder refuses, each with the reason
 /// it gives. They are not built at start; `h2 firefight kit MAP` still
 /// tries one and says the same.
-pub const REFUSED: [(&str, &str); 1] = [
-    ("cyclotron", "no six drop zones: the bases' area has room for 5"),
-];
+pub const REFUSED: [(&str, &str); 0] = [];
 
 /// Why the built-in set leaves `map` out, if it does.
 pub fn refusal(map: &str) -> Option<&'static str> {

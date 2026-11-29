@@ -17,6 +17,11 @@ pub(crate) fn grid_with_far_floor() -> Bsp {
 /// cells (shifted 7.8 west from column 9 on, so the first lies 0.2 off
 /// the arena's east edge).
 pub(crate) fn floors(extra: &[(i32, i32)]) -> Bsp {
+    square(7, extra)
+}
+
+/// [`floors`] with a `side` x `side` arena.
+pub(crate) fn square(side: i32, extra: &[(i32, i32)]) -> Bsp {
     let mut bsp = Bsp {
         planes: vec![Plane([0., 0., 1., 0.])],
         nodes: vec![Node3d {
@@ -33,8 +38,8 @@ pub(crate) fn floors(extra: &[(i32, i32)]) -> Bsp {
     };
     let mut points = BTreeMap::new();
     let mut edges = BTreeMap::new();
-    for (x, y) in (0..7)
-        .flat_map(|y| (0..7).map(move |x| (x, y)))
+    for (x, y) in (0..side)
+        .flat_map(|y| (0..side).map(move |x| (x, y)))
         .chain(extra.iter().copied())
     {
         let corners = [(x, y), (x + 1, y), (x + 1, y + 1), (x, y + 1)].map(|p| {
