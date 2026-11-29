@@ -2648,6 +2648,10 @@ points! { ALL;
     WEAPON_HOLDER_SLOT @ 0x0010_1f50: [fn(weapon: esi) -> eax ret 0], Hot; "docs/engine/object-update.md";
     /// The effect of barrel 0 or 1 (`+30` of its definition block), or a default.
     WEAPON_BARREL_EFFECT @ 0x0010_1b10: [fn(index: ecx, weapon: edx) -> eax ret 0], Hot; "docs/engine/object-update.md";
+    /// The rounds of a weapon's magazine slot, with those of the holder's other weapons of the same tag unless the byte is set (`sim_objects::weapon_fire::ammo`).
+    WEAPON_AMMO_TOTAL @ 0x0010_08f0: [fn(index: eax, object: stack 0, skip: stack 1) -> eax ret 8], Hot; "docs/engine/lifted-to-rust-map.md";
+    /// Takes the rounds from the weapon's slot, then the holder's other weapons of the same tag; 1, or 0 when the total falls short (`sim_objects::weapon_fire::ammo`).
+    WEAPON_AMMO_TAKE @ 0x0010_0b80: [fn(index: eax, object: stack 0, amount: stack 1) -> al ret 8], Hot; "docs/engine/lifted-to-rust-map.md";
     /// The game-state test the flag leaves ask in game mode 2: `al` from the game engine globals' mode (`+180`) and word (`+22c`).
     GAME_STATE_TEST @ 0x0015_9d40: [fn() -> al ret 0], Hot; "docs/engine/object-update.md";
     // Slice K: the barrel fire's leaves (`sim_objects::weapon_fire::leaves`).

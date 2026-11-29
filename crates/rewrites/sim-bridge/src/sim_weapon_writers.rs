@@ -54,8 +54,8 @@ pub const REPLACED: [&points::Point; 5] = [
 
 /// The guest functions the entries call out to, declared so the lift keeps
 /// them (docs/lifter/lift-pruning.md, "The replaced list").
-/// `START_EFFECT` and `SET_STATE` are typed entries (`sim_weapon_fire`), reached through their hooks.
-pub const GUEST_CALLS: &[u32] = &[ROUNDS, NOTIFY, ROUNDS_CHANGED, REPLICATE];
+/// `START_EFFECT`, `SET_STATE`, `ROUNDS`, `ROUNDS_CHANGED` and `NOTIFY` are typed entries (`sim_weapon_fire`), reached through their hooks.
+pub const GUEST_CALLS: &[u32] = &[REPLICATE];
 
 /// The live host: the weapon's body, read and written through the entry's
 /// `Cx`.

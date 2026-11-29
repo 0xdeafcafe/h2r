@@ -23,6 +23,9 @@
 //! | `1cd070` | `eax` word 3, `ecx` manager; stack: words 0 to 2, flags, setup | `al` |
 //! | `105a80` | `eax` selector; stack: object, slot | none |
 //! | `c8290` | `eax` direction, `ecx` position; stack: object, velocity, spread, project, aim, clip | the vectors |
+//! | `104150` | stack: weapon, barrel word | none |
+//! | `1008f0` | `eax` index; stack: object, skip byte | `eax` the rounds |
+//! | `100b80` | `eax` index; stack: object, amount | `al` taken |
 //!
 //! The guest callees they run are the typed lookup `badc0` and the unit's
 //! `cd660` and `cbd50`.
@@ -33,7 +36,7 @@ use guest_layout::entry::{Cx, EntryFuture, EntryResult, Ret};
 use guest_layout::points;
 use hooks::Builder;
 use sim_objects::weapon_fire::effects::{self, StartArgs};
-use sim_objects::weapon_fire::{addr, aim_source, slot as slot_kernel, eye as eye_kernel, leaves, origin, shots, spread, state, support};
+use sim_objects::weapon_fire::{addr, aim_source, ammo, barrel as barrel_kernel, slot as slot_kernel, eye as eye_kernel, leaves, origin, shots, spread, state, support};
 
 use crate::sim_damage_appliers::callees::Rt;
 
@@ -41,7 +44,7 @@ use crate::sim_damage_appliers::callees::Rt;
 pub const LABEL: &str = "weapon fire: typed";
 
 /// The points whose lifted bodies these replace.
-pub const REPLACED: [&points::Point; 17] = [
+pub const REPLACED: [&points::Point; 20] = [
     &points::WEAPON_HELD_BY,
     &points::WEAPON_OWNER,
     &points::WEAPON_IN_HANDS,
@@ -59,6 +62,9 @@ pub const REPLACED: [&points::Point; 17] = [
     &points::WEAPON_SHOT_ORIGIN,
     &points::WEAPON_AIM_SOURCE,
     &points::WEAPON_SLOT_INSTALL,
+    &points::WEAPON_FIRE,
+    &points::WEAPON_AMMO_TOTAL,
+    &points::WEAPON_AMMO_TAKE,
 ];
 
 /// The guest callees the entries run, declared so the lift keeps them. The
@@ -98,6 +104,15 @@ pub const GUEST_CALLS: &[u32] = &[
     origin::CARRIER,
     origin::SEGMENT_CLIP,
     origin::ROOT_VELOCITY,
+    ammo::SOURCE_TEST,
+    barrel_kernel::call::PLACEMENT_INIT,
+    barrel_kernel::call::OBJECT_CREATE,
+    barrel_kernel::call::OBJECT_ENROLL,
+    barrel_kernel::call::NODE_TABLE,
+    barrel_kernel::call::NODE_POINT,
+    barrel_kernel::call::LOCATION_INIT,
+    barrel_kernel::call::DAMAGE_PREPARE,
+    barrel_kernel::call::SHOT_NOTICE,
 ];
 
 /// How far below the entry's `ESP` the small kernels keep their frame.
@@ -262,6 +277,35 @@ pub async fn slot_install(cx: Cx) -> EntryResult {
     Ok(Ret::new(e.eax, 8))
 }
 
+/// `104150 (stack: weapon, barrel word)`; `ret 8`. `eax` is the last
+/// callee's, which no caller reads.
+pub async fn barrel_fire(cx: Cx) -> EntryResult {
+    let e = cx.entry();
+    let (weapon, barrel) = (cx.arg(0)?, cx.arg(1)?);
+    let mut rt = Rt::new(&cx, e.esp.wrapping_sub(barrel_kernel::FRAME));
+    barrel_kernel::barrel_fire(&mut rt, e.esp, weapon, barrel).await;
+    Ok(Ret::new(e.eax, 8))
+}
+
+/// `1008f0 (eax: index; stack: object, skip byte) -> eax`; `ret 8`.
+pub async fn ammo_total(cx: Cx) -> EntryResult {
+    let e = cx.entry();
+    let (object, skip) = (cx.arg(0)?, cx.arg(1)? as u8);
+    let mut rt = Rt::new(&cx, e.esp.wrapping_sub(SMALL_FRAME));
+    let rounds = ammo::total(&mut rt, e.eax, object, skip).await;
+    Ok(Ret::new(rounds, 8))
+}
+
+/// `100b80 (eax: index; stack: object, amount) -> al`; `ret 8`. The rest of
+/// `eax` is the callee's, which no caller reads.
+pub async fn ammo_take(cx: Cx) -> EntryResult {
+    let e = cx.entry();
+    let (object, amount) = (cx.arg(0)?, cx.arg(1)?);
+    let mut rt = Rt::new(&cx, e.esp.wrapping_sub(SMALL_FRAME));
+    let taken = ammo::take(&mut rt, e.eax, object, amount).await;
+    Ok(Ret::new(u32::from(taken), 8))
+}
+
 macro_rules! boxed {
     ($f:path) => {
         |cx: Cx| -> EntryFuture { Box::pin($f(cx)) }
@@ -287,6 +331,9 @@ pub(crate) fn install(b: &mut Builder) {
     b.raw().implement_async(&points::WEAPON_SHOT_ORIGIN, LABEL, boxed!(shot_origin)).replaces_guest();
     b.raw().implement_async(&points::WEAPON_AIM_SOURCE, LABEL, boxed!(aim_source)).replaces_guest();
     b.raw().implement_async(&points::WEAPON_SLOT_INSTALL, LABEL, boxed!(slot_install)).replaces_guest();
+    b.raw().implement_async(&points::WEAPON_FIRE, LABEL, boxed!(barrel_fire)).replaces_guest();
+    b.raw().implement_async(&points::WEAPON_AMMO_TOTAL, LABEL, boxed!(ammo_total)).replaces_guest();
+    b.raw().implement_async(&points::WEAPON_AMMO_TAKE, LABEL, boxed!(ammo_take)).replaces_guest();
 }
 
 #[cfg(test)]
