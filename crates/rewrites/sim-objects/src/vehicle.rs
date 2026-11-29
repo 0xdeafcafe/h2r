@@ -26,7 +26,7 @@
 //! |---|---|---|---|
 //! | `1d24a0` | | component, rate | |
 //! | `1d2460` | `ecx` component | | |
-//! | `efc30` | `eax` object | | |
+//! | `efc30` | `eax` object | | ([`decay_inputs`]: no guest call) |
 //! | `b9b90` | `dl` 1 | object | |
 //! | `ef4f0` | | object, `&cell` | the cell |
 //! | `ef870` | `eax` object | | `al` |
@@ -41,10 +41,10 @@
 //! | the type physics | by definition `+1f0` | | |
 //! | `f6010` | `ecx` object | | |
 //! | `f6bd0` | `eax` object | `&contacts` | |
-//! | `cc380` | `eax` object | | `al` |
+//! | `cc380` | `eax` object | | `al` ([`carrier_word_set`]: no guest call) |
 //! | `372d48` | `st(1)` base, `st(0)` exponent | | `st(0)` |
 //! | `b77d0` | `esi` object, `eax` 0 | `&vector` | |
-//! | `d6660` | `edx` `&record` | matg `+28` | `edx` |
+//! | `d6660` | `edx` `&record` | matg `+28` | `edx` (`sim_effects::damage::initial_record`: no guest call) |
 //! | `d7b80` | | `&record`, child, -1, -1, -1, 0 | |
 //! | `ba7f0` | | object, -1, 0, mask | |
 //! | `113e40` | `eax` object | | `al` |
@@ -70,11 +70,17 @@ guest_layout::record! {
     /// ([`ObjectRecord::part_field`]); the comment on each gives the
     /// body's.
     pub struct VehiclePart: 0x2fc, storage = bytes {
+        /// Body `+12c`: the word `cc380` tests against none, of this
+        /// body or of the one [`Self::CARRIER`] names.
+        first_word @ 0: u32,
         /// Body `+134`. Bit 23 follows [`Self::MODE`] bit 0.
         flags @ (0x134 - 0x12c): u32,
         /// Body `+148`. Bit 0 steers [`Self::FLAGS`] bit 23; byte `+149`
         /// bit 5 raises the component's rate.
         mode @ (0x148 - 0x12c): u32,
+        /// Body `+248`: a handle `cc380` follows, none when this body
+        /// is the one it tests.
+        carrier @ (0x248 - 0x12c): u32,
         /// Body `+25c`: positive, it arms the pull toward the structure
         /// (types 3 and 5).
         pull @ (0x25c - 0x12c): f32,
@@ -88,6 +94,15 @@ guest_layout::record! {
         mover @ (0x349 - 0x12c): u8,
         /// Body `+354`: the speed the state test reads.
         speed @ (0x354 - 0x12c): f32,
+        /// Body `+358`, `+370`, `+374` and `+378`: input values
+        /// [`decay_inputs`] runs down to zero, as it does [`Self::SPEED`]
+        /// and [`Self::STEER`].
+        input_358 @ (0x358 - 0x12c): f32,
+        input_370 @ (0x370 - 0x12c): f32,
+        input_374 @ (0x374 - 0x12c): f32,
+        input_378 @ (0x378 - 0x12c): f32,
+        /// Body `+38b`: a byte [`decay_inputs`] sets to all ones.
+        hold @ (0x38b - 0x12c): u8,
         /// Body `+35c`: the pose channel weights of `f0760`.
         steer @ (0x35c - 0x12c): f32,
         thrust @ (0x360 - 0x12c): f32,
@@ -158,14 +173,18 @@ pub struct Block {
     pub id: u32,
 }
 
-/// Image constants, read by the host: `45dbc0`, `45dbd8`, `45dbfc` (`f32`),
-/// `45e610` (`f64`), and two words the instruction stream holds.
+/// Image constants, read by the host: `45dbc0`, `45dbd8`, `45dbfc`,
+/// `45dc00`, `45dc1c` (`f32`), `45e610` (`f64`), and two words the instruction stream holds.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Constants {
     pub one: f32,
     pub rate_floor: f32,
     pub step_scale: f32,
     pub pow_base: f64,
+    /// `45dc00`: [`decay_inputs`]' rate, which the step multiplies.
+    pub decay_rate: f32,
+    /// `45dc1c`: the magnitude under which [`decay_inputs`] zeroes a value.
+    pub input_floor: f32,
     /// Compared with the animation manager's word `+7c`.
     pub idle_name: u32,
     /// Stored at `+24` and `+28` of the animation state's record.
@@ -227,6 +246,8 @@ pub trait VehicleHost {
 
     fn component_rate(&mut self, component: u32, rate: f32) -> impl Future<Output = ()> + Send;
     fn component_commit(&mut self, component: u32) -> impl Future<Output = ()> + Send;
+    /// `efc30(object)`: [`decay_inputs`] over the body, the step and the
+    /// image's two constants. The live host calls the kernel; no guest call.
     fn gated(&mut self, body: &mut ObjectRecord, object: u32) -> impl Future<Output = ()> + Send;
     fn reattach(&mut self, body: &mut ObjectRecord, object: u32) -> impl Future<Output = ()> + Send;
     /// `ef4f0(object, &cell)`: the cell is written.
@@ -273,6 +294,8 @@ pub trait VehicleHost {
     ) -> impl Future<Output = ()> + Send;
     fn f6010(&mut self, body: &mut ObjectRecord, object: u32) -> impl Future<Output = ()> + Send;
     fn f6bd0(&mut self, body: &mut ObjectRecord, object: u32) -> impl Future<Output = ()> + Send;
+    /// `cc380(object) -> al`: [`carrier_word_set`] over the body and the
+    /// carrier's word `+12c`. The live host calls the kernel; no guest call.
     fn cc380(&mut self, body: &mut ObjectRecord, object: u32) -> impl Future<Output = bool> + Send;
     /// `372d48`: `base` to the power `exponent`, rounded to `f32`.
     fn pow(&mut self, base: f64, exponent: f32) -> impl Future<Output = f32> + Send;
@@ -309,6 +332,42 @@ pub fn reset_contacts<M: MemMut + ?Sized>(m: &mut M, buffer: u32) -> Result<(), 
         m.write_bytes(buffer.wrapping_add(CONTACT_FIRST + CONTACT_SIZE * i), &0xffffu16.to_le_bytes())?;
     }
     Ok(())
+}
+
+/// `efc30 (object: eax)`: a destroyed vehicle's inputs run down. Byte
+/// `+38b` is set to all ones and bit 5 of the state byte `+348` cleared,
+/// then each of the floats at `+378`, `+354`, `+35c`, `+358`, `+370` and
+/// `+374`, in that order, becomes zero when its magnitude is under
+/// `floor` and its value times `step * rate` otherwise. A NaN has no
+/// magnitude under `floor` (`comiss` of an unordered pair), so it
+/// is scaled. Scalar SSE: the product is `f32`.
+pub fn decay_inputs(body: &mut ObjectRecord, step: f32, rate: f32, floor: f32) {
+    let scale = step * rate;
+    body.set_part_field(VehiclePart::HOLD, 0xff);
+    let state = body.part_field(VehiclePart::STATE);
+    body.set_part_field(VehiclePart::STATE, state & 0xdf);
+    for field in [
+        VehiclePart::INPUT_378,
+        VehiclePart::SPEED,
+        VehiclePart::STEER,
+        VehiclePart::INPUT_358,
+        VehiclePart::INPUT_370,
+        VehiclePart::INPUT_374,
+    ] {
+        let v: f32 = body.part_field(field);
+        let magnitude = if v >= 0.0 { v } else { 0.0 - v };
+        body.set_part_field(field, if floor > magnitude { 0.0 } else { v * scale });
+    }
+}
+
+/// `cc380 (object: eax) -> al`: whether a word is set. The body's
+/// word `+248` names a carrier, or none; the word is the carrier's
+/// `+12c`, or this body's own when there is none, and "set" is not none.
+/// `carrier_word` reads the carrier's.
+pub fn carrier_word_set(body: &ObjectRecord, carrier_word: impl FnOnce(Datum) -> u32) -> bool {
+    let carrier = body.part_field(VehiclePart::CARRIER);
+    let word = if carrier == NONE { body.part_field(VehiclePart::FIRST_WORD) } else { carrier_word(Datum(carrier)) };
+    word != NONE
 }
 
 fn flag(v: u32, bit: u32) -> bool {
