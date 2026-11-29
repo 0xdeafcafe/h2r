@@ -12,8 +12,12 @@
 //! ```
 
 pub mod budget;
+pub mod candidate;
 pub mod correction;
+pub(crate) mod frame;
+pub mod globals;
 pub mod limits;
+pub mod player;
 pub mod priority;
 pub mod rate;
 pub mod relevance;
