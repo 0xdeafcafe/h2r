@@ -315,7 +315,12 @@ pub(super) fn place(b: &mut Builder<'_>) {
     }
     for (scope, start, end, alternate) in SCOPES {
         b.raw().before(start, "native_ui_enter", move |c| {
-            // The fade made in Rust returns before its scope opens.
+            // The fade made in Rust returns before its scope opens. It
+            // always returns (or panics, `fade: <cause>`): the body
+            // `0x00040890` reads the D3D device `[0x00407488]`, never made,
+            // in its pixel-shader prologue `0x00015180` and state list
+            // `0x000222d0`, so this return is what cuts them. The fan hook
+            // inside the body (`FADE_FAN_READY`) is reached only through it.
             if start.base == FADE_DRAW.base {
                 return Ok(Flow::Return(super::fade::enter(c)));
             }
