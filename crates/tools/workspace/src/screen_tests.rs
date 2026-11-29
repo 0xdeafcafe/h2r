@@ -118,6 +118,12 @@ edits:
         for page in &pages {
             ui.files.remove(page);
         }
+        // Nor the retail bitmaps the art is appended to: bitmap_images_tests
+        // covers that item.
+        ui.package
+            .manifest
+            .items
+            .retain(|item| item.kind != Kind::BitmapImages);
         replace_source(&mut ui, &path, edit.into());
         let files = [(
             "invented".into(),
