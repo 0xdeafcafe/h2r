@@ -15,6 +15,7 @@ pub mod budget;
 pub mod candidate;
 pub mod correction;
 pub mod device;
+pub mod events;
 pub(crate) mod frame;
 pub mod globals;
 pub mod limits;

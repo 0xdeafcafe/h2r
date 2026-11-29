@@ -1635,3 +1635,4 @@ fn the_aim_decode_matches_the_lifted_one() {
 }
 
 mod device;
+mod events;
