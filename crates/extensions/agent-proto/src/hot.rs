@@ -38,8 +38,10 @@ pub mod method {
     /// "Collision edits").
     pub const EDIT_COLLISION_STAGE: &str = "edit.collision.stage";
     /// Repoints a staged BSP's pairs at one tick boundary: `{stage, mode:
-    /// "append" | "rebuild", activate?, was: {name: {count, address}},
-    /// epoch, confirm_peers?}` → `{at, mode, activated, pairs, freed}`.
+    /// "append" | "rebuild", activate?, keep_pathfinding?, was: {name:
+    /// {count, address}}, epoch, confirm_peers?}` → `{at, mode, activated,
+    /// pairs, freed, pathfinding?}`. `activate` is refused for a structure
+    /// that is not the active one.
     pub const EDIT_COLLISION_COMMIT: &str = "edit.collision.commit";
     /// The loaded map's tags: `{"group"?: "shad", "name"?: "<substring>",
     /// "limit"?: 200}` → `{"scenario", "names", "total", "tags": [{"tag",

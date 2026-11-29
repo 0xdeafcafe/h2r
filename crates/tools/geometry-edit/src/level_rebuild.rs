@@ -321,9 +321,25 @@ impl StructureLevel {
         Ok(LevelChange { rebuilt, portals, pathfinding })
     }
 
-    /// What a save writes for `change`.
+    /// What a save writes for `change`: the level collision, the portals
+    /// and the pathfinding.
     pub fn writes(&self, change: &LevelChange) -> LevelWrites {
         let mut out = level_writes(&self.level, &change.rebuilt.level);
+        self.portal_writes_into(change, &mut out);
+        self.path_writes_into(change, &mut out);
+        out
+    }
+
+    /// The portals' writes alone: what a running game takes beside the
+    /// collision it swaps live (`crate::live`), since a portal names its
+    /// plane by index in the rebuilt BSP.
+    pub fn portal_writes(&self, change: &LevelChange) -> LevelWrites {
+        let mut out = LevelWrites::default();
+        self.portal_writes_into(change, &mut out);
+        out
+    }
+
+    fn portal_writes_into(&self, change: &LevelChange, out: &mut LevelWrites) {
         for (k, p) in self.portals.iter().enumerate() {
             let points = &change.portals[k];
             let mut e = p.bytes.clone();
@@ -345,6 +361,9 @@ impl StructureLevel {
             }
             out.block("portal", (p.element, &p.bytes), (p.element.space, p.element.address), (1, &e));
         }
+    }
+
+    fn path_writes_into(&self, change: &LevelChange, out: &mut LevelWrites) {
         if let (Some(old), Some(pf)) = (&self.pathfinding, &change.pathfinding) {
             let encoded = path_blocks(pf);
             for (i, (offset, _, name)) in PATH_BLOCKS.into_iter().enumerate() {
@@ -357,7 +376,6 @@ impl StructureLevel {
                 );
             }
         }
-        out
     }
 }
 

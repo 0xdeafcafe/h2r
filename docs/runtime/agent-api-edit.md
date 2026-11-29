@@ -226,7 +226,7 @@ the methods are `crates/extensions/agent/src/hot/collision.rs`.
 | Method | Access | Params | Result |
 |---|---|---|---|
 | `edit.collision.stage` | act | `{target, blocks: {name: {count, bytes}}, leaves?: {count, bytes}, mopp?, epoch, confirm_peers?}` | `{stage, bytes, blocks: {name: {count, address}}, arena: {used, largest_free}, activation}` |
-| `edit.collision.commit` | act | `{stage, mode: "append" \| "rebuild", activate?, was: {name: {count, address}}, epoch, confirm_peers?}` | `{at, stage, mode, pairs: {name: {count, address}}, activated, freed: [address]}` |
+| `edit.collision.commit` | act | `{stage, mode: "append" \| "rebuild", activate?, keep_pathfinding?, was: {name: {count, address}}, epoch, confirm_peers?}` | `{at, stage, mode, pairs: {name: {count, address}}, activated, freed: [address], pathfinding?}` |
 
 `target` is `{structure: tag}` (the structure's level collision,
 `sbsp+0x14`), `{instance_def: {tag, index}}` (an instanced geometry
@@ -250,7 +250,10 @@ arena extent. Nothing points at them, so the game reads nothing new. A
 full arena answers `REFUSED` (11) with `data.block`, `data.need` and
 `data.largest_free`, and holds nothing. A second stage of the same target
 before a commit replaces the first and frees its extents. `activation`
-says whether this game can run the BSP activation a commit asks for. A
+says whether a commit of this stage can ask for the BSP activation: the
+game has one and the target is the active structure (`[0x4e0348]`) or
+one of its instanced definitions. A `coll` BSP and another structure's
+BSP answer `false`. A
 stage belongs to its connection and lives until a commit uses it or the
 map changes.
 
@@ -263,10 +266,19 @@ the first write, and all are written at the same boundary. `append` is
 the mode for added solids: every existing plane, leaf, surface, edge,
 vertex and per-leaf element keeps its index, so a block with fewer
 elements than the one it replaces is refused. `rebuild` changes indices:
-it always activates, and is refused on a structure with pathfinding,
-which names surfaces by index.
+it activates (except on a structure that is not active), and is refused
+on a structure with pathfinding, which names surfaces by index, unless
+`keep_pathfinding: true` says the game keeps the pathfinding it holds;
+the answer then has `pathfinding: "kept"`. Studio says it for a sculpt,
+whose save writes the pathfinding again, and for an undo back to the
+file's collision.
 
-With `activate: true`, and always for `rebuild`, the commit asks the game
+`activate: true` on a structure that is not the active one, or on one of
+its instanced definitions, is refused (`REFUSED`, nothing written): the
+activation rebuilds the active structure only. Commit it without, and
+the next BSP switch to it builds its bodies from the new pairs.
+
+With `activate: true`, and for a `rebuild` of the active structure, the commit asks the game
 to activate the loaded structure BSP again and answers after it has run,
 with `activated: true`. The activation is the second half of a BSP
 switch, which `BSP_SWITCH` itself skips for the BSP already loaded and

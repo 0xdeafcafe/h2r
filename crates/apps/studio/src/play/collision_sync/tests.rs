@@ -1,8 +1,9 @@
-//! Level collision against the fake game (docs/editor/realtime-edits.md,
-//! slice R7). The wants are primed straight into [`CollisionSync`], since
-//! nothing in the Modeling tool makes a level collision edit yet; the fake
-//! game's `edit.stage.put`, `edit.collision.stage` and
-//! `edit.collision.commit` record what they are sent, in order.
+//! Collision live against the fake game (docs/editor/realtime-edits.md,
+//! slice R7; docs/editor/modeling.md, "In a running game"). Most wants are
+//! primed straight into [`CollisionSync`]; a sculpt goes through the
+//! Modeling tool on the invented textured level. The fake game's
+//! `edit.stage.put`, `edit.collision.stage` and `edit.collision.commit`
+//! record what they are sent, in order.
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -150,6 +151,9 @@ fn added(fill: u8) -> CollisionWant {
     let (file, file_pairs) = file();
     CollisionWant {
         tag: TagId(TAG),
+        site: Site::Structure,
+        path: format!("structure_collision:{TAG:08x}:0"),
+        keep_pathfinding: false,
         blocks: Arc::new(blocks(|i| 2 + i as u32, fill)),
         file,
         file_pairs,
@@ -160,19 +164,24 @@ fn added(fill: u8) -> CollisionWant {
 fn want(app: &mut App, play: &mut Play, wants: Vec<CollisionWant>) {
     app.sync_modeling();
     app.modeling.level_collision_rev += 1;
-    play.edits.collision.prime(app.modeling.level_collision_rev, wants);
+    play.edits.collision.prime(doc_rev(app), wants);
 }
 
 /// The editor with the textured map open as `example`, paired in View
 /// mode with a local game that has loaded it.
 fn paired(tag: &str) -> (Temp, Game, CollisionGame, App, Play) {
+    paired_on(tag, fixture::fixture_with_textured_bsp_last())
+}
+
+/// [`paired`] on the map `bytes`.
+fn paired_on(tag: &str, bytes: Vec<u8>) -> (Temp, Game, CollisionGame, App, Play) {
     let t = Temp::new(tag);
     let game = Game::start(tag, "example", SessionKind::Local);
     let coll = CollisionGame::install(&game);
     let mut app = App::new();
     app.set_data_root(t.0.join("data"));
     let map = t.0.join("example.map");
-    std::fs::write(&map, fixture::fixture_with_textured_bsp_last()).unwrap();
+    std::fs::write(&map, bytes).unwrap();
     app.dispatch(Action::OpenSource(map));
     assert_eq!(app.loaded_map(), Some("example"));
     game.edits.lock().unwrap().checksum = app.session.source_checksum().unwrap();
@@ -338,10 +347,10 @@ fn large_blocks_go_in_stage_put_chunks() {
     let total = big.len();
     assert!(total > 2 * INLINE_BYTES);
     let w = CollisionWant {
-        tag: TagId(TAG),
         blocks: Arc::new(big),
         file,
         file_pairs,
+        ..added(0)
     };
     want(&mut app, &mut play, vec![w.clone()]);
     until(&mut play, &mut app, "the commit", |p, _| {
@@ -373,4 +382,140 @@ fn view_mode_sends_nothing() {
     assert_eq!(row["effect"], Effect::Now.id());
     assert_eq!(row["path"], format!("structure_collision:{TAG:08x}:0"));
     assert_eq!(row["rebuild"], false);
+}
+
+/// A run of edits inside [`QUIET`] (a drag, or strokes in quick
+/// succession) is one stage and one commit of the last, once it stops.
+#[test]
+fn a_run_of_edits_is_one_stage_and_one_commit_when_it_stops() {
+    let (_t, _game, coll, mut app, mut play) = paired("coll-quiet");
+    play.apply_edits(&mut app, Apply::Send).unwrap();
+    for fill in [0x31, 0x32] {
+        want(&mut app, &mut play, vec![added(fill)]);
+        play.push_edits(&mut app);
+        play.update(&mut app);
+    }
+    let last = added(0x33);
+    want(&mut app, &mut play, vec![last.clone()]);
+    until(&mut play, &mut app, "the commit", |p, _| {
+        coll.calls("edit.collision.commit").len() == 1 && idle(p)
+    });
+    settle(&mut play, &mut app);
+    assert_eq!(coll.names(), ["edit.collision.stage", "edit.collision.commit"]);
+    let stage = &coll.calls("edit.collision.stage")[0];
+    assert_eq!(bytes(&stage["blocks"]["planes"]["bytes"]), last.blocks.bsp[1].1);
+}
+
+/// A `coll` BSP stages its eight blocks under a `coll` target, with no
+/// per-leaf block or MOPP, and commits without the BSP activation even
+/// when the game has one: the activation rebuilds the structure, not an
+/// object's body.
+#[test]
+fn a_coll_bsp_stages_eight_blocks_and_commits_without_activation() {
+    let (_t, _game, coll, mut app, mut play) = paired("coll-object");
+    play.apply_edits(&mut app, Apply::Send).unwrap();
+    let (file, mut file_pairs) = file();
+    file_pairs.remove(COLLISION_LEAF_CLUSTERS);
+    file_pairs.remove(COLLISION_MOPP);
+    let site = Site::Coll { region: 0, permutation: 1, bsp: 2 };
+    let w = CollisionWant {
+        site,
+        path: format!("coll_bsp:{TAG:08x}:3"),
+        file,
+        file_pairs: file_pairs.clone(),
+        ..added(0x44)
+    };
+    want(&mut app, &mut play, vec![w]);
+    until(&mut play, &mut app, "the pending row", |_, a| !collision_rows(a).is_empty());
+    let row = &collision_rows(&app)[0];
+    assert_eq!(row["path"], format!("coll_bsp:{TAG:08x}:3"));
+    assert_eq!(row["why"], COLL_NOTE);
+    until(&mut play, &mut app, "the commit", |p, _| {
+        coll.calls("edit.collision.commit").len() == 1 && idle(p)
+    });
+    let stage = &coll.calls("edit.collision.stage")[0];
+    assert_eq!(
+        stage["target"],
+        json!({"coll": {"tag": format!("{TAG:#010x}"), "region": 0, "permutation": 1, "bsp": 2}})
+    );
+    assert!(stage.get("leaves").is_none() && stage.get("mopp").is_none(), "{stage}");
+    let commit = &coll.calls("edit.collision.commit")[0];
+    assert_eq!(commit["activate"], false);
+    assert_eq!(commit["was"], pairs_json(&file_pairs));
+}
+
+/// A sculpt whose save writes the structure's pathfinding again commits a
+/// rebuild with `keep_pathfinding`, and its row says the pathfinding
+/// follows on a reload.
+#[test]
+fn a_sculpt_rebuild_keeps_the_games_pathfinding() {
+    let (_t, _game, coll, mut app, mut play) = paired("coll-sculpt-paths");
+    play.apply_edits(&mut app, Apply::Send).unwrap();
+    let (file, file_pairs) = file();
+    // Fewer planes than the file: indices change, so a rebuild.
+    let mut fewer = blocks(|_| 1, 0x55);
+    fewer.bsp[1] = (0, Vec::new());
+    let w = CollisionWant {
+        keep_pathfinding: true,
+        blocks: Arc::new(fewer),
+        file,
+        file_pairs,
+        ..added(0)
+    };
+    want(&mut app, &mut play, vec![w]);
+    until(&mut play, &mut app, "the pending row", |_, a| !collision_rows(a).is_empty());
+    let row = &collision_rows(&app)[0];
+    assert_eq!(row["rebuild"], true);
+    assert_eq!(row["pathfinding"], "reload");
+    assert_eq!(row["why"], format!("{REBUILD_NOTE}; {PATHFINDING_NOTE}"));
+    until(&mut play, &mut app, "the commit", |p, _| {
+        coll.calls("edit.collision.commit").len() == 1 && idle(p)
+    });
+    let commit = &coll.calls("edit.collision.commit")[0];
+    assert_eq!(commit["mode"], "rebuild");
+    assert_eq!(commit["keep_pathfinding"], true);
+}
+
+/// Each finished sculpt stroke on the textured level's floor cluster is
+/// one stage and one commit of the structure's rebuilt level collision,
+/// beside the raw edit of its render mesh; nothing more goes between.
+#[test]
+fn each_finished_stroke_is_one_collision_stage_and_commit() {
+    use geometry_edit::mesh_edit::{Brush, MeshOp, Stroke};
+    use geometry_edit::{Target, TargetKind};
+
+    use crate::app::modeling::ModelAction;
+
+    let (_t, game, coll, mut app, mut play) = paired_on("coll-sculpt", fixture::fixture_with_textured_level());
+    // The render mesh's grown section goes by the raw path first.
+    game.agent.add_game_method("edit.raw.append", Access::Act, |params, _| {
+        let len = agent_proto::hot::decode_base64(params["bytes"].as_str().unwrap()).unwrap().len();
+        Ok(json!({"id": 2, "pointer": 0x4000_0000u32, "len": len}))
+    });
+    game.agent.add_game_method("edit.batch", Access::Act, |params, _| {
+        let n = params["writes"].as_array().map_or(0, Vec::len);
+        Ok(json!({"id": 1, "applied": n, "changes": [], "raw": [],
+            "evicted": params.get("evict").cloned().unwrap_or(json!([]))}))
+    });
+    play.apply_edits(&mut app, Apply::Send).unwrap();
+    let floor = Target::new(TargetKind::Cluster, TagId(TAG), 0);
+    app.dispatch(Action::Model(ModelAction::Open(floor)));
+    let stroke = |x: f32| {
+        MeshOp::Sculpt(Stroke { detail: Some(0.5), ..Stroke::dab(Brush::Raise, [x, 2.0, 0.0], 1.0, 0.5) })
+    };
+    for (n, x) in [(1usize, 1.5f32), (2, 2.5)] {
+        app.dispatch(Action::Model(ModelAction::Seal));
+        app.dispatch(Action::Model(ModelAction::Apply { target: floor, ops: vec![stroke(x)], merge: None }));
+        assert!(app.modeling.session.level_change(TagId(TAG)).is_some(), "stroke {n} rebuilt the level");
+        until(&mut play, &mut app, "the stroke's commit", |p, a| {
+            coll.calls("edit.collision.commit").len() == n && idle(p) && collision_rows(a).is_empty()
+        });
+        settle(&mut play, &mut app);
+        assert_eq!(coll.calls("edit.collision.stage").len(), n);
+        assert_eq!(coll.calls("edit.collision.commit").len(), n);
+        let stage = &coll.calls("edit.collision.stage")[n - 1];
+        assert_eq!(stage["target"], json!({"structure": format!("{TAG:#010x}")}));
+        let live = app.modeling.session.live_collision().unwrap();
+        assert_eq!(bytes(&stage["blocks"]["planes"]["bytes"]), live[0].blocks.bsp[1].1);
+    }
 }
