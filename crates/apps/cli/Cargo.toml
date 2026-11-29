@@ -32,7 +32,7 @@ h1convert = { path = "../../tools/h1convert", optional = true }
 # `h2 lighting split`: the solver's shadow mask uses the state tables (CPU only).
 gfx = { path = "../../platform/gfx", default-features = false, optional = true }
 scenario-edit = { path = "../../tools/scenario-edit", optional = true }
-# The built-in Firefight kits build themselves at start (firefight_kits.rs).
+# The built-in Firefight kits build themselves at start (firefight_kits.rs), the Elite from the tag tree.
 firefight-kit = { path = "../../tools/firefight-kit", optional = true }
 content-kit = { path = "../../tools/content-kit", optional = true }
 # `h2 flood-pod`: Firefight's Flood pod put into a map to look at.
