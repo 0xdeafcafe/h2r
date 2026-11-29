@@ -48,6 +48,8 @@ mod mopp_box_walk;
 mod sphere;
 #[path = "sim_collision_differential/locations.rs"]
 mod locations;
+#[path = "sim_collision_differential/lists.rs"]
+mod lists;
 #[path = "sim_collision_differential/thunks.rs"]
 mod thunks;
 #[path = "sim_collision_differential/wrappers.rs"]

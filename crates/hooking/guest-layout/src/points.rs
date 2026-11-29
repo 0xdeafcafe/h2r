@@ -2126,6 +2126,24 @@ points! { ALL;
     /// is `-1`.
     VARIANT_LOAD @ 0x0021_2f10: [fn(variant: eax, index: ecx, arg: stack 0) -> al ret 4], Optional; "docs/engine/collision-queries.md";
     /// Closes the handle at `0x470024` (`0x2d67c7`) and resets it to `-1`;
+    /// The collision BSP's plane-tree walk for a volume: a leaf (bit 15 of the node word) goes to `0x1de2c0`; a plane node's front side recurses and its back side iterates, each while the radius reaches it.
+    COLLISION_VOLUME_WALK @ 0x001d_e220: [fn(context: stack 0, node: stack 1) ret 8], Optional; "docs/engine/collision-queries.md";
+    /// Allocates the collision reference lists' heads array through the list manager's vtable (`0x510c2c`) and initialises it and the node pool (`0x4f55d8`, `0x4f55d4`).
+    COLLISION_LIST_INIT @ 0x001d_ed00: [fn() ret 0], Optional; "docs/engine/collision-queries.md";
+    /// Allocates a node from the pool (pruning the lists once when it is full) and clears the head it names.
+    COLLISION_LIST_RESET @ 0x001d_ed60: [fn() ret 0], Optional; "docs/engine/collision-queries.md";
+    /// Allocates a node, links it at the front of the head in EAX with the stack argument, and counts it.
+    COLLISION_LIST_PUSH @ 0x001d_edb0: [fn(head: eax, value: stack 0) ret 4], Optional; "docs/engine/collision-queries.md";
+    /// Finds the value in ECX in the head in EAX and unlinks it; AL is 1 when it was found.
+    COLLISION_LIST_REMOVE @ 0x001d_ee00: [fn(head: eax, value: ecx) -> al ret 0], Optional; "docs/engine/collision-queries.md";
+    /// Stores a node's successor handle to the word at EAX (`-1` for no node) and advances it.
+    COLLISION_LIST_FIRST @ 0x001d_ee50: [fn(out: eax, node: ecx) -> eax ret 0], Optional; "docs/engine/collision-queries.md";
+    /// Advances the handle EBX points at to its node's successor; EAX is the node's value (`-1` for none).
+    COLLISION_LIST_NEXT @ 0x001d_ee80: [fn(cursor: ebx) -> eax ret 0], Optional; "docs/engine/collision-queries.md";
+    /// Visits every used node of the heads' array and recycles the empty heads' lists.
+    COLLISION_LIST_PRUNE @ 0x001d_eed0: [fn() ret 0], Optional; "docs/engine/collision-queries.md";
+    /// The count of a head's objects whose flags byte (`+0x10a`) has bit 2 clear, in AX.
+    COLLISION_LIST_COUNT @ 0x001d_efb0: [fn(head: eax) -> eax ret 0], Optional; "docs/engine/collision-queries.md";
     /// AL is 1 when the close returned zero.
     HANDLE_CLOSE @ 0x0021_3380: [fn(arg: eax) -> al ret 0], Optional; "docs/engine/collision-queries.md";
     /// Clears the flag bytes of a record.

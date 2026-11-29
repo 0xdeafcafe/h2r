@@ -98,6 +98,28 @@ The helpers beside `COLLISION_LOCATION` are register-exact bodies in
 | `0x11c120` | `LOCATION_PLANE_TEST` | `ecx` location, `edi` point; stack: out; `al`, `ret 4` | `plane_test` |
 | `0x11c380` | `STRUCTURE_PLACEMENT_APPLY` | `eax` index, `ebx` destination; `al`; calls `0x16da90`, `0x1420f0`, `0x142a60` | `placement_apply` |
 
+### Reference lists and the volume walk
+
+The collision reference lists (`[0x4f55d8]` the heads' datum array,
+`[0x4f55d4]` the node pool) and the plane-tree walk beside them are
+register-exact bodies in `sim-collision/src/clusters/abi/lists.rs` and
+`volume_walk.rs`, installed by `sim-bridge/src/collision_lists.rs`; their
+cases are in `engine/tests/sim_collision_differential/lists.rs`. The pool,
+array and manager callees run as guest code between the segments; `0x1dee80`
+runs inline from its two callers with the return address pushed and popped.
+
+| Entry | Point | ABI | Body |
+|---|---|---|---|
+| `0x1de220` | `COLLISION_VOLUME_WALK` | stack: context, node; `ret 8`; calls itself and `0x1de2c0` | `volume_walk` |
+| `0x1ded00` | `COLLISION_LIST_INIT` | none; allocates through the manager's vtable | `lists::init` |
+| `0x1ded60` | `COLLISION_LIST_RESET` | none; calls `0x16b840`, `0x1deed0` | `lists::reset` |
+| `0x1dedb0` | `COLLISION_LIST_PUSH` | `eax` head; stack: value; `ret 4` | `lists::push_front` |
+| `0x1dee00` | `COLLISION_LIST_REMOVE` | `eax` head, `ecx` value; `al` | `lists::remove` |
+| `0x1dee50` | `COLLISION_LIST_FIRST` | `eax` out, `ecx` node; `eax` | `lists::first` |
+| `0x1dee80` | `COLLISION_LIST_NEXT` | `ebx` cursor; `eax` | `lists::next` |
+| `0x1deed0` | `COLLISION_LIST_PRUNE` | none | `lists::prune` |
+| `0x1defb0` | `COLLISION_LIST_COUNT` | `eax` head; `ax` | `lists::count` |
+
 ### Entry B
 
 The guest saves EDI, then reads the `u16` at `0x4686c4` (the active structure BSP index).

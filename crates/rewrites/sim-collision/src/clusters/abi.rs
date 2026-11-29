@@ -20,6 +20,7 @@ use std::sync::Arc;
 
 pub mod bsp_switch;
 pub mod plane;
+pub mod lists;
 pub mod display_layout;
 pub mod locations;
 pub mod model_postprocess;
@@ -28,6 +29,7 @@ pub mod thunks;
 
 /// The x87 state the flood's sequences run under: every exception masked,
 /// any precision and rounding, two free registers. The commit sets the
+pub mod volume_walk;
 /// flags the sequences raise ([`x87_after`]).
 fn x87_ready(c: &CpuAbi) -> bool {
     det::x87_env(c.x87.control, c.x87.status, c.x87.tag, 2)
