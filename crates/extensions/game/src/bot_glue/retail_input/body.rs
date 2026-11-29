@@ -77,8 +77,8 @@ fn declined(seat: &'static Seat, pc: u32) {
     DECLINED.fetch_add(1, Ordering::Relaxed);
     let mut said = SAID.lock().unwrap_or_else(|e| e.into_inner());
     if said.insert((seat.name, pc)) {
-        eprintln!(
-            "phantoms: the action body {} declined at {pc:#x}; that call runs the guest from there",
+        logging::info!(
+            target: "phantoms", "the action body {} declined at {pc:#x}; that call runs the guest from there",
             seat.name
         );
     }

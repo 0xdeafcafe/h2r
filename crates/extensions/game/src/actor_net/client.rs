@@ -114,8 +114,8 @@ impl Client {
         match self.apply(packet, local_tick) {
             Ok(applied) => applied,
             Err(error) => {
-                eprintln!(
-                    "actor-net: host tick {} not applied, asking for a key: {error}",
+                logging::warn!(
+                    target: "actor_net", "host tick {} not applied, asking for a key: {error}",
                     packet.tick
                 );
                 self.wants_key = true;
@@ -170,8 +170,8 @@ impl Client {
     /// state and anything waiting. Retail replication still carries the
     /// bodies.
     fn diverge(&mut self) {
-        eprintln!(
-            "actor-net: {DIVERGED}: {} digests in a row disagree with the actor set, keys between them; the actor channel is closed for this match",
+        logging::error!(
+            target: "actor_net", "{DIVERGED}: {} digests in a row disagree with the actor set, keys between them; the actor channel is closed for this match",
             self.digest.misses()
         );
         let (digest, host_log_head) = (self.digest, self.host_log_head);
@@ -472,7 +472,7 @@ pub fn install(
                 call.answer_async(move |cx| {
                     Box::pin(async move {
                         if let Err(error) = current.before_tick(&cx, tick).await {
-                            eprintln!("actor-net: client presentation at tick {tick}: {error}");
+                            logging::warn!(target: "actor_net", "client presentation at tick {tick}: {error}");
                         }
                         *client.lock().unwrap() = current;
                         reentry.store(true, Ordering::Relaxed);

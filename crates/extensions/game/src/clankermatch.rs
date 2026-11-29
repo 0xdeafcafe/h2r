@@ -116,8 +116,8 @@ pub fn scope() -> Scope {
 pub fn set_scope(scope: Scope) {
     let was = Scope::of_byte(SCOPE.swap(scope.byte(), Ordering::Relaxed));
     if was != scope {
-        eprintln!(
-            "clankermatch: {}",
+        logging::debug!(
+            target: "clankermatch", "{}",
             match scope {
                 Scope::Players => "the playlists are the human hoppers",
                 Scope::Clankers => "the playlists are the clanker hoppers",
@@ -248,7 +248,7 @@ fn switch_text(c: &mut Call, seen: &AtomicBool) -> Result<Flow, GuestFault> {
         return Ok(Flow::Continue);
     };
     if !seen.swap(true, Ordering::Relaxed) {
-        eprintln!("clankermatch: Game Setup's Switch To: Clankermatch row text");
+        logging::debug!(target: "clankermatch", "Game Setup's Switch To: Clankermatch row text");
     }
     let id = crate::custom_games::SWITCH_CLANKERMATCH_TEXT_ID;
     c.answer_async(move |cx| -> EntryFuture {
@@ -279,10 +279,10 @@ fn switch_chosen(c: &mut Call) -> Result<Flow, GuestFault> {
         return Ok(Flow::Continue);
     }
     let Some(chain) = chain else {
-        eprintln!("clankermatch: Switch To: Clankermatch: no player chain; nothing opened");
+        logging::debug!(target: "clankermatch", "Switch To: Clankermatch: no player chain; nothing opened");
         return c.ret(8).map(Flow::Return);
     };
-    eprintln!("clankermatch: Switch To: Clankermatch: opening the clanker playlists");
+    logging::debug!(target: "clankermatch", "Switch To: Clankermatch: opening the clanker playlists");
     c.answer_async(move |cx| -> EntryFuture {
         Box::pin(async move {
             cx.call(
@@ -336,11 +336,11 @@ impl hooks::Feature for SwitchRow {
                     return Ok(());
                 }
                 match h1row::insert_row_ordered(&mut *mem, list, switch_placed) {
-                    Ok(n) => eprintln!(
-                        "clankermatch: Game Setup list: Switch To: Clankermatch row added ({n} rows)"
+                    Ok(n) => logging::debug!(
+                        target: "clankermatch", "Game Setup list: Switch To: Clankermatch row added ({n} rows)"
                     ),
-                    Err(why) => eprintln!(
-                        "clankermatch: Game Setup list: Switch To: Clankermatch row not added: {why}"
+                    Err(why) => logging::debug!(
+                        target: "clankermatch", "Game Setup list: Switch To: Clankermatch row not added: {why}"
                     ),
                 }
                 Ok(())
@@ -477,8 +477,8 @@ impl hooks::Feature for PlaylistFilter {
                     && marks.hoppers.is_empty()
                     && !told.swap(true, Ordering::Relaxed)
                 {
-                    eprintln!(
-                        "clankermatch: the server named no clanker hoppers: the list is empty"
+                    logging::debug!(
+                        target: "clankermatch", "the server named no clanker hoppers: the list is empty"
                     );
                 }
                 if listed(index, &marks, scope) {
@@ -503,7 +503,7 @@ impl hooks::Feature for PlaylistFilter {
                 if remembered(hopper, &hle.clanker_hoppers(), scope()) {
                     return Ok(Flow::Continue);
                 }
-                eprintln!("clankermatch: hopper {hopper} not saved for Quickmatch");
+                logging::debug!(target: "clankermatch", "hopper {hopper} not saved for Quickmatch");
                 c.ret(8).map(Flow::Return)
             },
         );
@@ -519,8 +519,8 @@ impl hooks::Feature for PlaylistFilter {
                 let saved = c.cpu.eax;
                 let hopper = quickmatch_hopper(saved, &hle.clanker_hoppers());
                 if hopper != saved {
-                    eprintln!(
-                        "clankermatch: Quickmatch's saved playlist {saved} is a clanker hopper: none"
+                    logging::debug!(
+                        target: "clankermatch", "Quickmatch's saved playlist {saved} is a clanker hopper: none"
                     );
                     c.cpu.eax = hopper;
                 }

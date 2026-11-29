@@ -688,8 +688,8 @@ impl Feature for RenderTiming {
                     }
                     None if stage == Stage::Frame && log_every.is_some() && !s.warned_off => {
                         s.warned_off = true;
-                        eprintln!(
-                            "render-timing: frame stats are off, nothing is measured (set H2_FRAME_STATS=1)"
+                        logging::debug!(
+                            target: "render_timing", "frame stats are off, nothing is measured (set H2_FRAME_STATS=1)"
                         );
                     }
                     None => {}
@@ -726,12 +726,12 @@ fn log(s: &mut State, every: Option<u64>) {
     }
     s.last_log_ns = now;
     let w = std::mem::take(&mut s.window);
-    eprintln!("render-timing: {}", w.line());
+    logging::debug!(target: "render_timing", "{}", w.line());
     for l in w.top_sites(top_sites_listed()) {
-        eprintln!("render-timing:   {l}");
+        logging::debug!(target: "render_timing", "  {l}");
     }
     for l in w.layer_lines() {
-        eprintln!("render-timing:   {l}");
+        logging::debug!(target: "render_timing", "  {l}");
     }
 }
 

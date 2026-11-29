@@ -204,7 +204,7 @@ pub fn install(agent: &agent::Agent, link: Link) {
             }
         });
     if let Err(e) = spawned {
-        eprintln!("watermark: full readout off: {e}");
+        logging::info!(target: "watermark", "full readout off: {e}");
     }
 }
 

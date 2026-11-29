@@ -299,12 +299,12 @@ pub fn scripts() -> &'static [::rules::builtin::Script] {
     SCRIPTS.get_or_init(|| {
         let r = registry();
         for p in &r.problems {
-            eprintln!("community variants: {p}");
+            logging::info!(target: "community_variants", "{p}");
         }
         let all: Vec<_> = r.listed().cloned().collect();
         if all.len() > SCRIPT_SLOTS {
-            eprintln!(
-                "community variants: {} entries, the list holds {SCRIPT_SLOTS} scripts: the rest are left out",
+            logging::warn!(
+                target: "community_variants", "{} entries, the list holds {SCRIPT_SLOTS} scripts: the rest are left out",
                 all.len()
             );
         }
@@ -839,7 +839,7 @@ fn matchmaking_status_text(id: u32, status: impl FnOnce() -> Option<String>) -> 
 fn original(rt: &runtime::Runtime, addr: u32) -> Option<Arc<runtime::exec::OriginalHandler>> {
     let o = rt.resolve_original(addr);
     if o.is_none() {
-        eprintln!("community variants: no generated entry at {addr:#x}; hook skipped");
+        logging::warn!(target: "community_variants", "no generated entry at {addr:#x}; hook skipped");
     }
     o.map(Arc::new)
 }
@@ -901,8 +901,8 @@ pub fn install_with_live(
                     // checked against the lists as the editor will show them.
                     use crate::variant_options as vo;
                     match vo::extend(&mut *mem, goof, tags, vo::BASE, vo::SIZE) {
-                        Some(d) if d.lists > 0 || d.no_room > 0 => eprintln!(
-                            "variant options: {} choices added to {} option lists{}",
+                        Some(d) if d.lists > 0 || d.no_room > 0 => logging::info!(
+                            target: "variant_options", "{} choices added to {} option lists{}",
                             d.choices,
                             d.lists,
                             if d.no_room > 0 {
@@ -912,7 +912,7 @@ pub fn install_with_live(
                             }
                         ),
                         Some(_) => {}
-                        None => eprintln!("variant options: could not read the setting pages"),
+                        None => logging::warn!(target: "variant_options", "could not read the setting pages"),
                     }
                 }
                 {
@@ -957,8 +957,8 @@ pub fn install_with_live(
                         },
                     ];
                     match extend_with(&mut *mem, goof, &groups, ENTRIES_AT) {
-                        Some(d) if d.added != [0, 0] => eprintln!(
-                            "community variants: {} added to the built-in list; game variants: {} added{}",
+                        Some(d) if d.added != [0, 0] => logging::info!(
+                            target: "community_variants", "{} added to the built-in list; game variants: {} added{}",
                             d.added[0],
                             d.added[1],
                             if d.over > 0 {
@@ -968,7 +968,7 @@ pub fn install_with_live(
                             }
                         ),
                         Some(_) => {}
-                        None => eprintln!("community variants: could not extend the built-in list"),
+                        None => logging::warn!(target: "community_variants", "could not extend the built-in list"),
                     }
                 }
                 // The Live variants for the next load, off the game thread.
@@ -991,8 +991,8 @@ pub fn install_with_live(
                     let mut mem = rt.memory();
                     match write_blocks(&mut *mem) {
                         Ok(0) => {}
-                        Ok(n) => eprintln!("community variants: {n} built-in records given their script's block"),
-                        Err(_) => eprintln!("community variants: the built-in records could not be given their scripts' blocks"),
+                        Ok(n) => logging::info!(target: "community_variants", "{n} built-in records given their script's block"),
+                        Err(_) => logging::warn!(target: "community_variants", "the built-in records could not be given their scripts' blocks"),
                     }
                     Ok(TransferAbi::ret(return_pc))
                 });
@@ -1000,7 +1000,7 @@ pub fn install_with_live(
                 match transfer {
                     Ok(t) if t.kind != abi::FAULT => Ok(t),
                     _ => {
-                        eprintln!("community variants: could not wrap the built-ins' load; their records name no script");
+                        logging::warn!(target: "community_variants", "could not wrap the built-ins' load; their records name no script");
                         IN_ORIGINAL.store(false, Ordering::SeqCst);
                         cpu.esp = cpu.esp.wrapping_sub(4);
                         Ok(o.invoke(cpu, ctx, BUILTINS_LOAD))

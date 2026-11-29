@@ -650,7 +650,7 @@ pub async fn settings_pane(
                     }
                 }
             }
-            Err(why) => eprintln!("settings pane: no mp_games2 reference: {why}"),
+            Err(why) => logging::info!(target: "settings_pane", "no mp_games2 reference: {why}"),
         }
         if !shown {
             once(&SETTINGS_PICTURE_MISSING, "settings pane: no picture widget took our image");
@@ -694,7 +694,7 @@ fn row_chosen(c: &mut Call) -> Result<Flow, GuestFault> {
     let Some(ours) = word.and_then(row_of_word) else {
         return Ok(Flow::Continue);
     };
-    eprintln!("tweakers: opening the {} variants", ours.label());
+    logging::info!(target: "tweakers", "opening the {} variants", ours.label());
     c.answer_async(move |cx| -> EntryFuture { Box::pin(press(cx, ours, list, chain)) })
 }
 
@@ -774,7 +774,7 @@ impl hooks::Feature for Tweakers {
                         &added,
                         &format!("tweakers: rows added to screen {id} ({n} rows)"),
                     ),
-                    Err(why) => eprintln!("tweakers: rows not added to screen {id}: {why}"),
+                    Err(why) => logging::info!(target: "tweakers", "rows not added to screen {id}: {why}"),
                 }
                 Ok(())
             },

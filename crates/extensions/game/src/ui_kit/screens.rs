@@ -1530,7 +1530,7 @@ mod tests {
             }
         }
         for i in &issues {
-            eprintln!("layout: {i}");
+            logging::info!(target: "layout", "{i}");
         }
         // The sheet first, so a finding can be looked at.
         if let Some(dir) = std::env::var_os("H2_UI_SHEET_DIR") {
@@ -1569,7 +1569,7 @@ mod tests {
             }
         }
         for r in &report {
-            eprintln!("finding: {r}");
+            logging::info!(target: "finding", "{r}");
         }
         assert!(report.is_empty(), "{} findings", report.len());
     }

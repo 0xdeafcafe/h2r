@@ -133,7 +133,7 @@ impl State {
             && let Some(Outcome::Unavailable(reason) | Outcome::Failed(reason)) =
                 self.last_attempt.as_ref().map(|attempt| &attempt.outcome)
         {
-            eprintln!("movies: attract unavailable ({reason})");
+            logging::info!(target: "movies", "attract unavailable ({reason})");
             self.logged_unavailable = true;
         }
     }

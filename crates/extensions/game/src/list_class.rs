@@ -2107,18 +2107,18 @@ pub async fn open(cx: &Cx, chain: u32, screen: &str) -> Result<(), EntryError> {
         screen
     };
     let Some(loader) = loader_of(screen) else {
-        eprintln!("ui: {screen} is not a screen of ours (or its class is off); not opened");
+        logging::warn!(target: "ui", "{screen} is not a screen of ours (or its class is off); not opened");
         return Ok(());
     };
     let Some(mask) = cx.read(|m| player_mask(m, chain))? else {
-        eprintln!("ui: no local player for the press; {screen} not opened");
+        logging::warn!(target: "ui", "no local player for the press; {screen} not opened");
         return Ok(());
     };
     if let Some(d) = crate::ui_kit::dialog_tag::by_loader(loader) {
-        eprintln!("ui: opening {screen} over the screen beneath (the dialogs' window)");
+        logging::debug!(target: "ui", "opening {screen} over the screen beneath (the dialogs' window)");
         return crate::ui_kit::dialog_tag::open_over(cx, &d, mask).await;
     }
-    eprintln!("ui: opening {screen}");
+    logging::debug!(target: "ui", "opening {screen}");
     cx.call(GuestCall::new(points::OPEN_SCREEN.base).args([mask, loader]))
         .await?;
     Ok(())
@@ -2130,7 +2130,7 @@ pub async fn open(cx: &Cx, chain: u32, screen: &str) -> Result<(), EntryError> {
 /// `crate::skulls_mp::open_request`). Says why when it cannot.
 pub async fn push(cx: &Cx, chain: u32, over: u32, screen: &str) -> Result<(), EntryError> {
     let Some(loader) = loader_of(screen) else {
-        eprintln!("ui: {screen} is not a screen of ours (or its class is off); not opened");
+        logging::warn!(target: "ui", "{screen} is not a screen of ours (or its class is off); not opened");
         return Ok(());
     };
     push_loader(cx, chain, over, loader).await
@@ -2140,7 +2140,7 @@ pub async fn push(cx: &Cx, chain: u32, over: u32, screen: &str) -> Result<(), En
 /// native loaders as well as our own list classes.
 pub(crate) async fn push_loader(cx: &Cx, chain: u32, over: u32, loader: u32) -> Result<(), EntryError> {
     let Some(mask) = cx.read(|m| player_mask(m, chain))? else {
-        eprintln!("ui: no local player for the press; loader {loader:#x} not opened");
+        logging::warn!(target: "ui", "no local player for the press; loader {loader:#x} not opened");
         return Ok(());
     };
     if let Some(d) = crate::ui_kit::dialog_tag::by_loader(loader) {
@@ -2148,7 +2148,7 @@ pub(crate) async fn push_loader(cx: &Cx, chain: u32, over: u32, loader: u32) -> 
     }
     let request_at = PUSH_REQUEST.load(Ordering::SeqCst);
     if request_at == 0 {
-        eprintln!("ui: no request memory yet; loader {loader:#x} not opened");
+        logging::warn!(target: "ui", "no request memory yet; loader {loader:#x} not opened");
         return Ok(());
     }
     push_to_stack(cx, over, mask as u16, loader, request_at).await
@@ -2163,7 +2163,7 @@ async fn push_to_stack(
 ) -> Result<(), EntryError> {
     let (window, slot) = crate::ui_kit::lifecycle::window_slot(cx, over)?;
     let request = crate::skulls_mp::open_request(mask, window, slot, loader);
-    eprintln!("ui: opening loader {loader:#x} on window {window}, slot {slot}");
+    logging::debug!(target: "ui", "opening loader {loader:#x} on window {window}, slot {slot}");
     cx.write(|m| m.write(request_at, &request))?;
     cx.call(GuestCall::new(loader).args([request_at])).await?;
     Ok(())
@@ -2570,17 +2570,17 @@ pub const OPEN_PAGE: u32 = 0x002c_83e6;
 /// `over`.
 pub async fn open_page(cx: &Cx, chain: u32, over: u32, page: u32) -> Result<(), EntryError> {
     let Some(mask) = cx.read(|m| player_mask(m, chain))? else {
-        eprintln!("ui: no local player for the press; page {page:#x} not opened");
+        logging::warn!(target: "ui", "no local player for the press; page {page:#x} not opened");
         return Ok(());
     };
     // The `goof` that holds the page is the main menu map's: a game's maps
     // have none (docs/game/adding-ui.md, "Open a settings page from a row").
     if cx.read(ingame).unwrap_or(false) {
-        eprintln!("ui: page {page:#x} is in the main menu's map; not opened in a game");
+        logging::warn!(target: "ui", "page {page:#x} is in the main menu's map; not opened in a game");
         return Ok(());
     }
     let (window, slot) = crate::ui_kit::lifecycle::window_slot(cx, over)?;
-    eprintln!("ui: opening page {page:#x} on window {window}, slot {slot}");
+    logging::debug!(target: "ui", "opening page {page:#x} on window {window}, slot {slot}");
     cx.call(GuestCall::new(OPEN_PAGE).args([page, window, slot, mask])).await?;
     Ok(())
 }
@@ -2594,7 +2594,7 @@ pub async fn open_retail(
     loader: u32,
 ) -> Result<(), EntryError> {
     let Some(mask) = cx.read(|m| player_mask(m, chain))? else {
-        eprintln!("ui: no local player for the press; screen {loader:#x} not opened");
+        logging::warn!(target: "ui", "no local player for the press; screen {loader:#x} not opened");
         return Ok(());
     };
     for (addr, args) in calls {

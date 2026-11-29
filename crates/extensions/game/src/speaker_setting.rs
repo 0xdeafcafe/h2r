@@ -151,7 +151,7 @@ impl SpeakerSetting {
         if let Ok(o) = self.store.set(PAD_SPEAKER.key, Value::Bool(on))
             && let Some(e) = o.not_saved
         {
-            eprintln!("pad speaker: setting not saved: {e}");
+            logging::info!(target: "pad_speaker", "setting not saved: {e}");
         }
         self.apply();
         self.enabled()

@@ -491,8 +491,8 @@ pub fn resolve_in(disc: &Path, data_root: Option<&Path>, name: &str, difficulty:
         bail!("{}: scenario path {:?} is longer than the game options hold", level.name, level.scenario);
     }
     let (campaign, map) = level_ids(disc, level).unwrap_or_else(|| {
-        eprintln!(
-            "level boot: the globals' level list does not name {}; campaign and map ids left unset",
+        logging::warn!(
+            target: "level_boot", "the globals' level list does not name {}; campaign and map ids left unset",
             level.scenario
         );
         (u32::MAX, u32::MAX)
@@ -864,7 +864,7 @@ pub fn install(
         .map_err(|e| anyhow::anyhow!("level boot: {e}"))?;
     let Some(req) = req else { return Ok(()) };
     let Some(menu) = rt.resolve_original(REQUEST_MAINMENU).map(Arc::new) else {
-        eprintln!("level boot: no generated entry at {REQUEST_MAINMENU:#x}; hook skipped");
+        logging::warn!(target: "level_boot", "no generated entry at {REQUEST_MAINMENU:#x}; hook skipped");
         return Ok(());
     };
     rt.memory().map_zeroed(BUFFER, 0x2000, Permissions::RW)?;
@@ -901,7 +901,7 @@ impl hooks::Feature for LoadedMark {
                 Some((mode, path)) if is_wanted(req.as_deref(), mode, &path) => {
                     let n = crate::presents::presents();
                     LOADED_AT.store(n, Ordering::Relaxed);
-                    eprintln!("level boot: {} loaded at present {n}", short(&path));
+                    logging::info!(target: "level_boot", "{} loaded at present {n}", short(&path));
                 }
                 Some((mode, path)) if req.is_some() => {
                     eprintln!("{}", not_requested_note(short(&path), mode, vfs::write_failures()))
@@ -941,8 +941,8 @@ fn request_level(cpu: &mut CpuAbi, ctx: &mut ExecCtx, req: Arc<Request>) -> Resu
     let ret_pc = mem.u32(cpu.esp)?;
     let reason = mem.u32(cpu.esp.wrapping_add(4))?;
     drop(mem);
-    eprintln!(
-        "level boot: requesting {} {} (scenario {}, campaign {}, map {}; in place of the main menu, reason {reason})",
+    logging::info!(
+        target: "level_boot", "requesting {} {} (scenario {}, campaign {}, map {}; in place of the main menu, reason {reason})",
         req.name,
         req.game(),
         req.scenario,
@@ -982,7 +982,7 @@ fn run_from(
         if let Some(written) = written {
             if !written {
                 // The hook is spent, so this reaches the original.
-                eprintln!("level boot: could not write the options; loading the main menu");
+                logging::warn!(target: "level_boot", "could not write the options; loading the main menu");
                 cpu.esi = entry.esi;
                 cpu.esp = entry.esp;
                 return Ok(TransferAbi::jump(REQUEST_MAINMENU));
@@ -1002,12 +1002,12 @@ fn run_from(
         }
         return ctx.call_guest(cpu, &mut mem, target, move |cpu, ctx| {
             match step {
-                Step::Check if cpu.eax & 0xff != 0 => eprintln!("level boot: the game's options check passes"),
-                Step::Check => eprintln!(
-                    "level boot: the game's options check (0x138180) rejects the options; queueing them anyway"
+                Step::Check if cpu.eax & 0xff != 0 => logging::info!(target: "level_boot", "the game's options check passes"),
+                Step::Check => logging::info!(
+                    target: "level_boot", "the game's options check (0x138180) rejects the options; queueing them anyway"
                 ),
                 Step::Queue => {
-                    eprintln!("level boot: options queued");
+                    logging::info!(target: "level_boot", "options queued");
                     cpu.esi = entry.esi;
                     cpu.esp = entry.esp.wrapping_add(8);
                     return Ok(TransferAbi::ret(entry.ret_pc));

@@ -305,8 +305,8 @@ fn report_cold(input: &Mutex<Option<Builder>>, read: AnimationRead, seat: SeatIn
     if let Some(builder) = guard.as_mut()
         && builder.reported.insert(BuildFailure::ColdAnimation)
     {
-        eprintln!(
-            "phantoms: missed action for player {} at tick {}: animation resource {:#x} unavailable",
+        logging::info!(
+            target: "phantoms", "missed action for player {} at tick {}: animation resource {:#x} unavailable",
             seat.player.index(),
             seat.tick,
             read.record
@@ -324,8 +324,8 @@ impl Builder {
             if path == Path::Alias && main.flat_ram() {
                 static SAID: std::sync::Once = std::sync::Once::new();
                 SAID.call_once(|| {
-                    eprintln!(
-                        "phantoms: a flat-RAM image builds actions in a copy-on-write view; impl.sim.phantom-alias needs the paged memory model"
+                    logging::info!(
+                        target: "phantoms", "a flat-RAM image builds actions in a copy-on-write view; impl.sim.phantom-alias needs the paged memory model"
                     );
                 });
                 Path::View
@@ -440,8 +440,8 @@ impl Builder {
         if !same {
             let n = MISMATCHES.fetch_add(1, Ordering::Relaxed) + 1;
             if n <= 8 {
-                eprintln!(
-                    "phantoms: the {:?} ({:?} input, Rust body {}) and {:?} ({:?} input, Rust body {}) builds differ for player {} at tick {} (mismatch {n})",
+                logging::info!(
+                    target: "phantoms", "the {:?} ({:?} input, Rust body {}) and {:?} ({:?} input, Rust body {}) builds differ for player {} at tick {} (mismatch {n})",
                     self.path,
                     self.stage,
                     self.body,
@@ -473,8 +473,8 @@ impl Builder {
                         .exec
                         .refused_cpu()
                         .map(|at| self.exec.context().backtrace(at.eip));
-                    eprintln!(
-                        "phantoms: missed action for player {} at tick {}: {err:#} (private call chain {trace:x?})",
+                    logging::info!(
+                        target: "phantoms", "missed action for player {} at tick {}: {err:#} (private call chain {trace:x?})",
                         seat.player.index(),
                         seat.tick
                     );
@@ -565,8 +565,8 @@ impl Builder {
         let Err(refusal) = outcome else { return true };
         add(&REFUSED, 1);
         if self.refused.insert(refusal) {
-            eprintln!(
-                "phantoms: the input stage refused {} at {entry:#x}; that piece runs the guest entry",
+            logging::warn!(
+                target: "phantoms", "the input stage refused {} at {entry:#x}; that piece runs the guest entry",
                 refusal.name()
             );
         }

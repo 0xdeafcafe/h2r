@@ -409,7 +409,7 @@ pub fn forge_session() -> bool {
 pub fn set_mode(mode: Mode) {
     with_state(|s| {
         if s.mode != mode {
-            eprintln!("lobby: mode {}", mode.label());
+            logging::info!(target: "lobby", "mode {}", mode.label());
         }
         s.lobby = true;
         s.mode = mode;
@@ -499,7 +499,7 @@ pub fn restore(state: State) {
 pub fn clear() {
     with_state(|s| {
         if s.mode != Mode::Multiplayer {
-            eprintln!("lobby: left; mode Multiplayer");
+            logging::info!(target: "lobby", "left; mode Multiplayer");
         }
         *s = State {
             lobby: true,

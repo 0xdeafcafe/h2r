@@ -542,7 +542,7 @@ fn remember(ctx: &mut ExecCtx, row: i16) {
     let rt = Arc::clone(ctx.runtime());
     let mut mem = rt.memory();
     if !custom_games::remember_row(&mut *mem, row) {
-        eprintln!("custom games: the live menu's cursor row could not be set");
+        logging::warn!(target: "custom_games", "the live menu's cursor row could not be set");
     }
 }
 
@@ -662,8 +662,8 @@ pub fn install(
         .lines();
         match registry.add(&class) {
             Ok(true) => video_on = true,
-            Ok(false) => eprintln!("video screen: features.video-screen is off"),
-            Err(e) => eprintln!("video screen: {e}"),
+            Ok(false) => logging::info!(target: "video_screen", "features.video-screen is off"),
+            Err(e) => logging::info!(target: "video_screen", "{e}"),
         }
     }
     // The Voice screen opens from the Settings list and Player Settings.
@@ -678,8 +678,8 @@ pub fn install(
         .lines();
         match registry.add(&class) {
             Ok(true) => voice_on = true,
-            Ok(false) => eprintln!("voice screen: features.voice-screen is off"),
-            Err(e) => eprintln!("voice screen: {e}"),
+            Ok(false) => logging::info!(target: "voice_screen", "features.voice-screen is off"),
+            Err(e) => logging::info!(target: "voice_screen", "{e}"),
         }
     }
     let pause_pages = pause_menu::Pages::new(video_on, voice_on, registry.switches());
@@ -911,7 +911,7 @@ pub fn install(
                 if n != cpu.eax {
                     let flag = if name == LIST_NAME { &grew_layouts } else { &grew_controls };
                     if !flag.swap(true, Ordering::Relaxed) {
-                        eprintln!("layouts: list {name:#x} grows from {} to {n} rows", cpu.eax);
+                        logging::info!(target: "layouts", "list {name:#x} grows from {} to {n} rows", cpu.eax);
                     }
                     cpu.eax = n;
                 }
@@ -1073,7 +1073,7 @@ pub fn install(
                         match pane_row(row, base, panes) {
                             Some(r) => mem.set_u16(p, r as u16)?,
                             None if !declined.swap(true, Ordering::Relaxed) => {
-                                eprintln!("layouts: pane for row {row} left retail (tag has {panes} panes)")
+                                logging::info!(target: "layouts", "pane for row {row} left retail (tag has {panes} panes)")
                             }
                             None => {}
                         }
@@ -1127,12 +1127,12 @@ pub fn install(
                         match crate::list_class::served_tag(&mut *mem, screen, cpu.eax) {
                             Ok(Some(tag)) => {
                                 if !copied.swap(true, Ordering::Relaxed) {
-                                    eprintln!("list class: a screen of ours gets its own layout (tag copy at {tag:#x})");
+                                    logging::info!(target: "list_class", "a screen of ours gets its own layout (tag copy at {tag:#x})");
                                 }
                                 cpu.eax = tag;
                             }
                             Ok(None) => {}
-                            Err(e) => eprintln!("list class: no layout copy ({e:?}); the retail layout stays"),
+                            Err(e) => logging::info!(target: "list_class", "no layout copy ({e:?}); the retail layout stays"),
                         }
                         return Ok(());
                     }
@@ -1153,15 +1153,15 @@ pub fn install(
                             Some(true) => {
                                 mem.set_u32(live.2 + LIVE_SOURCE, source)?;
                                 cpu.eax = root;
-                                eprintln!(
-                                    "custom games: xbox live menu tag has {} panes and shows {} of {} rows",
+                                logging::info!(
+                                    target: "custom_games", "xbox live menu tag has {} panes and shows {} of {} rows",
                                     custom_games::ALL_PANES,
                                     menu.visible(),
                                     menu.rows()
                                 );
                             }
-                            Some(false) => eprintln!("custom games: the xbox live menu tag is not the retail one; left alone"),
-                            None => eprintln!("custom games: could not extend the xbox live menu tag"),
+                            Some(false) => logging::info!(target: "custom_games", "the xbox live menu tag is not the retail one; left alone"),
+                            None => logging::warn!(target: "custom_games", "could not extend the xbox live menu tag"),
                         }
                         return Ok(());
                     }
@@ -1169,10 +1169,10 @@ pub fn install(
                         match speaker_row::grow_visible(&mut *mem, cpu.eax, extra_items) {
                             Some(0) => {}
                             Some(_) if !grown.swap(true, Ordering::Relaxed) => {
-                                eprintln!("speaker row: controls list shows {} rows", speaker_row::VANILLA_ROWS + extra_items)
+                                logging::info!(target: "speaker_row", "controls list shows {} rows", speaker_row::VANILLA_ROWS + extra_items)
                             }
                             Some(_) => {}
-                            None => eprintln!("speaker row: could not grow the controls list"),
+                            None => logging::warn!(target: "speaker_row", "could not grow the controls list"),
                         }
                         return Ok(());
                     }
@@ -1180,15 +1180,15 @@ pub fn install(
                     match extend_panes(&mut *mem, cpu.eax, &mut alloc) {
                         Some(true) => {
                             ALLOC.store(alloc, Ordering::SeqCst);
-                            eprintln!("layouts: button layout panes extended");
+                            logging::info!(target: "layouts", "button layout panes extended");
                         }
                         Some(false) => {
                             let panes = mem.u32(cpu.eax + 0x20).unwrap_or(0);
                             if panes != EXTENDED_PANES && !odd.swap(true, Ordering::Relaxed) {
-                                eprintln!("layouts: a button layout tag has {panes} panes, not extended; its added rows keep the retail panes");
+                                logging::info!(target: "layouts", "a button layout tag has {panes} panes, not extended; its added rows keep the retail panes");
                             }
                         }
-                        None => eprintln!("layouts: could not extend the layout panes"),
+                        None => logging::warn!(target: "layouts", "could not extend the layout panes"),
                     }
                     Ok(())
                 })
@@ -1482,7 +1482,7 @@ pub fn install(
                     let Some((mask, loader)) = video_screen::player_mask(&*mem, cpu.esp)
                         .zip(crate::list_class::loader_of(screen))
                     else {
-                        eprintln!("main menu: {} has no screen in this run ({screen} is not installed)", theater_menu::LABEL);
+                        logging::warn!(target: "main_menu", "{} has no screen in this run ({screen} is not installed)", theater_menu::LABEL);
                         return mem.ret(cpu, 8);
                     };
                     let controller = mask.trailing_zeros();
@@ -1567,9 +1567,9 @@ pub fn install(
                     };
                     match custom_games::repitch(&mut *mem, handler, vtable, pitch) {
                         Some(n) if n > 0 && !told.swap(true, Ordering::Relaxed) => {
-                            eprintln!("custom games: {what} rows {pitch} apart ({rows} rows, {n} moved)")
+                            logging::info!(target: "custom_games", "{what} rows {pitch} apart ({rows} rows, {n} moved)")
                         }
-                        None => eprintln!("custom games: the {what}'s rows could not be moved"),
+                        None => logging::warn!(target: "custom_games", "the {what}'s rows could not be moved"),
                         _ => {}
                     }
                     Ok(())
@@ -1637,7 +1637,7 @@ pub fn install(
                         let player = mask.unwrap_or(1).trailing_zeros();
                         let Some(handle) = custom_games::press_handle(&mem, cpu.ecx, player, retail) else {
                             crate::lobby_tabs::cancel_request();
-                            eprintln!("Xbox Live: menu row {shown} could not resolve retail action {retail}");
+                            logging::warn!(target: "xbox_live", "menu row {shown} could not resolve retail action {retail}");
                             return mem.ret(cpu, 8);
                         };
                         let press = live_press;
@@ -1645,13 +1645,13 @@ pub fn install(
                         mem.set_u32(cpu.esp + 8, press)?;
                     }
                     if kind == custom_games::Row::Clankermatch {
-                        eprintln!(
-                            "clankermatch: Live menu row {shown} runs OptiMatch's press (row {retail})"
+                        logging::debug!(
+                            target: "clankermatch", "Live menu row {shown} runs OptiMatch's press (row {retail})"
                         );
                     }
                     if let Some(mode) = kind.mode() {
-                        eprintln!(
-                            "custom games: Live menu row {shown} runs Custom Game's press (row {retail}) for {}",
+                        logging::info!(
+                            target: "custom_games", "Live menu row {shown} runs Custom Game's press (row {retail}) for {}",
                             mode.label()
                         );
                     }
@@ -1662,7 +1662,7 @@ pub fn install(
                 }
                 announce(&seen, "custom games: row chosen");
                 let Some(mask) = mask else {
-                    eprintln!("custom games: no local player for the press; nothing opened");
+                    logging::info!(target: "custom_games", "no local player for the press; nothing opened");
                     return ctx.runtime().memory().ret(cpu, 8);
                 };
                 if kind == custom_games::Row::Mods {
@@ -1674,7 +1674,7 @@ pub fn install(
                         repo.opened();
                         return open_screen(cpu, ctx, mask, loader, "mods: opening the mods screen");
                     }
-                    eprintln!("custom games: showing the map pack dialog");
+                    logging::info!(target: "custom_games", "showing the map pack dialog");
                     return open_dialog(cpu, ctx, mask, custom_games::MAPPACK_ERROR);
                 }
                 if kind == custom_games::Row::Coop && !crate::coop_live::list_ui() {
@@ -1682,7 +1682,7 @@ pub fn install(
                     // (0x231001: a Live squad session, then the lobby mode),
                     // whose mode call becomes co-op (crate::coop_live).
                     let Some(lobby) = crate::coop_live::lobby() else {
-                        eprintln!("coop-live: the co-op hooks are off; nothing opened");
+                        logging::info!(target: "coop_live", "the co-op hooks are off; nothing opened");
                         return ctx.runtime().memory().ret(cpu, 8);
                     };
                     let rt = Arc::clone(ctx.runtime());
@@ -1690,7 +1690,7 @@ pub fn install(
                         let mut mem = rt.memory();
                         let player = mask.trailing_zeros();
                         let Some(handle) = custom_games::press_handle(&mem, cpu.ecx, player, custom_games::RETAIL_CUSTOM_GAME_ROW) else {
-                            eprintln!("Xbox Live: Co-op Campaign could not resolve the custom lobby action");
+                            logging::warn!(target: "xbox_live", "Co-op Campaign could not resolve the custom lobby action");
                             return mem.ret(cpu, 8);
                         };
                         let press = live_press;
@@ -1698,8 +1698,8 @@ pub fn install(
                         mem.set_u32(cpu.esp + 8, press)?;
                     }
                     lobby.open_retail();
-                    eprintln!(
-                        "coop-live: Live menu row {} opens the custom game lobby (row {}) in co-op mode",
+                    logging::info!(
+                        target: "coop_live", "Live menu row {} opens the custom game lobby (row {}) in co-op mode",
                         row.unwrap_or(-1),
                         custom_games::RETAIL_CUSTOM_GAME_ROW
                     );
@@ -1715,7 +1715,7 @@ pub fn install(
                     remember(ctx, row.unwrap_or(custom_games::COOP_ROW));
                     let screen = crate::coop_live::lobby().map(|l| l.open_from_menu());
                     let Some(loader) = screen.and_then(crate::list_class::loader_of) else {
-                        eprintln!("coop-live: the co-op screens are off; nothing opened");
+                        logging::info!(target: "coop_live", "the co-op screens are off; nothing opened");
                         return ctx.runtime().memory().ret(cpu, 8);
                     };
                     let note = if screen == Some(crate::coop_live::JOIN) {
@@ -1723,8 +1723,8 @@ pub fn install(
                     } else {
                         "coop-live: opening the co-op screen"
                     };
-                    eprintln!(
-                        "coop-live: Live menu row {} opens screen {:?}, loader {loader:#x}",
+                    logging::info!(
+                        target: "coop_live", "Live menu row {} opens screen {:?}, loader {loader:#x}",
                         row.unwrap_or(-1),
                         screen.unwrap_or("?")
                     );
@@ -1770,7 +1770,7 @@ pub fn install(
                 if !redirect {
                     return Ok(syslink.invoke(cpu, ctx, custom_games::BROWSER_BACK_LOADER));
                 }
-                eprintln!("custom games: back from the live browser to the xbox live menu");
+                logging::info!(target: "custom_games", "back from the live browser to the xbox live menu");
                 Ok(live_menu.invoke(cpu, ctx, custom_games::LIVE_MENU_LOADER))
             });
         }
@@ -1784,7 +1784,7 @@ pub fn install(
                 }
                 call_then(cpu, ctx, sh, move |_, ctx| {
                     if !custom_games::answer_error(&mut *ctx.runtime().memory(), entry, error) {
-                        eprintln!("custom games: the map pack dialog's text could not be set");
+                        logging::warn!(target: "custom_games", "the map pack dialog's text could not be set");
                     }
                     Ok(())
                 })
@@ -1824,13 +1824,13 @@ pub fn install(
             Ok(true) => {}
             Ok(false) => {
                 flow.set_on(false);
-                eprintln!(
-                    "skulls menu: features.skulls-screen is off; the difficulty starts as retail"
+                logging::info!(
+                    target: "skulls_menu", "features.skulls-screen is off; the difficulty starts as retail"
                 )
             }
             Err(e) => {
                 flow.set_on(false);
-                eprintln!("skulls menu: {e}")
+                logging::info!(target: "skulls_menu", "{e}")
             }
         }
         registry
@@ -1852,8 +1852,8 @@ pub fn install(
             skulls_menu::PICTURE,
         )) {
             Ok(true) => {}
-            Ok(false) => eprintln!("skulls menu: features.skulls-mp-screen is off"),
-            Err(e) => eprintln!("skulls menu: {e}"),
+            Ok(false) => logging::info!(target: "skulls_menu", "features.skulls-mp-screen is off"),
+            Err(e) => logging::info!(target: "skulls_menu", "{e}"),
         }
         registry
             .add(&crate::skulls_mp_row::VariantRow(mp))
@@ -1862,8 +1862,8 @@ pub fn install(
     if let Some(class) = crate::campaign_menu::class() {
         match registry.add(&class) {
             Ok(true) => {}
-            Ok(false) => eprintln!("campaigns: features.campaigns-screen is off; Campaign uses the retail entry"),
-            Err(e) => eprintln!("campaigns: {e}"),
+            Ok(false) => logging::info!(target: "campaigns", "features.campaigns-screen is off; Campaign uses the retail entry"),
+            Err(e) => logging::info!(target: "campaigns", "{e}"),
         }
     }
     // The Controls list's row text and row chosen read our rows as data.
@@ -2012,7 +2012,7 @@ fn add_pause_datums(
     ctx.call_guest(cpu, &mut mem, speaker_row::DATUM_NEW, move |cpu, ctx| {
         let handle = cpu.eax;
         if !speaker_row::set_datum_value(&mut *ctx.runtime().memory(), array, handle, value) {
-            eprintln!("pause settings: no room for the row with value {value}");
+            logging::info!(target: "pause_settings", "no room for the row with value {value}");
         }
         add_pause_datums(cpu, ctx, array, this, values, ret_pc)
     })

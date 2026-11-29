@@ -785,7 +785,7 @@ impl Custom {
             ));
         }
         if a.0 != 0 {
-            eprintln!("skulls: ours on this campaign: {}", a.names());
+            logging::info!(target: "skulls", "ours on this campaign: {}", a.names());
         }
     }
 
@@ -1000,8 +1000,8 @@ impl Custom {
                     });
                 }
                 if variant.gravity() != 1.0 {
-                    eprintln!(
-                        "variant options: gravity {now} -> {v} (variant {}%, Low Gravity {})",
+                    logging::info!(
+                        target: "variant_options", "gravity {now} -> {v} (variant {}%, Low Gravity {})",
                         (variant.gravity() * 100.0).round(),
                         if skull != 1.0 { "on" } else { "off" }
                     );
@@ -1100,13 +1100,13 @@ impl Custom {
                 level.uncollected = uncollected(&self.store, &profiles, spot.skull);
                 match self.skull_tag_for(&map, path.as_deref(), scenario) {
                     Ok(t) => level.tag = Some(t),
-                    Err(why) => eprintln!(
-                        "skulls: {} is hidden on {map} but cannot be placed: {why}",
+                    Err(why) => logging::warn!(
+                        target: "skulls", "{} is hidden on {map} but cannot be placed: {why}",
                         SKULLS[spot.skull].label
                     ),
                 }
-                eprintln!(
-                    "skulls: {map} hides {} (bsp {}): {}",
+                logging::info!(
+                    target: "skulls", "{map} hides {} (bsp {}): {}",
                     SKULLS[spot.skull].label,
                     spot.bsp,
                     if level.uncollected {
@@ -1128,8 +1128,8 @@ impl Custom {
             self.found
                 .fetch_or(1 << (spot.skull - COUNT), Ordering::SeqCst);
             level.uncollected = false;
-            eprintln!(
-                "skulls: ==== FOUND {} on {} by player {} (object {obj:#x}); on for the rest of this level ====",
+            logging::info!(
+                target: "skulls", "==== FOUND {} on {} by player {} (object {obj:#x}); on for the rest of this level ====",
                 SKULLS[spot.skull].label, spot.map, u.user
             );
             for line in skulls::record_pickup(&self.store, &profiles, spot.skull) {
@@ -1144,8 +1144,8 @@ impl Custom {
         }
         if !alive && level.object.is_some() && !level.queued {
             // A revert or a BSP change took it: place it again.
-            eprintln!(
-                "skulls: {} is gone from {} (a checkpoint revert or BSP change); placing it again when its BSP is in",
+            logging::info!(
+                target: "skulls", "{} is gone from {} (a checkpoint revert or BSP change); placing it again when its BSP is in",
                 SKULLS[spot.skull].label, spot.map
             );
             level.object = None;
@@ -1178,16 +1178,16 @@ impl Custom {
         if datum == u32::MAX {
             // No retry: it would fail the same way every tick.
             level.tag = None;
-            eprintln!(
-                "skulls: object_new refused {}; not placed this level",
+            logging::warn!(
+                target: "skulls", "object_new refused {}; not placed this level",
                 SKULLS[skull].label
             );
             return;
         }
         level.object = Some(datum);
         let [x, y, z] = at;
-        eprintln!(
-            "skulls: placed {} at ({x:.2}, {y:.2}, {z:.2}) as object {datum:#x}",
+        logging::info!(
+            target: "skulls", "placed {} at ({x:.2}, {y:.2}, {z:.2}) as object {datum:#x}",
             SKULLS[skull].label
         );
     }
@@ -1236,9 +1236,9 @@ async fn run_work(
                     & 0xff;
                 if refused == 0 {
                     cx.call(GuestCall::new(OBJECT_DELETE).args([datum])).await?;
-                    eprintln!("skulls: removed the found skull (object {datum:#x})");
+                    logging::info!(target: "skulls", "removed the found skull (object {datum:#x})");
                 } else {
-                    eprintln!("skulls: the game would not remove object {datum:#x}; left as it is");
+                    logging::info!(target: "skulls", "the game would not remove object {datum:#x}; left as it is");
                 }
             }
             Work::Wake { datum } => {
@@ -1330,7 +1330,7 @@ pub fn install_for_maps(
     sources: Option<&crate::loaded_map::EditorSources>,
 ) -> anyhow::Result<bool> {
     let Some(store) = store else {
-        eprintln!("skulls-custom: off: no settings store (a headless run)");
+        logging::info!(target: "skulls_custom", "off: no settings store (a headless run)");
         return Ok(false);
     };
     let reveal = std::env::var("H2_SKULLS_REVEAL").is_ok_and(|v| v == "1");
@@ -1339,7 +1339,7 @@ pub fn install_for_maps(
         .add(&SkullsCustom(Arc::clone(&shared)))
         .map_err(|e| anyhow::anyhow!("skulls-custom: {e}"))?;
     if !added {
-        eprintln!("skulls-custom: off: switched off (H2_FEATURES)");
+        logging::info!(target: "skulls_custom", "off: switched off (H2_FEATURES)");
         return Ok(false);
     }
     if let Some(sources) = sources {
@@ -1353,8 +1353,8 @@ pub fn install_for_maps(
         });
     }
     if reveal {
-        eprintln!(
-            "skulls-custom: H2_SKULLS_REVEAL=1: logging our skulls' spots every {REVEAL_EVERY} ticks"
+        logging::info!(
+            target: "skulls_custom", "H2_SKULLS_REVEAL=1: logging our skulls' spots every {REVEAL_EVERY} ticks"
         );
         for s in &SPOTS {
             eprintln!("{}", reveal_line(s, "at boot", &[]));

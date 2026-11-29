@@ -108,18 +108,18 @@ pub fn skull() -> Option<Arc<Skull>> {
         let result = load();
         let next = match result {
             Ok(skull) => {
-                eprintln!("skulls model: the picture's skull is {}", skull.source);
+                logging::info!(target: "skulls_model", "the picture's skull is {}", skull.source);
                 Asset::Ready(Arc::new(skull))
             }
             Err(why) => {
-                eprintln!("skulls model: no skull model, the page keeps its picture: {why}");
+                logging::info!(target: "skulls_model", "no skull model, the page keeps its picture: {why}");
                 Asset::Failed
             }
         };
         *ASSET.lock().unwrap_or_else(|e| e.into_inner()) = next;
     });
     if let Err(e) = spawned {
-        eprintln!("skulls model: could not start the load: {e}");
+        logging::warn!(target: "skulls_model", "could not start the load: {e}");
         *ASSET.lock().unwrap_or_else(|e| e.into_inner()) = Asset::Failed;
     }
     None
@@ -259,8 +259,8 @@ impl native_render::Stage for Pass {
         };
         if r.said != Some((fit.width, fit.height)) {
             r.said = Some((fit.width, fit.height));
-            eprintln!(
-                "skulls model: the picture is {} by {} texels, {} samples each, for a {} by {} \
+            logging::info!(
+                target: "skulls_model", "the picture is {} by {} texels, {} samples each, for a {} by {} \
                  box in the {} by {} window",
                 fit.width,
                 fit.height,

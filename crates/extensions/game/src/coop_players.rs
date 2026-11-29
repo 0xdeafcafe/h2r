@@ -383,7 +383,7 @@ pub fn players_live(arm: &Arm, st: &Mutex<State>) -> Option<String> {
 }
 
 fn say(s: &str) {
-    eprintln!("coop-players: {s}");
+    logging::info!(target: "coop_players", "{s}");
 }
 
 async fn place_near(

@@ -153,7 +153,7 @@ pub fn take_records() -> Vec<::actor_net::Record> {
                 bytes,
             }),
             Err(error) => {
-                eprintln!("rules: show cue at tick {}: {error}", pending.tick);
+                logging::warn!(target: "rules", "show cue at tick {}: {error}", pending.tick);
                 None
             }
         })
@@ -253,7 +253,7 @@ pub async fn receive(cx: &Cx, shows: &[Vec<u8>]) {
             continue;
         }
         if let Err(why) = receive_one(cx, bytes) {
-            eprintln!("rules: show state dropped: {why}");
+            logging::info!(target: "rules", "show state dropped: {why}");
         }
     }
     publish_show(cx).await;
@@ -547,8 +547,8 @@ fn script_context(m: &dyn GuestMemory) -> Option<(Type, Vec<String>, Vec<::rules
 pub async fn present(cx: &Cx, cues: &[ReceivedCue]) {
     for cue in cues {
         if let Err(why) = present_one(cx, cue).await {
-            eprintln!(
-                "rules: show cue at tick {} sequence {} dropped: {why}",
+            logging::info!(
+                target: "rules", "show cue at tick {} sequence {} dropped: {why}",
                 cue.tick, cue.sequence
             );
         }

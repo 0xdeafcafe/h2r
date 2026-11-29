@@ -79,8 +79,8 @@ pub fn install(registry: &mut hooks::Registry, boot: Boot) -> anyhow::Result<boo
     for line in lines {
         eprintln!("{line}");
     }
-    eprintln!(
-        "game variants: {} in the store at {}",
+    logging::info!(
+        target: "game_variants", "{} in the store at {}",
         opened.entries().len(),
         root.display()
     );
@@ -159,7 +159,7 @@ pub fn refresh_from(
     let variants = match list(LIST_WAIT) {
         Ok(v) => v,
         Err(why) => {
-            eprintln!("game variants: no Live variants this time: {why}");
+            logging::info!(target: "game_variants", "no Live variants this time: {why}");
             return;
         }
     };
@@ -176,25 +176,25 @@ pub fn refresh_from(
                 match fetch(h, PREFETCH_WAIT) {
                     Ok(blob) if Sha256::of(&blob) == hash => {
                         if let Err(why) = lock().save_script(blob) {
-                            eprintln!("game variants: script {h} not kept: {why}");
+                            logging::info!(target: "game_variants", "script {h} not kept: {why}");
                         }
                     }
-                    Ok(blob) => eprintln!(
-                        "game variants: Live sent script {h} hashing to {}; not kept",
+                    Ok(blob) => logging::info!(
+                        target: "game_variants", "Live sent script {h} hashing to {}; not kept",
                         Sha256::of(&blob)
                     ),
-                    Err(why) => eprintln!("game variants: script {h} of {}: {why}", v.name),
+                    Err(why) => logging::info!(target: "game_variants", "script {h} of {}: {why}", v.name),
                 }
             }
         }
         match lock().put_live(v) {
             Ok(true) => added += 1,
             Ok(false) => {}
-            Err(why) => eprintln!("game variants: Live variant {} left out: {why}", v.name),
+            Err(why) => logging::warn!(target: "game_variants", "Live variant {} left out: {why}", v.name),
         }
     }
-    eprintln!(
-        "game variants: {} Live variants of this player, {added} new in the store",
+    logging::info!(
+        target: "game_variants", "{} Live variants of this player, {added} new in the store",
         variants.len()
     );
 }

@@ -188,15 +188,15 @@ pub fn load<R: std::io::Read + std::io::Seek>(
                 let placements = world.draws.iter().filter(|d| matches!(d.owner, Owner::Instance(_))).count();
                 let mut rigid_why: Vec<_> = rigid_refused.into_iter().collect();
                 rigid_why.sort();
-                eprintln!(
-                    "native-fog: {} of {} world materials' layer-16 passes translate, {} parts native ({placements} placement parts, their rigid programs where they compiled); placements left on D3D: {rigid_why:?}; on the D3D path: {why:?}",
+                logging::info!(
+                    target: "native_fog", "{} of {} world materials' layer-16 passes translate, {} parts native ({placements} placement parts, their rigid programs where they compiled); placements left on D3D: {rigid_why:?}; on the D3D path: {why:?}",
                     programs.len(),
                     materials.len(),
                     parts.len(),
                 );
             }
             Err(e) => {
-                eprintln!("native-fog: the shader tags do not read ({e}); the D3D path draws every fog pass");
+                logging::warn!(target: "native_fog", "the shader tags do not read ({e}); the D3D path draws every fog pass");
             }
         }
     }
@@ -218,7 +218,7 @@ pub fn upload_fog(
 ) -> fog_gpu::FogSet {
     let set = fog_gpu::FogSet::new(device, queue, world, fog.parts.clone(), fog.programs.clone(), stage_image, lightmap);
     if hooks::native_verbose() {
-        eprintln!("native-fog: {} materials' layer-16 passes uploaded, {} parts", set.len(), fog.parts.len());
+        logging::info!(target: "native_fog", "{} materials' layer-16 passes uploaded, {} parts", set.len(), fog.parts.len());
     }
     set
 }

@@ -370,7 +370,7 @@ fn ensure(c: &mut Call, state: &State) {
     ) {
         Ok(r) if r.already || r.no_lists => {}
         Ok(r) => eprintln!("{}", r.line()),
-        Err(e) => eprintln!("campaigns: the level lists were not extended: {e}"),
+        Err(e) => logging::info!(target: "campaigns", "the level lists were not extended: {e}"),
     }
 }
 
@@ -404,7 +404,7 @@ impl hooks::Feature for Campaigns {
                 ensure(c, &s);
                 let want = s.selection.campaign();
                 if stack(c, 1) != Some(want) && set_stack(c, 1, want) {
-                    eprintln!("campaigns: the level select lists campaign {want}");
+                    logging::info!(target: "campaigns", "the level select lists campaign {want}");
                 }
                 Ok(Flow::Continue)
             },
@@ -446,7 +446,7 @@ impl hooks::Feature for Campaigns {
                 ensure(c, &s);
                 let rt = Arc::clone(c.ctx.runtime());
                 if let Some(id) = s.fix_selection(&mut *rt.memory()) {
-                    eprintln!("campaigns: starting a level of campaign {id}");
+                    logging::info!(target: "campaigns", "starting a level of campaign {id}");
                 }
                 Ok(Flow::Continue)
             });
@@ -488,8 +488,8 @@ impl hooks::Feature for Campaigns {
                 if let Some(p) = profile
                     && s.progress.finished(&p, key, difficulty, map)
                 {
-                    eprintln!(
-                        "campaigns: {p} finished {key} level {map:#x} on difficulty {difficulty}"
+                    logging::info!(
+                        target: "campaigns", "{p} finished {key} level {map:#x} on difficulty {difficulty}"
                     );
                 }
                 // The profile keeps Halo 2's progress only.
@@ -555,7 +555,7 @@ impl hooks::Feature for Campaigns {
                     });
                 }
                 if loader != 0 && set_stack(c, 1, 5) && set_stack(c, 3, loader) {
-                    eprintln!("campaigns: opening the game picker");
+                    logging::info!(target: "campaigns", "opening the game picker");
                 }
                 Ok(Flow::Continue)
             });
@@ -586,7 +586,7 @@ pub fn install(
         .map_err(|e| anyhow::anyhow!("campaigns: {e}"))?;
     REGION.store(if added { Region::BASE } else { 0 }, Ordering::SeqCst);
     if !added {
-        eprintln!("campaigns: features.campaigns is off; one campaign, as retail");
+        logging::info!(target: "campaigns", "features.campaigns is off; one campaign, as retail");
     }
     Ok(added)
 }

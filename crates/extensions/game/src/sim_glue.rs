@@ -249,8 +249,8 @@ impl Inner {
         if s.end.is_none() {
             s.end = Some(end);
             s.phase = Phase::Over;
-            eprintln!(
-                "sim: match over ({}) at {} ticks, {:.1}x real time",
+            logging::info!(
+                target: "sim", "match over ({}) at {} ticks, {:.1}x real time",
                 end.name(),
                 s.tally.ticks(),
                 speed(self, s).speedup()
@@ -759,8 +759,8 @@ impl Sim {
             let map = &self.0.matched.config.map;
             let job = sim_bench::drops::Job::new(d, map, self.0.matched.bots.len() as u32)
                 .map_err(anyhow::Error::msg)?;
-            eprintln!(
-                "sim: drops: {} planned on {} targets, {} seats, control {}",
+            logging::info!(
+                target: "sim", "drops: {} planned on {} targets, {} seats, control {}",
                 job.planned(),
                 job.targets().len(),
                 self.0.matched.bots.len(),
@@ -775,8 +775,8 @@ impl Sim {
             let map = &self.0.matched.config.map;
             let job = sim_bench::bounces::Job::new(b, map, self.0.matched.bots.len() as u32)
                 .map_err(anyhow::Error::msg)?;
-            eprintln!(
-                "sim: bounces: at most {} trials on {} sites in {} batches, {} seats",
+            logging::info!(
+                target: "sim", "bounces: at most {} trials on {} sites in {} batches, {} seats",
                 job.planned(),
                 job.sites(),
                 job.batches(),
@@ -852,8 +852,8 @@ impl Sim {
                     let q = agent::sim::calls::shared();
                     match features.add(&agent::sim::calls::CallsFeature(q.clone())) {
                         Ok(true) => crate::sim_bounces::set_calls(q),
-                        Ok(false) => eprintln!(
-                            "sim: bounces: agent-calls is switched off by H2_FEATURES; no trial can be placed"
+                        Ok(false) => logging::info!(
+                            target: "sim", "bounces: agent-calls is switched off by H2_FEATURES; no trial can be placed"
                         ),
                         Err(e) => bail!("sim: bounces: agent-calls: {e}"),
                     }
@@ -869,16 +869,16 @@ impl Sim {
                     let q = agent::sim::calls::shared();
                     match features.add(&agent::sim::calls::CallsFeature(q.clone())) {
                         Ok(true) => crate::sim_drops::set_calls(q),
-                        Ok(false) => eprintln!(
-                            "sim: drops: agent-calls is switched off by H2_FEATURES; no drop can be placed"
+                        Ok(false) => logging::info!(
+                            target: "sim", "drops: agent-calls is switched off by H2_FEATURES; no drop can be placed"
                         ),
                         Err(e) => bail!("sim: drops: agent-calls: {e}"),
                     }
                 }
             }
         }
-        eprintln!(
-            "sim: {} on {}, {} bot(s), {} ({})",
+        logging::info!(
+            target: "sim", "{} on {}, {} bot(s), {} ({})",
             self.0.path.display(),
             self.0.matched.config.map,
             self.0.matched.bots.len(),
@@ -1014,20 +1014,20 @@ impl Sim {
         // The drops' proven targets into the run's verified file, before
         // the report says where.
         if let Some(note) = crate::sim_drops::save() {
-            eprintln!("sim: {note}");
+            logging::info!(target: "sim", "{note}");
             self.0.lock().notes.push(note);
         }
         if let Some(note) = crate::sim_bounces::save() {
-            eprintln!("sim: {note}");
+            logging::info!(target: "sim", "{note}");
             self.0.lock().notes.push(note);
         }
         let mut r = self.report();
         if let Some(note) = self.write_trace(&r) {
-            eprintln!("sim: {note}");
+            logging::info!(target: "sim", "{note}");
             r.notes.push(note);
         }
-        eprintln!(
-            "sim: {} after {} ticks ({:.0} game s) in {:.1} s: {:.2}x real time ({:.2}x with the boot)",
+        logging::info!(
+            target: "sim", "{} after {} ticks ({:.0} game s) in {:.1} s: {:.2}x real time ({:.2}x with the boot)",
             r.result.end.name(),
             r.ticks,
             r.game_seconds,
@@ -1036,8 +1036,8 @@ impl Sim {
             r.wall.process_speedup
         );
         for p in &r.players {
-            eprintln!(
-                "sim:   {:<12} score {:>3}  kills {:>3}  deaths {:>3}  accuracy {:.2}  stuck {:.0} s",
+            logging::info!(
+                target: "sim", "  {:<12} score {:>3}  kills {:>3}  deaths {:>3}  accuracy {:.2}  stuck {:.0} s",
                 p.name,
                 p.score,
                 p.kills,
@@ -1050,7 +1050,7 @@ impl Sim {
             let text = serde_json::to_string_pretty(&r)?;
             std::fs::write(path, text)
                 .with_context(|| format!("writing the report {}", path.display()))?;
-            eprintln!("sim: report {}", path.display());
+            logging::info!(target: "sim", "report {}", path.display());
         }
         // A read recording (H2_SIM_STORE_RECORD) is written with the
         // report, merged into what the file already holds.
@@ -1640,8 +1640,8 @@ impl hooks::Feature for SimMetrics {
             if let Some(r) = s.spatial.as_mut() {
                 match places {
                     Some(Ok((starts, items))) => r.set_places(starts, items),
-                    Some(Err(e)) => eprintln!(
-                        "sim: spatial: the scenario's places faulted at {:#x}",
+                    Some(Err(e)) => logging::info!(
+                        target: "sim", "spatial: the scenario's places faulted at {:#x}",
                         e.addr
                     ),
                     None => {}
@@ -1657,7 +1657,7 @@ impl hooks::Feature for SimMetrics {
             s.setup.enter(SetupStage::Bind, Instant::now());
             s.pages.base = None;
             s.pages.wanted = false;
-            eprintln!("sim: match started at tick {tick}");
+            logging::info!(target: "sim", "match started at tick {tick}");
         });
         let me = Arc::clone(&self.sim);
         let arena_buffer = b
@@ -1812,8 +1812,8 @@ impl hooks::Feature for SimMetrics {
                         s.pages.base = None;
                         s.pages.wanted = s.pages.enabled;
                         s.trace_start(tick);
-                        eprintln!(
-                            "sim: the tick jumped to {tick} (a snapshot load); counting from here"
+                        logging::info!(
+                            target: "sim", "the tick jumped to {tick} (a snapshot load); counting from here"
                         );
                     }
                     for p in shooters(&snap, &fired) {
@@ -1991,7 +1991,7 @@ impl hooks::Feature for SimMetrics {
                 let rt = Arc::clone(c.ctx.runtime());
                 let mut g = rt.memory();
                 if let Err(e) = write_spawn_words(&mut g, me.matched.config.seed) {
-                    eprintln!("sim: the spawn words were not written: {e:?}");
+                    logging::warn!(target: "sim", "the spawn words were not written: {e:?}");
                 }
                 Ok(Flow::Continue)
             })
@@ -2011,14 +2011,14 @@ impl hooks::Feature for SimMetrics {
                 let seed = write_seed(&mut g, me.matched.config.seed);
                 let seeded = seed.is_ok();
                 match seed {
-                    Ok(v) => eprintln!("sim: seed {:#010x} written", v),
+                    Ok(v) => logging::info!(target: "sim", "seed {:#010x} written", v),
                     Err(e) => notes.push(format!("the seed was not written: {e:?}")),
                 }
                 drop(g);
                 let mut s = me.lock();
                 s.set_up = seeded;
                 for n in notes {
-                    eprintln!("sim: {n}");
+                    logging::info!(target: "sim", "{n}");
                     if !s.notes.contains(&n) {
                         s.notes.push(n);
                     }
@@ -2054,7 +2054,7 @@ impl hooks::Feature for SimMetrics {
                         let mut s = me.lock();
                         const NOTE: &str = "drill: the word was set to -3 at the start";
                         if !s.notes.iter().any(|n| n == NOTE) {
-                            eprintln!("sim: {NOTE}");
+                            logging::info!(target: "sim", "{NOTE}");
                             s.notes.push(NOTE.into());
                         }
                     }
@@ -2097,7 +2097,7 @@ impl hooks::Feature for SimMetrics {
                         if let Some(e) = crate::sim_drops::error() {
                             let note = format!("drops: {e}");
                             if !s.notes.contains(&note) {
-                                eprintln!("sim: {note}");
+                                logging::info!(target: "sim", "{note}");
                                 s.notes.push(note);
                             }
                         }
@@ -2141,7 +2141,7 @@ impl hooks::Feature for SimMetrics {
                         if let Some(e) = crate::sim_bounces::error() {
                             let note = format!("bounces: {e}");
                             if !s.notes.contains(&note) {
-                                eprintln!("sim: {note}");
+                                logging::info!(target: "sim", "{note}");
                                 s.notes.push(note);
                             }
                         }

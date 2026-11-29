@@ -41,7 +41,7 @@ pub(crate) fn failures() -> Vec<Failure> {
 }
 
 fn failed(hopper: u32, caller: u32, message: String) {
-    eprintln!("live: playlist {hopper} ({caller:#x}): {message}");
+    logging::info!(target: "live", "playlist {hopper} ({caller:#x}): {message}");
     let slot = hopper.min(live_proto::hopper::HOPPERS as u32);
     FAILURES.lock().unwrap_or_else(|e| e.into_inner())
         .insert(slot, Failure { hopper, caller, message });

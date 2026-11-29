@@ -283,8 +283,8 @@ impl hooks::Feature for MapSlots {
                 let mut mem = rt.memory();
                 for (slot, file) in stale {
                     if drop_slot(&mut *mem, slot, &file) {
-                        eprintln!(
-                            "map slots: {file} changed since it was copied; slot {slot} dropped, the next load copies it again"
+                        logging::info!(
+                            target: "map_slots", "{file} changed since it was copied; slot {slot} dropped, the next load copies it again"
                         );
                     }
                 }

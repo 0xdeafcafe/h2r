@@ -324,10 +324,10 @@ impl hooks::Feature for HudSwap {
                 if let Some(h) = hud {
                     match apply(&mut *mem, &h.swaps, style) {
                         Ok(n) if n > 0 => {
-                            eprintln!("hud: {name}: {n} HUD references now {}'s", style.name())
+                            logging::info!(target: "hud", "{name}: {n} HUD references now {}'s", style.name())
                         }
                         Ok(_) => {}
-                        Err(e) => eprintln!("hud: {name}: owners unreadable ({e:?})"),
+                        Err(e) => logging::warn!(target: "hud", "{name}: owners unreadable ({e:?})"),
                     }
                 }
                 // Every activation, so a map after a Halo 1 one gets Halo
@@ -335,12 +335,12 @@ impl hooks::Feature for HudSwap {
                 let centre = hud.and_then(|h| h.sensor);
                 let mut sensor = sensor.lock().unwrap_or_else(|e| e.into_inner());
                 match sensor.activate(&mut *mem, centre, style) {
-                    Ok(true) => eprintln!(
-                        "hud: {name}: motion sensor centred for {}'s HUD",
+                    Ok(true) => logging::info!(
+                        target: "hud", "{name}: motion sensor centred for {}'s HUD",
                         style.name()
                     ),
                     Ok(false) => {}
-                    Err(e) => eprintln!("hud: {name}: motion sensor table unwritable ({e:?})"),
+                    Err(e) => logging::info!(target: "hud", "{name}: motion sensor table unwritable ({e:?})"),
                 }
                 Ok(Flow::Continue)
             })
@@ -369,7 +369,7 @@ pub fn install(
     let mut table = read_campaign_table(data_root);
     table.extend(read_table(packages));
     if !table.is_empty() {
-        eprintln!("hud: HUD swaps for {} converted maps", table.len());
+        logging::info!(target: "hud", "HUD swaps for {} converted maps", table.len());
     }
     registry
         .add(&HudSwap {

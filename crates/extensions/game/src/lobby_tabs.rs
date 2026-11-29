@@ -450,7 +450,7 @@ static NOTICE: Mutex<Option<Notice>> = Mutex::new(None);
 
 /// Shows `reason` on the lobby's status line for [`NOTICE_FOR`].
 pub fn notice(reason: Reason) {
-    eprintln!("lobby tabs: {}", reason.text());
+    logging::info!(target: "lobby_tabs", "{}", reason.text());
     *NOTICE.lock().unwrap_or_else(|e| e.into_inner()) = Some(Notice {
         reason,
         at: Instant::now(),

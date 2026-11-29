@@ -729,7 +729,7 @@ impl Lobby {
             }
             if i.role != Role::Host {
                 i.role = Role::Host;
-                eprintln!("coop-live: hosting a co-op campaign");
+                logging::info!(target: "coop_live", "hosting a co-op campaign");
             }
         }
         self.publish();
@@ -745,7 +745,7 @@ impl Lobby {
             i.role = Role::Idle;
             i.invited.clear();
         }
-        eprintln!("coop-live: left the co-op campaign; the lobby is a custom game again");
+        logging::info!(target: "coop_live", "left the co-op campaign; the lobby is a custom game again");
         if let Some(arm) = &self.arm {
             arm.disarm();
         }
@@ -907,7 +907,7 @@ impl Lobby {
                     if let Some(arm) = &self.arm {
                         arm.disarm();
                     }
-                    eprintln!("coop-live: guest: no longer in a co-op session");
+                    logging::warn!(target: "coop_live", "guest: no longer in a co-op session");
                 }
                 return false;
             }
@@ -918,8 +918,8 @@ impl Lobby {
         }
         let new = !matches!(&i.role, Role::Guest(g) if g.session == guest.session);
         if new {
-            eprintln!(
-                "coop-live: guest: joined {}'s co-op session {}: {} on {}{}",
+            logging::info!(
+                target: "coop_live", "guest: joined {}'s co-op session {}: {} on {}{}",
                 guest.host,
                 guest.session,
                 guest.campaign.label(),
@@ -1093,7 +1093,7 @@ impl Lobby {
             if i.role != Role::Host {
                 i.role = Role::Host;
                 i.advertised = None;
-                eprintln!("coop-live: hosting a co-op campaign in the game's own lobby");
+                logging::info!(target: "coop_live", "hosting a co-op campaign in the game's own lobby");
             }
         }
         self.refresh_line();
@@ -1136,8 +1136,8 @@ impl Lobby {
             i.difficulty = u8::try_from(s.difficulty).unwrap_or(0).min(3);
             i.advertised = Some(key);
         }
-        eprintln!(
-            "coop-live: the lobby holds {} on {}; advertised",
+        logging::info!(
+            target: "coop_live", "the lobby holds {} on {}; advertised",
             found.map_or_else(
                 || format!("campaign {} map {}", s.campaign, s.map),
                 |n| self.levels[n].label().to_owned()
@@ -1187,8 +1187,8 @@ impl Lobby {
         let was = std::mem::replace(&mut self.lock().ping, ms);
         if live_hle::ping_moved(was, ms) {
             match ms {
-                Some(ms) => eprintln!("coop-live: ping {ms} ms"),
-                None if self.in_coop() => eprintln!("coop-live: ping: no answer"),
+                Some(ms) => logging::info!(target: "coop_live", "ping {ms} ms"),
+                None if self.in_coop() => logging::info!(target: "coop_live", "ping: no answer"),
                 None => {}
             }
         }
@@ -1501,7 +1501,7 @@ async fn close(cx: &Cx, screen: u32) -> Result<(), EntryError> {
 /// lobby's is.
 pub async fn host_start(cx: &Cx, lobby: &Lobby, screen: u32) -> Result<(), EntryError> {
     if let Some(b) = lobby.checks().blocker() {
-        eprintln!("coop-live: host: not ready: {b}");
+        logging::warn!(target: "coop_live", "host: not ready: {b}");
         return Ok(());
     }
     let Some(want) = lobby.want() else {
@@ -1522,8 +1522,8 @@ pub async fn host_start(cx: &Cx, lobby: &Lobby, screen: u32) -> Result<(), Entry
             }
             let r = cx.call(g).await?;
             let ok = r.eax & 0xff != 0;
-            eprintln!(
-                "coop-live: host: {} returned {}",
+            logging::info!(
+                target: "coop_live", "host: {} returned {}",
                 call.point.name,
                 if ok { "1" } else { "0 (refused)" }
             );
@@ -1532,8 +1532,8 @@ pub async fn host_start(cx: &Cx, lobby: &Lobby, screen: u32) -> Result<(), Entry
             }
         }
     }
-    eprintln!(
-        "coop-live: host: start {} on {}; back to the lobby: start the game there",
+    logging::info!(
+        target: "coop_live", "host: start {} on {}; back to the lobby: start the game there",
         want.name,
         DIFFICULTIES[usize::from(want.difficulty.min(3))]
     );
@@ -1542,8 +1542,8 @@ pub async fn host_start(cx: &Cx, lobby: &Lobby, screen: u32) -> Result<(), Entry
 
 /// The guest's Ready: back to the lobby to wait for the host's start.
 pub async fn guest_ready(cx: &Cx, lobby: &Lobby, screen: u32) -> Result<(), EntryError> {
-    eprintln!(
-        "coop-live: guest: ready ({}); waiting for the host to start",
+    logging::info!(
+        target: "coop_live", "guest: ready ({}); waiting for the host to start",
         lobby.handshake()
     );
     close(cx, screen).await
@@ -1714,11 +1714,11 @@ impl hooks::Feature for CoopScreens {
                 let want = lobby_mode(mode, std::time::Instant::now());
                 if want != mode {
                     m.set_u32(at, want)?;
-                    eprintln!(
-                        "coop-live: the Co-op Campaign row's lobby: mode {mode} (custom game) set as {want} (co-op campaign)"
+                    logging::info!(
+                        target: "coop_live", "the Co-op Campaign row's lobby: mode {mode} (custom game) set as {want} (co-op campaign)"
                     );
                 } else {
-                    eprintln!("coop-live: lobby mode {mode}");
+                    logging::info!(target: "coop_live", "lobby mode {mode}");
                 }
                 Ok(Flow::Continue)
             });
@@ -1752,7 +1752,7 @@ impl hooks::Feature for CoopScreens {
                     let Some(loader) = crate::list_class::loader_of(JOIN) else {
                         return Ok(hooks::TickFlow::Continue);
                     };
-                    eprintln!("coop-live: guest: opening the join screen");
+                    logging::info!(target: "coop_live", "guest: opening the join screen");
                     c.answer_async(move |cx| -> EntryFuture {
                         Box::pin(open_then_tick(cx, loader))
                     })
@@ -1817,7 +1817,7 @@ async fn start_state(
 /// runs the tick it answered.
 async fn open_then_tick(cx: Cx, loader: u32) -> Result<Ret, EntryError> {
     if let Err(e) = cx.call(GuestCall::new(points::OPEN_SCREEN.base).args([1, loader])).await {
-        eprintln!("coop-live: guest: the join screen did not open: {e:?}");
+        logging::warn!(target: "coop_live", "guest: the join screen did not open: {e:?}");
     }
     let r = cx.call(GuestCall::new(points::GAME_TICK.base)).await?;
     Ok(Ret::new(r.eax, 0))
@@ -1872,15 +1872,15 @@ pub fn install(
         match disc_levels(disc) {
             Ok(l) => l,
             Err(e) => {
-                eprintln!("coop-live: cannot read the disc's campaign levels: {e:#}");
+                logging::warn!(target: "coop_live", "cannot read the disc's campaign levels: {e:#}");
                 Vec::new()
             }
         }
     };
     let named = levels.iter().filter(|l| l.name.is_some()).count();
     if known {
-        eprintln!(
-            "coop-live: {} campaign levels ({named} named){}",
+        logging::info!(
+            target: "coop_live", "{} campaign levels ({named} named){}",
             levels.len(),
             if arm.is_some() { "" } else { "; the co-op hooks are off" }
         );

@@ -81,11 +81,11 @@ pub fn discoverable_socket() -> Option<PathBuf> {
     // must not fail to start over it.
     let dir = path.parent()?;
     if path.as_os_str().len() > MAX_SOCKET_PATH {
-        eprintln!("agent: {} is too long for a socket; not listening by default", path.display());
+        logging::warn!(target: "agent", "{} is too long for a socket; not listening by default", path.display());
         return None;
     }
     if let Err(e) = agent_proto::discover::create_private_dir(dir) {
-        eprintln!("agent: {}: {e}; not listening by default", dir.display());
+        logging::info!(target: "agent", "{}: {e}; not listening by default", dir.display());
         return None;
     }
     Some(path)
@@ -178,8 +178,8 @@ impl AgentGlue {
                 crate::superbounce_verify::set_calls(calls.clone());
                 sim.set_calls(calls)
             }
-            Ok(false) => eprintln!(
-                "agent: agent-calls switched off by H2_FEATURES; sim teleports, give and spawn are off"
+            Ok(false) => logging::info!(
+                target: "agent", "agent-calls switched off by H2_FEATURES; sim teleports, give and spawn are off"
             ),
             Err(e) => anyhow::bail!("agent-calls: {e}"),
         }
@@ -217,8 +217,8 @@ impl AgentGlue {
         // H2_FEATURES can drop it and leave the method's other readings.
         match registry.add(&agent::net::NetFeature) {
             Ok(true) => {}
-            Ok(false) => eprintln!(
-                "agent: agent-net switched off by H2_FEATURES; net.replication counts no events"
+            Ok(false) => logging::info!(
+                target: "agent", "agent-net switched off by H2_FEATURES; net.replication counts no events"
             ),
             Err(e) => anyhow::bail!("agent-net: {e}"),
         }
@@ -432,8 +432,8 @@ impl AgentGlue {
             Ok(true) => true,
             Ok(false) => {
                 agent.set_no_tick_hook();
-                eprintln!(
-                    "agent: switched off by H2_FEATURES; answering between slices only, no pausing"
+                logging::info!(
+                    target: "agent", "switched off by H2_FEATURES; answering between slices only, no pausing"
                 );
                 false
             }
@@ -443,8 +443,8 @@ impl AgentGlue {
         let frames = crate::agent_frames::AgentFrames::default();
         match registry.add(&frames) {
             Ok(true) => frames.views.install_method(&agent),
-            Ok(false) => eprintln!(
-                "agent: agent-frames switched off by H2_FEATURES; render.capture and sim.hashes see no ticks"
+            Ok(false) => logging::info!(
+                target: "agent", "agent-frames switched off by H2_FEATURES; render.capture and sim.hashes see no ticks"
             ),
             Err(e) => anyhow::bail!("agent-frames: {e}"),
         }
@@ -467,19 +467,19 @@ impl AgentGlue {
                 }
                 x.set_input_tap(Some(Box::new(tap)));
             }
-            None => eprintln!("agent: no XAPI input; the input methods are off"),
+            None => logging::info!(target: "agent", "no XAPI input; the input methods are off"),
         }
         // H2_FRAME_STATS and `h2 play` start their own collection; only
         // start a quiet one when neither will.
         if !timeline::phase::enabled() && timeline::phase::Config::from_env().is_none() {
             let window = timeline::phase::Config::DEFAULT_WINDOW_NS;
             if let Err(e) = timeline::phase::start(timeline::phase::Config::live(window)) {
-                eprintln!("agent: frame stats: {e}");
+                logging::info!(target: "agent", "frame stats: {e}");
             }
         }
         for listener in &listeners {
-            eprintln!(
-                "agent: listening on {} (docs/runtime/agent-api.md)",
+            logging::info!(
+                target: "agent", "listening on {} (docs/runtime/agent-api.md)",
                 listener.endpoint()
             );
         }
@@ -561,7 +561,7 @@ impl AgentGlue {
         {
             match listen(&endpoint, &self.agent) {
                 Ok(listener) => self._listeners.push(listener),
-                Err(e) => eprintln!("agent: lab discovery: {e:#}"),
+                Err(e) => logging::info!(target: "agent", "lab discovery: {e:#}"),
             }
         }
         Ok(())

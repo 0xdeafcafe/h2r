@@ -562,7 +562,7 @@ pub fn install(registry: &mut hooks::Registry, disc: &Path) -> anyhow::Result<bo
     let fonts = match Fonts::open(disc) {
         Ok(fonts) => Some(Arc::new(fonts)),
         Err(e) => {
-            eprintln!("ui: font metrics unavailable: {e:#}");
+            logging::debug!(target: "ui", "font metrics unavailable: {e:#}");
             None
         }
     };

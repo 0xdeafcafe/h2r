@@ -80,8 +80,8 @@ pub(super) fn load(opened: &mut Opened, mode: TagId, device: &wgpu::Device, queu
     let models = lit.get_or_insert_with(|| LitObjects::new(device));
     if sections.is_empty() {
         // `0x0004c690` walks the same parts and draws none of them.
-        eprintln!(
-            "native-objects: sky model {:#010x} has no part with a layer-15 pass; it draws nothing, as on the Xbox",
+        logging::info!(
+            target: "native_objects", "sky model {:#010x} has no part with a layer-15 pass; it draws nothing, as on the Xbox",
             mode.0
         );
         return Ok(sections);

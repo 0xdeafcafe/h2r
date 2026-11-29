@@ -185,7 +185,7 @@ pub fn set_ours(plan: &Plan, store: Option<&Store>) -> Result<(), Reason> {
     if plan.firefight {
         let store = store.ok_or(Reason::NoSettings)?;
         store.set(ff::ENABLED.key, Value::Bool(true)).map_err(|e| {
-            eprintln!("lobby tabs: {}: {e}", ff::ENABLED.key);
+            logging::info!(target: "lobby_tabs", "{}: {e}", ff::ENABLED.key);
             Reason::NoSettings
         })?;
     }
@@ -343,7 +343,7 @@ pub async fn run_to(
             .map(|r| super::header::shown(&r, present, crate::lobby_start::mode()))
     };
     let Some(shown) = cx.read(read) else {
-        eprintln!("lobby tabs: a switch to {} with the lobby unreadable", to.label());
+        logging::warn!(target: "lobby_tabs", "a switch to {} with the lobby unreadable", to.label());
         return Ok(());
     };
     match ask(&shown, to) {
@@ -374,7 +374,7 @@ pub async fn run(
             Ok(())
         }
         Ok(Ok(())) => {
-            eprintln!("lobby tabs: {} to {}", from.label(), to.label());
+            logging::info!(target: "lobby_tabs", "{} to {}", from.label(), to.label());
             Ok(())
         }
         Err(e) => Err(e),

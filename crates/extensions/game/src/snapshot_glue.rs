@@ -597,7 +597,7 @@ impl agent::SnapshotMachine for BootMachine<'_> {
             let sidecar = ram_image_path(&path);
             write_ram_image(&sidecar, rt.memory().physical_ram())
                 .map_err(|e| unavailable(format!("{}: {e}", sidecar.display())))?;
-            eprintln!("snapshots: RAM image {}", sidecar.display());
+            logging::info!(target: "snapshots", "RAM image {}", sidecar.display());
         }
         let sections: Vec<String> = Snapshot::open(&bytes, &self.shelf.build)
             .map(|s| s.tags().iter().map(ToString::to_string).collect())

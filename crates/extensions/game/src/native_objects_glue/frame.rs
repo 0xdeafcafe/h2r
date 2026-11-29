@@ -129,13 +129,13 @@ fn sort_key(handle: u32, model: u32, part: &DisplayPart) -> SortKey {
     }
 }
 
-/// A dirty pose's gap, logged once per object.
+/// A dirty pose's gap, logged once per object (warn).
 fn log_gap(handle: u32, what: &str, why: &render_bridge::native_scene_lists::FrameModelsError) {
-    static LOGGED: std::sync::Mutex<Option<HashSet<u32>>> = std::sync::Mutex::new(None);
-    let mut logged = LOGGED.lock().unwrap_or_else(|e| e.into_inner());
-    if logged.get_or_insert_with(HashSet::new).insert(handle) {
-        eprintln!("native-objects: object {handle:#x} not drawn {what}: {why}");
-    }
+    logging::warn_once!(
+        target: "native_objects",
+        key: handle,
+        "object {handle:#x} not drawn {what}: {why}"
+    );
 }
 
 impl Glue {

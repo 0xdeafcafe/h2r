@@ -29,7 +29,7 @@ pub fn register_telemetry(
     let Some(film) = film else {
         return Ok(
             telemetry::install(features, config).unwrap_or_else(|error| {
-                eprintln!("live telemetry disabled: {error}");
+                logging::warn!(target: "live_telemetry_disabled", "{error}");
                 None
             }),
         );

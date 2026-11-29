@@ -177,7 +177,7 @@ pub fn install(agent: &agent::Agent, code: Arc<GameCode>) {
             return Err(RpcError::new(code::UNAVAILABLE, why));
         }
         let restart = code.restart.as_ref().expect("restart_refusal checks it");
-        eprintln!("game code: restarting into the full-speed version");
+        logging::info!(target: "game_code", "restarting into the full-speed version");
         restart().map_err(|e| RpcError::new(code::UNAVAILABLE, format!("restart failed: {e}")))?;
         Ok(json!({"restarting": true}))
     });

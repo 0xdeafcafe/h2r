@@ -668,8 +668,8 @@ impl hooks::Feature for Transport {
                     Part::Alone => {}
                     Part::SystemLink => {
                         if !mine.is_default() {
-                            eprintln!(
-                                "variant options: {} off: System Link plays the game's own rules",
+                            logging::info!(
+                                target: "variant_options", "{} off: System Link plays the game's own rules",
                                 mine.summary()
                             );
                         }
@@ -679,8 +679,8 @@ impl hooks::Feature for Transport {
                             // Every start, extras or not: a guest waits for this
                             // game's key, so a stale one must not linger.
                             h.set_session_variant_ext(Some(VariantExt::new(&block, own)));
-                            eprintln!(
-                                "variant options: sent to guests: {} (key {own:016x})",
+                            logging::info!(
+                                target: "variant_options", "sent to guests: {} (key {own:016x})",
                                 mine.summary()
                             );
                             if !mine.is_default() {
@@ -708,21 +708,21 @@ impl hooks::Feature for Transport {
                                         .wrapping_add(OPTIONS_VARIANT)
                                         .wrapping_add(ext::AT as u32);
                                     if !Gm::wr(&mut *mem, at, &b) {
-                                        eprintln!(
-                                            "variant options: the host's could not be written"
+                                        logging::warn!(
+                                            target: "variant_options", "the host's could not be written"
                                         );
                                         return Ok(Flow::Continue);
                                     }
                                 }
                                 set_from_host(Some(b));
-                                eprintln!(
-                                    "variant options: the host's for this game: {}",
+                                logging::info!(
+                                    target: "variant_options", "the host's for this game: {}",
                                     Ext::in_effect(&b).summary()
                                 );
                             }
                             Heard::Wait => {}
                             Heard::Nothing(why) => {
-                                eprintln!("variant options: none from the host: {why}")
+                                logging::info!(target: "variant_options", "none from the host: {why}")
                             }
                         }
                     }

@@ -177,7 +177,7 @@ impl Feature for Capture {
                     let hud = crate::firefight::hud::slot().get().unwrap_or_default();
                     let mode = roles::encode(hud, roles);
                     if let Err(error) = state.host.set_mode(&mode) {
-                        eprintln!("actor-net: mode state at tick {tick}: {error}");
+                        logging::warn!(target: "actor_net", "mode state at tick {tick}: {error}");
                     }
                     // The running rules script's show cues (`message`
                     // calls); empty when no script runs.
@@ -186,7 +186,7 @@ impl Feature for Capture {
                     state.host.set_log_head(log_head());
                     after_capture(&*memory, tick, &state.host)
                 }
-                Err(error) => eprintln!("actor-net: host capture at tick {tick}: {error}"),
+                Err(error) => logging::warn!(target: "actor_net", "host capture at tick {tick}: {error}"),
             }
         });
 

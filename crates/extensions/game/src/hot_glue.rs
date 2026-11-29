@@ -69,8 +69,8 @@ fn install_overrides(agent: &agent::Agent, watch: bool) {
         return;
     }
     let r = agent::hot::watch_overrides(hub, agent_proto::hot::default_override_dir());
-    eprintln!(
-        "render overrides: {} ({} loaded{}; docs/graphics/hot-iteration.md)",
+    logging::info!(
+        target: "render_overrides", "{} ({} loaded{}; docs/graphics/hot-iteration.md)",
         r.dir.as_deref().unwrap_or("-"),
         r.loaded.len(),
         if r.problems.is_empty() {
@@ -268,7 +268,7 @@ impl MetaGlue {
         if let Some(vfs) = &self.vfs {
             let vfs = vfs.lock().unwrap_or_else(|e| e.into_inner());
             if let Err(why) = alias_slots(g, &vfs, &self.overlay) {
-                eprintln!("hot edits: tag {:#010x}: the guest's slot does not read the metadata overlay ({why})", n.tag);
+                logging::warn!(target: "hot_edits", "tag {:#010x}: the guest's slot does not read the metadata overlay ({why})", n.tag);
             }
         }
         let spans: Vec<(u32, Vec<u8>)> = n
@@ -285,8 +285,8 @@ impl MetaGlue {
             Ok(spaces) => {
                 overlay_metadata(&overlay, &name, spaces, n.tag, &spans);
             }
-            Err(why) => eprintln!(
-                "hot edits: tag {:#010x}: not in the metadata overlay ({why}); native copies read the file's bytes",
+            Err(why) => logging::warn!(
+                target: "hot_edits", "tag {:#010x}: not in the metadata overlay ({why}); native copies read the file's bytes",
                 n.tag
             ),
         }
@@ -325,7 +325,7 @@ fn tag_written(g: &mut runtime::Guest, n: &hot_tags::TagWrite) {
         }
         NHDT => {
             if let Err(e) = crate::hud_kit::tag_written(g, n.range.start, n.range.end) {
-                eprintln!("hud kit: an edited nhdt {:#010x} was not copied again ({e:?}); it shows at the next game", n.tag);
+                logging::info!(target: "hud_kit", "an edited nhdt {:#010x} was not copied again ({e:?}); it shows at the next game", n.tag);
             }
         }
         crate::aim_assist::WEAP | crate::aim_assist::MATG => {

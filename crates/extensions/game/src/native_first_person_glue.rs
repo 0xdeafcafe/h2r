@@ -96,7 +96,7 @@ fn reload_on_shader_edit(state: &Mutex<Option<MapState>>, name: &str) {
     drop(state);
     if let Some(retired) = retired {
         retired.retire();
-        eprintln!("native-first-person: {name}: a shader edit reloads the viewmodels");
+        logging::info!(target: "native_first_person", "{name}: a shader edit reloads the viewmodels");
     }
 }
 
@@ -507,8 +507,8 @@ impl Glue {
         if let Err(e) = launched {
             self.refreshing
                 .store(false, std::sync::atomic::Ordering::Release);
-            eprintln!(
-                "native-first-person: could not start the live edit refresh ({e}); the models keep their pixels until the map reloads"
+            logging::warn!(
+                target: "native_first_person", "could not start the live edit refresh ({e}); the models keep their pixels until the map reloads"
             );
         }
     }
@@ -684,8 +684,8 @@ fn count_refusal(why: &str) {
     let mut reasons = REASONS.lock().unwrap_or_else(|e| e.into_inner());
     let reasons = reasons.get_or_insert_with(HashSet::new);
     if reasons.len() < 64 && reasons.insert(why.to_owned()) {
-        eprintln!(
-            "native-first-person: a part is not drawn: {why} (each reason logged once)"
+        logging::warn!(
+            target: "native_first_person", "a part is not drawn: {why} (each reason logged once)"
         );
     }
 }
