@@ -150,3 +150,20 @@ pub fn advance_secondary_timer(st: &mut Stores<'_>, player: Handle) {
         player.set_secondary_timer(remaining - 1);
     }
 }
+
+/// Release a player's unit with a neutral control packet. Its three desired
+/// directions are carried unchanged through the packet and grant no new aim.
+pub fn neutral_unit(st: &mut Stores<'_>, handle: u32) {
+    let unit = st.object_mut(handle).expect("neutral control requires a live unit");
+    unit.set_unit_field(UnitPart::THROTTLE, [0.0; 3]);
+    unit.set_unit_field(UnitPart::WEAPON_VALUE, [0.0; 2]);
+    unit.set_unit_field(UnitPart::CONTROL_ANIMATION, 0);
+    if unit.unit_field(UnitPart::WEAPON_REQUEST) == [-1, -1] {
+        unit.set_unit_field(UnitPart::HELD_LAST, [-1, -1]);
+    }
+    unit.set_unit_field(UnitPart::IDLE_POSE_WANT, -1);
+    unit.set_unit_field(UnitPart::CONTROL_FLAGS, 0);
+    unit.set_unit_field(UnitPart::CONTROL_HEADER, 0x0600_0086);
+    unit.set_unit_field(UnitPart::CONTROL_GAZE, [0.0; 3]);
+    unit.set_unit_field(UnitPart::CONTROL_AIM_ASSIST, [NONE, NONE, NONE, 0, 0, 0, 0, 0, 0]);
+}

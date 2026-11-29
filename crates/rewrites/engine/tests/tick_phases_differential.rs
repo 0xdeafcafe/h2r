@@ -1404,7 +1404,7 @@ fn player_death_fade_matches_the_lifted_leaf() {
 
     for (slot, enabled, priority, tint_ticks, flash_ticks, strength) in cases {
         let mut mem = initial.clone();
-        let screen = SCREEN + 0x30 + slot.wrapping_mul(0xa0);
+        let screen = (SCREEN + 0x30).wrapping_add(slot.wrapping_mul(0xa0));
         if slot != u32::MAX {
             put_u32(&mut mem, BLOCK, SCREEN);
             put_u32(&mut mem, ROWS, ROW);
@@ -1430,5 +1430,43 @@ fn player_death_fade_matches_the_lifted_leaf() {
         lifted_with_regs(0x0015_3bd0, &[], &[], &mut mem, [0, slot, 0, 0, STACK, 0, 0, 0]);
         engine::players_seam::fade::apply(&mut guest, slot, amount).unwrap();
         same_ram(&mem, &guest, "player death fade");
+    }
+}
+
+#[test]
+fn the_neutral_unit_packet_matches_the_lifted_leaf() {
+    use sim_objects::{ObjectRecord, ObjectTable, UnitPart};
+    use sim_players::system::{Stores, leaves};
+
+    let Some(initial) = image_ram() else { return };
+    const OBJECT_ARRAY: u32 = 0x0060_2000;
+    const HEADER: u32 = 0x0060_3000;
+    const UNIT: u32 = 0x0060_4000;
+    const DIRECTIONS: u32 = 0x0060_5000;
+
+    for selection in [[-1, -1], [-1, 0], [0, -1], [1, 0]] {
+        let mut mem = initial.clone();
+        let mut players = sim_players::PlayersState::default();
+        let mut objects = ObjectTable::default();
+        let mut rng = sim_world::Rng::new(0);
+        let mut unit = ObjectRecord::with_core(0, 0, 0x348);
+        unit.body.fill(0x8b);
+        unit.set_unit_field(UnitPart::WEAPON_REQUEST, selection);
+        unit.set_unit_field(UnitPart::DESIRED_FACING, [1.0, 0.0, 0.0]);
+        unit.set_unit_field(UnitPart::DESIRED_AIM, [0.0, 1.0, 0.0]);
+        unit.set_unit_field(UnitPart::DESIRED_LOOK, [0.0, 0.0, 1.0]);
+        let handle = objects.alloc(unit.clone()).unwrap();
+        put_u32(&mut mem, 0x004e_0300, OBJECT_ARRAY);
+        put_u32(&mut mem, OBJECT_ARRAY + 0x44, HEADER);
+        put_u32(&mut mem, HEADER + 8, UNIT);
+        put(&mut mem, UNIT, &unit.body);
+        put_u32(&mut mem, 0x0046_87a8, DIRECTIONS);
+        put(&mut mem, DIRECTIONS, &[0x77; 12]);
+
+        lifted_with_regs(0x0015_0790, &[], &[], &mut mem, [0, 0, 0, 0, STACK, 0, 0, handle.raw()]);
+        let mut st = Stores::new(&mut players, &mut objects, &mut rng);
+        leaves::neutral_unit(&mut st, handle.raw());
+        let got = st.object(handle.raw()).unwrap();
+        assert_eq!(got.body.as_slice(), &mem.bytes[UNIT as usize..UNIT as usize + got.body.len()]);
     }
 }

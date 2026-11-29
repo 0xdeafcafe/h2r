@@ -155,8 +155,7 @@ impl BeforeSeams for Seams<'_, '_, '_> {
     }
 
     async fn no_body(&mut self, st: &mut Stores<'_>, unit: u32) -> Result<(), EntryError> {
-        let call = self.builder(&c::NO_BODY).edi(unit);
-        self.call(st, &c::NO_BODY, call).await?;
+        leaves::neutral_unit(st, unit);
         Ok(())
     }
 
