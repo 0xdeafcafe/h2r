@@ -4605,11 +4605,11 @@ impl ::sim_objects::vehicle_pose::SampleHost for TypedVehicle<'_> {
     fn frame(&self, frame: u32) -> [u32; 3] {
         [0, 4, 8].map(|o| self.u32(frame + o))
     }
-    async fn sample(&mut self, weight: u32, a: u32, scale: u32, words: [u32; 3]) {
+    async fn sample(&mut self, record: u32, weight: u32, a: u32, scale: u32, words: [u32; 3]) {
         self.call(
             None,
             0x1c7100,
-            [Some(weight), Some(scale), Some(a), Some(u32::MAX), None, None],
+            [Some(weight), Some(scale), Some(a), Some(u32::MAX), Some(record), None],
             &[weight, a, scale, words[2], words[0], words[1]],
         );
     }

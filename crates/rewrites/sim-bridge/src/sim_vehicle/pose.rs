@@ -237,8 +237,13 @@ impl SampleHost for SampleCalls {
         [0, 4, 8].map(|o| self.0.u32_at(frame.wrapping_add(o)))
     }
 
-    async fn sample(&mut self, weight: u32, a: u32, scale: u32, words: [u32; 3]) {
+    async fn sample(&mut self, record: u32, weight: u32, a: u32, scale: u32, words: [u32; 3]) {
+        // `1c7100` takes the record in `esi` (retail `f06e0` loads it from
+        // its third argument and keeps it there). Left unset, `esi` is
+        // whatever the last guest code held, and `1c7100` resolves a clip
+        // of garbage through `1daf30` into the preload `1dd9d0`.
         let call = GuestCall::new(SAMPLE)
+            .esi(record)
             .eax(weight)
             .ebx(NONE)
             .ecx(scale)
