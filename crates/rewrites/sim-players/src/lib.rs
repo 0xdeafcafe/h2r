@@ -301,6 +301,37 @@ impl PlayersState {
         Ok(())
     }
 
+    /// User `user`'s first-person block as the typed store, `None` while no
+    /// game holds the block or for a user past the four.
+    pub fn block(&self, user: usize) -> Option<seats::first_person::block::Block> {
+        if self.first_person.addr == 0 || user >= FIRST_PERSON_USERS {
+            return None;
+        }
+        let at = user * FIRST_PERSON_USER_SIZE;
+        seats::first_person::block::Block::from_bytes(&self.first_person.bytes[at..at + FIRST_PERSON_USER_SIZE])
+    }
+
+    /// Store `block` as user `user`'s, the inverse of [`Self::block`].
+    /// Returns whether a block was held to store it in.
+    pub fn set_block(&mut self, user: usize, block: &seats::first_person::block::Block) -> bool {
+        if self.first_person.addr == 0 || user >= FIRST_PERSON_USERS {
+            return false;
+        }
+        let at = user * FIRST_PERSON_USER_SIZE;
+        self.first_person.bytes[at..at + FIRST_PERSON_USER_SIZE].copy_from_slice(block.as_bytes());
+        true
+    }
+
+    /// Write the first-person block to the guest, where the guest callees
+    /// and the readers that remain find it. The block is the store's; the
+    /// row moves it out before each guest call and at its end.
+    pub fn scatter_first_person<M: MemMut + ?Sized>(&self, m: &mut M) -> Result<(), Fault> {
+        if self.first_person.addr != 0 {
+            m.write_bytes(self.first_person.addr, &self.first_person.bytes)?;
+        }
+        Ok(())
+    }
+
     /// Capture the first-person block at the end of the row, including
     /// writes made after its final callout.
     pub fn capture_first_person<M: Mem + ?Sized>(&mut self, m: &M) -> Result<(), Fault> {
