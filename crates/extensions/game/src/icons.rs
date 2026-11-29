@@ -292,13 +292,20 @@ pub fn shown_unit_now(unit: u16) -> u16 {
 pub fn install(rt: &runtime::Runtime, icons: Arc<Icons>) -> anyhow::Result<()> {
     *SHOWING.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::clone(&icons));
     let (first, last) = (BUTTON_UNITS[0].0, BUTTON_UNITS[BUTTON_UNITS.len() - 1].0);
-    for (addr, name, arg) in [
-        (GLYPH_LOOKUP, "boot:icons-glyph-lookup", 4u32),
-        (GLYPH_LOOKUP_CALLBACK, "boot:icons-glyph-callback", 0xc),
+    for (addr, name, arg, required) in [
+        (GLYPH_LOOKUP, "boot:icons-glyph-lookup", 4u32, true),
+        // The push-buffer glyph callback runs only on the guest text draw.
+        // The native text path swaps units itself ([`shown_unit_now`]), and
+        // a pruned image drops this function (nothing live calls it), so
+        // there is nothing to hook.
+        (GLYPH_LOOKUP_CALLBACK, "boot:icons-glyph-callback", 0xc, false),
     ] {
-        let original = rt
-            .resolve_original(addr)
-            .ok_or_else(|| anyhow::anyhow!("icons: no generated function at {addr:#x}"))?;
+        let Some(original) = rt.resolve_original(addr) else {
+            if required {
+                anyhow::bail!("icons: no generated function at {addr:#x}");
+            }
+            continue;
+        };
         let icons = Arc::clone(&icons);
         rt.edit_dispatch(|d| {
             d.register_override(addr, name, move |cpu, ctx, selector| {
@@ -556,6 +563,30 @@ mod tests {
         let bytes = synthetic_font(&[0xe100, 0xe220]);
         assert!(icons.patch_font(&bytes).is_none());
         assert_eq!(icons.shown(0xe100), 0xe100);
+    }
+
+    /// A pruned image drops the push-buffer glyph callback: the install
+    /// hooks the lookup alone; without the lookup it refuses by name.
+    #[test]
+    fn a_pruned_glyph_callback_is_not_hooked_and_a_missing_lookup_refuses() {
+        use runtime::guest::Permissions;
+        use runtime::{CpuAbi, Dispatch, ExecCtxOpaque, Guest, Runtime, TransferAbi};
+        unsafe extern "C" fn original(_: *mut CpuAbi, _: *mut ExecCtxOpaque, _: u32) -> TransferAbi {
+            TransferAbi::stop(0)
+        }
+        let icons = || Arc::new(Icons::with_parts(options("playstation", false), None, None));
+        let mut dispatch = Dispatch::default();
+        // SAFETY: the synthetic original follows the generated-handler ABI.
+        unsafe { dispatch.register_generated(GLYPH_LOOKUP, runtime::cpu::ABI_VERSION, original) }.unwrap();
+        let mut guest = Guest::new();
+        guest.map_zeroed(0x140000, 0x1000, Permissions::RX).unwrap();
+        install(&Runtime::new(guest, dispatch), icons()).unwrap();
+
+        let mut dispatch = Dispatch::default();
+        // SAFETY: as above.
+        unsafe { dispatch.register_generated(GLYPH_LOOKUP_CALLBACK, runtime::cpu::ABI_VERSION, original) }.unwrap();
+        let err = install(&Runtime::new(Guest::new(), dispatch), icons()).unwrap_err();
+        assert!(err.to_string().contains("0x1407d0"), "{err}");
     }
 
     #[test]
