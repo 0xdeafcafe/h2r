@@ -44,6 +44,7 @@ workspace_library(
         "//crates/hooking/guest-layout:guest-layout",
         "//crates/rewrites/sim-core:sim-core",
         "//crates/rewrites/sim-world:sim-world",
+        "//crates/recompiler/x87:x87",
     ],
 )
 
@@ -63,5 +64,6 @@ workspace_test(
         "//crates/hooking/guest-layout:guest-layout",
         "//crates/rewrites/sim-core:sim-core",
         "//crates/rewrites/sim-world:sim-world",
+        "//crates/recompiler/x87:x87",
     ],
 )

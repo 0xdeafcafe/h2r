@@ -25,6 +25,8 @@ pub mod light;
 pub mod lights;
 pub mod phase;
 pub mod projectile;
+pub mod projectile_part;
+pub mod projectile_step;
 pub mod pool;
 pub mod table;
 pub mod unit;
@@ -40,6 +42,7 @@ pub mod bounds;
 pub mod synth;
 
 pub use object_core::ObjectCore;
+pub use projectile_part::ProjectilePart;
 pub use defs::{Def, DefTable};
 pub use events::{Damage, Kill, SimEvent};
 pub use heap::BlockPool;

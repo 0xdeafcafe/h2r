@@ -3,12 +3,13 @@
 //! field names. Add a record to [`RECORDS`] when it is declared.
 
 use guest_layout::RecordImage;
-use sim_objects::{LightRecord, ObjectCore};
+use sim_objects::{LightRecord, ObjectCore, ProjectilePart};
 use sim_players::{Player, PlayerGlobals};
 
 /// Every typed record the simulation holds: its name and untyped bytes.
 const RECORDS: &[(&str, usize)] = &[
     (ObjectCore::NAME, ObjectCore::UNTYPED),
+    (ProjectilePart::NAME, ProjectilePart::UNTYPED),
     (LightRecord::NAME, LightRecord::UNTYPED),
     (Player::NAME, Player::UNTYPED),
     (PlayerGlobals::NAME, PlayerGlobals::UNTYPED),
