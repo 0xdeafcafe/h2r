@@ -393,7 +393,7 @@ fn stream(
 enum Expect {
     /// Must match the guest when it runs.
     Match,
-    /// Must decline (remap, direct test).
+    /// Must decline (direct test).
     Decline,
 }
 
@@ -464,9 +464,21 @@ fn case(
     c.xmm[1][..4].copy_from_slice(&frame.to_le_bytes());
     c.xmm[4][..4].copy_from_slice(&weight.to_le_bytes());
 
-    let remap = rng.chance(12);
+    // A remap (kinds 1 and 2): per source node an enable bit and an i16
+    // target, some negative or past any cap, some shared; a height scale.
+    let remap = rng.chance(6);
     if remap {
+        m.word(REMAP + 0xc, REMAP + 0x40);
+        m.word(REMAP + 0x14, REMAP + 0xc0);
+        m.store(REMAP + 0x18, &rng.float(0.5, 2.0).to_le_bytes());
         m.store(REMAP + 0x1c, &[rng.below(2) as u8]);
+        for k in 0..2 {
+            m.word(REMAP + 0xc0 + 4 * k, rng.next() | rng.next());
+        }
+        for n in 0..48u32 {
+            let target = rng.below(50) as i16 - 2;
+            m.store(REMAP + 0x40 + 2 * n, &target.to_le_bytes());
+        }
     }
     let cap = match rng.below(6) {
         0 => rng.below(nodes + 1),
@@ -511,7 +523,7 @@ fn case(
     }
     c.esi = VIEW;
     let active = weight > small;
-    if active && (remap || (direct && replace && lens[1] != 0)) {
+    if active && direct && replace && lens[1] != 0 {
         Expect::Decline
     } else {
         Expect::Match

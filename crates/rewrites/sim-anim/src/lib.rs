@@ -47,7 +47,9 @@ pub mod store;
 pub use clip::{Channel, Clip, Layout, Shape, Sizes, Stream, Which};
 pub use codec::{Frame, RotOp, VecOp, Vector};
 pub use graph_walk::{GraphNode, GraphWalk, graph_matrices, graph_matrices_guest, graph_order};
-pub use kernel::{Effects, Mode, Ops, Record, Refusal, Request, Secondary, Unsupported, sample};
+pub use kernel::{
+    Effects, Mode, Ops, Record, Refusal, Remap, Request, Secondary, Unsupported, sample,
+};
 pub use markers::{
     Constants as MarkerConstants, Marker, Selection, basis, find_group, model_markers, select,
 };
@@ -56,8 +58,6 @@ pub use skeleton::{Constants, Walk, build_matrices, build_matrices_guest};
 pub use store::ClipStore;
 
 #[cfg(test)]
-mod tests;
-#[cfg(test)]
 mod graph_walk_tests;
 #[cfg(test)]
 mod markers_tests;
@@ -65,3 +65,5 @@ mod markers_tests;
 mod palette_tests;
 #[cfg(test)]
 mod skeleton_tests;
+#[cfg(test)]
+mod tests;

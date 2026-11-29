@@ -8,6 +8,10 @@
 //! node count whose mask bit is set gets the codec's sample, blended with
 //! a second frame when the request has one, and combined into the record
 //! by the mode.
+//!
+//! With a [`Remap`] (kinds 1 and 2, anim-sampling.md "Remapped
+//! skeletons") the walk is the same, but each source node writes the
+//! record its remap entry names, and the mask is tested on that record.
 use crate::clip::{Channel, Clip, Stream, Which};
 use crate::codec::{Ctx, Frame, RotOp, VecOp, Vector};
 use sim_core::det::{self, Fp};
@@ -51,6 +55,23 @@ pub struct Secondary {
     pub blend: u32,
 }
 
+/// The skeleton remap (`0x504478`, kinds 1 and 2 at `0x504454`): which
+/// record each source node of the animation writes.
+#[derive(Clone, Copy, Debug)]
+pub struct Remap<'a> {
+    /// Per source node below the count: the record it writes, or `None`
+    /// when its enable bit (`[remap + 0x14]`, one bit per node) is clear
+    /// or its target (`[remap + 0xc]`, i16 per node) is outside
+    /// `0..cap`. Needed only for the nodes the walk reaches.
+    pub targets: &'a [Option<u16>],
+    /// Kind 2 (`remap + 0x1c` bit 0): translation and scale walk node 0
+    /// only (the count is clamped to 1 after the rotations).
+    pub root_only: bool,
+    /// `remap + 0x18` (f32): in modes 1 to 3, source node 0's sampled
+    /// translation z is multiplied by it before the mode combines it.
+    pub z_scale: u32,
+}
+
 /// Everything the evaluators read besides the clip and the records, as
 /// the setup in `0x2798a0` leaves it.
 #[derive(Clone, Copy, Debug)]
@@ -60,8 +81,10 @@ pub struct Request<'a> {
     pub weight: u32,
     /// `0x50445c`: nodes at or above it are skipped.
     pub count: i32,
-    /// `0x50447c`: one bit per node, LSB first.
+    /// `0x50447c`: one bit per record, LSB first.
     pub mask: Option<&'a [u32]>,
+    /// `None` is kind 0: source node `n` writes record `n`.
+    pub remap: Option<Remap<'a>>,
     pub frame: Frame,
     pub secondary: Option<Secondary>,
     /// `0x45dbc0` and the first word of `0x47ffc0`, read from the image.
@@ -89,7 +112,8 @@ pub struct Effects {
 /// Why [`sample`] cannot reproduce a call.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Refusal {
-    /// The record or written buffers are shorter than the node count.
+    /// The record or written buffers are shorter than the node count (a
+    /// remap target), or the remap has no entry for a live node.
     Records,
     /// The setup evaluates a stream the clip does not hold.
     NoStream(Which),
@@ -99,9 +123,19 @@ pub enum Refusal {
     UnknownOp { which: Which, channel: Channel },
     /// The codec cannot read the sample: a key or value past the blob, or
     /// (`misaligned`) a `movaps` key off 16 bytes.
-    Codec { which: Which, channel: Channel, node: usize, track: u32, misaligned: bool },
+    Codec {
+        which: Which,
+        channel: Channel,
+        node: usize,
+        track: u32,
+        misaligned: bool,
+    },
     /// Mode 0 with a second frame reaches a live node ("Broken variants").
-    Broken { which: Which, channel: Channel, node: usize },
+    Broken {
+        which: Which,
+        channel: Channel,
+        node: usize,
+    },
     /// An operation raised an SSE exception the MXCSR leaves unmasked.
     Unmasked,
 }
@@ -112,14 +146,33 @@ impl std::fmt::Display for Refusal {
             Self::Records => write!(f, "records shorter than the node count"),
             Self::NoStream(which) => write!(f, "no {which:?} stream"),
             Self::Mask { node } => write!(f, "no mask word for node {node}"),
-            Self::UnknownOp { which, channel } => write!(f, "unknown {which:?} {channel:?} codec function"),
-            Self::Codec { which, channel, node, track, misaligned } => write!(
+            Self::UnknownOp { which, channel } => {
+                write!(f, "unknown {which:?} {channel:?} codec function")
+            }
+            Self::Codec {
+                which,
+                channel,
+                node,
+                track,
+                misaligned,
+            } => write!(
                 f,
                 "{which:?} {channel:?} node {node} track {track}: {}",
-                if misaligned { "movaps key off 16 bytes" } else { "a read past the blob" }
+                if misaligned {
+                    "movaps key off 16 bytes"
+                } else {
+                    "a read past the blob"
+                }
             ),
-            Self::Broken { which, channel, node } => {
-                write!(f, "mode 0 with a second frame reaches {which:?} {channel:?} node {node}")
+            Self::Broken {
+                which,
+                channel,
+                node,
+            } => {
+                write!(
+                    f,
+                    "mode 0 with a second frame reaches {which:?} {channel:?} node {node}"
+                )
             }
             Self::Unmasked => write!(f, "unmasked SSE exception"),
         }
@@ -163,28 +216,62 @@ pub(crate) fn product(fp: &mut Fp, a: Vec4, b: Vec4, sign: u32) -> Vec4 {
     fp.sub4(x, u)
 }
 
-/// The live `(node, track)` pairs of one channel: below the count, mask
-/// bit set. A mask too short for a live node declines.
+/// One evaluated node: the source node of the animation, its track (rank
+/// among the stream's flagged nodes for the channel) and the record it
+/// writes.
+#[derive(Clone, Copy, Debug)]
+struct Live {
+    source: usize,
+    track: u32,
+    record: usize,
+}
+
+/// The live nodes of one channel: flagged, below the count, mapped to a
+/// record by the remap (kinds 1 and 2), and that record's mask bit set.
+/// A node the remap or the mask drops still takes its track. A mask too
+/// short for a live record declines.
 fn live<'s>(
     s: &'s Stream,
     c: Channel,
     count: usize,
     mask: Option<&'s [u32]>,
-) -> impl Iterator<Item = Result<(usize, u32), Refusal>> + 's {
+    remap: Option<Remap<'s>>,
+) -> impl Iterator<Item = Result<Live, Refusal>> + 's {
     s.flagged[c as usize]
         .iter()
         .take_while(move |&&(node, _)| usize::from(node) < count)
         .filter_map(move |&(node, track)| {
-            let n = usize::from(node);
-            let on = match mask {
-                None => true,
-                Some(words) => match words.get(n >> 5) {
-                    Some(w) => w >> (n & 31) & 1 != 0,
-                    None => return Some(Err(Refusal::Mask { node: n })),
+            let source = usize::from(node);
+            let record = match remap {
+                None => source,
+                Some(r) => match r.targets.get(source) {
+                    Some(&Some(t)) => usize::from(t),
+                    Some(None) => return None,
+                    None => return Some(Err(Refusal::Records)),
                 },
             };
-            on.then_some(Ok((n, u32::from(track))))
+            let on = match mask {
+                None => true,
+                Some(words) => match words.get(record >> 5) {
+                    Some(w) => w >> (record & 31) & 1 != 0,
+                    None => return Some(Err(Refusal::Mask { node: record })),
+                },
+            };
+            on.then_some(Ok(Live {
+                source,
+                track: u32::from(track),
+                record,
+            }))
         })
+}
+
+/// The count a channel walks: kind 2 clamps it to 1 for translation and
+/// scale.
+fn channel_count(req: &Request, c: Channel, count: usize) -> usize {
+    match req.remap {
+        Some(r) if r.root_only && c != Channel::Rotation => count.min(1),
+        _ => count,
+    }
 }
 
 struct Walk<'a, 'r> {
@@ -203,18 +290,38 @@ impl Walk<'_, '_> {
         let req = self.req;
         let (mode, w, one, sign) = (req.mode, req.weight, req.one, req.sign);
 
-        for item in live(s, Channel::Rotation, self.count, req.mask) {
-            let (node, track) = item?;
-            let channel = Channel::Rotation;
+        let channel = Channel::Rotation;
+        for item in live(
+            s,
+            channel,
+            channel_count(req, channel, self.count),
+            req.mask,
+            req.remap,
+        ) {
+            let Live {
+                source,
+                track,
+                record,
+            } = item?;
             let op = ops.rotation.ok_or(Refusal::UnknownOp { which, channel })?;
-            let codec = |cx: &Ctx| Refusal::Codec { which, channel, node, track, misaligned: cx.misaligned };
-            let mut v = op.sample(&mut self.cx, clip, s, track, req.frame).ok_or_else(|| codec(&self.cx))?;
+            let codec = |cx: &Ctx| Refusal::Codec {
+                which,
+                channel,
+                node: source,
+                track,
+                misaligned: cx.misaligned,
+            };
+            let mut v = op
+                .sample(&mut self.cx, clip, s, track, req.frame)
+                .ok_or_else(|| codec(&self.cx))?;
             if let Some(sec) = req.secondary {
-                let q = op.sample(&mut self.cx, clip, s, track, sec.frame).ok_or_else(|| codec(&self.cx))?;
+                let q = op
+                    .sample(&mut self.cx, clip, s, track, sec.frame)
+                    .ok_or_else(|| codec(&self.cx))?;
                 v = nlerp(&mut self.cx.fp, v, q, sec.blend, sign);
             }
             let fp = &mut self.cx.fp;
-            let rec: Vec4 = self.records[node][0..4].try_into().unwrap();
+            let rec: Vec4 = self.records[record][0..4].try_into().unwrap();
             let out = match mode {
                 Mode::Replace => v,
                 Mode::Blend => nlerp(fp, rec, v, w, sign),
@@ -228,8 +335,8 @@ impl Walk<'_, '_> {
                     product(fp, rec, [head[0], head[1], head[2], last], sign)
                 }
             };
-            self.records[node][0..4].copy_from_slice(&out);
-            self.written[node] |= ROTATION;
+            self.records[record][0..4].copy_from_slice(&out);
+            self.written[record] |= ROTATION;
         }
 
         for (channel, v, ops_of, at, bit) in [
@@ -243,13 +350,33 @@ impl Walk<'_, '_> {
             (Channel::Scale, Vector::Scale, ops.scale, 7, SCALE),
         ] {
             let n = if v == Vector::Translation { 3 } else { 1 };
-            for item in live(s, channel, self.count, req.mask) {
-                let (node, track) = item?;
+            for item in live(
+                s,
+                channel,
+                channel_count(req, channel, self.count),
+                req.mask,
+                req.remap,
+            ) {
+                let Live {
+                    source,
+                    track,
+                    record,
+                } = item?;
                 let op = ops_of.ok_or(Refusal::UnknownOp { which, channel })?;
-                let codec = |cx: &Ctx| Refusal::Codec { which, channel, node, track, misaligned: cx.misaligned };
-                let mut p = op.sample(&mut self.cx, clip, s, v, track, req.frame).ok_or_else(|| codec(&self.cx))?;
+                let codec = |cx: &Ctx| Refusal::Codec {
+                    which,
+                    channel,
+                    node: source,
+                    track,
+                    misaligned: cx.misaligned,
+                };
+                let mut p = op
+                    .sample(&mut self.cx, clip, s, v, track, req.frame)
+                    .ok_or_else(|| codec(&self.cx))?;
                 if let Some(sec) = req.secondary {
-                    let q = op.sample(&mut self.cx, clip, s, v, track, sec.frame).ok_or_else(|| codec(&self.cx))?;
+                    let q = op
+                        .sample(&mut self.cx, clip, s, v, track, sec.frame)
+                        .ok_or_else(|| codec(&self.cx))?;
                     let fp = &mut self.cx.fp;
                     for i in 0..n {
                         let d = fp.sub(q[i], p[i]);
@@ -258,7 +385,15 @@ impl Walk<'_, '_> {
                     }
                 }
                 let fp = &mut self.cx.fp;
-                let rec = &mut self.records[node][at..at + n];
+                // Kinds 1 and 2 outside mode 0 scale the root's height.
+                if let Some(r) = req.remap
+                    && v == Vector::Translation
+                    && mode != Mode::Replace
+                    && source == 0
+                {
+                    p[2] = fp.mul(r.z_scale, p[2]);
+                }
+                let rec = &mut self.records[record][at..at + n];
                 for i in 0..n {
                     let (r, x) = (rec[i], p[i]);
                     rec[i] = match (mode, v) {
@@ -282,7 +417,7 @@ impl Walk<'_, '_> {
                         }
                     };
                 }
-                self.written[node] |= bit;
+                self.written[record] |= bit;
             }
         }
         Ok(())
@@ -290,7 +425,8 @@ impl Walk<'_, '_> {
 }
 
 /// Evaluate `req` over `clip` into `records` (the guest's records for
-/// nodes `0..count`, as read before the call; for [`Mode::Replace`] their
+/// nodes `0..count`, or up to the highest remap target, as read before
+/// the call; for [`Mode::Replace`] their
 /// contents do not matter). `written` gets the channel bits each node's
 /// record took. On `Err` the buffers hold partial results and the call
 /// must be left to the guest; on `Ok` the written fields are exactly what
@@ -302,7 +438,17 @@ pub fn sample(
     written: &mut [u8],
 ) -> Result<Effects, Refusal> {
     let count = usize::try_from(req.count).unwrap_or(0);
-    if records.len() < count || written.len() < count {
+    let span = match req.remap {
+        None => count,
+        Some(r) => r
+            .targets
+            .iter()
+            .flatten()
+            .map(|&t| usize::from(t) + 1)
+            .max()
+            .unwrap_or(0),
+    };
+    if records.len() < span || written.len() < span {
         return Err(Refusal::Records);
     }
     let mut walk = Walk {
@@ -335,13 +481,21 @@ pub fn sample(
             }
             let s = clip.stream(which).ok_or(Refusal::NoStream(which))?;
             for channel in [Channel::Rotation, Channel::Translation, Channel::Scale] {
-                if let Some(item) = live(s, channel, walk.count, req.mask).next() {
-                    let (node, _) = item?;
-                    return Err(Refusal::Broken { which, channel, node });
+                let count = channel_count(req, channel, walk.count);
+                if let Some(item) = live(s, channel, count, req.mask, req.remap).next() {
+                    let node = item?.source;
+                    return Err(Refusal::Broken {
+                        which,
+                        channel,
+                        node,
+                    });
                 }
             }
         }
-        return Ok(Effects { mmx: false, mxcsr: req.mxcsr });
+        return Ok(Effects {
+            mmx: false,
+            mxcsr: req.mxcsr,
+        });
     }
 
     for (which, ops) in streams {
@@ -352,5 +506,8 @@ pub fn sample(
     if !walk.cx.fp.exact() {
         return Err(Refusal::Unmasked);
     }
-    Ok(Effects { mmx: walk.cx.mmx, mxcsr: walk.cx.fp.mxcsr().unwrap_or(req.mxcsr) })
+    Ok(Effects {
+        mmx: walk.cx.mmx,
+        mxcsr: walk.cx.fp.mxcsr().unwrap_or(req.mxcsr),
+    })
 }

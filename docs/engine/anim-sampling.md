@@ -45,7 +45,7 @@ registers (ends with `emms`: TOP 0, every tag empty).
 | stack 1 | graph (passed on to `0x27a100` only) |
 | stack 2 | element: byte `+0x10` type, byte `+0x13` node count, i16 `+0x14` frame count, `+0x64`/`+0x68` direct-test block |
 | stack 3 | node cap |
-| stack 4 | remap (`0` for none; byte `+0x1c` bit 0 picks kind 2 over 1) |
+| stack 4 | skeleton remap (`0` for none; see "Remapped skeletons") |
 | stack 5 | node mask words (`0` for none) |
 | stack 6 | output records |
 | stack 7 (byte) | interpolate |
@@ -76,9 +76,10 @@ In guest order; `SMALL` is `[0x45dbdc]`, `NEAR_ONE` `[0x45dc78]`, `ONE`
    `clamp(i + 1)`, `f = frame - float(i)`; if `SMALL > f` the fraction is
    0 and interpolation stops; if `f > NEAR_ONE`, A = `i + 1`, fraction 0,
    interpolation stops; else the fraction is `f`.
-5. Kind: 0 without a remap, else 1 or 2. Count: kind 0 takes the node
-   cap when it is at most the element's node count (signed), else the
-   node count; kinds 1 and 2 take the node count.
+5. Kind (`0x504454`): 0 without a remap, else 2 when remap byte
+   `+0x1c` bit 0 is set, else 1. Count: kind 0 takes the node cap when it
+   is at most the element's node count (signed), else the node count;
+   kinds 1 and 2 take the node count and test the cap per target.
 6. Mode: type 1 gives 2 (add) when `weight > NEAR_ONE`, else 3 (scaled
    add), mode weight = weight. Otherwise mode 1 (blend) with the weight
    when `weight <= NEAR_ONE`, else mode 0 (replace).
@@ -114,6 +115,43 @@ Then, per mode, with record `r`, sample `s` and mode weight `w`:
 
 `s' = [s0*w, s1*w, s2*w, w*(s3 - c) + c]`, `c = ONE | (s3 & sign)`.
 
+### Remapped skeletons
+
+Kinds 1 and 2 have their own evaluators per mode (`0x27a3c0..0x27a5ec`
+pick them; kind 1 at `0x27b1d0..0x27bd60`, `0x27dff0..0x27f160`,
+`0x281b60..0x282be0`, `0x285750..0x286a00`, kind 2 at
+`0x27bfe0..0x27cb90`, `0x27f530..0x2806e0`, `0x282f60..0x284010`,
+`0x286e40..0x288120`). The remap (`0x504478`) sends each source node of
+the animation to a record of the caller's skeleton:
+
+| Remap field | Meaning |
+|---|---|
+| `+0xc` | pointer: i16 target record per source node |
+| `+0x14` | pointer: enable bits, one per source node, LSB first |
+| `+0x18` | f32 root height scale |
+| byte `+0x1c` | bit 0: kind 2 |
+
+```
+flagged source n < count ── track = rank (always counted)
+   │ enable bit n clear ─────────────────► skip
+   │ t = target[n]; t < 0 or t >= cap ───► skip
+   │ mask bit t clear (masked variants) ─► skip
+   ▼
+codec(track) → second-frame blend → n == 0, translation, mode != 0:
+z *= [+0x18] → mode combines into record t
+```
+
+- Two sources may share a target; the later node combines over the
+  earlier one's result.
+- The mask is indexed by target, the flag walk and the tracks by source.
+- Mode 0 writes the codec's sample without the height scale.
+- Kind 2 clamps the count to 1 after the rotations: every node rotates,
+  only source node 0 translates and scales.
+
+The evaluators' scalar adds and multiplies take their operands in
+different orders between variants (`r + s` or `s + r`). Only the NaN
+payload of two NaN operands can tell them apart.
+
 Operation orders (each step one rounding):
 
 - `nlerp(a, b, w)`: `m = a*b` per lane; `d = (m0 + m2) + (m1 + m3)`;
@@ -135,9 +173,10 @@ first live rotation is sampled, a junk blend is computed, the frame
 globals are left at the second frame (carrying into the next stream),
 and the walk ends; a live translation or scale node runs into padding or
 the next function. The kind-1 and kind-2 mode-0 second-frame variants
-(`0x27b1d0`, `0x27b920`, `0x27bfe0`, `0x27c750`) also fall into `int3`.
-The native body reproduces such a call only when it reaches no live node
-(nothing written); otherwise the guest runs it.
+(`0x27b1d0`, `0x27b920`, `0x27bfe0`, `0x27c750`) jump into the same
+broken code at the first node that passes the remap and the mask. The
+native body reproduces such a call only when it reaches no live node
+(nothing written); otherwise it declines.
 
 ## Codec functions
 
@@ -207,10 +246,10 @@ unwritten and writes only the record fields the guest writes.
 
 It declines, writing nothing, on: an SSE exception the MXCSR leaves
 unmasked (the guest's `#XM`); a guest read fault; no frames or a
-frame `cvttss2si` cannot take; a remap (kinds 1 and 2); mode 0 with
+frame `cvttss2si` cannot take; mode 0 with
 direct-test entries (mode 4); a shape without a layout (negative sizes,
-over 16 MiB); records misaligned or overlapping the inputs, stack or
-scratch; an element node count above the view's; anything the kernel
+over 16 MiB); records misaligned or overlapping the inputs (the remap's
+fields and the entries read included), stack or scratch; an element node count above the view's; anything the kernel
 declines (`sim_anim::Refusal`: an unknown codec function, a key or value
 past the blob, a misaligned `movaps` key, the broken variants, each with
 its stream, channel, node and track). `stream` returns the `Decline` and
@@ -236,10 +275,15 @@ call. `engine::sim_anim::stats()` counts native and inactive calls.
   (int16, float, keyed u8/u16 at, between and past keys), `movaps`
   alignment, every mode, second frames, masks across byte and word
   boundaries, the count limit, broken-variant declines, off-path
-  operands, store epoch and rebuild, cold equals warm on both lane paths.
+  operands, store epoch and rebuild, cold equals warm on both lane paths,
+  and remapped skeletons (kind 1 per mode, shared targets, dropped
+  sources keeping their tracks, the target's mask bit, the root height
+  scale before and after a second frame, kind 2's root-only translation
+  and scale, the broken pair).
 - `cargo test -p engine --features differential --test
   sim_anim_differential` (`H2_XBE`): 600 random synthetic calls over every
-  codec the table holds; the lifted `0x2798a0` subtree runs on the IR
+  codec the table holds, one in six through a random remap of either
+  kind; the lifted `0x2798a0` subtree runs on the IR
   interpreter with nothing stubbed. Final memory outside the uncompared
   ranges, callee-saved registers, `esp`, return target, MXCSR and x87
   control/status/tag must match, cold on host lanes and warm on the
