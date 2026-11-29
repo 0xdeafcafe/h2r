@@ -51,6 +51,10 @@ pub struct Stub {
     /// (the last repeats): a stepping callee, such as a child iterator.
     /// Empty: every call answers `eax` and `effect`.
     pub script: &'static [Answer],
+    /// The value the callee leaves in `st(0)`, as the 80-bit register
+    /// holds it: pushed on the x87 stack on the lifted side, answered as
+    /// `Regs::st0` on the typed one.
+    pub st0: Option<[u8; 10]>,
 }
 
 /// One scripted call of a [`Stub`]: its `eax` and the word it writes.
@@ -75,7 +79,7 @@ impl Stub {
 
 impl Stub {
     pub const fn new(target: u32, args: usize, pop: u32, eax: u32) -> Self {
-        Stub { target, args, pop, eax, effect: None, edx_low: false, eax_low: false, second: None, xmm0: 0, script: &[] }
+        Stub { target, args, pop, eax, effect: None, edx_low: false, eax_low: false, second: None, xmm0: 0, script: &[], st0: None }
     }
 }
 
@@ -152,6 +156,13 @@ pub fn check_masked(name: &str, case: &Case<'_>, entry: &EntryFn, mask: u32) -> 
             cpu.gpr[4] = esp + 4 + stub.pop;
             cpu.gpr[0] = eax;
             cpu.xmm[0] = u128::from(stub.xmm0);
+            if let Some(v) = stub.st0 {
+                // Push: TOP down one, the register valid.
+                let top = ((cpu.x87.status >> 11) & 7).wrapping_add(7) & 7;
+                cpu.x87.st[top as usize] = v;
+                cpu.x87.tag &= !(3 << (2 * top));
+                cpu.x87.status = (cpu.x87.status & !0x3800) | top << 11;
+            }
             for (at, v) in effect.into_iter().chain(stub.second) {
                 assert!(ram.load(at, &v.to_le_bytes()), "{name}: {at:#x} is outside the image's RAM");
             }
@@ -191,7 +202,7 @@ pub fn check_masked(name: &str, case: &Case<'_>, entry: &EntryFn, mask: u32) -> 
         for (at, v) in effect.into_iter().chain(stub.second) {
             mem.write(at, &v.to_le_bytes()).unwrap_or_else(|e| panic!("{name}: effect at {at:#x}: {e:?}"));
         }
-        Regs { eax, xmm0: u128::from(stub.xmm0), ..Default::default() }
+        Regs { eax, xmm0: u128::from(stub.xmm0), st0: stub.st0, ..Default::default() }
     });
     let ret = run.result.clone().unwrap_or_else(|e| panic!("{name}: the typed entry: {e}"));
     assert_eq!(

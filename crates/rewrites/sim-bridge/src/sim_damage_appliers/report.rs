@@ -144,6 +144,10 @@ impl ReportHost for ReportCalls {
         word_of(&self.cx, self.record.wrapping_add(4))
     }
 
+    fn body_u8(&self, at: u32) -> u8 {
+        self.u8_at(self.body.wrapping_add(at))
+    }
+
     fn body_u16(&self, at: u32) -> u16 {
         self.u16_at(self.body.wrapping_add(at))
     }

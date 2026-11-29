@@ -2697,6 +2697,15 @@ points! { ALL;
     OBJECT_ROOT_FLAG @ 0x000b_9d20: [fn(object: eax) -> eax ret 0], Hot; "docs/engine/lifted-to-rust-map.md";
     /// Advances an attachment's effect: the effect in `esi`; the reset byte and the elapsed time on the stack.
     ATTACHMENT_UPDATE @ 0x0017_bbd0: [fn(effect: esi, reset: stack 0, elapsed: stack 1) ret 8], Hot; "docs/engine/lifted-to-rust-map.md";
+    // The rest of the projectile tree (`sim_objects::projectile_sync` and its kin).
+    /// Syncs a projectile's attachment element to the vector in `ebx` and the position vector on the stack: the object in `eax`, the position vector and the release byte on the stack.
+    PROJECTILE_COMPONENT_SYNC @ 0x001c_4b00: [fn(object: eax, vector: ebx, position: stack 0, release: stack 1) ret 8], Hot; "docs/engine/lifted-to-rust-map.md";
+    /// Whether a projectile's move to the position `edi` points at hits something (`sim_objects::projectile_collide`): the object in `ecx`, the collision record on the stack; `al`.
+    PROJECTILE_COLLIDE @ 0x000f_c030: [fn(object: ecx, to: edi, record: stack 0) -> eax ret 4], Hot; "docs/engine/lifted-to-rust-map.md";
+    /// Adds points to an effect's contrail chains (`sim_objects::trail_spawn`): the effect handle in `eax`, the count and a force byte on the stack.
+    TRAIL_SPAWN_POINTS @ 0x0017_c0e0: [fn(effect: eax, count: stack 0, force: stack 1) ret 8], Hot; "docs/engine/lifted-to-rust-map.md";
+    /// The projectile's target point (`sim_objects::projectile_target`): the out vector in `ebx`, the object on the stack.
+    PROJECTILE_TARGET_POINT @ 0x000f_87f0: [fn(out: ebx, object: stack 0) ret 4], Hot; "docs/engine/lifted-to-rust-map.md";
     // Slice K: the damage group's section queries (`sim_objects::damage::leaves`).
     /// The object's damage information block: its definition's link (`+38`) names a definition whose block (`+60` count, `+64` data) has an element; 0 for none.
     DAMAGE_INFO @ 0x000d_5b60: [fn(object: ecx) -> eax ret 0], Hot; "docs/engine/object-update.md";
