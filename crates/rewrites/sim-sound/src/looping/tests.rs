@@ -384,7 +384,7 @@ fn a_track_sound_plays_at_its_loops_source_as_the_owner_moves_it() {
 }
 
 #[test]
-fn a_loop_its_owner_left_is_freed_and_its_sounds_play_out() {
+fn a_loop_its_owner_left_is_freed_and_its_sounds_end_with_it() {
     let t = tags(0, 1, vec![]);
     let mut s = Sounds::new();
     let mut rng = Rng::new(1);
@@ -395,13 +395,36 @@ fn a_loop_its_owner_left_is_freed_and_its_sounds_play_out() {
     tick(&mut s, &mut rng, &t, 1);
     s.loop_touch(h, false);
     assert!(s.free_unrefreshed_loops().is_empty(), "reached again");
-    // The next tick nothing reaches it: freed, and the in plays to its end.
+    // The next tick nothing reaches it: freed, and the in is its sound no
+    // more (`0x21bf00`): it ends on the next step, not on its end tick.
     assert_eq!(s.free_unrefreshed_loops(), [h]);
     assert!(s.loops().get(h).is_none());
     assert!(s.live(intro));
-    let events = tick(&mut s, &mut rng, &t, 3);
-    assert_eq!(order(&events), [("end", intro)], "no next segment");
+    let events = tick(&mut s, &mut rng, &t, 2);
+    assert_eq!(order(&events), [("end", intro)], "owner gone, a tick before its end, and no next segment");
+    assert!(matches!(events[0], TableEvent::Ended { reason: Reason::OwnerGone, .. }));
     assert!(s.instances().is_empty());
+}
+
+/// A music loop's one long segment would play on for minutes after the
+/// loop is gone; and a loop started again over it would sound twice.
+#[test]
+fn a_loop_deleted_with_its_map_takes_its_music_with_it_and_a_new_one_sounds_once() {
+    let t = tags(0, 1, vec![]);
+    let mut s = Sounds::new();
+    let mut rng = Rng::new(1);
+    let a = s.loop_start(&mut rng, &t, &Flat(0.0), LOOP_TAG, 7, SourceParams::default(), false, 0).unwrap();
+    tick(&mut s, &mut rng, &t, 3);
+    let playing: Vec<Handle> = s.loops().get(a).unwrap().tracks[0].members.clone();
+    assert_eq!(playing.len(), 1);
+    // Map B starts: the loops go, with no one finishing their sounds first.
+    s.loops_delete_all();
+    let b = s.loop_start(&mut rng, &t, &Flat(0.0), LOOP_TAG, 7, SourceParams::default(), false, 4).unwrap();
+    let events = tick(&mut s, &mut rng, &t, 4);
+    assert!(events.iter().any(|e| matches!(e, TableEvent::Ended { handle, reason: Reason::OwnerGone, .. } if *handle == playing[0])));
+    assert!(!s.live(playing[0]), "map A's sound is gone");
+    let sounding: Vec<Handle> = s.instances().iter().map(|(h, _)| h).collect();
+    assert_eq!(sounding, s.loops().get(b).unwrap().tracks[0].members, "one sound, the new loop's");
 }
 
 #[test]

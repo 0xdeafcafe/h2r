@@ -799,6 +799,10 @@ impl Sounds {
             // not asked.
             Owner::Start { start, .. } => self.starts.get(start).is_some_and(|s| !s.stopping),
             Owner::Started(start) => self.started_alive(handle, start),
+            // `0x21bf00` (the loop table's first slot, `0x44a110`): the loop
+            // is still there. One freed (stale, deleted with its map) takes
+            // its sounds with it: the next step ends them `OwnerGone`.
+            Owner::Loop { looping, .. } => self.loops.get(looping).is_some(),
             owner => !owner.has_host() || owners.alive(&owner),
         }
     }

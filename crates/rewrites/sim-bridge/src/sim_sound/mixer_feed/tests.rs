@@ -403,3 +403,22 @@ fn a_track_voice_names_its_stream_tag_loop_and_track() {
     }
     assert_eq!(lock(&mixer).stream_count(), 2);
 }
+
+/// A loop whose owner is gone ends its track sound `OwnerGone` (not played
+/// out): its stream goes with it, so the loop asked for again plays on one
+/// stream, not beside the old one.
+#[test]
+fn a_loop_that_left_takes_its_stream_and_the_next_one_plays_on_one() {
+    let (mut h, fake, mixer) = host();
+    let run = vec![500i16; (RATE / 10) as usize];
+    fake.set(clip_key(TAG, 0, 0), Answer::Chunks(vec![run.clone(); 2]));
+    fake.set(clip_key(TAG, 0, 1), Answer::Chunks(vec![run; 2]));
+    h.event(&on_track(started(handle(1), (0, 0), 0), None));
+    h.frame(&scene(0));
+    assert_eq!(lock(&mixer).stream_count(), 1);
+    h.event(&TableEvent::Ended { handle: handle(1), reason: Reason::OwnerGone, tick: 3 });
+    h.event(&on_track(started(handle(2), (0, 1), 3), None));
+    h.frame(&scene(3));
+    assert_eq!(h.track_voices().len(), 1);
+    assert_eq!(lock(&mixer).stream_count(), 1, "one stream per looping sound");
+}
