@@ -563,6 +563,8 @@ pub fn apply(style: &mut Style) {
     // Field descriptions and reference paths open on a deliberate hover.
     // Moving to another row restarts the wait for its details.
     use dear_imgui_rs::TooltipHoveredFlags as Hover;
+    // No window menu button: the "▼" on every docked panel's tab bar.
+    style.set_window_menu_button_position(dear_imgui_rs::Direction::None);
     style.set_hover_delay_normal(0.7);
     style.set_hover_flags_for_tooltip_mouse(Hover::STATIONARY | Hover::DELAY_NORMAL | Hover::NO_SHARED_DELAY);
 

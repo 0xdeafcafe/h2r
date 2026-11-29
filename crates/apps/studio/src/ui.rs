@@ -1249,7 +1249,6 @@ impl Studio {
                     .dockspace()
                     .root_id(root)
                     .current_window(ui.content_region_avail())
-                    .flags(DockNodeFlags::NO_WINDOW_MENU_BUTTON)
                     .layout(layout, apply)
                     .build();
             });
