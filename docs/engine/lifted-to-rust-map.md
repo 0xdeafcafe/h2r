@@ -632,7 +632,7 @@ Where no caller reads `eax` (the clears, the release, the dispatch) the differen
 | `1053e2..10554e` | `barrel::hit` | the damage record, outside mode 4 | `ba300`, `d66d0`, `d6c80` |
 | `10556a..1055a9` | `barrel` | the shot's notice | `a7d50` |
 
-The differential stubs the guest callees of one projectile with no unit (the marker's own point), with and without the aiming error and the cone; the seat, player and node paths are transcribed and not yet under a differential. `b7930` is `CREATURE_PROBE_PLACEMENT_NEW`, `b7b40` `CREATURE_PROBE_OBJECT_NEW`, `a7870` `SIM_ENROLL_OBJECT`, `d6c80` `DAMAGE_AREA_APPLY`.
+The differentials stub the guest callees of one projectile with no unit (the marker's own point; `tests/fire_barrel.rs`), and of one projectile of a unit with a player and no seat link (`tests/fire_barrel_unit.rs`: the unit's shot origin and eye, the support velocity, the aim source), each with and without the aiming error and the cone; the seat's aim (`1a4c00`) and the seat link's node point are transcribed and not yet under a differential. `b7930` is `CREATURE_PROBE_PLACEMENT_NEW`, `b7b40` `CREATURE_PROBE_OBJECT_NEW`, `a7870` `SIM_ENROLL_OBJECT`, `d6c80` `DAMAGE_AREA_APPLY`.
 
 Headroom: the marker buffer's capacity is one constant (`barrel::MARKERS`), the per-shot count is a word read from the record, and nothing sizes a pool.
 
