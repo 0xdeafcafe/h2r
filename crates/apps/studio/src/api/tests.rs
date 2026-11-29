@@ -16,6 +16,7 @@ mod anim_save_tests;
 mod bitmaps_tests;
 mod blockout_tests;
 mod game_tests;
+mod stage_tests;
 mod playtest_tests;
 mod image_gen_tests;
 mod markers_tests;
@@ -1428,6 +1429,9 @@ fn every_method_in_methods_has_a_test() {
                         | m::GAME_SNAPSHOT
                         | m::GAME_START
                         | m::GAME_STOP
+                        // No game of its own to shoot, and no disc or h2 here.
+                        | m::STAGE_SHOOT
+                        | m::STAGE_OPEN
                         | m::GAME_MODE
                         | m::PACKAGE_PLAY
                         | m::RECORDING_PLAY
@@ -1440,7 +1444,7 @@ fn every_method_in_methods_has_a_test() {
             // No tag tree under the test's data root: the build and the
             // edit check name it (api/projects.rs's own tests make one).
             (None, Err(e))
-                if matches!(d.name, m::PROJECT_BUILD | m::EDITS_CHECK)
+                if matches!(d.name, m::PROJECT_BUILD | m::EDITS_CHECK | m::STAGE_OPEN)
                     && e.code == code::FAILED
                     && e.message.contains("no tag tree") => {}
             // The invented map has no hill with corners to convert

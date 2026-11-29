@@ -1,0 +1,339 @@
+//! The content stage on Studio's own game (docs/editor/content-stage.md,
+//! "The game is a separate process", "The agent flow"): the checks before
+//! anything is built or started, the own game's start on the stage's
+//! package, and the two things `stage.open` and `stage.shoot` do over a
+//! game link: load the map and wait for gameplay, and shoot a bay from
+//! each of the layout's cameras in both lightings.
+//!
+//! The calls go through [`Link`], so tests answer them with an invented
+//! game (`play::testing::StageGame`); [`connect`] gives a real one over the
+//! own game's socket. The API half is `api/stage.rs`.
+
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use agent_proto::{CallError, CaptureLighting, Client, Endpoint, FrameCaptureParams, ViewParams, method};
+use content_kit::stage::layout::Camera;
+use content_kit::stage::{Layout, Player};
+use serde_json::{Value, json};
+
+use super::{Play, launch};
+use crate::App;
+use crate::app::subject::{STAGE_BAY, STAGE_MAP};
+
+/// The map tick every shot is taken at: the stage has nothing moving, so
+/// two runs draw the same pictures (docs/editor/content-stage.md,
+/// "Determinism and references").
+pub const SHOT_TICK: u64 = 90;
+/// The lightings every shot is taken in, from the same sealed scene.
+pub const LIGHTINGS: [(&str, CaptureLighting); 2] =
+    [("retail", CaptureLighting::Retail), ("e3", CaptureLighting::E3)];
+/// Ticks of gameplay to let pass after the load before the stage is open.
+const SETTLE_TICKS: u64 = 30;
+
+/// One call of the game, as the agent socket answers it.
+pub trait Link {
+    /// `method` with `params`; the error carries the method and the game's
+    /// words.
+    fn call(&mut self, method: &str, params: Value) -> Result<Value, String>;
+}
+
+impl Link for Client {
+    fn call(&mut self, method: &str, params: Value) -> Result<Value, String> {
+        Client::call(self, method, params).map_err(|e| match e {
+            CallError::Rpc(e) => format!("{method}: {}", e.message),
+            e => format!("{method}: {e}"),
+        })
+    }
+}
+
+/// A connection to the own game's socket.
+pub fn connect(endpoint: &Endpoint) -> Result<Client, String> {
+    let client = Client::connect_with_timeout(endpoint, Some(Duration::from_secs(5)))
+        .map_err(|e| format!("connecting to the own game at {endpoint}: {e}"))?;
+    client
+        .set_timeout(Some(Duration::from_secs(60)))
+        .map_err(|e| format!("{endpoint}: {e}"))?;
+    Ok(client)
+}
+
+/// Why the stage is not opened before anything is built or started.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Refusal {
+    /// The data root is inside a Git checkout: a build writes the disc's
+    /// content there.
+    GitData(PathBuf),
+    /// No disc to read the player's size, the globals and the shader
+    /// templates from.
+    NoDisc,
+    /// No `h2` to start the game with. Studio never builds an image.
+    NoImage,
+}
+
+impl Refusal {
+    /// The name `stage.status` gives it.
+    pub fn name(&self) -> &'static str {
+        match self {
+            Self::GitData(_) => "git-data-root",
+            Self::NoDisc => "no-disc",
+            Self::NoImage => "no-image",
+        }
+    }
+
+    pub fn why(&self) -> String {
+        match self {
+            Self::GitData(repo) => format!(
+                "the data root is inside the Git checkout {}: the stage's map and shots are made from your disc and stay out of repositories; point the data root elsewhere",
+                repo.display()
+            ),
+            Self::NoDisc => "no disc: the stage reads the player's size and the shader templates from it (open the image or its extracted maps, or set H2_DISC)".to_owned(),
+            Self::NoImage => "no h2 image to start the stage's game with: build it beside the editor, install it, or name it under Advanced in the Game panel (Studio never builds one)".to_owned(),
+        }
+    }
+}
+
+/// What the stage needs on this machine.
+#[derive(Clone, Debug)]
+pub struct Preflight {
+    pub disc: Option<PathBuf>,
+    pub image: Option<PathBuf>,
+    pub data: PathBuf,
+}
+
+impl Preflight {
+    /// What this editor has: the open source's disc, else the default
+    /// disc, the `h2` binary (`h2_path` is the Game panel's Advanced
+    /// field, empty for none) and the data root.
+    pub fn here(app: &App, h2_path: &str) -> Self {
+        Self {
+            disc: app
+                .source()
+                .and_then(launch::source_disc)
+                .or_else(|| editor_core::default_disc(None)),
+            image: launch::find_h2(Some(Path::new(h2_path.trim()))),
+            data: app.data_root(),
+        }
+    }
+
+    pub fn check(&self) -> Result<(), Refusal> {
+        if let Some(repo) = crate::app::ui_screens::git_checkout(&self.data) {
+            return Err(Refusal::GitData(repo));
+        }
+        if self.disc.is_none() {
+            return Err(Refusal::NoDisc);
+        }
+        if self.image.is_none() {
+            return Err(Refusal::NoImage);
+        }
+        Ok(())
+    }
+}
+
+/// The shipped layout, read with a stand-in player: the bays and cameras
+/// do not depend on the player's size.
+pub fn layout() -> Result<Layout, String> {
+    Layout::builtin(Player { height: 0.7, radius: 0.2 }).map_err(|e| e.to_string())
+}
+
+/// The bay's cameras called `names`, in the order asked; all of them when
+/// `names` is empty.
+pub fn cameras(layout: &Layout, bay: &str, names: &[String]) -> Result<Vec<Camera>, String> {
+    let b = layout
+        .bays
+        .iter()
+        .find(|b| b.name == bay)
+        .ok_or_else(|| {
+            let have: Vec<&str> = layout.bays.iter().map(|b| b.name.as_str()).collect();
+            format!("no bay named {bay} (the stage has {})", have.join(", "))
+        })?;
+    if names.is_empty() {
+        return Ok(b.cameras.clone());
+    }
+    names
+        .iter()
+        .map(|n| {
+            b.cameras.iter().find(|c| &c.name == n).cloned().ok_or_else(|| {
+                let have: Vec<&str> = b.cameras.iter().map(|c| c.name.as_str()).collect();
+                format!("bay {bay} has no shot {n} (it has {})", have.join(", "))
+            })
+        })
+        .collect()
+}
+
+/// The map the game has loaded, by name.
+pub fn loaded(game: &mut dyn Link) -> Result<Option<String>, String> {
+    let status = game.call(method::STATUS, Value::Null)?;
+    Ok(status["at"]["map"]
+        .as_str()
+        .or_else(|| status["map"].as_str())
+        .map(str::to_owned))
+}
+
+/// Whether `name` is the stage.
+pub fn is_stage(name: &str) -> bool {
+    name.eq_ignore_ascii_case(STAGE_MAP)
+}
+
+/// `stage.open`'s game half: load the built package by its id, wait for
+/// gameplay on it, and say where the subject stands in `bay`.
+pub fn open(game: &mut dyn Link, map_id: &str, bay: &str) -> Result<Value, String> {
+    let place = content_kit::stage::subject_place(bay).map_err(|e| e.to_string())?;
+    let loaded = game.call(method::MAPS_LOAD, json!({ "map_id": map_id }))?;
+    let name = loaded["map"]["path"]
+        .as_str()
+        .and_then(|p| Path::new(p).file_stem())
+        .and_then(|s| s.to_str())
+        .map(str::to_owned)
+        .ok_or("maps.load answered no map path")?;
+    let waited = game.call(
+        method::WAIT,
+        json!({
+            "until": {"phase": "gameplay", "map": name, "map_ticks": SETTLE_TICKS},
+            "timeout_ms": 60_000,
+        }),
+    )?;
+    Ok(json!({
+        "map": name,
+        "activation": waited["at"]["activation"],
+        "bay": place.bay,
+        "subject": {
+            "pad": place.point,
+            "yaw": place.facing.to_degrees(),
+        },
+    }))
+}
+
+/// Where and what `stage.shoot` shoots.
+#[derive(Clone, Debug)]
+pub struct Plan {
+    pub bay: String,
+    pub cameras: Vec<Camera>,
+    /// The directory the PNGs are copied to.
+    pub out: PathBuf,
+}
+
+fn tick_of(v: &Value) -> Option<u64> {
+    v["at"]["tick"].as_u64().or_else(|| v["tick"].as_u64())
+}
+
+fn png_size(path: &Path) -> Option<[u32; 2]> {
+    use std::io::Read;
+    let mut head = [0u8; 24];
+    std::fs::File::open(path).ok()?.read_exact(&mut head).ok()?;
+    (head[..8] == [0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a]).then(|| {
+        [
+            u32::from_be_bytes([head[16], head[17], head[18], head[19]]),
+            u32::from_be_bytes([head[20], head[21], head[22], head[23]]),
+        ]
+    })
+}
+
+/// `stage.shoot`'s game half: run to [`SHOT_TICK`] and pause there, then
+/// for each camera place the private view and capture that tick in each of
+/// [`LIGHTINGS`], copying the PNG to `<out>/<bay>-<shot>-<lighting>.png`.
+/// The view is released and the game resumed whatever happens.
+pub fn shoot(game: &mut dyn Link, plan: &Plan) -> Result<Value, String> {
+    std::fs::create_dir_all(&plan.out).map_err(|e| format!("{}: {e}", plan.out.display()))?;
+    let shot = shoot_paused(game, plan);
+    // Best effort: leave the game as it was found.
+    let _ = game.call(method::RENDER_VIEW, json!({"reset": true}));
+    let _ = game.call(method::RESUME, Value::Null);
+    shot
+}
+
+fn shoot_paused(game: &mut dyn Link, plan: &Plan) -> Result<Value, String> {
+    let waited = game.call(
+        method::WAIT,
+        json!({"until": {"map_ticks": SHOT_TICK}, "timeout_ms": 60_000}),
+    )?;
+    let paused = game.call(method::PAUSE, Value::Null)?;
+    let tick = tick_of(&paused)
+        .or_else(|| tick_of(&waited))
+        .ok_or("the game answered no tick when paused")?;
+    let mut shots = Vec::new();
+    for camera in &plan.cameras {
+        let pose = ViewParams {
+            eye: Some(camera.eye),
+            yaw: Some(camera.yaw),
+            pitch: Some(camera.pitch),
+            fov: Some(camera.fov),
+            reset: false,
+        };
+        game.call(
+            method::RENDER_VIEW,
+            serde_json::to_value(&pose).map_err(|e| e.to_string())?,
+        )?;
+        for (name, lighting) in LIGHTINGS {
+            let asked = FrameCaptureParams {
+                tick: Some(tick),
+                lighting: Some(lighting),
+                ..FrameCaptureParams::default()
+            };
+            let taken = game.call(
+                method::RENDER_CAPTURE,
+                serde_json::to_value(&asked).map_err(|e| e.to_string())?,
+            )?;
+            let from = taken["path"]
+                .as_str()
+                .ok_or("render.capture answered no path")?;
+            let to = plan.out.join(format!("{}-{}-{name}.png", plan.bay, camera.name));
+            std::fs::copy(from, &to).map_err(|e| format!("{from} to {}: {e}", to.display()))?;
+            shots.push(json!({
+                "name": camera.name,
+                "lighting": name,
+                "path": to,
+                "size": png_size(&to),
+                "tick": taken["tick"].as_u64().unwrap_or(tick),
+                "camera": {
+                    "eye": camera.eye, "yaw": camera.yaw, "pitch": camera.pitch, "fov": camera.fov,
+                },
+            }));
+        }
+    }
+    Ok(json!({ "bay": plan.bay, "tick": tick, "dir": plan.out, "shots": shots }))
+}
+
+impl Play {
+    /// `stage.open` with no game of its own: start `h2 play --editor` on
+    /// the stage's package, paired and shown in the Game panel. It needs
+    /// no open map: the level is the package, served from the data root
+    /// like any other, so there is no override directory.
+    pub(super) fn start_stage(&mut self, app: &mut App) -> Result<(), String> {
+        let launch = self.stage_launch(app)?;
+        self.run_launch(app, launch)?;
+        self.follow(app, super::pair::PanelMode::Own);
+        Ok(())
+    }
+
+    fn stage_launch(&mut self, app: &App) -> Result<launch::Launch, String> {
+        let before = Preflight::here(app, &self.h2_path);
+        before.check().map_err(|r| r.why())?;
+        let (Some(h2), Some(disc)) = (before.image, before.disc) else {
+            return Err(Refusal::NoImage.why());
+        };
+        self.launches += 1;
+        let socket = launch::socket_for_launch(self.launches);
+        if let Some(d) = socket.parent() {
+            let _ = std::fs::create_dir_all(d);
+        }
+        let _ = std::fs::remove_file(&socket);
+        Ok(launch::Launch {
+            h2,
+            disc,
+            data: before.data,
+            level: STAGE_MAP.to_owned(),
+            socket,
+            map_dir: None,
+            editor: true,
+            variant_file: None,
+        })
+    }
+}
+
+/// The bay a call names, or the flat one.
+pub fn bay_or_default(bay: Option<&str>) -> &str {
+    bay.unwrap_or(STAGE_BAY)
+}
+
+#[cfg(test)]
+mod tests;

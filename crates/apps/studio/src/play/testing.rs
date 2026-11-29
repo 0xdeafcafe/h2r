@@ -4,6 +4,7 @@
 use std::path::PathBuf;
 
 use scenario_edit::{MapSource, Session, fixture};
+use serde_json::{Value, json};
 
 /// A scratch directory, removed on drop.
 pub struct Temp(pub PathBuf);
@@ -35,6 +36,77 @@ pub fn session(tag: &str) -> (Temp, Session) {
     let mut s = Session::new();
     s.open(MapSource::file(t.map("example"))).unwrap();
     (t, s)
+}
+
+/// An invented game for `play::stage`: it answers the calls the stage
+/// makes (`maps.load`, `session.*`, `render.view`, `render.capture`) by
+/// name and keeps every call, in order. A capture writes a 1280 by 720 PNG
+/// header under `dir` and answers its path.
+pub(crate) struct StageGame {
+    pub calls: Vec<(String, Value)>,
+    dir: PathBuf,
+    /// The method that answers an error.
+    pub fail: Option<&'static str>,
+    /// The map `session.status` says is loaded.
+    pub map: &'static str,
+    captures: u64,
+}
+
+impl StageGame {
+    pub fn new(dir: &std::path::Path) -> Self {
+        Self {
+            calls: Vec::new(),
+            dir: dir.to_owned(),
+            fail: None,
+            map: "stage",
+            captures: 0,
+        }
+    }
+
+    /// The methods called, in order.
+    pub fn names(&self) -> Vec<&str> {
+        self.calls.iter().map(|(m, _)| m.as_str()).collect()
+    }
+
+    /// The params of each call of `method`.
+    pub fn params(&self, method: &str) -> Vec<&Value> {
+        self.calls.iter().filter(|(m, _)| m == method).map(|(_, p)| p).collect()
+    }
+}
+
+impl crate::play::stage::Link for StageGame {
+    fn call(&mut self, method: &str, params: Value) -> Result<Value, String> {
+        self.calls.push((method.to_owned(), params.clone()));
+        if self.fail == Some(method) {
+            return Err(format!("{method}: refused by the invented game"));
+        }
+        Ok(match method {
+            "session.status" => json!({"at": {"map": self.map, "tick": 120, "activation": 7}}),
+            "maps.load" => json!({
+                "name": "stage",
+                "map": {"id": params["map_id"], "path": "/maps/stage.map"},
+                "check": "ok", "queued": true, "expect": [],
+            }),
+            "session.wait" => json!({"at": {"tick": 90, "activation": 7, "map_ticks": 90}, "ticks": 90}),
+            "session.pause" => json!({"at": {"tick": 91, "activation": 7, "map_ticks": 91, "paused": true}}),
+            "session.resume" => json!({"at": {"tick": 91, "paused": false}}),
+            "render.view" => json!({"applied": true}),
+            "render.capture" => {
+                self.captures += 1;
+                let path = self.dir.join(format!("capture-{}.png", self.captures));
+                let mut head = vec![0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13];
+                head.extend_from_slice(b"IHDR");
+                head.extend_from_slice(&1280u32.to_be_bytes());
+                head.extend_from_slice(&720u32.to_be_bytes());
+                std::fs::write(&path, head).unwrap();
+                json!({
+                    "path": path, "tick": params["tick"], "present": self.captures,
+                    "lighting": params["lighting"], "scene_hash": null,
+                })
+            }
+            other => return Err(format!("{other}: not a method of the invented game")),
+        })
+    }
 }
 
 #[cfg(unix)]

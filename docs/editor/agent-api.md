@@ -329,6 +329,10 @@ Moved to [agent-api-workspace.md](agent-api-workspace.md#the-tag-workspace).
 
 Moved to [agent-api-workspace.md](agent-api-workspace.md#projects-and-edit-files).
 
+### The content stage
+
+`stage.status`, `stage.open` and `stage.shoot`: [agent-api-workspace.md](agent-api-workspace.md#the-content-stage).
+
 ### The browser
 
 Moved to [agent-api-workspace.md](agent-api-workspace.md#the-browser).

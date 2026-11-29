@@ -153,6 +153,8 @@ pub fn register(api: &mut Api) {
     // The tag workspace's projects and edit files over the tree
     // (workspace::project, workspace::edits).
     api.register(Box::new(super::projects::Projects));
+    // The content stage on the own game (play::stage).
+    api.register(Box::new(super::stage::Stage));
     // The open map's retail screen edits written as retail edit files
     // (boot::ui_kit::retail_edits).
     api.register(Box::new(super::ui_export::UiExport));

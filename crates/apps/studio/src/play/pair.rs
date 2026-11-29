@@ -228,6 +228,9 @@ pub enum Request {
     /// `game.start`: the own game, in editor mode, on the open map.
     StartOwn,
     StartOwnVariant(String),
+    /// `stage.open`: the own game, in editor mode, on the content stage's
+    /// package (`play::stage`). It needs no open map.
+    StartStage,
     PreviewRules {
         params: Value,
         hash: String,

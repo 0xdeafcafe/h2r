@@ -135,6 +135,11 @@ pub mod method {
     pub const EDITS_LIST: &str = "edits.list";
     pub const EDITS_CHECK: &str = "edits.check";
     pub const EDITS_SET: &str = "edits.set";
+    // The content stage on Studio's own game (docs/editor/content-stage.md,
+    // "The agent flow"; api/stage.rs).
+    pub const STAGE_STATUS: &str = "stage.status";
+    pub const STAGE_OPEN: &str = "stage.open";
+    pub const STAGE_SHOOT: &str = "stage.shoot";
 
     pub const TAG_LIST: &str = "tag.list";
     pub const TAG_FIELDS: &str = "tag.fields";
