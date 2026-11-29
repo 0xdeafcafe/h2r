@@ -6,6 +6,7 @@
 
 import { For, Show, createEffect, createSignal, onCleanup, onMount } from "solid-js";
 import type { City } from "./city";
+import { H2rMark } from "./H2rMark";
 import { MenuMusic } from "./MenuMusic";
 import { listNav } from "./nav";
 import { open, type Opened, type Progress } from "./disc";
@@ -24,7 +25,6 @@ export function Home() {
   let dirInput!: HTMLInputElement;
   const [city, setCity] = createSignal<City>();
   const [cityReady, setCityReady] = createSignal(false);
-  const [place, setPlace] = createSignal("");
   const [cityErr, setCityErr] = createSignal(false);
   const [started, setStarted] = createSignal(false);
   const [opened, setOpened] = createSignal<Opened | null>(null);
@@ -52,12 +52,11 @@ export function Home() {
     void lastScore().then(value => { if (!gone && !score()) setScore(value); });
     import("./city")
       .then(({ startCity }) => {
-        if (!gone) setCity(startCity(canvas, { ready: () => setCityReady(true), place: setPlace }));
+        if (!gone) setCity(startCity(canvas, { ready: () => setCityReady(true) }));
       })
       .catch(() => setCityErr(true));
   });
   onCleanup(() => { gone = true; city()?.stop(); });
-  createEffect(() => city()?.menu(started()));
   createEffect(() => city()?.cover(report() || busy() !== null));
 
   async function take(files: File[], what: string) {
@@ -172,12 +171,13 @@ export function Home() {
       }}
     >
       <canvas ref={canvas} class="land-city" classList={{ ready: cityReady() }} aria-hidden="true" />
+      <Show when={drag()}><p class="land-drop-message">Drop to open your disc</p></Show>
       <div class="land-shade" aria-hidden="true" />
       <div class="land-signal" aria-hidden="true"><i /><i /><i /><i /><i /></div>
       <Show when={!report() && !(loading() && opened())}>
         <nav class="land-menu" aria-label="Main menu">
           <header class="land-head">
-            <h1 class="land-mark">h2r</h1>
+            <h1 class="land-mark" aria-label="H2R"><H2rMark /></h1>
             <Show when={opened()}><span class="land-disc">{sub()}</span></Show>
           </header>
           <Show when={busy()}>
@@ -206,7 +206,7 @@ export function Home() {
               )}
             </For>
           </ul>
-          <p id="land-hint" class="land-hint">{busy() ? "" : items()[nav.sel()]?.hint}</p>
+          <p id="land-hint" class="land-sr-only">{busy() ? "" : items()[nav.sel()]?.hint}</p>
           <Show when={err()}><p class="land-err" role="alert">{err()}</p></Show>
           <Show when={opened() && !busy()}>
             <ul class="checks">
@@ -215,12 +215,7 @@ export function Home() {
           </Show>
 
         </nav>
-        <Show when={started()}><div class="land-controls">
-          <span><kbd>↑</kbd><kbd>↓</kbd> Move</span>
-          <span><kbd>Enter</kbd> / <kbd>A</kbd> Select</span>
-          <Show when={opened()}><span><kbd>Esc</kbd> / <kbd>B</kbd> Back</span></Show>
-          <Show when={!opened()}><span>Drop a disc image anywhere</span></Show>
-        </div></Show>
+
       </Show>
       <Show when={report() && opened()}>
         {(o) => <div class="land-report"><Report opened={o()} onBack={() => setReport(false)} /></div>}
@@ -229,16 +224,14 @@ export function Home() {
         {(o) => <div class="land-report"><Loading opened={o()} onBack={() => setLoading(false)} /></div>}
       </Show>
       <footer class="land-foot">
-        <Show when={!report() && !(loading() && opened())}>
-          <span class="land-location">{place() ? `${place()}, Amsterdam` : "Amsterdam"}</span>
-        </Show>
         <MenuMusic disc={opened()} score={score()} started={started()} remember={rememberScore} busy={busy() !== null} open={files => void take(files, "Reading the menu music")} />
         <a
           class="land-credit"
+          title={ATTRIBUTION}
           href="https://www.pdok.nl/introductie/-/article/3d-basisvoorziening-1"
           onKeyDown={(e) => { if (e.key === "Enter") e.stopPropagation(); }}
         >
-          {ATTRIBUTION}
+          © Kadaster / PDOK · CC BY 4.0
         </a>
         <Show when={cityErr()}><span role="status">3D backdrop unavailable</span></Show>
       </footer>
