@@ -341,6 +341,14 @@ guard for the feature registry. `RunOpts::movies` is a
   installer's job); the size is the cheap tell for another disc. Movies that
   are not current are left out of the source (`TranscodedSource::only`), so
   only they skip.
+- A normal windowed `Auto` boot installs from the booting disc what the
+  movie directory lacks, once (`movies_glue::auto_install`, planned by
+  `plan_install`): the intro first, before the guest runs, so it plays over
+  the initial load as on the Xbox (the log says `movies: installing intro_60
+  from the disc (first run)`); the credits on a worker, playable from the
+  next boot. It needs the user's ffmpeg ([movies.md](movies.md)); without it
+  the movie is skipped with the reason logged. `H2_MOVIE_INSTALL=0` turns
+  this off; `--no-movies`, headless, level and lockstep runs never install.
 - A normal windowed `Auto` boot looks up the attract movie through the same
   VFS that serves the guest. If the disc contains it and the transcode is
   missing or stale, a background worker prepares that one file using the
