@@ -7,7 +7,7 @@ use crate::sim_native::COLLISION;
 use guest_layout::points;
 use hooks::Builder;
 use runtime::{CpuAbi, ExecCtx, GuestFault, TransferAbi};
-use sim_collision::queries::abi::{object_flags, placement_test, selection, wrappers};
+use sim_collision::queries::abi::{object_flags, placement_test, point_test, selection, wrappers};
 
 /// One hook body: the port's `run` for the entry and every resume site.
 macro_rules! port {
@@ -32,6 +32,7 @@ port!(segment_query, "COLLISION_SEGMENT_QUERY", wrappers::segment::run, wrappers
 port!(segment_clip, "COLLISION_SEGMENT_CLIP", wrappers::clip::run, wrappers::clip::SITES);
 port!(instance_query, "COLLISION_INSTANCE_QUERY", wrappers::instance_query::run, wrappers::instance_query::SITES);
 port!(placement, "COLLISION_PLACEMENT_TEST", placement_test::run, placement_test::SITES);
+port!(point_blocked, "COLLISION_POINT_TEST", point_test::run, point_test::SITES);
 port!(object_query, "COLLISION_OBJECT_QUERY", wrappers::object_query::run, wrappers::object_query::SITES);
 
 /// Install the ports and declare the guest functions they call.
@@ -43,6 +44,11 @@ pub(crate) fn install(b: &mut Builder) {
         (0x0010_5c20, "weapon-slot-clear"),
         (0x0003_0bf0, "vector-normalise"),
         (0x0016_8ae0, "collision-filter"),
+        (0x0016_8d60, "collision-list-test"),
+        (0x0016_b500, "collision-type-mask"),
+        (0x000b_8940, "object-walk-first"),
+        (0x000b_89b0, "object-walk-next"),
+        (0x0016_8e20, "collision-object-blocks"),
         (0x0016_89b0, "collision-definition-filter"),
         (0x0014_1590, "placement-inverse"),
         (0x0018_3fc0, "placement-breakable-mask"),
@@ -54,10 +60,11 @@ pub(crate) fn install(b: &mut Builder) {
     }
     b.calls_guest(&points::SIM_COLLISION_QUERY);
     b.calls_guest(&points::COLLISION_LOCATION);
+    b.calls_guest(&points::COLLISION_POINT_TO_LEAF);
     b.calls_guest(&points::COLLISION_PLACEMENT_TEST);
     b.calls_guest(&points::COLLISION_GEOMETRY_TEST);
     b.calls_guest(&points::COLLISION_VECTOR_TEST);
-    let ports: [(&'static points::Point, fn(&mut CpuAbi, &mut ExecCtx, u32) -> Result<TransferAbi, GuestFault>); 9] = [
+    let ports: [(&'static points::Point, fn(&mut CpuAbi, &mut ExecCtx, u32) -> Result<TransferAbi, GuestFault>); 10] = [
         (&points::WEAPON_SELECTION_MAP, selection_map),
         (&points::WEAPON_SELECTION_INDEX, selection_index),
         (&points::WEAPON_SLOT_UPDATE, slot_update),
@@ -66,6 +73,7 @@ pub(crate) fn install(b: &mut Builder) {
         (&points::COLLISION_SEGMENT_CLIP, segment_clip),
         (&points::COLLISION_INSTANCE_QUERY, instance_query),
         (&points::COLLISION_PLACEMENT_TEST, placement),
+        (&points::COLLISION_POINT_TEST, point_blocked),
         (&points::COLLISION_OBJECT_QUERY, object_query),
     ];
     for (point, body) in ports {

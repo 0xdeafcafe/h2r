@@ -5,7 +5,7 @@
 //! between running as guest code; the whole CPU (EFLAGS and its defined
 //! bits, XMM, MXCSR) and every byte either side wrote must match.
 use super::*;
-use sim_collision::queries::abi::{object_flags, placement_test, selection, wrappers};
+use sim_collision::queries::abi::{object_flags, placement_test, point_test, selection, wrappers};
 
 type Run<'a> = dyn Fn(&mut CpuAbi, &mut Ram<'a>, u32) -> Result<TransferAbi, GuestFault>;
 
@@ -339,6 +339,37 @@ fn placement_test_matches_the_guest() {
                     &m,
                     &format!("placement {n} scale {scale}"),
                 );
+            }
+        }
+    });
+}
+
+#[test]
+fn point_test_matches_the_guest() {
+    with_oracle("collision point test", |oracle, image| {
+        let mut rng = Rng(0x168f_4001);
+        let samples = [[-2.0f32, 0.0, 0.0], [2.0, 0.0, 0.0], [0.5, 1.0, -1.0], [f32::NAN, 0.0, 0.0]];
+        for wall in [false, true] {
+            for flags in [1u32, 2, 4, 6, 8, 0xc, 0xe, 0x3e] {
+                for (i, p) in samples.into_iter().enumerate() {
+                    let mut m = world(image, wall);
+                    put_vector(&mut m, POINT, p);
+                    // flags, point, ignore_a, ignore_b.
+                    for (k, v) in [flags, POINT, u32::MAX, u32::MAX].into_iter().enumerate() {
+                        m.word(STACK + 4 + 4 * k as u32, v);
+                    }
+                    let mut c = float_cpu(&mut rng, points::COLLISION_POINT_TEST.base);
+                    c.ebp = 0x1357_9bdf;
+                    compare(
+                        oracle,
+                        points::COLLISION_POINT_TEST.base,
+                        point_test::SITES,
+                        &|c, g, pc| point_test::run(c, g, pc),
+                        &c,
+                        &m,
+                        &format!("point wall {wall} flags {flags:#x} point {i}"),
+                    );
+                }
             }
         }
     });

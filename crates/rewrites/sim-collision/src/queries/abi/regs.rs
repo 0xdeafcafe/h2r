@@ -79,3 +79,9 @@ pub fn addr(c: &mut CpuAbi, fp: &mut Fp, d: usize, s: usize) {
     let src = lo(c, s);
     addss(c, fp, d, src);
 }
+
+/// `subss xmm[d], src`.
+pub fn subss(c: &mut CpuAbi, fp: &mut Fp, d: usize, src: u32) {
+    let r = fp.sub(lo(c, d), src);
+    set_lo(c, d, r);
+}
