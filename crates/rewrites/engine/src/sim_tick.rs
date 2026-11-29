@@ -354,7 +354,8 @@ pub const SYSTEMS: &[System] = &[
     rust(0x0016_5dc1, "first_person", set(&[S::Objects, S::Players]), set(&[S::Players, S::Seats])),
     // crate::tick_phases::screen_shake.
     rust(0x0015_3950, "screen_shake_players", set(&[S::Objects, S::Players]), set(&[S::Players, S::Seats])),
-    guest(0x0019_17b2, "hud", set(&[S::Objects, S::Players]), set(&[S::Players, S::Seats])),
+    // The HUD update, crate::players_phases::hud: its four callees stay guest calls.
+    rust(0x0019_17b2, "hud", set(&[S::Objects, S::Players]), set(&[S::Players, S::Seats])),
     // The countdown requests, crate::countdown_requests.
     rust(0x0016_f200, "countdown_requests", set(&[S::Players, S::Game]), set(&[S::Players, S::Game])),
 ];
@@ -918,6 +919,10 @@ pub async fn run_table(
                             crate::players_phases::first_person(&cx, RECORD_SIZE).await?;
                             false
                         }
+                        crate::players_phases::hud::ENTRY => {
+                            crate::players_phases::hud::hud(&cx, RECORD_SIZE).await?;
+                            false
+                        }
                         EFFECTS => {
                             crate::effects_phase::run(&cx, RECORD_SIZE).await?;
                             false
@@ -1089,6 +1094,10 @@ mod tests {
         for user in 0..4 {
             g.put_u32(PLAYERS_GLOBALS + 0xc + 4 * user, u32::MAX);
         }
+        // The HUD: the user states at a zero page, the overlays' gate off.
+        let (hud_states, hud_gate) = (crate::players_phases::hud::STATES, crate::players_phases::hud::OVERLAY_GATE);
+        g.map(hud_states, 4).map(hud_gate, 4).map(HUD_STATES, 0x2000);
+        g.put_u32(hud_states, HUD_STATES).put_u32(hud_gate, GAME_GLOBALS);
         // The phases in crate::tick_phases, each with nothing to do.
         crate::tick_phases::idle(&mut g);
         // Players before: an empty players array (count 0).
@@ -1116,6 +1125,9 @@ mod tests {
         assert!(!targets_of(&run).contains(&crate::ai_update::ENTRY));
         assert!(!targets_of(&run).contains(&crate::post_game::ENTRY));
         assert!(!targets_of(&run).contains(&crate::players_phases::FIRST_PERSON));
+        assert!(!targets_of(&run).contains(&crate::players_phases::hud::ENTRY));
+        assert_eq!(SYSTEMS[25].entry, crate::players_phases::hud::ENTRY);
+        assert_eq!(SYSTEMS[25].owner(), Owner::Rust, "the HUD");
         assert!(!targets_of(&run).contains(&PLAYERS_BEFORE));
         assert!(!targets_of(&run).contains(&PLAYERS_AFTER));
         assert_eq!(l.total_calls(), guest_phases() as u64);
@@ -1137,6 +1149,8 @@ mod tests {
     /// A zero page for the AI globals in the driver tests.
     const AI_GLOBALS: u32 = 0x0057_0000;
     const PLAYERS_GLOBALS: u32 = 0x0057_2000;
+    /// A zero page for the HUD's user states in the driver tests.
+    const HUD_STATES: u32 = 0x0057_4000;
     /// A zero page for the game globals in the driver tests.
     const GAME_GLOBALS: u32 = 0x0057_1000;
 

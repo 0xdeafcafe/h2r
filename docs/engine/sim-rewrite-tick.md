@@ -118,14 +118,14 @@ a byte view of guest memory.
 `ai_update_matches_lifted`, `hs_update_matches_lifted` and
 `post_game_matches_lifted`,
 `tick_phases_differential.rs` (one test per `tick_phases` module)
-and `first_person_slot_refresh_matches_lifted`
+`hud_matches_lifted` and `first_person_slot_refresh_matches_lifted`
 (`engine/tests/sim_tick_differential.rs`) hold
 the bodies to the lifted functions with the guest callees stubbed. The in-place
 call that avoids the unwind per phase is a later speed-up, not a
 prerequisite.
 
 **Presentation phases.** Phases 26 (first person `0x165dc1`, in Rust: `engine/src/players_phases.rs`), 28 (HUD
-`0x1917b2`) and 29 (the countdown requests `0x16f200`, in Rust: `engine/src/countdown_requests.rs`) are the seats'
+`0x1917b2`, in Rust: `engine/src/players_phases/hud.rs`) and 29 (the countdown requests `0x16f200`, in Rust: `engine/src/countdown_requests.rs`) are the seats'
 views (`impl.sim.present`, on; `Present::LocalOnly`):
 
 | Local users mapped | The three phases | Their random draws |

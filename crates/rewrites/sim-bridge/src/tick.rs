@@ -211,6 +211,7 @@ pub const GUEST_CALL_LISTS: &[(&str, &[u32])] = &[
     ("sim_bridge::sim_players", crate::sim_players::GUEST_CALLS),
     ("engine::players_phases", engine::players_phases::GUEST_CALLS),
     ("engine::players_phases::slot", engine::players_phases::slot::GUEST_CALLS),
+    ("engine::players_phases::hud", engine::players_phases::hud::GUEST_CALLS),
     ("engine::post_game", engine::post_game::GUEST_CALLS),
     ("engine::round_state", engine::round_state::GUEST_CALLS),
     ("engine::tick_poses", engine::tick_poses::GUEST_CALLS),
@@ -314,6 +315,7 @@ mod tests {
                 "time_clock_13c680",
                 "first_person",
                 "screen_shake_players",
+                "hud",
                 "countdown_requests",
             ]
         );
