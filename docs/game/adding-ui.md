@@ -276,16 +276,16 @@ docs it names, prove with tests on invented tags.
 - That a model scene block on a screen of ours draws its model in the
   native renderer.
 
-## Open questions
+## Decisions
 
-| # | Question | (a) | (b) |
-|---|---|---|---|
-| 1 | Which class does a new screen run on? | the class of the retail screen it is cloned from, named in YAML (`class:`); a screen no class fits is not added | one retail class per kind (settings tree for lists, error dialog for questions), whatever the template |
-| 2 | Where do profile settings (Video, Voice, Controls extras) live? | a settings tree like the variant editor's, fed from `settings::Store` | retail Controls rows only; our extras move to the launcher or `h2 settings` |
-| 3 | How does a press reach Rust (start a map, answer the lab, run Game Setup from GAME MENU)? | only through a data point: a setter, a dialog's retail callback, a retail action id we read | one named hook per retail press record, kept in a table beside the data feeds |
-| 4 | Forge, Theater and the floating menu have no retail screen of their kind. | port them to the settings tree and dialogs, accepting the retail look | keep them out of the menus: Forge and Theater controls on the HUD kit and the pad |
-| 5 | Map categories (Halo 2, Map Pack, Mods, Halo: CE) | one sorted list in the retail map list, the category in the map's name | a retail edit giving the map list more panes, one per category, if its class pages them |
-| 6 | The skull picture | a model scene block, static per screen, the focused skull by the scene | a bitmap per skull in the tag, the model left out |
+| # | Question | Decision |
+|---|---|---|
+| 1 | What does a new screen run on? | Its UI (layout, widgets, text, art) is defined in a content package. A new feature may hook a custom screen class in Rust for its behaviour where that fits; the class reads its layout from the package and never builds widgets itself. |
+| 2 | Where do profile settings (Video, Voice, Controls extras) live? | A settings tree like the variant editor's, fed from `settings::Store`. |
+| 3 | How does a press reach Rust? | Through a data point only: a setter, a dialog's retail callback, or a retail action id we read. |
+| 4 | Forge, Theater and the floating menu | New UI primitives built in the engine (the native menu overlay and its widgets) and exposed to the UI kit, so packages can use them. |
+| 5 | Map categories (Halo 2, Map Pack, Mods, Halo: CE) | A pane per category: a retail edit giving the map list more panes. |
+| 6 | The skull picture | A model scene block in the screen tag, still 3D. |
 
 ## Related
 
