@@ -33,6 +33,7 @@ use sim_objects::vehicle_contact_sound;
 use sim_objects::vehicle_effects;
 use sim_objects::vehicle_follow::{self, FollowHost};
 use sim_objects::vehicle_gather;
+use sim_objects::vehicle_physics;
 use sim_objects::vehicle_steer;
 use sim_objects::x80::{f32_from_f80, f80_from_f64};
 use sim_objects::{ObjectCore, ObjectRecord};
@@ -92,7 +93,6 @@ const K_SLIDE: u32 = 0x0045_e368;
 const NODE_MATRIX: u32 = 0x000b_a160;
 const MOVER_APPLY: u32 = 0x001c_fb90;
 const ROOT_VELOCITY: u32 = points::OBJECT_ROOT_VELOCITY.base;
-const F2360: u32 = 0x000f_2360;
 const F3010: u32 = 0x000f_3010;
 const F4800: u32 = 0x000f_4800;
 const POW: u32 = 0x0037_2d48;
@@ -125,7 +125,11 @@ pub const GUEST_CALLS: &[u32] = &[
     vehicle_gather::addr::ROW_PLACE,
     points::VEHICLE_TREAD_UPDATE.base,
     points::VEHICLE_WHEEL_UPDATE.base,
-    F2360,
+    vehicle_physics::f2360::addr::UNIT_SCALE,
+    vehicle_physics::f2360::addr::INVERT,
+    vehicle_physics::f2360::addr::MULTIPLY,
+    vehicle_physics::f2360::addr::TRACE,
+    vehicle_physics::f2360::addr::ORIENT,
     F3010,
     F4800,
     points::VEHICLE_CONTACT_SOLVE.base,
@@ -490,7 +494,18 @@ impl VehicleHost for VehicleCalls {
         let c = match target {
             0xf007f => GuestCall::new(points::VEHICLE_TREAD_UPDATE.base).ebx(object).args([buffer]),
             0xf0090 => GuestCall::new(points::VEHICLE_WHEEL_UPDATE.base).args([object, buffer]),
-            0xf00a0 => GuestCall::new(F2360).args([object, buffer]),
+            0xf00a0 => {
+                // `f2360`: the kernel over guest memory
+                // (`sim_objects::vehicle_physics::f2360`), the body flushed
+                // before and read again after; the solver `2056e0` it ends
+                // in is its one guest call with the matrix leaves.
+                self.flush(body);
+                let entry = self.scratch.base;
+                let mut rt = Rt::new(&self.cx, entry);
+                vehicle_physics::f2360::f2360(&mut rt, entry, object, buffer).await;
+                self.reload(body);
+                return;
+            }
             0xf00b0 => GuestCall::new(F3010).args([object, buffer, cell.to_bits()]),
             0xf00c5 => GuestCall::new(F4800).args([object, buffer]),
             0xf00d5 => GuestCall::new(points::VEHICLE_CONTACT_SOLVE.base).args([object, buffer, 0, 0, 0]),
@@ -852,3 +867,5 @@ mod effect_tests;
 mod sound_tests;
 #[cfg(test)]
 mod gather_tests;
+#[cfg(test)]
+mod physics_tests;

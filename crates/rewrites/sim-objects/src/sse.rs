@@ -45,6 +45,11 @@ impl Sse {
         self.0.comiss(a.to_bits(), b.to_bits())
     }
 
+    /// `ucomiss a, b`: the order, `None` when unordered.
+    pub fn ucmp(&mut self, a: f32, b: f32) -> Option<Ordering> {
+        self.0.ucomiss(a.to_bits(), b.to_bits())
+    }
+
     /// `comiss a, b` then `ja`: `a` is above `b`, ordered.
     pub fn above(&mut self, a: f32, b: f32) -> bool {
         self.cmp(a, b) == Some(Ordering::Greater)
