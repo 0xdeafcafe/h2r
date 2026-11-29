@@ -135,10 +135,9 @@ export function Home() {
     return `Map ${p.done + 1} of ${p.total} · ${p.current}`;
   };
 
-  const sub = () => {
-    const x = opened()?.report.xbe;
-    if (x) return `${x.title_name} · ${x.title_id}`;
-    return "Game files";
+  const warnings = () => {
+    const disc = opened();
+    return disc ? check(disc.report).filter(result => !result.ok) : [];
   };
 
   let dragDepth = 0;
@@ -166,7 +165,6 @@ export function Home() {
         <nav class="land-menu" aria-label="Main menu">
           <header class="land-head">
             <h1 class="land-mark" aria-label="H2R"><H2rMark /></h1>
-            <Show when={opened()}><span class="land-disc">{sub()}</span></Show>
           </header>
           <Show when={busy()}>
             <div class="load" role="status" aria-live="polite">
@@ -196,9 +194,9 @@ export function Home() {
           </ul>
           <p id="land-hint" class="land-sr-only">{busy() ? "" : items()[nav.sel()]?.hint}</p>
           <Show when={err()}><p class="land-err" role="alert">{err()}</p></Show>
-          <Show when={opened() && !busy()}>
+          <Show when={warnings().length && !busy()}>
             <ul class="checks">
-              <For each={check(opened()!.report)}>{(c) => <li classList={{ bad: !c.ok }}>{c.ok ? "✓" : "!"} {c.text}</li>}</For>
+              <For each={warnings()}>{(c) => <li class="bad">{c.text}</li>}</For>
             </ul>
           </Show>
 

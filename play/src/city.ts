@@ -11,11 +11,11 @@ import { loadMenuCarrier } from "./menuCarrier";
 import { magereBrug } from "./menuBridge";
 import { loadCentraal, maskCentraalRoofs } from "./centraal";
 import { createMenuEffects } from "./menuEffects";
-import { CARRIER_CENTRE } from "./menuFlight";
+import { frameCarrier } from "./menuFlight";
 import { WATER } from "./water";
 import { overcast } from "./overcast";
 
-const SKY = "#596a9e";
+const SKY = "#4f6285";
 
 export interface City {
   /** Stops drawing and frees the GPU memory. */
@@ -116,10 +116,10 @@ function atmosphere(shader: { vertexShader: string; fragmentShader: string }): v
         float cloud = 0.5 + 0.5 * sin(bank.z * 0.018 + ripples * 1.9);
         float groundMist = exp(-max(vWorld.y, 0.0) / 38.0);
         // The airborne ship is in thinner air than the damp waterfront.
-        float damp = max(depth - 310.0, 0.0) * fogDensity * 2.65;
+        float damp = max(depth - 120.0, 0.0) * fogDensity * 2.1;
         float haze = 1.0 - exp(-damp * damp - damp * groundMist * (0.035 + 0.24 * cloud));
         haze = mix(0.83 * haze, 1.0, smoothstep(1740.0, 2080.0, depth));
-        vec3 air = mix(fogColor, vec3(0.43, 0.51, 0.75),
+        vec3 air = mix(fogColor, vec3(0.36, 0.43, 0.59),
           0.24 * groundMist * cloud * (1.0 - smoothstep(250.0, 1500.0, depth)));
         gl_FragColor.rgb = mix(gl_FragColor.rgb, air, haze);
       #endif
@@ -136,21 +136,16 @@ function aerialDetail(shader: CityShader, aerial: THREE.Texture): void {
   shader.fragmentShader = shader.fragmentShader.replace("varying vec3 vWorld;", `
     varying vec3 vWorld;
     uniform sampler2D cityPhoto;
-    float photoDetail() {
+    vec3 photoColor() {
       vec2 uv = 0.5 + vec2(-vWorld.x, vWorld.z) / 4200.0;
       float border = max(abs(uv.x - 0.5), abs(uv.y - 0.5));
-      float light = sqrt(dot(texture2D(cityPhoto, uv).rgb, vec3(0.21, 0.72, 0.07)));
-      return mix(light, 0.25, smoothstep(0.48, 0.5, border));
+      vec3 sampleColor = texture2D(cityPhoto, uv).rgb;
+      return mix(sampleColor, vec3(0.06), smoothstep(0.48, 0.5, border));
     }
   `);
 }
 
-/**
- * Adds lit windows to a building material. The tiles have no texture
- * coordinates, so the windows are a grid in world space on every wall,
- * with a few cells lit; far away, where a window is smaller than a pixel,
- * they blend into a faint glow instead of shimmering.
- */
+/** Vary masonry and window bays by facade plane. Roof colours follow the orthophoto. */
 function windows(shader: CityShader, aerial: THREE.Texture): void {
   aerialDetail(shader, aerial);
   shader.fragmentShader = shader.fragmentShader
@@ -162,19 +157,26 @@ function windows(shader: CityShader, aerial: THREE.Texture): void {
         vec3 face = normalize((vec4(normal, 0.0) * viewMatrix).xyz);
         float wall = 1.0 - smoothstep(0.2, 0.45, abs(face.y));
         vec2 run = normalize(vec2(-face.z, face.x) + 1e-5);
-        vec2 uv = vec2(dot(vWorld.xz, run) / 3.1, vWorld.y / 3.4);
+        // Quantize the plane offset so both triangles of a frontage share a layout.
+        float frontage = floor(abs(dot(vWorld.xz, face.xz)) * 0.5 + 0.31);
+        float house = fract(frontage * 0.618034);
+        vec2 uv = vec2(dot(vWorld.xz, run) / mix(2.5, 3.7, house) + house,
+          vWorld.y / mix(3.1, 3.9, fract(house * 13.0)));
         vec2 cell = floor(uv);
         vec2 f = fract(uv);
-        float pane = step(0.22, f.x) * step(f.x, 0.78) * step(0.28, f.y) * step(f.y, 0.8);
-        float pick = fract(sin(dot(cell, vec2(127.1, 311.7))) * 43758.5453);
-        float lit = step(0.84, pick) * (0.55 + 0.45 * fract(pick * 57.0));
-        float near = 1.0 - smoothstep(0.35, 1.1, max(fwidth(uv.x), fwidth(uv.y)));
-        float low = smoothstep(2.0, 5.0, vWorld.y);
-        totalEmissiveRadiance += vec3(0.22, 0.29, 0.42) * wall * low * mix(0.018, pane * lit * 0.48, near);
-        // Gables and dormers pick up real roof markings from above.
-        diffuseColor.rgb *= mix(0.18 + 3.40 * pow(photoDetail(), 1.18), 1.0, wall);
-        // Walls darken toward the street, so the roofs carry the skyline.
-        diffuseColor.rgb *= mix(0.34, 1.0, smoothstep(0.0, 26.0, vWorld.y));
+        vec2 pixel = max(fwidth(uv), vec2(0.015));
+        vec2 edge = smoothstep(vec2(0.0), pixel, min(f - vec2(0.33, 0.22), vec2(0.66, 0.79) - f));
+        float pane = edge.x * edge.y;
+        float pick = fract(sin(dot(cell + house, vec2(127.1, 311.7))) * 43758.5453);
+        float resolve = 1.0 - smoothstep(0.16, 0.55, max(pixel.x, pixel.y));
+        float lit = smoothstep(0.90, 0.98, pick) * pane * resolve * wall * smoothstep(1.5, 4.0, vWorld.y);
+        totalEmissiveRadiance += mix(vec3(0.064, 0.075, 0.084), vec3(0.19, 0.12, 0.066), house) * lit;
+        vec3 photo = sqrt(photoColor());
+        float value = dot(photo, vec3(0.21, 0.72, 0.07));
+        vec3 roofing = vec3(0.08, 0.105, 0.14) + value * vec3(0.85, 0.94, 1.12) + 0.68 * photo;
+        vec3 brick = mix(vec3(0.19, 0.20, 0.23), vec3(0.53, 0.41, 0.36), house);
+        brick *= mix(0.48, 1.0, smoothstep(0.0, 17.0, vWorld.y)) * (1.0 - 0.52 * pane * resolve);
+        diffuseColor.rgb *= mix(roofing, brick, wall);
       }`,
     );
 }
@@ -201,10 +203,10 @@ function sheen(shader: CityShader, aerial: THREE.Texture): void {
         float resolve = 1.0 - smoothstep(0.35, 1.9, fwidth(w.y) + 0.4 * fwidth(w.x));
         ripple = mix(0.13, ripple, resolve);
         float wind = 0.56 + 0.44 * sin(w.y * 0.038 + 1.7 * sin(w.x * 0.037));
-        float detail = photoDetail();
-        vec3 reflection = mix(diffuseColor.rgb, vec3(0.029, 0.051, 0.135), graze);
+        float detail = sqrt(dot(photoColor(), vec3(0.21, 0.72, 0.07)));
+        vec3 reflection = mix(diffuseColor.rgb, vec3(0.018, 0.031, 0.057), graze);
         diffuseColor.rgb = reflection * (0.36 + 2.15 * detail)
-          + vec3(0.35, 0.53, 0.92) * path * (0.025 + ripple * wind * 1.2) * (0.3 + graze);
+          + vec3(0.21, 0.31, 0.45) * path * (0.025 + ripple * wind * 1.2) * (0.3 + graze);
       }`,
     );
 }
@@ -213,7 +215,7 @@ function sheen(shader: CityShader, aerial: THREE.Texture): void {
 async function loadBuildings(aerial: THREE.Texture) {
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   const { scene } = await loader.loadAsync("/amsterdam-buildings.glb");
-  const stone = new THREE.MeshLambertMaterial({ color: "#646f93", flatShading: true, side: THREE.DoubleSide });
+  const stone = new THREE.MeshLambertMaterial({ color: "#718090", flatShading: true, side: THREE.DoubleSide });
   stone.onBeforeCompile = shader => {
     windows(shader, aerial);
     maskCentraalRoofs(shader);
@@ -250,7 +252,7 @@ export function startCity(canvas: HTMLCanvasElement, events: CityEvents = {}): C
   const carrierReady = loadMenuCarrier().then(loaded => {
     if (stopped) { loaded.dispose(); return; }
     carrier = loaded;
-    if ("flareMasks" in loaded) effects.setFlareMasks(loaded.flareMasks);
+    effects.setFlareMasks(loaded.flareMasks);
     scene.add(loaded.group);
   });
   const sky = new THREE.Color(SKY);
@@ -269,7 +271,7 @@ export function startCity(canvas: HTMLCanvasElement, events: CityEvents = {}): C
   // buildings over both. Nothing lies under the ground, so there is no
   // z-fighting to resolve at any distance.
   const flat = { depthWrite: false, depthTest: false };
-  const ground = new THREE.MeshBasicMaterial({ color: "#141c46", ...flat });
+  const ground = new THREE.MeshBasicMaterial({ color: "#121a27", ...flat });
   ground.onBeforeCompile = atmosphere;
   const land = new THREE.Mesh(new THREE.PlaneGeometry(40000, 40000).rotateX(-Math.PI / 2), ground);
   land.renderOrder = -3;
@@ -288,7 +290,7 @@ export function startCity(canvas: HTMLCanvasElement, events: CityEvents = {}): C
     shader.fragmentShader = shader.fragmentShader.replace("#include <map_fragment>", `
       #include <map_fragment>
       float detail = sqrt(dot(diffuseColor.rgb, vec3(0.21, 0.72, 0.07)));
-      diffuseColor.rgb = mix(vec3(0.001, 0.002, 0.009), vec3(0.30, 0.40, 0.68), pow(detail, 1.55));
+      diffuseColor.rgb = mix(vec3(0.001, 0.002, 0.009), vec3(0.15, 0.21, 0.31), pow(detail, 1.55));
     `);
   };
   const aerial = new THREE.Mesh(
@@ -308,7 +310,7 @@ export function startCity(canvas: HTMLCanvasElement, events: CityEvents = {}): C
   // The lamps keep their size in pixels: far off they run together into
   // the lit line of a canal.
   const quays = new THREE.LineSegments(layers.quays, new THREE.LineBasicMaterial({ color: "#8392bf", transparent: true, opacity: 0.10, depthWrite: false }));
-  const lampLight = new THREE.PointsMaterial({ color: "#b5c5fa", size: 1.2, sizeAttenuation: false, transparent: true, opacity: 0.27, depthWrite: false });
+  const lampLight = new THREE.PointsMaterial({ color: "#d5c1a7", size: 1.2, sizeAttenuation: false, transparent: true, opacity: 0.27, depthWrite: false });
   const lamps = new THREE.Points(layers.lamps, lampLight);
   scene.add(land, water, quays, lamps);
 
@@ -344,13 +346,7 @@ export function startCity(canvas: HTMLCanvasElement, events: CityEvents = {}): C
     const p = track.pose(t);
     camera.position.copy(place(p, eye));
     place(p.look, target);
-    // Lift the gaze on the northbound approach to Magere Brug. Ease it
-    // back toward the route before the camera passes under the carrier.
-    const distance = CARRIER_CENTRE.z - eye.z;
-    const river = 1 - THREE.MathUtils.smoothstep(Math.abs(eye.x - CARRIER_CENTRE.x), 180, 420);
-    const approach = THREE.MathUtils.smoothstep(distance, 180, 430)
-      * (1 - THREE.MathUtils.smoothstep(distance, 690, 930)) * river;
-    target.lerp(CARRIER_CENTRE, approach * 0.65);
+    frameCarrier(eye, target);
     camera.lookAt(target);
     // rotateZ turns the camera anticlockwise as seen from behind it, which
     // is a bank to the left.
@@ -376,7 +372,7 @@ export function startCity(canvas: HTMLCanvasElement, events: CityEvents = {}): C
     if (!calm && covered && frames++ % 3) return;
 
     const at = aim(t);
-    carrier?.update(camera);
+    carrier?.update();
     effects.update(t, carrier?.beamOrigin ?? null, carrier?.hasLiftMesh);
     renderer.render(scene, camera);
 

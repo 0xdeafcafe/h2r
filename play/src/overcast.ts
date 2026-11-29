@@ -26,16 +26,17 @@ export function overcast(horizon: THREE.Color): THREE.DataTexture {
   };
   for (let y = 0; y < height; y++) {
     const elevation = Math.max(0, Math.sin(Math.PI * (y / (height - 1) - 0.5)));
-    const sky = THREE.MathUtils.smoothstep(elevation, 0.008, 0.105);
+    const sky = THREE.MathUtils.smoothstep(elevation, 0.005, 0.20);
     // Rays which graze the cloud deck see more distant, compressed layers.
     const reach = Math.sqrt(1 - elevation * elevation) / (0.16 + elevation);
     for (let x = 0; x < width; x++) {
       const azimuth = 2 * Math.PI * x / width;
       const east = Math.cos(azimuth) * reach, north = Math.sin(azimuth) * reach;
       const warp = 1.7 * noise(east * 0.9 + 7, north * 0.7);
-      const cloud = 0.57 * noise(east * 1.4 + warp, north * 1.2)
-        + 0.29 * noise(east * 3.5, north * 2.8 + warp)
-        + 0.14 * noise(east * 9 + warp, north * 7);
+      const cloud = 0.50 * noise(east * 1.1 + warp, north * 3.2)
+        + 0.27 * noise(east * 3.5, north * 6.8 + warp)
+        + 0.16 * noise(east * 9 + warp, north * 15)
+        + 0.07 * noise(east * 21, north * 31);
       const value = THREE.MathUtils.smoothstep(cloud, 0.26, 0.76);
       // Cool light slips under the deck from the south-west. The far
       // roofs are silhouetted against it before the sky turns indigo.
@@ -43,9 +44,9 @@ export function overcast(horizon: THREE.Color): THREE.DataTexture {
         * (0.2 + 0.8 * Math.max(0, Math.cos(azimuth - 1.68)) ** 3);
       const silver = sky * breakInCloud * (0.36 + 0.64 * value);
       const i = 4 * (y * width + x);
-      pixels[i] = (1 - sky) * horizonSrgb.r + sky * (9 + 115 * value) + 66 * silver;
-      pixels[i + 1] = (1 - sky) * horizonSrgb.g + sky * (14 + 128 * value) + 68 * silver;
-      pixels[i + 2] = (1 - sky) * horizonSrgb.b + sky * (43 + 158 * value) + 43 * silver;
+      pixels[i] = (1 - sky) * horizonSrgb.r + sky * (29 + 47 * value) + 31 * silver;
+      pixels[i + 1] = (1 - sky) * horizonSrgb.g + sky * (37 + 56 * value) + 34 * silver;
+      pixels[i + 2] = (1 - sky) * horizonSrgb.b + sky * (69 + 70 * value) + 29 * silver;
       pixels[i + 3] = 255;
     }
   }

@@ -4,7 +4,7 @@
 import { For, Show, createMemo, createSignal } from "solid-js";
 import type { Opened } from "./disc";
 import { size } from "./files";
-import { HALO2_TITLE_ID, hex, type MapReport, type TagRow } from "./report";
+import { HALO2_TITLE_ID, check, hex, type MapReport, type TagRow } from "./report";
 
 export function Report(props: { opened: Opened; onBack: () => void }) {
   const r = () => props.opened.report;
@@ -35,6 +35,9 @@ export function Report(props: { opened: Opened; onBack: () => void }) {
         <span class="report-src">{r().source === "iso" ? "disc image" : "game folder"} · {r().files} files</span>
       </header>
 
+      <ul class="disc-checks">
+        <For each={check(r())}>{c => <li>{c.text}</li>}</For>
+      </ul>
       <Show when={r().xbe} fallback={<p class="report-warn">No default.xbe found, so there is nothing to run. Maps are still listed below.</p>}>
         {(x) => (
           <section class="card">

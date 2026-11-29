@@ -95,8 +95,8 @@ export interface Track {
   pose(t: number): Pose;
 }
 
-/** The most the camera banks, in radians (6 degrees). */
-export const MAX_ROLL = 0.105;
+/** The most the camera banks, in radians (3 degrees). */
+export const MAX_ROLL = Math.PI / 60;
 
 /** One term of a uniform Catmull-Rom spline through p1 and p2. */
 function spline(p0: number, p1: number, p2: number, p3: number, t: number): number {
@@ -172,16 +172,12 @@ export function buildTrack(route: readonly Waypoint[] = ROUTE, per = 24): Track 
     const s = dist[i]! + (dist[i + 1]! - dist[i]!) * (u * per - i);
     const speed = speedAt(u);
 
-    // Look further ahead from higher up, at a point well below the track,
-    // so the camera tips down at the water in front of it.
+    // Follow the water's vanishing point through bends. A fixed depression
+    // angle keeps the horizon steady even where the track changes altitude.
     const ahead = point(s + 80 + 1.2 * here.h);
-    // At IJ altitude, frame the skyline across the river. Down in the
-    // canals the steeper sightline keeps the banks and bridges in view.
-    const skyline = ease(Math.max(0, Math.min(1, (here.h - 110) / 100)));
     const reach = Math.hypot(ahead.e - here.e, ahead.n - here.n);
-    const canalHeight = ahead.h * 0.3;
-    const look = { e: ahead.e, n: ahead.n,
-      h: canalHeight + skyline * (here.h - 0.22 * reach - canalHeight) };
+    const skyline = ease(Math.max(0, Math.min(1, (here.h - 90) / 125)));
+    const look = { e: ahead.e, n: ahead.n, h: here.h - reach * (0.25 - 0.11 * skyline) };
 
     // Bank by the turn's sideways pull, v^2 / r, over 60 m of track.
     let turn = heading(s + 30) - heading(s - 30);
