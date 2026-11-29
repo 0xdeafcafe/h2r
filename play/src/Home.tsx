@@ -4,11 +4,12 @@
 // the game), the tag browser and another disc. The disc report opens over
 // it, so the city keeps drifting underneath.
 
-import { For, Show, createSignal, onCleanup, onMount } from "solid-js";
+import { For, Show, createEffect, createSignal, onCleanup, onMount } from "solid-js";
+import type { City } from "./city";
 import { listNav } from "./nav";
 import { open, type Opened, type Progress } from "./disc";
 import { check } from "./report";
-import { Report } from "./Report";
+import { Report } from "./DiscReport";
 import { canRemember, forget, last, pickFolder, pickIso, reopen, type Remembered } from "./remember";
 
 type Item = { label: string; hint: string; disabled?: boolean; go: () => void };
@@ -19,6 +20,9 @@ export function Home() {
   let canvas!: HTMLCanvasElement;
   let isoInput!: HTMLInputElement;
   let dirInput!: HTMLInputElement;
+  const [city, setCity] = createSignal<City>();
+  const [cityReady, setCityReady] = createSignal(false);
+  const [place, setPlace] = createSignal("");
   const [cityErr, setCityErr] = createSignal(false);
   const [opened, setOpened] = createSignal<Opened | null>(null);
   const [report, setReport] = createSignal(false);
@@ -28,24 +32,26 @@ export function Home() {
   const [drag, setDrag] = createSignal(false);
   const [kept, setKept] = createSignal<Remembered | null>(null);
 
-  let stop: (() => void) | null = null;
   let gone = false;
   onMount(() => {
     void last().then(setKept);
     import("./city")
-      .then((m) => { if (!gone) stop = m.startCity(canvas); })
+      .then(({ startCity }) => {
+        if (!gone) setCity(startCity(canvas, { ready: () => setCityReady(true), place: setPlace }));
+      })
       .catch(() => setCityErr(true));
   });
-  onCleanup(() => { gone = true; stop?.(); });
+  onCleanup(() => { gone = true; city()?.stop(); });
+  createEffect(() => city()?.cover(report() || busy() !== null));
 
   async function take(files: File[], what: string) {
-    if (!files.length) return;
+    if (!files.length || busy()) return;
     setErr(null);
     setBusy(what);
     setProg(null);
     try {
       setOpened(await open(files, setProg));
-      nav.setSel(0);
+      nav.setSel(items().findIndex((it) => !it.disabled));
     } catch (e) {
       setErr((e as Error).message);
     } finally {
@@ -122,24 +128,34 @@ export function Home() {
   const sub = () => {
     const x = opened()?.report.xbe;
     if (x) return `${x.title_name} · ${x.title_id}`;
-    return opened() ? "game files" : "your disc, in your browser";
+    return "Game files";
   };
 
+  let dragDepth = 0;
   return (
     <main
       class="land"
       classList={{ dragging: drag() }}
-      onDragOver={(e) => { e.preventDefault(); setDrag(true); }}
-      onDragLeave={() => setDrag(false)}
-      onDrop={(e) => { e.preventDefault(); setDrag(false); void take([...(e.dataTransfer?.files ?? [])], "Reading what you dropped"); }}
+      onDragEnter={(e) => {
+        if (e.dataTransfer?.types.includes("Files")) { dragDepth++; setDrag(true); }
+      }}
+      onDragOver={(e) => e.preventDefault()}
+      onDragLeave={() => { if (dragDepth > 0 && --dragDepth === 0) setDrag(false); }}
+      onDrop={(e) => {
+        e.preventDefault();
+        dragDepth = 0;
+        setDrag(false);
+        void take([...(e.dataTransfer?.files ?? [])], "Reading what you dropped");
+      }}
     >
-      <canvas ref={canvas} class="land-city" aria-hidden="true" />
-      <div class="land-shade" />
+      <canvas ref={canvas} class="land-city" classList={{ ready: cityReady() }} aria-hidden="true" />
+      <div class="land-shade" aria-hidden="true" />
+      <div class="land-signal" aria-hidden="true"><i /><i /><i /></div>
       <Show when={!report()}>
         <nav class="land-menu" aria-label="Main menu">
           <header class="land-head">
-            <span class="land-mark">h2r</span>
-            <span class="land-disc">{sub()}</span>
+            <h1 class="land-mark">h2r</h1>
+            <Show when={opened()}><span class="land-disc">{sub()}</span></Show>
           </header>
           <Show when={busy()}>
             <div class="load" role="status" aria-live="polite">
@@ -148,41 +164,56 @@ export function Home() {
               <p class="load-file">{stepText()}</p>
             </div>
           </Show>
-          <ul role="listbox" classList={{ dim: !!busy() }}>
+          <ul class="land-options" aria-label="Choose an action" aria-busy={!!busy()} hidden={!!busy()}>
             <For each={items()}>
               {(it, i) => (
-                <li
-                  role="option"
-                  aria-selected={nav.sel() === i()}
-                  aria-disabled={it.disabled}
-                  classList={{ on: nav.sel() === i(), off: !!it.disabled }}
-                  onMouseEnter={() => !it.disabled && nav.setSel(i())}
-                  onClick={() => !it.disabled && it.go()}
-                >
-                  {it.label}
+                <li>
+                  <button
+                    type="button"
+                    disabled={it.disabled || !!busy()}
+                    aria-describedby={nav.sel() === i() ? "land-hint" : undefined}
+                    classList={{ on: nav.sel() === i(), off: !!it.disabled }}
+                    onMouseEnter={() => !it.disabled && nav.setSel(i())}
+                    onFocus={() => nav.setSel(i())}
+                    onClick={() => !busy() && !it.disabled && it.go()}
+                  >
+                    {it.label}
+                  </button>
                 </li>
               )}
             </For>
           </ul>
-          <p class="land-hint">{busy() ? "" : items()[nav.sel()]?.hint}</p>
+          <p id="land-hint" class="land-hint">{busy() ? "" : items()[nav.sel()]?.hint}</p>
           <Show when={err()}><p class="land-err" role="alert">{err()}</p></Show>
           <Show when={opened() && !busy()}>
             <ul class="checks">
               <For each={check(opened()!.report)}>{(c) => <li classList={{ bad: !c.ok }}>{c.ok ? "✓" : "!"} {c.text}</li>}</For>
             </ul>
           </Show>
-          <Show when={!opened() && !busy()}><p class="land-drop">or drop a disc image anywhere</p></Show>
+          <Show when={!opened() && !busy()}><p class="land-drop">Drop a disc image anywhere. Files stay on this device.</p></Show>
         </nav>
-        <footer class="land-foot">
-          <span><b class="btn-a">A</b> select</span>
-          <Show when={opened()}><span><b class="btn-b">B</b> back</span></Show>
-          <span class="land-note">Your files are read on this machine and never uploaded</span>
-          <span class="land-credit">{ATTRIBUTION}<Show when={cityErr()}> · the city didn't load</Show></span>
-        </footer>
+        <div class="land-controls">
+          <span><kbd>↑</kbd><kbd>↓</kbd> Move</span>
+          <span><kbd>Enter</kbd> / <kbd>A</kbd> Select</span>
+          <Show when={opened()}><span><kbd>Esc</kbd> / <kbd>B</kbd> Back</span></Show>
+        </div>
       </Show>
       <Show when={report() && opened()}>
         {(o) => <div class="land-report"><Report opened={o()} onBack={() => setReport(false)} /></div>}
       </Show>
+      <footer class="land-foot">
+        <Show when={!report()}>
+          <span class="land-location">{place() ? `${place()}, Amsterdam` : "Amsterdam"}</span>
+        </Show>
+        <a
+          class="land-credit"
+          href="https://www.pdok.nl/introductie/-/article/3d-basisvoorziening-1"
+          onKeyDown={(e) => { if (e.key === "Enter") e.stopPropagation(); }}
+        >
+          {ATTRIBUTION}
+        </a>
+        <Show when={cityErr()}><span role="status">3D backdrop unavailable</span></Show>
+      </footer>
       <input ref={isoInput} type="file" accept=".iso,.xiso" hidden onChange={(e) => void take([...(e.currentTarget.files ?? [])], "Reading the disc image")} />
       <input
         ref={(el) => { dirInput = el; el.setAttribute("webkitdirectory", ""); }}
