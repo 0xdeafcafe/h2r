@@ -10,6 +10,7 @@ pub(crate) mod area;
 pub(crate) mod cinematics;
 pub(crate) mod mirror;
 pub(crate) mod nav;
+pub(crate) mod placing;
 pub(crate) mod playtest;
 pub(crate) mod mesh_tool;
 pub(crate) mod sculpt;

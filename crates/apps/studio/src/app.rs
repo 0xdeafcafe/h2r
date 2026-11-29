@@ -705,6 +705,9 @@ pub struct App {
     /// The open converted map's Halo 1 source.
     compare: Option<Compare>,
     pub layers: Layers,
+    /// The viewport's tool options: nudge steps, gravity, snaps and
+    /// random turns (docs/editor/scenario-editor.md, "Tool options").
+    pub tool_options: crate::viewport::placing::ToolOptions,
     /// What the viewport's level shows: the Lighting menu's mode.
     pub lighting: scenario_edit::native_view::Lighting,
     /// The placements `tag.uses highlight` outlines in the viewport
@@ -845,6 +848,7 @@ impl App {
             h1_loaded: None,
             compare: None,
             layers: Layers::default(),
+            tool_options: Default::default(),
             lighting: Default::default(),
             highlighted: BTreeSet::new(),
             overlay_rev: 0,

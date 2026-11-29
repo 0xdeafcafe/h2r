@@ -157,12 +157,19 @@ impl ViewportView {
 
     /// Where `pointer` meets the shown level, on the grid when snapping.
     fn level_at(&self, app: &App, pointer: &Pointer) -> Option<geometry::Vec3> {
-        let at = app.session.surface_hit_visible(&pointer.ray, &app.layers)?;
-        Some(if self.snap.grid {
-            snap_to_grid(at, self.snap.grid_step)
-        } else {
-            at
-        })
+        self.level_hit(app, pointer).map(|hit| hit.point)
+    }
+
+    /// [`Self::level_at`] with the way the surface faces there.
+    fn level_hit(&self, app: &App, pointer: &Pointer) -> Option<super::placing::Hit> {
+        if !app.layers.visible(scenario_edit::layers::LayerId::Structure) {
+            return None;
+        }
+        let mut hit = super::placing::surface_hit(app.session.world().0, &pointer.ray)?;
+        if self.snap.grid {
+            hit.point = snap_to_grid(hit.point, self.snap.grid_step);
+        }
+        Some(hit)
     }
 
     /// The tools' frame on one surface: the armed tool acts on `press` at
@@ -181,6 +188,10 @@ impl ViewportView {
         if press.cancel && self.tool_armed() {
             self.disarm();
             return;
+        }
+        // The footer's readout: where the cursor meets the level.
+        if surface == GizmoSurface::Viewport && app.tool_options.readout {
+            app.tool_options.pointer = self.level_at(app, pointer);
         }
         // An armed Forge palette item: it goes where the cursor meets the
         // level, as a placing tool, on either surface.
@@ -229,9 +240,19 @@ impl ViewportView {
         }
         // Placing: the new entry goes where the cursor meets the level.
         if let Some((kind, like)) = self.placing {
-            match self.level_at(app, pointer) {
-                Some(at) => {
-                    actions.push(Action::PlaceAt(kind, like, at));
+            match self.level_hit(app, pointer) {
+                Some(hit) => {
+                    // The tool options decide where it rests and how it
+                    // is turned ([`super::placing::resolve`]).
+                    let jitter = app.tool_options.jitter();
+                    let placed = super::placing::resolve(
+                        &app.tool_options,
+                        app.session.world().0,
+                        app.session.markers(),
+                        hit,
+                        jitter,
+                    );
+                    actions.extend(super::placing::place_actions(kind, like, placed));
                     self.placing = None;
                 }
                 None => app.error("place it on the level: nothing is under the cursor"),

@@ -46,6 +46,7 @@ mod hud;
 mod image_gen;
 mod import;
 mod markers;
+mod tool_options;
 mod markers_check;
 mod mirror;
 pub(crate) mod models;

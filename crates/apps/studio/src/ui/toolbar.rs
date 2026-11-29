@@ -190,6 +190,10 @@ pub(super) fn edit_tools(
     if layers::show_button(ui, app, actions) {
         *hint = Some("Choose what the viewport shows".to_owned());
     }
+    ui.same_line();
+    if super::tool_options::button(ui, app) {
+        *hint = Some("Nudge steps, gravity, snaps and random turns".to_owned());
+    }
 }
 
 /// The Place menu: arm placing a new entry of a block (a spawn point, a
