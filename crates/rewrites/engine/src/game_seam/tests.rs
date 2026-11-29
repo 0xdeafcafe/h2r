@@ -200,6 +200,28 @@ fn the_engine_row_calls_the_engines_update_once_with_the_record() {
     assert_eq!((run.calls[0].ebx, run.calls[0].reserve), (Some(STACK - RECORD_SIZE), GUEST_RESERVE));
 }
 
+/// The engine at `index`, whose table entry holds an object.
+fn on_engine(index: u32) -> FakeGuest {
+    let mut g = base();
+    g.map(0x0064_0000, 0x1000).map(0x0064_2000, 0x1000).map(0x0064_5000, 0x100).map(0x0064_6000, 0x100);
+    g.map(engine::GAME & !0xfff, 0x1000).map(engine::ENGINE & !0xfff, 0x1000).map(engine::ENGINES & !0xfff, 0x1000);
+    g.put_u32(engine::GAME, 0x0064_0000).put_u32(engine::ENGINE, 0x0064_2000);
+    g.put_u32(0x0064_0000 + 0xc14, index).put_u32(engine::ENGINES + 4 * index, 0x0064_5000).put_u32(0x0064_5000, 0x0064_6000);
+    g
+}
+
+#[test]
+fn the_engine_row_runs_on_the_script_index() {
+    let (run, _) = run_with(on_engine(engine::SCRIPT_INDEX), engine::ENTRY, 0.25, |_, _| Regs::default());
+    assert_eq!(targets(&run), [engine::ENTRY]);
+}
+
+#[test]
+#[should_panic(expected = "engine index 3 is a retail engine")]
+fn the_engine_row_stops_by_name_on_a_retail_engine() {
+    run_with(on_engine(3), engine::ENTRY, 0.25, |_, _| Regs::default());
+}
+
 // Row 7.
 
 /// The results shown and opened, over the engine's game and the players.

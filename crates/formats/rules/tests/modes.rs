@@ -1631,3 +1631,113 @@ fn territories_a_taken_territory_scores_each_interval() {
     assert_eq!(r.game.players[&0].score, 2);
     assert_eq!(r.game.players[&1].score, 0);
 }
+
+// ---- The scoring oracle: one scenario and one trace per retail game type ----
+//
+// Each file under `oracle/` names a scenario and what retail scores over it,
+// read from the retail engine's disassembly (its `oracle` line cites the
+// addresses). A trace is `rows`, each player's score changes in order, or
+// `totals`, each player's sum. The built-in script of the game type must make
+// the same. `rows_by_first_juggernaut` is Juggernaut's: the role goes to a
+// random player at the round's start, so the rows are by who held it first.
+
+const SLAYER_SCORING: &str = include_str!("scenarios/slayer_scoring.json");
+const JUGGERNAUT_SCORING: &str = include_str!("scenarios/juggernaut_scoring.json");
+
+const ORACLES: [(&str, &str); 7] = [
+    ("slayer", include_str!("oracle/slayer.json")),
+    ("ctf", include_str!("oracle/ctf.json")),
+    ("assault", include_str!("oracle/assault.json")),
+    ("oddball", include_str!("oracle/oddball.json")),
+    ("koth", include_str!("oracle/koth.json")),
+    ("juggernaut", include_str!("oracle/juggernaut.json")),
+    ("territories", include_str!("oracle/territories.json")),
+];
+
+/// The built-in script and the scenario file of a game type's oracle.
+fn oracle_inputs(game: &str) -> (&'static str, &'static str) {
+    match game {
+        "slayer" => (rules::builtin::SLAYER, SLAYER_SCORING),
+        "ctf" => (rules::builtin::CTF, CTF_CAPTURE),
+        "assault" => (rules::builtin::ASSAULT, ASSAULT_ARM),
+        "oddball" => (rules::builtin::ODDBALL, ODDBALL_TIME_HELD),
+        "koth" => (rules::builtin::KING, KOTH_CONTEST),
+        "juggernaut" => (rules::builtin::JUGGERNAUT, JUGGERNAUT_SCORING),
+        "territories" => (rules::builtin::TERRITORIES, TERRITORIES_CAPTURE),
+        other => panic!("no oracle inputs for {other}"),
+    }
+}
+
+type Rows = std::collections::BTreeMap<u8, Vec<i64>>;
+
+/// Each player's score changes in order.
+fn score_rows(r: &RunResult) -> Rows {
+    let mut rows = Rows::new();
+    for (_, args) in calls(r, "score") {
+        let [Arg::Player(Some(p)), Arg::Int(n)] = args else { panic!("{args:?}") };
+        assert!(rules::Limits::RETAIL.has_player(usize::from(*p)), "score to slot {p}");
+        rows.entry(*p).or_default().push(i64::from(*n));
+    }
+    rows
+}
+
+/// `{"0": [1, -1]}` as a map of slots to lists.
+fn oracle_rows(v: &serde_json::Value) -> Rows {
+    v.as_object()
+        .unwrap()
+        .iter()
+        .map(|(k, rows)| (k.parse().unwrap(), rows.as_array().unwrap().iter().map(|n| n.as_i64().unwrap()).collect()))
+        .collect()
+}
+
+#[test]
+fn every_game_type_scores_what_its_retail_trace_scores() {
+    for (game, text) in ORACLES {
+        let oracle: serde_json::Value = serde_json::from_str(text).unwrap();
+        assert_eq!(oracle["game"], game);
+        assert!(oracle["oracle"].as_str().is_some_and(|s| s.contains("0x")), "{game}: the trace cites the retail addresses");
+        let (src, json) = oracle_inputs(game);
+        let r = run_builtin(src, json);
+        let made = score_rows(&r);
+        if let Some(rows) = oracle.get("rows") {
+            let want = oracle_rows(rows);
+            for (p, want) in &want {
+                assert_eq!(made.get(p).cloned().unwrap_or_default(), *want, "{game}: player {p}");
+            }
+            for p in made.keys() {
+                assert!(want.contains_key(p), "{game}: the script scored player {p}, retail does not");
+            }
+        } else if let Some(totals) = oracle.get("totals") {
+            for (p, want) in totals.as_object().unwrap() {
+                let slot: u8 = p.parse().unwrap();
+                let got: i64 = made.get(&slot).map_or(0, |v| v.iter().sum());
+                assert_eq!(got, want.as_i64().unwrap(), "{game}: player {slot}");
+                assert_eq!(i64::from(r.game.players[&slot].score), got, "{game}: player {slot}'s score is its calls");
+            }
+        } else if let Some(by) = oracle.get("rows_by_first_juggernaut") {
+            let crowned = calls(&r, "role_traits")
+                .into_iter()
+                .find_map(|(_, a)| match a {
+                    [Arg::Player(Some(p)), Arg::Bool(true)] => Some(*p),
+                    _ => None,
+                })
+                .unwrap_or_else(|| panic!("{game}: nobody was crowned"));
+            let want = oracle_rows(&by[crowned.to_string()]);
+            for p in 0..3u8 {
+                assert_eq!(made.get(&p).cloned().unwrap_or_default(), want[&p], "{game}: first Juggernaut {crowned}, player {p}");
+            }
+        } else {
+            panic!("{game}: the trace has no rows");
+        }
+    }
+}
+
+#[test]
+fn each_retail_game_type_has_a_trace() {
+    let games: Vec<&str> = ORACLES.iter().map(|(g, _)| *g).collect();
+    assert_eq!(games, ["slayer", "ctf", "assault", "oddball", "koth", "juggernaut", "territories"]);
+    // The seven retail engine indices the built-ins answer (docs/game/rules-engine-ports.md).
+    for engine in [1u8, 2, 3, 4, 7, 8, 9] {
+        assert!(rules::builtin::builtin(engine).is_some(), "engine {engine} has a script");
+    }
+}

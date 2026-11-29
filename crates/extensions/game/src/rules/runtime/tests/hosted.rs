@@ -1,15 +1,13 @@
-//! What a script game drives in the engine on the host: `role_traits`
-//! sets Juggernaut's role through the engine (`rules::roles`), and the
-//! objective set, its carriers, `spawn_objective`, `reset_objective`,
-//! `delete` and the pickup and drop events read and drive the engine's
-//! registry (`rules::objectives`).
+//! What a script game drives in the engine on the host: the role
+//! holders and their traits (`rules::roles`), and the objective set, its
+//! carriers, `spawn_objective`, `reset_objective`, `delete` and the pickup
+//! and drop events read and drive the engine's registry
+//! (`rules::objectives`).
 
 use super::*;
 use crate::rules::{objectives, roles};
 
-const JUGGERNAUT: i32 = 7;
 const ODDBALL: i32 = 3;
-const JUGGERNAUT_GLOBALS: u32 = 0x1005_0000;
 /// The placement scratch block the objective calls build in.
 const SCRATCH: u32 = 0x1005_2000;
 /// An objective object's salted datum: the salt is the high 16 bits and
@@ -23,15 +21,6 @@ fn hosting(store: &Local, src: &str) -> (Arc<Shared>, Sha256) {
     let id = ir.id();
     let s = shared(store, Box::new(move |_: [u8; 8]| Ok::<_, String>(blob.clone())));
     (s, id)
-}
-
-/// The game of [`guest`] with the Juggernaut globals and its role mask.
-fn juggernaut_guest(block: [u8; LEN], mask: u16) -> (FakeGuest, [u32; 2]) {
-    let (mut m, datums) = guest(block, JUGGERNAUT);
-    m.put_u32(points::JUGGERNAUT_GLOBALS.base, JUGGERNAUT_GLOBALS);
-    m.map(JUGGERNAUT_GLOBALS, 0x10);
-    m.put_u16(JUGGERNAUT_GLOBALS + roles::ROLE_MASK, mask);
-    (m, datums)
 }
 
 /// A script-index game at game tick `tick` with one objective, [`BALL`],
@@ -54,83 +43,11 @@ fn oddball_guest(block: [u8; LEN], tick: u32, carrier: Option<u32>) -> (FakeGues
 const CROWN: &str = "rules \"Crown\" 1\ntype juggernaut\n\non kill(victim, killer) {\n    if killer != none and killer != victim { role_traits(killer, true) }\n    role_traits(victim, false)\n}\n";
 
 #[test]
-fn role_traits_sets_the_juggernaut_role_through_the_engine_at_the_boundary() {
-    let store = Local::default();
-    let (s, id) = hosting(&store, CROWN);
-    // Player 0 is the Juggernaut.
-    let (m, datums) = juggernaut_guest(block(prefix(&id), 0), 0b01);
-    let line = s.lock().start(&m, false);
-    assert!(s.lock().state().running, "{line}");
-    s.lock().kill(&m, 0, Some(1));
-    assert_eq!(
-        s.lock().running().unwrap().pending(),
-        [
-            Call::RoleTraits {
-                player: 1,
-                on: true
-            },
-            Call::RoleTraits {
-                player: 0,
-                on: false
-            },
-        ]
-    );
-    let work = s.lock().pre_tick(&m).unwrap();
-    let calls = drive(&s, m, work, true);
-    assert_eq!(
-        calls,
-        [
-            GuestCall::new(points::GAME_ENGINE_AUTHORITATIVE.base),
-            GuestCall::new(points::JUGGERNAUT_ROLE_SET.base)
-                .eax(datums[1])
-                .ecx(1),
-            GuestCall::new(points::JUGGERNAUT_ROLE_SET.base)
-                .eax(datums[0])
-                .ecx(0),
-            GuestCall::new(points::GAME_TICK.base),
-        ]
-    );
-    assert!(s.lock().state().errors.is_empty());
-}
-
-#[test]
-fn a_player_already_in_the_asked_role_is_left_alone() {
-    let store = Local::default();
-    let (s, id) = hosting(&store, CROWN);
-    // Player 1 already holds the role and player 0 does not.
-    let (m, _) = juggernaut_guest(block(prefix(&id), 0), 0b10);
-    s.lock().start(&m, false);
-    s.lock().kill(&m, 0, Some(1));
-    let work = s.lock().pre_tick(&m).unwrap();
-    let calls = drive(&s, m, work, true);
-    assert_eq!(
-        calls,
-        [
-            GuestCall::new(points::GAME_ENGINE_AUTHORITATIVE.base),
-            GuestCall::new(points::GAME_TICK.base),
-        ]
-    );
-    assert!(s.lock().state().errors.is_empty());
-}
-
-#[test]
-fn role_traits_without_the_juggernaut_globals_is_an_engine_refusal() {
-    let (mut m, _) = guest([0; LEN], JUGGERNAUT);
-    m.put_u32(points::JUGGERNAUT_GLOBALS.base, 0);
-    let why = roles::plan(&m, 1, true).unwrap_err().to_string();
-    assert!(why.contains("Juggernaut globals are not set up"), "{why}");
-    let (m, _) = juggernaut_guest([0; LEN], 0);
-    assert_eq!(roles::plan(&m, 1, false).unwrap(), roles::Plan::Already);
-    let why = roles::plan(&m, 5, true).unwrap_err().to_string();
-    assert!(why.contains("no player in slot 5"), "{why}");
-}
-
-#[test]
 fn every_supported_record_answers_script_role_traits_and_leaves_nonholders_to_its_engine() {
     let src = CROWN.replace("type juggernaut", "type slayer");
     let store = Local::default();
     let (s, id) = hosting(&store, &src);
-    for engine in [1, 2, 3, 4, 6, 7, 8, 9] {
+    for engine in [1, 2, 3, 4, 6, 8, 9] {
         let (mut m, players) = guest(block(prefix(&id), 0), engine);
         // Camo and resistance in an edited Juggernaut record. On any
         // other record arbitrary values in this area are unrelated.
@@ -142,40 +59,19 @@ fn every_supported_record_answers_script_role_traits_and_leaves_nonholders_to_it
         let state = roles::network_state(&m, &s.lock()).unwrap();
         assert_eq!(state.prefix, prefix(&id));
         assert_eq!(state.mask, 2);
-        let traits = if engine == JUGGERNAUT { [true, false, true] } else { [false, true, false] };
-        for (i, on) in traits.into_iter().enumerate() {
+        for (i, on) in [false, true, false].into_iter().enumerate() {
             let id = i as u32 + 1;
             assert_eq!(roles::answer(&m, state, players[1], id), Some(on));
             assert_eq!(roles::answer(&m, state, players[0], id), None);
             assert_eq!(roles::answer(&m, state, players[1] ^ (1 << 16), id), None);
         }
         assert_eq!(roles::answer(&m, state, players[1], 4), None);
-        if engine != JUGGERNAUT {
-            assert!(s.lock().running().unwrap().pending().is_empty(), "VM owns the role");
-        }
+        assert!(s.lock().running().unwrap().pending().is_empty(), "VM owns the role");
         s.lock().kill(&m, 1, Some(0));
         let transferred = roles::network_state(&m, &s.lock()).unwrap();
         assert_eq!(transferred.mask, 1);
         assert_eq!(roles::answer(&m, transferred, players[1], 2), None);
     }
-}
-
-#[test]
-fn a_released_native_juggernaut_has_normal_variant_traits_before_the_setter_runs() {
-    let store = Local::default();
-    let (s, id) = hosting(&store, CROWN);
-    let (mut m, players) = juggernaut_guest(block(prefix(&id), 0), 2);
-    m.put_u32(GAME_GLOBALS + guest::VARIANT + guest::VARIANT_FLAGS, 1 << 13);
-    s.lock().start(&m, false);
-    s.lock().kill(&m, 1, Some(0));
-    s.lock().finish(TICK, Some(true), Vec::new());
-    let state = roles::network_state(&m, &s.lock()).unwrap();
-    assert_eq!(state.mask, 1);
-    assert_eq!(roles::answer(&m, state, players[1], 1), Some(false));
-    assert_eq!(roles::answer(&m, state, players[1], 2), Some(false));
-    assert_eq!(roles::answer(&m, state, players[1], 3), Some(true));
-    m.put_u16(JUGGERNAUT_GLOBALS + roles::ROLE_MASK, 0);
-    assert_eq!(roles::answer(&m, state, players[1], 3), None);
 }
 
 #[test]
@@ -198,7 +94,7 @@ fn script_index_role_options_reach_the_holder_and_a_guest_with_the_same_record()
 #[test]
 fn a_role_given_at_init_lasts_for_the_first_round_and_expires_at_the_next_reset() {
     let src = "rules \"Opening role\" 1\ntype slayer\non init { for each players p { role_traits(p, true) } }\n";
-    for index in [i32::from(::rules::SCRIPT_INDEX), JUGGERNAUT] {
+    for index in [i32::from(::rules::SCRIPT_INDEX)] {
         let store = Local::default();
         let (s, id) = hosting(&store, src);
         let (m, _) = guest(block(prefix(&id), 0), index);
@@ -210,14 +106,7 @@ fn a_role_given_at_init_lasts_for_the_first_round_and_expires_at_the_next_reset(
         assert_eq!(roles::network_state(&m, &s.lock()).unwrap().mask, 0);
         let rt = s.lock();
         let released = &rt.running().unwrap().pending()[old_calls..];
-        if index == JUGGERNAUT {
-            assert_eq!(released, [
-                Call::RoleTraits { player: 0, on: false },
-                Call::RoleTraits { player: 1, on: false },
-            ]);
-        } else {
-            assert!(released.is_empty());
-        }
+        assert!(released.is_empty());
     }
 }
 

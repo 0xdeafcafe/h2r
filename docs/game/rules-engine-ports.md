@@ -51,6 +51,16 @@ rules CTF, Assault and Oddball follow, with their addresses, are in
 | CTF and Assault | nothing | sudden death; the CTF and Assault globals; a team's second plate; detonation after arming; the reset timer's pause while a player stands at the flag; a flag out of the world waits for its reset; the flag type, reset time, touch return, flag at home and arming time are script options |
 | Territories | nothing | the Territories globals; the marker's index as its registration team; a capture's decay; the score interval is a script option |
 
+**Scoring oracle.** One scenario and one trace per retail game type
+(`crates/formats/rules/tests/oracle/*.json`, run by
+`every_game_type_scores_what_its_retail_trace_scores` in
+`tests/modes.rs`): each trace is what the retail engine scores over the
+scenario, read from its disassembly, and its `oracle` line cites the
+addresses. Slayer and Juggernaut have scenarios of their own
+(`slayer_scoring.json`, `juggernaut_scoring.json`); the other five use the
+scenarios above. The traces are read, not captured from a running lifted
+engine: a capture replaces a trace file when one is taken.
+
 **Parity method.** The lifted engine is the oracle. A headless match is
 recorded once (seed and per-seat inputs), then run twice from the same
 start: on the lifted engine, and on the script with the lifted engine's

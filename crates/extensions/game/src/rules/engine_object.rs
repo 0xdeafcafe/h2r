@@ -285,6 +285,12 @@ mod tests {
         }
     }
 
+    /// Row 6 stops on any other index with an engine behind it.
+    #[test]
+    fn row_six_names_the_script_index() {
+        assert_eq!(u32::from(::rules::SCRIPT_INDEX), engine::game_seam::engine::SCRIPT_INDEX);
+    }
+
     const OBJECT: u32 = 0x2000_0000;
 
     /// A guest whose Slayer vtable holds invented bodies `0x1000 + slot`.

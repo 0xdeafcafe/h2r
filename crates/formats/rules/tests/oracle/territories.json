@@ -1,0 +1,6 @@
+{
+  "game": "territories",
+  "scenario": "territories_capture",
+  "oracle": "TERRITORIES_TICK 0x2c0230, tail jump to 0x2c0a90 (SCORE_ADD 0x2c0b32): a territory taken after the contest time pays its owner each interval after (docs/game/rules-engine-ports.md, 'Porting the seven engines')",
+  "totals": {"0": 2, "1": 0}
+}

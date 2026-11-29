@@ -1,0 +1,6 @@
+{
+  "game": "koth",
+  "scenario": "koth_contest",
+  "oracle": "KOTH_TICK 0x2bd680 -> 0x2beee0 (SCORE_ADD 0x2bf1e7, 0x2bf2d2): the lone holder of the hill in play scores each second, a contested hill scores nobody (docs/game/rules-engine-ports.md, 'Porting the seven engines')",
+  "totals": {"0": 2, "1": 1}
+}

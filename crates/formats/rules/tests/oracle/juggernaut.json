@@ -1,0 +1,10 @@
+{
+  "game": "juggernaut",
+  "scenario": "juggernaut_scoring",
+  "oracle": "JUGGERNAUT_KILL 0x1922a0, read from the disassembly: a Juggernaut killed by another loses the role to the killer and nobody scores (0x192324 to 0x19234e); a Juggernaut that kills a player who is not one scores 1 (0x19238c, SCORE_ADD); a kill between two players who are not Juggernaut scores nothing with type-area bit 3 clear (0x1923af). The role goes to a random player at the round's start, so the rows are by who held it first",
+  "rows_by_first_juggernaut": {
+    "0": {"0": [1], "1": [], "2": [1]},
+    "1": {"0": [], "1": [], "2": [1]},
+    "2": {"0": [], "1": [], "2": []}
+  }
+}
