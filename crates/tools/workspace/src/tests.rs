@@ -417,6 +417,7 @@ fn a_kind_with_no_builder_stops_by_name() {
             Kind::Convert,
             Kind::Kit,
             Kind::TagDelta,
+            Kind::Primitives,
         ]
     );
 }
@@ -764,6 +765,45 @@ fn a_bad_hud_stops_by_name_with_its_line() {
         &[("i.hud.yaml", HUD_YAML.as_bytes())],
     );
     assert!(check_package(&tagged)[0].what.contains("adds no tag"));
+}
+
+const PRIMITIVE_YAML: &str = "primitive: invented\npoints: { position: { kind: value } }\nparts:\n  - fill: { id: bar, rect: [0, 0, $position * 100%, 4] }\n";
+
+#[test]
+fn a_primitives_item_reads_and_changes_no_tag() {
+    let p = pkg(
+        "u",
+        &[],
+        &[("primitives", "invented.yaml", None, "all")],
+        &[("invented.yaml", PRIMITIVE_YAML.as_bytes())],
+    );
+    assert_eq!(check_package(&p), vec![]);
+    let report = build(&mut base(), std::slice::from_ref(&p), &target(), None).unwrap();
+    assert!(report.added.is_empty() && report.changed.is_empty());
+    let read = primitives(&[p]);
+    assert_eq!(read.len(), 1);
+    assert_eq!((read[0].0.as_str(), read[0].1.id.as_str()), ("u", "invented"));
+}
+
+#[test]
+fn a_bad_primitive_stops_by_yaml_path() {
+    for (bad, path) in [
+        ("primitive: t\nparts:\n  - sprite: { rect: [0, 0, 1, 1] }\n", "parts.0.sprite"),
+        ("primitive: t\nparts:\n  - fill: { rect: [$nope, 0, 1, 1] }\n", "parts.0.fill.rect"),
+    ] {
+        let p = pkg(
+            "u",
+            &[],
+            &[("primitives", "bad.yaml", None, "all")],
+            &[("bad.yaml", bad.as_bytes())],
+        );
+        let found = check_package(&p);
+        assert_eq!(found.len(), 1, "{bad}");
+        assert!(found[0].what.contains(path), "{:?}", found[0]);
+        let err = build(&mut base(), std::slice::from_ref(&p), &target(), None).unwrap_err();
+        assert_eq!(err.kind, Kind::Primitives);
+        assert!(primitives(&[p]).is_empty());
+    }
 }
 
 #[test]

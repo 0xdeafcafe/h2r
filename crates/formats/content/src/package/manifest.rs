@@ -153,6 +153,10 @@ pub enum Kind {
     Data,
     Kit,
     TagDelta,
+    /// A UI primitive: a widget or screen of base ops and data points,
+    /// one YAML file per item (docs/game/ui-primitives.md, "How to add a
+    /// UI primitive").
+    Primitives,
 }
 
 /// Who needs an item: the builder's choice, not the author's.
@@ -174,7 +178,7 @@ impl Kind {
         match self {
             Tag | Edits | Model | Animation | Rules | Variant | MapVariant | Map | MapPatch
             | Convert | TagDelta => ItemScope::Sim,
-            Bitmap | BitmapImages | Sound | Screens | ScreenEdits | Skin | Settings | Hud | Strings => ItemScope::Client,
+            Bitmap | BitmapImages | Sound | Screens | ScreenEdits | Skin | Settings | Hud | Strings | Primitives => ItemScope::Client,
             Playlist => ItemScope::Live,
             Data | Kit => ItemScope::PerFeature,
         }
