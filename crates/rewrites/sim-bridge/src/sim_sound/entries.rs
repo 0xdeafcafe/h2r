@@ -296,6 +296,15 @@ impl Table {
         self.host = host;
     }
 
+    /// `0x21f290`'s other half. The driver the guest flushes is our mixer,
+    /// and the feed's streams never went through it, so a stop that flushes
+    /// clears the host as well: every voice and its stream goes with the
+    /// sounds the stop ended, in the same call — a voice whose sound is
+    /// already gone (a track that played out over a load) included.
+    fn flush_host(&mut self) {
+        self.host.clear();
+    }
+
     /// A restored world's sounds ([`crate::world::SoundStore`]): the
     /// events not yet heard and the host's voices belong to the run that
     /// was left, and the phase runs again on the restored tick.

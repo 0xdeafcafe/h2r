@@ -677,3 +677,25 @@ fn a_loop_that_left_takes_its_stream_and_the_next_one_plays_on_one() {
     assert_eq!(h.voices().len(), 1);
     assert_eq!(lock(&mixer).stream_count(), 1, "one stream per looping sound");
 }
+
+/// A played-out track plays out only the packets queued when its sound
+/// ended — retail's finish releases the channel (`0x127320`'s `0x12a5d0`)
+/// — never the reader's tail, so a menu track orphaned over a map load
+/// cannot play its file out beside the next map's sounds.
+#[test]
+fn a_played_out_track_drains_its_queue_not_its_reader() {
+    let (mut h, fake, mixer) = host();
+    // Six seconds of file, a chunk a tenth of a second.
+    let run = vec![500i16; (RATE / 10) as usize];
+    fake.set(clip_key(TAG, 0, 0), Answer::Chunks(vec![run; 60]));
+    fixture_event(&mut h, &on_track(started(handle(1), (0, 0), 0), None));
+    h.frame(&scene(0));
+    assert_eq!(lock(&mixer).stream_count(), 1);
+    h.event(&TableEvent::Ended { handle: handle(1), reason: Reason::PlayedOut, tick: 3 });
+    for t in 4..=12 {
+        h.frame(&scene(t));
+        render(&mixer, 100);
+    }
+    assert_eq!(h.feed_counters().streamed_chunks, 5, "only the 500 ms the start queued");
+    assert_eq!((h.held(), lock(&mixer).stream_count()), (0, 0), "the queue plays out and the stream goes");
+}

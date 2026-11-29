@@ -82,7 +82,9 @@ fn survives(m: &dyn GuestMemory, tag: TagIndex, fading: bool, flags: u32) -> Res
 /// go (`0x21d4d0`) and every sound ends `Cleared`, sparing what the class
 /// rules keep when bit 5 is set (a kept sound's clock restarts), then the
 /// driver's flush (`0x21f290`; the pump `0x125d60` with bit 5, which does
-/// nothing here). The pause time, the environment and the dialogue's words
+/// nothing here), which clears the host — the feed's streams are not the
+/// guest driver's, so they go with the flush, a played-out track's
+/// included. The pause time, the environment and the dialogue's words
 /// reset after. The loops' query `0x21a1e0` (bit 5 clear) changes nothing.
 /// Returns the guest calls made.
 pub async fn stop_sounds(cx: &Cx, table: &Shared, flags: u32) -> Result<u64, EntryError> {
@@ -124,6 +126,11 @@ pub async fn stop_sounds(cx: &Cx, table: &Shared, flags: u32) -> Result<u64, Ent
         lock(table).outbox.extend(events);
         unit_calls(cx, table, units).await?;
         if !rules {
+            // `0x21f290` flushes the driver the sounds played through; that
+            // driver is the mixer feed here, and its streams were never the
+            // guest driver's, so the flush clears the host too: every voice
+            // and its stream stops with the sounds this call ended.
+            lock(table).flush_host();
             cx.call(GuestCall::new(DRIVER_FLUSH)).await?;
             calls += 1;
         }
