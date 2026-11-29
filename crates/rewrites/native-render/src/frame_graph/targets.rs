@@ -228,7 +228,7 @@ pub struct Targets {
     shadow_floor: u32,
     colour: Option<Target>,
     previous_colour: Option<Target>,
-    scene_id: Option<frame_scene::SceneId>,
+    scene: std::sync::Weak<frame_scene::FrameScene>,
     depth: Option<Target>,
     game: std::collections::HashMap<Home, Target>,
     /// The depth a colour-only bind of a game target draws its stages
@@ -240,27 +240,25 @@ pub struct Targets {
 
 impl Targets {
     pub fn new(scale: RenderScale) -> Self {
-        Self { scale, shadow_floor: 1, colour: None, previous_colour: None, scene_id: None, depth: None, game: Default::default(), unbound_depth: Default::default(), smaa: None }
+        Self { scale, shadow_floor: 1, colour: None, previous_colour: None, scene: Default::default(), depth: None, game: Default::default(), unbound_depth: Default::default(), smaa: None }
     }
 
     /// The two display buffers at 0x00509354 alternate on a game present.
     /// Redrawing that same scene for display interpolation keeps both roles.
-    pub(crate) fn begin_scene(&mut self, id: frame_scene::SceneId) {
-        if self.scene_id != Some(id) {
+    pub(crate) fn begin_scene(&mut self, scene: &std::sync::Arc<frame_scene::FrameScene>) {
+        let sealed = std::sync::Arc::downgrade(scene);
+        if !self.scene.ptr_eq(&sealed) {
             std::mem::swap(&mut self.previous_colour, &mut self.colour);
-            self.scene_id = Some(id);
+            self.scene = sealed;
         }
     }
 
     /// A private capture draws into its own attachments. Only its read-only
     /// input comes from the display, even when capturing at another scale.
-    pub(crate) fn capture_targets(&self, id: frame_scene::SceneId, scale: RenderScale) -> Self {
-        let previous_colour = match self.scene_id {
-            Some(last) if last == id => self.previous_colour.clone(),
-            Some(last) if id.frame == last.frame.wrapping_add(1) => self.colour.clone(),
-            _ => None,
-        };
-        Self { previous_colour, scene_id: Some(id), ..Self::new(scale) }
+    pub(crate) fn capture_targets(&self, scene: &std::sync::Arc<frame_scene::FrameScene>, scale: RenderScale) -> Self {
+        let previous_colour = self.scene.ptr_eq(&std::sync::Arc::downgrade(scene))
+            .then(|| self.previous_colour.clone()).flatten();
+        Self { previous_colour, ..Self::new(scale) }
     }
 
     pub fn scale(&self) -> RenderScale {
