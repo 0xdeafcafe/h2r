@@ -1,0 +1,153 @@
+//! Register arguments and results, `Sig`, `Entry` and `Port`: how a ported
+//! function is named, called from outside the AI and listed
+//! (docs/engine/ai-port-plan.md, "The skeleton").
+
+use crate::cx::AiCx;
+
+/// One row of a module's `PORTS`: the guest address and the Rust path of its port.
+pub type Port = (u32, &'static str);
+
+/// A guest register an argument arrives in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reg {
+    Eax,
+    Ecx,
+    Edx,
+    Ebx,
+    Esi,
+    Edi,
+    Ebp,
+}
+
+/// What a function returns.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RetKind {
+    /// Nothing the callers use.
+    None,
+    /// `al`, a `bool`.
+    Al,
+    /// `eax`: an integer or a `Handle`'s raw value.
+    Eax,
+    /// `st0` or `xmm0`, an `f32`.
+    Float,
+}
+
+/// A function's calling convention as its prologue shows it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Sig {
+    /// The registers the arguments come in, in the order the Rust function takes them.
+    pub regs: &'static [Reg],
+    /// Stack arguments, lowest first.
+    pub stack: u8,
+    pub ret: RetKind,
+}
+
+impl Sig {
+    pub const fn new(regs: &'static [Reg], stack: u8, ret: RetKind) -> Self {
+        Self { regs, stack, ret }
+    }
+}
+
+/// The arguments of one call as the guest passes them.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Args {
+    /// `eax`, `ecx`, `edx`, `ebx`, `esi`, `edi`, `ebp`.
+    pub regs: [u32; 7],
+    /// Stack arguments, lowest first.
+    pub stack: [u32; 8],
+}
+
+impl Args {
+    pub const fn none() -> Self {
+        Self { regs: [0; 7], stack: [0; 8] }
+    }
+    pub fn reg(&self, r: Reg) -> u32 {
+        self.regs[r as usize]
+    }
+    pub fn eax(&self) -> u32 {
+        self.regs[0]
+    }
+    pub fn ecx(&self) -> u32 {
+        self.regs[1]
+    }
+    pub fn edx(&self) -> u32 {
+        self.regs[2]
+    }
+    pub fn ebx(&self) -> u32 {
+        self.regs[3]
+    }
+    pub fn esi(&self) -> u32 {
+        self.regs[4]
+    }
+    pub fn edi(&self) -> u32 {
+        self.regs[5]
+    }
+    pub fn ebp(&self) -> u32 {
+        self.regs[6]
+    }
+    /// Stack argument `i`, lowest first.
+    pub fn stack(&self, i: usize) -> u32 {
+        self.stack[i]
+    }
+    /// Stack argument `i` as an `f32`.
+    pub fn stack_f32(&self, i: usize) -> f32 {
+        f32::from_bits(self.stack[i])
+    }
+    pub fn with_reg(mut self, r: Reg, v: u32) -> Self {
+        self.regs[r as usize] = v;
+        self
+    }
+    pub fn with_stack(mut self, i: usize, v: u32) -> Self {
+        self.stack[i] = v;
+        self
+    }
+}
+
+/// What one call returns.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Ret {
+    pub eax: u32,
+    pub float: f32,
+}
+
+impl Ret {
+    pub const fn none() -> Self {
+        Self { eax: 0, float: 0.0 }
+    }
+    pub const fn eax(v: u32) -> Self {
+        Self { eax: v, float: 0.0 }
+    }
+    pub const fn al(v: bool) -> Self {
+        Self { eax: v as u32, float: 0.0 }
+    }
+    pub const fn float(v: f32) -> Self {
+        Self { eax: 0, float: v }
+    }
+}
+
+/// The type of an entry's thunk: the typed function behind an erased call.
+pub type Thunk = for<'a, 'b> fn(&'a mut AiCx<'b>, &Args) -> Ret;
+
+/// A function called from outside the AI: its address, its `Sig` and the typed function.
+#[derive(Clone, Copy)]
+pub struct Entry {
+    pub addr: u32,
+    pub sig: Sig,
+    pub call: Thunk,
+    replaces: bool,
+}
+
+impl Entry {
+    pub const fn new(addr: u32, sig: Sig, call: Thunk) -> Self {
+        Self { addr, sig, call, replaces: false }
+    }
+    /// Marks the entry: no `gap!` is left under it, so the hook stays while
+    /// lifted callers exist and the guest body leaves the lift.
+    pub const fn replaces_guest(mut self) -> Self {
+        self.replaces = true;
+        self
+    }
+    pub const fn is_replaces_guest(&self) -> bool {
+        self.replaces
+    }
+}

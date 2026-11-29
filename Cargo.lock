@@ -6840,6 +6840,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "sim-ai"
+version = "0.1.0"
+dependencies = [
+ "guest-layout",
+ "sim-core",
+ "sim-game",
+ "sim-objects",
+ "sim-players",
+ "sim-world",
+ "x87",
+]
+
+[[package]]
 name = "sim-anim"
 version = "0.1.0"
 dependencies = [

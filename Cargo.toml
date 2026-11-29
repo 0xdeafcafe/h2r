@@ -49,6 +49,7 @@ simd = { path = "crates/recompiler/simd" }
 sim-core = { path = "crates/rewrites/sim-core" }
 sim-effects = { path = "crates/rewrites/sim-effects" }
 hud-kit-core = { path = "crates/rewrites/hud-kit-core" }
+sim-ai = { path = "crates/rewrites/sim-ai" }
 sim-anim = { path = "crates/rewrites/sim-anim" }
 sim-collision = { path = "crates/rewrites/sim-collision" }
 sim-havok = { path = "crates/rewrites/sim-havok" }

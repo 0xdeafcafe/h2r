@@ -1,0 +1,33 @@
+//! The AI globals block (`[0x4f55d0]`, stored at `1c77d2`), one block from the sim allocator.
+
+guest_layout::record! {
+    /// The AI globals block, `0x374` bytes, no salt. Module `store`.
+    pub struct AiGlobals: 0x374, storage = bytes {
+        /// AI is on for this map (`1c83c0`).
+        on @ 0x0: u8,
+        /// The AI update is enabled (`1c83c0`).
+        enabled @ 0x1: u8,
+        /// The systems ran last tick; the teardown runs once after.
+        ran @ 0x2: u8,
+        /// Cleared at the start of each actor update (`1e2f50`).
+        pending_3 @ 0x3: u8,
+        /// Cleared at the start of each actor update.
+        pending_4 @ 0x4: u8,
+        /// Set from `+8` at the start of each actor update.
+        previous_count @ 0x6: u16,
+        /// Cleared at the start of each actor update.
+        count @ 0x8: u16,
+        /// Cleared at the start of each actor update.
+        pending_a @ 0xa: u8,
+        /// Set from `+0xe` at the start of each actor update.
+        secondary_count @ 0xc: u16,
+        /// Cleared at the start of each actor update.
+        secondary_next @ 0xe: u16,
+        /// Cleared at the start of each actor update.
+        pending_10 @ 0x10: u8,
+        /// Spent one a tick when positive (`1c83c0`).
+        countdown @ 0x22: i16,
+        /// The rotating update cursor: the last selected actor slot, or -1 (`1e2f50`).
+        cursor @ 0x368: i16,
+    }
+}
