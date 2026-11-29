@@ -12,7 +12,6 @@
 //! - `timer_time_matches_lifted`: `0x001d9430(timer)` against
 //!   [`sim_players::seats::first_person::PoseBlend::time`].
 //!
-<<<<<<< HEAD
 //! - `channel_event_matches_lifted`, `tag_event_matches_lifted` and
 //!   `state_event_matches_lifted`: the slot events `0x166992`, `0x16e5e0` and
 //!   `0x1776e0` ([`engine::players_phases::events`]) over seeded blocks,
@@ -20,10 +19,8 @@
 //!   stubbed on both sides (the stub answers from the case's seed); the call
 //!   sequence (target, the registers the port sets, the stack words) and
 //!   every byte of RAM below the dead stack must agree.
-=======
 //! - `command_validator_matches_lifted`: the camera command validator
 //!   `0x00172520` against [`sim_players::seats::command::validate`].
->>>>>>> worktree-agent-aee4a41527666a7a0
 //!
 //! Needs the user's XBE (`H2_XBE`, or `disc/default.xbe`); skipped without it.
 #![cfg(feature = "differential")]
@@ -249,7 +246,6 @@ fn timer_time_matches_lifted() {
     }
 }
 
-<<<<<<< HEAD
 // The animation graph's clip resolution (`engine::graph_clips`) against
 // `1daea0`, `1dafc0`, `1dd630` and `1cb3b0`. The guest's preload `1dd9d0`
 // returns at once when `[510c20]` is 0, so the lifted side runs it whole; the
@@ -1134,7 +1130,6 @@ fn state_event_matches_lifted() {
     }
     assert!(started > 100 && deleted > 50, "{started} starts, {deleted} deletes");
 }
-=======
 /// `0x172520(eax = command)` against [`sim_players::seats::command::validate`]:
 /// the `0xac`-byte command after the validator, over a valid command and
 /// single and combined faults in every checked field.
@@ -1211,4 +1206,3 @@ fn command_validator_matches_lifted() {
         );
     }
 }
->>>>>>> worktree-agent-aee4a41527666a7a0
