@@ -1,5 +1,5 @@
 //! The first retail loading frame of 01a_tutorial. The map supplies the
-//! bitmaps. The oracle is the four attribute writes at each XBE fan, before
+//! five bitmap datums and image dimensions. The oracle is the four attribute writes at each XBE fan, before
 //! triangulation (0x2a205, 0x2a7ef, 0x2aea4 and 0x34639).
 #![cfg(feature = "native-render")]
 
@@ -7,7 +7,7 @@
 mod fixture;
 
 use frame_scene::{Overlay, OverlayItem, OverlayKind, OverlayTexture};
-use render_bridge::native_hud::loading::{self, Frame};
+use render_bridge::native_hud::loading::{self, Art, Bitmaps, Frame};
 
 type Corners = [[f32; 2]; 4];
 
@@ -32,10 +32,43 @@ fn gather<'a>(list: &'a Overlay, target: u32, draws: &mut Vec<(u32, &'a OverlayI
     }
 }
 
+// From the five rasterizer references in 01a_tutorial, verified against
+// the owner's disc below. Geometry and bitmap identity are pinned in CI
+// without including any of the textures.
+fn tutorial_bitmaps() -> Bitmaps {
+    let art = |tag, images: &[[f32; 2]]| {
+        Some(Art {
+            tag,
+            images: images.to_vec(),
+        })
+    };
+    Bitmaps {
+        background: art(0xe9a7_0832, &[[1024.0, 512.0]]),
+        sweep: art(0xe9a8_0833, &[[2048.0, 4.0]]),
+        rings: art(0xe9a9_0834, &[[512.0, 512.0]; 2]),
+        logo: art(0xe9ab_0836, &[[512.0, 64.0]; 2]),
+        strips: art(
+            0xe9ac_0837,
+            &[
+                [1024.0, 8.0],
+                [1024.0, 4.0],
+                [1024.0, 8.0],
+                [1024.0, 8.0],
+                [1024.0, 8.0],
+            ],
+        ),
+    }
+}
+
 #[test]
 #[ignore = "reads 01a_tutorial.map from H2_DISC"]
+fn tutorial_fixture_matches_the_disc_rasterizer_references() {
+    assert_eq!(tutorial_bitmaps(), fixture::bitmaps());
+}
+
+#[test]
 fn first_tutorial_frame_pins_each_target_bitmap_and_fan() {
-    let art = fixture::bitmaps();
+    let art = tutorial_bitmaps();
     let frame = Frame::new(0.0, [0.0; 3], 0.0, [1.0; 3]);
     let plan = loading::plan(&frame, &art, true, [0.0, 640.0, 0.0, 480.0]).unwrap();
     let mut draws = Vec::new();
