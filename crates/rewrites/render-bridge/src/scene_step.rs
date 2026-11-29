@@ -277,6 +277,16 @@ pub(crate) fn overlay_view(mem: &dyn GuestMemory, rgba: [f32; 4]) {
     });
 }
 
+/// Open the game camera for a scene consumed by the campaign loading draw.
+pub(crate) fn loading_game_view(mem: &dyn GuestMemory, key: ViewKey, camera: Camera) {
+    let clear = crate::view_setup::game_clear(mem)
+        .unwrap_or_else(|why| panic!("one_frame: loading view {} clear colour: {why}", key.view));
+    with_builder(|builder| {
+        set_game_clear(builder, key, clear);
+        builder.open_view(key, camera).expect("one_frame: loading scene is closed");
+    });
+}
+
 /// Open a game view from its Rust-built record and draw the visible BSP
 /// sections. The graph consumes the queued stage at this view's opaque slot.
 pub(crate) fn game_record(mem: &dyn GuestMemory, key: ViewKey, camera: Camera,
