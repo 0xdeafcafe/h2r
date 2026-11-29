@@ -55,6 +55,8 @@ pub struct AiTags {
 /// A style tag as `1e4b50` reads it through `272a00`: the stance index and the fallback word.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct StyleTag {
+    /// `+0x31`: a signed byte; above zero it less one is the stance index `272ad0` returns.
+    pub byte_31: u8,
     /// `+0x32`: a signed byte; when set the stance index is it less one.
     pub byte_32: u8,
     /// `+0x24`: the stance index when `byte_32` is zero.
@@ -386,7 +388,7 @@ impl AiTags {
                 }
                 b"styl" => {
                     let b = bytes(src, loc.address, 0x34)?;
-                    styles.insert(index, StyleTag { byte_32: u8_at(&b, 0x32), word_24: i16_at(&b, 0x24) as u16 });
+                    styles.insert(index, StyleTag { byte_31: u8_at(&b, 0x31), byte_32: u8_at(&b, 0x32), word_24: i16_at(&b, 0x24) as u16 });
                 }
                 _ => {}
             }

@@ -97,3 +97,12 @@ pub async fn fdf5f0(cx: &mut AiCx<'_>, object: impl Word) -> ([f32; 3], f32, f32
     let out = |i: usize| mem[i].expect("the block comes back");
     (out(0).to_floats::<3>(), f32::from_bits(out(1).words[0]), f32::from_bits(out(2).words[0]))
 }
+
+/// `1b9190` (`ecx` an object, `edi` a pointer to a word, written): walks the object's children (the
+/// head at `+0x10`, each next at `+0xc`) for the first biped (kind byte `+0xaa` zero) whose word
+/// `+0x13c` is not none; the word gets its handle, none (all ones) when it finds no such.
+pub async fn f1b9190(cx: &mut AiCx<'_>, object: u32) -> u32 {
+    let mut mem = [Some(Mem::new(Slot::Reg(Reg::Edi), &[u32::MAX]))];
+    call_mem(cx, 0x1b9190, &[(Reg::Ecx, object)], &[], &mut mem).await;
+    mem[0].expect("the word comes back").words[0]
+}

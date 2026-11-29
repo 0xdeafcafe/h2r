@@ -1,14 +1,25 @@
 //! Targeting (lane 2): `25e000` to `268000`.
 
+use sim_world::Handle;
+
 use crate::cx::AiCx;
-use crate::entry::{Entry, Port};
+use crate::entry::{Args, Entry, Port, Ret, RetKind, Sig};
 use crate::fp;
+use crate::l2::{self, NONE, rd_vec, rd8, rd16, rd32, rdf};
+use crate::{orders, perception, x};
 
 /// Guest address to Rust path, one row per ported function of this module.
-pub const PORTS: &[Port] = &[(0x264260, "targeting::f264260")];
+pub const PORTS: &[Port] = &[(0x264260, "targeting::f264260"), (0x265d30, "targeting::f265d30")];
 
 /// Functions of this module called from outside the AI.
-pub const ENTRIES: &[Entry] = &[];
+pub const ENTRIES: &[Entry] =
+    &[Entry::new(0x265d30, Sig::new(&[], 2, RetKind::Float), thunk_265d30).replaces_guest()];
+
+type Fut<'a> = std::pin::Pin<Box<dyn std::future::Future<Output = Ret> + Send + 'a>>;
+
+fn thunk_265d30<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+    Box::pin(async move { Ret::float(f265d30(cx, Handle::from_raw(args.stack(0)), args.stack(1)).await) })
+}
 
 /// A guest vector of three floats.
 fn vec3(cx: &mut AiCx, at: u32) -> [f32; 3] {
@@ -46,4 +57,201 @@ pub fn f264260(cx: &mut AiCx, a: u32, b: u32, scale: f32) -> u32 {
     } else {
         4
     }
+}
+
+/// A float of the guest block at `weapon + at` (a character weapon element `1e5240` found).
+fn weapon_f32(cx: &mut AiCx, weapon: u32, at: u32) -> f32 {
+    f32::from_bits(cx.mem_u32(weapon.wrapping_add(at)))
+}
+
+/// `265d30` (stack 0 an actor, stack 1 a prop reference; `AI_TARGET_SCORE`): how strongly the actor
+/// prefers the reference, a float in `xmm0`; 0 for a reference it ignores. The sum, in instruction
+/// order, of `a + b` and `c` as integers made floats, then `s24`, `f`, `s14` and `s28`:
+///
+/// - `a` ranks what the actor knows of it: 0 for an actor with `+7` set or a track that has an
+///   object (`25d9b0`); for an actor holding a target (`+0x269`) 10 when the observation's `+0x3c` is
+///   that target, else 0; otherwise by the unit's weapon (`1e2030`): 10, 7, 5, 3 or 0 from the
+///   reference's `+0x28` against the character's block at `+0x7c` (`1e4f90`) or its weapon element
+///   (`1e5240`, read at `+0x18`, `+0x28`, `+0x30` by the style's stance from `272a00`, then `+0xc`);
+/// - `b` (`si`) grades the reference 0 to 6 from the observation (`+0x5e`, `+0x63`), the track (`+6`,
+///   `+0x2a`, `+0x39`, `+0x88`) and the reference's `+0x24`;
+/// - `c` is 10 when the observation's `+0x67` is set;
+/// - `s28` is 0.2 or 2.0 (by the actor's `+0x354`) for the actor's own target (`+0x338`) once its
+///   level `+0x86` is 5 or more;
+/// - `s14` is the track's float `+0x60` times 0.3 (a double, in the x87 at 53 bits, compared with zero
+///   before it rounds to a float), held to 0 to 3;
+/// - `s24` needs an actor that holds a target reference (`+0x26c`) with a team hostile to team 1 (the
+///   engine's mode 1 pair table `bfe60`, mode 2 `15e020`, any other mode the team being 1): the dot of
+///   the three floats at `+0x150` of the biped `1b9190` finds in the target with the vector from the
+///   actor to the observed point (the track's `+0x2c`, or the observation's `+4` less the actor's
+///   `+0x238`), times 6, floored at 0;
+/// - `f` is `5 / (reference's +0x28 * 0.1 + 1)`.
+///
+/// The retail code reuses the actor's stack slot for the handle `1b9190` writes and the reference's
+/// for `f`; neither is read as the argument again. `eax` carries the reference's salt in its high
+/// word into the `15e020` team argument; the callee reads the low word, as `1df560` does.
+pub async fn f265d30(cx: &mut AiCx<'_>, actor: Handle, reference: u32) -> f32 {
+    let (prop, o24, o28, o18, ref_object, ref_track) = {
+        let r = l2::prop_ref(&cx.ai, reference);
+        (r.prop(), r.o24(), r.o28(), r.o18(), r.object(), r.track())
+    };
+    let obs = perception::f25d690(cx, reference);
+    let track = (ref_track != NONE).then_some(ref_track);
+    let (p26, p23) = {
+        let p = l2::prop(&cx.ai, prop);
+        (p.o26(), p.o23())
+    };
+    if p26 != 0 || p23 == 0 || o24 <= 0 {
+        return 0.0;
+    }
+    let b5e = |cx: &AiCx| rd8(obs.bytes(&cx.ai), 0x5e);
+    if b5e(cx) != 0 {
+        let ticks = i32::from(rd16(obs.bytes(&cx.ai), 0x5c) as i16) as f32 * cx.tick.dt;
+        if ticks >= f32::from_bits(0x40a0_0000) {
+            return 0.0;
+        }
+    }
+    if l2::body_u8(cx, ref_object, 0xaa) == 0x0f || (o18 != 1 && o18 != 6) {
+        return 0.0;
+    }
+    // A byte of the track's block, for a reference that has a track.
+    let tb8 = |cx: &AiCx, at: usize| rd8(l2::track_block(l2::track(&cx.ai, track.expect("a track"))), at);
+    let one = f32::from_bits(0x3f80_0000);
+    let mut s10: i32 = 0;
+    if cx.actor(actor).o7() != 0 || perception::f25d9b0(cx, reference) {
+        s10 = 0;
+    } else if cx.actor(actor).o269() != 0 {
+        let held = cx.actor(actor).o26c();
+        s10 = if held == rd32(obs.bytes(&cx.ai), 0x3c) { 10 } else { 0 };
+    } else if !x::ai::f1e2030(cx, actor).await {
+        let mut xmm1 = 0.0f32;
+        let p = x::ai::f1e4f90(cx, actor).await;
+        if p != 0 {
+            xmm1 = weapon_f32(cx, p, 4);
+        }
+        let held_ok = o24 == 3 && track.is_some() && tb8(cx, 0x88) != 0;
+        if one > o28 && !held_ok {
+            s10 = 10;
+        } else if rd32(obs.bytes(&cx.ai), 0x3c) != NONE {
+            s10 = 0;
+        } else if rd8(obs.bytes(&cx.ai), 0x69) != cx.actor(actor).o265() || xmm1 > o28 {
+            s10 = 10;
+        }
+    } else {
+        let weapon = x::ai::f1e5240(cx, actor).await;
+        let held_ok = o24 == 3 && track.is_some() && tb8(cx, 0x88) != 0;
+        if one > o28 && !held_ok {
+            s10 = 7;
+        } else if weapon != 0 {
+            let mut xmm1 = weapon_f32(cx, weapon, 0x18);
+            if let Some(style) = orders::style_of(cx, actor) {
+                // `272ad0`: the byte `+0x31` less one when it is above zero, else the word `+0x24`.
+                let stance =
+                    if (style.byte_31 as i8) > 0 { i16::from(style.byte_31 as i8) - 1 } else { style.word_24 as i16 };
+                if stance == 1 {
+                    xmm1 = weapon_f32(cx, weapon, 0x28);
+                } else if stance == 2 {
+                    xmm1 = weapon_f32(cx, weapon, 0x30);
+                }
+            }
+            if xmm1 > o28 {
+                s10 = 5;
+            } else if weapon_f32(cx, weapon, 0xc) > o28 {
+                s10 = 3;
+            }
+        }
+    }
+    let a_o7 = cx.actor(actor).o7();
+    // `26604f`: the state by the reference's `+0x24` and the track.
+    let by_state = |cx: &AiCx| -> i32 {
+        if o24 < 3 {
+            3
+        } else if track.is_none() || tb8(cx, 0x88) != 0 {
+            1
+        } else {
+            2
+        }
+    };
+    let si: i32 = if b5e(cx) != 0 {
+        1
+    } else if track.is_some() && a_o7 == 0 && tb8(cx, 0x2a) != 0 {
+        6
+    } else if o24 < 1 {
+        0
+    } else if a_o7 != 0 {
+        2
+    } else if let Some(t) = track {
+        let w6 = rd16(l2::track_block(l2::track(&cx.ai, t)), 6) as i16;
+        if w6 == 0 || w6 == 1 {
+            if rd8(obs.bytes(&cx.ai), 0x63) != 0 && !((tb8(cx, 0x39) as i8) > 1) { 5 } else { 4 }
+        } else {
+            by_state(cx)
+        }
+    } else {
+        by_state(cx)
+    };
+    let mut s28 = 0.0f32;
+    {
+        let a = cx.actor(actor);
+        if reference == a.o338() && a.level2() >= 5 && b5e(cx) == 0 {
+            s28 = if a.o354() != 0 { f32::from_bits(0x3e4c_cccd) } else { f32::from_bits(0x4000_0000) };
+        }
+    }
+    let s2c: i32 = if rd8(obs.bytes(&cx.ai), 0x67) != 0 { 10 } else { 0 };
+    let mut s14 = 0.0f32;
+    if let Some(t) = track {
+        let v = f64::from(rdf(l2::track_block(l2::track(&cx.ai, t)), 0x60)) * f64::from_bits(0x3fd3_3333_3333_3333);
+        if !(0.0 > v) {
+            s14 = v as f32;
+            if s14 > f32::from_bits(0x4040_0000) {
+                s14 = f32::from_bits(0x4040_0000);
+            }
+        }
+    }
+    let f = f32::from_bits(0x40a0_0000) / (o28 * f32::from_bits(0x3dcc_cccd) + one);
+    let mut s24 = 0.0f32;
+    let (target, team) = {
+        let a = cx.actor(actor);
+        (a.o26c(), a.team())
+    };
+    'bonus: {
+        if target == NONE || team == -1 {
+            break 'bonus;
+        }
+        match cx.engine_mode() {
+            1 => {
+                if !(0..16).contains(&team) || !x::game::fbfe60(cx, i32::from(team) * 16 + 1) {
+                    break 'bonus;
+                }
+            }
+            2 => {
+                if x::game::f15e020(cx, team, 1).await {
+                    break 'bonus;
+                }
+            }
+            _ => {
+                if team != 1 {
+                    break 'bonus;
+                }
+            }
+        }
+        let biped = x::obj::f1b9190(cx, target).await;
+        if biped == NONE {
+            break 'bonus;
+        }
+        let v = match track {
+            Some(t) => rd_vec(l2::track_block(l2::track(&cx.ai, t)), 0x2c),
+            None => {
+                let p = rd_vec(obs.bytes(&cx.ai), 4);
+                let at = cx.actor(actor).o238();
+                [p[0] - at[0], p[1] - at[1], p[2] - at[2]]
+            }
+        };
+        let b = [l2::body_f32(cx, biped, 0x150), l2::body_f32(cx, biped, 0x154), l2::body_f32(cx, biped, 0x158)];
+        let dot = (b[2] * v[2] + b[1] * v[1]) + b[0] * v[0];
+        let scaled = dot * f32::from_bits(0x40c0_0000);
+        s24 = if 0.0 > scaled { 0.0 } else { scaled };
+    }
+    let first = (s10 + si) as f32 + s2c as f32;
+    first + s24 + f + s14 + s28
 }

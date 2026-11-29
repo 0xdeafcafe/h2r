@@ -80,10 +80,13 @@ guest_layout::record! {
         o250 @ 0x250: u32,
         o254 @ 0x254: i16,
         o256 @ 0x256: i16,
+        o265 @ 0x265: u8,
         o266 @ 0x266: u8,
         /// A byte `25da40` tests.
         o267 @ 0x267: u8,
         o268 @ 0x268: u8,
+        /// A byte `265d30` tests: the actor's target is held by a reference (`+0x26c`).
+        o269 @ 0x269: u8,
         /// The target prop reference (`1e2570` tests it for none).
         o26c @ 0x26c: u32,
         o274 @ 0x274: u32,
@@ -112,6 +115,8 @@ guest_layout::record! {
         o32c @ 0x32c: u32,
         o338 @ 0x338: u32,
         o344 @ 0x344: u32,
+        /// A byte `265d30` tests for the target's bonus.
+        o354 @ 0x354: u8,
         o358 @ 0x358: u16,
         o35a @ 0x35a: u16,
         o35c @ 0x35c: u8,

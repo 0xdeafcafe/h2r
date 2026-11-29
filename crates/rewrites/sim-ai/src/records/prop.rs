@@ -19,6 +19,8 @@ guest_layout::record! {
         team @ 0x20: i16,
         /// A byte `25d770` tests.
         o22 @ 0x22: u8,
+        /// A byte `265d30` tests: set, the prop scores nothing.
+        o26 @ 0x26: u8,
         /// Whether the actor's team is hostile to it (`1df560`), set by `1c9a00`.
         o23 @ 0x23: u8,
         /// The other relation (`1df5d0`), set by `1c9a00`.

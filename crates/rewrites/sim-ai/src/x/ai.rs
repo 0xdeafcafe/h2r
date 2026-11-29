@@ -246,9 +246,29 @@ pub async fn f262ba0(cx: &mut AiCx<'_>, actor: Handle) {
     call(cx, 0x262ba0, &[(Reg::Eax, actor.raw())], &[]).await;
 }
 
-/// `265d30` (stack 0 a prop reference, stack 1 an actor): the reference's priority, in `st0`.
+/// `265d30` (stack 0 an actor, stack 1 a prop reference): the reference's priority for the actor, in
+/// `xmm0` (lane 2's port, `targeting::f265d30`).
 pub async fn f265d30(cx: &mut AiCx<'_>, actor: Handle, reference: Handle) -> f32 {
-    call(cx, 0x265d30, &[], &[reference.raw(), actor.raw()]).await.float
+    crate::targeting::f265d30(cx, actor, reference.raw()).await
+}
+
+/// `1e2030` (`eax` an actor): whether the actor's weapon, its unit's bearing and the weapon
+/// definition's flag `+0x12f` let it act with the weapon (`al`).
+pub async fn f1e2030(cx: &mut AiCx<'_>, actor: Handle) -> bool {
+    call(cx, 0x1e2030, &[(Reg::Eax, actor.raw())], &[]).await.eax as u8 != 0
+}
+
+/// `1e4f90` (`ebx` an actor): the element of the nearest character tag's block at `+0x7c` (stride
+/// `0x40`) the actor's style picks, as a guest pointer; zero when the character has none.
+pub async fn f1e4f90(cx: &mut AiCx<'_>, actor: Handle) -> u32 {
+    call(cx, 0x1e4f90, &[(Reg::Ebx, actor.raw())], &[]).await.eax
+}
+
+/// `1e5240` (`esi` an actor): the element of the actor's character's weapon block (`1e5280`) for the
+/// weapon the actor holds (`1e1f20`), as a guest pointer; zero when it holds none or the character
+/// has no such element.
+pub async fn f1e5240(cx: &mut AiCx<'_>, actor: Handle) -> u32 {
+    call(cx, 0x1e5240, &[(Reg::Esi, actor.raw())], &[]).await.eax
 }
 
 /// `266640` (stack 0 an actor).
