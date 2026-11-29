@@ -2453,6 +2453,17 @@ points! { ALL;
     WEAPON_BARREL_EFFECT @ 0x0010_1b10: [fn(index: ecx, weapon: edx) -> eax ret 0], Hot; "docs/engine/object-update.md";
     /// The game-state test the flag leaves ask in game mode 2: `al` from the game engine globals' mode (`+180`) and word (`+22c`).
     GAME_STATE_TEST @ 0x0015_9d40: [fn() -> al ret 0], Hot; "docs/engine/object-update.md";
+    // Slice K: the weapon group's barrel and magazine writers (`sim_objects::weapon::writers`).
+    /// Sets bit 2 of the weapon's barrel's flags (`+1a8 + 34 * barrel`); `al` 1 when the barrel exists.
+    WEAPON_BARREL_MARK_4 @ 0x0010_0390: [fn(weapon: eax, barrel: ecx) -> al ret 0], Hot; "docs/engine/object-update.md";
+    /// Sets bit 5 of the weapon's barrel's flags; `al` 1 when the barrel exists.
+    WEAPON_BARREL_MARK_20 @ 0x0010_03e0: [fn(weapon: eax, barrel: ecx) -> al ret 0], Hot; "docs/engine/object-update.md";
+    /// Starts a magazine's reload: its state, the weapon's idle test, the rounds and the capacity; `al` 1 when it began.
+    WEAPON_MAGAZINE_START @ 0x0010_2a80: [fn(weapon: stack 0, magazine: stack 1) -> al ret 8], Hot; "docs/engine/object-update.md";
+    /// Fills a magazine (the magazine in `edi`): the loadable rounds up to the capacity, told to `100b80` and replicated.
+    WEAPON_MAGAZINE_FILL @ 0x0010_2b90: [fn(weapon: stack 0, magazine: edi) -> eax ret 4], Hot; "docs/engine/object-update.md";
+    /// Begins a magazine's reload state (the weapon in `edi`) when its state is 0 or 5 and the weapon is idle.
+    WEAPON_MAGAZINE_BEGIN @ 0x0010_2cc0: [fn(magazine: stack 0, weapon: edi) -> eax ret 4], Hot; "docs/engine/object-update.md";
     // Slice K: the damage group's section queries (`sim_objects::damage::leaves`).
     /// The object's damage information block: its definition's link (`+38`) names a definition whose block (`+60` count, `+64` data) has an element; 0 for none.
     DAMAGE_INFO @ 0x000d_5b60: [fn(object: ecx) -> eax ret 0], Hot; "docs/engine/object-update.md";

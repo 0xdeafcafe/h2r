@@ -85,7 +85,8 @@ pub fn typed(entry: u32) -> Option<&'static str> {
     let damage = crate::sim_damage_update::REPLACED.iter().map(|p| (p.base, crate::sim_damage_update::LABEL));
     let weapon_leaves = crate::sim_weapon_leaves::REPLACED.iter().map(|p| (p.base, crate::sim_weapon_leaves::LABEL));
     let damage_leaves = crate::sim_damage_leaves::REPLACED.iter().map(|p| (p.base, crate::sim_damage_leaves::LABEL));
-    projectile.chain(units).chain(leaves).chain(biped).chain(creature).chain(vehicle).chain(item).chain(weapon).chain(scenery).chain(device).chain(machine).chain(mover).chain(damage).chain(weapon_leaves).chain(damage_leaves).find(|&(base, _)| base == entry).map(|(_, label)| label)
+    let weapon_writers = crate::sim_weapon_writers::REPLACED.iter().map(|p| (p.base, crate::sim_weapon_writers::LABEL));
+    projectile.chain(units).chain(leaves).chain(biped).chain(creature).chain(vehicle).chain(item).chain(weapon).chain(scenery).chain(device).chain(machine).chain(mover).chain(damage).chain(weapon_leaves).chain(damage_leaves).chain(weapon_writers).find(|&(base, _)| base == entry).map(|(_, label)| label)
 }
 
 /// Whether a body owns `addr`, so the per-function port there stands down.
@@ -115,6 +116,7 @@ pub(crate) fn install(b: &mut Builder) {
     crate::sim_mover_record::install(b);
     crate::sim_damage_update::install(b);
     crate::sim_weapon_leaves::install(b);
+    crate::sim_weapon_writers::install(b);
     crate::sim_damage_leaves::install(b);
     install_events(b);
     install_curve_arm(b);
@@ -633,6 +635,7 @@ mod tests {
             .chain(&crate::sim_mover_record::REPLACED)
             .chain(&crate::sim_damage_update::REPLACED)
             .chain(&crate::sim_weapon_leaves::REPLACED)
+            .chain(&crate::sim_weapon_writers::REPLACED)
             .chain(&crate::sim_damage_leaves::REPLACED)
         {
             let implement = plan.chains[&point.base].implement.as_ref().unwrap();

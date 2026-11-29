@@ -9,6 +9,7 @@ use sim_objects::device::{DeviceAnimation, DeviceBody, DeviceDefinition};
 use sim_objects::machine::{MachineDefinition, MachineDoor, MachinePower};
 use sim_objects::mover_record::{MoverBody, MoverComponent, MoverRecord, MoverRigid, MoverState};
 use sim_objects::scenery::AnimationBlock;
+use sim_objects::weapon::part::WeaponPart;
 use sim_objects::{BipedPart, LightRecord, ObjectCore, ProjectilePart, UnitPart, VehiclePart};
 use sim_players::{Player, PlayerGlobals};
 
@@ -17,6 +18,7 @@ const RECORDS: &[(&str, usize)] = &[
     (ObjectCore::NAME, ObjectCore::UNTYPED),
     (UnitPart::NAME, UnitPart::UNTYPED),
     (ProjectilePart::NAME, ProjectilePart::UNTYPED),
+    (WeaponPart::NAME, WeaponPart::UNTYPED),
     (LightRecord::NAME, LightRecord::UNTYPED),
     (Effect::NAME, Effect::UNTYPED),
     (VehiclePart::NAME, VehiclePart::UNTYPED),

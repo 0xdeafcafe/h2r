@@ -39,8 +39,10 @@ use crate::table::ObjectRecord;
 
 pub mod barrels;
 pub mod leaves;
+pub mod part;
 pub mod state;
 pub mod triggers;
+pub mod writers;
 
 pub(crate) const NONE: u32 = u32::MAX;
 

@@ -12,6 +12,8 @@ ObjectCore = 116
 UnitPart = 200
 # 0x84 - 80 named (19 fields)
 ProjectilePart = 52
+# 0x11c - 17 named (7 fields)
+WeaponPart = 267
 # 0x110 - 2 (salt) - 21 named
 LightRecord = 249
 # 0x190 - 2 (salt) - 80 named
