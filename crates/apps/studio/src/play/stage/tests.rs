@@ -14,6 +14,7 @@ fn plan(t: &Temp, shots: &[&str]) -> Plan {
         bay: "flat".into(),
         cameras: cameras(&layout().unwrap(), "flat", &names).unwrap(),
         out: t.0.join("shots"),
+        first: false,
     }
 }
 
@@ -190,4 +191,47 @@ fn the_stage_is_refused_by_name_before_anything_is_built() {
     assert_eq!(refusal.name(), "git-data-root");
     assert!(Refusal::NoDisc.why().contains("no disc"));
     assert!(Refusal::NoImage.why().contains("never builds"));
+}
+
+#[test]
+fn first_is_the_players_own_view_after_the_cameras_in_both_lightings() {
+    let t = Temp::new("stage-shoot-first");
+    let mut game = StageGame::new(&t.0);
+    let mut plan = plan(&t, &["ground"]);
+    plan.first = true;
+    let shot = shoot(&mut game, &plan).unwrap();
+    assert_eq!(
+        game.names(),
+        [
+            "session.wait",
+            "session.pause",
+            "render.view",
+            "render.capture",
+            "render.capture",
+            "render.view",
+            "render.capture",
+            "render.capture",
+            "render.view",
+            "session.resume",
+        ]
+    );
+    // The view is released before the player's own is captured.
+    assert_eq!(game.params("render.view")[1], &json!({"reset": true}));
+    let shots = shot["shots"].as_array().unwrap();
+    assert_eq!(shots[2]["name"], FIRST_SHOT);
+    assert!(shots[2]["camera"].is_null());
+    assert!(plan.out.join("flat-first-retail.png").is_file());
+    assert!(plan.out.join("flat-first-e3.png").is_file());
+}
+
+#[test]
+fn listen_meters_a_host_cue_through_the_mixer() {
+    let t = Temp::new("stage-listen");
+    let mut game = StageGame::new(&t.0);
+    game.gain_db = 12.0;
+    let level = listen(&mut game, "pogo/spring").unwrap();
+    assert_eq!(game.names(), ["audio.meter"]);
+    assert_eq!(game.params("audio.meter")[0], &json!({"play": "pogo/spring"}));
+    assert_eq!(level["lufs"], json!(-8.0));
+    assert_eq!(level["play"]["clip"], "pogo/spring");
 }

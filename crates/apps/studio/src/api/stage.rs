@@ -10,25 +10,32 @@
 //! had to start it answers `starting`: call again once `stage.status` says
 //! the game is running. `stage.shoot` shoots a bay from each of the
 //! layout's cameras in both lightings (`play::stage::shoot`).
+//! `stage.listen` meters a host cue through the game's mixer.
+//! `stage.run` opens the stage, shoots each bay, meters each cue the
+//! content declares and runs the checks (`api/stage_checks.rs`), keeping
+//! the report as the last run; `stage.golden` keeps or drops the last
+//! run's shots as the content's references for that stage key and tier.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use agent_proto::Endpoint;
+use content_kit::stage::fits::{self, Room};
 use serde_json::{Value, json};
 use studio_proto::{code, method as m};
 
+use super::stage_checks::{self as checks, Empty, Level, Reference, RunPlan};
 use super::{MethodDef, P, Provider, Reply, def, err};
 use crate::App;
-use crate::app::subject::STAGE_MAP;
+use crate::app::subject::{STAGE_BAY, STAGE_MAP};
 use crate::play::pair::Request;
-use crate::play::stage::{self, Plan, Preflight};
+use crate::play::stage::{self, FIRST_SHOT, Plan, Preflight};
 
 /// The content stage provider.
 #[derive(Default)]
 pub struct Stage;
 
-const METHODS: [MethodDef; 3] = [
+const METHODS: [MethodDef; 6] = [
     def(
         m::STAGE_STATUS,
         "The content stage: whether its package is built (and its key), the own game (none, starting or running, its socket), whether the stage is the map the own game has loaded, and what refuses it on this machine (a data root in a Git checkout, no disc, no h2 image). Reads the game only when it is running",
@@ -45,10 +52,31 @@ const METHODS: [MethodDef; 3] = [
     ),
     def(
         m::STAGE_SHOOT,
-        "Run the own game to map tick 90, pause, and from each camera of the bay (every one, or the named shots) capture that tick in retail and in e3 lighting; PNGs are copied to out (default <cache>/studio/stage/runs/<run>/) as <bay>-<shot>-<lighting>.png, and the game is resumed. REFUSED when the own game is not running on the stage (stage.open), and when out is inside a Git checkout",
+        "Run the own game to map tick 90, pause, and from each camera of the bay (every one and first, or the named shots) capture that tick in retail and in e3 lighting; first is the player's own view with the HUD (the private view released, camera null). PNGs are copied to out (default <cache>/studio/stage/runs/<run>/) as <bay>-<shot>-<lighting>.png, and the game is resumed. REFUSED when the own game is not running on the stage (stage.open), and when out is inside a Git checkout",
         r#"{"shots?":"[string]","bay?":"string","out?":"string"}"#,
-        r#"{"bay":"string","tick":"integer","dir":"path","shots":"[{name,lighting,path,size,tick,camera:{eye,yaw,pitch,fov}}]"}"#,
+        r#"{"bay":"string","tick":"integer","dir":"path","shots":"[{name,lighting,path,size,tick,camera:{eye,yaw,pitch,fov}|null}]"}"#,
         r#"{"shots":["ground"],"out":"$OUT/stage"}"#,
+    ),
+    def(
+        m::STAGE_LISTEN,
+        "Play one of our host cues (pogo/spring, announcer/<medal>) on the own game and meter it through the mixer's output bus (audio.meter {play}), with the loud check against the loudness reference (<cache>/studio/stage/loudness.json, else a stand-in of -20 LUFS, 6 dB above and 18 below). Host cues play unplaced, so at is null. REFUSED for tag and at (the game has no method that plays a sound tag at a point) and with no own game",
+        r#"{"cue":"string","tag?":"string","at?":"[number]"}"#,
+        r#"{"levels":"[{cue,at,peak_db,rms_db,lufs,clipped}]","reference":"{lufs,above,below,source}","loud":"{name,ok,value,bar,shot,over,failed}"}"#,
+        r#"{"cue":"pogo/spring"}"#,
+    ),
+    def(
+        m::STAGE_RUN,
+        "One call for a content lane's last step: build and open the stage (stage.open), shoot each bay (the first also in first person), meter each host cue the content's kits declare, and run the checks: visible, lit, not-clipped, first-person, loud, fits (one row per multiplayer map on the disc) and golden (advisory unless golden is strict). ok is every check that ran passing; a check that cannot run is under skipped with why. A run with no content keeps its shots as the empty stage's (<cache>/studio/stage/empty/v<version>/<tier>/). The report is kept as the last run (<data>/stage/last-run.json), which check.run's stage source reads. With no game it starts one and answers starting true. REFUSED as stage.open is",
+        r#"{"content?":"[{kit,source?}]","bays?":"[string]","golden?":"advisory|strict"}"#,
+        r#"{"ok":"boolean","starting?":"boolean","content":"string","key":"string","tier":"fast|clang","map_id":"string","checks":"[{name,ok,value,bar,shot?,over,failed,advisory?}]","shots":"[{name,lighting,path,size,tick,camera}]","levels":"[{cue,at,peak_db,rms_db,lufs,clipped}]","reference":"{lufs,above,below,source}","fits":"[{map,need,free,left,ok}]|null","skipped":"[{check,why}]","dir":"path","took_ms":"integer"}"#,
+        r#"{"content":[{"kit":"pogo"}]}"#,
+    ),
+    def(
+        m::STAGE_GOLDEN,
+        "Keep (accept) the last stage.run's shots of content as its references for that run's stage key and tier, under <data>/stage/goldens/<content>/<key>/<tier>/, or drop (clear) every reference of content. content is the run's content name (its kits joined by +, empty for none) or the same list stage.run takes. REFUSED with no last run, or one of other content",
+        r#"{"accept?":"boolean","clear?":"boolean","content":"string|[{kit,source?}]"}"#,
+        r#"{"accepted?":"integer","cleared?":"boolean","content":"string","key?":"string","tier?":"string","dir":"path"}"#,
+        r#"{"accept":true,"content":"pogo"}"#,
     ),
 ];
 
@@ -63,6 +91,9 @@ impl Provider for Stage {
             m::STAGE_STATUS => Ok(status(app)),
             m::STAGE_OPEN => open(app, &p),
             m::STAGE_SHOOT => shoot(app, &p),
+            m::STAGE_LISTEN => listen(app, &p),
+            m::STAGE_RUN => run(app, &p),
+            m::STAGE_GOLDEN => golden(app, &p),
             _ => return None,
         })
     }
@@ -181,10 +212,18 @@ fn names(p: &P) -> Result<Vec<String>, agent_proto::RpcError> {
 
 fn shoot(app: &mut App, p: &P) -> Reply {
     let bay = stage::bay_or_default(p.opt_str("bay")?).to_owned();
-    let shots = names(p)?;
+    let mut shots = names(p)?;
+    // `first` is the player's view, not a camera of the layout: taken when
+    // named, and when no shot is.
+    let named = !shots.is_empty();
+    let first = !named || shots.iter().any(|s| s == FIRST_SHOT);
+    shots.retain(|s| s != FIRST_SHOT);
     let layout = stage::layout().map_err(|e| err(code::FAILED, e))?;
-    let cameras =
-        stage::cameras(&layout, &bay, &shots).map_err(|e| err(code::INVALID_PARAMS, e))?;
+    let cameras = if named && shots.is_empty() {
+        Vec::new()
+    } else {
+        stage::cameras(&layout, &bay, &shots).map_err(|e| err(code::INVALID_PARAMS, e))?
+    };
     let out = match p.opt_str("out")? {
         Some(out) => PathBuf::from(out),
         None => {
@@ -215,5 +254,382 @@ fn shoot(app: &mut App, p: &P) -> Reply {
             ),
         ));
     }
-    stage::shoot(&mut game, &Plan { bay, cameras, out }).map_err(|e| err(code::FAILED, e))
+    stage::shoot(&mut game, &Plan { bay, cameras, out, first }).map_err(|e| err(code::FAILED, e))
+}
+
+/// The stage's game connected, or `REFUSED` naming `stage.open`.
+fn game_on(app: &App) -> Result<agent_proto::Client, agent_proto::RpcError> {
+    let endpoint = running(app).ok_or_else(|| {
+        err(
+            code::REFUSED,
+            "the own game is not running: stage.open starts it and loads the stage",
+        )
+    })?;
+    stage::connect(&endpoint).map_err(|e| err(code::FAILED, e))
+}
+
+/// The loudness reference: kept under `<cache>/studio/stage/`, else the
+/// stand-in.
+fn reference() -> Reference {
+    Reference::read(&studio_proto::output_dir().join("stage").join("loudness.json"))
+        .unwrap_or_else(Reference::stand_in)
+}
+
+/// Our host cue ids (`pogo/spring`).
+fn cue_ids() -> Vec<String> {
+    super::sound_measure::our_clips()
+        .into_iter()
+        .map(|(id, _)| id)
+        .collect()
+}
+
+fn listen(app: &mut App, p: &P) -> Reply {
+    if p.has("tag") || p.has("at") {
+        return Err(err(
+            code::REFUSED,
+            "the game plays our host cues only, unplaced through its mixer: a sound tag, and a distance from the listener, need a game method that plays a sound tag at a point (not built yet); name a cue",
+        ));
+    }
+    let cue = p.str("cue")?;
+    let known = cue_ids();
+    if !known.iter().any(|c| c == cue) {
+        return Err(err(
+            code::INVALID_PARAMS,
+            format!("cue: one of {} (not {cue:?})", known.join(", ")),
+        ));
+    }
+    let mut game = game_on(app)?;
+    let metered = stage::listen(&mut game, cue).map_err(|e| err(code::FAILED, e))?;
+    let level = Level::from_meter(cue, None, &metered).map_err(|e| err(code::FAILED, e))?;
+    let reference = reference();
+    Ok(json!({
+        "levels": [level.json()],
+        "reference": reference.json(),
+        "loud": checks::loud(&level, &reference).json(),
+    }))
+}
+
+/// What a run is of: its kits, and the name its references and last run
+/// are kept under (the kits sorted and joined by `+`, `empty` for none).
+struct Content {
+    kits: Vec<String>,
+    name: String,
+}
+
+impl Content {
+    fn of(kits: Vec<String>) -> Result<Self, agent_proto::RpcError> {
+        for k in &kits {
+            let fine = !k.is_empty()
+                && k.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+            if !fine {
+                return Err(err(
+                    code::INVALID_PARAMS,
+                    format!("content: a kit is named by letters, digits, - and _ (not {k:?})"),
+                ));
+            }
+        }
+        let mut sorted = kits.clone();
+        sorted.sort();
+        sorted.dedup();
+        let name = if sorted.is_empty() { "empty".to_owned() } else { sorted.join("+") };
+        Ok(Self { kits: sorted, name })
+    }
+
+    /// `content`: absent, a list of `{kit, source?}`, or (for
+    /// `stage.golden`) the name.
+    fn parse(v: Option<&Value>) -> Result<Self, agent_proto::RpcError> {
+        let bad = || err(code::INVALID_PARAMS, "content: a list of {kit, source?}");
+        match v {
+            None | Some(Value::Null) => Self::of(Vec::new()),
+            Some(Value::String(name)) if name == "empty" => Self::of(Vec::new()),
+            Some(Value::String(name)) => Self::of(name.split('+').map(str::to_owned).collect()),
+            Some(Value::Array(items)) => Self::of(
+                items
+                    .iter()
+                    .map(|i| i["kit"].as_str().map(str::to_owned).ok_or_else(bad))
+                    .collect::<Result<_, _>>()?,
+            ),
+            Some(_) => Err(bad()),
+        }
+    }
+
+    /// The host cues the kits declare: ours under `<kit>/`.
+    fn cues(&self) -> Vec<String> {
+        let ids = cue_ids();
+        self.kits
+            .iter()
+            .flat_map(|k| {
+                let prefix = format!("{k}/");
+                ids.iter().filter(move |id| id.starts_with(&prefix)).cloned()
+            })
+            .collect()
+    }
+}
+
+/// The rooms of the multiplayer maps on the disc: an extracted disc's
+/// `maps/` (or a folder of maps), or a disc image's `/maps/`.
+fn rooms(disc: &Path) -> Result<Vec<Room>, String> {
+    if disc.is_dir() {
+        let maps = disc.join("maps");
+        return fits::rooms_in(if maps.is_dir() { maps.as_path() } else { disc });
+    }
+    let image = editor_core::source::Disc::open(disc).map_err(|e| format!("{e:#}"))?;
+    let mut out = Vec::new();
+    for name in image.map_names() {
+        let (base, length) = image.region(&name).map_err(|e| format!("{e:#}"))?;
+        let file = std::fs::File::open(disc).map_err(|e| format!("{}: {e}", disc.display()))?;
+        if let Some(room) = fits::read_room(&mut std::io::BufReader::new(file), base, length, &name)? {
+            out.push(room);
+        }
+    }
+    out.sort_by(|a, b| a.map.cmp(&b.map));
+    Ok(out)
+}
+
+/// The bays a run shoots: `bays`, or the flat one. Each is checked
+/// against the layout.
+fn bays(p: &P) -> Result<Vec<String>, agent_proto::RpcError> {
+    let list: Vec<String> = match p.get("bays") {
+        None | Some(Value::Null) => vec![STAGE_BAY.to_owned()],
+        Some(Value::Array(a)) if !a.is_empty() => a
+            .iter()
+            .map(|b| {
+                b.as_str()
+                    .map(str::to_owned)
+                    .ok_or_else(|| err(code::INVALID_PARAMS, "bays: each is a bay's name"))
+            })
+            .collect::<Result<_, _>>()?,
+        Some(_) => return Err(err(code::INVALID_PARAMS, "bays: a list of bay names")),
+    };
+    let layout = stage::layout().map_err(|e| err(code::FAILED, e))?;
+    for b in &list {
+        stage::cameras(&layout, b, &[]).map_err(|e| err(code::INVALID_PARAMS, e))?;
+    }
+    Ok(list)
+}
+
+/// The tag memory of the empty stage's build, kept with its shots.
+fn empty_memory(dir: &Path) -> Option<u64> {
+    let text = std::fs::read_to_string(dir.join("empty.json")).ok()?;
+    serde_json::from_str::<Value>(&text).ok()?["memory_size"].as_u64()
+}
+
+fn run(app: &mut App, p: &P) -> Reply {
+    let started = Instant::now();
+    let content = Content::parse(p.get("content"))?;
+    let bays = bays(p)?;
+    let strict = match p.opt_str("golden")? {
+        None | Some("advisory") => false,
+        Some("strict") => true,
+        Some(other) => {
+            return Err(err(
+                code::INVALID_PARAMS,
+                format!("golden: advisory or strict (not {other:?})"),
+            ));
+        }
+    };
+    let pre = Preflight::here(app, "");
+    pre.check().map_err(|r| err(code::REFUSED, r.why()))?;
+    let project = json!({ "project": STAGE_MAP });
+    let built = super::projects::build(&app.project_roots(), &P(&project))?;
+    let map_id = built["map_id"]
+        .as_str()
+        .ok_or_else(|| err(code::FAILED, "project.build answered no map_id"))?
+        .to_owned();
+    let key = built["receipt"]["key"].as_str().unwrap_or("unkeyed").to_owned();
+    let memory = built["receipt"]["memory_size"].as_u64();
+    let tier = checks::tier();
+    let Some(endpoint) = ensure_game(app)? else {
+        return Ok(json!({
+            "ok": false,
+            "starting": true,
+            "content": content.name,
+            "key": key,
+            "tier": tier,
+            "map_id": map_id,
+            "took_ms": started.elapsed().as_millis() as u64,
+            "next": "the own game is starting: call stage.run again once stage.status says game.state is running",
+        }));
+    };
+    let mut game = stage::connect(&endpoint).map_err(|e| err(code::FAILED, e))?;
+    stage::open(&mut game, &map_id, &bays[0]).map_err(|e| err(code::FAILED, e))?;
+
+    let secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    let cache = studio_proto::output_dir();
+    let out = cache.join("stage").join("runs").join(secs.to_string());
+    super::docs::outside_git(&out.join("shot.png"))?;
+    let empty_dir = checks::empty_dir(&cache, content_kit::stage::version(), tier);
+    let no_content = content.kits.is_empty();
+    let empty = if no_content {
+        Empty::Missing("this run has no content: its shots are kept as the empty stage's".into())
+    } else if empty_memory(&empty_dir).is_some() {
+        Empty::Here(empty_dir.clone())
+    } else {
+        Empty::Missing(format!(
+            "no empty-stage shots for stage version {} and tier {tier}: run stage.run with no content once",
+            content_kit::stage::version()
+        ))
+    };
+    let fit_rows = if no_content {
+        Err("this run has no content to fit".to_owned())
+    } else {
+        match (memory, empty_memory(&empty_dir), pre.disc.as_deref()) {
+            (Some(with), Some(without), Some(disc)) => {
+                let need = fits::need_of(
+                    u32::try_from(with).unwrap_or(u32::MAX),
+                    u32::try_from(without).unwrap_or(u32::MAX),
+                );
+                rooms(disc).map(|r| fits::fits(need, &r))
+            }
+            (None, _, _) => Err("project.build's receipt has no memory_size".to_owned()),
+            (_, None, _) => Err(
+                "no empty-stage build to take the content's tag memory from: run stage.run with no content once"
+                    .to_owned(),
+            ),
+            (_, _, None) => Err("no disc to read the multiplayer maps' room from".to_owned()),
+        }
+    };
+    let data = app.data_root();
+    let plan = RunPlan {
+        bays,
+        out: out.clone(),
+        cues: content.cues(),
+        empty,
+        goldens: checks::goldens(&data, &content.name, &key, tier),
+        strict,
+        reference: reference(),
+        fits: fit_rows,
+        skip: vec![
+            (
+                "spawned",
+                "stage.open does not place content on the stage yet: no item to find in the world".into(),
+            ),
+            (
+                "scale",
+                "needs the item's bounds from the world and the size its kit declares (not wired into stage.run yet)".into(),
+            ),
+            (
+                "agrees",
+                "needs model.render from the layout's cameras (not wired into stage.run yet)".into(),
+            ),
+        ],
+    };
+    let mut report = checks::run(&mut game, &plan).map_err(|e| err(code::FAILED, e))?;
+    if no_content {
+        keep_empty(&report, &empty_dir, &key, memory).map_err(|e| err(code::FAILED, e))?;
+    }
+    let last = json!({
+        "content": content.name, "key": key, "tier": tier, "dir": out, "report": report,
+    });
+    let path = checks::last_run_path(&data);
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| err(code::FAILED, format!("{}: {e}", dir.display())))?;
+    }
+    std::fs::write(&path, last.to_string())
+        .map_err(|e| err(code::FAILED, format!("{}: {e}", path.display())))?;
+    report["content"] = json!(content.name);
+    report["key"] = json!(key);
+    report["tier"] = json!(tier);
+    report["map_id"] = json!(map_id);
+    report["took_ms"] = json!(started.elapsed().as_millis() as u64);
+    Ok(report)
+}
+
+/// Keep a run with no content as the empty stage's shots, with the key
+/// and the tag memory of its build.
+fn keep_empty(report: &Value, dir: &Path, key: &str, memory: Option<u64>) -> Result<(), String> {
+    std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    for shot in report["shots"].as_array().into_iter().flatten() {
+        let Some(from) = shot["path"].as_str().map(Path::new) else {
+            continue;
+        };
+        let Some(name) = from.file_name() else {
+            continue;
+        };
+        std::fs::copy(from, dir.join(name)).map_err(|e| format!("{}: {e}", from.display()))?;
+    }
+    let kept = json!({ "key": key, "memory_size": memory });
+    std::fs::write(dir.join("empty.json"), kept.to_string())
+        .map_err(|e| format!("{}: {e}", dir.display()))
+}
+
+fn golden(app: &mut App, p: &P) -> Reply {
+    let flag = |k: &str| p.get(k).and_then(Value::as_bool).unwrap_or(false);
+    let (accept, clear) = (flag("accept"), flag("clear"));
+    if accept == clear {
+        return Err(err(code::INVALID_PARAMS, "one of accept or clear"));
+    }
+    let content = Content::parse(Some(
+        p.get("content")
+            .ok_or_else(|| err(code::INVALID_PARAMS, "content: the run's content"))?,
+    ))?;
+    let data = app.data_root();
+    if clear {
+        let root = data.join("stage").join("goldens").join(&content.name);
+        let had = root.is_dir();
+        if had {
+            std::fs::remove_dir_all(&root)
+                .map_err(|e| err(code::FAILED, format!("{}: {e}", root.display())))?;
+        }
+        return Ok(json!({ "cleared": had, "content": content.name, "dir": root }));
+    }
+    let path = checks::last_run_path(&data);
+    let last: Value = std::fs::read_to_string(&path)
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .ok_or_else(|| err(code::REFUSED, "no stage.run to accept: run stage.run first"))?;
+    let of = last["content"].as_str().unwrap_or("empty");
+    if of != content.name {
+        return Err(err(
+            code::REFUSED,
+            format!("the last stage.run was of {of}, not {}: run stage.run on it first", content.name),
+        ));
+    }
+    let key = last["key"].as_str().unwrap_or("unkeyed");
+    let tier = last["tier"].as_str().unwrap_or("clang");
+    let dir = checks::golden_dir(&data, &content.name, key, tier);
+    super::docs::outside_git(&dir.join("shot.png"))?;
+    std::fs::create_dir_all(&dir).map_err(|e| err(code::FAILED, format!("{}: {e}", dir.display())))?;
+    let mut accepted = 0;
+    for shot in last["report"]["shots"].as_array().into_iter().flatten() {
+        let Some(from) = shot["path"].as_str().map(Path::new) else {
+            continue;
+        };
+        let Some(name) = from.file_name() else {
+            continue;
+        };
+        std::fs::copy(from, dir.join(name))
+            .map_err(|e| err(code::FAILED, format!("{}: {e}", from.display())))?;
+        accepted += 1;
+    }
+    Ok(json!({
+        "accepted": accepted, "content": content.name, "key": key, "tier": tier, "dir": dir,
+    }))
+}
+
+#[cfg(test)]
+pub(super) mod content_tests {
+    use super::Content;
+    use serde_json::json;
+
+    #[test]
+    fn content_is_named_by_its_kits_sorted() {
+        let c = Content::parse(Some(&json!([{"kit": "pogo"}, {"kit": "hud", "source": "/x"}]))).unwrap();
+        assert_eq!(c.name, "hud+pogo");
+        assert_eq!(Content::parse(Some(&json!("hud+pogo"))).unwrap().name, "hud+pogo");
+        assert_eq!(Content::parse(None).unwrap().name, "empty");
+        assert!(Content::parse(None).unwrap().kits.is_empty());
+        assert!(Content::parse(Some(&json!("../up"))).is_err());
+        assert!(Content::parse(Some(&json!([{"source": "/x"}]))).is_err());
+    }
+
+    #[test]
+    fn a_kits_cues_are_our_clips_under_its_name() {
+        let cues = Content::parse(Some(&json!([{"kit": "pogo"}]))).unwrap().cues();
+        assert!(cues.iter().any(|c| c == "pogo/spring"), "{cues:?}");
+        assert!(cues.iter().all(|c| c.starts_with("pogo/")), "{cues:?}");
+        assert!(Content::parse(None).unwrap().cues().is_empty());
+    }
 }
