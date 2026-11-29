@@ -514,6 +514,12 @@ mod tests {
         let mut look = look();
         look.layer = RECEIVER_LAYER;
         look.textures[0] = LightStage::DepthShadow;
+        // The Sharp edge is in the program only where the shader samples the
+        // map: stage 0 projects its 3D coordinate (the default combiner
+        // samples none, and an unsampled stage has no lookup to sharpen).
+        let mut def = shaders::PixelShaderDef::from_bytes(&look.pixel_shader).unwrap();
+        def.texture_modes = 2; // TexMode::Project3d, stage 0
+        look.pixel_shader = def.to_bytes();
         let retail = compile_receiver(&look, &program(40), false).expect("receiver program");
         let sharp = compile_receiver(&look, &program(40), true).expect("sharp receiver program");
         shaders::validate(&sharp.wgsl).expect("valid WGSL");
