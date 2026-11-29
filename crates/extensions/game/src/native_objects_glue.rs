@@ -76,6 +76,12 @@ impl PartRange {
 struct ModelCoverage {
     hologram: hologram::Geometry,
     display_parts: HashMap<u16, Vec<(u8, u32)>>,
+    /// The sections whose every drawn part has a layer-15 pass and no
+    /// layer 3 (a menu model's plasma, polygons): per section its parts
+    /// as (part, shader tag, layer-15 passes), which a model view draws
+    /// through the sorted layer's object programs
+    /// (`model_view::plan`).
+    layer15_parts: HashMap<u16, Vec<(u8, u32, u8)>>,
     /// Whether each drawn part (section, part) is a triangle list; a
     /// strip otherwise. one_frame's layer items take their topology from
     /// it (`native_objects_glue/frame.rs`).
@@ -2122,6 +2128,28 @@ fn load_model_tinted(
             display_parts.insert(section, keys);
         }
     }
+    let mut layer15_parts = HashMap::new();
+    for (i, s) in geo.sections.iter().enumerate() {
+        let Ok(section) = u16::try_from(i) else { continue };
+        let parts: Option<Vec<(u8, u32, u8)>> = s.geometry.parts.iter().enumerate()
+            .filter(|(k, p)| *k < 16 && p.is_drawn())
+            .map(|(k, p)| {
+                let lit = materials.get(&p.material)?;
+                let layers = &lit.material.layers;
+                if layers.iter().any(|l| l.lod == 0 && l.layer == look::LIGHTMAP_LAYER) {
+                    return None;
+                }
+                let sorted = layers.iter().find(|l| l.lod == 0 && l.layer == 15)?;
+                Some((u8::try_from(k).ok()?, lit.material.shader.0, u8::try_from(sorted.passes.len()).ok().filter(|&n| n > 0)?))
+            })
+            .collect();
+        // Every drawn part must qualify: a section with another kind of
+        // part stays a gap of the whole section.
+        if let Some(parts) = parts.filter(|p| !p.is_empty() && p.len() == s.geometry.parts.iter().take(16).filter(|p| p.is_drawn()).count()
+            && s.geometry.parts.iter().skip(16).all(|p| !p.is_drawn())) {
+            layer15_parts.insert(section, parts);
+        }
+    }
     let triangle_lists = geo.sections.iter().enumerate().flat_map(|(section, s)| {
         s.geometry.parts.iter().enumerate().filter(|(_, p)| p.is_drawn()).filter_map(move |(part, p)| {
             Some(((u16::try_from(section).ok()?, u8::try_from(part).ok()?), p.is_triangle_list()))
@@ -2130,7 +2158,7 @@ fn load_model_tinted(
     let node_maps = geo.sections.iter().map(|section| section.node_map.clone()).collect();
     let cover = ModelCoverage {
         hologram: hologram::Geometry::from_model(&geo, &lit),
-        display_parts, triangle_lists, node_maps, nodes: geo.nodes.len(), assets, all_parts, ranges, reflective,
+        display_parts, layer15_parts, triangle_lists, node_maps, nodes: geo.nodes.len(), assets, all_parts, ranges, reflective,
     };
     let cpu = CpuModel { lit, normalization: o.normalization.clone().flatten() };
     Ok((cpu, cover, geo))

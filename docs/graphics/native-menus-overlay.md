@@ -315,6 +315,8 @@ Before the hook, the sorted widget's hook (`native_hud::menu_item`) takes each o
 
 The object stage is layer 3's object programs (`game::native_objects_glue::model_view`). At the overlay's hook (`hud_overlay::place`) each view's objects plan as the display path plans an object outside the gather: `native_scene_lists::display_model` at the highest detail, then `LitObjects::plan_scene` for each section's parts with the fog their passes take, over the layer-3 entry states.
 
+A section whose every drawn part has a layer-15 pass and no layer 3 (the main menu's plasma screen and polygons) plans through the sorted layer instead: each part's passes through `LitObjects::plan_layer_record` as layer 15 items (`model_view::sorted_draws`, over `ModelCoverage::layer15_parts`), with the same entry states and fog.
+
 At record, `model_view::Objects` draws them with the view's constants (`LitObjects::draws` on `OVERLAY_DEPTH`, no display factor: the lens is the widget's own), in the widget's order. An object whose pipelines are still compiling waits a frame; a map whose models are still loading draws no object yet.
 
 What the native code cannot take is a gap, logged once by name, and the object or view draws as nothing; nothing falls back to the game's draw and nothing stops.:
@@ -323,7 +325,7 @@ What the native code cannot take is a gap, logged once by name, and the object o
 |---|---|
 | `overlay model view: model_view_camera` | a record that is not a camera (the widget's reader never gives one) |
 | `overlay model view: no object stage` | a pass with no object stage (`NoObjects`): the view draws nothing (`OverlayGpu::prepare_with_objects`) |
-| `ui model: object … has no display records`, `… is not the mounted map's`, `… has no native programs`, `… section … has no native parts` | an object the display planner or the mounted map's programs do not take |
+| `ui model: object … has no display records`, `… is not the mounted map's`, `… has no native programs`, `… section … has no native parts` | an object the display planner or the mounted map's programs do not take (a section with neither layer-3 nor all-layer-15 parts) |
 | `ui model: object … part …: …`, `… its fog does not resolve`, `… samples the accumulation target` | a part `plan_scene` refuses, whose fog does not resolve, or that samples the accumulation target |
 | `objects: render state from the device`, `objects: W-buffer control from the device`, `objects: fog words from the device` | the layer-3 entry states and fog the objects plan over, which have no native owner yet |
 | `model_lights_array`, `model_camera`, `model_lens`, `model_light_names`, `model_object_names`, `model_name_unterminated`, `model_scenario_rows` | a gap of the `model` reason (`ui_overlay::model`): the lights array a live named light is read from (`scene_extract::lights::listed`), a camera or lens that does not read, more than 8 light names or 32 object names, a name with no terminator, a scenario past an `i16` rows |
