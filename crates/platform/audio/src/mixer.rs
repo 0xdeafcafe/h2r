@@ -37,6 +37,13 @@ pub use synth::{MixJob, Synth};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct MixInId(pub(crate) u32);
 
+impl MixInId {
+    /// The id as a number: `audio.voices` reports it and a snapshot keeps it.
+    pub const fn raw(self) -> u32 {
+        self.0
+    }
+}
+
 /// A main-output voice's current routing parameters for inspection.
 #[derive(Debug)]
 pub struct VoiceLevels {

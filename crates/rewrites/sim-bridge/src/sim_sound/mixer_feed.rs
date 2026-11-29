@@ -89,6 +89,74 @@ pub fn millibels(db: f32) -> i32 {
     if db.is_finite() { ((db * 100.0).round() as i32).clamp(audio::dsound::VOLUME_MIN_MB, 0) } else { audio::dsound::VOLUME_MIN_MB }
 }
 
+/// Halo 2's routing for a 3D submix: the crosstalk bins, the front pair then
+/// the back pair, which the mixer weights by the source's direction
+/// (docs/audio/dsound.md, "Positioned sound"). The I3DL2 send is left out:
+/// the feed has no room to send to.
+const SUBMIX_BINS: [(u32, i32); 4] = [(6, 0), (8, 0), (7, 0), (9, 0)];
+
+/// Where a positioned sound is placed, as Halo 2 places it: the voice sends
+/// to a 3D submix of its own, a mix-in on a host bin, and the submix holds
+/// the position. That puts it where the mixer's binaural filter and the
+/// spatial output's object slots look for positioned sound
+/// (docs/audio/spatial-output.md). The submix is made with the first
+/// position and goes when the sound stops being positioned.
+///
+/// Returns the voice's mix bins: its channels into the submix, mono-summed
+/// (a stereo voice sends each channel at half), or `None` for a sound
+/// that is not positioned, which plays through the plain stereo path.
+fn route_bus(
+    mixer: &mut audio::Mixer,
+    bus: &mut Option<audio::MixInId>,
+    spatial: Option<Source3d>,
+    channels: u16,
+) -> Option<Vec<(u32, i32)>> {
+    let Some(source) = spatial else {
+        if let Some(id) = bus.take() {
+            mixer.remove_mix_in(id);
+        }
+        return None;
+    };
+    let id = match *bus {
+        Some(id) if mixer.mix_in(id).is_some() => id,
+        _ => {
+            let mut mix = audio::MixIn::new(0);
+            mix.set_mix_bins(Some(SUBMIX_BINS.to_vec()));
+            mix.play();
+            let id = mixer.add_submix(mix);
+            *bus = Some(id);
+            id
+        }
+    };
+    let mix = mixer.mix_in_mut(id)?;
+    mix.set_source_3d(Some(source));
+    let bin = mix.input_bin();
+    let channels = channels.max(1);
+    let share = (-2000.0 * f32::from(channels).log10()).round() as i32;
+    Some(vec![(bin, share); usize::from(channels)])
+}
+
+/// The mixer listener's right, up and front axes, built as the mixer builds
+/// them (right = top x front, up = front x right; `Listener::axes`). The
+/// guest sets that listener to face +x (docs/audio/dsound.md, "Whose ears"),
+/// not the default +z, so a head-relative position must be given in these
+/// axes: `heard` answers right, up and front, and the mixer would read them
+/// as x, y and z.
+fn listener_axes(l: &audio::dsound::Listener) -> [[f32; 3]; 3] {
+    const DEFAULT: [[f32; 3]; 3] = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+    fn unit(v: [f32; 3]) -> Option<[f32; 3]> {
+        let len = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+        (len.is_finite() && len > 0.0).then(|| v.map(|c| c / len))
+    }
+    fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+        [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+    }
+    let v = |v: &Vec3| [v.x, v.y, v.z];
+    let Some(front) = unit(v(&l.front)) else { return DEFAULT };
+    let Some(right) = unit(cross(v(&l.top), front)) else { return DEFAULT };
+    [right, cross(front, right), front]
+}
+
 /// A clip's rate shifted by a pitch in cents.
 pub fn frequency(rate: u32, cents: f32) -> u32 {
     let f = f64::from(rate) * 2f64.powf(f64::from(cents) / 1200.0);
@@ -155,6 +223,8 @@ struct Voice {
     fade: Option<(u32, u32)>,
     /// Played out: a buffer is left to finish and swept.
     ended: bool,
+    /// A buffer's 3D submix while it is positioned ([`route_bus`]).
+    bus: Option<audio::MixInId>,
 }
 
 /// One segment waiting to be streamed: its reader and the frames cut from
@@ -175,6 +245,8 @@ struct TrackStream {
     members: Vec<u32>,
     /// Played out with no follower: freed once it drains.
     draining: bool,
+    /// Its 3D submix while its latest member is positioned ([`route_bus`]).
+    bus: Option<audio::MixInId>,
 }
 
 impl TrackStream {
@@ -226,10 +298,18 @@ impl<C: Clips> MixerHost<C> {
             Plays::Track(t) => self.tracks.get(&t).and_then(|t| mixer.stream(t.stream)).map(|s| s.params().clone()),
             Plays::Waiting { .. } => None,
         };
+        // A positioned voice's place is its 3D submix's.
+        let bus = match v.plays {
+            Plays::Track(t) => self.tracks.get(&t).and_then(|t| t.bus),
+            _ => v.bus,
+        };
         Some(VoiceView {
             frequency: params.as_ref().map_or(0, |p| p.frequency),
             volume_mb: params.as_ref().map_or(audio::dsound::VOLUME_MIN_MB, |p| p.volume_mb),
-            position: params.as_ref().and_then(|p| p.spatial.as_ref().map(|s| [s.position.x, s.position.y, s.position.z])),
+            position: bus
+                .and_then(|b| mixer.mix_in(b))
+                .and_then(|m| m.params().spatial.as_ref())
+                .map(|s| [s.position.x, s.position.y, s.position.z]),
             streamed: matches!(v.plays, Plays::Track(_)),
             waiting: matches!(v.plays, Plays::Waiting { .. }),
             cursor: match v.plays {
@@ -269,7 +349,7 @@ impl<C: Clips> MixerHost<C> {
             return;
         }
         let selection = (key.range as u8 as i8, key.permutation as u8 as i8);
-        let voice = |plays| Voice { plays, tag: info.0, selection, track: info.1, base_mb, pitch, distance, source, fade: None, ended: false };
+        let voice = |plays| Voice { plays, tag: info.0, selection, track: info.1, base_mb, pitch, distance, source, fade: None, ended: false, bus: None };
         if track {
             let chunks = match self.clips.stream(key) {
                 Ok(c) => c,
@@ -329,7 +409,7 @@ impl<C: Clips> MixerHost<C> {
         let id = lock(&self.mixer).add_stream(stream);
         let t = self.next_track;
         self.next_track = self.next_track.wrapping_add(1);
-        self.tracks.insert(t, TrackStream { stream: id, channels, rate, queued: VecDeque::new(), readers: VecDeque::new(), members: Vec::new(), draining: false });
+        self.tracks.insert(t, TrackStream { stream: id, channels, rate, queued: VecDeque::new(), readers: VecDeque::new(), members: Vec::new(), draining: false, bus: None });
         Some((t, 0))
     }
 
@@ -394,8 +474,12 @@ impl<C: Clips> MixerHost<C> {
                 }
             }
             Plays::Buffer(id) => {
-                self.voices.remove(&handle);
-                lock(&self.mixer).remove_buffer(id);
+                let bus = self.voices.remove(&handle).and_then(|v| v.bus);
+                let mut mixer = lock(&self.mixer);
+                mixer.remove_buffer(id);
+                if let Some(bus) = bus {
+                    mixer.remove_mix_in(bus);
+                }
             }
             Plays::Waiting { .. } => {
                 self.voices.remove(&handle);
@@ -410,7 +494,11 @@ impl<C: Clips> MixerHost<C> {
                 if reason == Reason::PlayedOut {
                     track.draining = true;
                 } else if let Some(track) = self.tracks.remove(&t) {
-                    lock(&self.mixer).remove_stream(track.stream);
+                    let mut mixer = lock(&self.mixer);
+                    mixer.remove_stream(track.stream);
+                    if let Some(bus) = track.bus {
+                        mixer.remove_mix_in(bus);
+                    }
                 }
             }
         }
@@ -420,6 +508,7 @@ impl<C: Clips> MixerHost<C> {
     fn place(&mut self, scene: &Scene) {
         let sources: BTreeMap<u32, SourceParams> = scene.sources.iter().map(|(h, s)| (h.raw(), *s)).collect();
         let mut mixer = lock(&self.mixer);
+        let axes = listener_axes(mixer.listener());
         for (handle, v) in self.voices.iter_mut() {
             if let Some(s) = sources.get(handle) {
                 v.source = *s;
@@ -439,32 +528,42 @@ impl<C: Clips> MixerHost<C> {
             };
             let far = heard == Heard::Silent || at.is_some_and(|p| (p[0] * p[0] + p[1] * p[1] + p[2] * p[2]).sqrt() > v.distance[1]);
             let mb = if far { audio::dsound::VOLUME_MIN_MB } else { v.base_mb.saturating_add(fade) };
-            let spatial = at.map(|p| Source3d {
-                position: Vec3::new(p[0], p[1], p[2]),
-                min_distance: v.distance[0].max(f32::MIN_POSITIVE),
-                max_distance: v.distance[1].max(v.distance[0]),
-                mode: Mode3d::HeadRelative,
-                ..Source3d::default()
+            let spatial = at.map(|p| {
+                // Right, up and front, in the mixer listener's own axes.
+                let to = [0, 1, 2].map(|i| axes[0][i] * p[0] + axes[1][i] * p[1] + axes[2][i] * p[2]);
+                Source3d {
+                    position: Vec3::new(to[0], to[1], to[2]),
+                    min_distance: v.distance[0].max(f32::MIN_POSITIVE),
+                    max_distance: v.distance[1].max(v.distance[0]),
+                    mode: Mode3d::HeadRelative,
+                    ..Source3d::default()
+                }
             });
             match v.plays {
                 Plays::Buffer(id) => {
+                    let Some(b) = mixer.buffer_mut(id) else { continue };
+                    let (rate, channels) = (b.format().sample_rate(), b.format().channels());
+                    b.set_frequency(frequency(rate, v.pitch));
+                    b.set_volume(mb);
+                    let bins = route_bus(&mut mixer, &mut v.bus, spatial, channels);
                     if let Some(b) = mixer.buffer_mut(id) {
-                        let rate = b.format().sample_rate();
-                        b.set_frequency(frequency(rate, v.pitch));
-                        b.set_volume(mb);
-                        b.set_source_3d(spatial);
+                        b.set_source_3d(None);
+                        b.set_mix_bins(bins);
                     }
                 }
                 Plays::Track(t) => {
-                    let Some(track) = self.tracks.get(&t) else { continue };
+                    let Some(track) = self.tracks.get_mut(&t) else { continue };
                     // The latest member sets the stream.
                     if track.members.last() != Some(handle) {
                         continue;
                     }
-                    if let Some(s) = mixer.stream_mut(track.stream) {
-                        s.set_frequency(frequency(track.rate, v.pitch));
+                    let (stream, rate, channels) = (track.stream, track.rate, track.channels);
+                    let bins = route_bus(&mut mixer, &mut track.bus, spatial, channels);
+                    if let Some(s) = mixer.stream_mut(stream) {
+                        s.set_frequency(frequency(rate, v.pitch));
                         s.set_volume(mb);
-                        s.set_source_3d(spatial);
+                        s.set_source_3d(None);
+                        s.set_mix_bins(bins);
                     }
                 }
                 Plays::Waiting { .. } => {}
@@ -540,6 +639,9 @@ impl<C: Clips> MixerHost<C> {
                 let playing = mixer.buffer(id).is_some_and(|b| b.is_playing());
                 if !playing {
                     mixer.remove_buffer(id);
+                    if let Some(bus) = v.bus {
+                        mixer.remove_mix_in(bus);
+                    }
                 }
                 playing
             }
@@ -549,6 +651,9 @@ impl<C: Clips> MixerHost<C> {
             let drained = t.draining && t.readers.is_empty() && mixer.stream(t.stream).is_none_or(|s| s.pending() == 0);
             if drained {
                 mixer.remove_stream(t.stream);
+                if let Some(bus) = t.bus {
+                    mixer.remove_mix_in(bus);
+                }
             }
             !drained
         });
@@ -589,9 +694,15 @@ impl<C: Clips> TableHost for MixerHost<C> {
             if let Plays::Buffer(id) = v.plays {
                 mixer.remove_buffer(id);
             }
+            if let Some(bus) = v.bus {
+                mixer.remove_mix_in(bus);
+            }
         }
         for t in self.tracks.values() {
             mixer.remove_stream(t.stream);
+            if let Some(bus) = t.bus {
+                mixer.remove_mix_in(bus);
+            }
         }
         drop(mixer);
         self.voices.clear();
@@ -607,9 +718,13 @@ impl<C: Clips> TableHost for MixerHost<C> {
                     Plays::Track(t) => (self.tracks.get(&t).map(|t| t.stream.raw()), FeedKind::Stream),
                     Plays::Waiting { .. } => (None, FeedKind::Waiting),
                 };
+                let bus = match v.plays {
+                    Plays::Track(t) => self.tracks.get(&t).and_then(|t| t.bus),
+                    _ => v.bus,
+                };
                 FeedVoice {
                     voice,
-                    bus: None,
+                    bus: bus.map(|b| b.raw()),
                     kind,
                     handle,
                     tag: v.tag,
