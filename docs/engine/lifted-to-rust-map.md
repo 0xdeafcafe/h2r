@@ -378,7 +378,7 @@ code per lane of up to 2,000 lines (**S**), less where ports exist.
 
 | Slice | Does | Retires | Lanes | Needs | Frees for deletion |
 |---|---|---:|---:|---|---|
-| **L0** library cuts | a whole XBE section is a replaced owner once each of its entries called from kept code is answered or declared; its own vtables stop being roots | up to 603 KB | 2 | 347 inbound entries audited | no subsystem; 15% of the build |
+| **L0** library cuts | a whole XBE section is a replaced owner once each of its entries called from kept code is answered or declared; its own vtables stop being roots | up to 603 KB | 2 | built: `prune::keep_libraries` ([lift-pruning.md](../lifter/lift-pruning.md), "Library cuts"); the 347 inbound entries are audited by the library prune report | no subsystem; 15% of the build |
 | **C** callees under `World` rows | the players' 31, the game's leaves, the effects' 17 and the lights' 13 callees ported leaf first | about 60 KB (**S**) | 6 | built rows | the players, effects and lights stores at zero seams |
 | **K** object kinds (K2 to K7) | typed kinds replace `BODIES` | 434 KB | 12 | O2 | the object API every other port calls |
 | **W1**, **H** | the walks; the glue; Havok's remaining classes | 414 KB | 14 | K | physics and objects lifted code |
@@ -463,8 +463,11 @@ a multiple of 16 below `0x2d0000` is UI unless its window is first person
   never run in a session. The clang tier's per-function accounting and
   `Plan::chains` would count both.
 - That the host answers every library entry kept code calls (the 347 inbound
-  entries of L0). `h2 analyze --prune-report` with the sections cut names
-  each one that is not.
+  entries of L0, by library: XOnline 97, D3D8 91, XNet 74, DirectSound 63,
+  Bink 10, XPP 10, WMA 2). The cut is built; the library prune report
+  (`--libraries`, see lift-pruning.md) names, per library, `cut` or `kept`
+  and each entry that keeps it. Until that run is read, which libraries drop and
+  the KB they retire are unmeasured, and the 603 KB is the ceiling.
 - The window ownership marked L in the owner map, the unaligned-address
   rule, and the `0x330000` to `0x372000` library mix.
 - The lane counts. They scale guest KB; AI's indirect behaviour tables and

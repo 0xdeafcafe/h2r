@@ -68,12 +68,21 @@ pub struct Replaced {
 pub const COLD: &[(u32, u32)] = &[];
 
 impl Replaced {
-    /// The keep set ([`analyze::prune::keep_cold`]).
+    /// The keep set ([`analyze::prune::keep_libraries`]): the replaced
+    /// entries cut, and each library section whose every entry from kept
+    /// code is a replaced entry dropped whole (docs/lifter/lift-pruning.md,
+    /// "Library cuts").
     pub fn keep(&self, xbe: &xbe::Xbe, analysis: &analyze::Analysis) -> Keep {
+        self.keep_audited(xbe, analysis).keep
+    }
+
+    /// [`Self::keep`] with the per-library audit.
+    pub fn keep_audited(&self, xbe: &xbe::Xbe, analysis: &analyze::Analysis) -> analyze::prune::Cut {
         let replaced: BTreeSet<u32> = self.entries.keys().copied().collect();
         let graph = analyze::prune::Graph::build(xbe, analysis);
         let extra = self.calls.clone();
-        analyze::prune::keep_cold(&graph, &replaced, &extra, COLD)
+        let libs = analyze::prune::libraries(xbe);
+        analyze::prune::keep_libraries(&graph, &replaced, &BTreeSet::new(), &extra, COLD, &libs)
     }
 }
 
