@@ -4,8 +4,6 @@
 //! `high_water`, exactly as `datum_new` does, so handles and iteration order
 //! match retail's.
 
-use std::cell::{Cell, RefCell};
-
 use crate::hash::Fnv64;
 use crate::save::{Reader, RestoreError, Writer};
 
@@ -58,12 +56,14 @@ pub struct Pool<T> {
     next_salt: u16,
     active: u32,
     /// Section hash, cleared by every `&mut` access.
-    hash: Cell<Option<u64>>,
+    /// A `OnceLock`, not a `Cell`, so a pool is `Sync`: a system may hold
+    /// `&` stores across a seam's await.
+    hash: std::sync::OnceLock<u64>,
     /// Slots changed since the last scatter or import, one bit per slot
-    /// index (docs/engine/sim-world.md, "Dirty slots"). Interior, so a
-    /// scatter that takes `&self` can clear it. Not state: never saved or
+    /// index (docs/engine/sim-world.md, "Dirty slots"). Interior (a mutex, so the pool
+    /// stays `Sync`), so a scatter that takes `&self` can clear it. Not state: never saved or
     /// hashed.
-    dirty: RefCell<Vec<u64>>,
+    dirty: std::sync::Mutex<Vec<u64>>,
 }
 
 const SALT_FLOOR: u16 = 0x8000;
@@ -81,13 +81,13 @@ impl<T> Pool<T> {
             free_scan_start: 0,
             next_salt: if seed == SALT_END { SALT_FLOOR } else { seed },
             active: 0,
-            hash: Cell::new(None),
-            dirty: RefCell::new(Vec::new()),
+            hash: std::sync::OnceLock::new(),
+            dirty: std::sync::Mutex::new(Vec::new()),
         }
     }
 
     fn mark(&self, index: usize) {
-        let mut bits = self.dirty.borrow_mut();
+        let mut bits = self.dirty.lock().unwrap();
         let word = index >> 6;
         if bits.len() <= word {
             bits.resize(word + 1, 0);
@@ -97,7 +97,7 @@ impl<T> Pool<T> {
 
     /// Whether any slot changed since the last [`Pool::clear_dirty`].
     pub fn is_dirty(&self) -> bool {
-        self.dirty.borrow().iter().any(|w| *w != 0)
+        self.dirty.lock().unwrap().iter().any(|w| *w != 0)
     }
 
     /// The slot indices changed since the last [`Pool::clear_dirty`], in
@@ -105,7 +105,7 @@ impl<T> Pool<T> {
     /// guest) or a `&mut` borrow of a record marks its slot. A scatter
     /// writes these and nothing else.
     pub fn dirty_slots(&self) -> Vec<u16> {
-        let bits = self.dirty.borrow();
+        let bits = self.dirty.lock().unwrap();
         let mut out = Vec::new();
         for (w, word) in bits.iter().enumerate() {
             for b in 0..64 {
@@ -119,7 +119,7 @@ impl<T> Pool<T> {
 
     /// The pool and the guest agree: after a scatter, or after an import.
     pub fn clear_dirty(&self) {
-        self.dirty.borrow_mut().clear();
+        self.dirty.lock().unwrap().clear();
     }
 
     /// Every slot below the high water counts as changed, for a pool whose
@@ -146,7 +146,7 @@ impl<T> Pool<T> {
 
     /// Take a slot as `datum_new` does. `None` when the pool is full.
     pub fn alloc(&mut self, value: T) -> Option<Handle> {
-        self.hash.set(None);
+        self.hash = std::sync::OnceLock::new();
         let high = self.slots.len() as u32;
         let mut i = self.free_scan_start;
         let slot = loop {
@@ -181,7 +181,7 @@ impl<T> Pool<T> {
     /// does not match (retail frees whatever is in the slot).
     pub fn free(&mut self, h: Handle) -> Result<T, StaleHandle> {
         self.live(h).ok_or(StaleHandle(h))?;
-        self.hash.set(None);
+        self.hash = std::sync::OnceLock::new();
         let i = u32::from(h.index());
         self.mark(i as usize);
         let slot = &mut self.slots[i as usize];
@@ -208,7 +208,7 @@ impl<T> Pool<T> {
     /// Borrowing mutably clears the cached section hash.
     pub fn get_mut(&mut self, h: Handle) -> Option<&mut T> {
         let i = self.live(h)?;
-        self.hash.set(None);
+        self.hash = std::sync::OnceLock::new();
         self.mark(i);
         self.slots[i].value.as_mut()
     }
@@ -267,8 +267,8 @@ impl<T> Pool<T> {
             free_scan_start,
             next_salt,
             active,
-            hash: Cell::new(None),
-            dirty: RefCell::new(Vec::new()),
+            hash: std::sync::OnceLock::new(),
+            dirty: std::sync::Mutex::new(Vec::new()),
         })
     }
 
@@ -305,12 +305,7 @@ impl<T: Record> Pool<T> {
 
     /// The fnv64 of `encode`, cached until the next `&mut` access.
     pub fn section_hash(&self) -> u64 {
-        if let Some(h) = self.hash.get() {
-            return h;
-        }
-        let h = Fnv64::of(&self.encode());
-        self.hash.set(Some(h));
-        h
+        *self.hash.get_or_init(|| Fnv64::of(&self.encode()))
     }
 
     pub fn decode(kind: u16, capacity: u32, name: u16, version: u16, body: &[u8]) -> Result<Self, RestoreError> {
@@ -361,8 +356,8 @@ impl<T: Record> Pool<T> {
             free_scan_start,
             next_salt,
             active,
-            hash: Cell::new(None),
-            dirty: RefCell::new(Vec::new()),
+            hash: std::sync::OnceLock::new(),
+            dirty: std::sync::Mutex::new(Vec::new()),
         };
         pool.mark_all_dirty();
         Ok(pool)

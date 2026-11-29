@@ -22,6 +22,12 @@ machine.
 | `World::save` is the only save format | "Save and hash" |
 | 30 Hz, with the rate a parameter | "The tick rate" |
 | Recognisably Blam, clear data flow, typed Rust-owned state, no new features | the store table keeps retail's arrays, handles and order |
+| The Havok heap stays a byte store for good: its addresses are state | "Stores": physics is the one untyped store |
+| First-person, HUD and screen-shake state stay in the sim (saved and hashed); none of it may hold a screen-space value, so the World never depends on resolution or aspect | S1: each field is checked; a screen-space value moves to `Seats` |
+| The rules VM replaces the retail game engine (row 6); the retail engine path is deleted, not ported | G2 |
+| Lockstep and actor-net input (`TickInput`) replace the retail update record; the record is not ported | P3 |
+| AI comes last, after scripts | A1.. |
+| Only 30 Hz until every system is rate-clean | "The tick rate" |
 
 This reverses the state rule of [sim-rewrite.md](sim-rewrite.md) section 2
 ("guest memory holds the complete persistent sim state"): that rule holds
@@ -416,7 +422,7 @@ flowchart TD
 | **G3** results, rounds, checkpoint | rows 7, 17, 22; `round_state`, `post_game` | `sim-game` | their leaves; retail's save `0x12b790` | their differentials | G2 |
 | **P2** players rows | rows 1 and 18 as `World` rows (`players_before` and its `leaves`, `calls`; `players_after`) | `sim-players` | the spawn, respawn and reply leaves | `players_before_matches_lifted`, `players_after_matches_lifted` | G2 |
 | **P3** input | `TickInput` replaces the update record; row 9; the record build, apply and close, with theater's and co-op's hooks as tick rows | `sim-players` | `682e0`, `683a0`, `684e0`; row 9 | `tick_matches_lifted`'s envelope; a co-op lockstep run | G3 |
-| **S1** seats | `Seats`; rows 26 to 29 as the pass after the table; the first-person block leaves the players store | `sim-players` | row 28; the first-person leaves | `hash_equal_with_0_and_4_views`; `first_person_slot_refresh_matches_lifted` | G3, P3 |
+| **S1** seats | `Seats` for screen-space values only; rows 26 to 29 as the pass after the table; first-person, HUD and shake state stay in the World, each field checked for screen-space values | `sim-players` | row 28; the first-person leaves | `hash_equal_with_0_and_4_views`; `first_person_slot_refresh_matches_lifted` | G3, P3 |
 | **SC** scripts | the Rust VM answers every thread; builtins as `World` functions; object lists in the scripts store | `sim-script` | `209850` and the evaluators | the hs differential over every disc map (`sim_native/hs_differential.rs`) | A |
 | **A1..** AI | one pool and its system per lane, in the order of the AI function list | `sim-ai` (new) | the 28 helpers; row 3; row 4 if it is the AI's | differential per system; a campaign trace | SC |
 | **Z1** hash and save cutover | lockstep and films hash `World::sim_hash`; a checkpoint is `World::save` alone | `lockstep`, `sim-bridge` | the arena's machine snapshot section | a film recorded before a checkpoint replays through it; x86-64 and arm64 hashes equal | none |

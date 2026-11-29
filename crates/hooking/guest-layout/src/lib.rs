@@ -40,6 +40,7 @@ pub mod datum;
 pub mod handle;
 pub mod memory;
 pub mod points;
+pub mod record;
 pub mod tags;
 pub mod testing;
 pub mod view;
@@ -71,6 +72,7 @@ pub mod tag;
 pub mod unit;
 
 pub use field::{Datum, Field, FieldInfo, MAX_FIELD, Off, View};
+pub use record::RecordImage;
 pub use mem::{Fault, FlatRam, Mem, MemMut};
 
 pub use damage::DamageReport;

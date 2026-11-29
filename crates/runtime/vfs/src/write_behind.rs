@@ -18,6 +18,14 @@ use std::{
     thread::JoinHandle,
 };
 
+static WRITE_FAILURES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Host data writes that have failed since the process started (a full
+/// disk, say). Level boot names them when its level does not load.
+pub fn write_failures() -> u64 {
+    WRITE_FAILURES.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// Bytes queued or being written at once. A write that would exceed it
 /// waits for the writer to catch up (a single larger write is admitted
 /// once the queue is empty), so memory stays bounded.
@@ -138,6 +146,9 @@ impl Queue {
             pending.jobs -= 1;
             if pending.jobs == 0 {
                 state.pending.remove(&job.path);
+            }
+            if result.is_err() {
+                WRITE_FAILURES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             }
             if let Err(e) = result
                 && !state.errors.contains_key(&job.path)

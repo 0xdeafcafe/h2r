@@ -267,7 +267,10 @@ impl ClusterMasks {
         // The special sky pass's -1 ordinal and indices beyond a mask's
         // four words can alias adjacent fields in the retail routine.
         if mask >= 512 || ordinal >= 128 {
-            return Err(Refusal::Unsupported);
+            return Err(Refusal::Unsupported(UnsupportedRefusal::ClusterMask {
+                mask: u32::from(mask),
+                ordinal,
+            }));
         }
         let word = at(self.vis, 0xa60 + u32::from(mask) * 16 + (ordinal / 32) * 4)?;
         let value = match self.words.entry(word) {
@@ -339,7 +342,9 @@ pub(super) fn order(m: &dyn GuestMemory, cpu: &CpuAbi) -> (SceneList, Result<Out
 fn order_rows(m: &dyn GuestMemory, cpu: &CpuAbi) -> Result<Output> {
     let vis = stack(m, cpu, 4)?;
     if !matches!(vis, MAIN_VIS | LIGHT_VIS) {
-        return Err(Refusal::Unsupported);
+        return Err(Refusal::Unsupported(UnsupportedRefusal::ViewAddress {
+            vis,
+        }));
     }
     let list = List::read(m, ptr(m, at(vis, 0x14)?)?)?;
     let mut rows = list.rows(m)?;

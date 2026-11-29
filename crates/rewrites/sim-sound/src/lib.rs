@@ -9,6 +9,7 @@ pub mod chooser;
 pub mod environment;
 pub mod events;
 pub mod feed;
+pub mod history;
 pub mod impulse;
 pub mod instances;
 pub mod levels;

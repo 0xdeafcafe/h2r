@@ -22,7 +22,7 @@ pub async fn run(cx: &Cx, reserve: u32) -> Result<(), EntryError> {
         let time = m.u32(GAME_TIME)?;
         let rate = i32::from(m.u16(time.wrapping_add(2))? as i16);
         let period = |scale| -> Result<i32, MemFault> {
-            Ok(crate::players_before::fistp(rate as f32 * f32::from_bits(m.u32(scale)?)))
+            Ok(sim_players::system::fistp(rate as f32 * f32::from_bits(m.u32(scale)?)))
         };
         Ok::<_, MemFault>((m.i32(time.wrapping_add(8))?, rate, period(0x45dc0c)?, period(0x45dbbc)?))
     })?;

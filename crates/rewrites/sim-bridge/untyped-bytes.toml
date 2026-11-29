@@ -1,0 +1,10 @@
+# The ratchet for typed records (docs/engine/sim-world.md, "Typed records"):
+# the bytes of each `guest_layout::record!` record that no field names.
+# A number only falls. A slice that names more of a record lowers its line
+# in the same commit; a record flipped to `fields` storage has none and
+# leaves the file. `untyped_ratchet_does_not_grow` fails when a record's
+# `UNTYPED` is above its line, and when a record is missing from either side.
+
+[records]
+# 0x110 - 2 (salt) - 21 named
+LightRecord = 249

@@ -53,7 +53,7 @@ impl GuestRead for Ro<'_> {
 fn refusal(why: Decline) -> Refusal {
     match why {
         Decline::Unread(_) => Refusal::Memory,
-        Decline::Mode => Refusal::Unsupported,
+        Decline::Mode => Refusal::Unsupported(UnsupportedRefusal::VisibilityMode),
         _ => Refusal::Layout,
     }
 }
@@ -72,7 +72,7 @@ fn build(m: &dyn GuestMemory, cpu: &CpuAbi, vis: u32) -> Result<Output> {
     fp_supported(cpu)?;
     let kind = m.u32(at(vis, VIEW_KIND)?)?;
     if !matches!((vis, kind), (MAIN_VIS, 0) | (LIGHT_VIS, 1 | 2)) {
-        return Err(Refusal::Unsupported);
+        return Err(Refusal::Unsupported(UnsupportedRefusal::View { vis, kind }));
     }
     let mode = m.u32(at(vis, MODE)?)?;
     if mode > 2 {
@@ -80,7 +80,9 @@ fn build(m: &dyn GuestMemory, cpu: &CpuAbi, vis: u32) -> Result<Output> {
     }
     // The sphere mode's containment test is in the x87's double precision.
     if mode == 1 && cpu.x87.control != 0x027f {
-        return Err(Refusal::Unsupported);
+        return Err(Refusal::Unsupported(UnsupportedRefusal::X87Control {
+            control: u32::from(cpu.x87.control),
+        }));
     }
     let clusters = ptr(m, vis)?;
     let count = m.u16(at(clusters, REGION_COUNT)?)?;
@@ -90,7 +92,10 @@ fn build(m: &dyn GuestMemory, cpu: &CpuAbi, vis: u32) -> Result<Output> {
     let list = List::read(m, ptr(m, at(vis, OBJECT_LIST)?)?)?;
     // This entry follows the visibility reset and has no prior object rows.
     if list.count != 0 {
-        return Err(Refusal::Unsupported);
+        return Err(Refusal::Unsupported(UnsupportedRefusal::PriorRows {
+            list: "object",
+            count: list.count as u32,
+        }));
     }
     let view_flags = m.u32(at(vis, VIS_FLAGS)?)?;
     let prior = m.u32(at(vis, PRIOR_VIS)?)?;
@@ -323,7 +328,10 @@ fn publish_lights(
 ) -> Result<()> {
     let list = List::read(m, ptr(m, at(vis, LIGHT_LIST)?)?)?;
     if list.count != 0 {
-        return Err(Refusal::Unsupported);
+        return Err(Refusal::Unsupported(UnsupportedRefusal::PriorRows {
+            list: "light",
+            count: list.count as u32,
+        }));
     }
     let lights = light_pool(m)?;
     let epoch = m.u32(LIGHT_EPOCH)?;
@@ -487,7 +495,10 @@ mod tests {
             }, Refusal::Layout),
             ("a list that has rows", |m| {
                 m.put_u16(LIST + 4, 1);
-            }, Refusal::Unsupported),
+            }, Refusal::Unsupported(UnsupportedRefusal::PriorRows {
+                list: "object",
+                count: 1,
+            })),
             ("a mode past the three", |m| {
                 m.put_u32(LIGHT_VIS + MODE, 3);
             }, Refusal::Layout),

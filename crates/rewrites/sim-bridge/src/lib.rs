@@ -17,6 +17,7 @@ pub mod sim_object_writers;
 pub mod sim_sound;
 pub mod sim_ext;
 pub mod sim_physics;
+pub mod sim_players;
 pub mod sim_seats;
 pub mod cache_flush;
 pub mod sim_lightmap;
@@ -25,6 +26,8 @@ pub mod present;
 pub mod tick;
 pub mod unit_mouth;
 pub mod world;
+#[cfg(test)]
+mod untyped;
 
 /// Guest-call lists declared by the simulation features.
 pub const GUEST_CALL_GROUPS: &[&[(&str, &[u32])]] = &[

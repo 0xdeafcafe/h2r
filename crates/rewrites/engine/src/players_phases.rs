@@ -7,9 +7,9 @@
 //! Rust: the selection map `0x16896f` ([`selection`]), the block refresh
 //! `0x1682bf` ([`refresh`]), the slot id `0xcbd50` ([`slot_id`]), the slot
 //! clear `0x168311` ([`slot::clear`]) and the slot refresh `0x167e86`
-//! ([`slot::refresh`]); the finish `0x166d75` is [`finish::run`]. Phase 1 (`players_before` `0x14d3a0`) is
-//! [`crate::players_before`]; phase 18 (`players_after` `0x14d8b0`) is
-//! [`crate::players_after`].
+//! ([`slot::refresh`]); the finish `0x166d75` is [`finish::run`]. Phase 1 (`players_before` `0x14d3a0`) and
+//! phase 18 (`players_after` `0x14d8b0`) are systems in `sim-players`
+//! (`sim_players::system`), run by `sim_bridge::sim_players`.
 //!
 //! The guest body, whole (`0x165dc1..0x165e9e`, read from `h2 disasm`).
 //! `F` is the block `[0x4e9bc8] + 0x20cc * user`, `P` the players

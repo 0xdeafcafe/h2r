@@ -248,6 +248,52 @@ impl ObjectTable {
         Ok(Some(Self { pool, name: OBJECT_NAME }))
     }
 
+    /// Re-read object `h`'s header fields and body from the guest, for a
+    /// system that ran a guest callee which may have written it: the rest
+    /// of the table is untouched. `false` when no array is loaded, the
+    /// guest's slot no longer carries `h`'s salt, or the table holds no
+    /// such object.
+    pub fn refresh<M: Mem + ?Sized>(&mut self, m: &M, h: Handle) -> Result<bool, Fault> {
+        let Some(addr) = guest_layout::global::OBJECTS.pointer(m)? else {
+            return Ok(false);
+        };
+        let array = DatumArray::at(addr);
+        let (data, stride) = (array.data(m)?, array.element_size(m)? as u32);
+        let header = ObjectHeader::at(data.wrapping_add(u32::from(h.index()).wrapping_mul(stride)));
+        if header.salt(m)? != h.salt() {
+            return Ok(false);
+        }
+        let (body_addr, body_size) = (header.body(m)?, header.body_size(m)?);
+        let mut body = vec![0u8; if body_addr == 0 { 0 } else { usize::from(body_size) }];
+        if !body.is_empty() {
+            m.read_bytes(body_addr, &mut body)?;
+        }
+        let record = ObjectRecord {
+            flags: header.flags(m)?,
+            kind: header.kind(m)?,
+            cluster: header.cluster(m)?,
+            body_size,
+            body_addr,
+            body,
+        };
+        let Some(slot) = self.pool.get_mut(h) else { return Ok(false) };
+        *slot = record;
+        Ok(true)
+    }
+
+    /// Write object `h`'s body to the guest at its address, for a system
+    /// that changed it before a guest callee reads it. `false` for a stale
+    /// handle or an object with no body.
+    pub fn scatter_body<M: MemMut + ?Sized>(&self, m: &mut M, h: Handle) -> Result<bool, Fault> {
+        match self.pool.get(h) {
+            Some(r) if r.body_addr != 0 => {
+                m.write_bytes(r.body_addr, &r.body)?;
+                Ok(true)
+            }
+            _ => Ok(false),
+        }
+    }
+
     /// The array's header fields, as retail stores them: `maximum_count`,
     /// element size, `free_scan_start`, `high_water`, `active_count`,
     /// `next_salt`, then the data and bitmap pointers given.

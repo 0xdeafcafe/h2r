@@ -85,7 +85,12 @@ pub async fn run_hosted(
             }
         }
     };
-    let rows = sim_tick::Rows { rate_hz: sim_tick::TICK_RATE_HZ, after: &after, seam: &sim_tick::NoSeam };
+    let rows = sim_tick::Rows {
+        rate_hz: sim_tick::TICK_RATE_HZ,
+        players: Some(&crate::sim_players::hook),
+        after: &after,
+        seam: &sim_tick::NoSeam,
+    };
     let ret = body(cx.clone(), &rows, present, bodies, sound).await?;
     if let Some(flow) = run_rows(&host, hooks::At::End)? {
         return answer(cx, flow).await;
@@ -103,8 +108,9 @@ async fn body(
     // The World holds the tick's live stores. A `Port` or `Guest` row still
     // addresses the arena, so the driver gives each one a seam
     // ([`WorldSeam`]): the dirty slots of what it reads and writes go out
-    // before it, and what it writes is read back after it.
-    let seamed = sim_tick::Rows { rate_hz: rows.rate_hz, after: rows.after, seam: &WorldSeam };
+    // before it, and what it writes is read back after it. The players'
+    // phases are systems over the World's stores.
+    let seamed = sim_tick::Rows { rate_hz: rows.rate_hz, players: rows.players, after: rows.after, seam: &WorldSeam };
     let ret = sim_tick::run_rows(cx.clone(), &LEDGER, present, bodies, &seamed).await?;
     engine::tick_poses::run(&cx, sim_tick::RECORD_SIZE).await?;
     crate::sim_sound::entries::phase(&cx, &sound).await?;
@@ -162,8 +168,7 @@ pub const GUEST_CALL_LISTS: &[(&str, &[u32])] = &[
     ("engine::sim_tick", sim_tick::GUEST_CALLS),
     ("engine::ai_update", engine::ai_update::GUEST_CALLS),
     ("engine::effects_phase", engine::effects_phase::GUEST_CALLS),
-    ("engine::players_before", engine::players_before::GUEST_CALLS),
-    ("engine::players_after", engine::players_after::GUEST_CALLS),
+    ("sim_bridge::sim_players", crate::sim_players::GUEST_CALLS),
     ("engine::players_phases", engine::players_phases::GUEST_CALLS),
     ("engine::players_phases::slot", engine::players_phases::slot::GUEST_CALLS),
     ("engine::post_game", engine::post_game::GUEST_CALLS),
@@ -181,6 +186,8 @@ pub const GUEST_CALL_LISTS: &[(&str, &[u32])] = &[
     ("engine::tick_phases::game_save_policy", engine::tick_phases::game_save_policy::GUEST_CALLS),
     ("engine::tick_phases::physics_activity", engine::tick_phases::physics_activity::GUEST_CALLS),
     ("engine::tick_phases::sound_history", engine::tick_phases::sound_history::GUEST_CALLS),
+    ("engine::tick_phases::recording_playback", engine::tick_phases::recording_playback::GUEST_CALLS),
+    ("engine::tick_phases::cluster_visibility", engine::tick_phases::cluster_visibility::GUEST_CALLS),
     ("sim_bridge::unit_mouth", crate::unit_mouth::GUEST_CALLS),
 ];
 
@@ -248,9 +255,11 @@ mod tests {
                 "players_before",
                 "input_random",
                 "ai",
+                "pool_walk_4f5724",
                 "periodic_sound_walk",
                 "stats_update",
                 "script_scheduler",
+                "input_record_apply",
                 "game_save_update",
                 "effects",
                 "post_game",
@@ -498,7 +507,7 @@ mod tests {
     }
 
     static RECORDER: Recorder = Recorder(Mutex::new(Vec::new()));
-    static RECORDED: sim_tick::Rows<'static> = sim_tick::Rows { rate_hz: 4, after: &|_| None, seam: &RECORDER };
+    static RECORDED: sim_tick::Rows<'static> = sim_tick::Rows { rate_hz: 4, players: Some(&sim_tick::no_players), after: &|_| None, seam: &RECORDER };
 
     /// Every `Port` and `Guest` row of a tick gets its seam, before and
     /// after, in table order, and every row names the stores its seam
