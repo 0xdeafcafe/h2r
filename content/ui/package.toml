@@ -20,6 +20,11 @@ source = "retail-edits/game_engine_category_listing_lobby.yaml"
 maps = ["mainmenu"]
 
 [[item]]
+kind = "settings"
+source = "settings/more-options.yaml"
+maps = ["mainmenu"]
+
+[[item]]
 kind = "screens"
 source = "design.yaml"
 maps = ["mainmenu", "shared", "single_player_shared"]

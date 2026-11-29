@@ -29,6 +29,7 @@ use crate::ui_kit::data;
 use crate::ui_kit::screens::{self, NAMES};
 use crate::ui_kit::spec::ListPlace;
 
+pub mod settings;
 pub mod tag;
 
 #[cfg(any(test, feature = "ui-fixture"))]
@@ -36,6 +37,9 @@ pub mod fixture;
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod settings_tests;
 
 pub use tag::{Added, add_screens};
 

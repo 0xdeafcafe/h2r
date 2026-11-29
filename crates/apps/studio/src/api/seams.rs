@@ -164,6 +164,8 @@ pub fn register(api: &mut Api) {
     // The open map's retail screen edits written as retail edit files
     // (boot::ui_kit::retail_edits).
     api.register(Box::new(super::ui_export::UiExport));
+    // A setting row on a page of the UI package (content/ui/settings).
+    api.register(Box::new(super::ui_setting::UiSetting));
     // uik-edit: the UI Screens tool's canvas edits, undo, save and filmstrip
     // (app::ui_screens::edit).
     api.register(Box::new(super::ui_edit::UiEdit));
