@@ -49,12 +49,13 @@ const RESET: &str = "seats: reset the aim and respawn counters";
 pub(crate) fn install(b: &mut Builder) {
     b.raw()
         .implement(&points::AIM_ASSIST_PARAMS, AIM, move |cpu, ctx, pc| {
-            if pc == points::AIM_ASSIST_PARAMS.base {
-                return Ok(TransferAbi::ret(arm::enter(cpu, &mut ctx.memory())));
+            if pc != points::AIM_ASSIST_PARAMS.base {
+                unimplemented!("seats: aim-assist: entered at {pc:#x}, not its entry");
             }
-            crate::sim_objects::original(cpu, ctx, pc, false)
+            Ok(TransferAbi::ret(arm::enter(cpu, &mut ctx.memory())))
         })
         .context_only()
+        .replaces_guest()
         .optional();
     b.raw()
         .implement(&points::PLAYER_RESPAWN_READY, RESPAWN, move |cpu, ctx, pc| {

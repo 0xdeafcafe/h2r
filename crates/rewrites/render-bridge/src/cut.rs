@@ -193,6 +193,7 @@ pub fn install(b: &mut hooks::Builder, cuts: &'static [Cut]) {
         }
         b.raw()
             .implement(point(&cut), cut.name, move |cpu, ctx, _| answer(&cut, cpu, ctx))
-            .context_only();
+            .context_only()
+            .replaces_guest();
     }
 }
