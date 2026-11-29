@@ -11,8 +11,8 @@ visitor’s machine. The title scene loads its presentation assets separately.
 
 | Screen | File | What it does |
 |---|---|---|
-| Home | `play/src/Home.tsx` | Press Start, Enter, Space or A to open the menu, or drop a disc directly on the title screen. Open or resume a remembered disc, or open the Editor. After opening a disc, browse its tags or open another disc. |
-| Report, over Home | `play/src/DiscReport.tsx` | The XBE's certificate, sections and XDK libraries, each map, and a tag browser |
+| Home | `play/src/Home.tsx` | Press Start, Enter, Space or A to open the menu, or drop a disc directly on the title screen. Open or resume a remembered disc, or open the Editor. After opening a disc, Play, browse tags or open another disc. Problems appear below the menu. |
+| Report, over Home | `play/src/DiscReport.tsx` | Disc check results, the XBE's certificate, sections and XDK libraries, each map, and a tag browser |
 | Loading, over Home | `play/src/Loading.tsx`, `loading.css` | The boot load: each stage with its count and what it read last, then the summary of what loaded |
 | The main menu's scene, over the page | `play/src/MenuScene.tsx`, `menuScene.css` | Once the boot load finishes: the main menu's BSP from the disc, drawn on WebGPU with a slow orbit; Esc returns ([web-scene.md](web-scene.md)) |
 
