@@ -1,0 +1,388 @@
+//! The contract between a module `wasmgen` makes and the runtime that runs
+//! it in the browser (docs/lifter/wasm-tier.md, "Interfaces"). Both sides
+//! depend on this crate; nothing here depends on the lifter.
+//!
+//! A generated module:
+//!
+//! - imports one 32-bit linear memory, [`IMPORT_MODULE`].[`MEMORY`], which
+//!   the runtime module owns and exports. Every pointer below is an
+//!   offset into it.
+//! - imports [`IMPORTS`] from [`IMPORT_MODULE`], in that order, as function
+//!   imports `0..IMPORTS.len()`. The signatures are the `h2abi.h`,
+//!   `h2gen.h` and `h2x87.h` prototypes in the wasm32 C ABI (a pointer,
+//!   `uint32_t`, `int32_t`, `uint16_t` and `int16_t` are `i32`, a 64-bit
+//!   integer is `i64`), so a runtime built for `wasm32-unknown-unknown` can
+//!   export its `extern "C"` functions as they are. Two differ from the C
+//!   prototypes: [`UNSUPPORTED`] takes a string id instead of two C
+//!   strings, and [`SSE`] is the SSE helper the Cranelift tier installs.
+//! - exports a funcref table [`EXPORT_TABLE`] of handlers, one per owner in
+//!   entry order, [`EXPORT_CALL`] to call one, [`EXPORT_VERSION`], and the
+//!   custom sections [`SECTION_REGISTRY`] and [`SECTION_STRINGS`].
+//!
+//! A handler is `(cpu: i32, ctx: i32, start: i32) -> i32`. `cpu` is a
+//! [`frame`]: `CpuAbi`, then the `TransferAbi` the handler leaves, then
+//! its helper scratch. The result is the transfer's kind; the whole
+//! transfer is at `cpu + frame::TRANSFER`.
+//!
+//! Bump [`VERSION`] on any change to a name, a signature, an offset or a
+//! section format.
+
+/// The contract's version, which [`EXPORT_VERSION`] answers.
+pub const VERSION: u32 = 1;
+/// The `h2abi.h` version the `CpuAbi` and `TransferAbi` fields follow
+/// (`H2_ABI_VERSION`), written into every `TransferAbi`.
+pub const H2ABI_VERSION: u32 = 2;
+
+/// The import module of the memory and every function.
+pub const IMPORT_MODULE: &str = "h2";
+/// The imported memory: 32-bit, at least [`MEMORY_MIN_PAGES`], unshared
+/// unless the module was built with a shared memory (then its maximum is
+/// the build's).
+pub const MEMORY: &str = "memory";
+/// The smallest memory the module declares it needs.
+pub const MEMORY_MIN_PAGES: u64 = 1;
+
+/// A value type of an import's signature.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ty {
+    I32,
+    I64,
+}
+
+use Ty::{I32, I64};
+/// A pointer into the memory: an `i32`, named apart from plain `i32`s.
+const P: Ty = I32;
+
+/// One imported function.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Import {
+    pub name: &'static str,
+    pub params: &'static [Ty],
+    pub result: Option<Ty>,
+}
+
+const fn f(name: &'static str, params: &'static [Ty], result: Option<Ty>) -> Import {
+    Import { name, params, result }
+}
+
+const fn x87(name: &'static str, params: &'static [Ty]) -> Import {
+    Import { name, params, result: Some(I32) }
+}
+
+/// `h2w_unsupported_v1(ctx, pc, string id) -> event id`: the stop an
+/// unsupported instruction makes. The id indexes [`SECTION_STRINGS`]: the
+/// mnemonic is string `id`, the detail string `id + 1`.
+pub const UNSUPPORTED: &str = "h2w_unsupported_v1";
+/// `h2w_sse_v1(mxcsr *, op, args *, out *) -> status`:
+/// `ir::interp::sse_helper`, the interpreter's SSE operations, as the
+/// Cranelift tier calls it. `args` holds 16 bytes per operand, `out` 16
+/// bytes; the status is 0 or `H2SHIM_SIMD_EXCEPTION`.
+pub const SSE: &str = "h2w_sse_v1";
+
+/// Every function import, in import-index order. The runtime must provide
+/// all of them; a helper it does not implement answers
+/// [`X87_UNMODELLED`] (x87) or [`SHIM_UNMODELLED`] (the others).
+pub const IMPORTS: [Import; 44] = [
+    // h2abi.h: guest memory through the runtime. (ctx, pc, addr, width,
+    // alignment, buf) -> 0 or an event id.
+    f("h2abi_v1_read", &[P, I32, I32, I32, I32, P], Some(I32)),
+    f("h2abi_v1_write", &[P, I32, I32, I32, I32, P], Some(I32)),
+    // h2gen.h shims.
+    f("h2shim_v1_event", &[P, I32, I32, I32, I32], Some(I32)),
+    f(UNSUPPORTED, &[P, I32, I32], Some(I32)),
+    f("h2shim_v1_rdtsc", &[P, I32], Some(I64)),
+    // h2abi.h atomics: (cpu, ctx, pc, addr, width, ...) -> 0 or an event id.
+    f("h2abi_v1_atomic_rmw", &[P, P, I32, I32, I32, I32, I32, P], Some(I32)),
+    f("h2abi_v1_xchg", &[P, P, I32, I32, I32, I32, P], Some(I32)),
+    f("h2abi_v1_cmpxchg", &[P, P, I32, I32, I32, I32, P], Some(I32)),
+    // h2x87.h, declaration order; the first parameter is the X87Abi, at
+    // cpu + cpu::X87.
+    x87("h2x87_v1_ld_f32", &[P, I32]),
+    x87("h2x87_v1_ld_f64", &[P, I64]),
+    x87("h2x87_v1_ld_f80", &[P, P]),
+    x87("h2x87_v1_ld_i16", &[P, I32]),
+    x87("h2x87_v1_ld_i32", &[P, I32]),
+    x87("h2x87_v1_ld_i64", &[P, I64]),
+    x87("h2x87_v1_ld_bcd", &[P, P]),
+    x87("h2x87_v1_ld_const", &[P, I32]),
+    x87("h2x87_v1_ld_st", &[P, I32]),
+    x87("h2x87_v1_st_f32", &[P, I32, P, P]),
+    x87("h2x87_v1_st_f64", &[P, I32, P, P]),
+    x87("h2x87_v1_st_f80", &[P, I32, P, P]),
+    x87("h2x87_v1_st_i16", &[P, I32, P, P]),
+    x87("h2x87_v1_st_i32", &[P, I32, P, P]),
+    x87("h2x87_v1_st_i64", &[P, I32, P, P]),
+    x87("h2x87_v1_st_bcd", &[P, I32, P, P]),
+    x87("h2x87_v1_st_i32_trunc", &[P, I32, P, P]),
+    x87("h2x87_v1_store_commit", &[P, I32, I32]),
+    x87("h2x87_v1_st_st", &[P, I32, I32]),
+    x87("h2x87_v1_ftol2", &[P, P]),
+    x87("h2x87_v1_arith", &[P, I32, I32, I32, I64]),
+    x87("h2x87_v1_unary", &[P, I32]),
+    x87("h2x87_v1_cmp", &[P, I32, I32, I64, I32, I32]),
+    x87("h2x87_v1_xam", &[P]),
+    x87("h2x87_v1_xch", &[P, I32]),
+    x87("h2x87_v1_free", &[P, I32, I32]),
+    x87("h2x87_v1_adj_top", &[P, I32]),
+    x87("h2x87_v1_cmov", &[P, I32, I32]),
+    x87("h2x87_v1_ldcw", &[P, I32]),
+    x87("h2x87_v1_wait", &[P]),
+    x87("h2x87_v1_clex", &[P]),
+    x87("h2x87_v1_init", &[P]),
+    x87("h2x87_v1_save_image", &[P, I32, P]),
+    x87("h2x87_v1_save_commit", &[P, I32]),
+    x87("h2x87_v1_load_env", &[P, I32, P]),
+    // The SSE helper.
+    f(SSE, &[P, I32, P, P], Some(I32)),
+];
+
+/// The index of the first x87 helper in [`IMPORTS`].
+pub const X87_FIRST: usize = 8;
+/// How many x87 helpers there are.
+pub const X87_COUNT: usize = 35;
+
+/// The function import index of `name`.
+pub fn import_index(name: &str) -> Option<u32> {
+    IMPORTS.iter().position(|i| i.name == name).map(|i| i as u32)
+}
+
+/// `CpuAbi` (`h2abi.h` v2), at the frame's start: byte offsets.
+pub mod cpu {
+    pub const ABI_VERSION: u32 = 0;
+    pub const STRUCT_SIZE: u32 = 4;
+    /// EAX, ECX, EDX, EBX, ESP, EBP, ESI, EDI: 4 bytes each.
+    pub const GPR: u32 = 8;
+    pub const EIP: u32 = 40;
+    pub const FS_BASE: u32 = 44;
+    pub const EFLAGS: u32 = 48;
+    pub const EFLAGS_DEFINED: u32 = 52;
+    /// `X87Abi`, 100 bytes: ST0..ST7 (10 bytes each), then the fields below.
+    pub const X87: u32 = 56;
+    pub const X87_CONTROL: u32 = X87 + 80;
+    pub const X87_STATUS: u32 = X87 + 82;
+    pub const X87_TAG: u32 = X87 + 84;
+    pub const X87_FOP: u32 = X87 + 86;
+    pub const X87_FIP: u32 = X87 + 88;
+    pub const X87_FDP: u32 = X87 + 92;
+    pub const X87_FCS: u32 = X87 + 96;
+    pub const X87_FDS: u32 = X87 + 98;
+    /// XMM0..XMM7, 16 bytes each, 4-aligned.
+    pub const XMM: u32 = 156;
+    pub const MXCSR: u32 = 284;
+    /// `sizeof(CpuAbi)`.
+    pub const SIZE: u32 = 288;
+}
+
+/// `TransferAbi` (`h2abi.h` v2): byte offsets from its start.
+pub mod transfer {
+    pub const ABI_VERSION: u32 = 0;
+    pub const STRUCT_SIZE: u32 = 4;
+    pub const KIND: u32 = 8;
+    pub const ROUTE: u32 = 12;
+    pub const TARGET_PC: u32 = 16;
+    pub const RESUME_PC: u32 = 20;
+    pub const EVENT_ID: u32 = 24;
+    /// `sizeof(TransferAbi)`.
+    pub const SIZE: u32 = 28;
+
+    // Kinds.
+    pub const CALL: u32 = 1;
+    pub const JUMP: u32 = 2;
+    pub const RETURN: u32 = 3;
+    pub const FAULT: u32 = 4;
+    pub const STOP: u32 = 5;
+    // Routes.
+    pub const ENTRY: u32 = 0;
+    pub const RESUME: u32 = 1;
+    pub const RETURN_TARGET: u32 = 2;
+}
+
+/// The frame a handler's `cpu` points at: [`FRAME_ALIGN`]-aligned,
+/// [`SIZE`](frame::SIZE) bytes, one per guest thread the runtime runs. The
+/// handler reads and writes `CpuAbi`, writes the transfer, and uses the
+/// scratch for helper arguments and results; the runtime owns the frame
+/// between calls. Nothing in it may overlap guest memory or the context.
+pub mod frame {
+    /// `CpuAbi`.
+    pub const CPU: u32 = 0;
+    /// The `TransferAbi` the handler leaves.
+    pub const TRANSFER: u32 = 288;
+    /// 128 bytes of scratch: helper buffers, valid only during a call.
+    pub const SCRATCH: u32 = 320;
+    pub const SCRATCH_SIZE: u32 = 128;
+    pub const SIZE: u32 = SCRATCH + SCRATCH_SIZE;
+}
+
+/// The frame's alignment.
+pub const FRAME_ALIGN: u32 = 16;
+
+/// The execution context `ctx` points at: the runtime's, opaque to the
+/// handler but for its first word.
+pub mod ctx {
+    /// An `i32` holding the address of the `u32` preempt word. A loop
+    /// header polls the word; non-zero leaves with `JUMP`/`RESUME` to the
+    /// header (RUNTIME-CONTRACT.md, "Loop safe points").
+    pub const PREEMPT: u32 = 0;
+}
+
+// h2gen.h / h2abi.h constants the handlers use.
+pub const SHIM_HALT: u32 = 8;
+pub const SHIM_BAD_ENTRY: u32 = 9;
+pub const SHIM_UNKNOWN_TARGET: u32 = 10;
+pub const SHIM_DESCENT_ERROR: u32 = 11;
+pub const SHIM_UNMODELLED: u32 = 12;
+pub const SHIM_FP_ERROR: u32 = 14;
+/// `H2X87_UNMODELLED`: what a missing x87 helper answers.
+pub const X87_UNMODELLED: u32 = 0x0200_0000;
+
+// Exports.
+/// `() -> i32`: [`VERSION`].
+pub const EXPORT_VERSION: &str = "h2w_abi_version";
+/// The handlers, a funcref table: owner `i` (in entry order) at index `i`.
+pub const EXPORT_TABLE: &str = "h2w_table";
+/// `(index, cpu, ctx, start) -> i32`: `call_indirect` of handler `index`.
+/// An index outside the table traps.
+pub const EXPORT_CALL: &str = "h2w_call";
+
+/// The registry: what [`Registry::encode`] writes.
+pub const SECTION_REGISTRY: &str = "h2w.registry";
+/// The strings [`UNSUPPORTED`] names: what [`encode_strings`] writes.
+pub const SECTION_STRINGS: &str = "h2w.strings";
+
+/// How an entry registers (`H2GenEntry.kind`).
+pub const ENTRY_FUNCTION: u32 = 0;
+pub const ENTRY_INTERIOR: u32 = 1;
+
+/// `H2GEN_FEATURE_IMPRECISE_FAULTS`: memory faults leave EFLAGS as they
+/// happen to be (docs/runtime/block-clock-imprecise-faults.md).
+pub const FEATURE_IMPRECISE_FAULTS: u32 = 128;
+
+/// The module's registry, the `h2gen_module` tables in table indices: an
+/// entry address runs handler `index` with selector = address; a resume pc
+/// runs handler `index` with selector `start`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Registry {
+    /// `H2GEN_FEATURE_*` bits.
+    pub features: u32,
+    /// Each handler's owner entry, by table index.
+    pub owners: Vec<u32>,
+    /// `(address, ENTRY_*, table index)`, sorted by address.
+    pub entries: Vec<(u32, u32, u32)>,
+    /// `(pc, table index, start)`, sorted by pc.
+    pub resumes: Vec<(u32, u32, u32)>,
+}
+
+/// The registry section's magic, then [`VERSION`].
+const REGISTRY_MAGIC: &[u8; 4] = b"h2wr";
+
+impl Registry {
+    /// Little-endian `u32`s: magic, version, features, then three counted
+    /// arrays: owners (1 word each), entries (3 words), resumes (3 words).
+    pub fn encode(&self) -> Vec<u8> {
+        let mut out = Vec::with_capacity(16 + 4 * (self.owners.len() + 3 * (self.entries.len() + self.resumes.len())));
+        out.extend_from_slice(REGISTRY_MAGIC);
+        let mut w = |v: u32| out.extend_from_slice(&v.to_le_bytes());
+        w(VERSION);
+        w(self.features);
+        w(self.owners.len() as u32);
+        self.owners.iter().for_each(|&o| w(o));
+        for rows in [&self.entries, &self.resumes] {
+            w(rows.len() as u32);
+            for &(a, b, c) in rows {
+                w(a);
+                w(b);
+                w(c);
+            }
+        }
+        out
+    }
+
+    pub fn decode(bytes: &[u8]) -> Result<Registry, String> {
+        if bytes.get(..4) != Some(REGISTRY_MAGIC) {
+            return Err("registry: bad magic".into());
+        }
+        let mut words = bytes[4..].chunks_exact(4).map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]));
+        let mut next = || words.next().ok_or_else(|| "registry: truncated".to_string());
+        let v = next()?;
+        if v != VERSION {
+            return Err(format!("registry: version {v}, contract {VERSION}"));
+        }
+        let features = next()?;
+        let n = next()? as usize;
+        let owners = (0..n).map(|_| next()).collect::<Result<Vec<_>, _>>()?;
+        let mut rows = || -> Result<Vec<(u32, u32, u32)>, String> {
+            let n = next()? as usize;
+            (0..n).map(|_| Ok((next()?, next()?, next()?))).collect()
+        };
+        let entries = rows()?;
+        let resumes = rows()?;
+        Ok(Registry { features, owners, entries, resumes })
+    }
+}
+
+/// The strings section: a `u32` count, then each string as a `u32` byte
+/// length and its UTF-8 bytes.
+pub fn encode_strings(strings: &[String]) -> Vec<u8> {
+    let mut out = Vec::new();
+    out.extend_from_slice(&(strings.len() as u32).to_le_bytes());
+    for s in strings {
+        out.extend_from_slice(&(s.len() as u32).to_le_bytes());
+        out.extend_from_slice(s.as_bytes());
+    }
+    out
+}
+
+pub fn decode_strings(bytes: &[u8]) -> Result<Vec<String>, String> {
+    let word = |at: usize| -> Result<u32, String> {
+        let b = bytes.get(at..at + 4).ok_or("strings: truncated")?;
+        Ok(u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+    };
+    let n = word(0)? as usize;
+    let mut at = 4;
+    let mut out = Vec::with_capacity(n);
+    for _ in 0..n {
+        let len = word(at)? as usize;
+        at += 4;
+        let s = bytes.get(at..at + len).ok_or("strings: truncated")?;
+        out.push(String::from_utf8_lossy(s).into_owned());
+        at += len;
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn import_names_are_unique_and_the_x87_block_is_where_it_says() {
+        for (i, a) in IMPORTS.iter().enumerate() {
+            assert_eq!(import_index(a.name), Some(i as u32), "{}", a.name);
+        }
+        assert!(IMPORTS[X87_FIRST].name.starts_with("h2x87_v1_"));
+        assert!(IMPORTS[X87_FIRST + X87_COUNT - 1].name.starts_with("h2x87_v1_"));
+        assert!(!IMPORTS[X87_FIRST + X87_COUNT].name.starts_with("h2x87_v1_"));
+        assert!(!IMPORTS[X87_FIRST - 1].name.starts_with("h2x87_v1_"));
+    }
+
+    #[test]
+    fn the_frame_holds_cpu_transfer_and_scratch_in_order() {
+        assert!(frame::TRANSFER >= cpu::SIZE);
+        assert!(frame::SCRATCH >= frame::TRANSFER + transfer::SIZE);
+        assert_eq!(frame::SCRATCH % 16, 0);
+        assert_eq!(frame::SIZE % FRAME_ALIGN, 0);
+    }
+
+    #[test]
+    fn registry_and_strings_round_trip() {
+        let r = Registry {
+            features: FEATURE_IMPRECISE_FAULTS,
+            owners: vec![0x1000, 0x2000],
+            entries: vec![(0x1000, ENTRY_FUNCTION, 0), (0x1010, ENTRY_INTERIOR, 0), (0x2000, ENTRY_FUNCTION, 1)],
+            resumes: vec![(0x1020, 0, 0x1020)],
+        };
+        assert_eq!(Registry::decode(&r.encode()).unwrap(), r);
+        let s = vec!["fsin".to_string(), "".to_string(), "détail".to_string()];
+        assert_eq!(decode_strings(&encode_strings(&s)).unwrap(), s);
+    }
+}

@@ -18,11 +18,11 @@ crates = [
 ]
 
 [recompiler]
-about = "XBE to host code: analysis, lifting, IR, the C and Cranelift back ends, their oracles"
+about = "XBE to host code: analysis, lifting, IR, the C, Cranelift and WebAssembly back ends, their oracles"
 uses = ["formats"]
 crates = [
     "analyze", "clif", "emit", "hostfault", "ir", "lift", "opt", "oracle",
-    "sim-tier", "simd", "sse-oracle", "symbols", "x87",
+    "sim-tier", "simd", "sse-oracle", "symbols", "wasmgen", "wasmgen-abi", "x87",
 ]
 
 [runtime]
