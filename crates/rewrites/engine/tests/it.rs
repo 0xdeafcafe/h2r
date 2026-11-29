@@ -45,6 +45,8 @@ mod map_status_differential;
 mod ocean_grid_differential;
 #[path = "particle_emission_differential.rs"]
 mod particle_emission_differential;
+#[path = "particle_update_differential.rs"]
+mod particle_update_differential;
 #[path = "particle_walk_differential.rs"]
 mod particle_walk_differential;
 #[path = "point_shapes.rs"]

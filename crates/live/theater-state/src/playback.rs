@@ -329,7 +329,7 @@ impl<B: Blocks> Playback<B> {
             return Ok(());
         }
         self.clock.tick = tick;
-        self.particles.tick();
+        self.particles.tick(defs);
         if let Some(frame) = self.track.get(tick) {
             for start in &frame.effects {
                 self.particles.start(start, frame, defs);

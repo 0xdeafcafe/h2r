@@ -1,9 +1,11 @@
 use film::state::{BlockEncoder, EffectStart, Frame, NONE, Object, Player, Unit};
 use frame_scene::effect::EffectMaterial;
+use sim_effects::particle::records::Particle;
+use sim_effects::particle::stepper::{EmitterSpec, Place, SystemSpec};
 
 use crate::camera::{CameraGap, Mode, Rig};
 use crate::capture::{Capture, Tables};
-use crate::particles::{EffectDefs, Emitter, MAX_LIFE_TICKS};
+use crate::particles::{EffectDefs, Looks, MAX_LIFE_TICKS, SystemDef};
 use crate::playback::{Memory, Playback, Track};
 use crate::scene::{self, Model, Models, Part};
 
@@ -75,25 +77,40 @@ fn track(ticks: u32) -> Track<Memory> {
     Track::new(memory)
 }
 
-struct Defs(Vec<Emitter>);
+struct Defs(Vec<SystemDef>);
 
 impl EffectDefs for Defs {
-    fn emitters(&self, tag: u32) -> Option<&[Emitter]> {
+    fn systems(&self, tag: u32) -> Option<&[SystemDef]> {
         (tag == SPARKS).then_some(&self.0[..])
+    }
+    /// A shape that draws its speed from the start's stream, as retail's
+    /// shape stage draws from it.
+    fn finish_birth(&self, _: u32, _: usize, _: usize, newborn: &mut Particle, place: &Place, stream: &mut u32) -> bool {
+        let speed = 1.0 + 2.0 * (sim_effects::particle::birth::draw(stream) as f32 / 65536.0);
+        newborn.position = place.position;
+        newborn.velocity = place.direction.map(|d| d * speed);
+        true
+    }
+    fn rest_query(&self, _: &Particle) -> bool {
+        false
     }
 }
 
 fn defs() -> Defs {
-    Defs(vec![Emitter {
-        count: 24,
-        speed: [1.0, 3.0],
-        cone: 0.6,
-        life: [0.5, 2.0],
-        gravity: 4.0,
-        drag: 0.5,
-        size: [0.05, 0.1],
-        material: EffectMaterial { bitmap: 0xe800_0001, image: 0, blend: 3, flags: 0, map_flags: 0 },
-        colour: 0xff_ffa0_40,
+    Defs(vec![SystemDef {
+        spec: SystemSpec {
+            flags: 0,
+            emitters: vec![EmitterSpec { tag: 0xe700_0001, rate: 4.0, lifespan: 1.0, spin: 90.0, emit_ticks: 6 }],
+            expire_emitter: false,
+            wrap_on_emission: false,
+            tag_data: 0,
+            emission: 0.0,
+        },
+        looks: vec![Looks {
+            size: 0.1,
+            material: EffectMaterial { bitmap: 0xe800_0001, image: 0, blend: 3, flags: 0, map_flags: 0 },
+            colour: 0xff_ffa0_40,
+        }],
     }])
 }
 
@@ -150,8 +167,14 @@ fn an_unknown_effect_tag_is_named_and_draws_nothing() {
     let none = Defs(Vec::new());
     struct Nothing;
     impl EffectDefs for Nothing {
-        fn emitters(&self, _: u32) -> Option<&[Emitter]> {
+        fn systems(&self, _: u32) -> Option<&[SystemDef]> {
             None
+        }
+        fn finish_birth(&self, _: u32, _: usize, _: usize, _: &mut Particle, _: &Place, _: &mut u32) -> bool {
+            false
+        }
+        fn rest_query(&self, _: &Particle) -> bool {
+            false
         }
     }
     let mut p = Playback::new(track(50), &none).unwrap();

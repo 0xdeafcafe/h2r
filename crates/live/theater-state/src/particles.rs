@@ -1,102 +1,91 @@
-//! Playback's particles: each effect start's sparks, stepped at the fixed
-//! 30 Hz tick from the start's seed alone and interpolated only for
-//! drawing. The same film gives the same sparks at 60 fps, 120 fps or
-//! stepped a tick at a time, and a seek gives the sparks a straight run
-//! would have shown at that tick ([`Particles::rebuild`]).
+//! Playback's particles: each effect start's particle systems, stepped at
+//! the fixed 30 Hz tick by `sim_effects::particle::Stepper` from the
+//! start's recorded seed alone, and interpolated only for drawing. The
+//! same film gives the same particles at 60 fps, 120 fps or stepped a tick
+//! at a time, and a seek gives the particles a straight run would have
+//! shown at that tick ([`Particles::rebuild`]). No guest runs: the
+//! particle and system pools are the stepper's own Rust data.
 //!
-//! What an effect tag emits is [`EffectDefs`]': the tag loader's answer for
-//! the effect's particle systems. A tag it does not answer is a named gap,
-//! logged once by the caller ([`Particles::missing`]), with nothing drawn.
+//! What an effect tag makes is [`EffectDefs`]': the tag loader's answer for
+//! the effect's particle systems, and the shape stage that places each
+//! newborn (retail's `0x249170` and the rest of birth). A tag it does not
+//! answer is a named gap, logged once by the caller ([`Particles::missing`]),
+//! with nothing drawn.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use film::state::{EffectStart, Frame};
+use sim_effects::particle::records::Particle;
+use sim_effects::particle::stepper::{Birth, Env, Place, Stepper, SystemSpec};
+use sim_world::Handle;
 
 /// Seconds a tick: playback steps at the game's rate, whatever the display.
-pub const TICK: f32 = 1.0 / 30.0;
-/// The most sparks alive at once. Past it a start's sparks are dropped
-/// (counted in [`Particles::dropped`]); sized for big games, not a table.
-pub const MAX_PARTICLES: usize = 1 << 17;
-/// Ticks of starts a seek replays before its target, so the sparks alive
-/// at the target are there: the longest spark life [`Emitter`] allows.
+pub const TICK: f32 = sim_effects::particle::stepper::TICK;
+/// The most particles alive at once: the stepper's pool. Past it a birth is
+/// dropped (counted in [`Particles::dropped`]).
+pub const MAX_PARTICLES: usize = sim_effects::particle::table::PARTICLE_CAPACITY as usize;
+/// Ticks of starts a seek replays before its target, so the particles alive
+/// at the target are there: the longest particle life an emitter may have.
 pub const MAX_LIFE_TICKS: u32 = 30 * 20;
 
-/// One emitter of an effect: how many sparks its start makes and how they
-/// move. Ranges are `[low, high]`, drawn uniformly from the start's seed.
+/// What an emitter's particles are drawn with.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Emitter {
-    pub count: u16,
-    /// World units a second, along the start's direction spread by `cone`.
-    pub speed: [f32; 2],
-    /// Half-angle of the spread, radians.
-    pub cone: f32,
-    /// Seconds, at most [`MAX_LIFE_TICKS`] ticks.
-    pub life: [f32; 2],
-    /// World units a second squared, down the world's z.
-    pub gravity: f32,
-    /// The fraction of speed kept each second.
-    pub drag: f32,
+pub struct Looks {
     /// World units across.
-    pub size: [f32; 2],
-    /// What the renderer draws a spark with (`frame_scene::effect::EffectMaterial`).
+    pub size: f32,
+    /// What the renderer draws a particle with (`frame_scene::effect::EffectMaterial`).
     pub material: frame_scene::effect::EffectMaterial,
     /// A `D3DCOLOR`.
     pub colour: u32,
 }
 
-/// The effect tags' emitters.
+/// One particle system of an effect: what steps it, and how its emitters'
+/// particles look.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SystemDef {
+    pub spec: SystemSpec,
+    /// One per emitter of `spec`.
+    pub looks: Vec<Looks>,
+}
+
+/// The effect tags' particle systems.
 pub trait EffectDefs {
-    /// The emitters of effect tag `tag`; `None` for a tag the loader has
-    /// not answered.
-    fn emitters(&self, tag: u32) -> Option<&[Emitter]>;
+    /// The systems of effect tag `tag`; `None` for a tag the loader has not
+    /// answered.
+    fn systems(&self, tag: u32) -> Option<&[SystemDef]>;
+    /// The shape stage and what follows it in birth: the newborn's
+    /// position, velocity and flags, from `place` and draws of the start's
+    /// `stream`. `false` abandons the birth (a shape the loader does not
+    /// answer).
+    fn finish_birth(&self, tag: u32, system: usize, emitter: usize, newborn: &mut Particle, place: &Place, stream: &mut u32) -> bool;
+    /// The particle tag's rest query: whether a particle at rest expires.
+    fn rest_query(&self, particle: &Particle) -> bool;
 }
 
-/// A splitmix64 stream: the spark draws of one emitter of one start.
-#[derive(Clone, Copy, Debug)]
-pub struct Rng(u64);
+/// The stepper's environment over a set of [`EffectDefs`].
+struct Bridge<'a>(&'a dyn EffectDefs);
 
-impl Rng {
-    pub fn new(start: &EffectStart, emitter: usize) -> Self {
-        Self(start.seed ^ u64::from(start.id).wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ (emitter as u64) << 56)
+impl sim_effects::particle::update::Env for Bridge<'_> {
+    fn rest_query(&mut self, particle: &Particle) -> bool {
+        self.0.rest_query(particle)
     }
+    /// A death effect is a new effect start, which the film records as its
+    /// own start: playback does not start it twice.
+    fn death(&mut self, _: &Particle, _: Handle, _: Handle) {}
+    /// The movement stage is the render side's.
+    fn movement(&mut self, _: u32, _: Handle, _: u32, _: f32) {}
+}
 
-    pub fn next(&mut self) -> u64 {
-        self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
-        let mut z = self.0;
-        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-        z ^ (z >> 31)
+impl Env for Bridge<'_> {
+    fn systems(&mut self, effect: u32) -> Option<Vec<SystemSpec>> {
+        Some(self.0.systems(effect)?.iter().map(|s| s.spec.clone()).collect())
     }
-
-    /// Uniform in `[0, 1)`.
-    pub fn unit(&mut self) -> f32 {
-        (self.next() >> 40) as f32 / (1u64 << 24) as f32
-    }
-
-    pub fn range(&mut self, r: [f32; 2]) -> f32 {
-        r[0] + (r[1] - r[0]) * self.unit()
+    fn finish_birth(&mut self, newborn: &mut Particle, birth: Birth<'_>) -> bool {
+        self.0.finish_birth(birth.effect, birth.system, birth.emitter, newborn, birth.place, birth.stream)
     }
 }
 
-/// One spark.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Particle {
-    pub effect: u32,
-    pub emitter: u16,
-    /// Its place at the tick before and at this tick: drawing blends them.
-    pub previous: [f32; 3],
-    pub position: [f32; 3],
-    pub velocity: [f32; 3],
-    pub age: u32,
-    pub life: u32,
-    pub size: f32,
-    pub material: frame_scene::effect::EffectMaterial,
-    pub colour: u32,
-    gravity: f32,
-    drag: f32,
-}
-
-/// One spark as a frame draws it.
+/// One particle as a frame draws it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Spark {
     pub position: [f32; 3],
@@ -109,36 +98,16 @@ pub struct Spark {
 
 #[derive(Default)]
 pub struct Particles {
-    live: Vec<Particle>,
+    stepper: Stepper,
+    /// How each (effect tag, system, emitter)'s particles look, kept from
+    /// the start that made them.
+    looks: BTreeMap<(u32, u16, u16), Looks>,
     /// Effect tags [`EffectDefs`] did not answer, for the caller's log.
     pub missing: BTreeSet<u32>,
     /// Starts with no place: no position and no object in the frame.
     pub unplaced: u64,
-    /// Sparks past [`MAX_PARTICLES`].
+    /// Starts and births the pools had no room for, or the defs abandoned.
     pub dropped: u64,
-}
-
-fn normalise(v: [f32; 3]) -> Option<[f32; 3]> {
-    let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
-    (l > 1e-6).then(|| [v[0] / l, v[1] / l, v[2] / l])
-}
-
-/// A direction within `cone` of `axis`, from two draws.
-fn spread(axis: [f32; 3], cone: f32, rng: &mut Rng) -> [f32; 3] {
-    let axis = normalise(axis).unwrap_or([0.0, 0.0, 1.0]);
-    let (cos_max, turn) = (cone.cos(), rng.unit() * std::f32::consts::TAU);
-    let cos = 1.0 - rng.unit() * (1.0 - cos_max);
-    let sin = (1.0 - cos * cos).max(0.0).sqrt();
-    // Any two axes square to `axis`.
-    let other = if axis[2].abs() < 0.9 { [0.0, 0.0, 1.0] } else { [1.0, 0.0, 0.0] };
-    let a = normalise(cross(axis, other)).unwrap_or([1.0, 0.0, 0.0]);
-    let b = cross(axis, a);
-    let (c, s) = (turn.cos() * sin, turn.sin() * sin);
-    [0, 1, 2].map(|i| axis[i] * cos + a[i] * c + b[i] * s)
-}
-
-fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
-    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
 }
 
 impl Particles {
@@ -147,100 +116,71 @@ impl Particles {
     }
 
     pub fn len(&self) -> usize {
-        self.live.len()
+        self.stepper.len()
     }
 
     pub fn is_empty(&self) -> bool {
-        self.live.is_empty()
+        self.stepper.is_empty()
     }
 
     pub fn clear(&mut self) {
-        self.live.clear();
+        self.stepper.clear();
     }
 
-    /// The sparks of `start`, made on its tick, placed by the start or else
-    /// by its object in `frame`.
+    /// The particles of `start`, made from its tick, placed by the start or
+    /// else by its object in `frame`.
     pub fn start(&mut self, start: &EffectStart, frame: &Frame, defs: &dyn EffectDefs) {
-        let Some(emitters) = defs.emitters(start.tag) else {
+        let Some(systems) = defs.systems(start.tag) else {
             self.missing.insert(start.tag);
             return;
         };
         let object = frame.object(start.object);
-        let Some(origin) = start
+        let Some(position) = start
             .position
             .or_else(|| object.map(|o| o.nodes.first().map_or(o.transform.position, |n| [n.0[10], n.0[11], n.0[12]])))
         else {
             self.unplaced += 1;
             return;
         };
-        let axis = start
-            .direction
-            .or_else(|| object.map(|o| o.transform.forward))
-            .unwrap_or([0.0, 0.0, 1.0]);
-        for (index, e) in emitters.iter().enumerate() {
-            let mut rng = Rng::new(start, index);
-            let life_cap = MAX_LIFE_TICKS as f32 * TICK;
-            for _ in 0..e.count {
-                if self.live.len() >= MAX_PARTICLES {
-                    self.dropped += 1;
-                    continue;
-                }
-                let dir = spread(axis, e.cone, &mut rng);
-                let speed = rng.range(e.speed);
-                let life = (rng.range(e.life).clamp(TICK, life_cap) / TICK).round() as u32;
-                let size = rng.range(e.size);
-                self.live.push(Particle {
-                    effect: start.id,
-                    emitter: index as u16,
-                    previous: origin,
-                    position: origin,
-                    velocity: dir.map(|d| d * speed),
-                    age: 0,
-                    life,
-                    size,
-                    material: e.material,
-                    colour: e.colour,
-                    gravity: e.gravity,
-                    drag: e.drag,
-                });
+        let direction = start.direction.or_else(|| object.map(|o| o.transform.forward)).unwrap_or([0.0, 0.0, 1.0]);
+        for (s, system) in systems.iter().enumerate() {
+            for (e, looks) in system.looks.iter().enumerate() {
+                self.looks.insert((start.tag, s as u16, e as u16), *looks);
             }
         }
+        self.stepper.start(&mut Bridge(defs), start.tag, Place { position, direction, owner: start.object }, start.seed);
+        self.dropped = self.stepper.dropped + self.stepper.unborn;
     }
 
-    /// One fixed tick: every spark moves and ages; the spent ones go.
-    pub fn tick(&mut self) {
-        for p in &mut self.live {
-            p.previous = p.position;
-            let keep = p.drag.clamp(0.0, 1.0).powf(TICK);
-            p.velocity = p.velocity.map(|v| v * keep);
-            p.velocity[2] -= p.gravity * TICK;
-            for i in 0..3 {
-                p.position[i] += p.velocity[i] * TICK;
-            }
-            p.age += 1;
-        }
-        self.live.retain(|p| p.age < p.life);
+    /// One fixed tick: every system births and every particle ages and
+    /// moves; the spent ones go.
+    pub fn tick(&mut self, defs: &dyn EffectDefs) {
+        self.stepper.tick(&mut Bridge(defs));
+        self.dropped = self.stepper.dropped + self.stepper.unborn;
     }
 
-    /// The sparks as drawn `alpha` (0 to 1) of the way to the next tick.
+    /// The particles as drawn `alpha` (0 to 1) of the way to the next tick.
     pub fn draw(&self, alpha: f32) -> impl Iterator<Item = Spark> + '_ {
         let alpha = alpha.clamp(0.0, 1.0);
-        self.live.iter().map(move |p| Spark {
-            position: [0, 1, 2].map(|i| p.previous[i] + (p.position[i] - p.previous[i]) * alpha),
-            size: p.size,
-            fade: 1.0 - (p.age as f32 + alpha) / p.life.max(1) as f32,
-            material: p.material,
-            colour: p.colour,
+        self.stepper.read().filter_map(move |v| {
+            let looks = self.looks.get(&(v.effect, v.system, v.emitter))?;
+            Some(Spark {
+                position: [0, 1, 2].map(|i| v.previous[i] + (v.position[i] - v.previous[i]) * alpha),
+                size: looks.size,
+                fade: (1.0 - (v.age + alpha * v.rate * TICK)).clamp(0.0, 1.0),
+                material: looks.material,
+                colour: looks.colour,
+            })
         })
     }
 
-    /// The sparks a straight run from the film's start would hold at
+    /// The particles a straight run from the film's start would hold at
     /// `tick`: the starts of the ticks before it, up to [`MAX_LIFE_TICKS`]
     /// back, each made and stepped as playing made and stepped it.
     /// `frames` holds the frames of `tick - MAX_LIFE_TICKS ..= tick` it has,
     /// in tick order.
     pub fn rebuild<'a>(&mut self, frames: impl IntoIterator<Item = &'a Frame>, tick: u32, defs: &dyn EffectDefs) {
-        self.live.clear();
+        self.clear();
         let from = tick.saturating_sub(MAX_LIFE_TICKS);
         let mut last = None;
         for frame in frames {
@@ -249,7 +189,7 @@ impl Particles {
             }
             if let Some(last) = last {
                 for _ in last..frame.tick {
-                    self.tick();
+                    self.tick(defs);
                 }
             }
             for start in &frame.effects {
@@ -259,7 +199,7 @@ impl Particles {
         }
         if let Some(last) = last {
             for _ in last..tick {
-                self.tick();
+                self.tick(defs);
             }
         }
     }
