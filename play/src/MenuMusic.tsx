@@ -4,7 +4,7 @@ import scoreUrl from "./assets/menu-score.mp3?url";
 // The retail intro precedes the four loop permutations in this asset.
 const INTRO_SECONDS = 29.721542;
 
-export function MenuMusic(props: { started: boolean }) {
+export function MenuMusic(props: { started: boolean; control?: (api: { toggle(): void }) => void }) {
   let audio!: HTMLAudioElement;
   let requested = false;
   let enabled = true;
@@ -31,6 +31,7 @@ export function MenuMusic(props: { started: boolean }) {
     play();
   }
   createEffect(() => { if (props.started) { requested = true; play(); } });
+  props.control?.({ toggle });
   const visibility = () => { if (document.hidden) audio.pause(); else play(); };
   document.addEventListener("visibilitychange", visibility);
   onCleanup(() => { document.removeEventListener("visibilitychange", visibility); audio.pause(); });

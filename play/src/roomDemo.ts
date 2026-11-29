@@ -1,0 +1,27 @@
+// A stand-in disc for looking at the room's phases in development without
+// a real one (Home.tsx, `?room=`; docs/runtime/web-room.md, "Looking at a
+// phase"). It has a retail disc's shape and nothing on it.
+
+import type { Opened } from "./disc";
+import { HALO2_TITLE_ID, type MapReport } from "./report";
+
+const MAPS = ["mainmenu", "shared", "single_player_shared", "ascension", "beavercreek", "burial_mounds", "coagulation", "colossus", "cyclotron", "foundation", "headlong", "lockout", "midship"];
+
+export function demoDisc(): Opened {
+  const maps: MapReport[] = MAPS.map((name) => ({ path: `maps/${name}.map`, bytes: 0, name, kind: name === "mainmenu" ? "main menu" : name.includes("shared") ? "shared" : "multiplayer", scenario: "", tags: 0, groups: [] }));
+  return {
+    report: {
+      source: "iso",
+      partition_offset: 0,
+      files: maps.length + 1,
+      xbe: { path: "default.xbe", title_id: HALO2_TITLE_ID, title_name: "Halo 2", version: 1, kind: "retail", base: 0, entry: 0, size_of_image: 0, sections: [], libraries: [] },
+      maps,
+      problems: [],
+    },
+    tags: async () => [],
+    where: () => ({ handle: 0 }),
+    menuAudioSource: async () => new Blob(),
+    fontFiles: [],
+    file: () => undefined,
+  };
+}

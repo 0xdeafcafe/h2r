@@ -9,8 +9,7 @@ docs/images/** filter=lfs diff=lfs merge=lfs -text
 art/announcer/*.wav filter=lfs diff=lfs merge=lfs -text
 content/pogo/sounds/*.wav filter=lfs diff=lfs merge=lfs -text
 
-play/public/amsterdam-buildings.glb filter=lfs diff=lfs merge=lfs -text
-play/public/centraal-roofs.glb filter=lfs diff=lfs merge=lfs -text
+play/public/room/room.glb filter=lfs diff=lfs merge=lfs -text
+play/public/room/xbox.glb filter=lfs diff=lfs merge=lfs -text
 
 play/src/assets/menu-score.mp3 filter=lfs diff=lfs merge=lfs -text
-play/src/assets/capital-ship.glb filter=lfs diff=lfs merge=lfs -text

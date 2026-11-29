@@ -90,7 +90,7 @@ button.link { background: none; border: 0; color: var(--g-amber); cursor: pointe
 .tags code { color: var(--g-amber); display: inline-block; width: 4.5em; }
 .problems { margin: 0; padding-left: 18px; color: #ff9b7a; }
 
-/* ---- Home: our menu over Amsterdam at night -------------------------- */
+/* ---- Home: the Xbox room, and the menu as a plain list ---------------- */
 @font-face {
   font-family: "Chakra Petch";
   src: url("./fonts/ChakraPetch-Bold.woff2") format("woff2");
@@ -107,11 +107,11 @@ button.link { background: none; border: 0; color: var(--g-amber); cursor: pointe
   min-height: 100%;
   display: grid;
   grid-template-rows: 1fr auto auto;
-  background: #354161;
-  color: #e8eeff;
+  background: #0a0705;
+  color: #efe9dc;
   font-family: var(--font-ui);
 }
-.land-city, .land-shade, .land-signal {
+.land-room, .land-shade {
   position: fixed;
   inset: 0;
   width: 100%;
@@ -119,45 +119,29 @@ button.link { background: none; border: 0; color: var(--g-amber); cursor: pointe
   pointer-events: none;
   z-index: -1;
 }
+/* The room as Blender rendered it: shown until the live one is ready, and
+   kept where it cannot be drawn (docs/runtime/web-room.md, "The stills"). */
 .land::before {
   content: "";
   position: fixed;
   inset: 0;
   z-index: -2;
-  background: center / cover no-repeat url("../../docs/images/web-menu/centraal.webp");
+  background: center / cover no-repeat url("../../docs/images/web-room/still-nodisc-wide.webp");
 }
-@media (max-aspect-ratio: 3/4) {
-  .land::before { background-image: url("../../docs/images/web-menu/centraal-portrait.webp"); }
+.land-disc::before { background-image: url("../../docs/images/web-room/still-disc-wide.webp"); }
+@media (max-aspect-ratio: 4/5) {
+  .land::before { background-image: url("../../docs/images/web-room/still-nodisc-tall.webp"); }
+  .land-disc::before { background-image: url("../../docs/images/web-room/still-disc-tall.webp"); }
 }
-.land-city { opacity: 0; filter: blur(.55px); transition: opacity 600ms ease; }
-.land-city.ready { opacity: 1; }
-.land-shade {
+.land-room { opacity: 0; transition: opacity 700ms ease; }
+.land-room.ready { opacity: 1; }
+.land-shade { background: radial-gradient(ellipse 92% 88% at 50% 46%, transparent 52%, #0000008a 100%); }
+/* Without the live room the list sits over the still, on a scrim so it reads. */
+.land:not(.land-live) .land-shade {
   background:
-    radial-gradient(ellipse 28rem 8.5rem at 50% 52%, #070b2573, transparent 100%),
-    radial-gradient(ellipse 84% 76% at 52% 46%, transparent 54%, #05091e5c 100%);
+    radial-gradient(ellipse 30rem 19rem at 50% 62%, #050403cc, transparent 100%),
+    radial-gradient(ellipse 92% 88% at 50% 46%, transparent 52%, #0000008a 100%);
 }
-.land-signal {
-  overflow: hidden;
-  background: repeating-linear-gradient(0deg, #090c2a09 0 1px, transparent 1px 3px);
-}
-.land-signal i {
-  position: absolute;
-  inset-inline: 0;
-  height: 12px;
-  background:
-    repeating-linear-gradient(96deg, transparent 0 4px, #8ba8ff63 4px 6px, transparent 6px 11px,
-      #6989f54f 11px 13px, transparent 13px 17px) 3px 1px / auto 4px repeat-x,
-    repeating-linear-gradient(86deg, #6b87fa2b 0 3px, transparent 3px 8px,
-      #a2b4ff5e 8px 9px, transparent 9px 16px) 7px 5px / auto 6px repeat-x,
-    linear-gradient(180deg, transparent, #7398ff36 32%, #5075ed27 65%, transparent);
-  mask-image: linear-gradient(90deg, #000a, #000 11%, #0006 24%, #000 43%, #0009 69%, #000 87%, #000c);
-  filter: blur(.45px);
-}
-.land-signal i:nth-child(1) { top: 4%; opacity: .4; }
-.land-signal i:nth-child(2) { top: 39.5%; }
-.land-signal i:nth-child(3) { top: 54%; opacity: .72; transform: scaleX(-1); }
-.land-signal i:nth-child(4) { top: 82%; opacity: .42; }
-.land-signal i:nth-child(5) { top: 94%; opacity: .65; height: 5px; }
 .land-menu {
   align-self: start;
   justify-self: center;
@@ -171,8 +155,8 @@ button.link { background: none; border: 0; color: var(--g-amber); cursor: pointe
 .land-mark svg { display: block; width: 100%; height: auto; }
 .land-title .land-options { max-width: 100%; }
 .land-title .land-options button { white-space: nowrap; }
-.land-title .land-options button.on { background: none; color: #f3f5ff; text-shadow: 0 1px 3px #101930; }
-.disc-checks { color: #bac7dd; font-size: .9rem; padding-inline-start: 1.2rem; }
+.land-title .land-options button.on { background: none; color: #fbfff3; text-shadow: 0 1px 3px #0a1404; }
+.disc-checks { color: #c9cfbd; font-size: .9rem; padding-inline-start: 1.2rem; }
 .land-options { list-style: none; margin: 0 auto; padding: 0; max-width: 22rem; }
 .land-options button {
   position: relative;
@@ -181,23 +165,43 @@ button.link { background: none; border: 0; color: var(--g-amber); cursor: pointe
   padding: .48svh 1rem;
   border: 0;
   background: transparent;
-  color: #a7b6d1;
+  color: #b9c2a8;
   cursor: pointer;
   font: 650 clamp(15px, 2.65svh, 28px)/1.14 Arial, sans-serif;
   letter-spacing: .025em;
   text-transform: uppercase;
-  text-shadow: 0 1px 6px #050a19;
+  text-shadow: 0 1px 6px #050a02;
 }
 .land-options button.on {
-  color: #f4f8ff;
+  color: #f8fff0;
   background:
-    radial-gradient(ellipse 47% 43% at 50% 54%, #72b3ff93 0%, #5184db40 48%, transparent 100%);
-  text-shadow: 0 0 10px #91c8ff, 0 1px 5px #050a19;
+    radial-gradient(ellipse 47% 43% at 50% 54%, #8fe02a8a 0%, #58a0103b 48%, transparent 100%);
+  text-shadow: 0 0 10px #b6ff2a, 0 1px 5px #050a02;
 }
-.land-options button:focus-visible, .land-credit:focus-visible { outline: 1px solid #b9ddff; outline-offset: 2px; }
+.land-options button:focus-visible, .land-foot a:focus-visible, .land-credits summary:focus-visible { outline: 1px solid #d6ffa0; outline-offset: 2px; }
 .land-options button.off { opacity: .68; cursor: default; }
 .land-options button:disabled { cursor: default; }
-.land-sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.land-sr-only, .land-hint { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* With the live room the dashboard on the TV is the menu. The list stays for
+   the keyboard and for screen readers; what shows is the mark and one line
+   about the chosen row. */
+.land-live .land-menu { align-self: end; width: min(44rem, 94vw); padding: 0 0 .6rem; pointer-events: none; }
+.land-live .land-head { position: fixed; top: max(1.1rem, env(safe-area-inset-top)); left: max(1.25rem, env(safe-area-inset-left)); margin: 0; }
+.land-live .land-mark, .land-live.land-title .land-mark { width: clamp(84px, 9vw, 132px); opacity: .92; }
+.land-live .land-options { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.land-live .land-hint {
+  position: static; width: auto; height: auto; overflow: visible; clip-path: none; white-space: normal;
+  margin: 0; min-height: 1.4em;
+  font: 500 clamp(13px, 1.9svh, 16px)/1.4 system-ui, sans-serif;
+  color: #d9d3c4;
+  text-shadow: 0 1px 4px #000, 0 0 14px #000;
+}
+.land-live .land-hint b { margin-right: .5em; font: 400 .92em var(--font-tech); letter-spacing: .08em; text-transform: uppercase; color: #d6ffa0; }
+.land-live.land-title .land-hint { font-size: clamp(15px, 2.4svh, 20px); }
+.land-live .load { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.land-live .land-err, .land-live .checks { pointer-events: auto; text-shadow: 0 1px 4px #000; }
+
 .land-foot {
   grid-row: 3;
   position: relative;
@@ -207,28 +211,40 @@ button.link { background: none; border: 0; color: var(--g-amber); cursor: pointe
   gap: .3rem .75rem;
   padding: 1rem max(1.25rem, env(safe-area-inset-right)) max(.7rem, env(safe-area-inset-bottom)) max(1.25rem, env(safe-area-inset-left));
   font: 500 11px/1.3 system-ui, sans-serif;
-  color: #bec9dc;
-  text-shadow: 0 1px 2px #080f26;
-  background: linear-gradient(transparent, #101b3459);
+  color: #b9b3a6;
+  text-shadow: 0 1px 2px #000;
+  background: linear-gradient(transparent, #00000073);
 }
+.land-foot a { color: inherit; }
 .land-music { display: inline-flex; align-items: center; gap: .4em; min-height: 32px; padding: .15em .2em; color: inherit; font: inherit; border: 0; background: none; cursor: pointer; }
-.land-music:hover, .land-music:focus-visible, .land-credit:hover { color: #fff; }
-.land-credit { color: inherit; margin-left: auto; padding-block: .4rem; text-decoration: none; }
-.land-credit:hover, .land-credit:focus-visible { text-decoration: underline; }
-.land-drop-message { position: fixed; z-index: 4; inset: 0; margin: 0; display: grid; place-content: center; background: #101c39dc; color: white; font: 700 1.4rem "Chakra Petch", sans-serif; pointer-events: none; }
-.land.dragging .land-shade { background: #1635699e; outline: 2px dashed #9fd4ff; outline-offset: -12px; }
+.land-music:hover, .land-music:focus-visible, .land-foot a:hover, .land-credits summary:hover { color: #fff; }
+.land-notice { flex: 1 1 22rem; margin: 0 0 0 auto; max-width: 46rem; text-align: right; text-wrap: balance; }
+.land-credits { position: relative; }
+.land-credits summary { cursor: pointer; padding-block: .4rem; list-style: none; text-decoration: underline; text-underline-offset: 2px; }
+.land-credits summary::-webkit-details-marker { display: none; }
+.land-credits ul {
+  position: absolute; right: 0; bottom: 100%; z-index: 3;
+  width: max-content; max-width: min(30rem, 92vw);
+  margin: 0; padding: .7rem .9rem; list-style: none; display: grid; gap: .35rem;
+  background: #0d0b09f2; border: 1px solid #ffffff24; border-radius: 4px; text-shadow: none; color: #d9d3c4;
+}
+.land-drop-message { position: fixed; z-index: 4; inset: 0; margin: 0; display: grid; place-content: center; background: #0a1404dc; color: white; font: 700 1.4rem "Chakra Petch", sans-serif; pointer-events: none; }
+.land.dragging .land-shade { background: #1b3a0a8f; outline: 2px dashed #b6ff2a; outline-offset: -12px; }
 .land-err { margin: .65rem 0 0; font-size: .85rem; color: #ffb39b; }
-.land-report { position: relative; grid-row: 1 / 3; overflow: auto; background: #040916dc; max-height: calc(100dvh - 3rem); }
+.land-report { position: relative; grid-row: 1 / 3; overflow: auto; background: #070605e0; max-height: calc(100dvh - 3rem); }
 .land-report .report { background: transparent; }
+/* The boot load leaves the TV in view behind it. */
+.land-live .land-boot { background: #0706058c; }
 
 @media (pointer: coarse) {
   .land-options button { min-height: 44px; }
 }
 @media (max-width: 520px) {
   .land-foot { padding-inline: .8rem; }
+  .land-notice { text-align: left; margin-left: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .land-city, .load-bar i { transition: none; }
+  .land-room, .load-bar i { transition: none; }
   .load-bar i.sweep { animation: none; }
 }
 

@@ -17,7 +17,7 @@ images, extracted files, XBE or map files, Ghidra projects and exports, and
 any output produced from them, even small snippets. If you are unsure whether
 something is derived from the disc, leave it out.
 
-The project includes the web menu presentation assets (`menu-score.mp3`, `capital-ship.glb` and the three `cov-flak-*.png` masks) under `play/src/assets/` in Git LFS.
+The project includes the web menu's presentation assets in Git LFS: `menu-score.mp3` under `play/src/assets/`, and the room (`room.glb`, `xbox.glb`, `env.webp`, `cover.webp`) under `play/public/room/`.
 
 Scripted documentation screenshots and gameplay footage are also permitted.
 Render them from your own disc with a script in `scripts/` and commit the
