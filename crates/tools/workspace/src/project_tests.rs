@@ -74,6 +74,18 @@ fn plain(key: TagKey, refs: &[TagKey]) -> LooseTag {
     }
 }
 
+/// A scenario long enough for the map reader's BSP table (an empty one at
+/// 0x210), so a built map reads back.
+fn scenario_tag(key: TagKey, refs: &[TagKey]) -> LooseTag {
+    let mut t = plain(key, refs);
+    if let Body::Tree(tree) = &mut t.body {
+        let node = &mut tree.nodes[0];
+        node.bytes.resize(0x218, 0);
+        node.size = 0x218;
+    }
+    t
+}
+
 struct Dirs {
     root: PathBuf,
     roots: Roots,
@@ -95,7 +107,7 @@ fn dirs(name: &str, a_lossy: bool) -> Dirs {
     let scenario = TagKey::new(FourCC(*b"scnr"), SCENARIO);
     let tags = [
         plain(globals.clone(), &[]),
-        plain(scenario.clone(), &[jpt_key(A)]),
+        scenario_tag(scenario.clone(), &[jpt_key(A)]),
         jpt(A, a_lossy),
         jpt(B, false),
     ];
