@@ -133,6 +133,8 @@ pub struct Ai {
     pub current_actor: u32,
     /// `[0x4f5768]`: a word `1c7790` sets to -1 after the joint array is made.
     pub word_4f5768: i16,
+    /// `0x5044d8` to `0x5047f4`: the flock direction tables `292130` fills in at init.
+    pub flock_tables: crate::flocks::FlockTables,
 }
 
 impl Ai {
@@ -176,6 +178,7 @@ impl Ai {
             word_4686c4: -1,
             current_actor: u32::MAX,
             word_4f5768: 0,
+            flock_tables: Default::default(),
         }
     }
 }

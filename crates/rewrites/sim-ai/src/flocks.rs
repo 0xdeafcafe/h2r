@@ -12,6 +12,7 @@ const NONE: u32 = u32::MAX;
 /// Guest address to Rust path, one row per ported function of this module.
 pub const PORTS: &[Port] = &[
     (0x293830, "flocks::f293830"),
+    (0x292130, "flocks::f292130"),
     (0x295600, "flocks::f295600"),
     (0x295970, "flocks::f295970"),
     (0x295bd0, "flocks::f295bd0"),
@@ -99,11 +100,85 @@ pub fn f295970(cx: &mut AiCx) {
     g.set_picked([NONE; 3]);
 }
 
-/// `292130`: the flock direction tables at `0x5046a0..0x504860`, computed once from the static
-/// angle tables at `0x44af38..` and `0x55e5b0..` with `fsin` and `fcos`.
+/// The flock direction tables `292130` fills in (`0x5044d8` to `0x5047f4`, contiguous): static and
+/// derived, so they are the store's and never saved.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct FlockTables {
+    /// `0x5044d8`: sixteen entries of seven floats, the entry for `(o, j)` at index `o + 2 j`:
+    /// `[0.7, 0.0 * f, cos g * f, sin g * f, cos e, cos g * sin e, sin g * sin e]` with `e` the
+    /// `o`th of two angles, `f` the `o`th of two scales and `g` the `j`th of eight angles.
+    pub rings: [[f32; 7]; 16],
+    /// `0x504698`: eight entries of three floats, `[0.0, cos g, sin g]`.
+    pub circle: [[f32; 3]; 8],
+    /// `0x5046f8`: nine entries of seven floats: `[1.0, 0.0, cos a * d * 0.7, sin a * d * 0.7,
+    /// cos t, sin t * cos a, sin t * sin a]` with `t` the product of a base angle and the `i`th
+    /// of nine factors.
+    pub fans: [[f32; 7]; 9],
+}
+
+/// `[0x44af84]`: the nine angles `a` of the fans.
+const FAN_ANGLES: [u32; 9] = [
+    0x0000_0000, 0x0000_0000, 0x3fc9_0fdb, 0x4049_0fdb, 0x4096_cbe4, 0x0000_0000, 0x3fc9_0fdb, 0x4049_0fdb, 0x4096_cbe4,
+];
+/// `[0x44af60]`: the nine factors `c` of the fans' tilt `t`.
+const FAN_TILT: [u32; 9] = [
+    0x0000_0000, 0x3e99_999a, 0x3e99_999a, 0x3e99_999a, 0x3e99_999a, 0x3f80_0000, 0x3f80_0000, 0x3f80_0000, 0x3f80_0000,
+];
+/// `[0x44af3c]`: the nine factors `d` of the fans' spread.
+const FAN_SPREAD: [u32; 9] = [
+    0x0000_0000, 0x3f00_0000, 0x3f00_0000, 0x3f00_0000, 0x3f00_0000, 0x3f80_0000, 0x3f80_0000, 0x3f80_0000, 0x3f80_0000,
+];
+/// `[0x44afac]`: the eight angles `g` of the rings and the circle.
+const RING_ANGLES: [u32; 8] = [
+    0x0000_0000, 0x3f49_0fdb, 0x3fc9_0fdb, 0x4016_cbe4, 0x4049_0fdb, 0x407b_53d2, 0x4096_cbe4, 0x40af_ede0,
+];
+/// `[0x44afcc]`: the two scales `f` of the rings.
+const RING_SCALE: [u32; 2] = [0x3f33_3333, 0x3f80_0000];
+/// `[0x55e5b4]`, `[0x55e5b8]`: the two angles `e` of the rings, set before the AI runs by the
+/// image's static initialisers (`0x3785f0`, from `[0x45dcd4]` and `[0x45e650]`).
+const RING_TILT: [u32; 2] = [0x3f06_0a92, 0x3f75_be0b];
+/// `[0x55e5b0]`: the fans' base angle, set the same way (`0x3785d0`, from `[0x45e64c]`).
+const FAN_BASE: u32 = 0x3d56_7750;
+/// `[0x45dd1c]`: 0.7.
+const SEVEN_TENTHS: u32 = 0x3f33_3333;
+
+/// `292130`: the flock direction tables at `0x5044d8..0x5047f4` (`Ai::flock_tables`), computed once
+/// at init from the static angle tables with `fsin` and `fcos` on the x87, each result stored as an
+/// `f32` and the products in the unit the instructions are in: the fans' in the x87, the rings' in SSE.
 pub fn f292130(cx: &mut AiCx) {
-    let _ = cx;
-    crate::gap!("flocks::f292130: the flock direction tables (static data and fsin)", 0x292130u32)
+    let x = fp::x87();
+    let ld = |bits: u32| x.load32(bits);
+    let f = |bits: u32| f32::from_bits(bits);
+    let tables = &mut cx.ai.flock_tables;
+    for i in 0..9 {
+        let sin_a = x.sin(ld(FAN_ANGLES[i]));
+        let cos_a = x.cos(ld(FAN_ANGLES[i]));
+        let tilt = x.mul(ld(FAN_BASE), ld(FAN_TILT[i]));
+        let sin_t = f(x.store32(x.sin(tilt)));
+        let spread_cos = x.mul(x.mul(cos_a, ld(FAN_SPREAD[i])), ld(SEVEN_TENTHS));
+        let spread_sin = x.mul(x.mul(sin_a, ld(FAN_SPREAD[i])), ld(SEVEN_TENTHS));
+        let cos_t = x.cos(tilt);
+        tables.fans[i] = [
+            1.0,
+            0.0,
+            f(x.store32(spread_cos)),
+            f(x.store32(spread_sin)),
+            f(x.store32(cos_t)),
+            f(x.store32(x.mul(ld(sin_t.to_bits()), cos_a))),
+            f(x.store32(x.mul(ld(sin_t.to_bits()), sin_a))),
+        ];
+    }
+    for o in 0..2 {
+        let scale = f(RING_SCALE[o]);
+        let sin_e = f(x.store32(x.sin(ld(RING_TILT[o]))));
+        let cos_e = f(x.store32(x.cos(ld(RING_TILT[o]))));
+        for j in 0..8 {
+            let cos_g = f(x.store32(x.cos(ld(RING_ANGLES[j]))));
+            let sin_g = f(x.store32(x.sin(ld(RING_ANGLES[j]))));
+            tables.circle[j] = [0.0, cos_g, sin_g];
+            tables.rings[o + 2 * j] = [f(SEVEN_TENTHS), 0.0 * scale, cos_g * scale, sin_g * scale, cos_e, cos_g * sin_e, sin_g * sin_e];
+        }
+    }
 }
 
 /// `295600` (`eax` the wander, `edi` the output, `bl` `flat`; stack `amp`, `lo`, `hi`): one tick of a

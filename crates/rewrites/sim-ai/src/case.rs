@@ -63,6 +63,8 @@ pub enum Cmp {
     SightCache,
     SwarmGlobals,
     FlockGlobals,
+    /// The direction tables `292130` fills in (`Ai::flock_tables`).
+    FlockTables,
     ScriptGlobals,
     Recorded,
 }
