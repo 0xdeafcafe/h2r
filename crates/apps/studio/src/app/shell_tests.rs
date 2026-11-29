@@ -64,6 +64,13 @@ pub(crate) fn app(t: &Path) -> App {
     tag_tests::app_with_registry(t, tag_tests::map(), registry()).0
 }
 
+/// An app with the invented map just opened, over [`registry`]: the level
+/// in front in the Scenario tool. [`app`] goes on to ask for the Tags
+/// tool, which is Disc's.
+fn level_app(t: &Path) -> App {
+    tag_tests::opened_with_registry(t, tag_tests::map(), registry()).0
+}
+
 pub(crate) fn kit_id() -> TagId {
     fixture::id(3)
 }
@@ -662,7 +669,7 @@ fn the_window_starts_in_project_and_an_opened_level_shows_level() {
     assert_eq!(shown(&mut empty), (Scope::Project, None, ToolKind::Scenario));
     assert_eq!(empty.scope_state(Scope::Level), ScopeState::default());
 
-    let mut app = app(&dir.0);
+    let mut app = level_app(&dir.0);
     assert_eq!(shown(&mut app), (Scope::Level, Some(Doc::Map), ToolKind::Scenario));
 }
 
@@ -672,7 +679,7 @@ fn the_window_starts_in_project_and_an_opened_level_shows_level() {
 #[test]
 fn a_scope_keeps_its_front_document_and_tool_and_brings_them_back() {
     let dir = Temp::new("scope-kept");
-    let mut app = app(&dir.0);
+    let mut app = level_app(&dir.0);
     let (weap, kit) = (Doc::Tag(weap_id()), Doc::Tag(kit_id()));
     assert_eq!(shown(&mut app).0, Scope::Level);
 
@@ -744,7 +751,7 @@ fn project_keeps_every_document_and_a_focus_leaves_it() {
 #[test]
 fn a_scope_without_a_document_keeps_the_tool_it_showed() {
     let dir = Temp::new("scope-tool");
-    let mut app = app(&dir.0);
+    let mut app = level_app(&dir.0);
     assert_eq!(shown(&mut app).0, Scope::Level);
 
     app.dispatch(Action::Show(Surface::Playlists));
@@ -777,7 +784,7 @@ fn a_scope_without_a_document_keeps_the_tool_it_showed() {
 #[test]
 fn the_breadcrumb_leads_from_the_project_to_the_front_document() {
     let dir = Temp::new("scope-crumbs");
-    let mut app = app(&dir.0);
+    let mut app = level_app(&dir.0);
     let kit = Doc::Tag(kit_id());
     assert_eq!(shown(&mut app).0, Scope::Level);
     let texts = |app: &App| -> Vec<String> {

@@ -390,9 +390,13 @@ impl Studio {
             let done = layout::shows(key) && !reset;
             self.want_tab = (!done && tries > 1).then_some((tab, tries - 1));
         }
+        // Pending first: windows that dock for the first time take their
+        // tabs in the order they are built, and the last one is in front.
+        // Game is in front of the node the two share in Engine and Disc,
+        // as `Keys::layout` lists them.
         if let Some((game, pending)) = &game {
-            self.play.window(ui, app, game, gpu, &mut self.viewport, &mut self.hint);
             self.play.pending_window(ui, app, pending);
+            self.play.window(ui, app, game, gpu, &mut self.viewport, &mut self.hint);
         }
         self.previous_surface = Some(surface);
         self.previous_scope = Some(scope);

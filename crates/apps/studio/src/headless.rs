@@ -670,6 +670,10 @@ mod tests {
         // Engine and Disc alike: the three scopes' layouts split alike.
         // Scenario and Scripts are tabs of Level, so they share its centre
         // and right; the tags are Disc's, with its own viewport.
+        // The window starts in Project. Its first frame also settles the
+        // work area under the menu bar, which every scope's layout is
+        // then split against.
+        h.frames(&mut app, 1).unwrap();
         let mut regions = None;
         let mut workspace_keys = std::collections::HashSet::new();
         for (tool, keys) in workspaces {
@@ -991,12 +995,19 @@ mod tests {
         assert_eq!(window.front_doc(), Some(weap), "a double-click opens the tag");
         window.dispatch(Action::OpenDoc(kit));
         h.frames(&mut window, 3).unwrap();
-        h.step(&mut window, &click("##studio-bar>###doc-tab-map")).unwrap();
-        assert_eq!(window.front_doc(), Some(Doc::Map));
+        // The strip shows Disc's tabs, the two tags; the map's is Level's.
+        assert!(h.scene.find("##studio-bar>###doc-tab-map").is_err());
         let weap_id = window.doc_id(weap);
+        h.step(&mut window, &click(&format!("##studio-bar>###doc-tab-{weap_id}")))
+            .unwrap();
+        assert_eq!(window.front_doc(), Some(weap));
+        // Closing the front tab shows the one to its left, the map, and
+        // the window follows it to Level.
         h.step(&mut window, &click(&format!("##studio-bar>###doc-close-{weap_id}")))
             .unwrap();
         assert!(!window.tabs().iter().any(|t| t.doc == weap));
+        assert_eq!(window.front_doc(), Some(Doc::Map));
+        assert_eq!(window.scope(), crate::app::shell::Scope::Level);
 
         let mut api = Api::new();
         let mut call = |app: &mut App, method: &str, p: serde_json::Value| {
@@ -1005,7 +1016,7 @@ mod tests {
         };
         call(&mut agent, m::SHELL_OPEN, serde_json::json!({ "tag": weap_id }));
         call(&mut agent, m::SHELL_OPEN, serde_json::json!({ "tag": "itmc" }));
-        call(&mut agent, m::SHELL_FOCUS, serde_json::json!({ "doc": "map" }));
+        call(&mut agent, m::SHELL_FOCUS, serde_json::json!({ "doc": weap_id }));
         call(&mut agent, m::SHELL_CLOSE, serde_json::json!({ "doc": weap_id }));
         let a = call(&mut window, m::SHELL_TABS, serde_json::Value::Null);
         let b = call(&mut agent, m::SHELL_TABS, serde_json::Value::Null);
@@ -1090,7 +1101,9 @@ mod tests {
     fn the_ui_screens_tool_steps_a_page_through_its_widgets() {
         use crate::app::{Pick, ToolKind};
         use crate::script::{Button, Step};
-        let Some((_turn, mut h)) = headless() else {
+        // Tall enough that the picture is on screen above the Game panel
+        // under Engine's centre.
+        let Some((_turn, mut h)) = headless_sized([1280.0, 1200.0]) else {
             return;
         };
         // A tag tree under a data root of its own: with none, the first
@@ -1168,8 +1181,9 @@ mod tests {
         use crate::app::ToolKind;
         use crate::script::{Button, Step};
         use hud_edit::{WidgetKey, WidgetKind};
-        // Leave room for the HUD's document header and the bottom dock.
-        let Some((_turn, mut h)) = headless_sized([1280.0, 1100.0]) else {
+        // Leave room for the HUD's document header, the Game panel under
+        // Engine's centre and the bottom dock.
+        let Some((_turn, mut h)) = headless_sized([1280.0, 1700.0]) else {
             return;
         };
         // A combo reports no label of its own: name it to the probe.

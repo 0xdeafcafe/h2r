@@ -942,7 +942,8 @@ impl App {
     /// [`super::Action::CloseDoc`]: close a tool's document (the guard has
     /// asked about its edits), or a tag's tab (its edits stay the map's).
     /// Closing the front tab shows the nearest one left open, to its left
-    /// first. A tab already gone does nothing.
+    /// first; a level or a package that closes with no tab left shows
+    /// Project. A tab already gone does nothing.
     pub(super) fn close_doc(&mut self, doc: Doc) {
         // Not synced first: the unsaved-changes guard may have closed the
         // tool's document already, and its tab still says where it was.
@@ -997,6 +998,12 @@ impl App {
                 self.tabs.front = None;
                 if doc == Doc::Package {
                     self.set_tool(ToolKind::Scenario);
+                }
+                // The level or the package closed and no tab is left:
+                // Project, where the next one is picked.
+                if matches!(doc, Doc::Map | Doc::Package) {
+                    self.tabs.scopes.shown = Scope::Project;
+                    self.tabs.scopes.seen = (self.tool, self.tabs.front);
                 }
             }
         }

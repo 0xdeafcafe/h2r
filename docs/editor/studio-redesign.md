@@ -121,8 +121,10 @@ Package have no right column and no Game):
   Cmd+5, View's scope items and `shell.scope`. It closes nothing. A
   command that brings a document of another scope forward (a tab opened
   or focused, an editor asked for, a level picked) moves the window to
-  that document's scope (`App::sync_scope`). A voice is Engine's and a
-  Forge variant its level's, whatever surface their windows draw over.
+  that document's scope (`App::sync_scope`). A level or a package that
+  closes with no tab left shows Project (`App::close_doc`). A voice is
+  Engine's and a Forge variant its level's, whatever surface their
+  windows draw over.
 - **The menu bar** is File, Edit, View and Help. View lists the scopes
   with their shortcuts, holds the Preview and Game submenus and **Reset
   layout**, which puts the shown scope's panels back. Help lists the

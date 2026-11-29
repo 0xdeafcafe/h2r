@@ -129,8 +129,7 @@ impl ScopeBar {
 
         // The breadcrumb takes what is left of the row.
         let crumbs = app.breadcrumb(self.project(app));
-        let clear = [0.0, 0.0, 0.0, 0.0];
-        let _flat = ui.push_style_color(StyleColor::Button, clear);
+        let _flat = ui.push_style_color(StyleColor::Button, theme::FLAT_BUTTON);
         next(16.0);
         for (i, crumb) in crumbs.iter().enumerate() {
             if i > 0 {
