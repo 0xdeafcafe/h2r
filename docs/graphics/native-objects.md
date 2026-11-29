@@ -131,6 +131,7 @@ Because the load walks every object tag, a multiplayer map uploads a few thousan
 - a bind group layout per entry list;
 - a sampler per descriptor;
 - a stage texture per stage index, bitmap image (or the objects' lightmap stage) and signed channels.
+- a copy of each module's WGSL (`intern_wgsl`); a program empties its pass's own string once its module exists and reads the shared copy for the stipple variant.
 
 Each program keeps only its own bind group. A stage whose image is missing gets a black texel that is never shared.
 

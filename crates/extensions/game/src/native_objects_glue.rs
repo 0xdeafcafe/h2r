@@ -1847,12 +1847,28 @@ impl CasterSet {
     }
 
     fn finish(self) -> SunModels {
-        SunModels(self.by_definition)
+        static CASTERS: mem_watch::Counter = mem_watch::Counter::new("native.sun_caster_model_bytes");
+        let bytes = sun_model_bytes(self.by_definition.values());
+        SunModels(self.by_definition, CASTERS.track(bytes))
     }
 }
 
-/// The models [`CasterSet`] built, by object definition datum.
-struct SunModels(HashMap<u32, Arc<native_render::model::Model>>);
+/// The CPU bytes of the distinct models in `models` (definitions of one
+/// render model share an `Arc`): the vertex and index arrays that dominate.
+fn sun_model_bytes<'a>(models: impl Iterator<Item = &'a Arc<native_render::model::Model>>) -> u64 {
+    let mut seen = HashSet::new();
+    models
+        .filter(|m| seen.insert(Arc::as_ptr(m)))
+        .map(|m| {
+            (m.vertices.capacity() * size_of::<native_render::model::ModelVertex>()
+                + m.indices.capacity() * size_of::<u32>()) as u64
+        })
+        .sum()
+}
+
+/// The models [`CasterSet`] built, by object definition datum, and their
+/// bytes on the `native.sun_caster_model_bytes` probe.
+struct SunModels(HashMap<u32, Arc<native_render::model::Model>>, #[allow(dead_code)] mem_watch::Gauge);
 
 impl native_render::sun_casters::CasterModels for SunModels {
     fn model(&self, definition: u32) -> Option<&native_render::model::Model> {
@@ -2552,6 +2568,18 @@ pub(crate) fn accumulation_target(mem: &dyn GuestMemory) -> Option<native_render
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sun_model_bytes_counts_a_shared_model_once() {
+        let mut model = native_render::model::Model::default();
+        model.vertices = Vec::with_capacity(10);
+        model.indices = Vec::with_capacity(6);
+        let shared = Arc::new(model);
+        let other = Arc::new(native_render::model::Model::default());
+        let each = (10 * size_of::<native_render::model::ModelVertex>() + 6 * 4) as u64;
+        assert_eq!(sun_model_bytes([&shared, &shared, &other].into_iter()), each);
+        assert_eq!(sun_model_bytes([&shared, &Arc::clone(&shared)].into_iter()), each);
+    }
 
     /// A draw takes a reflective model's variant only while the script's
     /// tint is the one the variant was built for.
