@@ -61,3 +61,26 @@ jobs:
           -A clippy::chunks_exact_to_as_chunks -A clippy::manual_is_multiple_of
           -A clippy::large_enum_variant -A clippy::collapsible_if
       - run: cargo test --workspace --no-fail-fast
+
+  # The browser builds compile for wasm32 (docs/runtime/wasm32-port.md,
+  # docs/editor/web-editor.md): the game crates the site runs, the site's
+  # module and Studio's web build. A check only: the Pages workflow links
+  # and deploys them, and lets Studio's full build fail without holding the
+  # site, so this is where a break shows.
+  wasm32:
+    name: wasm32 check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Install Rust
+        run: scripts/ci/install-rust.sh
+      # RUSTUP_TOOLCHAIN, which the script writes to GITHUB_ENV, is set
+      # only from the next step on.
+      - name: Add the wasm target
+        run: rustup target add wasm32-unknown-unknown --toolchain "$RUSTUP_TOOLCHAIN"
+      - uses: Swatinem/rust-cache@9d47c6ad4b02e050fd481d890b2ea34778fd09d6 # v2.7.8
+      - name: Check for wasm32
+        run: >-
+          cargo check --locked --target wasm32-unknown-unknown
+          -p sim-core -p sim-world -p frame-scene -p assets -p font
+          -p h2-web -p studio-web
