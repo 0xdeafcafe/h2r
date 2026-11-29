@@ -896,6 +896,7 @@ pub const GUEST_CALL_LISTS: &[(&str, &[u32])] = &[
         "engine::sim_anim::manager::graph",
         manager::graph::GUEST_CALLS,
     ),
+    ("engine::sim_anim::manager::sampling", manager::sampling::GUEST_CALLS),
     ("engine::sim_anim::manager::low", manager::low::GUEST_CALLS),
     (
         "engine::sim_anim::manager::queries",

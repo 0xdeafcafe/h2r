@@ -49,6 +49,7 @@ pub(crate) mod final_channels;
 pub(crate) mod graph;
 pub(crate) mod low;
 pub(crate) mod queries;
+pub(crate) mod sampling;
 pub(crate) mod tracks;
 pub(crate) mod upper;
 
@@ -56,6 +57,7 @@ static BODIES: LazyLock<Vec<&'static Body>> = LazyLock::new(|| {
     let mut rows: Vec<_> = [
         low::BODIES,
         upper::BODIES,
+        sampling::BODIES,
         tracks::BODIES,
         queries::BODIES,
         actions::BODIES,

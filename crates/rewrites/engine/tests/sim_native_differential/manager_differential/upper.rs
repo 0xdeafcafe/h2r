@@ -185,6 +185,43 @@ fn events(h: &mut Harness<'_>) {
 }
 
 pub(super) fn cases(h: &mut Harness<'_>) {
+    for (seed, size) in [0u32, 37, 4096, (-32i32) as u32].into_iter().enumerate() {
+        h.case(0x279d80, seed as u32, |c, m| {
+            c.eax = DATA;
+            let args = [
+                0x0001_ffff, 7, 2.75f32.to_bits(), 0.5f32.to_bits(),
+                DATA + 0x200, DATA + 0x300, DATA + 0x400, 1,
+            ];
+            for (n, arg) in args.into_iter().enumerate() {
+                word(m, STACK + 4 + 4 * n as u32, arg);
+            }
+        }, |target, _, c, m| {
+            match target {
+                0x1daea0 => {
+                    assert_eq!(c.edx, DATA);
+                    c.eax = DATA + 0x500;
+                    4
+                }
+                0x1ddb40 => {
+                    let sizes = DATA + 0x600;
+                    word(m, c.edi, DATA + 0x700);
+                    word(m, c.edi + 4, sizes);
+                    word(m, sizes, 0);
+                    word(m, sizes + 4, 0);
+                    word(m, sizes + 8, size);
+                    word(m, sizes + 12, 0);
+                    8
+                }
+                0x2798a0 => {
+                    assert_eq!((c.eax, c.ecx, c.edx, c.edi), (DATA + 0x500, DATA + 0x200, 7, size));
+                    assert_eq!(m.read_u32(c.esi), Some(DATA + 0x700));
+                    40
+                }
+                _ => panic!("unexpected pose sampler call {target:#x}"),
+            }
+        });
+    }
+
     for seed in 0..3 {
         h.case(0x27a380, seed, |c, m| {
             c.ecx = DATA;

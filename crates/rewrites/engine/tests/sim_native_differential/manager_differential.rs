@@ -122,7 +122,7 @@ impl<'a> Harness<'a> {
         let mut entries: BTreeSet<_> = image.analysis.functions.keys().copied().filter(|pc|
             (0x1c6440..=0x1c7450).contains(pc) || (0x1cb000..0x1ce000).contains(pc)
         ).collect();
-        entries.extend([0x1ce110, 0x1d9320, 0x1daea0, 0x1daff0, 0x1dd560, 0x1dd7c0, 0x1dd9d0, 0x1ddb40, 0x27a380]);
+        entries.extend([0x1ce110, 0x1d9320, 0x1daea0, 0x1daff0, 0x1dd560, 0x1dd7c0, 0x1dd9d0, 0x1ddb40, 0x279d80, 0x27a380]);
         let registered: BTreeSet<_> = bodies.keys().copied().collect();
         assert_eq!(registered, entries, "manager entry inventory");
         Self { template, native, physical, bodies, seen: BTreeSet::new(), code: image.original() }
