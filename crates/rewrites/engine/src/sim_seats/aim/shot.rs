@@ -2,14 +2,13 @@
 //! interpolate the obstruction ray and the selected target before clamping
 //! the direction to the weapon's bend cone.
 use super::*;
-use crate::light_constants::X87;
-use crate::sim_physics::{arithmetic, spatial::{finish_fpu, fp_error, load_fpu}};
+use crate::light_constants::{Sse, X87};
+use crate::sim_physics::{ARITH, arithmetic, spatial::{finish_fpu, fp_error, load_fpu}};
 use sim_core::{det::Fp, math::Vec3};
 use sim_players::seats::aim::{ShotMount, blend_shot, clamp_shot};
 use x87::abi::{arith_op, unary_op};
 
 pub const GUEST_CALLS: &[u32] = &[
-    NORMALIZE,
     0xb9dd0,
     0xcb6d0,
     points::AIM_ASSIST_PARAMS.base,
@@ -32,11 +31,9 @@ const OBSTRUCTION: u32 = 0x1a4ed7;
 const OBSTRUCTION_DIRECTION: u32 = 0x1a4f12;
 const CLAMPED_DIRECTION: u32 = 0x1a502e;
 pub const SHOT_SITES: &[u32] = &[
-    UNIT, REMOTE_DIRECTION, CONE, BASIS, TARGET, TARGET_DIRECTION, EYE,
-    EYE_DIRECTION, OBSTRUCTION, OBSTRUCTION_DIRECTION, CLAMPED_DIRECTION,
+    UNIT, CONE, BASIS, TARGET, EYE, OBSTRUCTION, CLAMPED_DIRECTION,
 ];
 
-const NORMALIZE: u32 = 0x30bf0;
 const SIM_GLOBALS: u32 = 0x4e6948;
 const PLAYER_TABLE: u32 = 0x4e8c24;
 const TICK_GLOBALS: u32 = 0x510c54;
@@ -65,7 +62,36 @@ fn delta(c: &mut CpuAbi, g: &mut impl Memory, point: u32, dest: u32) -> std::res
 
 fn normalize_delta(c: &mut CpuAbi, g: &mut impl Memory, point: u32, dest: u32, resume: u32) -> Result {
     delta(c, g, point, dest)?;
-    g.call(c, NORMALIZE, resume)
+    normalize(c, g)?;
+    shot(c, g, resume)
+}
+
+const NORMALIZE_EPSILON: u32 = 0x0045_dbdc;
+
+fn normalize(c: &mut CpuAbi, g: &mut impl Memory) -> std::result::Result<(), GuestFault> {
+    let at_vector = c.eax;
+    let v = [g.u32(at_vector)?, g.u32(at(at_vector, 4))?, g.u32(at(at_vector, 8))?];
+    let mut x = load_fpu(c);
+    let (length, flags) = x.normalise_length(v, g.u32(NORMALIZE_EPSILON)?).map_err(fp_error)?;
+    finish_fpu(c, g, x, 0x30c1e, NORMALIZE_EPSILON)?;
+    c.eflags = (c.eflags & !ARITH) | flags;
+    c.eflags_defined |= ARITH;
+    // The normalizer's length overwrites the saved ECX stack slot.
+    c.ecx = length;
+    if flags & 0x41 == 0 {
+        sse::zero(c, 0);
+    } else {
+        let mut s = Sse { mxcsr: c.mxcsr };
+        let [x, y, z] = s.normalise3(v, length, g.u32(ONE)?).map_err(fp_error)?;
+        c.mxcsr = s.mxcsr;
+        sse::load(c, 0, length);
+        sse::load(c, 1, z);
+        sse::load(c, 2, y);
+        for (offset, word) in [(0, x), (4, y), (8, z)] {
+            g.set_u32(at(at_vector, offset), word)?;
+        }
+    }
+    Ok(())
 }
 
 fn nonzero(c: &mut CpuAbi, left: u32, right: u32) -> bool {
@@ -110,7 +136,8 @@ fn eye_length(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
     let out = at(sp, 0x40);
     g.set_u32(out, x.fstp_m32().map_err(fp_error)?)?;
     finish_fpu(c, g, x, 0x1a4e29, out)?;
-    g.call(c, NORMALIZE, EYE_DIRECTION)
+    normalize(c, g)?;
+    shot(c, g, EYE_DIRECTION)
 }
 
 fn obstruction(c: &mut CpuAbi, g: &mut impl Memory) -> Result {

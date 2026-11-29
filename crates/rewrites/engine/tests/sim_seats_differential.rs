@@ -61,7 +61,7 @@ fn cleanup(target: u32) -> u32 {
         0x000c_6ef0 | 0x0010_1090 | 0x0010_11d0 | 0x0010_1160 | 0x0014_ddc0
         | 0x0014_de70 | 0x0018_7b30 | 0x0012_cc10 | 0x0012_dcb0 | 0x0016_e770
         | 0x0016_e890 | 0x0016_e8f0 | 0x000c_6de0 | 0x000b_67a0 | 0x001d_08e0
-        | 0x0011_df30 | 0x000e_4050 | 0x0010_0f70 | 0x001a_67f0 | 0x000c_b6d0 | 0x0003_0bf0 => 0,
+        | 0x0011_df30 | 0x000e_4050 | 0x0010_0f70 | 0x001a_67f0 | 0x000c_b6d0 => 0,
         0x0020_03dc | 0x0013_992a | 0x0003_bcb0 | 0x0016_ea60 | 0x0016_e7b0
         | 0x0016_e820 | 0x0016_e950 | 0x000c_b810 | 0x001a_50a0 => 4,
         0x0013_a720 | 0x0013_aa27 | 0x0011_d3b0 => 8,
@@ -158,7 +158,9 @@ fn segment(code: &mut lifted::Original, cpu: &mut Cpu, mem: &mut FlatMemory) -> 
             Flow::Call { target, continuation }
                 if matches!((target, continuation),
                     (0x001a_6d30, 0x001a_5003) | (0x000b_af40, 0x001a_49d4)
-                        | (0x0015_5760, 0x001a_490f | 0x0018_6d2f) | (0x000b_af80, 0x001a_4ec2))
+                        | (0x0015_5760, 0x001a_490f | 0x0018_6d2f)
+                        | (0x000b_af80, 0x001a_4ec2)
+                        | (0x0003_0bf0, 0x001a_4c8a | 0x001a_4d7d | 0x001a_4e32 | 0x001a_4f12))
                     || matches!(target, 0x0014_d040 | 0x000c_fe40 | 0x000c_dff0 | 0x0012_be90)
                     || sim_seats::leaf::Leaf::ALL.iter().any(|l| l.target() == target) =>
             {
@@ -252,8 +254,8 @@ fn compare(
         regs.eip = actual.target_pc;
         assert_eq!(regs, abi_cpu(&cpu), "{}", why());
         let ram = &native.physical_ram()[start..start + RAM];
-        // The inlined shot mount check leaves its old return address and
-        // register save slot untouched, below the blend frame.
+        // Inline shot leaves leave their return address and stack spill
+        // slots untouched below the enclosing frame.
         let dead = match (seat.name, at) {
             ("sim.seats.shot_aim", _) => (STACK - 0xe4) as usize..(STACK - 0xdc) as usize,
             // A camera that rejects targeting leaves the former mode call's
@@ -811,6 +813,32 @@ fn aim_shot_obstruction_fixture(m: &mut FlatMemory, c: &mut Cpu, case: u32) {
     word(m, DATA + 0x320, DATA + 0x800);
     word(m, DATA + 0x714, u32::MAX);
     word(m, DATA + 0x814, 0x8333_0001);
+    if case != 0 {
+        float(m, sp + 0x60, 3.0);
+        float(m, sp + 0x68, 4.0);
+    }
+}
+
+// The remote shot packet supplies the impact point. Zero deltas stay zero;
+// the ordinary and near-axis vectors exercise the x87/SSE length boundary.
+fn aim_remote_direction_fixture(m: &mut FlatMemory, c: &mut Cpu, case: u32) {
+    let sp = STACK - 0xdc;
+    let packet = RECORDS + 0x100;
+    c.eip = 0x001a_4c31;
+    c.gpr[3] = RECORDS + 0x200;
+    c.gpr[4] = sp;
+    c.gpr[7] = RECORDS;
+    word(m, 0x004e_6948, PHASE);
+    m.bytes[(PHASE + 12) as usize] = 4;
+    word(m, sp + 0xe4, packet);
+    m.bytes[(packet + 24) as usize] = 2;
+    for (i, v) in [[0.0, 0.0, 0.0], [3.0, 0.0, 4.0], [0.0, 0.0, 0.000_000_01]][case as usize]
+        .into_iter()
+        .enumerate()
+    {
+        float(m, packet + 12 + 4 * i as u32, v);
+    }
+    float(m, 0x0045_dbdc, 1e-6);
 }
 
 // The visibility callback returned after the first ranked target. The
@@ -833,6 +861,7 @@ fn aim_search_scan_fixture(m: &mut FlatMemory, c: &mut Cpu, case: u32) {
 differential!(aim_target_camera, "sim.seats.aim_target_update", 8, aim_target_camera_fixture);
 differential!(aim_target_carrier, "sim.seats.aim_target_update", 4, aim_target_carrier_fixture);
 differential!(aim_target_motion, "sim.seats.aim_target_update", 3, aim_motion_fixture);
+differential!(aim_remote_direction, "sim.seats.shot_aim", 3, aim_remote_direction_fixture);
 differential!(aim_shot_obstruction, "sim.seats.shot_aim", 3, aim_shot_obstruction_fixture);
 differential!(aim_shot_blend, "sim.seats.shot_aim", 5, aim_shot_blend_fixture);
 differential!(aim_search_scan, "sim.seats.aim_target_search", 3, aim_search_scan_fixture);

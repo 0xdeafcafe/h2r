@@ -99,21 +99,7 @@ fn rigid_velocity(m: &dyn GuestMemory, index: u32, record: u32) -> Result<[u32; 
 
 /// `0x00024590(eax = v)`: `sqrt((x·x + y·y) + z·z)` pushed, unrounded.
 pub(crate) fn length(x: &mut X87, v: [u32; 3]) -> Result<(), Error> {
-    x.fld(v[2])?;
-    x.fld(v[1])?;
-    x.fld(v[0])?;
-    x.fld_st(0)?;
-    x.arith_st(MUL, 1)?;
-    x.fld_st(2)?;
-    x.arith_st(MUL, 3)?;
-    x.arith_reg(ADD, 1, 0, true)?;
-    x.fld_st(3)?;
-    x.arith_st(MUL, 4)?;
-    x.arith_reg(ADD, 1, 0, true)?;
-    x.unary(SQRT)?;
-    x.fstp_st(3)?;
-    x.fstp_st(0)?;
-    x.fstp_st(0)
+    x.length3(v)
 }
 
 /// `0x0003ea30(eax = a, ecx = b)`: `sqrt((dx·dx + dy·dy) + dz·dz)` of
@@ -173,21 +159,11 @@ pub(crate) fn normalise(
     v: [u32; 3],
 ) -> Result<[u32; 3], Error> {
     let mut x = X87::new(control);
-    length(&mut x, v)?;
-    let len = x.fst_m32()?;
-    x.unary(ABS)?;
-    x.fld(m.u32(EPSILON)?)?;
-    let short = above(x.fcomip(1)?);
-    x.fstp_st(0)?;
-    if short {
+    let (length, flags) = x.normalise_length(v, m.u32(EPSILON)?)?;
+    if above(flags) {
         return Ok(v);
     }
-    let inv = sse.div(m.u32(ONE)?, len)?;
-    Ok([
-        sse.mul(v[0], inv)?,
-        sse.mul(inv, v[1])?,
-        sse.mul(inv, v[2])?,
-    ])
+    sse.normalise3(v, length, m.u32(ONE)?)
 }
 
 /// `0x00322bd8`: `acos(st0)` in place. The CRT runs it under
