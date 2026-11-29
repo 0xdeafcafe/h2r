@@ -53,7 +53,7 @@ subsystem stays a guest call, named in the module's `GUEST_CALLS`:
 
 | Phase | Rust body | What it still calls in the guest |
 |---|---|---|
-| 1 `players_before` `0x14d3a0` | `engine/src/players_before.rs`, `players_before/leaves.rs`, `players_before/calls.rs` | the spawn gate, the spawn and its follow-up `15ed60`, the respawn `14f0f0`, the display test `163b60`, the record replies `14f820` and the seats `1505f0`, `150790`; under the Rust callees, the engine virtual `+0x18`, the co-op checks `cc170`, `1ca670` and placing `14e970`, the message `b5a70`, the event post and the peer drop |
+| 1 `players_before` `0x14d3a0` | `crates/rewrites/sim-players/src/system/before.rs`, run by `sim-bridge/src/sim_players.rs` | the seams in [sim-world.md](sim-world.md), "Systems": the prologue `14d2a0`, the spawn gate, the spawn and its follow-up `15ed60`, the respawn `14f0f0`, the co-op walk `14cdd0`, the display test `163b60`, the record replies `1e6b00`, `14f820`, `1505f0`, `150790` and the spectate marks `2259f0`, `2259a0`, `a9400`, `162d00` |
 | 2 `input_random` `0x138db0` | `engine/src/tick_phases/input_random.rs` | nothing |
 | 3 `ai` `0x1c83c0` | `engine/src/ai_update.rs` | 28 helper entries in `ai_update::GUEST_CALLS`; all six system bodies and teardown run in Rust |
 | 5 `periodic_sound_walk` `0x20b660` | `engine/src/tick_phases/sound_history.rs` | nothing; a zero period (the guest's divide fault) panics by name |
@@ -62,7 +62,7 @@ subsystem stays a guest call, named in the module's `GUEST_CALLS`:
 | 14 `game_save_update` `0x2268e0` | `engine/src/tick_phases/physics_activity.rs` | the pool refresh `0x226ce0` and merge pass `0x226f80` (they build Havok records), the update `0x228770` and the release `0x2266a0` (in and out of the physics world); a nearest-player kind past its four-entry jump table panics by name |
 | 15 `effects` `0x176e40` | `engine/src/effects_phase.rs` | the walk's nine callees |
 | 17 `post_game` `0x15ca10` | `engine/src/post_game.rs` | eleven functions; the round state machine `0x15c550` is `engine/src/round_state.rs`, whose state change still calls its leaves and the engine's state virtual |
-| 18 `players_after` `0x14d8b0` | `engine/src/players_after.rs` | sixteen leaves: the controls, the hold test, the reply build and send, the fades and sounds, the record test and use, the per-player steps |
+| 18 `players_after` `0x14d8b0` | `crates/rewrites/sim-players/src/system/after.rs`, run by `sim-bridge/src/sim_players.rs` | the seams in [sim-world.md](sim-world.md), "Systems": the controls, the hold test, the reply build and send, the fades and entity flags, the player timers, the volume test and the switch, the per-player steps |
 | 19 `state_4f55ec_update` `0x1df500` | `engine/src/tick_phases/state_4f55ec.rs` | the AI's notice `0x1c9830(a, b, 0, 0)`, the AI lane's |
 | 20 `game_over_check` `0x138e40` | `engine/src/tick_phases/game_over_check.rs` | nothing |
 | 21 `script_globals_step` `0x138eb0` | `engine/src/tick_phases/game_over_fade.rs`; the end fade `0x188cd0`, the class target `0x221980`, `strstr` `0x3217c0` and gain to dB `0x2197f0` in `tick_phases/sound_classes.rs` | nothing |
@@ -75,9 +75,9 @@ subsystem stays a guest call, named in the module's `GUEST_CALLS`:
 | 29 `countdown_requests` `0x16f200` | `engine/src/countdown_requests.rs` | nothing |
 
 `ai_update_matches_lifted`, `hs_update_matches_lifted` and
-`post_game_matches_lifted`, `players_before_matches_lifted`,
-`tick_phases_differential.rs` (one test per `tick_phases` module),
-`players_after_matches_lifted` and `first_person_slot_refresh_matches_lifted`
+`post_game_matches_lifted`,
+`tick_phases_differential.rs` (one test per `tick_phases` module)
+and `first_person_slot_refresh_matches_lifted`
 (`engine/tests/sim_tick_differential.rs`) hold
 the bodies to the lifted functions with the guest callees stubbed. The in-place
 call that avoids the unwind per phase is a later speed-up, not a
