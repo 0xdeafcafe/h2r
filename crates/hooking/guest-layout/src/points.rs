@@ -853,6 +853,7 @@ points! { ALL;
     UI_WIDGET_OUTLINE @ 0x0023_5d69: [fn(rect: eax, view: esi, depth: xmm0, colour: stack 0) ret 4], Optional; "docs/graphics/native-renderer.md";
     UI_LOADING_WIDGET_UPDATE @ 0x002c_542b: [fn(screen: ecx) ret 0]; "docs/graphics/native-menus-overlay.md";
     UI_LOADING_ERROR_ACK @ 0x002c_55c4: [fn(event: stack 0) -> al ret 4]; "docs/graphics/native-menus-overlay.md";
+    UI_LOADING_MUSIC @ 0x0023_5c4a: [fn(music: edi) ret 0]; "docs/graphics/native-menus-overlay.md";
     UI_LOADING_PROGRESS @ 0x002c_52e7: [fn(path: stack 0) -> xmm0 ret 4]; "docs/graphics/native-menus-overlay.md";
     UI_LOADING_START @ 0x0002_8980: [fn(progress: ecx) ret 0]; "docs/graphics/native-menus-overlay.md";
     UI_LOADING_CLOSE @ 0x0002_8950: [fn() ret 0]; "docs/graphics/native-menus-overlay.md";

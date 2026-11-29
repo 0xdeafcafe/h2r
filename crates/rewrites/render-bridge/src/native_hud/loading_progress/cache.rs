@@ -1,6 +1,5 @@
-//! The campaign loading widget's cache fraction (0x122dd0, EBX=0,
-//! second argument 0). All four status reads use the same cache tables
-//! as the frame poll's 0x213f10.
+//! The campaign loading widget's cache fraction and remaining time (0x122dd0,
+//! EBX=0). Its four status reads use the frame poll's cache tables (0x213f10).
 
 use engine::map_status::{self, QUEUE, REQUESTS, SLOT_PATHS, SLOT_STRIDE, SLOTS};
 use guest_layout::memory::{GuestMemory, MemFault};
@@ -110,10 +109,33 @@ fn file(mem: &dyn GuestMemory, path: &[u8]) -> Result<File, MemFault> {
     Ok(File::Pending)
 }
 
+#[derive(Clone, Copy)]
+enum Measure {
+    Fraction,
+    Remaining,
+}
+
+pub(super) fn fraction(mem: &dyn GuestMemory, path: u32) -> Result<f32, MemFault> {
+    measure(mem, path, Measure::Fraction)
+}
+
+/// 0x122db0 converts the remaining weight to whole seconds (four units
+/// per second) before multiplying by 1000. CVTTSS2SI yields i32::MIN on
+/// overflow, and the final integer multiply wraps.
+pub(super) fn remaining_ms(mem: &dyn GuestMemory, path: u32) -> Result<i32, MemFault> {
+    let units = measure(mem, path, Measure::Remaining)?;
+    let units = if (-2_147_483_648.0..2_147_483_648.0).contains(&units) {
+        units as i32
+    } else {
+        i32::MIN
+    };
+    Ok((units / 4).wrapping_mul(1000))
+}
+
 /// 0x123052 combines the four file contributions in single precision.
 /// File weights are XBE data; an exact match with the introduction's path
 /// selects its own weight and credits single_player_shared immediately.
-pub(super) fn fraction(mem: &dyn GuestMemory, path: u32) -> Result<f32, MemFault> {
+fn measure(mem: &dyn GuestMemory, path: u32, mode: Measure) -> Result<f32, MemFault> {
     let read_path = |ptr| mem.cstr(ptr, RECORD_CHARS);
     let scenario = read_path(path)?;
     let requested = file(mem, &scenario)?;
@@ -141,7 +163,13 @@ pub(super) fn fraction(mem: &dyn GuestMemory, path: u32) -> Result<f32, MemFault
         + menu * menu_weight
         + requested.shared_fraction() * scenario_weight;
     let total = single_weight + shared_weight + menu_weight + scenario_weight;
-    Ok((done / total).clamp(0.0, 1.0))
+    if total.is_nan() || total < 0.0 {
+        return Ok(1.0);
+    }
+    Ok(match mode {
+        Measure::Fraction => (done / total).clamp(0.0, 1.0),
+        Measure::Remaining => total - done,
+    })
 }
 
 #[cfg(test)]
@@ -191,9 +219,11 @@ mod tests {
             fraction(&m, 0x1400).unwrap(),
             (8.0 + 4.0 + 0.25 * 16.0) / 30.0
         );
+        assert_eq!(remaining_ms(&m, 0x1400).unwrap(), 3000);
         assert_eq!(fraction(&m, 0x1300).unwrap(), (2.0 + 4.0 + 8.0) / 46.0);
         m.put(REQUESTS + REQUEST_STRIDE, b"d:\\maps\\mission.map\0")
             .put_u32(REQUESTS + REQUEST_STRIDE + 0x104, 3);
         assert_eq!(fraction(&m, 0x1400).unwrap(), 0.0);
+        assert_eq!(remaining_ms(&m, 0x1400).unwrap(), 0);
     }
 }

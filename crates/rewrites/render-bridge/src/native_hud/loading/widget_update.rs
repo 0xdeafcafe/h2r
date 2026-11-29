@@ -52,6 +52,37 @@ fn move_bar(mem: &mut dyn GuestMemory, child: u32, rect: u32, width: i16) -> Res
     mem.write(child + 0x20, &bytes)
 }
 
+async fn selected_cache(cx: &Cx) -> Result<(u32, u32), EntryError> {
+    let level = cx.call(GuestCall::new(SELECTED_LEVEL)).await?.eax;
+    let path = if level == 0 { 0 } else { level.wrapping_add(8) };
+    let state = if path == 0 {
+        3
+    } else {
+        cx.call(GuestCall::new(CACHE_STATE).eax(path)).await?.eax
+    };
+    Ok((path, state))
+}
+
+// 0x235c4a, selected by the menu music controller for screen 0xd1.
+async fn update_music(cx: Cx) -> EntryResult {
+    let flag = cx.entry().edi.wrapping_add(8);
+    let (path, state) = selected_cache(&cx).await?;
+    let (eax, value) = match state {
+        0 | 3 => (0, Some(1)),
+        2 => (0, Some(0)),
+        1 => {
+            let (remaining, duration) =
+                cx.read(|m| super::super::loading_progress::fade_estimate(m, path))?;
+            (remaining as u32, (remaining <= duration).then_some(0))
+        }
+        _ => (state.wrapping_sub(3), None),
+    };
+    if let Some(value) = value {
+        cx.write(|m| m.set_u32(flag, value))?;
+    }
+    Ok(Ret::new(eax, 0))
+}
+
 async fn update(cx: Cx) -> EntryResult {
     let screen = cx.entry().ecx;
     cx.call(GuestCall::new(UPDATE_CHILDREN).ecx(screen)).await?;
@@ -72,13 +103,7 @@ async fn update(cx: Cx) -> EntryResult {
         return Ok(Ret::new(0, 0));
     }
 
-    let level = cx.call(GuestCall::new(SELECTED_LEVEL)).await?.eax;
-    let path = if level == 0 { 0 } else { level.wrapping_add(8) };
-    let state = if path == 0 {
-        3
-    } else {
-        cx.call(GuestCall::new(CACHE_STATE).eax(path)).await?.eax
-    };
+    let (path, state) = selected_cache(&cx).await?;
     match state {
         2 => {
             if cx.call(GuestCall::new(MUSIC_FADE_COMPLETE)).await?.eax as u8 != 0 {
@@ -158,6 +183,13 @@ async fn acknowledge(cx: Cx) -> EntryResult {
 pub(super) fn place(b: &mut hooks::Builder) {
     b.raw()
         .implement_async(
+            &points::UI_LOADING_MUSIC,
+            "update campaign loading music",
+            |cx| Box::pin(update_music(cx)),
+        )
+        .replaces_guest();
+    b.raw()
+        .implement_async(
             &points::UI_LOADING_WIDGET_UPDATE,
             "update campaign loading widget",
             |cx| Box::pin(update(cx)),
@@ -205,6 +237,75 @@ mod tests {
     const CHILD: u32 = 0x6600;
     const STACK: u32 = 0x9000;
     const PATH: u32 = 0x7308;
+
+    #[test]
+    fn music_writes_the_supplied_controller_at_the_retail_cache_threshold() {
+        use engine::map_status;
+
+        const MUSIC: u32 = 0x71000;
+        for (level, state, weight, span, eax, flag) in [
+            (0, 0, 0.0, 0, 0, 1),
+            (PATH - 8, 0, 0.0, 0, 0, 1),
+            (PATH - 8, 1, 3.99, 0, 0, 0),
+            (PATH - 8, 1, 3.99, -1, 0, 0x77),
+            (PATH - 8, 1, 4.0, 999, 1000, 0x77),
+            (PATH - 8, 1, 4.0, 1000, 1000, 0),
+            (PATH - 8, 2, 0.0, 0, 0, 0),
+            (PATH - 8, 3, 0.0, 0, 0, 1),
+            (PATH - 8, 9, 0.0, 0, 6, 0x77),
+        ] {
+            let mut m = FakeGuest::new();
+            m.put_u32(MUSIC + 8, 0x77);
+            if state == 1 {
+                // Pending files contribute zero towards the map's weight.
+                // Select the campaign wigl through the same matg as progress.
+                m.put_u32(0x004e_0350, 0x1100)
+                    .put_u32(0x004e_034c, 0x2000)
+                    .put_u32(0x2110, 1)
+                    .put_u32(0x2114, 0x3000)
+                    .put_u32(0x308c, 3)
+                    .put_u32(0x004e_3b44, 0x4000)
+                    .put_u32(0x4038, 0x5000)
+                    .put_u32(0x5004, 4)
+                    .put_u32(0x4048, 0x6000)
+                    .put_u32(0x61c0, span as u32)
+                    .put_u32(map_status::LOCALE, 0)
+                    .map(
+                        map_status::SLOT_PATHS,
+                        map_status::SLOTS * map_status::SLOT_STRIDE,
+                    )
+                    .map(map_status::REQUESTS, map_status::REQUEST_BYTES as u32)
+                    .map(map_status::QUEUE, map_status::QUEUE_BYTES as u32)
+                    .put(PATH, b"levels\\mission\0")
+                    .put(0x1000, b"shared\0")
+                    .put_f32(0x0045_e31c, weight);
+                for ptr in [0x0046_87fc, 0x0046_8800, 0x0046_8804, 0x0046_8808] {
+                    m.put_u32(ptr, 0x1000);
+                }
+            }
+            let regs = Regs {
+                edi: MUSIC,
+                ..Default::default()
+            };
+            let run = testing::run(&|cx| Box::pin(update_music(cx)), m, regs, |call, _| {
+                let eax = match call.target {
+                    SELECTED_LEVEL => level,
+                    CACHE_STATE => {
+                        assert_ne!(level, 0);
+                        assert_eq!(call.eax, Some(PATH));
+                        state
+                    }
+                    target => panic!("unexpected music call {target:#x}"),
+                };
+                Regs {
+                    eax,
+                    ..Default::default()
+                }
+            });
+            assert_eq!(run.result, Ok(Ret::new(eax, 0)));
+            assert_eq!(run.guest.u32(MUSIC + 8).unwrap(), flag);
+        }
+    }
 
     fn tick(state: u32, share: f32, dialog: bool, posted: bool) -> testing::Run {
         let mut m = FakeGuest::new();

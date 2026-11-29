@@ -212,6 +212,11 @@ A ready map starts the campaign when the menu music fade has finished and the
 progress float is within the retail epsilon of 1. The tick then advances
 progress and moves bitmap child 1 across the width of the screen.
 
+The loading music callback (`0x235c4a`) keeps menu music on for an absent
+or failed selection and starts the fade when the map is ready. During a
+copy it starts the fade when the estimated time remaining falls within the
+selected scenario's `wigl` music fade duration.
+
 The progress callback (`0x2c52e7`) measures cache progress from its starting
 fraction and mixes it with the menu music timer at weights of 70% and 30%.
 The published progress can only increase. Elapsed kernel ticks and the

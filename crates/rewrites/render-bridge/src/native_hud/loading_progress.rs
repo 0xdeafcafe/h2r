@@ -16,7 +16,7 @@ const STAMP: u32 = 0x0050_9338;
 
 /// 0x235ca9 reads the music fade duration from the current scenario's wigl.
 /// Retain read faults when using the overlay's shared tag lookup.
-fn duration(m: &dyn GuestMemory) -> Result<f32, MemFault> {
+fn duration(m: &dyn GuestMemory) -> Result<i32, MemFault> {
     struct Read<'a>(&'a dyn GuestMemory, Cell<Option<MemFault>>);
     impl scene_extract::GuestRead for Read<'_> {
         fn read_u32(&self, at: u32) -> Option<u32> {
@@ -32,13 +32,18 @@ fn duration(m: &dyn GuestMemory) -> Result<f32, MemFault> {
         })
     })?;
     match tag {
-        None | Some(0) => Ok(0.0),
-        Some(wigl) => Ok(m.i32(wigl.wrapping_add(0x1c0))? as f32),
+        None | Some(0) => Ok(0),
+        Some(wigl) => m.i32(wigl.wrapping_add(0x1c0)),
     }
 }
 
-fn update(m: &mut dyn GuestMemory, raw: f32) -> Result<(f32, u32), MemFault> {
+pub(super) fn fade_estimate(m: &dyn GuestMemory, path: u32) -> Result<(i32, i32), MemFault> {
     let span = duration(m)?;
+    Ok((cache::remaining_ms(m, path)?, span))
+}
+
+fn update(m: &mut dyn GuestMemory, raw: f32) -> Result<(f32, u32), MemFault> {
+    let span = duration(m)? as f32;
     let now = system_time(m)?;
     let elapsed = now.wrapping_sub(m.u32(STAMP)?);
     m.set_u32(STAMP, now)?;

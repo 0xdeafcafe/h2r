@@ -575,6 +575,7 @@ fn campaign_loading_keeps_every_entry_when_the_hud_is_off() {
         &p::UI_LOADING_WIDGET_DISPOSE,
         &p::UI_LOADING_START,
         &p::UI_LOADING_CLOSE,
+        &p::UI_LOADING_MUSIC,
         &p::UI_LOADING_PROGRESS,
         &p::UI_LOADING_DRAW,
         &p::CACHE_PROGRESS_DRAW,
