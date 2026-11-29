@@ -123,6 +123,8 @@ pub enum Body {
     Stop,
     /// `0x126400`: every sound finished with [`Reason::Cleared`].
     StopAll,
+    /// `0x1264c0`: the save and revert callback ([`map_state::stop_sounds`]).
+    StopFlags,
     /// `0x126660`: the blend of the two background ambience slots (sound
     /// globals `+0x1a8`, `0x1c` bytes each) toward the candidates
     /// ([`crate::sim_sound::ambience::blend`]); the listener update reads
@@ -193,6 +195,7 @@ pub static ENTRIES: &[Entry] = &[
     e(&points::SOUND_START_LAYER_PLAY, Body::StartLayerPlay),
     e(&points::SOUND_STOP_INSTANCE, Body::Stop),
     e(&points::SOUND_STOP_ALL, Body::StopAll),
+    e(&points::SOUND_STOP_FLAGS, Body::StopFlags),
     e(&points::SOUND_AMBIENCE_SELECT, Body::Ambience),
     e(&points::SOUND_ENVIRONMENT_SET, Body::Environment),
     e(&points::SOUND_FIRST_LISTENER, Body::FirstListener),
@@ -982,6 +985,12 @@ pub async fn run(cx: Cx, table: Shared, entry: &'static Entry) -> EntryResult {
             let calls = map_state::map_dispose(&cx, &table).await?;
             lock(&table).ledger.entry_guest_calls += calls;
             Ok(Ret::new(0, 0))
+        }
+        Body::StopFlags => {
+            let flags = cx.arg(0)?;
+            let calls = map_state::stop_sounds(&cx, &table, flags).await?;
+            lock(&table).ledger.entry_guest_calls += calls;
+            Ok(Ret::new(0, 4))
         }
         Body::BspLoaded => {
             let calls = map_state::bsp_loaded(&cx, &table).await?;

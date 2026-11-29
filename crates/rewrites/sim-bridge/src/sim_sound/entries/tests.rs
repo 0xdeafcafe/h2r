@@ -39,6 +39,9 @@ impl Levels for Refusing {
 fn tags() -> TagTable {
     let mut t = TagTable::default();
     t.sounds.insert(TAG, SoundTag { range_count: 1, promotion: 0xff, ..SoundTag::default() });
+    for n in 2..=4 {
+        t.sounds.insert(TagIndex(0xe100_0000 + n), SoundTag { range_count: 1, promotion: 0xff, ..SoundTag::default() });
+    }
     t.ranges.push(PitchRange { natural: [0, 0], playable: [0, 0], first_permutation: 0, count: 1 });
     t.permutations.push(Permutation { skip: 0, length_ms: Some(100) });
     t
@@ -853,4 +856,85 @@ fn a_paused_map_dispose_does_not_fade_and_the_stop_unpauses() {
     let c = t.sounds.counters();
     assert_eq!((c.ended(Reason::Faded), c.ended(Reason::Cleared)), (0, 1));
     assert_eq!(r.guest.u8(GLOBALS + sg::PAUSED), Ok(0));
+}
+
+/// A guest whose tags 1 to 4 name classes `0x20`, `0x26`, 3 and 4 (tag data
+/// `+2`), the classes' row of 3 keeping a fading sound (`+0x4c` 1) and
+/// 4's not, with the driver, the dialogue and the pause time `0x1264c0`
+/// resets mapped.
+fn stop_flags_guest() -> FakeGuest {
+    let mut g = guest(1);
+    g.map(RECORD + 0x1000, 0x4000).map(0x0041_0000, 0x1000).map(0x0051_e000, 0x1000).map(0x0050_2000, 0x1000);
+    g.put_u32(0x0041_1690, RECORD + 0x80).put_u32(0x0051_ebe4, RECORD + 0x1000).put_u32(0x004e_d288, RECORD + 0x100);
+    let (globals, block, def, classes) = (TIME + 0x3300, TIME + 0x3400, TAGS + 0x600, TIME + 0x3700);
+    g.put_u32(points::GLOBALS_TAG.base, globals).put_u32(globals + 0xc0, 1).put_u32(globals + 0xc4, block);
+    g.put_u32(block + 4, 8).put_u32(TAGS + 8 * 16 + 8, def).put_u32(def + 4, classes);
+    g.put_u8(classes + 3 * 0x5c + 0x4c, 1).put_u8(classes + 4 * 0x5c + 0x4c, 0);
+    for (n, class) in [(1, 0x20u8), (2, 0x26), (3, 3), (4, 4)] {
+        let sound = TAGS + 0x200 + 0x40 * n;
+        g.put_u32(TAGS + n * 16 + 8, sound).put_u8(sound + 2, class).put_u8(sound + 0xc, 0xff);
+    }
+    g
+}
+
+fn admit_tag(t: &Shared, n: u32, fading: bool) -> Handle {
+    let tag = TagIndex(0xe100_0000 + n);
+    let mut t = lock(t);
+    let h = t.sounds.admit(&mut Rng::new(n), &tags(), Request { selection: Some((0, 0)), level: 10.0, ..Request::new(tag) }, 0).unwrap();
+    if fading {
+        assert!(t.sounds.stop(h, 0, 9, &mut NullOwners));
+    }
+    h
+}
+
+#[test]
+fn stop_flags_zero_ends_every_sound_unpauses_and_flushes_the_driver() {
+    let t = table(Arc::new(Flat(10.0)));
+    let (playing, fading) = (admit_tag(&t, 1, false), admit_tag(&t, 3, true));
+    let mut g = stop_flags_guest();
+    g.put_u8(GLOBALS + sg::PAUSED, 1).put_u32(0x0041_1690 + 0, RECORD + 0x80).put_u32(RECORD + 0x80, 77).put_u32(RECORD + 0x120, 5);
+    g.put_u32(GLOBALS + sg::ENV, 9).put_u32(GLOBALS + sg::ENV_NEXT, 8);
+    g.put_u32(STACK + 4, 0);
+    let r = run_body(&t, Body::StopFlags, g, regs(), |_, _| Regs::default());
+    assert_eq!(r.result, Ok(Ret::new(0, 4)));
+    let targets: Vec<u32> = r.calls.iter().map(|c| c.target).collect();
+    assert_eq!(targets, [map_state::DRIVER_FLUSH]);
+    let t = lock(&t);
+    assert!(t.sounds.get(playing).is_none() && t.sounds.get(fading).is_none(), "no class rule without bit 5, even for class 0x20");
+    assert_eq!(t.sounds.counters().ended(Reason::Cleared), 2);
+    assert_eq!(r.guest.u8(GLOBALS + sg::PAUSED), Ok(0));
+    assert_eq!(r.guest.u32(GLOBALS + sg::ENV), Ok(NONE));
+    assert_eq!(r.guest.u32(GLOBALS + sg::PAUSE_TIME), Ok(77));
+    assert_eq!(r.guest.u32(RECORD + 0x120), Ok(0));
+}
+
+#[test]
+fn stop_flags_with_the_class_rules_keep_what_the_classes_spare() {
+    let t = table(Arc::new(Flat(10.0)));
+    // Class 0x20 and a fading sound of class 3 stay; class 0x26, a
+    // playing sound of class 3, and class 4 (fading or playing) end.
+    let kept = admit_tag(&t, 1, false);
+    let fading_kept = admit_tag(&t, 3, true);
+    let spared = admit_tag(&t, 2, false);
+    let ends = [admit_tag(&t, 3, false), admit_tag(&t, 4, true), admit_tag(&t, 4, false)];
+    let mut g = stop_flags_guest();
+    g.put_u8(GLOBALS + sg::PAUSED, 1).put_u32(STACK + 4, 1 << 5);
+    let r = run_body(&t, Body::StopFlags, g.clone(), regs(), |c, _| panic!("no guest call: {:#x}", c.target));
+    assert_eq!(r.result, Ok(Ret::new(0, 4)));
+    {
+        let t = lock(&t);
+        assert!(t.sounds.get(kept).is_some() && t.sounds.get(fading_kept).is_some());
+        assert!(t.sounds.get(spared).is_none());
+        assert!(ends.iter().all(|h| t.sounds.get(*h).is_none()));
+        assert_eq!(t.sounds.counters().ended(Reason::Cleared), 4);
+        assert_eq!(t.sounds.get(kept).unwrap().start, 1, "a kept sound's clock restarts");
+    }
+    assert_eq!(r.guest.u8(GLOBALS + sg::PAUSED), Ok(1), "bit 5 leaves the pause");
+    // Bit 6 ends class 0x26 too.
+    let t = table(Arc::new(Flat(10.0)));
+    let (kept, spared) = (admit_tag(&t, 1, false), admit_tag(&t, 2, false));
+    g.put_u32(STACK + 4, (1 << 5) | (1 << 6));
+    run_body(&t, Body::StopFlags, g, regs(), |_, _| panic!("no guest call"));
+    let t = lock(&t);
+    assert!(t.sounds.get(kept).is_some() && t.sounds.get(spared).is_none());
 }

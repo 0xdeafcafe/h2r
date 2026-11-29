@@ -2248,6 +2248,8 @@ points! { ALL;
     SOUND_START_LAYER_RUN @ 0x0021_d630: [fn(start: stack 0, mode: stack 1) -> eax ret 8]; "docs/engine/sound-instances.md";
     /// Finish every sound instance with reason `0xA`.
     SOUND_STOP_ALL @ 0x0012_6400: [fn() ret 0]; "docs/engine/sound-instances.md";
+    /// The sound manager's save and revert callback (the 20-entry list at `0x46e348`, walked by `0x199540` with the revert's flags): unpause, delete the start rows, finish the sounds, flush the driver, reset the pause time, environment and dialogue words. Flag bit 5 applies the class rules, bit 6 spares class `0x26`.
+    SOUND_STOP_FLAGS @ 0x0012_64c0: [fn(flags: stack 0) ret 4]; "docs/engine/sound-instances.md";
     /// Choose the background ambience sounds from a candidate list (sound globals `+0x1ac`).
     SOUND_AMBIENCE_SELECT @ 0x0012_6660: [fn(candidates: eax) ret 0]; "docs/engine/sound-instances.md";
     /// Set the sound environment: current, previous and blend at sound globals `+0x1f8`.

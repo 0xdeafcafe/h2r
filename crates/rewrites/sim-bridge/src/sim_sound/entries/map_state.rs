@@ -4,12 +4,14 @@
 
 use guest_layout::entry::{Cx, EntryError, GuestCall};
 use guest_layout::points;
-use guest_layout::MemFault;
-use sim_sound::owners::Reason;
+use guest_layout::{GuestMemory, MemFault};
+use sim_sound::instances::{Handle, TagIndex};
+use sim_sound::owners::{Phase, Reason};
 use sim_sound::schedule::duration_ticks;
 
 use super::{NONE, STOP_FADE_MS, Shared, lock, sg, sound_on, unit_calls, with_units};
 use crate::sim_sound::clock::system_time;
+use crate::sim_sound::guest_tags;
 
 /// `0x16b7a0`: delete every datum of the array in `esi` (`data_delete_all`).
 pub const DELETE_ALL: u32 = 0x0016_b7a0;
@@ -48,32 +50,83 @@ const BSP: u32 = 0x004e_0348;
 const PAUSE_TIME: u32 = 0x80;
 const AFTER_PAUSE: u32 = 0x84;
 
-/// `0x1264c0(0)`: unpause, finish every sound (the table's stop-all), the
-/// driver's flush, then the pause time, the environment and the dialogue's
-/// words reset. The start rows go first (`0x21d4d0`), then every sound
-/// ends `Cleared`. Called with 0, so the class rule that spares a sound
-/// (`0x1265a6`) is never reached: only `0x1257b0` calls it. The loops'
-/// query `0x21a1e0` and the pump `0x125d60` change nothing.
-async fn stop_all_sounds(cx: &Cx, table: &Shared) -> Result<u64, EntryError> {
+/// `0x1264c0`'s flags: bit 5 applies the class rules below (clear, every
+/// sound ends and the manager unpauses); bit 6 ends class [`SPARED`]'s
+/// sounds too.
+pub mod stop_flags {
+    pub const CLASS_RULES: u32 = 1 << 5;
+    pub const END_SPARED: u32 = 1 << 6;
+}
+/// The sound class `0x1264c0` never ends (tag data `+2`).
+pub const KEPT: i8 = 0x20;
+/// The sound class it ends only with [`stop_flags::END_SPARED`].
+pub const SPARED: i8 = 0x26;
+/// The class row's byte `+0x4c` (`0x221810`): 1 keeps a fading sound.
+const CLASS_KEEPS_FADING: u32 = 0x4c;
+
+/// `0x1264c0`'s test of one sound under the class rules (`0x12655e` to
+/// `0x1265c1`): a [`KEPT`] class stays; a [`SPARED`] one stays unless
+/// bit 6; any other ends, except a fading one (state byte 1 to 4) whose
+/// class row says 1 at `+0x4c`. A playing sound of another class ends.
+fn survives(m: &dyn GuestMemory, tag: TagIndex, fading: bool, flags: u32) -> Result<bool, MemFault> {
+    let def = guest_tags::definition(m, tag.0)?;
+    Ok(match m.u8(def.wrapping_add(2))? as i8 {
+        KEPT => true,
+        SPARED => flags & stop_flags::END_SPARED == 0,
+        _ => fading && m.u8(guest_tags::class_row(m, def)?.wrapping_add(CLASS_KEEPS_FADING))? == 1,
+    })
+}
+
+/// `0x1264c0(flags)`, the save and revert callback (and `0x1257b0`'s stop
+/// with flags 0): unpause unless bit 5, then with sound on the start rows
+/// go (`0x21d4d0`) and every sound ends `Cleared`, sparing what the class
+/// rules keep when bit 5 is set (a kept sound's clock restarts), then the
+/// driver's flush (`0x21f290`; the pump `0x125d60` with bit 5, which does
+/// nothing here). The pause time, the environment and the dialogue's words
+/// reset after. The loops' query `0x21a1e0` (bit 5 clear) changes nothing.
+/// Returns the guest calls made.
+pub async fn stop_sounds(cx: &Cx, table: &Shared, flags: u32) -> Result<u64, EntryError> {
     let mut calls = 0;
+    let rules = flags & stop_flags::CLASS_RULES != 0;
     let g = cx.read(|m| m.u32(points::SOUND_GLOBALS.base))?;
-    cx.write(|m| -> Result<(), MemFault> {
-        if m.u8(g.wrapping_add(sg::PAUSED))? != 0 {
-            m.set_u8(g.wrapping_add(sg::BUSY), 1)?;
-            m.set_u8(g.wrapping_add(sg::PAUSED), 0)?;
-            m.set_u8(g.wrapping_add(sg::BUSY), 0)?;
-        }
-        Ok(())
-    })?;
+    if !rules {
+        cx.write(|m| -> Result<(), MemFault> {
+            if m.u8(g.wrapping_add(sg::PAUSED))? != 0 {
+                m.set_u8(g.wrapping_add(sg::BUSY), 1)?;
+                m.set_u8(g.wrapping_add(sg::PAUSED), 0)?;
+                m.set_u8(g.wrapping_add(sg::BUSY), 0)?;
+            }
+            Ok(())
+        })?;
+    }
     if cx.read(|m| m.u8(g.wrapping_add(sg::ON[0])))? != 0 {
+        let kept: Vec<Handle> = if rules {
+            let sounds: Vec<_> = lock(table)
+                .sounds
+                .instances()
+                .iter()
+                .map(|(h, i)| (h, i.tag, matches!(i.phase, Phase::Fading { .. })))
+                .collect();
+            cx.read(|m| {
+                sounds
+                    .into_iter()
+                    .filter(|&(_, tag, fading)| survives(m, tag, fading, flags).unwrap_or(false))
+                    .map(|(h, ..)| h)
+                    .collect()
+            })
+        } else {
+            Vec::new()
+        };
         let (events, units) = with_units(cx, table, |t, host, tick| {
             t.sounds.starts_free_all();
-            t.sounds.finish_all(Reason::Cleared, tick, host)
+            t.sounds.finish_except(&kept, Reason::Cleared, tick, host)
         })?;
         lock(table).outbox.extend(events);
         unit_calls(cx, table, units).await?;
-        cx.call(GuestCall::new(DRIVER_FLUSH)).await?;
-        calls += 1;
+        if !rules {
+            cx.call(GuestCall::new(DRIVER_FLUSH)).await?;
+            calls += 1;
+        }
     }
     cx.write(|m| -> Result<(), MemFault> {
         let now = system_time(&*m)?;
@@ -108,7 +161,7 @@ pub async fn map_dispose(cx: &Cx, table: &Shared) -> Result<u64, EntryError> {
         let (events, _) = with_units(cx, table, |t, _, tick| t.sounds.fade_mark_all(tick, ticks))?;
         lock(table).outbox.extend(events);
     }
-    calls += stop_all_sounds(cx, table).await?;
+    calls += stop_sounds(cx, table, 0).await?;
     lock(table).sounds.loops_delete_all();
     let (loops, companions) = cx.read(|m| -> Result<(u32, u32), MemFault> { Ok((m.u32(LOOPS)?, m.u32(COMPANIONS)?)) })?;
     cx.write(|m| -> Result<(), MemFault> {

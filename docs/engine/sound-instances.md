@@ -304,6 +304,8 @@ The walk's `OwnerPoll` for a sound start (`0x127f10`): its sound's `own` is aliv
 
 The guest keeps calling sound code until its callers are Rust. Each entry below has a Rust body over `Sounds` (`sim_sound::entries::ENTRIES`, one `Body` a row); nothing behind them is reached. A body whose guest state is not in the table yet refuses every call by name: it returns its empty answer (no handle, false, nothing) and counts `sound.refused_entry.<address>`.
 
+The direct callers come from the lifted call graph; a pool reader is also reached through a pointer in the image. The xbe's pointers to pool readers are `0x1264c0` (the save and revert list, `0x46e350`), `0x18c8c0` and `0x18c910` (the dialogue owner tables), `0x21d970`, `0x21d9f0`, `0x21da90` and `0x21db30` (the start tables `0x44a1c0` to `0x44a1e0`) and `0x21ac30`, `0x21adb0` (the loop tables `0x44a114`, `0x44a120`). Only `0x1264c0` is called by guest code; the owner and start table slots are read by `Sounds`, and the loop slots only by the loop update the table replaces.
+
 | Entry | Direct callers | Body |
 |---|---|---|
 | `0x1253d0`, `0x125600` | `0x12000`, `0x12080` | `sim_sound::lifecycle`: create and dispose in Rust ([Lifecycle](#lifecycle)), the pool and channel globals (`[0x4e637c]`, `[0x4e6378]`) left 0, then a fresh `Sounds`; the drop empties the table first |
@@ -315,6 +317,7 @@ The guest keeps calling sound code until its callers are Rust. Each entry below 
 | `0x21d390`, `0x21d630`, `0x21d2c0`, `0x21d360` | `0x18c125`, `0x225da6`, `0x225ea5`, `0x225e42` | the start layer over its rows (`entries::start_layer`): the walk, a run in a mode, a tag start, a stop |
 | `0x126360` `SOUND_STOP_INSTANCE` | `0x166992`, `0x189ee0`, `0x18a380`, `0x22beb5` | `stopping`, then `Fading` over 300 ms (`0x1263e5`) |
 | `0x126400` | `0x159e20` | the start rows deleted (`0x21d4d0`, `Sounds::starts_free_all`), then each instance still playing (state byte `+2` 0) finished with `Cleared` (reason `0xA`, `0x12646b`); a fading one is left |
+| `0x1264c0(flags)` | the save and revert list `0x46e348`, walked by `0x199540`; `0x1257b0` with 0 | `map_state::stop_sounds`: unless flag bit 5, the manager unpauses; with sound on, the start rows deleted (`0x21d4d0`) and every sound finished with `Cleared`, then the driver's flush `0x21f290` (bit 5: the pump `0x125d60`, nothing here). With bit 5 the class rules spare sounds (`Sounds::finish_except`): tag data `+2` class `0x20` stays, class `0x26` stays unless flag bit 6, any other class ends except a fading sound (state byte 1 to 4) whose class row byte `+0x4c` is 1 (`0x221810`). A kept sound's clock restarts (`+0x8c` is -1 in retail, the sound's `start` tick here). Then the pause time, the environment words and the dialogue's words reset |
 | `0x126660` | `0x18be4b` | the blend of the two background ambience slots (sound globals `+0x1a8`, `0x1c` bytes each) toward the candidates in `eax`, ported (`sim_bridge::sim_sound::ambience::blend`); `0x127400` reads the slots |
 | `0x1272c0` | `0x18c0d0` | the environment words (sound globals `+0x1f8` to `+0x204`), ported |
 | `0x125360` | `0x18c57a` | the first mapped user's listener, or 0, ported |
