@@ -34,6 +34,8 @@ mod final_channels;
 mod graph;
 #[path = "manager_differential/resource.rs"]
 mod resource;
+#[path = "manager_differential/consumers.rs"]
+mod consumers;
 
 const RAM: usize = 8 << 20;
 const DATA: u32 = 0x0061_0000;
@@ -106,6 +108,7 @@ struct Harness<'a> {
     bodies: BTreeMap<u32, &'static manager::Body>,
     seen: BTreeSet<(u32, u32)>,
     graph_names: manager::GraphNames,
+    event_payloads: manager::EventPayloads,
     resources: manager::ResourceState,
 }
 
@@ -128,9 +131,10 @@ impl<'a> Harness<'a> {
         ).collect();
         entries.extend([0x1ce110, 0x1d9320, 0x1daea0, 0x1dafc0, 0x1daff0, 0x1db170, 0x1dbc80, 0x1dd4c0, 0x1dd560, 0x1dd7c0, 0x1dd840, 0x1dd9d0, 0x1ddb40, 0x279d80, 0x279e40, 0x27a060, 0x27a380, 0x2963f0]);
         entries.extend([0x123680, 0x1236f0, 0x1237a0, 0x1237e0, 0x1239d0]);
+        entries.extend([0xbf600, 0x166cd1, 0x166d50, 0x166d62]);
         let registered: BTreeSet<_> = bodies.keys().copied().collect();
         assert_eq!(registered, entries, "manager entry inventory");
-        Self { template, native, physical, bodies, seen: BTreeSet::new(), graph_names: manager::GraphNames::default(), resources: manager::ResourceState::default(), code: image.original() }
+        Self { template, native, physical, bodies, seen: BTreeSet::new(), graph_names: manager::GraphNames::default(), event_payloads: manager::EventPayloads::default(), resources: manager::ResourceState::default(), code: image.original() }
     }
 
     fn begin(
@@ -163,6 +167,8 @@ impl<'a> Harness<'a> {
         let expected = original_boundary(&mut self.code, body, &mut original, mem);
         let actual = if entry == manager::GRAPH_RECORD {
             manager::run_graph_record(regs, &mut self.native, &mut self.graph_names)
+        } else if manager::is_event_consumer(pc) {
+            manager::run_event_consumer(regs, &mut self.native, pc, &mut self.event_payloads)
         } else if manager::uses_resource_state(entry) {
             manager::run_resource(regs, &mut self.native, pc, &mut self.resources)
         } else {
@@ -281,6 +287,7 @@ fn every_manager_entry_and_return_site() {
     final_channels::cases(&mut h);
     graph::cases(&mut h);
     resource::cases(&mut h);
+    consumers::cases(&mut h);
     let required: BTreeSet<_> = h.bodies.values().flat_map(|b| {
         std::iter::once(b.entry).chain(b.sites.iter().copied()).map(move |pc| (b.entry, pc))
     }).collect();
