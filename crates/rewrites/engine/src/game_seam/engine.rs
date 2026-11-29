@@ -168,7 +168,7 @@ pub(crate) mod tests {
     pub(crate) fn guest() -> FakeGuest {
         let mut g = FakeGuest::new();
         g.map(0x0051_0000, 0x1_0000).map(0x004e_6000, 0x4000).map(ENGINES & !0xfff, 0x1000);
-        g.map(G, 0x2000).map(E, 0x1000).map(T, 0x100).map(ENGINE_AT, 0x100).map(VTABLE, 0x100);
+        g.map(G, 0x2000).map(E, 0x2000).map(T, 0x100).map(ENGINE_AT, 0x100).map(VTABLE, 0x100);
         g.put_u32(GAME, G).put_u32(ENGINE, E).put_u32(TIME, T);
         g.put_u32(G + INDEX, 1).put_u32(ENGINES + 4, ENGINE_AT).put_u32(ENGINE_AT, VTABLE).put_u32(VTABLE + 0x90, 0x5555);
         g.put_u16(T + 2, 30).put_u32(T + 8, 77);

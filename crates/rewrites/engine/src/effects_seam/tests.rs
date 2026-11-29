@@ -45,6 +45,8 @@ pub(crate) fn answer(_: &GuestCall, _: &mut dyn GuestMemory) -> Regs {
 fn row_guest() -> FakeGuest {
     let mut g = guest();
     g.map(TAGS & !0xfff, 0x1000).map(TAG_TABLE, 0x1000).map(TAG_DATA, 0x1000);
+    // The default marker and colour, the split-screen pointer and the render-state cache: zero words.
+    g.map(0x0046_8000, 0x1000).map(0x0051_0000, 0x1000).map(0x0050_9000, 0x1000);
     g.put_u32(TAGS, TAG_TABLE).put_u32(TAG_TABLE + 16 + 8, TAG_DATA).put_u32(TAG_DATA, 4);
     g
 }

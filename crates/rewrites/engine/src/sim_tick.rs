@@ -1260,6 +1260,8 @@ mod tests {
         // No game engine: the game globals at a zero page, table slot 0.
         g.map(crate::game_seam::engine::GAME, 4).map(GAME_GLOBALS, 0x1000).put_u32(crate::game_seam::engine::GAME, GAME_GLOBALS);
         g.map(crate::game_seam::engine::ENGINES, 4);
+        // The effects row's globals (the default marker and colour, the linked-scale word): zero pages.
+        g.map(0x0046_8000, 0x1000).map(0x0043_f000, 0x1000);
         // First person: no local user is mapped to a player.
         g.map(crate::players_phases::BLOCK, 4).map(crate::players_phases::GLOBALS, 4).map(PLAYERS_GLOBALS, 0x20);
         g.put_u32(crate::players_phases::GLOBALS, PLAYERS_GLOBALS);
@@ -1515,7 +1517,7 @@ mod tests {
         assert_eq!(callout_rows(ENVELOPE_TABLE, S::Objects), 1);
         assert_eq!((callout_rows(WORLD_TABLE, S::Objects), callout_rows(WORLD_TABLE, S::Rng)), (1, 1));
         assert_eq!(callout_rows(WORLD_TABLE, S::Players), 0);
-        assert_eq!(callout_rows(SYSTEMS, S::Rng), 0, "no World row of the real table calls out into the RNG");
+        assert_eq!(callout_rows(SYSTEMS, S::Rng), 34, "the real table's World rows call out into the RNG 34 times (seam-ledger.toml)");
     }
 
     #[test]

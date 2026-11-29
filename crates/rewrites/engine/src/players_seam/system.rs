@@ -123,12 +123,15 @@ mod tests {
         assert_eq!(w.rng.state(), 0x5eed);
     }
 
-    /// Row 18 takes no record: no mask and no entries.
+    /// Row 18 takes no record: no mask, and the entries stay the env's zeroed defaults.
     #[test]
     fn enter_without_a_record_reads_no_entries() {
         let (mut w, mut g) = (world(), guest());
         enter(&mut w, &mut g, None).unwrap();
-        assert!(w.get::<PlayersState>().env.entries.is_empty());
+        let env = &w.get::<PlayersState>().env;
+        assert_eq!(env.mask, 0);
+        assert_eq!(env.entries.len(), ENTRIES);
+        assert!(env.entries.iter().all(|e| *e == sim_players::system::entry::Entry::default()));
     }
 
     /// No game loaded: the players and the objects are empty, not a fault.

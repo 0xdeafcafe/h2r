@@ -34,6 +34,8 @@ fn run_with(
             Ok(Ret::new(0, 0))
         })
     };
+    let mut g = g;
+    retail_globals(&mut g);
     let run = entry::testing::run(&f, g, Regs { esp: STACK, ..Default::default() }, answer);
     assert_eq!(run.result, Ok(Ret::new(0, 0)));
     (run, game)
@@ -48,6 +50,37 @@ fn run_entry(g: FakeGuest, entry: u32, dt: f32) -> (Vec<u32>, FakeGuest, Shared)
 
 fn targets(run: &entry::testing::Run) -> Vec<u32> {
     run.calls.iter().map(|c| c.target).collect()
+}
+
+/// Maps the globals every game row's import reads (the rows of the engine,
+/// results, rounds and save arms import every record), as retail has them:
+/// each pointer there points at a zeroed block unless the test set it. A
+/// test's own pages and pointers win.
+fn retail_globals(g: &mut FakeGuest) {
+    const ZERO: u32 = 0x0066_0000;
+    g.map(ZERO, 0x4000);
+    for page in [
+        0x0045_d000, 0x0045_e000, 0x0047_0000, 0x004c_f000, 0x004e_0000, 0x004e_3000, 0x004e_6000, 0x004e_8000,
+        0x004e_9000, 0x004f_5000, 0x0051_0000, 0x0051_1000, 0x0051_e000, 0x0054_7000, 0x0055_e000,
+    ] {
+        g.map(page, 0x1000);
+    }
+    g.map(guest_layout::points::GAME_TIME.base & !0xfff, 0x1000);
+    for at in [
+        engine::GAME,
+        engine::ENGINE,
+        clock::BLOCK,
+        clock::TABLE,
+        timers::TABLE,
+        save::WORLD,
+        check::PLAYERS,
+        engine::PLAYERS_ARRAY,
+        guest_layout::points::GAME_TIME.base,
+    ] {
+        if g.u32(at) == Ok(0) {
+            g.put_u32(at, ZERO);
+        }
+    }
 }
 
 fn base() -> FakeGuest {
@@ -171,6 +204,8 @@ fn opening_stamps_the_time_and_the_first_open_local_machine() {
     g.put_u8(results::OPENED, 0);
     let m2 = results::BLOCK + 0xdc24 + 0xb * 2;
     g.put_u16(m2, 0x1001).put_u8(m2 + 6, 1).put_u8(m2 + 8, 1);
+    // Player 0 (on machine 1, id 0x1001) is in use: step 6 clears the machine rows no used player names.
+    g.put_u8(results::PLAYER_ROWS - 1, 1);
     let (run, _) = run_with(g, results::ENTRY, 0.25, |c, _| Regs {
         eax: if c.target == results::TIME { 0x1234_5678 } else { 0 },
         ..Default::default()
