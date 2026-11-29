@@ -893,7 +893,7 @@ mod tests {
         assert_eq!(layout_cause("the overlay refused it: Geometry"), "geometry");
         assert_eq!(layout_cause("font 3 does not lay out the text"), "font");
         assert_eq!(layout_cause("9 widgets past the 256 the guest collects"), "widgets");
-        assert_eq!(MenuRefusal::Layout("clip").counter(), Ui::OverlayMenuRefusedUnlisted);
+        assert!(matches!(MenuRefusal::Layout("clip").counter(), Ui::OverlayMenuRefusedUnlisted));
         assert!(!host_draws(MenuRefusal::Layout("clip")));
     }
 
