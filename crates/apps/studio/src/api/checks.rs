@@ -3,7 +3,7 @@
 //! [`super::seams`]). docs/editor/agent-api.md, "Content checks".
 //!
 //! A check is a row of [`CHECKS`]: its area (`models`, `sounds`, `ui`,
-//! `hud`), its name (the method that shows the same findings in detail)
+//! `hud`, `markers`, `stage`), its name (the method that shows the same findings in detail)
 //! and a function from the app and the optional `target` to
 //! [`Finding`]s, or why it could not run. Adding a check is one row.
 
@@ -79,7 +79,7 @@ pub struct ContentCheck {
 }
 
 /// The areas `what` may name, besides `all`.
-pub const AREAS: [&str; 5] = ["models", "sounds", "ui", "hud", "markers"];
+pub const AREAS: [&str; 6] = ["models", "sounds", "ui", "hud", "markers", "stage"];
 
 /// Every content check, in the order they run. One row each.
 pub const CHECKS: &[ContentCheck] = &[
@@ -113,6 +113,13 @@ pub const CHECKS: &[ContentCheck] = &[
         name: "markers.check",
         run: super::markers_check::check,
     },
+    // The content stage: the last `stage.run`'s failed checks, or why the
+    // stage is skipped (no disc, no image, no own game).
+    ContentCheck {
+        area: "stage",
+        name: m::STAGE_RUN,
+        run: super::stage_checks::check,
+    },
 ];
 
 /// The provider.
@@ -121,8 +128,8 @@ pub struct Checks;
 
 const RUN: MethodDef = def(
     m::CHECK_RUN,
-    "Run every registered content check (or one area's: models, sounds, ui, hud, markers) over the open map and document and our own content, in one list: each finding's area, code, severity (error, warning, note), message, target and file. `target` narrows each check to one thing (an object tag, a clip id or prefix, a snd! tag, a screen, a HUD). `asset` (an asset id) reads the Problems list again and answers only the rows about that asset, as the header's Check count and `problems.list {asset}` do (`what` and `target` are then not used). For a package item it refreshes package checks and open-script diagnostics. A check that cannot run says why under `skipped`",
-    r#"{"what?":"all|models|sounds|ui|hud|markers","target?":"string","asset?":"string"}"#,
+    "Run every registered content check (or one area's: models, sounds, ui, hud, markers, stage) over the open map and document and our own content, in one list: each finding's area, code, severity (error, warning, note), message, target and file. `target` narrows each check to one thing (an object tag, a clip id or prefix, a snd! tag, a screen, a HUD). `asset` (an asset id) reads the Problems list again and answers only the rows about that asset, as the header's Check count and `problems.list {asset}` do (`what` and `target` are then not used). For a package item it refreshes package checks and open-script diagnostics. The stage source is the last stage.run's failed checks; with no disc, no h2 image or no own game it is skipped with why. A check that cannot run says why under `skipped`",
+    r#"{"what?":"all|models|sounds|ui|hud|markers|stage","target?":"string","asset?":"string"}"#,
     r#"{"findings":"[{area,code,severity,message,target,path?}]","counts":"{error,warning,note,total,by_area:{area:integer}}","ran":"[{area,check,findings}]","skipped":"[{area,check?,why}]"}"#,
     r#"{"what":"ui","target":"$SCREEN"}"#,
 );

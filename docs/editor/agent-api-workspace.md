@@ -111,7 +111,8 @@ there is no game.
 ## The content stage
 
 `stage.*` drives the content stage (docs/editor/content-stage.md, "The
-agent flow") on Studio's own game; code `api/stage.rs` and `play/stage.rs`.
+agent flow") on Studio's own game; code `api/stage.rs`, `play/stage.rs`
+and the checks in `api/stage_checks.rs`.
 The game is a separate process: Studio starts `h2 play --editor` on the
 stage's package when it has none (a request the window or `h2-editor
 --serve` takes once a frame, as `game.start` is, but it needs no open map)
@@ -121,7 +122,10 @@ and talks to it over its agent socket.
 |---|---|---|
 | `stage.status` | whether the package is built, the own game, whether the stage is the map it has loaded, and what refuses the stage here | `{built, package: {state, key, dir}, game: {state, socket}, loaded, map, refusal, disc, image}` |
 | `stage.open {bay?}` | builds the stage project (`project.build`, kit `StageKit`), starts the own game when absent, loads the package with `maps.load {map_id}`, waits for gameplay on it, and says where the subject stands in `bay` (`flat` by default) | `{opened, starting, map_id, unchanged, map, activation, bay, subject: {pad, yaw}, took_ms}` |
-| `stage.shoot {shots?, bay?, out?}` | runs the game to map tick 90 and pauses; from each camera of the bay (all, or the named shots) places `render.view` and captures that tick in `retail` and in `e3` lighting; copies the PNGs to `out` (default `<cache>/studio/stage/runs/<run>/`) as `<bay>-<shot>-<lighting>.png`; releases the view and resumes the game | `{bay, tick, dir, shots: [{name, lighting, path, size, tick, camera}]}` |
+| `stage.shoot {shots?, bay?, out?}` | runs the game to map tick 90 and pauses; from each camera of the bay (all and `first`, or the named shots) places `render.view` and captures that tick in `retail` and in `e3` lighting; `first` is the player's own view with the HUD, the view released (`camera` null); copies the PNGs to `out` (default `<cache>/studio/stage/runs/<run>/`) as `<bay>-<shot>-<lighting>.png`; releases the view and resumes the game | `{bay, tick, dir, shots: [{name, lighting, path, size, tick, camera}]}` |
+| `stage.listen {cue}` | starts one of our host cues (`pogo/spring`) and meters it through the mixer (`audio.meter {play}`), with `loud` against the reference | `{levels: [{cue, at, peak_db, rms_db, lufs, clipped}], reference: {lufs, above, below, source}, loud}` |
+| `stage.run {content?, bays?, golden?}` | `stage.open`, then shoots each bay (`flat` by default; `first` in the first), meters each host cue under the content's kit names, and runs the checks; a run with no content keeps its shots as the empty stage's; the report is kept as the last run | `{ok, checks: [{name, ok, value, bar, shot?, over, failed, advisory?}], shots, levels, reference, fits, skipped: [{check, why}], dir, content, key, tier, map_id, took_ms}` |
+| `stage.golden {accept \| clear, content}` | keeps the last run's shots as the content's references for its stage key and tier (`<data>/stage/goldens/<content>/<key>/<tier>/`), or drops every reference of the content | `{accepted, content, key, tier, dir}` or `{cleared, content, dir}` |
 
 A call that had to start the game answers `opened: false, starting:
 true`; call `stage.open` again once `stage.status` says `game.state` is
@@ -132,15 +136,36 @@ checkout (`git-data-root`), no disc (`no-disc`) and no `h2` image
 whose loaded map is not the stage, and an `out` inside a Git checkout. An unknown bay or
 shot is `INVALID_PARAMS` and lists the ones the layout has.
 
+`stage.run`'s checks are `visible`, `lit`, `not-clipped`, `first-person`,
+`loud`, `fits` (one row per multiplayer map on the disc) and `golden`
+(advisory unless `golden: "strict"`); `ok` is every check that ran
+passing. A check that cannot run is under `skipped` with why: `visible`
+with no empty-stage shots for the stage version and tier (run
+`stage.run` with no content once), `fits` with no content or no empty
+build, `golden` with no references or only another key's or tier's, and
+`spawned`, `scale` and `agrees` until `stage.open` places content.
+
+Content is named by its kits sorted and joined by `+` (`pogo`, `empty`
+for none). `stage.listen` refuses `tag` and `at`: the game plays host
+cues only, unplaced. `stage.golden` refuses with no last run or one of
+other content. `check.run`'s `stage` source reports the last run's
+failed checks and is skipped with no disc, image or own game.
+
 ```sh
 h2 studio stage.open '{"bay":"flat"}'
 h2 studio stage.status
 h2 studio stage.shoot '{"shots":["ground","front"]}'
+h2 studio stage.run '{"content":[{"kit":"pogo"}]}'
+h2 studio stage.golden '{"accept":true,"content":"pogo"}'
 ```
 
 Tests: `play::stage::tests` (the calls in order and both lightings over
-the invented game `play::testing::StageGame`, each refusal) and
-`api::tests::stage_tests`; every example runs in
+the invented game `play::testing::StageGame`, `first`, `listen`, each
+refusal), `api::stage_checks::tests` (each check passing and failing on
+invented pictures and levels; `stage.run` over the invented game failing
+`lit` and `first-person` on a black capture and `loud` on a clip raised
+12 dB), `content_kit::stage::fits::tests`, `api::checks::tests` (the
+stage skipped with no game) and `api::tests::stage_tests`; every example runs in
 `every_method_in_methods_has_a_test`.
 
 ## The browser

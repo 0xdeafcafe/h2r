@@ -139,3 +139,136 @@ fn shots_stay_out_of_a_git_checkout() {
     assert!(e.contains("Git checkout"), "{e}");
     assert!(!inside.exists(), "nothing written");
 }
+
+#[test]
+fn listen_names_what_the_game_cannot_play() {
+    let t = Temp::new("stage-listen");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    for params in [json!({"tag": r"snd!:objects\test\blaster"}), json!({"cue": "pogo/spring", "at": [5]})] {
+        let r = api.call(&mut app, m::STAGE_LISTEN, params);
+        let e = r.as_ref().expect_err("refused").message.clone();
+        assert_eq!(code_of(r), code::REFUSED);
+        assert!(e.contains("sound tag"), "{e}");
+    }
+    let r = api.call(&mut app, m::STAGE_LISTEN, json!({"cue": "nope/none"}));
+    let e = r.as_ref().expect_err("invalid").message.clone();
+    assert_eq!(code_of(r), code::INVALID_PARAMS);
+    assert!(e.contains("pogo/spring"), "{e}");
+    // A known cue with no own game names stage.open.
+    let r = api.call(&mut app, m::STAGE_LISTEN, json!({"cue": "pogo/spring"}));
+    let e = r.as_ref().expect_err("refused").message.clone();
+    assert_eq!(code_of(r), code::REFUSED);
+    assert!(e.contains("stage.open"), "{e}");
+}
+
+#[test]
+fn run_checks_its_params_before_anything_else() {
+    let t = Temp::new("stage-run-params");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    for params in [
+        json!({"bays": ["attic"]}),
+        json!({"bays": "flat"}),
+        json!({"golden": "sometimes"}),
+        json!({"content": [{"kit": "../up"}]}),
+        json!({"content": 7}),
+    ] {
+        assert_eq!(
+            code_of(api.call(&mut app, m::STAGE_RUN, params.clone())),
+            code::INVALID_PARAMS,
+            "{params}"
+        );
+    }
+}
+
+/// A kept last run of the Pogo with two shots under `dir`.
+fn last_run(t: &Temp, key: &str) -> std::path::PathBuf {
+    let dir = t.path("runs/1");
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut shots = Vec::new();
+    for name in ["flat-ground-retail", "flat-first-e3"] {
+        let path = dir.join(format!("{name}.png"));
+        crate::api::stage_checks::Picture::filled(4, 4, [9, 9, 9, 255]).write(&path).unwrap();
+        shots.push(json!({"name": name, "path": path}));
+    }
+    let last = json!({
+        "content": "pogo", "key": key, "tier": "fast", "dir": dir,
+        "report": {"ok": false, "shots": shots, "checks": [
+            {"name": "lit", "ok": false, "value": {"mean_luma": 0.0}, "bar": "mean luminance 0.08..0.92", "shot": "flat-ground-retail"},
+            {"name": "golden", "ok": false, "advisory": true, "value": {}, "bar": "b"},
+            {"name": "loud", "ok": true, "value": {}, "bar": "b"},
+        ]},
+    });
+    let path = crate::api::stage_checks::last_run_path(&t.path("data"));
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, last.to_string()).unwrap();
+    dir
+}
+
+#[test]
+fn golden_keeps_the_last_runs_shots_under_its_key_and_tier_and_clears_them() {
+    let t = Temp::new("stage-golden");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    // Nothing run yet.
+    let r = api.call(&mut app, m::STAGE_GOLDEN, json!({"accept": true, "content": "pogo"}));
+    assert_eq!(code_of(r), code::REFUSED);
+    assert_eq!(
+        code_of(api.call(&mut app, m::STAGE_GOLDEN, json!({"content": "pogo"}))),
+        code::INVALID_PARAMS
+    );
+    assert_eq!(
+        code_of(api.call(&mut app, m::STAGE_GOLDEN, json!({"accept": true, "clear": true, "content": "pogo"}))),
+        code::INVALID_PARAMS
+    );
+
+    last_run(&t, "k1");
+    // The last run is of other content.
+    let r = api.call(&mut app, m::STAGE_GOLDEN, json!({"accept": true, "content": "hud"}));
+    let e = r.as_ref().expect_err("refused").message.clone();
+    assert_eq!(code_of(r), code::REFUSED);
+    assert!(e.contains("pogo"), "{e}");
+
+    let kept = call(&mut api, &mut app, m::STAGE_GOLDEN, json!({"accept": true, "content": [{"kit": "pogo"}]}));
+    assert_eq!(kept["accepted"], 2);
+    assert_eq!((kept["key"].as_str(), kept["tier"].as_str()), (Some("k1"), Some("fast")));
+    let dir = crate::api::stage_checks::golden_dir(&t.path("data"), "pogo", "k1", "fast");
+    assert_eq!(kept["dir"], json!(dir));
+    assert!(dir.join("flat-ground-retail.png").is_file());
+    assert!(dir.join("flat-first-e3.png").is_file());
+    use crate::api::stage_checks::{Goldens, goldens};
+    assert_eq!(goldens(&t.path("data"), "pogo", "k1", "fast"), Goldens::Here(dir.clone()));
+    // Another key or tier does not compare them, and says so.
+    for (key, tier) in [("k2", "fast"), ("k1", "clang")] {
+        match goldens(&t.path("data"), "pogo", key, tier) {
+            Goldens::Stale(why) => assert!(why.contains("k1/fast"), "{why}"),
+            other => panic!("{key}/{tier}: {other:?}"),
+        }
+    }
+    assert_eq!(goldens(&t.path("data"), "hud", "k1", "fast"), Goldens::None);
+
+    let cleared = call(&mut api, &mut app, m::STAGE_GOLDEN, json!({"clear": true, "content": "pogo"}));
+    assert_eq!(cleared["cleared"], true);
+    assert!(!dir.exists());
+    assert_eq!(goldens(&t.path("data"), "pogo", "k1", "fast"), Goldens::None);
+    let again = call(&mut api, &mut app, m::STAGE_GOLDEN, json!({"clear": true, "content": "pogo"}));
+    assert_eq!(again["cleared"], false);
+}
+
+#[test]
+fn the_last_runs_failed_checks_are_findings_an_advisory_one_a_warning() {
+    let t = Temp::new("stage-findings");
+    last_run(&t, "k1");
+    let text = std::fs::read_to_string(crate::api::stage_checks::last_run_path(&t.path("data"))).unwrap();
+    let last: Value = serde_json::from_str(&text).unwrap();
+    let found = crate::api::stage_checks::findings(&last, None);
+    let codes: Vec<&str> = found.iter().map(|f| f.code.as_str()).collect();
+    assert_eq!(codes, ["stage.lit", "stage.golden"]);
+    assert_eq!(found[0].area, "stage");
+    assert_eq!(found[0].severity, crate::api::checks::Severity::Error);
+    assert_eq!(found[1].severity, crate::api::checks::Severity::Warning);
+    assert_eq!(found[0].target, "pogo");
+    assert!(found[0].message.contains("flat-ground-retail"), "{}", found[0].message);
+    assert!(crate::api::stage_checks::findings(&last, Some("hud")).is_empty());
+}
