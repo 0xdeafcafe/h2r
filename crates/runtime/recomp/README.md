@@ -10,13 +10,20 @@ SSE paths, fallbacks). `boot` re-exports it, so `boot::build`,
 
 Domain `runtime`; it depends on `analyze`, `lift`, `ir`, `emit`, `x87`,
 `lifted`, `runtime`, `xbe` and `xiso`, and on `clif` behind a feature.
-`boot` and `game` use it. The retail image's hooked render sites come
-from the composition root (`register_retail_entries`, called by
-`boot::register_image_entries`), not from a hooking crate.
+`clif` and `libloading` are native only: loading code is a host service,
+and on wasm32 the module is the page's lifted wasm module, which
+`web-runtime` registers ([docs/runtime/wasm32-port.md](../../../docs/runtime/wasm32-port.md),
+"Host services"). `boot` and `game` use it. The retail image's hooked
+render sites come from the composition root (`register_retail_entries`,
+called by `boot::register_image_entries`), not from a hooking crate.
 
 ## Layout
 
 - `src/tier.rs`: the tiers and the clang build.
+- `src/native_load.rs`: the module opened as a dylib, its bridge installed
+  and its rows registered (`load_module`); not on wasm32.
+- `src/web_load.rs`: wasm32's `Module` and `load_module`, through the
+  loader the browser installs (`set_loader`).
 - `src/shim.rs`: the boot bridge the module is loaded with.
 - `src/fallback.rs`, `src/x87.rs`, `src/sse.rs`: the interpreter for what
   the module leaves out.

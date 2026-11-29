@@ -177,7 +177,7 @@ pub const SHIM_NAME: &str = "h2pgo_shim.c";
 ///
 /// # Safety
 /// `lib` must be a module built by [`super::host_dylib`].
-#[cfg(feature = "host")]
+#[cfg(all(feature = "host", not(target_arch = "wasm32")))]
 pub unsafe fn write_profile(lib: &libloading::Library) -> Option<Result<PathBuf, String>> {
     unsafe {
         let write: libloading::Symbol<unsafe extern "C" fn() -> i32> =

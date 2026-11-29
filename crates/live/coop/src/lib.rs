@@ -27,6 +27,7 @@ pub mod cinematic;
 pub mod join;
 pub mod link;
 pub mod peer;
+#[cfg_attr(target_arch = "wasm32", path = "relay_web.rs")]
 pub mod relay;
 pub mod schedule;
 pub mod tap;

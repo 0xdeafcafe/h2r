@@ -108,8 +108,8 @@ pub trait Fetch {
 /// long as bytes keep coming. The Live worker's own agent times the whole
 /// request out (`ServerOptions::request_timeout`, 5 s), which no layer of
 /// more than a few MB fits in.
-pub fn download_agent() -> ureq::Agent {
-    ureq::AgentBuilder::new()
+pub fn download_agent() -> live_net::http::Agent {
+    live_net::http::AgentBuilder::new()
         .timeout_connect(std::time::Duration::from_secs(10))
         .timeout_read(std::time::Duration::from_secs(30))
         .redirects(0)
@@ -120,10 +120,10 @@ pub fn download_agent() -> ureq::Agent {
 /// is no account to make one for.
 pub type Reader = std::sync::Arc<dyn Fn() -> Option<String> + Send + Sync>;
 
-/// [`Fetch`] over HTTP with `ureq`, against an API base like
+/// [`Fetch`] over HTTP (`live_net::http`), against an API base like
 /// `http://host:8074/v1`; `reader` makes the token of a counted GET.
 pub struct HttpFetch<'a> {
-    pub agent: &'a ureq::Agent,
+    pub agent: &'a live_net::http::Agent,
     pub api: &'a str,
     pub reader: Option<Reader>,
 }
@@ -164,16 +164,16 @@ impl HttpFetch<'_> {
                 }
                 Ok(Got::Ok(bytes))
             }
-            Err(ureq::Error::Status(404, _)) => Ok(Got::NotFound),
-            Err(ureq::Error::Status(410, resp)) => {
+            Err(live_net::http::Error::Status(404, _)) => Ok(Got::NotFound),
+            Err(live_net::http::Error::Status(410, resp)) => {
                 let text = resp.into_string().unwrap_or_default();
                 let why = serde_json::from_str::<live_proto::ErrorBody>(&text)
                     .map(|e| e.message)
                     .unwrap_or(text);
                 Ok(Got::Gone(why))
             }
-            Err(ureq::Error::Status(code, _)) => Err(format!("HTTP {code} for {path}")),
-            Err(ureq::Error::Transport(t)) => Err(format!("reaching the server: {t}")),
+            Err(live_net::http::Error::Status(code, _)) => Err(format!("HTTP {code} for {path}")),
+            Err(live_net::http::Error::Transport(t)) => Err(format!("reaching the server: {t}")),
         }
     }
 }
@@ -1109,7 +1109,7 @@ mod tests {
         let body = vec![7u8; 64 * 1024];
         let gap = std::time::Duration::from_millis(250);
         // The worker's agent: the whole request in 500 ms.
-        let worker = ureq::AgentBuilder::new()
+        let worker = live_net::http::AgentBuilder::new()
             .timeout(std::time::Duration::from_millis(500))
             .build();
         let api = trickle(body.clone(), 6, gap);

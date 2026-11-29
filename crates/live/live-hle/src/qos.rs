@@ -280,7 +280,7 @@ pub(crate) struct Info {
 }
 pub(crate) type Listeners = Arc<Mutex<BTreeMap<[u8; 8], Listener>>>;
 pub(crate) struct Responder {
-    poller: Arc<polling::Poller>,
+    poller: Arc<crate::socket_wait::Poller>,
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
 }
@@ -294,7 +294,7 @@ impl Responder {
     ) -> std::io::Result<Self> {
         let socket = UdpSocket::bind((address.ip().to_owned(), address.port() + 2))?;
         socket.set_nonblocking(true)?;
-        let poller = Arc::new(polling::Poller::new()?);
+        let poller = Arc::new(crate::socket_wait::Poller::new()?);
         let mut ready = crate::socket_wait::SocketWait::new(poller.clone(), None, Some(&socket))?;
         let stop = Arc::new(AtomicBool::new(false));
         let flag = stop.clone();

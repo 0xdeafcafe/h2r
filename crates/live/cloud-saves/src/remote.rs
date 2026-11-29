@@ -54,7 +54,7 @@ pub struct HttpRemote {
     iss: String,
     xuid: Xuid,
     key: KeyPair,
-    agent: ureq::Agent,
+    agent: live_net::http::Agent,
 }
 
 /// How long one request may take. Saves are small; a slow server must not
@@ -80,7 +80,7 @@ impl HttpRemote {
             server_id: server_id.into(),
             xuid,
             key,
-            agent: ureq::AgentBuilder::new()
+            agent: live_net::http::AgentBuilder::new()
                 .timeout_connect(CONNECT_TIMEOUT)
                 .timeout(REQUEST_TIMEOUT)
                 .build(),
@@ -105,10 +105,10 @@ impl HttpRemote {
 }
 
 /// A failed request as a [`RemoteError`].
-fn error(e: ureq::Error) -> RemoteError {
+fn error(e: live_net::http::Error) -> RemoteError {
     match e {
-        ureq::Error::Transport(t) => RemoteError::Offline(t.to_string()),
-        ureq::Error::Status(code, resp) => {
+        live_net::http::Error::Transport(t) => RemoteError::Offline(t.to_string()),
+        live_net::http::Error::Status(code, resp) => {
             let text = resp.into_string().unwrap_or_default();
             match code {
                 409 => match serde_json::from_str::<VersionConflict>(&text) {
@@ -128,7 +128,7 @@ fn error(e: ureq::Error) -> RemoteError {
     }
 }
 
-fn parse<T: serde::de::DeserializeOwned>(resp: ureq::Response) -> RemoteResult<T> {
+fn parse<T: serde::de::DeserializeOwned>(resp: live_net::http::Response) -> RemoteResult<T> {
     let text = resp
         .into_string()
         .map_err(|e| RemoteError::Offline(e.to_string()))?;
@@ -143,7 +143,7 @@ impl Remote for HttpRemote {
             .set("authorization", &self.bearer(lxm::STORAGE_READ));
         match req.call() {
             Ok(resp) => parse::<StorageList>(resp).map(|l| l.items),
-            Err(ureq::Error::Status(404, _)) => Err(RemoteError::Unsupported),
+            Err(live_net::http::Error::Status(404, _)) => Err(RemoteError::Unsupported),
             Err(e) => Err(error(e)),
         }
     }

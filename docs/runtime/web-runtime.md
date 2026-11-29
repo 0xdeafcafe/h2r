@@ -265,6 +265,25 @@ The worker builds it once its canvas is up (`GfxContext::for_offscreen_canvas`,
 `gfx::Presenter::new`, `Renderer::with_options`) and sets it with
 `WebMachine::set_presenter`.
 
+### Host services for the game crates
+
+`game` and `boot` build for wasm32 with every feature; only their host
+services differ ([wasm32-port.md](wasm32-port.md), "Host services"). Two
+seams are this crate's to fill:
+
+- Code loading: `recomp::set_loader` takes the `Loader` that `boot`'s
+  `load_module` calls in the browser. Its job is what `WebMachine::init`
+  does with the lifted module today (`lifted::register` over the
+  registry, `TableHandlers` at `base`), returning a `recomp::Module` with
+  the entry and resume counts. It is not installed yet: the machine
+  registers the module itself and does not run through `boot`.
+- The network: `live_net::page::set_transport` takes the page's fetch and
+  WebSocket (`live_net::page::Transport`). The worker has none yet, so
+  every Live request answers `live_net::NOT_CONNECTED` and the game sees
+  Live as offline. Writing it needs the worker's side (a synchronous
+  request in the worker, a WebSocket whose messages the worker queues
+  between steps) behind `h2rt` imports or wasm-bindgen.
+
 ## Rules and limits
 
 - Host behaviour is unchanged: the wasm32 paths are `cfg` gates

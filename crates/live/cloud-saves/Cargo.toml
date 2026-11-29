@@ -13,13 +13,15 @@ vfs.workspace = true
 settings = { path = "../../formats/settings" }
 serde.workspace = true
 serde_json.workspace = true
-ureq = { version = "2", default-features = false, features = ["tls"] }
+# HTTP as a host service: ureq natively, the page's fetch in the browser.
+live-net.workspace = true
 # The worker's thread runs below the game's priority.
 background.workspace = true
 
 [dev-dependencies]
 # The real server on loopback, for HttpRemote.
 live-server.workspace = true
+ureq = { version = "2", default-features = false, features = ["tls"] }
 
 [lints]
 workspace = true

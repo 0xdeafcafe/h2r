@@ -1,7 +1,7 @@
 # The game crates on wasm32
 
 Status: Partly built. `sim-core`, `sim-world`, `frame-scene`, `assets` and `font` are checked for `wasm32-unknown-unknown` by CI's wasm32 check on every push and pull request, and again before each Pages deploy; `gfx`, `native-render` and `scene-extract` by CI's wasm32 check only; so is `web-runtime` without default features, and `web-runtime` with its machine (runtime, kernel, vfs) and with its services and draw (`--features draw`) as advisory steps; the other crates below are read, not built, for that target.
-Code: `.github/workflows/ci.yml` (job `wasm32`), `.github/workflows/pages.yml` ("Check the game crates for wasm32"), `crates/runtime/web-runtime` ([web-runtime.md](web-runtime.md)), `crates/runtime/snapshot/src/compress.rs` (feature `zstd`), `crates/platform/audio/Cargo.toml` (features `snapshot`, `zstd`), `crates/platform/dsound/src/output.rs` (no output thread on wasm32), `crates/platform/input/src/backend/page.rs` (`PagePads`), `crates/rewrites/engine/src/filter_step.rs` and `camera_mode.rs` (guest-free, outside `runtime-glue`), `crates/platform/assets/src/resource.rs` (`ReaderSource`), `crates/platform/gfx/src/context.rs` (`GfxContext::for_offscreen_canvas`), `crates/platform/gfx/src/options.rs`, `crates/rewrites/native-render/src/page.rs` (`PageFrames`). Tests: CI's wasm32 job and the Pages workflow's check step.
+Code: `.github/workflows/ci.yml` (job `wasm32`), `.github/workflows/pages.yml` ("Check the game crates for wasm32"), `crates/runtime/web-runtime` ([web-runtime.md](web-runtime.md)), `crates/runtime/snapshot/src/compress.rs` (feature `zstd`), `crates/platform/audio/Cargo.toml` (features `snapshot`, `zstd`), `crates/platform/dsound/src/output.rs` (no output thread on wasm32), `crates/platform/input/src/backend/page.rs` (`PagePads`), `crates/rewrites/engine/src/filter_step.rs` and `camera_mode.rs` (guest-free, outside `runtime-glue`), `crates/platform/assets/src/resource.rs` (`ReaderSource`), `crates/platform/gfx/src/context.rs` (`GfxContext::for_offscreen_canvas`), `crates/platform/gfx/src/options.rs`, `crates/rewrites/native-render/src/page.rs` (`PageFrames`), `crates/runtime/recomp/src/native_load.rs` and `web_load.rs` (`set_loader`), `crates/live/live-net` (`http`, `page::Transport`), `crates/live/coop/src/relay_web.rs`, `crates/live/live-telemetry/src/server_web.rs`, `crates/live/live-hle/src/tunnel_client_web.rs`, `tunnel_host_web.rs`, `socket_wait_web.rs` and `host_windows.rs`. Tests: CI's wasm32 job and the Pages workflow's check step.
 Switch: none.
 
 The browser runs our Rust game built to `wasm32-unknown-unknown`, reading the
@@ -19,6 +19,7 @@ clean.
 | web | `play-web` (wgpu 30 with its `webgpu` backend, wasm-bindgen), `h2-web`, `studio-web`, `lift-web` (the browser's lifter, [web-runtime.md](web-runtime.md)) | in CI's wasm32 check (`ci.yml`), not the Pages check; `play-web` is read, not yet built |
 | 5 | `runtime`, `kernel` and `snapshot` without default features, `vfs`, `hostfault`, `web-runtime` | the lifted game's runtime ([web-runtime.md](web-runtime.md)); advisory check |
 | 6 | `xapi`, `dsound` (with `playback`), `wma`, `audio`, `input` and `bink-hle` without default features, `hooks`, `render-bridge`, `sim-bridge`, `engine` with `runtime-glue`, `game` | the services under `web-runtime --features draw`; advisory check, which stops at `game` |
+| 7 | `game` and `boot` with their default features, through `recomp`, `emit`, `live-net`, `live-hle`, `live-telemetry`, `coop`, `film`, `cloud-saves` and `agent` | the host services behind `cfg` ("Host services"); read, not yet checked clean |
 
 ## How it works
 
@@ -97,14 +98,38 @@ Per crate. "Build" is what stops `cargo check --target wasm32-unknown-unknown`;
 | `native-render` | as `gfx`; `background` is `libc` on Linux only; `scene-extract` is a plain dependency | `FrameOwner` blocks on the mailbox and reads `Instant` (its `spawn` is host-only), as does the display-rate loop (`frame_graph::display_rate::Display::new`); `markers::note_drawn` skips its clock on wasm32; the cull and sort read-backs (`cull_gpu::read_back`, `TransparentSort::sort`) are for tests and tools | in the check. `PageFrames` (`page.rs`) is the page's frame owner: `PageFrames::new(Renderer::with_options(ctx, size, options), presenter, receiver)`, then each page frame `set_options`, `resize` and `frame`, which takes the newest sealed `Frame` from a paced mailbox with `try_take`, draws it whole and presents it. No display frames between ticks: their clock is the host's. Options come from the page (`RenderOptions::from_vars` over its values) |
 | `play-web` | wgpu 30 with default features: on wasm32 that is the `webgpu` backend over web-sys; wasm-bindgen for the exports | none by design: the device is made with `.await`, pipelines are made inline, no pipeline cache, no thread, the page's animation frame drives `Viewer::frame`, sizes come from the page | in CI's wasm32 check; see [web-scene.md](web-scene.md) |
 | `scene-extract` | none found: `engine` and `guest-layout` without `runtime-glue` (no `runtime`), `hud-kit-core` (`map`, `tags`, `assets`, `font`, `serde_yaml_ng`) | none of its own: it reads guest memory only through `scene_extract::GuestRead` | in the check. `engine` without `runtime-glue` keeps the players phases' guest-free leaves (`engine::filter_step`, `engine::camera_mode`). The frame step (`render_bridge::scene_step`) runs in the web runtime's guest hooks and reads the runtime's guest as a `GuestRead` (`Ro`); `web_runtime::services::GuestRam` is the same view between steps |
+| `emit` | `libloading` (no `Library` off unix and Windows) in `host.rs` and `compile/pgo.rs`, which every `emit.workspace` dependency turns on with the default `host` | `compile::build` and `host_dylib` start clang, which answers `Unsupported` | `host`'s dependencies are native only and `host` and `write_profile` are `cfg(not(target_arch = "wasm32"))`, so `emit` builds with its default features |
+| `recomp` | `libloading` in `load_module` and `install_bridge`; `clif` (Cranelift) under `desktop-runtime` | `build` and `tier::prepare` start clang; `tier::build_fast_for` answers an error | `native_load.rs` is native only; on wasm32 `web_load.rs` keeps `Module` and `load_module` over `set_loader`; `clif` and `libloading` are native dependencies ("Host services") |
+| `live-net` | none: ureq natively, `serde`, `serde_json` and `url` on wasm32 | every request answers `NOT_CONNECTED` until the page installs its `Transport` | the HTTP and WebSocket seam ("Host services") |
+| `live-hle`, `film`, `cloud-saves` | `polling`, and `rustls` through `ureq` and `tungstenite` | sockets are down (WSASYSNOTREADY); HTTP answers `NOT_CONNECTED`; the tunnel client reports not connected | HTTP through `live_net::http`; `polling` and `tungstenite` native only, with the `_web.rs` stand-ins ("Host services") |
+| `coop` | `rustls` through `tungstenite` | `UdpLink` answers `Unsupported`; `RelayLink::connect` answers `NOT_CONNECTED` without the page's transport | `relay_web.rs` over `live_net::page::websocket` |
+| `live-telemetry` | `rustls`, `ureq`, `tungstenite` in the Live sink | `ServerSink::new` and `for_host` report not connected; the JSONL file sink works | `server_web.rs` |
 
 The lift pipeline builds for wasm32 so the page can lift the visitor's XBE
 ([wasm-tier.md](../lifter/wasm-tier.md)): `xbe`, `analyze`, `lift`, `ir`,
-`opt`, `emit` without its `host` feature, `wasmgen`, `wasmgen-abi` and
+`opt`, `emit` (its `host` module is native only, "Host services"),
+`wasmgen`, `wasmgen-abi` and
 `lift-web` (with `guest-layout`), in the wasm32 check. `emit::par` runs on one thread there. The lifted game runs on
 the web runtime ([web-runtime.md](web-runtime.md)): `runtime`, `kernel`,
 `vfs` and `hostfault` build for wasm32 under it. Out of scope: the native
-code tiers (clang and Cranelift) and `emit`'s `host` feature.
+code tiers (clang and Cranelift).
+
+## Host services
+
+The browser runs every feature the native game runs. What differs is the
+host services under them, and only those sit behind
+`cfg(target_arch = "wasm32")`, never behind a feature: `game` and `boot`
+build for wasm32 with their default features. A host service's native
+crates are target-specific dependencies (`[target.'cfg(not(target_arch =
+"wasm32"))'.dependencies]`); its wasm32 side is a seam the page supplies,
+or a stand-in with the native API that reports the service as absent.
+
+| Service | Native | Why not on wasm32 | wasm32 seam | State |
+|---|---|---|---|---|
+| Loading code | `recomp::load_module` opens the module as a dylib with `libloading` (`crates/runtime/recomp/src/native_load.rs`); `emit::host` and `emit::compile::pgo::write_profile` do the same for tests and PGO; `tier::build_fast_for` links Cranelift's objects (`clif`) | there are no dylibs or native code: `libloading`'s items are `cfg(unix, windows)`, Cranelift emits host machine code | `recomp::set_loader(Loader)` (`src/web_load.rs`): `load_module` calls the loader the browser installs, which registers the lifted wasm module's rows as `web_runtime::lifted::register` does. `Module`, the stamps, the tiers' plans and the interpreter build unchanged; `tier::build_fast_for` answers an error | no loader is installed yet: web-runtime registers the module itself, without `boot` |
+| HTTP | `live_net::http` is ureq with rustls (`crates/live/live-net/src/http.rs`) | rustls's `ring` has no system random source on `wasm32-unknown-unknown`, and there are no sockets | `live_net::http` has ureq's calls over `live_net::page::Transport::http`, the page's fetch (`src/http_web.rs`, `src/page.rs`); statuses of 400 and up are `Error::Status` as in ureq | `live-hle`, `film` and `cloud-saves` use it. No transport is installed yet, so every request answers `live_net::NOT_CONNECTED` |
+| WebSockets | tungstenite over TCP and rustls: the co-op relay (`coop/src/relay.rs`), the telemetry ingest (`live-telemetry/src/server.rs`), the dedicated tunnel (`live-hle/src/tunnel_client.rs`, `tunnel_host.rs`) | as HTTP; and a browser's WebSocket is message-based and cannot set request headers | `live_net::page::Transport::websocket`: a `WebSocket` that queues whole messages for `try_recv` between steps. The relay runs over it (`coop/src/relay_web.rs`) | the telemetry sink (`server_web.rs`) and the tunnel client (`tunnel_client_web.rs`) report not connected until they run over the seam; a browser is never a tunnel host (`tunnel_host_web.rs`). The page's transport needs JS glue (wasm-bindgen or `h2rt` imports) and a way to carry the bearer (a subprotocol or a ticket) |
+| Sockets and their readiness | XNet's sockets (`live-hle/src/host.rs`) and `polling` (`socket_wait.rs`) | no BSD sockets and no `poll`/`kqueue`: `polling` does not build | the socket adapter is the Windows stand-in (`host_windows.rs`): every socket fails with WSASYSNOTREADY and the game sees the network as down; `socket_wait_web.rs` opens no readiness source, so the QoS responder does not start | by design: game traffic in the browser goes through the tunnel's WebSocket, not UDP |
 
 ## Rules and limits
 
@@ -112,6 +137,9 @@ code tiers (clang and Cranelift) and `emit`'s `host` feature.
   build fails CI's wasm32 check and stops the deploy.
 - Host behaviour does not change: a wasm32 fix is a `cfg` gate, a feature
   that is on by default, or a trait the host already implements.
+- Features are the same on both targets: only a host service (code
+  loading, the network, sockets) is behind `cfg(target_arch = "wasm32")`,
+  with its native crates as target-specific dependencies ("Host services").
 - No wasm-bindgen in the format and sim crates. `wgpu`'s web backend brings
   it in, so the graphics crates are the one place it appears (**Design**).
 
@@ -124,6 +152,11 @@ code tiers (clang and Cranelift) and `emit`'s `host` feature.
   when the full build fails.
 - That `memmap2` 0.9 and `backtrace` 0.3 build for wasm32 without features.
 - That waves 5 and 6 check clean: their CI steps are advisory until they do.
+- That wave 7 (`game` and `boot`) checks clean: the host-service seams are
+  written from reading, and the next check shows what remains.
+- A page `live_net::page::Transport`: none is written, so Live in the
+  browser is offline; the telemetry sink and the tunnel client do not yet
+  run over it.
 - `wgpu` 30 with WebGPU in a worker's OffscreenCanvas through `gfx` and
   `native-render` (`play-web` draws there with its own renderer): the
   wasm32 check builds them; nothing yet runs them in a browser, so the

@@ -1155,6 +1155,7 @@ name = "cloud-saves"
 version = "0.1.0"
 dependencies = [
  "background",
+ "live-net",
  "live-proto",
  "live-server",
  "serde",
@@ -1315,6 +1316,7 @@ dependencies = [
 name = "coop"
 version = "0.1.0"
 dependencies = [
+ "live-net",
  "lockstep",
  "tungstenite 0.26.2",
  "xapi",
@@ -2163,11 +2165,11 @@ name = "film"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "live-net",
  "live-proto",
  "serde",
  "serde_json",
  "sha2 0.10.9",
- "ureq",
  "url",
  "windows-sys 0.61.2",
  "zstd",
@@ -2555,7 +2557,6 @@ dependencies = [
  "input",
  "kernel",
  "libc",
- "libloading",
  "live-hle",
  "live-proto",
  "live-telemetry",
@@ -4080,6 +4081,7 @@ dependencies = [
  "coop",
  "film",
  "flate2",
+ "live-net",
  "live-proto",
  "live-server",
  "polling",
@@ -4101,6 +4103,16 @@ version = "0.1.0"
 dependencies = [
  "agent-proto",
  "serde_json",
+]
+
+[[package]]
+name = "live-net"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "ureq",
+ "url",
 ]
 
 [[package]]
@@ -4190,6 +4202,7 @@ dependencies = [
  "engine",
  "guest-layout",
  "hooks",
+ "live-net",
  "live-proto",
  "live-server",
  "map",

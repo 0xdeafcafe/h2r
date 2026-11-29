@@ -222,7 +222,7 @@ struct Server {
     base: String,
     api: String,
     id: String,
-    agent: ureq::Agent,
+    agent: live_net::http::Agent,
 }
 
 impl Server {
@@ -243,7 +243,7 @@ impl Server {
         if !live_proto::bearer_allowed(&base) {
             return Err(SetupError::Insecure);
         }
-        let agent = ureq::AgentBuilder::new()
+        let agent = live_net::http::AgentBuilder::new()
             .timeout(TIMEOUT)
             .redirects(0)
             .build();
@@ -273,7 +273,7 @@ impl Server {
 }
 
 fn read_json<T: serde::de::DeserializeOwned>(
-    req: ureq::Request,
+    req: live_net::http::Request,
     body: Option<(&str, &str)>,
     action: Action,
 ) -> Result<T, SetupError> {
@@ -282,7 +282,7 @@ fn read_json<T: serde::de::DeserializeOwned>(
         None => req.call(),
     };
     let reply = reply.map_err(|e| match e {
-        ureq::Error::Status(status, r) => {
+        live_net::http::Error::Status(status, r) => {
             let mut data = Vec::new();
             let _ = r.into_reader().take(4096).read_to_end(&mut data);
             let message = serde_json::from_slice::<ErrorBody>(&data)
@@ -290,7 +290,7 @@ fn read_json<T: serde::de::DeserializeOwned>(
                 .unwrap_or_default();
             SetupError::from_reply(action, status, &message)
         }
-        ureq::Error::Transport(_) => SetupError::Unreachable,
+        live_net::http::Error::Transport(_) => SetupError::Unreachable,
     })?;
     let mut data = Vec::new();
     reply

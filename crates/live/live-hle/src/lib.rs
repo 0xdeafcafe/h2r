@@ -24,7 +24,8 @@ pub use messages::{ATTACHMENT_CAP, SUMMARY_SIZE};
 pub mod entries;
 #[cfg(unix)]
 mod host;
-#[cfg(windows)]
+// No Winsock port yet, and no sockets in the browser: the network is down.
+#[cfg(any(windows, target_arch = "wasm32"))]
 #[path = "host_windows.rs"]
 mod host;
 mod matchmaking;
@@ -41,6 +42,8 @@ mod browser;
 pub use browser::{BrowserProbe, BrowserStatus};
 mod qos;
 mod qos_memory;
+// Socket readiness is a host service (polling natively; none in the browser).
+#[cfg_attr(target_arch = "wasm32", path = "socket_wait_web.rs")]
 mod socket_wait;
 mod sessions;
 pub use sessions::{
@@ -57,6 +60,9 @@ pub use arbitration::{Arbitration, ArbitrationRound};
 mod storage_api;
 mod teams;
 pub mod traffic;
+// The dedicated tunnel's WebSocket: tungstenite natively; in the browser it
+// reports not connected until it runs over `live_net::page`.
+#[cfg_attr(target_arch = "wasm32", path = "tunnel_client_web.rs")]
 pub mod tunnel_client;
 pub use tunnel_client::{TunnelHandle, connect_tunnel};
 pub use teams::{MEMBER_SIZE, TEAM_PROPERTIES_SIZE, TEAM_SIZE};

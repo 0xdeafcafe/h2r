@@ -8,7 +8,7 @@ step. Design and status: [docs/live/live-coop.md](../../../docs/live/live-coop.m
 |---|---|
 | `wire` | the one datagram: acknowledgements, plus every pad frame and tick hash not yet acknowledged, a run of the Forge lane's bytes and the Forge beat |
 | `link` | `Link` (an unreliable datagram path), `UdpLink` (direct, XNet base port + 4), `UdpPort` (one socket, a `Link` to each peer, filed by source address), `Fallback` (direct, with the relay while direct is silent), `sim_pair` (a simulated link on a fake clock) |
-| `relay` | `RelayLink`: the Live server's `GET /v1/sessions/{id}/relay` as a `Link` |
+| `relay` | `RelayLink`: the Live server's `GET /v1/sessions/{id}/relay` as a `Link`; natively tungstenite on a thread (`src/relay.rs`), on wasm32 the page's WebSocket through `live_net::page` (`src/relay_web.rs`) |
 | `schedule` | the two-port pad schedule with per-machine input delay |
 | `peer` | one machine's end: `pump`, `begin_frame`, `report_hash`, `desync` |
 | `tap` | `ScheduleTap`: the schedule as an `xapi::tap::InputTap` |

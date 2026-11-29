@@ -9,7 +9,6 @@ license.workspace = true
 actor-net = { path = "../actor-net" }
 cloud-saves.workspace = true
 background.workspace = true
-polling = "3"
 film = { path = "../film" }
 runtime.workspace = true
 serde.workspace = true
@@ -19,12 +18,22 @@ live-proto.workspace = true
 # Custom maps on join: packages, MapId, the active.toml choice (docs/game/maps.md §5).
 content.workspace = true
 toml = { workspace = true }
-ureq = { version = "2", default-features = false, features = ["tls"] }
+# HTTP as a host service: ureq natively, the page's fetch in the browser.
+live-net.workspace = true
 time = "0.3"
 url = "2"
+
+# The sockets under XNet, the dedicated tunnel's WebSocket and its socket
+# readiness are host services: native only. In the browser the socket
+# adapter answers WSASYSNOTREADY (host_windows.rs), the tunnel client
+# reports not connected (tunnel_client_web.rs) and there is no tunnel host
+# (tunnel_host_web.rs); docs/runtime/wasm32-port.md, "Host services".
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+polling = "3"
 tungstenite = { version = "0.26", features = ["rustls-tls-webpki-roots"] }
 
 [dev-dependencies]
+ureq = { version = "2", default-features = false, features = ["tls"] }
 coop = { path = "../coop" }
 tokio.workspace = true
 live-server = { path = "../live-server" }
