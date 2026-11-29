@@ -67,6 +67,7 @@ use crate::space::Space;
 use crate::stream::Stream;
 use crate::tags::{self, Effect, Entities as _, IdWire, NO_ENTITY, slot_of};
 use crate::tuning::NetTuning;
+use crate::unit::row_allows;
 use crate::view::View;
 use crate::wire::{BitReader, BitWriter, Header, Truncated};
 
@@ -77,6 +78,9 @@ pub const CLIENT_EVENTS: u32 = 2;
 pub const CLIENT_CONTROL: u32 = control::CLIENT_ID;
 /// An event record's tag; the entity writers use 1 to 5, and 0 ends a body.
 pub const TAG_EVENT: u32 = 6;
+/// A control client slot's record (the layer's single stream tags it; retail
+/// writes the clients as streams of their own, **S** until the packet differential).
+pub const TAG_CONTROL: u32 = 7;
 pub const TAG_END: u32 = 0;
 const TAG_BITS: u32 = 3;
 /// What a packet keeps free for its end tag.
@@ -132,6 +136,19 @@ pub trait Bodies {
     fn create_body(&mut self, id: u32, dirty: u32, context: u32, w: &mut Stream, reserve: i32, written: &mut u32) -> bool;
     /// An update body (manager slot +0x14).
     fn update_body(&mut self, id: u32, dirty: u32, context: u32, w: &mut Stream, reserve: i32, written: &mut u32) -> bool;
+    /// [`Bodies::create_body`] with the viewing machine's gate (`0x99640`):
+    /// whether the entity manager's row for an id may be sent on this machine
+    /// yet. A body that names another entity (the unit's parent) skips the id
+    /// when the gate says no. Bodies that name none ignore it.
+    #[allow(clippy::too_many_arguments)]
+    fn create_body_gated(&mut self, id: u32, dirty: u32, context: u32, w: &mut Stream, reserve: i32, written: &mut u32, _gate: &dyn Fn(u32) -> bool) -> bool {
+        self.create_body(id, dirty, context, w, reserve, written)
+    }
+    /// [`Bodies::update_body`] with the gate.
+    #[allow(clippy::too_many_arguments)]
+    fn update_body_gated(&mut self, id: u32, dirty: u32, context: u32, w: &mut Stream, reserve: i32, written: &mut u32, _gate: &dyn Fn(u32) -> bool) -> bool {
+        self.update_body(id, dirty, context, w, reserve, written)
+    }
     /// The bits a body is expected to take, for the candidate's estimate.
     fn estimate(&self, id: u32, update: bool) -> u32;
     /// The world's position grid, which the control client's state records
@@ -689,6 +706,23 @@ impl control::Manager for Probe<'_> {
     }
 }
 
+/// `0x99640` for one machine: the entity manager's row for `id` may be sent
+/// when it holds the id and, being allocated (table flag 4, set by `0x89cc0`),
+/// is live on the machine (row state 3) and not marked for deletion (flag 2).
+fn row_gate<'a>(entries: &'a [Option<Entry>], state: &'a [RowState]) -> impl Fn(u32) -> bool + 'a {
+    move |id| {
+        let slot = slot_of(id);
+        let Some(e) = entries.get(slot).and_then(Option::as_ref) else { return false };
+        let row = match state[slot] {
+            RowState::Absent => 1,
+            RowState::Creating => 2,
+            RowState::Live => 3,
+            RowState::Deleting => 4,
+        };
+        row_allows(id, e.id, 4 | if e.deleted { 2 } else { 0 }, row)
+    }
+}
+
 /// The writers' view of the host's rows for one machine.
 struct Rows<'a, B> {
     wire: IdWire,
@@ -726,11 +760,13 @@ impl<B: Bodies> tags::Entities for Rows<'_, B> {
     }
 
     fn create_body(&mut self, id: u32, dirty: u32, context: u32, w: &mut Stream, reserve: i32, written: &mut u32) -> bool {
-        self.bodies.create_body(id, dirty, context, w, reserve, written)
+        let gate = row_gate(self.entries, self.state);
+        self.bodies.create_body_gated(id, dirty, context, w, reserve, written, &gate)
     }
 
     fn update_body(&mut self, id: u32, dirty: u32, context: u32, w: &mut Stream, reserve: i32, written: &mut u32) -> bool {
-        self.bodies.update_body(id, dirty, context, w, reserve, written)
+        let gate = row_gate(self.entries, self.state);
+        self.bodies.update_body_gated(id, dirty, context, w, reserve, written, &gate)
     }
 }
 
@@ -766,9 +802,17 @@ fn build(
                 let space = rows.bodies.space().unwrap_or_else(|| {
                     panic!("sim-net: the control client has slot {} to write and the bodies give no position grid", c.slot)
                 });
+                w.push_marker();
+                w.write_bits(TAG_CONTROL, TAG_BITS);
                 match control_client.write_slot(c.slot, &mut w, RESERVE, space, now) {
-                    Ok(true) => controls += 1,
-                    Ok(false) => return None,
+                    Ok(true) => {
+                        w.pop_marker();
+                        controls += 1;
+                    }
+                    Ok(false) => {
+                        w.rollback();
+                        return None;
+                    }
                     Err(refusal) => panic!("sim-net: control slot {}: {refusal:?}", c.slot),
                 }
             } else if c.client == CLIENT_EVENTS {

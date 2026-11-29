@@ -269,3 +269,62 @@ fn deleting_a_member_alone_is_a_named_gap() {
 fn an_unbuilt_setting_panics_by_name() {
     Replicator::new(NetLimits::RETAIL, NetTuning::RETAIL, HostSettings { rewind: true, ..HostSettings::RETAIL });
 }
+
+#[test]
+fn a_parent_id_is_gated_until_the_parent_is_live_on_the_machine() {
+    let mut r = layer();
+    let id = r.create_entity(9, None, unit_at(10.0), false);
+    let gate = |r: &Replicator| row_gate(&r.entries, &r.machines[0].state)(id);
+    assert!(!gate(&r), "absent: retail's state 1");
+    r.step(1, 500, &mut Fixed);
+    assert!(!gate(&r), "creating: state 2");
+    r.receive(0, &ack(0, 0));
+    assert!(gate(&r), "live: state 3");
+    r.delete_entity(id);
+    assert!(!gate(&r), "marked for deletion: flag 2");
+    assert!(!row_gate(&r.entries, &r.machines[0].state)(0x1234_5678), "a row that holds another id");
+}
+
+/// Bodies with a position grid and no entities to write.
+struct Grid;
+
+static NO_NODES: [[u8; 8]; 0] = [];
+static NO_PLANES: [[f32; 4]; 0] = [];
+static GRID: Space<'static> = Space {
+    bounds: [[-100.0, 100.0], [-100.0, 100.0], [-100.0, 100.0]],
+    bsp: crate::space::Bsp { nodes: &NO_NODES, planes: &NO_PLANES },
+};
+
+impl Bodies for Grid {
+    fn create_body(&mut self, _id: u32, _dirty: u32, _context: u32, _w: &mut Stream, _reserve: i32, _written: &mut u32) -> bool {
+        false
+    }
+
+    fn update_body(&mut self, _id: u32, _dirty: u32, _context: u32, _w: &mut Stream, _reserve: i32, _written: &mut u32) -> bool {
+        false
+    }
+
+    fn estimate(&self, _id: u32, _update: bool) -> u32 {
+        0
+    }
+
+    fn space(&self) -> Option<&Space<'_>> {
+        Some(&GRID)
+    }
+}
+
+#[test]
+fn a_control_slot_goes_in_a_packet_and_reads_back_with_the_slot_reader() {
+    let mut r = layer();
+    let rec = control::ControlRecord { yaw: 1.0, axes: [1.0, -1.0], counts: [3, 1, 2, 1], ..Default::default() };
+    r.machine_mut(0).control.queue_control(4, rec);
+    let packets = r.step(1, 500, &mut Grid);
+    assert_eq!(packets.len(), 1);
+    let mut rd = Stream::reader(&packets[0].body);
+    assert_eq!(rd.read_bits(3), TAG_CONTROL);
+    let (got, status) = control::read_slots(&mut rd, 32, &GRID);
+    assert_eq!(status, control::Status::Done);
+    assert_eq!((got.len(), got[0].slot), (1, 4));
+    assert!(!r.machine(0).control.control_pending(4), "the write cleared the pending bit");
+    assert_eq!(r.machine(0).control.sent_at(4), 500);
+}
