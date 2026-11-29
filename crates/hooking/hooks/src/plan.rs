@@ -63,6 +63,9 @@ pub struct FeatureState {
     pub title: &'static str,
     pub off: Option<String>,
     pub presentation_only: bool,
+    /// [`Manifest::always_on`]: how the game works, so a point it cannot
+    /// install refuses the plan instead of turning it off.
+    pub always_on: bool,
 }
 
 impl FeatureState {
@@ -72,6 +75,7 @@ impl FeatureState {
             title: m.title,
             off,
             presentation_only: m.presentation_only,
+            always_on: m.always_on,
         }
     }
 }

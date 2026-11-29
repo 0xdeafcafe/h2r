@@ -72,7 +72,7 @@ fn simd_on(switches: &hooks::Switches) -> bool {
 
 impl Feature for SimNative {
     fn manifest(&self) -> Manifest {
-        Manifest::new("sim-native", "Native simulation functions").doc("docs/perf/sim-budget.md")
+        Manifest::new("sim-native", "Native simulation functions").always_on().doc("docs/perf/sim-budget.md")
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {

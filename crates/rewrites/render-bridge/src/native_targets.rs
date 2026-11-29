@@ -394,7 +394,7 @@ pub struct NativeTargets;
 
 impl Feature for NativeTargets {
     fn manifest(&self) -> Manifest {
-        Manifest::new(ID, "The scene's target select and clear answered without their guest bodies").doc("docs/graphics/framescene.md")
+        Manifest::new(ID, "The scene's target select and clear answered without their guest bodies").always_on().doc("docs/graphics/framescene.md")
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {

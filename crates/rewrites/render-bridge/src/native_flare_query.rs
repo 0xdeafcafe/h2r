@@ -532,7 +532,7 @@ pub struct NativeFlareQuery;
 
 impl Feature for NativeFlareQuery {
     fn manifest(&self) -> Manifest {
-        Manifest::new(ID, "The flares' visibility tests and their reader made in Rust").doc("docs/graphics/d3d-visibility.md")
+        Manifest::new(ID, "The flares' visibility tests and their reader made in Rust").always_on().doc("docs/graphics/d3d-visibility.md")
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {

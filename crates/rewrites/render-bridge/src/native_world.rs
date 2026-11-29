@@ -121,7 +121,7 @@ pub struct NativeWorld;
 
 impl Feature for NativeWorld {
     fn manifest(&self) -> Manifest {
-        Manifest::new(ID, "The static world drawn by the native GPU renderer")
+        Manifest::new(ID, "The static world drawn by the native GPU renderer").always_on()
             .doc("docs/graphics/native-renderer.md")
     }
 

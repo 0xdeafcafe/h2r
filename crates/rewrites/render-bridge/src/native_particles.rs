@@ -106,7 +106,7 @@ impl Feature for NativeParticles {
         Manifest::new(
             ID,
             "Native dynamic particle submissions; guest updates preserved",
-        )
+        ).always_on()
         .doc("docs/graphics/native-particles.md")
     }
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {

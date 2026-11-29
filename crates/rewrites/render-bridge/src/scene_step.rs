@@ -928,7 +928,7 @@ impl Feature for FrameSceneStep {
         Manifest::new(
             ID,
             "The frame step's scene: camera, world and objects extracted for the native renderer",
-        )
+        ).always_on()
         .doc("docs/graphics/framescene.md")
     }
 

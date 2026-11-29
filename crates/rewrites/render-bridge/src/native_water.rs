@@ -41,7 +41,7 @@ pub struct NativeWater;
 
 impl Feature for NativeWater {
     fn manifest(&self) -> Manifest {
-        Manifest::new(ID, "Native water edge blend")
+        Manifest::new(ID, "Native water edge blend").always_on()
             .doc("docs/graphics/native-renderer.md")
     }
 

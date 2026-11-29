@@ -102,11 +102,6 @@ entry_point!(
     SPHERE_CONTAINS, 0x0004_61c0, [("a", Loc::Eax), ("b", Loc::Ecx), ("radius", Loc::Stack(0))], 4
 );
 entry_point!(
-    /// The texel swizzle's two parts, written to `out`.
-    SWIZZLE_PAIR, 0x0003_58d0,
-    [("width", Loc::Eax), ("y", Loc::Ecx), ("x", Loc::Edx), ("height", Loc::Stack(0)), ("out", Loc::Stack(1))], 8
-);
-entry_point!(
     /// A push-buffer reservation of ESI words, the space to `[EDI]`.
     PUSH_RESERVE, 0x0001_5d00, [("words", Loc::Esi), ("out", Loc::Edi)], 0
 );
@@ -961,7 +956,7 @@ impl Feature for FrontEnd {
         on(b, &COLOUR_UNPACK, "colour unpack", colour_unpack_entry);
         on(b, &FORMAT_BITS, "format bits", format_bits_entry);
         on(b, &SPHERE_CONTAINS, "sphere test", sphere_entry);
-        on(b, &SWIZZLE_PAIR, "texel swizzle", swizzle_entry);
+        on(b, &guest_layout::points::SWIZZLE_PAIR, "texel swizzle", swizzle_entry);
         // The effect callbacks. Nothing reads the push buffer, and the
         // particle stage draws with its own constants.
         on(b, &PUSH_RESERVE, "push buffer reserve", push_reserve);

@@ -130,7 +130,7 @@ pub struct NativeFlareDraw;
 
 impl Feature for NativeFlareDraw {
     fn manifest(&self) -> Manifest {
-        Manifest::new(ID, "The flare draw pass's glows made in Rust").doc("docs/graphics/d3d-visibility.md")
+        Manifest::new(ID, "The flare draw pass's glows made in Rust").always_on().doc("docs/graphics/d3d-visibility.md")
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {

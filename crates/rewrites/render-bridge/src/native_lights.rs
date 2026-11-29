@@ -178,7 +178,7 @@ impl Feature for NativeLights {
         Manifest::new(
             ID,
             "Dynamic lights and their shadows drawn by the native GPU renderer",
-        )
+        ).always_on()
         .doc("docs/graphics/native-renderer.md")
     }
 

@@ -109,7 +109,7 @@ struct ScaledSceneLists(Option<ViewLodScale>);
 
 impl Feature for NativeSceneLists {
     fn manifest(&self) -> Manifest {
-        Manifest::new(ID, "Rust scene list builders").doc("docs/graphics/native-renderer.md")
+        Manifest::new(ID, "Rust scene list builders").always_on().doc("docs/graphics/native-renderer.md")
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {

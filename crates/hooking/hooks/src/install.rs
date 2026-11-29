@@ -78,6 +78,9 @@ pub enum InstallError {
         addr: u32,
         error: String,
     },
+    /// An always-on feature (how the game works) cannot install a point:
+    /// its point has no generated original or is not what it says.
+    Required { feature: &'static str, why: String },
 }
 
 impl std::fmt::Display for InstallError {
@@ -98,6 +101,9 @@ impl std::fmt::Display for InstallError {
             ),
             InstallError::Map { addr, error } => {
                 write!(f, "mapping plan memory at {addr:#010x}: {error}")
+            }
+            InstallError::Required { feature, why } => {
+                write!(f, "{feature} is how the game works and cannot be left out: {why}")
             }
         }
     }
@@ -237,6 +243,8 @@ impl Plan {
         crate::tick::table(rt).set(self.tick_rows.clone());
         // Bodies, and the hooks a missing original leaves out.
         let mut off: Vec<(&'static str, String)> = Vec::new();
+        let always_on: BTreeSet<&str> =
+            self.features.iter().filter(|f| f.always_on).map(|f| f.id).collect();
         let mut bodies = Vec::new();
         // A point that is not what it says is left out like one with no
         // original, and its features with it (crate::verify).
@@ -259,6 +267,12 @@ impl Plan {
                         Some(why) => why.clone(),
                         None => format!("{} has no generated original", chain.point.name),
                     };
+                    // An optional hook on a pruned original never runs; a
+                    // wrong address or a required hook does, so an
+                    // always-on feature refuses the plan.
+                    if always_on.contains(h.feature) && (mismatch.is_some() || !h.optional) {
+                        return Err(InstallError::Required { feature: h.feature, why });
+                    }
                     if h.optional {
                         out.notes.push(format!(
                             "{}: {} {} dropped: {why}",

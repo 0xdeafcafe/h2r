@@ -54,7 +54,7 @@ pub struct NativeDecalDecorators;
 
 impl Feature for NativeDecalDecorators {
     fn manifest(&self) -> Manifest {
-        Manifest::new(ID, "BSP decal decorators in the native sorted layer")
+        Manifest::new(ID, "BSP decal decorators in the native sorted layer").always_on()
             .doc("docs/graphics/retire-d3d-decal-decorators.md")
     }
 

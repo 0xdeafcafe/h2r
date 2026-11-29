@@ -21,7 +21,7 @@ pub const PHYSICS: &str = "sim.native.physics";
 
 impl Feature for NativePhysics {
     fn manifest(&self) -> Manifest {
-        Manifest::new("native-simulation-physics", "Native simulation updates")
+        Manifest::new("native-simulation-physics", "Native simulation updates").always_on()
             .doc("docs/perf/sim-budget.md")
     }
 

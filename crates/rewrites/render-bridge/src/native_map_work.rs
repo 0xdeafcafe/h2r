@@ -205,7 +205,7 @@ pub struct NativeMapWork;
 
 impl Feature for NativeMapWork {
     fn manifest(&self) -> Manifest {
-        Manifest::new(ID, "Native render map lifecycle").doc("docs/graphics/native-renderer.md")
+        Manifest::new(ID, "Native render map lifecycle").always_on().doc("docs/graphics/native-renderer.md")
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {

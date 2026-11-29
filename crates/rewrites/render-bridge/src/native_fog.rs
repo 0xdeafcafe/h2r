@@ -36,7 +36,7 @@ pub struct NativeFog;
 
 impl Feature for NativeFog {
     fn manifest(&self) -> Manifest {
-        Manifest::new(ID, "Planar fog drawn by the native GPU renderer")
+        Manifest::new(ID, "Planar fog drawn by the native GPU renderer").always_on()
             .doc("docs/graphics/native-renderer.md")
     }
 

@@ -103,7 +103,7 @@ pub struct NativeDecorators;
 
 impl Feature for NativeDecorators {
     fn manifest(&self) -> Manifest {
-        Manifest::new(ID, "Model decorators drawn instanced by the native GPU renderer")
+        Manifest::new(ID, "Model decorators drawn instanced by the native GPU renderer").always_on()
             .doc("docs/graphics/native-decorators.md")
     }
 

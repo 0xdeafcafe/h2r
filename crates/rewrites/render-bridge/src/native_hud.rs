@@ -592,7 +592,7 @@ impl Feature for NativeHud {
         Manifest::new(
             ID,
             "The HUD's and the UI's screen draws met by the native GPU renderer",
-        )
+        ).always_on()
         .doc("docs/graphics/native-renderer.md")
     }
 

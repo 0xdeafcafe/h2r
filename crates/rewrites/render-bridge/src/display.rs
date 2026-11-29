@@ -338,7 +338,7 @@ pub struct Display;
 
 impl Feature for Display {
     fn manifest(&self) -> Manifest {
-        Manifest::new(ID, "The view begin with its brightness gamma ramp, and the vblank install and the display persist, without the D3D device")
+        Manifest::new(ID, "The view begin with its brightness gamma ramp, and the vblank install and the display persist, without the D3D device").always_on()
             .doc("docs/graphics/d3d-device.md")
     }
 

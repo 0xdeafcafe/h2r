@@ -339,7 +339,7 @@ pub struct NativePost;
 
 impl Feature for NativePost {
     fn manifest(&self) -> Manifest {
-        Manifest::new(ID, "The view's post passes drawn by the native GPU renderer").doc("docs/graphics/native-renderer.md")
+        Manifest::new(ID, "The view's post passes drawn by the native GPU renderer").always_on().doc("docs/graphics/native-renderer.md")
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {

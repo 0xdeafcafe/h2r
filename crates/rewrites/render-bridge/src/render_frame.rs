@@ -202,7 +202,7 @@ impl RenderFrame {
 
 impl Feature for RenderFrame {
     fn manifest(&self) -> Manifest {
-        Manifest::new(ID, "render_frame_and_present as the Rust frame step").doc("docs/graphics/retire-d3d-display.md")
+        Manifest::new(ID, "render_frame_and_present as the Rust frame step").always_on().doc("docs/graphics/retire-d3d-display.md")
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {

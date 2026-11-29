@@ -519,7 +519,7 @@ pub struct NativeFirstPerson;
 
 impl Feature for NativeFirstPerson {
     fn manifest(&self) -> Manifest {
-        Manifest::new(ID, "First-person arms and weapon drawn from the scene by the native GPU renderer")
+        Manifest::new(ID, "First-person arms and weapon drawn from the scene by the native GPU renderer").always_on()
             .doc("docs/graphics/native-objects.md")
     }
 
