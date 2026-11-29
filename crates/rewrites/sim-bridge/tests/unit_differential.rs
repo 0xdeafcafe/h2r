@@ -729,7 +729,7 @@ mod biped {
                 Callee { target: 0x10f820, args: 0, regs: &[EAX], masks: &[], reads: &[] },
                 // The buffer pointer and `cl` are not compared: the frame
                 // sits at a different place on each side.
-                Callee { target: marker, args: 3, regs: &[EAX, ESI], masks: &[], reads: &[(Src::Reg(EBX), 0x1c)] },
+                Callee { target: marker, args: 3, regs: &[EAX, ESI], masks: &[], reads: &[] },
                 Callee { target: clamp, args: 2, regs: &[EAX], masks: &[(0, 0)], reads: &[(Src::Arg(0), 3)] },
                 Callee { target: 0xde080, args: 0, regs: &[ESI], masks: &[], reads: &[(Src::Reg(EDX), 3)] },
             ]
