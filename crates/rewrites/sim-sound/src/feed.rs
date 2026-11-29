@@ -19,15 +19,49 @@ pub struct Ear {
 }
 
 /// What the host reads once a frame beside the events: the tick, the
-/// first listener and where each running sound plays now
+/// active listeners and where each running sound plays now
 /// ([`crate::instances::Sounds::sources`]).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Scene {
     pub tick: u32,
-    pub ear: Option<Ear>,
+    pub ears: [Option<Ear>; 4],
     pub sources: Vec<(Handle, SourceParams)>,
     /// Current channel gain in dB. An unreadable row mutes the voice.
     pub gains: Vec<(Handle, Option<ChannelMix>)>,
+}
+
+impl Scene {
+    /// Each frame, the world source picks the nearest active listener
+    /// (0x1281da, 0x127d61). The panner projects into that row (0x129afb).
+    pub fn heard(&self, source: &SourceParams) -> Heard {
+        if SourceSpace::decode((source.0[0] >> 24) as u8) != SourceSpace::World {
+            return heard(source, None);
+        }
+        let point = [3, 4, 5].map(|i| f32::from_bits(source.0[i]));
+        let column = (source.0[0] >> 16) as u8 != 0;
+        let mut nearest = f32::MAX;
+        let mut listener = None;
+        for ear in self.ears.iter().flatten() {
+            let [dx, dy, dz] = [0, 1, 2].map(|i| ear.position[i] - point[i]);
+            // 0x127e20 counts only listeners inside a column's height.
+            let squared = if column {
+                if !(0.0 <= dz && dz <= f32::from_bits(source.0[12])) {
+                    continue;
+                }
+                dx * dx + dy * dy
+            } else {
+                (dz * dz + dy * dy) + dx * dx
+            };
+            if squared < nearest {
+                nearest = squared;
+                listener = Some(ear);
+            }
+        }
+        if listener.is_none() && source.flags() & 0x900 != 0 {
+            listener = self.ears.iter().flatten().next();
+        }
+        heard(source, listener)
+    }
 }
 
 /// A channel's common gain and the retail panner's flat routing inputs.
@@ -35,13 +69,15 @@ pub struct Scene {
 pub struct ChannelMix {
     pub db: f32,
     pub distance: [f32; 2],
-    pub flat: FlatMix,
+    pub flat: Option<FlatMix>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FlatMix {
     pub speakers: bool,
     pub front_pair: bool,
+    /// Stereo playback type 1 selects the ambient panner (class +0x4c).
+    pub ambient: bool,
     pub surround: bool,
     pub untrimmed_stereo: bool,
     pub common_db: f32,

@@ -19,7 +19,7 @@ flowchart LR
 | Runtime | `runtime/` | 33 | [BOOT.md](runtime/BOOT.md) |
 | Input | `input/` | 6 | [input.md](input/input.md) |
 | Graphics | `graphics/` | 50 | [graphics.md](graphics/graphics.md) |
-| Audio and movies | `audio/` | 7 | [audio.md](audio/audio.md) |
+| Audio and movies | `audio/` | 8 | [audio.md](audio/audio.md) |
 | Performance | `perf/` | 19 | [README.md](perf/README.md) |
 | Formats and tags | `formats/` | 22 | [map-format.md](formats/map-format.md) |
 | Engine | `engine/` | 40 | [engine-map.md](engine/engine-map.md) |
@@ -179,6 +179,7 @@ follow [meta/docs-style.md](meta/docs-style.md).
 - [playstation-audio.md](audio/playstation-audio.md): DualSense/DS4 speaker routing, mute button and microphone design
 - [bink-hle.md](audio/bink-hle.md): the Bink player replacement (`crates/platform/bink-hle`): playback of installed movies with sound, skip mode
 - [movies.md](audio/movies.md): optional Bink movie conversion with your own ffmpeg (`h2 movies`)
+- [Gameplay sound gains](audio/notes/2026-11-29-gameplay-gains.md) compares weapon, footstep, ambience and dialogue levels with the retail mixer.
 
 ## Performance (`perf/`)
 

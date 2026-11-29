@@ -211,7 +211,9 @@ bins by the ITU-R BS.775 downmix (`L = FL + 0.707·C + 0.707·BL`):
 
 The table's flat sounds send the retail panner's pairs through this path.
 The channel volume carries the current tag, class and cinematic gains.
-The individual pairs carry the panner's direct and room trims
+
+Class byte `+0x4c` selects the flat panner. Its direct and room sends carry
+separate trims. Positioned channels read their own gain and distance inputs
 ([sound-instances.md](../engine/sound-instances.md#mixer-feed)).
 
 A `MixIn` (`Mixer::add_mix_in`) is a bus: it sums what is sent to its input
@@ -255,7 +257,9 @@ uses a simple DirectSound panner.
   factors. Halo 2 sets min and max to `FLT_MAX` and rolloff 0 on its
   submixes and the listener, and attenuates through voice and mix-bin
   volumes. The table feed uses that same gain split with the retail
-  distance ramp (`0x12ac20`)
+  distance ramp (`0x12ac20`). The listener and both tag bounds are in world
+  units. Beyond the inner radius, linear gain is the remaining ramp fraction
+  times inner radius divided by distance
   ([sound-instances.md](../engine/sound-instances.md#mixer-feed),
   [dsound.md](dsound.md#distance-attenuation)).
 - **Cone**: unity inside half the inner angle, the outside volume (mB)

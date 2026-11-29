@@ -20,7 +20,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use audio::dsound::{Mode3d, PacketId, Source3d, Vec3};
 use sim_sound::events::{TICKS_PER_SECOND, TableEvent};
-use sim_sound::feed::{FeedKind, FeedVoice, FlatMix, Heard, Scene, TableHost, heard};
+use sim_sound::feed::{FeedKind, FeedVoice, FlatMix, Heard, Scene, TableHost};
 use sim_sound::instances::{Handle, SourceParams, TagIndex};
 use sim_sound::owners::Reason;
 use sound_clips::{ClipError, ClipKey, Got};
@@ -96,7 +96,7 @@ pub fn millibels(db: f32) -> i32 {
 
 /// `0x12ad30` measures the listener-relative vector, then `0x12ac20`
 /// evaluates the linear ramp using the image's minimum and close constants.
-fn distance_db(position: [f32; 3], bounds: [f32; 2], invert: bool) -> f32 {
+pub(super) fn distance_db(position: [f32; 3], bounds: [f32; 2], invert: bool) -> f32 {
     let [right, up, front] = position;
     let distance = ((front * front + right * right) + up * up).sqrt();
     let gain = super::gate::distance_gain_with_bounds(
@@ -116,18 +116,17 @@ fn distance_db(position: [f32; 3], bounds: [f32; 2], invert: bool) -> f32 {
 fn flat_bins(mix: FlatMix, channels: u16) -> Vec<(u32, i32)> {
     let panner = |offset: usize| mix.panner_gains[(offset - 4) / 4];
     let stereo = channels == 2;
-    let room = mix.common_db + mix.room_db;
     let speaker_pair = if mix.speakers { [0, 1] } else { [6, 7] };
     let mut bins = Vec::with_capacity(6);
     let mut pair = |bins_to_add: [u32; 2], db: f32| {
         bins.extend(bins_to_add.map(|bin| (bin, millibels(db))));
     };
-    if mix.front_pair {
+    if !mix.ambient && mix.front_pair {
         let trim = panner(if mix.surround { 0x20 } else { 0x28 });
         pair(speaker_pair, mix.common_db + trim);
-        bins.push((2, millibels(mix.common_db + panner(4) + if stereo { panner(0x18) } else { 0.0 })));
-        if stereo {
-            bins.push((2, millibels(mix.common_db + panner(4) + panner(0x18))));
+        let centre = panner(if mix.surround { 0x24 } else { 0x2c });
+        for _ in 0..channels.min(2) {
+            bins.push((2, millibels(mix.common_db + centre + if stereo { panner(0x18) } else { 0.0 })));
         }
         for _ in 0..channels.min(2) {
             bins.push((10, millibels(mix.room_db + if stereo { panner(0x18) } else { 0.0 })));
@@ -136,25 +135,19 @@ fn flat_bins(mix: FlatMix, channels: u16) -> Vec<(u32, i32)> {
     }
     let trim = if !stereo { panner(0x14) } else if mix.untrimmed_stereo { 0.0 } else { panner(0x30) };
     let dry = mix.common_db + trim;
-    if mix.surround {
-        let front = panner(0xc);
-        let back = panner(0x10);
+    let (send, room) = if mix.ambient || mix.speakers {
+        let (front, back) = if mix.ambient { (panner(0xc), panner(0x10)) } else { (panner(4), panner(8)) };
         if front > -64.0 {
             pair(speaker_pair, dry + front);
         }
-        if back > -64.0 {
+        if mix.surround && back > -64.0 {
             pair(if mix.speakers { [4, 5] } else { [8, 9] }, dry + back);
         }
-    } else if mix.speakers {
-        let front = panner(4);
-        if front > -64.0 {
-            pair(speaker_pair, dry + front);
-        }
+        (10, if mix.ambient { mix.room_db } else { mix.common_db + mix.room_db })
     } else {
         pair([mix.side_bins[0], mix.side_bins[1]], dry);
-    }
-    let send = if mix.speakers || mix.surround { 10 } else { mix.side_bins[2] };
-    let room = room + if stereo && !mix.speakers && !mix.surround { panner(0x18) } else { 0.0 };
+        (mix.side_bins[2], mix.common_db + mix.room_db + if stereo { panner(0x18) } else { 0.0 })
+    };
     for _ in 0..channels.min(2) {
         bins.push((send, millibels(room)));
     }
@@ -602,7 +595,7 @@ impl<C: Clips> MixerHost<C> {
             }
             if let Some(mix) = gains.get(handle) {
                 v.base_db = mix.map(|mix| mix.db);
-                v.flat = mix.map(|mix| mix.flat);
+                v.flat = mix.and_then(|mix| mix.flat);
                 if let Some(mix) = mix {
                     v.distance = mix.distance;
                 }
@@ -615,7 +608,7 @@ impl<C: Clips> MixerHost<C> {
                 }
                 None => 0.0,
             };
-            let heard = heard(&v.source, scene.ear.as_ref());
+            let heard = scene.heard(&v.source);
             let at = match heard {
                 Heard::At(p) => Some(p),
                 Heard::Flat | Heard::Silent => None,

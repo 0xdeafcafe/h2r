@@ -302,6 +302,9 @@ impl Table {
     /// sounds the stop ended, in the same call — a voice whose sound is
     /// already gone (a track that played out over a load) included.
     fn flush_host(&mut self) {
+        // finish_except collected starts still awaiting the sound phase. The
+        // next service must not reopen any pre-flush clip on the new map.
+        self.outbox.clear();
         self.host.clear();
     }
 
@@ -324,7 +327,7 @@ impl Table {
 
     /// `0x125b40`'s body: the events since the last frame to the host in
     /// the table's order, then the scene. Nothing here changes the table.
-    pub fn service(&mut self, m: &mut dyn GuestMemory, tick: u32, ear: Option<sim_sound::feed::Ear>) {
+    pub fn service(&mut self, m: &mut dyn GuestMemory, tick: u32, ears: [Option<sim_sound::feed::Ear>; 4]) {
         let sources = self.sounds.sources();
         let mut gains = Vec::new();
         // A fixed table supplies its own levels for standalone hosts and tests.
@@ -365,7 +368,7 @@ impl Table {
         for e in &events {
             self.host.event(e);
         }
-        let scene = Scene { tick, ear, sources, gains };
+        let scene = Scene { tick, ears, sources, gains };
         self.host.frame(&scene);
     }
 
@@ -1085,8 +1088,13 @@ pub async fn run(cx: Cx, table: Shared, entry: &'static Entry) -> EntryResult {
             Ok(Ret::new(0, 0))
         }
         Body::Service => {
-            let (tick, ear) = cx.read(|m| (tick_of(m).unwrap_or(0), super::scene::ear(m).unwrap_or(None)));
-            cx.write(|m| lock(&table).service(m, tick, ear));
+            // 0x125c1e refreshes the cameras even on a frame without an
+            // object/effect tick (0x18c07f supplies the other refresh).
+            if cx.read(sound_on) {
+                super::listeners::update(&cx, true).await?;
+            }
+            let (tick, ears) = cx.read(|m| (tick_of(m).unwrap_or(0), super::scene::ears(m).unwrap_or_default()));
+            cx.write(|m| lock(&table).service(m, tick, ears));
             Ok(Ret::new(0, 0))
         }
         Body::Prefetch | Body::LoadPump => Ok(Ret::new(0, 0)),

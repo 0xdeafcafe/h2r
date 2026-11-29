@@ -280,12 +280,14 @@ channel's parameters) takes three paths:
 
 **Whose ears.** Every gain above is computed against one of the game's
 own listeners (one per local user, `0x48`-byte records at
-`[0x4e6380] + 0x88`), the one the sound was given when it started
-(`0x127d00`, kept at sound `+0xa1`). The DirectSound listener is not one
+`[0x4e6380] + 0x88`), selected at admission (`0x127d00`) and refreshed
+per sound each frame (`0x1281da`, stored at sound `+0xa1` at `0x12823a`). The DirectSound listener is not one
 of them: the listener update `0x127400` sets it (`0x220790`,
 `SetPosition` at `0x2207ba` with `DS3D_DEFERRED`, committed once a frame
 at `0x21f1fc`) to the origin facing +x, and mix-in positions are relative
-to the sound's own listener. A sound the game takes as a local user's
+to the sound's own listener.
+
+A sound the game takes as a local user's
 own (`0x18d4f0`) starts with no position at all and plays at full level
 in the ears. Clanker sounds stay positioned and the game selects a
 listener from the human seats ([bots.md](../game/bots.md#51-what-has-to-be-made-up-traced)).
