@@ -83,7 +83,9 @@ pub fn typed(entry: u32) -> Option<&'static str> {
     let biped = crate::sim_biped::REPLACED.iter().map(|p| (p.base, crate::sim_biped::LABEL));
     let creature = crate::sim_creature::REPLACED.iter().map(|p| (p.base, crate::sim_creature::LABEL));
     let damage = crate::sim_damage_update::REPLACED.iter().map(|p| (p.base, crate::sim_damage_update::LABEL));
-    projectile.chain(units).chain(leaves).chain(biped).chain(creature).chain(vehicle).chain(item).chain(weapon).chain(scenery).chain(device).chain(machine).chain(mover).chain(damage).find(|&(base, _)| base == entry).map(|(_, label)| label)
+    let weapon_leaves = crate::sim_weapon_leaves::REPLACED.iter().map(|p| (p.base, crate::sim_weapon_leaves::LABEL));
+    let damage_leaves = crate::sim_damage_leaves::REPLACED.iter().map(|p| (p.base, crate::sim_damage_leaves::LABEL));
+    projectile.chain(units).chain(leaves).chain(biped).chain(creature).chain(vehicle).chain(item).chain(weapon).chain(scenery).chain(device).chain(machine).chain(mover).chain(damage).chain(weapon_leaves).chain(damage_leaves).find(|&(base, _)| base == entry).map(|(_, label)| label)
 }
 
 /// Whether a body owns `addr`, so the per-function port there stands down.
@@ -112,6 +114,8 @@ pub(crate) fn install(b: &mut Builder) {
     crate::sim_machine::install(b);
     crate::sim_mover_record::install(b);
     crate::sim_damage_update::install(b);
+    crate::sim_weapon_leaves::install(b);
+    crate::sim_damage_leaves::install(b);
     install_events(b);
     install_curve_arm(b);
     // The arms' data and counters are the map's: a new map starts over.
@@ -627,6 +631,8 @@ mod tests {
             .chain(&crate::sim_machine::REPLACED)
             .chain(&crate::sim_mover_record::REPLACED)
             .chain(&crate::sim_damage_update::REPLACED)
+            .chain(&crate::sim_weapon_leaves::REPLACED)
+            .chain(&crate::sim_damage_leaves::REPLACED)
         {
             let implement = plan.chains[&point.base].implement.as_ref().unwrap();
             assert_eq!(Some(implement.label), typed(point.base), "{}", point.name);
