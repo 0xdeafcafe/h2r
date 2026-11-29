@@ -2130,6 +2130,15 @@ points! { ALL;
     CAMPAIGN_OPTION_TEXT @ 0x002b_1613: [fn(list: ecx, item: stack 0, arg: stack 1) ret 8]; "docs/halo1/campaign-picker.md";
     CAMPAIGN_OPTION_CHOSEN @ 0x002b_166d: [fn(list: ecx, chain: stack 0, row: stack 1) ret 8]; "docs/halo1/campaign-picker.md";
     PROFILE_LAST_MAP @ 0x0019_10d9: [fn() -> eax ret 0]; "docs/halo1/campaign-picker.md";
+    /// Refreshes the full-screen notice surface (`0x51ea04`) after a
+    /// language change: releases the old surface, allocates and fits a new
+    /// one when none stands, and shows the notice when either slot's test
+    /// (`0x23e400`) answers.
+    DISPLAY_REFRESH @ 0x0021_33a1: [fn() ret 0], Optional; "docs/engine/collision-queries.md";
+    /// Centres the notice surface on 640 x 480: its size from `0x21350e`,
+    /// the rect `(top, left, bottom, right)` handed to `0x13d50`; an empty
+    /// rect when no surface or size is there.
+    DISPLAY_CENTRE @ 0x0021_3484: [fn() ret 0], Optional; "docs/engine/collision-queries.md";
     PROFILE_CHECKPOINT_SET @ 0x0019_048c: [fn(slot: stack 0) ret 4]; "docs/halo1/campaign-picker.md";
     CAMPAIGN_CHECKPOINT_POLL @ 0x002b_178e: [fn(list: ecx) ret 0]; "docs/halo1/campaign-picker.md";
     CAMPAIGN_OPTION_HELP @ 0x002b_18b7: [fn(list: eax) -> eax ret 0]; "docs/halo1/campaign-picker.md";
