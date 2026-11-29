@@ -175,7 +175,7 @@ pub fn grow_array(j: &mut Journal, array: u32, capacity: Option<u32>, bytes: u32
 
 /// `0x0031bd90`: the contact constraint's solver sizes for `n` properties,
 /// the four words `0x00315f60` adds to its island.
-fn contact_sizes(n: u32) -> [u32; 4] {
+pub(crate) fn contact_sizes(n: u32) -> [u32; 4] {
     let (row, more, words, rest) =
         (n.wrapping_mul(0x30).wrapping_add(0x80), n.wrapping_add(2).wrapping_mul(0x30), n.wrapping_mul(4).wrapping_add(0x2c), n.wrapping_add(2));
     if (n as i32) < 2 {

@@ -29,6 +29,7 @@ pub mod callback;
 pub mod contact_effects;
 pub mod datum;
 pub mod object_contacts;
+pub mod removal;
 
 pub use crate::jacobian::Fpu;
 
