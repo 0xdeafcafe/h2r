@@ -336,3 +336,82 @@ pub fn donor_classes() -> Vec<crate::ClassSpec> {
         })
         .collect()
 }
+
+/// A tag tree on disk holding invented donor maps' tags, as `h2 tags
+/// extract` leaves a disc's: one folder, removed when this is dropped.
+pub struct Tree(std::path::PathBuf);
+
+impl Tree {
+    /// An empty tree.
+    pub fn new() -> Self {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static COUNT: AtomicUsize = AtomicUsize::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "ff-tree-{}-{}",
+            std::process::id(),
+            COUNT.fetch_add(1, Ordering::Relaxed)
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        tags::repo::TagRepo::create(&dir).expect("an invented tag tree");
+        Tree(dir)
+    }
+
+    /// [`Self::new`] with the donor map `bytes` stored as `map`
+    /// ([`Self::add_map`]).
+    pub fn of(map: &str, bytes: &[u8]) -> Self {
+        let tree = Self::new();
+        tree.add_map(map, bytes);
+        tree
+    }
+
+    /// [`donor`] stored as the map [`DONOR`].
+    pub fn donor() -> Self {
+        Self::of(DONOR, &donor())
+    }
+
+    pub fn path(&self) -> &std::path::Path {
+        &self.0
+    }
+
+    /// Store `bytes`, an invented donor map of [`donor_schema`]'s groups,
+    /// as the map `name`: its tags and a manifest listing them.
+    pub fn add_map(&self, name: &str, bytes: &[u8]) {
+        use tags::repo::{MapSource, SharedFiles, TagRepo, TagSource, store::Manifest};
+        let schema = donor_schema();
+        let map = Map::from_reader(Cursor::new(bytes)).expect("an invented donor map");
+        let mut shared = SharedFiles::default();
+        shared.unread_ok = true;
+        let mut source = MapSource::new(&schema, map, &mut shared).expect("an invented map reads");
+        let mut repo = TagRepo::open(&self.0).expect("the tree opens");
+        let keys: Vec<_> = source
+            .keys()
+            .into_iter()
+            .filter(|k| schema.groups.contains_key(&k.group))
+            .collect();
+        for key in &keys {
+            let tag = source
+                .read(key)
+                .expect("an invented tag reads")
+                .expect("an invented tag is held");
+            repo.put(&tag).expect("an invented tag is stored");
+        }
+        repo.write_manifest(&Manifest {
+            map: name.to_owned(),
+            tags: keys.into_iter().map(|k| (k, None)).collect(),
+            ..Default::default()
+        })
+        .expect("the manifest is written");
+    }
+}
+
+impl Default for Tree {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Drop for Tree {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}

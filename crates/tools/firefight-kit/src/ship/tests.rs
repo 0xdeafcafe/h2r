@@ -1,7 +1,7 @@
 //! The dropship on invented maps: no input files, no game data.
 use super::*;
 use crate::testkit::{self, DONOR, PELICAN_BULK, PHANTOM_BULK};
-use crate::{Built, Classes, Config, Donor, Labels, Mode, build_with_classes};
+use crate::{Built, Classes, Config, Labels, Mode, build_with_classes};
 use h1campaign::ai::h2::Area;
 use std::io::Cursor;
 
@@ -25,18 +25,11 @@ fn kit(
 
 /// The donor's classes with the first `names` of the three, whose map also
 /// holds the Phantom.
-fn classes<'a>(
-    donor: &'a [u8],
-    schema: &'a tags::schema::Schema,
-    names: &[&str],
-) -> Classes<'a> {
+fn classes<'a>(tree: &'a std::path::Path, names: &[&str]) -> Classes<'a> {
     let all = testkit::donor_classes();
     Classes {
-        schema,
-        donors: vec![Donor {
-            name: DONOR,
-            bytes: donor,
-        }],
+        tree,
+        donors: vec![DONOR],
         specs: names
             .iter()
             .map(|n| all.iter().find(|c| c.name == *n).unwrap().clone())
@@ -113,8 +106,8 @@ fn read(bytes: &[u8]) -> Found {
 
 #[test]
 fn the_kit_places_one_parked_ship_and_a_path_per_clear_zone() {
-    let (base, donor, schema) = (testkit::court(), testkit::donor(), testkit::donor_schema());
-    let with = classes(&donor, &schema, &[]);
+    let (base, tree) = (testkit::court(), testkit::Tree::donor());
+    let with = classes(tree.path(), &[]);
     let built = kit(&base, Dropship::Auto, Some(&with)).unwrap();
     let report = built.ship.clone().expect("a dropship report");
     assert!(report.kept, "{report}");
@@ -221,8 +214,8 @@ fn a_zone_under_a_roof_gets_no_path() {
 
 #[test]
 fn the_ship_is_cut_before_a_class_when_headroom_is_short() {
-    let (base, donor, schema) = (testkit::court(), testkit::donor(), testkit::donor_schema());
-    let with = classes(&donor, &schema, &["grunt", "jackal"]);
+    let (base, tree) = (testkit::court(), testkit::Tree::donor());
+    let with = classes(tree.path(), &["grunt", "jackal"]);
     let none = kit(&base, Dropship::None, Some(&with)).unwrap();
     let both = kit(&base, Dropship::Auto, Some(&with)).unwrap();
     assert!(both.ship.as_ref().unwrap().kept);
@@ -322,8 +315,8 @@ fn a_zone_boxed_in_by_a_roof_the_height_of_the_cliffs_has_no_path() {
 
 #[test]
 fn the_kit_parks_one_ship_per_kind_kept() {
-    let (base, donor, schema) = (testkit::court(), testkit::donor_with(true), testkit::donor_schema());
-    let with = classes(&donor, &schema, &[]);
+    let (base, tree) = (testkit::court(), testkit::Tree::of(DONOR, &testkit::donor_with(true)));
+    let with = classes(tree.path(), &[]);
     let built = kit(&base, Dropship::Auto, Some(&with)).unwrap();
     let (phantom, pelican) = (built.ship.clone().unwrap(), built.pelican.clone().unwrap());
     assert!(phantom.kept && pelican.kept, "{phantom}; {pelican}");
@@ -336,8 +329,8 @@ fn the_kit_parks_one_ship_per_kind_kept() {
         assert_eq!(names, ["run_in", "hover_phantom", "hover_pelican", "run_out"]);
     }
     // A Pelican the donors lack is cut, and the Phantom is kept.
-    let plain = testkit::donor();
-    let none = classes(&plain, &schema, &[]);
+    let plain = testkit::Tree::donor();
+    let none = classes(plain.path(), &[]);
     let built = kit(&base, Dropship::Auto, Some(&none)).unwrap();
     assert!(built.ship.unwrap().kept);
     assert!(!built.pelican.clone().unwrap().kept, "{:?}", built.pelican);

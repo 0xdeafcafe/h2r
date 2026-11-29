@@ -219,6 +219,8 @@ pub struct RepoSounds {
     raws: HashMap<(String, u32), RawId>,
     /// Sounds placed.
     pub merged: usize,
+    /// Chunk resources copied into the set, and their bytes.
+    pub raw: (usize, u64),
 }
 
 impl RepoSounds {
@@ -226,6 +228,12 @@ impl RepoSounds {
     /// repository's tag `ugh`.
     pub fn from_donor(&mut self, donor: &str, ugh: TagKey) {
         self.current = Some((donor.to_owned(), ugh));
+    }
+
+    /// The donor has no sound gestalt: a sound placed from now on is an
+    /// error naming it.
+    pub fn no_donor(&mut self) {
+        self.current = None;
     }
 
     /// Install the merged gestalt into `set`, when a sound was placed.
@@ -246,6 +254,7 @@ struct ToSet<'a> {
     set: &'a mut TagSet,
     src: &'a mut dyn TagSource,
     raws: &'a mut HashMap<(String, u32), RawId>,
+    copied: &'a mut (usize, u64),
 }
 
 impl MergeMap for ToSet<'_> {
@@ -278,6 +287,8 @@ impl MergeMap for ToSet<'_> {
             .src
             .raw(raw)
             .map_err(|e| Error::Invalid(format!("snd!: a chunk's resource: {e}")))?;
+        self.copied.0 += 1;
+        self.copied.1 += bytes.len() as u64;
         let id = self.set.add_raw(bytes, RAW_ALIGN);
         self.raws.insert((self.donor.to_owned(), p), id);
         Ok(ChunkPointer::Local(id))
@@ -320,6 +331,7 @@ impl SoundAnswer for RepoSounds {
             set,
             src,
             raws: &mut self.raws,
+            copied: &mut self.raw,
         };
         let out = merge_sound(
             &loaded.gestalt,
