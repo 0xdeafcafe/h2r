@@ -227,6 +227,15 @@ overrides both: if the unit is U+E100 to U+E111 and the showing set has a
 picture for it, the argument is rewritten to that set's code point, and the
 original function runs.
 
+The native text path has no guest lookup to hook. Menu and HUD strings are
+laid out and drawn from the fonts' records (`MenuText`,
+`crates/extensions/game/src/hud_overlay/menu_text.rs`), so it asks
+`icons::shown_unit_now` for each unit: a button's unit becomes the showing
+set's before the record (advance, size) and the glyph are looked up, and the
+page holds that unit's glyph. The string is checked as the game wrote it. The
+keyboard keycaps and the pad's balls therefore take their own widths, and
+`auto` changes them with the device in use.
+
 Because the cache is keyed by code unit, **changing set needs no flush**. The
 next string drawn asks for other code units; the old glyphs age out. So the
 icons can follow the device live.
@@ -275,6 +284,10 @@ any other pad gets the 360 set.
 
 `cargo test -p font -p vfs -p input`, and `cargo test -p boot --lib icons`.
 All use synthetic fonts and in-memory files.
+
+- `game` `hud_overlay::menu_text::tests::a_button_prompt_follows_the_input_in_use`:
+  one string lays out the keycap on the keyboard and the pad's glyph on a
+  controller.
 
 - `font::encode`: every byte kind, run splitting at 63, the eight run alphas,
   literals, and a pseudo-random round trip through the decoder.

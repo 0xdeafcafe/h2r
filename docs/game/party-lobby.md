@@ -1,11 +1,11 @@
 # The party lobby's modes
 
-Status: Built: the header names the lobby's mode, X opens the GAME MODE picker for the party leader, and a pick switches among MULTIPLAYER, CUSTOM GAMES and FORGE (CO-OP is reached from the Xbox Live menu and Split Screen's co-op lobby). The prompt line's tag edit is not built: the line shows only on a lobby tag that has the block ("The prompt line"). Slice T6 (the host's mode on Xbox Live) is design.
+Status: Built: X opens the GAME MODE picker for the party leader, and a pick switches among MULTIPLAYER, CUSTOM GAMES and FORGE (CO-OP is reached from the Xbox Live menu and Split Screen's co-op lobby). The prompt line's tag edit is not built: the line shows only on a lobby tag that has the block ("The prompt line"). Slice T6 (the host's mode on Xbox Live) is design.
 Code: `crates/extensions/game/src/lobby_tabs.rs` and `lobby_tabs/` (the modes, the header, the picker, the switch), `crates/extensions/game/src/lobby_mode.rs` (Game Setup's rows by mode, the start refusal), `crates/extensions/game/src/lobby_start.rs` (`Mode`), `crates/extensions/game/src/lobby_status.rs` (the reason line), `crates/extensions/game/src/clankermatch.rs` (the Clanker playlists), `crates/extensions/game/src/clankers.rs` (`admits_page`, the Clankers by mode), `crates/extensions/game/src/custom_games.rs` (the Xbox Live menu's mode rows). Tests: named per slice below.
 Switch: none. The modes are how the lobby works: the `party-lobby` feature is `always_on`, so `-party-lobby` stops boot with the reason ([feature-engine.md](../engine/feature-engine.md#switches)). FORGE follows the `forge` switch ([switches.md](../runtime/switches.md)).
 
 The pregame lobby (`pregame_lobby`, screen 14) is in one of five modes:
-MULTIPLAYER, CUSTOM GAMES, FORGE and CO-OP. Its header names
+MULTIPLAYER, CUSTOM GAMES, FORGE and CO-OP. `ui.lobby.tabs` names
 the mode. The party leader presses X to open the GAME MODE picker, and
 the lobby becomes the mode picked at once, with the same party in it.
 The picker replaces Game Setup's Change Mode... and Switch To rows. The
@@ -118,17 +118,21 @@ CUSTOM GAMES and CO-OP are retail's lobby modes and always present
 
 ### The header and the prompt
 
-**The header** is the lobby tag's own title widget (pane 0's text
-block 0, `[135 -258 61 45]` on the disc, font 4; the tag edit below
-shortens it to `[135 -258 95 45]`), the first text widget of the screen
-(`lobby_tabs::header::find`). Retail's panel update writes its text;
-then the party lobby's update sets it to the lobby's mode with
-`TEXT_SET` (`Tab::label`): CUSTOM GAMES, FORGE, MULTIPLAYER
-or CO-OP. The header shows on every machine, the leader's and the
-members'. The capitals fit the rectangle (**S**, the disc test
-`every_mode_label_fits_the_header`).
+**The status line** is the lobby tag's pane 0 text block 0 (`[135 -258
+61 45]` on the disc, font 4; the tag edit below shortens it to `[135
+-258 95 45]`), the first text widget of the screen
+(`lobby_tabs::header::find`). Retail's panel update writes the start
+state's text into it ("Waiting for you to start the game", "Game start
+countdown in progress  <time>", "Waiting for <leader> to start the
+game"), and it is left as written: the party lobby's update writes
+nothing to it. The countdown's `U+E413` token draws as the squad
+session's seconds left as `minutes:seconds`
+(`render-bridge` `text/tokens.rs`, `countdown`; test
+`the_pregame_status_rows_resolve_to_their_strings`). The lobby's mode
+is not drawn on the lobby: `ui.lobby.tabs` reports it (`header`), and
+the GAME MODE picker opens on it.
 
-**The prompt** is one line in the lobby's info box, under the header:
+**The prompt** is one line in the lobby's info box, under the status line:
 U+E102 (the X button's glyph) and "Change Game Mode"
 (`lobby_tabs::CHANGE_MODE_TEXT`, served from the `lobby tabs` string
 family). The update sets its text and its visible byte: it shows for
@@ -161,11 +165,11 @@ sentence does not end with the map's name.
 The update is the party lobby's own `before` on `LOBBY_VARIANT_PANEL`
 (`lobby_tabs::header::panel`): it runs retail's update, then
 `lobby_tabs::header::update`, which takes a request from the Xbox Live
-menu first ("The modes"), then writes the header and the prompt. It is
+menu first ("The modes"), then writes the prompt line. It is
 ordered inside `lobby-options`'s hook on the same point
 (`after_feature`), so with that feature on its answer's call to retail
 comes through this one, and with `lobby-options=off` this one is the
-only answer: the header names the mode either way. The widgets are
+only answer: the prompt line is set either way. The widgets are
 found again on each update, not by kept addresses.
 
 ### The prompt line
@@ -174,7 +178,7 @@ The prompt's widget is a text block of the lobby tag, not one the code
 adds: UI is data. The block is pane 0's text block
 `lobby_tabs::header::PROMPT_BLOCK` (48, the first after the tag's own
 48), and the update finds it by its index. On a tag without it the
-update sets the header only.
+update sets nothing there.
 
 The tag edit that adds it is not built: there is no boot path that
 applies a retail tag edit kept in the repository as data. What it is,
@@ -315,7 +319,7 @@ seated again.
 
 ### Other machines
 
-A member's lobby shows the same header and no prompt. Its mode is
+A member's lobby shows the same status line and no prompt. Its mode is
 `Tab::of` over what retail replicates to members (the lobby mode, the
 playlist, the map) with the member's own readings: a playlist the
 server marks as a Clanker one is reported as `clanker` on MULTIPLAYER

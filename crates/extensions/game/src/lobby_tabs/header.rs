@@ -1,11 +1,12 @@
 //! The lobby's header and its prompt line (docs/game/party-lobby.md,
 //! "The header and the prompt"), and the lobby as the modes read it.
 //!
-//! **The header** is the lobby tag's own title widget, the first text
-//! widget of the screen. After retail's panel update writes it, the
-//! update ([`update`]) sets its text to the lobby's mode
-//! ([`Tab::label`]: CUSTOM GAMES, FORGE, FIREFIGHT, MULTIPLAYER, CO-OP)
-//! with `TEXT_SET`, so the header names the mode on every update.
+//! **The status line** is the lobby tag's pane 0 text block 0, the first
+//! text widget of the screen: retail's panel writes the start state's text
+//! into it ("Waiting for you to start the game", "Game start countdown in
+//! progress  <time>"). It is retail's alone: the update leaves it as
+//! written. The lobby's mode ([`Tab::label`]) is read through
+//! `ui.lobby.tabs` ([`inspect`]), not drawn over the status.
 //!
 //! **The prompt line** is a text block of the lobby tag's pane 0, one row
 //! above its privacy line: block [`PROMPT_BLOCK`], which the lobby's tag
@@ -28,7 +29,7 @@
 //! **The update** runs where the lobby's panel is (`crate::lobby_options`,
 //! on `LOBBY_VARIANT_PANEL`). It reads the lobby ([`read`]), works out its
 //! mode ([`shown`]), runs a switch a Live menu row asked for
-//! ([`super::request`]), then writes the header and the prompt line.
+//! ([`super::request`]), then writes the prompt line.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -50,10 +51,6 @@ pub const GUEST_CALLS: &[u32] = &[
     points::LOBBY_START_STATE.base,
 ];
 
-/// The lobby's header rectangle as the disc's tag has it: pane 0's text
-/// block 0 (`[135 -258 61 45]`, font 4). The tag edit shortens it to
-/// `[135 -258 95 45]` to make room for the prompt line; its width stays.
-pub const HEADER: [i16; 4] = [135, -258, 61, 45];
 /// The prompt line's block index in the lobby's pane 0: the first after
 /// the tag's 48 text blocks, where the tag edit appends it.
 pub const PROMPT_BLOCK: u16 = 48;
@@ -74,11 +71,13 @@ const MAX_CHILDREN: usize = 256;
 
 // ---- the widgets on the screen ----
 
-/// The header and the prompt line on a lobby screen.
+/// The status line and the prompt line on a lobby screen.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Found {
-    /// The first text widget: the lobby's header.
-    pub header: Option<u32>,
+    /// The first text widget, pane 0's text block 0: retail's status line
+    /// (`game_cant_start_no_session`, `0x1a001813`), which the lobby's
+    /// panel update fills with the start state's text.
+    pub status: Option<u32>,
     /// The text widget of block [`PROMPT_BLOCK`] on pane 0.
     pub prompt: Option<u32>,
     /// The two text widgets retail's panel update writes besides the
@@ -200,8 +199,8 @@ pub fn find(m: &dyn GuestMemory, screen: u32) -> Option<Found> {
             texts += 1;
         }
         if text {
-            if f.header.is_none() {
-                f.header = Some(child);
+            if f.status.is_none() {
+                f.status = Some(child);
             } else if pane0
                 && f.prompt.is_none()
                 && m.u16(child.checked_add(WIDGET_INDEX)?).ok()? == PROMPT_BLOCK
@@ -429,7 +428,7 @@ static PASSING: AtomicBool = AtomicBool::new(false);
 /// ([`update`]), with `store` the settings a switch holds Firefight's
 /// choice in. With `lobby-options` on, its answer's call to retail comes
 /// through here; with it off, this is the only answer. Either way the
-/// header names the mode.
+/// prompt line is set.
 pub fn panel(c: &mut hooks::Call, store: Option<Arc<Store>>) -> Result<hooks::Flow, runtime::GuestFault> {
     if PASSING.load(Ordering::SeqCst) {
         return Ok(hooks::Flow::Continue);
@@ -465,7 +464,7 @@ pub async fn panel_entry(
 
 /// Our update on the lobby `screen`, after its panel update: a switch a
 /// Live menu row asked for, in the custom lobby that row made; then the
-/// header set to the mode and the prompt line shown or hidden.
+/// prompt line set and shown or hidden; the status line is retail's.
 pub async fn update(cx: &Cx, screen: u32, store: Option<Arc<Store>>) -> Result<(), EntryError> {
     if !on() {
         return Ok(());
@@ -485,9 +484,9 @@ pub async fn update(cx: &Cx, screen: u32, store: Option<Arc<Store>>) -> Result<(
     let Some(found) = cx.read(|m| find(m, screen)) else {
         return Ok(());
     };
-    if let Some(header) = found.header {
-        set_text(cx, screen, header, state.selected.id()).await?;
-    }
+    // `found.status` is retail's status line ("Waiting for you to start
+    // the game", the countdown): the panel update has just written it, and
+    // it is left as written. The lobby's mode is not drawn over it.
     // Retail has just written "<game type> on <map slot>"; a game with a
     // mode of its own is named by that mode and its variant instead.
     if let Some((ours, map)) = cx.read(|m| game_line(m, store.as_deref())) {

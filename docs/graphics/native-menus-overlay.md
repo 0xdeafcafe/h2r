@@ -216,17 +216,17 @@ The object stage is layer 3's object programs (`game::native_objects_glue::model
 
 At record, `model_view::Objects` draws them with the view's constants (`LitObjects::draws` on `OVERLAY_DEPTH`, no display factor: the lens is the widget's own), in the widget's order. An object whose pipelines are still compiling waits a frame; a map whose models are still loading draws no object yet.
 
-What the native code cannot take stops with a named `unimplemented!`; nothing falls back to the game's draw:
+What the native code cannot take is a gap, logged once by name, and the object or view draws as nothing; nothing falls back to the game's draw and nothing stops.:
 
 | Message | When |
 |---|---|
 | `overlay model view: model_view_camera` | a record that is not a camera (the widget's reader never gives one) |
-| `overlay model view: no object stage` | a pass with no object stage (`NoObjects`) |
+| `overlay model view: no object stage` | a pass with no object stage (`NoObjects`): the view draws nothing (`OverlayGpu::prepare_with_objects`) |
 | `ui model: object … has no display records`, `… is not the mounted map's`, `… has no native programs`, `… section … has no native parts` | an object the display planner or the mounted map's programs do not take |
 | `ui model: object … part …: …`, `… its fog does not resolve`, `… samples the accumulation target` | a part `plan_scene` refuses, whose fog does not resolve, or that samples the accumulation target |
 | `objects: render state from the device`, `objects: W-buffer control from the device`, `objects: fog words from the device` | the layer-3 entry states and fog the objects plan over, which have no native owner yet |
 | `model_lights_array`, `model_camera`, `model_lens`, `model_light_names`, `model_object_names`, `model_name_unterminated`, `model_scenario_rows` | a gap of the `model` reason (`ui_overlay::model`): the lights array a live named light is read from (`scene_extract::lights::listed`), a camera or lens that does not read, more than 8 light names or 32 object names, a name with no terminator, a scenario past an `i16` rows |
-| `a model view's dynamic lights: …` | a view with a live light: its lights (`OverlayModelView::lights`) reach the object stage (`PlanModelView::lights`, `native_objects_glue::model_view`), which has no light stage in the overlay's pass for layers 12 and 13 |
+| `a model view's dynamic lights (layers 12 and 13) have no light stage …` | a gap, logged once (`gap::once`): a view with a live light (`OverlayModelView::lights`, `PlanModelView::lights`). Its objects still draw under their own light sample; the lights add nothing |
 | `ui model: object light samples: …` | `sample_roots` cannot read a run's model-view object (a handle that does not read) |
 | `ui model: … light names, past the draw's 8` | more than 8 light names |
 | `ui model: … object names, past the draw's 32` | more than 32 names |

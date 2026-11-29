@@ -369,8 +369,9 @@ struct PreparedBlur {
 /// ([`crate::model_view::view_inputs`]: its camera, and `c[10]`, `c[11]`
 /// over its viewport), on a `color` target of `size` texels with the
 /// overlay's depth ([`OVERLAY_DEPTH`]). The overlay scissors each packet
-/// to the view. An error names why the view's objects do not draw, and
-/// the overlay stops on it (`unimplemented!`): no other path draws them.
+/// to the view. An error names why the view's objects do not draw: the
+/// overlay logs it once and draws the view as nothing (a gap, never a
+/// stop); no other path draws them.
 pub trait ModelViewObjects {
     fn draws(
         &mut self,
@@ -1020,7 +1021,15 @@ impl OverlayGpu {
                     blurs: view.blurs as usize,
                     packets,
                 }),
-                Err(why) => unimplemented!("overlay model view: {why}"),
+                // A gap: the view draws nothing, logged once by its cause.
+                Err(why) => {
+                    static SEEN: std::sync::Mutex<Vec<&'static str>> = std::sync::Mutex::new(Vec::new());
+                    let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
+                    if !seen.contains(&why) {
+                        seen.push(why);
+                        eprintln!("overlay model view: {why}; it draws as nothing");
+                    }
+                }
             }
         }
         let depth = (!model_views.is_empty()).then(|| self.depth_target(device, size));
@@ -1634,10 +1643,10 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "overlay model view: no object stage")]
-    fn a_model_view_with_no_object_stage_is_unimplemented() {
+    fn a_model_view_with_no_object_stage_draws_nothing_and_is_not_a_stop() {
         let Ok(ctx) = gfx::GfxContext::headless() else {
-            panic!("overlay model view: no object stage (no GPU here)");
+            eprintln!("no GPU here; skipping");
+            return;
         };
         let target = ctx.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("test overlay"),
@@ -1651,7 +1660,8 @@ mod tests {
         });
         let plan = crate::overlay::OverlayPlan::new(&model_view_list(), [640, 480], &crate::overlay::NoGlyphs);
         let mut gpu = OverlayGpu::new(&ctx.device, &ctx.queue);
-        let _ = gpu.prepare(&ctx.device, &target.create_view(&Default::default()), &plan, &NoTextures);
+        let result = gpu.prepare(&ctx.device, &target.create_view(&Default::default()), &plan, &NoTextures);
+        assert!(result.is_ok(), "a view with no object stage is a logged gap, not a stop or a refusal");
     }
 
     /// A 2 by 2 guest overlay drawn into a 4 by 4 target: a red fill over

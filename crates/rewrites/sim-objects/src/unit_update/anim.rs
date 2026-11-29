@@ -52,7 +52,7 @@ pub trait AnimHost: UnitHost {
     async fn c_113910(&mut self, unit: Datum) -> bool;
     /// `10eef0(eax unit, dl byte, stack 0) -> eax`: the unit's default name.
     async fn c_10eef0(&mut self, unit: Datum, byte: u8) -> u32;
-    /// `1cb710(esi block, stack: name, request, shifted, near, far)`.
+    /// `1cb710(esi block, stack: callback `bf600`, unit, shifted, near, far)`.
     async fn c_1cb710(&mut self, block: u32, args: [u32; 5]);
     /// `e6a20(eax subject, esi unit, stack: count, argument)`.
     async fn c_e6a20(&mut self, unit: Datum, subject: u32, count: u32, argument: u32);
@@ -193,7 +193,9 @@ pub async fn animation_state<H: AnimHost>(h: &mut H, unit: Datum, request: u32) 
         let rc = r(h, unit);
         let args = [
             imm(h, 0x1117f7 + 1),
-            request,
+            // The callback's object: the unit (`111650`'s first argument,
+            // `[esp+98h]` at `1117ea`), not the request record.
+            unit.raw(),
             (i32::from(rc.body_u16(0x110) as i16) as u32) >> 5,
             base.wrapping_add(i32::from(rc.body_u16(0x10e) as i16) as u32),
             base.wrapping_add(i32::from(rc.body_u16(0x112) as i16) as u32),

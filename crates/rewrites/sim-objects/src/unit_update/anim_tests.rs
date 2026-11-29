@@ -290,3 +290,21 @@ fn the_held_weapons_are_refreshed_one_tick_in_sixteen() {
     let _ = block_on(animation_state(&mut h, u, REQUEST));
     assert!(h.log.iter().all(|l| !l.starts_with("1060a0")));
 }
+
+/// `1cb710`'s second argument is the object `bf600` looks up in the objects
+/// array: the unit's handle (`111650`'s first argument), never the request
+/// record's address, which indexes past the array.
+#[test]
+fn the_first_channel_advance_hands_the_callback_the_unit() {
+    let mut h = Host::default();
+    let u = unit(&mut h);
+    h.anim.mem.insert(REQUEST, NONE);
+    h.anim.mem.insert(REQUEST + 4, NONE);
+    let r = rec(&mut h, u);
+    let first = block::CHANNELS[0] + AB;
+    r.set_body_u32(first, 7);
+    r.set_body_u16(first + 6, 1);
+    let _ = block_on(animation_state(&mut h, u, REQUEST));
+    let head = format!("1cb710({:x},[{:x}, {:x},", 0x5000 + AB as u32, IMAGE + 0x1117f7 + 1, u.raw());
+    assert!(h.log.iter().any(|l| l.starts_with(&head)), "{:x?}", h.log);
+}
