@@ -2,7 +2,8 @@
 
 use sim_ai::case::{Case, Cmp, Fixture};
 use sim_ai::entry::{Args, Reg, Slot};
-use sim_ai::records::{Actor, Prop, PropRef, Track};
+use super::seed;
+use sim_ai::records::{Actor, Clump, Prop, PropRef, Track};
 
 /// One actor, no command script, no clump, no prop references.
 fn lone(f: &mut Fixture) {
@@ -53,6 +54,22 @@ fn bsp_fine(f: &mut Fixture) {
 fn bsp_coarse(f: &mut Fixture) {
     use sim_ai::tags_l2::{BspSound, Lane2Tags};
     f.tags.l2 = Lane2Tags::default().with_bsp_sound(BspSound { clusters: 3, fine: None, coarse: Some(vec![0x00, 0x85, 0x03]) });
+}
+
+/// The handle of the first object a fresh fixture allocates.
+fn first_object() -> u32 {
+    seed::object(&mut Fixture::new(), 6, 0).raw()
+}
+
+/// `with_ref` and a clump (slot 0) whose first prop is the prop of the reference; the prop is object 5.
+fn with_clump(f: &mut Fixture) {
+    with_ref(f);
+    let p = f.ai.props.handle_at(0).expect("seeded");
+    let prop = f.ai.props.get_mut(p).expect("live");
+    prop.set_object(5);
+    prop.set_next(u32::MAX);
+    let c = f.ai.clumps.alloc(Clump::default()).expect("room");
+    f.ai.clumps.get_mut(c).expect("live").set_first_prop(0);
 }
 
 pub fn cases() -> Vec<Case> {
@@ -108,6 +125,11 @@ pub fn cases() -> Vec<Case> {
         sim_ai::case!(0x249d60, "no element: the coarse byte", seed: bsp_coarse, args: Args::none().with_reg(Reg::Eax, 1).with_reg(Reg::Ecx, 0).with_reg(Reg::Edx, 0), compare: [Ret]),
         sim_ai::case!(0x249ed0, "a pair, either order", seed: bsp_coarse, args: Args::none().with_reg(Reg::Eax, 2).with_reg(Reg::Ecx, 1).with_reg(Reg::Edi, 0), compare: [Ret]),
         sim_ai::case!(0x249ed0, "the same cluster", seed: bsp_coarse, args: Args::none().with_reg(Reg::Eax, 1).with_reg(Reg::Ecx, 1).with_reg(Reg::Edi, 0), compare: [Ret]),
+        sim_ai::case!(0x26b230, "the clump's prop of the object", seed: with_clump, args: Args::none().with_reg(Reg::Ecx, 0).with_reg(Reg::Edi, 5), compare: [Ret]),
+        sim_ai::case!(0x26b230, "no prop of the object", seed: with_clump, args: Args::none().with_reg(Reg::Ecx, 0).with_reg(Reg::Edi, 6), compare: [Ret]),
+        sim_ai::case!(0x2641c0, "the actor's own block", seed: lone, args: Args::none().with_reg(Reg::Eax, 0).with_mem(Slot::Reg(Reg::Ecx), &[0; 14]).with_mem(Slot::Stack(0), &[0; 3]), compare: [Ret, Mem]),
+        sim_ai::case!(0x2640c0, "an object without a parent", seed: |f| { seed::object(f, 6, 0); }, args: Args::none().with_mem(Slot::Reg(Reg::Edi), &[0; 14]).with_stack(0, first_object()), compare: [Mem]),
+        sim_ai::case!(0x263ed0, "no perception block for the character", seed: lone, args: Args::none().with_reg(Reg::Eax, 0).with_mem(Slot::Reg(Reg::Ecx), &[0; 3]).with_mem(Slot::Reg(Reg::Edx), &[0; 14]).with_mem(Slot::Stack(0), &[u32::MAX, 0]).with_stack(1, 0).with_stack(2, 0), compare: [Ret]),
         sim_ai::case!(0x25c170, "arrays made", seed: |_| {}, args: Args::none(), compare: [Props, PropRefs, Tracks]),
     ]
 }

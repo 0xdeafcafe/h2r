@@ -413,3 +413,22 @@ pub async fn f1f57f0(cx: &mut AiCx<'_>, actor: Handle, code: u32, v: [f32; 2]) {
 pub async fn f1e3480(cx: &mut AiCx<'_>, object: u32) -> u32 {
     call(cx, 0x1e3480, &[(Reg::Ecx, object)], &[]).await.eax
 }
+
+/// `28fa60` (`eax` a swarm object, `ecx` a pointer to three floats, read, stack 0 a pointer to the
+/// `14`-word view, written): the view of the swarm object nearest the point; whether there is one (`al`).
+pub async fn f28fa60(cx: &mut AiCx<'_>, swarm: u32, point: [f32; 3], block: &mut [u32; 14]) -> bool {
+    let mut mem = [Some(Mem::floats(Slot::Reg(Reg::Ecx), &point)), Some(Mem::new(Slot::Stack(0), &*block))];
+    let ret = call_mem(cx, 0x28fa60, &[(Reg::Eax, swarm)], &[], &mut mem).await;
+    block.copy_from_slice(&mem[1].expect("the block comes back").words[..14]);
+    ret.eax as u8 != 0
+}
+
+/// `1e51a0` (`eax` an actor): the actor's character's perception block, a pointer, none when it has
+/// none; the result is its range, the float at `+0x18`.
+pub async fn f1e51a0(cx: &mut AiCx<'_>, actor: Handle) -> Option<f32> {
+    let block = call(cx, 0x1e51a0, &[(Reg::Eax, actor.raw())], &[]).await.eax;
+    if block == 0 {
+        return None;
+    }
+    Some(f32::from_bits(cx.mem_u32(block.wrapping_add(0x18))))
+}

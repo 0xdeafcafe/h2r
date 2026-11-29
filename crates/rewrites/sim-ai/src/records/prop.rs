@@ -9,6 +9,8 @@ guest_layout::record! {
         o4 @ 0x4: i16,
         /// A word `25c230` takes the maximum of.
         oc @ 0xc: i16,
+        /// The next prop of the clump (`26b230`).
+        next @ 0x14: u32,
         /// The actor the prop belongs to, none when it has none (`1e1a00` clears it when the actor goes).
         actor @ 0x1c: u32,
         /// The prop's object (`1ca2d0`).

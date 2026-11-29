@@ -73,3 +73,12 @@ pub async fn f1697c0(cx: &mut AiCx<'_>, flags: u32, origin: [f32; 3], vector: [f
     ];
     call_mem(cx, 0x1697c0, &[], &[flags, 0, 0, pass, u32::MAX, 0], &mut mem).await.eax as u8 != 0
 }
+
+/// `11bf30` (`eax` a pointer to a location: the leaf word, then the cluster and bsp words, read): whether
+/// the location's cluster has the flag of its sound environment: the first bit of the tag its
+/// cluster's environment block names (`al`).
+pub async fn f11bf30(cx: &mut AiCx<'_>, location: Location) -> bool {
+    let words = [location.leaf, u32::from(location.cluster as u16) | (u32::from(location.bsp as u16) << 16)];
+    let mut mem = [Some(Mem::new(Slot::Reg(Reg::Eax), &words))];
+    call_mem(cx, 0x11bf30, &[], &[], &mut mem).await.eax as u8 != 0
+}

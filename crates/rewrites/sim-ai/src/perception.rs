@@ -15,6 +15,10 @@ pub const PORTS: &[Port] = &[
     (0x249d60, "perception::f249d60"),
     (0x249ed0, "perception::f249ed0"),
     (0x25a130, "perception::f25a130"),
+    (0x263ed0, "perception::f263ed0"),
+    (0x2640c0, "perception::f2640c0"),
+    (0x2641c0, "perception::f2641c0"),
+    (0x26b230, "perception::f26b230"),
     (0x25aa10, "perception::f25aa10"),
     (0x25aad0, "perception::f25aad0"),
     (0x25ab50, "perception::f25ab50"),
@@ -1018,4 +1022,159 @@ pub fn f249d60(cx: &AiCx, a: i32, b: i32) -> f32 {
             v * span + fine.near
         }
     }
+}
+
+/// An observer's view (`0x38` bytes, 14 words), the block `2640c0` builds and `2641c0` fills from the
+/// actor's own (`+0x22c` of the actor): the eye position (`+0`), the object's position (`+0xc`), the
+/// direction it faces (`+0x18`), the location of the root object (`+0x24` leaf, `+0x28` cluster and
+/// bsp) and its vector (`+0x2c`).
+pub type Eye = [u32; 14];
+
+/// `2640c0` (`edi` the view, written; stack 0 an object): the view of an object. The eye is the unit's
+/// marker (`b8d30`, words 24 to 26), a swarm's (`118e10`), else the object's own position; the object
+/// position is `b9dd0`; the location and the vector are the root of the object's parent chain's.
+pub async fn f2640c0(cx: &mut AiCx<'_>, object: u32, out: &mut Eye) {
+    let mut root = NONE;
+    let mut at = object;
+    if object != NONE {
+        loop {
+            root = at;
+            at = cx.obj(root).field(guest_layout::Off::<u32>::new(0x14));
+            if at == NONE {
+                break;
+            }
+        }
+    }
+    let position = x::obj::fb9dd0(cx, object).await;
+    for i in 0..3 {
+        out[3 + i] = position[i].to_bits();
+    }
+    {
+        let r = cx.obj(root);
+        for i in 0..3 {
+            out[11 + i] = r.field(guest_layout::Off::<u32>::new(0x88 + 4 * i as u32));
+        }
+        out[9] = r.field(guest_layout::Off::<u32>::new(0x28));
+        out[10] = r.field(guest_layout::Off::<u32>::new(0x2c));
+    }
+    let kind = cx.obj(object).field(crate::foreign::OBJECT_AA);
+    if 1u32.wrapping_shl(u32::from(kind)) & 3 != 0 {
+        let (block, _) = x::obj::fb8d30(cx, object, 0x400_0095).await;
+        out[..3].copy_from_slice(&block[24..27]);
+    } else if kind == 0xc {
+        let p = x::unit::f118e10(cx, object).await;
+        for i in 0..3 {
+            out[i] = p[i].to_bits();
+        }
+    } else {
+        let p = [out[3], out[4], out[5]];
+        out[..3].copy_from_slice(&p);
+    }
+}
+
+/// `2641c0` (`eax` an actor, `ecx` the view, written; stack 0 a point of three floats): the actor's
+/// view of the point. An actor with its byte `+7` set and an other object (`+0x1c`) asks the swarm
+/// object nearest the point (`28fa60`); else the actor's own block (`+0x22c`, 14 words) is copied and
+/// the answer is true.
+pub async fn f2641c0(cx: &mut AiCx<'_>, actor: Handle, point: [f32; 3], out: &mut Eye) -> bool {
+    let (flag, other) = {
+        let a = cx.actor(actor);
+        (a.o7(), a.other())
+    };
+    if flag != 0 && other != NONE {
+        return x::ai::f28fa60(cx, other, point, out).await;
+    }
+    let a = cx.actor(actor);
+    for (i, w) in out.iter_mut().enumerate() {
+        *w = rd32(&a.bytes, 0x22c + 4 * i);
+    }
+    true
+}
+
+/// `263ed0` (`eax` an actor, `ecx` a point, `edx` the view of the observed, stack 0 a location, stack 1
+/// and 2 words; `ax`): whether the actor takes notice of the point: 0 not, 2 within reach, 3 within
+/// reach and the first word 3 or more. The actor's character gives a range (`1e51a0`, `+0x18`) that
+/// the point being behind, the actor's update level (3: 0.7, 1: 0.4), the first word (4, 1, 3), a
+/// location with the collision's flag (`11bf30`, quarter) and the second word not 0 or 1 shorten; the
+/// squared range must exceed the squared distance, the pair of clusters must not be deafened
+/// (`249c20`), and the range must exceed both the distance and the cluster sound distance's
+/// (`249d60`) times 4/3.
+pub async fn f263ed0(
+    cx: &mut AiCx<'_>,
+    actor: Handle,
+    point: [f32; 3],
+    eye: &Eye,
+    target: x::coll::Location,
+    kind: i16,
+    mode: i16,
+) -> u16 {
+    let Some(range) = x::ai::f1e51a0(cx, actor).await else { return 0 };
+    if kind == 0 {
+        return 0;
+    }
+    let eye_cluster = (eye[10] & 0xffff) as u16;
+    if eye_cluster == 0xffff {
+        return 0;
+    }
+    let target_cluster = target.cluster as u16;
+    if target_cluster == 0xffff {
+        return 0;
+    }
+    let e = |i: usize| f32::from_bits(eye[i]);
+    let dx = point[0] - e(0);
+    let dz = point[2] - e(2);
+    let dy = point[1] - e(1);
+    let mut r = range;
+    let d2 = (dz * dz + dx * dx) + dy * dy;
+    let dot = (e(8) * dz + e(7) * dy) + e(6) * dx;
+    if 0.0f32 > dot {
+        r *= f32::from_bits(0x3f4c_cccd);
+    }
+    let level = cx.actor(actor).update_level();
+    let seven = f32::from_bits(0x3f33_3333);
+    if level == 3 {
+        r *= seven;
+    } else if level == 1 {
+        r *= f32::from_bits(0x3ecc_cccd);
+    }
+    match kind {
+        4 => r *= f32::from_bits(0x3e4c_cccd),
+        1 => r *= f32::from_bits(0x3ee6_6666),
+        3 => r *= seven,
+        _ => {}
+    }
+    let eye_location = x::coll::Location { leaf: eye[9], cluster: eye[10] as u16 as i16, bsp: (eye[10] >> 16) as u16 as i16 };
+    if x::coll::f11bf30(cx, eye_location).await || x::coll::f11bf30(cx, target).await {
+        r *= f32::from_bits(0x3e80_0000);
+    }
+    if mode != 0 && mode != 1 {
+        r *= seven;
+    }
+    if !(r * r > d2) {
+        return 0;
+    }
+    let (qc, rc) = (i32::from(eye_cluster as i16), i32::from(target_cluster as i16));
+    if f249c20(cx, rc, qc) {
+        return 0;
+    }
+    let sound = f249d60(cx, rc, qc);
+    let x = fp::x87();
+    let sqrt = f32::from_bits(x.store32(x.sqrt(fp::ld(&x, d2))));
+    let scaled = sound * f32::from_bits(0x3faa_aaab);
+    let reach = if scaled > sqrt { scaled } else { sqrt };
+    if r > reach { 2 + u16::from(kind >= 3) } else { 0 }
+}
+
+/// `26b230` (`ecx` a clump, `edi` an object): the clump's prop of the object (the first of its chain,
+/// `+0x14` of the clump and of each prop, whose object is it); none (all ones) when it has none.
+pub fn f26b230(cx: &AiCx, clump: u32, object: u32) -> u32 {
+    let mut at = l2::clump(&cx.ai, clump).first_prop();
+    while at != NONE {
+        let p = l2::prop(&cx.ai, at);
+        if p.object() == object {
+            return at;
+        }
+        at = p.next();
+    }
+    NONE
 }
