@@ -71,28 +71,52 @@ impl MaterialConstant18 {
         self.dirty == Some(false) || self.bank == Some(self.device)
     }
 
+    /// The lanes of `c[18]` the pass's material writes
+    /// (`ResolvedImplementation::vertex_constants`, `written`).
+    fn written_lanes(compiled: &ObjectPass) -> u8 {
+        compiled.implementation.vertex_constants.iter()
+            .filter(|r| r.index == 18)
+            .fold(0, |lanes, r| lanes | (r.written & 0xf) as u8)
+    }
+
     fn apply(self, compiled: &ObjectPass, vertex: &mut VertexUniforms) -> Result<(), String> {
-        if !self.unchanged_at_upload() {
+        let writes = !compiled.inherits_c18 && crate::layer_pass::writes_material_c18(&compiled.implementation);
+        // A pass that writes the row replaces any pending upload: the
+        // binder puts its lanes into the bank's row and `0x00018e80`
+        // uploads the whole row, so the lanes it does not write are the
+        // bank's.
+        if !writes && !self.unchanged_at_upload() {
             return Err("a pending c[18] upload requires the material binder".into());
         }
         if compiled.inherits_c18 {
             vertex.constants[18] = self.device.map(f32::from_bits);
-        } else if crate::layer_pass::writes_material_c18(&compiled.implementation) {
-            // An instance or engine binding can overwrite only some cache
-            // lanes, yet 0x18e80 uploads the entire row. Both the cache and
-            // hardware must already agree to skip it state-neutrally.
+        } else if writes {
             if compiled.implementation.dimension_bindings.iter().any(|c| {
                 c.bank == 1 && c.reg == 0 && (1..=4).contains(&c.stage)
                     && (compiled.texaccum[usize::from(c.stage - 1)] || compiled.view[usize::from(c.stage - 1)] || compiled.scene_copy[usize::from(c.stage - 1)])
             }) {
                 return Err("a c[18] write needs the bound target's dimensions".into());
             }
-            let planned = vertex.constants[18].map(f32::to_bits);
-            if self.bank != Some(planned) || self.device != planned {
-                return Err("a c[18] write requires the material binder".into());
+            let bank = self.bank.ok_or("a c[18] write needs the material bank's row, which does not read")?;
+            let lanes = Self::written_lanes(compiled);
+            for (lane, word) in bank.iter().enumerate() {
+                if lanes >> lane & 1 == 0 {
+                    vertex.constants[18][lane] = f32::from_bits(*word);
+                }
             }
         }
         Ok(())
+    }
+
+    /// The row after a draw whose vertex block is `drawn`: a pass that
+    /// writes `c[18]` leaves its uploaded row in the bank and on the
+    /// hardware, clean; any other leaves both as they were.
+    pub fn after(self, compiled: &ObjectPass, drawn: &VertexUniforms) -> Self {
+        if compiled.inherits_c18 || !crate::layer_pass::writes_material_c18(&compiled.implementation) {
+            return self;
+        }
+        let row = drawn.constants[18].map(f32::to_bits);
+        Self { device: row, bank: Some(row), dirty: Some(false) }
     }
 }
 
@@ -1616,6 +1640,18 @@ impl LitObjects {
         let view = scene.view_of_pass(pass);
         self.plan_layer_record(index, layer, pass, item, rows, entry,
             view.and_then(|v| v.aux_depth.as_ref()), view.and_then(|v| v.structure_parameters.as_ref()), LayerState::GuestPrefix)
+    }
+
+    /// The material `c[18]` row after `draws`, planned for model `index`:
+    /// a pass that writes the row leaves it on the hardware and in the
+    /// bank, which a later draw that inherits it reads
+    /// ([`MaterialConstant18::after`]).
+    pub fn c18_after(&self, index: u32, c18: MaterialConstant18, draws: &[PlannedDraw]) -> MaterialConstant18 {
+        let Some(m) = self.models.get(&index) else { return c18 };
+        draws.iter().fold(c18, |c18, d| match m.programs.get(d.program) {
+            Some(p) => c18.after(&p.pass, &d.vertex),
+            None => c18,
+        })
     }
 
     /// Plan a producer-owned record before publishing its rows to the scene.
@@ -4470,8 +4506,25 @@ mod tests {
         assert!(MaterialConstant18::new(hardware, Some(bank), Some(true)).apply(&writer, &mut vertex).is_ok());
         let mut other = bank;
         other[0] = 0;
-        assert!(MaterialConstant18::new(hardware, Some(other), Some(false)).apply(&writer, &mut vertex).is_err());
-        assert!(MaterialConstant18::new(other.map(f32::from_bits), Some(bank), Some(false)).apply(&writer, &mut vertex).is_err());
+        // A writer replaces whatever the bank and hardware held: its
+        // row is the one uploaded, and the bank and hardware become it.
+        let mut drawn = vertex.clone();
+        assert!(MaterialConstant18::new(hardware, Some(other), Some(true)).apply(&writer, &mut drawn).is_ok());
+        assert_eq!(drawn.constants[18], vertex.constants[18]);
+        let left = MaterialConstant18::new([9.0; 4], Some(other), Some(true)).after(&writer, &drawn);
+        assert_eq!((left.device, left.bank, left.dirty), (bank, Some(bank), Some(false)));
+        // The lanes the material does not write are the bank's.
+        let mut partial = writer.clone();
+        partial.implementation.vertex_constants.iter_mut().filter(|r| r.index == 18).for_each(|r| r.written = 0b0101);
+        let mut drawn = vertex.clone();
+        drawn.constants[18] = [1.0, 2.0, 3.0, 4.0];
+        let bank_row = [7.0f32, 8.0, 9.0, 10.0].map(f32::to_bits);
+        assert!(MaterialConstant18::new([0.0; 4], Some(bank_row), Some(true)).apply(&partial, &mut drawn).is_ok());
+        assert_eq!(drawn.constants[18], [1.0, 8.0, 3.0, 10.0]);
+        // A pass that does not write the row still refuses a pending upload.
+        let mut reader = writer.clone();
+        reader.implementation.vertex_constants.retain(|r| r.index != 18);
+        assert!(MaterialConstant18::new(hardware, Some(other), Some(true)).apply(&reader, &mut drawn).is_err());
 
         writer.implementation.dimension_bindings.push(tags::material::EngineVertexConstant {
             bank: 1, reg: 0, mode: 9, stage: 2, source: 0,
