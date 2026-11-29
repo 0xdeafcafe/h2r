@@ -95,43 +95,66 @@ runs once when AI goes off.
 
 AI state also changes outside row 3: the script row calls the 95 builtin
 entries, the object walks and damage call the notices (`1c95d0`, `1c9c80`
-and the other unit entries), and row 4 is the recorded animation update
-`1fb510`. Those rows name `ai` in their `writes`.
+and the other unit entries), row 19's game timers call the notice `1c9830`
+as a callout, and row 9 (`cluster_visibility`) calls `1c9b50`. Two more tick
+rows lie in AI windows and are already Rust: row 4, the recorded animation
+`1fb510` (`engine/src/tick_phases/recording_playback.rs` over
+`sim_players::screen::Playbacks`), and row 5, the sound history `20b660`
+(`tick_phases/sound_history.rs`, `sim_sound::history`). Those rows name
+`ai` in their `writes`.
 
 ### The store
 
 `Ai` is one `Pool` per retail datum array plus the fixed blocks, in retail's
 slot order with retail's salts. Sizes and counts are the arguments of the
-allocator calls (**E**, `h2 disasm` at the store address; the data
-primitive `16b5f0` takes the element size in `edx` and the count in `ebx`).
-Record names are ours (**Design**); a role marked **S** is from which
-windows use the array.
+allocator calls (**E**, `h2 disasm` at the store address). The datum
+array primitive `16b5f0` takes the element size in `edx` and the count in
+`ebx` (`16b650` stores them at the array's `+0x24` and `+0x20`); a block
+from `163ba0` is one fixed size at `[esp+0x10]`.
 
-| Global | Record | Element | Slots | Stored at | Module | AI users | Read from outside the AI |
-|---|---|---:|---:|---|---|---:|---|
-| `[0x4f55d0]` | `AiGlobals` | `0x374` | 1 | `1c77d2` | `store` | 114 | units `ca700`, weapons `fd560`, cache `13bff0` `13ca80`, 5 builtins |
-| `[0x4f55cc]` | `PlayerSlots` | `0x38` | 1 | `1c77f9` | `notices` | 12 | players `14c320` `14c540` |
-| `[0x4f55f0]` | `Actor` | `0x888` | 256 | `1dfb22` | `actors` | 767 | units `c6990` `c96b0` `caa60` `1147e0`, damage `d5de0` `d8cb0` `d91f4`, biped `dd7d0`, weapon `104150`, `226190`, builtin `2a7240` |
-| `[0x50241c]` | `Prop` (**S**) | `0xc4` | 256 | `25c1b3` | `perception` | 77 | none |
-| `[0x502418]` | `PropRef` (**S**) | `0x3c` | 1024 | `25c1ec` | `perception` | 237 | none |
-| `[0x502414]` | `Track` (**S**) | `0x124` | 100 | `25c219` | `perception` | 82 | none |
-| `[0x502420]` | `Clump` | `0x14` | 80 | `1c788a` | `clumps` | 80 | none |
-| `[0x502424]` | `Joint` | `0x14` | 188 | `1c78c3` | `behaviour::joint` | 52 | none |
-| `[0x51eca4]` | `FiringSet` (**S**) | `0x484` | 15 | `1c78f8` | `firing_positions` | 18 | none |
-| `[0x51e9d8]` | `Squad` | `0x98` | 335 | `20098f` | `squads` | 78 | none |
-| `[0x51e9dc]` | `SquadGroup` | `0x38` | 100 | `2009bc` | `squads` | 20 | none |
-| `[0x5044c8]` | `Swarm` | `0x34` | 32 | `28d973` | `swarms` | 42 | none |
-| `[0x5044c4]` | `SwarmSpawner` | `0x50` | 5 | `28d9a2` | `swarms` | 6 | none |
-| `[0x51ecb4]` | `Flock` | `0x28` | 10 | `1c7982` | `flocks` | 19 | builtins `2a6200` `2a6270` |
-| `[0x502408]` | `CommandScript` | `0xd4` | 40 | `257d43` | `command_scripts` | 54 | 50 builtins, `2a6980` to `2a8910` |
-| `[0x502404]` | `CsRecord` (**S**) | `0x8c` | 10 | `257d70` | `command_scripts` | 10 | none |
-| `0x50240c`, `0x502410`, `0x502428`, `0x50242c` | `CsContext` | words | | `2588f3` | `command_scripts` | 21 | the same builtins |
-| `[0x4f9398]` | `Vocalisation` | `0x54` | 15 | `20b9a2` | `dialogue` | 20 | none |
-| `[0x4f939c]` | `DialogueGlobals` | `0xfb8` | 1 | `20b973` | `dialogue` | 12 | none |
-| `[0x4f93a0]` | `PathRefs` (**S**) | `0x640` | 1 | `1dfb70` | `path::refs` | 8 | none |
-| `[0x557c6c]` | `SightCache` (**S**) | 256 entries | | `1dfb7d` | `targeting` | 7 | none |
-| `[0x5044cc]`, `[0x5044d0]`, `[0x5047f4]` | `SwarmGlobals`, `FlockGlobals`, `ScriptGlobals` (**S**) | `0x20`, `0x10`, `0x24` | 1 | `1c7851`, `1c7934`, `1c79aa` | `swarms`, `flocks`, `command_scripts` | 15 | none |
-| `[0x4f5724]` | `RecordedAnimation` | `0xa0` | | `1fb328` | `sim_script::recorded` | 7 | none |
+The retail name is the string `16b5f0` is passed. Record names are ours (**Design**); a role
+marked **S** is from which windows use the array.
+
+| Global | Record | Retail name | Element | Slots | Stored at | Module | AI users | Read from outside the AI |
+|---|---|---|---:|---:|---|---|---:|---|
+| `[0x4f55d0]` | `AiGlobals` | block | `0x374` | 1 | `1c77d2` | `store` | 114 | units `ca700`, weapons `fd560`, cache `13bff0` `13ca80`, 5 builtins |
+| `[0x4f55cc]` | `PlayerSlots` | block | `0x1c` | 2 | `1c77f9` | `notices` | 12 | players `14c320` `14c540` |
+| `[0x4f55f0]` | `Actor` | `actor` | `0x888` | 256 | `1dfb22` | `actors` | 767 | units `c6990` `c96b0` `caa60` `1147e0`, damage `d5de0` `d8cb0` `d91f4`, biped `dd7d0`, weapon `104150`, `226190`, builtin `2a7240` |
+| `[0x50241c]` | `Prop` | `prop` | `0xc4` | 256 | `25c1b3` | `perception` | 77 | none |
+| `[0x502418]` | `PropRef` | `prop_ref` | `0x3c` | 1024 | `25c1ec` | `perception` | 237 | none |
+| `[0x502414]` | `Track` | `tracking` | `0x124` | 100 | `25c219` | `perception` | 82 | none |
+| `[0x502420]` | `Clump` | `clump` | `0x50` | 20 | `1c788a` | `clumps` | 80 | none |
+| `[0x502424]` | `Joint` | `joint state` | `0xbc` | 20 | `1c78c3` | `behaviour::joint` | 52 | none |
+| `[0x51eca4]` | `FiringSet` | `dynamic firing points` | `0x484` | 15 | `1c78f8` | `firing_positions` | 18 | none |
+| `[0x51e9d8]` | `Squad` | `squad` | `0x98` | 335 | `20098f` | `squads` | 78 | none |
+| `[0x51e9dc]` | `SquadGroup` | `squad group` | `0x38` | 100 | `2009bc` | `squads` | 20 | none |
+| `[0x5044c8]` | `Swarm` | `swarm` | `0x34` | 32 | `28d973` | `swarms` | 42 | none |
+| `[0x5044c4]` | `SwarmSpawner` (**S**) | block | `0x190` | 1 | `28d9a2` | `swarms` | 6 | none |
+| `[0x51ecb4]` | `Flock` | `flocks` | `0x28` | 10 | `1c7982` | `flocks` | 19 | builtins `2a6200` `2a6270` |
+| `[0x502408]` | `CommandScript` | `command scripts` | `0xd4` | 40 | `257d43` | `command_scripts` | 54 | 50 builtins, `2a6980` to `2a8910` |
+| `[0x502404]` | `JointCommandScript` | `joint command scripts` | `0x8c` | 10 | `257d70` | `command_scripts` | 10 | none |
+| `0x5023fc`, `0x502400`, `0x50240c`, `0x502410`, `0x502428`, `0x50242c` | `CsContext` | words | | | `258a2a`, `2588f3` | `command_scripts` | 21 | the same builtins |
+| `[0x4f9398]` | `Vocalisation` | `vocalization records` | `0x54` | 15 | `20b9a2` | `dialogue` | 20 | none |
+| `[0x4f939c]` | `DialogueGlobals` | block | `0xfb8` | 1 | `20b973` | `dialogue` | 12 | none |
+| `[0x4f93a0]` | `PathRefs` (**S**) | block | `0x640` | 1 | `1dfb70` | `path::refs` | 8 | none |
+| `[0x557c6c]` | `FiringPositionOwners` | `actor firing-position owners` | an lruv cache (`13e1a0`: `ebx` `0x100`, `0x400`, hash `25dd20`, equality `25dd30`) | | `1dfb7d` | `targeting` | 7 | none |
+| `[0x5044cc]`, `[0x5044d0]`, `[0x5047f4]` | `SwarmGlobals`, `FlockGlobals`, `ScriptGlobals` (**S**) | block | `0x20`, `0x10`, `0x24` | 1 | `1c7851`, `1c7934`, `1c79aa` | `swarms`, `flocks`, `command_scripts` | 15 | none |
+| `[0x4f5724]` | `RecordedAnimation` | (`1fb310`) | `0xa0` | 1 | `1fb328` | built: `sim_players::screen::Playbacks` (`engine/src/tick_phases/recording_playback.rs`) | 7 | none |
+
+Globals no allocator names, read or written only by AI functions (**Code**,
+roles **S**):
+
+| Address | Written by | Read by | Role |
+|---|---|---|---|
+| `0x46fc80` | `1e2f50`, `1e34e0` (lane 1) | `273670`, `2736c0` (lane 5) | the actor being updated; `CURRENT_ACTOR` in `ai_update/actors.rs`; initialised `-1` |
+| `0x557c74` to `0x557c84` | `200930` sets all five to `-1` | `202e90` (lane 5), `1a7b30` (lane 6) | squad words |
+| `0x5047f8` to `0x504938` | `298d90` (lane 3) | `29a190` | a table of `0x14`-byte rows indexed by a word |
+| `0x4f5728` to `0x4f5768` | `1fb940` (lane 5); `1c7790` sets `0x4f5768` to `0xffff` | `1fb940` | a recorded animation cache: 16 words and its tag index |
+| `0x51e9b0`, `0x51e9b4` | `1caae0` (lane 1) | `1cab80` | a lazily built value and its built flag |
+| `0x4f55b4` to `0x4f55bc`, `0x4f55df` to `0x4f55ea` | no direct store seen | lanes 1, 2, 4, 5, 6 | read-only bytes and words; debug switches or set outside the lift |
+
+`0x557c44` to `0x557c48`, read by six behaviours, are words of the
+`0x557c40` block `1a7cc0` fills (`edi` `0x557c40` at `1a7ce9`).
 
 The squad pool's retail capacity is raised by `engine/src/campaign_squad_pool.rs`;
 that capacity becomes the `Pool`'s.
@@ -163,8 +186,11 @@ Not in the store:
 
 | State | Home | Why |
 |---|---|---|
-| Behaviour scratch: `0x46f348`, `0x4ee4ec` to `0x4f0a5c`, `0x46fbe4`, `0x46fbe8`, `0x46fc80`, `0x557c40` | locals of `behaviour::update` (**S**: `1a7cc0` rebuilds them per call; the stamp `0x46f348` only needs to differ between calls) | transient |
-| The behaviour table `0x46eeb8` | `behaviour::TABLE`, a Rust static | code |
+| Behaviour scratch: `0x46f348`, `0x4ee4ec` to `0x4f0a5c`, `0x557c40` | locals of `behaviour::update` (**S**: `1a7cc0` rebuilds them per call; the stamp `0x46f348` only needs to differ between calls) | transient |
+| `0x46fbe4` (`0xffff`), `0x46fbe8` (`0xfffe`) | constants | nothing stores to them; 111 and 54 AI readers |
+| The behaviour table `0x46eeb8` | `behaviour::TABLE`, a Rust static | code; but each descriptor's `+8` is written: `1a7cc0` stores the stamp there (`1a7e05`) and `1a7030`, `1a73c0` compare it, so the stamp becomes a per-call visited set |
+| `0x4f0a60` and `0x4f2cc0` (`0x50` a behaviour, 131), read by `1a73c0` | beside `behaviour::TABLE`, as `1a6d80` with `1a6ea0` builds them at init from the descriptors and `0x470e70` | static, derived; `1a6d80` lies outside the windows (the owner map gives `0x1a1000` to `0x1a6f70` to players) and only `1c7790` calls it |
+| `0x5044e4`, `0x5046a0` to `0x5047f4` | a static of `flocks`, as `292130` (x87 `fsin`, `fcos`) builds it at init | static, derived; lane 1 |
 | Characters, styles, dialogue tags, the scenario's squads, zones, firing positions, orders, point sets and flocks | `AiTags`, typed views built at map load, declared as `sim-objects/src/defs.rs` declares object tags | static |
 | Sectors, links, refs, the 2D BSP, hints, object refs | `Nav`: `tags::pathfinding::PathfindingData` per structure BSP (`crates/formats/tags/src/pathfinding.rs`, [pathfinding.md](../formats/pathfinding.md)) | static |
 | A path being built or searched | `path::Search`, a value on the system's stack (**S**: `2c0bf0` to `2c4e10` name no global of their own) | transient |
@@ -194,7 +220,7 @@ wait for it.
 
 | Item | Shape |
 |---|---|
-| `AiCx<'a>` | `ai: &mut Ai`, `objects: &mut Objects`, `players: &Players`, `game: &Game`, `rng: &mut Rng`, `tick: Tick`, `tags: &AiTags`, `nav: &Nav`, `host: &mut dyn x::Host` |
+| `AiCx<'a>` | `ai: &mut Ai`, `objects: &mut ObjectTable` (`sim-objects/src/table.rs`; `sim_objects::view::Objects` is the guest view), `players: &PlayersState`, `game: &GameState`, `rng: &mut sim_world::Rng`, `tick: Tick`, `tags: &AiTags`, `nav: &Nav`, `host: &mut dyn x::Host` |
 | A ported function | `pub fn name(cx: &mut AiCx, <register arguments in the order eax, ecx, edx, ebx, esi, edi, ebp>, <stack arguments, lowest first>) -> R`; `al` is `bool`, `eax` an integer or `Handle`, `st0` or `xmm0` an `f32`; a datum argument is a `Handle`, a record pointer is that record's `Handle` |
 | `PORTS` | per module: `&[(u32, &str)]`, guest address to Rust path, one row per function |
 | `x::<group>::f<addr>(cx, ...)` | every call that leaves the lane's list; groups are `ai`, `unit`, `obj`, `biped`, `veh`, `weap`, `dev`, `dmg`, `coll`, `havok`, `anim`, `sound`, `fx`, `game`, `players`, `hs`, `seat`, `cache`, `math` |
@@ -214,7 +240,7 @@ the object and script crates' own tables. A lane never edits it.
 | An AI function another lane has landed | the Rust port | the Rust port |
 | An AI function not landed | the lifted callee on the IR interpreter: scatter, run, import | `gap!` |
 | A unit, object, script or physics function with a typed port | the typed call | the typed call |
-| The same, not ported by its owner | the lifted callee on the interpreter | a callout seam: a line in `sim-bridge/seam-ledger.toml`, scatter and import of the callee's declared stores |
+| The same, not ported by its owner | the lifted callee on the interpreter | a callout seam: a `Callee` on row 3's `World` row (`engine/src/sim_tick.rs`, `Callouts::call`, which is `async`), counted under `[callout_rows]` in `sim-bridge/seam-ledger.toml`; it scatters and imports the callee's declared stores |
 | Debug draw `259a0` `259d0` `3ea30`, the console evaluator `2093d0`, the network predicates `6b380` `a7b30` `a7bc0` `690d0` `a7870` | a no-op the case asserts the lifted side matches | not ported: the draw is deleted; `6b380` is `false` under `TickInput` (**S**) |
 
 The interpreter oracle is test code, as the old per-function ports are in
@@ -320,7 +346,7 @@ while the lane continues.
 |---|---|
 | Systems | `1c83c0`, `1c81c0`, `1e2f50` (with `1e3b60`, `1e34e0`, `1e46c0`), `293830`, teardown `1e3240`, unit control `1e4390` |
 | Lifecycle roots | `1c79c0`, `1c79e0`, `1c7b20`, `1c7bb0`, `1c7f60`, `1c7f80`, `1c8560`, `1c8700`, `1c88c0`, `1c9f30`; the swarm table's `28d090` `28d170` `28d180` `28d320` `28d470` `28d560` `28d6f0` `28d840` |
-| Allocation | `1c7790` with `1dfae0`, `28d930`, `25c170`, `200930`, `257d00`, `20b930` becomes `Ai::new`; lane 1 ports all seven |
+| Allocation | `1c7790` becomes `Ai::new`. In lane 1's windows: `1dfae0`, `28d930`, the reset `1c7fa0`, the flock table `292130`. In other windows, ported by their lanes and called through `x::ai`: `25c170` (lane 2), `200930` and `257d00` (lane 5), `20b930` (lane 4), and `1a6d80` with `1a6ea0` (outside every window; lane 6's table) |
 | Entries | units `1c9500` `1c95d0` `1c9c80` `1c9e10` `1ca260` `1e2a90` `1e3370` `1e4a10` `1e4f90` `1e5240` `1e54d0`; builtins `1c84a0` `1df5d0` `1df770` `1e1a00` `291b40` `291ea0` `292080` `2937a0` `2958a0`; players `1c7e70` `1c7fe0` `1c80f0` `1ca670`; damage `1c8440`; the rest in the note |
 | Folds | `engine/src/ai_update.rs` and its `player_slots`, `actors`, `slot_updates`, `teardown` |
 
@@ -332,7 +358,8 @@ Push 1 (before any port): crates/rewrites/sim-ai with AiCx, gap!, PORTS, ENTRIES
   and records/*.rs: one record! (storage = bytes) per row of "The store", sizes and slots as listed.
 Then port, leaf first by the note's heights: windows 0x1c7450-0x1cac00 (not 1c7450 itself),
   0x1df5d0-0x1e5500, 0x28d000-0x296000. Modules: store, update, notices, actors, swarms, flocks.
-Systems: 1c83c0 1c81c0 1e2f50 1e3b60 1e34e0 1e46c0 293830 1e3240 1e4390. Allocation: 1c7790 1dfae0.
+Systems: 1c83c0 1c81c0 1e2f50 1e3b60 1e34e0 1e46c0 293830 1e3240 1e4390.
+  Allocation: 1c7790 1dfae0 28d930 1c7fa0 292130; the other lanes' allocators through x::ai.
 Re-express engine/src/ai_update/{player_slots,actors,slot_updates,teardown}.rs over Ai; keep their order.
 The actor's meta and control blocks are yours; other blocks belong to the lane that reads them most.
 Source: target/play/h2 disasm <addr> <count>. A call outside your list: x::<group>::f<addr>(cx, ..).
@@ -358,7 +385,7 @@ Read: that page's "The skeleton", "The store", "Rules for every lane", "Lane 2";
 Port, leaf first by the note's heights: windows 0x25a000-0x26e3d0.
   Modules: perception (0x25a000), targeting (0x25e000), clumps (0x268000), firing_positions (0x26c000).
 Systems: 268510 and its five callees; per actor 25a380 262ba0 266640 267c50 26dde0.
-Records you own: Prop, PropRef, Track, Clump, FiringSet, SightCache, and the actor's target block.
+Records you own: Prop, PropRef, Track, Clump, FiringSet, FiringPositionOwners, and the actor's target block.
   Add each field at its retail offset in sim-ai/src/records/ the first time you read it.
 Tables: 0x44ad94 (16 targeting roots) and 0x470fb4 (6 clump roots) become a match on the index.
 267c50 uses x87 f2xm1 and fscale; 263740 fpatan: use the x87 crate's exact operations.
@@ -402,7 +429,7 @@ Report in 12 lines: ported, gaps by name, entries marked, questions.
 | Systems | `20fb30` (with `20d570`, `20f960`, `20fda0`, `20fe20`); per actor `1f3190`, `1f38c0`, `1fc7e0` |
 | Named points | `AI_FIRE_BURST` `1fe620`, `AI_FIRE_PAUSE` `1fed70`, `AI_DIALOGUE_ENQUEUE` `20d0c0` |
 | Entries | units `1ff360` `20b140` `20b3c0` `20b5c0` `20ba00` `20d220` `20d570` `20fd50` `20fec0`; bipeds `1f5560` `1f55e0`; physics `1fc4b0` `1fc620`; weapon `1fddd0`; lifecycle `20b660` |
-| Folds | `engine/src/ai_update/dialogue_queues.rs` |
+| Folds | `engine/src/ai_update/dialogue_queues.rs`; row 5 `20b660`, in this window, is built (`tick_phases/sound_history.rs`) and not ported again |
 
 ```text
 Lane 4 of docs/engine/ai-port-plan.md: look and aim, fire, dialogue.
@@ -429,17 +456,17 @@ Report in 12 lines: ported, gaps by name, entries marked, questions.
 | Systems | `201c80` (with `201df0`, `201ea0`, `202370`, `2024c0`, `202720`, `203360`); row 4 `1fb510`; per actor `204ca0`, `258660`; `AI_COMMAND_UPDATE` `259430`; lifecycle `200d80` |
 | Named points | `AI_SQUAD_PLACE` `201520`, `AI_ERASE` `2736c0`, `AI_SET_TEAM` `275b60`, `AI_SET_ORDERS` `275cb0` |
 | Entries | the 85 builtin entries (the note lists each); bipeds `1fa3a0` `1faf30` `1faf80` `1fb6f0` `1fb7e0`; physics `1fa810` `1faa20` `1faeb0` `277840`; vehicle `2053c0` |
-| Folds | `engine/src/ai_update/squads.rs`, `engine/src/campaign_squad_pool.rs`; the recorded animation lands in `sim_script::recorded` |
+| Folds | `engine/src/ai_update/squads.rs`, `engine/src/campaign_squad_pool.rs`; row 4 `1fb510` and `[0x4f5724]` are built (`tick_phases/recording_playback.rs`, `sim_players::screen::Playbacks`); the rest of the recorded animation window has no home yet |
 
 ```text
 Lane 5 of docs/engine/ai-port-plan.md: squads, orders, command scripts, recorded animation.
 Read: that page's "The skeleton", "The store", "HaloScript", "Rules for every lane", "Lane 5";
   docs/engine/notes/2026-11-29-ai-census.md "Lane 5"; docs/engine/hs_vm.md "Re-entry";
   docs/game/firefight.md for 201520, 2736c0, 275b60, 275cb0.
-Port, leaf first by the note's heights: windows 0x1fa000-0x1fc000 (into sim-script/src/recorded.rs),
+Port, leaf first by the note's heights: windows 0x1fa000-0x1fc000 (not 1fb510: built),
   0x200000-0x205400, 0x257d00-0x25a000, 0x272000-0x278000. Modules: squads, orders, command_scripts.
-Systems: 201c80 and its six callees; row 4 1fb510; 259430; per actor 204ca0 258660.
-Records: Squad, SquadGroup, CommandScript, CsRecord, CsContext, ScriptGlobals, RecordedAnimation, actor script block.
+Systems: 201c80 and its six callees; 259430; per actor 204ca0 258660.
+Records: Squad, SquadGroup, CommandScript, JointCommandScript, CsContext, ScriptGlobals, actor script block.
 85 builtins call you: one ENTRIES row with its Sig each. The VM is x::hs::f209520 (create thread),
   f209580 (run), f209490 (evaluate); never interpret script yourself.
 Source: target/play/h2 disasm <addr> <count>. A call outside your list: x::<group>::f<addr>(cx, ..).
@@ -508,7 +535,8 @@ Report in 12 lines: behaviours ported by index, gaps by name, questions.
 | Blind signatures | caller and owner each derive a callee's arguments | both read the callee's prologue; a mismatch is a compile error at G1, never a silent register |
 | Indirect calls | 62 sites: the behaviour slots, 5 other tables, lifecycle | each table is a `match` or a trait; the note lists every table root |
 | Search order | the path search's open list and tie order pick the path | lane 3 ports comparison for comparison; a case with equal costs |
-| Sight cache | a hit or a miss moves a ray to another tick | **S**: `SightCache` is saved and hashed until shown to be derived |
+| Firing-position owners | `[0x557c6c]` is an lruv cache in the cache group's code (`13e1a0`, `13bff0`, `13ca80`): its use order picks what is evicted | `FiringPositionOwners` is saved and hashed with its use order; its lruv calls are `x::cache` |
+| Draws outside the AI | 18 callees outside the AI draw the seed, 2 directly (`cfec0`, `119020`) and 16 through their callees (units `114b60` for 8 AI callers, objects `b7b40` for 7) | their callout seams and oracle runs declare `Rng` in `writes` |
 | Lane 6's size | 123 KB, twice lane 5 | three passes; a seventh lane may take indices 66 to 130 without touching pass 1's files |
 | Hooks on hot entries | the Halo 1 features hook `265d30`, `266640`, `1a7cc0`, `1e4390` and the uncover set (`crates/extensions/game/src/h1_ai_control.rs`) | each hook becomes a call on the Rust function in the commit that marks the entry |
 
@@ -517,7 +545,8 @@ Report in 12 lines: behaviours ported by index, gaps by name, questions.
 | Fact | Label | Source |
 |---|---|---|
 | Functions, sizes, heights, entries, lane-to-lane calls | **Code** | [the census](notes/2026-11-29-ai-census.md): direct calls and indirect sites in the clang tier's shards |
-| Array element sizes, counts and store sites | **E** | `h2 disasm` at each "Stored at" address; `16b5f0`'s `edx` and `ebx` |
+| Array element sizes, counts, names and store sites | **E** | `h2 disasm` at each "Stored at" address; `16b5f0`'s `edx` (size) and `ebx` (count), as `16b650` stores them; the name string it is pushed |
+| The unnamed AI globals, the constants `0x46fbe4` `0x46fbe8`, the descriptor stamp | **Code**, **E** | stores in the lifted bodies (`H2_ST`); `h2 disasm 0x1a7dff`, `0x1a712e`, `0x1a6d80` |
 | The behaviour table: 131 slots, 115 descriptors, 357 callbacks | **E** | the words at `0x46eeb8` and at each descriptor, read through `h2 disasm`'s byte column; the index bound `0x83` in `1a7cc0` |
 | The update order and pass 2's calls | **E** | `h2 disasm 0x1c83c0 60`, `0x1e2f50 220`, `0x1e34e0 110` |
 | Who reads AI arrays from outside | **Code** | functions outside the windows whose lifted body loads the array's global |
@@ -527,10 +556,10 @@ Report in 12 lines: behaviours ported by index, gaps by name, questions.
 
 ## Not verified
 
-- The record roles marked **S**, the `RecordedAnimation` count, and whether `0x4f93a0` holds path refs or another per-actor table.
+- The record roles marked **S**, the roles of the unnamed globals under "The store", and whether `0x4f93a0` holds path refs or another per-actor table.
 - That the behaviour scratch globals carry nothing between ticks. A write watch on `0x46f348` to `0x4f0a5c` across two ticks of a parity trace would show it.
 - That `6b380` is constant under `TickInput`, and what the four other network calls do.
-- The 36 AI functions with neither a direct caller nor a table word, 14 of them at aligned addresses (`259430` is one). They are tails, dead code, or reached from a table outside `0x43f000` to `0x4800fc`.
+- The 36 AI functions with neither a direct caller nor a table word, 14 of them at aligned addresses. Some are callbacks passed as code immediates: `258a00` pushes `259430`, `259d90` and `258cf0` as the function argument of `258b60`, and `1dfae0` pushes `25dd20` and `25dd30` to `13e1a0`. The rest are tails, dead code, or reached from a table outside `0x43f000` to `0x4800fc`.
 - The CRT helpers' rounding and the control word in force at each x87 site.
 - That one parity scenario is enough. `scripts/sim-parity-scenarios.tsv` has `ai-combat`; G3 also names a vehicle, a command script and a death, which have none.
 - Whether the three seat functions `1e9700`, `1e96a0`, `1e9720` read presentation state. If they do, AI results depend on a local user and the seam needs a sim-side copy.
