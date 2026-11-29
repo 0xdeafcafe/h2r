@@ -25,7 +25,9 @@
 //!  f13  0x2000  8 bits of a word, 11 bits of a word, a float times 126 in 7 bits  +0x98, +0x9a, +0x9c
 //! ```
 //!
-//! The weapon's decode judges the word of f12: -1, or 0 to 8.
+//! The weapon's decode judges the word of f12: -1, or 0 to 8. Its encode of a
+//! value past a field's width logs it (once) and writes the low bits, as
+//! retail does ([`crate::range`]).
 
 use crate::frame::Frame;
 use crate::object::{self, Object, Refusal};
@@ -252,10 +254,16 @@ mod tests {
     }
 
     #[test]
-    fn a_weapon_value_past_its_width_is_refused() {
-        let wp = Weapon { b94: 16, ..Weapon::default() };
+    fn a_weapon_value_past_its_width_keeps_its_low_bits() {
+        let wp = Weapon { b94: 0x13, w96: 40, w98: 0x1ff, w9a: 0x801, ..Weapon::default() };
         let mut w = Stream::writer(64);
-        assert!(encode_weapon(&wp, 0x800, 0, &space(), &mut w).is_err());
+        let done = encode_weapon(&wp, 0x3800, 0, &space(), &mut w).unwrap().unwrap();
+        assert_eq!(done.written, 0x3800);
+        let bytes = w.bytes().to_vec();
+        let mut got = Weapon::default();
+        decode_weapon(&mut got, &space(), &mut Stream::reader(&bytes));
+        // 0x13 in 4 bits, 41 in 5 bits (minus 1), 0x1ff in 8, 0x801 in 11.
+        assert_eq!((got.b94, got.w96, got.w98, got.w9a), (3, 8, 0xff, 1));
     }
 
     #[test]
