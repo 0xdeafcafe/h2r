@@ -1,5 +1,5 @@
 //! A writable FATX-like volume held in memory: the browser's hard disk
-//! partitions (docs/runtime/web-runtime.md, "Storage"), where there is no
+//! partitions (docs/runtime/web-runtime.md, "How it works"), where there is no
 //! host filesystem. It follows [`crate::HostBackend`]'s rules for names,
 //! collisions, capacity and attributes, so the kernel's file calls behave
 //! the same on it. [`MemoryBackend::entries`] and

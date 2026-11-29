@@ -8,6 +8,9 @@
 //! frame that carries a [`crate::Readback`] (a whole-frame
 //! `render.capture`, `H2_BOOT_GFX`) is read back from the presenter right
 //! after it is presented.
+//!
+//! A host thread's: it waits on the mailbox and reads `Instant`. The web
+//! build draws through [`crate::PageFrames`] from the page's frame callback.
 
 use std::sync::mpsc;
 use std::time::Instant;
@@ -89,7 +92,10 @@ impl FrameOwner {
         self.renderer.resize(size);
     }
 
-    /// Runs on its own thread until the frame step's publisher drops.
+    /// Runs on its own thread until the frame step's publisher drops. Not
+    /// on wasm32, which has one thread: the page drives
+    /// [`PageFrames`](crate::PageFrames) there.
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn spawn(self) -> std::thread::JoinHandle<()> {
         std::thread::Builder::new()
             .name("render".into())
