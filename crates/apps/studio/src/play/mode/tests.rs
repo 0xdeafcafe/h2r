@@ -23,6 +23,9 @@ fn launch_with(variant_file: Option<PathBuf>) -> Launch {
         map_dir: None,
         editor: true,
         variant_file,
+        bots: None,
+        forge: false,
+        map_variant_file: None,
     }
 }
 

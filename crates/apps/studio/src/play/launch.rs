@@ -511,6 +511,8 @@ mod tests {
             editor: true,
             variant_file: None,
             bots: Some(Request { count: 5, difficulty: Difficulty::Heroic }),
+            forge: false,
+            map_variant_file: None,
         };
         let (_, args, _) = l.command();
         assert!(args.ends_with(&[

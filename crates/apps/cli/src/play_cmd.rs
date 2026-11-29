@@ -95,7 +95,7 @@ Each is a phantom peer: the level is hosted as a System Link lobby on loopback
 XNet, playerless, instead of the level boot's local game (docs/editor/game-view.md).
 --forge boots an --editor multiplayer level as a Forge session, and
 --map-variant FILE opens it with that .h2mapvariant of the level's map
-(docs/game/forge-editing.md, "Starting in Forge").
+(docs/game/forge-editing.md, Starting in Forge).
 --follow keeps the game running while it builds each new commit of the
 branch, then offers a restart (`h2 play --follow --help`). --watch watches your
 checkout instead: once a burst of edits or a git pull settles it reloads rules
