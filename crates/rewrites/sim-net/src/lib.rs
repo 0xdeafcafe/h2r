@@ -17,6 +17,7 @@ pub mod correction;
 pub mod device;
 pub mod event;
 pub mod events;
+pub mod fill;
 pub(crate) mod frame;
 pub mod globals;
 pub mod limits;

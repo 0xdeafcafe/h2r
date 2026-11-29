@@ -51,6 +51,7 @@
 use std::collections::VecDeque;
 
 use crate::candidate::{self, Candidate, Tag};
+use crate::fill;
 use crate::event::{EVENT_KIND_BITS, EventQueue, EventSend, NetEvent, event_priority};
 use crate::limits::NetLimits;
 use crate::priority::{Priority, Sending, priority};
@@ -511,55 +512,70 @@ fn chain(entries: &[Option<Entry>], m: &Machine, slot: usize) -> Vec<usize> {
     out
 }
 
-/// `0x98150`, then the events: the candidates of one machine.
-// The negated comparison is retail's NaN handling, kept on purpose.
-#[allow(clippy::neg_cmp_op_on_partial_ord)]
-fn gather(t: &NetTuning, entries: &[Option<Entry>], m: &Machine, now: i32, bodies: &impl Bodies) -> Vec<Candidate> {
-    let mut out = Vec::new();
+/// The manager's calls (`0x98150` makes them), answered from `0xabac0` on the
+/// entity's last known place and the bridge's body estimates.
+struct Oracle<'a, B> {
+    t: &'a NetTuning,
+    entries: &'a [Option<Entry>],
+    m: &'a Machine,
+    now: i32,
+    bodies: &'a B,
+}
+
+impl<B: Bodies> fill::Manager for Oracle<'_, B> {
+    fn create(&mut self, row: usize, _dirty: u32) -> (f32, u32) {
+        let Some(e) = self.entries[row].as_ref() else { return (0.0, 0) };
+        (entry_priority(self.t, self.m, row, e, self.now).value, self.bodies.estimate(e.id, false))
+    }
+
+    fn update(&mut self, row: usize, _dirty: u32, _in_flight: u32) -> (f32, u32) {
+        let Some(e) = self.entries[row].as_ref() else { return (0.0, 0) };
+        (entry_priority(self.t, self.m, row, e, self.now).value, self.bodies.estimate(e.id, true))
+    }
+
+    fn delete(&mut self, row: usize) -> f32 {
+        self.entries[row].as_ref().map_or(0.0, |e| entry_priority(self.t, self.m, row, e, self.now).value)
+    }
+
+    fn chain(&mut self, row: usize) -> Vec<usize> {
+        chain(self.entries, self.m, row)
+    }
+}
+
+/// The rows as retail's state numbers: an entity deleted before the machine
+/// had it is no row.
+fn facts(entries: &[Option<Entry>], m: &Machine) -> (Vec<fill::RowFacts>, Vec<fill::TableFlags>, Vec<usize>) {
+    let mut rows = vec![fill::RowFacts::default(); entries.len()];
+    let mut flags = vec![fill::TableFlags::default(); entries.len()];
+    let mut order = Vec::new();
     for (slot, entry) in entries.iter().enumerate() {
         let Some(e) = entry else { continue };
-        let candidate = |p: Priority, bits: u32, tag: Tag| Candidate { client: CLIENT_ENTITIES, priority: p, bits, tag, slot };
-        match m.state[slot] {
-            RowState::Absent if !e.deleted => {
-                let ids = chain(entries, m, slot);
-                let mut top: Option<Priority> = None;
-                let mut bodies_bits = 0;
-                let mut possible = true;
-                for &s in &ids {
-                    let pe = entries[s].as_ref().expect("a chain row is in the table");
-                    let p = entry_priority(t, m, s, pe, now);
-                    // Retail skips the candidate if any member is not over 0.
-                    if !(p.value > 0.0) {
-                        possible = false;
-                        break;
-                    }
-                    match top {
-                        Some(b) if b.value >= p.value => {}
-                        _ => top = Some(p),
-                    }
-                    bodies_bits += bodies.estimate(pe.id, false);
-                }
-                if let (true, Some(p)) = (possible, top) {
-                    let n = ids.len() as u32;
-                    let bits = n * 14 + if n > 1 { 2 } else { 0 } + bodies_bits + 3;
-                    out.push(candidate(p, bits, if n > 1 { Tag::CreateWithParents } else { Tag::Create }));
-                }
-            }
-            RowState::Live if e.deleted => {
-                let p = entry_priority(t, m, slot, e, now);
-                if p.value > 0.0 {
-                    out.push(candidate(p, 14 + 3, Tag::Delete));
-                }
-            }
-            RowState::Live if m.dirty[slot] != 0 => {
-                let p = entry_priority(t, m, slot, e, now);
-                if p.value > 0.0 {
-                    out.push(candidate(p, 14 + 3 + bodies.estimate(e.id, true), Tag::Update));
-                }
-            }
-            _ => {}
+        let state = match m.state[slot] {
+            RowState::Absent if e.deleted => 0,
+            RowState::Absent => 1,
+            RowState::Creating => 2,
+            RowState::Live => 3,
+            RowState::Deleting => 4,
+        };
+        rows[slot] = fill::RowFacts { id: e.id, state, dirty: m.dirty[slot], in_flight: m.in_flight_mask[slot] };
+        flags[slot] = fill::TableFlags {
+            multi: state == 1 && chain(entries, m, slot).len() > 1,
+            suppressed: false,
+            delete_here: e.deleted,
+        };
+        if state != 0 {
+            order.push(slot);
         }
     }
+    (rows, flags, order)
+}
+
+/// `0x98150` over the entities, then the events: the candidates of one
+/// machine.
+fn gather(t: &NetTuning, entries: &[Option<Entry>], m: &Machine, now: i32, bodies: &impl Bodies) -> Vec<Candidate> {
+    let (rows, flags, order) = facts(entries, m);
+    let mut oracle = Oracle { t, entries, m, now, bodies };
+    let mut out = fill::fill(&rows, &flags, &order, CLIENT_ENTITIES, candidate::MAX_CANDIDATES, &mut oracle);
     for (index, pending) in m.events.waiting() {
         let mut targets = Vec::new();
         let mut ready = true;
