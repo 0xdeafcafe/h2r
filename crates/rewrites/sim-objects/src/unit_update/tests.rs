@@ -1225,6 +1225,11 @@ fn the_clamp_pulls_a_direction_past_the_yaw_limit_back_to_it() {
     let mut h = Host::default();
     let u = h.add(0);
     let r = h.rec(u);
+    // The frame (`b9fc0`, typed) is the unit's own: forward x, up z, so the
+    // left is y and a direction along y is a yaw of a quarter turn.
+    r.set_field(ObjectCore::PARENT, Datum::NONE);
+    r.set_field(ObjectCore::FORWARD, [1.0, 0.0, 0.0]);
+    r.set_field(ObjectCore::UP, [0.0, 0.0, 1.0]);
     r.body[0x33e..0x340].copy_from_slice(&0x300i16.to_le_bytes());
     r.body[0x300] = 1 << 5;
     for (k, v) in [-0.5f32, 0.5, -0.25, 0.25].iter().enumerate() {

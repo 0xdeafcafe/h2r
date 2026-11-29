@@ -231,7 +231,9 @@ fn stubs(s: &Scene) -> Vec<Stub> {
         Stub::new(SHIELD_EFFECT, 4, 16, 0xaaaa),
         Stub::new(RECHARGE_EFFECT, 4, 16, 0xbbbb),
         Stub::new(STUN_HOLD, 0, 0, s.stun_hold),
-        Stub::new(RECENT_DAMAGE, 1, 4, s.recent),
+        // `d8b50` xors `al` with itself first: it reads none of `eax`, and
+        // the high bytes are retail's leftovers.
+        Stub { eax_low: true, ..Stub::new(RECENT_DAMAGE, 1, 4, s.recent) },
     ]
 }
 

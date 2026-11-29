@@ -594,6 +594,9 @@ mod tests {
         assert_eq!(lock_objects(&table).encode(), full.encode());
         // An object freed by the callee: a whole import.
         p.free(1);
+        // The guest's delete lowers the scan start to the slot it freed: a
+        // free slot below it is a corrupt array.
+        w(&mut p, 0x34, &1i32.to_le_bytes());
         w(&mut p, 0x3c, &2i32.to_le_bytes());
         import_object_table(&p.ram, &table);
         assert_eq!(lock_objects(&table).len(), 2);
