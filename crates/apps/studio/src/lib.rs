@@ -23,25 +23,50 @@
 //! - [`api`]: the agent API: every edit as a JSON method on a local
 //!   socket, answered by the window or by `h2-editor --serve`
 //!   (docs/editor/agent-api.md).
+//! - [`web`] (feature `web`): Studio in the browser, the shell, tag tree
+//!   and tag fields over a map the page hands in (docs/editor/web-editor.md).
+//!
+//! The modules above `theme` and `web` are the `native` feature (on by
+//! default): `h2-editor` and everything it reaches. The web build is
+//! `--no-default-features --features web` through `crates/apps/studio-web`.
 //!
 //! Nothing here contains game data: maps come from the user's own disc.
 
+#[cfg(feature = "native")]
 pub mod ai;
+#[cfg(feature = "native")]
 pub mod api;
+#[cfg(feature = "native")]
 pub mod app;
+#[cfg(feature = "native")]
 pub mod camera;
+#[cfg(feature = "native")]
 pub mod fields;
+#[cfg(feature = "native")]
 pub mod headless;
+#[cfg(feature = "native")]
 pub mod imagegen;
+#[cfg(feature = "native")]
 pub mod perf;
+#[cfg(feature = "native")]
 pub mod play;
+#[cfg(feature = "native")]
 pub mod probe;
+#[cfg(feature = "native")]
 pub mod script;
 pub mod theme;
+#[cfg(feature = "native")]
 pub mod ui;
+#[cfg(feature = "native")]
 pub mod viewport;
+#[cfg(feature = "native")]
 pub mod voice;
+// Also in the native test build, so `cargo xtask test -p studio` runs the
+// web shell's host tests.
+#[cfg(any(feature = "web", test))]
+pub mod web;
 
+#[cfg(feature = "native")]
 pub use app::{Action, Answer, App, ToolKind};
 
 use dear_imgui_rs::{ConfigFlags, Context};
@@ -54,10 +79,17 @@ pub fn context(ini: Option<std::path::PathBuf>) -> (Context, theme::Fonts) {
     let mut ctx = Context::create();
     ctx.set_ini_filename(None::<std::path::PathBuf>)
         .expect("no ini path");
-    if let Some(path) = ini {
-        // Loaded and saved by hand so a bad path never fails start-up.
-        let _ = ctx.load_ini_settings_from_disk(path);
+    // Loaded and saved by hand so a bad path never fails start-up. The
+    // browser has no disk (dear-imgui-rs leaves the call out on wasm32):
+    // the web build passes `None` and starts from its default layout.
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        if let Some(path) = ini {
+            let _ = ctx.load_ini_settings_from_disk(path);
+        }
     }
+    #[cfg(target_arch = "wasm32")]
+    let _ = ini;
     let io = ctx.io_mut();
     let mut flags = io.config_flags();
     flags.insert(ConfigFlags::DOCKING_ENABLE);

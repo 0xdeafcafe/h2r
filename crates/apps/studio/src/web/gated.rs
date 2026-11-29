@@ -1,0 +1,99 @@
+//! What the browser build leaves out, and why (docs/editor/web-editor.md,
+//! "Limits"). The shell shows this list in its **Not in the browser**
+//! panel, and each menu item for a left-out part points at its row.
+
+/// One part of Studio the browser build does not have.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Gated {
+    /// What it is called in the native editor.
+    pub name: &'static str,
+    /// Why the browser build has no copy of it.
+    pub why: &'static str,
+    /// What stands in for it in the browser, if anything.
+    pub instead: &'static str,
+}
+
+/// The scenario viewport, the HUD editor and every other part the web
+/// build leaves out. The order is the panel's.
+pub const GATED: &[Gated] = &[
+    Gated {
+        name: "Scenario viewport",
+        why: "draws through native-render and gfx, which need a device made synchronously, compile and render threads and a pipeline cache on disk (docs/runtime/wasm32-port.md)",
+        instead: "the Viewport panel says so; tags and fields work without it",
+    },
+    Gated {
+        name: "HUD editor",
+        why: "hud-edit draws its preview through wgpu and native-render",
+        instead: "the HUD's tags open in the tag fields",
+    },
+    Gated {
+        name: "Scripts, Variants, Playlists, UI Screens, Textures, Modeling, Animation and Sound tools",
+        why: "their documents live in editor-core, scenario-edit, workspace and the format crates around them, which do not build for wasm32 yet",
+        instead: "their tags open in the tag fields",
+    },
+    Gated {
+        name: "Disc images, game folders and packages",
+        why: "the native editor reads them through std::fs paths; the browser build holds one map in memory",
+        instead: "File > Open map reads one .map file; the lite editor (/editor/lite/) reads disc images",
+    },
+    Gated {
+        name: "Native file dialogs",
+        why: "rfd opens the desktop's dialogs",
+        instead: "the page's file picker, or a .map dropped on the window",
+    },
+    Gated {
+        name: "Saving over the source",
+        why: "a page cannot write the visitor's files",
+        instead: "File > Save patched copy downloads <map>.edited.map",
+    },
+    Gated {
+        name: "Play and pair",
+        why: "starts the game with std::process::Command and talks to it over a Unix socket; libc::kill checks it",
+        instead: "none",
+    },
+    Gated {
+        name: "Agent API socket",
+        why: "a Unix socket server on its own thread; a page has neither",
+        instead: "the same methods answer inside the page (h2_web::api)",
+    },
+    Gated {
+        name: "Console",
+        why: "portable-pty starts a shell",
+        instead: "none",
+    },
+    Gated {
+        name: "Sound audition",
+        why: "plays through cpal",
+        instead: "none",
+    },
+    Gated {
+        name: "Announcer voice and image generation",
+        why: "ureq with TLS for the voice service, and the Codex CLI through std::process::Command",
+        instead: "none",
+    },
+    Gated {
+        name: "Screenshots and scripted input",
+        why: "Dear ImGui's test engine is native-only",
+        instead: "none",
+    },
+    Gated {
+        name: "Windows outside the main window",
+        why: "Dear ImGui in the browser draws one canvas: no multi-viewport",
+        instead: "panels dock inside the page",
+    },
+    Gated {
+        name: "Clipboard",
+        why: "dear-imgui-rs 0.23 wires no clipboard on wasm32",
+        instead: "none",
+    },
+    Gated {
+        name: "Saved layout",
+        why: "the native editor keeps its layout in an ini file on disk",
+        instead: "the default layout every visit; View > Reset layout restores it",
+    },
+];
+
+/// The row of [`GATED`] named `name`.
+pub fn find(name: &str) -> Option<&'static Gated> {
+    GATED.iter().find(|g| g.name == name)
+}

@@ -10,125 +10,191 @@ default-run = "h2-editor"
 [[bin]]
 name = "h2-editor"
 path = "src/main.rs"
+required-features = ["native"]
 
+# Two builds of one crate (docs/editor/web-editor.md). `native` is
+# `h2-editor`, the whole suite. `web` is Studio in the browser
+# (`src/web.rs`, built to wasm32-unknown-unknown through `crates/apps/studio-web`
+# with `--no-default-features --features web`): the shell, the theme, the
+# tag tree and the tag fields over a map the page reads into memory. Every
+# dependency below marked optional is native-only.
 [features]
-default = ["decline"]
-decline = ["dep:term-core", "dep:term-keys"]
+default = ["native", "decline"]
+# test-engine: the item hooks the headless screenshots aim input with.
+# Native only: dear-imgui-rs refuses it on wasm32.
+native = [
+    "dear-imgui-rs/test-engine",
+    "dep:mem-watch", "dep:dear-imguizmo", "dep:gfx", "dep:pollster", "dep:png", "dep:portable-pty",
+    "dep:vt100", "dep:tempfile", "dep:app-icon", "dep:rfd", "dep:content", "dep:workspace",
+    "dep:editor-core", "dep:scenario-edit", "dep:starter-map", "dep:geometry-edit", "dep:bitmap-edit",
+    "dep:hud-edit", "dep:hud-kit", "dep:content-kit", "dep:variants", "dep:rules", "dep:hopper-edit",
+    "dep:live-proto", "dep:h1convert", "dep:h1objects", "dep:h1map", "dep:assets", "dep:audio",
+    "dep:wma", "dep:sound-clips", "dep:anim-edit", "dep:sound-edit", "dep:xiso", "dep:hs", "dep:xbe",
+    "dep:boot", "dep:bots", "dep:superbounce", "dep:sim-bench", "dep:vfs", "dep:sha2", "dep:base64",
+    "dep:forge-doc", "dep:forge-shapes", "dep:dev-texture", "dep:forge", "dep:firefight-kit",
+    "dep:ureq", "dep:agent-proto", "dep:input", "dep:live-mirror", "dep:guest-layout", "dep:ab_glyph",
+    "dep:studio-proto",
+]
+decline = ["native", "dep:term-core", "dep:term-keys"]
+# The browser build. dear-imgui-rs imports cimgui from the `imgui-sys-v1`
+# provider module; the font atlas feature lets the theme load its fonts
+# there. Enabling these on a native target changes nothing.
+web = [
+    "dear-imgui-rs/wasm",
+    "dear-imgui-rs/wasm-font-atlas-experimental",
+    "dear-imgui-wgpu/webgpu",
+    "dear-imgui-wgpu/wasm-font-atlas-experimental",
+    "dep:wasm-bindgen",
+    "dep:wasm-bindgen-futures",
+    "dep:web-sys",
+    "dep:js-sys",
+]
 
 [dependencies]
 # Terminal Decline v0.4.0, pinned together with its vte fork in the workspace root.
 term-core = { git = "https://github.com/0xdeafcafe/terminal-decline", rev = "266927935de5af0205e710078cbb9f81bc571e95", optional = true }
-mem-watch = { workspace = true, features = ["gpu"] }
-# test-engine: the item hooks the headless screenshots aim input with.
-dear-imgui-rs = { version = "0.22", features = ["test-engine"] }
-dear-imgui-wgpu = "0.22"
-dear-imgui-winit = "0.22"
-dear-imguizmo = { version = "0.22", default-features = false }
+mem-watch = { workspace = true, features = ["gpu"], optional = true }
+# The test-engine feature is the `native` feature's (above).
+dear-imgui-rs = "0.23"
+dear-imgui-wgpu = "0.23"
+dear-imgui-winit = "0.23"
+dear-imguizmo = { version = "0.23", default-features = false, optional = true }
 wgpu = "30"
 # The wgpu instance, with the backends per host (gfx::GpuHost).
-gfx = { path = "../../platform/gfx", default-features = false, features = ["gpu"] }
+gfx = { path = "../../platform/gfx", default-features = false, features = ["gpu"], optional = true }
 winit = "0.30"
-pollster = "1"
-png = { workspace = true }
-portable-pty.workspace = true
-vt100.workspace = true
-tempfile.workspace = true
+pollster = { version = "1", optional = true }
+png = { workspace = true, optional = true }
+portable-pty = { workspace = true, optional = true }
+vt100 = { workspace = true, optional = true }
+tempfile = { workspace = true, optional = true }
 anyhow.workspace = true
 # The Dock icon for the unbundled editor (art/app-icon).
-app-icon = { path = "../app-icon" }
-rfd = "0.18"
-content.workspace = true
+app-icon = { path = "../app-icon", optional = true }
+rfd = { version = "0.18", optional = true }
+content = { workspace = true, optional = true }
 # The browser's package set (src/app/assets.rs): `GameSet`, edit files.
-workspace = { path = "../../tools/workspace" }
-editor-core = { path = "../../tools/editor-core" }
-scenario-edit = { path = "../../tools/scenario-edit" }
-starter-map = { path = "../../tools/starter-map" }
+workspace = { path = "../../tools/workspace", optional = true }
+editor-core = { path = "../../tools/editor-core", optional = true }
+scenario-edit = { path = "../../tools/scenario-edit", optional = true }
+starter-map = { path = "../../tools/starter-map", optional = true }
 # The Modeling tool's targets, undo and in-place writes (docs/editor/modeling.md).
-geometry-edit = { path = "../../tools/geometry-edit" }
+geometry-edit = { path = "../../tools/geometry-edit", optional = true }
 # The Textures tool's canvas, brush, fill and PNG in and out (docs/editor/modeling.md).
-bitmap-edit = { path = "../../tools/bitmap-edit" }
+bitmap-edit = { path = "../../tools/bitmap-edit", optional = true }
 # The HUD tool's logic (docs/editor/hud-editor.md).
-hud-edit = { path = "../../tools/hud-edit" }
+hud-edit = { path = "../../tools/hud-edit", optional = true }
 # The HUD kit's checks over our kit HUDs (check.run; docs/game/hud-kit.md).
-hud-kit = { path = "../../tools/hud-kit" }
+hud-kit = { path = "../../tools/hud-kit", optional = true }
 # model.* on a map with the Pogo Stick's kit added as the game serves it
 # (api/models.rs). `boot` already depends on it.
-content-kit = { path = "../../tools/content-kit" }
-variants = { path = "../../formats/variants" }
+content-kit = { path = "../../tools/content-kit", optional = true }
+variants = { path = "../../formats/variants", optional = true }
 # The game type script editor: the language intelligence (`rules::ide`),
 # the check report and the compiler (src/app/rules_edit.rs).
-rules.workspace = true
-hopper-edit = { path = "../../tools/hopper-edit" }
-live-proto.workspace = true
+rules = { workspace = true, optional = true }
+hopper-edit = { path = "../../tools/hopper-edit", optional = true }
+live-proto = { workspace = true, optional = true }
 # Convert to Halo 2: the Halo 1 converter, over Halo 1 and Halo 2 maps.
-h1convert = { path = "../../tools/h1convert" }
+h1convert = { path = "../../tools/h1convert", optional = true }
 # The Halo 1 sandbox's objects.
-h1objects = { path = "../../tools/h1objects" }
-h1map = { path = "../../tools/h1map" }
+h1objects = { path = "../../tools/h1objects", optional = true }
+h1map = { path = "../../tools/h1map", optional = true }
 # The converted map card's PNG.
-assets.workspace = true
+assets = { workspace = true, optional = true }
 map.workspace = true
 # Sound audition (src/app/audition.rs): the ADPCM decoder, the host output
 # (cpal, through the audio crate's DeviceSink) and the WMA decoder, whose
 # tables come from the user's own default.xbe.
-audio = { path = "../../platform/audio" }
-wma = { path = "../../platform/wma" }
-sound-clips = { path = "../../platform/sound-clips" }
+audio = { path = "../../platform/audio", optional = true }
+wma = { path = "../../platform/wma", optional = true }
+sound-clips = { path = "../../platform/sound-clips", optional = true }
 # The tag editor's field registry (schema structure + definition names),
 # and the tags tree the workspace keeps (src/app/workspace.rs).
 tags.workspace = true
 # Sparse animation documents and edit history (docs/editor/studio-redesign.md).
-anim-edit.workspace = true
+anim-edit = { workspace = true, optional = true }
 # Waveform edits and the permutation list of a package sound (api/sound_edit.rs).
-sound-edit.workspace = true
+sound-edit = { workspace = true, optional = true }
 # The tag workspace's disc images (src/app/workspace.rs).
-xiso.workspace = true
+xiso = { workspace = true, optional = true }
 # The Scripts tool: the scenario's script tables, decompiled with the
 # source's own default.xbe (docs/editor/rich-editors.md, "Scripts").
-hs.workspace = true
-xbe.workspace = true
+hs = { workspace = true, optional = true }
+xbe = { workspace = true, optional = true }
 # The UI Screens tool: our game screens' pages, preview and checks
 # (boot::ui_kit; docs/game/ui-builder.md).
-boot.workspace = true
+boot = { workspace = true, optional = true }
 # The Navigation layers (src/app/bot_nav.rs): the bots' nav cache files,
 # their builder, their spot files and the superbounce formats. `boot`
 # already depends on both, so they add no crate to the build.
-bots = { path = "../../live/bots" }
-superbounce = { path = "../../live/superbounce" }
+bots = { path = "../../live/bots", optional = true }
+superbounce = { path = "../../live/superbounce", optional = true }
 # Playtest's runner (src/app/playtest.rs): the match and batch files, the
 # spatial traces and their measures.
-sim-bench = { path = "../../live/sim-bench" }
+sim-bench = { path = "../../live/sim-bench", optional = true }
 # The Map Pack's content directory (`T:\$c`) on the host.
-vfs.workspace = true
+vfs = { workspace = true, optional = true }
 serde_json.workspace = true
 # The AI layer's cache keys (src/ai/cache.rs).
-sha2.workspace = true
-base64 = "0.22"
+sha2 = { workspace = true, optional = true }
+base64 = { version = "0.22", optional = true }
 # Playtest's static checks (src/app/playtest_static.rs): the start gate's
 # census of the open scenario (docs/game/rules-start-gate.md).
-forge-doc.workspace = true
+forge-doc = { workspace = true, optional = true }
 # blockout.render and blockout.describe: a definition's shell, its render
 # mesh with the dev plates and the dev rasters they are drawn from
 # (api/blockout.rs; docs/game/forge-blockout.md).
-forge-shapes = { path = "../../formats/forge-shapes" }
-dev-texture = { path = "../../formats/dev-texture" }
+forge-shapes = { path = "../../formats/forge-shapes", optional = true }
+dev-texture = { path = "../../formats/dev-texture", optional = true }
 # The map variants on this machine a game variant may suggest
 # (`forge::files::variants::suggestable`; src/api/variants.rs).
-forge.workspace = true
+forge = { workspace = true, optional = true }
 # AI ground built over the open map (src/app/ground.rs): GM1's build.
-firefight-kit = { path = "../../tools/firefight-kit" }
+firefight-kit = { path = "../../tools/firefight-kit", optional = true }
 # The announcer voice: Fish Audio's text to speech over HTTPS (src/voice/fish.rs).
-ureq = { version = "2", default-features = false, features = ["tls"] }
+ureq = { version = "2", default-features = false, features = ["tls"], optional = true }
 
 # Play and pair (src/play.rs): the agent API's wire types and client.
-agent-proto = { path = "../../extensions/agent-proto" }
+agent-proto = { path = "../../extensions/agent-proto", optional = true }
 # The game window's desktop bindings and keyboard+mouse pad (src/play/input.rs).
-input = { path = "../../platform/input", default-features = false }
-live-mirror = { path = "../live-mirror" }
-guest-layout = { path = "../../hooking/guest-layout" }
-ab_glyph = "0.2"
+input = { path = "../../platform/input", default-features = false, optional = true }
+live-mirror = { path = "../live-mirror", optional = true }
+guest-layout = { path = "../../hooking/guest-layout", optional = true }
+ab_glyph = { version = "0.2", optional = true }
 # The agent API (src/api): method names, short forms and the client.
-studio-proto = { path = "../studio-proto" }
+studio-proto = { path = "../studio-proto", optional = true }
+# The web build's tag document and its agent API methods (`WebDoc`,
+# `api::call`; src/web.rs), without the h2-web module's page imports.
+h2-web = { path = "../h2-web", default-features = false }
+
+# The web build's browser glue (src/web/page.rs, src/web/run.rs).
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = { version = "0.2.130", optional = true }
+wasm-bindgen-futures = { version = "0.4.80", optional = true }
+js-sys = { version = "0.3.107", optional = true }
+web-sys = { version = "0.3.107", optional = true, features = [
+    "Blob",
+    "BlobPropertyBag",
+    "console",
+    "CssStyleDeclaration",
+    "DataTransfer",
+    "Document",
+    "DragEvent",
+    "Element",
+    "Event",
+    "EventTarget",
+    "File",
+    "FileList",
+    "HtmlAnchorElement",
+    "HtmlCanvasElement",
+    "HtmlElement",
+    "HtmlInputElement",
+    "Location",
+    "Node",
+    "Url",
+    "Window",
+] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # term-keys uses Carbon for ASCII keyboard layout lookup.

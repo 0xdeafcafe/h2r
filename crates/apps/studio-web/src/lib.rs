@@ -1,0 +1,22 @@
+//! Studio in the browser (docs/editor/web-editor.md): the
+//! wasm32-unknown-unknown module the page at /editor/ loads. All of the
+//! editor is Studio's `web` build (`studio::web`); this crate is the module's
+//! allocator and its start function. `scripts/studio-web.sh` builds it with
+//! the link arguments the Dear ImGui provider needs and runs wasm-bindgen.
+//!
+//! On a native target the crate is empty, so workspace builds pass over it.
+
+#![cfg(target_arch = "wasm32")]
+
+use wasm_bindgen::prelude::wasm_bindgen;
+
+/// Rust and the `imgui-sys-v1` provider allocate from one shared memory
+/// through the provider's allocator (dear-imgui-rs docs/WASM.md).
+#[global_allocator]
+static ALLOCATOR: dear_imgui_rs::sys::WasmProviderAllocator = dear_imgui_rs::sys::WasmProviderAllocator;
+
+/// Called by the module's `init`: starts Studio on the page's canvas.
+#[wasm_bindgen(start)]
+pub fn start() {
+    studio::web::start();
+}

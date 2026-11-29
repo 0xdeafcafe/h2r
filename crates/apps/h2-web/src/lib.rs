@@ -9,7 +9,9 @@
 //! `{"error": "..."}`.
 //!
 //! No wasm-bindgen: the imports and exports are plain functions, so the
-//! build needs only the `wasm32-unknown-unknown` target.
+//! build needs only the `wasm32-unknown-unknown` target. The page imports
+//! and the exports that use them are the `module` feature (on by default);
+//! Studio's web build takes [`doc`] and [`api`] without them.
 //!
 //! The web editor (docs/editor/web-editor.md) keeps one open map here: its
 //! document ([`doc::WebDoc`]) answers Studio's agent API methods
@@ -23,7 +25,7 @@ pub mod report;
 use serde::Serialize;
 use std::io::{self, Read, Seek, SeekFrom};
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(all(target_arch = "wasm32", feature = "module"))]
 #[link(wasm_import_module = "h2w")]
 unsafe extern "C" {
     /// Copy up to `len` bytes at `offset` of the file `handle` to `ptr`;
@@ -41,7 +43,7 @@ pub struct PageFile {
     len: u64,
 }
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(all(target_arch = "wasm32", feature = "module"))]
 impl PageFile {
     fn new(handle: u32) -> Self {
         // SAFETY: a plain import with no pointers.
@@ -62,13 +64,13 @@ impl Read for PageFile {
     }
 }
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(all(target_arch = "wasm32", feature = "module"))]
 fn page_read(handle: u32, pos: u64, buf: &mut [u8]) -> io::Result<u32> {
     // SAFETY: `buf` is writable memory of our own, `buf.len()` bytes long.
     Ok(unsafe { read_at(handle, pos as f64, buf.as_mut_ptr(), buf.len() as u32) })
 }
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(not(all(target_arch = "wasm32", feature = "module")))]
 fn page_read(_handle: u32, _pos: u64, _buf: &mut [u8]) -> io::Result<u32> {
     Err(io::Error::other("page files exist only in the browser"))
 }
@@ -88,6 +90,7 @@ impl Seek for PageFile {
 static mut RESULT: Vec<u8> = Vec::new();
 
 /// `{"ok": value}` or `{"error": message}` into the result buffer.
+#[cfg_attr(not(all(target_arch = "wasm32", feature = "module")), allow(dead_code))]
 fn answer<T: Serialize>(r: Result<T, String>) -> u32 {
     #[derive(Serialize)]
     #[serde(rename_all = "lowercase")]
@@ -139,7 +142,7 @@ pub unsafe extern "C" fn h2w_free(ptr: *mut u8, len: u32) {
 
 /// # Safety
 /// `ptr..ptr+len` is memory from `h2w_alloc`, holding UTF-8.
-#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+#[cfg_attr(not(all(target_arch = "wasm32", feature = "module")), allow(dead_code))]
 unsafe fn arg(ptr: *const u8, len: u32) -> String {
     // SAFETY: the caller's contract.
     String::from_utf8_lossy(unsafe { std::slice::from_raw_parts(ptr, len as usize) }).into_owned()
@@ -152,7 +155,7 @@ pub fn doc_open<R: Read + Seek>(reader: R, base: u64, len: u64) -> Result<doc::W
     doc::WebDoc::load(&mut map, tags::registry::Registry::builtin()).map_err(|e| e.to_string())
 }
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(all(target_arch = "wasm32", feature = "module"))]
 mod editor {
     use super::*;
     use std::cell::RefCell;
@@ -240,7 +243,7 @@ mod editor {
     }
 }
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(all(target_arch = "wasm32", feature = "module"))]
 mod exports {
     use super::*;
 

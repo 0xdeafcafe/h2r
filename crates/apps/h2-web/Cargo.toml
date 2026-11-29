@@ -14,6 +14,14 @@ doc = ["runtime/web-play.md", "editor/web-editor.md"]
 # host tests of the reports.
 crate-type = ["cdylib", "rlib"]
 
+[features]
+default = ["module"]
+# The page module's imports (`h2w.read_at`, `h2w.file_size`) and the
+# `h2w_*` exports that use them. Studio's web build (crates/apps/studio,
+# feature `web`) takes the document and its methods without them, so its
+# own module imports nothing from the page (docs/editor/web-editor.md).
+module = []
+
 [dependencies]
 xiso = { path = "../../formats/xiso" }
 xbe = { path = "../../formats/xbe" }
