@@ -9,14 +9,25 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { KTX2Loader } from "three/addons/loaders/KTX2Loader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import layout from "./roomLayout.json";
-import { createDashboard } from "./dashboard";
+import { createDashboard, type Skin } from "./dashboard";
 import { createTube } from "./crt";
 import { createPost, type Post } from "./roomPost";
 import { createRoomSound, type RoomSound } from "./crtAudio";
+import { GLOW_LAYER, HIT_LAYER, HOVER, createGlow, createTip } from "./roomHover";
 import {
-  ATTENTION, IDLE, TIERS, actFor, approach, bob, lower, pickTier, restOn, ringLight, trayOut, viewOf,
-  type Act, type RoomState, type Target, type Tier, type View,
+  ATTENTION, IDLE, LAMP, TIERS, actFor, approach, bob, glowSet, invites, lower, noDisc, pickTier, restOn, ringLight, rowFor, setonShown, tipFor, trayPlan, viewOf,
+  type Act, type RoomState, type SetonBuild, type Target, type Tier, type Tip, type View,
 } from "./roomState";
+
+/** Whether this build holds Seton Kim's dashboard screens (vite.config.ts). */
+declare const __SETON__: SetonBuild;
+
+/** His screens for the TV, where the build holds them and the address asks
+ * (docs/runtime/web-room.md, "Seton Kim's screens"). A build without them
+ * drops this import, and their files with it. */
+function setonSkin(): Promise<Skin> | undefined {
+  return __SETON__ !== "off" && setonShown(__SETON__, location.search) ? import("./setonLoad").then((m) => m.loadSeton()) : undefined;
+}
 
 export interface Room {
   /** Stops drawing and frees the GPU memory. */
@@ -25,9 +36,13 @@ export interface Room {
   cover(on: boolean): void;
   /** What the page is doing. */
   set(state: RoomState): void;
+  /** The table lamp, on or off. */
+  lamp(on: boolean): void;
   readonly sound: RoomSound;
   /** The dashboard's picture as it is now, as a PNG data URL (play/scripts/room-shots.mjs). */
   picture(): string;
+  /** Where a thing is in the window, for pointing at it (play/scripts/room-shots.mjs). */
+  where(target: Target): { x: number; y: number } | null;
 }
 
 export interface RoomEvents {
@@ -96,11 +111,36 @@ function glossBaked(from: THREE.MeshStandardMaterial, tvLight: { value: THREE.Co
 function gameDisc(): THREE.Mesh {
   const disc = new THREE.Mesh(
     new THREE.RingGeometry(0.0075, 0.06, 64).rotateX(-Math.PI / 2),
-    new THREE.MeshPhysicalMaterial({ color: 0xb9c2b4, metalness: 1, roughness: 0.22, iridescence: 1, iridescenceIOR: 1.8, transparent: true, opacity: 0 }),
+    new THREE.MeshPhysicalMaterial({ color: 0xd9e0d2, metalness: 0.75, roughness: 0.26, iridescence: 1, iridescenceIOR: 1.8, emissive: 0x39423a, transparent: true, opacity: 0, side: THREE.DoubleSide }),
   );
-  disc.position.y = 0.0012;
+  disc.position.y = DISC.rest;
   disc.visible = false;
   return disc;
+}
+
+/** The disc's flight from its case to the tray: its height on the tray, how
+ * high the path arcs, how it stands in the case (radians from flat), and its bob while it hangs. */
+const DISC = { rest: 0.0012, arc: 0.075, stand: 1.3, bob: 0.004 } as const;
+
+/** Every baked surface's own light, as one dial: 1 is the bake, less is the lamp switched off. */
+function roomDimmer(root: THREE.Object3D, scene: THREE.Scene, key: THREE.Light): (level: number) => void {
+  const dials: ((level: number) => void)[] = [];
+  const seen = new Set<THREE.Material>();
+  root.traverse((o) => {
+    const material = (o as THREE.Mesh).material as THREE.Material | undefined;
+    if (!material || seen.has(material)) return;
+    seen.add(material);
+    if (material instanceof THREE.ShaderMaterial && material.uniforms.range) {
+      const range = material.uniforms.range, full = range.value as number;
+      dials.push((level) => { range.value = full * level; });
+    } else if (material instanceof THREE.MeshStandardMaterial && material.emissiveMap) {
+      const glow = material.emissiveIntensity, mirror = material.envMapIntensity;
+      dials.push((level) => { material.emissiveIntensity = glow * level; material.envMapIntensity = mirror * level; });
+    }
+  });
+  const around = scene.environmentIntensity, lit = key.intensity;
+  dials.push((level) => { scene.environmentIntensity = around * level; key.intensity = lit * level; });
+  return (level) => { for (const dial of dials) dial(level); };
 }
 
 function machine(renderer: THREE.WebGLRenderer) {
@@ -128,7 +168,7 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
   scene.background = new THREE.Color(0x000000);
   const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 30);
   const sound = createRoomSound();
-  const dashboard = createDashboard(renderer, still);
+  const dashboard = createDashboard(renderer, still, setonSkin());
   const tvLight = { value: new THREE.Color(0, 0, 0) };
 
   let stopped = false, live = false, covered = false;
@@ -142,6 +182,32 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
   const targets: { object: THREE.Object3D; target: Target }[] = [];
   const centres: Partial<Record<Target, THREE.Vector3>> = {};
   const disposables: { dispose(): void }[] = [dashboard];
+  const glow = createGlow(renderer);
+  const tip = createTip(surface);
+  disposables.push(glow, tip);
+  /** The meshes that light for each target. */
+  const shapes = new Map<Target, THREE.Object3D[]>();
+  let dimRoom: ((level: number) => void) | undefined;
+
+  /** A click target baked into the room (play/scripts/room_art.py): never drawn, read by the pointer's ray and lit as its thing's shape. */
+  function adoptHit(o: THREE.Mesh) {
+    const name = o.name.slice(4);
+    const target: Target = name === "tv" ? "screen" : (name as Target);
+    o.layers.set(HIT_LAYER);
+    targets.push({ object: o, target });
+    shapes.set(target, [o]);
+    if (target !== "screen") centres[target] = new THREE.Box3().setFromObject(o).getCenter(new THREE.Vector3());
+    disposables.push(o.material as THREE.Material);
+  }
+
+  /** The console's parts and the case light as themselves. */
+  function gatherShapes() {
+    for (const { object, target } of targets) {
+      if (object.name.startsWith("hit_")) continue;
+      if (target === "screen" && shapes.has("screen")) continue;
+      shapes.set(target, [...(shapes.get(target) ?? []), object]);
+    }
+  }
 
   // A warm key from the table lamp and the tube's own light, for the console's gloss.
   const lamp = new THREE.PointLight(0xffa860, 0.5, 0, 2);
@@ -171,6 +237,7 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
     room.scene.traverse((o) => {
       if (!(o instanceof THREE.Mesh)) return;
       disposables.push(o.geometry);
+      if (o.name.startsWith("hit_")) { adoptHit(o); return; }
       const from = o.material as THREE.MeshStandardMaterial;
       if (o.name === "screen" || from.name === "screen") {
         tube = createTube(dashboard.texture, around, layout.screen.gain, layout.lightmap.range, still);
@@ -229,6 +296,8 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
     scene.add(consoleRoot);
     centres.console = vec(layout.xbox.at).add(new THREE.Vector3(0, 0.05, 0.04));
     centres.tray = centres.eject = centres.console;
+    gatherShapes();
+    dimRoom = roomDimmer(scene, scene, lamp);
 
     if (TIERS[tier].depthOfField) { post = createPost(renderer); disposables.push(post); }
     live = true;
@@ -255,8 +324,8 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
     eye.copy(vec(v.pos));
     aim.copy(vec(v.at));
     fov = v.fov;
-    trayAt = trayGoal = trayOut(state.phase) ? 1 : 0;
-    discAt = trayAt ? 0 : 1;
+    trayAt = trayGoal = 0;
+    discAt = noDisc(state.phase) ? 0 : 1;
     focus = eye.distanceTo(centres[restOn(state.phase)] ?? aim);
   }
 
@@ -296,53 +365,145 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
   const within = (e: Event) => !(e.target instanceof Element) || !e.target.closest("button, a, input, summary, details, .land-report, .scene, footer");
   let pointerMoved = false;
 
+  ray.layers.enable(HIT_LAYER);
+  /** Where the pointer is in the window, and whether a finger put it there. */
+  const pointerPx = { x: 0, y: 0, touch: false };
+  /** The selection was last moved by the keys or a pad, not the pointer. */
+  let byKeys = false;
+  let glowLevel = 0;
+
+  /** The thing under the pointer, and the row of the picture if it is on the glass. */
   function under(): { target: Target; row: number } | null {
     if (!live) return null;
     ray.setFromCamera(pointer, camera);
     const hits = ray.intersectObjects(targets.map((t) => t.object), false);
+    const targetOf = (o: THREE.Object3D) => targets.find((t) => t.object === o)!.target;
     const hit = hits[0];
     if (!hit) return null;
-    const target = targets.find((t) => t.object === hit.object)!.target;
-    const row = target === "screen" && hit.uv ? dashboard.rowAt(hit.uv.x, 1 - hit.uv.y) : -1;
+    const target = targetOf(hit.object);
+    if (target !== "screen") return { target, row: -1 };
+    // The set's hull stands in front of its glass: look through it for the picture.
+    const glass = hits.find((h) => !h.object.name.startsWith("hit_"));
+    const row = glass && targetOf(glass.object) === "screen" && glass.uv ? dashboard.rowAt(glass.uv.x, 1 - glass.uv.y) : -1;
     return { target, row };
   }
 
+  /** The row the pointer stands for, if it can be chosen. */
+  const liveRow = () => (hovered && hoveredRow >= 0 && !state.rows[hoveredRow]?.off ? hoveredRow : -1);
+
   function look() {
     pointerMoved = false;
-    const found = under();
-    const next = found?.target ?? null;
-    const row = found?.row ?? -1;
+    const found = covered ? null : under();
+    const row = found ? rowFor(found.target, state.phase, found.row) : -1;
+    hovered = found?.target ?? null;
     if (row !== hoveredRow) {
       hoveredRow = row;
       if (row >= 0 && !state.rows[row]?.off) events.hover?.(row);
     }
-    hovered = next;
-    const acts = found && (row >= 0 ? !state.rows[row]?.off : actFor(found.target, state.phase) !== null);
-    surface.style.cursor = acts ? "pointer" : "";
   }
 
-  const onMove = (e: PointerEvent) => {
-    if (!within(e)) { if (hovered) { hovered = null; hoveredRow = -1; surface.style.cursor = ""; } return; }
+  /** The label for where the pointer is, or for the chosen row while the keys drive. */
+  function label(): { tip: Tip; x: number; y: number } | null {
+    if (covered || state.phase === "reading" || state.phase === "boot") return null;
+    if (hovered && !pointerPx.touch) {
+      const row = liveRow();
+      const tip = tipFor(hovered, state.phase, row >= 0 ? state.rows[row] : hoveredRow >= 0 ? { label: "", off: true } : undefined);
+      return tip && { tip, x: pointerPx.x + 18, y: pointerPx.y + 22 };
+    }
+    const chosen = state.rows[state.sel];
+    if (!byKeys || !chosen || !centres.screen) return null;
+    const tip = tipFor("screen", state.phase, chosen);
+    if (!tip) return null;
+    // Under the TV, where the chosen row is.
+    const at = lean.copy(centres.screen).setY(centres.screen.y - layout.screen.size[1]! * 0.72).project(camera);
+    const box = canvas.getBoundingClientRect();
+    return { tip, x: box.left + ((at.x + 1) / 2) * box.width - 60, y: box.top + ((1 - at.y) / 2) * box.height };
+  }
+
+  /** Light what the pointer is on, label it, and let the picture ask for a disc. */
+  function attend(dt: number) {
+    const lit = hovered && !covered ? glowSet(hovered, state.phase, liveRow()) : [];
+    // What was lit stays lit while its glow dies away.
+    if (lit.length || glowLevel < 0.02) {
+      for (const [target, objects] of shapes) {
+        for (const o of objects) if (lit.includes(target)) o.layers.enable(GLOW_LAYER); else o.layers.disable(GLOW_LAYER);
+      }
+    }
+    glowLevel = approach(glowLevel, lit.length ? 1 : 0, dt, still ? 0 : HOVER.fade[lit.length ? 0 : 1]);
+    const shown = label();
+    tip.show(shown?.tip ?? null, shown?.x, shown?.y);
+    surface.style.cursor = shown && hovered ? "pointer" : "";
+    dashboard.choose(state.phase === "nodisc" && !covered && (hovered === "screen" || byKeys));
+  }
+
+  const point = (e: MouseEvent) => {
     const box = canvas.getBoundingClientRect();
     pointer.set(((e.clientX - box.left) / box.width) * 2 - 1, -((e.clientY - box.top) / box.height) * 2 + 1);
+    pointerPx.x = e.clientX;
+    pointerPx.y = e.clientY;
+  };
+  const onMove = (e: PointerEvent) => {
+    pointerPx.touch = e.pointerType === "touch";
+    if (!within(e)) { if (hovered) { hovered = null; hoveredRow = -1; wake(); } return; }
+    point(e);
+    byKeys = false;
     pointerMoved = true;
     wake();
   };
   const onLeave = () => { hovered = null; hoveredRow = -1; pointer.set(0, 0); wake(); };
   const onClick = (e: MouseEvent) => {
     if (!within(e) || covered) return;
-    const box = canvas.getBoundingClientRect();
-    pointer.set(((e.clientX - box.left) / box.width) * 2 - 1, -((e.clientY - box.top) / box.height) * 2 + 1);
+    point(e);
     camera.updateMatrixWorld();
     const found = under();
     if (!found) return;
-    if (found.row >= 0 && state.phase !== "title") {
-      if (!state.rows[found.row]?.off) { sound.cue("select"); events.pick?.(found.row); }
+    const row = rowFor(found.target, state.phase, found.row);
+    if (row >= 0) {
+      if (!state.rows[row]?.off) { sound.cue("select"); events.pick?.(row); }
       return;
     }
     const act = actFor(found.target, state.phase);
     if (act) events.act?.(act);
   };
+
+  // ---- the tray, the disc and the lamp ----------------------------------
+  const caseAt = new THREE.Vector3();
+  let lampOn = true, lampLevel = 1;
+
+  /** The tray comes out for a disc and shuts on it; the disc flies between its case and the tray (`trayPlan`). */
+  function stepTray(seconds: number, dt: number) {
+    const seated = !noDisc(state.phase), inviting = invites(covered ? null : hovered, state.phase);
+    if (still) {
+      // Nothing travels: each rests where its journey would end.
+      discAt = seated ? 1 : 0;
+      trayAt = trayGoal = 0;
+    } else {
+      const plan = trayPlan(trayAt, discAt, seated, inviting);
+      if (plan.tray !== trayGoal) { trayGoal = plan.tray; sound.tray(plan.tray === 1); }
+      trayAt = approach(trayAt, trayGoal, dt, 0.22);
+      discAt = approach(discAt, plan.disc, dt, 0.16);
+    }
+    const tray = consoleParts.tray;
+    if (tray) tray.position.z = trayHome + layout.xbox.trayTravel * trayAt;
+    if (!disc?.parent) return;
+    const t = discAt * discAt * (3 - 2 * discAt);
+    disc.visible = discAt > 0.02;
+    (disc.material as THREE.MeshPhysicalMaterial).opacity = Math.min(1, discAt / 0.14);
+    // From the case, in the tray's own frame (the tray moves under it), over an arc, to its seat.
+    disc.parent.updateWorldMatrix(true, false);
+    disc.parent.worldToLocal(caseAt.copy(centres.case ?? centres.console ?? aim));
+    const hang = discAt > 0.05 && discAt < 0.95 ? DISC.bob * Math.sin(seconds * 2.1) : 0;
+    disc.position.set(caseAt.x * (1 - t), caseAt.y * (1 - t) + DISC.rest * t + DISC.arc * Math.sin(Math.PI * t) + hang, caseAt.z * (1 - t));
+    disc.rotation.set(DISC.stand * (1 - t), trayAt < 0.02 && discAt > 0.98 ? seconds * 2.2 : 0, 0);
+  }
+
+  /** The lamp's switch turns the room's baked light down and back up. */
+  function stepLamp(dt: number) {
+    const want = lampOn ? 1 : LAMP.off;
+    if (lampLevel === want) return;
+    lampLevel = Math.abs(lampLevel - want) < 0.002 ? want : approach(lampLevel, want, dt, still ? 0 : LAMP.time);
+    dimRoom?.(lampLevel);
+  }
   const onGesture = () => sound.wake();
   surface.addEventListener("pointermove", onMove);
   surface.addEventListener("pointerleave", onLeave);
@@ -361,6 +522,7 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
     post?.setSize(Math.round(w * ratio), Math.round(h * ratio));
+    glow.setSize(Math.round(w * ratio), Math.round(h * ratio));
     if (live && portrait !== camera.aspect < 0.8) snap();
     wake();
   };
@@ -385,24 +547,9 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
     frames++;
     if (covered && frames % 3) return;
     if (pointerMoved) look();
-
-    // The tray waits a beat for the disc to land, then runs; the disc leaves once the tray is out.
-    const goal = trayOut(state.phase) ? 1 : 0;
-    if (goal !== trayGoal && (goal === 1 || discAt > 0.9 || still)) {
-      trayGoal = goal;
-      sound.tray(goal === 1);
-    }
-    trayAt = approach(trayAt, trayGoal, dt, still ? 0 : 0.22);
-    const wantDisc = goal === 0 ? 1 : trayAt > 0.97 ? 0 : discAt;
-    discAt = approach(discAt, wantDisc, dt, still ? 0 : 0.09);
-    const tray = consoleParts.tray;
-    if (tray) tray.position.z = trayHome + layout.xbox.trayTravel * trayAt;
-    if (disc) {
-      disc.visible = discAt > 0.02;
-      (disc.material as THREE.MeshPhysicalMaterial).opacity = discAt;
-      disc.position.y = 0.0012 + (1 - discAt) * 0.03;
-      disc.rotation.y = trayAt < 0.02 && !still ? seconds * 2.2 : 0;
-    }
+    attend(dt);
+    stepTray(seconds, dt);
+    stepLamp(dt);
     const ring = consoleParts.ring?.material as THREE.MeshStandardMaterial | undefined;
     if (ring) { ring.emissive.setRGB(...ringLight(state.phase, seconds)); ring.emissiveIntensity = 3; }
     const jewel = consoleParts.jewel?.material as THREE.MeshStandardMaterial | undefined;
@@ -425,6 +572,7 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
     place(seconds, dt);
     if (post) post.render(scene, camera, focus);
     else renderer.render(scene, camera);
+    glow.render(scene, camera, glowLevel, still ? 0 : seconds);
     if (!shown) { shown = true; events.ready?.(); }
 
     // Half the frames of the last two seconds over 24 ms: first fewer pixels, then a lower tier.
@@ -464,14 +612,29 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
   return {
     sound,
     picture: () => dashboard.picture(),
+    where(target) {
+      const centre = centres[target];
+      if (!live || !centre) return null;
+      const at = centre.clone().project(camera);
+      const box = canvas.getBoundingClientRect();
+      return { x: box.left + ((at.x + 1) / 2) * box.width, y: box.top + ((1 - at.y) / 2) * box.height };
+    },
     cover(on) {
       covered = on;
       slow = counted = 0;
-      if (on) { hovered = null; surface.style.cursor = ""; }
+      if (on) { hovered = null; hoveredRow = -1; surface.style.cursor = ""; tip.show(null); }
+      wake();
+    },
+    lamp(on) {
+      lampOn = on;
       wake();
     },
     set(next) {
-      if (next.sel !== state.sel && next.phase === state.phase && next.rows.length === state.rows.length) sound.cue("move");
+      if (next.sel !== state.sel && next.phase === state.phase && next.rows.length === state.rows.length) {
+        sound.cue("move");
+        // A move the pointer did not make came from the keys or a pad.
+        if (next.sel !== hoveredRow) byKeys = true;
+      }
       state = next;
       dashboard.set(next);
       wake();

@@ -8,7 +8,7 @@
 
 import { For, Show, createEffect, createSignal, onCleanup, onMount } from "solid-js";
 import type { Room } from "./room";
-import { DISC_ROWS, phaseOf, type Phase } from "./roomState";
+import { DISC_ROWS, phaseOf, setonShown, type Phase, type SetonBuild } from "./roomState";
 import credits from "./roomCredits.json";
 import { H2rMark } from "./H2rMark";
 import { MenuMusic } from "./MenuMusic";
@@ -22,10 +22,19 @@ import { MenuScene } from "./MenuScene";
 import { Report } from "./DiscReport";
 import { canRemember, forget, last, discardLegacyScore, pickFolder, pickIso, reopen, type Remembered } from "./remember";
 
-/** `row` is the item's name on the dashboard, where it differs from its label. */
-type Item = { label: string; row?: string; hint: string; disabled?: boolean; go: () => void };
+/** `row` is the item's name on the dashboard, where it differs from its label; `tip` is what the room's label says choosing it does. */
+type Item = { label: string; row?: string; tip?: string; hint: string; disabled?: boolean; go: () => void };
 
 const RULES = "https://www.xbox.com/en-US/developers/rules";
+const REPO = "https://github.com/0xdeafcafe/h2r";
+const SETON_KIM = "https://setonkim.com/xboxdashboard";
+declare const __SETON__: SetonBuild;
+/** Seton Kim's dashboard screens are on the TV (docs/runtime/web-room.md, "Seton Kim's screens"). */
+const SETON = setonShown(__SETON__, location.search);
+/** One line of the footer's credits (roomCredits.json). `for: "seton"` lists it only when his screens show. */
+type Credit = { what: string; by: string; licence: string; href: string; licenceHref: string; for?: string };
+/** A link out of the page, in a new tab. */
+const visit = (href: string) => { window.open(href, "_blank", "noopener"); };
 /** In development, `?room=disc` (or title, nodisc, reading, boot) shows the room in that phase without a disc. */
 const DEMO = import.meta.env.DEV ? (new URLSearchParams(location.search).get("room") as Phase | null) : null;
 
@@ -39,6 +48,7 @@ export function Home() {
   const [roomReady, setRoomReady] = createSignal(false);
   const [roomErr, setRoomErr] = createSignal(false);
   const [quiet, setQuiet] = createSignal(false);
+  const [lampOn, setLampOn] = createSignal(true);
   const [started, setStarted] = createSignal(false);
   const [opened, setOpened] = createSignal<Opened | null>(null);
   const [report, setReport] = createSignal(false);
@@ -71,6 +81,9 @@ export function Home() {
           act: (act) => {
             if (act === "start") setStarted(true);
             else if (act === "open") void choose(pickIso, isoInput, "Reading the disc image");
+            else if (act === "lamp") setLampOn(!lampOn());
+            else if (act === "github") visit(REPO);
+            else if (act === "readme") visit(`${REPO}#readme`);
             else eject();
           },
         });
@@ -82,6 +95,7 @@ export function Home() {
   });
   onCleanup(() => { gone = true; room()?.stop(); });
   createEffect(() => room()?.cover(report() || scene() || lifted()));
+  createEffect(() => room()?.lamp(lampOn()));
   const live = () => roomReady() && !roomErr();
 
   async function take(files: File[], what: string) {
@@ -124,13 +138,13 @@ export function Home() {
   const before = (): Item[] => {
     const r = kept();
     const open: Item[] = [
-      { label: "Open disc image", hint: "An .iso or .xiso of your own disc", go: () => void choose(pickIso, isoInput, "Reading the disc image") },
-      { label: "Open game folder", hint: "A folder with default.xbe and the maps folder", go: () => void choose(pickFolder, dirInput, "Reading the game folder") },
+      { label: "Open disc image", tip: "open your disc", hint: "An .iso or .xiso of your own disc", go: () => void choose(pickIso, isoInput, "Reading the disc image") },
+      { label: "Open game folder", tip: "open your game folder", hint: "A folder with default.xbe and the maps folder", go: () => void choose(pickFolder, dirInput, "Reading the game folder") },
     ];
-    const editor: Item = { label: "Editor", hint: "Edit your own maps' tags, in the browser", go: () => { location.href = "/editor/"; } };
+    const editor: Item = { label: "Editor", tip: "open the editor", hint: "Edit your own maps' tags, in the browser", go: () => { location.href = "/editor/"; } };
     if (!r) return [...open, editor];
     return [
-      { label: "Continue", hint: `Your last ${r.kind === "iso" ? "disc image" : "game folder"}: ${r.name}`, go: () => void resume(r) },
+      { label: "Continue", tip: `continue ${r.name}`, hint: `Your last ${r.kind === "iso" ? "disc image" : "game folder"}: ${r.name}`, go: () => void resume(r) },
       ...open,
       editor,
       { label: "Clear Continue", hint: `Take ${r.name} off Continue (the file itself stays where it is)`, go: () => { void forget(); setKept(null); nav.setSel(0); } },
@@ -138,15 +152,15 @@ export function Home() {
   };
   const eject = () => { setOpened(null); setLoading(false); nav.setSel(0); };
   const items = (): Item[] => {
-    if (!started()) return [{ label: "Press start to continue", hint: "Enter, Space or A", go: () => setStarted(true) }];
+    if (!started()) return [{ label: "Press start to continue", tip: "press start", hint: "Enter, Space or A", go: () => setStarted(true) }];
     const o = opened();
     if (!o) return before();
     return [
-      { label: "Play", row: DISC_ROWS.play, hint: canBoot(o.report) ? "Load the game from your disc" : "This disc can't boot yet (see below)", disabled: !canBoot(o.report), go: () => (liftedGameRequested(location.search) ? setLifted(true) : setLoading(true)) },
-      { label: "Browse tags", row: DISC_ROWS.tags, hint: `${o.report.maps.length} maps on this disc`, go: () => setReport(true) },
-      { label: "Music", row: DISC_ROWS.music, hint: "Turn the menu music on or off", go: () => music?.toggle() },
-      { label: "h2 live", row: DISC_ROWS.live, hint: "Games, players and maps at live.forbes.red", go: () => { location.href = "https://live.forbes.red/"; } },
-      { label: "Open another disc", row: DISC_ROWS.another, hint: "Pick a different image or folder", go: eject },
+      { label: "Play", row: DISC_ROWS.play, tip: "play Halo 2", hint: canBoot(o.report) ? "Load the game from your disc" : "This disc can't boot yet (see below)", disabled: !canBoot(o.report), go: () => (liftedGameRequested(location.search) ? setLifted(true) : setLoading(true)) },
+      { label: "Browse tags", row: DISC_ROWS.tags, tip: "browse the disc's tags", hint: `${o.report.maps.length} maps on this disc`, go: () => setReport(true) },
+      { label: "Music", row: DISC_ROWS.music, tip: "menu music on or off", hint: "Turn the menu music on or off", go: () => music?.toggle() },
+      { label: "h2 live", row: DISC_ROWS.live, tip: "visit h2 live", hint: "Games, players and maps at live.forbes.red", go: () => { location.href = "https://live.forbes.red/"; } },
+      { label: "Open another disc", row: DISC_ROWS.another, tip: "open another disc", hint: "Pick a different image or folder", go: eject },
     ];
   };
   const nav = listNav({
@@ -170,7 +184,7 @@ export function Home() {
     };
     room()?.set({
       phase,
-      rows: items().map((it) => ({ label: (it.row ?? (started() ? it.label : "Press start")).toUpperCase(), off: it.disabled })),
+      rows: items().map((it) => ({ label: (it.row ?? (started() ? it.label : "Press start")).toUpperCase(), off: it.disabled, plain: it.label, tip: it.tip, hint: it.hint })),
       sel,
       title: o ? "Halo 2" : "",
       note: notes[phase],
@@ -287,7 +301,25 @@ export function Home() {
             </button>
           )}
         </Show>
+        <Show when={room()}>
+          {(r) => (
+            <button type="button" class="land-music" aria-label="Lamp" aria-pressed={lampOn()}
+              title={lampOn() ? "Switch the room's lamp off" : "Switch the room's lamp on"}
+              onClick={() => { setLampOn(!lampOn()); r().sound.cue("move"); }}>
+              <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M8 3h8l3 9H5z" /><path d="M12 12v8m-4 0h8" />
+                <Show when={!lampOn()}><path d="M5 5l14 12" /></Show>
+              </svg>
+              <span>Lamp</span>
+            </button>
+          )}
+        </Show>
+        <a class="land-link" href={REPO}>GitHub</a>
+        <a class="land-link" href={`${REPO}#readme`}>Readme</a>
         <Show when={roomErr()}><span role="status">3D room unavailable</span></Show>
+        <Show when={SETON}>
+          <span class="land-seton">Dashboard design by <a href={SETON_KIM}>Seton Kim</a>, used with his permission</span>
+        </Show>
         <p class="land-notice">
           Halo 2 © Microsoft Corporation. h2r was created under Microsoft's <a href={RULES}>"Game Content Usage Rules"</a> using
           assets from Halo 2, and it is not endorsed by or affiliated with Microsoft.
@@ -295,7 +327,7 @@ export function Home() {
         <details class="land-credits">
           <summary>Credits</summary>
           <ul>
-            <For each={credits}>
+            <For each={(credits as Credit[]).filter((c) => c.for !== "seton" || SETON)}>
               {(c) => <li><a href={c.href}>{c.what}</a> by {c.by} · <a href={c.licenceHref}>{c.licence}</a></li>}
             </For>
           </ul>

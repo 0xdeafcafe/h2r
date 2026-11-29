@@ -299,6 +299,7 @@ Set by the platform scripts, the justfile and CI; the game reads none of them.
 | `H2_WORKER_HOME` | The Worker toolchain's home for `crates/live/live-worker/deploy.sh` and the deploy workflow (default `~/.cache/h2-live-worker`). |
 | `STUDIO_WEB_PROVIDER_DIR`, `STUDIO_WEB_SKIP_PROVIDER` | `scripts/studio-web.sh`: an existing dear-imgui-rs v0.23.0 checkout to build the `imgui-sys-v1` provider from (default: a clone in the target directory), and `1` to build only Studio's module and its glue ([web-editor.md](../editor/web-editor.md)). |
 | `H2_CLOUDFLARED` | The `cloudflared` binary the tunnel helper starts (`crates/apps/cli/src/tunnel.rs`); default `cloudflared` on `PATH`. |
+| `VITE_SETON=1` | `play/` site build: puts Seton Kim's dashboard screens on the room's TV. Without it the build leaves them out, files and all, as the live site's does ([web-room.md](web-room.md#seton-kims-screens)). |
 
 ## Dedicated host, theater and sim plumbing
 

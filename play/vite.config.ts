@@ -34,9 +34,13 @@ function basisTranscoder(): Plugin {
   };
 }
 
-export default defineConfig({
+// Seton Kim's dashboard screens (docs/runtime/web-room.md, "Seton Kim's
+// screens"): a build made with VITE_SETON=1 shows them, the dev server shows
+// them at ?seton, and any other build leaves them out, files and all.
+export default defineConfig(({ command }) => ({
   plugins: [solid(), basisTranscoder()],
   base: "/",
+  define: { __SETON__: JSON.stringify(process.env.VITE_SETON === "1" ? "on" : command === "serve" ? "query" : "off") },
   // The dashboard's tokens and font come from the Live web app (../web).
   server: { port: 5175, fs: { allow: [".."] } },
   worker: { format: "es" },
@@ -45,4 +49,4 @@ export default defineConfig({
     target: "es2022",
     rollupOptions: { input: { main: page("./index.html"), lite: page("./editor/lite/index.html") } },
   },
-});
+}));

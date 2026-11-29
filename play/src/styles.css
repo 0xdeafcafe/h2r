@@ -219,6 +219,26 @@ button.link { background: none; border: 0; color: var(--g-amber); cursor: pointe
 .land-foot a { color: inherit; }
 .land-music { display: inline-flex; align-items: center; gap: .4em; min-height: 32px; padding: .15em .2em; color: inherit; font: inherit; border: 0; background: none; cursor: pointer; }
 .land-music:hover, .land-music:focus-visible, .land-foot a:hover, .land-credits summary:hover { color: #fff; }
+.land-link { padding: .15em .2em; text-underline-offset: 2px; }
+.land-seton { color: #b9d99a; }
+/* The label by the pointer in the room (src/roomHover.ts): a dashboard badge and what a click does. */
+.room-tip {
+  position: fixed; left: 0; top: 0; z-index: 2;
+  display: inline-flex; align-items: center; gap: .6em;
+  padding: .3em .85em .3em .34em;
+  font: 400 11px/1 var(--font-tech); letter-spacing: .07em; white-space: nowrap;
+  color: #dcffb4; text-shadow: 0 0 6px #2a6a14;
+  background: #061803d9; border: 1px solid #7cff3a66; border-radius: 999px;
+  box-shadow: 0 0 14px #7cff3a33, inset 0 0 8px #7cff3a1f;
+  pointer-events: none; opacity: 0; transition: opacity 140ms ease;
+}
+.room-tip.on { opacity: 1; }
+.room-tip i {
+  display: grid; place-items: center; width: 1.9em; height: 1.9em;
+  font-style: normal; font-size: 1.05em; line-height: 1; color: #e6ff84; padding-bottom: .12em; box-sizing: border-box;
+  background: radial-gradient(circle at 35% 32%, #2f7a16, #082a03); border: 1.5px solid #7cff3a; border-radius: 50%;
+  box-shadow: 0 0 8px #7cff3a99;
+}
 .land-notice { flex: 1 1 22rem; margin: 0 0 0 auto; max-width: 40rem; text-align: right; text-wrap: balance; font-size: .7rem; line-height: 1.45; letter-spacing: .01em; color: #8c8578; }
 .land-notice a { text-decoration: none; border-bottom: 1px dotted #8c857888; }
 .land-notice a:hover { color: #d9d3c4; }

@@ -30,6 +30,12 @@ export interface Row {
   label: string;
   /** Dimmed and not selectable. */
   off?: boolean;
+  /** The page's own name for the row, where the dashboard's differs. */
+  plain?: string;
+  /** What choosing it does, in a few words, for the label by the pointer. */
+  tip?: string;
+  /** One line about it, for the picture's details plate. */
+  hint?: string;
 }
 
 /** Everything the room draws from. */
@@ -48,8 +54,8 @@ export interface RoomState {
 
 export const IDLE: RoomState = { phase: "title", rows: [], sel: 0, title: "", note: "", progress: null };
 
-/** The tray is out until a disc goes in. */
-export function trayOut(phase: Phase): boolean {
+/** No disc is in the console. */
+export function noDisc(phase: Phase): boolean {
   return phase === "title" || phase === "nodisc";
 }
 
@@ -66,26 +72,29 @@ export function viewOf(phase: Phase): View {
 export function ringLight(phase: Phase, seconds: number): readonly [number, number, number] {
   const amber = [1, 0.42, 0.03] as const, green = [0.5, 0.88, 0] as const;
   if (phase === "reading") return Math.floor(seconds * 4) % 2 ? amber : green;
-  return trayOut(phase) ? amber : green;
+  return noDisc(phase) ? amber : green;
 }
 
-/** Things in the room a pointer can land on. */
-export type Target = "console" | "tray" | "eject" | "case" | "screen";
+/** Things in the room a pointer can land on. `screen` is the whole TV set. */
+export type Target = "console" | "tray" | "eject" | "case" | "screen" | "lamp" | "github" | "plaque";
 
 /** What a click on a thing asks the page to do. */
-export type Act = "start" | "open" | "eject" | null;
+export type Act = "start" | "open" | "eject" | "lamp" | "github" | "readme" | null;
 
 export function actFor(target: Target, phase: Phase): Act {
   if (phase === "reading" || phase === "boot") return null;
+  if (target === "lamp") return "lamp";
+  if (target === "github") return "github";
+  if (target === "plaque") return "readme";
   if (phase === "title") return "start";
-  if (target === "screen") return null; // the rows answer for themselves
+  if (target === "screen") return phase === "nodisc" ? "open" : null; // with a disc in, the rows answer
   if (phase === "nodisc") return "open";
   return target === "eject" || target === "tray" ? "eject" : null;
 }
 
 /** Where the eye rests: the console until a disc is in, then the picture. */
 export function restOn(phase: Phase): "console" | "screen" {
-  return trayOut(phase) ? "console" : "screen";
+  return noDisc(phase) ? "console" : "screen";
 }
 
 // ---- the camera ---------------------------------------------------------
@@ -170,3 +179,82 @@ export const TIERS: Record<Tier, { pixelRatio: number; depthOfField: boolean; sc
 
 /** The home screen's rows once a disc is in: the game's own, then the retail dashboard's four. */
 export const DISC_ROWS = { play: "Halo 2", tags: "Memory", music: "Music", live: "Xbox Live", another: "Settings" } as const;
+
+// ---- the pointer --------------------------------------------------------
+
+/** The row a pointer stands for: the one it is on, or, on the TV with a disc
+ * in, the game's own row. -1 when it stands for none. */
+export function rowFor(target: Target, phase: Phase, row: number): number {
+  if (target !== "screen" || phase === "title" || phase === "reading" || phase === "boot") return -1;
+  if (row >= 0) return row;
+  return phase === "disc" ? 0 : -1;
+}
+
+/** The label by the pointer: a button's badge and what it will do. */
+export interface Tip { badge: "a" | "b"; text: string }
+
+const TIPS: Record<Exclude<Act, null>, Tip> = {
+  start: { badge: "a", text: "press start" },
+  open: { badge: "a", text: "open your disc" },
+  eject: { badge: "b", text: "eject the disc" },
+  lamp: { badge: "a", text: "switch the lamp" },
+  github: { badge: "a", text: "view the code on GitHub" },
+  readme: { badge: "a", text: "read the readme" },
+};
+
+/** The label for a thing under the pointer. `row` is the row it stands for (`rowFor`), if any. */
+export function tipFor(target: Target, phase: Phase, row?: Row): Tip | null {
+  if (row) return row.off ? null : { badge: "a", text: row.tip ?? (row.plain ?? row.label).toLowerCase() };
+  const act = actFor(target, phase);
+  return act ? TIPS[act] : null;
+}
+
+const CONSOLE: readonly Target[] = ["console", "tray", "eject"];
+
+/** The things that light when the pointer is on one: itself, and the rest of
+ * the console where a click on them would do the same. Nothing lights that a
+ * click would not answer. `row` is the row the pointer stands for. */
+export function glowSet(target: Target, phase: Phase, row = -1): readonly Target[] {
+  const act = actFor(target, phase);
+  if (!act) return target === "screen" && row >= 0 ? ["screen"] : [];
+  if (!CONSOLE.includes(target)) return [target];
+  return CONSOLE.filter((part) => actFor(part, phase) === act);
+}
+
+/** A pointer on the console or the case, with no disc in, asks for one: the tray comes out. */
+export function invites(target: Target | null, phase: Phase): boolean {
+  return phase === "nodisc" && (target === "console" || target === "tray" || target === "eject" || target === "case");
+}
+
+/** How far along its path from the case to the tray the disc hangs while the tray is held out for it. */
+export const DISC_HOLD = 0.55;
+
+/** Where the tray (0 shut, 1 out) and the disc (0 in its case, 1 on the tray)
+ * head next, from where they are. The tray rests shut. It comes out while
+ * the pointer invites a disc, to take one that has been opened, and to give
+ * one back; the disc only passes over the tray's lip while the tray is out. */
+export function trayPlan(tray: number, disc: number, seated: boolean, inviting: boolean): { tray: 0 | 1; disc: number } {
+  const out = tray > 0.9;
+  if (seated) {
+    if (disc > 0.95) return { tray: 0, disc: 1 };
+    return { tray: 1, disc: out ? 1 : Math.max(disc, DISC_HOLD) };
+  }
+  if (inviting) return { tray: 1, disc: disc > 0.8 && !out ? disc : DISC_HOLD };
+  if (disc > 0.8 && !out) return { tray: 1, disc };
+  return { tray: disc > 0.7 ? 1 : 0, disc: 0 };
+}
+
+/** The table lamp's switch: the room's baked light with it off, and the seconds the change takes. */
+export const LAMP = { off: 0.4, time: 0.3 } as const;
+
+// ---- Seton Kim's dashboard screens ---------------------------------------
+
+/** How the build treats Seton Kim's screens (vite.config.ts, `__SETON__`):
+ * left out, shown when the address asks (`?seton`), or shown unless it declines (`?seton=0`). */
+export type SetonBuild = "off" | "query" | "on";
+
+export function setonShown(build: SetonBuild, search: string): boolean {
+  if (build === "off") return false;
+  const asked = new URLSearchParams(search).get("seton");
+  return build === "on" ? asked !== "0" : asked !== null && asked !== "0";
+}
