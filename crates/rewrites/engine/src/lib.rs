@@ -72,6 +72,7 @@ pub mod shadow_constants;
 pub mod skull_gate;
 pub mod frame_services;
 pub mod game_seam;
+pub mod havok_shell;
 pub mod lights_seam;
 pub mod players_seam;
 pub mod tick_phases;

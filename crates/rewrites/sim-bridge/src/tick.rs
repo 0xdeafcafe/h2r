@@ -281,6 +281,7 @@ pub const GUEST_CALL_LISTS: &[(&str, &[u32])] = &[
     ("engine::tick_poses", engine::tick_poses::GUEST_CALLS),
     ("engine::game_seam", engine::game_seam::GUEST_CALLS),
     ("engine::lights_seam", engine::lights_seam::GUEST_CALLS),
+    ("engine::havok_shell", engine::havok_shell::GUEST_CALLS),
     ("engine::players_seam", engine::players_seam::GUEST_CALLS),
     ("engine::game_seam::rounds", engine::game_seam::rounds::GUEST_CALLS),
     ("engine::game_seam::policy", engine::game_seam::policy::GUEST_CALLS),

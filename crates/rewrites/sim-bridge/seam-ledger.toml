@@ -44,6 +44,12 @@
 # and the lines fall as slices port the callees. Rows 24 and 25 are frame
 # services (`engine::frame_services`), not rows of the table.
 #
+# Row 11, the Havok step's shell (`engine::havok_shell`), is a `World` row
+# (slice HV2): 12 callees, 9 of them naming the physics store and 5 the
+# objects (the step, the overflow handling, bodies to objects, the entity sync
+# and the entry destructor). It left both guest-row lines (physics 3 to 2,
+# objects 4 to 3); the callees fall as the slices after HV2 port them.
+#
 # The seats' rows 26 to 29 are `World` rows (slice S1b): the screen shake and
 # the countdown requests declare no callee; the HUD, row 28, declares four
 # (`engine::players_phases::hud`) and first person, row 26, 27 that touch
@@ -82,8 +88,8 @@ seats = 2
 
 [guest_rows]
 rng = 1
-objects = 4
-physics = 3
+objects = 3
+physics = 2
 anim = 0
 players = 1
 sound = 1
@@ -98,8 +104,8 @@ seats = 0
 
 [callout_rows]
 rng = 19
-objects = 61
-physics = 1
+objects = 66
+physics = 10
 anim = 1
 players = 59
 sound = 2

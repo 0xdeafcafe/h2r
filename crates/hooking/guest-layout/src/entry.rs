@@ -95,6 +95,12 @@ pub struct GuestCall {
     /// `_CIfmod` takes its operands there and pops them). 80-bit, as
     /// [`Regs::st0`].
     pub x87: Vec<[u8; 10]>,
+    /// The CPU's MXCSR becomes `(mxcsr & and) | or` before the call, as the
+    /// guest's `stmxcsr`, `and`/`or` and `ldmxcsr` would leave it. A body
+    /// that replaces a guest function holding those three instructions sets
+    /// the same word on the call that follows them (docs/engine/havok-world-design.md,
+    /// slice HV2). `None` leaves it as the last guest code left it.
+    pub mxcsr: Option<(u32, u32)>,
     pub args: Vec<u32>,
     /// Bytes below the entry `ESP` the call leaves alone.
     pub reserve: u32,
@@ -153,6 +159,12 @@ impl GuestCall {
     /// before it.
     pub fn st(mut self, v: [u8; 10]) -> Self {
         self.x87.push(v);
+        self
+    }
+    /// Set the MXCSR to `(mxcsr & and) | or` before the call
+    /// ([`GuestCall::mxcsr`]).
+    pub fn mxcsr(mut self, and: u32, or: u32) -> Self {
+        self.mxcsr = Some((and, or));
         self
     }
     /// Stack arguments, first argument first.

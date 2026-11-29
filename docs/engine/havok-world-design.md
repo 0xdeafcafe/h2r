@@ -1,13 +1,14 @@
 # The Havok world in Rust: end state and slices
 
-Status: Design. Slice HV1 is built (the physics address space and the overflow marks); HV2 to HV12 are not.
-Code: `crates/rewrites/sim-havok/src/space.rs` (`Space`), `crates/rewrites/sim-havok/src/overflow.rs` (`used`, `open`, `close`). Tests: `the_overflow_marks_match_the_lifted_hooks` (`crates/rewrites/engine/tests/sim_havok_differential.rs`).
+Status: Design. Slices HV1 (the physics address space and the overflow marks) and HV2 (row 11's shell) are built; HV3 to HV12 are not.
+Code: `crates/rewrites/sim-havok/src/space.rs` (`Space`), `crates/rewrites/sim-havok/src/overflow.rs` (`used`, `open`, `close`), `crates/rewrites/engine/src/havok_shell.rs` (`Shell`, `ROW`). Tests: `the_overflow_marks_match_the_lifted_hooks`, `havok_shell_matches_lifted` (`crates/rewrites/engine/tests/sim_havok_differential.rs`), the unit tests in `havok_shell.rs`.
 Switch: none.
 
 ```text
 today                                    end state
 -----                                    ---------
-row 11  Guest 0x1c3d30 (lifted shell)    row 11  World  sim_havok::step(&mut Space, ..)
+row 11  World, shell in Rust (HV2)        row 11  World  sim_havok::step(&mut Space, ..)
+  12 callees: 0x311100, glue, walk
   hook 0x311100  frame replay, 2 sites     step -> collide -> islands -> pairs -> agents
   hook 0x30fcb0  frame replay, 8 sites     plain Rust calls, no guest frame, no hook
   ...  12 frame ports, 57 resume sites     shapes, agents, motions: enums, not vtables
@@ -44,7 +45,7 @@ Sizes are address spans between function starts (**E**, `h2 analyze
 
 | Piece | Shape today | Code |
 |---|---|---|
-| Row 11 | a `Guest` row: the lifted shell `0x1c3d30` | `engine::sim_tick::SYSTEMS` |
+| Row 11 | a `World` row: the shell `0x1c3d30` is Rust (`Shell`); the step, the glue and the walk's leaves are its 12 callouts, one of them a virtual | `engine::havok_shell`, `engine::sim_tick::SYSTEMS` |
 | Step, collide, island collide, island broadphase, two pair passes, agent pass, five world passes | 12 frame ports entered from guest code, each replaying retail's frame and returning into lifted callees at 57 resume sites | `engine/src/sim_physics/{world,island_broadphase,pair_pass,agent_pass,world_passes}.rs` |
 | Island integrate | an answering arm, with a frame replay (4 sites) for a decline | `sim_physics::ISLAND_INTEGRATE`, `parity::integrate_enter` |
 | Integrate phase, deactivation test, broadphase batch, structure polygon, convex agent, closest-feature query, add-point | answering arms: capture a prediction on a `Journal`, apply its spans, decline by reason to the lifted entry | `engine/src/sim_physics/parity.rs`, `sim-bridge/src/sim_physics.rs` |
@@ -54,7 +55,7 @@ Sizes are address spans between function starts (**E**, `h2 analyze
 | Kernels | `Journal` over `Words`, 14.0k lines | `crates/rewrites/sim-havok/src` |
 | Heap | `Heap` in the `World`, imported whole from guest memory after each row that writes physics | `sim_bridge::world::import_heap` |
 
-Still lifted with no port: the shell, pending operations, island merge,
+Still lifted with no port: pending operations, island merge,
 split and deactivation, agent creation, the BV-tree, welding and type
 `0x17` agents, the shapes' AABB virtuals, the broadphase outside its batch
 update, the contact listeners and every glue function.
@@ -144,7 +145,7 @@ code per lane, less where ports exist (**S**).
 | Slice | Scope (entries) | Guest code | Ported | Lanes |
 |---|---|---:|---|---:|
 | **HV1** space and overflow marks | `Space`; overflow use `0x147090`; the marks `0x278e60`, `0x278e80`, `0x278eb0`, `0x278ed0` | 0.25 KB, 5 fns | built | 0 |
-| **HV2** row 11's shell | `0x1c3d30` as a `World` row: 20 call sites, 15 callees and one virtual; MXCSR and the x87 control word on the row's `Cx`; the lazy heap import; `Heap`'s seventh global | 0.5 KB, 1 fn | no | 1 |
+| **HV2** row 11's shell | `0x1c3d30` as a `World` row: 20 call sites, 12 callees (one a virtual); the MXCSR edit on a call (`GuestCall::mxcsr`); the x87 control word set by the lifted `_controlfp` the shell calls; the heap imported once when the row leaves (`import_callout` skips `Physics`) | 0.5 KB, 1 fn | built | 0 |
 | **HV3** step frames | `0x311100`, `0x30fcb0`, `0x317d30`, `0x3175e0`, `0x317950`, `0x317c00`, `0x3173f0`, `0x30f6b0`, `0x30fc30`, `0x30cda0`, `0x3187a0`, `0x3188c0` as plain functions under `advance` | 3.7 KB, 12 fns | as register-level frame replays | 1 |
 | **HV4** integrate and solve, direct | `0x30fef0`, `0x316b30`, `0x316a20`, `0x318830`, `0x30ce20`, `0x30d400`; the solver `0x31c100..0x320560`; motions `0x319430..0x31b9e0`; the constraint base | 30 KB, 121 fns | yes, behind arms | 1 |
 | **HV5** island bookkeeping | pending operations, merge, split `0x30e720`, deactivate `0x30cc60`, entity and constraint removal, agent creation and release, activation, in `0x30a000..0x30fcb0` and `0x316a20..0x319110` | 15 KB in the step (**S**) of 31 KB | no | 2 |
@@ -217,7 +218,7 @@ every Rust sim kernel") and [sim-rewrite-havok.md](sim-rewrite-havok.md)
 | An x87 chain is `f64` operations in retail's order with an `f32` rounding at each store | the game pins PC=53, round to nearest (sim-rewrite-havok.md §3.4) | `sim_havok::fp` |
 | `rsqrtss` (24 sites) is `simd::rsqrtss`, an integer table model; never a host estimate | host estimates differ by vendor | `sim_havok::fp`; [havok-step.md](havok-step.md), "Floats" |
 | Float order F1 to F9 is retail's: within an expression, rows in a constraint, constraints in an island, pairs, islands, allocations | Gauss-Seidel and contact order feed every later bit | sim-rewrite-havok.md §6.1 |
-| Row 11 owns the float environment: it asserts round to nearest and no flush to zero on the host once, and writes retail's control word and MXCSR on the guest CPU around a callout | the shell masks every exception before the step and clears the sticky flags after it (`0x1c3dc6`, `0x1c3deb`) | HV2 |
+| Row 11 owns the float environment: the MXCSR edits the shell makes (`divss` flags, `\|= 0x1f80`, `&= !0x3f`) ride the calls after them (`GuestCall::mxcsr`), and `_controlfp` is the lifted call the shell makes; it asserts round to nearest and no flush to zero on the host once | the shell masks every exception before the step and clears the sticky flags after it (`0x1c3dc6`, `0x1c3deb`) | `havok_shell_matches_lifted` |
 | Sticky flags raised inside the step are not modelled once the step has no lifted callee | the shell clears MXCSR's flags and calls `0x3212c5` straight after the step (**S**: `0x3212c5` is `_clearfp`) | HV12 |
 | `dt` is the tick's `1/30` s from `[0x510c54] + 4`; no slice reads the frame rate | superbounces depend on the step length (decision 8.6) | `Tick::dt` |
 | No worker threads, no reordering across islands | the solver buffer carries bytes from one island to the next | this page |
@@ -334,8 +335,14 @@ time (callouts replace in-guest calls) and are judged with HV4 to HV6.
 - Which agent, shape and motion classes a campaign level builds (HV8c).
 - The in-step share of HV5's bands (15 KB of 31 KB).
 - The perf targets: no slice past HV1 has run.
-- That HV1 compiles and its tests pass: the lane that wrote it did not
-  build; the coordinator's next build is the check.
+- That HV1 and HV2 compile and their tests pass: the lanes that wrote
+  them did not build; the coordinator's next build is the check.
+- That a `GuestCall::mxcsr` edit (`hooks::entry::transfer` writes
+  `CpuAbi::mxcsr`) is the MXCSR the next guest call runs under on every tier.
+- That no lifted function other than the tick's table calls `0x1c3d30`: it is
+  pruned with the row (`declare_guest`).
+- The callouts' cost: the entity sync `0x1c4a20` is a callout per body and
+  declares `Objects`, so each imports the object table.
 
 ## Related
 
