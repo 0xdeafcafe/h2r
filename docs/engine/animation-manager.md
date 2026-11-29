@@ -1,6 +1,7 @@
 # Animation channel manager and graph lookup
 
-The phase 1d entries, clip resource lookup and blend tick run through Rust continuations.
+The phase 1d entries and the unit and first-person manager entry points
+own their Rust continuations.
 
 The channel manager selects, advances and blends the channels on a guest
 object. Its entry points and graph helpers are registered by

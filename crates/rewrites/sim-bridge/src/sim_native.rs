@@ -225,13 +225,21 @@ const POSE_BODIES: [AnimBody; 3] = [
     },
 ];
 
+// These manager bodies own their callout continuations and can run after
+// the corresponding retail text has been omitted from the lifted image.
+const MANAGER_CONTINUATIONS: &[u32] = &[
+    0x1c6440, 0x1c6470, 0x1c6560, 0x1c68c0, 0x1c69b0, 0x1c6ea0, 0x1c7450,
+    0x1cb0d0, 0x1cb520, 0x1cb5b0, 0x1cb710, 0x1cb9d0, 0x1cbdb0, 0x1cbde0,
+    0x1cc260, 0x1cc2d0, 0x1cd070, 0x1cd4e0, 0x1cdf00, 0x1d9320, 0x1dd7c0,
+];
+
 // A manager row owns its static point. When the hook catalogue already
 // names the entry, use that point's signature and image-map name.
 static ANIM_BODIES: std::sync::LazyLock<Vec<AnimBody>> = std::sync::LazyLock::new(|| {
     POSE_BODIES.into_iter().chain(manager::bodies().map(|body| AnimBody {
         point: points::by_base(body.entry).unwrap_or(&body.point),
         sites: body.sites,
-        run: if manager::arm::ENTRIES.contains(&body.entry) || matches!(body.entry, 0x1c68c0 | 0x1cd070 | 0x1cd4e0 | 0x1d9320 | 0x1dd7c0) {
+        run: if manager::arm::ENTRIES.contains(&body.entry) || MANAGER_CONTINUATIONS.contains(&body.entry) {
             AnimRun::ManagerResource
         } else {
             AnimRun::Manager
@@ -794,7 +802,8 @@ mod tests {
     fn manager_uses_exported_points_and_owns_the_graph_port() {
         let graph = manager::bodies().find(|b| b.entry == points::SIM_GRAPH_RESOLVE.base).unwrap();
         let leaf = manager::bodies()
-            .find(|b| b.sites.is_empty() && points::by_base(b.entry).is_none())
+            .find(|b| b.sites.is_empty() && points::by_base(b.entry).is_none()
+                && !MANAGER_CONTINUATIONS.contains(&b.entry))
             .unwrap();
         let last = *graph.sites.last().unwrap();
         for have_last in [false, true] {
