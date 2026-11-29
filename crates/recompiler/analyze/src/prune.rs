@@ -459,6 +459,14 @@ fn walk(
                 }
             }
             for &at in &node.refs {
+                // An operand that equals an instruction inside a cut
+                // library's function, with no function starting there, is a
+                // number: an entry from outside the library is its function's
+                // start, so the operand enters nothing (`push 0x3be000`, a
+                // buffer size, lands inside an XOnline function).
+                if in_cut(at).is_some() && !graph.functions.contains_key(&at) {
+                    continue;
+                }
                 if let Some(next) = reach(at).filter(|n| !why.contains_key(n)) {
                     work.push_back((next, Why::Held { caller: owner, at }));
                 }
@@ -1253,6 +1261,22 @@ mod tests {
         assert_eq!(c.keep.dropped.len(), 5);
         let a = &c.audit[0];
         assert!(a.cut && a.inbound.is_empty() && a.functions == 5 && a.bytes == 80, "{a:?}");
+    }
+
+    /// An operand of a kept function that equals an address inside a
+    /// library function (not a function start) is a number: it enters
+    /// nothing. One equal to a function start still does.
+    #[test]
+    fn an_operand_inside_a_cut_library_function_is_no_entry() {
+        let (mut g, libs) = lib_graph();
+        g.interior.insert(0x8408, 0x8400);
+        g.functions.get_mut(&0x1000).unwrap().refs.insert(0x8408);
+        let c = cut(&g, &libs, &[0x8000]);
+        assert_eq!(c.keep.kept, set(&[0x1000]));
+        assert!(c.audit[0].cut);
+        g.functions.get_mut(&0x1000).unwrap().refs.insert(0x8400);
+        let c = cut(&g, &libs, &[0x8000]);
+        assert!(!c.audit[0].cut && c.keep.kept.contains(&0x8400));
     }
 
     /// A declared entry answers like a replaced one.
