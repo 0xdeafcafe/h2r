@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { ATTENTION, BOB, DISC_ROWS, TIERS, actFor, approach, bob, lower, phaseOf, pickTier, restOn, ringLight, trayOut, viewOf, type Phase } from "../src/roomState";
+import { ATTENTION, BOB, DISC_HOLD, DISC_ROWS, TIERS, actFor, approach, bob, glowSet, invites, lower, noDisc, phaseOf, pickTier, restOn, ringLight, rowFor, tipFor, trayPlan, viewOf, type Phase, type Target } from "../src/roomState";
 import { HOME_ORBS, SCREEN_W, STYLE, orbSpot, panelBox, rowAtPoint, rowBox, screenOf } from "../src/dashboard";
 import layout from "../src/roomLayout.json";
 
@@ -18,9 +18,50 @@ test("the room's phase follows the page", () => {
   expect(phaseOf(page({ started: true, booting: true }))).toBe("nodisc");
 });
 
-test("the tray is out with no disc and shut with one", () => {
-  const out: Record<Phase, boolean> = { title: true, nodisc: true, reading: false, disc: false, boot: false };
-  for (const [phase, want] of Object.entries(out)) expect(trayOut(phase as Phase)).toBe(want);
+test("no disc is in before one is read", () => {
+  const none: Record<Phase, boolean> = { title: true, nodisc: true, reading: false, disc: false, boot: false };
+  for (const [phase, want] of Object.entries(none)) expect(noDisc(phase as Phase)).toBe(want);
+});
+
+/** Run the tray and the disc for `seconds` toward what `trayPlan` asks. */
+function settle(from: { tray: number; disc: number }, seated: boolean, inviting: boolean, seconds = 6) {
+  let { tray, disc } = from;
+  let lipCrossedShut = false;
+  for (let t = 0; t < seconds; t += 1 / 60) {
+    const plan = trayPlan(tray, disc, seated, inviting);
+    const next = approach(disc, plan.disc, 1 / 60, 0.12);
+    if (tray < 0.5 && (disc - 0.8) * (next - 0.8) < 0) lipCrossedShut = true;
+    tray = approach(tray, plan.tray, 1 / 60, 0.22);
+    disc = next;
+  }
+  return { tray, disc, lipCrossedShut };
+}
+
+test("the tray rests shut, comes out for a disc, takes it and gives it back", () => {
+  const rest = settle({ tray: 0, disc: 0 }, false, false);
+  expect(rest.tray).toBeCloseTo(0, 3);
+  expect(rest.disc).toBeCloseTo(0, 3);
+  // The pointer on the console: the tray out, the disc hanging part way.
+  const asked = settle(rest, false, true);
+  expect(asked.tray).toBeCloseTo(1, 3);
+  expect(asked.disc).toBeCloseTo(DISC_HOLD, 3);
+  // It leaves: both go back.
+  const left = settle(asked, false, false);
+  expect(left.tray).toBeCloseTo(0, 3);
+  expect(left.disc).toBeCloseTo(0, 3);
+  // A disc is opened, from the hover or from rest: it lands and the tray shuts.
+  for (const from of [asked, rest]) {
+    const taken = settle(from, true, false);
+    expect(taken.tray).toBeCloseTo(0, 3);
+    expect(taken.disc).toBeCloseTo(1, 3);
+    expect(taken.lipCrossedShut).toBe(false);
+  }
+  // Eject: the tray comes out before the disc leaves, then shuts behind it.
+  const given = settle({ tray: 0, disc: 1 }, false, false);
+  expect(given.tray).toBeCloseTo(0, 3);
+  expect(given.disc).toBeCloseTo(0, 3);
+  expect(given.lipCrossedShut).toBe(false);
+  expect(trayPlan(0, 1, false, false)).toEqual({ tray: 1, disc: 1 });
 });
 
 test("the eject light is amber with no disc, green with one, and alternates while reading", () => {
@@ -45,19 +86,75 @@ test("the camera sits back for the title, close for the menu and on the tube for
 });
 
 test("a click in the room means what the phase allows", () => {
-  for (const target of ["console", "tray", "eject", "case", "screen"] as const) {
-    expect(actFor(target, "title")).toBe("start");
+  const all: Target[] = ["console", "tray", "eject", "case", "screen", "lamp", "github", "plaque"];
+  for (const target of ["console", "tray", "eject", "case", "screen"] as const) expect(actFor(target, "title")).toBe("start");
+  for (const target of all) {
     expect(actFor(target, "reading")).toBeNull();
     expect(actFor(target, "boot")).toBeNull();
   }
   expect(actFor("console", "nodisc")).toBe("open");
   expect(actFor("tray", "nodisc")).toBe("open");
   expect(actFor("case", "nodisc")).toBe("open");
-  expect(actFor("screen", "nodisc")).toBeNull();
+  expect(actFor("screen", "nodisc")).toBe("open");
   expect(actFor("eject", "disc")).toBe("eject");
   expect(actFor("tray", "disc")).toBe("eject");
   expect(actFor("console", "disc")).toBeNull();
   expect(actFor("case", "disc")).toBeNull();
+  expect(actFor("screen", "disc")).toBeNull();
+  // The lamp and the wall art answer the same before and after a disc.
+  for (const phase of ["title", "nodisc", "disc"] as const) {
+    expect(actFor("lamp", phase)).toBe("lamp");
+    expect(actFor("github", phase)).toBe("github");
+    expect(actFor("plaque", phase)).toBe("readme");
+  }
+});
+
+test("the pointer on the TV stands for a row", () => {
+  expect(rowFor("screen", "nodisc", 2)).toBe(2);
+  expect(rowFor("screen", "nodisc", -1)).toBe(-1);
+  expect(rowFor("screen", "disc", -1)).toBe(0); // the set's frame lights the game's row
+  expect(rowFor("screen", "disc", 3)).toBe(3);
+  expect(rowFor("screen", "title", 0)).toBe(-1);
+  expect(rowFor("screen", "boot", 0)).toBe(-1);
+  expect(rowFor("console", "disc", -1)).toBe(-1);
+});
+
+test("the label by the pointer says what a click will do", () => {
+  expect(tipFor("console", "nodisc")).toEqual({ badge: "a", text: "open your disc" });
+  expect(tipFor("screen", "nodisc")).toEqual({ badge: "a", text: "open your disc" });
+  expect(tipFor("case", "title")).toEqual({ badge: "a", text: "press start" });
+  expect(tipFor("eject", "disc")).toEqual({ badge: "b", text: "eject the disc" });
+  expect(tipFor("github", "disc")).toEqual({ badge: "a", text: "view the code on GitHub" });
+  expect(tipFor("plaque", "nodisc")?.text).toBe("read the readme");
+  expect(tipFor("lamp", "title")?.text).toBe("switch the lamp");
+  expect(tipFor("console", "disc")).toBeNull();
+  expect(tipFor("console", "boot")).toBeNull();
+  expect(tipFor("screen", "disc", { label: "HALO 2", tip: "play Halo 2" })).toEqual({ badge: "a", text: "play Halo 2" });
+  expect(tipFor("screen", "disc", { label: "MEMORY", plain: "Browse tags" })?.text).toBe("browse tags");
+  expect(tipFor("screen", "disc", { label: "HALO 2", off: true })).toBeNull();
+});
+
+test("what lights under the pointer is what a click would answer", () => {
+  expect(glowSet("console", "nodisc")).toEqual(["console", "tray", "eject"]);
+  expect(glowSet("eject", "disc")).toEqual(["tray", "eject"]);
+  expect(glowSet("console", "disc")).toEqual([]);
+  expect(glowSet("case", "nodisc")).toEqual(["case"]);
+  expect(glowSet("case", "disc")).toEqual([]);
+  expect(glowSet("screen", "nodisc")).toEqual(["screen"]);
+  expect(glowSet("screen", "disc")).toEqual([]);
+  expect(glowSet("screen", "disc", 0)).toEqual(["screen"]);
+  expect(glowSet("lamp", "disc")).toEqual(["lamp"]);
+  expect(glowSet("github", "title")).toEqual(["github"]);
+  expect(glowSet("plaque", "boot")).toEqual([]);
+});
+
+test("only a pointer on the console or the case, with no disc, brings the tray out", () => {
+  expect(invites("console", "nodisc")).toBe(true);
+  expect(invites("case", "nodisc")).toBe(true);
+  expect(invites("screen", "nodisc")).toBe(false);
+  expect(invites("console", "title")).toBe(false);
+  expect(invites("console", "disc")).toBe(false);
+  expect(invites(null, "nodisc")).toBe(false);
 });
 
 test("the camera's sway is small, stays in its bounds and stops for reduced motion", () => {
@@ -132,7 +229,9 @@ test("the list's rows sit in the panel, apart from each other, right of the pict
 });
 
 test("the screens follow the phase", () => {
-  expect((["title", "nodisc", "reading", "disc", "boot"] as Phase[]).map(screenOf)).toEqual(["home", "home", "wait", "list", "wait"]);
+  expect((["title", "nodisc", "reading", "disc", "boot"] as Phase[]).map((phase) => screenOf(phase))).toEqual(["home", "home", "wait", "list", "wait"]);
+  // The pointer on the TV, or the keys, swap home for the list that asks for a disc; nothing else changes.
+  expect((["title", "nodisc", "reading", "disc", "boot"] as Phase[]).map((phase) => screenOf(phase, true))).toEqual(["home", "list", "wait", "list", "wait"]);
 });
 
 test("a point on the picture finds its row", () => {

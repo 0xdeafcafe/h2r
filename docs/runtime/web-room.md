@@ -1,7 +1,7 @@
 # The site's Xbox room
 
 Status: Partly built. The room, its TV, the dashboard picture, the sound and the fallback stills are built; the console is a stand-in of the right size until its model is imported ("The console").
-Code: `play/src/room.ts` (`startRoom`), `roomState.ts`, `dashboard.ts`, `crt.ts`, `roomPost.ts`, `roomGrade.ts`, `crtAudio.ts`, `roomLayout.json`, `roomCredits.json`; `play/scripts/room.py`, `room_kit.py`, `room_cover.py`, `room_look.py`, `room-pack.mjs`, `room-build.mjs`, `xbox_placeholder.py`, `xbox_import.py`, `room-shots.mjs`. Tests: `play/test/roomState.test.ts`, `roomGrade.test.ts`.
+Code: `play/src/room.ts` (`startRoom`), `roomState.ts`, `roomHover.ts`, `dashboard.ts`, `setonSkin.ts`, `setonLoad.ts`, `crt.ts`, `roomPost.ts`, `roomGrade.ts`, `crtAudio.ts`, `roomLayout.json`, `roomCredits.json`; `play/scripts/room.py`, `room_kit.py`, `room_art.py`, `room_cover.py`, `room_look.py`, `room-pack.mjs`, `room-build.mjs`, `xbox_placeholder.py`, `xbox_import.py`, `room-shots.mjs`, `seton-plates.mjs`, `seton-plates.ts`. Tests: `play/test/roomState.test.ts`, `roomGrade.test.ts`.
 Switch: none. The address takes `?tier=high|medium|low`; a dev server also takes `?room=<phase>`.
 
 | Piece | File | What it is |
@@ -10,7 +10,9 @@ Switch: none. The address takes `?tier=high|medium|low`; a dev server also takes
 | The console | `play/public/room/xbox.glb` | The Xbox, with the tray, eject button, power button, ring and jewel as nodes of their own |
 | What the console reflects | `play/public/room/env.webp` | A panorama of the room from the console's place |
 | The game case's cover | `play/public/room/cover.webp` | Our drawing of a Halo 2 cover, or the owner's own picture, 540 by 760, for the dashboard's picture orb |
-| The picture | `play/src/dashboard.ts` | Our drawing of an Xbox dashboard, 640 by 480, redrawn every frame |
+| The picture | `play/src/dashboard.ts` | The TV's picture, 640 by 480: the render target, the fades and the picture's light on the room |
+| Seton Kim's screens | `play/src/setonSkin.ts`, `play/public/room/seton/*.webp` | His dashboard designs, the picture the TV shows |
+| The wall art | `play/scripts/room_art.py` | A framed print of the GitHub mark and a whitewashed plaque over the bench, baked into the room; each is a link |
 | The tube | `play/src/crt.ts` | The material that shows the picture on the TV's glass |
 | The stills | `docs/images/web-room/still-*.webp` | Four rendered frames: the page's first paint and its fallback without WebGL |
 
@@ -23,13 +25,16 @@ without the room.
 
 ## States
 
-| Phase | The page | Tray | Eject light | Camera | The picture |
+| Phase | The page | Disc | Eject light | Camera | The picture |
 |---|---|---|---|---|---|
-| `title` | before Start | out | amber | `title`: the whole corner | Home, dimmed: one orb, press start |
-| `nodisc` | menu, no disc | out | amber | `menu`: TV and console | Home: an orb each for open a disc image, open a game folder, editor |
-| `reading` | reading a disc | shut | green and amber in turn | `menu` | The wait: reading disc, with how far it has got |
-| `disc` | a disc is open | shut | green | `menu` | The Games list: Halo 2, Memory, Music, Xbox Live, Settings |
-| `boot` | the boot load | shut | green | `boot`: the tube fills the view | The wait: loading, with the boot's progress |
+| `title` | before Start | in its case | amber | `title`: the whole corner | Home, dimmed: one orb, press start |
+| `nodisc` | menu, no disc | in its case | amber | `menu`: TV and console | Home: an orb each for open a disc image, open a game folder, editor. The list that asks for a disc, once the pointer is on the TV or the keys move the selection |
+| `reading` | reading a disc | on the tray | green and amber in turn | `menu` | The wait: reading disc, with how far it has got |
+| `disc` | a disc is open | on the tray | green | `menu` | The Games list: Halo 2, Memory, Music, Xbox Live, Settings |
+| `boot` | the boot load | on the tray | green | `boot`: the tube fills the view | The wait: loading, with the boot's progress |
+
+The tray rests shut in every phase and comes out only to take a disc or give
+one back ("The pointer").
 
 `phaseOf` in `roomState.ts` derives the phase from four of `Home.tsx`'s
 signals (started, busy, a disc opened, booting). `Home.tsx` passes it to
@@ -43,11 +48,39 @@ live.forbes.red, Settings opens another disc.
 | the console, the game case | Start | open a disc image | nothing |
 | the tray, the eject button | Start | open a disc image | eject: forget the open disc |
 | a row on the TV | Start | that row | that row |
+| the rest of the TV set | Start | open a disc image | the game's row (Halo 2) |
+| the lamp | switch the lamp | switch the lamp | switch the lamp |
+| the GitHub print | open the repository | open the repository | open the repository |
+| the plaque | open the README | open the README | open the README |
 
-`actFor` holds that table. `room.ts` raycasts the pointer against the
-console's parts, the case and the screen; a hit on the screen becomes a row
-through `rowAtPoint`. The room reports `pick`, `hover` and `act`, and
-`Home.tsx` runs the same functions its buttons run.
+Nothing answers a click in `reading` or `boot`. `actFor` holds that table and
+`rowFor` the row a pointer on the TV stands for. `room.ts` raycasts the
+pointer against the console's parts, the case, the screen and the room's
+click targets; a hit on the screen becomes a row through `rowAtPoint`. The
+room reports `pick`, `hover` and `act`, and `Home.tsx` runs the same
+functions its buttons run. The lamp and both links are also controls in the
+footer.
+
+## The pointer
+
+| What | Where | Does |
+|---|---|---|
+| The glow | `roomHover.ts`, `createGlow`, `HOVER` | A soft green rim with a slow shimmer around whatever a click would answer. `glowSet` names what lights: the thing itself, and the rest of the console where a click there would do the same |
+| The label | `roomHover.ts`, `createTip`; `.room-tip` in `styles.css` | A round A or B badge and a few words beside the pointer, in the dashboard's type: "open your disc", "play Halo 2", "view the code on GitHub". `tipFor` writes it; a row's words come from `Row.tip` |
+| The tray and the disc | `room.ts`, `stepTray`; `trayPlan` | With no disc in, a pointer on the console or the case (`invites`) brings the tray out and a disc out of the case, hanging part way to the tray (`DISC_HOLD`). When a disc is opened it lands and the tray shuts; when the pointer leaves, both go back. Eject runs the same path backwards |
+| The TV | `dashboard.ts`, `choose` | With no disc in, a pointer on the set swaps home for the list that asks for a disc; with one in, it lights the game's row |
+| The lamp | `room.ts`, `roomDimmer`; `LAMP` | The switch turns every baked surface's own light down to `LAMP.off` and back. The bake holds one layer for all the room's lights, so the window's dusk dims with it |
+
+The glow is drawn after the frame: the lit meshes alone into a half-size
+mask (`GLOW_LAYER`), blurred, and added outside the mask's edge. It does not
+test depth, so it shows around a thing that something else stands in front
+of. The pointer is on a finger's last touch on a touch screen, so the label
+is not shown there.
+
+A selection moved by the keys or a pad puts the label under the TV with the
+chosen row's words, and with no disc in shows the list that asks for one.
+Moving the pointer hands both back to it. Reduced motion keeps the glow and
+the label, holds the tray shut and sets the disc where it would come to rest.
 
 The camera has three views a shape, in `roomLayout.json`: `views` for a wide
 window and `portrait` for one narrower than 4:5. It travels
@@ -59,11 +92,11 @@ between views, holds still, and draws only when something changes.
 
 `play/scripts/room.py` models the room in Blender from primitives and
 procedural materials. Nothing in it is downloaded: its pictures (the rug,
-the poster, the game case's cover) are drawn by the scripts. Its frame is the page's:
+the poster, the game case's cover, the wall art) are drawn by the scripts. Its frame is the page's:
 +X right, +Y up, +Z toward the viewer, the TV wall at z = 0, in metres.
 `roomLayout.json` holds the measurements both sides read: where the TV, the
-console and the case stand, the screen's size, the camera views and the
-lightmap's scales.
+console, the case, the lamp and the wall art are, the screen's size, the
+camera views and the lightmap's scales.
 
 | In the room | Built by |
 |---|---|
@@ -75,6 +108,7 @@ lightmap's scales.
 | The plant in the corner | `plant` |
 | A late-1990s beige PC on a desk between the plant and the bench: tower, monitor, keyboard, mouse, mug | `computer` |
 | The shelf of games and a speaker; three games and the Halo 2 case by the console; a controller's lead | `shelf`, `cases`, `lead` |
+| The GitHub print and the plaque over the bench; the click targets | `room_art.py` ("The wall art") |
 
 ## The light
 
@@ -83,7 +117,7 @@ the lamp does the work and the corners fall away to dark.
 
 | Light | Where | Colour (linear RGB) | Power |
 |---|---|---|---|
-| `lamp` | the table lamp right of the bench, a point at its bulb | 1.0, 0.52, 0.22 | 110 W |
+| `lamp` | the table lamp right of the bench, a point at its bulb (`lamp.at` and `lamp.bulb` in `roomLayout.json`) | 1.0, 0.52, 0.22 | 110 W |
 | `fill` | a shaded lamp behind the viewer, an 0.8 m panel aimed at the bench | 1.0, 0.6, 0.32 | 22 W |
 | `window` | the dusk through the window on the left | 0.36, 0.44, 1.0 | 4 W |
 
@@ -106,13 +140,13 @@ in stops, lifts both the page and the stills.
 `.land-shade` in `play/src/styles.css` darkens the page's edges over the
 room and over the still alike.
 
-The light is baked with Cycles into three atlases (`shell`, `furn`, `case`),
-each with two layers:
+The light is baked with Cycles into four atlases (`shell`, `furn`, `case`,
+`art`), each with two layers:
 
 | Layer | Holds | Stored as | Size |
 |---|---|---|---|
-| `-a` | the room's own light times surface colour | sRGB of value / `lightmap.range` | 2048, 2048, 1024 |
-| `-b` | the light of a white TV screen alone | sRGB of value x `lightmap.tvScale` | 1024, 1024, 256 |
+| `-a` | the room's own light times surface colour | sRGB of value / `lightmap.range` | 2048, 2048, 1024, 1024 |
+| `-b` | the light of a white TV screen alone | sRGB of value x `lightmap.tvScale` | 1024, 1024, 256, 256 |
 
 The page draws a surface as `A x range + B x tvLight`. `tvLight` follows the
 picture's mean colour, so the TV lights the bench and the wall in the
@@ -127,7 +161,26 @@ light" describes.
 textures (UASTC for the `-a` layers, ETC1S for `-b`) written with
 `KHR_texture_basisu`. The page loads them with three's `GLTFLoader`,
 `MeshoptDecoder` and `KTX2Loader`; `play/vite.config.ts` serves the Basis
-transcoder at `/basis/`.
+transcoder at `basis/` under the base path.
+
+## The wall art
+
+`room_art.py` hangs two pieces on the TV wall over the bench, at the places
+in `roomLayout.json` (`art`), and bakes them into the `art` atlas.
+
+| Piece | Drawn from | A click opens |
+|---|---|---|
+| A black-framed print of the GitHub mark, black on white | the mark's outline in `MARK`, filled and rasterised by the script | `https://github.com/0xdeafcafe/h2r` |
+| A whitewashed plaque of three boards, in script: "Live · Laugh · Lockout" over "slide your own disc in, we'll do the rest" (`PLAQUE`) | Great Vibes (`play/scripts/fonts/`, SIL Open Font License 1.1), set by Blender and rasterised into the plaque's picture | the repository's README |
+
+Both are pictures on a flat sheet, so no glyph outline ships in the room's
+mesh. GitHub's logo guidelines permit the mark as a link to GitHub.
+
+`room_art.py` (`targets`) also adds the room's click targets: four hulls
+named `hit_tv`, `hit_lamp`, `hit_github` and `hit_plaque`, exported with the
+room and never rendered. `room.ts` (`adoptHit`) keeps them off the camera's
+layer, raycasts them, and draws the glow in their shape. The console's parts
+and the game case are their own meshes and need none.
 
 ## The console
 
@@ -176,14 +229,22 @@ picture is the owner's to supply and to have the right to publish.
 
 ## The picture
 
-`createDashboard` draws an Xbox dashboard into a 640 by 480 render target.
-The drawing is ours: no dashboard file is used, and no one else's art.
-`screenOf` gives each phase one of three screens:
+`createDashboard` draws the TV's picture into a 640 by 480 render target.
+`screenOf` gives each phase one of three screens, and a `Skin` paints them:
+something that paints the whole picture on the canvas layer and answers
+`rowAt` for it. `room.ts` passes Seton Kim's screens (`loadSeton`; "Seton
+Kim's screens"), so those are what the TV shows. The screen stays dark until
+the skin's files are in. The phases, the fades, `choose` and the picture's
+light on the room (`glow`, by phase in `STYLE.light`) are the dashboard's
+whatever paints it.
+
+If the skin's files fail to load, `createDashboard` draws a dashboard of its
+own, after his designs and with no dashboard file:
 
 | Screen | Phases | Shows |
 |---|---|---|
 | `home` | `title`, `nodisc` | each row as a green glass orb hanging on a filament, its name inside in lower case; the chosen orb swells and lights; the phase's heading and note between the badges |
-| `list` | `disc` | a bevelled panel with cut corners, a header tab (GAMES), the count of rows, each row a pill and the chosen one lit yellow-green; beside it a glass orb holding the game case's cover; under that a plate with the disc's name and note |
+| `list` | `disc`; `nodisc` once `choose` is on | a bevelled panel with cut corners, a header tab (GAMES, or CHOOSE YOUR DISC with no disc in), the count of rows, each row a pill and the chosen one lit yellow-green; beside it a glass orb holding the game case's cover; under that a plate with the disc's name and note, or the chosen row's hint |
 | `wait` | `reading`, `boot` | the orb in the middle over a plate with the progress bar; the orb holds the cover once a disc is open |
 
 Round **a select** and **b back** badges sit in the bottom corners. The
@@ -197,12 +258,44 @@ when the state changes.
 rows, the picture orb, the plates, the badges and the type sizes. `orbSpot`
 places a home orb, `rowBox` a list row and `panelBox` the panel around them;
 `rowAtPoint` finds the row under a point on a screen, so the picture and the
-pointer agree. `glow` is the picture's light on the room, by phase
-(`STYLE.light`).
+pointer agree.
 
-The orb's picture is always `cover.webp`. The disc report
-(`play/src/report.ts`) carries the executable's title name and no title
-image, so there is no picture of the visitor's own disc to show.
+The orb's picture is always `cover.webp`, on his screens and on ours. The
+disc report (`play/src/report.ts`) carries the executable's title name and
+no title image, so there is no picture of the visitor's own disc to show.
+
+## Seton Kim's screens
+
+`setonSkin.ts` is the `Skin` the site runs: Seton Kim's own dashboard designs
+(https://setonkim.com/xboxdashboard), used with his permission ("Credits").
+Each screen is one of his 640 by 480 pictures, a plate in
+`play/public/room/seton/`, with our rows, our cover and our words painted on
+it.
+
+| Screen | Plate | Painted on it |
+|---|---|---|
+| `home` | `home.webp`, his home screen | nothing in `title`, where it is dimmed; a slow glow on the games orb in `nodisc` |
+| `list`, no disc | `games.webp`, his games list | the page's rows on his bars, our cover in the picture orb, and on the text plate what the visitor is asked for and the chosen row's hint |
+| `list`, a disc in | `saved.webp`, his saved game screen | the page's own names for the five rows (Play, Browse tags, ...), our cover in the orb, and the game, its source and its contents on the details plate |
+| `wait` | `memory.webp`, his memory screen | what is happening, the disc's name, the read's step and a progress bar on the plate under the console's orb |
+
+His mock-ups hold other people's work that his permission does not cover: a
+game character's portrait, other games' names, saved games and scores.
+`play/scripts/seton-plates.mjs` makes the plates from his pictures and paints
+those parts out (`seton-plates.ts`, `CLEAN`): empty rows over his, bare glass
+where the portrait was, and the plate's own colour over the words. The
+plates the page ships hold his design and nothing else. `PLATES` in
+`setonSkin.ts` holds where the rows, the orb and the words sit on each
+plate. The lists are set in Share Tech Mono
+(`play/public/room/seton/ShareTechMono-Regular.ttf`, SIL Open Font License
+1.1).
+
+`loadSeton` in `setonLoad.ts` fetches the four plates, the font and the
+cover through `siteUrl`, so on live.forbes.red the plates are blobs like the
+room's other files ([web-play.md](web-play.md), "Heavy files"). Every build
+has the screens and no switch turns them off. The footer says "Dashboard
+design by Seton Kim, used with his permission", linked to his site, and the
+credits list him first.
 
 ## The tube
 
@@ -259,8 +352,8 @@ click and stops while the tab is hidden. The footer's **TV sound** button mutes 
 
 | File | Shows |
 |---|---|
-| `still-nodisc-wide.webp`, `still-nodisc-tall.webp` | the title view, tray out |
-| `still-disc-wide.webp`, `still-disc-tall.webp` | the title view, a disc in |
+| `still-nodisc-wide.webp`, `still-nodisc-tall.webp` | the title view, no disc: the eject light amber |
+| `still-disc-wide.webp`, `still-disc-tall.webp` | the title view, a disc in: the eject light green |
 
 `room.py --stills` renders them in Cycles from the title views, with the
 dashboard's own picture on the screen. `play/src/styles.css` shows one
@@ -299,8 +392,9 @@ blender -b --python play/scripts/room.py -- --out DIR --xbox DIR/xbox.glb \
     --stills --screen-nodisc picture-nodisc.png --screen-disc picture-disc.png
 ```
 
-- One `--bake` run bakes every atlas. The UV packing differs between runs,
-  so the layers and the mesh of one run go together.
+- One `--bake` run bakes every atlas, the wall art's with them, and exports
+  the click targets. The UV packing differs between runs, so the layers and
+  the mesh of one run go together.
 - `--look title,menu` writes quick frames for tuning the lights.
 - The stills' screen pictures come from the page: `room-shots.mjs` writes
   `picture-<phase>.png`.
@@ -312,32 +406,81 @@ blender -b --python play/scripts/room.py -- --out DIR --xbox DIR/xbox.glb \
 - The stills go to `docs/images/web-room/`, the pack to `play/public/room/`.
   `.gitattributes` keeps both in Git LFS.
 
+The plates for Seton Kim's screens are made from four of his pictures,
+fetched from his site and not kept in the repository:
+
+```sh
+bun play/scripts/seton-plates.mjs --home HOME.jpg --games GAMES.jpg --saved SAVED.jpg --memory MEMORY.jpg \
+    --preview DIR
+```
+
+It writes `play/public/room/seton/<name>.webp` and, with `--preview`, a
+finished PNG of each screen. It needs `puppeteer-core` and a local Chrome,
+as `room-shots.mjs` does.
+
 ## Looking at a phase
 
 On a dev server, `?room=title|nodisc|reading|disc|boot` holds the page in
 that phase with a stand-in disc (`roomDemo.ts`), and `window.h2rRoom` is the
 running `Room`. `bun play/scripts/room-shots.mjs --out DIR` starts a dev
 server and captures every phase in headless Chrome, wide and tall, the
-dashboard's picture alone, and the fallback with WebGL off. It needs
+dashboard's picture alone, the pointer resting on each thing in the room
+(`Room.where` says where it is), and the fallback with WebGL off. It needs
 `puppeteer-core` (`bun add --no-save puppeteer-core`) and a local Chrome.
 
 ## Rules and limits
 
 - The room draws state and reports intent. It holds no page state, and no
   action exists only in the room.
-- The dashboard is drawn by this project. Dashboard files, fonts and sounds
-  from the console are not used.
+- Dashboard files, fonts and sounds from the console are not used. The
+  dashboard is Seton Kim's designs under his permission, with our drawing
+  as its fallback.
+- Seton Kim's screens are used non-commercially, with his credit and link
+  in the footer, and come out if he asks ("Credits"). Nothing of anyone
+  else's that his mock-ups show is shipped: no portrait, no other game's
+  name, no film still, no album or track name.
 - The game case's cover is drawn by this project, or is a picture the owner
   supplies with `--cover`. The game's box art, and any picture of its
-  characters, is not in the repository, and no script fetches one.
+  characters, is not in the repository, no script fetches one, and none is
+  used in the room or on the dashboard.
 - The footer carries Microsoft's Game Content Usage Rules notice and the
-  credits in `roomCredits.json`. A CC BY model is credited there before it
-  ships.
+  credits in `roomCredits.json` ("Credits"). A CC BY model is credited there
+  before it ships.
 - The room pauses while the tab is hidden, and while the report, the scene
   or the lifted game covers it.
 
+## Credits
+
+`play/src/roomCredits.json` is the list the footer shows.
+
+| What | Whose | Terms |
+|---|---|---|
+| The Xbox dashboard's design: `setonSkin.ts` shows his screens themselves, and our fallback drawing follows them | Seton Kim, https://setonkim.com/xboxdashboard | His written permission to the project's owner, on these conditions: he is credited with a link to his site; the use is non-commercial; he may review it; he may ask for its removal at any time |
+| Michroma, the dashboard's type | Vernon Adams | SIL Open Font License 1.1 |
+| Share Tech Mono, the type of the lists on his screens | Carrois Type Design | SIL Open Font License 1.1; `play/public/room/seton/ShareTechMono-OFL.txt` |
+| Great Vibes, the plaque's script | the Great Vibes Pro Project Authors | SIL Open Font License 1.1; `play/scripts/fonts/GreatVibes-OFL.txt` |
+| The GitHub mark, on the print | GitHub | GitHub's logo guidelines (https://github.com/logos): the mark may link to GitHub |
+
+His permission covers his designs. It does not cover the film stills, game
+portraits, actors' names and album or track names in his mock-ups, which is
+why the plates are cleaned ("Seton Kim's screens").
+
+To honour a request to remove his work:
+
+1. Delete `play/public/room/seton/`, `play/src/setonSkin.ts`,
+   `play/src/setonLoad.ts` and the two `play/scripts/seton-plates` scripts.
+2. In `room.ts`, drop the `loadSeton` import and the third argument to
+   `createDashboard`. The TV then shows the dashboard's own drawing.
+3. Take the footer's "Dashboard design by Seton Kim" line out of `Home.tsx`
+   and the Share Tech Mono row out of `roomCredits.json`. His row there
+   stays as long as the fallback drawing follows his designs, unless he asks
+   for that to go too.
+4. Run `bun run room` so the stills show the new picture, and deploy.
+
 ## Not verified
 
+- Seton Kim's review of the screens as built.
+- The glow's cost on the `medium` and `low` tiers.
 - The frame-time rule and the tier choice on a phone or an integrated GPU.
 - The sound on Safari and on iOS.
 - The PC's sound by ear: its levels are set by arithmetic against the hum's.
