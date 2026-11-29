@@ -1614,6 +1614,45 @@ fn the_replacing_features_are_replaced_in_every_profile() {
     }
 }
 
+/// The render front-end entries the GPU stages replace are replaced in the
+/// host as well (`render_bridge::render_unreached`): one image serves every
+/// profile, so an entry the host kept would keep its callers' tables and
+/// callees in the lift. The loading screen's points are the exception: a
+/// host runs their guest bodies in its tick.
+#[cfg(feature = "gpu")]
+#[test]
+fn a_host_replaces_every_render_entry_a_window_does() {
+    let plans = super::profiles::profile_plans();
+    let (window, host) = (&plans[0], &plans[2]);
+    let entries: std::collections::BTreeSet<u32> =
+        plans.iter().flat_map(|p| p.chains.keys().copied().chain(p.replaced_at.keys().copied())).collect();
+    let (in_window, in_host) = (window.replaced(&entries), host.replaced(&entries));
+    let missing: Vec<String> = in_window
+        .iter()
+        .filter(|(addr, point)| !in_host.contains_key(*addr) && !point.name.starts_with("UI_LOADING"))
+        .map(|(addr, point)| format!("{} ({addr:#x})", point.name))
+        .collect();
+    assert!(missing.is_empty(), "replaced in a window, kept in a host: {missing:?}");
+}
+
+/// Every entry `render_unreached::ENTRIES` declares is one the window plan
+/// replaces by a hook: the declaration names what the GPU stages already
+/// answer, not a new claim.
+#[cfg(feature = "gpu")]
+#[test]
+fn the_declared_render_entries_are_replaced_by_the_gpu_stages() {
+    let plans = super::profiles::profile_plans();
+    let entries: std::collections::BTreeSet<u32> =
+        render_bridge::render_unreached::ENTRIES.iter().map(|p| p.base).collect();
+    let in_window = plans[0].replaced(&entries);
+    let missing: Vec<&str> = render_bridge::render_unreached::ENTRIES
+        .iter()
+        .filter(|p| !in_window.contains_key(&p.base))
+        .map(|p| p.name)
+        .collect();
+    assert!(missing.is_empty(), "declared for a host, not replaced in a window: {missing:?}");
+}
+
 /// Every native continuation a profile's hooks resume at lies in a function
 /// the lift keeps (docs/lifter/lift-pruning.md, "Boot safety"): otherwise
 /// the install refuses with `requires image resume`. Needs `$H2_XBE`.

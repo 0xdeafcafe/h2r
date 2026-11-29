@@ -63,6 +63,7 @@ refusing and comparing arms. Marked so far:
 | Point | Feature | Why it qualifies |
 |---|---|---|
 | the render pieces: the post and target cuts, the four view entries, the water end, the frame step and loop present, the display bodies, the UI string draw, rect fill, outline and modal blur, the screen-quad batch, the object shadows | `render-bridge` (`native_post`, `native_targets`, `one_frame`, `water_end`, `render_frame`, `display`, `native_hud`) | each says in its module doc that no guest body runs; a case it cannot make panics by name. The frame step and the display bodies declare the guest functions they call with `calls_guest_at` |
+| the front-end entries the GPU stages replace, in a profile that installs none of those stages (the host, a Slim or Desktop film): the UI draws, the pass setups, the target and clear cuts, the flare, fog and screen-effect passes, the transparent and decal entries and the scene-list seams (`render_unreached::ENTRIES`) | `render-entries-unreached` (`render_bridge::render_unreached`, registered where `render_hooks` is below `Gpu`) | every caller is a pass of the frame step, which every profile replaces whole, so nothing runs the body; declared with `replaces_guest_at`, so a call that does arrive stops by name. Without it the entry is replaced in the window and kept in the host, and `replaced_in_every` keeps it. The loading screen's points are not declared: a host runs them in its tick. The boot test `a_host_replaces_every_render_entry_a_window_does` keeps the two plans level |
 | the sound table entries | `sim_sound/entries.rs` | every arm answers in Rust; the guest cache and driver calls and the listener helpers are declared |
 | `UNIT_UPDATE`, `UNIT_MOVEMENT` (`0xc6b30`, `0xc60c0`) | `sim-native`, the typed unit entries (`crates/rewrites/sim-bridge/src/sim_units.rs`) | typed systems over callouts; no arm runs a body. The guest functions they call out to are declared with `calls_guest_slice` |
 | `GAME_TICK` and the tick's Rust phases | `tick-driver` (`sim-bridge/src/tick.rs`) | the driver runs the whole tick. The `SYSTEMS` rows owned by Rust (ai, script scheduler, effects, post_game, first_person, hud, countdown_requests, and the `engine::tick_phases` rows) have no hook at their entries, so the driver declares them with `replaces_guest_at`; the guest phases and the functions the Rust bodies call are declared with `calls_guest_at` |
@@ -131,7 +132,7 @@ owner, since interior entries register against the canonical owner.
 |---|---|---|
 | XBE entry point, TLS and kernel thunks | `Source::Entry` | yes |
 | every address-taken function: code immediates and `Analysis::labels` | `Source::CodeRef` | no: kept only when a kept function holds the immediate (`Node::refs`, `Why::Held`); a function found by `CodeRef` that no function holds stays a root |
-| every function a data section points to: vtables, callback tables, handler tables | `Source::DataPointer`, `pointer_seeds`, `dispatch::tables`, `dispatch::catalog` | yes, always |
+| every function a data section points to: vtables, callback tables, handler tables | `Source::DataPointer`, `pointer_seeds`, `dispatch::tables`, `dispatch::catalog`; a stored word that equals an entry | yes, always |
 | gap-scan candidates | `Source::GapScan` | yes: no known referrer means an unknown one |
 | every chain point in the plan that is not replaced | `Plan::chains` | yes |
 | every declared Rust call into guest code | `Plan::calls_guest`, fed by the calling modules' lists and phase tables | yes |
@@ -143,16 +144,20 @@ owner, since interior entries register against the canonical owner.
 | tail transfer to another entry: jump, branch, fall-through | the same CFG; `ir::Dest::tail` in the lift |
 | switch case landing on another entry | `Analysis::jump_tables` |
 
-A stored word that lands strictly inside a replaced entry's body is not a
-root when it is neither the entry nor one of the body's CFG interior
-entries (`Graph::jump_targets`, a real jump or switch target). A word equal
-to the entry is answered by the hook, and a word that merely equals an
-instruction start (a constant such as `0x13f17`) is no evidence anything
-enters there. Such a word keeps nothing; a real interior entry still keeps
-its owner. The XBE entry is never cut, so its words still root. What this
-drops stays safe through the pruned table: its ranges cover every byte of a
-dropped body, so an indirect jump to any address inside one stops by name
-(see "Boot safety").
+A stored word is a root only when it equals a function entry
+(`Graph::stored`). A word that lands inside a function is not: it is a case
+label, the handler of a try block, or a number that happens to equal an
+instruction start (a table of random numbers in `.rdata` and the Dolby
+tables hold hundreds of them), and none of those enters the function from
+outside. The slots of a switch's jump table (`Analysis::jump_tables`) are
+not stored words either: the function that reads them has an edge for each
+case.
+
+A direct call or branch to an interior entry still reaches the body
+and keeps the whole owner. The XBE entry is never cut, so its words still
+root. What this drops stays safe through the pruned table: its ranges cover
+every byte of a dropped body, so an indirect jump to any address inside one
+stops by name (see "Boot safety").
 
 An unresolved indirect call or jump adds no edge. It can reach only an
 address something stored, and every stored code address is a root or held
