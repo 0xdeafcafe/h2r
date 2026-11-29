@@ -277,9 +277,9 @@ pub trait UnitHost {
     /// `20b140(speaker, record, 0)`: makes the line's sound; `record` is
     /// the block's record at body offset `at`.
     async fn dialogue_voice(&mut self, unit: Datum, speaker: Datum, at: usize);
-    /// `1891d0(imm, unit, {flags, speaker, 1.0})`: starts the line; the
-    /// handle.
-    async fn dialogue_start(&mut self, unit: Datum, flags: u32, speaker: Datum) -> u32;
+    /// `1891d0(imm, unit, {flags, speaker, 1.0, record})`: starts the line;
+    /// the handle. `record` is at body offset `at`, as the voice call's is.
+    async fn dialogue_start(&mut self, unit: Datum, flags: u32, speaker: Datum, at: usize) -> u32;
     /// `20d220(sound, unit, line, record)`: begins the sound; `record` is
     /// at body offset `at`.
     async fn dialogue_sound_begin(&mut self, unit: Datum, sound: u32, line: u16, at: usize);

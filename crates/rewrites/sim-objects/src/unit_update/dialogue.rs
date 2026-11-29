@@ -127,7 +127,7 @@ pub async fn dialogue<H: UnitHost>(h: &mut H, unit: Datum) {
                 }
                 // The speaker is read again: the voice call may have set it.
                 let speaker = dword(rec(h.table(), "dialogue", unit.raw()), base, at::SPEAKER);
-                let handle = h.dialogue_start(unit, flags, Datum(speaker)).await;
+                let handle = h.dialogue_start(unit, flags, Datum(speaker), base + at::RECORD).await;
                 set_dword(rec_mut(h.table_mut(), "dialogue", unit.raw()), base, at::HANDLE, handle);
             }
             let (sound, line) = {
