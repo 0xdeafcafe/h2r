@@ -27,6 +27,7 @@ uses the active target. The Modeling inspector uses the same mesh operations.
 | `mesh.uv.get` | `{}` | Target and selected corners in face winding order, each with face ID, loop ID and UV |
 | `mesh.uv.transform` | `{"matrix":[[1,0,0.25],[0,1,0]]}` | Advances U by a quarter tile. The two affine rows also express rotation and scale. An optional integer `merge` groups drag updates for undo. |
 | `mesh.uv.project` | `{"projection":"box"}` | Applies planar, box or cylindrical projection to the selection. Both edit methods return the target, write class and count of moved positions. |
+| `mesh.uv.unwrap` | `{"angle":66}` | Unwraps the selected faces (every face when none is selected) into charts that do not overlap, packed into 0 to 1 ([modeling.md](modeling.md), "Retopology, unwrap and LODs"). Returns the target, write class, moved positions and faces. |
 
 ## Running it
 

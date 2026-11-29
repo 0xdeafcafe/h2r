@@ -5,7 +5,8 @@ geometry path (slices 2 and 3, for clusters, instanced definitions and
 `mode` sections), edit mode in the viewport and the Game panel's picture
 (slice 2: vertex, edge and face selection by click, box and loop, the
 component gizmo, the overlays, the Blender keymap, the tool panel and
-its redo panel), the loop tools (slice 4), sculpting (slice 14), the
+its redo panel), the loop tools (slice 4), sculpting (slice 14),
+retopology, unwrap and automatic lower LODs (slice 15), the
 level collision rebuilt with a stroke (slice 13), grown raw writes (slice 7, with
 `MapEditor::append_raw` and **Use for lower LODs**, a checkbox on a model
 section and `geometry.lower_lods`), the collision compiler with `coll`
@@ -183,6 +184,9 @@ selected face on one side only), `Vb` the verts on `B`.
 | `UvTransform` | applies two affine rows to selected, unpinned corners in UV space | none |
 | `UvProject` | projects in mesh space onto XY (planar), the face normal's dominant plane (box), or around Z with Z as V (cylindrical) | none |
 | `UvSelectIsland`, `UvPin` | extends the selection across edges whose UVs match at both ends, or pins and unpins selected corners for subsequent UV operations | none |
+| `Remesh` | the selected faces remeshed into near-equilateral triangles of `edge_length`, or about `faces` of them, keeping features ("Retopology, unwrap and LODs"); the new faces are selected (`ops/remesh.rs`) | F to the budget, within 3% where the features allow |
+| `Simplify` | the selected faces as triangles, collapsed cheapest first by quadric error to `ratio` of their count or to `faces` (`ops/simplify.rs`) | F to the target, within 2 |
+| `UvUnwrap` | seams, charts, a conformal flatten and a packing of the selected faces' coordinates into 0 to 1; edges between charts flagged seams (`ops/unwrap.rs`) | none |
 | `Inset` | the selected faces as one region (or with `individual`, each alone) are rewired to copies of their border verts, as `ExtrudeFaces` does, and a quad joins each border edge to its copy; the copies then move into the face by `thickness` (measured across the plane from each border edge, so a corner runs along its bisector, at most four times as far) and the region's verts move along its normal by `depth`. Coordinates stay on the faces: the inset face keeps its own, a side takes the border's. Refuses a region with no border (`ops/inset.rs`) | V +\|Vb\|, E +\|B\|+\|Vb\|, F +\|B\| per region |
 | `Bevel` | each selected edge with two faces that run it in opposite directions is replaced by one strip face. At each end the two faces' other edges are cut `width` from the end (at most half the edge, new verts interpolating position, coordinates and skin); a face round the end between the cuts takes them in place of the end, an end no face is left on goes, and any other end stays with the strip passing through it. The strip takes material and group from the first face and a flat normal. The bevelled edges may not share an end, and no edge may be cut by two of them (`ops/bevel.rs`) | edge whose ends each have three edges: V +2, E +3, F +1 |
 
@@ -305,6 +309,119 @@ BSP), the compiler refuses the rebuilt tree, a cut leaves a gap under a
 portal's edge (`portal <k>: ...`), or the pathfinding has hints or object
 references that name sectors. Studio refuses a save of a structure that
 has both added collision boxes (`level_collision`) and a sculpted level.
+
+### Retopology, unwrap and LODs
+
+Three ops clean up generated or imported meshes, which come in at 100k
+triangles and more where a Halo 2 prop has 500 to 5,000. None uses AI or
+outside code; they are the kernel's own.
+
+| Op | API | Method |
+|---|---|---|
+| `Remesh` | `mesh.retopo` | isotropic remesh (Botsch and Kobbelt, 2004) to one edge length `L` |
+| `UvUnwrap` | `mesh.uv.unwrap` | seams, normal-cone charts, least squares conformal maps (Lévy and others, 2002), shelf packing |
+| `Simplify` | `mesh.apply`, `geometry.lower_lods auto=` | quadric edge collapse (Garland and Heckbert, 1997) |
+
+```mermaid
+flowchart LR
+  S[selected faces] --> L[lift: triangles, features, locks]
+  L --> R[Remesh: split, collapse, flip, relax] --> W[write back: corners and skins resampled]
+  L --> Q[Simplify: quadric collapses] --> W
+  S --> U[UvUnwrap: seams, charts, flatten, pack] --> C[corner coordinates, seam flags]
+```
+
+**The lift** (`ops/trimesh.rs`). `Remesh` and `Simplify` triangulate the
+selected faces into an indexed mesh. They refuse an edge on three
+faces and faces that disagree on their direction.
+
+- A **feature** is an edge the result keeps as a line: the selection's
+  boundary, an edge flagged sharp or seam, an edge between materials or
+  groups, an edge whose corners differ in texture coordinate or normal
+  (a seam or a hard edge), and for `Remesh` an edge whose faces meet at
+  more than `sharp` degrees (default 30).
+- A **locked** vertex never moves or goes: one on a face outside the
+  selection, one where one feature edge or three or more meet, and one
+  whose triangles are not a single fan.
+- A **frozen** edge (shared with a face outside the selection) is never
+  split, so the selection still meets its neighbours edge to edge.
+- **Write back**: the selected faces are replaced by the triangles.
+  Each corner takes the barycentric mix of the nearest source triangle
+  facing its way, sought a little inside its face so a corner on a seam
+  takes its own side. A new vertex's skin is the nearest triangle's
+  skins blended. Kept vertices keep theirs. New faces are
+  lightmap-stale, flagged features keep their sharp and seam flags, and
+  the new faces are the selection.
+
+**`Remesh`** (`ops/remesh.rs`) takes `edge_length`, or `faces` and
+finds `L` from the area (`L = sqrt(4A / (sqrt 3 · faces))`). Each of
+`iterations` (default 5) passes:
+
+1. splits edges over 4/3 `L` at the midpoint, put back on the source
+   surface unless a feature;
+2. collapses edges under 4/5 `L` when no edge passes 4/3 `L`, the link
+   condition holds and no triangle turns over. A feature vertex goes
+   only along its line and only where the line turns under 8 degrees;
+3. flips non-feature edges toward valence 6 (4 on the boundary);
+4. relaxes free vertices toward their neighbours' centre in the tangent
+   plane, then projects them back onto the source surface.
+
+With `faces`, `L` is corrected from the count and three more passes
+run, up to four times, until the count is within 3%. A remesh that
+would pass `MAX_REMESH_FACES` (400,000) triangles is refused.
+
+**`Simplify`** (`ops/simplify.rs`) gives each vertex its triangles'
+area-weighted plane quadrics, plus a plane 1,000 times heavier through
+each feature edge, upright to its triangle. Edges collapse cheapest
+first to the point of least error, or an end or the middle when the
+quadric does not fix one. It skips a collapse that breaks the link
+condition, turns or doubles a triangle, or moves a locked vertex.
+`ratio` (above 0, at most 1) or `faces` sets the target. A target at or
+above the count changes nothing.
+
+**`UvUnwrap`** (`ops/unwrap.rs`) keeps the topology and the selection.
+
+1. **Seams**: the selection's boundary, edges on other than two selected
+   faces, edges flagged seam or sharp, and edges whose faces meet at
+   more than `angle` degrees (default 66).
+2. **Charts**: faces grow from the lowest unassigned face across
+   non-seam edges while within `angle` of the seed's normal. A chart
+   that is not a disc (Euler characteristic 1, one boundary loop) is
+   cut across its longest extent at the median face centre, and each
+   connected piece tried again.
+3. **Flatten**: least squares conformal maps by conjugate gradients
+   from the chart's projection on its mean plane, the two ends of its
+   longer extent pinned. The result stands when every triangle keeps its
+   orientation and the boundary does not cross itself, so a chart never
+   overlaps itself. Failing that the projection stands if it passes, and
+   failing both the chart is cut again.
+4. **Pack**: each chart scaled to its surface area, turned to its
+   smallest bounding box, and set on shelves, tallest first, with
+   `margin` (default 0.01 of the side) round each, then scaled into 0
+   to 1.
+
+Pinned corners keep their coordinates. Edges between charts are flagged
+seams. A seam edge with the same chart on both sides stays continuous.
+A section without an editable coordinate stream refuses it, as it does
+the other UV ops.
+
+**Lower LODs, auto** (`geometry-edit/src/lod_auto.rs`).
+`GeometrySession::auto_lower_lods` fills the sections that a model
+section's lower levels name. `lower_lod_targets` finds them: in each
+permutation whose highest level naming the section is `k`, each other
+section below `k`, nearest level first. Each one gets the section's
+current mesh, `Simplify`'d to its ratio. The ratios are `auto`'s list,
+or 0.5, 0.25, 0.125, 0.0625 and 0.03125 (`DEFAULT_LOD_RATIOS`), and past
+the list's end the last is halved per level (`lod_ratio`).
+
+- A filled section keeps its own source to export against
+  (`Mesh::with_geometry_of`), so it saves as a grown write over its
+  block.
+- Skins pass through both sections' node maps. A node the lower section
+  lacks is refused by name.
+- Its op log is the high section's log, then `mode`, `select_all` and
+  `simplify`.
+- All the levels are one undo step, and the section stops being **Use
+  for lower LODs** itself.
 
 ### Import and stable export
 
@@ -745,7 +862,12 @@ pages open read-only.
   sends (`play/raw_sync.rs`). **Last operation** shows the last op with
   its parameters while nothing has changed the mesh since; a change
   takes that step back and applies the op with the new values
-  (`ModelAction::RedoLast`), one step again. Its **Sculpt** part sets
+  (`ModelAction::RedoLast`), one step again. **Clean up** has Retopo
+  (a face budget and the sharp angle), Simplify (the fraction kept),
+  Unwrap UVs (the chart angle and margin), each on the selected faces or
+  every face when none is, and the redo panel takes their values too;
+  on a model section, **Fill lower LODs** is
+  `ModelAction::AutoLowerLods` with the default ratios. Its **Sculpt** part sets
   the brush (a picker), radius, strength, falloff (a picker), flatten's
   height and the detail, and turns **Brush in the viewport** on.
 - **Brush** (`viewport/sculpt.rs`). On, over a structure cluster in edit
@@ -834,14 +956,16 @@ pages open read-only.
 What is built (Code): every Modeling command is
 `Action::Model(ModelAction)` (`app/modeling.rs`): open, close, apply a
 list of `MeshOp`s as one undo step (or one merged step per `merge` key),
-seal, undo and redo, **Use for lower LODs** on a model section, and a collision box added to a structure's level
+seal, undo and redo, **Use for lower LODs** on a model section (and
+`AutoLowerLods`, which fills the lower levels' sections), and a collision box added to a structure's level
 collision or the structure's boxes cleared. The provider `api/geometry.rs`
 answers `geometry.list {model?}`, `geometry.open`, `geometry.close`,
-`geometry.read`, `geometry.check`, `geometry.lower_lods {target?, on?}`, `geometry.collision.add_box
+`geometry.read`, `geometry.check`, `geometry.lower_lods {target?, on?, auto?}`, `geometry.collision.add_box
 {structure, lo, hi, material?}`, `geometry.collision.clear {structure}`,
 `mesh.mode`, `mesh.select {ids, op |
 all | none | invert}`, `mesh.transform {translate | matrix, pivot?,
-merge?}`, `mesh.ops`, `mesh.apply` and `mesh.sculpt {brush, centre |
+merge?}`, `mesh.retopo {faces | edge_length, sharp?, iterations?}`,
+`mesh.uv.unwrap {angle?, margin?}`, `mesh.ops`, `mesh.apply` and `mesh.sculpt {brush, centre |
 points, radius, strength?, falloff?, height?, axis?, detail?}`, each with a target id
 `kind:tag:index` (`cluster:e1000004:0`) or the target in edit mode.
 There is no `geometry` document: while a target is in edit mode the
@@ -877,7 +1001,9 @@ namespace (player models and looks) is separate and unchanged.
 
 | Method | Does |
 |---|---|
-| `geometry.lower_lods {target?, on?}` | **Use for lower LODs** on an open model section: its permutations' lower levels point at it (`on`, default true) or are left as the file has them; one undo step; `changed` says whether anything did |
+| `geometry.lower_lods {target?, on?, auto?}` | **Use for lower LODs** on an open model section: its permutations' lower levels point at it (`on`, default true) or are left as the file has them; one undo step; `changed` says whether anything did. With `auto` (`true`, or a list of ratios nearest level first) the sections the lower levels name are opened and filled with the section simplified ("Retopology, unwrap and LODs"), one undo step, and `auto` lists each `{target, ratio, faces}`; a section whose lower levels name no other section is refused |
+| `mesh.retopo {faces \| edge_length, sharp?, iterations?}` | `Remesh` on the selected faces, or every face when none is selected; one undo step; answers class, moved and faces |
+| `mesh.uv.unwrap {angle?, margin?}` | `UvUnwrap` on the selected faces, or every face when none is selected; one undo step; answers class, moved and faces |
 | `geometry.list {kind?}` | targets with kind (`cluster`, `instance_def`, `instance`, `structure_collision`, `mode_section`, `marker`, `coll_bsp`, `phmo_shape`), counts, write class, stale marks |
 | `geometry.open {target}`, `geometry.close {target}` | enter or leave Edit mode on a target; `open` returns the mesh's element counts |
 | `geometry.read {target, verts?, faces?, range?}` | positions, faces as vert ids, materials, groups; bounded by `range` |
@@ -1006,6 +1132,7 @@ more. Every acceptance test is on invented data; a disc test is
 | 11 | **Level collision, adding solids**: compile, `merge`, the leaf block, MOPP, checksum; grown blocks in ordinary metadata | L | 7, 8 | merged level validates; every old segment query gives its old answer away from the solid, and hits the solid inside it; added leaves have their stand-in's cluster; the MOPP returns every touching surface on sampled boxes |
 | 12 | **Lightmaps**: stale marks are in slice 3; here the `Relighter` trait, chart packing and the sun-plus-ambient implementation | M | 6, 7 | new charts do not overlap used texels (a coverage mask from the page's `1f` triangles); a lit quad facing the sun is brighter than one facing away; the page's other texels are unchanged |
 | 13 | **Level collision, rebuild**: a sculpted cluster's collision, per-leaf block, MOPP, portals and pathfinding rebuilt and saved with the stroke | L | 10, 11, 14 | in `geometry-edit/src/level_rebuild_tests.rs` on `fixture_with_textured_level`: a stroke on the cluster saved and read back with `verify::check`, solid under the bump and open over it, the portal on its kept plane with its ground edge on the new floor; undo drops the rebuild; a cut under the portal refused by name. For retail, the disc survey of index holders still comes before a wall moved or deleted |
+| 15 | **Retopology, unwrap and LODs**: `Remesh`, `Simplify`, `UvUnwrap`, `mesh.retopo`, `mesh.uv.unwrap`, `geometry.lower_lods auto=`, the tool panel's Clean up | M | 1, 7 | in `crates/tools/mesh-edit/tests/retopo.rs`: a sphere remeshed to 200 and 1,200 faces within 10%, still closed with Euler characteristic 2 and on its surface; even edge lengths; a grid's boundary and corners and a cube's sharp edges and materials kept; a part remeshed leaving the rest; refusals changing nothing; simplify to 1/2, 1/4 and 1/8 within 2%, closed, on the sphere; coordinates, skins and the boundary kept on a grid; a cube and capped and open cylinders unwrapped with no triangle flipped or overlapping another, in 0 to 1, at one scale per side; `with_geometry_of` over another source with nodes remapped. In `geometry-edit/src/lod_auto.rs`: the lower sections nearest first, the ratios past the list, the node maps |
 | 14 | **Sculpt brushes**: `Sculpt` with refine, raise, lower, smooth, flatten and cut; the collision rewrite per stroke; the viewport brush; `mesh.sculpt` | M | 1, 2, 8 | in `crates/tools/mesh-edit/tests/sculpt.rs`: each brush's shape on a grid against its falloff, a path swept not summed, refinement to the detail with interpolated corners, a cut whose rim is on the circle and one through a closed slab, the op's JSON replaying to the same mesh, every refusal changing nothing; in `geometry-edit`: a sculpted `coll` BSP saved and read back with `verify::check`, a stroke the compiler refuses not kept, a cluster stroke on a structure with no level collision refused; `mesh.sculpt` through the API with `doc.undo` |
 
 Slices 4 and 5 need nothing from 2 and 3 and can run beside them.

@@ -225,7 +225,13 @@ the window and the API stay one path.
   `geometry.lower_lods {target?, on?}` is **Use for lower LODs** on an
   open model section (`Action::Model(ModelAction::UseForLowerLods)`, one
   undo step; `on` defaults to true) and answers `changed`; any other
-  target is refused. `model.collision_from_render` runs Modeling's
+  target is refused. With `auto` (`true` or a list of ratios) it fills
+  the sections the lower levels name with the section simplified
+  (`ModelAction::AutoLowerLods`, one undo step) and answers `auto`, each
+  `{target, ratio, faces}`. `mesh.retopo {faces | edge_length}` and
+  `mesh.uv.unwrap {angle?, margin?}` remesh and unwrap the selected faces,
+  or every face when none is selected (docs/editor/modeling.md,
+  "Retopology, unwrap and LODs"). `model.collision_from_render` runs Modeling's
   **From render** action and records a replayable `replace_polygons` op.
   `geometry.collision.add_box {structure, lo, hi, material?}` adds a
   closed box solid inside `[lo, hi]` to a structure's level collision

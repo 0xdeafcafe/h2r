@@ -507,6 +507,8 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         | m::MESH_UV_GET
         | m::MESH_UV_TRANSFORM
         | m::MESH_UV_PROJECT
+        | m::MESH_UV_UNWRAP
+        | m::MESH_RETOPO
         | m::MESH_TRANSFORM
         | m::MESH_OPS
         | m::MESH_APPLY
@@ -4563,6 +4565,62 @@ fn use_for_lower_lods_is_for_model_sections() {
     let check = call(&mut api, &mut app, m::GEOMETRY_CHECK, Value::Null);
     assert_eq!(check["targets"][0]["class"], "unchanged");
     assert_eq!(check["save_refusal"], Value::Null);
+}
+
+#[test]
+fn retopo_and_unwrap_edit_the_floor_as_one_undo_step_each() {
+    let t = Temp::new("geometry-retopo");
+    let (mut api, mut app, _) = textured(&t);
+    // Nothing selected: the whole floor, remeshed to about 50 triangles.
+    let r = call(&mut api, &mut app, m::MESH_RETOPO, json!({"faces": 50}));
+    let faces = r["faces"].as_u64().unwrap();
+    assert!((45..=55).contains(&faces), "{r}");
+    assert_ne!(r["class"], "unchanged", "{r}");
+    let ops = call(&mut api, &mut app, m::MESH_OPS, Value::Null);
+    assert_eq!(ops["ops"].as_array().unwrap().last().unwrap()["op"], "remesh", "{ops}");
+    // One of faces and edge_length.
+    let e = api.call(&mut app, m::MESH_RETOPO, json!({})).unwrap_err();
+    assert_eq!(e.code, code::INVALID_PARAMS, "{e}");
+    let e = api.call(&mut app, m::MESH_RETOPO, json!({"faces": 50, "edge_length": 0.5})).unwrap_err();
+    assert_eq!(e.code, code::INVALID_PARAMS, "{e}");
+    // Unwrapped into 0 to 1.
+    let r = call(&mut api, &mut app, m::MESH_UV_UNWRAP, json!({}));
+    assert_eq!(r["faces"].as_u64(), Some(faces), "{r}");
+    call(&mut api, &mut app, m::MESH_SELECT, json!({"all": true}));
+    let uv = call(&mut api, &mut app, m::MESH_UV_GET, Value::Null);
+    let corners = uv["corners"].as_array().unwrap();
+    assert!(!corners.is_empty());
+    for c in corners {
+        for k in 0..2 {
+            let x = c["uv"][k].as_f64().unwrap();
+            assert!((-1e-6..=1.0 + 1e-6).contains(&x), "{c}");
+        }
+    }
+    // Retopo, unwrap and the select are a step each: three undos give
+    // the floor back.
+    call(&mut api, &mut app, m::DOC_UNDO, json!({"doc": "map"}));
+    call(&mut api, &mut app, m::DOC_UNDO, json!({"doc": "map"}));
+    call(&mut api, &mut app, m::DOC_UNDO, json!({"doc": "map"}));
+    let read = call(&mut api, &mut app, m::GEOMETRY_READ, Value::Null);
+    assert_eq!(read["faces"].as_array().unwrap().len(), 2, "{read}");
+}
+
+#[test]
+fn auto_lower_lods_is_for_model_sections() {
+    let t = Temp::new("geometry-auto-lods");
+    let (mut api, mut app, _) = textured(&t);
+    let e = api
+        .call(&mut app, m::GEOMETRY_LOWER_LODS, json!({"target": "cluster:e1000004:0", "auto": true}))
+        .unwrap_err();
+    assert_eq!(e.code, code::INVALID_PARAMS, "{e}");
+    assert!(e.message.contains("levels of detail"), "{e}");
+    let e = api
+        .call(&mut app, m::GEOMETRY_LOWER_LODS, json!({"target": "cluster:e1000004:0", "auto": "half"}))
+        .unwrap_err();
+    assert_eq!(e.code, code::INVALID_PARAMS, "{e}");
+    assert!(e.message.contains("auto"), "{e}");
+    let check = call(&mut api, &mut app, m::GEOMETRY_CHECK, Value::Null);
+    assert_eq!(check["targets"][0]["class"], "unchanged");
 }
 
 #[test]
