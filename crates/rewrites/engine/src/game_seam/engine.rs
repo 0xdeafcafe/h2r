@@ -63,6 +63,8 @@ const TEAMS_ON: u32 = 0x184;
 const SEAT: u32 = 0x1b8;
 /// The game time: `+2` the rate, `+8` the tick.
 const TIME: u32 = guest_layout::points::GAME_TIME.base;
+/// The image's multiplier of the rate for the last round's end countdown.
+const END_SCALE: u32 = 0x0045_dda8;
 
 /// The words of `G` from the guest.
 pub fn read(m: &dyn GuestMemory) -> Result<State, MemFault> {
@@ -137,6 +139,9 @@ pub fn env(m: &dyn GuestMemory) -> Result<Env, MemFault> {
         held: m.u8(HELD)? != 0,
         rate: m.u16(time.wrapping_add(2))? as i16,
         now: m.u32(time.wrapping_add(8))?,
+        // A constant of the image: unreadable is 0, which ends the last
+        // round with no countdown.
+        end_scale: m.u32(END_SCALE).unwrap_or(0),
     })
 }
 
@@ -202,6 +207,14 @@ pub(crate) mod tests {
         g.put_u32(G + INDEX, 0);
         let e = env(&g).unwrap();
         assert_eq!((e.engine, e.vtable, e.state_virtual), (0, 0, 0), "no engine in slot 0");
+    }
+
+    #[test]
+    fn the_end_scale_is_the_images_constant_and_zero_when_unreadable() {
+        let mut g = guest();
+        assert_eq!(env(&g).unwrap().end_scale, 0, "its page is not mapped");
+        g.put_f32(END_SCALE, 2.5);
+        assert_eq!(f32::from_bits(env(&g).unwrap().end_scale), 2.5);
     }
 
     #[test]

@@ -7,15 +7,15 @@
 //! | Step | What | Calls |
 //! |---|---|---|
 //! | plan | no engine or a client: nothing; the game over (`E+0x1128`): the end; else the round | |
-//! | round | states 2 and 3 count `G+0xc00` down; at 0, state 3 changes state (`edx` 1, `[G] \|= 0x20`), state 2 changes (`edx` 3) or, from round `0x1f`, ends the last round | the state change `15fe50` or the last round `15ba00` |
-//! | change | `G+0xc04` is not the state `(i16) G+0x6c`: the arm for the new state, then the engine's state virtual, then the state is stored | the arm's calls, the virtual, `b58c0` |
+//! | round | states 2 and 3 count `G+0xc00` down; at 0, state 3 changes state (`edx` 1, `[G] \|= 0x20`), state 2 changes (`edx` 3) or, from round `0x1f`, ends the last round | the state change `15fe50` ([`State::set_next`]) or the last round `15ba00` ([`crate::over::State::finish_last`]), both here |
+//! | change | `G+0xc04` is not the state `(i16) G+0x6c`: the arm for the new state, then the engine's state virtual, then the state is stored | the arm's calls, the virtual |
 //! | over | once: `G+0xc08` set; the game ends; the final results; the request; the results sound | the end's calls |
 //!
 //! The row bodies make the calls (`engine::game_seam::rows`); this module
 //! holds what they do to the record between them.
 
 use crate::GameState;
-use crate::engine::{Env, State};
+use crate::engine::{Env, State, TEAMS};
 
 /// The round after which state 2 ends the last round instead of changing.
 pub const LAST_ROUND: i16 = 0x1f;
@@ -80,6 +80,32 @@ impl State {
             _ if self.round < LAST_ROUND => Round::Change { edx: 3, or: false },
             _ => Round::Last,
         }
+    }
+
+    /// `0x15fe50`: a machine that is not a client moves the round to `to`
+    /// (`G+0xc04`).
+    pub fn set_next(&mut self, e: &Env, to: u32) {
+        if !e.client {
+            self.next = to;
+        }
+    }
+
+    /// `0x1e97b0`'s teams: each team with a score word set hands it over (the
+    /// caller adds it to the team's total in the guest's results block,
+    /// which no store holds) and, while the game is not over, the word is
+    /// cleared. Returns the words handed over, 0 for a team with none.
+    pub fn bank_scores(&mut self, finished: bool) -> [i16; TEAMS] {
+        let mut taken = [0; TEAMS];
+        for (score, taken) in self.scores.iter_mut().zip(&mut taken) {
+            if *score == 0 {
+                continue;
+            }
+            *taken = *score;
+            if !finished {
+                *score = 0;
+            }
+        }
+        taken
     }
 
     /// After state 3's change: the game's flags are marked.
