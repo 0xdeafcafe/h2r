@@ -68,6 +68,8 @@ guest_layout::record! {
         update_level @ 0x84: i16,
         /// A level beside `update_level` (`1e2a90` wants 3 or more).
         level2 @ 0x86: i16,
+        /// The dword `1e4500` clears beside the level.
+        o88 @ 0x88: u32,
         /// The top behaviour layer; layers are `STACK + LAYER * i`.
         stack_top @ 0x190: i16,
         /// The first of the actor's joint references: four of twelve bytes, a flag word, a slot

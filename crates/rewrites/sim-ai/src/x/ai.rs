@@ -160,13 +160,13 @@ pub async fn f258660(cx: &mut AiCx<'_>, actor: Handle) {
 
 /// `25a380` (stack 0 an actor).
 pub async fn f25a380(cx: &mut AiCx<'_>, actor: Handle) {
-    call(cx, 0x25a380, &[], &[actor.raw()]).await;
+    crate::perception::f25a380(cx, actor).await;
 }
 
 /// `25b9f0` (`ebx` a prop reference or none, stack 0 an actor, stack 1 a pointer to a vector):
 /// the actor's reaction to damage through the reference.
 pub async fn f25b9f0(cx: &mut AiCx<'_>, reference: u32, actor: Handle, a: u32) {
-    call(cx, 0x25b9f0, &[(Reg::Ebx, reference)], &[actor.raw(), a]).await;
+    crate::perception::f25b9f0(cx, reference, actor, a).await;
 }
 
 /// `25c050` (`eax` a link, `ecx` an actor).
@@ -194,13 +194,20 @@ pub async fn f25ae40(cx: &mut AiCx<'_>, actor: Handle, reference: u32, flag: boo
 /// `25b6b0` (`eax` a prop reference, stack 0 an actor): the actor's reaction to a reference that
 /// has gone to state 3.
 pub async fn f25b6b0(cx: &mut AiCx<'_>, reference: u32, actor: Handle) {
-    call(cx, 0x25b6b0, &[(Reg::Eax, reference)], &[actor.raw()]).await;
+    // Boxed: 25b6b0 reaches 25d020, which reaches 25c230 and 25ae40, which call this.
+    Box::pin(crate::perception::f25b6b0(cx, reference, actor)).await;
 }
 
 /// `25b120` (stack 0 an actor, stack 1 a prop reference, stack 2 a flag): the actor's reaction to a
 /// reference whose byte `+0x27` is above zero.
 pub async fn f25b120(cx: &mut AiCx<'_>, actor: Handle, reference: u32, flag: bool) {
-    call(cx, 0x25b120, &[], &[actor.raw(), reference, u32::from(flag)]).await;
+    // Boxed: 25b120 reaches 25d020, which reaches 25c230 and 25ae40, which call this.
+    Box::pin(crate::perception::f25b120(cx, actor, reference, flag)).await;
+}
+
+/// `26c2d0` (`eax` a prop reference): the reference's observation is taken of its prop's object.
+pub async fn f26c2d0(cx: &mut AiCx<'_>, reference: u32) {
+    call(cx, 0x26c2d0, &[(Reg::Eax, reference)], &[]).await;
 }
 
 /// `25c3a0` (`eax` an actor, `ecx` a prop reference, `edx` a kind): gives the reference a track.
@@ -284,9 +291,9 @@ pub async fn f268c60(cx: &mut AiCx<'_>, clump: u32) {
 }
 
 /// `265d30` (stack 0 an actor, stack 1 a prop reference): the reference's priority for the actor, in
-/// `xmm0` (lane 2's port, `targeting::f265d30`).
+/// `xmm0` (lane 2's port, `targeting::f265d30`, with its `after` hooks: `f265d30_scored`).
 pub async fn f265d30(cx: &mut AiCx<'_>, actor: Handle, reference: Handle) -> f32 {
-    crate::targeting::f265d30(cx, actor, reference.raw()).await
+    crate::targeting::f265d30_scored(cx, actor, reference.raw()).await
 }
 
 /// `1e2030` (`eax` an actor): whether the actor's weapon, its unit's bearing and the weapon
@@ -320,7 +327,7 @@ pub async fn f267c50(cx: &mut AiCx<'_>, actor: Handle) {
 
 /// `268510` (no arguments): the squads' second tick pass.
 pub async fn f268510(cx: &mut AiCx<'_>) {
-    call(cx, 0x268510, &[], &[]).await;
+    crate::clumps::f268510(cx).await;
 }
 
 /// `2694d0` (`eax` a clump, `edx` an actor): the clump forgets the actor.
@@ -564,4 +571,106 @@ pub async fn f26ba60(cx: &mut AiCx<'_>, prop: u32, actor: Handle, clump: u32) ->
 /// `26ba40` (`ecx` a clump, stack 0 an actor, stack 1 a prop): whether the clump takes the prop for the actor (`al`).
 pub async fn f26ba40(cx: &mut AiCx<'_>, clump: u32, actor: Handle, prop: u32) -> bool {
     call(cx, 0x26ba40, &[(Reg::Ecx, clump)], &[actor.raw(), prop]).await.eax as u8 != 0
+}
+
+/// `1f8660` (`ecx` an actor): whether the actor's byte `+0x50c` is set and its word `+0x504` is 1 (`al`).
+pub async fn f1f8660(cx: &mut AiCx<'_>, actor: Handle) -> bool {
+    call(cx, 0x1f8660, &[(Reg::Ecx, actor.raw())], &[]).await.eax as u8 != 0
+}
+
+/// `1e4290` (`eax` an actor, stack 0 a flag byte).
+pub async fn f1e4290(cx: &mut AiCx<'_>, actor: Handle, flag: bool) {
+    call(cx, 0x1e4290, &[(Reg::Eax, actor.raw())], &[u32::from(flag)]).await;
+}
+
+/// `26c180` (`edx` an actor).
+pub async fn f26c180(cx: &mut AiCx<'_>, actor: Handle) {
+    call(cx, 0x26c180, &[(Reg::Edx, actor.raw())], &[]).await;
+}
+
+/// `26bfa0` (`ecx` an object, stack 0 a pointer to a word, stack 1 a pointer to a point of four words,
+/// both written): the object's place for a firing position; the word is the object's cluster or none.
+/// The point is written when the object has a place.
+pub async fn f26bfa0(cx: &mut AiCx<'_>, object: u32, point: [u32; 4]) -> (u32, [u32; 4]) {
+    let mut mem = [Some(Mem::new(Slot::Stack(0), &[u32::MAX])), Some(Mem::new(Slot::Stack(1), &point))];
+    call_mem(cx, 0x26bfa0, &[(Reg::Ecx, object)], &[0, 0], &mut mem).await;
+    let word = mem[0].expect("the word comes back").words[0];
+    let w = mem[1].expect("the point comes back").words;
+    (word, [w[0], w[1], w[2], w[3]])
+}
+
+/// `1f4460` (`ebx` an actor, stack 0 a pointer to a point of four words, stack 1 the word `26bfa0` found,
+/// stack 2 an object, stack 3 a flag): points the actor at the place; whether it took it (`al`).
+pub async fn f1f4460(cx: &mut AiCx<'_>, actor: Handle, point: [u32; 4], word: u32, object: u32, flag: u32) -> bool {
+    let mut mem = [Some(Mem::new(Slot::Stack(0), &point))];
+    call_mem(cx, 0x1f4460, &[(Reg::Ebx, actor.raw())], &[0, word, object, flag], &mut mem).await.eax as u8 != 0
+}
+
+/// `1caa40` (`eax` an object, `esi` a pointer to three floats, written): the object's position as a
+/// unit's marker has it.
+pub async fn f1caa40(cx: &mut AiCx<'_>, object: u32) -> [f32; 3] {
+    let mut mem = [Some(Mem::new(Slot::Reg(Reg::Esi), &[0; 3]))];
+    call_mem(cx, 0x1caa40, &[(Reg::Eax, object)], &[], &mut mem).await;
+    mem[0].expect("the block comes back").to_floats::<3>()
+}
+
+/// `1fa7f0` (no arguments): the structure bsp's first element at `+0xc8` when its count (`+0xc4`) is above
+/// zero, else 0 (`eax`).
+pub async fn f1fa7f0(cx: &mut AiCx<'_>) -> u32 {
+    call(cx, 0x1fa7f0, &[], &[]).await.eax
+}
+
+/// `26d0e0` (`eax` a pointer to three floats read, `edx` a pointer to a point of four words, written, stack 0
+/// the word `1fa7f0` returned): the place a position has in the structure bsp; `eax` is its cluster word.
+pub async fn f26d0e0(cx: &mut AiCx<'_>, position: [f32; 3], bsp: u32) -> (u32, [u32; 4]) {
+    let mut mem = [Some(Mem::floats(Slot::Reg(Reg::Eax), &position)), Some(Mem::new(Slot::Reg(Reg::Edx), &[0; 4]))];
+    let ret = call_mem(cx, 0x26d0e0, &[], &[bsp], &mut mem).await;
+    let w = mem[1].expect("the point comes back").words;
+    (ret.eax, [w[0], w[1], w[2], w[3]])
+}
+
+/// `263810` (`eax` the view of `14` words, `ecx` a point of three floats, stack 0 an actor, stack 1 a pointer to the
+/// view's `+0xc` (its object position), stack 2 the mode 2, stack 3 a mode word, stack 4 a flag, stack 5 a word):
+/// whether the actor's look at the point is taken (`eax`).
+#[allow(clippy::too_many_arguments)]
+pub async fn f263810(
+    cx: &mut AiCx<'_>,
+    actor: Handle,
+    point: [f32; 3],
+    eye: &[u32; 14],
+    mode: u32,
+    flag: bool,
+    word: u32,
+) -> u32 {
+    let mut mem = [
+        Some(Mem::new(Slot::Reg(Reg::Eax), eye)),
+        Some(Mem::floats(Slot::Reg(Reg::Ecx), &point)),
+        Some(Mem::new(Slot::Stack(1), &eye[3..])),
+    ];
+    call_mem(cx, 0x263810, &[], &[actor.raw(), 0, 2, mode, u32::from(flag), word], &mut mem).await.eax
+}
+
+/// `268700` (`eax` a clump): the clump's per-tick pass over its props and actors.
+pub async fn f268700(cx: &mut AiCx<'_>, clump: u32) {
+    call(cx, 0x268700, &[(Reg::Eax, clump)], &[]).await;
+}
+
+/// `268840` (no arguments): the clump array's own pass, once a second.
+pub async fn f268840(cx: &mut AiCx<'_>) {
+    call(cx, 0x268840, &[], &[]).await;
+}
+
+/// `269870` (`eax` a clump): the clump's first aging pass.
+pub async fn f269870(cx: &mut AiCx<'_>, clump: u32) {
+    call(cx, 0x269870, &[(Reg::Eax, clump)], &[]).await;
+}
+
+/// `26a210` (`eax` a clump): the clump's second aging pass.
+pub async fn f26a210(cx: &mut AiCx<'_>, clump: u32) {
+    call(cx, 0x26a210, &[(Reg::Eax, clump)], &[]).await;
+}
+
+/// `26b290` (stack 0 a clump): the clump's third aging pass.
+pub async fn f26b290(cx: &mut AiCx<'_>, clump: u32) {
+    call(cx, 0x26b290, &[], &[clump]).await;
 }

@@ -142,7 +142,7 @@ fn blocked(f: &mut Fixture, object: sim_world::Handle, word: i16) {
 /// `scored`, the object a biped definition (tag slot 0: `+4` is 5, flag bit 7 set, rank 3) with no carrier.
 fn unit_target(f: &mut Fixture) {
     scored(f);
-    f.tags = AiTags::default().with_unit_words(0, UnitWords { f4: 5.0, d1ec: 0x80, w244: 3 });
+    f.tags = AiTags::default().with_unit_words(0, UnitWords { f4: 5.0, d1ec: 0x80, w244: 3, wc2: 0 });
     let o = f.objects.handle_at(0).expect("slot 0 is live");
     seed::set_u32(f, o, 0x248, u32::MAX);
 }

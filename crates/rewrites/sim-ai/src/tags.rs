@@ -18,6 +18,8 @@ use sim_tags::generated::Vehi;
 use sim_tags::read::{block, bytes, f32_at, i16_at, i32_at, u32_at, u8_at};
 use sim_tags::{Decode, Fault, TagBytes};
 
+mod write;
+
 /// The AI's static tag data.
 #[derive(Clone, Debug, Default)]
 pub struct AiTags {
@@ -52,6 +54,9 @@ pub struct AiTags {
     /// The word at `+0x20` of each element of the scenario's squad block (`scnr+0x240`, stride
     /// `0x7c`): an index into the style palette.
     squad_styles: Vec<i16>,
+    /// The full datum (with its salt) of each tag a view came from, by slot: read from the index by
+    /// [`AiTags::load`], set by a fixture's `with_*`. [`AiTags::write_guest`] puts them in the index.
+    datums: BTreeMap<u16, u32>,
     /// Lane 2's raw views (`tags_l2.rs`): the characters' blocks and the first zone's areas.
     pub l2: crate::tags_l2::Lane2Tags,
 }
@@ -76,6 +81,8 @@ pub struct UnitWords {
     pub d1ec: u32,
     /// `+0x244`: a rank; a held target of a lower rank than the reference's object keeps the reference out.
     pub w244: i16,
+    /// `+0xc2`: the word `25cb60` hands `263ed0` as the kind.
+    pub wc2: i16,
 }
 
 /// One element of the scenario's style palette: the tag reference's datum at `+4`.
@@ -370,12 +377,14 @@ impl AiTags {
         let mut unit_words = BTreeMap::new();
         let mut limit_e6 = BTreeMap::new();
         let mut styles = BTreeMap::new();
+        let mut datums = BTreeMap::new();
         let mut l2 = crate::tags_l2::Lane2Tags::default();
         l2.read_scenario(src, scenario)?;
         l2.read_bsp(src, bsp)?;
         for index in 0..src.tag_count().min(0x1_0000) {
             let index = index as u16;
             let Some(loc) = src.locate(index)? else { continue };
+            datums.insert(index, loc.datum);
             match &loc.group {
                 b"vehi" => {
                     let v = Vehi::decode(src, loc.address)?;
@@ -421,7 +430,7 @@ impl AiTags {
                 let b = bytes(src, loc.address + 0x238, 4)?;
                 f238.insert(index, f32_at(&b, 0));
                 let w = bytes(src, loc.address, 0x248)?;
-                unit_words.insert(index, UnitWords { f4: f32_at(&w, 0x4), d1ec: u32_at(&w, 0x1ec), w244: i16_at(&w, 0x244) });
+                unit_words.insert(index, UnitWords { f4: f32_at(&w, 0x4), d1ec: u32_at(&w, 0x1ec), w244: i16_at(&w, 0x244), wc2: i16_at(&w, 0xc2) });
             }
             if &loc.group == b"proj" {
                 let b = bytes(src, loc.address + 0xe6, 2)?;
@@ -443,6 +452,7 @@ impl AiTags {
             styles,
             style_palette: Some(style_palette),
             squad_styles,
+            datums,
             l2,
         })
     }
@@ -463,6 +473,7 @@ impl AiTags {
     /// A character tag, for a fixture: the tag in slot `character & 0xffff`.
     pub fn with_character(mut self, character: u32, tag: CharacterTag) -> Self {
         self.characters.insert(character as u16, tag);
+        self.datums.insert(character as u16, character);
         self
     }
 
@@ -497,6 +508,7 @@ impl AiTags {
     /// `+0xbc` and, for a projectile, the word at `+0xe6`.
     pub fn with_definition_words(mut self, definition: u32, flags_bc: u32, limit_e6: Option<i16>) -> Self {
         self.flags_bc.insert(definition as u16, flags_bc);
+        self.datums.insert(definition as u16, definition);
         if let Some(l) = limit_e6 {
             self.limit_e6.insert(definition as u16, l);
         }
@@ -537,6 +549,7 @@ impl AiTags {
 
     /// A vehicle definition, for a fixture: the tag in slot `definition & 0xffff`.
     pub fn with_vehicle(mut self, definition: u32, flags: u32, kind: i16, seat_flags: Vec<u32>) -> Self {
+        self.datums.insert(definition as u16, definition);
         self.vehicles.insert(definition as u16, VehicleTag { definition: VehicleDefinition { flags, kind }, seat_flags });
         self
     }
@@ -612,6 +625,7 @@ impl AiTags {
         self.style_palette = Some(palette);
         self.squad_styles = squad_styles;
         for (tag, s) in styles {
+            self.datums.insert(tag as u16, tag);
             self.styles.insert(tag as u16, s);
         }
         self
@@ -672,18 +686,21 @@ impl AiTags {
     /// A biped or vehicle definition's words, for a fixture.
     pub fn with_unit_words(mut self, definition: u32, words: UnitWords) -> Self {
         self.unit_words.insert(definition as u16, words);
+        self.datums.insert(definition as u16, definition);
         self
     }
 
     /// An object definition's `+0xd0`, for a fixture.
     pub fn with_definition_fd0(mut self, definition: u32, f: f32) -> Self {
         self.f_d0.insert(definition as u16, f);
+        self.datums.insert(definition as u16, definition);
         self
     }
 
     /// A biped or vehicle definition's `+0x238`, for a fixture.
     pub fn with_definition_f238(mut self, definition: u32, f: f32) -> Self {
         self.f238.insert(definition as u16, f);
+        self.datums.insert(definition as u16, definition);
         self
     }
 

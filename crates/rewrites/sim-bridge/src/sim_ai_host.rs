@@ -18,6 +18,14 @@ use sim_objects::ObjectTable;
 
 use crate::callouts::{Scratch, call};
 
+/// The `after` hooks of `265d30` that a Rust caller of the port also runs: `(memory, actor, reference,
+/// score) -> score`. A feature sets it when it builds (`h1_ai_control` adds the Halo 1 preference
+/// bonus); with none set, a Rust call returns the port's score.
+pub type TargetScoreAfter = fn(&dyn guest_layout::memory::GuestMemory, u32, u32, f32) -> f32;
+
+/// The registered [`TargetScoreAfter`].
+pub static TARGET_SCORE_AFTER: std::sync::OnceLock<TargetScoreAfter> = std::sync::OnceLock::new();
+
 /// The host of one AI entry: the entry's [`Cx`].
 pub struct GuestHost {
     cx: Cx,
@@ -166,6 +174,13 @@ impl Host for GuestHost {
 
     fn write_mem(&mut self, addr: u32, bytes: &[u8]) {
         self.cx.write(|m| m.write_bytes(addr, bytes)).unwrap_or_else(|e| panic!("sim-ai: guest write at {addr:#x}: {e:?}"));
+    }
+
+    fn target_score_after(&mut self, actor: u32, reference: u32, score: f32) -> f32 {
+        match TARGET_SCORE_AFTER.get() {
+            Some(after) => self.cx.read(|m| after(m, actor, reference, score)),
+            None => score,
+        }
     }
 }
 

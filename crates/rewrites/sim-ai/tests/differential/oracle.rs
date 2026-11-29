@@ -13,8 +13,8 @@
 //! and the sight cache and the recorded animation, which the guest import does not mirror, must
 //! be empty in the seed). `Cmp::Objects` is a named gap: the object table's guest layout is not
 //! laid out above the image, so a case that compares or seeds objects panics by name. A seeded
-//! `Fixture::tags` is not written to the guest's tags, so a case that reads tags faults on the
-//! lifted side. A case whose function has no `Entry` (no thunk to call by address) is counted
+//! `Fixture::tags` is written to the guest's memory by `AiTags::write_guest` (the inverse of
+//! `AiTags::load`), so the lifted side reads the tags the port reads. A case whose function has no `Entry` (no thunk to call by address) is counted
 //! and skipped. Needs the base XBE (`H2_XBE`): without it the test returns at once.
 
 use std::future::Future;
@@ -87,12 +87,13 @@ struct Lifted {
 impl Lifted {
     /// A fresh clone of the image with `ai` laid out above it, the stream's word made and the
     /// seed scattered.
-    fn seeded(image: &Image, ai: &Ai, rng: &Rng) -> Self {
+    fn seeded(image: &Image, ai: &Ai, rng: &Rng, tags: &sim_ai::AiTags) -> Self {
         let mut ram = image.ram.clone();
         let mut heap = ram.base + ram.bytes.len() as u32;
         ram.bytes.resize(ram.bytes.len() + HEAP_BYTES, 0);
         let mut m = Ram(&mut ram);
         ai.lay_out(&mut m, &mut heap).expect("lay out the AI's arrays");
+        tags.write_guest(&mut m, &mut heap).expect("write the tags");
         let word = heap.next_multiple_of(16);
         m.write_bytes(guest_layout::points::RANDOM_SEEDS.base, &word.to_le_bytes()).expect("the seeds pointer");
         let mut l = Self { code: image.original(), ram };
@@ -231,7 +232,7 @@ fn run_case(image: &Image, module: &str, c: &Case) -> bool {
     };
     // The oracle.
     let f = seeded();
-    let mut o = Lifted::seeded(image, &f.ai, &f.rng);
+    let mut o = Lifted::seeded(image, &f.ai, &f.rng, &f.tags);
     let mut oargs = c.args;
     let oret = o.run(c.addr, &mut oargs);
     let (mut oai, mut orng) = (Ai::new(), Rng::new(0));
@@ -239,7 +240,7 @@ fn run_case(image: &Image, module: &str, c: &Case) -> bool {
 
     // The port.
     let mut f = seeded();
-    let mut host = LiftedHost { l: Lifted::seeded(image, &f.ai, &f.rng) };
+    let mut host = LiftedHost { l: Lifted::seeded(image, &f.ai, &f.rng, &f.tags) };
     let players = PlayersState::default();
     let game = GameState::default();
     let nav = Nav::default();

@@ -152,6 +152,7 @@ port.
 | State owned | kind 8, `Ai`: one `Pool` per retail AI array (actors, squads, props, clumps, firing positions, the dialogue queues, the timers' pair tables) |
 | Folds | the six systems are `engine/src/ai_update/`; they become row 3, `sim_ai::update`, and each callee subtree becomes a function of the module above ([AI function list](notes/2026-11-28-ai-function-list.md): 326 functions reached only from the update) |
 | Seams closed | the 28 helpers of `ai_update::GUEST_CALLS`; the AI's 3 callout lines; the 127 entries of the object code that AI calls become `sim_objects` calls |
+| Ported (lane 2) | `targeting::f265d30` (`AI_TARGET_SCORE`, an entry marked `replaces_guest`) with its callees; in `perception`: `25d020`, `25c230`, `25c3a0`, `25bcb0`, `25bcf0`, `25ae40`, `25d420`, `25b120`, `25b440`, `25a380`, `25b6b0`, `25b9f0`, `25c9d0`, `25cb60`; `actors::f1e4500`; `clumps::f268510`. Their callees not yet ported (`268700`, `268840`, `269870`, `26a210`, `26b290`, `263810`, `26bfa0`, `26c2d0`, `26c180`, `26d0e0`, `1f4460`, `210850`) are `x::ai` guest callouts |
 | Not ported | behaviour descriptors read as tag data instead of the table walk; debug and console AI commands; the editor-only path checks |
 
 The update reaches a quarter of the group. The rest is reached from script

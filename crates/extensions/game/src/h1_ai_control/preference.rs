@@ -52,13 +52,20 @@ pub(super) fn datum(m: &dyn GuestMemory, pool: u32, handle: u32) -> R<Option<u32
 }
 
 pub(super) fn score_bonus(m: &dyn GuestMemory, stack_after_return: u32) -> R<f32> {
+    let actor = m.u32(stack_after_return.wrapping_sub(8))?;
+    let interest = m.u32(stack_after_return.wrapping_sub(4))?;
+    score_bonus_for(m, actor, interest)
+}
+
+/// The bonus for the actor `actor` and the prop reference `interest` (the two arguments of `265d30`).
+pub(super) fn score_bonus_for(m: &dyn GuestMemory, actor: u32, interest: u32) -> R<f32> {
     let Some(base) = state::hook_base(m, TARGETS)? else {
         return Ok(0.0);
     };
     let Some(start) = state::registry(m, base, WORDS)? else {
         return Ok(0.0);
     };
-    let actor = DatumHandle(m.u32(stack_after_return.wrapping_sub(8))?);
+    let actor = DatumHandle(actor);
     let Some(at) = row(start, actor) else {
         return Ok(0.0);
     };
@@ -66,7 +73,6 @@ pub(super) fn score_bonus(m: &dyn GuestMemory, stack_after_return: u32) -> R<f32
         return Ok(0.0);
     }
     let selector = m.u32(at + state::STRIDE)?;
-    let interest = m.u32(stack_after_return.wrapping_sub(4))?;
     let Some(interest) = datum(m, INTEREST, interest)? else {
         return Ok(0.0);
     };
