@@ -5,7 +5,7 @@
 
 use frame_scene::{FrameScene, Light, Row, View, ViewKey, ViewKind};
 
-use super::{ChosenLight, choice, ready};
+use super::{choice, ready};
 
 /// How far past its radius a light's sphere may be from the first-person
 /// camera and still light the view's parts, in world units.
