@@ -1833,7 +1833,12 @@ mod tests {
             let i = 4 * (y * 4 + x);
             [pixels[i], pixels[i + 1], pixels[i + 2]]
         };
-        assert_eq!((rgb(0, 0), rgb(1, 1)), ([255, 0, 0], [255, 0, 0]), "the glyph added");
+        // A one-texel glyph drawn at twice its size is linear-filtered with
+        // the page's clear white gutter around it: a partly covered red over
+        // the sprite's blue, the same in both texels of the rectangle.
+        let (top, inner) = (rgb(0, 0), rgb(1, 1));
+        assert_eq!(top, inner, "the glyph added: one filtered value across its rectangle");
+        assert!(top[0] > 40 && top[1] == 0 && top[2] > 40 && top[2] < 255, "the glyph added: red blended over the sprite: {top:?}");
         assert_eq!((rgb(0, 3), rgb(3, 3)), ([0, 0, 255], [0, 0, 0]), "the rest as it was");
         // Another map's assets start over.
         let next = OverlayAssets { generation: 1, ..OverlayAssets::default() };

@@ -4414,7 +4414,9 @@ mod tests {
         let m = model();
         let mut g = guest();
         g.put_u32(STACK + 4, ITEM).put_u32(STACK + 8, 0);
-        g.map(ITEM, Item::SIZE);
+        // The widgets the stub answers sit at 0x7000 + index: mapped, with
+        // no text vtable, so `draw_literals` finds nothing to write into.
+        g.map(ITEM, Item::SIZE).map(0x7000, 0x1000);
         Item::at(ITEM)
             .set_row(&mut g, Some(DatumHandle::new(0x8001, 1)))
             .unwrap();
