@@ -199,7 +199,7 @@ There are two kinds, and nothing else touches guest memory for sim state.
 | Seam | Where | Before | After |
 |---|---|---|---|
 | Row seam | a `Port` or `Guest` row | scatter the dirty slots of the row's `reads` and `writes` | import the row's `writes` |
-| Callout seam | a guest call made by a `World` system (`sim_bridge::callouts`) | the same, for the callee's declared sets | the same |
+| Callout seam | a guest call made by a `World` system (`engine::sim_tick::Callouts`) | the same, for the callee's declared sets | the same |
 
 A pool tracks dirty slots since its last scatter, so a scatter costs what
 changed. A system holds no record borrow across a callout: it resolves the
@@ -374,7 +374,9 @@ body on the IR interpreter with RAM compared (the pattern of
 ```mermaid
 flowchart TD
   F1[F1 schedule and seams] --> O1[O1 objects truth flip]
-  F2[F2 record!] --> L1[L1 lights]
+  F1 --> F3[F3 World rows and callouts]
+  F3 --> L1[L1 lights]
+  F2[F2 record!] --> L1
   F1 --> L1
   F1 --> G1[G1 game store]
   F1 --> P1[P1 players]
@@ -402,6 +404,7 @@ flowchart TD
 |---|---|---|---|---|---|
 | **F1** schedule and seams | `System` gains `reads`, `writes`, `Run`; `Access`, `StoreSet`, `Tick`; the whole-tick imports become row seams; dirty-slot tracking in `Pool`; `seam-ledger.toml` | `sim-world`, `engine`, `sim-bridge` | none: it counts them | `tick_matches_lifted` unchanged; `every_port_and_guest_row_has_a_seam`; `seam_ratchet_does_not_grow` | F2 |
 | **F2** `record!` | the macro, both storages, the untyped count | `guest-layout`, `sim-world` | none | a record round-trips any bytes in `bytes` storage; both storages give equal getters; `untyped_ratchet_does_not_grow` | F1 |
+| **F3** World rows and callouts (built) | the driver lends the World to a `World` row (`Rows::world`); `Run::World` is an async body with a `Callouts` handle; a callout scatters the callee's dirty slots, calls, imports its writes and is counted per row in the `Ledger`; `[callout_rows]` in `seam-ledger.toml` | `engine`, `sim-bridge` | none: it counts them | `a_world_row_runs_over_a_world`; `a_callout_scatters_before_the_call_and_imports_after`; `the_ledger_counts_a_callout_under_its_row`; `seam_ratchet_does_not_grow` | F2 |
 | **L1** lights | `Light` via `record!`; `lights::walk` and `record::update` as a `World` row over accessors; row 16 leaves the guest ledger | `sim-objects` | the import, run, scatter of `sim_bridge::sim_lights`; row 16 | differential against `c1400` and `c0c80` (`engine/tests/sim_objects_differential.rs`) | O1, G1, P1 |
 | **O1** objects truth flip | the pool is the truth for headers, bodies and placement; the table writers (`b9890`, `bc300`, `bc280`, `18e470`) and `object_new` run on `PoolMem`; the tick's edge imports go | `sim-objects`, `sim-bridge` | the two `import_objects` in `tick::body`; the per-call import and scatter of `sim_object_writers` | `import_reads_the_arena_and_scatter_writes_it_back_bit_for_bit` after every row of a recorded match; trace on one multiplayer map | L1, G1, P1 |
 | **G1** game store | `sim-game`: `Clock`, the timed block, the timers, game-over state; rows 19, 20, 21, 23 as `World` rows; rows 24 and 25 move to the frame loop | `sim-game` (new) | four `Port` rows | each module's test in `tick_phases_differential.rs`, retargeted: typed system, scatter, compare | L1, O1, P1 |

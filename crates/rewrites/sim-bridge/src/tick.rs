@@ -90,6 +90,7 @@ pub async fn run_hosted(
         players: Some(&crate::sim_players::hook),
         after: &after,
         seam: &sim_tick::NoSeam,
+        world: None,
     };
     let ret = body(cx.clone(), &rows, present, bodies, sound).await?;
     if let Some(flow) = run_rows(&host, hooks::At::End)? {
@@ -110,7 +111,13 @@ async fn body(
     // ([`WorldSeam`]): the dirty slots of what it reads and writes go out
     // before it, and what it writes is read back after it. The players'
     // phases are systems over the World's stores.
-    let seamed = sim_tick::Rows { rate_hz: rows.rate_hz, players: rows.players, after: rows.after, seam: &WorldSeam };
+    let seamed = sim_tick::Rows {
+        rate_hz: rows.rate_hz,
+        players: rows.players,
+        after: rows.after,
+        seam: &WorldSeam,
+        world: Some(&ProcessWorld),
+    };
     let ret = sim_tick::run_rows(cx.clone(), &LEDGER, present, bodies, &seamed).await?;
     engine::tick_poses::run(&cx, sim_tick::RECORD_SIZE).await?;
     crate::sim_sound::entries::phase(&cx, &sound).await?;
@@ -134,6 +141,23 @@ impl sim_tick::Seam for WorldSeam {
 
     fn after(&self, row: &sim_tick::System, m: &dyn guest_layout::memory::GuestMemory) {
         crate::world::import_stores(row.writes, m);
+    }
+}
+
+/// The process's World ([`crate::world::WORLD`]) as the driver lends it to a
+/// `World` row (`sim_tick::WorldLend`): the world is moved out for the row
+/// and put back after it, so the row's future holds no lock guard. `WORLD`
+/// holds an empty placeholder meanwhile; a `World` row and its callees reach
+/// the stores through `Access` and the seam, never through `WORLD`.
+pub struct ProcessWorld;
+
+impl sim_tick::WorldLend for ProcessWorld {
+    fn take(&self) -> sim_world::World {
+        std::mem::replace(&mut *crate::world::lock(&crate::world::WORLD), sim_world::World::new(1))
+    }
+
+    fn put(&self, world: sim_world::World) {
+        *crate::world::lock(&crate::world::WORLD) = world;
     }
 }
 
@@ -507,7 +531,7 @@ mod tests {
     }
 
     static RECORDER: Recorder = Recorder(Mutex::new(Vec::new()));
-    static RECORDED: sim_tick::Rows<'static> = sim_tick::Rows { rate_hz: 4, players: Some(&sim_tick::no_players), after: &|_| None, seam: &RECORDER };
+    static RECORDED: sim_tick::Rows<'static> = sim_tick::Rows { rate_hz: 4, players: Some(&sim_tick::no_players), after: &|_| None, seam: &RECORDER, world: None };
 
     /// Every `Port` and `Guest` row of a tick gets its seam, before and
     /// after, in table order, and every row names the stores its seam
@@ -555,7 +579,14 @@ mod tests {
                 allowed.insert((table.to_owned(), store.trim().to_owned()), n);
             }
         }
-        assert_eq!(allowed.len(), 2 * StoreId::ALL.len(), "every store has a line in both tables");
+        assert_eq!(allowed.len(), 3 * StoreId::ALL.len(), "every store has a line in all three tables");
+        for store in StoreId::ALL {
+            let counted = sim_tick::callout_rows(SYSTEMS, store);
+            let name = store.name();
+            let line = allowed.get(&("callout_rows".to_owned(), name.to_owned()));
+            let line = line.unwrap_or_else(|| panic!("seam-ledger.toml has no callout_rows line for {name}"));
+            assert!(counted <= *line, "callout_rows.{name}: {counted} callouts seam it, seam-ledger.toml allows {line}");
+        }
         let port = |r: &Run| matches!(r, Run::Port);
         let guest = |r: &Run| matches!(r, Run::Guest);
         for store in StoreId::ALL {
