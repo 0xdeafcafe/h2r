@@ -505,6 +505,28 @@ pub async fn update_entry(cx: Cx) -> EntryResult {
     Ok(Ret::new(eax, 4))
 }
 
+/// The guest functions the entry calls, declared so the lift keeps them:
+/// with `d5de0` replaced, a callee only it called would be pruned.
+pub const GUEST_CALLS: &[u32] = &[
+    ACTOR,
+    DEPLETE,
+    OVERSHIELD_DRAIN,
+    OVERSHIELD_OWNER,
+    OWNER,
+    PENDING,
+    PLAYER_RATE,
+    RECENT_DAMAGE,
+    RECHARGE_EFFECT,
+    REPLICATE,
+    SECTION_CHECK,
+    SECTION_DAMAGE,
+    SECTION_DESTROYED,
+    SECTION_EFFECTS,
+    SHIELD_EFFECT,
+    STUN_HOLD,
+    TEAM_RATE,
+];
+
 /// The points whose register-level bodies this replaces.
 pub const REPLACED: [&points::Point; 1] = [&points::OBJECT_DAMAGE_UPDATE];
 
@@ -512,6 +534,7 @@ pub(crate) fn install(b: &mut Builder) {
     // The entry never transfers to the guest body (docs/lifter/lift-pruning.md,
     // "The replaced list"). Another feature's `before` and `after` on the
     // point (the Halo 1 health model's) run around it in the point's chain.
+    b.calls_guest_slice(GUEST_CALLS);
     b.raw()
         .implement_async(&points::OBJECT_DAMAGE_UPDATE, LABEL, |cx| -> EntryFuture { Box::pin(update_entry(cx)) })
         .replaces_guest();

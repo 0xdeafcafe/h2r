@@ -92,12 +92,17 @@ fn def() -> &'static StructDef {
     Defs::builtin().group(CHAR).expect("char definition")
 }
 
+/// The campaign map whose Elite Firefight's Elite takes its rows from. The
+/// tree keeps one content per tag and the others as variants; the Elite
+/// differs by map, and this map's has every row [`PROPERTY_ROWS`] names.
+pub const ELITE_MAP: &str = "03a_oldmombasa";
+
 impl EliteRows {
-    /// The Elite's rows from the tag tree at `tree` (`tags::repo::TagRepo`,
+    /// The Elite's rows from the tag tree at `tree`, as [`ELITE_MAP`] has it (`tags::repo::TagRepo`,
     /// the disc's extracted tags). A tree that does not open, or does not
     /// hold the Elite, is an error naming the path.
     pub fn from_tree(tree: &std::path::Path) -> Result<Self, String> {
-        let mut repo = TagRepo::open(tree).map_err(|e| {
+        let mut repo = TagRepo::for_map(tree, ELITE_MAP).map_err(|e| {
             format!(
                 "the tag tree {}: {e}; extract the disc's tags with `h2 tags extract`",
                 tree.display()
@@ -120,6 +125,7 @@ impl EliteRows {
         let mut key = TagKey::new(CHAR, path);
         // The tag and its parents, nearest first.
         let mut chain: Vec<Tree> = Vec::new();
+        let mut walked: Vec<String> = Vec::new();
         for _ in 0..8 {
             let tag = src
                 .read(&key)
@@ -137,12 +143,15 @@ impl EliteRows {
             let Some(root) = tree.nodes.first().filter(|n| n.bytes.len() >= def.size as usize) else {
                 return Err(format!("{key} in {label} is truncated"));
             };
-            // `parent` is a tag reference at +4: its datum word is at +8.
+            // `parent`, the tag reference at +4 (char.txt): the tree keys a
+            // reference by its field's offset.
+            let parent_at = def.field("parent").expect("character parent").offset;
             let parent = root.fields.iter().find_map(|(offset, value)| match value {
-                Value::Ref(parent) if *offset == 8 => Some(parent.clone()),
+                Value::Ref(parent) if *offset == parent_at => Some(parent.clone()),
                 _ => None,
             });
             chain.push(tree);
+            walked.push(key.to_string());
             match parent {
                 Some(parent) => key = parent,
                 None => break,
@@ -157,7 +166,8 @@ impl EliteRows {
                 .find_map(|tree| first_row(tree, field.offset as u32, stride))
                 .ok_or_else(|| {
                     format!(
-                        "the campaign Elite {path} in {label} has no {name} row, which Firefight's Elite takes"
+                        "the campaign Elite {path} in {label} has no {name} row, which Firefight's Elite takes (walked {})",
+                        walked.join(" -> ")
                     )
                 })?;
             rows.push((name, row));
